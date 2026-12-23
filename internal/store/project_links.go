@@ -4,13 +4,14 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
+
 	"path/filepath"
 	"sort"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/say"
 )
 
 // Repository links are project-local. Physical checkouts remain the unit of
@@ -31,10 +32,10 @@ func (p *Project) GroupRepositories() error {
 	primary := ""
 	for _, link := range p.Repositories {
 		if _, exists := ids[link.ID]; exists || link.ID == "" {
-			return errors.New("仓库选择重复或已失效")
+			return say.Errorf("仓库选择重复或已失效")
 		}
 		if utf8.RuneCountInString(link.Reason) > 500 || strings.ContainsAny(link.Reason, "\r\n\x00") || RedactAndBoundPreview(link.Reason, 2048) != link.Reason {
-			return errors.New("关联依据过长或包含敏感信息")
+			return say.Errorf("关联依据过长或包含敏感信息")
 		}
 		ids[link.ID] = true
 	}
@@ -66,16 +67,16 @@ func (p *Project) GroupRepositories() error {
 			}
 		}
 		if strings.ContainsAny(r.Alias, "\n\r\x00") || utf8.RuneCountInString(r.Alias) > 128 {
-			return errors.New("请使用 1 至 128 字的仓库别名")
+			return say.Errorf("请使用 1 至 128 字的仓库别名")
 		}
 		key := strings.ToLower(r.Alias)
 		if aliases[key] != "" {
-			return errors.New("同一项目内请为仓库设置不同的别名")
+			return say.Errorf("同一项目内请为仓库设置不同的别名")
 		}
 		aliases[key] = r.ID
 		if r.Primary {
 			if primary != "" {
-				return errors.New("每个项目只能指定一个主仓库")
+				return say.Errorf("每个项目只能指定一个主仓库")
 			}
 			primary = r.ID
 		}
@@ -86,7 +87,7 @@ func (p *Project) GroupRepositories() error {
 			continue
 		}
 		if !link.MetadataOnly || link.Name == "" {
-			return errors.New("仓库与目录已不一致，请重新选择")
+			return say.Errorf("仓库与目录已不一致，请重新选择")
 		}
 		link.Alias = strings.TrimSpace(link.Alias)
 		if link.Alias == "" {
@@ -94,19 +95,19 @@ func (p *Project) GroupRepositories() error {
 		}
 		key := strings.ToLower(link.Alias)
 		if aliases[key] != "" || strings.ContainsAny(link.Alias, "\n\r\x00") || utf8.RuneCountInString(link.Alias) > 128 {
-			return errors.New("请为每个仓库填写不同的别名")
+			return say.Errorf("请为每个仓库填写不同的别名")
 		}
 		aliases[key] = link.ID
 		if link.Primary {
 			if primary != "" {
-				return errors.New("每个项目只能指定一个主仓库")
+				return say.Errorf("每个项目只能指定一个主仓库")
 			}
 			primary = link.ID
 		}
 		p.Repositories = append(p.Repositories, link)
 	}
 	if len(p.Repositories) > 50 {
-		return errors.New("每个项目最多关联 50 个仓库")
+		return say.Errorf("每个项目最多关联 50 个仓库")
 	}
 	sort.SliceStable(p.Repositories, func(i, j int) bool { return p.Repositories[i].ID < p.Repositories[j].ID })
 	if len(p.Repositories) == 1 && primary == "" {

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/say"
 )
 
 // progressChat holds the questions Alex answers by itself. Only a verified
@@ -35,7 +36,7 @@ func answerProgress(ctx context.Context, h *Hub, req SendRequest, mid domain.Mis
 			answer = conversationsSummary(seen)
 		}
 		// The page shows no message times, and an old answer reads like news.
-		kept = "截至 " + now.Format("01-02 15:04") + "\n\n" + answer
+		kept = say.T("截至 %s\n\n%s", now.Format("01-02 15:04"), answer)
 	}
 	if req.ThreadID == "" {
 		var err error
@@ -64,7 +65,7 @@ func dailyThread(ctx context.Context, h *Hub, req SendRequest, owner bool) (doma
 	}
 	day := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
 	return h.store.DailyThread(ctx, domain.Thread{
-		ChatID: chat.ID, AgentID: ag.ID, PersonaID: per.ID, Title: "问进度 · " + now.Format("01-02"),
+		ChatID: chat.ID, AgentID: ag.ID, PersonaID: per.ID, Title: say.T("问进度 · %s", now.Format("01-02")),
 		Status: "completed", SlotState: domain.SlotReleased, CreatedAt: now, UpdatedAt: now,
 	}, day)
 }
@@ -74,8 +75,8 @@ func conversationsSummary(threads []domain.Thread) string {
 		label    string
 		statuses map[string]string
 	}{
-		{"正在做", map[string]string{"running": "正在执行", "starting": "正在执行", "queued": "排队中", "waiting_approval": "等审批"}},
-		{"最近的对话", map[string]string{"completed": "已结束", "failed": "失败", "interrupted": "已停止"}},
+		{say.T("正在做"), map[string]string{"running": say.T("正在执行"), "starting": say.T("正在执行"), "queued": say.T("排队中"), "waiting_approval": say.T("等审批")}},
+		{say.T("最近的对话"), map[string]string{"completed": say.T("已结束"), "failed": say.T("失败"), "interrupted": say.T("已停止")}},
 	}
 	var parts []string
 	for i, lane := range lanes {
@@ -88,8 +89,8 @@ func conversationsSummary(threads []domain.Thread) string {
 		if len(rows) > 1 {
 			parts = append(parts, strings.Join(rows, "\n"))
 		} else if i == 0 {
-			parts = append(parts, "现在没有在跑的对话。")
+			parts = append(parts, say.T("现在没有在跑的对话。"))
 		}
 	}
-	return strings.Join(append(parts, "这里只看得到对话，事项的进度请到网页的进度页查看。"), "\n\n")
+	return strings.Join(append(parts, say.T("这里只看得到对话，事项的进度请到网页的进度页查看。")), "\n\n")
 }

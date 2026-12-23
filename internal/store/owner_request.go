@@ -5,9 +5,9 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/say"
 )
 
 // ownerWordKey marks a message whose sender the Hub verified as the owner when
@@ -111,9 +111,9 @@ func (s *Store) OwnerSaid(ctx context.Context, tid domain.ThreadID, words string
 
 var (
 	// ErrOwnerRequestDone comes with the first result.
-	ErrOwnerRequestDone = errors.New("这句话要办的事已经办过")
+	ErrOwnerRequestDone = say.Errorf("这句话要办的事已经办过")
 	// ErrOwnerRequestOpen means an earlier attempt neither finished nor failed.
-	ErrOwnerRequestOpen = errors.New("同一句话的同一件事正在办，或者中途断了，结果还没确认")
+	ErrOwnerRequestOpen = say.Errorf("同一句话的同一件事正在办，或者中途断了，结果还没确认")
 )
 
 func ownerRequestKey(id domain.MessageID, action string) string {
@@ -181,7 +181,7 @@ func linkRunningTurn(ctx context.Context, tx *sql.Tx, mid domain.MissionID, tid 
 		return err
 	}
 	if n, _ := r.RowsAffected(); n != 1 {
-		return fmt.Errorf("这条对话已经属于另一个事项")
+		return say.Errorf("这条对话已经属于另一个事项")
 	}
 	if command == "" {
 		return nil

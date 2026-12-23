@@ -10,6 +10,8 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/say"
+
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -161,7 +163,7 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 		closeFeishuTurn(ctx, h, th.ID, sess.ID, commandID(meta.ID, meta.Command), words, words)
 	default:
 		why, next, _ := stopWords(thStatus, fmt.Sprintf("[error: %s] %s", class, missionErrMsg))
-		closeFeishuTurn(ctx, h, th.ID, sess.ID, commandID(meta.ID, meta.Command), "没做完："+why+"。"+next+"。", "这条没有做完，请稍后再试。")
+		closeFeishuTurn(ctx, h, th.ID, sess.ID, commandID(meta.ID, meta.Command), say.T("没做完：%s。%s。", why, fmt.Sprintf(next, say.T("打开对话"))), say.T("这条没有做完，请稍后再试。"))
 	}
 	return nil
 }
@@ -240,9 +242,9 @@ func (h *Hub) DetachSession(ctx context.Context, sessionID domain.SessionID, rea
 	for _, next := range h.slots.Complete(th.AgentID, sess.ID) {
 		h.dispatchPromoted(ctx, next)
 	}
-	msg := fmt.Sprintf("会话 %s 已进入 detached_external 接管态（Hub 停止继续写入）。", sess.ID)
+	msg := say.T("会话 %s 已进入 detached_external 接管态（Hub 停止继续写入）。", sess.ID)
 	if strings.TrimSpace(reason) != "" {
-		msg += " 原因: " + strings.TrimSpace(reason)
+		msg += say.T(" 原因: %s", strings.TrimSpace(reason))
 	}
 	_, _ = h.store.AppendMessage(ctx, domain.Message{
 		ChatID:     th.ChatID,
@@ -272,7 +274,7 @@ func (h *Hub) dispatchPromoted(ctx context.Context, next QueuedTurn) {
 	_ = h.store.UpdateSessionStatus(ctx, next.SessionID, domain.SessionRunning, "", "", "")
 	if err := h.sendQueued(ctx, next.NodeID, next.Dispatch); err != nil {
 		if !errors.Is(err, store.ErrStopped) {
-			closeFeishuTurn(ctx, h, next.ThreadID, next.SessionID, next.Dispatch.CommandID, "没发出去："+failureReason(ctx, h, err), "这条没有处理成功，请稍后再试。")
+			closeFeishuTurn(ctx, h, next.ThreadID, next.SessionID, next.Dispatch.CommandID, say.T("没发出去：%s", failureReason(ctx, h, err)), say.T("这条没有处理成功，请稍后再试。"))
 		}
 		closeUnsent(ctx, h, next, err)
 	}

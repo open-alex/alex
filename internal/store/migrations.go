@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/say"
 )
 
 const SchemaVersion = 6
@@ -329,7 +330,7 @@ CREATE INDEX IF NOT EXISTS idx_usage_session ON usage_events(session_id, created
 `
 
 func newerSchemaError(version int) error {
-	return fmt.Errorf("数据库是第 %d 版，这个程序只认识到第 %d 版，没有改动它。请换用新版程序", version, SchemaVersion)
+	return say.Errorf("数据库是第 %d 版，这个程序只认识到第 %d 版，没有改动它。请换用新版程序", version, SchemaVersion)
 }
 
 func checkSchemaVersion(ctx context.Context, db *sql.DB) error {

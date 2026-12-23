@@ -12,6 +12,8 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/extension"
+	"github.com/open-alex/alex/internal/say"
+
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -71,14 +73,14 @@ func (h *Hub) recordExpression(ctx context.Context, item installedExpression, re
 	_ = h.store.SetSystemState(ctx, "expression-log:"+domain.NewID("run"), line)
 }
 func (h *Hub) runExpression(ctx context.Context, item installedExpression, input string) (out string, err error) {
-	status := "运行失败"
+	status := say.T("运行失败")
 	defer func() { h.recordExpression(context.WithoutCancel(ctx), item, status) }()
 	job := extension.Job{Spec: item.Spec, Input: input}
 	var reply extension.Reply
 	if item.Spec.Event == "Plugin" {
 		b, e := h.nodes.callRPC(ctx, item.Node, extension.Method, job, 5*time.Second)
 		if e != nil || json.Unmarshal(b, &reply) != nil || reply.Digest != item.Spec.Digest() {
-			return "", errors.New("节点离线、版本不兼容或未收到有效的执行回执")
+			return "", say.Errorf("设备离线、版本不兼容或未收到有效的执行回执")
 		}
 	} else {
 		reply, err = extension.Run(ctx, job)
@@ -87,9 +89,9 @@ func (h *Hub) runExpression(ctx context.Context, item installedExpression, input
 		}
 	}
 	if store.RedactAndBoundPreview(reply.Output, 8192) != reply.Output {
-		return "", errors.New("扩展输出被拦截")
+		return "", say.Errorf("扩展输出被拦截")
 	}
-	status = "已执行"
+	status = say.T("已执行")
 	if item.Spec.Event != "Plugin" {
 		status = reply.Output
 	}
@@ -98,7 +100,7 @@ func (h *Hub) runExpression(ctx context.Context, item installedExpression, input
 func (h *Hub) hooks(ctx context.Context, event, input string) error {
 	v, e := h.expressions(ctx)
 	if e != nil {
-		return errors.New("无法核对 Hook")
+		return say.Errorf("无法核对 Hook")
 	}
 	for _, item := range v.Items {
 		if !item.Enabled || item.Spec.Event != event {
@@ -106,13 +108,13 @@ func (h *Hub) hooks(ctx context.Context, event, input string) error {
 		}
 		out, e := h.runExpression(ctx, item, input)
 		if (event == "PreToolUse" || event == "SessionStart") && (e != nil || out != "pass") {
-			return fmt.Errorf("受管 Hook %s 拒绝或未能完成检查", item.Spec.Name)
+			return say.Errorf("受管 Hook %s 拒绝或未能完成检查", item.Spec.Name)
 		}
 	}
 	return nil
 }
 func manifest(a expressionChange) (extension.Spec, error) {
-	invalid := errors.New("仅接受单一 Alex 插件清单，或含一个 starlark 类型检查的 Claude Hook。禁止自动导入命令")
+	invalid := say.Errorf("仅接受单一 Alex 插件清单，或含一个 starlark 类型检查的 Claude Hook。禁止自动导入命令")
 	if len(a.Zip) > 0 {
 		files, e := textArchive(a.Zip, "alex-extension.json")
 		if e != nil || len(files) != 1 {
@@ -153,7 +155,7 @@ func (h *Hub) editExpression(ctx context.Context, a expressionChange) (expressio
 	h.expressionMu.Lock()
 	defer h.expressionMu.Unlock()
 	v, e := h.expressions(ctx)
-	invalid := errors.New("扩展版本或状态已改变，请刷新后重试")
+	invalid := say.Errorf("扩展版本或状态已改变，请刷新后重试")
 	if e != nil || a.Revision != v.Revision {
 		return v, "", invalid
 	}
@@ -184,13 +186,13 @@ func (h *Hub) editExpression(ctx context.Context, a expressionChange) (expressio
 	switch a.Action {
 	case "import":
 		if !a.Spec.Valid() || store.RedactAndBoundPreview(a.Spec.Script, 4096) != a.Spec.Script {
-			return v, "", errors.New("请检查名称、事件和受限表达式，移除凭据")
+			return v, "", say.Errorf("请检查名称、事件和受限表达式，移除凭据")
 		}
 		if a.Spec.Event == "Plugin" && a.Node == "" {
-			return v, "", errors.New("请选择安装节点")
+			return v, "", say.Errorf("请选择安装设备")
 		}
 		if item.Enabled || ok && item.Spec.Event != a.Spec.Event {
-			return v, "", errors.New("请先停用旧版本，且不能修改事件类型")
+			return v, "", say.Errorf("请先停用旧版本，且不能修改事件类型")
 		}
 		if ok && item.Spec == a.Spec && item.Node == a.Node {
 			return v, "", nil
@@ -199,7 +201,7 @@ func (h *Hub) editExpression(ctx context.Context, a expressionChange) (expressio
 			item.archiveCurrent()
 		}
 		if len(item.History) > 30 || !ok && len(v.Items) >= 32 {
-			return v, "", errors.New("扩展或修订数超限")
+			return v, "", say.Errorf("扩展或修订数超限")
 		}
 		item.Origin = origin
 		item.ScanID = a.Pick
@@ -208,7 +210,7 @@ func (h *Hub) editExpression(ctx context.Context, a expressionChange) (expressio
 		item.Verified = false
 	case "verify":
 		if len(a.Input) > 8192 || store.RedactAndBoundPreview(a.Input, 8192) != a.Input {
-			return v, "", errors.New("请使用简短、无凭据的测试文本")
+			return v, "", say.Errorf("请使用简短、无凭据的测试文本")
 		}
 		result, e = h.runExpression(ctx, item, a.Input)
 		if e != nil {
@@ -217,7 +219,7 @@ func (h *Hub) editExpression(ctx context.Context, a expressionChange) (expressio
 		item.Verified = true
 	case "enable":
 		if !item.Verified {
-			return v, "", errors.New("需先取得当前版本的执行回执")
+			return v, "", say.Errorf("需先取得当前版本的执行回执")
 		}
 		item.Enabled = true
 	case "disable":
@@ -241,7 +243,7 @@ func (h *Hub) editExpression(ctx context.Context, a expressionChange) (expressio
 	v.Revision++
 	b, e := json.Marshal(v)
 	if e != nil || len(b) > 2<<20 || h.store.SetSystemState(ctx, extensionsKey, string(b)) != nil {
-		return v, "", errors.New("扩展库保存失败")
+		return v, "", say.Errorf("扩展库保存失败")
 	}
 	h.recordExpression(ctx, item, a.Action)
 	return v, result, nil
@@ -258,7 +260,7 @@ func (h *Hub) expressionSettings(w http.ResponseWriter, r *http.Request) {
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
 		dec.DisallowUnknownFields()
 		if dec.Decode(&a) != nil {
-			http.Error(w, "参数错误", 400)
+			http.Error(w, say.T("参数错误"), 400)
 			return
 		}
 		v, result, e = h.editExpression(r.Context(), a)

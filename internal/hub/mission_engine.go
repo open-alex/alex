@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/say"
+
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -73,7 +75,7 @@ func (h *Hub) InstructMission(ctx context.Context, missionID domain.MissionID, r
 	}
 	if len(req.RequestID) > 128 {
 		h.missionMu.Unlock()
-		return MissionInstructResult{}, fmt.Errorf("request_id 太长")
+		return MissionInstructResult{}, say.Errorf("request_id 太长")
 	}
 	raw, _ := json.Marshal(req)
 	hash := domain.ComputeHash(string(raw))
@@ -89,7 +91,7 @@ func (h *Hub) InstructMission(ctx context.Context, missionID domain.MissionID, r
 		if req.RequestID != "" && old.RequestID == req.RequestID {
 			h.missionMu.Unlock()
 			if old.RequestHash != hash {
-				return MissionInstructResult{}, fmt.Errorf("request_id 已用于不同指令")
+				return MissionInstructResult{}, say.Errorf("request_id 已用于不同指令")
 			}
 			return MissionInstructResult{Mission: m, Item: old}, nil
 		}
@@ -105,12 +107,12 @@ func (h *Hub) InstructMission(ctx context.Context, missionID domain.MissionID, r
 		th, err := h.store.GetThread(ctx, req.ThreadID)
 		if err != nil || th.MissionID != m.ID || th.AgentID != m.AgentID || !h.localProfileAllowed(ctx, th) {
 			h.missionMu.Unlock()
-			return MissionInstructResult{}, fmt.Errorf("请先将本人对话关联到当前事项")
+			return MissionInstructResult{}, say.Errorf("请先将本人对话关联到当前事项")
 		}
 	}
 	if m.Status == domain.MissionArchived || m.Status == domain.MissionCompleted {
 		h.missionMu.Unlock()
-		return MissionInstructResult{}, fmt.Errorf("事项已结束，请先重新打开")
+		return MissionInstructResult{}, say.Errorf("事项已结束，请先重新打开")
 	}
 	if m.Status == MissionPausedStatus {
 		if !req.Resume {
@@ -357,7 +359,7 @@ func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domai
 		if e != nil {
 			sendErr = e
 		} else if len(revs) == 0 || revs[len(revs)-1].RevisionNo != a.Revision {
-			sendErr = fmt.Errorf("目标已变化，请核对")
+			sendErr = say.Errorf("目标已变化，请核对")
 		} else {
 			sendReq.modelPrompt = advancePrompt(revs[len(revs)-1], *claimed, items)
 		}
@@ -473,7 +475,7 @@ func (h *Hub) publishMissionOutcome(missionID domain.MissionID, itemID string, f
 	h.bus.Publish("mission.updated", payload)
 }
 
-var errMissionSendUncertain = errors.New("节点可能已收到指令，请核对执行结果")
+var errMissionSendUncertain = say.Errorf("设备可能已收到指令，请核对执行结果")
 
 // Called before accepting any requests. Pending items are known unsent.
 // An in-flight command may already have produced side effects. Do not replay
@@ -552,7 +554,7 @@ func (h *Hub) reviewRun(ctx context.Context, mid domain.MissionID, id string) er
 		}
 		if !it.Restored && it.NodeID != "" && it.SessionID != "" {
 			if !h.nodes.confirmsIdle(it.NodeID, it.SessionID) {
-				return fmt.Errorf("节点仍在执行或尚未重连，请等待节点对账")
+				return say.Errorf("设备仍在执行或尚未重连，请等待设备对账")
 			}
 			sess, e := h.store.GetSession(ctx, it.SessionID)
 			if e != nil {
@@ -560,13 +562,13 @@ func (h *Hub) reviewRun(ctx context.Context, mid domain.MissionID, id string) er
 			}
 			if sess.Status == domain.SessionRunning || sess.Status == domain.SessionStarting || sess.Status == domain.SessionWaitingApproval {
 				if !h.reconcileSingleOrphan(ctx, sess, "node reconnected without this active session") {
-					return fmt.Errorf("无法释放原会话")
+					return say.Errorf("无法释放原会话")
 				}
 			}
 		}
 		return h.store.ReviewMissionRun(ctx, mid, id)
 	}
-	return fmt.Errorf("该执行已处理或不需要核对")
+	return say.Errorf("该执行已处理或不需要核对")
 }
 
 // The user owns the instruction once. Later wakeups and automatic repairs
@@ -578,11 +580,11 @@ func controlNotice(item store.MissionMailboxItem) string {
 	switch item.AuthorID {
 	case "condition":
 		if item.Reason != "" {
-			return "条件已满足，继续执行。" + plainLabel(item.Reason, 150)
+			return say.T("条件已满足，继续执行。%s", plainLabel(item.Reason, 150))
 		}
-		return "条件已满足，继续执行原指令。"
+		return say.T("条件已满足，继续执行原指令。")
 	case "coordinator":
-		return "独立检查未通过，已将失败证据送回原会话返修。"
+		return say.T("独立检查未通过，已将失败证据送回原会话返修。")
 	}
 	return ""
 }

@@ -5,11 +5,12 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
+
 	"path/filepath"
 	"strings"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/say"
 )
 
 // Project folders are references only. No checkout, sync or filesystem write
@@ -36,23 +37,23 @@ type Project struct {
 func (s *Store) SaveProject(ctx context.Context, p Project) (string, error) {
 	p.Name = strings.TrimSpace(p.Name)
 	if p.Name == "" || len(p.Name) > 240 || len(p.Folders) > 50 {
-		return "", fmt.Errorf("请填写项目名称，每个项目最多关联 50 个目录")
+		return "", say.Errorf("请填写项目名称，每个项目最多关联 50 个目录")
 	}
 	used := map[[2]string]bool{}
 	for i, f := range p.Folders {
 		f.Path = strings.TrimSpace(f.Path)
 		if f.NodeID == "" || !filepath.IsAbs(f.Path) || strings.ContainsAny(f.Path, "\x00\r\n") {
-			return "", fmt.Errorf("请选择节点，并填写该节点上的绝对路径")
+			return "", say.Errorf("请选择设备，并填写该设备上的绝对路径")
 		}
 		f.Path = filepath.Clean(f.Path)
 		key := [2]string{string(f.NodeID), f.Path}
 		if used[key] {
-			return "", fmt.Errorf("请勿重复添加同一个目录")
+			return "", say.Errorf("请勿重复添加同一个目录")
 		}
 		used[key] = true
 		p.Folders[i] = f
 		if _, err := s.GetNode(ctx, f.NodeID); err != nil {
-			return "", fmt.Errorf("目录对应的节点已不存在")
+			return "", say.Errorf("目录对应的设备已不存在")
 		}
 	}
 	if p.Folders == nil {
@@ -71,18 +72,18 @@ func (s *Store) SaveProject(ctx context.Context, p Project) (string, error) {
 		var old Project
 		old.ID = p.ID
 		if err = tx.QueryRowContext(ctx, "SELECT name,description,folders_json,policy_json FROM projects WHERE id=?", p.ID).Scan(&old.Name, &old.Description, &raw, &policy); err != nil || json.Unmarshal([]byte(raw), &old.Folders) != nil {
-			return "", errors.New("无法核对原项目")
+			return "", say.Errorf("无法核对原项目")
 		}
 		if err = readLinks(ctx, tx, &old); err != nil {
 			return "", err
 		}
 		if p.Revision != "" && p.Revision != old.RevisionID() {
-			return "", errors.New("项目已在其他位置更新，请刷新后重试")
+			return "", say.Errorf("项目已在其他位置更新，请刷新后重试")
 		}
 		if policy != "" {
 			var hosted ProjectPolicy
 			if json.Unmarshal([]byte(policy), &hosted) != nil {
-				return "", errors.New("无法核对托管策略")
+				return "", say.Errorf("无法核对托管策略")
 			}
 			stillBound := false
 			for _, f := range p.Folders {
@@ -113,12 +114,12 @@ func (s *Store) SaveProject(ctx context.Context, p Project) (string, error) {
 		res, err = tx.ExecContext(ctx, `UPDATE projects SET name=?,description=?,folders_json=? WHERE id=?`, p.Name, p.Description, string(raw), p.ID)
 		if err == nil {
 			if n, _ := res.RowsAffected(); n == 0 {
-				return "", fmt.Errorf("项目不存在")
+				return "", say.Errorf("项目不存在")
 			}
 		}
 	}
 	if err != nil && strings.Contains(err.Error(), "UNIQUE") {
-		return "", fmt.Errorf("项目名称已存在")
+		return "", say.Errorf("项目名称已存在")
 	}
 	if err != nil {
 		return "", err
@@ -229,16 +230,16 @@ func (s *Store) ChangeMission(ctx context.Context, mid domain.MissionID, c Missi
 		return err
 	}
 	if rev != c.Revision || status == domain.MissionArchived {
-		return fmt.Errorf("事项已变更，请刷新页面")
+		return say.Errorf("事项已变更，请刷新页面")
 	}
 	if c.ProjectID != nil {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO mission_workspace(mission_id,project_id) VALUES(?,NULLIF(?,'')) ON CONFLICT(mission_id) DO UPDATE SET project_id=excluded.project_id`, mid, *c.ProjectID); err != nil {
-			return fmt.Errorf("无法关联，请确认项目仍存在")
+			return say.Errorf("无法关联，请确认项目仍存在")
 		}
 	}
 	if c.Checked != nil {
 		if status == domain.MissionCompleted {
-			return fmt.Errorf("请先重新打开事项")
+			return say.Errorf("请先重新打开事项")
 		}
 		var targets []string
 		if err := json.Unmarshal([]byte(milestones), &targets); err != nil {
@@ -247,12 +248,12 @@ func (s *Store) ChangeMission(ctx context.Context, mid domain.MissionID, c Missi
 		seen := map[int]bool{}
 		for _, i := range *c.Checked {
 			if i < 0 || i >= len(targets) || seen[i] {
-				return fmt.Errorf("验收条件已变化")
+				return say.Errorf("验收条件已变化")
 			}
 			seen[i] = true
 		}
 		if c.Action == "complete" && len(seen) != len(targets) {
-			return fmt.Errorf("请逐项确认验收条件")
+			return say.Errorf("请逐项确认验收条件")
 		}
 		raw, _ := json.Marshal(*c.Checked)
 		if _, err := tx.ExecContext(ctx, `INSERT INTO mission_workspace(mission_id,revision,checked_json) VALUES(?,?,?) ON CONFLICT(mission_id) DO UPDATE SET revision=excluded.revision,checked_json=excluded.checked_json`, mid, rev, string(raw)); err != nil {
@@ -263,7 +264,7 @@ func (s *Store) ChangeMission(ctx context.Context, mid domain.MissionID, c Missi
 		switch c.Action {
 		case "complete":
 			if c.Checked == nil || status != domain.MissionActive {
-				return fmt.Errorf("请确认当前事项可以验收")
+				return say.Errorf("请确认当前事项可以验收")
 			}
 			items, err := loadMailboxTx(ctx, tx, mid)
 			if err != nil {
@@ -271,7 +272,7 @@ func (s *Store) ChangeMission(ctx context.Context, mid domain.MissionID, c Missi
 			}
 			for _, it := range items {
 				if it.Status == "needs_review" || it.Status == "in_flight" || it.Status == "pending" {
-					return fmt.Errorf("仍有待执行的指令")
+					return say.Errorf("仍有待执行的指令")
 				}
 			}
 			var busy int
@@ -279,7 +280,7 @@ func (s *Store) ChangeMission(ctx context.Context, mid domain.MissionID, c Missi
 				return err
 			}
 			if busy > 0 {
-				return fmt.Errorf("有对话正在执行或等待审批")
+				return say.Errorf("有对话正在执行或等待审批")
 			}
 			if _, err := tx.ExecContext(ctx, `UPDATE triggers SET enabled=0 WHERE mission_id=? AND kind='condition'`, mid); err != nil {
 				return err
@@ -287,14 +288,14 @@ func (s *Store) ChangeMission(ctx context.Context, mid domain.MissionID, c Missi
 			status = domain.MissionCompleted
 		case "reopen":
 			if status != domain.MissionCompleted {
-				return fmt.Errorf("只能重新打开已完成事项")
+				return say.Errorf("只能重新打开已完成事项")
 			}
 			if _, err := tx.ExecContext(ctx, `UPDATE mission_workspace SET control_json='' WHERE mission_id=?`, mid); err != nil {
 				return err
 			}
 			status = domain.MissionActive
 		default:
-			return fmt.Errorf("未知操作")
+			return say.Errorf("未知操作")
 		}
 		if _, err := tx.ExecContext(ctx, "UPDATE missions SET status=?,updated_at=? WHERE id=?", status, nowRFC3339(), mid); err != nil {
 			return err

@@ -5,13 +5,14 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
+
 	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/say"
 )
 
 // ProjectPolicy selects a named check and a node-approved checkout. It never
@@ -44,7 +45,7 @@ func (s *Store) SetProjectPolicy(ctx context.Context, id string, p *ProjectPolic
 	value := ""
 	if p != nil {
 		if !filepath.IsAbs(p.Repository) || filepath.Clean(p.Repository) != p.Repository || p.NodeID == "" || (p.Check != "go-test" && p.Check != "regression") || (p.Finish != "verify" && p.Finish != "commit" && p.Finish != "staging") {
-			return fmt.Errorf("项目工作位置或收尾策略无效")
+			return say.Errorf("项目工作位置或收尾策略无效")
 		}
 		var entries []ProjectFolder
 		if err = json.Unmarshal([]byte(folders), &entries); err != nil {
@@ -57,16 +58,16 @@ func (s *Store) SetProjectPolicy(ctx context.Context, id string, p *ProjectPolic
 			}
 		}
 		if !allowed {
-			return fmt.Errorf("请先登记该节点上的 Git 仓库根目录")
+			return say.Errorf("请先登记该设备上的 Git 仓库根目录")
 		}
 		if p.Finish == "staging" && p.Check != "regression" {
-			return fmt.Errorf("切换演练站需要完整回归和已验证构建")
+			return say.Errorf("切换演练站需要完整回归和已验证构建")
 		}
 		if p.CIProbe != "" && p.CIProbe != "ci" && (p.CIProbe != "regression" || p.Check != "regression") {
-			return fmt.Errorf("请选择登记的 CI 或本机完整回归作为检查来源")
+			return say.Errorf("请选择登记的 CI 或本机完整回归作为检查来源")
 		}
 		if p.Finish != "verify" && (p.Branch == "" || strings.HasPrefix(p.Branch, "-") || strings.ContainsAny(p.Branch, " :\n\r\t") || strings.Contains(p.Branch, "..")) {
-			return fmt.Errorf("收尾需要指定目标分支")
+			return say.Errorf("收尾需要指定目标分支")
 		}
 		if p.Default {
 			var other int
@@ -74,7 +75,7 @@ func (s *Store) SetProjectPolicy(ctx context.Context, id string, p *ProjectPolic
 				return err
 			}
 			if other != 0 {
-				return fmt.Errorf("已有默认托管项目，请先取消原默认项")
+				return say.Errorf("已有默认托管项目，请先取消原默认项")
 			}
 		}
 		b, _ := json.Marshal(p)
@@ -224,7 +225,7 @@ func (s *Store) Controls(ctx context.Context) (map[domain.MissionID]MissionContr
 	return all, rows.Err()
 }
 
-var ErrStaleControl = errors.New("事项已有新进展，请刷新后再操作")
+var ErrStaleControl = say.Errorf("事项已有新进展，请刷新后再操作")
 
 // A control update may add a wait, finish a wait and enqueue exactly one
 // successor, or simply extend the owner's deadline. All share one commit.
@@ -286,7 +287,7 @@ func (s *Store) ChangeControl(ctx context.Context, mid domain.MissionID, op Cont
 	now := op.Now.UTC().Format(time.RFC3339Nano)
 	if w := op.Wait; w != nil {
 		if w.ID == "" || w.MissionID != mid || w.Kind != "condition" || w.Prompt == "" {
-			return c, fmt.Errorf("等待条件不完整")
+			return c, say.Errorf("等待条件不完整")
 		}
 		_, err = tx.ExecContext(ctx, `INSERT INTO triggers(id,agent_id,mission_id,name,kind,schedule_expr,prompt,target_node,enabled,next_run_at)
   VALUES(?,?,?,?,'condition',?,?,?,1,?)`, w.ID, w.AgentID, mid, w.Name, w.ScheduleExpr, w.Prompt, w.TargetNode, w.NextRunAt.UTC().Format(time.RFC3339Nano))
@@ -311,7 +312,7 @@ func (s *Store) ChangeControl(ctx context.Context, mid domain.MissionID, op Cont
 	var enqueued MissionMailboxItem
 	if item := op.Enqueue; item != nil {
 		if op.Override {
-			if err = stopPendingControl(ctx, tx, mid, "本人已给出新指令"); err != nil {
+			if err = stopPendingControl(ctx, tx, mid, say.T("本人已给出新指令")); err != nil {
 				return c, err
 			}
 		}
@@ -324,7 +325,7 @@ func (s *Store) ChangeControl(ctx context.Context, mid domain.MissionID, op Cont
 				return c, ErrMissionReview
 			}
 		}
-		if _, e = pauseAdvance(ctx, tx, items, "收到新的执行指令"); e != nil {
+		if _, e = pauseAdvance(ctx, tx, items, say.T("收到新的执行指令")); e != nil {
 			return c, e
 		}
 		next := *item

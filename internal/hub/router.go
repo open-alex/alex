@@ -15,6 +15,8 @@ import (
 
 	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/say"
+
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -141,15 +143,15 @@ func pointed(ctx context.Context, h *Hub, req SendRequest, places []place) (choi
 	}
 	switch id := domain.ThreadID(threadIDRe.FindString(req.Prompt)); {
 	case req.newTopic || req.ForceNewSession:
-		return decide.New, "你要求新开一条"
+		return decide.New, say.T("你要求新开一条")
 	case req.ThreadID != "":
-		return decide.Say + "_" + string(req.ThreadID), "你开着这条对话"
+		return decide.Say + "_" + string(req.ThreadID), say.T("你开着这条对话")
 	case at(id):
-		return decide.Say + "_" + string(id), "你写了这条对话的编号"
+		return decide.Say + "_" + string(id), say.T("你写了这条对话的编号")
 	}
 	for _, key := range req.quoted {
 		if m, err := h.store.GetMessageByExternalID(ctx, key); err == nil && at(m.ThreadID) {
-			return decide.Say + "_" + string(m.ThreadID), "你引用的消息在这条对话里"
+			return decide.Say + "_" + string(m.ThreadID), say.T("你引用的消息在这条对话里")
 		}
 	}
 	return "", ""
@@ -163,15 +165,15 @@ func byDefault(ctx context.Context, h *Hub, req SendRequest, places []place) (ch
 		// Its own conversation from last time, not one that sounds alike.
 		for _, p := range places {
 			if ch, err := h.store.GetChat(ctx, p.ChatID); err == nil && ch.Channel == "trigger" && ch.ExternalChatID == req.ExternalChatID {
-				return decide.Say + "_" + string(p.ID), "接着这个自动任务上次的对话"
+				return decide.Say + "_" + string(p.ID), say.T("接着这个自动任务上次的对话")
 			}
 		}
 	case req.feishuRoute != nil:
 		if k := slices.IndexFunc(places, func(p place) bool { return p.latest }); k >= 0 {
-			return decide.Say + "_" + string(places[k].ID), "接着最近一条对话"
+			return decide.Say + "_" + string(places[k].ID), say.T("接着最近一条对话")
 		}
 	}
-	return decide.New, "新开一条对话"
+	return decide.New, say.T("新开一条对话")
 }
 
 // IntakeSend finds out what to do with a sentence that was not said inside a
@@ -222,7 +224,7 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 				if !decide.Settled(v.Answer) {
 					return askWhere(ctx, h, req, log, asking(v.Answer, real, near))
 				}
-				choice, why = log.Choice, "按意思判断"
+				choice, why = log.Choice, say.T("按意思判断")
 			}
 		}
 	}
@@ -261,7 +263,7 @@ func carryOut(ctx context.Context, h *Hub, req SendRequest, log store.Route, pla
 			if k := slices.IndexFunc(places, func(p place) bool { return p.ID == tid }); k >= 0 && places[k].running {
 				action = "steer_running"
 			} else if k < 0 && req.feishuRoute != nil {
-				return SendResult{}, refusal("这条对话现在接不上，请到网页打开它再说")
+				return SendResult{}, refusal(say.T("这条对话现在接不上，请到网页打开它再说"))
 			}
 			req.ThreadID = tid
 			if err = asOnPage(ctx, h, &req); err != nil {
@@ -271,7 +273,7 @@ func carryOut(ctx context.Context, h *Hub, req SendRequest, log store.Route, pla
 		res, err = h.Send(ctx, req)
 		res.RouteAction = action
 		if errors.Is(err, errCannotHear) && req.feishuRoute != nil {
-			err = refusal(err.Error() + "。如果说的是另一件事，前面加上 /new 再发一次")
+			err = refusal(say.T("%s。如果说的是另一件事，前面加上 /new 再发一次", err.Error()))
 		}
 	default:
 		err = fmt.Errorf("unknown choice %q", choice)
@@ -295,14 +297,14 @@ func stopEach(ctx context.Context, h *Hub, req SendRequest, running []domain.Thr
 	if len(running) == 1 {
 		return stopNamed(ctx, h, req, running[0], 0)
 	}
-	res := SendResult{RouteAction: "stopped", StatusText: "现在没有在跑的任务。"}
+	res := SendResult{RouteAction: "stopped", StatusText: say.T("现在没有在跑的任务。")}
 	var said []string
 	var failed error
 	for _, id := range running {
 		one, err := stopNamed(ctx, h, req, id, 0)
 		if err != nil {
 			failed = cmp.Or(failed, err)
-			one.StatusText = "有一件" + err.Error()
+			one.StatusText = say.T("有一件%s", err.Error())
 		}
 		said = append(said, "- "+one.StatusText)
 		res.ChatID, res.ThreadID = one.ChatID, one.ThreadID
@@ -361,12 +363,12 @@ func asking(a decide.Answer, real func(string) string, places []place) RouteQues
 		}
 	}
 	slices.SortFunc(likely, func(x, y string) int { return cmp.Or(cmp.Compare(odds[y], odds[x]), cmp.Compare(x, y)) })
-	q := RouteQuestion{Text: "没听准这句是说哪件事，点一下："}
+	q := RouteQuestion{Text: say.T("没听准这句是说哪件事，点一下：")}
 	add := func(choice string) {
 		verb, id := decide.Target(choice)
 		label := map[string]string{
-			decide.Say: "接着说「" + title[id] + "」", decide.Stop: "停掉「" + title[id] + "」", decide.StopAll: fmt.Sprintf("%d 件全部停下", len(running)),
-			decide.Overall: "看全部进度", decide.New: "当成一件新的事",
+			decide.Say: say.T("接着说「%s」", title[id]), decide.Stop: say.T("停掉「%s」", title[id]), decide.StopAll: say.T("%d 件全部停下", len(running)),
+			decide.Overall: say.T("看全部进度"), decide.New: say.T("当成一件新的事"),
 		}[verb]
 		if label != "" && len(q.Options) < 6 && !slices.ContainsFunc(q.Options, func(o RouteOption) bool { return o.Choice == choice }) {
 			q.Options = append(q.Options, RouteOption{choice, label})
@@ -374,7 +376,7 @@ func asking(a decide.Answer, real func(string) string, places []place) RouteQues
 	}
 	verb, id := decide.Target(real(a.Choice))
 	if verb == decide.Stop || verb == decide.StopAll || verb == decide.Unclear {
-		q.Text = "你是要停下在跑的事吗？现在都没有停，点一下："
+		q.Text = say.T("你是要停下在跑的事吗？现在都没有停，点一下：")
 		if verb != decide.Unclear {
 			add(real(a.Choice))
 		}
@@ -423,14 +425,14 @@ func saidAway(log store.Route, who SendRequest) bool {
 // nothing by being picked on this machine. An empty choice drops it.
 func pickRoute(ctx context.Context, h *Hub, id, choice string, who SendRequest) (SendResult, SendRequest, error) {
 	if !h.verifiedOwner(ctx, who.ownerBinding) {
-		return SendResult{}, SendRequest{}, refusal("只有本人能选")
+		return SendResult{}, SendRequest{}, refusal(say.T("只有本人能选"))
 	}
 	log, w, err := waitingFor(ctx, h, id)
 	if err != nil {
 		return SendResult{}, SendRequest{}, err
 	}
 	if choice != "" && !slices.ContainsFunc(w.Question.Options, func(o RouteOption) bool { return o.Choice == choice }) {
-		return SendResult{}, SendRequest{}, refusal("没有这个选项")
+		return SendResult{}, SendRequest{}, refusal(say.T("没有这个选项"))
 	}
 	req := w.Request
 	req.modelPrompt, req.feishuRoute, req.quoted, req.ownerBinding = w.ModelPrompt, w.Feishu, w.Quoted, who.ownerBinding
@@ -450,7 +452,7 @@ func pickRoute(ctx context.Context, h *Hub, id, choice string, who SendRequest) 
 	if choice == "" {
 		return SendResult{RouteAction: "dropped"}, req, nil
 	}
-	res, err := carryOut(ctx, h, req, log, places, "你选的")
+	res, err := carryOut(ctx, h, req, log, places, say.T("你选的"))
 	if err != nil {
 		// Nothing was done, so the sentence waits on.
 		log.Waiting, log.Picked = kept, ""
@@ -475,7 +477,7 @@ func waitingFor(ctx context.Context, h *Hub, id string) (store.Route, waiting, e
 
 func alreadyPicked(err error) error {
 	if errors.Is(err, sql.ErrNoRows) {
-		return refusal("这句已经处理过了")
+		return refusal(say.T("这句已经处理过了"))
 	}
 	return err
 }

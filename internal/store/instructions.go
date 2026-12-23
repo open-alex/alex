@@ -4,11 +4,12 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
+
 	"fmt"
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/say"
 )
 
 // The old FIFO API is now a view of the same durable instructions used by
@@ -186,7 +187,7 @@ func (s *Store) ClaimDelivery(ctx context.Context, id string) error {
 }
 
 // ErrStopped means the owner's stop reached a queued turn before its dispatch.
-var ErrStopped = errors.New("已停止，这一轮没有开始")
+var ErrStopped = say.Errorf("已停止，这一轮没有开始")
 
 // RequestStop leaves the owner's stop on a turn until that turn ends, across
 // restarts. The same write claims a queued turn, so it can no longer be sent.

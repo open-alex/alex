@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/say"
+
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -36,18 +38,18 @@ func (h *Hub) auditAnswer(ctx context.Context, mid domain.MissionID) (string, er
 	}
 	c, open, checks, verified := f.control, f.open, f.checks, f.verified
 	title := m.Title
-	verdict := "尚未完结"
-	next := "请核对验收条件，或告诉我还需要做什么。"
+	verdict := say.T("尚未完结")
+	next := say.T("请核对验收条件，或告诉我还需要做什么。")
 	switch {
 	case m.Status == domain.MissionArchived:
-		verdict = "已归档，未确认交付"
-		next = "如要继续，请先恢复该事项。"
+		verdict = say.T("已归档，未确认交付")
+		next = say.T("如要继续，请先恢复该事项。")
 	case m.Status == domain.MissionCompleted && verified:
-		verdict = "已核验完结"
-		next = "本次约定的交付步骤均有回执。"
+		verdict = say.T("已核验完结")
+		next = say.T("本次约定的交付步骤均有回执。")
 	case m.Status == domain.MissionCompleted:
-		verdict = "已标记完成，缺少完整的独立验收证据"
-		next = "如需继续核验，请重新打开事项。"
+		verdict = say.T("已标记完成，缺少完整的独立验收证据")
+		next = say.T("如需继续核验，请重新打开事项。")
 	default:
 		for _, lane := range [][]ProgressItem{p.Doing, p.Waiting, p.Owner, p.Replied, p.Idle} {
 			for _, row := range lane {
@@ -59,29 +61,29 @@ func (h *Hub) auditAnswer(ctx context.Context, mid domain.MissionID) (string, er
 				}
 				next = plainLabel(row.Detail, 160)
 				if row.Approval != "" {
-					next = "操作需要你批准或拒绝。"
+					next = say.T("操作需要你批准或拒绝。")
 				}
 				if row.NextCheck != nil {
-					next += "。下次检查 " + row.NextCheck.Local().Format("01-02 15:04:05") + "。"
+					next += say.T("。下次检查 %s。", row.NextCheck.Local().Format("01-02 15:04:05"))
 				}
 				if row.AskAt != nil && !h.now().Before(*row.AskAt) {
-					next += " 可以指定再等多久，或直接告诉我怎么做。"
+					next += say.T(" 可以指定再等多久，或直接告诉我怎么做。")
 				}
 			}
 		}
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "**%s** · [%s](/missions/%s)\n\n", verdict, plainLabel(title, 70), mid)
-	fmt.Fprintf(&b, "**决策记录** · 第 %d 版 · %s\n\n", rev.RevisionNo, rev.CreatedAt.Local().Format("2006-01-02 15:04"))
+	b.WriteString(say.T("**决策记录** · 第 %d 版 · %s\n\n", rev.RevisionNo, rev.CreatedAt.Local().Format("2006-01-02 15:04")))
 	if len(revs) > 1 {
-		fmt.Fprintf(&b, "- 原目标 · %s\n", plainLabel(revs[len(revs)-2].Goal, 140))
+		b.WriteString(say.T("- 原目标 · %s\n", plainLabel(revs[len(revs)-2].Goal, 140)))
 	}
-	fmt.Fprintf(&b, "- 当前目标 · %s\n", plainLabel(originalInstruction(rev.Goal), 180))
+	b.WriteString(say.T("- 当前目标 · %s\n", plainLabel(originalInstruction(rev.Goal), 180)))
 	reason := rev.Reason
 	if reason == "" || reason == "initial mission creation" {
-		reason = "记录中没有单独说明修改原因"
+		reason = say.T("记录中没有单独说明修改原因")
 	}
-	fmt.Fprintf(&b, "- 原因 · %s\n\n", plainLabel(reason, 200))
+	b.WriteString(say.T("- 原因 · %s\n\n", plainLabel(reason, 200)))
 	// This is attributed public progress, never an acceptance receipt.
 	// Restrict the lookup to the actual reply to the verified command.
 	if c.Command != "" && c.Thread != "" {
@@ -92,44 +94,44 @@ func (h *Hub) auditAnswer(ctx context.Context, mid domain.MissionID) (string, er
 			WHERE i.id=? AND r.thread_id=? AND r.sender_type='assistant' AND r.recalled=0
 			AND t.kind<>'thinking' AND trim(t.progress_before)<>'' ORDER BY t.rowid DESC LIMIT 1`, c.Command, c.Thread).Scan(&explanation)
 		if err == nil {
-			fmt.Fprintf(&b, "[执行时的公开说明](/c/%s) · %s\n\n", c.Thread, plainLabel(explanation, 220))
+			b.WriteString(say.T("[执行时的公开说明](/c/%s) · %s\n\n", c.Thread, plainLabel(explanation, 220)))
 		}
 	}
 	if len(checks) != 0 {
-		b.WriteString("**完成清单**\n\n")
+		b.WriteString(say.T("**完成清单**\n\n"))
 		for _, ev := range checks {
-			label := "未满足"
+			label := say.T("未满足")
 			if ev.Missing {
-				label = "无法判断"
+				label = say.T("无法判断")
 			} else if ev.Passed {
-				label = "已满足"
+				label = say.T("已满足")
 			}
 			fmt.Fprintf(&b, "- %s · %s · %s\n", ev.Step, label, plainLabel(ev.Detail, 110))
 		}
 		b.WriteString("\n")
 	}
 	if !c.AutoClose && len(rev.Milestones) > 0 {
-		b.WriteString("**人工验收条件**\n\n")
+		b.WriteString(say.T("**人工验收条件**\n\n"))
 		for i, goal := range rev.Milestones {
-			status := "待核对"
+			status := say.T("待核对")
 			if f.checked[i] {
-				status = "已勾选"
+				status = say.T("已勾选")
 			}
 			fmt.Fprintf(&b, "- %s · %s\n", plainLabel(goal, 140), status)
 		}
 		b.WriteString("\n")
 	} else if len(checks) == 0 {
-		b.WriteString("没有独立检查记录。仅有对话回复无法确认交付。\n\n")
+		b.WriteString(say.T("没有独立检查记录。仅有对话回复无法确认交付。\n\n"))
 	}
 	if open > 0 {
-		fmt.Fprintf(&b, "还有 %d 个子任务未完成。\n\n", open)
+		b.WriteString(say.T("还有 %d 个子任务未完成。\n\n", open))
 	}
 	if c.AutoClose && f.unchecked() > 0 {
-		fmt.Fprintf(&b, "还有 %d 条验收条件未勾选。\n\n", f.unchecked())
+		b.WriteString(say.T("还有 %d 条验收条件未勾选。\n\n", f.unchecked()))
 	}
-	fmt.Fprintf(&b, "**当前情况与下一步**\n\n%s", next)
+	b.WriteString(say.T("**当前情况与下一步**\n\n%s", next))
 	if c.Thread != "" {
-		fmt.Fprintf(&b, "\n\n[查看原对话](/c/%s)", c.Thread)
+		b.WriteString(say.T("\n\n[查看原对话](/c/%s)", c.Thread))
 	}
 	return b.String(), nil
 }
@@ -204,16 +206,16 @@ func (f deliveryFacts) unchecked() int {
 func (f deliveryFacts) completionDetail() string {
 	if f.verified {
 		if f.control.Detail == "" {
-			return "已核验完结"
+			return say.T("已核验完结")
 		}
-		return "已核验完结 · " + f.control.Detail
+		return say.T("已核验完结 · %s", f.control.Detail)
 	}
-	detail := "已标记完成，未核实独立交付"
+	detail := say.T("已标记完成，未核实独立交付")
 	if f.open > 0 {
-		detail += fmt.Sprintf(" · %d 个子任务未完成", f.open)
+		detail += say.T(" · %d 个子任务未完成", f.open)
 	}
 	if n := f.unchecked(); n > 0 {
-		detail += fmt.Sprintf(" · %d 条验收条件未勾选", n)
+		detail += say.T(" · %d 条验收条件未勾选", n)
 	}
 	return detail
 }

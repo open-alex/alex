@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -14,6 +15,8 @@ import (
 	larkcore "github.com/larksuite/oapi-sdk-go/v3/core"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/say"
+
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -285,36 +288,31 @@ func noticeCard(card noticeGroup, link func(c notice, label string) string) map[
 	add := func(size, text string) {
 		elements = append(elements, map[string]any{"tag": "markdown", "content": text, "text_size": size, "margin": "2px 0px 2px 0px"})
 	}
-	summary := cases[0].label + "：" + feishuTruncatePlain(cases[0].title, 64)
+	summary := say.T("%s：%s", cases[0].label, feishuTruncatePlain(cases[0].title, 64))
 	if c := cases[0]; card.id == c.id {
-		next := c.next
-		if to := link(c, "打开对话"); to != "" {
-			next = strings.Replace(next, "打开对话", to, 1)
-		} else {
-			next = strings.Replace(next, "打开对话", "在 Alex 里打开这条对话", 1)
-		}
+		next := strings.Replace(c.next, "%s", cmp.Or(link(c, say.T("打开对话")), say.T("在 Alex 里打开这条对话")), 1)
 		add("normal_v2", fmt.Sprintf("**%s**  <text_tag color='neutral'>%s</text_tag>", feishuEscapeInlineMD(feishuTruncatePlain(c.title, 72)), c.label))
-		add("normal_v2", "原因："+c.why+"\n下一步："+next)
+		add("normal_v2", say.T("原因：%s\n下一步：%s", c.why, next))
 		foot := c.node
 		if c.detail != "" {
 			foot += " · " + c.detail
 		}
 		add("x-small", "<font color='grey'>"+feishuEscapeInlineMD(foot)+"</font>")
 	} else {
-		summary = fmt.Sprintf("有 %d 件事在等你", len(cases))
+		summary = say.T("有 %d 件事在等你", len(cases))
 		add("normal_v2", "**"+summary+"**")
 		for i, c := range cases {
 			if i == 10 {
-				add("normal_v2", fmt.Sprintf("还有 %d 件，在 Alex 里看。", len(cases)-i))
+				add("normal_v2", say.T("还有 %d 件，在 Alex 里看。", len(cases)-i))
 				break
 			}
 			title, about := c.title, c.node+" · "+c.why
 			if c.approval != nil {
 				title, about = approvalStep(*c.approval), about+" · "+feishuTruncatePlain(c.title, 40)
 			}
-			add("normal_v2", fmt.Sprintf("**%s**\n%s  %s", feishuEscapeInlineMD(feishuTruncatePlain(title, 72)), feishuEscapeInlineMD(about), link(c, "打开对话")))
+			add("normal_v2", fmt.Sprintf("**%s**\n%s  %s", feishuEscapeInlineMD(feishuTruncatePlain(title, 72)), feishuEscapeInlineMD(about), link(c, say.T("打开对话"))))
 		}
-		add("x-small", "<font color='grey'>要批准的，在对话里点批准。停下的，在对话里说「继续」。</font>")
+		add("x-small", say.T("<font color='grey'>要批准的，在对话里点批准。停下的，在对话里说「继续」。</font>"))
 	}
 	return map[string]any{
 		"schema": "2.0",
@@ -344,7 +342,7 @@ ORDER BY a.created_at`, ApprovalKindRSIProposal)
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
-		c, a := notice{why: "等你批准"}, domain.Approval{Status: domain.ApprovalPending}
+		c, a := notice{why: say.T("等你批准")}, domain.Approval{Status: domain.ApprovalPending}
 		var asked, until string
 		if err := rows.Scan(&a.ID, &a.SessionID, &a.ThreadID, &a.NodeID, &a.Kind, &a.Payload, &asked, &until, &c.title, &c.node, &c.recorded); err != nil {
 			return nil, err
@@ -375,7 +373,7 @@ WHERE o.status='pending'`, voidPrefix)
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
-		c, a := notice{label: "没有执行", why: "你批准后，设备没在有效期内确认收到", next: "要继续就打开对话直接说", recorded: true}, domain.Approval{}
+		c, a := notice{label: say.T("没有执行"), why: say.T("你批准后，设备没在有效期内确认收到"), next: say.T("要继续就%s直接说"), recorded: true}, domain.Approval{}
 		var voided string
 		if err := rows.Scan(&a.ID, &c.thread, &a.Kind, &a.Payload, &voided, &c.detail, &c.node); err != nil {
 			return nil, err
@@ -411,7 +409,7 @@ ORDER BY t.updated_at`, strings.TrimSuffix(since.Format(time.RFC3339Nano), "Z"))
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
-		c := notice{label: "已停下"}
+		c := notice{label: say.T("已停下")}
 		var status, at, job, message, shown string
 		if err := rows.Scan(&c.id, &c.thread, &status, &at, &c.title, &c.node, &job, &c.recorded, &message, &shown); err != nil {
 			return nil, err
@@ -421,17 +419,17 @@ ORDER BY t.updated_at`, strings.TrimSuffix(since.Format(time.RFC3339Nano), "Z"))
 			continue // may still be picked up again, or the reply worker is about to say it
 		}
 		if strings.HasSuffix(shown, "sent") {
-			c.known = "飞书原对话里已经说过"
+			c.known = say.Later("飞书原对话里已经说过")
 		} else if old, err := oldNews(ctx, h, c.id); err != nil {
 			return nil, err
 		} else if old {
-			c.known = "同一件事，没有再发飞书"
+			c.known = say.Later("同一件事，没有再发飞书")
 		}
 		c.title = cleanThreadTitle(c.title)
 		c.why, c.next, c.detail = stopWords(status, message)
 		if job != "" {
-			c.title = "定时任务「" + job + "」"
-			c.next += "。这个任务跑成功之前，再失败不再重复提醒"
+			c.title = say.T("定时任务「%s」", job)
+			c.next += say.T("。这个任务跑成功之前，再失败不再重复提醒")
 		}
 		out = append(out, c)
 	}
@@ -454,26 +452,27 @@ FROM me, worked`, id).Scan(&known)
 	return known, err
 }
 
+// stopWords leaves a blank in next for how to open the conversation.
 func stopWords(status, message string) (why, next, detail string) {
 	if status == string(domain.SessionOutcomeUnknown) {
-		return "设备中途断开，原来的执行已经不在了", "打开对话核对做到了哪一步，再说「继续」", ""
+		return say.T("设备中途断开，原来的执行已经不在了"), say.T("%s核对做到了哪一步，再说「继续」"), ""
 	}
 	if message == "" {
-		return "没能交给设备执行", "确认设备在线，再打开对话重新说一遍", ""
+		return say.T("没能交给设备执行"), say.T("确认设备在线，再%s重新说一遍"), ""
 	}
 	class, detail, _ := strings.Cut(message, "] ")
-	why, next = "执行程序中途退出", "打开对话说「继续」"
+	why, next = say.T("执行程序中途退出"), say.T("%s说「继续」")
 	switch domain.ErrorClass(strings.TrimPrefix(class, "[error: ")) {
 	case domain.ErrRateLimit, domain.ErrQuotaExhaust:
-		why, next = "模型限流，或额度用完了", "等额度恢复后打开对话说「继续」，或者换个模型"
+		why, next = say.T("模型限流，或额度用完了"), say.T("等额度恢复后%s说「继续」，或者换个模型")
 	case domain.ErrAuthInvalid:
-		why, next = "模型账号的登录失效了", "在这台设备上重新登录，再打开对话说「继续」"
+		why, next = say.T("模型账号的登录失效了"), say.T("在这台设备上重新登录，再%s说「继续」")
 	case domain.ErrAPI5xx:
-		why, next = "模型服务出错", "过一会儿打开对话说「继续」"
+		why, next = say.T("模型服务出错"), say.T("过一会儿%s说「继续」")
 	case domain.ErrTimeout:
-		why = "太久没有回应，已经停下"
+		why = say.T("太久没有回应，已经停下")
 	case domain.ErrPolicyBlocked:
-		why, next = "这一步没有得到允许", "打开对话看看要不要换个做法"
+		why, next = say.T("这一步没有得到允许"), say.T("%s看看要不要换个做法")
 	}
 	return why, next, feishuTruncatePlain(store.RedactAndBoundPreview(detail, 400), 160)
 }
@@ -518,13 +517,13 @@ func sendProblem(err error) string {
 	quote := func(s string) string { return feishuTruncatePlain(store.RedactAndBoundPreview(s, 400), 80) }
 	switch {
 	case errors.As(err, &api):
-		return fmt.Sprintf("飞书返回「%s」（%d）", quote(api.Msg), api.Code)
+		return say.T("飞书返回「%s」（%d）", quote(api.Msg), api.Code)
 	case errors.As(err, &token):
-		return fmt.Sprintf("飞书返回「%s」（%d）", quote(token.Msg), token.Code)
+		return say.T("飞书返回「%s」（%d）", quote(token.Msg), token.Code)
 	case errors.As(err, &dial), errors.As(err, &late), errors.As(err, &gateway), errors.As(err, &network), errors.Is(err, context.DeadlineExceeded):
-		return "飞书没连上"
+		return say.T("飞书没连上")
 	}
-	return "发送出错，" + quote(err.Error())
+	return say.T("发送出错，%s", quote(err.Error()))
 }
 
 // PageNotice tells the browser whether Feishu has an item that waits for the owner.
@@ -558,26 +557,26 @@ func pageNotice(ctx context.Context, h *Hub, cfg domain.FeishuConfig, online boo
 	switch {
 	case status == "sent":
 		when, _ := time.Parse(time.RFC3339Nano, at)
-		return &PageNotice{Text: "已发到飞书", At: &when}
+		return &PageNotice{Text: say.T("已发到飞书"), At: &when}
 	case status == "canceled" && why != "":
-		return &PageNotice{Text: why}
+		return &PageNotice{Text: say.T(why)}
 	case !cfg.PrivateNoticesOn():
 		return nil
 	case cfg.Mode != "ws":
-		why = "这种接入方式发不了私聊"
+		why = say.T("这种接入方式发不了私聊")
 	case cfg.OwnerOpenID == "":
-		why = "没绑定你的飞书账号"
+		why = say.T("没绑定你的飞书账号")
 	case status != "pending":
 		if h.now().Sub(it.Since) < noticeDelay+20*time.Second {
 			return nil // may still be sent
 		}
-		return &PageNotice{Text: "只在网页提醒"}
+		return &PageNotice{Text: say.T("只在网页提醒")}
 	case !online:
-		why = "飞书没连上"
+		why = say.T("飞书没连上")
 	case why == "":
 		return nil // about to be sent
 	}
-	return &PageNotice{Text: "没送到：" + why, Failed: true}
+	return &PageNotice{Text: say.T("没送到：%s", why), Failed: true}
 }
 
 // lastInput returns the message behind a conversation's latest turn.

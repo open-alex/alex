@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -56,29 +57,29 @@ func (h *Hub) instructionSettings(w http.ResponseWriter, r *http.Request) {
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 128<<10))
 		dec.DisallowUnknownFields()
 		if dec.Decode(&input) != nil || dec.Decode(new(any)) != io.EOF {
-			http.Error(w, "指令格式无效", http.StatusBadRequest)
+			http.Error(w, say.T("指令格式无效"), http.StatusBadRequest)
 			return
 		}
 		input.Markdown = strings.TrimSpace(input.Markdown)
 		if len(input.Markdown) > instructionMaxBytes || strings.ContainsRune(input.Markdown, 0) || store.RedactAndBoundPreview(input.Markdown, instructionMaxBytes) != input.Markdown {
-			http.Error(w, "请移除凭据或无效字符，并将指令限制在 16 KiB 以内", http.StatusBadRequest)
+			http.Error(w, say.T("请移除凭据或无效字符，并将指令限制在 16 KiB 以内"), http.StatusBadRequest)
 			return
 		}
 		if input.Markdown == "" && (input.Web || input.Feishu) {
-			http.Error(w, "请填写指令或关闭全部来源", http.StatusBadRequest)
+			http.Error(w, say.T("请填写指令或关闭全部来源"), http.StatusBadRequest)
 			return
 		}
 		if input.Feishu && binding == "" {
-			http.Error(w, "请先配置已验证的飞书本人私聊", http.StatusBadRequest)
+			http.Error(w, say.T("请先配置已验证的飞书本人私聊"), http.StatusBadRequest)
 			return
 		}
 		current, err := h.latestInstructions(ctx)
 		if err != nil {
-			http.Error(w, "无法确认当前版本", http.StatusInternalServerError)
+			http.Error(w, say.T("无法确认当前版本"), http.StatusInternalServerError)
 			return
 		}
 		if input.Revision != current.Revision {
-			http.Error(w, "其他窗口已发布新版，请刷新后重新比较", http.StatusConflict)
+			http.Error(w, say.T("其他窗口已发布新版，请刷新后重新比较"), http.StatusConflict)
 			return
 		}
 		next := storedInstruction{instructionVersion: input}
@@ -92,7 +93,7 @@ func (h *Hub) instructionSettings(w http.ResponseWriter, r *http.Request) {
 			_, err = h.store.Writer().ExecContext(ctx, "INSERT INTO system_state(key,value) VALUES(?,?)", fmt.Sprintf("%s%020d", instructionPrefix, next.Revision), string(data))
 		}
 		if err != nil {
-			http.Error(w, "指令未发布，请重新加载", http.StatusInternalServerError)
+			http.Error(w, say.T("指令未发布，请重新加载"), http.StatusInternalServerError)
 			return
 		}
 	default:
@@ -101,7 +102,7 @@ func (h *Hub) instructionSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	rows, err := h.store.Reader().QueryContext(ctx, "SELECT value FROM system_state WHERE key GLOB 'owner-instructions:*' ORDER BY key DESC")
 	if err != nil {
-		http.Error(w, "无法读取指令", http.StatusInternalServerError)
+		http.Error(w, say.T("无法读取指令"), http.StatusInternalServerError)
 		return
 	}
 	defer func() { _ = rows.Close() }()
@@ -110,7 +111,7 @@ func (h *Hub) instructionSettings(w http.ResponseWriter, r *http.Request) {
 		var v storedInstruction
 		var raw string
 		if rows.Scan(&raw) != nil || json.Unmarshal([]byte(raw), &v) != nil {
-			http.Error(w, "指令版本损坏", http.StatusInternalServerError)
+			http.Error(w, say.T("指令版本损坏"), http.StatusInternalServerError)
 			return
 		}
 		// A replaced connector must be explicitly re-authorized, even on rollback.
@@ -118,7 +119,7 @@ func (h *Hub) instructionSettings(w http.ResponseWriter, r *http.Request) {
 		history = append(history, v.instructionVersion)
 	}
 	if rows.Err() != nil {
-		http.Error(w, "无法读取版本记录", http.StatusInternalServerError)
+		http.Error(w, say.T("无法读取版本记录"), http.StatusInternalServerError)
 		return
 	}
 	writeJSON(w, 200, map[string]any{"versions": history, "feishu_available": binding != ""})

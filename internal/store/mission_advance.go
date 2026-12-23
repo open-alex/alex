@@ -5,12 +5,13 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
+
 	"io"
 	"strings"
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/say"
 )
 
 // MissionAdvance belongs to exactly one mailbox entry. Only a local owner
@@ -42,7 +43,7 @@ func (s *Store) StartAdvance(ctx context.Context, mid domain.MissionID, first Mi
 	for _, old := range items {
 		if old.RequestID == first.RequestID {
 			if old.Advance == nil || old.RequestHash != first.RequestHash {
-				return first, fmt.Errorf("请求编号已用于另一项操作")
+				return first, say.Errorf("请求编号已用于另一项操作")
 			}
 			return old, nil
 		}
@@ -50,7 +51,7 @@ func (s *Store) StartAdvance(ctx context.Context, mid domain.MissionID, first Mi
 		case "needs_review":
 			return first, ErrMissionReview
 		case "pending", "in_flight":
-			return first, fmt.Errorf("已有工作，请等待当前执行结束或暂停后再继续")
+			return first, say.Errorf("已有工作，请等待当前执行结束或暂停后再继续")
 		}
 	}
 	var revision int
@@ -59,7 +60,7 @@ func (s *Store) StartAdvance(ctx context.Context, mid domain.MissionID, first Mi
 		return first, err
 	}
 	if first.Advance == nil || first.Advance.Phase != "review" || first.Advance.Revision != revision || status != domain.MissionActive {
-		return first, fmt.Errorf("请核对目标版本和事项状态")
+		return first, say.Errorf("请核对目标版本和事项状态")
 	}
 	first.ID = domain.NewID("mbx")
 	first.MissionID = mid
@@ -110,7 +111,7 @@ func (s *Store) PauseAdvance(ctx context.Context, mid domain.MissionID) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err := stopChainTx(ctx, tx, mid, "本人已暂停，不再派发下一步"); err != nil {
+	if err := stopChainTx(ctx, tx, mid, say.T("本人已暂停，不再派发下一步")); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -186,7 +187,7 @@ func settleAdvance(ctx context.Context, tx *sql.Tx, items []MissionMailboxItem, 
 	}
 	next := MissionAdvance{Run: a.Run, Revision: a.Revision, Note: a.Note, Remaining: a.Remaining, Failures: a.Failures, State: "queued", Phase: "review"}
 	job := MissionMailboxItem{ID: domain.NewID("mbx"), MissionID: it.MissionID, NodeName: it.NodeName, CWD: it.CWD, Harness: it.Harness,
-		Status: "pending", AuthorID: "coordinator", EnqueuedAt: time.Now().UTC(), Instruction: "核对执行证据并决定下一步", Advance: &next}
+		Status: "pending", AuthorID: "coordinator", EnqueuedAt: time.Now().UTC(), Instruction: say.T("核对执行证据并决定下一步"), Advance: &next}
 	priorSummary := a.Summary
 	a.Summary = d.Summary
 	a.State = "blocked"
@@ -204,11 +205,11 @@ func settleAdvance(ctx context.Context, tx *sql.Tx, items []MissionMailboxItem, 
 		}
 		a.Evidence = d.Evidence
 		if state == domain.TaskBlocked && (d.Action != "ask" || a.Summary == "") {
-			a.Summary = "执行结果缺失或格式不符，请核对原对话"
+			a.Summary = say.T("执行结果缺失或格式不符，请核对原对话")
 		}
 		if it.Status == "failed" {
 			state = domain.TaskFailed
-			a.Summary = "执行中断，请核对结果后再继续"
+			a.Summary = say.T("执行中断，请核对结果后再继续")
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE tasks SET status=?,thread_id=?,owner_node_id=?,report_summary=?,transcript_ref=?,updated_at=? WHERE id=? AND mission_id=?`, state, it.ThreadID, it.NodeID, strings.TrimSpace(a.Summary+"\n"+a.Evidence), it.ReplyID, nowRFC3339(), a.TaskID, it.MissionID); err != nil {
 			return nil, err
@@ -218,18 +219,18 @@ func settleAdvance(ctx context.Context, tx *sql.Tx, items []MissionMailboxItem, 
 		}
 		if !stopped && next.Failures >= 3 {
 			a.State = "paused"
-			a.Summary += "（连续三次未通过，已暂停）"
+			a.Summary += say.T("（连续三次未通过，已暂停）")
 			return items, nil
 		}
 	}
 	if stopped {
 		a.State = "paused"
-		a.Summary = strings.TrimSpace(priorSummary + " " + a.Summary + " 已停止自动推进，请核对当前目标和结果。")
+		a.Summary = strings.TrimSpace(say.T("%s %s 已停止自动推进，请核对当前目标和结果。", priorSummary, a.Summary))
 		return items, nil
 	}
 	if a.Phase == "review" {
 		if it.Status == "failed" {
-			a.Summary = "协调回合中断，请核对执行错误"
+			a.Summary = say.T("协调回合中断，请核对执行错误")
 			return items, nil
 		}
 		switch d.Action {
@@ -250,7 +251,7 @@ func settleAdvance(ctx context.Context, tx *sql.Tx, items []MissionMailboxItem, 
 			if d.Task != "" && d.Check != "" {
 				if a.Remaining <= 0 {
 					a.State = "paused"
-					a.Summary = "已到本次工作步数上限。建议下一步：" + d.Task
+					a.Summary = say.T("已到本次工作步数上限。建议下一步：%s", d.Task)
 					return items, nil
 				}
 				next.Phase = "work"
@@ -266,7 +267,7 @@ func settleAdvance(ctx context.Context, tx *sql.Tx, items []MissionMailboxItem, 
 				return append(items, job), nil
 			}
 		}
-		a.Summary = "没有得到有效的下一步或可验收的工作证据，请核对原对话"
+		a.Summary = say.T("没有得到有效的下一步或可验收的工作证据，请核对原对话")
 		return items, nil
 	}
 	a.State = d.Action

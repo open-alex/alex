@@ -268,7 +268,7 @@ func chat(t *testing.T, h *Hub, prompt string, more map[string]string) SendResul
 	for k, v := range more {
 		body[k] = v
 	}
-	return say(t, h, "/api/v1/chat/send", body, viaLocal)
+	return speak(t, h, "/api/v1/chat/send", body, viaLocal)
 }
 
 func oneAtATime(t *testing.T, h *Hub) {

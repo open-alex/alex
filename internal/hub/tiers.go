@@ -9,13 +9,14 @@ import (
 
 	"github.com/open-alex/alex/internal/adapter"
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/say"
 )
 
 const modelTiersKey = "model_tiers"
 
 // The tier used to promise sorting and summaries, which nothing ever gave it.
-const (
-	fastDescription    = "巡检、整理这类轻活；新建的定时任务默认用它"
+var (
+	fastDescription    = say.Later("巡检、整理这类轻活；新建的定时任务默认用它")
 	oldFastDescription = "消息分流、会话标题摘要、WorkingStateLedger 压缩"
 )
 
@@ -27,8 +28,8 @@ func DefaultModelTiers() []domain.ModelTier {
 	return []domain.ModelTier{
 		{
 			ID:          "frontier",
-			Name:        "最强推理",
-			Description: "复杂架构设计、长程 Mission 拆解、疑难问题排查",
+			Name:        say.Later("最强推理"),
+			Description: say.Later("复杂架构设计、长程 Mission 拆解、疑难问题排查"),
 			IsDefault:   false,
 			Candidates: []domain.ModelCandidate{
 				{Harness: domain.HarnessCodex, Model: "", Effort: "high"},
@@ -37,8 +38,8 @@ func DefaultModelTiers() []domain.ModelTier {
 		},
 		{
 			ID:          "workhorse",
-			Name:        "日常主力",
-			Description: "日常对话、代码修改与测试主链路，质量与速度平衡",
+			Name:        say.Later("日常主力"),
+			Description: say.Later("日常对话、代码修改与测试主链路，质量与速度平衡"),
 			IsDefault:   true,
 			Candidates: []domain.ModelCandidate{
 				{Harness: domain.HarnessCodex, Model: "", Effort: "medium"},
@@ -47,8 +48,8 @@ func DefaultModelTiers() []domain.ModelTier {
 		},
 		{
 			ID:          "review",
-			Name:        "独立把关",
-			Description: "换异构模型做代码复核与验收，避免同一模型的盲区",
+			Name:        say.Later("独立把关"),
+			Description: say.Later("换异构模型做代码复核与验收，避免同一模型的盲区"),
 			IsDefault:   false,
 			Candidates: []domain.ModelCandidate{
 				{Harness: domain.HarnessCC, Model: "", Effort: "high"},
@@ -57,7 +58,7 @@ func DefaultModelTiers() []domain.ModelTier {
 		},
 		{
 			ID:          "fast",
-			Name:        "便宜快速",
+			Name:        say.Later("便宜快速"),
 			Description: fastDescription,
 			IsDefault:   false,
 			Candidates: []domain.ModelCandidate{
@@ -66,6 +67,24 @@ func DefaultModelTiers() []domain.ModelTier {
 			},
 		},
 	}
+}
+
+// spoken puts the names the tiers came with into the owner's language. What he
+// wrote himself stays. They are stored in Chinese whatever the language.
+func spoken(tiers []domain.ModelTier) []domain.ModelTier {
+	for _, def := range DefaultModelTiers() {
+		for i := range tiers {
+			if t := &tiers[i]; t.ID == def.ID {
+				if t.Name == def.Name {
+					t.Name = say.T(def.Name)
+				}
+				if t.Description == def.Description {
+					t.Description = say.T(def.Description)
+				}
+			}
+		}
+	}
+	return tiers
 }
 
 func (h *Hub) GetModelTiers(ctx context.Context) []domain.ModelTier {
@@ -140,6 +159,15 @@ func (h *Hub) UpdateModelTier(ctx context.Context, tierID string, patch domain.M
 		})
 	}
 
+	// The page sends back the names it was shown.
+	for _, def := range DefaultModelTiers() {
+		if def.ID == tierID && say.Is(strings.TrimSpace(patch.Name), def.Name) {
+			patch.Name = def.Name
+		}
+		if def.ID == tierID && say.Is(strings.TrimSpace(patch.Description), def.Description) {
+			patch.Description = def.Description
+		}
+	}
 	tiers := h.GetModelTiers(ctx)
 	for i := range tiers {
 		if tiers[i].ID == tierID {

@@ -16,6 +16,8 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/say"
+
 	"github.com/open-alex/alex/internal/store"
 	"github.com/open-alex/alex/internal/version"
 )
@@ -586,7 +588,7 @@ func (nh *NodeHub) callRPC(ctx context.Context, nodeID domain.NodeID, method str
 	case <-timer.C:
 		nh.dropPendingRPC(rpcID)
 		if mayNotKnow {
-			return nil, fmt.Errorf("设备没有回应，可能是%w", errOldDevice)
+			return nil, say.Errorf("设备没有回应，可能是%w", errOldDevice)
 		}
 		return nil, fmt.Errorf("%s timeout for node %q", method, nodeID)
 	case <-ctx.Done():
@@ -614,7 +616,7 @@ func (nh *NodeHub) sendMethod(ctx context.Context, nodeID domain.NodeID, method 
 		return fmt.Errorf("node %q %w", nodeID, errNodeOffline)
 	}
 	if p, isDispatch := payload.(protocol.DispatchCommandParams); isDispatch && p.SkillDigest != "" && (!managed || !extended) {
-		return fmt.Errorf("这台设备还不能隔离运行助手，请更新设备上的 Alex 后再发一次")
+		return say.Errorf("这台设备还不能隔离运行助手，请更新设备上的 Alex 后再发一次")
 	}
 	b, err := json.Marshal(payload)
 	if err != nil {
@@ -669,20 +671,20 @@ func (nh *NodeHub) projectDir(ctx context.Context, id domain.NodeID, q protocol.
 	supported := nc != nil && nc.projectDirs
 	nh.mu.RUnlock()
 	if nc == nil {
-		return res, fmt.Errorf("节点离线，请重新连接后再试")
+		return res, say.Errorf("设备离线，请重新连接后再试")
 	}
 	if !supported {
-		return res, fmt.Errorf("节点版本不支持浏览目录，请更新该节点")
+		return res, say.Errorf("设备版本不支持浏览目录，请更新该设备")
 	}
 	raw, err := nh.callRPC(ctx, id, protocol.MethodProjectDir, q, 6*time.Second)
 	if err != nil {
 		if _, reason, ok := strings.Cut(err.Error(), "): "); ok {
 			return res, fmt.Errorf("%s", reason)
 		}
-		return res, fmt.Errorf("节点未响应，请检查连接并重试")
+		return res, say.Errorf("设备未响应，请检查连接并重试")
 	}
 	if json.Unmarshal(raw, &res) != nil || res.Path == "" {
-		return res, fmt.Errorf("节点返回的目录信息无效")
+		return res, say.Errorf("设备返回的目录信息无效")
 	}
 	return res, nil
 }

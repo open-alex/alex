@@ -12,6 +12,8 @@ import (
 
 	"github.com/open-alex/alex/internal/connector"
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/say"
+
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -60,7 +62,7 @@ func (h *Hub) runConnector(ctx context.Context, node domain.NodeID, q connector.
 	b, e := h.nodes.callRPC(ctx, node, connector.Method, q, 15*time.Second)
 	var out connector.Result
 	if e != nil || json.Unmarshal(b, &out) != nil {
-		return connector.Result{Error: "节点离线、版本不兼容或连接超时"}
+		return connector.Result{Error: say.T("设备离线、版本不兼容或连接超时")}
 	}
 	return out
 }
@@ -74,7 +76,7 @@ func (c connection) tool(name string) *connector.Tool {
 }
 func (h *Hub) changeConnection(ctx context.Context, a connectionAction) (connections, error) {
 	v, e := h.connections(ctx)
-	stale := errors.New("配置已变化，请刷新后重试")
+	stale := say.Errorf("配置已变化，请刷新后重试")
 	if e != nil || v.Revision != a.Revision {
 		return v, stale
 	}
@@ -104,10 +106,10 @@ func (h *Hub) changeConnection(ctx context.Context, a connectionAction) (connect
 		a.Name = ref.Name
 		a.Tool = ""
 		if _, found := v.Items[a.Name]; found || len(v.Items) >= 32 {
-			return v, errors.New("同名服务已存在或数量超限，请先移除旧连接")
+			return v, say.Errorf("同名服务已存在或数量超限，请先移除旧连接")
 		}
 		if a.Node == "" && ref.Kind != "http" {
-			return v, errors.New("stdio 必须选择执行节点")
+			return v, say.Errorf("stdio 必须选择设备")
 		}
 		c = connection{Origin: origin, ScanID: a.Pick, Ref: ref, Node: a.Node, Allowed: map[string]bool{}, Sources: map[string]sourceSnapshot{}}
 	case "pause", "resume":
@@ -145,7 +147,7 @@ func (h *Hub) changeConnection(ctx context.Context, a connectionAction) (connect
 			delete(c.Sources, a.Tool)
 		default:
 			if c.Paused || !c.Allowed[a.Tool] || !t.ReadOnly {
-				return v, errors.New("仅支持已授权且声明只读的无参知识工具")
+				return v, say.Errorf("仅支持已授权且声明只读的无参知识工具")
 			}
 			r := h.runConnector(ctx, c.Node, connector.Request{Ref: c.Ref, Tool: t.Name, Digest: t.Digest})
 			if r.Error != "" {
@@ -162,7 +164,7 @@ func (h *Hub) changeConnection(ctx context.Context, a connectionAction) (connect
 			return v, stale
 		}
 	default:
-		return v, errors.New("不支持的操作")
+		return v, say.Errorf("不支持的操作")
 	}
 	if a.Action == "remove" {
 		delete(v.Items, a.Name)
@@ -182,7 +184,7 @@ func (h *Hub) changeConnection(ctx context.Context, a connectionAction) (connect
 	}
 	b, err := json.Marshal(v)
 	if err != nil || len(b) > 4<<20 || h.store.SetSystemState(ctx, connectionsKey, string(b)) != nil {
-		return v, errors.New("容量超限或保存失败")
+		return v, say.Errorf("容量超限或保存失败")
 	}
 	return v, nil
 }
@@ -197,7 +199,7 @@ func (h *Hub) connectorSettings(w http.ResponseWriter, r *http.Request) {
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 128<<10))
 		dec.DisallowUnknownFields()
 		if dec.Decode(&a) != nil {
-			http.Error(w, "配置错误", 400)
+			http.Error(w, say.T("配置错误"), 400)
 			return
 		}
 		v, e = h.changeConnection(r.Context(), a)
@@ -254,7 +256,7 @@ type connectorArgs struct {
 }
 
 func (h *Hub) extension(ctx context.Context, s domain.Session, list bool, raw json.RawMessage) (any, error) {
-	denied := errors.New("连接未授权、参数不符或版本已变化")
+	denied := say.Errorf("连接未授权、参数不符或版本已变化")
 	if !h.extensionOwner(s) {
 		return nil, denied
 	}
@@ -295,7 +297,7 @@ func (h *Hub) extension(ctx context.Context, s domain.Session, list bool, raw js
 		}
 		key := "connector-run:" + domain.ComputeHash(string(s.ID), a.RequestID)
 		if !h.store.ClaimAction(ctx, key) {
-			return nil, errors.New("已提交，请查看执行记录")
+			return nil, say.Errorf("已提交，请查看执行记录")
 		}
 		result, err := h.runExpression(ctx, item, input)
 		if err != nil {
@@ -313,14 +315,14 @@ func (h *Hub) extension(ctx context.Context, s domain.Session, list bool, raw js
 	}
 	key := "connector-run:" + domain.ComputeHash(string(s.ID), a.RequestID)
 	if !h.store.ClaimAction(ctx, key) {
-		return nil, errors.New("请求已提交，请核对原回执，未重复执行")
+		return nil, say.Errorf("请求已提交，请核对原回执，未重复执行")
 	}
 	r := h.runConnector(ctx, c.Node, connector.Request{Ref: c.Ref, Tool: t.Name, Digest: t.Digest, Args: a.Arguments})
 	if r.Error != "" {
 		return nil, errors.New(r.Error)
 	}
 	if err := h.store.SetSystemState(ctx, key, "returned"); err != nil {
-		return nil, errors.New("已调用，回执未保存，请人工核对")
+		return nil, say.Errorf("已调用，回执未保存，请人工核对")
 	}
 	return map[string]string{"untrusted_text": r.Text, "receipt": key}, nil
 }

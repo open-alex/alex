@@ -16,6 +16,8 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/sag2"
+	"github.com/open-alex/alex/internal/say"
+
 	"gopkg.in/yaml.v3"
 )
 
@@ -98,7 +100,7 @@ func (h *Hub) profilePath() string {
 	return filepath.Join(h.cfg.HomeDir, "hub", "identity", "owner.md")
 }
 
-var errProfile = errors.New("个人档案不可用，请检查 owner.md 的格式和访问权限")
+var errProfile = say.Errorf("个人档案不可用，请检查 owner.md 的格式和访问权限")
 
 func (h *Hub) readSettings() (personalSettings, error) {
 	var p personalSettings
@@ -188,7 +190,7 @@ func (h *Hub) writeSettings(p personalSettings) error {
 func (h *Hub) settingsHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if !h.ownerBrowserRequest(r) {
-		http.Error(w, "请使用本人账号登录 Alex 正式站后访问设置和知识库", http.StatusForbidden)
+		http.Error(w, say.T("请使用本人账号登录 Alex 正式站后访问设置和知识库"), http.StatusForbidden)
 		return
 	}
 	if r.URL.Path == "/api/v1/settings/native-profile" {
@@ -253,11 +255,11 @@ func (h *Hub) settingsHandler(w http.ResponseWriter, r *http.Request) {
 	case http.MethodPut:
 		var p personalSettings
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&p); err != nil {
-			http.Error(w, "设置格式无效", http.StatusBadRequest)
+			http.Error(w, say.T("设置格式无效"), http.StatusBadRequest)
 			return
 		}
 		if p.Revision != current.Revision {
-			http.Error(w, "设置已在其他位置更新，请刷新后再保存", http.StatusConflict)
+			http.Error(w, say.T("设置已在其他位置更新，请刷新后再保存"), http.StatusConflict)
 			return
 		}
 		p.Name = strings.TrimSpace(p.Name)
@@ -267,7 +269,7 @@ func (h *Hub) settingsHandler(w http.ResponseWriter, r *http.Request) {
 		p.Tools = strings.TrimSpace(p.Tools)
 		p.retainManualEdits(current)
 		if strings.ContainsAny(p.Name, "\r\n") || utf8.RuneCountInString(p.Name) > 64 || utf8.RuneCountInString(p.Preferences) > 2000 || utf8.RuneCountInString(p.Style) > 1000 || utf8.RuneCountInString(p.Focus) > 1000 || utf8.RuneCountInString(p.Tools) > 1000 {
-			http.Error(w, "称呼、偏好或助理风格超出长度限制", http.StatusBadRequest)
+			http.Error(w, say.T("称呼、偏好或助理风格超出长度限制"), http.StatusBadRequest)
 			return
 		}
 		p.binding = current.binding
@@ -275,7 +277,7 @@ func (h *Hub) settingsHandler(w http.ResponseWriter, r *http.Request) {
 			p.binding = ""
 			if *p.BindFeishu {
 				if binding == "" {
-					http.Error(w, "请先配置飞书本人私聊", 400)
+					http.Error(w, say.T("请先配置飞书本人私聊"), 400)
 					return
 				}
 				p.binding = binding
@@ -285,7 +287,7 @@ func (h *Hub) settingsHandler(w http.ResponseWriter, r *http.Request) {
 			err = noteForgotten(ctx, h)
 		}
 		if err = errors.Join(err, h.writeSettings(p)); err != nil {
-			http.Error(w, "保存失败，请检查档案目录", http.StatusInternalServerError)
+			http.Error(w, say.T("保存失败，请检查档案目录"), http.StatusInternalServerError)
 			return
 		}
 		current, err = h.readSettings()
@@ -306,7 +308,7 @@ func (h *Hub) memoryHandler(ctx context.Context, w http.ResponseWriter, r *http.
 	agent, _, err := h.EnsureDefaults(ctx)
 	idx := h.gateway.sag2()
 	if err != nil || idx == nil {
-		http.Error(w, "记忆索引暂不可用", http.StatusServiceUnavailable)
+		http.Error(w, say.T("记忆索引暂不可用"), http.StatusServiceUnavailable)
 		return
 	}
 	switch r.Method {
@@ -317,13 +319,13 @@ func (h *Hub) memoryHandler(ctx context.Context, w http.ResponseWriter, r *http.
 			Content string `json:"content"`
 		}
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<10)).Decode(&m); err != nil {
-			http.Error(w, "记忆格式无效", http.StatusBadRequest)
+			http.Error(w, say.T("记忆格式无效"), http.StatusBadRequest)
 			return
 		}
 		m.Title = strings.TrimSpace(m.Title)
 		m.Content = strings.TrimSpace(m.Content)
 		if m.Title == "" || m.Content == "" || strings.ContainsAny(m.Title, "\n\r") || utf8.RuneCountInString(m.Title) > 100 || utf8.RuneCountInString(m.Content) > 2000 {
-			http.Error(w, "请填写标题与内容，并检查长度", http.StatusBadRequest)
+			http.Error(w, say.T("请填写标题与内容，并检查长度"), http.StatusBadRequest)
 			return
 		}
 		// Explicit IDs prevent a manual addition from superseding a similar entry.
@@ -332,7 +334,7 @@ func (h *Hub) memoryHandler(ctx context.Context, w http.ResponseWriter, r *http.
 		id := r.URL.Query().Get("id")
 		doc, e := idx.ReadDoc(ctx, id, domain.VisibilityPrivate)
 		if e != nil || doc.AgentID != string(agent.ID) || doc.Kind != "memory" || doc.TrustOrigin != domain.TrustDomainOwner || doc.Status != "active" || doc.ID != id {
-			http.Error(w, "找不到此记忆", 404)
+			http.Error(w, say.T("找不到此记忆"), 404)
 			return
 		}
 		_, err = idx.Forget(ctx, id)
@@ -341,12 +343,12 @@ func (h *Hub) memoryHandler(ctx context.Context, w http.ResponseWriter, r *http.
 		return
 	}
 	if err != nil {
-		http.Error(w, "记忆更新失败", http.StatusInternalServerError)
+		http.Error(w, say.T("记忆更新失败"), http.StatusInternalServerError)
 		return
 	}
 	items, err := idx.ListOwnerMemories(ctx, string(agent.ID))
 	if err != nil {
-		http.Error(w, "记忆列表加载失败", http.StatusInternalServerError)
+		http.Error(w, say.T("记忆列表加载失败"), http.StatusInternalServerError)
 		return
 	}
 	writeJSON(w, http.StatusOK, items)

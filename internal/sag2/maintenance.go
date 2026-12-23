@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/say"
 )
 
 const undoWindow = 24 * time.Hour
@@ -169,7 +170,7 @@ func (idx *Index) Revise(ctx context.Context, agent, id, version, body string, u
 	defer idx.mutate.Unlock()
 	doc, err := idx.ReadDoc(ctx, id, domain.VisibilityPrivate)
 	if err != nil || !owned(doc, agent) || revision(doc) != version || (doc.Status != "active" && doc.Status != "expired") || strings.TrimSpace(body) == "" {
-		return Document{}, errors.New("记录已变化，请重新加载")
+		return Document{}, say.Errorf("记录已变化，请重新加载")
 	}
 	if strings.TrimSpace(body) == doc.Body && (until == nil || doc.ValidUntil == *until) {
 		return doc, nil
@@ -268,7 +269,7 @@ func (idx *Index) Inventory(ctx context.Context, agent string) ([]Entry, error) 
 func (idx *Index) trashed(agent, id string, now time.Time) (Document, time.Time, error) {
 	var empty Document
 	var zero time.Time
-	invalid := errors.New("记录不可恢复或已超过 24 小时")
+	invalid := say.Errorf("记录不可恢复或已超过 24 小时")
 	if id == "" || id != safeFilePart(id) || strings.HasPrefix(id, ".") {
 		return empty, zero, invalid
 	}
@@ -308,10 +309,10 @@ func (idx *Index) Restore(ctx context.Context, agent, id string) error {
 	}
 	var found int
 	if e := idx.reader.QueryRowContext(ctx, "SELECT 1 FROM sag2_docs WHERE id=?", id).Scan(&found); !errors.Is(e, sql.ErrNoRows) {
-		return errors.New("同名记录已存在，无法恢复")
+		return say.Errorf("同名记录已存在，无法恢复")
 	}
 	if _, err = os.Lstat(filepath.Join(idx.knowledgeDir, d.Path)); !errors.Is(err, os.ErrNotExist) {
-		return errors.New("目标文件已存在")
+		return say.Errorf("目标文件已存在")
 	}
 	src := filepath.Join(idx.knowledgeDir, ".trash", id+".md")
 	dst := filepath.Join(idx.knowledgeDir, d.Path)
@@ -390,7 +391,7 @@ func (idx *Index) CheckRebuild(ctx context.Context, agent string) error {
 		return err
 	}
 	if first != second {
-		return errors.New("知识原文与索引不一致")
+		return say.Errorf("知识原文与索引不一致")
 	}
 	return nil
 }
@@ -400,7 +401,7 @@ func (idx *Index) CheckRebuild(ctx context.Context, agent string) error {
 func (idx *Index) ProfileSource(ctx context.Context, agent, id, version string) (Entry, error) {
 	idx.mutate.Lock()
 	defer idx.mutate.Unlock()
-	invalid := errors.New("画像来源已变化")
+	invalid := say.Errorf("画像来源已变化")
 	d, err := idx.ReadDoc(ctx, id, domain.VisibilityPrivate)
 	if err != nil || !owned(d, agent) || d.Status != "active" || d.Kind != "memory" || revision(d) != version {
 		return Entry{}, invalid

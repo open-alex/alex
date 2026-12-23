@@ -8,6 +8,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/say"
+
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -60,7 +62,7 @@ func threadSearch(ctx context.Context, st *store.Store, query string, asking dom
 	}
 	res := map[string]any{"hits": hits}
 	if len(hits) == 0 {
-		res["hint"] = "没有找到。只匹配原文里出现过的字，请换成两三个字的关键词再搜，多个词用空格隔开。"
+		res["hint"] = say.T("没有找到。只匹配原文里出现过的字，请换成两三个字的关键词再搜，多个词用空格隔开。")
 	}
 	return res, nil
 }

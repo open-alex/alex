@@ -70,7 +70,7 @@ func TestWhoAmIFromTheWeb(t *testing.T) {
 			h, cmds := ownerSite(t)
 			ask := func(thread domain.ThreadID, want string) protocol.DispatchCommandParams {
 				t.Helper()
-				say(t, h, "/api/v1/intake/send", map[string]string{"prompt": "你知道我是谁吗？", "thread_id": string(thread)}, via)
+				speak(t, h, "/api/v1/intake/send", map[string]string{"prompt": "你知道我是谁吗？", "thread_id": string(thread)}, via)
 				cmd := nextDispatch(t, cmds)
 				finishReply(t, h, cmd)
 				if cmd.UserPrompt != "你知道我是谁吗？" || !strings.Contains(cmd.LedgerBlock, want) || want != "小林" && strings.Contains(cmd.LedgerBlock, "小林") {

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/say"
 )
 
 func (s *Store) CreateMission(ctx context.Context, m domain.Mission, initialGoal string, constraints, milestones []string, authorID string) (domain.Mission, domain.MissionRevision, error) {
@@ -25,7 +26,7 @@ func (s *Store) CreateLinkedMission(ctx context.Context, m domain.Mission, initi
 		if ok, err := linkMissionThread(ctx, tx, mid, threadID); err != nil {
 			return err
 		} else if !ok {
-			return fmt.Errorf("对话忙碌或已有归属，未创建事项")
+			return say.Errorf("对话忙碌或已有归属，未创建事项")
 		}
 		return nil
 	})
@@ -99,7 +100,7 @@ func (s *Store) createMission(ctx context.Context, m domain.Mission, initialGoal
 	}
 	if projectID != "" {
 		if _, err := tx.ExecContext(ctx, "INSERT INTO mission_workspace(mission_id,project_id) VALUES(?,?)", m.ID, projectID); err != nil {
-			return m, rev, fmt.Errorf("项目不存在，未创建事项")
+			return m, rev, say.Errorf("项目不存在，未创建事项")
 		}
 	}
 	if err := link(tx, m.ID); err != nil {
@@ -134,7 +135,7 @@ func (s *Store) ReviseMission(ctx context.Context, missionID domain.MissionID, g
 	}
 
 	if st == string(domain.MissionCompleted) || st == string(domain.MissionArchived) {
-		return domain.Mission{}, domain.MissionRevision{}, fmt.Errorf("请先重新打开事项")
+		return domain.Mission{}, domain.MissionRevision{}, say.Errorf("请先重新打开事项")
 	}
 	if constraints == nil {
 		if err := json.Unmarshal([]byte(currentConstraints), &constraints); err != nil {
@@ -182,10 +183,10 @@ func (s *Store) ReviseMission(ctx context.Context, missionID domain.MissionID, g
 	if _, err := tx.ExecContext(ctx, `UPDATE mission_workspace SET control_json='' WHERE mission_id=?`, missionID); err != nil {
 		return domain.Mission{}, rev, err
 	}
-	if err := stopPendingControl(ctx, tx, missionID, "目标已修改，原自动步骤停止"); err != nil {
+	if err := stopPendingControl(ctx, tx, missionID, say.T("目标已修改，原自动步骤停止")); err != nil {
 		return domain.Mission{}, rev, err
 	}
-	if err := stopChainTx(ctx, tx, missionID, "目标版本发生变化，请重新确认下一步"); err != nil {
+	if err := stopChainTx(ctx, tx, missionID, say.T("目标版本发生变化，请重新确认下一步")); err != nil {
 		return domain.Mission{}, rev, err
 	}
 	renderedLedger, _ := ledger.RenderBounded()
@@ -389,7 +390,7 @@ func (s *Store) EnqueueMissionMailbox(ctx context.Context, missionID domain.Miss
 	if err != nil {
 		return item, 0, err
 	}
-	if _, err := pauseAdvance(ctx, tx, items, "收到人工指令，停止原计划"); err != nil {
+	if _, err := pauseAdvance(ctx, tx, items, say.T("收到人工指令，停止原计划")); err != nil {
 		return item, 0, err
 	}
 	items = append(items, item)
@@ -653,8 +654,8 @@ func (s *Store) CreateApproval(ctx context.Context, a domain.Approval) (domain.A
 }
 
 var (
-	ErrApprovalClosed  = errors.New("审批已经处理过了")
-	ErrApprovalExpired = errors.New("审批已失效，没有执行；要继续就在对话里直接说")
+	ErrApprovalClosed  = say.Errorf("审批已经处理过了")
+	ErrApprovalExpired = say.Errorf("审批已失效，没有执行；要继续就在对话里直接说")
 )
 
 func (s *Store) ResolveApproval(ctx context.Context, id domain.ApprovalID, status domain.ApprovalStatus, resolver string) error {

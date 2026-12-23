@@ -3,7 +3,7 @@ package hub
 import (
 	"context"
 	"encoding/json"
-	"fmt"
+
 	"slices"
 	"sort"
 	"strings"
@@ -11,6 +11,8 @@ import (
 
 	"github.com/open-alex/alex/internal/collab"
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/say"
+
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -63,7 +65,7 @@ func (s *nativeJob) synthesize(ctx context.Context, h *Hub, extracts [][]collab.
 		s.Status = "partial"
 		return
 	}
-	h.profileProgress(ctx, *s, fmt.Sprintf("已从各个来源去重筛选出 %d 条本人输入，正在由 Codex 归纳。仅保留摘要和来源位置。", len(refs)))
+	h.profileProgress(ctx, *s, say.T("已从各个来源去重筛选出 %d 条本人输入，正在由 Codex 归纳。仅保留摘要和来源位置。", len(refs)))
 	for i, r := range s.Reviewers {
 		if ctx.Err() != nil {
 			return
@@ -97,7 +99,7 @@ func (s *nativeJob) synthesize(ctx context.Context, h *Hub, extracts [][]collab.
 			h.native.Lock()
 			if h.native.active == s.ID {
 				_ = h.saveNative(ctx, *s)
-				h.profileProgress(ctx, *s, fmt.Sprintf("Codex 提交了 %d 项摘要，正在由 Claude Code 对照来源复核。", len(req.Proposals)))
+				h.profileProgress(ctx, *s, say.T("Codex 提交了 %d 项摘要，正在由 Claude Code 对照来源复核。", len(req.Proposals)))
 			}
 			h.native.Unlock()
 		}

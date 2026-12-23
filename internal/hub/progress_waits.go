@@ -3,11 +3,13 @@ package hub
 import (
 	"context"
 	"encoding/json"
-	"fmt"
+
 	"strings"
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/say"
+
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -32,7 +34,8 @@ type WaitInfo struct {
 	Note      string           `json:"note,omitempty"`
 }
 
-const projectSetupGoal = "确定项目目标和验收标准"
+var projectSetupGoal = say.Later("确定项目目标和验收标准")
+
 const legacyWakeLead = "登记的等待条件已满足。按原要求继续未完成的工作，不再重复登记同一个等待。原要求为「"
 
 func (w WaitInfo) matches(item *store.MissionMailboxItem) bool {
@@ -69,8 +72,8 @@ func waitAction(m domain.Mission, tr domain.Trigger, q waitRequest) (title, acti
 		title = action
 	}
 	if q.Commit != "" {
-		title = strings.ReplaceAll(title, q.Commit, "目标提交")
-		action = strings.ReplaceAll(action, q.Commit, "目标提交")
+		title = strings.ReplaceAll(title, q.Commit, say.T("目标提交"))
+		action = strings.ReplaceAll(action, q.Commit, say.T("目标提交"))
 	}
 	return plainLabel(title, 90), plainLabel(action, 130)
 }
@@ -152,7 +155,7 @@ func (h *Hub) describeWait(ctx context.Context, x *WaitInfo, q waitRequest, prom
 		dep := find(q.Mission)
 		target := plainLabel(dep.Title, 85)
 		if target == "" {
-			target = "前置事项"
+			target = say.T("前置事项")
 		} else {
 			x.DependsOn = dep.ID
 		}
@@ -161,9 +164,9 @@ func (h *Hub) describeWait(ctx context.Context, x *WaitInfo, q waitRequest, prom
 			x.Title = strings.ReplaceAll(x.Title, string(q.Mission), target)
 			x.Action = strings.ReplaceAll(x.Action, string(q.Mission), target)
 		}
-		x.Target = "「" + target + "」完成"
+		x.Target = say.T("「%s」完成", target)
 		if q.Released {
-			x.Target = "「" + target + "」发布并通过健康检查"
+			x.Target = say.T("「%s」发布并通过健康检查", target)
 		}
 	case "git":
 		x.Commit = q.Commit
@@ -173,23 +176,23 @@ func (h *Hub) describeWait(ctx context.Context, x *WaitInfo, q waitRequest, prom
 			subject, _ = h.store.GetSystemState(ctx, waitSubjectKey(x.ID))
 		}
 		if subject == "" {
-			subject = "目标代码变更"
+			subject = say.T("目标代码变更")
 		}
 		if q.Commit != "" && strings.Contains(prompt, q.Commit) && x.Title == x.Action {
 			x.Title = shorten(x.Action, 40) + " · " + plainLabel(subject, 48)
 		}
 		if x.Title == "" || strings.Contains(x.Title, q.Commit) && q.Commit != "" {
-			x.Title = "等待代码进入 " + x.Branch
+			x.Title = say.T("等待代码进入 %s", x.Branch)
 		}
-		x.Target = fmt.Sprintf("「%s」进入 %s", plainLabel(subject, 95), x.Branch)
+		x.Target = say.T("「%s」进入 %s", plainLabel(subject, 95), x.Branch)
 	case "check":
 		switch q.Check {
 		case "regression":
-			x.Target = "当前提交的本机完整回归通过"
+			x.Target = say.T("当前提交的本机完整回归通过")
 		case "ci":
-			x.Target = "项目的 CI 检查通过"
+			x.Target = say.T("项目的 CI 检查通过")
 		default:
-			x.Target = "检查「" + plainLabel(q.Check, 64) + "」通过"
+			x.Target = say.T("检查「%s」通过", plainLabel(q.Check, 64))
 		}
 	case "time":
 		if !q.At.IsZero() {
@@ -197,7 +200,7 @@ func (h *Hub) describeWait(ctx context.Context, x *WaitInfo, q waitRequest, prom
 		}
 	}
 	if x.Target == "" {
-		x.Target = "等待条件详情暂不可用"
+		x.Target = say.T("等待条件详情暂不可用")
 	}
 }
 
@@ -221,5 +224,5 @@ func (h *Hub) legacyWaitNotice(ctx context.Context, it store.MissionMailboxItem)
 		m, _, _ := h.store.GetMission(ctx, id)
 		return m
 	})
-	return "条件已满足，继续执行。" + w.Target
+	return say.T("条件已满足，继续执行。%s", w.Target)
 }

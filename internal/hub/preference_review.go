@@ -14,6 +14,8 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/sag2"
+	"github.com/open-alex/alex/internal/say"
+
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -45,11 +47,11 @@ func (h *Hub) reviewPreference(w http.ResponseWriter, r *http.Request, id domain
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
 	dec.DisallowUnknownFields()
 	if dec.Decode(&q) != nil || q.ID == "" || q.Revision == "" || !slices.Contains([]string{"accept", "dismiss", "later", "revoke"}, q.Action) {
-		http.Error(w, "请指定记录、版本与处理方式", http.StatusBadRequest)
+		http.Error(w, say.T("请指定记录、版本与处理方式"), http.StatusBadRequest)
 		return
 	}
 	ctx := r.Context()
-	stale := func() { http.Error(w, "候选已变化，请刷新页面并重新巡检", http.StatusConflict) }
+	stale := func() { http.Error(w, say.T("候选已变化，请刷新页面并重新巡检"), http.StatusConflict) }
 	if q.Expected != s.ReviewVersion || q.Revision != s.Versions[q.ID] || !slices.Contains(s.Suggestions, q.ID) {
 		stale()
 		return
@@ -82,11 +84,11 @@ func (h *Hub) reviewPreference(w http.ResponseWriter, r *http.Request, id domain
 	s.Reviews[q.ID] = decision
 	if q.Action == "accept" {
 		if utf8.RuneCountInString(d.Content) > 500 || store.RedactAndBoundPreview(d.Content, len(d.Content)) != d.Content {
-			http.Error(w, "请先将原记忆改写为 500 字以内的无凭据偏好", http.StatusBadRequest)
+			http.Error(w, say.T("请先将原记忆改写为 500 字以内的无凭据偏好"), http.StatusBadRequest)
 			return
 		}
 		if len(s.approvedIDs()) > 8 {
-			http.Error(w, "画像最多引用 8 条偏好，请先撤销旧引用", http.StatusConflict)
+			http.Error(w, say.T("画像最多引用 8 条偏好，请先撤销旧引用"), http.StatusConflict)
 			return
 		}
 	}
@@ -98,10 +100,10 @@ func (h *Hub) reviewPreference(w http.ResponseWriter, r *http.Request, id domain
 		e = noteForgotten(ctx, h)
 	}
 	if e != nil || h.savePatrol(ctx, id, s) != nil {
-		http.Error(w, "保存决定失败", http.StatusServiceUnavailable)
+		http.Error(w, say.T("保存决定失败"), http.StatusServiceUnavailable)
 		return
 	}
-	writeJSON(w, http.StatusOK, s.knowledgePatrol)
+	writeJSON(w, http.StatusOK, s.shown())
 }
 
 func (s patrolState) approvedIDs() []string {

@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+
+	"github.com/open-alex/alex/internal/say"
 )
 
 // remoteSideEffectGETPrefixes lists GET routes that change Hub state, so a
@@ -84,7 +86,7 @@ func (h *Hub) webAccess(w http.ResponseWriter, r *http.Request) {
 	}
 	p, err := h.ResolveRequestPrincipal(r.Context(), r)
 	if err != nil || p.TokenHash == "" || extractBearerToken(r) == "" {
-		http.Error(w, "身份或令牌无效，请核对后重试。", http.StatusUnauthorized)
+		http.Error(w, say.T("身份或令牌无效，请核对后重试。"), http.StatusUnauthorized)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"remote": true, "id": p.ID, "role": p.Role, "can_write": p.canOperate()})

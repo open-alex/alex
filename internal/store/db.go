@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 
 	_ "modernc.org/sqlite"
+
+	"github.com/open-alex/alex/internal/say"
 )
 
 // Store wraps a single-writer / multi-reader SQLite WAL connection pool for Hub state.
@@ -52,7 +54,7 @@ func Open(ctx context.Context, dbPath string) (*Store, error) {
 // program can read the files of a Hub that still runs on an older schema.
 func OpenReadOnly(ctx context.Context, dbPath string) (*Store, error) {
 	if _, err := os.Stat(dbPath); os.IsNotExist(err) {
-		return nil, fmt.Errorf("没有找到数据库 %s", dbPath)
+		return nil, say.Errorf("没有找到数据库 %s", dbPath)
 	}
 	db, err := sql.Open("sqlite", fmt.Sprintf("file:%s?mode=ro&_pragma=busy_timeout(5000)", dbPath))
 	if err != nil {

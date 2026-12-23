@@ -16,6 +16,8 @@ import (
 	"github.com/open-alex/alex/internal/connector"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/extension"
+	"github.com/open-alex/alex/internal/say"
+
 	"github.com/open-alex/alex/internal/store"
 	"github.com/pelletier/go-toml/v2"
 )
@@ -124,7 +126,7 @@ func Discover(q Query) Result {
 			}
 		}
 		if e != nil {
-			out.Issues = append(out.Issues, src.label+" · "+src.file+" 无法读取或格式有误")
+			out.Issues = append(out.Issues, say.T("%s · %s 无法读取或格式有误", src.label, src.file))
 			continue
 		}
 		add := func(entry Entry, ref *connector.Ref, spec *extension.Spec) {
@@ -135,7 +137,7 @@ func Discover(q Query) Result {
 			}
 			if len(out.Items) >= 128 {
 				if len(out.Items) == 128 && len(out.Issues) < 4 {
-					out.Issues = append(out.Issues, "已达 128 项预览上限")
+					out.Issues = append(out.Issues, say.T("已达 128 项预览上限"))
 				}
 				return
 			}
@@ -157,7 +159,7 @@ func Discover(q Query) Result {
 				ref, e := connector.Parse(string(raw))
 				row := Entry{Name: name, ID: domain.ComputeHash(src.label, src.file, string(raw)), Kind: ref.Kind}
 				if e != nil || store.RedactAndBoundPreview(string(raw), len(raw)) != string(raw) {
-					row.Reason = "含不支持的字段或内嵌凭据，请移除后手动导入"
+					row.Reason = say.T("含不支持的字段或内嵌凭据，请移除后手动导入")
 				}
 				add(row, &ref, nil)
 			}
@@ -177,11 +179,11 @@ func Discover(q Query) Result {
 					dec := json.NewDecoder(strings.NewReader(string(raw)))
 					dec.DisallowUnknownFields()
 					if dec.Decode(&hook) != nil || hook.Type != "starlark" || event == "Plugin" || group.Matcher != "" && group.Matcher != "*" {
-						row.Reason = "原生命令或条件无法安全映射，仅展示来源"
+						row.Reason = say.T("原生命令或条件无法安全映射，仅展示来源")
 					} else {
 						spec.Script = hook.Script
 						if !spec.Valid() || store.RedactAndBoundPreview(spec.Script, len(spec.Script)) != spec.Script {
-							row.Reason = "不符合受限 Hook 规则"
+							row.Reason = say.T("不符合受限 Hook 规则")
 						}
 					}
 					add(row, nil, &spec)

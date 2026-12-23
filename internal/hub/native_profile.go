@@ -5,7 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
+
 	"net/http"
 	"slices"
 	"sort"
@@ -16,6 +16,8 @@ import (
 
 	"github.com/open-alex/alex/internal/collab"
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/say"
+
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -88,7 +90,7 @@ func (h *Hub) nativeState(ctx context.Context) (nativeJob, error) {
 func (h *Hub) saveNative(ctx context.Context, s nativeJob) error {
 	for _, row := range s.Sources {
 		if len(row.Inventory.Extracts) != 0 {
-			return errors.New("禁止保存模型输入")
+			return say.Errorf("禁止保存模型输入")
 		}
 	}
 	b, e := json.Marshal(s)
@@ -96,7 +98,7 @@ func (h *Hub) saveNative(ctx context.Context, s nativeJob) error {
 		return e
 	}
 	if len(b) > 40<<20 {
-		return errors.New("画像证据超出上限，请缩短时间范围")
+		return say.Errorf("画像证据超出上限，请缩短时间范围")
 	}
 	if e := h.store.SetSystemState(ctx, nativeKey, string(b)); e != nil {
 		return e
@@ -128,20 +130,20 @@ func publicNative(s nativeJob) nativeJob {
 }
 func (h *Hub) nativeRead(ctx context.Context, s nativeSource) nativeSource {
 	if !h.nodes.IsOnline(s.Node) {
-		s.Inventory = collab.Inventory{Problem: "节点离线"}
+		s.Inventory = collab.Inventory{Problem: say.T("设备离线")}
 		return s
 	}
 	b, e := h.nodes.callRPC(ctx, s.Node, collab.Method, s.Query, 115*time.Second)
 	var r collab.Inventory
 	if e != nil || json.Unmarshal(b, &r) != nil || r.Source != s.Query.Source || len(r.Evidence) > 20000 || len(r.Projects) > 10000 {
-		s.Inventory = collab.Inventory{Problem: reasonOr(e, "节点未响应或尚未支持原生读取")}
+		s.Inventory = collab.Inventory{Problem: reasonOr(e, say.T("设备未响应或尚未支持原生读取"))}
 		return s
 	}
 	if s.Query.Account != "" && r.Account != s.Query.Account {
-		r = collab.Inventory{Problem: "用户或来源目录已变化"}
+		r = collab.Inventory{Problem: say.T("用户或来源目录已变化")}
 	}
 	if r.Unreadable > 0 || r.Limited {
-		r.Problem = "部分记录未读完，请缩小范围或重新检查"
+		r.Problem = say.T("部分记录未读完，请缩小范围或重新检查")
 		r.Evidence = nil
 	}
 	s.Inventory = r
@@ -183,7 +185,7 @@ func (h *Hub) nativeHandler(w http.ResponseWriter, r *http.Request) {
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 512<<10))
 		dec.DisallowUnknownFields()
 		if dec.Decode(&in) != nil || in.Days < 0 || in.Days > 365 {
-			http.Error(w, "请求无效", 400)
+			http.Error(w, say.T("请求无效"), 400)
 			return
 		}
 		if in.Action == "preview" {
@@ -192,7 +194,7 @@ func (h *Hub) nativeHandler(w http.ResponseWriter, r *http.Request) {
 			}
 			list, e := h.nativePreview(ctx, in.Days)
 			if e != nil {
-				http.Error(w, "清点失败", 500)
+				http.Error(w, say.T("清点失败"), 500)
 				return
 			}
 			writeJSON(w, 200, map[string]any{"Sources": list})
@@ -206,7 +208,7 @@ func (h *Hub) nativeHandler(w http.ResponseWriter, r *http.Request) {
 	defer h.native.Unlock()
 	s, e := h.nativeState(ctx)
 	if e != nil {
-		http.Error(w, "读取画像失败", 500)
+		http.Error(w, say.T("读取画像失败"), 500)
 		return
 	}
 	if r.Method == http.MethodGet {
@@ -217,7 +219,7 @@ func (h *Hub) nativeHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if in.Revision != s.Revision {
-		http.Error(w, "状态已变化，请刷新后核对", http.StatusConflict)
+		http.Error(w, say.T("状态已变化，请刷新后核对"), http.StatusConflict)
 		return
 	}
 	if in.Action == "sessions" {
@@ -231,7 +233,7 @@ func (h *Hub) nativeHandler(w http.ResponseWriter, r *http.Request) {
 		if m, e := h.repoState(ctx); e == nil && m.UseSessions {
 			empty := repositoryState{Revision: m.Revision}
 			if err := h.saveRepoState(ctx, &empty); err != nil {
-				http.Error(w, "仓库清单已变化，请刷新后重试", http.StatusConflict)
+				http.Error(w, say.T("仓库清单已变化，请刷新后重试"), http.StatusConflict)
 				return
 			}
 		}
@@ -255,12 +257,12 @@ func (h *Hub) nativeHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		s.Status = "stopped"
 	} else if h.native.active != "" {
-		http.Error(w, "正在处理，请先停止或等待结果", http.StatusConflict)
+		http.Error(w, say.T("正在处理，请先停止或等待结果"), http.StatusConflict)
 		return
 	} else if in.Action == "run" || in.Action == "retry" || in.Action == "refresh" || in.Action == "regenerate" {
 		if in.Action == "run" {
 			if in.Days < 1 || len(in.Sources) == 0 || len(in.Sources) > 32 || len(in.Reviewers) != 0 && len(in.Reviewers) != 2 {
-				http.Error(w, "请选择来源与复核方式", 400)
+				http.Error(w, say.T("请选择来源与复核方式"), 400)
 				return
 			}
 			seen := map[string]bool{}
@@ -269,7 +271,7 @@ func (h *Hub) nativeHandler(w http.ResponseWriter, r *http.Request) {
 				n, err := h.store.GetNode(ctx, row.Node)
 				q := row.Query
 				if err != nil || q.Days != in.Days || !slices.Contains([]string{"cc", "codex"}, q.Source) || len(q.Account) != 24 || len(q.Projects) == 0 || len(q.Projects) > 10000 || seen[row.key()] {
-					http.Error(w, "来源已变化，请重新清点", 400)
+					http.Error(w, say.T("来源已变化，请重新清点"), 400)
 					return
 				}
 				q.Omit = nil
@@ -282,7 +284,7 @@ func (h *Hub) nativeHandler(w http.ResponseWriter, r *http.Request) {
 			if len(in.Reviewers) == 2 {
 				a, b := in.Reviewers[0], in.Reviewers[1]
 				if a.Node == b.Node || a.Harness != "codex" || b.Harness != "cc" || !h.nodes.IsOnline(a.Node) || !h.nodes.IsOnline(b.Node) {
-					http.Error(w, "请选择两个不同的在线节点", 400)
+					http.Error(w, say.T("请选择两个不同的在线设备"), 400)
 					return
 				}
 			}
@@ -306,21 +308,21 @@ func (h *Hub) nativeHandler(w http.ResponseWriter, r *http.Request) {
 			s.Automatic = in.Automatic
 			s.Reviewers = in.Reviewers
 		} else if len(s.Sources) == 0 {
-			http.Error(w, "请先清点来源", 400)
+			http.Error(w, say.T("请先清点来源"), 400)
 			return
 		}
 		if in.Action != "run" {
 			s.Reviewers = nil
 			if in.Action == "regenerate" && len(in.Reviewers) > 0 {
 				if len(in.Reviewers) != 2 || in.Reviewers[0].Harness != "codex" || in.Reviewers[1].Harness != "cc" || in.Reviewers[0].Node == in.Reviewers[1].Node || !h.nodes.IsOnline(in.Reviewers[0].Node) || !h.nodes.IsOnline(in.Reviewers[1].Node) {
-					http.Error(w, "请选择两个不同的在线节点", 400)
+					http.Error(w, say.T("请选择两个不同的在线设备"), 400)
 					return
 				}
 				s.Reviewers = in.Reviewers
 			}
 		}
 		if err := h.startNative(ctx, &s, in.Action); err != nil {
-			http.Error(w, "无法登记画像任务", 500)
+			http.Error(w, say.T("无法登记画像任务"), 500)
 			return
 		}
 		writeJSON(w, 202, publicNative(s))
@@ -330,7 +332,7 @@ func (h *Hub) nativeHandler(w http.ResponseWriter, r *http.Request) {
 		case "correct":
 			value := strings.TrimSpace(in.Text)
 			if !slices.ContainsFunc(s.Findings, func(f collab.Finding) bool { return f.Key == in.Key }) || value == "" || utf8.RuneCountInString(value) > 200 || strings.ContainsAny(value, "\r\n\x00") || store.RedactAndBoundPreview(value, len(value)) != value {
-				http.Error(w, "请填写 200 字以内、不含凭据的更正", 400)
+				http.Error(w, say.T("请填写 200 字以内、不含凭据的更正"), 400)
 				return
 			}
 			if s.Corrections == nil {
@@ -341,11 +343,11 @@ func (h *Hub) nativeHandler(w http.ResponseWriter, r *http.Request) {
 		case "pin", "reject", "forget", "undo":
 			delete(s.Corrections, in.Key)
 			if _, ok := collab.Lookup(in.Key); !ok {
-				http.Error(w, "未知画像条目", 400)
+				http.Error(w, say.T("未知画像条目"), 400)
 				return
 			}
 			if in.Action == "pin" && !slices.ContainsFunc(s.Findings, func(f collab.Finding) bool { return f.Key == in.Key && !f.Conflict }) {
-				http.Error(w, "请先核对冲突", http.StatusConflict)
+				http.Error(w, say.T("请先核对冲突"), http.StatusConflict)
 				return
 			}
 			if in.Action == "undo" {
@@ -364,7 +366,7 @@ func (h *Hub) nativeHandler(w http.ResponseWriter, r *http.Request) {
 				s.rebuild(h.now(), false)
 			}
 		default:
-			http.Error(w, "操作无效", 400)
+			http.Error(w, say.T("操作无效"), 400)
 			return
 		}
 	}
@@ -373,7 +375,7 @@ func (h *Hub) nativeHandler(w http.ResponseWriter, r *http.Request) {
 		e = noteForgotten(ctx, h)
 	}
 	if e = errors.Join(e, h.saveNative(ctx, s)); e != nil {
-		http.Error(w, "保存画像失败", 500)
+		http.Error(w, say.T("保存画像失败"), 500)
 		return
 	}
 	writeJSON(w, 200, publicNative(s))
@@ -442,7 +444,7 @@ func (h *Hub) startNative(ctx context.Context, s *nativeJob, action string) erro
 	s.At = h.now()
 	if !retry {
 		for i := range s.Sources {
-			s.Sources[i].Inventory = collab.Inventory{Problem: "等待分析"}
+			s.Sources[i].Inventory = collab.Inventory{Problem: say.T("等待分析")}
 		}
 	}
 	if e := h.saveNative(ctx, *s); e != nil {
@@ -545,7 +547,7 @@ func (h *Hub) runNative(ctx context.Context, s nativeJob, retry bool) {
 	}
 }
 func (h *Hub) judgeNative(ctx context.Context, id string, r nativeReviewer, req collab.VerdictRequest) modelReceipt {
-	out := modelReceipt{nativeReviewer: r, Result: collab.Verdict{Problem: "预算或节点不可用，本轮未执行"}}
+	out := modelReceipt{nativeReviewer: r, Result: collab.Verdict{Problem: say.T("预算或设备不可用，本轮未执行")}}
 	if paused, _ := h.IsBudgetPaused(ctx); paused || ctx.Err() != nil {
 		return out
 	}
@@ -555,7 +557,7 @@ func (h *Hub) judgeNative(ctx context.Context, id string, r nativeReviewer, req 
 	}
 	sid := domain.SessionID(domain.NewID("review"))
 	if !h.slots.reserveReview(ag.ID, ag.SlotCap, sid) {
-		out.Result.Problem = "执行槽位已满"
+		out.Result.Problem = say.T("执行槽位已满")
 		return out
 	}
 	defer func() {
@@ -566,7 +568,7 @@ func (h *Hub) judgeNative(ctx context.Context, id string, r nativeReviewer, req 
 	req.ID = collab.ID(id, string(r.Node), r.Harness)
 	b, e := h.nodes.callRPC(ctx, r.Node, collab.ModelMethod, req, 280*time.Second)
 	if e != nil || json.Unmarshal(b, &out.Result) != nil {
-		out.Result = collab.Verdict{Problem: reasonOr(e, "未取得模型回执，未自动重试")}
+		out.Result = collab.Verdict{Problem: reasonOr(e, say.T("未取得模型回执，未自动重试"))}
 	}
 	return out
 }
@@ -598,13 +600,13 @@ func analysing(h *Hub, s nativeJob) string {
 			done++
 		}
 	}
-	status := "最近一次分析"
+	status := say.T("最近一次分析")
 	if h.native.active != "" {
-		status = "正在分析"
+		status = say.T("正在分析")
 	} else if s.Status == "running" {
-		status = "任务中断，可补读缺失来源"
+		status = say.T("任务中断，可补读缺失来源")
 	}
-	return fmt.Sprintf("%s，%d/%d 个来源已完成。", status, done, len(s.Sources))
+	return say.T("%s，%d/%d 个来源已完成。", status, done, len(s.Sources))
 }
 
 // profileAnalysis is for a report. It is empty before the owner chose what may
@@ -624,9 +626,9 @@ func profileAnalysis(ctx context.Context, h *Hub) string {
 // owner's settings page.
 func (c *ownerCall) refreshProfile(ctx context.Context) (store.OwnerRequest, error) {
 	var none store.OwnerRequest
-	const link = "[查看个人档案](/settings)"
+	link := say.T("[查看个人档案](/settings)")
 	if c.turn.Entry == entryFeishu {
-		return none, errors.New("请本人在网页里操作：" + link)
+		return none, say.Errorf("请本人在网页里操作：%s", link)
 	}
 	h := c.h
 	h.native.Lock()
@@ -634,15 +636,15 @@ func (c *ownerCall) refreshProfile(ctx context.Context) (store.OwnerRequest, err
 	s, err := h.nativeState(ctx)
 	switch {
 	case err != nil || len(s.Sources) == 0:
-		return none, errors.New("请先在个人档案中选择会话来源。" + link)
+		return none, say.Errorf("请先在个人档案中选择会话来源。%s", link)
 	case h.native.active != "":
 		return store.OwnerRequest{Receipt: analysing(h, s) + link}, nil
 	case s.Status == "stopped":
-		return none, errors.New("分析已停止，请重新选择范围。" + link)
+		return none, say.Errorf("分析已停止，请重新选择范围。%s", link)
 	}
 	s.Reviewers = nil
 	if h.startNative(ctx, &s, "regenerate") != nil {
-		return none, errors.New("未能登记分析，请稍后重试。" + link)
+		return none, say.Errorf("未能登记分析，请稍后重试。%s", link)
 	}
-	return store.OwnerRequest{Receipt: "正在按已授权的会话更新个人档案，完成后自动保存。本次不调用外部模型。[查看生成会话](/c/" + string(s.ThreadID) + ") " + link}, nil
+	return store.OwnerRequest{Receipt: say.T("正在按已授权的会话更新个人档案，完成后自动保存。本次不调用外部模型。[查看生成会话](/c/%s) %s", string(s.ThreadID), link)}, nil
 }

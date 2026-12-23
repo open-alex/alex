@@ -240,7 +240,7 @@ func (s *resumeSite) say(tid domain.ThreadID, text string) SendResult {
 	if s.entry == "域名" {
 		via = viaDomain
 	}
-	return say(s.T, h, "/api/v1/chat/send", body, via)
+	return speak(s.T, h, "/api/v1/chat/send", body, via)
 }
 
 func (s *resumeSite) ends(tid domain.ThreadID, want ...domain.SessionStatus) stopView {

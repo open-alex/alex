@@ -10,6 +10,8 @@ import (
 
 	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/say"
+
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -147,31 +149,31 @@ func answerRoute(h *Hub, w http.ResponseWriter, r *http.Request, body any, do fu
 // or to a new one. What the wrong one began because of it is stopped.
 func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, who SendRequest) (SendResult, error) {
 	if !h.verifiedOwner(ctx, who.ownerBinding) {
-		return SendResult{}, refusal("只有本人能改")
+		return SendResult{}, refusal(say.T("只有本人能改"))
 	}
 	log, err := h.store.RouteByID(ctx, id)
 	if err != nil {
 		return SendResult{}, err
 	}
 	if log.MovedTo != "" {
-		return SendResult{}, refusal("这句已经改过一次了，请到新的那条对话里再改")
+		return SendResult{}, refusal(say.T("这句已经改过一次了，请到新的那条对话里再改"))
 	}
 	msg, err := h.store.GetMessageByExternalID(ctx, log.Message)
 	if errors.Is(err, sql.ErrNoRows) || err == nil && (msg.Recalled || msg.SenderType != "user" || msg.ThreadID != log.ThreadID) {
-		return SendResult{}, refusal("这句话已经不在原来的对话里了")
+		return SendResult{}, refusal(say.T("这句话已经不在原来的对话里了"))
 	}
 	if err != nil {
 		return SendResult{}, err
 	}
 	if to == msg.ThreadID {
-		return SendResult{}, refusal("它就在这条对话里")
+		return SendResult{}, refusal(say.T("它就在这条对话里"))
 	}
 	was, err := h.store.GetLatestSessionByThread(ctx, msg.ThreadID)
 	if err != nil {
 		return SendResult{}, err
 	}
 	req := SendRequest{Channel: "web", ThreadID: to, Prompt: msg.Content, ownerBinding: who.ownerBinding, remoteWebOwner: saidAway(log, who), Tier: was.Tier, PermissionMode: was.PermissionMode}
-	title := "新对话"
+	title := say.T("新对话")
 	if to != "" {
 		th, err := h.store.GetThread(ctx, to)
 		if err != nil {
@@ -204,7 +206,7 @@ func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, who S
 	if err = errors.Join(h.store.SaveRoute(ctx, next), h.store.SaveRoute(ctx, log)); err != nil {
 		return res, err
 	}
-	note := "这句话改到了「" + title + "」。"
+	note := say.T("这句话改到了「%s」。", title)
 	live, err := h.store.LiveTurns(ctx, msg.ThreadID)
 	if err != nil {
 		return res, err
@@ -214,9 +216,9 @@ func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, who S
 		if err != nil {
 			said = failureReason(ctx, h, err)
 		}
-		note += "因为它开始的这一轮：" + said
+		note += say.T("因为它开始的这一轮：%s", said)
 	} else if len(live) > 0 {
-		note += "原来在做的事听到过这句，仍在继续；不要它了就点停止。"
+		note += say.T("原来在做的事听到过这句，仍在继续；不要它了就点停止。")
 	}
 	_, err = h.store.AppendMessage(ctx, domain.Message{ChatID: msg.ChatID, ThreadID: msg.ThreadID, SenderType: "system", SenderID: "hub", Direction: "internal", Content: note})
 	h.bus.Publish("thread.updated", map[string]any{"thread_id": msg.ThreadID})

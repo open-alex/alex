@@ -5,12 +5,14 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
+
 	"net/http"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/say"
+
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -21,7 +23,7 @@ func (h *Hub) knowledgeHandler(w http.ResponseWriter, r *http.Request) {
 	ag, _, err := h.EnsureDefaults(ctx)
 	idx := h.gateway.sag2()
 	if err != nil || idx == nil {
-		http.Error(w, "知识索引不可用，请稍后重试", http.StatusServiceUnavailable)
+		http.Error(w, say.T("知识索引不可用，请稍后重试"), http.StatusServiceUnavailable)
 		return
 	}
 	agent := string(ag.ID)
@@ -35,20 +37,20 @@ func (h *Hub) knowledgeHandler(w http.ResponseWriter, r *http.Request) {
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
 		dec.DisallowUnknownFields()
 		if dec.Decode(&in) != nil || in.ID == "" {
-			http.Error(w, "请求格式无效", http.StatusBadRequest)
+			http.Error(w, say.T("请求格式无效"), http.StatusBadRequest)
 			return
 		}
 		switch in.Action {
 		case "correct":
 			in.Content = strings.TrimSpace(in.Content)
 			if in.Content == "" || utf8.RuneCountInString(in.Content) > 12000 || store.RedactAndBoundPreview(in.Content, len(in.Content)) != in.Content {
-				http.Error(w, "请移除凭据，正文需在 1 至 12000 字之间", http.StatusBadRequest)
+				http.Error(w, say.T("请移除凭据，正文需在 1 至 12000 字之间"), http.StatusBadRequest)
 				return
 			}
 			_, err = idx.Revise(ctx, agent, in.ID, in.Revision, in.Content, in.ValidUntil)
 		case "purge":
-			if in.Confirm != "彻底清理" {
-				http.Error(w, "请输入确认文字", http.StatusBadRequest)
+			if in.Confirm != say.T("彻底清理") {
+				http.Error(w, say.T("请输入确认文字"), http.StatusBadRequest)
 				return
 			}
 			err = idx.PurgeForgotten(ctx, agent, in.ID, in.Revision)
@@ -57,11 +59,11 @@ func (h *Hub) knowledgeHandler(w http.ResponseWriter, r *http.Request) {
 		case "restore":
 			err = idx.Restore(ctx, agent, in.ID)
 		default:
-			http.Error(w, "未知操作", http.StatusBadRequest)
+			http.Error(w, say.T("未知操作"), http.StatusBadRequest)
 			return
 		}
 		if err != nil {
-			http.Error(w, "操作未完成，记录可能已变更或超过恢复期限。请刷新核对。", http.StatusConflict)
+			http.Error(w, say.T("操作未完成，记录可能已变更或超过恢复期限。请刷新核对。"), http.StatusConflict)
 			return
 		}
 	default:
@@ -70,7 +72,7 @@ func (h *Hub) knowledgeHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	list, err := idx.Inventory(ctx, agent)
 	if err != nil {
-		http.Error(w, "读取知识失败，请核对索引与原文", http.StatusServiceUnavailable)
+		http.Error(w, say.T("读取知识失败，请核对索引与原文"), http.StatusServiceUnavailable)
 		return
 	}
 	writeJSON(w, http.StatusOK, list)
@@ -91,7 +93,7 @@ func (h *Hub) knowledgeGeneration(ctx context.Context) (string, error) {
 func (h *Hub) staleKnowledge(ctx context.Context, id domain.SessionID, revision string) (bool, error) {
 	old, err := h.store.GetSystemState(ctx, "knowledge-generation:"+string(id))
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return false, fmt.Errorf("无法验证知识版本: %w", err)
+		return false, say.Errorf("无法验证知识版本: %w", err)
 	}
 	return old != revision, nil
 }

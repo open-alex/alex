@@ -5,13 +5,15 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
+
 	"net/http"
 	"sort"
 	"strings"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/say"
+
 	"github.com/open-alex/alex/internal/store"
 	"gopkg.in/yaml.v3"
 )
@@ -63,11 +65,11 @@ func parseSkill(raw string) (protocol.Skill, error) {
 	decoder := yaml.NewDecoder(strings.NewReader(metadata))
 	decoder.KnownFields(true)
 	if !ok || !strings.HasPrefix(text, "---\n") || decoder.Decode(&info) != nil {
-		return s, errors.New("需要包含 name 和 description 的 SKILL.md，暂不接受附加执行配置")
+		return s, say.Errorf("需要包含 name 和 description 的 SKILL.md，暂不接受附加执行配置")
 	}
 	s = protocol.Skill{Name: info.Name, Description: strings.TrimSpace(info.Description), Content: strings.TrimSpace(body)}
 	if !s.Valid() || store.RedactAndBoundPreview(text, len(text)) != text {
-		return protocol.Skill{}, errors.New("请核对技能名、描述及正文，移除凭据。正文上限为 32 KiB")
+		return protocol.Skill{}, say.Errorf("请核对技能名、描述及正文，移除凭据。正文上限为 32 KiB")
 	}
 	return s, nil
 }
@@ -75,7 +77,7 @@ func (h *Hub) skillSettings(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	v, err := h.skillLibrary(ctx)
 	if err != nil {
-		http.Error(w, "技能库不可用", 500)
+		http.Error(w, say.T("技能库不可用"), 500)
 		return
 	}
 	switch r.Method {
@@ -91,15 +93,15 @@ func (h *Hub) skillSettings(w http.ResponseWriter, r *http.Request) {
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2<<20))
 		dec.DisallowUnknownFields()
 		if dec.Decode(&in) != nil {
-			http.Error(w, "技能参数无效", 400)
+			http.Error(w, say.T("技能参数无效"), 400)
 			return
 		}
 		if in.Revision != v.Revision {
-			http.Error(w, "技能库已更新，请刷新后重新确认", http.StatusConflict)
+			http.Error(w, say.T("技能库已更新，请刷新后重新确认"), http.StatusConflict)
 			return
 		}
 		if in.Scope != "" && in.Scope != "web" && in.Scope != "feishu" {
-			http.Error(w, "无效授权范围", 400)
+			http.Error(w, say.T("无效授权范围"), 400)
 			return
 		}
 		if in.Files == nil {
@@ -114,7 +116,7 @@ func (h *Hub) skillSettings(w http.ResponseWriter, r *http.Request) {
 			}
 			for _, x := range v.Items {
 				if x.Name == s.Name {
-					http.Error(w, "技能已存在，请改名或明确替换", http.StatusConflict)
+					http.Error(w, say.T("技能已存在，请改名或明确替换"), http.StatusConflict)
 					return
 				}
 			}
@@ -133,25 +135,25 @@ func (h *Hub) skillSettings(w http.ResponseWriter, r *http.Request) {
 					v.Items[i].Scope = in.Scope
 				case "rollback":
 					if in.Version < 1 || in.Version > len(s.History) {
-						http.Error(w, "找不到历史版本", 400)
+						http.Error(w, say.T("找不到历史版本"), 400)
 						return
 					}
 					v.Items[i] = skillItem{Skill: s.History[in.Version-1], Revision: s.Revision + 1, History: append(s.History, s.Skill)}
 				case "replace":
 					next, e := inspectSkill(in.Files)
 					if e != nil || next.Name != s.Name {
-						http.Error(w, "替换时请保留原名称并核对内容", 400)
+						http.Error(w, say.T("替换时请保留原名称并核对内容"), 400)
 						return
 					}
 					v.Items[i] = skillItem{Skill: next, Revision: s.Revision + 1, History: append(s.History, s.Skill)}
 				default:
-					http.Error(w, "未知操作", 400)
+					http.Error(w, say.T("未知操作"), 400)
 					return
 				}
 				break
 			}
 			if !found {
-				http.Error(w, "找不到技能", http.StatusNotFound)
+				http.Error(w, say.T("找不到技能"), http.StatusNotFound)
 				return
 			}
 		}
@@ -161,17 +163,17 @@ func (h *Hub) skillSettings(w http.ResponseWriter, r *http.Request) {
 			total += len(s.Markdown()) + extra
 		}
 		if total > protocol.MaxBundleBytes || len(v.Items) > 100 {
-			http.Error(w, "技能库最多 100 项，启用的技能合计不得超过 1 MiB", 400)
+			http.Error(w, say.T("技能库最多 100 项，启用的技能合计不得超过 1 MiB"), 400)
 			return
 		}
 		v.Revision++
 		b, e := json.Marshal(v)
 		if len(b) > 16<<20 {
-			http.Error(w, "历史版本总量超过 16 MiB，请导出后整理", http.StatusRequestEntityTooLarge)
+			http.Error(w, say.T("历史版本总量超过 16 MiB，请导出后整理"), http.StatusRequestEntityTooLarge)
 			return
 		}
 		if e != nil || h.store.SetSystemState(ctx, libraryKey, string(b)) != nil {
-			http.Error(w, "未能保存技能库", 500)
+			http.Error(w, say.T("未能保存技能库"), 500)
 			return
 		}
 	default:
@@ -180,7 +182,7 @@ func (h *Hub) skillSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	nodes, err := h.store.ListNodes(ctx)
 	if err != nil {
-		http.Error(w, "读取节点失败", 500)
+		http.Error(w, say.T("读取设备失败"), 500)
 		return
 	}
 	type support struct {
@@ -212,13 +214,13 @@ func (h *Hub) selectSkills(ctx context.Context, n domain.NodeID, harness domain.
 	}
 	if h.nodes.managedVersion(n) < 2 {
 		if len(skills) > 0 || h.nodes.managedCodex(n) {
-			return nil, "", fmt.Errorf("此节点尚未支持受管 Codex 技能，请升级并配置独立工作区")
+			return nil, "", say.Errorf("此设备尚未支持受管 Codex 技能，请升级并配置独立工作区")
 		}
 		return nil, "", nil
 	}
 	for _, s := range skills {
 		if len(s.Files) > 0 && harness != domain.HarnessCodex {
-			return nil, "", fmt.Errorf("技能 %s 含资源文件，请切换到受管 Codex", s.Name)
+			return nil, "", say.Errorf("技能 %s 含资源文件，请切换到受管 Codex", s.Name)
 		}
 	}
 	return skills, protocol.SkillDigest(skills), nil

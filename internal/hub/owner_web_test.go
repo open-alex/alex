@@ -335,7 +335,7 @@ func nextDispatch(t *testing.T, cmds <-chan protocol.DispatchCommandParams) prot
 	return protocol.DispatchCommandParams{}
 }
 
-func say(t *testing.T, h *Hub, path string, body map[string]string, via func(*http.Request)) SendResult {
+func speak(t *testing.T, h *Hub, path string, body map[string]string, via func(*http.Request)) SendResult {
 	t.Helper()
 	w := webCall(t, h, "POST", path, body, via)
 	var res SendResult
@@ -397,7 +397,7 @@ func TestDomainOwnerIsAnsweredLikeLocalOwner(t *testing.T) {
 			hear := func(via func(*http.Request)) (string, string) {
 				h, cmds := ownerSite(t)
 				before := ownerTrace(t, h)
-				say(t, h, "/api/v1/intake/send", map[string]string{"prompt": tc.text}, via)
+				speak(t, h, "/api/v1/intake/send", map[string]string{"prompt": tc.text}, via)
 				cmd := nextDispatch(t, cmds)
 				if trace := ownerTrace(t, h); trace != before || cmd.UserPrompt != tc.text {
 					t.Errorf("Alex acted before the model understood %q: %s", cmd.UserPrompt, trace)
@@ -438,7 +438,7 @@ func sayOnWeb(via func(*http.Request)) sayFunc {
 		if thread != "" {
 			path = "/api/v1/chat/send"
 		}
-		return say(t, h, path, map[string]string{"prompt": text, "thread_id": string(thread)}, via)
+		return speak(t, h, path, map[string]string{"prompt": text, "thread_id": string(thread)}, via)
 	}
 }
 
@@ -608,7 +608,7 @@ func TestWaitForOneOfTwoAsksWhich(t *testing.T) {
 	h, cmds := ownerSite(t)
 	addMission(t, h, "支付改造")
 	addMission(t, h, "登录改造")
-	say(t, h, "/api/v1/intake/send", map[string]string{"prompt": "等支付改造和登录改造这两个事项完成后再发版"}, viaLocal)
+	speak(t, h, "/api/v1/intake/send", map[string]string{"prompt": "等支付改造和登录改造这两个事项完成后再发版"}, viaLocal)
 	cmd := nextDispatch(t, cmds)
 	before := ownerTrace(t, h)
 	if _, refused := calls(t, h, cmd, ownerRequestTool, map[string]any{"action": "wait", "until": "mission", "then": "发版"}); !strings.Contains(refused, "mission_id") {
@@ -771,7 +771,7 @@ func TestDomainChatStaysOutOfHostedDelivery(t *testing.T) {
 					}
 					return len(missions) - 1
 				}
-				res := say(t, h, "/api/v1/chat/send", map[string]string{"prompt": tc.prompt, "cwd": tc.cwd}, via)
+				res := speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": tc.prompt, "cwd": tc.cwd}, via)
 				cmd := nextDispatch(t, cmds)
 				if n := goals(); n != 0 {
 					t.Fatalf("the words alone registered %d goals", n)
@@ -785,7 +785,7 @@ func TestDomainChatStaysOutOfHostedDelivery(t *testing.T) {
 					setTestNow(h, h.now().Add(time.Hour+time.Second))
 					h.tickControls(t.Context())
 				} else {
-					say(t, h, "/api/v1/chat/send", map[string]string{"prompt": "接着改", "cwd": tc.cwd, "thread_id": string(res.ThreadID)}, via)
+					speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "接着改", "cwd": tc.cwd, "thread_id": string(res.ThreadID)}, via)
 				}
 				return nextDispatch(t, cmds), goals()
 			}
@@ -826,7 +826,7 @@ func TestQuotaHandoffKeepsDomainChatOutOfDelivery(t *testing.T) {
 			if _, err = h.UpdateModelTier(ctx, "workhorse", domain.ModelTier{IsDefault: true, Candidates: []domain.ModelCandidate{{Harness: domain.HarnessCodex}, {Harness: domain.HarnessCC}}}); err != nil {
 				t.Fatal(err)
 			}
-			say(t, h, "/api/v1/chat/send", map[string]string{"prompt": "把日志采样率调低", "cwd": hostedRepo, "tier": "workhorse"}, via)
+			speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "把日志采样率调低", "cwd": hostedRepo, "tier": "workhorse"}, via)
 			first := nextDispatch(t, cmds)
 			h.handleNodeEvent(ctx, protocol.NodeEventParams{SessionID: first.SessionID, EventType: protocol.EventSessionError, Payload: json.RawMessage(`{"error_class":"rate_limit","message":"quota"}`)})
 			next := nextDispatch(t, cmds)
@@ -847,7 +847,7 @@ func TestDomainOwnerAnswersOverdueWait(t *testing.T) {
 	ctx := t.Context()
 	reply := func(thread domain.ThreadID, text string) SendResult {
 		t.Helper()
-		return say(t, h, "/api/v1/chat/send", map[string]string{"prompt": text, "thread_id": string(thread)}, viaDomain)
+		return speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": text, "thread_id": string(thread)}, viaDomain)
 	}
 	id := reply("", "等支付改造做完接着做").ThreadID
 	cmd := nextDispatch(t, cmds)
@@ -1042,7 +1042,7 @@ func TestOtherSendersInFeishuAndDeliveryScope(t *testing.T) {
 			t.Errorf("%s: network=%v mode=%s prompt=%q", tc.name, cmd.ChatNetwork, cmd.PermissionMode, cmd.UserPrompt)
 		}
 	}
-	say(t, h, "/api/v1/chat/send", map[string]string{"prompt": "整理一下日志"}, viaLocal)
+	speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "整理一下日志"}, viaLocal)
 	th, err := h.store.GetThread(ctx, nextDispatch(t, cmds).ThreadID)
 	if err != nil {
 		t.Fatal(err)

@@ -48,6 +48,10 @@ func T(zh string, args ...any) string {
 	return fmt.Sprintf(in(zh), args...)
 }
 
+// Is tells whether text is this sentence, in whichever language it was said.
+// For our own words that are stored and have to be known again.
+func Is(text, zh string) bool { return text == zh || text != "" && text == english()[zh] }
+
 // Later marks a sentence kept in a table, so that it gets its English too. Say
 // it with T when it is needed.
 func Later(zh string) string { return zh }
@@ -55,6 +59,13 @@ func Later(zh string) string { return zh }
 // Errorf is fmt.Errorf. The language is chosen when the error is read, so an
 // error kept in a package variable follows a later switch too.
 func Errorf(zh string, args ...any) error { return &problem{zh, args} }
+
+// Ours tells whether an error is a sentence of ours, so the owner can read it as
+// it is.
+func Ours(err error) bool {
+	var p *problem
+	return errors.As(err, &p)
+}
 
 type problem struct {
 	zh   string

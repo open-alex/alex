@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/say"
+
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -26,6 +28,7 @@ type ProgressItem struct {
 	AskAt      *time.Time          `json:"ask_at,omitempty"`
 	NextCheck  *time.Time          `json:"next_check,omitempty"`
 	Evidence   []store.CheckResult `json:"evidence,omitempty"`
+	Verified   bool                `json:"verified,omitempty"` // done, and the receipts prove it
 	Unassigned bool                `json:"unassigned,omitempty"`
 	Notice     *PageNotice         `json:"notice,omitempty"`
 }
@@ -95,9 +98,9 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 		}
 		title := cleanThreadTitle(t.Title)
 		if title == "" {
-			title = "处理审批"
+			title = say.T("处理审批")
 		}
-		p.Owner = append(p.Owner, ProgressItem{Mission: t.MissionID, Thread: t.ID, Approval: a.ID, Title: title, Phase: "approval", Detail: "操作需要你的批准或拒绝", Since: a.CreatedAt})
+		p.Owner = append(p.Owner, ProgressItem{Mission: t.MissionID, Thread: t.ID, Approval: a.ID, Title: title, Phase: "approval", Detail: say.T("操作需要你的批准或拒绝"), Since: a.CreatedAt})
 	}
 	now := h.now()
 	for _, m := range missions {
@@ -112,10 +115,11 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 			r.Phase = "done"
 			f, err := h.deliveryFacts(ctx, m)
 			if err != nil {
-				r.Detail = "已标记完成，暂时无法核对交付记录"
+				r.Detail = say.T("已标记完成，暂时无法核对交付记录")
 			} else {
 				r.Detail = f.completionDetail()
 				r.Evidence = f.checks
+				r.Verified = f.verified
 				r.Thread = f.control.Thread
 			}
 			if len(p.Done) < 25 {
@@ -143,9 +147,9 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 			if condition, ok := waitByID[c.WaitID]; ok {
 				r.WaitID = c.WaitID
 				r.NextCheck = condition.Next
-				r.Detail = "等待" + condition.Target
+				r.Detail = say.T("等待%s", condition.Target)
 				if condition.Note != "" {
-					r.Detail += " · 上次检查 · " + condition.Note
+					r.Detail += say.T(" · 上次检查 · %s", condition.Note)
 				}
 				if condition.Title != "" {
 					r.Title = condition.Title
@@ -181,7 +185,7 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 			r.Thread, r.Phase, r.Generation = box.Review.ThreadID, "unknown", ""
 			r.Detail = box.Review.Error
 			if box.PreviousReview {
-				r.Detail = "旧版本执行结果待核对，当前版本无法派发"
+				r.Detail = say.T("旧版本执行结果待核对，当前版本无法派发")
 			}
 			p.Owner = append(p.Owner, r)
 		case uncertain[m.ID].ID != "" && running[m.ID].ID == "":
@@ -191,21 +195,21 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 			p.Owner = append(p.Owner, r)
 		case box.PreviousRunning != nil:
 			r.Thread, r.Phase, r.Generation = box.PreviousRunning.ThreadID, "working", ""
-			r.Detail = "旧版本指令仍在执行，结束后再核对当前目标"
+			r.Detail = say.T("旧版本指令仍在执行，结束后再核对当前目标")
 			if box.Queued != nil {
-				r.Detail = "旧版本指令仍在执行，新指令已排队"
+				r.Detail = say.T("旧版本指令仍在执行，新指令已排队")
 			}
 			p.Doing = append(p.Doing, r)
 		case c.Asked || (!c.AskAt.IsZero() && !now.Before(c.AskAt)):
 			if c.Phase != "review" {
-				r.Detail = "没有新进展 · " + r.Detail
+				r.Detail = say.T("没有新进展 · %s", r.Detail)
 			}
 			p.Owner = append(p.Owner, r)
 		case c.WaitID != "":
 			p.Waiting = append(p.Waiting, r)
 		case m.Status == MissionPausedStatus:
 			r.Phase = "paused"
-			r.Detail = "已暂停，等待你的决定"
+			r.Detail = say.T("已暂停，等待你的决定")
 			p.Owner = append(p.Owner, r)
 		case current != nil && current.Advance != nil && (current.Advance.State == "blocked" || current.Advance.State == "ready" || current.Advance.State == "paused"):
 			r.Detail = current.Advance.Summary
@@ -213,22 +217,22 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 			p.Owner = append(p.Owner, r)
 		case running[m.ID].ID != "" || box.Queued != nil || box.Running != nil || tracked && (c.Phase == "checking" || c.Phase == "repairing" || c.Phase == "closing" || c.Phase == "queued"):
 			if r.Detail == "" {
-				r.Detail = "正在推进"
+				r.Detail = say.T("正在推进")
 			}
 			p.Doing = append(p.Doing, r)
-		case !tracked && current == nil && m.CurrentRevisionNo == 1 && m.Ledger.Objective == projectSetupGoal:
+		case !tracked && current == nil && m.CurrentRevisionNo == 1 && say.Is(m.Ledger.Objective, projectSetupGoal):
 			r.Phase = "idle"
-			r.Detail = "项目已创建，尚未安排工作。"
+			r.Detail = say.T("项目已创建，尚未安排工作。")
 			p.Idle = append(p.Idle, r)
 		case tracked && c.Phase == "review" && c.Job == nil && len(c.Evidence) == 0 && current != nil && current.Advance == nil && current.Status == "done" && current.ReplyID != "" && c.AskAt.IsZero():
 			// A reply is not an approval request. Preserve the unfinished
 			// mission and its handover without claiming verified delivery.
 			r.Phase, r.Generation = "replied", ""
-			r.Detail = "已收到回复，未核实独立交付。"
+			r.Detail = say.T("已收到回复，未核实独立交付。")
 			if w, ok := latestWait[m.ID]; ok && w.matches(current) {
 				r.WaitID = w.ID
 				if w.State == "met" {
-					r.Detail = w.Target + " · 已唤醒并收到回复，未核实独立交付。"
+					r.Detail = say.T("%s · 已唤醒并收到回复，未核实独立交付。", w.Target)
 				}
 				if w.Last != nil {
 					r.Since = *w.Last
@@ -239,9 +243,9 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 			r.Phase = "review"
 			r.Generation = ""
 			if !tracked && m.CurrentRevisionNo > 1 && box.Latest == nil {
-				r.Detail = fmt.Sprintf("第 %d 版暂无执行指令，请在事项详情中安排下一步", m.CurrentRevisionNo)
+				r.Detail = say.T("第 %d 版暂无执行指令，请在事项详情中安排下一步", m.CurrentRevisionNo)
 			} else if r.Detail == "" || c.Phase == "working" {
-				r.Detail = "已有目标，等待你的下一步指令或验收"
+				r.Detail = say.T("已有目标，等待你的下一步指令或验收")
 			}
 			p.Owner = append(p.Owner, r)
 		}
@@ -253,17 +257,17 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 		r := ProgressItem{Thread: t.ID, Title: cleanThreadTitle(t.Title), Phase: t.Status, Unassigned: true, Since: t.UpdatedAt}
 		switch t.Status {
 		case "queued", "running", "starting":
-			r.Detail = "未关联事项 · 正在执行"
+			r.Detail = say.T("未关联事项 · 正在执行")
 			p.Doing = append(p.Doing, r)
 		case "outcome_unknown":
-			r.Detail = "会话已中断，执行结果未确认。不会自动重发。"
+			r.Detail = say.T("会话已中断，执行结果未确认。不会自动重发。")
 			p.Interrupted = append(p.Interrupted, r)
 		case "waiting_approval", "paused_quota":
-			r.Detail = "未关联事项 · " + unresolvedReason(t.Status)
+			r.Detail = say.T("未关联事项 · %s", unresolvedReason(t.Status))
 			p.Owner = append(p.Owner, r)
 		case "completed", "failed", "interrupted":
 			if len(p.Recent) < 15 {
-				r.Detail = map[string]string{"completed": "已结束", "failed": "失败", "interrupted": "已停止"}[t.Status]
+				r.Detail = map[string]string{"completed": say.T("已结束"), "failed": say.T("失败"), "interrupted": say.T("已停止")}[t.Status]
 				p.Recent = append(p.Recent, r)
 			}
 		}
@@ -274,11 +278,11 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 func unresolvedReason(status string) string {
 	switch status {
 	case "paused_quota":
-		return "额度不足，等待恢复或切换执行器"
+		return say.T("额度不足，等待恢复或切换执行器")
 	case "waiting_approval":
-		return "操作等待审批"
+		return say.T("操作等待审批")
 	default:
-		return "执行结果待核对"
+		return say.T("执行结果待核对")
 	}
 }
 
@@ -289,7 +293,7 @@ func (h *Hub) progressHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	p, err := h.progress(r.Context())
 	if err != nil {
-		http.Error(w, "进度读取失败", http.StatusInternalServerError)
+		http.Error(w, say.T("进度读取失败"), http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
@@ -302,7 +306,7 @@ func (h *Hub) progressHTTP(w http.ResponseWriter, r *http.Request) {
 func (h *Hub) progressSummary(ctx context.Context, web bool) string {
 	p, err := h.progress(ctx)
 	if err != nil {
-		return "暂时无法读取任务进度，请稍后再试。"
+		return say.T("暂时无法读取任务进度，请稍后再试。")
 	}
 	return p.summaryText(web)
 }
@@ -313,7 +317,7 @@ func (p Progress) summaryText(web bool) string {
 	lanes := []struct {
 		key, label string
 		items      []ProgressItem
-	}{{"doing", "正在做", p.Doing}, {"owner", "等你", p.Owner}, {"waiting", "等条件", p.Waiting}, {"done", "刚完成", p.Done}}
+	}{{"doing", say.T("正在做"), p.Doing}, {"owner", say.T("等你"), p.Owner}, {"waiting", say.T("等条件"), p.Waiting}, {"done", say.T("刚完成"), p.Done}}
 	// Show one item per occupied lane before giving any lane a second
 	// row. Recent, unrelated chats use only the remaining space.
 	const maxRows = 4
@@ -329,20 +333,20 @@ func (p Progress) summaryText(web bool) string {
 	}
 	var text strings.Builder
 	if len(p.Doing) == 0 {
-		text.WriteString("现在没有在做的事，")
+		text.WriteString(say.T("现在没有在做的事，"))
 		if n := len(p.Owner); n > 0 {
-			fmt.Fprintf(&text, "有 %d 件在等你。\n\n", n)
+			text.WriteString(say.T("有 %d 件在等你。\n\n", n))
 		} else {
-			text.WriteString("也没有在等你的。\n\n")
+			text.WriteString(say.T("也没有在等你的。\n\n"))
 		}
 	}
 	for lane, v := range lanes {
 		fmt.Fprintf(&text, "**%s · %d**", v.label, len(v.items))
 		if more := len(v.items) - shown[lane]; more > 0 {
 			if web {
-				fmt.Fprintf(&text, " · [另有 %d 项，查看全部](/progress?show=%s)", more, v.key)
+				text.WriteString(say.T(" · [另有 %d 项，查看全部](/progress?show=%s)", more, v.key))
 			} else {
-				fmt.Fprintf(&text, " · 另有 %d 项，可在进度页查看全部", more)
+				text.WriteString(say.T(" · 另有 %d 项，可在进度页查看全部", more))
 			}
 		}
 		text.WriteByte('\n')
@@ -358,7 +362,7 @@ func (p Progress) summaryText(web bool) string {
 			if counts[title] > 1 {
 				// Ordinal is the position on the page at query time. Keep
 				// the direct target even if the next refresh changes order.
-				title = fmt.Sprintf("%s · 第 %d 项", title, i+1)
+				title = say.T("%s · 第 %d 项", title, i+1)
 				if !it.Since.IsZero() {
 					title += " · " + it.Since.Local().Format("01-02 15:04")
 				}
@@ -382,7 +386,7 @@ func (p Progress) summaryText(web bool) string {
 	for _, v := range []struct {
 		label string
 		items []ProgressItem
-	}{{"已中断", p.Interrupted}, {"已回复", p.Replied}, {"待开始", p.Idle}} {
+	}{{say.T("已中断"), p.Interrupted}, {say.T("已回复"), p.Replied}, {say.T("待开始"), p.Idle}} {
 		if len(v.items) == 0 {
 			continue
 		}
@@ -402,7 +406,7 @@ func (p Progress) summaryText(web bool) string {
 	}
 	if remaining > 0 && len(p.Recent) > 0 {
 		rows := p.Recent[:min(remaining, 3, len(p.Recent))]
-		fmt.Fprintf(&text, "最近结束的对话 · %d 条\n", len(rows))
+		text.WriteString(say.T("最近结束的对话 · %d 条\n", len(rows)))
 		for _, r := range rows {
 			fmt.Fprintf(&text, "- %s · %s\n", plainLabel(r.Title, 55), plainLabel(r.Detail, 80))
 		}

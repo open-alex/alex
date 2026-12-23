@@ -5,7 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
+
 	"net/http"
 	"slices"
 	"sort"
@@ -14,6 +14,8 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/sag2"
+	"github.com/open-alex/alex/internal/say"
+
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -110,11 +112,11 @@ func (h *Hub) archiveCompleted(ctx context.Context, id domain.AgentID, idx *sag2
 		// Reconcile a crash between writing the archive and saving its receipt.
 		existing, err := idx.ReadDoc(ctx, docID, domain.VisibilityPrivate)
 		if errors.Is(err, sql.ErrNoRows) {
-			body := fmt.Sprintf("事项标记完成 · 第 %d 版 · %s\n\n目标 · %s", rev, at, store.RedactAndBoundPreview(goal, 2000))
+			body := say.T("事项标记完成 · 第 %d 版 · %s\n\n目标 · %s", rev, at, store.RedactAndBoundPreview(goal, 2000))
 			if reason != "" && reason != "initial mission creation" {
-				body += "\n\n修订依据 · " + store.RedactAndBoundPreview(reason, 800)
+				body += say.T("\n\n修订依据 · %s", store.RedactAndBoundPreview(reason, 800))
 			}
-			body += "\n\n此处保留当时的目标。交付结果以原事项验收记录为准。"
+			body += say.T("\n\n此处保留当时的目标。交付结果以原事项验收记录为准。")
 			_, _, err = idx.WriteDoc(ctx, sag2.Document{AgentID: string(id), ID: docID, Kind: "archive", Title: store.RedactAndBoundPreview(title, 256), Body: body, VisibilityRank: domain.VisibilityPrivate, TrustOrigin: domain.TrustDomainOwner, SourceRef: ref}, 1)
 			if err != nil {
 				return n, err
@@ -229,7 +231,7 @@ func (h *Hub) patrolKnowledge(ctx context.Context, manual bool) (knowledgePatrol
 	}
 	idx := h.gateway.sag2()
 	if idx == nil {
-		return knowledgePatrol{}, errors.New("知识索引暂不可用")
+		return knowledgePatrol{}, say.Errorf("知识索引暂不可用")
 	}
 	s, err := h.patrolState(ctx, ag.ID)
 	if err != nil {
@@ -239,7 +241,7 @@ func (h *Hub) patrolKnowledge(ctx context.Context, manual bool) (knowledgePatrol
 		return s.knowledgePatrol, nil
 	}
 	if err = h.inspectKnowledge(ctx, ag.ID, idx, &s); err != nil {
-		s.LastError = "巡检未完成，保留上次结果，请检查索引与知识原文后重试。"
+		s.LastError = say.T("巡检未完成，保留上次结果，请检查索引与知识原文后重试。")
 		_ = h.savePatrol(ctx, ag.ID, s)
 		return s.knowledgePatrol, err
 	}
@@ -250,24 +252,24 @@ func (h *Hub) knowledgePatrolHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	ag, _, err := h.EnsureDefaults(ctx)
 	if err != nil {
-		http.Error(w, "未找到主助理", http.StatusServiceUnavailable)
+		http.Error(w, say.T("未找到主助理"), http.StatusServiceUnavailable)
 		return
 	}
 	if r.Method == http.MethodPost {
 		result, e := h.patrolKnowledge(ctx, true)
 		if e != nil {
-			http.Error(w, "巡检未完成，请检查索引与原文后重试", http.StatusServiceUnavailable)
+			http.Error(w, say.T("巡检未完成，请检查索引与原文后重试"), http.StatusServiceUnavailable)
 			return
 		}
 		result.Classifier = onThisMachine(ctx, h)
-		writeJSON(w, http.StatusOK, result)
+		writeJSON(w, http.StatusOK, result.shown())
 		return
 	}
 	h.knowledgeMu.Lock()
 	defer h.knowledgeMu.Unlock()
 	s, err := h.patrolState(ctx, ag.ID)
 	if err != nil {
-		http.Error(w, "无法读取维护记录", http.StatusServiceUnavailable)
+		http.Error(w, say.T("无法读取维护记录"), http.StatusServiceUnavailable)
 		return
 	}
 	s.Classifier = onThisMachine(ctx, h)
@@ -283,12 +285,12 @@ func (h *Hub) knowledgePatrolHandler(w http.ResponseWriter, r *http.Request) {
 			Pin     string `json:"pin"`
 		}
 		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&in) != nil || (in.Enabled == nil) == (in.Limit == nil) {
-			http.Error(w, "需要明确设置归档范围", http.StatusBadRequest)
+			http.Error(w, say.T("需要明确设置归档范围"), http.StatusBadRequest)
 			return
 		}
 		if in.Limit != nil {
 			if *in.Limit < 0 || *in.Limit > 5 || *in.Limit > 0 && (s.Classifier == nil || in.Pin != s.Classifier.Pin) {
-				http.Error(w, "仅支持已确认的本机模型，每天最多 5 次", http.StatusBadRequest)
+				http.Error(w, say.T("仅支持已确认的本机模型，每天最多 5 次"), http.StatusBadRequest)
 				return
 			}
 			s.Meter.Limit = *in.Limit
@@ -296,7 +298,7 @@ func (h *Hub) knowledgePatrolHandler(w http.ResponseWriter, r *http.Request) {
 			if *in.Limit > 0 {
 				s.Meter.Pin = s.Classifier.Pin
 			}
-			if s.Meter.Issue == "模型配置已变化，需重新授权" {
+			if s.Meter.Issue == issueModel {
 				s.Meter.Issue = ""
 			}
 		} else if *in.Enabled && s.Since.IsZero() {
@@ -305,12 +307,12 @@ func (h *Hub) knowledgePatrolHandler(w http.ResponseWriter, r *http.Request) {
 			s.Since = time.Time{}
 		}
 		if err = h.savePatrol(ctx, ag.ID, s); err != nil {
-			http.Error(w, "设置保存失败", http.StatusInternalServerError)
+			http.Error(w, say.T("设置保存失败"), http.StatusInternalServerError)
 			return
 		}
 	default:
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	writeJSON(w, http.StatusOK, s.knowledgePatrol)
+	writeJSON(w, http.StatusOK, s.shown())
 }

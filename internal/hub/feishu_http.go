@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/say"
 )
 
 // feishuRoutes belong to the owner: naming another account here hands Alex over,
@@ -19,7 +20,7 @@ func feishuRoutes(h *Hub, mux *http.ServeMux) {
 	handle := func(path string, next http.HandlerFunc) {
 		mux.HandleFunc("/api/v1/channels/feishu/"+path, func(w http.ResponseWriter, r *http.Request) {
 			if public := r.Method == http.MethodGet && (path == "config" || path == "status"); !public && !isOwner(r) {
-				http.Error(w, "飞书渠道只有本人能管理", http.StatusForbidden)
+				http.Error(w, say.T("飞书渠道只有本人能管理"), http.StatusForbidden)
 				return
 			}
 			next(w, r)

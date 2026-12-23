@@ -6,8 +6,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
+
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/say"
+
 	"go.starlark.net/starlark"
 	"go.starlark.net/syntax"
 	"io"
@@ -29,7 +31,7 @@ type Reply struct{ Output, Digest string }
 func (s Spec) Digest() string { return domain.ComputeHash(s.Name, s.Event, s.Script) }
 
 var ident = regexp.MustCompile("^[a-z][a-z0-9-]{0,47}$")
-var errInvalid = errors.New("仅支持受限 Starlark 文本表达式和已映射事件")
+var errInvalid = say.Errorf("仅支持受限 Starlark 文本表达式和已映射事件")
 
 func (s Spec) parse() (syntax.Expr, error) {
 	switch s.Event {
@@ -134,7 +136,7 @@ func invoke(parent context.Context, job Job, exe string, args ...string) (Reply,
 	result, err := cmd.Output()
 	var reply Reply
 	if err != nil || json.Unmarshal(result, &reply) != nil || reply.Digest != job.Spec.Digest() {
-		return Reply{}, errors.New("扩展运行超时、退出或回执无效")
+		return Reply{}, say.Errorf("扩展运行超时、退出或回执无效")
 	}
 	return reply, nil
 }

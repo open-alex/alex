@@ -19,6 +19,7 @@ import (
 	_ "modernc.org/sqlite"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/say"
 )
 
 const sag2Schema = `
@@ -360,7 +361,7 @@ func indexDocTx(ctx context.Context, tx *sql.Tx, doc Document) error {
 	if doc.ValidUntil != "" {
 		until, e := time.Parse(time.RFC3339, doc.ValidUntil)
 		if e != nil {
-			return errors.New("知识有效期格式错误")
+			return say.Errorf("知识有效期格式错误")
 		}
 		if _, e = tx.ExecContext(ctx, "INSERT INTO sag2_expiry VALUES(?,?)", doc.ID, until.Unix()); e != nil {
 			return e
@@ -465,7 +466,7 @@ func (idx *Index) writeDoc(ctx context.Context, doc Document, dedupeThreshold fl
 	}
 	if doc.ValidUntil != "" {
 		if _, err := time.Parse(time.RFC3339, doc.ValidUntil); err != nil {
-			return doc, "", errors.New("知识有效期格式错误")
+			return doc, "", say.Errorf("知识有效期格式错误")
 		}
 	}
 	doc.UpdatedAt = time.Now().UTC().Format(time.RFC3339Nano)

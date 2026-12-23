@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/say"
 )
 
 func triggerRoutes(h *Hub, mux *http.ServeMux) {
@@ -65,7 +66,7 @@ func triggerRoutes(h *Hub, mux *http.ServeMux) {
 		tid := domain.TriggerID(parts[0])
 		if r.Method != http.MethodGet {
 			if tr, e := h.store.GetTrigger(r.Context(), tid); e == nil && tr.Kind == "condition" {
-				http.Error(w, "请在事项进度里处理该等待", http.StatusConflict)
+				http.Error(w, say.T("请在事项进度里处理该等待"), http.StatusConflict)
 				return
 			}
 		}

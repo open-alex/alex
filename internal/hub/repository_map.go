@@ -16,6 +16,8 @@ import (
 	"github.com/open-alex/alex/internal/collab"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/say"
+
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -116,22 +118,22 @@ func (h *Hub) loadRepositoryNode(ctx context.Context, id domain.NodeID, queries 
 	row := repositoryNode{Node: id}
 	n, e := h.store.GetNode(ctx, id)
 	if e != nil {
-		row.Data.Problem = "节点已移除"
+		row.Data.Problem = say.T("设备已移除")
 		return row
 	}
 	row.Name = n.Name
 	if !h.nodes.IsOnline(id) {
-		row.Data.Problem = "节点离线"
+		row.Data.Problem = say.T("设备离线")
 		return row
 	}
 	raw, e := h.nodes.callRPC(ctx, id, protocol.MethodRepositoryMap, queries, 45*time.Second)
 	if e != nil || json.Unmarshal(raw, &row.Data) != nil || len(row.Data.Copies) > 500 {
-		row.Data = protocol.RepositoryInventory{Problem: reasonOr(e, "未获得节点回执")}
+		row.Data = protocol.RepositoryInventory{Problem: reasonOr(e, say.T("未获得设备回执"))}
 		return row
 	}
 	for _, v := range row.Data.Copies {
 		if !filepath.IsAbs(v.Path) || !filepath.IsAbs(v.Main) || filepath.Clean(v.Path) != v.Path || filepath.Clean(v.Main) != v.Main || strings.ContainsAny(v.Remote, "@?#\\\n\r") || len(v.Remote) > 512 {
-			row.Data = protocol.RepositoryInventory{Problem: "仓库元数据无效"}
+			row.Data = protocol.RepositoryInventory{Problem: say.T("仓库元数据无效")}
 			break
 		}
 	}
@@ -149,14 +151,14 @@ func mapScope(profile nativeJob) string {
 }
 func (h *Hub) discover(ctx context.Context, s repositoryState, nodes []domain.NodeID, once bool) (repositoryState, error) {
 	if len(nodes) == 0 || len(nodes) > 32 {
-		return s, errors.New("请选择 1 至 32 个节点")
+		return s, say.Errorf("请选择 1 至 32 个设备")
 	}
 	var profile nativeJob
 	var err error
 	if s.UseSessions {
 		profile, err = h.nativeState(ctx)
 		if err != nil || len(profile.Sources) == 0 || profile.Status == "running" {
-			return s, errors.New("请先授权并完成原生会话清点")
+			return s, say.Errorf("请先授权并完成原生会话清点")
 		}
 	}
 	list := make([]repositoryNode, len(nodes))
@@ -165,7 +167,7 @@ func (h *Hub) discover(ctx context.Context, s repositoryState, nodes []domain.No
 	for i, id := range nodes {
 		if slices.Contains(nodes[:i], id) {
 			wg.Wait()
-			return s, errors.New("重复选择节点")
+			return s, say.Errorf("重复选择设备")
 		}
 		wg.Go(func() {
 			pool <- struct{}{}
@@ -189,7 +191,7 @@ func (h *Hub) discover(ctx context.Context, s repositoryState, nodes []domain.No
 	if s.UseSessions {
 		latest, e := h.nativeState(ctx)
 		if e != nil || latest.Revision != profile.Revision {
-			return s, errors.New("画像来源已变化，请重试")
+			return s, say.Errorf("画像来源已变化，请重试")
 		}
 	}
 	s.SourceScope = ""
@@ -202,9 +204,9 @@ func (h *Hub) discover(ctx context.Context, s repositoryState, nodes []domain.No
 }
 func (h *Hub) linkRepositories(ctx context.Context, s repositoryState, in mapRequest) (string, error) {
 	if len(in.Repos) == 0 || len(in.Repos) > 50 {
-		return "", errors.New("请选择仓库")
+		return "", say.Errorf("请选择仓库")
 	}
-	invalid := errors.New("仓库或绑定已变化，请重新扫描后核对")
+	invalid := say.Errorf("仓库或绑定已变化，请重新扫描后核对")
 	need := map[domain.NodeID][]repoLocation{}
 	found := 0
 	for _, g := range s.groups() {
@@ -212,7 +214,7 @@ func (h *Hub) linkRepositories(ctx context.Context, s repositoryState, in mapReq
 			continue
 		}
 		if !slices.ContainsFunc(g.Locations, func(c repoLocation) bool { return !c.DiscoveryOnly }) {
-			return "", errors.New("仅发现的仓库需要节点项目目录授权才能关联")
+			return "", say.Errorf("仅发现的仓库需要设备项目目录授权才能关联")
 		}
 		found++
 		for _, c := range g.Locations {
@@ -274,25 +276,25 @@ func (h *Hub) saveRepoState(ctx context.Context, s *repositoryState) error {
 	defer h.scanMu.Unlock()
 	old, e := h.repoState(ctx)
 	if e != nil || old.Revision != s.Revision {
-		return errors.New("其他页面已更新仓库，请刷新")
+		return say.Errorf("其他页面已更新仓库，请刷新")
 	}
 	s.Revision++
 	b, e := json.Marshal(s)
 	if e != nil || len(b) > 12<<20 {
-		return errors.New("结果过大，请减少所选节点")
+		return say.Errorf("结果过大，请减少所选设备")
 	}
 	return h.store.SetSystemState(ctx, mapKey, string(b))
 }
 func (h *Hub) repositoryMapHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if !h.ownerBrowserRequest(r) || !h.ownerWorkspace(r) {
-		http.Error(w, "仅限本人使用", http.StatusForbidden)
+		http.Error(w, say.T("仅限本人使用"), http.StatusForbidden)
 		return
 	}
 	ctx := r.Context()
 	s, e := h.repoState(ctx)
 	if e != nil {
-		http.Error(w, "无法读取仓库清单", 500)
+		http.Error(w, say.T("无法读取仓库清单"), 500)
 		return
 	}
 	switch r.Method {
@@ -302,14 +304,14 @@ func (h *Hub) repositoryMapHandler(w http.ResponseWriter, r *http.Request) {
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 65536))
 		dec.DisallowUnknownFields()
 		if dec.Decode(&in) != nil || in.Revision != s.Revision {
-			http.Error(w, "请刷新后重试", http.StatusConflict)
+			http.Error(w, say.T("请刷新后重试"), http.StatusConflict)
 			return
 		}
 		switch in.Action {
 		case "suggest":
 			projects, err := h.store.ListProjects(ctx)
 			if err != nil {
-				http.Error(w, "项目读取失败", 500)
+				http.Error(w, say.T("项目读取失败"), 500)
 				return
 			}
 			cards := repositoryCards(s, projects)
@@ -319,7 +321,7 @@ func (h *Hub) repositoryMapHandler(w http.ResponseWriter, r *http.Request) {
 			s.Automatic = in.Automatic
 			s.UseSessions = in.UseSessions
 			if in.DiscoveryOnce && (!s.UseSessions || s.Automatic) {
-				http.Error(w, "只读识别仅限一次，不能定时执行", 400)
+				http.Error(w, say.T("只读识别仅限一次，不能定时执行"), 400)
 				return
 			}
 			s, e = h.discover(ctx, s, in.Nodes, in.DiscoveryOnce)
@@ -332,7 +334,7 @@ func (h *Hub) repositoryMapHandler(w http.ResponseWriter, r *http.Request) {
 				h.bus.Publish("project.updated", map[string]string{"id": id})
 			}
 		default:
-			http.Error(w, "无效操作", 400)
+			http.Error(w, say.T("无效操作"), 400)
 			return
 		}
 		if e == nil && in.Action != "link" {

@@ -156,7 +156,7 @@ func TestGoalSetDuringATurnKeepsItsDelivery(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h, cmds := ownerSite(t)
-			res := say(t, h, "/api/v1/intake/send", map[string]string{"prompt": "改完接口再更新文档，你盯到两边一致"}, viaLocal)
+			res := speak(t, h, "/api/v1/intake/send", map[string]string{"prompt": "改完接口再更新文档，你盯到两边一致"}, viaLocal)
 			cmd := nextDispatch(t, cmds)
 			if cmd.ObserveRepo != hostedRepo {
 				t.Fatalf("observes %q", cmd.ObserveRepo)
@@ -241,7 +241,7 @@ func TestNobodyElseCanUseTheOwnersRequests(t *testing.T) {
 			return nextDispatch(t, cmds)
 		}},
 		{"派出去的子会话", func(t *testing.T, h *Hub, cmds <-chan protocol.DispatchCommandParams) protocol.DispatchCommandParams {
-			say(t, h, "/api/v1/intake/send", map[string]string{"prompt": "整理值班手册"}, viaLocal)
+			speak(t, h, "/api/v1/intake/send", map[string]string{"prompt": "整理值班手册"}, viaLocal)
 			own := nextDispatch(t, cmds)
 			finishReply(t, h, own)
 			if _, refused := calls(t, h, own, "alex_session_send", map[string]any{"session_id": own.SessionID, "message": words}); refused != "" {
@@ -250,7 +250,7 @@ func TestNobodyElseCanUseTheOwnersRequests(t *testing.T) {
 			return nextDispatch(t, cmds)
 		}},
 		{"本人的回合里插进来的别的会话", func(t *testing.T, h *Hub, cmds <-chan protocol.DispatchCommandParams) protocol.DispatchCommandParams {
-			say(t, h, "/api/v1/intake/send", map[string]string{"prompt": "整理值班手册"}, viaLocal)
+			speak(t, h, "/api/v1/intake/send", map[string]string{"prompt": "整理值班手册"}, viaLocal)
 			own := nextDispatch(t, cmds)
 			if out, refused := calls(t, h, own, "alex_session_send", map[string]any{"session_id": own.SessionID, "message": words}); refused != "" || out["steered"] != true {
 				t.Fatal(out, refused)
@@ -258,7 +258,7 @@ func TestNobodyElseCanUseTheOwnersRequests(t *testing.T) {
 			return own
 		}},
 		{"条件满足后自己接着做", func(t *testing.T, h *Hub, cmds <-chan protocol.DispatchCommandParams) protocol.DispatchCommandParams {
-			say(t, h, "/api/v1/intake/send", map[string]string{"prompt": words}, viaLocal)
+			speak(t, h, "/api/v1/intake/send", map[string]string{"prompt": words}, viaLocal)
 			own := nextDispatch(t, cmds)
 			asks(t, h, own, map[string]any{"action": "wait", "until": "time", "seconds": 120, "then": words})
 			finishReply(t, h, own)
@@ -285,11 +285,11 @@ func TestNobodyElseCanUseTheOwnersRequests(t *testing.T) {
 			return nextDispatch(t, cmds)
 		}},
 		{"只读的回合", func(t *testing.T, h *Hub, cmds <-chan protocol.DispatchCommandParams) protocol.DispatchCommandParams {
-			say(t, h, "/api/v1/chat/send", map[string]string{"prompt": words, "permission_mode": "plan"}, viaLocal)
+			speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": words, "permission_mode": "plan"}, viaLocal)
 			return nextDispatch(t, cmds)
 		}},
 		{"已经结束的回合", func(t *testing.T, h *Hub, cmds <-chan protocol.DispatchCommandParams) protocol.DispatchCommandParams {
-			say(t, h, "/api/v1/intake/send", map[string]string{"prompt": words}, viaLocal)
+			speak(t, h, "/api/v1/intake/send", map[string]string{"prompt": words}, viaLocal)
 			own := nextDispatch(t, cmds)
 			finishReply(t, h, own)
 			return own
@@ -377,7 +377,7 @@ func TestOwnerRequestsGrantNothing(t *testing.T) {
 		return string(raw)
 	}
 	before := state()
-	res := say(t, h, "/api/v1/intake/send", map[string]string{"prompt": "登录页你盯到上线"}, viaDomain)
+	res := speak(t, h, "/api/v1/intake/send", map[string]string{"prompt": "登录页你盯到上线"}, viaDomain)
 	cmd := nextDispatch(t, cmds)
 	if _, refused := calls(t, h, cmd, "alex_owner_request", map[string]any{"action": "goal", "goal": "登录页你盯到上线", "permission_mode": "bypass", "scope_roots": []string{"/"}}); refused == "" {
 		t.Error("took arguments that do not exist")
@@ -410,7 +410,7 @@ func TestOneSentenceIsCarriedOutOnce(t *testing.T) {
 	}
 	t.Run("同时重试", func(t *testing.T) {
 		h, cmds := ownerSite(t)
-		res := say(t, h, "/api/v1/intake/send", map[string]string{"prompt": "开个项目，就叫蓝鲸"}, viaLocal)
+		res := speak(t, h, "/api/v1/intake/send", map[string]string{"prompt": "开个项目，就叫蓝鲸"}, viaLocal)
 		cmd := nextDispatch(t, cmds)
 		var wg sync.WaitGroup
 		for range 6 {
@@ -424,7 +424,7 @@ func TestOneSentenceIsCarriedOutOnce(t *testing.T) {
 	})
 	t.Run("Hub 重启", func(t *testing.T) {
 		h, cmds := ownerSite(t)
-		say(t, h, "/api/v1/intake/send", map[string]string{"prompt": "开个项目，就叫蓝鲸"}, viaLocal)
+		speak(t, h, "/api/v1/intake/send", map[string]string{"prompt": "开个项目，就叫蓝鲸"}, viaLocal)
 		cmd := nextDispatch(t, cmds)
 		asks(t, h, cmd, project)
 		next := New(h.store, h.vault, h.cfg)
@@ -448,7 +448,7 @@ func TestOneSentenceIsCarriedOutOnce(t *testing.T) {
 		if _, err = h.UpdateModelTier(ctx, "workhorse", domain.ModelTier{IsDefault: true, Candidates: []domain.ModelCandidate{{Harness: domain.HarnessCodex}, {Harness: domain.HarnessCC}}}); err != nil {
 			t.Fatal(err)
 		}
-		say(t, h, "/api/v1/chat/send", map[string]string{"prompt": "开个项目，就叫蓝鲸", "tier": "workhorse"}, viaLocal)
+		speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "开个项目，就叫蓝鲸", "tier": "workhorse"}, viaLocal)
 		first := nextDispatch(t, cmds)
 		asks(t, h, first, project)
 		h.handleNodeEvent(ctx, protocol.NodeEventParams{SessionID: first.SessionID, EventType: protocol.EventSessionError, Payload: json.RawMessage(`{"error_class":"rate_limit","message":"quota"}`)})
@@ -465,11 +465,11 @@ func TestOneSentenceIsCarriedOutOnce(t *testing.T) {
 	})
 	t.Run("本人再说一句", func(t *testing.T) {
 		h, cmds := ownerSite(t)
-		id := say(t, h, "/api/v1/intake/send", map[string]string{"prompt": "开个项目，就叫蓝鲸"}, viaLocal).ThreadID
+		id := speak(t, h, "/api/v1/intake/send", map[string]string{"prompt": "开个项目，就叫蓝鲸"}, viaLocal).ThreadID
 		cmd := nextDispatch(t, cmds)
 		asks(t, h, cmd, project)
 		// Codex hears this in the turn that is already running.
-		say(t, h, "/api/v1/chat/send", map[string]string{"prompt": "再开一个叫白鲸", "thread_id": string(id)}, viaLocal)
+		speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "再开一个叫白鲸", "thread_id": string(id)}, viaLocal)
 		out := asks(t, h, cmd, map[string]any{"action": "create_project", "name": "白鲸"})
 		if out["repeated"] == true || !strings.Contains(ownerTrace(t, h), "项目 白鲸") {
 			t.Fatalf("%v", out)
@@ -477,7 +477,7 @@ func TestOneSentenceIsCarriedOutOnce(t *testing.T) {
 	})
 	t.Run("没办成的可以改了再试", func(t *testing.T) {
 		h, cmds := ownerSite(t)
-		id := say(t, h, "/api/v1/intake/send", map[string]string{"prompt": "过一会儿回来接着做"}, viaLocal).ThreadID
+		id := speak(t, h, "/api/v1/intake/send", map[string]string{"prompt": "过一会儿回来接着做"}, viaLocal).ThreadID
 		cmd := nextDispatch(t, cmds)
 		if _, refused := calls(t, h, cmd, "alex_owner_request", map[string]any{"action": "wait", "until": "time", "then": "继续"}); !strings.Contains(refused, "seconds") {
 			t.Fatal(refused)
@@ -492,7 +492,7 @@ func TestOneSentenceIsCarriedOutOnce(t *testing.T) {
 // waits begins a conversation in which the model registers a wait.
 func waits(t *testing.T, h *Hub, cmds <-chan protocol.DispatchCommandParams, text string, args map[string]any) (domain.Thread, protocol.DispatchCommandParams, string) {
 	t.Helper()
-	id := say(t, h, "/api/v1/intake/send", map[string]string{"prompt": text}, viaLocal).ThreadID
+	id := speak(t, h, "/api/v1/intake/send", map[string]string{"prompt": text}, viaLocal).ThreadID
 	cmd := nextDispatch(t, cmds)
 	args["action"] = "wait"
 	receipt := asks(t, h, cmd, args)["receipt"].(string)
@@ -529,7 +529,7 @@ func TestWhatAWaitCanWaitFor(t *testing.T) {
 		{"until": "mission", "mission_id": "mis_none", "then": "继续"},
 		{"until": "someday", "then": "继续"},
 	} {
-		say(t, h, "/api/v1/intake/send", map[string]string{"prompt": "过一会儿再说"}, viaLocal)
+		speak(t, h, "/api/v1/intake/send", map[string]string{"prompt": "过一会儿再说"}, viaLocal)
 		cmd := nextDispatch(t, cmds)
 		bad["action"] = "wait"
 		if out, refused := calls(t, h, cmd, "alex_owner_request", bad); refused == "" {
@@ -678,7 +678,7 @@ func handsOver(t *testing.T, h *Hub) SendResult {
 
 func TestTakingOverAndAskingHowItGoes(t *testing.T) {
 	h, cmds := ownerSite(t)
-	id := say(t, h, "/api/v1/intake/send", map[string]string{"prompt": "手头没做完的都给你管"}, viaLocal).ThreadID
+	id := speak(t, h, "/api/v1/intake/send", map[string]string{"prompt": "手头没做完的都给你管"}, viaLocal).ThreadID
 	cmd := nextDispatch(t, cmds)
 	report, refused := calls(t, h, cmd, "alex_mission_status", map[string]any{"all": true})
 	if refused != "" || !strings.Contains(report["report"].(string), privateGoal) || strings.Contains(report["report"].(string), "手头没做完的都") {
@@ -704,7 +704,7 @@ func TestTakingOverAndAskingHowItGoes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	say(t, h, "/api/v1/chat/send", map[string]string{"prompt": "核对进度这件怎么样了", "thread_id": string(id)}, viaLocal)
+	speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "核对进度这件怎么样了", "thread_id": string(id)}, viaLocal)
 	cmd = nextDispatch(t, cmds)
 	report, refused = calls(t, h, cmd, "alex_mission_status", map[string]any{"mission_id": missions[0].ID})
 	if refused != "" || !strings.Contains(report["report"].(string), "尚未完结") || report["status"] != "active" {
@@ -714,7 +714,7 @@ func TestTakingOverAndAskingHowItGoes(t *testing.T) {
 
 func TestProjectNamedInAConversation(t *testing.T) {
 	h, cmds := ownerSite(t)
-	id := say(t, h, "/api/v1/intake/send", map[string]string{"prompt": "开个项目，就叫蓝鲸"}, viaDomain).ThreadID
+	id := speak(t, h, "/api/v1/intake/send", map[string]string{"prompt": "开个项目，就叫蓝鲸"}, viaDomain).ThreadID
 	cmd := nextDispatch(t, cmds)
 	out := asks(t, h, cmd, map[string]any{"action": "create_project", "name": "「蓝鲸」"})
 	if !strings.Contains(out["receipt"].(string), "已创建项目 [蓝鲸](/projects/"+out["project_id"].(string)+")") {
@@ -726,7 +726,7 @@ func TestProjectNamedInAConversation(t *testing.T) {
 		t.Fatalf("a new project waits for its first goal: %+v %v", p, err)
 	}
 	// The first goal takes the place of the placeholder and stays in the project.
-	say(t, h, "/api/v1/chat/send", map[string]string{"prompt": "先把首页做出来", "thread_id": string(id)}, viaDomain)
+	speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "先把首页做出来", "thread_id": string(id)}, viaDomain)
 	cmd = nextDispatch(t, cmds)
 	asks(t, h, cmd, map[string]any{"action": "goal", "goal": "首页能打开"})
 	m, _, err := h.store.GetMission(t.Context(), mid)

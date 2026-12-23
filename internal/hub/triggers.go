@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/say"
 )
 
 // ParseCronNext parses a minimal 5-field cron expression ("min hour dom month dow")
@@ -155,7 +156,7 @@ func parseOnceTime(expr string, now time.Time) (time.Time, error) {
 			return t, nil
 		}
 	}
-	return time.Time{}, fmt.Errorf("单次时间要写成 2026-12-23 20:00，或 +10m（10 分钟后），现在是 %q", expr)
+	return time.Time{}, say.Errorf("单次时间要写成 2026-12-23 20:00，或 +10m（10 分钟后），现在是 %q", expr)
 }
 
 // computeInitialNextRun reads clock times in the Hub's own time zone. h.now() is UTC, so convert here.
@@ -207,7 +208,7 @@ func (h *Hub) FireTriggerByID(ctx context.Context, id domain.TriggerID) (domain.
 		return domain.Trigger{}, false, err
 	}
 	if tr.Kind == "condition" {
-		return tr, false, fmt.Errorf("条件等待不能手动触发")
+		return tr, false, say.Errorf("条件等待不能手动触发")
 	}
 	if tr.PausedByRestore {
 		return tr, false, fmt.Errorf("trigger %q is paused_by_restore; resume it explicitly first", id)

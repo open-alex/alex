@@ -26,6 +26,8 @@ import (
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/sag2"
+	"github.com/open-alex/alex/internal/say"
+
 	"github.com/open-alex/alex/internal/store"
 	"github.com/open-alex/alex/internal/version"
 	"github.com/open-alex/alex/internal/webui"
@@ -426,7 +428,7 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 	// to do without what was said so far.
 	fresh, clean := req.executorSwitchReason, req.ForceNewSession
 	if clean {
-		fresh = "你选了重新开始"
+		fresh = say.T("你选了重新开始")
 	}
 	var priorSess *domain.Session
 	if req.ThreadID != "" {
@@ -617,10 +619,10 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 			}
 		}
 		if req.MissionID != "" && th.MissionID != req.MissionID {
-			return SendResult{}, fmt.Errorf("请先将对话关联到当前事项")
+			return SendResult{}, say.Errorf("请先将对话关联到当前事项")
 		}
 		if req.missionItemID != "" && th.SlotState != domain.SlotIdle && th.SlotState != domain.SlotReleased {
-			return SendResult{}, fmt.Errorf("关联对话仍在执行")
+			return SendResult{}, say.Errorf("关联对话仍在执行")
 		}
 		if th.ChatID != "" {
 			origin, e := h.store.GetChat(ctx, th.ChatID)
@@ -637,7 +639,7 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 			if priorSess.Status == domain.SessionRunning {
 				return SendResult{}, fmt.Errorf("cannot steer a privileged session from an external chat")
 			}
-			fresh = cmp.Or(fresh, "群聊里只能用只读权限")
+			fresh = cmp.Or(fresh, say.T("群聊里只能用只读权限"))
 		}
 	}
 	cwd := req.CWD
@@ -707,9 +709,9 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 		}
 		if (v == "1") != chatNetwork {
 			if priorSess.Status == domain.SessionRunning {
-				return SendResult{}, fmt.Errorf("联网权限发生变化，请等待当前任务结束后再试")
+				return SendResult{}, say.Errorf("联网权限发生变化，请等待当前任务结束后再试")
 			}
-			fresh = "联网权限变了"
+			fresh = say.T("联网权限变了")
 		}
 	}
 	// The prefix is constructed from trusted connector metadata only. Keeping
@@ -718,7 +720,7 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 	if ag.Name == h.cfg.DefaultAgent && (ownerDM || ownerBrowser) {
 		v, e := h.latestInstructions(ctx)
 		if e != nil {
-			return SendResult{}, fmt.Errorf("没读到你的全局指令，请到网页设置里看一眼（%w）", e)
+			return SendResult{}, say.Errorf("没读到你的全局指令，请到网页设置里看一眼（%w）", e)
 		}
 		if (ownerDM && v.Feishu && v.OwnerScope == req.ownerBinding) || (ownerBrowser && v.Web) {
 			if rules = v.Markdown; rules != "" {
@@ -750,9 +752,9 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 	}
 	if priorSess != nil && fresh == "" && priorSess.PrefixHash != "" && priorSess.PrefixHash != FreezePrefix(priorSess.ID, ag.SystemPrompt, personaStyle(per)).PrefixHash {
 		if priorSess.Status == domain.SessionRunning {
-			return SendResult{}, fmt.Errorf("指令或角色已变化，请等待当前任务结束再继续")
+			return SendResult{}, say.Errorf("指令或角色已变化，请等待当前任务结束再继续")
 		}
-		fresh = "全局指令、角色或技能和上一轮不同"
+		fresh = say.T("全局指令、角色或技能和上一轮不同")
 	}
 	knowledgeRevision, err := h.knowledgeGeneration(ctx)
 	if err != nil {
@@ -764,7 +766,7 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 			return SendResult{}, e
 		}
 		if why != "" && fresh == "" && priorSess.Status == domain.SessionRunning {
-			return SendResult{}, fmt.Errorf("知识已更新，请等当前任务结束再继续")
+			return SendResult{}, say.Errorf("知识已更新，请等当前任务结束再继续")
 		}
 		if fresh = cmp.Or(fresh, why); forget {
 			fresh, clean = why, true
@@ -786,10 +788,10 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 		}
 		if wasPrivate {
 			if fresh == "" && priorSess.Status == domain.SessionRunning {
-				return SendResult{}, fmt.Errorf("当前任务正在使用个人档案，请等待任务结束后再试")
+				return SendResult{}, say.Errorf("当前任务正在使用个人档案，请等待任务结束后再试")
 			}
 			if !clean {
-				fresh = "原会话里有你的个人档案，这一轮不能用"
+				fresh = say.T("原会话里有你的个人档案，这一轮不能用")
 			}
 		}
 	}
@@ -1744,7 +1746,7 @@ func (h *Hub) Handler() http.Handler {
 		}
 		usage, _ := h.store.GetHarnessUsageSummary(r.Context())
 		writeJSON(w, http.StatusOK, map[string]any{
-			"tiers":         h.GetModelTiers(r.Context()),
+			"tiers":         spoken(h.GetModelTiers(r.Context())),
 			"harness_usage": usage,
 		})
 	})
@@ -1769,7 +1771,7 @@ func (h *Hub) Handler() http.Handler {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"tiers": tiers})
+		writeJSON(w, http.StatusOK, map[string]any{"tiers": spoken(tiers)})
 	})
 
 	mux.HandleFunc("/api/v1/chat/send", func(w http.ResponseWriter, r *http.Request) {
@@ -2015,13 +2017,13 @@ func (h *Hub) Handler() http.Handler {
 			return
 		}
 		if (req.ThreadID != "" || req.ProjectID != "") && !h.ownerWorkspace(r) {
-			http.Error(w, "请在本人网页关联", http.StatusForbidden)
+			http.Error(w, say.T("请在本人网页关联"), http.StatusForbidden)
 			return
 		}
 		if req.ThreadID != "" {
 			th, e := h.store.GetThread(r.Context(), req.ThreadID)
 			if e != nil || !h.localProfileAllowed(r.Context(), th) {
-				http.Error(w, "无法关联外部或未核验的对话", http.StatusForbidden)
+				http.Error(w, say.T("无法关联外部或未核验的对话"), http.StatusForbidden)
 				return
 			}
 		}
@@ -2031,7 +2033,7 @@ func (h *Hub) Handler() http.Handler {
 		if req.ProjectID != "" && len(req.Milestones) == 0 {
 			projects, e := h.store.HostedProjects(r.Context())
 			if e != nil {
-				http.Error(w, "无法读取项目验收条件", http.StatusInternalServerError)
+				http.Error(w, say.T("无法读取项目验收条件"), http.StatusInternalServerError)
 				return
 			}
 			for _, project := range projects {
@@ -2133,7 +2135,7 @@ func (h *Hub) Handler() http.Handler {
 		}
 		if len(parts) == 2 && parts[1] == "threads" && r.Method == http.MethodPost {
 			if !h.ownerWorkspace(r) {
-				http.Error(w, "请在本人网页关联对话", http.StatusForbidden)
+				http.Error(w, say.T("请在本人网页关联对话"), http.StatusForbidden)
 				return
 			}
 			var req struct {
@@ -2145,11 +2147,11 @@ func (h *Hub) Handler() http.Handler {
 			}
 			th, err := h.store.GetThread(r.Context(), req.ThreadID)
 			if err != nil {
-				http.Error(w, "找不到对话", http.StatusNotFound)
+				http.Error(w, say.T("找不到对话"), http.StatusNotFound)
 				return
 			}
 			if !h.localProfileAllowed(r.Context(), th) {
-				http.Error(w, "不能关联外部或未核验对话", http.StatusForbidden)
+				http.Error(w, say.T("不能关联外部或未核验对话"), http.StatusForbidden)
 				return
 			}
 			ok, err := h.store.LinkMissionThread(r.Context(), mid, th.ID)
@@ -2158,7 +2160,7 @@ func (h *Hub) Handler() http.Handler {
 				return
 			}
 			if !ok {
-				http.Error(w, "对话正在执行、已有归属或事项不可用", http.StatusConflict)
+				http.Error(w, say.T("对话正在执行、已有归属或事项不可用"), http.StatusConflict)
 				return
 			}
 			result := map[string]any{"thread_id": th.ID, "mission_id": mid}
@@ -2169,7 +2171,7 @@ func (h *Hub) Handler() http.Handler {
 		}
 		if len(parts) == 3 && parts[1] == "review" && r.Method == http.MethodPost {
 			if !h.ownerWorkspace(r) {
-				http.Error(w, "请在本人网页核对执行记录", http.StatusForbidden)
+				http.Error(w, say.T("请在本人网页核对执行记录"), http.StatusForbidden)
 				return
 			}
 			h.missionMu.Lock()
@@ -2192,7 +2194,7 @@ func (h *Hub) Handler() http.Handler {
 			}
 			if h.ownerWorkspace(r) {
 				if paused, _ := h.IsBudgetPaused(r.Context()); paused {
-					http.Error(w, "预算保护已暂停执行，请先在可观测页检查预算", http.StatusConflict)
+					http.Error(w, say.T("预算保护已暂停执行，请先在可观测页检查预算"), http.StatusConflict)
 					return
 				}
 				req.fromOwnerWeb = true

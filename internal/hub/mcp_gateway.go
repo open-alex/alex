@@ -12,6 +12,8 @@ import (
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/sag2"
+	"github.com/open-alex/alex/internal/say"
+
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -181,7 +183,7 @@ func (g *MCPGateway) Handle(ctx context.Context, req protocol.MCPProxyRequest) p
 	)
 	if (isProjectTool(req.ToolName) || strings.HasPrefix(req.ToolName, "alex_extension_")) && (!g.hub.extensionOwner(sess) || len(req.Arguments) > 32768 || store.RedactAndBoundPreview(string(req.Arguments), 32768) != string(req.Arguments)) {
 		decision.Action = protocol.ActionDeny
-		decision.Reason = "仅限本人网页主助理，禁止传入凭据"
+		decision.Reason = say.T("仅限本人网页主助理，禁止传入凭据")
 	}
 	if decision.Action == protocol.ActionDeny {
 		recordRun("denied", decision.Reason)
@@ -311,7 +313,7 @@ func grantArgsMatch(toolName string, grantedRaw, reqRaw json.RawMessage) bool {
 func (g *MCPGateway) execute(ctx context.Context, sess domain.Session, th domain.Thread, trustDomain string, tool string, argsJSON json.RawMessage) (any, error) {
 	if isProjectTool(tool) {
 		if g.hub == nil || trustDomain != domain.TrustDomainOwner {
-			return nil, fmt.Errorf("仅限本人主助理")
+			return nil, say.Errorf("仅限本人主助理")
 		}
 		return g.hub.projectTool(ctx, sess, tool, argsJSON)
 	}

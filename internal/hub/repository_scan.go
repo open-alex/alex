@@ -13,6 +13,7 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/say"
 )
 
 const watchKey = "repository-watches-v1"
@@ -58,9 +59,9 @@ func (h *Hub) scanRepos(ctx context.Context, node domain.NodeID, root string) (p
 		if _, reason, ok := strings.Cut(e.Error(), "): "); ok {
 			return out, errors.New(reason)
 		}
-		return out, errors.New(reasonOr(e, "节点离线或不支持扫描，请检查连接和 project-roots.json"))
+		return out, errors.New(reasonOr(e, say.T("设备离线或不支持扫描，请检查连接和 project-roots.json")))
 	}
-	invalid := errors.New("仓库扫描结果无效，请重新选择目录")
+	invalid := say.Errorf("仓库扫描结果无效，请重新选择目录")
 	if json.Unmarshal(raw, &out) != nil || !filepath.IsAbs(out.Root) || root != "" && root != out.Root || len(out.Paths) > 250 {
 		return out, invalid
 	}
@@ -75,7 +76,7 @@ func (h *Hub) scanRepos(ctx context.Context, node domain.NodeID, root string) (p
 func (h *Hub) repositoryHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if !h.ownerBrowserRequest(r) || !h.ownerWorkspace(r) {
-		http.Error(w, "仅限本人管理项目", http.StatusForbidden)
+		http.Error(w, say.T("仅限本人管理项目"), http.StatusForbidden)
 		return
 	}
 	ctx := r.Context()
@@ -87,11 +88,11 @@ func (h *Hub) repositoryHandler(w http.ResponseWriter, r *http.Request) {
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 512<<10))
 		dec.DisallowUnknownFields()
 		if dec.Decode(&q) != nil || q.Node == "" || !slices.Contains([]string{"scan", "import", "watch", "stop"}, q.Action) {
-			http.Error(w, "请核对节点和操作", 400)
+			http.Error(w, say.T("请核对设备和操作"), 400)
 			return
 		}
 		if q.Action == "watch" && q.Root == "" {
-			http.Error(w, "请先扫描选定的目录", 400)
+			http.Error(w, say.T("请先扫描选定的目录"), 400)
 			return
 		}
 		if q.Action != "stop" {
@@ -110,26 +111,26 @@ func (h *Hub) repositoryHandler(w http.ResponseWriter, r *http.Request) {
 	defer h.scanMu.Unlock()
 	watches, e := h.watches(ctx)
 	if e != nil {
-		http.Error(w, "读取自动扫描设置失败", 500)
+		http.Error(w, say.T("读取自动扫描设置失败"), 500)
 		return
 	}
 	added := 0
 	switch q.Action {
 	case "import":
 		if len(q.Paths) == 0 || len(q.Paths) > 250 {
-			http.Error(w, "请勾选要导入的仓库", 400)
+			http.Error(w, say.T("请勾选要导入的仓库"), 400)
 			return
 		}
 		for _, p := range q.Paths {
 			if !slices.Contains(scan.Paths, p) {
-				http.Error(w, "仓库已移动或授权已变化，请重新扫描", http.StatusConflict)
+				http.Error(w, say.T("仓库已移动或授权已变化，请重新扫描"), http.StatusConflict)
 				return
 			}
 		}
 		added, e = h.store.ImportRepositories(ctx, q.Node, q.Paths)
 	case "watch":
 		if scan.Limited || scan.Skipped > 0 {
-			http.Error(w, "目录未完整扫描，请选择更小且可读的目录", http.StatusConflict)
+			http.Error(w, say.T("目录未完整扫描，请选择更小且可读的目录"), http.StatusConflict)
 			return
 		}
 		watches[q.Node] = repositoryWatch{Node: q.Node, Root: scan.Root, Last: h.now(), Known: scan.Paths}
@@ -139,7 +140,7 @@ func (h *Hub) repositoryHandler(w http.ResponseWriter, r *http.Request) {
 		e = h.saveWatches(ctx, watches)
 	}
 	if e != nil {
-		http.Error(w, "保存失败，请核对目录、项目名和节点状态", http.StatusConflict)
+		http.Error(w, say.T("保存失败，请核对目录、项目名和设备状态"), http.StatusConflict)
 		return
 	}
 	if added > 0 {
@@ -174,7 +175,7 @@ func (h *Hub) refreshRepositories(ctx context.Context) {
 		watch.Added = 0
 		watch.Problem = ""
 		if err != nil || scan.Limited || scan.Skipped > 0 {
-			watch.Problem = reasonOr(err, "未完整扫描，保留上次记录，下次自动重试")
+			watch.Problem = reasonOr(err, say.T("未完整扫描，保留上次记录，下次自动重试"))
 		} else {
 			var incoming []string
 			for _, p := range scan.Paths {
@@ -184,7 +185,7 @@ func (h *Hub) refreshRepositories(ctx context.Context) {
 			}
 			n, e := h.store.ImportRepositories(ctx, node, incoming)
 			if e != nil {
-				watch.Problem = "导入失败，下次自动重试"
+				watch.Problem = say.T("导入失败，下次自动重试")
 			} else {
 				watch.Added = n
 				watch.Known = scan.Paths

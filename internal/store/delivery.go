@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/say"
 )
 
 // Derive the denominator from the policy pinned at the start of the job.
@@ -13,30 +14,32 @@ func (c MissionControl) DeliveryChecklist() []CheckResult {
 	if c.Job == nil {
 		return c.Evidence
 	}
-	steps := []string{"独立检查"}
+	// These names are what a receipt is stored under, whatever the language.
+	steps := []string{say.Later("独立检查")}
 	if c.Job.Finish == "staging" {
-		steps = append(steps, "构建")
+		steps = append(steps, say.Later("构建"))
 	}
 	if c.Job.Finish == "commit" || c.Job.Finish == "staging" {
-		steps = append(steps, "分支集成")
+		steps = append(steps, say.Later("分支集成"))
 	}
 	if c.Job.Finish == "staging" {
-		steps = append(steps, "演练部署", "健康回读")
+		steps = append(steps, say.Later("演练部署"), say.Later("健康回读"))
 	}
 	out := make([]CheckResult, 0, len(steps))
 	for _, name := range steps {
-		item := CheckResult{Step: name, Missing: true, Detail: "尚未收到本次回执"}
+		item := CheckResult{Step: name, Missing: true, Detail: say.T("尚未收到本次回执")}
 		found := false
 		for _, ev := range c.Evidence {
 			if ev.Step != name {
 				continue
 			}
 			if found {
-				item = CheckResult{Step: name, Detail: "收到重复回执，请核对"}
+				item = CheckResult{Step: name, Detail: say.T("收到重复回执，请核对")}
 				break
 			}
 			item, found = ev, true
 		}
+		item.Step = say.T(name)
 		out = append(out, item)
 	}
 	return out
@@ -50,30 +53,30 @@ var deliveryHash = regexp.MustCompile(`^[0-9a-f]{64}$`)
 func (c MissionControl) ReceiptProblem(r protocol.ProjectResult) string {
 	q := c.Job
 	if q == nil {
-		return "缺少交付任务"
+		return say.T("缺少交付任务")
 	}
 	if strings.TrimSpace(r.Summary) == "" || !deliveryCommit.MatchString(r.Commit) {
-		return "回执缺少结果说明或完整提交号"
+		return say.T("回执缺少结果说明或完整提交号")
 	}
 	if (q.Check == "regression" || r.BinaryHash != "") && !deliveryHash.MatchString(r.BinaryHash) {
-		return "回执缺少有效的构建 SHA-256"
+		return say.T("回执缺少有效的构建 SHA-256")
 	}
 	if (q.Check != "go-test" && q.Check != "regression") || (q.Finish != "verify" && q.Finish != "commit" && q.Finish != "staging") || (q.Finish == "staging" && q.Check != "regression") {
-		return "检查与收尾策略不匹配"
+		return say.T("检查与收尾策略不匹配")
 	}
 	switch q.Step {
 	case "check":
 		return ""
 	case "integrate":
 		if q.Finish == "verify" {
-			return "当前策略不包含分支集成"
+			return say.T("当前策略不包含分支集成")
 		}
 	case "release":
 		if q.Finish != "staging" {
-			return "当前策略不包含演练部署"
+			return say.T("当前策略不包含演练部署")
 		}
 	default:
-		return "无法识别交付步骤"
+		return say.T("无法识别交付步骤")
 	}
 	var check, build, integrated CheckResult
 	for _, ev := range c.Evidence {
@@ -95,13 +98,13 @@ func (c MissionControl) ReceiptProblem(r protocol.ProjectResult) string {
 		return ev.Passed && ev.Commit == r.Commit && ev.BinaryHash == r.BinaryHash
 	}
 	if !matches(check) {
-		return "回执与独立检查的提交号或构建 SHA-256 不一致"
+		return say.T("回执与独立检查的提交号或构建 SHA-256 不一致")
 	}
 	if q.Check == "regression" && !matches(build) {
-		return "缺少对应版本的构建记录"
+		return say.T("缺少对应版本的构建记录")
 	}
 	if q.Step == "release" && !matches(integrated) {
-		return "缺少对应版本的分支集成成功记录"
+		return say.T("缺少对应版本的分支集成成功记录")
 	}
 	return ""
 }

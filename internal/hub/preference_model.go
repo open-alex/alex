@@ -9,6 +9,8 @@ import (
 	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/sag2"
+	"github.com/open-alex/alex/internal/say"
+
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -25,6 +27,20 @@ type preferenceMeter struct {
 	Issue   string `json:"issue,omitempty"`
 	Pin     string `json:"pin,omitempty"`
 }
+
+// What an issue is stored as, whatever the language. shown puts it into words.
+var (
+	issueBudget  = say.Later("全局预算已暂停")
+	issueModel   = say.Later("模型配置已变化，需重新授权")
+	issueUnknown = say.Later("调用结果未知，今日仅运行本地规则")
+	issueFailed  = say.Later("模型调用或计量失败，今日仅运行本地规则")
+)
+
+func (p knowledgePatrol) shown() knowledgePatrol {
+	p.Meter.Issue = say.T(p.Meter.Issue)
+	return p
+}
+
 type classification struct {
 	Revision string
 	Answer   string
@@ -89,13 +105,13 @@ func (h *Hub) classifyPreferences(ctx context.Context, id domain.AgentID, s *pat
 		}
 	}
 	var backend *localClassifier
-	if m.Issue == "全局预算已暂停" {
+	if m.Issue == issueBudget {
 		m.Issue = ""
 	}
 	if m.Limit > 0 {
 		backend = onThisMachine(ctx, h)
 		if backend == nil || backend.Pin != m.Pin {
-			m.Issue = "模型配置已变化，需重新授权"
+			m.Issue = issueModel
 			backend = nil
 		}
 	}
@@ -108,7 +124,7 @@ func (h *Hub) classifyPreferences(ctx context.Context, id domain.AgentID, s *pat
 				s.Suggestions = append(s.Suggestions, d.ID)
 			}
 			if prior.Answer == "pending" {
-				m.Issue = "调用结果未知，今日仅运行本地规则"
+				m.Issue = issueUnknown
 				s.Classified[d.ID] = classification{d.Version, "unknown"}
 			}
 			continue
@@ -121,7 +137,7 @@ func (h *Hub) classifyPreferences(ctx context.Context, id domain.AgentID, s *pat
 			continue
 		}
 		if live := onThisMachine(ctx, h); live == nil || live.Pin != m.Pin {
-			m.Issue = "模型配置已变化，需重新授权"
+			m.Issue = issueModel
 			m.Pending++
 			continue
 		}
@@ -130,7 +146,7 @@ func (h *Hub) classifyPreferences(ctx context.Context, id domain.AgentID, s *pat
 			continue
 		}
 		if paused, _ := h.IsBudgetPaused(ctx); paused {
-			m.Issue = "全局预算已暂停"
+			m.Issue = issueBudget
 			m.Pending++
 			continue
 		}
@@ -143,7 +159,7 @@ func (h *Hub) classifyPreferences(ctx context.Context, id domain.AgentID, s *pat
 		}
 		answer, e := classify(ctx, *backend, source, m)
 		if e != nil {
-			m.Issue = "模型调用或计量失败，今日仅运行本地规则"
+			m.Issue = issueFailed
 			answer = "unknown"
 		}
 		s.Classified[d.ID] = classification{d.Version, answer}

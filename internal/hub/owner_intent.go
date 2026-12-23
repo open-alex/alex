@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/say"
+
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -21,7 +23,7 @@ func shorten(text string, n int) string {
 
 func (h *Hub) projectPolicy(w http.ResponseWriter, r *http.Request) {
 	if !h.ownerWorkspace(r) {
-		http.Error(w, "请在本人网页管理项目托管范围", http.StatusForbidden)
+		http.Error(w, say.T("请在本人网页管理项目托管范围"), http.StatusForbidden)
 		return
 	}
 	ctx := r.Context()
@@ -46,7 +48,7 @@ func (h *Hub) projectPolicy(w http.ResponseWriter, r *http.Request) {
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192))
 	dec.DisallowUnknownFields()
 	if dec.Decode(&body) != nil || body.ProjectID == "" || (body.Policy == nil) != body.Disable {
-		http.Error(w, "请明确项目和策略，或者明确停用", http.StatusBadRequest)
+		http.Error(w, say.T("请明确项目和策略，或者明确停用"), http.StatusBadRequest)
 		return
 	}
 	if err := h.store.SetProjectPolicy(ctx, body.ProjectID, body.Policy); err != nil {
@@ -116,12 +118,20 @@ func (h *Hub) ownerIntent(ctx context.Context, req *SendRequest) (SendResult, bo
 }
 
 func projectMilestones(p store.ProjectPolicy) []string {
-	steps := []string{"独立检查通过"}
+	steps := policyMilestones(p)
+	for i, step := range steps {
+		steps[i] = say.T(step)
+	}
+	return steps
+}
+
+func policyMilestones(p store.ProjectPolicy) []string {
+	steps := []string{say.Later("独立检查通过")}
 	if p.Finish == "commit" || p.Finish == "staging" {
-		steps = append(steps, "提交已进入目标分支")
+		steps = append(steps, say.Later("提交已进入目标分支"))
 	}
 	if p.Finish == "staging" {
-		steps = append(steps, "构建完成", "演练站已切换", "版本和节点已回读")
+		steps = append(steps, say.Later("构建完成"), say.Later("演练站已切换"), say.Later("版本和设备已回读"))
 	}
 	return steps
 }

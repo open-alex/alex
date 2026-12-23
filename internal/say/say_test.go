@@ -75,6 +75,9 @@ func TestNothingIsLeftUntranslated(t *testing.T) {
 				zh, _ := strconv.Unquote(text.Value)
 				used[zh] = true
 				en := english()[zh]
+				if n := len(call.Args) - 1; n > 0 && !strings.Contains(zh, "%[") && n != len(blanks(zh)) {
+					t.Errorf("%s: %d values for %q", set.Position(text.Pos()), n, zh)
+				}
 				if en == "" {
 					t.Errorf("%s: en.json has no English for %q", set.Position(text.Pos()), zh)
 				} else if !slices.Equal(blanks(zh), blanks(en)) {

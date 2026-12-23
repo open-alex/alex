@@ -1,12 +1,12 @@
 package hub
 
 import (
-	"fmt"
 	"regexp"
 	"slices"
 	"sort"
 	"strings"
 
+	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -77,9 +77,9 @@ func repositoryCards(state repositoryState, projects []store.Project) []repoCard
 			c.Summary = strings.TrimSpace(c.Summary + " · " + strings.Join(c.Packages, "、"))
 		}
 		if c.Summary == "" {
-			c.Summary = "未识别技术栈"
+			c.Summary = say.T("未识别技术栈")
 			if c.MetadataOnly {
-				c.Summary = "仅发现元数据，不可执行"
+				c.Summary = say.T("仅发现元数据，不可执行")
 			}
 		}
 		byID[g.ID] = len(cards)
@@ -120,22 +120,22 @@ func suggestRepositories(cards []repoCard, project, name, description string, ch
 	for _, c := range cards {
 		match := ""
 		if slices.Contains(chosen, c.ID) {
-			match = "已选择"
+			match = say.T("已选择")
 		} else if project != "" && slices.Contains(c.Projects, project) {
-			match = "已关联到当前项目"
+			match = say.T("已关联到当前项目")
 		} else {
 			for _, word := range words.FindAllString(strings.ToLower(c.Name), -1) {
 				if len([]rune(word)) < 3 || slices.Contains([]string{"app", "api", "www", "web", "git", "test", "server", "client", "service", "frontend", "backend", "common", "docs", "core", "main", "sdk"}, word) {
 					continue
 				}
 				if slices.Contains(tokens, word) {
-					match = "名称与项目线索匹配 · " + word
+					match = say.T("名称与项目线索匹配 · %s", word)
 					break
 				}
 			}
 			for _, v := range []string{c.Remote, c.Name} {
 				if len(v) > 2 && strings.EqualFold(strings.TrimSpace(name), v) {
-					match = "项目名称完全匹配"
+					match = say.T("项目名称完全匹配")
 				}
 			}
 		}
@@ -147,9 +147,9 @@ func suggestRepositories(cards []repoCard, project, name, description string, ch
 	for _, c := range cards {
 		for _, r := range c.Related {
 			if other := seed[r.ID]; other != "" {
-				reason := fmt.Sprintf("%s 声明依赖 %s（%s）", r.File, r.Package, other)
+				reason := say.T("%s 声明依赖 %s（%s）", r.File, r.Package, other)
 				if r.UsedBy {
-					reason = fmt.Sprintf("%s 的 %s 引用了 %s", other, r.File, r.Package)
+					reason = say.T("%s 的 %s 引用了 %s", other, r.File, r.Package)
 				}
 				why[c.ID] = uniqueAppend(why[c.ID], reason)
 			}

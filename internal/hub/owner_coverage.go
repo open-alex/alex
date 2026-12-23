@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/say"
 )
 
 // A handover is a list of references. It grants no additional permissions,
@@ -58,9 +59,9 @@ func handover(ctx context.Context, h *Hub, self domain.ThreadID) (string, json.R
 			}
 		}
 	}
-	msg := fmt.Sprintf("已记录 %s 的交接范围，共 %d 个未完成事项和 %d 个未关联对话。\n\n已授权的工作按原计划继续。等待条件会自动检查，审批和结果不明的操作留给你核对。\n\n重新打开这条对话可看最新清单，也可以去[进度页](/progress)处理。", scope.At.Local().Format("01-02 15:04"), len(scope.Missions), len(scope.Threads))
+	msg := say.T("已记录 %s 的交接范围，共 %d 个未完成事项和 %d 个未关联对话。\n\n已授权的工作按原计划继续。等待条件会自动检查，审批和结果不明的操作留给你核对。\n\n重新打开这条对话可看最新清单，也可以去[进度页](/progress)处理。", scope.At.Local().Format("01-02 15:04"), len(scope.Missions), len(scope.Threads))
 	if len(scope.Missions)+len(scope.Threads) == 0 {
-		msg = "目前没有未完成事项、在途对话或待处理审批。可以从[进度页](/progress)核对最近结果。"
+		msg = say.T("目前没有未完成事项、在途对话或待处理审批。可以从[进度页](/progress)核对最近结果。")
 	}
 	raw, err := json.Marshal(scope)
 	return msg, raw, err
@@ -94,7 +95,7 @@ func (h *Hub) coverageReport(ctx context.Context, id domain.ThreadID) (string, e
 	for _, lane := range []struct {
 		name string
 		list []ProgressItem
-	}{{"正在做", p.Doing}, {"等条件", p.Waiting}, {"等你", p.Owner}, {"已回复", p.Replied}, {"待开始", p.Idle}, {"已中断", p.Interrupted}} {
+	}{{say.T("正在做"), p.Doing}, {say.T("等条件"), p.Waiting}, {say.T("等你"), p.Owner}, {say.T("已回复"), p.Replied}, {say.T("待开始"), p.Idle}, {say.T("已中断"), p.Interrupted}} {
 		for _, i := range lane.list {
 			text := fmt.Sprintf("%s · %s", lane.name, plainLabel(i.Detail, 100))
 			if i.Mission != "" {
@@ -112,11 +113,11 @@ func (h *Hub) coverageReport(ctx context.Context, id domain.ThreadID) (string, e
 		}
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "交接于 %s · 核对至 %s\n\n", scope.At.Local().Format("01-02 15:04"), h.now().Local().Format("01-02 15:04"))
+	b.WriteString(say.T("交接于 %s · 核对至 %s\n\n", scope.At.Local().Format("01-02 15:04"), h.now().Local().Format("01-02 15:04")))
 	for _, tid := range scope.Threads {
 		t, e := h.store.GetThread(ctx, tid)
 		if e != nil {
-			b.WriteString("- 原对话暂时无法核对\n")
+			b.WriteString(say.T("- 原对话暂时无法核对\n"))
 			continue
 		}
 		if t.MissionID != "" {
@@ -127,13 +128,13 @@ func (h *Hub) coverageReport(ctx context.Context, id domain.ThreadID) (string, e
 		if status == "" {
 			switch t.Status {
 			case "completed":
-				status = "对话已回复，未核验交付"
+				status = say.T("对话已回复，未核验交付")
 			case "failed":
-				status = "对话执行失败"
+				status = say.T("对话执行失败")
 			case "interrupted":
-				status = "对话已停止"
+				status = say.T("对话已停止")
 			default:
-				status = "执行结果待核对"
+				status = say.T("执行结果待核对")
 			}
 		}
 		fmt.Fprintf(&b, "- [%s](/c/%s) · %s\n", plainLabel(t.Title, 52), tid, status)
@@ -146,21 +147,21 @@ func (h *Hub) coverageReport(ctx context.Context, id domain.ThreadID) (string, e
 		seen[mid] = true
 		m, _, e := h.store.GetMission(ctx, mid)
 		if e != nil {
-			b.WriteString("- 原事项暂时无法核对\n")
+			b.WriteString(say.T("- 原事项暂时无法核对\n"))
 			continue
 		}
 		status := missions[mid]
 		if status == "" {
 			switch m.Status {
 			case domain.MissionCompleted:
-				status = "已标记完成，暂时无法核对交付记录"
+				status = say.T("已标记完成，暂时无法核对交付记录")
 				if f, err := h.deliveryFacts(ctx, m); err == nil {
 					status = plainLabel(f.completionDetail(), 120)
 				}
 			case domain.MissionArchived:
-				status = "已归档"
+				status = say.T("已归档")
 			default:
-				status = "当前结果待核对"
+				status = say.T("当前结果待核对")
 			}
 		}
 		title := titles[mid]

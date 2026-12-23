@@ -14,6 +14,8 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/say"
+
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -38,11 +40,11 @@ func (h *Hub) InterruptThread(ctx context.Context, tid domain.ThreadID, reason s
 		// Another executor may have taken the turn over since the last look.
 		next := slices.IndexFunc(turns, func(d store.Delivery) bool { return !asked[d.Item.ID] })
 		if next < 0 && !stopped {
-			return "这条对话现在没有在跑的任务。", nil
+			return say.T("这条对话现在没有在跑的任务。"), nil
 		}
 		if next < 0 {
 			h.bus.Publish("thread.updated", map[string]any{"thread_id": tid})
-			return cmp.Or(stopStands(ctx, h, turns), "已停止。"), nil
+			return cmp.Or(stopStands(ctx, h, turns), say.T("已停止。")), nil
 		}
 		asked[turns[next].Item.ID] = true
 		reached, err := stopTurn(ctx, h, turns[next], reason)
@@ -73,7 +75,7 @@ func stopTurn(ctx context.Context, h *Hub, d store.Delivery, reason string) (boo
 		if e := h.store.ClearStop(ctx, it.ID); e != nil {
 			return false, e
 		}
-		return false, fmt.Errorf("没停下来：%s", refused.Message)
+		return false, say.Errorf("没停下来：%s", refused.Message)
 	}
 	// Offline, silent or just ended. The request stays on the turn, and
 	// reconcileStops repeats it at the device's next report.
@@ -123,9 +125,9 @@ func stopStands(ctx context.Context, h *Hub, turns []store.Delivery) string {
 		if d.Item.StopAt == nil {
 			continue
 		}
-		note = "正在停止。"
+		note = say.T("正在停止。")
 		if away := offline(ctx, h, d.Item.NodeID); away != "" {
-			note = away + "，等设备回来再停。"
+			note = say.T("%s，等设备回来再停。", away)
 		}
 	}
 	return note
@@ -168,7 +170,7 @@ func clearTheWay(ctx context.Context, h *Hub, req SendRequest, fresh string) (st
 		return fresh, nil
 	}
 	if last, err := h.store.GetLatestSessionByThread(ctx, req.ThreadID); err == nil && leavesBehind(ctx, h, last, req.NodeName) {
-		return "换了设备", nil
+		return say.T("换了设备"), nil
 	}
 	return "", afterStop(ctx, h, req.ThreadID)
 }
@@ -194,7 +196,7 @@ func wayOut(ctx context.Context, h *Hub, tid domain.ThreadID) string {
 	if err != nil || e != nil || h.nodes.IsOnline(last.NodeID) || !slices.ContainsFunc(nodes, func(n domain.Node) bool { return h.nodes.IsOnline(n.ID) }) {
 		return ""
 	}
-	return "急用的话，在网页上换一台在线的设备再发。"
+	return say.T("急用的话，在网页上换一台在线的设备再发。")
 }
 
 func offline(ctx context.Context, h *Hub, node domain.NodeID) string {
@@ -205,7 +207,7 @@ func offline(ctx context.Context, h *Hub, node domain.NodeID) string {
 	if n, err := h.store.GetNode(ctx, node); err == nil && n.Name != "" {
 		name = n.Name
 	}
-	return "设备 " + name + " 不在线"
+	return say.T("设备 %s 不在线", name)
 }
 
 // stopCommand carries out "/stop". In a conversation it means that one.
@@ -244,7 +246,7 @@ func stopCommand(ctx context.Context, h *Hub, req SendRequest) (res SendResult, 
 		res, err = stopNamed(ctx, h, req, threads[0], others)
 		return res, true, err
 	}
-	answer := "现在没有在跑的任务。"
+	answer := say.T("现在没有在跑的任务。")
 	if req.ThreadID != "" {
 		res, err = h.receipt(ctx, req, "", answer)
 		res.RouteAction = "status_reply"
@@ -281,17 +283,17 @@ func stopNamed(ctx context.Context, h *Hub, req SendRequest, tid domain.ThreadID
 		return res, err
 	}
 	if req.ThreadID == "" {
-		res.StatusText = "停的是「" + plainLabel(cleanThreadTitle(th.Title), 48) + "」。" + res.StatusText
+		res.StatusText = say.T("停的是「%s」。%s", plainLabel(cleanThreadTitle(th.Title), 48), res.StatusText)
 	}
 	if others > 0 {
-		res.StatusText += fmt.Sprintf("另外还有 %d 件在跑，没有动。", others)
+		res.StatusText += say.T("另外还有 %d 件在跑，没有动。", others)
 	}
 	return res, nil
 }
 
 func askWhichToStop(ctx context.Context, h *Hub, threads []domain.ThreadID) (string, error) {
 	var text strings.Builder
-	fmt.Fprintf(&text, "有 %d 件在跑，不知道要停哪一件，都没有停。点开要停的那件，再点停止：\n", len(threads))
+	text.WriteString(say.T("有 %d 件在跑，不知道要停哪一件，都没有停。点开要停的那件，再点停止：\n", len(threads)))
 	for _, id := range threads {
 		th, err := h.store.GetThread(ctx, id)
 		if err != nil {
@@ -318,11 +320,11 @@ func settleStop(ctx context.Context, h *Hub, sess domain.Session, meta turnMeta,
 		return notice, false, err
 	}
 	// The conversation is at something else by now.
-	old := "之前在 " + nameOfDevice(ctx, h, sess.NodeID) + " 上的那一轮"
+	device := nameOfDevice(ctx, h, sess.NodeID)
 	if ev.EventType == protocol.EventSessionCompleted {
-		return "上面这条回答来自" + old + "，它已经做完。", false, nil
+		return say.T("上面这条回答来自之前在 %s 上的那一轮，它已经做完。", device), false, nil
 	}
-	return old + notice, false, nil
+	return say.T("之前在 %s 上的那一轮%s", device, notice), false, nil
 }
 
 // howItStopped is what to say of a stopped turn right under its own work.
@@ -333,11 +335,11 @@ func howItStopped(ev protocol.NodeEventParams) string {
 	_ = json.Unmarshal(ev.Payload, &p)
 	switch {
 	case ev.EventType == protocol.EventSessionCompleted:
-		return "点停止时这一轮已经做完，结果在上面。"
+		return say.T("点停止时这一轮已经做完，结果在上面。")
 	case p.Unsent:
-		return "已停止，还没开始做。"
+		return say.T("已停止，还没开始做。")
 	}
-	return "已停止。"
+	return say.T("已停止。")
 }
 
 // stoppedBefore returns store.ErrStopped if the owner stopped a session's turn
@@ -392,7 +394,7 @@ func holdAfterStop(ctx context.Context, h *Hub, mid domain.MissionID) error {
 		return err
 	}
 	c.Revision, c.Phase, c.Asked, c.AskAt = m.CurrentRevisionNo, "review", true, time.Time{}
-	c.Detail = fmt.Sprintf("你停止了这一轮，后面还排着 %d 条。在原对话里回一句，就接着做。", waiting)
+	c.Detail = say.T("你停止了这一轮，后面还排着 %d 条。在原对话里回一句，就接着做。", waiting)
 	if _, err = h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Now: h.now()}); err == nil {
 		h.publishControl(mid)
 	}
@@ -408,9 +410,9 @@ func hearsMidTurn(kind domain.HarnessKind) bool {
 // refusal is a sentence that was not taken in, in words meant for the owner.
 type refusal string
 
-func (r refusal) Error() string { return string(r) }
+func (r refusal) Error() string { return say.T(string(r)) }
 
-const errCannotHear = refusal("它正在干活，中途听不到补充；等它做完再说，或先点停止")
+var errCannotHear = refusal(say.Later("它正在干活，中途听不到补充；等它做完再说，或先点停止"))
 
 // afterStop holds the words that follow the stop button until the stopped turn
 // is gone. Handed over any earlier they would be lost with it.
@@ -425,7 +427,7 @@ func afterStop(ctx context.Context, h *Hub, tid domain.ThreadID) error {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	return refusal("上一轮还没停下，停好后再发。" + note + wayOut(ctx, h, tid))
+	return refusal(say.T("上一轮还没停下，停好后再发。%s%s", note, wayOut(ctx, h, tid)))
 }
 
 func steerThread(h *Hub, w http.ResponseWriter, r *http.Request, tid domain.ThreadID) {
@@ -446,7 +448,7 @@ func steerThread(h *Hub, w http.ResponseWriter, r *http.Request, tid domain.Thre
 	case err != nil:
 		http.Error(w, err.Error(), http.StatusConflict)
 	case sess.Status != domain.SessionRunning:
-		http.Error(w, "这条对话现在没有在跑的任务", http.StatusConflict)
+		http.Error(w, say.T("这条对话现在没有在跑的任务"), http.StatusConflict)
 	case !hearsMidTurn(sess.Harness):
 		http.Error(w, errCannotHear.Error(), http.StatusConflict)
 	default:

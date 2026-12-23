@@ -3,13 +3,14 @@ package store
 import (
 	"context"
 	"encoding/json"
-	"errors"
+
 	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/say"
 )
 
 // ImportRepositories only creates project references. Existing projects and
@@ -26,7 +27,7 @@ func (s *Store) ImportRepositories(ctx context.Context, node domain.NodeID, path
 	count := 0
 	for _, path := range paths {
 		if !filepath.IsAbs(path) || filepath.Clean(path) != path || path == "/" || strings.ContainsAny(path, "\n\r\x00") {
-			return 0, errors.New("无效的仓库目录")
+			return 0, say.Errorf("无效的仓库目录")
 		}
 		var linked bool
 		if e = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM projects p,json_each(p.folders_json) f WHERE json_extract(f.value,'$.node_id')=? AND (json_extract(f.value,'$.path')=? OR json_extract(f.value,'$.git_root')=?))`, node, path, path).Scan(&linked); e != nil {
@@ -37,7 +38,7 @@ func (s *Store) ImportRepositories(ctx context.Context, node domain.NodeID, path
 		}
 		base := filepath.Base(path)
 		if len(base) > 210 {
-			return 0, errors.New("仓库名称过长，请单独创建项目")
+			return 0, say.Errorf("仓库名称过长，请单独创建项目")
 		}
 		folder := ProjectFolder{Path: path, GitRoot: path, NodeID: node, VCS: "git"}
 		if e = tx.QueryRowContext(ctx, `INSERT INTO workdirs(id,node_id,abs_path,git_root,vcs_type,created_at) VALUES(?,?,?,?,?,?)
@@ -70,7 +71,7 @@ func (s *Store) ImportRepositories(ctx context.Context, node domain.NodeID, path
 func (s *Store) LinkRepositoryFolders(ctx context.Context, id, name string, folders []ProjectFolder) (string, error) {
 	name = strings.TrimSpace(name)
 	if len(folders) == 0 || len(folders) > 50 || id == "" && (name == "" || len(name) > 240) {
-		return "", errors.New("请核对名称，一个项目最多 50 个目录")
+		return "", say.Errorf("请核对名称，一个项目最多 50 个目录")
 	}
 	tx, e := s.writer.BeginTx(ctx, nil)
 	if e != nil {
@@ -82,7 +83,7 @@ func (s *Store) LinkRepositoryFolders(ctx context.Context, id, name string, fold
 	if id != "" {
 		var raw, policy string
 		if e = tx.QueryRowContext(ctx, "SELECT folders_json,policy_json FROM projects WHERE id=?", id).Scan(&raw, &policy); e != nil || json.Unmarshal([]byte(raw), &current) != nil {
-			return "", errors.New("项目已变化")
+			return "", say.Errorf("项目已变化")
 		}
 		project.ID = id
 		project.Folders = current
@@ -90,24 +91,24 @@ func (s *Store) LinkRepositoryFolders(ctx context.Context, id, name string, fold
 			return "", e
 		}
 		if policy != "" {
-			return "", errors.New("已托管项目需先核对托管范围，不能批量扩权")
+			return "", say.Errorf("已托管项目需先核对托管范围，不能批量扩权")
 		}
 	}
 	for _, f := range folders {
 		if idx := slices.IndexFunc(current, func(v ProjectFolder) bool { return f.NodeID == v.NodeID && f.Path == v.Path }); idx >= 0 {
 			if current[idx].RepositoryID != "" && f.RepositoryID != current[idx].RepositoryID {
-				return "", errors.New("原目录对应的仓库已变化")
+				return "", say.Errorf("原目录对应的仓库已变化")
 			}
 			current[idx].RepositoryID = f.RepositoryID
 			current[idx].Remote = f.Remote
 			continue
 		}
 		if len(current) >= 50 || !filepath.IsAbs(f.Path) || filepath.Clean(f.Path) != f.Path || strings.ContainsAny(f.Path, "\r\n\x00") || f.VCS != "git" || f.GitRoot != f.Path {
-			return "", errors.New("目录不可用或超过 50 个目录限制")
+			return "", say.Errorf("目录不可用或超过 50 个目录限制")
 		}
 		var exists bool
 		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM nodes WHERE id=?)", f.NodeID).Scan(&exists); err != nil || !exists {
-			return "", errors.New("节点不可用")
+			return "", say.Errorf("设备不可用")
 		}
 		if e = tx.QueryRowContext(ctx, `INSERT INTO workdirs(id,node_id,abs_path,git_root,vcs_type,created_at) VALUES(?,?,?,?,?,?)
  ON CONFLICT(node_id,abs_path) DO UPDATE SET git_root=excluded.git_root,vcs_type=excluded.vcs_type RETURNING id`, domain.NewID("wrk"), f.NodeID, f.Path, f.GitRoot, f.VCS, nowRFC3339()).Scan(&f.WorkdirID); e != nil {
@@ -123,7 +124,7 @@ func (s *Store) LinkRepositoryFolders(ctx context.Context, id, name string, fold
 		_, e = tx.ExecContext(ctx, "UPDATE projects SET folders_json=? WHERE id=?", string(raw), id)
 	}
 	if e != nil {
-		return "", errors.New("项目未保存，请检查重名或刷新后重试")
+		return "", say.Errorf("项目未保存，请检查重名或刷新后重试")
 	}
 	project.ID = id
 	project.Folders = current

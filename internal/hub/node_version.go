@@ -6,6 +6,7 @@ import (
 	"github.com/open-alex/alex/internal/capability"
 	"github.com/open-alex/alex/internal/collab"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/say"
 )
 
 // Requests added after 3.0.0. A device ignores the ones it does not know, so
@@ -17,7 +18,7 @@ var addedLater = []string{
 }
 
 // Shown to the owner as it is.
-var errOldDevice = errors.New("这台设备上的 Alex 版本太旧，更新后再试")
+var errOldDevice = say.Errorf("这台设备上的 Alex 版本太旧，更新后再试")
 
 // reasonOr names an old device and otherwise keeps the caller's own text.
 func reasonOr(err error, text string) string {

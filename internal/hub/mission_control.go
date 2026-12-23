@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"regexp"
 	"slices"
@@ -14,6 +13,8 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/say"
+
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -35,6 +36,7 @@ type waitRequest struct {
 	AnswerOnly  bool             `json:"answer_only,omitempty"` // the instruction is a question, so the wake may not change anything
 	remote      bool
 	replaces    domain.TriggerID // the wait this one takes over from
+	extended    bool             // the same condition with more time
 }
 type ownerAnswer struct {
 	Generation  string `json:"generation"`
@@ -49,7 +51,7 @@ func (h *Hub) controlMission(w http.ResponseWriter, r *http.Request, mid domain.
 		return
 	}
 	if !h.ownerWorkspace(r) {
-		http.Error(w, "请在本人网页处理事项", http.StatusForbidden)
+		http.Error(w, say.T("请在本人网页处理事项"), http.StatusForbidden)
 		return
 	}
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384))
@@ -59,14 +61,14 @@ func (h *Hub) controlMission(w http.ResponseWriter, r *http.Request, mid domain.
 	if action == "wait" {
 		var q waitRequest
 		if dec.Decode(&q) != nil {
-			http.Error(w, "请检查等待条件", http.StatusBadRequest)
+			http.Error(w, say.T("请检查等待条件"), http.StatusBadRequest)
 			return
 		}
 		receipt, err = h.registerWait(r.Context(), mid, q)
 	} else {
 		var q ownerAnswer
 		if dec.Decode(&q) != nil {
-			http.Error(w, "请检查答复", http.StatusBadRequest)
+			http.Error(w, say.T("请检查答复"), http.StatusBadRequest)
 			return
 		}
 		q.entry = entryWeb
@@ -93,7 +95,7 @@ var checkName = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
 func (h *Hub) registerWait(ctx context.Context, mid domain.MissionID, q waitRequest) (string, error) {
 	m, _, err := h.store.GetMission(ctx, mid)
 	if err != nil || m.Status != domain.MissionActive {
-		return "", fmt.Errorf("只能给进行中的事项登记等待")
+		return "", say.Errorf("只能给进行中的事项登记等待")
 	}
 	now := h.now()
 	c, err := h.store.Control(ctx, mid)
@@ -101,17 +103,17 @@ func (h *Hub) registerWait(ctx context.Context, mid domain.MissionID, q waitRequ
 		return "", err
 	}
 	if c.WaitID != q.replaces {
-		return "", fmt.Errorf("已有等待，请先取消或调整原等待")
+		return "", say.Errorf("已有等待，请先取消或调整原等待")
 	}
 	if c.Phase == "checking" || c.Phase == "closing" || c.Phase == "repairing" {
-		return "", fmt.Errorf("正在核对本次交付，暂时不能替换为等待条件")
+		return "", say.Errorf("正在核对本次交付，暂时不能替换为等待条件")
 	}
 	c.Job, c.Evidence, c.Command = nil, nil, ""
 	c.RemoteWait = q.remote
 	if q.Thread != "" {
 		th, e := h.store.GetThread(ctx, q.Thread)
 		if e != nil || th.MissionID != mid || !h.localProfileAllowed(ctx, th) {
-			return "", fmt.Errorf("对话不属于这个事项")
+			return "", say.Errorf("对话不属于这个事项")
 		}
 		c.Thread = q.Thread
 	}
@@ -144,44 +146,46 @@ func (h *Hub) registerWait(ctx context.Context, mid domain.MissionID, q waitRequ
 		return "", err
 	}
 	h.publishControl(mid)
-	when := "每 60 秒检查一次"
+	when := say.T("每 60 秒检查一次")
 	if q.Kind == "time" {
-		when = "到点自动继续"
+		when = say.T("到点自动继续")
 	}
-	return fmt.Sprintf("已登记等待，条件是%s。%s，不调用模型。到 %s 仍没有进展会问你，可以指定再等多久或直接发指令。", desc, when, c.AskAt.Local().Format("01-02 15:04:05")), nil
+	receipt := say.Later("已登记等待，条件是%s。%s，不调用模型。到 %s 仍没有进展会问你，可以指定再等多久或直接发指令。")
+	if q.extended {
+		receipt = say.Later("已延长等待，条件是%s。%s，不调用模型。到 %s 仍没有进展会问你，可以指定再等多久或直接发指令。")
+	}
+	return say.T(receipt, desc, when, c.AskAt.Local().Format("01-02 15:04:05")), nil
 }
 
 // waitTerms refuses a condition that cannot come true and says what the others
 // mean and when to look first. m may still be without an ID.
 func waitTerms(ctx context.Context, h *Hub, m domain.Mission, q *waitRequest, project store.HostedProject, bound bool) (desc string, due time.Time, err error) {
 	now := h.now()
-	fail := func(format string, args ...any) (string, time.Time, error) {
-		return "", due, fmt.Errorf(format, args...)
-	}
+	fail := func(err error) (string, time.Time, error) { return "", due, err }
 	q.Instruction = strings.TrimSpace(q.Instruction)
 	if q.Instruction == "" || len(q.Instruction) > 6000 || (!q.Deadline.IsZero() && !q.Deadline.After(now)) {
-		return fail("请给出条件满足后要做的事和有效的时间")
+		return fail(say.Errorf("请给出条件满足后要做的事和有效的时间"))
 	}
 	due = now.Add(conditionInterval)
 	switch q.Kind {
 	case "time":
 		if !q.At.After(now) {
-			return fail("请指定未来的时间")
+			return fail(say.Errorf("请指定未来的时间"))
 		}
 		return q.At.Local().Format("2006-01-02 15:04:05"), q.At, nil
 	case "mission":
 		target, _, e := h.store.GetMission(ctx, q.Mission)
 		if e != nil || q.Mission == m.ID || target.AgentID != m.AgentID {
-			return fail("请选择另一个事项")
+			return fail(say.Errorf("请选择另一个事项"))
 		}
-		desc = "「" + target.Title + "」完成"
+		desc = say.T("「%s」完成", target.Title)
 		if q.Released {
-			desc = "「" + target.Title + "」部署并通过健康回读"
+			desc = say.T("「%s」部署并通过健康回读", target.Title)
 		}
 		// Refuse a dependency cycle rather than wait for a condition that cannot occur.
 		for seen := map[domain.MissionID]bool{m.ID: true}; ; {
 			if seen[target.ID] {
-				return fail("这会让事项互相等待")
+				return fail(say.Errorf("这会让事项互相等待"))
 			}
 			seen[target.ID] = true
 			next, e := h.store.Control(ctx, target.ID)
@@ -207,11 +211,11 @@ func waitTerms(ctx context.Context, h *Hub, m domain.Mission, q *waitRequest, pr
 		return desc, due, nil
 	case "git", "check":
 		if !bound {
-			return fail("该事项还没有登记可检查的仓库")
+			return fail(say.Errorf("该事项还没有登记可检查的仓库"))
 		}
 		if q.Kind == "git" {
 			if !gitObject.MatchString(q.Commit) || !branchText.MatchString(q.Branch) || strings.Contains(q.Branch, "..") {
-				return fail("请指定提交和完整分支引用")
+				return fail(say.Errorf("请指定提交和完整分支引用"))
 			}
 			q.Subject = plainLabel(q.Subject, 95)
 			if q.Subject == "" && h.nodes.IsOnline(project.NodeID) {
@@ -223,20 +227,20 @@ func waitTerms(ctx context.Context, h *Hub, m domain.Mission, q *waitRequest, pr
 					q.Subject = plainLabel(info.Subject, 95)
 				}
 			}
-			return "「" + cmp.Or(q.Subject, "目标代码变更") + "」进入 " + branchLabel(q.Branch), due, nil
+			return say.T("「%s」进入 %s", cmp.Or(q.Subject, say.T("目标代码变更")), branchLabel(q.Branch)), due, nil
 		}
 		if !checkName.MatchString(q.Check) {
-			return fail("请指定节点上已登记的检查名")
+			return fail(say.Errorf("请指定设备上已登记的检查名"))
 		}
 		if q.Check == "regression" {
 			if project.CIProbe != "regression" || project.Check != "regression" {
-				return fail("该项目未使用完整回归作为 CI 来源")
+				return fail(say.Errorf("该项目未使用完整回归作为 CI 来源"))
 			}
-			return "当前提交的本机完整回归通过", due, nil
+			return say.T("当前提交的本机完整回归通过"), due, nil
 		}
-		return "检查「" + q.Check + "」通过", due, nil
+		return say.T("检查「%s」通过", q.Check), due, nil
 	}
-	return fail("请选择等待时间、事项、提交或登记的检查")
+	return fail(say.Errorf("请选择等待时间、事项、提交或登记的检查"))
 }
 
 func (h *Hub) publishControl(mid domain.MissionID) {
@@ -258,10 +262,10 @@ func (h *Hub) checkCondition(ctx context.Context, mid domain.MissionID, c store.
 	case "mission":
 		target, _, e := h.store.GetMission(ctx, q.Mission)
 		if e != nil {
-			return conditionStatus{note: "暂时无法读取关联事项"}
+			return conditionStatus{note: say.T("暂时无法读取关联事项")}
 		}
 		if target.Status == domain.MissionArchived {
-			return conditionStatus{ask: true, note: "「" + target.Title + "」已归档，这个等待条件不会再满足"}
+			return conditionStatus{ask: true, note: say.T("「%s」已归档，这个等待条件不会再满足", target.Title)}
 		}
 		if target.Status != domain.MissionCompleted || !q.Released {
 			return conditionStatus{ready: target.Status == domain.MissionCompleted}
@@ -270,26 +274,26 @@ func (h *Hub) checkCondition(ctx context.Context, mid domain.MissionID, c store.
 		// success receipt. Task reports can still change after a release.
 		f, err := h.deliveryFacts(ctx, target)
 		if err != nil {
-			return conditionStatus{note: "暂时无法核对前置事项的交付记录"}
+			return conditionStatus{note: say.T("暂时无法核对前置事项的交付记录")}
 		}
 		if !f.control.VerifiedJob() || f.control.Job.Step != "release" {
-			return conditionStatus{ask: true, note: "「" + target.Title + "」已完成但没有本次发布的健康回执，除非重新打开，这个等待条件不会再满足"}
+			return conditionStatus{ask: true, note: say.T("「%s」已完成但没有本次发布的健康回执，除非重新打开，这个等待条件不会再满足", target.Title)}
 		}
 		if f.unchecked() > 0 {
-			return conditionStatus{ask: true, note: "前置事项的验收条件未核对完，请重新打开并核对。"}
+			return conditionStatus{ask: true, note: say.T("前置事项的验收条件未核对完，请重新打开并核对。")}
 		}
 		if f.open > 0 {
-			return conditionStatus{note: fmt.Sprintf("前置事项已有发布回执，仍有 %d 个子任务未完成", f.open)}
+			return conditionStatus{note: say.T("前置事项已有发布回执，仍有 %d 个子任务未完成", f.open)}
 		}
 		return conditionStatus{ready: f.verified, note: f.control.Detail}
 	case "git", "check":
 		projects, e := h.store.HostedProjects(ctx)
 		if e != nil {
-			return conditionStatus{note: "暂时无法核对项目策略"}
+			return conditionStatus{note: say.T("暂时无法核对项目策略")}
 		}
 		project, ok := h.boundProject(ctx, mid, projects)
 		if !ok || project.NodeID != c.Node || project.Repository != c.CWD || (q.Check == "regression" && project.CIProbe != "regression") {
-			return conditionStatus{note: "项目的检查范围已改变，请核对"}
+			return conditionStatus{note: say.T("项目的检查范围已改变，请核对")}
 		}
 		raw, e := h.nodes.callRPC(ctx, c.Node, protocol.MethodProjectProbe, protocol.ProjectProbe{Kind: q.Kind, Repository: c.CWD, Commit: q.Commit, Branch: q.Branch, Name: q.Check}, 6*time.Second)
 		if e != nil {
@@ -297,7 +301,7 @@ func (h *Hub) checkCondition(ctx context.Context, mid domain.MissionID, c store.
 		}
 		var result protocol.ProbeResult
 		if json.Unmarshal(raw, &result) != nil {
-			return conditionStatus{note: "检查结果无法识别"}
+			return conditionStatus{note: say.T("检查结果无法识别")}
 		}
 		if q.Kind == "git" && q.Subject == "" && result.Subject != "" && c.WaitID != "" {
 			key := waitSubjectKey(c.WaitID)
@@ -307,7 +311,7 @@ func (h *Hub) checkCondition(ctx context.Context, mid domain.MissionID, c store.
 		}
 		return conditionStatus{ready: result.Ready, note: result.Detail}
 	}
-	return conditionStatus{note: "未知条件"}
+	return conditionStatus{note: say.T("未知条件")}
 }
 
 func (h *Hub) tickControls(ctx context.Context) {
@@ -398,7 +402,7 @@ func askOwner(ctx context.Context, h *Hub, mid domain.MissionID, c store.Mission
 	}
 	h.publishControl(mid)
 	if c.WaitID != "" {
-		followUpInFeishu(ctx, h, c.Thread, "ask-"+c.Generation, "一直在等的条件还没满足："+cmp.Or(why, c.Detail)+"。\n\n要再等多久、改做什么或者不等了，直接在这里说。")
+		followUpInFeishu(ctx, h, c.Thread, "ask-"+c.Generation, say.T("一直在等的条件还没满足：%s。\n\n要再等多久、改做什么或者不等了，直接在这里说。", cmp.Or(why, c.Detail)))
 	}
 }
 
@@ -432,14 +436,14 @@ func resumeState(c *store.MissionControl, thread domain.ThreadID, now time.Time,
 	c.Asked = false
 	if repair {
 		c.Phase = "repairing"
-		c.Detail = "已收到你的处理意见，继续核对上次未通过的改动"
+		c.Detail = say.T("已收到你的处理意见，继续核对上次未通过的改动")
 		return
 	}
 	c.Command, c.Job, c.Evidence = "", nil, nil
 	c.Phase = "queued"
-	c.Detail = "已收到你的处理意见"
+	c.Detail = say.T("已收到你的处理意见")
 	if met {
-		c.Detail = "条件已满足，继续执行"
+		c.Detail = say.T("条件已满足，继续执行")
 	}
 }
 
@@ -479,7 +483,7 @@ func (h *Hub) answerControl(ctx context.Context, mid domain.MissionID, q ownerAn
 			return "", store.ErrStaleControl
 		}
 		c.Phase = "review"
-		c.Detail = "等待已取消。可以直接交代下一步。"
+		c.Detail = say.T("等待已取消。可以直接交代下一步。")
 		c.Asked = true
 		c.AskAt = time.Time{}
 		_, err = h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, FinishWait: c.WaitID, Now: now})
@@ -493,10 +497,10 @@ func (h *Hub) answerControl(ctx context.Context, mid domain.MissionID, q ownerAn
 	}
 	if q.WaitSeconds != 0 {
 		if c.AskAt.IsZero() {
-			return "", fmt.Errorf("当前没有仍在运行的步骤或等待条件，请直接给出处理意见")
+			return "", say.Errorf("当前没有仍在运行的步骤或等待条件，请直接给出处理意见")
 		}
 		if q.Instruction != "" || q.WaitSeconds <= 0 || q.WaitSeconds > int64((time.Duration(1<<63-1))/time.Second) {
-			return "", fmt.Errorf("请指定有效的等待时长，或输入处理意见")
+			return "", say.Errorf("请指定有效的等待时长，或输入处理意见")
 		}
 		c.AskAt = now.Add(time.Second * time.Duration(q.WaitSeconds))
 		c.Asked = false
@@ -504,14 +508,14 @@ func (h *Hub) answerControl(ctx context.Context, mid domain.MissionID, q ownerAn
 		if err == nil {
 			h.publishControl(mid)
 		}
-		return "已延长等待，到 " + c.AskAt.Local().Format("01-02 15:04:05") + " 仍未推进会再问你。", err
+		return say.T("已延长等待，到 %s 仍未推进会再问你。", c.AskAt.Local().Format("01-02 15:04:05")), err
 	}
 	if q.Instruction == "" || len(q.Instruction) > 6000 {
-		return "", fmt.Errorf("请填写处理意见")
+		return "", say.Errorf("请填写处理意见")
 	}
 	if isRecheck(c, q.Instruction) {
 		if !retryableSnapshot(c) {
-			return "", fmt.Errorf("原工作区需要核对，不能直接重复检查")
+			return "", say.Errorf("原工作区需要核对，不能直接重复检查")
 		}
 		c.Since, c.AskAt, c.Asked, c.Rechecks = now, now.Add(stallInterval), false, 0
 		resetCheck(&c)
@@ -519,15 +523,15 @@ func (h *Hub) answerControl(ctx context.Context, mid domain.MissionID, q ownerAn
 			return "", err
 		}
 		h.publishControl(mid)
-		return "已安排重新检查原快照，不重复执行之前的对话。工作区如有变化会停止。", nil
+		return say.T("已安排重新检查原快照，不重复执行之前的对话。工作区如有变化会停止。"), nil
 	}
 	if handled, e := h.interveneRunning(ctx, mid, c, q); handled {
-		return "已将这条指令发往正在执行的原会话。", e
+		return say.T("已将这条指令发往正在执行的原会话。"), e
 	}
 	if err = h.resumeControlled(ctx, mid, c, q, false, ""); err != nil {
 		return "", err
 	}
-	return "已把这条指令交给原事项。", nil
+	return say.T("已把这条指令交给原事项。"), nil
 }
 
 func resumeText(text string) string {
@@ -560,7 +564,7 @@ func (h *Hub) trackMissionTurn(ctx context.Context, th domain.Thread, sess domai
 	if c.Phase != "repairing" {
 		c.Command, c.Job, c.Evidence, c.Attempt = "", nil, nil, 0
 		c.Phase = "working"
-		c.Detail = "正在执行当前指令"
+		c.Detail = say.T("正在执行当前指令")
 	}
 	_, _ = h.store.ChangeControl(ctx, th.MissionID, store.ControlChange{State: c, Now: now})
 }
@@ -590,13 +594,13 @@ func (h *Hub) interveneRunning(ctx context.Context, mid domain.MissionID, c stor
 	}
 	th, err := h.store.GetThread(ctx, c.Thread)
 	if err != nil || th.MissionID != mid || !h.localProfileAllowed(ctx, th) {
-		return true, fmt.Errorf("原对话目前无法接收干预")
+		return true, say.Errorf("原对话目前无法接收干预")
 	}
 	now := h.now()
 	c.Asked = false
 	c.Since = now
 	c.AskAt = now.Add(stallInterval)
-	c.Detail = "正在按你的新指令继续"
+	c.Detail = say.T("正在按你的新指令继续")
 	c, err = h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Now: now})
 	if err != nil {
 		return true, err
@@ -610,7 +614,7 @@ func (h *Hub) interveneRunning(ctx context.Context, mid domain.MissionID, c stor
 	}
 	if err != nil {
 		c.Asked = true
-		c.Detail = "这条干预的送达结果不确定，请核对原对话"
+		c.Detail = say.T("这条干预的送达结果不确定，请核对原对话")
 		_, _ = h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Now: now})
 	}
 	h.publishControl(mid)
@@ -643,15 +647,15 @@ func (h *Hub) settleIdleTurn(ctx context.Context, mid domain.MissionID, c store.
 	c.Phase = "review"
 	switch {
 	case status == "interrupted":
-		c.Detail = "你停止了这一轮。想接着做，在原对话里说一声。"
+		c.Detail = say.T("你停止了这一轮。想接着做，在原对话里说一声。")
 	case status == "failed" || delivery == "failed":
-		c.Detail = "本轮执行失败，请查看原对话后给出处理意见。"
+		c.Detail = say.T("本轮执行失败，请查看原对话后给出处理意见。")
 	case reply == "":
-		c.Detail = "本轮已结束，缺少回复回执，请核对原对话。"
+		c.Detail = say.T("本轮已结束，缺少回复回执，请核对原对话。")
 	case author == "condition":
-		c.Detail = "条件已满足，原会话已继续并回复。尚无独立交付回执，请核对结果。"
+		c.Detail = say.T("条件已满足，原会话已继续并回复。尚无独立交付回执，请核对结果。")
 	default:
-		c.Detail = "已收到回复，尚无独立交付回执。请核对结果或继续给出指令。"
+		c.Detail = say.T("已收到回复，尚无独立交付回执。请核对结果或继续给出指令。")
 	}
 	if _, err = h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Now: h.now()}); err != nil {
 		return false

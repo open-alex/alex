@@ -2,10 +2,11 @@ package hub
 
 import (
 	"context"
-	"fmt"
+
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/say"
 )
 
 const defaultOrphanGraceAge = 5 * time.Second
@@ -74,11 +75,11 @@ func (h *Hub) ReconcileOfflineOrphans(ctx context.Context, minAge time.Duration)
 func humanizeReconcileReason(reason string) string {
 	switch reason {
 	case "hub restarted while node was offline":
-		return "服务重启时节点离线"
+		return say.T("服务重启时设备离线")
 	case "node reconnected without this active session":
-		return "节点重连后原执行已退出"
+		return say.T("设备重连后原执行已退出")
 	default:
-		return "服务重启或断连"
+		return say.T("服务重启或断连")
 	}
 }
 
@@ -101,7 +102,7 @@ func (h *Hub) reconcileSingleOrphan(ctx context.Context, sess domain.Session, re
 			SenderType: "system",
 			SenderID:   "hub",
 			Direction:  "internal",
-			Content:    fmt.Sprintf("会话因%s中断，槽位已释放；可直接继续追问或新建会话。", humanizeReconcileReason(reason)),
+			Content:    say.T("会话因%s中断，槽位已释放；可直接继续追问或新建会话。", humanizeReconcileReason(reason)),
 		})
 		closeFeishuTurn(ctx, h, th.ID, sess.ID, "", feishuResultUnknown, feishuGroupResultUnknown)
 	}

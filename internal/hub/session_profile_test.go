@@ -191,7 +191,7 @@ func TestLinesFoundByAnEarlierVersionStay(t *testing.T) {
 func TestRefreshingTheProfileFromAConversation(t *testing.T) {
 	h, cmds := ownerSite(t)
 	again := map[string]any{"action": "refresh_profile"}
-	say(t, h, "/api/v1/intake/send", map[string]string{"prompt": "重新生成我的画像"}, viaDomain)
+	speak(t, h, "/api/v1/intake/send", map[string]string{"prompt": "重新生成我的画像"}, viaDomain)
 	cmd := nextDispatch(t, cmds)
 	if _, refused := calls(t, h, cmd, "alex_owner_request", again); !strings.Contains(refused, "先在个人档案中选择会话来源") {
 		t.Fatal(refused)
@@ -211,7 +211,7 @@ func TestRefreshingTheProfileFromAConversation(t *testing.T) {
 	if w := webCall(t, h, "POST", "/api/v1/settings/native-profile", map[string]any{"Action": "revoke", "Key": "other/codex", "Revision": job.Revision}, nil); w.Code != 200 {
 		t.Fatal(w.Code, w.Body)
 	}
-	say(t, h, "/api/v1/intake/send", map[string]string{"prompt": "重新生成我的画像"}, viaLocal)
+	speak(t, h, "/api/v1/intake/send", map[string]string{"prompt": "重新生成我的画像"}, viaLocal)
 	cmd = nextDispatch(t, cmds)
 	if _, refused := calls(t, h, cmd, "alex_owner_request", again); !strings.Contains(refused, "分析已停止") {
 		t.Fatal(refused)

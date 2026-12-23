@@ -64,6 +64,7 @@ const CodeUnknownRequest = -32601
 type WireError struct {
 	Code    int    `json:"code"`
 	Message string `json:"message"`
+	Ours    bool   `json:"ours,omitempty"` // the message is meant for the owner, not a program's own error
 }
 
 func (e *WireError) Error() string { return e.Message }

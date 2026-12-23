@@ -1,10 +1,11 @@
 package protocol
 
 import (
-	"fmt"
 	"io/fs"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/open-alex/alex/internal/say"
 )
 
 type SkillSourceQuery struct {
@@ -51,7 +52,7 @@ func ValidSkillFile(n string) bool {
 }
 func CheckSkillFiles(files map[string]string) (int, error) {
 	if len(files) > 64 {
-		return 0, fmt.Errorf("技能资源文件数超过 64")
+		return 0, say.Errorf("技能资源文件数超过 64")
 	}
 	seen := map[string]bool{}
 	total := 0
@@ -59,7 +60,7 @@ func CheckSkillFiles(files map[string]string) (int, error) {
 		k := strings.ToLower(name)
 		total += len(value) + len(name)
 		if !ValidSkillFile(name) || !utf8.ValidString(value) || strings.ContainsRune(value, 0) || seen[k] || total > MaxSkillBytes {
-			return 0, fmt.Errorf("技能文件无效、重名或超出 256 KiB")
+			return 0, say.Errorf("技能文件无效、重名或超出 256 KiB")
 		}
 		seen[k] = true
 	}

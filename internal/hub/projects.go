@@ -2,13 +2,15 @@ package hub
 
 import (
 	"encoding/json"
-	"fmt"
+
 	"net/http"
 	"slices"
 	"strings"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/say"
+
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -21,7 +23,7 @@ func (h *Hub) ownerWorkspace(r *http.Request) bool {
 }
 func (h *Hub) projectsHandler(w http.ResponseWriter, r *http.Request) {
 	if !h.ownerWorkspace(r) {
-		http.Error(w, "请在本人网页打开项目", http.StatusForbidden)
+		http.Error(w, say.T("请在本人网页打开项目"), http.StatusForbidden)
 		return
 	}
 	switch r.Method {
@@ -43,7 +45,7 @@ func (h *Hub) projectsHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		p := &in.Project
 		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10)).Decode(&in) != nil {
-			http.Error(w, "请检查项目内容", http.StatusBadRequest)
+			http.Error(w, say.T("请检查项目内容"), http.StatusBadRequest)
 			return
 		}
 		// Metadata-only links carry no directory grant. Only accept identities from
@@ -52,7 +54,7 @@ func (h *Hub) projectsHandler(w http.ResponseWriter, r *http.Request) {
 		if p.ID != "" {
 			projects, err := h.store.ListProjects(r.Context())
 			if err != nil {
-				http.Error(w, "项目读取失败", http.StatusInternalServerError)
+				http.Error(w, say.T("项目读取失败"), http.StatusInternalServerError)
 				return
 			}
 			for _, prior := range projects {
@@ -70,7 +72,7 @@ func (h *Hub) projectsHandler(w http.ResponseWriter, r *http.Request) {
 			defer h.scanMu.Unlock()
 			inv, e := h.repoState(r.Context())
 			if e != nil || inv.Revision != in.MapRevision {
-				http.Error(w, "仓库清单已变化，请刷新后再选择", http.StatusConflict)
+				http.Error(w, say.T("仓库清单已变化，请刷新后再选择"), http.StatusConflict)
 				return
 			}
 			for _, g := range inv.groups() {
@@ -95,14 +97,14 @@ func (h *Hub) projectsHandler(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if len(p.Folders) > 50 {
-			http.Error(w, "每个项目最多关联 50 个目录", http.StatusBadRequest)
+			http.Error(w, say.T("每个项目最多关联 50 个目录"), http.StatusBadRequest)
 			return
 		}
 		// Never trust browser-reported paths, workdir IDs or repository types.
 		for i, f := range p.Folders {
 			dir, e := h.nodes.projectDir(r.Context(), f.NodeID, protocol.ProjectDirRequest{Path: strings.TrimSpace(f.Path), InspectOnly: true})
 			if e != nil {
-				http.Error(w, fmt.Sprintf("第 %d 个目录：%v", i+1, e), http.StatusBadRequest)
+				http.Error(w, say.T("第 %d 个目录：%v", i+1, e), http.StatusBadRequest)
 				return
 			}
 			verified := store.ProjectFolder{NodeID: f.NodeID, Path: dir.Path, VCS: dir.VCS, GitRoot: dir.GitRoot}
@@ -111,7 +113,7 @@ func (h *Hub) projectsHandler(w http.ResponseWriter, r *http.Request) {
 				verified.Remote = dir.Identity.Remote
 			}
 			if f.RepositoryID != "" && verified.RepositoryID != f.RepositoryID {
-				http.Error(w, "目录与选中仓库不再一致，请重新扫描", http.StatusConflict)
+				http.Error(w, say.T("目录与选中仓库不再一致，请重新扫描"), http.StatusConflict)
 				return
 			}
 			p.Folders[i] = verified
@@ -129,12 +131,12 @@ func (h *Hub) projectsHandler(w http.ResponseWriter, r *http.Request) {
 }
 func (h *Hub) changeMission(w http.ResponseWriter, r *http.Request, mid domain.MissionID) {
 	if !h.ownerWorkspace(r) {
-		http.Error(w, "请在本人网页管理事项", http.StatusForbidden)
+		http.Error(w, say.T("请在本人网页管理事项"), http.StatusForbidden)
 		return
 	}
 	var change store.MissionChange
 	if json.NewDecoder(r.Body).Decode(&change) != nil {
-		http.Error(w, "请检查事项内容", http.StatusBadRequest)
+		http.Error(w, say.T("请检查事项内容"), http.StatusBadRequest)
 		return
 	}
 	h.missionMu.Lock()
@@ -152,7 +154,7 @@ func (h *Hub) changeMission(w http.ResponseWriter, r *http.Request, mid domain.M
 func (h *Hub) browseProject(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if !h.ownerWorkspace(r) {
-		http.Error(w, "请在本人网页浏览目录", http.StatusForbidden)
+		http.Error(w, say.T("请在本人网页浏览目录"), http.StatusForbidden)
 		return
 	}
 	if r.Method != http.MethodPost {
@@ -164,7 +166,7 @@ func (h *Hub) browseProject(w http.ResponseWriter, r *http.Request) {
 		protocol.ProjectDirRequest
 	}
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&q) != nil || q.NodeID == "" {
-		http.Error(w, "请先选择节点", http.StatusBadRequest)
+		http.Error(w, say.T("请先选择设备"), http.StatusBadRequest)
 		return
 	}
 	result, err := h.nodes.projectDir(r.Context(), q.NodeID, q.ProjectDirRequest)
@@ -179,13 +181,13 @@ func (h *Hub) browseProject(w http.ResponseWriter, r *http.Request) {
 // owner's inventory and then inspect every selected path at save time.
 func expandSelection(inv repositoryState, ids []string, manual []store.ProjectFolder) ([]store.ProjectFolder, error) {
 	if len(ids) > 50 {
-		return nil, fmt.Errorf("一次最多选择 50 个仓库")
+		return nil, say.Errorf("一次最多选择 50 个仓库")
 	}
 	groups := inv.groups()
 	out := append([]store.ProjectFolder(nil), manual...)
 	for i, id := range ids {
 		if slices.Contains(ids[:i], id) {
-			return nil, fmt.Errorf("请勿重复选择仓库")
+			return nil, say.Errorf("请勿重复选择仓库")
 		}
 		count := 0
 		for _, g := range groups {
@@ -205,12 +207,12 @@ func expandSelection(inv repositoryState, ids []string, manual []store.ProjectFo
 				}
 				out = append(out, store.ProjectFolder{RepositoryID: id, NodeID: loc.Node, Path: loc.Path})
 				if len(out) > 50 {
-					return nil, fmt.Errorf("所选副本超过 50 个工作目录")
+					return nil, say.Errorf("所选副本超过 50 个工作目录")
 				}
 			}
 		}
 		if count == 0 {
-			return nil, fmt.Errorf("仓库已移除或仅可查看，请核对节点目录授权")
+			return nil, say.Errorf("仓库已移除或仅可查看，请核对设备目录授权")
 		}
 	}
 	return out, nil

@@ -3,21 +3,21 @@ package store
 import (
 	"context"
 	"database/sql"
-	"errors"
-	"fmt"
+
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/say"
 )
 
-var ErrMissionReview = errors.New("事项有未核对的执行记录，请先核对结果")
+var ErrMissionReview = say.Errorf("事项有未核对的执行记录，请先核对结果")
 
 // The mailbox ID is the stable wire command ID. Bind it before the command
 // can reach a node, including turns waiting in the in-memory slot queue.
 func (s *Store) BindMissionRun(ctx context.Context, mid domain.MissionID, id string, th domain.ThreadID, sid domain.SessionID, node domain.NodeID, input domain.MessageID) error {
 	return s.editRun(ctx, mid, id, func(it *MissionMailboxItem) error {
 		if it.Status != "in_flight" || it.CommandID != "" {
-			return fmt.Errorf("指令已派发或不在执行中")
+			return say.Errorf("指令已派发或不在执行中")
 		}
 		it.CommandID = id
 		it.ThreadID = th
@@ -63,7 +63,7 @@ func (s *Store) editRun(ctx context.Context, mid domain.MissionID, id string, ed
 func (s *Store) LinkMissionReply(ctx context.Context, mid domain.MissionID, id string, sid domain.SessionID, msg domain.MessageID) error {
 	return s.editRun(ctx, mid, id, func(it *MissionMailboxItem) error {
 		if it.SessionID != sid || it.CommandID != id {
-			return fmt.Errorf("执行记录与会话不匹配")
+			return say.Errorf("执行记录与会话不匹配")
 		}
 		it.ReplyID = msg
 		return nil
@@ -99,7 +99,7 @@ func (s *Store) SettleMissionRun(ctx context.Context, mid domain.MissionID, id, 
 			continue
 		}
 		if it.Status != "in_flight" && it.Status != "needs_review" {
-			return 0, false, fmt.Errorf("指令已结算")
+			return 0, false, say.Errorf("指令已结算")
 		}
 		now := time.Now().UTC()
 		uncertain := it.Status == "needs_review"
@@ -108,7 +108,7 @@ func (s *Store) SettleMissionRun(ctx context.Context, mid domain.MissionID, id, 
 		if status == "interrupted" {
 			// The owner's own stop says nothing about the goal or the executor.
 			if it.Advance != nil {
-				it.Advance.State, it.Advance.Summary = "paused", "你停止了这一步"
+				it.Advance.State, it.Advance.Summary = "paused", say.T("你停止了这一步")
 				if err = blockAdvanceTask(ctx, tx, *it, it.Advance.Summary); err != nil {
 					return 0, false, err
 				}
@@ -140,13 +140,13 @@ func (s *Store) SettleMissionRun(ctx context.Context, mid domain.MissionID, id, 
 func (s *Store) MarkMissionUnknown(ctx context.Context, mid domain.MissionID, id string) error {
 	return s.editRun(ctx, mid, id, func(it *MissionMailboxItem) error {
 		if it.Status != "in_flight" {
-			return fmt.Errorf("指令状态已变更")
+			return say.Errorf("指令状态已变更")
 		}
 		if it.Advance != nil {
 			it.Advance.State = "needs_review"
 		}
 		it.Status = "needs_review"
-		it.Error = "节点执行结果未确认，已阻止自动重发"
+		it.Error = say.T("设备执行结果未确认，已阻止自动重发")
 		return nil
 	})
 }
@@ -155,16 +155,16 @@ func (s *Store) MarkMissionUnknown(ctx context.Context, mid domain.MissionID, id
 func (s *Store) ReviewMissionRun(ctx context.Context, mid domain.MissionID, id string) error {
 	return s.editRun(ctx, mid, id, func(it *MissionMailboxItem) error {
 		if it.Status != "needs_review" {
-			return fmt.Errorf("该指令已处理或仍在执行")
+			return say.Errorf("该指令已处理或仍在执行")
 		}
 		now := time.Now().UTC()
 		it.ProcessedAt = &now
 		if it.Advance != nil {
 			it.Advance.State = "paused"
-			it.Advance.Summary = "已核对，待本人决定是否继续"
+			it.Advance.Summary = say.T("已核对，待本人决定是否继续")
 		}
 		it.Status = "reviewed"
-		it.Error = "已人工核对，未自动重发"
+		it.Error = say.T("已人工核对，未自动重发")
 		return nil
 	})
 }
@@ -222,7 +222,7 @@ func quarantineRestoredRuns(ctx context.Context, tx *sql.Tx) error {
 		for i := range items {
 			if items[i].Status == "pending" || items[i].Status == "in_flight" || items[i].Status == "needs_review" {
 				items[i].Status = "needs_review"
-				items[i].Error = "由备份恢复，执行结果需人工核对"
+				items[i].Error = say.T("由备份恢复，执行结果需人工核对")
 				items[i].Restored = true
 				if items[i].Advance != nil {
 					items[i].Advance.State = "needs_review"

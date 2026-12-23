@@ -5,7 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
+
 	"net/http"
 	"regexp"
 	"strings"
@@ -13,6 +13,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/say"
+
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -108,19 +110,19 @@ func (c *ownerCall) updateProfile(ctx context.Context) (store.OwnerRequest, erro
 	}
 	facts := profileFacts(words, c.th.ID)
 	if len(facts) == 0 || len(facts) > 8 {
-		return none, errors.New("请用 name 或 preferences 写明要记什么，一次最多 8 条")
+		return none, say.Errorf("请用 name 或 preferences 写明要记什么，一次最多 8 条")
 	}
 	for _, f := range facts {
 		if n := utf8.RuneCountInString(f.Text); n > 120 || f.Field == "name" && n > 24 {
-			return none, errors.New("称呼最多 24 个字，每条偏好最多 120 个字")
+			return none, say.Errorf("称呼最多 24 个字，每条偏好最多 120 个字")
 		}
 		if profileUnsafe.MatchString(f.Text) || store.RedactAndBoundPreview(f.Text, len(f.Text)) != f.Text {
-			return none, errors.New("里面像是有密码、联系方式、链接或特殊符号，没有写进档案")
+			return none, say.Errorf("里面像是有密码、联系方式、链接或特殊符号，没有写进档案")
 		}
 		if said, err := h.store.OwnerSaid(ctx, c.th.ID, f.Text); err != nil {
 			return none, err
 		} else if !said {
-			return none, fmt.Errorf("本人在这条对话里没有说过「%s」。要照抄原话里的片段，不要改写", plainLabel(f.Text, 60))
+			return none, say.Errorf("本人在这条对话里没有说过「%s」。要照抄原话里的片段，不要改写", plainLabel(f.Text, 60))
 		}
 	}
 	h.settingsMu.Lock()
@@ -134,7 +136,7 @@ func (c *ownerCall) updateProfile(ctx context.Context) (store.OwnerRequest, erro
 		return none, err
 	}
 	if !draft.Enabled {
-		return none, errors.New("本人没有打开「同时整理 Alex 本人对话」，所以没有写进档案。请如实告诉本人：可以在「设置 → 个人档案」自己填，或者在那里打开这个开关再说一次")
+		return none, say.Errorf("本人没有打开「同时整理 Alex 本人对话」，所以没有写进档案。请如实告诉本人：可以在「设置 → 个人档案」自己填，或者在那里打开这个开关再说一次")
 	}
 	job, err := h.nativeState(ctx)
 	if err != nil {
@@ -146,19 +148,19 @@ func (c *ownerCall) updateProfile(ctx context.Context) (store.OwnerRequest, erro
 	for _, f := range facts {
 		switch {
 		case f.Field == "name" && p.Name == f.Text:
-			kept = append(kept, "称呼「"+f.Text+"」")
+			kept = append(kept, say.T("称呼「%s」", f.Text))
 		case f.Field == "name":
-			refused = append(refused, "称呼")
+			refused = append(refused, say.T("称呼"))
 		case findLine(strings.Split(p.Preferences, "\n"), lineID(f.Text)) >= 0:
-			kept = append(kept, "「"+f.Text+"」")
+			kept = append(kept, say.T("「%s」", f.Text))
 		default:
-			refused = append(refused, "「"+f.Text+"」")
+			refused = append(refused, say.T("「%s」", f.Text))
 		}
 	}
-	const page = "[个人档案](/settings)"
+	page := say.T("[个人档案](/settings)")
 	left := ""
 	if len(refused) > 0 {
-		left = strings.Join(refused, "、") + "没有写进档案，那一项是你手填或删过的，或者已经写满，请到" + page + "里改。"
+		left = say.T("%s没有写进档案，那一项是你手填或删过的，或者已经写满，请到%s里改。", strings.Join(refused, say.T("、")), page)
 	}
 	if len(kept) == 0 {
 		return none, errors.New(left)
@@ -168,9 +170,9 @@ func (c *ownerCall) updateProfile(ctx context.Context) (store.OwnerRequest, erro
 			return none, err
 		}
 	}
-	receipt := "已照你的原话记进个人档案：" + strings.Join(kept, "、") + "。修改或删除在" + page + "。" + left
+	receipt := say.T("已照你的原话记进个人档案：%s。修改或删除在%s。%s", strings.Join(kept, say.T("、")), page, left)
 	if c.turn.Entry != entryFeishu && !p.Web {
-		receipt += "网页现在没有共用档案，要在对话里生效，请在同一页打开「在本人网页共用档案」。"
+		receipt += say.T("网页现在没有共用档案，要在对话里生效，请在同一页打开「在本人网页共用档案」。")
 	}
 	return store.OwnerRequest{Profile: &words, Receipt: receipt}, nil
 }
@@ -186,14 +188,14 @@ func (h *Hub) sessionProfileHandler(w http.ResponseWriter, r *http.Request) {
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
 		dec.DisallowUnknownFields()
 		if dec.Decode(&q) != nil || q.Enabled == nil {
-			http.Error(w, "请明确选择是否自动生成", 400)
+			http.Error(w, say.T("请明确选择是否自动生成"), 400)
 			return
 		}
 		value := ""
 		if *q.Enabled {
 			old, e := h.store.GetSystemState(ctx, profileAutoKey)
 			if e != nil && !errors.Is(e, sql.ErrNoRows) {
-				http.Error(w, "无法读取画像选项", 500)
+				http.Error(w, say.T("无法读取画像选项"), 500)
 				return
 			}
 			value = old
@@ -202,11 +204,11 @@ func (h *Hub) sessionProfileHandler(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if h.store.SetSystemState(ctx, profileAutoKey, value) != nil {
-			http.Error(w, "无法保存画像选项", 500)
+			http.Error(w, say.T("无法保存画像选项"), 500)
 			return
 		}
 		if _, err := h.syncProfileLocked(ctx); err != nil {
-			http.Error(w, "更新个人档案失败", 500)
+			http.Error(w, say.T("更新个人档案失败"), 500)
 			return
 		}
 	default:
@@ -215,7 +217,7 @@ func (h *Hub) sessionProfileHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	result, e := h.profileDraft(ctx, r.Method == http.MethodPost)
 	if e != nil {
-		http.Error(w, "无法读取本人会话", 500)
+		http.Error(w, say.T("无法读取本人会话"), 500)
 		return
 	}
 	writeJSON(w, 200, result)

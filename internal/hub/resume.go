@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/say"
 )
 
 // atRest reports whether a session's last turn is over, so that the next one
@@ -44,7 +45,7 @@ func givenUp(ctx context.Context, h *Hub, id domain.SessionID) (string, error) {
 	if errors.Is(err, sql.ErrNoRows) || why == openedNot {
 		return "", nil
 	}
-	return why, err
+	return say.T(why), err
 }
 
 func noteOpened(h *Hub, id domain.SessionID) {
@@ -72,7 +73,7 @@ func noteOpening(ctx context.Context, h *Hub, id domain.SessionID, opened bool, 
 	case class != domain.ErrProtocol:
 		return nil
 	case was != "":
-		now = "原会话连着两次打不开"
+		now = say.Later("原会话连着两次打不开")
 	}
 	if now == was {
 		return nil
@@ -102,9 +103,9 @@ func afterCut(ctx context.Context, h *Hub, tid domain.ThreadID) error {
 		}
 		if time.Now().After(limit) {
 			if away := offline(ctx, h, device); away != "" {
-				return refusal(away + "，还不知道上一轮做到哪了，等设备回来再发。" + wayOut(ctx, h, tid))
+				return refusal(say.T("%s，还不知道上一轮做到哪了，等设备回来再发。%s", away, wayOut(ctx, h, tid)))
 			}
-			return refusal("正在和设备核对上一轮做到哪了，过几秒再发。")
+			return refusal(say.T("正在和设备核对上一轮做到哪了，过几秒再发。"))
 		}
 		select {
 		case <-ctx.Done():
@@ -149,7 +150,7 @@ func asOnPage(ctx context.Context, h *Hub, req *SendRequest) error {
 		return err
 	}
 	if last.PermissionMode == domain.PermBypass {
-		return refusal("这条对话设成了不用审批，请到网页上接着说")
+		return refusal(say.T("这条对话设成了不用审批，请到网页上接着说"))
 	}
 	req.Tier, req.PermissionMode = "", last.PermissionMode
 	return nil

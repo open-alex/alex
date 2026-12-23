@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
+
 	"io/fs"
 	"os"
 	"os/exec"
@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/say"
 )
 
 // The ledger is outside both the derived cache and the tree replaced by an
@@ -65,7 +66,7 @@ func recordChange(ctx context.Context, dir, id, action, digest string) error {
 
 func (idx *Index) record(ctx context.Context, id, action, digest string) error {
 	if err := recordChange(ctx, idx.knowledgeDir, id, action, digest); err != nil {
-		return fmt.Errorf("知识已变更，无法写入本地审计记录，请先核对: %w", err)
+		return say.Errorf("知识已变更，无法写入本地审计记录，请先核对: %w", err)
 	}
 	return nil
 }
@@ -107,19 +108,19 @@ func ValidateRestore(existing, incoming string) error {
 		if err == nil {
 			var r changeRecord
 			if json.Unmarshal(raw, &r) != nil || r.Action == "purge" || r.Action == "forget" || r.Digest != revision(doc) {
-				return errors.New("备份包含已撤销或版本不一致的知识，已阻止覆盖；请在独立目录核对差异")
+				return say.Errorf("备份包含已撤销或版本不一致的知识，已阻止覆盖；请在独立目录核对差异")
 			}
 		}
 		if doc.Status != "active" {
 			return nil
 		}
 		if _, e := os.Lstat(filepath.Join(existing, ".trash", doc.ID+".md")); !errors.Is(e, os.ErrNotExist) {
-			return errors.New("备份包含已忘记的记录，请在独立目录核对")
+			return say.Errorf("备份包含已忘记的记录，请在独立目录核对")
 		}
 		if old, e := os.ReadFile(filepath.Join(existing, rel)); e == nil {
 			prev := ParseMarkdown(string(old), doc.ID, doc.AgentID)
 			if prev.ID == doc.ID && (prev.Status != "active" || prev.VisibilityRank > doc.VisibilityRank) {
-				return errors.New("恢复会重新启用旧知识或扩大可见范围，已阻止覆盖")
+				return say.Errorf("恢复会重新启用旧知识或扩大可见范围，已阻止覆盖")
 			}
 		} else if !errors.Is(e, os.ErrNotExist) {
 			return e
@@ -133,18 +134,18 @@ func (idx *Index) PurgeForgotten(ctx context.Context, agent, id, version string)
 	defer idx.mutate.Unlock()
 	d, _, err := idx.trashed(agent, id, time.Now())
 	if err != nil || revision(d) != version {
-		return errors.New("记录不属于本人或已发生变化")
+		return say.Errorf("记录不属于本人或已发生变化")
 	}
 	var active int
 	if err = idx.reader.QueryRowContext(ctx, "SELECT count(*) FROM sag2_docs WHERE id=?", id).Scan(&active); err != nil || active != 0 {
-		return errors.New("请先核对原文状态")
+		return say.Errorf("请先核对原文状态")
 	}
 	report, err := idx.purge(ctx, id)
 	if err != nil {
 		return err
 	}
 	if len(report.RemovedFiles) != 1 {
-		return errors.New("未能核实清理结果")
+		return say.Errorf("未能核实清理结果")
 	}
 	return nil
 }

@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
+
 	"strings"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/say"
+
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -63,13 +65,13 @@ func (h *Hub) sendQueued(ctx context.Context, node domain.NodeID, p protocol.Dis
 	}
 	if stale, e := h.staleKnowledge(ctx, p.SessionID, revision); e != nil || stale {
 		_ = h.store.SettleDelivery(context.WithoutCancel(ctx), p.CommandID, p.SessionID, "needs_review")
-		return fmt.Errorf("排队期间知识已变更，请核对后重新发送")
+		return say.Errorf("排队期间知识已变更，请核对后重新发送")
 	}
 	if len(p.Skills) > 0 {
 		v, e := h.skillLibrary(ctx)
 		if e != nil || protocol.SkillDigest(v.forScope(p.SkillScope)) != p.SkillDigest {
 			_ = h.store.SettleDelivery(context.WithoutCancel(ctx), p.CommandID, p.SessionID, "needs_review")
-			return fmt.Errorf("排队期间技能授权已更改，请核对后再发送")
+			return say.Errorf("排队期间技能授权已更改，请核对后再发送")
 		}
 	}
 	if err := h.store.ClaimDelivery(ctx, p.CommandID); err != nil {
@@ -86,7 +88,7 @@ func (h *Hub) rehydrateQueue(ctx context.Context, d store.Delivery, th domain.Th
 	it := d.Item
 	var p protocol.DispatchCommandParams
 	if d.Payload == "" || json.Unmarshal([]byte(d.Payload), &p) != nil || p.ThreadID != it.ThreadID || p.SessionID != it.SessionID || p.CommandID != it.ID {
-		return QueuedTurn{}, fmt.Errorf("无法核实原指令的上下文")
+		return QueuedTurn{}, say.Errorf("无法核实原指令的上下文")
 	}
 	var content string
 	if err := h.store.Reader().QueryRowContext(ctx, `SELECT content FROM messages WHERE id=? AND thread_id=? AND recalled=0 AND (sender_type='user' OR (? AND sender_type='system' AND sender_id='hub-control'))`, it.InputID, it.ThreadID, d.Source == "mission" && it.ControlRevision > 0).Scan(&content); err != nil {
@@ -104,18 +106,18 @@ func (h *Hub) rehydrateQueue(ctx context.Context, d store.Delivery, th domain.Th
 	}
 	prefix := FreezePrefix(sess.ID, ag.SystemPrompt, personaStyle(per))
 	if prefix.PrefixHash != p.PrefixHash || prefix.ToolsHash != p.ToolsHash {
-		return QueuedTurn{}, fmt.Errorf("排队期间执行范围已变化")
+		return QueuedTurn{}, say.Errorf("排队期间执行范围已变化")
 	}
 	p.PrefixBlock = prefix.SystemText
 	if th.MissionID != "" {
 		m, _, err := h.store.GetMission(ctx, th.MissionID)
 		if err != nil || m.Status != domain.MissionActive || it.Advance != nil && (it.Advance.State == "paused" || m.CurrentRevisionNo != it.Advance.Revision) {
-			return QueuedTurn{}, fmt.Errorf("目标已暂停或更改")
+			return QueuedTurn{}, say.Errorf("目标已暂停或更改")
 		}
 		p.LedgerBlock, _ = h.turnDelta(ctx, sess, p.ResumeRef != "", ownerContext{}, m.Ledger, "")
 	}
 	if !h.restoreObservation(ctx, d, th, &p) {
-		return QueuedTurn{}, fmt.Errorf("排队期间项目范围已变化，请核对")
+		return QueuedTurn{}, say.Errorf("排队期间项目范围已变化，请核对")
 	}
 	return QueuedTurn{AgentID: ag.ID, NodeID: it.NodeID, ThreadID: it.ThreadID, SessionID: it.SessionID, ExclusiveKey: d.ExclusiveKey, Dispatch: p}, nil
 }

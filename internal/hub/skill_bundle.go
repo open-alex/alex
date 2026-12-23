@@ -5,7 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
+
 	"fmt"
 	"io"
 	"io/fs"
@@ -17,6 +17,8 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/say"
+
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -28,37 +30,37 @@ func skillArchive(data []byte) (map[string]string, error) {
 func textArchive(data []byte, entry string) (map[string]string, error) {
 	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil || len(zr.File) > 100 {
-		return nil, errors.New("无效 ZIP 或文件过多")
+		return nil, say.Errorf("无效 ZIP 或文件过多")
 	}
 	prefix := ""
 	found := false
 	for _, f := range zr.File {
 		if path.Base(f.Name) == entry && !f.FileInfo().IsDir() {
 			if found {
-				return nil, errors.New("每个 ZIP 只能包含一个技能")
+				return nil, say.Errorf("每个 ZIP 只能包含一个技能")
 			}
 			found = true
 			prefix = strings.TrimSuffix(f.Name, entry)
 		}
 	}
 	if !found {
-		return nil, errors.New("缺少 " + entry)
+		return nil, say.Errorf("缺少 %s", entry)
 	}
 	files := map[string]string{}
 	remaining := int64(protocol.MaxSkillBytes + 36000)
 	for _, f := range zr.File {
 		if !fs.ValidPath(strings.TrimSuffix(f.Name, "/")) || strings.Contains(f.Name, "\\") {
-			return nil, errors.New("不安全的归档路径")
+			return nil, say.Errorf("不安全的归档路径")
 		}
 		if f.FileInfo().IsDir() {
 			continue
 		}
 		if !strings.HasPrefix(f.Name, prefix) || !f.Mode().IsRegular() || f.UncompressedSize64 > uint64(remaining) {
-			return nil, errors.New("技能包包含链接、额外文件或超限内容")
+			return nil, say.Errorf("技能包包含链接、额外文件或超限内容")
 		}
 		n := strings.TrimPrefix(f.Name, prefix)
 		if _, ok := files[n]; ok {
-			return nil, errors.New("技能包存在同名文件")
+			return nil, say.Errorf("技能包存在同名文件")
 		}
 		r, e := f.Open()
 		if e != nil {
@@ -68,7 +70,7 @@ func textArchive(data []byte, entry string) (map[string]string, error) {
 		_ = r.Close()
 		remaining -= int64(len(b))
 		if e != nil || remaining < 0 || !utf8.Valid(b) || bytes.ContainsRune(b, 0) {
-			return nil, errors.New("仅支持 UTF-8 文本资源")
+			return nil, say.Errorf("仅支持 UTF-8 文本资源")
 		}
 		files[n] = string(b)
 	}
@@ -86,7 +88,7 @@ func inspectSkill(files map[string]string) (protocol.Skill, error) {
 	}
 	for _, text := range files {
 		if store.RedactAndBoundPreview(text, len(text)) != text {
-			return s, errors.New("资源含疑似凭据，拒绝导入")
+			return s, say.Errorf("资源含疑似凭据，拒绝导入")
 		}
 	}
 	s.Files = files
@@ -107,7 +109,7 @@ func (h *Hub) skillPreview(w http.ResponseWriter, r *http.Request) {
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2<<20))
 	dec.DisallowUnknownFields()
 	if dec.Decode(&in) != nil {
-		http.Error(w, "请核对技能来源或文件大小", 400)
+		http.Error(w, say.T("请核对技能来源或文件大小"), 400)
 		return
 	}
 	var err error
@@ -116,7 +118,7 @@ func (h *Hub) skillPreview(w http.ResponseWriter, r *http.Request) {
 		var list []protocol.SkillSource
 		list, err = h.sources(r.Context(), in.Node, in.Query)
 		if err != nil {
-			http.Error(w, reasonOr(err, "节点未授权扫描该目录，或来源已变化"), http.StatusConflict)
+			http.Error(w, reasonOr(err, say.T("设备未授权扫描该目录，或来源已变化")), http.StatusConflict)
 			return
 		}
 		if in.Query.Skill == "" {
@@ -124,7 +126,7 @@ func (h *Hub) skillPreview(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if len(list) != 1 {
-			http.Error(w, "技能来源已变化", http.StatusConflict)
+			http.Error(w, say.T("技能来源已变化"), http.StatusConflict)
 			return
 		}
 		files = list[0].Files

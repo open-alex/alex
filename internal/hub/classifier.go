@@ -15,6 +15,8 @@ import (
 	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/say"
+
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -64,7 +66,7 @@ func (c ClassifierCandidate) id() string {
 }
 
 func (c ClassifierCandidate) label() string {
-	return cmp.Or(c.Model, map[domain.HarnessKind]string{domain.HarnessCC: "Claude", domain.HarnessCodex: "Codex"}[c.Harness], string(c.Harness), "分类器")
+	return cmp.Or(c.Model, map[domain.HarnessKind]string{domain.HarnessCC: "Claude", domain.HarnessCodex: "Codex"}[c.Harness], string(c.Harness), say.T("分类器"))
 }
 
 // mayStop tells whether a candidate has shown that it does not take other
@@ -118,7 +120,7 @@ func saveClassifier(ctx context.Context, h *Hub, next Classifier, keys map[strin
 	defer h.classifier.mu.Unlock()
 	old := readClassifier(ctx, h)
 	if next.On && len(next.Candidates) == 0 {
-		return old, errors.New("先加一个候选，再开启")
+		return old, say.Errorf("先加一个候选，再开启")
 	}
 	clean := Classifier{On: next.On, Candidates: []ClassifierCandidate{}}
 	inUse := map[string]bool{}
@@ -128,21 +130,21 @@ func saveClassifier(ctx context.Context, h *Hub, next Classifier, keys map[strin
 		if strings.TrimSpace(c.Endpoint) != "" {
 			at, err := decide.Clean(c.Endpoint)
 			if err != nil {
-				return old, fmt.Errorf("第 %d 个候选：%w", i+1, err)
+				return old, say.Errorf("第 %d 个候选：%w", i+1, err)
 			}
 			if one.Model == "" {
-				return old, fmt.Errorf("第 %d 个候选：还没填模型名", i+1)
+				return old, say.Errorf("第 %d 个候选：还没填模型名", i+1)
 			}
 			one.Endpoint = at
 			inUse[keyName(at)] = true
 		} else {
 			one.Harness, one.Effort, one.AllowedNodeIDs = c.Harness, canonicalEffort(c.Effort), c.AllowedNodeIDs
 			if !slices.Contains([]domain.HarnessKind{domain.HarnessCC, domain.HarnessCodex}, one.Harness) {
-				return old, fmt.Errorf("第 %d 个候选：执行器只能用 Claude 或 Codex，别的做不到不带工具只答一次", i+1)
+				return old, say.Errorf("第 %d 个候选：执行器只能用 Claude 或 Codex，别的做不到不带工具只答一次", i+1)
 			}
 		}
 		if slices.ContainsFunc(clean.Candidates, func(o ClassifierCandidate) bool { return o.id() == one.id() }) {
-			return old, fmt.Errorf("第 %d 个候选和前面的重复了", i+1)
+			return old, say.Errorf("第 %d 个候选和前面的重复了", i+1)
 		}
 		if k := slices.IndexFunc(old.Candidates, func(o ClassifierCandidate) bool { return o.id() == one.id() }); k >= 0 {
 			one.Trial = old.Candidates[k].Trial
@@ -155,10 +157,10 @@ func saveClassifier(ctx context.Context, h *Hub, next Classifier, keys map[strin
 		}
 		cleanAt, err := decide.Clean(at)
 		if err != nil || !inUse[keyName(cleanAt)] {
-			return old, errors.New("key 对不上任何一个候选的地址")
+			return old, say.Errorf("key 对不上任何一个候选的地址")
 		}
 		if h.vault == nil {
-			return old, errors.New("加密库没有打开，key 存不了")
+			return old, say.Errorf("加密库没有打开，key 存不了")
 		}
 		if err := h.vault.SetSecret(ctx, keyName(cleanAt), classifierKey, key); err != nil {
 			return old, err
@@ -195,18 +197,18 @@ func choose(ctx context.Context, h *Hub, c Classifier, ask func(stops bool) deci
 		rests := h.now().Before(h.classifier.slow[cand.id()])
 		h.classifier.mu.Unlock()
 		if rests {
-			skipped = append(skipped, cand.label()+"：刚才太慢，先跳过")
+			skipped = append(skipped, say.T("%s：刚才太慢，先跳过", cand.label()))
 			continue
 		}
 		began := time.Now()
 		a, err := askCandidate(ctx, h, cand, ask(cand.mayStop()))
 		if err == nil {
-			return verdict{a, cand, h.now().Sub(from), strings.Join(skipped, "；")}, nil
+			return verdict{a, cand, h.now().Sub(from), strings.Join(skipped, say.T("；"))}, nil
 		}
 		if ctx.Err() != nil {
 			return verdict{}, ctx.Err()
 		}
-		skipped = append(skipped, cand.label()+"："+err.Error())
+		skipped = append(skipped, say.T("%s：%s", cand.label(), err.Error()))
 		// One that is down says so at once. One that hangs would hold up every sentence.
 		if time.Since(began) > 2*time.Second {
 			h.classifier.mu.Lock()
@@ -217,7 +219,7 @@ func choose(ctx context.Context, h *Hub, c Classifier, ask func(stops bool) deci
 			h.classifier.mu.Unlock()
 		}
 	}
-	return verdict{skipped: strings.Join(skipped, "；"), took: h.now().Sub(from)}, errors.New(strings.Join(skipped, "；"))
+	return verdict{skipped: strings.Join(skipped, say.T("；")), took: h.now().Sub(from)}, errors.New(strings.Join(skipped, say.T("；")))
 }
 
 func askCandidate(ctx context.Context, h *Hub, c ClassifierCandidate, q decide.Question) (decide.Answer, error) {
@@ -228,7 +230,7 @@ func askCandidate(ctx context.Context, h *Hub, c ClassifierCandidate, q decide.Q
 		if c.HasKey {
 			key, _, err := h.vault.GetSecret(ctx, keyName(c.Endpoint))
 			if err != nil {
-				return decide.Answer{}, errors.New("key 读不出来，请重新填")
+				return decide.Answer{}, say.Errorf("key 读不出来，请重新填")
 			}
 			e.Key = key
 		}
@@ -274,7 +276,7 @@ func nodeForQuestion(ctx context.Context, h *Hub, c ClassifierCandidate) (domain
 	}
 	n, err := SelectNodeForTask(nodes, h.nodes.IsOnline, SelectionRequest{Harness: c.Harness})
 	if err != nil {
-		return "", errors.New("没有在线的设备能用它")
+		return "", say.Errorf("没有在线的设备能用它")
 	}
 	return n.ID, nil
 }
@@ -284,7 +286,7 @@ func tryClassifier(ctx context.Context, h *Hub, id string) (Classifier, error) {
 	c := readClassifier(ctx, h)
 	k := slices.IndexFunc(c.Candidates, func(o ClassifierCandidate) bool { return o.id() == id })
 	if k < 0 {
-		return c, errors.New("这个候选还没保存")
+		return c, say.Errorf("这个候选还没保存")
 	}
 	cand := c.Candidates[k]
 	cases := slices.DeleteFunc(decide.Cases(), func(c decide.Case) bool { return !c.Try })
@@ -343,7 +345,7 @@ func tryClassifier(ctx context.Context, h *Hub, id string) (Classifier, error) {
 			return c, writeClassifier(ctx, h, c)
 		}
 	}
-	return c, errors.New("这个候选刚才被改掉了，结果没有保存")
+	return c, say.Errorf("这个候选刚才被改掉了，结果没有保存")
 }
 
 // talks puts conversations into the words the sentences were measured with.

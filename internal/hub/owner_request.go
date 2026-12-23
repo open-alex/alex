@@ -6,13 +6,15 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
+
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/say"
+
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -135,21 +137,21 @@ type ownerCall struct {
 	q    ownerRequestArgs
 }
 
-var errNotOwner = errors.New("只有本人当面说的话才能让 Alex 做这件事。这一轮不是由本人的话开启的，请如实说明没有执行。")
+var errNotOwner = say.Errorf("只有本人当面说的话才能让 Alex 做这件事。这一轮不是由本人的话开启的，请如实说明没有执行。")
 
 func ownerRequest(ctx context.Context, h *Hub, sess domain.Session, th domain.Thread, raw json.RawMessage) (any, error) {
 	c := ownerCall{h: h, sess: sess, th: th}
 	dec := json.NewDecoder(strings.NewReader(string(raw)))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&c.q); err != nil {
-		return nil, fmt.Errorf("参数不对：%w", err)
+		return nil, say.Errorf("参数不对：%w", err)
 	}
 	act := map[string]func(context.Context) (store.OwnerRequest, error){
 		"goal": c.goal, "wait": c.wait, "extend_wait": c.extendWait, "cancel_wait": c.cancelWait,
 		"take_over": c.takeOver, "create_project": c.createProject, updateProfile: c.updateProfile, "refresh_profile": c.refreshProfile,
 	}[c.q.Action]
 	if act == nil {
-		return nil, fmt.Errorf("没有「%s」这个动作", plainLabel(c.q.Action, 40))
+		return nil, say.Errorf("没有「%s」这个动作", plainLabel(c.q.Action, 40))
 	}
 	live := sess.Status == domain.SessionStarting || sess.Status == domain.SessionRunning || sess.Status == domain.SessionWaitingApproval
 	if !live || sess.PermissionMode == domain.PermPlan || !h.localProfileAllowed(ctx, th) {
@@ -171,7 +173,7 @@ func ownerRequest(ctx context.Context, h *Hub, sess domain.Session, th domain.Th
 		return c.repeated(ctx, done), nil
 	}
 	if errors.Is(err, store.ErrOwnerRequestOpen) {
-		return nil, fmt.Errorf("%w。先用 alex_mission_status 核对，不要再办一次", err)
+		return nil, say.Errorf("%w。先用 alex_mission_status 核对，不要再办一次", err)
 	}
 	if err != nil {
 		return nil, err
@@ -221,7 +223,7 @@ func tellOwner(ctx context.Context, h *Hub, sess domain.Session, th domain.Threa
 	return nil
 }
 
-func missionLink(mid domain.MissionID) string { return "[事项页](/missions/" + string(mid) + ")" }
+func missionLink(mid domain.MissionID) string { return say.T("[事项页](/missions/%s)", string(mid)) }
 
 // project is the hosted project this conversation works in. What is put off in a
 // conversation that has no directory is done in the default one.
@@ -299,7 +301,7 @@ func (c *ownerCall) goal(ctx context.Context) (store.OwnerRequest, error) {
 	var none store.OwnerRequest
 	h, goal, current := c.h, strings.TrimSpace(c.q.Goal), c.stampIsCurrent(ctx)
 	if goal == "" || len(goal) > 6000 {
-		return none, errors.New("请用 goal 写明要做到什么")
+		return none, say.Errorf("请用 goal 写明要做到什么")
 	}
 	project, hosted, err := c.project(ctx, false)
 	if err != nil {
@@ -308,7 +310,7 @@ func (c *ownerCall) goal(ctx context.Context) (store.OwnerRequest, error) {
 	if c.th.MissionID == "" && c.q.Mission != "" {
 		return c.joinMission(ctx, current)
 	}
-	milestones := c.milestones(project, hosted, []string{"目标已落实", "交付结果已核验"})
+	milestones := c.milestones(project, hosted, []string{say.T("目标已落实"), say.T("交付结果已核验")})
 	if c.th.MissionID != "" {
 		m, _, err := h.store.GetMission(ctx, c.th.MissionID)
 		if err != nil {
@@ -317,11 +319,11 @@ func (c *ownerCall) goal(ctx context.Context) (store.OwnerRequest, error) {
 		if err := openMission(m); err != nil {
 			return none, err
 		}
-		if m.Ledger.Objective != projectSetupGoal {
-			return store.OwnerRequest{Mission: m.ID, Receipt: fmt.Sprintf("这条对话已经在推进事项「%s」，继续按它的目标做。查看或调整在%s。", plainLabel(m.Title, 48), missionLink(m.ID))}, nil
+		if !say.Is(m.Ledger.Objective, projectSetupGoal) {
+			return store.OwnerRequest{Mission: m.ID, Receipt: say.T("这条对话已经在推进事项「%s」，继续按它的目标做。查看或调整在%s。", plainLabel(m.Title, 48), missionLink(m.ID))}, nil
 		}
 		// A project starts with a placeholder. The first goal takes its place.
-		if _, _, err := h.store.ReviseMission(ctx, m.ID, goal, nil, milestones, "owner", "本人定下项目的第一个目标"); err != nil {
+		if _, _, err := h.store.ReviseMission(ctx, m.ID, goal, nil, milestones, "owner", say.T("本人定下项目的第一个目标")); err != nil {
 			return none, err
 		}
 	} else {
@@ -336,7 +338,7 @@ func (c *ownerCall) goal(ctx context.Context) (store.OwnerRequest, error) {
 		return none, err
 	}
 	h.trackMissionTurn(ctx, c.th, c.sess)
-	return store.OwnerRequest{Mission: mid, Receipt: fmt.Sprintf("已接手目标「%s」。完成标准是：%s。进度记在%s，可以在那里修改或归档。", plainLabel(goal, 80), plainLabel(strings.Join(milestones, "；"), 200), missionLink(mid))}, nil
+	return store.OwnerRequest{Mission: mid, Receipt: say.T("已接手目标「%s」。完成标准是：%s。进度记在%s，可以在那里修改或归档。", plainLabel(goal, 80), plainLabel(strings.Join(milestones, say.T("；")), 200), missionLink(mid))}, nil
 }
 
 func openMission(m domain.Mission) error {
@@ -344,9 +346,9 @@ func openMission(m domain.Mission) error {
 	case domain.MissionActive:
 		return nil
 	case MissionPausedStatus:
-		return fmt.Errorf("事项「%s」连续失败后已暂停，请本人先在事项页恢复", plainLabel(m.Title, 48))
+		return say.Errorf("事项「%s」连续失败后已暂停，请本人先在事项页恢复", plainLabel(m.Title, 48))
 	}
-	return fmt.Errorf("事项「%s」已结束，请本人先在事项页重新打开，或者换一条新对话", plainLabel(m.Title, 48))
+	return say.Errorf("事项「%s」已结束，请本人先在事项页重新打开，或者换一条新对话", plainLabel(m.Title, 48))
 }
 
 // joinMission goes on with an earlier goal from a new conversation.
@@ -354,7 +356,7 @@ func (c *ownerCall) joinMission(ctx context.Context, current bool) (store.OwnerR
 	var none store.OwnerRequest
 	m, _, err := c.h.store.GetMission(ctx, c.q.Mission)
 	if err != nil {
-		return none, errors.New("没有找到这个事项，先用 alex_mission_status 核对编号")
+		return none, say.Errorf("没有找到这个事项，先用 alex_mission_status 核对编号")
 	}
 	if err := openMission(m); err != nil {
 		return none, err
@@ -364,13 +366,13 @@ func (c *ownerCall) joinMission(ctx context.Context, current bool) (store.OwnerR
 		return none, err
 	}
 	if controlHeld(control, c.h.now()) || control.Job != nil {
-		return none, fmt.Errorf("事项「%s」正在等条件、等本人答复或核对交付，请在它的原对话里处理", plainLabel(m.Title, 48))
+		return none, say.Errorf("事项「%s」正在等条件、等本人答复或核对交付，请在它的原对话里处理", plainLabel(m.Title, 48))
 	}
 	if err := c.adopt(ctx, m.ID, current); err != nil {
 		return none, err
 	}
 	c.h.trackMissionTurn(ctx, c.th, c.sess)
-	return store.OwnerRequest{Mission: m.ID, Receipt: fmt.Sprintf("这条对话已接上事项「%s」，进度记在%s。", plainLabel(m.Title, 48), missionLink(m.ID))}, nil
+	return store.OwnerRequest{Mission: m.ID, Receipt: say.T("这条对话已接上事项「%s」，进度记在%s。", plainLabel(m.Title, 48), missionLink(m.ID))}, nil
 }
 
 func (c *ownerCall) moment() (time.Time, error) {
@@ -378,12 +380,12 @@ func (c *ownerCall) moment() (time.Time, error) {
 	if c.q.At != "" {
 		at, err := time.Parse(time.RFC3339, c.q.At)
 		if err != nil || !at.After(now) {
-			return at, fmt.Errorf("at 要写成带时区的将来时刻，现在是 %s", now.Local().Format(time.RFC3339))
+			return at, say.Errorf("at 要写成带时区的将来时刻，现在是 %s", now.Local().Format(time.RFC3339))
 		}
 		return at, nil
 	}
 	if c.q.Seconds <= 0 || c.q.Seconds > int64(365*24*time.Hour/time.Second) {
-		return now, errors.New("请用 seconds 写明从现在起等多少秒，或用 at 写明时刻")
+		return now, say.Errorf("请用 seconds 写明从现在起等多少秒，或用 at 写明时刻")
 	}
 	return now.Add(time.Duration(c.q.Seconds) * time.Second), nil
 }
@@ -391,7 +393,7 @@ func (c *ownerCall) moment() (time.Time, error) {
 func (c *ownerCall) condition(p store.HostedProject, hosted bool) (waitRequest, error) {
 	q := waitRequest{Instruction: strings.TrimSpace(c.q.Then), AnswerOnly: c.q.AnswerOnly, Thread: c.th.ID, remote: c.turn.Entry != entryWeb}
 	if q.Instruction == "" {
-		return q, errors.New("请用 then 写明条件满足后要做的事，要能单独看懂")
+		return q, say.Errorf("请用 then 写明条件满足后要做的事，要能单独看懂")
 	}
 	switch c.q.Until {
 	case "time":
@@ -417,13 +419,13 @@ func (c *ownerCall) condition(p store.HostedProject, hosted bool) (waitRequest, 
 		q.Kind, q.Check = "check", cmp.Or(p.CIProbe, "ci")
 	case "mission":
 		if q.Kind, q.Mission, q.Released = "mission", c.q.Mission, c.q.Released; q.Mission == "" {
-			return q, errors.New("请用 mission_id 写明等哪个事项，编号可以用 alex_mission_status 查")
+			return q, say.Errorf("请用 mission_id 写明等哪个事项，编号可以用 alex_mission_status 查")
 		}
 	default:
-		return q, errors.New("until 只能是 time、commit、ci 或 mission")
+		return q, say.Errorf("until 只能是 time、commit、ci 或 mission")
 	}
 	if !hosted && (q.Kind == "git" || q.Kind == "check") {
-		return q, errors.New("这条对话没有关联能检查提交和 CI 的项目，登记不了这种等待。可以改等一段时间")
+		return q, say.Errorf("这条对话没有关联能检查提交和 CI 的项目，登记不了这种等待。可以改等一段时间")
 	}
 	return q, nil
 }
@@ -466,18 +468,18 @@ func (c *ownerCall) waiting(ctx context.Context, receipt string, q waitRequest) 
 	if err != nil {
 		return store.OwnerRequest{}, err
 	}
-	then := "到时接着做："
+	then := say.T("到时接着做：")
 	if q.AnswerOnly {
-		then = "到时只查看和回答，不改文件："
+		then = say.T("到时只查看和回答，不改文件：")
 	}
 	return store.OwnerRequest{Mission: c.th.MissionID, Wait: control.WaitID,
-		Receipt: fmt.Sprintf("%s\n\n%s%s\n\n调整或取消在%s。", receipt, then, plainLabel(q.Instruction, 200), missionLink(c.th.MissionID))}, nil
+		Receipt: say.T("%s\n\n%s%s\n\n调整或取消在%s。", receipt, then, plainLabel(q.Instruction, 200), missionLink(c.th.MissionID))}, nil
 }
 
 // lastCondition is what the mission of this conversation waits for, or waited
 // for until the owner answered, cancelled or replaced it.
 func (c *ownerCall) lastCondition(ctx context.Context) (control store.MissionControl, tr domain.Trigger, q waitRequest, err error) {
-	missing := errors.New("这条对话没有登记过等待")
+	missing := say.Errorf("这条对话没有登记过等待")
 	if c.th.MissionID == "" {
 		return control, tr, q, missing
 	}
@@ -488,7 +490,7 @@ func (c *ownerCall) lastCondition(ctx context.Context) (control store.MissionCon
 	if tr, met, err = c.h.store.LastWait(ctx, c.th.MissionID); errors.Is(err, sql.ErrNoRows) || met {
 		err = missing
 		if met {
-			err = errors.New("等待的条件已经满足，没有还在等的事")
+			err = say.Errorf("等待的条件已经满足，没有还在等的事")
 		}
 		return
 	}
@@ -517,7 +519,7 @@ func (c *ownerCall) extendWait(ctx context.Context) (store.OwnerRequest, error) 
 			return none, err
 		}
 		c.h.publishControl(c.th.MissionID)
-		return store.OwnerRequest{Mission: c.th.MissionID, Wait: tr.ID, Receipt: "已延长等待「" + tr.Name + "」，到 " + until.Local().Format("01-02 15:04:05") + " 仍未推进会再问你。调整或取消在" + missionLink(c.th.MissionID) + "。"}, nil
+		return store.OwnerRequest{Mission: c.th.MissionID, Wait: tr.ID, Receipt: say.T("已延长等待「%s」，到 %s 仍未推进会再问你。调整或取消在%s。", tr.Name, until.Local().Format("01-02 15:04:05"), missionLink(c.th.MissionID))}, nil
 	}
 	q.Deadline = until
 	if q.Kind == "time" {
@@ -526,12 +528,12 @@ func (c *ownerCall) extendWait(ctx context.Context) (store.OwnerRequest, error) 
 			q.Deadline = time.Time{}
 		}
 	}
-	q.replaces = control.WaitID
+	q.replaces, q.extended = control.WaitID, true
 	receipt, err := c.h.registerWait(ctx, c.th.MissionID, q)
 	if err != nil {
 		return none, err
 	}
-	return c.waiting(ctx, strings.Replace(receipt, "已登记等待", "已延长等待", 1), q)
+	return c.waiting(ctx, receipt, q)
 }
 
 func (c *ownerCall) cancelWait(ctx context.Context) (store.OwnerRequest, error) {
@@ -544,7 +546,7 @@ func (c *ownerCall) cancelWait(ctx context.Context) (store.OwnerRequest, error) 
 			return store.OwnerRequest{}, err
 		}
 	}
-	return store.OwnerRequest{Mission: c.th.MissionID, Receipt: "已取消等待「" + tr.Name + "」，不会再自动继续。可以直接交代下一步。"}, nil
+	return store.OwnerRequest{Mission: c.th.MissionID, Receipt: say.T("已取消等待「%s」，不会再自动继续。可以直接交代下一步。", tr.Name)}, nil
 }
 
 func (c *ownerCall) takeOver(ctx context.Context) (store.OwnerRequest, error) {
@@ -561,25 +563,25 @@ func (c *ownerCall) createProject(ctx context.Context) (store.OwnerRequest, erro
 	h := c.h
 	name := plainLabel(strings.Trim(strings.TrimSpace(c.q.Name), "「」“”\""), 70)
 	if name == "" {
-		name = "新项目 " + h.now().Local().Format("01-02 15:04:05")
+		name = say.T("新项目 %s", h.now().Local().Format("01-02 15:04:05"))
 	}
 	project, err := h.store.SaveProject(ctx, store.Project{Name: name})
 	if err != nil {
 		return none, err
 	}
-	first := domain.Mission{Title: name + " · 启动", AgentID: c.th.AgentID}
-	linked := "它有自己的事项，这条对话仍留在原来的事项里。"
+	first := domain.Mission{Title: say.T("%s · 启动", name), AgentID: c.th.AgentID}
+	linked := say.T("它有自己的事项，这条对话仍留在原来的事项里。")
 	if c.th.MissionID == "" {
-		first, err = h.store.CreateRunningMission(ctx, first, projectSetupGoal, nil, project, c.th.ID)
-		linked = "本次对话已关联。直接告诉我希望交付什么，后续工作会留在这个项目里。"
+		first, err = h.store.CreateRunningMission(ctx, first, say.T(projectSetupGoal), nil, project, c.th.ID)
+		linked = say.T("本次对话已关联。直接告诉我希望交付什么，后续工作会留在这个项目里。")
 	} else {
-		first, _, err = h.store.CreateLinkedMission(ctx, first, projectSetupGoal, nil, nil, "owner", project, "")
+		first, _, err = h.store.CreateLinkedMission(ctx, first, say.T(projectSetupGoal), nil, nil, "owner", project, "")
 	}
 	if err != nil {
 		return none, err
 	}
 	h.bus.Publish("project.updated", map[string]any{"id": project})
-	return store.OwnerRequest{Mission: first.ID, Project: project, Receipt: fmt.Sprintf("已创建项目 [%s](/projects/%s)，%s", name, project, linked)}, nil
+	return store.OwnerRequest{Mission: first.ID, Project: project, Receipt: say.T("已创建项目 [%s](/projects/%s)，%s", name, project, linked)}, nil
 }
 
 // missionReport answers how work stands, from the records alone: one mission, or

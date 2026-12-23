@@ -4,7 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"fmt"
+
 	"math"
 	"regexp"
 	"slices"
@@ -13,6 +13,7 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/say"
 )
 
 // handoff is one turn that starts in a session whose program has not seen the
@@ -46,9 +47,9 @@ func handOver(ctx context.Context, h *Hub, m handoff) (note, notice string, err 
 	if m.why == "" {
 		return note, "", nil
 	}
-	notice = "已换新会话，原因是" + m.why + "。之前的内容没有带过去。"
+	notice = say.T("已换新会话，原因是%s。之前的内容没有带过去。", m.why)
 	if note != "" {
-		notice = "已换新会话，原因是" + m.why + "。最初的要求、改过的文件和最近几轮对话已经带过去。"
+		notice = say.T("已换新会话，原因是%s。最初的要求、改过的文件和最近几轮对话已经带过去。", m.why)
 	}
 	_, err = h.store.AppendMessage(ctx, domain.Message{ChatID: m.thread.ChatID, ThreadID: m.thread.ID, SessionID: m.to.ID,
 		SenderType: "system", SenderID: "hub", Direction: "internal", Content: notice})
@@ -63,19 +64,19 @@ func whyMoved(h *Hub, last *domain.Session, next domain.Session) string {
 	case last == nil:
 		return ""
 	case last.NodeID != next.NodeID:
-		return "换了设备"
+		return say.T("换了设备")
 	case last.Harness != next.Harness:
-		return "执行器从 " + feishuFriendlyHarnessName(string(last.Harness)) + " 换成了 " + feishuFriendlyHarnessName(string(next.Harness))
+		return say.T("执行器从 %s 换成了 %s", feishuFriendlyHarnessName(string(last.Harness)), feishuFriendlyHarnessName(string(next.Harness)))
 	case last.Model != next.Model || last.Effort != next.Effort:
-		return "换了模型或思考强度"
+		return say.T("换了模型或思考强度")
 	case last.PermissionMode != next.PermissionMode:
-		return "换了权限"
+		return say.T("换了权限")
 	case last.CWD != next.CWD:
-		return "换了目录"
+		return say.T("换了目录")
 	case last.Status == domain.SessionOutcomeUnknown && !atRest(h, *last):
-		return "还不能确定上一轮已经停下"
+		return say.T("还不能确定上一轮已经停下")
 	case !atRest(h, *last):
-		return "上一轮还没有结束"
+		return say.T("上一轮还没有结束")
 	}
 	return ""
 }
@@ -94,10 +95,10 @@ func whyOutdated(ctx context.Context, h *Hub, last domain.Session, revision stri
 			return "", false, err
 		}
 		if last.CreatedAt.Before(at) {
-			return "你改过记忆或个人档案，旧会话里可能还留着删掉的内容", true, nil
+			return say.T("你改过记忆或个人档案，旧会话里可能还留着删掉的内容"), true, nil
 		}
 	}
-	return "记忆或个人档案有更新", false, nil
+	return say.T("记忆或个人档案有更新"), false, nil
 }
 
 // noteForgotten is for what the owner removes outside the knowledge base.
@@ -402,7 +403,7 @@ func nameOfDevice(ctx context.Context, h *Hub, id domain.NodeID) string {
 	if node, err := h.store.GetNode(ctx, id); err == nil && node.Name != "" {
 		return node.Name
 	}
-	return "原来的设备"
+	return say.T("原来的设备")
 }
 
 var stepEnds = map[string]string{"ok": "成功", "error": "失败", "failed": "失败", "denied": "没有批准", "interrupted": "被停止"}
@@ -417,6 +418,5 @@ var turnEnds = map[domain.SessionStatus]string{
 }
 
 func limitReason(ctx context.Context, h *Hub, from domain.Session, to domain.Node, harness domain.HarnessKind) string {
-	return fmt.Sprintf(" %s（%s）被限流或额度用完了，改由 %s（%s）接着做", feishuFriendlyHarnessName(string(from.Harness)), nameOfDevice(ctx, h, from.NodeID),
-		feishuFriendlyHarnessName(string(harness)), to.Name)
+	return say.T(" %s（%s）被限流或额度用完了，改由 %s（%s）接着做", feishuFriendlyHarnessName(string(from.Harness)), nameOfDevice(ctx, h, from.NodeID), feishuFriendlyHarnessName(string(harness)), to.Name)
 }

@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/say"
+
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -26,7 +28,7 @@ type AdvanceRequest struct {
 
 func (h *Hub) advanceMission(w http.ResponseWriter, r *http.Request, mid domain.MissionID, action string) {
 	if !h.ownerWorkspace(r) {
-		http.Error(w, "请在本人网页管理持续推进", http.StatusForbidden)
+		http.Error(w, say.T("请在本人网页管理持续推进"), http.StatusForbidden)
 		return
 	}
 	ctx := r.Context()
@@ -39,7 +41,7 @@ func (h *Hub) advanceMission(w http.ResponseWriter, r *http.Request, mid domain.
 			return
 		}
 		h.bus.Publish("mission.updated", map[string]any{"mission_id": mid})
-		writeJSON(w, 200, map[string]any{"mission_id": mid, "message": "已停止自动追加工作。已派发的回合会保留结果。"})
+		writeJSON(w, 200, map[string]any{"mission_id": mid, "message": say.T("已停止自动追加工作。已派发的回合会保留结果。")})
 		return
 	}
 	var req AdvanceRequest
@@ -50,7 +52,7 @@ func (h *Hub) advanceMission(w http.ResponseWriter, r *http.Request, mid domain.
 		strings.TrimSpace(req.RequestID) == "" || len(req.RequestID) > 128 || len(req.Note) > 3000 ||
 		!filepath.IsAbs(req.CWD) || strings.TrimSpace(req.Node) == "" ||
 		(req.Harness != domain.HarnessCC && req.Harness != domain.HarnessCodex) {
-		http.Error(w, "请提供目标版本、请求编号、节点、绝对目录、cc 或 codex 和 1 至 10 个工作步骤", http.StatusBadRequest)
+		http.Error(w, say.T("请提供目标版本、请求编号、设备、绝对目录、cc 或 codex 和 1 至 10 个工作步骤"), http.StatusBadRequest)
 		return
 	}
 	raw, _ := json.Marshal(req)
@@ -68,7 +70,7 @@ func (h *Hub) advanceMission(w http.ResponseWriter, r *http.Request, mid domain.
 	for _, item := range items {
 		if item.RequestID == req.RequestID {
 			if item.Advance == nil || item.RequestHash != hash {
-				http.Error(w, "请求编号已用于另一项操作", http.StatusConflict)
+				http.Error(w, say.T("请求编号已用于另一项操作"), http.StatusConflict)
 				return
 			}
 			reply(item)
@@ -76,7 +78,7 @@ func (h *Hub) advanceMission(w http.ResponseWriter, r *http.Request, mid domain.
 		}
 	}
 	if paused, _ := h.IsBudgetPaused(ctx); paused {
-		http.Error(w, "预算保护已暂停自动派发", http.StatusConflict)
+		http.Error(w, say.T("预算保护已暂停自动派发"), http.StatusConflict)
 		return
 	}
 	node, err := h.nodes.SelectNode(ctx, domain.NodeID(req.Node), req.Harness, nil)
@@ -86,13 +88,13 @@ func (h *Hub) advanceMission(w http.ResponseWriter, r *http.Request, mid domain.
 	}
 	info, err := h.nodes.workdirInfo(ctx, node.ID, req.CWD)
 	if err != nil || info.Dir == "" {
-		http.Error(w, "执行目录不可用", http.StatusConflict)
+		http.Error(w, say.T("执行目录不可用"), http.StatusConflict)
 		return
 	}
 	first := store.MissionMailboxItem{
 		RequestID: req.RequestID, RequestHash: hash,
 		NodeName: string(node.ID), Harness: string(req.Harness), CWD: info.Dir,
-		AuthorID: "owner", Instruction: "核对目标并决定下一步",
+		AuthorID: "owner", Instruction: say.T("核对目标并决定下一步"),
 		Advance: &store.MissionAdvance{Phase: "review", Revision: req.Revision, Remaining: req.Steps, Note: req.Note, State: "queued"},
 	}
 	h.missionMu.Lock()
