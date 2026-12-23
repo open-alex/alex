@@ -18,8 +18,12 @@ import (
 func (h *Hub) observeProject(ctx context.Context, req SendRequest, th domain.Thread, p *protocol.DispatchCommandParams, node domain.NodeID) store.HostedProject {
 	// Chat on the private site and in Feishu stays out of delivery for now. A
 	// goal still closes after its first passing step.
-	local := req.ownerBinding == webOwner && !req.remoteWebOwner
-	if (!local && !req.coordinator) || p.WorktreeMode == "auto" || p.PermissionMode == domain.PermPlan || p.PermissionMode == domain.PermBypass || !h.localProfileAllowed(ctx, th) {
+	mine := req.ownerBinding == webOwner && !req.remoteWebOwner || req.coordinator
+	if !mine && th.MissionID != "" { // wherever it is said, it can change what is being checked
+		c, err := h.store.Control(ctx, th.MissionID)
+		mine = err == nil && workUnderCheck(c) != nil
+	}
+	if !mine || p.WorktreeMode == "auto" || p.PermissionMode == domain.PermPlan || p.PermissionMode == domain.PermBypass || !h.localProfileAllowed(ctx, th) {
 		return store.HostedProject{}
 	}
 	projects, err := h.store.HostedProjects(ctx)
@@ -138,11 +142,11 @@ func (h *Hub) acceptChange(ctx context.Context, th domain.Thread, sess domain.Se
 		return nil
 	}
 	now := h.now()
-	if repair {
+	if repair || workUnderCheck(c) != nil {
 		before := c.Job.Change
 		if before.After == change.Before && before.Base == change.Base && before.Repository == change.Repository && before.Branch == change.Branch && !before.DirtyStart {
 			change.DirtyStart = false
-		} else {
+		} else if repair {
 			change.Conflict = say.T("工作区与上次未通过的快照不同，请先核对改动。")
 		}
 	}

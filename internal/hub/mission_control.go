@@ -550,11 +550,19 @@ func (h *Hub) trackMissionTurn(ctx context.Context, th domain.Thread, sess domai
 	if e != nil || m.Status != domain.MissionActive {
 		return
 	}
-	now := h.now()
-	if c.Revision != m.CurrentRevisionNo || c.Phase == "" || c.Phase == "queued" || c.Phase == "review" {
+	now, revised := h.now(), c.Revision != m.CurrentRevisionNo
+	if revised || c.Phase == "" || c.Phase == "queued" || c.Phase == "review" {
 		c.Since = now
 		c.AskAt = now.Add(stallInterval)
 		c.Asked = false
+	}
+	job := workUnderCheck(c)
+	if job != nil && !revised && c.Node == sess.NodeID {
+		again := *job
+		again.Step = "check" // the device remembers what it has done of it
+		job = &again
+	} else {
+		job = nil
 	}
 	c.Revision = m.CurrentRevisionNo
 	c.Thread = th.ID
@@ -562,11 +570,20 @@ func (h *Hub) trackMissionTurn(ctx context.Context, th domain.Thread, sess domai
 	c.CWD = sess.CWD
 	c.Harness = sess.Harness
 	if c.Phase != "repairing" {
-		c.Command, c.Job, c.Evidence, c.Attempt = "", nil, nil, 0
+		c.Command, c.Job, c.Evidence, c.Attempt = "", job, nil, 0
 		c.Phase = "working"
 		c.Detail = say.T("正在执行当前指令")
 	}
 	_, _ = h.store.ChangeControl(ctx, th.MissionID, store.ControlChange{State: c, Now: now})
+}
+
+// workUnderCheck is what was made for a goal and is not tested and committed
+// yet. A turn that comes in between adds to it, or leaves it as it is.
+func workUnderCheck(c store.MissionControl) *protocol.ProjectJob {
+	if !slices.Contains([]string{"checking", "closing", "working"}, c.Phase) {
+		return nil
+	}
+	return c.Job
 }
 
 func (h *Hub) held(ctx context.Context, mid domain.MissionID) bool {
@@ -621,6 +638,15 @@ func (h *Hub) settleIdleTurn(ctx context.Context, mid domain.MissionID, c store.
 	over := []string{"done", "failed", "interrupted"}
 	if err != nil || !slices.Contains(over, status) || (delivery != "" && !slices.Contains(over, delivery)) {
 		return false
+	}
+	if job := workUnderCheck(c); status == "done" && job != nil {
+		now := h.now()
+		c.Phase, c.CWD, c.Asked, c.Since, c.AskAt = "checking", job.Change.Repository, false, now, now.Add(stallInterval)
+		c.Detail = say.T("正在独立检查候选改动")
+		if _, err = h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Now: now}); err == nil {
+			h.publishControl(mid)
+		}
+		return err == nil
 	}
 	// A settled turn may require review, but that alone must not lock
 	// the FIFO. Explicit holds and the three-failure pause are separate.
