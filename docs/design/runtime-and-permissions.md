@@ -117,6 +117,8 @@
 3. **受控协同通信：`session_send(target_session_id, message)` `[v0.1]`**：
    - 仅同一信任域内可用、且 `hop_count <= 2` 向目标 `Mailbox` 入队（送达时带 `<from_session id="..."/>` 标记）；
    - **`[v0.3]` 外部群会话直接禁用 `session_send`**，不做跨信任域脱敏审批代发。
+4. **本人当面交代 Alex 做的事：`alex_owner_request(action, …)` 与只读的 `alex_mission_status(mission_id?, all?)`**：
+   - 定目标、等条件、接管、建项目、记称呼和偏好都由模型调用这一个工具，Hub 不按词语猜意图。动作清单和权限限制见 [hosting-loop.md](hosting-loop.md) 第四节。
 
 ---
 

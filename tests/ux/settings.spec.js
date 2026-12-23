@@ -178,16 +178,16 @@ for (const width of [390, 1440]) {
   );
 }
 
-test("从聊天询问身份不创建执行器会话，启用本人共用后回答称呼", async ({
+test("从聊天询问身份，助手知道为什么没有档案，启用本人共用后知道称呼", async ({
   page,
 }) => {
   async function ask() {
     await page.goto("/c");
-    await page.locator("main textarea").fill("我是谁？");
+    await page.locator("main textarea").fill("我是谁？[FAKE:NOTE]");
     await button(page, "发送消息").click();
   }
   await ask();
-  await expect(page.getByText(/尚未设置个人档案/).first()).toBeVisible();
+  await expect(page.getByText(/^带来的记录：[^]*尚未设置个人档案/)).toBeVisible();
   await page.goto("/settings");
   await page.getByLabel("我的称呼").fill("小舟");
   await settingsSection(page,"scope","使用范围");
@@ -196,10 +196,13 @@ test("从聊天询问身份不创建执行器会话，启用本人共用后回�
   await expect(page.getByRole("status")).toContainText("已保存");
   await ask();
   await expect(
-    page.getByText(/根据你确认的个人档案，你希望我称呼你为「小舟」/),
+    page.getByText(/^带来的记录：[^]*我的称呼是小舟/),
   ).toBeVisible();
   const result = await page.request.get(
     "/api/v1/threads/" + new URL(page.url()).pathname.split("/").at(-1),
   );
-  expect((await result.json()).session).toBeFalsy();
+  // What is on record is the question, not what the profile says.
+  const { session, messages } = await result.json();
+  expect(session.PrefixHash).toBeTruthy();
+  expect(messages[0].Content).toBe("我是谁？[FAKE:NOTE]");
 });

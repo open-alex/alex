@@ -88,6 +88,10 @@ func answerAsked(ctx context.Context, h *Hub, req SendRequest, th domain.Thread)
 	if th.MissionID == "" || req.remoteWebOwner || len(req.AssetIDs) > 0 {
 		return SendResult{}, false, nil
 	}
+	m, _, err := h.store.GetMission(ctx, th.MissionID)
+	if err != nil || m.Status == domain.MissionCompleted || m.Status == domain.MissionArchived {
+		return SendResult{}, false, err
+	}
 	c, err := h.store.Control(ctx, th.MissionID)
 	if err != nil {
 		return SendResult{}, true, err
@@ -527,7 +531,7 @@ func (c *ownerCall) extendWait(ctx context.Context) (store.OwnerRequest, error) 
 	if err != nil {
 		return none, err
 	}
-	return c.waiting(ctx, receipt, q)
+	return c.waiting(ctx, strings.Replace(receipt, "已登记等待", "已延长等待", 1), q)
 }
 
 func (c *ownerCall) cancelWait(ctx context.Context) (store.OwnerRequest, error) {
@@ -599,6 +603,18 @@ func missionReport(ctx context.Context, h *Hub, th domain.Thread, mid domain.Mis
 		out["ledger"], out["ledger_tok"], out["report"] = ledger, tokens, report
 		return out, nil
 	}
+	// Where the owner handed work over, that work is meant first.
+	covered, err := h.coverageReport(ctx, th.ID)
+	if err != nil {
+		return nil, err
+	}
+	if covered != "" {
+		out["handover"] = covered
+		if !all {
+			out["note"] = "这里只有交接时接下的工作，all=true 看全部"
+			return out, nil
+		}
+	}
 	p, err := h.progress(ctx)
 	if err != nil {
 		return nil, err
@@ -610,13 +626,6 @@ func missionReport(ctx context.Context, h *Hub, th domain.Thread, mid domain.Mis
 	out["list"] = p.rows(40)
 	if state := profileAnalysis(ctx, h); state != "" && err == nil && chat.Channel != "feishu" {
 		out["profile_analysis"] = state
-	}
-	covered, err := h.coverageReport(ctx, th.ID)
-	if err != nil {
-		return nil, err
-	}
-	if covered != "" {
-		out["handover"] = covered
 	}
 	return out, nil
 }

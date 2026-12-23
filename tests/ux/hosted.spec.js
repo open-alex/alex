@@ -13,25 +13,37 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { knownGap } from "./known.js";
 
 // A native CLI-shaped peer deliberately lies about its first result. The
 // outcome must come from the independently executed test, even after restart.
-// Given several steps, it does the first one right and says the rest is open.
+// Given several steps, it sets them as the goal, does the first one right and
+// says the rest is open. Asked how it stands, it only looks.
 const peer = (needOwner, steps) => `#!${process.execPath}
 if(!process.argv.includes("-p")) {console.log('qa');process.exit(0);}
 const fs=require("node:fs"),file=__dirname+"/attempts";
 if(process.env.HOME===__dirname || !process.env.CLAUDE_CONFIG_DIR?.startsWith(process.env.HOME+"/")) throw Error("missing managed Claude HOME");
 const prompt=process.argv.at(-1);
+const tool=(name,args)=>{
+  const alex=JSON.parse(fs.readFileSync(process.argv[process.argv.indexOf("--mcp-config")+1],"utf8")).mcpServers.alex;
+  const input=[["initialize",{}],["tools/call",{name,arguments:args}]].map(([method,params],i)=>JSON.stringify({jsonrpc:"2.0",id:i+1,method,params})+"\\n").join("");
+  const out=require("node:child_process").execFileSync(alex.command,alex.args,{input,encoding:"utf8",env:{...process.env,...alex.env}});
+  return JSON.parse(out.trim().split("\\n").map(JSON.parse).find(m=>m.id===2).result.content[0].text);
+};
+const say=text=>{
+  console.log(JSON.stringify({type:"system",subtype:"init",session_id:"native-qa"}));
+  console.log(JSON.stringify({type:"result",result:text,usage:{input_tokens:8,output_tokens:6}}));
+};
+if(prompt.startsWith("这个事项是完结了吗")) {say(tool("alex_mission_status",{}).report);process.exit(0);}
+if(${steps}) tool("alex_owner_request",{action:"goal",goal:"交付计算库",milestones:${JSON.stringify(milestones)}});
 const repair=prompt.includes("独立检查 go-test 未通过");
 const attempt=fs.existsSync(file)?fs.readFileSync(file,"utf8").trim().split("\\n").length:0;
 const fixed=${steps} || (${needOwner} ? prompt.includes("按上次失败的结果继续修复") : repair);
 fs.appendFileSync(file,JSON.stringify({repair,hasFailure:prompt.includes("calculation mismatch"),cwd:process.cwd()})+"\\n");
 fs.writeFileSync("calc.go","package qa\\nfunc result() int{return "+(fixed?42:1+attempt)+"}\\n");
-console.log(JSON.stringify({type:"system",subtype:"init",session_id:"native-qa"}));
-console.log(JSON.stringify({type:"result",result:"${steps ? firstStep : "声称全部通过"}",usage:{input_tokens:8,output_tokens:6}}));`;
+say("${steps ? firstStep : "声称全部通过"}");`;
 
 const goal = "负责到底：先修复计算结果，再给 README 写安装说明，然后写启动脚本，最后部署到演练机";
+const milestones = ["计算结果正确", "README 有安装说明", "有启动脚本", "已部署到演练机"];
 const firstStep = "计算结果已修好，README 和启动脚本还没写，部署也还没做";
 
 test("托管项目自动挂事项，真实检查识别假成功，返修后提交并回读", async ({
@@ -230,15 +242,13 @@ async function exercise(page, info, { needOwner = false, missingTool = false, st
         .toBe(true);
       expect(git("rev-parse", "HEAD^")).toBe(before);
       await page.goto(base + "/progress");
-      const lane = page.locator("[data-progress-lane]").filter({ hasText: "先修复计算结果" });
+      const lane = page.locator("[data-progress-lane]").filter({ hasText: "交付计算库" });
       await expect(lane).toBeVisible();
       await info.attach("first-step.png", { body: await page.screenshot(), contentType: "image/png" });
-      const shown = await lane.innerText();
-      const status = (await detail()).mission.Status;
-      await knownGap("A5", () => {
-        expect(shown).not.toContain("已核验完结");
-        expect(status).toBe("active");
-      });
+      await expect(lane).not.toContainText("已核验完结");
+      const { mission, revisions } = await detail();
+      expect(mission.Status).toBe("active");
+      expect(revisions[0].Milestones).toEqual(milestones);
       return;
     }
     expect(git("rev-parse", "HEAD")).toBe(before);

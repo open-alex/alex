@@ -1,4 +1,5 @@
 import { test, expect, capture } from "./fixture.js";
+import { asks, looks } from "./tools.js";
 
 const headers = { "X-Alex-Web": "1" };
 async function post(request, baseURL, path, data) {
@@ -34,9 +35,8 @@ for (const width of [1440, 390]) {
         instruction: "核对版本",
       });
       await page.goto("/c");
-      await expect(
-        await ask(page, "帮我 cover 现在所有没完成的任务吧，我要睡觉了"),
-      ).toContainText("2 个未完成事项");
+      await ask(page, asks("帮我 cover 现在所有没完成的任务吧，我要睡觉了", "take_over"));
+      await expect(page.locator("[data-owner-receipt]")).toContainText("2 个未完成事项");
       const card = page.locator("[data-coverage]");
       await expect(card).toContainText("等条件");
       await expect(card).toContainText("核对附件");
@@ -59,7 +59,7 @@ for (const width of [1440, 390]) {
           .locator("main")
           .evaluate((el) => el.scrollWidth - el.clientWidth),
       ).toBeLessThanOrEqual(1);
-      const now = await ask(page, "现在在做什么，哪些做了，哪些还没做");
+      const now = await ask(page, looks("现在在做什么，哪些做了，哪些还没做"));
       await expect(now).toContainText("核对附件");
       await expect(now).not.toContainText("次日新增");
       await expect(card).toHaveCount(0);
@@ -69,9 +69,9 @@ for (const width of [1440, 390]) {
           headers,
         })
       ).json();
-      expect(detail.session).toBeNull();
       expect(detail.messages.map((m) => m.SenderType)).toEqual([
         "user",
+        "system",
         "assistant",
         "user",
         "assistant",
@@ -99,13 +99,15 @@ for (const width of [1440, 390]) {
   );
 }
 
-test("原会话查询修改原因和完成清单，无须唤醒执行器或解除等待", async ({
+test("原会话查询修改原因和完成清单，仍在原来的执行器会话里，不解除等待", async ({
   page,
   request,
   baseURL,
 }) => {
   await page.goto("/c");
-  await expect(await ask(page, "继续帮我把这个项目做好")).toContainText("ack:");
+  const receipt = page.locator("[data-owner-receipt]").last();
+  await ask(page, asks("继续帮我把这个项目做好", "goal", { goal: "把这个项目做好" }));
+  await expect(receipt).toContainText("已接手目标");
   const url = page.url(),
     tid = url.split("/").at(-1);
   const thread = async () =>
@@ -122,14 +124,13 @@ test("原会话查询修改原因和完成清单，无须唤醒执行器或解�
     checked: [0],
   });
   await page.reload();
-  await expect(await ask(page, "等 2 小时后再核对全部结果")).toContainText(
-    "已登记等待",
-  );
-  const why = await ask(page, "上次为什么改、现在卡哪、下一步呢");
+  await ask(page, asks("等 2 小时后再核对全部结果", "wait", { until: "time", seconds: 7200, then: "核对全部结果" }));
+  await expect(receipt).toContainText("已登记等待");
+  const why = await ask(page, looks("上次为什么改、现在卡哪、下一步呢"));
   await expect(why).toContainText("手机端遮挡了提交按钮");
   await expect(why).toContainText("第 2 版");
   await expect(why).toContainText("下次检查");
-  const result = await ask(page, "这个事项是完结了吗");
+  const result = await ask(page, looks("这个事项是完结了吗"));
   await expect(result).toContainText("尚未完结");
   await expect(result).toContainText("手机上能打开 · 已勾选");
   await expect(result).toContainText("桌面上能收起 · 待核对");
@@ -146,8 +147,9 @@ test("等待自动恢复时显示系统回执，用户原话只出现一次", as
 }) => {
   test.setTimeout(40000);
   await page.goto("/c");
-  const input = "等 1 秒后再核对结果";
-  await expect(await ask(page, input)).toContainText("已登记等待");
+  const input = asks("等 1 秒后再核对结果", "wait", { until: "time", seconds: 1, then: "核对结果" });
+  await ask(page, input);
+  await expect(page.locator("[data-owner-receipt]")).toContainText("已登记等待");
   const tid = page.url().split("/").at(-1);
   const read = async () =>
     (await request.get("/api/v1/threads/" + tid, { headers })).json();
@@ -161,14 +163,15 @@ test("等待自动恢复时显示系统回执，用户原话只出现一次", as
     .toBe(2);
   await page.reload();
   const msgs = (await read()).messages;
-  expect(msgs.map((m) => m.SenderType)).toEqual([
+  expect(msgs.map((m) => m.SenderID === "hub-receipt" ? "receipt" : m.SenderType)).toEqual([
     "user",
+    "receipt",
     "assistant",
     "system",
     "assistant",
   ]);
   expect(msgs[0].Content).toBe(input);
-  expect(msgs[2].SenderID).toBe("hub-control");
+  expect(msgs[3].SenderID).toBe("hub-control");
   await expect(page.getByText(/^条件已满足，继续执行/)).toBeVisible();
   await expect(page.locator("[data-user-message]")).toHaveText([input]);
 });
@@ -180,7 +183,7 @@ test("查进度的事项到点接着做只读汇报，不获得托管写权限",
 }) => {
   test.setTimeout(40000);
   await page.goto("/c");
-  const question = "现在在做什么，哪些做了，哪些还没做";
+  const question = looks("现在在做什么，哪些做了，哪些还没做", { all: true });
   await expect(await ask(page, question)).toContainText("正在做");
   const tid = page.url().split("/").at(-1);
   const m = await post(request, baseURL, "missions", {
@@ -188,12 +191,19 @@ test("查进度的事项到点接着做只读汇报，不获得托管写权限",
     goal: question,
     thread_id: tid,
   });
-  const wait = "等 1 秒后再继续";
-  await expect(await ask(page, wait)).toContainText("已登记等待");
+  const wait = asks("等 1 秒后再看一次", "wait", { until: "time", seconds: 1, then: "再看一次进度", answer_only: true });
+  await ask(page, wait);
+  await expect(page.locator("[data-owner-receipt]")).toContainText("到时只查看和回答，不改文件");
   const read = async () =>
     (await request.get("/api/v1/threads/" + tid, { headers })).json();
   await expect
-    .poll(async () => (await read()).session?.Status, { timeout: 25000 })
+    .poll(
+      async () => {
+        const { session, messages } = await read();
+        return messages.some((m) => m.SenderID === "hub-control") && session?.Status;
+      },
+      { timeout: 25000 },
+    )
     .toBe("completed");
   const tr = await read();
   expect(tr.thread.MissionID).toBe(m.mission.ID);
