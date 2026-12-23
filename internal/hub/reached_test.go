@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -15,13 +16,54 @@ import (
 	"github.com/open-alex/alex/internal/store"
 )
 
+// aCheckout is the hosted checkout of a test: what is committed there, and how its
+// files are. Trees are named by a letter.
+type aCheckout struct{ head, committed, now string }
+
+var checkouts sync.Map // by store, so that it outlives a restart
+
+func checkoutOf(h *Hub, now string) *aCheckout {
+	c, _ := checkouts.LoadOrStore(h.store, &aCheckout{"a", now, now})
+	return c.(*aCheckout)
+}
+
+// seenBy is what a device says at the end of a turn, by the rules of the real
+// one: a turn that begins over files that are not committed says so.
+func seenBy(h *Hub, before, after string) protocol.ProjectReport {
+	c := checkoutOf(h, before)
+	c.now = after
+	lies := func(is bool) []string {
+		if is {
+			return []string{"login.go"}
+		}
+		return nil
+	}
+	return protocol.ProjectReport{
+		Change: &protocol.ProjectChange{Repository: hostedRepo, Branch: "main", Base: c.head, Before: before, After: after, DirtyStart: before != c.committed},
+		Files:  &protocol.ProjectFiles{Head: c.head, Branch: "main", Found: lies(before != c.committed), Made: lies(before != after), Left: lies(after != c.committed)},
+	}
+}
+
+// unchanged is what it says of a turn that touched nothing.
+func unchanged(h *Hub, cmd protocol.DispatchCommandParams) protocol.ProjectReport {
+	if cmd.ObserveRepo != hostedRepo {
+		return protocol.ProjectReport{}
+	}
+	now := checkoutOf(h, "b").now
+	return seenBy(h, now, now)
+}
+
 // edited ends a turn that edited the hosted checkout, with its files before and after.
 func edited(t *testing.T, h *Hub, cmd protocol.DispatchCommandParams, before, after string) {
 	t.Helper()
 	if cmd.ObserveRepo != hostedRepo {
 		t.Fatalf("nobody looks at what this turn changes: %q", cmd.ObserveRepo)
 	}
-	finishWith(t, h, cmd, map[string]any{"project_change": protocol.ProjectChange{Repository: hostedRepo, Branch: "main", Base: "a", Before: before, After: after}})
+	if now := checkoutOf(h, before).now; now != before {
+		t.Fatalf("this turn begins with the files as they are at %q, not %q", now, before)
+	}
+	r := seenBy(h, before, after)
+	finishWith(t, h, cmd, map[string]any{"project_change": r.Change, "project_files": r.Files})
 }
 
 // goalReached is a goal of the owner's with one change checked and committed.
@@ -309,13 +351,18 @@ func TestTheOwnerSaysThatAGoalIsDone(t *testing.T) {
 					t.Fatalf("%q: %q", wrong, refused)
 				}
 			}
-			receipt := asks(t, h, cmd, map[string]any{"action": "confirm_done", "generation": told[1]})["receipt"].(string)
+			out := asks(t, h, cmd, map[string]any{"action": "confirm_done", "generation": told[1]})
+			if out["receipt"] != "" || !strings.Contains(fmt.Sprint(out["note"]), "还没有关") || missionStatus(t, h, mid) != domain.MissionActive {
+				t.Fatalf("closed while its turn may still change files: %v", out)
+			}
+			finishReply(t, h, cmd)
+			all := receipts(t, h, tid)
+			receipt := all[len(all)-1]
 			for _, want := range []string{"目标「登录页上线」已算做完", "你说「" + words + "」", committed, "能登录；有文档", "/missions/" + string(mid)} {
 				if !strings.Contains(receipt, want) {
 					t.Fatalf("no %q in %q", want, receipt)
 				}
 			}
-			finishReply(t, h, cmd)
 			h.tickControls(t.Context())
 			lanes, it := placed(t, h, ofMission(mid))
 			if !slices.Equal(lanes, []string{"刚完成"}) || !it.Verified || it.Detail != "你说「"+words+"」，确认做完 · "+committed {
@@ -417,7 +464,9 @@ func TestNothingIsDoneWhileAChangeIsUnderWay(t *testing.T) {
 	refused("正在返修")
 	put("queued")
 	refused("还没开始做")
-	put("checking")
+	put("review")
+	tell(t, h, tid, "重新检查", nil)
+	refused("正在检查")
 	h.recordProjectResult(t.Context(), mid, controlOf(t, h, tid), protocol.ProjectResult{Status: "passed", Summary: "检查通过", Commit: strings.Repeat("a", 40), BinaryHash: strings.Repeat("b", 64)})
 	refused("正在提交")
 	passes(t, h, mid)

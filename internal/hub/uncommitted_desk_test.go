@@ -1,0 +1,508 @@
+package hub
+
+import (
+	"encoding/json"
+	"fmt"
+	"maps"
+	"net/http"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/store"
+)
+
+// files is what lies in a checkout: the content of each file by its name.
+type files map[string]string
+
+// tree names a state of the files, as git does.
+func (f files) tree() string {
+	var b strings.Builder
+	for _, name := range slices.Sorted(maps.Keys(f)) {
+		fmt.Fprintf(&b, "%s=%s\n", name, f[name])
+	}
+	return domain.ComputeHash(b.String())[:40]
+}
+
+func (f files) differs(g files) (out []string) {
+	for name := range f {
+		if f[name] != g[name] {
+			out = append(out, name)
+		}
+	}
+	for name := range g {
+		if _, both := f[name]; !both {
+			out = append(out, name)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// aTurn is what a device knows of a turn: the files before and after it.
+type aTurn struct {
+	cmd           protocol.DispatchCommandParams
+	head          string
+	before, after files
+	over          bool
+}
+
+// site is a device with the hosted checkout. It answers as the real one does (see
+// project_files.go, project_job.go and project_change.go of the device), and a
+// test says what the model, the owner and the check do.
+type site struct {
+	t   *testing.T
+	h   *Hub
+	mac *stopDevice
+
+	mu        sync.Mutex // the device answers whenever it is asked
+	head      string
+	commits   int
+	committed files
+	now       files
+	turns     []*aTurn
+	jobs      map[string]protocol.ProjectResult
+	verdict   string // what checks come to; "" is that they still run
+	slow      bool   // so does a commit
+
+	up      bool
+	unheard []protocol.NodeEventParams // happened while it was away
+	clock   time.Time
+}
+
+func newSite(t *testing.T) *site {
+	t.Helper()
+	h, mac := hostedDesk(t)
+	s := &site{t: t, h: h, mac: mac, head: strings.Repeat("0", 40), jobs: map[string]protocol.ProjectResult{}, up: true, clock: time.Now().Truncate(time.Minute)}
+	s.committed = files{"login.go": "1", "title.go": "1", "notes.md": "1"}
+	s.now = maps.Clone(s.committed)
+	mac.mu.Lock()
+	mac.answer = s.answer
+	mac.mu.Unlock()
+	h.SetClock(s.time)
+	return s
+}
+
+func (s *site) time() time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.clock
+}
+
+func (s *site) commit() string {
+	s.commits++
+	s.head = fmt.Sprintf("%040x", s.commits)
+	return s.head
+}
+
+func (s *site) named() *protocol.ProjectFiles {
+	return &protocol.ProjectFiles{Head: s.head, Branch: "main", Left: s.now.differs(s.committed)}
+}
+
+// report is what it says at the end of a turn.
+func (s *site) report(turn *aTurn, base files) protocol.ProjectReport {
+	r := protocol.ProjectReport{Files: s.named(), Change: &protocol.ProjectChange{Repository: hostedRepo, Branch: "main", Base: turn.head,
+		Before: turn.before.tree(), After: turn.after.tree(), DirtyStart: len(turn.before.differs(base)) > 0}}
+	if turn.head != s.head {
+		r.Change.Conflict = "执行期间分支或提交已变化，请先核对实际产出"
+	}
+	r.Files.Found, r.Files.Made = turn.before.differs(base), turn.before.differs(turn.after)
+	return r
+}
+
+func (s *site) answer(msg protocol.WireMessage) any {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	switch msg.Method {
+	case protocol.MethodProjectProbe:
+		var q protocol.ProjectProbe
+		_ = json.Unmarshal(msg.Params, &q)
+		out := protocol.ProbeResult{ProjectReport: protocol.ProjectReport{Files: s.named()}}
+		if q.Kind == protocol.ProbeChanges {
+			now := s.now.tree()
+			out.Change = &protocol.ProjectChange{Repository: hostedRepo, Branch: "main", Base: s.head, Before: now, After: now}
+			for _, turn := range s.turns {
+				if turn.cmd.SessionID != q.Session || q.Session == "" {
+					continue
+				}
+				after := turn.after
+				if !turn.over {
+					after = s.now
+				}
+				out.Files.Found, out.Files.Made = turn.before.differs(s.committed), turn.before.differs(after)
+			}
+		}
+		return out
+	case protocol.MethodProjectJob:
+		var q protocol.ProjectJob
+		_ = json.Unmarshal(msg.Params, &q)
+		return s.job(q)
+	case protocol.MethodNodeGitUndo:
+		return protocol.NodeGitUndoResult{RestoredRef: "refs/alex/undone"}
+	}
+	return nil
+}
+
+func (s *site) job(q protocol.ProjectJob) protocol.ProjectResult {
+	key := q.ID + ":" + q.Step
+	if q.Step == "stop" {
+		s.jobs[q.ID+":check"] = protocol.ProjectResult{Status: "interrupted", Summary: "独立检查进程已停止"}
+		return s.jobs[q.ID+":check"]
+	}
+	if r, done := s.jobs[key]; done {
+		return r
+	}
+	keep := func(r protocol.ProjectResult) protocol.ProjectResult {
+		s.jobs[key] = r
+		return r
+	}
+	if q.Change.Base != s.head || q.Change.After != s.now.tree() {
+		return keep(protocol.ProjectResult{Status: "moved", Summary: "提交检查前发现工作区已变化，保留现有改动"})
+	}
+	commit := domain.ComputeHash(q.ID)[:40]
+	if q.Step == "integrate" && s.slow {
+		return protocol.ProjectResult{Status: "running"}
+	}
+	if q.Step == "integrate" {
+		s.commits++
+		s.head, s.committed = commit, maps.Clone(s.now)
+		return keep(protocol.ProjectResult{Status: "passed", Summary: "已提交", Commit: commit, BinaryHash: strings.Repeat("b", 64)})
+	}
+	switch s.verdict {
+	case "":
+		return protocol.ProjectResult{Status: "running"}
+	case "passed":
+		return keep(protocol.ProjectResult{Status: "passed", Summary: "检查通过", Commit: commit, BinaryHash: strings.Repeat("b", 64)})
+	}
+	return keep(protocol.ProjectResult{Status: s.verdict, Summary: wentWrong})
+}
+
+// checks says what the check comes to from now on. "committing" is that it passes
+// and the commit still runs.
+func (s *site) checks(verdict string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.slow = verdict == "committing"; s.slow {
+		verdict = "passed"
+	}
+	s.verdict = verdict
+}
+
+// edit changes a file, by whoever does it.
+func (s *site) edit(name, content string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if content == "" {
+		delete(s.now, name)
+	} else {
+		s.now[name] = content
+	}
+}
+
+// commitsItself is the owner committing everything in a terminal.
+func (s *site) commitsItself() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.commit()
+	s.committed = maps.Clone(s.now)
+}
+
+func (s *site) left() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.now.differs(s.committed)
+}
+
+// running is the turn that the model works on, if there is one.
+func (s *site) running() *aTurn {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, turn := range s.turns {
+		if !turn.over {
+			return turn
+		}
+	}
+	return nil
+}
+
+// begin takes up what reached the device since the last look.
+func (s *site) begin() {
+	s.mac.mu.Lock()
+	var all []protocol.DispatchCommandParams
+	for _, m := range s.mac.got {
+		if m.Method != protocol.MethodDispatchCommand {
+			continue
+		}
+		var cmd protocol.DispatchCommandParams
+		_ = json.Unmarshal(m.Params, &cmd)
+		if !slices.ContainsFunc(all, func(c protocol.DispatchCommandParams) bool { return c.CommandID == cmd.CommandID }) {
+			all = append(all, cmd)
+		}
+	}
+	s.mac.mu.Unlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, cmd := range all[len(s.turns):] {
+		s.turns = append(s.turns, &aTurn{cmd: cmd, head: s.head, before: maps.Clone(s.now)})
+	}
+}
+
+func (s *site) active() (out []domain.SessionID) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, turn := range s.turns {
+		if !turn.over {
+			out = append(out, turn.cmd.SessionID)
+		}
+	}
+	return out
+}
+
+// settle lets everything come to rest that goes on by itself, as the clock of
+// Alex would, and has the device take up what it was given.
+func (s *site) settle() {
+	s.t.Helper()
+	ctx := s.t.Context()
+	for last := ""; ; {
+		s.takesUp()
+		s.later(time.Minute)
+		if s.up {
+			beats := s.beats()
+			s.mac.heartbeat(s.active()...)
+			waitForCondition(s.t, 10*time.Second, func() bool { return s.beats() > beats }, "the answer to a heartbeat")
+		}
+		sendWaiting(ctx, s.h)
+		waitForCondition(s.t, 10*time.Second, func() bool { _, busy := s.h.placing.Load(holding{}); return !busy }, "words that waited to go out")
+		s.h.tickControls(ctx)
+		s.h.drainPendingMissions(ctx)
+		s.takesUp()
+		controls, err := s.h.store.Controls(ctx)
+		if err != nil {
+			s.t.Fatal(err)
+		}
+		state := fmt.Sprint(len(s.turns))
+		for _, mid := range slices.Sorted(maps.Keys(controls)) {
+			state += controls[mid].Generation
+		}
+		if state == last {
+			return
+		}
+		last = state
+	}
+}
+
+// takesUp waits until the device has what Alex sent it, and has it begin.
+func (s *site) takesUp() {
+	s.t.Helper()
+	if s.up {
+		live, err := s.h.store.LiveTurns(s.t.Context(), "")
+		if err != nil {
+			s.t.Fatal(err)
+		}
+		for _, d := range live {
+			if d.State == "sent" {
+				waitForCondition(s.t, 10*time.Second, func() bool { return s.reached(d.Item.ID) }, "turn "+d.Item.ID+" to reach the device")
+			}
+		}
+	}
+	s.begin()
+}
+
+func (s *site) beats() int {
+	s.mac.mu.Lock()
+	defer s.mac.mu.Unlock()
+	n := 0
+	for _, m := range s.mac.got {
+		if m.ID == "beat" {
+			n++
+		}
+	}
+	return n
+}
+
+func (s *site) reached(command string) bool {
+	s.mac.mu.Lock()
+	defer s.mac.mu.Unlock()
+	return slices.ContainsFunc(s.mac.got, func(m protocol.WireMessage) bool {
+		return m.Method == protocol.MethodDispatchCommand && strings.Contains(string(m.Params), command)
+	})
+}
+
+// tells sends news of a turn, or keeps it until the device is back.
+func (s *site) tells(cmd protocol.DispatchCommandParams, kind string, payload map[string]any) {
+	s.t.Helper()
+	raw, err := json.Marshal(ending(cmd, payload))
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	s.mac.seq++
+	ev := protocol.NodeEventParams{Seq: s.mac.seq, SessionID: cmd.SessionID, EventType: kind, Payload: raw}
+	if !s.up {
+		s.unheard = append(s.unheard, ev)
+		return
+	}
+	s.arrives(ev)
+}
+
+func (s *site) arrives(ev protocol.NodeEventParams) {
+	s.t.Helper()
+	s.mac.send(protocol.WireMessage{Method: protocol.MethodNodeEvent}, ev)
+	waitForCondition(s.t, 10*time.Second, func() bool {
+		n, err := s.h.store.GetNode(s.t.Context(), s.mac.id)
+		return err == nil && n.LastHubEventSeq >= ev.Seq
+	}, "Hub to take the event")
+}
+
+// ends finishes the turn that runs: "done", "failed", or "killed" by a stop.
+func (s *site) ends(turn *aTurn, how string) {
+	s.t.Helper()
+	s.mu.Lock()
+	turn.over, turn.after = true, maps.Clone(s.now)
+	r := s.report(turn, s.committed)
+	s.mu.Unlock()
+	end := map[string]any{}
+	if turn.cmd.ObserveRepo != "" {
+		end["project_change"], end["project_files"] = r.Change, r.Files
+	}
+	kind := protocol.EventSessionError
+	switch how {
+	case "done":
+		kind = protocol.EventSessionCompleted
+		s.tells(turn.cmd, protocol.EventAssistantMessage, map[string]any{"text": "好了"})
+	case "killed":
+		end["error_class"], end["message"], end["stopped"] = domain.ErrProtocol, "signal: killed", true
+	default:
+		end["error_class"], end["message"] = domain.ErrAPI5xx, "503"
+	}
+	s.tells(turn.cmd, kind, end)
+	s.settle()
+}
+
+func (s *site) drop() {
+	s.t.Helper()
+	s.up = false
+	s.mac.drop()
+}
+
+func (s *site) back() {
+	s.t.Helper()
+	s.mac.connect(s.active()...)
+	s.up = true
+	for _, ev := range s.unheard {
+		s.arrives(ev)
+	}
+	s.unheard = nil
+}
+
+// restart starts Alex again. The device comes back to it, if it is there at all.
+func (s *site) restart() {
+	s.t.Helper()
+	was := s.up
+	if was {
+		s.drop()
+	}
+	s.h = restarted(s.t, s.h)
+	s.h.cfg.PrivateWeb = privateTestHub(s.t).cfg.PrivateWeb
+	s.h.SetClock(s.time)
+	s.mac.serve(s.h)
+	if was {
+		s.back()
+	}
+}
+
+func (s *site) later(d time.Duration) {
+	s.mu.Lock()
+	s.clock = s.clock.Add(d)
+	s.mu.Unlock()
+}
+
+// undo takes back what the last turn did, by the button of the page.
+func (s *site) undo(turn *aTurn) {
+	s.t.Helper()
+	s.mu.Lock()
+	for _, name := range turn.before.differs(turn.after) {
+		if content, was := turn.before[name]; was {
+			s.now[name] = content
+		} else {
+			delete(s.now, name)
+		}
+	}
+	s.mu.Unlock()
+	if w := webCall(s.t, s.h, "POST", "/api/v1/sessions/"+string(turn.cmd.SessionID)+"/undo", map[string]any{"ref": "refs/alex/turn"}, nil); w.Code != 200 {
+		s.t.Fatalf("undo: %d %s", w.Code, w.Body)
+	}
+}
+
+// says is the owner in a conversation. The turn it begins is returned, if one
+// does. What the device is needed for is refused while that is away.
+func (s *site) says(tid domain.ThreadID, text string, more map[string]any) (res SendResult, turn *aTurn) {
+	s.t.Helper()
+	body := map[string]any{"thread_id": tid, "prompt": text}
+	maps.Copy(body, more)
+	w := webCall(s.t, s.h, "POST", "/api/v1/chat/send", body, viaLocal)
+	if away := w.Code == 400 && !s.up && strings.Contains(w.Body.String(), "不在线"); !away && (w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &res) != nil) {
+		s.t.Fatalf("%q: %d %s", text, w.Code, w.Body)
+	}
+	s.settle()
+	return res, s.running()
+}
+
+// goal is the owner giving a goal in some words, and the model starting on it.
+func (s *site) goal(text, goal string) (domain.ThreadID, domain.MissionID, *aTurn) {
+	s.t.Helper()
+	tid := atHome(s.t, s.h, text, nil).ThreadID
+	s.settle()
+	turn := s.running()
+	if turn == nil {
+		s.t.Fatal("the goal reached nobody")
+	}
+	mid := asks(s.t, s.h, turn.cmd, map[string]any{"action": "goal", "goal": goal})["mission_id"].(string)
+	return tid, domain.MissionID(mid), turn
+}
+
+func (s *site) control(mid domain.MissionID) store.MissionControl {
+	s.t.Helper()
+	c, err := s.h.store.Control(s.t.Context(), mid)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return c
+}
+
+// onPage does something on the page of a goal.
+func (s *site) onPage(mid domain.MissionID, what string, body map[string]any) (int, string) {
+	s.t.Helper()
+	w := webCall(s.t, s.h, http.MethodPost, "/api/v1/missions/"+string(mid)+"/"+what, body, nil)
+	return w.Code, strings.TrimSpace(w.Body.String())
+}
+
+func (s *site) confirms(mid domain.MissionID, leave string) (int, string) {
+	s.t.Helper()
+	m, _ := latestGoal(s.t, s.h, mid)
+	return s.onPage(mid, "workspace", map[string]any{"revision": m.CurrentRevisionNo, "action": "complete", "checked": []int{}, "leave": leave})
+}
+
+func (s *site) revises(mid domain.MissionID, goal string) {
+	s.t.Helper()
+	if code, body := s.onPage(mid, "revise", map[string]any{"goal": goal, "reason": "范围变了"}); code != 200 {
+		s.t.Fatalf("revise: %d %s", code, body)
+	}
+}
+
+// replies answers on the page of the goal, or on that of the progress.
+func (s *site) replies(mid domain.MissionID, text string) (int, string) {
+	s.t.Helper()
+	_, it := placed(s.t, s.h, ofMission(mid))
+	return s.onPage(mid, "answer", map[string]any{"generation": it.Generation, "instruction": text})
+}
+
+// shows is where the goal stands on the page.
+func (s *site) shows(mid domain.MissionID) (lane, phase, detail string, it ProgressItem) {
+	s.t.Helper()
+	lanes, it := placed(s.t, s.h, ofMission(mid))
+	return strings.Join(lanes, "+"), it.Phase, it.Detail, it
+}

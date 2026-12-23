@@ -117,6 +117,9 @@ func TestProjectDeliveryReceipts(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, result := range tc.results {
+				if c, err = h.store.Control(ctx, mid); err != nil {
+					t.Fatal(err)
+				}
 				h.recordProjectResult(ctx, mid, c, result)
 				c, err = h.store.Control(ctx, mid)
 				if err != nil {
@@ -206,7 +209,7 @@ func TestAmbiguousReleaseNeedsOwnerReview(t *testing.T) {
 	h, _, _, now := controlPair(t)
 	mid := alexsOwn(t, h)
 	ctx := t.Context()
-	c := store.MissionControl{Revision: 1, Phase: "closing", Job: &protocol.ProjectJob{Step: "release", Check: "regression", Finish: "staging"}}
+	c := store.MissionControl{Revision: 1, Phase: "closing", Uncommitted: &store.Uncommitted{}, Job: &protocol.ProjectJob{Step: "release", Check: "regression", Finish: "staging"}}
 	r := protocol.ProjectResult{Status: "passed", Summary: "已切换", Commit: strings.Repeat("a", 40), BinaryHash: strings.Repeat("b", 64)}
 	for _, step := range []string{"独立检查", "构建", "分支集成"} {
 		recordEvidence(&c, step, r, *now)
@@ -299,6 +302,10 @@ func passes(t *testing.T, h *Hub, mid domain.MissionID) {
 		}
 		if c.Job == nil || c.Asked || c.Phase == "done" {
 			return
+		}
+		if c.Job.Step == "integrate" {
+			at := checkoutOf(h, c.Job.Change.After)
+			at.head, at.committed = strings.Repeat("a", 40), c.Job.Change.After
 		}
 		h.recordProjectResult(t.Context(), mid, c, protocol.ProjectResult{Status: "passed", Summary: "检查通过", Commit: strings.Repeat("a", 40), BinaryHash: strings.Repeat("b", 64)})
 	}

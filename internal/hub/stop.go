@@ -43,11 +43,19 @@ func (h *Hub) InterruptThread(ctx context.Context, tid domain.ThreadID, reason s
 		// Another executor may have taken the turn over since the last look.
 		next := slices.IndexFunc(turns, func(d store.Delivery) bool { return !asked[d.Item.ID] })
 		if next < 0 && !stopped {
-			return say.T("这条对话现在没有在跑的任务。"), nil
+			note := ""
+			if reason != "narrower" { // that is only about the turn
+				note, err = stopCheck(ctx, h, tid)
+			}
+			return cmp.Or(note, say.T("这条对话现在没有在跑的任务。")), err
 		}
 		if next < 0 {
 			h.bus.Publish("thread.updated", map[string]any{"thread_id": tid})
-			return cmp.Or(stopStands(ctx, h, turns), say.T("已停止。")), nil
+			note := cmp.Or(stopStands(ctx, h, turns), say.T("已停止。"))
+			if _, c, err := beingChecked(ctx, h, tid); err == nil && c.Job != nil {
+				note += say.T("之前的改动还在检查，要停的话再停一次。")
+			}
+			return note, nil
 		}
 		asked[turns[next].Item.ID] = true
 		reached, err := stopTurn(ctx, h, turns[next], reason)
@@ -252,6 +260,13 @@ func stopCommand(ctx context.Context, h *Hub, req SendRequest) (res SendResult, 
 	}
 	answer := say.T("现在没有在跑的任务。")
 	if req.ThreadID != "" {
+		if ownWords(ctx, h, req) {
+			note, err := stopCheck(ctx, h, req.ThreadID)
+			if err != nil {
+				return res, true, err
+			}
+			answer = cmp.Or(note, answer)
+		}
 		res, err = h.receipt(ctx, req, "", answer)
 		res.RouteAction = "status_reply"
 		return res, true, err

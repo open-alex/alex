@@ -27,7 +27,6 @@ import (
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/sag2"
 	"github.com/open-alex/alex/internal/say"
-
 	"github.com/open-alex/alex/internal/store"
 	"github.com/open-alex/alex/internal/version"
 	"github.com/open-alex/alex/internal/webui"
@@ -137,6 +136,7 @@ func New(st *store.Store, vault *store.Vault, cfg Config) *Hub {
 	h.gateway.recordTool = h.recordGatewayTool
 	h.feishuLive = newFeishuLiveManager(h)
 	h.nodes = NewNodeHub(st, h.gateway, h.slots, h.processNodeEvent)
+	h.nodes.clock = h.now
 	h.nodes.SetOnNodeChange(func(ctx context.Context, nodeID domain.NodeID, online bool) {
 		if online {
 			h.circuit.ResetNode(nodeID)

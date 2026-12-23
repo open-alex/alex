@@ -299,6 +299,7 @@ func phoneSite(t *testing.T) (*Hub, *mockFeishuOpenAPI, <-chan protocol.Dispatch
 	h, _ := setupFeishuHubWithDispatch(t, mock, false, cmds)
 	t.Cleanup(func() { h.StopFeishu(context.Background()) })
 	h.cfg.HomeDir = t.TempDir()
+	h.nodes.patience = 20 * time.Millisecond // nobody is there to answer
 	h.cfg.PrivateWeb = privateTestHub(t).cfg.PrivateWeb
 	setTestNow(h, time.Date(2026, 12, 22, 1, 0, 0, 0, time.UTC))
 	id, err := h.store.SaveProject(ctx, store.Project{Name: "app", Folders: []store.ProjectFolder{{NodeID: "nod_test", Path: hostedRepo, VCS: "git"}}})
@@ -472,10 +473,17 @@ func finishReply(t *testing.T, h *Hub, cmd protocol.DispatchCommandParams) {
 
 func answers(t *testing.T, h *Hub, cmd protocol.DispatchCommandParams, text string) {
 	t.Helper()
+	end, err := json.Marshal(struct {
+		Command string `json:"command_id"`
+		protocol.ProjectReport
+	}{cmd.CommandID, unchanged(h, cmd)})
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, ev := range []protocol.NodeEventParams{
 		{EventType: protocol.EventSessionStarted, Payload: json.RawMessage(`{"cli_session_ref":"native-` + string(cmd.SessionID) + `"}`)},
 		{EventType: protocol.EventAssistantMessage, Payload: json.RawMessage(`{"text":"` + text + `","command_id":"` + cmd.CommandID + `"}`)},
-		{EventType: protocol.EventSessionCompleted, Payload: json.RawMessage(`{"command_id":"` + cmd.CommandID + `"}`)},
+		{EventType: protocol.EventSessionCompleted, Payload: end},
 	} {
 		ev.SessionID = cmd.SessionID
 		h.handleNodeEvent(t.Context(), ev)

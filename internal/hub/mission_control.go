@@ -18,7 +18,7 @@ import (
 	"github.com/open-alex/alex/internal/store"
 )
 
-const stallInterval = time.Hour
+const stallInterval = store.StallAfter
 const conditionInterval = time.Minute
 
 type waitRequest struct {
@@ -102,7 +102,8 @@ func (h *Hub) registerWait(ctx context.Context, mid domain.MissionID, q waitRequ
 	if c.Phase == "checking" || c.Phase == "closing" || c.Phase == "repairing" {
 		return "", say.Errorf("正在核对本次交付，暂时不能替换为等待条件")
 	}
-	job := workUnderCheck(c)
+	was := c
+	c.Uncommitted, c.Unseen, c.Loose = nil, "", false // that goes on by itself
 	c.SetAside()
 	if q.Thread != "" {
 		th, e := h.store.GetThread(ctx, q.Thread)
@@ -140,8 +141,8 @@ func (h *Hub) registerWait(ctx context.Context, mid domain.MissionID, q waitRequ
 		return "", err
 	}
 	h.publishControl(mid)
-	if job != nil {
-		if err = setApart(ctx, h, m, project.ID, c, *job); err != nil {
+	if was.Uncommitted.Open() {
+		if err = setApart(ctx, h, m, project.ID, was); err != nil {
 			return "", err
 		}
 	}
@@ -320,7 +321,7 @@ func (h *Hub) tickControls(ctx context.Context) {
 	}
 	// A self-upgrade restarts its local node. Never dispatch a second
 	// check in the same tick as the release that would interrupt it.
-	next := firstProjectJobs(all, h.now())
+	next := firstProjectJobs(all)
 	for mid, c := range all {
 		if ctx.Err() != nil {
 			return
@@ -337,16 +338,23 @@ func (h *Hub) tickControls(ctx context.Context) {
 	}
 }
 
-func firstProjectJobs(all map[domain.MissionID]store.MissionControl, now time.Time) map[domain.NodeID]domain.MissionID {
+func firstProjectJobs(all map[domain.MissionID]store.MissionControl) map[domain.NodeID]domain.MissionID {
 	first := make(map[domain.NodeID]domain.MissionID)
-	priority := map[string]int{"release": 3, "integrate": 2, "check": 1}
+	rank := func(id domain.MissionID) (int, string) {
+		j := all[id].Job
+		if j == nil {
+			return 0, string(id) // it is still to be looked at
+		}
+		return map[string]int{"release": 3, "integrate": 2, "check": 1}[j.Step], j.ID
+	}
 	for id, c := range all {
-		if c.Job == nil || controlHeld(c, now) || (c.Phase != "checking" && c.Phase != "closing") {
+		u := c.Uncommitted
+		if !u.Open() || u.Hold != "" || c.Phase != "checking" && c.Phase != "closing" {
 			continue
 		}
-		prior := all[first[c.Node]].Job
-		if prior == nil || priority[c.Job.Step] > priority[prior.Step] || priority[c.Job.Step] == priority[prior.Step] && c.Job.ID < prior.ID {
-			first[c.Node] = id
+		step, job := rank(id)
+		if best, other := rank(first[u.Node]); first[u.Node] == "" || step > best || step == best && job < other {
+			first[u.Node] = id
 		}
 	}
 	return first
@@ -358,10 +366,23 @@ func (h *Hub) tickControl(ctx context.Context, mid domain.MissionID, c store.Mis
 	if h.settleIdleTurn(ctx, mid, c) {
 		return
 	}
+	now, u := h.now(), c.Uncommitted
+	switch {
+	case c.Gone != "":
+		if !checkoutBusy(ctx, h, mid, c.Node, c.CWD) {
+			_ = settleGone(ctx, h, mid, c, nil, c.Gone)
+		}
+		return
+	case c.Unseen != "" || u.Open() && (u.Look || u.Hold == "" && c.Job == nil):
+		if lookAgain(ctx, h, mid, c) {
+			return
+		}
+	case u.Open() && u.Hold != "" && now.Second() < 10 && watchHeld(ctx, h, mid, c):
+		return
+	}
 	if answerKept(ctx, h, c) != "" { // or it would be done with the answer and without it
 		return
 	}
-	now := h.now()
 	if c.WaitID != "" {
 		tr, err := h.store.GetTrigger(ctx, c.WaitID)
 		if err != nil || tr.Kind != "condition" || tr.MissionID != mid || !tr.Enabled || tr.PausedByRestore {
@@ -391,7 +412,7 @@ func (h *Hub) tickControl(ctx context.Context, mid domain.MissionID, c store.Mis
 			}
 		}
 	}
-	if !c.Asked && !c.AskAt.IsZero() && !now.Before(c.AskAt) {
+	if !c.Asked && stalled(h, c) {
 		askOwner(ctx, h, mid, c, "")
 	}
 }
@@ -428,28 +449,12 @@ func controlItem(c store.MissionControl, body string) store.MissionMailboxItem {
 	return it
 }
 
-// The checkout left by a failed check belongs to the original instruction.
-// Retain that one snapshot when the owner resumes its repair. The node and
-// Hub will compare the pre-turn tree again before accepting any new files.
+// resumeState has a goal go on, because the owner says so or because what it
+// waited for has come true. What is not committed stays where it is on record.
 func resumeState(c *store.MissionControl, thread domain.ThreadID, now time.Time, met bool) {
-	job := c.Job
-	repair := !met && c.WaitID == "" && thread != "" && c.Thread == thread &&
-		(c.Phase == "review" || c.Phase == "repairing") && job != nil && job.Step == "check" &&
-		job.Change.Repository == c.CWD && job.Change.After != "" && job.Change.Conflict == "" &&
-		!job.Change.DirtyStart && c.Attempt > 0
-	c.Thread = thread
-	c.Since = now
-	c.AskAt = now.Add(stallInterval)
-	c.Asked = false
-	if repair {
-		c.Attempt = 0
-		c.Phase = "repairing"
-		c.Detail = say.T("已收到你的处理意见，继续核对上次未通过的改动")
-		return
-	}
 	c.SetAside()
-	c.Phase = "queued"
-	c.Detail = say.T("已收到你的处理意见")
+	c.Attempt, c.Thread, c.Since, c.AskAt, c.Asked = 0, thread, now, now.Add(stallInterval), false
+	c.Phase, c.Detail = "queued", say.T("已收到你的处理意见")
 	if met {
 		c.Detail = say.T("条件已满足，继续执行")
 	}
@@ -477,16 +482,24 @@ func (h *Hub) resumeControlled(ctx context.Context, mid domain.MissionID, c stor
 	return nil
 }
 
+// answerControl takes what the owner says on the page of a goal. Where the goal
+// has a conversation of his, that is the same as saying it there.
 func (h *Hub) answerControl(ctx context.Context, mid domain.MissionID, q ownerAnswer, cancel bool) (string, error) {
 	c, err := h.store.Control(ctx, mid)
 	if err != nil {
 		return "", err
 	}
+	q.Instruction = strings.TrimSpace(q.Instruction)
+	number := "answer-" + q.Generation
+	if !cancel && q.Generation != "" && q.Instruction != "" {
+		if told, err := answeredBefore(ctx, h, mid, number, q); told != "" || err != nil {
+			return told, err
+		}
+	}
 	if c.Generation == "" || c.Generation != q.Generation {
 		return "", store.ErrStaleControl
 	}
 	now := h.now()
-	q.Instruction = strings.TrimSpace(q.Instruction)
 	if cancel {
 		if c.WaitID == "" {
 			return "", store.ErrStaleControl
@@ -502,7 +515,7 @@ func (h *Hub) answerControl(ctx context.Context, mid domain.MissionID, q ownerAn
 		return receipt, err
 	}
 	ended := c.Phase == "review" && c.WaitID == "" // nothing runs that an instruction could cut short
-	if !c.Asked && !ended && (c.AskAt.IsZero() || now.Before(c.AskAt)) {
+	if !c.Asked && !ended && !stalled(h, c) {
 		return "", store.ErrStaleControl
 	}
 	if q.WaitSeconds != 0 {
@@ -523,25 +536,63 @@ func (h *Hub) answerControl(ctx context.Context, mid domain.MissionID, q ownerAn
 	if q.Instruction == "" || len(q.Instruction) > 6000 {
 		return "", say.Errorf("请填写处理意见")
 	}
-	if isRecheck(c, q.Instruction) {
-		if !retryableSnapshot(c) {
-			return "", say.Errorf("原工作区需要核对，不能直接重复检查")
-		}
-		c.Since, c.AskAt, c.Asked, c.Rechecks = now, now.Add(stallInterval), false, 0
-		resetCheck(&c)
-		if _, err = h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Now: now}); err != nil {
-			return "", err
-		}
-		h.publishControl(mid)
-		return say.T("已安排重新检查原快照，不重复执行之前的对话。工作区如有变化会停止。"), nil
+	th, err := h.store.GetThread(ctx, c.Thread)
+	if err == nil && th.MissionID == mid && h.localProfileAllowed(ctx, th) {
+		res, err := h.Send(ctx, SendRequest{ThreadID: th.ID, Channel: "web", Prompt: q.Instruction, ExternalMsgID: number, by: speaker{Name: theOwner}, ownerBinding: webOwner})
+		return whereItWent(res), err
 	}
-	if _, busy, _ := underWay(ctx, h, c.Thread); busy && (c.Phase == "working" || c.Phase == "repairing") {
-		return tellRunning(ctx, h, mid, c, q)
+	if isRecheck(c, q.Instruction) {
+		return checkNow(ctx, h, mid, c)
 	}
 	if err = h.resumeControlled(ctx, mid, c, q, false, ""); err != nil {
 		return "", err
 	}
 	return say.T("已把这条指令交给原事项。"), nil
+}
+
+// whereItWent tells the page of a goal what became of an answer.
+func whereItWent(res SendResult) string {
+	switch {
+	case res.Steered:
+		return say.T("已把这句话加进正在做的那一轮。")
+	case res.RouteAction == "receipt":
+		return res.StatusText
+	case res.Held:
+		return say.T("已记下这条指令。%s", res.StatusText)
+	}
+	return say.T("已把这条指令交给原事项。")
+}
+
+// answeredBefore knows an answer that arrives a second time by its number. The
+// same number with other words is not the same answer, and must not get lost.
+func answeredBefore(ctx context.Context, h *Hub, mid domain.MissionID, number string, q ownerAnswer) (string, error) {
+	var said string
+	var tid domain.ThreadID
+	if f, err := h.store.FollowupBy(ctx, "", number); err == nil && f.Status != store.FollowupDropped {
+		said, tid = f.Text, f.ThreadID
+	} else if m, err := h.store.GetMessageByExternalID(ctx, number); err == nil && !m.Recalled {
+		said, tid = m.Content, m.ThreadID
+	} else if items, err := h.store.ListMissionMailbox(ctx, mid); err == nil {
+		for _, it := range items {
+			if it.RequestID == "control-"+q.Generation && it.OwnerEntry != "" {
+				said = it.Instruction
+			}
+		}
+	}
+	if said == "" {
+		return "", nil
+	}
+	if said != q.Instruction {
+		return "", say.Errorf("%w。之前已经答过「%s」，这句没有交出去，要补充请在原对话里说", store.ErrStaleControl, plainLabel(said, 48))
+	}
+	var res SendResult
+	if tid != "" {
+		var err error
+		if res, _, err = saidBefore(ctx, h, &SendRequest{ThreadID: tid, Prompt: said, ExternalMsgID: number, ownerBinding: webOwner}); err != nil {
+			return "", err
+		}
+	}
+	return whereItWent(res), nil
 }
 
 func resumeText(text string) string {
@@ -561,18 +612,10 @@ func (h *Hub) trackMissionTurn(ctx context.Context, th domain.Thread, sess domai
 		return
 	}
 	now, revised := h.now(), c.Revision != m.CurrentRevisionNo
-	if revised || c.Phase == "" || c.Phase == "queued" || c.Phase == "review" {
+	if revised || slices.Contains([]string{"", "queued", "review", "checking", "closing"}, c.Phase) {
 		c.Since = now
 		c.AskAt = now.Add(stallInterval)
 		c.Asked = false
-	}
-	job := workUnderCheck(c)
-	if job != nil && !revised && c.Node == sess.NodeID {
-		again := *job
-		again.Step = "check" // the device remembers what it has done of it
-		job = &again
-	} else {
-		job = nil
 	}
 	c.Revision = m.CurrentRevisionNo
 	c.Thread = th.ID
@@ -582,53 +625,19 @@ func (h *Hub) trackMissionTurn(ctx context.Context, th domain.Thread, sess domai
 	c.Apart = false
 	if c.Phase != "repairing" {
 		c.SetAside()
-		c.Job = job
 		c.Phase = "working"
 		c.Detail = say.T("正在执行当前指令")
 	}
 	_, _ = h.store.ChangeControl(ctx, th.MissionID, store.ControlChange{State: c, Now: now})
 }
 
-// workUnderCheck is what was made for a goal and is not tested and committed
-// yet. A turn that comes in between adds to it, or leaves it as it is.
-func workUnderCheck(c store.MissionControl) *protocol.ProjectJob {
-	if !slices.Contains([]string{"checking", "closing", "working"}, c.Phase) {
-		return nil
-	}
-	return c.Job
-}
-
 func (h *Hub) held(ctx context.Context, mid domain.MissionID) bool {
 	c, err := h.store.Control(ctx, mid)
-	return err != nil || controlHeld(c, h.now())
+	return err != nil || controlHeld(h, c)
 }
 
-func controlHeld(c store.MissionControl, now time.Time) bool {
-	return c.WaitID != "" || c.Asked || (!c.AskAt.IsZero() && !now.Before(c.AskAt))
-}
-
-// tellRunning says an instruction in the conversation the mission is working in,
-// as if the owner had typed it there.
-func tellRunning(ctx context.Context, h *Hub, mid domain.MissionID, c store.MissionControl, q ownerAnswer) (string, error) {
-	th, err := h.store.GetThread(ctx, c.Thread)
-	if err != nil || th.MissionID != mid || !h.localProfileAllowed(ctx, th) {
-		return "", say.Errorf("原对话目前无法接收干预")
-	}
-	was, now := c, h.now()
-	hearsOwner(&c, now)
-	if c, err = h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Now: now}); err != nil {
-		return "", err
-	}
-	res, err := h.Send(ctx, SendRequest{ThreadID: th.ID, Channel: "web", Prompt: q.Instruction, by: speaker{Name: theOwner}, ownerBinding: webOwner})
-	if err != nil {
-		c.Asked, c.Detail = true, was.Detail
-		_, _ = h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Now: now})
-	}
-	h.publishControl(mid)
-	if err != nil || res.Steered {
-		return say.T("已将这条指令发往正在执行的原会话。"), err
-	}
-	return say.T("已记下这条指令。%s", res.StatusText), nil
+func controlHeld(h *Hub, c store.MissionControl) bool {
+	return c.WaitID != "" || c.Asked || stalled(h, c)
 }
 
 // Turn completion and goal acceptance are different receipts. Stop the
@@ -650,21 +659,17 @@ func (h *Hub) settleIdleTurn(ctx context.Context, mid domain.MissionID, c store.
 	if err != nil || !slices.Contains(over, status) || (delivery != "" && !slices.Contains(over, delivery)) {
 		return false
 	}
-	if job := workUnderCheck(c); status == "done" && job != nil {
-		now := h.now()
-		c.Phase, c.CWD, c.Asked, c.Since, c.AskAt = "checking", job.Change.Repository, false, now, now.Add(stallInterval)
-		c.Detail = say.T("正在独立检查候选改动")
-		if _, err = h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Now: now}); err == nil {
-			h.publishControl(mid)
+	op, repair := store.ControlChange{Now: h.now()}, c.Phase == "repairing"
+	if c.Rest(op.Now, op.Now.Add(stallInterval)) { // nothing was changed since
+		if u := c.Uncommitted; repair && u.Open() && u.Hold != "" { // he was not told yet that it had to be repaired
+			m, _, e := h.store.GetMission(ctx, mid)
+			if e != nil {
+				return false
+			}
+			op.Tell, op.Also = heldText(c, m), u.Threads
 		}
-		return err == nil
-	}
-	if c.Return() { // nothing was changed since
-		c.Loose = c.Loose || status != "done" || delivery == "failed"
-		if _, err = h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Now: h.now()}); err == nil {
-			h.publishControl(mid)
-		}
-		return err == nil
+		op.State = c
+		return tellResult(ctx, h, mid, op) == nil
 	}
 	// A settled turn may require review, but that alone must not lock
 	// the FIFO. Explicit holds and the three-failure pause are separate.

@@ -38,20 +38,18 @@ func tellResult(ctx context.Context, h *Hub, mid domain.MissionID, op store.Cont
 		return err
 	}
 	h.publishControl(mid)
-	if op.Tell != "" {
-		followUpInFeishu(ctx, h, c.Thread, "check-"+c.Generation, op.Tell)
+	for _, tid := range op.Listeners() {
+		followUpInFeishu(ctx, h, tid, "check-"+c.Generation+after(tid, c.Thread), op.Tell)
 	}
 	return nil
 }
 
-// notCommitted says in a conversation why a change that was made there is not
-// committed.
-func notCommitted(c store.MissionControl, m domain.Mission) string {
-	text := say.T("%s 想接着做，在这里说一声。", c.Detail)
-	if c.Apart {
-		text = "「" + plainLabel(m.Title, 48) + "」" + text
+// after tells apart what the same news is called in another conversation.
+func after(tid, own domain.ThreadID) string {
+	if tid == own {
+		return ""
 	}
-	return text
+	return "-" + string(tid)
 }
 
 // goalState tells the model that a goal only waits for its owner's word, and what
@@ -62,8 +60,21 @@ func goalState(ctx context.Context, h *Hub, mid domain.MissionID) string {
 		return ""
 	}
 	c, err := h.store.Control(ctx, mid)
-	if err != nil || c.Revision != m.CurrentRevisionNo || c.WaitID != "" {
+	if err != nil || c.Revision != m.CurrentRevisionNo {
 		return ""
+	}
+	goal := "[事项状态] 目标「" + plainLabel(revs[len(revs)-1].Goal, 160) + "」"
+	const rest = "提问、催进度和新要求都不算。"
+	if c.WaitID != "" {
+		return ""
+	}
+	if u := c.Uncommitted; u.Open() {
+		if u.Hold == "" {
+			return ""
+		}
+		return goal + "有改动还没有提交，文件都在工作区里：" + store.Names(u.Files) + "。" + u.Why +
+			"本人要你继续时，在这些文件上接着做，改完这一轮就会检查提交。只有这句话就是要把现有的改动直接查完提交，才用 " + ownerRequestTool + " 的 check。" +
+			"只有这句话就是在说目标做完了，才用 confirm_done，generation 填 " + c.Mark() + "。" + rest
 	}
 	generation := c.Generation
 	if r := c.Reached; r != nil {
@@ -74,48 +85,105 @@ func goalState(ctx context.Context, h *Hub, mid domain.MissionID) string {
 		return ""
 	}
 	commit := c.Evidence[len(c.Evidence)-1].Commit
-	return "[事项状态] 目标「" + plainLabel(revs[len(revs)-1].Goal, 160) + "」" + reached(ctx, h, c) + "，提交号 " + commit[:min(12, len(commit))] +
-		"。它在等本人确认是否做完，你不能替他决定。只有这句话就是在说它做完了，才用 " + ownerRequestTool + " 的 confirm_done，generation 填 " + generation + "。提问、催进度和新要求都不算。"
+	return goal + reached(ctx, h, c) + "，提交号 " + commit[:min(12, len(commit))] +
+		"。它在等本人确认是否做完，你不能替他决定。只有这句话就是在说它做完了，才用 " + ownerRequestTool + " 的 confirm_done，generation 填 " + generation + "。" + rest
+}
+
+// check has the files of this conversation checked and committed as they are.
+func (c *ownerCall) check(ctx context.Context) (store.OwnerRequest, error) {
+	mid, control, err := heldIn(ctx, c.h, c.th.ID)
+	if err != nil {
+		return store.OwnerRequest{}, err
+	}
+	receipt, err := checkNow(ctx, c.h, mid, control)
+	return store.OwnerRequest{Mission: mid, Receipt: receipt}, err
 }
 
 // confirmDone closes the goal of this conversation because the owner says it is
 // done. That is the model's reading of one sentence, so the sentence goes on
-// record with it.
+// record with it. The turn that he said it to may still change files. So the goal
+// is closed when that is over, and only if nothing more has to be checked.
 func (c *ownerCall) confirmDone(ctx context.Context) (store.OwnerRequest, error) {
 	var none store.OwnerRequest
 	mid := c.th.MissionID
 	if mid == "" {
 		return none, say.Errorf("这条对话里没有进行中的目标，不用确认")
 	}
-	m, revs, err := c.h.store.GetMission(ctx, mid)
+	control, err := c.h.store.Control(ctx, mid)
 	if err != nil {
 		return none, err
 	}
-	named := revs[len(revs)-1].Milestones
-	all := make([]int, len(named))
-	for i := range all {
-		all[i] = i
-	}
-	c.h.missionMu.Lock()
-	err = c.h.store.ChangeMission(ctx, mid, store.MissionChange{Action: "complete", Checked: &all, Revision: m.CurrentRevisionNo,
-		Word: &store.Word{Message: c.turn.Message, Thread: c.th.ID, Command: c.turn.Command, Generation: c.q.Generation}})
-	c.h.missionMu.Unlock()
-	if errors.Is(err, store.ErrStaleControl) {
+	word := store.Word{Message: c.turn.Message, Thread: c.th.ID, Command: c.turn.Command, Generation: c.q.Generation, Leave: true, Only: true}
+	if err = complete(ctx, c.h, mid, word); errors.Is(err, store.ErrStaleControl) {
 		return none, say.Errorf("generation 对不上，这个目标可能有了新进展。先用 alex_mission_status 核对现在做到哪一步，本人的话仍是这个意思再确认")
 	}
 	if err != nil {
 		return none, err
 	}
-	if m, _, err = c.h.store.GetMission(ctx, mid); err != nil {
-		return none, err
+	out, left := store.OwnerRequest{Mission: mid}, control.Leftover()
+	if left != "" && (control.Told == "" || control.Told == c.turn.Message) {
+		control.Told = c.turn.Message
+		out.Receipt = say.T("目标还没有关。%s。算做完以后它们留在设备上不动，不会检查也不会提交。确定要这样，再说一次。", left)
+		if control.Uncommitted.Open() {
+			out.Receipt = say.T("目标还没有关。%s。算做完以后它们留在设备上不动，不会检查也不会提交。确定要这样，再说一次；要检查提交，回「%s」。", left, say.T(recheckWord(control)))
+		}
+	} else {
+		control.Word = c.turn.Message
 	}
-	f, err := c.h.deliveryFacts(ctx, m)
+	_, err = c.h.store.ChangeControl(ctx, mid, store.ControlChange{State: control, Now: c.h.now()})
+	return out, err
+}
+
+func complete(ctx context.Context, h *Hub, mid domain.MissionID, word store.Word) error {
+	m, revs, err := h.store.GetMission(ctx, mid)
 	if err != nil {
-		return none, err
+		return err
 	}
-	receipt := say.T("目标「%s」已算做完。%s。不对的话，在%s重新打开。", plainLabel(m.Title, 48), f.completionDetail(), missionLink(mid))
-	if len(named) > 0 {
-		receipt += say.T("完成标准也都算达到：%s。", inFull(strings.Join(named, say.T("；"))))
+	all := make([]int, len(revs[len(revs)-1].Milestones))
+	for i := range all {
+		all[i] = i
 	}
-	return store.OwnerRequest{Mission: mid, Receipt: receipt}, nil
+	h.missionMu.Lock()
+	defer h.missionMu.Unlock()
+	return h.store.ChangeMission(ctx, mid, store.MissionChange{Action: "complete", Checked: &all, Revision: m.CurrentRevisionNo, Word: &word})
+}
+
+// closeOnWord closes the goal that the owner called done in the turn that is over
+// now. If that turn changed something, the record has dropped his word already,
+// and he is asked again once it is checked.
+func closeOnWord(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session, command, outcome string) error {
+	goal, err := openGoal(ctx, h, th.MissionID)
+	if err != nil || goal.ID == "" {
+		return err
+	}
+	c, err := h.store.Control(ctx, goal.ID)
+	if err != nil || c.Word == "" {
+		return err
+	}
+	out := store.OwnerRequest{Mission: goal.ID}
+	why := say.Errorf("这一轮没有做完")
+	if outcome == "done" {
+		why = complete(ctx, h, goal.ID, store.Word{Message: c.Word, Thread: th.ID, Command: command, Generation: c.Generation, Leave: c.Told != ""})
+	}
+	if why != nil {
+		c.Word = ""
+		if _, err = h.store.ChangeControl(ctx, goal.ID, store.ControlChange{State: c, Now: h.now()}); err != nil {
+			return err
+		}
+		out.Receipt = say.T("目标「%s」还没有关：%s。要关的话再说一次。", plainLabel(goal.Title, 48), why)
+		return tellOwner(ctx, h, sess, th, out)
+	}
+	m, revs, err := h.store.GetMission(ctx, goal.ID)
+	if err != nil {
+		return err
+	}
+	f, err := h.deliveryFacts(ctx, m)
+	if err != nil {
+		return err
+	}
+	out.Receipt = say.T("目标「%s」已算做完。%s。不对的话，在%s重新打开。", plainLabel(m.Title, 48), f.completionDetail(), missionLink(m.ID))
+	if named := revs[len(revs)-1].Milestones; len(named) > 0 {
+		out.Receipt += say.T("完成标准也都算达到：%s。", inFull(strings.Join(named, say.T("；"))))
+	}
+	return tellOwner(ctx, h, sess, th, out)
 }

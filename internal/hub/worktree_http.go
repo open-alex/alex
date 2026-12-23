@@ -393,6 +393,7 @@ func (h *Hub) HandleSessionUndo(w http.ResponseWriter, r *http.Request, sessionI
 				})
 				return
 			}
+			lookAfterUndo(r.Context(), h, sess.NodeID, targetDir)
 			writeJSON(w, http.StatusOK, map[string]any{
 				"restored_ref": res.RestoredRef,
 				"turn_index":   res.TurnIndex,
@@ -418,6 +419,7 @@ func (h *Hub) HandleSessionUndo(w http.ResponseWriter, r *http.Request, sessionI
 		writeJSON(w, status, map[string]any{"error": err.Error()})
 		return
 	}
+	lookAfterUndo(r.Context(), h, sess.NodeID, targetDir)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"restored_ref": rpcRes.RestoredRef,
 		"turn_index":   rpcRes.TurnIndex,

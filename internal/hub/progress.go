@@ -40,6 +40,11 @@ type ProgressItem struct {
 	Revision int      `json:"revision,omitempty"`
 	Criteria []string `json:"criteria,omitempty"`
 	Holds    []string `json:"holds,omitempty"` // what waits for this one to be done
+
+	// What it changed and has not committed, and what the owner can do about it.
+	Files    []string `json:"files,omitempty"`
+	Recheck  string   `json:"recheck,omitempty"`  // the answer that has them checked as they are
+	Checking bool     `json:"checking,omitempty"` // that is going on, and can be stopped
 }
 type Progress struct {
 	Conditions  []WaitInfo     `json:"conditions"`
@@ -157,6 +162,7 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 			continue
 		}
 		c, tracked := controls[m.ID]
+		tracked = tracked && c.Phase != ""
 		if c.Revision != m.CurrentRevisionNo {
 			c = store.MissionControl{}
 			tracked = false
@@ -169,9 +175,10 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 		if !c.Since.IsZero() {
 			r.Since = c.Since
 		}
-		if !c.AskAt.IsZero() {
-			r.AskAt = &c.AskAt
+		if at := askAt(h, c); !at.IsZero() {
+			r.AskAt = &at
 		}
+		showUncommitted(ctx, h, c, &r)
 		if c.WaitID != "" {
 			if condition, ok := waitByID[c.WaitID]; ok {
 				r.WaitID = c.WaitID
@@ -225,7 +232,7 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 			last, stuck = neverSent(ctx, h, *it), true
 		}
 		active := running[m.ID].ID != ""
-		calledOff := c.Asked && c.Phase == "review" && c.Job == nil && c.WaitID == "" && box.Queued == nil
+		calledOff := c.Asked && c.Phase == "review" && c.Job == nil && c.WaitID == "" && box.Queued == nil && !c.Uncommitted.Open()
 		if calledOff && active {
 			r.Detail = ""
 		}
@@ -254,30 +261,42 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 			r.Phase, r.Generation, r.AskAt = "offline", "", nil
 			r.Detail = say.T("已收到你的答复。%s，等它回来就做", kept)
 			p.Doing = append(p.Doing, r)
-		case stuck && last.waits && !active && m.Status == domain.MissionActive:
+		case m.Status == MissionPausedStatus && !active:
+			r.Phase = "paused"
+			r.Detail = say.T("连续 %d 次没做完，已自动暂停。", MissionMaxConsecutiveFailures)
+			if why := lastFailure(last, box.Latest); why != "" {
+				r.Detail += say.T("最后一次：%s。", why)
+			}
+			if left := c.Leftover(); left != "" {
+				r.Detail += left + say.T("。")
+			}
+			r.Detail += say.T("想接着做，在原对话里说一声。")
+			p.Owner = append(p.Owner, r)
+		case stuck && last.waits && !active:
 			r.Thread, r.Phase, r.Detail, r.Since, r.Message = last.Thread, last.Phase, last.Detail, last.Since, last.Message
+			if left := c.Leftover(); left != "" && c.Uncommitted.Open() && c.Uncommitted.Hold == "" {
+				r.Detail += say.T(" · 之前的改动照常检查和提交")
+			} else if left != "" {
+				r.Detail += say.T(" · %s", left)
+			}
 			p.Owner = append(p.Owner, r)
 		case awaitsWord(ctx, h, m, c):
 			p.Owner = append(p.Owner, askWhetherDone(ctx, h, m, r, reached(ctx, h, c)))
 		case calledOff && !active: // there was a wait, and the owner no longer wants it
 			r.Phase = "idle"
 			p.Idle = append(p.Idle, r)
-		case c.Asked && !calledOff || (!c.AskAt.IsZero() && !now.Before(c.AskAt)):
+		case c.Asked && !calledOff || stalled(h, c):
 			if c.Phase != "review" {
 				r.Detail = say.T("没有新进展 · %s", r.Detail)
 			}
 			p.Owner = append(p.Owner, r)
 		case c.WaitID != "":
 			p.Waiting = append(p.Waiting, r)
-		case m.Status == MissionPausedStatus:
-			r.Phase = "paused"
-			r.Detail = say.T("已暂停，等待你的决定")
-			p.Owner = append(p.Owner, r)
 		case current != nil && current.Advance != nil && (current.Advance.State == "blocked" || current.Advance.State == "ready" || current.Advance.State == "paused"):
 			r.Detail = current.Advance.Summary
 			r.Phase = "review"
 			p.Owner = append(p.Owner, r)
-		case active || box.Queued != nil || box.Running != nil || tracked && (c.Phase == "checking" || c.Phase == "repairing" || c.Phase == "closing" || c.Phase == "queued" || c.Phase == "working" && c.Job != nil):
+		case active || box.Queued != nil || box.Running != nil || tracked && (c.Phase == "checking" || c.Phase == "repairing" || c.Phase == "closing" || c.Phase == "queued" || c.Phase == "working" && c.Uncommitted.Open()):
 			if r.Detail == "" {
 				r.Detail = say.T("正在推进")
 			}
@@ -385,6 +404,42 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 	return p, nil
 }
 
+// lastFailure is why a goal failed the last time before it was paused.
+func lastFailure(turn failedTurn, step *store.MissionMailboxItem) string {
+	why := turn.why
+	if why == "" && step != nil {
+		why = store.RedactAndBoundPreview(step.Error, 200)
+	}
+	return strings.TrimRight(why, "。. ")
+}
+
+// showUncommitted lists what a goal changed and has not committed. While its
+// device is away its check waits, and so does the clock.
+func showUncommitted(ctx context.Context, h *Hub, c store.MissionControl, r *ProgressItem) {
+	u := c.Uncommitted
+	if !u.Open() {
+		return
+	}
+	r.Files = u.Files
+	if u.Hold != "" {
+		r.Recheck = say.T(recheckWord(c))
+		return
+	}
+	if c.Phase != "checking" && c.Phase != "closing" || c.Asked {
+		return
+	}
+	r.Checking = c.Phase == "checking"
+	since, there := h.nodes.since(u.Node)
+	name := nameOfDevice(ctx, h, u.Node)
+	switch {
+	case !there:
+		r.Phase, r.AskAt = "offline", nil
+		r.Detail = say.T("%s 不在线，等它回来接着检查，这段时间不计时", name)
+	case r.AskAt != nil && r.AskAt.After(c.AskAt):
+		r.Detail += say.T(" · %s 在 %s 回来，从那时起重新计时", name, since.Local().Format("15:04"))
+	}
+}
+
 func settledAt(it store.MissionMailboxItem) time.Time {
 	if it.ProcessedAt != nil {
 		return *it.ProcessedAt
@@ -417,7 +472,7 @@ func onlyReplied(ctx context.Context, h *Hub, tid domain.ThreadID, step *store.M
 // awaitsWord tells whether everything that can be checked of a goal has been,
 // so that only its owner's word is missing.
 func awaitsWord(ctx context.Context, h *Hub, m domain.Mission, c store.MissionControl) bool {
-	if !c.Asked || c.Phase != "review" || !c.VerifiedJob() {
+	if !c.Asked || c.Phase != "review" || c.Uncommitted.Open() || !c.VerifiedJob() {
 		return false
 	}
 	f, err := h.deliveryFacts(ctx, m)

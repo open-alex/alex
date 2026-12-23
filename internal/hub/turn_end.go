@@ -28,7 +28,10 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 		return err
 	}
 	if settled {
-		return nil
+		if goal, err := openGoal(ctx, h, th.MissionID); err != nil || goal.ID != "" { // or the device was asked about it since
+			return err
+		}
+		return noteChange(ctx, h, th, sess, commandID(meta.ID, meta.Command), "interrupted", ev.Payload)
 	}
 	st := domain.SessionCompleted
 	thStatus := "completed"
@@ -141,10 +144,12 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 			return err
 		}
 	}
-	if outcome == "done" {
-		if err := h.acceptChange(ctx, th, sess, meta.Command, ev.Payload); err != nil && !errors.Is(err, store.ErrStaleControl) {
-			return err
-		}
+	command, how := commandID(meta.ID, meta.Command), outcome
+	if takenOver {
+		how = "handed on"
+	}
+	if err := noteChange(ctx, h, th, sess, command, how, ev.Payload); err != nil {
+		return err
 	}
 	if err := h.finishDelivery(ctx, sess.ID, commandID(meta.ID, meta.Command), outcome); err != nil {
 		return err
@@ -152,6 +157,9 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 	if th.MissionID != "" {
 		if c, err := h.store.Control(ctx, th.MissionID); err == nil && c.Thread == th.ID {
 			h.settleIdleTurn(ctx, th.MissionID, c)
+		}
+		if err := closeOnWord(ctx, h, th, sess, command, outcome); err != nil {
+			return err
 		}
 	}
 	words := missionErrMsg

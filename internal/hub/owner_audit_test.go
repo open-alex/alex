@@ -19,6 +19,9 @@ func TestDeliveryChecklistUsesFullPolicy(t *testing.T) {
 	mid := alexsOwn(t, h)
 	ctx := t.Context()
 	c, err := h.store.ChangeControl(ctx, mid, store.ControlChange{State: store.MissionControl{Revision: 1, Phase: "checking", Job: &protocol.ProjectJob{ID: "job", Step: "check", Finish: "staging", Check: "regression"}}, Now: *now})
+	if err == nil {
+		c, err = h.store.Control(ctx, mid)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,6 +85,9 @@ func TestMissionDetailCarriesDeliveryVerdict(t *testing.T) {
 		t.Fatalf("completed status taken as delivery: %+v", d)
 	}
 	c, err := h.store.ChangeControl(ctx, mid, store.ControlChange{State: store.MissionControl{Revision: 1, Phase: "checking", Job: &protocol.ProjectJob{ID: "job", Step: "check", Finish: "staging", Check: "regression"}}, Now: *now})
+	if err == nil {
+		c, err = h.store.Control(ctx, mid)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,6 +128,9 @@ func TestDeliveryVerdictFollowsTaskUpdates(t *testing.T) {
 		Revision: 1, Phase: "checking",
 		Job: &protocol.ProjectJob{ID: "job", Step: "check", Check: "go-test", Finish: "verify"},
 	}})
+	if err == nil {
+		c, err = h.store.Control(ctx, mid)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,6 +174,9 @@ func TestDeliveryRequiresCurrentDistinctChecks(t *testing.T) {
 		Revision: 2, Phase: "checking",
 		Job: &protocol.ProjectJob{ID: "job", Step: "check", Check: "go-test", Finish: "verify"},
 	}})
+	if err == nil {
+		c, err = h.store.Control(ctx, mid)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -350,40 +362,31 @@ func TestClaimSurvivesDisconnectedCaller(t *testing.T) {
 		t.Fatalf("claim stranded %+v %v", items, e)
 	}
 }
-func TestRepairStateCannotAdoptForeignChanges(t *testing.T) {
+
+// The owner's word starts the count of tries and the clock anew. What was changed
+// stays on record with whatever held it, wherever he says it.
+func TestTheOwnersWordKeepsWhatIsNotCommitted(t *testing.T) {
 	now := time.Now()
-	initial := store.MissionControl{Thread: "one", CWD: "/work/repo", Attempt: 2, Phase: "review", Asked: true, Job: &protocol.ProjectJob{Step: "check", Change: protocol.ProjectChange{Repository: "/work/repo", After: "verified"}}}
-	for _, which := range []string{"same", "other", "dirty", "conflict", "integrated"} {
-		state := initial
-		job := *initial.Job
-		state.Job = &job
-		thread := state.Thread
-		switch which {
-		case "other":
-			thread = "other"
-		case "dirty":
-			state.Job.Change.DirtyStart = true
-		case "conflict":
-			state.Job.Change.Conflict = "核对工作区"
-		case "integrated":
-			state.Job.Step = "release"
-		}
-		resumeState(&state, thread, now, false)
-		if (state.Job != nil) != (which == "same") || state.Asked || state.Attempt != 0 || !state.AskAt.Equal(now.Add(time.Hour)) {
-			t.Fatalf("%s: %+v", which, state)
+	for _, thread := range []domain.ThreadID{"one", "other"} {
+		for _, hold := range []store.Hold{store.HoldHalf, store.HoldFailed, store.HoldBlocked, store.HoldAsk, store.HoldFree, store.HoldRevised, store.HoldStopped} {
+			u := store.Uncommitted{Node: "nod", Files: []string{"a.go"}, Hold: hold, Why: "原因", Threads: []domain.ThreadID{"one"}}
+			state := store.MissionControl{Thread: "one", Attempt: 2, Phase: "review", Asked: true, Uncommitted: &u, Job: &protocol.ProjectJob{Step: "check"}, Evidence: []store.CheckResult{{Step: "独立检查"}}}
+			resumeState(&state, thread, now, false)
+			if state.Uncommitted.Hold != hold || state.Job == nil || len(state.Evidence) != 1 || state.Asked || state.Attempt != 0 || state.Thread != thread || !state.AskAt.Equal(now.Add(time.Hour)) {
+				t.Fatalf("%s: %+v", hold, state)
+			}
 		}
 	}
 }
 
 func TestOnlyOneJobPerNodeDuringSelfUpgrade(t *testing.T) {
-	now := time.Now()
 	all := map[domain.MissionID]store.MissionControl{}
 	add := func(mid domain.MissionID, node domain.NodeID, step, id string) {
 		p := "checking"
 		if step != "check" {
 			p = "closing"
 		}
-		all[mid] = store.MissionControl{Phase: p, Node: node, Job: &protocol.ProjectJob{ID: id, Step: step}}
+		all[mid] = store.MissionControl{Phase: p, Node: node, Job: &protocol.ProjectJob{ID: id, Step: step}, Uncommitted: &store.Uncommitted{Node: node}}
 	}
 	add("early", "a", "check", "job_a")
 	add("late", "a", "check", "job_b")
@@ -392,7 +395,7 @@ func TestOnlyOneJobPerNodeDuringSelfUpgrade(t *testing.T) {
 	add("other", "b", "check", "job_c")
 	for _, want := range []domain.MissionID{"release", "integrate", "early", "late"} {
 		for i := 0; i < 24; i++ {
-			got := firstProjectJobs(all, now)
+			got := firstProjectJobs(all)
 			if len(got) != 2 || got["a"] != want || got["b"] != "other" {
 				t.Fatalf("wanted %s, got %+v", want, got)
 			}
@@ -409,6 +412,9 @@ func TestInterruptedCheckRevalidatesSameSnapshotOnce(t *testing.T) {
 		Revision: 1, Node: "local", Phase: "checking", CWD: repo, Since: *now, AskAt: now.Add(time.Hour),
 		Job: &protocol.ProjectJob{ID: domain.NewID("job"), Step: "check", Finish: "staging", Check: "regression", Change: snap},
 	}, Now: *now})
+	if err == nil {
+		c, err = h.store.Control(ctx, mid)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -435,16 +441,24 @@ func TestInterruptedCheckRevalidatesSameSnapshotOnce(t *testing.T) {
 	if len(items) != 0 {
 		t.Fatal("a check replayed a user command", items)
 	}
+	// What may have been committed already is not done again by itself.
 	for _, step := range []string{"integrate", "release"} {
-		ready.Job.Step = step
-		if retryableSnapshot(ready) || isRecheck(ready, "重新检查") {
-			t.Fatal("non-check operation was repeatable")
+		c, _ := h.store.Control(ctx, mid)
+		c.Job.Step, c.Phase, c.Rechecks, c.Uncommitted.Hold = step, "closing", 0, ""
+		if c, err = h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Now: *now}); err != nil {
+			t.Fatal(err)
 		}
-	}
-	ready.Job.Step = "check"
-	ready.Job.Change.DirtyStart = true
-	if retryableSnapshot(ready) {
-		t.Fatal("dirty checkout automatically retried")
+		h.recordProjectResult(ctx, mid, c, interrupted)
+		if after, _ := h.store.Control(ctx, mid); !after.Asked || after.Phase != "review" {
+			t.Fatalf("%s was repeated: %+v", step, after)
+		}
+		if step == "integrate" { // the files are still there, and he may have them checked
+			if after, _ := h.store.Control(ctx, mid); !isRecheck(after, "重新检查") {
+				t.Fatalf("no way on: %+v", after)
+			}
+		} else if after, _ := h.store.Control(ctx, mid); isRecheck(after, "重新检查") {
+			t.Fatalf("a release was repeatable: %+v", after)
+		}
 	}
 }
 

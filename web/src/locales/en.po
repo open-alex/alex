@@ -414,6 +414,16 @@ msgstr "{0}: {1, plural, one {{1} token} other {{1} tokens}}, {2, plural, one {{
 msgid "{0}。未写入本次推断。请检查来源或更换设备后重新生成。"
 msgstr "{0}. Nothing was written to this inference. Check the sources or switch device, then generate again."
 
+#. placeholder {0}: delivery?.unfinished ?? ""
+#: src/pages/MissionsPage.tsx
+msgid "{0}。等有了结果再确认做完。"
+msgstr "{0}. Confirm once there is a result."
+
+#. placeholder {0}: delivery?.leftover ?? ""
+#: src/pages/MissionsPage.tsx
+msgid "{0}。算做完以后它们留在设备上不动，不会检查也不会提交。"
+msgstr "{0}. If you call it done, they stay on the device as they are, unchecked and uncommitted."
+
 #. placeholder {0}: selectedOption.title
 #. placeholder {1}: activeMatrix?.label ?? activeHarness ?? ""
 #. placeholder {2}: activeTranslation.note
@@ -1798,6 +1808,10 @@ msgstr "Stop it"
 #: src/pages/ChatPage.tsx
 msgid "停止执行"
 msgstr "Stop run"
+
+#: src/pages/ProgressPage.tsx
+msgid "停止检查"
+msgstr "Stop the check"
 
 #: src/pages/KnowledgePatrol.tsx
 msgid "停止模型维护"
@@ -6436,6 +6450,11 @@ msgstr "No account entered"
 msgid "没打开，@ 它没有反应"
 msgstr "Off: it does nothing when @mentioned"
 
+#. placeholder {0}: files.length
+#: src/pages/ProgressPage.tsx
+msgid "没提交的文件 · {0}"
+msgstr "Uncommitted files · {0}"
+
 #: src/pages/MissionsPage.tsx
 msgid "没有匹配的事项。"
 msgstr "No matching missions."
@@ -6841,6 +6860,10 @@ msgstr "Usage records"
 #: src/pages/KnowledgePatrol.tsx
 msgid "画像候选"
 msgstr "Profile candidates"
+
+#: src/pages/MissionsPage.tsx
+msgid "留下这些文件，算做完"
+msgstr "Leave these files, call it done"
 
 #: src/pages/RepositoryImport.tsx
 msgid "留空使用设备首个授权目录"

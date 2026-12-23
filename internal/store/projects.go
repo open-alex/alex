@@ -8,6 +8,7 @@ import (
 
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/say"
@@ -215,6 +216,7 @@ type MissionChange struct {
 	ProjectID *string `json:"project_id"`
 	Checked   *[]int  `json:"checked"`
 	Action    string  `json:"action"`
+	Leave     string  `json:"leave"` // the state in which the owner was told what it leaves uncommitted, and he wants it closed all the same
 	Word      *Word   `json:"-"`
 }
 
@@ -225,6 +227,8 @@ type Word struct {
 	Thread     domain.ThreadID
 	Command    string
 	Generation string // of the state he was told of
+	Leave      bool   // he was told what it leaves uncommitted
+	Only       bool   // only find out whether that is possible
 }
 
 func (s *Store) ChangeMission(ctx context.Context, mid domain.MissionID, c MissionChange) error {
@@ -241,6 +245,10 @@ func (s *Store) ChangeMission(ctx context.Context, mid domain.MissionID, c Missi
 	}
 	if rev != c.Revision || status == domain.MissionArchived {
 		return say.Errorf("事项已变更，请刷新页面")
+	}
+	state, err := ParseControl(control)
+	if err != nil {
+		return err
 	}
 	if c.ProjectID != nil {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO mission_workspace(mission_id,project_id) VALUES(?,NULLIF(?,'')) ON CONFLICT(mission_id) DO UPDATE SET project_id=excluded.project_id`, mid, *c.ProjectID); err != nil {
@@ -273,14 +281,11 @@ func (s *Store) ChangeMission(ctx context.Context, mid domain.MissionID, c Missi
 	if c.Action != "" {
 		switch c.Action {
 		case "complete":
+			if status == "paused" {
+				return say.Errorf("它已自动暂停。要算做完，在原对话里说一声")
+			}
 			if c.Checked == nil || status != domain.MissionActive {
 				return say.Errorf("请确认当前事项可以验收")
-			}
-			var state MissionControl
-			if control != "" {
-				if err := json.Unmarshal([]byte(control), &state); err != nil {
-					return err
-				}
 			}
 			if state.Revision != rev {
 				state = MissionControl{}
@@ -291,12 +296,15 @@ func (s *Store) ChangeMission(ctx context.Context, mid domain.MissionID, c Missi
 				if state.WaitID != "" {
 					return say.Errorf("它还在等一个条件。本人说不等了，先取消等待再确认")
 				}
-				if word.Generation == "" || word.Generation != state.Generation && (state.Reached == nil || word.Generation != state.Reached.Generation) {
+				if word.Generation == "" || word.Generation != state.Generation && word.Generation != state.Mark() && (state.Reached == nil || word.Generation != state.Reached.Generation) {
 					return ErrStaleControl
 				}
 			}
 			if why := state.Unfinished(); why != "" {
 				return say.Errorf("%s。等有了结果再确认做完", why)
+			}
+			if left := state.Leftover(); left != "" && !word.Leave && (c.Leave == "" || c.Leave != state.Generation) {
+				return say.Errorf("%s。算做完以后它们留在设备上不动。确定要这样，再确认一次", left)
 			}
 			items, err := loadMailboxTx(ctx, tx, mid)
 			if err != nil {
@@ -314,11 +322,16 @@ func (s *Store) ChangeMission(ctx context.Context, mid domain.MissionID, c Missi
 			if busy > 0 {
 				return say.Errorf("有对话正在执行或等待审批")
 			}
+			if word.Only {
+				return nil
+			}
 			if _, err := tx.ExecContext(ctx, `UPDATE triggers SET enabled=0 WHERE mission_id=? AND kind='condition'`, mid); err != nil {
 				return err
 			}
-			if c.Word != nil {
-				state.Return()
+			if c.Word != nil || state.Leftover() != "" {
+				if state.Return(); state.Uncommitted.Open() {
+					state.Phase, state.Asked = "review", false
+				}
 				state.Word, state.Generation = word.Message, domain.NewID("gen")
 				raw, _ := json.Marshal(state)
 				if _, err := tx.ExecContext(ctx, `UPDATE mission_workspace SET control_json=? WHERE mission_id=?`, string(raw), mid); err != nil {
@@ -330,7 +343,8 @@ func (s *Store) ChangeMission(ctx context.Context, mid domain.MissionID, c Missi
 			if status != domain.MissionCompleted {
 				return say.Errorf("只能重新打开已完成事项")
 			}
-			if _, err := tx.ExecContext(ctx, `UPDATE mission_workspace SET control_json='' WHERE mission_id=?`, mid); err != nil {
+			now := time.Now()
+			if _, err := tx.ExecContext(ctx, `UPDATE mission_workspace SET control_json=? WHERE mission_id=?`, state.Anew(rev, now, now.Add(StallAfter)), mid); err != nil {
 				return err
 			}
 			status = domain.MissionActive

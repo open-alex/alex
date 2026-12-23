@@ -147,6 +147,10 @@ type MissionDelivery struct {
 
 	// Why the goal cannot be called done right now. Saying so is refused until then.
 	Unfinished string `json:"unfinished,omitempty"`
+	// What stays uncommitted if it is, and the state in which he was told so. He
+	// has to say it again then, with that state.
+	Leftover   string `json:"leftover,omitempty"`
+	Generation string `json:"generation,omitempty"`
 }
 
 type deliveryFacts struct {
@@ -179,13 +183,11 @@ func (h *Hub) deliveryFacts(ctx context.Context, m domain.Mission) (deliveryFact
 	if err != nil {
 		return f, err
 	}
-	if control != "" {
-		if err := json.Unmarshal([]byte(control), &f.control); err != nil {
-			return f, err
-		}
-		if f.control.Revision != m.CurrentRevisionNo {
-			f.control = store.MissionControl{}
-		}
+	if f.control, err = store.ParseControl(control); err != nil {
+		return f, err
+	}
+	if f.control.Revision != m.CurrentRevisionNo {
+		f.control = store.MissionControl{}
 	}
 	var indices []int
 	if err := json.Unmarshal([]byte(checked), &indices); err != nil {
@@ -213,6 +215,14 @@ func (f deliveryFacts) unchecked() int {
 }
 
 func (f deliveryFacts) completionDetail() string {
+	detail := f.howItEnded()
+	if left := f.control.Leftover(); left != "" {
+		detail += say.T(" · 确认时%s", left)
+	}
+	return detail
+}
+
+func (f deliveryFacts) howItEnded() string {
 	word := say.T("你已确认做完")
 	if f.word != "" {
 		word = say.T("你说「%s」，确认做完", plainLabel(f.word, 60))
@@ -242,6 +252,9 @@ func (f deliveryFacts) completionDetail() string {
 // summaries, so only the owner workspace receives the checklist itself.
 func (f deliveryFacts) public(owner bool) MissionDelivery {
 	d := MissionDelivery{Verified: f.verified, Steps: len(f.checks), OpenTasks: f.open, Unchecked: f.unchecked(), Unfinished: f.control.Unfinished()}
+	if d.Leftover = f.control.Leftover(); d.Leftover != "" {
+		d.Generation = f.control.Generation
+	}
 	for _, ev := range f.checks {
 		if ev.Passed && !ev.Missing {
 			d.Passed++

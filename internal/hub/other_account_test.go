@@ -264,7 +264,7 @@ func TestLaterNewsDoesNotReachTheFormerAccount(t *testing.T) {
 			h, mock, cmds, tid := start(t)
 			speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "把日志采样率调低", "thread_id": string(tid)}, viaDomain)
 			cmd := nextDispatch(t, cmds)
-			edited(t, h, cmd, "a", "b")
+			edited(t, h, cmd, "b", "c")
 			passes(t, h, mustThread(t, h, tid).MissionID)
 			heard(t, h, mock, "没有推送")
 		})

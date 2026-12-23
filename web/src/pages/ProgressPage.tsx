@@ -425,17 +425,19 @@ function ProgressCard({
   const [instruction, setInstruction] = useState("");
   const refresh = useRefreshWork();
   const mutate = useMutation({
-    mutationFn: () =>
+    mutationFn: (command?: string) =>
       api.controlMission(
         item.mission_id!,
         mode === "cancel-wait" ? "cancel-wait" : "answer",
         {
           generation: item.generation,
-          ...(mode === "extend"
-            ? { wait_seconds: Number(count) * Number(unit) }
-            : mode === "instruction"
-              ? { instruction }
-              : {}),
+          ...(command
+            ? { instruction: command }
+            : mode === "extend"
+              ? { wait_seconds: Number(count) * Number(unit) }
+              : mode === "instruction"
+                ? { instruction }
+                : {}),
         },
       ),
     onSuccess: async (res) => {
@@ -487,8 +489,10 @@ function ProgressCard({
             <OwnerNotice notice={item.notice} />
           </p>
         )}
+        <Uncommitted files={item.files} />
         <DeliveryChecklist checks={item.evidence} />
       </div>
+      {lane === "doing" && canAnswer && <StopCheck item={item} onReceipt={onReceipt} />}
       {lane === "waiting" && (
         <p className={small}>
           {activeWait?.kind === "time"
@@ -508,7 +512,21 @@ function ProgressCard({
               onClick={() => setMode("extend")}
             >{t`再等多久`}</Button>
           )}
-          <Button size="sm" onClick={() => setMode("instruction")}>{t`直接干预`}</Button>
+          {item.recheck && (
+            <Button
+              size="sm"
+              loading={mutate.isPending && !mode}
+              onClick={() => mutate.mutate(item.recheck)}
+            >
+              {item.recheck}
+            </Button>
+          )}
+          <Button
+            size="sm"
+            variant={item.recheck ? "secondary" : undefined}
+            onClick={() => setMode("instruction")}
+          >{t`直接干预`}</Button>
+          {!mode && <Issue error={mutate.error} />}
         </div>
       )}
       {lane === "waiting" && allow && (
@@ -555,7 +573,7 @@ function ProgressCard({
                   ? !(Number.isSafeInteger(Number(count)) && Number(count) > 0)
                   : mode === "instruction" && !instruction.trim()
               }
-              onClick={() => mutate.mutate()}
+              onClick={() => mutate.mutate(undefined)}
             >
               {mode === "extend"
                 ? t`确认延长`
@@ -607,6 +625,49 @@ function ProgressCard({
         </div>
       </Dialog>
     </article>
+  );
+}
+
+function Uncommitted({ files }: { files?: string[] }) {
+  if (!files?.length) return null;
+  return (
+    <details data-uncommitted className={small}>
+      <summary className="cursor-pointer">{t`没提交的文件 · ${files.length}`}</summary>
+      <ul className="mt-1 max-h-40 overflow-y-auto">
+        {files.map((f) => (
+          <li key={f} className="[overflow-wrap:anywhere]">
+            <code>{f}</code>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
+function StopCheck({
+  item,
+  onReceipt,
+}: {
+  item: ProgressItem;
+  onReceipt: (v: string) => void;
+}) {
+  const refresh = useRefreshWork();
+  const stop = useMutation({
+    mutationFn: () => api.interruptThread(item.thread_id!),
+    onSuccess: (res) => onReceipt(res.message ?? ""),
+    onSettled: () => refresh(),
+  });
+  if (!item.checking || !item.thread_id) return null;
+  return (
+    <div>
+      <Button
+        size="sm"
+        variant="secondary"
+        loading={stop.isPending}
+        onClick={() => stop.mutate()}
+      >{t`停止检查`}</Button>
+      <Issue error={stop.error} />
+    </div>
   );
 }
 
@@ -863,6 +924,7 @@ export function ThreadProgress({
       <span className="min-w-0 flex-1 text-[12.5px] text-[var(--ink-2)] [overflow-wrap:anywhere]">
         {notice || active.detail}
       </span>
+      {data.can_answer && <StopCheck item={active} onReceipt={setNotice} />}
       <Link
         className={linkClass}
         href={

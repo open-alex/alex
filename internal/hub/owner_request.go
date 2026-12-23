@@ -49,6 +49,9 @@ func noteOwnerWord(ctx context.Context, h *Hub, req SendRequest, th domain.Threa
 	if msg.SenderType != "user" || !markOwnerWord(ctx, h, req, msg.ID, owner, said) || req.missionItemID != "" || req.PermissionMode == domain.PermPlan || th.MissionID == "" {
 		return ""
 	}
+	if err := unpause(ctx, h, th.MissionID); err != nil {
+		return ""
+	}
 	c, err := h.store.Control(ctx, th.MissionID)
 	if err != nil || !asksOwner(h, c, th.ID) {
 		return ""
@@ -59,18 +62,29 @@ func noteOwnerWord(ctx context.Context, h *Hub, req SendRequest, th domain.Threa
 		}
 		return ""
 	}
-	if workUnderCheck(c) != nil {
+	if u := c.Uncommitted; u.Open() && u.Hold == "" {
 		hearsOwner(&c, h.now()) // what it made is still to be checked
 	} else {
-		if req.PermissionMode == domain.PermBypass {
-			c.Job = nil // nothing done like that is checked
-		}
 		resumeState(&c, th.ID, h.now(), false)
 	}
-	if _, err = h.store.ChangeControl(ctx, th.MissionID, store.ControlChange{State: c, Now: h.now()}); err == nil {
+	if _, err = h.store.ChangeControl(ctx, th.MissionID, store.ControlChange{State: c, Override: true, Now: h.now()}); err == nil {
 		h.publishControl(th.MissionID)
 	}
 	return ""
+}
+
+// unpause lets a goal go on that failed too often, now that the owner has spoken.
+func unpause(ctx context.Context, h *Hub, mid domain.MissionID) error {
+	h.missionMu.Lock()
+	defer h.missionMu.Unlock()
+	m, _, err := h.store.GetMission(ctx, mid)
+	if err != nil || m.Status != MissionPausedStatus {
+		return err
+	}
+	if err = h.store.ResetMissionFailures(ctx, mid); err == nil {
+		err = h.store.UpdateMissionStatus(ctx, mid, domain.MissionActive)
+	}
+	return err
 }
 
 // hearsOwner lets work go on that asked because it took long.
@@ -81,7 +95,7 @@ func hearsOwner(c *store.MissionControl, now time.Time) {
 
 // asksOwner tells whether work waits for the owner's answer in a conversation.
 func asksOwner(h *Hub, c store.MissionControl, tid domain.ThreadID) bool {
-	return c.Thread == tid && (c.Asked || !c.AskAt.IsZero() && !h.now().Before(c.AskAt))
+	return c.Thread == tid && (c.Asked || stalled(h, c))
 }
 
 // answeredWait tells the model which question the owner's words answer.
@@ -105,6 +119,18 @@ func answerAsked(ctx context.Context, h *Hub, req *SendRequest, last domain.Sess
 	if err != nil || !h.localProfileAllowed(ctx, th) {
 		return res, false, err
 	}
+	mid, held, err := heldIn(ctx, h, th.ID)
+	if err != nil {
+		return res, false, err
+	}
+	if isRecheck(held, req.Prompt) && len(req.AssetIDs) == 0 {
+		answer, err := checkNow(ctx, h, mid, held)
+		if err != nil {
+			return res, true, err
+		}
+		res, err = h.receipt(ctx, *req, mid, answer)
+		return res, true, err
+	}
 	goal, err := openGoal(ctx, h, th.MissionID)
 	if err != nil || goal.ID == "" {
 		return res, false, err
@@ -114,13 +140,6 @@ func answerAsked(ctx context.Context, h *Hub, req *SendRequest, last domain.Sess
 		return res, false, err
 	}
 	switch {
-	case isRecheck(c, req.Prompt) && len(req.AssetIDs) == 0:
-		answer, err := h.answerControl(ctx, goal.ID, ownerAnswer{Generation: c.Generation, Instruction: req.Prompt}, false)
-		if err != nil {
-			return res, true, err
-		}
-		res, err = h.receipt(ctx, *req, goal.ID, answer)
-		return res, true, err
 	case busy && (c.Phase == "working" || c.Phase == "repairing"):
 		hearsOwner(&c, h.now())
 		if _, err = h.store.ChangeControl(ctx, goal.ID, store.ControlChange{State: c, Now: h.now()}); err == nil {
@@ -190,7 +209,7 @@ func ownerRequest(ctx context.Context, h *Hub, sess domain.Session, th domain.Th
 		return nil, say.Errorf("参数不对：%w", err)
 	}
 	act := map[string]func(context.Context) (store.OwnerRequest, error){
-		"goal": c.goal, "confirm_done": c.confirmDone, "wait": c.wait, "extend_wait": c.extendWait, "cancel_wait": c.cancelWait,
+		"goal": c.goal, "check": c.check, "confirm_done": c.confirmDone, "wait": c.wait, "extend_wait": c.extendWait, "cancel_wait": c.cancelWait,
 		"take_over": c.takeOver, "create_project": c.createProject, updateProfile: c.updateProfile, "refresh_profile": c.refreshProfile,
 	}[c.q.Action]
 	if act == nil {
@@ -238,6 +257,9 @@ func ownerRequest(ctx context.Context, h *Hub, sess domain.Session, th domain.Th
 	if err = tellOwner(ctx, h, sess, th, done); err != nil {
 		return nil, err
 	}
+	if done.Receipt == "" {
+		return ownerRequestResult{OwnerRequest: done, Note: "已记下，还没有关。这一轮结束时由 Alex 来关并告诉本人。这一轮里改过文件的话，先检查提交，再请本人确认。不要说已经关了。"}, nil
+	}
 	return ownerRequestResult{OwnerRequest: done, Note: "Alex 已把这条回执显示给本人，不用照抄。"}, nil
 }
 
@@ -262,6 +284,9 @@ func (c *ownerCall) repeated(ctx context.Context, done store.OwnerRequest) owner
 // tellOwner shows what was done where the owner is looking, in Alex's own words
 // rather than in the model's.
 func tellOwner(ctx context.Context, h *Hub, sess domain.Session, th domain.Thread, done store.OwnerRequest) error {
+	if done.Receipt == "" {
+		return nil
+	}
 	if _, err := h.store.AppendMessage(ctx, domain.Message{ChatID: th.ChatID, ThreadID: th.ID, SessionID: sess.ID,
 		SenderType: "system", SenderID: receiptSender, Direction: "internal", Content: done.Receipt}); err != nil {
 		return err
@@ -425,7 +450,7 @@ func (c *ownerCall) joinMission(ctx context.Context, current bool) (store.OwnerR
 	if err != nil {
 		return none, err
 	}
-	if controlHeld(control, c.h.now()) || control.Job != nil {
+	if controlHeld(c.h, control) || control.Job != nil || control.Uncommitted.Open() {
 		return none, say.Errorf("事项「%s」正在等条件、等本人答复或核对交付，请在它的原对话里处理", plainLabel(m.Title, 48))
 	}
 	if err := c.adopt(ctx, m.ID, current); err != nil {

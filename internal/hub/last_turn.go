@@ -161,6 +161,7 @@ func didNotGetDone(why, next string, inARow int) string {
 type failedTurn struct {
 	ProgressItem
 	waits bool
+	why   string
 }
 
 // failedTurns lists what did not get done, the latest first. He stopped none of
@@ -188,7 +189,8 @@ func failedTurns(ctx context.Context, h *Hub) (out []failedTurn, err error) {
 			}
 			times = n
 		}
-		out = append(out, failedTurn{failedItem(c, times), !c.seen && (c.status == string(domain.SessionPausedQuota) || !c.ended.Before(since))})
+		why, _, _ := stopWords(c.status, c.failure)
+		out = append(out, failedTurn{failedItem(c, times), !c.seen && (c.status == string(domain.SessionPausedQuota) || !c.ended.Before(since)), why})
 	}
 	return out, nil
 }
@@ -266,9 +268,10 @@ func answeredTurns(ctx context.Context, h *Hub, since time.Time) (out []Progress
 func neverSent(ctx context.Context, h *Hub, step store.MissionMailboxItem) failedTurn {
 	why, next, _ := stopWords(string(domain.SessionFailed), "")
 	it := ProgressItem{Mission: step.MissionID, Thread: step.ThreadID, Message: step.ID, Phase: "failed", Since: settledAt(step)}
-	it.Detail = didNotGetDone(cmp.Or(strings.TrimRight(plainLabel(step.Error, 160), "。."), why), next, 1)
+	why = cmp.Or(strings.TrimRight(plainLabel(step.Error, 160), "。."), why)
+	it.Detail = didNotGetDone(why, next, 1)
 	_, err := h.store.GetSystemState(ctx, seenKey+step.ID)
-	return failedTurn{it, err != nil && !it.Since.Before(failuresSince(ctx, h))}
+	return failedTurn{it, err != nil && !it.Since.Before(failuresSince(ctx, h)), why}
 }
 
 // markSeen puts away one failure. The next one is another message.

@@ -1,0 +1,619 @@
+package hub
+
+import (
+	"cmp"
+	"encoding/json"
+	"fmt"
+	"math/rand/v2"
+	"os"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/store"
+)
+
+// aGoal is a goal of the owner's and the conversations about it.
+type aGoal struct {
+	mid  domain.MissionID
+	tids []domain.ThreadID
+	told []string // the files he heard would stay uncommitted if he called it done
+}
+
+// world is a site that keeps account, apart from Alex, of what is not committed.
+type world struct {
+	*site
+	rnd   *rand.Rand
+	steps []string
+	goals []*aGoal
+	n     int
+	said  []string
+	taken map[string]domain.ThreadID // sentences that Alex took, and where they were said
+	made  map[string]bool            // changed by a turn, and since then neither committed nor put back
+	left  map[string]bool            // of these, the ones he said to leave as they are
+	stops map[*aTurn]bool            // turns he has stopped
+	owed  []*aTurn                   // ended while the device was away
+}
+
+func newWorld(t *testing.T, seed uint64) *world {
+	return &world{site: newSite(t), rnd: rand.New(rand.NewPCG(seed, 1)), made: map[string]bool{}, left: map[string]bool{}, taken: map[string]domain.ThreadID{}, stops: map[*aTurn]bool{}}
+}
+
+func (w *world) note(format string, args ...any) {
+	at := ""
+	for _, g := range w.goals {
+		at += "[" + w.state(g.mid) + "] "
+	}
+	w.steps = append(w.steps, at+strings.TrimSpace(fmt.Sprintf(format, args...)))
+}
+
+// state is where a goal stands, in the words of the page.
+func (w *world) state(mid domain.MissionID) string {
+	lane, phase, _, _ := w.shows(mid)
+	if u := w.control(mid).Uncommitted; u != nil && u.Hold != "" {
+		phase += "/" + string(u.Hold)
+	}
+	return lane + " " + phase
+}
+
+func (w *world) fail(format string, args ...any) {
+	w.t.Helper()
+	for _, g := range w.goals {
+		lane, phase, detail, _ := w.shows(g.mid)
+		c := w.control(g.mid)
+		w.t.Logf("%s：%s · %s · %s\n  记录 %+v\n  阶段 %s 做完=%v 停在 %v", g.mid, lane, phase, detail, c.Uncommitted, c.Phase, missionStatus(w.t, w.h, g.mid), c.Unseen)
+	}
+	w.t.Logf("工作区没提交的 %v，其中 Alex 改的 %v，本人说留下的 %v", w.site.left(), w.made, w.left)
+	w.t.Fatalf("%s\n前面做过：\n  %s", fmt.Sprintf(format, args...), strings.Join(w.steps, "\n  "))
+}
+
+func (w *world) text(what string) string {
+	w.n++
+	text := fmt.Sprintf("%s（第 %d 句）", what, w.n)
+	w.said = append(w.said, text)
+	return text
+}
+
+// speaks says something in a conversation, unless Alex refuses it right away.
+func (w *world) speaks(tid domain.ThreadID, text, mode string) *aTurn {
+	w.t.Helper()
+	res, turn := w.says(tid, text, map[string]any{"permission_mode": mode})
+	if res.ThreadID != "" {
+		w.taken[text] = tid
+	}
+	return turn
+}
+
+func (w *world) one(of ...string) string { return of[w.rnd.IntN(len(of))] }
+
+func (w *world) chance(percent int) bool { return w.rnd.IntN(100) < percent }
+
+func (w *world) touches() {
+	w.n++
+	w.edit(w.one("login.go", "title.go", "new.go"), fmt.Sprint(w.n))
+}
+
+// over ends a turn and enters in the books what it did.
+func (w *world) over(turn *aTurn, how string) {
+	w.t.Helper()
+	w.ends(turn, how)
+	if w.up {
+		w.enter(turn)
+	} else {
+		w.owed = append(w.owed, turn)
+	}
+	w.look()
+}
+
+func canEdit(turn *aTurn) bool {
+	return turn.cmd.PermissionMode != domain.PermPlan && turn.cmd.CWD == hostedRepo
+}
+
+func (w *world) enter(turn *aTurn) {
+	if !canEdit(turn) {
+		return // so somebody else did it
+	}
+	for _, f := range turn.before.differs(turn.after) {
+		w.made[f] = true
+		delete(w.left, f)
+	}
+}
+
+// look checks what has to hold at any moment.
+func (w *world) look() {
+	w.t.Helper()
+	lying := w.site.left()
+	for f := range w.made {
+		if !slices.Contains(lying, f) {
+			delete(w.made, f)
+			delete(w.left, f)
+		}
+	}
+	controls, err := w.h.store.Controls(w.t.Context())
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	for f := range w.made {
+		if w.left[f] {
+			continue
+		}
+		known := false
+		for mid, c := range controls {
+			u := c.Uncommitted
+			if c.Unseen != "" {
+				known = true
+			}
+			if !u.Open() || !u.Unnamed && !slices.Contains(u.Files, f) {
+				continue
+			}
+			known = true
+			if status := missionStatus(w.t, w.h, mid); status != domain.MissionActive && status != MissionPausedStatus {
+				w.fail("%s 还没提交，%s 却是 %s", f, mid, status)
+			}
+			if lane, _, _, _ := w.shows(mid); lane != "正在做" && lane != "等你" && lane != "等条件" {
+				w.fail("%s 还没提交，%s 却显示在「%s」", f, mid, lane)
+			}
+		}
+		if !known {
+			w.fail("%s 是 Alex 改的，还没提交，却没有哪件事记着它", f)
+		}
+	}
+	for _, text := range w.said {
+		if n := w.heard(text); n > 1 {
+			w.fail("「%s」派了 %d 次", text, n)
+		}
+	}
+	if w.running() != nil || !w.up {
+		return
+	}
+	for _, g := range w.goals {
+		w.looksAt(g.mid)
+	}
+}
+
+// looksAt checks that the page says of a goal at rest what is on record of it.
+func (w *world) looksAt(mid domain.MissionID) {
+	w.t.Helper()
+	lane, phase, detail, it := w.shows(mid)
+	u, status := w.control(mid).Uncommitted, missionStatus(w.t, w.h, mid)
+	switch {
+	case status == MissionPausedStatus:
+		if lane != "等你" || phase != "paused" || !strings.Contains(detail, "已自动暂停") || !strings.Contains(detail, "接着做") {
+			w.fail("自动暂停了，却显示 %s · %s · %s", lane, phase, detail)
+		}
+	case status != domain.MissionActive || !u.Open():
+		return
+	case u.Hold == "":
+		if !underWayOnPage(lane, phase, detail) {
+			w.fail("正在检查或提交，却显示 %s · %s · %s", lane, phase, detail)
+		}
+		if code, body := w.confirms(mid, ""); code != 409 {
+			w.fail("检查还没有结果就能确认做完：%d %s", code, body)
+		}
+	default:
+		if lane != "等你" || it.Recheck == "" || !slices.Equal(it.Files, u.Files) || !strings.Contains(detail, strings.TrimSuffix(u.Why, "。")) && phase != "failed" {
+			w.fail("%s 停着，却显示 %s · %s · %s（按钮 %q，文件 %v）", u.Hold, lane, phase, detail, it.Recheck, it.Files)
+		}
+	}
+}
+
+func (w *world) heard(text string) (n int) {
+	w.mac.mu.Lock()
+	defer w.mac.mu.Unlock()
+	for _, m := range w.mac.got {
+		if m.Method == protocol.MethodDispatchCommand || m.Method == protocol.MethodSteerTurn {
+			var p protocol.DispatchCommandParams
+			if err := json.Unmarshal(m.Params, &p); err != nil {
+				w.t.Fatal(err)
+			}
+			if strings.Contains(p.UserPrompt, "独立检查") { // a repair names the thing it is for
+				continue
+			}
+			if strings.Contains(cmp.Or(p.UserPrompt, string(m.Params)), text) {
+				n++
+			}
+		}
+	}
+	return n
+}
+
+// finishes lets every turn that runs, and what comes of it, end well.
+func (w *world) finishes() {
+	w.t.Helper()
+	for range 20 {
+		turn := w.running()
+		if turn == nil {
+			return
+		}
+		w.over(turn, "done")
+	}
+	w.fail("它自己停不下来")
+}
+
+func (w *world) returns() {
+	w.t.Helper()
+	w.back()
+	w.settle()
+	for _, turn := range w.owed {
+		w.enter(turn)
+	}
+	w.owed = nil
+}
+
+// goesOn is the way out of any state: he says to go on, and what is changed then
+// gets checked and committed.
+func (w *world) goesOn(g *aGoal, tid domain.ThreadID) {
+	w.t.Helper()
+	w.note("—— 从这里说一句「接着做」")
+	if !w.up {
+		w.returns()
+	}
+	w.checks("")
+	w.finishes()
+	text := w.text("接着做")
+	turn := w.speaks(tid, text, "default")
+	if turn == nil || !strings.Contains(turn.cmd.UserPrompt, text) {
+		w.fail("「接着做」没有交给模型：%+v", turn)
+	}
+	w.touches()
+	mine := turn.before.differs(w.now)
+	w.over(turn, "done")
+	if _, held, err := heldIn(w.t.Context(), w.h, tid); err != nil {
+		w.t.Fatal(err)
+	} else if held.Uncommitted.Open() {
+		if held.Uncommitted.Hold != store.HoldAsk {
+			w.fail("接着做完还停着：%s %s", held.Uncommitted.Hold, held.Uncommitted.Why)
+		}
+		w.says(tid, recheckWord(held), map[string]any{"permission_mode": "default"})
+	}
+	mid, c, err := beingChecked(w.t.Context(), w.h, tid)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	if mid == "" || len(within(mine, c.Uncommitted.Files)) != len(mine) || c.Phase != "checking" {
+		w.fail("说了接着做、改了 %v，却没有在检查：%s %s", mine, mid, c.Phase)
+	}
+	if lane, phase, detail, _ := w.shows(mid); !underWayOnPage(lane, phase, detail) {
+		w.fail("正在检查，却显示 %s %s %s", lane, phase, detail)
+	}
+	w.checks("passed")
+	w.settle()
+	w.look()
+	if left := within(mine, w.site.left()); len(left) > 0 {
+		w.fail("检查通过了，%v 还没提交", left)
+	}
+	w.finishes()
+	for text, tid := range w.taken {
+		if w.heard(text) == 0 && !slices.ContainsFunc(waitingIn(w.t, w.h, tid), func(f waitingWords) bool { return strings.Contains(f.Text, text) }) {
+			w.fail("「%s」收下了，却没有交给模型，也看不到它在等", text)
+		}
+	}
+	w.checks(w.one("", "passed", "failed"))
+}
+
+// underWayOnPage tells whether the page says that a change is being checked or
+// committed. An hour without a result is for the owner, and so is a sentence that
+// failed in one of the conversations.
+func underWayOnPage(lane, phase, detail string) bool {
+	return lane == "正在做" && (phase == "checking" || phase == "closing") ||
+		lane == "等你" && (phase == "failed" && strings.Contains(detail, "照常检查") || strings.HasPrefix(detail, "没有新进展"))
+}
+
+func within(list, set []string) []string {
+	return slices.DeleteFunc(slices.Clone(list), func(s string) bool { return !slices.Contains(set, s) })
+}
+
+// tells is a step of the model in a turn that runs.
+func (w *world) works(turn *aTurn) {
+	w.t.Helper()
+	how := "done"
+	if w.stops[turn] {
+		how = "killed"
+	} else if w.chance(25) {
+		how = "failed"
+	}
+	edits := canEdit(turn) && w.chance(60)
+	if edits {
+		w.touches()
+	}
+	w.note("那一轮%s，改了东西=%v", how, edits)
+	w.over(turn, how)
+}
+
+// confirms is him calling it done, in the conversation.
+func (w *world) calledDone(g *aGoal, tid domain.ThreadID) {
+	w.t.Helper()
+	w.note("在对话里说做完了")
+	turn := w.speaks(tid, w.text("做完了"), "default")
+	if turn == nil || turn.cmd.SessionID == "" {
+		return // it waits for another turn
+	}
+	offer := markToConfirm.FindStringSubmatch(turn.cmd.LedgerBlock)
+	if offer == nil || !strings.Contains(turn.cmd.UserPrompt, "做完了") {
+		return
+	}
+	before := w.control(g.mid).Uncommitted
+	out, refused := calls(w.t, w.h, turn.cmd, ownerRequestTool, map[string]any{"action": "confirm_done", "generation": offer[1]})
+	w.note("  回执：%v %s", out, refused)
+	edits := w.chance(30)
+	if edits {
+		w.touches()
+		w.note("  同一轮里又改了东西")
+	}
+	if refused == "" && !edits && before.Open() {
+		if len(without(before.Files, g.told)) == 0 { // he knew
+			for _, f := range before.Files {
+				w.left[f] = true
+			}
+		}
+		g.told = before.Files
+	}
+	w.over(turn, "done")
+}
+
+var markToConfirm = regexp.MustCompile(`confirm_done，generation 填 (\w+)`)
+
+func without(list, set []string) []string {
+	return slices.DeleteFunc(slices.Clone(list), func(s string) bool { return slices.Contains(set, s) })
+}
+
+func (w *world) step() {
+	w.t.Helper()
+	i := w.rnd.IntN(len(w.goals))
+	if status := missionStatus(w.t, w.h, w.goals[i].mid); w.up && w.running() == nil && status != domain.MissionActive && status != MissionPausedStatus && w.chance(40) {
+		w.goals = slices.Delete(w.goals, i, i+1) // that one is over
+		w.gives()
+		return
+	}
+	g := w.goals[i]
+	tid := g.tids[w.rnd.IntN(len(g.tids))]
+	turn, open := w.running(), missionStatus(w.t, w.h, g.mid) == domain.MissionActive
+	switch p := w.rnd.IntN(100); {
+	case turn != nil && p < 45:
+		w.works(turn)
+	case p < 12:
+		mode := w.one("default", "default", "default", "plan", "bypass")
+		w.note("在对话里说一句（%s）", mode)
+		w.speaks(tid, w.text(w.one("看看做到哪了", "标题再改短")), mode)
+	case p < 22:
+		w.stopsWork(tid)
+	case p < 30:
+		verdict := w.one("", "passed", "failed", "passed", "review", "committing")
+		w.note("检查结果会是 %q", verdict)
+		w.checks(verdict)
+		w.settle()
+	case p < 36 && open:
+		w.n++
+		w.note("页面调整目标")
+		w.revises(g.mid, fmt.Sprintf("登录页上线，第 %d 版", w.n))
+		w.settle()
+	case p < 46:
+		w.repliesOnPage(g)
+	case p < 53 && open:
+		w.confirmsOnPage(g)
+	case p < 60 && open && turn == nil && w.up:
+		w.calledDone(g, tid)
+	case p < 66:
+		if w.up {
+			w.note("设备断线")
+			w.drop()
+		} else {
+			w.note("设备回来")
+			w.returns()
+		}
+		w.settle()
+	case p < 72:
+		d := []time.Duration{65 * time.Minute, 65 * time.Minute, 26 * time.Hour}[w.rnd.IntN(3)]
+		w.note("过了 %s", d)
+		w.later(d)
+		w.settle()
+	case p < 77:
+		w.note("总台重启")
+		w.restart()
+		w.settle()
+	case p < 81 && turn == nil && w.up:
+		w.takesBack()
+	case p < 89:
+		w.outside()
+	case p < 91 && len(g.tids) < 2 && turn == nil && open && w.up:
+		w.note("第二条对话说同一件事")
+		other := atHome(w.t, w.h, w.text("登录页还差什么"), nil).ThreadID
+		w.settle()
+		w.finishes()
+		if code, body := w.onPage(g.mid, "threads", map[string]any{"thread_id": other}); code == 200 {
+			g.tids = append(g.tids, other)
+		} else {
+			w.note("  没连上：%d %s", code, body)
+		}
+	case p < 93 && len(w.goals) < 2 && turn == nil && w.up:
+		w.gives()
+	case p < 96 && len(w.owed) == 0:
+		w.goesOn(g, tid)
+	case p < 97 && w.up:
+		w.breaksDown(tid)
+	case p < 99 && w.up:
+		w.note("模型服务一直出错")
+		for range 4 {
+			if turn = w.running(); turn == nil {
+				turn = w.speaks(tid, w.text("继续"), "default")
+			}
+			if turn != nil {
+				if canEdit(turn) && w.chance(50) {
+					w.touches()
+				}
+				w.over(turn, "failed")
+			}
+		}
+	}
+	w.look()
+}
+
+// stopsWork presses stop. The device then ends the turn that runs, sooner or later.
+func (w *world) stopsWork(tid domain.ThreadID) (said string) {
+	w.t.Helper()
+	turn := w.running()
+	code, said := pressStop(w.t, w.h, tid)
+	w.note("点停止 → %d %s", code, said)
+	if turn != nil && code == 200 && turn.cmd.SessionID == latestSession(w.t, w.h, tid) {
+		w.stops[turn] = true
+	}
+	for text, where := range w.taken { // what had not begun is taken back
+		if code == 200 && where == tid && w.heard(text) == 0 {
+			delete(w.taken, text)
+		}
+	}
+	w.settle()
+	return said
+}
+
+// breaksDown has three repairs in a row fail, after which Alex stops by itself.
+func (w *world) breaksDown(tid domain.ThreadID) {
+	w.t.Helper()
+	w.note("返修一直出错")
+	for range 3 {
+		w.finishes()
+		if turn := w.speaks(tid, w.text("接着做"), "default"); turn != nil && canEdit(turn) {
+			w.checks("failed")
+			w.touches()
+			w.over(turn, "done")
+			if turn = w.running(); turn != nil {
+				w.over(turn, "failed")
+			}
+		}
+	}
+}
+
+func latestSession(t *testing.T, h *Hub, tid domain.ThreadID) domain.SessionID {
+	t.Helper()
+	sess, err := h.store.GetLatestSessionByThread(t.Context(), tid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sess.ID
+}
+
+func (w *world) gives() {
+	w.t.Helper()
+	w.note("交代一件事")
+	tid, mid, turn := w.goal(w.text("这页你盯到上线"), "把页面做到上线")
+	w.goals = append(w.goals, &aGoal{mid: mid, tids: []domain.ThreadID{tid}})
+	w.touches()
+	w.over(turn, "done")
+}
+
+// repliesOnPage answers there, and at times presses the button twice.
+func (w *world) repliesOnPage(g *aGoal) {
+	w.t.Helper()
+	_, it := placed(w.t, w.h, ofMission(g.mid))
+	text := w.one(w.text("接着做"), it.Recheck)
+	if text == "" {
+		return
+	}
+	send := func(text string) (int, string) {
+		return w.onPage(g.mid, "answer", map[string]any{"generation": it.Generation, "instruction": text})
+	}
+	code, body := send(text)
+	w.note("页面答复「%s」→ %d %s", text, code, body)
+	if code == 200 && text != it.Recheck {
+		w.taken[text] = w.control(g.mid).Thread
+	}
+	if code == 200 && w.chance(40) {
+		if again, body := send(text); again != 200 {
+			w.fail("同一条答复再送一次 → %d %s", again, body)
+		}
+		if other, body := send(text + "，另外标题改短"); other == 200 {
+			w.fail("同一编号换了内容也收下了：%s", body)
+		}
+	}
+	w.settle()
+}
+
+func (w *world) confirmsOnPage(g *aGoal) {
+	w.t.Helper()
+	code, body := w.confirms(g.mid, "")
+	w.note("页面确认做完 → %d %s", code, body)
+	if c := w.control(g.mid); code != 200 && c.Leftover() != "" && w.chance(50) {
+		code, body = w.confirms(g.mid, c.Generation)
+		w.note("  看到还有没提交的，再确认一次 → %d %s", code, body)
+		if code == 200 {
+			for _, f := range c.Uncommitted.Files {
+				w.left[f] = true
+			}
+		}
+	}
+	w.settle()
+}
+
+func (w *world) takesBack() {
+	w.t.Helper()
+	w.mu.Lock()
+	i := len(w.turns) - 1
+	for i >= 0 && len(w.turns[i].before.differs(w.turns[i].after)) == 0 {
+		i--
+	}
+	w.mu.Unlock()
+	if i < 0 {
+		return
+	}
+	w.note("撤销一轮")
+	w.undo(w.turns[i])
+	w.settle()
+}
+
+func (w *world) outside() {
+	w.t.Helper()
+	switch w.rnd.IntN(5) {
+	case 0:
+		w.note("本人自己提交了全部")
+		w.commitsItself()
+	case 1:
+		w.note("本人改了别的文件")
+		w.n++
+		w.edit("notes.md", fmt.Sprint(w.n))
+	case 2:
+		w.note("本人也改了 login.go")
+		w.n++
+		w.edit("login.go", fmt.Sprint(w.n))
+	default:
+		if all := w.site.left(); len(all) > 0 {
+			f := w.one(all...)
+			w.note("本人把 %s 改回去了", f)
+			w.edit(f, w.committed[f])
+		}
+	}
+	w.settle()
+}
+
+// Whatever happens in whatever order: as long as something that was changed for
+// the owner is not committed, Alex knows of it, does not call the thing done and
+// does not close it. Nothing he says is carried out twice. And from anywhere, "go
+// on" leads back to the check. A run is repeated by its number:
+//
+//	go test ./internal/hub -run 'TestAnyOrder/17$'
+func TestAnyOrder(t *testing.T) {
+	runs, steps := 40, 60
+	if n, err := strconv.Atoi(os.Getenv("ALEX_ORDERS")); err == nil {
+		runs = n
+	}
+	for seed := range runs {
+		t.Run(fmt.Sprint(seed), func(t *testing.T) {
+			t.Parallel()
+			w := newWorld(t, uint64(seed))
+			w.gives()
+			for range steps {
+				w.step()
+			}
+			for _, g := range w.goals {
+				w.goesOn(g, g.tids[0])
+			}
+			if testing.Verbose() {
+				t.Log(strings.Join(w.steps, "\n"))
+			}
+		})
+	}
+}

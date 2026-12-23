@@ -174,7 +174,7 @@ func (h *Hub) InstructMission(ctx context.Context, missionID domain.MissionID, r
 		h.missionMu.Unlock()
 		return MissionInstructResult{}, err
 	}
-	if req.ownerEntry != "" && controlHeld(c, h.now()) {
+	if req.ownerEntry != "" && controlHeld(h, c) {
 		// An explicit owner instruction supersedes a wait or a stalled
 		// attempt. Cancel the old condition and queue its replacement in
 		// one transaction, retaining the caller's idempotency key.

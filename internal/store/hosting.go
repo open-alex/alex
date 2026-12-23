@@ -1,12 +1,14 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -158,27 +160,31 @@ func MatchProject(list []HostedProject, node domain.NodeID, paths []string) (Hos
 // no lifecycle apart from the mission. The revision guards against stale
 // callbacks and the generation guards against double answers.
 type MissionControl struct {
-	Command    string               `json:"command,omitempty"`
-	Job        *protocol.ProjectJob `json:"job,omitempty"`
-	Generation string               `json:"generation"`
-	Revision   int                  `json:"revision"`
-	Phase      string               `json:"phase"`
-	Thread     domain.ThreadID      `json:"thread_id,omitempty"`
-	Node       domain.NodeID        `json:"node_id,omitempty"`
-	CWD        string               `json:"cwd,omitempty"`
-	Harness    domain.HarnessKind   `json:"harness,omitempty"`
-	Detail     string               `json:"detail,omitempty"`
-	Since      time.Time            `json:"since"`
-	AskAt      time.Time            `json:"ask_at"`
-	Asked      bool                 `json:"asked,omitempty"`
-	WaitID     domain.TriggerID     `json:"wait_id,omitempty"`
-	Attempt    int                  `json:"attempt,omitempty"`
-	Rechecks   int                  `json:"rechecks,omitempty"`
-	Evidence   []CheckResult        `json:"evidence,omitempty"`
-	Reached    *Reached             `json:"reached,omitempty"`
-	Loose      bool                 `json:"loose,omitempty"` // a turn broke off since the checks and may have left files that nobody looked at
-	Apart      bool                 `json:"apart,omitempty"` // made in a conversation that goes on with another goal
-	Word       domain.MessageID     `json:"word,omitempty"`  // the owner's sentence that closed it
+	Command     string               `json:"command,omitempty"`
+	Job         *protocol.ProjectJob `json:"job,omitempty"`
+	Generation  string               `json:"generation"`
+	Revision    int                  `json:"revision"`
+	Phase       string               `json:"phase"`
+	Thread      domain.ThreadID      `json:"thread_id,omitempty"`
+	Node        domain.NodeID        `json:"node_id,omitempty"`
+	CWD         string               `json:"cwd,omitempty"`
+	Harness     domain.HarnessKind   `json:"harness,omitempty"`
+	Detail      string               `json:"detail,omitempty"`
+	Since       time.Time            `json:"since"`
+	AskAt       time.Time            `json:"ask_at"`
+	Asked       bool                 `json:"asked,omitempty"`
+	WaitID      domain.TriggerID     `json:"wait_id,omitempty"`
+	Attempt     int                  `json:"attempt,omitempty"`
+	Rechecks    int                  `json:"rechecks,omitempty"`
+	Evidence    []CheckResult        `json:"evidence,omitempty"`
+	Reached     *Reached             `json:"reached,omitempty"`
+	Uncommitted *Uncommitted         `json:"uncommitted,omitempty"`
+	Loose       bool                 `json:"loose,omitempty"`  // a turn broke off since the checks and may have left files that nobody looked at
+	Unseen      domain.SessionID     `json:"unseen,omitempty"` // whose turn that was, to ask the device
+	Gone        string               `json:"gone,omitempty"`   // what became of its files, for a small thing that is closed in the next round
+	Apart       bool                 `json:"apart,omitempty"`  // made in a conversation that goes on with another goal
+	Word        domain.MessageID     `json:"word,omitempty"`   // the owner's sentence that closed it, or will when its turn is over
+	Told        domain.MessageID     `json:"told,omitempty"`   // his sentence that was answered with what is left over
 }
 
 // Reached is how far a goal had got by its checks before what goes on now. Only
@@ -200,17 +206,12 @@ type CheckResult struct {
 }
 
 func (s *Store) Control(ctx context.Context, mid domain.MissionID) (MissionControl, error) {
-	var c MissionControl
 	var raw string
 	err := s.reader.QueryRowContext(ctx, "SELECT control_json FROM mission_workspace WHERE mission_id=?", mid).Scan(&raw)
-	if errors.Is(err, sql.ErrNoRows) || (err == nil && raw == "") {
-		return c, nil
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return MissionControl{}, err
 	}
-	if err != nil {
-		return c, err
-	}
-	err = json.Unmarshal([]byte(raw), &c)
-	return c, err
+	return ParseControl(raw)
 }
 
 func (s *Store) Controls(ctx context.Context) (map[domain.MissionID]MissionControl, error) {
@@ -224,16 +225,34 @@ func (s *Store) Controls(ctx context.Context) (map[domain.MissionID]MissionContr
 	for rows.Next() {
 		var id domain.MissionID
 		var raw string
-		var c MissionControl
 		if err = rows.Scan(&id, &raw); err != nil {
 			return nil, err
 		}
-		if err = json.Unmarshal([]byte(raw), &c); err != nil {
+		if all[id], err = ParseControl(raw); err != nil {
 			return nil, err
 		}
-		all[id] = c
 	}
 	return all, rows.Err()
+}
+
+// LeftBy names the thing whose files lie in a checkout, also if it was closed.
+func (s *Store) LeftBy(ctx context.Context, node domain.NodeID, repo string, files []string) string {
+	rows, err := s.reader.QueryContext(ctx, `SELECT m.title,w.control_json FROM mission_workspace w JOIN missions m ON m.id=w.mission_id
+		WHERE json_extract(nullif(w.control_json,''),'$.uncommitted.node_id')=? AND json_extract(w.control_json,'$.uncommitted.change.repository')=? ORDER BY m.updated_at DESC`, node, repo)
+	if err != nil {
+		return ""
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var title, raw string
+		if rows.Scan(&title, &raw) != nil {
+			return ""
+		}
+		if c, err := ParseControl(raw); err == nil && c.Uncommitted != nil && len(within(files, c.Uncommitted.Files)) > 0 {
+			return title
+		}
+	}
+	return ""
 }
 
 var ErrStaleControl = say.Errorf("事项已有新进展，请刷新后再操作")
@@ -241,14 +260,29 @@ var ErrStaleControl = say.Errorf("事项已有新进展，请刷新后再操作"
 // A control update may add a wait, finish a wait and enqueue exactly one
 // successor, or simply extend the owner's deadline. All share one commit.
 type ControlChange struct {
-	Override   bool
+	Override   bool // the owner has spoken, so what Alex had lined up by itself is off
 	Complete   bool
+	Close      domain.MissionStatus // the same without proof: what it was made for is gone from the checkout
 	State      MissionControl
 	Wait       *domain.Trigger
 	FinishWait domain.TriggerID
 	Enqueue    *MissionMailboxItem
-	Tell       string // said in the conversation it works in
+	Tell       string            // said in the conversation it works in
+	Also       []domain.ThreadID // and in these
 	Now        time.Time
+}
+
+// Listeners are the conversations that hear of a change.
+func (op ControlChange) Listeners() []domain.ThreadID {
+	all := []domain.ThreadID{}
+	if op.Tell != "" {
+		for _, tid := range append([]domain.ThreadID{op.State.Thread}, op.Also...) {
+			if tid != "" && !slices.Contains(all, tid) {
+				all = append(all, tid)
+			}
+		}
+	}
+	return all
 }
 
 // IntervenedWaits distinguishes an owner's replacement command from an
@@ -322,12 +356,12 @@ func (s *Store) ChangeControl(ctx context.Context, mid domain.MissionID, op Cont
 		}
 	}
 	var enqueued MissionMailboxItem
-	if item := op.Enqueue; item != nil {
-		if op.Override {
-			if err = stopPendingControl(ctx, tx, mid, say.T("本人已给出新指令")); err != nil {
-				return c, err
-			}
+	if op.Override {
+		if err = stopPendingControl(ctx, tx, mid, say.T("本人已给出新指令")); err != nil {
+			return c, err
 		}
+	}
+	if item := op.Enqueue; item != nil {
 		items, e := loadMailboxTx(ctx, tx, mid)
 		if e != nil {
 			return c, e
@@ -358,10 +392,13 @@ func (s *Store) ChangeControl(ctx context.Context, mid domain.MissionID, op Cont
 			if _, e = tx.ExecContext(ctx, "UPDATE missions SET status='active',updated_at=? WHERE id=?", now, mid); e != nil {
 				return c, e
 			}
+			if _, e = tx.ExecContext(ctx, "DELETE FROM system_state WHERE key=?", missionFailuresKey(mid)); e != nil {
+				return c, e
+			}
 		}
 	}
-	if op.Complete {
-		if !c.VerifiedJob() {
+	if op.Complete || op.Close != "" {
+		if op.Complete && !c.VerifiedJob() {
 			return c, ErrStaleControl
 		}
 		var busy int
@@ -373,7 +410,7 @@ func (s *Store) ChangeControl(ctx context.Context, mid domain.MissionID, op Cont
 		if busy != 0 {
 			return c, ErrStaleControl
 		}
-		if _, err = tx.ExecContext(ctx, `UPDATE missions SET status='completed',updated_at=? WHERE id=?`, now, mid); err != nil {
+		if _, err = tx.ExecContext(ctx, `UPDATE missions SET status=?,updated_at=? WHERE id=?`, cmp.Or(op.Close, domain.MissionCompleted), now, mid); err != nil {
 			return c, err
 		}
 		if _, err = tx.ExecContext(ctx, `UPDATE mission_workspace SET revision=?,checked_json=(
@@ -382,9 +419,9 @@ func (s *Store) ChangeControl(ctx context.Context, mid domain.MissionID, op Cont
 			return c, err
 		}
 	}
-	if op.Tell != "" && c.Thread != "" {
+	for _, tid := range op.Listeners() {
 		if _, err = tx.ExecContext(ctx, `INSERT INTO messages(id,chat_id,thread_id,session_id,sender_type,sender_id,direction,content,created_at)
-		 SELECT ?,chat_id,id,'','system','hub-result','internal',?,? FROM threads WHERE id=?`, domain.NewID("msg"), op.Tell, now, c.Thread); err != nil {
+		 SELECT ?,chat_id,id,'','system','hub-result','internal',?,? FROM threads WHERE id=?`, domain.NewID("msg"), op.Tell, now, tid); err != nil {
 			return c, err
 		}
 	}

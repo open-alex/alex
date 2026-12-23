@@ -710,6 +710,12 @@ export interface ProgressItem {
   unassigned?: boolean;
   /** Done, and the receipts prove it. */
   verified?: boolean;
+  /** What it changed and has not committed. */
+  files?: string[];
+  /** The answer that has these files checked as they are, while they wait for the owner. */
+  recheck?: string;
+  /** They are being checked, and that can be stopped. */
+  checking?: boolean;
   /** Whether Feishu has it too. Only for what waits for the owner, and only with Feishu set up. */
   notice?: { text: string; at?: string; failed?: boolean };
 }
@@ -755,6 +761,11 @@ export interface MissionDetail {
     open_tasks?: number;
     unchecked?: number;
     checklist?: DeliveryCheck[];
+    /** Why it cannot be called done right now. */
+    unfinished?: string;
+    /** What stays uncommitted if it is, and the state to say so with. */
+    leftover?: string;
+    generation?: string;
   };
   mission: MissionInfo;
   revisions: MissionRevision[] | null;
@@ -1183,7 +1194,7 @@ export const api = {
     reqJSON<{thread_id:string}>(`/api/v1/missions/${encodeURIComponent(id)}/threads`, {
       method:"POST", headers:webHeaders, body:JSON.stringify({thread_id}),
     }),
-  changeMission: (id:string, revision:number, data:{project_id?:string; checked?:number[]; action?:string}) =>
+  changeMission: (id:string, revision:number, data:{project_id?:string; checked?:number[]; action?:string; leave?:string}) =>
     reqJSON<{mission_id:string}>(`/api/v1/missions/${encodeURIComponent(id)}/workspace`, {
       method:"POST", headers:webHeaders, body:JSON.stringify({revision,...data}),
     }),
