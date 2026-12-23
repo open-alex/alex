@@ -627,19 +627,19 @@ func (h *Hub) settleIdleTurn(ctx context.Context, mid domain.MissionID, c store.
 	if c.Thread == "" || (c.Phase != "working" && c.Phase != "repairing" && c.Phase != "queued") || c.WaitID != "" {
 		return false
 	}
-	var status, delivery, author, reply string
-	err := h.store.Reader().QueryRowContext(ctx, `SELECT i.status,i.delivery,
+	var status, delivery, stopped, author, reply string
+	err := h.store.Reader().QueryRowContext(ctx, `SELECT i.status,i.delivery,coalesce(json_extract(i.item,'$.stop_requested_at'),''),
 		coalesce(json_extract(i.item,'$.author_id'),''), coalesce(json_extract(i.item,'$.reply_message_id'),'')
 		FROM instructions i
 		WHERE i.mission_id=? AND json_extract(i.item,'$.thread_id')=?
 		AND NOT EXISTS(SELECT 1 FROM instructions WHERE mission_id=? AND (status IN ('pending','in_flight','needs_review') OR delivery IN ('queued','sent','needs_review')))
 		AND NOT EXISTS(SELECT 1 FROM threads WHERE mission_id=? AND status IN ('starting','running','queued','waiting_approval','outcome_unknown'))
-		ORDER BY i.rowid DESC LIMIT 1`, mid, c.Thread, mid, mid).Scan(&status, &delivery, &author, &reply)
+		ORDER BY i.rowid DESC LIMIT 1`, mid, c.Thread, mid, mid).Scan(&status, &delivery, &stopped, &author, &reply)
 	over := []string{"done", "failed", "interrupted"}
 	if err != nil || !slices.Contains(over, status) || (delivery != "" && !slices.Contains(over, delivery)) {
 		return false
 	}
-	if job := workUnderCheck(c); status == "done" && job != nil {
+	if job := workUnderCheck(c); status == "done" && stopped == "" && job != nil {
 		now := h.now()
 		c.Phase, c.CWD, c.Asked, c.Since, c.AskAt = "checking", job.Change.Repository, false, now, now.Add(stallInterval)
 		c.Detail = say.T("正在独立检查候选改动")

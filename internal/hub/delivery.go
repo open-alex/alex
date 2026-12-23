@@ -141,6 +141,7 @@ func (h *Hub) restoreObservation(ctx context.Context, d store.Delivery, th domai
 // not decide that a node or a model died just because the Hub restarted.
 func (h *Hub) prepareDeliveries(ctx context.Context) (map[string]bool, error) {
 	h.slots.SetCaps(deviceTurns(ctx, h))
+	keepLeftDrafts(ctx, h, "")
 	deliveries, err := h.store.OpenDeliveries(ctx)
 	if err != nil {
 		return nil, err
@@ -327,6 +328,9 @@ func (h *Hub) continueInterrupted(ctx context.Context, d store.Delivery, th doma
 		ScopeRoots: sess.ScopeRoots, ResumeRef: sess.CLISessionRef, PrefixBlock: prefix.SystemText, ToolsHash: prefix.ToolsHash, PrefixHash: prefix.PrefixHash,
 		UserPrompt: "执行节点重启，已重新接入原会话。先核对上次进度，只续做同一目标中尚未完成的部分。不得重复已发生的操作，结果不确定就停下说明。"}
 	if !h.restoreObservation(ctx, d, th, &p) {
+		return false
+	}
+	if err = keepDraft(ctx, h, th, sess, true, ""); err != nil {
 		return false
 	}
 	if err = h.store.ContinueDelivery(ctx, d, next); err != nil {

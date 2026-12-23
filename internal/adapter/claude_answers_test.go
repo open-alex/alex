@@ -1,6 +1,7 @@
 package adapter
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -48,6 +49,41 @@ exit 1
 			}
 			if c.end == "error" && end.ErrorMessage != limit {
 				t.Errorf("the reason is %q", end.ErrorMessage)
+			}
+		})
+	}
+}
+
+// Claude has answered and the owner presses stop. Only what was at rest by then is
+// done. The answer stays either way.
+func TestClaudeIsNotDoneWhileACommandOfItsRuns(t *testing.T) {
+	t.Parallel()
+	const (
+		begins = `echo '{"type":"system","subtype":"init","session_id":"s"}'` + "\n"
+		runs   = `echo '{"type":"system","subtype":"task_started","task_id":"b1","tool_use_id":"t1","is_backgrounded":true}'` + "\n"
+		ends   = `echo '{"type":"system","subtype":"task_notification","task_id":"b1","tool_use_id":"t1","status":"completed"}'` + "\n"
+		answer = `echo '{"type":"assistant","message":{"content":[{"type":"text","text":"手册改好了。"}]}}'
+echo '{"type":"result","subtype":"success","is_error":false,"result":"手册改好了。"}'
+`
+		more = `echo '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"测试过了"}}}'` + "\n"
+	)
+	for name, c := range map[string][2]string{
+		"slow to leave":                {begins + answer, "completed"},
+		"the command is done as well":  {begins + runs + ends + answer, "completed"},
+		"the command runs":             {begins + runs + answer, "error"},
+		"it speaks about the command":  {begins + runs + answer + ends + begins + more, "error"},
+		"it has spoken about it, too":  {begins + runs + answer + ends + begins + answer, "completed"},
+		"it is sent to the background": {begins + strings.Replace(strings.Replace(runs, "task_started", "task_updated", 1), `"is_backgrounded":true`, `"patch":{"is_backgrounded":true}`, 1) + answer, "error"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			file := filepath.Join(t.TempDir(), "out")
+			a := NewClaudeAdapter(script(t, c[0]+"sh -c '"+writing(file)+"'"), "")
+			startTurn(t, t.Context(), a, "")
+			waitWriting(t, file)
+			stop(t, a)
+			if reply, end := turnEnd(t, a); reply != "手册改好了。" || end.Kind != c[1] {
+				t.Errorf("answered %q and ended with %s, want %s", reply, end.Kind, c[1])
 			}
 		})
 	}

@@ -442,14 +442,8 @@ func appendMessage(ctx context.Context, db messageWriter, m domain.Message) (dom
 	if m.CreatedAt.IsZero() {
 		m.CreatedAt = time.Now().UTC()
 	}
-	toks := domain.EstimateTokens(m.Content)
-	if m.SenderType != "user" { // what a person said is kept whole, however long
-		var cut bool
-		m.Content, cut, toks = domain.BoundTaskReport(m.Content, m.TranscriptRef)
-		m.Truncated = m.Truncated || cut
-	}
 	if m.TokenEstimate == 0 {
-		m.TokenEstimate = toks
+		m.TokenEstimate = domain.EstimateTokens(m.Content)
 	}
 	trInt, recInt := 0, 0
 	if m.Truncated {
@@ -465,11 +459,11 @@ func appendMessage(ctx context.Context, db messageWriter, m domain.Message) (dom
 		}
 	}
 	_, err := db.ExecContext(ctx,
-		`INSERT INTO messages(id, chat_id, thread_id, session_id, sender_type, sender_id, direction, content, attachments_json, external_msg_id, recalled, truncated, transcript_ref, token_estimate, created_at)
-		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		`INSERT INTO messages(id, chat_id, thread_id, session_id, sender_type, sender_id, direction, content, attachments_json, external_msg_id, recalled, truncated, transcript_ref, token_estimate, created_at, unfinished)
+		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		string(m.ID), string(m.ChatID), string(m.ThreadID), string(m.SessionID),
 		m.SenderType, m.SenderID, m.Direction, m.Content, string(attBytes), m.ExternalMsgID, recInt, trInt, m.TranscriptRef, m.TokenEstimate,
-		m.CreatedAt.UTC().Format(time.RFC3339Nano),
+		m.CreatedAt.UTC().Format(time.RFC3339Nano), m.Unfinished,
 	)
 	return m, err
 }
@@ -512,6 +506,12 @@ func (s *Store) GetMessageByExternalID(ctx context.Context, externalMsgID string
 	return m, nil
 }
 
+// RestoreMessage puts back the text of a message that had lost its middle.
+func (s *Store) RestoreMessage(ctx context.Context, id domain.MessageID, text string) error {
+	_, err := s.writer.ExecContext(ctx, `UPDATE messages SET content=?,truncated=0 WHERE id=? AND recalled=0`, text, id)
+	return err
+}
+
 // RecallMessageByExternalID hides recalled message content in DB & Web ADE and removes it from FTS5.
 func (s *Store) RecallMessageByExternalID(ctx context.Context, externalMsgID string) (domain.Message, error) {
 	m, err := s.GetMessageByExternalID(ctx, externalMsgID)
@@ -551,7 +551,7 @@ func (s *Store) MessageWindow(ctx context.Context, threadID domain.ThreadID, lim
 	rows, err := s.reader.QueryContext(ctx,
 		`WITH t AS (SELECT rowid AS rid,row_number() OVER (ORDER BY rowid) AS n,count(*) OVER () AS total FROM messages WHERE thread_id=?),
  w AS (SELECT * FROM t ORDER BY abs(n-COALESCE((SELECT n FROM t WHERE rid=(SELECT rowid FROM messages WHERE id=?)),total)) LIMIT ?)
- SELECT id,chat_id,thread_id,session_id,sender_type,sender_id,direction,content,COALESCE(attachments_json,'[]'),external_msg_id,recalled,truncated,transcript_ref,token_estimate,created_at,
+ SELECT id,chat_id,thread_id,session_id,sender_type,sender_id,direction,content,COALESCE(attachments_json,'[]'),external_msg_id,recalled,truncated,transcript_ref,token_estimate,created_at,unfinished,
   (SELECT min(n)>1 FROM w),(SELECT max(n)<total FROM w)
   FROM messages WHERE rowid IN (SELECT rid FROM w)
   ORDER BY rtrim(created_at,'Z'),rowid`, threadID, target, limit)
@@ -563,7 +563,7 @@ func (s *Store) MessageWindow(ctx context.Context, threadID domain.ThreadID, lim
 		var m domain.Message
 		var mid, cid, tid, sid, attJSON, cAt string
 		var trInt, recInt int
-		if err := rows.Scan(&mid, &cid, &tid, &sid, &m.SenderType, &m.SenderID, &m.Direction, &m.Content, &attJSON, &m.ExternalMsgID, &recInt, &trInt, &m.TranscriptRef, &m.TokenEstimate, &cAt, &older, &newer); err != nil {
+		if err := rows.Scan(&mid, &cid, &tid, &sid, &m.SenderType, &m.SenderID, &m.Direction, &m.Content, &attJSON, &m.ExternalMsgID, &recInt, &trInt, &m.TranscriptRef, &m.TokenEstimate, &cAt, &m.Unfinished, &older, &newer); err != nil {
 			return nil, false, false, err
 		}
 		m.ID = domain.MessageID(mid)

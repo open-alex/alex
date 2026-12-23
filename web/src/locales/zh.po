@@ -1795,6 +1795,10 @@ msgstr "偏好"
 msgid "偏好识别预算 · {0}"
 msgstr "偏好识别预算 · {0}"
 
+#: src/pages/ChatPage.tsx
+msgid "停在半截"
+msgstr "停在半截"
+
 #: src/components/models/ClassifierPanel.tsx
 msgid "停掉"
 msgstr "停掉"
@@ -3154,11 +3158,6 @@ msgstr "完成的事项会留在这里"
 #: src/pages/ModelsPage.tsx
 msgid "完整模型目录"
 msgstr "完整模型目录"
-
-#. placeholder {0}: m.TranscriptRef
-#: src/pages/ChatPage.tsx
-msgid "完整记录引用: {0}"
-msgstr "完整记录引用: {0}"
 
 #: src/pages/MissionsPage.tsx
 msgid "定位回复"
@@ -4671,10 +4670,6 @@ msgstr "折叠侧栏 (⌘B)"
 #: src/components/telemetry/BudgetCard.tsx
 msgid "护栏正常"
 msgstr "护栏正常"
-
-#: src/pages/ChatPage.tsx
-msgid "报告已截断 ≤4000 tok"
-msgstr "报告已截断 ≤4000 tok"
 
 #: src/components/telemetry/OpsCards.tsx
 #: src/pages/ChatPage.tsx

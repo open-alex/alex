@@ -303,13 +303,14 @@ func addToTurn(ctx context.Context, h *Hub, req SendRequest, chat domain.ChatID,
 // Without an answer it stays "sending". Asked again under the same number, the
 // device says what became of it and does not take it in twice.
 func handOverWords(ctx context.Context, h *Hub, f store.Followup, sid domain.SessionID, node domain.NodeID, words string) store.Followup {
+	asked := time.Now().UTC() // the answer may be here before the device says that it took them in
 	err := h.nodes.SendSteer(ctx, node, protocol.SteerTurnParams{CommandID: f.ID, SessionID: sid, Prompt: words})
 	var refused *protocol.WireError
 	switch {
 	case err == nil:
 		req := unpack(f)
 		th, e := h.store.GetThread(ctx, f.ThreadID)
-		if _, e2 := sayWords(ctx, h, req, domain.Message{ChatID: th.ChatID, ThreadID: f.ThreadID, SenderType: "user", SenderID: req.Channel, Direction: "inbound", Content: f.Text, ExternalMsgID: f.Key}); cmp.Or(e, e2) != nil {
+		if _, e2 := sayWords(ctx, h, req, domain.Message{ChatID: th.ChatID, ThreadID: f.ThreadID, SenderType: "user", SenderID: req.Channel, Direction: "inbound", Content: f.Text, ExternalMsgID: f.Key, CreatedAt: asked}); cmp.Or(e, e2) != nil {
 			return f // asked about again
 		}
 		f.Status = store.FollowupSent
@@ -364,7 +365,7 @@ func sendHeld(ctx context.Context, h *Hub, tid domain.ThreadID) (SendResult, []s
 		}
 		return SendResult{}, nil
 	}
-	if !never && last.State != "done" && status != string(domain.SessionCompleted) {
+	if !never && (last.Item.StopAt != nil || last.State != "done" && status != string(domain.SessionCompleted)) {
 		held = slices.DeleteFunc(held, func(f store.Followup) bool {
 			if f.Past == last.Item.ID {
 				return false

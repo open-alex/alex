@@ -172,6 +172,23 @@ func TestGoalSetDuringATurnKeepsItsDelivery(t *testing.T) {
 	}
 }
 
+// The turn may be done by the time the stop arrives. Its change is still not
+// checked and committed behind the owner's back.
+func TestWhatAStoppedTurnChangedIsNotDelivered(t *testing.T) {
+	h, cmds := ownerSite(t)
+	res := speak(t, h, "/api/v1/intake/send", map[string]string{"prompt": "改完接口再更新文档，你盯到两边一致"}, viaLocal)
+	cmd := nextDispatch(t, cmds)
+	asks(t, h, cmd, map[string]any{"action": "goal", "goal": "接口和文档一致"})
+	if _, err := h.store.RequestStop(t.Context(), cmd.CommandID, h.now()); err != nil {
+		t.Fatal(err)
+	}
+	finishWith(t, h, cmd, map[string]any{"project_change": protocol.ProjectChange{Repository: hostedRepo, Branch: "main", Base: "a", Before: "b", After: "c"}})
+	th := mustThread(t, h, res.ThreadID)
+	if c, err := h.store.Control(t.Context(), th.MissionID); err != nil || c.Phase != "review" || c.Job != nil || th.Status != "completed" {
+		t.Fatalf("%s %+v %v", th.Status, c, err)
+	}
+}
+
 func finishWith(t *testing.T, h *Hub, cmd protocol.DispatchCommandParams, end map[string]any) {
 	t.Helper()
 	end["command_id"] = cmd.CommandID

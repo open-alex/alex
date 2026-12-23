@@ -292,7 +292,8 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 	// Only this goroutine assembles the public text. A new native turn must
 	// not inherit an earlier answer when the next turn fails to produce one.
 	var lastText strings.Builder
-	var terminal, partial bool
+	var terminal, partial, begun, kept bool
+	var spoken numbering
 	var writeErr error
 	var end []protocol.AdapterEvent
 	finish := func(events ...protocol.AdapterEvent) {
@@ -412,7 +413,7 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 		switch method {
 		case "turn/started":
 			lastText.Reset()
-			terminal, partial = false, false
+			terminal, partial, begun, kept = false, false, true, false
 			if turn, ok := params["turn"].(map[string]any); ok {
 				c.mu.Lock()
 				cs.turnID, _ = turn["id"].(string)
@@ -421,6 +422,12 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 			}
 		case "item/started":
 			if item, ok := params["item"].(map[string]any); ok {
+				// The owner cut in. Codex leaves what it was saying at that and begins anew.
+				if item["type"] == "userMessage" && lastText.Len() > 0 {
+					c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "message", Text: lastText.String(), GoesOn: true, Unfinished: partial})
+					lastText.Reset()
+					partial, kept, spoken.cut = false, true, true
+				}
 				if ev := codexItemEvent(req.SessionID, item, true); ev != nil {
 					c.emit(*ev)
 				}
@@ -451,44 +458,49 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 			}
 		case "item/agentMessage/delta":
 			if d, _ := params["delta"].(string); d != "" {
+				id, _ := params["itemId"].(string)
+				part := spoken.of(id)
 				if !partial {
 					lastText.Reset()
 					partial = true
 				}
 				lastText.WriteString(d)
-				c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "delta", Text: d})
+				c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "delta", Text: d, Part: part})
 			}
 		case "item/completed":
 			if item, ok := params["item"].(map[string]any); ok {
 				if item["type"] == "agentMessage" {
 					if txt, _ := item["text"].(string); txt != "" {
 						if !partial {
-							c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "delta", Text: txt})
+							id, _ := item["id"].(string)
+							c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "delta", Text: txt, Part: spoken.of(id)})
 						}
 						lastText.Reset()
 						lastText.WriteString(txt)
 					}
-					partial = false
+					partial, spoken.cut = false, true
 				} else if ev := codexItemEvent(req.SessionID, item, false); ev != nil {
 					c.emit(*ev)
 				}
 			}
 		case "thread/tokenUsage/updated":
 			if tu, ok := params["tokenUsage"].(map[string]any); ok {
-				if inTok, cached, cw, outTok, emit := computeCodexUsageDelta(cs, tu); emit {
+				// Taken up again, a thread first repeats what it had used before.
+				if inTok, cached, cw, outTok, emit := computeCodexUsageDelta(cs, tu); emit && begun {
 					usedModel := cs.resolvedModel
 					if usedModel == "" {
 						usedModel = req.Model
 					}
 					c.emit(protocol.AdapterEvent{
-						SessionID:    req.SessionID,
-						Kind:         "usage",
-						Model:        usedModel,
-						InputTokens:  inTok,
-						CachedTokens: cached,
-						CacheWrite:   cw,
-						OutputTokens: outTok,
-						PrefixReused: cached > 0,
+						SessionID:     req.SessionID,
+						Kind:          "usage",
+						Model:         usedModel,
+						InputTokens:   inTok,
+						CachedTokens:  cached,
+						CacheWrite:    cw,
+						OutputTokens:  outTok,
+						PrefixReused:  cached > 0,
+						ContextTokens: inTok,
 					})
 				}
 			}
@@ -509,6 +521,10 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 				continue
 			}
 			txt := lastText.String()
+			if txt == "" && kept {
+				finish(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "completed"})
+				continue
+			}
 			if txt == "" {
 				fail(domain.ErrProtocol, "Codex returned no assistant response")
 				continue
