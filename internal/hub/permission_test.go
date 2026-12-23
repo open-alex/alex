@@ -263,9 +263,9 @@ func TestFullAccessStopsWhereReadingIsAllThereIs(t *testing.T) {
 			t.Fatal(err)
 		}
 		var got SendRequest
-		h.missionDispatchFn = func(_ context.Context, req SendRequest) (SendResult, error) {
+		h.missionDispatchFn = func(ctx context.Context, req SendRequest) (SendResult, error) {
 			got = req
-			return SendResult{ThreadID: "th", SessionID: "ses"}, h.store.BindMissionRun(t.Context(), m.ID, req.missionItemID, "th", "ses", "node", "in")
+			return SendResult{ThreadID: "th", SessionID: "ses"}, h.store.BindMissionRun(ctx, m.ID, req.missionItemID, "th", "ses", "node", "in")
 		}
 		// It plans first, reading only, and then does the work.
 		for _, want := range []domain.PermissionMode{domain.PermPlan, domain.PermBypass} {

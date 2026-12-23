@@ -4433,8 +4433,8 @@ msgid "打开飞书搜索机器人发一句「你好」，它只回答你本人�
 msgstr "打开飞书搜索机器人发一句「你好」，它只回答你本人。拉进群后默认不回答：先在群里 <0>@机器人</0> 一次，再到渠道管理里打开那个群。"
 
 #: src/pages/PermissionCard.tsx
-msgid "托管项目不会自动检查和交付，任务中断后不会自己接着做。"
-msgstr "托管项目不会自动检查和交付，任务中断后不会自己接着做。"
+msgid "托管项目不会自动检查和交付。"
+msgstr "托管项目不会自动检查和交付。"
 
 #: src/components/chat/threadActivity.ts
 #: src/lib/workStatus.ts
@@ -8590,8 +8590,8 @@ msgid "适用端 · {0}"
 msgstr "适用端 · {0}"
 
 #: src/pages/PermissionCard.tsx
-msgid "选「完全放开」后，Alex 也不再核对改动：托管项目不会自动检查和交付，任务中断后不会自己接着做。"
-msgstr "选「完全放开」后，Alex 也不再核对改动：托管项目不会自动检查和交付，任务中断后不会自己接着做。"
+msgid "选「完全放开」后，Alex 也不再核对改动，托管项目不会自动检查和交付。"
+msgstr "选「完全放开」后，Alex 也不再核对改动，托管项目不会自动检查和交付。"
 
 #: src/pages/ProjectRepositories.tsx
 msgid "选中建议仓库"

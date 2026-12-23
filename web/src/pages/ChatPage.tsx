@@ -1212,8 +1212,8 @@ export function ChatPage() {
               />
             )}
             {permissionActual && (
-              <div role="status" data-perm-note className="flex items-start gap-1.5 px-1 text-[12px] leading-snug text-[var(--attention-fg)]">
-                <AlertTriangle className="mt-[2px] size-3.5 shrink-0" strokeWidth={1.75} />
+              <div role="status" data-perm-note className="flex items-start gap-1.5 px-1 text-[12px] leading-snug text-[var(--ink-2)]">
+                <AlertTriangle className="mt-[2px] size-3.5 shrink-0 text-[var(--attention-fg)]" strokeWidth={1.75} />
                 <span className="min-w-0">{permissionActual.note}</span>
               </div>
             )}

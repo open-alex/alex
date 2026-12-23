@@ -544,9 +544,9 @@ function ActionGroup({ group, active, held, expanded, onToggle, onOpenDiff }: Om
             <div
               key={step.id ?? i}
               data-blocked-step
-              className="flex min-w-0 items-start gap-1.5 rounded-md bg-[var(--attention-soft)] px-2 py-1.5 text-[12.5px] leading-snug text-[var(--attention-fg)]"
+              className="flex min-w-0 items-start gap-2 text-[12.5px] leading-snug text-[var(--ink-2)]"
             >
-              <Shield className="mt-[2px] size-3.5 shrink-0" strokeWidth={1.75} />
+              <Shield className="mt-[2px] size-3.5 shrink-0 text-[var(--attention-fg)]" strokeWidth={1.75} />
               <span className="min-w-0 [overflow-wrap:anywhere]">
                 {why
                   ? <Trans>自动模式拦下了 <code className="font-mono text-[12px]">{what}</code>：{why}</Trans>

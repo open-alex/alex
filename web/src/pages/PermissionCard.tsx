@@ -69,7 +69,7 @@ export function PermissionCard() {
         <ul className="m-0 flex list-disc flex-col gap-1 pl-4 text-[12.5px] leading-relaxed text-[var(--ink-2)]">
           <li>{t`已有的对话不变。要改哪一条，在它的输入框下面选。`}</li>
           <li>{t`「自动」可能不问你就推送到当前仓库。`}</li>
-          <li>{t`选「完全放开」后，Alex 也不再核对改动：托管项目不会自动检查和交付，任务中断后不会自己接着做。`}</li>
+          <li>{t`选「完全放开」后，Alex 也不再核对改动，托管项目不会自动检查和交付。`}</li>
           <li>{t`群聊和外人始终只读。只授权了部分目录的设备按它自己的授权来，不接受「完全放开」。`}</li>
         </ul>
 
@@ -87,7 +87,7 @@ export function PermissionCard() {
                     const does = tierNote(program, id);
                     return (
                       <div key={id} className="flex min-w-0 gap-2 text-[12px] leading-snug md:block">
-                        <dt className="w-[56px] shrink-0 text-[var(--ink-3)]">{name}</dt>
+                        <dt className="w-[68px] shrink-0 text-[var(--ink-3)] md:w-auto">{name}</dt>
                         <dd className={"m-0 min-w-0 " + (does?.degraded ? "text-[var(--attention-fg)]" : "text-[var(--ink-2)]")}>{does?.note}</dd>
                       </div>
                     );
@@ -114,7 +114,7 @@ export function PermissionCard() {
         <ul className="m-0 flex list-disc flex-col gap-1.5 pl-4 text-[13px] leading-relaxed">
           <li>{t`改文件、删文件、跑命令、联网、推送代码，都不再问你，也不再检查。`}</li>
           <li>{t`它能动那台设备上你自己能动的所有东西，不只是当前目录。`}</li>
-          <li>{t`托管项目不会自动检查和交付，任务中断后不会自己接着做。`}</li>
+          <li>{t`托管项目不会自动检查和交付。`}</li>
         </ul>
       </AlertDialog>
     </Card>
