@@ -122,6 +122,10 @@ func newMockFeishuOpenAPI(t *testing.T) *mockFeishuOpenAPI {
 			Query:  r.URL.RawQuery,
 			Body:   bodyStr,
 		})
+		if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/reactions") {
+			m.rxSeq++ // in the order of the calls, which is how mark counts them
+		}
+		rx := m.rxSeq
 		m.mu.Unlock()
 
 		w.Header().Set("Content-Type", "application/json")
@@ -300,7 +304,7 @@ func newMockFeishuOpenAPI(t *testing.T) *mockFeishuOpenAPI {
 			_, _ = w.Write([]byte(`{"code":0,"msg":"ok","data":{}}`))
 
 		case strings.HasPrefix(r.URL.Path, "/open-apis/im/v1/messages/") && strings.HasSuffix(r.URL.Path, "/reactions") && r.Method == http.MethodPost:
-			rid := fmt.Sprintf("rx_%d", atomic.AddInt64(&m.rxSeq, 1))
+			rid := fmt.Sprintf("rx_%d", rx)
 			_, _ = fmt.Fprintf(w, `{"code":0,"msg":"ok","data":{"reaction_id":%q}}`, rid)
 
 		case strings.Contains(r.URL.Path, "/reactions/") && r.Method == http.MethodDelete:

@@ -137,9 +137,10 @@ func scanRoutes(rows *sql.Rows, err error) ([]Route, error) {
 }
 
 // ReopenOutbox gives an answered message its answer row back, because the
-// answer was a question and the owner replied to it.
+// answer was a question and the owner replied to it, or because it is sent after
+// all once it was said that it is not.
 func (s *Store) ReopenOutbox(ctx context.Context, id domain.OutboxID) error {
-	_, err := s.writer.ExecContext(ctx, `UPDATE outbox SET status='pending', retry_count=0, payload_json=json_remove(payload_json,'$.text'), updated_at=? WHERE id=? AND status='sent'`, nowRFC3339(), string(id))
+	_, err := s.writer.ExecContext(ctx, `UPDATE outbox SET status='pending', retry_count=0, payload_json=json_remove(payload_json,'$.text','$.shown.state'), updated_at=? WHERE id=? AND status IN ('sent','canceled')`, nowRFC3339(), string(id))
 	return err
 }
 
