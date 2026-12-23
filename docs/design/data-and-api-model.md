@@ -25,7 +25,7 @@
 
 ### 1.2 消息、FTS5 全文索引、Mission 与 Vault
 
-- `messages(id TEXT PRIMARY KEY, chat_id TEXT, thread_id TEXT, session_id TEXT, sender_type TEXT, sender_id TEXT, direction TEXT, content TEXT, truncated INTEGER, transcript_ref TEXT, token_estimate INTEGER, created_at TEXT)`
+- `messages(id TEXT PRIMARY KEY, chat_id TEXT, thread_id TEXT, session_id TEXT, sender_type TEXT, sender_id TEXT, direction TEXT, content TEXT, truncated INTEGER, transcript_ref TEXT, token_estimate INTEGER, created_at TEXT)`。`sender_type=user` 的 `content` 是原话全文，不截断；`truncated=1` 的只有回答，以及旧版本存下的长话
 - `messages_fts`: `CREATE VIRTUAL TABLE messages_fts USING fts5(message_id UNINDEXED, thread_id UNINDEXED, content);` + `AFTER INSERT` / `AFTER DELETE` 触发器保持同步。
 - `missions(id TEXT PRIMARY KEY, agent_id TEXT, title TEXT, status TEXT, current_revision_no INTEGER, current_revision_id TEXT, ledger_json TEXT, created_at TEXT, updated_at TEXT)`
   - 触发器：`BEFORE DELETE ON missions BEGIN SELECT RAISE(ABORT, 'mission delete forbidden'); END;`
@@ -35,6 +35,8 @@
 - `approvals(id TEXT PRIMARY KEY, session_id TEXT, thread_id TEXT, node_id TEXT, kind TEXT, payload_json TEXT, status TEXT, resolver TEXT, expires_at TEXT, created_at TEXT, resolved_at TEXT)`
 - `triggers(id TEXT PRIMARY KEY, agent_id TEXT, mission_id TEXT, kind TEXT, schedule_expr TEXT, coalesce_key TEXT, enabled INTEGER, paused_by_restore INTEGER, next_run_at TEXT, last_run_at TEXT)`。`schedule_expr` 的钟点按 Hub 本机时区理解，两个时间存 UTC
 - `outbox(id TEXT PRIMARY KEY, channel TEXT, chat_id TEXT, thread_id TEXT, idempotency_key TEXT UNIQUE, payload_json TEXT, status TEXT, retry_count INTEGER, created_at TEXT, updated_at TEXT)`
+  - 每条飞书来信占一行，键为 `feishu-reply-` 加消息编号。`payload_json.shown` 记已经给本人看到什么：`turn`（由哪一轮来答）、`card`、`message`、`reaction`（卡片、卡片所在消息和表情的编号）、`state`（最后要显示的状态）。服务重启后照它收尾。这句并进后一句时 `status` 为 `canceled`，不再单独回复
+- `routes`：每句话被送到了哪里、为什么，供回执、反问和挪动使用。`quoted` 是被引用的那条消息的编号，内容每次从 `messages` 现取
 - `usage_events(id TEXT PRIMARY KEY, session_id TEXT, thread_id TEXT, mission_id TEXT, node_id TEXT, harness TEXT, model TEXT, input_tokens INTEGER, cached_input_tokens INTEGER, cache_write_tokens INTEGER, output_tokens INTEGER, cost_usd REAL, prefix_reused INTEGER, created_at TEXT)`
 - `vault_secrets(name TEXT PRIMARY KEY, scope TEXT, ciphertext BLOB, nonce BLOB, updated_at TEXT)` — 使用启动/导出的 256-bit 主密钥执行 **AES-256-GCM** 加解密；`alex hub init` 将恢复密钥（Base64/Hex 文本文件 `0600`）导出到用户指定安全位置。
 - `system_state(key TEXT PRIMARY KEY, value TEXT)` — 存储 `hub_instance_id`、`schema_version`、`restore_flag`、`node_seq` 等。
@@ -63,6 +65,6 @@
    - **Byte-Identical Prefix Freeze 契约**：同一 Session 生命周期内，静态系统指令与 MCP `tools/list` 必须保持按名称排序且字节稳定（仅将动态 Ledger/队列状态作为 `<alex_delta>` 附在当前轮次末尾），最大限度保障 Prompt Cache 复用率。
 3. **Working-State Ledger 与有界任务报告规范**：
    - **Ledger 预算**：每个 Thread/Mission 维护紧凑 JSON `WorkingStateLedger`（目标、已完成里程碑、阻塞/待审批项、下一动作、关键文件引用），序列化注入大小强制裁剪至 **`<= 500` tokens**（约 `<= 1800` 字节）。
-   - **Task Report 预算**：子任务原始日志落盘至引用路径（`transcript_ref`），入库与注入主对话的 `report_summary` 严格截断至 **`<= 4000` tokens**（超出时保留头 `~800` tokens + 尾 `~800` tokens + `transcript_ref`）。
+   - **Task Report 预算**：子任务原始日志落盘至引用路径（`transcript_ref`），入库与注入主对话的 `report_summary` 严格截断至 **`<= 4000` tokens**（超出时保留头 `~800` tokens + 尾 `~800` tokens + `transcript_ref`）。只管模型和子任务的产出，本人的原话不在此列。
    - **Waiting Approval 槽位释放**：当运行中 `Session` 进入 `waiting_approval` 时，立即让出所在设备的位置，让其他排队的任务先行推进；审批结果回传后重新排队恢复执行。
    - **位置按设备算**：每台设备默认同时做 4 件，存在 `system_state` 的 `device_turns`，设备页可以改（1 到 20）。规则见 [runtime-and-permissions.md](runtime-and-permissions.md)。

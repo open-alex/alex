@@ -243,13 +243,13 @@ sequenceDiagram
     Hub-->>Owner: 实时单向同步到 Web ADE 总台（Web 普通消息不反推飞书）
 
     alt 显式引用卡片 / 具体 Session 内 / 按钮回调
-        Hub->>Route: L0 0ms 直接锁定 session_id（跳过防抖与分类）
+        Hub->>Route: L0 0ms 直接锁定 session_id（跳过防抖与分类），被引用的内容随这句话一起下发
     else IM 裸发消息
         Hub->>Hub: 自适应防抖（Web 空闲 0ms；仅 IM 短窗合批；按钮和 /stop 立即清空缓冲）
         Hub->>Route: 分类器在“接着哪条说、停哪件、停全部、看全部进度、新事”里选一个（材料是最近 8 条对话的标题、状态、最近一问一答）
     end
 
-    alt 把握不够（停止低于 0.95，其他低于 0.7）
+    alt 把握不够（停止低于 0.95，其他低于 0.7），或引用的消息认不出是哪条
         Route-->>Owner: ASK_CLARIFY（按钮里点一下，这句话存着，点了才办）
     else 命中已有 Session #1
         Route->>Slot: 入队 Session #1 Mailbox（Turn 2..N 常态 0 字节注入）
