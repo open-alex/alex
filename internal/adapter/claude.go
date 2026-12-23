@@ -179,8 +179,10 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 	var partial bool
 	var gotResult bool
 	var spoken numbering
-	var given int64      // what the last call had to read
-	var answers []string // Claude speaks again once a command in the background is done
+	var given int64             // what the last call had to read
+	var answers []string        // Claude speaks again once a command in the background is done
+	behind := map[string]bool{} // those commands
+	var again bool              // it has begun to
 	resolvedModel := req.Model
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
@@ -237,7 +239,17 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 				}
 			}
 		case "system":
-			if sub, _ := raw["subtype"].(string); sub == "init" {
+			task, _ := raw["task_id"].(string)
+			patch, _ := raw["patch"].(map[string]any)
+			switch raw["subtype"] {
+			case "task_started", "task_updated":
+				if raw["is_backgrounded"] == true || patch["is_backgrounded"] == true {
+					behind[task] = true
+				}
+			case "task_notification":
+				delete(behind, task)
+			case "init":
+				again = gotResult
 				sid, _ := raw["session_id"].(string)
 				if m, _ := raw["model"].(string); m != "" && resolvedModel == "" {
 					resolvedModel = m
@@ -326,7 +338,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 				}
 			}
 		case "result":
-			gotResult = true
+			gotResult, again = true, false
 			isErr, _ := raw["is_error"].(bool)
 			reason, _ := raw["terminal_reason"].(string)
 			resText, _ := raw["result"].(string)
@@ -382,7 +394,10 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 		c.emitError(req.SessionID, domain.ErrProtocol, "read claude stream: "+readErr.Error())
 		return
 	}
-	if err != nil && !gotResult {
+	if err != nil && (!gotResult || again || len(behind) > 0) {
+		if len(answers) > 0 {
+			c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "message", Text: strings.Join(answers, "\n\n")})
+		}
 		errMsg := strings.TrimSpace(stderrBuf.String())
 		if errMsg == "" {
 			errMsg = err.Error()
