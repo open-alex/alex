@@ -220,6 +220,7 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 		if calledOff && active {
 			r.Detail = ""
 		}
+		kept := answerKept(ctx, h, c)
 		switch {
 		case box.Review != nil:
 			r.Thread, r.Phase, r.Generation = box.Review.ThreadID, "unknown", ""
@@ -239,6 +240,10 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 			if box.Queued != nil {
 				r.Detail = say.T("旧版本指令仍在执行，新指令已排队")
 			}
+			p.Doing = append(p.Doing, r)
+		case kept != "":
+			r.Phase, r.Generation, r.AskAt = "offline", "", nil
+			r.Detail = say.T("已收到你的答复。%s，等它回来就做", kept)
 			p.Doing = append(p.Doing, r)
 		case awaitsWord(ctx, h, m, c):
 			p.Owner = append(p.Owner, askWhetherDone(ctx, h, m, r, reached(ctx, h, c)))

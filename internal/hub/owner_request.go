@@ -131,7 +131,25 @@ func answerAsked(ctx context.Context, h *Hub, req *SendRequest, last domain.Sess
 			req.NodeName, req.CWD = string(c.Node), c.CWD
 		}
 	}
+	if err == nil && !busy && len(req.Nodes) == 0 && awaits(ctx, h, store.Followup{ThreadID: th.ID, Request: pack(*req)}) != "" {
+		res, err = keepWords(ctx, h, *req, last, nil, false, nil) // only that device can act on the answer
+		return res, true, err
+	}
 	return res, false, err
+}
+
+// answerKept tells what an answer waits for that the owner has given already.
+// What it goes to is left as it was until then, so he can take it back.
+func answerKept(ctx context.Context, h *Hub, c store.MissionControl) string {
+	if c.Thread == "" || !asksOwner(h, c, c.Thread) {
+		return ""
+	}
+	waiting, _ := h.store.Followups(ctx, c.Thread)
+	i := slices.IndexFunc(waiting, func(f store.Followup) bool { return f.Status == store.FollowupHeld })
+	if i < 0 {
+		return ""
+	}
+	return awaits(ctx, h, waiting[i])
 }
 
 type ownerRequestArgs struct {

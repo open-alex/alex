@@ -617,6 +617,87 @@ func goesRightAfter(t *testing.T, name, moment string) string {
 	return "refused"
 }
 
+// The owner answers what a goal asks him while the device is away that alone can
+// act on it. The answer is kept and goes out once the device is back, in every
+// entry, and what the goal waited for cannot set it off a second time.
+func TestAnAnswerWaitsForItsDevice(t *testing.T) {
+	const words = "不等了，直接部署"
+	begin := func(t *testing.T, entry string) (h *Hub, mac, mbp *stopDevice, tid domain.ThreadID, mid, target domain.MissionID) {
+		h, mac, mbp = twoDesks(t, hasDirs())
+		res, no := ask(t, h, entry, "", "支付改造做完后部署到演练站")
+		if no != "" {
+			t.Fatal(no)
+		}
+		cmd := mac.dispatched(1)
+		target = addMission(t, h, "支付改造")
+		asks(t, h, cmd, map[string]any{"action": "wait", "until": "mission", "mission_id": target, "then": "部署到演练站"})
+		mac.done(cmd)
+		waitForCondition(t, 3*time.Second, func() bool { return h.AtRest(t.Context(), res.ThreadID) }, "the turn to end")
+		tid, mid = res.ThreadID, mustThread(t, h, res.ThreadID).MissionID
+		c := controlOf(t, h, tid)
+		c.AskAt = h.now().Add(-time.Second)
+		if _, err := h.store.ChangeControl(t.Context(), mid, store.ControlChange{State: c, Now: h.now()}); err != nil {
+			t.Fatal(err)
+		}
+		h.tickControls(t.Context())
+		if lanes, _ := placed(t, h, ofMission(mid)); !slices.Equal(lanes, []string{"等你"}) {
+			t.Fatalf("does not ask: %v", lanes)
+		}
+		mac.drop()
+		return h, mac, mbp, tid, mid, target
+	}
+	for entry := range ownerEntries {
+		t.Run(entry, func(t *testing.T) {
+			h, mac, mbp, tid, mid, target := begin(t, entry)
+			res, no := ask(t, h, entry, tid, words)
+			if no != "" || !strings.Contains(res.StatusText, "mac 不在线，等它回来再发") {
+				t.Fatalf("not kept: %q %+v", no, res)
+			}
+			wantWaiting(t, h, tid, "held", "mac 不在线，等它回来再发", words)
+			lanes, it := placed(t, h, ofMission(mid))
+			if !slices.Equal(lanes, []string{"正在做"}) || !strings.Contains(it.Detail, "已收到你的答复") || !strings.Contains(it.Detail, "mac 不在线") {
+				t.Fatalf("%v %+v", lanes, it)
+			}
+			// What it waited for comes true meanwhile. His word stands.
+			if err := h.store.ChangeMission(t.Context(), target, store.MissionChange{Action: "complete", Checked: &[]int{}, Revision: 1}); err != nil {
+				t.Fatal(err)
+			}
+			setTestNow(h, h.now().Add(5*time.Minute))
+			h.tickControls(t.Context())
+			sendWaiting(t.Context(), h)
+			mac.connect()
+			sendWaiting(t.Context(), h)
+			cmd := mac.dispatched(2)
+			if cmd.ThreadID != tid || !strings.HasPrefix(cmd.UserPrompt, words) || !strings.Contains(cmd.UserPrompt, "这句话答复的是") {
+				t.Fatalf("%+v", cmd)
+			}
+			h.tickControls(t.Context())
+			mac.done(cmd)
+			waitForCondition(t, 3*time.Second, func() bool { return h.AtRest(t.Context(), tid) }, "the turn to end")
+			h.tickControls(t.Context())
+			h.drainPendingMissions(t.Context())
+			mac.noMore(2)
+			mbp.none(t)
+			if lanes, _ := placed(t, h, ofMission(mid)); !slices.Equal(lanes, []string{"已回复"}) {
+				t.Fatalf("%v", lanes)
+			}
+		})
+	}
+	t.Run("撤回了就还在问", func(t *testing.T) {
+		h, _, _, tid, mid, _ := begin(t, "本机")
+		if _, no := ask(t, h, "本机", tid, words); no != "" {
+			t.Fatal(no)
+		}
+		list := wantWaiting(t, h, tid, "held", "", words)
+		if w := webCall(t, h, "DELETE", "/api/v1/followups/"+list[0].ID, nil, nil); w.Code != 200 {
+			t.Fatalf("%d %s", w.Code, w.Body)
+		}
+		if lanes, it := placed(t, h, ofMission(mid)); !slices.Equal(lanes, []string{"等你"}) || it.WaitID == "" {
+			t.Fatalf("%v %+v", lanes, it)
+		}
+	})
+}
+
 func TestNoDeviceIsLeftForPlainWords(t *testing.T) {
 	for name := range ownerEntries {
 		t.Run(name, func(t *testing.T) {

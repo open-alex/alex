@@ -358,6 +358,9 @@ func (h *Hub) tickControl(ctx context.Context, mid domain.MissionID, c store.Mis
 	if h.settleIdleTurn(ctx, mid, c) {
 		return
 	}
+	if answerKept(ctx, h, c) != "" { // or it would be done with the answer and without it
+		return
+	}
 	now := h.now()
 	if c.WaitID != "" {
 		tr, err := h.store.GetTrigger(ctx, c.WaitID)
