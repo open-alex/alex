@@ -1,3 +1,5 @@
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { test, expect, capture } from "./fixture.js";
 import { asks, looks } from "./tools.js";
 
@@ -125,7 +127,7 @@ test("原会话查询修改原因和完成清单，仍在原来的执行器会�
   });
   await page.reload();
   await ask(page, asks("等 2 小时后再核对全部结果", "wait", { until: "time", seconds: 7200, then: "核对全部结果" }));
-  await expect(receipt).toContainText("已登记等待");
+  await expect(receipt).toHaveText(/\d\d:\d\d 接着做：核对全部结果/);
   const why = await ask(page, looks("上次为什么改、现在卡哪、下一步呢"));
   await expect(why).toContainText("手机端遮挡了提交按钮");
   await expect(why).toContainText("第 2 版");
@@ -149,7 +151,7 @@ test("等待自动恢复时显示系统回执，用户原话只出现一次", as
   await page.goto("/c");
   const input = asks("等 1 秒后再核对结果", "wait", { until: "time", seconds: 1, then: "核对结果" });
   await ask(page, input);
-  await expect(page.locator("[data-owner-receipt]")).toContainText("已登记等待");
+  await expect(page.locator("[data-owner-receipt]")).toHaveText(/\d\d:\d\d 接着做：核对结果/);
   const tid = page.url().split("/").at(-1);
   const read = async () =>
     (await request.get("/api/v1/threads/" + tid, { headers })).json();
@@ -172,7 +174,7 @@ test("等待自动恢复时显示系统回执，用户原话只出现一次", as
   ]);
   expect(msgs[0].Content).toBe(input);
   expect(msgs[3].SenderID).toBe("hub-control");
-  await expect(page.getByText(/^条件已满足，继续执行/)).toBeVisible();
+  await expect(page.getByText(/^到点了。/)).toBeVisible();
   await expect(page.locator("[data-user-message]")).toHaveText([input]);
 });
 
@@ -180,6 +182,7 @@ test("查进度的事项到点接着做只读汇报，不获得托管写权限",
   page,
   request,
   baseURL,
+  hubHome,
 }) => {
   test.setTimeout(40000);
   await page.goto("/c");
@@ -193,7 +196,7 @@ test("查进度的事项到点接着做只读汇报，不获得托管写权限",
   });
   const wait = asks("等 1 秒后再看一次", "wait", { until: "time", seconds: 1, then: "再看一次进度", answer_only: true });
   await ask(page, wait);
-  await expect(page.locator("[data-owner-receipt]")).toContainText("到时只查看和回答，不改文件");
+  await expect(page.locator("[data-owner-receipt]")).toHaveText(/\d\d:\d\d 提醒你：再看一次进度/);
   const read = async () =>
     (await request.get("/api/v1/threads/" + tid, { headers })).json();
   await expect
@@ -207,12 +210,16 @@ test("查进度的事项到点接着做只读汇报，不获得托管写权限",
     .toBe("completed");
   const tr = await read();
   expect(tr.thread.MissionID).toBe(m.mission.ID);
-  expect(tr.session.PermissionMode).toBe("plan");
+  // That turn may only read. The conversation is still as the owner left it.
+  const db = new DatabaseSync(join(hubHome, "alex.db"), { readOnly: true });
+  const ran = db.prepare("SELECT permission_mode FROM sessions WHERE thread_id=? ORDER BY rowid DESC LIMIT 1").get(tid);
+  db.close();
+  expect([ran.permission_mode, tr.session.PermissionMode]).toEqual(["plan", "default"]);
   expect(
     tr.messages.filter((x) => x.SenderType === "user").map((x) => x.Content),
   ).toEqual([question, wait]);
   await page.reload();
-  await expect(page.getByText(/^条件已满足，继续执行/)).toBeVisible();
+  await expect(page.getByText(/^到点了。/)).toBeVisible();
   await expect(page.locator("[data-turn-answer]").last()).toContainText("只读");
   await capture(page, "read-only-continuation");
 });

@@ -35,6 +35,7 @@ type waitRequest struct {
 	Thread      domain.ThreadID  `json:"thread_id,omitempty"`
 	AnswerOnly  bool             `json:"answer_only,omitempty"` // the instruction is a question, so the wake may not change anything
 	remote      bool
+	reminder    bool             // nothing else is there to do for the mission
 	replaces    domain.TriggerID // the wait this one takes over from
 	extended    bool             // the same condition with more time
 }
@@ -64,7 +65,9 @@ func (h *Hub) controlMission(w http.ResponseWriter, r *http.Request, mid domain.
 			http.Error(w, say.T("请检查等待条件"), http.StatusBadRequest)
 			return
 		}
-		receipt, err = h.registerWait(r.Context(), mid, q)
+		if receipt, err = h.registerWait(r.Context(), mid, q); err == nil {
+			err = askedOnPage(r.Context(), h, mid, isWebOwner(r))
+		}
 	} else {
 		var q ownerAnswer
 		if dec.Decode(&q) != nil {
@@ -110,6 +113,7 @@ func (h *Hub) registerWait(ctx context.Context, mid domain.MissionID, q waitRequ
 	}
 	c.Job, c.Evidence, c.Command = nil, nil, ""
 	c.RemoteWait = q.remote
+	c.Reminder = q.Kind == "time" && q.AnswerOnly && (q.reminder || c.Reminder)
 	if q.Thread != "" {
 		th, e := h.store.GetThread(ctx, q.Thread)
 		if e != nil || th.MissionID != mid || !h.localProfileAllowed(ctx, th) {
@@ -122,8 +126,10 @@ func (h *Hub) registerWait(ctx context.Context, mid domain.MissionID, q waitRequ
 		return "", err
 	}
 	project, bound := h.boundProject(ctx, mid, all)
-	if bound {
+	if bound && !c.Reminder {
 		c.Node, c.CWD = project.NodeID, project.Repository
+	} else if q.Thread != "" {
+		c.Node, c.CWD = "", "" // wherever the conversation is by then
 	}
 	desc, due, err := waitTerms(ctx, h, m, &q, project, bound)
 	if err != nil {
@@ -138,6 +144,9 @@ func (h *Hub) registerWait(ctx context.Context, mid domain.MissionID, q waitRequ
 	if !q.Deadline.IsZero() {
 		c.AskAt = q.Deadline
 	}
+	if q.Kind == "time" {
+		c.AskAt = time.Time{} // it comes by itself, there is nothing to ask about
+	}
 	text := q.Instruction
 	q.Instruction = ""
 	raw, _ := json.Marshal(q)
@@ -146,10 +155,13 @@ func (h *Hub) registerWait(ctx context.Context, mid domain.MissionID, q waitRequ
 		return "", err
 	}
 	h.publishControl(mid)
-	when := say.T("每 60 秒检查一次")
 	if q.Kind == "time" {
-		when = say.T("到点自动继续")
+		if q.AnswerOnly {
+			return say.T("%s 提醒你：%s", clock(now, q.At), inFull(text)), nil
+		}
+		return say.T("%s 接着做：%s", clock(now, q.At), inFull(text)), nil
 	}
+	when := say.T("每 60 秒检查一次")
 	receipt := say.Later("已登记等待，条件是%s。%s，不调用模型。到 %s 仍没有进展会问你，可以指定再等多久或直接发指令。")
 	if q.extended {
 		receipt = say.Later("已延长等待，条件是%s。%s，不调用模型。到 %s 仍没有进展会问你，可以指定再等多久或直接发指令。")
@@ -172,7 +184,7 @@ func waitTerms(ctx context.Context, h *Hub, m domain.Mission, q *waitRequest, pr
 		if !q.At.After(now) {
 			return fail(say.Errorf("请指定未来的时间"))
 		}
-		return q.At.Local().Format("2006-01-02 15:04:05"), q.At, nil
+		return q.At.Local().Format("01-02 15:04"), q.At, nil
 	case "mission":
 		target, _, e := h.store.GetMission(ctx, q.Mission)
 		if e != nil || q.Mission == m.ID || target.AgentID != m.AgentID {
@@ -431,6 +443,7 @@ func resumeState(c *store.MissionControl, thread domain.ThreadID, now time.Time,
 		!job.Change.DirtyStart && c.Attempt > 0
 	c.Thread = thread
 	c.Attempt = 0
+	c.Reminder = c.Reminder && met
 	c.Since = now
 	c.AskAt = now.Add(stallInterval)
 	c.Asked = false
@@ -449,6 +462,7 @@ func resumeState(c *store.MissionControl, thread domain.ThreadID, now time.Time,
 
 func (h *Hub) resumeControlled(ctx context.Context, mid domain.MissionID, c store.MissionControl, q ownerAnswer, met bool, evidence string) error {
 	now := h.now()
+	whereItGoesOn(ctx, h, &c)
 	next := controlItem(c, q.Instruction)
 	next.OwnerEntry = q.entry
 	if met {
@@ -556,6 +570,7 @@ func (h *Hub) trackMissionTurn(ctx context.Context, th domain.Thread, sess domai
 		c.AskAt = now.Add(stallInterval)
 		c.Asked = false
 	}
+	c.Reminder = c.Reminder && !revised
 	job := workUnderCheck(c)
 	if job != nil && !revised && c.Node == sess.NodeID {
 		again := *job
@@ -624,6 +639,9 @@ func tellRunning(ctx context.Context, h *Hub, mid domain.MissionID, c store.Miss
 // running clock as soon as every instruction on this goal has settled. The
 // same reconciliation also handles a restart between delivery and projection.
 func (h *Hub) settleIdleTurn(ctx context.Context, mid domain.MissionID, c store.MissionControl) bool {
+	if c.Reminder && c.WaitID == "" && c.Job == nil {
+		return settleReminder(ctx, h, mid, c)
+	}
 	if c.Thread == "" || (c.Phase != "working" && c.Phase != "repairing" && c.Phase != "queued") || c.WaitID != "" {
 		return false
 	}

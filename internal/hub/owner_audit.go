@@ -210,6 +210,9 @@ func (f deliveryFacts) completionDetail() string {
 		}
 		return say.T("已核验完结 · %s", f.control.Detail)
 	}
+	if f.control.Reminder {
+		return f.control.Detail
+	}
 	detail := say.T("已标记完成，未核实独立交付")
 	if f.open > 0 {
 		detail += say.T(" · %d 个子任务未完成", f.open)

@@ -169,6 +169,45 @@ func (s *Store) ReviewMissionRun(ctx context.Context, mid domain.MissionID, id s
 	})
 }
 
+// GiveUpRun ends a step that never got out or whose outcome nobody knows. Only
+// for one that cannot have changed anything.
+func (s *Store) GiveUpRun(ctx context.Context, mid domain.MissionID, id string) error {
+	return s.editRun(ctx, mid, id, func(it *MissionMailboxItem) error {
+		if it.Status != "pending" && it.Status != "needs_review" {
+			return say.Errorf("指令状态已变更")
+		}
+		now := time.Now().UTC()
+		it.ProcessedAt, it.Status = &now, "failed"
+		return nil
+	})
+}
+
+// ReturnRun puts a step back that never left for a device. What it takes to send
+// it is worked out again then.
+func (s *Store) ReturnRun(ctx context.Context, id string) error {
+	tx, err := s.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err = tx.ExecContext(ctx, `DELETE FROM messages WHERE id=(SELECT json_extract(item,'$.input_message_id') FROM instructions WHERE id=? AND source='mission' AND delivery='queued')`, id); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE instructions SET delivery='',queue_json='',exclusive_key='',updated_at=?,
+  item=json_remove(json_set(item,'$.status','pending'),'$.command_id','$.session_id','$.node_id','$.input_message_id','$.started_at')
+  WHERE id=? AND source='mission' AND delivery='queued'`, nowRFC3339(), id); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// MissionBusy tells whether anything is being done for a mission.
+func (s *Store) MissionBusy(ctx context.Context, mid domain.MissionID) (busy bool, err error) {
+	err = s.reader.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM instructions WHERE mission_id=?1 AND (status='in_flight' OR delivery IN ('queued','sent')))
+ OR EXISTS(SELECT 1 FROM threads WHERE mission_id=?1 AND status IN ('starting','running','queued','waiting_approval'))`, string(mid)).Scan(&busy)
+	return busy, err
+}
+
 func (s *Store) MailboxMissions(ctx context.Context) ([]domain.MissionID, error) {
 	rows, err := s.reader.QueryContext(ctx, `SELECT DISTINCT mission_id FROM instructions WHERE source='mission' AND status IN ('in_flight','pending','needs_review')`)
 	if err != nil {

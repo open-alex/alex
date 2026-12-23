@@ -168,7 +168,7 @@ func keepWords(ctx context.Context, h *Hub, req SendRequest, last domain.Session
 		return SendResult{}, err
 	}
 	req.modelPrompt = cmp.Or(req.modelPrompt, req.Prompt)
-	req.PermissionMode = cmp.Or(req.PermissionMode, last.PermissionMode)
+	req.PermissionMode = cmp.Or(req.PermissionMode, asLeft(ctx, h, last))
 	res := SendResult{ChatID: th.ChatID, ThreadID: th.ID, Held: true}
 	if req.Channel == "trigger" && slices.ContainsFunc(waiting, func(f store.Followup) bool { return alike(unpack(f), req) && f.Text == req.Prompt }) {
 		return res, nil // a schedule that comes round faster than its work gets done
@@ -629,12 +629,17 @@ func asFollowup(ctx context.Context, h *Hub, it store.MissionMailboxItem) (store
 func returnWords(ctx context.Context, h *Hub) error {
 	sessions, err := h.store.ReturnFollowups(ctx)
 	for _, sid := range sessions {
-		if s, e := h.store.GetSession(ctx, sid); e == nil && s.Status == domain.SessionStarting {
-			_ = h.store.UpdateSessionStatusOnly(ctx, sid, domain.SessionInterrupted)
-		}
-		_ = h.store.UpdateThreadState(ctx, sid, domain.SlotReleased, "completed")
+		letSessionGo(ctx, h, sid)
 	}
 	return err
+}
+
+// letSessionGo frees a session whose turn was taken back unsent.
+func letSessionGo(ctx context.Context, h *Hub, sid domain.SessionID) {
+	if s, e := h.store.GetSession(ctx, sid); e == nil && s.Status == domain.SessionStarting {
+		_ = h.store.UpdateSessionStatusOnly(ctx, sid, domain.SessionInterrupted)
+	}
+	_ = h.store.UpdateThreadState(ctx, sid, domain.SlotReleased, "completed")
 }
 
 // saidBefore finds out what became of a sentence that comes again under the

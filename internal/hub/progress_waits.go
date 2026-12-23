@@ -205,7 +205,7 @@ func (h *Hub) describeWait(ctx context.Context, x *WaitInfo, q waitRequest, prom
 		}
 	case "time":
 		if !q.At.IsZero() {
-			x.Target = q.At.Local().Format("2006-01-02 15:04:05")
+			x.Target = clock(h.now(), q.At)
 		}
 	}
 	if x.Target == "" {
