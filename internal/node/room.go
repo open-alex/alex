@@ -88,6 +88,7 @@ func leaveRoom(b protocol.Boundary) error {
 	errs := []error{
 		removeCopy(filepath.Join(b.Home, "repos")),
 		os.RemoveAll(filepath.Join(b.Config, "config.toml")),
+		os.RemoveAll(filepath.Join(b.Config, "shell_snapshots")), // Codex writes down the environment, keys and all
 	}
 	login := filepath.Join(b.Config, "auth.json")
 	if st, err := os.Lstat(login); err == nil && !st.Mode().IsRegular() {

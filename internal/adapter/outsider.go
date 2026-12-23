@@ -119,7 +119,7 @@ func CodexOutsider(binary string, req protocol.AdapterStartRequest, b protocol.B
 		}
 	}
 	for _, feature := range []string{
-		"shell_tool", "view_image", "hooks", "memories", "apps", "plugins", "remote_plugin",
+		"shell_tool", "shell_snapshot", "view_image", "hooks", "memories", "apps", "plugins", "remote_plugin",
 		"browser_use", "computer_use", "image_generation", "goals",
 	} {
 		set("features." + feature + "=false")

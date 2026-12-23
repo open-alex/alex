@@ -167,7 +167,7 @@ func TestRoom(t *testing.T) {
 		// What the executor leaves behind. Its conversation stays, and a login it
 		// renewed itself, whose first copy may be worthless by now.
 		for _, name := range []string{
-			filepath.Join(b.Config, "projects/x/abc-1.jsonl"),
+			filepath.Join(b.Config, "projects/x/abc-1.jsonl"), filepath.Join(b.Config, "shell_snapshots/x.sh"),
 			filepath.Join(b.Grant.Scratch, "deep/left.txt"), filepath.Join(b.Home, "repos/7/old/x.txt"), // of a profile that has changed since
 		} {
 			if err := os.MkdirAll(filepath.Dir(name), 0700); err != nil {
