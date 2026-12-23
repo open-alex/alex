@@ -182,7 +182,7 @@ func TestAutoCloseRequiresVerifiedDelivery(t *testing.T) {
 			if !errors.Is(err, store.ErrStaleControl) {
 				t.Fatalf("invalid completion returned %v", err)
 			}
-			report, err := h.auditAnswer(ctx, mid, false)
+			report, err := h.auditAnswer(ctx, mid)
 			if err != nil || !strings.Contains(report, "尚未完结") {
 				t.Fatalf("unexpected audit %q, %v", report, err)
 			}
@@ -204,7 +204,7 @@ func TestAmbiguousReleaseNeedsOwnerReview(t *testing.T) {
 	if err != nil || !hasCard(p.Owner, mid) || hasCard(p.Done, mid) {
 		t.Fatalf("expected owner review, got %+v, %v", p, err)
 	}
-	report, err := h.auditAnswer(ctx, mid, false)
+	report, err := h.auditAnswer(ctx, mid)
 	if err != nil || !strings.Contains(report, "尚未完结") || !strings.Contains(report, "分支集成 · 未满足 · 收到重复回执") {
 		t.Fatalf("unexpected audit %q, %v", report, err)
 	}

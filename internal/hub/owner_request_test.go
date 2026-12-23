@@ -2,6 +2,7 @@ package hub
 
 import (
 	"encoding/json"
+	"net/http"
 	"strings"
 	"sync"
 	"testing"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/store"
 )
 
 // calls is the model of a running turn using one of Alex's tools.
@@ -527,6 +529,98 @@ func TestWaitForAnAnswerChangesNothing(t *testing.T) {
 	if wake := nextDispatch(t, cmds); wake.PermissionMode != domain.PermPlan || wake.ObserveRepo != "" || !strings.Contains(wake.UserPrompt, "本轮只读") {
 		t.Fatalf("%+v", wake)
 	}
+}
+
+func TestOwnerChangesAWaitInWords(t *testing.T) {
+	for name, via := range map[string]func(*http.Request){"本机": viaLocal, "域名": viaDomain} {
+		t.Run(name, func(t *testing.T) {
+			h, cmds := ownerSite(t)
+			ctx := t.Context()
+			tell := func(id domain.ThreadID, text string) (domain.ThreadID, protocol.DispatchCommandParams) {
+				t.Helper()
+				id = sayOnWeb(via)(t, h, id, text).ThreadID
+				if id == "" {
+					t.Fatal("no conversation")
+				}
+				return id, nextDispatch(t, cmds)
+			}
+			state := func(id domain.ThreadID) store.MissionControl {
+				t.Helper()
+				c, err := h.store.Control(t.Context(), mustThread(t, h, id).MissionID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return c
+			}
+			missions, err := h.store.ListMissions(ctx, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			id, cmd := tell("", "那件做完再接着整理")
+			asks(t, h, cmd, map[string]any{"action": "wait", "until": "mission", "mission_id": missions[0].ID, "then": "接着做"})
+			finishReply(t, h, cmd)
+			first := state(id).WaitID
+
+			// Before anybody asks, the condition stays and only its deadline moves.
+			_, cmd = tell(id, "多等两小时")
+			asks(t, h, cmd, map[string]any{"action": "extend_wait", "seconds": 7200})
+			if c := state(id); c.WaitID != first || !c.AskAt.Equal(h.now().Add(2*time.Hour)) {
+				t.Fatalf("%+v", c)
+			}
+			finishReply(t, h, cmd)
+
+			// Then Alex asks. The words that answer end the question, so nothing can
+			// run twice, and asking for more time brings the condition back.
+			setTestNow(h, h.now().Add(2*time.Hour))
+			h.tickControls(ctx)
+			if c := state(id); !c.Asked {
+				t.Fatalf("%+v", c)
+			}
+			_, cmd = tell(id, "再等两小时")
+			if c := state(id); c.WaitID != "" || c.Asked && c.Phase != "review" {
+				t.Fatalf("the answer left the question open: %+v", c)
+			}
+			if !strings.Contains(cmd.UserPrompt, "再等两小时") || !strings.Contains(cmd.UserPrompt, "extend_wait") {
+				t.Fatalf("the model does not know what the words answer: %q", cmd.UserPrompt)
+			}
+			out := asks(t, h, cmd, map[string]any{"action": "extend_wait", "seconds": 7200})
+			c := state(id)
+			if c.WaitID == "" || c.WaitID == first || !c.AskAt.Equal(h.now().Add(2*time.Hour)) || out["wait_id"] != string(c.WaitID) {
+				t.Fatalf("%+v %v", c, out)
+			}
+			if tr, err := h.store.GetTrigger(ctx, c.WaitID); err != nil || !tr.Enabled || tr.Prompt != "接着做" || !strings.Contains(tr.ScheduleExpr, string(missions[0].ID)) {
+				t.Fatalf("%+v %v", tr, err)
+			}
+			finishReply(t, h, cmd)
+			if c := state(id); c.WaitID == "" || c.Phase != "waiting" {
+				t.Fatalf("the wait did not outlive the turn: %+v", c)
+			}
+
+			_, cmd = tell(id, "取消等待")
+			if out := asks(t, h, cmd, map[string]any{"action": "cancel_wait"}); !strings.Contains(out["receipt"].(string), "已取消等待") {
+				t.Fatal(out)
+			}
+			if c := state(id); c.WaitID != "" {
+				t.Fatalf("%+v", c)
+			}
+			if out := asks(t, h, cmd, map[string]any{"action": "cancel_wait"}); out["repeated"] != true {
+				t.Fatal(out)
+			}
+		})
+	}
+}
+
+// handsOver is the owner handing over everything that is still open.
+func handsOver(t *testing.T, h *Hub) SendResult {
+	t.Helper()
+	res, err := h.receipt(t.Context(), SendRequest{Prompt: "接手全部未完成的事项"}, "", "好的")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.StatusText, err = takeOver(t.Context(), h, res.ThreadID); err != nil {
+		t.Fatal(err)
+	}
+	return res
 }
 
 func TestTakingOverAndAskingHowItGoes(t *testing.T) {

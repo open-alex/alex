@@ -4,19 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"regexp"
 	"strings"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/store"
-)
-
-// Match short owner requests only. Any extra action, quote, or attachment
-// stays on the normal conversation path.
-var (
-	completionQuestion = regexp.MustCompile(`^(?:(?:请|帮我|再|核对一下|确认一下|看看)\s*)*(?:这个|这件|当前|上一个|那个)?(?:事项|任务|目标|事情|项目|交付)(?:是|真的|已经|都|算|现在|到底|否|还|彻底|全部|真|有|没有|\s)*(?:完结|做完|完成|收尾|交付|验收通过)(?:了|了吗|吗|没有|没|了没|了没有|了吗呀|呢|嘛)?[?？。！! ]*$`)
-	reasonQuestion     = regexp.MustCompile(`^(?:(?:上次|之前|当时|这次|这个事项|这个任务)\s*)*(?:为什么(?:要)?改(?:了|的)?|为啥(?:要)?改|改动原因|怎么决定的)(?:[、，,。？? ]*(?:现在|目前|当前)?(?:卡在?哪(?:里)?(?:了)?|卡点|下一步(?:呢|做什么|怎么办)?|进展如何))*[?？。！! ]*$`)
-	coverageRequest    = regexp.MustCompile(`(?i)^(?:(?:请|麻烦|帮我|给我|继续|今晚|睡前|先|你来|都)\s*)*(?:cover|接手|接管|跟进|照看|托管|推进|处理)\s*(?:现在|目前|当前)?\s*(?:的)?\s*(?:所有|全部|剩下|还剩|这些|手头)(?:的)?\s*(?:(?:还)?(?:没|没有|未)(?:完成|完结|做完|收尾))?(?:的)?(?:事项|任务|工作|事情)(?:吧|了)?(?:[，,。 ]*(?:我(?:先|要|准备|去)?(?:去)?睡(?:觉)?了|我先休息了|明早给我清单|明天给我结果|我去睡了))*[。！! ]*$`)
 )
 
 func plainLabel(text string, size int) string {
@@ -24,25 +15,12 @@ func plainLabel(text string, size int) string {
 	return strings.NewReplacer("[", "［", "]", "］", "<", "＜", ">", "＞", "|", "｜", "*", "＊", "`", "｀").Replace(shorten(text, size))
 }
 
-// auditAnswer returns nothing if it cannot tell which mission is meant. Outside
-// a linked conversation that takes exactly one candidate.
-func (h *Hub) auditAnswer(ctx context.Context, mid domain.MissionID, why bool) (string, error) {
+// auditAnswer says from the records how far a mission got, what it was changed
+// for and what is still missing.
+func (h *Hub) auditAnswer(ctx context.Context, mid domain.MissionID) (string, error) {
 	p, err := h.progress(ctx)
 	if err != nil {
 		return "", err
-	}
-	if mid == "" {
-		for _, lane := range [][]ProgressItem{p.Owner, p.Doing, p.Waiting, p.Done, p.Replied, p.Idle, p.Interrupted, p.Recent} {
-			for _, row := range lane {
-				if row.Mission == "" || mid != "" && row.Mission != mid {
-					return "", nil
-				}
-				mid = row.Mission
-			}
-		}
-		if mid == "" {
-			return "", nil
-		}
 	}
 	m, revs, err := h.store.GetMission(ctx, mid)
 	if err != nil {
@@ -94,29 +72,27 @@ func (h *Hub) auditAnswer(ctx context.Context, mid domain.MissionID, why bool) (
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "**%s** · [%s](/missions/%s)\n\n", verdict, plainLabel(title, 70), mid)
-	if why || len(revs) > 1 {
-		fmt.Fprintf(&b, "**决策记录** · 第 %d 版 · %s\n\n", rev.RevisionNo, rev.CreatedAt.Local().Format("2006-01-02 15:04"))
-		if len(revs) > 1 {
-			fmt.Fprintf(&b, "- 原目标 · %s\n", plainLabel(revs[len(revs)-2].Goal, 140))
-		}
-		fmt.Fprintf(&b, "- 当前目标 · %s\n", plainLabel(originalInstruction(rev.Goal), 180))
-		reason := rev.Reason
-		if reason == "" || reason == "initial mission creation" {
-			reason = "记录中没有单独说明修改原因"
-		}
-		fmt.Fprintf(&b, "- 原因 · %s\n\n", plainLabel(reason, 200))
-		// This is attributed public progress, never an acceptance receipt.
-		// Restrict the lookup to the actual reply to the verified command.
-		if why && c.Command != "" && c.Thread != "" {
-			var explanation string
-			err := h.store.Reader().QueryRowContext(ctx, `SELECT t.progress_before FROM instructions i
-				JOIN messages r ON r.id=json_extract(i.item,'$.reply_message_id') AND r.session_id=i.session_id
-				JOIN tool_runs t ON t.message_id=r.id AND t.thread_id=r.thread_id AND t.session_id=r.session_id
-				WHERE i.id=? AND r.thread_id=? AND r.sender_type='assistant' AND r.recalled=0
-				AND t.kind<>'thinking' AND trim(t.progress_before)<>'' ORDER BY t.rowid DESC LIMIT 1`, c.Command, c.Thread).Scan(&explanation)
-			if err == nil {
-				fmt.Fprintf(&b, "[执行时的公开说明](/c/%s) · %s\n\n", c.Thread, plainLabel(explanation, 220))
-			}
+	fmt.Fprintf(&b, "**决策记录** · 第 %d 版 · %s\n\n", rev.RevisionNo, rev.CreatedAt.Local().Format("2006-01-02 15:04"))
+	if len(revs) > 1 {
+		fmt.Fprintf(&b, "- 原目标 · %s\n", plainLabel(revs[len(revs)-2].Goal, 140))
+	}
+	fmt.Fprintf(&b, "- 当前目标 · %s\n", plainLabel(originalInstruction(rev.Goal), 180))
+	reason := rev.Reason
+	if reason == "" || reason == "initial mission creation" {
+		reason = "记录中没有单独说明修改原因"
+	}
+	fmt.Fprintf(&b, "- 原因 · %s\n\n", plainLabel(reason, 200))
+	// This is attributed public progress, never an acceptance receipt.
+	// Restrict the lookup to the actual reply to the verified command.
+	if c.Command != "" && c.Thread != "" {
+		var explanation string
+		err := h.store.Reader().QueryRowContext(ctx, `SELECT t.progress_before FROM instructions i
+			JOIN messages r ON r.id=json_extract(i.item,'$.reply_message_id') AND r.session_id=i.session_id
+			JOIN tool_runs t ON t.message_id=r.id AND t.thread_id=r.thread_id AND t.session_id=r.session_id
+			WHERE i.id=? AND r.thread_id=? AND r.sender_type='assistant' AND r.recalled=0
+			AND t.kind<>'thinking' AND trim(t.progress_before)<>'' ORDER BY t.rowid DESC LIMIT 1`, c.Command, c.Thread).Scan(&explanation)
+		if err == nil {
+			fmt.Fprintf(&b, "[执行时的公开说明](/c/%s) · %s\n\n", c.Thread, plainLabel(explanation, 220))
 		}
 	}
 	if len(checks) != 0 {

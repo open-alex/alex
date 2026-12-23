@@ -21,19 +21,18 @@ type ownerCoverage struct {
 	Threads  []domain.ThreadID  `json:"threads"`
 }
 
-// cover answers a handover that was asked for without a model.
-func (h *Hub) cover(ctx context.Context, req SendRequest, mid domain.MissionID) (SendResult, error) {
-	msg, raw, err := handover(ctx, h, "")
+// takeOver makes a conversation the place where the owner handed over all that
+// is still open.
+func takeOver(ctx context.Context, h *Hub, tid domain.ThreadID) (string, error) {
+	msg, raw, err := handover(ctx, h, tid)
 	if err != nil {
-		return SendResult{}, err
+		return "", err
 	}
-	res, err := h.receiptWithCoverage(ctx, req, mid, msg, raw)
-	if err != nil {
-		return res, err
+	if err := h.store.SetCoverage(ctx, tid, raw); err != nil {
+		return "", err
 	}
-	h.bus.Publish("thread.updated", map[string]any{"thread_id": res.ThreadID})
-	h.drainPendingMissions(ctx)
-	return res, nil
+	h.bus.Publish("thread.updated", map[string]any{"thread_id": tid})
+	return msg, nil
 }
 
 // handover lists everything that is still open, except the conversation the

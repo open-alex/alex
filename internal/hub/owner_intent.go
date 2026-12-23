@@ -4,28 +4,12 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/http"
-	"regexp"
 	"strings"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/store"
 )
-
-var createProjectPhrase = regexp.MustCompile(`^(?:(?:请|帮我|给我|麻烦|先|再|现在|开始做一个新任务[，,。 ]*)\s*)*(?:创建|新建|建立|建)(?:一个|个)?(?:新)?项目(?:[，,。 ]*(?:名为|叫做|叫|名称为|取名为|项目名为|：|:)\s*([^，,。？?]{1,70}))?[。！! ]*$`)
-
-func asksForGoal(text string) bool {
-	if strings.ContainsAny(text, "?？\n「」“”`") || strings.Contains(text, "不要") || strings.Contains(text, "别") || strings.Contains(text, "不用") || strings.Contains(text, "先不") {
-		return false
-	}
-	for _, intent := range []string{"设为目标", "新建目标", "创建目标", "新建事项", "托管这个", "持续推进", "推进到", "推进至", "推进这个", "负责到底", "做到收尾", "完成这一期", "把这个项目做好", "做完这个项目", "替我跟进", "帮我跟进", "完成这个项目", "继续推进"} {
-		if strings.Contains(text, intent) {
-			return true
-		}
-	}
-	return false
-}
 
 func shorten(text string, n int) string {
 	runes := []rune(strings.TrimSpace(text))
@@ -111,70 +95,28 @@ func (h *Hub) submitWeb(r *http.Request, req SendRequest, route bool) (SendResul
 	return h.Send(r.Context(), req)
 }
 
+// ownerIntent hands the owner's words to the work that waits for them and opens a
+// new conversation in the default project. What the words mean is up to the model.
 func (h *Hub) ownerIntent(ctx context.Context, req *SendRequest) (SendResult, bool, error) {
-	text := strings.TrimSpace(req.Prompt)
-	none := SendResult{}
-	var existing domain.Thread
-	if req.ThreadID != "" {
-		var err error
-		existing, err = h.store.GetThread(ctx, req.ThreadID)
-		if err != nil || !h.localProfileAllowed(ctx, existing) {
-			return none, false, nil
-		}
-	}
-	// Inside a conversation that belongs to no mission, "这个任务" is that work.
-	if len(req.AssetIDs) == 0 && (req.ThreadID == "" || existing.MissionID != "") && (completionQuestion.MatchString(text) || reasonQuestion.MatchString(text)) {
-		body, err := h.auditAnswer(ctx, existing.MissionID, reasonQuestion.MatchString(text))
-		if err != nil {
-			return none, true, err
-		}
-		if body != "" {
-			res, err := h.receipt(ctx, *req, existing.MissionID, body)
-			return res, true, err
-		}
-	}
-	if asksOverallProgress(ctx, h, *req) {
-		res, err := answerProgress(ctx, h, *req, existing.MissionID, nil)
-		return res, true, err
-	}
+	var none SendResult
 	if req.PermissionMode == domain.PermPlan || req.PermissionMode == domain.PermBypass {
 		return none, false, nil
 	}
-	if len(req.AssetIDs) == 0 && coverageRequest.MatchString(text) {
-		res, err := h.cover(ctx, *req, existing.MissionID)
-		return res, true, err
-	}
-	if len(req.AssetIDs) == 0 && req.ThreadID == "" {
-		if parts := createProjectPhrase.FindStringSubmatch(text); parts != nil {
-			name := strings.Trim(strings.TrimSpace(parts[1]), "「」“”\"")
-			if name == "" {
-				name = "新项目 " + h.now().Local().Format("01-02 15:04:05")
-			}
-			project, err := h.store.SaveProject(ctx, store.Project{Name: name})
-			if err != nil {
-				return none, true, err
-			}
-			ag, _, err := h.EnsureDefaults(ctx)
-			if err != nil {
-				return none, true, err
-			}
-			m, _, err := h.store.CreateLinkedMission(ctx, domain.Mission{Title: name + " · 启动", AgentID: ag.ID}, projectSetupGoal, nil, nil, "owner", project, "")
-			if err != nil {
-				return none, true, err
-			}
-			msg := fmt.Sprintf("已创建项目 [%s](/projects/%s)，本次对话已关联。直接告诉我希望交付什么，后续工作会留在这个项目里。", name, project)
-			res, err := h.receipt(ctx, *req, m.ID, msg)
-			h.bus.Publish("project.updated", map[string]any{"id": project})
-			return res, true, err
+	if req.ThreadID != "" {
+		th, err := h.store.GetThread(ctx, req.ThreadID)
+		if err != nil || !h.localProfileAllowed(ctx, th) {
+			return none, false, nil
 		}
+		return answerAsked(ctx, h, *req, th)
+	}
+	// The private site does not drop a plain sentence into the default checkout
+	// yet. See observeProject.
+	if req.remoteWebOwner || req.CWD != "" && req.CWD != "." {
+		return none, false, nil
 	}
 	projects, err := h.store.HostedProjects(ctx)
 	if err != nil {
 		return none, false, err
-	}
-	paths := append([]string(nil), req.ScopeRoots...)
-	if req.CWD != "" && req.CWD != "." {
-		paths = append(paths, req.CWD)
 	}
 	var selected domain.NodeID
 	if req.NodeName != "" && req.NodeName != "auto" {
@@ -183,75 +125,10 @@ func (h *Hub) ownerIntent(ctx context.Context, req *SendRequest) (SendResult, bo
 			selected = n.ID
 		}
 	}
-	project, hasProject := store.MatchProject(projects, selected, paths)
-	if existing.MissionID != "" {
-		project, hasProject = h.boundProject(ctx, existing.MissionID, projects)
+	if project, ok := store.MatchProject(projects, selected, req.ScopeRoots); ok {
+		req.NodeName, req.CWD = string(project.NodeID), project.Repository
 	}
-	if res, handled, e := answerAsked(ctx, h, *req, existing); handled {
-		return res, true, e
-	}
-	if len(req.AssetIDs) == 0 {
-		if res, handled, e := h.waitIntent(ctx, *req, existing, project); handled || e != nil {
-			return res, handled, e
-		}
-	}
-	if req.remoteWebOwner {
-		// The private site neither registers goals nor drops a plain sentence
-		// into the default checkout yet. See observeProject.
-		return none, false, nil
-	}
-	if !asksForGoal(text) || len(req.AssetIDs) > 0 {
-		if hasProject && (req.CWD == "" || req.CWD == ".") && req.ThreadID == "" {
-			req.NodeName = string(project.NodeID)
-			req.CWD = project.Repository
-		}
-		return none, false, nil
-	}
-	if err = takesGoal(ctx, h, req.ThreadID, req.NodeName); err != nil {
-		return none, true, err
-	}
-	mid := existing.MissionID
-	if mid == "" && hasProject && req.ThreadID == "" && !strings.Contains(text, "新建") && !strings.Contains(text, "创建") {
-		mid = h.soleActiveGoal(ctx, project.ID)
-		if mid != "" {
-			c, e := h.store.Control(ctx, mid)
-			if e != nil {
-				return none, true, e
-			}
-			if c.WaitID != "" || c.Asked || c.Job != nil {
-				mid = ""
-			}
-		}
-	}
-	if mid == "" {
-		ag, _, e := h.EnsureDefaults(ctx)
-		if e != nil {
-			return none, true, e
-		}
-		milestones := []string{"目标已落实", "交付结果已核验"}
-		if hasProject {
-			milestones = projectMilestones(project.ProjectPolicy)
-		}
-		m, _, e := h.store.CreateLinkedMission(ctx, domain.Mission{AgentID: ag.ID, Title: shorten(text, 48)}, text, nil, milestones, "owner", project.ID, req.ThreadID)
-		if e != nil {
-			return none, true, e
-		}
-		mid = m.ID
-	}
-	if hasProject {
-		req.NodeName = string(project.NodeID)
-		req.CWD = project.Repository
-	}
-	result, e := h.InstructMission(ctx, mid, MissionInstructRequest{ThreadID: req.ThreadID, Instruction: text, NodeName: req.NodeName, CWD: req.CWD, Harness: req.Harness, Tier: req.Tier, Model: req.Model, Effort: req.Effort, AuthorID: "owner", fromOwnerWeb: true})
-	if e != nil {
-		return none, true, e
-	}
-	if result.SendResult != nil {
-		out := *result.SendResult
-		out.StatusText = "已接手目标，进度会保存在事项中。"
-		return out, true, nil
-	}
-	return SendResult{ThreadID: req.ThreadID, Queued: true, StatusText: "已加入原事项，当前工作结束后继续。", RouteAction: "status_reply"}, true, nil
+	return none, false, nil
 }
 
 func projectMilestones(p store.ProjectPolicy) []string {
@@ -287,10 +164,6 @@ func (h *Hub) boundProject(ctx context.Context, mid domain.MissionID, all []stor
 }
 
 func (h *Hub) receipt(ctx context.Context, req SendRequest, mid domain.MissionID, text string) (SendResult, error) {
-	return h.receiptWithCoverage(ctx, req, mid, text, nil)
-}
-
-func (h *Hub) receiptWithCoverage(ctx context.Context, req SendRequest, mid domain.MissionID, text string, coverage json.RawMessage) (SendResult, error) {
 	var out SendResult
 	ag, per, err := h.EnsureDefaults(ctx)
 	if err != nil {
@@ -310,7 +183,7 @@ func (h *Hub) receiptWithCoverage(ctx context.Context, req SendRequest, mid doma
 		return out, err
 	}
 	question := domain.Message{ThreadID: th.ID, ChatID: th.ChatID, SenderID: cmp.Or(req.Channel, "web"), Content: req.Prompt, ExternalMsgID: req.ExternalMsgID}
-	if err = h.store.AppendReceipt(ctx, question, text, coverage); err != nil {
+	if err = h.store.AppendReceipt(ctx, question, text); err != nil {
 		return out, err
 	}
 	h.bus.Publish("mission.updated", map[string]any{"mission_id": mid, "thread_id": th.ID})

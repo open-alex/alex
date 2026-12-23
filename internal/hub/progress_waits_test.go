@@ -70,7 +70,7 @@ func TestLegacyWaitDisplaysItsSubjectAndActualOutcome(t *testing.T) {
 	raw := resumeText(original)
 	m := domain.Mission{Title: shorten(raw, 48), Ledger: domain.WorkingStateLedger{Objective: raw}}
 	title, act := waitAction(m, domain.Trigger{Prompt: raw}, waitRequest{Kind: "git", Commit: "abc1234"})
-	if title != "复核登录行为" || act != title {
+	if want := "复核登录行为先 hold 住，等 目标提交 推到 origin 之后再开始"; title != want || act != want {
 		t.Fatalf("unreadable %q %q", title, act)
 	}
 	id := domain.TriggerID(domain.NewID("trg"))
@@ -87,15 +87,19 @@ func TestLegacyWaitDisplaysItsSubjectAndActualOutcome(t *testing.T) {
 	}
 }
 
+// What happens next is shown as it was registered. Only the commit, which is an
+// address, gives way to a name.
 func TestWaitActionPreservesWorkOnEitherSide(t *testing.T) {
-	for given, want := range map[string]string{
-		"梳理等待逻辑，等 abc1234 合入 main 后再开始":   "梳理等待逻辑",
-		"等 abc1234 合入 origin/main 后再复查登录": "复查登录",
-		"先核对权限，等 abc1234 进入 main 后再验收":    "先核对权限，验收",
-		"等待页检查 abc1234 的显示":               "等待页检查 目标提交 的显示",
+	for _, given := range []string{
+		"梳理等待逻辑，等 abc1234 合入 main 后再开始",
+		"等 abc1234 合入 origin/main 后再复查登录",
+		"先核对权限，等 abc1234 进入 main 后再验收",
+		"等待页检查 abc1234 的显示",
+		"复查登录",
 	} {
-		if got := gitAction(given, "abc1234"); got != want {
-			t.Errorf("%s => %s, want %s", given, got, want)
+		want := strings.ReplaceAll(given, "abc1234", "目标提交")
+		if title, got := waitAction(domain.Mission{Title: "登录"}, domain.Trigger{Prompt: given}, waitRequest{Kind: "git", Commit: "abc1234"}); got != want || title != "登录" {
+			t.Errorf("%s => %s · %s", given, title, got)
 		}
 	}
 }
@@ -176,10 +180,7 @@ func TestProgressDistinguishesReplyIdleAndInterruption(t *testing.T) {
 	if e != nil || len(p.Owner) != 0 || len(p.Done) != 0 || len(p.Replied) != 1 || p.Replied[0].Thread != tid || len(p.Idle) != 1 || p.Idle[0].Mission != idle.ID || len(p.Interrupted) != 1 || p.Interrupted[0].Thread != unknown || len(p.Doing) != 1 || p.Doing[0].Thread != working {
 		t.Fatalf("unexpected states %+v %v", p, e)
 	}
-	cover, e := h.cover(ctx, SendRequest{Prompt: "接手全部未完成的事项"}, "")
-	if e != nil {
-		t.Fatal(e)
-	}
+	cover := handsOver(t, h)
 	report, e := h.coverageReport(ctx, cover.ThreadID)
 	if e != nil || strings.Count(report, "](/") != 4 || !strings.Contains(report, "已回复") || !strings.Contains(report, "已中断") || !strings.Contains(report, "待开始") {
 		t.Fatalf("missing coverage: %s %v", report, e)
@@ -248,10 +249,7 @@ func TestHandoverIdentifiesSeparateRepliesWithTheSameTitle(t *testing.T) {
 		}
 		want = append(want, "[复查登录 · "+at.Format("01-02 15:04")+"](/missions/"+string(m.ID)+")")
 	}
-	res, e := h.cover(ctx, SendRequest{Prompt: "接手全部未完成的事项"}, "")
-	if e != nil {
-		t.Fatal(e)
-	}
+	res := handsOver(t, h)
 	text, e := h.coverageReport(ctx, res.ThreadID)
 	if e != nil || strings.Count(text, "已回复") != 2 || !strings.Contains(text, want[0]) || !strings.Contains(text, want[1]) {
 		t.Fatalf("missing reply identities: %s %v", text, e)

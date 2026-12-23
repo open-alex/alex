@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -224,8 +225,8 @@ func tellOwner(ctx context.Context, h *Hub, sess domain.Session, th domain.Threa
 
 func missionLink(mid domain.MissionID) string { return "[事项页](/missions/" + string(mid) + ")" }
 
-// project is the hosted project this conversation works in. A condition on a
-// commit or on CI may also mean the default one, like a new conversation does.
+// project is the hosted project this conversation works in. What is put off in a
+// conversation that has no directory is done in the default one.
 func (c *ownerCall) project(ctx context.Context, byDefault bool) (store.HostedProject, bool, error) {
 	all, err := c.h.store.HostedProjects(ctx)
 	if err != nil {
@@ -235,10 +236,15 @@ func (c *ownerCall) project(ctx context.Context, byDefault bool) (store.HostedPr
 		p, ok := c.h.boundProject(ctx, c.th.MissionID, all)
 		return p, ok, nil
 	}
-	p, ok := store.MatchProject(all, c.sess.NodeID, append([]string{c.sess.CWD}, c.sess.ScopeRoots...))
-	if !ok && byDefault {
-		p, ok = store.MatchProject(all, "", nil)
+	paths := slices.DeleteFunc(append([]string{c.sess.CWD}, c.sess.ScopeRoots...), func(p string) bool { return !filepath.IsAbs(p) })
+	if len(paths) > 0 {
+		p, ok := store.MatchProject(all, c.sess.NodeID, paths)
+		return p, ok, nil
 	}
+	if !byDefault {
+		return store.HostedProject{}, false, nil
+	}
+	p, ok := store.MatchProject(all, "", nil)
 	return p, ok, nil
 }
 
@@ -427,7 +433,7 @@ func (c *ownerCall) condition(p store.HostedProject, hosted bool) (waitRequest, 
 func (c *ownerCall) wait(ctx context.Context) (store.OwnerRequest, error) {
 	var none store.OwnerRequest
 	current := c.stampIsCurrent(ctx)
-	project, hosted, err := c.project(ctx, c.q.Until == "commit" || c.q.Until == "ci")
+	project, hosted, err := c.project(ctx, true)
 	if err != nil {
 		return none, err
 	}
@@ -544,14 +550,10 @@ func (c *ownerCall) cancelWait(ctx context.Context) (store.OwnerRequest, error) 
 }
 
 func (c *ownerCall) takeOver(ctx context.Context) (store.OwnerRequest, error) {
-	msg, raw, err := handover(ctx, c.h, c.th.ID)
+	msg, err := takeOver(ctx, c.h, c.th.ID)
 	if err != nil {
 		return store.OwnerRequest{}, err
 	}
-	if err := c.h.store.SetCoverage(ctx, c.th.ID, raw); err != nil {
-		return store.OwnerRequest{}, err
-	}
-	c.h.bus.Publish("thread.updated", map[string]any{"thread_id": c.th.ID})
 	go c.h.drainPendingMissions(context.WithoutCancel(ctx))
 	return store.OwnerRequest{Mission: c.th.MissionID, Receipt: msg}, nil
 }
@@ -594,7 +596,7 @@ func missionReport(ctx context.Context, h *Hub, th domain.Thread, mid domain.Mis
 		if err != nil {
 			return nil, err
 		}
-		report, err := h.auditAnswer(ctx, mid, true)
+		report, err := h.auditAnswer(ctx, mid)
 		if err != nil {
 			return nil, err
 		}
@@ -611,6 +613,7 @@ func missionReport(ctx context.Context, h *Hub, th domain.Thread, mid domain.Mis
 	p.Doing = slices.DeleteFunc(p.Doing, func(it ProgressItem) bool { return it.Unassigned && it.Thread == th.ID })
 	chat, err := h.store.GetChat(ctx, th.ChatID)
 	out["report"] = p.summaryText(err == nil && chat.Channel != "feishu")
+	out["list"] = p.rows(40)
 	covered, err := h.coverageReport(ctx, th.ID)
 	if err != nil {
 		return nil, err
@@ -619,6 +622,29 @@ func missionReport(ctx context.Context, h *Hub, th domain.Thread, mid domain.Mis
 		out["handover"] = covered
 	}
 	return out, nil
+}
+
+// rows lists what the summary only counts, with the IDs the other tools take.
+func (p Progress) rows(limit int) []map[string]string {
+	list := []map[string]string{}
+	for _, lane := range []struct {
+		state string
+		items []ProgressItem
+	}{{"正在做", p.Doing}, {"等你", p.Owner}, {"等条件", p.Waiting}, {"已回复", p.Replied}, {"待开始", p.Idle}, {"已中断", p.Interrupted}, {"刚完成", p.Done}} {
+		for _, it := range lane.items {
+			if len(list) == limit {
+				return list
+			}
+			row := map[string]string{"state": lane.state, "title": plainLabel(it.Title, 60), "detail": plainLabel(it.Detail, 80)}
+			if it.Mission != "" {
+				row["mission_id"] = string(it.Mission)
+			} else {
+				row["thread_id"] = string(it.Thread)
+			}
+			list = append(list, row)
+		}
+	}
+	return list
 }
 
 // answerOnly tells whether the owner wanted only an answer when a condition

@@ -3,63 +3,16 @@ package hub
 import (
 	"cmp"
 	"context"
-	"database/sql"
-	"errors"
 	"fmt"
-	"regexp"
-	"slices"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/open-alex/alex/internal/domain"
 )
 
-// One clause that asks how things stand and says nothing else. The group is
-// the question itself; the rest is how people lead into it. "那个" may stand for
-// the work, but not before a noun: "这个状态是什么" asks about the code.
-var progressClause = regexp.MustCompile(`^(?:你好|您好|hi|hello|嗨|alex|在吗|辛苦了?|谢谢|请问?|麻烦|帮我|[给来]个|[给发]我|我?想(?:知道|了解)?|那么?|再|先|(?:看|说|查|问|讲|报|汇报|同步|告诉我)(?:一?下|看|说)?)*` +
-	`((?:你|[这那]边|现在|目前|当前|最新|最近|昨天|昨晚|今天|今早|早上|上午|中午|下午|晚上|刚才|刚刚|整体|总体|全部|所有|手头|(?:[这那]个)?(?:任务|事项|工作|项目)|活儿?|的|都)*(?:` + strings.Join([]string{
-	`(?:有没有|有)?(?:什么|啥|新的?)*(?:进度|进展|状态|status)(?:是|都)?(?:怎么样|怎样|咋样|如何|顺利|什么|到哪(?:一?步|里|儿)?)?`,
-	`(?:进度|进展)(?:更新|汇报|同步|报|说|讲|发)一?下`,
-	`(?:[这那][个件](?:事情?|活儿?)?)?(?:(?:(?:进行|做|干|跑|弄)得)?(?:怎么样|咋样)了|(?:进行|做|干|跑|弄)到哪(?:一?步|里|儿)?了|(?:跑完|好)了(?:吗|么|没有?)|跑完没有?|还在跑)`,
-	`正?在(?:做|干|忙|跑)(?:些)?(?:什么|啥)(?:任务|事项|事情?)?`,
-	`(?:还有|有)?哪些(?:任务|事项|工作|事情?)?(?:已经|还|是|正)*(?:做完?了|完成了|没做完?|没完成|没跑完|在做|在跑)`,
-	`还有哪些(?:任务|事项|工作|事情?)`,
-	`(?:有没有|有?哪些|有?什么)(?:在|需要|要)*等?我(?:来)?(?:处理|批准|审批|确认|决定|拍板|看|做)?的?(?:任务|事项|事情?)?`,
-}, "|") + `))?(?:了|的|吗|么|呢|啊|呀|吧|嘛|没|没有)*$`)
-
-// asksProgress is true only if every clause asks for progress. Anything else in
-// the sentence makes it work for the model.
-func asksProgress(text string) bool {
-	asked := false
-	for _, clause := range strings.FieldsFunc(strings.ToLower(text), func(r rune) bool { return unicode.IsPunct(r) || unicode.IsSymbol(r) }) {
-		m := progressClause.FindStringSubmatch(strings.Join(strings.Fields(clause), ""))
-		if m == nil {
-			return false
-		}
-		asked = asked || m[1] != ""
-	}
-	return asked
-}
-
-// asksOverallProgress leaves "好了吗" to the conversation it is said in, whose
-// model knows. Alex answers there only if the question names the whole, if no
-// model ever worked in it, or if all work was handed over in it.
-func asksOverallProgress(ctx context.Context, h *Hub, req SendRequest) bool {
-	text := strings.TrimSpace(req.Prompt)
-	if len(req.AssetIDs) != 0 || !asksProgress(text) {
-		return false
-	}
-	if req.ThreadID == "" || slices.ContainsFunc(overallProgress, func(phrase string) bool { return strings.Contains(text, phrase) }) {
-		return true
-	}
-	if _, err := h.store.GetLatestSessionByThread(ctx, req.ThreadID); errors.Is(err, sql.ErrNoRows) {
-		return true
-	}
-	covered, err := h.coverageReport(ctx, req.ThreadID)
-	return err == nil && covered != ""
-}
+// asksOverallProgress is always false: what a question means is up to the model,
+// which has alex_mission_status to answer it. 待删，router.go 不再调用它时一起删掉。
+func asksOverallProgress(context.Context, *Hub, SendRequest) bool { return false }
 
 // progressChat holds the questions Alex answers by itself. Only a verified
 // owner is filed here; see localProfileAllowed.

@@ -16,10 +16,7 @@ func TestReleaseWaitRechecksOpenTasks(t *testing.T) {
 	if _, err := h.registerWait(ctx, mid, waitRequest{Kind: "mission", Mission: dep, Released: true, Instruction: "发版后验证"}); err != nil {
 		t.Fatal(err)
 	}
-	scope, err := h.cover(ctx, SendRequest{Prompt: "接手全部未完成的事项"}, "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	scope := handsOver(t, h)
 	task, err := h.store.CreateTask(ctx, domain.Task{MissionID: dep, Title: "复核当前版本", Status: domain.TaskDone})
 	if err != nil {
 		t.Fatal(err)

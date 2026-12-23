@@ -390,8 +390,8 @@ func (s *Store) AppendMessage(ctx context.Context, m domain.Message) (domain.Mes
 	return appendMessage(ctx, s.writer, m)
 }
 
-// A receipt must not promise a handover that cannot be read after restart.
-func (s *Store) AppendReceipt(ctx context.Context, question domain.Message, answer string, coverage json.RawMessage) error {
+// AppendReceipt keeps a sentence together with what Alex answered by itself.
+func (s *Store) AppendReceipt(ctx context.Context, question domain.Message, answer string) error {
 	tx, err := s.writer.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -403,11 +403,6 @@ func (s *Store) AppendReceipt(ctx context.Context, question domain.Message, answ
 		{ThreadID: question.ThreadID, ChatID: question.ChatID, SenderID: "Alex", SenderType: "assistant", Direction: "outbound", Content: answer},
 	} {
 		if _, err = appendMessage(ctx, tx, m); err != nil {
-			return err
-		}
-	}
-	if len(coverage) > 0 {
-		if _, err = tx.ExecContext(ctx, `INSERT INTO system_state(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, coverageKey(question.ThreadID), string(coverage)); err != nil {
 			return err
 		}
 	}

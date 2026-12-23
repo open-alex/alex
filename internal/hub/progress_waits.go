@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"regexp"
 	"strings"
 	"time"
 
@@ -58,55 +57,20 @@ func branchLabel(ref string) string {
 	return strings.TrimPrefix(strings.TrimPrefix(ref, "refs/remotes/"), "refs/heads/")
 }
 
-var holdSuffix = regexp.MustCompile(`(?i)[，,。 ]*(?:先\s*)?hold\s*住[，,。 ]*$`)
-var afterBranch = regexp.MustCompile(`^[，,。 ]*(?:之后|以后|后)?[，,。 ]*(?:再|就)?`)
-
-// Remove only the recognized wait clause. The action can occur on either
-// side of the clause and can itself contain the word 等.
-func gitAction(instruction, commit string) string {
-	loc := commitWait.FindStringSubmatchIndex(instruction)
-	if loc == nil || !strings.EqualFold(instruction[loc[2]:loc[3]], commit) {
-		return strings.ReplaceAll(instruction, commit, "目标提交")
-	}
-	before := strings.Trim(holdSuffix.ReplaceAllString(instruction[:loc[0]], ""), "，,。 ")
-	after := strings.Trim(afterBranch.ReplaceAllString(instruction[loc[1]:], ""), "，,。 ")
-	if after == "开始" || continueAfterWait.MatchString(after) && continueAfterWait.FindString(after) == after {
-		after = ""
-	}
-	switch {
-	case before != "" && after != "":
-		return before + "，" + after
-	case before != "":
-		return before
-	case after != "":
-		return after
-	default:
-		return "继续原对话中的工作"
-	}
-}
-
-func waitAction(m domain.Mission, tr domain.Trigger, q waitRequest) (string, string) {
-	instruction := originalInstruction(tr.Prompt)
-	title := originalInstruction(m.Title)
+// waitAction says what a wait belongs to and what happens once it is met. A
+// commit's ID is an address, not a name.
+func waitAction(m domain.Mission, tr domain.Trigger, q waitRequest) (title, action string) {
+	action = originalInstruction(tr.Prompt)
+	title = originalInstruction(m.Title)
 	if strings.HasPrefix(title, legacyWakeLead) {
 		title = originalInstruction(m.Ledger.Objective)
 	}
 	if title == "" || strings.HasPrefix(title, legacyWakeLead) {
-		title = instruction
+		title = action
 	}
-	action := instruction
-	if continueAfterWait.MatchString(instruction) && title != instruction && !strings.HasPrefix(title, "登记的等待条件") && !commitWait.MatchString(instruction) {
-		action = title
-	}
-	if q.Kind == "git" && q.Commit != "" && strings.Contains(action, q.Commit) {
-		action = gitAction(instruction, q.Commit)
-		if strings.Contains(title, q.Commit) {
-			title = action
-		}
-	}
-	if q.Kind == "check" && title == instruction && continueAfterWait.MatchString(instruction) {
-		title = "检查通过后继续原任务"
-		action = "回到原对话继续执行"
+	if q.Commit != "" {
+		title = strings.ReplaceAll(title, q.Commit, "目标提交")
+		action = strings.ReplaceAll(action, q.Commit, "目标提交")
 	}
 	return plainLabel(title, 90), plainLabel(action, 130)
 }

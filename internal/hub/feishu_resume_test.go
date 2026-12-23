@@ -73,7 +73,7 @@ func TestFeishuWarmDMContinuity(t *testing.T) {
 		{"detached", domain.SessionDetachedExternal, time.Minute, "oc_previous", "p2p", "", "hi", "new_session"},
 		{"uncertain", domain.SessionOutcomeUnknown, time.Minute, "oc_previous", "p2p", "", "hi", "new_session"},
 		{"approval", domain.SessionWaitingApproval, time.Minute, "oc_previous", "p2p", "", "你好", "new_session"},
-		{"status", domain.SessionCompleted, time.Minute, "oc_previous", "p2p", "", "当前进度", "status_reply"},
+		{"status", domain.SessionCompleted, time.Minute, "oc_previous", "p2p", "", "当前进度", "append_warm"},
 		{"new_topic", domain.SessionCompleted, time.Minute, "oc_previous", "p2p", "", "新任务：hi", "new_session"},
 		{"separate_task", domain.SessionCompleted, time.Minute, "oc_previous", "p2p", "", "请把这个新项目的部署清单按环境分别列出来", "new_session"},
 	} {

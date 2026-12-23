@@ -300,7 +300,7 @@ func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domai
 		prompt = resumeText(claimed.Instruction)
 		if len(revs) > 0 {
 			rev := revs[len(revs)-1]
-			if rev.RevisionNo == claimed.ControlRevision && (answerOnly(ctx, h, claimed.WaitID) || inquiryWake(rev.Goal, claimed.Instruction)) {
+			if rev.RevisionNo == claimed.ControlRevision && answerOnly(ctx, h, claimed.WaitID) {
 				// The native permission also prevents this turn from opening
 				// a project delivery job, even on the default hosted repo.
 				wakeMode = domain.PermPlan

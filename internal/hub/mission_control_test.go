@@ -51,15 +51,26 @@ func TestCIWaitResumesOriginalThreadOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	const prompt = "提交之后等 CI 跑完接着做"
-	res, handled, err := h.ownerIntent(ctx, &SendRequest{Prompt: prompt})
-	if err != nil || !handled || res.RouteAction != "receipt" || !strings.Contains(res.StatusText, "当前提交的本机完整回归通过") {
-		t.Fatalf("CI receipt: %+v %v", res, err)
+	ag, per, err := h.EnsureDefaults(ctx)
+	if err != nil {
+		t.Fatal(err)
 	}
-	th, err := h.store.GetThread(ctx, res.ThreadID)
-	if err != nil || th.MissionID == "" {
-		t.Fatalf("missing mission: %+v %v", th, err)
+	chat, err := h.store.UpsertChat(ctx, domain.Chat{AgentID: ag.ID, PersonaID: per.ID, Channel: "web", ExternalChatID: "main"})
+	if err != nil {
+		t.Fatal(err)
 	}
-	mid := th.MissionID
+	m, _, err := h.store.CreateLinkedMission(ctx, domain.Mission{AgentID: ag.ID, Title: prompt}, prompt, nil, nil, "owner", id, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mid := m.ID
+	th, err := h.store.CreateThread(ctx, domain.Thread{ChatID: chat.ID, AgentID: ag.ID, PersonaID: per.ID, MissionID: mid, Title: prompt, Status: "completed"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if receipt, err := h.registerWait(ctx, mid, waitRequest{Kind: "check", Check: "regression", Instruction: prompt, Thread: th.ID}); err != nil || !strings.Contains(receipt, "当前提交的本机完整回归通过") {
+		t.Fatalf("CI receipt: %s %v", receipt, err)
+	}
 	c, err := h.store.Control(ctx, mid)
 	if err != nil || c.WaitID == "" || c.Thread != th.ID {
 		t.Fatalf("missing wait: %+v %v", c, err)
@@ -365,11 +376,6 @@ func TestWaitOwnerReplyAndDeadline(t *testing.T) {
 	if len(items) != 1 || items[0].Instruction != "按本机已经装好的版本验证，不用等了" {
 		t.Fatalf("incorrect reply %+v", items)
 	}
-	for in, want := range map[string]time.Duration{"再等 2 小时": 2 * time.Hour, "再等两个小时": 2 * time.Hour, "等半小时": 30 * time.Minute, "等十五分钟": 15 * time.Minute, "继续等30分钟": 30 * time.Minute, "等 1 天": 24 * time.Hour, "延长 2 小时": 2 * time.Hour, "把有效期延长 7 天，等 2 小时后再部署": 2 * time.Hour, "等一下": 0, "等-1分钟": 0} {
-		if got := requestedWait(in); got != want {
-			t.Errorf("%q: %v", in, got)
-		}
-	}
 }
 func TestNoProgressByAttemptCountAndRemoteIsolation(t *testing.T) {
 	h, _, mid, now := controlPair(t)
@@ -402,49 +408,50 @@ func TestNoProgressByAttemptCountAndRemoteIsolation(t *testing.T) {
 	}
 }
 
+// Whether a wake may change anything is what was registered. Neither the goal nor
+// the instruction decides it by the words in them.
 func TestConditionRespectsInquiryScopeAfterRestart(t *testing.T) {
 	const ci = "提交之后等 CI 跑完接着做"
-	for _, tc := range []struct {
-		name, goal, instruction string
-		readOnly                bool
-	}{
-		{"progress", "现在在做什么，哪些做了，哪些还没做", ci, true},
-		{"audit", "这个事项是完结了吗", ci, true},
-		{"reason", "上次为什么改、现在卡哪、下一步呢", "等前一件发完版再开始", true},
-		{"question at wake", "修复目录选择", "从哪能看到任务整体进度", true},
-		{"status", "现在进展怎么样了", "等 1 分钟后继续", true},
-		{"new work after question", "现在的进度", "修复目录打不开的问题", false},
-		{"inspection", "同类审计做一下，其他没有 JSON 标签的结构体都查一遍", "先 hold 住这件事，等前一件发完版再开始", true},
-		{"audit and fix", "审计后修复发现的问题", ci, false},
-		{"progress work", "修复进度页的遗漏", ci, false},
-		{"normal work", "继续帮我把这个项目做好", ci, false},
+	for _, tc := range []struct{ goal, instruction string }{
+		{"现在在做什么，哪些做了，哪些还没做", ci},
+		{"这个事项是完结了吗", ci},
+		{"上次为什么改、现在卡哪、下一步呢", "等前一件发完版再开始"},
+		{"修复目录选择", "从哪能看到任务整体进度"},
+		{"现在进展怎么样了", "等 1 分钟后继续"},
+		{"现在的进度", "修复目录打不开的问题"},
+		{"同类审计做一下，其他没有 JSON 标签的结构体都查一遍", "先 hold 住这件事，等前一件发完版再开始"},
+		{"审计后修复发现的问题", ci},
+		{"修复进度页的遗漏", ci},
+		{"继续帮我把这个项目做好", ci},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			ctx := t.Context()
-			h, _, mid, now := controlPair(t)
-			if _, _, e := h.store.ReviseMission(ctx, mid, tc.goal, nil, nil, "owner", "调整本轮目标"); e != nil {
-				t.Fatal(e)
-			}
-			_, err := h.registerWait(ctx, mid, waitRequest{Kind: "time", At: now.Add(time.Minute), Instruction: tc.instruction})
-			if err != nil {
-				t.Fatal(err)
-			}
-			*now = now.Add(time.Minute)
-			h.tickControls(ctx)
-			after := New(h.store, nil, Config{})
-			after.SetClock(func() time.Time { return *now })
-			after.missionDispatchFn = func(_ context.Context, req SendRequest) (SendResult, error) {
-				if req.Prompt != tc.instruction || (req.PermissionMode == domain.PermPlan) != tc.readOnly {
-					t.Errorf("goal %q received permission %q, expected read-only=%v", tc.goal, req.PermissionMode, tc.readOnly)
+		for _, readOnly := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s/只回答=%v", tc.goal, readOnly), func(t *testing.T) {
+				ctx := t.Context()
+				h, _, mid, now := controlPair(t)
+				if _, _, e := h.store.ReviseMission(ctx, mid, tc.goal, nil, nil, "owner", "调整本轮目标"); e != nil {
+					t.Fatal(e)
 				}
-				if tc.readOnly && (!strings.Contains(req.modelPrompt, "只读") || !strings.Contains(req.modelPrompt, tc.goal)) {
-					t.Error("the native turn did not receive the question's scope")
+				_, err := h.registerWait(ctx, mid, waitRequest{Kind: "time", At: now.Add(time.Minute), Instruction: tc.instruction, AnswerOnly: readOnly})
+				if err != nil {
+					t.Fatal(err)
 				}
-				return SendResult{ThreadID: "original", SessionID: "native"}, nil
-			}
-			if _, r, e := after.DispatchNextMissionItem(ctx, mid); e != nil || r == nil {
-				t.Fatalf("dispatch: %v %v", r, e)
-			}
-		})
+				*now = now.Add(time.Minute)
+				h.tickControls(ctx)
+				after := New(h.store, nil, Config{})
+				after.SetClock(func() time.Time { return *now })
+				after.missionDispatchFn = func(_ context.Context, req SendRequest) (SendResult, error) {
+					if req.Prompt != tc.instruction || (req.PermissionMode == domain.PermPlan) != readOnly {
+						t.Errorf("goal %q received permission %q, expected read-only=%v", tc.goal, req.PermissionMode, readOnly)
+					}
+					if readOnly && (!strings.Contains(req.modelPrompt, "只读") || !strings.Contains(req.modelPrompt, tc.goal)) {
+						t.Error("the native turn did not receive the question's scope")
+					}
+					return SendResult{ThreadID: "original", SessionID: "native"}, nil
+				}
+				if _, r, e := after.DispatchNextMissionItem(ctx, mid); e != nil || r == nil {
+					t.Fatalf("dispatch: %v %v", r, e)
+				}
+			})
+		}
 	}
 }
