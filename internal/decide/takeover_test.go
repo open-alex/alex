@@ -171,6 +171,20 @@ func TestOpenAndJoinedNeedToBeSure(t *testing.T) {
 	}
 }
 
+func TestTheTalksAreSound(t *testing.T) {
+	b := talkCases(t)
+	for _, c := range b.Talks {
+		if at := c.talk().at(c.Want); c.Want != "" && (at < 0 || c.Lines[at].Ago < c.Wait) || (c.Kind == "take") != (c.Want != "") {
+			t.Errorf("%s, %s: %q cannot be taken over", c.ID, c.Kind, c.Want)
+		}
+	}
+	for i, c := range b.Joined {
+		if c.talk().at(c.Question) < 0 || !slices.Contains([]string{TakesItOver, AddsToIt, "apart", Unsure}, c.Want) {
+			t.Errorf("%d: %q", i, c.Want)
+		}
+	}
+}
+
 // TestLiveTakeover needs a real model, see live. The questions were worded with
 // the talks in the repository and nobody has examined them with others.
 // ALEX_DECIDE_TAKEOVER_CASES names a file with some.
