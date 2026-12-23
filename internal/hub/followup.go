@@ -406,6 +406,9 @@ func sendTogether(ctx context.Context, h *Hub, list []store.Followup) (SendResul
 	}
 	req.together = list
 	req.Prompt, req.modelPrompt, req.AssetIDs = strings.Join(words, "\n\n"), strings.Join(prompts, "\n\n"), assets
+	if now := cmp.Or(domain.PermissionMode(h.GetRuntimeConfig(ctx).DefaultPermission), domain.PermDefault); req.firing != nil && narrower(now, req.PermissionMode) {
+		req.PermissionMode = now // the owner allows less than when the task said this
+	}
 	res, err := h.startTurn(ctx, req)
 	switch {
 	case errors.Is(err, store.ErrStopped): // it stands in the conversation as any other turn that was stopped
