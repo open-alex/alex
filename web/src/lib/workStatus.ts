@@ -10,7 +10,7 @@ export const stateName = (status: string) =>
       completed: t`已完成`,
       paused: t`已暂停`,
       archived: t`已归档`,
-      failed: t`失败`,
+      failed: t`没做完`,
       blocked: t`有阻塞`,
       queued: t`排队中`,
       running: t`执行中`,

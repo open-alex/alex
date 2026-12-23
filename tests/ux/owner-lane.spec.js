@@ -147,6 +147,27 @@ for (const width of [1440, 390])
       ]);
       await capture(page, "confirmed");
     });
+
+    test(width + "px 没做完的写原因，点知道了就收走，再失败又出现", async ({ page, request }) => {
+      const thread = await send(request, "同步账单 [FAKE:503]");
+      await page.goto("/");
+      const mine = homeCards(page).filter({ hasText: "同步账单" });
+      await expect(mine).toContainText("没做完");
+      await expect(page.locator(`main a[href="/c/${thread}"]`).filter({ hasText: "没做完" }).first()).toBeVisible();
+      await expect(page.locator("main")).not.toContainText(/执行失败|已中断/);
+      await capture(page, "failed");
+      await button(mine, "知道了").click();
+      await expect(mine).toHaveCount(0);
+      await expect(page.locator("[data-owner-card]").getByRole("status")).toContainText("「同步账单");
+      await expect(page).toHaveTitle("Alex");
+      await page.reload();
+      await expect(page.locator("[data-owner-card]")).toContainText("没有需要你决定的事");
+      await send(request, "再同步一次 [FAKE:503]", { thread_id: thread });
+      await expect(mine).toContainText("没做完");
+      await page.goto("/progress");
+      await expect(cards(page, "owner")).toContainText("没做完");
+      await expect(button(cards(page, "owner"), "知道了")).toBeVisible();
+    });
   });
 
 test.describe("域名入口", () => {

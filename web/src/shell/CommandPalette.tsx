@@ -24,11 +24,11 @@ const SENDERS: Record<string, string> = { user: t`我`, assistant: t`助手`, sy
 const LANES = [
   { key: "owner", title: t`等你`, names: [t`等你`, t`等我`, t`需要我`] },
   { key: "doing", title: t`正在做`, names: [t`正在做`, t`执行中`] },
-  { key: "failed", title: t`刚失败`, names: [t`刚失败`, t`失败`] },
 ] as const;
+const FAILED = [t`没做完`, t`刚失败`, t`失败`];
 
 const itemPath = (item: ProgressItem) =>
-  item.mission_id && !item.approval_id ? "/missions/" + item.mission_id : item.thread_id ? "/c/" + item.thread_id : "/";
+  item.mission_id && !item.approval_id ? "/missions/" + item.mission_id : item.thread_id ? "/c/" + item.thread_id : "/progress?show=owner";
 
 function hitDate(iso: string): string {
   const at = new Date(iso);
@@ -81,14 +81,18 @@ export function CommandPalette({ open, onOpenChange, onToggleTheme, onToggleSide
 
   const asked = words.toLowerCase();
   const parts = asked.split(/\s+/);
-  // cmdk keeps the order of groups, and Enter takes the first row. So a lane named in the query
-  // comes before the pages, and a task that only has the words in its title comes after them.
+  // cmdk keeps the order of groups, and Enter takes the first row. So a task named by what it is doing
+  // comes before the pages, and one that only has the words in its title comes after them.
   const tasks = (first: boolean) => LANES.map(({ key, title, names }) => {
-    if (names.some((name) => name.toLowerCase().startsWith(asked)) !== first) return null;
-    const items = key === "failed" ? progress?.recent.filter((item) => item.phase === "failed") : progress?.[key];
-    const found = (items ?? [])
-      .map((item) => ({ item, name: stripTitleMarkdown(originalInstruction(item.title)) }))
-      .filter((task) => parts.every((part) => [...names, task.name].some((name) => name.toLowerCase().includes(part))));
+    const found = (progress?.[key] ?? [])
+      .map((item) => ({
+        item,
+        name: stripTitleMarkdown(originalInstruction(item.title)),
+        states: (item.phase === "failed" ? [...names, ...FAILED] : names).map((n) => n.toLowerCase()),
+      }))
+      .filter(({ name, states }) =>
+        states.some((state) => state.startsWith(asked)) === first &&
+        parts.every((part) => [...states, name.toLowerCase()].some((text) => text.includes(part))));
     return found.length > 0 && (
       <Command.Group key={key} heading={`${title} · ${found.length}`} className="alex-cmdk-group">
         {found.slice(0, words ? 20 : 5).map(({ item, name }) => (
@@ -100,7 +104,7 @@ export function CommandPalette({ open, onOpenChange, onToggleTheme, onToggleSide
           >
             <span className="min-w-0 flex-1 truncate">{name}</span>
             <span className="max-w-[45%] shrink-0 truncate text-[11.5px] text-[var(--ink-3)]">
-              {key === "failed" ? hitDate(item.since) : item.detail}
+              {item.detail}
             </span>
           </Command.Item>
         ))}

@@ -707,6 +707,8 @@ export interface ProgressItem {
   step?: string;
   /** Titles of what waits for this one. */
   holds?: string[];
+  /** Whose failure it is, to say that the owner has seen it. */
+  message_id?: string;
   /** For "confirm": the version of the goal it is about, and what the owner named as proof that it is done. */
   revision?: number;
   criteria?: string[];
@@ -1171,6 +1173,9 @@ export const api = {
     reqJSON<{mission_id:string;receipt:string}>(`/api/v1/missions/${encodeURIComponent(id)}/${action}`, {
       method:"POST",headers:webHeaders,body:JSON.stringify(body),
     }),
+  /** 没做完的那一轮已经看过了，不再列在“等你”里。之后再失败会重新出现。 */
+  seen: (message_id: string) =>
+    reqJSON<unknown>("/api/v1/progress/seen", { method: "POST", headers: webHeaders, body: JSON.stringify({ message_id }) }),
   missions: () => reqJSON<{ missions: MissionInfo[] | null }>("/api/v1/missions").then((r) => r.missions ?? []),
   browseProject: (node_id: string, path: string, filter: string, hidden: boolean, offset: number,signal: AbortSignal) =>
     reqJSON<DirectoryListing>("/api/v1/projects/browse", {

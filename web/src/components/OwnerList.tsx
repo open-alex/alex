@@ -25,8 +25,9 @@ const choices = "flex shrink-0 items-center gap-[16px] max-sm:w-full";
 const choice = "max-sm:h-[40px] max-sm:flex-1";
 // 进度页的卡片外观由 workspace.css 定，这里只管首页。
 const row = "flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2.5 py-3 [overflow-wrap:anywhere] first:pt-0 last:pb-0";
-/** 等你的每一件都要能看出要你做什么，等确认的先说清楚。 */
-export const ownerPhase = (item: ProgressItem) => (item.phase === "confirm" ? t`等你确认` : undefined);
+/** 等你的每一件都要能看出要你做什么，失败和等确认的先说清是哪种。 */
+export const ownerPhase = (item: ProgressItem) =>
+  item.phase === "failed" ? t`没做完` : item.phase === "confirm" ? t`等你确认` : undefined;
 
 /** 首页和进度页共用。说了什么由 onSaid 交给页面显示：最后一条处理完，这一栏可能就收起来了。 */
 export function OwnerList({
@@ -166,6 +167,7 @@ export function ProgressCard({
   const [unit, setUnit] = useState("3600");
   const [instruction, setInstruction] = useState("");
   const refresh = useRefreshWork();
+  const failed = item.phase === "failed";
   const confirm = item.phase === "confirm";
   const mutate = useMutation({
     mutationFn: () =>
@@ -185,8 +187,11 @@ export function ProgressCard({
   });
   const criteria = item.criteria ?? [];
   const close = useMutation({
-    mutationFn: () => api.changeMission(item.mission_id!, item.revision!, { action: "complete", checked: criteria.map((_, i) => i) }),
-    onSuccess: () => onSaid(t`已确认做完「${item.title}」`),
+    mutationFn: async () => {
+      if (failed) await api.seen(item.message_id!);
+      else await api.changeMission(item.mission_id!, item.revision!, { action: "complete", checked: criteria.map((_, i) => i) });
+    },
+    onSuccess: () => onSaid(failed ? t`「${item.title}」不再列在这里` : t`已确认做完「${item.title}」`),
     onError: (e) => onSaid(e.message),
     onSettled: () => refresh(),
   });
@@ -202,7 +207,7 @@ export function ProgressCard({
     <article data-progress-card className={row}>
       <div className="min-w-0 flex-[1_1_335px]">
         <div className={"mb-1 flex flex-wrap items-center gap-1.5 " + small}>
-          {phase && <Badge size="sm" tone="warning">{phase}</Badge>}
+          {phase && <Badge size="sm" tone={failed ? "danger" : "warning"}>{phase}</Badge>}
           <span>{item.unassigned || !item.mission_id ? t`对话` : workCode(item.mission_id)}</span>
           <time dateTime={item.since} className="ml-auto">
             {waitTime(item.since)}
@@ -242,8 +247,11 @@ export function ProgressCard({
         </p>
       )}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5 max-sm:w-full">
-        {lane === "owner" && canAnswer && allow && (
+        {lane === "owner" && canAnswer && (allow || item.message_id) && (
           <div className={choices + " flex-wrap"}>
+            {failed && item.message_id && (
+              <Button size="lg" variant="secondary" className={choice} loading={close.isPending} onClick={() => close.mutate()}>{t`知道了`}</Button>
+            )}
             {allow && !confirm && item.ask_at && (
               <Button size="lg" variant="secondary" className={choice} onClick={() => setMode("extend")}>{titles.extend}</Button>
             )}

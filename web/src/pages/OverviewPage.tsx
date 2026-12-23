@@ -10,7 +10,7 @@ import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/
 import { ArrowUp, Compass, Monitor, ServerOff, Target, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useLocation } from "wouter";
-import { api, type PermissionMode, type ProgressItem, type SendChatResult } from "@/api/client";
+import { api, type PermissionMode, type ProgressItem, type SendChatResult, type ThreadInfo } from "@/api/client";
 import { Badge } from "@/components/affect/badge-clean";
 import { Button } from "@/components/affect/button-clean";
 import { Card, CardContent, CardHeader } from "@/components/affect/card-clean";
@@ -27,22 +27,23 @@ import { SendHint, sendDraft, sendOnEnter, useTextDraft } from "@/lib/composer";
 import { NodeState } from "@/components/nodes/NodeVersion";
 import { EMPTY_OVERRIDE, hasComposerOverride, TierComposerBar, type ComposerOverride } from "@/components/TierComposerBar";
 
-function threadStatusMeta(activity: Activity, item?: ProgressItem): {
+function threadStatusMeta(th: ThreadInfo, activity: Activity, item?: ProgressItem): {
   label: string;
   tone: "info" | "warning" | "success" | "danger" | "neutral";
 } {
+  const failed = item?.phase === "failed" || th.Status === "failed";
   switch (activity.state) {
     case "doing":
       return { label: t`正在做`, tone: "info" };
     case "owner":
-      return { label: (item && ownerPhase(item)) ?? t`等你`, tone: "warning" };
+      return { label: (item && ownerPhase(item)) ?? t`等你`, tone: failed ? "danger" : "warning" };
     case "waiting":
       return { label: t`等条件`, tone: "neutral" };
     case "interrupted":
-      return { label: t`已中断`, tone: "danger" };
+      return { label: failed ? t`没做完` : t`已中断`, tone: "danger" };
     case "ended":
       return activity.verified
-        ? { label: t`已交付`, tone: "success" }
+        ? { label: t`检查通过`, tone: "success" }
         : { label: t`已结束`, tone: "neutral" };
   }
 }
@@ -281,7 +282,7 @@ export function OverviewPage() {
                       {threads.slice(0, 8).map((th) => {
                         const activity = threadActivity(th, progress);
                         const item = itemOf(th.ID);
-                        const sm = threadStatusMeta(activity, item);
+                        const sm = threadStatusMeta(th, activity, item);
                         const ls = th.latest_session;
                         const nodeLabel =
                           ls?.node_name ||

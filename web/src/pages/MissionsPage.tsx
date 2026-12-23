@@ -389,7 +389,7 @@ function DeliveryStatus({ data }: { data: MissionDetail }) {
         <b>{t`交付核验`}</b>
         <Badge tone={verified ? "success" : completed ? "warning" : "neutral"}>
           {verified
-            ? t`已核验完结`
+            ? t`检查通过`
             : completed
               ? t`已标记完成，未核实独立交付`
               : t`尚未核实交付`}
