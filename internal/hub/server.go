@@ -52,7 +52,7 @@ type Config struct {
 type Hub struct {
 	native     nativeControl
 	classifier classifierState
-	lines      sync.Map // a lock for each private chat and each conversation, see IntakeSend and hold
+	lines      sync.Map // a lock for each private chat and each conversation, see startFromFeishu and hold
 	placing    sync.Map // sentences being placed right now, see holdRoute
 	scanMu     sync.Mutex
 	store      *store.Store

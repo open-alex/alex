@@ -18,6 +18,7 @@ type feishuReply struct {
 	key    string
 	route  OutboxPayload
 	target FeishuReplyTarget
+	placed bool
 }
 
 func replyTo(ctx context.Context, h *Hub, route OutboxPayload) *feishuReply {
@@ -34,18 +35,33 @@ func replyTo(ctx context.Context, h *Hub, route OutboxPayload) *feishuReply {
 
 // answer replies with what came of a message.
 func (r *feishuReply) answer(ctx context.Context, cfg domain.FeishuConfig, res SendResult) {
+	r.place(ctx, cfg, res)
 	switch res.RouteAction {
 	case "ask":
 		r.ask(ctx, res.Asking)
-	case "stopped", "held":
-		// "继续" picks its conversation from these rows, and what was just
-		// stopped is one. An answer about progress is not.
-		r.link(ctx, res)
-		fallthrough
-	case "status_reply":
+	case "stopped", "held", "status_reply":
 		r.say(ctx, FeishuTurnStateCompleted, res.ThreadID, res.StatusText)
-	default:
-		r.follow(ctx, cfg, res)
+	}
+}
+
+// place notes which conversation a message went to and shows the work that was
+// started, which answers when it ends. "继续" picks its conversation from these
+// rows, and what was just stopped is one. An answer about progress is not.
+func (r *feishuReply) place(ctx context.Context, cfg domain.FeishuConfig, res SendResult) {
+	if r.placed || res.RouteAction == "ask" || res.RouteAction == "status_reply" {
+		return
+	}
+	r.placed = true
+	if err := r.h.store.LinkOutbox(context.WithoutCancel(ctx), r.id, res.ChatID, res.ThreadID); err != nil {
+		feishuLog("消息 %s 没有关联到对话 %s: %v", r.route.ReplyTo, res.ThreadID, err)
+	}
+	if res.RouteAction == "stopped" || res.RouteAction == "held" {
+		return
+	}
+	joinTurn(ctx, r.h, r.id, res)
+	if rich, ok := r.client.(FeishuRichClient); ok {
+		r.target.ThreadID = string(res.ThreadID)
+		r.h.feishuLive.StartTurn(ctx, rich, res, r.target, cfg.ShowProcessEnabled() && !r.target.Restricted, r.id)
 	}
 }
 
@@ -66,22 +82,6 @@ func takeFeishuReply(ctx context.Context, h *Hub, cfg domain.FeishuConfig, ev Fe
 	row, err := h.store.CreateOutbox(ctx, domain.OutboxEntry{Channel: "feishu", IdempotencyKey: r.key, PayloadJSON: string(payload)})
 	r.id = row.ID
 	return r, err
-}
-
-func (r *feishuReply) link(ctx context.Context, res SendResult) {
-	if err := r.h.store.LinkOutbox(context.WithoutCancel(ctx), r.id, res.ChatID, res.ThreadID); err != nil {
-		feishuLog("消息 %s 没有关联到对话 %s: %v", r.route.ReplyTo, res.ThreadID, err)
-	}
-}
-
-// follow shows the work that was started and answers when it ends.
-func (r *feishuReply) follow(ctx context.Context, cfg domain.FeishuConfig, res SendResult) {
-	r.link(ctx, res)
-	joinTurn(ctx, r.h, r.id, res)
-	if rich, ok := r.client.(FeishuRichClient); ok {
-		r.target.ThreadID = string(res.ThreadID)
-		r.h.feishuLive.StartTurn(ctx, rich, res, r.target, cfg.ShowProcessEnabled() && !r.target.Restricted, r.id)
-	}
 }
 
 // say answers right away. What does not get through stays in the row for the

@@ -11,7 +11,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/open-alex/alex/internal/decide"
@@ -216,13 +215,6 @@ func byDefault(req SendRequest, places []place) (choice, why string) {
 // conversation. What the owner pointed at counts first. Then the classifier
 // says what the words mean, or a fixed rule applies. Unsure, Alex asks.
 func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, error) {
-	if route := req.feishuRoute; route != nil && route.ChatType == "p2p" {
-		// Two messages in a row are one after the other. The second may belong
-		// to the conversation the first is about to begin.
-		line, _ := h.lines.LoadOrStore(route.ChatID, &sync.Mutex{})
-		line.(*sync.Mutex).Lock()
-		defer line.(*sync.Mutex).Unlock()
-	}
 	places, err := reachable(ctx, h, &req)
 	if err != nil {
 		return SendResult{}, err

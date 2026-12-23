@@ -1309,7 +1309,14 @@ func (h *Hub) startFromFeishu(ctx context.Context, cfg domain.FeishuConfig, ev F
 	if bot != nil {
 		chatKey = domain.ExternalTrustDomain(bot.key(ev.ChatID))
 	}
-	return h.IntakeSend(ctx, SendRequest{PersonaName: persona, AssetIDs: assets,
+	if ev.ChatType == "p2p" {
+		// Two messages in a row are one after the other. The second may belong to
+		// the conversation the first is about to begin, or be added to its turn.
+		line, _ := h.lines.LoadOrStore(ev.ChatID, &sync.Mutex{})
+		line.(*sync.Mutex).Lock()
+		defer line.(*sync.Mutex).Unlock()
+	}
+	res, err := h.IntakeSend(ctx, SendRequest{PersonaName: persona, AssetIDs: assets,
 		ownerBinding:   binding,
 		feishuRoute:    &reply.route,
 		quoted:         quoted,
@@ -1321,6 +1328,10 @@ func (h *Hub) startFromFeishu(ctx context.Context, cfg domain.FeishuConfig, ev F
 		modelPrompt:    prompt,
 		ExternalMsgID:  bot.key(ev.MessageID),
 	})
+	if err == nil {
+		reply.place(ctx, cfg, res)
+	}
+	return res, err
 }
 
 // HandleFeishuRecall masks recalled message text in SQLite & FTS5 and broadcasts "message.recalled".

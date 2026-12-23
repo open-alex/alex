@@ -365,6 +365,29 @@ func TestTwoMessagesInARowStayTogether(t *testing.T) {
 	}
 }
 
+// By the time the next message may be read, the first is known to have begun a
+// conversation here, and its card is there for what is added to the turn.
+func TestAConversationIsKnownBeforeTheNextMessageIsRead(t *testing.T) {
+	h, _ := ownerDesk(t)
+	cfg := h.GetFeishuConfig(t.Context())
+	ev := FeishuInboundEvent{MessageID: "om_1", ChatID: "oc_dm", ChatType: "p2p", SenderID: "ou_owner", MsgType: "text", Text: "帮我看看登录页", ownerBinding: feishuOwnerBinding(cfg)}
+	reply, err := takeFeishuReply(t.Context(), h, cfg, ev)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := h.startFromFeishu(t.Context(), cfg, ev, reply)
+	if err != nil {
+		t.Fatal(err)
+	}
+	here, err := saidHere(t.Context(), h, &reply.route, 20)
+	if err != nil || len(here) != 1 || here[0].ID != res.ThreadID {
+		t.Fatalf("%s is not among %v: %v", res.ThreadID, here, err)
+	}
+	if card := h.feishuLive.running(res.SessionID); card == nil || card.outboxID != reply.id {
+		t.Fatal("no card yet")
+	}
+}
+
 // One that always says "something new" stops nothing wrongly, and understands nothing.
 func TestClassifierThatUnderstandsNothingMayNotStop(t *testing.T) {
 	h, _ := ownerDesk(t)
