@@ -64,7 +64,6 @@ for (const mobile of [false, true]) {
       await expect(strip.getByRole("link", { name: /等条件/ })).toContainText(
         "发版后的检查",
       );
-      if (mobile) await button(page, "更多页面").click();
       await page.getByRole("link", { name: "事项", exact: true }).click();
       await expect(page).toHaveURL(/\/progress/);
       const waiting = page.locator("[data-progress-lane=waiting]");
@@ -407,3 +406,49 @@ for (const width of [1440, 390]) {
     },
   );
 }
+
+const send = async (request, prompt, more) => {
+  const res = await request.post("/api/v1/chat/send", { data: { prompt, harness: "fake", ...more } });
+  expect(res.ok(), await res.text()).toBeTruthy();
+  return (await res.json()).thread_id;
+};
+
+for (const width of [1440, 390])
+  test.describe("域名入口 " + width, () => {
+    test.use({ entry: "domain", viewport: { width, height: 844 } });
+
+    test(width + "px 停在设置页时来了一个批准，标题和导航上的数字跟着变，点一下就到等你", async ({ page, request }) => {
+      await page.goto("/settings");
+      const work = page.locator("nav:visible, aside:visible").getByRole("link", { name: "事项", exact: true });
+      await expect(work).toHaveCount(1);
+      const count = page.locator("[data-owner-count]:visible");
+      await expect(page).toHaveTitle("Alex");
+      await expect(count).toHaveCount(0);
+      const thread = await send(request, "推送发布分支 [FAKE:APPROVAL]");
+      await expect(page).toHaveTitle("(1) Alex");
+      await expect(count).toHaveText("1");
+      await capture(page, "counted");
+      await work.click();
+      await expect(page).toHaveURL(/\/progress/);
+      await expect(page.locator("[data-progress-lane=owner] article")).toContainText("推送发布分支");
+      await expect(page.locator("[data-progress-lane=owner] article")).toBeInViewport();
+      await page.goBack();
+      await expect(page).toHaveURL(/\/settings/);
+      const { approvals } = await (await request.get("/api/v1/approvals?status=pending")).json();
+      expect(approvals[0].ThreadID).toBe(thread);
+      await request.post("/api/v1/approvals/" + approvals[0].ID + "/resolve", { data: { approved: false } });
+      await expect(page).toHaveTitle("Alex");
+      await expect(count).toHaveCount(0);
+    });
+  });
+
+test("手机底栏有事项，模型在更多里", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await expect(page.locator("nav:visible").last().getByRole("link")).toHaveText(["总台", "事项", "对话", "自动化", "设备"]);
+  await button(page, "更多页面").click();
+  await page.locator(".ui-popc").evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+  await capture(page, "more");
+  await page.getByRole("link", { name: "模型", exact: true }).click();
+  await expect(page).toHaveURL("/models");
+});
