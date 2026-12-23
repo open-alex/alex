@@ -11,7 +11,7 @@ import (
 	"github.com/open-alex/alex/internal/protocol"
 )
 
-func newGoal(t *testing.T, h *Hub) domain.MissionID {
+func dutyGoal(t *testing.T, h *Hub) domain.MissionID {
 	t.Helper()
 	ag, _, err := h.EnsureDefaults(t.Context())
 	if err != nil {
@@ -71,7 +71,7 @@ func TestTaskOfAClosedGoalIsTurnedOff(t *testing.T) {
 			t.Run(fmt.Sprintf("%s %s, by its conversation: %v", c.kind, status, c.talk), func(t *testing.T) {
 				h, mac := ownerDesk(t)
 				setTestNow(h, evening(-30))
-				goal, turns := newGoal(t, h), 0
+				goal, turns := dutyGoal(t, h), 0
 				fields := map[string]any{"kind": c.kind, "schedule_expr": c.at, "mission_id": goal}
 				if c.talk {
 					delete(fields, "mission_id")
@@ -135,7 +135,7 @@ func TestRunThatWaitsEndsWithItsGoal(t *testing.T) {
 	for _, kind := range []string{"once", "cron"} {
 		t.Run(kind+" for its device", func(t *testing.T) {
 			h, mac, id, thread := keptWaiting(t, kind)
-			goal := newGoal(t, h)
+			goal := dutyGoal(t, h)
 			if _, err := h.store.Writer().Exec(`UPDATE triggers SET mission_id=?`, goal); err != nil {
 				t.Fatal(err)
 			}
@@ -153,7 +153,7 @@ func TestRunThatWaitsEndsWithItsGoal(t *testing.T) {
 		t.Run(fmt.Sprintf("for its device, which is faster, begun by hand: %v", byHand), func(t *testing.T) {
 			h, mac := ownerDesk(t)
 			setTestNow(h, evening(-30))
-			goal := newGoal(t, h)
+			goal := dutyGoal(t, h)
 			id := newTask(t, h, map[string]any{"kind": "cron", "schedule_expr": "0 20 * * *", "mission_id": goal})
 			if byHand {
 				if _, _, err := h.FireTriggerByID(t.Context(), id); err != nil {
@@ -167,7 +167,9 @@ func TestRunThatWaitsEndsWithItsGoal(t *testing.T) {
 			setGoal(t, h, goal, domain.MissionCompleted)
 			sendWaiting(t.Context(), h)
 			mac.noMore(1)
-			clocked(t, h, evening(1))
+			if !byHand { // or the task is not due and stays on until then
+				clocked(t, h, evening(1))
+			}
 			if said := openThread(t, h, cmd.ThreadID).said(); !strings.Contains(said, "没有开始：「值班手册」已经结束。") {
 				t.Errorf("the conversation does not say so:\n%s", said)
 			}
@@ -178,7 +180,7 @@ func TestRunThatWaitsEndsWithItsGoal(t *testing.T) {
 	}
 	t.Run("once for a limit", func(t *testing.T) {
 		r := remind(t, false, "")
-		goal := newGoal(t, r.h)
+		goal := dutyGoal(t, r.h)
 		r.limit(r.first)
 		clocked(t, r.h, r.at)
 		if ok, err := r.h.store.LinkMissionThread(t.Context(), goal, r.first.ThreadID); err != nil || !ok {
@@ -204,7 +206,7 @@ func TestTaskAtItsLimitLeavesAClosedGoalAlone(t *testing.T) {
 	first := mac.dispatched(1)
 	mac.failed(first, domain.ErrRateLimit)
 	settled(t, h, first.ThreadID)
-	goal := newGoal(t, h)
+	goal := dutyGoal(t, h)
 	if ok, err := h.store.LinkMissionThread(t.Context(), goal, first.ThreadID); err != nil || !ok {
 		t.Fatal(ok, err)
 	}

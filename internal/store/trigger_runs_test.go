@@ -336,3 +336,63 @@ func TestTriggerPastMissesNothingOnItsWay(t *testing.T) {
 		t.Errorf("%d times it was in neither place, %v", missed, err)
 	}
 }
+
+// What is to be put away has got on record after all, which only shows once the Hub is
+// back. Then it is the run and stays, by whichever of its numbers it is known.
+func TestPutAwayLeavesWhatIsOnRecord(t *testing.T) {
+	for name, c := range map[string]struct {
+		recorded, moved bool
+		stays           int
+	}{"lost": {stays: 0}, "on record": {recorded: true, stays: 1}, "taken over by another session": {recorded: true, moved: true, stays: 1}} {
+		t.Run(name, func(t *testing.T) {
+			ctx := t.Context()
+			s, _ := openTestStore(t)
+			chat, err := s.UpsertChat(ctx, domain.Chat{Channel: "trigger", ExternalChatID: "trigger:trg_1"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			th, err := s.CreateThread(ctx, domain.Thread{ChatID: chat.ID, Title: "巡检"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ses, err := s.CreateSession(ctx, domain.Session{ThreadID: th.ID, NodeID: "nod_test", Harness: domain.HarnessCC, Status: domain.SessionRunning})
+			if err != nil {
+				t.Fatal(err)
+			}
+			m, err := s.AppendMessage(ctx, domain.Message{ChatID: chat.ID, ThreadID: th.ID, SessionID: ses.ID, SenderType: "user", SenderID: "trigger", Direction: "inbound", Content: "巡检服务"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			left := domain.TriggerTraces{Thread: th.ID, New: true, Session: ses.ID, Message: m.ID}
+			tr, err := s.CreateTrigger(ctx, domain.Trigger{ID: "trg_1", Kind: "event", State: domain.TriggerState{Left: left}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c.recorded {
+				if err := s.QueueDelivery(ctx, Delivery{Source: "chat", Payload: "{}", Firing: &Firing{Trigger: tr.ID, Trial: true, Message: m.ID}, Item: MissionMailboxItem{ID: "cmd_1", InputID: m.ID, SessionID: ses.ID, NodeID: "nod_test", ThreadID: th.ID}}); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := s.writer.ExecContext(ctx, `UPDATE triggers SET state_json=?`, packState(tr.State)); err != nil { // as it was read before
+					t.Fatal(err)
+				}
+			}
+			if c.moved {
+				if _, err := s.writer.ExecContext(ctx, `UPDATE instructions SET item=json_set(item,'$.session_id','ses_other')`); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := s.PutAway(ctx, tr.ID, left); err != nil {
+				t.Fatal(err)
+			}
+			for _, table := range []string{"threads", "sessions", "messages"} {
+				var n int
+				if err := s.reader.QueryRowContext(ctx, `SELECT COUNT(*) FROM `+table).Scan(&n); err != nil || n != c.stays {
+					t.Errorf("%d %s %v", n, table, err)
+				}
+			}
+			if tr, err = s.GetTrigger(ctx, tr.ID); err != nil || tr.State.Left != (domain.TriggerTraces{}) {
+				t.Errorf("still to be put away: %+v %v", tr.State.Left, err)
+			}
+		})
+	}
+}
