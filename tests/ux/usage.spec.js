@@ -16,9 +16,9 @@ test.beforeEach(async ({ site, request }) => {
 });
 test.afterEach(() => office?.leave());
 
-async function runBy(page, executor) {
+async function runBy(page, executor, device = "office") {
   await page.locator("[data-model-node-trigger]").click();
-  for (const [name, value] of [["覆盖设备", "office"], ["覆盖执行器", executor]]) {
+  for (const [name, value] of [["覆盖设备", device], ["覆盖执行器", executor]]) {
     await page.getByRole("combobox", { name }).click();
     await page.getByRole("option", { name: value, exact: true }).click();
   }
@@ -102,4 +102,48 @@ test("预算按真花掉的停，恢复后再花满一份才停；用量页先�
   expect(order).toEqual(["总计 Token", "输入缓存命中率", "用量记录", "预估费用"]);
   await widths(page, "usage");
   await widths(page, "fell", fell);
+});
+
+// What Claude 2.1.354 said about three turns on 2026-12-23, the second of them
+// stopped: like the real one, this program closes that turn only when it is told to.
+const claude = `#!${process.execPath}
+if (process.argv.includes("--version")) process.exit(0);
+const fs = require("node:fs");
+const line = (v) => console.log(JSON.stringify(v));
+fs.appendFileSync(__filename + ".turns", ".");
+const n = fs.statSync(__filename + ".turns").size;
+const [input_tokens, cache_read_input_tokens, cache_creation_input_tokens, output_tokens, total_cost_usd] =
+  [[2, 14552, 12108, 12, 0.0636984], [4, 26660, 99, 234, 0.0742214], [4, 26759, 380, 157, 0.0846292]][n - 1];
+const usage = { input_tokens, cache_read_input_tokens, cache_creation_input_tokens, output_tokens };
+line({ type: "system", subtype: "init", session_id: "native" });
+if (n === 2) {
+  process.on("SIGINT", () => {
+    line({ type: "result", subtype: "error_during_execution", is_error: true, terminal_reason: "aborted_tools", total_cost_usd, usage });
+    process.exit(1);
+  });
+  setTimeout(() => {}, 60_000);
+} else line({ type: "result", subtype: "success", is_error: false, terminal_reason: "completed", result: "第 " + n + " 轮答完", total_cost_usd, usage });
+`;
+
+test.describe("本机的 Claude", () => {
+  test.use({ claude });
+  test("停掉的一轮用了多少也算，接着聊不会重复算", async ({ page }) => {
+    const say = async (text) => {
+      await box(page).fill(text);
+      await button(page, "发送消息").click();
+    };
+    await page.goto("/c");
+    await runBy(page, "Claude Code", "local");
+    await say("看一下 README");
+    await expect(page.getByText("第 1 轮答完")).toBeVisible();
+    await expect(foot(page)).toHaveText("26.7K tok·缓存 55%·估 $0.06");
+    await say("再看一遍");
+    await button(page, "停止执行").click();
+    await expect(page.locator("[data-system-notice]")).toHaveText("已停止。");
+    await expect(foot(page)).toHaveText("53.7K tok·缓存 77%·估 $0.07");
+    await say("只看第一段");
+    await expect(page.getByText("第 3 轮答完")).toBeVisible();
+    await expect(foot(page)).toHaveText("81.0K tok·缓存 84%·估 $0.08");
+    await widths(page, "stopped");
+  });
 });

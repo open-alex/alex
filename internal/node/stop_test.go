@@ -159,8 +159,8 @@ func stillWriting(name string) bool {
 }
 
 // The owner stops a turn, sends the next message at once, and lets that one
-// finish. Only the first may reach the Hub as stopped, and a stop that cannot
-// reach anything says so.
+// finish. Only the first may reach the Hub as stopped, with what it used until then,
+// and a stop that cannot reach anything says so.
 func TestStopIsReportedOnTheTurnItEnded(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -168,6 +168,7 @@ func TestStopIsReportedOnTheTurnItEnded(t *testing.T) {
 	_, hub := connectStandIn(t, t.Context(), `echo '{"type":"system","subtype":"init","session_id":"native"}'
 if [ -e "`+first+`" ]; then echo '{"type":"result","result":"完成"}'; exit; fi
 echo x >"`+first+`"
+trap 'echo "{\"type\":\"result\",\"subtype\":\"error_during_execution\",\"is_error\":true,\"terminal_reason\":\"aborted_tools\",\"total_cost_usd\":0.0742214,\"usage\":{\"input_tokens\":4,\"cache_read_input_tokens\":26660}}"; exit 1' INT
 sh -c 'while :; do echo x >>"`+out+`"; sleep 0.05; done'`)
 
 	hub.say("cmd_first")
@@ -181,7 +182,11 @@ sh -c 'while :; do echo x >>"`+out+`"; sleep 0.05; done'`)
 	if msg := hub.reply(hub.stop("ses")); msg.Error != nil {
 		t.Fatalf("stop was refused: %+v", msg.Error)
 	}
-	kind, end := hub.event(protocol.EventSessionError, protocol.EventSessionCompleted)
+	kind, end := hub.event(protocol.EventUsageReported, protocol.EventSessionError, protocol.EventSessionCompleted)
+	if kind != protocol.EventUsageReported || end["cost_usd"] != 0.0742214 || end["cached_tokens"] != 26660.0 || end["command_id"] != "cmd_first" {
+		t.Fatalf("what the stopped turn used got lost: %s %v", kind, end)
+	}
+	kind, end = hub.event(protocol.EventSessionError, protocol.EventSessionCompleted)
 	if kind != protocol.EventSessionError || end["stopped"] != true || end["command_id"] != "cmd_first" {
 		t.Fatalf("the Hub cannot tell that this turn was stopped: %s %v", kind, end)
 	}

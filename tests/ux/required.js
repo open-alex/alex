@@ -62,7 +62,7 @@ export default class RequiredFlows {
       "node-version.spec.js": 4,
       "away.spec.js": 4,
       "stuck.spec.js": 2,
-      "usage.spec.js": 2,
+      "usage.spec.js": 3,
       "changes.spec.js": 4,
       "progress.spec.js": 11,
       "mission-autonomy.spec.js": 1,

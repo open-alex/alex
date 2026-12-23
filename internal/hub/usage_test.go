@@ -55,35 +55,54 @@ func claudeSaid(total float64) map[string]any {
 	return map[string]any{"input_tokens": 10, "output_tokens": 5, "cost_usd": total}
 }
 
-// Claude says after every turn what the whole conversation has cost. A turn the
-// owner stopped has no total, at most the input of its requests. Its cost shows in the
-// next total if Claude kept it.
+// Claude says after every turn what the whole conversation has cost, also after one
+// the owner stopped. A turn that had to be killed says nothing, or only what its
+// requests took in: the next total goes on from the one before it, and what the
+// killed turn cost is in none. Recorded with Claude 2.1.354 on 2026-12-23.
 func TestCostAfterAStoppedTurn(t *testing.T) {
-	for _, input := range []int64{0, 24_146} {
-		h, mac := ownerDesk(t)
-		res := chat(t, h, "看一下 README", map[string]string{"harness": "cc"})
-		first := mac.dispatched(1)
-		mac.spent(first, claudeSaid(0.10))
-		mac.done(first)
-
-		tell(t, h, res.ThreadID, "再看一遍", nil)
-		stopped, turns := mac.dispatched(2), int64(1)
-		mustStop(t, h, res.ThreadID, "正在停止")
-		if input > 0 {
-			mac.spent(stopped, map[string]any{"input_tokens": input})
-			turns++
-		}
-		mac.killed(stopped)
-		wantSpent(t, h, res.ThreadID, turns, 10+input, 0.10)
-
-		tell(t, h, res.ThreadID, "只看第一段", nil)
-		third := mac.dispatched(3)
-		if third.SessionID != first.SessionID {
-			t.Fatal("not the same native session, this case shows nothing")
-		}
-		mac.spent(third, claudeSaid(0.25))
-		mac.done(third)
-		wantSpent(t, h, res.ThreadID, turns+1, 20+input, 0.25)
+	type said struct {
+		in, read, write, out int64
+		usd                  float64
+	}
+	killed := []said{{2, 14552, 12116, 4, 0.0635784}, {}, {4, 26760, 344, 341, 0.0774864}}
+	for name, turns := range map[string][]said{
+		"stopped":                          {{2, 0, 26662, 13, 0.133578}, {4, 26662, 101, 236, 0.1441514}, {4, 26763, 382, 230, 0.15603}},
+		"killed":                           killed,
+		"killed, but its request is known": {killed[0], {4, 26668, 92, 0, 0}, killed[2]},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, mac := ownerDesk(t)
+			var res SendResult
+			var native domain.SessionID
+			var reports, input int64
+			var usd float64
+			for i, u := range turns {
+				if i == 0 {
+					res = chat(t, h, "看一下 README", map[string]string{"harness": "cc"})
+				} else {
+					tell(t, h, res.ThreadID, "再看一遍", nil)
+				}
+				cmd := mac.dispatched(i + 1)
+				if i == 0 {
+					native = cmd.SessionID
+				} else if cmd.SessionID != native {
+					t.Fatal("not the same native session, this case shows nothing")
+				}
+				if i == 1 {
+					mustStop(t, h, res.ThreadID, "正在停止")
+				}
+				if u != (said{}) {
+					mac.spent(cmd, map[string]any{"input_tokens": u.in, "cached_tokens": u.read, "cache_write": u.write, "output_tokens": u.out, "cost_usd": u.usd})
+					reports, input, usd = reports+1, input+u.in+u.read+u.write, max(usd, u.usd)
+				}
+				if i == 1 {
+					mac.killed(cmd)
+				} else {
+					mac.done(cmd)
+				}
+				wantSpent(t, h, res.ThreadID, reports, input, usd)
+			}
+		})
 	}
 }
 
