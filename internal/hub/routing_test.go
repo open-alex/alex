@@ -417,3 +417,60 @@ func TestPictureWithoutAWord(t *testing.T) {
 		t.Fatalf("%q", said)
 	}
 }
+
+// Words given back to a conversation whose turn is over at once go out at once:
+// no device will tell of that end.
+func TestMoveOutOfATurnThatHadNotBegun(t *testing.T) {
+	h, mac := ownerDesk(t)
+	oneAtATime(t, h)
+	d := sorted(t, h)
+	a := chat(t, h, "整理值班手册", map[string]string{"harness": "cc"}).ThreadID
+	mac.dispatched(1)
+	mac.rest(1)
+	chat(t, h, "跑全量备份", map[string]string{"harness": "cc"})
+	mac.dispatched(2)
+	d.says(decide.Say, "整理值班手册", 0.95)
+	if res := atHome(t, h, "起草发布说明", nil); res.ThreadID != a || !res.Queued {
+		t.Fatalf("%+v", res)
+	}
+	chat(t, h, "再加一节交接", map[string]string{"thread_id": string(a)})
+	if waits, err := h.store.Followups(t.Context(), a); err != nil || len(waits) != 1 {
+		t.Fatalf("%v %+v", err, waits)
+	}
+	if code, _, body := move(t, h, routeOf(t, h, a, "起草发布说明"), ""); code != 200 {
+		t.Fatal(body)
+	}
+	live, err := h.store.LiveTurns(t.Context(), a)
+	if waits, e := h.store.Followups(t.Context(), a); err != nil || e != nil || len(waits) != 0 || len(live) != 1 {
+		t.Fatalf("%v %v: still held %+v, turns %+v", err, e, waits, live)
+	}
+}
+
+// Nothing is said to a conversation, and nothing goes out of it, while a
+// sentence is on its way in.
+func TestMoveWaitsForWhatIsBeingSaid(t *testing.T) {
+	h, mac := ownerDesk(t)
+	d := sorted(t, h)
+	a := chat(t, h, "整理值班手册", map[string]string{"harness": "cc"}).ThreadID
+	mac.dispatched(1)
+	mac.rest(1)
+	d.says(decide.Say, "整理值班手册", 0.95)
+	atHome(t, h, "起草发布说明", nil)
+	turn := mac.dispatched(2)
+	mac.works(turn, "cli-x")
+	id := routeOf(t, h, a, "起草发布说明")
+	_, release := hold(t.Context(), h, a)
+	moved := make(chan int)
+	go func() { code, _, _ := move(t, h, id, ""); moved <- code }()
+	time.Sleep(300 * time.Millisecond)
+	stops := mac.count(protocol.MethodInterruptTurn)
+	release()
+	if stops != 0 {
+		t.Error("stopped while something was being said to it")
+	}
+	mac.stopped(1)
+	mac.killed(turn)
+	if code := <-moved; code != 200 {
+		t.Fatal(code)
+	}
+}
