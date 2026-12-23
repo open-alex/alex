@@ -1756,7 +1756,7 @@ func (h *Hub) Handler() http.Handler {
 		}
 		res, err := h.submitWeb(r.WithContext(context.WithoutCancel(r.Context())), req, req.AutoRoute && req.ThreadID == "") // refreshing the page must not drop what it sent
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
+			http.Error(w, notSent(h, r, err), http.StatusBadRequest)
 			return
 		}
 		if res.ThreadID != "" {
@@ -1777,7 +1777,7 @@ func (h *Hub) Handler() http.Handler {
 		}
 		res, err := h.submitWeb(r.WithContext(context.WithoutCancel(r.Context())), req, true)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
+			http.Error(w, notSent(h, r, err), http.StatusBadRequest)
 			return
 		}
 		if res.ThreadID != "" {

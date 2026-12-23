@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test, expect, capture, settingsSection } from "./fixture.js";
-import { knownGap } from "./known.js";
+import { asks } from "./tools.js";
 
 const pages = ["/", "/progress", "/c", "/repositories", "/projects", "/missions", "/automations", "/channels", "/nodes", "/nodes/local",
   "/models", "/knowledge", "/telemetry", ...["profile", "scope", "instructions", "skills", "mcp", "hooks", "migration", "language", "more"].map((s) => "/settings?section=" + s)];
@@ -74,10 +74,69 @@ for (const width of [390, 1440]) {
       expect.soft(await page.locator("main").evaluate((el) => el.scrollWidth - el.clientWidth), path).toBeLessThanOrEqual(1);
       await capture(page, "en" + path.replace(/\W+/g, "-"));
     }
-    // 档位名和权限说明是 Hub 给的，它还只会说中文。
-    const { "/": home, "/models": models, ...ours } = left;
-    expect(ours).toEqual({});
-    await knownGap("157", () => expect({ home, models }).toEqual({}));
+    expect(left).toEqual({});
+  });
+}
+
+const switchTo = async (request, language) => {
+  const config = await (await request.get("/api/v1/config")).json();
+  expect((await request.patch("/api/v1/config", { data: { ...config, language } })).ok()).toBeTruthy();
+};
+
+for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
+  test.describe(entry === "domain" ? "域名入口" : "本机入口", () => {
+    test.use({ entry });
+    test("英文下 Alex 自己写的审批、停止、等待和派不出去都是英文，换回中文后又写中文 " + width, async ({ page, request }) => {
+      test.setTimeout(60000);
+      await page.setViewportSize({ width, height: 860 });
+      const button = (name) => page.getByRole("button", { name, exact: true });
+      const ask = async (text) => {
+        await page.goto("/c");
+        await page.locator("main textarea:visible").fill(text);
+        await page.keyboard.press("Enter");
+      };
+      // 对话页、总台和进度页一起看，看完回到对话页。替身助手自己的回答是中文的，不算。
+      const english = async (name) => {
+        const chat = page.url();
+        for (const path of [chat, "/", "/progress", chat]) {
+          await page.goto(path);
+          await page.waitForLoadState("networkidle").catch(() => {});
+          expect.soft((await chinese(page)).filter((s) => s !== "已经照办。"), name + " " + path).toEqual([]);
+          await capture(page, name + (path === chat ? "-chat" : path === "/" ? "-home" : "-progress"));
+        }
+      };
+      await switchTo(request, "en");
+
+      await ask("Push the release branch [FAKE:APPROVAL]");
+      await expect(page.locator("[data-approval-card]")).toContainText("git push origin main");
+      await english("approval");
+      await page.locator("[data-approval-card]").getByRole("button", { name: "Approve", exact: true }).click();
+      await expect(page.getByText("ack: Push the release branch")).toBeVisible();
+
+      await ask("Tidy the handbook [FAKE:SLOW]");
+      await button("Stop run").click();
+      await expect(page.locator("[data-system-notice]")).toHaveText("Stopped.");
+      await english("stopped");
+
+      await ask(asks("Check the result in two hours", "wait", { until: "time", seconds: 7200, then: "Check the result" }));
+      await expect(page.locator("[data-owner-receipt]")).toContainText("Check the result");
+      await english("waiting");
+
+      const tier = (harness) => request.put("/api/v1/tiers/workhorse", { data: { candidates: [{ harness }], is_default: true } });
+      expect((await tier("codex")).ok()).toBeTruthy(); // the only device has no Codex
+      await ask("Look at the alerts");
+      await expect(page.getByText(/No device online can do this/).first()).toBeVisible();
+      expect.soft(await chinese(page)).toEqual([]);
+      await capture(page, "not-sent");
+
+      await switchTo(request, "");
+      await ask("看一下告警");
+      await expect(page.getByText(/^现在没有在线的设备能做这件事/).first()).toBeVisible();
+      expect((await tier("fake")).ok()).toBeTruthy();
+      await ask("整理值班手册 [FAKE:SLOW]");
+      await button("停止执行").click();
+      await expect(page.locator("[data-system-notice]")).toHaveText("已停止。");
+    });
   });
 }
 

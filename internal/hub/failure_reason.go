@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"errors"
+	"net/http"
 	"slices"
 	"strings"
 	"unicode"
@@ -36,4 +37,13 @@ func failureReason(ctx context.Context, h *Hub, err error) string {
 		reason = say.T("Alex 内部出错了（%s）。请再发一次，还不行就到网页看看", reason)
 	}
 	return say.T("%s。", strings.TrimRight(reason, "。."))
+}
+
+// notSent answers a message no device could take. Our page shows the answer to
+// the owner as it is, other callers check the code in it.
+func notSent(h *Hub, r *http.Request, err error) string {
+	if r.Header.Get("X-Alex-Web") == "1" && (errors.Is(err, ErrNoCapable) || errors.Is(err, errNodeOffline)) {
+		return failureReason(r.Context(), h, err)
+	}
+	return err.Error()
 }

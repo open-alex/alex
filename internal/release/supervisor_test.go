@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/open-alex/alex/internal/say"
 )
 
 type testDriver struct {
@@ -137,6 +139,25 @@ func TestUpgradeAndRollbackOfNewerDatabase(t *testing.T) {
 		})
 	}
 }
+
+// The watcher is a program of its own. Its result is shown on the page.
+func TestUpgradeReportsInTheLanguageItWasAskedIn(t *testing.T) {
+	defer say.Use("")
+	s, q, bin := stagingFixture(t)
+	say.Use("en")
+	if err := Submit(s.Root, bin, q); err != nil {
+		t.Fatal(err)
+	}
+	say.Use("")
+	if err := s.Tick(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	result, err := ReadResult(s.Root, q.Job)
+	if err != nil || !strings.HasPrefix(result.Detail, "The staging site was switched to ") {
+		t.Fatal(result.Detail, err)
+	}
+}
+
 func TestUpgradeRejectsDifferentBinaryAndPaths(t *testing.T) {
 	s, q, bin := stagingFixture(t)
 	if err := Submit(s.Root, bin, q); err != nil {
