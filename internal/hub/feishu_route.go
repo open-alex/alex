@@ -93,7 +93,20 @@ func answerTo(ctx context.Context, h *Hub, m domain.Message) (id domain.MessageI
  next AS (SELECT min(rowid) AS n FROM messages, me WHERE thread_id=?2 AND sender_type='user' AND sender_id<>'handoff' AND rowid>me.n)
  SELECT r.id, r.content, r.unfinished FROM messages r, me, next WHERE r.thread_id=?2 AND r.sender_type='assistant' AND r.recalled=0 AND r.rowid>me.n
  ORDER BY r.rowid<coalesce(next.n, r.rowid+1) DESC, CASE WHEN r.rowid<coalesce(next.n, r.rowid+1) THEN -r.rowid ELSE r.rowid END LIMIT 1`, m.ID, m.ThreadID).Scan(&id, &text, &half)
-	return id, text, half, err
+	return id, wholeAnswer(ctx, h, m.ID, text), half, err
+}
+
+// wholeAnswer puts what a turn had answered before somebody else took it over
+// above its last answer. Each of them was asked with a message of its own.
+func wholeAnswer(ctx context.Context, h *Hub, turn domain.MessageID, last string) string {
+	var all string
+	_ = h.store.Reader().QueryRowContext(ctx, `SELECT group_concat(content, char(10)||char(10)) FROM (SELECT r.content FROM messages t JOIN messages m ON m.thread_id=t.thread_id AND m.rowid<=t.rowid
+  JOIN instructions i ON i.session_id IN (SELECT id FROM sessions WHERE thread_id=t.thread_id) AND json_extract(i.item,'$.input_message_id')=m.id JOIN messages r ON r.id=json_extract(i.item,'$.reply_message_id')
+ WHERE t.id=? AND r.recalled=0 AND m.rowid>=(SELECT max(f.rowid) FROM messages f WHERE f.thread_id=t.thread_id AND f.sender_type='user' AND f.sender_id<>'handoff' AND f.rowid<=t.rowid) ORDER BY m.rowid)`, turn).Scan(&all)
+	if !strings.Contains(all, last) { // it came too late to be linked to its turn
+		return last
+	}
+	return all
 }
 
 // quoteForModel repeats the quoted words. Even the conversation they come from

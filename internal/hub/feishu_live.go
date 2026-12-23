@@ -268,9 +268,11 @@ func (m *feishuLiveManager) carryOn(from domain.SessionID, res SendResult) {
 		return
 	}
 	joinTurn(t.ctx, m.hub, t.outboxID, res)
+	turn, _, _ := turnOf(t.ctx, m.hub, res.SessionID, true)
 	t.mu.Lock()
 	t.snap.SessionID, t.snap.NodeName, t.snap.Harness, t.snap.Model = string(res.SessionID), res.NodeName, string(res.Harness), res.Model
-	t.snap.Notice, t.snap.Markdown, t.finalText = strings.TrimSpace(res.Notice+"\n\n"+strings.Join(t.receipts, "\n\n")), "", ""
+	t.snap.Notice, t.finalText = strings.TrimSpace(res.Notice+"\n\n"+strings.Join(t.receipts, "\n\n")), wholeAnswer(t.ctx, m.hub, turn.ID, "")
+	t.snap.Markdown = t.finalText
 	t.mu.Unlock()
 	t.wake(true)
 }

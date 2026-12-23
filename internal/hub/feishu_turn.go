@@ -263,6 +263,7 @@ func (m *feishuLiveManager) settle(ctx context.Context, client FeishuRichClient,
 	}
 	t := m.reopen(ctx, client, row, p, SendResult{})
 	defer t.cancel()
+	_, t.snap.Markdown, _, _ = answerTo(ctx, m.hub, domain.Message{ID: p.Shown.Turn, ThreadID: row.ThreadID}) // stays above why it failed
 	t.end(p.Text, p.Shown.State)
 	return m.finalizeTurn(ctx, t)
 }
