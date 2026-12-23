@@ -168,6 +168,7 @@ test("浏览设备目录，过滤中文空格，识别仓库并在保存时复�
   page,
   hubHome,
   request,
+  outsider,
 }) => {
   const root = join(hubHome, "工作 区");
   const repo = join(root, "测试仓库");
@@ -223,7 +224,7 @@ test("浏览设备目录，过滤中文空格，识别仓库并在保存时复�
   ).toBe(saved.workdir_id);
   expect(
     (
-      await request.post("/api/v1/projects/browse", {
+      await outsider.post("/api/v1/projects/browse", {
         data: { node_id: saved.node_id },
       })
     ).status(),
