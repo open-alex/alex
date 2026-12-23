@@ -1120,6 +1120,8 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ reason: reason ?? "owner took over CLI" }),
     }),
+  handBack: (sessionId: string) =>
+    reqJSON<SessionInfo>(`/api/v1/sessions/${encodeURIComponent(sessionId)}/handback`, { method: "POST", body: "{}" }),
   triggers: () => reqJSON<{ triggers: TriggerInfo[] | null }>("/api/v1/triggers").then((r) => r.triggers ?? []),
   createTrigger: (body: Partial<TriggerInfo>) =>
     reqJSON<TriggerInfo>("/api/v1/triggers", { method: "POST", body: JSON.stringify(body) }),

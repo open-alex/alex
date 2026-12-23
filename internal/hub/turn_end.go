@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
@@ -249,9 +248,11 @@ func (h *Hub) DetachSession(ctx context.Context, sessionID domain.SessionID, rea
 	for _, next := range h.slots.Complete(sess.NodeID, sess.ID) {
 		h.dispatchPromoted(ctx, next)
 	}
-	msg := say.T("会话 %s 已进入 detached_external 接管态（Hub 停止继续写入）。", sess.ID)
-	if strings.TrimSpace(reason) != "" {
-		msg += say.T(" 原因: %s", strings.TrimSpace(reason))
+	turns, _ := h.store.LiveTurns(ctx, th.ID)
+	for _, d := range turns {
+		if d.State == "queued" && d.Item.SessionID == sess.ID {
+			_, _ = stopTurn(ctx, h, d, "taken over")
+		}
 	}
 	_, _ = h.store.AppendMessage(ctx, domain.Message{
 		ChatID:     th.ChatID,
@@ -260,7 +261,7 @@ func (h *Hub) DetachSession(ctx context.Context, sessionID domain.SessionID, rea
 		SenderType: "system",
 		SenderID:   "hub",
 		Direction:  "outbound",
-		Content:    msg,
+		Content:    say.T("这条对话转到终端里继续了，Alex 不再往里写。"),
 	})
 	retireApprovals(ctx, h, sess.ID, domain.SessionDetachedExternal)
 	sess.Status = domain.SessionDetachedExternal

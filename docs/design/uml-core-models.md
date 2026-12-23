@@ -338,7 +338,8 @@ stateDiagram-v2
     warm --> running : 命中追问（冷高水位则优先 rolled_over）
     warm --> archived : TTL 过期 / 权限收紧强制轮转 / 压缩触顶
 
-    running --> detached_external : [v0.2] Owner 复制 cli_resume_cmd 终端接管（单向脱离）
+    running --> detached_external : [v0.2] Owner 复制 cli_resume_cmd 终端接管，Hub 不再写入
+    detached_external --> warm : Owner 在网页上交还给 Alex，下一轮从同一份原生记录续聊
     running --> outcome_unknown : 断连超对账窗口 / 对不上账（严禁自动重试）
 
     rolled_over --> archived

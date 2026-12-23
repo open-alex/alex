@@ -1684,6 +1684,7 @@ func (h *Hub) Handler() http.Handler {
 		http.NotFound(w, r)
 	})
 
+	handBackRoute(h, mux)
 	triggerRoutes(h, mux)
 	feishuRoutes(h, mux)
 

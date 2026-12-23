@@ -457,10 +457,10 @@ func answerLater(ctx context.Context, h *Hub, req SendRequest, res SendResult) {
 // badEnd says why the last turn does not lead on to the next.
 func badEnd(last store.Delivery, status domain.SessionStatus) string {
 	switch {
-	case last.Item.StopAt != nil || last.State == "interrupted":
-		return say.Later("你停止了上一轮")
 	case status == domain.SessionDetachedExternal:
 		return say.Later("这条对话已经转到终端里继续")
+	case last.Item.StopAt != nil || last.State == "interrupted":
+		return say.Later("你停止了上一轮")
 	case status == domain.SessionPausedQuota:
 		return say.Later("上一轮碰到限流或额度用完了")
 	case status == domain.SessionOutcomeUnknown:

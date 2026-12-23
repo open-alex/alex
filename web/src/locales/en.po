@@ -818,10 +818,6 @@ msgstr "Hub · hooks only"
 msgid "Hub · 仅 HTTP"
 msgstr "Hub · HTTP only"
 
-#: src/pages/ChatPage.tsx
-msgid "Hub 已停止继续写入此会话，避免覆盖终端操作。"
-msgstr "The Hub stopped writing to this session so it doesn’t overwrite what was done in the terminal."
-
 #: src/pages/MissionsPage.tsx
 msgid "Hub 未返回交付记录。"
 msgstr "The Hub returned no delivery record."
@@ -1240,6 +1236,10 @@ msgstr "Handoff list · latest progress"
 #: src/pages/ProgressPage.tsx
 msgid "交给原事项"
 msgstr "Hand to the original mission"
+
+#: src/pages/ChatPage.tsx
+msgid "交还给 Alex"
+msgstr "Hand back to Alex"
 
 #: src/shell/CommandPalette.tsx
 msgid "人格"
@@ -1840,6 +1840,10 @@ msgstr "Install first, then pair"
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "先审查脚本再运行 / 代理与证书说明"
 msgstr "Review the script before running / proxy and certificate notes"
+
+#: src/pages/ChatPage.tsx
+msgid "先点「交还给 Alex」，再在这里说"
+msgstr "Choose “Hand back to Alex” first, then talk here"
 
 #: src/pages/FeishuAccess.tsx
 msgid "先点下面的「启动监听」。"
@@ -3898,10 +3902,6 @@ msgstr "Ran {0}"
 msgid "已运行 {0} 次"
 msgstr "Ran {0, plural, one {{0} time} other {{0} times}}"
 
-#: src/pages/ChatPage.tsx
-msgid "已进入终端接管态"
-msgstr "A terminal has taken over this session"
-
 #. placeholder {0}: selected.length
 #: src/pages/RepositoriesPage.tsx
 msgid "已选 {0} 个仓库"
@@ -4042,10 +4042,6 @@ msgstr "Read-only on the remote side. Sign in and try again."
 #: src/pages/MissionsPage.tsx
 msgid "当前任务　{0}"
 msgstr "Current task: {0}"
-
-#: src/pages/ChatPage.tsx
-msgid "当前会话已脱离接管，请先点击上方「强制开启新会话」…"
-msgstr "This session is no longer under takeover. Select “Force a new session” above first…"
 
 #: src/shell/RemoteAccess.tsx
 msgid "当前使用 HTTP，请确认连接已通过可信的加密组网保护。"
@@ -7411,6 +7407,10 @@ msgstr "Terminal takeover"
 msgid "终端接管命令"
 msgstr "Command to take over in a terminal"
 
+#: src/pages/ChatPage.tsx
+msgid "终端里说的不会显示在这里。要回来说，先退出终端里的程序，再交还给 Alex：它从同一份记录往下接，终端里说过的它也知道。"
+msgstr "What is said in the terminal is not shown here. To come back, quit the program in the terminal first, then hand it back to Alex. It goes on from the same record and knows what was said there."
+
 #: src/pages/SettingsPage.tsx
 msgid "绑定飞书本人私聊"
 msgstr "Bind your Feishu direct message"
@@ -8409,6 +8409,10 @@ msgstr "These are the assistant’s suggested links. Check the evidence, main re
 #: src/pages/FeishuAccess.tsx
 msgid "这是我"
 msgstr "This is me"
+
+#: src/pages/ChatPage.tsx
+msgid "这条对话在终端里继续"
+msgstr "This conversation goes on in a terminal"
 
 #: src/pages/FeishuAccess.tsx
 msgid "这里会换成新的。"

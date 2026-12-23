@@ -430,6 +430,16 @@ export function ChatPage() {
     onError: (e: Error) => setErrMsg(e.message),
   });
 
+  const handBackMut = useMutation({
+    mutationFn: api.handBack,
+    onSuccess: () => {
+      setForceNewOnDetached(false);
+      void qc.invalidateQueries({ queryKey: ["thread", activeId] });
+      void qc.invalidateQueries({ queryKey: ["threads"] });
+    },
+    onError: (e: Error) => setErrMsg(e.message),
+  });
+
   const uploadedAssetIds = useMemo(
     () => pendingFiles.map((f) => f.assetId).filter((id): id is string => Boolean(id)),
     [pendingFiles],
@@ -1079,29 +1089,6 @@ export function ChatPage() {
                     </Card>
                   )}
 
-                  {isDetached && (
-                    <Card className="p-3.5">
-                      <div className="flex flex-wrap items-center justify-between gap-3 text-[12.5px]">
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2 font-semibold text-[var(--ink)]">
-                            <Terminal className="size-3.5 text-[var(--ink-3)]" strokeWidth={1.75} />
-                            <span>{t`已进入终端接管态`}</span>
-                          </div>
-                          <div className="mt-0.5 truncate font-mono text-[11px] text-[var(--ink-3)]">
-                            {sess?.CLIResumeCmd || t`Hub 已停止继续写入此会话，避免覆盖终端操作。`}
-                          </div>
-                        </div>
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => setForceNewOnDetached(true)}
-                        >
-                          {forceNewOnDetached ? t`已解锁新会话` : t`强制开启新会话`}
-                        </Button>
-                      </div>
-                    </Card>
-                  )}
-
                   {msgs.map((m) => (
                     <Fragment key={m.ID}>
                       {looseRuns.before.has(m.ID) && (
@@ -1190,6 +1177,28 @@ export function ChatPage() {
                       <UserMessageBubble content={w.text} jumpedTo={false} />
                     </WaitingMessage>
                   ))}
+                  {isDetached && (
+                    <Card className="p-3.5" data-in-terminal>
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="min-w-[240px] flex-1">
+                          <div className="flex items-center gap-2 text-[12.5px] font-semibold text-[var(--ink)]">
+                            <Terminal className="size-3.5 text-[var(--ink-3)]" strokeWidth={1.75} />
+                            <span>{t`这条对话在终端里继续`}</span>
+                          </div>
+                          {sess?.CLIResumeCmd && (
+                            <div className="mt-0.5 truncate font-mono text-[11px] text-[var(--ink-3)]">{sess.CLIResumeCmd}</div>
+                          )}
+                          <div className="mt-1 text-[12px] text-[var(--ink-2)]">{t`终端里说的不会显示在这里。要回来说，先退出终端里的程序，再交还给 Alex：它从同一份记录往下接，终端里说过的它也知道。`}</div>
+                        </div>
+                        <div className="flex gap-2">
+                          <Button size="sm" loading={handBackMut.isPending} onClick={() => sess && handBackMut.mutate(sess.ID)}>{t`交还给 Alex`}</Button>
+                          <Button variant="secondary" size="sm" onClick={() => setForceNewOnDetached(true)}>
+                            {forceNewOnDetached ? t`已解锁新会话` : t`强制开启新会话`}
+                          </Button>
+                        </div>
+                      </div>
+                    </Card>
+                  )}
                 </>
               )}
             </div>
@@ -1242,7 +1251,7 @@ export function ChatPage() {
                       noOnlineNodes
                         ? t`请先上线至少一个设备后再发送消息…`
                         : composerBlockedByDetach
-                          ? t`当前会话已脱离接管，请先点击上方「强制开启新会话」…`
+                          ? t`先点「交还给 Alex」，再在这里说`
                           : canStop
                             ? t`接着说，Alex 会记下来交给它…`
                             : activeId

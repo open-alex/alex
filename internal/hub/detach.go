@@ -1,11 +1,13 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/open-alex/alex/internal/domain"
@@ -38,6 +40,49 @@ func (h *Hub) fromItsDevice(r *http.Request, sid domain.SessionID) bool {
 	}
 	n, err := h.store.GetNode(r.Context(), sess.NodeID)
 	return err == nil && n.AuthTokenHash != "" && subtle.ConstantTimeCompare([]byte(store.HashToken(token)), []byte(n.AuthTokenHash)) == 1
+}
+
+func handBackRoute(h *Hub, mux *http.ServeMux) {
+	mux.HandleFunc("POST /api/v1/sessions/{id}/handback", func(w http.ResponseWriter, r *http.Request) {
+		sess, err := handBack(context.WithoutCancel(r.Context()), h, domain.SessionID(r.PathValue("id")))
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		writeJSON(w, http.StatusOK, sess)
+	})
+}
+
+// handBack lets Alex go on with a conversation that was taken over. The program
+// in the terminal and Alex's own open the same record, so the next turn knows
+// what was said there.
+func handBack(ctx context.Context, h *Hub, sid domain.SessionID) (domain.Session, error) {
+	sess, err := h.store.GetSession(ctx, sid)
+	if err != nil || sess.Status != domain.SessionDetachedExternal {
+		return sess, err
+	}
+	open, err := h.store.OpenDeliveries(ctx)
+	if err != nil {
+		return sess, err
+	}
+	slot := domain.SlotReleased
+	sess.Status = domain.SessionCompleted
+	// The turn that ran when it was taken over may still be at it.
+	if i := slices.IndexFunc(open, func(d store.Delivery) bool { return d.Item.SessionID == sid }); i >= 0 && !isEnding(h, sess.ThreadID) {
+		slot, sess.Status = domain.SlotActive, domain.SessionRunning
+		h.slots.restore(sess.NodeID, sid, open[i].ExclusiveKey, false)
+	}
+	if err = h.store.UpdateSessionStatusOnly(ctx, sid, sess.Status); err == nil {
+		err = h.store.UpdateThreadState(ctx, sid, slot, string(sess.Status))
+	}
+	th, e := h.store.GetThread(ctx, sess.ThreadID)
+	if err = cmp.Or(err, e); err != nil {
+		return sess, err
+	}
+	_, err = h.store.AppendMessage(ctx, domain.Message{ChatID: th.ChatID, ThreadID: th.ID, SessionID: sid, SenderType: "system", SenderID: "hub", Direction: "outbound",
+		Content: say.T("这条对话交还给 Alex 了，可以在这里接着说。终端里说的没有显示在这里，但 Alex 是从同一份记录往下接的。")})
+	h.bus.Publish("thread.updated", map[string]any{"thread_id": th.ID})
+	return sess, err
 }
 
 func (h *Hub) handleDetach(w http.ResponseWriter, r *http.Request, sid domain.SessionID) {

@@ -3,6 +3,7 @@ package hub
 import (
 	"cmp"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -67,7 +68,7 @@ func TestADeviceTellsThatItsConversationGoesOnInATerminal(t *testing.T) {
 			for _, c := range []struct{ method, path, auth string }{
 				{"POST", path, ""}, {"POST", path, "Bearer "}, {"POST", path, "Bearer device-studio"}, {"POST", path, "device-laptop"},
 				{"POST", "/api/v1/sessions/ses_bare/detach", "Bearer "}, {"POST", "/api/v1/sessions/ses_none/detach", theirs},
-				{"POST", "/api/v1/sessions/ses/undo", theirs}, {"POST", "/api/v1/sessions/ses/worktree/clean", theirs}, {"POST", "/api/v1/threads/thr/detach", theirs},
+				{"POST", "/api/v1/sessions/ses/handback", theirs}, {"POST", "/api/v1/sessions/ses/undo", theirs}, {"POST", "/api/v1/sessions/ses/worktree/clean", theirs}, {"POST", "/api/v1/threads/thr/detach", theirs},
 			} {
 				if code := call(c.method, c.path, c.auth); code != http.StatusForbidden && code != http.StatusUnauthorized {
 					t.Errorf("%s %s with %q: %d", c.method, c.path, cmp.Or(c.auth, "nothing"), code)
@@ -85,7 +86,7 @@ func TestADeviceTellsThatItsConversationGoesOnInATerminal(t *testing.T) {
 				t.Fatalf("not taken over: %s", got)
 			}
 			said, err := h.store.ListMessages(t.Context(), th.ID, 10)
-			if err != nil || len(said) != 1 || !strings.Contains(said[0].Content, "alex node resume") {
+			if err != nil || len(said) != 1 || !strings.Contains(said[0].Content, "终端") {
 				t.Fatalf("said about it: %+v %v", said, err)
 			}
 		})
@@ -97,12 +98,13 @@ func TestADeviceTellsThatItsConversationGoesOnInATerminal(t *testing.T) {
 func inTerminal(t *testing.T, h *Hub, cmd protocol.DispatchCommandParams, mac *stopDevice) {
 	t.Helper()
 	path := "/api/v1/sessions/" + string(cmd.SessionID) + "/detach"
-	w := webCall(t, h, "POST", path, map[string]string{"reason": "user takeover"}, nil)
-	if mac != nil {
-		w = peerCall(h, "POST", path, `{"reason":"alex node resume"}`, remotePeer, func(r *http.Request) {
-			r.Header.Set("Authorization", "Bearer token-"+deviceName(mac.id))
-		})
-	}
+	edit := func(r *http.Request) { r.Header.Set("Authorization", "Bearer token-"+deviceName(mac.id)) }
+	w := func() *httptest.ResponseRecorder {
+		if mac == nil {
+			return webCall(t, h, "POST", path, map[string]string{}, nil)
+		}
+		return peerCall(h, "POST", path, `{"reason":"alex node resume"}`, remotePeer, edit)
+	}()
 	if w.Code != http.StatusOK {
 		t.Fatalf("not taken over: %d %s", w.Code, w.Body)
 	}
@@ -201,5 +203,79 @@ func TestAnEndHeardLateLeavesTheConversationToTheTerminal(t *testing.T) {
 	waitForCondition(t, 3*time.Second, func() bool { return h.AtRest(t.Context(), res.ThreadID) }, "the end to be recorded")
 	if v := mustBeInTerminal(t, h, res.ThreadID, "its end"); !strings.Contains(v.said(), "整理好了") {
 		t.Fatalf("the answer got lost:\n%s", v.said())
+	}
+}
+
+// A turn that waits for a slot has not reached its executor when the owner goes
+// on in a terminal. It must neither start there later nor hold anything up.
+func TestATurnInTheQueueDoesNotStartInTheTerminal(t *testing.T) {
+	h := newTestHub(t)
+	oneAtATime(t, h)
+	mac := newStopDevice(t, h, "mac")
+	res := chat(t, h, "整理目录", map[string]string{"harness": "cc"})
+	first := mac.dispatched(1)
+	mac.done(first)
+	other := chat(t, h, "别的事", nil)
+	busy := mac.dispatched(2)
+	if next := chat(t, h, "接着删掉旧的", map[string]string{"harness": "", "thread_id": string(res.ThreadID)}); !next.Queued {
+		t.Fatalf("not queued: %+v", next)
+	}
+	inTerminal(t, h, first, mac)
+	mac.done(busy)
+	waitForCondition(t, 3*time.Second, func() bool { return h.AtRest(t.Context(), other.ThreadID) }, "the other one to end")
+	if v := mustBeInTerminal(t, h, res.ThreadID, "the slot was free"); !h.AtRest(t.Context(), res.ThreadID) || !strings.Contains(v.said(), "还没开始") {
+		t.Fatalf("still in the queue:\n%s", v.said())
+	}
+	if n := mac.count(protocol.MethodDispatchCommand); n != 2 {
+		t.Fatalf("started in the terminal: %q", mac.dispatched(n).UserPrompt)
+	}
+}
+
+func pressHandBack(t *testing.T, h *Hub, sid domain.SessionID) {
+	t.Helper()
+	if w := webCall(t, h, "POST", "/api/v1/sessions/"+string(sid)+"/handback", map[string]string{}, nil); w.Code != http.StatusOK {
+		t.Fatalf("not handed back: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestAConversationHandedBackGoesOnWhereTheTerminalLeftIt(t *testing.T) {
+	h := newTestHub(t)
+	mac := newStopDevice(t, h, "mac")
+	res := chat(t, h, "整理目录", map[string]string{"harness": "cc"})
+	cmd := mac.dispatched(1)
+	mac.done(cmd)
+	inTerminal(t, h, cmd, mac)
+	pressHandBack(t, h, cmd.SessionID)
+	pressHandBack(t, h, cmd.SessionID) // a second click
+	v := openThread(t, h, res.ThreadID)
+	if v.Session.Status != domain.SessionCompleted || v.Thread.Status != "completed" || strings.Count(v.said(), "交还给 Alex 了") != 1 {
+		t.Fatalf("session %s, conversation %s\n%s", v.Session.Status, v.Thread.Status, v.said())
+	}
+	if next := chat(t, h, "再来一句", map[string]string{"harness": "", "thread_id": string(res.ThreadID)}); next.SessionID != cmd.SessionID {
+		t.Fatalf("went on somewhere else: %+v", next)
+	}
+	if next := mac.dispatched(2); next.ResumeRef != "cli-"+string(cmd.SessionID) {
+		t.Fatalf("does not go on from the record of the terminal: %q", next.ResumeRef)
+	}
+}
+
+// The turn it was taken over from may still run. What is said then waits for it.
+func TestAConversationHandedBackInTheMiddleOfATurnWaitsForIt(t *testing.T) {
+	h := newTestHub(t)
+	mac := newStopDevice(t, h, "mac")
+	res := chat(t, h, "整理目录", map[string]string{"harness": "agy"})
+	cmd := mac.dispatched(1)
+	mac.event(cmd.SessionID, protocol.EventSessionStarted, ending(cmd, map[string]any{"cli_session_ref": "ref-1"}))
+	inTerminal(t, h, cmd, nil)
+	pressHandBack(t, h, cmd.SessionID)
+	if v := openThread(t, h, res.ThreadID); v.Session.Status != domain.SessionRunning || v.Thread.Status != "running" {
+		t.Fatalf("session %s, conversation %s", v.Session.Status, v.Thread.Status)
+	}
+	if next := chat(t, h, "接着删掉旧的", map[string]string{"harness": "", "thread_id": string(res.ThreadID)}); !next.Held {
+		t.Fatalf("a second program in one conversation: %+v", next)
+	}
+	mac.event(cmd.SessionID, protocol.EventSessionCompleted, ending(cmd, map[string]any{}))
+	if next := mac.dispatched(2); next.SessionID != cmd.SessionID || next.UserPrompt != "接着删掉旧的" {
+		t.Fatalf("%+v", next)
 	}
 }
