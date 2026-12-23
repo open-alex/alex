@@ -95,6 +95,10 @@ msgstr "---\n"
 "---\n"
 "先核对验收记录。"
 
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "、"
+msgstr "、"
+
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "（只读引导下载令牌已同步作废）"
 msgstr "（只读引导下载令牌已同步作废）"
@@ -606,6 +610,10 @@ msgstr "{score}，停任务前先问你"
 msgid "{sec} 秒"
 msgstr "{sec} 秒"
 
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "{text}。这一轮的改动已经提交过，那次提交还在，改回来的内容还没有提交。"
+msgstr "{text}。这一轮的改动已经提交过，那次提交还在，改回来的内容还没有提交。"
+
 #: src/components/models/ClassifierPanel.tsx
 msgid "{what}，会发到你内网里的另一台机器。{chats}"
 msgstr "{what}，会发到你内网里的另一台机器。{chats}"
@@ -687,14 +695,6 @@ msgstr "← 返回上一步"
 #: src/pages/MissionsPage.tsx
 msgid "＋ 关联对话"
 msgstr "＋ 关联对话"
-
-#: src/components/chat/WorktreeBar.tsx
-msgid "<0/>{dirty} 未提交"
-msgstr "<0/>{dirty} 未提交"
-
-#: src/components/chat/WorktreeBar.tsx
-msgid "<0/>工作区干净"
-msgstr "<0/>工作区干净"
 
 #. placeholder {0}: pending.name
 #: src/components/nodes/PairNodeDialog.tsx
@@ -788,10 +788,6 @@ msgstr "coalesce_key（可选）"
 #: src/components/TriggerDrawer.tsx
 msgid "cron（定时）"
 msgstr "cron（定时）"
-
-#: src/components/chat/WorktreeBar.tsx
-msgid "Diff / 合并"
-msgstr "Diff / 合并"
 
 #: src/components/ProjectDirectoryBrowser.tsx
 msgid "Git 仓库"
@@ -3575,12 +3571,6 @@ msgstr "已回复"
 msgid "已回复 · 未核实交付"
 msgstr "已回复 · 未核实交付"
 
-#. placeholder {0}: res.restored_ref
-#. placeholder {1}: res.turn_index !== undefined ? ` (turn ${res.turn_index})` : ""
-#: src/components/chat/WorktreeDrawer.tsx
-msgid "已回退到快照 {0}{1}"
-msgstr "已回退到快照 {0}{1}"
-
 #: src/components/chat/MarkdownMessage.tsx
 #: src/components/chat/ToolRunSummaryBar.tsx
 #: src/components/nodes/DeleteNodeDialog.tsx
@@ -3665,6 +3655,16 @@ msgstr "已执行 {total} 次工具"
 #: src/components/telemetry/OpsCards.tsx
 msgid "已批准"
 msgstr "已批准"
+
+#. placeholder {0}: files.length
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "已把 {0} 个文件改回这一轮之前：{names}"
+msgstr "已把 {0} 个文件改回这一轮之前：{names}"
+
+#. placeholder {0}: files.length
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "已把 {0} 个文件改回这一轮之前：{names} 等"
+msgstr "已把 {0} 个文件改回这一轮之前：{names} 等"
 
 #: src/components/telemetry/OpsCards.tsx
 msgid "已拒绝"
@@ -4236,10 +4236,6 @@ msgstr "忘记这条记录？"
 #: src/pages/ChatPage.tsx
 msgid "快捷键"
 msgstr "快捷键"
-
-#: src/components/chat/WorktreeDrawer.tsx
-msgid "快照回退"
-msgstr "快照回退"
 
 #: src/pages/FeishuAccess.tsx
 msgid "怎么填："
@@ -4992,7 +4988,6 @@ msgstr "摘要依据"
 msgid "撤权并清除知识"
 msgstr "撤权并清除知识"
 
-#: src/components/chat/WorktreeBar.tsx
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "撤销上轮"
 msgstr "撤销上轮"
@@ -6671,10 +6666,6 @@ msgstr "添加附件（支持拖拽与粘贴截图）"
 #: src/pages/RepositoryScanDialog.tsx
 msgid "清单已更新，项目关联保持不变。"
 msgstr "清单已更新，项目关联保持不变。"
-
-#: src/components/chat/WorktreeBar.tsx
-msgid "清理"
-msgstr "清理"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "清理中…"

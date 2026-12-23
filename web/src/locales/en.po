@@ -95,6 +95,10 @@ msgstr "---\n"
 "---\n"
 "Check the acceptance records first."
 
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "、"
+msgstr ", "
+
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "（只读引导下载令牌已同步作废）"
 msgstr "(the read-only bootstrap download token was revoked too)"
@@ -606,6 +610,10 @@ msgstr "{score}; asks you before it stops a task"
 msgid "{sec} 秒"
 msgstr "{sec} s"
 
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "{text}。这一轮的改动已经提交过，那次提交还在，改回来的内容还没有提交。"
+msgstr "{text}. This turn's changes were already committed; that commit is still there, and what was put back is not committed yet."
+
 #: src/components/models/ClassifierPanel.tsx
 msgid "{what}，会发到你内网里的另一台机器。{chats}"
 msgstr "{what}, sent to another machine on your home network. {chats}"
@@ -687,14 +695,6 @@ msgstr "← Back"
 #: src/pages/MissionsPage.tsx
 msgid "＋ 关联对话"
 msgstr "+ Link chat"
-
-#: src/components/chat/WorktreeBar.tsx
-msgid "<0/>{dirty} 未提交"
-msgstr "<0/>{dirty} uncommitted"
-
-#: src/components/chat/WorktreeBar.tsx
-msgid "<0/>工作区干净"
-msgstr "<0/>Workspace clean"
 
 #. placeholder {0}: pending.name
 #: src/components/nodes/PairNodeDialog.tsx
@@ -788,10 +788,6 @@ msgstr "coalesce_key (optional)"
 #: src/components/TriggerDrawer.tsx
 msgid "cron（定时）"
 msgstr "cron (scheduled)"
-
-#: src/components/chat/WorktreeBar.tsx
-msgid "Diff / 合并"
-msgstr "Diff / merge"
 
 #: src/components/ProjectDirectoryBrowser.tsx
 msgid "Git 仓库"
@@ -3575,12 +3571,6 @@ msgstr "Replied"
 msgid "已回复 · 未核实交付"
 msgstr "Replied · delivery not verified"
 
-#. placeholder {0}: res.restored_ref
-#. placeholder {1}: res.turn_index !== undefined ? ` (turn ${res.turn_index})` : ""
-#: src/components/chat/WorktreeDrawer.tsx
-msgid "已回退到快照 {0}{1}"
-msgstr "Rolled back to snapshot {0}{1}"
-
 #: src/components/chat/MarkdownMessage.tsx
 #: src/components/chat/ToolRunSummaryBar.tsx
 #: src/components/nodes/DeleteNodeDialog.tsx
@@ -3665,6 +3655,16 @@ msgstr "Ran {total, plural, one {{total} tool call} other {{total} tool calls}}"
 #: src/components/telemetry/OpsCards.tsx
 msgid "已批准"
 msgstr "Approved"
+
+#. placeholder {0}: files.length
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "已把 {0} 个文件改回这一轮之前：{names}"
+msgstr "Put {0} files back to how they were before this turn: {names}"
+
+#. placeholder {0}: files.length
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "已把 {0} 个文件改回这一轮之前：{names} 等"
+msgstr "Put {0} files back to how they were before this turn: {names} and more"
 
 #: src/components/telemetry/OpsCards.tsx
 msgid "已拒绝"
@@ -4236,10 +4236,6 @@ msgstr "Forget this record?"
 #: src/pages/ChatPage.tsx
 msgid "快捷键"
 msgstr "Shortcuts"
-
-#: src/components/chat/WorktreeDrawer.tsx
-msgid "快照回退"
-msgstr "Snapshot rollback"
 
 #: src/pages/FeishuAccess.tsx
 msgid "怎么填："
@@ -4992,7 +4988,6 @@ msgstr "Basis for summary"
 msgid "撤权并清除知识"
 msgstr "Revoke and clear knowledge"
 
-#: src/components/chat/WorktreeBar.tsx
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "撤销上轮"
 msgstr "Undo last turn"
@@ -6671,10 +6666,6 @@ msgstr "Add attachment (drag and drop or paste a screenshot)"
 #: src/pages/RepositoryScanDialog.tsx
 msgid "清单已更新，项目关联保持不变。"
 msgstr "List updated. Project links are unchanged."
-
-#: src/components/chat/WorktreeBar.tsx
-msgid "清理"
-msgstr "Clean up"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "清理中…"

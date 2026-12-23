@@ -526,45 +526,6 @@ func (nh *NodeHub) WriteFile(ctx context.Context, nodeID domain.NodeID, p protoc
 	return res, nil
 }
 
-// SnapshotTurn asks a Node to capture a lightweight git turn snapshot ref.
-func (nh *NodeHub) SnapshotTurn(ctx context.Context, nodeID domain.NodeID, p protocol.NodeGitSnapshotParams) (protocol.NodeGitSnapshotResult, error) {
-	raw, err := nh.callRPC(ctx, nodeID, protocol.MethodNodeGitSnapshot, p, 15*time.Second)
-	if err != nil {
-		return protocol.NodeGitSnapshotResult{}, err
-	}
-	var res protocol.NodeGitSnapshotResult
-	if err := json.Unmarshal(raw, &res); err != nil {
-		return protocol.NodeGitSnapshotResult{}, fmt.Errorf("invalid git_snapshot response: %w", err)
-	}
-	return res, nil
-}
-
-// UndoTurn asks a Node to restore the working tree to a turn snapshot ref.
-func (nh *NodeHub) UndoTurn(ctx context.Context, nodeID domain.NodeID, p protocol.NodeGitUndoParams) (protocol.NodeGitUndoResult, error) {
-	raw, err := nh.callRPC(ctx, nodeID, protocol.MethodNodeGitUndo, p, 15*time.Second)
-	if err != nil {
-		return protocol.NodeGitUndoResult{}, err
-	}
-	var res protocol.NodeGitUndoResult
-	if err := json.Unmarshal(raw, &res); err != nil {
-		return protocol.NodeGitUndoResult{}, fmt.Errorf("invalid git_undo response: %w", err)
-	}
-	return res, nil
-}
-
-// ListTurnRefs lists lightweight turn snapshot refs on the target Node.
-func (nh *NodeHub) ListTurnRefs(ctx context.Context, nodeID domain.NodeID, p protocol.NodeGitListRefsParams) ([]string, error) {
-	raw, err := nh.callRPC(ctx, nodeID, protocol.MethodNodeGitListRefs, p, 10*time.Second)
-	if err != nil {
-		return nil, err
-	}
-	var res protocol.NodeGitListRefsResult
-	if err := json.Unmarshal(raw, &res); err != nil {
-		return nil, fmt.Errorf("invalid git_list_refs response: %w", err)
-	}
-	return res.Refs, nil
-}
-
 var errNodeOffline = errors.New("is offline")
 
 func (nh *NodeHub) callRPC(ctx context.Context, nodeID domain.NodeID, method string, params any, timeout time.Duration) (json.RawMessage, error) {

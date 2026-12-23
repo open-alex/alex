@@ -1,6 +1,7 @@
 package node
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -561,8 +562,8 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 
 	case extension.Method:
 		go d.serveExtension(ctx, c, msg)
-	case protocol.MethodTurnChanges:
-		go d.serveTurnChanges(ctx, c, msg)
+	case protocol.MethodTurnChanges, protocol.MethodTurnUndo:
+		go d.serveChanges(ctx, c, msg)
 	case capability.Method:
 		go func() {
 			var q capability.Query
@@ -645,54 +646,6 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 		resBytes, _ := json.Marshal(res)
 		_ = d.writeWire(ctx, c, protocol.WireMessage{ID: msg.ID, Result: resBytes})
 
-	case protocol.MethodNodeGitSnapshot:
-		var p protocol.NodeGitSnapshotParams
-		if err := json.Unmarshal(msg.Params, &p); err != nil {
-			_ = d.writeWire(ctx, c, protocol.WireMessage{
-				ID:    msg.ID,
-				Error: &protocol.WireError{Code: -32602, Message: "invalid git_snapshot params: " + err.Error()},
-			})
-			return nil
-		}
-		ref, commit, err := SnapshotTurnRef(ctx, p.Dir, string(p.SessionID), p.TurnNo)
-		if err != nil {
-			_ = d.writeWire(ctx, c, protocol.WireMessage{
-				ID:    msg.ID,
-				Error: wireError(-32003, err),
-			})
-			return nil
-		}
-		resBytes, _ := json.Marshal(protocol.NodeGitSnapshotResult{Ref: ref, Commit: commit})
-		_ = d.writeWire(ctx, c, protocol.WireMessage{ID: msg.ID, Result: resBytes})
-
-	case protocol.MethodNodeGitUndo:
-		var p protocol.NodeGitUndoParams
-		if err := json.Unmarshal(msg.Params, &p); err != nil {
-			_ = d.writeWire(ctx, c, protocol.WireMessage{
-				ID:    msg.ID,
-				Error: &protocol.WireError{Code: -32602, Message: "invalid git_undo params: " + err.Error()},
-			})
-			return nil
-		}
-		res, err := UndoTurn(ctx, p.Dir, string(p.SessionID), p.Ref, p.Force)
-		if err != nil {
-			code := -32003
-			if errors.Is(err, ErrUndoDirtyWorktree) {
-				code = -32009
-			}
-			_ = d.writeWire(ctx, c, protocol.WireMessage{
-				ID:    msg.ID,
-				Error: wireError(code, err),
-			})
-			return nil
-		}
-		resBytes, _ := json.Marshal(protocol.NodeGitUndoResult{
-			RestoredRef: res.RestoredRef,
-			TurnIndex:   res.TurnIndex,
-			Summary:     res.Summary,
-		})
-		_ = d.writeWire(ctx, c, protocol.WireMessage{ID: msg.ID, Result: resBytes})
-
 	case protocol.MethodAskOnce:
 		go d.serveAskOnce(ctx, c, msg)
 	case collab.Method, collab.ModelMethod:
@@ -734,26 +687,6 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 		info.Exists = &there
 		result, _ := json.Marshal(info)
 		return d.writeWire(ctx, c, protocol.WireMessage{ID: msg.ID, Result: result})
-
-	case protocol.MethodNodeGitListRefs:
-		var p protocol.NodeGitListRefsParams
-		if err := json.Unmarshal(msg.Params, &p); err != nil {
-			_ = d.writeWire(ctx, c, protocol.WireMessage{
-				ID:    msg.ID,
-				Error: &protocol.WireError{Code: -32602, Message: "invalid git_list_refs params: " + err.Error()},
-			})
-			return nil
-		}
-		refs, err := ListTurnRefs(ctx, p.Dir, string(p.SessionID))
-		if err != nil {
-			_ = d.writeWire(ctx, c, protocol.WireMessage{
-				ID:    msg.ID,
-				Error: wireError(-32003, err),
-			})
-			return nil
-		}
-		resBytes, _ := json.Marshal(protocol.NodeGitListRefsResult{Refs: refs})
-		_ = d.writeWire(ctx, c, protocol.WireMessage{ID: msg.ID, Result: resBytes})
 
 	case protocol.MethodNodeRefreshCatalog:
 		go func() { // a CLI that does not answer takes its time
@@ -923,23 +856,17 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 			d.recordAndSend(ctx, p.SessionID, protocol.EventSessionStarted, map[string]any{"worktree_path": worktreePath})
 		}
 		if isGit || worktreePath != "" {
-			index := ""
-			if worktreePath == "" { // the changes of a directory of its own are all there to see
-				index = d.turnIndex(p.SessionID)
-				if err := d.changesEnd(ctx, p.SessionID); err != nil {
-					Log.Printf("%q lost sight of what the last turn of %s changed: %v", d.cfg.NodeName, p.SessionID, err)
-				}
+			if err := d.changesEnd(ctx, p.SessionID); err != nil {
+				Log.Printf("%q lost sight of what the last turn of %s changed: %v", d.cfg.NodeName, p.SessionID, err)
 			}
-			_, snapshot, err := snapshotTurn(ctx, cwd, string(p.SessionID), 0, index)
+			_, snapshot, err := snapshotTurn(ctx, cwd, string(p.SessionID), 0, d.turnIndex(p.SessionID))
 			if err != nil {
 				fail(fmt.Errorf("snapshot before dispatch: %w", err))
 				return
 			}
-			if worktreePath == "" {
-				if err := d.changesBegin(ctx, p.SessionID, root, snapshot); err != nil {
-					fail(err)
-					return
-				}
+			if err := d.changesBegin(ctx, p.SessionID, cmp.Or(worktreePath, root), snapshot); err != nil {
+				fail(err)
+				return
 			}
 			if worktreePath == "" && root == p.ObserveRepo && d.observedCheckout(p) {
 				observed, err = beginChange(ctx, root, snapshot)

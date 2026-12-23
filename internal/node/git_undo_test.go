@@ -2,7 +2,6 @@ package node
 
 import (
 	"context"
-	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -10,7 +9,7 @@ import (
 	"testing"
 )
 
-func TestGitTurnSnapshotAndUndoRef(t *testing.T) {
+func TestGitTurnSnapshot(t *testing.T) {
 	ctx := context.Background()
 	repo := t.TempDir()
 	runGit := func(args ...string) string {
@@ -50,32 +49,5 @@ func TestGitTurnSnapshotAndUndoRef(t *testing.T) {
 	refs, err := ListTurnRefs(ctx, repo, "ses_undo")
 	if err != nil || len(refs) != 2 || refs[0] != ref2 || refs[1] != ref1 {
 		t.Fatalf("unexpected ListTurnRefs order: %v err=%v", refs, err)
-	}
-
-	// Undo WITHOUT force while working tree is dirty MUST refuse with ErrUndoDirtyWorktree.
-	if _, err := UndoTurn(ctx, repo, "ses_undo", ref1, false); !errors.Is(err, ErrUndoDirtyWorktree) {
-		t.Fatalf("expected ErrUndoDirtyWorktree without force, got %v", err)
-	}
-
-	// Undo WITH force restores v1 and removes post-snapshot temp.txt.
-	res, err := UndoTurn(ctx, repo, "ses_undo", ref1, true)
-	if err != nil || res.RestoredRef != ref1 || res.TurnIndex != 1 {
-		t.Fatalf("UndoTurn force failed: %+v err=%v", res, err)
-	}
-	got, _ := os.ReadFile(filepath.Join(repo, "app.go"))
-	if string(got) != "v1\n" {
-		t.Fatalf("expected app.go restored to v1, got %q", string(got))
-	}
-	if _, err := os.Stat(filepath.Join(repo, "temp.txt")); !os.IsNotExist(err) {
-		t.Fatalf("expected temp.txt removed after forced undo to turn 1")
-	}
-
-	// Undo to turn 2 (from clean v1 tree) works WITHOUT force!
-	if _, err := UndoTurn(ctx, repo, "ses_undo", ref2, false); err != nil {
-		t.Fatalf("UndoTurn to ref2 from clean tree failed: %v", err)
-	}
-	got2, _ := os.ReadFile(filepath.Join(repo, "app.go"))
-	if string(got2) != "v2\n" {
-		t.Fatalf("expected app.go restored to v2, got %q", string(got2))
 	}
 }

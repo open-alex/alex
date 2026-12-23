@@ -224,7 +224,6 @@ export function ChatPage() {
 
   const sess = detailQ.data?.session ?? null;
   const worktree = detailQ.data?.worktree ?? null;
-  const undoRefs = detailQ.data?.undo_refs ?? [];
   const persistedToolRuns = detailQ.data?.tool_runs ?? [];
   const sessionUsage = detailQ.data?.session_usage ?? null;
 
@@ -240,7 +239,11 @@ export function ChatPage() {
   const seenTurn = useRef(turnKey);
   useEffect(() => {
     const [id] = turnKey.split("/");
-    if (seenTurn.current.startsWith(id + "/") && seenTurn.current !== turnKey) void qc.invalidateQueries({ queryKey: ["worktree-diff", id] });
+    if (seenTurn.current.startsWith(id + "/") && seenTurn.current !== turnKey) {
+      const queryKey = ["worktree-diff", id];
+      // A first look still under way began before the end, and invalidating alone would settle for it.
+      void qc.cancelQueries({ queryKey }).then(() => qc.invalidateQueries({ queryKey }));
+    }
     seenTurn.current = turnKey;
   }, [turnKey, qc]);
 
@@ -1034,7 +1037,6 @@ export function ChatPage() {
             worktree={worktree}
             toolRuns={allTraceRuns}
             messages={msgs}
-            undoRefs={undoRefs}
             initialTab="diff"
             initialFilePath={paneFilePath}
           />
@@ -1463,7 +1465,6 @@ export function ChatPage() {
         worktree={worktree}
         toolRuns={allTraceRuns}
         messages={msgs}
-        undoRefs={undoRefs}
         initialTab={paneTab}
         initialFilePath={paneFilePath}
         initialConfirm={paneConfirm}
