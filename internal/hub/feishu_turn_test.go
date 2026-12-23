@@ -401,33 +401,83 @@ func TestFeishuStopsWhileSomethingBegins(t *testing.T) {
 	}, "what had begun to be through")
 }
 
+// Stop waits for what had begun. What begins while it waits is not part of that:
+// counted along, it would keep the Hub from stopping, or bring it down.
+func TestFeishuStopWaitsForWhatHadBegun(t *testing.T) {
+	h, _, _ := feishuDesk(t)
+	m := h.feishuLive
+	first, second, stopping, stopped := make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{})
+	m.background(func() { <-first })
+	m.mu.Lock()
+	m.turns = append(m.turns, &feishuLiveTurn{cancel: func() { close(stopping) }})
+	m.mu.Unlock()
+	go func() {
+		m.Stop()
+		close(stopped)
+	}()
+	<-stopping
+	m.background(func() { <-second })
+	select {
+	case <-stopped:
+		t.Error("it did not wait for what had begun")
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(first)
+	select {
+	case <-stopped:
+	case <-time.After(3 * time.Second):
+		t.Error("it waits for what began after it")
+	}
+	close(second)
+	m.mu.Lock()
+	m.turns = nil
+	m.mu.Unlock()
+}
+
+// What had not begun when Feishu was stopped is left to the next process. Begun all
+// the same, it can be cut off halfway, and then nobody knows the number of the card.
+func TestFeishuBeginsNothingOnceItIsStopped(t *testing.T) {
+	h, _, mock := feishuDesk(t)
+	client := h.getFeishuClient(t.Context()).(FeishuRichClient)
+	turn := h.feishuLive.newTurn(t.Context(), client, SendResult{ThreadID: "thr_1", SessionID: "ses_1"}, FeishuReplyTarget{OriginMessageID: "om_a"}, true, "")
+	turn.cancel()
+	h.feishuLive.runTurn(turn)
+	if marks, cards := mock.countPathContains("/reactions", http.MethodPost), mock.countPathContains("/reply", http.MethodPost); marks+cards != 0 {
+		t.Errorf("%d marks and %d cards were begun", marks, cards)
+	}
+}
+
 // The device may ask while the mark for "in progress" is on its way. That one is
 // out of date by then and must not take the place of the request.
 func TestFeishuKeepsTheMarkOfARequest(t *testing.T) {
-	h, mac, mock := oftenShown(t)
-	marks := h.feishuLive.reactions.slot("om_a")
-	marks.gate <- struct{}{} // Feishu takes its time with the one before
-	tellFeishu(t, h, "om_a", "整理值班手册")
-	cmd := mac.dispatched(1)
-	place := func() string {
-		card := h.feishuLive.findTurn("", cmd.SessionID)
-		card.mu.Lock()
-		defer card.mu.Unlock()
-		return card.where
+	for name, approved := range map[string]bool{"approved": true, "declined, and the work goes on another way": false} {
+		t.Run(name, func(t *testing.T) {
+			h, mac, mock := oftenShown(t)
+			marks := h.feishuLive.reactions.slot("om_a")
+			marks.gate <- struct{}{} // Feishu takes its time with the one before
+			tellFeishu(t, h, "om_a", "整理值班手册")
+			cmd := mac.dispatched(1)
+			place := func() string {
+				card := h.feishuLive.findTurn("", cmd.SessionID)
+				card.mu.Lock()
+				defer card.mu.Unlock()
+				return card.where
+			}
+			waitForCondition(t, 3*time.Second, func() bool { return place() == "正在执行" }, "the turn to run")
+			mac.event(cmd.SessionID, protocol.EventApprovalRequested, map[string]any{"approval_id": "apr_1", "command_id": cmd.CommandID, "payload": `{"command":"git push"}`})
+			<-marks.gate
+			waitForCondition(t, 3*time.Second, func() bool { return mock.mark("om_a") == "Alarm" }, "the request")
+			for _, c := range mock.snapshotCalls() {
+				if strings.Contains(c.Path, "/reactions") && strings.Contains(c.Body, "OnIt") {
+					t.Errorf("it was marked as in progress while it waited for the owner")
+				}
+			}
+			if w := webCall(t, h, "POST", "/api/v1/approvals/apr_1/resolve", map[string]any{"approved": approved}, nil); w.Code != 200 {
+				t.Fatalf("%d %s", w.Code, w.Body)
+			}
+			waitForCondition(t, 3*time.Second, func() bool { return mock.mark("om_a") == "OnIt" }, "the work to go on")
+		})
 	}
-	waitForCondition(t, 3*time.Second, func() bool { return place() == "正在执行" }, "the turn to run")
-	mac.event(cmd.SessionID, protocol.EventApprovalRequested, map[string]any{"approval_id": "apr_1", "command_id": cmd.CommandID, "payload": `{"command":"git push"}`})
-	<-marks.gate
-	waitForCondition(t, 3*time.Second, func() bool { return mock.mark("om_a") == "Alarm" }, "the request")
-	for _, c := range mock.snapshotCalls() {
-		if strings.Contains(c.Path, "/reactions") && strings.Contains(c.Body, "OnIt") {
-			t.Errorf("it was marked as in progress while it waited for the owner")
-		}
-	}
-	if w := webCall(t, h, "POST", "/api/v1/approvals/apr_1/resolve", map[string]any{"approved": true}, nil); w.Code != 200 {
-		t.Fatalf("%d %s", w.Code, w.Body)
-	}
-	waitForCondition(t, 3*time.Second, func() bool { return mock.mark("om_a") == "OnIt" }, "the work to go on")
 }
 
 // The mark for "in progress" follows the card that shows the answer. By then the
