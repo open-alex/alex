@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -54,6 +55,7 @@ func managedState(nodeDir string, sid domain.SessionID, digest string, kind doma
 
 // Takeover is what it takes to go on with a session in the executor's own program.
 type Takeover struct {
+	Device  string             `json:"-"` // the folder of the device it ran on
 	Harness domain.HarnessKind `json:"harness"`
 	Args    []string           `json:"args"`
 	Dir     string             `json:"dir"`
@@ -63,35 +65,47 @@ type Takeover struct {
 
 // FindTakeover looks for a session among the devices kept in this home.
 func FindTakeover(ctx context.Context, home string, sid domain.SessionID) (Takeover, error) {
+	var unread error
 	devices, _ := os.ReadDir(filepath.Join(home, "nodes"))
 	for _, device := range devices {
 		dir := filepath.Join(home, "nodes", device.Name())
 		if _, err := os.Stat(filepath.Join(dir, "journal.db")); err != nil {
 			continue
 		}
-		if t, err := takeover(ctx, dir, sid); !errors.Is(err, sql.ErrNoRows) {
+		ref, managed, running, err := lastTurn(ctx, dir, sid)
+		if err == nil {
+			t, err := takeover(dir, sid, ref, managed)
+			t.Device, t.Running = dir, running
 			return t, err
 		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			unread = errors.Join(unread, fmt.Errorf("%s: %w", dir, err))
+		}
+	}
+	if unread != nil {
+		return Takeover{}, say.Errorf("在 %s 里没有找到这段对话。有设备的记录读不出来，它可能在里面：%v", home, unread)
 	}
 	return Takeover{}, say.Errorf("在 %s 里没有找到这段对话。这条命令要在跑它的那台设备上运行", home)
 }
 
-func takeover(ctx context.Context, nodeDir string, sid domain.SessionID) (t Takeover, err error) {
+// lastTurn reads what a device noted about a session. The turn it took last goes on
+// until its end is on record. A program may be slow to begin, so its start says little.
+func lastTurn(ctx context.Context, nodeDir string, sid domain.SessionID) (ref, managed string, running bool, err error) {
 	db, err := sql.Open("sqlite", "file:"+filepath.Join(nodeDir, "journal.db")+"?mode=ro&_pragma=busy_timeout(5000)")
 	if err != nil {
-		return t, err
+		return "", "", false, err
 	}
 	defer func() { _ = db.Close() }()
-	var ref, managed, last string
-	if err = db.QueryRowContext(ctx, `SELECT json_extract(payload_json,'$.cli_session_ref') AS ref,
+	err = db.QueryRowContext(ctx, `SELECT json_extract(payload_json,'$.cli_session_ref') AS ref,
  COALESCE((SELECT payload_json FROM outbound_events WHERE session_id=?1 AND event_type='session.environment' ORDER BY node_event_seq DESC LIMIT 1),''),
- (SELECT event_type FROM outbound_events WHERE session_id=?1 AND event_type IN (?2,?3,?4) ORDER BY node_event_seq DESC LIMIT 1)
+ COALESCE((SELECT command_id FROM inbound_commands WHERE session_id=?1 AND kind=?5 ORDER BY rowid DESC LIMIT 1),'') NOT IN
+ (SELECT COALESCE(json_extract(payload_json,'$.command_id'),'') FROM outbound_events WHERE session_id=?1 AND event_type IN (?3,?4))
  FROM outbound_events WHERE session_id=?1 AND event_type=?2 AND ref<>'' ORDER BY node_event_seq DESC LIMIT 1`,
-		sid, protocol.EventSessionStarted, protocol.EventSessionCompleted, protocol.EventSessionError).Scan(&ref, &managed, &last); err != nil {
-		return t, err
-	}
-	t.Running = last == protocol.EventSessionStarted
+		sid, protocol.EventSessionStarted, protocol.EventSessionCompleted, protocol.EventSessionError, protocol.MethodDispatchCommand).Scan(&ref, &managed, &running)
+	return ref, managed, running, err
+}
 
+func takeover(nodeDir string, sid domain.SessionID, ref, managed string) (t Takeover, err error) {
 	states := map[domain.HarnessKind]string{}
 	if managed != "" {
 		var env struct {

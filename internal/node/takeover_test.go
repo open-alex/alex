@@ -44,11 +44,22 @@ func TestFindTakeover(t *testing.T) {
 		return j
 	}
 	open("another")
+	put(filepath.Join(home, "nodes", "broken", "journal.db"), "no database")
+	put(filepath.Join(home, "nodes", "locked", "journal.db"), "")
+	if err := os.Chmod(filepath.Join(home, "nodes", "locked", "journal.db"), 0); err != nil {
+		t.Fatal(err)
+	}
 	journal := open("studio")
 	nodeDir := filepath.Join(home, "nodes", "studio")
 	record := func(sid, event, payload string) {
 		t.Helper()
 		if _, err := journal.AppendOutboundEvent(t.Context(), sid, event, payload); err != nil {
+			t.Fatal(err)
+		}
+	}
+	took := func(sid, command string) {
+		t.Helper()
+		if _, err := journal.TryRecordInboundCommand(t.Context(), command, sid, protocol.MethodDispatchCommand); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -79,9 +90,10 @@ func TestFindTakeover(t *testing.T) {
 		if body != "" {
 			put(filepath.Join(state, natives[kind].records, "2026", "rollout-1-ref-"+sid+".jsonl"), body)
 		}
+		took(sid, "cmd-"+sid)
 		record(sid, protocol.EventSessionStarted, fmt.Sprintf(`{"cli_session_ref":"ref-%s"}`, sid))
 		record(sid, protocol.EventSessionStarted, `{"worktree_path":""}`)
-		record(sid, protocol.EventSessionCompleted, `{}`)
+		record(sid, protocol.EventSessionCompleted, fmt.Sprintf(`{"command_id":"cmd-%s"}`, sid))
 		return state
 	}
 
@@ -102,20 +114,44 @@ func TestFindTakeover(t *testing.T) {
 		}
 	}
 
-	record("cc", protocol.EventSessionStarted, `{"cli_session_ref":"ref-cc"}`)
-	if got, err := FindTakeover(t.Context(), home, "cc"); err != nil || !got.Running {
-		t.Errorf("a turn under way: %+v %v", got, err)
+	for _, step := range []struct {
+		what    string
+		do      func()
+		running bool
+	}{
+		{"taken, and the program has not begun", func() { took("cc", "second") }, true},
+		{"under way", func() {
+			record("cc", protocol.EventSessionStarted, `{"cli_session_ref":"ref-cc","command_id":"second"}`)
+		}, true},
+		{"over", func() { record("cc", protocol.EventSessionError, `{"command_id":"second"}`) }, false},
+	} {
+		step.do()
+		if got, err := FindTakeover(t.Context(), home, "cc"); err != nil || got.Running != step.running {
+			t.Errorf("a turn %s: %+v %v", step.what, got, err)
+		}
 	}
 	ran("cleared", domain.HarnessCC, true, "")
 	ran("gone", domain.HarnessCC, true, fmt.Sprintf("{\"cwd\":%q}\n", filepath.Join(work, "merged")))
 	for sid, want := range map[string]string{
 		"cleared":   "找不到这段对话的记录",
 		"gone":      filepath.Join(work, "merged"),
-		"elsewhere": "要在跑它的那台设备上运行",
+		"elsewhere": "broken", // where it may be, and nobody can tell
 	} {
 		if _, err := FindTakeover(t.Context(), home, domain.SessionID(sid)); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v", sid, err)
 		}
+	}
+}
+
+func TestTakeoverSaysThatTheConversationRunsElsewhere(t *testing.T) {
+	home := t.TempDir()
+	j, err := OpenJournal(t.Context(), filepath.Join(home, "nodes", "studio", "journal.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = j.Close() }()
+	if _, err := FindTakeover(t.Context(), home, "elsewhere"); err == nil || !strings.Contains(err.Error(), "要在跑它的那台设备上运行") {
+		t.Error(err)
 	}
 }
 
