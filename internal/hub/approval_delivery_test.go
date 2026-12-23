@@ -228,6 +228,19 @@ func TestAnAnswerOnItsWaySaysSo(t *testing.T) {
 	}
 }
 
+// Nobody refused a step that ran out of time.
+func TestARequestThatRanOutIsNoRefusal(t *testing.T) {
+	r := newApprovalRig(t)
+	d := r.connect(r.sess.ID)
+	d.asleep.Store(true)
+	r.ask("apr_late")
+	r.now = r.now.Add(48 * time.Hour)
+	r.h.expireApprovals(t.Context())
+	if state, text := whereOnPage(t, r.h, r.th.ID); state != "answered" || text != "请求已过期，等设备确认" {
+		t.Errorf("the page says %q %q", state, text)
+	}
+}
+
 // The device had given up on the step. The owner believes it was done.
 func TestAnswerTheDeviceTurnsDown(t *testing.T) {
 	r := newApprovalRig(t)
