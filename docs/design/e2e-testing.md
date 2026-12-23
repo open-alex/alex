@@ -118,6 +118,8 @@ assertions:
 | `V04_Schema`、`V04_WireREST` | schema 1 样例升级到 6 后重开并保留会话入口和节点，核对关键方法名、版本及状态端点 |
 | `local/flows.json`、`mbp/flows.json` | 核对浏览器工作流、缺失、失败、重试与跳过。实际客户端和 72 小时连续运行另验 |
 
+浏览器用例默认从空库开始。`tests/ux/seed.js` 另造一个用了两个月的库，有 300 条对话和 4 台设备，一台离线，内容全是编的，不许换成真实备份。`playwright.config.js` 的“有量”项目在这个库里再跑一遍日常主路径，新增用例时在那里加名字，并在 `required.js` 登记条数。
+
 ## 六、CI 运行命令与发布门禁
 
 ```makefile
