@@ -867,7 +867,7 @@ func TestDomainOwnerAnswersOverdueWait(t *testing.T) {
 	overdue(time.Hour)
 	reply(id, "再等两小时")
 	cmd = nextDispatch(t, cmds)
-	if out := asks(t, h, cmd, map[string]any{"action": "extend_wait", "seconds": 7200}); !strings.Contains(out["receipt"].(string), "已登记等待") {
+	if out := asks(t, h, cmd, map[string]any{"action": "extend_wait", "seconds": 7200}); !strings.Contains(out["receipt"].(string), "已延长等待") {
 		t.Fatalf("extend: %+v", out)
 	}
 	finishReply(t, h, cmd)

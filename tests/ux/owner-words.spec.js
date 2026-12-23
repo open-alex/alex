@@ -1,6 +1,7 @@
 import { test, expect, capture } from "./fixture.js";
 import { knownGap } from "./known.js";
 import { decider, useDecider } from "./decider.js";
+import { asks, looks } from "./tools.js";
 
 // The owner's own sentences, said the way the owner says them. Every case runs
 // on localhost and again through the signed-in HTTPS entry.
@@ -105,18 +106,20 @@ test("登录页和支付页是两件事，分在两条对话里", async ({ page 
   expect(page.url()).not.toBe(first);
 });
 
-test("说“负责到底”“等 2 小时后”“新建一个项目”，三句都照办", async ({ page, request, entry }) => {
-  await say(page, "帮我跟进支付告警降噪，负责到底");
-  await say(page, "等 2 小时后再检查灰度结果");
-  await say(page, "新建一个项目叫 蓝鲸");
+test("说“负责到底”“等 2 小时后”“新建一个项目”，三句都照办", async ({ page, request }) => {
+  const receipt = page.locator("[data-owner-receipt]").last();
+  await say(page, asks("帮我跟进支付告警降噪，负责到底", "goal", { goal: "支付告警降噪" }));
+  await expect(receipt).toContainText("已接手目标「支付告警降噪」");
+  await say(page, asks("等 2 小时后再检查灰度结果", "wait", { until: "time", seconds: 7200, then: "检查灰度结果" }));
+  await expect(receipt).toContainText("已登记等待");
+  await say(page, asks("新建一个项目叫 蓝鲸", "create_project", { name: "蓝鲸" }));
+  await expect(receipt).toContainText("已创建项目 蓝鲸");
   const missions = ((await read(request, "missions")).missions ?? []).length;
   expect({
     waiting: ((await read(request, "progress")).waiting ?? []).length,
     projects: ((await read(request, "projects")) ?? []).map((project) => project.name),
   }).toEqual({ waiting: 1, projects: ["蓝鲸"] });
-  const heard = () => expect(missions).toBe(3);
-  if (entry === "domain") await knownGap("A1", heard);
-  else heard();
+  expect(missions).toBe(3);
 });
 
 for (const width of [390, 1440]) {
@@ -126,18 +129,18 @@ for (const width of [390, 1440]) {
       await page.goto("/c");
       await follow(page, text);
     };
-    await ask("现在在做什么");
+    await ask(looks("现在在做什么", { all: true }));
     await expect(page.getByText(/正在做 · 0/)).toBeVisible();
     await expect(page.getByText(/槽位|^ack:/)).toHaveCount(0);
     await capture(page, "progress");
 
-    await ask("新建项目，名为支付改造");
+    await ask(asks("新建项目，名为支付改造", "create_project", { name: "支付改造" }));
     await expect(page.getByText(/已创建项目/)).toBeVisible();
     await capture(page, "project");
     await page.getByRole("link", { name: "支付改造", exact: true }).last().click();
     await expect(page.getByRole("heading", { name: "支付改造" })).toBeVisible();
 
-    await ask("等一小时后再继续整理日志");
+    await ask(asks("等一小时后再继续整理日志", "wait", { until: "time", seconds: 3600, then: "继续整理日志" }));
     await expect(page.getByText(/已登记等待，条件是/)).toBeVisible();
     await capture(page, "wait");
     await page.goto("/progress?show=waiting");

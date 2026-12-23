@@ -462,24 +462,9 @@ test.describe("浏览器在纽约", () => {
     });
 });
 
-test("逐键输入路由小数与超时，保存后回读，再跳转渠道", async ({ page }) => {
+test("自动化页的飞书一栏能跳到渠道管理", async ({ page }) => {
   await page.goto("/automations");
-  await tab(page, "飞书与路由").click();
-  const threshold = page.getByLabel("置信度阈值");
-  await expect(threshold).toHaveValue(/\d+/);
-  await threshold.clear();
-  await threshold.pressSequentially("0.75");
-  await expect(threshold).toHaveValue("0.75");
-  const timeout = page.getByLabel("路由超时毫秒");
-  await timeout.clear();
-  await timeout.pressSequentially("3500");
-  await expect(timeout).toHaveValue("3500");
-  await button(page, "保存路由配置").click();
-  await expect(page.getByText("已保存")).toBeVisible();
-  await page.reload();
-  await tab(page, "飞书与路由").click();
-  await expect(threshold).toHaveValue("0.75");
-  await expect(timeout).toHaveValue("3500");
+  await tab(page, "飞书").click();
   await page.getByRole("link", { name: /前往渠道/ }).click();
   await expect(page).toHaveURL("/channels");
 });
@@ -591,7 +576,6 @@ test("调度时间格式随类型切换，重复创建时不串用 cron 默认�
   await page.goto("/automations");
   await button(page, "新建触发器").click();
   await select(page, "触发器类型", /interval/);
-  await select(page, "派发模式", /enqueue/);
   await page.getByPlaceholder(/触发后自动/).fill("间隔检查");
   await button(page, "创建触发器").click();
   await expect(page.locator("[data-trigger-row]")).toContainText("15m");

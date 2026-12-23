@@ -59,10 +59,10 @@ for (const width of [390, 1440]) {
       page.getByRole("button", { name: "导入技能", exact: true }),
     ).toBeEnabled();
     await page.goto(origin + "/c");
-    await page.locator("main textarea").fill("我是谁？");
+    await page.locator("main textarea").fill("我是谁？[FAKE:NOTE]");
     await click("发送消息");
     await expect(
-      page.getByText(/根据你确认的个人档案，你希望我称呼你为「测试本人」/),
+      page.getByText(/^带来的记录：[^]*我的称呼是测试本人/),
     ).toBeVisible();
     // The card in Feishu links to one conversation, not to a list page.
     const chat = page.url();
@@ -77,7 +77,7 @@ for (const width of [390, 1440]) {
     await click("登录");
     await expect(page).toHaveURL(chat);
     await expect(
-      page.getByText(/根据你确认的个人档案，你希望我称呼你为「测试本人」/),
+      page.getByText(/^带来的记录：[^]*我的称呼是测试本人/),
     ).toBeVisible();
     await expect(page.locator("main textarea")).toHaveValue("写到一半的话");
     await click("退出登录");
