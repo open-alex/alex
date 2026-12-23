@@ -553,6 +553,16 @@ func (h *Hub) endTurn(ctx context.Context, ev protocol.NodeEventParams, th domai
 	ending(1)
 	err := h.finishTurn(ctx, ev, th, sess, meta)
 	ending(-1)
+	if err == nil && ev.EventType != protocol.EventSessionCompleted {
+		id := commandID(meta.ID, meta.Command)
+		heard, _ := h.store.FollowupsOf(ctx, id)
+		for _, f := range heard {
+			if f.Past == id { // see leave
+				f.Status, f.Turn = store.FollowupHeld, ""
+				_, _ = h.store.MoveFollowup(ctx, f, store.FollowupSent)
+			}
+		}
+	}
 	if err == nil {
 		goOn(ctx, h, th.ID, th.MissionID)
 	}

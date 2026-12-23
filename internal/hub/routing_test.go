@@ -163,6 +163,27 @@ func TestWhatWaitsWasSaidLast(t *testing.T) {
 	}
 }
 
+// Words that were never sent stay there, but others were said since.
+func TestWordsLeftUnsentWereNotSaidLast(t *testing.T) {
+	h, mac := ownerDesk(t)
+	d := sorted(t, h)
+	a := chat(t, h, "整理值班手册", map[string]string{"harness": "cc"}).ThreadID
+	cmd := mac.dispatched(1)
+	d.says(decide.New, "", 1)
+	if res := chat(t, h, "封面换成蓝色", map[string]string{"thread_id": string(a)}); !res.Held {
+		t.Fatalf("%+v", res)
+	}
+	mustStop(t, h, a, "停")
+	mac.killed(cmd)
+	chat(t, h, "目录加上页码", map[string]string{"thread_id": string(a)})
+	mac.answers(mac.dispatched(2), "页码加好了，要不要顺便加页眉？")
+	d.says(decide.Chat, "", 1)
+	atHome(t, h, "要", nil)
+	if talks, just, _ := d.shown(); just["user"] != "目录加上页码" || talks[0].LastUser != "目录加上页码" {
+		t.Fatalf("%v %v", talks, just)
+	}
+}
+
 // Work that was stopped or failed is not "still being worked on".
 func TestEndedWorkReadsAsEnded(t *testing.T) {
 	for _, how := range []string{"停下", "失败"} {
@@ -242,6 +263,71 @@ func TestMoveKeepsWhatElseTheTurnHeard(t *testing.T) {
 	}
 }
 
+// A turn may get done although it was to stop: at that very moment, or on a
+// device the stop did not reach. What else it had heard is done then, too, and
+// must not go out once more. Nor when the turn was not stopped and fails later.
+func TestMoveOutOfATurnThatGetsDoneAllTheSame(t *testing.T) {
+	for _, how := range []string{"设备答应停", "设备没回话", "设备断线", "设备不肯停，后来出错"} {
+		t.Run(how, func(t *testing.T) {
+			h, mac := ownerDesk(t)
+			d := sorted(t, h)
+			a := chat(t, h, "整理值班手册", map[string]string{"harness": "fake"}).ThreadID
+			mac.rest(1)
+			d.says(decide.Say, "整理值班手册", 0.95)
+			atHome(t, h, "起草发布说明", nil)
+			turn := mac.dispatched(2)
+			mac.works(turn, "cli-x")
+			d.says(decide.New, "", 1)
+			if res := chat(t, h, "把交接邮件发给值班组", map[string]string{"thread_id": string(a)}); !res.Steered {
+				t.Fatalf("%+v", res)
+			}
+			devices := []*stopDevice{mac}
+			switch how {
+			case "设备没回话":
+				mac.ignores = true
+			case "设备断线":
+				devices = append(devices, newStopDevice(t, h, "laptop"))
+				mac.drop()
+			case "设备不肯停，后来出错":
+				mac.refuse = "进程没有响应"
+			}
+			code, res, body := move(t, h, routeOf(t, h, a, "起草发布说明"), "")
+			if code != 200 {
+				t.Fatal(body)
+			}
+			if how == "设备断线" {
+				mac.connect(turn.SessionID)
+			}
+			if mac.refuse == "" {
+				mac.answers(turn, "说明写好了，邮件已发给值班组")
+			} else {
+				mac.event(turn.SessionID, protocol.EventSessionError, ending(turn, map[string]any{"error_class": domain.ErrProtocol, "message": "disk full"}))
+			}
+			chat(t, h, "还有谁没回", map[string]string{"thread_id": string(a)}) // goes out behind whatever waits
+			sent := map[domain.ThreadID]string{}
+			for until := time.Now().Add(5 * time.Second); !strings.Contains(sent[a], "还有谁没回") || !strings.Contains(sent[res.ThreadID], "起草发布说明"); time.Sleep(20 * time.Millisecond) {
+				if time.Now().After(until) {
+					t.Fatalf("%q", sent)
+				}
+				clear(sent)
+				for _, dev := range devices {
+					for n := 1; n <= dev.count(protocol.MethodDispatchCommand); n++ {
+						if cmd := dev.dispatched(n); cmd.CommandID != turn.CommandID {
+							sent[cmd.ThreadID] += cmd.UserPrompt + "\n"
+						}
+					}
+				}
+			}
+			if strings.Contains(sent[a], "把交接邮件发给值班组") {
+				t.Fatalf("sent twice: %q", sent[a])
+			}
+			if v := openThread(t, h, a).said(); strings.Count(v, "把交接邮件发给值班组") != 1 {
+				t.Fatal(v)
+			}
+		})
+	}
+}
+
 // A page that heard nothing back says it again under the same number.
 func TestOrderToStopArrivesTwice(t *testing.T) {
 	for _, open := range []bool{true, false} {
@@ -288,8 +374,28 @@ func TestAskingWhichOfManyToStop(t *testing.T) {
 	for _, o := range q.Options {
 		got = append(got, o.Choice)
 	}
-	if want := "stop_thr_1 stop_thr_2 stop_thr_3 stop_all say_thr_7 say_new"; strings.Join(got, " ") != want || !strings.Contains(q.Text, "有 6 件在跑") {
+	if want := "stop_thr_1 stop_thr_2 stop_thr_3 stop_all say_thr_7 say_new"; strings.Join(got, " ") != want || !strings.Contains(q.Text, "有 6 件在跑，这里只列了 3 件") {
 		t.Fatalf("%s: %q", q.Text, got)
+	}
+	// Those that others can read are not listed.
+	if q = asking(decide.Answer{Choice: decide.Unclear, Sure: 1}, func(c string) string { return c }, near[:3], near[:2], -1); !strings.Contains(q.Text, "有 3 件在跑，这里只列了 2 件") {
+		t.Fatal(q.Text)
+	}
+}
+
+// However much is at work, the classifier also gets to see what was talked
+// about last.
+func TestNearestKeepsRoomForWhatIsDone(t *testing.T) {
+	var all []place
+	for i := range 14 {
+		all = append(all, place{Thread: domain.Thread{ID: domain.ThreadID(fmt.Sprintf("thr_%d", i))}, running: i < 9})
+	}
+	var ids []string
+	for _, p := range nearest(all, 8) {
+		ids = append(ids, string(p.ID))
+	}
+	if want := "thr_0 thr_1 thr_2 thr_3 thr_4 thr_5 thr_6 thr_7 thr_8 thr_9 thr_10 thr_11"; strings.Join(ids, " ") != want {
+		t.Fatalf("%q", ids)
 	}
 }
 
