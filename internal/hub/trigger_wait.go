@@ -196,6 +196,7 @@ func takeBack(ctx context.Context, h *Hub, id domain.TriggerID, tid domain.Threa
 	}
 	for _, d := range turns {
 		if d.State == "queued" && d.Item.Firing != nil && d.Item.Firing.Trigger == id {
+			freeBehind(ctx, h, d.Item)
 			if _, err := stopTurn(ctx, h, d, "task called off"); err != nil {
 				return n, err
 			}

@@ -593,8 +593,11 @@ func turnedAway(ctx context.Context, h *Hub, id string, refused *protocol.WireEr
 	it := turns[i].Item
 	ctx, release := hold(ctx, h, it.ThreadID)
 	defer release()
+	// A turn that never began failed nobody, the words behind it included.
+	freeBehind(ctx, h, it)
 	if offSince(ctx, h, it.Firing) {
 		_ = endStopped(ctx, h, turns[i], true)
+		sendHeld(ctx, h, it.ThreadID)
 		return
 	}
 	words, _ := h.store.FollowupsOf(ctx, id)
@@ -606,16 +609,23 @@ func turnedAway(ctx context.Context, h *Hub, id string, refused *protocol.WireEr
 		}
 		words = append(words, f)
 	}
-	// A turn that never began failed nobody, the words behind it included.
-	behind, _ := h.store.Followups(ctx, it.ThreadID)
-	for _, f := range append(words, behind...) {
-		if f.Status != store.FollowupUnsent {
-			f.Status, f.Turn, f.Past, f.Why = store.FollowupHeld, "", id, ""
-			_, _ = h.store.MoveFollowup(ctx, f, store.FollowupHeld, store.FollowupSent)
-		}
+	for _, f := range words {
+		f.Status, f.Turn, f.Past, f.Why = store.FollowupHeld, "", id, ""
+		_, _ = h.store.MoveFollowup(ctx, f, store.FollowupHeld, store.FollowupSent)
 	}
 	closeUnsent(ctx, h, QueuedTurn{ThreadID: it.ThreadID, SessionID: it.SessionID, NodeID: it.NodeID, Dispatch: protocol.DispatchCommandParams{CommandID: id}}, refused)
 	h.bus.Publish("thread.updated", map[string]any{"thread_id": it.ThreadID})
+}
+
+// freeBehind lets the words behind a turn go out however that ends.
+func freeBehind(ctx context.Context, h *Hub, it store.MissionMailboxItem) {
+	behind, _ := h.store.Followups(ctx, it.ThreadID)
+	for _, f := range behind {
+		if f.Status == store.FollowupHeld {
+			f.Past = it.ID
+			_, _ = h.store.MoveFollowup(ctx, f, store.FollowupHeld)
+		}
+	}
 }
 
 // asFollowup stores the sentence a turn was begun with as one that waits.
