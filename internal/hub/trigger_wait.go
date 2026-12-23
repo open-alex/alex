@@ -68,12 +68,8 @@ type waitingRun struct {
 
 // waitsToBegin finds the run of a task that waits for its device: its words are kept
 // because the device could not take them, or its turn is in line there.
-func waitsToBegin(ctx context.Context, h *Hub, tr domain.Trigger, runs []store.TriggerRun) (*waitingRun, error) {
-	kept, err := h.store.KeptRuns(ctx, tr.ID)
-	if err != nil {
-		return nil, err
-	}
-	w := &waitingRun{}
+func waitsToBegin(ctx context.Context, h *Hub, tr domain.Trigger, past store.TriggerPast) (*waitingRun, error) {
+	w, runs, kept := &waitingRun{}, past.Runs, past.Kept
 	switch {
 	case len(kept) > 0:
 		w.Thread, w.run, w.trial = kept[0].ThreadID, kept[0].Message, unpack(kept[0]).firing.Trial
@@ -160,18 +156,17 @@ func callOff(ctx context.Context, h *Hub, id domain.TriggerID, why string) (n in
 	if err = h.store.LeaveLine(ctx, id); err != nil {
 		return 0, err
 	}
-	runs, err := h.store.TriggerRuns(ctx, id)
-	kept, e := h.store.KeptRuns(ctx, id)
-	if err = cmp.Or(err, e); err != nil {
+	past, err := h.store.TriggerPast(ctx, id)
+	if err != nil {
 		return 0, err
 	}
 	var where []domain.ThreadID
-	for _, r := range runs {
+	for _, r := range past.Runs {
 		if r.Live {
 			where = append(where, r.Thread)
 		}
 	}
-	for _, f := range kept {
+	for _, f := range past.Kept {
 		where = append(where, f.ThreadID)
 	}
 	slices.Sort(where)
@@ -282,15 +277,15 @@ func runsThatWait(ctx context.Context, h *Hub) (out []ProgressItem, err error) {
 		if tr.LastRunAt == nil || h.now().Sub(*tr.LastRunAt) >= missedShown {
 			continue
 		}
-		runs, err := h.store.TriggerRuns(ctx, tr.ID)
+		past, err := h.store.TriggerPast(ctx, tr.ID)
 		if err != nil {
 			return nil, err
 		}
-		w, err := waitsToBegin(ctx, h, tr, runs)
+		w, err := waitsToBegin(ctx, h, tr, past)
 		if err != nil {
 			return nil, err
 		}
-		if tr, err = triedAgain(ctx, h, tr, runs); err != nil {
+		if tr, err = triedAgain(ctx, h, tr, past.Runs); err != nil {
 			return nil, err
 		}
 		item := ProgressItem{Phase: "waiting", Unassigned: true}
@@ -299,7 +294,7 @@ func runsThatWait(ctx context.Context, h *Hub) (out []ProgressItem, err error) {
 			item.Thread, item.Detail = w.Thread, w.Words
 		case w == nil && isTriedAgain(tr):
 			at := tr.LastRunAt.Add(limitPause(tr))
-			item.Thread, item.NextCheck, item.Detail = runs[0].Thread, &at, say.T("%s，恢复后自动再试", tr.State.Waits)
+			item.Thread, item.NextCheck, item.Detail = past.Runs[0].Thread, &at, say.T("%s，恢复后自动再试", tr.State.Waits)
 		default:
 			continue
 		}

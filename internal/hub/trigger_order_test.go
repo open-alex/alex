@@ -99,9 +99,19 @@ func TestReminderAndOwnerInAnyOrder(t *testing.T) {
 					if fresh = fresh && !its; !kept {
 						byHand, before, off = pressed && !its && !owed, len(said), false
 					} // or it is the same run, which he may have spoken after
-					over = byHand || slices.ContainsFunc(said[before:], func(words string) bool { return !strings.Contains(heard.String(), words) })
+					over = off || byHand || slices.ContainsFunc(said[before:], func(words string) bool { return !strings.Contains(heard.String(), words) })
 					thread, kept, limited, pressed = cmd.ThreadID, false, false, false
 				}
+			}
+			// What waited may have left for the device a moment before he changed the task, and
+			// goes on there. What has not left stays.
+			hasLeft := func() bool {
+				t.Helper()
+				turns := must(h.store.LiveTurns(t.Context(), ""))
+				if slices.ContainsFunc(turns, func(d store.Delivery) bool { return d.Item.Firing != nil && d.State == "queued" }) {
+					t.Fatalf("it still waits in line")
+				}
+				return slices.ContainsFunc(turns, func(d store.Delivery) bool { return d.Item.Firing != nil })
 			}
 			tick := func(d time.Duration) {
 				now = now.Add(d)
@@ -171,7 +181,7 @@ func TestReminderAndOwnerInAnyOrder(t *testing.T) {
 					if _, code, words := schedule(t, h, "PATCH", "/"+string(id), map[string]any{"enabled": false}); code != http.StatusOK {
 						t.Fatalf("%d %s", code, words)
 					}
-					kept = false
+					kept = kept && hasLeft()
 					if got := listed(t, h, id); got.Enabled {
 						t.Fatalf("still on")
 					}
@@ -192,10 +202,11 @@ func TestReminderAndOwnerInAnyOrder(t *testing.T) {
 				case op == 16 && thread != "" && rnd.Intn(4) == 0:
 					due = now.Add(time.Duration(20+rnd.Intn(40)) * time.Minute)
 					note("another time, %s", due.Format("02 15:04"))
-					fresh, off, over, kept = true, true, true, false // the run before that is over
+					fresh, off, over = true, true, true // the run before that is over
 					if _, code, words := schedule(t, h, "PATCH", "/"+string(id), map[string]any{"schedule_expr": due.Format("2006-01-02 15:04"), "enabled": true}); code != http.StatusOK {
 						t.Fatalf("%d %s", code, words)
 					}
+					kept = kept && hasLeft()
 				case op == 17 && len(live) == 0:
 					if !kept { // what he said goes first, see TestOwnersWordsOutliveADeviceThatLeaves
 						sendWaiting(t.Context(), h)

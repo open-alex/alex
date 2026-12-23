@@ -34,11 +34,12 @@ type taskPast struct {
 }
 
 func showTrigger(ctx context.Context, h *Hub, tr domain.Trigger) (v taskView, err error) {
-	runs, err := h.store.TriggerRuns(ctx, tr.ID)
+	past, err := h.store.TriggerPast(ctx, tr.ID)
 	if err != nil {
 		return v, err
 	}
-	waits, err := waitsToBegin(ctx, h, tr, runs)
+	runs := past.Runs
+	waits, err := waitsToBegin(ctx, h, tr, past)
 	if err != nil {
 		return v, err
 	}
@@ -173,11 +174,11 @@ func changeTrigger(ctx context.Context, h *Hub, tr domain.Trigger, body io.Reade
 // on is not counted with those before. anew means that he turned it on or off or gave it
 // another time: then a run that met a limit is not tried again either.
 func startOver(ctx context.Context, h *Hub, was, tr domain.Trigger, anew bool) (domain.Trigger, error) {
-	runs, err := h.store.TriggerRuns(ctx, was.ID)
-	kept, e := h.store.KeptRuns(ctx, was.ID)
-	if err = cmp.Or(err, e); err != nil {
+	past, err := h.store.TriggerPast(ctx, was.ID)
+	if err != nil {
 		return tr, err
 	}
+	runs, kept := past.Runs, past.Kept
 	var last, answered int64
 	if len(runs) > 0 {
 		last = runs[0].Row

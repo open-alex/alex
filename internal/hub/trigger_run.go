@@ -90,28 +90,28 @@ func tendTrigger(ctx context.Context, h *Hub, id domain.TriggerID) (began bool) 
 	if err != nil || putAway(ctx, h, &tr) != nil || !goesByClock(tr) && !justRan(tr, now) {
 		return false
 	}
-	runs, err := h.store.TriggerRuns(ctx, id)
+	past, err := h.store.TriggerPast(ctx, id)
 	if err != nil {
 		return false
 	}
-	w, err := waitsToBegin(ctx, h, tr, runs)
+	w, err := waitsToBegin(ctx, h, tr, past)
 	if err != nil {
 		return false
 	}
 	if w != nil && !w.trial && now.Sub(w.At) > triggerPatience {
-		if tr, runs, err = stopWaiting(ctx, h, tr, w, now); err != nil {
+		if tr, past, err = stopWaiting(ctx, h, tr, w, now); err != nil {
 			return false
 		}
 	}
 	was := tr
-	if tr, err = triedAgain(ctx, h, tr, runs); err != nil {
+	if tr, err = triedAgain(ctx, h, tr, past.Runs); err != nil {
 		return false
 	}
 	if tr.Enabled != was.Enabled || tr.State.Retry != was.State.Retry {
 		saveTrigger(ctx, h, tr)
 	}
 	if w != nil && !w.trial || goesByClock(tr) && !tr.NextRunAt.After(now) {
-		if goal, err := closedGoalOf(ctx, h, tr, runs); err != nil {
+		if goal, err := closedGoalOf(ctx, h, tr, past.Runs); err != nil {
 			return false
 		} else if goal != "" {
 			endWithGoal(ctx, h, tr, goal, now)
@@ -121,7 +121,7 @@ func tendTrigger(ctx context.Context, h *Hub, id domain.TriggerID) (began bool) 
 	if !tr.Enabled || isTriedAgain(tr) && now.Sub(tr.NextRunAt) <= triggerPatience && now.Sub(*tr.LastRunAt) < limitPause(tr) {
 		return false
 	}
-	if n, why := failedInARow(tr, runs); n >= triggerFailures && tr.Kind != "once" {
+	if n, why := failedInARow(tr, past.Runs); n >= triggerFailures && tr.Kind != "once" {
 		tr.Enabled, tr.LastError = false, say.T("连着 %d 次没做成，已停用。最后一次：%s", n, why)
 		ran := tr.State.Fault == nil || tr.State.Fault.Kind != "refused"
 		tr.State.Fault = &domain.TriggerFault{Kind: "stopped", Why: why, First: now, At: now, Times: n, Ran: ran}
@@ -148,17 +148,17 @@ func tendTrigger(ctx context.Context, h *Hub, id domain.TriggerID) (began bool) 
 	if paused {
 		err = waitError{why}
 	} else {
-		began, err = beginRun(ctx, h, &tr, runs)
+		began, err = beginRun(ctx, h, &tr, past)
 	}
 	var wait waitError
 	switch {
 	case began || errors.Is(err, context.Canceled) || errors.Is(err, store.ErrNotDue):
 	case errors.Is(err, errStillRunning):
-		heldUp(ctx, h, tr, runs, now)
+		heldUp(ctx, h, tr, past, now)
 	case errors.As(err, &wait):
 		waitTrigger(ctx, h, tr, wait.why)
 	case say.Ours(err) && !errors.Is(err, ErrNoCapable):
-		if goal, _ := closedGoalOf(ctx, h, tr, runs); goal != "" { // just now
+		if goal, _ := closedGoalOf(ctx, h, tr, past.Runs); goal != "" { // just now
 			endWithGoal(ctx, h, tr, goal, now)
 		} else {
 			refuseTrigger(ctx, h, tr, whyNot(tr, err), now)
@@ -170,7 +170,7 @@ func tendTrigger(ctx context.Context, h *Hub, id domain.TriggerID) (began bool) 
 }
 
 // stopWaiting gives up a run that has waited to begin for a day.
-func stopWaiting(ctx context.Context, h *Hub, tr domain.Trigger, w *waitingRun, now time.Time) (domain.Trigger, []store.TriggerRun, error) {
+func stopWaiting(ctx context.Context, h *Hub, tr domain.Trigger, w *waitingRun, now time.Time) (domain.Trigger, store.TriggerPast, error) {
 	n, err := callOff(ctx, h, tr.ID, say.T("%s，等了一天", w.why))
 	if err == nil && n > 0 { // or it has just begun after all
 		next := tr.NextRunAt
@@ -179,15 +179,16 @@ func stopWaiting(ctx context.Context, h *Hub, tr domain.Trigger, w *waitingRun, 
 		tr.NextRunAt = next
 		saveTrigger(ctx, h, tr)
 	}
-	runs, e := h.store.TriggerRuns(ctx, tr.ID)
-	return tr, runs, cmp.Or(err, e)
+	past, e := h.store.TriggerPast(ctx, tr.ID)
+	return tr, past, cmp.Or(err, e)
 }
 
 // beginRun sends what a task says. The run is on record together with the turn
 // it begins, so began holds even if something goes wrong after that. A task that
 // is due is no longer, whoever sets it off. The caller owns the task, and nobody else
 // gets into the conversation from before it is looked at until the run is there.
-func beginRun(ctx context.Context, h *Hub, tr *domain.Trigger, runs []store.TriggerRun) (began bool, err error) {
+func beginRun(ctx context.Context, h *Hub, tr *domain.Trigger, past store.TriggerPast) (began bool, err error) {
+	runs := past.Runs
 	if err = cmp.Or(putAway(ctx, h, tr), canRun(ctx, h, *tr)); err != nil {
 		return false, err
 	}
@@ -199,7 +200,7 @@ func beginRun(ctx context.Context, h *Hub, tr *domain.Trigger, runs []store.Trig
 	now := h.now()
 	key := strings.TrimSpace(tr.CoalesceKey)
 	due := goesByClock(*tr) && !tr.NextRunAt.After(now)
-	if err = lastRunOver(ctx, h, *tr, runs, !due); err != nil {
+	if err = lastRunOver(ctx, h, *tr, past, !due); err != nil {
 		return false, err
 	}
 	if due && isTriedAgain(*tr) {
@@ -303,10 +304,9 @@ func occupy(ctx context.Context, h *Hub, tr domain.Trigger, runs []store.Trigger
 
 // lastRunOver makes a task wait for its own last run, whatever key it has been given
 // since. A press of the button gets in line behind that if the run has a key.
-func lastRunOver(ctx context.Context, h *Hub, tr domain.Trigger, runs []store.TriggerRun, pressed bool) error {
-	kept, err := h.store.KeptRuns(ctx, tr.ID)
-	busy := len(kept) > 0
-	for _, r := range runs {
+func lastRunOver(ctx context.Context, h *Hub, tr domain.Trigger, past store.TriggerPast, pressed bool) (err error) {
+	busy := len(past.Kept) > 0
+	for _, r := range past.Runs {
 		if busy = busy || r.Live; err == nil && r.Live && r.Key != "" && pressed {
 			err = h.store.GetInLine(ctx, r.Key, tr.ID)
 		}
@@ -398,10 +398,10 @@ func waitTrigger(ctx context.Context, h *Hub, tr domain.Trigger, why string) {
 // turn until then, or the latest one if there were several. An interval counts
 // from the last run, so it only begins to count anew. After a few times in a row and
 // an hour that run may well hang, and the owner has to hear of it.
-func heldUp(ctx context.Context, h *Hub, tr domain.Trigger, runs []store.TriggerRun, now time.Time) {
+func heldUp(ctx context.Context, h *Hub, tr domain.Trigger, past store.TriggerPast, now time.Time) {
 	due, waits := tr.NextRunAt, tr.State.Waits
 	why, held := say.T("上一轮还没跑完"), time.Duration(0)
-	if w, err := waitsToBegin(ctx, h, tr, runs); err != nil {
+	if w, err := waitsToBegin(ctx, h, tr, past); err != nil {
 		return
 	} else if w != nil {
 		why = say.T("上一轮还没开始，%s", w.why)
@@ -409,7 +409,7 @@ func heldUp(ctx context.Context, h *Hub, tr domain.Trigger, runs []store.Trigger
 	if tr.LastRunAt != nil {
 		held = now.Sub(*tr.LastRunAt)
 	}
-	if other, _, err := inTheWay(ctx, h, tr, runs); err != nil {
+	if other, _, err := inTheWay(ctx, h, tr, past.Runs); err != nil {
 		return
 	} else if other.ID != tr.ID {
 		if tr.State.Held.IsZero() || tr.State.Held.After(now) {
@@ -581,12 +581,12 @@ func (h *Hub) FireTriggerByID(ctx context.Context, id domain.TriggerID) (tr doma
 	if paused, why := h.IsBudgetPaused(ctx); paused {
 		return tr, false, errBudgetPaused(why)
 	}
-	runs, err := h.store.TriggerRuns(ctx, id)
+	past, err := h.store.TriggerPast(ctx, id)
 	if err == nil {
-		tr, err = triedAgain(ctx, h, tr, runs)
+		tr, err = triedAgain(ctx, h, tr, past.Runs)
 	}
 	if err == nil {
-		_, err = beginRun(ctx, h, &tr, runs)
+		_, err = beginRun(ctx, h, &tr, past)
 	}
 	if skipped = errors.Is(err, errStillRunning); skipped {
 		err = nil
@@ -624,12 +624,12 @@ func takeTurn(ctx context.Context, h *Hub, p store.TriggerPlace) {
 		_ = h.store.LeaveLine(ctx, p.Trigger)
 		return
 	}
-	runs, err := h.store.TriggerRuns(ctx, p.Trigger)
+	past, err := h.store.TriggerPast(ctx, p.Trigger)
 	if err == nil {
-		tr, err = triedAgain(ctx, h, tr, runs)
+		tr, err = triedAgain(ctx, h, tr, past.Runs)
 	}
 	if err == nil {
-		_, err = beginRun(ctx, h, &tr, runs)
+		_, err = beginRun(ctx, h, &tr, past)
 	}
 	var wait waitError
 	switch {

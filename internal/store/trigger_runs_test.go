@@ -275,3 +275,64 @@ func TestRunOfATaskIsOneWhoeverEndedIt(t *testing.T) {
 		t.Errorf("a copy of them: %+v", r)
 	}
 }
+
+// Words that wait become a turn and the other way round, any number of times a second.
+// Whoever looks finds them in one place or the other.
+func TestTriggerPastMissesNothingOnItsWay(t *testing.T) {
+	ctx := t.Context()
+	s, _ := openTestStore(t)
+	chat, err := s.UpsertChat(ctx, domain.Chat{Channel: "trigger", ExternalChatID: "trigger:trg_1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	th, err := s.CreateThread(ctx, domain.Thread{ChatID: chat.ID, Title: "巡检"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ses, err := s.CreateSession(ctx, domain.Session{ThreadID: th.ID, NodeID: "nod_test", Harness: domain.HarnessCC, Status: domain.SessionRunning})
+	if err != nil {
+		t.Fatal(err)
+	}
+	words, err := s.AppendMessage(ctx, domain.Message{ChatID: chat.ID, ThreadID: th.ID, SenderType: "user", SenderID: "trigger", Direction: "inbound", Content: "巡检服务"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.QueueDelivery(ctx, Delivery{Source: "chat", Payload: "{}", Firing: &Firing{Trigger: "trg_1", Trial: true, Saved: true, Message: words.ID}, Item: MissionMailboxItem{ID: "cmd_1", InputID: words.ID, SessionID: ses.ID, NodeID: "nod_test", ThreadID: th.ID}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddFollowup(ctx, Followup{ID: "fol_1", ThreadID: th.ID, Status: FollowupSent, Request: `{"firing":{"trigger":"trg_1"}}`}); err != nil {
+		t.Fatal(err)
+	}
+	stop, stopped := make(chan struct{}), make(chan error, 1)
+	go func() {
+		var err error
+		for waits := true; err == nil; waits = !waits {
+			select {
+			case <-stop:
+				stopped <- nil
+				return
+			default:
+			}
+			sentence, turn := FollowupHeld, "failed"
+			if !waits {
+				sentence, turn = FollowupSent, "in_flight"
+			}
+			_, err = s.writer.ExecContext(ctx, `UPDATE instructions SET item=json_set(item,'$.status',CASE id WHEN 'fol_1' THEN ? ELSE ? END) WHERE id IN ('fol_1','cmd_1')`, sentence, turn)
+		}
+		stopped <- err
+	}()
+	missed := 0
+	for range 500 {
+		past, err := s.TriggerPast(ctx, "trg_1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(past.Kept) == 0 && (len(past.Runs) == 0 || past.Runs[0].Status != "in_flight") {
+			missed++
+		}
+	}
+	close(stop)
+	if err := <-stopped; err != nil || missed > 0 {
+		t.Errorf("%d times it was in neither place, %v", missed, err)
+	}
+}

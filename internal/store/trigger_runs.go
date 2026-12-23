@@ -406,7 +406,11 @@ const triggerThreads = `chats c JOIN threads t ON t.chat_id=c.id WHERE c.channel
 // TriggerRuns lists the latest runs of a task, the last one first. Of a run that
 // another executor took over, what that one made of it counts.
 func (s *Store) TriggerRuns(ctx context.Context, id domain.TriggerID) ([]TriggerRun, error) {
-	rows, err := s.reader.QueryContext(ctx, `WITH talk AS (SELECT t.id FROM `+triggerThreads+`?1 ORDER BY t.rowid DESC LIMIT 50),
+	return readRuns(ctx, s.reader, id)
+}
+
+func readRuns(ctx context.Context, r instructionReader, id domain.TriggerID) ([]TriggerRun, error) {
+	rows, err := r.QueryContext(ctx, `WITH talk AS (SELECT t.id FROM `+triggerThreads+`?1 ORDER BY t.rowid DESC LIMIT 50),
 latest AS (SELECT i.rowid AS n FROM talk JOIN sessions s ON s.thread_id=talk.id JOIN instructions i ON i.session_id=s.id WHERE json_extract(i.item,'$.firing.trigger')=?1 ORDER BY i.rowid DESC LIMIT 100)
 SELECT m.id,m.rowid,talk.id,i.status,i.status='in_flight' AND (`+turnIsLive+`),i.status='in_flight' AND i.delivery='queued',i.coalesce_key,COALESCE(json_extract(i.item,'$.firing.trial'),0),COALESCE(json_extract(i.item,'$.reply_message_id'),''),
  CASE WHEN i.status='failed' THEN COALESCE((SELECT e.content FROM messages e WHERE e.thread_id=talk.id AND e.session_id=s.id AND e.rowid>m.rowid AND e.sender_type='system' AND e.content LIKE '[error%' ORDER BY e.rowid LIMIT 1),'') ELSE '' END,
@@ -449,7 +453,32 @@ func (s *Store) SaidSince(ctx context.Context, r TriggerRun) (said bool, err err
 // KeptRuns lists what a task has said that lies in one of its conversations and goes out
 // by itself.
 func (s *Store) KeptRuns(ctx context.Context, id domain.TriggerID) ([]Followup, error) {
-	return s.followups(ctx, `status IN ('held','sending') AND json_extract(queue_json,'$.firing.trigger')=? ORDER BY rowid`, id)
+	return readKept(ctx, s.reader, id)
+}
+
+func readKept(ctx context.Context, r instructionReader, id domain.TriggerID) ([]Followup, error) {
+	return readFollowups(ctx, r, `status IN ('held','sending') AND json_extract(queue_json,'$.firing.trigger')=? ORDER BY rowid`, id)
+}
+
+// TriggerPast is what a task has done, and what it has said that has not begun.
+type TriggerPast struct {
+	Runs []TriggerRun
+	Kept []Followup
+}
+
+// TriggerPast reads both as they are at one moment. A run goes from one to the other
+// and back, and who asks for them one by one may see it in neither.
+func (s *Store) TriggerPast(ctx context.Context, id domain.TriggerID) (p TriggerPast, err error) {
+	tx, err := s.reader.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return p, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if p.Runs, err = readRuns(ctx, tx, id); err != nil {
+		return p, err
+	}
+	p.Kept, err = readKept(ctx, tx, id)
+	return p, err
 }
 
 func (s *Store) RecordTriggerExecution(ctx context.Context, id domain.TriggerID, nextRunAt time.Time, lastErr string, incRun, incCoalesced int) error {

@@ -110,14 +110,14 @@ func missID(tr domain.Trigger) string {
 func whatNow(ctx context.Context, h *Hub, tr domain.Trigger) (hung domain.ThreadID, next string, err error) {
 	kind := tr.State.Fault.Kind
 	if kind == "missed" {
-		runs, err := h.store.TriggerRuns(ctx, tr.ID)
+		past, err := h.store.TriggerPast(ctx, tr.ID)
 		if err != nil {
 			return "", "", err
 		}
-		if waits, err := waitsToBegin(ctx, h, tr, runs); err != nil || waits != nil {
+		if waits, err := waitsToBegin(ctx, h, tr, past); err != nil || waits != nil {
 			return "", say.T("能开始了会自动跑。不想等，就%s停用它"), err
 		}
-		if _, hung, err = inTheWay(ctx, h, tr, runs); err != nil || hung != "" {
+		if _, hung, err = inTheWay(ctx, h, tr, past.Runs); err != nil || hung != "" {
 			return hung, say.T("%s看看它停在哪，不要了就停掉"), err
 		}
 	}

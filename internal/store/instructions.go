@@ -513,7 +513,11 @@ func (s *Store) FollowupsOf(ctx context.Context, turn string) ([]Followup, error
 }
 
 func (s *Store) followups(ctx context.Context, where string, args ...any) ([]Followup, error) {
-	rows, err := s.reader.QueryContext(ctx, `SELECT item,queue_json FROM instructions WHERE source='followup' AND `+where, args...)
+	return readFollowups(ctx, s.reader, where, args...)
+}
+
+func readFollowups(ctx context.Context, r instructionReader, where string, args ...any) ([]Followup, error) {
+	rows, err := r.QueryContext(ctx, `SELECT item,queue_json FROM instructions WHERE source='followup' AND `+where, args...)
 	if err != nil {
 		return nil, err
 	}
