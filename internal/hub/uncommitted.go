@@ -127,7 +127,7 @@ func noteOnce(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session
 	} else if was != nil && !slices.Equal(u.Files, was.Files) {
 		keepBack(u, u.Hold)
 	}
-	h.checkNext(ctx, &c, project)
+	h.checkNext(ctx, mid, &c, project)
 	if outcome == "handed on" || !apart && u.Hold != "" && outcome == "failed" && stepsLeft(ctx, h, mid) {
 		c.Phase, c.Asked = "working", false // the next step of the goal goes on from here
 	}
@@ -188,12 +188,14 @@ func (h *Hub) projectAt(ctx context.Context, node domain.NodeID, repo string) (s
 }
 
 // checkNext has a change checked that nothing holds, or finds what does.
-func (h *Hub) checkNext(ctx context.Context, c *store.MissionControl, p store.HostedProject) {
+func (h *Hub) checkNext(ctx context.Context, mid domain.MissionID, c *store.MissionControl, p store.HostedProject) {
 	u, now := c.Uncommitted, h.now()
 	switch {
 	case u.Hold != "" && u.Hold != store.HoldAsk:
 	case u.Mixed():
-		u.Hold, u.Why = store.HoldAsk, askWhy(ctx, h, u)
+		if u.Hold != store.HoldAsk || u.Why == "" {
+			u.Hold, u.Why = store.HoldAsk, askWhy(ctx, h, mid, u)
+		}
 	case p.Finish != "verify" && u.Change.Branch != p.Branch:
 		u.Hold, u.Why = store.HoldBlocked, say.T("工作分支与登记的收尾分支不同，请先核对。")
 	default:
@@ -222,32 +224,21 @@ func keepBack(u *store.Uncommitted, why store.Hold) {
 	}
 }
 
-// askWhy names the files that go along only with the owner's word, and whose
-// they are if that is on record.
-func askWhy(ctx context.Context, h *Hub, u *store.Uncommitted) string {
+// askWhy says why the owner has to agree before anything is checked.
+func askWhy(ctx context.Context, h *Hub, mid domain.MissionID, u *store.Uncommitted) string {
 	if len(u.Ask) == 0 {
 		return say.T("本轮开始前已有未提交的文件。请核对范围后决定如何处理。")
 	}
-	var own, others []string
-	for _, f := range u.Ask {
-		if slices.Contains(u.Files, f) {
-			own = append(own, f)
-		} else {
-			others = append(others, f)
-		}
+	return say.T("%s 里可能有不是这件事改的内容：之前就有没提交的改动，只暂存了一部分，或者中间有人提交过。", namesWithOwner(ctx, h, mid, u, u.Ask))
+}
+
+// namesWithOwner adds the other goal that left the files there, if that is on record.
+func namesWithOwner(ctx context.Context, h *Hub, mid domain.MissionID, u *store.Uncommitted, files []string) string {
+	text := store.Names(files)
+	if from := h.store.LeftBy(ctx, mid, u.Node, u.Change.Repository, files); from != "" {
+		text += say.T("（「%s」留下的）", plainLabel(from, 48))
 	}
-	var why []string
-	if len(others) > 0 {
-		text := say.T("目录里还有不是这件事改的文件没提交：%s", store.Names(others))
-		if from := h.store.LeftBy(ctx, u.Node, u.Change.Repository, others); from != "" {
-			text += say.T("（「%s」留下的）", plainLabel(from, 48))
-		}
-		why = append(why, text)
-	}
-	if len(own) > 0 {
-		why = append(why, say.T("%s 在这件事之前就有没提交的改动，或者只暂存了一部分", store.Names(own)))
-	}
-	return strings.TrimSpace(strings.Join(append(why, ""), say.T("。")))
+	return text
 }
 
 // wayOn says what the owner can do about files that wait.
@@ -386,7 +377,11 @@ func lookAgain(ctx context.Context, h *Hub, mid domain.MissionID, c store.Missio
 		}
 		return save(store.ControlChange{})
 	}
-	raw, err := h.nodes.callRPC(ctx, node, protocol.MethodProjectProbe, protocol.ProjectProbe{Kind: protocol.ProbeChanges, Repository: repo, Session: c.Unseen}, h.nodes.patience)
+	q := protocol.ProjectProbe{Kind: protocol.ProbeChanges, Repository: repo, Session: c.Unseen}
+	if was != nil {
+		q.Since = was.Change.Base
+	}
+	raw, err := h.nodes.callRPC(ctx, node, protocol.MethodProjectProbe, q, h.nodes.patience)
 	var refused *protocol.WireError
 	var got protocol.ProbeResult
 	if err == nil {
@@ -426,7 +421,7 @@ func lookAgain(ctx context.Context, h *Hub, mid domain.MissionID, c store.Missio
 		keepBack(u, u.Hold)
 	}
 	if was == nil || was.Hold != "" || u.Hold != "" || was.Look || c.Job == nil || u.Change.After != was.Change.After { // otherwise the check that is running is of just that
-		h.checkNext(ctx, &c, project)
+		h.checkNext(ctx, mid, &c, project)
 	}
 	op := store.ControlChange{Also: u.Threads}
 	if u.Hold != "" && (was == nil || was.Hold != u.Hold || was.Why != u.Why) {
@@ -467,7 +462,7 @@ func watchHeld(ctx context.Context, h *Hub, mid domain.MissionID, c store.Missio
 	missing := func(files []string) bool {
 		return slices.ContainsFunc(files, func(f string) bool { return !slices.Contains(got.Files.Left, f) })
 	}
-	return (missing(u.Files) || u.Hold == store.HoldAsk && missing(u.Ask)) && lookAgain(ctx, h, mid, c)
+	return (got.Files.Head != u.Change.Base || missing(u.Files) || u.Hold == store.HoldAsk && missing(u.Ask)) && lookAgain(ctx, h, mid, c)
 }
 
 // checkNow has the files checked as they are, because the owner says so. What he
@@ -495,7 +490,7 @@ func checkNow(ctx context.Context, h *Hub, mid domain.MissionID, c store.Mission
 	case u.Look:
 		c.Job, c.Evidence = nil, nil
 	case ok:
-		h.checkNext(ctx, &c, project)
+		h.checkNext(ctx, mid, &c, project)
 	case c.Job != nil:
 		resetCheck(&c)
 	}

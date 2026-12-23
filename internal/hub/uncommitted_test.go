@@ -138,36 +138,101 @@ func TestAGoalGoesOnWithItsOwnFiles(t *testing.T) {
 	}
 }
 
-// Files that somebody else left there are named, and go along only if the owner
-// says so. If he puts them away himself, the check goes on by itself.
+// What else lies in the checkout is not this goal's business. It is not committed,
+// and it is in nobody's way.
+func TestFilesOfOthersStayAsTheyAre(t *testing.T) {
+	t.Run("本人写到一半的", func(t *testing.T) {
+		s := newSite(t)
+		s.edit("notes.md", "本人写到一半")
+		tid, mid, turn := s.goal("登录页你盯到上线", "登录页上线")
+		s.edit("login.go", "2")
+		s.ends(turn, "done")
+		s.wants(mid, "正在做", "checking", "正在独立检查")
+		s.edit("title.go", "本人这时也在改别的")
+		s.checks("passed")
+		s.settle()
+		if left := s.left(); !slices.Equal(left, []string{"notes.md", "title.go"}) {
+			t.Fatalf("没提交的 %v", left)
+		}
+		it := s.wants(mid, "等你", "confirm", "检查通过，已提交到 mac 的 main，没有推送（login.go）")
+		if told := toldIn(t, s.h, tid); len(it.Files) > 0 || !strings.Contains(told[len(told)-1], "没有推送（login.go）") {
+			t.Fatalf("%v %q", it.Files, told)
+		}
+	})
+	t.Run("另一件事留下的", func(t *testing.T) {
+		s := newSite(t)
+		tid, mid := underCheck(s)
+		s.checks("review")
+		s.settle()
+		s.wants(mid, "等你", "review", "请核对")
+		_, second, turn := s.goal("把标题改短，盯到做完", "标题改短")
+		s.edit("title.go", "短")
+		s.checks("passed")
+		s.ends(turn, "done")
+		s.settle()
+		s.wants(second, "等你", "confirm", "没有推送（title.go）")
+		if left := s.left(); !slices.Equal(left, []string{"login.go"}) {
+			t.Fatalf("没提交的 %v", left)
+		}
+		s.says(tid, "检查并提交", nil)
+		s.settle()
+		s.wants(mid, "等你", "confirm", "没有推送（login.go）")
+	})
+}
+
+// A file that was changed before by somebody else, or that the check cannot do
+// without, is committed only if the owner says so. He is told which one it is, and
+// the model is not sent to repair what it cannot.
 func TestFilesOfOthersGoAlongOnlyWithTheOwnersWord(t *testing.T) {
-	for _, way := range []string{"一起提交", "自己收走"} {
-		t.Run(way, func(t *testing.T) {
-			t.Parallel()
-			s := newSite(t)
-			s.edit("notes.md", "本人写到一半")
+	before := map[string]func(*site) (domain.ThreadID, domain.MissionID, string){
+		"同一个文件": func(s *site) (domain.ThreadID, domain.MissionID, string) {
+			tid, mid, turn := s.goal("登录页你盯到上线", "登录页上线")
+			s.edit("notes.md", "接着本人的往下写")
+			s.ends(turn, "done")
+			return tid, mid, "notes.md 里可能有不是这件事改的内容"
+		},
+		"检查要用到": func(s *site) (domain.ThreadID, domain.MissionID, string) {
+			s.needs = "notes.md"
 			tid, mid, turn := s.goal("登录页你盯到上线", "登录页上线")
 			s.edit("login.go", "2")
-			s.checks("passed")
 			s.ends(turn, "done")
-			for range 3 {
-				s.wants(mid, "等你", "review", "目录里还有不是这件事改的文件没提交：notes.md")
-				s.later(2 * time.Hour)
+			return tid, mid, "只检查这件事改的文件没通过，和目录里另外这些没提交的文件一起就能通过：notes.md。"
+		},
+	}
+	for name, get := range before {
+		for _, way := range []string{"一起提交", "自己提交", "先问一句"} {
+			t.Run(name+"/"+way, func(t *testing.T) {
+				t.Parallel()
+				s := newSite(t)
+				s.edit("notes.md", "本人写到一半")
+				s.checks("passed")
+				tid, mid, why := get(s)
 				s.settle()
-				s.restart()
-				s.settle()
-			}
-			if len(s.jobs) > 0 || len(s.left()) != 2 {
-				t.Fatalf("本人没说就检查了：%+v，没提交的 %v", s.jobs, s.left())
-			}
-			if way == "一起提交" {
+				jobs, turns := len(s.jobs), len(s.turns)
+				for range 3 {
+					s.wants(mid, "等你", "review", why)
+					if way == "先问一句" {
+						s.ends(s.turn(tid, "这个文件是谁改的"), "done")
+						turns++
+					}
+					s.later(2 * time.Hour)
+					s.settle()
+					s.restart()
+					s.settle()
+				}
+				if len(s.jobs) != jobs || len(s.turns) != turns || !slices.Contains(s.left(), "notes.md") {
+					t.Fatalf("本人没说就检查了，或者又派了返修：%+v，派了 %d 次，没提交的 %v", s.jobs, len(s.turns), s.left())
+				}
+				if way == "自己提交" {
+					s.commitsItself()
+					s.settle()
+					s.wants(mid, "待开始", "idle", "改动已经提交，不是 Alex 提交的")
+					return
+				}
 				s.says(tid, "检查并提交", nil)
-			} else {
-				s.edit("notes.md", "1")
-				s.settle()
-			}
-			s.passes(mid)
-		})
+				s.passes(mid)
+			})
+		}
 	}
 }
 
@@ -556,6 +621,33 @@ func TestTheRecordFollowsTheFiles(t *testing.T) {
 		if told := toldIn(t, s.h, tid); !strings.Contains(told[len(told)-1], "改动已经提交") {
 			t.Fatalf("说了 %q", told)
 		}
+	})
+	t.Run("本人自己提交，又接着写同一个文件", func(t *testing.T) {
+		s, tid, mid, _ := half(t)
+		s.commitsItself()
+		s.edit("login.go", "本人新写的")
+		s.settle()
+		s.checks("passed")
+		s.says(tid, "检查并提交", nil)
+		s.wants(mid, "等你", "review", "login.go 里可能有不是这件事改的内容")
+		turn := s.turn(tid, "接着做")
+		s.edit("title.go", "2")
+		s.ends(turn, "done")
+		s.wants(mid, "等你", "review", "login.go 里可能有不是这件事改的内容")
+		if left := s.left(); !slices.Equal(left, []string{"login.go", "title.go"}) {
+			t.Fatalf("没提交的 %v", left)
+		}
+		s.says(tid, "检查并提交", nil)
+		s.passes(mid)
+	})
+	t.Run("本人自己提交，这一轮从干净的改起", func(t *testing.T) {
+		s, tid, mid, _ := half(t)
+		s.commitsItself()
+		turn := s.turn(tid, "接着做")
+		s.edit("login.go", "3")
+		s.checks("passed")
+		s.ends(turn, "done")
+		s.wants(mid, "等你", "confirm", "没有推送（login.go）")
 	})
 	t.Run("检查时又改了", func(t *testing.T) {
 		s := newSite(t)

@@ -82,35 +82,50 @@ func endPayload(ctx context.Context, sid string, o *observation, out map[string]
 	return out
 }
 
-// unmoved tells whether the checkout still is what the Hub was told of. If not,
-// it has to look again before anything is checked or committed.
+// unmoved tells whether what a job is about still is what the Hub was told of. If
+// not, it has to look again before anything is checked or committed. Whatever else
+// changes in the checkout meanwhile is none of its business.
 func unmoved(ctx context.Context, q protocol.ProjectJob) error {
 	c := q.Change
 	head, err := rev(ctx, c.Repository, "HEAD")
 	if err != nil || head != c.Base || currentBranch(ctx, c.Repository) != c.Branch {
 		return say.Errorf("项目分支或 HEAD 已变化")
 	}
-	if now, err := captureTree(ctx, c.Repository, q.ID); err != nil || now != c.After {
+	now, err := captureTree(ctx, c.Repository, q.ID)
+	if err == nil && now != c.After && len(q.Paths) > 0 {
+		var moved []string
+		if moved, err = names(ctx, gitDir{root: c.Repository}, c.After, now); len(overlap(moved, own(q))) == 0 {
+			now = c.After
+		}
+	}
+	if err != nil || now != c.After {
 		return say.Errorf("提交检查前发现工作区已变化，保留现有改动")
 	}
 	return nil
 }
 
+// private tells whether a file may hold a credential or is an executor's own
+// setting.
+func private(path string) bool {
+	file := strings.ToLower(filepath.Base(path))
+	return strings.HasPrefix(file, ".env") || strings.HasSuffix(file, ".pem") || strings.HasSuffix(file, ".key") || file == "credentials" || file == "id_rsa" || file == "id_ed25519" || file == ".gitmodules" || strings.HasPrefix(path, ".codex/") || strings.HasPrefix(path, ".claude/")
+}
+
 // needsWord holds a job back until the owner has agreed to what it would do to
 // his files. A model cannot turn an automatic fix into an unreviewed deletion or
 // silently add credential material, submodules or a new symlink.
-func needsWord(ctx context.Context, q protocol.ProjectJob) *protocol.ProjectResult {
+func needsWord(ctx context.Context, q protocol.ProjectJob, tree string) *protocol.ProjectResult {
 	c, g := q.Change, gitDir{root: q.Change.Repository}
 	refuse := func(why string, ask ...string) *protocol.ProjectResult {
 		r := reviewJob(why)
 		r.Ask = ask
 		return &r
 	}
-	out, _, err := g.read(ctx, 16<<20, "diff-tree", "--no-ext-diff", "--no-renames", "-r", "--raw", "-z", c.Base+"^{tree}", c.After)
+	out, _, err := g.read(ctx, 16<<20, "diff-tree", "--no-ext-diff", "--no-renames", "-r", "--raw", "-z", c.Base+"^{tree}", tree)
 	if err != nil {
 		return refuse(say.T("无法核对改动类型"))
 	}
-	var secret, foreign, special []string
+	var secret, special []string
 	for pair := range slices.Chunk(strings.Split(string(out), "\x00"), 2) {
 		if len(pair) < 2 {
 			break
@@ -119,21 +134,15 @@ func needsWord(ctx context.Context, q protocol.ProjectJob) *protocol.ProjectResu
 		if len(meta) < 5 {
 			return refuse(say.T("无法核对改动类型"))
 		}
-		file := strings.ToLower(filepath.Base(path))
 		switch {
-		case strings.HasPrefix(file, ".env") || strings.HasSuffix(file, ".pem") || strings.HasSuffix(file, ".key") || file == "credentials" || file == "id_rsa" || file == "id_ed25519" || file == ".gitmodules" || strings.HasPrefix(path, ".codex/") || strings.HasPrefix(path, ".claude/"):
+		case private(path):
 			secret = append(secret, path)
-		case len(q.Paths) > 0 && !slices.Contains(q.Paths, path) && !slices.Contains(q.Agreed, path):
-			foreign = append(foreign, path)
 		case !slices.Contains(q.Agreed, path) && (meta[4] == "D" || meta[4] == "T" || meta[1] == "120000" || meta[1] == "160000"):
 			special = append(special, path)
 		}
 	}
 	if len(secret) > 0 {
 		return refuse(say.T("%s 可能是凭据或执行器自己的设置，不会自动提交。把它移走、加进 .gitignore 或者改回去，再重新检查", strings.Join(secret[:min(5, len(secret))], say.T("、"))))
-	}
-	if len(foreign) > 0 {
-		return refuse(say.T("目录里还有不是这件事改的文件没提交"), foreign...)
 	}
 	if len(special) > 0 {
 		return refuse(say.T("删除或特殊文件改动需先确认"), special...)
@@ -143,7 +152,9 @@ func needsWord(ctx context.Context, q protocol.ProjectJob) *protocol.ProjectResu
 		return refuse(say.T("无法核对暂存区"))
 	}
 	half, err := halfStaged(ctx, g, c.Base, index, c.After)
-	if half = slices.DeleteFunc(half, func(p string) bool { return slices.Contains(q.Agreed, p) }); err != nil || len(half) > 0 {
+	if half = slices.DeleteFunc(half, func(p string) bool {
+		return slices.Contains(q.Agreed, p) || len(q.Paths) > 0 && !slices.Contains(q.Paths, p)
+	}); err != nil || len(half) > 0 {
 		return refuse(say.T("有文件只暂存了一部分"), half...)
 	}
 	return nil

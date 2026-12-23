@@ -27,7 +27,7 @@ type Uncommitted struct {
 	Hold     Hold                   `json:"hold,omitempty"`
 	Why      string                 `json:"why,omitempty"`    // the same for the owner
 	Look     bool                   `json:"look,omitempty"`   // they may be different by now, so look first
-	Ask      []string               `json:"ask,omitempty"`    // files that go along only if the owner says so
+	Ask      []string               `json:"ask,omitempty"`    // files that are committed only if the owner says so
 	Agreed   []string               `json:"agreed,omitempty"` // he has
 }
 
@@ -42,7 +42,7 @@ const (
 	HoldStopped Hold = "stopped" // the owner stopped the check
 	HoldFailed  Hold = "failed"  // the check did not pass
 	HoldBlocked Hold = "blocked" // the device cannot check or commit it
-	HoldAsk     Hold = "ask"     // there is more in it than this goal's edits
+	HoldAsk     Hold = "ask"     // it cannot be committed without something that is not of this goal
 	HoldFree    Hold = "free"    // made in a turn without limits, which nothing is checked after
 	HoldRevised Hold = "revised" // the goal or the project changed while it was made
 	HoldPassed  Hold = "passed"  // checked, and the project wants no commit
@@ -99,6 +99,7 @@ func (c *MissionControl) See(node domain.NodeID, r protocol.ProjectReport) (made
 		return false, ""
 	}
 	next, base := was, cmp.Or(was.Change.Base, ch.Base)
+	checked := slices.ContainsFunc(c.Evidence, func(ev CheckResult) bool { return ev.Passed && ev.Commit == f.Head })
 	next.Node, next.Unnamed, next.Look, next.Change = node, false, false, ch
 	next.Change.Base, next.Change.Branch, next.Change.Conflict, next.Change.DirtyStart = f.Head, f.Branch, "", false
 	next.Change.Before = cmp.Or(was.Change.Before, ch.Before)
@@ -110,7 +111,7 @@ func (c *MissionControl) See(node domain.NodeID, r protocol.ProjectReport) (made
 		c.Uncommitted = nil
 		if f.Head != base {
 			gone = "committed"
-			if slices.ContainsFunc(c.Evidence, func(ev CheckResult) bool { return ev.Passed && ev.Commit == f.Head }) {
+			if checked {
 				gone = "checked"
 			}
 		} else if was.Node != "" {
@@ -119,10 +120,23 @@ func (c *MissionControl) See(node domain.NodeID, r protocol.ProjectReport) (made
 		return made, gone
 	}
 	// Somebody had changed these before the goal did, and one cannot go without
-	// the other. The rest of what lies there would go along.
-	mixed := without(within(f.Made, f.Found), was.Files)
-	next.Agreed = within(was.Agreed, f.Left)
-	next.Ask = without(union(without(f.Left, next.Files), mixed, f.Staged, within(was.Ask, next.Files)), next.Agreed)
+	// the other. What else lies there stays there, unless a check needed it. If
+	// anything is different since, only another check can tell.
+	mixed, asked := without(within(f.Made, f.Found), was.Files), was.Ask
+	if made || len(within(asked, f.Left)) < len(asked) {
+		asked = within(asked, next.Files)
+	}
+	// What the goal did to these may be committed, and what is there now newer. A
+	// turn that found them clean made all of it.
+	var newer []string
+	if !checked {
+		newer = without(within(was.Files, f.Taken), without(f.Made, f.Found))
+	}
+	next.Agreed = without(within(was.Agreed, f.Left), f.Taken)
+	next.Ask = without(union(mixed, within(f.Staged, next.Files), asked, newer), next.Agreed)
+	if !slices.Equal(next.Ask, was.Ask) {
+		next.Why = "" // that was about other files
+	}
 	c.Uncommitted = &next
 	return made, ""
 }
@@ -147,8 +161,7 @@ func (c *MissionControl) seeTrees(node domain.NodeID, ch protocol.ProjectChange,
 	return true, ""
 }
 
-// Mixed tells whether something in the checkout goes along only with the
-// owner's word.
+// Mixed tells whether something would be committed that takes the owner's word.
 func (u *Uncommitted) Mixed() bool { return len(u.Ask) > 0 || u.Change.DirtyStart }
 
 // Agree takes the owner's word for what he was asked about.

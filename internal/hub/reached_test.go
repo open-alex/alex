@@ -82,7 +82,7 @@ func goalReached(t *testing.T, h *Hub, cmds <-chan protocol.DispatchCommandParam
 	return tid, mid
 }
 
-const committed = "检查通过，已提交到 TestNode 的 main，没有推送"
+const committed = "检查通过，已提交到 TestNode 的 main，没有推送（login.go）"
 
 // waitsForWord wants a goal to wait for the owner's word, with what proves how
 // far it got.
@@ -165,9 +165,7 @@ func TestAGoalSetAfterASmallChangeIsTheOwners(t *testing.T) {
 			t.Run("小修没通过检查", func(t *testing.T) {
 				h, cmds := ownerSite(t)
 				tid, c := failsForGood(t, h, cmds, tell)
-				cmd := set(t, h, tell, cmds, tid)
-				finishWith(t, h, cmd, map[string]any{"project_change": protocol.ProjectChange{Repository: hostedRepo, Branch: "main", Base: c.Job.Change.Base, Before: c.Job.Change.After, After: "e", DirtyStart: true}})
-				h.tickControls(t.Context())
+				edited(t, h, set(t, h, tell, cmds, tid), c.Job.Change.After, "e")
 				isTheirs(t, h, tid, "e")
 			})
 			t.Run("小修已经做完", func(t *testing.T) {

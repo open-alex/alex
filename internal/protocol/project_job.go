@@ -21,6 +21,7 @@ type ProjectFiles struct {
 	Found  []string `json:"found,omitempty"`  // there before the turn
 	Made   []string `json:"made,omitempty"`   // changed by the turn
 	Left   []string `json:"left,omitempty"`   // there now
+	Taken  []string `json:"taken,omitempty"`  // of these, committed by somebody since the commit that was asked about
 	Staged []string `json:"staged,omitempty"` // in the index other than as the file is, which a commit of the file would undo
 }
 

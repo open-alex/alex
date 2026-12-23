@@ -235,10 +235,11 @@ func (s *Store) Controls(ctx context.Context) (map[domain.MissionID]MissionContr
 	return all, rows.Err()
 }
 
-// LeftBy names the thing whose files lie in a checkout, also if it was closed.
-func (s *Store) LeftBy(ctx context.Context, node domain.NodeID, repo string, files []string) string {
+// LeftBy names the other thing whose files lie in a checkout, also if it was
+// closed.
+func (s *Store) LeftBy(ctx context.Context, than domain.MissionID, node domain.NodeID, repo string, files []string) string {
 	rows, err := s.reader.QueryContext(ctx, `SELECT m.title,w.control_json FROM mission_workspace w JOIN missions m ON m.id=w.mission_id
-		WHERE json_extract(nullif(w.control_json,''),'$.uncommitted.node_id')=? AND json_extract(w.control_json,'$.uncommitted.change.repository')=? ORDER BY m.updated_at DESC`, node, repo)
+		WHERE m.id<>? AND json_extract(nullif(w.control_json,''),'$.uncommitted.node_id')=? AND json_extract(w.control_json,'$.uncommitted.change.repository')=? ORDER BY m.updated_at DESC`, than, node, repo)
 	if err != nil {
 		return ""
 	}

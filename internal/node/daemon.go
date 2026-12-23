@@ -947,7 +947,7 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 				}
 			}
 			if worktreePath == "" && root == p.ObserveRepo && d.observedCheckout(p) {
-				observed, err = observe(ctx, root, snapshot, cut)
+				observed, err = observe(ctx, root, p.ObserveSince, snapshot, cut)
 				if err != nil {
 					fail(fmt.Errorf("project baseline: %w", err))
 					return

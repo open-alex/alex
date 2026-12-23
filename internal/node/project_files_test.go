@@ -120,7 +120,7 @@ func TestTheHubCanLookAtTheCheckout(t *testing.T) {
 	r, git := newHostedRig(t)
 	put(t, r.repo, "by hand.txt", "one\n")
 	r.ends("echo two >> 账单.md", protocol.EventSessionCompleted)
-	refs := git("for-each-ref")
+	refs := git("for-each-ref", "refs/alex")
 	now := r.probe(protocol.ProbeChanges, "")
 	wantReport(t, now.ProjectReport, "", "", "by hand.txt 账单.md", "")
 	if now.Change.Base != git("rev-parse", "HEAD") || now.Change.Before != now.Change.After || now.Change.Branch != "main" {
@@ -133,17 +133,45 @@ func TestTheHubCanLookAtTheCheckout(t *testing.T) {
 	if light == nil || light.Head != now.Change.Base || strings.Join(light.Left, "|") != "by hand.txt|账单.md" {
 		t.Fatalf("%+v", light)
 	}
-	if after := git("for-each-ref"); after != refs {
+	taken := func(since string) string {
+		r.t.Helper()
+		msg := r.reply(r.send(protocol.MethodProjectProbe, protocol.ProjectProbe{Repository: r.repo, Kind: protocol.ProbeChanges, Since: since}))
+		var out protocol.ProbeResult
+		if msg.Error != nil || json.Unmarshal(msg.Result, &out) != nil {
+			t.Fatalf("%v %s", msg.Error, msg.Result)
+		}
+		return strings.Join(out.Files.Taken, "|")
+	}
+	base := now.Change.Base
+	git("add", "账单.md")
+	git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "by hand")
+	if got := taken(base); got != "" {
+		t.Fatalf("committed, and nothing newer in it: %q", got)
+	}
+	put(t, r.repo, "账单.md", "newer\n")
+	if got := taken(base); got != "账单.md" {
+		t.Fatalf("%q", got)
+	}
+	if got := taken(git("rev-parse", "HEAD")); got != "" {
+		t.Fatalf("%q", got)
+	}
+	if got := taken(strings.Repeat("1", 40)); got != "by hand.txt|账单.md" { // an unknown commit may have had anything
+		t.Fatalf("%q", got)
+	}
+	if after := git("for-each-ref", "refs/alex"); after != refs {
 		t.Fatalf("looking left refs behind:\n%s", after)
 	}
 }
 
-// changeNow is a job for everything in the checkout as it is.
+// changeNow is a job for everything in the checkout as a turn leaves it.
 func changeNow(t *testing.T, d *Daemon, repo string, agreed ...string) protocol.ProjectJob {
 	t.Helper()
-	r, err := d.lookAt(t.Context(), repo, "")
+	r, err := d.lookAt(t.Context(), repo, "", "")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if tree, err := captureTree(t.Context(), repo, "ses"); err != nil || tree != r.Change.After {
+		t.Fatal(tree, err)
 	}
 	return protocol.ProjectJob{ID: domain.NewID("job"), Step: "check", Check: "go-test", Finish: "commit", Change: *r.Change, Paths: r.Files.Left, Agreed: agreed}
 }
@@ -210,38 +238,27 @@ func TestACheckAsksBeforeItTakesMoreThanAnEdit(t *testing.T) {
 	}
 }
 
-// The device sees for itself that nothing goes along that nobody agreed to.
-func TestACheckTakesNoFileThatIsNotOfTheChange(t *testing.T) {
-	d, repo := testCheckRepo(t)
-	d.grant.AcceptanceTests = ""
-	put(t, repo, "more.go", "package check\n")
-	put(t, repo, "notes.txt", "by the owner\n")
-	q := changeNow(t, d, repo)
-	q.Paths = []string{"more.go"}
-	if r := jobEnds(t, d, q); r.Status != "review" || !slices.Equal(r.Ask, []string{"notes.txt"}) {
-		t.Fatalf("%+v", r)
-	}
-	q.ID, q.Agreed = domain.NewID("job"), []string{"notes.txt"}
-	if r := jobEnds(t, d, q); r.Status != "passed" {
-		t.Fatalf("%+v", r)
-	}
-}
-
 func TestAJobSaysWhenTheCheckoutMovedOn(t *testing.T) {
 	d, repo := testCheckRepo(t)
 	d.grant.AcceptanceTests = ""
 	put(t, repo, "more.go", "package check\n")
 	q := changeNow(t, d, repo)
 	put(t, repo, "late.txt", "owner")
+	if r := jobEnds(t, d, q); r.Status != "passed" {
+		t.Fatalf("another file is in its way: %+v", r)
+	}
+	put(t, repo, "more.go", "package check\n\n// more\n")
+	q.Step = "integrate"
+	if r := jobEnds(t, d, q); r.Status != "moved" {
+		t.Fatalf("%+v", r)
+	}
+	q.ID, q.Step = domain.NewID("job"), "check"
 	if r := jobEnds(t, d, q); r.Status != "moved" {
 		t.Fatalf("%+v", r)
 	}
 	q = changeNow(t, d, repo)
-	if r := jobEnds(t, d, q); r.Status != "passed" {
-		t.Fatalf("%+v", r)
-	}
+	q.Paths = nil // an older Hub names no files
 	put(t, repo, "late.txt", "owner again")
-	q.Step = "integrate"
 	if r := jobEnds(t, d, q); r.Status != "moved" {
 		t.Fatalf("%+v", r)
 	}

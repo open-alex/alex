@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"os"
 	"regexp"
@@ -36,12 +37,13 @@ type world struct {
 	taken map[string]domain.ThreadID // sentences that Alex took, and where they were said
 	made  map[string]bool            // changed by a turn, and since then neither committed nor put back
 	left  map[string]bool            // of these, the ones he said to leave as they are
+	lets  map[string]bool            // he has said that these may be committed, whoever wrote them
 	stops map[*aTurn]bool            // turns he has stopped
 	owed  []*aTurn                   // ended while the device was away
 }
 
 func newWorld(t *testing.T, seed uint64) *world {
-	return &world{site: newSite(t), rnd: rand.New(rand.NewPCG(seed, 1)), made: map[string]bool{}, left: map[string]bool{}, taken: map[string]domain.ThreadID{}, stops: map[*aTurn]bool{}}
+	return &world{site: newSite(t), rnd: rand.New(rand.NewPCG(seed, 1)), made: map[string]bool{}, left: map[string]bool{}, lets: map[string]bool{}, taken: map[string]domain.ThreadID{}, stops: map[*aTurn]bool{}}
 }
 
 func (w *world) note(format string, args ...any) {
@@ -128,8 +130,18 @@ func (w *world) enter(turn *aTurn) {
 func (w *world) look() {
 	w.t.Helper()
 	lying := w.site.left()
+	w.mu.Lock()
+	took := w.took
+	w.took = nil
+	w.mu.Unlock()
+	for _, f := range took {
+		if !w.lets[f] && !w.made[f] { // no turn ran while it was written
+			w.fail("本人自己写的 %s 没问过就提交了", f)
+		}
+	}
+	maps.DeleteFunc(w.lets, func(f string, _ bool) bool { return !slices.Contains(lying, f) })
 	for f := range w.made {
-		if !slices.Contains(lying, f) {
+		if w.up && !slices.Contains(lying, f) { // while it is away nobody can tell a new change from the old one
 			delete(w.made, f)
 			delete(w.left, f)
 		}
@@ -139,7 +151,7 @@ func (w *world) look() {
 		w.t.Fatal(err)
 	}
 	for f := range w.made {
-		if w.left[f] {
+		if w.left[f] || !slices.Contains(lying, f) {
 			continue
 		}
 		known := false
@@ -227,6 +239,15 @@ func (w *world) heard(text string) (n int) {
 	return n
 }
 
+// agrees notes what he says yes to with the word on the button.
+func (w *world) agrees(c store.MissionControl) {
+	if c.Uncommitted.Open() {
+		for _, f := range c.Uncommitted.Ask {
+			w.lets[f] = true
+		}
+	}
+}
+
 // finishes lets every turn that runs, and what comes of it, end well.
 func (w *world) finishes() {
 	w.t.Helper()
@@ -274,6 +295,7 @@ func (w *world) goesOn(g *aGoal, tid domain.ThreadID) {
 		if held.Uncommitted.Hold != store.HoldAsk {
 			w.fail("接着做完还停着：%s %s", held.Uncommitted.Hold, held.Uncommitted.Why)
 		}
+		w.agrees(held)
 		w.says(tid, recheckWord(held), map[string]any{"permission_mode": "default"})
 	}
 	mid, c, err := beingChecked(w.t.Context(), w.h, tid)
@@ -289,6 +311,12 @@ func (w *world) goesOn(g *aGoal, tid domain.ThreadID) {
 	w.checks("passed")
 	w.settle()
 	w.look()
+	if c = w.control(mid); c.Uncommitted.Open() && c.Uncommitted.Hold == store.HoldAsk && slices.Contains(c.Uncommitted.Ask, w.needs) {
+		w.note("检查要用到 %s，可以一起提交", w.needs)
+		w.agrees(c)
+		w.says(tid, recheckWord(c), map[string]any{"permission_mode": "default"})
+		w.look()
+	}
 	if left := within(mine, w.site.left()); len(left) > 0 {
 		w.fail("检查通过了，%v 还没提交", left)
 	}
@@ -389,7 +417,10 @@ func (w *world) step() {
 		w.stopsWork(tid)
 	case p < 30:
 		verdict := w.one("", "passed", "failed", "passed", "review", "committing")
-		w.note("检查结果会是 %q", verdict)
+		w.mu.Lock()
+		w.needs = w.one("", "", "notes.md")
+		w.mu.Unlock()
+		w.note("检查结果会是 %q，要用到 %q", verdict, w.needs)
 		w.checks(verdict)
 		w.settle()
 	case p < 36 && open:
@@ -521,6 +552,9 @@ func (w *world) repliesOnPage(g *aGoal) {
 	}
 	send := func(text string) (int, string) {
 		return w.onPage(g.mid, "answer", map[string]any{"generation": it.Generation, "instruction": text})
+	}
+	if text == it.Recheck {
+		w.agrees(w.control(g.mid))
 	}
 	code, body := send(text)
 	w.note("页面答复「%s」→ %d %s", text, code, body)

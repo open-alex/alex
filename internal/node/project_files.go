@@ -18,13 +18,14 @@ const maxNamedFiles = 2000
 // observation is what a checkout was like before the turn that is running.
 type observation struct {
 	protocol.ProjectChange
-	from string // the snapshot of it
+	from  string // the snapshot of it
+	since string // the commit that the files on record are not in
 }
 
 // observe looks at the checkout before a turn. cut is the snapshot from before
 // an earlier turn of the same conversation that never got to say what it did,
 // so this one says it as well.
-func observe(ctx context.Context, repo, snapshot, cut string) (*observation, error) {
+func observe(ctx context.Context, repo, since, snapshot, cut string) (*observation, error) {
 	if cut != "" {
 		snapshot = cut
 	}
@@ -32,7 +33,7 @@ func observe(ctx context.Context, repo, snapshot, cut string) (*observation, err
 	if err != nil {
 		return nil, err
 	}
-	return &observation{*change, snapshot}, nil
+	return &observation{*change, snapshot, since}, nil
 }
 
 // report says what became of a checkout during a turn, however that ended.
@@ -43,7 +44,7 @@ func (o *observation) report(ctx context.Context, sid string) (out protocol.Proj
 	}
 	out.Change = &o.ProjectChange
 	g := gitDir{root: repo}
-	if out.Files, err = namedFiles(ctx, g, o.After); err == nil && out.Files != nil {
+	if out.Files, err = namedFiles(ctx, g, o.After, o.since); err == nil && out.Files != nil {
 		err = turnFiles(ctx, g, out.Files, o.from, o.After)
 	}
 	return out, err
@@ -61,7 +62,7 @@ func turnFiles(ctx context.Context, g gitDir, f *protocol.ProjectFiles, from, to
 // lookAt is the same when the Hub asks, about the checkout as it is. With a
 // session it adds what that one's last turn changed, for a turn whose ending
 // never came. It leaves nothing behind in the repository.
-func (d *Daemon) lookAt(ctx context.Context, repo string, session domain.SessionID) (out protocol.ProjectReport, err error) {
+func (d *Daemon) lookAt(ctx context.Context, repo string, session domain.SessionID, since string) (out protocol.ProjectReport, err error) {
 	head, err := rev(ctx, repo, "HEAD")
 	if err != nil {
 		return out, err
@@ -76,7 +77,7 @@ func (d *Daemon) lookAt(ctx context.Context, repo string, session domain.Session
 		return out, err
 	}
 	out.Change = &protocol.ProjectChange{Repository: repo, Branch: currentBranch(ctx, repo), Base: head, Before: now, After: now}
-	if out.Files, err = namedFiles(ctx, g, now); err != nil || out.Files == nil || session == "" {
+	if out.Files, err = namedFiles(ctx, g, now, since); err != nil || out.Files == nil || session == "" {
 		return out, err
 	}
 	c, err := d.journal.changes(ctx, session)
@@ -113,8 +114,9 @@ func statusOf(ctx context.Context, repo string) (*protocol.ProjectFiles, error) 
 }
 
 // namedFiles names what is not committed, from a tree of the files as they are.
-// It returns nothing if they are too many.
-func namedFiles(ctx context.Context, g gitDir, now string) (*protocol.ProjectFiles, error) {
+// It returns nothing if they are too many. since is the commit the Hub knew of: a
+// file that was committed after it and is different again holds something newer.
+func namedFiles(ctx context.Context, g gitDir, now, since string) (*protocol.ProjectFiles, error) {
 	head, err := rev(ctx, g.root, "HEAD")
 	if err != nil {
 		return nil, err
@@ -122,6 +124,13 @@ func namedFiles(ctx context.Context, g gitDir, now string) (*protocol.ProjectFil
 	f := &protocol.ProjectFiles{Head: head, Branch: currentBranch(ctx, g.root)}
 	if f.Left, err = names(ctx, g, head+"^{tree}", now); err != nil || len(f.Left) > maxNamedFiles {
 		return nil, err
+	}
+	if since != "" && since != head {
+		later, err := names(ctx, g, since, head)
+		if err != nil { // it does not know that commit any more
+			later = f.Left
+		}
+		f.Taken = overlap(f.Left, later)
 	}
 	index, err := indexTree(ctx, g)
 	if err != nil {

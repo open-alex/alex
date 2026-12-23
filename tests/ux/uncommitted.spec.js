@@ -53,12 +53,21 @@ func TestResult(t *testing.T) {
     git("commit", "-qm", "initial");
     await writeFile(join(hubHome, "nodes", "local", "workspace-grant.json"),
       JSON.stringify({ work_root: work, scratch_root: scratch, checkout: repo, verification: "go-test", target_branch: "main" }));
+    const owners = async () => [git("status", "--porcelain"), git("diff", "--cached"), git("diff"), await readFile(join(repo, "draft.txt"), "utf8")];
     await use({
       git,
       head: () => git("rev-parse", "HEAD"),
       now: () => readFile(join(repo, "calc.go"), "utf8"),
       plan: (turn, repair = { fails: true }) => writeFile(join(hubHome, "plan.json"), JSON.stringify({ turn, repair })),
       path: repo,
+      busy: async () => {
+        await writeFile(join(repo, "notes.txt"), "one\n");
+        git("add", "notes.txt");
+        await writeFile(join(repo, "notes.txt"), "one\ntwo\n");
+        await writeFile(join(repo, "draft.txt"), "half a senten");
+        return owners();
+      },
+      owners,
     });
   },
   // The device reads what it may do when it starts, so the checkout comes first.
@@ -107,6 +116,8 @@ test.describe("从域名", () => {
     test.setTimeout(150_000);
     await host(page, repo);
     const before = repo.head();
+    // The owner is writing something in the same directory all the while.
+    const his = await repo.busy();
     await repo.plan({ goal: "计算结果改对", write: calc(7), hangs: true });
     await say(page, "把计算结果改对，你盯到做完");
     await expect.poll(repo.now).toBe(calc(7));
@@ -149,9 +160,10 @@ test.describe("从域名", () => {
     await say(page, "接着做，检查别那么久");
     await expect.poll(repo.head, { timeout: 60_000 }).not.toBe(before);
     expect(repo.git("rev-parse", "HEAD^")).toBe(before);
-    expect(repo.git("status", "--porcelain")).toBe("");
-    await expect(card).toContainText("检查通过，已提交到", { timeout: 20_000 });
-    await expect(card).not.toContainText("没提交的文件");
+    expect(repo.git("diff", "--name-only", before, "HEAD")).toBe("calc.go");
+    await expect(card).toContainText("没有推送（calc.go）", { timeout: 20_000 });
+    expect(await repo.owners()).toEqual(his);
+    await expect(card.getByText("没提交的文件 ·")).toHaveCount(0);
 
     await repo.plan({ confirm: true, says: "好" });
     await say(page, "这个目标做完了");

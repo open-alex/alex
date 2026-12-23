@@ -66,8 +66,12 @@ type site struct {
 	now       files
 	turns     []*aTurn
 	jobs      map[string]protocol.ProjectResult
-	verdict   string // what checks come to; "" is that they still run
-	slow      bool   // so does a commit
+	seen      map[string]files // the trees it has told of
+	verdict   string           // what checks come to; "" is that they still run
+	needs     string           // and only together with this file
+	took      []string         // files that Alex has committed
+	at        map[string]files // what is in each commit
+	slow      bool             // so does a commit
 
 	up      bool
 	unheard []protocol.NodeEventParams // happened while it was away
@@ -77,9 +81,9 @@ type site struct {
 func newSite(t *testing.T) *site {
 	t.Helper()
 	h, mac := hostedDesk(t)
-	s := &site{t: t, h: h, mac: mac, head: strings.Repeat("0", 40), jobs: map[string]protocol.ProjectResult{}, up: true, clock: time.Now().Truncate(time.Minute)}
+	s := &site{t: t, h: h, mac: mac, head: strings.Repeat("0", 40), jobs: map[string]protocol.ProjectResult{}, seen: map[string]files{}, up: true, clock: time.Now().Truncate(time.Minute)}
 	s.committed = files{"login.go": "1", "title.go": "1", "notes.md": "1"}
-	s.now = maps.Clone(s.committed)
+	s.now, s.at = maps.Clone(s.committed), map[string]files{s.head: maps.Clone(s.committed)}
 	mac.mu.Lock()
 	mac.answer = s.answer
 	mac.mu.Unlock()
@@ -100,13 +104,18 @@ func (s *site) commit() string {
 	return s.head
 }
 
-func (s *site) named() *protocol.ProjectFiles {
-	return &protocol.ProjectFiles{Head: s.head, Branch: "main", Left: s.now.differs(s.committed)}
+func (s *site) named(since string) *protocol.ProjectFiles {
+	s.seen[s.now.tree()] = maps.Clone(s.now)
+	f := &protocol.ProjectFiles{Head: s.head, Branch: "main", Left: s.now.differs(s.committed)}
+	if since != "" {
+		f.Taken = within(f.Left, s.at[since].differs(s.committed))
+	}
+	return f
 }
 
 // report is what it says at the end of a turn.
 func (s *site) report(turn *aTurn, base files) protocol.ProjectReport {
-	r := protocol.ProjectReport{Files: s.named(), Change: &protocol.ProjectChange{Repository: hostedRepo, Branch: "main", Base: turn.head,
+	r := protocol.ProjectReport{Files: s.named(turn.cmd.ObserveSince), Change: &protocol.ProjectChange{Repository: hostedRepo, Branch: "main", Base: turn.head,
 		Before: turn.before.tree(), After: turn.after.tree(), DirtyStart: len(turn.before.differs(base)) > 0}}
 	if turn.head != s.head {
 		r.Change.Conflict = "执行期间分支或提交已变化，请先核对实际产出"
@@ -122,7 +131,7 @@ func (s *site) answer(msg protocol.WireMessage) any {
 	case protocol.MethodProjectProbe:
 		var q protocol.ProjectProbe
 		_ = json.Unmarshal(msg.Params, &q)
-		out := protocol.ProbeResult{ProjectReport: protocol.ProjectReport{Files: s.named()}}
+		out := protocol.ProbeResult{ProjectReport: protocol.ProjectReport{Files: s.named(q.Since)}}
 		if q.Kind == protocol.ProbeChanges {
 			now := s.now.tree()
 			out.Change = &protocol.ProjectChange{Repository: hostedRepo, Branch: "main", Base: s.head, Before: now, After: now}
@@ -161,7 +170,8 @@ func (s *site) job(q protocol.ProjectJob) protocol.ProjectResult {
 		s.jobs[key] = r
 		return r
 	}
-	if q.Change.Base != s.head || q.Change.After != s.now.tree() {
+	own, was := slices.Concat(q.Paths, q.Agreed), s.seen[q.Change.After]
+	if q.Change.Base != s.head || slices.ContainsFunc(own, func(name string) bool { return was[name] != s.now[name] }) {
 		return keep(protocol.ProjectResult{Status: "moved", Summary: "提交检查前发现工作区已变化，保留现有改动"})
 	}
 	commit := domain.ComputeHash(q.ID)[:40]
@@ -170,13 +180,27 @@ func (s *site) job(q protocol.ProjectJob) protocol.ProjectResult {
 	}
 	if q.Step == "integrate" {
 		s.commits++
-		s.head, s.committed = commit, maps.Clone(s.now)
+		s.head, s.took = commit, append(s.took, own...)
+		for _, name := range own {
+			if s.committed[name] = was[name]; was[name] == "" {
+				delete(s.committed, name)
+			}
+		}
+		s.at[commit] = maps.Clone(s.committed)
 		return keep(protocol.ProjectResult{Status: "passed", Summary: "已提交", Commit: commit, BinaryHash: strings.Repeat("b", 64)})
 	}
-	switch s.verdict {
-	case "":
+	var others []string
+	for _, name := range was.differs(s.committed) {
+		if !slices.Contains(own, name) {
+			others = append(others, name)
+		}
+	}
+	switch {
+	case s.verdict == "":
 		return protocol.ProjectResult{Status: "running"}
-	case "passed":
+	case s.verdict == "passed" && slices.Contains(others, s.needs):
+		return keep(protocol.ProjectResult{Status: "review", Summary: "只检查这件事改的文件没通过，和目录里另外这些没提交的文件一起就能通过", Ask: others})
+	case s.verdict == "passed":
 		return keep(protocol.ProjectResult{Status: "passed", Summary: "检查通过", Commit: commit, BinaryHash: strings.Repeat("b", 64)})
 	}
 	return keep(protocol.ProjectResult{Status: s.verdict, Summary: wentWrong})
@@ -208,8 +232,8 @@ func (s *site) edit(name, content string) {
 func (s *site) commitsItself() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.commit()
 	s.committed = maps.Clone(s.now)
+	s.at[s.commit()] = maps.Clone(s.now)
 }
 
 func (s *site) left() []string {

@@ -3,6 +3,7 @@ package store
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -18,6 +19,11 @@ func TestSeeingWhatLiesInACheckout(t *testing.T) {
 	own := func(files, agreed string) *Uncommitted {
 		return &Uncommitted{Node: "mac", Files: list(files), Agreed: list(agreed), Change: protocol.ProjectChange{Repository: "/r", Branch: "main", Base: "c0", Before: "t0", After: "t1"}}
 	}
+	asked := func(files, ask string) *Uncommitted {
+		u := own(files, "")
+		u.Hold, u.Why, u.Ask = HoldAsk, "为什么问", list(ask)
+		return u
+	}
 	type files = protocol.ProjectFiles
 	for _, tc := range []struct {
 		name  string
@@ -29,14 +35,24 @@ func TestSeeingWhatLiesInACheckout(t *testing.T) {
 	}{
 		{"第一次改", nil, files{Head: "c0", Made: list("a"), Left: list("a")}, true, "", "a//"},
 		{"只看了看，别处本来就有没提交的", nil, files{Head: "c0", Found: list("x"), Left: list("x")}, false, "", ""},
-		{"改之前别处已有没提交的", nil, files{Head: "c0", Found: list("x"), Made: list("a"), Left: list("a x")}, true, "", "a/x/"},
+		{"改之前别处已有没提交的", nil, files{Head: "c0", Found: list("x"), Made: list("a"), Left: list("a x")}, true, "", "a//"},
 		{"改的正是别人改过的", nil, files{Head: "c0", Found: list("a"), Made: list("a"), Left: list("a")}, true, "", "a/a/"},
 		{"只暂存了一部分", nil, files{Head: "c0", Made: list("a"), Left: list("a"), Staged: list("a")}, true, "", "a/a/"},
 		{"接着改自己改过的", own("a", ""), files{Head: "c0", Found: list("a"), Made: list("a b"), Left: list("a b")}, true, "", "a b//"},
 		{"只问一句", own("a", ""), files{Head: "c0", Found: list("a"), Left: list("a")}, false, "", "a//"},
-		{"问一句的时候别人改了别的", own("a", ""), files{Head: "c0", Found: list("a x"), Left: list("a x")}, false, "", "a/x/"},
+		{"问一句的时候别人改了别的", own("a", ""), files{Head: "c0", Found: list("a x"), Left: list("a x")}, false, "", "a//"},
+		{"别人的只暂存了一部分", nil, files{Head: "c0", Found: list("x"), Made: list("a"), Left: list("a x"), Staged: list("x")}, true, "", "a//"},
+		{"检查要用到的，问一句以后还要问", asked("a", "x"), files{Head: "c0", Found: list("a x"), Left: list("a x")}, false, "", "a/x/"},
+		{"检查要用到的少了一个，就先再检查", asked("a", "x y"), files{Head: "c0", Found: list("a x"), Left: list("a x")}, false, "", "a//"},
+		{"检查要用到的，又改过就先再检查", asked("a", "x"), files{Head: "c0", Found: list("a x"), Made: list("a"), Left: list("a x")}, true, "", "a//"},
+		{"还没回答就又改了，别人先改过的还是要问", asked("a", "a"), files{Head: "c0", Found: list("a"), Made: list("a"), Left: list("a")}, true, "", "a/a/"},
 		{"同意过的不再问", own("a", "x"), files{Head: "c0", Found: list("a x"), Made: list("a"), Left: list("a x")}, true, "", "a//x"},
-		{"同意过的已经不在，新来的要问", own("a", "x"), files{Head: "c0", Found: list("a y"), Made: list("a"), Left: list("a y")}, true, "", "a/y/"},
+		{"同意过的已经不在，新来的不算在内", own("a", "x"), files{Head: "c0", Found: list("a y"), Made: list("a"), Left: list("a y")}, true, "", "a//"},
+		{"同意过的他自己提交了，又写了新的", own("a", "x"), files{Head: "c1", Found: list("a x"), Left: list("a x"), Taken: list("x")}, false, "", "a//"},
+		{"他提交了，又接着写同一个文件", own("a b", ""), files{Head: "c1", Left: list("a b"), Taken: list("a")}, false, "", "a b/a/"},
+		{"他提交了又写，这一轮再改", own("a", ""), files{Head: "c1", Found: list("a"), Made: list("a"), Left: list("a"), Taken: list("a")}, true, "", "a/a/"},
+		{"他提交了，这一轮从干净的改起", own("a", ""), files{Head: "c1", Made: list("a"), Left: list("a"), Taken: list("a")}, true, "", "a//"},
+		{"Alex 提交的时候这一轮又改了", own("a", ""), files{Head: "checked", Found: list("a"), Made: list("a"), Left: list("a"), Taken: list("a")}, true, "", "a//"},
 		{"改回原样", own("a", ""), files{Head: "c0", Found: list("a"), Made: list("a")}, true, "restored", ""},
 		{"改回原样，别人的还在", own("a", ""), files{Head: "c0", Found: list("a x"), Made: list("a"), Left: list("x")}, true, "restored", ""},
 		{"有人提交了", own("a", ""), files{Head: "c1"}, false, "committed", ""},
@@ -50,6 +66,9 @@ func TestSeeingWhatLiesInACheckout(t *testing.T) {
 			got := ""
 			if u := c.Uncommitted; u != nil {
 				got = strings.Join([]string{strings.Join(u.Files, " "), strings.Join(u.Ask, " "), strings.Join(u.Agreed, " ")}, "/")
+				if (u.Why != "") != (tc.was != nil && tc.was.Why != "" && slices.Equal(u.Ask, tc.was.Ask)) {
+					t.Errorf("asks for %q with %q", u.Ask, u.Why)
+				}
 				if u.Change.Before != "t0" || u.Change.After != "t2" || u.Change.Base != tc.found.Head || u.Change.DirtyStart || u.Node != "mac" {
 					t.Errorf("%+v", u.Change)
 				}

@@ -201,7 +201,11 @@ func (d *Daemon) runCheck(ctx context.Context, q protocol.ProjectJob) protocol.P
 	if err := unmoved(ctx, q); err != nil {
 		return protocol.ProjectResult{Status: "moved", Summary: err.Error()}
 	}
-	if r := needsWord(ctx, q); r != nil {
+	tree, err := jobTree(ctx, q)
+	if err != nil {
+		return reviewJob(say.T("无法固定候选提交"))
+	}
+	if r := needsWord(ctx, q, tree); r != nil {
 		return *r
 	}
 	dir := d.jobDir(q.ID)
@@ -214,31 +218,58 @@ func (d *Daemon) runCheck(ctx context.Context, q protocol.ProjectJob) protocol.P
 	}
 	// A detached candidate is tested before the target branch is touched.
 	// Only the exact tested tree can subsequently advance the branch.
-	name := "Alex"
-	msg := "Apply verified project changes (" + q.ID + ")"
-	child := exec.CommandContext(ctx, "git", SafeGitArgs("-C", c.Repository, "commit-tree", c.After, "-p", c.Base, "-m", msg)...)
-	child.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "GIT_AUTHOR_NAME=" + name, "GIT_AUTHOR_EMAIL=alex@local", "GIT_COMMITTER_NAME=" + name, "GIT_COMMITTER_EMAIL=alex@local"}
-	b, err := child.Output()
+	commit, err := commitTree(ctx, q, tree, home)
 	if err != nil {
 		return reviewJob(say.T("无法固定候选提交"))
 	}
-	commit := strings.TrimSpace(string(b))
 	if !gitID.MatchString(commit) {
 		return reviewJob(say.T("候选提交格式异常"))
 	}
 	if _, err = gitRun(ctx, c.Repository, "update-ref", "refs/alex/candidates/"+q.ID, commit); err != nil {
 		return reviewJob(say.T("无法保留候选快照"))
 	}
+	r := d.tryOut(ctx, q, commit, dir, "")
+	if r.Status != "failed" {
+		return r
+	}
+	// It may only fail because it needs what somebody else left uncommitted, and
+	// no repair helps with that. Trying it with those files tells.
+	others, err := leftOut(ctx, q)
+	if err != nil || len(others) == 0 {
+		return r
+	}
+	if tree, err = candidate(ctx, c, append(own(q), others...)); err != nil {
+		return r
+	}
+	if commit, err = commitTree(ctx, q, tree, home); err != nil || d.tryOut(ctx, q, commit, dir, "-with-others").Status != "passed" {
+		return r
+	}
+	r = reviewJob(say.T("只检查这件事改的文件没通过，和目录里另外这些没提交的文件一起就能通过"))
+	r.Ask = others
+	return r
+}
+
+func commitTree(ctx context.Context, q protocol.ProjectJob, tree, home string) (string, error) {
+	name := "Alex"
+	msg := "Apply verified project changes (" + q.ID + ")"
+	child := exec.CommandContext(ctx, "git", SafeGitArgs("-C", q.Change.Repository, "commit-tree", tree, "-p", q.Change.Base, "-m", msg)...)
+	child.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "GIT_AUTHOR_NAME=" + name, "GIT_AUTHOR_EMAIL=alex@local", "GIT_COMMITTER_NAME=" + name, "GIT_COMMITTER_EMAIL=alex@local"}
+	b, err := child.Output()
+	return strings.TrimSpace(string(b)), err
+}
+
+// tryOut runs the check on a commit in a checkout of its own.
+func (d *Daemon) tryOut(ctx context.Context, q protocol.ProjectJob, commit, dir, kind string) protocol.ProjectResult {
 	// Both checks need Go. Missing tools require a node fix, not a new
 	// model turn. Keep the candidate so the owner can recheck it in place.
 	if _, err := exec.LookPath("go"); err != nil {
 		return reviewJob(say.T("设备找不到 go，请检查 Go 安装及 PATH，恢复后在原对话发送「重新检查」。"))
 	}
-	checkout := filepath.Join(dir, "repo")
-	if _, err = gitRun(ctx, dir, "clone", "--quiet", "--local", "--no-hardlinks", "--no-checkout", "--", c.Repository, checkout); err != nil {
+	checkout := filepath.Join(dir, "repo"+kind)
+	if _, err := gitRun(ctx, dir, "clone", "--quiet", "--local", "--no-hardlinks", "--no-checkout", "--", q.Change.Repository, checkout); err != nil {
 		return reviewJob(say.T("无法建立独立仓库"))
 	}
-	if _, err = gitRun(ctx, checkout, "checkout", "--quiet", "--detach", commit); err != nil {
+	if _, err := gitRun(ctx, checkout, "checkout", "--quiet", "--detach", commit); err != nil {
 		return reviewJob(say.T("无法检出待测提交"))
 	}
 	if q.Check == "go-test" && d.grant.AcceptanceTests != "" {
@@ -246,7 +277,7 @@ func (d *Daemon) runCheck(ctx context.Context, q protocol.ProjectJob) protocol.P
 			return reviewJob(say.T("独立验收样本不可用，%s", err))
 		}
 	}
-	logPath := filepath.Join(dir, "check.log")
+	logPath := filepath.Join(dir, "check"+kind+".log")
 	f, err := os.OpenFile(logPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		return reviewJob(say.T("无法记录检查输出"))
@@ -263,7 +294,7 @@ func (d *Daemon) runCheck(ctx context.Context, q protocol.ProjectJob) protocol.P
 	}
 	adapter.StopWithTree(ctx, cmd)
 	cmd.Dir = checkout
-	cmd.Env = d.checkEnv(home)
+	cmd.Env = d.checkEnv(filepath.Join(dir, "home"))
 	cmd.Stdout = f
 	cmd.Stderr = f
 	err = cmd.Run()

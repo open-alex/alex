@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/open-alex/alex/internal/domain"
@@ -23,6 +24,10 @@ func reached(ctx context.Context, h *Hub, c store.MissionControl) string {
 		text = say.T("演练站已更新到这个版本，没有推送")
 	default:
 		text = say.T("检查通过，已提交到 %s 的 %s，没有推送", nameOfDevice(ctx, h, c.Node), cmp.Or(c.Job.Change.Branch, say.T("目标分支")))
+	}
+	if files := slices.Concat(c.Job.Paths, c.Job.Agreed); len(files) > 0 { // somebody else may have had a hand in one of them
+		slices.Sort(files)
+		text += say.T("（%s）", store.Names(slices.Compact(files)))
 	}
 	if c.Loose {
 		text += say.T("。之后有一轮没做完，它改过的文件没有检查")
