@@ -2,6 +2,7 @@ package hub
 
 import (
 	"bytes"
+	"cmp"
 	"compress/gzip"
 	"context"
 	"encoding/base64"
@@ -35,6 +36,7 @@ type feishuTown struct {
 	waiting map[string]bool
 	refused map[string]bool
 	open    map[string]*websocket.Conn
+	again   string // what he chooses instead of a new application
 }
 
 func newFeishuTown(t *testing.T, mock *mockFeishuOpenAPI) *feishuTown {
@@ -60,6 +62,7 @@ func newFeishuTown(t *testing.T, mock *mockFeishuOpenAPI) *feishuTown {
 				_, _ = w.Write([]byte(`{"error":"authorization_pending"}`))
 				return
 			}
+			code = cmp.Or(town.again, code)
 			_ = json.NewEncoder(w).Encode(map[string]any{"client_id": "cli_" + code, "client_secret": "never-shown-" + code, "user_info": map[string]any{"open_id": "ou_me_" + code, "tenant_brand": "feishu"}})
 		case ws.GenEndpointUri:
 			var in ws.BootstrapRequest
@@ -481,6 +484,38 @@ func TestScanOfOneProfileIsNotTheBotOfAnother(t *testing.T) {
 		if s.Name != feishuAppSecretVaultKey {
 			t.Fatalf("kept the key of a bot nobody has: %s", s.Name)
 		}
+	}
+}
+
+// Feishu lets him choose an application he already has when he scans.
+func TestABotBelongsToOneAlone(t *testing.T) {
+	p := newProfilePage(t, nil)
+	first, second := p.create("支付答疑"), p.create("退款答疑")
+	refused := func(id, dev, why string) {
+		t.Helper()
+		var start FeishuRegistrationStartView
+		p.do("POST", "/"+id+"/bot", nil, &start)
+		p.town.mu.Lock()
+		p.town.waiting[fmt.Sprint("dev", p.town.scans)] = false
+		p.town.again = dev
+		p.town.mu.Unlock()
+		if w := p.call("GET", "/"+id+"/bot/"+start.SessionID, nil); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), why) {
+			t.Fatalf("%d %s", w.Code, w.Body)
+		}
+	}
+	cfg := p.h.GetFeishuConfig(t.Context())
+	refused(first, strings.TrimPrefix(cfg.AppID, "cli_"), "渠道")
+	p.town.again = ""
+	p.scan(first)
+	p.waits("支付答疑", botConnected)
+	refused(second, "dev2", "另一份 profile")
+	if b := p.list()["退款答疑"].Bot; b != nil {
+		t.Fatalf("%+v", b)
+	}
+	p.waits("支付答疑", botConnected)
+	kept, err := p.h.vault.ListSecrets(t.Context())
+	if err != nil || len(kept) != 2 {
+		t.Fatalf("keys left over: %+v %v", kept, err)
 	}
 }
 
