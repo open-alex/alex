@@ -38,24 +38,31 @@ func TestBudgetStopsOnlyAtTheDailyLimit(t *testing.T) {
 		}
 	}
 
+	silent := func() BudgetStatus {
+		t.Helper()
+		if err := h.noteTurnEnded(ctx, "ses", true); err != nil {
+			t.Fatal(err)
+		}
+		return h.GetBudgetStatus(ctx)
+	}
 	for range 5 {
-		if st, just := h.RecordTurnUsageAccounting(ctx, false, 0); just || st.Paused {
+		if st := silent(); st.Paused {
 			t.Fatalf("stopped for want of usage numbers: %+v", st)
 		}
 	}
 	if _, err := h.UpdateBudgetConfig(ctx, BudgetConfig{DailyCostLimitUSD: 1, MaxConsecutiveUsageUnknown: 3}); err != nil {
 		t.Fatal(err)
 	}
-	if st, just := h.RecordTurnUsageAccounting(ctx, false, 0); just || st.Paused || st.ConsecutiveUsageUnknown != 6 || st.TodayUsageUnknownCount != 6 {
+	if st := silent(); st.Paused || st.ConsecutiveUsageUnknown != 6 || st.TodayUsageUnknownCount != 6 {
 		t.Fatalf("%+v", st)
 	}
-	if st, _ := h.RecordTurnUsageAccounting(ctx, true, 0.25); st.Paused || st.ConsecutiveUsageUnknown != 0 || st.DailySpendUSD != 0.25 {
+	if st := spend(t, h, 0.25); st.Paused || st.ConsecutiveUsageUnknown != 0 || st.DailySpendUSD != 0.25 {
 		t.Fatalf("%+v", st)
 	}
 
-	st, just := h.RecordTurnUsageAccounting(ctx, true, 0.80)
-	if !just || !st.Paused || st.PauseReason != "今天已经花了 $1.05，每天的上限是 $1.00" || announced() != 1 {
-		t.Fatalf("%+v just=%v", st, just)
+	st := spend(t, h, 0.80)
+	if !st.Paused || st.PauseReason != "今天已经花了 $1.05，每天的上限是 $1.00" || announced() != 1 {
+		t.Fatalf("%+v", st)
 	}
 	say.Use("en")
 	if got := h.GetBudgetStatus(ctx).PauseReason; got != "$1.05 spent today, and the daily limit is $1.00" {
@@ -72,10 +79,10 @@ func TestBudgetStopsOnlyAtTheDailyLimit(t *testing.T) {
 	if st, err := h.ResumeBudget(ctx); err != nil || st.Paused {
 		t.Fatalf("%+v %v", st, err)
 	}
-	if st, just := h.RecordTurnUsageAccounting(ctx, true, 0.75); just || st.Paused || st.DailySpendUSD != 1.8 {
+	if st := spend(t, h, 0.75); st.Paused || st.DailySpendUSD != 1.8 || announced() != 0 {
 		t.Fatalf("stopped again at once: %+v", st)
 	}
-	if st, just := h.RecordTurnUsageAccounting(ctx, true, 0.5); !just || !st.Paused {
+	if st := spend(t, h, 0.5); !st.Paused || announced() != 1 {
 		t.Fatalf("went on without end: %+v", st)
 	}
 
@@ -83,12 +90,53 @@ func TestBudgetStopsOnlyAtTheDailyLimit(t *testing.T) {
 	if st, err := h.UpdateBudgetConfig(ctx, BudgetConfig{DailyCostLimitUSD: 9, MaxConsecutiveUsageUnknown: 3}); err != nil || st.Paused {
 		t.Fatalf("%+v %v", st, err)
 	}
-	if st, just := h.RecordTurnUsageAccounting(ctx, true, 20); !just || !st.Paused {
+	if st := spend(t, h, 20); !st.Paused || announced() != 1 {
 		t.Fatalf("%+v", st)
 	}
 	now = now.Add(24 * time.Hour)
 	if st := h.GetBudgetStatus(ctx); st.Paused || st.DailySpendUSD != 0 || st.ResumedAtUSD != 0 {
 		t.Fatalf("a new day starts at nothing: %+v", st)
+	}
+}
+
+// The day may have been resumed at more than its records now say: an older
+// program counted some turns twice.
+func TestResumingAtMoreThanWasSpentStillHoldsTheLimit(t *testing.T) {
+	h := newTestHub(t)
+	ctx := t.Context()
+	if _, err := h.UpdateBudgetConfig(ctx, BudgetConfig{DailyCostLimitUSD: 3, MaxConsecutiveUsageUnknown: 3}); err != nil {
+		t.Fatal(err)
+	}
+	old, _ := json.Marshal(BudgetState{DailyDate: h.todayDateStr(), ResumedAtUSD: 6})
+	if err := h.Store().SetSystemState(ctx, budgetStateKey, string(old)); err != nil {
+		t.Fatal(err)
+	}
+	if st := spend(t, h, 2); st.Paused {
+		t.Fatalf("resumed, and stopped before another full limit: %+v", st)
+	}
+	if st := spend(t, h, 3); !st.Paused {
+		t.Fatalf("another full limit is spent: %+v", st)
+	}
+}
+
+// A clock that ran ahead for a while leaves reports of days to come.
+func TestADayDoesNotCountWhatIsDatedAfterIt(t *testing.T) {
+	h := newTestHub(t)
+	ctx := t.Context()
+	now := time.Date(2026, 12, 19, 10, 0, 0, 0, time.Local)
+	h.SetClock(func() time.Time { return now.AddDate(0, 1, 0) })
+	if _, err := h.UpdateBudgetConfig(ctx, BudgetConfig{DailyCostLimitUSD: 1, MaxConsecutiveUsageUnknown: 3}); err != nil {
+		t.Fatal(err)
+	}
+	if st := spend(t, h, 1.5); !st.Paused {
+		t.Fatalf("%+v", st)
+	}
+	for range 3 {
+		h.SetClock(func() time.Time { return now })
+		if st := h.GetBudgetStatus(ctx); st.Paused || st.DailySpendUSD != 0 {
+			t.Fatalf("%s counts a report of next month: %+v", now.Format("01-02"), st)
+		}
+		now = now.AddDate(0, 0, 1)
 	}
 }
 

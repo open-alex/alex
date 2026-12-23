@@ -16,16 +16,21 @@ function tried(said, state) {
 /**
  * 一个判断服务的替身，讲 Jev 的协议。hears 是 {一句话: [动作, 对话标题, 把握]}，没写到的话都算一件新事。
  * places 是 {一句话: 它说的设备或项目叫什么}，在选项说明里找得到这个名字才算听懂，没写到的话都没有指定。
+ * lasting 是一组记忆的正文，问到它们是不是长期偏好时答是，别的都答不是。
  * 它一直收着每次收到的材料，用例能查有没有问过、问的时候带了什么。
  */
-export async function decider(hears = {}, trialAnswer = tried, places = {}) {
+export async function decider(hears = {}, trialAnswer = tried, places = {}, lasting = []) {
   const asked = [], placed = [];
   const server = http.createServer(async (req, res) => {
     let raw = "";
     for await (const chunk of req) raw += chunk;
     const { state, questions } = JSON.parse(raw);
-    const said = JSON.parse(state).new_message;
+    const { new_message: said, content: note } = JSON.parse(state);
     res.setHeader("Content-Type", "application/json");
+    if (note !== undefined) {
+      const choice = lasting.includes(note) ? "yes" : "no";
+      return res.end(JSON.stringify({ answers: { act: { choice, confidence: 0.95 } }, usage: { input_tokens: 120, output_tokens: 1 } }));
+    }
     if (!questions.act) {
       placed.push({ said, questions });
       const place = ({ criteria }) => {

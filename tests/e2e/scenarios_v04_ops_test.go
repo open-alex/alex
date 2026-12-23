@@ -135,7 +135,9 @@ INSERT INTO nodes(id, name, auth_token_hash, last_seen_at, created_at) VALUES ('
 			t.Fatalf("PATCH /api/v1/budget failed: %d %s", patchRec.Code, patchRec.Body.String())
 		}
 
-		sb.Hub.RecordTurnUsageAccounting(sb.Ctx, true, 2.5)
+		if err := sb.Store.RecordUsage(sb.Ctx, domain.UsageEvent{Harness: domain.HarnessPi, CostUSD: 2.5}); err != nil {
+			t.Fatal(err)
+		}
 
 		getReq := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:9740/api/v1/budget", nil)
 		getRec := httptest.NewRecorder()

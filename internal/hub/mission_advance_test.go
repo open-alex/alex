@@ -42,7 +42,7 @@ func TestAdvanceControl(t *testing.T) {
 	if _, err := h.UpdateBudgetConfig(ctx, BudgetConfig{DailyCostLimitUSD: 1}); err != nil {
 		t.Fatal(err)
 	}
-	h.RecordTurnUsageAccounting(ctx, true, 1)
+	spend(t, h, 1)
 	if r := call("advance", body, true); r.Code != 409 || !strings.Contains(r.Body.String(), "每天的上限是 $1.00") {
 		t.Fatal("budget", r.Body)
 	}

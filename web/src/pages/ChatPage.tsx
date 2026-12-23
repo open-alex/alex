@@ -1423,14 +1423,14 @@ export function ChatPage() {
                     className="inline-flex items-center gap-1 whitespace-nowrap rounded px-1 py-0.5 font-mono text-[11px] tabular-nums text-[var(--ink-3)] transition-colors hover:bg-[var(--fill)] hover:text-[var(--ink-2)]"
                   >
                     <span>{formatTokens(sessionUsage.total_tokens)} tok</span>
+                    <span className="opacity-50">·</span>
+                    <span>{t`缓存 ${Math.round(sessionUsage.cache_hit_rate * 100)}%`}</span>
                     {sessionUsage.cost_usd > 0 && (
                       <>
                         <span className="opacity-50">·</span>
                         <span>{t`估 $${sessionUsage.cost_usd.toFixed(2)}`}</span>
                       </>
                     )}
-                    <span className="opacity-50">·</span>
-                    <span>{t`缓存 ${Math.round(sessionUsage.cache_hit_rate * 100)}%`}</span>
                   </button>
                 )}
                 {sess && !isDetached && (

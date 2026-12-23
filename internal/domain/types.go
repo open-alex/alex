@@ -609,6 +609,8 @@ type OutboxEntry struct {
 	UpdatedAt      time.Time
 }
 
+// UsageEvent is one report of an executor, in its own way of counting. What a turn
+// added to its conversation is store.TurnUsage.
 type UsageEvent struct {
 	ID                string
 	SessionID         SessionID
@@ -623,6 +625,8 @@ type UsageEvent struct {
 	OutputTokens      int64
 	CostUSD           float64
 	PrefixReused      bool
+	ContextTokens     int64 // all that went into the last request, 0 if not known
+	ContextWindow     int64 // the most it can take, 0 if not known
 	CreatedAt         time.Time
 }
 

@@ -114,7 +114,7 @@ for (const width of [390, 1440]) {
     await notify.scrollIntoViewIfNeeded();
     await capture(page, "switch-off");
     await fits(page);
-    await page.getByLabel("上下文拉取窗口").fill("12");
+    await page.getByLabel("群里 @ 它时带上最近几条消息").fill("12");
     await page.getByRole("button", { name: "保存设置" }).click();
     await expect.poll(async () => (await saved()).context_window).toBe(12);
     expect((await saved()).private_notices).toBe(false);

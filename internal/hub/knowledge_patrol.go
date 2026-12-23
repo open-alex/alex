@@ -7,7 +7,6 @@ import (
 	"errors"
 
 	"net/http"
-	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -187,9 +186,10 @@ func (h *Hub) inspectKnowledge(ctx context.Context, agent domain.AgentID, idx *s
 	}
 	// Suggestions contain record IDs only. Re-reading the active entry in the
 	// owner view prevents old summaries from exposing a forgotten preference.
+	// One the owner accepted or put off stays on the list, whoever put it there.
 	state.Suggestions = nil
 	for _, d := range entries {
-		if candidate(d) && !conflict[strings.ToLower(strings.TrimSpace(d.Title))] {
+		if r := state.Reviews[d.ID]; r.Revision == versions[d.ID] && (r.Action == "accept" || r.Action == "later") {
 			state.Suggestions = append(state.Suggestions, d.ID)
 		}
 	}
@@ -198,7 +198,7 @@ func (h *Hub) inspectKnowledge(ctx context.Context, agent domain.AgentID, idx *s
 		return err
 	}
 	for id, review := range state.Reviews {
-		if versions[id] != review.Revision || !slices.Contains(state.Suggestions, id) {
+		if versions[id] != review.Revision {
 			delete(state.Reviews, id)
 			state.ReviewVersion++
 			if review.Action == "accept" {
@@ -241,7 +241,7 @@ func (h *Hub) patrolKnowledge(ctx context.Context, manual bool) (knowledgePatrol
 		return s.knowledgePatrol, nil
 	}
 	if err = h.inspectKnowledge(ctx, ag.ID, idx, &s); err != nil {
-		s.LastError = say.T("巡检未完成，保留上次结果，请检查索引与知识原文后重试。")
+		s.LastError = say.T("检查没有完成，上次的结果还在。请稍后再试。")
 		_ = h.savePatrol(ctx, ag.ID, s)
 		return s.knowledgePatrol, err
 	}
@@ -258,7 +258,7 @@ func (h *Hub) knowledgePatrolHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodPost {
 		result, e := h.patrolKnowledge(ctx, true)
 		if e != nil {
-			http.Error(w, say.T("巡检未完成，请检查索引与原文后重试"), http.StatusServiceUnavailable)
+			http.Error(w, say.T("检查没有完成，请稍后再试"), http.StatusServiceUnavailable)
 			return
 		}
 		result.Classifier = onThisMachine(ctx, h)

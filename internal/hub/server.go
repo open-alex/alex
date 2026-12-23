@@ -129,10 +129,7 @@ func New(st *store.Store, vault *store.Vault, cfg Config) *Hub {
 		recoveries:          map[string]store.Delivery{},
 		missionDispatching:  make(map[domain.MissionID]string),
 		previews:            newPreviewStore(),
-		budget: &budgetManager{
-			turnSawUsage: make(map[string]bool),
-			turnCostUSD:  make(map[string]float64),
-		},
+		budget:              &budgetManager{reported: map[domain.SessionID]bool{}},
 	}
 	h.gateway.recordTool = h.recordGatewayTool
 	h.feishuLive = newFeishuLiveManager(h)
@@ -1411,7 +1408,7 @@ func (h *Hub) Handler() http.Handler {
 			}
 		}
 		pendingAprs, _ := h.store.ListApprovals(r.Context(), "pending")
-		tel, _ := h.store.GetTelemetrySummary(r.Context())
+		reuse, _ := h.store.GetPrefixReuse(r.Context())
 		detectedURLs, isLoopback := DetectListenURLs(h.listenAddrs())
 		hn, _ := os.Hostname()
 		writeJSON(w, http.StatusOK, map[string]any{
@@ -1421,7 +1418,7 @@ func (h *Hub) Handler() http.Handler {
 			"nodes_online":       online,
 			"nodes_total":        len(nodes),
 			"pending_approvals":  len(pendingAprs),
-			"telemetry":          tel,
+			"telemetry":          reuse,
 			"runtime_config":     h.GetRuntimeConfig(r.Context()),
 			"public_hub_url":     h.getPublicHubURL(),
 			"listen_addr":        h.cfg.ListenAddr,
@@ -2223,14 +2220,14 @@ func (h *Hub) securityMiddleware(next http.Handler) http.Handler {
 }
 
 func (h *Hub) isAllowedOrigin(orig, reqHost string) bool {
-	if strings.HasPrefix(orig, "http://127.0.0.1") || strings.HasPrefix(orig, "http://localhost") || strings.HasPrefix(orig, "https://localhost") {
-		return true
-	}
 	u, err := url.Parse(orig)
-	if err != nil || u.Host == "" {
+	if err != nil || u.Host == "" || u.User != nil || (u.Scheme != "http" && u.Scheme != "https") {
 		return false
 	}
 	origHost := u.Hostname()
+	if isLoopbackBindHost(origHost) {
+		return true
+	}
 	if pub := h.getPublicHubURL(); pub != "" {
 		if pu, pErr := url.Parse(pub); pErr == nil && pu.Host != "" {
 			if strings.EqualFold(u.Scheme, pu.Scheme) && strings.EqualFold(origHost, pu.Hostname()) {

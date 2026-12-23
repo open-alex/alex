@@ -116,9 +116,9 @@ func whyNoProfile(h *Hub, binding string) string {
 	case s.Revision == "new":
 		return "本人尚未设置个人档案，可以在「设置 → 个人档案」填写称呼。"
 	case binding == webOwner && !s.Web:
-		return "本人已关闭本人网页共用档案，可以在「设置 → 个人档案」开启。"
+		return "本人网页没有共用档案，可以在「设置 → 使用范围」打开。"
 	case binding != webOwner && binding != s.binding:
-		return "当前飞书私聊未绑定个人档案，本人可以在「设置 → 个人档案」确认绑定。"
+		return "当前飞书私聊未绑定个人档案，本人可以在「设置 → 使用范围」绑定。"
 	}
 	return "个人档案还是空的，可以在「设置 → 个人档案」填写称呼。"
 }

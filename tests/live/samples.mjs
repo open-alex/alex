@@ -1,7 +1,7 @@
 // 六个取样问题，直接问命令行，不经过 Alex。每一问返回 { ok, detail, lines }，lines 是脱敏前的原始报文。
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { PLAN, PORT } from "./cases.mjs";
@@ -12,7 +12,9 @@ const GONE = /no (conversation|rollout|session|thread) found|(conversation|rollo
 // 报错也可能就是答案，但只认说到点子上的。额度、登录、超时和认不出来的都是没问成，写原文，不下结论。
 const fromError = (error, answer, told) => (answer.test(error) ? { ok: true, detail: told + error } : { ok: false, detail: "没问成：" + error });
 const parse = text => text.split("\n").flatMap(line => { try { return [JSON.parse(line)]; } catch { return []; } });
-const recorded = t => readdirSync(t.records).filter(name => name.startsWith(t.cli) && name.endsWith(".out")).flatMap(name => parse(readFileSync(join(t.records, name), "utf8")));
+// 文件名里是进程号，不分先后，按写完的时间排。
+const recorded = t => readdirSync(t.records).filter(name => name.startsWith(t.cli) && name.endsWith(".out"))
+  .map(name => join(t.records, name)).sort((a, b) => statSync(a).mtimeMs - statSync(b).mtimeMs).flatMap(file => parse(readFileSync(file, "utf8")));
 // 两家都接同一个工具服务，见 mcp.mjs。
 function server(t) {
   const live = { command: process.execPath, args: [join(import.meta.dirname, "mcp.mjs"), t.home + "/asked", String(t.hold)], timeout: 86400000 };
@@ -150,10 +152,32 @@ export async function missing(t) {
   return { ...(r.error ? fromError(r.error, GONE, "报错：") : { ok: true, detail: "没有报错，直接答了：" + r.text }), lines: r.lines };
 }
 
+// Alex 认定两家都报整段对话的累计：每次至少比上一次多出这一次自己的。Codex 接上旧对话时会把上一次原样再报一遍。
+// 换成了别的算法，internal/store/store_telemetry.go 就会算错，在这里先看出来。
+export function counting(lines) {
+  const seen = new Map(), add = (...n) => n.reduce((a, b) => a + (b ?? 0), 0);
+  let compared = 0;
+  for (const { session_id, usage: u, modelUsage, params } of lines) {
+    const { last, total } = params?.tokenUsage ?? {}, id = session_id ?? params?.threadId;
+    const now = params ? total && add(total.inputTokens, total.outputTokens)
+      : modelUsage && add(...Object.values(modelUsage).flatMap(m => [m.inputTokens, m.outputTokens, m.cacheReadInputTokens, m.cacheCreationInputTokens]));
+    if (!now) return "口径变了：没有整段对话的累计";
+    const own = params ? add(last?.inputTokens, last?.outputTokens) : add(u?.input_tokens, u?.output_tokens, u?.cache_read_input_tokens, u?.cache_creation_input_tokens);
+    const before = seen.get(id);
+    seen.set(id, now);
+    if (before === undefined || (params && now === before)) continue;
+    if (now < before + own) return `口径变了：上一次累计 ${before}，这一次自己 ${own}，累计却是 ${now}`;
+    compared++;
+  }
+  return compared ? `比过 ${compared} 次，都是整段对话的累计` : "每段对话只有一条，看不出是不是累计";
+}
+
 // 不另花轮数，从前面留下的报文里挑。
 export async function usage(t) {
   const lines = recorded(t).filter(m => (m.type === "result" && !m.is_error) || m.method === "thread/tokenUsage/updated");
   const last = lines.at(-1);
   const body = last?.usage ?? last?.params?.tokenUsage;
-  return { ok: !!body, detail: body ? `${lines.length} 条，最后一条：${JSON.stringify(body)}` : "没有看到用量报文", lines };
+  if (!body) return { ok: false, detail: "没有看到用量报文", lines };
+  const told = counting(lines);
+  return { ok: !told.startsWith("口径变了"), detail: `${told}。${lines.length} 条，最后一条：${JSON.stringify(body)}`, lines };
 }

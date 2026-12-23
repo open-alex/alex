@@ -105,10 +105,9 @@ func TestPreferenceModelBudget(t *testing.T) {
 	}
 	add("隐私")
 	add("通知")
-	add("回答风格")
 	b := run()
-	if b.Meter.Issue == "" || calls.Load() != 3 || len(b.Suggestions) != 3 {
-		t.Fatal("local work stopped", b)
+	if b.Meter.Issue == "" || b.Meter.Pending != 1 || calls.Load() != 3 || len(b.Suggestions) != 2 {
+		t.Fatal("asked on after a failure", b)
 	}
 	if run().Meter.Used != 2 || calls.Load() != 3 {
 		t.Fatal("retry after unknown outcome")

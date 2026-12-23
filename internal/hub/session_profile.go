@@ -172,7 +172,7 @@ func (c *ownerCall) updateProfile(ctx context.Context) (store.OwnerRequest, erro
 	}
 	receipt := say.T("已照你的原话记进个人档案：%s。修改或删除在%s。%s", strings.Join(kept, say.T("、")), page, left)
 	if c.turn.Entry != entryFeishu && !p.Web {
-		receipt += say.T("网页现在没有共用档案，要在对话里生效，请在同一页打开「在本人网页共用档案」。")
+		receipt += say.T("网页现在没有共用档案，要在对话里生效，请在[使用范围](/settings?section=scope)打开「在本人网页共用档案」。")
 	}
 	return store.OwnerRequest{Profile: &words, Receipt: receipt}, nil
 }

@@ -8,11 +8,13 @@ import {
   Package,
   Pencil,
   BookMarked,
+  Type,
 } from "lucide-react";
 import { useRef, useLayoutEffect } from "react";
 import "./library.css";
 import { ProfileSources } from "./ProfileSources";
 import { TransitionCard } from "./TransitionCard";
+import { AppearanceCard } from "./AppearanceCard";
 import { ExtensionCard } from "./ExtensionCard";
 import { ConnectorCard } from "./ConnectorCard";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -125,11 +127,18 @@ function PersonalForm({
   }, [dirty, edits]);
   const save = useMutation({
     mutationFn: api.saveSettings,
+    onMutate: () => ({ shared: saved.web_enabled }),
     onSuccess: (result) => {
       setDraft(null);
       qc.setQueryData(profileKey, result);
     },
   });
+  // 开关一直没碰过，填完称呼多半就是想用起来。
+  const firstName =
+    !saved.name && !!draft.name.trim() && !draft.web_enabled;
+  const unused = save.isSuccess && !dirty && !saved.web_enabled;
+  // 特意关掉的，不劝他再打开。
+  const closed = unused && save.context?.shared;
   function edit(changes: Partial<PersonalSettings>) {
     save.reset();
     setDraft((prev) => ({ ...(prev ?? saved), ...changes }));
@@ -241,7 +250,7 @@ function PersonalForm({
         </fieldset>
         <div
           className="save-profile"
-          hidden={!dirty && !save.isSuccess && !save.isError}
+          hidden={!dirty && save.isIdle}
         >
           {save.isError ? (
             <span className={errorClass} role="alert">
@@ -250,11 +259,27 @@ function PersonalForm({
           ) : (
             <span role="status" className={hint}>
               {dirty
-                ? t`有未保存的更改`
-                : save.isSuccess
-                  ? t`已保存，下轮生效`
-                  : t`会话更新自动保存，手动编辑后请保存设置`}
+                ? firstName
+                  ? t`有未保存的更改。启用后，总台和对话会用你的称呼、偏好和相关记忆。`
+                  : t`有未保存的更改`
+                : closed
+                  ? saved.feishu_bound
+                    ? t`已保存，共用已关闭，网页下轮起不再带上你的资料，飞书私聊照旧`
+                    : t`已保存，共用已关闭，下轮起不再带上你的资料`
+                  : save.isSuccess
+                    ? saved.web_enabled
+                      ? t`已保存，下轮生效`
+                      : saved.feishu_bound
+                        ? t`已保存，飞书私聊下轮生效，网页还没有用起来`
+                        : t`已保存，还没有用起来。打开后，总台和对话会用你的称呼、偏好和相关记忆。`
+                    : t`正在保存…`}
             </span>
+          )}
+          {/* 挨着说明放，不占「保存设置」的位置：连点两下保存不会顺带打开。 */}
+          {unused && !closed && (
+            <Button size="sm" variant="secondary" onClick={() => save.mutate({ ...draft, web_enabled: true })}>
+              {t`打开「在本人网页共用档案」`}
+            </Button>
           )}
           <div className="ml-auto flex items-center gap-2">
             {dirty && (
@@ -270,11 +295,19 @@ function PersonalForm({
             )}
             <Button
               size="sm"
-              variant="primary"
+              variant={firstName ? "secondary" : "primary"}
               disabled={!dirty || save.isPending}
               loading={save.isPending}
               onClick={() => save.mutate(draft)}
             >{t`保存设置`}</Button>
+            {firstName && (
+              <Button
+                size="sm"
+                variant="primary"
+                disabled={save.isPending}
+                onClick={() => save.mutate({ ...draft, web_enabled: true })}
+              >{t`保存并启用`}</Button>
+            )}
           </div>
         </div>
       </CardContent>
@@ -294,6 +327,7 @@ const links = [
 const sections = [
   ["profile", t`个人档案`, UserRound],
   ["scope", t`使用范围`, ShieldCheck],
+  ["appearance", t`外观`, Type],
   ["instructions", t`全局指令`, ScrollText],
   ["skills", t`技能`, Blocks],
   ["mcp", t`MCP 服务`, Plug],
@@ -383,6 +417,7 @@ export function SettingsPage() {
                 {current === "mcp" && <ConnectorCard />}
                 {current === "hooks" && <ExtensionCard />}
                 {current === "migration" && <TransitionCard />}
+                {current === "appearance" && <AppearanceCard />}
                 {current === "language" && <LanguageCard />}
                 {current === "more" && (
                   <Card>

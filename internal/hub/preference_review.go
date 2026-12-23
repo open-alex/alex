@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"slices"
 	"sort"
-	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -37,10 +36,6 @@ type reviewRequest struct {
 func personalMemory(d sag2.Entry) bool {
 	return d.Editable && !d.Shared && d.Kind == "memory" && d.Status == "active" && d.Source == "local-settings" && d.Visibility == domain.VisibilityPrivate
 }
-func candidate(d sag2.Entry) bool {
-	return personalMemory(d) &&
-		(strings.Contains(d.Title, "沟通偏好") || strings.Contains(d.Title, "回答风格") || strings.Contains(d.Title, "协作偏好"))
-}
 
 func (h *Hub) reviewPreference(w http.ResponseWriter, r *http.Request, id domain.AgentID, s patrolState) {
 	var q reviewRequest
@@ -51,8 +46,10 @@ func (h *Hub) reviewPreference(w http.ResponseWriter, r *http.Request, id domain
 		return
 	}
 	ctx := r.Context()
-	stale := func() { http.Error(w, say.T("候选已变化，请刷新页面并重新巡检"), http.StatusConflict) }
-	if q.Expected != s.ReviewVersion || q.Revision != s.Versions[q.ID] || !slices.Contains(s.Suggestions, q.ID) {
+	stale := func() { http.Error(w, say.T("这条记忆刚变过，请刷新后再试"), http.StatusConflict) }
+	// The owner may take any note of his. Every other decision answers a suggestion.
+	suggested := q.Revision == s.Versions[q.ID] && slices.Contains(s.Suggestions, q.ID)
+	if q.Expected != s.ReviewVersion || !suggested && q.Action != "accept" {
 		stale()
 		return
 	}
@@ -92,6 +89,13 @@ func (h *Hub) reviewPreference(w http.ResponseWriter, r *http.Request, id domain
 			return
 		}
 	}
+	if !suggested {
+		if s.Versions == nil {
+			s.Versions = map[string]string{}
+		}
+		s.Versions[q.ID] = d.Version
+		s.Suggestions = append(slices.DeleteFunc(s.Suggestions, func(id string) bool { return id == q.ID }), q.ID)
+	}
 	s.ReviewVersion++
 	if active != (q.Action == "accept") {
 		s.ProfileVersion = domain.NewID("pref")
@@ -106,10 +110,12 @@ func (h *Hub) reviewPreference(w http.ResponseWriter, r *http.Request, id domain
 	writeJSON(w, http.StatusOK, s.shown())
 }
 
+// approvedIDs are the notes the owner accepted. Whether one still says the same
+// is for ProfileSource to tell, not for the list of suggestions.
 func (s patrolState) approvedIDs() []string {
 	var ids []string
 	for id, v := range s.Reviews {
-		if v.Action == "accept" && v.Revision == s.Versions[id] && slices.Contains(s.Suggestions, id) {
+		if v.Action == "accept" {
 			ids = append(ids, id)
 		}
 	}

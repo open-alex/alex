@@ -4,10 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
+	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/say"
 )
 
@@ -25,31 +28,32 @@ type BudgetConfig struct {
 	MaxConsecutiveUsageUnknown int     `json:"max_consecutive_usage_unknown"`
 }
 
-// BudgetState is what has been counted, kept across restarts.
+// BudgetState is what the usage records do not say, kept across restarts.
 type BudgetState struct {
-	DailyDate     string  `json:"daily_date"`
-	DailySpendUSD float64 `json:"daily_spend_usd"`
+	DailyDate string `json:"daily_date"`
 	// What the day had cost when the owner let automatic work go on. It stops
 	// again once another full limit is spent, not after the very next turn.
 	ResumedAtUSD            float64 `json:"resumed_at_usd,omitempty"`
+	PauseTold               bool    `json:"pause_told,omitempty"`
 	ConsecutiveUsageUnknown int     `json:"consecutive_usage_unknown"`
 	TodayUsageUnknownCount  int     `json:"today_usage_unknown_count"`
 }
 
-// BudgetStatus is worked out from the two when it is read, so a new limit, a new
-// day and a change of language count at once.
+// BudgetStatus is worked out when it is read, so a new limit, a new day, a late
+// report and a change of language count at once.
 type BudgetStatus struct {
 	BudgetConfig
 	BudgetState
-	Paused      bool   `json:"paused"`
-	PauseReason string `json:"pause_reason,omitempty"`
+	DailySpendUSD float64 `json:"daily_spend_usd"`
+	Paused        bool    `json:"paused"`
+	PauseReason   string  `json:"pause_reason,omitempty"`
 }
 
-func budgetStatus(cfg BudgetConfig, st BudgetState) BudgetStatus {
-	out := BudgetStatus{BudgetConfig: cfg, BudgetState: st}
-	if limit := cfg.DailyCostLimitUSD; limit > 0 && st.DailySpendUSD-st.ResumedAtUSD >= limit {
+func budgetStatus(cfg BudgetConfig, st BudgetState, spent float64) BudgetStatus {
+	out := BudgetStatus{BudgetConfig: cfg, BudgetState: st, DailySpendUSD: spent}
+	if limit := cfg.DailyCostLimitUSD; limit > 0 && spent-st.ResumedAtUSD >= limit {
 		out.Paused = true
-		out.PauseReason = say.T("今天已经花了 %s，每天的上限是 %s", dollars(st.DailySpendUSD), dollars(limit))
+		out.PauseReason = say.T("今天已经花了 %s，每天的上限是 %s", dollars(spent), dollars(limit))
 	}
 	return out
 }
@@ -66,26 +70,26 @@ func errBudgetPaused(reason string) error {
 	return say.Errorf("自动任务先停着：%s", reason)
 }
 
+// budgetManager guards the saved state, and remembers which running turns have
+// reported any usage.
 type budgetManager struct {
-	mu           sync.Mutex
-	turnSawUsage map[string]bool
-	turnCostUSD  map[string]float64
-}
-
-func (h *Hub) ensureBudget() *budgetManager {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if h.budget == nil {
-		h.budget = &budgetManager{
-			turnSawUsage: make(map[string]bool),
-			turnCostUSD:  make(map[string]float64),
-		}
-	}
-	return h.budget
+	mu       sync.Mutex
+	reported map[domain.SessionID]bool
 }
 
 func (h *Hub) todayDateStr() string {
 	return h.now().Local().Format("2006-01-02")
+}
+
+// spentToday adds up what the usage records of the owner's day say.
+func (h *Hub) spentToday(ctx context.Context) float64 {
+	now := h.now().Local()
+	midnight := func(day int) time.Time { return time.Date(now.Year(), now.Month(), day, 0, 0, 0, 0, now.Location()) }
+	usd, err := h.store.SpentBetween(ctx, midnight(now.Day()), midnight(now.Day()+1))
+	if err != nil {
+		log.Printf("alex hub: what today cost: %v", err)
+	}
+	return usd
 }
 
 // GetBudgetConfig returns the saved limits, or the defaults.
@@ -117,11 +121,20 @@ func (h *Hub) UpdateBudgetConfig(ctx context.Context, cfg BudgetConfig) (BudgetS
 	if err != nil {
 		return BudgetStatus{}, err
 	}
+	was, limit := h.GetBudgetConfig(ctx).DailyCostLimitUSD, cfg.DailyCostLimitUSD
 	if err := h.store.SetSystemState(ctx, budgetConfigKey, string(b)); err != nil {
 		return BudgetStatus{}, err
 	}
+	out, err := h.changeBudget(ctx, func(st *BudgetState, spent float64) {
+		// A new limit is about the whole day. One that was raised, and not by
+		// enough, must not stop what the owner has let go on.
+		if limit != was && (limit < was || spent < limit) {
+			st.ResumedAtUSD = 0
+		}
+		st.PauseTold = budgetStatus(cfg, *st, spent).Paused
+	})
 	h.bus.Publish("budget.updated", cfg)
-	return h.GetBudgetStatus(ctx), nil
+	return out, err
 }
 
 func (h *Hub) loadBudgetStateLocked(ctx context.Context) BudgetState {
@@ -136,21 +149,36 @@ func (h *Hub) loadBudgetStateLocked(ctx context.Context) BudgetState {
 	return st
 }
 
-func (h *Hub) saveBudgetStateLocked(ctx context.Context, st BudgetState) error {
-	b, err := json.Marshal(st)
-	if err != nil {
-		return err
+// changeBudget saves what change makes of the state.
+func (h *Hub) changeBudget(ctx context.Context, change func(st *BudgetState, spent float64)) (BudgetStatus, error) {
+	h.budget.mu.Lock()
+	defer h.budget.mu.Unlock()
+	st, spent := h.loadBudgetStateLocked(ctx), h.spentToday(ctx)
+	before := st
+	if spent > 0 {
+		// The records may say less than when the day was resumed: an older program
+		// counted some turns twice.
+		st.ResumedAtUSD = min(st.ResumedAtUSD, spent)
 	}
-	return h.store.SetSystemState(ctx, budgetStateKey, string(b))
+	change(&st, spent)
+	if st != before {
+		b, err := json.Marshal(st)
+		if err != nil {
+			return BudgetStatus{}, err
+		}
+		if err := h.store.SetSystemState(ctx, budgetStateKey, string(b)); err != nil {
+			return BudgetStatus{}, err
+		}
+	}
+	return budgetStatus(h.GetBudgetConfig(ctx), st, spent), nil
 }
 
 // GetBudgetStatus returns the limits, what was counted, and whether automatic work is stopped.
 func (h *Hub) GetBudgetStatus(ctx context.Context) BudgetStatus {
-	bm := h.ensureBudget()
-	bm.mu.Lock()
+	h.budget.mu.Lock()
 	st := h.loadBudgetStateLocked(ctx)
-	bm.mu.Unlock()
-	return budgetStatus(h.GetBudgetConfig(ctx), st)
+	h.budget.mu.Unlock()
+	return budgetStatus(h.GetBudgetConfig(ctx), st, h.spentToday(ctx))
 }
 
 // IsBudgetPaused reports whether scheduled tasks and missions have to wait.
@@ -161,69 +189,44 @@ func (h *Hub) IsBudgetPaused(ctx context.Context) (bool, string) {
 
 // ResumeBudget lets automatic work go on for another full limit today.
 func (h *Hub) ResumeBudget(ctx context.Context) (BudgetStatus, error) {
-	bm := h.ensureBudget()
-	bm.mu.Lock()
-	st := h.loadBudgetStateLocked(ctx)
-	st.ResumedAtUSD = st.DailySpendUSD
-	err := h.saveBudgetStateLocked(ctx, st)
-	bm.mu.Unlock()
-	if err != nil {
-		return BudgetStatus{}, err
+	out, err := h.changeBudget(ctx, func(st *BudgetState, spent float64) { st.ResumedAtUSD, st.PauseTold = spent, false })
+	if err == nil {
+		h.bus.Publish("budget.resumed", out)
 	}
-	h.bus.Publish("budget.resumed", st)
-	return h.GetBudgetStatus(ctx), nil
+	return out, err
 }
 
-// noteTurnUsage records usage reported during an active session turn.
-func (h *Hub) noteTurnUsage(sessionID string, costUSD float64) {
-	bm := h.ensureBudget()
-	bm.mu.Lock()
-	bm.turnSawUsage[sessionID] = true
-	if costUSD > 0 {
-		bm.turnCostUSD[sessionID] = costUSD
-	}
-	bm.mu.Unlock()
-}
-
-func (h *Hub) consumeTurnUsage(sessionID string) (sawUsage bool, costUSD float64) {
-	bm := h.ensureBudget()
-	bm.mu.Lock()
-	sawUsage = bm.turnSawUsage[sessionID]
-	costUSD = bm.turnCostUSD[sessionID]
-	delete(bm.turnSawUsage, sessionID)
-	delete(bm.turnCostUSD, sessionID)
-	bm.mu.Unlock()
-	return sawUsage, costUSD
-}
-
-// RecordTurnUsageAccounting counts a finished turn. It reports true, publishes
-// budget.paused and leaves an alert when this turn reached the daily limit.
-func (h *Hub) RecordTurnUsageAccounting(ctx context.Context, usageKnown bool, costUSD float64) (BudgetStatus, bool) {
-	cfg := h.GetBudgetConfig(ctx)
-	bm := h.ensureBudget()
-	bm.mu.Lock()
-	st := h.loadBudgetStateLocked(ctx)
-	before := budgetStatus(cfg, st)
-	if usageKnown {
+// noteUsageReported is called with every report that was recorded. The one that
+// reaches the daily limit publishes budget.paused and leaves an alert.
+func (h *Hub) noteUsageReported(ctx context.Context, session domain.SessionID) error {
+	cfg, told := h.GetBudgetConfig(ctx), false
+	out, err := h.changeBudget(ctx, func(st *BudgetState, spent float64) {
+		h.budget.reported[session] = true
 		st.ConsecutiveUsageUnknown = 0
-		st.DailySpendUSD += max(costUSD, 0)
-	} else {
-		st.ConsecutiveUsageUnknown++
-		st.TodayUsageUnknownCount++
+		paused := budgetStatus(cfg, *st, spent).Paused
+		told, st.PauseTold = st.PauseTold, paused
+	})
+	if err != nil || !out.Paused || told {
+		return err
 	}
-	_ = h.saveBudgetStateLocked(ctx, st)
-	bm.mu.Unlock()
+	h.mu.Lock()
+	h.alerts = append(h.alerts, "budget paused: "+out.PauseReason)
+	if len(h.alerts) > 5 {
+		h.alerts = h.alerts[len(h.alerts)-5:]
+	}
+	h.mu.Unlock()
+	h.bus.Publish("budget.paused", out)
+	return nil
+}
 
-	out := budgetStatus(cfg, st)
-	justPaused := out.Paused && !before.Paused
-	if justPaused {
-		h.mu.Lock()
-		h.alerts = append(h.alerts, "budget paused: "+out.PauseReason)
-		if len(h.alerts) > 5 {
-			h.alerts = h.alerts[len(h.alerts)-5:]
+// noteTurnEnded counts the answers that came without any usage.
+func (h *Hub) noteTurnEnded(ctx context.Context, session domain.SessionID, answered bool) error {
+	_, err := h.changeBudget(ctx, func(st *BudgetState, _ float64) {
+		if answered && !h.budget.reported[session] {
+			st.ConsecutiveUsageUnknown++
+			st.TodayUsageUnknownCount++
 		}
-		h.mu.Unlock()
-		h.bus.Publish("budget.paused", out)
-	}
-	return out, justPaused
+		delete(h.budget.reported, session)
+	})
+	return err
 }

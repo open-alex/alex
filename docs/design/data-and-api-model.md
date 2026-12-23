@@ -37,7 +37,7 @@
 - `outbox(id TEXT PRIMARY KEY, channel TEXT, chat_id TEXT, thread_id TEXT, idempotency_key TEXT UNIQUE, payload_json TEXT, status TEXT, retry_count INTEGER, created_at TEXT, updated_at TEXT)`
   - 每条飞书来信占一行，键为 `feishu-reply-` 加消息编号。`payload_json.shown` 记已经给本人看到什么：`turn`（由哪一轮来答）、`card`、`message`、`reaction`（卡片、卡片所在消息和表情的编号）、`state`（最后要显示的状态）。服务重启后照它收尾。这句并进后一句时 `status` 为 `canceled`，不再单独回复
 - `routes`：每句话被送到了哪里、为什么，供回执、反问和挪动使用。`quoted` 是被引用的那条消息的编号，内容每次从 `messages` 现取
-- `usage_events(id TEXT PRIMARY KEY, session_id TEXT, thread_id TEXT, mission_id TEXT, node_id TEXT, harness TEXT, model TEXT, input_tokens INTEGER, cached_input_tokens INTEGER, cache_write_tokens INTEGER, output_tokens INTEGER, cost_usd REAL, prefix_reused INTEGER, created_at TEXT)`
+- `usage_events(id TEXT PRIMARY KEY, session_id TEXT, thread_id TEXT, mission_id TEXT, node_id TEXT, harness TEXT, model TEXT, input_tokens INTEGER, cached_input_tokens INTEGER, cache_write_tokens INTEGER, output_tokens INTEGER, cost_usd REAL, prefix_reused INTEGER, context_tokens INTEGER, context_window INTEGER, created_at TEXT, was_input INTEGER, was_cached INTEGER, was_output INTEGER, was_cost REAL, restarted INTEGER)`。前面几列是执行器报来的原数。Claude 的费用和 Antigravity 的全部数字是整段对话的累计，触发器在写入时把同一会话里不大于这次的最近一次累计记进 `was_*`，读的时候相减，找不到就整笔算。`restarted=1` 表示这次报得比上一次小。先后按写入顺序，不看时钟。预算的今日花费也从这里按本机零点求和
 - `vault_secrets(name TEXT PRIMARY KEY, scope TEXT, ciphertext BLOB, nonce BLOB, updated_at TEXT)` — 使用启动/导出的 256-bit 主密钥执行 **AES-256-GCM** 加解密；`alex hub init` 将恢复密钥（Base64/Hex 文本文件 `0600`）导出到用户指定安全位置。
 - `system_state(key TEXT PRIMARY KEY, value TEXT)` — 存储 `hub_instance_id`、`schema_version`、`restore_flag`、`node_seq` 等。
 

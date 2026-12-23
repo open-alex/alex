@@ -111,7 +111,7 @@ export function ExtensionCard() {
             </label>
             <label>{t`安装位置`}{" "}
               <select value={node} onChange={(e) => setNode(e.target.value)}>
-                <option value="">{t`Hub · 仅 Hook`}</option>
+                <option value="">{t`Alex · 仅 Hook`}</option>
                 {nodes.data?.nodes.map((n) => (
                   <option key={n.id} value={n.id}>
                     {n.name}
@@ -175,7 +175,7 @@ export function ExtensionCard() {
               const location =
                 nodes.data?.nodes.find((n) => n.id === x.Node)?.name ||
                 x.Node ||
-                "Hub";
+                "Alex";
               return {
                 name: s.Name,
                 source: x.Origin,
@@ -201,7 +201,7 @@ export function ExtensionCard() {
                       {s.Event === "Plugin"
                         ? nodes.data?.nodes.find((n) => n.id === x.Node)
                             ?.name || x.Node
-                        : "Hub"}
+                        : "Alex"}
                     </p>
                     <pre className="whitespace-pre-wrap break-all my-2">
                       {s.Script}

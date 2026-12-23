@@ -189,10 +189,8 @@ test("从设置启用本机档案，重启后切换到 Claude Code 追问，关�
           await page.getByRole("textbox",{name:"知识内容"}).fill("表格列出风险");
           await button("保存记忆").click();
           await expect(page.getByRole("dialog")).toHaveCount(0);
-          await page.getByText("维护记录",{exact:true}).click();
-          await button("立即巡检").click();
-          await button("确认加入画像").click();
-          await expect(button("撤销画像引用")).toBeVisible();
+          await button("放进我的画像").click();
+          await expect(button("移出我的画像")).toBeVisible();
           await page.goto(url + "/c");
           await send("整理今天的工作记录");
           await expect(page.getByText("回归任务完成", { exact: true })).toBeVisible();
@@ -202,11 +200,8 @@ test("从设置启用本机档案，重启后切换到 Claude Code 追问，关�
         if (!round) {
           await page.getByLabel("我的称呼").fill("林舟");
           await page.getByLabel("助理风格",{exact:true}).fill("独立判断");
-          await settingsSection(page,"scope","使用范围")
-          await page.getByText("在本人网页共用档案", { exact: true }).click();
-          await button("保存设置").click()
-          await expect(page.getByRole("status")).toContainText("已保存")
-          await settingsSection(page,"profile","个人档案")
+          await button("保存并启用").click()
+          await expect(page.getByRole("status")).toContainText("已保存，下轮生效")
           await page.getByRole("link",{name:/长期记忆/}).click()
           await button("新建页面").click()
           await page.getByRole("textbox",{name:"标题"}).fill("蓝鸟项目")
@@ -215,10 +210,14 @@ test("从设置启用本机档案，重启后切换到 Claude Code 追问，关�
           await expect(page.getByRole("dialog")).toHaveCount(0)
         } else {
           await expect(page.getByLabel("我的称呼")).toHaveValue("林舟")
+          await settingsSection(page,"scope","使用范围")
+          await expect(page.getByRole("switch", { name: "在本人网页共用档案" })).toBeChecked()
           await settingsSection(page,"instructions","全局指令")
           await expect(page.getByRole("textbox",{name:"Markdown 指令"})).toHaveValue("交付时附核验记录")
           await page.goto(url+"/knowledge")
           await expect(page.getByRole("button",{name:/蓝鸟项目/})).toBeVisible()
+          await page.getByRole("button",{name:/回答风格/}).click()
+          await expect(button("移出我的画像")).toBeVisible()
         }
         if(round){
           await page.goto(url + thread);

@@ -83,7 +83,7 @@ test("维护记录支持增量复查与事项归档开关，刷新回读", async
   await expect(toggle).not.toBeChecked();
   await page.getByText("归档新完成事项", { exact: true }).click();
   await expect(toggle).toBeChecked();
-  await button(page, "立即巡检").click();
+  await button(page, "立即检查").click();
   await expect(page.getByText(/增量检查/).first()).toBeVisible();
   await page.reload();
   await page.getByText("维护记录", { exact: true }).click();
@@ -102,7 +102,7 @@ test("知识到期隔离，清理需要明确确认且撤销入口消失", async
   await button(page, "纠正").click();
   await page.getByLabel("有效至", { exact: true }).fill("2020-12-21");
   await button(page, "保存纠正").click();
-  await expect(page.getByText(/有效期已过，停止召回/)).toBeVisible();
+  await expect(page.getByText(/有效期已过，不再使用/)).toBeVisible();
   await button(page, "待核实").click();
   await button(page, "忘记").click();
   await button(page, "确认忘记").click();
@@ -110,7 +110,7 @@ test("知识到期隔离，清理需要明确确认且撤销入口消失", async
   await expect(button(page, "确认彻底清理")).toBeDisabled();
   await page.getByLabel("输入「彻底清理」确认").fill("彻底清理");
   await button(page, "确认彻底清理").click();
-  await expect(page.getByRole("status")).toContainText("已清理回收区正文");
+  await expect(page.getByRole("status")).toContainText("已清理回收区");
   await button(page, "回收区").click();
   await expect(page.getByText("暂无可恢复的记录")).toBeVisible();
 });

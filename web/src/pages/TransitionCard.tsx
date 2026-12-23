@@ -62,8 +62,8 @@ export function TransitionCard() {
                     : !n.managed
                       ? t`待核对隔离环境`
                       : n.receipt
-                        ? t`已有准备回执`
-                        : t`支持托管，暂无执行回执`}
+                        ? t`已准备好`
+                        : t`可以托管，还没有准备`}
                 </p>
               ))}
             </>

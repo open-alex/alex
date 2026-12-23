@@ -21,22 +21,17 @@ import (
 )
 
 type codexSession struct {
-	run                 *process
-	cmd                 *exec.Cmd
-	stdin               io.WriteCloser
-	wmu                 sync.Mutex
-	threadID            string
-	turnID              string
-	requested           int64 // turn/start that Codex has not picked up yet
-	stopping            bool
-	resolvedModel       string
-	asked               map[domain.ApprovalID]codexAsk // what awaits a decision
-	steers              map[int64]chan error           // added words Codex has not answered yet
-	hasTotalUsage       bool
-	prevTotalIn         int64
-	prevTotalCached     int64
-	prevTotalCacheWrite int64
-	prevTotalOut        int64
+	run           *process
+	cmd           *exec.Cmd
+	stdin         io.WriteCloser
+	wmu           sync.Mutex
+	threadID      string
+	turnID        string
+	requested     int64 // turn/start that Codex has not picked up yet
+	stopping      bool
+	resolvedModel string
+	asked         map[domain.ApprovalID]codexAsk // what awaits a decision
+	steers        map[int64]chan error           // added words Codex has not answered yet
 }
 
 type codexAsk struct {
@@ -90,6 +85,9 @@ func codexEdit(changes any) map[string]any {
 	}
 	return map[string]any{key: strings.Join(paths, "\n"), "diff": strings.Join(diffs, "\n\n")}
 }
+
+// codexTotals is what a thread had used in all when it last said so.
+type codexTotals struct{ in, cached, written, out int64 }
 
 func (cs *codexSession) sendRPC(msg map[string]any) error {
 	b, err := json.Marshal(msg)
@@ -356,6 +354,8 @@ func (c *CodexAdapter) startTurn(cs *codexSession, req protocol.AdapterStartRequ
 func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSession, stdout io.ReadCloser) {
 	defer cs.run.done()
 
+	var turnID string                   // of the turn begun last, also after it has ended
+	totals := map[string]*codexTotals{} // by thread
 	// Only this goroutine assembles the public text. A new native turn must
 	// not inherit an earlier answer when the next turn fails to produce one.
 	var lastText strings.Builder
@@ -489,13 +489,22 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 		}
 
 		params, _ := msg["params"].(map[string]any)
+		// Helpers work in threads of their own on the same connection. What they run
+		// and use shows, their turns and words are not those of the conversation.
+		thread, _ := params["threadId"].(string)
+		helper := thread != "" && thread != cs.threadID
+		if item, _ := params["item"].(map[string]any); helper && method != "thread/tokenUsage/updated" &&
+			!strings.HasSuffix(method, "/outputDelta") && (item == nil || item["type"] == "agentMessage") {
+			continue
+		}
 		switch method {
 		case "turn/started":
 			lastText.Reset()
 			terminal, partial = false, false
 			if turn, ok := params["turn"].(map[string]any); ok {
+				turnID, _ = turn["id"].(string)
 				c.mu.Lock()
-				cs.turnID, _ = turn["id"].(string)
+				cs.turnID = turnID
 				cs.requested = 0
 				c.mu.Unlock()
 			}
@@ -558,12 +567,17 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 			}
 		case "thread/tokenUsage/updated":
 			if tu, ok := params["tokenUsage"].(map[string]any); ok {
-				if inTok, cached, cw, outTok, emit := computeCodexUsageDelta(cs, tu); emit {
+				if totals[thread] == nil {
+					totals[thread] = &codexTotals{}
+				}
+				inTok, cached, cw, outTok, emit := computeCodexUsageDelta(totals[thread], tu)
+				// Opening a thread again repeats the last count of its last turn.
+				if of, _ := params["turnId"].(string); emit && (helper || of == "" || of == turnID) {
 					usedModel := cs.resolvedModel
 					if usedModel == "" {
 						usedModel = req.Model
 					}
-					c.emit(protocol.AdapterEvent{
+					used := protocol.AdapterEvent{
 						SessionID:    req.SessionID,
 						Kind:         "usage",
 						Model:        usedModel,
@@ -572,7 +586,12 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 						CacheWrite:   cw,
 						OutputTokens: outTok,
 						PrefixReused: cached > 0,
-					})
+					}
+					if last, _ := tu["last"].(map[string]any); !helper {
+						used.ContextTokens = int64FromAny(last["inputTokens"])
+						used.ContextWindow = int64FromAny(tu["modelContextWindow"])
+					}
+					c.emit(used)
 				}
 			}
 		case "thread/compacted":
@@ -863,54 +882,25 @@ func codexItemEvent(sid domain.SessionID, item map[string]any, started bool) *pr
 	}
 }
 
-func computeCodexUsageDelta(cs *codexSession, tu map[string]any) (inTok, cached, cw, outTok int64, emit bool) {
+func computeCodexUsageDelta(before *codexTotals, tu map[string]any) (inTok, cached, cw, outTok int64, emit bool) {
 	total, hasTotal := tu["total"].(map[string]any)
-	var totIn, totCached, totCW, totOut int64
-	if hasTotal {
-		totIn = int64FromAny(total["inputTokens"])
-		totCached = int64FromAny(total["cachedInputTokens"])
-		totCW = int64FromAny(total["cacheWriteInputTokens"])
-		totOut = int64FromAny(total["outputTokens"])
-		if cs.hasTotalUsage &&
-			totIn == cs.prevTotalIn &&
-			totCached == cs.prevTotalCached &&
-			totCW == cs.prevTotalCacheWrite &&
-			totOut == cs.prevTotalOut {
-			return 0, 0, 0, 0, false
-		}
-	}
-
-	if last, hasLast := tu["last"].(map[string]any); hasLast {
-		inTok = int64FromAny(last["inputTokens"])
-		cached = int64FromAny(last["cachedInputTokens"])
-		cw = int64FromAny(last["cacheWriteInputTokens"])
-		outTok = int64FromAny(last["outputTokens"])
-	} else if hasTotal {
-		if cs.hasTotalUsage && totIn >= cs.prevTotalIn && totOut >= cs.prevTotalOut && totCached >= cs.prevTotalCached && totCW >= cs.prevTotalCacheWrite {
-			inTok = totIn - cs.prevTotalIn
-			cached = totCached - cs.prevTotalCached
-			cw = totCW - cs.prevTotalCacheWrite
-			outTok = totOut - cs.prevTotalOut
-		} else {
-			// Compaction/reset (tot < prev) or first sample: emit snapshot directly.
-			inTok = totIn
-			cached = totCached
-			cw = totCW
-			outTok = totOut
-		}
-	} else {
+	now := codexCount(total)
+	if hasTotal && now == *before {
 		return 0, 0, 0, 0, false
 	}
-
+	var used codexTotals
+	if last, ok := tu["last"].(map[string]any); ok {
+		used = codexCount(last)
+	} else if used = now; now.in >= before.in && now.out >= before.out && now.cached >= before.cached && now.written >= before.written {
+		// Otherwise it is smaller after a compaction, and stands for itself.
+		used = codexTotals{now.in - before.in, now.cached - before.cached, now.written - before.written, now.out - before.out}
+	}
 	if hasTotal {
-		cs.hasTotalUsage = true
-		cs.prevTotalIn = totIn
-		cs.prevTotalCached = totCached
-		cs.prevTotalCacheWrite = totCW
-		cs.prevTotalOut = totOut
+		*before = now
 	}
-	if inTok <= 0 && outTok <= 0 && cached <= 0 && cw <= 0 {
-		return 0, 0, 0, 0, false
-	}
-	return inTok, cached, cw, outTok, true
+	return used.in, used.cached, used.written, used.out, used != codexTotals{}
+}
+
+func codexCount(m map[string]any) codexTotals {
+	return codexTotals{int64FromAny(m["inputTokens"]), int64FromAny(m["cachedInputTokens"]), int64FromAny(m["cacheWriteInputTokens"]), int64FromAny(m["outputTokens"])}
 }

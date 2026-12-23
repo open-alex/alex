@@ -228,7 +228,7 @@ export function ChannelsPage() {
       }),
     onSuccess: (res) => setTestResult(res),
     onError: (err: Error) =>
-      setTestResult({ ok: false, brand: manualBrand, error: err.message, hint: t`请检查网络或 Hub 服务日志。` }),
+      setTestResult({ ok: false, brand: manualBrand, error: err.message, hint: t`请检查网络，或查看 Alex 的日志。` }),
   });
 
   const saveManualMut = useMutation({
@@ -282,7 +282,7 @@ export function ChannelsPage() {
     onSuccess: (saved) => {
       qc.setQueryData(["feishu", "config"], saved);
       setQuickDirty(false);
-      setNotice({ tone: "ok", text: t`已更新消息展示模式、上下文窗口与默认档位。` });
+      setNotice({ tone: "ok", text: t`已更新消息展示模式、带上几条消息和默认档位。` });
       invalidateAll();
     },
     onError: (err: Error) => setNotice({ tone: "err", text: err.message }),
@@ -302,7 +302,7 @@ export function ChannelsPage() {
 
   const testMsgMut = useMutation({
     mutationFn: api.sendFeishuTestMessage,
-    onSuccess: () => setNotice({ tone: "ok", text: t`Schema 2.0 测试卡片已发送至绑定的 Owner OpenID。` }),
+    onSuccess: () => setNotice({ tone: "ok", text: t`测试卡片已发到你的飞书。` }),
     onError: (err: Error) => setNotice({ tone: "err", text: err.message }),
   });
 
@@ -311,7 +311,7 @@ export function ChannelsPage() {
     onSuccess: () => {
       setConfirmUnbind(false);
       setQuickDirty(false);
-      setNotice({ tone: "info", text: t`已解绑飞书机器人并清除 Vault 中的密钥。` });
+      setNotice({ tone: "info", text: t`已解绑飞书机器人，保存的密钥也已删除。` });
       setViewMode("empty");
       invalidateAll();
     },
@@ -393,8 +393,8 @@ export function ChannelsPage() {
             <Card>
               <CardHeader
                 title={t`连接消息渠道`}
-                description={t`在手机或 IM 里直接派活、审批、接收长程任务进展。默认走 WebSocket 出站长连接，无需公网域名或内网穿透。`}
-                action={<Badge size="sm" tone="info">{t`Vault 加密凭证`}</Badge>}
+                description={t`在手机上派活、审批、看进展。不需要公网域名，也不用内网穿透。`}
+                action={<Badge size="sm" tone="info">{t`密钥加密保存`}</Badge>}
               />
               <CardContent className="flex flex-col gap-3">
                 <div className="flex flex-col gap-3 rounded-xl border border-[var(--border)] bg-[var(--card)] p-4 sm:flex-row sm:items-center sm:justify-between">
@@ -406,7 +406,7 @@ export function ChannelsPage() {
                         <Badge size="sm" tone="success">{t`推荐`}</Badge>
                       </div>
                       <p className="mt-0.5 text-[12.5px] text-[var(--ink-3)]"><Trans>
-                        扫码一键创建并自动配齐权限与事件 · 无需本机安装 <code className="font-mono">lark-cli</code> · 凭证仅存 Hub Vault
+                        扫码就能建好机器人，权限一起配好 · 不用装 <code className="font-mono">lark-cli</code> · 密钥加密保存在 Alex 所在的电脑上
                       </Trans></p>
                     </div>
                   </div>
@@ -423,7 +423,7 @@ export function ChannelsPage() {
                     </span>
                     <div className="min-w-0">
                       <div className="text-[13.5px] font-semibold">Slack</div>
-                      <div className="text-[12px] text-[var(--ink-3)]">{t`Socket Mode 长连接接入`}</div>
+                      <div className="text-[12px] text-[var(--ink-3)]">{t`不需要公网地址`}</div>
                     </div>
                   </div>
                   <Badge size="sm" className="shrink-0">{t`后续支持`}</Badge>
@@ -436,7 +436,7 @@ export function ChannelsPage() {
                     </span>
                     <div className="min-w-0">
                       <div className="text-[13.5px] font-semibold">{t`通用 Webhook / 自定义渠道`}</div>
-                      <div className="text-[12px] text-[var(--ink-3)]">{t`对外事件推送与入站签名验证`}</div>
+                      <div className="text-[12px] text-[var(--ink-3)]">{t`和其他系统互发消息`}</div>
                     </div>
                   </div>
                   <Badge size="sm" className="shrink-0">{t`后续支持`}</Badge>
@@ -451,7 +451,7 @@ export function ChannelsPage() {
               <CardHeader
                 icon={<ChannelLogo channel="feishu" size="md" variant="tile" />}
                 title={t`接入飞书 / Lark 机器人`}
-                description={t`在手机或桌面飞书里确认一次，Alex 自动创建机器人、配齐最小权限并建立长连接。`}
+                description={t`在手机或桌面飞书里确认一次，Alex 自动创建机器人，只申请需要的权限，然后连上。`}
                 action={
                   <Button
                     size="sm"
@@ -469,7 +469,7 @@ export function ChannelsPage() {
                     className="flex flex-col gap-1 rounded-xl border border-[var(--primary)] bg-[var(--card)] p-3.5 text-left"
                   >
                     <span className="text-[13px] font-semibold">{t`扫码 / 一键创建（推荐）`}</span>
-                    <span className="text-[12px] text-[var(--ink-3)]">{t`零手动复制密钥 · 自动绑定 Owner OpenID`}</span>
+                    <span className="text-[12px] text-[var(--ink-3)]">{t`不用手动复制密钥，绑定你本人的飞书账号`}</span>
                   </button>
                   <button
                     type="button"
@@ -538,7 +538,7 @@ export function ChannelsPage() {
                 </details>
 
                 <div className="flex flex-col items-start gap-3 border-t border-[var(--hairline)] pt-3 sm:flex-row sm:items-center sm:justify-between">
-                  <span className="text-[12px] text-[var(--ink-3)]">{t`App Secret 仅写入 Hub AES-GCM Vault，绝不回显或注入 CLI ENV。`}</span>
+                  <span className="text-[12px] text-[var(--ink-3)]">{t`App Secret 加密保存在 Alex 所在的电脑上，不再显示，也不会交给执行器。`}</span>
                   <Button
                     variant="primary"
                     loading={startRegMut.isPending}
@@ -576,7 +576,7 @@ export function ChannelsPage() {
                     <ol className="m-0 flex list-decimal flex-col gap-1.5 pl-5">
                       <li><Trans><strong>手机端</strong>：打开飞书 / Lark App 扫左侧二维码并确认创建。</Trans></li>
                       <li><Trans><strong>桌面端</strong>：也可以直接点下方「在飞书打开确认」。</Trans></li>
-                      <li>{t`确认后自动回填 App ID / App Secret / Owner OpenID 并启动长连接。`}</li>
+                      <li>{t`确认后自动填好 App ID、App Secret 和你的账号，并连上飞书。`}</li>
                     </ol>
 
                     <div className="flex flex-wrap items-center gap-2 pt-1">
@@ -632,10 +632,10 @@ export function ChannelsPage() {
               <CardHeader
                 icon={<ChannelLogo channel="feishu" size="md" variant="tile" />}
                 title={t`「${regResult?.display_name || t`Alex 助理`}」已创建并接入`}
-                description={t`凭证已加密写入 Hub Vault，已发起 WebSocket 长连接。`}
+                description={t`密钥已加密保存，正在连接飞书。`}
                 action={
                   <Badge size="sm" tone={regResult?.last_error ? "danger" : "success"} dot>
-                    {regResult?.last_error ? t`需排查` : t`长连接运行中`}
+                    {regResult?.last_error ? t`需排查` : t`已启动`}
                   </Badge>
                 }
               />
@@ -646,7 +646,7 @@ export function ChannelsPage() {
                     <div className="mt-0.5 font-mono text-[12.5px] font-medium">{maskSecretId(regResult?.app_id)}</div>
                   </div>
                   <div className="rounded-lg border border-[var(--hairline)] bg-[var(--surface)] px-3.5 py-2.5">
-                    <div className="text-[11px] text-[var(--ink-3)]">{t`已绑定 Owner OpenID`}</div>
+                    <div className="text-[11px] text-[var(--ink-3)]">{t`你的飞书账号（OpenID）`}</div>
                     <div className="mt-0.5 font-mono text-[12.5px] font-medium">{maskSecretId(regResult?.owner_open_id)}</div>
                   </div>
                 </div>
@@ -660,7 +660,7 @@ export function ChannelsPage() {
                   </div>
                 </div>
                 <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[var(--hairline)] pt-3">
-                  <span className="mr-auto text-[11.5px] text-[var(--ink-3)]">{t`测试按钮将向 Owner 私聊发送一张 Schema 2.0 测试卡片`}</span>
+                  <span className="mr-auto text-[11.5px] text-[var(--ink-3)]">{t`测试会私聊你一张卡片`}</span>
                   <Button
                     size="sm"
                     variant="secondary"
@@ -701,7 +701,7 @@ export function ChannelsPage() {
               <CardHeader
                 icon={<ChannelLogo channel="feishu" size="md" variant="tile" />}
                 title={t`手动接入已有飞书 / Lark 应用`}
-                description={t`按下面 3 步在开放平台配好后，填写凭证并测试长连接。`}
+                description={t`按下面 3 步在开放平台配好后，填写凭证并测试连接。`}
                 action={
                   <Button size="sm" variant="ghost" onClick={() => setViewMode("qr-form")}>{t`← 改用一键扫码`}</Button>
                 }
@@ -791,7 +791,7 @@ export function ChannelsPage() {
                           className="font-mono"
                           value={manualSecret}
                           onChange={(e) => setManualSecret(e.target.value)}
-                          placeholder={savedCfg?.has_app_secret ? t`已加密存于 Vault（留空保持不变）` : t`输入后加密存入 Vault`}
+                          placeholder={savedCfg?.has_app_secret ? t`已加密保存，留空就不改` : t`输入后加密保存`}
                           aria-label="App Secret"
                         />
                       </div>
@@ -799,13 +799,13 @@ export function ChannelsPage() {
 
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <div className="flex flex-col gap-1">
-                        <label className="text-[12px] font-medium text-[var(--ink-2)]">{t`你的飞书账号（Owner OpenID）`}</label>
+                        <label className="text-[12px] font-medium text-[var(--ink-2)]">{t`你的飞书账号（OpenID）`}</label>
                         <TextField
                           className="font-mono"
                           value={manualOwner}
                           onChange={(e) => setManualOwner(e.target.value)}
                           placeholder={t`ou_xxx（只听这个账号的）`}
-                          aria-label="Owner OpenID"
+                          aria-label={t`你的飞书账号（OpenID）`}
                         />
                         {!manualOwner.trim() && manualMode !== "http" && (
                           <span className="text-[11.5px] text-[var(--attention-fg)]">{t`不填的话机器人谁都不理。不知道编号就先保存，再私聊机器人一句，回渠道页点「这是我」。`}</span>
@@ -836,13 +836,13 @@ export function ChannelsPage() {
                         ]}
                       />
                       <span className="text-[11.5px] text-[var(--ink-3)]">
-                        {manualShowProcess ? t`CardKit 实时打字机流式 + 可折叠步骤 + 中断按钮` : t`表情状态反馈 + 最终 Schema 2.0 卡片`}{" · "}
+                        {manualShowProcess ? t`边做边更新卡片，步骤可以展开，也能中途停下` : t`做的时候用表情示意，做完发一张卡片`}{" · "}
                         <Trans>也可在飞书私聊发送 <code className="font-mono">/process on</code> 或 <code className="font-mono">/process off</code> 随时切换</Trans>
                       </span>
                     </div>
 
                     <details className="rounded-lg border border-[var(--hairline)] bg-[var(--card)] px-3 py-2 text-[12px]">
-                      <summary className="cursor-pointer font-medium text-[var(--ink-2)]">{t`高级：接入模式（默认 OpenLark WebSocket）`}</summary>
+                      <summary className="cursor-pointer font-medium text-[var(--ink-2)]">{t`高级：接入模式`}</summary>
                       <div className="mt-2.5 grid grid-cols-1 gap-3 sm:grid-cols-2">
                         <div className="flex flex-col gap-1">
                           <label className="text-[11.5px] text-[var(--ink-3)]">{t`运行模式`}</label>
@@ -869,11 +869,11 @@ export function ChannelsPage() {
                           </div>
                         )}
                         <div className="flex flex-col gap-1">
-                          <label className="text-[11.5px] text-[var(--ink-3)]">{t`@bot 上下文窗口`}</label>
+                          <label className="text-[11.5px] text-[var(--ink-3)]">{t`群里 @ 它时带上最近几条消息`}</label>
                           <TextField
                             type="number"
                             value={manualWindow}
-                            error={!validWindow(manualWindow) && t`上下文窗口必须为正整数`}
+                            error={!validWindow(manualWindow) && t`请填正整数`}
                             onChange={(e) => setManualWindow(e.target.value)}
                           />
                         </div>
@@ -926,7 +926,7 @@ export function ChannelsPage() {
                     disabled={!savedCfg || saveManualMut.isPending || !manualReady || !validWindow(manualWindow)}
                     onClick={() => saveManualMut.mutate()}
                   >
-                    {manualMode === "ws" ? t`保存并启动长连接` : t`保存并启动监听`}
+                    {t`保存并启动`}
                   </Button>
                 </div>
               </CardContent>
@@ -978,13 +978,13 @@ export function ChannelsPage() {
                         {status.display_name || t`Alex 飞书机器人`}
                       </div>
                       <div className="mt-0.5 text-[12px] leading-[1.45] text-[var(--ink-3)]">
-                        {t`模式：${status.mode === "ws" ? t`OpenLark WebSocket 长连接` : status.mode} · 外部文本自动随机 nonce 包裹`}
+                        {t`密钥加密保存在 Alex 所在的电脑上`}
                       </div>
                     </div>
                   </div>
                   <div className="col-start-2 flex shrink-0 flex-wrap items-center gap-2 sm:col-start-auto sm:pt-0.5">
                     <Badge size="sm" tone={status.running ? "success" : status.last_error ? "danger" : "neutral"} dot>
-                      {status.running ? (status.mode === "ws" ? t`WebSocket 运行中` : status.mode === "http" ? t`HTTP 运行中` : t`CLI 运行中`) : status.last_error ? t`连接异常` : t`已停止`}
+                      {status.running ? t`运行中` : status.last_error ? t`连接异常` : t`已停止`}
                     </Badge>
                     <Badge size="sm">{status.brand === "lark" ? t`Lark 国际版` : t`飞书国内版`}</Badge>
                   </div>
@@ -996,7 +996,7 @@ export function ChannelsPage() {
                       <div className="mt-0.5 font-mono text-[12.5px] font-medium">{maskSecretId(status.app_id)}</div>
                     </div>
                     <div className="rounded-lg border border-[var(--hairline)] bg-[var(--surface)] px-3.5 py-2.5">
-                      <div className="text-[11px] text-[var(--ink-3)]">Owner OpenID</div>
+                      <div className="text-[11px] text-[var(--ink-3)]">{t`你的飞书账号（OpenID）`}</div>
                       <div className="mt-0.5 font-mono text-[12.5px] font-medium">{maskSecretId(status.owner_open_id)}</div>
                     </div>
                   </div>
@@ -1005,16 +1005,16 @@ export function ChannelsPage() {
 
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div className="flex flex-col gap-1">
-                      <label className="text-[12px] font-medium text-[var(--ink-2)]">{t`@bot 上下文拉取窗口`}</label>
+                      <label className="text-[12px] font-medium text-[var(--ink-2)]">{t`群里 @ 它时带上最近几条消息`}</label>
                       <TextField
                         type="number"
                         value={quickWindow}
-                        error={!validWindow(quickWindow) && t`上下文窗口必须为正整数`}
+                        error={!validWindow(quickWindow) && t`请填正整数`}
                         onChange={(e) => {
                           setQuickDirty(true);
                           setQuickWindow(e.target.value);
                         }}
-                        aria-label={t`上下文拉取窗口`}
+                        aria-label={t`群里 @ 它时带上最近几条消息`}
                       />
                     </div>
                     <div className="flex flex-col gap-1">
@@ -1049,7 +1049,7 @@ export function ChannelsPage() {
                           />
                         </div>
                         <span className="text-[11.5px] text-[var(--ink-3)]">
-                          {quickShowProcess ? t`CardKit 实时打字机流式 + 可折叠步骤 + 中断按钮` : t`表情状态反馈 + 最终 Schema 2.0 卡片`}{" · "}
+                          {quickShowProcess ? t`边做边更新卡片，步骤可以展开，也能中途停下` : t`做的时候用表情示意，做完发一张卡片`}{" · "}
                           <Trans>也可在飞书私聊发送 <code className="font-mono">/process on</code> 或 <code className="font-mono">/process off</code> 随时切换</Trans>
                         </span>
                       </div>
@@ -1105,7 +1105,7 @@ export function ChannelsPage() {
                         )}
                       </div>
                     </div>
-                    <span className="text-[11.5px] text-[var(--ink-3)]">{t`「发送测试消息」将向绑定的 Owner OpenID 发送一张 Schema 2.0 测试卡片。`}</span>
+                    <span className="text-[11.5px] text-[var(--ink-3)]">{t`「发送测试消息」会私聊你一张卡片。`}</span>
                   </div>
                 </CardContent>
               </Card>

@@ -236,7 +236,7 @@ func choose(ctx context.Context, h *Hub, c Classifier, ask func(stops bool) deci
 			continue
 		}
 		began := time.Now()
-		a, err := askCandidate(ctx, h, cand, ask(cand.mayStop()))
+		a, err := askRoute(ctx, h, cand, ask(cand.mayStop()))
 		if err == nil {
 			return verdict{a, cand, h.now().Sub(from), strings.Join(skipped, say.T("；"))}, nil
 		}
@@ -383,6 +383,12 @@ func ownWords(ctx context.Context, h *Hub, req SendRequest) bool {
 	return h.verifiedOwner(ctx, req.ownerBinding) && (req.feishuRoute == nil || req.feishuRoute.ChatType == "p2p")
 }
 
+// askRoute asks what to do with a sentence, and which work to stop once more if
+// that is all that is left open.
+func askRoute(ctx context.Context, h *Hub, c ClassifierCandidate, q decide.Question) (decide.Answer, error) {
+	return decide.Ask(ctx, q, func(ctx context.Context, q decide.Question) (decide.Answer, error) { return askCandidate(ctx, h, c, q) })
+}
+
 func askCandidate(ctx context.Context, h *Hub, c ClassifierCandidate, q decide.Question) (decide.Answer, error) {
 	if c.Endpoint != "" {
 		ctx, cancel := context.WithTimeout(ctx, addressPatience)
@@ -475,7 +481,7 @@ func tryClassifier(ctx context.Context, h *Hub, id string) (Classifier, error) {
 					return
 				}
 				from := time.Now()
-				a, err := askCandidate(ctx, h, cand, one.Question)
+				a, err := askRoute(ctx, h, cand, one.Question)
 				mu.Lock()
 				took = append(took, time.Since(from).Milliseconds())
 				switch {

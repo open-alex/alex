@@ -2,6 +2,8 @@ package store
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"sort"
 	"strings"
 	"time"
@@ -9,10 +11,18 @@ import (
 	"github.com/open-alex/alex/internal/domain"
 )
 
-// usage_events preserves native counters. Claude supplies fresh input, cache
-// creation and cache reads separately. Codex reports an inclusive input total.
-// Apply once, before grouping, including historical rows from older nodes.
-const inclusiveInputSQL = `(input_tokens + CASE WHEN harness='cc' THEN cached_input_tokens+cache_write_tokens ELSE 0 END)`
+// usage_events keeps what the executors reported, and turnUsage reads it as what
+// each report added. Everything that shows or limits usage has to read it here.
+//
+// Claude's cost and all of Antigravity's counters are totals since the conversation
+// began, so the total they went on from comes off, see usageBaseline; Codex and Pi
+// report every request by itself. input_tokens includes cache reads and writes, which
+// Claude and Antigravity report apart. Sources and versions: TestEachTurnCountsOnce.
+const turnUsage = `(SELECT rowid AS n,id,session_id,thread_id,node_id,harness,model,prefix_reused,created_at,context_window,restarted,
+  input_tokens-was_input+IIF(harness IN ('cc','agy'),cached_input_tokens,0)-was_cached+IIF(harness='cc',cache_write_tokens,0) AS input_tokens,
+  cached_input_tokens-was_cached AS cached_input_tokens,cache_write_tokens,
+  output_tokens-was_output AS output_tokens,cost_usd-was_cost AS cost_usd
+FROM usage_events)`
 
 type CacheSample struct {
 	Records int64 `json:"records"`
@@ -64,6 +74,10 @@ type UsageBreakdownRow struct {
 	OutputTokens int64   `json:"output_tokens"`
 	TotalTokens  int64   `json:"total_tokens"`
 	CostUSD      float64 `json:"cost_usd"`
+	// How often a total was smaller than the one before it. Now and then a
+	// conversation loses its last request or begins again. Often means the
+	// executor counts differently now.
+	Restarts int64 `json:"restarts,omitempty"`
 }
 
 // TelemetryUsageReport is returned by GET /api/v1/telemetry/usage.
@@ -78,7 +92,8 @@ type TelemetryUsageReport struct {
 	ByNode       []UsageBreakdownRow `json:"by_node"`
 }
 
-// SessionUsageSummary summarizes cumulative token usage and latest context occupancy for a thread/session.
+// SessionUsageSummary is what a whole conversation used, whoever executed it, and
+// how full the context of its latest session is. The latter is 0 if not known.
 type SessionUsageSummary struct {
 	Turns             int64   `json:"turns"`
 	InputTokens       int64   `json:"input_tokens"`
@@ -171,10 +186,10 @@ func (s *Store) GetTelemetryUsage(ctx context.Context, rangeStr string, now time
 	var prefixHits int64
 
 	rows, err := s.reader.QueryContext(ctx,
-		`SELECT node_id,harness,model,`+inclusiveInputSQL+`,cached_input_tokens,cache_write_tokens,output_tokens,cost_usd,prefix_reused,created_at,
-     e.session_id<>'' AND e.rowid=(SELECT prev.rowid FROM usage_events prev
-       WHERE prev.session_id=e.session_id ORDER BY prev.created_at,prev.rowid LIMIT 1),e.session_id<>''
-     FROM usage_events e WHERE created_at>=? ORDER BY created_at,e.rowid`,
+		`SELECT node_id,harness,model,input_tokens,cached_input_tokens,cache_write_tokens,output_tokens,cost_usd,prefix_reused,created_at,restarted,
+     e.session_id<>'' AND e.n=(SELECT prev.rowid FROM usage_events prev
+       WHERE prev.session_id=e.session_id ORDER BY prev.rowid LIMIT 1),e.session_id<>''
+     FROM `+turnUsage+` e WHERE created_at>=? ORDER BY created_at,n`,
 		sinceStr,
 	)
 	if err != nil {
@@ -182,7 +197,7 @@ func (s *Store) GetTelemetryUsage(ctx context.Context, rangeStr string, now time
 	}
 	defer func() { _ = rows.Close() }()
 
-	addRow := func(m map[string]*UsageBreakdownRow, key, label, harness string, inTok, cached, outTok int64, cost float64) {
+	addRow := func(m map[string]*UsageBreakdownRow, key, label, harness string, inTok, cached, outTok, restarts int64, cost float64) {
 		r := m[key]
 		if r == nil {
 			r = &UsageBreakdownRow{Key: key, Label: label, Harness: harness}
@@ -194,15 +209,16 @@ func (s *Store) GetTelemetryUsage(ctx context.Context, rangeStr string, now time
 		r.OutputTokens += outTok
 		r.TotalTokens += inTok + outTok
 		r.CostUSD += cost
+		r.Restarts += restarts
 	}
 
 	for rows.Next() {
 		var nodeID, harness, model, createdAt string
-		var inTok, cached, cacheWrite, outTok int64
+		var inTok, cached, cacheWrite, outTok, restarted int64
 		var cost float64
 		var reused int
 		var first, identified bool
-		if err := rows.Scan(&nodeID, &harness, &model, &inTok, &cached, &cacheWrite, &outTok, &cost, &reused, &createdAt, &first, &identified); err != nil {
+		if err := rows.Scan(&nodeID, &harness, &model, &inTok, &cached, &cacheWrite, &outTok, &cost, &reused, &createdAt, &restarted, &first, &identified); err != nil {
 			return rep, err
 		}
 		if first {
@@ -250,13 +266,13 @@ func (s *Store) GetTelemetryUsage(ctx context.Context, rangeStr string, now time
 			harness = "unknown"
 		}
 		dp.ByHarness[harness] += inTok + outTok
-		addRow(byHarness, harness, harness, harness, inTok, cached, outTok, cost)
+		addRow(byHarness, harness, harness, harness, inTok, cached, outTok, restarted, cost)
 
 		mKey := model
 		if strings.TrimSpace(mKey) == "" {
 			mKey = harness + ":default"
 		}
-		addRow(byModel, mKey, mKey, harness, inTok, cached, outTok, cost)
+		addRow(byModel, mKey, mKey, harness, inTok, cached, outTok, restarted, cost)
 
 		nLabel := nodeNames[nodeID]
 		if nLabel == "" {
@@ -265,7 +281,7 @@ func (s *Store) GetTelemetryUsage(ctx context.Context, rangeStr string, now time
 		if nLabel == "" {
 			nLabel = "unknown"
 		}
-		addRow(byNode, nodeID, nLabel, "", inTok, cached, outTok, cost)
+		addRow(byNode, nodeID, nLabel, "", inTok, cached, outTok, restarted, cost)
 	}
 	if err := rows.Err(); err != nil {
 		return rep, err
@@ -291,98 +307,89 @@ func (s *Store) GetTelemetryUsage(ctx context.Context, rangeStr string, now time
 	return rep, nil
 }
 
-// GetThreadUsageSummary aggregates usage_events for a session (falling back to thread_id if sessionID is empty)
-// and computes context occupancy against an inferred model context window.
-func (s *Store) GetThreadUsageSummary(ctx context.Context, threadID domain.ThreadID, sessionID domain.SessionID, model string) (SessionUsageSummary, error) {
-	sum := SessionUsageSummary{
-		ContextWindow: inferContextWindow(model),
+// GetThreadUsageSummary adds up a conversation, and says how full the context of
+// session is. Without a conversation it covers that session alone.
+func (s *Store) GetThreadUsageSummary(ctx context.Context, threadID domain.ThreadID, session domain.SessionID) (SessionUsageSummary, error) {
+	var sum SessionUsageSummary
+	by, of := "thread_id", string(threadID)
+	if of == "" {
+		by, of = "session_id", string(session)
 	}
-	var (
-		query string
-		arg   string
-	)
-	if sessionID != "" {
-		query = `SELECT harness, ` + inclusiveInputSQL + `, cached_input_tokens, output_tokens, cost_usd FROM usage_events WHERE session_id = ? ORDER BY created_at ASC`
-		arg = string(sessionID)
-	} else if threadID != "" {
-		query = `SELECT harness, ` + inclusiveInputSQL + `, cached_input_tokens, output_tokens, cost_usd FROM usage_events WHERE thread_id = ? ORDER BY created_at ASC`
-		arg = string(threadID)
-	} else {
+	if of == "" {
 		return sum, nil
 	}
-
-	rows, err := s.reader.QueryContext(ctx, query, arg)
+	rows, err := s.reader.QueryContext(ctx, `SELECT session_id,harness,input_tokens,cached_input_tokens,output_tokens,cost_usd,context_window
+    FROM `+turnUsage+` WHERE `+by+`=? ORDER BY session_id,n`, of)
 	if err != nil {
 		return sum, err
 	}
 	defer func() { _ = rows.Close() }()
-
-	allCodex := true
-	monotonic := true
-	var prevIn, lastIn, lastCached, lastOut int64
-
+	var old oldCodex
 	for rows.Next() {
-		var harness string
-		var inTok, cached, outTok int64
+		var sid, harness string
+		var u tokenCount
 		var cost float64
-		if err := rows.Scan(&harness, &inTok, &cached, &outTok, &cost); err != nil {
+		var window int64
+		if err := rows.Scan(&sid, &harness, &u.in, &u.cached, &u.out, &cost, &window); err != nil {
 			return sum, err
 		}
-		if harness != string(domain.HarnessCodex) {
-			allCodex = false
+		if sid != old.session {
+			old.settle(&sum)
+			old = oldCodex{session: sid}
 		}
-		if sum.Turns > 0 {
-			if inTok < lastIn || outTok < lastOut {
-				monotonic = false
-			}
-			prevIn = lastIn
-		}
-		lastIn = inTok
-		lastCached = cached
-		lastOut = outTok
-
+		old.note(u, harness == string(domain.HarnessCodex) && window == 0)
 		sum.Turns++
-		sum.InputTokens += inTok
-		sum.CachedInputTokens += cached
-		sum.OutputTokens += outTok
-		sum.TotalTokens += inTok + outTok
 		sum.CostUSD += cost
-		sum.LatestInputTokens = inTok
 	}
 	if err := rows.Err(); err != nil {
 		return sum, err
 	}
-
-	// Read-side calibration for legacy Codex rows recorded as cumulative thread totals.
-	if allCodex && sum.Turns >= 2 && monotonic && lastIn > sum.ContextWindow && prevIn > 0 && lastIn > prevIn {
-		sum.InputTokens = lastIn
-		sum.CachedInputTokens = lastCached
-		sum.OutputTokens = lastOut
-		sum.TotalTokens = lastIn + lastOut
-		sum.LatestInputTokens = lastIn - prevIn
-	}
-
+	old.settle(&sum)
+	sum.TotalTokens = sum.InputTokens + sum.OutputTokens
 	if sum.InputTokens > 0 {
 		sum.CacheHitRate = clamp01(float64(sum.CachedInputTokens) / float64(sum.InputTokens))
 	}
-	if sum.ContextWindow > 0 {
+	err = s.reader.QueryRowContext(ctx, `SELECT context_tokens,COALESCE((SELECT w.context_window FROM usage_events w
+      WHERE w.session_id=e.session_id AND w.model=e.model AND w.context_window>0 ORDER BY w.rowid DESC LIMIT 1),0)
+    FROM usage_events e WHERE session_id=? AND context_tokens>0 ORDER BY rowid DESC LIMIT 1`, string(session)).Scan(&sum.LatestInputTokens, &sum.ContextWindow)
+	if errors.Is(err, sql.ErrNoRows) {
+		return sum, nil
+	}
+	if sum.ContextWindow == 0 {
+		sum.LatestInputTokens = 0
+	} else {
 		sum.ContextRatio = clamp01(float64(sum.LatestInputTokens) / float64(sum.ContextWindow))
 	}
-	return sum, nil
+	return sum, err
 }
 
-func inferContextWindow(model string) int64 {
-	m := strings.ToLower(strings.TrimSpace(model))
-	switch {
-	case strings.Contains(m, "gemini"):
-		return 1_000_000
-	case strings.Contains(m, "gpt-5"), strings.Contains(m, "gpt-6"), strings.Contains(m, "o3"), strings.Contains(m, "codex"):
-		return 256_000
-	case strings.Contains(m, "claude"):
-		return 200_000
-	default:
-		return 200_000
+type tokenCount struct{ in, cached, out int64 }
+
+// oldCodex adds up one session. Early versions recorded Codex's running totals. A
+// session like that only ever rises, beyond what a request could hold, and its last
+// row is the sum. Rows that come with a context window are single requests.
+type oldCodex struct {
+	session        string
+	rows           int
+	last, sum      tokenCount
+	other, dropped bool
+}
+
+func (o *oldCodex) note(u tokenCount, old bool) {
+	o.other = o.other || !old
+	o.dropped = o.dropped || u.in < o.last.in || u.out < o.last.out
+	o.rows++
+	o.last = u
+	o.sum.in, o.sum.cached, o.sum.out = o.sum.in+u.in, o.sum.cached+u.cached, o.sum.out+u.out
+}
+
+func (o *oldCodex) settle(sum *SessionUsageSummary) {
+	if !o.other && !o.dropped && o.rows > 1 && o.last.in > 256_000 {
+		o.sum = o.last
 	}
+	sum.InputTokens += o.sum.in
+	sum.CachedInputTokens += o.sum.cached
+	sum.OutputTokens += o.sum.out
 }
 
 func clamp01(v float64) float64 {
@@ -407,4 +414,104 @@ func sortedBreakdown(m map[string]*UsageBreakdownRow) []UsageBreakdownRow {
 		return out[i].Key < out[j].Key
 	})
 	return out
+}
+
+func (s *Store) RecordUsage(ctx context.Context, u domain.UsageEvent) error {
+	if u.ID == "" {
+		u.ID = domain.NewID("usg")
+	}
+	if u.CreatedAt.IsZero() {
+		u.CreatedAt = time.Now().UTC()
+	}
+	pr := 0
+	if u.PrefixReused {
+		pr = 1
+	}
+	_, err := s.writer.ExecContext(ctx,
+		`INSERT INTO usage_events(id, session_id, thread_id, mission_id, node_id, harness, model, input_tokens, cached_input_tokens, cache_write_tokens, output_tokens, cost_usd, prefix_reused, context_tokens, context_window, created_at)
+		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		u.ID, string(u.SessionID), string(u.ThreadID), string(u.MissionID), string(u.NodeID),
+		string(u.Harness), u.Model, u.InputTokens, u.CachedInputTokens, u.CacheWriteTokens, u.OutputTokens, u.CostUSD, pr, u.ContextTokens, u.ContextWindow,
+		u.CreatedAt.UTC().Format(time.RFC3339Nano),
+	)
+	return err
+}
+
+// TurnUsage reads back what one report added to its conversation.
+func (s *Store) TurnUsage(ctx context.Context, id string) (domain.UsageEvent, error) {
+	u := domain.UsageEvent{ID: id}
+	err := s.reader.QueryRowContext(ctx, `SELECT input_tokens,cached_input_tokens,cache_write_tokens,output_tokens,cost_usd FROM `+turnUsage+` WHERE id=?`, id).
+		Scan(&u.InputTokens, &u.CachedInputTokens, &u.CacheWriteTokens, &u.OutputTokens, &u.CostUSD)
+	return u, err
+}
+
+type TelemetrySummary struct {
+	EventCount        int64   `json:"event_count"`
+	InputTokens       int64   `json:"input_tokens"`
+	CachedInputTokens int64   `json:"cached_input_tokens"`
+	CacheWriteTokens  int64   `json:"cache_write_tokens"`
+	OutputTokens      int64   `json:"output_tokens"`
+	TotalCostUSD      float64 `json:"total_cost_usd"`
+	PrefixReusedCount int64   `json:"prefix_reused_count"`
+	PrefixReuseRate   float64 `json:"prefix_reuse_rate"`
+}
+
+func (s *Store) GetTelemetrySummary(ctx context.Context) (TelemetrySummary, error) {
+	var sum TelemetrySummary
+	err := s.reader.QueryRowContext(ctx,
+		`SELECT COUNT(*), COALESCE(SUM(input_tokens),0), COALESCE(SUM(cached_input_tokens),0),
+		        COALESCE(SUM(cache_write_tokens),0), COALESCE(SUM(output_tokens),0),
+		        COALESCE(SUM(cost_usd),0), COALESCE(SUM(prefix_reused),0)
+		 FROM `+turnUsage,
+	).Scan(&sum.EventCount, &sum.InputTokens, &sum.CachedInputTokens, &sum.CacheWriteTokens, &sum.OutputTokens, &sum.TotalCostUSD, &sum.PrefixReusedCount)
+	if err != nil {
+		return sum, err
+	}
+	if sum.EventCount > 0 {
+		sum.PrefixReuseRate = float64(sum.PrefixReusedCount) / float64(sum.EventCount)
+	}
+	return sum, nil
+}
+
+// SpentBetween adds up what the reports from one moment until before another cost.
+func (s *Store) SpentBetween(ctx context.Context, from, until time.Time) (usd float64, err error) {
+	// Without the zone it sorts before every time in the same second.
+	const at = "2006-01-02T15:04:05"
+	err = s.reader.QueryRowContext(ctx, `SELECT COALESCE(SUM(cost_usd),0) FROM `+turnUsage+` WHERE created_at>=? AND created_at<?`, from.UTC().Format(at), until.UTC().Format(at)).Scan(&usd)
+	return usd, err
+}
+
+// PrefixReuse is how many reports there are, and how many of them read from a cache.
+type PrefixReuse struct {
+	EventCount      int64   `json:"event_count"`
+	PrefixReuseRate float64 `json:"prefix_reuse_rate"`
+}
+
+// GetPrefixReuse is for the status, which is asked for all the time.
+func (s *Store) GetPrefixReuse(ctx context.Context) (p PrefixReuse, err error) {
+	err = s.reader.QueryRowContext(ctx, `SELECT COUNT(*),COALESCE(AVG(prefix_reused),0) FROM usage_events`).Scan(&p.EventCount, &p.PrefixReuseRate)
+	return p, err
+}
+
+func (s *Store) GetHarnessUsageSummary(ctx context.Context) ([]domain.HarnessUsage, error) {
+	rows, err := s.reader.QueryContext(ctx,
+		`SELECT harness, COUNT(*), COALESCE(SUM(input_tokens),0), COALESCE(SUM(cached_input_tokens),0),
+		        COALESCE(SUM(output_tokens),0), COALESCE(SUM(cost_usd),0)
+		 FROM `+turnUsage+` GROUP BY harness ORDER BY harness ASC`,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := make([]domain.HarnessUsage, 0)
+	for rows.Next() {
+		var u domain.HarnessUsage
+		var hk string
+		if err := rows.Scan(&hk, &u.Runs, &u.InputTokens, &u.CachedTokens, &u.OutputTokens, &u.CostUSD); err != nil {
+			return nil, err
+		}
+		u.Harness = domain.HarnessKind(hk)
+		out = append(out, u)
+	}
+	return out, rows.Err()
 }

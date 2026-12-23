@@ -61,7 +61,7 @@ func TestWhoAmIReachesTheModelWithTheFacts(t *testing.T) {
 	}
 	profile.Name, profile.binding = "小林", ""
 	save()
-	dm("unbound", "p2p", binding, "未绑定个人档案")
+	dm("unbound", "p2p", binding, "未绑定个人档案，本人可以在「设置 → 使用范围」绑定")
 }
 
 func TestWhoAmIFromTheWeb(t *testing.T) {
@@ -83,7 +83,7 @@ func TestWhoAmIFromTheWeb(t *testing.T) {
 				if err := h.writeSettings(personalSettings{Name: "小林", Web: web}); err != nil {
 					t.Fatal(err)
 				}
-				want := "已关闭本人网页共用档案"
+				want := "没有共用档案，可以在「设置 → 使用范围」打开"
 				if web {
 					want = "小林"
 				}
