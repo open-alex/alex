@@ -60,7 +60,7 @@ export default class RequiredFlows {
       "discovery.spec.js": 4,
       "current-chat.spec.js": 2,
       "node-version.spec.js": 4,
-      "away.spec.js": 4,
+      "away.spec.js": 6,
       "stuck.spec.js": 2,
       "changes.spec.js": 4,
       "progress.spec.js": 11,

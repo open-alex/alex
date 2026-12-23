@@ -542,15 +542,18 @@ func (h *Hub) drainPendingMissions(ctx context.Context) {
 			if it.Status != "pending" {
 				continue
 			}
-			among, err := placeTurn(ctx, h, &SendRequest{MissionID: mid, ThreadID: it.ThreadID, NodeName: it.NodeName, CWD: it.CWD})
-			if errors.Is(err, ErrNoCapable) {
-				break
-			}
-			if it.Tier != "" {
-				if _, _, _, err := h.resolveTierCandidate(ctx, it.Tier, it.NodeName, domain.HarnessKind(it.Harness), nil, domain.Session{}, among); err != nil {
-					break
+			req := SendRequest{MissionID: mid, ThreadID: it.ThreadID, NodeName: it.NodeName, Tier: it.Tier, Harness: domain.HarnessKind(it.Harness), CWD: it.CWD}
+			if err := firstFit(ctx, h, &req, func() error {
+				among, err := placeTurn(ctx, h, &req)
+				switch {
+				case errors.Is(err, ErrNoCapable):
+				case it.Tier != "":
+					_, _, _, err = h.resolveTierCandidate(ctx, it.Tier, req.NodeName, req.Harness, nil, domain.Session{}, among)
+				default:
+					_, err = h.nodes.SelectNode(ctx, domain.NodeID(req.NodeName), req.Harness, nil, among)
 				}
-			} else if _, err := h.nodes.SelectNode(ctx, domain.NodeID(it.NodeName), domain.HarnessKind(it.Harness), nil, among); err != nil {
+				return err
+			}); err != nil {
 				break
 			}
 			_, _, _ = h.DispatchNextMissionItem(ctx, mid)

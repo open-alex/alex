@@ -363,6 +363,7 @@ type SendRequest struct {
 	message              domain.MessageID      // what the sentence is called in the conversation, if it has a name already
 	followup             string                // the kept sentence this is, see followup.go
 	adding               *store.Followup       // for the running turn or for none
+	home                 *placing              // which devices were tried for it
 	together             []store.Followup      // the kept sentences that make up this turn
 }
 
@@ -547,7 +548,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	} else {
 		// On existing threads, inherit omitted node/harness when not explicitly changed.
 		if priorSess != nil {
-			if reqNodeName == "" && (reqHarness == "" || reqHarness == priorSess.Harness) {
+			if reqNodeName == "" && among.has(priorSess.NodeID) && (reqHarness == "" || reqHarness == priorSess.Harness) {
 				reqNodeName = string(priorSess.NodeID)
 			}
 			if reqHarness == "" {
@@ -811,7 +812,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 		ledger = domain.WorkingStateLedger{Objective: th.Title, ActiveTask: req.Prompt}
 	}
 
-	fresh = cmp.Or(fresh, whyMoved(h, priorSess, next))
+	fresh = cmp.Or(fresh, req.home.whyElsewhere(ctx, h, node.Name), whyMoved(h, priorSess, next))
 	reuseExisting := priorSess != nil && fresh == ""
 	var sess domain.Session
 	var snap domain.PrefixSnapshot
@@ -880,6 +881,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 			return SendResult{}, err
 		}
 	}
+	notice = cmp.Or(notice, sayAway(ctx, h, req, th, sess.ID, node.Name))
 	// A resumed CLI already has the transcript. Queue state, global alerts,
 	// message echoes and unmodified personal data do not belong in a turn.
 	if external {

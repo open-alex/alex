@@ -95,12 +95,18 @@ func (h *Hub) submitWeb(r *http.Request, req SendRequest, route bool) (SendResul
 
 // inDefaultProject opens a new conversation of the owner's in the default
 // project, unless they said where. A conversation that goes on stays where it is.
+// See placing for when the project's device cannot take it.
 func inDefaultProject(ctx context.Context, h *Hub, req *SendRequest) error {
 	if req.ThreadID != "" || !ownWords(ctx, h, *req) || req.missionItemID != "" || req.AgentName != "" || req.PersonaName != "" {
 		return nil
 	}
 	if req.PermissionMode == domain.PermPlan || req.PermissionMode == domain.PermBypass || req.CWD != "" && req.CWD != "." || req.ProjectID != "" {
 		return nil
+	}
+	if req.MissionID != "" {
+		if w, err := h.store.MissionWorkspace(ctx, req.MissionID, 0); err != nil || w.ProjectID != "" {
+			return err // placeTurn goes by that
+		}
 	}
 	projects, err := h.store.HostedProjects(ctx)
 	if err != nil {
@@ -116,7 +122,7 @@ func inDefaultProject(ctx context.Context, h *Hub, req *SendRequest) error {
 	if project, ok := store.MatchProject(projects, selected, req.ScopeRoots); !ok {
 		return nil
 	} else if anyOf(req.Nodes).has(project.NodeID) {
-		req.NodeName, req.CWD = string(project.NodeID), project.Repository
+		req.home = &placing{project: project, named: len(req.ScopeRoots) > 0}
 	} else if holds(ctx, h, project.ID, req.Nodes) { // the device they named has it too
 		req.ProjectID = project.ID
 	}

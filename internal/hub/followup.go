@@ -110,13 +110,13 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 		}
 	}
 	if req.ThreadID == "" {
-		return h.startTurn(ctx, req)
+		return start(ctx, h, req)
 	}
 	ctx, release := hold(ctx, h, req.ThreadID)
 	defer release()
 	last, err := h.store.GetLatestSessionByThread(ctx, req.ThreadID)
 	if errors.Is(err, sql.ErrNoRows) || err == nil && leavesBehind(ctx, h, last, req.NodeName) {
-		return h.startTurn(ctx, req)
+		return start(ctx, h, req)
 	}
 	turns, busy, e := underWay(ctx, h, req.ThreadID)
 	waiting, e2 := h.store.Followups(ctx, req.ThreadID)
@@ -129,7 +129,7 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 	}
 	switch {
 	case !busy && len(waiting) == 0:
-		return h.startTurn(ctx, req)
+		return start(ctx, h, req)
 	case req.missionItemID != "":
 		return SendResult{}, say.Errorf("关联对话仍在执行")
 	}
@@ -404,7 +404,7 @@ func sendTogether(ctx context.Context, h *Hub, list []store.Followup) (SendResul
 	}
 	req.together = list
 	req.Prompt, req.modelPrompt, req.AssetIDs = strings.Join(words, "\n\n"), strings.Join(prompts, "\n\n"), assets
-	res, err := h.startTurn(ctx, req)
+	res, err := start(ctx, h, req)
 	switch {
 	case errors.Is(err, store.ErrStopped): // it stands in the conversation as any other turn that was stopped
 		res = SendResult{ThreadID: req.ThreadID, RouteAction: "status_reply", StatusText: err.Error()}
@@ -478,7 +478,7 @@ func awaits(ctx context.Context, h *Hub, f store.Followup) string {
 		return offline(ctx, h, deviceCalled(ctx, h, name))
 	}
 	last, err := h.store.GetLatestSessionByThread(ctx, f.ThreadID)
-	if err != nil {
+	if err != nil || len(req.Nodes) == 0 && movesOn(ctx, h, last) {
 		return ""
 	}
 	return offline(ctx, h, last.NodeID)
