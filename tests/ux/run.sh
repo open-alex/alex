@@ -14,7 +14,7 @@ if [[ $mode == feishu ]]; then
 fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/alex-run.XXXXXXXX")
 trap 'rm -rf -- "$scratch"' EXIT
-cp tests/ux/mbp.sh tests/ux/gates.py "$scratch/"
+cp tests/ux/{mbp.sh,go-tests.sh,gates.py} "$scratch/"
 mkdir "$scratch/ux"
 cp tests/ux/{*.js,package*.json} "$scratch/ux/"
 cp docs/design/prototypes/managed.html "$scratch/ux/"
@@ -28,7 +28,7 @@ fi
 checks() {
   local failed=0
   golangci-lint run ./... >"$out/lint.log" 2>&1 || failed=1
-  go test -race -count=1 -json ./... | python3 gates.py "$out" >"$out/go.log" 2>&1 || failed=1
+  bash go-tests.sh | python3 gates.py "$out" >"$out/go.log" 2>&1 || failed=1
   {
     bin/alex eval run --suite evals/suite_v1.yaml --out "$out/candidate.json" &&
     bin/alex eval compare evals/results/baseline_v0.1.json "$out/candidate.json"
