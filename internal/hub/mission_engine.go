@@ -342,8 +342,8 @@ func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domai
 			sendReq.PermissionMode = domain.PermPlan
 		}
 	}
-	sendReq.others = claimed.OwnerEntry == "" && claimed.Advance == nil && claimed.ControlRevision == 0
-	if c, e := h.store.Control(ctx, missionID); e == nil && !sendReq.others && controlItem(c, "").ThreadID == claimed.ThreadID && c.Revision == m.CurrentRevisionNo && (c.Phase == "repairing" || c.Phase == "queued") {
+	sendReq.by = ofStep(claimed.OwnerEntry, claimed.AuthorID, claimed.ControlRevision, claimed.Advance != nil)
+	if c, e := h.store.Control(ctx, missionID); e == nil && (sendReq.by.Name == theOwner || sendReq.by.Name == itself) && controlItem(c, "").ThreadID == claimed.ThreadID && c.Revision == m.CurrentRevisionNo && (c.Phase == "repairing" || c.Phase == "queued") {
 		sendReq.coordinator = true
 		sendReq.controlNotice = controlNotice(*claimed)
 	}

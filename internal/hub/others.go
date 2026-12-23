@@ -23,33 +23,30 @@ type reading struct {
 // byOthers tells whether somebody goes on with work of the owner's who is not
 // known to be him. A schedule is his, and so is every step Alex takes for a goal.
 func byOthers(ctx context.Context, h *Hub, req SendRequest) bool {
-	switch {
-	case req.missionItemID != "":
-		return req.others
-	case req.adding != nil && ctx.Value(helping{}) != nil:
+	switch by := whoSays(ctx, h, req); {
+	case by.Name == theOwner, by.Name == itself:
 		return false
-	case req.ThreadID == "" || req.Channel == "trigger" || req.switchedFrom != "" && req.ownerBinding == "":
+	case req.adding != nil && by.Helps:
+		return false
+	case req.missionItemID == "" && (req.ThreadID == "" || req.switchedFrom != "" && req.ownerBinding == ""):
 		return false
 	}
-	return !h.verifiedOwner(ctx, req.ownerBinding)
+	return true
 }
 
-type helping struct{} // context key: a model says this while it works for the owner
-
-// forOwner lets a model that carries out what the owner said add to a turn of his
-// that is under way. What comes of it is checked and committed with that turn.
-func forOwner(ctx context.Context, h *Hub, from domain.Session) context.Context {
-	if turn, err := h.store.SpokenTurn(ctx, from.ID); err == nil && turn.Entry != "" && !formerAccounts(ctx, h, turn) {
-		return context.WithValue(ctx, helping{}, true)
-	}
-	return ctx
+// aModel is one that says something in another conversation. While it carries out
+// what the owner said, it may add to a turn of his that is under way. What comes
+// of it is checked and committed with that turn.
+func aModel(ctx context.Context, h *Hub, from domain.Session) speaker {
+	turn, err := h.store.SpokenTurn(ctx, from.ID)
+	return speaker{Name: "model", Helps: err == nil && turn.Entry != "" && !formerAccounts(ctx, h, turn)}
 }
 
 // workplaceFor is workplace for whoever speaks.
 func workplaceFor(ctx context.Context, h *Hub, req *SendRequest, th domain.Thread, prior *domain.Session, node domain.Node, cwd string, known spot) (start, workdir, lock string, err error) {
 	private := req.ThreadID == "" || h.localProfileAllowed(ctx, th)
 	if req.ownerBinding == webOwner && !private {
-		req.ownerBinding = ""
+		req.by, req.ownerBinding = speaker{}, ""
 	}
 	start, workdir, lock, err = workplace(ctx, h, *req, node, cwd, known)
 	if err != nil || !byOthers(ctx, h, *req) {

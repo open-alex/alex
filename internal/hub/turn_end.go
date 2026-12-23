@@ -204,6 +204,7 @@ func (h *Hub) attemptQuotaHandoff(ctx context.Context, th domain.Thread, oldSess
 		Prompt:               input.text,
 		Labels:               input.labels,
 		modelPrompt:          input.modelPrompt,
+		by:                   input.by,
 		ownerBinding:         input.ownerBinding,
 		saidAt:               input.saidAt,
 		executorSwitchReason: limitReason(ctx, h, oldSess, node, cand.Harness),

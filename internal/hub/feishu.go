@@ -1207,7 +1207,7 @@ func (h *Hub) startFromFeishu(ctx context.Context, cfg domain.FeishuConfig, ev F
 			return SendResult{}, say.Errorf("这个机器人用的角色改过或不在了，请到网页核对后再发一次")
 		}
 	} else if ev.ChatType == "p2p" && ev.MsgType == "text" {
-		if res, handled, err := stopCommand(ctx, h, SendRequest{Channel: "feishu", Prompt: ev.Text, ExternalMsgID: ev.MessageID, ownerBinding: binding, feishuRoute: &reply.route}); handled {
+		if res, handled, err := stopCommand(ctx, h, SendRequest{Channel: "feishu", Prompt: ev.Text, ExternalMsgID: ev.MessageID, by: fromFeishu(binding), ownerBinding: binding, feishuRoute: &reply.route}); handled {
 			return res, err
 		}
 	}
@@ -1310,6 +1310,7 @@ func (h *Hub) startFromFeishu(ctx context.Context, cfg domain.FeishuConfig, ev F
 		chatKey = domain.ExternalTrustDomain(bot.key(ev.ChatID))
 	}
 	return h.IntakeSend(ctx, SendRequest{PersonaName: persona, AssetIDs: assets,
+		by:             fromFeishu(binding),
 		ownerBinding:   binding,
 		feishuRoute:    &reply.route,
 		quoted:         quoted,

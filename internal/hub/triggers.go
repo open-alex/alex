@@ -277,6 +277,7 @@ func (h *Hub) fireTrigger(ctx context.Context, tr domain.Trigger, reason string)
 		tier = "fast"
 	}
 	req := SendRequest{
+		by:             speaker{Name: itself},
 		coalesceKey:    key,
 		Channel:        "trigger",
 		ExternalChatID: "trigger:" + string(tr.ID),

@@ -363,6 +363,9 @@ func (h *Hub) identifyWebRequest(r *http.Request, req *SendRequest) {
 			req.ownerBinding = webOwner
 		}
 	}
+	if req.by = fromRequest(h, r, req.ownerBinding); req.Channel == "trigger" {
+		req.by = speaker{Name: itself}
+	}
 }
 
 func (h *Hub) localProfileAllowed(ctx context.Context, th domain.Thread) bool {

@@ -168,7 +168,8 @@ func New(st *store.Store, vault *store.Vault, cfg Config) *Hub {
 		if err != nil {
 			return nil, fmt.Errorf("target session %q not found: %w", targetID, err)
 		}
-		res, err := h.Send(forOwner(ctx, h, from), SendRequest{
+		res, err := h.Send(ctx, SendRequest{
+			by:       aModel(ctx, h, from),
 			ThreadID: target.ThreadID,
 			Prompt:   message,
 			Channel:  "session_send",
@@ -312,6 +313,7 @@ type turnInput struct {
 	extensionOwner bool
 	contextStamp   string
 	labels         map[string]string
+	by             speaker
 	ownerBinding   string
 	saidAt         string
 	text           string
@@ -324,7 +326,7 @@ type SendRequest struct {
 	saidAt               string              // where the owner said what is now handed to another executor
 	controlNotice        string
 	coordinator          bool
-	others               bool // a step of a goal that neither the owner nor Alex asked for
+	by                   speaker
 	reading              *reading
 	title                string // for a conversation this begins, when its first sentence says little about it
 	observedProject      store.HostedProject
@@ -398,15 +400,7 @@ type SendResult struct {
 // startTurn begins the next turn of a conversation that is at rest, or adds to
 // the one under way. Send decides which.
 func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error) {
-	if req.modelPrompt == "" {
-		req.modelPrompt = req.Prompt
-	}
-	if req.Channel == "" {
-		req.Channel = "cli"
-	}
-	if req.ExternalChatID == "" {
-		req.ExternalChatID = "main"
-	}
+	req.modelPrompt, req.Channel, req.ExternalChatID = cmp.Or(req.modelPrompt, req.Prompt), cmp.Or(req.Channel, "cli"), cmp.Or(req.ExternalChatID, "main")
 	rtCfg := h.GetRuntimeConfig(ctx)
 	if req.PermissionMode == "" {
 		if rtCfg.DefaultPermission != "" {
@@ -628,7 +622,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	}
 	if external {
 		req.PermissionMode = domain.PermPlan
-		req.ownerBinding = ""
+		req.by, req.ownerBinding = speaker{}, ""
 		if priorSess != nil && priorSess.PermissionMode != domain.PermPlan {
 			fresh = cmp.Or(fresh, say.T("群聊里只能用只读权限"))
 		}
@@ -958,7 +952,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	if req.missionItemID != "" {
 		h.missionInFlight[sess.ID] = missionFlightRef{MissionID: th.MissionID, ItemID: req.missionItemID}
 	}
-	h.turnPrompt[sess.ID] = turnInput{recognition: req.Recognition, extensionOwner: extensionOwner, contextStamp: stamp, labels: maps.Clone(req.Labels), text: req.Prompt, modelPrompt: req.modelPrompt, ownerBinding: req.ownerBinding, saidAt: said, unopened: dispatch.ResumeRef != ""}
+	h.turnPrompt[sess.ID] = turnInput{recognition: req.Recognition, extensionOwner: extensionOwner, contextStamp: stamp, labels: maps.Clone(req.Labels), text: req.Prompt, modelPrompt: req.modelPrompt, by: req.by, ownerBinding: req.ownerBinding, saidAt: said, unopened: dispatch.ResumeRef != ""}
 	if req.executorSwitchReason == "" {
 		delete(h.handoffDepth, sess.ID) // every sentence may switch executors once
 	}

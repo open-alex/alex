@@ -559,7 +559,7 @@ func pickRoute(ctx context.Context, h *Hub, id, choice string, who SendRequest) 
 		return SendResult{}, SendRequest{}, refusal(say.T("没有这个选项"))
 	}
 	req := w.Request
-	req.modelPrompt, req.feishuRoute, req.quoted, req.ownerBinding = w.ModelPrompt, w.Feishu, w.Quoted, who.ownerBinding
+	req.modelPrompt, req.feishuRoute, req.quoted, req.by, req.ownerBinding = w.ModelPrompt, w.Feishu, w.Quoted, who.by, who.ownerBinding
 	if former(ctx, h, req.feishuRoute) { // asked in a chat that is not the owner's any more
 		req.Channel, req.feishuRoute = "web", nil
 	}

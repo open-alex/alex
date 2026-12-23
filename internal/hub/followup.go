@@ -30,11 +30,12 @@ type keptWords struct {
 	ModelPrompt string         `json:"model_prompt,omitempty"`
 	Feishu      *OutboxPayload `json:"feishu,omitempty"`
 	Owner       string         `json:"owner,omitempty"`
+	By          speaker        `json:"by"`
 	Coalesce    string         `json:"coalesce,omitempty"`
 }
 
 func pack(req SendRequest) string {
-	raw, _ := json.Marshal(keptWords{req, req.modelPrompt, req.feishuRoute, req.ownerBinding, req.coalesceKey})
+	raw, _ := json.Marshal(keptWords{req, req.modelPrompt, req.feishuRoute, req.ownerBinding, req.by, req.coalesceKey})
 	return string(raw)
 }
 
@@ -42,7 +43,7 @@ func unpack(f store.Followup) SendRequest {
 	var k keptWords
 	_ = json.Unmarshal([]byte(f.Request), &k)
 	req := k.Request
-	req.modelPrompt, req.feishuRoute, req.ownerBinding, req.coalesceKey = k.ModelPrompt, k.Feishu, k.Owner, k.Coalesce
+	req.modelPrompt, req.feishuRoute, req.ownerBinding, req.by, req.coalesceKey = k.ModelPrompt, k.Feishu, k.Owner, k.By, k.Coalesce
 	req.followup, req.message = f.ID, f.Message
 	return req
 }
@@ -619,7 +620,7 @@ func asFollowup(ctx context.Context, h *Hub, it store.MissionMailboxItem) (store
 	m := msgs[i]
 	req := SendRequest{Channel: m.SenderID, ThreadID: it.ThreadID, NodeName: string(sess.NodeID), Tier: sess.Tier, Harness: sess.Harness, Model: cmp.Or(sess.Model, "default"),
 		Effort: cmp.Or(sess.Effort, "default"), PermissionMode: sess.PermissionMode, CWD: sess.CWD, Labels: turn.labels, Prompt: turn.text, ExternalMsgID: m.ExternalMsgID,
-		modelPrompt: turn.modelPrompt, ownerBinding: turn.ownerBinding}
+		modelPrompt: turn.modelPrompt, by: turn.by, ownerBinding: turn.ownerBinding}
 	if !slices.Equal(sess.ScopeRoots, []string{sess.CWD}) {
 		req.ScopeRoots = sess.ScopeRoots
 	}
@@ -818,7 +819,7 @@ func resend(ctx context.Context, h *Hub, id, by string) error {
 	if _, err = changeFollowup(ctx, h, id, []string{store.FollowupUnsent}, func(f *store.Followup) {
 		f.Status, f.Why, f.Past, f.Narrower = store.FollowupHeld, "", "", false
 		if req := unpack(*f); by == webOwner && formerly(ctx, h, req.ownerBinding) {
-			req.Channel, req.ownerBinding, req.feishuRoute = "web", by, nil
+			req.Channel, req.by, req.ownerBinding, req.feishuRoute = "web", speaker{Name: theOwner}, by, nil
 			f.Request = pack(req)
 			_ = h.store.MarkOwnerWord(ctx, f.Message, "", "") // a turn it began before may have left that account's
 		}

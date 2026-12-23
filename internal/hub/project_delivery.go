@@ -34,7 +34,7 @@ func (h *Hub) observeProject(ctx context.Context, req SendRequest, th domain.Thr
 		return store.HostedProject{}
 	}
 	th.MissionID = goal.ID
-	mine := h.verifiedOwner(ctx, req.ownerBinding) || req.ownerEntry != "" || req.coordinator
+	mine := whoSays(ctx, h, req).Name == theOwner || req.coordinator
 	if !mine && th.MissionID != "" { // wherever it is said, it can change what is being checked
 		c, err := h.store.Control(ctx, th.MissionID)
 		mine = err == nil && workUnderCheck(c) != nil
