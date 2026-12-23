@@ -791,6 +791,7 @@
   "未识别技术栈": "Tech stack not recognized",
   "未识别的参数。请使用 `/process`、`/process on` 或 `/process off`。": "Unknown argument. Use `/process`, `/process on` or `/process off`.",
   "本人在这条对话里没有说过「%s」。要照抄原话里的片段，不要改写": "The owner did not say “%s” in this chat. Copy his own words, do not reword them",
+  "本人定下目标，之前那处改动算在里面": "The owner set the goal; the earlier change is part of it",
   "本人定下项目的第一个目标": "You set the project’s first goal",
   "本人已暂停，不再派发下一步": "You paused this. No further step is dispatched",
   "本人已给出新指令": "You gave a new instruction",

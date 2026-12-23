@@ -74,6 +74,77 @@ func latestGoal(t *testing.T, h *Hub, mid domain.MissionID) (domain.Mission, dom
 	return m, revs[len(revs)-1]
 }
 
+// Alex opens a thing of its own for a small change. What the owner then wants to
+// see through is his goal, and is not over when that change is.
+func TestAGoalSetAfterASmallChangeIsTheOwners(t *testing.T) {
+	const goal = "登录页上线：接口、文档、部署"
+	set := func(t *testing.T, h *Hub, tell sayFunc, cmds <-chan protocol.DispatchCommandParams, tid domain.ThreadID) protocol.DispatchCommandParams {
+		tell(t, h, tid, "接下来把登录页整个做上线，你盯着：接口、文档、部署")
+		cmd := nextDispatch(t, cmds)
+		out := asks(t, h, cmd, map[string]any{"action": "goal", "goal": goal, "milestones": []string{"文档写好"}})
+		if !strings.Contains(out["receipt"].(string), "已接手目标「"+goal+"」") {
+			t.Fatalf("not taken on: %v", out["receipt"])
+		}
+		return cmd
+	}
+	isTheirs := func(t *testing.T, h *Hub, tid domain.ThreadID, after string) {
+		t.Helper()
+		mid := mustThread(t, h, tid).MissionID
+		m, rev := latestGoal(t, h, mid)
+		if m.Title != goal || rev.Goal != goal || rev.AuthorID != "owner" || !slices.Equal(rev.Milestones, []string{"文档写好"}) {
+			t.Fatalf("not what the owner wants: %+v %+v", m, rev)
+		}
+		c := controlOf(t, h, tid)
+		if c.Phase != "checking" || c.Job == nil || c.Job.Change.After != after || c.Job.Change.DirtyStart || c.Asked {
+			t.Fatalf("what was made is not checked: %+v %+v", c, c.Job)
+		}
+		passes(t, h, mid)
+		if m, _ = latestGoal(t, h, mid); m.Status != domain.MissionActive {
+			t.Fatalf("closed without the owner: %s", m.Status)
+		}
+		waitsForWord(t, h, mid, "第一步做完")
+	}
+	for name, tell := range ownerEntries {
+		t.Run(name, func(t *testing.T) {
+			t.Run("小修还在检查", func(t *testing.T) {
+				h, cmds := ownerSite(t)
+				tid := tell(t, h, "", "README 里有个错别字，改一下").ThreadID
+				edited(t, h, nextDispatch(t, cmds), "b", "c")
+				edited(t, h, set(t, h, tell, cmds, tid), "c", "d")
+				isTheirs(t, h, tid, "d")
+			})
+			t.Run("定目标的那一轮没再改", func(t *testing.T) {
+				h, cmds := ownerSite(t)
+				tid := tell(t, h, "", "README 里有个错别字，改一下").ThreadID
+				edited(t, h, nextDispatch(t, cmds), "b", "c")
+				edited(t, h, set(t, h, tell, cmds, tid), "c", "c")
+				isTheirs(t, h, tid, "c")
+			})
+			t.Run("小修没通过检查", func(t *testing.T) {
+				h, cmds := ownerSite(t)
+				tid, c := failsForGood(t, h, cmds, tell)
+				cmd := set(t, h, tell, cmds, tid)
+				finishWith(t, h, cmd, map[string]any{"project_change": protocol.ProjectChange{Repository: hostedRepo, Branch: "main", Base: c.Job.Change.Base, Before: c.Job.Change.After, After: "e", DirtyStart: true}})
+				h.tickControls(t.Context())
+				isTheirs(t, h, tid, "e")
+			})
+			t.Run("小修已经做完", func(t *testing.T) {
+				h, cmds := ownerSite(t)
+				tid := tell(t, h, "", "README 里有个错别字，改一下").ThreadID
+				edited(t, h, nextDispatch(t, cmds), "b", "c")
+				small := mustThread(t, h, tid).MissionID
+				passes(t, h, small)
+				cmd := set(t, h, tell, cmds, tid)
+				if mustThread(t, h, tid).MissionID == small {
+					t.Fatal("reopened what was done")
+				}
+				edited(t, h, cmd, "c", "d")
+				isTheirs(t, h, tid, "d")
+			})
+		})
+	}
+}
+
 // A question, or a turn that leads nowhere, changes nothing about how far a goal
 // got. It goes on waiting for the owner's word with the same proof.
 func TestAQuestionLeavesAGoalWaitingForItsWord(t *testing.T) {

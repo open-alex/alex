@@ -336,14 +336,21 @@ func (c *ownerCall) goal(ctx context.Context) (store.OwnerRequest, error) {
 	}
 	milestones := c.milestones()
 	if c.th.MissionID != "" {
-		m, _, err := h.store.GetMission(ctx, c.th.MissionID)
+		m, revs, err := h.store.GetMission(ctx, c.th.MissionID)
 		if err != nil {
 			return none, err
 		}
 		if err := openMission(m); err != nil {
 			return none, err
 		}
-		if !say.Is(m.Ledger.Objective, projectSetupGoal) {
+		switch setup := say.Is(m.Ledger.Objective, projectSetupGoal); {
+		case setup:
+		case revs[len(revs)-1].AuthorID == alexAuthor: // it opened that itself for one change, and this is what the owner wants
+			if _, err := h.store.ClaimMission(ctx, m.ID, shorten(goal, 48), goal, milestones, say.T("本人定下目标，之前那处改动算在里面")); err != nil {
+				return none, err
+			}
+			return c.taken(ctx, goal, milestones, current)
+		default:
 			return store.OwnerRequest{Mission: m.ID, Receipt: say.T("这条对话已经在推进事项「%s」，继续按它的目标做。查看或调整在%s。", plainLabel(m.Title, 48), missionLink(m.ID))}, nil
 		}
 		// A project starts with a placeholder. The first goal takes its place.
@@ -357,11 +364,16 @@ func (c *ownerCall) goal(ctx context.Context) (store.OwnerRequest, error) {
 		}
 		c.th.MissionID = m.ID
 	}
+	return c.taken(ctx, goal, milestones, current)
+}
+
+// taken has the running turn work for the goal of its conversation from now on.
+func (c *ownerCall) taken(ctx context.Context, goal string, milestones []string, current bool) (store.OwnerRequest, error) {
 	mid := c.th.MissionID
 	if err := c.adopt(ctx, mid, current); err != nil {
-		return none, err
+		return store.OwnerRequest{}, err
 	}
-	h.trackMissionTurn(ctx, c.th, c.sess)
+	c.h.trackMissionTurn(ctx, c.th, c.sess)
 	receipt := say.T("已接手目标「%s」。是否做完由你确认。进度记在%s，可以在那里修改或归档。", inFull(goal), missionLink(mid))
 	if len(milestones) > 0 {
 		receipt = say.T("已接手目标「%s」。完成标准是：%s。进度记在%s，可以在那里修改或归档。", inFull(goal), inFull(strings.Join(milestones, say.T("；"))), missionLink(mid))
