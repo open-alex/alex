@@ -342,8 +342,8 @@ func TestContinueReachesTheSameNativeSession(t *testing.T) {
 					if answer := v.Messages[len(v.Messages)-1].Content; !strings.Contains(answer, "端口用 8080 开始改配置 继续") {
 						t.Errorf("it only remembers: %s", answer)
 					}
-					if next.SessionID != first.SessionID || next.Harness != harness {
-						t.Errorf("went on in %s on %s, want %s on %s", next.SessionID, next.Harness, first.SessionID, harness)
+					if v.Session.ID != first.SessionID || v.Session.Harness != harness {
+						t.Errorf("went on in %s on %s, want %s on %s", v.Session.ID, v.Session.Harness, first.SessionID, harness)
 					}
 				})
 			}
@@ -510,7 +510,6 @@ func TestContinueAfterAlexSwitchedExecutors(t *testing.T) {
 
 // The device is still away, so nobody knows how far the turn got.
 func TestContinueWhileTheDeviceIsAway(t *testing.T) {
-	const why = "设备 mac 不在线，还不知道上一轮做到哪了，等设备回来再发。"
 	s := newResumeSite(t, "本机", domain.HarnessCC)
 	first := s.say("", "先定下端口用 8080")
 	s.ends(first.ThreadID, domain.SessionCompleted)
@@ -519,11 +518,12 @@ func TestContinueWhileTheDeviceIsAway(t *testing.T) {
 	s.busyWith(2)
 	s.leave()
 	s.hub.Load().startedAt = time.Now().Add(-time.Minute)
-	w := webCall(t, s.hub.Load(), "POST", "/api/v1/chat/send", map[string]string{"prompt": "继续", "thread_id": string(first.ThreadID)}, viaLocal)
-	if w.Code == 200 || !strings.Contains(w.Body.String(), why) {
-		t.Fatalf("%d %s", w.Code, w.Body)
-	}
+	s.say(first.ThreadID, "继续")
+	wantWaiting(t, s.hub.Load(), first.ThreadID, "held", "设备 mac 不在线，等它回来再发。", "继续")
 	s.mood("fine")
 	s.arrive()
-	s.goesOn(first, domain.SessionCompleted)
+	v := s.ends(first.ThreadID, domain.SessionCompleted)
+	if got := s.turns(); len(got) != 3 || got[2] != got[0] || v.Session.ID != first.SessionID {
+		t.Fatalf("the executor was handed %v in %s", got, v.Session.ID)
+	}
 }

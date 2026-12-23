@@ -4,8 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-
+	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
@@ -129,6 +130,7 @@ type Delivery struct {
 	Reversible   bool
 	PriorID      string
 	CoalesceKey  string
+	Followups    []string // the waiting words this turn is made of
 }
 
 func (s *Store) QueueDelivery(ctx context.Context, d Delivery) error {
@@ -164,6 +166,15 @@ func (s *Store) QueueDelivery(ctx context.Context, d Delivery) error {
 	if d.CoalesceKey != "" {
 		if err = bindTrigger(ctx, tx, d.CoalesceKey, it.SessionID); err != nil {
 			return err
+		}
+	}
+	for _, id := range d.Followups { // with the turn itself, so that they go out once
+		res, err := tx.ExecContext(ctx, `UPDATE instructions SET item=json_set(item,'$.status','sent','$.turn',?),updated_at=? WHERE id=? AND source='followup' AND status='held'`, it.ID, nowRFC3339(), id)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n != 1 {
+			return fmt.Errorf("the words %s are no longer waiting", id)
 		}
 	}
 	return tx.Commit()
@@ -357,4 +368,201 @@ func (s *Store) ContinueDelivery(ctx context.Context, d Delivery, nextID string)
 		return err
 	}
 	return tx.Commit()
+}
+
+// Followup is what was said in a conversation while a turn was still going on.
+// It lies among the turns, but has no session and none of their states, so
+// nothing that counts, stops or recovers turns takes it for one.
+type Followup struct {
+	ID       string           `json:"id"`
+	ThreadID domain.ThreadID  `json:"thread_id"`
+	Key      string           `json:"request_id,omitempty"` // what its sender calls it
+	Text     string           `json:"instruction"`
+	Status   string           `json:"status"`
+	Why      string           `json:"error,omitempty"` // why it was not sent
+	At       time.Time        `json:"enqueued_at"`
+	Message  domain.MessageID `json:"message"`        // what it is called once it stands in the conversation
+	Turn     string           `json:"turn,omitempty"` // the instruction it became part of
+	Past     string           `json:"past,omitempty"` // the turn whose bad end does not hold it back
+	Request  string           `json:"-"`              // all it takes to send it
+}
+
+const (
+	FollowupHeld    = "held"    // goes out when the turn is over
+	FollowupSending = "sending" // handed to the device, which has not answered yet
+	FollowupUnsent  = "unsent"  // the turn ended badly, so only its author sends it
+	FollowupSent    = "sent"
+	FollowupDropped = "dropped"
+)
+
+func (s *Store) AddFollowup(ctx context.Context, f Followup) error {
+	raw, err := json.Marshal(f)
+	if err == nil {
+		_, err = s.writer.ExecContext(ctx, `INSERT INTO instructions(id,source,item,queue_json,updated_at) VALUES(?,'followup',?,?,?)`, f.ID, string(raw), f.Request, nowRFC3339())
+	}
+	return err
+}
+
+// MoveFollowup saves f if it is still in one of the states given. Words that wait
+// again do not stand in the conversation meanwhile.
+func (s *Store) MoveFollowup(ctx context.Context, f Followup, from ...string) (bool, error) {
+	raw, err := json.Marshal(f)
+	if err != nil {
+		return false, err
+	}
+	states, _ := json.Marshal(from)
+	tx, err := s.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	res, err := tx.ExecContext(ctx, `UPDATE instructions SET item=?,updated_at=? WHERE id=? AND source='followup' AND status IN (SELECT value FROM json_each(?))`, string(raw), nowRFC3339(), f.ID, string(states))
+	if err != nil {
+		return false, err
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return false, nil
+	}
+	if f.Status != FollowupSent {
+		if _, err = tx.ExecContext(ctx, `DELETE FROM messages WHERE id=?`, f.Message); err != nil {
+			return false, err
+		}
+	}
+	return true, tx.Commit()
+}
+
+// Followups lists what a conversation still has to say, in the order it was said.
+func (s *Store) Followups(ctx context.Context, tid domain.ThreadID) ([]Followup, error) {
+	list, err := s.followups(ctx, `json_extract(item,'$.thread_id')=? AND status IN ('held','sending','unsent') ORDER BY rowid`, tid)
+	slices.SortStableFunc(list, func(a, b Followup) int { return a.At.Compare(b.At) }) // one that comes back keeps its place
+	return list, err
+}
+
+// FollowupBy finds one by its own number, or the latest by its sender's.
+func (s *Store) FollowupBy(ctx context.Context, id, key string) (Followup, error) {
+	list, err := s.followups(ctx, `(id=?1 OR ?1='' AND json_extract(item,'$.request_id')=?2) ORDER BY rowid DESC LIMIT 1`, id, key)
+	if err == nil && len(list) == 0 {
+		err = sql.ErrNoRows
+	}
+	if err != nil {
+		return Followup{}, err
+	}
+	return list[0], nil
+}
+
+// FollowupsOf lists what a turn was made of.
+func (s *Store) FollowupsOf(ctx context.Context, turn string) ([]Followup, error) {
+	return s.followups(ctx, `status='sent' AND json_extract(item,'$.turn')=? ORDER BY rowid`, turn)
+}
+
+func (s *Store) followups(ctx context.Context, where string, args ...any) ([]Followup, error) {
+	rows, err := s.reader.QueryContext(ctx, `SELECT item,queue_json FROM instructions WHERE source='followup' AND `+where, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var list []Followup
+	for rows.Next() {
+		var raw string
+		var f Followup
+		if err = rows.Scan(&raw, &f.Request); err != nil {
+			return nil, err
+		}
+		if err = json.Unmarshal([]byte(raw), &f); err != nil {
+			return nil, err
+		}
+		list = append(list, f)
+	}
+	return list, rows.Err()
+}
+
+// WaitingThreads lists the conversations with words that go out by themselves.
+func (s *Store) WaitingThreads(ctx context.Context) ([]domain.ThreadID, error) {
+	rows, err := s.reader.QueryContext(ctx, `SELECT DISTINCT json_extract(item,'$.thread_id') FROM instructions WHERE source='followup' AND status IN ('held','sending')`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var list []domain.ThreadID
+	for rows.Next() {
+		var tid domain.ThreadID
+		if err = rows.Scan(&tid); err != nil {
+			return nil, err
+		}
+		list = append(list, tid)
+	}
+	return list, rows.Err()
+}
+
+// ReturnFollowups takes back the turns made of such words that never left for a
+// device before the Hub went away. What they need to go out is with the words.
+func (s *Store) ReturnFollowups(ctx context.Context) (sessions []domain.SessionID, err error) {
+	tx, err := s.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	rows, err := tx.QueryContext(ctx, `DELETE FROM instructions WHERE delivery='queued' AND source='chat'
+ AND id IN (SELECT json_extract(item,'$.turn') FROM instructions WHERE source='followup' AND status='sent') RETURNING session_id`)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var sid domain.SessionID
+		if err = rows.Scan(&sid); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		sessions = append(sessions, sid)
+	}
+	if err = errors.Join(rows.Err(), rows.Close()); err != nil {
+		return nil, err
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE instructions SET item=json_remove(json_set(item,'$.status','held'),'$.turn'),updated_at=?
+ WHERE source='followup' AND status='sent' AND json_extract(item,'$.turn') NOT IN (SELECT id FROM instructions)`, nowRFC3339()); err != nil {
+		return nil, err
+	}
+	if _, err = tx.ExecContext(ctx, `DELETE FROM messages WHERE id IN (SELECT json_extract(item,'$.message') FROM instructions WHERE source='followup' AND status='held')`); err != nil {
+		return nil, err
+	}
+	return sessions, tx.Commit()
+}
+
+// LastTurn is the latest turn of a conversation and how it stands. sql.ErrNoRows
+// means there was none.
+func (s *Store) LastTurn(ctx context.Context, tid domain.ThreadID) (d Delivery, session string, err error) {
+	var raw string
+	err = s.reader.QueryRowContext(ctx, `SELECT i.item,i.source,i.delivery,s.status FROM sessions s JOIN instructions i ON i.session_id=s.id
+ WHERE s.thread_id=? AND i.delivery<>'' ORDER BY i.rowid DESC LIMIT 1`, tid).Scan(&raw, &d.Source, &d.State, &session)
+	if err == nil {
+		err = json.Unmarshal([]byte(raw), &d.Item)
+	}
+	return d, session, err
+}
+
+// TurnFor is the latest turn a message began, and how its session stands.
+func (s *Store) TurnFor(ctx context.Context, msg domain.MessageID) (d Delivery, session string, err error) {
+	var raw string
+	err = s.reader.QueryRowContext(ctx, `SELECT i.item,i.source,i.delivery,s.status FROM instructions i JOIN sessions s ON s.id=i.session_id
+ WHERE json_extract(i.item,'$.input_message_id')=? AND i.delivery<>'' ORDER BY i.rowid DESC LIMIT 1`, msg).Scan(&raw, &d.Source, &d.State, &session)
+	if err == nil {
+		err = json.Unmarshal([]byte(raw), &d.Item)
+	}
+	return d, session, err
+}
+
+// SayMessage stores a sentence as it is handed over. One that an earlier attempt
+// stored already moves to the end, where its answer will be.
+func (s *Store) SayMessage(ctx context.Context, m domain.Message) (domain.Message, error) {
+	if m.ID != "" {
+		res, err := s.writer.ExecContext(ctx, `UPDATE messages SET rowid=(SELECT MAX(rowid)+1 FROM messages),created_at=? WHERE id=? AND thread_id=? AND recalled=0`, nowRFC3339(), m.ID, m.ThreadID)
+		if err != nil {
+			return m, err
+		}
+		if n, _ := res.RowsAffected(); n == 1 {
+			m.Content, m.Truncated, _ = domain.BoundTaskReport(m.Content, m.TranscriptRef)
+			return m, nil
+		}
+	}
+	return appendMessage(ctx, s.writer, m)
 }

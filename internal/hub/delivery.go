@@ -22,6 +22,9 @@ func (h *Hub) queueTurn(ctx context.Context, turn QueuedTurn, mid domain.Mission
 	d := store.Delivery{Source: "chat", ProjectID: req.observedProject.ID, ExclusiveKey: turn.ExclusiveKey, CoalesceKey: req.coalesceKey,
 
 		Item: store.MissionMailboxItem{ID: p.CommandID, CommandID: p.CommandID, ThreadID: turn.ThreadID, SessionID: turn.SessionID, NodeID: turn.NodeID, InputID: input.ID, MissionID: mid}}
+	for _, f := range req.together {
+		d.Followups = append(d.Followups, f.ID)
+	}
 	if req.missionItemID != "" {
 		d.Source = "mission"
 	}

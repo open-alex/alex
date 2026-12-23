@@ -1261,6 +1261,7 @@ func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, event *callb
 			}, nil
 		}
 		errCh := make(chan error, 1)
+		waits := ""
 		go func() {
 			bgCtx, bgCancel := context.WithTimeout(asyncBase, feishuCardActionAsyncTimeout)
 			defer bgCancel()
@@ -1299,6 +1300,11 @@ func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, event *callb
 				}
 			}
 			res, err := h.Send(bgCtx, again)
+			if res.Held {
+				waits = res.StatusText
+				errCh <- err
+				return
+			}
 			var reply domain.OutboxEntry
 			if err == nil && routed {
 				// As for a message, so that a restart does not lose the answer.
@@ -1349,6 +1355,9 @@ func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, event *callb
 				return &callback.CardActionTriggerResponse{
 					Toast: &callback.Toast{Type: "error", Content: say.T("重试失败：%s", err.Error())},
 				}, nil
+			}
+			if waits != "" {
+				return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "info", Content: waits}}, nil
 			}
 			return &callback.CardActionTriggerResponse{
 				Toast: &callback.Toast{Type: "success", Content: say.T("已重新派发任务")},

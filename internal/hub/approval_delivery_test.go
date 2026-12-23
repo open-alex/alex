@@ -270,51 +270,24 @@ func TestFinishedTurnStillTellsWhetherItHeard(t *testing.T) {
 	}
 }
 
-// Somebody has to say so when the words went nowhere, and if the turn has ended
-// they simply start the next one.
+// The turn ends while the words are on their way. They start the next one.
 func TestWordsTheRunningTurnDidNotTake(t *testing.T) {
 	const words = "标题改短一点"
-	gone := &protocol.WireError{Code: protocol.CodeNotRunning, Message: "这轮任务没有在这台设备上运行"}
-	begin := func(t *testing.T) (*Hub, *stopDevice, SendResult, map[string]string) {
-		h := newTestHub(t)
-		mac := newStopDevice(t, h, "mac")
-		mac.deaf = gone
-		res := chat(t, h, "整理值班手册", nil)
-		return h, mac, res, map[string]string{"thread_id": string(res.ThreadID)}
+	h := newTestHub(t)
+	mac := newStopDevice(t, h, "mac")
+	mac.deaf = &protocol.WireError{Code: protocol.CodeNotRunning, Message: "这轮任务没有在这台设备上运行"}
+	res := chat(t, h, "整理值班手册", nil)
+	first := mac.dispatched(1)
+	if more := tell(t, h, res.ThreadID, words, nil); more.Steered || !more.Held {
+		t.Fatalf("%+v", more)
 	}
-	t.Run("the turn has just ended", func(t *testing.T) {
-		h, mac, res, here := begin(t)
-		first := mac.dispatched(1)
-		go func() {
-			time.Sleep(300 * time.Millisecond)
-			mac.emit(res.SessionID, protocol.EventSessionCompleted, ending(first, map[string]any{}))
-		}()
-		next := chat(t, h, words, here)
-		if next.Steered || next.SessionID != res.SessionID || mac.dispatched(2).UserPrompt != words {
-			t.Fatalf("%+v", next)
-		}
-		if n := strings.Count(openThread(t, h, res.ThreadID).said(), "没有送到"); n != 0 {
-			t.Fatal("said to be lost although they are being worked on")
-		}
-	})
-	t.Run("the turn goes on", func(t *testing.T) {
-		h, mac, res, here := begin(t)
-		here["prompt"], here["harness"] = words, "fake"
-		w := webCall(t, h, "POST", "/api/v1/chat/send", here, nil)
-		if w.Code == http.StatusOK || !strings.Contains(w.Body.String(), "没有送到") {
-			t.Fatalf("%d %s", w.Code, w.Body)
-		}
-		if said := openThread(t, h, res.ThreadID).said(); !strings.Contains(said, "上面这句没有送到") {
-			t.Fatalf("the sentence stands there as if it were being worked on:\n%s", said)
-		}
-		w = webCall(t, h, "POST", "/api/v1/threads/"+string(res.ThreadID)+"/steer", here, nil)
-		if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "没有送到") {
-			t.Fatalf("steer: %d %s", w.Code, w.Body)
-		}
-		if n := mac.count(protocol.MethodDispatchCommand); n != 1 {
-			t.Fatalf("%d turns at the same time", n)
-		}
-	})
+	mac.emit(res.SessionID, protocol.EventSessionCompleted, ending(first, map[string]any{}))
+	if next := mac.dispatched(2); next.SessionID != res.SessionID || next.UserPrompt != words {
+		t.Fatalf("%+v", next)
+	}
+	if said := openThread(t, h, res.ThreadID).said(); strings.Count(said, words) != 1 || strings.Contains(said, "没有送到") {
+		t.Fatalf("%s", said)
+	}
 }
 
 // The same for work that was taken over by a goal: an instruction the running
@@ -357,11 +330,10 @@ func TestInstructionTheRunningTurnDidNotTake(t *testing.T) {
 				}
 				return
 			}
-			if len(box) != 2 || box[1].Instruction != "目录只要两级" || !strings.Contains(said, "排在下一轮") {
+			if len(box) != 1 || !strings.Contains(said, "等它做完就发") {
 				t.Fatalf("%s %+v", said, box)
 			}
 			mac.event(first.SessionID, protocol.EventSessionCompleted, ending(first, map[string]any{}))
-			h.drainPendingMissions(ctx)
 			if next := mac.dispatched(2); !strings.Contains(next.UserPrompt, "目录只要两级") {
 				t.Fatalf("%q", next.UserPrompt)
 			}

@@ -1,0 +1,510 @@
+package hub
+
+import (
+	"encoding/json"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
+)
+
+// waitingWords is what the page shows under a conversation's messages.
+type waitingWords struct {
+	ID     string `json:"id"`
+	Text   string `json:"text"`
+	Status string `json:"status"`
+	Note   string `json:"note"`
+}
+
+func waitingIn(t *testing.T, h *Hub, tid domain.ThreadID) []waitingWords {
+	t.Helper()
+	w := webCall(t, h, "GET", "/api/v1/threads/"+string(tid), nil, nil)
+	var v struct {
+		Followups []waitingWords `json:"followups"`
+	}
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &v) != nil {
+		t.Fatalf("read conversation: %d %s", w.Code, w.Body)
+	}
+	return v.Followups
+}
+
+// tell says something more in a conversation, the way its page does.
+func tell(t *testing.T, h *Hub, tid domain.ThreadID, prompt string, more map[string]any) SendResult {
+	t.Helper()
+	body := map[string]any{"thread_id": tid, "prompt": prompt}
+	for k, v := range more {
+		body[k] = v
+	}
+	return mustSend(t, h, body)
+}
+
+func wantWaiting(t *testing.T, h *Hub, tid domain.ThreadID, status, note string, texts ...string) []waitingWords {
+	t.Helper()
+	list := waitingIn(t, h, tid)
+	var got []string
+	for _, w := range list {
+		got = append(got, w.Text)
+		if w.Status != status || !strings.Contains(w.Note, note) {
+			t.Fatalf("%q is %s, %q; want %s, %q", w.Text, w.Status, w.Note, status, note)
+		}
+	}
+	if !slices.Equal(got, texts) {
+		t.Fatalf("waiting: %q, want %q", got, texts)
+	}
+	return list
+}
+
+// done has a device finish a turn with an answer.
+func (d *stopDevice) done(cmd protocol.DispatchCommandParams) {
+	d.t.Helper()
+	d.event(cmd.SessionID, protocol.EventSessionStarted, map[string]any{"command_id": cmd.CommandID, "cli_session_ref": "cli-" + string(cmd.SessionID)})
+	d.event(cmd.SessionID, protocol.EventAssistantMessage, map[string]any{"text": "做完了：" + cmd.UserPrompt, "command_id": cmd.CommandID})
+	d.event(cmd.SessionID, protocol.EventSessionCompleted, ending(cmd, map[string]any{}))
+}
+
+// noMore checks that nothing else reaches the device.
+func (d *stopDevice) noMore(n int) {
+	d.t.Helper()
+	time.Sleep(150 * time.Millisecond)
+	if got := d.count(protocol.MethodDispatchCommand); got != n {
+		d.t.Fatalf("%d turns reached the device, want %d", got, n)
+	}
+}
+
+// Claude, Antigravity and Pi hear nothing once they work. What the owner adds
+// waits, and becomes the next turn of the same session.
+func TestWordsWaitForAnExecutorThatCannotHear(t *testing.T) {
+	for _, kind := range []string{"cc", "agy", "pi"} {
+		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
+			h := newTestHub(t)
+			mac := newStopDevice(t, h, "mac")
+			res := chat(t, h, "整理值班手册", map[string]string{"harness": kind})
+			first := mac.dispatched(1)
+			tell(t, h, res.ThreadID, "顺便把标题改短", nil)
+			tell(t, h, res.ThreadID, "再加一个日期", nil)
+			wantWaiting(t, h, res.ThreadID, "held", "等它做完就发", "顺便把标题改短", "再加一个日期")
+			if said := openThread(t, h, res.ThreadID).said(); strings.Contains(said, "标题") {
+				t.Fatalf("it stands among what the executor has read:\n%s", said)
+			}
+			mac.noMore(1)
+			mac.done(first)
+			next := mac.dispatched(2)
+			if next.SessionID != first.SessionID || next.ResumeRef == "" || next.UserPrompt != "顺便把标题改短\n\n再加一个日期" {
+				t.Fatalf("went on in %s (%q) with %q", next.SessionID, next.ResumeRef, next.UserPrompt)
+			}
+			wantWaiting(t, h, res.ThreadID, "", "")
+			said := openThread(t, h, res.ThreadID).said()
+			if want := "user: 整理值班手册\nassistant: 做完了：整理值班手册\nuser: 顺便把标题改短\nuser: 再加一个日期"; said != want {
+				t.Fatalf("the conversation reads\n%s", said)
+			}
+			mac.done(next)
+			mac.noMore(2)
+		})
+	}
+}
+
+// Queued, starting or waiting for an approval is as busy as running. A second
+// session next to it used to start.
+func TestWordsWaitWhateverTheTurnIsAt(t *testing.T) {
+	t.Run("queued", func(t *testing.T) {
+		h := newTestHub(t)
+		oneAtATime(t, h)
+		mac := newStopDevice(t, h, "mac")
+		chat(t, h, "先跑这个", nil)
+		busy := mac.dispatched(1)
+		res := chat(t, h, "排着的这个", nil)
+		tell(t, h, res.ThreadID, "它的补充", nil)
+		wantWaiting(t, h, res.ThreadID, "held", "等它做完就发", "它的补充")
+		mac.done(busy)
+		second := mac.dispatched(2)
+		if second.UserPrompt != "排着的这个" {
+			t.Fatalf("next came %q", second.UserPrompt)
+		}
+		mac.noMore(2)
+		mac.done(second)
+		if third := mac.dispatched(3); third.UserPrompt != "它的补充" || third.SessionID != second.SessionID {
+			t.Fatalf("%s got %q", third.SessionID, third.UserPrompt)
+		}
+	})
+	t.Run("waiting for an approval", func(t *testing.T) {
+		h := newTestHub(t)
+		mac := newStopDevice(t, h, "mac")
+		res := chat(t, h, "整理值班手册", nil)
+		first := mac.dispatched(1)
+		mac.event(first.SessionID, protocol.EventApprovalRequested, map[string]any{"approval_id": "apr_1", "kind": "tool_permission", "body": `{"command":"ls"}`, "command_id": first.CommandID})
+		if s := openThread(t, h, res.ThreadID).Session.Status; s != domain.SessionWaitingApproval {
+			t.Fatalf("the turn is %s", s)
+		}
+		tell(t, h, res.ThreadID, "顺便把标题改短", nil)
+		wantWaiting(t, h, res.ThreadID, "held", "等它做完就发", "顺便把标题改短")
+		mac.noMore(1)
+		mac.done(first)
+		if next := mac.dispatched(2); next.SessionID != first.SessionID || next.UserPrompt != "顺便把标题改短" {
+			t.Fatalf("%+v", next)
+		}
+	})
+}
+
+// More effort, another model or another program is for the next turn. It used to
+// start a second session next to the one at work.
+func TestOtherSettingsWaitForTheNextTurn(t *testing.T) {
+	for name, more := range map[string]map[string]any{
+		"effort":     {"effort": "high"},
+		"model":      {"model": "other"},
+		"program":    {"harness": "cc"},
+		"permission": {"permission_mode": "accept_edits"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := newTestHub(t)
+			mac := newStopDevice(t, h, "mac")
+			res := chat(t, h, "整理值班手册", nil)
+			first := mac.dispatched(1)
+			tell(t, h, res.ThreadID, "想仔细一点", more)
+			wantWaiting(t, h, res.ThreadID, "held", "等它做完就发", "想仔细一点")
+			mac.noMore(1)
+			if mac.count(protocol.MethodSteerTurn) != 0 || mac.count(protocol.MethodInterruptTurn) != 0 {
+				t.Fatal("the running turn was touched")
+			}
+			mac.done(first)
+			next := mac.dispatched(2)
+			got := map[string]any{"effort": next.Effort, "model": next.Model, "harness": string(next.Harness), "permission_mode": string(next.PermissionMode)}
+			for k, v := range more {
+				if got[k] != v {
+					t.Errorf("%s is %v, want %v", k, got[k], v)
+				}
+			}
+		})
+	}
+}
+
+// Two sentences at the same moment are still one after the other.
+func TestTwoSentencesAtOnceAreBothDone(t *testing.T) {
+	for range 10 {
+		h := newTestHub(t)
+		mac := newStopDevice(t, h, "mac")
+		res := chat(t, h, "整理值班手册", map[string]string{"harness": "cc"})
+		mac.done(mac.dispatched(1))
+		var both sync.WaitGroup
+		for _, words := range []string{"第一句", "第二句"} {
+			both.Go(func() { tell(t, h, res.ThreadID, words, nil) })
+		}
+		both.Wait()
+		second := mac.dispatched(2)
+		mac.noMore(2)
+		mac.done(second)
+		third := mac.dispatched(3)
+		if got := []string{second.UserPrompt, third.UserPrompt}; !slices.Contains(got, "第一句") || !slices.Contains(got, "第二句") {
+			t.Fatalf("the device was told %q", got)
+		}
+		if second.SessionID != third.SessionID {
+			t.Fatal("in two sessions")
+		}
+	}
+}
+
+// A picture cannot be added to a running turn, so the sentence waits with it.
+func TestAttachmentsWaitWithTheirSentence(t *testing.T) {
+	h := newTestHub(t)
+	h.assets = NewAssetStore(h.store, t.TempDir(), 0)
+	asset, err := h.store.CreateAsset(t.Context(), domain.Asset{ID: "ast_1", Name: "标题.png", ContentType: "image/png", SizeBytes: 3, SHA256: "x", StoragePath: "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mac := newStopDevice(t, h, "mac")
+	res := chat(t, h, "整理值班手册", nil)
+	first := mac.dispatched(1)
+	tell(t, h, res.ThreadID, "标题照这张图来", map[string]any{"asset_ids": []string{asset.ID}})
+	wantWaiting(t, h, res.ThreadID, "held", "等它做完就发", "标题照这张图来")
+	if n := mac.count(protocol.MethodSteerTurn); n != 0 {
+		t.Fatal("the sentence went without its picture")
+	}
+	mac.done(first)
+	next := mac.dispatched(2)
+	if len(next.Attachments) != 1 || next.Attachments[0].ID != asset.ID {
+		t.Fatalf("went out with %+v", next.Attachments)
+	}
+	msgs := openThread(t, h, res.ThreadID).Messages
+	if last := msgs[len(msgs)-1]; len(last.Attachments) != 1 {
+		t.Fatalf("shown as %+v", last)
+	}
+}
+
+// Codex refuses words before it has named the turn and after it has finished.
+// They are done once all the same.
+func TestWordsTheDeviceRefusesAreDoneNext(t *testing.T) {
+	h := newTestHub(t)
+	mac := newStopDevice(t, h, "mac")
+	res := chat(t, h, "整理值班手册", nil)
+	first := mac.dispatched(1)
+	mac.mu.Lock()
+	mac.deaf = &protocol.WireError{Code: -32003, Message: "codex active turn not found"}
+	mac.mu.Unlock()
+	if more := tell(t, h, res.ThreadID, "顺便把标题改短", nil); more.Steered {
+		t.Fatalf("%+v", more)
+	}
+	wantWaiting(t, h, res.ThreadID, "held", "等它做完就发", "顺便把标题改短")
+	mac.done(first)
+	if next := mac.dispatched(2); next.UserPrompt != "顺便把标题改短" {
+		t.Fatalf("%q", next.UserPrompt)
+	}
+	mac.noMore(2)
+	if n := strings.Count(openThread(t, h, res.ThreadID).said(), "顺便把标题改短\n") + strings.Count(openThread(t, h, res.ThreadID).said(), "user: 顺便把标题改短"); n != 1 {
+		t.Fatalf("said %d times\n%s", n, openThread(t, h, res.ThreadID).said())
+	}
+}
+
+// A device that still has a turn of the session, or is just shutting down, takes
+// no other one. Its refusal used to go nowhere, and the sentence with it.
+func TestWordsADeviceIsTooBusyForGoOutLater(t *testing.T) {
+	h := newTestHub(t)
+	mac := newStopDevice(t, h, "mac")
+	busy := func(e *protocol.WireError) {
+		mac.mu.Lock()
+		mac.full = e
+		mac.mu.Unlock()
+	}
+	no := &protocol.WireError{Code: protocol.CodeBusy, Message: "session busy or node stopping"}
+	busy(no)
+	res := chat(t, h, "整理值班手册", map[string]string{"harness": "cc"})
+	mac.dispatched(1)
+	held := func(texts ...string) {
+		t.Helper()
+		waitForCondition(t, 3*time.Second, func() bool { return len(waitingIn(t, h, res.ThreadID)) == len(texts) }, "the words to be kept")
+		wantWaiting(t, h, res.ThreadID, "held", "", texts...)
+	}
+	held("整理值班手册")
+	tell(t, h, res.ThreadID, "顺便把标题改短", nil)
+	mac.dispatched(2) // the device is asked again, and refuses again
+	held("整理值班手册", "顺便把标题改短")
+	busy(nil)
+	flushAll(t, h)
+	next := mac.dispatched(3)
+	if next.Harness != domain.HarnessCC || !strings.HasPrefix(next.UserPrompt, "整理值班手册") {
+		t.Fatalf("%+v", next)
+	}
+	mac.done(next)
+	if next.UserPrompt == "整理值班手册" {
+		mac.done(mac.dispatched(4))
+	}
+	if said := openThread(t, h, res.ThreadID).said(); strings.Count(said, "user: 整理值班手册") != 1 || strings.Count(said, "user: 顺便把标题改短") != 1 {
+		t.Fatalf("%s", said)
+	}
+}
+
+// The refusal may come after more has been said. The order stays.
+func TestWordsBehindARefusedTurnKeepTheirPlace(t *testing.T) {
+	h := newTestHub(t)
+	mac := newStopDevice(t, h, "mac")
+	res := chat(t, h, "整理值班手册", map[string]string{"harness": "cc"})
+	first := mac.dispatched(1)
+	tell(t, h, res.ThreadID, "顺便把标题改短", nil)
+	turnedAway(t.Context(), h, first.CommandID, &protocol.WireError{Code: protocol.CodeBusy, Message: "session busy or node stopping"})
+	wantWaiting(t, h, res.ThreadID, "held", "", "整理值班手册", "顺便把标题改短")
+}
+
+// Words the running turn takes in are part of it and wait for nothing.
+func TestWordsTheRunningTurnTakesInAreNotDoneAgain(t *testing.T) {
+	h := newTestHub(t)
+	mac := newStopDevice(t, h, "mac")
+	res := chat(t, h, "整理值班手册", nil)
+	first := mac.dispatched(1)
+	if more := tell(t, h, res.ThreadID, "顺便把标题改短", nil); !more.Steered {
+		t.Fatalf("%+v", more)
+	}
+	var p protocol.SteerTurnParams
+	if mac.wait(protocol.MethodSteerTurn, 1, &p); p.SessionID != first.SessionID || p.Prompt != "顺便把标题改短" {
+		t.Fatalf("%+v", p)
+	}
+	wantWaiting(t, h, res.ThreadID, "", "")
+	mac.done(first)
+	mac.noMore(1)
+	if said := openThread(t, h, res.ThreadID).said(); strings.Count(said, "user: 顺便把标题改短") != 1 {
+		t.Fatalf("%s", said)
+	}
+}
+
+// After a stop, a failure or a lost device nothing goes out by itself. The
+// sentence says so, and the owner sends it or drops it.
+func TestWordsAreNotSentAfterATurnThatEndedBadly(t *testing.T) {
+	for name, end := range map[string]func(*testing.T, *Hub, *stopDevice, protocol.DispatchCommandParams){
+		"stopped": func(t *testing.T, h *Hub, d *stopDevice, cmd protocol.DispatchCommandParams) {
+			mustStop(t, h, cmd.ThreadID, "正在停止")
+			d.killed(cmd)
+		},
+		"failed": func(_ *testing.T, _ *Hub, d *stopDevice, cmd protocol.DispatchCommandParams) {
+			d.event(cmd.SessionID, protocol.EventSessionError, ending(cmd, map[string]any{"error_class": domain.ErrProtocol, "message": "exit 1"}))
+		},
+		"device lost it": func(_ *testing.T, _ *Hub, d *stopDevice, _ protocol.DispatchCommandParams) {
+			d.drop()
+			d.connect()
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := newTestHub(t)
+			mac := newStopDevice(t, h, "mac")
+			res := chat(t, h, "整理值班手册", map[string]string{"harness": "cc"})
+			first := mac.dispatched(1)
+			tell(t, h, res.ThreadID, "顺便把标题改短", nil)
+			tell(t, h, res.ThreadID, "再加一个日期", nil)
+			end(t, h, mac, first)
+			waitForCondition(t, 3*time.Second, func() bool {
+				list := waitingIn(t, h, res.ThreadID)
+				return len(list) == 2 && list[1].Status == "unsent"
+			}, "the words to be given back")
+			list := wantWaiting(t, h, res.ThreadID, "unsent", "没有送到", "顺便把标题改短", "再加一个日期")
+			mac.noMore(1)
+			if w := webCall(t, h, "DELETE", "/api/v1/followups/"+list[0].ID, nil, nil); w.Code != 200 {
+				t.Fatalf("drop: %d %s", w.Code, w.Body)
+			}
+			if w := webCall(t, h, "POST", "/api/v1/followups/"+list[1].ID+"/resend", nil, nil); w.Code != 200 {
+				t.Fatalf("send again: %d %s", w.Code, w.Body)
+			}
+			if next := mac.dispatched(2); next.UserPrompt != "再加一个日期" {
+				t.Fatalf("%q", next.UserPrompt)
+			}
+			wantWaiting(t, h, res.ThreadID, "", "")
+			mac.noMore(2)
+		})
+	}
+}
+
+// The owner takes back what still waits.
+func TestWaitingWordsCanBeDropped(t *testing.T) {
+	h := newTestHub(t)
+	mac := newStopDevice(t, h, "mac")
+	res := chat(t, h, "整理值班手册", map[string]string{"harness": "cc"})
+	first := mac.dispatched(1)
+	tell(t, h, res.ThreadID, "顺便把标题改短", nil)
+	list := wantWaiting(t, h, res.ThreadID, "held", "等它做完就发", "顺便把标题改短")
+	if w := webCall(t, h, "DELETE", "/api/v1/followups/"+list[0].ID, nil, nil); w.Code != 200 {
+		t.Fatalf("drop: %d %s", w.Code, w.Body)
+	}
+	wantWaiting(t, h, res.ThreadID, "", "")
+	mac.done(first)
+	mac.noMore(1)
+	if w := webCall(t, h, "DELETE", "/api/v1/followups/"+list[0].ID, nil, nil); w.Code == 200 {
+		t.Fatal("dropped twice")
+	}
+}
+
+// What is said after the stop button is the next thing to do.
+func TestWordsSaidAfterTheStopGoOut(t *testing.T) {
+	h := newTestHub(t)
+	mac := newStopDevice(t, h, "mac")
+	res := chat(t, h, "整理值班手册", map[string]string{"harness": "cc"})
+	first := mac.dispatched(1)
+	tell(t, h, res.ThreadID, "停之前说的", nil)
+	mustStop(t, h, res.ThreadID, "正在停止")
+	tell(t, h, res.ThreadID, "停之后说的", nil)
+	mac.noMore(1)
+	mac.killed(first)
+	if next := mac.dispatched(2); next.UserPrompt != "停之后说的" {
+		t.Fatalf("%q", next.UserPrompt)
+	}
+	wantWaiting(t, h, res.ThreadID, "unsent", "没有送到", "停之前说的")
+}
+
+func restarted(t *testing.T, h *Hub) *Hub {
+	t.Helper()
+	next := New(h.store, h.vault, h.cfg)
+	if _, err := next.RecoverMissionMailboxes(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	return next
+}
+
+// What waits outlasts a restart of Alex, and goes out once.
+func TestWaitingWordsOutlastARestart(t *testing.T) {
+	t.Run("while the turn runs", func(t *testing.T) {
+		h := newTestHub(t)
+		mac := newStopDevice(t, h, "mac")
+		res := chat(t, h, "整理值班手册", map[string]string{"harness": "cc"})
+		first := mac.dispatched(1)
+		long := "顺便把标题改短。" + strings.Repeat("字", 9000) + "到此为止"
+		tell(t, h, res.ThreadID, long, map[string]any{"effort": "high"})
+		mac.drop()
+		h = restarted(t, h)
+		mac.serve(h)
+		mac.connect(first.SessionID)
+		wantWaiting(t, h, res.ThreadID, "held", "等它做完就发", long)
+		mac.noMore(1)
+		mac.done(first)
+		if next := mac.dispatched(2); next.UserPrompt != long || next.Effort != "high" {
+			t.Fatalf("went out as %d characters at %q", len(next.UserPrompt), next.Effort)
+		}
+		mac.done(mac.dispatched(2))
+		mac.noMore(2)
+	})
+	// Alex goes away after it has made a turn of the words and before that turn
+	// has left for the device.
+	t.Run("while their own turn is queued", func(t *testing.T) {
+		h := newTestHub(t)
+		oneAtATime(t, h)
+		mac := newStopDevice(t, h, "mac")
+		res := chat(t, h, "整理值班手册", map[string]string{"harness": "cc"})
+		first := mac.dispatched(1)
+		tell(t, h, res.ThreadID, "顺便把标题改短", nil)
+		tell(t, h, res.ThreadID, "再加一个日期", nil)
+		chat(t, h, "另一件事", nil)
+		mac.done(first)
+		other := mac.dispatched(2)
+		waitForCondition(t, 3*time.Second, func() bool { return len(waitingIn(t, h, res.ThreadID)) == 0 }, "their turn to be queued")
+		mac.drop()
+		h = restarted(t, h)
+		oneAtATime(t, h)
+		mac.serve(h)
+		mac.connect(other.SessionID)
+		mac.done(other)
+		waitForCondition(t, 3*time.Second, func() bool { flushAll(t, h); return mac.count(protocol.MethodDispatchCommand) == 3 }, "the words to go out")
+		if next := mac.dispatched(3); next.UserPrompt != "顺便把标题改短\n\n再加一个日期" {
+			t.Fatalf("%q", next.UserPrompt)
+		}
+		mac.done(mac.dispatched(3))
+		flushAll(t, h)
+		mac.noMore(3)
+		if said := openThread(t, h, res.ThreadID).said(); strings.Count(said, "user: 顺便把标题改短") != 1 {
+			t.Fatalf("%s", said)
+		}
+	})
+}
+
+// A device that never says whether it took the words in is asked again under the
+// same number, so that they are neither lost nor said twice.
+func TestWordsWithoutAnAnswerAreAskedAbout(t *testing.T) {
+	h := newTestHub(t)
+	mac := newStopDevice(t, h, "mac")
+	res := chat(t, h, "整理值班手册", nil)
+	first := mac.dispatched(1)
+	mac.mu.Lock()
+	mac.mute = true
+	mac.mu.Unlock()
+	if more := tell(t, h, res.ThreadID, "顺便把标题改短", nil); more.Steered {
+		t.Fatalf("%+v", more)
+	}
+	wantWaiting(t, h, res.ThreadID, "sending", "", "顺便把标题改短")
+	mac.mu.Lock()
+	mac.mute = false
+	mac.mu.Unlock()
+	flushAll(t, h)
+	var once, again protocol.SteerTurnParams
+	mac.wait(protocol.MethodSteerTurn, 1, &once)
+	mac.wait(protocol.MethodSteerTurn, 2, &again)
+	if once.CommandID == "" || once.CommandID != again.CommandID {
+		t.Fatalf("asked about %q, then %q", once.CommandID, again.CommandID)
+	}
+	waitForCondition(t, 3*time.Second, func() bool { return len(waitingIn(t, h, res.ThreadID)) == 0 }, "the words to arrive")
+	mac.done(first)
+	mac.noMore(1)
+}
+
+func flushAll(t *testing.T, h *Hub) {
+	t.Helper()
+	sendWaiting(t.Context(), h)
+}

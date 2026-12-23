@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"slices"
-	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/say"
@@ -80,53 +79,6 @@ func noteOpening(ctx context.Context, h *Hub, id domain.SessionID, opened bool, 
 		return nil
 	}
 	return h.store.SetSystemState(ctx, noResumeKey(id), now)
-}
-
-// afterCut waits for the device to say how far a turn got that a restart or a
-// lost connection cut off. Until then the turn only looks as if it were still
-// running, and words meant for it would go nowhere.
-func afterCut(ctx context.Context, h *Hub, tid domain.ThreadID) error {
-	if ctx.Value(nodeReadLoopKey{}) != nil {
-		return nil // the report we wait for arrives on this very loop
-	}
-	// A device needs a moment longer when the whole service has just started.
-	limit := h.startedAt.Add(10 * time.Second)
-	if soon := time.Now().Add(2 * time.Second); soon.After(limit) {
-		limit = soon
-	}
-	for {
-		device, err := cutOn(ctx, h, tid)
-		if err != nil {
-			return err
-		}
-		if device == "" {
-			return nil
-		}
-		if time.Now().After(limit) {
-			if away := offline(ctx, h, device); away != "" {
-				return refusal(say.T("%s，还不知道上一轮做到哪了，等设备回来再发。%s", away, wayOut(ctx, h, tid)))
-			}
-			return refusal(say.T("正在和设备核对上一轮做到哪了，过几秒再发。"))
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(50 * time.Millisecond):
-		}
-	}
-}
-
-// cutOn names the device a conversation's running turn lost contact with.
-func cutOn(ctx context.Context, h *Hub, tid domain.ThreadID) (domain.NodeID, error) {
-	turns, err := currentTurns(ctx, h, tid)
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	for _, d := range turns {
-		if _, cut := h.recoveries[d.Item.ID]; cut && d.State == "sent" {
-			return d.Item.NodeID, nil
-		}
-	}
-	return "", err
 }
 
 // pageConversation tells whether a conversation the owner began on the page is

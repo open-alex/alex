@@ -53,9 +53,8 @@ func TestGoingOnElsewhereWhileTheDeviceIsAway(t *testing.T) {
 					mustStop(t, h, first.ThreadID, "等设备回来再停")
 				}
 				here := map[string]any{"prompt": "继续", "thread_id": first.ThreadID}
-				if w := webCall(t, h, "POST", "/api/v1/chat/send", here, viaLocal); w.Code == 200 || !strings.Contains(w.Body.String(), "设备 mac 不在线") || !strings.Contains(w.Body.String(), "换一台在线的设备") {
-					t.Fatalf("a sentence for the lost device: %d %s", w.Code, w.Body)
-				}
+				mustSend(t, h, here)
+				wantWaiting(t, h, first.ThreadID, "held", "设备 mac 不在线，等它回来再发。急用的话，在网页上换一台在线的设备再发。", "继续")
 
 				moved := mustSend(t, h, map[string]any{"prompt": "接着整理", "thread_id": first.ThreadID, "node": "laptop", "force_new_session": over})
 				next := laptop.dispatched(1)
@@ -71,7 +70,7 @@ func TestGoingOnElsewhereWhileTheDeviceIsAway(t *testing.T) {
 				laptop.works(next, "cli-laptop")
 				laptop.answers(next, "整理好了")
 
-				mustSend(t, h, here)
+				// What waited for the lost device goes on where the conversation is now.
 				if again := laptop.dispatched(2); again.SessionID != next.SessionID || again.ResumeRef != "cli-laptop" {
 					t.Fatalf("the second sentence went to %s with %q", again.SessionID, again.ResumeRef)
 				}

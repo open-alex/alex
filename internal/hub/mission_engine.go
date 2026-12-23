@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -269,6 +270,10 @@ func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domai
 		h.missionMu.Unlock()
 		return nil, nil, nil
 	}
+	if occupied(ctx, h, missionID) {
+		h.missionMu.Unlock()
+		return nil, nil, nil
+	}
 	// Claiming marks the item 'in_flight' atomically in SQLite, preserving single-flight
 	// even after missionMu is released around h.Send.
 	claimed, err := h.store.ClaimNextMissionMailboxItem(ctx, missionID)
@@ -416,8 +421,21 @@ func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domai
 	return claimed, &sendRes, nil
 }
 
+// occupied tells whether the conversation of the mission's next step is still at
+// something the owner said there. The step stays in the queue until it is free.
+func occupied(ctx context.Context, h *Hub, mid domain.MissionID) bool {
+	items, _ := h.store.ListMissionMailbox(ctx, mid)
+	i := slices.IndexFunc(items, func(it store.MissionMailboxItem) bool { return it.Status == "pending" })
+	if i < 0 || items[i].ThreadID == "" {
+		return false
+	}
+	_, busy, _ := underWay(ctx, h, items[i].ThreadID)
+	waiting, _ := h.store.Followups(ctx, items[i].ThreadID)
+	return busy || slices.ContainsFunc(waiting, func(f store.Followup) bool { return f.Status != store.FollowupUnsent })
+}
+
 // finishMission completes the in-flight mailbox item, tracks consecutive failures
-// (auto-pausing on the 3rd failure per G06), and drains the next queued FIFO item if active.
+// (auto-pausing on the 3rd failure per G06). The next item goes out in goOn.
 // Non-mailbox / manual turns on a mission thread do NOT affect consecutive_failures or auto-pause.
 func (h *Hub) finishMission(ctx context.Context, mid domain.MissionID, sid domain.SessionID, id, status, reason string) error {
 	if mid == "" {
@@ -436,8 +454,7 @@ func (h *Hub) finishMission(ctx context.Context, mid domain.MissionID, sid domai
 	if id == "" {
 		return nil
 	}
-	stopped := status == "interrupted"
-	if stopped {
+	if status == "interrupted" {
 		if err := holdAfterStop(ctx, h, mid); err != nil {
 			return err
 		}
@@ -449,9 +466,6 @@ func (h *Hub) finishMission(ctx context.Context, mid domain.MissionID, sid domai
 		return err
 	}
 	h.publishMissionOutcome(mid, id, status == "failed", count, paused, reason)
-	if !paused && !stopped {
-		_, _, _ = h.DispatchNextMissionItem(ctx, mid)
-	}
 	return nil
 }
 
@@ -479,6 +493,9 @@ var errMissionSendUncertain = say.Errorf("设备可能已收到指令，请核�
 // it. An exact node receipt may still settle it after reconnect.
 func (h *Hub) RecoverMissionMailboxes(ctx context.Context) (int, error) {
 	if err := h.store.RecoverTriggerSlots(ctx); err != nil {
+		return 0, err
+	}
+	if err := returnWords(ctx, h); err != nil {
 		return 0, err
 	}
 	known, err := h.prepareDeliveries(ctx)

@@ -32,6 +32,8 @@ type stopDevice struct {
 	refuse  string              // the device's own reason for not stopping
 	ignores bool                // an older device program never answers a stop
 	deaf    *protocol.WireError // what it says to words for a running turn, if it does not take them
+	mute    bool                // it says nothing to such words, as when the connection breaks
+	full    *protocol.WireError // what it says to a turn it cannot begin
 	looksUp chan struct{}       // holds back what it finds in a directory
 
 	mu   sync.Mutex
@@ -110,9 +112,23 @@ func (d *stopDevice) read(c *websocket.Conn, ready chan struct{}) {
 			}()
 			continue
 		case msg.Method == protocol.MethodSteerTurn:
-			if d.deaf != nil {
-				reply = protocol.WireMessage{ID: msg.ID, Error: d.deaf}
+			d.mu.Lock()
+			deaf, mute := d.deaf, d.mute
+			d.mu.Unlock()
+			if mute {
+				continue
 			}
+			if deaf != nil {
+				reply = protocol.WireMessage{ID: msg.ID, Error: deaf}
+			}
+		case msg.Method == protocol.MethodDispatchCommand:
+			d.mu.Lock()
+			full := d.full
+			d.mu.Unlock()
+			if full == nil {
+				continue // it answers nothing to a turn it takes
+			}
+			reply = protocol.WireMessage{ID: msg.ID, Error: full}
 		case msg.Method != protocol.MethodInterruptTurn:
 			reply = protocol.WireMessage{ID: msg.ID, Error: &protocol.WireError{Code: -32601, Message: "not here"}}
 		case d.ignores:
@@ -492,15 +508,15 @@ func TestStopWaitsForOfflineDevice(t *testing.T) {
 			t.Fatalf("%d turns sent\n%s", mac.count(protocol.MethodDispatchCommand), v.said())
 		}
 	})
-	t.Run("等停的时候说话，留在输入框并说明", func(t *testing.T) {
-		h, _, res, _ := setup(t)
-		w := webCall(t, h, "POST", "/api/v1/chat/send", map[string]string{"prompt": "换个做法", "thread_id": string(res.ThreadID)}, nil)
-		if w.Code == 200 || !strings.Contains(w.Body.String(), "还没停下") {
-			t.Fatalf("%d %s", w.Code, w.Body)
+	t.Run("等停的时候说话，先存着，停好就发", func(t *testing.T) {
+		h, mac, res, cmd := setup(t)
+		tell(t, h, res.ThreadID, "换个做法", nil)
+		wantWaiting(t, h, res.ThreadID, "held", "设备 mac 不在线，等它回来再发", "换个做法")
+		mac.connect()
+		if next := mac.dispatched(2); next.UserPrompt != "换个做法" || next.SessionID != cmd.SessionID {
+			t.Fatalf("%+v", next)
 		}
-		if v := openThread(t, h, res.ThreadID); strings.Contains(v.said(), "换个做法") {
-			t.Fatalf("kept a sentence it refused:\n%s", v.said())
-		}
+		wantWaiting(t, h, res.ThreadID, "", "")
 	})
 }
 
@@ -548,51 +564,14 @@ func TestWordsRightAfterStopStartTheNextTurn(t *testing.T) {
 	res := chat(t, h, "跑一个长任务", nil)
 	cmd := mac.dispatched(1)
 	mustStop(t, h, res.ThreadID, "正在停止")
-	go func() {
-		time.Sleep(200 * time.Millisecond)
-		mac.emit(cmd.SessionID, protocol.EventSessionError, killedBy(cmd))
-	}()
-	next := chat(t, h, "改查最后一行", map[string]string{"thread_id": string(res.ThreadID)})
-	if next.Steered || next.SessionID != cmd.SessionID || mac.dispatched(2).UserPrompt != "改查最后一行" {
+	tell(t, h, res.ThreadID, "改查最后一行", nil)
+	wantWaiting(t, h, res.ThreadID, "held", "等它停下就发", "改查最后一行")
+	mac.killed(cmd)
+	if next := mac.dispatched(2); next.SessionID != cmd.SessionID || next.UserPrompt != "改查最后一行" {
 		t.Fatalf("%+v", next)
 	}
-}
-
-func TestWordsMidTurnAreRefusedWhenNobodyHears(t *testing.T) {
-	const why = "它正在干活，中途听不到补充；等它做完再说，或先点停止"
-	h := newTestHub(t)
-	mac := newStopDevice(t, h, "mac")
-	for _, kind := range []string{"cc", "agy", "pi"} {
-		res := chat(t, h, "跑一个长任务", map[string]string{"harness": kind})
-		more := map[string]string{"thread_id": string(res.ThreadID)}
-		for _, text := range []string{"帮我把 README 改好，负责到底", "别动 README"} {
-			more["prompt"] = text
-			w := webCall(t, h, "POST", "/api/v1/chat/send", more, nil)
-			if w.Code == 200 || !strings.Contains(w.Body.String(), why) {
-				t.Errorf("%s %s: %d %s", kind, text, w.Code, w.Body)
-			}
-		}
-		w := webCall(t, h, "POST", "/api/v1/threads/"+string(res.ThreadID)+"/steer", more, nil)
-		if w.Code == 200 || !strings.Contains(w.Body.String(), why) {
-			t.Errorf("%s steer: %d %s", kind, w.Code, w.Body)
-		}
-		if said := openThread(t, h, res.ThreadID).said(); strings.Contains(said, "README") {
-			t.Errorf("%s: shown as said although it was refused\n%s", kind, said)
-		}
-		mustStop(t, h, res.ThreadID, "正在停止")
-		mac.killed(protocol.DispatchCommandParams{SessionID: res.SessionID, CommandID: mac.dispatched(mac.count(protocol.MethodDispatchCommand)).CommandID})
-	}
 	if n := mac.count(protocol.MethodSteerTurn); n != 0 {
-		t.Errorf("%d sentences sent to somebody who cannot hear", n)
-	}
-	res := chat(t, h, "跑一个长任务", nil)
-	if more := chat(t, h, "别动 README", map[string]string{"thread_id": string(res.ThreadID)}); !more.Steered {
-		t.Errorf("an executor that listens was not told: %+v", more)
-	}
-	var p protocol.SteerTurnParams
-	mac.wait(protocol.MethodSteerTurn, 1, &p)
-	if p.SessionID != res.SessionID || p.Prompt != "别动 README" {
-		t.Errorf("%+v", p)
+		t.Fatal("handed to the turn that was dying")
 	}
 }
 
@@ -758,7 +737,7 @@ func TestFeishuWordsMidTurnAreAnswered(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mac.dispatched(1)
+	first := mac.dispatched(1)
 	ev.MessageID, ev.Text = "om_2", "值班手册里的联系人清单先不要动排版"
 	again, err := h.HandleFeishuInbound(t.Context(), ev)
 	if err != nil {
@@ -770,12 +749,27 @@ func TestFeishuWordsMidTurnAreAnswered(t *testing.T) {
 			body += c.Body
 		}
 	}
-	if again.ThreadID != "" || !strings.Contains(body, "它正在干活，中途听不到补充；等它做完再说，或先点停止") {
+	if again.ThreadID != res.ThreadID || !strings.Contains(body, "等它做完就发") {
 		t.Fatalf("%+v (first %s)\n%s", again, res.ThreadID, body)
 	}
 	if n := mac.count(protocol.MethodSteerTurn) + mac.count(protocol.MethodDispatchCommand); n != 1 {
 		t.Fatalf("%d messages reached the device", n)
 	}
+	mac.done(first)
+	next := mac.dispatched(2)
+	if next.UserPrompt != ev.Text {
+		t.Fatalf("%q", next.UserPrompt)
+	}
+	mac.done(next)
+	// The answer to the second sentence goes under the second sentence.
+	waitForCondition(t, 5*time.Second, func() bool {
+		row, err := h.store.OutboxByKey(t.Context(), "feishu-reply-om_2")
+		var said string
+		for _, c := range mock.snapshotCalls() {
+			said += c.Body
+		}
+		return err == nil && row.Status == "sent" && strings.Contains(said, "做完了：值班手册里的联系人清单先不要动排版")
+	}, "the answer to the sentence that waited")
 }
 
 // What a sentence means is not decided by the words in it. Until something

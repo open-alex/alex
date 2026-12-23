@@ -69,7 +69,7 @@ func runChatCmd(ctx context.Context, cfg appConfig, args []string) error {
 		Thread   domain.Thread    `json:"thread"`
 		Messages []domain.Message `json:"messages"`
 	}
-	if *wait && !res.Queued && res.ThreadID != "" {
+	if *wait && !res.Queued && !res.Held && res.ThreadID != "" {
 		deadline := time.Now().Add(30 * time.Second)
 		for time.Now().Before(deadline) {
 			if err := httpDoJSON(ctx, http.MethodGet, cfg.HubURL+"/api/v1/threads/"+string(res.ThreadID), nil, &show); err == nil {
@@ -150,18 +150,22 @@ func runThreadCmd(ctx context.Context, cfg appConfig, args []string) error {
 		if len(args) < 3 {
 			return fmt.Errorf("usage: alex thread steer <thread_id> <prompt>")
 		}
-		var out map[string]any
-		err := httpDoJSON(ctx, http.MethodPost, cfg.HubURL+"/api/v1/threads/"+args[1]+"/steer", map[string]string{
-			"prompt": strings.Join(args[2:], " "),
-		}, &out)
-		if err != nil {
+		var res hub.SendResult
+		if err := httpDoJSON(ctx, http.MethodPost, cfg.HubURL+"/api/v1/chat/send", hub.SendRequest{
+			Channel: "cli", ThreadID: domain.ThreadID(args[1]), Prompt: strings.Join(args[2:], " "),
+		}, &res); err != nil {
 			return err
 		}
-		if cfg.JSONOut {
-			printJSON(out)
-			return nil
+		switch {
+		case cfg.JSONOut:
+			printJSON(res)
+		case res.StatusText != "":
+			fmt.Println(res.StatusText)
+		case res.Steered:
+			fmt.Println("Steer sent.")
+		default:
+			fmt.Println("Started the next turn.")
 		}
-		fmt.Println("Steer sent.")
 		return nil
 
 	case "interrupt":
