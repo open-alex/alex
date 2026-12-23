@@ -113,7 +113,6 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 				extras := h.BuildThreadExtras(r.Context(), *latestSess)
 				payload["tool_runs"] = extras.ToolRuns
 				payload["worktree"] = extras.Worktree
-				payload["undo_refs"] = extras.UndoRefs
 				if usageSummary, uErr := h.store.GetThreadUsageSummary(r.Context(), tid, latestSess.ID, latestSess.Model); uErr == nil {
 					payload["session_usage"] = usageSummary
 				}

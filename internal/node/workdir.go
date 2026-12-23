@@ -58,6 +58,7 @@ type WorktreeDiff struct {
 	AheadCommits int                `json:"ahead_commits"`
 	Isolated     bool               `json:"isolated,omitempty"` // the session has a directory of its own
 	Clipped      bool               `json:"clipped,omitempty"`  // there is more than is listed here
+	CanUndo      bool               `json:"can_undo,omitempty"` // the last turn's changes can be taken out again
 }
 
 // WorktreeMergeResult summarizes a merge from a session worktree into its repo_root.

@@ -26,9 +26,6 @@ const (
 	MethodNodeFSWrite        = "hub.fs_write"
 	MethodProjectDir         = "hub.project_dir"
 	MethodNodeWorkdirInfo    = "hub.workdir_info"
-	MethodNodeGitSnapshot    = "hub.git_snapshot"
-	MethodNodeGitUndo        = "hub.git_undo"
-	MethodNodeGitListRefs    = "hub.git_list_refs"
 	MethodNodeEvent          = "node.event"
 	MethodNodeMCPProxy       = "node.mcp_proxy"
 	MethodNodeRegisterAck    = "node.register_ack"
@@ -243,39 +240,6 @@ type NodeFSWriteParams struct {
 type NodeFSWriteResult struct {
 	Path         string `json:"path"`
 	BytesWritten int    `json:"bytes_written"`
-}
-
-type NodeGitSnapshotParams struct {
-	SessionID domain.SessionID `json:"session_id"`
-	Dir       string           `json:"dir"`
-	TurnNo    int              `json:"turn_no,omitempty"`
-}
-
-type NodeGitSnapshotResult struct {
-	Ref    string `json:"ref"`
-	Commit string `json:"commit"`
-}
-
-type NodeGitUndoParams struct {
-	SessionID domain.SessionID `json:"session_id"`
-	Dir       string           `json:"dir"`
-	Ref       string           `json:"ref,omitempty"`
-	Force     bool             `json:"force,omitempty"`
-}
-
-type NodeGitUndoResult struct {
-	RestoredRef string `json:"restored_ref"`
-	TurnIndex   int    `json:"turn_index"`
-	Summary     string `json:"summary,omitempty"`
-}
-
-type NodeGitListRefsParams struct {
-	SessionID domain.SessionID `json:"session_id"`
-	Dir       string           `json:"dir"`
-}
-
-type NodeGitListRefsResult struct {
-	Refs []string `json:"refs"`
 }
 
 type MCPProxyRequest struct {

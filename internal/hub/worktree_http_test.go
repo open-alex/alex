@@ -3,7 +3,6 @@ package hub
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -46,7 +45,7 @@ func TestEnrichNodePreservesNeedsAuthAndDegraded(t *testing.T) {
 	}
 }
 
-func TestWorktreeAndUndoHTTPContract(t *testing.T) {
+func TestWorktreeHTTPContract(t *testing.T) {
 	ctx := context.Background()
 	h := newTestHub(t)
 	h.cfg.HomeDir = t.TempDir()
@@ -77,10 +76,7 @@ func TestWorktreeAndUndoHTTPContract(t *testing.T) {
 	_ = j.RecordWorktree(ctx, wtPath, repo, "ses_wthttp")
 	_ = j.Close()
 
-	// Create snapshot ref 1 before edits, then make a commit in the worktree.
-	if _, _, err := node.SnapshotTurnRef(ctx, wtPath, "ses_wthttp", 1); err != nil {
-		t.Fatal(err)
-	}
+	// Make a commit in the worktree.
 	_ = os.WriteFile(filepath.Join(wtPath, "f.txt"), []byte("base\ncommitted\n"), 0o644)
 	runGit(wtPath, "add", "f.txt")
 	runGit(wtPath, "commit", "-m", "wt change")
@@ -106,9 +102,9 @@ func TestWorktreeAndUndoHTTPContract(t *testing.T) {
 	}
 	RecordToolRun(sess.ID, ToolRunSummary{ID: "tr1", Tool: "read", Path: "f.txt", Status: "ok", DurationMS: 12})
 
-	// BuildThreadExtras returns tool_runs, worktree (ahead_count=1), undo_refs.
+	// BuildThreadExtras returns tool_runs, worktree (ahead_count=1).
 	extras := h.BuildThreadExtras(ctx, sess)
-	if len(extras.ToolRuns) != 1 || extras.Worktree == nil || extras.Worktree.AheadCount != 1 || len(extras.UndoRefs) != 1 {
+	if len(extras.ToolRuns) != 1 || extras.Worktree == nil || extras.Worktree.AheadCount != 1 {
 		t.Fatalf("unexpected BuildThreadExtras: %+v", extras)
 	}
 
@@ -121,19 +117,7 @@ func TestWorktreeAndUndoHTTPContract(t *testing.T) {
 		t.Fatalf("unexpected worktree diff response: %d %s", dRec.Code, dRec.Body.String())
 	}
 
-	// POST undo restores clean tree to turn 1 ref.
-	uReq := httptest.NewRequest(http.MethodPost, "/api/v1/sessions/ses_wthttp/undo", bytes.NewReader([]byte(`{}`)))
-	uRec := httptest.NewRecorder()
-	h.HandleSessionUndo(uRec, uReq, sess.ID)
-	if uRec.Code != http.StatusOK {
-		t.Fatalf("undo failed: %d %s", uRec.Code, uRec.Body.String())
-	}
-	var uResp map[string]any
-	_ = json.Unmarshal(uRec.Body.Bytes(), &uResp)
-	if uResp["restored_ref"] != "refs/alex/turns/ses_wthttp/1" {
-		t.Fatalf("unexpected undo resp: %+v", uResp)
-	}
-
+	_ = os.WriteFile(filepath.Join(wtPath, "f.txt"), []byte("base\n"), 0o644)
 	// Clean dirty worktree without force -> 409; with force -> 200.
 	cReq := httptest.NewRequest(http.MethodPost, "/api/v1/sessions/ses_wthttp/worktree/clean", bytes.NewReader([]byte(`{}`)))
 	cRec := httptest.NewRecorder()

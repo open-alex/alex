@@ -120,7 +120,6 @@ interface Props {
   worktree?: WorktreeStatus | null;
   toolRuns?: ToolRunSummary[];
   messages?: MessageInfo[];
-  undoRefs?: string[];
   initialTab?: PaneTab;
   initialFilePath?: string;
   initialConfirm?: "merge" | "clean" | null;
@@ -143,7 +142,6 @@ export function WorktreeDrawer({
   worktree,
   toolRuns = [],
   messages = [],
-  undoRefs = [],
   initialTab = "diff",
   initialFilePath,
   initialConfirm = null,
@@ -191,7 +189,7 @@ export function WorktreeDrawer({
   const invalidateThread = () => {
     if (threadId) void qc.invalidateQueries({ queryKey: ["thread", threadId] });
     void qc.invalidateQueries({ queryKey: ["threads"] });
-    if (session?.ID) void qc.invalidateQueries({ queryKey: ["worktree-diff", session.ID] });
+    return qc.invalidateQueries({ queryKey: ["worktree-diff", session?.ID] });
   };
 
   const mergeMut = useMutation({
@@ -227,16 +225,19 @@ export function WorktreeDrawer({
   });
 
   const undoMut = useMutation({
-    mutationFn: () => api.undoSession(session!.ID, undoRefs[0], false),
-    onSuccess: (res) => {
+    mutationFn: () => api.undoTurn(session!.ID),
+    onSuccess: ({ files, committed }) => {
+      const names = files.slice(0, 3).join(t`、`);
+      const text = files.length > 3 ? t`已把 ${files.length} 个文件改回这一轮之前：${names} 等` : t`已把 ${files.length} 个文件改回这一轮之前：${names}`;
       setFeedback({
         tone: "success",
-        text: t`已回退到快照 ${res.restored_ref}${res.turn_index !== undefined ? ` (turn ${res.turn_index})` : ""}`,
+        text: committed ? t`${text}。这一轮的改动已经提交过，那次提交还在，改回来的内容还没有提交。` : text,
       });
-      invalidateThread();
+      return invalidateThread(); // the button goes away with the changes
     },
     onError: (e: Error) => {
       setFeedback({ tone: "danger", text: t`撤销失败：${e.message}` });
+      return invalidateThread();
     },
   });
 
@@ -304,7 +305,7 @@ export function WorktreeDrawer({
             )}
           </div>
           <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-            {undoRefs.length > 0 && session && (
+            {diff?.can_undo && session && (
               <Button
                 variant="secondary"
                 size="sm"
@@ -688,24 +689,6 @@ export function WorktreeDrawer({
               </div>
             )}
 
-            {undoRefs.length > 0 && session && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-2.5 text-[12px]">
-                <div className="min-w-0 flex-1">
-                  <div className="font-medium text-[var(--ink)]">{t`快照回退`}</div>
-                  <div className="mt-0.5 truncate font-mono text-[11px] text-[var(--ink-3)]">
-                    {undoRefs[0]}
-                  </div>
-                </div>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={undoMut.isPending}
-                  icon={<Undo2 className="size-3" strokeWidth={1.75} />}
-                  onClick={() => undoMut.mutate()}
-                >{t`撤销上轮`}</Button>
-              </div>
-            )}
-
             {session && (
               <details className="rounded-lg border border-[var(--border)] bg-[var(--sunken)]/60 text-[11.5px]">
                 <summary className="flex cursor-pointer list-none items-center justify-between px-3 py-2 text-[var(--ink-3)] hover:text-[var(--ink)]">
@@ -831,7 +814,7 @@ export function WorktreeDrawer({
               <span className="text-[11.5px] text-[var(--ink-3)]">{t`未绑定隔离工作树`}</span>
             )}
             <div className="flex items-center gap-1.5">
-              {undoRefs.length > 0 && session && (
+              {diff?.can_undo && session && (
                 <Button
                   variant="secondary"
                   size="sm"

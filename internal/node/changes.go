@@ -2,6 +2,7 @@ package node
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -108,38 +109,55 @@ func (d *Daemon) changesEnd(ctx context.Context, sid domain.SessionID) error {
 	return err
 }
 
-// turnChanges is what the owner sees of a conversation's work on this device.
-func (d *Daemon) turnChanges(ctx context.Context, sid domain.SessionID) (WorktreeDiff, error) {
-	if rec, err := d.journal.worktree(ctx, sid); err == nil {
-		if _, err := os.Stat(rec.WorktreePath); err == nil {
-			if err := d.mayShow(rec.RepoRoot); err != nil {
-				return WorktreeDiff{}, err
-			}
-			return DiffWorktree(ctx, rec)
-		}
+// lastTurn finds what is noted of a conversation's work on this device, and the
+// directory of its own if it still has one.
+func (d *Daemon) lastTurn(ctx context.Context, sid domain.SessionID) (c turnChanges, own WorktreeRecord, running bool, err error) {
+	if rec, err := d.journal.worktree(ctx, sid); err == nil && isDir(rec.WorktreePath) {
+		own = rec
 	}
 	d.mu.Lock()
-	_, running := d.activeCommands[sid]
+	_, running = d.activeCommands[sid]
 	d.mu.Unlock()
-	c, err := d.journal.changes(ctx, sid)
-	if errors.Is(err, sql.ErrNoRows) {
-		return WorktreeDiff{SessionID: string(sid)}, nil
+	c, err = d.journal.changes(ctx, sid)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return c, own, running, err
 	}
-	if err != nil {
-		return WorktreeDiff{}, err
+	if own.WorktreePath == "" && !isDir(c.root) && protocol.IsWithinScopeRoots(c.root, []string{d.cfg.NodeDir}) {
+		c = turnChanges{} // merged or cleaned away since
 	}
-	if err := d.mayShow(c.root); err != nil {
-		return WorktreeDiff{}, err
+	where := cmp.Or(own.RepoRoot, c.root)
+	if where == "" {
+		return c, own, running, nil
+	}
+	if err := d.mayShow(where); err != nil {
+		return c, own, running, err
 	}
 	if !running && c.running != "" { // the device lost power, or the turn left too much to look through
 		if err := d.changesEnd(ctx, sid); err != nil {
-			return WorktreeDiff{}, err
+			return c, own, running, err
 		}
-		if c, err = d.journal.changes(ctx, sid); err != nil {
-			return WorktreeDiff{}, err
-		}
+		c, err = d.journal.changes(ctx, sid)
+		return c, own, running, err
 	}
-	out := WorktreeDiff{SessionID: string(sid), WorktreePath: c.root, RepoRoot: c.root, Branch: currentBranch(ctx, c.root)}
+	return c, own, running, nil
+}
+
+// turnChanges is what the owner sees of a conversation's work on this device.
+func (d *Daemon) turnChanges(ctx context.Context, sid domain.SessionID) (WorktreeDiff, error) {
+	c, own, running, err := d.lastTurn(ctx, sid)
+	if err != nil {
+		return WorktreeDiff{}, err
+	}
+	canUndo := !running && c.before != ""
+	if own.WorktreePath != "" {
+		out, err := DiffWorktree(ctx, own)
+		out.CanUndo = canUndo
+		return out, err
+	}
+	if c.root == "" {
+		return WorktreeDiff{SessionID: string(sid)}, nil
+	}
+	out := WorktreeDiff{SessionID: string(sid), WorktreePath: c.root, RepoRoot: c.root, Branch: currentBranch(ctx, c.root), CanUndo: canUndo}
 	if c.running != "" {
 		live, done, err := liveDir(ctx, c.root, d.turnIndex(sid), c.running)
 		if err != nil {
@@ -183,20 +201,28 @@ func (d *Daemon) mayShow(root string) error {
 	return nil
 }
 
-func (d *Daemon) serveTurnChanges(ctx context.Context, c *websocket.Conn, msg protocol.WireMessage) {
+func (d *Daemon) serveChanges(ctx context.Context, c *websocket.Conn, msg protocol.WireMessage) {
 	ctx, cancel := context.WithTimeout(ctx, changesTime)
 	defer cancel()
 	var q protocol.TurnChangesRequest
+	var result any
+	err := json.Unmarshal(msg.Params, &q)
+	switch {
+	case err != nil || q.SessionID == "":
+		err = errors.New("invalid params")
+	case msg.Method == protocol.MethodTurnUndo:
+		result, err = d.undoTurn(ctx, q.SessionID)
+	default:
+		result, err = d.turnChanges(ctx, q.SessionID)
+	}
 	reply := protocol.WireMessage{ID: msg.ID}
-	if json.Unmarshal(msg.Params, &q) != nil || q.SessionID == "" {
-		reply.Error = wireError(-32602, errors.New("invalid turn_changes params"))
-	} else if diff, err := d.turnChanges(ctx, q.SessionID); err != nil {
+	if err != nil {
 		if ctx.Err() != nil {
 			err = say.Errorf("改动太多，设备没来得及算完")
 		}
 		reply.Error = wireError(-32003, err)
 	} else {
-		reply.Result, _ = json.Marshal(diff)
+		reply.Result, _ = json.Marshal(result)
 	}
 	_ = d.writeWire(ctx, c, reply)
 }
@@ -286,9 +312,41 @@ func liveDir(ctx context.Context, root, index, commit string) (g gitDir, done fu
 	return g, done, err
 }
 
+var plainDiff = []string{"diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--no-color"}
+
+// names lists the files that differ, of the given ones or of all. A tree can
+// also be compared with the index: "--cached" goes first then.
+func (g gitDir) names(ctx context.Context, from, to string, files ...string) ([]string, error) {
+	out, _, err := g.read(ctx, 4<<20, diffOf(files, from, to, "--name-only", "-z")...)
+	if err != nil || len(out) == 0 {
+		return nil, err
+	}
+	return strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00"), nil
+}
+
+// patch leads from one tree to another, whatever the files hold.
+func (g gitDir) patch(ctx context.Context, from, to string, files ...string) ([]byte, bool, error) {
+	return g.read(ctx, maxUndoBytes, diffOf(files, from, to, "--binary", "--full-index")...)
+}
+
+func diffOf(files []string, from, to string, flags ...string) []string {
+	return slices.Concat([]string{"--literal-pathspecs"}, plainDiff, flags, []string{from, to, "--"}, files)
+}
+
+// apply changes all the files a patch names, or none.
+func (g gitDir) apply(ctx context.Context, patch []byte, flags ...string) error {
+	cmd := g.command(ctx, append([]string{"-c", "apply.whitespace=nowarn", "-c", "apply.ignoreWhitespace=no", "apply"}, flags...)...)
+	cmd.Stdin = bytes.NewReader(patch)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("git apply: %w: %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
 // between lists what differs from one tree to another.
 func (g gitDir) between(ctx context.Context, from, to string) (files []WorktreeFileStat, diff string, clipped bool, err error) {
-	flags := []string{"diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--no-color"}
+	flags := slices.Clip(plainDiff)
 	states, _, err := g.read(ctx, 4<<20, append(flags, "--name-status", "-z", from, to)...)
 	if err != nil {
 		return nil, "", false, err

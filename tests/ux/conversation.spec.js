@@ -361,8 +361,8 @@ test("回复、会话编号复制与会话操作新建，剪贴板只写测试�
   await expect(page).toHaveURL("/c");
 });
 
-test("临时 Git 仓库按快照撤销上一轮", async ({ page, request }) => {
-  const repo = await mkdtemp(join(tmpdir(), "ux-snapshot-"));
+test("这一轮什么都没改时没有撤销可点，本人之后自己提交的不动", async ({ page, request, hubHome }) => {
+  const repo = await mkdtemp(join(hubHome, "ux-snapshot-"));
   const git = (...args) =>
     execFileSync("git", [
       "-C",
@@ -392,11 +392,14 @@ test("临时 Git 仓库按快照撤销上一轮", async ({ page, request }) => {
     );
     await writeFile(file, "after");
     git("commit", "-qam", "after");
+    const seen = await request.get(`/api/v1/sessions/${session_id}/worktree/diff`);
+    expect(await seen.json()).toMatchObject({ files: [], can_undo: false });
     await page.reload();
     await button(page, "辅助信息与工程详情").click();
     await page.getByRole("tab", { name: /输出内容/ }).click();
-    await button(page, "撤销上轮").first().click();
-    await expect.poll(() => readFile(file, "utf8")).toBe("before");
+    await expect(page.getByText("未绑定隔离工作树")).toBeVisible();
+    await expect(button(page, "撤销上轮")).toHaveCount(0);
+    expect(await readFile(file, "utf8")).toBe("after");
   } finally {
     await rm(repo, { recursive: true, force: true });
   }

@@ -459,6 +459,8 @@ export interface WorktreeDiffResponse {
   repo_root: string;
   isolated?: boolean;
   clipped?: boolean;
+  /** The last turn changed something, and it can be taken out again. */
+  can_undo?: boolean;
 }
 
 export interface WorktreeMergeResponse {
@@ -474,8 +476,9 @@ export interface WorktreeCleanResponse {
 }
 
 export interface UndoTurnResponse {
-  restored_ref: string;
-  turn_index?: number;
+  files: string[];
+  /** The changes are in a commit, which stays. */
+  committed?: boolean;
 }
 
 export interface HarnessUsage {
@@ -1076,7 +1079,6 @@ export const api = {
       routes?: Record<string, RouteRecord>;
       tool_runs?: ToolRunSummary[] | null;
       worktree?: WorktreeStatus | null;
-      undo_refs?: string[] | null;
       session_usage?: SessionUsageSummary | null;
     }>(`/api/v1/threads/${encodeURIComponent(id)}${reply ? "?reply="+encodeURIComponent(reply) : ""}`, { headers: webHeaders, cache: "no-store", signal }),
   resendWords: (id: string) => reqJSON<unknown>(`/api/v1/followups/${encodeURIComponent(id)}/resend`, { method: "POST", headers: webHeaders }),
@@ -1093,11 +1095,8 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ force }),
     }),
-  undoSession: (sessionId: string, ref?: string, force = false) =>
-    reqJSON<UndoTurnResponse>(`/api/v1/sessions/${encodeURIComponent(sessionId)}/undo`, {
-      method: "POST",
-      body: JSON.stringify({ ref, force }),
-    }),
+  undoTurn: (sessionId: string) =>
+    reqJSON<UndoTurnResponse>(`/api/v1/sessions/${encodeURIComponent(sessionId)}/undo`, { method: "POST" }),
   sendChat: (body: SendChatPayload) =>
     reqJSON<SendChatResult>("/api/v1/chat/send", { method: "POST", headers: webHeaders, body: JSON.stringify(body) }),
   intakeSend: (body: SendChatPayload) =>
