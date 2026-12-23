@@ -99,6 +99,13 @@ func TestWorkPutOffStaysOpen(t *testing.T) {
 	if lane, _ := k.board(mid); lane == "" || lane == "刚完成" {
 		t.Fatalf("in %q", lane)
 	}
+	// What he says next is not read together with the request he made then.
+	k.call("POST", "/api/v1/missions/"+string(mid)+"/instruct", map[string]any{"instruction": "先核对最后两份", "thread_id": k.tid})
+	next := k.heard().UserPrompt
+	k.wantIn(next, "继续整理日志", "先核对最后两份")
+	if strings.Contains(next, "明天上午九点") {
+		t.Errorf("asked for it a second time: %q", next)
+	}
 }
 
 // "Every two minutes until I say stop" goes on by itself, with the same thing and

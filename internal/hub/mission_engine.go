@@ -298,8 +298,8 @@ func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domai
 	prompt := claimed.Instruction
 	var wakeMode domain.PermissionMode
 	timed := false
-	if m.Ledger.Objective != "" {
-		prompt = fmt.Sprintf("[Mission %s rev.%d] %s\n\n%s", m.ID, m.CurrentRevisionNo, m.Title, claimed.Instruction)
+	if m.Ledger.Objective != "" { // the title may be what he once asked for, which reads like asking again
+		prompt = fmt.Sprintf("[Mission %s rev.%d] %s\n\n%s", m.ID, m.CurrentRevisionNo, shorten(m.Ledger.Objective, 48), claimed.Instruction)
 	}
 	if claimed.AuthorID == "condition" && claimed.ControlRevision > 0 {
 		prompt = resumeText(claimed.Instruction)
