@@ -358,7 +358,7 @@ export function OverviewPage() {
                                   {activity.title}
                                 </div>
                                 <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11.5px] text-[var(--ink-3)]">
-                                  {(activity.state === "waiting" || activity.state === "owner") && <span className="truncate">{activity.note} · </span>}
+                                  {(activity.state === "waiting" || activity.state === "owner" || activity.held) && <span className="truncate">{activity.note} · </span>}
                                   <span>{harnessLabel}</span>
                                   <span>·</span>
                                   <span className="max-w-[180px] truncate font-mono text-[11px] text-[var(--ink-2)]">{modelLabel}</span>
@@ -367,7 +367,7 @@ export function OverviewPage() {
                                 </div>
                               </div>
                             </div>
-                            <Badge size="sm" tone={sm.tone} dot live={th.Status === "running"} className="shrink-0">
+                            <Badge size="sm" tone={sm.tone} dot live={th.Status === "running" && !activity.held} className="shrink-0">
                               {sm.label}
                             </Badge>
                           </Link>

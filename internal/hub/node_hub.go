@@ -76,6 +76,8 @@ type NodeHub struct {
 	onReconcile  func(ctx context.Context, nodeID domain.NodeID, activeIDs []domain.SessionID)
 	onAnswer     func(ctx context.Context, conn *nodeConn, id string, refused *protocol.WireError) // to a request nobody waits on
 
+	silence time.Duration
+
 	mu         sync.RWMutex
 	conns      map[domain.NodeID]*nodeConn
 	pendingRPC map[string]rpcWaiter
@@ -117,9 +119,11 @@ func NewNodeHub(st *store.Store, gw *MCPGateway, slots *SlotManager, onEvent Eve
 		slots:      slots,
 		gateway:    gw,
 		onEvent:    onEvent,
+		silence:    deviceSilence,
 		conns:      make(map[domain.NodeID]*nodeConn),
 		pendingRPC: make(map[string]rpcWaiter),
 	}
+	slots.away = func(id domain.NodeID) bool { return !nh.IsOnline(id) }
 	if gw != nil {
 		gw.SetNodeFS(nh)
 	}
@@ -178,7 +182,9 @@ func (nh *NodeHub) ServeWS(w http.ResponseWriter, r *http.Request) {
 	}(context.WithoutCancel(r.Context()))
 
 	for {
-		_, data, err := c.Read(r.Context())
+		silent, cancel := context.WithTimeout(r.Context(), nh.silence)
+		_, data, err := c.Read(silent)
+		cancel()
 		if err != nil {
 			cs := websocket.CloseStatus(err)
 			if cs != websocket.StatusNormalClosure && cs != websocket.StatusGoingAway && r.Context().Err() == nil {

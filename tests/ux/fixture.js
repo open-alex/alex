@@ -105,7 +105,7 @@ export const test = base.extend({
       });
       expect(setup.ok).toBeTruthy();
       if (hop) hop.hub = url;
-      await use({ url: hop?.origin ?? url, token: hop?.token });
+      await use({ url: hop?.origin ?? url, token: hop?.token, hub: url }); // devices connect to hub
     } finally {
       hop?.close();
       await Promise.all([...others, child].map(stop));

@@ -18,6 +18,8 @@ export type Activity = {
   note: string;
   search: string;
   verified?: boolean;
+  /** Not going on: it waits for its turn, or its device is away. */
+  held?: boolean;
 };
 
 export function threadActivity(th: ThreadInfo, p?: ProgressSnapshot): Activity {
@@ -60,6 +62,8 @@ export function threadActivity(th: ThreadInfo, p?: ProgressSnapshot): Activity {
     return status("owner", t`需要审批`);
   if (th.Status === "paused_quota") return status("owner", t`额度不足，等待处理`);
   if (owner) return status("owner", owner.detail);
+  if (doing && ["offline", "queued"].includes(doing.phase))
+    return { ...status("doing", doing.detail), held: true };
   if (["starting", "queued", "running"].includes(th.Status))
     return status(
       "doing",

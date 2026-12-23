@@ -1049,6 +1049,8 @@ export const api = {
       live_draft_revision?: number;
       coverage?: string;
       stop_note?: string;
+      /** Where the turn that has not ended is, as in ProgressItem. */
+      where?: { state: string; text: string } | null;
       routes?: Record<string, RouteRecord>;
       tool_runs?: ToolRunSummary[] | null;
       worktree?: WorktreeStatus | null;

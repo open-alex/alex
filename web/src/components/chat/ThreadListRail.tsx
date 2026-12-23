@@ -67,7 +67,7 @@ function ThreadRow({
   const [copied, setCopied] = useState(false);
   const moreRef = useRef<HTMLButtonElement | null>(null);
 
-  const isRun = thread.Status === "running";
+  const isRun = thread.Status === "running" && !activity.held;
   const isAsk = thread.Status === "waiting_approval";
   const isUnknown = thread.Status === "outcome_unknown";
   const rel = formatRelativeShort(thread.UpdatedAt || thread.CreatedAt);

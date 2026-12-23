@@ -550,7 +550,7 @@ func (h *Hub) reviewRun(ctx context.Context, mid domain.MissionID, id string) er
 			continue
 		}
 		if !it.Restored && it.NodeID != "" && it.SessionID != "" {
-			if !h.nodes.confirmsIdle(it.NodeID, it.SessionID) {
+			if !h.nodes.confirmsIdle(it.NodeID, it.SessionID) && !lost(ctx, h, it.NodeID, time.Time{}, deviceGone) {
 				return say.Errorf("设备仍在执行或尚未重连，请等待设备对账")
 			}
 			sess, e := h.store.GetSession(ctx, it.SessionID)
@@ -558,7 +558,7 @@ func (h *Hub) reviewRun(ctx context.Context, mid domain.MissionID, id string) er
 				return e
 			}
 			if sess.Status == domain.SessionRunning || sess.Status == domain.SessionStarting || sess.Status == domain.SessionWaitingApproval {
-				if !h.reconcileSingleOrphan(ctx, sess, "node reconnected without this active session") {
+				if !h.reconcileSingleOrphan(ctx, sess, orphanOnReturn) {
 					return say.Errorf("无法释放原会话")
 				}
 			}

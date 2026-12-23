@@ -243,7 +243,7 @@ func recoverTurn(ctx context.Context, h *Hub, d store.Delivery) {
 	if d.Source == "mission" {
 		_ = h.store.MarkMissionUnknown(ctx, it.MissionID, it.ID)
 	}
-	h.reconcileSingleOrphan(ctx, sess, "node reconnected without this active session")
+	h.reconcileSingleOrphan(ctx, sess, orphanOnReturn)
 	_ = h.store.SettleDelivery(ctx, it.ID, it.SessionID, "needs_review")
 }
 

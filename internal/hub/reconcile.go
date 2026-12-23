@@ -7,6 +7,7 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/say"
+	"github.com/open-alex/alex/internal/store"
 )
 
 const defaultOrphanGraceAge = 5 * time.Second
@@ -39,51 +40,65 @@ func (h *Hub) ReconcileOrphanSessions(ctx context.Context, nodeID domain.NodeID,
 		if !sess.UpdatedAt.IsZero() && sess.UpdatedAt.After(cutoff) {
 			continue
 		}
-		if h.reconcileSingleOrphan(ctx, sess, "node reconnected without this active session") {
+		if h.reconcileSingleOrphan(ctx, sess, orphanOnReturn) {
 			reconciled++
 		}
 	}
 	return reconciled, nil
 }
 
-// ReconcileOfflineOrphans runs on Hub startup to clean up stale `running` sessions
-// belonging to offline/unknown nodes (older than minAge).
+// Why a turn ended without an ending, for logs and events.
+const (
+	orphanOnReturn = "node reconnected without this active session"
+	orphanLost     = "node did not come back"
+)
+
+// ReconcileOfflineOrphans gives up the turns of devices nothing was heard from
+// for longer than minAge. What never left the Hub waits on: it can still be done
+// once the device is back, and a result that arrives late still counts.
 func (h *Hub) ReconcileOfflineOrphans(ctx context.Context, minAge time.Duration) (int, error) {
 	if minAge <= 0 {
 		minAge = defaultOrphanGraceAge
 	}
-	running, err := h.store.ListSessionsByStatus(ctx, domain.SessionRunning)
+	open, err := h.store.OpenDeliveries(ctx)
 	if err != nil {
 		return 0, err
 	}
-	cutoff := h.now().Add(-minAge)
+	turns := map[domain.SessionID]store.Delivery{}
+	for _, d := range open {
+		turns[d.Item.SessionID] = d
+	}
 	reconciled := 0
-	for _, sess := range running {
-		if h.nodes != nil && h.nodes.IsOnline(sess.NodeID) {
-			continue
+	for _, status := range []domain.SessionStatus{domain.SessionStarting, domain.SessionRunning, domain.SessionWaitingApproval} {
+		sessions, err := h.store.ListSessionsByStatus(ctx, status)
+		if err != nil {
+			return reconciled, err
 		}
-		if !sess.UpdatedAt.IsZero() && sess.UpdatedAt.After(cutoff) {
-			continue
-		}
-		if h.reconcileSingleOrphan(ctx, sess, "hub restarted while node was offline") {
+		for _, sess := range sessions {
+			d, tracked := turns[sess.ID]
+			if d.State == "queued" || !lost(ctx, h, sess.NodeID, sess.UpdatedAt, minAge) {
+				continue
+			}
+			if tracked && d.Source == "mission" {
+				_ = h.store.MarkMissionUnknown(ctx, d.Item.MissionID, d.Item.ID)
+			}
+			if !h.reconcileSingleOrphan(ctx, sess, orphanLost) {
+				continue
+			}
 			reconciled++
+			if tracked {
+				_ = h.finishDelivery(ctx, sess.ID, d.Item.ID, "needs_review")
+			}
 		}
 	}
 	return reconciled, nil
 }
 
-func humanizeReconcileReason(reason string) string {
-	switch reason {
-	case "hub restarted while node was offline":
-		return say.T("服务重启时设备离线")
-	case "node reconnected without this active session":
-		return say.T("设备重连后原执行已退出")
-	default:
-		return say.T("服务重启或断连")
-	}
-}
-
 func (h *Hub) reconcileSingleOrphan(ctx context.Context, sess domain.Session, reason string) bool {
+	content := say.T("会话因%s中断，槽位已释放；可直接继续追问或新建会话。", say.T("设备重连后原执行已退出"))
+	if reason == orphanLost {
+		content = say.T("设备一天没有回来，不再等它了，还不知道这一轮做到哪了。可以接着说，或者换一台设备做。它回来后要是有结果，会补在这里。")
+	}
 	if err := h.store.UpdateSessionStatus(ctx, sess.ID, domain.SessionOutcomeUnknown, "", "", ""); err != nil {
 		return false
 	}
@@ -102,7 +117,7 @@ func (h *Hub) reconcileSingleOrphan(ctx context.Context, sess domain.Session, re
 			SenderType: "system",
 			SenderID:   "hub-interrupted",
 			Direction:  "internal",
-			Content:    say.T("会话因%s中断，槽位已释放；可直接继续追问或新建会话。", humanizeReconcileReason(reason)),
+			Content:    content,
 		})
 		closeFeishuTurn(ctx, h, th.ID, sess.ID, "", say.T(feishuResultUnknown), say.T(feishuGroupResultUnknown))
 	}

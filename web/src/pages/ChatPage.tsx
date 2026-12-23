@@ -502,6 +502,8 @@ export function ChatPage() {
     interruptMut.isPending && interruptMut.variables === activeId
       ? t`正在停止。`
       : detailQ.data?.stop_note;
+  const where = detailQ.data?.where;
+  const held = where && where.state !== "running" ? where.text : "";
 
   const resolveMut = useMutation({
     mutationFn: ({ id, approved }: { id: string; approved: boolean }) =>
@@ -1103,10 +1105,10 @@ export function ChatPage() {
                   {past && (
                     <button type="button" className="self-center py-2 text-[12px] text-[var(--working-fg)]" onClick={() => navigate("/c/" + activeId)}>{t`后面还有更新的消息，返回最新对话`}</button>
                   )}
-                  {!past && (isRunning || liveDraft || activeLiveSteps.length > 0) && (
+                  {!past && (isRunning || held || liveDraft || activeLiveSteps.length > 0) && (
                     <TurnTimeline steps={activeLiveSteps} answer={liveDraft} expanded={expandedGroups}
-                      onToggle={toggleGroup} active={isRunning || sess?.Status === "waiting_approval"}
-                      note={activityNote} onOpenDiff={handleOpenDiff} />
+                      onToggle={toggleGroup} active={isRunning || !!held || sess?.Status === "waiting_approval"}
+                      note={activityNote} held={held} onOpenDiff={handleOpenDiff} />
                   )}
 
                   {!past && coverage && !coverageInReply && (

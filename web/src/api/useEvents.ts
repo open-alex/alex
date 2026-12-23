@@ -3,7 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { checkLogin } from "./webAccess";
 
 const EVENT_QUERY_KEYS: Record<string, string[]> = {
-  "node.updated": ["nodes", "node", "status", "tiers"],
+  "node.updated": ["nodes", "node", "status", "tiers", "threads", "thread"],
   "feishu.updated": ["feishu", "feishuStatus", "status", "threads"],
   "feishu.status": ["feishu", "feishuStatus", "status", "threads"],
   "feishu.inbound": ["feishu", "feishuStatus", "status", "threads"],

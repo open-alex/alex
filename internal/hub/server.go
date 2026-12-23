@@ -155,6 +155,7 @@ func New(st *store.Store, vault *store.Vault, cfg Config) *Hub {
 		h.reconcileDeliveries(ctx, nodeID, activeIDs)
 		_, _ = h.ReconcileOrphanSessions(ctx, nodeID, activeIDs, defaultOrphanGraceAge)
 		resendDecisions(ctx, h, nodeID, activeIDs)
+		startQueued(ctx, h, nodeID)
 	})
 	h.gateway.hub = h
 	h.gateway.SetSessionSender(func(ctx context.Context, _ domain.Session, targetID domain.SessionID, message string) (map[string]any, error) {
@@ -1928,6 +1929,7 @@ func (h *Hub) Handler() http.Handler {
 				"live_draft_id":       draft.ID,
 				"live_draft_revision": draft.Revision,
 				"stop_note":           stopNote(r.Context(), h, tid),
+				"where":               placeOf(r.Context(), h, th),
 				"routes":              routesIn(r.Context(), h, tid),
 			}
 			if h.ownerWorkspace(r) && h.localProfileAllowed(r.Context(), th) {

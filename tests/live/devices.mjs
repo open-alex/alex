@@ -12,7 +12,7 @@ const here = import.meta.dirname, root = resolve(here, "../..");
 const store = resolve(process.env.UX_RESULTS || join(root, ".alex-test/devices"));
 const FAR = "macbook-pro", host = process.env.ALEX_MBP_HOST || "macbook";
 const PATH = "$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin";
-const GONE = /离线|断开|断线|掉线|失去联系|联系不上|连不上|没有响应|休眠/;
+const GONE = /不在线|离线|断开|断线|掉线|失去联系|联系不上|连不上|没有响应|休眠/;
 
 // 每条是 [对不对, 看到了什么]，有一条不对就是没过。
 const judge = seen => pass(seen.every(([ok]) => ok), seen.map(([ok, text]) => (ok ? "" : "【不对】") + text).join("；"));

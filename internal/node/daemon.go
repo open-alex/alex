@@ -58,6 +58,7 @@ type Daemon struct {
 	journal        *Journal
 	closed         bool
 	watchdog       *Watchdog
+	beat, silence  time.Duration
 
 	mu         sync.Mutex
 	runCtx     context.Context
@@ -97,6 +98,8 @@ func NewDaemon(ctx context.Context, cfg DaemonConfig) (*Daemon, error) {
 		activeCommands: make(map[domain.SessionID]string),
 		dirSlots:       make(chan struct{}, 4),
 		cfg:            cfg,
+		beat:           30 * time.Second,
+		silence:        90 * time.Second,
 		journal:        j,
 		watchdog:       NewWatchdog(cfg.Clock),
 		access:         make(map[domain.SessionID]sessionAccess),
@@ -358,7 +361,7 @@ func (d *Daemon) connectOnce(ctx context.Context) error {
 	hbCtx, hbCancel := context.WithCancel(ctx)
 	defer hbCancel()
 	go func() {
-		ticker := time.NewTicker(30 * time.Second)
+		ticker := time.NewTicker(d.beat)
 		defer ticker.Stop()
 		for {
 			select {
@@ -380,7 +383,9 @@ func (d *Daemon) connectOnce(ctx context.Context) error {
 					ActiveSessions:   len(activeIDs),
 					ActiveSessionIDs: activeIDs,
 				})
+				// The Hub answers whatever has an ID, and so shows that it is still there.
 				_ = d.writeWire(hbCtx, c, protocol.WireMessage{
+					ID:     "beat",
 					Method: protocol.MethodNodeHeartbeat,
 					Params: hp,
 				})
@@ -389,7 +394,9 @@ func (d *Daemon) connectOnce(ctx context.Context) error {
 	}()
 
 	for {
-		_, data, err := c.Read(ctx)
+		silent, cancel := context.WithTimeout(ctx, d.silence)
+		_, data, err := c.Read(silent)
+		cancel()
 		if err != nil {
 			return err
 		}

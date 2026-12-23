@@ -8246,6 +8246,10 @@ msgstr "Back to list"
 msgid "返回设备列表"
 msgstr "Back to devices"
 
+#: src/pages/NodeDetailPage.tsx
+msgid "还不知道做到哪了"
+msgstr "Not known how far it got"
+
 #. placeholder {0}: part.hidden
 #: src/components/approvals/ApprovalContent.tsx
 msgid "还有 {0} 字没显示。内容太长，Alex 只留了前面这些。"

@@ -361,6 +361,7 @@ func (h *Hub) StartBackground(ctx context.Context) {
 	}
 	go h.watchRepositories(ctx)
 	go (&ownerNotices{hub: h}).run(ctx)
+	go settleAway(ctx, h)
 	// Slow consistency checks must not delay trigger or approval processing.
 	if h.cfg.HomeDir != "" {
 		go func() {

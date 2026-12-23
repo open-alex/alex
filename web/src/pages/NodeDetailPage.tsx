@@ -40,13 +40,13 @@ function parseLabels(raw: string): Record<string, string> | null {
   return out;
 }
 
-function sessionStatusMeta(status?: string): {
+function sessionStatusMeta(status: string | undefined, online: boolean): {
   label: string;
   tone: "info" | "warning" | "success" | "danger" | "neutral";
 } {
   switch (status) {
     case "running":
-      return { label: t`运行中`, tone: "info" };
+      return online ? { label: t`运行中`, tone: "info" } : { label: t`还不知道做到哪了`, tone: "warning" };
     case "waiting_approval":
       return { label: t`待审批`, tone: "warning" };
     case "paused_quota":
@@ -402,7 +402,7 @@ export function NodeDetailPage() {
                   ) : (
                     <div className="divide-y divide-[var(--hairline)]">
                       {sessions.map((s) => {
-                        const sm = sessionStatusMeta(s.Status);
+                        const sm = sessionStatusMeta(s.Status, online);
                         const humanTitle = stripAlexDelta(s.thread_title || s.title);
                         const dirLabel = !s.CWD || s.CWD === "." ? t`默认工作区` : s.CWD;
                         const disp = HARNESS_DISPLAY[s.Harness]?.label ?? s.Harness;
@@ -428,7 +428,7 @@ export function NodeDetailPage() {
                               </div>
                             </div>
                             <div className="flex shrink-0 items-center gap-2">
-                              <Badge size="sm" tone={sm.tone} dot live={s.Status === "running"}>
+                              <Badge size="sm" tone={sm.tone} dot live={online && s.Status === "running"}>
                                 {sm.label}
                               </Badge>
                               <span className="hidden text-[11px] text-[var(--ink-3)] sm:inline">{formatRelativeTime(s.UpdatedAt)}</span>
