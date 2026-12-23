@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"database/sql"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -24,6 +25,7 @@ func TestHubBackupMovesPersonalData(t *testing.T) {
 		"hub/identity/owner.md":                   "synthetic profile",
 		"hub/knowledge/agents/a/memories/demo.md": "---\nid: demo\nagent_id: a\nkind: memory\ntrust_origin: owner\nstatus: active\n---\n\nWeekend schedule",
 		"hub/blobs/assets/2026/12/ast_one":        "attachment",
+		"feishu-bots.json":                        `[{"name":"Second"}]`,
 	}
 	for name, body := range files {
 		path := filepath.Join(src.Home, name)
@@ -137,7 +139,7 @@ func TestBackupDestinationAndEmptyBundle(t *testing.T) {
 	if err := runHubCmd(ctx, cfg, []string{"backup", "--out", bundle}); err != nil {
 		t.Fatal(err)
 	}
-	for _, file := range []string{"hub/knowledge/stale.md", "hub/identity/owner.md", "hub/blobs/assets/stale"} {
+	for _, file := range []string{"hub/knowledge/stale.md", "hub/identity/owner.md", "hub/blobs/assets/stale", "feishu-bots.json"} {
 		path := filepath.Join(cfg.Home, file)
 		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 			t.Fatal(err)
@@ -157,7 +159,7 @@ func TestBackupDestinationAndEmptyBundle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, file := range []string{"hub/knowledge/stale.md", "hub/identity/owner.md", "hub/blobs/assets/stale"} {
+	for _, file := range []string{"hub/knowledge/stale.md", "hub/identity/owner.md", "hub/blobs/assets/stale", "feishu-bots.json"} {
 		if _, err := os.Stat(filepath.Join(cfg.Home, file)); !os.IsNotExist(err) {
 			t.Fatalf("stale %s retained", file)
 		}
@@ -310,5 +312,95 @@ func TestBackupDoesNotCreateAMissingDatabase(t *testing.T) {
 	}
 	if _, err := os.Stat(cfg.dbPath()); !os.IsNotExist(err) {
 		t.Fatal("backup created an empty database")
+	}
+}
+
+// What a bundle leaves out has to be brought by hand, so restoring says what.
+func TestRestoreSaysWhatIsLeftToDo(t *testing.T) {
+	ctx := t.Context()
+	src, dst := appConfig{Home: t.TempDir()}, appConfig{Home: t.TempDir()}
+	bundle := filepath.Join(t.TempDir(), "backup.zip")
+	command(t, src.Home, "init")
+	st, err := store.Open(ctx, src.dbPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := store.LoadRecoveryKeyFile(src.recoveryKeyPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	vault, err := store.NewVault(st, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = st.CreateTrigger(ctx, domain.Trigger{ID: "trg_1", AgentID: "a", Kind: "cron", ScheduleExpr: "0 9 * * *", Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err = errors.Join(vault.SetSecret(ctx, "feishu", "channel", "made up"),
+		st.UpsertNode(ctx, domain.Node{Name: "local", Labels: defaultLocalLabels()}),
+		st.UpsertNode(ctx, domain.Node{Name: "书房电脑", AuthTokenHash: "x"}),
+		st.Close()); err != nil {
+		t.Fatal(err)
+	}
+	command(t, src.Home, "backup", "--out", bundle)
+	if _, err = restoreHub(ctx, dst, bundle); err != nil {
+		t.Fatal(err)
+	}
+
+	left := strings.Join(leftToDo(ctx, dst), "\n")
+	for _, want := range []string{"1 项加密保存的密钥", dst.recoveryKeyPath(), "不要运行 alex hub init", "1 个定时任务", "书房电脑", "owner-access.db"} {
+		if !strings.Contains(left, want) {
+			t.Errorf("%q is not mentioned in:\n%s", want, left)
+		}
+	}
+	if strings.Contains(left, "local") {
+		t.Errorf("this machine connects by itself:\n%s", left)
+	}
+	report := func() doctorReport {
+		return runDoctorChecks(ctx, dst, doctorDeps{})
+	}
+	verdict := func(rep doctorReport) (status, hint string) {
+		for _, c := range rep.Checks {
+			if c.Name == "recovery_key" {
+				return c.Status, c.FixHint
+			}
+		}
+		return "", ""
+	}
+	if status, hint := verdict(report()); status != "fail" || strings.Contains(hint, "run `alex hub init`") {
+		t.Errorf("doctor without the key: %s %q", status, hint)
+	}
+
+	// A new key would open none of the old secrets.
+	if err = runHubCmd(ctx, dst, []string{"init"}); err == nil || !strings.Contains(err.Error(), "--new-key") {
+		t.Fatalf("made another key without asking: %v", err)
+	}
+	if _, err = os.Stat(dst.recoveryKeyPath()); !os.IsNotExist(err) {
+		t.Fatal("a key was written")
+	}
+	other := filepath.Join(t.TempDir(), "other.key")
+	command(t, dst.Home, "init", "--new-key", "--recovery-key", other)
+	body, err := os.ReadFile(other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(dst.recoveryKeyPath(), body, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if status, _ := verdict(report()); status != "fail" {
+		t.Errorf("doctor takes a key that does not fit: %s", status)
+	}
+
+	if body, err = os.ReadFile(src.recoveryKeyPath()); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(dst.recoveryKeyPath(), body, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if status, _ := verdict(report()); status != "ok" {
+		t.Errorf("doctor with the old key: %s", status)
+	}
+	if left := strings.Join(leftToDo(ctx, dst), "\n"); strings.Contains(left, "密钥") {
+		t.Errorf("still asks for the key:\n%s", left)
 	}
 }

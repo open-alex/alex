@@ -3,6 +3,7 @@ package store
 import (
 	"bytes"
 	"context"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -482,5 +483,61 @@ func TestAlexCredentialPreviews(t *testing.T) {
 		if got := RedactAndBoundPreview("value "+raw+" tail", 200); got != "value [REDACTED] tail" {
 			t.Errorf("unredacted credential class %s", kind)
 		}
+	}
+}
+
+// `alex` commands open the database of a Hub that is running and writing.
+func TestAChangeWaitsForTheOtherProgramsChange(t *testing.T) {
+	ctx, path := t.Context(), filepath.Join(t.TempDir(), "alex.db")
+	hub, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = hub.Close() }()
+	command, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = command.Close() }()
+
+	tx, err := command.writer.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	var n int
+	if err = tx.QueryRow(`SELECT COUNT(*) FROM nodes`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	written := make(chan error, 1)
+	go func() { written <- hub.SetSystemState(ctx, "a", "b") }()
+	select {
+	case err = <-written:
+		written <- err
+	case <-time.After(300 * time.Millisecond):
+	}
+	if _, err = tx.Exec(`UPDATE nodes SET status='offline'`); err != nil {
+		t.Fatalf("lost its change to the other program: %v", err)
+	}
+	if err = errors.Join(tx.Commit(), <-written); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPairingAKnownDeviceKeepsWhatTheOwnerSetOnIt(t *testing.T) {
+	ctx := t.Context()
+	s, err := Open(ctx, filepath.Join(t.TempDir(), "alex.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	if err = errors.Join(
+		s.UpsertNode(ctx, domain.Node{ID: "nod_a", Name: "study", Labels: map[string]string{"alias": "书房"}, Isolation: domain.IsolationL1}),
+		s.UpsertNode(ctx, domain.Node{Name: "study"}),
+	); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.GetNode(ctx, "nod_a"); err != nil || n.Labels["alias"] != "书房" || n.Isolation != domain.IsolationL1 {
+		t.Fatalf("%+v %v", n, err)
 	}
 }

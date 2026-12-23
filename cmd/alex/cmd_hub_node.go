@@ -28,6 +28,7 @@ import (
 	"github.com/open-alex/alex/internal/node"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/sag2"
+	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -42,6 +43,7 @@ func runHubCmd(ctx context.Context, cfg appConfig, args []string) error {
 	case "init":
 		fs := flag.NewFlagSet("hub init", flag.ContinueOnError)
 		keyPath := fs.String("recovery-key", cfg.recoveryKeyPath(), "path to export AES-256 recovery key")
+		newKey := fs.Bool("new-key", false, "make another key although the secrets saved with the old one can then no longer be opened")
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
 		}
@@ -52,6 +54,9 @@ func runHubCmd(ctx context.Context, cfg appConfig, args []string) error {
 		defer func() { _ = st.Close() }()
 
 		if _, err := os.Stat(*keyPath); err != nil {
+			if n, err := unopened(ctx, st, *keyPath); err != nil || n > 0 && !*newKey {
+				return errors.Join(err, say.Errorf("有 %d 项加密保存的密钥要用原来的 recovery.key 才能打开，把它放到 %s。确定丢了就加 --new-key 另生成一把，再到网页重新填写这些密钥", n, *keyPath))
+			}
 			_, encoded, err := store.GenerateRecoveryKey()
 			if err != nil {
 				return err
@@ -107,6 +112,9 @@ func runHubCmd(ctx context.Context, cfg appConfig, args []string) error {
 		var vault *store.Vault
 		if key, err := store.LoadRecoveryKeyFile(*keyPath); err == nil {
 			vault, _ = store.NewVault(st, key)
+		}
+		if n, _ := unopened(ctx, st, *keyPath); n > 0 {
+			fmt.Fprintf(os.Stderr, "alex hub warning: %d saved secrets cannot be opened with %s (put the original recovery.key there)\n", n, *keyPath)
 		}
 		lns, err := listenAll(addrs.addrs)
 		if err != nil {
@@ -278,7 +286,7 @@ func runHubCmd(ctx context.Context, cfg appConfig, args []string) error {
 			printJSON(map[string]string{"backup": *out})
 			return nil
 		}
-		fmt.Printf("Private Hub bundle written: %s (SQLite, identity, knowledge Markdown, assets; keep recovery.key and login data separately)\n", *out)
+		fmt.Printf("Private Hub bundle written: %s (SQLite, identity, Feishu bots, knowledge Markdown, assets; keep recovery.key and login data separately)\n", *out)
 		return nil
 
 	case "restore":
@@ -300,13 +308,19 @@ func runHubCmd(ctx context.Context, cfg appConfig, args []string) error {
 			return err
 		}
 		if cfg.JSONOut {
-			printJSON(map[string]string{"restored_db": cfg.dbPath(), "restore_flag": "1", "rollback_dir": rollback})
+			printJSON(map[string]any{"restored_db": cfg.dbPath(), "restore_flag": "1", "rollback_dir": rollback, "left_to_do": leftToDo(ctx, cfg)})
 			return nil
 		}
 		if rollback != "" {
 			fmt.Printf("Previous data preserved: %s\n", rollback)
 		}
-		fmt.Printf("Restored %s cleanly: all triggers paused, pending outbox marked needs_review, live sessions marked outcome_unknown.\n", cfg.dbPath())
+		fmt.Println(say.T("已恢复到 %s。当时还在跑的事和没发出去的消息都标成待核对，不会自动重做。", cfg.dbPath()))
+		if steps := leftToDo(ctx, cfg); len(steps) > 0 {
+			fmt.Println(say.T("还要你动手的："))
+			for i, step := range steps {
+				fmt.Printf("  %d. %s\n", i+1, step)
+			}
+		}
 		return nil
 
 	default:

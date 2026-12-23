@@ -165,6 +165,7 @@ func (s *Store) UpsertNode(ctx context.Context, n domain.Node) error {
 	if n.Isolation == "" && n.Labels != nil && n.Labels["isolation"] == domain.IsolationL1 {
 		iso = domain.IsolationL1
 	}
+	bare := n.Isolation == "" && len(n.Labels) == 0 // only a name: keep what is set on the device
 	labelsBytes, _ := json.Marshal(n.Labels)
 	tx, err := s.writer.BeginTx(ctx, nil)
 	if err != nil {
@@ -175,9 +176,9 @@ func (s *Store) UpsertNode(ctx context.Context, n domain.Node) error {
 	_, err = tx.ExecContext(ctx,
 		`INSERT INTO nodes(id, name, labels_json, isolation, auth_token_hash, status, last_seen_at, last_hub_event_seq, created_at)
 		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)
-		 ON CONFLICT(name) DO UPDATE SET labels_json=excluded.labels_json, isolation=excluded.isolation, status=excluded.status, last_seen_at=excluded.last_seen_at`,
+		 ON CONFLICT(name) DO UPDATE SET labels_json=IIF(?10, labels_json, excluded.labels_json), isolation=IIF(?10, isolation, excluded.isolation), status=excluded.status, last_seen_at=excluded.last_seen_at`,
 		string(n.ID), n.Name, string(labelsBytes), iso, n.AuthTokenHash, string(n.Status),
-		n.LastSeenAt.UTC().Format(time.RFC3339Nano), n.LastHubEventSeq, n.CreatedAt.UTC().Format(time.RFC3339Nano),
+		n.LastSeenAt.UTC().Format(time.RFC3339Nano), n.LastHubEventSeq, n.CreatedAt.UTC().Format(time.RFC3339Nano), bare,
 	)
 	if err != nil {
 		return fmt.Errorf("upsert node: %w", err)
