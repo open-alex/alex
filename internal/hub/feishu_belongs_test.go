@@ -157,7 +157,7 @@ func TestFeishuStaysWithWhatTheOwnerSpokeOfLast(t *testing.T) {
 const longAnswer = "手册分三章。第一章讲交接，第二章是值班表。部署用的 api_key: sk-live-0123456789abcdef 写在第三章。"
 
 // A quoted card stands for the turn it answered. The words go to that
-// conversation, together with what the card said.
+// conversation, together with what the card said, and move along with it.
 func TestQuotedAnswerComesAlong(t *testing.T) {
 	for name, as := range map[string]struct{ parent, root string }{
 		"飞书说得出卡片回的是哪条": {"om_card", ""},
@@ -190,7 +190,18 @@ func TestQuotedAnswerComesAlong(t *testing.T) {
 				}
 			}
 			check(cmd, a.ThreadID)
-			for _, tid := range []domain.ThreadID{a.ThreadID, b.ThreadID} {
+			mac.answers(cmd, "好")
+			code, res, body := move(t, h, routeOf(t, h, a.ThreadID, "第二点展开讲"), b.ThreadID)
+			if code != 200 || res.ThreadID != b.ThreadID {
+				t.Fatalf("%d %s", code, body)
+			}
+			check(mac.dispatched(4), b.ThreadID)
+			mac.answers(mac.dispatched(4), "好")
+			if _, res, body = move(t, h, routeOf(t, h, b.ThreadID, "第二点展开讲"), ""); res.ThreadID == "" {
+				t.Fatal(body)
+			}
+			check(mac.dispatched(5), res.ThreadID)
+			for _, tid := range []domain.ThreadID{a.ThreadID, b.ThreadID, res.ThreadID} {
 				if said := openThread(t, h, tid).said(); strings.Contains(said, "external_data") || strings.Contains(said, "quoted ") {
 					t.Fatalf("the conversation shows what only the model needs: %s", said)
 				}

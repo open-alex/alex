@@ -240,7 +240,7 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 	// neither theirs to send elsewhere nor a reason to stop the owner's work.
 	mine := h.verifiedOwner(ctx, req.ownerBinding) && (req.feishuRoute == nil || req.feishuRoute.ChatType == "p2p")
 	if q := req.quoted; q != nil && (mine || choice != "") {
-		req.modelPrompt = cmp.Or(req.modelPrompt, req.Prompt) + quoteForModel(ctx, h, q.Message)
+		req.modelPrompt, log.Quoted = cmp.Or(req.modelPrompt, req.Prompt)+quoteForModel(ctx, h, q.Message), q.Message
 	}
 	if choice == "" {
 		c := readClassifier(ctx, h)

@@ -181,7 +181,7 @@ func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, who S
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return SendResult{}, err
 	}
-	req := SendRequest{Channel: "web", ThreadID: to, Prompt: msg.Content, ownerBinding: who.ownerBinding, remoteWebOwner: saidAway(log, who), Tier: was.Tier, PermissionMode: was.PermissionMode}
+	req := SendRequest{Channel: "web", ThreadID: to, Prompt: msg.Content, modelPrompt: msg.Content + quoteForModel(ctx, h, log.Quoted), ownerBinding: who.ownerBinding, remoteWebOwner: saidAway(log, who), Tier: was.Tier, PermissionMode: was.PermissionMode}
 	title := say.T("新对话")
 	if to != "" {
 		th, err := h.store.GetThread(ctx, to)
@@ -203,7 +203,7 @@ func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, who S
 	for _, a := range msg.Attachments {
 		req.AssetIDs = append(req.AssetIDs, a.ID)
 	}
-	next := store.Route{ID: domain.NewID("rte"), At: h.now(), Channel: "web", By: byOwner, Choice: decide.New, Sure: 1}
+	next := store.Route{ID: domain.NewID("rte"), At: h.now(), Channel: "web", By: byOwner, Choice: decide.New, Sure: 1, Quoted: log.Quoted}
 	if req.remoteWebOwner {
 		next.Channel = entryRemote
 	}

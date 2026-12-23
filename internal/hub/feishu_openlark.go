@@ -1270,10 +1270,11 @@ func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, event *callb
 				errCh <- err
 				return
 			}
-			var lastPrompt string
+			var lastPrompt, quoted string
 			for i := len(msgs) - 1; i >= 0; i-- {
 				if msgs[i].SenderType == "user" && strings.TrimSpace(msgs[i].Content) != "" {
 					lastPrompt = msgs[i].Content
+					quoted = quoteForModel(bgCtx, h, routesIn(bgCtx, h, tid)[msgs[i].ID].Quoted)
 					break
 				}
 			}
@@ -1290,6 +1291,7 @@ func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, event *callb
 				ExternalMsgID:  retryID,
 				Tier:           cfg.DefaultTier,
 				Prompt:         lastPrompt,
+				modelPrompt:    lastPrompt + quoted,
 			}
 			if routed && route.ChatType == "p2p" {
 				from := route

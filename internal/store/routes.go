@@ -25,13 +25,15 @@ type Route struct {
 	Picked   string          `json:"picked,omitempty"`   // what the owner chose when asked
 	MovedTo  domain.ThreadID `json:"moved_to,omitempty"` // where the owner moved it afterwards
 	Waiting  string          `json:"-"`
+
+	Quoted domain.MessageID `json:"-"` // the message the owner quoted with this one
 }
 
-const routeColumns = `id,at,channel,message_key,decided_by,choice,sure,ms,skipped,thread_id,picked,moved_to,waiting`
+const routeColumns = `id,at,channel,message_key,decided_by,choice,sure,ms,skipped,thread_id,picked,moved_to,waiting,quoted`
 
 func (s *Store) SaveRoute(ctx context.Context, r Route) error {
-	_, err := s.writer.ExecContext(ctx, `INSERT OR REPLACE INTO routes(`+routeColumns+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		r.ID, r.At.UTC().Format(time.RFC3339Nano), r.Channel, r.Message, r.By, r.Choice, r.Sure, r.MS, r.Skipped, r.ThreadID, r.Picked, r.MovedTo, r.Waiting)
+	_, err := s.writer.ExecContext(ctx, `INSERT OR REPLACE INTO routes(`+routeColumns+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		r.ID, r.At.UTC().Format(time.RFC3339Nano), r.Channel, r.Message, r.By, r.Choice, r.Sure, r.MS, r.Skipped, r.ThreadID, r.Picked, r.MovedTo, r.Waiting, r.Quoted)
 	return err
 }
 
@@ -70,7 +72,7 @@ func oneRoute(list []Route, err error) (Route, error) {
 
 // RoutesInThread returns what was chosen for the messages of a conversation, by message.
 func (s *Store) RoutesInThread(ctx context.Context, tid domain.ThreadID) (map[domain.MessageID]Route, error) {
-	rows, err := s.reader.QueryContext(ctx, `SELECT m.id,r.id,r.decided_by,r.choice,r.sure,r.picked,r.moved_to FROM messages m JOIN routes r ON r.message_key=m.external_msg_id
+	rows, err := s.reader.QueryContext(ctx, `SELECT m.id,r.id,r.decided_by,r.choice,r.sure,r.picked,r.moved_to,r.quoted FROM messages m JOIN routes r ON r.message_key=m.external_msg_id
  WHERE m.thread_id=? AND m.external_msg_id<>'' AND m.sender_type='user'`, tid)
 	if err != nil {
 		return nil, err
@@ -80,7 +82,7 @@ func (s *Store) RoutesInThread(ctx context.Context, tid domain.ThreadID) (map[do
 	for rows.Next() {
 		var mid domain.MessageID
 		var r Route
-		if err = rows.Scan(&mid, &r.ID, &r.By, &r.Choice, &r.Sure, &r.Picked, &r.MovedTo); err != nil {
+		if err = rows.Scan(&mid, &r.ID, &r.By, &r.Choice, &r.Sure, &r.Picked, &r.MovedTo, &r.Quoted); err != nil {
 			return nil, err
 		}
 		out[mid] = r
@@ -97,7 +99,7 @@ func scanRoutes(rows *sql.Rows, err error) ([]Route, error) {
 	for rows.Next() {
 		var r Route
 		var at string
-		if err = rows.Scan(&r.ID, &at, &r.Channel, &r.Message, &r.By, &r.Choice, &r.Sure, &r.MS, &r.Skipped, &r.ThreadID, &r.Picked, &r.MovedTo, &r.Waiting); err != nil {
+		if err = rows.Scan(&r.ID, &at, &r.Channel, &r.Message, &r.By, &r.Choice, &r.Sure, &r.MS, &r.Skipped, &r.ThreadID, &r.Picked, &r.MovedTo, &r.Waiting, &r.Quoted); err != nil {
 			return nil, err
 		}
 		if r.At, err = time.Parse(time.RFC3339Nano, at); err != nil {
