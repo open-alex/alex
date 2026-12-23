@@ -1113,10 +1113,11 @@ export function ChatPage() {
                   {!past && (isRunning || held || liveDraft || activeLiveSteps.length > 0) && (
                     <TurnTimeline steps={activeLiveSteps} answer={liveDraft} expanded={expandedGroups}
                       onToggle={toggleGroup} active={isRunning || !!held || sess?.Status === "waiting_approval"}
-                      held={held} onOpenDiff={handleOpenDiff} />
-                  )}
-                  {!past && isRunning && !held && aprs.length === 0 && (
-                    <StillAtWork since={msgs.filter((m) => m.SenderType === "user").at(-1)?.CreatedAt} steps={activeLiveSteps} answer={liveDraft} note={activityNote} />
+                      held={held} onOpenDiff={handleOpenDiff}>
+                      {isRunning && !held && aprs.length === 0 && (
+                        <StillAtWork since={msgs.filter((m) => m.SenderType === "user").at(-1)?.CreatedAt} steps={activeLiveSteps} answer={liveDraft} note={activityNote} />
+                      )}
+                    </TurnTimeline>
                   )}
                   </TurnOf>
 

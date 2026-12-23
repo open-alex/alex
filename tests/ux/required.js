@@ -47,7 +47,7 @@ export default class RequiredFlows {
       "transition.spec.js": 2,
       "motion.spec.js": 6,
       "conversation.spec.js": 13,
-      "executors.spec.js": 14,
+      "executors.spec.js": 18,
       "composer.spec.js": 17,
       "reconnect.spec.js": 13,
       "stream.spec.js": 7,

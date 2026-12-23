@@ -17,7 +17,7 @@ import {
   Wrench,
   X,
 } from "lucide-react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import type { ToolRunSummary } from "@/api/client";
 import { Spinner } from "@/components/affect/spinner-clean";
 import {
@@ -522,7 +522,7 @@ function ActionGroup({ group, active, held, expanded, onToggle, onOpenDiff }: Om
   );
 }
 
-export function TurnTimeline({ steps, answer, active, held, ...props }: TurnProps) {
+export function TurnTimeline({ steps, answer, active, held, children, ...props }: TurnProps & { children?: ReactNode }) {
   const groups = consecutiveCalls(steps);
   // Some adapters return the entire transcript at completion, others only
   // return the final answer. Only strip a complete, exact repeated prefix.
@@ -543,6 +543,7 @@ export function TurnTimeline({ steps, answer, active, held, ...props }: TurnProp
       {groups.map(group => <ActionGroup key={group.id} group={group} active={active} held={held} {...props} />)}
       {final && <div data-turn-answer className="min-w-0"><MarkdownMessage content={final} /></div>}
       {active && held && <div role="status" className="text-[12.5px] text-[var(--ink-2)]">{held}</div>}
+      {children}
     </div>
   );
 }
