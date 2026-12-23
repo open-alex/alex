@@ -690,7 +690,7 @@ func buildFeishuCardSummaryPreview(snap FeishuTurnCardSnapshot, title, liveTitle
 		}
 		return fmt.Sprintf("%s · %s", prefix, liveTitle)
 	}
-	snippet := feishuTruncatePlain(stripFeishuInlineMarkdown(strings.ReplaceAll(snap.Markdown, "\n", " ")), 80)
+	snippet := feishuPreview(snap.Markdown, 80)
 	if snippet == "" {
 		if prefix == "" {
 			return liveTitle

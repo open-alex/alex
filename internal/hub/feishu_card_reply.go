@@ -448,7 +448,7 @@ func buildFeishuReplyCardSummary(rc feishuReplyCardContext, sections []feishuPla
 	}
 	snippet := ""
 	if len(sections) > 0 {
-		snippet = feishuTruncatePlain(stripFeishuInlineMarkdown(strings.ReplaceAll(sections[0].Content, "\n", " ")), 76)
+		snippet = feishuPreview(sections[0].Content, 76)
 	}
 	var base string
 	switch {

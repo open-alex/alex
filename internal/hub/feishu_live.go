@@ -506,6 +506,15 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 	bgCtx, cancel := context.WithTimeout(context.WithoutCancel(turnCtx), 20*time.Second)
 	defer cancel()
 
+	files := ""
+	if !target.Restricted {
+		files = whereFiles(bgCtx, m.hub, t.threadID, finalText)
+	}
+	if files != "" {
+		finalText += "\n\n> " + files
+		snap.Markdown = finalText
+	}
+
 	var deliveryErr error
 	if showProcess && sess != nil {
 		cardBytes := 0
@@ -548,7 +557,7 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 			finalText = strings.TrimSpace(finalText + "\n\n> " + strings.ReplaceAll(snap.Notice, "\n", "\n> ")) // the phone previews the beginning
 		}
 		replyWebURL := snap.WebURL
-		if snap.State == FeishuTurnStateCompleted && utf8.RuneCountInString(finalText) <= replyFlatThresholdRunes {
+		if snap.State == FeishuTurnStateCompleted && files == "" && utf8.RuneCountInString(finalText) <= replyFlatThresholdRunes {
 			replyWebURL = ""
 		}
 		cards := BuildFeishuReplyCards(FeishuReplyCardInput{
