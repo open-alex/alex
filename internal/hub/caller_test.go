@@ -27,7 +27,7 @@ func init() {
 	}
 	req, _ := http.NewRequest("POST", url+"/api/v1/triggers", strings.NewReader(`{"name":"自己敲的","kind":"interval","schedule_expr":"1h","prompt":"看看","enabled":true}`))
 	req.Header.Set("X-Alex-Web", "1")
-	req.Header.Set("Origin", url)
+	req.Header.Set("Origin", os.Getenv("ALEX_TEST_ORIGIN"))
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
@@ -48,12 +48,16 @@ func TestExecutorCannotScheduleByCommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, args := range map[string][]string{
-		"beside the Hub":            {"alex", "node", "up"},
-		"in the program of the Hub": {"alex", "trigger", "create"},
+	for name, c := range map[string]struct {
+		args   []string
+		origin string
+	}{
+		"beside the Hub":             {[]string{"alex", "node", "up"}, srv.URL},
+		"in the program of the Hub":  {[]string{"alex", "trigger", "create"}, srv.URL},
+		"without passing for a page": {[]string{"alex", "trigger", "create"}, ""},
 	} {
 		cmd := exec.Command(self)
-		cmd.Args, cmd.Env = args, append(os.Environ(), "ALEX_TEST_CALLS="+srv.URL, "ALEX_TEST_PROGRAM="+self)
+		cmd.Args, cmd.Env = c.args, append(os.Environ(), "ALEX_TEST_CALLS="+srv.URL, "ALEX_TEST_ORIGIN="+c.origin, "ALEX_TEST_PROGRAM="+self)
 		out, err := cmd.CombinedOutput()
 		if got := string(out); err != nil || !strings.HasPrefix(got, "403 ") || !strings.Contains(got, ownerRequestTool+" 的 schedule") {
 			t.Errorf("%s: %s %v", name, got, err)

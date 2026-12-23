@@ -220,12 +220,12 @@ func startOver(ctx context.Context, h *Hub, was, tr domain.Trigger, anew bool) (
 // what is his. Others may look.
 func onlyOwner(h *Hub, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet && !h.ownerWorkspace(r) {
-			http.Error(w, say.T("定时任务只有本人能管理。请用本人网页，或在装着 Alex 的那台设备上用 alex trigger"), http.StatusForbidden)
-			return
-		}
 		if r.Method != http.MethodGet && calledByExecutor(r) {
 			http.Error(w, say.T("定时只能由本人定，这个命令没有生效。本人刚说了要定的话，请用 %s 的 schedule；要停用，用它的 cancel_schedule", ownerRequestTool), http.StatusForbidden)
+			return
+		}
+		if r.Method != http.MethodGet && !h.ownerWorkspace(r) {
+			http.Error(w, say.T("定时任务只有本人能管理。请用本人网页，或在装着 Alex 的那台设备上用 alex trigger"), http.StatusForbidden)
 			return
 		}
 		next(w, r)
