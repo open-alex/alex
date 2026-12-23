@@ -168,8 +168,9 @@ func TestStopIsReportedOnTheTurnItEnded(t *testing.T) {
 	_, hub := connectStandIn(t, t.Context(), `echo '{"type":"system","subtype":"init","session_id":"native"}'
 if [ -e "`+first+`" ]; then echo '{"type":"result","result":"完成"}'; exit; fi
 echo x >"`+first+`"
-trap 'echo "{\"type\":\"result\",\"subtype\":\"error_during_execution\",\"is_error\":true,\"terminal_reason\":\"aborted_tools\",\"total_cost_usd\":0.0742214,\"usage\":{\"input_tokens\":4,\"cache_read_input_tokens\":26660}}"; exit 1' INT
-sh -c 'while :; do echo x >>"`+out+`"; sleep 0.05; done'`)
+trap 'echo "{\"type\":\"result\",\"subtype\":\"error_during_execution\",\"is_error\":true,\"terminal_reason\":\"aborted_tools\",\"total_cost_usd\":0.0742214,\"usage\":{\"input_tokens\":4,\"cache_read_input_tokens\":26660}}"; kill $!; exit 1' INT TERM
+sh -c 'while :; do echo x >>"`+out+`"; sleep 0.05; done' &
+wait`)
 
 	hub.say("cmd_first")
 	hub.event(protocol.EventSessionStarted)

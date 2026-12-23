@@ -74,7 +74,7 @@ func TestClaudeReportsAStoppedTurn(t *testing.T) {
 		aborted := strings.Contains(turn, "aborted_tools")
 		body := `cat "` + file + `"`
 		if aborted {
-			body = `trap 'tail -n 1 "` + file + `"; exit 1' INT; sed '$d' "` + file + `"; while :; do sleep 0.05; done`
+			body = `trap 'tail -n 1 "` + file + `"; exit 1' INT TERM; sed '$d' "` + file + `"; while :; do sleep 0.05; done`
 		}
 		a := NewClaudeAdapter(script(t, body), "")
 		startTurn(t, t.Context(), a, "")
