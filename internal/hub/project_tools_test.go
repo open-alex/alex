@@ -207,3 +207,19 @@ func TestRecognitionOwnerScope(t *testing.T) {
 		t.Fatal("rejected recognition changed a project")
 	}
 }
+
+// Claude may have said something while a command was running in the background.
+func TestProjectAnswerIsTheLastOne(t *testing.T) {
+	h := newTestHub(t)
+	inv := repositoryState{Nodes: []repositoryNode{{Node: "a", Data: protocol.RepositoryInventory{Copies: []protocol.RepositoryIdentity{{Path: "/demo/first", Main: "/demo/first", Remote: "example.invalid/org/first", DiscoveryOnly: true}}}}}}
+	if err := h.saveRepoState(t.Context(), &inv); err != nil {
+		t.Fatal(err)
+	}
+	id := inv.groups()[0].ID
+	object := `{"primary_id":"` + id + `","reasons":{"` + id + `":"名称相同"}}`
+	for _, text := range []string{object, "```json\n" + object + "\n```", "我先看一遍清单。\n\n" + object, "我先看一遍清单。\n\n```json\n" + object + "\n```"} {
+		if got := h.collectProjectAnswer(t.Context(), "th", "ses", projectRecognition{Name: "First", Revision: inv.Revision}, text); !strings.Contains(got, "名称相同") {
+			t.Errorf("%s\nwas read as %s", text, got)
+		}
+	}
+}

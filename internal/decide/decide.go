@@ -332,7 +332,7 @@ func (w written) answer() Answer {
 }
 
 func Read(q Question, reply string) (Answer, error) {
-	raw := lastObject(reply)
+	raw := LastObject(reply)
 	if raw == nil {
 		return Answer{}, say.Errorf("没有按要求回答")
 	}
@@ -352,8 +352,8 @@ func Read(q Question, reply string) (Answer, error) {
 	return checked(q, a)
 }
 
-// lastObject is where the answer is. Before it a model may think aloud.
-func lastObject(reply string) (last json.RawMessage) {
+// LastObject is where the answer is. Before it a model may think aloud.
+func LastObject(reply string) (last json.RawMessage) {
 	for i := 0; i < len(reply); i++ {
 		if reply[i] != '{' {
 			continue

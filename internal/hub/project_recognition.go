@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/say"
 
@@ -239,12 +240,11 @@ func (h *Hub) finishRecognition(parent context.Context, th domain.Thread, reques
 // Managed Claude sessions keep safe-mode. Convert their structured answer
 // into the same verified draft as the MCP path before displaying the reply.
 func (h *Hub) collectProjectAnswer(ctx context.Context, thread domain.ThreadID, sess domain.SessionID, q projectRecognition, text string) string {
-	text = strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(text), "```json"), "```"))
 	var answer struct {
 		Primary string            `json:"primary_id"`
 		Reasons map[string]string `json:"reasons"`
 	}
-	if json.Unmarshal([]byte(text), &answer) != nil || len(answer.Reasons) == 0 {
+	if json.Unmarshal(decide.LastObject(text), &answer) != nil || len(answer.Reasons) == 0 {
 		return say.T("没有收到可核对的仓库关联依据。")
 	}
 	inv, _, e := h.recognitionSnapshot(ctx, q)

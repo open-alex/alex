@@ -2,6 +2,7 @@ package store
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/open-alex/alex/internal/domain"
@@ -198,6 +199,35 @@ func TestAdvanceRequiresEvidence(t *testing.T) {
 				if items[1].ID != job.ID || items[1].Status != "cancelled" {
 					t.Fatal("paused work still queued")
 				}
+			}
+		})
+	}
+}
+
+// Claude speaks again once a command in the background is done, and all it said
+// is one reply. What it said last is what it decided.
+func TestAdvanceReadsTheLastAnswer(t *testing.T) {
+	const words = "测试在后台跑，跑完告诉你结果。"
+	for _, c := range []struct {
+		name, reply string
+		status      domain.TaskStatus
+	}{
+		{"words, then the decision", words + "\n\n" + passOne, domain.TaskDone},
+		{"long words, then the decision", strings.Repeat(words, 200) + "\n\n" + passOne, domain.TaskDone},
+		{"another decision before it", failOne + "\n\n" + passOne, domain.TaskDone},
+		{"the decision over several lines", words + "\n\n{\n  \"action\": \"passed\",\n  \"summary\": \"已核对\",\n  \"evidence\": \"go test PASS\"\n}\n", domain.TaskDone},
+		{"words after the decision", passOne + "\n\n" + words, domain.TaskBlocked},
+		{"more on the line of the decision", words + "\n\n" + passOne + " 应该没问题", domain.TaskBlocked},
+		{"a decision within the words", words + passOne, domain.TaskBlocked},
+		{"a decision that is not one", words + "\n\n" + `{"action":"passed","summary":"已核对","evidence":"go test PASS","node":"other"}`, domain.TaskBlocked},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s, mid := startAdvanceTest(t, 5)
+			finishAdvanceTest(t, s, mid, planOne, nil)
+			finishAdvanceTest(t, s, mid, c.reply, nil)
+			tasks, err := s.ListTasksByMission(t.Context(), mid)
+			if err != nil || len(tasks) != 1 || tasks[0].Status != c.status {
+				t.Fatalf("%+v %v", tasks, err)
 			}
 		})
 	}

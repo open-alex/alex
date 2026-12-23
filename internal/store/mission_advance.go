@@ -150,6 +150,10 @@ func readDecision(ctx context.Context, tx *sql.Tx, it MissionMailboxItem) (decis
 	if err != nil {
 		return d, err
 	}
+	// Claude may have spoken while a command was running. What it said last counts.
+	if i := strings.LastIndex(text, "\n\n{"); i >= 0 && !json.Valid([]byte(text)) {
+		text = text[i:]
+	}
 	if len(text) > 8192 {
 		return d, nil
 	}
