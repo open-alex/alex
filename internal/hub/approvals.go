@@ -316,7 +316,10 @@ func retireApprovals(ctx context.Context, h *Hub, sid domain.SessionID, ended do
 			continue
 		}
 		if ok, err := h.store.ExpireApproval(ctx, a.ID, a.Status, resolver, h.now()); err == nil && ok {
-			a.Resolver = resolver
+			a.Status, a.Resolver = domain.ApprovalExpired, resolver
+			if ended == domain.SessionDetachedExternal && !isToolAsk(a.ID) {
+				sendAnswer(ctx, h, a.NodeID, a) // its turn still runs and would wait for ever
+			}
 			announceRetired(ctx, h, a, text, note)
 		}
 	}

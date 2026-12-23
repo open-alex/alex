@@ -426,7 +426,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	if req.ThreadID != "" {
 		if latest, lErr := h.store.GetLatestSessionByThread(ctx, req.ThreadID); lErr == nil {
 			if latest.Status == domain.SessionDetachedExternal && !clean {
-				return SendResult{}, fmt.Errorf("session %s is detached_external (owner took over CLI); pass force_new_session=true to start a fresh session", latest.ID)
+				return SendResult{}, errInTerminal
 			}
 			priorSess = &latest
 			gone, err := givenUp(ctx, h, latest.ID)
@@ -1328,9 +1328,7 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 			}
 			return aprErr
 		}
-		if errors.Is(stoppedBefore(ctx, h, sess.ID), store.ErrStopped) {
-			// Asked before the stop arrived there. The owner is done with it.
-			_, _ = h.store.ExpireApproval(ctx, createdApr.ID, createdApr.Status, "stopped", h.now())
+		if asksInVain(ctx, h, createdApr) {
 			return nil
 		}
 		_ = h.store.UpdateSessionStatus(ctx, sess.ID, domain.SessionWaitingApproval, "", "", "")

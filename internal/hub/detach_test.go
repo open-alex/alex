@@ -5,8 +5,10 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -87,5 +89,117 @@ func TestADeviceTellsThatItsConversationGoesOnInATerminal(t *testing.T) {
 				t.Fatalf("said about it: %+v %v", said, err)
 			}
 		})
+	}
+}
+
+// inTerminal takes a conversation over, by the button on the page or by the
+// command on its device.
+func inTerminal(t *testing.T, h *Hub, cmd protocol.DispatchCommandParams, mac *stopDevice) {
+	t.Helper()
+	path := "/api/v1/sessions/" + string(cmd.SessionID) + "/detach"
+	w := webCall(t, h, "POST", path, map[string]string{"reason": "user takeover"}, nil)
+	if mac != nil {
+		w = peerCall(h, "POST", path, `{"reason":"alex node resume"}`, remotePeer, func(r *http.Request) {
+			r.Header.Set("Authorization", "Bearer token-"+deviceName(mac.id))
+		})
+	}
+	if w.Code != http.StatusOK {
+		t.Fatalf("not taken over: %d %s", w.Code, w.Body)
+	}
+}
+
+func mustBeInTerminal(t *testing.T, h *Hub, tid domain.ThreadID, after string) stopView {
+	t.Helper()
+	v := openThread(t, h, tid)
+	if v.Session.Status != domain.SessionDetachedExternal || v.Thread.Status != "detached_external" || v.Thread.SlotState != domain.SlotReleased {
+		t.Fatalf("no longer in the terminal after %s: session %s, conversation %s, slot %s", after, v.Session.Status, v.Thread.Status, v.Thread.SlotState)
+	}
+	return v
+}
+
+// The turn that runs when the owner goes on in a terminal reports to the end.
+func TestATurnInItsMiddleLeavesTheConversationToTheTerminal(t *testing.T) {
+	for how, last := range map[string]struct {
+		kind string
+		more map[string]any
+	}{
+		"done":  {protocol.EventSessionCompleted, map[string]any{}},
+		"limit": {protocol.EventSessionError, map[string]any{"error_class": domain.ErrRateLimit, "message": "limit"}},
+	} {
+		t.Run(how, func(t *testing.T) {
+			h := newTestHub(t)
+			mac := newStopDevice(t, h, "mac")
+			studio := newStopDevice(t, h, "studio") // goes on with what hits a limit on the other
+			if w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]string{{"harness": "cc"}}, "is_default": true}, nil); w.Code != http.StatusOK {
+				t.Fatalf("set the tier: %d %s", w.Code, w.Body)
+			}
+			res := chat(t, h, "整理目录", map[string]string{"harness": "", "tier": "workhorse"})
+			if res.NodeID == studio.id {
+				mac, studio = studio, mac
+			}
+			cmd := mac.dispatched(1)
+			inTerminal(t, h, cmd, nil)
+			mac.event(cmd.SessionID, protocol.EventSessionStarted, ending(cmd, map[string]any{"cli_session_ref": "ref-1", "cli_resume_cmd": "claude --resume ref-1"}))
+			if v := mustBeInTerminal(t, h, res.ThreadID, "its start"); v.Session.CLISessionRef != "ref-1" {
+				t.Fatalf("what the terminal needs to open it got lost: %+v", v.Session)
+			}
+			mac.event(cmd.SessionID, protocol.EventApprovalRequested, ending(cmd, map[string]any{"approval_id": "apr_late", "kind": "tool_perm", "payload": `{"command":"rm old"}`}))
+			mustBeInTerminal(t, h, res.ThreadID, "a question")
+			if a, err := h.lookupApproval(t.Context(), "apr_late"); err != nil || a.Status != domain.ApprovalExpired {
+				t.Fatalf("left with a question nobody can answer: %+v %v", a, err)
+			}
+			var answer protocol.ResolveApprovalParams
+			if mac.wait(protocol.MethodResolveApproval, 1, &answer); answer.ApprovalID != "apr_late" || answer.Approved {
+				t.Fatalf("the executor still waits for an answer: %+v", answer)
+			}
+			mac.event(cmd.SessionID, protocol.EventAssistantMessage, ending(cmd, map[string]any{"text": "整理好了"}))
+			mac.event(cmd.SessionID, last.kind, ending(cmd, last.more))
+			waitForCondition(t, 3*time.Second, func() bool { return h.AtRest(t.Context(), res.ThreadID) }, "the end to be recorded")
+			if v := mustBeInTerminal(t, h, res.ThreadID, "its end"); !strings.Contains(v.said(), "整理好了") {
+				t.Fatalf("the answer got lost:\n%s", v.said())
+			}
+			w := webCall(t, h, "POST", "/api/v1/chat/send", map[string]string{"prompt": "再来一句", "thread_id": string(res.ThreadID)}, nil)
+			if w.Code == http.StatusOK || mac.count(protocol.MethodDispatchCommand) != 1 || studio.count(protocol.MethodDispatchCommand) != 0 {
+				t.Fatalf("Alex went on with it: %d %s", w.Code, w.Body)
+			}
+		})
+	}
+}
+
+func TestWordsThatWaitedAreNotSaidIntoTheTerminal(t *testing.T) {
+	h := newTestHub(t)
+	mac := newStopDevice(t, h, "mac")
+	res := chat(t, h, "整理目录", map[string]string{"harness": "agy"})
+	cmd := mac.dispatched(1)
+	mac.event(cmd.SessionID, protocol.EventSessionStarted, ending(cmd, map[string]any{"cli_session_ref": "ref-1"}))
+	if next := chat(t, h, "接着删掉旧的", map[string]string{"harness": "", "thread_id": string(res.ThreadID)}); !next.Held {
+		t.Fatalf("did not wait: %+v", next)
+	}
+	inTerminal(t, h, cmd, mac)
+	mac.event(cmd.SessionID, protocol.EventSessionCompleted, ending(cmd, map[string]any{}))
+	wantWaiting(t, h, res.ThreadID, "unsent", "已经转到终端", "接着删掉旧的")
+	mustBeInTerminal(t, h, res.ThreadID, "its end")
+	if n := mac.count(protocol.MethodDispatchCommand); n != 1 {
+		t.Fatalf("said into the terminal: %q", mac.dispatched(n).UserPrompt)
+	}
+}
+
+// The command finds the turn over on its device, and the Hub has yet to hear so.
+func TestAnEndHeardLateLeavesTheConversationToTheTerminal(t *testing.T) {
+	h := newTestHub(t)
+	mac := newStopDevice(t, h, "mac")
+	res := chat(t, h, "整理目录", map[string]string{"harness": "cc"})
+	cmd := mac.dispatched(1)
+	mac.event(cmd.SessionID, protocol.EventSessionStarted, ending(cmd, map[string]any{"cli_session_ref": "ref-1"}))
+	mac.drop()
+	inTerminal(t, h, cmd, mac)
+	mac.seq += 2 // what its journal holds by now
+	mac.connect()
+	mac.seq -= 2
+	mac.event(cmd.SessionID, protocol.EventAssistantMessage, ending(cmd, map[string]any{"text": "整理好了"}))
+	mac.event(cmd.SessionID, protocol.EventSessionCompleted, ending(cmd, map[string]any{}))
+	waitForCondition(t, 3*time.Second, func() bool { return h.AtRest(t.Context(), res.ThreadID) }, "the end to be recorded")
+	if v := mustBeInTerminal(t, h, res.ThreadID, "its end"); !strings.Contains(v.said(), "整理好了") {
+		t.Fatalf("the answer got lost:\n%s", v.said())
 	}
 }

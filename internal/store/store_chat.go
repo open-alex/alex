@@ -99,11 +99,12 @@ func (s *Store) DailyThread(ctx context.Context, th domain.Thread, day time.Time
 }
 
 // UpdateThreadState shows how a session stands on its conversation. Once that
-// has gone on in a newer session, the older one has no say in it any more.
+// has gone on in a newer session, the older one has no say in it any more, and
+// one that goes on in a terminal stays there.
 func (s *Store) UpdateThreadState(ctx context.Context, id domain.SessionID, slotState domain.SlotState, status string) error {
 	_, err := s.writer.ExecContext(ctx,
 		`UPDATE threads SET slot_state=?, status=COALESCE(NULLIF(?, ''), status), updated_at=?
-		 WHERE id=(SELECT thread_id FROM sessions WHERE id=?4) AND ?4=(SELECT id FROM sessions WHERE thread_id=threads.id`+lastBegun+`)`,
+		 WHERE id=(SELECT thread_id FROM sessions WHERE id=?4 AND (status<>'detached_external' OR ?2=status)) AND ?4=(SELECT id FROM sessions WHERE thread_id=threads.id`+lastBegun+`)`,
 		string(slotState), status, nowRFC3339(), string(id),
 	)
 	return err
@@ -324,10 +325,12 @@ func (s *Store) UpdateSessionStatusOnly(ctx context.Context, id domain.SessionID
 	return err
 }
 
+// UpdateSessionStatus notes what a turn reports. The owner may have gone on in a
+// terminal in the meantime, and no report of the turn takes that back.
 func (s *Store) UpdateSessionStatus(ctx context.Context, id domain.SessionID, status domain.SessionStatus, cliRef, resumeCmd, worktreePath string) error {
 	_, err := s.writer.ExecContext(ctx,
 		`UPDATE sessions SET
-			status = ?,
+			status = CASE status WHEN 'detached_external' THEN status ELSE ? END,
 			cli_session_ref = COALESCE(NULLIF(?, ''), cli_session_ref),
 			cli_resume_cmd = COALESCE(NULLIF(?, ''), cli_resume_cmd),
 			worktree_path = COALESCE(NULLIF(?, ''), worktree_path),

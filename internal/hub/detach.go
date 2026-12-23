@@ -1,14 +1,19 @@
 package hub
 
 import (
+	"context"
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
 )
+
+var errInTerminal = say.Errorf("这条对话已经转到终端里继续，Alex 不往里写。要在这里接着说，先打开对话点「交还给 Alex」")
 
 // detaches names the session a request takes over for a terminal, or is empty.
 func detaches(r *http.Request) domain.SessionID {
@@ -50,4 +55,19 @@ func (h *Hub) handleDetach(w http.ResponseWriter, r *http.Request, sid domain.Se
 		return
 	}
 	writeJSON(w, http.StatusOK, sess)
+}
+
+// asksInVain voids what a turn asks after the owner stopped it or went on in a
+// terminal, and reports whether it did.
+func asksInVain(ctx context.Context, h *Hub, a domain.Approval) bool {
+	if errors.Is(stoppedBefore(ctx, h, a.SessionID), store.ErrStopped) {
+		_, _ = h.store.ExpireApproval(ctx, a.ID, a.Status, "stopped", h.now())
+		return true
+	}
+	sess, err := h.store.GetSession(ctx, a.SessionID)
+	if err != nil || sess.Status != domain.SessionDetachedExternal {
+		return false
+	}
+	retireApprovals(ctx, h, sess.ID, sess.Status)
+	return true
 }
