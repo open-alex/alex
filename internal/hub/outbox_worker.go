@@ -24,9 +24,10 @@ type OutboxPayload struct {
 	ChatType       string `json:"chat_type,omitempty"`
 	Text           string `json:"text,omitempty"`
 
-	Kept  *feishuKept `json:"kept,omitempty"` // the message itself, until something has come of it
-	With  string      `json:"with,omitempty"` // the message it was put together with, which gets the answer
-	Shown feishuShown `json:"shown,omitzero"`
+	Kept  *feishuKept       `json:"kept,omitempty"`  // the message itself, until something has come of it
+	With  string            `json:"with,omitempty"`  // the message it was put together with, which gets the answer
+	About []domain.ThreadID `json:"about,omitempty"` // the conversations a progress answer lists
+	Shown feishuShown       `json:"shown,omitzero"`
 }
 
 // OutboxWorkerConfig configures polling, retry count, and exponential backoff for OutboxWorker.

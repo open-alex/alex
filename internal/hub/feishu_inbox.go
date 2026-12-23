@@ -45,6 +45,9 @@ func (r *feishuReply) answer(ctx context.Context, cfg domain.FeishuConfig, res S
 		r.link(ctx, res)
 		fallthrough
 	case "status_reply":
+		if len(r.route.About) > 0 {
+			_, _ = r.h.store.PatchOutbox(ctx, r.id, OutboxPayload{About: r.route.About})
+		}
 		r.say(ctx, FeishuTurnStateCompleted, res.ThreadID, res.StatusText)
 	default:
 		r.follow(ctx, cfg, res)

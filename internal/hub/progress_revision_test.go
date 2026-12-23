@@ -71,7 +71,7 @@ func TestProgressAfterGoalRevision(t *testing.T) {
 			if _, _, err := h.store.EnqueueMissionMailbox(ctx, mid, item); err != nil {
 				t.Fatal(err)
 			}
-			if summary := h.progressSummary(ctx, true); !strings.Contains(summary, want) {
+			if summary := progressText(t, h); !strings.Contains(summary, want) {
 				t.Fatalf("missing original progress: %s", summary)
 			}
 			cover := handsOver(t, h)

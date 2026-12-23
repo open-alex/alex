@@ -324,12 +324,27 @@ func (h *Hub) progressHTTP(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, p)
 }
 
-func (h *Hub) progressSummary(ctx context.Context, web bool) string {
+func (h *Hub) progressSummary(ctx context.Context, web bool) (text string, about []domain.ThreadID) {
 	p, err := h.progress(ctx)
 	if err != nil {
-		return say.T("暂时无法读取任务进度，请稍后再试。")
+		return say.T("暂时无法读取任务进度，请稍后再试。"), nil
 	}
-	return p.summaryText(web)
+	return p.summaryText(web), p.about()
+}
+
+// about lists the conversations a summary is there for. Those that only ended
+// recently fill it up when there is nothing else to report.
+func (p Progress) about() (ids []domain.ThreadID) {
+	list := slices.Concat(p.Doing, p.Owner, p.Waiting, p.Done)
+	if len(list) == 0 {
+		list = p.Recent[:min(3, len(p.Recent))]
+	}
+	for _, it := range list {
+		if it.Thread != "" && !slices.Contains(ids, it.Thread) {
+			ids = append(ids, it.Thread)
+		}
+	}
+	return ids
 }
 
 // Keep the summary short without silently dropping a decision. The web

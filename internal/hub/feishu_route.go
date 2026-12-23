@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -45,9 +46,17 @@ func newTopicCommand(ctx context.Context, h *Hub, chat, text string) (rest strin
 
 // quote is what a reply points at, as far as Alex can tell.
 type quote struct {
-	Thread  domain.ThreadID  `json:"thread,omitempty"`
-	Message domain.MessageID `json:"message,omitempty"` // whose words were quoted: an answer of Alex, or the owner's own
-	text    string           // those words, as the model got them
+	Thread  domain.ThreadID   `json:"thread,omitempty"`
+	Message domain.MessageID  `json:"message,omitempty"` // whose words were quoted: an answer of Alex, or the owner's own
+	About   []domain.ThreadID `json:"about,omitempty"`   // the conversations those words list, when they are about several
+	text    string            // those words, as the model got them
+}
+
+func (q *quote) about() []domain.ThreadID {
+	if q == nil {
+		return nil
+	}
+	return slices.Clone(q.About)
 }
 
 func (q *quote) words() string {
@@ -67,15 +76,16 @@ func (q *quote) thread() domain.ThreadID {
 // findQuote goes from a message in Feishu to the conversation it belongs to. A
 // card of Alex answers one of the owner's messages, or was sent because of one.
 func findQuote(ctx context.Context, h *Hub, ev FeishuInboundEvent, parent FeishuMessage) *quote {
-	for said := ev.bot.key(ev.ParentID); said != ""; {
+	cameOf := func(message string) (p OutboxPayload) {
+		if row, err := h.store.OutboxByKey(ctx, "feishu-reply-"+message); err == nil {
+			_ = json.Unmarshal([]byte(row.PayloadJSON), &p)
+		}
+		return p
+	}
+	for said := ev.bot.key(ev.ParentID); said != ""; said = cameOf(said).With { // a picture is part of the sentence after it
 		if m, err := h.store.GetMessageByExternalID(ctx, said); err == nil {
 			return &quote{Thread: m.ThreadID, Message: m.ID}
 		}
-		var p OutboxPayload
-		if row, err := h.store.OutboxByKey(ctx, "feishu-reply-"+said); err == nil {
-			_ = json.Unmarshal([]byte(row.PayloadJSON), &p)
-		}
-		said = p.With // a picture is part of the sentence that came after it
 	}
 	roots := []string{parent.ParentID}
 	if ev.ChatType == "p2p" { // in a topic all messages share one root
@@ -84,7 +94,14 @@ func findQuote(ctx context.Context, h *Hub, ev FeishuInboundEvent, parent Feishu
 	for _, id := range roots {
 		if m, err := h.store.GetMessageByExternalID(ctx, ev.bot.key(id)); id != "" && err == nil {
 			answer, _, _ := answerTo(ctx, h, m)
-			return &quote{Thread: m.ThreadID, Message: answer}
+			switch about := cameOf(ev.bot.key(id)).About; len(about) {
+			case 0:
+				return &quote{Thread: m.ThreadID, Message: answer}
+			case 1:
+				return &quote{Thread: about[0], Message: answer}
+			default:
+				return &quote{About: about, Message: answer}
+			}
 		}
 	}
 	thread, _ := h.store.ThreadOfNotice(ctx, ev.ParentID)
@@ -131,8 +148,13 @@ func whichQuoted(req SendRequest, near []place) *RouteQuestion {
 	if req.quoted.Thread != "" {
 		q.Text = say.T("你引用的那条对话在飞书里接不上，这句还没发出去。点一下它该去哪：")
 	}
+	listed := func(p place) bool { return slices.Contains(req.quoted.About, p.ID) }
+	among := slices.ContainsFunc(near, listed)
+	if among {
+		q.Text = say.T("你引用的那张卡片里不止一件事，这句还没发出去。点一下说的是哪件：")
+	}
 	for _, p := range near {
-		if !p.aside && len(q.Options) < 4 {
+		if (listed(p) || !among && !p.aside) && len(q.Options) < 4 {
 			q.Options = append(q.Options, RouteOption{decide.Say + "_" + string(p.ID), say.T("接着说「%s」", plainLabel(cleanThreadTitle(p.Title), 24))})
 		}
 	}

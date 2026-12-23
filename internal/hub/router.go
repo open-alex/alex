@@ -147,7 +147,7 @@ func saidHere(ctx context.Context, h *Hub, route *OutboxPayload, limit int) ([]d
 // and what he points at.
 func andElsewhere(ctx context.Context, h *Hub, req SendRequest, here []domain.Thread, live []store.Delivery) ([]domain.Thread, error) {
 	threads := slices.Clone(here)
-	pointed := []domain.ThreadID{domain.ThreadID(threadIDRe.FindString(req.Prompt)), req.quoted.thread()}
+	pointed := append(req.quoted.about(), domain.ThreadID(threadIDRe.FindString(req.Prompt)), req.quoted.thread())
 	more := slices.Clone(pointed)
 	if req.feishuRoute.ChatType == "p2p" && h.verifiedOwner(ctx, req.ownerBinding) {
 		page, err := h.store.ListPageThreads(ctx, 20)
@@ -250,7 +250,7 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 		// there is not for the classifier to go by.
 		near := slices.DeleteFunc(slices.Clone(places), func(p place) bool { return p.shared || p.aside && !p.running })
 		near = near[:min(len(near), 8)]
-		if ask := whichQuoted(req, near); ask != nil && mine {
+		if ask := whichQuoted(req, places); ask != nil && mine {
 			log.By, log.Choice, log.Sure = byRule, "quote", 0
 			return askWhere(ctx, h, req, log, places, *ask)
 		}
