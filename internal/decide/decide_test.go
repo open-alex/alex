@@ -149,7 +149,7 @@ func TestCasesAreSound(t *testing.T) {
 			}
 		}
 	}
-	if len(Cases()) < 143 || try != 20 || stops < 5 || stops > 10 {
+	if len(Cases()) < 151 || try != 20 || stops < 5 || stops > 10 {
 		t.Fatalf("%d cases, %d to try, %d of them stop", len(Cases()), try, stops)
 	}
 }

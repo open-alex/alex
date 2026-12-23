@@ -176,7 +176,15 @@
   {"world": "开着做完的", "say": "珠峰有多高", "want": ["chat"]},
   {"world": "两件都像", "say": "最近有什么好听的歌", "want": ["chat"]},
   {"world": "没有在跑", "say": "帮我把上个月的报销单整理成表格", "want": ["say_new"]},
-  {"world": "开着在跑的", "say": "新建一个项目放我的读书笔记", "want": ["say_new"]}
+  {"world": "开着在跑的", "say": "新建一个项目放我的读书笔记", "want": ["say_new"]},
+  {"world": "多件在跑", "say": "昨天一共办成了几件事", "want": ["overall"]},
+  {"world": "六条混着", "say": "这两天你都帮我做了哪些", "want": ["overall"]},
+  {"world": "两件都像", "say": "上午你都忙活什么了", "want": ["overall"]},
+  {"world": "没有在跑", "say": "回顾一下最近干完的活", "want": ["overall"]},
+  {"world": "只有一件在跑", "say": "今儿个完成了些什么", "want": ["overall"]},
+  {"world": "六条混着", "say": "从早上到现在有什么成果", "want": ["overall"]},
+  {"world": "多件在跑", "say": "你最近都在忙些什么", "want": ["overall"]},
+  {"world": "两件都像", "say": "你今天心情怎么样", "want": ["chat"]}
  ],
  "places": {
   "about": "本人可能在话里说到设备和项目。device 和 project 里的结果都算对，unsaid 是没有指定。",

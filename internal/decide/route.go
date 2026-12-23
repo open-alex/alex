@@ -53,7 +53,7 @@ func route(talks []Talk, open, message string) Question {
 		says = append(says, Option{Which, "user asks about one piece of work (is it finished, why was it done so, where is it stuck, what comes next) but does not say which one, and several listed conversations could be meant"})
 	}
 	options := slices.Concat(stops, says, []Option{
-		{Overall, "user only asks for the status of everything at once and wants nothing done"},
+		{Overall, "user only asks how everything is going or what has been done lately, and wants nothing done"},
 		{Chat, "small talk, or a quick general question that has nothing to do with the user's work"},
 		{New, "a separate request unrelated to the listed conversations, including asking to stop some other service, program or schedule, or asking the assistant to take over and push forward everything unfinished"},
 	})
