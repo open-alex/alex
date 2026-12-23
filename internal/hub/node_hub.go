@@ -327,6 +327,11 @@ func (nh *NodeHub) handleMessage(ctx context.Context, nc *nodeConn, nodeID domai
 		nh.attachConn(nodeID, nc)
 		cur, err := nh.store.GetNode(ctx, nodeID)
 		if err == nil {
+			// The device numbers its records. One that has fewer of them than were
+			// confirmed lost its files and starts over, and so does a restored Hub's own.
+			if p.LastNodeEventSeq < cur.LastHubEventSeq && nh.store.ForgetNodeAckSeq(ctx, nodeID) == nil {
+				cur.LastHubEventSeq = 0
+			}
 			if len(p.Labels) > 0 {
 				if cur.Labels == nil {
 					cur.Labels = make(map[string]string, len(p.Labels))

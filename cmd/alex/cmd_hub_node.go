@@ -1078,7 +1078,8 @@ func ensureLocalNodeToken(ctx context.Context, st *store.Store, name, nodeDir st
 	if err == nil && existing.ID != "" {
 		n.ID = existing.ID
 	}
-	if err := st.UpsertNode(ctx, n); err != nil {
+	// A device that is known already keeps its credentials when it is saved again.
+	if err := errors.Join(st.UpsertNode(ctx, n), st.UpdateNodeAuthTokenHash(ctx, n.ID, n.AuthTokenHash)); err != nil {
 		return "", nil, err
 	}
 	if err := os.MkdirAll(nodeDir, 0o700); err != nil {

@@ -232,6 +232,12 @@ func (s *Store) UpdateNodeAckSeq(ctx context.Context, nodeID domain.NodeID, seq 
 	return err
 }
 
+// ForgetNodeAckSeq makes Alex take the records of a device from the first one on.
+func (s *Store) ForgetNodeAckSeq(ctx context.Context, nodeID domain.NodeID) error {
+	_, err := s.writer.ExecContext(ctx, `UPDATE nodes SET last_hub_event_seq=0 WHERE id=?`, string(nodeID))
+	return err
+}
+
 func (s *Store) UpdateNodeAuthTokenHash(ctx context.Context, nodeID domain.NodeID, hash string) error {
 	res, err := s.writer.ExecContext(ctx,
 		`UPDATE nodes SET auth_token_hash=? WHERE id=?`,
