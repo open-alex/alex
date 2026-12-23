@@ -35,6 +35,7 @@ func init() {
 		os.Exit(1)
 	}
 	body, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
 	fmt.Println(resp.StatusCode, string(body))
 	os.Exit(0)
 }

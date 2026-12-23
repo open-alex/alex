@@ -64,6 +64,7 @@ type waitingRun struct {
 	why    string
 	trial  bool
 	queued bool // its turn is on record, or else only its words are
+	bare   bool // no other turn came after its own
 }
 
 // waitsToBegin finds the run of a task that waits for its device: its words are kept
@@ -74,6 +75,10 @@ func waitsToBegin(ctx context.Context, h *Hub, tr domain.Trigger, past store.Tri
 	case len(kept) > 0:
 		w.Thread, w.run, w.trial = kept[0].ThreadID, kept[0].Message, unpack(kept[0]).firing.Trial
 		w.Status, w.why, w.Words = whatFor(ctx, h, kept[0])
+		var err error
+		if w.bare, err = isBare(ctx, h, kept[0]); err != nil {
+			return nil, err
+		}
 	case len(runs) > 0 && runs[0].Queued:
 		th, err := h.store.GetThread(ctx, runs[0].Thread)
 		if err != nil {
@@ -106,6 +111,8 @@ func whatFor(ctx context.Context, h *Hub, f store.Followup) (status, why, words 
 	paused, budget := h.IsBudgetPaused(ctx)
 	other, busy, _ := inTheWay(ctx, h, domain.Trigger{ID: req.firing.Trigger, CoalesceKey: req.firing.Key}, nil)
 	switch {
+	case !h.AtRest(ctx, f.ThreadID):
+		why = say.T("它接着用的那条对话还没停下来")
 	case paused:
 		why = budget
 	case busy != "":
@@ -189,6 +196,7 @@ func takeBack(ctx context.Context, h *Hub, id domain.TriggerID, tid domain.Threa
 	}
 	for _, d := range turns {
 		if d.State == "queued" && d.Item.Firing != nil && d.Item.Firing.Trigger == id {
+			freeBehind(ctx, h, d.Item)
 			if _, err := stopTurn(ctx, h, d, "task called off"); err != nil {
 				return n, err
 			}
@@ -218,23 +226,38 @@ func dropKept(ctx context.Context, h *Hub, f store.Followup, why string) (bool, 
 	f.Status = store.FollowupDropped
 	ok, err := h.store.MoveFollowup(ctx, f, store.FollowupHeld)
 	if ok {
-		neverBegan(ctx, h, f.ThreadID, why)
+		neverBegan(ctx, h, f, why)
 	}
 	return ok, err
 }
 
-// neverBegan leaves word in a conversation that would be empty otherwise.
-func neverBegan(ctx context.Context, h *Hub, tid domain.ThreadID, why string) {
-	th, err := h.store.GetThread(ctx, tid)
-	last, e := h.store.GetLatestSessionByThread(ctx, tid)
-	if cmp.Or(err, e) != nil {
+// neverBegan leaves word in a conversation that would be empty otherwise. How the
+// conversation stands is only for the run to say if no other turn came after its own.
+func neverBegan(ctx context.Context, h *Hub, f store.Followup, why string) {
+	th, err := h.store.GetThread(ctx, f.ThreadID)
+	last, e := h.store.GetLatestSessionByThread(ctx, f.ThreadID)
+	bare, e2 := isBare(ctx, h, f)
+	if cmp.Or(err, e, e2) != nil {
 		return
 	}
-	_, _ = h.store.AppendMessage(ctx, domain.Message{ChatID: th.ChatID, ThreadID: tid, SessionID: last.ID, SenderType: "system", SenderID: "hub", Direction: "internal",
-		Content: say.T("没有开始：%s。", why)})
-	_ = h.store.UpdateSessionStatusOnly(ctx, last.ID, domain.SessionInterrupted)
-	_ = h.store.UpdateThreadState(ctx, last.ID, domain.SlotReleased, "interrupted")
-	h.bus.Publish("thread.updated", map[string]any{"thread_id": tid})
+	word := domain.Message{ChatID: th.ChatID, ThreadID: f.ThreadID, SenderType: "system", SenderID: "hub", Direction: "internal", Content: say.T("没有开始：%s。", why)}
+	if bare {
+		word.SessionID = last.ID
+		_ = h.store.UpdateSessionStatusOnly(ctx, last.ID, domain.SessionInterrupted)
+		_ = h.store.UpdateThreadState(ctx, last.ID, domain.SlotReleased, "interrupted")
+	}
+	_, _ = h.store.AppendMessage(ctx, word)
+	h.bus.Publish("thread.updated", map[string]any{"thread_id": f.ThreadID})
+}
+
+// isBare tells whether no other turn came after the one a device did not take, so that
+// how the conversation stands is about that one.
+func isBare(ctx context.Context, h *Hub, f store.Followup) (bool, error) {
+	last, _, err := h.store.LastTurn(ctx, f.ThreadID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return true, nil
+	}
+	return last.Item.ID == f.Past, err
 }
 
 // offSince tells whether a task was turned off or deleted since a run left for its
@@ -270,40 +293,44 @@ func putAway(ctx context.Context, h *Hub, tr *domain.Trigger) error {
 
 // runsThatWait lists the runs that go on by themselves: those whose words are kept for
 // their device, and those of a reminder that are tried again after a limit. There is
-// nothing for the owner to do.
-func runsThatWait(ctx context.Context, h *Hub) (out []ProgressItem, err error) {
+// nothing for the owner to do. bare are the conversations where nothing else came after
+// such a run, so that how they stand says no more than that.
+func runsThatWait(ctx context.Context, h *Hub) (out []ProgressItem, bare map[domain.ThreadID]bool, err error) {
+	bare = map[domain.ThreadID]bool{}
 	list, err := h.store.ListTriggers(ctx)
 	for _, tr := range list {
-		if tr.LastRunAt == nil || h.now().Sub(*tr.LastRunAt) >= missedShown {
+		if !ranLately(tr, h.now()) {
 			continue
 		}
 		past, err := h.store.TriggerPast(ctx, tr.ID)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		w, err := waitsToBegin(ctx, h, tr, past)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if tr, err = triedAgain(ctx, h, tr, past.Runs); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		item := ProgressItem{Phase: "waiting", Unassigned: true}
 		switch {
 		case w != nil && !w.queued:
 			item.Thread, item.Detail = w.Thread, w.Words
+			bare[w.Thread] = w.bare
 		case w == nil && isTriedAgain(tr):
 			at := tr.LastRunAt.Add(limitPause(tr))
 			item.Thread, item.NextCheck, item.Detail = past.Runs[0].Thread, &at, say.T("%s，恢复后自动再试", tr.State.Waits)
+			bare[item.Thread] = true
 		default:
 			continue
 		}
 		th, err := h.store.GetThread(ctx, item.Thread)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		item.Mission, item.Title, item.Since = th.MissionID, cleanThreadTitle(th.Title), th.UpdatedAt
 		out = append(out, item)
 	}
-	return out, err
+	return out, bare, err
 }

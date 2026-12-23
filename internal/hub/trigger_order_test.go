@@ -16,12 +16,18 @@ import (
 	"github.com/open-alex/alex/internal/store"
 )
 
+// work is a turn that a device has begun.
+type work struct {
+	cmd protocol.DispatchCommandParams
+	on  *stopDevice
+}
+
 // A reminder and the owner share a conversation, and things happen there in any order:
 // turns end in every way, wait for their device or are turned away by it, the owner
 // speaks, stops, presses the button or turns the reminder off, and Alex starts anew.
-// Whatever the order, once he has said something or turned it off it does not run by
-// itself any more, until then a limit is not the end of it, there is one turn at a time
-// and nothing he said gets lost.
+// He may have another device go on. Whatever the order, once he has said something or
+// turned it off it does not run by itself any more, until then a limit is not the end of
+// it, there is one turn at a time and nothing he said gets lost.
 func TestReminderAndOwnerInAnyOrder(t *testing.T) {
 	rounds := 12
 	if n, err := strconv.Atoi(os.Getenv("ALEX_ROUNDS")); err == nil {
@@ -32,7 +38,11 @@ func TestReminderAndOwnerInAnyOrder(t *testing.T) {
 			t.Parallel()
 			rnd := rand.New(rand.NewSource(int64(seed)))
 			h, mac := ownerDesk(t)
-			now := evening(-30)
+			nas := newStopDevice(t, h, "nas")
+			// The real time is before all that, or after it.
+			today := time.Now().AddDate(0, 0, []int{40, -40}[seed/4%2])
+			fresh, due := true, time.Date(today.Year(), today.Month(), today.Day(), 20, 0, 0, 0, time.Local) // it has not run for that time
+			now := due.Add(-30 * time.Minute)
 			setTestNow(h, now)
 			mode, tier := []string{"new_session", "enqueue"}[seed%2], "workhorse"
 			if seed%4 > 1 { // an executor that hears what is said during its turn
@@ -40,14 +50,16 @@ func TestReminderAndOwnerInAnyOrder(t *testing.T) {
 					t.Fatalf("%d %s", w.Code, w.Body)
 				}
 			}
-			id := newTask(t, h, map[string]any{"name": "交周报", "kind": "once", "schedule_expr": "2026-12-23 20:00", "prompt": "提醒我交周报", "report": "web", "mode": mode, "tier": tier})
+			id := newTask(t, h, map[string]any{"name": "交周报", "kind": "once", "schedule_expr": due.Format("2006-01-02 15:04"), "prompt": "提醒我交周报", "report": "web", "mode": mode, "tier": tier})
 			var (
 				log     []string
-				seen    int                                                    // turns that reached the device
-				live    = map[domain.ThreadID]protocol.DispatchCommandParams{} // at work there
-				said    []string                                               // by him
-				heard   strings.Builder                                        // by the device
-				pressed bool                                                   // he pressed the button just now
+				seen    = map[*stopDevice]int{}      // turns that reached it
+				began   int                          // that reached any
+				live    = map[domain.ThreadID]work{} // under way
+				said    []string                     // by him
+				heard   strings.Builder              // by a device
+				pressed bool                         // he pressed the button just now
+				passed  bool                         // the device just met a limit, another may go on with it
 
 				// about the last run
 				thread  domain.ThreadID
@@ -58,7 +70,6 @@ func TestReminderAndOwnerInAnyOrder(t *testing.T) {
 				over    bool // he has said something since, or turned it off
 				off     bool // he has turned it off
 			)
-			fresh, due := true, evening(0) // it has not run for that time
 			note := func(format string, args ...any) {
 				log = append(log, now.Format("02 15:04 ")+fmt.Sprintf(format, args...))
 			}
@@ -75,21 +86,34 @@ func TestReminderAndOwnerInAnyOrder(t *testing.T) {
 						return false
 					}
 					got := map[string]bool{}
-					for n := range mac.count(protocol.MethodDispatchCommand) {
-						got[mac.dispatched(n+1).CommandID] = true
+					for _, d := range []*stopDevice{mac, nas} {
+						for n := range d.count(protocol.MethodDispatchCommand) {
+							got[d.dispatched(n+1).CommandID] = true
+						}
 					}
 					turns, err := h.store.LiveTurns(t.Context(), "")
 					return err == nil && !slices.ContainsFunc(turns, func(d store.Delivery) bool { return d.State == "sent" && !got[d.Item.ID] })
 				}, "the device to get what was sent")
-				for ; seen < mac.count(protocol.MethodDispatchCommand); seen++ {
-					cmd := mac.dispatched(seen + 1)
-					note("  the device gets %q", cmd.UserPrompt)
+				var more []work
+				for _, d := range []*stopDevice{mac, nas} {
+					for ; seen[d] < d.count(protocol.MethodDispatchCommand); seen[d]++ {
+						more = append(more, work{d.dispatched(seen[d] + 1), d})
+					}
+				}
+				for _, w := range more {
+					cmd := w.cmd
+					note("  %s gets %q", w.on.id, cmd.UserPrompt)
 					if _, ok := live[cmd.ThreadID]; ok {
 						t.Fatalf("two turns in one conversation")
 					}
-					live[cmd.ThreadID] = cmd
+					live[cmd.ThreadID] = w
+					began++
 					heard.WriteString(cmd.UserPrompt + "\n")
 					if !strings.HasPrefix(cmd.UserPrompt, "提醒我交周报") {
+						continue
+					}
+					if passed {
+						thread, limited, passed = cmd.ThreadID, false, false
 						continue
 					}
 					its, owed := fresh && !now.Before(due), limited && !over
@@ -113,17 +137,26 @@ func TestReminderAndOwnerInAnyOrder(t *testing.T) {
 				}
 				return slices.ContainsFunc(turns, func(d store.Delivery) bool { return d.Item.Firing != nil })
 			}
+			at := func(d *stopDevice) bool {
+				for _, w := range live {
+					if w.on == d {
+						return true
+					}
+				}
+				return false
+			}
 			tick := func(d time.Duration) {
 				now = now.Add(d)
 				clocked(t, h, now)
 				look()
 			}
-			end := func(how string, f func(protocol.DispatchCommandParams)) {
-				for tid, cmd := range live {
+			end := func(how string, f func(*stopDevice, protocol.DispatchCommandParams)) {
+				for tid, w := range live {
+					cmd := w.cmd
 					his := !strings.HasPrefix(cmd.UserPrompt, "提醒我交周报")
 					note("%s: %q", how, cmd.UserPrompt)
 					delete(live, tid)
-					f(cmd)
+					f(w.on, cmd)
 					waitForCondition(t, 5*time.Second, func() bool { // more may come right after it
 						var over bool
 						err := h.store.Reader().QueryRow(`SELECT status<>'in_flight' FROM instructions WHERE id=?`, cmd.CommandID).Scan(&over)
@@ -132,7 +165,9 @@ func TestReminderAndOwnerInAnyOrder(t *testing.T) {
 					if !his {
 						limited, kept = how == "limit", how == "turned away" && !off
 					}
+					passed = limited && !his
 					look()
+					passed = false
 					return
 				}
 			}
@@ -141,39 +176,44 @@ func TestReminderAndOwnerInAnyOrder(t *testing.T) {
 				case op < 4:
 					tick(time.Duration(1+rnd.Intn(40)) * time.Minute)
 				case op < 7:
-					end("limit", func(c protocol.DispatchCommandParams) { mac.failed(c, domain.ErrRateLimit) })
+					end("limit", func(d *stopDevice, c protocol.DispatchCommandParams) { d.failed(c, domain.ErrRateLimit) })
 				case op == 7:
-					end("done", mac.done)
+					end("done", (*stopDevice).done)
 				case op == 8:
-					end("breaks off", func(c protocol.DispatchCommandParams) { mac.failed(c, domain.ErrAPI5xx) })
+					end("breaks off", func(d *stopDevice, c protocol.DispatchCommandParams) { d.failed(c, domain.ErrAPI5xx) })
 				case op == 9:
-					end("stopped", func(c protocol.DispatchCommandParams) {
+					end("stopped", func(d *stopDevice, c protocol.DispatchCommandParams) {
 						if _, err := h.InterruptThread(t.Context(), c.ThreadID, "test"); err != nil {
 							t.Fatal(err)
 						}
-						mac.killed(c)
+						d.killed(c)
 					})
 				case op == 10:
-					end("turned away", func(c protocol.DispatchCommandParams) {
-						turnedAway(t.Context(), h, c.CommandID, &protocol.WireError{Code: protocol.CodeBusy, Message: "busy"})
-					})
+					end("turned away", func(_ *stopDevice, c protocol.DispatchCommandParams) { busy(t, h, c) })
 				case op == 11 && thread != "" && rnd.Intn(3) == 0:
 					words := fmt.Sprintf("第 %d 句", len(said)+1)
-					note("he says %q", words)
+					to := map[string]any{"prompt": words, "thread_id": thread}
+					if rnd.Intn(3) == 0 { // whatever the run waits for, he has another device do it
+						to["node"] = "nas"
+					}
+					note("he says %q, device %v", words, to["node"])
 					over = true
-					if w := webCall(t, h, "POST", "/api/v1/chat/send", map[string]any{"prompt": words, "thread_id": thread}, nil); w.Code != http.StatusOK {
+					if w := webCall(t, h, "POST", "/api/v1/chat/send", to, nil); w.Code != http.StatusOK {
 						t.Fatalf("%d %s", w.Code, w.Body)
 					}
 					said = append(said, words)
 					look()
 				case op == 12:
-					var active []domain.SessionID
-					for _, c := range live {
-						active = append(active, c.SessionID)
+					active := map[*stopDevice][]domain.SessionID{}
+					for _, w := range live {
+						active[w.on] = append(active[w.on], w.cmd.SessionID)
 					}
 					note("restart")
-					h = rebootHub(t, h, mac, active...)
+					nas.drop()
+					h = rebootHub(t, h, mac, active[mac]...)
 					setTestNow(h, now)
+					nas.serve(h)
+					nas.connect(active[nas]...)
 					look()
 				case op == 13 && rnd.Intn(4) == 0:
 					note("turned off")
@@ -207,11 +247,11 @@ func TestReminderAndOwnerInAnyOrder(t *testing.T) {
 						t.Fatalf("%d %s", code, words)
 					}
 					kept = kept && hasLeft()
-				case op == 17 && len(live) == 0:
+				case op == 17 && !at(mac):
 					if !kept { // what he said goes first, see TestOwnersWordsOutliveADeviceThatLeaves
 						sendWaiting(t.Context(), h)
 					}
-					if look(); len(live) > 0 { // it left for the device a moment ago
+					if look(); at(mac) { // it left for the device a moment ago
 						break
 					}
 					note("the device is away for a while")
@@ -229,11 +269,11 @@ func TestReminderAndOwnerInAnyOrder(t *testing.T) {
 			// The limit is over some day, if nobody has spoken.
 			if limited && !over && len(live) == 0 && now.Before(due.Add(22*time.Hour)) {
 				note("nothing else happens")
-				before := seen
+				before := began
 				for range 8 {
 					tick(10 * time.Minute)
 				}
-				if seen == before {
+				if began == before {
 					t.Fatalf("not tried again: %+v", listed(t, h, id))
 				}
 			}

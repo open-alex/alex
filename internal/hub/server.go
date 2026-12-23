@@ -314,9 +314,9 @@ type turnInput struct {
 	labels         map[string]string
 	ownerBinding   string
 	remoteWebOwner bool
-	saidAt         string
-	text           string
+	saidAt, text   string
 	modelPrompt    string
+	asked          time.Time
 	unopened       bool // handed a native conversation that has not opened yet
 }
 
@@ -949,11 +949,12 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	h.trackMissionTurn(ctx, th, sess)
 	// Publish before enqueue so a fast promotion cannot be overwritten.
 	_ = h.store.UpdateThreadState(ctx, sess.ID, domain.SlotQueued, "queued")
+	asked := h.now()
 	h.mu.Lock()
 	if req.missionItemID != "" {
 		h.missionInFlight[sess.ID] = missionFlightRef{MissionID: th.MissionID, ItemID: req.missionItemID}
 	}
-	h.turnPrompt[sess.ID] = turnInput{recognition: req.Recognition, extensionOwner: extensionOwner, contextStamp: stamp, labels: maps.Clone(req.Labels), text: req.Prompt, modelPrompt: req.modelPrompt, ownerBinding: req.ownerBinding, remoteWebOwner: req.remoteWebOwner, saidAt: said, unopened: dispatch.ResumeRef != ""}
+	h.turnPrompt[sess.ID] = turnInput{recognition: req.Recognition, extensionOwner: extensionOwner, contextStamp: stamp, labels: maps.Clone(req.Labels), text: req.Prompt, modelPrompt: req.modelPrompt, ownerBinding: req.ownerBinding, remoteWebOwner: req.remoteWebOwner, saidAt: said, asked: asked, unopened: dispatch.ResumeRef != ""}
 	if req.executorSwitchReason == "" {
 		delete(h.handoffDepth, sess.ID) // every sentence may switch executors once
 	}
@@ -973,8 +974,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 		PrefixHash:   snap.PrefixHash,
 		Notice:       notice,
 	}
-	acquired, qPos := h.slots.TryAcquire(turn)
-	if !acquired {
+	if acquired, qPos := h.slots.TryAcquire(turn); !acquired {
 		res.Queued, res.QueuePos = true, qPos
 		return res, nil
 	}

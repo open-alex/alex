@@ -331,8 +331,9 @@ func handOverWords(ctx context.Context, h *Hub, f store.Followup, sid domain.Ses
 }
 
 // sendHeld makes the next turn of what waits in a conversation, once its last
-// one is over. It returns whose words went out. The caller holds the conversation.
-func sendHeld(ctx context.Context, h *Hub, tid domain.ThreadID) (SendResult, []string) {
+// one is over. It returns whose words went out. tried are those that could not be sent
+// just now and hold up nobody. The caller holds the conversation.
+func sendHeld(ctx context.Context, h *Hub, tid domain.ThreadID, tried ...string) (SendResult, []string) {
 	list, err := h.store.Followups(ctx, tid)
 	turns, busy, e := underWay(ctx, h, tid)
 	last, status, e2 := h.store.LastTurn(ctx, tid)
@@ -354,7 +355,9 @@ func sendHeld(ctx context.Context, h *Hub, tid domain.ThreadID) (SendResult, []s
 			giveBack(ctx, h, f, say.Later("不确定设备有没有收到"))
 		}
 	}
-	held := slices.DeleteFunc(list, func(f store.Followup) bool { return f.Status != store.FollowupHeld })
+	held := slices.DeleteFunc(list, func(f store.Followup) bool {
+		return f.Status != store.FollowupHeld || slices.Contains(tried, f.ID)
+	})
 	if busy {
 		for _, f := range held {
 			if f.Past == last.Item.ID && last.Item.StopAt == nil && !cutOff(h, last.Item) {
@@ -381,10 +384,8 @@ func sendHeld(ctx context.Context, h *Hub, tid domain.ThreadID) (SendResult, []s
 		if awaits(ctx, h, held[0]) == "" {
 			if release, ok := itsTurn(ctx, h, held[0]); ok {
 				res, ids, err := sendTogether(ctx, h, held[:n])
-				if release(); err != nil && unpack(held[0]).firing != nil {
-					return SendResult{}, nil // see giveBack
-				} else if err != nil {
-					return sendHeld(ctx, h, tid)
+				if release(); err != nil {
+					return sendHeld(ctx, h, tid, append(tried, held[0].ID)...)
 				}
 				return res, ids
 			}
@@ -405,6 +406,9 @@ func sendTogether(ctx context.Context, h *Hub, list []store.Followup) (SendResul
 	}
 	req.together = list
 	req.Prompt, req.modelPrompt, req.AssetIDs = strings.Join(words, "\n\n"), strings.Join(prompts, "\n\n"), assets
+	if now := cmp.Or(domain.PermissionMode(h.GetRuntimeConfig(ctx).DefaultPermission), domain.PermDefault); req.firing != nil && narrower(now, req.PermissionMode) {
+		req.PermissionMode = now // the owner allows less than when the task said this
+	}
 	res, err := h.startTurn(ctx, req)
 	switch {
 	case errors.Is(err, store.ErrStopped): // it stands in the conversation as any other turn that was stopped
@@ -589,8 +593,11 @@ func turnedAway(ctx context.Context, h *Hub, id string, refused *protocol.WireEr
 	it := turns[i].Item
 	ctx, release := hold(ctx, h, it.ThreadID)
 	defer release()
+	// A turn that never began failed nobody, the words behind it included.
+	freeBehind(ctx, h, it)
 	if offSince(ctx, h, it.Firing) {
 		_ = endStopped(ctx, h, turns[i], true)
+		sendHeld(ctx, h, it.ThreadID)
 		return
 	}
 	words, _ := h.store.FollowupsOf(ctx, id)
@@ -602,16 +609,23 @@ func turnedAway(ctx context.Context, h *Hub, id string, refused *protocol.WireEr
 		}
 		words = append(words, f)
 	}
-	// A turn that never began failed nobody, the words behind it included.
-	behind, _ := h.store.Followups(ctx, it.ThreadID)
-	for _, f := range append(words, behind...) {
-		if f.Status != store.FollowupUnsent {
-			f.Status, f.Turn, f.Past, f.Why = store.FollowupHeld, "", id, ""
-			_, _ = h.store.MoveFollowup(ctx, f, store.FollowupHeld, store.FollowupSent)
-		}
+	for _, f := range words {
+		f.Status, f.Turn, f.Past, f.Why = store.FollowupHeld, "", id, ""
+		_, _ = h.store.MoveFollowup(ctx, f, store.FollowupHeld, store.FollowupSent)
 	}
 	closeUnsent(ctx, h, QueuedTurn{ThreadID: it.ThreadID, SessionID: it.SessionID, NodeID: it.NodeID, Dispatch: protocol.DispatchCommandParams{CommandID: id}}, refused)
 	h.bus.Publish("thread.updated", map[string]any{"thread_id": it.ThreadID})
+}
+
+// freeBehind lets the words behind a turn go out however that ends.
+func freeBehind(ctx context.Context, h *Hub, it store.MissionMailboxItem) {
+	behind, _ := h.store.Followups(ctx, it.ThreadID)
+	for _, f := range behind {
+		if f.Status == store.FollowupHeld {
+			f.Past = it.ID
+			_, _ = h.store.MoveFollowup(ctx, f, store.FollowupHeld)
+		}
+	}
 }
 
 // asFollowup stores the sentence a turn was begun with as one that waits.
@@ -640,7 +654,7 @@ func asFollowup(ctx context.Context, h *Hub, it store.MissionMailboxItem) (store
 	for _, a := range m.Attachments {
 		req.AssetIDs = append(req.AssetIDs, a.ID)
 	}
-	f := store.Followup{ID: domain.NewID("flw"), ThreadID: it.ThreadID, Key: m.ExternalMsgID, Text: turn.text, Status: store.FollowupHeld, At: m.CreatedAt, Message: m.ID, Request: pack(req)}
+	f := store.Followup{ID: domain.NewID("flw"), ThreadID: it.ThreadID, Key: m.ExternalMsgID, Text: turn.text, Status: store.FollowupHeld, At: turn.asked, Message: m.ID, Request: pack(req)}
 	return f, h.store.AddFollowup(ctx, f)
 }
 
