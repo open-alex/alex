@@ -1,6 +1,6 @@
 import { locale } from "@/i18n";
 import { t } from "@lingui/core/macro";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 
 const FOLD = 320;
 
@@ -12,9 +12,11 @@ export function FoldedText({ text, jumpedTo }: { text: string; jumpedTo: boolean
   const open = chosen ?? jumpedTo;
   const long = height > FOLD * 1.5;
 
-  useEffect(() => {
+  // 第一次露面之前就量好、折好。晚一步才折，搜索刚跳到的那句话就被挤走了。
+  useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
+    setHeight(el.scrollHeight);
     const observer = new ResizeObserver(() => setHeight(el.scrollHeight));
     observer.observe(el.firstElementChild!);
     return () => observer.disconnect();
