@@ -1,6 +1,7 @@
 package adapter
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/open-alex/alex/internal/domain"
@@ -47,9 +48,10 @@ func TestTranslatePermissionMatrix(t *testing.T) {
 	if ccEdit.NativeMode != "acceptEdits" || ccEdit.Degraded {
 		t.Fatalf("unexpected claude accept_edits: %+v", ccEdit)
 	}
-	agyEdit := TranslatePermission(domain.HarnessAgy, "acceptEdits")
-	if agyEdit.NativeMode != "accept-edits" || !agyEdit.Degraded {
-		t.Fatalf("unexpected agy accept_edits: %+v", agyEdit)
+	for mode, native := range map[domain.PermissionMode]string{"default": "default", "acceptEdits": "accept-edits"} {
+		if agy := TranslatePermission(domain.HarnessAgy, mode); agy.NativeMode != native || !agy.Degraded || !strings.Contains(agy.Note, "不能中途问你") {
+			t.Fatalf("agy pretends it can ask: %+v", agy)
+		}
 	}
 	piPlan := TranslatePermission(HarnessPi, "readonly")
 	if piPlan.Canonical != domain.PermPlan || !piPlan.Degraded {

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -105,14 +106,21 @@ func checkWorkspace(g *protocol.WorkspaceGrant, cwd string, scopes []string, mod
 // Agy's directory flag is additive, not an isolation boundary. A granted
 // node cannot offer an executor without an enforceable file boundary.
 func (d *Daemon) availableHarnesses(list []domain.NodeHarness) []domain.NodeHarness {
-	if d.grant == nil {
-		return list
-	}
 	out := make([]domain.NodeHarness, 0, len(list))
 	for _, candidate := range list {
-		if candidate.Harness != domain.HarnessAgy {
-			out = append(out, candidate)
+		switch candidate.Harness {
+		case domain.HarnessAgy:
+			if d.grant != nil {
+				continue
+			}
+		case domain.HarnessCC:
+			// Under a grant Claude cannot ask the owner. A device that says
+			// nothing predates asking.
+			caps := map[string]any{"asks": d.grant == nil}
+			maps.Copy(caps, candidate.Capabilities)
+			candidate.Capabilities = caps
 		}
+		out = append(out, candidate)
 	}
 	return out
 }

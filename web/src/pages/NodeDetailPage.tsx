@@ -16,7 +16,7 @@ import { TextField } from "@/components/affect/text-field-clean";
 import { ExecutorLogo, HARNESS_DISPLAY, stripAlexDelta } from "@/components/brand/ProductLogo";
 import { CatalogDialog } from "@/components/models/CatalogDialog";
 import { ExecSheet } from "@/components/models/ExecSheet";
-import { formatRelativeTime, healthBadgeMeta } from "@/components/models/modelUtils";
+import { cannotAsk, formatRelativeTime, healthBadgeMeta } from "@/components/models/modelUtils";
 import { DeleteNodeDialog } from "@/components/nodes/DeleteNodeDialog";
 import { NodeVersion } from "@/components/nodes/NodeVersion";
 
@@ -374,6 +374,7 @@ export function NodeDetailPage() {
                                 {h.Health?.note}
                               </div>
                             )}
+                            {cannotAsk(h) && <div className="text-[11.5px] text-[var(--ink-3)]">{cannotAsk(h)}</div>}
                           </button>
                         );
                       })}
