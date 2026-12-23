@@ -3459,6 +3459,7 @@ msgstr "Technical IDs"
 #: src/components/chat/threadActivity.ts
 #: src/components/chat/ThreadListRail.tsx
 #: src/pages/OverviewPage.tsx
+#: src/pages/ProgressPage.tsx
 msgid "已中断"
 msgstr "Interrupted"
 
@@ -6555,6 +6556,10 @@ msgstr "Could not save: {0}"
 #: src/shell/CommandPalette.tsx
 msgid "没做完"
 msgstr "Not done"
+
+#: src/pages/ProgressPage.tsx
+msgid "没做完就断了，可以接着说"
+msgstr "Not finished, you can pick it up again"
 
 #: src/pages/OverviewPage.tsx
 msgid "没发出"

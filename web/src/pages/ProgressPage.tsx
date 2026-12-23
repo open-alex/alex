@@ -23,6 +23,7 @@ import {
   MoveUpRight,
   PauseCircle,
   RefreshCw,
+  Unplug,
 } from "lucide-react";
 import { Fragment, useLayoutEffect, useRef, useState } from "react";
 import { Link, useSearch } from "wouter";
@@ -70,11 +71,13 @@ const lanes = [
   },
 ] as const;
 const SHORT = 5;
+const cell = "flex min-w-0 flex-col gap-1 rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 py-2.5 no-underline hover:bg-[var(--fill)]";
 
 export function ProgressStrip() {
   const query = useProgress();
   const data = query.data;
   const titleOf = useWorkTitle();
+  const broken = data?.interrupted ?? [];
   return (
     <div
       data-progress-strip
@@ -84,7 +87,7 @@ export function ProgressStrip() {
         <Link
           key={id}
           href={"/progress?show=" + id}
-          className="flex min-w-0 flex-col gap-1 rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 py-2.5 no-underline hover:bg-[var(--fill)]"
+          className={cell}
         >
           <span className="flex items-center gap-2 text-[13px] font-medium text-[var(--ink-2)]">
             <Icon size={15} style={{ color }} />
@@ -100,6 +103,18 @@ export function ProgressStrip() {
           </span>
         </Link>
       ))}
+      {/* 断掉的不在上面四栏里，有才写，免得四栏全是 0 像什么都没发生。 */}
+      {broken.length > 0 && (
+        <Link href="/progress?show=outcome_unknown" className={"alex-fade-in col-span-full " + cell}>
+          <span className="flex items-center gap-2 text-[13px] font-medium text-[var(--ink-2)]">
+            <Unplug size={15} style={{ color: "var(--danger-fg)" }} />
+            {t`已中断`}
+            <span className={small}>{t`没做完就断了，可以接着说`}</span>
+            <strong className="ml-auto text-base tabular-nums text-[var(--ink)]">{broken.length}</strong>
+          </span>
+          <span className={"truncate " + small}>{titleOf(broken[0])}</span>
+        </Link>
+      )}
     </div>
   );
 }
@@ -147,7 +162,7 @@ export function ProgressPage() {
             <>
               <OwnerAsk owner={owner} data={data} />
               <div className="min-w-0" data-progress-board>
-                {!rows.length && !lanes.some((l) => data[l.id].length > 0) && (
+                {!rows.length && !data.interrupted?.length && !lanes.some((l) => data[l.id].length > 0) && (
                   <p className="my-6 text-sm text-[var(--ink-2)]">{t`暂时没有进行中或需要处理的任务。`}</p>
                 )}
                 {[lanes[1], lanes[0], lanes[2], lanes[3]].map(

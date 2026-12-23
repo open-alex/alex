@@ -3459,6 +3459,7 @@ msgstr "工程标识"
 #: src/components/chat/threadActivity.ts
 #: src/components/chat/ThreadListRail.tsx
 #: src/pages/OverviewPage.tsx
+#: src/pages/ProgressPage.tsx
 msgid "已中断"
 msgstr "已中断"
 
@@ -6555,6 +6556,10 @@ msgstr "没保存成功：{0}"
 #: src/shell/CommandPalette.tsx
 msgid "没做完"
 msgstr "没做完"
+
+#: src/pages/ProgressPage.tsx
+msgid "没做完就断了，可以接着说"
+msgstr "没做完就断了，可以接着说"
 
 #: src/pages/OverviewPage.tsx
 msgid "没发出"

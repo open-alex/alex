@@ -1,5 +1,6 @@
 import { test, expect, capture } from "./fixture.js";
 import { decider, useDecider } from "./decider.js";
+import { connect, pair } from "./device.js";
 import { asks } from "./tools.js";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
@@ -539,6 +540,46 @@ for (const width of [1440, 390])
       await expect(lane(page, "正在做")).toHaveText("2");
       await expect(banner(page)).toHaveCount(0);
       expect(service.asked.map((one) => one.said)).toEqual(["核对发布清单 [FAKE:SLOW]", "整理值班手册 [FAKE:SLOW]"]);
+    });
+
+    test(width + "px 设备重启打断的两件，首页写着已中断，和进展页数得一样，点进去接着说完就少一件", async ({ page, request, site }) => {
+      const broken = page.locator("[data-progress-strip]").getByRole("link", { name: /^已中断/ });
+      const listed = page.locator("[data-progress-state=outcome_unknown]");
+      const token = await pair(request, "laptop");
+      const before = await connect(site.hub, "laptop", token);
+      for (const words of ["生成压测报表", "整理发布说明"]) {
+        await send(request, words, { node: "laptop" });
+        before.report(await before.turn(), "session.started", {});
+      }
+      await page.goto("/");
+      await expect(lane(page, "正在做")).toHaveText("2");
+      await expect(broken).toHaveCount(0);
+      // 设备重启，回来时手上已经没有这两轮。页面没有重开。
+      before.leave();
+      const laptop = await connect(site.hub, "laptop", token, { seq: before.seq() });
+      await expect(broken).toContainText("没做完就断了，可以接着说");
+      await expect(broken.locator("strong")).toHaveText("2");
+      for (const name of ["正在做", "等你", "等条件", "刚完成"]) await expect(lane(page, name)).toHaveText("0");
+      await fits(page);
+      await capture(page, "broken-home");
+      await broken.click();
+      await expect(listed.locator("summary")).toHaveText("已中断 · 结果待核对 · 2");
+      await expect(page.locator("main")).not.toContainText("暂时没有进行中或需要处理的任务");
+      await expect(listed).toBeInViewport({ ratio: 1 });
+      await fits(page);
+      await capture(page, "broken-progress");
+      await listed.locator("article").filter({ hasText: "生成压测报表" }).getByRole("link", { name: "打开对话" }).click();
+      await expect(page.locator("[data-orphan-banner]")).toContainText("这一轮没做完就断了");
+      await box(page).fill("接着做完");
+      await button(page, "发送消息").click();
+      const turn = await laptop.turn();
+      for (const [kind, payload] of [["session.started", {}], ["assistant.message", { text: "报表做好了" }], ["session.completed", {}]]) laptop.report(turn, kind, payload);
+      await expect(page.getByText("报表做好了", { exact: true })).toBeVisible();
+      await page.goto("/");
+      await expect(broken.locator("strong")).toHaveText("1");
+      await expect(broken).toContainText("整理发布说明");
+      await expect(broken).not.toContainText("生成压测报表");
+      laptop.leave();
     });
 
     test(width + "px 接着说完的那条说，读到新的样子以前不写已回复；没做完就写没做完", async ({ page, request }) => {
