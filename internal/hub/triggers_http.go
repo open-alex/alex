@@ -108,6 +108,9 @@ func readTrigger(body io.Reader, tr *domain.Trigger) (on *bool, err error) {
 	}
 	tr.Name, tr.Kind, tr.ScheduleExpr, tr.Prompt, tr.Tier, tr.TargetNode = sent.Name, sent.Kind, sent.ScheduleExpr, sent.Prompt, sent.Tier, sent.TargetNode
 	tr.Mode, tr.CoalesceKey, tr.ProjectID, tr.Report = sent.Mode, sent.CoalesceKey, sent.ProjectID, sent.Report
+	if tr.ID == "" {
+		tr.MissionID = sent.MissionID
+	}
 	return sent.Enabled, nil
 }
 
@@ -348,7 +351,7 @@ func triggerRoutes(h *Hub, mux *http.ServeMux) {
 				notDone(w, err, http.StatusBadRequest)
 				return
 			}
-			if err = checkTrigger(r.Context(), h, tr); err != nil {
+			if err = cmp.Or(checkTrigger(r.Context(), h, tr), goalIsOpen(r.Context(), h, tr)); err != nil {
 				notDone(w, err, http.StatusBadRequest)
 				return
 			}
@@ -360,6 +363,9 @@ func triggerRoutes(h *Hub, mux *http.ServeMux) {
 			moved := tr.Kind != was.Kind || tr.ScheduleExpr != was.ScheduleExpr || tr.Enabled && !was.Enabled
 			if err == nil && (tr.Enabled || tr.Tier != was.Tier || tr.TargetNode != was.TargetNode || tr.ProjectID != was.ProjectID || tr.Report != was.Report) {
 				err = checkTrigger(r.Context(), h, tr)
+			}
+			if err == nil && tr.Enabled && !was.Enabled {
+				err = goalIsOpen(r.Context(), h, tr)
 			}
 			if err == nil && moved {
 				tr.NextRunAt, err = computeInitialNextRun(tr.Kind, tr.ScheduleExpr, h.now())

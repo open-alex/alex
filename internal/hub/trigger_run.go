@@ -94,9 +94,11 @@ func tendTrigger(ctx context.Context, h *Hub, id domain.TriggerID) (began bool) 
 	if err != nil {
 		return false
 	}
-	if w, err := waitsToBegin(ctx, h, tr, runs); err != nil {
+	w, err := waitsToBegin(ctx, h, tr, runs)
+	if err != nil {
 		return false
-	} else if w != nil && !w.trial && now.Sub(w.At) > triggerPatience {
+	}
+	if w != nil && !w.trial && now.Sub(w.At) > triggerPatience {
 		if tr, runs, err = stopWaiting(ctx, h, tr, w, now); err != nil {
 			return false
 		}
@@ -107,6 +109,14 @@ func tendTrigger(ctx context.Context, h *Hub, id domain.TriggerID) (began bool) 
 	}
 	if tr.Enabled != was.Enabled || tr.State.Retry != was.State.Retry {
 		saveTrigger(ctx, h, tr)
+	}
+	if w != nil && !w.trial || goesByClock(tr) && !tr.NextRunAt.After(now) {
+		if goal, err := closedGoalOf(ctx, h, tr, runs); err != nil {
+			return false
+		} else if goal != "" {
+			endWithGoal(ctx, h, tr, goal, now)
+			return false
+		}
 	}
 	if !tr.Enabled || isTriedAgain(tr) && now.Sub(tr.NextRunAt) <= triggerPatience && now.Sub(*tr.LastRunAt) < limitPause(tr) {
 		return false
@@ -176,6 +186,11 @@ func stopWaiting(ctx context.Context, h *Hub, tr domain.Trigger, w *waitingRun, 
 func beginRun(ctx context.Context, h *Hub, tr *domain.Trigger, runs []store.TriggerRun) (began bool, err error) {
 	if err = cmp.Or(putAway(ctx, h, tr), canRun(ctx, h, *tr)); err != nil {
 		return false, err
+	}
+	if goal, err := closedGoalOf(ctx, h, *tr, runs); err != nil {
+		return false, err
+	} else if goal != "" {
+		return false, say.Errorf("「%s」已经结束，它的定时任务不再执行。重新打开这件事项，或者停用任务", goal)
 	}
 	now := h.now()
 	key := strings.TrimSpace(tr.CoalesceKey)
@@ -304,10 +319,11 @@ func goesOnIn(ctx context.Context, h *Hub, tr domain.Trigger, runs []store.Trigg
 	if len(runs) > 0 && atLimit(runs[0]) && runs[0].Row > tr.State.Anew {
 		// One that stopped at a limit is not begun over and over beside itself.
 		more, err := h.store.SaidSince(ctx, runs[0])
-		if err != nil {
+		goal, e := closedGoalIn(ctx, h, runs[0].Thread)
+		if err = cmp.Or(err, e); err != nil {
 			return "", err
 		}
-		if !more {
+		if !more && goal == "" {
 			if !h.AtRest(ctx, runs[0].Thread) {
 				return "", errStillRunning
 			}

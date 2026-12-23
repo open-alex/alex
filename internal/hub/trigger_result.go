@@ -93,7 +93,7 @@ func missedRuns(ctx context.Context, h *Hub, since time.Time) (out []notice, err
 		if c.thread, c.next, err = whatNow(ctx, h, tr); err != nil {
 			return nil, err
 		}
-		if f.Kind == "stopped" {
+		if f.Kind == "stopped" || f.Kind == "closed" {
 			c.label = say.T("已停用")
 		}
 		out = append(out, c)
@@ -122,6 +122,8 @@ func whatNow(ctx context.Context, h *Hub, tr domain.Trigger) (hung domain.Thread
 		}
 	}
 	switch {
+	case kind == "closed":
+		return "", say.T("还要它跑，就先重新打开这件事项，再%s启用它"), nil
 	case kind == "stopped":
 		return "", say.T("%s看看原因，改好后再启用"), nil
 	case tr.Kind == "once":

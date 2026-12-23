@@ -75,7 +75,8 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 		return p, e
 	}
 	p.Owner = append(p.Owner, missed...)
-	if p.Waiting, e = runsThatWait(ctx, h); e != nil {
+	waits, e := runsThatWait(ctx, h)
+	if e != nil {
 		return p, e
 	}
 	p.Conditions, e = h.waitInfo(ctx, missions, controls)
@@ -93,14 +94,16 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 	tm := map[domain.ThreadID]domain.Thread{}
 	running := map[domain.MissionID]domain.Thread{}
 	waiting := map[domain.ThreadID]bool{}
-	for _, r := range p.Waiting {
-		waiting[r.Thread] = true
+	for _, r := range waits {
+		if waiting[r.Thread] = true; r.Mission == "" { // or the card of the goal says how that goes
+			p.Waiting = append(p.Waiting, r)
+		}
 	}
 	needs := map[domain.MissionID]bool{}
 	uncertain := map[domain.MissionID]domain.Thread{}
 	for _, t := range threads {
 		tm[t.ID] = t
-		if t.MissionID != "" && (t.Status == "outcome_unknown" || t.Status == "paused_quota" || t.Status == "waiting_approval") {
+		if t.MissionID != "" && !waiting[t.ID] && (t.Status == "outcome_unknown" || t.Status == "paused_quota" || t.Status == "waiting_approval") {
 			uncertain[t.MissionID] = t
 		}
 		if t.MissionID != "" && (t.Status == "running" || t.Status == "queued" || t.Status == "starting") {

@@ -589,7 +589,7 @@ func turnedAway(ctx context.Context, h *Hub, id string, refused *protocol.WireEr
 	it := turns[i].Item
 	ctx, release := hold(ctx, h, it.ThreadID)
 	defer release()
-	if calledOff(ctx, h, it.Firing) {
+	if offSince(ctx, h, it.Firing) {
 		_ = endStopped(ctx, h, turns[i], true)
 		return
 	}

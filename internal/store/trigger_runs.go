@@ -362,7 +362,7 @@ func (f *Firing) save(ctx context.Context, tx *sql.Tx) error {
 	if f == nil || f.Saved {
 		return nil
 	}
-	const off = `json_extract(NULLIF(state_json,''),'$.fault.kind')='stopped'` // and still is, for the same reason
+	const off = `json_extract(NULLIF(state_json,''),'$.fault.kind') IN ('stopped','closed')` // and still is, for the same reason
 	res, err := tx.ExecContext(ctx, `UPDATE triggers SET run_count=run_count+1,last_run_at=?1,last_error=CASE WHEN `+off+` THEN last_error ELSE '' END,
  state_json=COALESCE(json_remove(NULLIF(state_json,''),'$.waits','$.skipped','$.held','$.left',CASE WHEN `+off+` THEN '$.waits' ELSE '$.fault' END),''),
  next_run_at=CASE WHEN ?2='' OR ?4 THEN next_run_at ELSE ?3 END,enabled=CASE WHEN ?2<>'' AND ?4 THEN 0 ELSE enabled END

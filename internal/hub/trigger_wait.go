@@ -228,9 +228,9 @@ func neverBegan(ctx context.Context, h *Hub, tid domain.ThreadID, why string) {
 	h.bus.Publish("thread.updated", map[string]any{"thread_id": tid})
 }
 
-// calledOff tells whether the owner has turned a task off or deleted it since a run
-// left for its device, which then would not take it.
-func calledOff(ctx context.Context, h *Hub, run *store.Firing) bool {
+// offSince tells whether a task was turned off or deleted since a run left for its
+// device, which then would not take it.
+func offSince(ctx context.Context, h *Hub, run *store.Firing) bool {
 	if run == nil {
 		return false
 	}
@@ -262,8 +262,7 @@ func putAway(ctx context.Context, h *Hub, tr *domain.Trigger) error {
 // runsThatWait lists the runs that go on by themselves: those whose words are kept for
 // their device, and those of a reminder that are tried again after a limit. There is
 // nothing for the owner to do.
-func runsThatWait(ctx context.Context, h *Hub) ([]ProgressItem, error) {
-	out := []ProgressItem{}
+func runsThatWait(ctx context.Context, h *Hub) (out []ProgressItem, err error) {
 	list, err := h.store.ListTriggers(ctx)
 	for _, tr := range list {
 		if tr.LastRunAt == nil || h.now().Sub(*tr.LastRunAt) >= missedShown {
@@ -294,10 +293,8 @@ func runsThatWait(ctx context.Context, h *Hub) ([]ProgressItem, error) {
 		if err != nil {
 			return nil, err
 		}
-		item.Title, item.Since = cleanThreadTitle(th.Title), th.UpdatedAt
-		if th.MissionID == "" {
-			out = append(out, item)
-		}
+		item.Mission, item.Title, item.Since = th.MissionID, cleanThreadTitle(th.Title), th.UpdatedAt
+		out = append(out, item)
 	}
 	return out, err
 }
