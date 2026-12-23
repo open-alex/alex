@@ -60,6 +60,7 @@ type mockFeishuOpenAPI struct {
 	groups            []map[string]any // what the bot sees under im/v1/chats
 	createFailures    int              // refuse this many direct messages first
 	resourceStatus    int              // answer to downloading an attachment
+	slow              string           // paths that end like this are answered only after a while
 }
 
 var (
@@ -152,7 +153,11 @@ func newMockFeishuOpenAPI(t *testing.T) *mockFeishuOpenAPI {
 			Query:  r.URL.RawQuery,
 			Body:   bodyStr,
 		})
+		slow := m.slow != "" && strings.HasSuffix(r.URL.Path, m.slow)
 		m.mu.Unlock()
+		if slow {
+			time.Sleep(200 * time.Millisecond)
+		}
 
 		w.Header().Set("Content-Type", "application/json")
 		if isMsg := strings.HasPrefix(r.URL.Path, "/open-apis/im/v1/messages") || strings.HasPrefix(r.URL.Path, "/open-apis/cardkit/v1/cards"); isMsg && m.refuses(bodyStr) {
