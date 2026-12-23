@@ -4369,10 +4369,6 @@ msgstr "Open the code changes tab"
 msgid "打开代码改动标签页"
 msgstr "Open the code changes tab"
 
-#: src/pages/ChatPage.tsx
-msgid "打开会话列表"
-msgstr "Open session list"
-
 #: src/pages/FeishuAccess.tsx
 msgid "打开后，群里别人的提问会在你本人的命令行环境里跑，隔离还没做好，先别给有外人的群打开。"
 msgstr "When it’s on, other people’s questions in the group run in your own command-line environment. Isolation isn’t done yet, so don’t turn it on for groups with outsiders."
@@ -4384,6 +4380,10 @@ msgstr "Open full catalog search"
 #: src/pages/ProgressPage.tsx
 msgid "打开对话"
 msgstr "Open chat"
+
+#: src/pages/ChatPage.tsx
+msgid "打开对话列表"
+msgstr "Open chat list"
 
 #: src/pages/ChannelsPage.tsx
 msgid "打开开放平台控制台创建应用，在「添加应用能力」里启用「机器人」。"

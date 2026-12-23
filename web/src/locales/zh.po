@@ -4369,10 +4369,6 @@ msgstr "打开代码改动标签"
 msgid "打开代码改动标签页"
 msgstr "打开代码改动标签页"
 
-#: src/pages/ChatPage.tsx
-msgid "打开会话列表"
-msgstr "打开会话列表"
-
 #: src/pages/FeishuAccess.tsx
 msgid "打开后，群里别人的提问会在你本人的命令行环境里跑，隔离还没做好，先别给有外人的群打开。"
 msgstr "打开后，群里别人的提问会在你本人的命令行环境里跑，隔离还没做好，先别给有外人的群打开。"
@@ -4384,6 +4380,10 @@ msgstr "打开完整搜索目录"
 #: src/pages/ProgressPage.tsx
 msgid "打开对话"
 msgstr "打开对话"
+
+#: src/pages/ChatPage.tsx
+msgid "打开对话列表"
+msgstr "打开对话列表"
 
 #: src/pages/ChannelsPage.tsx
 msgid "打开开放平台控制台创建应用，在「添加应用能力」里启用「机器人」。"

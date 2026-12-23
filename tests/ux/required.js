@@ -64,6 +64,7 @@ export default class RequiredFlows {
       "stuck.spec.js": 2,
       "changes.spec.js": 4,
       "undo.spec.js": 4,
+      "thread-list.spec.js": 10,
       "progress.spec.js": 11,
       "mission-autonomy.spec.js": 1,
       "restart.spec.js": 3,

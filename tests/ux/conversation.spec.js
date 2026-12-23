@@ -44,7 +44,7 @@ test("会话搜索、清空、分组、按设备过滤与手机侧栏", async ({
   await first.click();
   await expect(page.getByText(/ack: 周报摘要/)).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
-  await button(page, "打开会话列表").click();
+  await button(page, "打开对话列表").click();
   await second.click();
   await expect(page.getByText(/ack: 架构评审/)).toBeVisible();
   await expect(button(page, "关闭对话列表")).toBeHidden();
@@ -339,7 +339,7 @@ for (const action of ["合并", "清理"]) {
   });
 }
 
-test("回复、会话编号复制与会话操作新建，剪贴板只写测试页内存", async ({ page }) => {
+test("回复、对话编号复制与对话操作新建，剪贴板只写测试页内存", async ({ page }) => {
   await page.addInitScript(() =>
     Object.defineProperty(navigator, "clipboard", {
       value: {
@@ -355,9 +355,10 @@ test("回复、会话编号复制与会话操作新建，剪贴板只写测试�
   expect(await page.evaluate(() => window.lastCopied)).toContain("ack: 整理计划");
   await page.getByRole("link", { name: /整理计划/ }).hover();
   await button(page, "对话操作").click();
-  await button(page, "复制会话 ID").click();
+  const menu = page.locator("[data-thread-menu]");
+  await button(menu, "复制对话 ID").click();
   expect(await page.evaluate(() => window.lastCopied)).toBe(page.url().split("/").pop());
-  await button(page, "新建会话").click();
+  await button(menu, "新建对话").click();
   await expect(page).toHaveURL("/c");
 });
 

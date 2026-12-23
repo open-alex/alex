@@ -1,4 +1,5 @@
 import { t } from "@lingui/core/macro";
+import { useMedia } from "@/lib/useMedia";
 import { useWorkStatus } from "@/lib/workStatus";
 import { threadActivity } from "@/components/chat/threadActivity";
 import {ThreadProgress} from "./ProgressPage";
@@ -193,6 +194,7 @@ export function ChatPage() {
   const [dragActive, setDragActive] = useState(false);
   const dragDepthRef = useRef(0);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const streamRef = useRef<HTMLDivElement | null>(null);
 
   const followTail = useRef(true);
@@ -211,6 +213,8 @@ export function ChatPage() {
 
   // True empty new-chat view when visiting /c without a threadId
   const activeId = threadId || undefined;
+  const wide = useMedia("(min-width: 1024px)"); // the list has a column of its own
+  const listFirst = !wide && !activeId;
   const replyID=new URLSearchParams(useSearch()).get("reply")||"";
 
   const detailQ = useQuery({
@@ -661,6 +665,7 @@ export function ChatPage() {
     setErrMsg(null);
     setMobileRailOpen(false);
     if (threadId) navigate("/c");
+    requestAnimationFrame(() => inputRef.current?.focus());
   }, [threadId, navigate]);
 
   const handleDetach = useCallback(
@@ -823,19 +828,21 @@ export function ChatPage() {
       )}
 
       {/* Level-2 Quiet Codex Thread Rail (260px, desktop >=1024px) */}
-      <aside className="hidden w-[260px] shrink-0 flex-col border-r border-[var(--border)] bg-[var(--surface-l2)] lg:flex">
-        <ThreadListRail
-          activeId={activeId}
-          activeDiffTotals={diffTotals}
-          onNewChat={handleNewChat}
-          onDetachThread={handleDetach}
-        />
-      </aside>
+      {wide && (
+        <aside className="flex w-[260px] shrink-0 flex-col border-r border-[var(--border)] bg-[var(--surface-l2)]">
+          <ThreadListRail
+            activeId={activeId}
+            activeDiffTotals={diffTotals}
+            onNewChat={handleNewChat}
+            onDetachThread={handleDetach}
+          />
+        </aside>
+      )}
 
       {/* Mobile / Tablet Thread Rail Slide-over (<1024px) */}
-      {mobileRailOpen && (
+      {!wide && mobileRailOpen && (
         <div
-          className="fixed inset-0 z-50 flex bg-black/25 lg:hidden"
+          className="fixed inset-0 z-50 flex bg-black/25"
           onClick={(e) => {
             if (e.target === e.currentTarget) setMobileRailOpen(false);
           }}
@@ -856,10 +863,10 @@ export function ChatPage() {
       {/* Main Conversation Column */}
       <div className="flex min-w-0 flex-1 flex-col bg-[var(--surface)]">
         {/* Compact 40px Single-line Breadcrumb Header */}
-        <header className="flex h-[40px] shrink-0 items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--surface)] px-3.5 max-md:px-2.5">
+        {!listFirst && <header className="flex h-[40px] shrink-0 items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--surface)] px-3.5 max-md:px-2.5">
           <div className="flex min-w-0 flex-1 items-center gap-1.5">
             <IconButton
-              label={t`打开会话列表`}
+              label={t`打开对话列表`}
               size="sm"
               className="lg:hidden"
               onClick={() => setMobileRailOpen(true)}
@@ -934,7 +941,7 @@ export function ChatPage() {
               />
             </Tooltip>
           </div>
-        </header>
+        </header>}
 
         {replyID && <div className="flex items-center justify-between gap-2 bg-[var(--working-soft)] px-4 py-2 text-[12px]">
           <span>{replyLoaded?t`正在看这条消息前后的对话`:detailQ.isLoading?t`正在打开这条消息…`:t`没有找到这条消息`}</span>
@@ -1036,6 +1043,12 @@ export function ChatPage() {
             initialTab="diff"
             initialFilePath={paneFilePath}
           />
+        ) : (
+        <>
+        {listFirst ? (
+          <div className="min-h-0 flex-1">
+            <ThreadListRail isPage activeDiffTotals={null} onNewChat={handleNewChat} onDetachThread={handleDetach} />
+          </div>
         ) : (
         <>
         {/* Scroll viewport wrapper so floating scroll-down button sits STRICTLY above composer */}
@@ -1204,6 +1217,8 @@ export function ChatPage() {
             </button>
           )}
         </div>
+        </>
+        )}
 
         {/* Codex Floating Composer Dock (INNER controls + OUTER 11px quiet status bar) */}
         <div className="shrink-0 bg-[var(--surface)] px-5 pb-3 pt-1.5 max-md:border-t max-md:border-[var(--hairline)] max-md:px-3 max-md:pb-2.5">
@@ -1232,6 +1247,7 @@ export function ChatPage() {
               <div className="flex items-start gap-1.5">
                 <div className="min-w-0 flex-1">
                   <TextArea
+                    ref={inputRef}
                     value={draft}
                     onChange={(e) => setDraft(e.target.value)}
                     onPaste={handlePaste}

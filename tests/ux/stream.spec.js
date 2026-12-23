@@ -128,11 +128,11 @@ test("流式会话切换不会串内容，中断后保留已完成的文字和�
 }) => {
   await start(page);
   await expect(group(page).first()).toContainText("正在执行");
-  const url = page.url();
-  await page.goto("/c");
+  await page.getByRole("button", { name: "新建对话", exact: true }).click();
+  await expect(page).toHaveURL("/c");
   await expect(page.locator("[data-live-activity]")).toHaveCount(0);
   await expect(page.locator("[data-turn-progress]")).toHaveCount(0);
-  await page.goto(url);
+  await page.getByRole("link", { name: /请检查项目/ }).click();
   await page.getByRole("button", { name: "中断执行" }).click();
   await expect(page.getByRole("button", { name: "中断执行" })).toBeHidden();
   await expect(group(page).first()).toContainText(/失败|已中断/);
