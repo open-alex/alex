@@ -28,6 +28,7 @@ type mockFeishuCall struct {
 	Path   string
 	Query  string
 	Body   string
+	Known  bool // sent before under this number, so it does not show again
 }
 
 type mockFeishuOpenAPI struct {
@@ -125,6 +126,10 @@ func newMockFeishuOpenAPI(t *testing.T) *mockFeishuOpenAPI {
 			Query:  r.URL.RawQuery,
 			Body:   bodyStr,
 		})
+		if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/reactions") {
+			m.rxSeq++ // counted along with the calls, see mark
+		}
+		reaction, call := m.rxSeq, len(m.calls)-1
 		slow, until := m.slow != "" && strings.HasSuffix(r.URL.Path, m.slow), m.until
 		m.mu.Unlock()
 		if slow && until != nil {
@@ -217,6 +222,7 @@ func newMockFeishuOpenAPI(t *testing.T) *mockFeishuOpenAPI {
 			if reqBody.UUID != "" && code == 0 && !fail429 {
 				existingID = m.sentByUUID[reqBody.UUID]
 			}
+			m.calls[call].Known = existingID != ""
 			m.mu.Unlock()
 			if fail429 {
 				w.Header().Set("Retry-After", "0")
@@ -313,8 +319,7 @@ func newMockFeishuOpenAPI(t *testing.T) *mockFeishuOpenAPI {
 			_, _ = w.Write([]byte(`{"code":0,"msg":"ok","data":{}}`))
 
 		case strings.HasPrefix(r.URL.Path, "/open-apis/im/v1/messages/") && strings.HasSuffix(r.URL.Path, "/reactions") && r.Method == http.MethodPost:
-			rid := fmt.Sprintf("rx_%d", atomic.AddInt64(&m.rxSeq, 1))
-			_, _ = fmt.Fprintf(w, `{"code":0,"msg":"ok","data":{"reaction_id":%q}}`, rid)
+			_, _ = fmt.Fprintf(w, `{"code":0,"msg":"ok","data":{"reaction_id":"rx_%d"}}`, reaction)
 
 		case strings.Contains(r.URL.Path, "/reactions/") && r.Method == http.MethodDelete:
 			_, _ = w.Write([]byte(`{"code":0,"msg":"ok","data":{}}`))

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -156,6 +157,10 @@ func (m *feishuLiveManager) StartTurn(ctx context.Context, client FeishuRichClie
 	if client == nil || res.ThreadID == "" {
 		return
 	}
+	if t := m.cardOf(outboxID); t != nil {
+		m.showAgain(ctx, t, res)
+		return
+	}
 	t := m.newTurn(ctx, client, res, target, showProcess, outboxID)
 	m.mu.Lock()
 	if prev := m.open(res.SessionID); prev != nil && res.Steered {
@@ -168,8 +173,13 @@ func (m *feishuLiveManager) StartTurn(ctx context.Context, client FeishuRichClie
 
 func (m *feishuLiveManager) newTurn(ctx context.Context, client FeishuRichClient, res SendResult, target FeishuReplyTarget, showProcess bool, outboxID domain.OutboxID) *feishuLiveTurn {
 	var mark string // left there when the message was first answered with a question
-	_ = m.hub.store.Reader().QueryRowContext(ctx, `SELECT coalesce(json_extract(payload_json,'$.shown.reaction'),'') FROM outbox WHERE id=?`, outboxID).Scan(&mark)
+	var again int
+	_ = m.hub.store.Reader().QueryRowContext(ctx, `SELECT coalesce(json_extract(payload_json,'$.shown.reaction'),''), coalesce(json_extract(payload_json,'$.shown.again'),0) FROM outbox WHERE id=?`, outboxID).Scan(&mark, &again)
 	m.reactions.keep(target.OriginMessageID, outboxID, mark)
+	seed := cmp.Or(string(outboxID), domain.NewID("fsh"))
+	if again > 0 {
+		seed += fmt.Sprint(":", again)
+	}
 	webURL := ""
 	if !target.Restricted && target.WebBaseURL != "" {
 		webURL = strings.TrimRight(target.WebBaseURL, "/") + "/c/" + string(res.ThreadID)
@@ -185,7 +195,7 @@ func (m *feishuLiveManager) newTurn(ctx context.Context, client FeishuRichClient
 		threadID:    res.ThreadID,
 		sessionID:   res.SessionID,
 		outboxID:    outboxID,
-		seed:        cmp.Or(string(outboxID), domain.NewID("fsh")),
+		seed:        seed,
 		client:      client,
 		target:      target,
 		showProcess: showProcess,
@@ -206,6 +216,7 @@ func (m *feishuLiveManager) newTurn(ctx context.Context, client FeishuRichClient
 			WebBaseURL:   target.WebBaseURL,
 			Brand:        client.Brand(),
 			LinkOpenMode: target.LinkOpenMode,
+			Again:        again,
 		},
 		openDone: make(chan struct{}),
 		ctx:      turnCtx,
@@ -229,18 +240,76 @@ func (t *feishuLiveTurn) handOn(next *feishuLiveTurn) {
 
 // open finds the turn a session is in. The caller holds the lock.
 func (m *feishuLiveManager) open(session domain.SessionID) *feishuLiveTurn {
+	return m.unfinished(func(t *feishuLiveTurn) bool { return session != "" && t.sessionID == session })
+}
+
+func (m *feishuLiveManager) unfinished(is func(*feishuLiveTurn) bool) *feishuLiveTurn {
 	for _, t := range m.turns {
-		if session == "" || t.sessionID != session {
-			continue
-		}
-		t.mu.Lock()
-		finished := t.finished
-		t.mu.Unlock()
-		if !finished {
+		if is(t) && !t.over() {
 			return t
 		}
 	}
 	return nil
+}
+
+func (t *feishuLiveTurn) over() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.finished
+}
+
+// cardOf finds what still shows for the message a row answers.
+func (m *feishuLiveManager) cardOf(row domain.OutboxID) *feishuLiveTurn {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.unfinished(func(t *feishuLiveTurn) bool { return row != "" && t.outboxID == row })
+}
+
+// lastWords waits until the card of a message that is over has said so. It would
+// otherwise close the row for whatever comes next.
+func (m *feishuLiveManager) lastWords(ctx context.Context, row domain.OutboxID) {
+	m.mu.Lock()
+	i := slices.IndexFunc(m.turns, func(t *feishuLiveTurn) bool { return t.outboxID == row && t.over() })
+	if i < 0 {
+		m.mu.Unlock()
+		return
+	}
+	said := m.turns[i].ctx
+	m.mu.Unlock()
+	select {
+	case <-said.Done():
+	case <-ctx.Done():
+	}
+}
+
+// letGo keeps the card of a message from taking what a session says from here on.
+func (m *feishuLiveManager) letGo(row domain.OutboxID) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if t := m.unfinished(func(t *feishuLiveTurn) bool { return row != "" && t.outboxID == row }); t != nil {
+		t.sessionID = ""
+	}
+}
+
+// showAgain goes on with the card of a sentence that is sent once more, maybe to
+// another session. With a second card this one would stay open, and take the next
+// answer of its session.
+func (m *feishuLiveManager) showAgain(ctx context.Context, t *feishuLiveTurn, res SendResult) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if t.over() {
+		return // the turn has ended already, and it says so
+	}
+	t.sessionID = res.SessionID
+	m.turns = append(slices.DeleteFunc(m.turns, func(other *feishuLiveTurn) bool { return other == t }), t)
+	t.moveOn(res)
+	m.wg.Go(func() {
+		if _, words, state := endedUnseen(context.WithoutCancel(ctx), m.hub, t); words != "" {
+			t.end(words, state)
+		}
+		m.showPlace(t)
+		t.wake(true)
+	})
 }
 
 func (m *feishuLiveManager) running(session domain.SessionID) *feishuLiveTurn {
@@ -282,9 +351,17 @@ func (m *feishuLiveManager) carryOn(from domain.SessionID, res SendResult) {
 	joinTurn(t.ctx, m.hub, t.outboxID, res)
 	turn, _, _ := turnOf(t.ctx, m.hub, res.SessionID, true)
 	t.mu.Lock()
-	t.snap.SessionID, t.snap.NodeName, t.snap.Harness, t.snap.Model = string(res.SessionID), res.NodeName, string(res.Harness), res.Model
-	t.snap.Notice, t.finalText = strings.TrimSpace(res.Notice+"\n\n"+strings.Join(t.receipts, "\n\n")), wholeAnswer(t.ctx, m.hub, turn.ID, "")
+	t.finalText = wholeAnswer(t.ctx, m.hub, turn.ID, "")
 	t.snap.Markdown = t.finalText
+	t.mu.Unlock()
+	t.moveOn(res)
+}
+
+// moveOn says on a card who does the work now.
+func (t *feishuLiveTurn) moveOn(res SendResult) {
+	t.mu.Lock()
+	t.snap.SessionID, t.snap.NodeName, t.snap.Harness, t.snap.Model = string(res.SessionID), res.NodeName, string(res.Harness), res.Model
+	t.snap.Notice = strings.TrimSpace(res.Notice + "\n\n" + strings.Join(t.receipts, "\n\n"))
 	t.mu.Unlock()
 	t.wake(true)
 }
@@ -591,7 +668,7 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 		switch snap.State {
 		case FeishuTurnStateFailed:
 			reaction = FeishuReactionFailed
-		case FeishuTurnStateCanceled:
+		case FeishuTurnStateCanceled, FeishuTurnStateUnsent:
 			reaction = FeishuReactionStopped
 		case FeishuTurnStateMerged:
 			reaction, status = FeishuReactionStopped, "canceled"

@@ -60,7 +60,7 @@ func (m *mockFeishuOpenAPI) shows(card string) string {
 // How often a text reached Feishu under a message, as a new one or in its card.
 func timesTold(m *mockFeishuOpenAPI, text string) (n int) {
 	for _, c := range m.snapshotCalls() {
-		if (strings.HasSuffix(c.Path, "/reply") || c.Method == http.MethodPut || c.Method == http.MethodPatch || c.Path == "/open-apis/im/v1/messages") && strings.Contains(cardWords(c.Body), text) {
+		if !c.Known && (strings.HasSuffix(c.Path, "/reply") || c.Method == http.MethodPut || c.Method == http.MethodPatch || c.Path == "/open-apis/im/v1/messages") && strings.Contains(cardWords(c.Body), text) {
 			n++
 		}
 	}

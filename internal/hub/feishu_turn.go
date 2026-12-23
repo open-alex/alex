@@ -24,6 +24,7 @@ type feishuShown struct {
 	Message  string           `json:"message,omitempty"`  // the message that shows the card
 	Reaction string           `json:"reaction,omitempty"` // Alex's mark on the message
 	State    FeishuTurnState  `json:"state,omitempty"`    // how it ended, unless it went well
+	Again    int              `json:"again,omitempty"`    // how often it was to be answered once more
 }
 
 func (s feishuShown) visible() bool { return s.Message != "" || s.Reaction != "" || s.State != "" }
@@ -38,8 +39,9 @@ const feishuReplyKey = `'feishu-reply-'||(SELECT CASE WHEN f.sender_id='feishu' 
 // turnOf finds the turn a session is in, or was in last, and the key of the row
 // that answers it.
 func turnOf(ctx context.Context, h *Hub, session domain.SessionID, queued bool) (turn domain.Message, key string, err error) {
-	err = h.store.Reader().QueryRowContext(ctx, `SELECT m.id, m.thread_id, coalesce(`+feishuReplyKey+`,'') FROM instructions i JOIN messages m ON m.id=json_extract(i.item,'$.input_message_id')
- WHERE i.session_id=? AND (i.delivery<>'queued' OR ?) ORDER BY i.rowid DESC LIMIT 1`, session, queued).Scan(&turn.ID, &turn.ThreadID, &key)
+	// The message is not in the conversation while it waits again.
+	err = h.store.Reader().QueryRowContext(ctx, `SELECT json_extract(i.item,'$.input_message_id') turn, json_extract(i.item,'$.thread_id'), coalesce(`+feishuReplyKey+`,'') FROM instructions i LEFT JOIN messages m ON m.id=turn
+ WHERE i.session_id=? AND turn<>'' AND (i.delivery<>'queued' OR ?) ORDER BY i.rowid DESC LIMIT 1`, session, queued).Scan(&turn.ID, &turn.ThreadID, &key)
 	return turn, key, err
 }
 
@@ -96,17 +98,26 @@ func waitingReplies(ctx context.Context, h *Hub, turn domain.MessageID, key stri
 
 // openTurn finds the turn a message began, if it has not ended yet.
 func openTurn(ctx context.Context, h *Hub, thread domain.ThreadID, turn domain.MessageID) (d store.Delivery, open bool, err error) {
-	// While its end is being recorded, half of it reads like a turn that broke off.
-	for i := 0; i < 250 && ctx.Err() == nil && isEnding(h, thread); i++ {
-		time.Sleep(20 * time.Millisecond)
-	}
-	list, err := h.store.LiveTurns(ctx, thread)
-	for _, d := range list {
-		if d.Item.InputID == turn {
-			return d, true, nil
+	// Between the two reads a sentence that waited may go out, or its turn may end.
+	for range 2 {
+		// While its end is being recorded, half of it reads like a turn that broke off.
+		for i := 0; i < 250 && ctx.Err() == nil && isEnding(h, thread); i++ {
+			time.Sleep(20 * time.Millisecond)
+		}
+		list, err := h.store.LiveTurns(ctx, thread)
+		for _, d := range list {
+			if d.Item.InputID == turn {
+				return d, true, nil
+			}
+		}
+		if err == nil {
+			d.Item.SessionID, err = waitsAgain(ctx, h, thread, turn)
+		}
+		if err != nil || d.Item.SessionID != "" {
+			return d, err == nil, err
 		}
 	}
-	return d, false, err
+	return d, false, nil
 }
 
 // endedUnseen tells whether a turn ended before its card was there to hear of

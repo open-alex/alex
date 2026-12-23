@@ -42,7 +42,7 @@ func turnOffDevices(h *Hub) {
 // repliesTo returns what appeared under one Feishu message, reactions included.
 func (m *mockFeishuOpenAPI) repliesTo(id string) (cards, reactions []string) {
 	for _, c := range m.snapshotCalls() {
-		if c.Method != http.MethodPost || !strings.Contains(c.Path, "/messages/"+id+"/") {
+		if c.Method != http.MethodPost || c.Known || !strings.Contains(c.Path, "/messages/"+id+"/") {
 			continue
 		}
 		if strings.HasSuffix(c.Path, "/reply") {
