@@ -1291,7 +1291,7 @@ func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, event *callb
 			if routed && route.ChatType == "p2p" {
 				from := route
 				again.feishuRoute, again.ownerBinding = &from, from.OwnerScope
-				if err := asOnPage(bgCtx, h, &again); err != nil {
+				if err := asItWas(bgCtx, h, &again); err != nil {
 					errCh <- err
 					return
 				}

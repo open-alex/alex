@@ -49,6 +49,8 @@ type Config struct {
 type Hub struct {
 	native     nativeControl
 	classifier classifierState
+	lines      sync.Map // a lock for each private chat, see IntakeSend
+	placing    sync.Map // sentences being placed right now, see holdRoute
 	scanMu     sync.Mutex
 	store      *store.Store
 	vault      *store.Vault
@@ -2194,7 +2196,10 @@ func (h *Hub) Handler() http.Handler {
 					http.Error(w, "预算保护已暂停执行，请先在可观测页检查预算", http.StatusConflict)
 					return
 				}
-				req.fromOwnerWeb = true
+				req.ownerEntry = entryWeb
+				if isWebOwner(r) {
+					req.ownerEntry = entryRemote
+				}
 			}
 			res, err := h.InstructMission(r.Context(), mid, req)
 			if err != nil {

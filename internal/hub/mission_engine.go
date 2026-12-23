@@ -24,22 +24,22 @@ var ErrMissionPaused = errors.New("mission is paused after consecutive failures"
 
 // MissionInstructRequest represents POST /api/v1/missions/{id}/instruct.
 type MissionInstructRequest struct {
-	RequestID    string `json:"request_id,omitempty"`
-	fromOwnerWeb bool
-	Instruction  string             `json:"instruction"`
-	Goal         string             `json:"goal,omitempty"`
-	Constraints  []string           `json:"constraints,omitempty"`
-	Milestones   []string           `json:"milestones,omitempty"`
-	AuthorID     string             `json:"author_id,omitempty"`
-	Reason       string             `json:"reason,omitempty"`
-	ThreadID     domain.ThreadID    `json:"thread_id,omitempty"`
-	NodeName     string             `json:"node,omitempty"`
-	Tier         string             `json:"tier,omitempty"`
-	Harness      domain.HarnessKind `json:"harness,omitempty"`
-	Model        string             `json:"model,omitempty"`
-	Effort       string             `json:"effort,omitempty"`
-	CWD          string             `json:"cwd,omitempty"`
-	Resume       bool               `json:"resume,omitempty"`
+	RequestID   string             `json:"request_id,omitempty"`
+	ownerEntry  string             // where the owner said it, if they did
+	Instruction string             `json:"instruction"`
+	Goal        string             `json:"goal,omitempty"`
+	Constraints []string           `json:"constraints,omitempty"`
+	Milestones  []string           `json:"milestones,omitempty"`
+	AuthorID    string             `json:"author_id,omitempty"`
+	Reason      string             `json:"reason,omitempty"`
+	ThreadID    domain.ThreadID    `json:"thread_id,omitempty"`
+	NodeName    string             `json:"node,omitempty"`
+	Tier        string             `json:"tier,omitempty"`
+	Harness     domain.HarnessKind `json:"harness,omitempty"`
+	Model       string             `json:"model,omitempty"`
+	Effort      string             `json:"effort,omitempty"`
+	CWD         string             `json:"cwd,omitempty"`
+	Resume      bool               `json:"resume,omitempty"`
 }
 
 // MissionInstructResult reports the persisted mailbox entry and whether it was dispatched immediately.
@@ -163,9 +163,7 @@ func (h *Hub) InstructMission(ctx context.Context, missionID domain.MissionID, r
 		Effort:      req.Effort,
 		CWD:         req.CWD,
 		Status:      "pending",
-	}
-	if req.fromOwnerWeb {
-		item.OwnerEntry = entryWeb
+		OwnerEntry:  req.ownerEntry,
 	}
 	var queueDepth int
 	c, err := h.store.Control(ctx, missionID)
@@ -173,7 +171,7 @@ func (h *Hub) InstructMission(ctx context.Context, missionID domain.MissionID, r
 		h.missionMu.Unlock()
 		return MissionInstructResult{}, err
 	}
-	if req.fromOwnerWeb && controlHeld(c, h.now()) {
+	if req.ownerEntry != "" && controlHeld(c, h.now()) {
 		// An explicit owner instruction supersedes a wait or a stalled
 		// attempt. Cancel the old condition and queue its replacement in
 		// one transaction, retaining the caller's idempotency key.
@@ -216,7 +214,7 @@ func (h *Hub) InstructMission(ctx context.Context, missionID domain.MissionID, r
 	}
 
 	var webItem string
-	if req.fromOwnerWeb {
+	if req.ownerEntry != "" {
 		webItem = item.ID
 	}
 	// Keep enqueue and claim under the same lock. Otherwise a finishing

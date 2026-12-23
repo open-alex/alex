@@ -149,6 +149,11 @@ func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, who S
 	if !h.verifiedOwner(ctx, who.ownerBinding) {
 		return SendResult{}, refusal("只有本人能改")
 	}
+	release, err := holdRoute(h, id)
+	if err != nil {
+		return SendResult{}, err
+	}
+	defer release()
 	log, err := h.store.RouteByID(ctx, id)
 	if err != nil {
 		return SendResult{}, err
@@ -166,8 +171,12 @@ func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, who S
 	if to == msg.ThreadID {
 		return SendResult{}, refusal("它就在这条对话里")
 	}
+	if msg.Truncated {
+		return SendResult{}, refusal("这句太长，Alex 只留了开头和结尾，搬过去会缺中间。请把原文复制到那条对话里再发一次")
+	}
+	// What Alex answered by itself has no session.
 	was, err := h.store.GetLatestSessionByThread(ctx, msg.ThreadID)
-	if err != nil {
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return SendResult{}, err
 	}
 	req := SendRequest{Channel: "web", ThreadID: to, Prompt: msg.Content, ownerBinding: who.ownerBinding, remoteWebOwner: saidAway(log, who), Tier: was.Tier, PermissionMode: was.PermissionMode}
@@ -183,6 +192,8 @@ func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, who S
 		}
 		title = plainLabel(cleanThreadTitle(th.Title), 48)
 		req.Tier, req.PermissionMode = "", last.PermissionMode
+	} else if err = inDefaultProject(ctx, h, &req); err != nil {
+		return SendResult{}, err
 	}
 	for _, a := range msg.Attachments {
 		req.AssetIDs = append(req.AssetIDs, a.ID)

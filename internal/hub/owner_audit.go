@@ -11,7 +11,7 @@ import (
 )
 
 func plainLabel(text string, size int) string {
-	text = strings.Join(strings.Fields(store.RedactAndBoundPreview(text, 1200)), " ")
+	text = strings.Join(strings.Fields(store.RedactAndBoundPreview(text, max(1200, size))), " ")
 	return strings.NewReplacer("[", "［", "]", "］", "<", "＜", ">", "＞", "|", "｜", "*", "＊", "`", "｀").Replace(shorten(text, size))
 }
 
