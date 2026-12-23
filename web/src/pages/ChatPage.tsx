@@ -39,7 +39,7 @@ import {
   type ClipboardEvent,
   type DragEvent,
 } from "react";
-import { SendHint, sendDraft, sendOnEnter, useTextDraft } from "@/lib/composer";
+import { SendHint, sendDraft, sendOnEnter, tierToSend, useTextDraft } from "@/lib/composer";
 import { useDraftById } from "@/lib/useDraftById";
 import { useFailure } from "@/lib/useFailure";
 import { useLocation, useParams, useSearch } from "wouter";
@@ -469,12 +469,13 @@ export function ChatPage() {
           write_intent: writeIntent || undefined,
         }));
       }
-      return sendDraft(draftId, uploadedAssetIds, (external_msg_id) => api.sendChat({
+      const tier = tierToSend(qc, selectedTierId);
+      return sendDraft(draftId, uploadedAssetIds, async (external_msg_id) => api.sendChat({
         external_msg_id,
         thread_id: activeId,
         prompt: basePrompt,
         asset_ids: assetIds,
-        tier: selectedTierId || undefined,
+        tier: await tier,
         node: overridden && override.node ? override.node : undefined,
         harness: overridden && override.harness ? override.harness : undefined,
         model: overridden && override.model ? override.model : undefined,
@@ -483,7 +484,7 @@ export function ChatPage() {
         permission_mode: permissionMode,
         write_intent: writeIntent || undefined,
         force_new_session: forceNewOnDetached || undefined,
-      }));
+      }), tier);
     },
     onSuccess: (res, _, sent) => {
       void qc.invalidateQueries({ queryKey: ["thread", res.thread_id] });
@@ -1118,10 +1119,10 @@ export function ChatPage() {
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-2 font-semibold text-[var(--ink)]">
                             <Terminal className="size-3.5 text-[var(--ink-3)]" strokeWidth={1.75} />
-                            <span>{t`已进入终端接管态`}</span>
+                            <span>{t`这条对话转到终端里继续了`}</span>
                           </div>
                           <div className="mt-0.5 truncate font-mono text-[11px] text-[var(--ink-3)]">
-                            {sess?.CLIResumeCmd || t`Hub 已停止继续写入此会话，避免覆盖终端操作。`}
+                            {sess?.CLIResumeCmd || t`Alex 不再往里写，免得盖掉终端里做的。`}
                           </div>
                         </div>
                         <Button
@@ -1291,7 +1292,7 @@ export function ChatPage() {
                       noOnlineNodes
                         ? t`请先上线至少一个设备后再发送消息…`
                         : composerBlockedByDetach
-                          ? t`当前会话已脱离接管，请先点击上方「强制开启新会话」…`
+                          ? t`这条对话在终端里继续着，要在这里接着说，先点上方「强制开启新会话」…`
                           : canStop
                             ? asked.length > 0
                               ? t`它在等你批准，现在说的要等你点过以后才送到…`

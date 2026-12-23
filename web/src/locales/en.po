@@ -736,6 +736,10 @@ msgstr "90 days"
 msgid "AI 执行器"
 msgstr "AI executors"
 
+#: src/pages/ChatPage.tsx
+msgid "Alex 不再往里写，免得盖掉终端里做的。"
+msgstr "Alex writes nothing more to it, so the work in the terminal is not overwritten."
+
 #: src/pages/ChannelsPage.tsx
 msgid "Alex 助理"
 msgstr "Alex assistant"
@@ -824,10 +828,6 @@ msgstr "Hub · hooks only"
 #: src/pages/ConnectorCard.tsx
 msgid "Hub · 仅 HTTP"
 msgstr "Hub · HTTP only"
-
-#: src/pages/ChatPage.tsx
-msgid "Hub 已停止继续写入此会话，避免覆盖终端操作。"
-msgstr "The Hub stopped writing to this session so it doesn’t overwrite what was done in the terminal."
 
 #: src/pages/MissionsPage.tsx
 msgid "Hub 未返回交付记录。"
@@ -1532,6 +1532,11 @@ msgstr "You declined, so it did not run"
 msgid "你的飞书账号（Owner OpenID）"
 msgstr "Your Feishu account (Owner OpenID)"
 
+#. placeholder {0}: lastRoute.said
+#: src/pages/OverviewPage.tsx
+msgid "你说：{0}"
+msgstr "You said: {0}"
+
 #: src/components/models/ClassifierPanel.tsx
 msgid "你说的这句，设备的名字和标签、项目的名字，加上最近 8 条对话的标题和最后一问一答（各取开头 160 字）"
 msgstr "What you say, the names and labels of your devices, the names of your projects, and the titles and last question and answer of the 8 latest chats (the first 160 characters of each)"
@@ -2093,11 +2098,6 @@ msgstr "Last {n} days"
 msgid "最近 24 小时暂无用量记录。"
 msgstr "No usage recorded in the last 24 hours."
 
-#. placeholder {0}: actionLabel(lastRoute.route_action)
-#: src/pages/OverviewPage.tsx
-msgid "最近分流：{0}"
-msgstr "Last sorted: {0}"
-
 #. placeholder {0}: last.reply_message_id && last.status === "done" ? t`已回复` : stateName(last.status)
 #: src/pages/MissionsPage.tsx
 msgid "最近执行 · {0}"
@@ -2174,10 +2174,6 @@ msgstr "Unsupported directory found"
 #: src/pages/OverviewPage.tsx
 msgid "分类器"
 msgstr "Classifier"
-
-#: src/pages/OverviewPage.tsx
-msgid "分类器: {classifier}"
-msgstr "Classifier: {classifier}"
 
 #: src/pages/ProgressPage.tsx
 msgid "分钟"
@@ -2951,6 +2947,10 @@ msgstr "Run in the original chat"
 msgid "在哪些群里回答"
 msgstr "Groups it answers in"
 
+#: src/pages/OverviewPage.tsx
+msgid "在想这句放哪儿"
+msgstr "Working out where this belongs"
+
 #: src/pages/ProjectsPage.tsx
 msgid "在所选设备上读取文件夹名称。保存前会检查路径，不复制文件或修改权限。"
 msgstr "Reads folder names on the chosen device. The path is checked before saving; no files are copied and no permissions change."
@@ -3197,6 +3197,7 @@ msgid "定位回复"
 msgstr "Go to reply"
 
 #: src/pages/AutomationsPage.tsx
+#: src/pages/OverviewPage.tsx
 msgid "定时与触发器"
 msgstr "Schedules and triggers"
 
@@ -3918,10 +3919,6 @@ msgstr "Ran {0}"
 msgid "已运行 {0} 次"
 msgstr "Ran {0, plural, one {{0} time} other {{0} times}}"
 
-#: src/pages/ChatPage.tsx
-msgid "已进入终端接管态"
-msgstr "A terminal has taken over this session"
-
 #. placeholder {0}: selected.length
 #: src/pages/RepositoriesPage.tsx
 msgid "已选 {0} 个仓库"
@@ -4063,10 +4060,6 @@ msgstr "Read-only on the remote side. Sign in and try again."
 msgid "当前任务　{0}"
 msgstr "Current task: {0}"
 
-#: src/pages/ChatPage.tsx
-msgid "当前会话已脱离接管，请先点击上方「强制开启新会话」…"
-msgstr "This session is no longer under takeover. Select “Force a new session” above first…"
-
 #: src/shell/RemoteAccess.tsx
 msgid "当前使用 HTTP，请确认连接已通过可信的加密组网保护。"
 msgstr "Currently using HTTP. Make sure the connection is protected by a trusted encrypted network."
@@ -4124,10 +4117,6 @@ msgstr "No device is online, so tasks cannot be dispatched for now"
 #: src/pages/ProgressPage.tsx
 msgid "当前没有正在执行的任务"
 msgstr "No task is running right now"
-
-#: src/pages/OverviewPage.tsx
-msgid "当前没有阻塞等待审批的操作。"
-msgstr "Nothing is blocked waiting for approval."
 
 #: src/pages/RepositoriesPage.tsx
 msgid "当前清单中没有此仓库。"
@@ -4200,10 +4189,6 @@ msgstr "Not started"
 #: src/lib/workStatus.ts
 msgid "待执行"
 msgstr "Queued"
-
-#: src/pages/OverviewPage.tsx
-msgid "待拍板的工具审批与敏感操作"
-msgstr "Tool approvals and sensitive operations waiting for your decision"
 
 #: src/pages/CapabilityList.tsx
 msgid "待授权"
@@ -4859,10 +4844,6 @@ msgstr "Go on, it hears you right away…"
 msgid "接着说，等它做完这一轮就交给它…"
 msgstr "Go on, it gets this once the turn is done…"
 
-#: src/pages/OverviewPage.tsx
-msgid "接续热会话"
-msgstr "Continue a live session"
-
 #: src/components/nodes/TopologyStage.tsx
 msgid "控制面 · SQLite WAL"
 msgstr "Control plane · SQLite WAL"
@@ -5142,6 +5123,10 @@ msgstr "Show fewer models"
 msgid "收起扫描"
 msgstr "Collapse scan"
 
+#: src/components/RouteQuestions.tsx
+msgid "收起早先没听准的"
+msgstr "Hide the earlier ones"
+
 #: src/pages/ProfileSources.tsx
 msgid "收起来源"
 msgstr "Collapse sources"
@@ -5244,7 +5229,6 @@ msgstr "Create a custom enterprise app and turn on the “Bot” capability"
 
 #: src/components/chat/ThreadListRail.tsx
 #: src/pages/ChatPage.tsx
-#: src/pages/OverviewPage.tsx
 msgid "新建会话"
 msgstr "New session"
 
@@ -5579,11 +5563,6 @@ msgstr "Devices with their own workspace authorization use a managed environment
 msgid "有结果，等你看"
 msgstr "Has a result for you"
 
-#. placeholder {0}: st?.telemetry.event_count ? reusePct+"%" : "—"
-#: src/pages/OverviewPage.tsx
-msgid "有缓存读取的记录 {0}"
-msgstr "Records with cache reads {0}"
-
 #: src/lib/workStatus.ts
 msgid "有阻塞"
 msgstr "Blocked"
@@ -5904,10 +5883,6 @@ msgstr "Sources and update log"
 msgid "来源会话"
 msgstr "Source sessions"
 
-#: src/pages/OverviewPage.tsx
-msgid "来自 Web、飞书 @bot 与 Trigger 的统一时间线"
-msgstr "One timeline for Web, Feishu @bot and triggers"
-
 #: src/components/models/modelUtils.ts
 msgid "极高"
 msgstr "Extra high"
@@ -6206,6 +6181,10 @@ msgstr "Mode: {0} · external text is wrapped in a random nonce"
 msgid "次操作"
 msgstr "actions"
 
+#: src/pages/OverviewPage.tsx
+msgid "正在交出去"
+msgstr "Handing it over"
+
 #: src/pages/KnowledgePage.tsx
 msgid "正在使用"
 msgstr "In use"
@@ -6456,6 +6435,10 @@ msgstr "Daily cost limit (USD, 0 = no limit)"
 msgid "每日预算"
 msgstr "Daily budget"
 
+#: src/pages/OverviewPage.tsx
+msgid "每次新开"
+msgstr "Always new"
+
 #: src/components/TriggerDrawer.tsx
 msgid "每次新开一条"
 msgstr "Start a new one each time"
@@ -6612,6 +6595,7 @@ msgstr "Can’t reach Alex. Check your network and try again"
 msgid "没有连上 Alex，请稍后再试"
 msgstr "Could not reach Alex. Try again later"
 
+#: src/pages/OverviewPage.tsx
 #: src/pages/ProgressPage.tsx
 msgid "没有需要你决定的事"
 msgstr "Nothing needs your decision"
@@ -6637,10 +6621,6 @@ msgstr "Could not load"
 #: src/pages/FeishuAccess.tsx
 msgid "没读到群列表：{0}"
 msgstr "Could not read the group list: {0}"
-
-#: src/pages/OverviewPage.tsx
-msgid "活跃触发器"
-msgstr "Active triggers"
 
 #: src/pages/ChannelsPage.tsx
 msgid "流式过程卡片"
@@ -7029,10 +7009,6 @@ msgstr "Just ask, paste a screenshot or drop in a file to begin. Bind a director
 #: src/pages/OverviewPage.tsx
 msgid "直接问进度、追问运行中任务，或派发新任务…"
 msgstr "Ask about progress, follow up on a running task, or dispatch a new one…"
-
-#: src/pages/OverviewPage.tsx
-msgid "直派"
-msgstr "Send directly"
 
 #: src/pages/MissionsPage.tsx
 msgid "相关对话"
@@ -7581,6 +7557,10 @@ msgstr "Web search"
 msgid "网页、提示和飞书卡片用这种语言。你和 Alex 说什么语言不受影响。"
 msgstr "The page, notices and Feishu cards use this language. The language you use with Alex is not affected."
 
+#: src/pages/OverviewPage.tsx
+msgid "网页、飞书和自动化里的都在这里"
+msgstr "Everything from the web, Feishu and automations is here"
+
 #: src/pages/ChannelsPage.tsx
 msgid "群聊与私聊里展示的名称，之后可在开放平台修改。"
 msgstr "The name shown in group chats and direct messages. You can change it later on the developer platform."
@@ -7625,10 +7605,6 @@ msgstr "Automatic work is on hold: {0}"
 msgid "自动关联有明确依据的仓库，歧义项待确认"
 msgstr "Link repositories with clear evidence automatically; ambiguous ones wait for confirmation"
 
-#: src/pages/OverviewPage.tsx
-msgid "自动分流"
-msgstr "Sort automatically"
-
 #: src/shell/CommandPalette.tsx
 #: src/shell/Shell.tsx
 msgid "自动化"
@@ -7658,6 +7634,10 @@ msgstr "Automatic scan scope · {0}"
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "自动探测到的执行器："
 msgstr "Executors detected automatically:"
+
+#: src/pages/OverviewPage.tsx
+msgid "自动接上"
+msgstr "Pick up"
 
 #: src/components/chat/PermissionModePicker.tsx
 msgid "自动接受工作区文件修改，运行命令仍需确认"
@@ -7720,6 +7700,10 @@ msgstr "Shows progress as emoji reactions, then one final Schema 2.0 card"
 #: src/components/models/modelUtils.ts
 msgid "装了，但启动后没有反应，先不派任务给它。在这台设备上修好后，一分钟左右自动变回可用。"
 msgstr "Installed, but it hangs when started, so it gets no work. Once it is fixed on this device it is used again in about a minute."
+
+#: src/pages/OverviewPage.tsx
+msgid "要你批准、确认或决定的事"
+msgstr "What needs your approval, OK or decision"
 
 #: src/components/TierComposerBar.tsx
 msgid "覆盖"
@@ -8364,6 +8348,11 @@ msgstr "Back to devices"
 msgid "还不知道做到哪了"
 msgstr "Not known how far it got"
 
+#. placeholder {0}: list.length - 1
+#: src/components/RouteQuestions.tsx
+msgid "还有 {0} 句没听准"
+msgstr "{0} more I was not sure about"
+
 #. placeholder {0}: part.hidden
 #: src/components/approvals/ApprovalContent.tsx
 msgid "还有 {0} 字没显示。内容太长，Alex 只留了前面这些。"
@@ -8458,6 +8447,14 @@ msgstr "These are the assistant’s suggested links. Check the evidence, main re
 msgid "这是我"
 msgstr "This is me"
 
+#: src/pages/ChatPage.tsx
+msgid "这条对话在终端里继续着，要在这里接着说，先点上方「强制开启新会话」…"
+msgstr "This conversation goes on in a terminal. To talk here, first press “Force a new session” above…"
+
+#: src/pages/ChatPage.tsx
+msgid "这条对话转到终端里继续了"
+msgstr "This conversation went on in a terminal"
+
 #: src/pages/FeishuAccess.tsx
 msgid "这里会换成新的。"
 msgstr "this will be replaced with the new one."
@@ -8548,10 +8545,6 @@ msgstr "Turns in a row without usage"
 #: src/components/chat/chatUtils.ts
 msgid "连通性探测"
 msgstr "Connectivity check"
-
-#: src/pages/OverviewPage.tsx
-msgid "追加至运行中会话"
-msgstr "Add to the running session"
 
 #: src/shell/RemoteAccess.tsx
 msgid "退出失败"

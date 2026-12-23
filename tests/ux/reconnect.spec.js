@@ -24,7 +24,7 @@ const test = base.extend({
       const db = new DatabaseSync(join(home, "owner-access.db"));
       try { return work(db); } finally { db.close(); }
     };
-    const site = { token: randomUUID(), badGateways: 0, live: new Set(), asked: [] };
+    const site = { token: randomUUID(), badGateways: 0, live: new Set(), asked: [], all: [] };
     let hub, proxy, log = "";
     site.stop = async () => {
       if (!hub || hub.exitCode !== null || hub.signalCode !== null) return;
@@ -66,7 +66,14 @@ const test = base.extend({
       proxy = https.createServer(
         { key: await readFile(join(home, "test.key")), cert: await readFile(join(home, "test.crt")) },
         (req, res) => {
-          const ask = { path: req.url, status: 0 };
+          const ask = { path: req.url, status: 0, at: Date.now() };
+          site.all.push(ask);
+          if (site.hole) return; // 请求收下了，永远没有回音
+          if (site.refuse && req.url.startsWith("/api/v1/")) {
+            ask.status = 502;
+            res.writeHead(502, { "content-type": "text/html" });
+            return res.end("<html><h1>502 Bad Gateway</h1></html>");
+          }
           if (req.url === LIVE || req.url === ACCESS) site.asked.push(ask);
           const fail = () => {
             ask.status = 502;
@@ -381,6 +388,8 @@ const savedDrafts = (page) => page.evaluate(() => Object.keys(sessionStorage).fi
 test("登录其实已经过期，点退出登录也能回到登录页，没发的字清掉", async ({ page, site }) => {
   await chat(page, site, "退出前的一句");
   await box(page).fill("还没发的私密草稿");
+  // 页面还没来得及发现过期。发现了按钮就是“重新登录”，字要留着。
+  await page.route(site.origin + ACCESS, (r) => r.abort());
   site.expire();
   await button(page, "退出登录").click();
   await expect(page.getByLabel("访问令牌")).toBeVisible();
@@ -418,4 +427,114 @@ test("在设置的技能一栏登录过期，重新登录后还在这一栏", as
   await login(page, site);
   await expect(page).toHaveURL(skills);
   await expect(button(page, "导入技能")).toBeVisible();
+});
+
+const lost = (page) => page.locator("[data-connection-lost]");
+
+test("手机没信号时一样写明，有信号自己消失", async ({ page, site, context }) => {
+  test.setTimeout(60000);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await chat(page, site, "没信号之前的一句");
+  await waitLive(site);
+  await context.setOffline(true);
+  site.cut();
+  await expect(lost(page)).toContainText("连不上 Alex", { timeout: 15000 });
+  await context.setOffline(false);
+  await expect(lost(page)).toHaveCount(0, { timeout: 15000 });
+});
+
+test("登录过期不说成连不上", async ({ page, site }) => {
+  test.setTimeout(60000);
+  await chat(page, site, "过期前的一句");
+  await waitLive(site);
+  site.expire(); // 实时更新还连着，只有读取被拒
+  await expect(page.locator("[data-remote-access]")).toContainText("登录已过期", { timeout: 20000 });
+  await expect(lost(page)).toHaveCount(0);
+});
+
+// 从这里起断开：读什么都是 502，实时更新也断。Hub 本身没停，正在做的继续做。
+const cutOff = (site) => { site.refuse = true; site.cut(); };
+
+for (const width of [390, 1440]) {
+  test(width + "px 回答写到一半断开，三秒内写明，已经写出来的不动，接上以后自己收起并补上后面的", async ({ page, site }) => {
+    test.setTimeout(60000);
+    await page.setViewportSize({ width, height: 844 });
+    await chat(page, site, "先记一句");
+    await waitLive(site);
+    await box(page).fill("看看项目 [FAKE:STREAM]");
+    await button(page, "发送消息").click();
+    await expect(page.getByText("我先检查项目目录。")).toBeVisible();
+    await page.evaluate(() => {
+      window.gone = 0;
+      const look = () => {
+        if (!document.querySelector("main").innerText.includes("我先检查项目目录。")) window.gone++;
+        requestAnimationFrame(look);
+      };
+      look();
+    });
+    cutOff(site);
+    await expect(lost(page)).toHaveText(/^连不上 Alex，下面是 \d\d:\d\d 的内容，正在重连$/, { timeout: 3000 });
+    await expect(lost(page)).toHaveAttribute("role", "status");
+    await shot(page, "cut-" + width);
+    await page.waitForTimeout(6000);
+    site.refuse = false;
+    await expect(lost(page)).toHaveCount(0, { timeout: 5000 });
+    await expect(page.getByText("检查完成，可以继续。")).toBeVisible({ timeout: 5000 });
+    await expect(page.locator("[data-live-activity]")).toHaveCount(0);
+    expect(await page.evaluate(() => window.gone), "写出来的字没了多少帧").toBe(0);
+    expect(await page.evaluate(() => window.untouched)).toBe(true);
+  });
+}
+
+test("断开时没发出去的话留在输入框，接上以后那行红字自己收起", async ({ page, site }) => {
+  test.setTimeout(60000);
+  await chat(page, site, "先记一句");
+  await waitLive(site);
+  cutOff(site);
+  await box(page).fill("断开时说的一句");
+  await button(page, "发送消息").click();
+  const red = page.getByText(/没有连上 Alex|没有正常回应|没收到回音/);
+  await expect(red).toBeVisible();
+  await expect(box(page)).toHaveValue("断开时说的一句");
+  await shot(page, "not-sent");
+  await expect(lost(page)).toBeVisible();
+  site.refuse = false;
+  await expect(lost(page)).toHaveCount(0, { timeout: 5000 });
+  await expect(red).toHaveCount(0);
+  await expect(box(page)).toHaveValue("断开时说的一句");
+  await button(page, "发送消息").click();
+  await expect(answer(page, "断开时说的一句")).toBeVisible();
+  await expect(said(page, "断开时说的一句")).toHaveCount(1);
+});
+
+test("首页断开后，在线数和进度变灰、不再写成此刻的样子；没读到过的写没读到、给重试；接上自己读回来", async ({ page, site }) => {
+  test.setTimeout(60000);
+  await page.goto(site.origin + "/");
+  await login(page, site);
+  await waitLive(site);
+  const now = page.locator("main [data-now]").filter({ hasText: "1/1 设备在线" });
+  const strip = page.locator("[data-progress-strip]");
+  await expect(now).toHaveCSS("filter", "none");
+  await expect(strip).toHaveCSS("opacity", "1");
+  cutOff(site);
+  await expect(lost(page)).toBeVisible({ timeout: 3000 });
+  for (const old of [now, strip]) {
+    await expect(old).toHaveCSS("filter", "grayscale(1)");
+    await expect(old).toHaveCSS("opacity", "0.55");
+  }
+  await expect(page.getByText("读取失败，可重试")).toHaveCount(0);
+  await shot(page, "home-cut");
+  site.refuse = false;
+  await expect(lost(page)).toHaveCount(0, { timeout: 5000 });
+  await expect(now).toHaveCSS("filter", "none");
+
+  await page.route("**/api/v1/progress", (r) => r.fulfill({ status: 500, body: "boom" }));
+  await page.reload();
+  const again = page.locator("main [data-unread]").getByRole("button", { name: "重试" });
+  await expect(again).toBeVisible();
+  await expect(strip).toHaveCount(0);
+  await shot(page, "home-unread");
+  await page.unroute("**/api/v1/progress");
+  await again.click();
+  await expect(strip).toBeVisible();
 });
