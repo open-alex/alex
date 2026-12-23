@@ -476,11 +476,6 @@ msgstr "{0}只返回名称、来源和可导入状态。不会连接服务或执
 msgid "{0}技能 · {1}"
 msgstr "{0}技能 · {1}"
 
-#. placeholder {0}: routedBy(route.by)
-#: src/components/chat/MoveMessage.tsx
-msgid "{0}放在这里"
-msgstr "{0}放在这里"
-
 #: src/pages/RepositoryTreeView.tsx
 msgid "{authorized} 个已授权"
 msgstr "{authorized} 个已授权"
@@ -744,6 +739,10 @@ msgstr "AI 执行器"
 #: src/pages/ChannelsPage.tsx
 msgid "Alex 助理"
 msgstr "Alex 助理"
+
+#: src/components/chat/MoveMessage.tsx
+msgid "Alex 放在这里"
+msgstr "Alex 放在这里"
 
 #: src/pages/OverviewPage.tsx
 msgid "Alex 的回答"
@@ -3074,6 +3073,10 @@ msgstr "复制模型 ID"
 msgid "复制路径"
 msgstr "复制路径"
 
+#: src/pages/ChatPage.tsx
+msgid "复制这句话"
+msgstr "复制这句话"
+
 #: src/pages/ChannelsPage.tsx
 msgid "复制链接"
 msgstr "复制链接"
@@ -5141,6 +5144,10 @@ msgstr "收起结果"
 #: src/pages/ChatPage.tsx
 msgid "收起输入框高度"
 msgstr "收起输入框高度"
+
+#: src/pages/ChatPage.tsx
+msgid "改了重发"
+msgstr "改了重发"
 
 #: src/pages/KnowledgePatrol.tsx
 msgid "改写原记忆"

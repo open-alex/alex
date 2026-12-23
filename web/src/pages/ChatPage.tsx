@@ -46,6 +46,7 @@ import { useHistoryState } from "wouter/use-browser-location";
 import {
   api,
   normalizePermissionMode,
+  type MessageAttachment,
   type MessageInfo,
   type PermissionMode,
   type ToolRunSummary,
@@ -68,7 +69,7 @@ import {
 } from "@/components/chat/chatUtils";
 import { TurnTimeline } from "@/components/chat/LiveExecutionTimeline";
 import { MoveMessage } from "@/components/chat/MoveMessage";
-import { WaitingMessage } from "@/components/chat/WaitingMessage";
+import { WaitingMessage, WordsButton } from "@/components/chat/WaitingMessage";
 import { FoldedText } from "@/components/chat/FoldedText";
 import { scrollToMessage } from "@/components/chat/scrollToMessage";
 import { useChatStream } from "@/components/chat/useChatStream";
@@ -131,7 +132,7 @@ function UserMessageBubble({ content, jumpedTo }: { content: string; jumpedTo: b
   );
 }
 
-function AssistantCopyButton({ text }: { text: string }) {
+function AssistantCopyButton({ text, label = t`复制回复内容` }: { text: string; label?: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <button
@@ -142,7 +143,7 @@ function AssistantCopyButton({ text }: { text: string }) {
           window.setTimeout(() => setCopied(false), 1400);
         });
       }}
-      aria-label={t`复制回复内容`}
+      aria-label={label}
       className="inline-flex size-6 items-center justify-center rounded-md text-[var(--ink-3)] transition-colors hover:bg-[var(--fill)] hover:text-[var(--ink)]"
     >
       {copied ? (
@@ -374,6 +375,15 @@ export function ChatPage() {
     const hit = pendingFiles.find(item => item.localId === localId);
     if (hit) releasePreview(hit);
     setPendingFiles(prev => prev.filter(item => item.localId !== localId));
+  };
+
+  /** Words said before go back to where they were typed, below what is there now. */
+  const fillIn = (text: string, attachments?: MessageAttachment[] | null) => {
+    setDraft((typed) => [typed.trimEnd(), extractDeltaBlock(text).clean].filter(Boolean).join("\n"));
+    setPendingFiles((prev) => [...prev, ...(attachments ?? []).filter((a) => !prev.some((p) => p.assetId === a.id))
+      .map((a) => ({ localId: a.id, assetId: a.id, uploading: false, previewUrl: isSafeInlineImage(a.content_type) ? a.url : undefined,
+        file: { name: a.name, type: a.content_type, size: a.size_bytes } }))]);
+    inputRef.current?.focus();
   };
 
   const handlePaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
@@ -710,7 +720,15 @@ export function ChatPage() {
             <MessageAttachments attachments={m.Attachments} align="end" />
           )}
           {m.Content && <UserMessageBubble content={m.Content} jumpedTo={m.ID === replyID} />}
-          {activeId && detailQ.data?.routes?.[m.ID] && <MoveMessage route={detailQ.data.routes[m.ID]!} threadId={activeId} />}
+          <div className="-mb-3 -mt-1 flex flex-wrap items-center justify-end gap-x-1.5">
+            {activeId && detailQ.data?.routes?.[m.ID] && <MoveMessage route={detailQ.data.routes[m.ID]!} threadId={activeId} />}
+            {extractDeltaBlock(m.Content).clean && (
+              <div className="flex items-center text-[11.5px] text-[var(--ink-3)] opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
+                <WordsButton onClick={() => fillIn(m.Content, m.Attachments)}>{t`改了重发`}</WordsButton>
+                <AssistantCopyButton text={extractDeltaBlock(m.Content).clean} label={t`复制这句话`} />
+              </div>
+            )}
+          </div>
         </div>
       );
     }
@@ -1212,7 +1230,7 @@ export function ChatPage() {
                     );
                   })}
                   {waiting.map((w) => (
-                    <WaitingMessage key={w.id} words={w}>
+                    <WaitingMessage key={w.id} words={w} onDropped={() => fillIn(w.text, w.attachments)}>
                       <UserMessageBubble content={w.text} jumpedTo={false} />
                     </WaitingMessage>
                   ))}

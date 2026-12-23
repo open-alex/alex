@@ -476,11 +476,6 @@ msgstr "{0}Returns only the name, source and whether it can be imported. It does
 msgid "{0}技能 · {1}"
 msgstr "Skills · {0} · {1}"
 
-#. placeholder {0}: routedBy(route.by)
-#: src/components/chat/MoveMessage.tsx
-msgid "{0}放在这里"
-msgstr "Placed here · {0}"
-
 #: src/pages/RepositoryTreeView.tsx
 msgid "{authorized} 个已授权"
 msgstr "{authorized} authorized"
@@ -744,6 +739,10 @@ msgstr "AI executors"
 #: src/pages/ChannelsPage.tsx
 msgid "Alex 助理"
 msgstr "Alex assistant"
+
+#: src/components/chat/MoveMessage.tsx
+msgid "Alex 放在这里"
+msgstr "Alex put it here"
 
 #: src/pages/OverviewPage.tsx
 msgid "Alex 的回答"
@@ -3074,6 +3073,10 @@ msgstr "Copy model ID"
 msgid "复制路径"
 msgstr "Copy path"
 
+#: src/pages/ChatPage.tsx
+msgid "复制这句话"
+msgstr "Copy these words"
+
 #: src/pages/ChannelsPage.tsx
 msgid "复制链接"
 msgstr "Copy link"
@@ -5141,6 +5144,10 @@ msgstr "Hide result"
 #: src/pages/ChatPage.tsx
 msgid "收起输入框高度"
 msgstr "Make the input shorter"
+
+#: src/pages/ChatPage.tsx
+msgid "改了重发"
+msgstr "Edit and resend"
 
 #: src/pages/KnowledgePatrol.tsx
 msgid "改写原记忆"
