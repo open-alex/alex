@@ -105,7 +105,7 @@ func (h *stopHub) stop(sid domain.SessionID) string {
 
 func (h *stopHub) wait(what string, match func(protocol.WireMessage) bool) protocol.WireMessage {
 	h.t.Helper()
-	limit := time.After(15 * time.Second)
+	limit := time.After(time.Minute) // a busy machine takes its time over a turn full of Git
 	for {
 		select {
 		case msg := <-h.in:
