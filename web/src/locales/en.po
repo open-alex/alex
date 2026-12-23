@@ -1437,10 +1437,6 @@ msgstr "Sessions succeeded {0} · failed {1}"
 msgid "会话时间范围"
 msgstr "Session time range"
 
-#: src/pages/SettingsPage.tsx
-msgid "会话更新自动保存，手动编辑后请保存设置"
-msgstr "Session updates save automatically; save the settings after editing by hand"
-
 #. placeholder {0}: sampleText(totals.first)
 #: src/components/telemetry/UsageKpis.tsx
 msgid "会话首条　{0}"
@@ -1634,6 +1630,7 @@ msgid "保存并启动长连接"
 msgstr "Save and start the connection"
 
 #: src/components/TriggerDrawer.tsx
+#: src/pages/SettingsPage.tsx
 msgid "保存并启用"
 msgstr "Save and turn on"
 
@@ -3462,6 +3459,14 @@ msgstr "Saved, takes effect next turn"
 msgid "已保存，启用后才会运行"
 msgstr "Saved. It runs once you turn it on"
 
+#: src/pages/SettingsPage.tsx
+msgid "已保存，还没有用起来"
+msgstr "Saved, but not in use yet"
+
+#: src/pages/SettingsPage.tsx
+msgid "已保存，飞书私聊下轮生效，网页还没有用起来"
+msgstr "Saved. Used in Feishu direct messages from the next turn, not on the web yet"
+
 #: src/components/chat/chatUtils.ts
 #: src/components/chat/threadActivity.ts
 #: src/components/nodes/TopologyStage.tsx
@@ -4356,6 +4361,10 @@ msgstr "Scan with your phone or use the desktop button. This page moves on by it
 #: src/pages/ChannelsPage.tsx
 msgid "打开 Lark 控制台"
 msgstr "Open the Lark console"
+
+#: src/pages/SettingsPage.tsx
+msgid "打开「在本人网页共用档案」"
+msgstr "Turn on “Share the profile on your web page”"
 
 #: src/pages/ChatPage.tsx
 msgid "打开代码改动标签"
@@ -6164,6 +6173,7 @@ msgid "正在使用"
 msgstr "In use"
 
 #: src/pages/FeishuAccess.tsx
+#: src/pages/SettingsPage.tsx
 msgid "正在保存…"
 msgstr "Saving…"
 

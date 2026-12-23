@@ -1437,10 +1437,6 @@ msgstr "会话成功 {0} · 失败 {1}"
 msgid "会话时间范围"
 msgstr "会话时间范围"
 
-#: src/pages/SettingsPage.tsx
-msgid "会话更新自动保存，手动编辑后请保存设置"
-msgstr "会话更新自动保存，手动编辑后请保存设置"
-
 #. placeholder {0}: sampleText(totals.first)
 #: src/components/telemetry/UsageKpis.tsx
 msgid "会话首条　{0}"
@@ -1634,6 +1630,7 @@ msgid "保存并启动长连接"
 msgstr "保存并启动长连接"
 
 #: src/components/TriggerDrawer.tsx
+#: src/pages/SettingsPage.tsx
 msgid "保存并启用"
 msgstr "保存并启用"
 
@@ -3462,6 +3459,14 @@ msgstr "已保存，下轮生效"
 msgid "已保存，启用后才会运行"
 msgstr "已保存，启用后才会运行"
 
+#: src/pages/SettingsPage.tsx
+msgid "已保存，还没有用起来"
+msgstr "已保存，还没有用起来"
+
+#: src/pages/SettingsPage.tsx
+msgid "已保存，飞书私聊下轮生效，网页还没有用起来"
+msgstr "已保存，飞书私聊下轮生效，网页还没有用起来"
+
 #: src/components/chat/chatUtils.ts
 #: src/components/chat/threadActivity.ts
 #: src/components/nodes/TopologyStage.tsx
@@ -4356,6 +4361,10 @@ msgstr "手机扫码或点桌面直达按钮都可以，确认后本页自动进
 #: src/pages/ChannelsPage.tsx
 msgid "打开 Lark 控制台"
 msgstr "打开 Lark 控制台"
+
+#: src/pages/SettingsPage.tsx
+msgid "打开「在本人网页共用档案」"
+msgstr "打开「在本人网页共用档案」"
 
 #: src/pages/ChatPage.tsx
 msgid "打开代码改动标签"
@@ -6164,6 +6173,7 @@ msgid "正在使用"
 msgstr "正在使用"
 
 #: src/pages/FeishuAccess.tsx
+#: src/pages/SettingsPage.tsx
 msgid "正在保存…"
 msgstr "正在保存…"
 

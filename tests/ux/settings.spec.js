@@ -206,3 +206,53 @@ test("从聊天询问身份，助手知道为什么没有档案，启用本人�
   expect(session.PrefixHash).toBeTruthy();
   expect(messages[0].Content).toBe("我是谁？[FAKE:NOTE]");
 });
+
+test.describe("从域名进来", () => {
+  test.use({ entry: "domain" });
+  const heard = async (page, words) => {
+    await page.goto("/c");
+    await page.locator("main textarea").fill("我是谁？[FAKE:NOTE]");
+    await button(page, "发送消息").click();
+    await expect(page.getByText(words)).toBeVisible();
+  };
+
+  test("没开共用时保存档案，说明还没有用起来，点一下就用上，刷新后仍开着", async ({ page }) => {
+    await page.goto("/settings");
+    await page.getByLabel("我的称呼").fill("小舟");
+    await button(page, "保存设置").click();
+    const status = page.getByRole("status");
+    await expect(status).toContainText("还没有用起来");
+    await expect(status).not.toContainText("下轮生效");
+    await capture(page, "saved-not-in-use");
+    await heard(page, /^带来的记录：[^]*没有共用档案，可以在「设置 → 使用范围」打开/);
+    await page.goto("/settings");
+    await page.getByLabel("沟通偏好", { exact: true }).fill("先说结论");
+    await button(page, "保存设置").click();
+    await button(page, "打开「在本人网页共用档案」").click();
+    await expect(status).toContainText("已保存，下轮生效");
+    await expect(button(page, "打开「在本人网页共用档案」")).toHaveCount(0);
+    await heard(page, /^带来的记录：[^]*我的称呼是小舟/);
+    await page.goto("/settings?section=scope");
+    await expect(share(page)).toBeChecked();
+    await page.reload();
+    await expect(share(page)).toBeChecked();
+  });
+
+  test("第一次填称呼，保存条上可以直接保存并启用", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/settings");
+    await page.getByLabel("我的称呼").fill("小舟");
+    await capture(page, "first-save");
+    await button(page, "保存并启用").click();
+    await expect(page.getByRole("status")).toContainText("已保存，下轮生效");
+    await heard(page, /^带来的记录：[^]*我的称呼是小舟/);
+    await page.goto("/settings?section=scope");
+    await page.getByText("在本人网页共用档案", { exact: true }).click();
+    await button(page, "保存设置").click();
+    await expect(page.getByRole("status")).toContainText("还没有用起来");
+    // 开关已经动过，之后只问一次就够了。
+    await page.goto("/settings");
+    await page.getByLabel("我的称呼").fill("大舟");
+    await expect(button(page, "保存并启用")).toHaveCount(0);
+  });
+});

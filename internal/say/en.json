@@ -1017,7 +1017,7 @@
   "缺少独立验收测试": "There is no independent acceptance test",
   "网址": "Address",
   "网络检索": "Web search",
-  "网页现在没有共用档案，要在对话里生效，请在同一页打开「在本人网页共用档案」。": " The profile is not shared with the web page right now. To use it in chats, turn on “Share the profile on your web page” on the same page.",
+  "网页现在没有共用档案，要在对话里生效，请在[使用范围](/settings?section=scope)打开「在本人网页共用档案」。": " The profile is not shared with the web page right now. To use it in chats, turn on “Share the profile on your web page” under [Where it applies](/settings?section=scope).",
   "群「%s」": "the group “%s”",
   "群聊已锁定关闭过程展示，仅回复最终结论。": "In group chats the process stays hidden and only the final answer is sent.",
   "群聊里只能用只读权限": "group chats may only use read-only permission",

@@ -130,6 +130,11 @@ function PersonalForm({
       qc.setQueryData(profileKey, result);
     },
   });
+  // 开关一直没碰过，填完称呼多半就是想用起来。
+  const firstName =
+    !saved.name && !!draft.name.trim() && !draft.web_enabled;
+  const unused =
+    (save.isSuccess || save.isPending) && !dirty && !saved.web_enabled;
   function edit(changes: Partial<PersonalSettings>) {
     save.reset();
     setDraft((prev) => ({ ...(prev ?? saved), ...changes }));
@@ -241,7 +246,7 @@ function PersonalForm({
         </fieldset>
         <div
           className="save-profile"
-          hidden={!dirty && !save.isSuccess && !save.isError}
+          hidden={!dirty && save.isIdle}
         >
           {save.isError ? (
             <span className={errorClass} role="alert">
@@ -252,8 +257,12 @@ function PersonalForm({
               {dirty
                 ? t`有未保存的更改`
                 : save.isSuccess
-                  ? t`已保存，下轮生效`
-                  : t`会话更新自动保存，手动编辑后请保存设置`}
+                  ? saved.web_enabled
+                    ? t`已保存，下轮生效`
+                    : saved.feishu_bound
+                      ? t`已保存，飞书私聊下轮生效，网页还没有用起来`
+                      : t`已保存，还没有用起来`
+                  : t`正在保存…`}
             </span>
           )}
           <div className="ml-auto flex items-center gap-2">
@@ -268,13 +277,23 @@ function PersonalForm({
                 }}
               >{t`撤销更改`}</Button>
             )}
-            <Button
-              size="sm"
-              variant="primary"
-              disabled={!dirty || save.isPending}
-              loading={save.isPending}
-              onClick={() => save.mutate(draft)}
-            >{t`保存设置`}</Button>
+            {!unused && (
+              <Button
+                size="sm"
+                variant={firstName ? "secondary" : "primary"}
+                disabled={!dirty || save.isPending}
+                loading={save.isPending}
+                onClick={() => save.mutate(draft)}
+              >{t`保存设置`}</Button>
+            )}
+            {(firstName || unused) && (
+              <Button
+                size="sm"
+                variant="primary"
+                disabled={save.isPending}
+                onClick={() => save.mutate({ ...draft, web_enabled: true })}
+              >{unused ? t`打开「在本人网页共用档案」` : t`保存并启用`}</Button>
+            )}
           </div>
         </div>
       </CardContent>
