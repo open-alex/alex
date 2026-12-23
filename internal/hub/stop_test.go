@@ -274,15 +274,8 @@ func chat(t *testing.T, h *Hub, prompt string, more map[string]string) SendResul
 	return speak(t, h, "/api/v1/chat/send", body, viaLocal)
 }
 
-func oneAtATime(t *testing.T, h *Hub) {
-	t.Helper()
-	ag, _, err := h.EnsureDefaults(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = h.store.Writer().ExecContext(t.Context(), "UPDATE agents SET slot_cap=1 WHERE id=?", ag.ID); err != nil {
-		t.Fatal(err)
-	}
+func oneAtATime(_ *testing.T, h *Hub) {
+	h.slots.cap = 1
 }
 
 func TestStopTakesQueuedTurnOutOfTheQueue(t *testing.T) {
@@ -339,7 +332,7 @@ func TestStopRacingWithPromotion(t *testing.T) {
 			v := openThread(t, h, waiting.ThreadID)
 			return v.Thread.Status == "interrupted" && v.Session.Status == domain.SessionInterrupted && v.Stop == ""
 		}, "stopped either way")
-		if st := h.slots.Status(mustThread(t, h, waiting.ThreadID).AgentID, 1); st.Active+st.Queued != 0 {
+		if st := h.slots.Status(mac.id); st.Active+st.Queued != 0 {
 			t.Fatalf("slot leaked: %+v", st)
 		}
 	}

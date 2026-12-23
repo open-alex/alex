@@ -26,8 +26,9 @@ func (r *approvalRig) stop() {
 
 func (r *approvalRig) fillSlots() {
 	r.Helper()
+	r.h.slots.cap = 2
 	for _, other := range []domain.SessionID{"ses_a", "ses_b"} {
-		if ok, _ := r.h.slots.TryAcquire(r.th.AgentID, 2, QueuedTurn{SessionID: other, ThreadID: "thr_other"}); !ok {
+		if ok, _ := r.h.slots.TryAcquire(QueuedTurn{NodeID: r.sess.NodeID, SessionID: other, ThreadID: "thr_other"}); !ok {
 			r.Fatal("slot not free")
 		}
 	}
@@ -35,7 +36,7 @@ func (r *approvalRig) fillSlots() {
 
 func (r *approvalRig) freeSlot() {
 	r.Helper()
-	for _, next := range r.h.slots.Complete(r.th.AgentID, "ses_a") {
+	for _, next := range r.h.slots.Complete(r.sess.NodeID, "ses_a") {
 		r.h.dispatchPromoted(r.Context(), next)
 	}
 }

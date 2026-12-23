@@ -96,14 +96,10 @@ func NewSandbox(t *testing.T, slotCap int, liveAdapters bool) *Sandbox {
 	_ = store.WriteRecoveryKeyFile(keyPath, enc)
 	vault, _ := store.NewVault(st, key)
 
-	h := hub.New(st, vault, hub.Config{})
-	ag, _, err := h.EnsureDefaults(ctx)
-	if err != nil {
+	h := hub.New(st, vault, hub.Config{TurnsPerDevice: slotCap})
+	if _, _, err := h.EnsureDefaults(ctx); err != nil {
 		cancel()
 		t.Fatal(err)
-	}
-	if slotCap > 0 {
-		_, _ = st.Writer().ExecContext(ctx, `UPDATE agents SET slot_cap=? WHERE id=?`, slotCap, string(ag.ID))
 	}
 
 	srv := httptest.NewServer(h.Handler())

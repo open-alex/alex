@@ -2021,6 +2021,10 @@ msgstr "Dismiss notice"
 msgid "关闭风险提示"
 msgstr "Dismiss warning"
 
+#: src/pages/NodeDetailPage.tsx
+msgid "其中 1 个位置留给你刚说的话"
+msgstr "One place is kept for what you say yourself"
+
 #. placeholder {0}: pending.hubUrl
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "其他机器无法连接 <0>{0}</0>。"
@@ -2075,6 +2079,10 @@ msgstr "Latest run · {0}"
 #: src/components/models/ClassifierPanel.tsx
 msgid "最近的判断"
 msgstr "Recent decisions"
+
+#: src/pages/OverviewPage.tsx
+msgid "最近的对话"
+msgstr "Recent conversations"
 
 #: src/pages/ProjectsPage.tsx
 msgid "最近的项目对话"
@@ -2684,6 +2692,14 @@ msgstr "Merge key {0}{1}"
 #: src/pages/ProjectRepositories.tsx
 msgid "同一远端的副本归为一个仓库。主仓用于标明项目入口，不会自动开启托管或扩大执行权限。解除关联保留本地文件。"
 msgstr "Copies of the same remote are grouped as one repository. The main repository marks the project’s entry point; it does not turn on hosting or widen execution permissions. Unlinking keeps the local files."
+
+#: src/pages/NodeDetailPage.tsx
+msgid "同时最多"
+msgstr "At most"
+
+#: src/pages/NodeDetailPage.tsx
+msgid "同时最多做几件"
+msgstr "How many tasks at once"
 
 #: src/pages/ProfileSources.tsx
 msgid "同时整理 Alex 本人对话"
@@ -3990,10 +4006,6 @@ msgstr "This worktree has no file changes yet."
 #: src/components/chat/WorkdirPicker.tsx
 msgid "当前工作目录: {displayLabel}"
 msgstr "Working directory: {displayLabel}"
-
-#: src/pages/NodeDetailPage.tsx
-msgid "当前工作目录并发"
-msgstr "Concurrency in current working directory"
 
 #: src/components/chat/PermissionModePicker.tsx
 msgid "当前执行器存在降级"
@@ -6035,27 +6047,6 @@ msgstr "Search knowledge base"
 msgid "概览"
 msgstr "Overview"
 
-#: src/pages/NodesPage.tsx
-msgid "槽位"
-msgstr "Slots"
-
-#. placeholder {0}: node.ActiveSlots ?? 0
-#. placeholder {1}: node.SlotCap ?? 2
-#: src/pages/ModelsPage.tsx
-msgid "槽位 {0}/{1}"
-msgstr "Slots {0}/{1}"
-
-#. placeholder {0}: n.ActiveSlots ?? 0
-#. placeholder {1}: n.SlotCap ?? slotCap
-#. placeholder {2}: formatRelativeTime(n.LastSeenAt)
-#: src/pages/NodesPage.tsx
-msgid "槽位 {0}/{1} · {2}"
-msgstr "Slots {0}/{1} · {2}"
-
-#: src/pages/OverviewPage.tsx
-msgid "槽位 {activeSlots}/{slotCap}"
-msgstr "Slots {activeSlots}/{slotCap}"
-
 #: src/components/chat/ModelNodePopover.tsx
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/components/models/ClassifierPanel.tsx
@@ -6120,11 +6111,34 @@ msgstr "Saving…"
 #: src/components/chat/threadActivity.ts
 #: src/lib/workStatus.ts
 #: src/pages/MissionsPage.tsx
+#: src/pages/NodeDetailPage.tsx
+#: src/pages/NodesPage.tsx
 #: src/pages/OverviewPage.tsx
 #: src/pages/ProgressPage.tsx
 #: src/shell/CommandPalette.tsx
 msgid "正在做"
 msgstr "In progress"
+
+#. placeholder {0}: node.ActiveSlots ?? 0
+#. placeholder {1}: node.SlotCap ?? 2
+#: src/pages/ModelsPage.tsx
+msgid "正在做 {0}/{1}"
+msgstr "In progress {0}/{1}"
+
+#. placeholder {0}: n.ActiveSlots ?? 0
+#. placeholder {1}: n.SlotCap ?? slotCap
+#. placeholder {2}: formatRelativeTime(n.LastSeenAt)
+#: src/pages/NodesPage.tsx
+msgid "正在做 {0}/{1} · {2}"
+msgstr "In progress {0}/{1} · {2}"
+
+#: src/pages/OverviewPage.tsx
+msgid "正在做 {activeSlots}/{slotCap}"
+msgstr "In progress {activeSlots}/{slotCap}"
+
+#: src/components/nodes/TopologyStage.tsx
+msgid "正在做 {slotActive}/{slotCap}"
+msgstr "In progress {slotActive}/{slotCap}"
 
 #: src/pages/ChatPage.tsx
 msgid "正在停止。"
@@ -6489,18 +6503,6 @@ msgstr "Trial failed: {0}"
 #: src/pages/FeishuAccess.tsx
 msgid "没读到群列表：{0}"
 msgstr "Could not read the group list: {0}"
-
-#: src/pages/OverviewPage.tsx
-msgid "活跃与热会话槽位"
-msgstr "Active and live session slots"
-
-#: src/pages/NodeDetailPage.tsx
-msgid "活跃槽位"
-msgstr "Active slots"
-
-#: src/components/nodes/TopologyStage.tsx
-msgid "活跃槽位 {slotActive}/{slotCap}"
-msgstr "Active slots {slotActive}/{slotCap}"
 
 #: src/pages/OverviewPage.tsx
 msgid "活跃触发器"

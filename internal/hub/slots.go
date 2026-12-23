@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -12,6 +13,7 @@ import (
 
 type QueuedTurn struct {
 	ExclusiveKey string
+	Background   bool // nobody is waiting for the answer: a mission's step, a timer
 	AgentID      domain.AgentID
 	ThreadID     domain.ThreadID
 	SessionID    domain.SessionID
@@ -27,163 +29,163 @@ type SlotStatus struct {
 	Queued          int `json:"queued"`
 }
 
-type agentSlots struct {
-	cap             int
-	active          map[domain.SessionID]domain.ThreadID
-	waitingApproval map[domain.SessionID]domain.ThreadID
+// turnsPerDevice is how many turns a device runs at once until the owner says
+// otherwise. Background work leaves the last place free, so that a question is
+// answered while it is busy.
+const turnsPerDevice, maxTurnsPerDevice = 4, 20
+
+type deviceSlots struct {
+	active          map[domain.SessionID]struct{}
+	waitingApproval map[domain.SessionID]struct{}
+	writers         map[domain.SessionID]string // the directory a turn has to itself
 	queue           []QueuedTurn
 }
 
-// SlotManager coordinates bounded per-Agent concurrency slots and ensures
-// sessions paused in `waiting_approval` release their slot so queued work isn't blocked.
+// SlotManager bounds what runs at once on each device: memory and disk run out
+// there, not in the Hub, and a device that is away holds up no other. A turn that
+// waits for an approval gives its slot back.
 type SlotManager struct {
 	mu      sync.Mutex
-	agents  map[domain.AgentID]*agentSlots
-	writers map[domain.SessionID]string
+	cap     int
+	caps    map[domain.NodeID]int // devices the owner gave another number
+	devices map[domain.NodeID]*deviceSlots
 }
 
-func NewSlotManager() *SlotManager {
-	return &SlotManager{
-		agents:  make(map[domain.AgentID]*agentSlots),
-		writers: make(map[domain.SessionID]string),
-	}
+func NewSlotManager(perDevice int) *SlotManager {
+	return &SlotManager{cap: cmp.Or(perDevice, turnsPerDevice), caps: map[domain.NodeID]int{}, devices: map[domain.NodeID]*deviceSlots{}}
 }
 
-func (m *SlotManager) ensure(agentID domain.AgentID, slotCap int) *agentSlots {
-	if slotCap <= 0 {
-		slotCap = 2
+func (m *SlotManager) on(node domain.NodeID) *deviceSlots {
+	d := m.devices[node]
+	if d == nil {
+		d = &deviceSlots{active: map[domain.SessionID]struct{}{}, waitingApproval: map[domain.SessionID]struct{}{}, writers: map[domain.SessionID]string{}}
+		m.devices[node] = d
 	}
-	as, ok := m.agents[agentID]
-	if !ok {
-		as = &agentSlots{
-			cap:             slotCap,
-			active:          make(map[domain.SessionID]domain.ThreadID),
-			waitingApproval: make(map[domain.SessionID]domain.ThreadID),
-		}
-		m.agents[agentID] = as
-	} else {
-		as.cap = slotCap
-	}
-	return as
+	return d
 }
 
-// TryAcquire attempts to reserve an active slot, or enqueues the turn if at capacity.
-func (m *SlotManager) TryAcquire(agentID domain.AgentID, slotCap int, turn QueuedTurn) (acquired bool, queuePos int) {
+func (m *SlotManager) capOf(node domain.NodeID) int { return cmp.Or(m.caps[node], m.cap) }
+
+func (m *SlotManager) hasRoom(node domain.NodeID, background bool) bool {
+	room := m.capOf(node)
+	if background {
+		room = max(1, room-1)
+	}
+	return len(m.on(node).active) < room
+}
+
+// SetCaps takes over how many turns each device runs at once. What already runs
+// goes on.
+func (m *SlotManager) SetCaps(caps map[domain.NodeID]int) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	as := m.ensure(agentID, slotCap)
-	if _, already := as.active[turn.SessionID]; already {
-		return true, 0
-	}
-	if m.canStart(as, turn) {
-		as.active[turn.SessionID] = turn.ThreadID
-		return true, 0
-	}
-	as.queue = append(as.queue, turn)
-	return false, len(as.queue)
+	m.caps = caps
 }
 
-// ReleaseForApproval moves an active session into waiting_approval (freeing its active slot)
-// and pops the next queued turn if capacity is now free.
-func (m *SlotManager) ReleaseForApproval(agentID domain.AgentID, sessionID domain.SessionID) *QueuedTurn {
+// Next returns the queued turns there is room for.
+func (m *SlotManager) Next(node domain.NodeID) []QueuedTurn {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	as, ok := m.agents[agentID]
-	if !ok {
-		return nil
-	}
-	if tid, exists := as.active[sessionID]; exists {
-		delete(as.active, sessionID)
-		as.waitingApproval[sessionID] = tid
-	}
-	return m.popNextLocked(as)
+	return m.startable(node)
 }
 
-// ResumeAfterApproval moves a session out of waiting_approval back onto an active slot (or re-queues it).
-func (m *SlotManager) ResumeAfterApproval(agentID domain.AgentID, slotCap int, turn QueuedTurn) (acquired bool, queuePos int) {
+// TryAcquire reserves a slot on the turn's device, or puts the turn in its queue.
+func (m *SlotManager) TryAcquire(turn QueuedTurn) (acquired bool, queuePos int) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	as := m.ensure(agentID, slotCap)
-	if _, already := as.active[turn.SessionID]; already {
+	d := m.on(turn.NodeID)
+	if _, already := d.active[turn.SessionID]; already {
 		return true, 0
 	}
-	for i, queued := range as.queue {
+	if m.canStart(turn) {
+		d.active[turn.SessionID] = struct{}{}
+		return true, 0
+	}
+	d.queue = append(d.queue, turn)
+	return false, len(d.queue)
+}
+
+// ReleaseForApproval frees the slot of a turn that waits for an approval, and
+// returns what can start instead.
+func (m *SlotManager) ReleaseForApproval(node domain.NodeID, sid domain.SessionID) []QueuedTurn {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	d := m.on(node)
+	if _, runs := d.active[sid]; runs {
+		delete(d.active, sid)
+		d.waitingApproval[sid] = struct{}{}
+	}
+	return m.startable(node)
+}
+
+// ResumeAfterApproval puts an answered turn back on a slot, or into the queue.
+func (m *SlotManager) ResumeAfterApproval(turn QueuedTurn) (acquired bool, queuePos int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	d := m.on(turn.NodeID)
+	if _, already := d.active[turn.SessionID]; already {
+		return true, 0
+	}
+	for i, queued := range d.queue {
 		if queued.Approval != nil && queued.SessionID == turn.SessionID {
 			return false, i + 1
 		}
 	}
-	delete(as.waitingApproval, turn.SessionID)
-	if len(as.active) < as.cap {
-		as.active[turn.SessionID] = turn.ThreadID
+	delete(d.waitingApproval, turn.SessionID)
+	if m.hasRoom(turn.NodeID, turn.Background) {
+		d.active[turn.SessionID] = struct{}{}
 		return true, 0
 	}
-	as.queue = append(as.queue, turn)
-	return false, len(as.queue)
+	d.queue = append(d.queue, turn)
+	return false, len(d.queue)
 }
 
-// Complete frees the slot held by sessionID (whether active or waiting_approval) and returns
-// all newly runnable turns. The freed slot and the directory may unblock
-// independent turns on different agents.
-func (m *SlotManager) Complete(agentID domain.AgentID, sessionID domain.SessionID) []QueuedTurn {
+// Complete lets go of all a turn held and returns the turns that can start now.
+func (m *SlotManager) Complete(node domain.NodeID, sid domain.SessionID) []QueuedTurn {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	as, ok := m.agents[agentID]
-	if !ok {
-		return nil
-	}
-	delete(as.active, sessionID)
-	delete(as.waitingApproval, sessionID)
-	as.queue = slices.DeleteFunc(as.queue, func(turn QueuedTurn) bool { return turn.SessionID == sessionID })
-	released := m.writers[sessionID]
-	delete(m.writers, sessionID)
-	var ready []QueuedTurn
-	if next := m.popNextLocked(as); next != nil {
-		ready = append(ready, *next)
-		if next.ExclusiveKey == released {
-			return ready
-		}
-	}
-	if released != "" {
-		for _, other := range m.agents {
-			if other == as {
-				continue
-			}
-			if next := m.popNextLocked(other); next != nil {
-				ready = append(ready, *next)
-				if next.ExclusiveKey == released {
-					break
-				}
-			}
-		}
-	}
-	return ready
+	d := m.on(node)
+	delete(d.active, sid)
+	delete(d.waitingApproval, sid)
+	delete(d.writers, sid)
+	d.queue = slices.DeleteFunc(d.queue, func(turn QueuedTurn) bool { return turn.SessionID == sid })
+	return m.startable(node)
 }
 
-func (m *SlotManager) Status(agentID domain.AgentID, slotCap int) SlotStatus {
+// spare tells whether one more turn would start there right away.
+func (m *SlotManager) spare(node domain.NodeID) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	as := m.ensure(agentID, slotCap)
-	return SlotStatus{
-		SlotCap:         as.cap,
-		Active:          len(as.active),
-		WaitingApproval: len(as.waitingApproval),
-		Queued:          len(as.queue),
+	return len(m.on(node).queue) == 0 && m.hasRoom(node, true)
+}
+
+func (m *SlotManager) Status(node domain.NodeID) SlotStatus {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	d := m.on(node)
+	return SlotStatus{SlotCap: m.capOf(node), Active: len(d.active), WaitingApproval: len(d.waitingApproval), Queued: len(d.queue)}
+}
+
+// place is where a turn stands in its device's queue, from 1, or 0 if it is not
+// in it. held tells that it waits for a directory and not for a slot.
+func (m *SlotManager) place(node domain.NodeID, sid domain.SessionID) (n int, held bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	i := slices.IndexFunc(m.on(node).queue, func(turn QueuedTurn) bool { return turn.SessionID == sid })
+	if i < 0 {
+		return 0, false
 	}
+	return i + 1, m.hasRoom(node, m.on(node).queue[i].Background)
 }
 
 // behind counts the tasks that cannot start because sid still owns their directory.
-func (m *SlotManager) behind(sid domain.SessionID) (n int) {
+func (m *SlotManager) behind(node domain.NodeID, sid domain.SessionID) (n int) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	key := m.writers[sid]
-	if key == "" {
-		return 0
-	}
-	for _, as := range m.agents {
-		for _, turn := range as.queue {
-			if turn.ExclusiveKey == key && turn.SessionID != sid {
-				n++
-			}
+	d := m.on(node)
+	for _, turn := range d.queue {
+		if key := d.writers[sid]; key != "" && turn.ExclusiveKey == key && turn.SessionID != sid {
+			n++
 		}
 	}
 	return n
@@ -191,31 +193,33 @@ func (m *SlotManager) behind(sid domain.SessionID) (n int) {
 
 // Reserve a directory and an execution slot together. Approval frees only
 // the slot; another writer must not modify the directory while approval waits.
-func (m *SlotManager) canStart(as *agentSlots, turn QueuedTurn) bool {
-	if len(as.active) >= as.cap {
+func (m *SlotManager) canStart(turn QueuedTurn) bool {
+	if !m.hasRoom(turn.NodeID, turn.Background) {
 		return false
 	}
 	if turn.ExclusiveKey != "" {
-		for id, key := range m.writers {
+		d := m.on(turn.NodeID)
+		for id, key := range d.writers {
 			if key == turn.ExclusiveKey && id != turn.SessionID {
 				return false
 			}
 		}
-		m.writers[turn.SessionID] = turn.ExclusiveKey
+		d.writers[turn.SessionID] = turn.ExclusiveKey
 	}
 	return true
 }
 
-func (m *SlotManager) popNextLocked(as *agentSlots) *QueuedTurn {
-	for i, next := range as.queue {
-		if !m.canStart(as, next) {
-			continue
+func (m *SlotManager) startable(node domain.NodeID) (ready []QueuedTurn) {
+	d := m.on(node)
+	d.queue = slices.DeleteFunc(d.queue, func(turn QueuedTurn) bool {
+		if !m.canStart(turn) {
+			return false
 		}
-		as.queue = append(as.queue[:i], as.queue[i+1:]...)
-		as.active[next.SessionID] = next.ThreadID
-		return &next
-	}
-	return nil
+		d.active[turn.SessionID] = struct{}{}
+		ready = append(ready, turn)
+		return true
+	})
+	return ready
 }
 
 // FreezePrefix computes the immutable prompt prefix and hashes for a session.
@@ -263,28 +267,28 @@ func BuildDeltaBlock(alerts []string, status SlotStatus, ledger domain.WorkingSt
 
 // restore accounts for an existing process. Capacity constrains new turns,
 // not work already accepted before the Hub restart.
-func (m *SlotManager) restore(agentID domain.AgentID, cap int, sid domain.SessionID, tid domain.ThreadID, key string, waiting bool) {
+func (m *SlotManager) restore(node domain.NodeID, sid domain.SessionID, key string, waiting bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	as := m.ensure(agentID, cap)
+	d := m.on(node)
 	if waiting {
-		as.waitingApproval[sid] = tid
+		d.waitingApproval[sid] = struct{}{}
 	} else {
-		as.active[sid] = tid
+		d.active[sid] = struct{}{}
 	}
 	if key != "" {
-		m.writers[sid] = key
+		d.writers[sid] = key
 	}
 }
 
 // Reviews yield to user work rather than entering the chat dispatch queue.
-func (m *SlotManager) reserveReview(agent domain.AgentID, cap int, sid domain.SessionID) bool {
+func (m *SlotManager) reserveReview(node domain.NodeID, sid domain.SessionID) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	a := m.ensure(agent, cap)
-	if len(a.queue) > 0 || len(a.active) >= a.cap {
+	d := m.on(node)
+	if len(d.queue) > 0 || !m.hasRoom(node, true) {
 		return false
 	}
-	a.active[sid] = ""
+	d.active[sid] = struct{}{}
 	return true
 }

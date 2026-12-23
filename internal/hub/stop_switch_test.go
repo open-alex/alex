@@ -112,7 +112,7 @@ func TestStopRacingTheNextExecutor(t *testing.T) {
 		if n := strings.Count(v.said(), "已停止"); n != 1 {
 			t.Fatalf("told %d times\n%s", n, v.said())
 		}
-		if st := h.slots.Status(v.Thread.AgentID, 1); st.Active+st.Queued != 0 {
+		if st := h.slots.Status(v.Session.NodeID); st.Active+st.Queued != 0 {
 			t.Fatalf("slot leaked: %+v", st)
 		}
 	}

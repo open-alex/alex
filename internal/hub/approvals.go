@@ -101,15 +101,11 @@ func deliverDecision(ctx context.Context, h *Hub, a domain.Approval) bool {
 	if err != nil {
 		return false
 	}
-	ag, err := h.store.GetAgent(ctx, th.AgentID)
-	if err != nil {
-		return false
-	}
-	turn := QueuedTurn{AgentID: ag.ID, ThreadID: th.ID, SessionID: sess.ID, NodeID: sess.NodeID, Approval: &a}
+	turn := QueuedTurn{AgentID: th.AgentID, ThreadID: th.ID, SessionID: sess.ID, NodeID: sess.NodeID, Approval: &a}
 	if sess.Status == domain.SessionWaitingApproval && h.nodes.IsOnline(sess.NodeID) {
 		// Publish the queued state before making the turn eligible for promotion.
 		_ = h.store.UpdateThreadState(ctx, sess.ID, domain.SlotQueued, "queued")
-		if acquired, _ := h.slots.ResumeAfterApproval(ag.ID, ag.SlotCap, turn); !acquired {
+		if acquired, _ := h.slots.ResumeAfterApproval(turn); !acquired {
 			return true
 		}
 	}
@@ -193,8 +189,8 @@ func answerHeard(ctx context.Context, h *Hub, conn *nodeConn, id domain.Approval
 func parkDecision(ctx context.Context, h *Hub, turn QueuedTurn) {
 	_ = h.store.UpdateSessionStatus(ctx, turn.SessionID, domain.SessionWaitingApproval, "", "", "")
 	_ = h.store.UpdateThreadState(ctx, turn.SessionID, domain.SlotWaitingApproval, "queued")
-	if next := h.slots.ReleaseForApproval(turn.AgentID, turn.SessionID); next != nil {
-		h.dispatchPromoted(ctx, *next)
+	for _, next := range h.slots.ReleaseForApproval(turn.NodeID, turn.SessionID) {
+		h.dispatchPromoted(ctx, next)
 	}
 }
 
@@ -377,7 +373,7 @@ func approvalViews(h *Hub, list []domain.Approval, tid domain.ThreadID) (out []a
 		v := approvalView{Approval: a}
 		if a.Status == domain.ApprovalPending {
 			shown := presentApproval(a, "", "")
-			v.Behind, v.Shown = h.slots.behind(a.SessionID), &shown
+			v.Behind, v.Shown = h.slots.behind(a.NodeID, a.SessionID), &shown
 		}
 		out = append(out, v)
 	}

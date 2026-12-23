@@ -1019,7 +1019,7 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ node_name, node_id, ttl_seconds }),
     }),
-  updateNode: (id: string, body: { name?: string; labels?: Record<string, string> }) =>
+  updateNode: (id: string, body: { name?: string; labels?: Record<string, string>; turns?: number }) =>
     reqJSON<NodeInfo>(`/api/v1/nodes/${encodeURIComponent(id)}`, {
       method: "PATCH",
       body: JSON.stringify(body),

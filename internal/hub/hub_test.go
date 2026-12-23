@@ -55,30 +55,6 @@ func newTestHub(t *testing.T) *Hub {
 	return New(st, vault, Config{})
 }
 
-func TestSlotManagerWaitingApprovalReleasesSlot(t *testing.T) {
-	sm := NewSlotManager()
-	ag := domain.AgentID("agt_1")
-
-	ok, pos := sm.TryAcquire(ag, 1, QueuedTurn{AgentID: ag, ThreadID: "thr_1", SessionID: "ses_1"})
-	if !ok || pos != 0 {
-		t.Fatalf("expected ses_1 to acquire slot immediately")
-	}
-	ok, pos = sm.TryAcquire(ag, 1, QueuedTurn{AgentID: ag, ThreadID: "thr_2", SessionID: "ses_2"})
-	if ok || pos != 1 {
-		t.Fatalf("expected ses_2 queued at pos 1, got ok=%v pos=%d", ok, pos)
-	}
-
-	// Entering waiting_approval MUST release the active slot and promote ses_2!
-	promoted := sm.ReleaseForApproval(ag, "ses_1")
-	if promoted == nil || promoted.SessionID != "ses_2" {
-		t.Fatalf("expected ses_2 promoted when ses_1 waits approval, got %+v", promoted)
-	}
-	st := sm.Status(ag, 1)
-	if st.Active != 1 || st.WaitingApproval != 1 || st.Queued != 0 {
-		t.Fatalf("unexpected slot status: %+v", st)
-	}
-}
-
 func TestSecurityMiddlewareRejectsMCPAndBadHostOrigin(t *testing.T) {
 	h := newTestHub(t)
 	handler := h.Handler()
@@ -330,27 +306,6 @@ func TestMCPMissingChatCannotDefaultToOwner(t *testing.T) {
 	resp := h.gateway.Handle(ctx, protocol.MCPProxyRequest{NodeID: session.NodeID, SessionID: session.ID, ToolName: "alex_ping", Arguments: json.RawMessage("{}")})
 	if resp.Allowed || resp.NeedsAsk || resp.Reason != "session chat unavailable" {
 		t.Fatalf("missing chat: %+v", resp)
-	}
-}
-
-func TestCompletionWakesIndependentAgentAndDirectory(t *testing.T) {
-	m := NewSlotManager()
-	for i, turn := range []QueuedTurn{
-		{AgentID: "one", SessionID: "active", ExclusiveKey: "shared"},
-		{AgentID: "one", SessionID: "next", ExclusiveKey: "other"},
-		{AgentID: "two", SessionID: "waiting", ExclusiveKey: "shared"},
-	} {
-		if acquired, _ := m.TryAcquire(turn.AgentID, 1, turn); acquired != (i == 0) {
-			t.Fatal("unexpected initial reservation")
-		}
-	}
-	if got := m.Complete("one", "active"); len(got) != 2 {
-		t.Fatalf("promoted %d, want 2", len(got))
-	}
-	for _, agent := range []domain.AgentID{"one", "two"} {
-		if s := m.Status(agent, 1); s.Active != 1 || s.Queued != 0 {
-			t.Fatalf("agent %s left idle with runnable work: %+v", agent, s)
-		}
 	}
 }
 

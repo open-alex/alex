@@ -170,7 +170,7 @@ export function OverviewPage() {
       <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[var(--hairline)] px-5 max-md:px-4">
         <div className="flex min-w-0 items-center gap-2">
           <span className="text-[13.5px] font-semibold">{t`总台`}</span>
-          <Badge size="sm" tone="info" dot={activeSlots > 0} live={activeSlots > 0}>{t`槽位 ${activeSlots}/${slotCap}`}
+          <Badge size="sm" tone="info" dot={activeSlots > 0} live={activeSlots > 0}>{t`正在做 ${activeSlots}/${slotCap}`}
           </Badge>
           <Badge size="sm" className="hidden xl:inline-flex">{t`有缓存读取的记录 ${st?.telemetry.event_count ? reusePct+"%" : "—"}`}</Badge><Badge size="sm" className="hidden sm:inline-flex">{t`分类器: ${classifier}`}</Badge>
         </div>
@@ -318,7 +318,7 @@ export function OverviewPage() {
 
               <Card>
                 <CardHeader
-                  title={t`活跃与热会话槽位`}
+                  title={t`最近的对话`}
                   description={t`来自 Web、飞书 @bot 与 Trigger 的统一时间线`}
                   action={<Link href="/c" className="text-[12px] text-[var(--working-fg)] no-underline hover:underline">{t`全部对话`}</Link>}
                 />

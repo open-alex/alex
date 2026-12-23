@@ -178,7 +178,7 @@ export function NodesPage() {
                         <tr className="border-b border-[var(--hairline)] text-left text-[11.5px] font-medium text-[var(--ink-3)]">
                           <th className="whitespace-nowrap pb-2 pr-3">{t`设备`}</th>
                           <th className="whitespace-nowrap pb-2 pr-3">{t`状态`}</th>
-                          <th className="whitespace-nowrap pb-2 pr-3">{t`槽位`}</th>
+                          <th className="whitespace-nowrap pb-2 pr-3">{t`正在做`}</th>
                           <th className="whitespace-nowrap pb-2 pr-3">{t`执行器`}</th>
                           <th className="whitespace-nowrap pb-2 pr-3">{t`标签`}</th>
                           <th className="hidden whitespace-nowrap pb-2 pr-3 lg:table-cell">{t`心跳`}</th>
@@ -314,7 +314,7 @@ export function NodesPage() {
                           <div className="flex items-center justify-between gap-2">
                             <div className="min-w-0">
                               <div className="truncate font-semibold">{n.Name}</div>
-                              <div className="font-mono text-[11px] text-[var(--ink-3)]">{t`槽位 ${n.ActiveSlots ?? 0}/${n.SlotCap ?? slotCap} · ${formatRelativeTime(n.LastSeenAt)}`}
+                              <div className="font-mono text-[11px] text-[var(--ink-3)]">{t`正在做 ${n.ActiveSlots ?? 0}/${n.SlotCap ?? slotCap} · ${formatRelativeTime(n.LastSeenAt)}`}
                               </div>
                               <NodeVersion node={n} alex={alex} />
                             </div>

@@ -198,11 +198,7 @@ func TestQueuedDecisionSurvivesDisconnect(t *testing.T) {
 	r := newApprovalRig(t)
 	d := r.connect(r.sess.ID)
 	id := r.ask("apr_slot")
-	for _, other := range []domain.SessionID{"ses_a", "ses_b"} {
-		if ok, _ := r.h.slots.TryAcquire(r.th.AgentID, 2, QueuedTurn{SessionID: other, ThreadID: "thr_other"}); !ok {
-			t.Fatal("slot not free")
-		}
-	}
+	r.fillSlots()
 	if code, body := r.click(id, true); code != http.StatusOK {
 		t.Fatalf("approve: %d %s", code, body)
 	}
@@ -210,9 +206,7 @@ func TestQueuedDecisionSurvivesDisconnect(t *testing.T) {
 		t.Fatalf("ran without a slot: %+v", got)
 	}
 	d.leave()
-	for _, next := range r.h.slots.Complete(r.th.AgentID, "ses_a") {
-		r.h.dispatchPromoted(t.Context(), next)
-	}
+	r.freeSlot()
 	if got := r.session().Status; got != domain.SessionWaitingApproval {
 		t.Fatalf("session is %s", got)
 	}
@@ -226,19 +220,13 @@ func TestBothAnswersArriveOnceASlotIsFree(t *testing.T) {
 	r := newApprovalRig(t)
 	d := r.connect(r.sess.ID)
 	one, two := r.ask("apr_one"), r.ask("apr_two")
-	for _, other := range []domain.SessionID{"ses_a", "ses_b"} {
-		if ok, _ := r.h.slots.TryAcquire(r.th.AgentID, 2, QueuedTurn{SessionID: other, ThreadID: "thr_other"}); !ok {
-			t.Fatal("slot not free")
-		}
-	}
+	r.fillSlots()
 	r.click(one, true)
 	r.click(two, false)
 	if got := d.decisions(); len(got) != 0 {
 		t.Fatalf("ran without a slot: %+v", got)
 	}
-	for _, next := range r.h.slots.Complete(r.th.AgentID, "ses_a") {
-		r.h.dispatchPromoted(t.Context(), next)
-	}
+	r.freeSlot()
 	heard := map[domain.ApprovalID]bool{}
 	for _, p := range d.decisions() {
 		if _, twice := heard[p.ApprovalID]; twice {
@@ -249,7 +237,7 @@ func TestBothAnswersArriveOnceASlotIsFree(t *testing.T) {
 	if len(heard) != 2 || !heard[one] || heard[two] {
 		t.Fatalf("device heard %v", heard)
 	}
-	if st := r.h.slots.Status(r.th.AgentID, 2); st.Queued != 0 || st.Active != 2 {
+	if st := r.h.slots.Status(r.sess.NodeID); st.Queued != 0 || st.Active != 2 {
 		t.Fatalf("slots %+v", st)
 	}
 }

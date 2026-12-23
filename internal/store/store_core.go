@@ -38,16 +38,13 @@ func (s *Store) CreateAgent(ctx context.Context, a domain.Agent) error {
 	if a.ID == "" {
 		a.ID = domain.AgentID(domain.NewID("agt"))
 	}
-	if a.SlotCap <= 0 {
-		a.SlotCap = 2
-	}
 	if a.CreatedAt.IsZero() {
 		a.CreatedAt = time.Now().UTC()
 	}
 	_, err := s.writer.ExecContext(ctx,
-		`INSERT INTO agents(id, name, system_prompt, default_persona_id, default_model, slot_cap, created_at)
-		 VALUES(?, ?, ?, ?, ?, ?, ?)`,
-		string(a.ID), a.Name, a.SystemPrompt, string(a.DefaultPersonaID), a.DefaultModel, a.SlotCap, a.CreatedAt.UTC().Format(time.RFC3339Nano),
+		`INSERT INTO agents(id, name, system_prompt, default_persona_id, default_model, created_at)
+		 VALUES(?, ?, ?, ?, ?, ?)`,
+		string(a.ID), a.Name, a.SystemPrompt, string(a.DefaultPersonaID), a.DefaultModel, a.CreatedAt.UTC().Format(time.RFC3339Nano),
 	)
 	return err
 }
@@ -56,9 +53,9 @@ func (s *Store) GetAgentByName(ctx context.Context, name string) (domain.Agent, 
 	var a domain.Agent
 	var id, defP, ts string
 	err := s.reader.QueryRowContext(ctx,
-		`SELECT id, name, system_prompt, default_persona_id, default_model, slot_cap, created_at FROM agents WHERE name=?`,
+		`SELECT id, name, system_prompt, default_persona_id, default_model, created_at FROM agents WHERE name=?`,
 		name,
-	).Scan(&id, &a.Name, &a.SystemPrompt, &defP, &a.DefaultModel, &a.SlotCap, &ts)
+	).Scan(&id, &a.Name, &a.SystemPrompt, &defP, &a.DefaultModel, &ts)
 	if err != nil {
 		return a, err
 	}
@@ -72,9 +69,9 @@ func (s *Store) GetAgent(ctx context.Context, id domain.AgentID) (domain.Agent, 
 	var a domain.Agent
 	var aid, defP, ts string
 	err := s.reader.QueryRowContext(ctx,
-		`SELECT id, name, system_prompt, default_persona_id, default_model, slot_cap, created_at FROM agents WHERE id=?`,
+		`SELECT id, name, system_prompt, default_persona_id, default_model, created_at FROM agents WHERE id=?`,
 		string(id),
-	).Scan(&aid, &a.Name, &a.SystemPrompt, &defP, &a.DefaultModel, &a.SlotCap, &ts)
+	).Scan(&aid, &a.Name, &a.SystemPrompt, &defP, &a.DefaultModel, &ts)
 	if err != nil {
 		return a, err
 	}
@@ -348,23 +345,18 @@ func (s *Store) GetNode(ctx context.Context, nodeID domain.NodeID) (domain.Node,
 }
 
 func (s *Store) ListNodes(ctx context.Context) ([]domain.Node, error) {
-	rows, err := s.reader.QueryContext(ctx, `SELECT n.id, COUNT(s.id) FROM nodes n
-  LEFT JOIN sessions s ON n.id=s.node_id AND s.status='running'
-  GROUP BY n.id ORDER BY n.name ASC`)
+	rows, err := s.reader.QueryContext(ctx, `SELECT id FROM nodes ORDER BY name ASC`)
 	if err != nil {
 		return nil, err
 	}
 	var ids []domain.NodeID
-	loads := make(map[domain.NodeID]int)
 	for rows.Next() {
 		var id string
-		var active int
-		if err := rows.Scan(&id, &active); err != nil {
+		if err := rows.Scan(&id); err != nil {
 			_ = rows.Close()
 			return nil, err
 		}
 		ids = append(ids, domain.NodeID(id))
-		loads[domain.NodeID(id)] = active
 	}
 	_ = rows.Close()
 	if err := rows.Err(); err != nil {
@@ -376,7 +368,6 @@ func (s *Store) ListNodes(ctx context.Context) ([]domain.Node, error) {
 		if err != nil {
 			return nil, err
 		}
-		n.ActiveSlots = loads[id]
 		out = append(out, n)
 	}
 	return out, nil

@@ -114,7 +114,7 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 	if savedPrompt.extensionOwner {
 		_ = h.hooks(ctx, "Stop", toolFinal)
 	}
-	for _, next := range h.slots.Complete(th.AgentID, sess.ID) {
+	for _, next := range h.slots.Complete(sess.NodeID, sess.ID) {
 		h.dispatchPromoted(ctx, next)
 	}
 	// G27: automatic cross-candidate handoff when a tiered session hits rate limit / quota exhaustion.
@@ -239,7 +239,7 @@ func (h *Hub) DetachSession(ctx context.Context, sessionID domain.SessionID, rea
 	}
 	_ = h.store.UpdateThreadState(ctx, sess.ID, domain.SlotReleased, "detached_external")
 	h.releaseWorkdir(sess.ID)
-	for _, next := range h.slots.Complete(th.AgentID, sess.ID) {
+	for _, next := range h.slots.Complete(sess.NodeID, sess.ID) {
 		h.dispatchPromoted(ctx, next)
 	}
 	msg := say.T("会话 %s 已进入 detached_external 接管态（Hub 停止继续写入）。", sess.ID)
@@ -298,7 +298,7 @@ func closeUnsent(ctx context.Context, h *Hub, turn QueuedTurn, cause error) {
 	if ref.ItemID != "" && st == domain.SessionFailed {
 		_ = h.store.MarkMissionUnknown(ctx, ref.MissionID, ref.ItemID)
 	}
-	for _, next := range h.slots.Complete(turn.AgentID, turn.SessionID) {
+	for _, next := range h.slots.Complete(turn.NodeID, turn.SessionID) {
 		h.dispatchPromoted(ctx, next)
 	}
 }

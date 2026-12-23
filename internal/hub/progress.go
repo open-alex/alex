@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -250,6 +251,13 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 			p.Owner = append(p.Owner, r)
 		}
 	}
+	for i, r := range p.Doing {
+		if t := tm[r.Thread]; t.Status == "queued" || t.Status == "running" || t.Status == "starting" {
+			if state, text := whereAt(ctx, h, t); state != "running" {
+				p.Doing[i].Phase, p.Doing[i].Detail = state, text
+			}
+		}
+	}
 	for _, t := range threads {
 		if t.MissionID != "" || waiting[t.ID] {
 			continue
@@ -257,7 +265,7 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 		r := ProgressItem{Thread: t.ID, Title: cleanThreadTitle(t.Title), Phase: t.Status, Unassigned: true, Since: t.UpdatedAt}
 		switch t.Status {
 		case "queued", "running", "starting":
-			r.Detail = say.T("未关联事项 · 正在执行")
+			r.Phase, r.Detail = whereAt(ctx, h, t)
 			p.Doing = append(p.Doing, r)
 		case "outcome_unknown":
 			r.Detail = say.T("会话已中断，执行结果未确认。不会自动重发。")
@@ -272,6 +280,16 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 			}
 		}
 	}
+	// What is being done comes before what waits for its turn or its device.
+	slices.SortStableFunc(p.Doing, func(a, b ProgressItem) int {
+		held := func(i ProgressItem) int {
+			if i.Phase == "queued" || i.Phase == "offline" {
+				return 1
+			}
+			return 0
+		}
+		return held(a) - held(b)
+	})
 	return p, nil
 }
 

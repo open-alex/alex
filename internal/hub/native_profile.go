@@ -551,17 +551,13 @@ func (h *Hub) judgeNative(ctx context.Context, id string, r nativeReviewer, req 
 	if paused, _ := h.IsBudgetPaused(ctx); paused || ctx.Err() != nil {
 		return out
 	}
-	ag, e := h.store.GetAgentByName(ctx, h.cfg.DefaultAgent)
-	if e != nil {
-		return out
-	}
 	sid := domain.SessionID(domain.NewID("review"))
-	if !h.slots.reserveReview(ag.ID, ag.SlotCap, sid) {
+	if !h.slots.reserveReview(r.Node, sid) {
 		out.Result.Problem = say.T("执行槽位已满")
 		return out
 	}
 	defer func() {
-		for _, turn := range h.slots.Complete(ag.ID, sid) {
+		for _, turn := range h.slots.Complete(r.Node, sid) {
 			h.dispatchPromoted(context.WithoutCancel(ctx), turn)
 		}
 	}()

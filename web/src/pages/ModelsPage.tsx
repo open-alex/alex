@@ -230,7 +230,7 @@ export function ModelsPage() {
                                     <div className="min-w-0">
                                       <div className="truncate font-medium">{node.Name}</div>
                                       <div className="text-[11px] whitespace-nowrap text-[var(--ink-3)]">
-                                        {online ? t`槽位 ${node.ActiveSlots ?? 0}/${node.SlotCap ?? 2}` : t`离线`}
+                                        {online ? t`正在做 ${node.ActiveSlots ?? 0}/${node.SlotCap ?? 2}` : t`离线`}
                                       </div>
                                     </div>
                                   </div>
@@ -311,7 +311,7 @@ export function ModelsPage() {
                                 <span className="truncate font-semibold">{node.Name}</span>
                               </div>
                               <span className="shrink-0 font-mono text-[11px] text-[var(--ink-3)]">
-                                {online ? t`槽位 ${node.ActiveSlots ?? 0}/${node.SlotCap ?? 2}` : t`离线`}
+                                {online ? t`正在做 ${node.ActiveSlots ?? 0}/${node.SlotCap ?? 2}` : t`离线`}
                               </span>
                             </div>
                             <div className="flex flex-col gap-1.5">

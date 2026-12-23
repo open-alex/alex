@@ -59,7 +59,7 @@ func newApprovalRig(t *testing.T) *approvalRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.h.slots.restore(ag.ID, 2, r.sess.ID, r.th.ID, "", false)
+	r.h.slots.restore(r.sess.NodeID, r.sess.ID, "", false)
 	in, err := r.h.store.AppendMessage(ctx, domain.Message{ChatID: chat.ID, ThreadID: r.th.ID, SenderType: "user", SenderID: "web", Content: "推送发布分支"})
 	if err != nil {
 		t.Fatal(err)
@@ -362,10 +362,11 @@ func TestFinishedTurnKeepsItsRequest(t *testing.T) {
 
 func TestApprovalSaysWhatItHoldsUp(t *testing.T) {
 	r := newApprovalRig(t)
-	r.h.slots.restore(r.th.AgentID, 2, r.sess.ID, r.th.ID, "nod_laptop:/repo", false)
+	r.h.slots.restore(r.sess.NodeID, r.sess.ID, "nod_laptop:/repo", false)
 	r.ask("apr_blocking")
 	for i, key := range []string{"nod_laptop:/repo", "nod_laptop:/repo", "nod_laptop:/other"} {
-		r.h.slots.TryAcquire(r.th.AgentID, 1, QueuedTurn{SessionID: domain.SessionID(rune('a' + i)), ThreadID: "thr_x", ExclusiveKey: key})
+		r.h.slots.cap = 1
+		r.h.slots.TryAcquire(QueuedTurn{NodeID: r.sess.NodeID, SessionID: domain.SessionID(rune('a' + i)), ThreadID: "thr_x", ExclusiveKey: key})
 	}
 	for _, path := range []string{"/api/v1/approvals?status=pending", "/api/v1/threads/" + string(r.th.ID)} {
 		req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1"+path, nil)

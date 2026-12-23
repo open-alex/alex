@@ -13,7 +13,7 @@
 
 ### 1.1 身份、节点、目录与会话
 
-- `agents(id TEXT PRIMARY KEY, name TEXT, system_prompt TEXT, default_persona_id TEXT, default_model TEXT, slot_cap INTEGER, created_at TEXT)`
+- `agents(id TEXT PRIMARY KEY, name TEXT, system_prompt TEXT, default_persona_id TEXT, default_model TEXT, created_at TEXT)`（旧库里还有一列 `slot_cap`，不再使用）
 - `personas(id TEXT PRIMARY KEY, agent_id TEXT, name TEXT, style_prompt TEXT, tool_allow_json TEXT, response_budget_tokens INTEGER, created_at TEXT)`
 - `owner_bindings(id TEXT PRIMARY KEY, owner_id TEXT, channel TEXT, account_ref TEXT, is_verified INTEGER, created_at TEXT)`
 - `nodes(id TEXT PRIMARY KEY, name TEXT UNIQUE, labels_json TEXT, auth_token_hash TEXT, status TEXT, last_seen_at TEXT, last_hub_event_seq INTEGER, created_at TEXT)`
@@ -64,4 +64,5 @@
 3. **Working-State Ledger 与有界任务报告规范**：
    - **Ledger 预算**：每个 Thread/Mission 维护紧凑 JSON `WorkingStateLedger`（目标、已完成里程碑、阻塞/待审批项、下一动作、关键文件引用），序列化注入大小强制裁剪至 **`<= 500` tokens**（约 `<= 1800` 字节）。
    - **Task Report 预算**：子任务原始日志落盘至引用路径（`transcript_ref`），入库与注入主对话的 `report_summary` 严格截断至 **`<= 4000` tokens**（超出时保留头 `~800` tokens + 尾 `~800` tokens + `transcript_ref`）。
-   - **Waiting Approval 槽位释放**：当运行中 `Session` 进入 `waiting_approval` 时，立即释放所属 `Agent` 的活动并发槽位，让其他就绪队列任务先行推进；审批结果回传后重新排队恢复执行。
+   - **Waiting Approval 槽位释放**：当运行中 `Session` 进入 `waiting_approval` 时，立即让出所在设备的位置，让其他排队的任务先行推进；审批结果回传后重新排队恢复执行。
+   - **位置按设备算**：每台设备默认同时做 4 件，存在 `system_state` 的 `device_turns`，设备页可以改（1 到 20）。规则见 [runtime-and-permissions.md](runtime-and-permissions.md)。

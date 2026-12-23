@@ -175,7 +175,7 @@ export function TopologyStage({
           <span className="text-[13px] font-semibold">{t`控制面与数据面拓扑`}</span>
           <Badge size="sm" tone={online > 0 ? "success" : "neutral"} dot>
             {t`${online}/${nodes.length} 设备在线`}</Badge>
-          <Badge size="sm">{t`活跃槽位 ${slotActive}/${slotCap}`}</Badge>
+          <Badge size="sm">{t`正在做 ${slotActive}/${slotCap}`}</Badge>
         </div>
         <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[11.5px] text-[var(--ink-3)]">
           {open ? t`收起` : t`展开`}

@@ -218,12 +218,7 @@ func (h *Hub) resolveTierCandidate(
 	// A tier selects a model, not a different default workstation. Give
 	// an existing session, explicit target and placement labels priority.
 	if stay.NodeID == "" && overrideNode == "" && len(reqLabels) == 0 {
-		if name := h.GetRuntimeConfig(ctx).DefaultNode; name != "" {
-			stay.NodeID = domain.NodeID(name)
-			if n, err := h.store.GetNodeByName(ctx, name); err == nil {
-				stay.NodeID = n.ID
-			}
-		}
+		stay.NodeID = defaultNode(ctx, h, stay.CWD)
 	}
 	return h.resolveTierCandidateExcluding(ctx, tierID, overrideNode, overrideHarness, reqLabels, "", "", stay)
 }
@@ -259,7 +254,7 @@ func (h *Hub) resolveTierCandidateExcluding(
 		return domain.Node{}, domain.ModelCandidate{}, false, fmt.Errorf("unknown model tier %q", tierID)
 	}
 
-	nodes, err := h.store.ListNodes(ctx)
+	nodes, err := h.nodes.byLoad(ctx)
 	if err != nil {
 		return domain.Node{}, domain.ModelCandidate{}, false, err
 	}
@@ -327,26 +322,14 @@ func canonicalEffort(raw string) string {
 	return ""
 }
 
-func (h *Hub) enrichNode(n *domain.Node, slotCap int) {
+func (h *Hub) enrichNode(n *domain.Node) {
 	if h.nodes.IsOnline(n.ID) {
 		n.Status = domain.NodeOnline
 	} else {
 		n.Status = domain.NodeOffline
 	}
-	if slotCap <= 0 {
-		slotCap = 2
-	}
-	n.SlotCap = slotCap
-	prefix := string(n.ID) + "|"
-	active := 0
-	h.mu.Lock()
-	for k, set := range h.activeWorkdirs {
-		if strings.HasPrefix(k, prefix) {
-			active += len(set)
-		}
-	}
-	h.mu.Unlock()
-	n.ActiveSlots = active
+	slots := h.slots.Status(n.ID)
+	n.ActiveSlots, n.SlotCap = slots.Active, slots.SlotCap
 	for i := range n.Harnesses {
 		switch n.Harnesses[i].Status {
 		case "needs_auth":

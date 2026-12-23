@@ -69,6 +69,7 @@ type rpcWaiter struct {
 // node selection by capability/labels, and lossless event ACK tracking.
 type NodeHub struct {
 	store        *store.Store
+	slots        *SlotManager
 	gateway      *MCPGateway
 	onEvent      EventHandler
 	onNodeChange func(ctx context.Context, nodeID domain.NodeID, online bool)
@@ -110,9 +111,10 @@ func (nh *NodeHub) notifyNodeChange(ctx context.Context, nodeID domain.NodeID, o
 	}
 }
 
-func NewNodeHub(st *store.Store, gw *MCPGateway, onEvent EventHandler) *NodeHub {
+func NewNodeHub(st *store.Store, gw *MCPGateway, slots *SlotManager, onEvent EventHandler) *NodeHub {
 	nh := &NodeHub{
 		store:      st,
+		slots:      slots,
 		gateway:    gw,
 		onEvent:    onEvent,
 		conns:      make(map[domain.NodeID]*nodeConn),
@@ -405,9 +407,19 @@ func (nh *NodeHub) handleMessage(ctx context.Context, nc *nodeConn, nodeID domai
 	}
 }
 
+// byLoad lists the devices with what each has running or waiting to run.
+func (nh *NodeHub) byLoad(ctx context.Context) ([]domain.Node, error) {
+	nodes, err := nh.store.ListNodes(ctx)
+	for i := range nodes {
+		s := nh.slots.Status(nodes[i].ID)
+		nodes[i].ActiveSlots = s.Active + s.Queued
+	}
+	return nodes, err
+}
+
 // SelectNode chooses an online node matching optional preferredNodeID, harness capability, and labels.
 func (nh *NodeHub) SelectNode(ctx context.Context, preferred domain.NodeID, harness domain.HarnessKind, reqLabels map[string]string) (domain.Node, error) {
-	nodes, err := nh.store.ListNodes(ctx)
+	nodes, err := nh.byLoad(ctx)
 	if err != nil {
 		return domain.Node{}, err
 	}

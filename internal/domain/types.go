@@ -218,7 +218,6 @@ type Agent struct {
 	SystemPrompt     string
 	DefaultPersonaID PersonaID
 	DefaultModel     string
-	SlotCap          int
 	CreatedAt        time.Time
 }
 

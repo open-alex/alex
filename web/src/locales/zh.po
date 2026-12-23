@@ -2021,6 +2021,10 @@ msgstr "关闭通知"
 msgid "关闭风险提示"
 msgstr "关闭风险提示"
 
+#: src/pages/NodeDetailPage.tsx
+msgid "其中 1 个位置留给你刚说的话"
+msgstr "其中 1 个位置留给你刚说的话"
+
 #. placeholder {0}: pending.hubUrl
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "其他机器无法连接 <0>{0}</0>。"
@@ -2075,6 +2079,10 @@ msgstr "最近执行 · {0}"
 #: src/components/models/ClassifierPanel.tsx
 msgid "最近的判断"
 msgstr "最近的判断"
+
+#: src/pages/OverviewPage.tsx
+msgid "最近的对话"
+msgstr "最近的对话"
 
 #: src/pages/ProjectsPage.tsx
 msgid "最近的项目对话"
@@ -2684,6 +2692,14 @@ msgstr "合并键 {0}{1}"
 #: src/pages/ProjectRepositories.tsx
 msgid "同一远端的副本归为一个仓库。主仓用于标明项目入口，不会自动开启托管或扩大执行权限。解除关联保留本地文件。"
 msgstr "同一远端的副本归为一个仓库。主仓用于标明项目入口，不会自动开启托管或扩大执行权限。解除关联保留本地文件。"
+
+#: src/pages/NodeDetailPage.tsx
+msgid "同时最多"
+msgstr "同时最多"
+
+#: src/pages/NodeDetailPage.tsx
+msgid "同时最多做几件"
+msgstr "同时最多做几件"
 
 #: src/pages/ProfileSources.tsx
 msgid "同时整理 Alex 本人对话"
@@ -3990,10 +4006,6 @@ msgstr "当前工作树暂无文件改动。"
 #: src/components/chat/WorkdirPicker.tsx
 msgid "当前工作目录: {displayLabel}"
 msgstr "当前工作目录: {displayLabel}"
-
-#: src/pages/NodeDetailPage.tsx
-msgid "当前工作目录并发"
-msgstr "当前工作目录并发"
 
 #: src/components/chat/PermissionModePicker.tsx
 msgid "当前执行器存在降级"
@@ -6035,27 +6047,6 @@ msgstr "检索知识库"
 msgid "概览"
 msgstr "概览"
 
-#: src/pages/NodesPage.tsx
-msgid "槽位"
-msgstr "槽位"
-
-#. placeholder {0}: node.ActiveSlots ?? 0
-#. placeholder {1}: node.SlotCap ?? 2
-#: src/pages/ModelsPage.tsx
-msgid "槽位 {0}/{1}"
-msgstr "槽位 {0}/{1}"
-
-#. placeholder {0}: n.ActiveSlots ?? 0
-#. placeholder {1}: n.SlotCap ?? slotCap
-#. placeholder {2}: formatRelativeTime(n.LastSeenAt)
-#: src/pages/NodesPage.tsx
-msgid "槽位 {0}/{1} · {2}"
-msgstr "槽位 {0}/{1} · {2}"
-
-#: src/pages/OverviewPage.tsx
-msgid "槽位 {activeSlots}/{slotCap}"
-msgstr "槽位 {activeSlots}/{slotCap}"
-
 #: src/components/chat/ModelNodePopover.tsx
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/components/models/ClassifierPanel.tsx
@@ -6120,11 +6111,34 @@ msgstr "正在保存…"
 #: src/components/chat/threadActivity.ts
 #: src/lib/workStatus.ts
 #: src/pages/MissionsPage.tsx
+#: src/pages/NodeDetailPage.tsx
+#: src/pages/NodesPage.tsx
 #: src/pages/OverviewPage.tsx
 #: src/pages/ProgressPage.tsx
 #: src/shell/CommandPalette.tsx
 msgid "正在做"
 msgstr "正在做"
+
+#. placeholder {0}: node.ActiveSlots ?? 0
+#. placeholder {1}: node.SlotCap ?? 2
+#: src/pages/ModelsPage.tsx
+msgid "正在做 {0}/{1}"
+msgstr "正在做 {0}/{1}"
+
+#. placeholder {0}: n.ActiveSlots ?? 0
+#. placeholder {1}: n.SlotCap ?? slotCap
+#. placeholder {2}: formatRelativeTime(n.LastSeenAt)
+#: src/pages/NodesPage.tsx
+msgid "正在做 {0}/{1} · {2}"
+msgstr "正在做 {0}/{1} · {2}"
+
+#: src/pages/OverviewPage.tsx
+msgid "正在做 {activeSlots}/{slotCap}"
+msgstr "正在做 {activeSlots}/{slotCap}"
+
+#: src/components/nodes/TopologyStage.tsx
+msgid "正在做 {slotActive}/{slotCap}"
+msgstr "正在做 {slotActive}/{slotCap}"
 
 #: src/pages/ChatPage.tsx
 msgid "正在停止。"
@@ -6489,18 +6503,6 @@ msgstr "没试成：{0}"
 #: src/pages/FeishuAccess.tsx
 msgid "没读到群列表：{0}"
 msgstr "没读到群列表：{0}"
-
-#: src/pages/OverviewPage.tsx
-msgid "活跃与热会话槽位"
-msgstr "活跃与热会话槽位"
-
-#: src/pages/NodeDetailPage.tsx
-msgid "活跃槽位"
-msgstr "活跃槽位"
-
-#: src/components/nodes/TopologyStage.tsx
-msgid "活跃槽位 {slotActive}/{slotCap}"
-msgstr "活跃槽位 {slotActive}/{slotCap}"
 
 #: src/pages/OverviewPage.tsx
 msgid "活跃触发器"

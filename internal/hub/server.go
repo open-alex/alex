@@ -44,6 +44,7 @@ type Config struct {
 	HomeDir                    string
 	ReleasesDir                string
 	DisableSelfBinaryBootstrap bool
+	TurnsPerDevice             int // at once, unless the owner gave a device another number; 0 is the usual number
 }
 
 // Hub coordinates routing, slot scheduling, sessions, approvals, mission revisions,
@@ -110,7 +111,7 @@ func New(st *store.Store, vault *store.Vault, cfg Config) *Hub {
 		startedAt:           time.Now(),
 		store:               st,
 		vault:               vault,
-		slots:               NewSlotManager(),
+		slots:               NewSlotManager(cfg.TurnsPerDevice),
 		gateway:             NewMCPGateway(st, vault),
 		circuit:             NewCircuitBreaker(),
 		bus:                 NewEventBus(),
@@ -133,7 +134,7 @@ func New(st *store.Store, vault *store.Vault, cfg Config) *Hub {
 	}
 	h.gateway.recordTool = h.recordGatewayTool
 	h.feishuLive = newFeishuLiveManager(h)
-	h.nodes = NewNodeHub(st, h.gateway, h.processNodeEvent)
+	h.nodes = NewNodeHub(st, h.gateway, h.slots, h.processNodeEvent)
 	h.nodes.SetOnNodeChange(func(ctx context.Context, nodeID domain.NodeID, online bool) {
 		if online {
 			h.circuit.ResetNode(nodeID)
@@ -250,7 +251,6 @@ func (h *Hub) EnsureDefaults(ctx context.Context) (domain.Agent, domain.Persona,
 		Name:         h.cfg.DefaultAgent,
 		SystemPrompt: "You are Alex, a persistent multi-device engineering chief of staff.",
 		DefaultModel: "default",
-		SlotCap:      2,
 	}
 	per := domain.Persona{
 		ID:          domain.PersonaID(domain.NewID("per")),
@@ -503,6 +503,10 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 			if err := h.waitForWarmNode(ctx, stay.NodeID); err != nil {
 				return SendResult{}, err
 			}
+		} else if priorSess != nil { // another model, but its directory is on that device
+			stay = domain.Session{NodeID: priorSess.NodeID, CWD: priorSess.CWD}
+		} else {
+			stay.CWD = req.CWD
 		}
 		node, cand, fallbackUsed, err = h.resolveTierCandidate(ctx, tierUsed, reqNodeName, reqHarness, req.Labels, stay)
 		if err != nil {
@@ -535,8 +539,8 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 				reqHarness = priorSess.Harness
 			}
 		} else {
-			if reqNodeName == "" && rtCfg.DefaultNode != "" && len(req.Labels) == 0 {
-				reqNodeName = rtCfg.DefaultNode
+			if reqNodeName == "" && len(req.Labels) == 0 {
+				reqNodeName = string(defaultNode(ctx, h, req.CWD))
 			}
 			if reqHarness == "" && rtCfg.DefaultHarness != "" {
 				reqHarness = domain.HarnessKind(rtCfg.DefaultHarness)
@@ -1012,6 +1016,7 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 	req.observedProject = h.observeProject(ctx, req, th, &dispatch, node.ID)
 	turn := QueuedTurn{
 		ExclusiveKey: exclusiveKey,
+		Background:   req.Channel == "mission" || req.Channel == "trigger",
 		AgentID:      ag.ID,
 		ThreadID:     th.ID,
 		SessionID:    sess.ID,
@@ -1050,7 +1055,7 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 		PrefixHash:   snap.PrefixHash,
 		Notice:       notice,
 	}
-	acquired, qPos := h.slots.TryAcquire(ag.ID, ag.SlotCap, turn)
+	acquired, qPos := h.slots.TryAcquire(turn)
 	if !acquired {
 		res.Queued, res.QueuePos = true, qPos
 		return res, nil
@@ -1408,8 +1413,8 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 		}
 		_ = h.store.UpdateSessionStatus(ctx, sess.ID, domain.SessionWaitingApproval, "", "", "")
 		_ = h.store.UpdateThreadState(ctx, sess.ID, domain.SlotWaitingApproval, "waiting_approval")
-		if next := h.slots.ReleaseForApproval(th.AgentID, sess.ID); next != nil {
-			h.dispatchPromoted(ctx, *next)
+		for _, next := range h.slots.ReleaseForApproval(sess.NodeID, sess.ID) {
+			h.dispatchPromoted(ctx, next)
 		}
 		if h.feishuLive != nil {
 			h.feishuLive.OnApprovalRequested(ctx, createdApr, th)
@@ -1507,10 +1512,13 @@ func (h *Hub) Handler() http.Handler {
 			return
 		}
 		nodes, _ := h.store.ListNodes(r.Context())
-		online := 0
+		online, slots := 0, SlotStatus{}
 		for _, n := range nodes {
+			s := h.slots.Status(n.ID)
+			slots.Active, slots.WaitingApproval, slots.Queued = slots.Active+s.Active, slots.WaitingApproval+s.WaitingApproval, slots.Queued+s.Queued
 			if h.nodes.IsOnline(n.ID) {
 				online++
+				slots.SlotCap += s.SlotCap
 			}
 		}
 		pendingAprs, _ := h.store.ListApprovals(r.Context(), "pending")
@@ -1520,7 +1528,7 @@ func (h *Hub) Handler() http.Handler {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"version":            version.Current(),
 			"agent":              ag.Name,
-			"slot_status":        h.slots.Status(ag.ID, ag.SlotCap),
+			"slot_status":        slots,
 			"nodes_online":       online,
 			"nodes_total":        len(nodes),
 			"pending_approvals":  len(pendingAprs),
@@ -1561,14 +1569,13 @@ func (h *Hub) Handler() http.Handler {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		ag, _, _ := h.EnsureDefaults(r.Context())
 		list, err := h.store.ListNodes(r.Context())
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
 		for i := range list {
-			h.enrichNode(&list[i], ag.SlotCap)
+			h.enrichNode(&list[i])
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"nodes": list})
 	})
@@ -1647,8 +1654,7 @@ func (h *Hub) Handler() http.Handler {
 		if len(parts) == 1 {
 			switch r.Method {
 			case http.MethodGet:
-				ag, _, _ := h.EnsureDefaults(r.Context())
-				h.enrichNode(&node, ag.SlotCap)
+				h.enrichNode(&node)
 				sessions, _ := h.store.ListSessionsByNode(r.Context(), node.ID, 25)
 				threadTitles := make(map[domain.ThreadID]string)
 				items := make([]nodeSessionItem, 0, len(sessions))
@@ -1671,18 +1677,24 @@ func (h *Hub) Handler() http.Handler {
 				var body struct {
 					Name   string            `json:"name"`
 					Labels map[string]string `json:"labels"`
+					Turns  *int              `json:"turns"`
 				}
 				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 					http.Error(w, "invalid json", http.StatusBadRequest)
 					return
+				}
+				if body.Turns != nil {
+					if err := setDeviceTurns(r.Context(), h, node.ID, *body.Turns); err != nil {
+						http.Error(w, err.Error(), http.StatusBadRequest)
+						return
+					}
 				}
 				if err := h.store.UpdateNodeMeta(r.Context(), node.ID, strings.TrimSpace(body.Name), body.Labels); err != nil {
 					http.Error(w, err.Error(), http.StatusBadRequest)
 					return
 				}
 				updated, _ := h.store.GetNode(r.Context(), node.ID)
-				ag, _, _ := h.EnsureDefaults(r.Context())
-				h.enrichNode(&updated, ag.SlotCap)
+				h.enrichNode(&updated)
 				h.bus.Publish("node.updated", map[string]any{"node_id": updated.ID})
 				writeJSON(w, http.StatusOK, updated)
 			case http.MethodDelete:
@@ -1718,8 +1730,7 @@ func (h *Hub) Handler() http.Handler {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return
 			}
-			ag, _, _ := h.EnsureDefaults(r.Context())
-			h.enrichNode(&updated, ag.SlotCap)
+			h.enrichNode(&updated)
 			writeJSON(w, http.StatusOK, updated)
 			return
 		}

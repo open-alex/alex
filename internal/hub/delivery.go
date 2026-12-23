@@ -119,7 +119,8 @@ func (h *Hub) rehydrateQueue(ctx context.Context, d store.Delivery, th domain.Th
 	if !h.restoreObservation(ctx, d, th, &p) {
 		return QueuedTurn{}, say.Errorf("排队期间项目范围已变化，请核对")
 	}
-	return QueuedTurn{AgentID: ag.ID, NodeID: it.NodeID, ThreadID: it.ThreadID, SessionID: it.SessionID, ExclusiveKey: d.ExclusiveKey, Dispatch: p}, nil
+	chat, _ := h.store.GetChat(ctx, th.ChatID)
+	return QueuedTurn{Background: d.Source == "mission" || chat.Channel == "trigger", AgentID: ag.ID, NodeID: it.NodeID, ThreadID: it.ThreadID, SessionID: it.SessionID, ExclusiveKey: d.ExclusiveKey, Dispatch: p}, nil
 }
 
 func (h *Hub) restoreObservation(ctx context.Context, d store.Delivery, th domain.Thread, p *protocol.DispatchCommandParams) bool {
@@ -136,6 +137,7 @@ func (h *Hub) restoreObservation(ctx context.Context, d store.Delivery, th domai
 // Called once, before listeners are opened. Reserve the old slots, but do
 // not decide that a node or a model died just because the Hub restarted.
 func (h *Hub) prepareDeliveries(ctx context.Context) (map[string]bool, error) {
+	h.slots.SetCaps(deviceTurns(ctx, h))
 	deliveries, err := h.store.OpenDeliveries(ctx)
 	if err != nil {
 		return nil, err
@@ -146,15 +148,7 @@ func (h *Hub) prepareDeliveries(ctx context.Context) (map[string]bool, error) {
 		if it.Restored {
 			continue
 		}
-		th, err := h.store.GetThread(ctx, it.ThreadID)
-		if err != nil {
-			return nil, err
-		}
 		sess, err := h.store.GetSession(ctx, it.SessionID)
-		if err != nil {
-			return nil, err
-		}
-		ag, err := h.store.GetAgent(ctx, th.AgentID)
 		if err != nil {
 			return nil, err
 		}
@@ -172,7 +166,7 @@ func (h *Hub) prepareDeliveries(ctx context.Context) (map[string]bool, error) {
 		}
 		h.mu.Unlock()
 		if d.State == "sent" {
-			h.slots.restore(ag.ID, ag.SlotCap, it.SessionID, it.ThreadID, d.ExclusiveKey, sess.Status == domain.SessionWaitingApproval)
+			h.slots.restore(it.NodeID, it.SessionID, d.ExclusiveKey, sess.Status == domain.SessionWaitingApproval)
 		}
 	}
 	return known, nil
@@ -232,7 +226,7 @@ func recoverTurn(ctx context.Context, h *Hub, d store.Delivery) {
 		if err == nil && !paused {
 			turn, err := h.rehydrateQueue(ctx, d, th, ag, sess)
 			if err == nil {
-				if ok, _ := h.slots.TryAcquire(th.AgentID, ag.SlotCap, turn); ok {
+				if ok, _ := h.slots.TryAcquire(turn); ok {
 					h.dispatchPromoted(ctx, turn)
 				}
 				return

@@ -88,11 +88,8 @@ func setupEvalEnv(parent context.Context, slotCap int) (*evalEnv, error) {
 	keyPath := filepath.Join(dir, "recovery.key")
 	_ = store.WriteRecoveryKeyFile(keyPath, enc)
 	vault, _ := store.NewVault(st, key)
-	h := hub.New(st, vault, hub.Config{})
-	ag, _, _ := h.EnsureDefaults(ctx)
-	if slotCap > 0 {
-		_, _ = st.Writer().ExecContext(ctx, `UPDATE agents SET slot_cap=? WHERE id=?`, slotCap, string(ag.ID))
-	}
+	h := hub.New(st, vault, hub.Config{TurnsPerDevice: slotCap})
+	_, _, _ = h.EnsureDefaults(ctx)
 	srv := httptest.NewServer(h.Handler())
 	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "/ws/node"
 

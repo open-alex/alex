@@ -422,9 +422,7 @@ func TestFeishuSaysWhenQueuedWorkCouldNotStart(t *testing.T) {
 			if _, _, err := h.EnsureDefaults(t.Context()); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := h.store.Writer().Exec(`UPDATE agents SET slot_cap=1`); err != nil {
-				t.Fatal(err)
-			}
+			oneAtATime(t, h)
 			say("om_first", "整理值班手册")
 			first := nextDispatch(t, cmds)
 			if res := say("om_queued", "/new 把发布说明写好"); !res.Queued {

@@ -260,7 +260,7 @@ func askCandidate(ctx context.Context, h *Hub, c ClassifierCandidate, q decide.Q
 }
 
 func nodeForQuestion(ctx context.Context, h *Hub, c ClassifierCandidate) (domain.NodeID, error) {
-	nodes, err := h.store.ListNodes(ctx)
+	nodes, err := h.nodes.byLoad(ctx)
 	if err != nil {
 		return "", err
 	}

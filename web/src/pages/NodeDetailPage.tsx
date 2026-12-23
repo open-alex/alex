@@ -12,6 +12,7 @@ import { CodeBlock } from "@/components/affect/code-block-clean";
 import { Dialog } from "@/components/affect/dialog-clean";
 import { IconButton } from "@/components/affect/icon-button-clean";
 import { SegmentedControl } from "@/components/affect/segmented-control-clean";
+import { Select } from "@/components/affect/select-clean";
 import { Spinner } from "@/components/affect/spinner-clean";
 import { TextField } from "@/components/affect/text-field-clean";
 import { ExecutorLogo, HARNESS_DISPLAY, stripAlexDelta } from "@/components/brand/ProductLogo";
@@ -114,7 +115,7 @@ export function NodeDetailPage() {
   });
 
   const updateMetaMut = useMutation({
-    mutationFn: (body: { name?: string; labels?: Record<string, string> }) =>
+    mutationFn: (body: Parameters<typeof api.updateNode>[1]) =>
       api.updateNode(node!.ID, body),
     onSuccess: () => {
       setActionErr(null);
@@ -262,11 +263,22 @@ export function NodeDetailPage() {
             </Card>
             <Card>
               <CardContent>
-                <div className="text-[11.5px] text-[var(--ink-3)]">{t`活跃槽位`}</div>
+                <div className="text-[11.5px] text-[var(--ink-3)]">{t`正在做`}</div>
                 <div className="mt-1 font-mono text-[20px] font-semibold tabular-nums">
-                  {node.ActiveSlots ?? 0}<span className="text-[13px] font-normal text-[var(--ink-3)]">/{node.SlotCap ?? 2}</span>
+                  {node.ActiveSlots ?? 0}<span className="text-[13px] font-normal text-[var(--ink-3)]">/{node.SlotCap ?? 0}</span>
                 </div>
-                <div className="mt-0.5 text-[11px] text-[var(--ink-3)]">{t`当前工作目录并发`}</div>
+                <div className="mt-1 flex items-center gap-2 text-[11px] text-[var(--ink-3)]">
+                  <span>{t`同时最多`}</span>
+                  <Select
+                    size="sm"
+                    aria-label={t`同时最多做几件`}
+                    value={String(node.SlotCap ?? "")}
+                    disabled={updateMetaMut.isPending}
+                    options={Array.from({ length: 20 }, (_, i) => ({ value: String(i + 1), label: String(i + 1) }))}
+                    onChange={(turns) => updateMetaMut.mutate({ turns: Number(turns) })}
+                  />
+                </div>
+                {(node.SlotCap ?? 0) > 1 && <div className="mt-1 text-[11px] text-[var(--ink-3)]">{t`其中 1 个位置留给你刚说的话`}</div>}
               </CardContent>
             </Card>
             <Card>
