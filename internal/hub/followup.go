@@ -379,7 +379,7 @@ func sendHeld(ctx context.Context, h *Hub, tid domain.ThreadID) (SendResult, []s
 			n++
 		}
 		if awaits(ctx, h, held[0]) == "" {
-			if release, ok := itsTurn(ctx, h, unpack(held[0]).firing); ok {
+			if release, ok := itsTurn(ctx, h, held[0]); ok {
 				res, ids, err := sendTogether(ctx, h, held[:n])
 				if release(); err != nil && unpack(held[0]).firing != nil {
 					return SendResult{}, nil // see giveBack

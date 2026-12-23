@@ -124,9 +124,16 @@ func whatFor(ctx context.Context, h *Hub, f store.Followup) (status, why, words 
 
 // itsTurn tells whether what a task has said may go out now, and keeps its key for it
 // until release. It gave the key back while it waited.
-func itsTurn(ctx context.Context, h *Hub, run *store.Firing) (release func(), ok bool) {
+func itsTurn(ctx context.Context, h *Hub, f store.Followup) (release func(), ok bool) {
+	run := unpack(f).firing
 	if run == nil {
 		return func() {}, true
+	}
+	if goal, err := closedGoalIn(ctx, h, f.ThreadID); err != nil || goal != "" {
+		if err == nil && run.Trial { // the others end together with their task, see endWithGoal
+			_, _ = dropKept(ctx, h, f, say.T("「%s」已经结束", goal))
+		}
+		return nil, false
 	}
 	if paused, _ := h.IsBudgetPaused(ctx); paused {
 		return nil, false
@@ -201,17 +208,24 @@ func takeBack(ctx context.Context, h *Hub, id domain.TriggerID, tid domain.Threa
 		if f.ThreadID != tid {
 			continue
 		}
-		f.Status = store.FollowupDropped
-		ok, err := h.store.MoveFollowup(ctx, f, store.FollowupHeld)
+		ok, err := dropKept(ctx, h, f, why)
 		if err != nil {
 			return n, err
 		}
 		if ok {
 			n++
-			neverBegan(ctx, h, tid, why)
 		}
 	}
 	return n, nil
+}
+
+func dropKept(ctx context.Context, h *Hub, f store.Followup, why string) (bool, error) {
+	f.Status = store.FollowupDropped
+	ok, err := h.store.MoveFollowup(ctx, f, store.FollowupHeld)
+	if ok {
+		neverBegan(ctx, h, f.ThreadID, why)
+	}
+	return ok, err
 }
 
 // neverBegan leaves word in a conversation that would be empty otherwise.

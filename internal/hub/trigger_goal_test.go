@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
 )
 
 func newGoal(t *testing.T, h *Hub) domain.MissionID {
@@ -144,6 +145,34 @@ func TestRunThatWaitsEndsWithItsGoal(t *testing.T) {
 			mac.noMore(1)
 			if said := openThread(t, h, thread).said(); !strings.Contains(said, "没有开始：「值班手册」已经结束。") {
 				t.Errorf("the conversation does not say so:\n%s", said)
+			}
+		})
+	}
+	// The device can take it again before anybody has looked at the task.
+	for _, byHand := range []bool{false, true} {
+		t.Run(fmt.Sprintf("for its device, which is faster, begun by hand: %v", byHand), func(t *testing.T) {
+			h, mac := ownerDesk(t)
+			setTestNow(h, evening(-30))
+			goal := newGoal(t, h)
+			id := newTask(t, h, map[string]any{"kind": "cron", "schedule_expr": "0 20 * * *", "mission_id": goal})
+			if byHand {
+				if _, _, err := h.FireTriggerByID(t.Context(), id); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				clocked(t, h, evening(0))
+			}
+			cmd := mac.dispatched(1)
+			turnedAway(t.Context(), h, cmd.CommandID, &protocol.WireError{Code: protocol.CodeBusy, Message: "busy"})
+			setGoal(t, h, goal, domain.MissionCompleted)
+			sendWaiting(t.Context(), h)
+			mac.noMore(1)
+			clocked(t, h, evening(1))
+			if said := openThread(t, h, cmd.ThreadID).said(); !strings.Contains(said, "没有开始：「值班手册」已经结束。") {
+				t.Errorf("the conversation does not say so:\n%s", said)
+			}
+			if list := must(h.store.Followups(t.Context(), cmd.ThreadID)); len(list) != 0 {
+				t.Errorf("still waits: %+v", list)
 			}
 		})
 	}
