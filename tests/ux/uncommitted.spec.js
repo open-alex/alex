@@ -1,0 +1,208 @@
+import { test as fixture, expect, capture } from "./fixture.js";
+import { execFileSync } from "node:child_process";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+
+// A real device with a real checkout, and a stand-in for the claude program: it
+// does what the test wrote down for the next turn. What was changed, whether it
+// passes and what is committed all come from the device.
+const claude = `#!${process.execPath}
+if(!process.argv.includes("-p")) {console.log("qa");process.exit(0);}
+const fs=require("node:fs"),after=n=>process.argv[process.argv.indexOf(n)+1];
+const plan=JSON.parse(fs.readFileSync(__dirname+"/plan.json","utf8"));
+const act=process.argv.at(-1).includes("独立检查 go-test 未通过")?plan.repair:plan.turn;
+const ask=args=>{
+  const alex=JSON.parse(fs.readFileSync(after("--mcp-config"),"utf8")).mcpServers.alex;
+  const input=[["initialize",{}],["tools/call",{name:"alex_owner_request",arguments:args}]].map(([method,params],i)=>JSON.stringify({jsonrpc:"2.0",id:i+1,method,params})+"\\n").join("");
+  require("node:child_process").execFileSync(alex.command,alex.args,{input,env:{...process.env,...alex.env}});
+};
+console.log(JSON.stringify({type:"system",subtype:"init",session_id:"native-qa"}));
+if(act.goal) ask({action:"goal",goal:act.goal});
+if(act.confirm) ask({action:"confirm_done",generation:fs.readFileSync(after("--append-system-prompt-file"),"utf8").match(/confirm_done，generation 填 (\\w+)/)[1]});
+if(act.write) fs.writeFileSync("calc.go",act.write);
+if(act.fails) {console.log(JSON.stringify({type:"result",is_error:true,terminal_reason:"api_error",result:"API Error: 500 upstream"}));process.exit(1);}
+if(act.hangs) setTimeout(()=>{},120000);
+else console.log(JSON.stringify({type:"result",result:act.says,usage:{input_tokens:8,output_tokens:6}}));`;
+
+const calc = (result, seconds = 0) => `package qa\n\nconst seconds = ${seconds}\n\nfunc result() int { return ${result} }\n`;
+
+const test = fixture.extend({
+  claude,
+  repo: async ({ hubHome }, use) => {
+    const work = join(hubHome, "work"), repo = join(work, "repo"), scratch = join(hubHome, "scratch");
+    await Promise.all([mkdir(repo, { recursive: true }), mkdir(scratch), mkdir(join(hubHome, "nodes", "local"), { recursive: true })]);
+    const git = (...args) => execFileSync("git", ["-c", "core.hooksPath=/dev/null", "-c", "user.name=QA", "-c", "user.email=qa@local", "-C", repo, ...args], { encoding: "utf8" }).trim();
+    git("init", "-q", "-b", "main");
+    await writeFile(join(repo, "go.mod"), "module qa\n\ngo 1.23\n");
+    await writeFile(join(repo, "calc.go"), calc(0));
+    await writeFile(join(repo, "calc_test.go"), `package qa
+
+import (
+	"testing"
+	"time"
+)
+
+func TestResult(t *testing.T) {
+	time.Sleep(seconds * time.Second)
+	if result() != 42 {
+		t.Fatal("calculation mismatch")
+	}
+}
+`);
+    git("add", ".");
+    git("commit", "-qm", "initial");
+    await writeFile(join(hubHome, "nodes", "local", "workspace-grant.json"),
+      JSON.stringify({ work_root: work, scratch_root: scratch, checkout: repo, verification: "go-test", target_branch: "main" }));
+    await use({
+      git,
+      head: () => git("rev-parse", "HEAD"),
+      now: () => readFile(join(repo, "calc.go"), "utf8"),
+      plan: (turn, repair = { fails: true }) => writeFile(join(hubHome, "plan.json"), JSON.stringify({ turn, repair })),
+      path: repo,
+    });
+  },
+  // The device reads what it may do when it starts, so the checkout comes first.
+  site: async ({ repo, site }, use) => {
+    void repo;
+    await use(site);
+  },
+});
+
+// host opens the page and does there what its forms do.
+async function host(page, repo) {
+  await page.goto("/c");
+  const call = (method, path, data) => page.evaluate(async ([method, path, body]) => {
+    const res = await fetch("/api/v1/" + path, { method, body, headers: { "Content-Type": "application/json", "X-Alex-Web": "1" } });
+    if (!res.ok) throw Error(path + " " + res.status + " " + (await res.text()));
+    return res.json();
+  }, [method, path, data && JSON.stringify(data)]);
+  const node_id = (await call("GET", "nodes")).nodes[0].ID;
+  const { id } = await call("POST", "projects", { name: "计算库", folders: [{ node_id, path: repo.path }] });
+  await call("PUT", "projects/policy", { project_id: id, policy: { node_id, repository: repo.path, check: "go-test", branch: "main", finish: "commit", default: true } });
+  await call("PUT", "tiers/workhorse", { candidates: [{ harness: "cc" }], is_default: true });
+}
+
+async function say(page, text) {
+  await page.locator("textarea:visible").fill(text);
+  await page.getByRole("button", { name: "发送消息" }).click();
+}
+
+const lane = (page, name) => page.locator(`[data-progress-lane=${name}] article`).filter({ hasText: "计算结果改对" });
+
+// Both widths have to show the same words and buttons, inside the window.
+async function bothWidths(page, name, shown, look) {
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+    await look();
+    await shown.scrollIntoViewIfNeeded();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), name + " " + width).toBeLessThanOrEqual(0);
+    await capture(page, name + "-" + width);
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+}
+
+test.describe("从域名", () => {
+  test.use({ entry: "domain" });
+  test("改到一半停下，问一句，接着改，检查中再停下，最后提交并确认做完，改动一直记着", async ({ page, repo }) => {
+    test.setTimeout(150_000);
+    await host(page, repo);
+    const before = repo.head();
+    await repo.plan({ goal: "计算结果改对", write: calc(7), hangs: true });
+    await say(page, "把计算结果改对，你盯到做完");
+    await expect.poll(repo.now).toBe(calc(7));
+    await page.getByRole("button", { name: "停止执行" }).click();
+    const thread = page.url();
+    const card = page.getByRole("region", { name: "这件事等你决定" });
+    await bothWidths(page, "stopped", card, async () => {
+      await expect(card).toContainText("你停下了这一轮，calc.go 改了还没有检查和提交。");
+      await expect(card.getByText("没提交的文件 · 1")).toBeVisible();
+      await expect(card.getByRole("button", { name: "检查并提交" })).toBeVisible();
+    });
+
+    await repo.plan({ says: "只改了一个文件，结果还不对" });
+    await say(page, "现在改到哪了");
+    await expect(page.getByText("只改了一个文件，结果还不对")).toBeVisible();
+    await page.goto("/progress");
+    await expect(lane(page, "owner")).toContainText("calc.go 改了还没有检查和提交");
+    await lane(page, "owner").getByText("没提交的文件 · 1").click();
+    await expect(lane(page, "owner").getByRole("listitem")).toHaveText(["calc.go"]);
+
+    await page.goto(thread);
+    await repo.plan({ write: calc(42, 100), says: "改好了" });
+    await say(page, "接着改");
+    await page.goto("/progress");
+    const stop = page.getByRole("button", { name: "停止检查" });
+    await bothWidths(page, "checking", stop, async () => {
+      await expect(lane(page, "doing")).toContainText("正在独立检查候选改动", { timeout: 20_000 });
+      await expect(stop).toBeVisible();
+    });
+    await stop.click();
+    await expect(page.getByText("已停下检查，calc.go 改了还没有提交。").first()).toBeVisible();
+    await bothWidths(page, "check-stopped", lane(page, "owner"), async () => {
+      await expect(lane(page, "owner")).toContainText("你停下了检查，calc.go 改了还没有提交。");
+      await expect(lane(page, "owner").getByRole("button", { name: "检查并提交" })).toBeVisible();
+    });
+    expect(repo.head()).toBe(before);
+
+    await page.goto(thread);
+    await repo.plan({ write: calc(42), says: "检查会快一些" });
+    await say(page, "接着做，检查别那么久");
+    await expect.poll(repo.head, { timeout: 60_000 }).not.toBe(before);
+    expect(repo.git("rev-parse", "HEAD^")).toBe(before);
+    expect(repo.git("status", "--porcelain")).toBe("");
+    await expect(card).toContainText("检查通过，已提交到", { timeout: 20_000 });
+    await expect(card).not.toContainText("没提交的文件");
+
+    await repo.plan({ confirm: true, says: "好" });
+    await say(page, "这个目标做完了");
+    await expect(page.getByText("已算做完")).toBeVisible();
+    await page.goto("/progress");
+    await expect(lane(page, "done")).toContainText("检查通过，已提交到");
+    await expect(lane(page, "owner")).toHaveCount(0);
+  });
+});
+
+test("返修一直出错就写已自动暂停，没通过时确认做完先说还有哪些文件没提交，再确认一次才关", async ({ page, repo }) => {
+  test.setTimeout(240_000);
+  await host(page, repo);
+  const before = repo.head();
+  await repo.plan({ goal: "计算结果改对", write: calc(1), says: "改好了" });
+  await say(page, "把计算结果改对，你盯到做完");
+  const card = page.getByRole("region", { name: "这件事等你决定" });
+  for (const n of [2, 3]) {
+    await expect(card).toContainText("没做完", { timeout: 60_000 });
+    await repo.plan({ write: calc(n), says: "再改一次" });
+    await say(page, "接着做");
+    await expect(card).toBeHidden();
+  }
+  await bothWidths(page, "paused", card, async () => {
+    await expect(card).toContainText("连续 3 次没做完，已自动暂停。", { timeout: 60_000 });
+    await expect(card).toContainText("还有 1 个文件改了没提交：calc.go。想接着做，在原对话里说一声。");
+    await expect(card.getByRole("button", { name: "重新检查" })).toBeVisible();
+  });
+  await page.goto("/progress");
+  await expect(lane(page, "owner")).toContainText("已自动暂停");
+
+  await page.goBack();
+  await repo.plan({ write: calc(4), says: "再改一次" }, { write: calc(5), says: "返修好了" });
+  await say(page, "接着做");
+  await expect(card).toContainText("返修没有产生新改动", { timeout: 90_000 });
+  await expect(card.getByRole("button", { name: "重新检查" })).toBeVisible();
+  await card.getByRole("link", { name: "事项详情" }).click();
+  await expect(page).toHaveURL(/\/missions\/mis_/);
+  const done = page.getByRole("button", { name: "验收并完成" }), leave = page.getByRole("button", { name: "留下这些文件，算做完" });
+  await done.click();
+  await bothWidths(page, "leftover", leave, async () => {
+    await expect(page.getByText("还有 1 个文件改了没提交：calc.go。算做完以后它们留在设备上不动，不会检查也不会提交。")).toBeVisible();
+    await expect(leave).toBeInViewport();
+  });
+  await page.reload();
+  await expect(leave).toHaveCount(0); // it was not done with one click
+  await done.click();
+  await leave.click();
+  await expect(page.getByRole("button", { name: "重新打开事项" })).toBeVisible();
+  await page.goto("/progress");
+  await expect(lane(page, "done")).toContainText("还有 1 个文件改了没提交：calc.go");
+  expect(repo.head()).toBe(before);
+  expect(repo.git("status", "--porcelain")).toBe("M calc.go");
+});
