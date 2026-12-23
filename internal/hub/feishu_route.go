@@ -48,6 +48,14 @@ func newTopicCommand(ctx context.Context, h *Hub, chat, text string) (rest strin
 type quote struct {
 	Thread  domain.ThreadID  `json:"thread,omitempty"`
 	Message domain.MessageID `json:"message,omitempty"` // whose words were quoted: an answer of Alex, or the owner's own
+	text    string           // those words, as the model got them
+}
+
+func (q *quote) words() string {
+	if q == nil {
+		return ""
+	}
+	return q.text
 }
 
 func (q *quote) thread() domain.ThreadID {
@@ -61,7 +69,7 @@ func (q *quote) thread() domain.ThreadID {
 // card of Alex answers one of the owner's messages, or was sent because of one.
 func findQuote(ctx context.Context, h *Hub, ev FeishuInboundEvent, parent FeishuMessage) *quote {
 	if m, err := h.store.GetMessageByExternalID(ctx, ev.bot.key(ev.ParentID)); err == nil {
-		return &quote{m.ThreadID, m.ID}
+		return &quote{Thread: m.ThreadID, Message: m.ID}
 	}
 	roots := []string{parent.ParentID}
 	if ev.ChatType == "p2p" { // in a topic all messages share one root
@@ -70,7 +78,7 @@ func findQuote(ctx context.Context, h *Hub, ev FeishuInboundEvent, parent Feishu
 	for _, id := range roots {
 		if m, err := h.store.GetMessageByExternalID(ctx, ev.bot.key(id)); id != "" && err == nil {
 			answer, _, _ := answerTo(ctx, h, m)
-			return &quote{m.ThreadID, answer}
+			return &quote{Thread: m.ThreadID, Message: answer}
 		}
 	}
 	thread, _ := h.store.ThreadOfNotice(ctx, ev.ParentID)
@@ -97,6 +105,14 @@ func quoteForModel(ctx context.Context, h *Hub, id domain.MessageID) string {
 	}
 	block, _ := WrapExternalData("conversation", "quoted_message", "[quoted "+who+"]: "+clip(scrub(text), 1200))
 	return "\n\n" + block
+}
+
+// quotedWith repeats what was quoted with a message that is sent again after a
+// restart.
+func quotedWith(ctx context.Context, h *Hub, message domain.MessageID) string {
+	var id domain.MessageID
+	_ = h.store.Reader().QueryRowContext(ctx, `SELECT r.quoted FROM messages m JOIN routes r ON r.message_key=m.external_msg_id WHERE m.id=? AND m.external_msg_id<>''`, message).Scan(&id)
+	return quoteForModel(ctx, h, id)
 }
 
 // whichQuoted asks what a sentence is about that quotes something Alex cannot

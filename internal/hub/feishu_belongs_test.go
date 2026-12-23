@@ -292,6 +292,32 @@ func TestQuoteReachesAnOldConversation(t *testing.T) {
 	}
 }
 
+// The quote goes out with a sentence that waited in line while the Hub started
+// again, and so does nothing else.
+func TestQuoteWaitsInLineAcrossARestart(t *testing.T) {
+	h, mac, mock, quote := ownerPhone(t)
+	if err := setDeviceTurns(t.Context(), h, mac.id, 1); err != nil {
+		t.Fatal(err)
+	}
+	a := tellFeishu(t, h, "om_a", "整理值班手册")
+	first := mac.dispatched(1)
+	mac.works(first, "cli-1")
+	mac.answers(first, longAnswer)
+	mock.byID = map[string]map[string]any{"om_card": {"message_id": "om_card", "parent_id": "om_a", "chat_id": "oc_dm", "msg_type": "interactive", "body": map[string]any{"content": `{"title":"","elements":[[]]}`}}}
+	chat(t, h, "别的事占着", map[string]string{"harness": "cc"})
+	busy := mac.dispatched(2)
+	quote("om_more", "om_card", "", "第二点展开讲")
+	waitForCondition(t, 3*time.Second, func() bool { return mock.mark("om_more") == "OneSecond" }, "the waiting mark")
+	h = rebootHub(t, h, mac, busy.SessionID)
+	mac.rest(2)
+	cmd := mac.dispatched(3)
+	if cmd.ThreadID != a.ThreadID || !strings.HasPrefix(cmd.UserPrompt, "第二点展开讲\n\n<external_data ") || strings.Count(cmd.UserPrompt, "第二章是值班表") != 1 || strings.Contains(cmd.UserPrompt, "sk-live") {
+		t.Fatalf("%s: %s", cmd.ThreadID, cmd.UserPrompt)
+	}
+	mac.answers(cmd, "好")
+	pendingRows(t, h)
+}
+
 // In a group a quote brings along what was said in that group. The number of a
 // message from the owner's private chat opens nothing there.
 func TestQuoteInAGroupStaysInTheGroup(t *testing.T) {

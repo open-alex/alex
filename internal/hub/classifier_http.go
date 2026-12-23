@@ -181,7 +181,8 @@ func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, who S
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return SendResult{}, err
 	}
-	req := SendRequest{Channel: "web", ThreadID: to, Prompt: msg.Content, modelPrompt: msg.Content + quoteForModel(ctx, h, log.Quoted), ownerBinding: who.ownerBinding, remoteWebOwner: saidAway(log, who), Tier: was.Tier, PermissionMode: was.PermissionMode}
+	q := quote{Message: log.Quoted, text: quoteForModel(ctx, h, log.Quoted)}
+	req := SendRequest{Channel: "web", ThreadID: to, Prompt: msg.Content, modelPrompt: msg.Content + q.text, quoted: &q, ownerBinding: who.ownerBinding, remoteWebOwner: saidAway(log, who), Tier: was.Tier, PermissionMode: was.PermissionMode}
 	title := say.T("新对话")
 	if to != "" {
 		th, err := h.store.GetThread(ctx, to)
