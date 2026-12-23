@@ -3,9 +3,11 @@ package hub
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
@@ -30,10 +32,25 @@ func shownIn(t *testing.T, h *Hub, tid domain.ThreadID) domain.Session {
 	var view struct {
 		Session domain.Session `json:"session"`
 	}
-	if w := webCall(t, h, "GET", "/api/v1/threads/"+string(tid), nil, viaLocal); w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &view) != nil {
-		t.Fatalf("%d %s", w.Code, w.Body)
+	read := make(chan *httptest.ResponseRecorder, 1)
+	go func() { read <- webCall(t, h, "GET", "/api/v1/threads/"+string(tid), nil, viaLocal) }()
+	for {
+		select {
+		case w := <-read:
+			if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &view) != nil {
+				t.Fatalf("%d %s", w.Code, w.Body)
+			}
+			return view.Session
+		case <-time.After(time.Millisecond):
+			// The page also asks the device which turns can be undone. This one does not know.
+			h.nodes.mu.Lock()
+			for id, asks := range h.nodes.pendingRPC {
+				delete(h.nodes.pendingRPC, id)
+				asks.ch <- rpcReply{err: &protocol.WireError{Code: protocol.CodeUnknownRequest}}
+			}
+			h.nodes.mu.Unlock()
+		}
 	}
-	return view.Session
 }
 
 // Others ask something in the owner's conversation and are answered in a session
