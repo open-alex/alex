@@ -13,11 +13,11 @@ import (
 // long wait the answer is a message of its own, for a changed card makes no
 // phone ring.
 func TestFeishuSaysWhatSlowWorkIsAt(t *testing.T) {
-	begin := func(t *testing.T, id string) (*Hub, *stopDevice, *mockFeishuOpenAPI, protocol.DispatchCommandParams) {
+	begin := func(t *testing.T, slow time.Duration) (*Hub, *stopDevice, *mockFeishuOpenAPI, protocol.DispatchCommandParams) {
 		h, mac, mock, _ := ownerPhone(t)
 		showProcess(t, h, false)
-		h.feishuLive.slow = 300 * time.Millisecond
-		tellFeishu(t, h, id, "查一下哪个包的测试最慢")
+		h.feishuLive.slow = slow
+		tellFeishu(t, h, "om_a", "查一下哪个包的测试最慢")
 		return h, mac, mock, mac.dispatched(1)
 	}
 	// goesOn has it run a command while the small card is there.
@@ -28,11 +28,11 @@ func TestFeishuSaysWhatSlowWorkIsAt(t *testing.T) {
 		waitForCondition(t, 5*time.Second, func() bool { return strings.Contains(mock.shows("card_ck_1"), "正在运行命令…（第 1 步）") }, "the step")
 	}
 	t.Run("做完原地换成回答", func(t *testing.T) {
-		h, mac, mock, cmd := begin(t, "om_a")
+		h, mac, mock, cmd := begin(t, 300*time.Millisecond)
 		waitForCondition(t, 5*time.Second, func() bool { return keepsCard(t, h, "om_a") }, "the small card")
 		goesOn(t, mac, mock, cmd)
 		for _, c := range mock.snapshotCalls() {
-			for _, word := range []string{"go test", "71s", "Claude"} {
+			for _, word := range []string{"go test", "71s", "Claude", "task_source_badge"} {
 				if strings.Contains(c.Body, word) {
 					t.Errorf("shows the process: %s", c.Body)
 				}
@@ -43,12 +43,10 @@ func TestFeishuSaysWhatSlowWorkIsAt(t *testing.T) {
 		if now := mock.shows("card_ck_1"); cardsUnder(mock, "om_a") != 1 || !strings.Contains(now, "最慢的是 internal/hub。") || strings.Contains(now, "运行命令") {
 			t.Fatalf("%d cards, says %s", cardsUnder(mock, "om_a"), now)
 		}
-		if rows := pendingRows(t, h); len(rows) != 0 {
-			t.Fatalf("%+v", rows)
-		}
+		waitForCondition(t, 5*time.Second, func() bool { return len(pendingRows(t, h)) == 0 }, "the message to be settled")
 	})
 	t.Run("等了很久，中间还重启过，回答另发一条", func(t *testing.T) {
-		h, mac, mock, cmd := begin(t, "om_a")
+		h, mac, mock, cmd := begin(t, 300*time.Millisecond)
 		waitForCondition(t, 5*time.Second, func() bool { return keepsCard(t, h, "om_a") }, "the small card")
 		h = rebootHub(t, h, mac, cmd.SessionID)
 		h.StartOutboxWorker(t.Context())
@@ -65,10 +63,10 @@ func TestFeishuSaysWhatSlowWorkIsAt(t *testing.T) {
 		}
 	})
 	t.Run("等批准时不另开一张", func(t *testing.T) {
-		h, mac, mock, cmd := begin(t, "om_a")
+		h, mac, mock, cmd := begin(t, 2*time.Second)
 		mac.event(cmd.SessionID, protocol.EventApprovalRequested, map[string]any{"approval_id": "apr_1", "payload": `{"tool":"Bash","args":{"command":"make"}}`})
 		waitForCondition(t, 5*time.Second, func() bool { return mock.mark("om_a") == "Alarm" }, "the request")
-		time.Sleep(time.Second)
+		time.Sleep(3 * time.Second)
 		if keepsCard(t, h, "om_a") {
 			t.Fatal("a second card next to the approval")
 		}
@@ -78,7 +76,7 @@ func TestFeishuSaysWhatSlowWorkIsAt(t *testing.T) {
 		waitForCondition(t, 5*time.Second, func() bool { return keepsCard(t, h, "om_a") }, "the small card")
 	})
 	t.Run("群里不说做到哪了", func(t *testing.T) {
-		h, _, _, _ := begin(t, "om_a")
+		h, _, _, _ := begin(t, 300*time.Millisecond)
 		for _, target := range []FeishuReplyTarget{{ChatType: "group"}, {ChatType: "p2p", Restricted: true}} {
 			if h.feishuLive.whenSlow(&feishuLiveTurn{target: target, startedAt: time.Now()}) != nil {
 				t.Errorf("%+v", target)

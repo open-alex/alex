@@ -318,8 +318,6 @@ func buildFeishuTurnTopSummary(snap FeishuTurnCardSnapshot, compactTitle string)
 		badgeLabel = harnessLabel
 	case strings.TrimSpace(snap.Model) != "":
 		badgeLabel = feishuTruncatePlain(strings.TrimSpace(snap.Model), 24)
-	case strings.TrimSpace(snap.NodeName) != "":
-		badgeLabel = feishuTruncatePlain(strings.TrimSpace(snap.NodeName), 24)
 	}
 
 	if badgeLabel != "" {
@@ -689,6 +687,9 @@ func buildFeishuCompactFooter(statusText, webURL string) map[string]any {
 func buildFeishuCardSummaryPreview(snap FeishuTurnCardSnapshot, title, liveTitle string) string {
 	prefix := strings.TrimSpace(title)
 	if snap.State == FeishuTurnStateRunning {
+		if snap.Phase != "" {
+			liveTitle = snap.Phase // more than the word on the card says
+		}
 		if prefix == "" {
 			return liveTitle
 		}
