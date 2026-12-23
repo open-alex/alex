@@ -130,8 +130,9 @@ type Delivery struct {
 	Reversible   bool
 	PriorID      string
 	CoalesceKey  string
-	Followups    []string // the waiting words this turn is made of
-	Firing       *Firing  // of the scheduled task that begins it
+	Followups    []string         // the waiting words this turn is made of
+	Firing       *Firing          // of the scheduled task that begins it
+	From         domain.SessionID // whose turn it goes on with
 }
 
 func (s *Store) QueueDelivery(ctx context.Context, d Delivery) error {
@@ -155,6 +156,12 @@ func (s *Store) QueueDelivery(ctx context.Context, d Delivery) error {
 			return err
 		}
 	}
+	if d.From != "" { // a scheduled task still runs, so the key stays taken
+		err = tx.QueryRowContext(ctx, `UPDATE trigger_runs SET session_id=? WHERE session_id=? AND state='active' RETURNING key`, it.SessionID, d.From).Scan(&d.CoalesceKey)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+	}
 	res, err := tx.ExecContext(ctx, `UPDATE instructions SET delivery='queued',project_id=?,queue_json=?,exclusive_key=?,reversible=?,prior_id=?,coalesce_key=?,updated_at=?,
   item=CASE WHEN ?<>'' THEN json_set(item,'$.project_scope',?) ELSE item END
   WHERE id=? AND session_id=? AND node_id=? AND source=? AND delivery='' AND status='in_flight'`, d.ProjectID, d.Payload, d.ExclusiveKey, d.Reversible, d.PriorID, d.CoalesceKey, nowRFC3339(), it.ProjectScope, it.ProjectScope, it.ID, it.SessionID, it.NodeID, d.Source)
@@ -164,7 +171,7 @@ func (s *Store) QueueDelivery(ctx context.Context, d Delivery) error {
 	if n, _ := res.RowsAffected(); n != 1 {
 		return fmt.Errorf("instruction already dispatched or not bound")
 	}
-	if d.CoalesceKey != "" {
+	if d.CoalesceKey != "" && d.From == "" {
 		waited := len(d.Followups) > 0 // and gave the key back meanwhile
 		if waited {
 			if _, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO trigger_runs(key,trigger_id,state) VALUES(?,'','reserved')`, d.CoalesceKey); err != nil {

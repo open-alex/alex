@@ -121,3 +121,73 @@ func TestKeyOfALostRunIsFree(t *testing.T) {
 		})
 	}
 }
+
+// Until somebody else could go on with the same words, he began with a copy of them
+// from "handoff". What the owner said in between is not the task's.
+func TestRunOfATaskIsOneWhoeverEndedIt(t *testing.T) {
+	ctx := t.Context()
+	s, _ := openTestStore(t)
+	chat, err := s.UpsertChat(ctx, domain.Chat{Channel: "trigger", ExternalChatID: "trigger:trg_1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	turn := func(th domain.Thread, words domain.Message, status, reply string) {
+		t.Helper()
+		n++
+		state := domain.SessionCompleted
+		if status == "failed" {
+			state = domain.SessionFailed
+		}
+		ses, err := s.CreateSession(ctx, domain.Session{ThreadID: th.ID, NodeID: "nod_test", Harness: domain.HarnessCC, Status: state})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if status == "failed" {
+			if _, err := s.AppendMessage(ctx, domain.Message{ChatID: chat.ID, ThreadID: th.ID, SessionID: ses.ID, SenderType: "system", Direction: "outbound", Content: "[error: " + reply + "] no"}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		id := fmt.Sprintf("cmd_%d", n)
+		if err := s.QueueDelivery(ctx, Delivery{Source: "chat", Payload: "{}", Item: MissionMailboxItem{ID: id, InputID: words.ID, SessionID: ses.ID, NodeID: "nod_test", ThreadID: th.ID, ReplyID: domain.MessageID(reply)}}); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.SettleDelivery(ctx, id, ses.ID, status); err != nil {
+			t.Fatal(err)
+		}
+	}
+	thread := func() domain.Thread {
+		t.Helper()
+		th, err := s.CreateThread(ctx, domain.Thread{ChatID: chat.ID, Title: "巡检"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return th
+	}
+	says := func(th domain.Thread, who string) domain.Message {
+		t.Helper()
+		m, err := s.AppendMessage(ctx, domain.Message{ChatID: chat.ID, ThreadID: th.ID, SenderType: "user", SenderID: who, Direction: "inbound", Content: "巡检服务"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	old, now := thread(), thread()
+	first := says(old, "trigger")
+	turn(old, first, "failed", "rate_limit")
+	turn(old, says(old, "handoff"), "done", "msg_answer")
+	turn(old, says(old, "owner"), "failed", "api_5xx")
+	second := says(now, "trigger")
+	turn(now, second, "failed", "rate_limit")
+	turn(now, second, "failed", "api_5xx")
+	runs, err := s.TriggerRuns(ctx, "trg_1")
+	if err != nil || len(runs) != 2 {
+		t.Fatalf("%+v %v", runs, err)
+	}
+	if r := runs[0]; r.Message != second.ID || r.Status != "failed" || r.Failure != "[error: api_5xx] no" {
+		t.Errorf("same words: %+v", r)
+	}
+	if r := runs[1]; r.Message != first.ID || r.Thread != old.ID || r.Status != "done" || r.Reply != "msg_answer" {
+		t.Errorf("a copy of them: %+v", r)
+	}
+}

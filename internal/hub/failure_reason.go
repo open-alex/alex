@@ -56,12 +56,6 @@ func notSent(h *Hub, r *http.Request, err error) string {
 	return err.Error()
 }
 
-// failureClass reads what a conversation keeps about a turn that broke off.
-func failureClass(message string) domain.ErrorClass {
-	class, _, _ := strings.Cut(message, "] ")
-	return domain.ErrorClass(strings.TrimPrefix(class, "[error: "))
-}
-
 // stopWords leaves a blank in next for how to open the conversation.
 func stopWords(status, message string) (why, next, detail string) {
 	if status == string(domain.SessionOutcomeUnknown) {
@@ -70,9 +64,9 @@ func stopWords(status, message string) (why, next, detail string) {
 	if message == "" {
 		return say.T("没能交给设备执行"), say.T("确认设备在线，再%s重新说一遍"), ""
 	}
-	_, detail, _ = strings.Cut(message, "] ")
+	class, detail, _ := strings.Cut(message, "] ")
 	why, next = say.T("执行程序中途退出"), say.T("%s说「继续」")
-	switch failureClass(message) {
+	switch domain.ErrorClass(strings.TrimPrefix(class, "[error: ")) {
 	case domain.ErrRateLimit, domain.ErrQuotaExhaust:
 		why, next = say.T("模型限流，或额度用完了"), say.T("等额度恢复后%s说「继续」，或者换个模型")
 	case domain.ErrAuthInvalid:

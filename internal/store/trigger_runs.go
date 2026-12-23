@@ -266,30 +266,38 @@ type TriggerRun struct {
 
 const triggerThreads = `chats c JOIN threads t ON t.chat_id=c.id WHERE c.channel='trigger' AND c.external_chat_id='trigger:'||`
 
-// TriggerRuns lists the latest runs of a task, the last one first.
+// TriggerRuns lists the latest runs of a task, the last one first. An executor
+// that takes over goes on with the same message. Earlier versions let it begin
+// with one of its own, from "handoff".
 func (s *Store) TriggerRuns(ctx context.Context, id domain.TriggerID) ([]TriggerRun, error) {
 	rows, err := s.reader.QueryContext(ctx, `WITH talk AS (SELECT t.id,t.status FROM `+triggerThreads+`? ORDER BY t.rowid DESC LIMIT 50),
 latest AS (SELECT i.rowid AS n FROM talk JOIN sessions s ON s.thread_id=talk.id JOIN instructions i ON i.session_id=s.id ORDER BY i.rowid DESC LIMIT 100)
-SELECT m.id,m.rowid,talk.id,talk.status,i.status,i.status='in_flight' AND (`+turnIsLive+`),COALESCE(json_extract(i.item,'$.reply_message_id'),''),
+SELECT m.sender_id,m.id,m.rowid,talk.id,talk.status,i.status,i.status='in_flight' AND (`+turnIsLive+`),COALESCE(json_extract(i.item,'$.reply_message_id'),''),
  CASE WHEN i.status='failed' THEN COALESCE((SELECT e.content FROM messages e WHERE e.thread_id=talk.id AND e.session_id=s.id AND e.rowid>m.rowid AND e.sender_type='system' AND e.content LIKE '[error%' ORDER BY e.rowid LIMIT 1),'') ELSE '' END,
  COALESCE(json_extract(i.item,'$.processed_at'),json_extract(i.item,'$.enqueued_at'),m.created_at)
 FROM latest JOIN instructions i ON i.rowid=latest.n JOIN sessions s ON s.id=i.session_id JOIN talk ON talk.id=s.thread_id
-JOIN messages m ON m.id=json_extract(i.item,'$.input_message_id') AND m.sender_type='user' AND m.sender_id='trigger'
+JOIN messages m ON m.id=json_extract(i.item,'$.input_message_id') AND m.sender_type='user'
 ORDER BY i.rowid DESC`, id)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
 	var out []TriggerRun
+	tookOver := map[domain.ThreadID]TriggerRun{}
 	for rows.Next() {
 		var r TriggerRun
-		var at string
-		if err := rows.Scan(&r.Message, &r.Row, &r.Thread, &r.ThreadAt, &r.Status, &r.Live, &r.Reply, &r.Failure, &at); err != nil {
+		var by, at string
+		if err := rows.Scan(&by, &r.Message, &r.Row, &r.Thread, &r.ThreadAt, &r.Status, &r.Live, &r.Reply, &r.Failure, &at); err != nil {
 			return nil, err
 		}
 		r.At = parseTime(at)
-		// Another executor that took over began with the same message.
-		if !slices.ContainsFunc(out, func(o TriggerRun) bool { return o.Message == r.Message }) {
+		if o, ok := tookOver[r.Thread]; ok {
+			delete(tookOver, r.Thread)
+			r.Status, r.Live, r.Reply, r.Failure, r.At = o.Status, o.Live, o.Reply, o.Failure, o.At
+		}
+		if by == "handoff" {
+			tookOver[r.Thread] = r
+		} else if by == "trigger" && !slices.ContainsFunc(out, func(o TriggerRun) bool { return o.Message == r.Message }) {
 			out = append(out, r)
 		}
 	}

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -204,8 +205,9 @@ func goesOnIn(ctx context.Context, h *Hub, tr domain.Trigger, runs []store.Trigg
 }
 
 func atLimit(r store.TriggerRun) bool {
-	class := failureClass(r.Failure)
-	return r.Status == "failed" && (class == domain.ErrRateLimit || class == domain.ErrQuotaExhaust)
+	tag, _, _ := strings.Cut(strings.TrimPrefix(r.Failure, "[error: "), "]")
+	class, _, _ := strings.Cut(tag, " ") // it can go on with when the limit is over
+	return r.Status == "failed" && slices.Contains([]domain.ErrorClass{domain.ErrRateLimit, domain.ErrQuotaExhaust}, domain.ErrorClass(class))
 }
 
 // failedInARow counts what a task got wrong since it last worked, and says how it
