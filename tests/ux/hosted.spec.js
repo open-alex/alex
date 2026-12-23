@@ -25,6 +25,8 @@ if(!process.argv.includes("-p")) {console.log('qa');process.exit(0);}
 const fs=require("node:fs"),file=__dirname+"/attempts";
 if(process.env.HOME===__dirname || !process.env.CLAUDE_CONFIG_DIR?.startsWith(process.env.HOME+"/")) throw Error("missing managed Claude HOME");
 const prompt=process.argv.at(-1);
+// What the Hub adds to a turn is not in the prompt, but in this file.
+const context=fs.readFileSync(process.argv[process.argv.indexOf("--append-system-prompt-file")+1],"utf8");
 const tool=(name,args)=>{
   const alex=JSON.parse(fs.readFileSync(process.argv[process.argv.indexOf("--mcp-config")+1],"utf8")).mcpServers.alex;
   const input=[["initialize",{}],["tools/call",{name,arguments:args}]].map(([method,params],i)=>JSON.stringify({jsonrpc:"2.0",id:i+1,method,params})+"\\n").join("");
@@ -36,7 +38,7 @@ const say=text=>{
   console.log(JSON.stringify({type:"result",result:text,usage:{input_tokens:8,output_tokens:6}}));
 };
 if(prompt.startsWith("这个事项是完结了吗")) {say(tool("alex_mission_status",{}).report);process.exit(0);}
-if(prompt.includes("${enough}")) {const [,generation]=prompt.match(/confirm_done，generation 填 (gen_\\w+)/);tool("alex_owner_request",{action:"confirm_done",generation});say("好");process.exit(0);}
+if(prompt.includes("${enough}")) {const [,generation]=context.match(/confirm_done，generation 填 (gen_\\w+)/);tool("alex_owner_request",{action:"confirm_done",generation});say("好");process.exit(0);}
 if(${steps}) tool("alex_owner_request",{action:"goal",goal:"交付计算库"${given ? ",milestones:" + JSON.stringify(given) : ""}});
 const repair=prompt.includes("独立检查 go-test 未通过");
 const attempt=fs.existsSync(file)?fs.readFileSync(file,"utf8").trim().split("\\n").length:0;
@@ -284,7 +286,9 @@ async function exercise(page, info, { needOwner = false, missingTool = false, st
       expect(mission.Status).toBe("active");
       expect(revisions[0].Milestones ?? []).toEqual(given ?? []);
       await page.goto(site + "/c/" + id);
-      await expect(page.getByText("是否做完由你确认")).toContainText(reached);
+      const told = page.locator("[data-system-notice]").filter({ hasText: "在这里说做完了" });
+      await expect(told).toContainText(reached);
+      await expect(told.getByRole("link", { name: "事项页" })).toHaveAttribute("href", "/missions/" + mid);
       if (given) return;
       await page.locator("textarea:visible").fill(enough);
       await page.getByRole("button", { name: "发送消息" }).click();

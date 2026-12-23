@@ -384,7 +384,7 @@ func (s *Store) ChangeControl(ctx context.Context, mid domain.MissionID, op Cont
 	}
 	if op.Tell != "" && c.Thread != "" {
 		if _, err = tx.ExecContext(ctx, `INSERT INTO messages(id,chat_id,thread_id,session_id,sender_type,sender_id,direction,content,created_at)
-		 SELECT ?,chat_id,id,'','system','hub','internal',?,? FROM threads WHERE id=?`, domain.NewID("msg"), op.Tell, now, c.Thread); err != nil {
+		 SELECT ?,chat_id,id,'','system','hub-result','internal',?,? FROM threads WHERE id=?`, domain.NewID("msg"), op.Tell, now, c.Thread); err != nil {
 			return c, err
 		}
 	}

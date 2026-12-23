@@ -449,7 +449,7 @@ func noticesIn(t *testing.T, h *Hub, tid domain.ThreadID) (out []string) {
 func toldIn(t *testing.T, h *Hub, tid domain.ThreadID) (out []string) {
 	t.Helper()
 	for _, m := range messagesIn(t, h, tid) {
-		if m.SenderType == "system" && m.SenderID == "hub" {
+		if m.SenderType == "system" && m.SenderID == "hub-result" {
 			out = append(out, m.Content)
 		}
 	}
