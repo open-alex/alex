@@ -485,6 +485,13 @@ func TestAScheduledTaskOfAClosedGoalDoesNotRun(t *testing.T) {
 					t.Fatalf("not in line: %+v %v", runs, err)
 				}
 				run := runs[1].Item.ThreadID
+				counted := func(want int) {
+					t.Helper()
+					if tr, err := h.store.GetTrigger(t.Context(), task.ID); err != nil || tr.RunCount != want {
+						t.Errorf("it says it ran %d times, want %d (%v)", tr.RunCount, want, err)
+					}
+				}
+				counted(1)
 				if err := h.store.UpdateMissionStatus(t.Context(), m.ID, status); err != nil {
 					t.Fatal(err)
 				}
@@ -497,6 +504,7 @@ func TestAScheduledTaskOfAClosedGoalDoesNotRun(t *testing.T) {
 				if v := openThread(t, h, run); v.Thread.Status != "interrupted" || !strings.Contains(v.said(), "「值班手册」已经结束，这一轮没有做") {
 					t.Errorf("%s: %s", v.Thread.Status, v.said())
 				}
+				counted(0)
 
 				before := threadCount(t, h)
 				_, waits, err := h.FireTriggerByID(t.Context(), task.ID)
@@ -506,6 +514,7 @@ func TestAScheduledTaskOfAClosedGoalDoesNotRun(t *testing.T) {
 				if after := threadCount(t, h); after != before {
 					t.Errorf("%d conversations, %d before", after, before)
 				}
+				counted(0)
 				// The owner himself may talk on there.
 				if res := tell(t, h, run, "那就这样", nil); res.Queued {
 					t.Fatalf("%+v", res)
@@ -515,5 +524,48 @@ func TestAScheduledTaskOfAClosedGoalDoesNotRun(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// Nor does it count if the owner stops it while it waits in line.
+func TestAScheduledTaskStoppedInLineDoesNotCount(t *testing.T) {
+	t.Parallel()
+	h, mac := ownerDesk(t)
+	if err := setDeviceTurns(t.Context(), h, mac.id, 1); err != nil {
+		t.Fatal(err)
+	}
+	a := chat(t, h, "别的事占着", map[string]string{"harness": "cc"})
+	busy := mac.dispatched(1)
+	th, err := h.store.GetThread(t.Context(), a.ThreadID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, err := h.store.CreateTrigger(t.Context(), domain.Trigger{AgentID: th.AgentID, Name: "巡检", Kind: "event", EventTopic: "x", Prompt: "看一遍值班手册", Tier: "workhorse", Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	counts := func(want int) {
+		t.Helper()
+		if tr, err := h.store.GetTrigger(t.Context(), task.ID); err != nil || tr.RunCount != want {
+			t.Errorf("it says it ran %d times, want %d (%v)", tr.RunCount, want, err)
+		}
+	}
+	for ran := range 2 {
+		if _, _, err := h.FireTriggerByID(t.Context(), task.ID); err != nil {
+			t.Fatal(err)
+		}
+		counts(ran + 1)
+		runs, err := h.store.LiveTurns(t.Context(), "")
+		if err != nil || len(runs) != 2 || runs[1].State != "queued" {
+			t.Fatalf("not in line: %+v %v", runs, err)
+		}
+		if ran == 0 {
+			mac.done(busy)
+			busy = mac.dispatched(2) // the first run is under way and stays counted
+			continue
+		}
+		mustStop(t, h, runs[1].Item.ThreadID, "")
+		counts(1)
+		mac.noMore(2)
 	}
 }

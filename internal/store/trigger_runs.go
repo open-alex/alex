@@ -194,6 +194,14 @@ func (s *Store) RecordTriggerExecution(ctx context.Context, id domain.TriggerID,
 	return err
 }
 
+// UncountTriggerRun takes back a run that waited in line and was never sent.
+// input is what it was to be sent with.
+func (s *Store) UncountTriggerRun(ctx context.Context, input domain.MessageID) error {
+	_, err := s.writer.ExecContext(ctx, `UPDATE triggers SET run_count=max(run_count-1,0) WHERE 'trigger:'||id=(
+ SELECT c.external_chat_id FROM messages m JOIN chats c ON c.id=m.chat_id WHERE m.id=? AND m.sender_id='trigger')`, input)
+	return err
+}
+
 func (s *Store) ListTriggers(ctx context.Context) ([]domain.Trigger, error) {
 	rows, err := s.reader.QueryContext(ctx,
 		`SELECT id, agent_id, mission_id, name, kind, schedule_expr, event_topic, prompt, tier, target_node, mode, coalesce_key, enabled, paused_by_restore, last_error, run_count, coalesced_count, next_run_at, last_run_at FROM triggers ORDER BY id ASC`,

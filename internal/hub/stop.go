@@ -123,6 +123,9 @@ func endHere(ctx context.Context, h *Hub, d store.Delivery, p map[string]any) er
 	if d.Source == "mission" {
 		p["mission_item_id"] = d.Item.ID
 	}
+	if p["unsent"] == true {
+		_ = h.store.UncountTriggerRun(ctx, d.Item.InputID)
+	}
 	raw, _ := json.Marshal(p)
 	return h.processNodeEvent(ctx, protocol.NodeEventParams{SessionID: d.Item.SessionID, EventType: protocol.EventSessionError, Payload: raw})
 }

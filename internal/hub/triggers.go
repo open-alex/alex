@@ -292,14 +292,14 @@ func (h *Hub) fireTrigger(ctx context.Context, tr domain.Trigger, reason string)
 	if err == nil {
 		res, err = h.Send(ctx, req)
 	}
-	errStr := ""
+	errStr, ran := "", 1
 	if err != nil {
-		errStr = inWords(err)
+		errStr, ran = inWords(err), 0
 	}
 	if key != "" && (err != nil || res.Steered || res.SessionID == "") {
 		_ = h.store.ReleaseUnsentTrigger(ctx, key)
 	}
-	_ = h.store.RecordTriggerExecution(ctx, tr.ID, nextRun, errStr, 1, 0)
+	_ = h.store.RecordTriggerExecution(ctx, tr.ID, nextRun, errStr, ran, 0)
 	h.bus.Publish("trigger.fired", map[string]any{
 		"trigger_id": tr.ID,
 		"reason":     reason,
