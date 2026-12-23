@@ -290,8 +290,9 @@ func TestLongAnswersStayWhole(t *testing.T) {
 	long := strings.Repeat("南京是六朝古都，秦淮河穿城而过。\n\n", 1500) + "完"
 	mac.says(cmd, "1", long)
 	mac.event(cmd.SessionID, protocol.EventToolStarted, ending(cmd, map[string]any{"id": "tool-1", "kind": "command", "tool": "shell"}))
-	mac.answers(cmd, long)
-	wantWords(t, h, res.ThreadID, "过程："+long, "我：写长一点", "答："+long)
+	wantWords(t, h, res.ThreadID, "过程："+long, "我：写长一点")
+	mac.answers(cmd, "再来："+long)
+	wantWords(t, h, res.ThreadID, "过程："+long, "我：写长一点", "答：再来："+long)
 
 	// More than anybody would read on a page: the beginning, and the rest as a file.
 	tell(t, h, res.ThreadID, "没完没了", nil)

@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
@@ -113,6 +115,9 @@ func (s *Store) SettleDraft(ctx context.Context, m domain.Message, d Draft, rest
 		if _, err = tx.ExecContext(ctx, `DELETE FROM messages WHERE id IN (`+told+`)`, m.ThreadID, m.SessionID, m.Content); err != nil {
 			return m, err
 		}
+		if err = sayOnce(ctx, tx, m); err != nil {
+			return m, err
+		}
 	}
 	if err = dropDraft(ctx, tx, m.ThreadID, d); err != nil {
 		return m, err
@@ -124,6 +129,54 @@ func (s *Store) SettleDraft(ctx context.Context, m domain.Message, d Draft, rest
 		}
 	}
 	return m, tx.Commit()
+}
+
+// sayOnce takes from in front of a turn's steps what its answer begins with. Claude
+// may answer, look at the output of a command it had left running, answer again,
+// and then give both answers as one.
+func sayOnce(ctx context.Context, tx *sql.Tx, m domain.Message) error {
+	rows, err := tx.QueryContext(ctx, `SELECT id,progress_before FROM tool_runs WHERE session_id=?1 AND message_id IN ('',?2) AND progress_before<>''
+ AND started_at>coalesce((SELECT max(json_extract(item,'$.enqueued_at')) FROM instructions WHERE session_id=?1 AND delivery<>''),'')
+ ORDER BY rtrim(started_at,'Z'),rowid`, m.SessionID, m.ID)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rows.Close() }()
+	type words struct{ step, text string }
+	var before []words
+	for rows.Next() {
+		var w words
+		if err := rows.Scan(&w.step, &w.text); err != nil {
+			return err
+		}
+		before = append(before, w)
+	}
+	if err := rows.Err(); err != nil || len(before) == 0 {
+		return err
+	}
+	// Secrets are masked in front of a step.
+	answer := strings.Split(RedactAndBoundPreview(m.Content, 2*len(m.Content)), "\n\n")
+	for _, w := range before {
+		said := strings.Split(w.text, "\n\n")
+		from, to := 0, 0
+		for i := 0; i+to-from < len(said); i++ {
+			n := 0
+			for n < len(answer) && i+n < len(said) && strings.TrimSpace(said[i+n]) == strings.TrimSpace(answer[n]) {
+				n++
+			}
+			if n > to-from {
+				from, to = i, i+n
+			}
+		}
+		if from == to {
+			continue
+		}
+		answer = answer[to-from:]
+		if _, err := tx.ExecContext(ctx, `UPDATE tool_runs SET progress_before=? WHERE id=?`, strings.Join(slices.Delete(said, from, to), "\n\n"), w.step); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // DropDraft is for words that a step has taken with it.

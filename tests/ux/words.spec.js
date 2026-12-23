@@ -54,6 +54,67 @@ test("写到一半插一句，前半截留在那句话上面，新的回答另�
   await capture(page, "cut-in");
 });
 
+// The order in which the real Claude tells these things: it answers while a
+// command runs in the background, and once that is done it looks at the output
+// and answers again, or finds its account at the limit.
+const claude = `#!${process.execPath}
+if (process.argv[2] !== "-p") process.exit(0);
+const line = (v) => console.log(JSON.stringify(v));
+const nap = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const say = (text) => line({ type: "assistant", message: { content: [{ type: "text", text }] } });
+const asked = process.argv.at(-1);
+const run = (id, command, background) => {
+  line({ type: "assistant", message: { content: [{ type: "tool_use", id, name: "Bash", input: { command, run_in_background: !!background } }] } });
+  if (background) line({ type: "system", subtype: "task_started", task_id: "b1", tool_use_id: id, is_backgrounded: true, task_type: "local_bash" });
+  line({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, is_error: false, content: "好" }] } });
+};
+const first = "手册改好了：第一章重写，第二章补了表。测试在后台跑。";
+line({ type: "system", subtype: "init", session_id: "s1" });
+if (asked.includes("先说一句")) say("我先改手册。");
+run("t1", "sed -i s/a/b/ handbook.md");
+run("t2", "make test", true);
+say(first);
+line({ type: "result", subtype: "success", is_error: false, result: first });
+nap(1500);
+line({ type: "system", subtype: "task_notification", task_id: "b1", tool_use_id: "t2", status: "completed" });
+line({ type: "system", subtype: "init", session_id: "s1" });
+say("看看测试的输出。");
+run("t3", "cat test.log");
+if (asked.includes("撞额度")) {
+  line({ type: "assistant", error: "rate_limit", message: { content: [{ type: "text", text: "You have hit your limit" }] } });
+  line({ type: "result", subtype: "success", is_error: true, api_error_status: 429, result: "You have hit your limit" });
+  process.exit(1);
+}
+say("测试都过了。");
+line({ type: "result", subtype: "success", is_error: false, result: "测试都过了。" });
+`;
+
+test.describe("先答一段，后台命令完了再看一眼，前面那段只有一遍", () => {
+  test.use({ claude });
+  for (const how of ["先说一句", "直接动手", "先说一句，撞额度", "直接动手，撞额度"]) {
+    test(how, async ({ page }) => {
+      await page.goto("/c");
+      const tier = await page.request.put("/api/v1/tiers/workhorse", {
+        headers: { "X-Alex-Web": "1", Origin: new URL(page.url()).origin },
+        data: { candidates: [{ harness: "cc" }], is_default: true },
+      });
+      expect(tier.ok(), await tier.text()).toBeTruthy();
+      await say(page, "整理手册，" + how);
+      await expect(page).toHaveURL(/\/c\/[^/]+$/);
+      const words = page.locator("[data-turn-progress], [data-turn-answer]");
+      await expect(words.filter({ hasText: "第一章重写" })).toHaveCount(1);
+      await expect(page.getByText("看看测试的输出。")).toBeVisible();
+      await expect(button(page, "停止执行")).toHaveCount(0);
+      await twice(page, async () => {
+        await expect(page.locator("[data-turn-answer]")).toContainText(how.includes("撞额度") ? "第一章重写" : /第一章重写.*测试都过了。/s);
+        await expect(page.getByText(/看看测试的输出。/)).toHaveCount(1);
+        expect((await page.locator("main").innerText()).split("第一章重写").length - 1).toBe(1);
+      });
+      await capture(page, "answered-before-a-step");
+    });
+  }
+});
+
 test("长回答写完后和刷新后都是全文，不挖掉中间", async ({ page }) => {
   await begin(page, "写长一点 [FAKE:OVERSIZE]");
   await twice(page, async () => {
