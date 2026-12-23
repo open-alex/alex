@@ -129,7 +129,7 @@ func TestFeishuSaysWhyNothingWasDone(t *testing.T) {
 			}
 			mark := "ERROR"
 			if running != "" {
-				mark = "DONE" // the stop is taken in and happens by itself
+				mark = "OnIt" // the card says so once the device is back and has stopped
 			}
 			if got := mock.mark("om_ask"); got != mark {
 				t.Errorf("marked %q", got)

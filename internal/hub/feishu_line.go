@@ -106,6 +106,7 @@ func (t *feishuTaken) isGone() bool {
 // about to begin.
 func (m *feishuLiveManager) begin(ctx context.Context, t *feishuTaken, mark string) {
 	m.mu.Lock()
+	defer m.mu.Unlock()
 	ctx, t.cancel = context.WithCancel(ctx)
 	if t.ev.ChatType == "p2p" {
 		chat := t.ev.bot.key(t.ev.ChatID)
@@ -114,16 +115,11 @@ func (m *feishuLiveManager) begin(ctx context.Context, t *feishuTaken, mark stri
 		}
 		m.last[chat] = t
 	}
-	m.mu.Unlock()
 	if rich, ok := t.reply.client.(FeishuRichClient); ok && isValidFeishuMessageID(t.ev.MessageID) {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		m.reactions.keep(t.ev.MessageID, t.reply.id, mark)
-		// Its place comes first even if Feishu is slow: the answer may be done before this is.
-		set := m.reactions.next(ctx, t.ev.MessageID)
-		m.wg.Go(func() {
-			defer cancel()
-			set(rich, FeishuReactionProcessing)
-		})
+		put := m.reactions.first(ctx, rich, t.ev.MessageID)
+		m.wg.Go(func() { defer cancel(); put() })
 	}
 	m.working.Go(func() { t.work(ctx, m) })
 }
