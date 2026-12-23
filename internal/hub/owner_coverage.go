@@ -184,11 +184,14 @@ func openWork(ctx context.Context, h *Hub, self domain.ThreadID, since time.Time
 	}
 	seen := map[string]bool{"": true, string(self): true}
 	add := func(p ProgressItem) error {
-		it := coverageItem{Mission: p.Mission, Thread: p.Thread, Title: p.name(), Since: p.Since, Todo: p.todo, After: latest}
+		it := coverageItem{Mission: p.Mission, Thread: p.Thread, Title: p.name(), Since: p.Since, After: latest}
 		if seen[it.key()] {
 			return nil
 		}
 		seen[it.key()] = true
+		if it.Todo, err = whatIsOpen(ctx, h, p); err != nil {
+			return err
+		}
 		if it.Mission != "" && it.Mission == here.MissionID {
 			it.Todo, it.Left = "", say.T("就是这条对话里的事，在这里直接说")
 		}
@@ -235,6 +238,39 @@ func openWork(ctx context.Context, h *Hub, self domain.ThreadID, since time.Time
 		}
 	}
 	return out, nil
+}
+
+// whatIsOpen says what is open about a piece of work that nobody has in hand and
+// nothing stands in the way of. No other place here judges whether something is
+// done. An answer never is: that it was all is for the owner to say.
+func whatIsOpen(ctx context.Context, h *Hub, it ProgressItem) (string, error) {
+	switch it.Phase {
+	case "failed":
+		return workBroke, nil
+	case "replied":
+		return workAnswered, nil
+	case "idle":
+	default:
+		return "", nil
+	}
+	m, _, err := h.store.GetMission(ctx, it.Mission)
+	if err != nil {
+		return "", err
+	}
+	c, err := h.store.Control(ctx, m.ID)
+	if err != nil {
+		return "", err
+	}
+	box, err := h.store.MissionMailboxProgress(ctx, m)
+	last, step := lastStatus(ctx, h, it.Thread), box.Latest
+	switch {
+	case err != nil || c.Asked && c.Revision == m.CurrentRevisionNo: // he called off what it was waiting for
+	case last == string(domain.SessionFailed) || last == string(domain.SessionPausedQuota) || step != nil && step.Status == "failed" && step.SessionID == "":
+		return workBroke, nil
+	case last == "" && step == nil && !(m.CurrentRevisionNo == 1 && say.Is(m.Ledger.Objective, projectSetupGoal)):
+		return workWaits, nil
+	}
+	return "", err
 }
 
 // mayTakeUp adds why Alex leaves a piece alone that looks as if nobody had it.
@@ -522,7 +558,11 @@ func standingOf(ctx context.Context, h *Hub, run coverageRun, it coverageItem, a
 	}
 	row.live, row.off = step.Status == "in_flight", run.Stopped || it.Off
 	begun := step.ID != "" && step.Status != "pending" && step.Status != "cancelled"
-	if row.todo = at.todo; row.todo == "" && (it.Halted || at.lane == "" && it.Mission == "" && th.Status == string(domain.SessionFailed)) {
+	open, err := whatIsOpen(ctx, h, at.ProgressItem)
+	if err != nil {
+		return "", "", err
+	}
+	if row.todo = open; row.todo == "" && (it.Halted || at.lane == "" && it.Mission == "" && th.Status == string(domain.SessionFailed)) {
 		row.todo = it.Todo
 	}
 	switch {
@@ -574,7 +614,7 @@ func standingOf(ctx context.Context, h *Hub, run coverageRun, it coverageItem, a
 		return pieceStopped, say.T("检查没过，返修没有做完"), nil
 	case at.Phase == "confirm":
 		return pieceConfirm, plainLabel(at.Detail, 160), nil
-	case at.todo == workAnswered:
+	case open == workAnswered:
 		return pieceAnswered, reply, nil
 	case at.lane == "doing": // its turn is over, and what it made is being checked
 		return pieceDoing, plainLabel(at.Detail, 100), nil

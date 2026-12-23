@@ -354,7 +354,7 @@ func TestAHandoverLeavesWhatIsNotItsOwn(t *testing.T) {
 	if err := d.h.store.UpdateThreadState(ctx, cmd.SessionID, domain.SlotReleased, "outcome_unknown"); err != nil {
 		t.Fatal(err)
 	}
-	group := d.broken("群里问的事", nil)
+	group := d.answered("群里问的事", nil)
 	oc, err := d.h.store.UpsertChat(ctx, domain.Chat{Channel: "feishu", ExternalChatID: "oc_group", AgentID: mustThread(t, d.h, group).AgentID})
 	if err != nil {
 		t.Fatal(err)
@@ -381,6 +381,41 @@ func TestAHandoverLeavesWhatIsNotItsOwn(t *testing.T) {
 		t.Fatalf("the wait is gone: %+v %v", c, err)
 	}
 	_ = unknown
+}
+
+// A failure he has read does not wait for him any more, and is still not done.
+// What was only set up, or what he no longer waits for, is not begun for him.
+func TestAHandoverKnowsWhatIsStillOpen(t *testing.T) {
+	d := newOpenDesk(t)
+	ctx := t.Context()
+	chat(t, d.h, "搬迁数据", withCC(nil))
+	cmd := d.next()
+	asks(t, d.h, cmd, map[string]any{"action": "goal", "goal": "搬迁数据"})
+	d.breaks(cmd)
+	d.h.tickControls(ctx)
+	if w := webCall(t, d.h, "POST", "/api/v1/progress/seen", map[string]string{"message_id": board(t, d.h).Owner[0].Message}, viaDomain); w.Code != 200 {
+		t.Fatal(w.Code, w.Body)
+	}
+	quiet := chat(t, d.h, "等 CI 过了接着部署", withCC(nil)).ThreadID
+	cmd = d.next()
+	asks(t, d.h, cmd, map[string]any{"action": "wait", "until": "time", "seconds": 7200, "then": "接着部署"})
+	d.finishes(cmd, "好。")
+	tell(t, d.h, quiet, "不用等了", nil)
+	cmd = d.next()
+	asks(t, d.h, cmd, map[string]any{"action": "cancel_wait"})
+	d.finishes(cmd, "好，不等了。")
+	setUp := addMission(t, d.h, "支付项目")
+	if _, err := d.h.store.Writer().ExecContext(ctx, `UPDATE missions SET ledger_json=json_set(ledger_json,'$.objective',?) WHERE id=?`, projectSetupGoal, setUp); err != nil {
+		t.Fatal(err)
+	}
+
+	id, _ := d.handOver("", sayOnWeb(viaDomain), nil)
+	if step := d.carries(); !strings.Contains(step.UserPrompt, "搬迁数据") || !strings.Contains(step.UserPrompt, "中途断了") {
+		t.Fatal(step.UserPrompt)
+	}
+	d.rests()
+	d.stands(id, "接着部署", "left", "")
+	d.stands(id, "支付项目", "left", "")
 }
 
 // Work in the same directory is done one after the other. While the owner is
@@ -557,6 +592,52 @@ func TestSayingItTwiceBeginsNothingTwice(t *testing.T) {
 			d.rests()
 			d.stands(id3, "整理值班手册", "left", "还没看")
 		})
+	}
+}
+
+// Said again while the last piece ends, the sentence is taken up after the receipt
+// is written. He had not read that, so what failed does not get another turn.
+func TestASentenceOlderThanTheReceiptBeginsNothing(t *testing.T) {
+	d := newOpenDesk(t)
+	d.broken("整理值班手册", nil)
+	id, _ := d.handOver("", sayOnWeb(viaDomain), nil)
+	step := d.carries()
+	again := tell(t, d.h, "", "没完成的都做掉", nil).ThreadID
+	asked := d.next()
+	d.mac.works(asked, "b")
+	d.breaks(step)
+	d.over(id)
+	if out := asks(t, d.h, asked, map[string]any{"action": "take_over"}); !strings.Contains(out["receipt"].(string), "没有再做第二遍") {
+		t.Fatal(out)
+	}
+	d.finishes(asked, "已经过完一遍了。")
+	d.rests()
+	if v := d.list(again); v.State != "" {
+		t.Fatalf("%+v", v)
+	}
+	// Now that it is there, he can ask for another one.
+	d.handOver("", sayOnWeb(viaDomain), nil)
+	d.breaks(d.carries())
+}
+
+// While he is being answered where he handed the work over, he may be calling it
+// off, so nothing begins before the answer is there.
+func TestNothingBeginsWhileHeIsAnswered(t *testing.T) {
+	d := newOpenDesk(t)
+	for _, title := range []string{"整理值班手册", "核对发布清单", "写一页说明"} {
+		d.broken(title, nil)
+	}
+	id, _ := d.handOver("", sayOnWeb(viaDomain), nil)
+	first := d.carries()
+	d.next()
+	tell(t, d.h, id, "先等一下，我想想", nil)
+	asked := d.next()
+	d.mac.works(asked, "a")
+	d.finishes(first, "好了。")
+	d.rests()
+	d.finishes(asked, "好，那我接着往下做。")
+	if last := d.carries(); !strings.Contains(last.UserPrompt, "写一页说明") {
+		t.Fatal(last.UserPrompt)
 	}
 }
 
@@ -944,11 +1025,14 @@ func TestWhatGoesOutWhileHeStopsItIsStopped(t *testing.T) {
 func TestWhatIsBeingMendedIsStoppedToo(t *testing.T) {
 	d := newOpenDesk(t)
 	d.hosts()
-	piece := d.broken("改甲", map[string]string{"cwd": hostedRepo})
+	piece := d.broken("改甲", map[string]string{"cwd": hostedRepo, "permission_mode": "bypass"})
 	id, _ := d.handOver("", sayOnWeb(viaDomain), nil)
 	d.changes(d.carries())
 	d.checkFails(mustThread(t, d.h, piece).MissionID)
 	mends := d.next()
+	if mends.PermissionMode != domain.PermDefault { // it is the same round, and he is just as far away
+		t.Fatalf("mends with %s", mends.PermissionMode)
+	}
 	d.mac.works(mends, "a")
 	d.rests()
 	d.stands(id, "改甲", "doing", "")

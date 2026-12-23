@@ -655,6 +655,54 @@ func handoverReceipts(ctx context.Context, h *Hub, since time.Time) (out []notic
 	return out, nil
 }
 
+// askedToTakeOver is the owner saying in a conversation that Alex is to do what is open.
+func askedToTakeOver(ctx context.Context, c *ownerCall) (string, error) {
+	var since time.Time // how far back he wants to go, if he said so
+	switch {
+	case c.q.At != "":
+		at, err := time.Parse(time.RFC3339, c.q.At)
+		if err != nil || at.After(c.h.now()) {
+			return "", say.Errorf("at 要写成带时区的过去时刻，现在是 %s", c.h.now().Local().Format(time.RFC3339))
+		}
+		since = at
+	case c.q.Seconds > 0:
+		since = c.h.now().Add(-time.Duration(min(c.q.Seconds, int64(100*365*24*time.Hour/time.Second))) * time.Second)
+	}
+	// A sentence from before the last receipt asked for what that one reports.
+	if msg, err := alreadyDone(ctx, c.h, c.turn.Message); err != nil || msg != "" {
+		return msg, err
+	}
+	return takeOver(ctx, c.h, c.th.ID, since)
+}
+
+// whatFollows tells the model what is not its to do after a request.
+func whatFollows(action string) string {
+	if action != "take_over" {
+		return ""
+	}
+	return "名单里的事由 Alex 一件件派下去，你不用动手，也不要自己去做其中任何一件。本人要停下整批，用 cancel_wait；只去掉一件，用 cancel_wait 加 mission_id。本人答了要算多久以内的，再用 take_over，seconds 写往回多少秒，全部就写 315360000。"
+}
+
+// cancelsHandover stops the handover, or takes one piece out of it, if that is
+// what there is to call off and not a wait of this conversation's own.
+func cancelsHandover(ctx context.Context, c *ownerCall) (done store.OwnerRequest, meant bool, err error) {
+	at, _, on := goingOn(ctx, c.h)
+	if !on {
+		return done, false, nil
+	}
+	if done.Mission = c.q.Mission; done.Mission != "" && done.Mission != c.th.MissionID {
+		done.Receipt, err = leaveOut(ctx, c.h, string(done.Mission))
+		return done, true, err
+	}
+	own, err := c.h.store.Control(ctx, c.th.MissionID)
+	if err != nil || c.th.MissionID != "" && (at != c.th.ID || own.WaitID != "") {
+		return done, false, err
+	}
+	done.Mission = c.th.MissionID
+	done.Receipt, err = callOff(ctx, c.h, "")
+	return done, true, err
+}
+
 // alreadyDone returns the last receipt if a sentence is older than it. He had not
 // read it yet, so he did not ask for another round.
 func alreadyDone(ctx context.Context, h *Hub, said domain.MessageID) (string, error) {
