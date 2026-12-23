@@ -140,9 +140,17 @@ func TestWordsWaitWhateverTheTurnIsAt(t *testing.T) {
 		if s := openThread(t, h, res.ThreadID).Session.Status; s != domain.SessionWaitingApproval {
 			t.Fatalf("the turn is %s", s)
 		}
-		tell(t, h, res.ThreadID, "顺便把标题改短", nil)
-		wantWaiting(t, h, res.ThreadID, "held", "等它做完就发", "顺便把标题改短")
+		// The page and the answer to a chat message say the same.
+		const note = "它在等你批准，请先点那张批准卡片，这句随后送到"
+		if said := tell(t, h, res.ThreadID, "顺便把标题改短", nil).StatusText; said != note {
+			t.Fatalf("answered %q", said)
+		}
+		wantWaiting(t, h, res.ThreadID, "held", note, "顺便把标题改短")
 		mac.noMore(1)
+		if w := webCall(t, h, "POST", "/api/v1/approvals/apr_1/resolve", map[string]any{"approved": true, "resolver": "owner-web"}, nil); w.Code != 200 {
+			t.Fatalf("approve: %d %s", w.Code, w.Body)
+		}
+		wantWaiting(t, h, res.ThreadID, "held", "等它做完就发", "顺便把标题改短")
 		mac.done(first)
 		if next := mac.dispatched(2); next.SessionID != first.SessionID || next.UserPrompt != "顺便把标题改短" {
 			t.Fatalf("%+v", next)

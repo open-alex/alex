@@ -1,5 +1,7 @@
 import { t } from "@lingui/core/macro";
+import type { QueryClient } from "@tanstack/react-query";
 import { useCallback, useSyncExternalStore, type KeyboardEvent, type SetStateAction } from "react";
+import { api } from "@/api/client";
 
 /** 首页和对话页共用：回车发送；Shift+回车，或触屏上的回车换行；⌘/Ctrl+回车总是发送。 */
 export function sendOnEnter(send: () => void) {
@@ -23,6 +25,18 @@ export function SendHint() {
   );
 }
 
+/**
+ * 这句话用哪个档位。页面刚打开就发，档位还没读到，等它几秒再带上默认的：不带档位，
+ * 总台就挑第一个能用的执行器，不是本人设的那个。读不到也照常发，话不能丢。
+ */
+export async function tierToSend(qc: QueryClient, chosen: string): Promise<string | undefined> {
+  if (chosen) return chosen;
+  const read = qc.ensureQueryData({ queryKey: ["tiers"], queryFn: api.tiers }).catch(() => undefined);
+  const late = new Promise<undefined>((done) => window.setTimeout(done, 5000));
+  const tiers = (await Promise.race([read, late]))?.tiers;
+  return (tiers?.find((t) => t.is_default) ?? tiers?.[0])?.id;
+}
+
 const PREFIX = "alex.draft.";
 const NUMBER = "alex.draft-number.";
 const drafts = new Map<string, string>();
@@ -35,6 +49,7 @@ function readDraft(id: string): string {
 }
 
 function writeDraft(id: string, text: string) {
+  if (text === readDraft(id)) return; // 离开这一页时从存储里拿掉的，不能又写回去
   drafts.set(id, text);
   try {
     if (text) sessionStorage.setItem(PREFIX + id, text);
@@ -81,11 +96,13 @@ function numberOf(id: string, words: string): string {
 /**
  * 把一个输入框里的话发出去，send 拿到这句话的编号。没等到结果就刷新的，话多半已经送到，
  * 不再留着，免得又发一遍；没发成的、发送之后又改过的，照旧留着。
+ * first 是发之前要等的，等的时候还没发，刷新了字照旧留着。
  * 用 beforeunload，因为浏览器会在 pagehide 之前掐断请求，看着像发送失败。手机 Safari 没有这个事件，刷新后字还在。
  */
-export async function sendDraft<T>(id: string, assets: string[], send: (number: string) => Promise<T>) {
+export async function sendDraft<T>(id: string, assets: string[], send: (number: string) => Promise<T>, first?: Promise<unknown>) {
   const sent = readDraft(id);
   const number = numberOf(id, JSON.stringify([sent, ...assets]));
+  await first;
   const leave = () => {
     if (sessionStorage.getItem(PREFIX + id) === sent) sessionStorage.removeItem(PREFIX + id);
   };

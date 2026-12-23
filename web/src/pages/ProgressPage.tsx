@@ -3,6 +3,7 @@ import { t } from "@lingui/core/macro";
 import { WorkHeader } from "./WorkHeader";
 import { workCode } from "@/lib/workStatus";
 import { OwnerNotice } from "@/components/OwnerNotice";
+import { isUnread, Unread } from "@/components/Unread";
 import { WaitContext } from "@/components/WaitContext";
 import {
   waitForMission,
@@ -85,10 +86,13 @@ const date = (v?: string) =>
       })
     : "";
 export function ProgressStrip() {
-  const { data, error } = useProgress();
+  const query = useProgress();
+  const data = query.data;
+  if (isUnread(query)) return <Unread of={query} />;
   return (
     <div
       data-progress-strip
+      data-now
       className="grid min-w-0 grid-cols-2 gap-2 sm:grid-cols-4"
     >
       {lanes.map(({ id, name, icon: Icon, color }) => (
@@ -105,9 +109,7 @@ export function ProgressStrip() {
             </strong>
           </span>
           <span className={"truncate " + small}>
-            {error
-              ? t`读取失败，可重试`
-              : (data?.[id][0]?.title ?? (data ? t`暂无` : t`正在读取…`))}
+            {data?.[id][0]?.title ?? (data ? t`暂无` : t`正在读取…`)}
           </span>
         </Link>
       ))}
@@ -241,7 +243,7 @@ export function ProgressPage() {
                 },
                 {
                   key: "replied",
-                  name: t`已回复 · 未核实交付`,
+                  name: t`有结果，等你看`,
                   items: data.replied,
                 },
                 { key: "idle", name: t`待开始`, items: data.idle },

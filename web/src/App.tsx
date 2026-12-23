@@ -23,6 +23,8 @@ const queryClient = new QueryClient({
     mutations: { networkMode: "always" },
   },
 });
+// 能不能连上 Alex 就看它，没有网络也照问。等到超时的不再等一遍，要早点告诉本人。
+queryClient.setQueryDefaults(["status"], { networkMode: "always", retry: (n, e) => n < 1 && e.name !== "TimeoutError" });
 
 export function App() {
   return (

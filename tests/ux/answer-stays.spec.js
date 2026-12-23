@@ -1,0 +1,164 @@
+import { test, expect, capture } from "./fixture.js";
+
+// Writes like the real one: a few words at a time. What comes after the text is
+// named in the sentence it was given.
+const claude = `#!${process.execPath}
+if (process.argv.includes("--version")) process.exit(0);
+const line = (v) => console.log(JSON.stringify(v));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const words = process.argv.at(-1);
+(async () => {
+  line({ type: "system", subtype: "init", session_id: "native" });
+  let text = "";
+  for (let i = 1; i <= (words.includes("[SHORT]") ? 8 : 40); i++) {
+    const more = "第" + i + "句说到这里。" + (i % 5 ? "" : "\\n\\n");
+    text += more;
+    line({ type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text: more } } });
+    await sleep(40);
+  }
+  if (words.includes("[PAUSE]")) await sleep(4000);
+  if (words.includes("[BROKEN]")) return line({ type: "result", is_error: true, result: "503 upstream unavailable" });
+  if (words.includes("[LIMIT]")) return line({ type: "result", is_error: true, result: "429 rate_limit" });
+  line({ type: "assistant", message: { content: [{ type: "text", text }] } });
+  line({ type: "result", is_error: false, result: text, usage: { input_tokens: 1, output_tokens: 1 } });
+})();
+`;
+test.use({ claude, trace: "off" });
+
+const box = (page) => page.locator("main textarea:visible");
+const button = (page, name) => page.getByRole("button", { name, exact: true });
+const say = async (page, text) => {
+  await box(page).fill(text);
+  await button(page, "发送消息").click();
+};
+const written = (page, words) => expect(page.locator("[data-turn-answer]").last()).toContainText(words, { timeout: 15000 });
+
+// Everything Alex has said in the conversation, looked at in every frame.
+const watch = (page) => page.evaluate(() => {
+  window.frames_ = [];
+  const look = () => {
+    const said = [...document.querySelectorAll("[data-turn-progress],[data-turn-answer]")].map((e) => e.textContent).join("").replace(/\s/g, "");
+    const last = window.frames_.at(-1);
+    const notice = !!document.querySelector("[data-system-notice]");
+    const cut = [...document.querySelectorAll("[data-trace-disclosure]")].some((e) => e.textContent.includes("已中断"));
+    if (!last || last.said !== said || last.notice !== notice || last.cut !== cut)
+      window.frames_.push({ at: Math.round(performance.now()), said, notice, cut });
+    requestAnimationFrame(look);
+  };
+  look();
+});
+const frames = async (page) => {
+  const all = await page.evaluate(() => window.frames_);
+  await test.info().attach("frames.json", { body: JSON.stringify(all.map((f) => ({ ...f, said: f.said.length })), null, 1), contentType: "application/json" });
+  return all;
+};
+// Each frame goes on from the one before: nothing gone, nothing back to an older half, nothing twice.
+const shrunk = (all) => all.flatMap((f, i) => (i && !f.said.startsWith(all[i - 1].said) ? [`${f.at}ms：${all[i - 1].said.length} 字变成 ${f.said.length} 字`] : []));
+
+// The conversation takes a moment to read, as it does on a busy machine or over the domain.
+const slowly = (page, ms) => page.route("**/api/v1/threads/thr_*", async (route) => {
+  await new Promise((r) => setTimeout(r, ms));
+  await route.continue().catch(() => {});
+});
+
+async function open(page, candidates = [{ harness: "cc" }]) {
+  await page.goto("/");
+  const tier = await page.request.put("/api/v1/tiers/workhorse", {
+    headers: { "X-Alex-Web": "1", Origin: new URL(page.url()).origin }, data: { candidates, is_default: true },
+  });
+  expect(tier.ok(), await tier.text()).toBeTruthy();
+  await page.goto("/c");
+  await slowly(page, 300);
+  await watch(page);
+}
+
+for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
+  test.describe(() => {
+    test.use({ entry });
+
+    test(`写完那一刻，整段回答一直在，不消失也不出现两份 ${entry} ${width}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await open(page);
+      await say(page, "讲一段");
+      await written(page, "第40句");
+      await expect(button(page, "复制回复内容")).toBeVisible();
+      await page.waitForTimeout(600);
+      expect(shrunk(await frames(page))).toEqual([]);
+      await capture(page, "done");
+    });
+  });
+}
+
+test("写到一半又说了一句，写完时不退回说那句话时的半截，接着做的下一轮也不把它挤掉", async ({ page }) => {
+  await open(page);
+  await say(page, "讲一段");
+  await written(page, "第8句");
+  await say(page, "再讲一段短的 [SHORT]");
+  await expect(page.locator("[data-waiting]")).toHaveCount(1);
+  await expect(page.locator("[data-turn-answer]")).toHaveCount(2, { timeout: 15000 });
+  await expect(button(page, "复制回复内容")).toHaveCount(2, { timeout: 15000 });
+  await page.waitForTimeout(600);
+  expect(shrunk(await frames(page))).toEqual([]);
+});
+
+for (const [how, words] of [["点了停止", "讲一段"], ["中途出错", "讲一段短的 [SHORT] [BROKEN]"]]) {
+  test(how + "，写出来的字留到写明结果为止，不先变空、不退回半截", async ({ page }) => {
+    await open(page);
+    await say(page, words);
+    await written(page, "第6句");
+    if (how === "点了停止") await button(page, "停止执行").click();
+    await expect(page.locator("[data-system-notice]")).toHaveCount(1, { timeout: 15000 });
+    await page.waitForTimeout(600);
+    const all = await frames(page);
+    const told = all.findIndex((f) => f.notice);
+    expect(shrunk(all.slice(0, told))).toEqual([]);
+    // Whatever is kept of it is settled in one go, too.
+    expect(new Set(all.slice(told).map((f) => f.said)).size).toBe(1);
+  });
+}
+
+test("额度用完由别家接手，先前的半截收起以后不再冒出来", async ({ page }) => {
+  await open(page, [{ harness: "cc" }, { harness: "fake" }]);
+  await say(page, "讲一段短的 [SHORT] [LIMIT] [FAKE:STREAM]");
+  await expect(page.locator("[data-turn-answer]").last()).toHaveText("检查完成，可以继续。", { timeout: 20000 });
+  await expect(button(page, "复制回复内容")).toBeVisible();
+  await page.waitForTimeout(600);
+  const all = await frames(page);
+  const next = all.findIndex((f) => f.said.includes("我先检查"));
+  const before = all.slice(0, next);
+  expect(next).toBeGreaterThan(0);
+  const gone = before.findIndex((f, i) => i && !f.said && before[i - 1].said);
+  expect(shrunk(before.slice(0, gone < 0 ? next : gone))).toEqual([]);
+  if (gone > 0) expect(before.slice(gone).some((f) => f.said)).toBe(false);
+  expect(shrunk(all.slice(next))).toEqual([]);
+});
+
+test("它当场听到你插的话，先答一句，前后的字都不倒退，在跑的命令也不写成已中断", async ({ page }) => {
+  await open(page, [{ harness: "fake" }]);
+  await say(page, "看看项目 [FAKE:STREAM]");
+  await expect(page.locator("[data-trace-disclosure]").first()).toContainText("正在执行");
+  await say(page, "顺便看看测试");
+  await expect(page.getByText("检查完成，可以继续。")).toBeVisible({ timeout: 15000 });
+  await expect(page.locator("[data-live-activity]")).toHaveCount(0);
+  await page.waitForTimeout(600);
+  const all = await frames(page);
+  expect(all.filter((f) => f.cut)).toEqual([]);
+  for (const words of ["我先检查项目目录。", "STEER_APPLIED:顺便看看测试", "目录已核对。接下来跑测试。", "检查完成，可以继续。"]) {
+    const from = all.findIndex((f) => f.said.includes(words));
+    expect(from, words).toBeGreaterThan(-1);
+    expect(all.slice(from).filter((f) => !f.said.includes(words)), words + " 出现以后又不见了").toEqual([]);
+  }
+});
+
+test("字停住超过两秒还没完，末尾显示还在做，接着写就收起", async ({ page }) => {
+  await open(page);
+  await say(page, "讲一段短的 [SHORT] [PAUSE]");
+  await written(page, "第8句");
+  const busy = page.locator("[data-live-activity-header]");
+  await expect(busy).toHaveCount(0);
+  await expect(busy).toHaveText("思考中", { timeout: 3000 });
+  await capture(page, "still-at-it");
+  await expect(button(page, "复制回复内容")).toBeVisible({ timeout: 10000 });
+  await expect(busy).toHaveCount(0);
+  expect(shrunk(await frames(page))).toEqual([]);
+});

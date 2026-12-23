@@ -5,7 +5,7 @@ import { threadActivity, type Activity } from "@/components/chat/threadActivity"
 import { ProgressStrip } from "./ProgressPage";
 import { OwnerNotice } from "@/components/OwnerNotice";
 import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
-import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useMutationState, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUp, CheckCircle2, Compass, Monitor, ServerOff, Stamp, Target, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useLocation } from "wouter";
@@ -22,9 +22,11 @@ import { ApprovalContent, ApprovalFlags, approvalDeadline } from "@/components/a
 import { ChannelLogo, ExecutorLogo, HARNESS_DISPLAY } from "@/components/brand/ProductLogo";
 import { harnessDisplayName, healthBadgeMeta, healthNote } from "@/components/models/modelUtils";
 import { BudgetNotice } from "@/components/BudgetNotice";
+import { Reading } from "@/components/Unread";
 import { RouteQuestions } from "@/components/RouteQuestions";
 import { routedBy } from "@/lib/routes";
-import { SendHint, sendDraft, sendOnEnter, useTextDraft } from "@/lib/composer";
+import { SendHint, sendDraft, sendOnEnter, tierToSend, useTextDraft } from "@/lib/composer";
+import { useFailure } from "@/lib/useFailure";
 import { NodeState } from "@/components/nodes/NodeVersion";
 import { EMPTY_OVERRIDE, hasComposerOverride, TierComposerBar, type ComposerOverride } from "@/components/TierComposerBar";
 
@@ -48,17 +50,6 @@ function threadStatusMeta(activity: Activity): {
   }
 }
 
-function actionLabel(action?: string): string {
-  switch (action) {
-    case "steer_running":
-      return t`追加至运行中会话`;
-    case "append_warm":
-      return t`接续热会话`;
-    default:
-      return t`新建会话`;
-  }
-}
-
 const SENDING = { mutationKey: ["send", "home"] };
 
 export function OverviewPage() {
@@ -70,14 +61,14 @@ export function OverviewPage() {
   const [override, setOverride] = useState<ComposerOverride>(EMPTY_OVERRIDE);
   const [permissionMode, setPermissionMode] = useState<PermissionMode>("default");
   const [bypassDismissed, setBypassDismissed] = useState(false);
-  const [lastRoute, setLastRoute] = useState<SendChatResult | null>(null);
-  const [sendErr, setSendErr] = useState<string | null>(null);
+  const [lastRoute, setLastRoute] = useState<{ res: SendChatResult; said: string } | null>(null);
+  const [sendErr, setSendErr] = useFailure();
   const replyRef = useRef<HTMLDivElement>(null);
 
   // The composer stays fixed below its own scroll pane. Reveal a new
   // answer once, without jumping again when the dashboard refreshes.
   useLayoutEffect(() => {
-    if (lastRoute?.status_text) replyRef.current?.scrollIntoView({ block: "nearest" });
+    if (lastRoute?.res.status_text) replyRef.current?.scrollIntoView({ block: "nearest" });
   }, [lastRoute]);
 
   const handlePermissionChange = (next: PermissionMode) => {
@@ -120,28 +111,31 @@ export function OverviewPage() {
     onMutate: () => prompt,
     mutationFn: () => {
       const overridden = hasComposerOverride(override);
+      const tier = tierToSend(qc, selectedTierId);
       const payload = {
         prompt: prompt.trim(),
-        tier: selectedTierId || undefined,
         node: overridden && override.node ? override.node : undefined,
         harness: overridden && override.harness ? override.harness : undefined,
         model: overridden && override.model ? override.model : undefined,
         effort: overridden && override.effort ? override.effort : undefined,
         permission_mode: permissionMode,
       };
-      return sendDraft("home", [], (external_msg_id) => (autoRoute ? api.intakeSend : api.sendChat)({ ...payload, external_msg_id }));
+      return sendDraft("home", [], async (external_msg_id) => (autoRoute ? api.intakeSend : api.sendChat)({ ...payload, tier: await tier, external_msg_id }), tier);
     },
     onSuccess: (res, _, sent) => {
       setPrompt((current) => (current === sent ? "" : current));
       setSendErr(null);
       setOverride(EMPTY_OVERRIDE);
-      setLastRoute(res.asking ? null : res);
+      setLastRoute(res.asking ? null : { res, said: sent });
       void qc.invalidateQueries({ queryKey: ["routeQuestions"] });
       void qc.invalidateQueries({ queryKey: ["threads"] });
       void qc.invalidateQueries({ queryKey: ["status"] });
       follow(res);
     },
-    onError: (e: Error) => setSendErr(e.message),
+    onError: (e: Error, _, sent) => {
+      setSendErr(e);
+      if (sent) setPrompt((current) => (current === sent ? sent : [sent, current].filter(Boolean).join("\n")));
+    },
   });
 
   const pending = approvalsQ.data ?? [];
@@ -155,28 +149,27 @@ export function OverviewPage() {
   const slotCap = st?.slot_status.slot_cap ?? 2;
   const nodesOnline = st?.nodes_online ?? 0;
   const noOnlineNodes = !!st && nodesOnline === 0;
-  const sending = useIsMutating(SENDING) > 0;
+  // 发出去还没着落的那句。它已经不在输入框里了，没发成才回去。
+  const [going] = useMutationState({ filters: { ...SENDING, status: "pending" }, select: (m) => m.state.context as string });
+  const sending = going !== undefined;
   const canSend = !noOnlineNodes && !!prompt.trim() && !sending;
   // 连按两下时，第二下赶在页面重画之前，canSend 还是旧的，所以发的那一刻再查一次。
   const send = () => {
     if (canSend && !qc.isMutating(SENDING)) sendMut.mutate();
   };
-  const reusePct = ((st?.telemetry.prefix_reuse_rate ?? 0) * 100).toFixed(1);
   const enabledTriggers = triggers.filter((t) => t.enabled && !t.paused_by_restore).length;
   const pausedRestoreTriggers = triggers.filter((t) => t.paused_by_restore).length;
   const feishuRunning = feishuStQ.data?.running ?? false;
-  const classifier = classifierQ.data?.on ? classifierQ.data.candidates[0]?.model || t`已开启` : t`未开启`;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[var(--hairline)] px-5 max-md:px-4">
         <div className="flex min-w-0 items-center gap-2">
           <span className="text-[13.5px] font-semibold">{t`总台`}</span>
-          <Badge size="sm" tone="info" dot={activeSlots > 0} live={activeSlots > 0}>{t`正在做 ${activeSlots}/${slotCap}`}
+          <Badge data-now size="sm" tone="info" dot={activeSlots > 0} live={activeSlots > 0}>{t`正在做 ${activeSlots}/${slotCap}`}
           </Badge>
-          <Badge size="sm" className="hidden xl:inline-flex">{t`有缓存读取的记录 ${st?.telemetry.event_count ? reusePct+"%" : "—"}`}</Badge><Badge size="sm" className="hidden sm:inline-flex">{t`分类器: ${classifier}`}</Badge>
         </div>
-        <span className="hidden shrink-0 text-[12px] text-[var(--ink-3)] sm:inline">
+        <span data-now className="hidden shrink-0 text-[12px] text-[var(--ink-3)] sm:inline">
           {st
             ? t`${feishuStQ.data?.configured ? (feishuRunning ? t`飞书运行中` : feishuStQ.data?.last_error ? t`飞书异常` : t`飞书已停止`) : t`飞书未接入`} · ${st.nodes_online}/${st.nodes_total} 设备在线`
             : t`加载中…`}
@@ -200,23 +193,16 @@ export function OverviewPage() {
               <Compass className="mt-0.5 size-4 shrink-0 text-[var(--working-fg)]" strokeWidth={1.75} />
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-semibold text-[var(--working-fg)]">
-                    {lastRoute.status_text ? t`Alex 的回答` : t`最近分流：${actionLabel(lastRoute.route_action)}`}
-                  </span>
-                  {lastRoute.route_backend && (
-                    <Badge size="sm" tone="info">
-                      {routedBy(lastRoute.route_backend)}
-                      {lastRoute.route_confidence && lastRoute.route_backend !== "owner" ? ` · ${(lastRoute.route_confidence * 100).toFixed(0)}%` : ""}
-                    </Badge>
-                  )}
+                  <span className="font-semibold text-[var(--working-fg)]" title={routedBy(lastRoute.res.route_backend)}>{t`Alex 的回答`}</span>
+                  <span className="min-w-0 truncate text-[12.5px] text-[var(--ink-2)]" title={lastRoute.said}>{t`你说：${lastRoute.said}`}</span>
                 </div>
                 <div className="mt-1 text-[12.5px] text-[var(--ink-2)]">
-                  {lastRoute.status_text ? <MarkdownMessage content={lastRoute.status_text}/> : (
-                    <span className="whitespace-pre-wrap">{lastRoute.route_reason}</span>
+                  {lastRoute.res.status_text ? <MarkdownMessage content={lastRoute.res.status_text}/> : (
+                    <span className="whitespace-pre-wrap">{lastRoute.res.route_reason}</span>
                   )}
                 </div>
-                {lastRoute.status_text && lastRoute.thread_id && (
-                  <Link href={`/c/${lastRoute.thread_id}`} className="mt-1 inline-block text-[12px] text-[var(--working-fg)] no-underline hover:underline">{t`查看记录`}</Link>
+                {lastRoute.res.status_text && lastRoute.res.thread_id && (
+                  <Link href={`/c/${lastRoute.res.thread_id}`} className="mt-1 inline-block text-[12px] text-[var(--working-fg)] no-underline hover:underline">{t`查看记录`}</Link>
                 )}
               </div>
               <IconButton
@@ -228,7 +214,7 @@ export function OverviewPage() {
             </div>
           )}
 
-          <RouteQuestions onPicked={(res) => { setLastRoute(res); follow(res); }} />
+          <RouteQuestions onPicked={(res, said) => { setLastRoute({ res, said }); follow(res); }} />
 
           <BudgetNotice />
 
@@ -250,8 +236,8 @@ export function OverviewPage() {
               <Card>
                 <CardHeader
                   title={t`需要你`}
-                  description={t`待拍板的工具审批与敏感操作`}
-                  action={<Badge tone={pending.length > 0 ? "warning" : "success"}>{pending.length}</Badge>}
+                  description={t`要你点头才会做的操作`}
+                  action={approvalsQ.data && <Badge data-now tone={pending.length > 0 ? "warning" : "success"}>{pending.length}</Badge>}
                 />
                 <CardContent>
                   {(resolveMut.error || resolveMut.data?.saved) && (
@@ -259,11 +245,9 @@ export function OverviewPage() {
                       {resolveMut.error?.message ?? resolveMut.data?.saved}
                     </div>
                   )}
-                  {approvalsQ.isLoading ? (
-                    <div className="flex items-center gap-2 py-2 text-[var(--ink-3)]"><Spinner size={14} />{" "}{t`加载中…`}</div>
-                  ) : pending.length === 0 ? (
+                  {!approvalsQ.data ? <Reading of={approvalsQ} /> : pending.length === 0 ? (
                     <div className="flex items-center gap-2 py-1 text-[13px] text-[var(--ink-3)]">
-                      <CheckCircle2 className="size-4 text-[var(--success)]" strokeWidth={1.75} />{t`当前没有阻塞等待审批的操作。`}</div>
+                      <CheckCircle2 className="size-4 text-[var(--success)]" strokeWidth={1.75} />{t`现在没有要你批准的操作`}</div>
                   ) : (
                     <div className="flex flex-col divide-y divide-[var(--hairline)]">
                       {pending.map((a) => {
@@ -323,13 +307,11 @@ export function OverviewPage() {
               <Card>
                 <CardHeader
                   title={t`最近的对话`}
-                  description={t`来自 Web、飞书 @bot 与 Trigger 的统一时间线`}
+                  description={t`网页、飞书和自动化里的都在这里`}
                   action={<Link href="/c" className="text-[12px] text-[var(--working-fg)] no-underline hover:underline">{t`全部对话`}</Link>}
                 />
                 <CardContent>
-                  {threadsQ.isLoading ? (
-                    <div className="flex items-center gap-2 py-2 text-[var(--ink-3)]"><Spinner size={14} />{" "}{t`加载中…`}</div>
-                  ) : threads.length === 0 ? (
+                  {!threadsQ.data ? <Reading of={threadsQ} /> : threads.length === 0 ? (
                     <EmptyState bare title={t`还没有会话`} text={t`在下方输入框发送第一条任务，或先启动设备。`} />
                   ) : (
                     <div className="flex flex-col divide-y divide-[var(--hairline)]">
@@ -402,14 +384,14 @@ export function OverviewPage() {
                       </Badge>
                     </Link>
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[var(--ink-2)]">{t`活跃触发器`}</span>
+                      <span className="text-[var(--ink-2)]">{t`定时与触发器`}</span>
                       <span className="font-mono text-[12px] tabular-nums text-[var(--ink-3)]">
                         {t`${enabledTriggers} 启用${pausedRestoreTriggers > 0 ? t` · ${pausedRestoreTriggers} 待恢复` : ""}`}
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[var(--ink-2)]">{t`分类器`}</span>
-                      <Link href="/models" className="no-underline"><Badge size="sm" tone={classifierQ.data?.on ? "success" : "neutral"} dot>{classifier}</Badge></Link>
+                      <Link href="/models" className="no-underline"><Badge size="sm" tone={classifierQ.data?.on ? "success" : "neutral"} dot title={classifierQ.data?.candidates[0]?.model}>{classifierQ.data?.on ? t`已开启` : t`未开启`}</Badge></Link>
                     </div>
                   </div>
                 </CardContent>
@@ -421,10 +403,10 @@ export function OverviewPage() {
                   action={<Link href="/nodes" className="text-[12px] text-[var(--working-fg)] no-underline hover:underline">{t`管理`}</Link>}
                 />
                 <CardContent>
-                  {nodes.length === 0 ? (
+                  {!nodesQ.data ? <Reading of={nodesQ} /> : nodes.length === 0 ? (
                     <div className="text-[12.5px] text-[var(--ink-3)]">{t`尚未配对任何设备。`}</div>
                   ) : (
-                    <div className="flex flex-col gap-3">
+                    <div data-now className="flex flex-col gap-3">
                       {nodes.map((n) => (
                         <div key={n.ID} className="flex flex-col gap-1.5 text-[12.5px]">
                           <div className="flex items-center justify-between gap-2">
@@ -479,7 +461,7 @@ export function OverviewPage() {
                   action={<Link href="/missions" className="text-[12px] text-[var(--working-fg)] no-underline hover:underline">{t`详情`}</Link>}
                 />
                 <CardContent>
-                  {missions.length === 0 ? (
+                  {!missionsQ.data ? <Reading of={missionsQ} /> : missions.length === 0 ? (
                     <div className="text-[12.5px] text-[var(--ink-3)]">{t`没有未完结的事项。`}</div>
                   ) : (
                     <div className="flex flex-col gap-2">
@@ -516,6 +498,13 @@ export function OverviewPage() {
               onDismiss={() => setBypassDismissed(true)}
             />
           )}
+          {going && (
+            <div role="status" data-sending className="alex-fade-in flex min-w-0 items-center gap-2 px-1 text-[12.5px] text-[var(--ink-2)]">
+              <Spinner size={12} />
+              <span className="shrink-0">{autoRoute ? t`在想这句放哪儿` : t`正在交出去`}</span>
+              <span className="min-w-0 truncate text-[var(--ink-3)]">「{going}」</span>
+            </div>
+          )}
           <div
             className={`rounded-xl border bg-[var(--card)] p-2.5 max-md:p-2 ${
               permissionMode === "bypass"
@@ -524,7 +513,7 @@ export function OverviewPage() {
             }`}
           >
           <TextArea
-            value={prompt}
+            value={prompt === going ? "" : prompt}
             onChange={(e) => setPrompt(e.target.value)}
             disabled={noOnlineNodes}
             placeholder={
@@ -555,7 +544,7 @@ export function OverviewPage() {
                   className="size-1.5 rounded-full"
                   style={{ background: autoRoute ? "var(--working)" : "var(--ink-3)" }}
                 />
-                <span>{autoRoute ? t`自动分流` : t`直派`}</span>
+                <span>{autoRoute ? t`自动接上` : t`每次新开`}</span>
               </button>
               <PermissionModePicker
                 value={permissionMode}
