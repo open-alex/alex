@@ -292,7 +292,7 @@ read -r start
 exec 0<&-
 echo '{"id":2,"result":{"thread":{"id":"closing"}}}'
 echo '{"method":"turn/started","params":{"turn":{"id":"turn"}}}'
-echo '{"method":"error","params":{"error":{"message":"HTTP 429 rate limit exceeded"}}}'
+echo '{"method":"error","params":{"error":{"message":"slow down","codexErrorInfo":"rateLimitExceeded"}}}'
 echo '{"method":"turn/completed","params":{"turn":{"id":"turn","status":"failed"}}}'
 `
 	if err := os.WriteFile(file, []byte(body), 0700); err != nil {
@@ -328,15 +328,6 @@ echo '{"method":"turn/completed","params":{"turn":{"id":"turn","status":"failed"
 		case <-deadline.C:
 			t.Fatal("native stream did not close")
 		}
-	}
-}
-
-func TestClaudePolicyDenialIsNotAnOutage(t *testing.T) {
-	if classifyClaudeError("api_error", "provider safeguards flagged this message") != domain.ErrPolicyBlocked {
-		t.Fatal("incorrectly reported a provider decision as a retryable outage")
-	}
-	if classifyClaudeError("api_error", "upstream 503") != domain.ErrAPI5xx {
-		t.Fatal("lost original outage classification")
 	}
 }
 

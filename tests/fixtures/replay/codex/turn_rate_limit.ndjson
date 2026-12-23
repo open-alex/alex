@@ -1,3 +1,5 @@
 {"jsonrpc":"2.0","id":2,"result":{"model":"codex-model-replay","thread":{"id":"thr-replay-429"}}}
-{"jsonrpc":"2.0","method":"turn/started","params":{"turn":{"id":"turn-replay-429"}}}
-{"jsonrpc":"2.0","method":"error","params":{"message":"HTTP 429 rate limit exceeded"}}
+{"jsonrpc":"2.0","method":"turn/started","params":{"threadId":"thr-replay-429","turn":{"id":"turn-replay-429"}}}
+{"jsonrpc":"2.0","method":"account/rateLimits/updated","params":{"rateLimits":{"limitId":"codex","limitName":null,"primary":{"usedPercent":100,"windowDurationMins":300,"resetsAt":1798700400},"secondary":{"usedPercent":41,"windowDurationMins":10080,"resetsAt":1799218800},"credits":null,"planType":"plus","rateLimitReachedType":"rate_limit_reached"}}}
+{"jsonrpc":"2.0","method":"error","params":{"error":{"message":"You've hit your usage limit. Try again at 3:45 PM.","codexErrorInfo":"usageLimitExceeded","additionalDetails":null,"misalignment":null},"willRetry":false,"threadId":"thr-replay-429","turnId":"turn-replay-429"}}
+{"jsonrpc":"2.0","method":"turn/completed","params":{"threadId":"thr-replay-429","turn":{"id":"turn-replay-429","items":[],"status":"failed","error":{"message":"You've hit your usage limit. Try again at 3:45 PM.","codexErrorInfo":"usageLimitExceeded","additionalDetails":null,"misalignment":null}}}}

@@ -177,6 +177,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 	tools := map[string]string{}
 	var partial bool
 	var gotResult bool
+	var trouble claudeTrouble
 	resolvedModel := req.Model
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
@@ -188,6 +189,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 			continue
 		}
 		typ, _ := raw["type"].(string)
+		trouble.hear(raw)
 		switch typ {
 		case "stream_event":
 			if ev, ok := raw["event"].(map[string]any); ok {
@@ -251,7 +253,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 						case "text":
 							if t, _ := m["text"].(string); t != "" {
 								lastText = t
-								if !partial {
+								if !partial && raw["error"] == nil { // that one is no answer
 									c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "delta", Text: t})
 								}
 								partial = false
@@ -313,7 +315,6 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 		case "result":
 			gotResult = true
 			isErr, _ := raw["is_error"].(bool)
-			reason, _ := raw["terminal_reason"].(string)
 			resText, _ := raw["result"].(string)
 			if resText != "" {
 				lastText = resText
@@ -337,9 +338,9 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 				})
 			}
 			if isErr {
-				errClass := classifyClaudeError(reason, lastText)
+				class, message, resetsAt := trouble.ended(raw, lastText)
 				_ = cmd.Wait()
-				c.emitError(req.SessionID, errClass, lastText)
+				c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "error", ErrorClass: class, ErrorMessage: message, ResetsAt: resetsAt})
 				return
 			}
 		}
@@ -384,22 +385,6 @@ func (c *ClaudeAdapter) emitError(sid domain.SessionID, cls domain.ErrorClass, m
 		ErrorClass:   cls,
 		ErrorMessage: msg,
 	})
-}
-
-func classifyClaudeError(reason, text string) domain.ErrorClass {
-	low := strings.ToLower(reason + " " + text)
-	switch {
-	case strings.Contains(low, "safeguards flagged") || strings.Contains(low, "policy_blocked"):
-		return domain.ErrPolicyBlocked
-	case strings.Contains(low, "429") || strings.Contains(low, "rate_limit"):
-		return domain.ErrRateLimit
-	case strings.Contains(low, "401") || strings.Contains(low, "unauthorized") || strings.Contains(low, "auth") || strings.Contains(low, "not logged in"):
-		return domain.ErrAuthInvalid
-	case strings.Contains(low, "503") || strings.Contains(low, "502") || strings.Contains(low, "500") || reason == "api_error":
-		return domain.ErrAPI5xx
-	default:
-		return domain.ErrProtocol
-	}
 }
 
 func int64FromAny(v any) int64 {

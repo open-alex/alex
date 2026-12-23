@@ -148,6 +148,7 @@ const (
 	ErrQuotaExhaust  ErrorClass = "quota_exhausted"
 	ErrAuthInvalid   ErrorClass = "auth_invalid"
 	ErrAPI5xx        ErrorClass = "api_5xx"
+	ErrModel         ErrorClass = "model_unavailable" // this account cannot use the model
 	ErrProtocol      ErrorClass = "protocol_error"
 	ErrNotRun        ErrorClass = "not_run"    // the executor's program never got to run
 	ErrNoWorkdir     ErrorClass = "no_workdir" // the directory it was to work in is not there

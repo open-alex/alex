@@ -68,6 +68,7 @@ type AdapterEvent struct {
 	PrefixReused   bool
 	ErrorClass     domain.ErrorClass
 	ErrorMessage   string
+	ResetsAt       int64 // when a used up quota is there again, Unix seconds. 0 if the executor did not say
 }
 
 // HarnessAdapter abstracts official CLI SDKs / app-server / stream-json protocols cleanly

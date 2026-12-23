@@ -59,7 +59,7 @@ codex)
 			fine)
 				echo '{"method":"item/completed","params":{"item":{"type":"agentMessage","text":"'$(answer)'"}}}'
 				echo '{"method":"turn/completed","params":{"turn":{"id":"tu","status":"completed"}}}' ;;
-			*) echo '{"method":"error","params":{"error":{"message":"'$mood' upstream"},"willRetry":false}}' ;;
+			*) echo '{"method":"error","params":{"error":{"message":"'$mood' upstream","codexErrorInfo":{"responseTooManyFailedAttempts":{"httpStatusCode":'$mood'}}},"willRetry":false}}' ;;
 			esac ;;
 		*'"turn/interrupt"'*) echo '{"method":"turn/completed","params":{"turn":{"id":"tu","status":"interrupted"}}}' ;;
 		esac
@@ -82,7 +82,7 @@ codex)
 	[ "$mood" = busy ] && sleep 60
 	case $name-$mood in
 	claude-fine) echo '{"type":"result","is_error":false,"result":"'$(answer)'"}' ;;
-	claude-*) echo '{"type":"result","is_error":true,"terminal_reason":"api_error","result":"API Error: '$mood' upstream"}'; exit 1 ;;
+	claude-*) echo '{"type":"result","is_error":true,"api_error_status":'$mood',"terminal_reason":"api_error","result":"API Error: '$mood' upstream"}'; exit 1 ;;
 	agy-fine) echo '{"event":"result","result":{"status":"SUCCESS","response":"'$(answer)'"}}' ;;
 	agy-*) echo '{"event":"result","result":{"status":"ERROR","error":"'$mood' upstream"}}'; exit 1 ;;
 	pi-fine) echo '{"type":"result","text":"'$(answer)'"}' ;;

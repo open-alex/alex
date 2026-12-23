@@ -8,6 +8,7 @@ import (
 	"net"
 	"os/exec"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -30,6 +31,8 @@ type fakeSessionState struct {
 //   - [FAKE:APPROVAL]       -> emits approval.requested, waits for ResolveApproval, then completes
 //   - [FAKE:429]            -> emits session.error with ErrRateLimit
 //   - [FAKE:503]            -> streams half a reply, then emits session.error with ErrAPI5xx
+//   - [FAKE:FAIL:<class>:<seconds>:<text>] -> emits session.error of that class; a number other than 0 is how
+//     long until the quota is back
 //   - [FAKE:RECALL]         -> repeats every prompt this native session has heard
 //   - [FAKE:NOTE]           -> repeats what the Hub handed over along with this prompt
 //   - [FAKE:OVERSIZE]       -> emits >4000-token output (tests bounded report truncation)
@@ -48,6 +51,7 @@ type FakeAdapter struct {
 	*eventStream
 }
 
+var fakeFail = regexp.MustCompile(`\[FAKE:FAIL:(\w+):(-?\d+):([^\]]*)\]`)
 var fakePick = regexp.MustCompile(`\[FAKE:PICK:(\w+):([0-9.]+)\]`)
 
 func NewFakeAdapter(shimBinPath string) *FakeAdapter {
@@ -109,6 +113,14 @@ func (f *FakeAdapter) runTurn(ctx context.Context, st *fakeSessionState, req pro
 	}
 	if strings.Contains(p, "[FAKE:429]") {
 		f.fail(req.SessionID, domain.ErrRateLimit, "429 upstream rate limit reached")
+		return
+	}
+	if m := fakeFail.FindStringSubmatch(p); m != nil {
+		ev := protocol.AdapterEvent{SessionID: req.SessionID, Kind: "error", ErrorClass: domain.ErrorClass(m[1]), ErrorMessage: m[3]}
+		if wait, _ := strconv.Atoi(m[2]); wait != 0 {
+			ev.ResetsAt = time.Now().Unix() + int64(wait)
+		}
+		f.emit(ev)
 		return
 	}
 	if strings.Contains(p, "[FAKE:503]") {

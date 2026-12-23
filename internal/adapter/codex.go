@@ -293,6 +293,7 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 	// not inherit an earlier answer when the next turn fails to produce one.
 	var lastText strings.Builder
 	var terminal, partial bool
+	var resetsAt int64
 	var writeErr error
 	var end []protocol.AdapterEvent
 	finish := func(events ...protocol.AdapterEvent) {
@@ -316,6 +317,14 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 	}
 	fail := func(class domain.ErrorClass, message string) {
 		finish(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "error", ErrorClass: class, ErrorMessage: message})
+	}
+	broke := func(report map[string]any) {
+		class, message := codexFailure(report)
+		end := protocol.AdapterEvent{SessionID: req.SessionID, Kind: "error", ErrorClass: class, ErrorMessage: message}
+		if class == domain.ErrQuotaExhaust {
+			end.ResetsAt = resetsAt
+		}
+		finish(end)
 	}
 	sc := bufio.NewScanner(stdout)
 	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
@@ -503,9 +512,11 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 			}
 			turn, _ := params["turn"].(map[string]any)
 			if status, _ := turn["status"].(string); status != "" && status != "completed" {
-				detail, _ := turn["error"].(map[string]any)
-				msg, _ := detail["message"].(string)
-				fail(domain.ErrProtocol, strings.TrimSpace("Codex "+status+" "+msg))
+				if detail, _ := turn["error"].(map[string]any); detail != nil {
+					broke(detail)
+				} else {
+					fail(domain.ErrProtocol, "Codex "+status)
+				}
 				continue
 			}
 			txt := lastText.String()
@@ -519,15 +530,13 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 			if retry, _ := params["willRetry"].(bool); retry {
 				continue
 			}
-			msgTxt, _ := params["message"].(string)
-			if detail, ok := params["error"].(map[string]any); ok && msgTxt == "" {
-				msgTxt, _ = detail["message"].(string)
+			detail, _ := params["error"].(map[string]any)
+			broke(detail)
+		case "account/rateLimits/updated":
+			// An update leaves out what did not change.
+			if limits, _ := params["rateLimits"].(map[string]any); limits["primary"] != nil || limits["secondary"] != nil {
+				resetsAt = codexResets(limits)
 			}
-			cls := domain.ErrProtocol
-			if strings.Contains(strings.ToLower(msgTxt), "rate") || strings.Contains(msgTxt, "429") {
-				cls = domain.ErrRateLimit
-			}
-			fail(cls, msgTxt)
 		}
 	}
 	reason := "Codex stream ended before the turn completed"

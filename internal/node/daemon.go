@@ -1158,10 +1158,14 @@ func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEven
 		} else {
 			d.watchdog.Untrack(ev.SessionID)
 		}
-		d.recordAndSend(ctx, ev.SessionID, protocol.EventSessionError, map[string]any{
+		payload := map[string]any{
 			"error_class": ev.ErrorClass,
 			"message":     ev.ErrorMessage,
-		})
+		}
+		if ev.ResetsAt != 0 {
+			payload["resets_at"] = ev.ResetsAt
+		}
+		d.recordAndSend(ctx, ev.SessionID, protocol.EventSessionError, payload)
 	}
 }
 

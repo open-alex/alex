@@ -11,6 +11,15 @@ Anonymized NDJSON fixtures replayed deterministically through the real
 ## 真实报文取样
 
 目录里现有的文件是精简过的样例，没有记命令行版本和取样日期，只用来测解析。
+
+`turn_rate_limit.ndjson` 四份是照官方类型写的，**没见过真实的限额报文**，拿到以后要换掉。
+
+| 执行器 | 字段照哪里写 | 说明 |
+| --- | --- | --- |
+| Codex | codex-cli 0.179.0，`codex app-server generate-ts` 生成的 `TurnError`、`CodexErrorInfo`、`RateLimitSnapshot` | `resetsAt` 是秒 |
+| Claude | `@anthropic-ai/claude-agent-sdk` 0.3.354（命令行 2.1.354）`sdk.d.ts` 的 `SDKAssistantMessageError`、`SDKRateLimitInfo`、`SDKResultMessage` | `resetsAt` 是秒，来自命令行自己的说明文字 |
+| Antigravity | 1.2.6 版更新说明提到出错时在 stderr 写一行 `AGY_ERROR: {...}`，含状态、错误码、能否重试 | 字段名没有公布，只认规范状态名（如 `RESOURCE_EXHAUSTED`），认不出就原样显示 |
+| Pi | 1.5.2，只有 `errorMessage` 一段文字，状态码在最前面 | 没有恢复时间 |
 下表六个问题要靠真实报文回答，用 `tests/live/` 取。拿到之前写「没拿到」，不拿样例或替身的输出当答案。
 
 | 问题 | 样本名 | Codex | Claude |
