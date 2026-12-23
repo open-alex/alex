@@ -306,3 +306,52 @@ func TestScheduledTaskGoesOnInItsOwnConversation(t *testing.T) {
 		t.Errorf("sorted like the owner's own words: %+v %v", routes, err)
 	}
 }
+
+// Trying a one-off out early does not use up the time it was set for.
+func TestOneOffStillRunsAtItsTimeAfterATrial(t *testing.T) {
+	due := time.Date(2026, 12, 22, 20, 0, 0, 0, time.Local)
+	for name, tc := range map[string]struct {
+		early time.Duration // how long before its time it is run by hand
+		going bool          // and it has not ended when the time comes
+		runs  int
+	}{
+		"tried and done":             {early: time.Hour, runs: 2},
+		"tried, still going":         {early: time.Minute, going: true, runs: 2},
+		"run by hand after its time": {early: -time.Minute, runs: 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, mac := ownerDesk(t)
+			setTestNow(h, due.Add(-24*time.Hour))
+			tr := scheduled(t, h, "once", "2026-12-22 20:00")
+			schedule(t, h, "PATCH", "/"+string(tr.ID), map[string]any{"coalesce_key": "nightly"})
+			setTestNow(h, due.Add(-tc.early))
+			tried, _, err := h.FireTriggerByID(t.Context(), tr.ID)
+			if err != nil || tried.Enabled != (tc.early > 0) || !tried.NextRunAt.Equal(due) {
+				t.Fatalf("after the trial: %+v %v", tried, err)
+			}
+			tick := func() {
+				h.TickTriggers(t.Context())
+				h.drainReadyTriggers(t.Context())
+			}
+			if tc.going {
+				setTestNow(h, due)
+				tick()
+			}
+			mac.rest(1)
+			setTestNow(h, due.Add(time.Second))
+			waitForCondition(t, 5*time.Second, func() bool {
+				tick()
+				return mac.count(protocol.MethodDispatchCommand) >= tc.runs
+			}, "it did not run at its time")
+			mac.rest(tc.runs)
+			setTestNow(h, due.Add(time.Hour))
+			for range 10 {
+				tick()
+				time.Sleep(10 * time.Millisecond)
+			}
+			if got, _ := h.store.GetTrigger(t.Context(), tr.ID); got.Enabled || mac.count(protocol.MethodDispatchCommand) != tc.runs {
+				t.Fatalf("ran %d times, want %d: %+v", mac.count(protocol.MethodDispatchCommand), tc.runs, got)
+			}
+		})
+	}
+}
