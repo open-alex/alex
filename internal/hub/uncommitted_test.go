@@ -118,6 +118,76 @@ func TestAChangeNobodyToldOfIsAskedAbout(t *testing.T) {
 	s.goesOn(tid, mid)
 }
 
+// Nor is one of two such turns forgotten over the other.
+func TestTwoTurnsThatNobodyToldOf(t *testing.T) {
+	s := newSite(t)
+	_, mid, turn := s.goal("登录页你盯到上线", "登录页上线")
+	s.ends(turn, "done")
+	other := atHome(t, s.h, "登录页还差什么", nil).ThreadID
+	s.settle()
+	s.ends(s.running(), "done")
+	if code, body := s.onPage(mid, "threads", map[string]any{"thread_id": other}); code != 200 {
+		t.Fatalf("%d %s", code, body)
+	}
+	s.stuck = true
+	for _, change := range []struct {
+		tid  domain.ThreadID
+		file string
+	}{{turn.cmd.ThreadID, "login.go"}, {other, "title.go"}} {
+		turn := s.turn(change.tid, "改一下")
+		s.edit(change.file, "2")
+		s.mute = true
+		s.ends(turn, "failed")
+	}
+	s.refuses(mid, "还不知道它改了哪些文件")
+	s.mu.Lock()
+	s.stuck = false
+	s.mu.Unlock()
+	s.settle()
+	s.refuses(mid, "login.go、title.go")
+}
+
+// A device that starts again in the middle of a turn comes back without it, and
+// never says how it ended. What it had changed by then is still there.
+func TestATurnTheDeviceLost(t *testing.T) {
+	for name, before := range map[string]func(s *site, tid domain.ThreadID, turn *aTurn) *aTurn{
+		"第一轮": func(_ *site, _ domain.ThreadID, turn *aTurn) *aTurn { return turn },
+		"失败以后接着做的一轮": func(s *site, tid domain.ThreadID, turn *aTurn) *aTurn {
+			s.edit("login.go", "2")
+			s.ends(turn, "failed")
+			return s.turn(tid, "接着做")
+		},
+		"返修的一轮": func(s *site, _ domain.ThreadID, turn *aTurn) *aTurn {
+			s.edit("login.go", "2")
+			s.ends(turn, "done")
+			s.checks("failed")
+			s.settle()
+			s.checks("")
+			return s.running()
+		},
+	} {
+		for _, then := range []string{"接着做", "算做完"} {
+			t.Run(name+"/"+then, func(t *testing.T) {
+				t.Parallel()
+				s := newSite(t)
+				tid, mid, turn := s.goal("登录页你盯到上线", "登录页上线")
+				turn = before(s, tid, turn)
+				s.edit("title.go", "2")
+				s.loses(turn)
+				if _, _, detail, _ := s.shows(mid); !strings.Contains(detail, "title.go") {
+					t.Errorf("没有说它改了 title.go：%s", detail)
+				}
+				s.refuses(mid, "title.go")
+				if then == "接着做" {
+					s.goesOn(tid, mid)
+				} else if code, body := s.confirms(mid, s.control(mid).Generation); code != 200 {
+					t.Errorf("再确认一次 → %d %s", code, body)
+				}
+			})
+		}
+	}
+}
+
 // What a goal has changed and not committed is its own when it goes on, however
 // its last turn ended.
 func TestAGoalGoesOnWithItsOwnFiles(t *testing.T) {

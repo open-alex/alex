@@ -68,10 +68,17 @@ func noteOnce(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session
 	if mid != "" && c.Command == command {
 		return nil // told twice
 	}
-	was := c.Uncommitted
+	was, told := c.Uncommitted, true
+	switch {
+	case c.Loose && !r.Changed() && !r.Change.DirtyStart: // nothing was left behind after all
+		c.Loose, c.Unseen = false, nil
+	case r.Files != nil && c.Heard(sess.ID): // the device tells of a turn that broke off together with the one after it
+		c.Loose = len(c.Unseen) > 0
+	default:
+		told = false
+	}
 	if !r.Changed() && (was == nil || was.Hold == "") { // a check goes on, and would find out if somebody else changed something
-		if c.Loose && !r.Change.DirtyStart { // nothing was left behind after all
-			c.Loose, c.Unseen = false, ""
+		if told {
 			_, err = h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Now: h.now()})
 		}
 		return err
@@ -153,10 +160,26 @@ func noteUnseen(ctx context.Context, h *Hub, goal domain.Mission, sess domain.Se
 	if err != nil || c.WaitID != "" {
 		return err
 	}
-	c.Revision, c.Loose, c.Unseen = goal.CurrentRevisionNo, true, sess.ID
+	c.Heard(sess.ID)
+	c.Revision, c.Loose, c.Unseen = goal.CurrentRevisionNo, true, append(c.Unseen, sess.ID)
 	c.Thread, c.Node = cmp.Or(c.Thread, sess.ThreadID), cmp.Or(c.Node, sess.NodeID)
 	_, err = h.store.ChangeControl(ctx, goal.ID, store.ControlChange{State: c, Now: h.now()})
 	return err
+}
+
+// noteLost does so for a turn that its device came back without, or that nobody
+// waits for any more.
+func noteLost(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session) {
+	var hosted bool
+	if err := h.store.Reader().QueryRowContext(ctx, `SELECT project_id<>'' FROM instructions WHERE session_id=? AND delivery IN ('sent','needs_review') ORDER BY rowid DESC LIMIT 1`, sess.ID).Scan(&hosted); err != nil || !hosted {
+		return
+	}
+	for range 5 { // a check may have ended at the same moment
+		goal, err := openGoal(ctx, h, th.MissionID)
+		if err != nil || !errors.Is(noteUnseen(ctx, h, goal, sess, nil), store.ErrStaleControl) {
+			return
+		}
+	}
 }
 
 // ofItsOwn opens a small thing for a change that was made for no goal.
@@ -348,8 +371,8 @@ func lookAgain(ctx context.Context, h *Hub, mid domain.MissionID, c store.Missio
 		node, repo = was.Node, was.Change.Repository
 	}
 	var turn domain.Session
-	if c.Unseen != "" {
-		sess, err := h.store.GetSession(ctx, c.Unseen)
+	if len(c.Unseen) > 0 {
+		sess, err := h.store.GetSession(ctx, c.Unseen[0])
 		if err != nil {
 			return false
 		}
@@ -357,7 +380,7 @@ func lookAgain(ctx context.Context, h *Hub, mid domain.MissionID, c store.Missio
 			node = sess.NodeID
 		}
 	}
-	if !h.nodes.IsOnline(node) || checkoutBusy(ctx, h, mid, node, repo) {
+	if !h.nodes.IsOnline(node) || turn.ID != "" && turn.NodeID == node && !h.nodes.confirmsIdle(node, turn.ID) || checkoutBusy(ctx, h, mid, node, repo) {
 		return false
 	}
 	now := h.now()
@@ -370,14 +393,13 @@ func lookAgain(ctx context.Context, h *Hub, mid domain.MissionID, c store.Missio
 		return tellResult(ctx, h, mid, op) == nil
 	}
 	if !ok || turn.ID != "" && turn.NodeID != node { // not hosted there any more, and the device would not say
-		c.Unseen = ""
-		if was.Open() && !ok {
+		if c.Heard(turn.ID); was.Open() && !ok {
 			was.Look, was.Hold, was.Why = false, store.HoldBlocked, say.T("项目策略已变化，请核对收尾范围。")
 			c.Rest(now, now.Add(stallInterval))
 		}
 		return save(store.ControlChange{})
 	}
-	q := protocol.ProjectProbe{Kind: protocol.ProbeChanges, Repository: repo, Session: c.Unseen}
+	q := protocol.ProjectProbe{Kind: protocol.ProbeChanges, Repository: repo, Session: turn.ID}
 	if was != nil {
 		q.Since = was.Change.Base
 	}
@@ -395,10 +417,11 @@ func lookAgain(ctx context.Context, h *Hub, mid domain.MissionID, c store.Missio
 		return false
 	}
 	gone, made := "", false
-	c.Unseen = ""
+	c.Heard(turn.ID)
 	if got.Change != nil {
-		c.Loose = false
+		c.Loose = len(c.Unseen) > 0
 		made, gone = c.See(node, got.ProjectReport)
+		reviewRepair(ctx, h, mid, turn.ID)
 	}
 	u := c.Uncommitted
 	if u == nil && was == nil {
@@ -422,12 +445,25 @@ func lookAgain(ctx context.Context, h *Hub, mid domain.MissionID, c store.Missio
 	}
 	if was == nil || was.Hold != "" || u.Hold != "" || was.Look || c.Job == nil || u.Change.After != was.Change.After { // otherwise the check that is running is of just that
 		h.checkNext(ctx, mid, &c, project)
+	} else if c.Phase == "working" { // by a turn that is no more
+		c.Rest(now, now.Add(stallInterval))
 	}
 	op := store.ControlChange{Also: u.Threads}
 	if u.Hold != "" && (was == nil || was.Hold != u.Hold || was.Why != u.Why) {
 		op.Tell = heldText(c, m)
 	}
 	return save(op)
+}
+
+// reviewRepair settles a repair of Alex's own that a device lost, once it is known
+// what that did to the files. There is nothing else about it to ask the owner.
+func reviewRepair(ctx context.Context, h *Hub, mid domain.MissionID, sid domain.SessionID) {
+	items, _ := h.store.ListMissionMailbox(ctx, mid)
+	for _, it := range items {
+		if sid != "" && it.SessionID == sid && it.Status == "needs_review" && it.AuthorID == alexAuthor {
+			_ = h.store.EndMissionReview(ctx, mid, it.ID, say.T("设备中途断了，这一轮没做完。它改了哪些文件已经查清，没有自动重发。"))
+		}
+	}
 }
 
 // lookAfterUndo has every change in a checkout looked at again of which a turn was

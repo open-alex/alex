@@ -237,6 +237,12 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 			r.Detail = ""
 		}
 		kept := answerKept(ctx, h, c)
+		left := "" // to be told together with what else happened
+		if text := c.Leftover(); text != "" && c.Uncommitted.Open() && c.Uncommitted.Hold == "" && len(c.Unseen) == 0 {
+			left = say.T(" · 之前的改动照常检查和提交")
+		} else if text != "" {
+			left = say.T(" · %s", text)
+		}
 		switch {
 		case box.Review != nil:
 			r.Thread, r.Phase, r.Generation = box.Review.ThreadID, "unknown", ""
@@ -244,11 +250,12 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 			if box.PreviousReview {
 				r.Detail = say.T("旧版本执行结果待核对，当前版本无法派发")
 			}
+			r.Detail += left
 			p.Owner = append(p.Owner, r)
-		case uncertain[m.ID].ID != "" && !active:
+		case uncertain[m.ID].ID != "" && !active && (uncertain[m.ID].Status != "outcome_unknown" || len(c.Unseen) > 0 || !c.Uncommitted.Open()): // the device has been asked, then
 			t := uncertain[m.ID]
 			r.Thread, r.Phase, r.Generation = t.ID, t.Status, ""
-			r.Detail = unresolvedReason(t.Status)
+			r.Detail = unresolvedReason(t.Status) + left
 			p.Owner = append(p.Owner, r)
 		case box.PreviousRunning != nil:
 			r.Thread, r.Phase, r.Generation = box.PreviousRunning.ThreadID, "working", ""
@@ -274,11 +281,7 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 			p.Owner = append(p.Owner, r)
 		case stuck && last.waits && !active:
 			r.Thread, r.Phase, r.Detail, r.Since, r.Message = last.Thread, last.Phase, last.Detail, last.Since, last.Message
-			if left := c.Leftover(); left != "" && c.Uncommitted.Open() && c.Uncommitted.Hold == "" {
-				r.Detail += say.T(" · 之前的改动照常检查和提交")
-			} else if left != "" {
-				r.Detail += say.T(" · %s", left)
-			}
+			r.Detail += left
 			p.Owner = append(p.Owner, r)
 		case awaitsWord(ctx, h, m, c):
 			p.Owner = append(p.Owner, askWhetherDone(ctx, h, m, r, reached(ctx, h, c)))

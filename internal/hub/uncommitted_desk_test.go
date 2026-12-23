@@ -50,7 +50,8 @@ type aTurn struct {
 	start, after files
 	before       files // start, or that of a turn before it which Alex has not heard of
 	over         bool
-	untold       bool // Alex has not heard what it changed
+	untold       bool     // Alex has not heard what it changed
+	did          []string // the files it changed that were not committed when it ended
 }
 
 // site is a device with the hosted checkout. It answers as the real one does (see
@@ -427,11 +428,16 @@ func (s *site) arrives(ev protocol.NodeEventParams) {
 	}, "Hub to take the event")
 }
 
+func (turn *aTurn) isOver(s *site) {
+	turn.over, turn.after = true, maps.Clone(s.now)
+	turn.did = within(turn.before.differs(turn.after), turn.after.differs(s.committed))
+}
+
 // ends finishes the turn that runs: "done", "failed", or "killed" by a stop.
 func (s *site) ends(turn *aTurn, how string) {
 	s.t.Helper()
 	s.mu.Lock()
-	turn.over, turn.after = true, maps.Clone(s.now)
+	turn.isOver(s)
 	r, mute := s.report(turn, s.committed), s.mute
 	s.mute, turn.untold = false, mute
 	s.mu.Unlock()
@@ -450,6 +456,19 @@ func (s *site) ends(turn *aTurn, how string) {
 		end["error_class"], end["message"] = domain.ErrAPI5xx, "503"
 	}
 	s.tells(turn.cmd, kind, end)
+	s.settle()
+}
+
+// loses starts the device again while the turn runs. It comes back without it.
+func (s *site) loses(turn *aTurn) {
+	s.t.Helper()
+	s.drop()
+	s.mu.Lock()
+	turn.isOver(s)
+	turn.untold = true
+	s.mu.Unlock()
+	s.later(time.Minute)
+	s.back()
 	s.settle()
 }
 

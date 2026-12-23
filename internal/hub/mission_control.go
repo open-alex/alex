@@ -103,7 +103,7 @@ func (h *Hub) registerWait(ctx context.Context, mid domain.MissionID, q waitRequ
 		return "", say.Errorf("正在核对本次交付，暂时不能替换为等待条件")
 	}
 	was := c
-	c.Uncommitted, c.Unseen, c.Loose = nil, "", false // that goes on by itself
+	c.Uncommitted, c.Unseen, c.Loose = nil, nil, false // that goes on by itself
 	c.SetAside()
 	if q.Thread != "" {
 		th, e := h.store.GetThread(ctx, q.Thread)
@@ -373,7 +373,7 @@ func (h *Hub) tickControl(ctx context.Context, mid domain.MissionID, c store.Mis
 			_ = settleGone(ctx, h, mid, c, nil, c.Gone)
 		}
 		return
-	case c.Unseen != "" || u.Open() && (u.Look || u.Hold == "" && c.Job == nil):
+	case len(c.Unseen) > 0 || u.Open() && (u.Look || u.Hold == "" && c.Job == nil):
 		if lookAgain(ctx, h, mid, c) {
 			return
 		}
@@ -652,8 +652,8 @@ func (h *Hub) settleIdleTurn(ctx context.Context, mid domain.MissionID, c store.
 		coalesce(json_extract(i.item,'$.author_id'),''), coalesce(json_extract(i.item,'$.reply_message_id'),'')
 		FROM instructions i
 		WHERE i.mission_id=? AND json_extract(i.item,'$.thread_id')=?
-		AND NOT EXISTS(SELECT 1 FROM instructions WHERE mission_id=? AND (status IN ('pending','in_flight','needs_review') OR delivery IN ('queued','sent','needs_review')))
-		AND NOT EXISTS(SELECT 1 FROM threads WHERE mission_id=? AND status IN ('starting','running','queued','waiting_approval','outcome_unknown'))
+		AND NOT EXISTS(SELECT 1 FROM instructions WHERE mission_id=? AND (status IN ('pending','in_flight') OR source='mission' AND status='needs_review' OR delivery IN ('queued','sent')))
+		AND NOT EXISTS(SELECT 1 FROM threads WHERE mission_id=? AND status IN ('starting','running','queued','waiting_approval'))
 		ORDER BY i.rowid DESC LIMIT 1`, mid, c.Thread, mid, mid).Scan(&status, &delivery, &author, &reply)
 	over := []string{"done", "failed", "interrupted"}
 	if err != nil || !slices.Contains(over, status) || (delivery != "" && !slices.Contains(over, delivery)) {

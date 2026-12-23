@@ -39,7 +39,7 @@ type world struct {
 	left  map[string]bool            // of these, the ones he said to leave as they are
 	lets  map[string]bool            // he has said that these may be committed, whoever wrote them
 	stops map[*aTurn]bool            // turns he has stopped
-	owed  []*aTurn                   // ended while the device was away
+	owed  [][]string                 // changed by turns that ended while the device was away
 }
 
 func newWorld(t *testing.T, seed uint64) *world {
@@ -69,6 +69,13 @@ func (w *world) fail(format string, args ...any) {
 		lane, phase, detail, _ := w.shows(g.mid)
 		c := w.control(g.mid)
 		w.t.Logf("%s：%s · %s · %s\n  记录 %+v\n  阶段 %s 做完=%v 停在 %v", g.mid, lane, phase, detail, c.Uncommitted, c.Phase, missionStatus(w.t, w.h, g.mid), c.Unseen)
+	}
+	rows, err := w.h.store.Reader().QueryContext(w.t.Context(), `SELECT i.source,i.status,i.delivery,coalesce(s.status,''),coalesce(json_extract(i.item,'$.error'),'')
+  FROM instructions i LEFT JOIN sessions s ON s.id=i.session_id ORDER BY i.rowid DESC LIMIT 5`)
+	for err == nil && rows.Next() {
+		var source, status, delivery, session, why string
+		_ = rows.Scan(&source, &status, &delivery, &session, &why)
+		w.t.Logf("从新到旧的指令：%s %s，派发 %s，会话 %s %s", source, status, delivery, session, why)
 	}
 	w.t.Logf("工作区没提交的 %v，其中 Alex 改的 %v，本人说留下的 %v", w.site.left(), w.made, w.left)
 	w.t.Fatalf("%s\n前面做过：\n  %s", fmt.Sprintf(format, args...), strings.Join(w.steps, "\n  "))
@@ -104,10 +111,17 @@ func (w *world) touches() {
 func (w *world) over(turn *aTurn, how string) {
 	w.t.Helper()
 	w.ends(turn, how)
-	if w.up {
-		w.enter(turn)
-	} else {
-		w.owed = append(w.owed, turn)
+	w.enters(turn)
+}
+
+func (w *world) enters(turn *aTurn) {
+	w.t.Helper()
+	switch {
+	case !canEdit(turn): // so somebody else did it
+	case w.up:
+		w.enter(turn.did)
+	default:
+		w.owed = append(w.owed, turn.did)
 	}
 	w.look()
 }
@@ -116,11 +130,8 @@ func canEdit(turn *aTurn) bool {
 	return turn.cmd.PermissionMode != domain.PermPlan && turn.cmd.CWD == hostedRepo
 }
 
-func (w *world) enter(turn *aTurn) {
-	if !canEdit(turn) {
-		return // so somebody else did it
-	}
-	for _, f := range turn.before.differs(turn.after) {
+func (w *world) enter(did []string) {
+	for _, f := range did {
 		w.made[f] = true
 		delete(w.left, f)
 	}
@@ -140,24 +151,28 @@ func (w *world) look() {
 		}
 	}
 	maps.DeleteFunc(w.lets, func(f string, _ bool) bool { return !slices.Contains(lying, f) })
-	for f := range w.made {
-		if w.up && !slices.Contains(lying, f) { // while it is away nobody can tell a new change from the old one
-			delete(w.made, f)
-			delete(w.left, f)
-		}
-	}
 	controls, err := w.h.store.Controls(w.t.Context())
 	if err != nil {
 		w.t.Fatal(err)
 	}
 	for f := range w.made {
-		if w.left[f] || !slices.Contains(lying, f) {
+		if !slices.Contains(lying, f) {
+			// Until Alex has looked, he cannot tell a new change from the old one.
+			if w.up && !slices.ContainsFunc(slices.Collect(maps.Values(controls)), func(c store.MissionControl) bool {
+				return c.Uncommitted != nil && slices.Contains(c.Uncommitted.Files, f)
+			}) {
+				delete(w.made, f)
+				delete(w.left, f)
+			}
+			continue
+		}
+		if w.left[f] {
 			continue
 		}
 		known := false
 		for mid, c := range controls {
 			u := c.Uncommitted
-			if c.Unseen != "" {
+			if len(c.Unseen) > 0 {
 				known = true
 			}
 			if !u.Open() || !u.Unnamed && !slices.Contains(u.Files, f) {
@@ -192,8 +207,13 @@ func (w *world) look() {
 func (w *world) looksAt(mid domain.MissionID) {
 	w.t.Helper()
 	lane, phase, detail, it := w.shows(mid)
-	u, status := w.control(mid).Uncommitted, missionStatus(w.t, w.h, mid)
+	c, status := w.control(mid), missionStatus(w.t, w.h, mid)
+	u := c.Uncommitted
 	switch {
+	case len(c.Unseen) > 0 && (phase == "outcome_unknown" || phase == "failed"):
+		if lane != "等你" || !strings.Contains(detail, "还不知道它改了哪些文件") {
+			w.fail("有一轮没了，却显示 %s · %s", lane, detail)
+		}
 	case status == MissionPausedStatus:
 		if lane != "等你" || phase != "paused" || !strings.Contains(detail, "已自动暂停") || !strings.Contains(detail, "接着做") {
 			w.fail("自动暂停了，却显示 %s · %s · %s", lane, phase, detail)
@@ -265,8 +285,8 @@ func (w *world) returns() {
 	w.t.Helper()
 	w.back()
 	w.settle()
-	for _, turn := range w.owed {
-		w.enter(turn)
+	for _, did := range w.owed {
+		w.enter(did)
 	}
 	w.owed = nil
 }
@@ -354,6 +374,12 @@ func (w *world) works(turn *aTurn) {
 	edits := canEdit(turn) && w.chance(60)
 	if edits {
 		w.touches()
+	}
+	if w.up && how == "done" && w.chance(8) {
+		w.note("设备重启，那一轮没了，改了东西=%v", edits)
+		w.loses(turn)
+		w.enters(turn)
+		return
 	}
 	// Without a goal there is nothing to ask it for. The next turn of the
 	// conversation says it then.
@@ -604,8 +630,10 @@ func (w *world) confirmsOnPage(g *aGoal) {
 		code, body = w.confirms(g.mid, c.Generation)
 		w.note("  看到还有没提交的，再确认一次 → %d %s", code, body)
 		if code == 200 {
-			for _, f := range c.Uncommitted.Files {
-				w.left[f] = true
+			for f := range w.made { // what a turn did that has not told is among them
+				if c.Uncommitted == nil || len(c.Unseen) > 0 || slices.Contains(c.Uncommitted.Files, f) {
+					w.left[f] = true
+				}
 			}
 		}
 	}
@@ -658,8 +686,11 @@ func (w *world) outside() {
 // on" leads back to the check. A run is repeated by its number:
 //
 //	go test ./internal/hub -run 'TestAnyOrder/17$'
+//
+// ALEX_ORDERS says how many there are to be. The race detector makes each take a
+// minute, so there are few by default.
 func TestAnyOrder(t *testing.T) {
-	runs, steps := 40, 60
+	runs, steps := 8, 60
 	if n, err := strconv.Atoi(os.Getenv("ALEX_ORDERS")); err == nil {
 		runs = n
 	}

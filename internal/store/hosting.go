@@ -180,7 +180,7 @@ type MissionControl struct {
 	Reached     *Reached             `json:"reached,omitempty"`
 	Uncommitted *Uncommitted         `json:"uncommitted,omitempty"`
 	Loose       bool                 `json:"loose,omitempty"`  // a turn broke off since the checks and may have left files that nobody looked at
-	Unseen      domain.SessionID     `json:"unseen,omitempty"` // whose turn that was, to ask the device
+	Unseen      []domain.SessionID   `json:"unseen,omitempty"` // whose turns those were, to ask the device
 	Gone        string               `json:"gone,omitempty"`   // what became of its files, for a small thing that is closed in the next round
 	Apart       bool                 `json:"apart,omitempty"`  // made in a conversation that goes on with another goal
 	Word        domain.MessageID     `json:"word,omitempty"`   // the owner's sentence that closed it, or will when its turn is over

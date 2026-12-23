@@ -1124,6 +1124,7 @@
   "设备上没有要用的目录": "The directory to work in is not on the device",
   "设备不可用": "The device is unavailable",
   "设备不可用或配置已变化，请重新扫描": "The device is unavailable or its settings have changed. Scan again",
+  "设备中途断了，这一轮没做完。它改了哪些文件已经查清，没有自动重发。": "The device broke off, so this turn was not finished. Alex has checked which files it changed and did not send it again.",
   "设备中途断开，原来的执行已经不在了": "The device disconnected midway, and the run is gone",
   "设备仍在执行或尚未重连，请等待设备对账": "The device is still running or has not reconnected. Wait until it has reported",
   "设备刚刚断开了。等它重新连上后再发一次": "The device has just disconnected. Send it again once it is back",

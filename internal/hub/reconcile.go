@@ -98,6 +98,10 @@ func giveUp(ctx context.Context, h *Hub, sess domain.Session, d store.Delivery, 
 	}
 	done := h.reconcileSingleOrphan(ctx, sess, reason)
 	_ = h.store.SettleDelivery(ctx, d.Item.ID, sess.ID, "needs_review")
+	// Its own ending names it. The next one in this conversation is not of it.
+	h.mu.Lock()
+	delete(h.missionInFlight, sess.ID)
+	h.mu.Unlock()
 	return done
 }
 
@@ -130,6 +134,7 @@ func (h *Hub) reconcileSingleOrphan(ctx context.Context, sess domain.Session, re
 			Content:    content,
 		})
 		closeFeishuTurn(ctx, h, th.ID, sess.ID, "", say.T(feishuResultUnknown), say.T(feishuGroupResultUnknown))
+		noteLost(ctx, h, th, sess)
 	}
 	retireApprovals(ctx, h, sess.ID, domain.SessionOutcomeUnknown)
 	h.bus.Publish("session.reconciled", map[string]any{

@@ -131,7 +131,7 @@ func (h *Hub) pollProjectJob(ctx context.Context, mid domain.MissionID, c store.
 // priority over looking, commit and upgrade.
 func checkoutBusy(ctx context.Context, h *Hub, mid domain.MissionID, node domain.NodeID, repo string) bool {
 	var busy bool
-	err := h.store.Reader().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM instructions WHERE mission_id=? AND status IN ('pending','in_flight','needs_review')) OR EXISTS(SELECT 1 FROM sessions WHERE node_id=? AND cwd=? AND status IN ('running','starting','waiting_approval'))`, mid, node, repo).Scan(&busy)
+	err := h.store.Reader().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM instructions WHERE mission_id=? AND status IN ('pending','in_flight')) OR EXISTS(SELECT 1 FROM sessions WHERE node_id=? AND cwd=? AND status IN ('running','starting','waiting_approval'))`, mid, node, repo).Scan(&busy)
 	return err != nil || busy
 }
 

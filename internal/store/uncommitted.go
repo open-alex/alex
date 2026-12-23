@@ -202,25 +202,33 @@ func (c *MissionControl) Rest(now, askAt time.Time) bool {
 // Leftover says what lies in the checkout if the goal is closed now. The owner
 // may close it all the same, once he knows.
 func (c MissionControl) Leftover() string {
-	u := c.Uncommitted
-	switch {
+	var all []string
+	switch u := c.Uncommitted; {
 	case u.Open() && u.Unnamed:
-		return say.T("还有改动没提交")
+		all = append(all, say.T("还有改动没提交"))
 	case u.Open():
-		return say.T("还有 %d 个文件改了没提交：%s", len(u.Files), Names(u.Files))
-	case c.Unseen != "":
-		return say.T("有一轮没做完，还不知道它改了哪些文件")
+		all = append(all, say.T("还有 %d 个文件改了没提交：%s", len(u.Files), Names(u.Files)))
 	}
-	return ""
+	if len(c.Unseen) > 0 {
+		all = append(all, say.T("有一轮没做完，还不知道它改了哪些文件"))
+	}
+	return strings.Join(all, say.T("；"))
+}
+
+// Heard takes a turn off the list of those that never said what they changed.
+func (c *MissionControl) Heard(sid domain.SessionID) bool {
+	n := len(c.Unseen)
+	c.Unseen = slices.DeleteFunc(slices.Clone(c.Unseen), func(id domain.SessionID) bool { return id == sid })
+	return len(c.Unseen) < n
 }
 
 // Mark names what is left over, for whoever is told of it now and answers later.
 func (c MissionControl) Mark() string {
-	switch u := c.Uncommitted; {
+	switch u, n := c.Uncommitted, len(c.Unseen); {
+	case n > 0:
+		return "left_" + string(c.Unseen[n-1])
 	case u.Open():
 		return "left_" + u.Change.After[:min(12, len(u.Change.After))]
-	case c.Unseen != "":
-		return "left_" + string(c.Unseen)
 	}
 	return ""
 }
@@ -228,7 +236,7 @@ func (c MissionControl) Mark() string {
 // Anew is the record of a goal that starts over, because it was changed or taken
 // up again. All that stays is what lies in the checkout, and its check goes on.
 func (c MissionControl) Anew(revision int, now, askAt time.Time) string {
-	if c.Uncommitted == nil && c.Unseen == "" {
+	if c.Uncommitted == nil && len(c.Unseen) == 0 {
 		return ""
 	}
 	next := MissionControl{Generation: domain.NewID("gen"), Revision: revision, Thread: c.Thread, Node: c.Node, CWD: c.CWD, Harness: c.Harness,
