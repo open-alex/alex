@@ -623,6 +623,8 @@ export interface MessageInfo {
   ExternalMsgID?: string;
   Recalled?: boolean;
   Truncated: boolean;
+  /** The words broke off here: stopped, failed or cut off. */
+  Unfinished?: boolean;
   TranscriptRef: string;
   TokenEstimate: number;
   Attachments?: MessageAttachment[] | null;

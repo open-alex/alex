@@ -170,7 +170,6 @@ export function ChatPage() {
   const [composerExpanded, setComposerExpanded] = useState(false);
   const [bypassDismissed, setBypassDismissed] = useState(false);
   const [mobileRailOpen, setMobileRailOpen] = useState(false);
-  const [expandedTrunc, setExpandedTrunc] = useState<Record<string, boolean>>({});
   const draftId = threadId ?? "new";
   const [draft, setDraft] = useTextDraft(draftId);
   const [selectedTierId, setSelectedTierId] = useState("");
@@ -754,9 +753,6 @@ export function ChatPage() {
         <div className="flex items-center gap-2 text-[12px] text-[var(--ink-3)]">
           <ExecutorLogo executor={senderHarness} size="xs" variant="glyph" />
           <span className="font-medium text-[var(--ink-2)]">{senderLabel}</span>
-          {m.Truncated && (
-            <Badge size="sm" tone="warning">{t`报告已截断 ≤4000 tok`}</Badge>
-          )}
           {m.Content && (
             <div className="ml-auto opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 max-md:opacity-100">
               <AssistantCopyButton text={m.Content} />
@@ -771,32 +767,8 @@ export function ChatPage() {
           <MessageAttachments attachments={m.Attachments} align="start" />
         )}
 
-        {m.Truncated && m.TranscriptRef && (
-          <div>
-            <button
-              type="button"
-              onClick={() =>
-                setExpandedTrunc((prev) => ({ ...prev, [m.ID]: !prev[m.ID] }))
-              }
-              className="flex w-full items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-[12px] text-[var(--ink-2)] hover:bg-[var(--fill)]"
-            >
-              <span className="truncate font-mono text-[11px]">{t`完整记录引用: ${m.TranscriptRef}`}
-              </span>
-              {expandedTrunc[m.ID] ? (
-                <ChevronUp className="size-3.5" strokeWidth={1.75} />
-              ) : (
-                <ChevronDown className="size-3.5" strokeWidth={1.75} />
-              )}
-            </button>
-            {expandedTrunc[m.ID] && (
-              <WrappableCodeBlock
-                code={m.TranscriptRef}
-                language="bash"
-                filename="transcript_ref"
-                defaultWrap
-              />
-            )}
-          </div>
+        {m.Unfinished && (
+          <div data-unfinished className="text-[12px] text-[var(--ink-3)]">{t`停在半截`}</div>
         )}
       </div>
     );

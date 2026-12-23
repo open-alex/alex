@@ -50,6 +50,7 @@ export default class RequiredFlows {
       "composer.spec.js": 17,
       "reconnect.spec.js": 13,
       "stream.spec.js": 7,
+      "words.spec.js": 4,
       "remote-access.spec.js": 4,
       "owner-https.spec.js": 2,
       "mission-recovery.spec.js": 2,
