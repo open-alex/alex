@@ -793,6 +793,10 @@ msgstr "cron（定时）"
 msgid "Git 仓库"
 msgstr "Git 仓库"
 
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "Git 忽略的这些不在改动里，会跟着目录一起删掉："
+msgstr "Git 忽略的这些不在改动里，会跟着目录一起删掉："
+
 #: src/pages/ExtensionCard.tsx
 #: src/pages/SettingsPage.tsx
 msgid "Hooks 与插件"
@@ -1120,6 +1124,10 @@ msgstr "临时对话和独立事项无需选择项目。"
 #: src/pages/RepositoryTreeView.tsx
 msgid "主仓"
 msgstr "主仓"
+
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "主仓库里的改动要先提交好。这里的提交会合过去，没提交的改动和新加的文件也带过去；都到位以后才删掉这个目录。"
+msgstr "主仓库里的改动要先提交好。这里的提交会合过去，没提交的改动和新加的文件也带过去；都到位以后才删掉这个目录。"
 
 #: src/pages/SkillCard.tsx
 msgid "主助理 · Codex 支持说明与文本资源，受管 Claude Code 和 Pi 支持纯文字规程。"
@@ -2589,6 +2597,10 @@ msgstr "另有 {extraCount} 台设备未在图内展开"
 msgid "只列出未归类的事项，关联时不会自动执行。"
 msgstr "只列出未归类的事项，关联时不会自动执行。"
 
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "只剩暂存区，清掉这一轮留下的内容？"
+msgstr "只剩暂存区，清掉这一轮留下的内容？"
+
 #: src/components/models/ClassifierPanel.tsx
 msgid "只在 Alex 所在的这台机器上判断，原话不出去。"
 msgstr "只在 Alex 所在的这台机器上判断，原话不出去。"
@@ -2600,6 +2612,10 @@ msgstr "只在支持的私有上下文请求中按需加载，不会读取个人
 #: src/pages/ProjectRepositories.tsx
 msgid "只扫描了部分目录"
 msgstr "只扫描了部分目录"
+
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "只撤最后一轮。这个目录里更早几轮的改动不动。"
+msgstr "只撤最后一轮。这个目录里更早几轮的改动不动。"
 
 #: src/pages/ProfileSources.tsx
 msgid "只读当前设备系统用户的交互记录。排除脚本、子代理、引用与敏感文本。清点仅返回目录标签与计数，选择真实模型时才会传出筛选脱敏的本人发言。"
@@ -2698,6 +2714,10 @@ msgstr "合并中…"
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "合并到 {0}"
 msgstr "合并到 {0}"
+
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "合并后留着这个目录"
+msgstr "合并后留着这个目录"
 
 #. placeholder {0}: e.message
 #: src/components/chat/WorktreeDrawer.tsx
@@ -4992,6 +5012,14 @@ msgstr "撤权并清除知识"
 msgid "撤销上轮"
 msgstr "撤销上轮"
 
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "撤销中…"
+msgstr "撤销中…"
+
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "撤销最后一轮的改动？"
+msgstr "撤销最后一轮的改动？"
+
 #. placeholder {0}: e.message
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "撤销失败：{0}"
@@ -5126,6 +5154,11 @@ msgstr "改动名称（可选）"
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "改动太多，这里只列出一部分。"
 msgstr "改动太多，这里只列出一部分。"
+
+#. placeholder {0}: plan.back.length
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "改回这一轮之前的 {0} 个文件："
+msgstr "改回这一轮之前的 {0} 个文件："
 
 #: src/pages/ChannelsPage.tsx
 msgid "改用手动填写"
@@ -5323,6 +5356,10 @@ msgstr "显示隐藏目录"
 #: src/components/ProjectDirectoryBrowser.tsx
 msgid "普通目录"
 msgstr "普通目录"
+
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "暂存区里这一轮的内容也清掉了"
+msgstr "暂存区里这一轮的内容也清掉了"
 
 #: src/pages/ProgressPage.tsx
 msgid "暂无"
@@ -6933,10 +6970,6 @@ msgstr "目标"
 msgid "目标仓库"
 msgstr "目标仓库"
 
-#: src/components/chat/WorktreeDrawer.tsx
-msgid "目标仓库需保持干净。将合并提交，应用工作树中的未提交改动，复制未跟踪文件，并在成功后移除工作树。"
-msgstr "目标仓库需保持干净。将合并提交，应用工作树中的未提交改动，复制未跟踪文件，并在成功后移除工作树。"
-
 #: src/pages/ProgressPage.tsx
 msgid "目标分支"
 msgstr "目标分支"
@@ -7078,6 +7111,7 @@ msgstr "确认忘记"
 msgid "确认恢复"
 msgstr "确认恢复"
 
+#: src/components/chat/WorktreeDrawer.tsx
 #: src/pages/SkillCard.tsx
 msgid "确认撤销"
 msgstr "确认撤销"
@@ -8323,9 +8357,23 @@ msgstr "还没有发现仓库"
 msgid "还没试过，停任务前先问你"
 msgstr "还没试过，停任务前先问你"
 
+#. placeholder {0}: plan.kept.length
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "这一轮之前 Git 就忽略的 {0} 个文件，不删："
+msgstr "这一轮之前 Git 就忽略的 {0} 个文件，不删："
+
+#. placeholder {0}: plan.removed.length
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "这一轮新加、会删掉的 {0} 个文件："
+msgstr "这一轮新加、会删掉的 {0} 个文件："
+
 #: src/pages/ChatPage.tsx
 msgid "这一轮没做完就断了"
 msgstr "这一轮没做完就断了"
+
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "这一轮进行时你自己改的文件也算在内，请核对。Git 忽略的文件没有记录，不会改回。"
+msgstr "这一轮进行时你自己改的文件也算在内，请核对。Git 忽略的文件没有记录，不会改回。"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "这个对话没有绑定目录。"
@@ -8338,6 +8386,10 @@ msgstr "这个文件改了什么没有列出来。"
 #: src/api/webAccess.ts
 msgid "这个身份只有查看权限。请使用可操作的身份登录。"
 msgstr "这个身份只有查看权限。请使用可操作的身份登录。"
+
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "这些文件的暂存内容回到这一轮之前："
+msgstr "这些文件的暂存内容回到这一轮之前："
 
 #: src/pages/ProgressPage.tsx
 msgid "这件事等你决定"
