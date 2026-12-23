@@ -66,7 +66,28 @@ func alike(a, b SendRequest) bool {
 type (
 	holding   struct{} // context key: whose conversation the caller holds
 	answering struct{} // context key: the sentence whose sender waits for the result of this very call
+	hearing   struct{} // context key: the sentence, by its own number, that the caller takes in
+	heard     string   // key in Hub.lines for a sentence's own number
 )
+
+// once makes a sentence that arrives twice at a time wait for itself.
+func once(ctx context.Context, h *Hub, number string) (context.Context, func()) {
+	key := heard(number)
+	if ctx.Value(hearing{}) == key {
+		return ctx, func() {}
+	}
+	for {
+		line, _ := h.lines.LoadOrStore(key, &sync.Mutex{})
+		line.(*sync.Mutex).Lock()
+		if now, _ := h.lines.Load(key); now == line {
+			return context.WithValue(ctx, hearing{}, key), func() {
+				h.lines.Delete(key)
+				line.(*sync.Mutex).Unlock()
+			}
+		}
+		line.(*sync.Mutex).Unlock() // whoever had it is done with it, and it is gone
+	}
+}
 
 // hold lets one sentence at a time into a conversation. Whatever ends a turn
 // under the context it returns leaves going on to the holder.
@@ -80,6 +101,14 @@ func hold(ctx context.Context, h *Hub, tid domain.ThreadID) (context.Context, fu
 func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 	if req.switchedFrom != "" { // the ending of that turn goes on with it right here
 		return h.startTurn(ctx, req)
+	}
+	if req.ExternalMsgID != "" {
+		var release func()
+		ctx, release = once(ctx, h, req.ExternalMsgID)
+		defer release()
+		if res, done, err := saidBefore(ctx, h, &req); done || err != nil {
+			return res, err
+		}
 	}
 	if req.ThreadID == "" {
 		return h.startTurn(ctx, req)
@@ -571,6 +600,67 @@ func returnWords(ctx context.Context, h *Hub) error {
 		_ = h.store.UpdateThreadState(ctx, sid, domain.SlotReleased, "completed")
 	}
 	return err
+}
+
+// saidBefore finds out what became of a sentence that comes again under the
+// same number, because whoever sent it never heard back. If it never went out,
+// it goes on under its old name and in its old conversation.
+func saidBefore(ctx context.Context, h *Hub, req *SendRequest) (SendResult, bool, error) {
+	same := func(tid domain.ThreadID, text string) bool {
+		bounded, _, _ := domain.BoundTaskReport(req.Prompt, "")
+		return (req.ThreadID == "" || req.ThreadID == tid) && (text == req.Prompt || text == bounded)
+	}
+	f, err := h.store.FollowupBy(ctx, "", req.ExternalMsgID)
+	if err == nil && same(f.ThreadID, f.Text) && f.Status != store.FollowupDropped {
+		if f.Status == store.FollowupUnsent {
+			if err = resend(ctx, h, f.ID); err == nil {
+				f, err = h.store.FollowupBy(ctx, f.ID, "")
+			}
+		}
+		turns, _, _ := underWay(ctx, h, f.ThreadID)
+		res := SendResult{ThreadID: f.ThreadID, Held: f.Status != store.FollowupSent}
+		if res.Held {
+			res.StatusText = followupNote(ctx, h, f, turns)
+		}
+		return res, true, err
+	}
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return SendResult{}, false, err
+	}
+	asked, err := h.store.WaitingRoutes(ctx)
+	if err != nil {
+		return SendResult{}, false, err
+	}
+	for _, log := range asked {
+		var w waiting
+		if log.Message == req.ExternalMsgID && log.Picked == "" && json.Unmarshal([]byte(log.Waiting), &w) == nil && same("", w.Question.Said) {
+			return SendResult{RouteAction: "ask", RouteBackend: log.By, RouteConfidence: log.Sure, StatusText: w.Question.Text, Asking: &w.Question}, true, nil
+		}
+	}
+	m, err := h.store.GetMessageByExternalID(ctx, req.ExternalMsgID)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && (m.Recalled || m.SenderType != "user" || !same(m.ThreadID, m.Content)) {
+		return SendResult{}, false, nil
+	}
+	if err != nil {
+		return SendResult{}, false, err
+	}
+	d, status, err := h.store.TurnFor(ctx, m.ID)
+	if err == nil && (d.State != "needs_review" || status != string(domain.SessionFailed)) {
+		return SendResult{ChatID: m.ChatID, ThreadID: m.ThreadID, SessionID: d.Item.SessionID, NodeID: d.Item.NodeID, Queued: d.State == "queued"}, true, nil
+	}
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return SendResult{}, false, err
+	}
+	var own string // Alex answered it without an executor
+	err = h.store.Reader().QueryRowContext(ctx, `SELECT content FROM messages WHERE sender_id='Alex' AND rowid=(SELECT MIN(n.rowid) FROM messages n JOIN messages m ON m.id=? WHERE n.thread_id=m.thread_id AND n.rowid>m.rowid)`, m.ID).Scan(&own)
+	if err == nil {
+		return SendResult{ChatID: m.ChatID, ThreadID: m.ThreadID, RouteAction: "receipt", StatusText: own}, true, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return SendResult{}, false, err
+	}
+	req.ThreadID, req.message = m.ThreadID, m.ID
+	return SendResult{}, false, nil
 }
 
 // sayWords puts what a turn is asked into its conversation. What waited stands

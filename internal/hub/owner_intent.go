@@ -67,6 +67,15 @@ func (h *Hub) submitWeb(r *http.Request, req SendRequest, route bool) (SendResul
 	if err := h.authorizeRecognition(r, &req); err != nil {
 		return SendResult{}, err
 	}
+	if req.ExternalMsgID != "" {
+		ctx, release := once(r.Context(), h, req.ExternalMsgID)
+		defer release()
+		r = r.WithContext(ctx)
+		again := req // one that never went out goes on in Send, where its old place counts
+		if res, done, err := saidBefore(ctx, h, &again); done || err != nil {
+			return res, err
+		}
+	}
 	if h.verifiedOwner(r.Context(), req.ownerBinding) && req.missionItemID == "" && req.AgentName == "" && req.PersonaName == "" {
 		if result, handled, err := stopCommand(r.Context(), h, req); handled {
 			return result, err

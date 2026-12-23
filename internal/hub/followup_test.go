@@ -529,6 +529,57 @@ func TestWordsWithoutAnAnswerAreAskedAbout(t *testing.T) {
 	mac.noMore(1)
 }
 
+// The page sends a sentence again when it never learned what became of the
+// first try. It is the same sentence.
+func TestTheSameSentenceTwiceIsOne(t *testing.T) {
+	h := newTestHub(t)
+	mac := newStopDevice(t, h, "mac")
+	send := func(want int, prompt, id string, tid domain.ThreadID) (res SendResult) {
+		t.Helper()
+		w := webCall(t, h, "POST", "/api/v1/chat/send", map[string]any{"prompt": prompt, "harness": "cc", "thread_id": tid, "external_msg_id": id}, nil)
+		if w.Code != want {
+			t.Fatalf("%s: %d %s", prompt, w.Code, w.Body)
+		}
+		_ = json.Unmarshal(w.Body.Bytes(), &res)
+		return res
+	}
+	// It is stored, and then the turn does not start.
+	breakSessions(t, h, true)
+	send(400, "整理值班手册", "web_1", "")
+	breakSessions(t, h, false)
+	first := send(200, "整理值班手册", "web_1", "")
+	cmd := mac.dispatched(1)
+	if again := send(200, "整理值班手册", "web_1", ""); again.ThreadID != first.ThreadID {
+		t.Fatalf("a second conversation: %+v", again)
+	}
+	mac.done(cmd)
+	send(200, "整理值班手册", "web_1", "") // the answer got lost, not the sentence
+	mac.noMore(1)
+	if said := openThread(t, h, first.ThreadID).said(); strings.Count(said, "user: ") != 1 {
+		t.Fatalf("%s", said)
+	}
+	if n := threadCount(t, h); n != 1 {
+		t.Fatalf("%d conversations", n)
+	}
+	send(200, "再看一遍", "web_2", first.ThreadID)
+	mac.dispatched(2)
+	for range 2 { // while it runs
+		send(200, "顺便把标题改短", "web_3", first.ThreadID)
+	}
+	wantWaiting(t, h, first.ThreadID, "held", "", "顺便把标题改短")
+}
+
+func breakSessions(t *testing.T, h *Hub, on bool) {
+	t.Helper()
+	sql := "DROP TRIGGER broken"
+	if on {
+		sql = "CREATE TRIGGER broken BEFORE INSERT ON sessions BEGIN SELECT RAISE(ABORT,'disk full'); END"
+	}
+	if _, err := h.store.Writer().ExecContext(t.Context(), sql); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func flushAll(t *testing.T, h *Hub) {
 	t.Helper()
 	sendWaiting(t.Context(), h)
