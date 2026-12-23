@@ -5,19 +5,23 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/store"
 )
 
-// Save provenance, never a second copy of conversation text. Drafts are
-// derived from active, unrecalled owner messages and never used by dispatch.
-const profileSourceKey = "profile-source:"
+// What the owner says about himself goes into his profile only after he has
+// switched that on, and only in his own words. Which words those are is up to the
+// model. The record of the request is the source, so recalling the sentence or
+// switching this off takes them out again.
 const profileAutoKey = "profile-authorized-statements-since"
+const updateProfile = "update_profile"
 
 type profileFact struct {
 	Field  string `json:"field"`
@@ -30,103 +34,147 @@ type sessionDraft struct {
 	Enabled bool          `json:"enabled"`
 	Scanned int           `json:"scanned"`
 	Facts   []profileFact `json:"facts"`
+	// Every line that ever came from here. A generated line that did not was
+	// found by an earlier version, and nothing vouches for it any more.
+	known map[string]bool
 }
 
-var profileNames = regexp.MustCompile(`^(?:以后|今后)?(?:请|你可以|请你)?(?:叫我|称呼我为?|我叫|我的名字是|我的昵称是|我的称呼是)[ ：:]*([\p{Han}a-zA-Z·][\p{Han}a-zA-Z.· _-]{0,24})$`)
-var profileUnsafe = regexp.MustCompile("(?i)(密码|口令|隐私|不要记|别记|忘记|密钥|令牌|身份证|银行卡|手机号|住址|账号|验证码|转述|示例|举例|假设|例如|token|secret|passw|api.?key|https?://|[0-9]{6}|[<>@\x60{}\\[\\]“”「」\\x22])")
-var sentenceBreak = regexp.MustCompile(`[。！？；!?;\n]+`)
+// profileUnsafe keeps secrets, contact details and markup out of a text that is
+// sent along with every conversation.
+var profileUnsafe = regexp.MustCompile("(?i)(密码|口令|密钥|令牌|身份证|银行卡|手机号|住址|验证码|token|secret|passw|api.?key|https?://|[0-9]{6}|[<>@\x60{}\\[\\]\\r\\n])")
 
-func extractProfile(text string) []profileFact {
-	if len(text) > 2048 || strings.ContainsAny(text, "?？") || profileUnsafe.MatchString(text) || store.RedactAndBoundPreview(text, len(text)) != text {
-		return nil
-	}
+func profileFacts(w store.ProfileWords, thread domain.ThreadID) []profileFact {
 	var out []profileFact
-	for _, part := range sentenceBreak.Split(text, -1) {
-		part = strings.TrimSpace(part)
-		if part == "" || utf8.RuneCountInString(part) > 120 || strings.Contains(part, "不要保存") {
-			continue
-		}
-		f := profileFact{Text: part}
-		first, _, _ := strings.Cut(strings.ReplaceAll(part, "，", ","), ",")
-		if names := profileNames.FindStringSubmatch(strings.TrimSpace(first)); len(names) > 1 {
-			f.Field = "name"
-			f.Text = strings.TrimSpace(names[1])
-		} else {
-			for _, prefix := range []string{"我负责", "我是做", "我的岗位是", "我的角色是", "我是一名", "我是一个", "我的职业为", "我目前负责", "我平时负责", "我的技术栈是", "我擅长", "我希望以后", "我的工作是", "我的职业是", "我主要做", "我从事", "我常用", "我主要用", "我平时用", "我习惯", "我偏好", "我喜欢", "我不喜欢", "我的偏好是", "我希望你以后", "以后请", "以后回复", "以后回答", "以后都", "请始终", "请默认", "请优先", "默认用", "默认使用", "请用中文", "先说结论", "先给结论"} {
-				if strings.HasPrefix(part, prefix) {
-					f.Field = "preferences"
-					if strings.HasPrefix(part, "以后回复") || strings.HasPrefix(part, "以后回答") || strings.HasPrefix(part, "先说结论") || strings.HasPrefix(part, "先给结论") {
-						f.Field = "style"
-					}
-					break
-				}
-			}
-		}
-		if f.Field != "" {
-			out = append(out, f)
-		}
+	if w.Name != "" {
+		out = append(out, profileFact{Field: "name", Text: w.Name})
+	}
+	for _, text := range w.Preferences {
+		out = append(out, profileFact{Field: "preferences", Text: text})
+	}
+	for i := range out {
+		out[i].Thread, out[i].At, out[i].Count = string(thread), w.At, 1
 	}
 	return out
 }
 
 func (h *Hub) profileDraft(ctx context.Context, manual bool) (sessionDraft, error) {
-	out := sessionDraft{Facts: []profileFact{}}
+	out := sessionDraft{Facts: []profileFact{}, known: map[string]bool{}}
 	since, e := h.store.GetSystemState(ctx, profileAutoKey)
 	if e != nil && !errors.Is(e, sql.ErrNoRows) {
 		return out, e
 	}
 	out.Enabled = since != ""
-	if !manual && !out.Enabled {
-		return out, nil
-	}
-	if manual {
-		since = ""
-	}
-	ag, _, e := h.EnsureDefaults(ctx)
+	said, e := h.store.SaidAboutOwner(ctx, updateProfile)
 	if e != nil {
 		return out, e
 	}
-	binding := feishuOwnerBinding(h.GetFeishuConfig(ctx))
-	// A channel string alone never qualifies as proof of identity. Web messages
-	// from before provenance was recorded are available only for manual review.
-	rows, e := h.store.Reader().QueryContext(ctx, `SELECT m.thread_id,m.content,m.created_at
- FROM messages m JOIN threads t ON t.id=m.thread_id JOIN chats c ON c.id=t.chat_id
- LEFT JOIN system_state s ON s.key=?||m.id
- WHERE t.agent_id=? AND t.persona_id=? AND c.trust_domain='owner'
- AND m.direction='inbound' AND m.sender_type='user' AND m.truncated=0 AND m.recalled=0
- AND m.attachments_json='[]' AND length(m.content)<=2048 AND m.created_at>=?
- AND ((m.sender_id='web' AND c.channel='web' AND c.external_chat_id='main' AND (s.value='web' OR (? AND s.value IS NULL AND m.rowid<=(SELECT CAST(value AS INTEGER) FROM system_state WHERE key='profile-message-boundary'))))
- OR (m.sender_id='feishu' AND c.channel='feishu' AND s.value=? AND ?<>''))
- ORDER BY m.rowid DESC LIMIT 500`, profileSourceKey, ag.ID, ag.DefaultPersonaID, since, manual, binding, binding)
-	if e != nil {
-		return out, e
-	}
-	defer func() { _ = rows.Close() }()
 	seen := map[string]int{}
-	for rows.Next() {
-		var thread, body, stamp string
-		if e := rows.Scan(&thread, &body, &stamp); e != nil {
-			return out, e
+	for _, s := range said {
+		facts := profileFacts(s.Words, s.Thread)
+		for _, f := range facts {
+			out.known[lineID(f.Text)] = true
+		}
+		if s.Recalled || !manual && (!out.Enabled || s.Words.At < since) {
+			continue
+		}
+		// A group, or an account that is no longer the owner's.
+		if th, err := h.store.GetThread(ctx, s.Thread); err != nil || !h.localProfileAllowed(ctx, th) {
+			continue
 		}
 		out.Scanned++
-		for _, f := range extractProfile(body) {
+		for _, f := range facts {
 			k := f.Field + "\n" + f.Text
 			if i, ok := seen[k]; ok {
 				out.Facts[i].Count++
-				continue
+			} else if len(out.Facts) < 40 {
+				seen[k] = len(out.Facts)
+				out.Facts = append(out.Facts, f)
 			}
-			if len(out.Facts) >= 40 {
-				continue
-			}
-			f.Thread = thread
-			f.At = stamp
-			f.Count = 1
-			seen[k] = len(out.Facts)
-			out.Facts = append(out.Facts, f)
 		}
 	}
-	return out, rows.Err()
+	return out, nil
 }
+
+// updateProfile puts what the owner just said about himself into his profile. It
+// takes his own words only, so nothing the model read elsewhere gets in, and it
+// never touches a line he wrote or removed himself.
+func (c *ownerCall) updateProfile(ctx context.Context) (store.OwnerRequest, error) {
+	var none store.OwnerRequest
+	h, words := c.h, store.ProfileWords{Name: strings.TrimSpace(c.q.Name), At: c.h.now().UTC().Format(time.RFC3339Nano)}
+	for _, text := range c.q.Preferences {
+		if text = strings.TrimSpace(text); text != "" {
+			words.Preferences = append(words.Preferences, text)
+		}
+	}
+	facts := profileFacts(words, c.th.ID)
+	if len(facts) == 0 || len(facts) > 8 {
+		return none, errors.New("请用 name 或 preferences 写明要记什么，一次最多 8 条")
+	}
+	for _, f := range facts {
+		if n := utf8.RuneCountInString(f.Text); n > 120 || f.Field == "name" && n > 24 {
+			return none, errors.New("称呼最多 24 个字，每条偏好最多 120 个字")
+		}
+		if profileUnsafe.MatchString(f.Text) || store.RedactAndBoundPreview(f.Text, len(f.Text)) != f.Text {
+			return none, errors.New("里面像是有密码、联系方式、链接或特殊符号，没有写进档案")
+		}
+		if said, err := h.store.OwnerSaid(ctx, c.th.ID, f.Text); err != nil {
+			return none, err
+		} else if !said {
+			return none, fmt.Errorf("本人在这条对话里没有说过「%s」。要照抄原话里的片段，不要改写", plainLabel(f.Text, 60))
+		}
+	}
+	h.settingsMu.Lock()
+	defer h.settingsMu.Unlock()
+	p, err := h.syncProfileLocked(ctx)
+	if err != nil {
+		return none, err
+	}
+	draft, err := h.profileDraft(ctx, false)
+	if err != nil {
+		return none, err
+	}
+	if !draft.Enabled {
+		return none, errors.New("本人没有打开「同时整理 Alex 本人对话」，所以没有写进档案。请如实告诉本人：可以在「设置 → 个人档案」自己填，或者在那里打开这个开关再说一次")
+	}
+	job, err := h.nativeState(ctx)
+	if err != nil {
+		return none, err
+	}
+	draft.Facts = append(facts, draft.Facts...)
+	changed := p.mergeFindings(job, draft, h.now())
+	var kept, refused []string
+	for _, f := range facts {
+		switch {
+		case f.Field == "name" && p.Name == f.Text:
+			kept = append(kept, "称呼「"+f.Text+"」")
+		case f.Field == "name":
+			refused = append(refused, "称呼")
+		case findLine(strings.Split(p.Preferences, "\n"), lineID(f.Text)) >= 0:
+			kept = append(kept, "「"+f.Text+"」")
+		default:
+			refused = append(refused, "「"+f.Text+"」")
+		}
+	}
+	const page = "[个人档案](/settings)"
+	left := ""
+	if len(refused) > 0 {
+		left = strings.Join(refused, "、") + "没有写进档案，那一项是你手填或删过的，或者已经写满，请到" + page + "里改。"
+	}
+	if len(kept) == 0 {
+		return none, errors.New(left)
+	}
+	if changed {
+		if err := h.writeSettings(p); err != nil {
+			return none, err
+		}
+	}
+	receipt := "已照你的原话记进个人档案：" + strings.Join(kept, "、") + "。修改或删除在" + page + "。" + left
+	if c.turn.Entry != entryFeishu && !p.Web {
+		receipt += "网页现在没有共用档案，要在对话里生效，请在同一页打开「在本人网页共用档案」。"
+	}
+	return store.OwnerRequest{Profile: &words, Receipt: receipt}, nil
+}
+
 func (h *Hub) sessionProfileHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	switch r.Method {
@@ -150,7 +198,7 @@ func (h *Hub) sessionProfileHandler(w http.ResponseWriter, r *http.Request) {
 			}
 			value = old
 			if value == "" {
-				value = time.Now().UTC().Format(time.RFC3339Nano)
+				value = h.now().UTC().Format(time.RFC3339Nano)
 			}
 		}
 		if h.store.SetSystemState(ctx, profileAutoKey, value) != nil {

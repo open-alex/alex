@@ -304,7 +304,9 @@ func (s *Store) ChangeControl(ctx context.Context, mid domain.MissionID, op Cont
 		if count, _ := res.RowsAffected(); count != 1 {
 			return c, ErrStaleControl
 		}
-		c.WaitID = ""
+		if op.Wait == nil {
+			c.WaitID = ""
+		}
 	}
 	var enqueued MissionMailboxItem
 	if item := op.Enqueue; item != nil {

@@ -74,11 +74,8 @@ func TestProgressAfterGoalRevision(t *testing.T) {
 			if summary := h.progressSummary(ctx, true); !strings.Contains(summary, want) {
 				t.Fatalf("missing original progress: %s", summary)
 			}
-			cover, err := h.cover(ctx, SendRequest{Prompt: "接手全部未完成的事项"}, "")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, _, err = h.store.ReviseMission(ctx, mid, "验证新站点", nil, nil, "owner", "变更范围"); err != nil {
+			cover := handsOver(t, h)
+			if _, _, err := h.store.ReviseMission(ctx, mid, "验证新站点", nil, nil, "owner", "变更范围"); err != nil {
 				t.Fatal(err)
 			}
 			p, err := h.progress(ctx)
@@ -93,7 +90,7 @@ func TestProgressAfterGoalRevision(t *testing.T) {
 					t.Errorf("offered old execution as current: %s", row.Thread)
 				}
 			}
-			audit, err := h.auditAnswer(ctx, mid, false)
+			audit, err := h.auditAnswer(ctx, mid)
 			if err != nil {
 				t.Fatal(err)
 			}

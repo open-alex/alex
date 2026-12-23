@@ -189,7 +189,7 @@ func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, who S
 	}
 	next := store.Route{ID: domain.NewID("rte"), At: h.now(), Channel: "web", By: byOwner, Choice: decide.New, Sure: 1}
 	if req.remoteWebOwner {
-		next.Channel = webAway
+		next.Channel = entryRemote
 	}
 	next.Message, req.ExternalMsgID = next.ID, next.ID
 	if to != "" {

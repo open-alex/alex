@@ -38,6 +38,7 @@ var internalToolLabels = map[string]ToolLabel{
 	"alex_secret_use":        {DisplayName: "调用受控凭据", Category: "security", IsInternal: true},
 	"alex_approval_request":  {DisplayName: "发起审批请求", Category: "security", IsInternal: true},
 	"alex_mission_status":    {DisplayName: "查看事项状态", Category: "mission", IsInternal: true},
+	"alex_owner_request":     {DisplayName: "按你的要求登记", Category: "mission", IsInternal: true},
 	"alex_mission_revise":    {DisplayName: "修订事项记录", Category: "mission", IsInternal: true},
 	"alex_mission_instruct":  {DisplayName: "下发事项指令", Category: "mission", IsInternal: true},
 	"alex_task_update":       {DisplayName: "更新任务进展", Category: "mission", IsInternal: true},

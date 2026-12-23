@@ -590,56 +590,59 @@ func (s nativeJob) agree(key string) bool {
 	return s.Reviewed && len(s.Receipts) == 2 && slices.Contains(s.Receipts[0].Result.Accepted, key) && slices.Contains(s.Receipts[1].Result.Accepted, key)
 }
 
-// Conversation shortcuts never broaden the last approved scope or authorize
-// model spending. New scopes are confirmed on the owner's settings page.
-func (h *Hub) nativeShortcut(ctx context.Context, q SendRequest) (string, bool) {
-	if q.ownerBinding != webOwner || q.Channel != "web" || q.AgentName != "" || q.PersonaName != "" || q.missionItemID != "" || len(q.AssetIDs) != 0 {
-		return "", false
-	}
-	text := strings.TrimRight(strings.TrimSpace(q.Prompt), "！!。？?")
-	switch text {
-	case "重新生成画像", "重新生成我的画像", "生成画像", "生成我的画像", "更新我的画像", "更新我的用户画像", "更新个人档案", "扫描所有设备的会话并更新我的画像", "画像分析进度", "查看画像进度":
-	default:
-		return "", false
-	}
-	if q.ThreadID != "" {
-		th, err := h.store.GetThread(ctx, q.ThreadID)
-		if err != nil || !h.localProfileAllowed(ctx, th) {
-			return "请在本人网页的新对话中操作。", true
+// analysing tells how far the analysis of his sessions is that the owner allowed.
+func analysing(h *Hub, s nativeJob) string {
+	done := 0
+	for _, row := range s.Sources {
+		if row.Inventory.Problem == "" && row.Inventory.Revision != "" {
+			done++
 		}
 	}
+	status := "最近一次分析"
+	if h.native.active != "" {
+		status = "正在分析"
+	} else if s.Status == "running" {
+		status = "任务中断，可补读缺失来源"
+	}
+	return fmt.Sprintf("%s，%d/%d 个来源已完成。", status, done, len(s.Sources))
+}
+
+// profileAnalysis is for a report. It is empty before the owner chose what may
+// be analysed.
+func profileAnalysis(ctx context.Context, h *Hub) string {
 	h.native.Lock()
 	defer h.native.Unlock()
-	s, e := h.nativeState(ctx)
+	s, err := h.nativeState(ctx)
+	if err != nil || len(s.Sources) == 0 {
+		return ""
+	}
+	return analysing(h, s)
+}
+
+// refreshProfile analyses the owner's sessions again. It never broadens the last
+// approved scope or authorizes model spending. New scopes are confirmed on the
+// owner's settings page.
+func (c *ownerCall) refreshProfile(ctx context.Context) (store.OwnerRequest, error) {
+	var none store.OwnerRequest
 	const link = "[查看个人档案](/settings)"
-	if e != nil || len(s.Sources) == 0 {
-		return "请先在个人档案中选择会话来源。" + link, true
+	if c.turn.Entry == entryFeishu {
+		return none, errors.New("请本人在网页里操作：" + link)
 	}
-	if strings.Contains(text, "进度") || h.native.active != "" {
-		done := 0
-		for _, row := range s.Sources {
-			if row.Inventory.Problem == "" && row.Inventory.Revision != "" {
-				done++
-			}
-		}
-		status := "最近一次分析"
-		if h.native.active != "" {
-			status = "正在分析"
-		} else if s.Status == "running" {
-			status = "任务中断，可补读缺失来源"
-		}
-		return fmt.Sprintf("%s，%d/%d 个来源已完成。%s", status, done, len(s.Sources), link), true
-	}
-	if s.Status == "stopped" {
-		return "分析已停止，请重新选择范围。" + link, true
+	h := c.h
+	h.native.Lock()
+	defer h.native.Unlock()
+	s, err := h.nativeState(ctx)
+	switch {
+	case err != nil || len(s.Sources) == 0:
+		return none, errors.New("请先在个人档案中选择会话来源。" + link)
+	case h.native.active != "":
+		return store.OwnerRequest{Receipt: analysing(h, s) + link}, nil
+	case s.Status == "stopped":
+		return none, errors.New("分析已停止，请重新选择范围。" + link)
 	}
 	s.Reviewers = nil
-	action := "refresh"
-	if strings.Contains(text, "生成") {
-		action = "regenerate"
+	if h.startNative(ctx, &s, "regenerate") != nil {
+		return none, errors.New("未能登记分析，请稍后重试。" + link)
 	}
-	if h.startNative(ctx, &s, action) != nil {
-		return "未能登记分析，请稍后重试。" + link, true
-	}
-	return "正在按已授权的会话更新个人档案，完成后自动保存。本次不调用外部模型。[查看生成会话](/c/" + string(s.ThreadID) + ") " + link, true
+	return store.OwnerRequest{Receipt: "正在按已授权的会话更新个人档案，完成后自动保存。本次不调用外部模型。[查看生成会话](/c/" + string(s.ThreadID) + ") " + link}, nil
 }

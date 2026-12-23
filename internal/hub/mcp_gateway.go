@@ -316,6 +316,8 @@ func (g *MCPGateway) execute(ctx context.Context, sess domain.Session, th domain
 		return g.hub.projectTool(ctx, sess, tool, argsJSON)
 	}
 	switch tool {
+	case ownerRequestTool:
+		return ownerRequest(ctx, g.hub, sess, th, argsJSON)
 	case "alex_extension_list", "alex_extension_call":
 		return g.hub.extension(ctx, sess, tool == "alex_extension_list", argsJSON)
 	case "alex_ping":
@@ -332,26 +334,10 @@ func (g *MCPGateway) execute(ctx context.Context, sess domain.Session, th domain
 	case "alex_mission_status":
 		var args struct {
 			MissionID domain.MissionID `json:"mission_id"`
+			All       bool             `json:"all"`
 		}
 		_ = json.Unmarshal(argsJSON, &args)
-		mid := args.MissionID
-		if mid == "" {
-			mid = th.MissionID
-		}
-		m, revs, err := g.store.GetMission(ctx, mid)
-		if err != nil {
-			return nil, err
-		}
-		rendered, toks := m.Ledger.RenderBounded()
-		return map[string]any{
-			"mission_id":  m.ID,
-			"title":       m.Title,
-			"status":      m.Status,
-			"revision_no": m.CurrentRevisionNo,
-			"revisions":   len(revs),
-			"ledger":      rendered,
-			"ledger_tok":  toks,
-		}, nil
+		return missionReport(ctx, g.hub, th, args.MissionID, args.All)
 
 	case "alex_mission_revise":
 		var args struct {

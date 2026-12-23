@@ -212,7 +212,7 @@ func TestFeishuSameMessageIsHandledOnce(t *testing.T) {
 	}
 
 	progressAsked(t, h, "现在在做什么")
-	for _, text := range []string{"/process on", "我是谁", "现在在做什么"} {
+	for _, text := range []string{"/process on", "/help", "现在在做什么"} {
 		id := "om_" + domain.NewID("x")
 		feishuSays(t, conn, id, "oc_dm", "p2p", "ou_owner", text)
 		feishuSays(t, conn, id, "oc_dm", "p2p", "ou_owner", text)
@@ -289,7 +289,7 @@ func TestFeishuAnswerThatDidNotArriveIsSentAgain(t *testing.T) {
 	for text, want := range map[string]string{
 		"帮我看下线上告警": "没有在线的设备能做这件事",
 		"/help":    "可用指令",
-		"我是谁":      "个人档案",
+		"我是谁":      "没有在线的设备能做这件事",
 	} {
 		id := "om_" + domain.NewID("x")
 		mock.mu.Lock()

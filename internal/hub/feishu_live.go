@@ -52,6 +52,7 @@ type feishuLiveTurn struct {
 	immediate   bool
 	finished    bool
 	finalText   string
+	receipts    []string // what Alex did on request in this turn
 	delivered   bool
 
 	ctx    context.Context
@@ -244,7 +245,25 @@ func (m *feishuLiveManager) carryOn(from domain.SessionID, res SendResult) {
 	}
 	t.mu.Lock()
 	t.snap.SessionID, t.snap.NodeName, t.snap.Harness, t.snap.Model = string(res.SessionID), res.NodeName, string(res.Harness), res.Model
-	t.snap.Notice, t.snap.Markdown, t.finalText = res.Notice, "", ""
+	t.snap.Notice, t.snap.Markdown, t.finalText = strings.TrimSpace(res.Notice+"\n\n"+strings.Join(t.receipts, "\n\n")), "", ""
+	t.mu.Unlock()
+	t.wake(true)
+}
+
+// addReceipt adds what Alex did on request to the card of the running turn.
+func (m *feishuLiveManager) addReceipt(session domain.SessionID, text string) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	t := m.bySession[session]
+	m.mu.Unlock()
+	if t == nil {
+		return
+	}
+	t.mu.Lock()
+	t.receipts = append(t.receipts, text)
+	t.snap.Notice = strings.TrimSpace(t.snap.Notice + "\n\n" + text)
 	t.mu.Unlock()
 	t.wake(true)
 }
@@ -446,7 +465,7 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 			finalText = snap.ErrorMessage
 		}
 		if snap.Notice != "" && !target.Restricted {
-			finalText = strings.TrimSpace(finalText + "\n\n> " + snap.Notice) // the phone previews the beginning
+			finalText = strings.TrimSpace(finalText + "\n\n> " + strings.ReplaceAll(snap.Notice, "\n", "\n> ")) // the phone previews the beginning
 		}
 		replyWebURL := snap.WebURL
 		if snap.State == FeishuTurnStateCompleted && utf8.RuneCountInString(finalText) <= replyFlatThresholdRunes {

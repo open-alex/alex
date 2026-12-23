@@ -109,13 +109,6 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 	if st == domain.SessionCompleted && savedPrompt.extensionOwner && savedPrompt.recognition != nil {
 		go h.finishRecognition(context.WithoutCancel(ctx), th, *savedPrompt.recognition, savedPrompt.proposalKey)
 	}
-	if st == domain.SessionCompleted && savedPrompt.ownerBinding != "" && len(extractProfile(savedPrompt.text)) > 0 {
-		if since, _ := h.store.GetSystemState(ctx, profileAutoKey); since != "" {
-			if err := h.syncProfile(ctx); err != nil {
-				h.bus.Publish("profile.update.failed", map[string]string{"status": "needs_review"})
-			}
-		}
-	}
 	if savedPrompt.extensionOwner {
 		_ = h.hooks(ctx, "Stop", toolFinal)
 	}

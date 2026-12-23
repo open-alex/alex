@@ -1,0 +1,653 @@
+package hub
+
+import (
+	"cmp"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/store"
+)
+
+// ownerRequestTool is how the model does what the owner asks of Alex itself.
+// The model decides what a sentence means. Everything here only checks who said
+// it, does it once, and tells the owner what was done.
+const ownerRequestTool = "alex_owner_request"
+
+// Where the owner said a sentence. Work begun outside the browser on Alex's own
+// machine stays out of delivery, see observeProject.
+const (
+	entryWeb    = "web"
+	entryRemote = "web-remote"
+	entryFeishu = "feishu"
+)
+
+// receiptSender marks what Alex tells the owner about a request it carried out.
+const receiptSender = "hub-receipt"
+
+// noteOwnerWord keeps who said a message. Only Send calls it, with what the
+// connector proved; a prompt, a channel name or a tool can never reach it.
+//
+// What the owner says where work waits for him is the answer. The wait is over
+// then, or the work could run twice, and the model is told what was answered.
+func noteOwnerWord(ctx context.Context, h *Hub, req SendRequest, th domain.Thread, msg domain.Message, owner bool, said string) (aside string) {
+	if msg.SenderType != "user" {
+		return ""
+	}
+	entry := req.ownerEntry
+	if entry == "" && owner {
+		switch {
+		case said == "feishu":
+			entry = entryFeishu
+		case req.remoteWebOwner:
+			entry = entryRemote
+		case said == "web" || req.ownerBinding == webOwner:
+			entry = entryWeb
+		}
+	}
+	if entry == "" {
+		return ""
+	}
+	_ = h.store.MarkOwnerWord(ctx, msg.ID, entry)
+	if req.missionItemID != "" || req.PermissionMode == domain.PermPlan || th.MissionID == "" {
+		return ""
+	}
+	if c, err := h.store.Control(ctx, th.MissionID); err == nil && c.WaitID != "" && asksOwner(h, c, th.ID) {
+		if _, err = h.answerControl(ctx, th.MissionID, ownerAnswer{Generation: c.Generation}, true); err == nil {
+			return answeredWait(ctx, h, c.WaitID)
+		}
+	}
+	return ""
+}
+
+// asksOwner tells whether work waits for the owner's answer in a conversation.
+func asksOwner(h *Hub, c store.MissionControl, tid domain.ThreadID) bool {
+	return c.Thread == tid && (c.Asked || !c.AskAt.IsZero() && !h.now().Before(c.AskAt))
+}
+
+// answeredWait tells the model which question the owner's words answer.
+func answeredWait(ctx context.Context, h *Hub, id domain.TriggerID) string {
+	tr, err := h.store.GetTrigger(ctx, id)
+	if err != nil {
+		return ""
+	}
+	return "\n\n[Alex 的记录] 这句话答复的是一直没等到的条件「" + plainLabel(tr.Name, 160) + "」，满足后本来要做：" + plainLabel(tr.Prompt, 300) + "。原等待已结束。要再等，用 " + ownerRequestTool + " 的 extend_wait。"
+}
+
+// answerAsked hands a sentence said on this machine to the work that waits for
+// the owner's answer there. Which work asks is on record. What the sentence
+// means is up to the model.
+func answerAsked(ctx context.Context, h *Hub, req SendRequest, th domain.Thread) (SendResult, bool, error) {
+	if th.MissionID == "" || req.remoteWebOwner || len(req.AssetIDs) > 0 {
+		return SendResult{}, false, nil
+	}
+	c, err := h.store.Control(ctx, th.MissionID)
+	if err != nil {
+		return SendResult{}, true, err
+	}
+	if !asksOwner(h, c, th.ID) {
+		return SendResult{}, false, nil
+	}
+	answer, err := h.answerControl(ctx, th.MissionID, ownerAnswer{Generation: c.Generation, Instruction: req.Prompt, entry: entryWeb}, false)
+	if err != nil {
+		return SendResult{}, true, err
+	}
+	if isRecheck(c, req.Prompt) {
+		res, err := h.receipt(ctx, req, th.MissionID, answer)
+		return res, true, err
+	}
+	return SendResult{ChatID: th.ChatID, ThreadID: th.ID, Queued: true, StatusText: answer}, true, nil
+}
+
+type ownerRequestArgs struct {
+	Action      string           `json:"action"`
+	Goal        string           `json:"goal"`
+	Milestones  []string         `json:"milestones"`
+	Name        string           `json:"name"`
+	Preferences []string         `json:"preferences"`
+	Until       string           `json:"until"`
+	Seconds     int64            `json:"seconds"`
+	At          string           `json:"at"`
+	Commit      string           `json:"commit"`
+	Branch      string           `json:"branch"`
+	Mission     domain.MissionID `json:"mission_id"`
+	Released    bool             `json:"released"`
+	Then        string           `json:"then"`
+	AnswerOnly  bool             `json:"answer_only"`
+}
+
+type ownerCall struct {
+	h    *Hub
+	sess domain.Session
+	th   domain.Thread
+	turn store.SpokenTurn
+	q    ownerRequestArgs
+}
+
+var errNotOwner = errors.New("只有本人当面说的话才能让 Alex 做这件事。这一轮不是由本人的话开启的，请如实说明没有执行。")
+
+func ownerRequest(ctx context.Context, h *Hub, sess domain.Session, th domain.Thread, raw json.RawMessage) (any, error) {
+	c := ownerCall{h: h, sess: sess, th: th}
+	dec := json.NewDecoder(strings.NewReader(string(raw)))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&c.q); err != nil {
+		return nil, fmt.Errorf("参数不对：%w", err)
+	}
+	act := map[string]func(context.Context) (store.OwnerRequest, error){
+		"goal": c.goal, "wait": c.wait, "extend_wait": c.extendWait, "cancel_wait": c.cancelWait,
+		"take_over": c.takeOver, "create_project": c.createProject, updateProfile: c.updateProfile, "refresh_profile": c.refreshProfile,
+	}[c.q.Action]
+	if act == nil {
+		return nil, fmt.Errorf("没有「%s」这个动作", plainLabel(c.q.Action, 40))
+	}
+	live := sess.Status == domain.SessionStarting || sess.Status == domain.SessionRunning || sess.Status == domain.SessionWaitingApproval
+	if !live || sess.PermissionMode == domain.PermPlan || !h.localProfileAllowed(ctx, th) {
+		return nil, errNotOwner
+	}
+	var err error
+	if c.turn, err = h.store.SpokenTurn(ctx, sess.ID); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+	if c.turn.Entry == "" {
+		return nil, errNotOwner
+	}
+	// From here on it no longer matters whether the turn is stopped or the
+	// device goes away. What was begun is finished and recorded.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	done, err := h.store.ClaimOwnerRequest(ctx, c.turn.Message, c.q.Action)
+	if errors.Is(err, store.ErrOwnerRequestDone) {
+		return c.repeated(ctx, done), nil
+	}
+	if errors.Is(err, store.ErrOwnerRequestOpen) {
+		return nil, fmt.Errorf("%w。先用 alex_mission_status 核对，不要再办一次", err)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if done, err = act(ctx); err != nil {
+		if e := h.store.ReleaseOwnerRequest(ctx, c.turn.Message, c.q.Action); e != nil {
+			return nil, errors.Join(err, e)
+		}
+		return nil, err
+	}
+	if err = h.store.FinishOwnerRequest(ctx, c.turn.Message, c.q.Action, done); err != nil {
+		return nil, err
+	}
+	if err = tellOwner(ctx, h, sess, th, done); err != nil {
+		return nil, err
+	}
+	return ownerRequestResult{OwnerRequest: done, Note: "Alex 已把这条回执显示给本人，不用照抄。"}, nil
+}
+
+type ownerRequestResult struct {
+	store.OwnerRequest
+	Repeated bool   `json:"repeated,omitempty"`
+	Note     string `json:"note"`
+}
+
+// repeated answers an action the same sentence already led to. What was done
+// may have been undone since, and the model must not claim otherwise.
+func (c *ownerCall) repeated(ctx context.Context, done store.OwnerRequest) ownerRequestResult {
+	out := ownerRequestResult{OwnerRequest: done, Repeated: true, Note: "这句话已经办过这件事，没有再办一次。要办第二件，请本人再说一句。"}
+	if done.Wait != "" {
+		if control, err := c.h.store.Control(ctx, done.Mission); err != nil || control.WaitID != done.Wait {
+			out.Note += "当时登记的等待已经结束、取消或改过，用 alex_mission_status 看现状。"
+		}
+	}
+	return out
+}
+
+// tellOwner shows what was done where the owner is looking, in Alex's own words
+// rather than in the model's.
+func tellOwner(ctx context.Context, h *Hub, sess domain.Session, th domain.Thread, done store.OwnerRequest) error {
+	if _, err := h.store.AppendMessage(ctx, domain.Message{ChatID: th.ChatID, ThreadID: th.ID, SessionID: sess.ID,
+		SenderType: "system", SenderID: receiptSender, Direction: "internal", Content: done.Receipt}); err != nil {
+		return err
+	}
+	h.feishuLive.addReceipt(sess.ID, done.Receipt)
+	h.bus.Publish("mission.updated", map[string]any{"mission_id": done.Mission, "thread_id": th.ID})
+	return nil
+}
+
+func missionLink(mid domain.MissionID) string { return "[事项页](/missions/" + string(mid) + ")" }
+
+// project is the hosted project this conversation works in. What is put off in a
+// conversation that has no directory is done in the default one.
+func (c *ownerCall) project(ctx context.Context, byDefault bool) (store.HostedProject, bool, error) {
+	all, err := c.h.store.HostedProjects(ctx)
+	if err != nil {
+		return store.HostedProject{}, false, err
+	}
+	if c.th.MissionID != "" {
+		p, ok := c.h.boundProject(ctx, c.th.MissionID, all)
+		return p, ok, nil
+	}
+	paths := slices.DeleteFunc(append([]string{c.sess.CWD}, c.sess.ScopeRoots...), func(p string) bool { return !filepath.IsAbs(p) })
+	if len(paths) > 0 {
+		p, ok := store.MatchProject(all, c.sess.NodeID, paths)
+		return p, ok, nil
+	}
+	if !byDefault {
+		return store.HostedProject{}, false, nil
+	}
+	p, ok := store.MatchProject(all, "", nil)
+	return p, ok, nil
+}
+
+func (c *ownerCall) milestones(p store.HostedProject, hosted bool, fallback []string) []string {
+	var out []string
+	for _, m := range c.q.Milestones {
+		if m = strings.TrimSpace(m); m != "" && len(out) < 12 {
+			out = append(out, shorten(m, 300))
+		}
+	}
+	switch {
+	case len(out) > 0:
+		return out
+	case hosted:
+		return projectMilestones(p.ProjectPolicy)
+	}
+	return fallback
+}
+
+// adopt makes the running turn the mission's own work. The project it is
+// observed for was stamped before there was a mission, so it is stamped anew,
+// unless the stamp had gone stale already.
+func (c *ownerCall) adopt(ctx context.Context, mid domain.MissionID, current bool) error {
+	scope := c.turn.Scope
+	if current && scope != "" {
+		all, err := c.h.store.HostedProjects(ctx)
+		if err != nil {
+			return err
+		}
+		for _, p := range all {
+			if p.ID == c.turn.ProjectID {
+				scope = c.h.projectScope(ctx, p, mid)
+			}
+		}
+	}
+	if err := c.h.store.LinkRunningTurn(ctx, mid, c.th.ID, c.turn.Command, scope); err != nil {
+		return err
+	}
+	c.th.MissionID = mid
+	return nil
+}
+
+func (c *ownerCall) stampIsCurrent(ctx context.Context) bool {
+	if c.turn.Scope == "" {
+		return true
+	}
+	all, err := c.h.store.HostedProjects(ctx)
+	return err == nil && slices.ContainsFunc(all, func(p store.HostedProject) bool {
+		return p.ID == c.turn.ProjectID && c.turn.Scope == c.h.projectScope(ctx, p, c.th.MissionID)
+	})
+}
+
+func (c *ownerCall) goal(ctx context.Context) (store.OwnerRequest, error) {
+	var none store.OwnerRequest
+	h, goal, current := c.h, strings.TrimSpace(c.q.Goal), c.stampIsCurrent(ctx)
+	if goal == "" || len(goal) > 6000 {
+		return none, errors.New("请用 goal 写明要做到什么")
+	}
+	project, hosted, err := c.project(ctx, false)
+	if err != nil {
+		return none, err
+	}
+	if c.th.MissionID == "" && c.q.Mission != "" {
+		return c.joinMission(ctx, current)
+	}
+	milestones := c.milestones(project, hosted, []string{"目标已落实", "交付结果已核验"})
+	if c.th.MissionID != "" {
+		m, _, err := h.store.GetMission(ctx, c.th.MissionID)
+		if err != nil {
+			return none, err
+		}
+		if err := openMission(m); err != nil {
+			return none, err
+		}
+		if m.Ledger.Objective != projectSetupGoal {
+			return store.OwnerRequest{Mission: m.ID, Receipt: fmt.Sprintf("这条对话已经在推进事项「%s」，继续按它的目标做。查看或调整在%s。", plainLabel(m.Title, 48), missionLink(m.ID))}, nil
+		}
+		// A project starts with a placeholder. The first goal takes its place.
+		if _, _, err := h.store.ReviseMission(ctx, m.ID, goal, nil, milestones, "owner", "本人定下项目的第一个目标"); err != nil {
+			return none, err
+		}
+	} else {
+		m, err := h.store.CreateRunningMission(ctx, domain.Mission{AgentID: c.th.AgentID, Title: shorten(goal, 48)}, goal, milestones, project.ID, c.th.ID)
+		if err != nil {
+			return none, err
+		}
+		c.th.MissionID = m.ID
+	}
+	mid := c.th.MissionID
+	if err := c.adopt(ctx, mid, current); err != nil {
+		return none, err
+	}
+	h.trackMissionTurn(ctx, c.th, c.sess)
+	return store.OwnerRequest{Mission: mid, Receipt: fmt.Sprintf("已接手目标「%s」。完成标准是：%s。进度记在%s，可以在那里修改或归档。", plainLabel(goal, 80), plainLabel(strings.Join(milestones, "；"), 200), missionLink(mid))}, nil
+}
+
+func openMission(m domain.Mission) error {
+	switch m.Status {
+	case domain.MissionActive:
+		return nil
+	case MissionPausedStatus:
+		return fmt.Errorf("事项「%s」连续失败后已暂停，请本人先在事项页恢复", plainLabel(m.Title, 48))
+	}
+	return fmt.Errorf("事项「%s」已结束，请本人先在事项页重新打开，或者换一条新对话", plainLabel(m.Title, 48))
+}
+
+// joinMission goes on with an earlier goal from a new conversation.
+func (c *ownerCall) joinMission(ctx context.Context, current bool) (store.OwnerRequest, error) {
+	var none store.OwnerRequest
+	m, _, err := c.h.store.GetMission(ctx, c.q.Mission)
+	if err != nil {
+		return none, errors.New("没有找到这个事项，先用 alex_mission_status 核对编号")
+	}
+	if err := openMission(m); err != nil {
+		return none, err
+	}
+	control, err := c.h.store.Control(ctx, m.ID)
+	if err != nil {
+		return none, err
+	}
+	if controlHeld(control, c.h.now()) || control.Job != nil {
+		return none, fmt.Errorf("事项「%s」正在等条件、等本人答复或核对交付，请在它的原对话里处理", plainLabel(m.Title, 48))
+	}
+	if err := c.adopt(ctx, m.ID, current); err != nil {
+		return none, err
+	}
+	c.h.trackMissionTurn(ctx, c.th, c.sess)
+	return store.OwnerRequest{Mission: m.ID, Receipt: fmt.Sprintf("这条对话已接上事项「%s」，进度记在%s。", plainLabel(m.Title, 48), missionLink(m.ID))}, nil
+}
+
+func (c *ownerCall) moment() (time.Time, error) {
+	now := c.h.now()
+	if c.q.At != "" {
+		at, err := time.Parse(time.RFC3339, c.q.At)
+		if err != nil || !at.After(now) {
+			return at, fmt.Errorf("at 要写成带时区的将来时刻，现在是 %s", now.Local().Format(time.RFC3339))
+		}
+		return at, nil
+	}
+	if c.q.Seconds <= 0 || c.q.Seconds > int64(365*24*time.Hour/time.Second) {
+		return now, errors.New("请用 seconds 写明从现在起等多少秒，或用 at 写明时刻")
+	}
+	return now.Add(time.Duration(c.q.Seconds) * time.Second), nil
+}
+
+func (c *ownerCall) condition(p store.HostedProject, hosted bool) (waitRequest, error) {
+	q := waitRequest{Instruction: strings.TrimSpace(c.q.Then), AnswerOnly: c.q.AnswerOnly, Thread: c.th.ID, remote: c.turn.Entry != entryWeb}
+	if q.Instruction == "" {
+		return q, errors.New("请用 then 写明条件满足后要做的事，要能单独看懂")
+	}
+	switch c.q.Until {
+	case "time":
+		at, err := c.moment()
+		if err != nil {
+			return q, err
+		}
+		q.Kind, q.At = "time", at
+		if at.Sub(c.h.now()) > stallInterval {
+			q.Deadline = at
+		}
+	case "commit":
+		q.Kind, q.Commit, q.Branch = "git", c.q.Commit, c.q.Branch
+		branch := cmp.Or(strings.TrimPrefix(strings.TrimPrefix(q.Branch, "origin"), "/"), p.Branch)
+		switch {
+		case strings.HasPrefix(q.Branch, "refs/"):
+		case q.Branch == "origin" || strings.HasPrefix(q.Branch, "origin/"):
+			q.Branch = "refs/remotes/origin/" + branch
+		default:
+			q.Branch = "refs/heads/" + branch
+		}
+	case "ci":
+		q.Kind, q.Check = "check", cmp.Or(p.CIProbe, "ci")
+	case "mission":
+		if q.Kind, q.Mission, q.Released = "mission", c.q.Mission, c.q.Released; q.Mission == "" {
+			return q, errors.New("请用 mission_id 写明等哪个事项，编号可以用 alex_mission_status 查")
+		}
+	default:
+		return q, errors.New("until 只能是 time、commit、ci 或 mission")
+	}
+	if !hosted && (q.Kind == "git" || q.Kind == "check") {
+		return q, errors.New("这条对话没有关联能检查提交和 CI 的项目，登记不了这种等待。可以改等一段时间")
+	}
+	return q, nil
+}
+
+func (c *ownerCall) wait(ctx context.Context) (store.OwnerRequest, error) {
+	var none store.OwnerRequest
+	current := c.stampIsCurrent(ctx)
+	project, hosted, err := c.project(ctx, true)
+	if err != nil {
+		return none, err
+	}
+	q, err := c.condition(project, hosted)
+	if err != nil {
+		return none, err
+	}
+	if c.th.MissionID == "" {
+		// A mission cannot be deleted, so refuse a bad condition before making one.
+		if _, _, err := waitTerms(ctx, c.h, domain.Mission{AgentID: c.th.AgentID}, &q, project, hosted); err != nil {
+			return none, err
+		}
+		goal := cmp.Or(strings.TrimSpace(c.q.Goal), q.Instruction)
+		m, err := c.h.store.CreateRunningMission(ctx, domain.Mission{AgentID: c.th.AgentID, Title: shorten(goal, 48)}, goal, c.milestones(project, hosted, nil), project.ID, c.th.ID)
+		if err != nil {
+			return none, err
+		}
+		c.th.MissionID = m.ID
+	}
+	receipt, err := c.h.registerWait(ctx, c.th.MissionID, q)
+	if err != nil {
+		return none, err
+	}
+	if err := c.adopt(ctx, c.th.MissionID, current); err != nil {
+		return none, err
+	}
+	return c.waiting(ctx, receipt, q)
+}
+
+func (c *ownerCall) waiting(ctx context.Context, receipt string, q waitRequest) (store.OwnerRequest, error) {
+	control, err := c.h.store.Control(ctx, c.th.MissionID)
+	if err != nil {
+		return store.OwnerRequest{}, err
+	}
+	then := "到时接着做："
+	if q.AnswerOnly {
+		then = "到时只查看和回答，不改文件："
+	}
+	return store.OwnerRequest{Mission: c.th.MissionID, Wait: control.WaitID,
+		Receipt: fmt.Sprintf("%s\n\n%s%s\n\n调整或取消在%s。", receipt, then, plainLabel(q.Instruction, 200), missionLink(c.th.MissionID))}, nil
+}
+
+// lastCondition is what the mission of this conversation waits for, or waited
+// for until the owner answered, cancelled or replaced it.
+func (c *ownerCall) lastCondition(ctx context.Context) (control store.MissionControl, tr domain.Trigger, q waitRequest, err error) {
+	missing := errors.New("这条对话没有登记过等待")
+	if c.th.MissionID == "" {
+		return control, tr, q, missing
+	}
+	if control, err = c.h.store.Control(ctx, c.th.MissionID); err != nil {
+		return
+	}
+	met := false
+	if tr, met, err = c.h.store.LastWait(ctx, c.th.MissionID); errors.Is(err, sql.ErrNoRows) || met {
+		err = missing
+		if met {
+			err = errors.New("等待的条件已经满足，没有还在等的事")
+		}
+		return
+	}
+	if err == nil {
+		err = json.Unmarshal([]byte(tr.ScheduleExpr), &q)
+		q.Instruction, q.Thread, q.remote = tr.Prompt, c.th.ID, c.turn.Entry != entryWeb
+	}
+	return
+}
+
+// extendWait gives a condition more time. What the owner says to a mission that
+// asks him ends its wait, so the same condition may have to be registered again.
+func (c *ownerCall) extendWait(ctx context.Context) (store.OwnerRequest, error) {
+	var none store.OwnerRequest
+	until, err := c.moment()
+	if err != nil {
+		return none, err
+	}
+	control, tr, q, err := c.lastCondition(ctx)
+	if err != nil {
+		return none, err
+	}
+	if control.WaitID != "" && q.Kind != "time" {
+		control.AskAt, control.Asked = until, false
+		if _, err := c.h.store.ChangeControl(ctx, c.th.MissionID, store.ControlChange{State: control, Now: c.h.now()}); err != nil {
+			return none, err
+		}
+		c.h.publishControl(c.th.MissionID)
+		return store.OwnerRequest{Mission: c.th.MissionID, Wait: tr.ID, Receipt: "已延长等待「" + tr.Name + "」，到 " + until.Local().Format("01-02 15:04:05") + " 仍未推进会再问你。调整或取消在" + missionLink(c.th.MissionID) + "。"}, nil
+	}
+	q.Deadline = until
+	if q.Kind == "time" {
+		q.At = until
+		if until.Sub(c.h.now()) <= stallInterval {
+			q.Deadline = time.Time{}
+		}
+	}
+	q.replaces = control.WaitID
+	receipt, err := c.h.registerWait(ctx, c.th.MissionID, q)
+	if err != nil {
+		return none, err
+	}
+	return c.waiting(ctx, receipt, q)
+}
+
+func (c *ownerCall) cancelWait(ctx context.Context) (store.OwnerRequest, error) {
+	control, tr, _, err := c.lastCondition(ctx)
+	if err != nil {
+		return store.OwnerRequest{}, err
+	}
+	if control.WaitID != "" {
+		if _, err := c.h.answerControl(ctx, c.th.MissionID, ownerAnswer{Generation: control.Generation}, true); err != nil {
+			return store.OwnerRequest{}, err
+		}
+	}
+	return store.OwnerRequest{Mission: c.th.MissionID, Receipt: "已取消等待「" + tr.Name + "」，不会再自动继续。可以直接交代下一步。"}, nil
+}
+
+func (c *ownerCall) takeOver(ctx context.Context) (store.OwnerRequest, error) {
+	msg, err := takeOver(ctx, c.h, c.th.ID)
+	if err != nil {
+		return store.OwnerRequest{}, err
+	}
+	go c.h.drainPendingMissions(context.WithoutCancel(ctx))
+	return store.OwnerRequest{Mission: c.th.MissionID, Receipt: msg}, nil
+}
+
+func (c *ownerCall) createProject(ctx context.Context) (store.OwnerRequest, error) {
+	var none store.OwnerRequest
+	h := c.h
+	name := plainLabel(strings.Trim(strings.TrimSpace(c.q.Name), "「」“”\""), 70)
+	if name == "" {
+		name = "新项目 " + h.now().Local().Format("01-02 15:04:05")
+	}
+	project, err := h.store.SaveProject(ctx, store.Project{Name: name})
+	if err != nil {
+		return none, err
+	}
+	first := domain.Mission{Title: name + " · 启动", AgentID: c.th.AgentID}
+	linked := "它有自己的事项，这条对话仍留在原来的事项里。"
+	if c.th.MissionID == "" {
+		first, err = h.store.CreateRunningMission(ctx, first, projectSetupGoal, nil, project, c.th.ID)
+		linked = "本次对话已关联。直接告诉我希望交付什么，后续工作会留在这个项目里。"
+	} else {
+		first, _, err = h.store.CreateLinkedMission(ctx, first, projectSetupGoal, nil, nil, "owner", project, "")
+	}
+	if err != nil {
+		return none, err
+	}
+	h.bus.Publish("project.updated", map[string]any{"id": project})
+	return store.OwnerRequest{Mission: first.ID, Project: project, Receipt: fmt.Sprintf("已创建项目 [%s](/projects/%s)，%s", name, project, linked)}, nil
+}
+
+// missionReport answers how work stands, from the records alone: one mission, or
+// everything if there is none or all is asked for.
+func missionReport(ctx context.Context, h *Hub, th domain.Thread, mid domain.MissionID, all bool) (map[string]any, error) {
+	out := map[string]any{"now": h.now().Local().Format(time.RFC3339)}
+	if mid == "" && !all {
+		mid = th.MissionID
+	}
+	if mid != "" {
+		m, revs, err := h.store.GetMission(ctx, mid)
+		if err != nil {
+			return nil, err
+		}
+		report, err := h.auditAnswer(ctx, mid)
+		if err != nil {
+			return nil, err
+		}
+		ledger, tokens := m.Ledger.RenderBounded()
+		out["mission_id"], out["title"], out["status"], out["revision_no"], out["revisions"] = m.ID, m.Title, m.Status, m.CurrentRevisionNo, len(revs)
+		out["ledger"], out["ledger_tok"], out["report"] = ledger, tokens, report
+		return out, nil
+	}
+	p, err := h.progress(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// The conversation that asks is running because it asks.
+	p.Doing = slices.DeleteFunc(p.Doing, func(it ProgressItem) bool { return it.Unassigned && it.Thread == th.ID })
+	chat, err := h.store.GetChat(ctx, th.ChatID)
+	out["report"] = p.summaryText(err == nil && chat.Channel != "feishu")
+	out["list"] = p.rows(40)
+	if state := profileAnalysis(ctx, h); state != "" && err == nil && chat.Channel != "feishu" {
+		out["profile_analysis"] = state
+	}
+	covered, err := h.coverageReport(ctx, th.ID)
+	if err != nil {
+		return nil, err
+	}
+	if covered != "" {
+		out["handover"] = covered
+	}
+	return out, nil
+}
+
+// rows lists what the summary only counts, with the IDs the other tools take.
+func (p Progress) rows(limit int) []map[string]string {
+	list := []map[string]string{}
+	for _, lane := range []struct {
+		state string
+		items []ProgressItem
+	}{{"正在做", p.Doing}, {"等你", p.Owner}, {"等条件", p.Waiting}, {"已回复", p.Replied}, {"待开始", p.Idle}, {"已中断", p.Interrupted}, {"刚完成", p.Done}} {
+		for _, it := range lane.items {
+			if len(list) == limit {
+				return list
+			}
+			row := map[string]string{"state": lane.state, "title": plainLabel(it.Title, 60), "detail": plainLabel(it.Detail, 80)}
+			if it.Mission != "" {
+				row["mission_id"] = string(it.Mission)
+			} else {
+				row["thread_id"] = string(it.Thread)
+			}
+			list = append(list, row)
+		}
+	}
+	return list
+}
+
+// answerOnly tells whether the owner wanted only an answer when a condition
+// comes true.
+func answerOnly(ctx context.Context, h *Hub, id domain.TriggerID) bool {
+	tr, err := h.store.GetTrigger(ctx, id)
+	var q waitRequest
+	return err == nil && json.Unmarshal([]byte(tr.ScheduleExpr), &q) == nil && q.AnswerOnly
+}

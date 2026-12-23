@@ -164,6 +164,9 @@ func (h *Hub) InstructMission(ctx context.Context, missionID domain.MissionID, r
 		CWD:         req.CWD,
 		Status:      "pending",
 	}
+	if req.fromOwnerWeb {
+		item.OwnerEntry = entryWeb
+	}
 	var queueDepth int
 	c, err := h.store.Control(ctx, missionID)
 	if err != nil {
@@ -297,7 +300,7 @@ func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domai
 		prompt = resumeText(claimed.Instruction)
 		if len(revs) > 0 {
 			rev := revs[len(revs)-1]
-			if rev.RevisionNo == claimed.ControlRevision && inquiryWake(rev.Goal, claimed.Instruction) {
+			if rev.RevisionNo == claimed.ControlRevision && answerOnly(ctx, h, claimed.WaitID) {
 				// The native permission also prevents this turn from opening
 				// a project delivery job, even on the default hosted repo.
 				wakeMode = domain.PermPlan
@@ -307,6 +310,9 @@ func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domai
 		if claimed.Reason != "" {
 			prompt += "\nHub 已核验以下条件。回执仅供参考，无需去节点私有目录查日志。\n" + claimed.Reason
 		}
+	}
+	if claimed.OwnerEntry != "" && claimed.WaitID != "" {
+		prompt += answeredWait(ctx, h, claimed.WaitID)
 	}
 	sendReq := SendRequest{
 		missionItemID:  claimed.ID,
@@ -336,6 +342,7 @@ func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domai
 		sendReq.coordinator = claimed.AuthorID != "condition" || !c.RemoteWait
 		sendReq.controlNotice = controlNotice(*claimed)
 	}
+	sendReq.ownerEntry = claimed.OwnerEntry
 	if webItem == claimed.ID {
 		sendReq.ownerBinding = webOwner
 	}

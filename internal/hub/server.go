@@ -346,6 +346,7 @@ type SendRequest struct {
 	missionItemID        string                // only assigned by the serialized mission dispatcher
 	Isolation            string                `json:"isolation,omitempty"`
 	ownerBinding         string                // trusted connector metadata, not a request field
+	ownerEntry           string                // the owner said this earlier, at this entry; grants no access to the profile
 	feishuRoute          *OutboxPayload        // set by HandleFeishuInbound, never decoded from HTTP
 	modelPrompt          string                // internal only, never accepted from the HTTP API
 	Channel              string                `json:"channel"`
@@ -771,7 +772,7 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 			return SendResult{}, err
 		}
 	}
-	ownerData := h.ownerTurnData(ctx, req.ownerBinding, ag, req.Prompt)
+	ownerData := askedBy(req, h.ownerTurnData(ctx, req.ownerBinding, ag, req.Prompt))
 	privateContext := ownerData.render()
 	// A native session retains its earlier model inputs. A turn without
 	// access must not resume or steer a previously personalized session.
@@ -842,16 +843,8 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 		return SendResult{}, err
 	}
 
-	if inputMsg.SenderType == "user" && mainAssistant && req.missionItemID == "" && req.executorSwitchReason == "" && len(req.quoted) == 0 {
-		proof := ""
-		if extensionOwner {
-			proof = "web"
-		} else if ownerDM {
-			proof = req.ownerBinding
-		}
-		if proof != "" {
-			_ = h.store.SetSystemState(ctx, profileSourceKey+string(inputMsg.ID), proof)
-		}
+	if mainAssistant {
+		req.modelPrompt += noteOwnerWord(ctx, h, req, th, inputMsg, owner, said)
 	}
 	if steer {
 		steerPrompt := req.modelPrompt
@@ -976,10 +969,10 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 	}
 	// A resumed CLI already has the transcript. Queue state, global alerts,
 	// message echoes and unmodified personal data do not belong in a turn.
-	var deltaBlock, stamp string
-	if !external {
-		deltaBlock, stamp = h.turnDelta(ctx, sess, reuseExisting, ownerData, ledger, note)
+	if external {
+		ledger, note = domain.WorkingStateLedger{}, ""
 	}
+	deltaBlock, stamp := h.turnDelta(ctx, sess, reuseExisting, ownerData, ledger, note)
 	if privateContext != "" {
 		if err := h.store.SetSystemState(ctx, "personalized:"+string(sess.ID), "1"); err != nil {
 			h.releaseWorkdir(sess.ID)

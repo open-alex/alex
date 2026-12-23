@@ -1,0 +1,212 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+
+	"github.com/open-alex/alex/internal/domain"
+)
+
+// ownerWordKey marks a message whose sender the Hub verified as the owner when
+// it arrived. Nobody can set it from outside, and it outlives a restart.
+func ownerWordKey(id domain.MessageID) string { return "owner-word:" + string(id) }
+
+// MarkOwnerWord records through which entry the owner said a sentence.
+func (s *Store) MarkOwnerWord(ctx context.Context, id domain.MessageID, entry string) error {
+	return s.SetSystemState(ctx, ownerWordKey(id), entry)
+}
+
+// SpokenTurn is the turn a session is in and the sentence it works for.
+type SpokenTurn struct {
+	Command   string // the instruction, as in instructions.id
+	ProjectID string
+	Scope     string
+	Message   domain.MessageID
+	Text      string
+	Entry     string // where the owner said it; empty unless the owner began the turn and said its latest sentence
+}
+
+// SpokenTurn finds the sentence behind whatever a session does right now. A
+// turn another executor took over belongs to the sentence it was begun with, and
+// what was said while it runs belongs to it too. sql.ErrNoRows means no turn is
+// running there.
+func (s *Store) SpokenTurn(ctx context.Context, session domain.SessionID) (SpokenTurn, error) {
+	var t SpokenTurn
+	var begun, latest string
+	err := s.reader.QueryRowContext(ctx, `SELECT i.id, i.project_id, coalesce(json_extract(i.item,'$.project_scope'),''),
+  coalesce(begun.value,''), coalesce(m.id,''), coalesce(m.content,''), coalesce(latest.value,'')
+ FROM instructions i
+ LEFT JOIN system_state begun ON begun.key='owner-word:'||json_extract(i.item,'$.input_message_id')
+ LEFT JOIN messages m ON m.recalled=0 AND m.rowid=(SELECT MAX(u.rowid) FROM messages u
+   WHERE u.thread_id=json_extract(i.item,'$.thread_id') AND u.sender_type='user' AND u.sender_id<>'handoff'
+   AND NOT EXISTS(SELECT 1 FROM instructions n WHERE n.rowid>i.rowid AND json_extract(n.item,'$.input_message_id')=u.id))
+ LEFT JOIN system_state latest ON latest.key='owner-word:'||m.id
+ WHERE i.session_id=? AND i.delivery='sent' AND i.status='in_flight' ORDER BY i.rowid DESC LIMIT 1`, string(session)).
+		Scan(&t.Command, &t.ProjectID, &t.Scope, &begun, &t.Message, &t.Text, &latest)
+	if begun != "" {
+		t.Entry = latest
+	}
+	return t, err
+}
+
+// OwnerRequest is what one sentence of the owner made Alex do, once.
+type OwnerRequest struct {
+	Receipt string           `json:"receipt"`
+	Mission domain.MissionID `json:"mission_id,omitempty"`
+	Wait    domain.TriggerID `json:"wait_id,omitempty"`
+	Project string           `json:"project_id,omitempty"`
+	Profile *ProfileWords    `json:"profile,omitempty"`
+}
+
+// ProfileWords is what the owner said about himself, in his own words.
+type ProfileWords struct {
+	Name        string   `json:"name,omitempty"`
+	Preferences []string `json:"preferences,omitempty"`
+	At          string   `json:"at"` // when they were taken down
+}
+
+// SaidWords is where such words come from.
+type SaidWords struct {
+	Words    ProfileWords
+	Thread   domain.ThreadID
+	Recalled bool
+}
+
+// SaidAboutOwner lists what an action recorded about the owner, latest first.
+func (s *Store) SaidAboutOwner(ctx context.Context, action string) ([]SaidWords, error) {
+	rows, err := s.reader.QueryContext(ctx, `SELECT json_extract(r.value,'$.profile'), m.thread_id, m.recalled
+ FROM system_state r JOIN messages m ON m.id=substr(r.key, 15, length(r.key)-15-length(?1))
+ WHERE r.key GLOB 'owner-request:*:'||?1 AND r.value<>'' ORDER BY m.rowid DESC LIMIT 500`, action)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []SaidWords
+	for rows.Next() {
+		var w SaidWords
+		var raw sql.NullString
+		if err := rows.Scan(&raw, &w.Thread, &w.Recalled); err != nil {
+			return nil, err
+		}
+		if raw.String == "" {
+			continue
+		}
+		if err := json.Unmarshal([]byte(raw.String), &w.Words); err != nil {
+			return nil, err
+		}
+		out = append(out, w)
+	}
+	return out, rows.Err()
+}
+
+// OwnerSaid tells whether the owner said exactly this in a conversation.
+func (s *Store) OwnerSaid(ctx context.Context, tid domain.ThreadID, words string) (said bool, err error) {
+	err = s.reader.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM messages m JOIN system_state o ON o.key='owner-word:'||m.id
+ WHERE m.thread_id=? AND m.sender_type='user' AND m.recalled=0 AND instr(m.content,?)>0)`, string(tid), words).Scan(&said)
+	return said, err
+}
+
+var (
+	// ErrOwnerRequestDone comes with the first result.
+	ErrOwnerRequestDone = errors.New("这句话要办的事已经办过")
+	// ErrOwnerRequestOpen means an earlier attempt neither finished nor failed.
+	ErrOwnerRequestOpen = errors.New("同一句话的同一件事正在办，或者中途断了，结果还没确认")
+)
+
+func ownerRequestKey(id domain.MessageID, action string) string {
+	return "owner-request:" + string(id) + ":" + action
+}
+
+// ClaimOwnerRequest takes an action of a sentence before anything is done for
+// it. A repeat, from a retry or from another executor, gets what came of it.
+func (s *Store) ClaimOwnerRequest(ctx context.Context, id domain.MessageID, action string) (OwnerRequest, error) {
+	var done OwnerRequest
+	res, err := s.writer.ExecContext(ctx, `INSERT INTO system_state(key,value) VALUES(?,'') ON CONFLICT(key) DO NOTHING`, ownerRequestKey(id, action))
+	if err != nil {
+		return done, err
+	}
+	if n, _ := res.RowsAffected(); n == 1 {
+		return done, nil
+	}
+	raw, err := s.GetSystemState(ctx, ownerRequestKey(id, action))
+	switch {
+	case errors.Is(err, sql.ErrNoRows) || err == nil && raw == "":
+		return done, ErrOwnerRequestOpen
+	case err != nil:
+		return done, err
+	}
+	if err := json.Unmarshal([]byte(raw), &done); err != nil {
+		return done, err
+	}
+	return done, ErrOwnerRequestDone
+}
+
+func (s *Store) FinishOwnerRequest(ctx context.Context, id domain.MessageID, action string, r OwnerRequest) error {
+	raw, err := json.Marshal(r)
+	if err != nil {
+		return err
+	}
+	return s.SetSystemState(ctx, ownerRequestKey(id, action), string(raw))
+}
+
+// ReleaseOwnerRequest is for an action that was refused and changed nothing.
+func (s *Store) ReleaseOwnerRequest(ctx context.Context, id domain.MessageID, action string) error {
+	_, err := s.writer.ExecContext(ctx, `DELETE FROM system_state WHERE key=? AND value=''`, ownerRequestKey(id, action))
+	return err
+}
+
+// LinkRunningTurn moves a conversation into a mission while a turn runs in it.
+// With a command, that turn counts as the mission's own work. scope is the stamp
+// its project observation gets, if it has one.
+func (s *Store) LinkRunningTurn(ctx context.Context, mid domain.MissionID, tid domain.ThreadID, command, scope string) error {
+	tx, err := s.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := linkRunningTurn(ctx, tx, mid, tid, command, scope); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func linkRunningTurn(ctx context.Context, tx *sql.Tx, mid domain.MissionID, tid domain.ThreadID, command, scope string) error {
+	r, err := tx.ExecContext(ctx, `UPDATE threads SET mission_id=?1 WHERE id=?2 AND mission_id IN ('',?1)
+ AND EXISTS(SELECT 1 FROM missions WHERE id=?1 AND agent_id=threads.agent_id AND status NOT IN ('archived','completed'))
+ AND EXISTS(SELECT 1 FROM chats WHERE id=threads.chat_id AND trust_domain='owner')`, string(mid), string(tid))
+	if err != nil {
+		return err
+	}
+	if n, _ := r.RowsAffected(); n != 1 {
+		return fmt.Errorf("这条对话已经属于另一个事项")
+	}
+	if command == "" {
+		return nil
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE instructions SET mission_id=?1, updated_at=?4,
+  item=json_set(item,'$.mission_id',?1,'$.project_scope',CASE WHEN coalesce(json_extract(item,'$.project_scope'),'')='' THEN '' ELSE ?5 END)
+ WHERE id=?2 AND source='chat' AND delivery='sent' AND json_extract(item,'$.thread_id')=?3`, string(mid), command, string(tid), nowRFC3339(), scope)
+	return err
+}
+
+// SetCoverage makes a conversation the place where the owner handed work over.
+func (s *Store) SetCoverage(ctx context.Context, id domain.ThreadID, coverage json.RawMessage) error {
+	return s.SetSystemState(ctx, coverageKey(id), string(coverage))
+}
+
+// LastWait is the condition a mission waited for most recently. met tells
+// whether it came true, as opposed to being cancelled or replaced.
+func (s *Store) LastWait(ctx context.Context, mid domain.MissionID) (tr domain.Trigger, met bool, err error) {
+	var id string
+	if err = s.reader.QueryRowContext(ctx, `SELECT id FROM triggers WHERE mission_id=? AND kind='condition' ORDER BY rowid DESC LIMIT 1`, string(mid)).Scan(&id); err != nil {
+		return tr, false, err
+	}
+	if tr, err = s.GetTrigger(ctx, domain.TriggerID(id)); err != nil {
+		return tr, false, err
+	}
+	replaced, err := s.IntervenedWaits(ctx)
+	return tr, tr.RunCount > 0 && !replaced[tr.ID], err
+}

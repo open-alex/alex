@@ -161,6 +161,7 @@ const HUMAN_TOOL_MAP: Record<string, LocalToolMeta> = {
   alex_secret_use: { displayName: "调用受控凭据", category: "security", isInternal: true },
   alex_approval_request: { displayName: "发起审批请求", category: "security", isInternal: true },
   alex_mission_status: { displayName: "查看事项状态", category: "mission", isInternal: true },
+  alex_owner_request: { displayName: "按你的要求登记", category: "mission", isInternal: true },
   alex_mission_revise: { displayName: "修订事项记录", category: "mission", isInternal: true },
   alex_mission_instruct: { displayName: "下发事项指令", category: "mission", isInternal: true },
   alex_task_update: { displayName: "更新任务进展", category: "mission", isInternal: true },

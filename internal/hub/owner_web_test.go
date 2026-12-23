@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -289,6 +290,7 @@ func ownerSite(t *testing.T) (*Hub, <-chan protocol.DispatchCommandParams) {
 	cmds := make(chan protocol.DispatchCommandParams, 8)
 	h, _ := setupFeishuHubWithDispatch(t, newMockFeishuOpenAPI(t), false, cmds)
 	t.Cleanup(func() { h.StopFeishu(context.Background()) })
+	h.cfg.HomeDir = t.TempDir()
 	h.cfg.PrivateWeb = privateTestHub(t).cfg.PrivateWeb
 	setTestNow(h, time.Date(2026, 12, 22, 1, 0, 0, 0, time.UTC))
 	id, err := h.store.SaveProject(ctx, store.Project{Name: "app", Folders: []store.ProjectFolder{{NodeID: "nod_test", Path: hostedRepo, VCS: "git"}}})
@@ -374,31 +376,49 @@ func ownerTrace(t *testing.T, h *Hub) string {
 
 var generatedID = regexp.MustCompile(`\b(prj|mis|thr|trg)_[0-9A-Za-z-]+`)
 
-// The same sentence must get the same answer and leave the same records,
-// whether the owner types it on this machine or signs in from a phone.
+// The same request must get the same answer and leave the same records, whether
+// the owner types it on this machine or signs in from a phone.
 func TestDomainOwnerIsAnsweredLikeLocalOwner(t *testing.T) {
-	for _, tc := range []struct{ text, answer, trace string }{
-		{"现在在做什么", privateGoal, ""},
-		{"怎么样了", privateGoal, ""},
-		{"新建项目，名为支付改造", "已创建项目 [支付改造](/projects/", "项目 支付改造"},
-		{"等一小时后再继续整理日志", "已登记等待，条件是", "事项 等一小时后再继续整理日志@app waiting"},
-		{"等 CI 过了接着做", "当前提交的本机完整回归通过", "事项 等 CI 过了接着做@app waiting"},
-		{"cover 所有未完成的事项", "共 1 个未完成事项", ""},
-		{"这个事项做完了吗", privateGoal, ""},
+	const status, request = "alex_mission_status", ownerRequestTool
+	for _, tc := range []struct {
+		text, tool    string
+		args          map[string]any
+		answer, trace string
+	}{
+		{"现在在做什么", status, map[string]any{"all": true}, privateGoal, ""},
+		{"怎么样了", status, nil, privateGoal, ""},
+		{"新建项目，名为支付改造", request, map[string]any{"action": "create_project", "name": "支付改造"}, "已创建项目 [支付改造](/projects/", "项目 支付改造"},
+		{"等一小时后再继续整理日志", request, map[string]any{"action": "wait", "until": "time", "seconds": 3600, "then": "继续整理日志"}, "已登记等待，条件是", "事项 继续整理日志@app waiting"},
+		{"等 CI 过了接着做", request, map[string]any{"action": "wait", "until": "ci", "then": "接着做"}, "当前提交的本机完整回归通过", "事项 接着做@app waiting"},
+		{"cover 所有未完成的事项", request, map[string]any{"action": "take_over"}, "共 1 个未完成事项", ""},
+		{"这个事项做完了吗", status, map[string]any{"mission_id": "唯一的事项"}, privateGoal, ""},
 	} {
 		t.Run(tc.text, func(t *testing.T) {
 			hear := func(via func(*http.Request)) (string, string) {
-				h, _ := ownerSite(t)
+				h, cmds := ownerSite(t)
 				before := ownerTrace(t, h)
-				res := say(t, h, "/api/v1/intake/send", map[string]string{"prompt": tc.text}, via)
-				if res.SessionID != "" {
-					t.Error("a control sentence went to the model")
+				say(t, h, "/api/v1/intake/send", map[string]string{"prompt": tc.text}, via)
+				cmd := nextDispatch(t, cmds)
+				if trace := ownerTrace(t, h); trace != before || cmd.UserPrompt != tc.text {
+					t.Errorf("Alex acted before the model understood %q: %s", cmd.UserPrompt, trace)
+				}
+				args := maps.Clone(tc.args)
+				if args["mission_id"] != nil {
+					missions, err := h.store.ListMissions(t.Context(), 1)
+					if err != nil {
+						t.Fatal(err)
+					}
+					args["mission_id"] = missions[0].ID
+				}
+				out, refused := calls(t, h, cmd, tc.tool, args)
+				if refused != "" {
+					t.Fatal(refused)
 				}
 				trace := ownerTrace(t, h)
 				if tc.trace == "" && trace != before || !strings.Contains(trace, tc.trace) {
 					t.Errorf("records: %s", trace)
 				}
-				return generatedID.ReplaceAllString(res.RouteAction+" "+res.StatusText, "$1"), trace
+				return generatedID.ReplaceAllString(fmt.Sprint(out["report"], out["receipt"]), "$1"), trace
 			}
 			local, localTrace := hear(viaLocal)
 			domain, domainTrace := hear(viaDomain)
@@ -441,8 +461,8 @@ func finishReply(t *testing.T, h *Hub, cmd protocol.DispatchCommandParams) {
 	t.Helper()
 	for _, ev := range []protocol.NodeEventParams{
 		{EventType: protocol.EventSessionStarted, Payload: json.RawMessage(`{"cli_session_ref":"native-` + string(cmd.SessionID) + `"}`)},
-		{EventType: protocol.EventAssistantMessage, Payload: json.RawMessage(`{"text":"好的"}`)},
-		{EventType: protocol.EventSessionCompleted, Payload: json.RawMessage("{}")},
+		{EventType: protocol.EventAssistantMessage, Payload: json.RawMessage(`{"text":"好的","command_id":"` + cmd.CommandID + `"}`)},
+		{EventType: protocol.EventSessionCompleted, Payload: json.RawMessage(`{"command_id":"` + cmd.CommandID + `"}`)},
 	} {
 		ev.SessionID = cmd.SessionID
 		h.handleNodeEvent(t.Context(), ev)
@@ -458,165 +478,154 @@ func messagesIn(t *testing.T, h *Hub, id domain.ThreadID) []domain.Message {
 	return msgs
 }
 
-func addMission(t *testing.T, h *Hub, title string) {
+func addMission(t *testing.T, h *Hub, title string) domain.MissionID {
 	t.Helper()
 	ag, _, err := h.EnsureDefaults(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err = h.store.CreateMission(t.Context(), domain.Mission{Title: title, AgentID: ag.ID}, title, nil, nil, "owner"); err != nil {
+	m, _, err := h.store.CreateMission(t.Context(), domain.Mission{Title: title, AgentID: ag.ID}, title, nil, nil, "owner")
+	if err != nil {
 		t.Fatal(err)
 	}
+	return m.ID
 }
 
-// Work that happens to mention progress, waiting or being done is still work.
-// It reaches the model in the owner's words and stays in the conversation.
-func TestWorkIsNotMistakenForAQuestionAboutProgress(t *testing.T) {
+// What a sentence means is up to the model, whatever words are in it. Every one of
+// these reaches it as it was said, in its conversation, and Alex does nothing on
+// its own. Each used to be answered or carried out by the Hub, or nearly so.
+func TestWordsAreLeftToTheModel(t *testing.T) {
 	for name, tell := range ownerEntries {
 		t.Run(name, func(t *testing.T) {
 			h, cmds := ownerSite(t)
 			addMission(t, h, "登录页")
 			addMission(t, h, "支付改造")
+			before := ownerTrace(t, h)
 			var last domain.ThreadID
 			heard := func(thread domain.ThreadID, text string) {
-				t.Run(text, func(t *testing.T) {
-					res := tell(t, h, thread, text)
-					if res.SessionID == "" {
-						t.Fatalf("never reached the model: %s", res.StatusText)
-					}
-					cmd := nextDispatch(t, cmds)
-					if msgs := messagesIn(t, h, res.ThreadID); cmd.UserPrompt != text || msgs[len(msgs)-1].Content != text {
-						t.Errorf("model got %q", cmd.UserPrompt)
-					}
-					finishReply(t, h, cmd)
-					last = res.ThreadID
-				})
+				res := tell(t, h, thread, text)
+				if res.SessionID == "" || thread != "" && res.ThreadID != thread {
+					t.Fatalf("%q never reached the model: %+v", text, res)
+				}
+				cmd := nextDispatch(t, cmds)
+				if msgs := messagesIn(t, h, res.ThreadID); cmd.UserPrompt != text || msgs[len(msgs)-1].Content != text {
+					t.Errorf("model got %q", cmd.UserPrompt)
+				}
+				finishReply(t, h, cmd)
+				last = res.ThreadID
 			}
-			for _, text := range []string{
-				"写一份本周项目进展周报",
-				"看一下 status 接口为什么返回 500",
-				"登录页修好了吗？另外看下支付页的报错",
-				"从哪能看到任务整体进度",
-				"把告警、慢查询等事项整理成一份清单",
-				"给登录页等三个事项各写一句说明",
-				"把 circle 图标等素材整理好，再写一份说明",
-				"等一下再弄",
-				"任务做完了吗",
-				"上次为什么改",
-				"把会话有效期延长 7 天，再补个测试",
-				"把 token 过期时间延长 30 天，之后再补测试",
-				"把会话过期时间延长 2 小时，再加个提示",
-				"把重试间隔改成等 3 秒后再试",
-				"实现订单超时：等 30 分钟后自动取消",
-			} {
+			for _, text := range ownerSentences {
 				heard("", text)
 			}
 			if name != "飞书" {
 				heard(last, "看看哪些还没做，按优先级排一下")
-				heard(last, "把哪些还没完成的接口补上文档")
+				for _, text := range ownerSentences {
+					heard(last, text)
+					if strings.Contains(text, "进度") {
+						heard("", text) // a page keeps to the last conversation, so begin another now and then
+					}
+				}
+			}
+			if after := ownerTrace(t, h); after != before {
+				t.Errorf("Alex acted on the words alone\nbefore:\n%s\nafter:\n%s", before, after)
 			}
 		})
 	}
 }
 
-// The code may be told to wait, and so may Alex. The latter still parks the work.
-func TestAskingAlexToWaitStillParksTheWork(t *testing.T) {
-	for _, text := range []string{
-		"等一小时后再整理日志", "接口超时，等 10 分钟后再试", "实现登录页，等 1 小时后再部署", "改好了：等 2 小时后再发布",
-		"推迟 2 小时再发布", "发布改成等一小时后再做", "发布等一小时后再做", "有效期延长 7 天的改动，等两小时后再合并",
-	} {
-		h, _ := ownerSite(t)
-		if res := say(t, h, "/api/v1/intake/send", map[string]string{"prompt": text}, viaLocal); res.SessionID != "" || !strings.HasPrefix(res.StatusText, "已登记等待") {
-			t.Errorf("%s was started at once: %+v", text, res)
-		}
-	}
+var ownerSentences = []string{
+	// 干活的话，里面恰好有“进度”“等”“完成”
+	"写一份本周项目进展周报", "看一下 status 接口为什么返回 500", "登录页修好了吗？另外看下支付页的报错", "从哪能看到任务整体进度",
+	"把告警、慢查询等事项整理成一份清单", "给登录页等三个事项各写一句说明", "把 circle 图标等素材整理好，再写一份说明", "等一下再弄",
+	"把会话有效期延长 7 天，再补个测试", "把 token 过期时间延长 30 天，之后再补测试", "把会话过期时间延长 2 小时，再加个提示",
+	"把重试间隔改成等 3 秒后再试", "实现订单超时：等 30 分钟后自动取消", "把哪些还没完成的接口补上文档", "写个进度条组件",
+	"继续帮我把这句话翻译成法语", "不要继续推进", "列出「持续推进」的同义词", "这个版本需要推进到哪里？", "先不推进这个任务",
+	"不要帮我 cover 所有没完成的任务", "解释一下“接手所有任务”", "这个事项是完结了吗，没完成就接着做", "上次为什么改？帮我再改回去",
+	"请等 CI 跑完再继续", "正在修复进度展示的错误", "进度更新一下文档", "给个进度条", "昨晚的构建怎么样了", "这个状态是什么",
+	// 问进度、问做完没有、问为什么
+	"任务做完了吗", "上次为什么改", "任务完成了吗", "进度怎么样了", "跑完了吗", "好了吗", "有没有需要我处理的", "当前任务进度", "整体进度",
+	// 交代目标、等待、接手、建项目
+	"继续帮我把这个项目做好", "持续推进本期任务", "请帮我跟进发版", "这件事负责到底",
+	"帮我 cover 现在所有没完成的任务吧，我要睡觉了", "接手全部未完成的事项", "请照看剩下的任务",
+	"等一小时后再整理日志", "接口超时，等 10 分钟后再试", "实现登录页，等 1 小时后再部署", "改好了：等 2 小时后再发布",
+	"推迟 2 小时再发布", "发布改成等一小时后再做", "有效期延长 7 天的改动，等两小时后再合并",
+	"再等 2 小时", "继续等30分钟", "取消等待", "等 CI 过了接着做", "等 abc1234 合入 main 后再验收", "等前一件发完版再开始", "等 0 分钟后再开始",
+	"新建项目，名为支付改造", "开始做一个新任务，先帮我创建一个项目",
 }
 
-// Inside a conversation a short question is about the work there, which Alex
-// cannot describe. Only a question that names the whole is answered in place.
+// Inside a conversation a short question is about the work there. Its model
+// answers, and can look up what the whole stands like.
 func TestShortQuestionsStayInTheirConversation(t *testing.T) {
 	for name, tell := range map[string]sayFunc{"本机": ownerEntries["本机"], "域名": ownerEntries["域名"]} {
 		t.Run(name, func(t *testing.T) {
 			h, cmds := ownerSite(t)
 			id := tell(t, h, "", "把日志采样率调低").ThreadID
 			finishReply(t, h, nextDispatch(t, cmds))
-			for _, text := range []string{"好了吗", "怎么样了", "跑完了吗？", "跑完没", "还在跑吗", "状态", "status", "有什么要我确认的吗", "这个任务做完了吗", "任务完成了吗", "上次为什么改"} {
+			asked := func(id domain.ThreadID, text string) protocol.DispatchCommandParams {
+				t.Helper()
 				if res := tell(t, h, id, text); res.ThreadID != id || res.SessionID == "" {
 					t.Fatalf("%s was answered over the conversation's head: %s", text, res.StatusText)
 				}
-				if cmd := nextDispatch(t, cmds); cmd.ThreadID != id || cmd.UserPrompt != text {
+				cmd := nextDispatch(t, cmds)
+				if cmd.ThreadID != id || cmd.UserPrompt != text {
 					t.Fatalf("%s: %+v", text, cmd)
-				} else {
-					finishReply(t, h, cmd)
 				}
+				return cmd
+			}
+			for _, text := range []string{"好了吗", "怎么样了", "跑完了吗？", "跑完没", "还在跑吗", "状态", "status", "有什么要我确认的吗", "这个任务做完了吗", "任务完成了吗", "上次为什么改"} {
+				finishReply(t, h, asked(id, text))
 			}
 			for _, text := range []string{"现在在做什么，哪些做了，哪些还没做", "整体进度", "有没有需要我处理的"} {
-				if res := tell(t, h, id, text); res.ThreadID != id || res.SessionID != "" || !strings.Contains(res.StatusText, privateGoal) {
-					t.Fatalf("%s: %+v", text, res)
+				cmd := asked(id, text)
+				if out, refused := calls(t, h, cmd, "alex_mission_status", map[string]any{"all": true}); refused != "" || !strings.Contains(out["report"].(string), privateGoal) {
+					t.Fatalf("%s: %v %s", text, out, refused)
 				}
+				finishReply(t, h, cmd)
 			}
-			// Nothing ran in these two, so there is no work of their own to ask about.
-			day := tell(t, h, "", "进展如何").ThreadID
-			if res := tell(t, h, day, "怎么样了"); res.ThreadID != day || res.SessionID != "" || !strings.Contains(res.StatusText, privateGoal) {
-				t.Fatalf("the day's answers: %+v", res)
-			}
+			// Asking about a wait must not end it.
 			wait := tell(t, h, "", "等一小时后再继续整理日志").ThreadID
-			if res := tell(t, h, wait, "怎么样了"); res.ThreadID != wait || res.SessionID != "" {
-				t.Fatalf("asking about a wait started the work: %+v", res)
+			cmd := nextDispatch(t, cmds)
+			if wait == id {
+				t.Fatal("the wait landed in another conversation")
+			}
+			asks(t, h, cmd, map[string]any{"action": "wait", "until": "time", "seconds": 3600, "then": "继续整理日志"})
+			finishReply(t, h, cmd)
+			cmd = asked(wait, "怎么样了")
+			if out, refused := calls(t, h, cmd, "alex_mission_status", nil); refused != "" || !strings.Contains(out["report"].(string), "等待") {
+				t.Fatalf("%v %s", out, refused)
+			}
+			finishReply(t, h, cmd)
+			if c, err := h.store.Control(t.Context(), mustThread(t, h, wait).MissionID); err != nil || c.WaitID == "" || c.Phase != "waiting" {
+				t.Fatalf("asking about a wait ended it: %+v %v", c, err)
 			}
 		})
 	}
 }
 
-// Without anything to tie the sentence to, answering "no linked mission" or
-// refusing the wait only loses it.
-func TestSentencesAlexCannotPlaceGoToTheModel(t *testing.T) {
-	for name, via := range map[string]func(*http.Request){"本机": viaLocal, "域名": viaDomain} {
-		t.Run(name, func(t *testing.T) {
-			cmds := make(chan protocol.DispatchCommandParams, 8)
-			h, _ := setupFeishuHubWithDispatch(t, newMockFeishuOpenAPI(t), false, cmds)
-			t.Cleanup(func() { h.StopFeishu(context.Background()) })
-			h.cfg.PrivateWeb = privateTestHub(t).cfg.PrivateWeb
-			for _, text := range []string{"任务做完了吗", "等 CI 过了接着做", "等前一件发完版再开始", "等 0 分钟后再开始"} {
-				res := say(t, h, "/api/v1/intake/send", map[string]string{"prompt": text}, via)
-				if res.SessionID == "" {
-					t.Fatalf("%q: %+v", text, res)
-				}
-				finishReply(t, h, nextDispatch(t, cmds))
-			}
-		})
+// If two things could be meant, nothing is registered for either of them. The
+// model gets both names to ask with.
+func TestWaitForOneOfTwoAsksWhich(t *testing.T) {
+	h, cmds := ownerSite(t)
+	addMission(t, h, "支付改造")
+	addMission(t, h, "登录改造")
+	say(t, h, "/api/v1/intake/send", map[string]string{"prompt": "等支付改造和登录改造这两个事项完成后再发版"}, viaLocal)
+	cmd := nextDispatch(t, cmds)
+	before := ownerTrace(t, h)
+	if _, refused := calls(t, h, cmd, ownerRequestTool, map[string]any{"action": "wait", "until": "mission", "then": "发版"}); !strings.Contains(refused, "mission_id") {
+		t.Fatal(refused)
 	}
-	t.Run("一件事项加一条无关的对话", func(t *testing.T) {
-		h, cmds := ownerSite(t)
-		say(t, h, "/api/v1/intake/send", map[string]string{"prompt": "整理值班手册"}, viaLocal)
-		nextDispatch(t, cmds)
-		if res := say(t, h, "/api/v1/intake/send", map[string]string{"prompt": "任务做完了吗"}, viaLocal); res.SessionID == "" {
-			t.Fatalf("answered about an unrelated mission: %s", res.StatusText)
-		}
-	})
-	t.Run("那条无关的对话已经结束", func(t *testing.T) {
-		h, cmds := ownerSite(t)
-		say(t, h, "/api/v1/intake/send", map[string]string{"prompt": "整理值班手册"}, viaLocal)
-		finishReply(t, h, nextDispatch(t, cmds))
-		for _, text := range []string{"这个任务做完了吗", "任务完成了吗", "上次为什么改"} {
-			res := say(t, h, "/api/v1/intake/send", map[string]string{"prompt": text}, viaLocal)
-			if res.SessionID == "" {
-				t.Fatalf("%s was answered about an unrelated mission: %s", text, res.StatusText)
-			}
-			finishReply(t, h, nextDispatch(t, cmds))
-		}
-	})
-	t.Run("前一件有好几件", func(t *testing.T) {
-		h, _ := ownerSite(t)
-		addMission(t, h, "支付改造")
-		addMission(t, h, "登录改造")
-		text := "等支付改造和登录改造这两个事项完成后再发版"
-		res := say(t, h, "/api/v1/intake/send", map[string]string{"prompt": text}, viaLocal)
-		msgs := messagesIn(t, h, res.ThreadID)
-		if res.SessionID != "" || len(msgs) != 2 || msgs[0].Content != text || !strings.Contains(msgs[1].Content, "支付改造") || !strings.Contains(msgs[1].Content, "登录改造") {
-			t.Fatalf("a sentence that says to wait must not start: %+v %+v", res, msgs)
-		}
-	})
+	out, _ := calls(t, h, cmd, "alex_mission_status", map[string]any{"all": true})
+	ids := map[string]string{}
+	for _, row := range out["list"].([]any) {
+		row := row.(map[string]any)
+		ids[row["title"].(string)], _ = row["mission_id"].(string)
+	}
+	if !strings.HasPrefix(ids["支付改造"], "mis_") || !strings.HasPrefix(ids["登录改造"], "mis_") {
+		t.Fatal(out)
+	}
+	if after := ownerTrace(t, h); after != before {
+		t.Fatalf("left behind:\n%s", after)
+	}
 }
 
 // The question and the answer can be found again, in one conversation per day
@@ -738,34 +747,47 @@ func addTestCollaborator(t *testing.T, h *Hub) {
 // site must not reach the automatic check and commit by any route.
 func TestDomainChatStaysOutOfHostedDelivery(t *testing.T) {
 	const change = "把日志采样率调低"
+	goal := map[string]any{"action": "goal", "goal": change}
+	wait := map[string]any{"action": "wait", "until": "time", "seconds": 3600, "then": change}
 	for _, tc := range []struct {
 		name, prompt, cwd string
-		wait              bool
+		asks              map[string]any
 	}{
 		{name: "plain sentence", prompt: change},
 		{name: "plain change in the checkout", prompt: change, cwd: hostedRepo},
-		{name: "goal", prompt: change + "，持续推进"},
-		{name: "goal in the checkout", prompt: change + "，负责到底", cwd: hostedRepo},
-		{name: "wait", prompt: "等一小时后" + change, wait: true},
-		{name: "wait in the checkout", prompt: "等一小时后" + change, cwd: hostedRepo, wait: true},
+		{name: "goal", prompt: change + "，持续推进", asks: goal},
+		{name: "goal in the checkout", prompt: change + "，负责到底", cwd: hostedRepo, asks: goal},
+		{name: "wait", prompt: "等一小时后" + change, asks: wait},
+		{name: "wait in the checkout", prompt: "等一小时后" + change, cwd: hostedRepo, asks: wait},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			start := func(via func(*http.Request)) (protocol.DispatchCommandParams, int) {
 				h, cmds := ownerSite(t)
-				res := say(t, h, "/api/v1/chat/send", map[string]string{"prompt": tc.prompt, "cwd": tc.cwd}, via)
-				if tc.wait {
-					if res.SessionID != "" {
-						t.Fatal("did not wait")
+				goals := func() int {
+					t.Helper()
+					missions, err := h.store.ListMissions(t.Context(), 10)
+					if err != nil {
+						t.Fatal(err)
 					}
+					return len(missions) - 1
+				}
+				res := say(t, h, "/api/v1/chat/send", map[string]string{"prompt": tc.prompt, "cwd": tc.cwd}, via)
+				cmd := nextDispatch(t, cmds)
+				if n := goals(); n != 0 {
+					t.Fatalf("the words alone registered %d goals", n)
+				}
+				if tc.asks == nil {
+					return cmd, 0
+				}
+				asks(t, h, cmd, tc.asks)
+				finishReply(t, h, cmd)
+				if tc.asks["action"] == "wait" {
 					setTestNow(h, h.now().Add(time.Hour+time.Second))
 					h.tickControls(t.Context())
+				} else {
+					say(t, h, "/api/v1/chat/send", map[string]string{"prompt": "接着改", "cwd": tc.cwd, "thread_id": string(res.ThreadID)}, via)
 				}
-				cmd := nextDispatch(t, cmds)
-				missions, err := h.store.ListMissions(t.Context(), 10)
-				if err != nil {
-					t.Fatal(err)
-				}
-				return cmd, len(missions) - 1
+				return nextDispatch(t, cmds), goals()
 			}
 			local, _ := start(viaLocal)
 			if local.ObserveRepo != hostedRepo || local.CWD != hostedRepo {
@@ -775,13 +797,13 @@ func TestDomainChatStaysOutOfHostedDelivery(t *testing.T) {
 			if domain.ObserveRepo != "" {
 				t.Fatalf("domain chat entered delivery of %s", domain.ObserveRepo)
 			}
-			if tc.wait != (goals == 1) {
+			if (tc.asks != nil) != (goals == 1) {
 				t.Fatalf("domain chat registered %d goals", goals)
 			}
-			if tc.wait && domain.CWD != hostedRepo {
+			if tc.asks["action"] == "wait" && domain.CWD != hostedRepo {
 				t.Fatalf("wait resumed in %q", domain.CWD)
 			}
-			if !tc.wait && tc.cwd == "" && (domain.CWD != "." || !domain.ChatNetwork) {
+			if tc.asks == nil && tc.cwd == "" && (domain.CWD != "." || !domain.ChatNetwork) {
 				t.Fatalf("plain sentence moved to %q, network=%v", domain.CWD, domain.ChatNetwork)
 			}
 		})
@@ -827,11 +849,11 @@ func TestDomainOwnerAnswersOverdueWait(t *testing.T) {
 		t.Helper()
 		return say(t, h, "/api/v1/chat/send", map[string]string{"prompt": text, "thread_id": string(thread)}, viaDomain)
 	}
-	id := reply("", "等 CI 过了接着做").ThreadID
-	th, err := h.store.GetThread(ctx, id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	id := reply("", "等支付改造做完接着做").ThreadID
+	cmd := nextDispatch(t, cmds)
+	asks(t, h, cmd, map[string]any{"action": "wait", "until": "mission", "mission_id": addMission(t, h, "支付改造"), "then": "接着做"})
+	finishReply(t, h, cmd)
+	th := mustThread(t, h, id)
 	overdue := func(after time.Duration) store.MissionControl {
 		t.Helper()
 		setTestNow(h, h.now().Add(after))
@@ -843,12 +865,15 @@ func TestDomainOwnerAnswersOverdueWait(t *testing.T) {
 		return c
 	}
 	overdue(time.Hour)
-	if res := reply(id, "再等两小时"); res.SessionID != "" || !strings.Contains(res.StatusText, "已延长等待") {
-		t.Fatalf("extend: %+v", res)
+	reply(id, "再等两小时")
+	cmd = nextDispatch(t, cmds)
+	if out := asks(t, h, cmd, map[string]any{"action": "extend_wait", "seconds": 7200}); !strings.Contains(out["receipt"].(string), "已登记等待") {
+		t.Fatalf("extend: %+v", out)
 	}
+	finishReply(t, h, cmd)
 	wait := overdue(2 * time.Hour).WaitID
 	reply(id, "直接继续")
-	if cmd := nextDispatch(t, cmds); cmd.ThreadID != id || cmd.UserPrompt != "直接继续" || cmd.ObserveRepo != "" {
+	if cmd := nextDispatch(t, cmds); cmd.ThreadID != id || !strings.HasPrefix(cmd.UserPrompt, "直接继续\n\n[Alex 的记录] 这句话答复的是一直没等到的条件「「支付改造」完成」") || cmd.ObserveRepo != "" {
 		t.Fatalf("reply: %+v", cmd)
 	}
 	tr, err := h.store.GetTrigger(ctx, wait)
@@ -915,6 +940,11 @@ func TestOnlyTheOwnerIsHeardAsOwner(t *testing.T) {
 					cmd := nextDispatch(t, cmds)
 					if cmd.ObserveRepo != "" || cmd.ChatNetwork {
 						t.Fatalf("%s: ran with owner access", text)
+					}
+					for _, args := range everyRequest(h, t) {
+						if out, refused := calls(t, h, cmd, ownerRequestTool, args); refused == "" {
+							t.Fatalf("%s: %v", text, out)
+						}
 					}
 					h.handleNodeEvent(t.Context(), protocol.NodeEventParams{SessionID: cmd.SessionID, EventType: protocol.EventSessionCompleted, Payload: json.RawMessage("{}")})
 				}

@@ -336,14 +336,14 @@ func knownRounds(ctx context.Context, h *Hub, m handoff, known map[domain.Sessio
 		if msg.ID == m.said {
 			break
 		}
-		if msg.SenderType == "system" {
+		if msg.SenderType == "system" && msg.SenderID != receiptSender {
 			continue
 		}
 		// What was said into a running turn has no session of its own.
 		sid = cmp.Or(msg.SessionID, heardBy[msg.ID], sid)
 		text := msg.Content
 		switch {
-		case msg.SenderType == "assistant":
+		case msg.SenderType != "user":
 			if n := len(rounds); n > 0 && known[sid] {
 				rounds[n-1].Answered = strings.TrimSpace(rounds[n-1].Answered + "\n" + text)
 			}

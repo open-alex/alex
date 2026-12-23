@@ -184,7 +184,7 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 	}
 	log := store.Route{ID: domain.NewID("rte"), At: h.now(), Channel: cmp.Or(req.Channel, "cli"), By: byOwner, Sure: 1}
 	if req.remoteWebOwner {
-		log.Channel = webAway
+		log.Channel = entryRemote
 	}
 	// The page gives its messages no id of their own.
 	req.ExternalMsgID = cmp.Or(req.ExternalMsgID, log.ID)
@@ -220,7 +220,7 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 				}
 				log.By, log.Choice, log.Sure = v.by.label(), real(v.Choice), v.Sure
 				if !decide.Settled(v.Answer) {
-					return askOwner(ctx, h, req, log, asking(v.Answer, real, near))
+					return askWhere(ctx, h, req, log, asking(v.Answer, real, near))
 				}
 				choice, why = log.Choice, "按意思判断"
 			}
@@ -397,8 +397,8 @@ func asking(a decide.Answer, real func(string) string, places []place) RouteQues
 	return q
 }
 
-// askOwner keeps the sentence and returns the question.
-func askOwner(ctx context.Context, h *Hub, req SendRequest, log store.Route, q RouteQuestion) (SendResult, error) {
+// askWhere keeps the sentence and returns the question.
+func askWhere(ctx context.Context, h *Hub, req SendRequest, log store.Route, q RouteQuestion) (SendResult, error) {
 	q.ID, q.Said = log.ID, req.Prompt
 	raw, err := json.Marshal(waiting{req, req.modelPrompt, req.feishuRoute, req.quoted, q})
 	if err != nil {
@@ -412,13 +412,10 @@ func askOwner(ctx context.Context, h *Hub, req SendRequest, log store.Route, q R
 	return SendResult{RouteAction: "ask", RouteBackend: log.By, RouteConfidence: log.Sure, StatusText: q.Text, Asking: &q}, nil
 }
 
-// webAway marks words from the private site rather than from this machine.
-const webAway = "web-remote"
-
 // saidAway tells whether a sentence, or the owner's tap on it, came from
 // elsewhere. Work begun there may do less, see SendRequest.remoteWebOwner.
 func saidAway(log store.Route, who SendRequest) bool {
-	return who.ownerBinding == webOwner && (who.remoteWebOwner || log.Channel == webAway || log.Channel == "feishu")
+	return who.ownerBinding == webOwner && (who.remoteWebOwner || log.Channel == entryRemote || log.Channel == entryFeishu)
 }
 
 // pickRoute carries out what the owner chose. who proves who that is and comes
@@ -448,7 +445,7 @@ func pickRoute(ctx context.Context, h *Hub, id, choice string, who SendRequest) 
 	kept := log.Waiting
 	log.Waiting = ""
 	if req.remoteWebOwner && req.feishuRoute == nil {
-		log.Channel = webAway
+		log.Channel = entryRemote
 	}
 	if choice == "" {
 		return SendResult{RouteAction: "dropped"}, req, nil
