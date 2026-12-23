@@ -78,7 +78,10 @@ export function useOwnerRows(items: ProgressItem[], readAt: number) {
       if (Date.now() - touched.current < SHOWN_MS) return;
       window.clearInterval(id);
       const gone = [...(box.current?.querySelectorAll<HTMLElement>("[data-row]") ?? [])].filter((el) => over.some((k) => k.key === el.dataset.row));
-      void Promise.all(gone.map(fold)).then(() => setKept((all) => all.filter((k) => !over.includes(k))));
+      // 上面少了几行，还留着的就往上数几行。
+      void Promise.all(gone.map(fold)).then(() =>
+        setKept((all) => all.filter((k) => !over.includes(k)).map((k) => ({ ...k, index: k.index - over.filter((o) => o.index < k.index).length }))),
+      );
     }, 100);
     return () => window.clearInterval(id);
   }, [kept, readAt]);

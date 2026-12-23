@@ -227,6 +227,25 @@ test.describe("域名入口", () => {
     expect(await page.evaluate(() => document.activeElement.textContent)).toContain("已批准「乙：");
   });
 
+  test("第一条收走时第二条还在办，办好以后也留在原来的位置", async ({ page, request }) => {
+    for (const name of "甲乙丙") await send(request, name + "：推送发布分支 [FAKE:APPROVAL]");
+    await page.goto("/");
+    const rows = page.locator("[data-approval-row]");
+    await expect(rows).toHaveCount(3);
+    const names = async () => (await rows.allInnerTexts()).map((text) => text.match(/[甲乙丙]/)[0]).join("");
+    await button(rows.nth(0), "批准").click();
+    await expect(rows.nth(0)).toContainText("已批准");
+    await page.route("**/resolve", async (r) => {
+      await new Promise((done) => setTimeout(done, 6000));
+      await r.fallback();
+    });
+    await button(rows.nth(1), "批准").click();
+    await expect.poll(names).toBe("乙丙");
+    await expect(rows.filter({ hasText: "乙：" })).toContainText("已批准", { timeout: 15_000 });
+    expect(await names()).toBe("乙丙");
+    await expect.poll(names).toBe("丙");
+  });
+
   test("定时任务的一条写明类别，点名字到它那一页；说明里写了没做完就不再标一遍（约定的数据）", async ({ page }) => {
     const since = new Date(Date.now() - 3_600_000).toISOString();
     const missed = (n, path) => ({ trigger_id: "trg_" + n, trigger_name: "晨报", path, title: "第 " + n + " 个晨报", phase: "failed", detail: "「第 " + n + " 个晨报」没有按时运行。", since });
