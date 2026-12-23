@@ -45,8 +45,8 @@ func (h *Hub) auditAnswer(ctx context.Context, mid domain.MissionID) (string, er
 		verdict = say.T("已归档，未确认交付")
 		next = say.T("如要继续，请先恢复该事项。")
 	case m.Status == domain.MissionCompleted && verified:
-		verdict = say.T("已核验完结")
-		next = say.T("本次约定的交付步骤均有回执。")
+		verdict = f.completionDetail()
+		next = say.T("项目要求的每一步都有回执。")
 	case m.Status == domain.MissionCompleted:
 		verdict = say.T("已标记完成，缺少完整的独立验收证据")
 		next = say.T("如需继续核验，请重新打开事项。")
@@ -62,6 +62,9 @@ func (h *Hub) auditAnswer(ctx context.Context, mid domain.MissionID) (string, er
 				next = plainLabel(row.Detail, 160)
 				if row.Approval != "" {
 					next = say.T("操作需要你批准或拒绝。")
+				}
+				if row.Phase == "confirm" {
+					verdict = say.T("等你确认是否做完")
 				}
 				if row.NextCheck != nil {
 					next += say.T("。下次检查 %s。", row.NextCheck.Local().Format("01-02 15:04:05"))
@@ -110,7 +113,7 @@ func (h *Hub) auditAnswer(ctx context.Context, mid domain.MissionID) (string, er
 		}
 		b.WriteString("\n")
 	}
-	if !c.AutoClose && len(rev.Milestones) > 0 {
+	if rev.AuthorID != alexAuthor && len(rev.Milestones) > 0 {
 		b.WriteString(say.T("**人工验收条件**\n\n"))
 		for i, goal := range rev.Milestones {
 			status := say.T("待核对")
@@ -125,9 +128,6 @@ func (h *Hub) auditAnswer(ctx context.Context, mid domain.MissionID) (string, er
 	}
 	if open > 0 {
 		b.WriteString(say.T("还有 %d 个子任务未完成。\n\n", open))
-	}
-	if c.AutoClose && f.unchecked() > 0 {
-		b.WriteString(say.T("还有 %d 条验收条件未勾选。\n\n", f.unchecked()))
 	}
 	b.WriteString(say.T("**当前情况与下一步**\n\n%s", next))
 	if c.Thread != "" {
@@ -204,11 +204,11 @@ func (f deliveryFacts) unchecked() int {
 }
 
 func (f deliveryFacts) completionDetail() string {
-	if f.verified {
-		if f.control.Detail == "" {
-			return say.T("已核验完结")
-		}
-		return say.T("已核验完结 · %s", f.control.Detail)
+	switch {
+	case f.verified && f.control.Phase == "done": // closed by its checks
+		return reached(f.control)
+	case f.verified:
+		return say.T("你已确认做完 · %s", reached(f.control))
 	}
 	detail := say.T("已标记完成，未核实独立交付")
 	if f.open > 0 {

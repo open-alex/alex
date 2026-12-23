@@ -59,22 +59,6 @@ func missionHandlers(h *Hub, mux *http.ServeMux) {
 				return
 			}
 		}
-		// Capture the selected project's checks in revision one, just as
-		// a goal created from chat would. Never retrofit an older goal,
-		// a later revision, or an independent mission on the default node.
-		if req.ProjectID != "" && len(req.Milestones) == 0 {
-			projects, e := h.store.HostedProjects(r.Context())
-			if e != nil {
-				http.Error(w, say.T("无法读取项目验收条件"), http.StatusInternalServerError)
-				return
-			}
-			for _, project := range projects {
-				if project.ID == req.ProjectID {
-					req.Milestones = projectMilestones(project.ProjectPolicy)
-					break
-				}
-			}
-		}
 		m, rev, err := h.store.CreateLinkedMission(r.Context(), domain.Mission{AgentID: ag.ID, Title: req.Title}, req.Goal, req.Constraints, req.Milestones, req.AuthorID, req.ProjectID, req.ThreadID)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)

@@ -241,7 +241,7 @@ func TestMissionProgressCompletionNeedsDeliveryReceipts(t *testing.T) {
 			"完成清单\n- 独立检查 · 已满足 · 校验通过\n- 构建 · 已满足 · aaaa · bbbb\n- 分支集成 · 未满足 · 快进失败 存在冲突\n- 演练部署 · 无法判断 · 尚未收到本次回执\n- 健康回读 · 无法判断 · 尚未收到本次回执\n",
 		}},
 		{"viewerCounts", &hub.MissionDelivery{Passed: 3, Steps: 5}, false, unverified, []string{"交付核验：完成清单 3/5 项已满足\n"}},
-		{"verified", &hub.MissionDelivery{Verified: true, Passed: 5, Steps: 5}, true, "已核验完结", nil},
+		{"verified", &hub.MissionDelivery{Verified: true, Passed: 5, Steps: 5}, true, "已做完，每一步检查都通过", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			items := []store.MissionMailboxItem{reply}

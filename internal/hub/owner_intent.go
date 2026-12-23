@@ -131,34 +131,6 @@ func inDefaultProject(ctx context.Context, h *Hub, req *SendRequest) error {
 	return nil
 }
 
-func projectMilestones(p store.ProjectPolicy) []string {
-	steps := policyMilestones(p)
-	for i, step := range steps {
-		steps[i] = say.T(step)
-	}
-	return steps
-}
-
-func policyMilestones(p store.ProjectPolicy) []string {
-	steps := []string{say.Later("独立检查通过")}
-	if p.Finish == "commit" || p.Finish == "staging" {
-		steps = append(steps, say.Later("提交已进入目标分支"))
-	}
-	if p.Finish == "staging" {
-		steps = append(steps, say.Later("构建完成"), say.Later("演练站已切换"), say.Later("版本和设备已回读"))
-	}
-	return steps
-}
-
-func (h *Hub) soleActiveGoal(ctx context.Context, id string) domain.MissionID {
-	var mid string
-	err := h.store.Reader().QueryRowContext(ctx, `SELECT min(m.id) FROM missions m JOIN mission_workspace w ON m.id=w.mission_id WHERE w.project_id=? AND m.status='active' HAVING count(*)=1`, id).Scan(&mid)
-	if err != nil {
-		return ""
-	}
-	return domain.MissionID(mid)
-}
-
 func (h *Hub) boundProject(ctx context.Context, mid domain.MissionID, all []store.HostedProject) (store.HostedProject, bool) {
 	var id string
 	if h.store.Reader().QueryRowContext(ctx, "SELECT project_id FROM mission_workspace WHERE mission_id=?", mid).Scan(&id) == nil {

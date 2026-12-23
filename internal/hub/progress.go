@@ -32,6 +32,11 @@ type ProgressItem struct {
 	Verified   bool                `json:"verified,omitempty"` // done, and the receipts prove it
 	Unassigned bool                `json:"unassigned,omitempty"`
 	Notice     *PageNotice         `json:"notice,omitempty"`
+
+	// What it takes to close a goal that waits for the owner's word: the version
+	// of it he saw, and what he named as proof that it is done.
+	Revision int      `json:"revision,omitempty"`
+	Criteria []string `json:"criteria,omitempty"`
 }
 type Progress struct {
 	Conditions  []WaitInfo     `json:"conditions"`
@@ -204,6 +209,8 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 				r.Detail = say.T("旧版本指令仍在执行，新指令已排队")
 			}
 			p.Doing = append(p.Doing, r)
+		case awaitsWord(ctx, h, m, c):
+			p.Owner = append(p.Owner, askWhetherDone(ctx, h, m, r, reached(c)))
 		case c.Asked || (!c.AskAt.IsZero() && !now.Before(c.AskAt)):
 			if c.Phase != "review" {
 				r.Detail = say.T("没有新进展 · %s", r.Detail)
@@ -294,6 +301,24 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 		return held(a) - held(b)
 	})
 	return p, nil
+}
+
+// awaitsWord tells whether everything that can be checked of a goal has been,
+// so that only its owner's word is missing.
+func awaitsWord(ctx context.Context, h *Hub, m domain.Mission, c store.MissionControl) bool {
+	if !c.Asked || c.Phase != "review" || !c.VerifiedJob() {
+		return false
+	}
+	f, err := h.deliveryFacts(ctx, m)
+	return err == nil && f.open == 0
+}
+
+func askWhetherDone(ctx context.Context, h *Hub, m domain.Mission, r ProgressItem, reached string) ProgressItem {
+	r.Phase, r.Detail, r.Revision = "confirm", say.T("%s。等你确认是否做完。", reached), m.CurrentRevisionNo
+	if _, revs, err := h.store.GetMission(ctx, m.ID); err == nil && len(revs) > 0 {
+		r.Criteria = revs[len(revs)-1].Milestones
+	}
+	return r
 }
 
 func unresolvedReason(status string) string {

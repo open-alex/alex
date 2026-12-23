@@ -149,10 +149,9 @@ func TestGoalSetDuringATurnKeepsItsDelivery(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
 		milestones []string
-		autoClose  bool
 	}{
-		{"没有另外的完成标准", nil, true},
-		{"本人说了几步", []string{"接口改完", "文档更新"}, false},
+		{"没有另外的完成标准", nil},
+		{"本人说了几步", []string{"接口改完", "文档更新"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h, cmds := ownerSite(t)
@@ -165,7 +164,7 @@ func TestGoalSetDuringATurnKeepsItsDelivery(t *testing.T) {
 			finishWith(t, h, cmd, map[string]any{"project_change": protocol.ProjectChange{Repository: hostedRepo, Branch: "main", Base: "a", Before: "b", After: "c"}})
 			mid := mustThread(t, h, res.ThreadID).MissionID
 			c, err := h.store.Control(t.Context(), mid)
-			if err != nil || c.Phase != "checking" || c.Asked || c.Job == nil || c.AutoClose != tc.autoClose {
+			if err != nil || c.Phase != "checking" || c.Asked || c.Job == nil {
 				t.Fatalf("%+v %v", c, err)
 			}
 		})

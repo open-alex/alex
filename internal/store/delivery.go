@@ -109,9 +109,10 @@ func (c MissionControl) ReceiptProblem(r protocol.ProjectResult) string {
 	return ""
 }
 
-// VerifiedJob is the common gate for automatic completion and later audits.
+// VerifiedJob says that the receipts of the current job prove every step its
+// project asks for. Whether that is all the goal asked for is not in them.
 func (c MissionControl) VerifiedJob() bool {
-	if c.Job == nil || c.Phase != "done" || !c.AutoClose || c.WaitID != "" {
+	if c.Job == nil || c.WaitID != "" {
 		return false
 	}
 	if map[string]string{"verify": "check", "commit": "integrate", "staging": "release"}[c.Job.Finish] != c.Job.Step {

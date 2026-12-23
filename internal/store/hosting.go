@@ -160,7 +160,6 @@ func MatchProject(list []HostedProject, node domain.NodeID, paths []string) (Hos
 type MissionControl struct {
 	Command    string               `json:"command,omitempty"`
 	Job        *protocol.ProjectJob `json:"job,omitempty"`
-	AutoClose  bool                 `json:"auto_close,omitempty"`
 	Generation string               `json:"generation"`
 	Revision   int                  `json:"revision"`
 	Phase      string               `json:"phase"`

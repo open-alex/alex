@@ -252,20 +252,16 @@ func (c *ownerCall) project(ctx context.Context, byDefault bool) (store.HostedPr
 	return p, ok, nil
 }
 
-func (c *ownerCall) milestones(p store.HostedProject, hosted bool, fallback []string) []string {
+// milestones are what the owner named as proof that it is done. Alex adds none:
+// they would be read as his.
+func (c *ownerCall) milestones() []string {
 	var out []string
 	for _, m := range c.q.Milestones {
 		if m = strings.TrimSpace(m); m != "" && len(out) < 12 {
 			out = append(out, shorten(m, 300))
 		}
 	}
-	switch {
-	case len(out) > 0:
-		return out
-	case hosted:
-		return projectMilestones(p.ProjectPolicy)
-	}
-	return fallback
+	return out
 }
 
 // adopt makes the running turn the mission's own work. The project it is
@@ -307,14 +303,14 @@ func (c *ownerCall) goal(ctx context.Context) (store.OwnerRequest, error) {
 	if goal == "" || len(goal) > 6000 {
 		return none, say.Errorf("请用 goal 写明要做到什么")
 	}
-	project, hosted, err := c.project(ctx, false)
+	project, _, err := c.project(ctx, false)
 	if err != nil {
 		return none, err
 	}
 	if c.th.MissionID == "" && c.q.Mission != "" {
 		return c.joinMission(ctx, current)
 	}
-	milestones := c.milestones(project, hosted, []string{say.T("目标已落实"), say.T("交付结果已核验")})
+	milestones := c.milestones()
 	if c.th.MissionID != "" {
 		m, _, err := h.store.GetMission(ctx, c.th.MissionID)
 		if err != nil {
@@ -342,7 +338,11 @@ func (c *ownerCall) goal(ctx context.Context) (store.OwnerRequest, error) {
 		return none, err
 	}
 	h.trackMissionTurn(ctx, c.th, c.sess)
-	return store.OwnerRequest{Mission: mid, Receipt: say.T("已接手目标「%s」。完成标准是：%s。进度记在%s，可以在那里修改或归档。", inFull(goal), inFull(strings.Join(milestones, say.T("；"))), missionLink(mid))}, nil
+	receipt := say.T("已接手目标「%s」。是否做完由你确认。进度记在%s，可以在那里修改或归档。", inFull(goal), missionLink(mid))
+	if len(milestones) > 0 {
+		receipt = say.T("已接手目标「%s」。完成标准是：%s。进度记在%s，可以在那里修改或归档。", inFull(goal), inFull(strings.Join(milestones, say.T("；"))), missionLink(mid))
+	}
+	return store.OwnerRequest{Mission: mid, Receipt: receipt}, nil
 }
 
 func openMission(m domain.Mission) error {
@@ -452,7 +452,7 @@ func (c *ownerCall) wait(ctx context.Context) (store.OwnerRequest, error) {
 			return none, err
 		}
 		goal := cmp.Or(strings.TrimSpace(c.q.Goal), q.Instruction)
-		m, err := c.h.store.CreateRunningMission(ctx, domain.Mission{AgentID: c.th.AgentID, Title: shorten(goal, 48)}, goal, c.milestones(project, hosted, nil), project.ID, c.th.ID)
+		m, err := c.h.store.CreateRunningMission(ctx, domain.Mission{AgentID: c.th.AgentID, Title: shorten(goal, 48)}, goal, c.milestones(), project.ID, c.th.ID)
 		if err != nil {
 			return none, err
 		}

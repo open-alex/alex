@@ -11,7 +11,8 @@ import (
 )
 
 func TestReleaseWaitRechecksOpenTasks(t *testing.T) {
-	h, dep, mid, now := controlPair(t)
+	h, _, mid, now := controlPair(t)
+	dep := alexsOwn(t, h)
 	ctx := t.Context()
 	if _, err := h.registerWait(ctx, mid, waitRequest{Kind: "mission", Mission: dep, Released: true, Instruction: "发版后验证"}); err != nil {
 		t.Fatal(err)
@@ -22,7 +23,7 @@ func TestReleaseWaitRechecksOpenTasks(t *testing.T) {
 		t.Fatal(err)
 	}
 	c, err := h.store.ChangeControl(ctx, dep, store.ControlChange{Now: *now, State: store.MissionControl{
-		Revision: 1, AutoClose: true, Phase: "checking",
+		Revision: 1, Phase: "checking",
 		Job: &protocol.ProjectJob{ID: "job", Step: "check", Check: "regression", Finish: "staging"},
 	}})
 	if err != nil {
@@ -43,7 +44,7 @@ func TestReleaseWaitRechecksOpenTasks(t *testing.T) {
 		t.Fatal(err)
 	}
 	body, err := h.coverageReport(ctx, scope.ThreadID)
-	if err != nil || strings.Contains(body, "已核验完结") || !strings.Contains(body, "1 个子任务未完成") {
+	if err != nil || strings.Contains(body, "演练站已更新到这个版本，没有推送") || !strings.Contains(body, "1 个子任务未完成") {
 		t.Errorf("handover misreported a later task update: %s, %v", body, err)
 	}
 	*now = now.Add(time.Minute)
@@ -60,13 +61,13 @@ func TestReleaseWaitRechecksOpenTasks(t *testing.T) {
 		t.Fatal(err)
 	}
 	body, err = h.coverageReport(ctx, scope.ThreadID)
-	if err != nil || !strings.Contains(body, "已核验完结") || !strings.Contains(body, "上次检查 · "+tr.LastError) {
+	if err != nil || !strings.Contains(body, "演练站已更新到这个版本，没有推送") || !strings.Contains(body, "上次检查 · "+tr.LastError) {
 		t.Fatalf("handover confused a past observation with the current verdict: %s, %v", body, err)
 	}
 	*now = now.Add(time.Minute)
 	h.tickControls(ctx)
 	body, err = h.coverageReport(ctx, scope.ThreadID)
-	if err != nil || !strings.Contains(body, "已核验完结") || strings.Contains(body, "1 个子任务未完成") {
+	if err != nil || !strings.Contains(body, "演练站已更新到这个版本，没有推送") || strings.Contains(body, "1 个子任务未完成") {
 		t.Fatalf("handover did not recover after polling: %s, %v", body, err)
 	}
 	*now = now.Add(time.Minute)
