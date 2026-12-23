@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -59,14 +60,21 @@ func TestFeishuKeepsTheAnswerFromBeforeATakeover(t *testing.T) {
 		for _, tc := range []struct {
 			name, last, mark string
 			restart          bool
+			said             bool // the second one had answered as well by then
 			end              func(mac *stopDevice, cmd protocol.DispatchCommandParams)
 		}{
-			{"answers", second, "DONE", false, func(mac *stopDevice, cmd protocol.DispatchCommandParams) { mac.answers(cmd, second) }},
-			{"answers after a restart of the Hub", second, "DONE", true, func(mac *stopDevice, cmd protocol.DispatchCommandParams) { mac.answers(cmd, second) }},
-			{"fails", "没做完", "ERROR", false, func(mac *stopDevice, cmd protocol.DispatchCommandParams) {
+			{"answers", second, "DONE", false, false, func(mac *stopDevice, cmd protocol.DispatchCommandParams) { mac.answers(cmd, second) }},
+			{"answers after a restart of the Hub", second, "DONE", true, false, func(mac *stopDevice, cmd protocol.DispatchCommandParams) { mac.answers(cmd, second) }},
+			{"is done after a restart of the Hub", second, "DONE", true, true, func(mac *stopDevice, cmd protocol.DispatchCommandParams) {
+				mac.event(cmd.SessionID, protocol.EventSessionCompleted, ending(cmd, map[string]any{}))
+			}},
+			{"fails after a restart of the Hub", "没做完", "ERROR", true, true, func(mac *stopDevice, cmd protocol.DispatchCommandParams) {
 				mac.event(cmd.SessionID, protocol.EventSessionError, ending(cmd, map[string]any{"error_class": domain.ErrAPI5xx, "message": "503"}))
 			}},
-			{"breaks off in the middle", "先跑一遍", "ERROR", false, func(mac *stopDevice, cmd protocol.DispatchCommandParams) {
+			{"fails", "没做完", "ERROR", false, false, func(mac *stopDevice, cmd protocol.DispatchCommandParams) {
+				mac.event(cmd.SessionID, protocol.EventSessionError, ending(cmd, map[string]any{"error_class": domain.ErrAPI5xx, "message": "503"}))
+			}},
+			{"breaks off in the middle", "先跑一遍", "ERROR", false, false, func(mac *stopDevice, cmd protocol.DispatchCommandParams) {
 				mac.event(cmd.SessionID, protocol.EventAssistantDelta, ending(cmd, map[string]any{"text": "先跑一遍"}))
 				mac.event(cmd.SessionID, protocol.EventSessionError, ending(cmd, map[string]any{"error_class": domain.ErrAPI5xx, "message": "503"}))
 			}},
@@ -84,12 +92,15 @@ func TestFeishuKeepsTheAnswerFromBeforeATakeover(t *testing.T) {
 				mac.event(cmd.SessionID, protocol.EventAssistantMessage, ending(cmd, map[string]any{"text": first}))
 				mac.event(cmd.SessionID, protocol.EventSessionError, ending(cmd, map[string]any{"error_class": domain.ErrRateLimit, "message": "429"}))
 				next := mac.dispatched(2)
+				if tc.said {
+					mac.event(next.SessionID, protocol.EventAssistantMessage, ending(next, map[string]any{"text": second}))
+				}
 				if tc.restart {
 					h = rebootHub(t, h, mac, next.SessionID)
 					h.StartOutboxWorker(t.Context())
 					t.Cleanup(h.StopOutboxWorker)
 				}
-				if shows {
+				if shows && !tc.said {
 					mac.event(next.SessionID, protocol.EventAssistantDelta, ending(next, map[string]any{"text": "我接着做，"}))
 					waitForCondition(t, 5*time.Second, func() bool {
 						got := mock.shows("card_ck_1")
@@ -99,7 +110,7 @@ func TestFeishuKeepsTheAnswerFromBeforeATakeover(t *testing.T) {
 				tc.end(mac, next)
 				waitForCondition(t, 5*time.Second, func() bool { return len(pendingRows(t, h)) == 0 && mock.mark("om_a") == tc.mark }, "the end of the turn")
 				got := mock.under("om_a")
-				if a, b := strings.Index(got, first), strings.LastIndex(got, tc.last); a < 0 || b < a || strings.Count("\n"+got+"\n", "\n"+first+"\n") != 1 {
+				if a, b := strings.Index(got, first), strings.LastIndex(got, tc.last); a < 0 || b < a || strings.Count("\n"+got+"\n", "\n"+first+"\n") != 1 || tc.said && strings.Count("\n"+got+"\n", "\n"+second+"\n") != 1 {
 					t.Errorf("under the message: %s", got)
 				}
 			})
@@ -111,8 +122,8 @@ func TestFeishuKeepsTheAnswerFromBeforeATakeover(t *testing.T) {
 // the page and in Feishu from then on, whatever becomes of the helper, and what
 // the helper does stays with that answer.
 func TestTheAnswerIsThereBeforeTheHelpersAreDone(t *testing.T) {
-	const last = "第二章补了表。"
-	const answer = "手册改好了：第一章重写。\n\n" + last
+	const half, last = "手册改好了：第一章重写。", "第二章补了表。"
+	const answer = half + "\n\n" + last
 	for _, shows := range []bool{true, false} {
 		for _, tc := range []struct {
 			name, told, mark string
@@ -155,17 +166,20 @@ func TestTheAnswerIsThereBeforeTheHelpersAreDone(t *testing.T) {
 					mac.event(cmd.SessionID, protocol.EventToolCompleted, ending(cmd, map[string]any{"id": id, "kind": "command", "tool": "command_execution", "target": target, "status": "ok"}))
 				}
 				step("trn_main", "cat handbook.md")
-				mac.event(cmd.SessionID, protocol.EventAssistantDelta, ending(cmd, map[string]any{"text": answer}))
+				mac.event(cmd.SessionID, protocol.EventAssistantDelta, ending(cmd, map[string]any{"text": half}))
+				if shows {
+					waitForCondition(t, 3*time.Second, func() bool { return strings.Contains(mock.shows("card_ck_1"), half) }, "the card to show what it is writing")
+				}
 				mac.event(cmd.SessionID, protocol.EventAssistantMessage, ending(cmd, map[string]any{"text": answer}))
+				if shows { // before a card is looked after by the clock
+					waitForCondition(t, 2*time.Second, func() bool { return strings.Contains(mock.shows("card_ck_1"), last) }, "the card to show the answer")
+				}
 				step("trn_helper", "cat appendix.md")
 				if v := openThread(t, h, res.ThreadID); strings.Count(v.said(), answer) != 1 || v.Session.Status != domain.SessionRunning {
 					t.Fatalf("while the helper is at work the page is at %s and says\n%s", v.Session.Status, v.said())
 				}
 				if mark := mock.mark("om_a"); mark != "OnIt" {
 					t.Errorf("the message is marked %s while the helper is at work", mark)
-				}
-				if shows {
-					waitForCondition(t, 3*time.Second, func() bool { return strings.Contains(mock.shows("card_ck_1"), last) }, "the card to show the answer")
 				}
 				if tc.restart {
 					h = rebootHub(t, h, mac, cmd.SessionID)
@@ -206,6 +220,36 @@ func TestTheAnswerIsThereBeforeTheHelpersAreDone(t *testing.T) {
 	}
 }
 
+// Why a helper failed is told below the answer. The program's own words for it are
+// not what the turn is at, neither on the card nor on the page.
+func TestAHelpersFailureIsNotWhatTheTurnIsAt(t *testing.T) {
+	h, mac, mock := feishuDesk(t)
+	showProcess(t, h, true)
+	tellFeishu(t, h, "om_a", "整理值班手册")
+	cmd := mac.dispatched(1)
+	waitForCondition(t, 3*time.Second, func() bool { return keepsCard(t, h, "om_a") }, "the work to show")
+	mac.event(cmd.SessionID, protocol.EventAssistantMessage, ending(cmd, map[string]any{"text": "手册改好了"}))
+	page, leave := h.bus.Subscribe()
+	defer leave()
+	mac.event(cmd.SessionID, protocol.EventActivityNote, ending(cmd, map[string]any{"kind": protocol.ActivityHelperFailed, "error_class": domain.ErrQuotaExhaust, "text": "You have hit your usage limit."}))
+	for heard := false; !heard; {
+		select {
+		case ev := <-page:
+			p, _ := ev.Payload.(map[string]any)
+			if heard = ev.Type == "session.activity"; heard && p["text"] != "" {
+				t.Errorf("the page hears %v", p)
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatal("the page does not hear of it")
+		}
+	}
+	waitForCondition(t, 3*time.Second, func() bool { return strings.Contains(mock.shows("card_ck_1"), "助手没做完：额度用完了") }, "the card to say that a helper failed")
+	if got := mock.shows("card_ck_1"); strings.Contains(got, "You have hit") {
+		t.Errorf("the card says\n%s", got)
+	}
+	mac.event(cmd.SessionID, protocol.EventSessionCompleted, ending(cmd, map[string]any{}))
+}
+
 // The same with the real device program and adapter. Restarting it while a helper
 // was at work used to take the answer along.
 func TestTheAnswerOutlivesTheDeviceProgram(t *testing.T) {
@@ -231,6 +275,62 @@ func TestTheAnswerOutlivesTheDeviceProgram(t *testing.T) {
 			}
 			if said := s.ends(first.ThreadID, want).said(); strings.Count(said, answer) != 1 || !strings.Contains(said, told) {
 				t.Errorf("the page says\n%s", said)
+			}
+		})
+	}
+}
+
+// The real device program and adapter tell the Hub which words are the last answer
+// of a step. Its decision moves the goal on, one that it only quotes does not.
+func TestAStepEndsWithItsOwnDecision(t *testing.T) {
+	const words, passed = "测试在后台跑，跑完告诉你结果。", `{"action":"passed","summary":"已核对","evidence":"go test PASS"}`
+	for name, tc := range map[string]struct {
+		answers []string
+		status  domain.TaskStatus
+		state   string // of the whole
+	}{
+		"it had spoken before":  {[]string{words, passed}, domain.TaskDone, "ready"},
+		"it quotes another one": {[]string{words, "没有通过。上一次的记录里写的是：\n\n" + passed}, domain.TaskBlocked, "blocked"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newResumeSite(t, "网页", domain.HarnessCC)
+			for i, answers := range [][]string{{`{"action":"work","task":"核对输出","check":"预期值相同"}`}, tc.answers, {`{"action":"ready","summary":"都核对过了"}`}} {
+				lines := `{"type":"system","subtype":"init","session_id":"native"}` + "\n"
+				for _, text := range answers {
+					line, _ := json.Marshal(map[string]any{"type": "result", "subtype": "success", "is_error": false, "result": text})
+					lines += string(line) + "\n"
+				}
+				if err := os.WriteFile(filepath.Join(s.dir, "says-"+string(rune('1'+i))), []byte(lines), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.WriteFile(filepath.Join(s.dir, "claude"), []byte("#!/bin/sh\ncd '"+s.dir+"' && echo >>begun && cat \"says-$(wc -l <begun | tr -d ' ')\"\n"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			h := s.hub.Load()
+			ag, _, err := h.EnsureDefaults(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			m, _, err := h.store.CreateMission(t.Context(), domain.Mission{Title: "值班手册", AgentID: ag.ID}, "测试全部通过", nil, []string{"测试全部通过"}, "owner")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if w := webCall(t, h, "POST", "/api/v1/missions/"+string(m.ID)+"/advance", map[string]any{"revision": 1, "node": "mac", "cwd": s.dir, "steps": 1, "harness": "cc", "request_id": "x"}, nil); w.Code != 202 {
+				t.Fatalf("%d %s", w.Code, w.Body)
+			}
+			var state string
+			waitForCondition(t, 15*time.Second, func() bool {
+				items, err := h.store.ListMissionMailbox(t.Context(), m.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				state = items[len(items)-1].Advance.State
+				return state == tc.state
+			}, "the goal to come to rest")
+			tasks, err := h.store.ListTasksByMission(t.Context(), m.ID)
+			if err != nil || len(tasks) != 1 || tasks[0].Status != tc.status {
+				t.Fatalf("%+v %v", tasks, err)
 			}
 		})
 	}

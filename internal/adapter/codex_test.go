@@ -317,6 +317,21 @@ func TestCodexIsLostWithAHelperAtWork(t *testing.T) {
 	expectNoMore(t, a)
 }
 
+// Codex goes on by itself with what its helper found. The turn that ended before
+// that is not the end, although the helper is done by then.
+func TestCodexGoesOnWithWhatAHelperFound(t *testing.T) {
+	t.Parallel()
+	a, _ := leading(t, `"status":"completed"`, `helper; over; sleep 0.2
+tell '{"method":"turn/started","params":{"threadId":"main","turn":{"id":"tu2"}}}'; helped; sleep 0.3
+tell '{"method":"item/completed","params":{"threadId":"main","item":{"type":"agentMessage","text":"附录也核对过了"}}}'
+tell '{"method":"turn/completed","params":{"threadId":"main","turn":{"id":"tu2","status":"completed"}}}'; read -r end`)
+	answered(t, a)
+	if text, end := turnEnd(t, a); end.Kind != "completed" || text != "附录也核对过了" {
+		t.Fatalf("the turn ended with %q and %+v", text, end)
+	}
+	expectNoMore(t, a)
+}
+
 // Somebody has to say that a helper did not get through, because the answer was
 // written before that. The turn itself is fine.
 func TestCodexTellsThatAHelperFailed(t *testing.T) {
