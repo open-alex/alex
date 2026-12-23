@@ -413,7 +413,7 @@ test("输入非法定时表达式时提示，修正后可创建", async ({ page 
   await expect(page.getByRole("alert")).toContainText(/看不懂时间 "bad"/);
   await page.getByLabel("调度表达式").fill("*/30 9 * * *");
   await button(page, "创建").click();
-  await expect(page.locator("[data-trigger-row]")).toContainText("*/30 9 * * *");
+  await expect(page.locator("[data-trigger-row]")).toContainText("每天 09:00、09:30");
   await button(page, "新建定时任务").click();
   await page.keyboard.press("Escape");
   await expect(page.getByLabel("任务名称")).toBeHidden();

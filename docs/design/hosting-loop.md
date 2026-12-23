@@ -81,6 +81,8 @@ stateDiagram-v2
 | 交代一件要负责到底的事 | `alex_owner_request` · `goal` |
 | 到点、提交进分支、CI 通过或另一事项完成后再继续 | `wait`，可声明到时只查看和回答 |
 | 再等一会儿，或者不等了 | `extend_wait`、`cancel_wait` |
+| 到点提醒他，或者到点、每隔一阵去做一件事并把结果告诉他 | `schedule`；看有哪些用 `list_schedules`，停用只用 `cancel_schedule`，说停手上的活不算 |
+| 这一轮做完告诉他 | `tell_when_done` |
 | 接下所有没做完的工作 | `take_over` |
 | 新建项目 | `create_project` |
 | 记住称呼和长期偏好，重新整理画像 | `update_profile`、`refresh_profile` |
