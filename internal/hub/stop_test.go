@@ -365,9 +365,10 @@ func TestStopRacingWithPromotion(t *testing.T) {
 			v := openThread(t, h, waiting.ThreadID)
 			return v.Thread.Status == "interrupted" && v.Session.Status == domain.SessionInterrupted && v.Stop == ""
 		}, "stopped either way")
-		if st := h.slots.Status(mac.id); st.Active+st.Queued != 0 {
-			t.Fatalf("slot leaked: %+v", st)
-		}
+		waitForCondition(t, 3*time.Second, func() bool { // the slot goes a moment after the turn
+			st := h.slots.Status(mac.id)
+			return st.Active+st.Queued == 0
+		}, "the slot to be free")
 	}
 }
 
