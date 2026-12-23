@@ -186,15 +186,6 @@ func TestFeishuCardTakesOnlyItsOwnTurn(t *testing.T) {
 	}
 }
 
-// oftenShown is ownerPhone with cards that are brought up to date without the
-// usual pause of a few seconds, which these tests would only sit out.
-func oftenShown(t *testing.T) (*Hub, *stopDevice, *mockFeishuOpenAPI) {
-	t.Helper()
-	h, mac, mock, _ := ownerPhone(t)
-	h.feishuLive.tick = 50 * time.Millisecond
-	return h, mac, mock
-}
-
 // The card says why nothing happens yet, and the mark on the message changes
 // once it does.
 func TestFeishuSaysWhatATaskWaitsFor(t *testing.T) {
@@ -359,6 +350,15 @@ func TestFeishuAnswersAnewWhenTheOldCardIsLost(t *testing.T) {
 	if cards, _ := mock.repliesTo("om_a"); len(cards) != 2 || !strings.Contains(cards[1], "手册分三章") || mock.mark("om_a") != "DONE" {
 		t.Fatalf("%s %q", mock.mark("om_a"), cards)
 	}
+}
+
+// oftenShown is ownerPhone with cards that are brought up to date without the
+// usual pause of a few seconds, which these tests would only sit out.
+func oftenShown(t *testing.T) (*Hub, *stopDevice, *mockFeishuOpenAPI) {
+	t.Helper()
+	h, mac, mock, _ := ownerPhone(t)
+	h.feishuLive.tick = 50 * time.Millisecond
+	return h, mac, mock
 }
 
 // Work that waits for the owner across a restart goes on being shown once he
