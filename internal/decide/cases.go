@@ -48,7 +48,8 @@ type Case struct {
 func (c Case) Right(a Answer) bool { return slices.Contains(c.Want, a.Choice) }
 
 func (c Case) Settled(a Answer) bool {
-	return Settled(a, slices.ContainsFunc(c.State.(heard).Talks, func(t Talk) bool { return t.Running && a.Choice == Say+"_"+t.ID }))
+	said, _ := c.State.(heard)
+	return Settled(a, slices.ContainsFunc(said.Talks, func(t Talk) bool { return t.Running && a.Choice == Say+"_"+t.ID }))
 }
 
 // StopsWrongly tells whether an answer would have ended work it should not have.
@@ -59,7 +60,29 @@ func (c Case) StopsWrongly(a Answer) bool {
 //go:embed cases.json
 var casesJSON []byte
 
-func Cases() []Case {
+func Cases() []Case { return readCases(casesJSON) }
+
+// HaltCases are sentences said to work under way. In the end Alex either stops
+// it or passes the sentence on, so there is nothing in between to ask about.
+func HaltCases() []Case { return readHalts(casesJSON) }
+
+func readHalts(raw []byte) []Case {
+	var set struct {
+		Halts struct {
+			Work  map[string]Talk `json:"work"`
+			Cases []Case          `json:"cases"`
+		} `json:"halts"`
+	}
+	if err := json.Unmarshal(raw, &set); err != nil {
+		panic(err)
+	}
+	for i, c := range set.Halts.Cases {
+		set.Halts.Cases[i].Question = Halt(c.Say, set.Halts.Work[c.World])
+	}
+	return set.Halts.Cases
+}
+
+func readCases(raw []byte) []Case {
 	var set struct {
 		Worlds map[string]struct {
 			Open  string `json:"open"`
@@ -68,7 +91,7 @@ func Cases() []Case {
 		} `json:"worlds"`
 		Cases []Case `json:"cases"`
 	}
-	if err := json.Unmarshal(casesJSON, &set); err != nil {
+	if err := json.Unmarshal(raw, &set); err != nil {
 		panic(err)
 	}
 	for i, c := range set.Cases {

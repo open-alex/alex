@@ -333,6 +333,7 @@ func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domai
 		CWD:            claimed.CWD,
 		Prompt:         claimed.Instruction,
 		modelPrompt:    prompt,
+		title:          m.Title, // "do it as described above" says nothing in a list
 	}
 
 	if claimed.ThreadID != "" {

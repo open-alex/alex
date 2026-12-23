@@ -186,10 +186,15 @@ func runScenarioS(t *testing.T, id string) {
 		}
 		sb.WaitThreadStatus(rEnv.ThreadID, "completed")
 		msgs, _ := sb.Store.ListMessages(sb.Ctx, rEnv.ThreadID, 10)
+		told := false
 		for _, m := range msgs {
 			if strings.Contains(m.Content, "MUST_NOT_LEAK_TO_CLI") {
 				t.Fatalf("ALEX_HUB_TOKEN leaked into child CLI environment!")
 			}
+			told = told || strings.Contains(m.Content, "ALEX_HUB=http://127.0.0.1:")
+		}
+		if !told {
+			t.Fatalf("an alex command run there would reach another Hub: %+v", msgs)
 		}
 
 		rMCP, err := sb.Hub.Send(sb.Ctx, hub.SendRequest{

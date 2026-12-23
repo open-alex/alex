@@ -1317,7 +1317,7 @@ func (h *Hub) startFromFeishu(ctx context.Context, cfg domain.FeishuConfig, ev F
 	if bot != nil {
 		chatKey = domain.ExternalTrustDomain(bot.key(ev.ChatID))
 	}
-	return h.IntakeSend(ctx, SendRequest{PersonaName: persona, AssetIDs: assets,
+	return h.IntakeSend(ctx, SendRequest{PersonaName: persona, AssetIDs: assets, wordless: ev.wordless(),
 		ownerBinding:   binding,
 		feishuRoute:    &reply.route,
 		quoted:         quoted,

@@ -77,6 +77,13 @@ func reachable(ctx context.Context, h *Hub, req *SendRequest) ([]place, error) {
 	var threads, here []domain.Thread // here is what was said in this Feishu chat before
 	if route == nil {
 		threads, err = h.store.ListThreads(ctx, 20)
+		for _, d := range live { // however long ago it was begun
+			if err == nil && !slices.ContainsFunc(threads, func(th domain.Thread) bool { return th.ID == d.Item.ThreadID }) {
+				var th domain.Thread
+				th, err = h.store.GetThread(ctx, d.Item.ThreadID)
+				threads = append(threads, th)
+			}
+		}
 	} else {
 		if req.ExternalChatID == "" {
 			req.ExternalChatID = "main"
@@ -182,6 +189,23 @@ func andElsewhere(ctx context.Context, h *Hub, req SendRequest, here []domain.Th
 	return slices.CompactFunc(threads, func(a, b domain.Thread) bool { return a.ID == b.ID }), nil
 }
 
+// nearest picks what the classifier gets to see. What runs is always there: it
+// cannot be stopped otherwise, and "nothing else runs" would not be true.
+func nearest(places []place, most int) []place {
+	for _, p := range places {
+		if p.running && most > 3 {
+			most--
+		}
+	}
+	return slices.DeleteFunc(places, func(p place) bool {
+		if p.running {
+			return false
+		}
+		most--
+		return most < 0
+	})
+}
+
 // pointed is where the owner put a sentence without leaving anything to guess.
 func pointed(req SendRequest, places []place) (choice, why string) {
 	at := func(id domain.ThreadID) bool {
@@ -241,15 +265,18 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 		q.text = quoteForModel(ctx, h, q.Message)
 		req.modelPrompt, log.Quoted = cmp.Or(req.modelPrompt, req.Prompt)+q.text, q.Message
 	}
-	if choice != "" {
-		_, id := decide.Target(choice)
-		hearPlace(ctx, h, &req, domain.ThreadID(id))
+	if verb, id := decide.Target(choice); choice != "" {
+		tid := domain.ThreadID(id)
+		if verb == decide.Say && slices.ContainsFunc(places, func(p place) bool { return p.ID == tid && p.running }) && saysStop(ctx, h, req, tid) {
+			choice, why = decide.Stop+"_"+id, say.T("按意思判断")
+		} else {
+			hearPlace(ctx, h, &req, tid)
+		}
 	} else {
 		c := readClassifier(ctx, h)
 		// What others can read is no place for a guess, and what they wrote
 		// there is not for the classifier to go by.
-		near := slices.DeleteFunc(slices.Clone(places), func(p place) bool { return p.shared || p.aside && !p.running })
-		near = near[:min(len(near), 8)]
+		near := nearest(slices.DeleteFunc(slices.Clone(places), func(p place) bool { return p.shared || p.aside && !p.running }), 8)
 		if ask := whichQuoted(req, places); ask != nil && mine {
 			log.By, log.Choice, log.Sure = byRule, "quote", 0
 			return askWhere(ctx, h, req, log, places, *ask)
@@ -257,20 +284,21 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 		if c.On && mine {
 			said, just := talks(ctx, h, near)
 			where := placesToName(ctx, h, req, "")
-			v, err := choose(ctx, h, c, func(stops bool) decide.Question {
-				list := slices.Clone(said)
-				for i := range list {
-					list[i].Running = list[i].Running && stops
-				}
-				q := decide.Route(list, just, req.Prompt)
-				q.Also = where.asked
-				q.Options = slices.DeleteFunc(q.Options, func(o decide.Option) bool {
-					verb, talk := decide.Target(o.ID)
-					k := slices.IndexFunc(said, func(t decide.Talk) bool { return t.ID == talk })
-					return verb == decide.Say && k >= 0 && near[k].aside
-				})
-				return q
+			words := bothEnds(req.Prompt, 200)
+			if req.wordless {
+				words = ""
+			}
+			if n := len(req.AssetIDs); n > 0 {
+				words = strings.TrimSpace(fmt.Sprintf("%s (with %d attached files)", words, n))
+			}
+			q := decide.Route(said, just, words)
+			q.Also = append(q.Also, where.asked...)
+			q.Options = slices.DeleteFunc(q.Options, func(o decide.Option) bool {
+				verb, talk := decide.Target(o.ID)
+				k := slices.IndexFunc(said, func(t decide.Talk) bool { return t.ID == talk })
+				return verb == decide.Say && k >= 0 && near[k].aside
 			})
+			v, err := choose(ctx, h, c, q)
 			if ctx.Err() != nil {
 				return SendResult{}, ctx.Err()
 			}
@@ -286,8 +314,18 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 					return choice
 				}
 				log.By, log.Choice, log.Sure = v.by.label(), real(v.Choice), v.Sure
-				_, talk := decide.Target(v.Choice)
-				if k := at(talk); !decide.Settled(v.Answer, k >= 0 && near[k].running) {
+				verb, talk := decide.Target(v.Choice)
+				k := at(talk)
+				ends := verb == decide.Stop || verb == decide.StopAll || verb == decide.Unclear
+				settled := decide.Settled(v.Answer, k >= 0 && near[k].running) && (!ends || v.by.mayStop())
+				if !settled && !ends && len(req.AssetIDs) > 0 {
+					// Someone who sends a picture wants it looked at. Where that was done
+					// is shown and can be changed.
+					if settled = true; verb != decide.Say || k < 0 || near[k].running {
+						log.Choice = decide.New
+					}
+				}
+				if !settled {
 					return askWhere(ctx, h, req, log, places, asking(v.Answer, real, places, near, at(just.In)))
 				}
 				choice, why = log.Choice, say.T("按意思判断")
@@ -467,67 +505,85 @@ func asking(a decide.Answer, real func(string) string, places, near []place, las
 	if len(odds) == 0 {
 		odds = map[string]float64{a.Choice: 1}
 	}
+	// The likeliest first, and among about equals the latest.
+	rough := func(p float64) int { return int(p*10 + 0.5) }
 	var likely []string
 	for choice, p := range odds {
 		if p >= 0.05 {
 			likely = append(likely, choice)
 		}
 	}
-	slices.SortFunc(likely, func(x, y string) int { return cmp.Or(cmp.Compare(odds[y], odds[x]), cmp.Compare(x, y)) })
+	slices.SortFunc(likely, func(x, y string) int {
+		return cmp.Or(cmp.Compare(rough(odds[y]), rough(odds[x])), cmp.Compare(x, y))
+	})
 	q := RouteQuestion{Text: say.T("没听准这句是说哪件事，点一下：")}
 	add := func(choice string) {
 		verb, id := decide.Target(choice)
 		label := map[string]string{
 			decide.Say: say.T("接着说「%s」", title[id]), decide.Stop: say.T("停掉「%s」", title[id]), decide.StopAll: say.T("%d 件全部停下", all),
-			decide.Overall: say.T("看全部进度"), decide.New: say.T("当成一件新的事"),
+			decide.Overall: say.T("看全部进度"), decide.Chat: say.T("只是随口一问"), decide.New: say.T("当成一件新的事"),
 		}[verb]
 		if label != "" && (verb != decide.Say || !aside[id]) && len(q.Options) < 6 && !slices.ContainsFunc(q.Options, func(o RouteOption) bool { return o.Choice == choice }) {
 			q.Options = append(q.Options, RouteOption{choice, label})
 		}
 	}
 	verb, id := decide.Target(real(a.Choice))
-	most := 5
-	if verb == decide.Stop || verb == decide.StopAll || verb == decide.Unclear {
-		last = -1
-		q.Text = say.T("你是要停下在跑的事吗？现在都没有停，点一下：")
-		if verb != decide.Unclear {
-			add(real(a.Choice))
+	// What it is most often about is there to tap, however unlikely it looked:
+	// what the owner was just in, and what runs.
+	var sure []string
+	if last >= 0 {
+		sure = append(sure, decide.Say+"_"+string(near[last].ID))
+	}
+	for _, r := range running[:min(len(running), 2)] {
+		if r := decide.Say + "_" + r; !slices.Contains(sure, r) {
+			sure = append(sure, r)
 		}
-		for _, r := range running {
+	}
+	if verb == decide.Stop || verb == decide.StopAll || verb == decide.Unclear {
+		q.Text = say.T("你是要停下在跑的事吗？现在都没有停，点一下：")
+		if verb == decide.Stop {
+			running = slices.Insert(slices.DeleteFunc(running, func(r string) bool { return r == id }), 0, id)
+		}
+		for _, r := range running[:min(len(running), 3)] {
 			add(decide.Stop + "_" + r)
 		}
 		if all > 1 {
 			add(decide.StopAll)
 		}
-		if verb == decide.Stop {
+		if all > 3 {
+			q.Text = say.T("你是要停下在跑的事吗？现在都没有停。有 %d 件在跑，这里只列了 3 件，别的要点开它再停：", all)
+		}
+		if verb == decide.Stop && len(running) < 3 {
 			add(decide.Say + "_" + id)
+		}
+		if sure = nil; last >= 0 && !near[last].running { // it may be that which is to be dropped
+			add(decide.Say + "_" + string(near[last].ID))
 		}
 	}
 	if verb == decide.Which {
 		q.Text = say.T("你说的是哪件事？点一下，我去那条对话里答：")
-		// The likeliest first, and among equals the latest.
 		order := make([]int, len(near))
 		for i := range order {
 			order[i] = i
 		}
-		odd := func(i int) float64 { return odds[fmt.Sprintf("%s_T%d", decide.Say, i+1)] }
+		odd := func(i int) int { return rough(odds[fmt.Sprintf("%s_T%d", decide.Say, i+1)]) }
 		slices.SortStableFunc(order, func(i, j int) int { return cmp.Compare(odd(j), odd(i)) })
-		for _, i := range order {
-			if len(q.Options) < 4 {
-				add(decide.Say + "_" + string(near[i].ID))
-			}
+		likely = nil
+		for _, i := range order[:min(len(order), 4)] {
+			likely = append(likely, fmt.Sprintf("%s_T%d", decide.Say, i+1))
 		}
 	}
-	if last >= 0 {
-		most = 4
-	}
-	for _, choice := range likely {
-		if len(q.Options) < most {
-			add(real(choice))
+	keep := sure
+	for i, choice := range likely {
+		likely[i] = real(choice)
+		if len(q.Options)+len(keep) < 4 && !slices.Contains(keep, likely[i]) {
+			keep = append(keep, likely[i])
 		}
 	}
-	if last >= 0 {
-		add(decide.Say + "_" + string(near[last].ID))
+	for _, choice := range slices.Concat(likely, keep) {
+		if slices.Contains(keep, choice) {
+			add(choice)
+		}
 	}
 	add(decide.New)
 	return q

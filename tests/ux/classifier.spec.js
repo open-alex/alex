@@ -39,7 +39,7 @@ for (const width of [390, 1440]) {
     await expect(sheet.getByText("只在 Alex 所在的这台机器上判断，原话不出去。")).toBeVisible();
     await sheet.getByLabel("候选 #1 模型名").fill("my-local-model");
     await sheet.getByLabel("候选 #1 Key").fill("k-only-once");
-    await expect(sheet.getByText("还没试过，先不让它停任务")).toBeVisible();
+    await expect(sheet.getByText("还没试过，停任务前先问你")).toBeVisible();
     await sheet.getByRole("button", { name: "存下并试一下" }).click();
     await expect(sheet.getByText(/20 句对 \d+ 句 · 误停 0/)).toBeVisible();
     expect(service.asked).toHaveLength(20);
@@ -142,6 +142,25 @@ for (const entry of ["local", "domain"]) {
       await expect(page.locator("main").getByText("停一下", { exact: true })).toBeVisible();
     });
 
+    test("开着在跑的对话说“停一下”就停下，说别的照常排着", async ({ page, request }) => {
+      service = await decider({ "停一下": ["stop"] });
+      await useDecider(request, service);
+      await say(page, "整理值班手册 [FAKE:SLOW]");
+      await expect(button(page, "中断执行")).toBeVisible();
+      const type = async (words) => {
+        await box(page).fill(words);
+        await page.keyboard.press("Enter");
+      };
+      await type("再加一节交接");
+      await expect(page.locator("main").getByText("再加一节交接", { exact: true })).toBeVisible();
+      await expect(button(page, "中断执行")).toBeVisible();
+      await type("停一下");
+      await expect(button(page, "中断执行")).toHaveCount(0);
+      await expect(page.locator("main").getByText("停一下", { exact: true })).toBeVisible();
+      await capture(page, "stopped-by-word");
+      expect(service.halts.map((one) => one.said)).toEqual(["再加一节交接", "停一下"]);
+    });
+
     test("首页接着说的一句，沿用那条对话自己的只读权限，不另起一轮", async ({ page, request }) => {
       service = await decider({ "再加一节交接": ["say", "整理值班手册"] });
       await useDecider(request, service);
@@ -185,12 +204,12 @@ for (const entry of ["local", "domain"]) {
   });
 }
 
-test("什么都听不懂的模型，页面写明不让它停任务", async ({ page, request }) => {
+test("什么都听不懂的模型，页面写明停任务前先问", async ({ page, request }) => {
   service = await decider({}, () => "say_new");
   await useDecider(request, service);
   await page.goto("/models");
   await page.locator('[data-tier-row="classifier"]').click();
-  await expect(page.getByRole("complementary", { name: "分类器" }).getByText(/20 句对 \d 句 · 误停 0 .*，不让它停任务/)).toBeVisible();
+  await expect(page.getByRole("complementary", { name: "分类器" }).getByText(/20 句对 \d 句 · 误停 0 .*，停任务前先问你/)).toBeVisible();
   await capture(page, "no-stops");
 });
 

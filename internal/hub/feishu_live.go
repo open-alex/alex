@@ -1004,8 +1004,30 @@ func (m *feishuLiveManager) OnApprovalResolved(ctx context.Context, apr domain.A
 			ref.showNext(bgCtx)
 		}
 		if react {
-			m.reactions.SetState(bgCtx, ref.client, ref.originMessageID, FeishuReactionProcessing)
+			m.reactions.setWhile(bgCtx, ref.client, ref.originMessageID, FeishuReactionProcessing, func() bool { return m.goesOn(bgCtx, ref.originMessageID) })
 		}
+	})
+}
+
+// goesOn tells whether the turn that a message began is still at work, with
+// nothing left in it for the owner to answer.
+func (m *feishuLiveManager) goesOn(ctx context.Context, message string) bool {
+	var session domain.SessionID
+	m.mu.Lock()
+	for _, t := range m.turns {
+		t.mu.Lock()
+		if t.target.OriginMessageID == message && !t.finished {
+			session = t.sessionID
+		}
+		t.mu.Unlock()
+	}
+	m.mu.Unlock()
+	if session == "" {
+		return false
+	}
+	asked, err := m.hub.store.SessionApprovals(ctx, session)
+	return err == nil && !slices.ContainsFunc(asked, func(a domain.Approval) bool {
+		return a.Status == domain.ApprovalPending && !isToolAsk(a.ID)
 	})
 }
 

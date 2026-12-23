@@ -33,8 +33,9 @@ const (
 // Just is what the owner said last, within the hour. "No, I meant the other
 // one" can only be understood by who knows it.
 type Just struct {
-	In   string `json:"in"`   // the conversation, or Overall after a look at the progress
-	User string `json:"user"` // what the owner asked then; for a conversation its LastUser counts
+	In        string `json:"in"`        // the conversation, or Overall after a look at the progress
+	User      string `json:"user"`      // if empty, as in the conversation
+	Assistant string `json:"assistant"` // likewise. It may be longer there: "the second one" is about its middle, "yes" about its end
 }
 
 // Route asks what to do with a sentence that does not say itself which
@@ -70,7 +71,7 @@ func route(talks []Talk, just Just, open, message string) Question {
 		about := fmt.Sprintf("question, answer, correction or added requirement for %s: %s", t.ID, t.Title)
 		switch {
 		case t.ID == just.In:
-			said.Before = before{t.LastUser, t.LastAssistant, t.ID}
+			said.Before = before{cmp.Or(just.User, t.LastUser), cmp.Or(just.Assistant, t.LastAssistant), t.ID}
 			turn := "a correction or a change of mind"
 			if t.Running {
 				turn = "or a correction" // to drop what runs is to stop it
@@ -91,15 +92,24 @@ func route(talks []Talk, just Just, open, message string) Question {
 	if len(talks) > 1 {
 		says = append(says, Option{Which, "user asks about one piece of work (is it finished, why was it done so, where is it stuck, what comes next) or wants it taken further but does not say which one, and several listed conversations could be meant"})
 	}
+	var also []Question
+	if len(stops) > 0 {
+		also = append(also, isOrder(talks, just, said))
+	}
+	small := "small talk, a question about the assistant itself, or a quick general question that has nothing to do with the user's work or with just_before"
+	if just.In == Overall {
+		small += "; or merely that the user has seen the overall progress"
+	}
 	options := slices.Concat(stops, says, []Option{
-		{Overall, "user asks what the assistant itself is working on, how all of its work is going or what it got done lately, and names no repository, project, person or topic. Not when the user wants work to go on"},
-		{Chat, "small talk, a question about the assistant itself, or a quick general question that has nothing to do with the user's work"},
+		{Overall, "user asks what the assistant itself is working on, what waits for the user, how all of its work is going or what it got done lately, and names no repository, project, person or topic. Not when the user wants work to go on"},
+		{Chat, small},
 		{New, "a separate request unrelated to the listed conversations, including asking what is going on in some repository, project or service, asking to stop some other service, program or schedule, or asking the assistant to take over and push forward everything unfinished"},
 	})
 	return Question{
 		Ask:     "What should be done with new_message?",
 		Options: options,
 		State:   said,
+		Also:    also,
 	}
 }
 
@@ -107,14 +117,46 @@ func route(talks []Talk, just Just, open, message string) Question {
 // means something else has somewhere to go.
 const none = "none"
 
+// order is asked beside the choice while something runs: whether the sentence
+// is an order to stop, whatever that is about. An earlier conversation that
+// itself began with "stop" would otherwise draw the next "stop" to itself.
+const (
+	order    = "order"
+	orderAsk = "Is new_message an order to stop the work under way?"
+)
+
+var orderOptions = []Option{
+	{Stop, "the user wants the assistant to stop, pause or drop the work it is doing now, and nothing else"},
+	{none, "anything else: a question, also about whether or why it stopped; an addition, a correction or a limit to the work; an order to stop some other service, program or schedule; stopping only a part of the work; or something else to do instead"},
+}
+
+// isOrder also shows what was said last. "Drop it" right after something else
+// was finished or failed is about that, and leaves alone what runs.
+func isOrder(talks []Talk, just Just, said heard) Question {
+	work := slices.DeleteFunc(slices.Clone(talks), func(t Talk) bool { return !t.Running })
+	q := Question{Name: order, Ask: orderAsk, Options: orderOptions, State: struct {
+		Work    []Talk `json:"work_under_way"`
+		Before  any    `json:"just_before"`
+		Message string `json:"new_message"`
+	}{work, said.Before, said.Message}}
+	if k := slices.IndexFunc(talks, func(t Talk) bool { return t.ID == just.In && !t.Running }); k >= 0 {
+		q.Options = slices.Clone(q.Options)
+		q.Options[1].Means = "the user turns down, drops or cancels what just_before is about, which is not under way any more: " + talks[k].Title + "; or " + q.Options[1].Means
+	}
+	return q
+}
+
 // Ask puts a question to a model. It may ask twice: that something is to stop
 // can be certain while what is not, because the odds were split between two
 // conversations of the same name, or between the running work and some other
 // program. Then only the running work is shown and on offer. What is still
-// unsure after that is asked of the owner, as before.
+// unsure after that is asked of the owner, as before, and so is what two certain
+// answers disagree on.
 func Ask(ctx context.Context, q Question, put func(context.Context, Question) (Answer, error)) (Answer, error) {
 	a, err := put(ctx, q)
-	if err != nil || Settled(a, false) {
+	verb, _ := Target(a.Choice)
+	stopping := verb == Stop || verb == StopAll || verb == Unclear
+	if err != nil || stopping && Settled(a, false) {
 		return a, err
 	}
 	said, ok := q.State.(heard)
@@ -127,7 +169,8 @@ func Ask(ctx context.Context, q Question, put func(context.Context, Question) (A
 			sum += a.oddsOf(o.ID)
 		}
 	}
-	if verb, _ := Target(a.Choice); !ok || sum < SureToStop || verb != Stop && verb != StopAll && verb != Unclear {
+	told := a.Also[order].Choice == Stop && a.Also[order].Sure >= SureToStop
+	if !ok || len(again.Options) == 0 || !told && (sum < SureToStop || !stopping) {
 		return a, nil
 	}
 	said.Talks = slices.DeleteFunc(slices.Clone(said.Talks), func(t Talk) bool { return !t.Running })
@@ -135,8 +178,13 @@ func Ask(ctx context.Context, q Question, put func(context.Context, Question) (A
 	again.Options = append(again.Options, Option{none, "what the user wants stopped is none of the running tasks, or the user wants nothing stopped"})
 	b, err := put(ctx, again)
 	a.Input, a.Cached, a.Output = a.Input+b.Input, a.Cached+b.Cached, a.Output+b.Output
-	if err == nil && b.Choice != none && Settled(b, false) {
+	switch {
+	case !stopping && a.Sure >= SureToStop && err == nil && b.Choice != none:
+		a.Choice = Unclear
+	case err == nil && b.Choice != none && Settled(b, false):
 		a.Choice, a.Sure, a.Odds = b.Choice, b.Sure, b.Odds
+	case !stopping && (err != nil || b.Choice != none):
+		a.Choice = Unclear // no answer to an order to stop may come from an executor
 	}
 	return a, nil
 }
@@ -146,6 +194,15 @@ func (a Answer) oddsOf(choice string) float64 {
 		return a.Sure
 	}
 	return a.Odds[choice]
+}
+
+// Halt asks only whether a sentence is an order to stop. That is all there is
+// to ask in a conversation that is at work: where it goes is certain there.
+func Halt(message string, work ...Talk) Question {
+	return Question{Ask: orderAsk, Options: orderOptions, State: struct {
+		Work    []Talk `json:"work_under_way"`
+		Message string `json:"new_message"`
+	}{work, message}}
 }
 
 // Target splits a routing choice into what to do and with which conversation.
