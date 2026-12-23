@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
@@ -268,7 +269,7 @@ func (h *Hub) DetachSession(ctx context.Context, sessionID domain.SessionID, rea
 	h.bus.Publish("session.detached", map[string]any{
 		"session_id": sess.ID,
 		"thread_id":  th.ID,
-		"reason":     reason,
+		"reason":     strings.TrimSpace(reason),
 	})
 	return sess, nil
 }

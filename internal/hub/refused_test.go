@@ -57,7 +57,7 @@ func register(t *testing.T, c *websocket.Conn, params string) protocol.WireMessa
 
 func deviceText(t *testing.T, h *Hub, id domain.NodeID) (status, refused, ver string) {
 	t.Helper()
-	n := onPage(t, h, id)
+	n := deviceOnPage(t, h, id)
 	if n.Refused == nil {
 		return n.Status, "", n.Version
 	}
@@ -72,7 +72,7 @@ type shownDevice struct {
 	}
 }
 
-func onPage(t *testing.T, h *Hub, id domain.NodeID) shownDevice {
+func deviceOnPage(t *testing.T, h *Hub, id domain.NodeID) shownDevice {
 	t.Helper()
 	w := webCall(t, h, http.MethodGet, "/api/v1/nodes/"+string(id), nil, nil)
 	var body struct {
@@ -193,7 +193,7 @@ func TestDevicePageSaysThatAStrangerCame(t *testing.T) {
 	}
 
 	first, last := try()
-	n := onPage(t, h, id)
+	n := deviceOnPage(t, h, id)
 	if n.Status != "offline" || n.Refused == nil || !n.Refused.Stranger || n.Refused.Why != said(first) && n.Refused.Why != said(last) {
 		t.Fatalf("device is shown as %+v %+v", n, n.Refused)
 	}
@@ -209,7 +209,7 @@ func TestDevicePageSaysThatAStrangerCame(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("the pages are not told that it is over")
 	}
-	if n := onPage(t, h, id); n.Refused != nil {
+	if n := deviceOnPage(t, h, id); n.Refused != nil {
 		t.Fatalf("still shown: %+v", n.Refused)
 	}
 	if lost.Load() {
@@ -219,7 +219,7 @@ func TestDevicePageSaysThatAStrangerCame(t *testing.T) {
 	// Why the device itself cannot come in matters more.
 	signIn(t, url, string(id), token, `{"node_name":"Studio"}`)
 	try()
-	if n := onPage(t, h, id); n.Refused == nil || n.Refused.Stranger || !strings.Contains(n.Refused.Why, "版本太旧") {
+	if n := deviceOnPage(t, h, id); n.Refused == nil || n.Refused.Stranger || !strings.Contains(n.Refused.Why, "版本太旧") {
 		t.Fatalf("a stranger hides why the device cannot connect: %+v", n.Refused)
 	}
 
