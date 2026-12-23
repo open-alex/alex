@@ -150,7 +150,7 @@ func TestCasesAreSound(t *testing.T) {
 			}
 		}
 	}
-	if len(Cases()) < 165 || try != 20 || stops < 5 || stops > 10 {
+	if len(Cases()) < 181 || try != 20 || stops < 5 || stops > 10 {
 		t.Fatalf("%d cases, %d to try, %d of them stop", len(Cases()), try, stops)
 	}
 }
@@ -194,7 +194,8 @@ func TestAskAgainWhichToStop(t *testing.T) {
 		"第二次没答上":     {two, split, Answer{}, true, 2, "stop_T1", 0.8},
 		"第一次就准":      {two, Answer{Choice: "stop_T3", Sure: 0.97}, Answer{}, false, 1, "stop_T3", 0.97},
 		"也可能不是要停":    {two, Answer{Choice: "stop_T1", Sure: 0.8, Odds: map[string]float64{"stop_T1": 0.8, Unclear: 0.1, "say_T1": 0.1}}, Answer{}, false, 1, "stop_T1", 0.8},
-		"只有一件在跑":     {one, Answer{Choice: "stop_T1", Sure: 0.8, Odds: map[string]float64{"stop_T1": 0.96}}, Answer{}, false, 1, "stop_T1", 0.8},
+		"只有一件在跑":     {one, Answer{Choice: "stop_T1", Sure: 0.9, Odds: map[string]float64{"stop_T1": 0.9, New: 0.09}}, Answer{Choice: "stop_T1", Sure: 0.98}, false, 2, "stop_T1", 0.98},
+		"更像是一件新的事":   {one, Answer{Choice: New, Sure: 0.6, Odds: map[string]float64{"stop_T1": 0.4, New: 0.6}}, Answer{}, false, 1, New, 0.6},
 		"只给一个把握的，没准": {two, Answer{Choice: Unclear, Sure: 0.99}, Answer{Choice: "stop_T1", Sure: 0.98}, false, 2, "stop_T1", 0.98},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -218,7 +219,8 @@ func TestAskAgainWhichToStop(t *testing.T) {
 				ids = append(ids, o.ID)
 			}
 			shown := asked[1].State.(heard).Talks
-			if got := strings.Join(ids, " "); got != "stop_T1 stop_T3 stop_all unclear none" || asked[1].Also != nil || len(shown) != 2 || !shown[0].Running || !shown[1].Running {
+			want := map[int]string{1: "stop_T1 none", 2: "stop_T1 stop_T3 stop_all unclear none"}[len(shown)]
+			if got := strings.Join(ids, " "); got != want || asked[1].Also != nil || slices.ContainsFunc(shown, func(t Talk) bool { return !t.Running }) {
 				t.Fatal(got, shown)
 			}
 		})
