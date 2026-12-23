@@ -148,6 +148,34 @@ func TestTheSentenceGoesOnWithItsPictureAndSteps(t *testing.T) {
 	}
 }
 
+// While another executor takes over, the conversation is at work. It used to say
+// for a moment that it was out of quota, and whoever read it then told the owner.
+func TestATakeoverNeverLooksLikeAnEnd(t *testing.T) {
+	for _, moves := range []bool{true, false} {
+		t.Run(fmt.Sprint(moves), func(t *testing.T) {
+			then := []map[string]any{{"harness": "cc"}}
+			if !moves {
+				then = nil
+			}
+			r := newRelay(t, then...)
+			r.begin(nil)
+			if _, err := r.h.store.Writer().ExecContext(t.Context(), `CREATE TABLE seen(status TEXT);
+CREATE TRIGGER watch AFTER UPDATE OF status ON threads WHEN new.id='`+string(r.res.ThreadID)+`' BEGIN INSERT INTO seen VALUES(new.status); END`); err != nil {
+				t.Fatal(err)
+			}
+			r.limit()
+			waitForCondition(t, 3*time.Second, func() bool { return r.h.AtRest(t.Context(), r.res.ThreadID) != moves && !isEnding(r.h, r.res.ThreadID) }, "the limit to be dealt with")
+			var seen string
+			if err := r.h.store.Reader().QueryRowContext(t.Context(), `SELECT group_concat(status) FROM seen`).Scan(&seen); err != nil {
+				t.Fatal(err)
+			}
+			if want := map[bool]string{true: "queued,running", false: "paused_quota"}[moves]; seen != want {
+				t.Fatalf("it was %s, want %s", seen, want)
+			}
+		})
+	}
+}
+
 // Nobody knows how far the deployment got, so nobody starts it again. A command
 // in the background may have been cut off before the limit was reported.
 func TestNobodyTakesOverHalfAStep(t *testing.T) {

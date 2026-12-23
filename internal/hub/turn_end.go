@@ -106,13 +106,17 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 		cutOff = unclear
 	}
 	_, _ = h.store.FinalizeRunningToolRuns(ctx, sess.ID, cutOff, h.now())
-	_ = h.store.UpdateThreadState(ctx, sess.ID, domain.SlotReleased, thStatus)
 	h.releaseWorkdir(sess.ID)
 	h.mu.Lock()
 	savedPrompt := h.turnPrompt[sess.ID]
 	delete(h.turnPrompt, sess.ID)
 	depth := h.handoffDepth[sess.ID]
 	h.mu.Unlock()
+	// If somebody else may go on with it, the conversation has not come to an end yet.
+	open := st == domain.SessionPausedQuota && depth == 0 && sess.Tier != "" && meta.ID == ""
+	if !open {
+		_ = h.store.UpdateThreadState(ctx, sess.ID, domain.SlotReleased, thStatus)
+	}
 	if st == domain.SessionCompleted && savedPrompt.extensionOwner && savedPrompt.recognition != nil {
 		go h.finishRecognition(context.WithoutCancel(ctx), th, *savedPrompt.recognition, savedPrompt.proposalKey)
 	}
@@ -125,8 +129,10 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 	// G27: automatic cross-candidate handoff when a tiered session hits rate limit / quota exhaustion.
 	var takenOver bool
 	var alone string
-	if st == domain.SessionPausedQuota && depth == 0 && sess.Tier != "" && meta.ID == "" {
-		takenOver, alone = h.attemptQuotaHandoff(ctx, th, sess, savedPrompt)
+	if open {
+		if takenOver, alone = h.attemptQuotaHandoff(ctx, th, sess, savedPrompt); !takenOver {
+			_ = h.store.UpdateThreadState(ctx, sess.ID, domain.SlotReleased, thStatus)
+		}
 	}
 	if st == domain.SessionPausedQuota && !takenOver {
 		if stopNotice, err = stoppedAtLimit(ctx, h, th, sess, ev); err != nil {
