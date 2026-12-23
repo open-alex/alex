@@ -51,11 +51,11 @@ async function exam(cli, options, done) {
         try {
           const got = await run(t, seen, out);
           if (sample) {
-            const [id] = Object.keys(items);
+            const [id] = Object.keys(items), detail = got.detail.replace(/\s+/g, " "); // 一项占一行
             writeFileSync(join(options.dir, `${cli}-${id}.ndjson`), scrub(got.lines, t.home));
             out[id] = options.standin
-              ? { state: "没拿到", detail: (got.ok ? "替身走通了：" : "替身也没走通：") + got.detail }
-              : { state: got.ok ? "拿到" : "没拿到", detail: got.detail };
+              ? { state: "没拿到", detail: (got.ok ? "替身走通了：" : "替身也没走通：") + detail }
+              : { state: got.ok ? "拿到" : "没拿到", detail };
           }
         } catch (e) { [state, why] = [sample ? "没拿到" : "没跑", "中途断了：" + e.message]; }
         const cut = cap < 0 ? "手动停了" : t.over() && !had && "到轮数上限，中途停了";
