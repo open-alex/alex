@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
@@ -53,7 +54,7 @@ func (c *ClaudeAdapter) Ask(sid domain.SessionID, cwd string, request json.RawMe
 		c.asked[id] = q
 	}
 	c.mu.Unlock()
-	refused := say.T("本人没有同意，这一步没有执行。不要换个写法再试，在回答里说明哪一步没有执行。")
+	refused := refusedByOwner()
 	switch {
 	case turn == nil:
 		return refuse(say.T("这一轮已经结束，这一步没有执行。"))
@@ -63,8 +64,10 @@ func (c *ClaudeAdapter) Ask(sid domain.SessionID, cwd string, request json.RawMe
 	}
 	defer func() {
 		c.mu.Lock()
-		delete(c.asked, id)
-		c.mu.Unlock()
+		defer c.mu.Unlock()
+		if delete(c.asked, id); !c.waits(sid) {
+			delete(c.along, sid)
+		}
 	}()
 	c.emit(protocol.AdapterEvent{SessionID: sid, Kind: "approval", ApprovalID: id, ApprovalKind: domain.ApprovalToolPerm, ApprovalBody: string(body)})
 	select {
@@ -77,7 +80,39 @@ func (c *ClaudeAdapter) Ask(sid domain.SessionID, cwd string, request json.RawMe
 		}
 	case <-turn.over:
 	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if words := c.along[sid]; len(words) > 0 {
+		delete(c.along, sid)
+		refused += "\n" + say.T("本人另外说：%s", strings.Join(words, "\n"))
+	}
 	return refuse(refused)
+}
+
+// refusedByOwner is what every executor hears when the owner turns a step down.
+func refusedByOwner() string {
+	return say.T("本人没有同意，这一步没有执行。不要换个写法再试，在回答里说明哪一步没有执行。")
+}
+
+// Steer keeps words for a Claude that waits for the owner. It hears them with his
+// refusal, which is all that comes after them. At any other time it reads nothing.
+func (c *ClaudeAdapter) Steer(_ context.Context, sid domain.SessionID, prompt string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.waits(sid) {
+		return fmt.Errorf("claude -p mid-turn steer queued for next turn (%s: %s)", sid, prompt)
+	}
+	c.along[sid] = append(c.along[sid], prompt)
+	return nil
+}
+
+func (c *ClaudeAdapter) waits(sid domain.SessionID) bool {
+	for _, q := range c.asked {
+		if q.session == sid {
+			return true
+		}
+	}
+	return false
 }
 
 func refuse(why string) json.RawMessage {

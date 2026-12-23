@@ -21,6 +21,7 @@ type ClaudeAdapter struct {
 	ShimBinPath string
 	*turns
 	asked map[domain.ApprovalID]*question // guarded by turns.mu
+	along map[domain.SessionID][]string   // what the owner said meanwhile, for his refusal; guarded by turns.mu
 }
 
 func NewClaudeAdapter(binPath, shimBinPath string) *ClaudeAdapter {
@@ -32,6 +33,7 @@ func NewClaudeAdapter(binPath, shimBinPath string) *ClaudeAdapter {
 		ShimBinPath: shimBinPath,
 		turns:       newTurns(),
 		asked:       make(map[domain.ApprovalID]*question),
+		along:       make(map[domain.SessionID][]string),
 	}
 }
 
@@ -383,10 +385,6 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 	}
 	c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "message", Text: lastText})
 	c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "completed"})
-}
-
-func (c *ClaudeAdapter) Steer(_ context.Context, sessionID domain.SessionID, prompt string) error {
-	return fmt.Errorf("claude -p mid-turn steer queued for next turn (%s: %s)", sessionID, prompt)
 }
 
 func (c *ClaudeAdapter) emitError(sid domain.SessionID, cls domain.ErrorClass, msg string) {

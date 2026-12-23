@@ -623,7 +623,16 @@ func (c *CodexAdapter) Interrupt(ctx context.Context, sessionID domain.SessionID
 	return nil
 }
 
-func (c *CodexAdapter) ResolveApproval(_ context.Context, sessionID domain.SessionID, approvalID domain.ApprovalID, approved bool) error {
+// To decline only ends the step, and Codex then tries another way. So it hears
+// first what a refusal means. It need not take that in to be refused.
+func (c *CodexAdapter) decline(ctx context.Context, cs *codexSession, sid domain.SessionID, answer map[string]any) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), refusalTime)
+	defer cancel()
+	_ = c.Steer(ctx, sid, refusedByOwner())
+	_ = cs.sendRPC(answer)
+}
+
+func (c *CodexAdapter) ResolveApproval(ctx context.Context, sessionID domain.SessionID, approvalID domain.ApprovalID, approved bool) error {
 	c.mu.Lock()
 	cs, ok := c.sessions[sessionID]
 	var rawID json.RawMessage
@@ -641,11 +650,16 @@ func (c *CodexAdapter) ResolveApproval(_ context.Context, sessionID domain.Sessi
 	if approved {
 		dec = "accept"
 	}
-	return cs.sendRPC(map[string]any{
+	answer := map[string]any{
 		"jsonrpc": "2.0",
 		"id":      idVal,
 		"result":  map[string]any{"decision": dec},
-	})
+	}
+	if !approved {
+		go c.decline(ctx, cs, sessionID, answer) // the device does nothing else until this returns
+		return nil
+	}
+	return cs.sendRPC(answer)
 }
 
 func codexItemEvent(sid domain.SessionID, item map[string]any, started bool) *protocol.AdapterEvent {

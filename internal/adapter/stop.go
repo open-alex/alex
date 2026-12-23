@@ -35,6 +35,8 @@ const (
 	leavingWait = time.Second
 	// How long an ended CLI's pipes may be held open by something that detached.
 	pipeWait = 2 * time.Second
+	// How long Codex may take to hear what a refusal means before it gets it.
+	refusalTime = 3 * time.Second
 )
 
 // processes ties every CLI an adapter starts to the life of that adapter.
