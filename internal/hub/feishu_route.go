@@ -85,12 +85,18 @@ func findQuote(ctx context.Context, h *Hub, ev FeishuInboundEvent, parent Feishu
 	return &quote{Thread: thread}
 }
 
-// answerTo finds what was answered to a message: the last words before the next
-// message or, if that one joined the same turn, the first ones after it.
+// answerTo finds what was answered to a message. If it began a turn, these are the
+// last words of its executors before their next turn, whatever others say meanwhile.
+// Else they are the last words before the next message or, if that one joined the
+// same turn, the first ones after it.
 func answerTo(ctx context.Context, h *Hub, m domain.Message) (id domain.MessageID, text string, err error) {
 	err = h.store.Reader().QueryRowContext(ctx, `WITH me AS (SELECT rowid AS n FROM messages WHERE id=?1),
- next AS (SELECT min(rowid) AS n FROM messages, me WHERE thread_id=?2 AND sender_type='user' AND sender_id<>'handoff' AND rowid>me.n)
+ by AS (SELECT session_id AS id FROM instructions WHERE json_extract(item,'$.input_message_id')=?1),
+ next AS (SELECT min(m.rowid) AS n FROM messages m, me WHERE m.thread_id=?2 AND m.rowid>me.n AND CASE WHEN EXISTS (SELECT 1 FROM by)
+  THEN m.id IN (SELECT json_extract(item,'$.input_message_id') FROM instructions WHERE session_id IN (SELECT id FROM by))
+  ELSE m.sender_type='user' AND m.sender_id<>'handoff' END)
  SELECT r.id, r.content FROM messages r, me, next WHERE r.thread_id=?2 AND r.sender_type='assistant' AND r.recalled=0 AND r.rowid>me.n
+  AND (NOT EXISTS (SELECT 1 FROM by) OR r.session_id IN (SELECT id FROM by) AND r.rowid<coalesce(next.n, r.rowid+1))
  ORDER BY r.rowid<coalesce(next.n, r.rowid+1) DESC, CASE WHEN r.rowid<coalesce(next.n, r.rowid+1) THEN -r.rowid ELSE r.rowid END LIMIT 1`, m.ID, m.ThreadID).Scan(&id, &text)
 	return id, wholeAnswer(ctx, h, m.ID, text), err
 }

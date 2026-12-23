@@ -548,6 +548,77 @@ func TestFeishuSaysWhyWhenTheOldCardIsLost(t *testing.T) {
 	}
 }
 
+// A message is answered by its own turn. What another one of the conversation
+// says in the meantime does not get under it.
+func TestFeishuShowsNoAnswerOfAnotherTurn(t *testing.T) {
+	const other = "另外那一轮的回答"
+	online := func(t *testing.T, h *Hub) {
+		h.StartOutboxWorker(t.Context())
+		t.Cleanup(h.StopOutboxWorker)
+	}
+	broken := map[string]any{"error_class": domain.ErrProtocol, "message": "boom"}
+	for _, shows := range []bool{true, false} {
+		process := map[bool]string{true: ", process shown"}[shows]
+		// The device was away, and the owner went on at another one. The answer of the
+		// first turn comes in while a later one is at work.
+		t.Run("a late one"+process, func(t *testing.T) {
+			h, mac, mock, _ := ownerPhone(t)
+			showProcess(t, h, shows)
+			res := tellFeishu(t, h, "om_a", "整理值班手册")
+			first := mac.dispatched(1)
+			mac.works(first, "cli-1")
+			laptop := newStopDevice(t, h, "laptop")
+			mac.drop()
+			tell(t, h, res.ThreadID, "接着整理", map[string]any{"node": "laptop"})
+			laptop.answers(laptop.dispatched(1), "整理好了")
+			if last := tellFeishu(t, h, "om_b", "附录也看一下"); last.ThreadID != res.ThreadID {
+				t.Fatalf("%+v", last)
+			}
+			last := laptop.dispatched(2)
+			waitForCondition(t, 3*time.Second, func() bool { return mock.mark("om_b") == "OnIt" && (!shows || keepsCard(t, h, "om_b")) }, "the work to show")
+			mac.connect()
+			mac.answers(first, other)
+			h = rebootHub(t, h, laptop, last.SessionID)
+			online(t, h)
+			if shows {
+				laptop.event(last.SessionID, protocol.EventAssistantDelta, ending(last, map[string]any{"text": "我先看附录"}))
+				waitForCondition(t, 5*time.Second, func() bool { return strings.Contains(mock.shows("card_ck_2"), "我先看附录") }, "the card to go on")
+				if got := mock.under("om_b"); strings.Contains(got, other) {
+					t.Errorf("while it is at work: %s", got)
+				}
+			}
+			laptop.event(last.SessionID, protocol.EventSessionError, ending(last, broken))
+			waitForCondition(t, 5*time.Second, func() bool { return mock.mark("om_b") == "ERROR" }, "the end")
+			if got := mock.under("om_b"); strings.Contains(got, other) || !strings.Contains(got, "没做完") {
+				t.Errorf("in the end: %s", got)
+			}
+		})
+		// It broke off without an answer, and the next turn of the same session was
+		// done before Feishu was there to hear of either.
+		t.Run("the next one"+process, func(t *testing.T) {
+			h, mac, mock, _ := ownerPhone(t)
+			showProcess(t, h, shows)
+			res := tellFeishu(t, h, "om_a", "整理值班手册")
+			first := mac.dispatched(1)
+			mac.works(first, "cli-1")
+			waitForCondition(t, 3*time.Second, func() bool { return mock.mark("om_a") == "OnIt" && (!shows || keepsCard(t, h, "om_a")) }, "the work to show")
+			h = rebootHub(t, h, mac, first.SessionID)
+			mac.event(first.SessionID, protocol.EventSessionError, ending(first, broken))
+			tell(t, h, res.ThreadID, "附录也看一下", nil)
+			next := mac.dispatched(2)
+			if next.SessionID != first.SessionID {
+				t.Fatalf("it went on in %s", next.SessionID)
+			}
+			mac.answers(next, other)
+			online(t, h)
+			waitForCondition(t, 5*time.Second, func() bool { return len(pendingRows(t, h)) == 0 && mock.mark("om_a") == "ERROR" }, "the end")
+			if got := mock.under("om_a"); strings.Contains(got, other) || !strings.Contains(got, "没做完") {
+				t.Errorf("in the end: %s", got)
+			}
+		})
+	}
+}
+
 // Work that waits for the owner across a restart goes on being shown once he
 // has answered.
 func TestFeishuGoesOnAfterAnApprovalAcrossARestart(t *testing.T) {
