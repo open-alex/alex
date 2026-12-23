@@ -1,21 +1,25 @@
 package hub
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/coder/websocket"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/node"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/store"
 )
 
 func TestChangesOnAnotherDevice(t *testing.T) {
@@ -74,6 +78,7 @@ func TestUndoOnAnotherDevice(t *testing.T) {
 		t.Fatal(err)
 	}
 	const plan, done = `{"turn":"a1","back":["账单.md"],"removed":["new.txt"],"committed":true}`, `{"turn":"a1","back":["账单.md"],"removed":["new.txt"],"done":true}`
+	const left = `{"turn":"a1","done":true,"aside":"/work/app/.git/alex/undone/1","stuck":["账单.md"]}`
 	for _, c := range []struct {
 		program, reply, turn string
 		code                 int
@@ -82,6 +87,7 @@ func TestUndoOnAnotherDevice(t *testing.T) {
 		{"", "", "", http.StatusConflict, "设备 Studio 不在线，等它连上再撤销"},
 		{`"version":"3.0.1",`, `"result":` + plan, "", http.StatusOK, plan},
 		{`"version":"3.0.1",`, `"result":` + done, "a1", http.StatusOK, done},
+		{`"version":"3.0.1",`, `"result":` + left, "a1 leave", http.StatusOK, left},
 		{`"version":"3.0.1",`, `"result":{}`, "", http.StatusConflict, "设备没有说改回来了，请先核对"},
 		{`"version":"3.0.1",`, `"result":` + plan, "a1", http.StatusConflict, "设备没有说改回来了，请先核对"},
 		{`"version":"3.0.1",`, `"error":{"code":-32003,"message":"账单.md 在这一轮之后又改过","ours":true}`, "", http.StatusConflict, "账单.md 在这一轮之后又改过"},
@@ -99,7 +105,7 @@ func TestUndoOnAnotherDevice(t *testing.T) {
 					}
 					var msg protocol.WireMessage
 					var q protocol.TurnUndoRequest
-					if json.Unmarshal(data, &msg) == nil && msg.Method == protocol.MethodTurnUndo && json.Unmarshal(msg.Params, &q) == nil && q.SessionID == "ses_far" && q.Turn == c.turn {
+					if json.Unmarshal(data, &msg) == nil && msg.Method == protocol.MethodTurnUndo && json.Unmarshal(msg.Params, &q) == nil && q.SessionID == "ses_far" && q.Turn == strings.TrimSuffix(c.turn, " leave") && q.Leave == strings.HasSuffix(c.turn, " leave") {
 						_ = conn.Write(t.Context(), websocket.MessageText, []byte(`{"id":"`+msg.ID+`",`+c.reply+`}`))
 					}
 				}
@@ -107,7 +113,8 @@ func TestUndoOnAnotherDevice(t *testing.T) {
 		}
 		method, body := http.MethodGet, any(nil)
 		if c.turn != "" {
-			method, body = http.MethodPost, map[string]string{"turn": c.turn}
+			turn, leave := strings.CutSuffix(c.turn, " leave")
+			method, body = http.MethodPost, map[string]any{"turn": turn, "leave": leave}
 		}
 		w := webCall(t, h, method, "/api/v1/sessions/ses_far/undo", body, nil)
 		if w.Code != c.code || strings.TrimSpace(w.Body.String()) != c.want {
@@ -199,5 +206,90 @@ func TestTheDirectoryOfARunningTurnStays(t *testing.T) {
 	call("merge", map[string]any{"agreed": shown.Key}, http.StatusOK, `"cleaned":true`)
 	if b, err := os.ReadFile(filepath.Join(repo, "手册.md")); err != nil || string(b) != "写了一半\n" {
 		t.Fatalf("%q %v", b, err)
+	}
+}
+
+// One conversation is at work in the directory of the project, another beside
+// it is done. What that one made cannot be brought over until the first is done
+// too, and then is not among what the first one undoes.
+func TestNothingIsMergedWhereAnotherConversationIsAtWork(t *testing.T) {
+	h := newTestHub(t)
+	h.cfg.HomeDir = t.TempDir()
+	const id = domain.NodeID("nod_mac")
+	if err := h.store.UpsertNode(t.Context(), domain.Node{ID: id, Name: "mac", AuthTokenHash: store.HashToken("t"), Status: domain.NodeOffline, Labels: map[string]string{"local": "true"}}); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(h.nodes.ServeWS))
+	defer srv.Close()
+	hand := &handAdapter{events: make(chan protocol.AdapterEvent, 16), started: make(chan domain.SessionID, 1)}
+	nodeDir := filepath.Join(h.cfg.HomeDir, "nodes", "mac")
+	d, err := node.NewDaemon(t.Context(), node.DaemonConfig{NodeID: string(id), NodeName: "mac", NodeDir: nodeDir, BearerToken: "t", Labels: map[string]string{"local": "true"},
+		HubWSURL: "ws" + strings.TrimPrefix(srv.URL, "http"), Harnesses: []domain.NodeHarness{{Harness: domain.HarnessFake, Status: "ready"}},
+		Adapters: map[domain.HarnessKind]protocol.HarnessAdapter{domain.HarnessFake: hand}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = d.Close(context.WithoutCancel(t.Context())) }()
+	go func() { _ = d.Run(t.Context()) }()
+	if err := d.WaitConnected(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	repo, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.CommandContext(t.Context(), "sh", "-c", "cd '"+repo+"'; git init -q; git config user.name t; git config user.email t@t; echo start > a.txt; git add .; git commit -qm start").CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	put := func(dir, name, text string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ends := func(sid domain.SessionID, tid domain.ThreadID) {
+		t.Helper()
+		hand.events <- protocol.AdapterEvent{SessionID: sid, Kind: "message", Text: "好了"}
+		hand.events <- protocol.AdapterEvent{SessionID: sid, Kind: "completed"}
+		waitForCondition(t, 30*time.Second, func() bool { return h.AtRest(t.Context(), tid) }, "the turn to end")
+	}
+	post := func(sid domain.SessionID, what string, body map[string]any, code int, want string) {
+		t.Helper()
+		if w := webCall(t, h, http.MethodPost, "/api/v1/sessions/"+string(sid)+"/"+what, body, nil); w.Code != code || !strings.Contains(w.Body.String(), want) {
+			t.Fatalf("%s: %d %s", what, w.Code, w.Body)
+		}
+	}
+	main := chat(t, h, "整理台账", map[string]string{"cwd": repo})
+	mainSid := <-hand.started
+	beside := chat(t, h, "写周报", map[string]string{"cwd": repo})
+	besideSid := <-hand.started
+	own := filepath.Join(nodeDir, "worktrees", string(besideSid))
+	put(own, "周报.md", "写好了\n")
+	ends(besideSid, beside.ThreadID)
+
+	post(besideSid, "worktree/merge", nil, http.StatusConflict, "主目录里另一条对话正在做，等它做完再合并")
+	if _, err := os.Stat(filepath.Join(repo, "周报.md")); err == nil {
+		t.Fatal("brought over all the same")
+	}
+	put(repo, "台账.md", "写好了\n")
+	ends(mainSid, main.ThreadID)
+	post(besideSid, "worktree/merge", nil, http.StatusConflict, "主仓库里还有没提交的改动")
+	if out, err := exec.CommandContext(t.Context(), "sh", "-c", "cd '"+repo+"'; git add .; git commit -qm more").CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	post(besideSid, "worktree/merge", nil, http.StatusOK, `"cleaned":true`)
+
+	w := webCall(t, h, http.MethodGet, "/api/v1/sessions/"+string(mainSid)+"/undo", nil, nil)
+	var plan protocol.TurnUndone
+	if err := json.Unmarshal(w.Body.Bytes(), &plan); err != nil || !slices.Equal(plan.Removed, []string{"台账.md"}) || len(plan.Back) > 0 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	post(mainSid, "undo", map[string]any{"turn": plan.Turn}, http.StatusOK, `"done":true`)
+	if b, err := os.ReadFile(filepath.Join(repo, "周报.md")); err != nil || string(b) != "写好了\n" {
+		t.Fatalf("%q %v", b, err)
+	}
+	if _, err := os.Stat(filepath.Join(repo, "台账.md")); err == nil {
+		t.Fatal("not undone")
 	}
 }

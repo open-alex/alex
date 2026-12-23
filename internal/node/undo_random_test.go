@@ -1,0 +1,242 @@
+package node
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"math/rand/v2"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/open-alex/alex/internal/protocol"
+)
+
+// chaos is somebody who does whatever comes to his mind to the files of a
+// repository, a directory next to it and a repository inside.
+type chaos struct {
+	*rand.Rand
+	t         *testing.T
+	repo, out string
+	n         int
+	did       []string
+}
+
+func (c *chaos) file(places ...string) string { return places[c.IntN(len(places))] }
+
+// name is one that may be there or not.
+func (c *chaos) name() string {
+	top := c.file(c.repo, c.repo, c.repo, c.repo, c.out)
+	return filepath.Join(top, c.file("", "d", "d/e", "data", "neu"), c.file("a", "b", "c.key", "d.key", "neu", "说明 1"))
+}
+
+// there is a file or a directory that is there.
+func (c *chaos) there() string {
+	var all []string
+	for _, dir := range []string{c.repo, c.out} {
+		_ = filepath.WalkDir(dir, func(path string, e fs.DirEntry, err error) error {
+			if e.Name() == ".git" {
+				return fs.SkipDir
+			}
+			if err == nil && path != dir && path != c.repo+"/sub" && path != c.repo+"/sub/a" && path != c.repo+"/sub/.gitignore" {
+				all = append(all, path)
+			}
+			return nil
+		})
+	}
+	return c.file(all...)
+}
+
+func (c *chaos) text() []byte {
+	c.n++
+	return fmt.Appendf(nil, "%d %s", c.n, strings.Repeat("x", c.IntN(3)*40))
+}
+
+// act does one thing. That it may not work out is part of it.
+func (c *chaos) act() {
+	from, to := c.there(), c.name()
+	if c.IntN(4) == 0 {
+		to = c.there()
+	}
+	_ = os.MkdirAll(filepath.Dir(to), 0o755) // #nosec G301 -- of a test
+	run := func(name string, args ...string) error {
+		out, err := exec.CommandContext(c.t.Context(), name, args...).CombinedOutput()
+		if err != nil {
+			return fmt.Errorf("%w %s", err, out)
+		}
+		return nil
+	}
+	var what string
+	var err error
+	switch c.IntN(16) {
+	case 0, 1, 2:
+		what, err = "write", os.WriteFile(to, c.text(), 0o644) // #nosec G306 -- of a test
+	case 3:
+		what, err = "write to a new one of the same name", os.WriteFile(to+"~", c.text(), 0o600)
+		if err == nil {
+			err = os.Rename(to+"~", to)
+		}
+	case 4, 5, 6, 7:
+		what, err = "move", os.Rename(from, to)
+	case 8:
+		what, err = "copy and remove", run("cp", "-R", from, to)
+		if err == nil {
+			err = os.RemoveAll(from)
+		}
+	case 9:
+		what, err = "copy and keep the times", run("cp", "-Rp", from, to)
+	case 10:
+		what, err = "remove", os.RemoveAll(from)
+	case 11:
+		what, err = "link", os.Symlink(c.file("a", "d", "nowhere"), to)
+	case 12:
+		what, err = "second name", os.Link(from, to)
+	case 13:
+		modes := []os.FileMode{0o600, 0o644, 0o755}
+		if isDir(from) {
+			modes = []os.FileMode{0o700, 0o750, 0o755}
+		}
+		what, err = "permissions", os.Chmod(from, modes[c.IntN(3)])
+	case 14:
+		rules := []string{"*.key\n/data/\n", "*.key\n", "/data/\n", ""}
+		what, err = "ignore", os.WriteFile(filepath.Join(c.repo, ".gitignore"), []byte(c.file(rules...)), 0o644) // #nosec G306 -- of a test
+	case 15:
+		what, err = "commit", run("sh", "-c", "cd '"+c.repo+"' && "+commitAll)
+	}
+	short := strings.NewReplacer(c.repo, "REPO", c.out, "OUT")
+	c.did = append(c.did, short.Replace(fmt.Sprintf("%s %s -> %s: %v", what, from, to, err)))
+}
+
+// Files come from anywhere and go anywhere, before the turn, in it and after
+// it, while the undo is at work and after it broke off. Whatever it does, all
+// that was on the disk before is there afterwards, in its place or aside.
+func TestUndoLosesNothing(t *testing.T) {
+	t.Parallel()
+	rounds, first := 24, 1
+	if n, err := strconv.Atoi(os.Getenv("ALEX_UNDO_ROUNDS")); err == nil {
+		rounds = n
+		first = int(time.Now().Unix()) // #nosec G115 -- a seed
+	}
+	for seed := first; seed < first+rounds; seed++ {
+		t.Run(fmt.Sprint("seed ", seed), func(t *testing.T) {
+			t.Parallel()
+			repo, git := repository(t)
+			c := &chaos{Rand: rand.New(rand.NewPCG(uint64(seed), 0)), t: t, repo: repo, out: t.TempDir()} // #nosec G115 G404 -- to be had again
+			defer func() {
+				if t.Failed() || testing.Verbose() {
+					t.Logf("%s", strings.Join(c.did, "\n"))
+				}
+			}()
+			git("init", "-q", "sub")
+			sh(t, repo, "mkdir -p d/e data; echo a > a; echo b > b; echo da > d/a; echo de > d/e/a; echo SECRET > c.key; echo rows > data/a; printf '*.key\\n/data/\\n' > .gitignore; echo s > sub/a; echo K > sub/c.key; echo '*.key' > sub/.gitignore")
+			sh(t, repo, "(cd sub; "+commitAll+"); git add -A 2>/dev/null; "+commitAll)
+			sh(t, c.out, "mkdir d; echo OUT > a; echo OUTD > d/a; echo OUTK > c.key")
+			nodeDir := t.TempDir()
+			start := func() *Daemon {
+				d, err := NewDaemon(t.Context(), DaemonConfig{NodeName: "chaos", NodeDir: nodeDir})
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = d.Close(t.Context()) })
+				return d
+			}
+			all := func() map[string]string { return held(t, repo, c.out) }
+			acts := func(who string, n int) {
+				c.did = append(c.did, who)
+				for range n {
+					c.act()
+				}
+			}
+			d := start()
+			acts("before", c.IntN(4))
+			if err := d.changesBegin(t.Context(), "ses", repo); err != nil {
+				t.Skip("no turn begins like this: ", err)
+			}
+			acts("the turn", 2+c.IntN(7))
+			if err := d.changesEnd(t.Context(), "ses", false); err != nil {
+				t.Fatal(err)
+			}
+			d.leaves(t.Context(), "ses")
+			if c.IntN(2) == 0 { // on many disks nobody knows when a file was made
+				change, err := d.journal.changes(t.Context(), "ses")
+				if err != nil {
+					t.Fatal(err)
+				}
+				n, err := d.journal.note(t.Context(), "ses", change.after)
+				if err == nil && n.Of != "" {
+					n.Began = time.Time{}
+					err = d.journal.keep(t.Context(), "ses", n)
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			if c.IntN(3) == 0 {
+				acts("the owner", 1)
+			}
+			for try := range 6 {
+				before, since := all(), look(t, repo)
+				at, what := 1+c.IntN(8), c.IntN(6)
+				d.onUndo = func(step string, i int) error {
+					if at--; at != 0 {
+						return nil
+					}
+					c.did = append(c.did, fmt.Sprintf("at %s %d", step, i))
+					switch what {
+					case 0:
+						return errors.New("no more")
+					case 1, 2, 3:
+						panic("the device is gone")
+					case 4: // what he does away with himself is not lost
+						was := all()
+						acts("the owner", 1)
+						is := all()
+						for text := range was {
+							if _, ok := is[text]; !ok {
+								delete(before, text)
+							}
+						}
+						for text, name := range is {
+							before[text] = name
+						}
+					}
+					return nil
+				}
+				ask := protocol.TurnUndoRequest{SessionID: "ses"}
+				died := true
+				var done protocol.TurnUndone
+				var err error
+				func() {
+					defer func() { _ = recover() }()
+					if done, err = d.undoTurn(t.Context(), ask); err == nil {
+						ask.Turn, ask.Leave = done.Turn, len(done.Stuck) > 0 && c.IntN(2) == 0
+						done, err = d.undoTurn(t.Context(), ask)
+					}
+					died = false
+				}()
+				c.did = append(c.did, fmt.Sprintf("undo %d: died %v, %+v, %v", try, died, done, err))
+				wantHeld(t, before, all())
+				if err != nil && what != 4 && strings.HasSuffix(err.Error(), "一个文件都没有动") {
+					wantOnly(t, nil, since, look(t, repo), nil)
+				}
+				if t.Failed() || done.Done && !ask.Leave || err != nil && strings.HasPrefix(err.Error(), "没有可以撤销") {
+					return
+				}
+				if died {
+					if c.IntN(2) == 0 {
+						acts("the owner", 1)
+					}
+					before, d = all(), start()
+					c.did = append(c.did, fmt.Sprintf("the device is back: %v", d.settleUndos(t.Context())))
+					wantHeld(t, before, all())
+				} else if c.IntN(3) == 0 {
+					acts("the owner", 1)
+				}
+			}
+		})
+	}
+}

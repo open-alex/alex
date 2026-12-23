@@ -157,7 +157,7 @@ func TestWorktreeDiffMergeAndClean(t *testing.T) {
 	if err := CleanWorktree(ctx, rec2, false, ""); err == nil {
 		t.Fatal("expected CleanWorktree to refuse dirty worktree without force")
 	}
-	if err := CleanWorktree(ctx, rec2, true, ""); err != nil {
+	if err := CleanWorktree(ctx, rec2, true, AnyIgnored); err != nil {
 		t.Fatalf("expected CleanWorktree force success: %v", err)
 	}
 }

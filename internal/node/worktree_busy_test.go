@@ -1,0 +1,361 @@
+package node
+
+import (
+	"fmt"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/open-alex/alex/internal/protocol"
+)
+
+// taken locks a checkout the way another program at work there does.
+func taken(t *testing.T, dir string, how int) (release func()) {
+	t.Helper()
+	at, err := gitRun(t.Context(), dir, "rev-parse", "--absolute-git-dir")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(strings.TrimSpace(at))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Flock(int(f.Fd()), how); err != nil {
+		t.Fatal(err)
+	}
+	return func() { _ = f.Close() }
+}
+
+// Whatever is at work in either directory, a merge is not for then. That goes
+// for a turn that is just beginning, too, which only shares its lock with others.
+func TestMergeKeepsOutOfWhatIsLocked(t *testing.T) {
+	t.Parallel()
+	for _, how := range []int{syscall.LOCK_EX, syscall.LOCK_SH} {
+		o := newOwnDir(t, "")
+		o.own("echo x > new.txt; git add new.txt; git commit -qm new")
+		before := look(t, o.RepoRoot)
+		for _, dir := range []string{o.RepoRoot, o.WorktreePath} {
+			release := taken(t, dir, how)
+			if res, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, ""); err == nil || !strings.Contains(err.Error(), dir+" 里正在撤销、合并、清理或开始新的一轮") || res.MergedCommit || !isDir(o.WorktreePath) {
+				t.Fatalf("%s: %+v %v", dir, res, err)
+			}
+			if err := CleanWorktree(t.Context(), o.WorktreeRecord, true, AnyIgnored); dir == o.WorktreePath && (err == nil || !isDir(dir)) {
+				t.Fatalf("cleaned up: %v", err)
+			} else if dir == o.RepoRoot {
+				if err := CreateWorktree(t.Context(), o.RepoRoot, o.WorktreePath); err != nil { // again
+					t.Fatal(err)
+				}
+				o.own("echo x > new.txt; git add new.txt; git commit -qm new")
+			}
+			release()
+		}
+		wantOnly(t, nil, before, look(t, o.RepoRoot), nil)
+		if _, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// What a merge brings to a directory where another conversation is at work would
+// be that one's to undo.
+func TestNothingIsMergedWhereAnotherIsAtWork(t *testing.T) {
+	t.Parallel()
+	r, _ := newChangesRig(t)
+	own := filepath.Join(t.TempDir(), "own")
+	if err := CreateWorktree(t.Context(), r.repo, own); err != nil {
+		t.Fatal(err)
+	}
+	put(t, own, "theirs.txt", "x\n")
+	rec := WorktreeRecord{SessionID: "ses_other", RepoRoot: r.repo, WorktreePath: own, JournalPath: r.journalPath()}
+	refused := func(what, why string) {
+		t.Helper()
+		if res, err := MergeWorktree(t.Context(), rec, false, ""); said(err) != why || res.AppliedPatch {
+			t.Errorf("%s: %+v %v", what, res, err)
+		}
+		r.wantText("theirs.txt", "")
+		if !isDir(own) {
+			t.Fatalf("%s: the directory is gone", what)
+		}
+	}
+	const busy = "主目录里另一条对话正在做，等它做完再合并"
+	r.begin("while [ ! -e .git/go ]; do sleep .05; done; rm .git/go; echo mine > new.txt")
+	r.event(protocol.EventSessionStarted)
+	refused("a turn", busy)
+	put(t, r.repo, ".git/go", "")
+	r.event(protocol.EventSessionCompleted)
+
+	// The device has other names, and each its own journal.
+	another := filepath.Join(filepath.Dir(r.d.cfg.NodeDir), "another", "journal.db")
+	if err := os.MkdirAll(filepath.Dir(another), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	j, err := OpenJournal(t.Context(), another)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = j.Close() }()
+	sub := filepath.Join(r.repo, "docs", "deep")
+	if err := os.MkdirAll(sub, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	gone := exec.Command("true")
+	if err := gone.Run(); err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct {
+		sid, dir string
+		pid      int
+		says     string
+	}{
+		"further down":               {"ses_x", sub, os.Getpid(), busy},
+		"around it":                  {"ses_x", filepath.Dir(r.repo), os.Getpid(), busy},
+		"by another name":            {"ses_x", r.repo + "/../" + filepath.Base(r.repo), os.Getpid(), busy},
+		"itself, in its own":         {"ses_other", own, os.Getpid(), "这条对话还在做，先停下它"},
+		"another one in its own":     {"ses_x", own, os.Getpid(), "另一条对话正在这条对话的目录里做，等它做完再来"},
+		"next to it":                 {"ses_x", t.TempDir(), os.Getpid(), ""},
+		"in a program that has died": {"ses_x", r.repo, gone.Process.Pid, ""},
+	} {
+		for _, db := range []*Journal{r.d.journal, j} {
+			if _, err := db.db.ExecContext(t.Context(), `INSERT INTO turn_places(session_id, dir, pid) VALUES(?, ?, ?)`, c.sid, c.dir, c.pid); err != nil {
+				t.Fatal(err)
+			}
+			if c.dir == own {
+				if err := CleanWorktree(t.Context(), rec, true, AnyIgnored); said(err) != c.says {
+					t.Errorf("%s: cleaned up: %v", name, err)
+				}
+			}
+			if c.says != "" {
+				refused(name, c.says)
+			} else if err := rec.quiet(t.Context(), r.repo, true); err != nil {
+				t.Errorf("%s: %v", name, err)
+			}
+			if _, err := db.db.ExecContext(t.Context(), `DELETE FROM turn_places`); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := os.RemoveAll(filepath.Join(r.repo, "docs")); err != nil {
+		t.Fatal(err)
+	}
+
+	// Once the turn is over the work may come, and is not in what it undoes.
+	if _, err := gitRun(t.Context(), r.repo, "-c", "user.name=t", "-c", "user.email=t@t", "stash", "-u"); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := MergeWorktree(t.Context(), rec, false, ""); err != nil || !res.Cleaned {
+		t.Fatalf("%+v %v", res, err)
+	}
+	if _, err := gitRun(t.Context(), r.repo, "stash", "pop"); err != nil {
+		t.Fatal(err)
+	}
+	r.wantUndone("new.txt")
+	r.wantText("theirs.txt", "x\n")
+}
+
+// While something has the checkout to itself no turn begins there.
+func TestTurnDoesNotBeginInTheMiddleOfAMerge(t *testing.T) {
+	t.Parallel()
+	r, _ := newChangesRig(t)
+	release := taken(t, r.repo, syscall.LOCK_EX)
+	r.begin("echo x > new.txt")
+	time.Sleep(time.Second)
+	r.wantText("new.txt", "")
+	release()
+	r.event(protocol.EventSessionCompleted)
+	r.wantText("new.txt", "x\n")
+
+	release = taken(t, r.repo, syscall.LOCK_EX)
+	r.begin("echo y > newer.txt")
+	kind, end := r.event(protocol.EventSessionCompleted, protocol.EventSessionError)
+	release()
+	if kind != protocol.EventSessionError || !strings.Contains(fmt.Sprint(end["message"]), "正在撤销、合并、清理") {
+		t.Fatalf("%s %v", kind, end)
+	}
+	r.wantText("newer.txt", "")
+	r.turn("echo z > last.txt")
+}
+
+// meddle has something happen as soon as Git is told to do a certain thing.
+func meddle(t *testing.T, when string) (happens func(script string)) {
+	t.Helper()
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	fake := fmt.Sprintf(`#!/bin/sh
+case " $* " in *' %[3]s '*) [ -e %[1]s/do ] && { mv %[1]s/do %[1]s/done; /bin/sh %[1]s/done; } ;; esac
+exec %[2]s "$@"
+`, bin, git, when)
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(fake), 0o755); err != nil { // #nosec G306 -- a program
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	return func(script string) { put(t, bin, "do", script) }
+}
+
+// The directory is not what it was when it was looked at. It stays, with all that is in it.
+func TestDirectoryThatChangesAtTheLastMomentStays(t *testing.T) {
+	const late = "目录里刚刚又有了新的改动"
+	for name, does := range map[string]string{
+		"a new file":                "echo late > late.txt",
+		"one more that Git ignores": "echo late > out/late",
+		"more in one of those":      "echo late >> out/report",
+		"an edit":                   "echo late > main.txt",
+		"an empty directory":        "mkdir late",
+		"something is staged":       "echo late > late.txt; git add late.txt; rm late.txt",
+		"a commit":                  "git commit -q --allow-empty -m late",
+	} {
+		for _, merge := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s, merge %v", name, merge), func(t *testing.T) {
+				when := "rev-list --count HEAD --not --branches --tags --remotes" // once the list of files is made
+				if merge {
+					when = "merge --ff --no-edit"
+				}
+				happens := meddle(t, when)
+				o := newOwnDir(t, "")
+				o.own("mkdir out; echo report > out/report; echo new > new.txt; git add new.txt; git commit -qm new")
+				happens(identity + "cd '" + o.WorktreePath + "'; " + does)
+				var problem string
+				if merge {
+					res, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, AnyIgnored)
+					if problem = res.Problem; err != nil || !res.MergedCommit || res.Cleaned {
+						t.Fatalf("%+v %v", res, err)
+					}
+				} else {
+					problem = said(CleanWorktree(t.Context(), o.WorktreeRecord, true, AnyIgnored))
+				}
+				if problem != late {
+					t.Fatalf("says %q", problem)
+				}
+				if left, _ := filepath.Glob(o.WorktreePath + "-gone-*"); len(left) > 0 {
+					t.Fatalf("leaves %q", left)
+				}
+				want := newOwnDir(t, "")
+				want.own("mkdir out; echo report > out/report; echo new > new.txt; git add new.txt; git commit -qm new; " + does)
+				wantOnly(t, nil, look(t, want.WorktreePath), look(t, o.WorktreePath), nil)
+				if _, err := gitRun(t.Context(), o.WorktreePath, "status"); err != nil {
+					t.Fatal(err)
+				}
+			})
+		}
+	}
+}
+
+// A program writes there all the while. All it could write is somewhere.
+func TestMergeLosesNothingThatIsBeingWritten(t *testing.T) {
+	t.Parallel()
+	for range 6 {
+		o := newOwnDir(t, "echo late/ >> .gitignore")
+		o.own("mkdir late; echo new > new.txt; git add new.txt; git commit -qm new")
+		stop, wrote := make(chan struct{}), make(chan []string)
+		go func() {
+			var names []string
+			for i := 0; ; i++ {
+				select {
+				case <-stop:
+					wrote <- names
+					return
+				default:
+				}
+				name := fmt.Sprintf("late-%d", i)
+				if i%2 == 0 {
+					name = "late/" + name
+				}
+				if os.WriteFile(filepath.Join(o.WorktreePath, name), []byte(name), 0o600) == nil {
+					names = append(names, name)
+				}
+				time.Sleep(time.Millisecond)
+			}
+		}()
+		res, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, AnyIgnored)
+		close(stop)
+		names := <-wrote
+		if err != nil || len(names) == 0 {
+			t.Fatalf("%+v %v, %d written", res, err, len(names))
+		}
+		for _, name := range names {
+			if fileSize(filepath.Join(o.WorktreePath, name))+fileSize(filepath.Join(o.RepoRoot, name)) == 0 {
+				t.Errorf("%s of %d is gone: %+v", name, len(names), res)
+			}
+		}
+	}
+}
+
+// By force everything goes, but only what he was shown.
+func TestCleanByForceListsWhatGoes(t *testing.T) {
+	t.Parallel()
+	o := newOwnDir(t, withSub)
+	o.own("git -c protocol.file.allow=always submodule --quiet update --init; cd lib; git switch -qc mine; echo more > lib; git commit -qam more; cd ..; git add lib; git commit -qm one; echo b > b.txt; git add b.txt; git commit -qm two")
+	o.own("echo edited > main.txt; echo n > 新的.txt; echo K=1 > .env")
+	see := func() WorktreeDiff {
+		t.Helper()
+		diff := WorktreeDiff{WorktreePath: o.WorktreePath, RepoRoot: o.RepoRoot}
+		if err := diff.AddLosses(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		return diff
+	}
+	diff := see()
+	if want := []string{"没提交的改动：main.txt、新的.txt", "2 个提交还没有合并", "子模块 lib 里 1 个别处都没有的提交"}; !slices.Equal(diff.Losses, want) {
+		t.Fatalf("lists %q, want %q", diff.Losses, want)
+	}
+	refused := func(agreed string, names ...string) {
+		t.Helper()
+		err := CleanWorktree(t.Context(), o.WorktreeRecord, true, agreed)
+		for _, name := range names {
+			if err == nil || !strings.Contains(err.Error(), name) || !strings.Contains(err.Error(), "重新看过") || !isDir(o.WorktreePath) {
+				t.Fatalf("%s is not named in %v", name, err)
+			}
+		}
+	}
+	refused("", append(diff.Losses, ".env")...)
+	refused(diff.IgnoredKey, diff.Losses...)
+	for _, does := range []string{"echo edited again > main.txt", "echo K=22 > .env", "git add main.txt; git commit -qm three", "cd lib; echo x > x; git add x; git commit -qm x"} {
+		key := see().LossesKey
+		o.own(does)
+		refused(key, "提交")
+	}
+	if err := CleanWorktree(t.Context(), o.WorktreeRecord, true, see().LossesKey); err != nil || isDir(o.WorktreePath) {
+		t.Fatal(err)
+	}
+	if left, _ := gitRun(t.Context(), o.RepoRoot, "worktree", "list", "--porcelain"); strings.Count(left, "worktree ") != 1 {
+		t.Fatalf("Git still has %s", left)
+	}
+}
+
+func TestCleanLeavesWhatIsLocked(t *testing.T) {
+	t.Parallel()
+	o := newOwnDir(t, "")
+	o.repo("git worktree lock '" + o.WorktreePath + "'")
+	if err := CleanWorktree(t.Context(), o.WorktreeRecord, true, AnyIgnored); !strings.Contains(said(err), "git worktree lock") || !isDir(o.WorktreePath) {
+		t.Fatal(err)
+	}
+}
+
+// Some of it cannot be deleted. It says where that is.
+func TestCleanSaysWhatIsLeft(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS != "darwin" {
+		t.Skip("needs a file nobody may delete")
+	}
+	o := newOwnDir(t, "")
+	o.own("chflags uchg main.txt")
+	t.Cleanup(func() {
+		_ = filepath.WalkDir(filepath.Dir(o.WorktreePath), func(name string, _ fs.DirEntry, _ error) error {
+			return exec.Command("chflags", "-h", "nouchg", name).Run() // #nosec G204 -- a file of this test
+		})
+	})
+	err := CleanWorktree(t.Context(), o.WorktreeRecord, true, AnyIgnored)
+	left, _ := filepath.Glob(o.WorktreePath + "-gone-*")
+	if err == nil || len(left) != 1 || !strings.Contains(err.Error(), left[0]) {
+		t.Fatalf("%v, leaves %q", err, left)
+	}
+}

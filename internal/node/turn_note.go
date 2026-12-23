@@ -16,9 +16,10 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"syscall"
+	"time"
 
 	"github.com/open-alex/alex/internal/domain"
-	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 )
 
@@ -30,12 +31,18 @@ CREATE TABLE IF NOT EXISTS turn_notes (
 	shared INTEGER NOT NULL DEFAULT 0,
 	ended BLOB,
 	undoing INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS turn_places (
+	session_id TEXT PRIMARY KEY,
+	dir TEXT NOT NULL,    -- where a turn that runs may change files
+	pid INTEGER NOT NULL  -- the device program it runs in
 );`
 
 // turnNote is what an undo must know about a turn and Git does not keep.
 type turnNote struct {
 	Of      string                 // the snapshot it goes with
 	Why     why                    // the turn cannot be undone
+	Began   time.Time              // by then all was taken down, and the turn had not done anything
 	Exact   string                 // an empty tree, if the snapshots hold the files byte for byte
 	Names   []string               // how names work on this disk, as settings for Git
 	Modes   map[string]fs.FileMode // before the turn, where they are not 0644 and, for directories, 0755
@@ -44,6 +51,7 @@ type turnNote struct {
 	Rules   []byte                 // what the owner has Git ignore besides the .gitignore files
 	Inside  map[string]string      // repositories within this one
 	Left    map[string]fs.FileMode // as Modes, of the changed files after the turn
+	Known   []string               // new names of files that were in the snapshot before the turn
 	Undo    *undoState             // under way, or only the index is left to do
 }
 
@@ -56,6 +64,7 @@ const (
 	whyRewrites why = "rewrites"
 	whyOldGit   why = "old git"
 	whyOldAlex  why = "old alex"
+	whyDisk     why = "disk"
 	whyUnknown  why = "unknown"
 	whyRebase   why = "rebase"
 	whyMerge    why = "merge"
@@ -89,6 +98,8 @@ func (n turnNote) refusal() error {
 		return say.Errorf("这台设备的 Git 太旧，记不下原样的文件，不能自动撤销")
 	case whyOldAlex:
 		return say.Errorf("这一轮没有留下撤销要用的记录，不能自动撤销")
+	case whyDisk:
+		return say.Errorf("这块盘的格式（例如 ExFAT、FAT）没法放心地给文件改名，不能自动撤销")
 	case whyUnknown:
 		return say.Errorf("这一轮前后的样子没有记全，不能自动撤销")
 	}
@@ -154,8 +165,38 @@ func asTheyAre(ctx context.Context, root string) (gitDir, turnNote) {
 		Log.Printf("cannot tell how names work in %s: %v", root, err)
 		return g, turnNote{Why: whyUnknown}
 	}
+	if err := g.steady(ctx); err != nil {
+		Log.Printf("the disk of %s is not fit to undo anything on: %v", root, err)
+		return g, turnNote{Why: whyDisk}
+	}
 	n := turnNote{Exact: empty, Names: names}
 	return n.dir(root), n
+}
+
+// steady fails on a disk where a file cannot get another name without the risk
+// of taking the place of one, or cannot be told by its number afterwards. On
+// some that is so for empty ones only.
+func (g gitDir) steady(ctx context.Context) error {
+	dir, err := g.run(ctx, "rev-parse", "--absolute-git-dir")
+	if err != nil {
+		return err
+	}
+	try, err := os.CreateTemp(dir, "alex-*")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.Remove(try.Name()) }()
+	was, err := os.Stat(try.Name())
+	name := try.Name() + "-"
+	if err = errors.Join(err, try.Close(), rename(try.Name(), name)); err != nil {
+		return err
+	}
+	defer func() { _ = os.Remove(name) }()
+	now, err := os.Stat(name)
+	if err == nil && !os.SameFile(was, now) {
+		err = errors.New("another name makes it another file")
+	}
+	return err
 }
 
 // names finds out when two names are one file on this disk. What the repository
@@ -237,12 +278,14 @@ func (g gitDir) staged(ctx context.Context) (string, error) {
 	return g.commit(ctx, tree, "alex index", g.head(ctx))
 }
 
-// look takes down what the snapshot in the index of g leaves out.
-func (n *turnNote) look(ctx context.Context, g gitDir) error {
+// look takes down what the snapshot in the index of g leaves out. known are the
+// numbers of the files in it.
+func (n *turnNote) look(ctx context.Context, g gitDir) (known map[uint64]bool, err error) {
 	files, err := g.list(ctx, "ls-files", "-s", "-z")
 	if err != nil {
-		return err
+		return nil, err
 	}
+	known = map[uint64]bool{}
 	n.Modes = map[string]fs.FileMode{}
 	seen := map[string]bool{".": true}
 	var repos []string
@@ -251,27 +294,29 @@ func (n *turnNote) look(ctx context.Context, g gitDir) error {
 		mode, _, _ := strings.Cut(about, " ")
 		if mode == gitlink {
 			repos = append(repos, name)
-		} else if err := n.mode(n.Modes, g.root, name, defaultModes[mode]); err != nil {
-			return err
+		} else if file, err := n.mode(n.Modes, g.root, name, defaultModes[mode]); err != nil {
+			return nil, err
+		} else if file != nil {
+			known[markOf(file).Ino] = true
 		}
 		for dir := path.Dir(name); !seen[dir]; dir = path.Dir(dir) {
 			seen[dir] = true
-			if err := n.mode(n.Modes, g.root, dir+"/", 0o755); err != nil {
-				return err
+			if _, err := n.mode(n.Modes, g.root, dir+"/", 0o755); err != nil {
+				return nil, err
 			}
 		}
 	}
 	if n.Inside, err = inside(ctx, g.root, repos); err != nil {
-		return err
+		return nil, err
 	}
 	if n.Dirs, err = g.list(ctx, "ls-files", "-o", "--exclude-standard", "--directory", "-z"); err != nil {
-		return err
+		return nil, err
 	}
 	if n.Ignored, err = g.ignored(ctx); err != nil {
-		return err
+		return nil, err
 	}
 	n.Rules, err = g.rules(ctx)
-	return err
+	return known, err
 }
 
 // ignored lists the files Git does not look at. One that is a directory ends
@@ -286,15 +331,15 @@ func (g gitDir) ignored(ctx context.Context) (names []string, err error) {
 	return names, err
 }
 
-func (*turnNote) mode(into map[string]fs.FileMode, root, name string, plain fs.FileMode) error {
+func (*turnNote) mode(into map[string]fs.FileMode, root, name string, plain fs.FileMode) (fs.FileInfo, error) {
 	info, err := os.Lstat(filepath.Join(root, name))
 	if errors.Is(err, os.ErrNotExist) {
-		return nil
+		return nil, nil
 	}
 	if err == nil && info.Mode()&fs.ModeSymlink == 0 && permissions(info) != plain {
 		into[name] = permissions(info)
 	}
-	return err
+	return info, err
 }
 
 func permissions(info fs.FileInfo) fs.FileMode {
@@ -374,7 +419,7 @@ func (g gitDir) links(ctx context.Context) (names []string, err error) {
 }
 
 // leave completes the note once the turn is over.
-func (n *turnNote) leave(ctx context.Context, g gitDir, c turnChanges) error {
+func (n *turnNote) leave(ctx context.Context, g gitDir, c turnChanges, known map[uint64]bool) error {
 	links, err := g.links(ctx)
 	if err != nil {
 		return err
@@ -393,56 +438,97 @@ func (n *turnNote) leave(ctx context.Context, g gitDir, c turnChanges) error {
 	}
 	n.Left = map[string]fs.FileMode{}
 	for _, f := range changed {
-		if f.Is.Blob != "" {
-			if err := n.mode(n.Left, g.root, f.Path, defaultModes[f.Is.Mode]); err != nil {
-				return err
-			}
+		if f.Is.Blob == "" {
+			continue
+		}
+		file, err := n.mode(n.Left, g.root, f.Path, defaultModes[f.Is.Mode])
+		if err != nil {
+			return err
+		} else if file == nil {
+			continue
+		}
+		if st, ok := file.Sys().(*syscall.Stat_t); ok && known[st.Ino] && st.Nlink == 1 {
+			n.Known = append(n.Known, f.Path)
 		}
 	}
 	return nil
 }
 
-// others finds who else is at work on the same files: in this directory,
-// around it or further down in it.
-func (d *Daemon) others(sid domain.SessionID, dir string) (found []domain.SessionID) {
-	real := func(path string) []string {
-		if to, err := filepath.EvalSymlinks(path); err == nil {
-			path = to
-		}
-		return []string{path}
+// within tells whether a directory is another one or somewhere in it, whatever
+// names they go by.
+func within(dir, other string) bool {
+	top, err := os.Stat(other)
+	if err != nil {
+		return false
 	}
-	d.mu.Lock()
-	active := slices.Collect(maps.Keys(d.activeCommands))
-	d.mu.Unlock()
-	here := real(dir)
-	for _, other := range active {
-		if at, ok := d.places.Load(other); ok && other != sid {
-			if there := real(at.(string)); protocol.IsWithinScopeRoots(there[0], here) || protocol.IsWithinScopeRoots(here[0], there) {
-				found = append(found, other)
-			}
-		}
+	if to, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = to
 	}
-	return found
+	for {
+		if info, err := os.Stat(dir); err == nil && os.SameFile(info, top) {
+			return true
+		}
+		up := filepath.Dir(dir)
+		if up == dir {
+			return false
+		}
+		dir = up
+	}
 }
 
-// share marks all turns that work on the same files at the same time. Nobody
-// can tell afterwards which of them changed what.
-func (d *Daemon) share(ctx context.Context, sid domain.SessionID, dir string) error {
-	found := d.others(sid, dir)
-	if len(found) == 0 {
-		return nil
+// atWork finds the conversations whose turn may change files in a directory,
+// around it or further down in it.
+func atWork(ctx context.Context, db *sql.DB, dir string) (found []domain.SessionID, err error) {
+	rows, err := db.QueryContext(ctx, `SELECT session_id, dir, pid FROM turn_places`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var sid domain.SessionID
+		var place string
+		var pid int
+		if err := rows.Scan(&sid, &place, &pid); err != nil {
+			return nil, err
+		}
+		if !errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) && (within(place, dir) || within(dir, place)) {
+			found = append(found, sid)
+		}
+	}
+	return found, rows.Err()
+}
+
+func (d *Daemon) others(ctx context.Context, sid domain.SessionID, dir string) ([]domain.SessionID, error) {
+	found, err := atWork(ctx, d.journal.db, dir)
+	return slices.DeleteFunc(found, func(other domain.SessionID) bool { return other == sid }), err
+}
+
+// arrive notes where a turn is about to work, and marks all that work on the
+// same files at the same time: nobody can tell afterwards who changed what. It
+// forgets who worked along with the turn before. Each leaves its own note before
+// it looks for others, so that of two at least one sees the other.
+func (d *Daemon) arrive(ctx context.Context, sid domain.SessionID, dir string) error {
+	if _, err := d.journal.db.ExecContext(ctx, `UPDATE turn_notes SET shared=0 WHERE session_id=?`, string(sid)); err != nil {
+		return err
+	}
+	if _, err := d.journal.db.ExecContext(ctx, `INSERT OR REPLACE INTO turn_places(session_id, dir, pid) VALUES(?, ?, ?)`, string(sid), dir, os.Getpid()); err != nil {
+		return err
+	}
+	found, err := d.others(ctx, sid, dir)
+	if err != nil || len(found) == 0 {
+		return err
 	}
 	ids, _ := json.Marshal(append(found, sid))
-	_, err := d.journal.db.ExecContext(ctx, `INSERT INTO turn_notes(session_id, shared) SELECT value, 1 FROM json_each(?) WHERE true
+	_, err = d.journal.db.ExecContext(ctx, `INSERT INTO turn_notes(session_id, shared) SELECT value, 1 FROM json_each(?) WHERE true
 		ON CONFLICT(session_id) DO UPDATE SET shared=1`, string(ids))
 	return err
 }
 
-// alone forgets who worked along with the turn before. All that is marked from
-// here on is about the one to come.
-func (j *Journal) alone(ctx context.Context, sid domain.SessionID) error {
-	_, err := j.db.ExecContext(ctx, `UPDATE turn_notes SET shared=0 WHERE session_id=?`, string(sid))
-	return err
+// leaves is for a turn that is over, or for all of them when the device starts.
+func (d *Daemon) leaves(ctx context.Context, sid domain.SessionID) {
+	if _, err := d.journal.db.ExecContext(context.WithoutCancel(ctx), `DELETE FROM turn_places WHERE ? IN ('', session_id)`, string(sid)); err != nil {
+		Log.Printf("%q still takes %q for a turn at work: %v", d.cfg.NodeName, sid, err)
+	}
 }
 
 func encoded(n turnNote) ([]byte, error) {

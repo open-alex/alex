@@ -56,8 +56,7 @@ type Daemon struct {
 	dirSlots       chan struct{}
 	jobs           sync.WaitGroup
 	steering       sync.Map // a lock per session
-	checkouts      sync.Map // a lock per directory
-	places         sync.Map // where a session's turn may change files
+	known          sync.Map // the files Git had before a session's turn, by number
 	cfg            DaemonConfig
 	journal        *Journal
 	closed         bool
@@ -252,6 +251,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 		ads = append(ads, ad)
 	}
 	d.mu.Unlock()
+	d.leaves(ctx, "")
 	if err := d.settleUndos(ctx); err != nil {
 		Log.Printf("%q could not clean up after an undo that broke off: %v", d.cfg.NodeName, err)
 	}
@@ -830,16 +830,26 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 	if checkpoint != "" && d.journal.recordCheckpoint(ctx, p, checkpoint) != nil {
 		checkpoint = ""
 	}
-	d.places.Delete(p.SessionID)
 	// The Node owns the filesystem. Snapshot the actual checkout, never the
 	// daemon's implicit working directory for an unbound chat.
 	if p.CWD != "" && p.CWD != "." && p.PermissionMode != domain.PermPlan {
 		root, isGit := ProbeGitRoot(ctx, cwd)
 		wt := filepath.Join(d.cfg.NodeDir, "worktrees", string(p.SessionID))
+		var places []string
 		if p.ResumeRef != "" {
-			if _, err := os.Stat(wt); err == nil {
-				worktreePath = wt
-			}
+			places = append(places, wt)
+		}
+		if isGit {
+			places = append(places, root)
+		}
+		place, release, err := enter(ctx, places...)
+		if err != nil {
+			fail(err)
+			return
+		}
+		defer release()
+		if place == wt {
+			worktreePath = wt
 		}
 		if p.WorktreeMode == "auto" && worktreePath == "" {
 			if !isGit {
@@ -880,12 +890,11 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 					return
 				}
 			}
-		} else {
-			d.places.Store(p.SessionID, cwd)
-			if err := d.share(ctx, p.SessionID, cwd); err != nil {
-				Log.Printf("%q may offer to undo what %s did: %v", d.cfg.NodeName, p.SessionID, err)
-			}
+		} else if err := d.arrive(ctx, p.SessionID, cwd); err != nil {
+			fail(err)
+			return
 		}
+		release()
 	}
 
 	var stagedAttachments []protocol.StagedAttachment
@@ -1109,7 +1118,8 @@ func (d *Daemon) recordAndSend(ctx context.Context, sessionID domain.SessionID, 
 	id := d.activeCommands[sessionID]
 	canResume := d.access[sessionID].checkpoint
 	stopped := false
-	if eventType == protocol.EventSessionCompleted || eventType == protocol.EventSessionError {
+	over := eventType == protocol.EventSessionCompleted || eventType == protocol.EventSessionError
+	if over {
 		if a, ok := d.access[sessionID]; ok {
 			stopped = a.stopped
 			_ = a.socket.Close()
@@ -1118,6 +1128,9 @@ func (d *Daemon) recordAndSend(ctx context.Context, sessionID domain.SessionID, 
 		delete(d.activeCommands, sessionID)
 	}
 	d.mu.Unlock()
+	if over {
+		d.leaves(ctx, sessionID)
+	}
 	if id != "" {
 		if data, ok := payload.(map[string]any); ok {
 			data["command_id"] = id

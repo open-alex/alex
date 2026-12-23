@@ -57,6 +57,8 @@ type WorktreeDiff struct {
 	Untracked    []string           `json:"untracked,omitempty"`
 	Ignored      []string           `json:"ignored,omitempty"`     // goes with a directory of its own, which nothing else tells
 	IgnoredKey   string             `json:"ignored_key,omitempty"` // to agree to that
+	Losses       []string           `json:"losses,omitempty"`      // what else is nowhere but there, in words
+	LossesKey    string             `json:"losses_key,omitempty"`  // to agree to both
 	Dirty        bool               `json:"dirty"`
 	AheadCommits int                `json:"ahead_commits"`
 	Isolated     bool               `json:"isolated,omitempty"`  // the session has a directory of its own
