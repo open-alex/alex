@@ -63,6 +63,40 @@ enabled=true
 	}
 }
 
+// A session that goes on with an earlier one's conversation finds it where that
+// one left it. No other session gets there.
+func TestManagedHomeStaysWithTheConversation(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("CODEX_HOME", t.TempDir())
+	d := Daemon{cfg: DaemonConfig{NodeDir: t.TempDir()}, grant: &protocol.WorkspaceGrant{Work: t.TempDir(), Scratch: t.TempDir()}}
+	for _, harness := range []domain.HarnessKind{domain.HarnessCodex, domain.HarnessCC, domain.HarnessPi} {
+		home := func(sid, first domain.SessionID) string {
+			t.Helper()
+			p := protocol.DispatchCommandParams{Harness: harness, SessionID: sid, HomeSession: first, CWD: ".", SkillDigest: protocol.SkillDigest(nil)}
+			var env []string
+			var err error
+			if harness == domain.HarnessCodex {
+				env, _, err = d.managedCodex(p, d.grant.Work, nil)
+			} else {
+				env, err = d.managedText(&p, nil)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, pair := range env {
+				if dir, ok := strings.CutPrefix(pair, "HOME="); ok {
+					return dir
+				}
+			}
+			return ""
+		}
+		first := home("one", "")
+		if first == "" || home("two", "one") != first || home("two", "") == first {
+			t.Fatalf("%s: wrong home", harness)
+		}
+	}
+}
+
 func TestScopedSkillSourceAndTextHarnesses(t *testing.T) {
 	root := t.TempDir()
 	grant := t.TempDir()

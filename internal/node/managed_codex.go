@@ -1,8 +1,8 @@
 package node
 
 import (
+	"cmp"
 	"errors"
-
 	"os"
 	"path/filepath"
 	"slices"
@@ -89,7 +89,7 @@ func (d *Daemon) managedCodex(p protocol.DispatchCommandParams, cwd string, env 
 	if err != nil {
 		return nil, nil, err
 	}
-	home := filepath.Join(base, "managed", domain.ComputeHash(string(p.SessionID), p.SkillDigest))
+	home := filepath.Join(base, "managed", domain.ComputeHash(string(cmp.Or(p.HomeSession, p.SessionID)), p.SkillDigest))
 	root := filepath.Join(home, "codex")
 	if err = managedDir(root); err != nil {
 		return nil, nil, err
@@ -228,7 +228,7 @@ func (d *Daemon) managedText(p *protocol.DispatchCommandParams, env []string) ([
 	if err != nil {
 		return nil, err
 	}
-	home := filepath.Join(base, "managed", domain.ComputeHash(string(p.SessionID), p.SkillDigest, string(p.Harness)))
+	home := filepath.Join(base, "managed", domain.ComputeHash(string(cmp.Or(p.HomeSession, p.SessionID)), p.SkillDigest, string(p.Harness)))
 	state := filepath.Join(home, "state")
 	if err = managedDir(state); err != nil {
 		return nil, err
