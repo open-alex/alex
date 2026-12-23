@@ -42,7 +42,7 @@ const NAV_WORK = [
 const NAV_RES = [
   { href: "/repositories", label: "仓库", icon: BookMarked },
   { href: "/channels", label: "渠道", icon: Link2 },
-  { href: "/nodes", label: "节点", icon: Monitor },
+  { href: "/nodes", label: "设备", icon: Monitor },
   { href: "/models", label: "模型", icon: Layers },
   { href: "/telemetry", label: "可观测", icon: BarChart3 },
   { href: "/knowledge", label: "知识库", icon: BookOpen },
@@ -53,7 +53,7 @@ const MOBILE_NAV = [
   { href: "/", label: "总台", icon: LayoutGrid },
   { href: "/c", label: "对话", icon: MessagesSquare },
   { href: "/automations", label: "自动化", icon: Clock },
-  { href: "/nodes", label: "节点", icon: Monitor },
+  { href: "/nodes", label: "设备", icon: Monitor },
   { href: "/models", label: "模型", icon: Layers },
 ] as const;
 
@@ -297,7 +297,7 @@ export function Shell({ children }: { children: ReactNode }) {
                   {!collapsed && href === "/nodes" && statusQ.data && (
                     <span
                       className="inline-flex shrink-0 items-center gap-1 font-mono text-[11px] tabular-nums text-[var(--ink-3)]"
-                      title={`在线节点 ${statusQ.data.nodes_online}/${statusQ.data.nodes_total}`}
+                      title={`在线设备 ${statusQ.data.nodes_online}/${statusQ.data.nodes_total}`}
                     >
                       <span
                         className="size-1.5 rounded-full"
@@ -345,7 +345,7 @@ export function Shell({ children }: { children: ReactNode }) {
                   className="size-1.5 shrink-0 rounded-full"
                   style={{ background: nodesOnline > 0 ? "var(--success)" : "var(--ink-3)" }}
                 />
-                <span className="truncate tabular-nums">节点 {nodesOnline}/{nodesTotal}</span>
+                <span className="truncate tabular-nums">设备 {nodesOnline}/{nodesTotal}</span>
               </Link>
 {feishuQ.data?.configured && <>
               <span aria-hidden="true" className="opacity-45">·</span>

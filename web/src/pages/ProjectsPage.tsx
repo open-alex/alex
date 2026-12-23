@@ -210,7 +210,7 @@ export function ProjectForm({
             >
               <div className="flex min-w-0 items-center gap-2">
                 <select
-                  aria-label={"节点 " + (i + 1)}
+                  aria-label={"设备 " + (i + 1)}
                   className={field + " flex-1"}
                   value={f.node_id}
                   onChange={(e) => {
@@ -218,7 +218,7 @@ export function ProjectForm({
                     setBrowse(e.target.value ? i : null);
                   }}
                 >
-                  <option value="">选择节点</option>
+                  <option value="">选择设备</option>
                   {nodes.data?.map((n) => (
                     <option key={n.ID} value={n.ID}>
                       {n.Name}
@@ -269,7 +269,7 @@ export function ProjectForm({
                 <ProjectDirectoryBrowser
                   key={f.node_id}
                   nodeID={f.node_id}
-                  name={node?.Name || "未知节点"}
+                  name={node?.Name || "未知设备"}
                   online={node?.Status === "online"}
                   initial={f.path.trim()}
                   onSelect={(path, vcs) => {
@@ -283,7 +283,7 @@ export function ProjectForm({
           );
         })}
         <span className={small}>
-          在所选节点上读取文件夹名称。保存前会检查路径，不复制文件或修改权限。
+          在所选设备上读取文件夹名称。保存前会检查路径，不复制文件或修改权限。
         </span>
         <Issue error={save.error || nodes.error} />
       </div>
@@ -562,7 +562,7 @@ export function ProjectsPage() {
                         <FolderOpen className="shrink-0" size={16} />
                         <span>
                           {nodes.data?.find((n) => n.ID === f.node_id)?.Name ||
-                            "节点不可用"}
+                            "设备不可用"}
                         </span>
                         <code className="col-span-2 col-start-2 row-start-2 min-w-0 break-all">
                           {f.path}

@@ -77,7 +77,7 @@ export function ProjectDirectoryBrowser({
   return (
     <section
       ref={browser}
-      aria-label="浏览节点目录"
+      aria-label="浏览设备目录"
       className="min-w-0 space-y-2 rounded-xl border border-[var(--border-strong)] bg-[var(--surface-l2)] p-2.5"
     >
       <div className="flex items-center justify-between gap-1">
@@ -116,7 +116,7 @@ export function ProjectDirectoryBrowser({
         </div>
       </div>
       {!online ? (
-        <p role="alert">节点离线，请切换节点或等待重新连接。</p>
+        <p role="alert">设备离线，请切换设备或等待重新连接。</p>
       ) : list.isError ? (
         <p role="alert" className="break-words text-[var(--danger-fg)]">
           {list.error.message}

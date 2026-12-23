@@ -820,7 +820,7 @@ function Work({
                           value={folder}
                           onChange={(e) => setFolder(e.target.value)}
                         >
-                          <option value="">自动选择节点 · 默认目录</option>
+                          <option value="">自动选择设备 · 默认目录</option>
                           {project.folders.map((f) => (
                             <option
                               key={JSON.stringify(f)}
@@ -833,7 +833,7 @@ function Work({
                                   (r) => r.id === f.repository_id,
                                 )?.alias + " · "}
                               {nodes.data?.find((n) => n.ID === f.node_id)
-                                ?.Name || "节点不可用"}{" "}
+                                ?.Name || "设备不可用"}{" "}
                               · {f.path}
                             </option>
                           ))}
@@ -1014,7 +1014,7 @@ function Work({
                           {it.node_id
                             ? " · " +
                               (nodes.data?.find((n) => n.ID === it.node_id)
-                                ?.Name || "原节点")
+                                ?.Name || "原设备")
                             : ""}
                         </small>
                       </details>

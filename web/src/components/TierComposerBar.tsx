@@ -64,17 +64,17 @@ export function TierComposerBar({
   const [modelSearch, setModelSearch] = useState("");
   const triggerRef = useRef<HTMLButtonElement | null>(null);
 
-  const defaultTier = tiers.find((t) => t.is_default) ?? tiers[0];
-  const activeTier = tiers.find((t) => t.id === selectedTierId) ?? defaultTier;
+  const defaultTier = tiers.find((tier) => tier.is_default) ?? tiers[0];
+  const activeTier = tiers.find((tier) => tier.id === selectedTierId) ?? defaultTier;
   const effectiveTierId = activeTier?.id ?? "workhorse";
 
   const tierOptions: SelectOption[] = useMemo(
     () =>
-      tiers.map((t) => {
-        const av = computeTierAvailability(t, nodes);
+      tiers.map((tier) => {
+        const av = computeTierAvailability(tier, nodes);
         return {
-          value: t.id,
-          label: t.is_default ? `${t.name} · 默认` : t.name,
+          value: tier.id,
+          label: tier.is_default ? `${tier.name} · 默认` : tier.name,
           description: av.activeCandidate
             ? `${av.activeCandidate.harness} · ${av.activeCandidate.model || "CLI 默认"} · ${effortShort(av.activeCandidate.effort)}`
             : av.label,
@@ -195,7 +195,7 @@ export function TierComposerBar({
 
             <div className="grid grid-cols-2 gap-2">
               <div className="flex flex-col gap-1">
-                <label className="text-[11px] font-medium text-[var(--ink-3)]">节点</label>
+                <label className="text-[11px] font-medium text-[var(--ink-3)]">设备</label>
                 <Select
                   size="sm"
                   value={override.node || "auto"}
@@ -203,7 +203,7 @@ export function TierComposerBar({
                     { value: "auto", label: "自动", description: effectiveNode ? `当前: ${effectiveNode}` : undefined },
                     ...onlineNodes.map((n) => ({ value: n.Name, label: n.Name })),
                   ]}
-                  aria-label="覆盖节点"
+                  aria-label="覆盖设备"
                   onChange={(val) => onOverrideChange({ ...override, node: val === "auto" ? "" : val })}
                 />
               </div>

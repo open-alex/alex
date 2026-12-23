@@ -68,7 +68,7 @@ export function NodesPage() {
       <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[var(--hairline)] px-5 max-md:px-4">
         <div className="flex min-w-0 items-center gap-2">
           <Monitor className="size-4 shrink-0 text-[var(--ink-2)]" strokeWidth={1.75} />
-          <h1 className="m-0 truncate text-[13.5px] font-semibold">节点</h1>
+          <h1 className="m-0 truncate text-[13.5px] font-semibold">设备</h1>
           <Badge size="sm" tone={onlineCount > 0 ? "success" : "neutral"} dot>
             {onlineCount}/{nodes.length} 在线
           </Badge>
@@ -79,7 +79,7 @@ export function NodesPage() {
           icon={<Plus className="size-3.5" strokeWidth={1.75} />}
           onClick={() => setPairOpen(true)}
         >
-          配对节点
+          配对设备
         </Button>
       </header>
 
@@ -112,9 +112,9 @@ export function NodesPage() {
             <div className="flex flex-wrap items-start gap-3 rounded-xl border border-[var(--danger)]/35 bg-[var(--danger-soft)] px-4 py-3 text-[13px]">
               <ServerOff className="mt-0.5 size-4 shrink-0 text-[var(--danger-fg)]" strokeWidth={1.75} />
               <div className="min-w-0 flex-1">
-                <div className="font-semibold text-[var(--danger-fg)]">当前没有在线计算节点</div>
+                <div className="font-semibold text-[var(--danger-fg)]">当前没有在线设备</div>
                 <div className="mt-0.5 text-[12px] text-[var(--ink-2)]">
-                  请确认 Hub 启动时未禁用本地节点（默认自动启动 <code className="rounded bg-[var(--sunken)] px-1 py-0.5 font-mono text-[11px]">local</code>），或点击右上角「配对节点」生成远端接入命令。
+                  请确认 Hub 启动时未禁用本地设备（默认自动启动 <code className="rounded bg-[var(--sunken)] px-1 py-0.5 font-mono text-[11px]">local</code>），或点击右上角「配对设备」生成远端接入命令。
                 </div>
               </div>
             </div>
@@ -128,11 +128,11 @@ export function NodesPage() {
 
           <Card>
             <CardHeader
-              title="节点健康"
+              title="设备健康"
               description={
                 <>
                   {alex && <span data-alex-version>Alex 自己的版本是 {buildLabel(alex.version, alex.commit)}。</span>}
-                  点击任意节点进入详情页，管理能力标签、查看近期会话与诊断信息。
+                  点击任意设备进入详情页，管理能力标签、查看近期会话与诊断信息。
                 </>
               }
               action={
@@ -166,12 +166,12 @@ export function NodesPage() {
                 />
               </div>
               {nodesQ.isLoading ? (
-                <div className="flex items-center gap-2 py-4 text-[var(--ink-3)]"><Spinner size={14} /> 加载节点列表…</div>
+                <div className="flex items-center gap-2 py-4 text-[var(--ink-3)]"><Spinner size={14} /> 加载设备列表…</div>
               ) : filtered.length === 0 ? (
                 <EmptyState
                   bare
-                  title={nodes.length === 0 ? "尚未配对任何节点" : "当前筛选下没有节点"}
-                  text={nodes.length === 0 ? "点击右上角「配对节点」生成 token 与接入命令。" : "切换筛选条件查看其他状态的节点。"}
+                  title={nodes.length === 0 ? "尚未配对任何设备" : "当前筛选下没有设备"}
+                  text={nodes.length === 0 ? "点击右上角「配对设备」生成 token 与接入命令。" : "切换筛选条件查看其他状态的设备。"}
                 />
               ) : (
                 <>
@@ -180,7 +180,7 @@ export function NodesPage() {
                     <table className="w-full border-collapse text-[12.5px]">
                       <thead>
                         <tr className="border-b border-[var(--hairline)] text-left text-[11.5px] font-medium text-[var(--ink-3)]">
-                          <th className="whitespace-nowrap pb-2 pr-3">节点</th>
+                          <th className="whitespace-nowrap pb-2 pr-3">设备</th>
                           <th className="whitespace-nowrap pb-2 pr-3">状态</th>
                           <th className="whitespace-nowrap pb-2 pr-3">槽位</th>
                           <th className="whitespace-nowrap pb-2 pr-3">执行器</th>
@@ -292,7 +292,7 @@ export function NodesPage() {
                                     刷新目录
                                   </Button>
                                   <IconButton
-                                    label={`删除节点 ${n.Name}`}
+                                    label={`删除设备 ${n.Name}`}
                                     size="sm"
                                     onClick={() => setDeleteTarget(n)}
                                     icon={<Trash2 className="size-3.5" strokeWidth={1.75} />}
@@ -367,7 +367,7 @@ export function NodesPage() {
                                 刷新
                               </Button>
                               <IconButton
-                                label={`删除节点 ${n.Name}`}
+                                label={`删除设备 ${n.Name}`}
                                 size="sm"
                                 onClick={() => setDeleteTarget(n)}
                                 icon={<Trash2 className="size-3.5" strokeWidth={1.75} />}

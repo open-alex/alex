@@ -22,7 +22,7 @@ async function chat(page, text) {
   await expect(page.getByText("ack: " + text)).toBeVisible();
 }
 
-test("会话搜索、清空、分组、按节点过滤与手机侧栏", async ({ page }) => {
+test("会话搜索、清空、分组、按设备过滤与手机侧栏", async ({ page }) => {
   await page.goto("/c");
   await chat(page, "周报摘要");
   await button(page, "新建对话").click();
@@ -39,7 +39,7 @@ test("会话搜索、清空、分组、按节点过滤与手机侧栏", async ({
   await expect(page.getByText("今天", {exact:true})).toBeVisible();
   await button(page, "时间线").click();
   await button(page, "按目录分组").click();
-  await button(page, "全部节点").click();
+  await button(page, "全部设备").click();
   await page.locator("[data-rail-node-menu]").getByText("local").click();
   await first.click();
   await expect(page.getByText(/ack: 周报摘要/)).toBeVisible();
@@ -110,7 +110,7 @@ test("输入框展开收起、权限切回、模型覆盖、工程详情与用�
   await expect(page.locator("[data-perm-trigger]")).toContainText("默认询问");
   await page.locator("[data-model-node-trigger]").click();
   for (const [name, value] of [
-    ["覆盖节点", "local"],
+    ["覆盖设备", "local"],
     ["覆盖执行器", "Fake"],
     ["覆盖模型", "fake-fast"],
   ]) {

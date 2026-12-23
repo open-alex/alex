@@ -178,7 +178,7 @@ export function ProjectRepositories({
       {scanOpen && (
         <div className="space-y-2 rounded-lg bg-[var(--fill)] p-3">
           <p className={small}>
-            只读扫描所选节点的已授权目录，更新共用清单。保留现有定时和会话设置，一次性发现的记录不续用。
+            只读扫描所选设备的已授权目录，更新共用清单。保留现有定时和会话设置，一次性发现的记录不续用。
           </p>
           {nodes.data?.map((n) => (
             <label key={n.ID} className="flex items-center gap-2">

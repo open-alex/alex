@@ -356,8 +356,8 @@ export function TierSheet({ tier, onClose, nodes, onSaved }: Props) {
                         <Switch
                           placement="end"
                           size="sm"
-                          label="自动选择节点"
-                          description="关闭后可限定此候选仅在勾选的节点上执行。"
+                          label="自动选择设备"
+                          description="关闭后可限定此候选仅在勾选的设备上执行。"
                           checked={autoNode}
                           onChange={(e) => {
                             if (e.target.checked) {

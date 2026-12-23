@@ -111,7 +111,7 @@ function NetworkNotice({
               </div>
               {pending.isLoopbackListen && (
                 <div className="mt-1 text-[11.5px] text-[var(--ink-2)]">
-                  提示：当前 Hub 仅监听本机回环地址，远端节点连接前请以 <code className="rounded bg-[var(--card)]/70 px-1 font-mono text-[11px]">--addr 0.0.0.0:9740</code> 重启 Hub。
+                  提示：当前 Hub 仅监听本机回环地址，远端设备连接前请以 <code className="rounded bg-[var(--card)]/70 px-1 font-mono text-[11px]">--addr 0.0.0.0:9740</code> 重启 Hub。
                 </div>
               )}
             </>

@@ -40,7 +40,7 @@ export function SkillCard() {
     onSuccess: (r) => {
       if (r.sources) {
         setSources(r.sources);
-        setWarning(r.sources.length ? "" : "该节点没有可导入的技能。");
+        setWarning(r.sources.length ? "" : "该设备没有可导入的技能。");
         return;
       }
       if (r.markdown) {
@@ -160,12 +160,12 @@ export function SkillCard() {
             ))}
             <details className="text-[13px]">
               <summary className="cursor-pointer">
-                节点环境 · {data.nodes.filter((n) => n.managed).length}/
+                设备环境 · {data.nodes.filter((n) => n.managed).length}/
                 {data.nodes.length} 支持隔离
               </summary>
               <p className={muted}>
                 能力库摘要 {data.digest.slice(0, 12)}
-                。节点回执表示已完成配置准备，不代表模型调用了技能。
+                。设备回执表示已完成配置准备，不代表模型调用了技能。
               </p>
               {data.nodes.map((n) => (
                 <div
@@ -284,7 +284,7 @@ export function SkillCard() {
               }}
             />
             <details className="text-[13px]">
-              <summary className="cursor-pointer">从目录或在线节点选择</summary>
+              <summary className="cursor-pointer">从目录或在线设备选择</summary>
               <label className="my-2 block">
                 技能目录
                 <input
@@ -328,7 +328,7 @@ export function SkillCard() {
                 />
               </label>
               <label>
-                在线节点
+                在线设备
                 <select
                   className="my-2 block max-w-full rounded border bg-transparent p-2"
                   value={node}
@@ -338,7 +338,7 @@ export function SkillCard() {
                     setWarning("");
                   }}
                 >
-                  <option value="">选择已授权节点</option>
+                  <option value="">选择已授权设备</option>
                   {data?.nodes
                     .filter((n) => n.online && n.managed)
                     .map((n) => (

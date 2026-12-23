@@ -107,9 +107,9 @@ export function RepositoryImport({
     >
       <div className="flex min-w-0 flex-col gap-3 text-[13px]">
         <label>
-          执行节点
+          执行设备
           <select
-            aria-label="扫描节点"
+            aria-label="扫描设备"
             className={field}
             value={node?.ID || ""}
             disabled={busy}
@@ -131,7 +131,7 @@ export function RepositoryImport({
           <input
             aria-label="扫描目录"
             className={field}
-            placeholder="留空使用节点首个授权目录"
+            placeholder="留空使用设备首个授权目录"
             value={root}
             disabled={busy}
             onChange={(e) => clear(e.target.value)}
@@ -164,7 +164,7 @@ export function RepositoryImport({
             onClose={() => setBrowse(false)}
           />
         )}
-        {busy && <p>正在核对节点目录…</p>}
+        {busy && <p>正在核对设备目录…</p>}
         <Issue error={action.error || status.error} />
         {notice && <p role="status">{notice}</p>}
         {scan && (

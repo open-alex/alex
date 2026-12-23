@@ -176,15 +176,15 @@ export function ConnectorCard() {
                         移除连接
                       </Button>
                     </div>
-                    {c.Tools?.map((t) => (
-                      <div key={t.Name} className="mt-3">
+                    {c.Tools?.map((tool) => (
+                      <div key={tool.Name} className="mt-3">
                         <details>
                           <summary className="cursor-pointer break-all">
-                            {t.Name} · {t.ReadOnly ? "声明只读" : "可能写入"} ·{" "}
-                            {t.Digest.slice(0, 8)}
+                            {tool.Name} · {tool.ReadOnly ? "声明只读" : "可能写入"} ·{" "}
+                            {tool.Digest.slice(0, 8)}
                           </summary>
                           <pre className="whitespace-pre-wrap break-all">
-                            {JSON.stringify(t.Schema, null, 2)}
+                            {JSON.stringify(tool.Schema, null, 2)}
                           </pre>
                         </details>
                         <div className="flex gap-2 flex-wrap mt-1">
@@ -194,29 +194,29 @@ export function ConnectorCard() {
                             disabled={save.isPending}
                             onClick={() =>
                               act(
-                                c.Allowed[t.Name] ? "revoke" : "grant",
+                                c.Allowed[tool.Name] ? "revoke" : "grant",
                                 n,
-                                t.Name,
+                                tool.Name,
                               )
                             }
                           >
-                            {c.Allowed[t.Name]
+                            {c.Allowed[tool.Name]
                               ? "撤权并清除知识"
                               : "授权此工具"}
                           </Button>
-                          {c.Allowed[t.Name] && t.ReadOnly && (
+                          {c.Allowed[tool.Name] && tool.ReadOnly && (
                             <Button
                               size="sm"
                               disabled={save.isPending || c.Paused}
-                              onClick={() => act("sync", n, t.Name)}
+                              onClick={() => act("sync", n, tool.Name)}
                             >
                               调用并同步知识
                             </Button>
                           )}
                         </div>
-                        {c.Sources[t.Name] && (
+                        {c.Sources[tool.Name] && (
                           <p>
-                            已同步修订 {c.Sources[t.Name].Revision.slice(0, 12)}
+                            已同步修订 {c.Sources[tool.Name].Revision.slice(0, 12)}
                           </p>
                         )}
                       </div>

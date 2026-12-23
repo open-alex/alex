@@ -118,7 +118,7 @@ export function CommandPalette({ open, onOpenChange, onToggleTheme, onToggleSide
               <Badge size="sm">/channels</Badge>
             </Command.Item>
             <Command.Item onSelect={() => go("/nodes")} className="alex-cmdk-item">
-              <span className="flex items-center gap-2"><Monitor className="size-4" strokeWidth={1.75} /> 节点</span>
+              <span className="flex items-center gap-2"><Monitor className="size-4" strokeWidth={1.75} /> 设备</span>
               <Badge size="sm">/nodes</Badge>
             </Command.Item>
             <Command.Item onSelect={() => go("/models")} className="alex-cmdk-item">

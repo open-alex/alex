@@ -75,7 +75,7 @@ for (const width of [390, 1440]) {
       await expect(
         page.getByRole("heading", { name: "个人档案", exact: true }),
       ).toHaveCount(1);
-      await expect(page.getByText("跨节点画像", { exact: true })).toHaveCount(
+      await expect(page.getByText("跨设备画像", { exact: true })).toHaveCount(
         0,
       );
       await page.getByLabel("我的称呼").fill("林舟");

@@ -278,7 +278,7 @@ test("390px 底栏与更多菜单可达全部页面，主题切换生效", async
   const routes = {
     对话: "/c",
     自动化: "/automations",
-    节点: "/nodes",
+    设备: "/nodes",
     模型: "/models",
     总台: "/",
     渠道: "/channels",
@@ -502,7 +502,7 @@ test("可观测切换全部时段、维度、下载有数据的 CSV、巡检", a
       await expect(page.getByText("悬停柱条查看详情")).toBeHidden();
     }
   }
-  for (const name of ["按模型", "按节点", "按执行器"]) {
+  for (const name of ["按模型", "按设备", "按执行器"]) {
     await tab(page, name).click();
     await expect(tab(page, name)).toHaveAttribute("aria-selected", "true");
   }

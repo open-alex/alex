@@ -114,7 +114,7 @@ test("设置页各管理入口跳到对应页面，侧栏折叠后仍能回到�
   for (const [name, path] of [
     ["模型与执行器", "/models"],
     ["消息渠道", "/channels"],
-    ["节点与设备配对", "/nodes"],
+    ["设备与配对", "/nodes"],
     ["自动化与路由", "/automations"],
     ["用量与预算", "/telemetry"],
   ]) {

@@ -81,7 +81,7 @@ export function ExecSheet({
                 <span className="rounded bg-[var(--fill)] px-1.5 py-0.5 font-mono text-[10.5px] text-[var(--ink-3)]">{harness}</span>
               </div>
               <div className="text-[11.5px] text-[var(--ink-3)]">
-                {onlineInstalled}/{nodes.length} 台节点在线可用 · {models.length} 个模型
+                {onlineInstalled}/{nodes.length} 台设备在线可用 · {models.length} 个模型
               </div>
             </div>
           </div>
@@ -96,10 +96,10 @@ export function ExecSheet({
         <div className="flex flex-1 flex-col gap-5 overflow-y-auto px-5 py-4">
           {/* Per-node health */}
           <section className="flex flex-col gap-2">
-            <div className="text-[11.5px] font-semibold text-[var(--ink-3)]">各节点安装与熔断状态</div>
+            <div className="text-[11.5px] font-semibold text-[var(--ink-3)]">各设备安装与熔断状态</div>
             <div className="divide-y divide-[var(--hairline)] rounded-lg border border-[var(--border)] bg-[var(--surface)]">
               {nodeRows.length === 0 ? (
-                <div className="px-3 py-3 text-[12px] text-[var(--ink-3)]">暂无已配对节点。</div>
+                <div className="px-3 py-3 text-[12px] text-[var(--ink-3)]">暂无已配对设备。</div>
               ) : (
                 nodeRows.map(({ node, harness: nh }) => {
                   const online = node.Status === "online";
@@ -185,7 +185,7 @@ export function ExecSheet({
             </div>
             <div className="divide-y divide-[var(--hairline)] rounded-lg border border-[var(--border)] bg-[var(--surface)]">
               {visibleModels.length === 0 ? (
-                <div className="px-3 py-4 text-[12px] text-[var(--ink-3)]">暂未探测到模型目录，可点击下方按钮全部节点刷新。</div>
+                <div className="px-3 py-4 text-[12px] text-[var(--ink-3)]">暂未探测到模型目录，可点击下方按钮全部设备刷新。</div>
               ) : (
                 visibleModels.map((m) => (
                   <div key={m.id} className="flex items-center justify-between gap-2 px-3 py-2 text-[12px]">
@@ -238,7 +238,7 @@ export function ExecSheet({
             disabled={refreshing}
             onClick={onRefreshAll}
           >
-            全部节点刷新
+            全部设备刷新
           </Button>
           <Button variant="ghost" size="sm" onClick={onClose}>关闭</Button>
         </div>

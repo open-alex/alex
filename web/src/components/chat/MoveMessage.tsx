@@ -25,7 +25,7 @@ export function MoveMessage({ route, threadId }: { route: RouteRecord; threadId:
 
   // 分类器放的一直看得见；按规则放的，指到这句话时才出现。
   const guessed = route.by !== "rule" && route.by !== "owner";
-  const others = (threads.data ?? []).filter((t) => t.ID !== threadId).slice(0, 8);
+  const others = (threads.data ?? []).filter((th) => th.ID !== threadId).slice(0, 8);
   const item = "w-full truncate rounded-md px-2 py-1.5 text-left text-[12.5px] hover:bg-[var(--fill)] disabled:opacity-60";
   return (
     <div className={`relative flex items-center gap-1.5 text-[11.5px] text-[var(--ink-3)] ${guessed || open ? "" : "opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100"}`}>
@@ -36,8 +36,8 @@ export function MoveMessage({ route, threadId }: { route: RouteRecord; threadId:
       <Popover open={open} onClose={() => setOpen(false)} side="bottom" align="end" title="这句话该去哪儿" description="会在那边重新说一遍，因它在这里开始的事会停下。" width={300}>
         <div className="flex max-h-[300px] flex-col overflow-y-auto">
           <button type="button" className={item} disabled={move.isPending} onClick={() => move.mutate("")}>新开一条</button>
-          {others.map((t) => (
-            <button key={t.ID} type="button" className={item} disabled={move.isPending} onClick={() => move.mutate(t.ID)}>{t.Title || "没有标题的对话"}</button>
+          {others.map((th) => (
+            <button key={th.ID} type="button" className={item} disabled={move.isPending} onClick={() => move.mutate(th.ID)}>{th.Title || "没有标题的对话"}</button>
           ))}
           {(threads.isLoading || move.isPending) && <Spinner size={14} />}
         </div>

@@ -664,7 +664,7 @@ export function WorktreeDrawer({
                     </span>
                   </span>
                 </div>
-                <KvRow label="节点" value={nodeName || session.NodeID || "—"} />
+                <KvRow label="设备" value={nodeName || session.NodeID || "—"} />
                 <KvRow label="模型" value={session.Model || "默认模型"} />
                 <KvRow label="推理强度" value={session.Effort || "默认"} />
                 <KvRow label="权限模式" value={PERM_LABEL_ZH[canonicalPerm] || canonicalPerm} />

@@ -10,7 +10,7 @@ const key = ["nativeProfile"];
 const sourceKey = (s: NativeSource) => s.Node + "/" + s.Query.Source;
 const title = (tag: string) => (tag === "cc" ? "Claude Code" : "Codex");
 const status: Record<string, string> = {
-  running: "各节点分析中",
+  running: "各设备分析中",
   done: "已汇总",
   partial: "部分完成",
   interrupted: "中断待续",
@@ -261,7 +261,7 @@ export function ProfileSources({ dirty }: { dirty: boolean }) {
                 " · " +
                 failedModel.Result.Problem
               : "未取得两种不同模型认可且证据充分的摘要"}
-            。未写入本次推断。请检查来源或更换节点后重新生成。
+            。未写入本次推断。请检查来源或更换设备后重新生成。
           </p>
         )}
       {(change.error || q.error || preview.error || include.error) && (
@@ -277,7 +277,7 @@ export function ProfileSources({ dirty }: { dirty: boolean }) {
                     " · " +
                     failedModel.Result.Problem
                   : "未取得两种不同模型认可且证据充分的摘要"}
-                。未写入本次推断。请检查来源或更换节点后重新生成。
+                。未写入本次推断。请检查来源或更换设备后重新生成。
               </p>
             )}
           {(change.error || q.error || preview.error || include.error)?.message}
@@ -419,7 +419,7 @@ export function ProfileSources({ dirty }: { dirty: boolean }) {
                 </Button>
               </div>
               <p className={hint}>
-                只读当前节点系统用户的交互记录。排除脚本、子代理、引用与敏感文本。清点仅返回目录标签与计数，选择真实模型时才会传出筛选脱敏的本人发言。
+                只读当前设备系统用户的交互记录。排除脚本、子代理、引用与敏感文本。清点仅返回目录标签与计数，选择真实模型时才会传出筛选脱敏的本人发言。
               </p>
               {job?.ID && !choose && (
                 <div className="flex flex-wrap items-center gap-2">
@@ -556,7 +556,7 @@ export function ProfileSources({ dirty }: { dirty: boolean }) {
                           i ? setB(e.target.value) : setA(e.target.value)
                         }
                       >
-                        <option value="">选择可用节点</option>
+                        <option value="">选择可用设备</option>
                         {available(k).map((n) => (
                           <option value={n.ID} key={n.ID}>
                             {n.Name} ·{" "}
@@ -574,13 +574,13 @@ export function ProfileSources({ dirty }: { dirty: boolean }) {
                     </label>
                   ))}
                   {!validModels && (
-                    <p role="alert">需要两台不同且执行器可用的在线节点</p>
+                    <p role="alert">需要两台不同且执行器可用的在线设备</p>
                   )}
                 </>
               )}
               {!regenerate && (
                 <p className={hint}>
-                  本次范围将替换之前的来源。仅选择本人独占的系统账号和可共同分析的目录。模型费用取决于节点当前服务商，未确认复核时调用为零。
+                  本次范围将替换之前的来源。仅选择本人独占的系统账号和可共同分析的目录。模型费用取决于设备当前服务商，未确认复核时调用为零。
                 </p>
               )}
               <div className="flex flex-wrap gap-2">

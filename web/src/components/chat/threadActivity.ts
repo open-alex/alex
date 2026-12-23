@@ -18,9 +18,9 @@ export type Activity = {
   search: string;
 };
 
-export function threadActivity(t: ThreadInfo, p?: ProgressSnapshot): Activity {
+export function threadActivity(th: ThreadInfo, p?: ProgressSnapshot): Activity {
   const get = (list: ProgressSnapshot["owner"] | undefined) =>
-    list?.find((v) => v.thread_id === t.ID);
+    list?.find((v) => v.thread_id === th.ID);
   // Match the conversation, not just its mission. A second thread sharing
   // the goal may have finished long before the active one started.
   const owner = get(p?.owner),
@@ -28,13 +28,13 @@ export function threadActivity(t: ThreadInfo, p?: ProgressSnapshot): Activity {
     waiting = get(p?.waiting),
     done = get(p?.done);
   const wait = p?.conditions?.find(
-    (w) => w.thread_id === t.ID && w.mission_id === t.MissionID,
+    (w) => w.thread_id === th.ID && w.mission_id === th.MissionID,
   );
-  const original = stripTitleMarkdown(t.Title) || "未命名对话";
+  const original = stripTitleMarkdown(th.Title) || "未命名对话";
   const title =
     wait?.title &&
-    ((wait.commit && t.Title.includes(wait.commit)) ||
-      t.Title.startsWith("登记的等待条件已满足。"))
+    ((wait.commit && th.Title.includes(wait.commit)) ||
+      th.Title.startsWith("登记的等待条件已满足。"))
       ? wait.title
       : original;
   const replied = get(p?.replied);
@@ -54,11 +54,11 @@ export function threadActivity(t: ThreadInfo, p?: ProgressSnapshot): Activity {
       .join(" ")
       .toLowerCase(),
   });
-  if (t.Status === "waiting_approval" || owner?.approval_id)
+  if (th.Status === "waiting_approval" || owner?.approval_id)
     return status("owner", "需要审批");
-  if (t.Status === "paused_quota") return status("owner", "额度不足，等待处理");
+  if (th.Status === "paused_quota") return status("owner", "额度不足，等待处理");
   if (owner) return status("owner", owner.detail);
-  if (["starting", "queued", "running"].includes(t.Status))
+  if (["starting", "queued", "running"].includes(th.Status))
     return status(
       "doing",
       (
@@ -66,7 +66,7 @@ export function threadActivity(t: ThreadInfo, p?: ProgressSnapshot): Activity {
           string,
           string
         >
-      )[t.Status],
+      )[th.Status],
     );
   if (doing) return status("doing", doing.detail);
   if (waiting)
@@ -74,13 +74,13 @@ export function threadActivity(t: ThreadInfo, p?: ProgressSnapshot): Activity {
       "waiting",
       wait?.state === "waiting" ? "等" + wait.target : waiting.detail,
     );
-  if (t.Status === "interrupted") return status("ended", "已停止");
-  if (t.Status === "outcome_unknown" || t.Status === "failed")
+  if (th.Status === "interrupted") return status("ended", "已停止");
+  if (th.Status === "outcome_unknown" || th.Status === "failed")
     return status(
       "interrupted",
-      t.Status === "failed" ? "执行失败" : "结果未确认",
+      th.Status === "failed" ? "执行失败" : "结果未确认",
     );
-  if (t.Status === "detached_external") return status("ended", "已转交终端");
+  if (th.Status === "detached_external") return status("ended", "已转交终端");
   if (done)
     return status(
       "ended",
@@ -90,5 +90,5 @@ export function threadActivity(t: ThreadInfo, p?: ProgressSnapshot): Activity {
     return status("ended", waitTime(wait.last_at) + " 已唤醒 · 已回复");
   if (wait?.state === "intervened" && replied?.wait_id === wait.id)
     return status("ended", "已人工接管 · 已回复");
-  return status("ended", t.Status === "completed" ? "已回复" : "本轮已结束");
+  return status("ended", th.Status === "completed" ? "已回复" : "本轮已结束");
 }

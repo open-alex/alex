@@ -83,7 +83,7 @@ for (const width of [390, 1440]) {
       await expectNoOverflow(page);
       await capture(page, "identity-scope");
     });
-    test("指令导入回滚、能力草稿与撤权、节点版本差异和重新同步", async ({
+    test("指令导入回滚、能力草稿与撤权、设备版本差异和重新同步", async ({
       page,
     }) => {
       await nav(page, "全局指令");
@@ -113,7 +113,7 @@ for (const width of [390, 1440]) {
       await nav(page, "能力管理");
       await click(page, "撤销授权");
       await click(page, "确认撤销");
-      await click(page, "查看节点环境");
+      await click(page, "查看设备环境");
       await expect(page.locator(".grid section:last-child")).not.toContainText(
         "知识检索",
       );

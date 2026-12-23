@@ -128,7 +128,7 @@ export function NodeDetailPage() {
   if (detailQ.isLoading) {
     return (
       <div className="flex flex-1 items-center justify-center gap-2 text-[var(--ink-3)]">
-        <Spinner size={14} /> 正在加载节点详情…
+        <Spinner size={14} /> 正在加载设备详情…
       </div>
     );
   }
@@ -136,8 +136,8 @@ export function NodeDetailPage() {
   if (!node) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
-        <div className="text-[14px] font-semibold">找不到节点 {nodeId}</div>
-        <Button variant="secondary" size="sm" onClick={() => navigate("/nodes")}>返回节点列表</Button>
+        <div className="text-[14px] font-semibold">找不到设备 {nodeId}</div>
+        <Button variant="secondary" size="sm" onClick={() => navigate("/nodes")}>返回设备列表</Button>
       </div>
     );
   }
@@ -179,7 +179,7 @@ export function NodeDetailPage() {
           <Breadcrumb
             separator="chevron"
             items={[
-              { label: "节点", onClick: () => navigate("/nodes") },
+              { label: "设备", onClick: () => navigate("/nodes") },
               { label: node.Name },
             ]}
           />
@@ -234,7 +234,7 @@ export function NodeDetailPage() {
             <span className="sm:hidden">刷新</span>
           </Button>
           <IconButton
-            label="删除节点"
+            label="删除设备"
             size="sm"
             onClick={() => setDeleteDlgOpen(true)}
             icon={<Trash2 className="size-3.5" strokeWidth={1.75} />}
@@ -387,7 +387,7 @@ export function NodeDetailPage() {
                 <CardHeader title="近期会话" action={<Badge size="sm">{sessions.length}</Badge>} />
                 <CardContent>
                   {sessions.length === 0 ? (
-                    <div className="py-3 text-[12.5px] text-[var(--ink-3)]">此节点暂无历史会话。</div>
+                    <div className="py-3 text-[12.5px] text-[var(--ink-3)]">此设备暂无历史会话。</div>
                   ) : (
                     <div className="divide-y divide-[var(--hairline)]">
                       {sessions.map((s) => {
@@ -432,7 +432,7 @@ export function NodeDetailPage() {
             </>
           ) : (
             <Card>
-              <CardHeader title="技术细节与安全" description="脱敏诊断信息与节点生命周期控制" />
+              <CardHeader title="技术细节与安全" description="脱敏诊断信息与设备生命周期控制" />
               <CardContent>
                 <div className="flex flex-col gap-4">
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2.5 text-[12.5px]">
@@ -462,9 +462,9 @@ export function NodeDetailPage() {
 
                   <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--danger)]/30 bg-[var(--danger-soft)]/50 px-3.5 py-3">
                     <div>
-                      <div className="text-[12.5px] font-semibold text-[var(--danger-fg)]">删除节点</div>
+                      <div className="text-[12.5px] font-semibold text-[var(--danger-fg)]">删除设备</div>
                       <div className="text-[11.5px] text-[var(--ink-2)]">
-                        {online ? "将立即断开该节点 WSS 连接、吊销凭证并移除记录。" : "移除后将清除 Hub 上的节点记录与熔断状态。"}
+                        {online ? "将立即断开该设备 WSS 连接、吊销凭证并移除记录。" : "移除后将清除 Hub 上的设备记录与熔断状态。"}
                       </div>
                     </div>
                     <Button
@@ -473,7 +473,7 @@ export function NodeDetailPage() {
                       icon={<Trash2 className="size-3.5" strokeWidth={1.75} />}
                       onClick={() => setDeleteDlgOpen(true)}
                     >
-                      {online ? "断开并删除" : "删除节点"}
+                      {online ? "断开并删除" : "删除设备"}
                     </Button>
                   </div>
                 </div>
@@ -486,8 +486,8 @@ export function NodeDetailPage() {
       <Dialog
         open={labelDlgOpen}
         onOpenChange={setLabelDlgOpen}
-        title="编辑节点能力标签"
-        description="使用 key=value 逗号分隔，路由与候选链可基于标签匹配节点。"
+        title="编辑设备能力标签"
+        description="使用 key=value 逗号分隔，路由与候选链可基于标签匹配设备。"
         footer={
           <div className="flex items-center gap-2">
             <Button variant="secondary" size="sm" onClick={() => setLabelDlgOpen(false)}>取消</Button>
@@ -507,7 +507,7 @@ export function NodeDetailPage() {
             value={labelsInput}
             onChange={(e) => setLabelsInput(e.target.value)}
             placeholder="os=darwin,arch=arm64,gpu=apple-m4"
-            aria-label="节点能力标签"
+            aria-label="设备能力标签"
             error={!parsedLabels && "请使用逗号分隔的 key=value 格式，键名不能重复"}
           />
         </div>
@@ -516,8 +516,8 @@ export function NodeDetailPage() {
       <Dialog
         open={renameDlgOpen}
         onOpenChange={setRenameDlgOpen}
-        title="重命名节点"
-        description="更新节点在总台、拓扑图与模型矩阵中的显示名称。"
+        title="重命名设备"
+        description="更新设备在总台、拓扑图与模型矩阵中的显示名称。"
         footer={
           <div className="flex items-center gap-2">
             <Button variant="secondary" size="sm" onClick={() => setRenameDlgOpen(false)}>取消</Button>
@@ -536,8 +536,8 @@ export function NodeDetailPage() {
           <TextField
             value={nameInput}
             onChange={(e) => setNameInput(e.target.value)}
-            placeholder="输入新节点名"
-            aria-label="新节点名称"
+            placeholder="输入新设备名"
+            aria-label="新设备名称"
           />
         </div>
       </Dialog>

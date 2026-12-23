@@ -175,7 +175,7 @@ export function OverviewPage() {
         </div>
         <span className="hidden shrink-0 text-[12px] text-[var(--ink-3)] sm:inline">
           {st
-            ? `${feishuStQ.data?.configured ? (feishuRunning ? "飞书运行中" : feishuStQ.data?.last_error ? "飞书异常" : "飞书已停止") : "飞书未接入"} · ${st.nodes_online}/${st.nodes_total} 节点在线`
+            ? `${feishuStQ.data?.configured ? (feishuRunning ? "飞书运行中" : feishuStQ.data?.last_error ? "飞书异常" : "飞书已停止") : "飞书未接入"} · ${st.nodes_online}/${st.nodes_total} 设备在线`
             : "加载中…"}
         </span>
       </header>
@@ -231,12 +231,12 @@ export function OverviewPage() {
             <div className="flex flex-wrap items-start gap-3 rounded-xl border border-[var(--danger)]/35 bg-[var(--danger-soft)] px-4 py-3 text-[13px]">
               <ServerOff className="mt-0.5 size-4 shrink-0 text-[var(--danger-fg)]" strokeWidth={1.75} />
               <div className="min-w-0 flex-1">
-                <div className="font-semibold text-[var(--danger-fg)]">当前没有在线计算节点，暂时无法派发任务</div>
+                <div className="font-semibold text-[var(--danger-fg)]">当前没有在线设备，暂时无法派发任务</div>
                 <div className="mt-0.5 text-[12.5px] text-[var(--ink-2)]">
-                  请使用默认启用本地节点的 <code className="rounded bg-[var(--sunken)] px-1 py-0.5 font-mono text-[11.5px]">alex hub serve</code>，或在远端机器运行配对命令。
+                  请使用默认启用本地设备的 <code className="rounded bg-[var(--sunken)] px-1 py-0.5 font-mono text-[11.5px]">alex hub serve</code>，或在远端机器运行配对命令。
                 </div>
               </div>
-              <Link href="/nodes" className="shrink-0 text-[12px] font-medium text-[var(--danger-fg)] no-underline hover:underline">查看节点</Link>
+              <Link href="/nodes" className="shrink-0 text-[12px] font-medium text-[var(--danger-fg)] no-underline hover:underline">查看设备</Link>
             </div>
           )}
 
@@ -341,7 +341,7 @@ export function OverviewPage() {
                   {threadsQ.isLoading ? (
                     <div className="flex items-center gap-2 py-2 text-[var(--ink-3)]"><Spinner size={14} /> 加载中…</div>
                   ) : threads.length === 0 ? (
-                    <EmptyState bare title="还没有会话" text="在下方输入框发送第一条任务，或先启动计算节点。" />
+                    <EmptyState bare title="还没有会话" text="在下方输入框发送第一条任务，或先启动设备。" />
                   ) : (
                     <div className="flex flex-col divide-y divide-[var(--hairline)]">
                       {threads.slice(0, 8).map((th) => {
@@ -353,7 +353,7 @@ export function OverviewPage() {
                           ls?.node_id ||
                           nodes.find((n) => n.ID === th.TargetNodeID)?.Name ||
                           th.TargetNodeID ||
-                          "自动节点";
+                          "自动设备";
                         const harnessKey = ls?.harness || "";
                         const harnessLabel = HARNESS_DISPLAY[harnessKey]?.label ?? (harnessKey ? harnessDisplayName(harnessKey) : "自动执行");
                         const modelLabel = ls?.model || "默认模型";
@@ -428,12 +428,12 @@ export function OverviewPage() {
 
               <Card>
                 <CardHeader
-                  title="节点与执行器"
+                  title="设备与执行器"
                   action={<Link href="/nodes" className="text-[12px] text-[var(--working-fg)] no-underline hover:underline">管理</Link>}
                 />
                 <CardContent>
                   {nodes.length === 0 ? (
-                    <div className="text-[12.5px] text-[var(--ink-3)]">尚未配对任何节点。</div>
+                    <div className="text-[12.5px] text-[var(--ink-3)]">尚未配对任何设备。</div>
                   ) : (
                     <div className="flex flex-col gap-3">
                       {nodes.map((n) => (
@@ -542,7 +542,7 @@ export function OverviewPage() {
             disabled={noOnlineNodes}
             placeholder={
               noOnlineNodes
-                ? "请先上线至少一个计算节点后再派发任务…"
+                ? "请先上线至少一个设备后再派发任务…"
                 : autoRoute
                   ? "直接问进度、追问运行中任务，或派发新任务…"
                   : "问 Alex，或直接派发新任务…"

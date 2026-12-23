@@ -18,7 +18,7 @@ test("拓扑折叠、在线筛选、刷新目录、进入执行器与技术细�
   await page.getByRole("button", { name: /拓扑.*收起/ }).click();
   await page.getByRole("button", { name: /拓扑.*展开/ }).click();
   await page.getByRole("radio", { name: /离线/ }).click();
-  await expect(page.getByText("当前筛选下没有节点")).toBeVisible();
+  await expect(page.getByText("当前筛选下没有设备")).toBeVisible();
   await page.getByRole("radio", { name: /在线/ }).click();
   const refresh = page.waitForResponse(/refresh-catalog/);
   await button(page, "刷新目录").click();
@@ -38,18 +38,18 @@ test("拓扑折叠、在线筛选、刷新目录、进入执行器与技术细�
   await button(page, "断开并删除").click();
   await button(page.getByRole("dialog"), "取消").click();
   await expect(page.getByRole("dialog")).toBeHidden();
-  await button(page, "节点").click();
+  await button(page, "设备").click();
   await expect(page).toHaveURL("/nodes");
 });
 
-test("修改节点名和能力标签后刷新可见，不接受损坏的标签", async ({ page, request }) => {
+test("修改设备名和能力标签后刷新可见，不接受损坏的标签", async ({ page, request }) => {
   await page.goto("/nodes/" + (await nodes(request))[0].ID);
   await button(page, "重命名").click();
-  await page.getByLabel("新节点名称").fill("ci-runner");
+  await page.getByLabel("新设备名称").fill("ci-runner");
   await button(page, "保存名称").click();
   await expect(page.getByRole("heading", { name: "ci-runner" })).toBeVisible();
   await button(page, "编辑标签").click();
-  const field = page.getByRole("textbox", { name: "节点能力标签" });
+  const field = page.getByRole("textbox", { name: "设备能力标签" });
   await field.fill("arch=arm64,role=build");
   await button(page, "保存标签").click();
   await expect(page.getByText("role=build")).toBeVisible();
@@ -62,23 +62,23 @@ test("修改节点名和能力标签后刷新可见，不接受损坏的标签",
   expect((await nodes(request))[0].Labels.arch).toBe("arm64");
 });
 
-test("临时节点确认删除后从列表消失，旧链接给出返回入口", async ({ page, request }) => {
+test("临时设备确认删除后从列表消失，旧链接给出返回入口", async ({ page, request }) => {
   const pair = await request.post("/api/v1/nodes/pair", { data: { name: "retired" } });
   expect(pair.ok()).toBeTruthy();
   const id = (await nodes(request)).find((n) => n.Name === "retired").ID;
   await page.goto("/nodes");
-  await button(page, "删除节点 retired").click();
+  await button(page, "删除设备 retired").click();
   await button(page, "确认删除").click();
-  await expect(button(page, "删除节点 retired")).toHaveCount(0);
+  await expect(button(page, "删除设备 retired")).toHaveCount(0);
   await page.goto("/nodes/" + id);
-  await button(page, "返回节点列表").click();
+  await button(page, "返回设备列表").click();
   await expect(page).toHaveURL("/nodes");
   expect((await nodes(request)).map((n) => n.Name)).toEqual(["local"]);
 });
 
 test("配对命令、自定义 Hub、备选安装、刷新和重新打开", async ({ page }) => {
   await page.goto("/nodes");
-  await button(page, "配对节点").click();
+  await button(page, "配对设备").click();
   await page.getByLabel("设备名称").fill("QA Runner");
   await button(page, "生成配对命令").click();
   const dialog = page.getByRole("dialog");
@@ -104,7 +104,7 @@ test("配对命令、自定义 Hub、备选安装、刷新和重新打开", asyn
 test("模型矩阵按权限和推理切换、刷新、目录筛选与无结果", async ({ page }) => {
   await page.goto("/models");
   const refresh = page.waitForResponse(/refresh-catalog/);
-  await button(page, "全部节点刷新").click();
+  await button(page, "全部设备刷新").click();
   expect((await refresh).ok()).toBeTruthy();
   for (const name of ["权限", "推理", "全部"]) {
     const radio = page.getByRole("radio", { name, exact: true });
@@ -131,14 +131,14 @@ test("缺少执行器时不会展示其他执行器的默认模型", async ({ pa
   await expect(page.locator("[data-tier-candidate]").first()).not.toContainText("fake-default");
 });
 
-test("档位自定义模型、备用增删排序、限定节点、持久化", async ({ page, request }) => {
+test("档位自定义模型、备用增删排序、限定设备、持久化", async ({ page, request }) => {
   await page.goto("/models");
   await button(page, "调整默认档位").click();
   await page.getByPlaceholder("例如：日常主力").fill("回归专用");
   await page.getByPlaceholder("说明适合哪类任务").fill("测试优先级");
   await page.getByLabel("搜索候选 #1 的模型").fill("qa-fake");
   await page.getByRole("button", { name: /使用自定义 ID/ }).click();
-  await page.getByText("自动选择节点", { exact: true }).click();
+  await page.getByText("自动选择设备", { exact: true }).click();
   await button(page, "添加备用").click();
   await page.locator('[data-tier-candidate="1"]').getByRole("button", { name: "上移" }).click();
   await page.locator('[data-tier-candidate="0"]').getByRole("button", { name: "删除候选" }).click();

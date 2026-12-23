@@ -362,7 +362,7 @@ for (const width of [1440, 390]) {
       for (let i = 1; i <= 3; i++) {
         const mid = await create(
           request,
-          "第 " + i + " 个版本已完成交接，继续核对剩余交付清单和当前节点",
+          "第 " + i + " 个版本已完成交接，继续核对剩余交付清单和当前设备",
         );
         const r = await request.post("/api/v1/missions/" + mid + "/workspace", {
           headers: { ...headers, Origin: baseURL },

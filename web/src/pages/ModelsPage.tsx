@@ -70,7 +70,7 @@ export function ModelsPage() {
     onSuccess: ({ ok, total }) => {
       void qc.invalidateQueries({ queryKey: ["nodes"] });
       void qc.invalidateQueries({ queryKey: ["tiers"] });
-      setRefreshMsg(`已刷新 ${ok}/${total} 台在线节点目录`);
+      setRefreshMsg(`已刷新 ${ok}/${total} 台在线设备目录`);
       window.setTimeout(() => setRefreshMsg(null), 2600);
     },
   });
@@ -96,7 +96,7 @@ export function ModelsPage() {
 
   const bannerTitle =
     onlineNodes.length === 0
-      ? "当前没有在线计算节点，所有档位均不可派发"
+      ? "当前没有在线设备，所有档位均不可派发"
       : brokenCount > 0
         ? `${brokenCount} 个档位暂无可用候选，请检查执行器健康状态`
         : degradedCount > 0
@@ -135,7 +135,7 @@ export function ModelsPage() {
             disabled={refreshAllMut.isPending || onlineNodes.length === 0}
             onClick={() => refreshAllMut.mutate()}
           >
-            <span className="hidden sm:inline">全部节点刷新</span>
+            <span className="hidden sm:inline">全部设备刷新</span>
             <span className="sm:hidden">刷新</span>
           </Button>
         </div>
@@ -182,19 +182,19 @@ export function ModelsPage() {
 
           {nodesQ.isLoading || tiersQ.isLoading ? (
             <div className="flex items-center gap-2 py-6 text-[var(--ink-3)]">
-              <Spinner size={14} /> 正在加载节点矩阵与多层模型配置…
+              <Spinner size={14} /> 正在加载设备矩阵与多层模型配置…
             </div>
           ) : (
             <>
               {/* 2. Node × Harness Availability Matrix */}
               <Card>
                 <CardHeader
-                  title="节点 × 执行器可用矩阵"
-                  description="熔断按「节点 × 执行器」粒度独立生效，点击任意单元格查看该执行器详情与模型目录。"
+                  title="设备 × 执行器可用矩阵"
+                  description="熔断按「设备 × 执行器」粒度独立生效，点击任意单元格查看该执行器详情与模型目录。"
                 />
                 <CardContent>
                   {nodes.length === 0 ? (
-                    <div className="py-4 text-[12.5px] text-[var(--ink-3)]">尚未配对计算节点，请先在「节点」页面配对节点。</div>
+                    <div className="py-4 text-[12.5px] text-[var(--ink-3)]">尚未配对设备，请先在「设备」页面配对设备。</div>
                   ) : (
                     <>
                     {/* Desktop matrix table */}
@@ -202,7 +202,7 @@ export function ModelsPage() {
                       <table className="w-full min-w-[580px] border-separate border-spacing-1.5 text-[12.5px]">
                         <thead>
                           <tr>
-                            <th className="w-[140px] px-2 pb-1 text-left text-[11.5px] font-medium whitespace-nowrap text-[var(--ink-3)]">节点</th>
+                            <th className="w-[140px] px-2 pb-1 text-left text-[11.5px] font-medium whitespace-nowrap text-[var(--ink-3)]">设备</th>
                             {harnesses.map((h) => {
                               const disp = harnessDisplayName(h);
                               return (
@@ -248,7 +248,7 @@ export function ModelsPage() {
                                         className="alex-matrix-offline cursor-pointer rounded-lg border border-[var(--border)] px-3 py-2 text-[var(--ink-3)] transition-colors hover:border-[var(--border-strong)]"
                                         onClick={() => setExecHarness(h)}
                                       >
-                                        <div className="text-[12px] font-medium">节点离线</div>
+                                        <div className="text-[12px] font-medium">设备离线</div>
                                         <div className="text-[11px]">{nh ? `${count} 模型（缓存）` : "未知"}</div>
                                       </td>
                                     );
@@ -261,7 +261,7 @@ export function ModelsPage() {
                                         onClick={() => setExecHarness(h)}
                                       >
                                         <div className="text-[12px]">未安装</div>
-                                        <div className="text-[11px]">此节点未探测到</div>
+                                        <div className="text-[11px]">此设备未探测到</div>
                                       </td>
                                     );
                                   }
@@ -340,7 +340,7 @@ export function ModelsPage() {
                                       <div className="min-w-0">
                                         <div className="font-medium text-[var(--ink)]">{harnessDisplayName(h)}</div>
                                         <div className="truncate font-mono text-[11px] text-[var(--ink-3)]">
-                                          {nh ? (nh.Capabilities?.catalog?.default_model || `${count} 模型`) : "此节点未探测到"}
+                                          {nh ? (nh.Capabilities?.catalog?.default_model || `${count} 模型`) : "此设备未探测到"}
                                         </div>
                                       </div>
                                     </div>

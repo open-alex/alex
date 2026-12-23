@@ -45,7 +45,7 @@ for (const width of [390, 1440]) {
     const version = (name) => page.locator(`[data-node-version="${name}"]:visible`);
 
     await page.goto("/");
-    await open("节点");
+    await open("设备");
     await expect(page.getByText(`Alex 自己的版本是 ${label}`)).toBeVisible();
     await expect(version("local")).toHaveText(label);
     await expect(version("studio")).toHaveText("版本未知，这台设备要更新");
@@ -67,7 +67,7 @@ for (const width of [390, 1440]) {
     await capture(page, "scan");
     await dialog.getByRole("button", { name: "取消" }).click();
 
-    await open("节点");
+    await open("设备");
     await expect(version("studio")).toContainText("要更新");
     close.push(await connect(baseURL, "studio", tokens.studio, { version: alex.version, commit: alex.commit }));
     await expect(version("studio")).toHaveText(label);

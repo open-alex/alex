@@ -34,8 +34,8 @@ export function TransitionCard() {
         <details>
           <summary className="cursor-pointer font-medium">查看配置差异</summary>
           <p className="my-2">
-            有独立工作区授权的节点使用受管环境。个人全局指令、技能和 MCP
-            不再按目录继承。未授权节点请先核对执行环境。
+            有独立工作区授权的设备使用受管环境。个人全局指令、技能和 MCP
+            不再按目录继承。未授权设备请先核对执行环境。
           </p>
           {skills.data && sources.data && extensions.data ? (
             <>

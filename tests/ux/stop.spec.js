@@ -217,7 +217,7 @@ for (const width of [390, 1440]) {
 
     await page.locator("[data-model-node-trigger]").click();
     for (const [name, value] of [
-      ["覆盖节点", "local"],
+      ["覆盖设备", "local"],
       ["覆盖执行器", "Fake"],
     ]) {
       await page.getByRole("combobox", { name }).click();

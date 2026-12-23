@@ -150,14 +150,14 @@ export function AutomationsPage() {
     },
   });
 
-  const triggers = (triggersQ.data ?? []).filter(t => t.kind !== "condition");
+  const triggers = (triggersQ.data ?? []).filter(trigger => trigger.kind !== "condition");
   const progress = useWorkStatus();
   const tiers = tiersQ.data?.tiers ?? [];
-  const pausedRestoreCount = triggers.filter((t) => t.paused_by_restore).length;
+  const pausedRestoreCount = triggers.filter((trigger) => trigger.paused_by_restore).length;
   const feishuRunning = feishuStQ.data?.running ?? false;
 
   const tierOptions = tiers.length > 0
-    ? tiers.map((t) => ({ value: t.id, label: t.is_default ? `${t.name} · 默认` : t.name, description: t.id }))
+    ? tiers.map((tier) => ({ value: tier.id, label: tier.is_default ? `${tier.name} · 默认` : tier.name, description: tier.id }))
     : [
         { value: "fast", label: "便宜快速", description: "fast" },
         { value: "workhorse", label: "日常主力", description: "workhorse" },

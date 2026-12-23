@@ -299,7 +299,7 @@ const links = [
   { label: "知识库与回收区", href: "/knowledge", icon: BookOpen },
   { label: "模型与执行器", href: "/models", icon: Layers },
   { label: "消息渠道", href: "/channels", icon: Link2 },
-  { label: "节点与设备配对", href: "/nodes", icon: Monitor },
+  { label: "设备与配对", href: "/nodes", icon: Monitor },
   { label: "自动化与路由", href: "/automations", icon: SlidersHorizontal },
   { label: "用量与预算", href: "/telemetry", icon: ArrowUpRight },
 ];

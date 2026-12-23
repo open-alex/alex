@@ -173,7 +173,7 @@ export function TopologyStage({
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-[13px] font-semibold">控制面与数据面拓扑</span>
           <Badge size="sm" tone={online > 0 ? "success" : "neutral"} dot>
-            {online}/{nodes.length} 节点在线
+            {online}/{nodes.length} 设备在线
           </Badge>
           <Badge size="sm">活跃槽位 {slotActive}/{slotCap}</Badge>
         </div>
@@ -271,7 +271,7 @@ export function TopologyStage({
               <div className="text-[13.5px] font-semibold tracking-tight text-[var(--ink)]">Alex Hub</div>
               <div className="text-[10.5px] text-[var(--ink-3)]">控制面 · SQLite WAL</div>
               <Badge size="sm" tone={online > 0 ? "success" : "neutral"} dot className="mt-0.5">
-                {online} 节点在线
+                {online} 设备在线
               </Badge>
             </div>
 
@@ -279,7 +279,7 @@ export function TopologyStage({
             <div className="relative z-10 flex w-[238px] shrink-0 flex-col gap-3">
               {shownNodes.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--card)] px-4 py-5 text-center text-[12px] text-[var(--ink-3)]">
-                  尚未配对节点
+                  尚未配对设备
                 </div>
               ) : (
                 shownNodes.map((n) => {
@@ -366,7 +366,7 @@ export function TopologyStage({
               )}
               {extraCount > 0 && (
                 <div className="text-center text-[10.5px] text-[var(--ink-3)]">
-                  另有 {extraCount} 台节点未在图内展开
+                  另有 {extraCount} 台设备未在图内展开
                 </div>
               )}
             </div>

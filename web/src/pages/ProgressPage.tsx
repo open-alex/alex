@@ -832,7 +832,7 @@ export function MissionWait({
           )}
           {kind === "check" && (
             <TextField
-              label="节点已登记的检查名"
+              label="设备已登记的检查名"
               value={check}
               onChange={(e) => setCheck(e.target.value)}
             />

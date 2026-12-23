@@ -1261,7 +1261,7 @@ export function ChatPage() {
                     disabled={noOnlineNodes || composerBlockedByDetach || threadUnavailable}
                     placeholder={
                       noOnlineNodes
-                        ? "请先上线至少一个计算节点后再发送消息…"
+                        ? "请先上线至少一个设备后再发送消息…"
                         : composerBlockedByDetach
                           ? "当前会话已脱离接管，请先点击上方「强制开启新会话」…"
                           : isRunning

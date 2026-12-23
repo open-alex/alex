@@ -259,7 +259,7 @@ test("G08 事项执行中断开 Hub，离线结果补传且下一条只执行一
   }
 });
 
-test("G08 节点与 Hub 同时退出，无回执的指令人工核对后仍不重发", async ({
+test("G08 设备与 Hub 同时退出，无回执的指令人工核对后仍不重发", async ({
   page,
 }) => {
   const exe = resolve(process.env.UX_BIN || "./bin/alex");

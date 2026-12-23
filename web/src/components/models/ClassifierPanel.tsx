@@ -53,12 +53,12 @@ function sentTo(c: ClassifierCandidate): string {
 }
 
 function trialText(c: ClassifierCandidate): { text: string; tone: "success" | "warning" | "danger" | "neutral" } {
-  const t = c.trial;
-  if (!t) return { text: "还没试过，先不让它停任务", tone: "neutral" };
-  if (t.problem) return { text: `没试成：${t.problem}`, tone: "danger" };
-  const score = `${t.of} 句对 ${t.right} 句 · 误停 ${t.wrong_stops} · 一般 ${t.ms < 1000 ? `${t.ms} 毫秒` : `${(t.ms / 1000).toFixed(1)} 秒`}`;
-  if (t.wrong_stops > 0) return { text: `${score}，不让它停任务`, tone: "warning" };
-  return { text: score, tone: t.right * 5 >= t.of * 4 ? "success" : "warning" };
+  const trial = c.trial;
+  if (!trial) return { text: "还没试过，先不让它停任务", tone: "neutral" };
+  if (trial.problem) return { text: `没试成：${trial.problem}`, tone: "danger" };
+  const score = `${trial.of} 句对 ${trial.right} 句 · 误停 ${trial.wrong_stops} · 一般 ${trial.ms < 1000 ? `${trial.ms} 毫秒` : `${(trial.ms / 1000).toFixed(1)} 秒`}`;
+  if (trial.wrong_stops > 0) return { text: `${score}，不让它停任务`, tone: "warning" };
+  return { text: score, tone: trial.right * 5 >= trial.of * 4 ? "success" : "warning" };
 }
 
 /** 模型页档位列表里的最后一行。 */

@@ -29,18 +29,18 @@ import {
 
 type RailViewMode = "status" | "timeline" | "grouped";
 
-function threadNodeLabel(t: ThreadInfo): string {
+function threadNodeLabel(th: ThreadInfo): string {
   return (
-    t.latest_session?.node_name ||
-    t.latest_session?.node_id ||
+    th.latest_session?.node_name ||
+    th.latest_session?.node_id ||
     ""
   ).trim();
 }
 
-function threadGroupKey(t: ThreadInfo): string {
-  const wt = (t.latest_session?.worktree_path ?? "").trim();
+function threadGroupKey(th: ThreadInfo): string {
+  const wt = (th.latest_session?.worktree_path ?? "").trim();
   if (wt) return wt;
-  const cwd = (t.latest_session?.cwd ?? "").trim();
+  const cwd = (th.latest_session?.cwd ?? "").trim();
   if (cwd && cwd !== ".") return cwd;
   return "未绑定目录（总台/问答）";
 }
@@ -71,7 +71,7 @@ function ThreadRow({
   const isUnknown = thread.Status === "outcome_unknown";
   const rel = formatRelativeShort(thread.UpdatedAt || thread.CreatedAt);
   const harness = thread.latest_session?.harness;
-  const nodeName = threadNodeLabel(thread) || "默认节点";
+  const nodeName = threadNodeLabel(thread) || "默认设备";
   const title = activity.title;
   const canDetach = Boolean(
     thread.latest_session?.session_id &&
@@ -151,7 +151,7 @@ function ThreadRow({
             title={activity.note + " · " + nodeName}
           >
             {activity.note}
-            {nodeName !== "默认节点" ? " · " + nodeName : ""}
+            {nodeName !== "默认设备" ? " · " + nodeName : ""}
           </span>
           <span className="flex shrink-0 items-center gap-1.5">
             {diffTotals && (diffTotals.added > 0 || diffTotals.removed > 0) && (
@@ -276,7 +276,7 @@ export function ThreadListRail({
   });
   const progress = useWorkStatus().data;
   const activities = useMemo(
-    () => new Map(threads.map((t) => [t.ID, threadActivity(t, progress)])),
+    () => new Map(threads.map((th) => [th.ID, threadActivity(th, progress)])),
     [threads, progress],
   );
   const [folded, setFolded] = useState<Record<string, boolean>>({});
@@ -290,8 +290,8 @@ export function ThreadListRail({
 
   const nodeOptions = useMemo(() => {
     const seen = new Set<string>();
-    for (const t of threads) {
-      const label = threadNodeLabel(t);
+    for (const th of threads) {
+      const label = threadNodeLabel(th);
       if (label) seen.add(label);
     }
     return Array.from(seen).sort((a, b) => a.localeCompare(b));
@@ -299,19 +299,19 @@ export function ThreadListRail({
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return threads.filter((t) => {
-      if (nodeFilter !== "all" && threadNodeLabel(t) !== nodeFilter)
+    return threads.filter((th) => {
+      if (nodeFilter !== "all" && threadNodeLabel(th) !== nodeFilter)
         return false;
       if (!q) return true;
-      const title = stripTitleMarkdown(t.Title || t.ID).toLowerCase();
-      const node = threadNodeLabel(t).toLowerCase();
-      const harness = (t.latest_session?.harness || "").toLowerCase();
+      const title = stripTitleMarkdown(th.Title || th.ID).toLowerCase();
+      const node = threadNodeLabel(th).toLowerCase();
+      const harness = (th.latest_session?.harness || "").toLowerCase();
       return (
         title.includes(q) ||
-        activities.get(t.ID)?.search.includes(q) ||
+        activities.get(th.ID)?.search.includes(q) ||
         node.includes(q) ||
         harness.includes(q) ||
-        t.ID.toLowerCase().includes(q)
+        th.ID.toLowerCase().includes(q)
       );
     });
   }, [threads, query, nodeFilter, activities]);
@@ -323,10 +323,10 @@ export function ThreadListRail({
 
   const dirGroups = useMemo(() => {
     const map = new Map<string, ThreadInfo[]>();
-    for (const t of filtered) {
-      const key = threadGroupKey(t);
+    for (const th of filtered) {
+      const key = threadGroupKey(th);
       const list = map.get(key) ?? [];
-      list.push(t);
+      list.push(th);
       map.set(key, list);
     }
     const entries = Array.from(map.entries());
@@ -430,7 +430,7 @@ export function ThreadListRail({
           className="flex h-[26px] min-w-0 flex-1 items-center justify-between gap-1 rounded-[6px] border border-[var(--border)] bg-[var(--fill)] px-2 text-[11.5px] text-[var(--ink-2)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--fill-strong)] hover:text-[var(--ink)]"
         >
           <span className="truncate">
-            {nodeFilter === "all" ? "全部节点" : nodeFilter}
+            {nodeFilter === "all" ? "全部设备" : nodeFilter}
           </span>
           <ChevronDown
             className="size-3 shrink-0 opacity-65"
@@ -462,7 +462,7 @@ export function ThreadListRail({
                   : "text-[var(--ink-2)] hover:bg-[var(--fill)]"
               }`}
             >
-              <span>全部节点</span>
+              <span>全部设备</span>
               {nodeFilter === "all" && (
                 <Check className="size-3.5 shrink-0" strokeWidth={1.75} />
               )}
@@ -564,15 +564,15 @@ export function ThreadListRail({
           <div className="flex flex-col gap-2">
             {threadGroups.map(([key, label, color]) => {
               const items = filtered.filter(
-                (t) => activities.get(t.ID)?.state === key,
+                (th) => activities.get(th.ID)?.state === key,
               );
               if (!items.length) return null;
               const compact = key === "ended" && items.length > 4;
               const collapsed = !query.trim() && (folded[key] ?? compact);
               const visible = collapsed
                 ? items.filter(
-                    (t, i) =>
-                      t.ID === activeId ||
+                    (th, i) =>
+                      th.ID === activeId ||
                       (compact && folded[key] === undefined && i < 4),
                   )
                 : items;

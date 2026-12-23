@@ -8,13 +8,13 @@ import { test, expect, capture } from "./fixture.js";
 // Avoid recording the one-time credential screen or the exchange payload.
 test.use({ video: "off", trace: "off", screenshot: "off" });
 
-test("从页面配对第二个节点，指定节点执行，断开后显示离线", async ({
+test("从页面配对第二个设备，指定设备执行，断开后显示离线", async ({
   page,
   request,
   baseURL,
 }) => {
   await page.goto("/nodes");
-  await page.getByRole("button", { name: "配对节点" }).click();
+  await page.getByRole("button", { name: "配对设备" }).click();
   await page.getByLabel("设备名称").fill("Quality Runner");
   const tokenResponse = page.waitForResponse("**/nodes/pair/tokens");
   await page.getByRole("button", { name: "生成配对命令" }).click();
@@ -60,7 +60,7 @@ test("从页面配对第二个节点，指定节点执行，断开后显示离�
     await page.getByRole("button", { name: "完成" }).click();
     await page.goto("/c");
     await page.locator("[data-model-node-trigger]").click();
-    await page.getByRole("combobox", { name: "覆盖节点" }).click();
+    await page.getByRole("combobox", { name: "覆盖设备" }).click();
     await page.getByRole("option", { name: "Quality Runner" }).click();
     await page.keyboard.press("Escape");
     await page.locator("main textarea").fill("指定设备运行");
@@ -100,7 +100,7 @@ test("从页面配对第二个节点，指定节点执行，断开后显示离�
     await page.getByRole("button", { name: "新建项目" }).click();
     await page.getByLabel("项目名称").fill("远端路径验收");
     await page.getByRole("button", { name: "添加目录" }).click();
-    const device = page.getByLabel("节点 1");
+    const device = page.getByLabel("设备 1");
     await device.selectOption({ label: "Quality Runner" });
     const remote = page.getByRole("button", { name: "Remote application" });
     await remote.click();
@@ -131,11 +131,11 @@ test("从页面配对第二个节点，指定节点执行，断开后显示离�
   await page.reload();
   await page.getByRole("button", { name: "编辑项目" }).click();
   await page.getByRole("button", { name: "浏览目录" }).click();
-  await expect(page.getByRole("alert")).toContainText("节点离线");
+  await expect(page.getByRole("alert")).toContainText("设备离线");
   await page.getByRole("button", { name: "取消" }).click();
   await page.goto("/nodes");
   await page.getByRole("radio", { name: /离线 1/ }).click();
   await expect(
-    page.getByRole("button", { name: "删除节点 Quality Runner" }),
+    page.getByRole("button", { name: "删除设备 Quality Runner" }),
   ).toBeVisible();
 });

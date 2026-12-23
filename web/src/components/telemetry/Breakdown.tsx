@@ -26,7 +26,7 @@ export function Breakdown({ report }: Props) {
     <Card>
       <CardHeader
         title="用量分布明细"
-        description="按执行器、模型或节点查看总用量及输入缓存命中率"
+        description="按执行器、模型或设备查看总用量及输入缓存命中率"
         action={
           <SegmentedControl
             size="sm"
@@ -37,7 +37,7 @@ export function Breakdown({ report }: Props) {
             options={[
               { value: "harness", label: "按执行器" },
               { value: "model", label: "按模型" },
-              { value: "node", label: "按节点" },
+              { value: "node", label: "按设备" },
             ]}
           />
         }
@@ -51,7 +51,7 @@ export function Breakdown({ report }: Props) {
               <thead>
                 <tr className="border-b border-[var(--hairline)] text-left text-[11.5px] font-medium text-[var(--ink-3)]">
                   <th className="whitespace-nowrap pb-2 pr-3">
-                    {dim === "harness" ? "执行器" : dim === "model" ? "模型" : "节点"}
+                    {dim === "harness" ? "执行器" : dim === "model" ? "模型" : "设备"}
                   </th>
                   <th className="w-[34%] whitespace-nowrap pb-2 pr-3">占比</th>
                   <th className="whitespace-nowrap pb-2 pr-3 text-right">记录</th>

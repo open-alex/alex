@@ -25,7 +25,7 @@ for (const width of [390, 1440]) {
       await page.getByRole("link", { name: "项目", exact: true }).click();
       const click = (name) =>
         page.getByRole("button", { name, exact: true }).click();
-      await expect(page.getByText("跨节点仓库")).toHaveCount(0);
+      await expect(page.getByText("跨设备仓库")).toHaveCount(0);
       await expect(page.getByLabel("搜索仓库")).toHaveCount(0);
       await page.getByRole("link", { name: "管理仓库" }).click();
       await expect(page).toHaveURL("/repositories");

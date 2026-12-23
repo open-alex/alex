@@ -49,7 +49,7 @@ for (const [name, mobile, reduced] of [["桌面", false, false], ["窄屏", true
 
     test("配对面板进出、键盘关闭和焦点复位", async ({ page }) => {
       await page.goto("/nodes");
-      const open = page.getByRole("button", { name: "配对节点" });
+      const open = page.getByRole("button", { name: "配对设备" });
       await fits(open);
       // Slow only Chromium's compositor, leaving the page's JS timers
       // untouched. A wall-clock unmount must not truncate a slow exit.

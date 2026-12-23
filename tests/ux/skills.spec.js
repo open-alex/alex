@@ -24,7 +24,7 @@ for (const width of [390, 1440]) {
     await expect(page.getByText("sample-review · v1 · 已启用")).toBeVisible();
     await page.reload();
     await page.getByText("sample-review · v1 · 已启用").click();
-    await page.getByText(/节点环境 ·/).click();
+    await page.getByText(/设备环境 ·/).click();
     await expect(page.getByText("需要升级或授权工作区")).toBeVisible();
     await capture(page, "skill-summary");
     await click("撤销授权");

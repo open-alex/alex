@@ -46,11 +46,11 @@ export function DeleteNodeDialog({ node, open, onOpenChange, onDeleted }: Props)
       onOpenChange={handleOpenChange}
       width={460}
       closeOnBackdrop={false}
-      title={online ? `确认断开并删除在线节点「${node.Name}」？` : `确认删除节点「${node.Name}」？`}
+      title={online ? `确认断开并删除在线设备「${node.Name}」？` : `确认删除设备「${node.Name}」？`}
       description={
         online
-          ? "将立即断开该节点的 WSS 连接、吊销凭证并从 Hub 移除记录；如需重新接入请重新配对。"
-          : "将从 Hub 移除该节点记录与熔断状态；若需重新接入需重新生成配对命令。"
+          ? "将立即断开该设备的 WSS 连接、吊销凭证并从 Hub 移除记录；如需重新接入请重新配对。"
+          : "将从 Hub 移除该设备记录与熔断状态；若需重新接入需重新生成配对命令。"
       }
       footer={
         <div className="flex items-center gap-2">
@@ -73,7 +73,7 @@ export function DeleteNodeDialog({ node, open, onOpenChange, onDeleted }: Props)
         {online && (
           <div className="flex items-start gap-2 rounded-lg border border-[var(--danger)]/35 bg-[var(--danger-soft)] px-3 py-2 text-[12px] text-[var(--danger-fg)]">
             <AlertTriangle className="mt-0.5 size-3.5 shrink-0" strokeWidth={1.75} />
-            <span>该节点当前处于在线状态，强制删除会立即切断连接并中断其上运行中的会话。</span>
+            <span>该设备当前处于在线状态，强制删除会立即切断连接并中断其上运行中的会话。</span>
           </div>
         )}
 

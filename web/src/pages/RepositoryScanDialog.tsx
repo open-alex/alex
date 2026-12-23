@@ -128,7 +128,7 @@ export function RepositoryScanDialog({
               </label>
             );
           })}
-          {!nodes.length && <p>没有可扫描的设备，请先连接节点。</p>}
+          {!nodes.length && <p>没有可扫描的设备，请先连接设备。</p>}
         </div>
         <Switch
           label="参考原生会话工作目录"

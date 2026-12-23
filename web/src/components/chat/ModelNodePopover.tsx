@@ -83,8 +83,8 @@ export function ModelNodePopover({
     onOpenChange?.(next);
   };
 
-  const defaultTier = tiers.find((t) => t.is_default) ?? tiers[0];
-  const activeTier = tiers.find((t) => t.id === selectedTierId) ?? defaultTier;
+  const defaultTier = tiers.find((tier) => tier.is_default) ?? tiers[0];
+  const activeTier = tiers.find((tier) => tier.id === selectedTierId) ?? defaultTier;
   // Mirror the Hub's override policy. Another harness's first-choice
   // candidate can have a different model and reasoning effort.
   const tierAvail = useMemo(() => {
@@ -152,7 +152,7 @@ export function ModelNodePopover({
         onClick={() => setPopOpen(!open)}
         aria-haspopup="dialog"
         aria-expanded={open}
-        title={`节点：${effectiveNode} · 执行器：${HARNESS_DISPLAY[effectiveHarness]?.label || effectiveHarness}${effectiveModel ? ` · 模型：${effectiveModel}` : ""}`}
+        title={`设备：${effectiveNode} · 执行器：${HARNESS_DISPLAY[effectiveHarness]?.label || effectiveHarness}${effectiveModel ? ` · 模型：${effectiveModel}` : ""}`}
         className={`flex h-7 max-w-[230px] items-center gap-1.5 rounded-[7px] px-2 text-[12px] transition-colors disabled:opacity-45 ${
           open || isOverridden
             ? "bg-[var(--fill-strong)] text-[var(--ink)]"
@@ -183,7 +183,7 @@ export function ModelNodePopover({
         <div className="flex flex-col gap-2.5 p-3">
           <div className="flex items-center justify-between border-b border-[var(--hairline)] pb-2">
             <div>
-              <div className="text-[12.5px] font-semibold text-[var(--ink)]">节点与模型</div>
+              <div className="text-[12.5px] font-semibold text-[var(--ink)]">设备与模型</div>
               <div className="text-[11px] text-[var(--ink-3)]">切换后可能开启新会话，仅交接部分上下文</div>
             </div>
             {isOverridden && (
@@ -203,9 +203,9 @@ export function ModelNodePopover({
             <Select
               size="sm"
               value={activeTier?.id ?? "workhorse"}
-              options={tiers.map((t) => ({
-                value: t.id,
-                label: t.is_default ? `${t.name} · 默认` : t.name,
+              options={tiers.map((tier) => ({
+                value: tier.id,
+                label: tier.is_default ? `${tier.name} · 默认` : tier.name,
               }))}
               aria-label="选择档位"
               onChange={(val) => {
@@ -217,7 +217,7 @@ export function ModelNodePopover({
 
           <div className="grid grid-cols-2 gap-2">
             <div className="flex flex-col gap-1">
-              <label className="text-[11px] font-medium text-[var(--ink-3)]">节点</label>
+              <label className="text-[11px] font-medium text-[var(--ink-3)]">设备</label>
               <Select
                 size="sm"
                 value={override.node || "auto"}
@@ -225,7 +225,7 @@ export function ModelNodePopover({
                   { value: "auto", label: "自动" },
                   ...onlineNodes.map((n) => ({ value: n.Name, label: n.Name })),
                 ]}
-                aria-label="覆盖节点"
+                aria-label="覆盖设备"
                 onChange={(val) =>
                   onOverrideChange({ ...override, node: val === "auto" ? "" : val })
                 }

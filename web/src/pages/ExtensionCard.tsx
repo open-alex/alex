@@ -8,7 +8,7 @@ import { TextArea } from "@/components/affect/text-area-clean";
 
 const key = ["extensions"];
 const events: Record<string, string> = {
-  Plugin: "节点插件 · 文本处理",
+  Plugin: "设备插件 · 文本处理",
   PreToolUse: "MCP 调用前 · 可拦截",
   PostToolUse: "MCP 调用后 · 记录",
   SessionStart: "会话启动 · 可拦截",

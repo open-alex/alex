@@ -12,7 +12,7 @@ async function createProject(page, folder) {
   await field(page, "项目名称").fill("工作台回归");
   if (folder) {
     await button(page, "添加目录").click();
-    await field(page, "节点 1").selectOption({ label: "local" });
+    await field(page, "设备 1").selectOption({ label: "local" });
     await field(page, "目录 1").fill(folder);
   }
   await button(page, "保存项目").click();
@@ -164,7 +164,7 @@ test("项目关联旧事项，事项绑定旧对话只归类不派发", async ({
   await expect(link(page, /原有讨论/)).toBeVisible();
 });
 
-test("浏览节点目录，过滤中文空格，识别仓库并在保存时复核", async ({
+test("浏览设备目录，过滤中文空格，识别仓库并在保存时复核", async ({
   page,
   hubHome,
   request,
