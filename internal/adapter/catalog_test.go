@@ -101,6 +101,9 @@ func TestParseAgyModelsOutputAndEffort(t *testing.T) {
 	if !cat.Models[0].IsDefault || cat.Models[1].Label != "Gemini Neon (Low)" {
 		t.Fatalf("unexpected agy models: %+v", cat.Models)
 	}
+	if efforts := cat.Models[1].SupportedEfforts; efforts == nil || len(efforts) != 0 {
+		t.Fatalf("its models leave no choice of effort, got %v", efforts)
+	}
 	if got := NormalizeAgyEffort("ultra"); got != "max" {
 		t.Fatalf("want max for ultra, got %q", got)
 	}

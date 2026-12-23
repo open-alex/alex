@@ -219,6 +219,7 @@ func TestReplayAModelTheAccountCannotUse(t *testing.T) {
 	for name, ad := range map[string]protocol.HarnessAdapter{
 		"codex":  NewCodexAdapter(writeCodexReplay(t, replayFixturePath(t, "codex/turn_model_refused.ndjson")), ""),
 		"claude": NewClaudeAdapter(writeReplayScript(t, replayFixturePath(t, "claude/turn_model_refused.ndjson")), ""),
+		"agy":    NewAgyAdapter(writeReplayScript(t, replayFixturePath(t, "agy/turn_model_refused.ndjson")), ""),
 	} {
 		t.Run(name, func(t *testing.T) {
 			if err := ad.StartOrResume(t.Context(), protocol.AdapterStartRequest{SessionID: "ses_replay_model", CWD: t.TempDir(), UserPrompt: strings.Repeat("replay", 1<<14)}); err != nil {
@@ -300,6 +301,9 @@ func TestReplayAgySuccessAndRateLimitAndFlagsOrder(t *testing.T) {
 	lines := strings.Split(strings.TrimSpace(string(rawArgs)), "\n")
 	if len(lines) < 2 || lines[len(lines)-2] != "-p" {
 		t.Fatalf("expected `-p <prompt>` as the last two args, got %v", lines)
+	}
+	if slices.Contains(lines, "--effort") || !slices.Contains(lines, "agy-model-replay") {
+		t.Fatalf("a model of agy's list is one at a set effort, got %v", lines)
 	}
 	if strings.Contains(string(rawArgs), "--mcp-config") {
 		t.Fatalf("agy must not receive unsupported --mcp-config flag, got %v", lines)

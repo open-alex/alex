@@ -343,6 +343,8 @@ func (a *AgyAdapter) emitError(sid domain.SessionID, cls domain.ErrorClass, msg 
 func classifyAgyError(msg string) domain.ErrorClass {
 	low := strings.ToLower(msg)
 	switch {
+	case strings.Contains(low, "is not recognized as a known model"):
+		return domain.ErrModel
 	case strings.Contains(low, "429") || strings.Contains(low, "rate_limit") || strings.Contains(low, "quota") || strings.Contains(low, "exhausted"):
 		return domain.ErrRateLimit
 	case strings.Contains(low, "401") || strings.Contains(low, "unauthorized") || strings.Contains(low, "not logged in") || strings.Contains(low, "auth"):

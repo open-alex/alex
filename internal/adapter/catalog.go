@@ -462,7 +462,7 @@ func ParseAgyModelsOutput(raw string) domain.HarnessCatalog {
 			ID:               id,
 			Label:            label,
 			IsDefault:        isDef,
-			SupportedEfforts: append([]string(nil), defaultAgyEfforts...),
+			SupportedEfforts: []string{}, // see TranslateEffort
 		})
 	}
 	if len(cat.Models) == 0 {
