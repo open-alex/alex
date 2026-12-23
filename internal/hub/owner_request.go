@@ -168,6 +168,11 @@ func ownerRequest(ctx context.Context, h *Hub, sess domain.Session, th domain.Th
 	if c.turn.Entry == "" {
 		return nil, errNotOwner
 	}
+	goal, err := openGoal(ctx, h, th.MissionID)
+	if err != nil {
+		return nil, err
+	}
+	c.th.MissionID = goal.ID
 	// From here on it no longer matters whether the turn is stopped or the
 	// device goes away. What was begun is finished and recorded.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)

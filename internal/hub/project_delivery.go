@@ -15,9 +15,27 @@ import (
 	"github.com/open-alex/alex/internal/store"
 )
 
+// openGoal returns the goal a conversation works for, or none. What is said and
+// changed after a goal was closed is not for it any more.
+func openGoal(ctx context.Context, h *Hub, mid domain.MissionID) (domain.Mission, error) {
+	if mid == "" {
+		return domain.Mission{}, nil
+	}
+	m, _, err := h.store.GetMission(ctx, mid)
+	if err != nil || m.Status == domain.MissionCompleted || m.Status == domain.MissionArchived {
+		return domain.Mission{}, err
+	}
+	return m, nil
+}
+
 func (h *Hub) observeProject(ctx context.Context, req SendRequest, th domain.Thread, p *protocol.DispatchCommandParams, node domain.NodeID) store.HostedProject {
 	// Chat on the private site and in Feishu stays out of delivery for now. A
 	// goal still closes after its first passing step.
+	goal, err := openGoal(ctx, h, th.MissionID)
+	if err != nil {
+		return store.HostedProject{}
+	}
+	th.MissionID = goal.ID
 	mine := req.ownerBinding == webOwner && !req.remoteWebOwner || req.coordinator
 	if !mine && th.MissionID != "" { // wherever it is said, it can change what is being checked
 		c, err := h.store.Control(ctx, th.MissionID)
@@ -39,7 +57,6 @@ func (h *Hub) observeProject(ctx context.Context, req SendRequest, th domain.Thr
 		if !found || linked.ID != project.ID {
 			return store.HostedProject{}
 		}
-		// There is nothing left to deliver, but the owner can go on talking.
 		if h.projectScope(ctx, project, th.MissionID) == "" {
 			return store.HostedProject{}
 		}
@@ -61,18 +78,13 @@ func (h *Hub) observeProject(ctx context.Context, req SendRequest, th domain.Thr
 // Stamp only policy and goal identity. Never persist the owner's private
 // context just to rehydrate the node's original observation scope.
 func (h *Hub) projectScope(ctx context.Context, p store.HostedProject, mid domain.MissionID) string {
-	if p.ID == "" {
+	goal, err := openGoal(ctx, h, mid)
+	if p.ID == "" || err != nil || goal.ID != "" && goal.Status != domain.MissionActive {
 		return ""
-	}
-	var rev string
-	if mid != "" {
-		if err := h.store.Reader().QueryRowContext(ctx, `SELECT current_revision_id FROM missions WHERE id=? AND status='active'`, mid).Scan(&rev); err != nil {
-			return ""
-		}
 	}
 	p.Default = false
 	payload, _ := json.Marshal(p.ProjectPolicy)
-	return domain.ComputeHash(p.ID, string(payload), string(mid), rev)
+	return domain.ComputeHash(p.ID, string(payload), string(goal.ID), string(goal.CurrentRevisionID))
 }
 
 // Only an observed change in the same owner-registered checkout can enter
@@ -97,7 +109,11 @@ func (h *Hub) acceptChange(ctx context.Context, th domain.Thread, sess domain.Se
 	if !ok || project.ID != pid || project.Repository != change.Repository {
 		return nil
 	}
-	mid := th.MissionID
+	goal, err := openGoal(ctx, h, th.MissionID)
+	if err != nil {
+		return err
+	}
+	mid := goal.ID
 	if stamp == "" || stamp != h.projectScope(ctx, project, mid) {
 		change.Conflict = say.T("执行期间目标或托管范围已变化，暂不交付。")
 	}
@@ -105,7 +121,13 @@ func (h *Hub) acceptChange(ctx context.Context, th domain.Thread, sess domain.Se
 		return nil
 	}
 	if mid == "" { // a thing of its own, never a part of some goal that happens to be open
-		title := shorten(cleanThreadTitle(th.Title), 70)
+		about := th.Title
+		if th.MissionID != "" { // that is the name of what is closed
+			if turn, err := h.store.SpokenTurn(ctx, sess.ID); err == nil {
+				about = cmp.Or(turn.Text, about)
+			}
+		}
+		title := shorten(cleanThreadTitle(about), 70)
 		m, _, e := h.store.CreateLinkedMission(ctx, domain.Mission{AgentID: th.AgentID, Title: title}, title, nil, nil, alexAuthor, project.ID, th.ID)
 		if e != nil {
 			return e

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -389,6 +390,67 @@ func TestASmallFixIsNotPartOfAnotherGoal(t *testing.T) {
 	}
 	if got := missionStatus(t, h, big); got != domain.MissionActive {
 		t.Errorf("the goal is %s", got)
+	}
+}
+
+// A conversation goes on after its goal is done. What it changes then is looked
+// after like any other change, and what the goal came to stays as it was.
+func TestAfterTheGoalIsDone(t *testing.T) {
+	h, cmds := ownerSite(t)
+	id := speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "登录页你盯到上线"}, viaLocal).ThreadID
+	cmd := nextDispatch(t, cmds)
+	first := domain.MissionID(asks(t, h, cmd, map[string]any{"action": "goal", "goal": "登录页上线"})["mission_id"].(string))
+	changed(t, h, cmd)
+	passes(t, h, first)
+	if w := webCall(t, h, "POST", "/api/v1/missions/"+string(first)+"/workspace", map[string]any{"action": "complete", "checked": []int{}, "revision": 1}, nil); w.Code != http.StatusOK {
+		t.Fatal(w.Code, w.Body)
+	}
+	before := board(t, h).Done
+	say := func(prompt string) protocol.DispatchCommandParams {
+		t.Helper()
+		speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": prompt, "thread_id": string(id)}, viaLocal)
+		cmd := nextDispatch(t, cmds)
+		if cmd.ObserveRepo != hostedRepo {
+			t.Fatalf("nobody looks after what %q changes", prompt)
+		}
+		return cmd
+	}
+
+	finishReply(t, h, say("标题现在是什么颜色"))
+	if got := mustThread(t, h, id).MissionID; got != first {
+		t.Fatalf("a question made a task: %q", got)
+	}
+
+	changed(t, h, say("标题再改大一点"))
+	second := mustThread(t, h, id).MissionID
+	if second == first {
+		t.Fatal("the change is nobody's")
+	}
+	passes(t, h, second)
+	if got := missionStatus(t, h, second); got != domain.MissionCompleted {
+		t.Errorf("the change is %s", got)
+	}
+	if _, it := placed(t, h, ofMission(second)); it.Title != "标题再改大一点" {
+		t.Errorf("the change is called %q", it.Title)
+	}
+	was := slices.IndexFunc(before, ofMission(first))
+	is := slices.IndexFunc(board(t, h).Done, ofMission(first))
+	if was < 0 || is < 0 || !reflect.DeepEqual(before[was], board(t, h).Done[is]) {
+		t.Errorf("the goal looks different now: %+v, was %+v", board(t, h).Done, before)
+	}
+	var page struct{ Threads []domain.Thread }
+	if w := webCall(t, h, "GET", "/api/v1/missions/"+string(first), nil, nil); json.Unmarshal(w.Body.Bytes(), &page) != nil || len(page.Threads) != 1 || page.Threads[0].ID != id {
+		t.Errorf("the goal has lost its conversation: %s", w.Body)
+	}
+
+	cmd = say("注册页你也盯到上线")
+	third := domain.MissionID(asks(t, h, cmd, map[string]any{"action": "goal", "goal": "注册页上线"})["mission_id"].(string))
+	changed(t, h, cmd)
+	if third == second || third == first || mustThread(t, h, id).MissionID != third || missionStatus(t, h, third) != domain.MissionActive {
+		t.Errorf("the next goal is %q", third)
+	}
+	if _, it := placed(t, h, ofMission(third)); it.Phase != "checking" {
+		t.Errorf("its first change is not looked after: %+v", it)
 	}
 }
 
