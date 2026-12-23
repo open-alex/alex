@@ -46,6 +46,7 @@
 - `inbound_commands(command_id TEXT PRIMARY KEY, session_id TEXT, kind TEXT, status TEXT, result_json TEXT, received_at TEXT)` — 收到重复 `command_id` 时直接返回既有状态，绝不重复拉起 CLI 进程。
 - `outbound_events(node_event_seq INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, event_type TEXT, payload_json TEXT, hub_acked INTEGER DEFAULT 0, created_at TEXT)` — 断线重连后按 `last_hub_acked_seq` 严格保序补传。
 - `active_worktrees(worktree_path TEXT PRIMARY KEY, repo_root TEXT, branch_name TEXT, session_id TEXT, created_at TEXT)` — 崩溃恢复与清理依据。
+- `turn_changes(session_id TEXT PRIMARY KEY, root TEXT, before_commit TEXT, after_commit TEXT, running TEXT)` — 直接改仓库的那一轮前后两份快照，用来回答改了哪些文件。
 
 ---
 
@@ -54,6 +55,8 @@
 1. **Hub <-> Node WSS 控制面协议（JSON-RPC 帧）**：
    - `node.register` / `node.heartbeat`（携带 `labels`、`harnesses`、`last_node_event_seq`）
    - `hub.dispatch_command`（`command_id`、`session_id`、`harness`、`model`、`cwd`、`scope_roots`、`worktree_mode`、`prefix_block`、`ledger_block`、`user_prompt`、`approval_mode`）
+   - `node.harnesses`（执行器起不来或恢复时，设备主动报最新状态，格式同刷新目录的回复）
+   - `hub.turn_changes`（只带 `session_id`，回这个对话改了哪些文件和差异，有上限）
    - `hub.steer_turn` / `hub.interrupt_turn` / `hub.resolve_approval`
    - `node.event`（附带单调 `node_event_seq`：`session.started`、`assistant.delta`、`assistant.message`、`approval.requested`、`usage.reported`、`session.completed`、`session.error`）
    - `hub.ack_events`（批量确认 `up_to_seq`）
