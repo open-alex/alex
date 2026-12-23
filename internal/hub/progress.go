@@ -25,6 +25,7 @@ type ProgressItem struct {
 	Detail     string              `json:"detail"`
 	Generation string              `json:"generation,omitempty"`
 	Phase      string              `json:"phase"`
+	Step       string              `json:"step,omitempty"` // what it is at, from the tool it used last
 	Since      time.Time           `json:"since"`
 	AskAt      *time.Time          `json:"ask_at,omitempty"`
 	NextCheck  *time.Time          `json:"next_check,omitempty"`
@@ -305,13 +306,6 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 			p.Owner = append(p.Owner, r)
 		}
 	}
-	for i, r := range p.Doing {
-		if t := tm[r.Thread]; t.Status == "queued" || t.Status == "running" || t.Status == "starting" {
-			if state, text := whereAt(ctx, h, t); state != "running" {
-				p.Doing[i].Phase, p.Doing[i].Detail = state, text
-			}
-		}
-	}
 	for _, t := range threads {
 		if t.MissionID != "" || waiting[t.ID] {
 			continue
@@ -319,7 +313,6 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 		r := ProgressItem{Thread: t.ID, Title: cleanThreadTitle(t.Title), Phase: t.Status, Unassigned: true, Since: t.UpdatedAt}
 		switch t.Status {
 		case "queued", "running", "starting":
-			r.Phase, r.Detail = whereAt(ctx, h, t)
 			p.Doing = append(p.Doing, r)
 		case "outcome_unknown":
 			r.Detail = say.T("会话已中断，执行结果未确认。不会自动重发。")
@@ -328,6 +321,9 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 			r.Detail = say.T("未关联事项 · %s", unresolvedReason(t.Status))
 			p.Owner = append(p.Owner, r)
 		}
+	}
+	if e = showWhereAt(ctx, h, p.Doing, tm); e != nil {
+		return p, e
 	}
 	answered, e := answeredTurns(ctx, h, now.Add(-doneShown))
 	if e != nil {

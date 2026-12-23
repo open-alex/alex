@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
 )
@@ -189,6 +190,53 @@ func failedTurns(ctx context.Context, h *Hub) (out []failedTurn, err error) {
 		out = append(out, failedTurn{failedItem(c, times), !c.seen && !c.ended.Before(since)})
 	}
 	return out, nil
+}
+
+// showWhereAt adds to what is being done since when, and what it is at.
+func showWhereAt(ctx context.Context, h *Hub, items []ProgressItem, threads map[domain.ThreadID]domain.Thread) error {
+	turns, err := lastTurns(ctx, h, `t.status IN ('running', 'starting', 'queued')`)
+	if err != nil {
+		return err
+	}
+	began := map[domain.ThreadID]time.Time{}
+	for _, c := range turns {
+		began[c.thread] = c.began
+	}
+	for i := range items {
+		it := &items[i]
+		t := threads[it.Thread]
+		if t.Status != "queued" && t.Status != "running" && t.Status != "starting" {
+			continue // its change is being checked
+		}
+		if at := began[t.ID]; !at.IsZero() {
+			it.Since = at
+		}
+		state, text := whereAt(ctx, h, t)
+		if state != "running" || it.Mission == "" {
+			it.Phase, it.Detail = state, text
+		}
+		if state == "running" {
+			it.Step = stepNow(ctx, h, t.ID, it.Since)
+		}
+	}
+	return nil
+}
+
+// stepNow names the tool a turn used last. Before the first one there is
+// nothing to say.
+func stepNow(ctx context.Context, h *Hub, tid domain.ThreadID, began time.Time) string {
+	var tool, target string
+	err := h.store.Reader().QueryRowContext(ctx, `SELECT tool, target FROM tool_runs
+WHERE thread_id=? AND message_id='' AND kind<>'thinking' AND rtrim(started_at, 'Z')>=? ORDER BY rtrim(started_at, 'Z') DESC, rowid DESC LIMIT 1`, tid, sqlTime(began)).Scan(&tool, &target)
+	if err != nil {
+		return ""
+	}
+	label := protocol.HumanizeTool(tool)
+	target = shorten(strings.Join(strings.Fields(store.RedactAndBoundPreview(target, 1200)), " "), 80)
+	if label.Category == "command" && target != "" {
+		return say.T("运行 %s", target)
+	}
+	return strings.TrimSpace(label.DisplayName + " " + target)
 }
 
 // answeredTurns lists the conversations outside any mission that were answered,

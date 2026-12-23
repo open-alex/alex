@@ -332,3 +332,50 @@ func TestSummarySaysWhatThereIsToDecide(t *testing.T) {
 		t.Errorf("%+v %v", page.Owner, err)
 	}
 }
+
+// How long it has been going on counts from the start of the turn, and what it
+// is at comes from the tool it used last.
+func TestWorkShowsItsStartAndStep(t *testing.T) {
+	h, cmds := ownerSite(t)
+	setTestNow(h, time.Now().UTC())
+	id := speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "查一下慢查询"}, viaLocal).ThreadID
+	cmd := nextDispatch(t, cmds)
+	_, first := placed(t, h, inThread(id))
+	if first.Phase != "running" || first.Step != "" || time.Since(first.Since).Abs() > time.Minute {
+		t.Fatalf("%+v", first)
+	}
+	use := func(kind, tool, target string) {
+		t.Helper()
+		time.Sleep(2 * time.Millisecond)
+		setTestNow(h, time.Now().UTC())
+		raw, err := json.Marshal(map[string]string{"id": domain.NewID("trn"), "kind": kind, "tool": tool, "target": target, "command_id": cmd.CommandID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		h.handleNodeEvent(t.Context(), protocol.NodeEventParams{SessionID: cmd.SessionID, EventType: protocol.EventToolStarted, Payload: raw})
+	}
+	for _, tc := range []struct{ kind, tool, target, want string }{
+		{"command", "shell", "go test ./...", "运行 go test ./..."},
+		{"thinking", "reasoning", "", "运行 go test ./..."},
+		{"file", "read", "internal/hub/progress.go", "读取文件 internal/hub/progress.go"},
+	} {
+		use(tc.kind, tc.tool, tc.target)
+		if _, it := placed(t, h, inThread(id)); it.Step != tc.want || !it.Since.Equal(first.Since) {
+			t.Errorf("after %s: %q since %v, want %q since %v", tc.tool, it.Step, it.Since, tc.want, first.Since)
+		}
+	}
+	finishReply(t, h, cmd)
+
+	// The next turn starts afresh, and a goal set in it counts from there too.
+	time.Sleep(2 * time.Millisecond)
+	tell(t, h, id, "再看看索引", nil)
+	next := nextDispatch(t, cmds)
+	_, again := placed(t, h, inThread(id))
+	if again.Step != "" || !again.Since.After(first.Since) {
+		t.Errorf("%+v", again)
+	}
+	asks(t, h, next, map[string]any{"action": "goal", "goal": "慢查询都有索引"})
+	if _, it := placed(t, h, inThread(id)); it.Mission == "" || !it.Since.Equal(again.Since) || it.Step != "按你的要求登记" {
+		t.Errorf("%+v", it)
+	}
+}

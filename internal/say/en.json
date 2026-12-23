@@ -1217,6 +1217,7 @@
   "路径": "Path",
   "身份或令牌无效，请核对后重试。": "The identity or token is invalid. Check them and try again.",
   "过一会儿%s说「继续」": "%s and say “continue” in a little while",
+  "运行 %s": "Running %s",
   "运行中": "Running",
   "运行命令": "Run command",
   "运行失败": "The run failed",
