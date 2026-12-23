@@ -297,11 +297,8 @@ func TestAModelDoesNotGiveItselfLeave(t *testing.T) {
 			}
 		}
 		w := webCall(t, h, "PATCH", "/api/v1/config", map[string]any{"default_permission": "bypass"}, via)
-		if w.Code != http.StatusForbidden || h.GetRuntimeConfig(t.Context()).DefaultPermission != was.DefaultPermission {
+		if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "请在网页的设置里改") || h.GetRuntimeConfig(t.Context()).DefaultPermission != was.DefaultPermission {
 			t.Errorf("%s: %d %s", name, w.Code, w.Body)
-		}
-		if speaks := name == "alex 命令" || name == "本人令牌"; speaks != strings.Contains(w.Body.String(), "请在网页的设置里改") {
-			t.Errorf("%s is told: %s", name, w.Body)
 		}
 	}
 	if open, err := h.store.ListApprovals(t.Context(), string(domain.ApprovalPending)); err != nil || len(open) != 2 {

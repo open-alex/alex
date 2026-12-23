@@ -46,6 +46,7 @@ var (
 	wordsAreHis     = say.Later("这句话只有本人能重发或删掉")
 	approvalIsHis   = say.Later("只有本人能批准或拒绝，请在网页或飞书里批")
 	feishuIsHis     = say.Later("飞书渠道只有本人能管理")
+	settingsAreHis  = say.Later("设置只有本人能改，请在网页的设置里改")
 	ownerOnly       = say.Later("这件事只有本人能做。请用本人网页，或在装着 Alex 的那台设备上用 alex 命令")
 )
 
@@ -92,8 +93,8 @@ var doors = map[string]door{
 	"POST /api/v1/triggers/{schedule}/resume":    {who: onlyTheOwner, say: schedulesAreHis},
 
 	// how Alex itself is set up. For the default permission see permissionIsHis.
-	"PATCH /api/v1/config":                           {who: ownerFromAfar},
-	"PUT /api/v1/config":                             {who: ownerFromAfar},
+	"PATCH /api/v1/config":                           {who: ownerFromAfar, say: settingsAreHis},
+	"PUT /api/v1/config":                             {who: ownerFromAfar, say: settingsAreHis},
 	"POST /api/v1/nodes/pair":                        {who: ownerFromAfar},
 	"POST /api/v1/nodes/pair/tokens":                 {who: ownerFromAfar},
 	"PATCH /api/v1/nodes/{device}":                   {who: ownerFromAfar},

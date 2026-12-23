@@ -497,7 +497,7 @@ func runConfigCmd(ctx context.Context, cfg appConfig, args []string) error {
 	harness := fs.String("harness", "\x00", "default harness: cc|codex|fake (empty/auto clears)")
 	model := fs.String("model", "\x00", "default model id (empty/default clears)")
 	effort := fs.String("effort", "\x00", "default effort: low|medium|high|xhigh|max|ultra (empty/default clears)")
-	perm := fs.String("perm", "\x00", "refused here: the owner changes it in the settings on the web page")
+	perm := fs.String("perm", "", "not settable here: change it in the settings on the web page")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
 	}
@@ -513,7 +513,7 @@ func runConfigCmd(ctx context.Context, cfg appConfig, args []string) error {
 	if *effort != "\x00" {
 		cur.DefaultEffort = *effort
 	}
-	if *perm != "\x00" {
+	if *perm != "" { // the Hub says no, in the owner's language
 		cur.DefaultPermission = *perm
 	}
 	var saved domain.RuntimeConfig

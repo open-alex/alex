@@ -1132,6 +1132,7 @@
   "设备重启时独立检查尚未结束，需核对结果": "The independent check had not ended when the device restarted. Check the result",
   "设备重新连上时，这一轮已经中断，不在它上面跑了，做到哪了还不清楚。核对后可以接着说。": "By the time the device reconnected, this turn had stopped running there. How far it got is not known. Check it, then continue here.",
   "设置保存失败": "The settings could not be saved",
+  "设置只有本人能改，请在网页的设置里改": "Only the owner can change the settings, in the settings on the web page",
   "设置已在其他位置更新，请刷新后再保存": "The settings were updated elsewhere. Refresh and save again",
   "设置格式无效": "The settings are malformed",
   "访问令牌": "Access token",
