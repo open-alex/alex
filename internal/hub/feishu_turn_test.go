@@ -44,16 +44,12 @@ func (m *mockFeishuOpenAPI) mark(id string) string {
 	return strings.Join(on, "+")
 }
 
-// shows is what a card with the process says after its last update, which may
-// replace only its text. The mock gives every card its own number.
+// shows is what a card with the process says now, from what it was made with on.
+// The mock gives every card its own number.
 func (m *mockFeishuOpenAPI) shows(card string) string {
-	last := ""
-	for _, c := range m.snapshotCalls() {
-		if c.Method == http.MethodPut && (strings.HasSuffix(c.Path, "/cards/"+card) || strings.Contains(c.Path, "/cards/"+card+"/")) {
-			last = cardWords(c.Body)
-		}
-	}
-	return last
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return cardWords(m.cards[card])
 }
 
 // How often a text reached Feishu under a message, as a new one or in its card.
