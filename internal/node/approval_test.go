@@ -167,7 +167,7 @@ func TestClaudeWaitsForTheOwner(t *testing.T) {
 			d, hub := connectClaude(t, t.Context(), playing(t, "claude"), playing(t, "shim"))
 			hub.say("cmd_ask")
 			id, shown := hub.waitAsked()
-			if shown["kind"] != "command" || shown["command"] != "go test ./..." || shown["reason"] != "跑测试" || shown["cwd"] == "" {
+			if args, _ := shown["args"].(map[string]any); shown["tool"] != "Bash" || args["command"] != "go test ./..." || args["description"] != "跑测试" || shown["start_dir"] == "" {
 				t.Fatalf("the owner cannot tell what will run: %v", shown)
 			}
 			if paused(d) != true {

@@ -353,13 +353,14 @@ func whyVoid(a domain.Approval) error {
 }
 
 func approvalStep(a domain.Approval) string {
-	p := humanizeFeishuApproval(a, "", "")
-	return strings.Join(strings.Fields(store.RedactAndBoundPreview(cmp.Or(p.Command, p.Title), 1200)), " ")
+	p := presentApproval(a, "", "")
+	return strings.Join(strings.Fields(cmp.Or(p.Command, p.Title)), " ")
 }
 
 type approvalView struct {
 	domain.Approval
-	Behind int `json:",omitempty"` // tasks held up in the same directory
+	Behind int                `json:",omitempty"` // tasks held up in the same directory
+	Shown  *presentedApproval `json:",omitempty"`
 }
 
 // approvalViews lists requests for display, for one conversation unless tid is empty.
@@ -371,7 +372,8 @@ func approvalViews(h *Hub, list []domain.Approval, tid domain.ThreadID) (out []a
 		a.Payload = protocol.MaskApproval(a.Payload)
 		v := approvalView{Approval: a}
 		if a.Status == domain.ApprovalPending {
-			v.Behind = h.slots.behind(a.SessionID)
+			shown := presentApproval(a, "", "")
+			v.Behind, v.Shown = h.slots.behind(a.SessionID), &shown
 		}
 		out = append(out, v)
 	}

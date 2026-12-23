@@ -1,0 +1,74 @@
+import { useEffect, useRef, useState } from "react";
+import type { ApprovalInfo, ApprovalShown } from "@/api/client";
+import { Badge } from "@/components/affect/badge-clean";
+import { waitTime } from "@/lib/workStatus";
+
+/** 绕开沙箱、后台运行这类要单独留意的。 */
+export function ApprovalFlags({ shown }: { shown: ApprovalShown }) {
+  return shown.flags?.map((flag) => <Badge key={flag} size="sm" tone="warning">{flag}</Badge>);
+}
+
+/** 批准前要看的内容。每段折到 fold 这么高，展开就是全部。 */
+export function ApprovalContent({ shown, fold }: { shown: ApprovalShown; fold: number }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  const [folded, setFolded] = useState(false);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const observer = new ResizeObserver(() =>
+      setFolded([...el.querySelectorAll("pre")].some((p) => p.scrollHeight > p.clientHeight + 1)));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  return (
+    <div ref={box} data-approval-content className="flex min-w-0 flex-col gap-1.5 text-[11.5px] text-[var(--ink-3)]">
+      {shown.parts?.map((part) => {
+        const boxed = part.form === "bash" || part.form === "code";
+        return (
+          <div key={part.label ?? part.form} className={part.form === "line" ? "flex min-w-0 gap-2" : "min-w-0"}>
+            {part.label && <span className="shrink-0">{part.label}</span>}
+            <pre
+              style={{ maxHeight: open ? undefined : fold }}
+              className={"m-0 min-w-0 overflow-hidden whitespace-pre-wrap [overflow-wrap:anywhere] text-[12px] leading-[18px] text-[var(--ink)] " +
+                (part.form === "text" ? "font-sans" : "font-mono") +
+                (boxed ? " rounded-md border border-[var(--hairline)] bg-[var(--sunken)] px-2.5 py-1" : "")}
+            >
+              {part.form === "bash" && <span className="select-none text-[var(--ink-3)]">$ </span>}
+              {part.text}
+            </pre>
+            {!!part.hidden && (
+              <div className="text-[var(--attention-fg)]">还有 {part.hidden} 字没显示。内容太长，Alex 只留了前面这些。</div>
+            )}
+          </div>
+        );
+      })}
+      {(folded || open) && (
+        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="self-start text-[12px] text-[var(--ink-2)] underline underline-offset-2 hover:text-[var(--ink)]">
+          {open ? "收起" : "展开"}
+        </button>
+      )}
+      {shown.dir && <div className="[overflow-wrap:anywhere]">{shown.dir}</div>}
+      {shown.says && <div className="[overflow-wrap:anywhere]">{shown.says}</div>}
+    </div>
+  );
+}
+
+/** 到几点作废，以及它挡着几件事。 */
+export function approvalDeadline(a: ApprovalInfo): string {
+  const at = new Date(a.ExpiresAt);
+  const sameDay = (offset: number) => at.toDateString() === new Date(Date.now() + offset).toDateString();
+  const day = sameDay(0) ? "今天" : sameDay(86_400_000) ? "明天" : "";
+  const time = at.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
+  const deadline = "有效到" + (day ? `${day} ${time}` : ` ${waitTime(a.ExpiresAt)}`);
+  return a.Behind ? `${deadline} · 同一目录还有 ${a.Behind} 件任务在等它` : deadline;
+}
+
+export function rawRequest(payload: string): string {
+  try {
+    return JSON.stringify(JSON.parse(payload), null, 2);
+  } catch {
+    return payload;
+  }
+}

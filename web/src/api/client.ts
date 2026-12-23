@@ -645,6 +645,17 @@ export interface ApprovalInfo {
   ExpiresAt: string;
   CreatedAt: string;
   Behind?: number;
+  Shown: ApprovalShown; // only while it is pending
+}
+
+/** What a request is for, worded by the Hub: the Feishu card says the same. */
+export interface ApprovalShown {
+  kind: string;
+  title: string;
+  flags?: string[];
+  parts?: { label?: string; text: string; form: "line" | "bash" | "code" | "text"; hidden?: number }[];
+  dir?: string;
+  says?: string;
 }
 
 export interface DirectoryListing {

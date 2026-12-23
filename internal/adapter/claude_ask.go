@@ -32,17 +32,14 @@ func claudeAsks(req protocol.AdapterStartRequest) bool {
 // leaving, Claude would write that the owner refused, and end as if it were done.
 func (c *ClaudeAdapter) Ask(sid domain.SessionID, cwd string, request json.RawMessage) json.RawMessage {
 	var p struct {
-		Tool  string         `json:"tool_name"`
-		Input map[string]any `json:"input"`
+		Tool  string          `json:"tool_name"`
+		Input json.RawMessage `json:"input"`
 	}
 	if json.Unmarshal(request, &p) != nil || p.Tool == "" {
 		return refuse("没有说明要做什么，这一步没有执行。")
 	}
-	shown := map[string]any{"tool": p.Tool, "args": p.Input}
-	if command, _ := p.Input["command"].(string); command != "" {
-		shown = map[string]any{"kind": "command", "command": command, "cwd": cwd, "reason": p.Input["description"]}
-	}
-	body, err := json.Marshal(shown)
+	// The input goes along whole: what is left out here nobody can object to.
+	body, err := json.Marshal(map[string]any{"tool": p.Tool, "args": p.Input, "start_dir": cwd})
 	if err != nil {
 		return refuse(err.Error())
 	}

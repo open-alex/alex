@@ -165,6 +165,13 @@ extra = {
     "TestReleaseInterruptedLeavesTheStationUp": "ReleaseInterrupt",
     "TestReleaseUpdatesTheOtherDevice": "ReleaseOtherDevice",
     "TestNewProgramBacksUpAnOlderRunningDatabase": "ReleaseReadOnlyBackup",
+    "TestStopVoidsWhatTheTurnAsked": "StopVoidsApproval",
+    "TestStopOutranksApprovalOnTheWayToClaude": "StopOutranksApproval",
+    "TestEveryAnswerReachesTheDevice": "ApprovalDelivery",
+    "TestFinishedTurnVoidsWhatTheDeviceAsked": "ApprovalOfFinishedTurn",
+    "TestFeishuCardShowsWhatIsApproved": "ApprovalContent",
+    "TestRequestLeavesTheDeviceMasked": "ApprovalMasked",
+    "TestWordsTheRunningTurnDidNotTake": "SteerDelivery",
 }
 required.update({key: [] for key in extra.values()})
 milestones["v0.4"] = [key for key in extra.values() if key.startswith("V04_")]

@@ -79,7 +79,7 @@ import { ContextUsageRing } from "@/components/chat/ContextUsageRing";
 import { ModelNodePopover } from "@/components/chat/ModelNodePopover";
 import { BypassRiskBanner, PermissionModePicker } from "@/components/chat/PermissionModePicker";
 import { ThreadListRail } from "@/components/chat/ThreadListRail";
-import { approvalDeadline, presentApproval } from "@/components/approvals/approvalPresenter";
+import { ApprovalContent, ApprovalFlags, approvalDeadline, rawRequest } from "@/components/approvals/ApprovalContent";
 import { WorkdirPicker } from "@/components/chat/WorkdirPicker";
 import { WorktreeDrawer, type PaneTab } from "@/components/chat/WorktreeDrawer";
 import { computeTierAvailability, formatTokens } from "@/components/models/modelUtils";
@@ -505,7 +505,7 @@ export function ChatPage() {
   const resolveMut = useMutation({
     mutationFn: ({ id, approved }: { id: string; approved: boolean }) =>
       api.resolveApproval(id, approved),
-    onSuccess: () => {
+    onSettled: () => { // a refusal means that the card is out of date
       void qc.invalidateQueries({ queryKey: ["thread", activeId] });
       void qc.invalidateQueries({ queryKey: ["approvals"] });
       void qc.invalidateQueries({ queryKey: ["status"] });
@@ -1135,7 +1135,6 @@ export function ChatPage() {
                   )}
                   {!past && <ThreadProgress key={activeId} id={detailQ.data?.thread.MissionID} thread={activeId} />}
                   {aprs.map((a) => {
-                    const info = presentApproval(a, { nodeName: sessNodeName });
                     return (
                       <Card key={a.ID} className="p-4" data-approval-card>
                         <div className="flex flex-col gap-3">
@@ -1144,36 +1143,23 @@ export function ChatPage() {
                               <Stamp className="size-3.5 text-[var(--ink-2)]" strokeWidth={1.75} />
                               <span>等待审批</span>
                               <Badge size="sm" tone="warning" dot>
-                                {info.kindLabel}
+                                {a.Shown.kind}
                               </Badge>
+                              <ApprovalFlags shown={a.Shown} />
                             </div>
-                            {info.nodeLabel && <Badge size="sm">{info.nodeLabel}</Badge>}
+                            {(sessNodeName || a.NodeID) && <Badge size="sm">{sessNodeName || a.NodeID}</Badge>}
                           </div>
-                          <div className="text-[13.5px] font-medium leading-snug text-[var(--ink)]">
-                            {info.title}
+                          <div className="text-[13.5px] font-medium leading-snug text-[var(--ink)] [overflow-wrap:anywhere]">
+                            {a.Shown.title}
                           </div>
-                          {(info.command || info.target) && (
-                            <div className="flex flex-col gap-1">
-                              <div className="max-h-[120px] overflow-x-auto overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-[var(--border)] bg-[var(--sunken)] px-3 py-2 font-mono text-[12px] text-[var(--ink)]">
-                                {info.command ? `$ ${info.command}` : info.target}
-                              </div>
-                              {info.cwd && (
-                                <div className="truncate font-mono text-[11px] text-[var(--ink-3)]" title={info.cwd}>
-                                  目录：{info.cwd}
-                                </div>
-                              )}
-                            </div>
-                          )}
-                          {info.detail && (
-                            <div className="text-[12.5px] text-[var(--ink-2)]">{info.detail}</div>
-                          )}
+                          <ApprovalContent shown={a.Shown} fold={280} />
                           <details className="text-[12px] text-[var(--ink-3)]">
                             <summary className="cursor-pointer select-none hover:text-[var(--ink-2)]">
                               查看原始请求数据
                             </summary>
                             <div className="mt-2">
                               <WrappableCodeBlock
-                                code={info.rawJson}
+                                code={rawRequest(a.Payload)}
                                 language="json"
                                 filename="approval.json"
                                 defaultWrap

@@ -101,7 +101,7 @@ echo '{"type":"system","subtype":"init","session_id":"native"}'; while :; do sle
 
 	ask(`{"tool_name":"Bash","input":{"command":"go test ./...","description":"跑测试"}}`)
 	ev := <-a.Events()
-	if ev.Kind != "approval" || ev.ApprovalBody != `{"command":"go test ./...","cwd":"/work","kind":"command","reason":"跑测试"}` {
+	if ev.Kind != "approval" || ev.ApprovalBody != `{"args":{"command":"go test ./...","description":"跑测试"},"start_dir":"/work","tool":"Bash"}` {
 		t.Fatalf("shown to the owner: %+v", ev)
 	}
 	if strings.HasPrefix(string(ev.ApprovalID), "ask_") {
@@ -119,7 +119,7 @@ echo '{"type":"system","subtype":"init","session_id":"native"}'; while :; do sle
 
 	ask(`{"tool_name":"Write","input":{"file_path":"/work/a.txt","content":"1"}}`)
 	ev = <-a.Events()
-	if ev.ApprovalBody != `{"args":{"content":"1","file_path":"/work/a.txt"},"tool":"Write"}` {
+	if ev.ApprovalBody != `{"args":{"file_path":"/work/a.txt","content":"1"},"start_dir":"/work","tool":"Write"}` {
 		t.Fatalf("shown to the owner: %s", ev.ApprovalBody)
 	}
 	if err := a.ResolveApproval(t.Context(), "ses", ev.ApprovalID, false); err != nil {

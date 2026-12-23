@@ -52,6 +52,7 @@ var nativeToolLabels = map[string]ToolLabel{
 	"filechange":       {DisplayName: "编辑文件", Category: "file"},
 	"file_change":      {DisplayName: "编辑文件", Category: "file"},
 	"edit":             {DisplayName: "编辑文件", Category: "file"},
+	"notebookedit":     {DisplayName: "编辑 Notebook", Category: "file"},
 	"write":            {DisplayName: "写入文件", Category: "file"},
 	"read":             {DisplayName: "读取文件", Category: "file"},
 	"read_file":        {DisplayName: "读取文件", Category: "file"},
