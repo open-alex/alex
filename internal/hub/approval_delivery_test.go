@@ -307,7 +307,7 @@ func TestInstructionTheRunningTurnDidNotTake(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err = h.InstructMission(ctx, m.ID, MissionInstructRequest{Instruction: "先写目录", Harness: domain.HarnessFake}); err != nil {
+			if _, err = h.InstructMission(ctx, m.ID, MissionInstructRequest{Instruction: "先写目录", Harness: domain.HarnessFake, ownerEntry: "web"}); err != nil {
 				t.Fatal(err)
 			}
 			first := mac.dispatched(1)

@@ -305,7 +305,7 @@ func TestNobodyElseCanUseTheOwnersRequests(t *testing.T) {
 				if refused == "" {
 					t.Errorf("%v was carried out: %v", args, out)
 				}
-				if refused != errNotOwner.Error() && !strings.Contains(refused, "external chat") && !strings.Contains(refused, "plan mode") && !strings.Contains(refused, "persona policy") {
+				if refused != errNotOwner.Error() && refused != accountChanged && !strings.Contains(refused, "external chat") && !strings.Contains(refused, "plan mode") && !strings.Contains(refused, "persona policy") {
 					t.Errorf("%v was refused for another reason: %s", args, refused)
 				}
 			}
