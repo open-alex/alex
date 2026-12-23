@@ -444,6 +444,73 @@ func (h *Hub) authenticatePairBootstrap(w http.ResponseWriter, r *http.Request) 
 	return true
 }
 
+func writePairingError(w http.ResponseWriter, err error) {
+	status := http.StatusInternalServerError
+	var conflict store.PairingConflict
+	if errors.As(err, &conflict) {
+		status = http.StatusConflict
+	} else if errors.Is(err, store.ErrPairingTokenInvalid) {
+		status = http.StatusUnauthorized
+	}
+	http.Error(w, err.Error(), status)
+}
+
+// handlePair adds a device and hands out its token right away.
+func (h *Hub) handlePair(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		Name    string            `json:"name"`
+		Token   string            `json:"token"`
+		Labels  map[string]string `json:"labels"`
+		Replace bool              `json:"replace"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.Name) == "" {
+		http.Error(w, "name required", http.StatusBadRequest)
+		return
+	}
+	req.Name = strings.TrimSpace(req.Name)
+	if _, err := h.store.PairingPlace(r.Context(), req.Name, "", req.Replace, h.nodes.IsOnline); err != nil {
+		writePairingError(w, err)
+		return
+	}
+	token := strings.TrimSpace(req.Token)
+	if token == "" {
+		var err error
+		if token, err = randomPrefixedToken("alex_node_"); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+	}
+	n := domain.Node{
+		ID:            domain.NodeID(domain.NewID("nod")),
+		Name:          req.Name,
+		Labels:        req.Labels,
+		AuthTokenHash: store.HashToken(token),
+		Status:        domain.NodeOffline,
+	}
+	if err := h.store.UpsertNode(r.Context(), n); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	saved, _ := h.store.GetNodeByName(r.Context(), req.Name)
+	_ = h.store.UpdateNodeAuthTokenHash(r.Context(), saved.ID, n.AuthTokenHash)
+	h.bus.Publish("node.updated", map[string]any{"node_id": saved.ID, "online": false})
+	host := r.Host
+	if host == "" {
+		host = "127.0.0.1:9740"
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ID":         saved.ID,
+		"Name":       saved.Name,
+		"node":       saved,
+		"token":      token,
+		"up_command": fmt.Sprintf("alex node up --name %s --hub ws://%s/ws/node --token %s", saved.Name, host, token),
+	})
+}
+
 func (h *Hub) handleCreatePairToken(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -453,6 +520,7 @@ func (h *Hub) handleCreatePairToken(w http.ResponseWriter, r *http.Request) {
 		NodeName   string `json:"node_name"`
 		NodeID     string `json:"node_id"`
 		TTLSeconds int    `json:"ttl_seconds"`
+		Replace    bool   `json:"replace"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 16*1024)).Decode(&req); err != nil {
 		http.Error(w, "invalid json", http.StatusBadRequest)
@@ -461,6 +529,11 @@ func (h *Hub) handleCreatePairToken(w http.ResponseWriter, r *http.Request) {
 	nodeName := strings.TrimSpace(req.NodeName)
 	if nodeName == "" {
 		http.Error(w, "node_name required", http.StatusBadRequest)
+		return
+	}
+	replaces, err := h.store.PairingPlace(r.Context(), nodeName, strings.TrimSpace(req.NodeID), req.Replace, h.nodes.IsOnline)
+	if err != nil {
+		writePairingError(w, err)
 		return
 	}
 	ttlSec := req.TTLSeconds
@@ -500,6 +573,7 @@ func (h *Hub) handleCreatePairToken(w http.ResponseWriter, r *http.Request) {
 		BootstrapTokenHash: bootHash,
 		NodeName:           nodeName,
 		NodeIDHint:         strings.TrimSpace(req.NodeID),
+		Replaces:           replaces,
 		ExpiresAt:          expiresAt,
 		CreatedAt:          now,
 	}); err != nil {
@@ -577,13 +651,10 @@ func (h *Hub) handlePairExchange(w http.ResponseWriter, r *http.Request) {
 		nodeName,
 		store.HashToken(nodeTok),
 		h.now(),
+		h.nodes.IsOnline,
 	)
 	if err != nil {
-		if errors.Is(err, store.ErrPairingTokenInvalid) {
-			http.Error(w, err.Error(), http.StatusUnauthorized)
-			return
-		}
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		writePairingError(w, err)
 		return
 	}
 	hubID, _ := h.store.GetSystemState(r.Context(), "hub_instance_id")

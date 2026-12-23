@@ -87,7 +87,14 @@ test.describe("从自己的域名进来", () => {
         await page.getByRole("button", { name: "配对设备" }).click();
         const dialog = page.getByRole("dialog");
         await dialog.getByLabel("设备名称").fill("书房电脑");
-        await expect(dialog).toContainText("已经有这台设备，会接着用它原来的记录");
+        // Nothing is replaced unless the owner says so, and the page is not the only one to check.
+        await dialog.getByRole("button", { name: "生成配对命令" }).click();
+        const ask = dialog.getByText("已经有这台设备。要替换就勾上，不替换就换个名字");
+        await expect(ask).toHaveCSS("opacity", "1");
+        const unasked = await page.evaluate(async () => (await fetch("/api/v1/nodes/pair/tokens", { method: "POST", headers: { "X-Alex-Web": "1" }, body: JSON.stringify({ node_name: "书房电脑" }) })).status);
+        expect(unasked).toBe(409);
+        await capture(page, "replace");
+        await dialog.getByLabel("替换已有的「书房电脑」").check();
         const made = page.waitForResponse("**/nodes/pair/tokens");
         await dialog.getByRole("button", { name: "生成配对命令" }).click();
         const { pairing_token } = await (await made).json();

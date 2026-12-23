@@ -1413,6 +1413,10 @@ msgstr "任务结束 · 记录"
 msgid "会在那边重新说一遍，因它在这里开始的事会停下。"
 msgstr "会在那边重新说一遍，因它在这里开始的事会停下。"
 
+#: src/components/nodes/PairNodeDialog.tsx
+msgid "会接着用它原来的记录，以前给它的凭据作废"
+msgstr "会接着用它原来的记录，以前给它的凭据作废"
+
 #. placeholder {0}: r.ID
 #. placeholder {1}: r.Turns
 #: src/pages/ProfileSources.tsx
@@ -3821,8 +3825,8 @@ msgid "已经有一台叫「{name}」的设备在线，换个名字"
 msgstr "已经有一台叫「{name}」的设备在线，换个名字"
 
 #: src/components/nodes/PairNodeDialog.tsx
-msgid "已经有这台设备，会接着用它原来的记录"
-msgstr "已经有这台设备，会接着用它原来的记录"
+msgid "已经有这台设备。要替换就勾上，不替换就换个名字"
+msgstr "已经有这台设备。要替换就勾上，不替换就换个名字"
 
 #: src/pages/ChannelsPage.tsx
 msgid "已绑定 Owner OpenID"
@@ -5473,6 +5477,10 @@ msgstr "更正"
 #: src/pages/ProfileSources.tsx
 msgid "更正档案内容"
 msgstr "更正档案内容"
+
+#: src/components/nodes/PairNodeDialog.tsx
+msgid "替换已有的「{name}」"
+msgstr "替换已有的「{name}」"
 
 #: src/pages/SkillCard.tsx
 msgid "替换技能"

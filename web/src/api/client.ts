@@ -1027,10 +1027,10 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ name, labels: labels ?? {} }),
     }),
-  createPairingToken: (node_name: string, node_id?: string, ttl_seconds?: number) =>
+  createPairingToken: (node_name: string, node_id: string, ttl_seconds: number, replace: boolean) =>
     reqJSON<CreatePairingTokenResponse>("/api/v1/nodes/pair/tokens", {
       method: "POST",
-      body: JSON.stringify({ node_name, node_id, ttl_seconds }),
+      body: JSON.stringify({ node_name, node_id, ttl_seconds, replace }),
     }),
   updateNode: (id: string, body: { name?: string; labels?: Record<string, string>; turns?: number }) =>
     reqJSON<NodeInfo>(`/api/v1/nodes/${encodeURIComponent(id)}`, {

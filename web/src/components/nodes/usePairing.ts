@@ -44,7 +44,7 @@ export interface PairingState {
   createError: string | null;
   connectedNotice: string | null;
   dismissConnectedNotice: () => void;
-  start: (name: string) => void;
+  start: (name: string, replace: boolean) => void;
   selectHubUrl: (url: string, persist?: boolean) => Promise<void>;
   clearIfNode: (nodeId: string) => void;
   reset: () => void;
@@ -91,17 +91,17 @@ export function usePairing(dialogOpen: boolean): PairingState {
   }, [progress, pending]);
 
   const createMut = useMutation({
-    mutationFn: ({ name, nodeId }: { name: string; nodeId: string }) =>
-      api.createPairingToken(name, nodeId, PAIRING_TTL_SECONDS),
+    mutationFn: ({ name, nodeId, replace }: { name: string; nodeId: string; replace: boolean }) =>
+      api.createPairingToken(name, nodeId, PAIRING_TTL_SECONDS, replace),
   });
 
   const start = useCallback(
-    (rawName: string) => {
+    (rawName: string, replace: boolean) => {
       const clean = rawName.trim();
       if (!clean) return;
       const { nodeId, folder, known } = pairTarget(clean, nodesQ.data ?? []);
       createMut.mutate(
-        { name: clean, nodeId },
+        { name: clean, nodeId, replace },
         {
           onSuccess: (res) => {
             const origin = typeof window !== "undefined" ? window.location.origin : "http://127.0.0.1:9740";

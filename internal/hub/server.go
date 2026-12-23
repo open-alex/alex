@@ -3,10 +3,8 @@ package hub
 import (
 	"cmp"
 	"context"
-	"crypto/rand"
 	"crypto/subtle"
 	"database/sql"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -1476,54 +1474,7 @@ func (h *Hub) Handler() http.Handler {
 	mux.HandleFunc("/api/v1/nodes/pair/install.sh", h.handleGetPairingInstallScript)
 	mux.HandleFunc("/api/v1/nodes/pair/binary/", h.handleDownloadPairingBinary)
 
-	mux.HandleFunc("/api/v1/nodes/pair", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-			return
-		}
-		var req struct {
-			Name   string            `json:"name"`
-			Token  string            `json:"token"`
-			Labels map[string]string `json:"labels"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.Name) == "" {
-			http.Error(w, "name required", http.StatusBadRequest)
-			return
-		}
-		req.Name = strings.TrimSpace(req.Name)
-		token := strings.TrimSpace(req.Token)
-		if token == "" {
-			b := make([]byte, 24)
-			_, _ = rand.Read(b)
-			token = "alex_node_" + hex.EncodeToString(b)
-		}
-		n := domain.Node{
-			ID:            domain.NodeID(domain.NewID("nod")),
-			Name:          req.Name,
-			Labels:        req.Labels,
-			AuthTokenHash: store.HashToken(token),
-			Status:        domain.NodeOffline,
-		}
-		if err := h.store.UpsertNode(r.Context(), n); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		saved, _ := h.store.GetNodeByName(r.Context(), req.Name)
-		_ = h.store.UpdateNodeAuthTokenHash(r.Context(), saved.ID, n.AuthTokenHash)
-		h.bus.Publish("node.updated", map[string]any{"node_id": saved.ID, "online": false})
-		host := r.Host
-		if host == "" {
-			host = "127.0.0.1:9740"
-		}
-		upCmd := fmt.Sprintf("alex node up --name %s --hub ws://%s/ws/node --token %s", saved.Name, host, token)
-		writeJSON(w, http.StatusOK, map[string]any{
-			"ID":         saved.ID,
-			"Name":       saved.Name,
-			"node":       saved,
-			"token":      token,
-			"up_command": upCmd,
-		})
-	})
+	mux.HandleFunc("/api/v1/nodes/pair", h.handlePair)
 
 	mux.HandleFunc("/api/v1/nodes/", func(w http.ResponseWriter, r *http.Request) {
 		path := strings.TrimPrefix(r.URL.Path, "/api/v1/nodes/")

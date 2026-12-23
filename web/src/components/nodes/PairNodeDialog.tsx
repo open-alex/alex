@@ -5,6 +5,7 @@ import { useEffect, useId, useState, type FormEvent } from "react";
 import type { BootstrapTarget, NodeInfo } from "@/api/client";
 import { Badge } from "@/components/affect/badge-clean";
 import { Button } from "@/components/affect/button-clean";
+import { Checkbox } from "@/components/affect/checkbox-clean";
 import { CodeBlock } from "@/components/affect/code-block-clean";
 import { Dialog } from "@/components/affect/dialog-clean";
 import { SegmentedControl } from "@/components/affect/segmented-control-clean";
@@ -323,6 +324,7 @@ export function PairNodeDialog({ open, onOpenChange, pairing, nodes }: Props) {
   const formId = useId();
   const [nameInput, setNameInput] = useState("");
   const [tried, setTried] = useState(false);
+  const [replaceId, setReplaceId] = useState("");
   const [installMode, setInstallMode] = useState<InstallMode>("already_installed");
   const [platform, setPlatform] = useState<BootstrapPlatformKey>(() => detectBrowserPlatform());
 
@@ -340,17 +342,19 @@ export function PairNodeDialog({ open, onOpenChange, pairing, nodes }: Props) {
       pairing.reset();
       setNameInput("");
       setTried(false);
+      setReplaceId("");
     }
     onOpenChange(next);
   };
 
   const name = nameInput.trim();
   const { nodeId: previewId, known } = pairTarget(name, nodes);
+  const replace = known !== undefined && known.ID === replaceId;
   const submitName = (e: FormEvent) => {
     e.preventDefault();
     setTried(true);
-    if (!name || known?.Status === "online") return;
-    pairing.start(nameInput);
+    if (!name || known?.Status === "online" || (known && !replace)) return;
+    pairing.start(nameInput, replace);
   };
 
   const selectedTarget = pending?.availableTargets.find((t) => targetPlatformKey(t) === platform);
@@ -395,7 +399,7 @@ export function PairNodeDialog({ open, onOpenChange, pairing, nodes }: Props) {
             variant="primary"
             size="sm"
             loading={pairing.creating}
-            onClick={() => pairing.start(pending.name)}
+            onClick={() => pairing.start(pending.name, pending.again)}
           >{t`重新生成`}</Button>
         </div>
       );
@@ -429,9 +433,7 @@ export function PairNodeDialog({ open, onOpenChange, pairing, nodes }: Props) {
               aria-label={t`设备名称`}
             />
             <div className="text-[11.5px] text-[var(--ink-3)]">
-              {known ? (
-                known.Status === "online" ? "" : t`已经有这台设备，会接着用它原来的记录`
-              ) : name ? (
+              {known ? "" : name ? (
                 <><Trans>显示名称 · 自动生成设备 ID：<code className="rounded bg-[var(--sunken)] px-1 py-0.5 font-mono text-[var(--ink-2)]">{previewId}</code></Trans></>
               ) : (
                 t`在 Alex 中显示的设备名称`
@@ -442,6 +444,16 @@ export function PairNodeDialog({ open, onOpenChange, pairing, nodes }: Props) {
             )}
             {known?.Status === "online" && (
               <div className="text-[12px] text-[var(--danger-fg)]">{t`已经有一台叫「${name}」的设备在线，换个名字`}</div>
+            )}
+            {known && known.Status !== "online" && (
+              <Checkbox
+                variant="card"
+                checked={replace}
+                onChange={(e) => setReplaceId(e.target.checked ? known.ID : "")}
+                label={t`替换已有的「${name}」`}
+                description={t`会接着用它原来的记录，以前给它的凭据作废`}
+                error={tried && !replace && t`已经有这台设备。要替换就勾上，不替换就换个名字`}
+              />
             )}
           </div>
           <div className="text-[11.5px] leading-relaxed text-[var(--ink-3)]">{t`OS、架构、主机名以及已安装的 CLI（Codex / Claude / agy）会在设备连接后自动探测，无需手填标签。点击「生成配对命令」后将返回 10 分钟一次性令牌与可用的安装方式。`}</div>
@@ -638,7 +650,7 @@ export function PairNodeDialog({ open, onOpenChange, pairing, nodes }: Props) {
           <WaitingRow
             pending={pending}
             creating={pairing.creating}
-            onRefresh={() => pairing.start(pending.name)}
+            onRefresh={() => pairing.start(pending.name, pending.again)}
           />
         </div>
       )}

@@ -192,12 +192,12 @@ func TestPairingTokenLifecycleAndAtomicInvalidation(t *testing.T) {
 		t.Fatalf("bootstrap token after exchange want 401, got %d", postResp.StatusCode)
 	}
 
-	// 8. Re-pairing same node name rotates auth_token_hash cleanly.
+	// 8. Re-pairing same node name rotates auth_token_hash cleanly, once the owner chose it.
 	oldNode, err := h.Store().GetNodeByName(context.Background(), "Mac mini")
 	if err != nil {
 		t.Fatalf("get node: %v", err)
 	}
-	resp2, _ := http.Post(ts.URL+"/api/v1/nodes/pair/tokens", "application/json", strings.NewReader(createBody))
+	resp2, _ := http.Post(ts.URL+"/api/v1/nodes/pair/tokens", "application/json", strings.NewReader(`{"node_name":"Mac mini","node_id":"mac-mini","replace":true}`))
 	var tokResp2 struct {
 		PairingToken string `json:"pairing_token"`
 	}

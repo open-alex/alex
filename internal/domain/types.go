@@ -283,6 +283,7 @@ type PairingTokenRecord struct {
 	BootstrapTokenHash string
 	NodeName           string
 	NodeIDHint         string
+	Replaces           NodeID // the known device whose place the owner gave to this one
 	ExpiresAt          time.Time
 	ConsumedAt         time.Time
 	ConsumedNodeID     string
