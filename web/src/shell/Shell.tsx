@@ -109,6 +109,19 @@ function UsageSparkline({ buckets }: { buckets: number[] }) {
   );
 }
 
+function Unread({ count }: { count: number }) {
+  return (
+    <span
+      data-unread
+      role="img"
+      aria-label={t`${count} 条对话有没看过的消息`}
+      className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--primary)] px-1 text-[10px] font-semibold tabular-nums text-[var(--on-primary)]"
+    >
+      {count}
+    </span>
+  );
+}
+
 export function Shell({ children }: { children: ReactNode }) {
   useHubEvents();
   // Use one fallback timer for the sidebar, status panels and conversation list.
@@ -155,6 +168,9 @@ export function Shell({ children }: { children: ReactNode }) {
     queryFn: () => api.telemetryUsage("24h"),
     refetchInterval: 30000,
   });
+  const unread = statusQ.data?.unread_threads ?? 0;
+  // The page may well be behind others when something is due.
+  useEffect(() => { document.title = unread > 0 ? `(${unread}) Alex` : "Alex"; }, [unread]);
   const pendingCount = approvalsQ.data?.length ?? statusQ.data?.pending_approvals ?? 0;
   const feishuDotColor = feishuQ.data?.last_error
     ? "var(--danger)"
@@ -262,6 +278,7 @@ export function Shell({ children }: { children: ReactNode }) {
                   {!collapsed && href === "/progress" && ownerCount > 0 && (
                     <span aria-hidden="true" className="rounded-full bg-[var(--attention-soft)] px-1.5 text-[11px] font-medium tabular-nums text-[var(--attention-fg)]">{ownerCount}</span>
                   )}
+                  {!collapsed && href === "/c" && unread > 0 && <Unread count={unread} />}
                   {!collapsed && href === "/" && pendingCount > 0 && (
                     <span className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[var(--primary)] px-1.5 text-[10.5px] font-semibold tabular-nums text-[var(--on-primary)]">
                       {pendingCount}
@@ -466,7 +483,10 @@ export function Shell({ children }: { children: ReactNode }) {
                 active ? "font-semibold text-[var(--ink)]" : "text-[var(--ink-3)]"
               }`}
             >
-              <Icon className="size-4" strokeWidth={1.75} />
+              <span className="relative">
+                <Icon className="size-4" strokeWidth={1.75} />
+                {href === "/c" && unread > 0 && <span className="absolute -top-1.5 left-2.5"><Unread count={unread} /></span>}
+              </span>
               <span>{label}</span>
             </Link>
           );

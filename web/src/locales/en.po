@@ -95,10 +95,6 @@ msgstr "---\n"
 "---\n"
 "Check the acceptance records first."
 
-#: src/lib/schedule.ts
-msgid "、"
-msgstr ", "
-
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "（只读引导下载令牌已同步作废）"
 msgstr "(the read-only bootstrap download token was revoked too)"
@@ -503,6 +499,10 @@ msgstr "{count, plural, one {{count} session} other {{count} sessions}} · "
 #: src/pages/RepositoryTreeView.tsx
 msgid "{count} 台设备"
 msgstr "{count, plural, one {{count} device} other {{count} devices}}"
+
+#: src/shell/Shell.tsx
+msgid "{count} 条对话有没看过的消息"
+msgstr "{count} conversations with news you haven't seen"
 
 #: src/pages/ModelsPage.tsx
 msgid "{count} 模型"
@@ -1273,6 +1273,10 @@ msgid "人格"
 msgstr "Persona"
 
 #: src/components/TriggerDrawer.tsx
+msgid "什么时候提醒"
+msgstr "Remind at"
+
+#: src/components/TriggerDrawer.tsx
 msgid "什么时候跑"
 msgstr "When"
 
@@ -1546,6 +1550,11 @@ msgstr "You didn’t send it"
 #: src/pages/ChannelsPage.tsx
 msgid "你的飞书账号（Owner OpenID）"
 msgstr "Your Feishu account (Owner OpenID)"
+
+#. placeholder {0}: tr.said
+#: src/pages/AutomationsPage.tsx
+msgid "你说的：「{0}」"
+msgstr "You said: “{0}”"
 
 #: src/components/models/ClassifierPanel.tsx
 msgid "你说的这句，设备的名字和标签、项目的名字，加上最近 8 条对话的标题和最后一问一答（各取开头 160 字）"
@@ -1837,6 +1846,10 @@ msgstr "Result sent to your Feishu chat"
 #: src/components/TriggerDrawer.tsx
 msgid "做完后"
 msgstr "When done"
+
+#: src/pages/AutomationsPage.tsx
+msgid "做完告诉你"
+msgstr "Tells you when done"
 
 #: src/components/models/ClassifierPanel.tsx
 msgid "停掉"
@@ -2177,6 +2190,10 @@ msgstr "Write to knowledge base"
 msgid "写到接口为止，以 /v1/systemone 或 /v1/chat/completions 结尾。Jev 是 {JEV}"
 msgstr "Enter the address up to the endpoint, ending in /v1/systemone or /v1/chat/completions. Jev is {JEV}"
 
+#: src/components/TriggerDrawer.tsx
+msgid "写在你定它的那条对话里"
+msgstr "In the conversation where you asked for it"
+
 #: src/components/chat/chatUtils.ts
 msgid "准备项目关联建议"
 msgstr "Prepare project link suggestions"
@@ -2350,6 +2367,11 @@ msgstr "Alias · {0}"
 msgid "到指定时间"
 msgstr "Until a set time"
 
+#. placeholder {0}: tr.prompt
+#: src/pages/AutomationsPage.tsx
+msgid "到点去做：{0}"
+msgstr "Will do: {0}"
+
 #: src/components/TriggerDrawer.tsx
 msgid "到点后交给 Alex 做的事…"
 msgstr "What Alex should do when it is time…"
@@ -2358,14 +2380,23 @@ msgstr "What Alex should do when it is time…"
 msgid "到点后由 Alex 自动运行。"
 msgstr "Alex runs it by itself when it is due."
 
+#: src/components/TriggerDrawer.tsx
+msgid "到点提醒你，不花额度。"
+msgstr "Reminds you at that time. Uses no quota."
+
+#: src/pages/AutomationsPage.tsx
+msgid "到点提醒你，或者自己去做。在对话里说一声就能定，也能取消。"
+msgstr "Alex reminds you or does the work itself. Just say so in a conversation to set one up or cancel it."
+
+#. placeholder {0}: tr.prompt
+#: src/pages/AutomationsPage.tsx
+msgid "到点提醒你：{0}"
+msgstr "Will remind you: {0}"
+
 #: src/components/WaitContext.tsx
 #: src/pages/ProgressPage.tsx
 msgid "到点自动继续"
 msgstr "Continues automatically on schedule"
-
-#: src/pages/AutomationsPage.tsx
-msgid "到点自己运行的任务。"
-msgstr "Tasks that run by themselves when they are due."
 
 #: src/pages/ModelsPage.tsx
 #: src/pages/NodeDetailPage.tsx
@@ -2694,7 +2725,6 @@ msgid "只调整归属，不会启动任务或发送消息。"
 msgstr "This only changes the assignment. It doesn’t start a task or send a message."
 
 #: src/components/TriggerDrawer.tsx
-#: src/lib/schedule.ts
 msgid "只跑一次"
 msgstr "Once"
 
@@ -2876,6 +2906,10 @@ msgstr "Enable skill"
 msgid "启用配置"
 msgstr "Turn on configuration"
 
+#: src/components/TriggerDrawer.tsx
+msgid "告诉我"
+msgstr "Tell me"
+
 #. placeholder {0}: dayName(day)
 #: src/components/TriggerDrawer.tsx
 msgid "周{0}"
@@ -3015,6 +3049,10 @@ msgstr "Run in the original chat"
 #: src/pages/FeishuAccess.tsx
 msgid "在哪些群里回答"
 msgstr "Groups it answers in"
+
+#: src/pages/AutomationsPage.tsx
+msgid "在对话里说一声就行，比如「提醒我明天早上 9 点交周报」，也可以在这里新建。"
+msgstr "Just say it in a conversation, for example “remind me at 9 tomorrow morning to hand in the weekly report”, or add one here."
 
 #: src/pages/ProjectsPage.tsx
 msgid "在所选设备上读取文件夹名称。保存前会检查路径，不复制文件或修改权限。"
@@ -3255,6 +3293,10 @@ msgstr "Full transcript reference: {0}"
 msgid "定位回复"
 msgstr "Go to reply"
 
+#: src/components/chat/AlexNews.tsx
+msgid "定时 · {at}"
+msgstr "Scheduled · {at}"
+
 #: src/pages/AutomationsPage.tsx
 msgid "定时任务"
 msgstr "Scheduled tasks"
@@ -3488,11 +3530,6 @@ msgstr "Workspace edits need no confirmation; commands are approved per policy"
 #: src/components/TriggerDrawer.tsx
 msgid "工作日"
 msgstr "Weekdays"
-
-#. placeholder {0}: p.time
-#: src/lib/schedule.ts
-msgid "工作日 {0}"
-msgstr "Weekdays at {0}"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "工作树"
@@ -3787,6 +3824,20 @@ msgstr "Detected executors"
 #: src/pages/NodeDetailPage.tsx
 msgid "已接管"
 msgstr "Taken over"
+
+#: src/pages/AutomationsPage.tsx
+msgid "已提醒"
+msgstr "Reminded"
+
+#. placeholder {0}: tr.run_count
+#: src/pages/AutomationsPage.tsx
+msgid "已提醒 {0} 次"
+msgstr "Reminded {0} times"
+
+#. placeholder {0}: res.trigger.name
+#: src/pages/AutomationsPage.tsx
+msgid "已提醒「{0}」"
+msgstr "Reminded you: “{0}”"
 
 #: src/pages/KnowledgePatrol.tsx
 msgid "已撤销引用，原记忆保留"
@@ -4985,6 +5036,10 @@ msgstr "Tip: this Hub only listens on the loopback address. Restart it with <0>-
 msgid "提示词"
 msgstr "Prompt"
 
+#: src/components/TriggerDrawer.tsx
+msgid "提醒你什么"
+msgstr "What to remind you of"
+
 #: src/shell/Shell.tsx
 msgid "搜索"
 msgstr "Search"
@@ -5611,6 +5666,10 @@ msgstr "Valid until"
 msgid "有效至（留空为长期有效）"
 msgstr "Valid until (leave empty for no end date)"
 
+#: src/pages/AutomationsPage.tsx
+msgid "有新情况才告诉你"
+msgstr "Tells you only if there is news"
+
 #: src/pages/SettingsPage.tsx
 msgid "有未保存的更改"
 msgstr "Unsaved changes"
@@ -5618,6 +5677,10 @@ msgstr "Unsaved changes"
 #: src/pages/InstructionCard.tsx
 msgid "有未发布的更改"
 msgstr "Unpublished changes"
+
+#: src/components/chat/ThreadListRail.tsx
+msgid "有没看过的消息"
+msgstr "News you haven't seen"
 
 #: src/pages/TransitionCard.tsx
 msgid "有独立工作区授权的设备使用受管环境。个人全局指令、技能和 MCP 不再按目录继承。未授权设备请先核对执行环境。"
@@ -6456,12 +6519,6 @@ msgstr "Checks run every 24 hours and do not call a model. Proposals need your a
 msgid "每 60 秒检查一次。一小时仍未满足时询问你，条件先满足则自动继续。"
 msgstr "Checked every 60 seconds. If the condition is still unmet after an hour, it asks you; if it is met first, it continues automatically."
 
-#. placeholder {0}: WEEK.filter((d) => p.days.includes(d)).map(dayName).join(t`、`)
-#. placeholder {1}: p.time
-#: src/lib/schedule.ts
-msgid "每周{0} {1}"
-msgstr "Every {0} at {1}"
-
 #: src/components/TriggerDrawer.tsx
 msgid "每周几"
 msgstr "Certain days"
@@ -6473,11 +6530,6 @@ msgstr "Weekly review"
 #: src/components/TriggerDrawer.tsx
 msgid "每天"
 msgstr "Every day"
-
-#. placeholder {0}: p.time
-#: src/lib/schedule.ts
-msgid "每天 {0}"
-msgstr "Every day at {0}"
 
 #: src/pages/ProfileSources.tsx
 msgid "每天更新个人档案"
@@ -6531,21 +6583,6 @@ msgstr "New chat each time"
 #: src/components/TriggerDrawer.tsx
 msgid "每次运行"
 msgstr "Each run"
-
-#. placeholder {0}: p.amount
-#: src/lib/schedule.ts
-msgid "每隔 {0} 分钟"
-msgstr "Every {0} min"
-
-#. placeholder {0}: p.amount
-#: src/lib/schedule.ts
-msgid "每隔 {0} 天"
-msgstr "Every {0} d"
-
-#. placeholder {0}: p.amount
-#: src/lib/schedule.ts
-msgid "每隔 {0} 小时"
-msgstr "Every {0} h"
 
 #: src/components/TriggerDrawer.tsx
 msgid "每隔多久"
@@ -6968,6 +7005,10 @@ msgstr "Independent apps use the given role and read-only sessions. Group chats 
 msgid "独立把关"
 msgstr "Second opinion"
 
+#: src/pages/AutomationsPage.tsx
+msgid "现在提醒一次"
+msgstr "Remind me now"
+
 #: src/pages/OverviewPage.tsx
 msgid "现在的进度"
 msgstr "Progress right now"
@@ -6975,6 +7016,10 @@ msgstr "Progress right now"
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "现在看不到改动"
 msgstr "The changes cannot be shown now"
+
+#: src/pages/AutomationsPage.tsx
+msgid "现在跑一次"
+msgstr "Run now"
 
 #: src/pages/ChannelsPage.tsx
 msgid "生成扫码与确认链接"
@@ -7344,10 +7389,6 @@ msgstr "Stops retrieval right away. The original chat is kept, and the next turn
 #: src/pages/KnowledgePatrol.tsx
 msgid "立即巡检"
 msgstr "Check now"
-
-#: src/pages/AutomationsPage.tsx
-msgid "立即运行"
-msgstr "Run now"
 
 #: src/pages/ChannelsPage.tsx
 msgid "立即重连"
@@ -7855,10 +7896,6 @@ msgstr "Subscription (no extra charge)"
 #: src/pages/ProjectRepositories.tsx
 msgid "让 Agent 归纳"
 msgstr "Let an agent summarize"
-
-#: src/pages/AutomationsPage.tsx
-msgid "让 Alex 每天早上写份晨报，或者到点提醒你一次。"
-msgstr "Let Alex write a brief every morning, or remind you once."
 
 #: src/components/telemetry/Breakdown.tsx
 msgid "记录"

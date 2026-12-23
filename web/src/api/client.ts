@@ -62,8 +62,18 @@ export interface TriggerInfo {
   last_run_at?: string | null;
   /** 在哪个项目里跑，空为不指定。 */
   project_id?: string;
-  /** 做完后发到哪：web 只在网页看，feishu 发到飞书私聊。 */
+  /** 做完后发到哪：web 只在网页看，feishu 发到飞书私聊，back 回到定它的那条对话。 */
   report?: string;
+  /** remind 是到点提醒本人，不起执行器；空是去做。 */
+  action?: "remind" | string;
+  /** 有新情况才说。 */
+  news_only?: boolean;
+  /** 什么时候跑，写成人话。 */
+  when: string;
+  /** 在对话里定的才有：哪一句、本人的原话、哪条对话。 */
+  asked_in?: string;
+  said?: string;
+  thread_id?: string;
   /** 到点了还没跑，写明在等什么。 */
   waiting?: string;
   last_run?: { thread_id: string; status: "running" | "queued" | "offline" | "done" | "failed" | "interrupted" | "unknown"; words: string; at: string };
@@ -193,6 +203,8 @@ export interface HubStatus {
   nodes_online: number;
   nodes_total: number;
   pending_approvals: number;
+  /** Alex 自己在里面说了话、本人还没看的对话有几条。 */
+  unread_threads?: number;
   telemetry: TelemetrySummary;
   runtime_config?: RuntimeConfig;
   public_hub_url?: string;
@@ -579,6 +591,8 @@ export interface ThreadInfo {
   SlotState: string;
   CreatedAt: string;
   UpdatedAt: string;
+  /** Alex 自己在这里说了话，本人还没看。 */
+  Unread?: boolean;
   latest_session?: ThreadLatestSession | null;
 }
 
@@ -1168,6 +1182,8 @@ export const api = {
     }),
   sendFeishuTestMessage: () =>
     reqJSON<{ sent: boolean }>("/api/v1/channels/feishu/test-message", { method: "POST" }),
+  seenThread: (threadId: string) =>
+    reqJSON<unknown>(`/api/v1/threads/${encodeURIComponent(threadId)}/seen`, { method: "POST", headers: webHeaders }),
   interruptThread: (threadId: string) =>
     reqJSON<{ message: string }>(`/api/v1/threads/${encodeURIComponent(threadId)}/interrupt`, {
       method: "POST",
