@@ -1614,6 +1614,9 @@ func (h *Hub) botDispatcher(cfg domain.FeishuConfig, botOpenID string, bot *botC
 		OnP2ChatMemberBotDeletedV1(func(_ context.Context, _ *larkim.P2ChatMemberBotDeletedV1) error {
 			return nil
 		}).
+		OnP2ChatDisbandedV1(func(_ context.Context, _ *larkim.P2ChatDisbandedV1) error {
+			return nil
+		}).
 		OnP2CardActionTrigger(func(evCtx context.Context, event *callback.CardActionTriggerEvent) (*callback.CardActionTriggerResponse, error) {
 			if bot != nil {
 				if !h.checkBot(bot.scope, bot) || event == nil || event.Event == nil || event.Event.Operator == nil || event.Event.Operator.OpenID != cfg.OwnerOpenID || event.Event.Action == nil {
@@ -1631,37 +1634,23 @@ func (h *Hub) botDispatcher(cfg domain.FeishuConfig, botOpenID string, bot *botC
 }
 
 func (h *Hub) runBotWS(ctx context.Context, cfg domain.FeishuConfig, appSecret string, activeCli *OpenLarkFeishuClient, bot *botConnection) {
-	h.feishuMgr.mu.Lock()
-	openBase := h.feishuMgr.openBaseURL
-	h.feishuMgr.mu.Unlock()
-	if openBase == "" {
-		openBase = feishuOpenBaseURL(cfg.Brand)
-	}
-
 	botOpenID := strings.TrimSpace(cfg.BotOpenID)
-	if activeCli != nil {
-		if fetched, err := activeCli.GetBotOpenID(ctx); err == nil && fetched != "" {
-			botOpenID = fetched
-		}
+	if fetched, err := activeCli.GetBotOpenID(ctx); err == nil && fetched != "" {
+		botOpenID = fetched
 	}
 
-	eventHandler := h.botDispatcher(cfg, botOpenID, bot)
-
-	wsClient := ws.NewClient(
-		strings.TrimSpace(cfg.AppID),
-		strings.TrimSpace(appSecret),
-		ws.WithEventHandler(eventHandler),
-		ws.WithDomain(openBase),
+	opts := []ws.ClientOption{
+		ws.WithEventHandler(h.botDispatcher(cfg, botOpenID, bot)),
+		ws.WithDomain(activeCli.baseURL),
 		ws.WithLogLevel(larkcore.LogLevelWarn),
-	)
+	}
+	if bot != nil {
+		opts = append(opts, bot.watch(h)...)
+	}
+	wsClient := ws.NewClient(strings.TrimSpace(cfg.AppID), strings.TrimSpace(appSecret), opts...)
 	if err := wsClient.Start(ctx); err != nil && ctx.Err() == nil {
 		if bot != nil {
-			h.feishuMgr.mu.Lock()
-			if h.feishuMgr.bots[bot.scope] == bot {
-				delete(h.feishuMgr.bots, bot.scope)
-				h.feishuMgr.botProblem = say.T("附加机器人连接失败")
-			}
-			h.feishuMgr.mu.Unlock()
+			bot.now(h, botFailed, err.Error())
 			return
 		}
 		h.recordFeishuConsumeError(true, err)

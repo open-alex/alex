@@ -59,7 +59,9 @@ var recommendedFeishuTenantScopes = []string{
 	"im:message:readonly",
 	"im:message.p2p_msg:readonly",
 	"im:message.group_at_msg:readonly",
+	"im:message.group_msg",
 	"im:chat:read",
+	"im:chat.members:bot_access",
 	"im:resource",
 	"cardkit:card:write",
 }
@@ -72,7 +74,8 @@ func DefaultALEXBotAddons() FeishuAppAddons {
 		},
 		Events: &feishuAddonsEvents{
 			Items: &feishuAddonsEventItems{
-				Tenant: []string{"im.message.receive_v1", "im.message.recalled_v1"},
+				Tenant: []string{"im.message.receive_v1", "im.message.recalled_v1",
+					"im.chat.member.bot.added_v1", "im.chat.member.bot.deleted_v1", "im.chat.disbanded_v1"},
 			},
 		},
 		Callbacks: &feishuAddonsCallbacks{
@@ -143,6 +146,7 @@ type feishuRegSession struct {
 	larkURL    string
 	brand      string
 	botName    string
+	profile    string // whose bot it becomes, empty for the main one
 	expiresAt  time.Time
 	interval   time.Duration
 }
@@ -260,12 +264,22 @@ func postFeishuRegForm(ctx context.Context, client *http.Client, endpoint string
 
 // StartFeishuRegistration begins Feishu's official RFC 8628 one-click PersonalAgent creation flow.
 func (h *Hub) StartFeishuRegistration(ctx context.Context, botName, brand string) (FeishuRegistrationStartView, error) {
+	return startRegistration(ctx, h, botName, brand, "")
+}
+
+func startRegistration(ctx context.Context, h *Hub, botName, brand, profile string) (FeishuRegistrationStartView, error) {
 	brand = normalizeFeishuBrand(brand)
 	botName = strings.TrimSpace(botName)
 	if botName == "" {
 		botName = say.T("Alex 助理")
 	}
 	baseURL, larkURL, client := h.feishuRegBases(brand)
+	if profile != "" {
+		if standIn := feishuStandIn(h, h.GetFeishuConfig(ctx)); standIn != "" {
+			baseURL = normalizeHTTPSBaseURL(standIn)
+			larkURL = baseURL
+		}
+	}
 
 	var beginRes feishuRegBeginResp
 	if err := postFeishuRegForm(ctx, client, baseURL+feishuRegEndpointPath, url.Values{
@@ -335,6 +349,7 @@ func (h *Hub) StartFeishuRegistration(ctx context.Context, botName, brand string
 		larkURL:    larkURL,
 		brand:      brand,
 		botName:    botName,
+		profile:    profile,
 		expiresAt:  expiresAt,
 		interval:   interval,
 	}
@@ -404,6 +419,14 @@ func (h *Hub) PollFeishuRegistration(ctx context.Context, sessionID string) (Fei
 				if res.UserInfo.TenantBrand != "" {
 					brand = normalizeFeishuBrand(res.UserInfo.TenantBrand)
 				}
+			}
+			if s.profile != "" {
+				bot := domain.ProfileBot{AppID: strings.TrimSpace(res.ClientID), Brand: brand, Owner: ownerOpenID}
+				err := takeProfileBot(ctx, h, s.profile, bot, res.ClientSecret)
+				h.feishuMgr.mu.Lock()
+				delete(h.feishuMgr.regSessions, sessionID)
+				h.feishuMgr.mu.Unlock()
+				return FeishuRegistrationPollView{Status: "completed", AppID: bot.AppID, OwnerOpenID: bot.Owner, Brand: brand, DisplayName: s.botName}, err
 			}
 			cur := h.GetFeishuConfig(ctx)
 			cur.Enabled = true

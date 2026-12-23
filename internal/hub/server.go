@@ -1365,7 +1365,6 @@ func (h *Hub) Handler() http.Handler {
 	mux.HandleFunc("/api/v1/settings", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/instructions", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/knowledge", h.settingsHandler)
-	mux.HandleFunc("/api/v1/settings/bots", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/extensions", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/discovery", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/connectors", h.settingsHandler)
@@ -1744,6 +1743,7 @@ func (h *Hub) Handler() http.Handler {
 
 	triggerRoutes(h, mux)
 	feishuRoutes(h, mux)
+	profileRoutes(h, mux)
 
 	threadHandlers(h, mux)
 

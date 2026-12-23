@@ -374,7 +374,8 @@ type FeishuRuntimeStatus struct {
 
 type feishuManager struct {
 	bots          map[string]*botConnection
-	botProblem    string
+	syncBots      func() // nil while the main bot is not connected
+	botSync       sync.Mutex
 	mu            sync.Mutex
 	cancel        context.CancelFunc
 	running       bool
@@ -531,8 +532,6 @@ func (h *Hub) SaveFeishuConfigWithSecret(ctx context.Context, cfg domain.FeishuC
 	connChanged := secretChanged || prev.Mode != cfg.Mode || prev.Brand != cfg.Brand || prev.AppID != cfg.AppID || prev.BaseURL != cfg.BaseURL
 	if startNow || connChanged {
 		h.feishuMgr.mu.Lock()
-		h.feishuMgr.bots = nil
-		h.feishuMgr.botProblem = ""
 		h.feishuMgr.activeClient = nil
 		h.feishuMgr.mu.Unlock()
 	}
@@ -568,8 +567,6 @@ func (h *Hub) UnbindFeishu(ctx context.Context) error {
 	h.feishuMgr.mu.Lock()
 	h.feishuMgr.lastError = ""
 	h.feishuMgr.startedAt = ""
-	h.feishuMgr.bots = nil
-	h.feishuMgr.botProblem = ""
 	h.feishuMgr.activeClient = nil
 	h.feishuMgr.mu.Unlock()
 	if h.gateway != nil {
@@ -675,8 +672,6 @@ func (h *Hub) StartFeishu(ctx context.Context) error {
 		h.feishuMgr.running = true
 		h.feishuMgr.lastError = ""
 		h.feishuMgr.startedAt = h.now().Format(time.RFC3339)
-		h.feishuMgr.bots = nil
-		h.feishuMgr.botProblem = ""
 		h.feishuMgr.activeClient = activeCli
 		h.feishuMgr.mu.Unlock()
 		if h.gateway != nil {
@@ -685,7 +680,7 @@ func (h *Hub) StartFeishu(ctx context.Context) error {
 
 		h.StartOutboxWorker(subCtx)
 		go h.runBotWS(subCtx, cfg, secret, activeCli, nil)
-		h.startExtraBots(subCtx, cfg)
+		openBots(subCtx, h)
 		h.bus.Publish("feishu.status", h.FeishuStatus(ctx))
 		return nil
 	}
@@ -701,6 +696,7 @@ func (h *Hub) StartFeishu(ctx context.Context) error {
 		h.feishuMgr.startedAt = h.now().Format(time.RFC3339)
 		h.feishuMgr.mu.Unlock()
 		h.StartOutboxWorker(subCtx)
+		openBots(subCtx, h)
 		h.bus.Publish("feishu.status", h.FeishuStatus(ctx))
 		return nil
 	}
@@ -719,6 +715,7 @@ func (h *Hub) StartFeishu(ctx context.Context) error {
 	h.StartOutboxWorker(subCtx)
 	go h.consumeLarkEvents(subCtx, "im.message.receive_v1")
 	go h.consumeLarkEvents(subCtx, "im.message.recalled_v1")
+	openBots(subCtx, h)
 	h.bus.Publish("feishu.status", h.FeishuStatus(ctx))
 	return nil
 }
@@ -730,8 +727,7 @@ func (h *Hub) StopFeishu(ctx context.Context) {
 		h.feishuMgr.cancel = nil
 	}
 	h.feishuMgr.running = false
-	h.feishuMgr.bots = nil
-	h.feishuMgr.botProblem = ""
+	h.feishuMgr.bots, h.feishuMgr.syncBots = nil, nil
 	h.feishuMgr.activeClient = nil
 	h.feishuMgr.mu.Unlock()
 	if h.feishuLive != nil {
@@ -1202,9 +1198,9 @@ func (h *Hub) startFromFeishu(ctx context.Context, cfg domain.FeishuConfig, ev F
 	}
 	persona := ""
 	if bot != nil {
-		persona = bot.spec.Persona
-		if _, p, e := h.resolveAgentAndPersona(ctx, "", persona); e != nil || p.Name != persona || domain.ComputeHash(feishuOwnerBinding(bot.cfg), string(p.ID)) != bot.scope {
-			return SendResult{}, say.Errorf("这个机器人用的角色改过或不在了，请到网页核对后再发一次")
+		var err error
+		if persona, err = bot.persona(ctx, h); err != nil {
+			return SendResult{}, err
 		}
 	} else if ev.ChatType == "p2p" && ev.MsgType == "text" {
 		if res, handled, err := stopCommand(ctx, h, SendRequest{Channel: "feishu", Prompt: ev.Text, ExternalMsgID: ev.MessageID, ownerBinding: binding, feishuRoute: &reply.route}); handled {

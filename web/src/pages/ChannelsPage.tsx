@@ -41,7 +41,9 @@ const RECOMMENDED_SCOPES = [
   "im:message:readonly",
   "im:message.p2p_msg:readonly",
   "im:message.group_at_msg:readonly",
+  "im:message.group_msg",
   "im:chat:read",
+  "im:chat.members:bot_access",
   "im:resource",
   "cardkit:card:write",
 ];
@@ -49,6 +51,9 @@ const RECOMMENDED_SCOPES = [
 const RECOMMENDED_EVENTS = [
   "im.message.receive_v1",
   "im.message.recalled_v1",
+  "im.chat.member.bot.added_v1",
+  "im.chat.member.bot.deleted_v1",
+  "im.chat.disbanded_v1",
   "card.action.trigger",
 ];
 

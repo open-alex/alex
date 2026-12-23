@@ -994,14 +994,9 @@ func TestOtherSendersInFeishuAndDeliveryScope(t *testing.T) {
 	openFeishuGroup(t, h, "oc_group")
 	cfg := h.GetFeishuConfig(ctx)
 	dm := feishuOwnerBinding(cfg)
-	_, per, err := h.EnsureDefaults(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
 	botCfg := cfg
 	botCfg.AppID, botCfg.AllowedChatIDs = "another_bot", []string{"oc_group"}
-	bot := &botConnection{spec: botSpec{Persona: per.Name}, scope: domain.ComputeHash(feishuOwnerBinding(botCfg), string(per.ID)), cfg: botCfg, client: &fakeFeishuSender{}}
-	h.feishuMgr.bots = map[string]*botConnection{bot.scope: bot}
+	bot := secondBot(t, h, botCfg, &fakeFeishuSender{})
 	progressAsked(t, h, "怎么样了")
 	finish := func() protocol.DispatchCommandParams {
 		cmd := nextDispatch(t, cmds)

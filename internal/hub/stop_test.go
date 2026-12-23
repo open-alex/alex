@@ -718,14 +718,9 @@ func TestStopFromFeishu(t *testing.T) {
 	}
 	ends(2)
 
-	_, per, err := h.EnsureDefaults(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
 	cfg := h.GetFeishuConfig(t.Context())
 	cfg.AppID = "second_bot"
-	bot := &botConnection{spec: botSpec{Persona: per.Name}, scope: domain.ComputeHash(feishuOwnerBinding(cfg), string(per.ID)), cfg: cfg, client: &fakeFeishuSender{}}
-	h.feishuMgr.bots = map[string]*botConnection{bot.scope: bot}
+	bot := secondBot(t, h, cfg, &fakeFeishuSender{})
 	r, err := h.HandleFeishuInbound(t.Context(), FeishuInboundEvent{bot: bot, MessageID: "om_3", ChatID: "oc_bot", ChatType: "p2p", SenderID: "ou_owner", MsgType: "text", Text: "整理一下日志"})
 	if err != nil {
 		t.Fatal(err)
