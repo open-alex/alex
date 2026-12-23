@@ -2,6 +2,7 @@ package decide
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -36,6 +37,12 @@ func Route(talks []Talk, message string) Question {
 	return route(talks, "", message)
 }
 
+type heard struct {
+	Talks   []Talk `json:"conversations"`
+	Open    string `json:"open_conversation"`
+	Message string `json:"new_message"`
+}
+
 func route(talks []Talk, open, message string) Question {
 	var stops, says []Option
 	for _, t := range talks {
@@ -60,12 +67,57 @@ func route(talks []Talk, open, message string) Question {
 	return Question{
 		Ask:     "What should be done with new_message?",
 		Options: options,
-		State: struct {
-			Talks   []Talk `json:"conversations"`
-			Open    string `json:"open_conversation"`
-			Message string `json:"new_message"`
-		}{talks, cmp.Or(open, "none (home page)"), message},
+		State:   heard{talks, cmp.Or(open, "none (home page)"), message},
 	}
+}
+
+// none is offered when only stopping is asked about, so that a sentence that
+// means something else has somewhere to go.
+const none = "none"
+
+// Ask puts a question to a model. It may ask twice: that something is to stop
+// can be certain while which thing is not, because the odds were split between
+// conversations of the same name, or between stopping one and asking about it.
+// Then only the running ones are shown and on offer. What is still unsure after
+// that is asked of the owner, as before.
+func Ask(ctx context.Context, q Question, put func(context.Context, Question) (Answer, error)) (Answer, error) {
+	a, err := put(ctx, q)
+	if err != nil || Settled(a) {
+		return a, err
+	}
+	again, sum, running := q, 0.0, 0
+	again.Also, again.Options = nil, nil
+	for _, o := range q.Options {
+		switch verb, _ := Target(o.ID); verb {
+		case Stop:
+			running++
+		case StopAll, Unclear:
+		default:
+			continue
+		}
+		again.Options = append(again.Options, o)
+		sum += a.oddsOf(o.ID)
+	}
+	said, ok := q.State.(heard)
+	if !ok || running < 2 || sum < SureToStop {
+		return a, nil
+	}
+	said.Talks = slices.DeleteFunc(slices.Clone(said.Talks), func(t Talk) bool { return !t.Running })
+	again.State = said
+	again.Options = append(again.Options, Option{none, "what the user wants stopped is none of the running tasks, or the user wants nothing stopped"})
+	b, err := put(ctx, again)
+	a.Input, a.Cached, a.Output = a.Input+b.Input, a.Cached+b.Cached, a.Output+b.Output
+	if err == nil && b.Choice != none && Settled(b) {
+		a.Choice, a.Sure, a.Odds = b.Choice, b.Sure, b.Odds
+	}
+	return a, nil
+}
+
+func (a Answer) oddsOf(choice string) float64 {
+	if len(a.Odds) == 0 && a.Choice == choice {
+		return a.Sure
+	}
+	return a.Odds[choice]
 }
 
 // Target splits a routing choice into what to do and with which conversation.

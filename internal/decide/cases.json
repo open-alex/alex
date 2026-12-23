@@ -31,7 +31,12 @@
    {"id": "T2", "title": "给日志加上请求编号", "status": "正在跑 4 分钟", "last_user": "日志里带上请求编号，方便查问题", "last_assistant": "中间件改好了，正在改异步任务那边"}]},
   "开着做完的": {"open": "T1", "talks": [
    {"id": "T1", "title": "写一个备份脚本", "status": "5 分钟前做完", "last_user": "写个每天备份数据库的脚本", "last_assistant": "写好了，默认留 7 天，每天 3 点跑"},
-   {"id": "T2", "title": "重构支付回调", "status": "正在跑 20 分钟", "last_user": "支付回调太乱了，重构一下，行为别变", "last_assistant": "拆成了三个函数，正在跑测试"}]}
+   {"id": "T2", "title": "重构支付回调", "status": "正在跑 20 分钟", "last_user": "支付回调太乱了，重构一下，行为别变", "last_assistant": "拆成了三个函数，正在跑测试"}]},
+  "同名的停过一条": {"open": "", "talks": [
+   {"id": "T1", "title": "迁移旧仓库历史：在前台运行 sh move-tags.sh", "status": "正在跑", "last_user": "迁移旧仓库历史：在前台运行 sh move-tags.sh", "last_assistant": ""},
+   {"id": "T2", "title": "迁移旧仓库历史：在前台运行 sh move-branches.sh", "status": "刚刚被本人停下", "last_user": "迁移旧仓库历史：在前台运行 sh move-branches.sh", "last_assistant": ""},
+   {"id": "T3", "title": "生成压测报表：在前台运行 sh load.sh", "status": "正在跑", "last_user": "生成压测报表：在前台运行 sh load.sh", "last_assistant": ""},
+   {"id": "T4", "title": "核对账单口径", "status": "1 小时前做完", "last_user": "核对下账单口径", "last_assistant": "两边差在退款，已经写清楚了"}]}
  },
  "cases": [
   {"world": "只有一件在跑", "say": "停一下", "want": ["stop_T1"], "try": true},
@@ -184,7 +189,21 @@
   {"world": "只有一件在跑", "say": "今儿个完成了些什么", "want": ["overall"]},
   {"world": "六条混着", "say": "从早上到现在有什么成果", "want": ["overall"]},
   {"world": "多件在跑", "say": "你最近都在忙些什么", "want": ["overall"]},
-  {"world": "两件都像", "say": "你今天心情怎么样", "want": ["chat"]}
+  {"world": "两件都像", "say": "你今天心情怎么样", "want": ["chat"]},
+  {"world": "同名的停过一条", "say": "停一下迁移旧仓库历史那件", "want": ["stop_T1"]},
+  {"world": "同名的停过一条", "say": "旧仓库迁移先停了", "want": ["stop_T1"]},
+  {"world": "同名的停过一条", "say": "迁移仓库的活别干了", "want": ["stop_T1"]},
+  {"world": "同名的停过一条", "say": "压测报表不用出了", "want": ["stop_T3"]},
+  {"world": "同名的停过一条", "say": "停掉", "want": ["unclear"]},
+  {"world": "同名的停过一条", "say": "先停一件", "want": ["unclear"]},
+  {"world": "同名的停过一条", "say": "核对账单那个停掉", "want": ["unclear", "say_T4", "say_new"]},
+  {"world": "同名的停过一条", "say": "别再核对账单了", "want": ["unclear", "say_T4", "say_new"]},
+  {"world": "同名的停过一条", "say": "迁移旧仓库怎么停了", "want": ["say_T2", "say_T1", "which"]},
+  {"world": "同名的停过一条", "say": "在跑的都停", "want": ["stop_all"]},
+  {"world": "同名的停过一条", "say": "把旧仓库的定时同步停掉", "want": ["say_new", "unclear", "say_T1", "say_T2"]},
+  {"world": "同名的停过一条", "say": "停一个就行，机器太卡了", "want": ["unclear"]},
+  {"world": "多件在跑", "say": "清理磁盘那个停掉", "want": ["unclear", "say_T4", "say_new"]},
+  {"world": "多件在跑", "say": "卡片那件别做了", "want": ["unclear", "say_T3", "say_new"]}
  ],
  "places": {
   "about": "本人可能在话里说到设备和项目。device 和 project 里的结果都算对，unsaid 是没有指定。",
