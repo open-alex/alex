@@ -77,6 +77,7 @@ func openBots(ctx context.Context, h *Hub) {
 	h.feishuMgr.mu.Lock()
 	h.feishuMgr.bots, h.feishuMgr.syncBots = nil, func() { syncBots(ctx, h) }
 	h.feishuMgr.mu.Unlock()
+	logOldBots(ctx, h)
 	profilesChanged(h)
 }
 
@@ -203,6 +204,10 @@ func takeProfileBot(ctx context.Context, h *Hub, id string, bot domain.ProfileBo
 	if err != nil {
 		return err
 	}
+	old, err := oldBots(ctx, h)
+	if err != nil {
+		return err
+	}
 	bot.Secret = feishuAppSecretVaultKey + ":" + id + ":" + bot.AppID
 	if err := h.vault.SetSecret(ctx, bot.Secret, "channel:feishu", secret); err != nil {
 		return err
@@ -210,6 +215,7 @@ func takeProfileBot(ctx context.Context, h *Hub, id string, bot domain.ProfileBo
 	if err := h.store.SetProfileBot(ctx, id, bot); err != nil {
 		return errors.Join(err, h.vault.DeleteSecret(ctx, bot.Secret))
 	}
+	replaceOldBot(ctx, h, old, bot.AppID, before.Name)
 	profilesChanged(h)
 	h.bus.Publish("profile.updated", map[string]any{"profile_id": id})
 	return dropBotReplies(ctx, h, before)
