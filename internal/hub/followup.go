@@ -315,12 +315,27 @@ func handOverWords(ctx context.Context, h *Hub, f store.Followup, sid domain.Ses
 		f.Status = store.FollowupSent
 		// Another executor that takes the turn over has to know them too.
 		h.mu.Lock()
-		if turn := h.turnPrompt[sid]; turn.text != "" {
+		turn := h.turnPrompt[sid]
+		inTime := turn.text != ""
+		if inTime {
 			turn.text += "\n\n" + req.Prompt
 			turn.modelPrompt += "\n\n" + req.modelPrompt
 			h.turnPrompt[sid] = turn
 		}
 		h.mu.Unlock()
+		if !inTime {
+			if recorded(ctx, h, f.ThreadID); isEnding(h, f.ThreadID) {
+				return f // asked about again
+			}
+			switch missed, acted := tookOverWithout(ctx, h, f, sid); {
+			case missed && acted:
+				giveBack(ctx, h, f, say.Later("换成别的执行器了，不确定之前那个有没有照做"))
+				f.Status = store.FollowupUnsent
+				return f
+			case missed:
+				f.Status, f.Turn = store.FollowupHeld, ""
+			}
+		}
 	case errors.As(err, &refused) || errors.Is(err, errNodeOffline) || errors.Is(err, errOldDevice):
 		f.Status, f.Turn = store.FollowupHeld, ""
 	default:
@@ -328,6 +343,26 @@ func handOverWords(ctx context.Context, h *Hub, f store.Followup, sid domain.Ses
 	}
 	_, _ = h.store.MoveFollowup(ctx, f, store.FollowupSending)
 	return f
+}
+
+// tookOverWithout tells whether somebody took a turn over without the words that
+// the device says it took in, and whether the first executor did anything after
+// they were said, so that they may be done already.
+func tookOverWithout(ctx context.Context, h *Hub, f store.Followup, sid domain.SessionID) (missed, acted bool) {
+	last, _, err := h.store.LastTurn(ctx, f.ThreadID)
+	if err != nil || last.Item.SessionID == sid {
+		return false, false
+	}
+	acts, err := h.store.ActsAfter(ctx, sid, 0)
+	return true, err != nil || slices.ContainsFunc(acts, func(run domain.ToolRun) bool { return run.StartedAt.After(f.At) })
+}
+
+// recorded waits until the end of a turn is written down in full. Before that,
+// half of it reads like a turn that broke off.
+func recorded(ctx context.Context, h *Hub, tid domain.ThreadID) {
+	for i := 0; i < 250 && ctx.Err() == nil && isEnding(h, tid); i++ {
+		time.Sleep(20 * time.Millisecond)
+	}
 }
 
 // sendHeld makes the next turn of what waits in a conversation, once its last
