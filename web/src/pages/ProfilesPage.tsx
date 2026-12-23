@@ -8,6 +8,7 @@ import { Button } from "@/components/affect/button-clean";
 import { EmptyState } from "@/components/affect/empty-state-clean";
 import { Spinner } from "@/components/affect/spinner-clean";
 import { formatRelativeTime } from "@/components/models/modelUtils";
+import { OldBots } from "./OldBots";
 
 export const useProfiles = () => useQuery({ queryKey: ["profiles"], queryFn: profilesApi.list, retry: false });
 
@@ -52,6 +53,7 @@ export function ProfilesPage() {
       </header>
       <div className="flex-1 overflow-y-auto px-6 py-5 max-md:px-4">
         <div className="mx-auto flex max-w-[960px] flex-col gap-4">
+          {list && <OldBots profiles={list} />}
           <GroupsNotOpen />
           {error ? (
             <p role="alert" className="m-0 text-[12.5px] text-[var(--danger-fg)]">{error.message}</p>

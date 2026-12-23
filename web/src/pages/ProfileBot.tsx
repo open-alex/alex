@@ -2,6 +2,7 @@ import { t } from "@lingui/core/macro";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ExternalLink, QrCode } from "lucide-react";
 import { useEffect, useState } from "react";
+import { useHistoryState } from "wouter/use-browser-location";
 import type { FeishuRegisterStartResponse } from "@/api/client";
 import { profilesApi, type ProfileInfo } from "@/api/profiles";
 import { AlertDialog } from "@/components/affect/dialog-clean";
@@ -89,7 +90,8 @@ function Scan({ profile, onEnd }: { profile: ProfileInfo; onEnd: () => void }) {
 
 export function ProfileBot({ profile }: { profile: ProfileInfo }) {
   const qc = useQueryClient();
-  const [scanning, setScanning] = useState(false);
+  const from = useHistoryState<{ scan?: boolean } | null>();
+  const [scanning, setScanning] = useState(!!from?.scan && !profile.bot);
   const [replacing, setReplacing] = useState(false);
   const [end] = useState(() => () => setScanning(false));
   const enable = useMutation({

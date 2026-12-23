@@ -6,7 +6,7 @@ import { ArrowLeft } from "lucide-react";
 import { useState } from "react";
 import { Link, useLocation, useParams } from "wouter";
 import { api, type KnowledgeEntry } from "@/api/client";
-import { profilesApi, type ProfileContent, type ProfileDraft, type ProfileInfo, type ProfileItem, type ProfileModel, type ProfileTool, type ProfileVersion } from "@/api/profiles";
+import { blankProfile, profilesApi, type ProfileContent, type ProfileDraft, type ProfileInfo, type ProfileItem, type ProfileModel, type ProfileTool, type ProfileVersion } from "@/api/profiles";
 import { Button } from "@/components/affect/button-clean";
 import { Card, CardContent, CardHeader } from "@/components/affect/card-clean";
 import { AlertDialog } from "@/components/affect/dialog-clean";
@@ -21,7 +21,6 @@ import { ProfileBot } from "./ProfileBot";
 import { Picks, type Choice } from "./ProfilePicks";
 import { GroupsNotOpen, useProfiles } from "./ProfilesPage";
 
-const blank: ProfileContent = { name: "", solves: "", not_for: "", style: "", skills: [], tools: [], repos: [], docs: [], code_details: false, wait_minutes: 3, devices: [], models: [] };
 const join = (list: string[]) => list.join(language === "en" ? ", " : "、");
 const quote = (list: ProfileItem[]) => join(list.map((p) => t`「${p.name}」`));
 const byId = (one: ProfileItem) => one.id;
@@ -32,7 +31,7 @@ const modelKey = (one: ProfileModel) => `${one.harness}\n${one.model}`;
 const modelName = (one: ProfileModel) => `${harnessDisplayName(one.harness)} · ${one.model || t`默认模型`}`;
 
 function contentOf(p: ProfileContent): ProfileContent {
-  return Object.fromEntries(Object.keys(blank).map((key) => [key, p[key as keyof ProfileContent]])) as unknown as ProfileContent;
+  return Object.fromEntries(Object.keys(blankProfile).map((key) => [key, p[key as keyof ProfileContent]])) as unknown as ProfileContent;
 }
 
 /** 每一项写成一行字，用来说清两版差在哪里。 */
@@ -243,7 +242,7 @@ function Editor({ profile, others }: { profile?: ProfileInfo; others: ProfileInf
   const [, navigate] = useLocation();
   const there = useChoices();
   const [edit, setEdit] = useState<ProfileDraft>();
-  const saved: ProfileDraft = { ...contentOf(profile ?? blank), base: profile?.revision ?? 0, style_of: "", sources_of: "" };
+  const saved: ProfileDraft = { ...contentOf(profile ?? blankProfile), base: profile?.revision ?? 0, style_of: "", sources_of: "" };
   const v = edit ?? saved;
   const set = (patch: Partial<ProfileDraft>) => { save.reset(); setEdit({ ...v, ...patch }); };
   const save = useMutation({

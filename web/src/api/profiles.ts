@@ -20,6 +20,8 @@ export interface ProfileContent {
   models: ProfileModel[];
 }
 
+export const blankProfile: ProfileContent = { name: "", solves: "", not_for: "", style: "", skills: [], tools: [], repos: [], docs: [], code_details: false, wait_minutes: 3, devices: [], models: [] };
+
 /** style_of 和 sources_of 填另一份的编号就是沿用它，填 own 就是分开，留空不变。 */
 export interface ProfileDraft extends ProfileContent { base: number; style_of: string; sources_of: string }
 
@@ -42,6 +44,9 @@ export interface ProfileInfo extends ProfileContent {
 
 export interface ProfileVersion extends ProfileContent { revision: number; at: string }
 
+/** 上一个版本手写在文件里、升级后没有接上的机器人。 */
+export interface OldBot { name: string; app_id: string }
+
 function call<T>(method: string, path = "", body?: unknown) {
   return reqJSON<T>("/api/v1/profiles" + path, { method, headers: webHeaders, cache: "no-store", body: body === undefined ? undefined : JSON.stringify(body) });
 }
@@ -55,6 +60,8 @@ export const profilesApi = {
   goBack: (id: string, base: number, revision: number) => call<ProfileInfo[]>("POST", at(id) + "/return", { base, revision }),
   enable: (id: string, on: boolean) => call<ProfileInfo[]>("PUT", at(id) + "/enabled", on),
   remove: (id: string) => call<ProfileInfo[]>("DELETE", at(id)),
+  oldBots: () => call<OldBot[]>("GET", "/old-bots"),
+  dismissOldBot: (app: string) => call<ProfileInfo[]>("DELETE", "/old-bots" + at(app)),
   scan: (id: string) => call<FeishuRegisterStartResponse>("POST", at(id) + "/bot"),
   scanned: (id: string, session: string) => call<FeishuRegisterPollResponse>("GET", `${at(id)}/bot/${encodeURIComponent(session)}`),
 };
