@@ -692,6 +692,50 @@ func TestReleaseChecksWithoutTouchingTheStation(t *testing.T) {
 	s.expectLive(built.old)
 }
 
+// A Hub with nothing to do and no device writes nothing at all. So any write to its
+// database during the check shows, also one that leaves everything as it was.
+func TestReleaseCheckWritesNothing(t *testing.T) {
+	s := newStation(t)
+	path := filepath.Join(s.home, "alex.db")
+	pid, err := strconv.Atoi(strings.TrimSpace(s.read("services/" + label + "node.pid")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Kill(pid, syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	// Ten seconds after its start it looks once for something to suggest.
+	s.eventually("the Hub has nothing left to write", func() bool {
+		return s.value(path, "SELECT (SELECT count(*) FROM nodes WHERE status='online')||' '||(SELECT count(*) FROM system_state WHERE key='rsi_last_patrol')") == "0 1"
+	})
+	db := s.raw(path)
+	defer func() { _ = db.Close() }()
+	db.SetMaxOpenConns(1)
+	// This changes when any other connection has written.
+	version := func() (n int) {
+		if err := db.QueryRowContext(t.Context(), "PRAGMA data_version").Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	before := version()
+	if out, err := s.release("", 30, "--evidence", s.evidence(built.newer, built.next)); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if version() != before {
+		t.Error("the check wrote to the database of the running Hub")
+	}
+	for _, write := range []string{
+		"INSERT OR REPLACE INTO system_state SELECT * FROM system_state WHERE key='schema_version'",
+		"UPDATE nodes SET last_seen_at='2026-01-01T00:00:00Z'",
+	} {
+		before = version()
+		if s.change(path, write); version() == before {
+			t.Fatalf("this does not show: %s", write)
+		}
+	}
+}
+
 func TestReleaseBadVersionStaysAndTheFixFollows(t *testing.T) {
 	s := newStation(t)
 	// The SQLite that macOS ships opens databases differently from the one in Homebrew's Python.
