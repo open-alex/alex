@@ -50,7 +50,8 @@ func (s *Store) migrateProfiles(ctx context.Context) error {
  );
  CREATE UNIQUE INDEX IF NOT EXISTS idx_profile_app ON profiles(app_id) WHERE app_id<>'';
  CREATE TABLE IF NOT EXISTS profile_versions(
-   profile_id TEXT NOT NULL, revision INTEGER NOT NULL, content_json TEXT NOT NULL, at TEXT NOT NULL,
+   profile_id TEXT NOT NULL, revision INTEGER NOT NULL, content_json TEXT NOT NULL,
+   agent_id TEXT NOT NULL, persona_id TEXT NOT NULL, sources_with_json TEXT NOT NULL, style_with_json TEXT NOT NULL, at TEXT NOT NULL,
    PRIMARY KEY(profile_id, revision)
  );`)
 	if err != nil {
@@ -116,7 +117,11 @@ func (s *Store) ProfileVersions(ctx context.Context, id string) ([]domain.Profil
 }
 
 func readProfileVersions(ctx context.Context, r instructionReader, id string) ([]domain.ProfileVersion, error) {
-	rows, err := r.QueryContext(ctx, `SELECT revision,content_json,at FROM profile_versions WHERE profile_id=? ORDER BY revision DESC`, id)
+	others, err := readProfiles(ctx, r, `WHERE p.id<>? ORDER BY p.id`, id)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := r.QueryContext(ctx, `SELECT revision,content_json,agent_id,persona_id,sources_with_json,style_with_json,at FROM profile_versions WHERE profile_id=? ORDER BY revision DESC`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -124,17 +129,44 @@ func readProfileVersions(ctx context.Context, r instructionReader, id string) ([
 	list := []domain.ProfileVersion{}
 	for rows.Next() {
 		var v domain.ProfileVersion
-		var raw, at string
-		if err = rows.Scan(&v.Revision, &raw, &at); err != nil {
+		var agent domain.AgentID
+		var persona domain.PersonaID
+		var content, sources, style, at string
+		if err = rows.Scan(&v.Revision, &content, &agent, &persona, &sources, &style, &at); err != nil {
 			return nil, err
 		}
-		if err = json.Unmarshal([]byte(raw), &v.ProfileContent); err != nil {
+		if err = errors.Join(json.Unmarshal([]byte(content), &v.ProfileContent), json.Unmarshal([]byte(sources), &v.SourcesWith), json.Unmarshal([]byte(style), &v.StyleWith)); err != nil {
 			return nil, err
 		}
+		// It can only be shared again as long as nobody has said anything else there since.
+		v.BackSourcesWith = whoHas(others, func(p domain.Profile) bool {
+			return p.AgentID == agent && sameSources(p.ProfileContent, v.ProfileContent)
+		})
+		v.BackStyleWith = whoHas(others, func(p domain.Profile) bool {
+			return p.PersonaID == persona && sameStyle(p.ProfileContent, v.ProfileContent)
+		})
 		v.At = parseTime(at)
 		list = append(list, v)
 	}
 	return list, rows.Err()
+}
+
+func whoHas(list []domain.Profile, it func(domain.Profile) bool) []domain.ProfileItem {
+	who := []domain.ProfileItem{}
+	for _, p := range list {
+		if it(p) {
+			who = append(who, domain.ProfileItem{ID: p.ID, Name: p.Name})
+		}
+	}
+	return who
+}
+
+func sameStyle(a, b domain.ProfileContent) bool {
+	return a.Style == b.Style && reflect.DeepEqual(a.Skills, b.Skills)
+}
+
+func sameSources(a, b domain.ProfileContent) bool {
+	return reflect.DeepEqual(a.Tools, b.Tools) && reflect.DeepEqual(a.Repos, b.Repos) && reflect.DeepEqual(a.Docs, b.Docs)
 }
 
 func (s *Store) CreateProfile(ctx context.Context, in ProfileSave) (domain.Profile, error) {
@@ -154,7 +186,7 @@ func (s *Store) SaveProfile(ctx context.Context, id string, in ProfileSave) (dom
 }
 
 // ReturnProfile makes an earlier version the newest one. It is about this
-// profile alone, so a shared half that has changed since becomes its own.
+// profile alone, so what it shared then and is not the same any more becomes its own.
 func (s *Store) ReturnProfile(ctx context.Context, id string, base, revision int64) (domain.Profile, error) {
 	return s.writeProfile(ctx, func(tx *sql.Tx) (domain.Profile, error) {
 		now, err := readProfile(ctx, tx, id)
@@ -169,12 +201,12 @@ func (s *Store) ReturnProfile(ctx context.Context, id string, base, revision int
 			if v.Revision != revision {
 				continue
 			}
-			in, was := ProfileSave{ProfileContent: v.ProfileContent, Base: base}, v.ProfileContent
-			if was.Style != now.Style || !reflect.DeepEqual(was.Skills, now.Skills) {
-				in.StyleOf = ProfileOwn
+			in := ProfileSave{ProfileContent: v.ProfileContent, Base: base, StyleOf: ProfileOwn, SourcesOf: ProfileOwn}
+			if len(v.BackStyleWith) > 0 {
+				in.StyleOf = v.BackStyleWith[0].ID
 			}
-			if !reflect.DeepEqual(was.Tools, now.Tools) || !reflect.DeepEqual(was.Repos, now.Repos) || !reflect.DeepEqual(was.Docs, now.Docs) {
-				in.SourcesOf = ProfileOwn
+			if len(v.BackSourcesWith) > 0 {
+				in.SourcesOf = v.BackSourcesWith[0].ID
 			}
 			return saveProfile(ctx, tx, now, in)
 		}
@@ -301,22 +333,32 @@ func jsonList[T any](list []T) string {
 	return string(raw)
 }
 
-// keepVersion adds a version when there is something to go back from.
+// keepVersion adds a version when there is something to go back from. That
+// another profile joins in or drops out is no change of this one.
 func keepVersion(ctx context.Context, tx *sql.Tx, p domain.Profile) error {
 	content, err := json.Marshal(p.ProfileContent)
 	if err != nil {
 		return err
 	}
 	var last string
-	err = tx.QueryRowContext(ctx, `SELECT content_json FROM profile_versions WHERE profile_id=? AND revision=?`, p.ID, p.Revision).Scan(&last)
-	if err == nil && last == string(content) {
+	var agent domain.AgentID
+	var persona domain.PersonaID
+	err = tx.QueryRowContext(ctx, `SELECT content_json,agent_id,persona_id FROM profile_versions WHERE profile_id=? AND revision=?`, p.ID, p.Revision).Scan(&last, &agent, &persona)
+	if err == nil && last == string(content) && agent == p.AgentID && persona == p.PersonaID {
 		return nil
 	}
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
+	others, err := readProfiles(ctx, tx, `WHERE p.id<>? ORDER BY p.id`, p.ID)
+	if err != nil {
+		return err
+	}
+	sources := whoHas(others, func(o domain.Profile) bool { return o.AgentID == p.AgentID })
+	style := whoHas(others, func(o domain.Profile) bool { return o.PersonaID == p.PersonaID })
 	at := nowRFC3339()
-	if _, err = tx.ExecContext(ctx, `INSERT INTO profile_versions(profile_id,revision,content_json,at) VALUES(?,?,?,?)`, p.ID, p.Revision+1, string(content), at); err != nil {
+	if _, err = tx.ExecContext(ctx, `INSERT INTO profile_versions(profile_id,revision,content_json,agent_id,persona_id,sources_with_json,style_with_json,at) VALUES(?,?,?,?,?,?,?,?)`,
+		p.ID, p.Revision+1, string(content), p.AgentID, p.PersonaID, jsonList(sources), jsonList(style), at); err != nil {
 		return err
 	}
 	_, err = tx.ExecContext(ctx, `UPDATE profiles SET revision=revision+1,updated_at=? WHERE id=?`, at, p.ID)

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"github.com/open-alex/alex/internal/domain"
@@ -200,9 +201,13 @@ func TestTwoProfilesShareHalfOfEachOther(t *testing.T) {
 	// The other way round: the same material, each in its own words.
 	change = ProfileSave{ProfileContent: second.ProfileContent, Base: second.Revision, SourcesOf: first.ID}
 	got, err = s.SaveProfile(ctx, second.ID, change)
+	alone := second.AgentID
 	second = mustProfile(t, got, err)
 	if second.AgentID != first.AgentID || second.Docs[0].ID != "doc_guide" || second.Style != "多用例子" {
 		t.Fatalf("shared material: %+v", second)
+	}
+	if _, err = s.GetAgent(ctx, alone); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatal("its own material, which nobody uses any more, stayed", err)
 	}
 	change = ProfileSave{ProfileContent: second.ProfileContent, Base: second.Revision, SourcesOf: ProfileOwn}
 	change.Docs = nil
@@ -213,8 +218,8 @@ func TestTwoProfilesShareHalfOfEachOther(t *testing.T) {
 	}
 	for _, wrong := range []string{second.ID, "prf_nowhere"} {
 		change = ProfileSave{ProfileContent: second.ProfileContent, Base: second.Revision, StyleOf: wrong}
-		if _, err = s.SaveProfile(ctx, second.ID, change); err == nil {
-			t.Fatalf("shared with %q", wrong)
+		if _, err = s.SaveProfile(ctx, second.ID, change); !say.Ours(err) {
+			t.Fatalf("shared with %q: %v", wrong, err)
 		}
 	}
 }
@@ -244,8 +249,8 @@ func TestDeletingAProfileTakesItsKeyAndLeavesWhatOthersUse(t *testing.T) {
 	if err = s.SetProfileBot(ctx, first.ID, domain.ProfileBot{AppID: "cli_old", Brand: "feishu", Owner: "ou_a", Secret: "key_old"}); err != nil {
 		t.Fatal(err)
 	}
-	if err = s.SetProfileBot(ctx, second.ID, domain.ProfileBot{AppID: "cli_old", Brand: "feishu", Owner: "ou_a", Secret: "key_old"}); err == nil {
-		t.Fatal("two profiles answer with one bot")
+	if err = s.SetProfileBot(ctx, second.ID, domain.ProfileBot{AppID: "cli_old", Brand: "feishu", Owner: "ou_a", Secret: "key_old"}); !errors.Is(err, ErrProfileBotUsed) {
+		t.Fatal("two profiles answer with one bot", err)
 	}
 	if err = s.SetProfileBot(ctx, first.ID, domain.ProfileBot{AppID: "cli_new", Brand: "feishu", Owner: "ou_b", Secret: "key_new"}); err != nil {
 		t.Fatal(err)
@@ -288,5 +293,185 @@ func TestDeletingAProfileTakesItsKeyAndLeavesWhatOthersUse(t *testing.T) {
 	}
 	if _, err = s.GetPersona(ctx, second.PersonaID); err != nil {
 		t.Fatal("a conversation lost its persona", err)
+	}
+}
+
+// Whom a profile shares with is part of a version: going back ends it or takes it
+// up again, and the list of versions says which before he does it.
+func TestGoingBackTakesTheSharingAlong(t *testing.T) {
+	for name, half := range map[string]struct {
+		share func(*ProfileSave, string)
+		words func(*domain.ProfileContent) *string
+		then  func(domain.ProfileVersion) []domain.ProfileItem
+		back  func(domain.ProfileVersion) []domain.ProfileItem
+		row   func(domain.Profile) string
+	}{
+		"说话方式": {
+			func(in *ProfileSave, of string) { in.StyleOf = of }, func(c *domain.ProfileContent) *string { return &c.Style },
+			func(v domain.ProfileVersion) []domain.ProfileItem { return v.StyleWith }, func(v domain.ProfileVersion) []domain.ProfileItem { return v.BackStyleWith },
+			func(p domain.Profile) string { return string(p.PersonaID) },
+		},
+		"工具和资料": {
+			func(in *ProfileSave, of string) { in.SourcesOf = of }, func(c *domain.ProfileContent) *string { return &c.Docs[0].Name },
+			func(v domain.ProfileVersion) []domain.ProfileItem { return v.SourcesWith }, func(v domain.ProfileVersion) []domain.ProfileItem { return v.BackSourcesWith },
+			func(p domain.Profile) string { return string(p.AgentID) },
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := t.Context()
+			s, _ := openTestStore(t)
+			get := func(id string) domain.Profile {
+				t.Helper()
+				p, err := s.GetProfile(ctx, id)
+				return mustProfile(t, p, err)
+			}
+			change := func(id, words, of string) {
+				t.Helper()
+				now := get(id)
+				in := ProfileSave{ProfileContent: now.ProfileContent, Base: now.Revision}
+				in.Docs = append([]domain.ProfileItem{}, in.Docs...)
+				*half.words(&in.ProfileContent) = words
+				half.share(&in, of)
+				if _, err := s.SaveProfile(ctx, id, in); err != nil {
+					t.Fatal(err)
+				}
+			}
+			goBack := func(id string, revision int64) {
+				t.Helper()
+				if _, err := s.ReturnProfile(ctx, id, get(id).Revision, revision); err != nil {
+					t.Fatal(err)
+				}
+			}
+			names := func(list []domain.ProfileItem) (out string) {
+				for _, p := range list {
+					out += p.Name
+				}
+				return out
+			}
+			// then lists the newest first: with whom it shared, and with whom it would after going back.
+			versions := func(id string, want ...string) {
+				t.Helper()
+				list, err := s.ProfileVersions(ctx, id)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var got []string
+				for _, v := range list {
+					got = append(got, names(half.then(v))+">"+names(half.back(v)))
+				}
+				if !reflect.DeepEqual(got, want) {
+					t.Fatalf("versions %q, want %q", got, want)
+				}
+			}
+			made, err := s.CreateProfile(ctx, draft("甲"))
+			first := mustProfile(t, made, err).ID
+			made, err = s.CreateProfile(ctx, draft("乙"))
+			second := mustProfile(t, made, err).ID
+			words := *half.words(&made.ProfileContent)
+
+			change(second, words, first) // the same words, and still something else than before
+			versions(second, "甲>甲", ">")
+			if half.row(get(first)) != half.row(get(second)) || get(first).Revision != 1 {
+				t.Fatal("not shared, or the other one got a version of it")
+			}
+			goBack(second, 1)
+			versions(second, ">", "甲>甲", ">")
+			if half.row(get(first)) == half.row(get(second)) {
+				t.Fatal("back at the first version it still shares")
+			}
+			goBack(second, 2)
+			versions(second, "甲>甲", ">", "甲>甲", ">")
+			if half.row(get(first)) != half.row(get(second)) {
+				t.Fatal("back at the shared version it shares no more")
+			}
+			change(first, "甲改过的", "")
+			versions(second, "甲>甲", "甲>", ">", "甲>", ">")
+			goBack(second, 4)
+			own, theirs := get(second), get(first)
+			if half.row(own) == half.row(theirs) || *half.words(&own.ProfileContent) != words || *half.words(&theirs.ProfileContent) != "甲改过的" {
+				t.Fatalf("%+v\n%+v", own, theirs)
+			}
+			goBack(second, 5)
+			if own = get(second); half.row(own) != half.row(theirs) || *half.words(&own.ProfileContent) != "甲改过的" {
+				t.Fatalf("%+v", own)
+			}
+			if err = s.DeleteProfile(ctx, first); err != nil {
+				t.Fatal(err)
+			}
+			goBack(second, 5)
+			if own = get(second); *half.words(&own.ProfileContent) != "甲改过的" {
+				t.Fatalf("%+v", own)
+			}
+		})
+	}
+}
+
+// It is one and the same again only if nothing in that half was changed since.
+func TestWhatTheOtherOneChangedSinceIsNotSharedAgain(t *testing.T) {
+	for name, edit := range map[string]func(*domain.ProfileContent){
+		"skills": func(c *domain.ProfileContent) { c.Skills = nil },
+		"工具":     func(c *domain.ProfileContent) { c.Tools = nil },
+		"仓库":     func(c *domain.ProfileContent) { c.Repos = nil },
+		"资料":     func(c *domain.ProfileContent) { c.Docs = nil },
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := t.Context()
+			s, _ := openTestStore(t)
+			made, err := s.CreateProfile(ctx, draft("甲"))
+			first := mustProfile(t, made, err)
+			in := draft("乙")
+			in.StyleOf, in.SourcesOf = first.ID, first.ID
+			made, err = s.CreateProfile(ctx, in)
+			second := mustProfile(t, made, err)
+			change := ProfileSave{ProfileContent: first.ProfileContent, Base: 1}
+			edit(&change.ProfileContent)
+			if _, err = s.SaveProfile(ctx, first.ID, change); err != nil {
+				t.Fatal(err)
+			}
+			versions, err := s.ProfileVersions(ctx, second.ID)
+			if err != nil || len(versions) != 2 || len(versions[0].BackStyleWith)+len(versions[0].BackSourcesWith) != 2 || len(versions[1].BackStyleWith)+len(versions[1].BackSourcesWith) != 1 {
+				t.Fatalf("%+v %v", versions, err)
+			}
+		})
+	}
+}
+
+func TestWhatIsStillInUseOutlivesItsProfile(t *testing.T) {
+	for name, use := range map[string]struct {
+		begin         func(*testing.T, *Store, domain.Profile) error
+		agent, person bool
+	}{
+		"没人用": {begin: func(*testing.T, *Store, domain.Profile) error { return nil }},
+		"会话": {func(t *testing.T, s *Store, p domain.Profile) error {
+			_, err := s.UpsertChat(t.Context(), domain.Chat{Channel: "feishu", ExternalChatID: "oc_1", AgentID: p.AgentID, PersonaID: p.PersonaID})
+			return err
+		}, true, true},
+		"话题": {func(t *testing.T, s *Store, p domain.Profile) error {
+			_, err := s.CreateThread(t.Context(), domain.Thread{ChatID: "cht_1", AgentID: p.AgentID, PersonaID: p.PersonaID})
+			return err
+		}, true, true},
+		"任务": {func(t *testing.T, s *Store, p domain.Profile) error {
+			_, _, err := s.CreateMission(t.Context(), domain.Mission{AgentID: p.AgentID, Title: "对账"}, "对账", nil, nil, "")
+			return err
+		}, true, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := t.Context()
+			s, _ := openTestStore(t)
+			made, err := s.CreateProfile(ctx, draft("支付答疑"))
+			p := mustProfile(t, made, err)
+			if err = use.begin(t, s, p); err != nil {
+				t.Fatal(err)
+			}
+			if err = s.DeleteProfile(ctx, p.ID); err != nil {
+				t.Fatal(err)
+			}
+			if _, err = s.GetAgent(ctx, p.AgentID); (err == nil) != use.agent {
+				t.Errorf("material: %v", err)
+			}
+			if _, err = s.GetPersona(ctx, p.PersonaID); (err == nil) != use.person {
+				t.Errorf("way to talk: %v", err)
+			}
+		})
 	}
 }
