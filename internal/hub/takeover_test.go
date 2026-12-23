@@ -560,6 +560,12 @@ func TestCodexTakesOverAskingFirst(t *testing.T) {
 		mac.event(took.SessionID, protocol.EventSessionStarted, map[string]any{"command_id": took.CommandID, "cli_session_ref": "cli-2", "checkpoint_ready": true})
 		mac.drop()
 		mac.connect()
+		// Back within a moment, it may be there before the Hub has noted what was cut
+		// off. Then its next heartbeat settles that.
+		waitForCondition(t, 5*time.Second, func() bool {
+			mac.heartbeat()
+			return mac.count(protocol.MethodDispatchCommand) > 2
+		}, "the turn to go on")
 		if again := nth(3); again.PriorCommandID != took.CommandID || !again.AskFirst {
 			t.Fatalf("it goes on with %s, asks first: %v", again.PriorCommandID, again.AskFirst)
 		}
