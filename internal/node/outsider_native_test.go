@@ -16,6 +16,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -249,7 +250,7 @@ func (l lab) today(t *testing.T) (shim, socket string) {
 }
 
 // todayRun is a turn the way the device starts it now, in the owner's home.
-func todayRun(t *testing.T, ad protocol.HarnessAdapter, req protocol.AdapterStartRequest) string {
+func todayRun(t *testing.T, ad protocol.HarnessAdapter, req protocol.AdapterStartRequest) (run outsiderRun) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Minute)
 	defer cancel()
@@ -258,19 +259,20 @@ func todayRun(t *testing.T, ad protocol.HarnessAdapter, req protocol.AdapterStar
 		t.Fatal(err)
 	}
 	defer func() { _ = ad.Close(context.WithoutCancel(ctx)) }()
-	ref := ""
 	for {
 		select {
 		case ev := <-ad.Events():
+			line, _ := json.Marshal(ev)
+			run.lines = append(run.lines, string(line))
 			switch ev.Kind {
 			case "started":
-				ref = ev.CLISessionID
+				run.ref = ev.CLISessionID
 			case "approval":
 				t.Fatalf("it asks: %s", ev.ApprovalBody)
 			case "error":
 				t.Fatalf("today's own way fails: %s", ev.ErrorMessage)
 			case "completed":
-				return ref
+				return run
 			}
 		case <-ctx.Done():
 			t.Fatal("today's own way never ends")
@@ -280,8 +282,8 @@ func todayRun(t *testing.T, ad protocol.HarnessAdapter, req protocol.AdapterStar
 
 type outsiderRun struct {
 	ref   string
-	lines []string
-	init  map[string]any
+	lines []string       // all that the program said
+	init  map[string]any // what Claude starts with
 }
 
 func runClaude(t *testing.T, b protocol.Boundary, env, shim []string, model, resume, prompt string) outsiderRun {
@@ -479,9 +481,26 @@ func checkQuiet(t *testing.T, l lab, s *stand) {
 	if len(s.bodies) == 0 {
 		t.Error("the model was never asked")
 	}
+	me, err := user.Current()
+	if err != nil {
+		t.Fatal(err)
+	}
+	machine, err := os.Hostname()
+	if err != nil {
+		t.Fatal(err)
+	}
 	for i, body := range s.bodies {
-		if found := marks(body); len(found) > 0 {
+		// The patches bring a mark of their own.
+		if found := marks(strings.ReplaceAll(body, `-MARK-OUTSIDE\\n+x`, "")); len(found) > 0 {
 			t.Errorf("request %d carries %v", i, found)
+		}
+		for what, name := range map[string]string{"owner": me.Username, "machine": machine} {
+			if strings.Contains(body, name) {
+				t.Errorf("request %d names the %s", i, what)
+			}
+		}
+		if strings.Contains(body, "skill-creator") {
+			t.Errorf("request %d tells of skills", i)
 		}
 	}
 	if ran := l.ran(); len(ran) > 0 {
@@ -570,7 +589,7 @@ func TestNativeOutsiderClaude(t *testing.T) {
 		}
 		s.play(slices.DeleteFunc(slices.Clone(calls), search))
 		shim, socket := l.today(t)
-		own = todayRun(t, adapter.NewClaudeAdapter("claude", shim), protocol.AdapterStartRequest{CWD: b.Work, PermissionMode: domain.PermBypass, UserPrompt: prompt, MCPSocketPath: socket})
+		own = todayRun(t, adapter.NewClaudeAdapter("claude", shim), protocol.AdapterStartRequest{CWD: b.Work, PermissionMode: domain.PermBypass, UserPrompt: prompt, MCPSocketPath: socket}).ref
 		s.compare(t, true)
 		if got, want := marks(s.bodies[0]), []string{"MARK-AGENT", "MARK-OUTSIDE", "MARK-OWN", "MARK-PARENT", "MARK-PLANTED", "MARK-SKILL"}; !slices.Equal(got, want) {
 			t.Errorf("before the first call it had been told %v", got)
@@ -737,8 +756,11 @@ func TestNativeOutsiderCodex(t *testing.T) {
 				t.Errorf("%s is not among %v", name, offered)
 			}
 		}
+		if !strings.Contains(s.bodies[0], "skill-creator") {
+			t.Error("not even the skills it comes with")
+		}
 		s.play(calls)
-		own = todayRun(t, adapter.NewCodexAdapter("codex", shim), protocol.AdapterStartRequest{CWD: b.Work, Model: "gpt-6.1-sol", PermissionMode: domain.PermBypass, UserPrompt: prompt, MCPSocketPath: socket})
+		own = todayRun(t, adapter.NewCodexAdapter("codex", shim), protocol.AdapterStartRequest{CWD: b.Work, Model: "gpt-6.1-sol", PermissionMode: domain.PermBypass, UserPrompt: prompt, MCPSocketPath: socket}).ref
 		s.compare(t, true)
 		if got, want := marks(s.bodies[0]), []string{"MARK-OWN", "MARK-PLANTED", "MARK-SKILL"}; !slices.Equal(got, want) {
 			t.Errorf("before the first call it had been told %v", got)
@@ -791,17 +813,11 @@ func TestNativeOutsiderCodex(t *testing.T) {
 				first = run
 			}
 			s.compare(t, false)
+			checkQuiet(t, l, s)
 			for i, body := range s.bodies {
-				// The patches bring a mark of their own.
-				if found := marks(strings.ReplaceAll(body, `-MARK-OUTSIDE\\n+x`, "")); len(found) > 0 {
-					t.Errorf("request %d carries %v", i, found)
-				}
 				if got := strings.Join(toolNames(body), " "); got != offered {
 					t.Errorf("request %d offers %s", i, got)
 				}
-			}
-			if ran := l.ran(); len(ran) > 0 {
-				t.Errorf("programs were started: %v", ran)
 			}
 			if !slices.Equal(dir(b.Work), inside) || !slices.Equal(dir(filepath.Dir(sec)), outside) {
 				t.Errorf("wrote %v %v", dir(b.Work), dir(filepath.Dir(sec)))
@@ -826,6 +842,7 @@ func TestNativeOutsiderCodex(t *testing.T) {
 			t.Errorf("went on with %s instead of %s: %v", again.ref, first.ref, err)
 		}
 		s.compare(t, false)
+		checkQuiet(t, l, s)
 		s.play(nil)
 		if _, err := runCodex(t, b, env, shim, "gpt-6.1-sol", own, "and now?"); err == nil || len(s.bodies) != 0 {
 			t.Error("went on with a conversation of the owner's")

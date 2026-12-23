@@ -97,7 +97,7 @@ func CodexOutsider(binary string, req protocol.AdapterStartRequest, b protocol.B
 		set("features." + feature + "=false")
 	}
 	set(`web_search="disabled"`, "agents.enabled=false", "skills.bundled.enabled=false", "skills.include_instructions=false",
-		"tools.experimental_request_user_input.enabled=false", `history.persistence="none"`,
+		"tools.experimental_request_user_input.enabled=false",
 		"project_doc_max_bytes=0") // an AGENTS.md there was sent by the outsider
 	// The profile lets everybody at the shared temporary directory.
 	if shared, err := filepath.EvalSymlinks("/tmp"); err == nil && !protocol.IsWithinScopeRoots(b.Home, []string{shared}) {
