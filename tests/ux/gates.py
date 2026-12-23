@@ -193,16 +193,24 @@ milestones["v3.0"] = [key for key in extra.values() if key.startswith("Alex3_")]
 skipped = []
 failed = []
 listed, ended = set(), set()
+sys.stdin.reconfigure(errors="replace")
 with (out / "go-events.jsonl").open("w") as events:
     for line in sys.stdin:
-        record = json.loads(line)
-        action = record.get("Action")
-        name = record.get("Test", "")
+        try:
+            record = json.loads(line)
+            action, package, name = record["Action"], record.get("Package"), record.get("Test", "")
+            if action == "listed" and not (package and name):
+                raise ValueError(line)
+        except (ValueError, TypeError, KeyError):
+            # Something else spoke here. What it cut off or left out is not known.
+            print(line, end="")
+            failed.append("no test event: " + line.strip()[:300])
+            continue
         if action == "listed":
-            listed.add((record["Package"], name))
+            listed.add((package, name))
         if action == "output":
             if not name or record.get("Output","").startswith(("--- FAIL", "    ", "panic:", "WARNING:")):
-                print(record["Output"], end="")
+                print(record.get("Output", ""), end="")
             continue
         if action not in {"pass", "skip", "fail"}:
             continue

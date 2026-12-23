@@ -29,11 +29,19 @@ def listed():
 def missing(names, part, hub):
     with open(names) as source:
         mine = {(one["Package"], one["Test"]) for one in map(json.loads, source) if part == "all" or (one["Package"] == hub) == (part == "hub")}
-    ended = {(one["Package"], one.get("Test")) for one in map(json.loads, sys.stdin) if one["Action"] in ("pass", "fail", "skip")}
+    ended, unread = set(), 0
+    sys.stdin.reconfigure(errors="replace")
+    for line in sys.stdin:
+        try:
+            one = json.loads(line)
+            if one["Action"] in ("pass", "fail", "skip"):
+                ended.add((one["Package"], one.get("Test")))
+        except (ValueError, TypeError, KeyError):  # gates.py says which
+            unread += 1
     for package, name in sorted(mine - ended):
         print(json.dumps({"Action": "fail", "Package": package, "Test": name}))
     print(f"{len(mine & ended)} of {len(mine)} Go tests came to an end", file=sys.stderr)
-    return int(not mine or bool(mine - ended))
+    return int(not mine or bool(mine - ended) or unread > 0)
 
 
 if __name__ == "__main__":

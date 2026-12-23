@@ -14,7 +14,7 @@ if [[ $mode == feishu ]]; then
 fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/alex-run.XXXXXXXX")
 linux=
-trap '[[ -z $linux ]] || kill "$linux"; rm -rf -- "$scratch"' EXIT
+trap '[[ -z $linux ]] || kill "$linux" 2>/dev/null || true; rm -rf -- "$scratch"' EXIT
 # GitHub runs the Go checks on Linux. What only fails there has to come out before the push.
 if [[ $mode != ui ]]; then
   bash tests/linux.sh "$out/linux" >"$out/linux.log" 2>&1 &
