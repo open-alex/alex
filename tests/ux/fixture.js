@@ -126,14 +126,17 @@ export const test = base.extend({
     await visitor.dispose();
     await use(state);
   },
-  // Stands in for the signed-in page, so it sends what the page sends. Locally
-  // it stays bare: specs rely on that to prove a plain caller is not the owner.
+  // Stands in for the owner's page, so it sends what the page sends.
   request: async ({ playwright, site }, use) => {
-    const request = await playwright.request.newContext(
-      site.token ? { extraHTTPHeaders: { Origin: site.url, "X-Alex-Web": "1" } } : {},
-    );
+    const request = await playwright.request.newContext({ extraHTTPHeaders: { Origin: site.url, "X-Alex-Web": "1" } });
     await use(request);
     await request.dispose();
+  },
+  // Some other program, which does not say that it is the owner's page.
+  outsider: async ({ playwright }, use) => {
+    const outsider = await playwright.request.newContext();
+    await use(outsider);
+    await outsider.dispose();
   },
   page: async ({ page, baseURL }, use) => {
     const errors = [];
