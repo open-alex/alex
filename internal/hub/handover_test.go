@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"path/filepath"
@@ -705,35 +706,58 @@ func TestAHandoverAsksWhereNothingAsked(t *testing.T) {
 // A Hub that ends right after it wrote a step down has not sent it. The step
 // still counts as open work, and goes out once.
 func TestAStepThatWasWrittenDownGoesOutOnce(t *testing.T) {
-	d := newOpenDesk(t)
-	ctx := t.Context()
-	piece := d.broken("整理值班手册", nil)
-	id, _ := d.handOver("", sayOnWeb(viaDomain), nil)
-	_, c, _ := goingOn(ctx, d.h)
-	goal, err := asGoal(ctx, d.h, c.Run.Items[0])
-	if err != nil {
-		t.Fatal(err)
-	}
-	if ok, err := editPiece(ctx, d.h, c.Run.ID, string(piece), func(_ *coverageRun, it *coverageItem) bool {
-		it.Mission, it.Step = goal, "hnd_written"
-		return true
-	}); !ok || err != nil {
-		t.Fatal(ok, err)
-	}
-	if _, _, err := d.h.store.EnqueueMissionMailbox(ctx, goal, store.MissionMailboxItem{RequestID: "hnd_written", AuthorID: handoverAuthor, ThreadID: piece, Instruction: "接着做"}); err != nil {
-		t.Fatal(err)
-	}
-	carryOn(ctx, d.h)
-	d.stands(id, "整理值班手册", "queued", "")
-	if v := d.list(id); v.State != "going" {
-		t.Fatalf("%+v", v)
-	}
-	d.h.drainPendingMissions(ctx)
-	cmd := d.next()
-	d.rests()
-	d.finishes(cmd, "好了。")
-	if receipt := d.over(id); !strings.Contains(receipt, "做了一轮，等你看 · 1") {
-		t.Fatal(receipt)
+	const speaks, stops = "他自己接着说了", "他叫停了"
+	for _, then := range []string{"没有别的事", speaks, stops} {
+		t.Run(then, func(t *testing.T) {
+			d := newOpenDesk(t)
+			ctx := t.Context()
+			piece := d.broken("整理值班手册", nil)
+			id, _ := d.handOver("", sayOnWeb(viaDomain), nil)
+			_, c, _ := goingOn(ctx, d.h)
+			goal, err := asGoal(ctx, d.h, c.Run.Items[0])
+			if err != nil {
+				t.Fatal(err)
+			}
+			if ok, err := editPiece(ctx, d.h, c.Run.ID, string(piece), func(_ *coverageRun, it *coverageItem) bool {
+				it.Mission, it.Step = goal, "hnd_written"
+				return true
+			}); !ok || err != nil {
+				t.Fatal(ok, err)
+			}
+			if then == stops { // between the two writes
+				mustStop(t, d.h, id, "不再接着做")
+			}
+			if _, _, err := d.h.store.EnqueueMissionMailbox(ctx, goal, store.MissionMailboxItem{RequestID: "hnd_written", AuthorID: handoverAuthor, ThreadID: piece, Instruction: "接着做"}); err != nil {
+				t.Fatal(err)
+			}
+			switch then {
+			case stops:
+				d.rests()
+				if receipt := d.over(id); !strings.Contains(receipt, "没轮到 · 1") {
+					t.Fatal(receipt)
+				}
+				return
+			case speaks:
+				tell(t, d.h, piece, "我自己来", nil)
+				d.finishes(d.next(), "好的。")
+				d.rests()
+				d.over(id)
+				d.stands(id, "整理值班手册", "yours", "")
+				return
+			}
+			carryOn(ctx, d.h)
+			d.stands(id, "整理值班手册", "queued", "")
+			if v := d.list(id); v.State != "going" {
+				t.Fatalf("%+v", v)
+			}
+			d.h.drainPendingMissions(ctx)
+			cmd := d.next()
+			d.rests()
+			d.finishes(cmd, "好了。")
+			if receipt := d.over(id); !strings.Contains(receipt, "做了一轮，等你看 · 1") {
+				t.Fatal(receipt)
+			}
+		})
 	}
 }
 
@@ -826,13 +850,7 @@ func TestTheDailyLimitHoldsForWhatWaitsForRoom(t *testing.T) {
 // so the next one waits for the check as well.
 func TestAHandoverWaitsForTheCheckOfAProject(t *testing.T) {
 	d := newOpenDesk(t)
-	p, err := d.h.store.SaveProject(t.Context(), store.Project{Name: "app", Folders: []store.ProjectFolder{{NodeID: d.mac.id, Path: hostedRepo, VCS: "git"}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = d.h.store.SetProjectPolicy(t.Context(), p, &store.ProjectPolicy{NodeID: d.mac.id, Repository: hostedRepo, Check: "regression", Finish: "commit", Branch: "main"}); err != nil {
-		t.Fatal(err)
-	}
+	p := d.hosts()
 	a := d.broken("改甲", map[string]string{"cwd": hostedRepo})
 	d.broken("改乙", map[string]string{"cwd": hostedRepo})
 	id, _ := d.handOver("", sayOnWeb(viaDomain), nil)
@@ -841,14 +859,126 @@ func TestAHandoverWaitsForTheCheckOfAProject(t *testing.T) {
 		t.Fatal(first.UserPrompt)
 	}
 	d.rests()
-	d.mac.works(first, "a")
-	d.mac.event(first.SessionID, protocol.EventSessionCompleted, ending(first, map[string]any{"project_change": protocol.ProjectChange{Repository: hostedRepo, Branch: "main", Base: "a", Before: "b", After: "c"}}))
+	d.changes(first)
 	d.rests()
 	d.stands(id, "改甲", "doing", "")
 	d.stands(id, "改乙", "queued", "同一目录")
 	if w, err := d.h.store.MissionWorkspace(t.Context(), mustThread(t, d.h, a).MissionID, 0); err != nil || w.ProjectID != p {
 		t.Fatalf("%+v %v", w, err)
 	}
+}
+
+// A check that fails has the same conversation mend it, which belongs to its one
+// turn. When he does not want it any more, or the day's limit is reached, what
+// failed is his to read and nothing goes out for it.
+func TestNothingIsMendedOnceItIsCalledOff(t *testing.T) {
+	const drop, limit = "这件不做", "到上限"
+	for _, how := range []string{"整批叫停", drop, limit} {
+		t.Run(how, func(t *testing.T) {
+			d := newOpenDesk(t)
+			d.hosts()
+			piece := d.broken("改甲", map[string]string{"cwd": hostedRepo})
+			id, _ := d.handOver("", sayOnWeb(viaDomain), nil)
+			d.changes(d.carries())
+			mid := mustThread(t, d.h, piece).MissionID
+			switch how {
+			case drop:
+				w := webCall(t, d.h, "POST", "/api/v1/threads/"+string(id)+"/handover", map[string]any{"action": "drop", "mission_id": mid}, viaDomain)
+				if w.Code != 200 || !strings.Contains(w.Body.String(), "这一轮已经结束") {
+					t.Fatal(w.Code, w.Body)
+				}
+			case limit:
+				spendAll(t, d.h)
+			default:
+				mustStop(t, d.h, id, "不再接着做")
+			}
+			d.checkFails(mid)
+			d.rests()
+			if receipt := d.over(id); !strings.Contains(receipt, "等你 · 1") || !strings.Contains(receipt, wentWrong) {
+				t.Fatal(receipt)
+			}
+			d.later(time.Hour)
+			d.rests()
+		})
+	}
+}
+
+// A turn that is on its way out when he says so is too late to be taken back
+// and too early to be stopped. It is stopped as soon as it is there.
+func TestWhatGoesOutWhileHeStopsItIsStopped(t *testing.T) {
+	for _, all := range []bool{true, false} {
+		d := newOpenDesk(t)
+		d.broken("整理值班手册", nil)
+		id, _ := d.handOver("", sayOnWeb(viaDomain), nil)
+		d.h.missionDispatchFn = func(ctx context.Context, req SendRequest) (SendResult, error) {
+			if all {
+				mustStop(t, d.h, id, "不再接着做")
+			} else if w := webCall(t, d.h, "POST", "/api/v1/threads/"+string(id)+"/handover", map[string]any{"action": "drop", "mission_id": req.MissionID}, viaDomain); !strings.Contains(w.Body.String(), "正在停止") {
+				t.Error(w.Body)
+			}
+			return d.h.Send(ctx, req)
+		}
+		cmd := d.carries()
+		d.mac.works(cmd, "a")
+		carryOn(t.Context(), d.h)
+		if got := d.mac.stopped(1); got.SessionID != cmd.SessionID {
+			t.Fatalf("stopped %+v", got)
+		}
+		d.rests()
+		d.mac.killed(cmd)
+		if receipt := d.over(id); !strings.Contains(receipt, "停下了 · 1") {
+			t.Fatal(receipt)
+		}
+	}
+}
+
+func TestWhatIsBeingMendedIsStoppedToo(t *testing.T) {
+	d := newOpenDesk(t)
+	d.hosts()
+	piece := d.broken("改甲", map[string]string{"cwd": hostedRepo})
+	id, _ := d.handOver("", sayOnWeb(viaDomain), nil)
+	d.changes(d.carries())
+	d.checkFails(mustThread(t, d.h, piece).MissionID)
+	mends := d.next()
+	d.mac.works(mends, "a")
+	d.rests()
+	d.stands(id, "改甲", "doing", "")
+	mustStop(t, d.h, id, "在跑的 1 件正在停下")
+	d.mac.killed(mends)
+	d.rests()
+	if receipt := d.over(id); !strings.Contains(receipt, "停下了 · 1") {
+		t.Fatal(receipt)
+	}
+}
+
+// hosts has Alex look after a project, whose changes it checks and commits.
+func (d *openDesk) hosts() (id string) {
+	d.t.Helper()
+	id, err := d.h.store.SaveProject(d.t.Context(), store.Project{Name: "app", Folders: []store.ProjectFolder{{NodeID: d.mac.id, Path: hostedRepo, VCS: "git"}}})
+	if err == nil {
+		err = d.h.store.SetProjectPolicy(d.t.Context(), id, &store.ProjectPolicy{NodeID: d.mac.id, Repository: hostedRepo, Check: "regression", Finish: "commit", Branch: "main"})
+	}
+	if err != nil {
+		d.t.Fatal(err)
+	}
+	return id
+}
+
+// changes ends a turn that changed something in that project.
+func (d *openDesk) changes(cmd protocol.DispatchCommandParams) {
+	d.t.Helper()
+	d.mac.works(cmd, "a")
+	d.mac.event(cmd.SessionID, protocol.EventSessionCompleted, ending(cmd, map[string]any{"project_change": protocol.ProjectChange{Repository: hostedRepo, Branch: "main", Base: "a", Before: "b", After: "c"}}))
+	d.h.tickControls(d.t.Context())
+}
+
+func (d *openDesk) checkFails(mid domain.MissionID) {
+	d.t.Helper()
+	c, err := d.h.store.Control(d.t.Context(), mid)
+	if err != nil || c.Phase != "checking" {
+		d.t.Fatalf("not checked: %+v %v", c, err)
+	}
+	d.h.recordProjectResult(d.t.Context(), mid, c, protocol.ProjectResult{Status: "failed", Summary: wentWrong})
 }
 
 // Nobody but the owner starts or stops it, and a step of it starts nothing.

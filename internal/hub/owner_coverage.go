@@ -50,6 +50,7 @@ type coverageItem struct {
 	Wait    string           `json:"wait,omitempty"`   // what keeps it from beginning
 	Step    string           `json:"step,omitempty"`   // the number of the one instruction it gets
 	Halted  bool             `json:"halted,omitempty"` // it was stopped along with the others, not for itself, so it may be taken up again
+	Off     bool             `json:"off,omitempty"`    // he took it out after it had begun
 	After   domain.MessageID `json:"after,omitempty"`  // if he says something there after this, it is his again
 }
 
@@ -360,6 +361,7 @@ type HandoverRow struct {
 	Note    string           `json:"note,omitempty"`
 	To      string           `json:"to"` // where to look at it
 	live    bool             // its step has gone out and is not over
+	off     bool             // he called it off, so nothing may run for it
 	todo    string           // what is open about it by now
 }
 
@@ -518,7 +520,7 @@ func standingOf(ctx context.Context, h *Hub, run coverageRun, it coverageItem, a
 		}
 		row.Thread = cmp.Or(row.Thread, step.ThreadID)
 	}
-	row.live = step.Status == "in_flight"
+	row.live, row.off = step.Status == "in_flight", run.Stopped || it.Off
 	begun := step.ID != "" && step.Status != "pending" && step.Status != "cancelled"
 	if row.todo = at.todo; row.todo == "" && (it.Halted || at.lane == "" && it.Mission == "" && th.Status == string(domain.SessionFailed)) {
 		row.todo = it.Todo
@@ -568,6 +570,8 @@ func standingOf(ctx context.Context, h *Hub, run coverageRun, it coverageItem, a
 	switch {
 	case at.lane == "":
 		return pieceClosed, here, nil
+	case at.lane != "doing" && lastStatus(ctx, h, row.Thread) == string(domain.SessionInterrupted): // a turn after the step
+		return pieceStopped, say.T("检查没过，返修没有做完"), nil
 	case at.Phase == "confirm":
 		return pieceConfirm, plainLabel(at.Detail, 160), nil
 	case at.todo == workAnswered:

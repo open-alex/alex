@@ -86,6 +86,9 @@ func carryOn(ctx context.Context, h *Hub) {
 // carryOnce reports true when it began something, and it is worth another look.
 func carryOnce(ctx context.Context, h *Hub, tid domain.ThreadID, run coverageRun) bool {
 	rows, err := rowsOf(ctx, h, run, run.Items)
+	if err == nil { // something may have gone out at the very moment he called it off
+		_, err = stopPieces(ctx, h, run.ID, rows)
+	}
 	if err != nil || heardThere(ctx, h, tid) {
 		return false
 	}
@@ -172,16 +175,11 @@ func dropPending(ctx context.Context, h *Hub, run coverageRun, why string) {
 // dropQueued takes back what waits for a slot on its device, for another time.
 func dropQueued(ctx context.Context, h *Hub, run string, rows []HandoverRow) {
 	for _, r := range rows {
-		if !r.live || r.State != pieceDoing {
+		if r.Thread == "" || !r.live || r.State != pieceDoing {
 			continue
 		}
-		turns, _ := h.store.LiveTurns(ctx, r.Thread)
-		for _, d := range turns {
-			if d.State != "queued" {
-				continue
-			}
-			_, _ = editPiece(ctx, h, run, string(r.Mission), func(_ *coverageRun, it *coverageItem) bool { it.Halted = true; return true })
-			_, _ = stopTurn(ctx, h, d, "called off")
+		if turns, _ := h.store.LiveTurns(ctx, r.Thread); slices.ContainsFunc(turns, func(d store.Delivery) bool { return d.State == "queued" }) {
+			_ = halt(ctx, h, run, r)
 		}
 	}
 }
@@ -433,16 +431,15 @@ func repairsStep(ctx context.Context, h *Hub, claimed store.MissionMailboxItem) 
 	return false
 }
 
-// calledOffMeanwhile stops a step that went out while the owner was stopping
-// everything, too late to be taken back and too early to be found running.
-func calledOffMeanwhile(ctx context.Context, h *Hub, number string, tid domain.ThreadID) {
-	all, _ := h.store.Handovers(ctx)
-	for _, raw := range all {
-		var c ownerCoverage
-		if json.Unmarshal(raw, &c) == nil && c.Run != nil && c.Run.Stopped && slices.ContainsFunc(c.Run.Items, func(it coverageItem) bool { return it.Step == number }) {
-			_, _ = h.InterruptThread(ctx, tid, "called off")
-		}
+// mends tells whether what failed a check may still be mended for the handover it
+// was made in. What is over is over, also for a check that began before.
+func mends(ctx context.Context, h *Hub, mid domain.MissionID) bool {
+	_, c, on := goingOn(ctx, h)
+	if !on {
+		return true
 	}
+	i := slices.IndexFunc(c.Run.Items, func(it coverageItem) bool { return it.Mission == mid && it.Step != "" })
+	return i < 0 || !c.Run.Items[i].Off && c.Run.Why == "" && whyEnough(ctx, h, *c.Run) == ""
 }
 
 // callOff ends the handover of a conversation, or whichever is under way if none
@@ -468,30 +465,46 @@ func callOff(ctx context.Context, h *Hub, tid domain.ThreadID) (note string, err
 	if err != nil {
 		return "", err
 	}
-	halted := map[string]bool{}
-	for _, r := range rows {
-		if !r.live || r.State != pieceDoing && r.State != pieceOwner {
-			continue
-		}
-		if _, e := h.InterruptThread(ctx, r.Thread, "called off"); e != nil {
-			err = cmp.Or(err, e)
-			continue
-		}
-		halted[string(r.Mission)] = true
-	}
-	if _, e := editRun(ctx, h, c.Run.ID, func(r *coverageRun) bool {
-		for i := range r.Items {
-			r.Items[i].Halted = halted[r.Items[i].key()]
-		}
-		return len(halted) > 0
-	}); e != nil {
-		err = cmp.Or(err, e)
-	}
+	n, err := stopPieces(ctx, h, c.Run.ID, rows)
 	note = say.T("不再接着做了。")
-	if n := len(halted); n > 0 {
+	if n > 0 {
 		note = say.T("不再接着做了，在跑的 %d 件正在停下。", n)
 	}
 	return note, err
+}
+
+// stopPieces stops the turns that run for what he called off: steps, and what
+// mends them. It tells how many it asked to stop.
+func stopPieces(ctx context.Context, h *Hub, run string, rows []HandoverRow) (n int, failed error) {
+	for _, r := range rows {
+		if !r.off || r.Thread == "" || r.State != pieceDoing && (r.State != pieceOwner || !r.live) {
+			continue
+		}
+		turns, err := h.store.LiveTurns(ctx, r.Thread)
+		if err == nil && !slices.ContainsFunc(turns, func(d store.Delivery) bool { return d.Item.StopAt == nil }) {
+			continue
+		}
+		if err == nil {
+			err = halt(ctx, h, run, r)
+		}
+		if err == nil {
+			n++
+		}
+		failed = cmp.Or(failed, err)
+	}
+	return n, failed
+}
+
+// halt stops a piece. If that was not meant for itself, it may be taken up another time.
+func halt(ctx context.Context, h *Hub, run string, r HandoverRow) error {
+	if _, err := editPiece(ctx, h, run, string(r.Mission), func(_ *coverageRun, it *coverageItem) bool {
+		it.Halted = !it.Off
+		return true
+	}); err != nil {
+		return err
+	}
+	_, err := h.InterruptThread(ctx, r.Thread, "called off")
+	return err
 }
 
 // leaveOut takes one piece out of the handover. If it runs, it is stopped.
@@ -505,15 +518,15 @@ func leaveOut(ctx context.Context, h *Hub, id string) (note string, err error) {
 		return "", refusal(say.T("这一件不在正在接着做的名单里"))
 	}
 	title := plainLabel(c.Run.Items[i].Title, 48)
-	begun := false
+	var step store.MissionMailboxItem
 	if _, err = editRun(ctx, h, c.Run.ID, func(r *coverageRun) bool {
 		it := &r.Items[i]
 		if it.Step != "" {
-			if step, err := h.store.StepFor(ctx, it.Mission, it.Step); err == nil && step.Status != "pending" {
-				begun = true
-				c.Run.Items[i].Thread = cmp.Or(step.ThreadID, it.Thread)
-				return false
+			if step, _ = h.store.StepFor(ctx, it.Mission, it.Step); step.ID != "" && step.Status != "pending" {
+				it.Off = true
+				return true
 			}
+			step = store.MissionMailboxItem{}
 			_ = h.store.CancelStep(ctx, it.Mission, it.Step, say.T("你说了不做这件"))
 		}
 		it.Left, it.Step = say.T("你说了不做这件"), ""
@@ -521,10 +534,23 @@ func leaveOut(ctx context.Context, h *Hub, id string) (note string, err error) {
 	}); err != nil {
 		return "", err
 	}
-	if !begun {
+	if step.ID == "" {
 		return say.T("「%s」不做了，其余的照旧。", title), nil
 	}
-	note, err = h.InterruptThread(ctx, c.Run.Items[i].Thread, "called off")
+	var turns []store.Delivery
+	if step.ThreadID != "" {
+		turns, err = h.store.LiveTurns(ctx, step.ThreadID)
+	}
+	switch {
+	case err != nil:
+		return "", err
+	case len(turns) > 0:
+		note, err = h.InterruptThread(ctx, step.ThreadID, "called off")
+	case step.Status == "in_flight": // on its way out, and stopPieces finds it
+		note = say.T("正在停止。")
+	default:
+		return say.T("「%s」这一轮已经结束，不再接着做。", title), nil
+	}
 	return say.T("「%s」：%s", title, note), err
 }
 

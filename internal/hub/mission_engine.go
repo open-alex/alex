@@ -426,9 +426,6 @@ func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domai
 		"session_id": sendRes.SessionID,
 		"thread_id":  sendRes.ThreadID,
 	})
-	if taken {
-		calledOffMeanwhile(ctx, h, claimed.RequestID, claimed.ThreadID)
-	}
 	return claimed, &sendRes, nil
 }
 

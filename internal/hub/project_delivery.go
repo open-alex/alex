@@ -336,7 +336,7 @@ func (h *Hub) recordProjectResult(ctx context.Context, mid domain.MissionID, c s
 	case r.Status == "interrupted" && c.Rechecks == 0 && retryableSnapshot(c):
 		resetCheck(&c)
 		c.Rechecks++
-	case r.Status == "failed" && q.Step == "check" && c.Attempt < 2 && !c.Apart: // that conversation belongs to another goal
+	case r.Status == "failed" && q.Step == "check" && c.Attempt < 2 && !c.Apart && mends(ctx, h, mid): // that conversation belongs to another goal
 		c.Attempt++
 		c.Phase = "repairing"
 		c.Detail = say.T("独立检查未通过，正在进行第 %d 次返修", c.Attempt)
