@@ -240,6 +240,7 @@ func TestNodeHubHandlesLargeFrameOver32KiB(t *testing.T) {
 	}
 	defer func() { _ = c.Close(websocket.StatusNormalClosure, "done") }()
 	c.SetReadLimit(protocol.MaxWSFrameBytes)
+	register(t, c, `{"protocol_version":1}`)
 
 	bigOutput := strings.Repeat("x", 140*1024)
 	evPayload, _ := json.Marshal(map[string]any{
@@ -312,6 +313,7 @@ func TestAbandonedWebRequestKeepsDeviceOnline(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = c.CloseNow() }()
+	register(t, c, `{"protocol_version":1}`)
 	for !h.nodes.IsOnline(n.ID) && ctx.Err() == nil {
 		time.Sleep(time.Millisecond)
 	}

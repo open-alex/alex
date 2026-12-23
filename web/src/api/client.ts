@@ -519,6 +519,7 @@ export interface NodeInfo {
   Commit?: string;
   Labels: Record<string, string> | null;
   Status: string;
+  Refused?: string;
   LastSeenAt: string;
   LastHubEventSeq: number;
   Harnesses: NodeHarness[] | null;

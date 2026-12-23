@@ -284,7 +284,8 @@ const living = ["codex", "claude"].map(cli => ({ run: real(cli), name: cli, cli,
 
 const args = process.argv.slice(2), mbp = args.includes("mbp"), live = args.includes("real");
 const steps = live ? living : plan, picked = args.filter(a => !["mbp", "real"].includes(a));
-const wrong = picked.filter(a => !steps.some(s => s.name === a)), cap = Number(process.env.LIVE_TURNS);
+const named = (step, word) => step.name === word || word in step.items;
+const wrong = picked.filter(a => !steps.some(s => named(s, a))), cap = Number(process.env.LIVE_TURNS);
 if (wrong.length || (live && !mbp)) {
   console.log(`${wrong.length ? "不认识 " + wrong.join(" ") : "real 要和 mbp 一起写"}，什么都没有启动。能写 mbp、real 和 ${steps.map(s => s.name).join("、")}`);
   process.exit(2);
@@ -420,7 +421,7 @@ try {
   await bring(binary, "alex");
   if (process.env.UX_PEER_BIN) await bring(resolve(process.env.UX_PEER_BIN), "peer");
   for (const file of ["guard.mjs", "standin.mjs"]) await bring(join(here, file), file);
-  for (const step of steps.filter(s => !picked.length || picked.includes(s.name))) {
+  for (const step of steps.filter(s => !picked.length || picked.some(word => named(s, word)))) {
     let got = {}, why = "没有考到";
     if (quit) why = "手动停了";
     else try { got = await step.run(await rig(step, binary, dir)); } catch (e) { why = "中途断了：" + short(e.message); } finally { await now?.close(); now = undefined; }

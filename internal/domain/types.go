@@ -249,6 +249,7 @@ type Node struct {
 	Commit          string
 	AuthTokenHash   string `json:"-"` // credential verifier; never serialized to API/CLI output
 	Status          NodeStatus
+	Refused         string // why its program cannot talk to this Hub, for the owner; not stored
 	LastSeenAt      time.Time
 	LastHubEventSeq int64
 	Harnesses       []NodeHarness

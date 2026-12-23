@@ -83,6 +83,7 @@ type NodeHub struct {
 
 	mu         sync.RWMutex
 	conns      map[domain.NodeID]*nodeConn
+	refused    map[domain.NodeID]int // the protocol each device spoke when it was turned away
 	pendingRPC map[string]rpcWaiter
 }
 
@@ -125,6 +126,7 @@ func NewNodeHub(st *store.Store, gw *MCPGateway, slots *SlotManager, onEvent Eve
 		silence:    deviceSilence,
 		retry:      time.Second,
 		conns:      make(map[domain.NodeID]*nodeConn),
+		refused:    make(map[domain.NodeID]int),
 		pendingRPC: make(map[string]rpcWaiter),
 	}
 	slots.away = func(id domain.NodeID) bool { return !nh.IsOnline(id) }
@@ -166,16 +168,6 @@ func (nh *NodeHub) ServeWS(w http.ResponseWriter, r *http.Request) {
 	}
 	c.SetReadLimit(protocol.MaxWSFrameBytes)
 	nc := &nodeConn{nodeID: node.ID, conn: c}
-	// A computer that lost power can be back long before its old connection
-	// times out. End that one first, so that work it no longer runs is settled.
-	if old := nh.conn(node.ID); old != nil && nh.detachConn(node.ID, old) {
-		_ = old.conn.CloseNow()
-		nh.notifyNodeChange(r.Context(), node.ID, false)
-	}
-	nh.attachConn(node.ID, nc)
-	_ = nh.store.SetNodeStatus(r.Context(), node.ID, domain.NodeOnline)
-	nh.notifyNodeChange(r.Context(), node.ID, true)
-
 	defer func(offCtx context.Context) {
 		detached := nh.detachConn(node.ID, nc)
 		if detached {
@@ -280,6 +272,9 @@ func (nh *NodeHub) handleMessage(ctx context.Context, nc *nodeConn, nodeID domai
 		}
 		return
 	}
+	if !nc.registered && msg.Method != protocol.MethodNodeRegister {
+		return
+	}
 	switch msg.Method {
 	case protocol.MethodNodeRegister:
 		var p protocol.NodeRegisterParams
@@ -292,6 +287,7 @@ func (nh *NodeHub) handleMessage(ctx context.Context, nc *nodeConn, nodeID domai
 			return
 		}
 		if p.ProtocolVersion != version.ProtocolVersion {
+			nh.refuse(ctx, nodeID, p)
 			_ = nc.send(ctx, protocol.WireMessage{
 				ID: msg.ID,
 				Error: &protocol.WireError{
@@ -305,6 +301,12 @@ func (nh *NodeHub) handleMessage(ctx context.Context, nc *nodeConn, nodeID domai
 			_ = nc.conn.Close(websocket.StatusPolicyViolation, "protocol_version mismatch")
 			return
 		}
+		// A computer that lost power can be back long before its old connection
+		// times out. End that one first, so that work it no longer runs is settled.
+		if old := nh.conn(nodeID); old != nil && old != nc && nh.detachConn(nodeID, old) {
+			_ = old.conn.CloseNow()
+			nh.notifyNodeChange(ctx, nodeID, false)
+		}
 		nh.mu.Lock()
 		nc.managedVersion = p.ManagedVersion
 		nc.managedCodex = p.ManagedCodex
@@ -313,7 +315,9 @@ func (nh *NodeHub) handleMessage(ctx context.Context, nc *nodeConn, nodeID domai
 		nc.version = p.Version
 		nc.registered = true
 		nc.reportedActive = p.ActiveSessionIDs
+		delete(nh.refused, nodeID)
 		nh.mu.Unlock()
+		nh.attachConn(nodeID, nc)
 		cur, err := nh.store.GetNode(ctx, nodeID)
 		if err == nil {
 			if len(p.Labels) > 0 {

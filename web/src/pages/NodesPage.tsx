@@ -15,7 +15,7 @@ import { Spinner } from "@/components/affect/spinner-clean";
 import { ExecutorLogo, HARNESS_DISPLAY } from "@/components/brand/ProductLogo";
 import { formatRelativeTime, healthBadgeMeta } from "@/components/models/modelUtils";
 import { DeleteNodeDialog } from "@/components/nodes/DeleteNodeDialog";
-import { NodeVersion, buildLabel } from "@/components/nodes/NodeVersion";
+import { NodeState, NodeVersion, buildLabel } from "@/components/nodes/NodeVersion";
 import { PairNodeDialog } from "@/components/nodes/PairNodeDialog";
 import { PendingPairLine } from "@/components/nodes/PendingPairLine";
 import { TopologyStage } from "@/components/nodes/TopologyStage";
@@ -204,7 +204,7 @@ export function NodesPage() {
                                   />
                                   <div className="min-w-0">
                                     <div className="font-medium text-[var(--ink)]">{n.Name}</div>
-                                    <NodeVersion node={n} alex={alex} />
+                                    <NodeVersion node={n} alex={alex} className="max-w-[300px]" />
                                     <div className="hidden max-w-[120px] truncate font-mono text-[10.5px] text-[var(--ink-3)]/70 xl:block" title={n.ID}>
                                       {n.ID}
                                     </div>
@@ -212,9 +212,7 @@ export function NodesPage() {
                                 </div>
                               </td>
                               <td className="whitespace-nowrap py-3 pr-3">
-                                <Badge size="sm" tone={online ? "success" : "neutral"} dot>
-                                  {online ? t`在线` : t`离线`}
-                                </Badge>
+                                <NodeState node={n} />
                               </td>
                               <td className="whitespace-nowrap py-3 pr-3 font-mono text-[12px] tabular-nums text-[var(--ink-2)]">
                                 {n.ActiveSlots ?? 0}/{n.SlotCap ?? slotCap}
@@ -318,9 +316,7 @@ export function NodesPage() {
                               </div>
                               <NodeVersion node={n} alex={alex} />
                             </div>
-                            <Badge size="sm" tone={online ? "success" : "neutral"} dot>
-                              {online ? t`在线` : t`离线`}
-                            </Badge>
+                            <NodeState node={n} />
                           </div>
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div className="flex flex-wrap gap-1.5">

@@ -328,6 +328,7 @@ func (h *Hub) enrichNode(n *domain.Node) {
 	} else {
 		n.Status = domain.NodeOffline
 	}
+	n.Refused = h.nodes.whyRefused(n.ID)
 	slots := h.slots.Status(n.ID)
 	n.ActiveSlots, n.SlotCap = slots.Active, slots.SlotCap
 	for i := range n.Harnesses {

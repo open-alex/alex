@@ -472,7 +472,7 @@ func runNodeCmd(ctx context.Context, cfg appConfig, args []string) error {
 			_ = os.WriteFile(filepath.Join(nodeDir, "token"), []byte(tok+"\n"), 0o600)
 			_ = os.WriteFile(filepath.Join(nodeDir, "hub_url"), []byte(hubBaseURL+"\n"), 0o600)
 			_ = os.WriteFile(filepath.Join(nodeDir, "node_name"), []byte(nodeName+"\n"), 0o600)
-			fmt.Fprintf(os.Stderr, "alex node paired successfully (id=%s name=%s)\n", nodeID, nodeName)
+			node.Log.Printf("%q paired (id=%s)", nodeName, nodeID)
 		} else if tok != "" {
 			_ = os.WriteFile(filepath.Join(nodeDir, "token"), []byte(tok+"\n"), 0o600)
 			if hubBaseURL != "" {
@@ -499,7 +499,7 @@ func runNodeCmd(ctx context.Context, cfg appConfig, args []string) error {
 		hsNames := detectLocalHarnesses(*harnesses)
 		adapters, nhs := buildAdaptersAndHarnesses(ctx, hsNames, exe)
 		if len(adapters) == 0 {
-			fmt.Fprintf(os.Stderr, "alex node warning: no supported CLI harnesses detected (codex/claude/agy); connecting online with 0 harnesses. Install a CLI and click '刷新目录' later.\n")
+			node.Log.Print("found no supported CLI (codex/claude/agy) and connects without one. Install a CLI and click '刷新目录' later.")
 		}
 
 		labels := map[string]string{
@@ -533,7 +533,7 @@ func runNodeCmd(ctx context.Context, cfg appConfig, args []string) error {
 			return err
 		}
 		defer func(closeCtx context.Context) { _ = d.Close(closeCtx) }(context.WithoutCancel(ctx))
-		fmt.Fprintf(os.Stderr, "alex node %q starting (id=%s uds=per-session hub=%s harnesses=%s)\n", nodeName, nodeID, hubWS, strings.Join(hsNames, ","))
+		node.Log.Printf("%q starting (id=%s uds=per-session hub=%s harnesses=%s)", nodeName, nodeID, hubWS, strings.Join(hsNames, ","))
 		err = d.Run(sigCtx)
 		if errors.Is(err, context.Canceled) {
 			return nil

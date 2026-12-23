@@ -2927,10 +2927,9 @@ msgid "在等你选"
 msgstr "在等你选"
 
 #: src/components/models/TierSheet.tsx
+#: src/components/nodes/NodeVersion.tsx
 #: src/pages/ConnectorCard.tsx
-#: src/pages/NodeDetailPage.tsx
 #: src/pages/NodesPage.tsx
-#: src/pages/OverviewPage.tsx
 #: src/pages/ProjectRepositories.tsx
 #: src/pages/RepositoryScanDialog.tsx
 #: src/pages/RepositoryTreeView.tsx
@@ -6755,6 +6754,11 @@ msgid "版本历史 · {0}"
 msgstr "版本历史 · {0}"
 
 #: src/components/nodes/NodeVersion.tsx
+#: src/components/nodes/TopologyStage.tsx
+msgid "版本对不上"
+msgstr "版本对不上"
+
+#: src/components/nodes/NodeVersion.tsx
 msgid "版本未知"
 msgstr "版本未知"
 
@@ -7078,12 +7082,11 @@ msgstr "确认链接已过期"
 #: src/components/models/ExecSheet.tsx
 #: src/components/models/modelUtils.ts
 #: src/components/models/TierSheet.tsx
+#: src/components/nodes/NodeVersion.tsx
 #: src/components/nodes/TopologyStage.tsx
 #: src/pages/ConnectorCard.tsx
 #: src/pages/ModelsPage.tsx
-#: src/pages/NodeDetailPage.tsx
 #: src/pages/NodesPage.tsx
-#: src/pages/OverviewPage.tsx
 #: src/pages/ProjectRepositories.tsx
 #: src/pages/RepositoryScanDialog.tsx
 #: src/pages/RepositoryTreeView.tsx

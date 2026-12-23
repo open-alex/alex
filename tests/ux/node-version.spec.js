@@ -79,3 +79,38 @@ for (const width of [390, 1440]) {
     for (const leave of close) leave();
   });
 }
+
+test.describe("从自己的域名进来", () => {
+  test.use({ entry: "domain" });
+  for (const width of [390, 1440]) {
+    test(width + "px 设备和 Alex 的版本不能对话时，设备页写明原因和该怎么做，更新后自己变回在线", async ({ page, request, site }) => {
+      await page.setViewportSize({ width, height: 900 });
+      const tokens = {};
+      for (const name of ["studio", "laptop"]) tokens[name] = (await (await request.post("/api/v1/nodes/pair", { data: { name } })).json()).token;
+      const row = (name) => page.locator(`[data-node-version="${name}"]:visible`);
+      const newer = "这台设备上的 Alex 版本比这里新，连不上。把这里的 Alex 更新到同一版，设备会自己连回来";
+      const older = "这台设备上的 Alex 版本太旧，和这里连不上。在那台电脑上更新并重新启动 Alex 就能连上";
+
+      await page.goto("/nodes");
+      await expect(row("studio")).toHaveText("版本未知，连上后才知道");
+      await connect(site.hub, "studio", tokens.studio, { protocol_version: 2, version: "9.9.9", commit: "9".repeat(40) });
+      await connect(site.hub, "laptop", tokens.laptop, { protocol_version: 0 });
+      await expect(row("studio")).toHaveText("9.9.9 · 99999999，" + newer);
+      await expect(row("laptop")).toHaveText("版本未知，" + older);
+      await expect(page.locator("main").getByText("版本对不上").locator("visible=true")).not.toHaveCount(0);
+      expect(await page.locator("main").evaluate((m) => m.scrollWidth - m.clientWidth)).toBeLessThanOrEqual(1);
+      await row("studio").scrollIntoViewIfNeeded();
+      await capture(page, "refused");
+
+      if (width === 390) await row("laptop").click();
+      else await page.locator('[data-node-row="laptop"]').click();
+      await expect(page).toHaveURL(/\/nodes\/nod_/);
+      await expect(page.getByText(older)).toBeVisible();
+      await capture(page, "refused-detail");
+      const leave = await connect(site.hub, "laptop", tokens.laptop, { version: "3.0.1" });
+      await expect(page.getByText(older)).toHaveCount(0);
+      await expect(page.locator("main").getByText("在线", { exact: true }).locator("visible=true")).not.toHaveCount(0);
+      leave();
+    });
+  }
+});

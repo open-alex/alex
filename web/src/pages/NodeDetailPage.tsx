@@ -20,7 +20,7 @@ import { CatalogDialog } from "@/components/models/CatalogDialog";
 import { ExecSheet } from "@/components/models/ExecSheet";
 import { cannotAsk, formatRelativeTime, healthBadgeMeta } from "@/components/models/modelUtils";
 import { DeleteNodeDialog } from "@/components/nodes/DeleteNodeDialog";
-import { NodeVersion } from "@/components/nodes/NodeVersion";
+import { NodeState, NodeVersion } from "@/components/nodes/NodeVersion";
 
 function labelsToText(labels: Record<string, string> | null): string {
   return Object.entries(labels ?? {})
@@ -185,9 +185,7 @@ export function NodeDetailPage() {
             ]}
           />
           <h1 className="sr-only">{node.Name}</h1>
-          <Badge size="sm" tone={online ? "success" : "neutral"} dot className="hidden shrink-0 sm:inline-flex">
-            {online ? t`在线` : t`离线`}
-          </Badge>
+          <NodeState node={node} className="hidden shrink-0 sm:inline-flex" />
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
           <Button
@@ -255,7 +253,7 @@ export function NodeDetailPage() {
               <CardContent>
                 <div className="text-[11.5px] text-[var(--ink-3)]">{t`连接状态`}</div>
                 <div className="mt-1 flex items-center gap-2">
-                  <Badge size="sm" tone={online ? "success" : "neutral"} dot>{online ? t`在线` : t`离线`}</Badge>
+                  <NodeState node={node} />
                 </div>
                 <div className="mt-1 text-[11px] text-[var(--ink-3)]">{t`心跳 ${formatRelativeTime(node.LastSeenAt)}`}</div>
                 <NodeVersion node={node} alex={statusQ.data?.version} />

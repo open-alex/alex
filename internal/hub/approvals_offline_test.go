@@ -169,6 +169,7 @@ func TestReconnectDoesNotWaitForTheOldConnection(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = dead.CloseNow() }()
+	register(t, dead, `{"protocol_version":1}`)
 	waitForCondition(t, 3*time.Second, func() bool { return r.h.nodes.IsOnline("nod_laptop") }, "device online")
 	began := time.Now()
 	r.connect(r.sess.ID)

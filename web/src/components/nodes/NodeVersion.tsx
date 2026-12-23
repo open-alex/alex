@@ -1,5 +1,15 @@
 import { t } from "@lingui/core/macro";
 import type { NodeInfo, VersionInfo } from "@/api/client";
+import { Badge } from "@/components/affect/badge-clean";
+
+export function NodeState({ node, className }: { node: NodeInfo; className?: string }) {
+  const online = node.Status === "online";
+  return (
+    <Badge size="sm" tone={online ? "success" : node.Refused ? "warning" : "neutral"} dot className={className}>
+      {online ? t`在线` : node.Refused ? t`版本对不上` : t`离线`}
+    </Badge>
+  );
+}
 
 export function buildLabel(version: string, commit?: string): string {
   if (!commit || commit === "dev") return version;
@@ -7,6 +17,7 @@ export function buildLabel(version: string, commit?: string): string {
 }
 
 function versionHint(node: NodeInfo, alex?: VersionInfo): string {
+  if (node.Refused) return node.Refused;
   if (!node.Version) return node.Status === "online" ? t`这台设备要更新` : t`连上后才知道`;
   if (!alex) return "";
   // Two builds of the same version can only be told apart, not put in order.
@@ -23,7 +34,7 @@ export function NodeVersion({ node, alex, className = "" }: { node: NodeInfo; al
     <div className={`text-[11px] text-[var(--ink-3)] ${className}`} data-node-version={node.Name}>
       {node.Version ? buildLabel(node.Version, node.Commit) : t`版本未知`}
       {hint && (
-        <span className={node.Status === "online" ? "text-[var(--attention-fg)]" : ""}>，{hint}</span>
+        <span className={node.Status === "online" || node.Refused ? "text-[var(--attention-fg)]" : ""}>，{hint}</span>
       )}
     </div>
   );

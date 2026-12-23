@@ -25,6 +25,7 @@ import { BudgetNotice } from "@/components/BudgetNotice";
 import { RouteQuestions } from "@/components/RouteQuestions";
 import { routedBy } from "@/lib/routes";
 import { SendHint, sendDraft, sendOnEnter, useTextDraft } from "@/lib/composer";
+import { NodeState } from "@/components/nodes/NodeVersion";
 import { EMPTY_OVERRIDE, hasComposerOverride, TierComposerBar, type ComposerOverride } from "@/components/TierComposerBar";
 
 function threadStatusMeta(activity: Activity): {
@@ -431,9 +432,7 @@ export function OverviewPage() {
                               <Monitor className="size-3.5 shrink-0 text-[var(--ink-3)]" strokeWidth={1.75} />
                               <span className="truncate font-medium">{n.Name}</span>
                             </Link>
-                            <Badge size="sm" tone={n.Status === "online" ? "success" : "neutral"} dot>
-                              {n.Status === "online" ? t`在线` : t`离线`}
-                            </Badge>
+                            <NodeState node={n} />
                           </div>
                           {(n.Harnesses ?? []).length > 0 && (
                             <div className="flex flex-wrap gap-1.5 pl-5">

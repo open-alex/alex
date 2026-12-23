@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -190,6 +191,9 @@ const (
 	protoMismatchMaxDelay = 30 * time.Second
 )
 
+// Log is where a device writes down what happened to it.
+var Log = log.New(os.Stderr, "alex node ", log.LstdFlags|log.Lmsgprefix)
+
 // ErrProtocolMismatch indicates the Hub rejected node.register because the
 // Node and Hub run incompatible protocol_version values.
 var ErrProtocolMismatch = errors.New("protocol_version mismatch")
@@ -259,7 +263,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 			delay = protoDelay
 			connDelay = defaultReconnectDelay
 			lastErrStr = ""
-			fmt.Fprintf(os.Stderr, "alex node error: %v (retrying in %s)\n", err, delay)
+			Log.Printf("%q cannot talk to this Hub: %v (retrying in %s)", d.cfg.NodeName, err, delay)
 		} else {
 			protoDelay = 0
 			if time.Since(started) >= stableConnThreshold {
@@ -271,7 +275,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 				connDelay = nextReconnectBackoff(connDelay)
 			}
 			if err != nil && err.Error() != lastErrStr && ctx.Err() == nil {
-				fmt.Fprintf(os.Stderr, "alex node %q disconnected: %v (retrying in %s)\n", d.cfg.NodeName, err, delay)
+				Log.Printf("%q disconnected: %v (retrying in %s)", d.cfg.NodeName, err, delay)
 				lastErrStr = err.Error()
 			}
 		}
@@ -440,7 +444,7 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 			d.lastRegErr = regErr
 			d.mu.Unlock()
 			if !errors.Is(regErr, ErrProtocolMismatch) {
-				fmt.Fprintf(os.Stderr, "alex node error: %v\n", regErr)
+				Log.Printf("%q was refused: %v", d.cfg.NodeName, regErr)
 			}
 			return regErr
 		}
@@ -465,6 +469,7 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 			d.nodeID = regRes.NodeID
 			d.lastRegErr = nil
 			d.mu.Unlock()
+			Log.Printf("%q connected", d.cfg.NodeName)
 		}
 		return nil
 	}
@@ -1180,6 +1185,7 @@ func (d *Daemon) recordAndSend(ctx context.Context, sessionID domain.SessionID, 
 	b, _ := json.Marshal(payload)
 	seq, err := d.journal.AppendOutboundEvent(ctx, string(sessionID), eventType, string(b))
 	if err != nil {
+		Log.Printf("%q lost %s of %s, its journal took no more: %v", d.cfg.NodeName, eventType, sessionID, err)
 		return
 	}
 	d.mu.Lock()
