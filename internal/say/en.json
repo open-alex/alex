@@ -98,6 +98,7 @@
   "<font color='grey'>要批准的，在对话里点批准。停下的，在对话里说「继续」。</font>": "<font color='grey'>To approve something, tap Approve in the chat. For what has stopped, say “continue” in the chat.</font>",
   "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 %d %d\" role=\"img\" aria-label=\"飞书一键创建二维码\" shape-rendering=\"crispEdges\">": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 %d %d\" role=\"img\" aria-label=\"QR code to create the Feishu bot\" shape-rendering=\"crispEdges\">",
   "<text_tag color='yellow'>错误</text_tag>　%s": "<text_tag color='yellow'>Error</text_tag>　%s",
+  "Alex 不认这台设备带来的凭据，连不上。点「配对设备」填同一个名字，再到那台电脑上运行给出的命令": "Alex does not know the credentials this device came with, so it cannot connect. Choose Pair device, enter the same name, then run the command it gives you on that computer",
   "Alex 内部出错了（%s）。请再发一次，还不行就到网页看看": "Something went wrong inside Alex (%s). Send it again, and look at the web page if that does not help",
   "Alex 刚才重启，这条没处理完。请再发一次。": "Alex just restarted and did not finish this one. Send it again.",
   "Alex 助理": "Alex assistant",

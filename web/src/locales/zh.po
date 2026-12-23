@@ -3811,6 +3811,14 @@ msgstr "已等到"
 msgid "已纠正，旧版仅供追溯"
 msgstr "已纠正，旧版仅供追溯"
 
+#: src/components/nodes/PairNodeDialog.tsx
+msgid "已经有一台叫「{name}」的设备在线，换个名字"
+msgstr "已经有一台叫「{name}」的设备在线，换个名字"
+
+#: src/components/nodes/PairNodeDialog.tsx
+msgid "已经有这台设备，会接着用它原来的记录"
+msgstr "已经有这台设备，会接着用它原来的记录"
+
 #: src/pages/ChannelsPage.tsx
 msgid "已绑定 Owner OpenID"
 msgstr "已绑定 Owner OpenID"
@@ -6796,11 +6804,6 @@ msgid "版本历史 · {0}"
 msgstr "版本历史 · {0}"
 
 #: src/components/nodes/NodeVersion.tsx
-#: src/components/nodes/TopologyStage.tsx
-msgid "版本对不上"
-msgstr "版本对不上"
-
-#: src/components/nodes/NodeVersion.tsx
 msgid "版本未知"
 msgstr "版本未知"
 
@@ -8422,6 +8425,11 @@ msgstr "远端只读 · 登录后可发消息和处理审批"
 #: src/components/nodes/NodeVersion.tsx
 msgid "连上后才知道"
 msgstr "连上后才知道"
+
+#: src/components/nodes/NodeVersion.tsx
+#: src/components/nodes/TopologyStage.tsx
+msgid "连不上"
+msgstr "连不上"
 
 #: src/pages/MissionsPage.tsx
 msgid "连接中断或由备份恢复，请先检查原对话及实际产出。核对后不重发此指令，后续排队任务可继续执行。"

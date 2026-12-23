@@ -2,7 +2,7 @@ import { t } from "@lingui/core/macro";
 import { Trans } from "@lingui/react/macro";
 import { AlertTriangle, CheckCircle2, Info } from "lucide-react";
 import { useEffect, useId, useState, type FormEvent } from "react";
-import type { BootstrapTarget } from "@/api/client";
+import type { BootstrapTarget, NodeInfo } from "@/api/client";
 import { Badge } from "@/components/affect/badge-clean";
 import { Button } from "@/components/affect/button-clean";
 import { CodeBlock } from "@/components/affect/code-block-clean";
@@ -26,7 +26,7 @@ import {
   formatCountdown,
   sourceInstallCommand,
   targetPlatformKey,
-  uniqueNodeId,
+  pairTarget,
   type BootstrapPlatformKey,
 } from "./pairing";
 import type { PairingState, PendingPair } from "./usePairing";
@@ -312,10 +312,10 @@ interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   pairing: PairingState;
-  takenIds: readonly string[];
+  nodes: readonly NodeInfo[];
 }
 
-export function PairNodeDialog({ open, onOpenChange, pairing, takenIds }: Props) {
+export function PairNodeDialog({ open, onOpenChange, pairing, nodes }: Props) {
   const formId = useId();
   const [nameInput, setNameInput] = useState("");
   const [tried, setTried] = useState(false);
@@ -340,14 +340,15 @@ export function PairNodeDialog({ open, onOpenChange, pairing, takenIds }: Props)
     onOpenChange(next);
   };
 
+  const name = nameInput.trim();
+  const { nodeId: previewId, known } = pairTarget(name, nodes);
   const submitName = (e: FormEvent) => {
     e.preventDefault();
     setTried(true);
-    if (!nameInput.trim()) return;
+    if (!name || known?.Status === "online") return;
     pairing.start(nameInput);
   };
 
-  const previewId = nameInput.trim() ? uniqueNodeId(nameInput.trim(), takenIds) : "";
   const selectedTarget = pending?.availableTargets.find((t) => targetPlatformKey(t) === platform);
   const availableList = pending?.availableTargets.map((t) => targetPlatformKey(t)).join("、") ?? "";
 
@@ -421,14 +422,19 @@ export function PairNodeDialog({ open, onOpenChange, pairing, takenIds }: Props)
               aria-label={t`设备名称`}
             />
             <div className="text-[11.5px] text-[var(--ink-3)]">
-              {previewId ? (
+              {known ? (
+                known.Status === "online" ? "" : t`已经有这台设备，会接着用它原来的记录`
+              ) : name ? (
                 <><Trans>显示名称 · 自动生成设备 ID：<code className="rounded bg-[var(--sunken)] px-1 py-0.5 font-mono text-[var(--ink-2)]">{previewId}</code></Trans></>
               ) : (
                 t`在 Alex 中显示的设备名称`
               )}
             </div>
-            {tried && !nameInput.trim() && (
+            {tried && !name && (
               <div className="text-[12px] text-[var(--danger-fg)]">{t`请先填写设备名称`}</div>
+            )}
+            {known?.Status === "online" && (
+              <div className="text-[12px] text-[var(--danger-fg)]">{t`已经有一台叫「${name}」的设备在线，换个名字`}</div>
             )}
           </div>
           <div className="text-[11.5px] leading-relaxed text-[var(--ink-3)]">{t`OS、架构、主机名以及已安装的 CLI（Codex / Claude / agy）会在设备连接后自动探测，无需手填标签。点击「生成配对命令」后将返回 10 分钟一次性令牌与可用的安装方式。`}</div>

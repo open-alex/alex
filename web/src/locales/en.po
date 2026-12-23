@@ -3811,6 +3811,14 @@ msgstr "Condition met"
 msgid "已纠正，旧版仅供追溯"
 msgstr "Corrected; the old version is kept for reference only"
 
+#: src/components/nodes/PairNodeDialog.tsx
+msgid "已经有一台叫「{name}」的设备在线，换个名字"
+msgstr "A device called “{name}” is already online. Choose another name"
+
+#: src/components/nodes/PairNodeDialog.tsx
+msgid "已经有这台设备，会接着用它原来的记录"
+msgstr "This device is known already and keeps its records"
+
 #: src/pages/ChannelsPage.tsx
 msgid "已绑定 Owner OpenID"
 msgstr "Owner OpenID bound"
@@ -6796,11 +6804,6 @@ msgid "版本历史 · {0}"
 msgstr "Version history · {0}"
 
 #: src/components/nodes/NodeVersion.tsx
-#: src/components/nodes/TopologyStage.tsx
-msgid "版本对不上"
-msgstr "Versions do not match"
-
-#: src/components/nodes/NodeVersion.tsx
 msgid "版本未知"
 msgstr "Version unknown"
 
@@ -8422,6 +8425,11 @@ msgstr "Remote is read-only · sign in to send messages and handle approvals"
 #: src/components/nodes/NodeVersion.tsx
 msgid "连上后才知道"
 msgstr "Known once it connects"
+
+#: src/components/nodes/NodeVersion.tsx
+#: src/components/nodes/TopologyStage.tsx
+msgid "连不上"
+msgstr "Cannot connect"
 
 #: src/pages/MissionsPage.tsx
 msgid "连接中断或由备份恢复，请先检查原对话及实际产出。核对后不重发此指令，后续排队任务可继续执行。"

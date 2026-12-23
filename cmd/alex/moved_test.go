@@ -126,3 +126,32 @@ func TestThisMachineComesBackWithoutItsFiles(t *testing.T) {
 		})
 	}
 }
+
+// The device of this machine may also run on its own, next to the Hub.
+func TestADeviceNextToTheHubComesBackWithoutItsToken(t *testing.T) {
+	home := t.TempDir()
+	cfg := appConfig{Home: home}
+	command(t, home, "init")
+	if err := runNodeCmd(t.Context(), cfg, []string{"pair", "--name", "desk"}); err != nil {
+		t.Fatal(err)
+	}
+	s := serve(t, home, "--local-node=false")
+	defer s.stop()
+	up := func(home string) error {
+		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+		defer cancel()
+		return runNodeCmd(ctx, appConfig{Home: home}, []string{"up", "--name", "desk", "--harnesses", "fake", "--hub-url", s.url})
+	}
+	if err := os.Remove(filepath.Join(home, "nodes", "desk", "token")); err != nil {
+		t.Fatal(err)
+	}
+	// Any other computer has to be paired again, and is told so.
+	if err := up(t.TempDir()); err == nil || !strings.Contains(err.Error(), "--pair-token") {
+		t.Fatal(err)
+	}
+	stop := start(t, func(ctx context.Context) error {
+		return runNodeCmd(ctx, cfg, []string{"up", "--name", "desk", "--harnesses", "fake", "--hub-url", s.url})
+	})
+	defer stop()
+	s.say("", "凭据丢过一次")
+}

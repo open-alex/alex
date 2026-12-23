@@ -85,7 +85,7 @@ type NodeHub struct {
 
 	mu         sync.RWMutex
 	conns      map[domain.NodeID]*nodeConn
-	refused    map[domain.NodeID]int // the protocol each device spoke when it was turned away
+	refused    map[domain.NodeID]int // the protocol each device spoke when it was turned away, or strange
 	pendingRPC map[string]rpcWaiter
 }
 
@@ -158,6 +158,9 @@ func (nh *NodeHub) ServeWS(w http.ResponseWriter, r *http.Request) {
 		node, err = nh.store.GetNodeByName(r.Context(), nodeName)
 	}
 	if err != nil || store.HashToken(tok) != node.AuthTokenHash {
+		if err == nil {
+			nh.refuse(r.Context(), node.ID, protocol.NodeRegisterParams{ProtocolVersion: strange})
+		}
 		http.Error(w, "invalid node credentials", http.StatusUnauthorized)
 		return
 	}

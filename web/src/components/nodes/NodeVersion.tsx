@@ -6,7 +6,7 @@ export function NodeState({ node, className }: { node: NodeInfo; className?: str
   const online = node.Status === "online";
   return (
     <Badge size="sm" tone={online ? "success" : node.Refused ? "warning" : "neutral"} dot className={className}>
-      {online ? t`在线` : node.Refused ? t`版本对不上` : t`离线`}
+      {online ? t`在线` : node.Refused ? t`连不上` : t`离线`}
     </Badge>
   );
 }

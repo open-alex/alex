@@ -97,7 +97,7 @@ test.describe("从自己的域名进来", () => {
       await connect(site.hub, "laptop", tokens.laptop, { protocol_version: 0 });
       await expect(row("studio")).toHaveText("9.9.9 · 99999999，" + newer);
       await expect(row("laptop")).toHaveText("版本未知，" + older);
-      await expect(page.locator("main").getByText("版本对不上").locator("visible=true")).not.toHaveCount(0);
+      await expect(page.locator("main").getByText("连不上", { exact: true }).locator("visible=true")).not.toHaveCount(0);
       expect(await page.locator("main").evaluate((m) => m.scrollWidth - m.clientWidth)).toBeLessThanOrEqual(1);
       await row("studio").scrollIntoViewIfNeeded();
       await capture(page, "refused");

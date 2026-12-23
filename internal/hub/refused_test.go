@@ -136,3 +136,38 @@ func TestOpenConnectionOfARemovedDeviceIsNotTaken(t *testing.T) {
 		}
 	}
 }
+
+func TestDevicePageSaysItsCredentialsAreNotKnown(t *testing.T) {
+	h := newTestHub(t)
+	const id = domain.NodeID("studio")
+	url, token := addDevice(t, h, id)
+	changes, stop := h.bus.Subscribe()
+	defer stop()
+	try := func(token string) {
+		t.Helper()
+		c, resp, err := websocket.Dial(t.Context(), url, &websocket.DialOptions{HTTPHeader: http.Header{
+			"Authorization": {"Bearer " + token}, "X-Alex-Node-Name": {"Studio"},
+		}})
+		if err == nil {
+			_ = c.CloseNow()
+			t.Fatal("taken with credentials nobody gave out")
+		}
+		if resp.StatusCode != http.StatusUnauthorized {
+			t.Fatal(resp.Status)
+		}
+	}
+	try("from-another-life")
+	if status, refused, _ := deviceText(t, h, id); status != "offline" || refused != "Alex 不认这台设备带来的凭据，连不上。点「配对设备」填同一个名字，再到那台电脑上运行给出的命令" {
+		t.Fatalf("device is shown as %s %q", status, refused)
+	}
+	<-changes
+	try("from-another-life")
+	if len(changes) != 0 {
+		t.Fatal("a device that keeps trying makes the pages reload each time")
+	}
+	signIn(t, url, string(id), token, fmt.Sprintf(`{"node_name":"Studio","protocol_version":%d}`, version.ProtocolVersion))
+	try("from-another-life")
+	if status, refused, _ := deviceText(t, h, id); status != "online" || refused != "" {
+		t.Fatalf("a stranger changed how the device is shown: %s %q", status, refused)
+	}
+}

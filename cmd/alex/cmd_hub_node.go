@@ -484,15 +484,18 @@ func runNodeCmd(ctx context.Context, cfg appConfig, args []string) error {
 			}
 		}
 		if tok == "" {
-			raw, err := os.ReadFile(filepath.Join(nodeDir, "token"))
-			if err != nil {
-				return fmt.Errorf("read node token: %w (pass --pair-token or pair first with `alex node pair --name %s`)", err, nodeID)
-			}
-			tok = strings.TrimSpace(string(raw))
 			if savedName, err := os.ReadFile(filepath.Join(nodeDir, "node_name")); err == nil && strings.TrimSpace(*nameFlag) == "" {
 				if sn := strings.TrimSpace(string(savedName)); sn != "" {
 					nodeName = sn
 				}
+			}
+			raw, err := os.ReadFile(filepath.Join(nodeDir, "token"))
+			tok = strings.TrimSpace(string(raw))
+			if os.IsNotExist(err) {
+				tok, err = replaceLostToken(ctx, cfg, nodeName, nodeDir)
+			}
+			if err != nil {
+				return fmt.Errorf("read node token: %w (pass --pair-token or pair first with `alex node pair --name %s`)", err, nodeID)
 			}
 		}
 
@@ -1089,6 +1092,24 @@ func ensureLocalNodeToken(ctx context.Context, st *store.Store, name, nodeDir st
 		return "", nil, err
 	}
 	return tok, defaultLocalLabels(), nil
+}
+
+// replaceLostToken gives a device new credentials when it runs from the same home
+// as the Hub that knows it. A device anywhere else has to be paired again.
+func replaceLostToken(ctx context.Context, cfg appConfig, name, nodeDir string) (string, error) {
+	if _, err := os.Stat(cfg.dbPath()); err != nil {
+		return "", os.ErrNotExist
+	}
+	st, err := store.Open(ctx, cfg.dbPath())
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = st.Close() }()
+	if _, err := st.GetNodeByName(ctx, name); err != nil {
+		return "", os.ErrNotExist
+	}
+	tok, _, err := ensureLocalNodeToken(ctx, st, name, nodeDir)
+	return tok, err
 }
 
 // addrListFlag collects --addr values. The flag may be repeated and each value

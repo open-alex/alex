@@ -38,7 +38,7 @@ export function slugify(name: string): string {
     .replace(/-+$/, "");
 }
 
-export function uniqueNodeId(name: string, taken: Iterable<string>): string {
+function uniqueNodeId(name: string, taken: Iterable<string>): string {
   const used = new Set(taken);
   const stem = slugify(name) || NODE_ID_FALLBACK;
   if (!used.has(stem)) return stem;
@@ -48,12 +48,20 @@ export function uniqueNodeId(name: string, taken: Iterable<string>): string {
   }
 }
 
+/** Where a pairing under this name lands. A known device stays itself: same row, same folder on that computer. */
+export function pairTarget(name: string, nodes: readonly NodeInfo[]): { nodeId: string; folder: string; known?: NodeInfo } {
+  const known = nodes.find((n) => n.Name === name);
+  if (known) return { nodeId: known.ID, folder: known.ID.startsWith("nod_") ? name : known.ID, known };
+  const nodeId = uniqueNodeId(name, nodes.flatMap((n) => [n.ID, n.Name]));
+  return { nodeId, folder: nodeId };
+}
+
 export function shellQuote(value: string): string {
   return `'${value.replaceAll("'", `'\\''`)}'`;
 }
 
 export function pairCommand(input: {
-  nodeId: string;
+  folder: string;
   name: string;
   hubUrl: string;
   token: string;
@@ -62,7 +70,7 @@ export function pairCommand(input: {
   const bin = input.binary ?? "alex";
   return [
     `${bin} node up \\`,
-    `  --node-id ${shellQuote(input.nodeId)} \\`,
+    `  --node-id ${shellQuote(input.folder)} \\`,
     `  --name ${shellQuote(input.name)} \\`,
     `  --hub-url ${shellQuote(input.hubUrl)} \\`,
     `  --pair-token ${shellQuote(input.token)}`,
@@ -179,9 +187,9 @@ export function formatCountdown(remainingMs: number): string {
 
 export type PairProgress = "waiting" | "paired" | "connected" | "expired";
 
-export function pairProgress(nodeId: string, nodes: readonly NodeInfo[] | undefined, expired: boolean): PairProgress {
-  const node = nodes?.find((n) => n.ID === nodeId);
+export function pairProgress(pair: { nodeId: string; again: boolean }, nodes: readonly NodeInfo[] | undefined, expired: boolean): PairProgress {
+  const node = nodes?.find((n) => n.ID === pair.nodeId);
   if (node?.Status === "online") return "connected";
-  if (node) return "paired";
+  if (node && !pair.again) return "paired";
   return expired ? "expired" : "waiting";
 }
