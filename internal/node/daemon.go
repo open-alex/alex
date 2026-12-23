@@ -19,7 +19,6 @@ import (
 
 	"github.com/open-alex/alex/internal/adapter"
 	"github.com/open-alex/alex/internal/capability"
-	"github.com/open-alex/alex/internal/collab"
 	"github.com/open-alex/alex/internal/connector"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/extension"
@@ -696,13 +695,6 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 
 	case protocol.MethodAskOnce:
 		go d.serveAskOnce(ctx, c, msg)
-	case collab.Method, collab.ModelMethod:
-		select {
-		case d.dirSlots <- struct{}{}:
-			go d.serveNative(ctx, c, msg)
-		default:
-			return d.writeWire(ctx, c, protocol.WireMessage{ID: msg.ID, Error: wireError(-32003, say.Errorf("设备正在处理其他请求"))})
-		}
 	case protocol.MethodProjectDir, protocol.MethodRepoScan, protocol.MethodRepositoryMap:
 		select {
 		case d.dirSlots <- struct{}{}:

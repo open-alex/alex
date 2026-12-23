@@ -256,7 +256,7 @@ func rows(ctx context.Context, f file, all bool, each func(int, record) bool) er
 		}
 		rec, ok := sources[f.source].parse(bytes.TrimSpace(row), all)
 		// A conversation that was branched off has the first row of the other one too.
-		if ok && !(rec.skip && talk != "") {
+		if ok && (!rec.skip || talk == "") {
 			talk, dir = cmp.Or(talk, rec.talk), cmp.Or(rec.dir, dir)
 			rec.talk, rec.dir = cmp.Or(talk, f.path), dir
 			if (rec.skip || rec.text != "" || rec.unsure) && !each(n, rec) {

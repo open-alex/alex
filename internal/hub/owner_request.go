@@ -638,9 +638,6 @@ func missionReport(ctx context.Context, h *Hub, th domain.Thread, mid domain.Mis
 	chat, err := h.store.GetChat(ctx, th.ChatID)
 	out["report"] = p.summaryText(err == nil && chat.Channel != "feishu")
 	out["list"] = p.rows(40)
-	if state := profileAnalysis(ctx, h); state != "" && err == nil && chat.Channel != "feishu" {
-		out["profile_analysis"] = state
-	}
 	return out, nil
 }
 

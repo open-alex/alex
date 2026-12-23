@@ -284,15 +284,3 @@ func (m *SlotManager) restore(node domain.NodeID, sid domain.SessionID, key stri
 		d.writers[sid] = key
 	}
 }
-
-// Reviews yield to user work rather than entering the chat dispatch queue.
-func (m *SlotManager) reserveReview(node domain.NodeID, sid domain.SessionID) bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	d := m.on(node)
-	if len(d.queue) > 0 || !m.hasRoom(node, true) {
-		return false
-	}
-	d.active[sid] = struct{}{}
-	return true
-}

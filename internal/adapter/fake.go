@@ -229,7 +229,6 @@ func (f *FakeAdapter) useTools(ctx context.Context, req protocol.AdapterStartReq
 		text := f.toolText(ctx, req, tool, string(args))
 		var out struct {
 			Receipt, Report, Handover, Reason string
-			Analysis                          string `json:"profile_analysis"`
 		}
 		if err := json.Unmarshal([]byte(text), &out); err != nil {
 			said = append(said, text)
@@ -239,7 +238,7 @@ func (f *FakeAdapter) useTools(ctx context.Context, req protocol.AdapterStartReq
 		case out.Reason != "":
 			said = append(said, "没有办成："+out.Reason)
 		case out.Report != "" || out.Handover != "":
-			said = append(said, strings.TrimSpace(out.Handover+"\n\n"+out.Report+"\n\n"+out.Analysis))
+			said = append(said, strings.TrimSpace(out.Handover+"\n\n"+out.Report))
 		case out.Receipt != "":
 			said = append(said, "已经照办。")
 		default:

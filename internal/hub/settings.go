@@ -209,10 +209,6 @@ func (h *Hub) settingsHandler(w http.ResponseWriter, r *http.Request) {
 		h.lookHandler(w, r)
 		return
 	}
-	if r.URL.Path == "/api/v1/settings/native-profile" {
-		h.nativeHandler(w, r)
-		return
-	}
 	if r.URL.Path == "/api/v1/settings/bots" {
 		h.botStatus(w, r)
 		return
