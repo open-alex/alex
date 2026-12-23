@@ -246,6 +246,36 @@ test("看过清单之后，要一起删掉的目录里又多了文件，名字�
   await expect.poll(() => repo.read("calc.go")).toBe(after);
 });
 
+test("notebook 的输出被过滤器去掉，合并后目录留着并说明原因，强制清理前列出来", async ({ page, here, repo }) => {
+  repo.git("config", "filter.strip.clean", "sed /^out:/d");
+  await repo.write(".gitattributes", "*.ipynb filter=strip\n");
+  await repo.write("a.ipynb", "code\n");
+  repo.git("add", "-A");
+  repo.git("commit", "-qm", "notebook");
+  const other = await guard(here, repo);
+  const { thread_id } = await here("chat/send", { prompt: "改第一行", harness: "cc", cwd: repo.path });
+  await changesTab(page, thread_id);
+  const notebook = join(ownDir(repo), "a.ipynb");
+  await writeFile(notebook, "code\nout: 1\n");
+  await leaves(here, other);
+  const panel = await changesTab(page, thread_id);
+  await panel.getByRole("button", { name: /合并到/ }).click();
+  await button(panel, "确认合并").click();
+  await expect(panel).toContainText("改动已经合进去了。目录留着，因为这个仓库的过滤器去掉了 a.ipynb 里的一些内容");
+  expect(await repo.read("calc.go")).toBe(after);
+  expect(await repo.read("a.ipynb")).toBe("code\n");
+  expect(await readFile(notebook, "utf8")).toBe("code\nout: 1\n");
+  for (const width of [390, 1066, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await capture(page, "merge-kept-" + width);
+  }
+  await button(page, "清理工作树").click();
+  await expect(page.getByText("这些只在这个目录里，强制清理会一起丢掉：").locator("..")).toContainText("被仓库的过滤器去掉、没存进 Git 的内容：a.ipynb");
+  await button(page, "确认清理").click();
+  await expect(page.getByText(/清理失败：.*没存进 Git 的内容：a\.ipynb/)).toBeVisible();
+  expect(await readFile(notebook, "utf8")).toBe("code\nout: 1\n");
+});
+
 test.describe("项目绑定的仓库", () => {
   test.use({ granted: true });
   test("检查通过并提交之后撤销上轮，文件真的改回来，并说明提交还在", async ({ page, here, repo }) => {
