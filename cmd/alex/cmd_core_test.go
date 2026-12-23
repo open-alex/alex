@@ -14,6 +14,7 @@ import (
 	"github.com/open-alex/alex/internal/adapter"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/node"
+	"github.com/open-alex/alex/internal/store"
 	"github.com/open-alex/alex/internal/version"
 )
 
@@ -267,5 +268,42 @@ func TestHelpSubcommandsAndKBRebuild(t *testing.T) {
 	}
 	if err := runKBCmd(ctx, cfg, []string{"rebuild"}); err != nil {
 		t.Fatalf("kb rebuild failed: %v", err)
+	}
+}
+
+// The Hub keeps what the owner set. This machine only repeats what it knows of
+// itself, or a name they took away would be back after the next start.
+func TestThisMachineDoesNotRepeatWhatTheOwnerSet(t *testing.T) {
+	st, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "alex.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	dir := t.TempDir()
+	first, _, err := ensureLocalNodeToken(t.Context(), st, "local", dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := st.GetNodeByName(t.Context(), "local")
+	if err != nil {
+		t.Fatal(err)
+	}
+	n.Labels["alias"] = "小黑"
+	if err = st.UpsertNode(t.Context(), n); err != nil {
+		t.Fatal(err)
+	}
+	again, labels, err := ensureLocalNodeToken(t.Context(), st, "local", dir)
+	if err != nil || again != first || labels["alias"] != "" || labels["local"] != "true" {
+		t.Fatalf("%v %v %v", again == first, labels, err)
+	}
+	// A lost token is replaced without losing the name.
+	if err = os.Remove(filepath.Join(dir, "token")); err != nil {
+		t.Fatal(err)
+	}
+	if _, labels, err = ensureLocalNodeToken(t.Context(), st, "local", dir); err != nil || labels["alias"] != "" {
+		t.Fatal(labels, err)
+	}
+	if n, err = st.GetNodeByName(t.Context(), "local"); err != nil || n.Labels["alias"] != "小黑" {
+		t.Fatal(n.Labels, err)
 	}
 }

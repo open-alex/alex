@@ -69,6 +69,7 @@ export default class RequiredFlows {
       "chat.spec.js": 5,
       "stop.spec.js": 11,
       "slots.spec.js": 3,
+      "which-device.spec.js": 5,
       "channels.spec.js": 7,
       "pairing.spec.js": 1,
       "projects.spec.js": 5,

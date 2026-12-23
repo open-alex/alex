@@ -15,26 +15,36 @@ function tried(said, state) {
 
 /**
  * 一个判断服务的替身，讲 Jev 的协议。hears 是 {一句话: [动作, 对话标题, 把握]}，没写到的话都算一件新事。
+ * places 是 {一句话: 它说的设备或项目叫什么}，在选项说明里找得到这个名字才算听懂，没写到的话都没有指定。
  * 它一直收着每次收到的材料，用例能查有没有问过、问的时候带了什么。
  */
-export async function decider(hears = {}, trialAnswer = tried) {
-  const asked = [];
+export async function decider(hears = {}, trialAnswer = tried, places = {}) {
+  const asked = [], placed = [];
   const server = http.createServer(async (req, res) => {
     let raw = "";
     for await (const chunk of req) raw += chunk;
     const { state, questions } = JSON.parse(raw);
     const said = JSON.parse(state).new_message;
+    res.setHeader("Content-Type", "application/json");
+    if (!questions.act) {
+      placed.push({ said, questions });
+      const place = ({ criteria }) => {
+        const choice = Object.keys(criteria).find((id) => id !== "unsaid" && [places[said]].flat().some((name) => name && criteria[id].includes(name))) ?? "unsaid";
+        return { choice, confidence: 0.96, probabilities: { [choice]: 0.96 } };
+      };
+      return res.end(JSON.stringify({ answers: Object.fromEntries(Object.entries(questions).map(([name, q]) => [name, place(q)])) }));
+    }
     const options = questions.act.criteria;
     asked.push({ said, options, state, key: req.headers.authorization });
     const [verb, title, sure = 0.98] = hears[said] ?? [trialAnswer(said, state) ?? "say_new"];
     const choice = title ? Object.keys(options).find((id) => id.startsWith(verb + "_T") && options[id].includes(title)) ?? "没有这个选项" : verb;
-    res.setHeader("Content-Type", "application/json");
     res.end(JSON.stringify({ answers: { act: { choice, confidence: sure, probabilities: { [choice]: sure } } }, usage: { input_tokens: 700, output_tokens: 1 } }));
   }).listen(0, "127.0.0.1");
   server.unref(); // 用例忘了关也不会拖住整场
   await once(server, "listening");
   return {
     asked,
+    placed,
     url: `http://127.0.0.1:${server.address().port}/v1/systemone`,
     close: () => { server.closeAllConnections(); server.close(); },
   };
@@ -49,5 +59,5 @@ export async function useDecider(request, service) {
   const [{ id }] = (await set.json()).candidates;
   const tried = await request.post(`/api/v1/classifier/${id}/try`, { headers });
   if (!tried.ok()) throw Error("分类器没试成：" + await tried.text());
-  service.asked.length = 0;
+  service.asked.length = service.placed.length = 0;
 }

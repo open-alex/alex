@@ -1034,6 +1034,9 @@ func defaultLocalLabels() map[string]string {
 	}
 }
 
+// ensureLocalNodeToken returns the token of this machine and the labels it goes
+// by itself. Those the owner gave it are kept by the Hub alone: a device that
+// repeated them would bring back what they have taken away since.
 func ensureLocalNodeToken(ctx context.Context, st *store.Store, name, nodeDir string) (string, map[string]string, error) {
 	tokPath := filepath.Join(nodeDir, "token")
 	labels := defaultLocalLabels()
@@ -1047,7 +1050,7 @@ func ensureLocalNodeToken(ctx context.Context, st *store.Store, name, nodeDir st
 		if raw, rErr := os.ReadFile(tokPath); rErr == nil {
 			tok := strings.TrimSpace(string(raw))
 			if tok != "" && store.HashToken(tok) == existing.AuthTokenHash {
-				return tok, labels, nil
+				return tok, defaultLocalLabels(), nil
 			}
 		}
 	}
@@ -1075,7 +1078,7 @@ func ensureLocalNodeToken(ctx context.Context, st *store.Store, name, nodeDir st
 	if err := os.WriteFile(tokPath, []byte(tok+"\n"), 0o600); err != nil {
 		return "", nil, err
 	}
-	return tok, labels, nil
+	return tok, defaultLocalLabels(), nil
 }
 
 // addrListFlag collects --addr values. The flag may be repeated and each value

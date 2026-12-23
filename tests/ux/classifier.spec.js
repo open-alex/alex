@@ -33,7 +33,7 @@ for (const width of [390, 1440]) {
     await sheet.getByRole("button", { name: "加一个" }).click();
     // 填外部地址时，先说清楚什么会发出去。
     await sheet.getByLabel("候选 #1 地址").fill("https://api.typesafe.ai/v1/systemone");
-    await expect(sheet.getByText(/最后一问一答.*会发到外部服务 api\.typesafe\.ai/)).toBeVisible();
+    await expect(sheet.getByText(/最后一问一答.*会发到外部服务 api\.typesafe\.ai.*在对话里说的话也会发去/)).toBeVisible();
     await capture(page, "outside");
     await sheet.getByLabel("候选 #1 地址").fill(service.url);
     await expect(sheet.getByText("只在 Alex 所在的这台机器上判断，原话不出去。")).toBeVisible();

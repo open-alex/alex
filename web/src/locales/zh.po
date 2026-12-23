@@ -607,13 +607,13 @@ msgid "{sec} 秒"
 msgstr "{sec} 秒"
 
 #: src/components/models/ClassifierPanel.tsx
-msgid "{what}，会发到你内网里的另一台机器。"
-msgstr "{what}，会发到你内网里的另一台机器。"
+msgid "{what}，会发到你内网里的另一台机器。{chats}"
+msgstr "{what}，会发到你内网里的另一台机器。{chats}"
 
 #. placeholder {0}: new URL(c.endpoint).hostname
 #: src/components/models/ClassifierPanel.tsx
-msgid "{what}，会发到外部服务 {0}。"
-msgstr "{what}，会发到外部服务 {0}。"
+msgid "{what}，会发到外部服务 {0}。{chats}"
+msgstr "{what}，会发到外部服务 {0}。{chats}"
 
 #. placeholder {0}: harnessDisplayName(c.harness)
 #: src/components/models/ClassifierPanel.tsx
@@ -1158,6 +1158,11 @@ msgstr "主选存在降级或限流冷却（{degradedCount} 个档位使用备�
 msgid "主题命中"
 msgstr "主题命中"
 
+#: src/pages/NodeDetailPage.tsx
+#: src/pages/NodesPage.tsx
+msgid "也叫 {v}"
+msgstr "也叫 {v}"
+
 #: src/pages/ChannelsPage.tsx
 msgid "也可在飞书私聊发送 <0>/process on</0> 或 <1>/process off</1> 随时切换"
 msgstr "也可在飞书私聊发送 <0>/process on</0> 或 <1>/process off</1> 随时切换"
@@ -1491,6 +1496,10 @@ msgstr "你希望怎么做"
 msgid "你希望我称呼你为「{0}」。"
 msgstr "你希望我称呼你为「{0}」。"
 
+#: src/pages/NodeDetailPage.tsx
+msgid "你平时怎么叫它。开了分类器后，说「派到 mbp 去做」就会去这台。有几个就用顿号隔开。"
+msgstr "你平时怎么叫它。开了分类器后，说「派到 mbp 去做」就会去这台。有几个就用顿号隔开。"
+
 #: src/lib/routes.ts
 msgid "你指定的"
 msgstr "你指定的"
@@ -1508,8 +1517,8 @@ msgid "你的飞书账号（Owner OpenID）"
 msgstr "你的飞书账号（Owner OpenID）"
 
 #: src/components/models/ClassifierPanel.tsx
-msgid "你说的这句，加上最近 8 条对话的标题和最后一问一答（各取开头 160 字）"
-msgstr "你说的这句，加上最近 8 条对话的标题和最后一问一答（各取开头 160 字）"
+msgid "你说的这句，设备的名字和标签、项目的名字，加上最近 8 条对话的标题和最后一问一答（各取开头 160 字）"
+msgstr "你说的这句，设备的名字和标签、项目的名字，加上最近 8 条对话的标题和最后一问一答（各取开头 160 字）"
 
 #. placeholder {0}: CHOICES[r.picked] ?? r.picked
 #: src/components/models/ClassifierPanel.tsx
@@ -1590,6 +1599,10 @@ msgstr "例如：ci-main"
 msgid "例如：Mac mini 或 devbox-gpu"
 msgstr "例如：Mac mini 或 devbox-gpu"
 
+#: src/pages/NodeDetailPage.tsx
+msgid "例如：mbp、笔记本"
+msgstr "例如：mbp、笔记本"
+
 #: src/components/models/TierSheet.tsx
 msgid "例如：日常主力"
 msgstr "例如：日常主力"
@@ -1604,6 +1617,7 @@ msgstr "便宜快速"
 
 #: src/components/models/ClassifierPanel.tsx
 #: src/components/TriggerDrawer.tsx
+#: src/pages/NodeDetailPage.tsx
 msgid "保存"
 msgstr "保存"
 
@@ -1614,10 +1628,6 @@ msgstr "保存上限"
 #: src/components/models/TierSheet.tsx
 msgid "保存中…"
 msgstr "保存中…"
-
-#: src/pages/NodeDetailPage.tsx
-msgid "保存名称"
-msgstr "保存名称"
 
 #: src/pages/SettingsPage.tsx
 msgid "保存后仅授权当前已验证的本人私聊。更换机器人后需重新绑定。"
@@ -2003,8 +2013,8 @@ msgid "关闭提示"
 msgstr "关闭提示"
 
 #: src/components/models/ClassifierPanel.tsx
-msgid "关闭时：飞书私聊接着最近一条对话，网页首页每次新开；要停任务请点停止或发 /stop，要新开请发 /new。"
-msgstr "关闭时：飞书私聊接着最近一条对话，网页首页每次新开；要停任务请点停止或发 /stop，要新开请发 /new。"
+msgid "关闭时：飞书私聊接着最近一条对话，网页首页每次新开；说了派到哪台也不会照着派；要停任务请点停止或发 /stop，要新开请发 /new。"
+msgstr "关闭时：飞书私聊接着最近一条对话，网页首页每次新开；说了派到哪台也不会照着派；要停任务请点停止或发 /stop，要新开请发 /new。"
 
 #: src/components/ProjectDirectoryBrowser.tsx
 msgid "关闭目录浏览"
@@ -2269,6 +2279,10 @@ msgstr "删除设备"
 #: src/pages/NodesPage.tsx
 msgid "删除设备 {0}"
 msgstr "删除设备 {0}"
+
+#: src/pages/NodeDetailPage.tsx
+msgid "别名"
+msgstr "别名"
 
 #. placeholder {0}: r.alias
 #: src/pages/RepositoryTreeView.tsx
@@ -2725,6 +2739,7 @@ msgid "同时整理 Alex 本人对话"
 msgstr "同时整理 Alex 本人对话"
 
 #: src/components/TriggerDrawer.tsx
+#: src/pages/NodeDetailPage.tsx
 msgid "名称"
 msgstr "名称"
 
@@ -2735,6 +2750,10 @@ msgstr "名称与用途"
 #: src/pages/CapabilityList.tsx
 msgid "名称冲突"
 msgstr "名称冲突"
+
+#: src/pages/NodeDetailPage.tsx
+msgid "名称和别名"
+msgstr "名称和别名"
 
 #: src/components/models/modelUtils.ts
 msgid "后天"
@@ -2758,8 +2777,8 @@ msgid "后面还有更新的消息，返回最新对话"
 msgstr "后面还有更新的消息，返回最新对话"
 
 #: src/components/models/ClassifierPanel.tsx
-msgid "听出一句话是接着哪件事、要停哪件，还是一件新事。它只做选择，不派活。"
-msgstr "听出一句话是接着哪件事、要停哪件，还是一件新事。它只做选择，不派活。"
+msgid "听出一句话是接着哪件事、要停哪件，还是一件新事，以及要派到哪台设备、哪个项目。它只做选择，不派活。"
+msgstr "听出一句话是接着哪件事、要停哪件，还是一件新事，以及要派到哪台设备、哪个项目。它只做选择，不派活。"
 
 #: src/pages/ConnectorCard.tsx
 msgid "启动并检查工具"
@@ -5420,10 +5439,6 @@ msgstr "更新所选设备的仓库清单，不会创建项目或修改权限。
 msgid "更新扩展"
 msgstr "更新扩展"
 
-#: src/pages/NodeDetailPage.tsx
-msgid "更新设备在总台、拓扑图与模型矩阵中的显示名称。"
-msgstr "更新设备在总台、拓扑图与模型矩阵中的显示名称。"
-
 #: src/components/chat/chatUtils.ts
 msgid "更早"
 msgstr "更早"
@@ -5452,6 +5467,10 @@ msgstr "有 {0} 条记录缺少来源。"
 #: src/pages/ProgressPage.tsx
 msgid "有一项需要你决定"
 msgstr "有一项需要你决定"
+
+#: src/components/models/ClassifierPanel.tsx
+msgid "有两台以上设备，或者有项目时，你在对话里说的话也会发去，问派到哪里，不带别的对话。"
+msgstr "有两台以上设备，或者有项目时，你在对话里说的话也会发去，问派到哪里，不带别的对话。"
 
 #: src/pages/FeishuAccess.tsx
 msgid "有人私聊机器人，它没有回答"
@@ -8586,14 +8605,6 @@ msgstr "配置多层模型与执行器"
 #: src/pages/ChatPage.tsx
 msgid "配置已变更，发送后将开启新会话并继承工作状态"
 msgstr "配置已变更，发送后将开启新会话并继承工作状态"
-
-#: src/pages/NodeDetailPage.tsx
-msgid "重命名"
-msgstr "重命名"
-
-#: src/pages/NodeDetailPage.tsx
-msgid "重命名设备"
-msgstr "重命名设备"
 
 #: src/pages/KnowledgePatrol.tsx
 msgid "重建核对通过"

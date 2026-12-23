@@ -39,15 +39,16 @@ function candidateName(c: ClassifierCandidate): string {
 
 /** 说清楚原话会到哪里，选之前就要看到。 */
 function sentTo(c: ClassifierCandidate): string {
-  const what = t`你说的这句，加上最近 8 条对话的标题和最后一问一答（各取开头 160 字）`;
+  const what = t`你说的这句，设备的名字和标签、项目的名字，加上最近 8 条对话的标题和最后一问一答（各取开头 160 字）`;
   if (!c.endpoint) return t`${what}，会发给 ${harnessDisplayName(c.harness)} 的模型服务，占用你的订阅额度。每句约 2 到 5 秒。`;
+  const chats = t`有两台以上设备，或者有项目时，你在对话里说的话也会发去，问派到哪里，不带别的对话。`;
   switch (reach(c.endpoint)) {
     case "here":
       return t`只在 Alex 所在的这台机器上判断，原话不出去。`;
     case "home":
-      return t`${what}，会发到你内网里的另一台机器。`;
+      return t`${what}，会发到你内网里的另一台机器。${chats}`;
     case "outside":
-      return t`${what}，会发到外部服务 ${new URL(c.endpoint).hostname}。`;
+      return t`${what}，会发到外部服务 ${new URL(c.endpoint).hostname}。${chats}`;
     default:
       return "";
   }
@@ -81,7 +82,7 @@ export function ClassifierRow({ nodes }: { nodes: NodeInfo[] }) {
             <span className="text-[13.5px] font-semibold text-[var(--ink)]">{t`分类器`}</span>
             <Badge size="sm" tone={c?.on ? "success" : "neutral"} dot>{c?.on ? t`已开启` : t`未开启`}</Badge>
           </div>
-          <div className="mt-0.5 text-[12px] text-[var(--ink-3)]">{t`听出一句话是接着哪件事、要停哪件，还是一件新事。它只做选择，不派活。`}</div>
+          <div className="mt-0.5 text-[12px] text-[var(--ink-3)]">{t`听出一句话是接着哪件事、要停哪件，还是一件新事，以及要派到哪台设备、哪个项目。它只做选择，不派活。`}</div>
           <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11.5px]">
             {(c?.candidates ?? []).map((one, i) => (
               <span key={one.id} className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 ${i === 0 ? "border-[var(--border-strong)] bg-[var(--surface)]" : "border-[var(--border)] text-[var(--ink-3)]"}`}>
@@ -160,7 +161,7 @@ function ClassifierSheet({ config, nodes, onClose }: { config: ClassifierConfig;
               placement="end"
               size="sm"
               label={t`开启分类器`}
-              description={t`关闭时：飞书私聊接着最近一条对话，网页首页每次新开；要停任务请点停止或发 /stop，要新开请发 /new。`}
+              description={t`关闭时：飞书私聊接着最近一条对话，网页首页每次新开；说了派到哪台也不会照着派；要停任务请点停止或发 /stop，要新开请发 /new。`}
               checked={on}
               onChange={(e) => setOn(e.target.checked)}
             />
