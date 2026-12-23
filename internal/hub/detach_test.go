@@ -436,6 +436,9 @@ func TestASentenceThatMeetsTheTakeoverWaitsUntilItIsHandedBack(t *testing.T) {
 	if again := chat(t, h, words, map[string]string{"harness": "", "thread_id": string(res.ThreadID), "external_msg_id": "web_2"}); !again.Held {
 		t.Fatalf("the page asks again and hears something else: %+v", again)
 	}
+	if w := webCall(t, h, "POST", "/api/v1/chat/send", map[string]any{"prompt": "再加一章", "thread_id": res.ThreadID}, nil); w.Code == http.StatusOK || !strings.Contains(w.Body.String(), "交还给 Alex") {
+		t.Fatalf("said into the terminal: %d %s", w.Code, w.Body)
+	}
 	wantWaiting(t, h, res.ThreadID, "held", "交还给 Alex", words)
 	pressHandBack(t, h, cmd.SessionID)
 	if last := mac.dispatched(2); last.UserPrompt != words || last.SessionID != cmd.SessionID {
@@ -456,6 +459,84 @@ func TestTheFirstSentenceThatMeetsTheTakeoverStaysInItsConversation(t *testing.T
 	if next := mac.dispatched(1); next.ThreadID != res.ThreadID || next.SessionID != res.SessionID || next.UserPrompt != "整理目录" {
 		t.Fatalf("begun in %s, said in %s: %q", next.ThreadID, res.ThreadID, next.UserPrompt)
 	}
+}
+
+// What waits for the terminal goes out as it was asked for.
+func TestASentenceSetAsideKeepsItsPictureAndItsSettings(t *testing.T) {
+	for name, queued := range map[string]bool{"on its way": false, "in the queue": true} {
+		t.Run(name, func(t *testing.T) {
+			h := newTestHub(t)
+			h.assets = NewAssetStore(h.store, t.TempDir(), 0)
+			asset, err := h.store.CreateAsset(t.Context(), domain.Asset{ID: "ast_1", Name: "标题.png", ContentType: "image/png", SizeBytes: 3, SHA256: "x", StoragePath: "x"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]string{{"harness": "cc", "model": "haiku", "effort": "low"}}, "is_default": true}, nil); w.Code != http.StatusOK {
+				t.Fatalf("%d %s", w.Code, w.Body)
+			}
+			mac := newStopDevice(t, h, "mac")
+			res := chat(t, h, "整理目录", map[string]string{"harness": "cc"})
+			mac.done(mac.dispatched(1))
+			waitForCondition(t, 3*time.Second, func() bool { return h.AtRest(t.Context(), res.ThreadID) }, "the first turn to end")
+			turns, meets := 1, func() {}
+			if queued {
+				oneAtATime(t, h)
+				chat(t, h, "别的事", nil)
+				busy := mac.dispatched(2)
+				turns, meets = 2, func() { mac.done(busy) }
+			} else {
+				meets = atThatMoment(t, h, `delivery ON instructions WHEN NEW.delivery='queued'
+ BEGIN UPDATE sessions SET status='detached_external' WHERE id=NEW.session_id; END`)
+			}
+			tell(t, h, res.ThreadID, "标题照这张图来", map[string]any{"tier": "workhorse", "model": "opus", "effort": "high", "permission_mode": "plan", "asset_ids": []string{asset.ID}})
+			sid := openThread(t, h, res.ThreadID).Session.ID
+			if queued {
+				inTerminal(t, h, protocol.DispatchCommandParams{SessionID: sid}, mac)
+			}
+			meets()
+			wantWaiting(t, h, res.ThreadID, "held", "交还给 Alex", "标题照这张图来")
+			// Whoever does the work of the tier by then is to get it.
+			if kept, err := h.store.Followups(t.Context(), res.ThreadID); err != nil || unpack(kept[0]).Tier != "workhorse" {
+				t.Errorf("waits for no tier: %+v %v", kept, err)
+			}
+			pressHandBack(t, h, sid)
+			next := mac.dispatched(turns + 1)
+			if next.SessionID != sid || next.Model != "opus" || next.Effort != "high" || next.PermissionMode != domain.PermPlan {
+				t.Errorf("in %s, not %s, with %q %q %q", next.SessionID, sid, next.Model, next.Effort, next.PermissionMode)
+			}
+			if len(next.Attachments) != 1 || next.Attachments[0].ID != asset.ID {
+				t.Errorf("went out with %+v", next.Attachments)
+			}
+		})
+	}
+}
+
+// Whatever is just being taken in for the conversation comes first.
+func TestHandingBackWaitsItsTurn(t *testing.T) {
+	h := newTestHub(t)
+	mac := newStopDevice(t, h, "mac")
+	res := chat(t, h, "整理目录", map[string]string{"harness": "cc"})
+	cmd := mac.dispatched(1)
+	mac.done(cmd)
+	waitForCondition(t, 3*time.Second, func() bool { return h.AtRest(t.Context(), res.ThreadID) }, "the first turn to end")
+	inTerminal(t, h, cmd, mac)
+	_, release := hold(t.Context(), h, res.ThreadID)
+	back := make(chan int)
+	go func() {
+		back <- webCall(t, h, "POST", "/api/v1/sessions/"+string(cmd.SessionID)+"/handback", map[string]string{}, nil).Code
+	}()
+	select {
+	case <-back:
+		t.Error("handed back in the middle of something else")
+	case <-time.After(200 * time.Millisecond):
+		mustBeInTerminal(t, h, res.ThreadID, "the button was pressed")
+		defer func() {
+			if code := <-back; code != http.StatusOK {
+				t.Errorf("not handed back: %d", code)
+			}
+		}()
+	}
+	release()
 }
 
 // The same without a fixed moment. A sentence is refused, or it was on its way
@@ -654,6 +735,76 @@ func TestASentenceFromFeishuThatMeetsTheTakeoverIsAnsweredThere(t *testing.T) {
 			waitForCondition(t, 5*time.Second, func() bool {
 				return mock.mark("om_b") == "DONE" && strings.Contains(mock.under("om_b"), "标题改成了值班手册")
 			}, "the answer")
+		})
+	}
+}
+
+// It shows on one card from the queue to the terminal and back. A second one, or
+// one left open, would take the answer to what is said next.
+func TestASentenceFromFeishuSetAsideKeepsItsCard(t *testing.T) {
+	inTheQueue := func(d *refusedDesk) protocol.DispatchCommandParams {
+		first := d.mac.dispatched(1)
+		d.mac.answers(first, "手册分三章")
+		d.reads("om_a", "DONE", "手册分三章")
+		oneAtATime(d.T, d.h)
+		chat(d.T, d.h, "别的事占着", map[string]string{"harness": "cc"})
+		busy := d.mac.dispatched(2)
+		d.says("om_b", "把标题改短")
+		waitForCondition(d.T, 5*time.Second, func() bool { return keepsCard(d.T, d.h, "om_b") }, "the card of om_b")
+		inTerminal(d.T, d.h, first, d.mac)
+		d.mac.answers(busy, "占完了")
+		waitForCondition(d.T, 5*time.Second, func() bool { return d.h.slots.Status(d.mac.id).Active == 0 }, "room on the device")
+		return first
+	}
+	for name, goes := range map[string]func(d *refusedDesk) (turns int){
+		"handed back": func(d *refusedDesk) int {
+			pressHandBack(d.T, d.h, inTheQueue(d).SessionID)
+			d.mac.answers(d.mac.dispatched(3), "标题改短了")
+			d.reads("om_b", "DONE", "标题改短了")
+			return 3
+		},
+		"after it had waited behind another": func(d *refusedDesk) int {
+			oneAtATime(d.T, d.h)
+			first := d.mac.dispatched(1)
+			d.says("om_b", "把标题改短")
+			chat(d.T, d.h, "别的事占着", map[string]string{"harness": "cc"})
+			d.mac.answers(first, "手册分三章")
+			busy := d.mac.dispatched(2)
+			if busy.UserPrompt != "别的事占着" {
+				d.Fatalf("wrong fixture: %q", busy.UserPrompt)
+			}
+			waitForCondition(d.T, 5*time.Second, func() bool { return d.h.feishuLive.holds(d.row("om_b")) }, "the card of om_b")
+			inTerminal(d.T, d.h, first, d.mac)
+			d.mac.answers(busy, "占完了")
+			pressHandBack(d.T, d.h, first.SessionID)
+			d.mac.answers(d.mac.dispatched(3), "标题改短了")
+			d.reads("om_b", "DONE", "标题改短了")
+			return 3
+		},
+		"deleted before it is handed back": func(d *refusedDesk) int {
+			first := inTheQueue(d)
+			d.deleted("om_b")
+			pressHandBack(d.T, d.h, first.SessionID)
+			return 2
+		},
+		"begun anew on the page": func(d *refusedDesk) int {
+			first := inTheQueue(d)
+			if w := webCall(d.T, d.h, "POST", "/api/v1/chat/send", map[string]any{"prompt": "重新来过", "thread_id": d.thread, "force_new_session": true}, nil); w.Code != http.StatusOK {
+				d.Fatalf("%d %s", w.Code, w.Body)
+			}
+			d.mac.answers(d.mac.dispatched(3), "重新开始了")
+			next := d.mac.dispatched(4)
+			if next.SessionID == first.SessionID {
+				d.Fatal("wrong fixture: the same session")
+			}
+			d.mac.answers(next, "标题改短了")
+			d.reads("om_b", "DONE", "标题改短了")
+			return 4
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := newRefusedDesk(t, true, false)
+			d.goesOnAfter(goes(d))
 		})
 	}
 }
