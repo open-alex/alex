@@ -140,7 +140,7 @@ func TestDeliveryVerdictFollowsTaskUpdates(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for name, body := range map[string]string{"progress": p.summaryText(false), "handover": report, "audit": audit} {
+		for name, body := range map[string]string{"progress": p.summaryText(nil), "handover": report, "audit": audit} {
 			if strings.Contains(body, "检查通过，改动还没有提交") != verified || (!verified && !strings.Contains(body, "1 个子任务未完成")) {
 				t.Errorf("%s verified=%v: %s", name, verified, body)
 			}

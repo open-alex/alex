@@ -695,7 +695,7 @@ func TestProgressAnswerWhenNothingRuns(t *testing.T) {
 			finishReply(t, h, nextDispatch(t, cmds))
 			ask(t, h, "", "现在在做什么")
 			res := ask(t, h, "", "现在在做什么")
-			if res.SessionID != "" || !strings.Contains(res.StatusText, "现在没有在") || !strings.Contains(res.StatusText, "整理值班手册 · 已回复") || strings.Contains(res.StatusText, "槽位") || strings.Contains(res.StatusText, "问进度") || !strings.Contains(res.StatusText, "也没有在等你的") {
+			if res.SessionID != "" || !strings.Contains(res.StatusText, "现在没有在") || !strings.Contains(res.StatusText, "[整理值班手册](") || !strings.Contains(res.StatusText, ") · 已回复") || strings.Contains(res.StatusText, "槽位") || strings.Contains(res.StatusText, "问进度") || !strings.Contains(res.StatusText, "也没有在等你的") {
 				t.Fatalf("%+v", res)
 			}
 			if len(messagesIn(t, h, res.ThreadID)) != 4 {

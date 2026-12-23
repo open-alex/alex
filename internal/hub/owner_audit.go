@@ -60,9 +60,6 @@ func (h *Hub) auditAnswer(ctx context.Context, mid domain.MissionID) (string, er
 					title = row.Title
 				}
 				next = plainLabel(row.Detail, 160)
-				if row.Approval != "" {
-					next = say.T("操作需要你批准或拒绝。")
-				}
 				if row.Phase == "confirm" {
 					verdict = say.T("等你确认是否做完")
 				}

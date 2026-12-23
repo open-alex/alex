@@ -301,3 +301,34 @@ func TestJustDoneIsTheLastDay(t *testing.T) {
 		t.Fatalf("a day later: %+v", p.Done)
 	}
 }
+
+// The summary Feishu gets has to say what there is to decide and lead there.
+func TestSummarySaysWhatThereIsToDecide(t *testing.T) {
+	r := started(t)
+	res := r.say("", "把发布分支推上去")
+	r.ask(res, "apr_first", "git push origin release-4")
+	r.wait(50 * time.Second)
+	node := nameOfDevice(t.Context(), r.h, res.NodeID)
+	at := r.h.cfg.PrivateWeb
+	r.h.cfg.PrivateWeb = nil // no address was ever set
+	plain := r.h.progressSummary(t.Context(), false)
+	for _, part := range []string{"把发布分支推上去", "批准或拒绝：git push origin release-4 · " + node, "批准按钮在", "发你的那张卡上"} {
+		if !strings.Contains(plain, part) {
+			t.Errorf("lacks %q: %s", part, plain)
+		}
+	}
+	if strings.Contains(plain, "](") {
+		t.Errorf("a link that leads nowhere: %s", plain)
+	}
+	r.h.cfg.PrivateWeb = at
+	if text := r.h.progressSummary(t.Context(), false); !strings.Contains(text, "[把发布分支推上去](https://alex.example.org/c/"+string(res.ThreadID)+")") {
+		t.Errorf("no way to it: %s", text)
+	}
+	if text := r.h.progressSummary(t.Context(), true); !strings.Contains(text, "[把发布分支推上去](/c/"+string(res.ThreadID)+")") || !strings.Contains(text, "git push origin release-4") {
+		t.Errorf("on the page: %s", text)
+	}
+	var page Progress
+	if err := json.Unmarshal(r.web("GET", "/api/v1/progress", nil).Body.Bytes(), &page); err != nil || len(page.Owner) != 1 || page.Owner[0].Detail != "批准或拒绝：git push origin release-4 · "+node {
+		t.Errorf("%+v %v", page.Owner, err)
+	}
+}

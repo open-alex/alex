@@ -8,6 +8,8 @@ import (
 	"github.com/open-alex/alex/internal/store"
 )
 
+func onPage(path string) string { return path }
+
 func TestProgressSummaryAccountsForEveryLane(t *testing.T) {
 	rows := []ProgressItem{
 		{Title: "首项", Detail: "逐步核对"},
@@ -15,7 +17,7 @@ func TestProgressSummaryAccountsForEveryLane(t *testing.T) {
 		{Title: "第三项"},
 	}
 	p := Progress{Doing: rows, Owner: rows, Waiting: rows, Done: rows}
-	web, dm := p.summaryText(true), p.summaryText(false)
+	web, dm := p.summaryText(onPage), p.summaryText(nil)
 	for _, lane := range []string{"doing", "owner", "waiting", "done"} {
 		if strings.Count(web, "(/progress?show="+lane+")") != 1 {
 			t.Errorf("missing full list for %s: %s", lane, web)
@@ -27,7 +29,7 @@ func TestProgressSummaryAccountsForEveryLane(t *testing.T) {
 			t.Errorf("wrong summary budget: %s", result)
 		}
 	}
-	if strings.Contains(dm, "](/") || strings.Contains((Progress{Doing: rows}).summaryText(true), "另有") {
+	if strings.Contains(dm, "](/") || strings.Contains((Progress{Doing: rows}).summaryText(onPage), "另有") {
 		t.Fatal("invalid destination or false overflow notice")
 	}
 }
@@ -37,7 +39,7 @@ func TestProgressSummaryKeepsDuplicateChatsDistinct(t *testing.T) {
 		{Title: "[旧入口](/unrelated)", Thread: "thr_a"},
 		{Title: "[旧入口](/unrelated)", Thread: "thr_b"},
 	}}
-	web, dm := p.summaryText(true), p.summaryText(false)
+	web, dm := p.summaryText(onPage), p.summaryText(nil)
 	for _, label := range []string{"第 1 项", "第 2 项"} {
 		if !strings.Contains(web, label) || !strings.Contains(dm, label) {
 			t.Fatal("duplicate label not distinguished", web, dm)
@@ -101,7 +103,7 @@ func TestProgressAfterGoalRevision(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if text := p.summaryText(true); strings.Contains(text, want) || !strings.Contains(text, "待开始") {
+			if text := p.summaryText(onPage); strings.Contains(text, want) || !strings.Contains(text, "待开始") {
 				t.Errorf("progress misreported current work: %s", text)
 			}
 			for name, text := range map[string]string{"audit": audit, "handover": report} {

@@ -129,7 +129,7 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 		if title == "" {
 			title = say.T("处理审批")
 		}
-		p.Owner = append(p.Owner, ProgressItem{Mission: t.MissionID, Thread: t.ID, Approval: a.ID, Title: title, Phase: "approval", Detail: say.T("操作需要你的批准或拒绝"), Since: a.CreatedAt})
+		p.Owner = append(p.Owner, ProgressItem{Mission: t.MissionID, Thread: t.ID, Approval: a.ID, Title: title, Phase: "approval", Detail: whatToApprove(ctx, h, a), Since: a.CreatedAt})
 	}
 	for _, m := range missions {
 		if m.Status == domain.MissionArchived || needs[m.ID] {
@@ -431,9 +431,8 @@ func (h *Hub) progressHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	p.Summary = p.summaryText(false) // Preview of the owner DM, without browser-relative links.
+	p.Summary = summaryFor(r.Context(), h, p, false) // preview of the owner DM
 	p.CanAnswer = h.ownerWorkspace(r)
-	showNotices(r.Context(), h, p.Owner)
 	writeJSON(w, 200, p)
 }
 
@@ -442,12 +441,36 @@ func (h *Hub) progressSummary(ctx context.Context, web bool) string {
 	if err != nil {
 		return say.T("暂时无法读取任务进度，请稍后再试。")
 	}
-	return p.summaryText(web)
+	return summaryFor(ctx, h, p, web)
 }
 
-// Keep the summary short without silently dropping a decision. The web
-// response links to the same lane the mobile page selects with ?show=.
-func (p Progress) summaryText(web bool) string {
+// summaryFor writes the summary for a page of ours or for Feishu, where links
+// need the whole address and requests already have a card with buttons.
+func summaryFor(ctx context.Context, h *Hub, p Progress, web bool) string {
+	if web {
+		return p.summaryText(func(path string) string { return path })
+	}
+	showNotices(ctx, h, p.Owner)
+	base := webBase(h)
+	if base == "" {
+		return p.summaryText(nil)
+	}
+	return p.summaryText(func(path string) string { return base + path })
+}
+
+// whatToApprove names the step and where it would run. What Alex asks itself
+// runs nowhere.
+func whatToApprove(ctx context.Context, h *Hub, a domain.Approval) string {
+	if a.NodeID == "" {
+		return say.T("批准或拒绝：%s", approvalStep(a))
+	}
+	return say.T("批准或拒绝：%s · %s", approvalStep(a), nameOfDevice(ctx, h, a.NodeID))
+}
+
+// Keep the summary short without silently dropping a decision. Every row leads
+// to its work, and a lane to the page that lists all of it. link is nil where no
+// address is known.
+func (p Progress) summaryText(link func(path string) string) string {
 	lanes := []struct {
 		key, label string
 		items      []ProgressItem
@@ -476,8 +499,8 @@ func (p Progress) summaryText(web bool) string {
 	for lane, v := range lanes {
 		fmt.Fprintf(&text, "**%s · %d**", v.label, len(v.items))
 		if more := len(v.items) - shown[lane]; more > 0 {
-			if web {
-				text.WriteString(say.T(" · [另有 %d 项，查看全部](/progress?show=%s)", more, v.key))
+			if link != nil {
+				text.WriteString(say.T(" · [另有 %d 项，查看全部](%s)", more, link("/progress?show="+v.key)))
 			} else {
 				text.WriteString(say.T(" · 另有 %d 项，可在进度页查看全部", more))
 			}
@@ -499,16 +522,24 @@ func (p Progress) summaryText(web bool) string {
 				if !it.Since.IsZero() {
 					title += " · " + it.Since.Local().Format("01-02 15:04")
 				}
-				if web {
-					switch {
-					case it.Mission != "":
-						title = fmt.Sprintf("[%s](/missions/%s)", title, it.Mission)
-					case it.Thread != "":
-						title = fmt.Sprintf("[%s](/c/%s)", title, it.Thread)
-					}
+			}
+			if link != nil {
+				switch {
+				case it.Mission != "" && it.Approval == "":
+					title = fmt.Sprintf("[%s](%s)", title, link("/missions/"+string(it.Mission)))
+				case it.Thread != "":
+					title = fmt.Sprintf("[%s](%s)", title, link("/c/"+string(it.Thread)))
 				}
 			}
-			fmt.Fprintf(&text, "- %s · %s\n", title, plainLabel(it.Detail, 52))
+			width := 52
+			if v.key == "owner" { // enough to decide by
+				width = 120
+			}
+			fmt.Fprintf(&text, "- %s · %s", title, plainLabel(it.Detail, width))
+			if n := it.Notice; n != nil && n.At != nil && it.Approval != "" {
+				text.WriteString(say.T("。批准按钮在 %s 发你的那张卡上", n.At.Local().Format("15:04")))
+			}
+			text.WriteByte('\n')
 		}
 		text.WriteByte('\n')
 	}
@@ -524,8 +555,8 @@ func (p Progress) summaryText(web bool) string {
 			continue
 		}
 		label := fmt.Sprintf("%s · %d", v.label, len(v.items))
-		if web {
-			label = fmt.Sprintf("[%s](/progress?show=%s)", label, v.items[0].Phase)
+		if link != nil {
+			label = fmt.Sprintf("[%s](%s)", label, link("/progress?show="+v.items[0].Phase))
 		}
 		preview = plainLabel(v.items[0].Title, 36)
 		other = append(other, label)
