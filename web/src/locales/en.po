@@ -2559,7 +2559,7 @@ msgstr "Against"
 
 #: src/components/TriggerDrawer.tsx
 msgid "发到飞书私聊"
-msgstr "Send to your Feishu chat"
+msgstr "My Feishu chat"
 
 #: src/pages/InstructionCard.tsx
 msgid "发布后从下一轮生效。指令变化时将使用新的执行器上下文，保留对话记录。"
@@ -2669,7 +2669,7 @@ msgstr "Loaded on demand, and only for supported private-context requests. Perso
 
 #: src/components/TriggerDrawer.tsx
 msgid "只在网页看"
-msgstr "Show on this page only"
+msgstr "Web page only"
 
 #: src/pages/ProjectRepositories.tsx
 msgid "只扫描了部分目录"
@@ -4906,7 +4906,7 @@ msgstr "Connect a Feishu / Lark bot"
 
 #: src/components/TriggerDrawer.tsx
 msgid "接着上次的对话"
-msgstr "Continue the previous chat"
+msgstr "Same chat each time"
 
 #: src/components/models/ClassifierPanel.tsx
 msgid "接着说"
@@ -6526,7 +6526,7 @@ msgstr "Daily budget"
 
 #: src/components/TriggerDrawer.tsx
 msgid "每次新开一条"
-msgstr "Start a new one each time"
+msgstr "New chat each time"
 
 #: src/components/TriggerDrawer.tsx
 msgid "每次运行"
@@ -8965,13 +8965,17 @@ msgstr "Needs me"
 msgid "需要我时发私聊"
 msgstr "Message me when I’m needed"
 
-#: src/components/TriggerDrawer.tsx
 #: src/pages/AutomationsPage.tsx
 #: src/pages/ProjectsPage.tsx
 #: src/shell/CommandPalette.tsx
 #: src/shell/Shell.tsx
 msgid "项目"
 msgstr "Projects"
+
+#: src/components/TriggerDrawer.tsx
+msgctxt "表单"
+msgid "项目"
+msgstr "Project"
 
 #: src/pages/ProjectsPage.tsx
 msgid "项目事项"

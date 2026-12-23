@@ -212,11 +212,11 @@ export function TriggerDrawer({ trigger, then, problem, tiers, onClose, onSaved 
           </Field>
 
           <div className="grid grid-cols-2 gap-3">
-            <Field label={t`项目`}>
+            <Field label={t({ message: "项目", context: "表单" })}>
               <Select
                 size="sm"
                 value={project}
-                aria-label={t`项目`}
+                aria-label={t({ message: "项目", context: "表单" })}
                 options={[
                   { value: "", label: t`不指定` },
                   ...(projectsQ.data ?? []).map((p) => ({ value: p.id, label: p.name })),

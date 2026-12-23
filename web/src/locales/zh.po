@@ -8965,11 +8965,15 @@ msgstr "需要我"
 msgid "需要我时发私聊"
 msgstr "需要我时发私聊"
 
-#: src/components/TriggerDrawer.tsx
 #: src/pages/AutomationsPage.tsx
 #: src/pages/ProjectsPage.tsx
 #: src/shell/CommandPalette.tsx
 #: src/shell/Shell.tsx
+msgid "项目"
+msgstr "项目"
+
+#: src/components/TriggerDrawer.tsx
+msgctxt "表单"
 msgid "项目"
 msgstr "项目"
 
