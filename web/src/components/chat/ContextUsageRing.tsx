@@ -21,7 +21,10 @@ export function ContextUsageRing({ usage, onNavigateTelemetry, onOpenChange }: P
     onOpenChange?.(next);
   };
 
-  const ratio = Math.min(1, Math.max(0, usage?.context_ratio ?? 0));
+  // Not every executor says how full its context is.
+  if (!usage?.context_window) return null;
+
+  const ratio = Math.min(1, Math.max(0, usage.context_ratio));
   const pct = Math.round(ratio * 100);
   const isDanger = pct >= 90;
   const isWarn = pct >= 70 && pct < 90;
@@ -42,13 +45,8 @@ export function ContextUsageRing({ usage, onNavigateTelemetry, onOpenChange }: P
       ? "text-[var(--attention-fg)]"
       : "text-[var(--ink-3)]";
 
-  const cachePct = Math.round((usage?.cache_hit_rate ?? 0) * 100);
-  const costUsd = usage?.cost_usd ?? 0;
-  const costText = costUsd > 0 ? t`估 $${costUsd.toFixed(2)}` : t`订阅（无额外计费）`;
-  const latestIn = usage?.latest_input_tokens ?? 0;
-  const windowMax = usage?.context_window ?? 200_000;
-  const totalTok = usage?.total_tokens ?? 0;
-  const compactThresholdPct = 80;
+  const cachePct = Math.round(usage.cache_hit_rate * 100);
+  const filled = t`已用 ${formatTokens(usage.latest_input_tokens)}，上限 ${formatTokens(usage.context_window)}（${pct}%）`;
 
   return (
     <div className="relative shrink-0" data-context-ring>
@@ -58,8 +56,8 @@ export function ContextUsageRing({ usage, onNavigateTelemetry, onOpenChange }: P
         onClick={() => setPopOpen(!open)}
         aria-haspopup="dialog"
         aria-expanded={open}
-        aria-label={t`上下文窗口占用 ${pct}%`}
-        title={t`上下文窗口占用 ${pct}%（点击查看详情）`}
+        aria-label={t`上下文：${filled}`}
+        title={t`上下文：${filled}`}
         className={`inline-flex h-7 items-center gap-1 rounded-[7px] px-1.5 text-[11px] tabular-nums transition-colors hover:bg-[var(--fill)] ${textClass}`}
       >
         <svg
@@ -104,8 +102,8 @@ export function ContextUsageRing({ usage, onNavigateTelemetry, onOpenChange }: P
       >
         <div className="flex flex-col gap-2.5 p-3 text-[12px]" data-context-popover>
           <div className="border-b border-[var(--hairline)] pb-2">
-            <div className="text-[12.5px] font-semibold text-[var(--ink)]">{t`上下文窗口占用`}</div>
-            <div className="mt-0.5 font-mono text-[11px] tabular-nums text-[var(--ink-3)]">{t`当前上下文：${formatTokens(latestIn)} / ${formatTokens(windowMax)} (${pct}%)`}</div>
+            <div className="text-[12.5px] font-semibold text-[var(--ink)]">{t`上下文`}</div>
+            <div className="mt-0.5 font-mono text-[11px] tabular-nums text-[var(--ink-3)]">{filled}</div>
           </div>
 
           <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--fill-strong)]">
@@ -126,31 +124,19 @@ export function ContextUsageRing({ usage, onNavigateTelemetry, onOpenChange }: P
             <div className="flex items-center justify-between gap-2">
               <span className="text-[var(--ink-3)]">{t`累计 Token`}</span>
               <span className="font-mono tabular-nums text-[var(--ink)]">
-                {formatTokens(totalTok)}
+                {formatTokens(usage.total_tokens)}
               </span>
             </div>
             <div className="flex items-center justify-between gap-2">
               <span className="text-[var(--ink-3)]">{t`缓存命中率`}</span>
               <span className="font-mono tabular-nums text-[var(--ink)]">{cachePct}%</span>
             </div>
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[var(--ink-3)]">{t`估算消耗`}</span>
-              <span className="font-mono tabular-nums text-[var(--ink)]">{costText}</span>
-            </div>
-          </div>
-
-          <div
-            className={`rounded-md px-2.5 py-1.5 text-[11px] leading-snug ${
-              pct >= compactThresholdPct
-                ? "bg-[var(--attention-soft)] text-[var(--attention-fg)]"
-                : "bg-[var(--sunken)] text-[var(--ink-3)]"
-            }`}
-          >
-            {pct >= 90
-              ? t`已高于自动压缩阈值（80%），建议尽快精简上下文或开启新会话。`
-              : pct >= compactThresholdPct
-                ? t`即将触发自动压缩阈值（80%），长工具输出可能会被折叠。`
-                : t`距离自动压缩阈值（${compactThresholdPct}%）仍有充足余量。`}
+            {usage.cost_usd > 0 && (
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[var(--ink-3)]">{t`估算消耗`}</span>
+                <span className="font-mono tabular-nums text-[var(--ink)]">{t`估 $${usage.cost_usd.toFixed(2)}`}</span>
+              </div>
+            )}
           </div>
 
           {onNavigateTelemetry && (

@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { PLAN, PORT, weekly } from "./cases.mjs";
+import { counting } from "./samples.mjs";
 
 const here = import.meta.dirname;
 // 名字里故意带 ci：长任务那句话里有临时目录的路径，撞上这两个字母会被 Alex 当成要等 CI，不能靠运气。
@@ -140,12 +141,25 @@ test("执行器半路坏掉，哪一项都不能说成通过或拿到", () => {
     expect(cli, "resume", "没拿到", /429/, /不记得：.*AGENTS\.md/);
     expect(cli, "tools", "没拿到", /SIGKILL/);
     expect(cli, "approval", "没拿到", /429/);
-    expect(cli, "usage", "拿到", /:10,/);
+    expect(cli, "usage", "拿到", /:10,/, /比过 \d+ 次，都是整段对话的累计/);
   }
   expect("codex", "missing", "拿到", /no rollout found/);
   expect("claude", "missing", "没拿到", /Not logged in/);
   assert.equal(run.code, 1);
   clean(dir);
+});
+
+test("用量不再是整段对话的累计时写明口径变了", () => {
+  const claude = (session_id, own, all) => ({ type: "result", session_id, usage: { input_tokens: own }, modelUsage: { a: { cacheReadInputTokens: all } } });
+  const codex = (last, total) => ({ params: { threadId: "t", tokenUsage: { last: { inputTokens: last }, total: total && { inputTokens: total } } } });
+  for (const [lines, said] of [
+    [[claude("a", 10, 10), claude("b", 30, 30), claude("a", 10, 25)], /^比过 1 次，都是/],
+    [[claude("a", 10, 10), claude("a", 12, 12)], /^口径变了：上一次累计 10，这一次自己 12，累计却是 12/],
+    [[codex(10, 10), codex(10, 10), codex(5, 15)], /^比过 1 次，都是/],
+    [[codex(10, 10), codex(12, 12)], /^口径变了/],
+    [[codex(10)], /^口径变了：没有/],
+    [[claude("a", 10, 10), claude("b", 30, 30)], /^每段对话只有一条/],
+  ]) assert.match(counting(lines), said);
 });
 
 test("周报真的写出来才算写了，推说写不了不算", async () => {

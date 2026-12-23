@@ -188,13 +188,15 @@ func (f *FakeAdapter) runTurn(ctx context.Context, st *fakeSessionState, req pro
 		cachedTok = inTok * 85 / 100
 	}
 	f.emit(protocol.AdapterEvent{
-		SessionID:    req.SessionID,
-		Kind:         "usage",
-		InputTokens:  inTok,
-		CachedTokens: cachedTok,
-		OutputTokens: int64(domain.EstimateTokens(outText)),
-		CostUSD:      0.001,
-		PrefixReused: prefixReused,
+		SessionID:     req.SessionID,
+		Kind:          "usage",
+		InputTokens:   inTok,
+		CachedTokens:  cachedTok,
+		OutputTokens:  int64(domain.EstimateTokens(outText)),
+		CostUSD:       0.001,
+		ContextTokens: inTok,
+		ContextWindow: 200_000,
+		PrefixReused:  prefixReused,
 	})
 	f.emit(protocol.AdapterEvent{
 		SessionID: req.SessionID,

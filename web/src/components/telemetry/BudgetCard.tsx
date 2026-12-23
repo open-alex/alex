@@ -51,7 +51,7 @@ export function BudgetCard() {
     <Card>
       <CardHeader
         title={t`每日预算`}
-        description={t`花到每日上限时停下自动任务。拿不到用量只提醒，不停`}
+        description={t`花到每日上限时停下自动任务。Codex 和 Antigravity 不报价格，用多少都不计入花费，上限管不到它们。拿不到用量只提醒，不停`}
         action={
           <div className="flex items-center gap-2">
             {b && (

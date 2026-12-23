@@ -186,7 +186,7 @@ export interface HubStatus {
   nodes_online: number;
   nodes_total: number;
   pending_approvals: number;
-  telemetry: TelemetrySummary;
+  telemetry: { event_count: number; prefix_reuse_rate: number };
   runtime_config?: RuntimeConfig;
   public_hub_url?: string;
   listen_addr?: string;
@@ -312,6 +312,7 @@ export interface UsageBreakdownRow {
   output_tokens: number;
   total_tokens: number;
   cost_usd: number;
+  restarts?: number;
 }
 
 export interface SessionUsageSummary {

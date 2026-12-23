@@ -20,6 +20,7 @@ Anonymized NDJSON fixtures replayed deterministically through the real
 | 权限询问能否和隔离参数同用，能挂多久 | `approval` | 没拿到 | 没拿到 |
 | 插话被拒返回什么 | `steer` | 没拿到 | 不适用，一轮一个进程 |
 | 会话打不开时报什么错 | `missing` | 没拿到 | 没拿到 |
-| 用量报文长什么样 | `usage` | 没拿到 | 没拿到 |
+| 用量报文长什么样 | `usage` | `last` 是一次请求，`total` 是会话累计。重新打开会话时先按上一轮的编号重报一次，不能再算（0.179.0，2026-12-23） | `usage` 是这一轮，`total_cost_usd` 和 `modelUsage` 是会话累计。停掉的一轮照样有 `result`；被强杀的没有，见 `usage_killed`，它的花费也不在后面的累计里（2.1.354，2026-12-23） |
 
 样本放进 `<命令行>/<样本名>.ndjson`，并把这里改成结论、命令行版本和取样日期。
+用量样本只留用量、模型和轮次的开头结尾，正文不收。

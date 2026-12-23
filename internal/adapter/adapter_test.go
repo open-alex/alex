@@ -180,7 +180,7 @@ echo '{"type":"result","is_error":false,"result":"HI_STREAM","total_cost_usd":0.
 
 func TestCodexTokenUsageLastAndDeltaDedup(t *testing.T) {
 	// Case 1: prefers "last" and deduplicates identical "total" snapshots.
-	cs := &codexSession{}
+	cs := &codexTotals{}
 	step1 := map[string]any{
 		"last":  map[string]any{"inputTokens": float64(12000), "cachedInputTokens": float64(8000), "cacheWriteInputTokens": float64(0), "outputTokens": float64(300)},
 		"total": map[string]any{"inputTokens": float64(12000), "cachedInputTokens": float64(8000), "cacheWriteInputTokens": float64(0), "outputTokens": float64(300)},
@@ -214,7 +214,7 @@ func TestCodexTokenUsageLastAndDeltaDedup(t *testing.T) {
 	}
 
 	// Case 2: fallback when "last" is absent emits incremental delta, handling reset cleanly.
-	cs2 := &codexSession{}
+	cs2 := &codexTotals{}
 	in, cached, _, out, emit = computeCodexUsageDelta(cs2, map[string]any{
 		"total": map[string]any{"inputTokens": float64(1000), "cachedInputTokens": float64(400), "outputTokens": float64(100)},
 	})

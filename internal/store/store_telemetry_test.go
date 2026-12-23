@@ -2,7 +2,9 @@ package store
 
 import (
 	"context"
+	"fmt"
 	"math"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -215,18 +217,15 @@ func TestGetThreadUsageSummaryLegacyCodexCalibration(t *testing.T) {
 		}
 	}
 
-	got, err := s.GetThreadUsageSummary(ctx, "thr_leg", "ses_leg", "gpt-5.4")
+	got, err := s.GetThreadUsageSummary(ctx, "thr_leg", "ses_leg")
 	if err != nil {
 		t.Fatalf("GetThreadUsageSummary legacy: %v", err)
 	}
-	if got.LatestInputTokens != 31580 {
-		t.Fatalf("expected calibrated LatestInputTokens=31580, got %d", got.LatestInputTokens)
+	if got.LatestInputTokens != 0 || got.ContextWindow != 0 {
+		t.Fatalf("nobody recorded how full the context was: %+v", got)
 	}
 	if got.TotalTokens != 523860 {
 		t.Fatalf("expected calibrated TotalTokens=523860, got %d", got.TotalTokens)
-	}
-	if math.Abs(got.ContextRatio-(31580.0/256000.0)) > 1e-6 {
-		t.Fatalf("expected calibrated ContextRatio≈0.12336, got %f", got.ContextRatio)
 	}
 	if got.InputTokens != 521048 || got.CachedInputTokens != 420000 || got.OutputTokens != 2812 {
 		t.Fatalf("unexpected calibrated breakdown: %+v", got)
@@ -236,18 +235,24 @@ func TestGetThreadUsageSummaryLegacyCodexCalibration(t *testing.T) {
 	normal := []domain.UsageEvent{
 		{SessionID: "ses_norm", ThreadID: "thr_norm", NodeID: "nod_1", Harness: domain.HarnessCodex, Model: "gpt-5.4", InputTokens: 12000, CachedInputTokens: 6000, OutputTokens: 200, CreatedAt: base},
 		{SessionID: "ses_norm", ThreadID: "thr_norm", NodeID: "nod_1", Harness: domain.HarnessCodex, Model: "gpt-5.4", InputTokens: 18000, CachedInputTokens: 12000, OutputTokens: 300, CreatedAt: base.Add(time.Minute)},
+		// Requests this large are single ones too, if they say what the window is.
+		{SessionID: "ses_big", ThreadID: "thr_big", Harness: domain.HarnessCodex, InputTokens: 270000, OutputTokens: 200, ContextTokens: 270000, ContextWindow: 380000, CreatedAt: base},
+		{SessionID: "ses_big", ThreadID: "thr_big", Harness: domain.HarnessCodex, InputTokens: 280000, OutputTokens: 300, ContextTokens: 280000, ContextWindow: 380000, CreatedAt: base.Add(time.Minute)},
 	}
 	for _, ev := range normal {
 		if err := s.RecordUsage(ctx, ev); err != nil {
 			t.Fatalf("RecordUsage normal: %v", err)
 		}
 	}
-	gotNorm, err := s.GetThreadUsageSummary(ctx, "thr_norm", "ses_norm", "gpt-5.4")
+	gotNorm, err := s.GetThreadUsageSummary(ctx, "thr_norm", "ses_norm")
 	if err != nil {
 		t.Fatalf("GetThreadUsageSummary normal: %v", err)
 	}
-	if gotNorm.InputTokens != 30000 || gotNorm.OutputTokens != 500 || gotNorm.LatestInputTokens != 18000 {
+	if gotNorm.InputTokens != 30000 || gotNorm.OutputTokens != 500 {
 		t.Fatalf("normal per-call Codex rows should not be calibrated: %+v", gotNorm)
+	}
+	if big, err := s.GetThreadUsageSummary(ctx, "thr_big", "ses_big"); err != nil || big.InputTokens != 550000 || big.LatestInputTokens != 280000 {
+		t.Fatalf("large requests were taken for running totals: %+v %v", big, err)
 	}
 }
 
@@ -276,12 +281,265 @@ func TestCacheCountersAcrossAdaptersAndRange(t *testing.T) {
 	if err != nil || global.InputTokens != 1105 {
 		t.Fatalf("global: %+v %v", global, err)
 	}
-	cc, err := s.GetThreadUsageSummary(ctx, "", "old", "claude")
-	if err != nil || cc.InputTokens != 205 || cc.LatestInputTokens != 100 || cc.CacheHitRate != 90.0/205 {
+	cc, err := s.GetThreadUsageSummary(ctx, "", "old")
+	if err != nil || cc.InputTokens != 205 || cc.CacheHitRate != 90.0/205 {
 		t.Fatalf("session: %+v %v", cc, err)
 	}
 	var raw int64
 	if err := s.Reader().QueryRowContext(ctx, "SELECT SUM(input_tokens) FROM usage_events WHERE harness='cc'").Scan(&raw); err != nil || raw != 10 {
 		t.Fatal("raw rows changed")
 	}
+}
+
+// What each executor puts into its numbers, checked 2026-12-23:
+//   - Claude: total_cost_usd is what the conversation has cost since it began, usage
+//     is this turn only. Since 2.1.277 a resumed one goes on from where it was.
+//     A stopped turn closes with a report like any other. A killed one has none, and
+//     no later total contains its cost. A total may hold a request that the saved
+//     conversation lacks: 2.1.346 stopped in the middle of an answer, or any version
+//     killed before it saved. The next one then goes on from the total before that.
+//     https://code.claude.com/docs/en/agent-sdk/cost-tracking
+//   - Antigravity: every counter in a result is the conversation's, and input leaves
+//     cache reads out. https://antigravity.google/docs/cli/headless/
+//   - Codex: "last" is one request. Pi: one message.
+//
+// The first three cases are real conversations, recorded with Claude 2.1.354 and
+// agy 1.5.30.
+func TestEachTurnCountsOnce(t *testing.T) {
+	type row struct {
+		session              string
+		harness              domain.HarnessKind
+		in, read, write, out int64
+		cost                 float64
+	}
+	cc, agy, codex := domain.HarnessCC, domain.HarnessAgy, domain.HarnessCodex
+	for name, tc := range map[string]struct {
+		rows                    []row
+		turns, in, read, out    int64
+		cost                    float64
+		restarts                int64
+		lastIn, lastRead, lastO int64
+		lastCost                float64
+	}{
+		"Claude 停掉第二轮再接着聊": {
+			rows: []row{
+				{"a", cc, 2, 14552, 12108, 12, 0.0636984},
+				{"a", cc, 4, 26660, 99, 234, 0.0742214}, // stopped
+				{"a", cc, 4, 26759, 380, 157, 0.0846292},
+				{"a", cc, 2, 27139, 1081, 4, 0.09555},
+				{"a", cc, 8, 85526, 547, 114, 0.1177022}, // three requests
+			},
+			turns: 5, in: 194871, read: 180636, out: 521, cost: 0.1177022, // as its modelUsage says
+			lastIn: 86081, lastRead: 85526, lastO: 114, lastCost: 0.0221522,
+		},
+		"Claude 第二轮被强杀再接着聊": {
+			rows: []row{
+				{"a", cc, 2, 14552, 12116, 4, 0.0635784},
+				{"a", cc, 4, 26668, 92, 0, 0}, // its one request, there was no closing report
+				{"a", cc, 4, 26760, 344, 341, 0.0774864},
+				{"a", cc, 2, 27104, 1271, 7, 0.0894102},
+			},
+			turns: 4, in: 108919, read: 95084, out: 352, cost: 0.0894102,
+			lastIn: 28377, lastRead: 27104, lastO: 7, lastCost: 0.0119238,
+		},
+		"Claude 停在回答中途，下一轮的累计变小": {
+			rows:  []row{{"a", cc, 10, 0, 0, 1, 0.225}, {"a", cc, 10, 0, 0, 1, 0.2506}, {"a", cc, 10, 0, 0, 1, 0.25}, {"a", cc, 10, 0, 0, 1, 0.26}},
+			turns: 4, in: 40, out: 4, cost: 0.2856, restarts: 1,
+			lastIn: 10, lastO: 1, lastCost: 0.01,
+		},
+		"Antigravity 接着聊": {
+			rows:  []row{{"a", agy, 31932, 0, 0, 64, 0}, {"a", agy, 36657, 28313, 0, 112, 0}},
+			turns: 2, in: 64970, read: 28313, out: 112,
+			lastIn: 33038, lastRead: 28313, lastO: 48,
+		},
+		"换执行器，两家都在": {
+			rows:  []row{{"a", cc, 1000, 0, 0, 10, 0.5}, {"b", agy, 20, 0, 0, 1, 0}},
+			turns: 2, in: 1020, out: 11, cost: 0.5,
+			lastIn: 20, lastO: 1,
+		},
+		"换执行器再换回来是一条新会话": {
+			rows:  []row{{"a", cc, 10, 0, 0, 1, 0.3}, {"b", codex, 10, 0, 0, 1, 0}, {"c", cc, 10, 0, 0, 1, 0.4}},
+			turns: 3, in: 30, out: 3, cost: 0.7,
+			lastIn: 10, lastO: 1, lastCost: 0.4,
+		},
+		"压缩后累计从头算": {
+			rows:  []row{{"a", agy, 900, 90, 0, 40, 0}, {"a", agy, 50, 5, 0, 4, 0}, {"a", agy, 70, 25, 0, 6, 0}},
+			turns: 3, in: 1085, read: 115, out: 46, restarts: 1,
+			lastIn: 40, lastRead: 20, lastO: 2,
+		},
+		"一轮里报两次": {
+			rows:  []row{{"a", cc, 10, 0, 0, 1, 0.1}, {"a", cc, 10, 0, 0, 1, 0.2}, {"a", cc, 5, 0, 0, 1, 0.21}},
+			turns: 3, in: 25, out: 3, cost: 0.21,
+			lastIn: 5, lastO: 1, lastCost: 0.01,
+		},
+		"Codex 每次请求各报各的": {
+			rows:  []row{{"a", codex, 100, 60, 0, 5, 0}, {"a", codex, 160, 100, 0, 7, 0}},
+			turns: 2, in: 260, read: 160, out: 12,
+			lastIn: 160, lastRead: 100, lastO: 7,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, dir := openTestStore(t)
+			ctx, now := t.Context(), time.Now().UTC()
+			for i, r := range tc.rows {
+				if err := s.RecordUsage(ctx, domain.UsageEvent{
+					ID: fmt.Sprint("u", i), SessionID: domain.SessionID(r.session), ThreadID: "thr", Harness: r.harness,
+					InputTokens: r.in, CachedInputTokens: r.read, CacheWriteTokens: r.write, OutputTokens: r.out, CostUSD: r.cost,
+					CreatedAt: now.Add(time.Duration(i-10) * time.Minute),
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			from := "new"
+			same := func(where string, in, read, out int64, cost float64) {
+				t.Helper()
+				where = from + " database, " + where
+				if in != tc.in || read != tc.read || out != tc.out || math.Abs(cost-tc.cost) > 1e-9 {
+					t.Errorf("%s: input %d, cached %d, output %d, $%.7f; want %d, %d, %d, $%.7f", where, in, read, out, cost, tc.in, tc.read, tc.out, tc.cost)
+				}
+			}
+			check := func(s *Store) {
+				t.Helper()
+				sum, err := s.GetThreadUsageSummary(ctx, "thr", domain.SessionID(tc.rows[len(tc.rows)-1].session))
+				if err != nil || sum.Turns != tc.turns {
+					t.Errorf("%d turns under the conversation, want %d: %v", sum.Turns, tc.turns, err)
+				}
+				same("under the conversation", sum.InputTokens, sum.CachedInputTokens, sum.OutputTokens, sum.CostUSD)
+				rep, err := s.GetTelemetryUsage(ctx, "7d", now)
+				if err != nil {
+					t.Fatal(err)
+				}
+				same("usage page", rep.Totals.InputTokens, rep.Totals.CachedInputTokens, rep.Totals.OutputTokens, rep.Totals.TotalCostUSD)
+				if n := rep.ByHarness[0].Restarts; n != tc.restarts {
+					t.Errorf("%d totals fell back, want %d", n, tc.restarts)
+				}
+				all, err := s.GetTelemetrySummary(ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				same("status", all.InputTokens, all.CachedInputTokens, all.OutputTokens, all.TotalCostUSD)
+				by, err := s.GetHarnessUsageSummary(ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var in, read, out int64
+				var cost float64
+				for _, u := range by {
+					in, read, out, cost = in+u.InputTokens, read+u.CachedTokens, out+u.OutputTokens, cost+u.CostUSD
+				}
+				same("models page", in, read, out, cost)
+				last, err := s.TurnUsage(ctx, fmt.Sprint("u", len(tc.rows)-1))
+				if err != nil || last.InputTokens != tc.lastIn || last.CachedInputTokens != tc.lastRead || last.OutputTokens != tc.lastO || math.Abs(last.CostUSD-tc.lastCost) > 1e-9 {
+					t.Errorf("last turn %+v, want input %d, cached %d, output %d, $%.7f: %v", last, tc.lastIn, tc.lastRead, tc.lastO, tc.lastCost, err)
+				}
+			}
+			check(s)
+			// One that recorded these reports before it knew to compare them.
+			if _, err := s.writer.ExecContext(ctx, `DROP TRIGGER usage_events_baseline;
+ALTER TABLE usage_events DROP COLUMN restarted;
+ALTER TABLE usage_events DROP COLUMN was_input;
+ALTER TABLE usage_events DROP COLUMN was_cached;
+ALTER TABLE usage_events DROP COLUMN was_output;
+ALTER TABLE usage_events DROP COLUMN was_cost`); err != nil {
+				t.Fatal(err)
+			}
+			_ = s.Close()
+			old, err := Open(ctx, filepath.Join(dir, "alex.db"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = old.Close() }()
+			from = "old"
+			check(old)
+		})
+	}
+}
+
+// A clock that was set back changes nothing: reports follow each other as they came.
+func TestReportsFollowEachOtherAsTheyCame(t *testing.T) {
+	s, _ := openTestStore(t)
+	now := time.Now().UTC()
+	for i, minutes := range []int{0, -60, -30} {
+		if err := s.RecordUsage(t.Context(), domain.UsageEvent{
+			ID: fmt.Sprint("u", i), SessionID: "a", ThreadID: "thr", Harness: domain.HarnessCC, Model: "m",
+			InputTokens: int64(100 * (i + 1)), CostUSD: 0.1 * float64(i+1), ContextTokens: int64(100 * (i + 1)), ContextWindow: 1000,
+			CreatedAt: now.Add(time.Duration(minutes) * time.Minute),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sum, err := s.GetThreadUsageSummary(t.Context(), "thr", "a")
+	if err != nil || math.Abs(sum.CostUSD-0.3) > 1e-9 || sum.LatestInputTokens != 300 {
+		t.Errorf("%+v %v, want $0.30 and a context of 300", sum, err)
+	}
+	rep, err := s.GetTelemetryUsage(t.Context(), "24h", now)
+	if err != nil || math.Abs(rep.Totals.TotalCostUSD-0.3) > 1e-9 || rep.ByHarness[0].Restarts != 0 || rep.Totals.First.Input != 100 {
+		t.Errorf("%+v %+v %v", rep.Totals, rep.ByHarness, err)
+	}
+}
+
+// A period that begins in the middle of a conversation holds what was used in it,
+// not all the conversation had used before.
+func TestPeriodStartsInTheMiddleOfAConversation(t *testing.T) {
+	s, _ := openTestStore(t)
+	now := time.Now().UTC()
+	for i, e := range []domain.UsageEvent{
+		{Harness: domain.HarnessCC, SessionID: "a", InputTokens: 10, CostUSD: 5, CreatedAt: now.Add(-8 * 24 * time.Hour)},
+		{Harness: domain.HarnessCC, SessionID: "a", InputTokens: 10, CostUSD: 5.2, CreatedAt: now.Add(-time.Hour)},
+		{Harness: domain.HarnessAgy, SessionID: "b", InputTokens: 9000, CreatedAt: now.Add(-8 * 24 * time.Hour)},
+		{Harness: domain.HarnessAgy, SessionID: "b", InputTokens: 9100, CachedInputTokens: 8000, CreatedAt: now.Add(-time.Hour)},
+	} {
+		e.ID = fmt.Sprint("u", i)
+		if err := s.RecordUsage(t.Context(), e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rep, err := s.GetTelemetryUsage(t.Context(), "7d", now)
+	if err != nil || math.Abs(rep.Totals.TotalCostUSD-0.2) > 1e-9 || rep.Totals.InputTokens != 10+8100 || rep.Totals.CachedInputTokens != 8000 {
+		t.Fatalf("%+v %v", rep.Totals, err)
+	}
+}
+
+// How full the context is comes from the executor, or is not known. A turn's
+// tokens say nothing about it: twelve requests of 60K are 720K, not a full window.
+func TestContextIsWhatTheExecutorReported(t *testing.T) {
+	s, _ := openTestStore(t)
+	at := time.Now().UTC().Add(-time.Hour)
+	tell := func(e domain.UsageEvent) SessionUsageSummary {
+		t.Helper()
+		at = at.Add(time.Minute)
+		e.ThreadID, e.CreatedAt = "thr", at
+		if err := s.RecordUsage(t.Context(), e); err != nil {
+			t.Fatal(err)
+		}
+		sum, err := s.GetThreadUsageSummary(t.Context(), "thr", e.SessionID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sum
+	}
+	want := func(got SessionUsageSummary, used, window int64) {
+		t.Helper()
+		ratio := 0.0
+		if window > 0 {
+			ratio = float64(used) / float64(window)
+		}
+		if got.LatestInputTokens != used || got.ContextWindow != window || got.ContextRatio != ratio {
+			t.Fatalf("%d of %d (%.2f), want %d of %d", got.LatestInputTokens, got.ContextWindow, got.ContextRatio, used, window)
+		}
+	}
+	claude := domain.UsageEvent{SessionID: "a", Harness: domain.HarnessCC, Model: "claude-opus-5", InputTokens: 720_000}
+	want(tell(claude), 0, 0)
+	claude.ContextTokens, claude.ContextWindow = 61_000, 1_000_000
+	want(tell(claude), 61_000, 1_000_000)
+	// A killed turn has no closing report, and only that one names the window.
+	claude.ContextTokens, claude.ContextWindow = 64_000, 0
+	want(tell(claude), 64_000, 1_000_000)
+	claude.Model = "claude-haiku-5"
+	want(tell(claude), 0, 0)
+	want(tell(domain.UsageEvent{SessionID: "b", Harness: domain.HarnessAgy, InputTokens: 9000}), 0, 0)
+	codex := domain.UsageEvent{SessionID: "c", Harness: domain.HarnessCodex, InputTokens: 9000, ContextTokens: 9000, ContextWindow: 272_000}
+	want(tell(codex), 9000, 272_000)
+	codex.ContextTokens, codex.ContextWindow = 0, 0 // a helper's
+	want(tell(codex), 9000, 272_000)
 }

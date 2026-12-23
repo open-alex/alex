@@ -33,18 +33,6 @@ export function UsageKpis({ totals, rangeLabel }: Props) {
 
       <Card>
         <CardContent className="p-4">
-          <div className="text-[11.5px] font-medium text-[var(--ink-3)]">{t`预估费用`}</div>
-          <div className="mt-1.5 font-mono text-[22px] font-semibold leading-tight tabular-nums text-[var(--ink)]">
-            {totals.total_cost_usd > 0 ? `$${totals.total_cost_usd.toFixed(4)}` : "—"}
-          </div>
-          <div className="mt-1 truncate text-[11px] text-[var(--ink-3)]">
-            {totals.total_cost_usd > 0 ? t`${rangeLabel}累计已上报账单` : t`当前区间未上报费用`}
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardContent className="p-4">
           <div className="text-[11.5px] font-medium text-[var(--ink-3)]">{t`输入缓存命中率`}</div>
           <div className="mt-1.5 font-mono text-[22px] font-semibold leading-tight tabular-nums text-[var(--ink)]">
             {totals.input_tokens ? (totals.cache_hit_rate * 100).toFixed(1) + "%" : "—"}
@@ -61,6 +49,18 @@ export function UsageKpis({ totals, rangeLabel }: Props) {
             {totals.runs}
           </div>
           <div className="mt-1 truncate text-[11px] tabular-nums text-[var(--ink-3)]">{t`会话成功 ${totals.succeeded_runs} · 失败 ${totals.failed_runs}`}
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardContent className="p-4">
+          <div className="text-[11.5px] font-medium text-[var(--ink-3)]">{t`预估费用`}</div>
+          <div className="mt-1.5 font-mono text-[22px] font-semibold leading-tight tabular-nums text-[var(--ink)]">
+            {totals.total_cost_usd > 0 ? `$${totals.total_cost_usd.toFixed(4)}` : "—"}
+          </div>
+          <div className="mt-1 truncate text-[11px] text-[var(--ink-3)]">
+            {totals.total_cost_usd > 0 ? t`${rangeLabel}累计已上报账单` : t`当前区间未上报费用`}
           </div>
         </CardContent>
       </Card>

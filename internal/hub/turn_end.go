@@ -130,11 +130,8 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 			outcome, missionErrMsg, cardState = "interrupted", "", FeishuTurnStateCanceled
 		}
 	}
-	sawUsage, turnCost := h.consumeTurnUsage(string(sess.ID))
-	if ev.EventType == protocol.EventSessionCompleted {
-		h.RecordTurnUsageAccounting(ctx, sawUsage, turnCost)
-	} else if sawUsage && turnCost > 0 {
-		h.RecordTurnUsageAccounting(ctx, true, turnCost)
+	if err := h.noteTurnEnded(ctx, sess.ID, ev.EventType == protocol.EventSessionCompleted); err != nil {
+		return err
 	}
 	if th.MissionID != "" {
 		if err := h.finishMission(ctx, th.MissionID, sess.ID, meta.ID, outcome, missionErrMsg); err != nil {

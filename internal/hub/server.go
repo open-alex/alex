@@ -129,10 +129,7 @@ func New(st *store.Store, vault *store.Vault, cfg Config) *Hub {
 		recoveries:          map[string]store.Delivery{},
 		missionDispatching:  make(map[domain.MissionID]string),
 		previews:            newPreviewStore(),
-		budget: &budgetManager{
-			turnSawUsage: make(map[string]bool),
-			turnCostUSD:  make(map[string]float64),
-		},
+		budget:              &budgetManager{reported: map[domain.SessionID]bool{}},
 	}
 	h.gateway.recordTool = h.recordGatewayTool
 	h.feishuLive = newFeishuLiveManager(h)
@@ -1415,7 +1412,7 @@ func (h *Hub) Handler() http.Handler {
 			}
 		}
 		pendingAprs, _ := h.store.ListApprovals(r.Context(), "pending")
-		tel, _ := h.store.GetTelemetrySummary(r.Context())
+		reuse, _ := h.store.GetPrefixReuse(r.Context())
 		detectedURLs, isLoopback := DetectListenURLs(h.listenAddrs())
 		hn, _ := os.Hostname()
 		writeJSON(w, http.StatusOK, map[string]any{
@@ -1425,7 +1422,7 @@ func (h *Hub) Handler() http.Handler {
 			"nodes_online":       online,
 			"nodes_total":        len(nodes),
 			"pending_approvals":  len(pendingAprs),
-			"telemetry":          tel,
+			"telemetry":          reuse,
 			"runtime_config":     h.GetRuntimeConfig(r.Context()),
 			"public_hub_url":     h.getPublicHubURL(),
 			"listen_addr":        h.cfg.ListenAddr,
