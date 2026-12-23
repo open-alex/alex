@@ -2227,14 +2227,14 @@ func (h *Hub) securityMiddleware(next http.Handler) http.Handler {
 }
 
 func (h *Hub) isAllowedOrigin(orig, reqHost string) bool {
-	if strings.HasPrefix(orig, "http://127.0.0.1") || strings.HasPrefix(orig, "http://localhost") || strings.HasPrefix(orig, "https://localhost") {
-		return true
-	}
 	u, err := url.Parse(orig)
-	if err != nil || u.Host == "" {
+	if err != nil || u.Host == "" || u.User != nil || (u.Scheme != "http" && u.Scheme != "https") {
 		return false
 	}
 	origHost := u.Hostname()
+	if isLoopbackBindHost(origHost) {
+		return true
+	}
 	if pub := h.getPublicHubURL(); pub != "" {
 		if pu, pErr := url.Parse(pub); pErr == nil && pu.Host != "" {
 			if strings.EqualFold(u.Scheme, pu.Scheme) && strings.EqualFold(origHost, pu.Hostname()) {

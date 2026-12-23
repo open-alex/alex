@@ -85,6 +85,29 @@ func TestSecurityMiddlewareRejectsMCPAndBadHostOrigin(t *testing.T) {
 		t.Fatalf("want 403 on evil Origin, got %d", rec3.Code)
 	}
 
+	// A site whose name only starts like this machine is still another site.
+	for origin, want := range map[string]int{
+		"http://127.0.0.1.evil.example":      http.StatusForbidden,
+		"http://localhost.evil.example":      http.StatusForbidden,
+		"https://localhost.evil.example":     http.StatusForbidden,
+		"http://localhost@evil.example":      http.StatusForbidden,
+		"http://127.0.0.10evil.example:8080": http.StatusForbidden,
+		"null":                               http.StatusForbidden,
+		"file://localhost":                   http.StatusForbidden,
+		"http://127.0.0.1":                   http.StatusOK,
+		"http://127.0.0.1:5178":              http.StatusOK,
+		"http://localhost:5178":              http.StatusOK,
+		"https://localhost":                  http.StatusOK,
+	} {
+		req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8080/healthz", nil)
+		req.Header.Set("Origin", origin)
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != want {
+			t.Errorf("origin %s: want %d, got %d", origin, want, rec.Code)
+		}
+	}
+
 	// Valid loopback healthz MUST return 200.
 	req4 := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8080/healthz", nil)
 	rec4 := httptest.NewRecorder()
