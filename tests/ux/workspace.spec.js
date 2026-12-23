@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test, expect, capture } from "./fixture.js";
+import { decider, useDecider } from "./decider.js";
 
 const button = (p, name) => p.getByRole("button", { name, exact: true });
 const tab = (p, name) => p.getByRole("tab", { name });
@@ -39,6 +40,8 @@ async function searchFor(page, words) {
 }
 
 test("总台查询进度只留一条问答，不开任务也不调用模型，直派任务后可在总台处理审批", async ({ page, request }) => {
+  const service = await decider({ "当前任务进度": ["overall"] });
+  await useDecider(request, service);
   await page.goto("/");
   await input(page).fill("当前任务进度");
   await button(page, "发送").click();

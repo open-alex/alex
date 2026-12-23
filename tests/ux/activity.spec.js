@@ -1,4 +1,5 @@
 import { test, expect, capture } from "./fixture.js";
+import { asks } from "./tools.js";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 const headers = { "X-Alex-Web": "1" };
@@ -104,7 +105,7 @@ test("等待结束后恢复原话，事项最新和历史结果按 Markdown 显�
 }) => {
   test.setTimeout(44000);
   await page.goto("/c");
-  const prompt = "等 1 秒后再核对结果";
+  const prompt = asks("等 1 秒后再核对结果", "wait", { until: "time", seconds: 1, then: "核对结果" });
   await page.locator("textarea:visible").fill(prompt);
   await button(page, "发送消息").click();
   await page.waitForURL(/\/c\/thr_/);
@@ -187,7 +188,7 @@ test("旧等待不会被五十条新对话挤走，搜索能找回收起的记�
   hubHome,
 }) => {
   await page.goto("/c");
-  await page.locator("textarea:visible").fill("等 3 小时后再核对手机布局");
+  await page.locator("textarea:visible").fill(asks("等 3 小时后再核对手机布局", "wait", { until: "time", seconds: 10800, then: "核对手机布局" }));
   await button(page, "发送消息").click();
   await expect(page.getByText(/已登记等待/)).toBeVisible();
   const id = page.url().split("/").at(-1);
