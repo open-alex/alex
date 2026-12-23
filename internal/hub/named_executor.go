@@ -46,7 +46,7 @@ func whoToName(ctx context.Context, h *Hub, req SendRequest, tid domain.ThreadID
 			}
 		}
 	}
-	if len(others) == 0 {
+	if len(others) == 0 || now == "" && len(others) == 1 {
 		return nil
 	}
 	return []decide.Question{decide.Who(feishuFriendlyHarnessName(string(now)), others, before, bothEnds(req.Prompt, 200))}
