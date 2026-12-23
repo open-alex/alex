@@ -428,32 +428,6 @@ func afterStop(ctx context.Context, h *Hub, tid domain.ThreadID) error {
 	return refusal("上一轮还没停下，停好后再发。" + note + wayOut(ctx, h, tid))
 }
 
-// takesGoal refuses a new goal for a conversation whose running turn cannot
-// hear it. A mission's own turn is fine, its queue keeps the goal.
-func takesGoal(ctx context.Context, h *Hub, tid domain.ThreadID, node string) error {
-	if tid == "" {
-		return nil
-	}
-	if last, err := h.store.GetLatestSessionByThread(ctx, tid); err == nil && leavesBehind(ctx, h, last, node) {
-		// Only a conversation that is free can take on a goal.
-		return h.store.UpdateThreadState(ctx, last.ID, domain.SlotReleased, "")
-	}
-	if err := afterStop(ctx, h, tid); err != nil {
-		return err
-	}
-	sess, err := h.store.GetLatestSessionByThread(ctx, tid)
-	if err != nil || sess.Status != domain.SessionRunning || hearsMidTurn(sess.Harness) {
-		return nil
-	}
-	h.mu.Lock()
-	_, queues := h.missionInFlight[sess.ID]
-	h.mu.Unlock()
-	if queues {
-		return nil
-	}
-	return errCannotHear
-}
-
 func steerThread(h *Hub, w http.ResponseWriter, r *http.Request, tid domain.ThreadID) {
 	var body struct {
 		Prompt string `json:"prompt"`

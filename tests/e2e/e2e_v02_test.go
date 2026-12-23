@@ -313,7 +313,7 @@ func TestScenariosV02(t *testing.T) {
 		sb.WaitThreadStatus(first.ThreadID, "completed")
 		// Without a classifier nobody guesses from the words, however alike they are.
 		for prompt, want := range map[string]string{
-			"Fix auth middleware timeout bug":                          "new_session",
+			"Fix auth middleware timeout bug":                            "new_session",
 			"also add a retry in " + string(first.ThreadID) + ", thanks": "append_warm",
 		} {
 			res, err := sb.Hub.IntakeSend(sb.Ctx, hub.SendRequest{Tier: "workhorse", Prompt: prompt})
