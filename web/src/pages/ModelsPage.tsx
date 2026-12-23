@@ -190,7 +190,7 @@ export function ModelsPage() {
               <Card>
                 <CardHeader
                   title={t`设备 × 执行器可用矩阵`}
-                  description={t`熔断按「设备 × 执行器」粒度独立生效，点击任意单元格查看该执行器详情与模型目录。`}
+                  description={t`哪台设备上的哪个执行器出了问题，就只停用那一个，别的照常用。点任意一格看详情和它有哪些模型。`}
                 />
                 <CardContent>
                   {nodes.length === 0 ? (

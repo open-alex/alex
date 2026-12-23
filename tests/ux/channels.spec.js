@@ -88,7 +88,7 @@ test("HTTP 沙箱启动和停止，编辑后保留群范围，解绑可以取消
   await page.goto("/channels");
   await button("启动监听").click();
   await expect(button("停止监听")).toBeVisible();
-  await expect.soft(page.getByText("WebSocket 运行中")).toHaveCount(0, { timeout: 800 });
+  await expect.soft(page.getByText("接入方式：http", { exact: true })).toBeVisible({ timeout: 800 });
   await button("停止监听").click();
   await expect(button("启动监听")).toBeVisible();
   const count = page.getByLabel("上下文拉取窗口");
