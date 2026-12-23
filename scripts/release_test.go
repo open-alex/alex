@@ -570,13 +570,21 @@ func (s *station) expect(text string, parts ...string) {
 
 func TestReleaseChecksWithoutTouchingTheStation(t *testing.T) {
 	s := newStation(t)
-	before, onDisk := s.live(), s.databaseBytes()
-	out, err := s.release("", 30, "--evidence", s.evidence(built.newer, built.next))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if s.databaseBytes() != onDisk {
-		t.Error("the check wrote to the database of the running Hub")
+	before, evidence := s.live(), s.evidence(built.newer, built.next)
+	var out string
+	// The Hub writes now and then by itself. A check that writes does so every time.
+	for try := 1; ; try++ {
+		onDisk := s.databaseBytes()
+		var err error
+		if out, err = s.release("", 30, "--evidence", evidence); err != nil {
+			t.Fatal(err)
+		}
+		if s.databaseBytes() == onDisk {
+			break
+		}
+		if try == 3 {
+			t.Fatal("the check wrote to the database of the running Hub")
+		}
 	}
 	s.expect(out, built.old[:8], built.next[:8], "第 6 版 → 第 7 版", "release_trial", "正式站没有动")
 	_, record := s.record()
@@ -593,7 +601,7 @@ func TestReleaseChecksWithoutTouchingTheStation(t *testing.T) {
 	if out, err := exec.Command("go", "build", "-o", unrelated, "-ldflags", "-X github.com/open-alex/alex/internal/version.Commit="+built.foreign, "../cmd/alex").CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	out, err = s.release("", 30, "--evidence", s.evidence(unrelated, built.foreign), "apply")
+	out, err := s.release("", 30, "--evidence", s.evidence(unrelated, built.foreign), "apply")
 	if err == nil {
 		t.Error("candidate without the running commit accepted")
 	}
