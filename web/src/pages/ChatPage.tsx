@@ -84,6 +84,7 @@ import { BypassRiskBanner, PermissionModePicker } from "@/components/chat/Permis
 import { ThreadListRail } from "@/components/chat/ThreadListRail";
 import { ApprovalContent, ApprovalFlags, approvalDeadline, rawRequest } from "@/components/approvals/ApprovalContent";
 import { WorkdirPicker } from "@/components/chat/WorkdirPicker";
+import { CopyNotice } from "@/components/chat/CopyNotice";
 import { WorktreeDrawer, type PaneTab } from "@/components/chat/WorktreeDrawer";
 import { computeTierAvailability, formatTokens } from "@/components/models/modelUtils";
 import {
@@ -223,17 +224,18 @@ export function ChatPage() {
   });
 
   const sess = detailQ.data?.session ?? null;
-  const worktree = detailQ.data?.worktree ?? null;
   const persistedToolRuns = detailQ.data?.tool_runs ?? [];
   const sessionUsage = detailQ.data?.session_usage ?? null;
 
   const diffSummaryQ = useQuery({
     queryKey: ["worktree-diff", sess?.ID],
     queryFn: () => api.worktreeDiff(sess!.ID),
-    enabled: !!sess && (!!worktree?.branch || (!!sess.CWD && sess.CWD !== ".")),
+    enabled: !!sess && !!sess.CWD && sess.CWD !== ".",
     retry: false,
   });
-  const showsChanges = !!worktree?.branch || (diffSummaryQ.data?.files.length ?? 0) > 0;
+  const inCopy = diffSummaryQ.data ? !!diffSummaryQ.data.isolated : !!sess?.WorktreePath;
+  // What cancels itself out is nothing to see, but the last turn can still be undone there.
+  const showsChanges = inCopy || !!diffSummaryQ.data?.can_undo || (diffSummaryQ.data?.files.length ?? 0) > 0;
   // What a turn changed is settled when it ends.
   const turnKey = `${sess?.ID}/${sess?.Status}`;
   const seenTurn = useRef(turnKey);
@@ -495,6 +497,7 @@ export function ChatPage() {
       setTierDirty(false);
       setCwdDirty(false);
       setPermDirty(false);
+      setWriteIntent(false); // it goes for this one thing
       if (cwd.trim()) {
         const saved = cwd.trim();
         setRecentDirs((prev) => (prev.includes(saved) ? prev : [saved, ...prev].slice(0, 8)));
@@ -654,6 +657,7 @@ export function ChatPage() {
 
   const handleOpenDiff = useCallback((path?: string) => {
     setPaneFilePath(path);
+    setPaneConfirm(null);
     setDiffTabDismissed(false);
     setDiffTabOpen(true);
     setMainTab("diff");
@@ -869,12 +873,12 @@ export function ChatPage() {
               onClick={() => setMobileRailOpen(true)}
               icon={<Menu className="size-4" strokeWidth={1.75} />}
             />
-            {sess && (worktree?.branch || sessNodeName) && (
+            {sess && sessNodeName && (
               <>
                 <span className="hidden shrink-0 items-center gap-1.5 rounded-md border border-[var(--hairline)] bg-[var(--fill)] px-1.5 py-[2px] font-mono text-[11px] text-[var(--ink-2)] sm:inline-flex">
                   <ExecutorLogo executor={sess.Harness} size="xs" variant="glyph" />
                   <span className="max-w-[190px] truncate">
-                    {[sessNodeName, worktree?.branch].filter(Boolean).join(" · ")}
+                    {sessNodeName}
                   </span>
                 </span>
                 <span className="hidden shrink-0 text-[12px] text-[var(--ink-3)] sm:inline">/</span>
@@ -930,7 +934,7 @@ export function ChatPage() {
                 size="sm"
                 onClick={() => {
                   setPaneFilePath(undefined);
-                  setPaneTab(worktree ? "sources" : "sources");
+                  setPaneTab("sources");
                   setPaneConfirm(null);
                   setPaneOpen((v) => !v);
                 }}
@@ -980,7 +984,10 @@ export function ChatPage() {
                   role="tab"
                   aria-selected={mainTab === "diff"}
                   data-tab-diff
-                  onClick={() => setMainTab("diff")}
+                  onClick={() => {
+                    setPaneConfirm(null);
+                    setMainTab("diff");
+                  }}
                   className="inline-flex items-center gap-1.5 whitespace-nowrap"
                 >
                   <FileDiff className="size-3.5 shrink-0" strokeWidth={1.75} />
@@ -1034,11 +1041,13 @@ export function ChatPage() {
             session={sess}
             nodeName={sessNodeName}
             threadId={activeId}
-            worktree={worktree}
+            startedIn={detailQ.data?.started_in}
+            busy={canStop}
             toolRuns={allTraceRuns}
             messages={msgs}
             initialTab="diff"
             initialFilePath={paneFilePath}
+            initialConfirm={paneConfirm}
           />
         ) : (
         <>
@@ -1222,6 +1231,18 @@ export function ChatPage() {
                 onDismiss={() => setBypassDismissed(true)}
               />
             )}
+            {sess && (
+              <CopyNotice
+                key={sess.ID}
+                session={sess}
+                diff={diffSummaryQ.data}
+                busy={canStop}
+                onLook={(confirm) => {
+                  handleOpenDiff();
+                  setPaneConfirm(confirm);
+                }}
+              />
+            )}
 
             <div
               className="alex-composer-card flex flex-col gap-2 rounded-[14px] bg-[var(--card)] px-3 pb-2 pt-2.5"
@@ -1399,18 +1420,13 @@ export function ChatPage() {
                   onWriteIntentChange={setWriteIntent}
                   recentDirs={recentDirs}
                   nodeName={sessNodeName || override.node}
-                  worktreeBranch={worktree?.branch}
+                  inCopy={inCopy && !cwdDirty}
+                  startedIn={detailQ.data?.started_in}
                   disabled={noOnlineNodes}
                   popoverSide="top"
                   compact
                   onOpenChange={trackPopOpen}
                 />
-                {worktree?.branch && (
-                  <span className="inline-flex items-center gap-1 whitespace-nowrap font-mono">
-                    <span className="truncate">{worktree.branch}</span>
-                    {worktree.base_ref && <span className="opacity-70">from {worktree.base_ref}</span>}
-                  </span>
-                )}
               </div>
 
               <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
@@ -1462,7 +1478,8 @@ export function ChatPage() {
         session={sess}
         nodeName={sessNodeName}
         threadId={activeId}
-        worktree={worktree}
+        startedIn={detailQ.data?.started_in}
+        busy={canStop}
         toolRuns={allTraceRuns}
         messages={msgs}
         initialTab={paneTab}

@@ -1,6 +1,6 @@
 import { test as base, expect, capture } from "./fixture.js";
 import { execFileSync } from "node:child_process";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 const before = "package qa\n\n" + [1, 2, 3, 4, 5, 6, 7, 8].map((n) => `func line${n}() int { return ${n} }`).join("\n") + "\n";
@@ -67,13 +67,18 @@ async function changesTab(page, thread) {
 }
 
 // Somebody else holds the checkout, so that the next one gets a directory of its own.
-const guard = (here, repo) => here("chat/send", { prompt: "守候 [FAKE:APPROVAL]", cwd: repo.path, tier: "workhorse" });
+const guard = async (here, repo) => {
+  test.slow(); // each look at a copy starts Git some forty times
+  const sent = await here("chat/send", { prompt: "守候 [FAKE:APPROVAL]", cwd: repo.path, tier: "workhorse" });
+  await expect.poll(async () => (await here("threads/" + sent.thread_id)).session.Status).toBe("waiting_approval");
+  return sent;
+};
 async function leaves(here, { thread_id }) {
   const { approvals } = await here("threads/" + thread_id);
   await here("approvals/" + approvals[0].ID + "/resolve", { approved: true });
   await expect.poll(async () => (await here("threads/" + thread_id)).session.Status).toBe("completed");
 }
-const busy = "合并失败：主目录里另一条对话正在做，等它做完再合并";
+const busy = "没有放回去：你的目录里还有另一条对话没做完，也可能在等你批准。等它做完或者停下它，再放回去";
 
 const ownDir = (repo) => repo.git("worktree", "list", "--porcelain").split("\n").filter((l) => l.startsWith("worktree "))[1].slice(9);
 const changed = (repo) => repo.git("status", "--porcelain").split("\n").map((l) => l.trim());
@@ -172,7 +177,7 @@ test("仓库正合并到一半时做的一轮，不给撤销，写明原因", as
 });
 
 for (const width of [390, 1066])
-  test(width + "px 对话有自己的目录：只撤最后一轮；合并前列出会一起删掉的被忽略文件", async ({ page, here, repo }) => {
+  test(width + "px 改在副本里：只撤最后一轮；放回去之前列出会一起删掉的被忽略文件", async ({ page, here, repo }) => {
     await page.setViewportSize({ width, height: 900 });
     const other = await guard(here, repo);
     const { thread_id } = await here("chat/send", { prompt: "改第一行", harness: "cc", cwd: repo.path });
@@ -185,7 +190,7 @@ for (const width of [390, 1066])
     const panel = await changesTab(page, thread_id);
     await expect(panel.getByRole("button", { name: /报告\.md/ })).toBeVisible();
     await button(panel, "撤销上轮").click();
-    await expect(panel).toContainText("只撤最后一轮。这个目录里更早几轮的改动不动。");
+    await expect(panel).toContainText("只撤最后一轮。副本里更早几轮的改动不动。");
     await expect(panel).toContainText("这一轮新加、会删掉的 1 个文件：报告.md");
     await expect(panel).not.toContainText("改回这一轮之前的");
     await capture(page, "undo-plan-own-" + width);
@@ -193,30 +198,30 @@ for (const width of [390, 1066])
     await expect(panel).toContainText("已把 1 个文件改回这一轮之前：报告.md");
     expect(await readFile(join(own, "calc.go"), "utf8")).toBe(after);
 
-    await panel.getByRole("button", { name: /合并到/ }).click();
-    const going = panel.getByText("Git 忽略的这些不在改动里，会跟着目录一起删掉：").locator("..");
+    await button(panel, "放回去").click();
+    const going = panel.getByText("Git 忽略的这些不在改动里，会跟着副本一起删掉：").locator("..");
     await expect(going).toContainText("out/");
-    await panel.getByLabel("合并后留着这个目录").check();
+    await panel.getByLabel("放回去以后留着副本").check();
     await expect(going).toHaveCount(0);
-    await panel.getByLabel("合并后留着这个目录").uncheck();
+    await panel.getByLabel("放回去以后留着副本").uncheck();
     await capture(page, "merge-ignored-" + width);
     // What it brings over now would be the other one's to undo.
-    await button(panel, "确认合并").click();
+    await button(panel, "确认放回去").click();
     await expect(panel).toContainText(busy);
     expect(await repo.read("calc.go")).toBe(before);
     await capture(page, "merge-busy-" + width);
     await leaves(here, other);
-    await panel.getByRole("button", { name: /合并到/ }).click();
+    await button(panel, "放回去").click();
     await expect(going).toContainText("out/");
     // One more since the list was shown: that was not agreed to.
     await writeFile(join(own, "out.log"), "new\n");
     await writeFile(join(repo.path, ".git", "info", "exclude"), "out.log\n");
-    await button(panel, "确认合并").click();
-    await expect(panel).toContainText(/合并失败：.*out\.log/);
+    await button(panel, "确认放回去").click();
+    await expect(panel).toContainText(/没有放回去：.*out\.log/);
     expect(await repo.read("calc.go")).toBe(before);
-    await panel.getByRole("button", { name: /合并到/ }).click();
+    await button(panel, "放回去").click();
     await expect(going).toContainText("out.log");
-    await button(panel, "确认合并").click();
+    await button(panel, "确认放回去").click();
     await expect.poll(() => repo.read("calc.go")).toBe(after);
     await expect.poll(() => repo.git("worktree", "list", "--porcelain").split("worktree ").length).toBe(2);
   });
@@ -229,24 +234,24 @@ test("看过清单之后，要一起删掉的目录里又多了文件，名字�
   await mkdir(out);
   await writeFile(join(out, "log.txt"), "日志\n");
   const panel = await changesTab(page, thread_id);
-  const merge = panel.getByRole("button", { name: /合并到/ });
-  const going = panel.getByText("Git 忽略的这些不在改动里，会跟着目录一起删掉：").locator("..");
+  const merge = button(panel, "放回去");
+  const going = panel.getByText("Git 忽略的这些不在改动里，会跟着副本一起删掉：").locator("..");
   await leaves(here, other);
   await merge.click();
   await expect(going).toContainText("out/");
   await writeFile(join(out, "report.html"), "刚写好\n");
-  await button(panel, "确认合并").click();
-  await expect(panel).toContainText(/合并失败：.*out\/.*重新看过/);
+  await button(panel, "确认放回去").click();
+  await expect(panel).toContainText(/没有放回去：.*out\/.*重新看过/);
   expect(await repo.read("calc.go")).toBe(before);
   expect(await readFile(join(out, "report.html"), "utf8")).toBe("刚写好\n");
   await capture(page, "merge-asks-again");
   await merge.click();
   await expect(going).toContainText("out/");
-  await button(panel, "确认合并").click();
+  await button(panel, "确认放回去").click();
   await expect.poll(() => repo.read("calc.go")).toBe(after);
 });
 
-test("notebook 的输出被过滤器去掉，合并后目录留着并说明原因，强制清理前列出来", async ({ page, here, repo }) => {
+test("notebook 的输出被过滤器去掉，放回去以后副本留着并说明原因，丢掉前列出来", async ({ page, here, repo }) => {
   repo.git("config", "filter.strip.clean", "sed /^out:/d");
   await repo.write(".gitattributes", "*.ipynb filter=strip\n");
   await repo.write("a.ipynb", "code\n");
@@ -257,11 +262,13 @@ test("notebook 的输出被过滤器去掉，合并后目录留着并说明原�
   await changesTab(page, thread_id);
   const notebook = join(ownDir(repo), "a.ipynb");
   await writeFile(notebook, "code\nout: 1\n");
+  await utimes(notebook, 1e9, 1e9);
+  gitIn(ownDir(repo))("add", "a.ipynb"); // from now on Git says that nothing has changed there
   await leaves(here, other);
   const panel = await changesTab(page, thread_id);
-  await panel.getByRole("button", { name: /合并到/ }).click();
-  await button(panel, "确认合并").click();
-  await expect(panel).toContainText("改动已经合进去了。目录留着，因为这个仓库的过滤器去掉了 a.ipynb 里的一些内容");
+  await button(panel, "放回去").click();
+  await button(panel, "确认放回去").click();
+  await expect(panel).toContainText("放回去了 2 个文件。副本还留着：这个仓库的过滤器去掉了 a.ipynb 里的一些内容", { timeout: 20_000 });
   expect(await repo.read("calc.go")).toBe(after);
   expect(await repo.read("a.ipynb")).toBe("code\n");
   expect(await readFile(notebook, "utf8")).toBe("code\nout: 1\n");
@@ -269,10 +276,10 @@ test("notebook 的输出被过滤器去掉，合并后目录留着并说明原�
     await page.setViewportSize({ width, height: 900 });
     await capture(page, "merge-kept-" + width);
   }
-  await button(page, "清理工作树").click();
-  await expect(page.getByText("这些只在这个目录里，强制清理会一起丢掉：").locator("..")).toContainText("被仓库的过滤器去掉、没存进 Git 的内容：a.ipynb");
-  await button(page, "确认清理").click();
-  await expect(page.getByText(/清理失败：.*没存进 Git 的内容：a\.ipynb/)).toBeVisible();
+  await button(panel, "丢掉副本").click();
+  await expect(panel.getByText("这些只在副本里，会一起丢掉：").locator("..")).toContainText("被仓库的过滤器去掉、没存进 Git 的内容：a.ipynb");
+  await button(panel, "确认丢掉").click();
+  await expect(panel).toContainText(/没有丢掉：.*没存进 Git 的内容：a\.ipynb/, { timeout: 20_000 });
   expect(await readFile(notebook, "utf8")).toBe("code\nout: 1\n");
 });
 

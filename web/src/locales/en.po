@@ -83,6 +83,11 @@ msgstr " · default"
 msgid " / {0} 失败"
 msgstr " / {0} failed"
 
+#. placeholder {0}: clash.length
+#: src/components/chat/CopyNotice.tsx
+msgid " 等 {0} 个文件"
+msgstr " and more, {0} files in all"
+
 #: src/pages/SkillCard.tsx
 msgid "---\n"
 "name: daily-review\n"
@@ -95,6 +100,7 @@ msgstr "---\n"
 "---\n"
 "Check the acceptance records first."
 
+#: src/components/chat/CopyNotice.tsx
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "、"
 msgstr ", "
@@ -378,6 +384,11 @@ msgstr "{0, plural, one {{0} model} other {{0} models}}"
 msgid "{0} 毫秒"
 msgstr "{0} ms"
 
+#. placeholder {0}: cwd.split("/").filter(Boolean).pop() ?? cwd
+#: src/components/chat/WorkdirPicker.tsx
+msgid "{0} 的副本"
+msgstr "Copy of {0}"
+
 #. placeholder {0}: new Date(dm.at).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" })
 #. placeholder {1}: maskSecretId(dm.sender_id)
 #: src/pages/FeishuAccess.tsx
@@ -547,6 +558,10 @@ msgstr "{enabledTriggers} enabled{0}"
 #: src/components/chat/ToolRunSummaryBar.tsx
 msgid "{failed} 次失败"
 msgstr "{failed} failed"
+
+#: src/components/chat/CopyNotice.tsx
+msgid "{files} 个文件"
+msgstr "{files} changed"
 
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "{host} (局域网)"
@@ -794,8 +809,8 @@ msgid "Git 仓库"
 msgstr "Git repository"
 
 #: src/components/chat/WorktreeDrawer.tsx
-msgid "Git 忽略的这些不在改动里，会跟着目录一起删掉："
-msgstr "Git ignores these. They are not in the changes and will be deleted with the directory:"
+msgid "Git 忽略的这些不在改动里，会跟着副本一起删掉："
+msgstr "Git ignores these, so they are not among the changes. They go with the copy:"
 
 #: src/pages/ExtensionCard.tsx
 #: src/pages/SettingsPage.tsx
@@ -925,6 +940,14 @@ msgstr "ws (recommended: native OpenLark connection)"
 #: src/pages/SkillCard.tsx
 msgid "ZIP 超过 1 MiB"
 msgstr "ZIP is over 1 MiB"
+
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "一个文件一个文件地放，不会替你提交。放回去的可以撤销。"
+msgstr "Files go back one by one and nothing is committed for you. You can undo what was put back."
+
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "一个文件一个文件地放，不会替你提交。放完副本就删掉，放回去的可以撤销。"
+msgstr "Each file is put back on its own, and nothing is committed for you. The copy is then removed. What was put back can be undone."
 
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "一次性令牌"
@@ -1090,6 +1113,15 @@ msgstr "Cannot ask you midway. Steps that need approval follow its own rules."
 msgid "与个人档案的绑定独立。"
 msgstr "Separate from the profile binding."
 
+#: src/components/chat/CopyNotice.tsx
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "丢掉副本"
+msgstr "Discard copy"
+
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "丢掉这份副本？"
+msgstr "Discard this copy?"
+
 #: src/pages/SettingsPage.tsx
 msgid "个人"
 msgstr "Personal"
@@ -1128,10 +1160,6 @@ msgstr "Temporary chats and standalone missions do not need a project."
 #: src/pages/RepositoryTreeView.tsx
 msgid "主仓"
 msgstr "Main"
-
-#: src/components/chat/WorktreeDrawer.tsx
-msgid "主仓库里的改动要先提交好。这里的提交会合过去，没提交的改动和新加的文件也带过去；都到位以后才删掉这个目录。"
-msgstr "Commit any changes in the main repository first. The commits here are merged into it, along with uncommitted changes and new files. The directory is deleted only once all of that is in place."
 
 #: src/pages/SkillCard.tsx
 msgid "主助理 · Codex 支持说明与文本资源，受管 Claude Code 和 Pi 支持纯文字规程。"
@@ -1401,13 +1429,10 @@ msgstr "Repository alias {0}"
 msgid "代理环境自动沿用 HTTPS_PROXY / NO_PROXY；内网自签证书可通过 CURL_CA_BUNDLE 注入。"
 msgstr "Proxy settings follow HTTPS_PROXY / NO_PROXY automatically. For a self-signed certificate on your network, set CURL_CA_BUNDLE."
 
+#: src/components/chat/WorktreeDrawer.tsx
 #: src/pages/ChatPage.tsx
 msgid "代码改动"
 msgstr "Code changes"
-
-#: src/components/chat/WorktreeDrawer.tsx
-msgid "代码改动统一 Diff"
-msgstr "Unified diff of code changes"
 
 #: src/pages/MissionsPage.tsx
 msgid "任务"
@@ -1416,6 +1441,11 @@ msgstr "Tasks"
 #: src/pages/ExtensionCard.tsx
 msgid "任务结束 · 记录"
 msgstr "Task end · logged"
+
+#. placeholder {0}: diff?.worktree_path
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "会删掉 <0>{0}</0>，你的目录不动。里面还有没放回去的改动时不会删，除非勾上下面这一项。"
+msgstr "This removes <0>{0}</0> and leaves your directory alone. If it still holds changes that were not put back, it stays unless you tick the box below."
 
 #: src/components/chat/MoveMessage.tsx
 msgid "会在那边重新说一遍，因它在这里开始的事会停下。"
@@ -1511,6 +1541,24 @@ msgstr "You moved it elsewhere"
 #: src/components/models/ClassifierPanel.tsx
 msgid "你没发"
 msgstr "You didn’t send it"
+
+#: src/components/chat/CopyNotice.tsx
+msgid "你的目录"
+msgstr "Your directory"
+
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "你的目录里也改过，改的不是同一处，会合到一起："
+msgstr "You changed these in your directory too, but in other places. Both changes are kept:"
+
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "你的目录里也改过同一处，或者那里已经有别的内容。这些不放，你的文件不动，副本也先留着："
+msgstr "You changed the same place in your directory, or something else is there by now. These are not put back, your files stay as they are, and so does the copy:"
+
+#. placeholder {0}: clash.slice(0, 3).join(t`、`)
+#. placeholder {1}: clash.length > 3 ? t` 等 ${clash.length} 个文件` : ""
+#: src/components/chat/CopyNotice.tsx
+msgid "你的目录里也改过同一处，这些放不回去：{0}{1}。可以在这条对话里让它把两边合起来。"
+msgstr "You changed the same place in your directory, so these cannot be put back: {0}{1}. You can ask it here to combine the two."
 
 #: src/pages/ChannelsPage.tsx
 msgid "你的飞书账号（Owner OpenID）"
@@ -1721,10 +1769,6 @@ msgstr "Kept sections"
 #: src/pages/ChannelsPage.tsx
 msgid "修复向导"
 msgstr "Repair guide"
-
-#: src/components/chat/WorkdirPicker.tsx
-msgid "修改文件时自动创建隔离工作树"
-msgstr "Creates an isolated worktree automatically when files are changed"
 
 #: src/pages/SettingsPage.tsx
 msgid "修改称呼"
@@ -2367,6 +2411,14 @@ msgstr "Prerequisite mission"
 msgid "前置条件记录"
 msgstr "Preconditions record"
 
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "副本"
+msgstr "Copy"
+
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "副本已经丢掉。你的目录没有动。"
+msgstr "The copy is gone. Your directory was not touched."
+
 #: src/components/models/ClassifierPanel.tsx
 msgid "加一个"
 msgstr "Add one"
@@ -2628,8 +2680,12 @@ msgid "只扫描了部分目录"
 msgstr "Only some directories were scanned"
 
 #: src/components/chat/WorktreeDrawer.tsx
-msgid "只撤最后一轮。这个目录里更早几轮的改动不动。"
-msgstr "Only the last turn is undone. Changes from earlier turns in this directory stay."
+msgid "只撤最后一轮。副本里更早几轮的改动不动。"
+msgstr "Only the last turn is undone. Changes from earlier turns stay in the copy."
+
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "只看这一轮"
+msgstr "This turn only"
 
 #: src/pages/ProfileSources.tsx
 msgid "只读当前设备系统用户的交互记录。排除脚本、子代理、引用与敏感文本。清点仅返回目录标签与计数，选择真实模型时才会传出筛选脱敏的本人发言。"
@@ -2660,6 +2716,14 @@ msgstr "You can link several repositories at once, and keep a separate documents
 #: src/pages/ProfileSources.tsx
 msgid "可从已授权的 Codex 和 Claude Code 会话整理偏好、关注方向与工具。"
 msgstr "Preferences, areas of focus and tools can be gathered from authorized Codex and Claude Code sessions."
+
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "可以在这条对话里让它把两边合起来。"
+msgstr "You can ask for both sides to be combined in this conversation."
+
+#: src/components/chat/WorkdirPicker.tsx
+msgid "可以选一个工作目录"
+msgstr "You can choose a working directory"
 
 #: src/pages/MissionsPage.tsx
 msgid "可关联对话"
@@ -2708,10 +2772,6 @@ msgstr "Pick AGENTS.md, CLAUDE.md or paste a passage. The file is read only in y
 msgid "可选组件：安装 litestream 并配置复制目标即可启用连续 WAL 备份。"
 msgstr "Optional component: install litestream and set a replication target to turn on continuous WAL backup."
 
-#: src/components/chat/WorkdirPicker.tsx
-msgid "可选绑定工作目录或隔离 Git Worktree"
-msgstr "Optionally bind a working directory or an isolated Git worktree"
-
 #: src/pages/ProfileSources.tsx
 msgid "各设备分析中"
 msgstr "Analyzing on each device"
@@ -2719,24 +2779,6 @@ msgstr "Analyzing on each device"
 #: src/components/models/ExecSheet.tsx
 msgid "各设备安装与熔断状态"
 msgstr "What is installed on each device, and what is paused after failures"
-
-#: src/components/chat/WorktreeDrawer.tsx
-msgid "合并中…"
-msgstr "Merging…"
-
-#. placeholder {0}: diff?.base_ref || t`目标仓库`
-#: src/components/chat/WorktreeDrawer.tsx
-msgid "合并到 {0}"
-msgstr "Merge into {0}"
-
-#: src/components/chat/WorktreeDrawer.tsx
-msgid "合并后留着这个目录"
-msgstr "Keep this directory after the merge"
-
-#. placeholder {0}: e.message
-#: src/components/chat/WorktreeDrawer.tsx
-msgid "合并失败：{0}"
-msgstr "Merge failed: {0}"
 
 #: src/components/TriggerDrawer.tsx
 msgid "合并键"
@@ -2873,6 +2915,14 @@ msgid "和 Alex 不是同一版"
 msgstr "Not the same version as Alex"
 
 #: src/components/chat/WorktreeDrawer.tsx
+msgid "和这一轮之前比"
+msgstr "compared with before this turn"
+
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "和这条对话动手之前比"
+msgstr "compared with before this conversation"
+
+#: src/components/chat/WorktreeDrawer.tsx
 msgid "和这次动手之前比"
 msgstr "compared with before this work"
 
@@ -2947,6 +2997,10 @@ msgstr "These directories can be chosen when you start a new chat from a mission
 #: src/pages/ProgressPage.tsx
 msgid "在列表中查看"
 msgstr "View in list"
+
+#: src/components/chat/WorkdirPicker.tsx
+msgid "在副本里改，看过再放回这个目录"
+msgstr "Work in a copy, and put it back here after a look"
 
 #: src/pages/MissionsPage.tsx
 msgid "在原对话中执行"
@@ -3301,10 +3355,6 @@ msgstr "It is handed to this mission as it is, replacing the wait that did not t
 msgid "将对话转为事项"
 msgstr "Turn chat into a mission"
 
-#: src/components/chat/WorktreeDrawer.tsx
-msgid "将移除目录 <0>{pathSubtitle}</0>。里面还有没提交的改动或没合并的提交时不会清理，除非勾选下面这一项。"
-msgstr "This removes the directory <0>{pathSubtitle}</0>. With uncommitted changes or unmerged commits in it, it is only removed if you tick the box below."
-
 #: src/pages/NodeDetailPage.tsx
 msgid "将立即断开该设备 WSS 连接、吊销凭证并移除记录。"
 msgstr "This disconnects the device’s WSS connection right away, revokes its credentials and removes its record."
@@ -3438,10 +3488,6 @@ msgstr "Work"
 #: src/components/models/CapabilitiesMatrixCard.tsx
 msgid "工作区改动免确认，命令按策略审批"
 msgstr "Workspace edits need no confirmation; commands are approved per policy"
-
-#: src/components/chat/WorktreeDrawer.tsx
-msgid "工作树"
-msgstr "Worktree"
 
 #: src/pages/ProjectsPage.tsx
 msgid "工作目录"
@@ -3582,12 +3628,6 @@ msgstr "Canceled"
 #: src/pages/ChannelsPage.tsx
 msgid "已取消或拒绝创建"
 msgstr "Creation was canceled or denied"
-
-#. placeholder {0}: res.branch
-#. placeholder {1}: res.commit ? ` (${res.commit.slice(0, 8)})` : ""
-#: src/components/chat/WorktreeDrawer.tsx
-msgid "已合并分支 {0}{1}"
-msgstr "Merged branch {0}{1}"
 
 #. placeholder {0}: c.Sources[tool.Name].Revision.slice(0, 12)
 #: src/pages/ConnectorCard.tsx
@@ -3821,11 +3861,6 @@ msgstr "Summarized"
 msgid "已清理回收区正文和索引。原始对话、其他版本和已有备份未改动。"
 msgstr "Cleared the text and index from the trash. The original chat, other versions and existing backups were not changed."
 
-#. placeholder {0}: res.branch ? ` (${res.branch})` : ""
-#: src/components/chat/WorktreeDrawer.tsx
-msgid "已清理工作树{0}"
-msgstr "Cleaned up worktree{0}"
-
 #: src/pages/RepositoryScanDialog.tsx
 msgid "已清除清单，现有项目保持不变。"
 msgstr "Cleared the list. Existing projects are unchanged."
@@ -4022,10 +4057,6 @@ msgstr "References and run records"
 #: src/pages/ChatPage.tsx
 msgid "强制开启新会话"
 msgstr "Force a new session"
-
-#: src/components/chat/WorktreeDrawer.tsx
-msgid "强制清理未提交、未合并的改动"
-msgstr "Remove uncommitted and unmerged changes too"
 
 #: src/pages/KnowledgePage.tsx
 #: src/shell/CommandPalette.tsx
@@ -4698,6 +4729,10 @@ msgstr "Turn a discussion into a mission you can follow"
 msgid "把握 {0}%"
 msgstr "Confidence {0}%"
 
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "把改动放回 {theirs}？"
+msgstr "Put the changes back into {theirs}?"
+
 #: src/pages/ProjectsPage.tsx
 msgid "把相关工作放进一个项目"
 msgstr "Put related work in one project"
@@ -5186,9 +5221,27 @@ msgstr "Too many changes. Only some are listed here."
 msgid "改回这一轮之前的 {0} 个文件："
 msgstr "{0, plural, one {{0} file goes back to what it was before this turn:} other {{0} files go back to what they were before this turn:}}"
 
+#: src/components/chat/WorkdirPicker.tsx
+msgid "改在 {cwd} 的副本里，还没放回去"
+msgstr "Changed in a copy of {cwd}, not put back yet"
+
+#: src/components/chat/CopyNotice.tsx
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "改在一份副本里，还没放回你的目录"
+msgstr "Changed in a copy, not in your directory yet"
+
 #: src/pages/ChannelsPage.tsx
 msgid "改用手动填写"
 msgstr "Enter manually instead"
+
+#: src/components/chat/CopyNotice.tsx
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "放回去"
+msgstr "Put back"
+
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "放回去以后留着副本"
+msgstr "Keep the copy afterwards"
 
 #: src/pages/InstructionCard.tsx
 msgid "放弃修改"
@@ -5197,6 +5250,10 @@ msgstr "Discard changes"
 #: src/components/models/ClassifierPanel.tsx
 msgid "放进闲聊"
 msgstr "Small talk"
+
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "整条对话"
+msgstr "Whole conversation"
 
 #: src/pages/SkillCard.tsx
 msgid "文件太大，请只选择技能说明。"
@@ -5719,7 +5776,6 @@ msgstr "No profile bound"
 
 #: src/components/chat/ThreadListRail.tsx
 #: src/components/chat/WorkdirPicker.tsx
-#: src/components/chat/WorktreeDrawer.tsx
 msgid "未绑定目录"
 msgstr "No directory"
 
@@ -5730,10 +5786,6 @@ msgstr "No directory (Home / Q&A)"
 #: src/components/chat/WorkdirPicker.tsx
 msgid "未绑定目录（通用对话 / 运维 / 飞书）"
 msgstr "No directory (general chat / ops / Feishu)"
-
-#: src/components/chat/WorktreeDrawer.tsx
-msgid "未绑定隔离工作树"
-msgstr "No isolated worktree"
 
 #: src/pages/KnowledgePage.tsx
 msgid "未记录来源"
@@ -6217,6 +6269,10 @@ msgstr "Mode: {0} · external text is wrapped in a random nonce"
 msgid "次操作"
 msgstr "actions"
 
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "正在丢…"
+msgstr "Discarding…"
+
 #: src/pages/KnowledgePage.tsx
 msgid "正在使用"
 msgstr "In use"
@@ -6278,8 +6334,8 @@ msgid "正在加载指令…"
 msgstr "Loading instructions…"
 
 #: src/components/chat/WorktreeDrawer.tsx
-msgid "正在加载改动 Diff…"
-msgstr "Loading diff…"
+msgid "正在加载改动…"
+msgstr "Loading changes…"
 
 #: src/pages/ModelsPage.tsx
 msgid "正在加载档位配置…"
@@ -6336,6 +6392,10 @@ msgstr "Checking backup components…"
 #: src/pages/MissionsPage.tsx
 msgid "正在推进"
 msgstr "In progress"
+
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "正在放…"
+msgstr "Putting back…"
 
 #: src/pages/RepositoryScanDialog.tsx
 msgid "正在核对…"
@@ -6531,6 +6591,15 @@ msgstr "No account entered"
 msgid "没打开，@ 它没有反应"
 msgstr "Off: it does nothing when @mentioned"
 
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "没放回去的改动也不要了"
+msgstr "Drop the changes that were not put back, too"
+
+#. placeholder {0}: e.message
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "没有丢掉：{0}"
+msgstr "Not discarded: {0}"
+
 #: src/pages/MissionsPage.tsx
 msgid "没有匹配的事项。"
 msgstr "No matching missions."
@@ -6587,6 +6656,13 @@ msgstr "No commit hash, so it can’t be compared with Alex"
 msgid "没有改动文件。"
 msgstr "No files changed."
 
+#. placeholder {0}: e.message
+#. placeholder {0}: putBack.error.message
+#: src/components/chat/CopyNotice.tsx
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "没有放回去：{0}"
+msgstr "Not put back: {0}"
+
 #: src/pages/ProgressPage.tsx
 msgid "没有新进展 · 请决定再等多久或直接干预"
 msgstr "No new progress · decide how much longer to wait, or step in"
@@ -6606,6 +6682,10 @@ msgstr "No independent check on record. A chat reply alone can’t confirm deliv
 #: src/pages/ProgressPage.tsx
 msgid "没有登记中的等待"
 msgstr "No waits registered"
+
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "没有要放回去的改动"
+msgstr "nothing to put back"
 
 #: src/pages/ProjectRepositories.tsx
 msgid "没有足够依据，请指定一个已知仓库再识别。"
@@ -6729,19 +6809,6 @@ msgstr "Add attachment (drag and drop or paste a screenshot)"
 #: src/pages/RepositoryScanDialog.tsx
 msgid "清单已更新，项目关联保持不变。"
 msgstr "List updated. Project links are unchanged."
-
-#: src/components/chat/WorktreeDrawer.tsx
-msgid "清理中…"
-msgstr "Cleaning up…"
-
-#. placeholder {0}: e.message
-#: src/components/chat/WorktreeDrawer.tsx
-msgid "清理失败：{0}"
-msgstr "Cleanup failed: {0}"
-
-#: src/components/chat/WorktreeDrawer.tsx
-msgid "清理工作树"
-msgstr "Clean up worktree"
 
 #: src/components/nodes/DeleteNodeDialog.tsx
 msgid "清理该设备上的 Alex 数据（可选）"
@@ -6877,6 +6944,10 @@ msgstr "Independent apps use the given role and read-only sessions. Group chats 
 msgid "独立把关"
 msgstr "Second opinion"
 
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "现在没有能放回去的"
+msgstr "Nothing can be put back right now"
+
 #: src/pages/OverviewPage.tsx
 msgid "现在的进度"
 msgstr "Progress right now"
@@ -6992,10 +7063,6 @@ msgstr "Directory exceeds the file or size limit"
 msgid "目标"
 msgstr "Goal"
 
-#: src/components/chat/WorktreeDrawer.tsx
-msgid "目标仓库"
-msgstr "Target repository"
-
 #: src/pages/ProgressPage.tsx
 msgid "目标分支"
 msgstr "Target branch"
@@ -7017,6 +7084,10 @@ msgstr "Step in"
 msgid "直接提问、粘贴截图或拖入文件即可开始；仅在需要改代码或运行命令时，按需在下方绑定目录或切换权限模式。"
 msgstr "Just ask, paste a screenshot or drop in a file to begin. Bind a directory or change the permission mode below only when it needs to edit code or run commands."
 
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "直接改在你的目录里"
+msgstr "Changed right in your directory"
+
 #: src/pages/OverviewPage.tsx
 msgid "直接问进度、追问运行中任务，或派发新任务…"
 msgstr "Ask about progress, follow up on a running task, or dispatch a new one…"
@@ -7032,6 +7103,10 @@ msgstr "Related chats"
 #: src/components/models/ClassifierPanel.tsx
 msgid "看全部进度"
 msgstr "See all progress"
+
+#: src/components/chat/CopyNotice.tsx
+msgid "看改动"
+msgstr "See changes"
 
 #: src/components/models/CapabilitiesMatrixCard.tsx
 msgid "真实展示各执行器对规范权限模式与推理强度的原生映射；不支持的组合如实标注降级。"
@@ -7058,6 +7133,10 @@ msgstr "Knowledge index"
 #: src/components/chat/PermissionModePicker.tsx
 msgid "知道了"
 msgstr "Got it"
+
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "确认丢掉"
+msgstr "Discard"
 
 #: src/pages/ProfileSources.tsx
 msgid "确认使用模型生成"
@@ -7094,15 +7173,6 @@ msgstr "Confirm and start analysis"
 #: src/pages/ProgressPage.tsx
 msgid "确认取消等待"
 msgstr "Confirm canceling the wait"
-
-#: src/components/chat/WorktreeDrawer.tsx
-msgid "确认合并"
-msgstr "Confirm merge"
-
-#. placeholder {0}: diff?.base_ref || t`目标仓库`
-#: src/components/chat/WorktreeDrawer.tsx
-msgid "确认合并 {branchLabel} 到 {0}？"
-msgstr "Merge {branchLabel} into {0}?"
 
 #: src/pages/KnowledgePatrol.tsx
 msgid "确认后按个人档案的共用范围引用。手填档案优先，改写后请重新巡检并确认。驳回只取消候选，原文仍可检索。"
@@ -7142,6 +7212,10 @@ msgstr "Confirm restore"
 msgid "确认撤销"
 msgstr "Confirm revoking"
 
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "确认放回去"
+msgstr "Put back"
+
 #. placeholder {0}: node.Name
 #: src/components/nodes/DeleteNodeDialog.tsx
 msgid "确认断开并删除在线设备「{0}」？"
@@ -7150,14 +7224,6 @@ msgstr "Disconnect and delete the online device “{0}”?"
 #: src/pages/ProfileSources.tsx
 msgid "确认更正并固定"
 msgstr "Confirm correction and pin"
-
-#: src/components/chat/WorktreeDrawer.tsx
-msgid "确认清理"
-msgstr "Confirm cleanup"
-
-#: src/components/chat/WorktreeDrawer.tsx
-msgid "确认清理隔离工作树？"
-msgstr "Clean up the isolated worktree?"
 
 #: src/pages/AutomationsPage.tsx
 msgid "确认目标环境安全后，请手动点击「恢复」才会重新按时间运行。"
@@ -7270,6 +7336,10 @@ msgstr "What to wait for"
 #: src/shell/CommandPalette.tsx
 msgid "等你"
 msgstr "Waiting for you"
+
+#: src/components/chat/CopyNotice.tsx
+msgid "等它做完再放回去"
+msgstr "Wait until it is done"
 
 #. placeholder {0}: pending.name
 #: src/components/nodes/PendingPairLine.tsx
@@ -8351,6 +8421,10 @@ msgstr "Not known how far it got"
 msgid "还有 {0} 字没显示。内容太长，Alex 只留了前面这些。"
 msgstr "{0} more characters are not shown. The text is too long, so Alex kept only this much."
 
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "还没放回 {theirs}"
+msgstr "not in {theirs} yet"
+
 #: src/pages/ProjectsPage.tsx
 msgid "还没有事项。可以直接关联已有事项，原对话会一起显示。"
 msgstr "No missions yet. Link existing ones directly, and their original chats show with them."
@@ -8418,8 +8492,8 @@ msgid "这个身份只有查看权限。请使用可操作的身份登录。"
 msgstr "This identity can only view. Sign in with one that can make changes."
 
 #: src/components/chat/WorktreeDrawer.tsx
-msgid "这些只在这个目录里，强制清理会一起丢掉："
-msgstr "Only in this directory, and lost if you force the clean-up:"
+msgid "这些只在副本里，会一起丢掉："
+msgstr "These are only in the copy and go with it:"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "这些文件刚刚已经恢复成撤销前的样子，没有留下什么。"
@@ -8473,6 +8547,18 @@ msgstr "These are the assistant’s suggested links. Check the evidence, main re
 #: src/pages/FeishuAccess.tsx
 msgid "这是我"
 msgstr "This is me"
+
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "这期间别的对话也在这个目录里做事，下面可能混着它们改的文件。"
+msgstr "Other conversations worked in this directory meanwhile. Some of the files below may be theirs."
+
+#: src/components/chat/CopyNotice.tsx
+msgid "这条对话在一份副本里做，现在没有要放回去的改动"
+msgstr "This conversation works in a copy. There is nothing to put back now"
+
+#: src/components/chat/WorkdirPicker.tsx
+msgid "这条对话已经在副本里改，放回去或丢掉以后才回到这个目录"
+msgstr "This conversation works in a copy. It returns to this directory once that is put back or discarded"
 
 #: src/pages/FeishuAccess.tsx
 msgid "这里会换成新的。"
@@ -9146,6 +9232,11 @@ msgstr "Default dispatch policy"
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "默认目录"
 msgstr "Default directory"
+
+#. placeholder {0}: path(startedIn)
+#: src/components/chat/WorkdirPicker.tsx
+msgid "默认目录 {0}"
+msgstr "Default directory {0}"
 
 #: src/components/chat/ThreadListRail.tsx
 msgid "默认设备"

@@ -38,13 +38,13 @@ for (const width of [390, 1440]) {
     await page.reload();
     await tab.click();
     await expect(panel.getByRole("button", { name: /账单\.md/ })).toBeVisible();
-    await expect(panel).toContainText("和这次动手之前比");
+    await expect(panel).toContainText("和这条对话动手之前比");
     await expect(panel).not.toContainText("later.txt");
     await panel.getByRole("button", { name: /账单\.md/ }).click();
     await expect(panel.locator(".alex-diff-table")).toContainText("口径二");
     await panel.getByRole("button", { name: /report\.html/ }).click();
     await expect(panel.locator(".alex-diff-table")).toContainText("<h1>对账</h1>");
-    await expect(panel.getByRole("button", { name: /合并到|清理工作树/ })).toHaveCount(0);
+    await expect(panel.getByRole("button", { name: /放回去|丢掉副本/ })).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
     await capture(page, "changes");
   });
@@ -75,7 +75,7 @@ for (const width of [390, 1440]) {
     await expect(panel).toContainText("改动太多，这里只列出一部分。");
     await capture(page, "changes-far");
     expect(asked.length).toBeGreaterThan(0);
-    expect(asked.every((p) => JSON.stringify(p) === JSON.stringify({ session_id: far.asked }))).toBe(true);
+    expect(asked.every((p) => JSON.stringify(p) === JSON.stringify({ session_id: far.asked, of: "all" }))).toBe(true);
 
     const old = await work("laptop", {});
     await expect(page.locator("[data-tab-diff]")).toHaveCount(0);

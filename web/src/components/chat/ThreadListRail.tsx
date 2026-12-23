@@ -39,8 +39,6 @@ function threadNodeLabel(th: ThreadInfo): string {
 }
 
 function threadGroupKey(th: ThreadInfo): string {
-  const wt = (th.latest_session?.worktree_path ?? "").trim();
-  if (wt) return wt;
   const cwd = (th.latest_session?.cwd ?? "").trim();
   if (cwd && cwd !== ".") return cwd;
   return t`未绑定目录（总台/问答）`;

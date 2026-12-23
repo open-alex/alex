@@ -430,17 +430,6 @@ export interface LitestreamStatus {
   message?: string;
 }
 
-export interface WorktreeStatus {
-  branch: string;
-  base_ref?: string;
-  worktree_path?: string;
-  repo_root?: string;
-  node_id?: string;
-  dirty_count: number;
-  ahead_count: number;
-  status?: string;
-}
-
 export interface WorktreeDiffFile {
   path: string;
   added: number;
@@ -456,8 +445,18 @@ export interface WorktreeDiffResponse {
   files: WorktreeDiffFile[];
   diff: string;
   worktree_path: string;
+  /** The owner's directory. */
   repo_root: string;
+  /** The work is in a copy, and these changes are not in the owner's directory yet. */
   isolated?: boolean;
+  /** Of all the turns. A device that has only kept the last one shows that. */
+  whole?: boolean;
+  /** Others worked in the same directory meanwhile. */
+  shared?: boolean;
+  /** Changed in both places, and both changes can stay. */
+  both?: string[];
+  /** Changed in both places, and one would go. */
+  clash?: string[];
   clipped?: boolean;
   /** The last turn changed something, and it can be taken out again. */
   can_undo?: boolean;
@@ -474,15 +473,15 @@ export interface WorktreeDiffResponse {
 }
 
 export interface WorktreeMergeResponse {
+  /** All of it is in the owner's directory. */
   merged: boolean;
-  branch: string;
-  commit?: string;
-  message?: string;
+  /** The copy is gone. */
+  cleaned: boolean;
+  message: string;
 }
 
 export interface WorktreeCleanResponse {
   cleaned: boolean;
-  branch?: string;
 }
 
 export interface UndoTurnResponse {
@@ -1098,13 +1097,14 @@ export const api = {
       where?: { state: string; text: string } | null;
       routes?: Record<string, RouteRecord>;
       tool_runs?: ToolRunSummary[] | null;
-      worktree?: WorktreeStatus | null;
+      /** Where the device began, if nobody has chosen a directory. */
+      started_in?: string;
       session_usage?: SessionUsageSummary | null;
     }>(`/api/v1/threads/${encodeURIComponent(id)}${reply ? "?reply="+encodeURIComponent(reply) : ""}`, { headers: webHeaders, cache: "no-store", signal }),
   resendWords: (id: string) => reqJSON<unknown>(`/api/v1/followups/${encodeURIComponent(id)}/resend`, { method: "POST", headers: webHeaders }),
   dropWords: (id: string) => reqJSON<unknown>(`/api/v1/followups/${encodeURIComponent(id)}`, { method: "DELETE", headers: webHeaders }),
-  worktreeDiff: (sessionId: string) =>
-    reqJSON<WorktreeDiffResponse>(`/api/v1/sessions/${encodeURIComponent(sessionId)}/worktree/diff`),
+  worktreeDiff: (sessionId: string, of: "all" | "turn" = "all") =>
+    reqJSON<WorktreeDiffResponse>(`/api/v1/sessions/${encodeURIComponent(sessionId)}/worktree/diff?of=${of}`),
   worktreeMerge: (sessionId: string, keep: boolean, agreed?: string) =>
     reqJSON<WorktreeMergeResponse>(`/api/v1/sessions/${encodeURIComponent(sessionId)}/worktree/merge`, {
       method: "POST",
