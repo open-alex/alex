@@ -939,7 +939,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	req.observedProject = h.observeProject(ctx, req, th, &dispatch, node.ID)
 	turn := QueuedTurn{
 		ExclusiveKey: exclusiveKey,
-		Background:   req.Channel == "mission" || req.Channel == "trigger",
+		Background:   req.Channel == "mission" || req.firing != nil,
 		AgentID:      ag.ID,
 		ThreadID:     th.ID,
 		SessionID:    sess.ID,

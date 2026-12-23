@@ -438,8 +438,7 @@ FROM threads t
 JOIN chats home ON home.id=t.chat_id AND home.trust_domain NOT LIKE 'ext:%'
 JOIN instructions i ON i.rowid=(SELECT MAX(x.rowid) FROM sessions s JOIN instructions x ON x.session_id=s.id WHERE s.thread_id=t.id) AND i.source='chat'
 JOIN messages m ON m.id=json_extract(i.item, '$.input_message_id')
-JOIN chats c ON c.id=m.chat_id
-LEFT JOIN triggers j ON m.sender_id='trigger' AND c.external_chat_id='trigger:'||j.id
+LEFT JOIN triggers j ON j.id=json_extract(i.item, '$.firing.trigger')
 LEFT JOIN nodes n ON n.id=i.node_id
 LEFT JOIN outbox o ON o.idempotency_key='notice-'||m.id
 WHERE t.status IN ('failed', 'paused_quota', 'outcome_unknown') AND rtrim(t.updated_at, 'Z')>=? AND COALESCE(o.status, 'pending')='pending'
@@ -482,12 +481,13 @@ ORDER BY t.updated_at`, strings.TrimSuffix(since.Format(time.RFC3339Nano), "Z"))
 // the same conversation.
 func oldNews(ctx context.Context, h *Hub, id string) (known bool, err error) {
 	err = h.store.Reader().QueryRowContext(ctx, `
-WITH me AS (SELECT rowid AS n, chat_id, thread_id, content, sender_id='trigger' AS job FROM messages WHERE id=?),
-worked AS (SELECT COALESCE(MAX(x.rowid), 0) AS n FROM me, instructions i JOIN messages x ON x.id=json_extract(i.item, '$.input_message_id')
-  WHERE i.status='done' AND CASE WHEN me.job THEN x.chat_id=me.chat_id ELSE x.thread_id=me.thread_id END)
-SELECT me.job AND worked.n>me.n OR EXISTS(SELECT 1 FROM messages x JOIN outbox o ON o.idempotency_key='notice-'||x.id
-  WHERE x.rowid>worked.n AND x.rowid<me.n AND o.status IN ('pending', 'sent')
-  AND CASE WHEN me.job THEN x.chat_id=me.chat_id ELSE x.thread_id=me.thread_id AND x.content=me.content END)
+WITH me AS (SELECT m.rowid AS n, m.thread_id, m.content, json_extract(i.item, '$.firing.trigger') AS job
+  FROM messages m JOIN instructions i ON json_extract(i.item, '$.input_message_id')=m.id WHERE m.id=? ORDER BY i.rowid DESC LIMIT 1),
+same AS (SELECT x.rowid AS n, x.id, x.content, i.status FROM me, instructions i JOIN messages x ON x.id=json_extract(i.item, '$.input_message_id')
+  WHERE CASE WHEN me.job IS NULL THEN x.thread_id=me.thread_id ELSE json_extract(i.item, '$.firing.trigger')=me.job END),
+worked AS (SELECT COALESCE(MAX(n), 0) AS n FROM same WHERE status='done')
+SELECT me.job IS NOT NULL AND worked.n>me.n OR EXISTS(SELECT 1 FROM same x JOIN outbox o ON o.idempotency_key='notice-'||x.id
+  WHERE x.n>worked.n AND x.n<me.n AND o.status IN ('pending', 'sent') AND (me.job IS NOT NULL OR x.content=me.content))
 FROM me, worked`, id).Scan(&known)
 	return known, err
 }

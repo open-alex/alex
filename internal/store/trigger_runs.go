@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
@@ -125,10 +124,11 @@ func (s *Store) ReleaseUnsentTrigger(ctx context.Context, key string) error {
 // from before it was given another project is about something else.
 func (s *Store) TriggerThread(ctx context.Context, tr domain.Trigger) (domain.ThreadID, error) {
 	var thread domain.ThreadID
-	err := s.reader.QueryRowContext(ctx, `SELECT t.id FROM `+triggerThreads+`?
- AND COALESCE((SELECT status FROM sessions WHERE thread_id=t.id`+lastBegun+`),'')<>?
- AND (?=0 OR (SELECT MIN(rowid) FROM messages WHERE thread_id=t.id)>?)
- ORDER BY rtrim(t.updated_at,'Z') DESC, t.rowid DESC LIMIT 1`, tr.ID, domain.SessionDetachedExternal, tr.State.Anew, tr.State.Anew).Scan(&thread)
+	err := s.reader.QueryRowContext(ctx, `SELECT t.id FROM `+triggerThreads+`?1
+ AND EXISTS(SELECT 1 FROM sessions s JOIN instructions i ON i.session_id=s.id WHERE s.thread_id=t.id AND json_extract(i.item,'$.firing.trigger')=?1)
+ AND COALESCE((SELECT status FROM sessions WHERE thread_id=t.id`+lastBegun+`),'')<>?2
+ AND (?3=0 OR (SELECT MIN(rowid) FROM messages WHERE thread_id=t.id)>?3)
+ ORDER BY rtrim(t.updated_at,'Z') DESC, t.rowid DESC LIMIT 1`, tr.ID, domain.SessionDetachedExternal, tr.State.Anew).Scan(&thread)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
@@ -257,16 +257,19 @@ func (s *Store) DeleteTrigger(ctx context.Context, id domain.TriggerID) error {
 
 // Firing is a scheduled task going off once. It is saved together with the turn
 // it begins: what the task was due for is used up then, not before and not after,
-// whenever the Hub goes away in between.
+// whenever the Hub goes away in between. Every turn of that run carries it, and
+// nothing else tells a run from words that came some other way.
 type Firing struct {
-	Trigger domain.TriggerID
-	Key     string    // no two tasks with the same one run at a time
-	At      time.Time // now
-	Trial   bool      // the owner just tries it out
-	Due     time.Time // or else the time that is used up
-	Next    time.Time // when it is due after that
-	Last    bool      // or never again
-	Saved   bool      // that is on record
+	Trigger domain.TriggerID `json:"trigger"`
+	Message domain.MessageID `json:"message,omitempty"` // what the task said
+	Key     string           `json:"key,omitempty"`     // no two tasks with the same one run at a time
+	Trial   bool             `json:"trial,omitempty"`   // the owner just tries it out
+
+	At    time.Time `json:"-"` // now
+	Due   time.Time `json:"-"` // the time that is used up, unless it is a trial
+	Next  time.Time `json:"-"` // when it is due after that
+	Last  bool      `json:"-"` // or never again
+	Saved bool      `json:"-"` // that is on record
 }
 
 func (f *Firing) Holds() string {
@@ -312,7 +315,8 @@ type TriggerRun struct {
 	ThreadAt string // how the conversation stands
 	Status   string // of its instruction: in_flight, done, failed, interrupted, needs_review
 	Live     bool
-	Trial    bool // begun by hand, ahead of its time
+	Key      string // it holds
+	Trial    bool   // begun by hand, ahead of its time
 	Reply    domain.MessageID
 	Failure  string // what the executor said when it broke off
 	At       time.Time
@@ -320,45 +324,33 @@ type TriggerRun struct {
 
 const triggerThreads = `chats c JOIN threads t ON t.chat_id=c.id WHERE c.channel='trigger' AND c.external_chat_id='trigger:'||`
 
-// TriggerRuns lists the latest runs of a task, the last one first. An executor
-// that takes over goes on with the same message. Earlier versions let it begin
-// with one of its own, from "handoff".
+// TriggerRuns lists the latest runs of a task, the last one first. Of a run that
+// another executor took over, what that one made of it counts.
 func (s *Store) TriggerRuns(ctx context.Context, id domain.TriggerID) ([]TriggerRun, error) {
-	rows, err := s.reader.QueryContext(ctx, `WITH talk AS (SELECT t.id,t.status FROM `+triggerThreads+`? ORDER BY t.rowid DESC LIMIT 50),
-latest AS (SELECT i.rowid AS n FROM talk JOIN sessions s ON s.thread_id=talk.id JOIN instructions i ON i.session_id=s.id ORDER BY i.rowid DESC LIMIT 100)
-SELECT m.sender_id,m.id,m.rowid,talk.id,talk.status,i.status,i.status='in_flight' AND (`+turnIsLive+`),COALESCE(json_extract(i.item,'$.trial'),0),COALESCE(json_extract(i.item,'$.reply_message_id'),''),
+	rows, err := s.reader.QueryContext(ctx, `WITH talk AS (SELECT t.id,t.status FROM `+triggerThreads+`?1 ORDER BY t.rowid DESC LIMIT 50),
+latest AS (SELECT i.rowid AS n FROM talk JOIN sessions s ON s.thread_id=talk.id JOIN instructions i ON i.session_id=s.id WHERE json_extract(i.item,'$.firing.trigger')=?1 ORDER BY i.rowid DESC LIMIT 100)
+SELECT m.id,m.rowid,talk.id,talk.status,i.status,i.status='in_flight' AND (`+turnIsLive+`),i.coalesce_key,COALESCE(json_extract(i.item,'$.firing.trial'),0),COALESCE(json_extract(i.item,'$.reply_message_id'),''),
  CASE WHEN i.status='failed' THEN COALESCE((SELECT e.content FROM messages e WHERE e.thread_id=talk.id AND e.session_id=s.id AND e.rowid>m.rowid AND e.sender_type='system' AND e.content LIKE '[error%' ORDER BY e.rowid LIMIT 1),'') ELSE '' END,
  COALESCE(json_extract(i.item,'$.processed_at'),json_extract(i.item,'$.enqueued_at'),m.created_at)
 FROM latest JOIN instructions i ON i.rowid=latest.n JOIN sessions s ON s.id=i.session_id JOIN talk ON talk.id=s.thread_id
-JOIN messages m ON m.id=json_extract(i.item,'$.input_message_id') AND m.sender_type='user'
+JOIN messages m ON m.id=json_extract(i.item,'$.firing.message')
 ORDER BY i.rowid DESC`, id)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
 	var out []TriggerRun
-	tookOver := map[domain.ThreadID]TriggerRun{}
+	seen := map[domain.MessageID]bool{}
 	for rows.Next() {
 		var r TriggerRun
-		var by, at string
-		if err := rows.Scan(&by, &r.Message, &r.Row, &r.Thread, &r.ThreadAt, &r.Status, &r.Live, &r.Trial, &r.Reply, &r.Failure, &at); err != nil {
+		var at string
+		if err := rows.Scan(&r.Message, &r.Row, &r.Thread, &r.ThreadAt, &r.Status, &r.Live, &r.Key, &r.Trial, &r.Reply, &r.Failure, &at); err != nil {
 			return nil, err
 		}
-		r.At = parseTime(at)
-		if o, ok := tookOver[r.Thread]; ok {
-			delete(tookOver, r.Thread)
-			r.Status, r.Live, r.Reply, r.Failure, r.At = o.Status, o.Live, o.Reply, o.Failure, o.At
-		}
-		same := slices.IndexFunc(out, func(o TriggerRun) bool { return o.Message == r.Message })
-		switch {
-		case by == "handoff":
-			tookOver[r.Thread] = r
-		case by != "trigger":
-		case same < 0:
+		if r.At = parseTime(at); !seen[r.Message] {
 			out = append(out, r)
-		default:
-			out[same].Trial = out[same].Trial || r.Trial
 		}
+		seen[r.Message] = true
 	}
 	return out, rows.Err()
 }
@@ -366,8 +358,7 @@ ORDER BY i.rowid DESC`, id)
 // TriggerWaits tells whether what a task said lies in one of its conversations
 // and goes out by itself.
 func (s *Store) TriggerWaits(ctx context.Context, id domain.TriggerID) (waits bool, err error) {
-	err = s.reader.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM instructions WHERE source='followup' AND status IN ('held','sending')
- AND json_extract(queue_json,'$.request.channel')='trigger' AND json_extract(item,'$.thread_id') IN (SELECT t.id FROM `+triggerThreads+`?))`, id).Scan(&waits)
+	err = s.reader.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM instructions WHERE source='followup' AND status IN ('held','sending') AND json_extract(queue_json,'$.firing.trigger')=?)`, id).Scan(&waits)
 	return waits, err
 }
 

@@ -183,8 +183,9 @@ func TestTasksTakeTurnsWithAKey(t *testing.T) {
 	reserve("a", false, true)
 }
 
-// Until somebody else could go on with the same words, he began with a copy of them
-// from "handoff". What the owner said in between is not the task's.
+// Turns did not always say whose run they are, and an executor that took over began
+// with a copy of the words, from "handoff". What the owner said in between is not the
+// task's, nor is what only looks like it now.
 func TestRunOfATaskIsOneWhoeverEndedIt(t *testing.T) {
 	ctx := t.Context()
 	s, _ := openTestStore(t)
@@ -193,7 +194,7 @@ func TestRunOfATaskIsOneWhoeverEndedIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	n := 0
-	turn := func(th domain.Thread, words domain.Message, status, reply string) {
+	turn := func(th domain.Thread, words domain.Message, status, reply string, run *Firing, from domain.SessionID) domain.SessionID {
 		t.Helper()
 		n++
 		state := domain.SessionCompleted
@@ -210,12 +211,13 @@ func TestRunOfATaskIsOneWhoeverEndedIt(t *testing.T) {
 			}
 		}
 		id := fmt.Sprintf("cmd_%d", n)
-		if err := s.QueueDelivery(ctx, Delivery{Source: "chat", Payload: "{}", Item: MissionMailboxItem{ID: id, InputID: words.ID, SessionID: ses.ID, NodeID: "nod_test", ThreadID: th.ID, ReplyID: domain.MessageID(reply)}}); err != nil {
+		if err := s.QueueDelivery(ctx, Delivery{Source: "chat", Payload: "{}", Firing: run, From: from, Item: MissionMailboxItem{ID: id, InputID: words.ID, SessionID: ses.ID, NodeID: "nod_test", ThreadID: th.ID, ReplyID: domain.MessageID(reply)}}); err != nil {
 			t.Fatal(err)
 		}
 		if err := s.SettleDelivery(ctx, id, ses.ID, status); err != nil {
 			t.Fatal(err)
 		}
+		return ses.ID
 	}
 	thread := func() domain.Thread {
 		t.Helper()
@@ -233,19 +235,30 @@ func TestRunOfATaskIsOneWhoeverEndedIt(t *testing.T) {
 		}
 		return m
 	}
-	old, now := thread(), thread()
+	old, now, other := thread(), thread(), thread()
 	first := says(old, "trigger")
-	turn(old, first, "failed", "rate_limit")
-	turn(old, says(old, "handoff"), "done", "msg_answer")
-	turn(old, says(old, "owner"), "failed", "api_5xx")
+	turn(old, first, "failed", "rate_limit", nil, "")
+	turn(old, says(old, "handoff"), "done", "msg_answer", nil, "")
+	turn(old, says(old, "owner"), "failed", "api_5xx", nil, "")
+	turn(old, says(old, "handoff"), "done", "msg_other", nil, "") // that was the owner's
+	if _, err := s.writer.ExecContext(ctx, `DELETE FROM system_state WHERE key='task_runs_marked'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.migrateInstructions(ctx); err != nil {
+		t.Fatal(err)
+	}
 	second := says(now, "trigger")
-	turn(now, second, "failed", "rate_limit")
-	turn(now, second, "failed", "api_5xx")
+	broken := turn(now, second, "failed", "rate_limit", &Firing{Trigger: "trg_1", Trial: true, Saved: true}, "")
+	turn(now, second, "failed", "api_5xx", nil, broken)
+	turn(other, says(other, "trigger"), "done", "msg_forged", nil, "")
+	if err := s.migrateInstructions(ctx); err != nil { // it does that once
+		t.Fatal(err)
+	}
 	runs, err := s.TriggerRuns(ctx, "trg_1")
 	if err != nil || len(runs) != 2 {
 		t.Fatalf("%+v %v", runs, err)
 	}
-	if r := runs[0]; r.Message != second.ID || r.Status != "failed" || r.Failure != "[error: api_5xx] no" {
+	if r := runs[0]; r.Message != second.ID || !r.Trial || r.Status != "failed" || r.Failure != "[error: api_5xx] no" {
 		t.Errorf("same words: %+v", r)
 	}
 	if r := runs[1]; r.Message != first.ID || r.Thread != old.ID || r.Status != "done" || r.Reply != "msg_answer" {

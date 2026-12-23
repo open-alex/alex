@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -67,8 +68,26 @@ func (s *Store) migrateInstructions(ctx context.Context) error {
 	if _, err = tx.ExecContext(ctx, "INSERT OR IGNORE INTO system_state(key,value) VALUES('instructions_migrated','1')"); err != nil {
 		return err
 	}
+	if _, err = tx.ExecContext(ctx, markOldRuns); err != nil {
+		return fmt.Errorf("mark the runs of scheduled tasks: %w", err)
+	}
 	return tx.Commit()
 }
+
+// Until turns carried their Firing, a run was told by who had spoken. An executor
+// that took over repeated the words, as "handoff".
+const markOldRuns = `
+UPDATE instructions SET item=json_set(item,'$.firing',json_object('trigger',old.task,'message',old.first)) FROM (
+ SELECT i.rowid AS n,substr(c.external_chat_id,9) AS task,(SELECT CASE WHEN p.sender_id='trigger' THEN p.id END FROM messages p
+   WHERE p.thread_id=m.thread_id AND p.sender_type='user' AND p.sender_id<>'handoff' AND p.rowid<=m.rowid ORDER BY p.rowid DESC LIMIT 1) AS first
+ FROM instructions i JOIN messages m ON m.id=json_extract(i.item,'$.input_message_id') AND m.sender_id IN ('trigger','handoff')
+ JOIN threads t ON t.id=m.thread_id JOIN chats c ON c.id=t.chat_id AND c.channel='trigger' AND c.external_chat_id LIKE 'trigger:%') AS old
+WHERE instructions.rowid=old.n AND old.first IS NOT NULL AND NOT EXISTS(SELECT 1 FROM system_state WHERE key='task_runs_marked');
+UPDATE instructions SET queue_json=json_set(queue_json,'$.firing',json_object('trigger',old.task,'key',json_extract(queue_json,'$.coalesce'))) FROM (
+ SELECT t.id AS thread,substr(c.external_chat_id,9) AS task FROM threads t JOIN chats c ON c.id=t.chat_id AND c.channel='trigger' AND c.external_chat_id LIKE 'trigger:%') AS old
+WHERE source='followup' AND status IN ('held','sending','unsent') AND json_extract(item,'$.thread_id')=old.thread AND json_extract(queue_json,'$.request.channel')='trigger'
+ AND NOT EXISTS(SELECT 1 FROM system_state WHERE key='task_runs_marked');
+INSERT OR IGNORE INTO system_state(key,value) VALUES('task_runs_marked','1');`
 
 type instructionReader interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
@@ -146,6 +165,9 @@ func (s *Store) QueueDelivery(ctx context.Context, d Delivery) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 	if d.Source == "chat" {
+		if err = belongsTo(ctx, tx, d, &it); err != nil {
+			return err
+		}
 		it.Status = "in_flight"
 		it.EnqueuedAt = time.Now().UTC()
 		raw, err := json.Marshal(it)
@@ -198,6 +220,25 @@ func (s *Store) QueueDelivery(ctx context.Context, d Delivery) error {
 		d.Firing.Saved = true
 	}
 	return err
+}
+
+// belongsTo notes whose run a turn is part of. One that goes on with another turn
+// is part of the same.
+func belongsTo(ctx context.Context, tx *sql.Tx, d Delivery, it *MissionMailboxItem) error {
+	if d.Firing != nil {
+		run := *d.Firing
+		run.Message = it.InputID
+		it.Firing = &run
+	}
+	if d.From == "" {
+		return nil
+	}
+	var raw string
+	err := tx.QueryRowContext(ctx, `SELECT COALESCE(json_extract(item,'$.firing'),'null') FROM instructions WHERE session_id=? ORDER BY rowid DESC LIMIT 1`, d.From).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	return cmp.Or(err, json.Unmarshal([]byte(raw), &it.Firing))
 }
 
 // Claim before send. After this transition the original command must never

@@ -67,6 +67,9 @@ func TestTasksOfAnOlderAlexGoOn(t *testing.T) {
 		if !tr.Enabled || tr.LastError != "" {
 			t.Errorf("%s: enabled=%v %q", tr.Name, tr.Enabled, tr.LastError)
 		}
+		if got := listed(t, h, tr.ID); (got.LastRun == nil) != (tr.Kind == "once") {
+			t.Errorf("%s ran last: %+v", tr.Name, got.LastRun)
+		}
 	}
 	// From now on they have three tries like any other.
 	for day := range triggerFailures {

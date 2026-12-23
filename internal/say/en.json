@@ -130,6 +130,7 @@
   "[核对仓库关联建议](/projects?draft=%s) · 尚未更改项目": "[Check the suggested repository links](/projects?draft=%s) · the project is unchanged",
   "[飞书语音消息暂未启用 ASR 转写，请发送文字]": "[Voice messages from Feishu are not transcribed yet. Send text instead]",
   "at 要写成带时区的将来时刻，现在是 %s": "at must be a future time with a time zone. It is now %s",
+  "channel 只能是 web 或 cli，没有 %q": "channel is web or cli, not %q",
   "key 不对或没有权限（%d）": "The key is wrong or lacks permission (%d)",
   "key 对不上任何一个候选的地址": "The key matches no candidate’s address",
   "key 读不出来，请重新填": "The key cannot be read. Enter it again",

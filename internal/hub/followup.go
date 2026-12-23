@@ -31,12 +31,11 @@ type keptWords struct {
 	Feishu      *OutboxPayload `json:"feishu,omitempty"`
 	Owner       string         `json:"owner,omitempty"`
 	Remote      bool           `json:"remote,omitempty"`
-	Coalesce    string         `json:"coalesce,omitempty"`
-	Trial       bool           `json:"trial,omitempty"`
+	Firing      *store.Firing  `json:"firing,omitempty"`
 }
 
 func pack(req SendRequest) string {
-	raw, _ := json.Marshal(keptWords{req, req.modelPrompt, req.feishuRoute, req.ownerBinding, req.remoteWebOwner, req.firing.Holds(), req.firing != nil && req.firing.Trial})
+	raw, _ := json.Marshal(keptWords{req, req.modelPrompt, req.feishuRoute, req.ownerBinding, req.remoteWebOwner, req.firing})
 	return string(raw)
 }
 
@@ -45,8 +44,8 @@ func unpack(f store.Followup) SendRequest {
 	_ = json.Unmarshal([]byte(f.Request), &k)
 	req := k.Request
 	req.modelPrompt, req.feishuRoute, req.ownerBinding, req.remoteWebOwner = k.ModelPrompt, k.Feishu, k.Owner, k.Remote
-	if k.Coalesce != "" || k.Trial { // the task counted this run when it was kept
-		req.firing = &store.Firing{Key: k.Coalesce, Trial: k.Trial, Saved: true}
+	if req.firing = k.Firing; req.firing != nil {
+		req.firing.Saved = true // the task counted this run when it was kept
 	}
 	req.followup, req.message = f.ID, f.Message
 	return req
@@ -174,7 +173,7 @@ func keepWords(ctx context.Context, h *Hub, req SendRequest, last domain.Session
 	req.modelPrompt = cmp.Or(req.modelPrompt, req.Prompt)
 	req.PermissionMode = cmp.Or(req.PermissionMode, last.PermissionMode)
 	res := SendResult{ChatID: th.ChatID, ThreadID: th.ID, Held: true}
-	if req.Channel == "trigger" && slices.ContainsFunc(waiting, func(f store.Followup) bool { return alike(unpack(f), req) && f.Text == req.Prompt }) {
+	if req.firing != nil && slices.ContainsFunc(waiting, func(f store.Followup) bool { return alike(unpack(f), req) && f.Text == req.Prompt }) {
 		return res, nil // a schedule that comes round faster than its work gets done
 	}
 	f := store.Followup{ID: domain.NewID("flw"), ThreadID: th.ID, Key: req.ExternalMsgID, Text: req.Prompt, Status: store.FollowupHeld,
@@ -204,7 +203,7 @@ func keepWords(ctx context.Context, h *Hub, req SendRequest, last domain.Session
 			return res, nil
 		}
 	}
-	if len(waiting) == 0 && f.Past == "" && cur.ID != "" && last.Status == domain.SessionRunning && hearsMidTurn(last.Harness) && len(req.AssetIDs) == 0 && !req.ForceNewSession && req.Channel != "trigger" {
+	if len(waiting) == 0 && f.Past == "" && cur.ID != "" && last.Status == domain.SessionRunning && hearsMidTurn(last.Harness) && len(req.AssetIDs) == 0 && !req.ForceNewSession && req.firing == nil {
 		f.Turn = cur.ID
 		req.adding, req.followup, req.message = &f, f.ID, f.Message
 		if into, err := h.startTurn(ctx, req); err == nil {
@@ -383,7 +382,7 @@ func sendHeld(ctx context.Context, h *Hub, tid domain.ThreadID) (SendResult, []s
 			n++
 		}
 		if awaits(ctx, h, held[0]) == "" {
-			if paused, _ := h.IsBudgetPaused(ctx); !paused || unpack(held[0]).Channel != "trigger" {
+			if paused, _ := h.IsBudgetPaused(ctx); !paused || unpack(held[0]).firing == nil {
 				res, ids, err := sendTogether(ctx, h, held[:n])
 				if err != nil {
 					return sendHeld(ctx, h, tid)
@@ -617,7 +616,7 @@ func asFollowup(ctx context.Context, h *Hub, it store.MissionMailboxItem) (store
 	m := msgs[i]
 	req := SendRequest{Channel: m.SenderID, ThreadID: it.ThreadID, NodeName: string(sess.NodeID), Tier: sess.Tier, Harness: sess.Harness, Model: cmp.Or(sess.Model, "default"),
 		Effort: cmp.Or(sess.Effort, "default"), PermissionMode: sess.PermissionMode, CWD: sess.CWD, Labels: turn.labels, Prompt: turn.text, ExternalMsgID: m.ExternalMsgID,
-		modelPrompt: turn.modelPrompt, ownerBinding: turn.ownerBinding, remoteWebOwner: turn.remoteWebOwner}
+		modelPrompt: turn.modelPrompt, ownerBinding: turn.ownerBinding, remoteWebOwner: turn.remoteWebOwner, firing: it.Firing}
 	if !slices.Equal(sess.ScopeRoots, []string{sess.CWD}) {
 		req.ScopeRoots = sess.ScopeRoots
 	}
