@@ -2,6 +2,7 @@ package adapter
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -142,5 +143,68 @@ esac; done`), "")
 	}
 	if full != 17924 || window != 828400 {
 		t.Errorf("context %d of %d, want 17924 of 828400", full, window)
+	}
+}
+
+// Helpers that Codex starts report over the same connection, with a thread of their
+// own (app-server 0.179.0, lib.rs subscribes the connection to every new thread).
+// Their usage counts. Their turns and words are not those of the conversation, and
+// how full their context is says nothing about it.
+func TestCodexHelperIsCountedApart(t *testing.T) {
+	t.Parallel()
+	line := func(method, thread, rest string) string {
+		return `echo '{"method":"` + method + `","params":{"threadId":"` + thread + `",` + rest + `}}'` + "\n"
+	}
+	turn := func(id string) string { return `"turn":{"id":"` + id + `","status":"completed"}` }
+	usage := func(thread, turn string, last, total int) string {
+		return line("thread/tokenUsage/updated", thread, fmt.Sprintf(`"turnId":"%s","tokenUsage":{"last":{"inputTokens":%d,"outputTokens":1},"total":{"inputTokens":%d,"outputTokens":%d},"modelContextWindow":400000}`, turn, last, total, total/10_000+1))
+	}
+	says := func(thread, text string) string {
+		return line("item/agentMessage/delta", thread, `"delta":"`+text+`"`) + line("item/completed", thread, `"item":{"type":"agentMessage","text":"`+text+`"}`)
+	}
+	a := NewCodexAdapter(script(t, `while read -r line; do
+id=$(expr "$line" : '.*"id":\([0-9]*\)')
+case "$line" in
+*thread/start*) echo '{"id":'$id',"result":{"thread":{"id":"main"}}}' ;;
+*turn/start*) echo '{"id":'$id',"result":{"turn":{"id":"tu"}}}'
+`+line("turn/started", "main", turn("tu"))+usage("main", "tu", 10_000, 10_000)+
+		line("turn/started", "helper", turn("sub"))+says("helper", "帮手的话")+usage("helper", "sub", 3000, 3000)+
+		usage("main", "tu", 20_000, 30_000)+
+		line("turn/completed", "helper", turn("sub"))+
+		usage("main", "tu", 20_000, 30_000)+ // Codex says some counts twice
+		usage("main", "tu", 40_000, 70_000)+says("main", "做完了")+usage("helper", "sub", 3000, 3000)+
+		line("turn/completed", "main", turn("tu"))+` ;;
+esac; done`), "")
+	t.Cleanup(func() { _ = a.Close(context.Background()) })
+	startTurn(t, t.Context(), a, "")
+	var in, full, window int64
+	var said string
+	for done := false; !done; {
+		select {
+		case ev := <-a.Events():
+			switch ev.Kind {
+			case "usage":
+				in += ev.InputTokens
+				if ev.ContextTokens > 0 {
+					full, window = ev.ContextTokens, ev.ContextWindow
+				}
+			case "delta":
+				said += ev.Text
+			case "message":
+				said += "｜" + ev.Text
+			case "error":
+				t.Fatal(ev.ErrorMessage)
+			case "completed":
+				done = true
+			}
+		case <-time.After(stopLimit):
+			t.Fatal("the turn never ended")
+		}
+	}
+	if in != 73_000 || full != 40_000 || window != 400_000 {
+		t.Errorf("%d tokens in, context %d of %d; want 73000, 40000 of 400000", in, full, window)
+	}
+	if said != "做完了｜做完了" {
+		t.Errorf("the conversation reads %q", said)
 	}
 }
