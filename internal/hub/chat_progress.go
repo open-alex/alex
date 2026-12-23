@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -267,21 +266,17 @@ func (h *Hub) restorePublicProgress(ctx context.Context, runs []domain.ToolRun) 
 	defer cancel()
 	byNode := map[string]map[domain.SessionID]map[string]string{}
 	for id, calls := range bySession {
-		sess, err := h.store.GetSession(ctx, id)
-		if err != nil {
+		path := journalHere(ctx, h, id)
+		if path == "" {
 			continue
 		}
-		n, err := h.store.GetNode(ctx, sess.NodeID)
-		if err != nil || (n.Name != "local" && n.Labels["local"] != "true") || !filepath.IsLocal(n.Name) || filepath.Base(n.Name) != n.Name || n.Name == "." {
-			continue
+		if byNode[path] == nil {
+			byNode[path] = map[domain.SessionID]map[string]string{}
 		}
-		if byNode[n.Name] == nil {
-			byNode[n.Name] = map[domain.SessionID]map[string]string{}
-		}
-		byNode[n.Name][id] = calls
+		byNode[path][id] = calls
 	}
-	for name, wanted := range byNode {
-		if node.ReadJournalProgress(ctx, filepath.Join(h.cfg.HomeDir, "nodes", name, "journal.db"), wanted) != nil {
+	for path, wanted := range byNode {
+		if node.ReadJournalProgress(ctx, path, wanted) != nil {
 			continue
 		}
 		for i, r := range runs {

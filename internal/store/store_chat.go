@@ -506,6 +506,12 @@ func (s *Store) GetMessageByExternalID(ctx context.Context, externalMsgID string
 	return m, nil
 }
 
+// RestoreMessage puts back the text of a message that had lost its middle.
+func (s *Store) RestoreMessage(ctx context.Context, id domain.MessageID, text string) error {
+	_, err := s.writer.ExecContext(ctx, `UPDATE messages SET content=?,truncated=0 WHERE id=? AND recalled=0`, text, id)
+	return err
+}
+
 // RecallMessageByExternalID hides recalled message content in DB & Web ADE and removes it from FTS5.
 func (s *Store) RecallMessageByExternalID(ctx context.Context, externalMsgID string) (domain.Message, error) {
 	m, err := s.GetMessageByExternalID(ctx, externalMsgID)

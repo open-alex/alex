@@ -1736,6 +1736,7 @@ func (h *Hub) Handler() http.Handler {
 				latestSess = &s
 			}
 			msgs, older, newer, _ := h.store.MessageWindow(r.Context(), tid, 100, r.URL.Query().Get("reply"))
+			restoreAnswers(r.Context(), h, msgs)
 			h.labelPriorControlMessages(r.Context(), th, msgs)
 			allAprs, _ := h.store.ListApprovals(r.Context(), "")
 			draft, _ := h.store.OpenDraft(r.Context(), tid, "")
