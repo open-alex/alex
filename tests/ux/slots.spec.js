@@ -5,6 +5,7 @@ import { join } from "node:path";
 // How much a device does at once: what waits says so, and the owner can change it.
 // The stand-in works until the file "go" exists, and ends with the case that wrote it.
 const claude = `#!${process.execPath}
+if (process.argv.includes("--version")) process.exit(0);
 const fs = require("node:fs");
 const line = (v) => console.log(JSON.stringify(v));
 line({ type: "system", subtype: "init", session_id: "native" });
