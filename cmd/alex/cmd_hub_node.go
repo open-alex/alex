@@ -28,6 +28,7 @@ import (
 	"github.com/open-alex/alex/internal/node"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/sag2"
+	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -857,18 +858,26 @@ func runWorktreeCmd(ctx context.Context, cfg appConfig, args []string) error {
 		fs := flag.NewFlagSet("worktree merge", flag.ContinueOnError)
 		nodeFilter := fs.String("node", "", "filter to a single node name")
 		keep := fs.Bool("keep", false, "keep worktree after merging")
+		discard := fs.Bool("discard-ignored", false, "remove the files git ignores along with the worktree")
 		rest, pos := splitFlagsAndPositional(args[1:])
 		if err := fs.Parse(rest); err != nil {
 			return err
 		}
 		if len(pos) == 0 {
-			return fmt.Errorf("usage: alex worktree merge <session-id-or-path> [--node name] [--keep]")
+			return fmt.Errorf("usage: alex worktree merge <session-id-or-path> [--node name] [--keep] [--discard-ignored]")
 		}
 		rec, err := findWorktreeRecord(ctx, cfg.Home, *nodeFilter, pos[0])
 		if err != nil {
 			return err
 		}
-		res, err := node.MergeWorktree(ctx, rec, *keep)
+		agreed := ""
+		if *discard {
+			agreed = node.AnyIgnored
+		}
+		if rec.Working {
+			return errWorking()
+		}
+		res, err := node.MergeWorktree(ctx, rec, *keep, agreed)
 		if err != nil {
 			return err
 		}
@@ -884,7 +893,7 @@ func runWorktreeCmd(ctx context.Context, cfg appConfig, args []string) error {
 		fs := flag.NewFlagSet("worktree clean", flag.ContinueOnError)
 		nodeFilter := fs.String("node", "", "filter to a single node name")
 		all := fs.Bool("all", false, "clean all matching worktrees")
-		force := fs.Bool("force", false, "remove even if worktree has uncommitted changes")
+		force := fs.Bool("force", false, "remove even if worktree has uncommitted changes or files git ignores")
 		rest, pos := splitFlagsAndPositional(args[1:])
 		if err := fs.Parse(rest); err != nil {
 			return err
@@ -908,8 +917,16 @@ func runWorktreeCmd(ctx context.Context, cfg appConfig, args []string) error {
 		}
 		removed := []string{}
 		skipped := []map[string]string{}
+		agreed := ""
+		if *force {
+			agreed = node.AnyIgnored
+		}
 		for _, rec := range targets {
-			if err := node.CleanWorktree(ctx, rec, *force); err != nil {
+			err := errWorking()
+			if !rec.Working {
+				err = node.CleanWorktree(ctx, rec, *force, agreed)
+			}
+			if err != nil {
 				if !*all {
 					return err
 				}
@@ -989,6 +1006,10 @@ func splitFlagsAndPositional(args []string) (flags []string, pos []string) {
 		pos = append(pos, a)
 	}
 	return flags, pos
+}
+
+func errWorking() error {
+	return say.Errorf("这条对话还在做，或者中途断开过。先停下它，再到网页上看一眼它的改动")
 }
 
 func collectWorktrees(ctx context.Context, home, nodeFilter string) ([]node.WorktreeRecord, error) {

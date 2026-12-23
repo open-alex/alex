@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -252,6 +253,25 @@ func TestWorktreeCLILifecycle(t *testing.T) {
 	if err := runWorktreeCmd(ctx, cfg, []string{"diff", "ses_wt1"}); err != nil {
 		t.Fatalf("worktree diff: %v", err)
 	}
+	// Not while a turn writes there, not even by force.
+	mark := func(running string) {
+		t.Helper()
+		db, err := sql.Open("sqlite", filepath.Join(nodeDir, "journal.db"))
+		if err == nil {
+			_, err = db.ExecContext(ctx, `INSERT INTO turn_changes(session_id,root,running) VALUES('ses_wt1','',?) ON CONFLICT DO UPDATE SET running=excluded.running`, running)
+			_ = db.Close()
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	mark("abc")
+	for _, args := range [][]string{{"merge", "ses_wt1"}, {"clean", "--force", "ses_wt1"}} {
+		if err := runWorktreeCmd(ctx, cfg, args); err == nil || !strings.Contains(err.Error(), "这条对话还在做") {
+			t.Fatalf("%v: %v", args, err)
+		}
+	}
+	mark("")
 	if err := runWorktreeCmd(ctx, cfg, []string{"merge", "--keep", "ses_wt1"}); err != nil {
 		t.Fatalf("worktree merge --keep: %v", err)
 	}

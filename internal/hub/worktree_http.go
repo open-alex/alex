@@ -65,6 +65,8 @@ type worktreeDiffResp struct {
 	Clipped      bool                    `json:"clipped"`
 	CanUndo      bool                    `json:"can_undo"`
 	UndoNote     string                  `json:"undo_note,omitempty"`
+	Ignored      []string                `json:"ignored,omitempty"`
+	IgnoredKey   string                  `json:"ignored_key,omitempty"`
 }
 
 var (
@@ -253,6 +255,8 @@ func (h *Hub) HandleSessionWorktreeDiff(w http.ResponseWriter, r *http.Request, 
 		Clipped:      diff.Clipped,
 		CanUndo:      diff.CanUndo,
 		UndoNote:     diff.UndoNote,
+		Ignored:      diff.Ignored,
+		IgnoredKey:   diff.IgnoredKey,
 	})
 }
 
@@ -263,7 +267,8 @@ func (h *Hub) HandleSessionWorktreeMerge(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	var body struct {
-		Keep bool `json:"keep"`
+		Keep   bool   `json:"keep"`
+		Agreed string `json:"agreed"` // the ignored_key of the changes he saw
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
 	sess, err := h.store.GetSession(r.Context(), sessionID)
@@ -276,8 +281,12 @@ func (h *Hub) HandleSessionWorktreeMerge(w http.ResponseWriter, r *http.Request,
 		http.Error(w, "worktree not found for session", http.StatusNotFound)
 		return
 	}
+	if !h.AtRest(r.Context(), sess.ThreadID) {
+		http.Error(w, say.T("这条对话还在做，先停下它再合并"), http.StatusConflict)
+		return
+	}
 	diffBefore, _ := node.DiffWorktree(r.Context(), rec)
-	res, err := node.MergeWorktree(r.Context(), rec, body.Keep)
+	res, err := node.MergeWorktree(r.Context(), rec, body.Keep, body.Agreed)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
@@ -305,7 +314,8 @@ func (h *Hub) HandleSessionWorktreeClean(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	var body struct {
-		Force bool `json:"force"`
+		Force  bool   `json:"force"`
+		Agreed string `json:"agreed"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
 	sess, err := h.store.GetSession(r.Context(), sessionID)
@@ -318,8 +328,12 @@ func (h *Hub) HandleSessionWorktreeClean(w http.ResponseWriter, r *http.Request,
 		http.Error(w, "worktree not found for session", http.StatusNotFound)
 		return
 	}
+	if !h.AtRest(r.Context(), sess.ThreadID) {
+		http.Error(w, say.T("这条对话还在做，先停下它再清理"), http.StatusConflict)
+		return
+	}
 	diffBefore, _ := node.DiffWorktree(r.Context(), rec)
-	if err := node.CleanWorktree(r.Context(), rec, body.Force); err != nil {
+	if err := node.CleanWorktree(r.Context(), rec, body.Force, body.Agreed); err != nil {
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	}

@@ -131,12 +131,12 @@ func TestWorktreeDiffMergeAndClean(t *testing.T) {
 
 	// Refuse merge when repo_root is dirty.
 	_ = os.WriteFile(filepath.Join(repo, "main.txt"), []byte("dirty repo\n"), 0o644)
-	if _, err := MergeWorktree(ctx, rec1, false); err == nil {
+	if _, err := MergeWorktree(ctx, rec1, false, ""); err == nil {
 		t.Fatal("expected merge refused when repo_root is dirty")
 	}
 	_ = os.WriteFile(filepath.Join(repo, "main.txt"), []byte("base\n"), 0o644)
 
-	mRes, err := MergeWorktree(ctx, rec1, false)
+	mRes, err := MergeWorktree(ctx, rec1, false, "")
 	if err != nil || !mRes.MergedCommit || len(mRes.CopiedFiles) != 1 || !mRes.Cleaned {
 		t.Fatalf("unexpected merge result: %+v err=%v", mRes, err)
 	}
@@ -154,10 +154,10 @@ func TestWorktreeDiffMergeAndClean(t *testing.T) {
 	}
 	_ = os.WriteFile(filepath.Join(wt2, "main.txt"), []byte("dirty wt2\n"), 0o644)
 	rec2 := WorktreeRecord{SessionID: "ses_2", WorktreePath: wt2, RepoRoot: repo}
-	if err := CleanWorktree(ctx, rec2, false); err == nil {
+	if err := CleanWorktree(ctx, rec2, false, ""); err == nil {
 		t.Fatal("expected CleanWorktree to refuse dirty worktree without force")
 	}
-	if err := CleanWorktree(ctx, rec2, true); err != nil {
+	if err := CleanWorktree(ctx, rec2, true, ""); err != nil {
 		t.Fatalf("expected CleanWorktree force success: %v", err)
 	}
 }
@@ -220,7 +220,7 @@ func TestWorktreeKeepsWhatNothingElseHas(t *testing.T) {
 		if diff, err := DiffWorktree(t.Context(), rec); err != nil || !slices.Equal(diff.Untracked, []string{"说明 一.md"}) {
 			t.Fatalf("sees %q, %v", diff.Untracked, err)
 		}
-		if res, err := MergeWorktree(t.Context(), rec, false); err != nil || !slices.Equal(res.CopiedFiles, []string{"说明 一.md"}) {
+		if res, err := MergeWorktree(t.Context(), rec, false, ""); err != nil || !slices.Equal(res.CopiedFiles, []string{"说明 一.md"}) {
 			t.Fatalf("%+v, %v", res, err)
 		}
 		if b, _ := os.ReadFile(filepath.Join(rec.RepoRoot, "说明 一.md")); string(b) != "一\n" {
@@ -231,11 +231,11 @@ func TestWorktreeKeepsWhatNothingElseHas(t *testing.T) {
 		rec := setup(t)
 		write(t, rec.WorktreePath, "main.txt", "done\n")
 		git(t, rec.WorktreePath, "commit", "-qam", "work")
-		if err := CleanWorktree(t.Context(), rec, false); err == nil || !strings.Contains(err.Error(), "1 个提交") {
+		if err := CleanWorktree(t.Context(), rec, false, ""); err == nil || !strings.Contains(err.Error(), "1 个提交") {
 			t.Fatalf("cleaned away: %v", err)
 		}
 		git(t, rec.WorktreePath, "branch", "kept")
-		if err := CleanWorktree(t.Context(), rec, false); err != nil {
+		if err := CleanWorktree(t.Context(), rec, false, ""); err != nil {
 			t.Fatalf("a branch holds the commit: %v", err)
 		}
 	})
@@ -249,7 +249,7 @@ func TestWorktreeKeepsWhatNothingElseHas(t *testing.T) {
 		if err := os.Rename(object, object+".away"); err != nil {
 			t.Fatal(err)
 		}
-		if res, err := MergeWorktree(t.Context(), rec, false); err == nil || res.Cleaned || !isDir(rec.WorktreePath) {
+		if res, err := MergeWorktree(t.Context(), rec, false, ""); err == nil || res.Cleaned || !isDir(rec.WorktreePath) {
 			t.Fatalf("%+v, %v", res, err)
 		}
 	})
@@ -261,7 +261,7 @@ func TestWorktreeKeepsWhatNothingElseHas(t *testing.T) {
 		write(t, rec.WorktreePath, "main.txt", "mine\n")
 		write(t, rec.RepoRoot, "main.txt", "theirs\n")
 		git(t, rec.RepoRoot, "commit", "-qam", "theirs")
-		res, err := MergeWorktree(t.Context(), rec, false)
+		res, err := MergeWorktree(t.Context(), rec, false, "")
 		if err == nil || !res.MergedCommit || !strings.Contains(err.Error(), "提交已经合入") || !isDir(rec.WorktreePath) {
 			t.Fatalf("%+v, %v", res, err)
 		}
@@ -270,7 +270,7 @@ func TestWorktreeKeepsWhatNothingElseHas(t *testing.T) {
 		rec := setup(t)
 		write(t, rec.WorktreePath, "main.txt", "done\n")
 		git(t, rec.RepoRoot, "worktree", "lock", rec.WorktreePath)
-		res, err := MergeWorktree(t.Context(), rec, false)
+		res, err := MergeWorktree(t.Context(), rec, false, "")
 		if err != nil || !res.AppliedPatch || res.Cleaned {
 			t.Fatalf("%+v, %v", res, err)
 		}
