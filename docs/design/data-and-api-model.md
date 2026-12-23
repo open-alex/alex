@@ -33,7 +33,10 @@
   - 触发器：`BEFORE DELETE` 与 `BEFORE UPDATE` 均 `RAISE(ABORT, ...)`，保证修订史只追加不可篡改。
 - `tasks(id TEXT PRIMARY KEY, mission_id TEXT, parent_task_id TEXT, thread_id TEXT, title TEXT, acceptance_criteria TEXT, status TEXT, owner_node_id TEXT, report_summary TEXT, transcript_ref TEXT, created_at TEXT, updated_at TEXT)`
 - `approvals(id TEXT PRIMARY KEY, session_id TEXT, thread_id TEXT, node_id TEXT, kind TEXT, payload_json TEXT, status TEXT, resolver TEXT, expires_at TEXT, created_at TEXT, resolved_at TEXT)`
-- `triggers(id TEXT PRIMARY KEY, agent_id TEXT, mission_id TEXT, kind TEXT, schedule_expr TEXT, coalesce_key TEXT, enabled INTEGER, paused_by_restore INTEGER, next_run_at TEXT, last_run_at TEXT)`。`schedule_expr` 的钟点按 Hub 本机时区理解，两个时间存 UTC
+- `triggers(id TEXT PRIMARY KEY, agent_id TEXT, mission_id TEXT, kind TEXT, schedule_expr TEXT, coalesce_key TEXT, enabled INTEGER, paused_by_restore INTEGER, next_run_at TEXT, last_run_at TEXT, project_id TEXT, report TEXT, state_json TEXT)`。`schedule_expr` 的钟点按 Hub 本机时区理解，两个时间存 UTC
+  - `project_id`：在哪个项目里跑，空为不指定。`report`：做完后发到哪，`feishu` 是飞书私聊，`web` 或空是只在网页看
+  - `state_json`：两次运行之间要记住的事（`domain.TriggerState`）。`fault` 是到点没跑成的那一次，`waits` 是到点了还在等什么；`counted`、`anew`、`told` 用消息的 `rowid` 记一个时刻，系统时钟改了也不受影响
+  - 到点的那次和它开的那一轮在同一个事务里落库，`next_run_at` 对不上就不落，所以同一个到点时间只会真正跑一遍
 - `outbox(id TEXT PRIMARY KEY, channel TEXT, chat_id TEXT, thread_id TEXT, idempotency_key TEXT UNIQUE, payload_json TEXT, status TEXT, retry_count INTEGER, created_at TEXT, updated_at TEXT)`
   - 每条飞书来信占一行，键为 `feishu-reply-` 加消息编号。`payload_json.shown` 记已经给本人看到什么：`turn`（由哪一轮来答）、`card`、`message`、`reaction`（卡片、卡片所在消息和表情的编号）、`state`（最后要显示的状态）。服务重启后照它收尾。这句并进后一句时 `status` 为 `canceled`，不再单独回复
 - `routes`：每句话被送到了哪里、为什么，供回执、反问和挪动使用。`quoted` 是被引用的那条消息的编号，内容每次从 `messages` 现取

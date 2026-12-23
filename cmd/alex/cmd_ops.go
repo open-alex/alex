@@ -559,6 +559,8 @@ func runTriggerCmd(ctx context.Context, cfg appConfig, args []string) error {
 		prompt := fs.String("prompt", "", "prompt to execute")
 		tier := fs.String("tier", "fast", "model tier")
 		coalesce := fs.String("coalesce", "", "coalesce_key for storm dedup")
+		project := fs.String("project", "", "project ID, which decides where it runs")
+		report := fs.String("report", "", "where the answer goes: web (only the page) or feishu (private chat); default feishu for once, else web")
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
 		}
@@ -573,6 +575,8 @@ func runTriggerCmd(ctx context.Context, cfg appConfig, args []string) error {
 			Prompt:       *prompt,
 			Tier:         *tier,
 			CoalesceKey:  *coalesce,
+			ProjectID:    *project,
+			Report:       *report,
 			Enabled:      true,
 		}, &created); err != nil {
 			return err
