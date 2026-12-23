@@ -243,23 +243,22 @@ func TestTurnThatWaitsHoldsUpNothing(t *testing.T) {
 	r.wantText("new.txt", "y\n")
 }
 
-// startsSlowly lets a test in while an executor is being started.
+// startsSlowly lets a test in when an executor is about to be started.
 type startsSlowly struct {
 	protocol.HarnessAdapter
-	started, on chan struct{}
+	begun, on chan struct{}
 }
 
 func (s startsSlowly) StartOrResume(ctx context.Context, p protocol.AdapterStartRequest) error {
-	err := s.HarnessAdapter.StartOrResume(ctx, p)
-	s.started <- struct{}{}
+	s.begun <- struct{}{}
 	<-s.on
-	return err
+	return s.HarnessAdapter.StartOrResume(ctx, p)
 }
 
 // The wait is over, and the turn is just about to begin when the stop comes.
 func TestStopReachesATurnThatHasJustStoppedWaiting(t *testing.T) {
 	t.Parallel()
-	slow := startsSlowly{started: make(chan struct{}, 9), on: make(chan struct{})}
+	slow := startsSlowly{begun: make(chan struct{}, 9), on: make(chan struct{})}
 	r, git := newChangesRig(t, func(d *Daemon) {
 		slow.HarnessAdapter = d.cfg.Adapters[domain.HarnessCC]
 		d.cfg.Adapters[domain.HarnessCC] = slow
@@ -282,7 +281,7 @@ func TestStopReachesATurnThatHasJustStoppedWaiting(t *testing.T) {
 		}
 		r.wantText("late.txt", "")
 	}
-	stopped(nil, func() { <-slow.started })
+	stopped(nil, func() { <-slow.begun })
 
 	git("config", "filter.slow.clean", "touch .git/adding; sleep 3")
 	put(t, r.repo, ".gitattributes", "*.slow filter=slow\n")
@@ -300,6 +299,29 @@ func TestStopReachesATurnThatHasJustStoppedWaiting(t *testing.T) {
 	r.wantText("new.txt", "")
 	if c, err := r.d.journal.changes(t.Context(), "ses"); err != nil || c.running != "" {
 		t.Fatalf("what comes next is taken for its work: %+v %v", c, err)
+	}
+}
+
+// The stop comes while it tries once more.
+func TestStopReachesATurnThatTriesAgain(t *testing.T) {
+	happens := meddle(t, "rev-parse --absolute-git-dir")
+	r, _ := newChangesRig(t)
+	release := taken(t, r.repo, syscall.LOCK_EX)
+	defer release()
+	r.begin("echo x > new.txt")
+	time.Sleep(500 * time.Millisecond)
+	trying := filepath.Join(t.TempDir(), "trying")
+	happens("echo x > '" + trying + "'; sleep 1")
+	for limit := time.Now().Add(time.Minute); fileSize(trying) == 0; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(limit) {
+			t.Fatal("it does not try again")
+		}
+	}
+	if msg := r.reply(r.stop("ses")); msg.Error != nil {
+		t.Fatal(msg.Error)
+	}
+	if _, end := r.event(protocol.EventSessionError, protocol.EventSessionCompleted); end["stopped"] != true || end["unsent"] != true {
+		t.Fatalf("%v", end)
 	}
 }
 
