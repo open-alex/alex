@@ -127,6 +127,8 @@ func whyStopped(status, message string, now time.Time) stopping {
 		s.Why, s.Next = say.T("设备上没能启动执行器"), say.T("看看设备上装了没有，再%s说「继续」")
 	case domain.ErrNoWorkdir:
 		s.Why, s.Next = say.T("设备上没有要用的目录"), say.T("%s核对一下目录，再重新说一遍")
+	case domain.ErrNotReady:
+		s.Why, s.Next, s.Open = say.T("设备上没准备好，还没开始做"), say.T("%s看看原因，再说「继续」"), true
 	case domain.ErrTimeout:
 		s.Why = say.T("太久没有回应，已经停下")
 	case domain.ErrPolicyBlocked:

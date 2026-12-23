@@ -152,6 +152,7 @@ const (
 	ErrProtocol      ErrorClass = "protocol_error"
 	ErrNotRun        ErrorClass = "not_run"    // the executor's program never got to run
 	ErrNoWorkdir     ErrorClass = "no_workdir" // the directory it was to work in is not there
+	ErrNotReady      ErrorClass = "not_ready"  // the device could not get things ready for it, and says why
 	ErrTimeout       ErrorClass = "timeout"
 	ErrPolicyBlocked ErrorClass = "policy_blocked"
 )

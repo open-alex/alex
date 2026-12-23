@@ -873,7 +873,7 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 	var worktreePath string
 	var observed *protocol.ProjectChange
 	fail := func(err error) {
-		d.recordAndSend(ctx, p.SessionID, protocol.EventSessionError, map[string]any{"error_class": domain.ErrNotRun, "message": err.Error()})
+		d.recordAndSend(ctx, p.SessionID, protocol.EventSessionError, map[string]any{"error_class": domain.ErrNotReady, "message": err.Error()})
 	}
 	if err := checkWorkspace(d.grant, cwd, scopes, p.PermissionMode); err != nil {
 		d.recordAndSend(ctx, p.SessionID, protocol.EventSessionError, map[string]any{"error_class": domain.ErrPolicyBlocked, "message": err.Error()})
@@ -903,7 +903,7 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 		}
 		if p.WorktreeMode == "auto" && worktreePath == "" {
 			if !isGit {
-				fail(fmt.Errorf("cannot isolate concurrent write outside Git"))
+				fail(say.Errorf("同一个目录里还有一件在改文件，这个目录不在 Git 里，没法分开做"))
 				return
 			}
 			if err := CreateWorktree(ctx, root, wt); err != nil {
@@ -955,10 +955,7 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 	if len(p.Attachments) > 0 {
 		staged, stageDir, sErr := stageAttachments(ctx, d.cfg.HubWSURL, d.cfg.NodeDir, d.cfg.NodeID, d.cfg.NodeName, d.cfg.BearerToken, p.SessionID, p.Attachments)
 		if sErr != nil {
-			d.recordAndSend(ctx, p.SessionID, protocol.EventSessionError, map[string]any{
-				"error_class": domain.ErrNotRun,
-				"message":     "stage attachments failed: " + sErr.Error(),
-			})
+			fail(say.Errorf("附件没能传到设备上：%w", sErr))
 			return
 		}
 		stagedAttachments = staged

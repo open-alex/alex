@@ -193,4 +193,11 @@ func TestDeviceSaysWhetherADirectoryIsThere(t *testing.T) {
 	if got := string(end.Params); !strings.Contains(got, `"no_workdir"`) || !strings.Contains(got, "没有这个目录："+filepath.Join(here, "gone")) {
 		t.Error(got)
 	}
+	h.send(protocol.MethodDispatchCommand, protocol.DispatchCommandParams{CommandID: "cmd_apart", SessionID: "ses-apart", Harness: domain.HarnessCC, UserPrompt: "干活", CWD: here, WorktreeMode: "auto"})
+	end = h.wait("the end of the turn", func(m protocol.WireMessage) bool {
+		return strings.Contains(string(m.Params), protocol.EventSessionError) && strings.Contains(string(m.Params), "ses-apart")
+	})
+	if got := string(end.Params); !strings.Contains(got, `"not_ready"`) || !strings.Contains(got, "这个目录不在 Git 里") {
+		t.Error(got)
+	}
 }

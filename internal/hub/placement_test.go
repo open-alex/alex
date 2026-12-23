@@ -112,7 +112,7 @@ func TestNoDeviceHasTheDirectory(t *testing.T) {
 
 // A directory that is not there or out of bounds says nothing about the executor.
 func TestMissingDirectoryIsNoFaultOfTheExecutor(t *testing.T) {
-	for class, said := range map[string]string{"no_workdir": "没有这个目录：/work/none", "policy_blocked": "这个目录不在这台设备限定的范围里：/work/none"} {
+	for class, said := range map[string]string{"no_workdir": "没有这个目录：/work/none", "policy_blocked": "这个目录不在这台设备限定的范围里：/work/none", "not_ready": "未能核实中断前的工作区，停止自动续做"} {
 		h, mac := ownerDesk(t) // a device that cannot tell beforehand
 		res := chat(t, h, "跑测试", map[string]string{"cwd": "/work/none"})
 		cmd := mac.dispatched(1)
@@ -122,7 +122,7 @@ func TestMissingDirectoryIsNoFaultOfTheExecutor(t *testing.T) {
 		}
 		v := openThread(t, h, res.ThreadID)
 		for _, stop := range explainStops(v.Messages, false) {
-			if stop.Detail != said || class == "policy_blocked" && !stop.Open {
+			if stop.Detail != said || stop.Open == (class == "no_workdir") || strings.Contains(stop.Why, "执行器") {
 				t.Errorf("%s: the page is told %+v", class, stop)
 			}
 		}

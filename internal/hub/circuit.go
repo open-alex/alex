@@ -53,10 +53,10 @@ func (cb *CircuitBreaker) RecordSuccess(nodeID domain.NodeID, harness domain.Har
 }
 
 // RecordFailure places (nodeID, harness) into cooldown according to error classification.
-// A directory that is not there or something that is not allowed is a mistake in
-// the request and no reason to rest.
+// What went wrong before the executor had any part in it is no reason to rest.
 func (cb *CircuitBreaker) RecordFailure(nodeID domain.NodeID, harness domain.HarnessKind, errClass domain.ErrorClass, msg string) {
-	if errClass == domain.ErrNoWorkdir || errClass == domain.ErrPolicyBlocked {
+	switch errClass {
+	case domain.ErrNoWorkdir, domain.ErrNotReady, domain.ErrPolicyBlocked:
 		return
 	}
 	now := cb.now()
