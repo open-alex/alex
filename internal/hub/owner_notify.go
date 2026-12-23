@@ -472,6 +472,8 @@ func stopWords(status, message string) (why, next, detail string) {
 		why, next = say.T("模型账号的登录失效了"), say.T("在这台设备上重新登录，再%s说「继续」")
 	case domain.ErrAPI5xx:
 		why, next = say.T("模型服务出错"), say.T("过一会儿%s说「继续」")
+	case domain.ErrNoWorkdir:
+		why, next = say.T("设备上没有要用的目录"), say.T("%s核对一下目录，再重新说一遍")
 	case domain.ErrTimeout:
 		why = say.T("太久没有回应，已经停下")
 	case domain.ErrPolicyBlocked:

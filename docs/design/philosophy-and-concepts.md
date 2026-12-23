@@ -46,7 +46,10 @@
 4. **统一 `Selector` 决策原语：确定性硬过滤在前，小模型只在合法集合内打分**
    - 会话归属（`SessionSelector`）与资源选型（`ResourceSelector`）收敛为**同一套 `Selector` 引擎**：`HardFilter（确定性安全/可用性硬过滤） → ShortCircuit → Scorer（分类器档） → PolicyResolver → DecisionAudit`。
    - **一句话是什么意思，只由模型结合上下文判断，代码里不许有意图词表**。代码只认明确操作：按钮、`/stop`、`/new`、引用、正开着的对话。`Scorer` 是模型档位里的第五档「分类器」，默认关闭；候选按顺序用，可以填地址和 key（Jev、本机模型、网关），也可以选 Claude、Codex 里的模型。关闭或全部不可用时按固定规则走：首页新开，飞书私聊接着最近一条，不猜。
-   - 仅按风险区分低置信策略：选 `Session` 走 `ASK_CLARIFY`（防错杀/防串味）；选 `Resource` 走 `BaseScoreFallback`，并带 `[NO_CAPABLE]` 哨兵拒绝矮子里拔将军。**会话归属和停止已接分类器；选设备仍走确定性规则，下一步接入。**
+   - 仅按风险区分低置信策略：选 `Session` 走 `ASK_CLARIFY`（防错杀/防串味）；选 `Resource` 走 `BaseScoreFallback`，并带 `[NO_CAPABLE]` 哨兵拒绝矮子里拔将军。
+   - **选设备分两层**。先用确定的事实：接口里选的设备和项目、给的目录（没给设备就问在线的设备谁有这个目录）、对话或事项绑定的项目、标签、哪台装了要用的执行器。再听话里的意思：「派到 mbp 去做」「用有显示器的那台」「账单服务项目里跑一下」由分类器判断，选项是现有的设备和项目，说明里带名字、别名、标签和主机名，另有一项「没有指定」。把握低于 0.85、超时或没开分类器，都当没有指定，走事实和忙闲规则，不为此反问。话太长时只给它看开头和结尾各 200 字。别名是设备的 `alias` 标签，在设备页填。
+   - **问设备不能拖慢说话**。只有一台设备又没有项目时不问；已经选了设备、给了标签、话是给正在跑的那一轮时也不问。在对话里说的话已经知道去哪条对话，只为设备问这一次，只用填了地址的候选，最多等 1.5 秒，到点就照原来的地方发；连着两句都没等到，歇一分钟再问。
+   - 没有合适的设备，派出去之前就说缺什么：哪些设备上没有这个目录、哪台不在线、缺哪个标签、哪个执行器没装或没登录。目录不存在是请求写错，不记作执行器故障。
 
 5. **确定性安全边界 + 零 CLI ENV 凭据 + 运行中硬熔断 + 全链路脱敏**
    - 权限交集（`Agent 授权 ∩ Persona 天花板 ∩ NodePolicy 上限`）、`Approval`、外发审查（Outbound Guard）、CLI 零 ENV Token（每会话 UDS）、全链路脱敏与 **Watchdog** 均由代码层强制兜底；外部内容以 nonce 标签标注为数据；细节见 [runtime-and-permissions.md](runtime-and-permissions.md)。
@@ -136,7 +139,7 @@ Trigger           = (once|cron|event) → optional check_script → (new_session
 # 调度、检索与观测原语（归属 Hub 控制面）
 Selector          = HardFilter → ShortCircuit → Scorer(分类器档, 默认关闭) → PolicyResolver → DecisionAudit
                     ├── Pass 1: SessionSelector  (明确操作 → 分类器 → 把握不够就问；关闭时固定规则)
-                    ├── Pass 2: ResourceSelector (v0.1 规则: 指定→所在Node→标签→空闲→[NO_CAPABLE]; 听懂“派到哪台”待接分类器)
+                    ├── Pass 2: ResourceSelector (事实: 指定→有目录或项目的Node→标签→执行器→空闲→[NO_CAPABLE]; 话里点名设备和项目由分类器听)
                     └── Pass 3: EvidenceSelector ([v0.4] SAG2 知识库多跳证据精排; v0.1 先用 alex_history_* 热 FTS5)
 Telemetry         = Usage(tokens, cache, rework_waste, usage_known, cost_source)
                   + HumanLoad(approvals, clarify_rate, override_rate)
@@ -173,7 +176,7 @@ Session : Client  = 1 : n    # 多端实时同步同一 Session（含后台 Task
 - **定义**：整个 C/S 架构的唯一中心控制面与逻辑真源，只提供**控制、路由、调度、持久化与同步**，不提供执行资源。
 - **核心模块职责**：
   - **真源与密钥**：采用 SQLite `WAL`（详见 [storage-and-knowledge.md](storage-and-knowledge.md)）持久化逻辑面实体、DB-only `Mission` 与 `alex_history` 热 FTS5；托管加密 **Vault（`Secret`）**、首次启动导出的恢复密钥文件与全链路脱敏器；
-  - **单入口分流与调度**：会话归属与停止由分类器档判断，关闭时走固定规则；Node 选点走规则 + `Slot Manager`；`v0.4` 接入 `EvidenceSelector`；
+  - **单入口分流与调度**：会话归属、停止和话里点名的设备与项目由分类器档判断，关闭时走固定规则；Node 选点走规则 + `Slot Manager`；`v0.4` 接入 `EvidenceSelector`；
   - **安全 MCP 网关与工具策略门禁**：工具注册必须声明 Policy（单测守卫）；只承接由 `Node` 经认证 WSS 转发的会话 MCP 调用，Hub 外部 HTTP 拒绝会话级 `/mcp`；维护 `Agent ∩ Persona` 与 Outbound Guard；`[v0.3]` 承担 `Plugin` 声明分发（Hub 零插件进程执行）；
   - **生态接入与发布**：承接 `Client`（`hub_stream_seq` 补帧与 `Presence`）、富交互 `Channel`（`[v0.2]` 飞书）、外部 `Connector`（`[v0.2]`）以及独立 Origin `/p/{id}`（`[v0.3]`）；
   - **可观测与 RSI 引擎**：聚合 `Usage`、`HumanLoad` 与 `SystemAnomaly`，`[v0.4]` 驱动低 Token 巡检提案。

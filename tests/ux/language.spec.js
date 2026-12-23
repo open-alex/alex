@@ -125,13 +125,13 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       const tier = (harness) => request.put("/api/v1/tiers/workhorse", { data: { candidates: [{ harness }], is_default: true } });
       expect((await tier("codex")).ok()).toBeTruthy(); // the only device has no Codex
       await ask("Look at the alerts");
-      await expect(page.getByText(/No device online can do this/).first()).toBeVisible();
+      await expect(page.getByText(/local does not have Codex installed/).first()).toBeVisible();
       expect.soft(await chinese(page)).toEqual([]);
       await capture(page, "not-sent");
 
       await switchTo(request, "");
       await ask("看一下告警");
-      await expect(page.getByText(/^现在没有在线的设备能做这件事/).first()).toBeVisible();
+      await expect(page.getByText(/^local 上没有装 Codex/).first()).toBeVisible();
       expect((await tier("fake")).ok()).toBeTruthy();
       await ask("整理值班手册 [FAKE:SLOW]");
       await button("停止执行").click();

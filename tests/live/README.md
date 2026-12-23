@@ -21,7 +21,7 @@ ALEX_LIVE_CLI=1 LIVE_TURNS=30 node tests/live/run.mjs
 - 只跑一家：末尾加 `codex` 或 `claude`，上限写 15。
 - 只跑几项：末尾加名字，比如 `claude allow` 只考同意和拒绝，2 轮。名字写错会列出全部。
 - 只看成绩：`node tests/live/run.mjs last`。
-- 「现在在做什么」「停一下」要靠分类器听懂。写明地址和模型才考，没写就记没跑：`LIVE_CLASSIFIER="http://127.0.0.1:9746/v1/systemone nemotron-decision-8b"`。替身那一遍用假的判断服务。
+- 「现在在做什么」「停一下」要靠分类器听懂。写明地址和模型才考，没写就记没跑：`LIVE_CLASSIFIER="http://127.0.0.1:9746/v1/systemone nemotron-decision-8b"`。没写时，替身那一遍用假的判断服务。
 - 默认从当前提交现编一份。要考已有的程序，加 `UX_BIN=<alex 程序>`。
 - 权限询问默认挂 120 秒再同意，用 `LIVE_HOLD=<秒>` 改，只写数字。Claude 等工具默认最多半小时，要考 Alex 有没有把它放宽，写 `LIVE_HOLD=2100`。
 - 中途按 Ctrl+C 会收掉实例和命令行，已有的成绩照样保存。
@@ -163,6 +163,7 @@ ALEX_LIVE_CLI=1 LIVE_TURNS=4 node tests/live/devices.mjs mbp real
 - `real` 是真实的 Codex 和 Claude 在两台各跑 1 轮，共 4 轮，花你本人的订阅额度。
 - `UX_BIN` 换要考的程序，`UX_PEER_BIN` 给第二台另一个版本，用来考 `versions`。
 - 断电是强杀第二台上的设备程序和它跑的活，断网是掐掉连接，合盖是把进程冻住。前两种 Hub 当场就知道连接没了。真的断电、拔网线和合盖时对面只是没声音，发现得更晚，这里试不出来，看「合盖睡眠」那一项最接近。
-- 飞书模拟端只收得到最后的文字，收不到卡片，审批卡片这里不考。
+- 飞书模拟端只收得到最后的文字，收不到卡片，审批卡片这里不考。它也证明不了说话的是你本人，所以在飞书里点名设备这一项记没跑。
+- 第二台叫 `macbook-pro`，别名是 `mbp`，带标签 `display=yes`。说话点名设备和项目要靠分类器听懂，用法和上面的 `LIVE_CLASSIFIER` 一样。
 
 成绩在 `.alex-test/devices/<版本>-<提交>-<时间>/`，会和上一次同样跑法的结果比。写着【不对】的就是没过的原因。`raw/` 里是两台的原始日志，不要提交。

@@ -200,29 +200,32 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 	log.Message = req.ExternalMsgID
 
 	choice, why := pointed(ctx, h, req, places)
-	if choice == "" {
+	if choice != "" {
+		_, id := decide.Target(choice)
+		hearPlace(ctx, h, &req, domain.ThreadID(id))
+	} else {
 		c := readClassifier(ctx, h)
-		// Only the owner's own words are sorted. What others say in a group is
-		// neither theirs to send elsewhere nor a reason to stop the owner's work.
-		mine := h.verifiedOwner(ctx, req.ownerBinding) && (req.feishuRoute == nil || req.feishuRoute.ChatType == "p2p")
-		if c.On && mine {
+		if c.On && ownWords(ctx, h, req) {
 			// What others can read is no place for a guess, and what they wrote
 			// there is not for the classifier to go by.
 			near := slices.DeleteFunc(slices.Clone(places), func(p place) bool { return p.shared })
 			near = near[:min(len(near), 8)]
-			said := talks(ctx, h, near)
+			said, where := talks(ctx, h, near), placesToName(ctx, h, req, "")
 			v, err := choose(ctx, h, c, func(stops bool) decide.Question {
 				list := slices.Clone(said)
 				for i := range list {
 					list[i].Running = list[i].Running && stops
 				}
-				return decide.Route(list, req.Prompt)
+				q := decide.Route(list, req.Prompt)
+				q.Also = where.asked
+				return q
 			})
 			if ctx.Err() != nil {
 				return SendResult{}, ctx.Err()
 			}
 			log.Skipped, log.MS = v.skipped, v.took.Milliseconds()
 			if err == nil {
+				where.heed(&req, v.Also)
 				real := func(choice string) string {
 					verb, talk := decide.Target(choice)
 					if k := slices.IndexFunc(said, func(t decide.Talk) bool { return t.ID == talk }); k >= 0 {

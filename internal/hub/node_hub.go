@@ -418,12 +418,12 @@ func (nh *NodeHub) byLoad(ctx context.Context) ([]domain.Node, error) {
 }
 
 // SelectNode chooses an online node matching optional preferredNodeID, harness capability, and labels.
-func (nh *NodeHub) SelectNode(ctx context.Context, preferred domain.NodeID, harness domain.HarnessKind, reqLabels map[string]string) (domain.Node, error) {
+func (nh *NodeHub) SelectNode(ctx context.Context, preferred domain.NodeID, harness domain.HarnessKind, reqLabels map[string]string, among spots) (domain.Node, error) {
 	nodes, err := nh.byLoad(ctx)
 	if err != nil {
 		return domain.Node{}, err
 	}
-	return SelectNodeForTask(nodes, nh.IsOnline, SelectionRequest{PreferredNode: preferred, Harness: harness, Labels: reqLabels})
+	return SelectNodeForTask(nodes, nh.IsOnline, SelectionRequest{PreferredNode: preferred, Harness: harness, Labels: reqLabels, Among: among})
 }
 
 func (nh *NodeHub) managedVersion(id domain.NodeID) int {

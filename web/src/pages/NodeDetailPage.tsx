@@ -40,6 +40,13 @@ function parseLabels(raw: string): Record<string, string> | null {
   return out;
 }
 
+/** 别名存在 alias 标签里，可以有几个。标签之间用逗号隔开，所以别名之间用顿号。 */
+function withAlias(labels: Record<string, string> | null, alias: string): Record<string, string> {
+  const { alias: _, ...rest } = labels ?? {};
+  const names = alias.split(/[、,，;；]/).map((name) => name.trim()).filter(Boolean);
+  return names.length ? { ...rest, alias: names.join("、") } : rest;
+}
+
 function sessionStatusMeta(status?: string): {
   label: string;
   tone: "info" | "warning" | "success" | "danger" | "neutral";
@@ -78,6 +85,7 @@ export function NodeDetailPage() {
   const [labelsInput, setLabelsInput] = useState("");
   const parsedLabels = parseLabels(labelsInput);
   const [nameInput, setNameInput] = useState("");
+  const [aliasInput, setAliasInput] = useState("");
   const [actionErr, setActionErr] = useState<string | null>(null);
   const [execHarness, setExecHarness] = useState<string | null>(null);
   const [catalogOpen, setCatalogOpen] = useState(false);
@@ -143,6 +151,11 @@ export function NodeDetailPage() {
     );
   }
 
+  const openNames = () => {
+    setNameInput(node.Name);
+    setAliasInput(node.Labels?.alias ?? "");
+    setRenameDlgOpen(true);
+  };
   const online = node.Status === "online";
   const labels = Object.entries(node.Labels ?? {});
   const totalModels = (node.Harnesses ?? []).reduce((sum, h) => sum + (h.Capabilities?.catalog?.models?.length ?? 0), 0);
@@ -203,13 +216,10 @@ export function NodeDetailPage() {
             <span className="sm:hidden">{t`标签`}</span>
           </Button>
           <IconButton
-            label={t`重命名`}
+            label={t`名称和别名`}
             size="sm"
             className="sm:hidden"
-            onClick={() => {
-              setNameInput(node.Name);
-              setRenameDlgOpen(true);
-            }}
+            onClick={openNames}
             icon={<Pencil className="size-3.5" strokeWidth={1.75} />}
           />
           <Button
@@ -217,11 +227,8 @@ export function NodeDetailPage() {
             size="sm"
             className="hidden sm:inline-flex"
             icon={<Pencil className="size-3.5" strokeWidth={1.75} />}
-            onClick={() => {
-              setNameInput(node.Name);
-              setRenameDlgOpen(true);
-            }}
-          >{t`重命名`}</Button>
+            onClick={openNames}
+          >{t`名称和别名`}</Button>
           <Button
             variant="secondary"
             size="sm"
@@ -301,7 +308,7 @@ export function NodeDetailPage() {
                         title={`${k}=${v}`}
                         className="max-w-[160px] truncate rounded bg-[var(--sunken)] px-1.5 py-0.5 font-mono text-[10.5px] text-[var(--ink-2)]"
                       >
-                        {k}={v}
+                        {k === "alias" ? t`也叫 ${v}` : `${k}=${v}`}
                       </span>
                     ))
                   )}
@@ -523,8 +530,7 @@ export function NodeDetailPage() {
       <Dialog
         open={renameDlgOpen}
         onOpenChange={setRenameDlgOpen}
-        title={t`重命名设备`}
-        description={t`更新设备在总台、拓扑图与模型矩阵中的显示名称。`}
+        title={t`名称和别名`}
         footer={
           <div className="flex items-center gap-2">
             <Button variant="secondary" size="sm" onClick={() => setRenameDlgOpen(false)}>{t`取消`}</Button>
@@ -532,17 +538,25 @@ export function NodeDetailPage() {
               variant="primary"
               size="sm"
               disabled={!nameInput.trim() || updateMetaMut.isPending}
-              onClick={() => updateMetaMut.mutate({ name: nameInput.trim() })}
-            >{t`保存名称`}</Button>
+              onClick={() => updateMetaMut.mutate({ name: nameInput.trim(), labels: withAlias(node.Labels, aliasInput) })}
+            >{t`保存`}</Button>
           </div>
         }
       >
-        <div className="pt-1">
+        <div className="flex flex-col gap-3 pt-1">
           <TextField
+            label={t`名称`}
             value={nameInput}
             onChange={(e) => setNameInput(e.target.value)}
             placeholder={t`输入新设备名`}
             aria-label={t`新设备名称`}
+          />
+          <TextField
+            label={t`别名`}
+            value={aliasInput}
+            onChange={(e) => setAliasInput(e.target.value)}
+            placeholder={t`例如：mbp、笔记本`}
+            hint={t`你平时怎么叫它。开了分类器后，说「派到 mbp 去做」就会去这台。有几个就用顿号隔开。`}
           />
         </div>
       </Dialog>

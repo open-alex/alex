@@ -44,9 +44,9 @@ test("拓扑折叠、在线筛选、刷新目录、进入执行器与技术细�
 
 test("修改设备名和能力标签后刷新可见，不接受损坏的标签", async ({ page, request }) => {
   await page.goto("/nodes/" + (await nodes(request))[0].ID);
-  await button(page, "重命名").click();
+  await button(page, "名称和别名").click();
   await page.getByLabel("新设备名称").fill("ci-runner");
-  await button(page, "保存名称").click();
+  await button(page, "保存").click();
   await expect(page.getByRole("heading", { name: "ci-runner" })).toBeVisible();
   await button(page, "编辑标签").click();
   const field = page.getByRole("textbox", { name: "设备能力标签" });

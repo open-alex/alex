@@ -263,7 +263,7 @@ export function NodesPage() {
                                       title={`${k}=${v}`}
                                       className="max-w-[160px] truncate rounded bg-[var(--sunken)] px-1.5 py-0.5 font-mono text-[10.5px] text-[var(--ink-2)]"
                                     >
-                                      {k}={v}
+                                      {k === "alias" ? t`也叫 ${v}` : `${k}=${v}`}
                                     </span>
                                   ))}
                                   {labels.length > 3 && (

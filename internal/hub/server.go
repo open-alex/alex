@@ -335,6 +335,8 @@ type SendRequest struct {
 	ThreadID             domain.ThreadID       `json:"thread_id,omitempty"`
 	MissionID            domain.MissionID      `json:"mission_id,omitempty"`
 	NodeName             string                `json:"node,omitempty"`
+	Nodes                []domain.NodeID       `json:"nodes,omitempty"`      // any of these will do
+	ProjectID            string                `json:"project_id,omitempty"` // for a new conversation
 	Tier                 string                `json:"tier,omitempty"`
 	Harness              domain.HarnessKind    `json:"harness,omitempty"`
 	Model                string                `json:"model,omitempty"`
@@ -399,6 +401,10 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 		}
 	}
 	req.PermissionMode = domain.NormalizePermissionMode(req.PermissionMode)
+	among, err := placeTurn(ctx, h, &req)
+	if err != nil {
+		return SendResult{}, err
+	}
 
 	// Why the conversation goes on in a new session, and whether that one has
 	// to do without what was said so far.
@@ -408,7 +414,6 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 	}
 	var priorSess *domain.Session
 	if req.ThreadID != "" {
-		var err error
 		if fresh, err = clearTheWay(ctx, h, req, fresh); err != nil {
 			return SendResult{}, err
 		}
@@ -509,7 +514,7 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 		} else {
 			stay.CWD = req.CWD
 		}
-		node, cand, fallbackUsed, err = h.resolveTierCandidate(ctx, tierUsed, reqNodeName, reqHarness, req.Labels, stay)
+		node, cand, fallbackUsed, err = h.resolveTierCandidate(ctx, tierUsed, reqNodeName, reqHarness, req.Labels, stay, among)
 		if err != nil {
 			return SendResult{}, err
 		}
@@ -540,15 +545,15 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 				reqHarness = priorSess.Harness
 			}
 		} else {
-			if reqNodeName == "" && len(req.Labels) == 0 {
-				reqNodeName = string(defaultNode(ctx, h, req.CWD))
-			}
 			if reqHarness == "" && rtCfg.DefaultHarness != "" {
 				reqHarness = domain.HarnessKind(rtCfg.DefaultHarness)
 			}
+			if reqNodeName == "" && len(req.Labels) == 0 {
+				reqNodeName = string(defaultNode(ctx, h, req.CWD, reqHarness, among))
+			}
 		}
 
-		node, err = h.nodes.SelectNode(ctx, domain.NodeID(reqNodeName), reqHarness, req.Labels)
+		node, err = h.nodes.SelectNode(ctx, domain.NodeID(reqNodeName), reqHarness, req.Labels, among)
 		if err != nil {
 			return SendResult{}, err
 		}
@@ -622,25 +627,13 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 			fresh = cmp.Or(fresh, say.T("群聊里只能用只读权限"))
 		}
 	}
-	cwd := req.CWD
+	cwd := cmp.Or(among[node.ID].dir, req.CWD)
 	if cwd == "" && priorSess != nil {
 		cwd = priorSess.CWD
 	}
-	if cwd == "" {
-		cwd = "."
-	}
-	var exclusiveKey string
-	workdir := cwd
-	if cwd != "." && req.PermissionMode != domain.PermPlan {
-		info, err := h.nodes.workdirInfo(ctx, node.ID, cwd)
-		if err = cmp.Or(err, stoppedBefore(ctx, h, req.switchedFrom)); err != nil { // the look may have taken seconds
-			return SendResult{}, fmt.Errorf("inspect workdir: %w", err)
-		}
-		if info.GitRoot == "" {
-			exclusiveKey = WorkdirLockKey(node.ID, info.Dir)
-		} else {
-			workdir = info.GitRoot
-		}
+	cwd, workdir, exclusiveKey, err := workplace(ctx, h, req, node, cmp.Or(cwd, "."), among[node.ID])
+	if err != nil {
+		return SendResult{}, err
 	}
 	if req.ThreadID == "" {
 		title := cleanThreadTitle(cmp.Or(req.title, req.Prompt))
