@@ -734,6 +734,27 @@ func TestReleaseCheckWritesNothing(t *testing.T) {
 			t.Fatalf("this does not show: %s", write)
 		}
 	}
+
+	// SQLite leaves the file alone when a row is given the values it has. That does
+	// not show in it, but it is refused where nothing may be written.
+	files := []string{path, path + "-wal"}
+	allow := func(mode os.FileMode) {
+		for _, file := range files {
+			if err := os.Chmod(file, mode); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	allow(0o400)
+	t.Cleanup(func() { allow(0o600) })
+	if out, err := s.release("", 30, "--evidence", s.evidence(built.newer, built.next)); err != nil {
+		t.Errorf("the check needs to write: %v\n%s", err, out)
+	}
+	other := s.raw(path)
+	defer func() { _ = other.Close() }()
+	if _, err := other.ExecContext(t.Context(), "UPDATE nodes SET last_seen_at=last_seen_at"); err == nil {
+		t.Fatal("the same values can be written, so this would not show")
+	}
 }
 
 func TestReleaseBadVersionStaysAndTheFixFollows(t *testing.T) {
@@ -789,6 +810,118 @@ func TestReleaseFinishesAfterBeingKilled(t *testing.T) {
 				t.Errorf("%s messages left", messages)
 			}
 		})
+	}
+}
+
+// By the time the same command runs again the commit may have failed its checks.
+// It is not taken then, and the station does not stay down for that either.
+func TestReleaseComesBackFromBeingKilledWithoutWhatFailed(t *testing.T) {
+	for _, tc := range []struct {
+		kill, fails string
+		running     string // which one the script had put in place
+	}{
+		{"bootout node 1", "GitHub", built.old},
+		{"bootout hub 1", "GitHub", built.old},
+		{"bootout hub 1", "Linux", built.old},
+		{"bootout hub 1", "GitHub, and its name takes a while to go", built.old},
+		{"bootout hub 1", "GitHub, and somebody presses Ctrl-C again", built.old},
+		{"bootout hub 1", "Ctrl-C", built.old},
+		{"bootstrap hub 1", "GitHub", built.next},
+		{"bootstrap node 1", "GitHub", built.next},
+	} {
+		t.Run(tc.kill+" "+tc.fails, func(t *testing.T) {
+			s := newStation(t)
+			evidence := s.evidence(built.newer, built.next)
+			if strings.Contains(tc.fails, "takes a while") { // the script sees it as running and goes on to the device
+				s.write("fake/launchctl", strings.Replace(fakeLaunchctl, "sleep 0.3\n", `[ "${name##*.}" = node ] || until grep -q "bootstrap node" calls; do sleep 0.1; done`+"\n", 1))
+			}
+			if _, err := s.release(tc.kill, 30, "--evidence", evidence, "apply"); err == nil {
+				t.Fatal("the script was not killed")
+			}
+			complete := tc.kill == "bootstrap node 1"
+			if complete { // it had only not noted that it was done
+				s.expectLive(tc.running)
+			}
+			says := "GitHub 上的检查没有通过"
+			switch tc.fails {
+			case "Ctrl-C":
+				says = "收到信号 2"
+				s.write("fake/gh", "#!/bin/sh\nkill -s INT $PPID\nsleep 5\n")
+			case "Linux":
+				says = "本机的 Linux 容器里没有通过"
+				s.write(filepath.Join(filepath.Base(evidence), "linux/result.json"), fmt.Sprintf(`{"result":"failed","reason":"Go 用例没有全部通过","commit":%q}`, built.next))
+			default:
+				s.onGitHub("completed", "failure")
+			}
+			installed := s.read("bin/alex")
+
+			// A look only says so.
+			out, _ := s.release("", 30, "--evidence", evidence)
+			if !complete {
+				s.expect(out, says, "上一次换到一半就断了", "加 apply")
+			}
+			if strings.Contains(tc.fails, "presses Ctrl-C") {
+				s.interrupt = "bootstrap hub 1"
+			}
+			out, err := s.release("", 30, "--evidence", evidence, "apply")
+			if err == nil {
+				t.Error("reported as done")
+			}
+			s.expect(out, says)
+			s.expectLive(tc.running)
+			if s.read("bin/alex") != installed {
+				t.Error("another program was put in place")
+			}
+			if complete {
+				s.expect(out, "正式站已经换好，带着这个问题在运行")
+			} else {
+				s.expect(out, "上一次换到一半就断了", "已经拉起来", "运行的是 "+tc.running[:8])
+			}
+			if strings.Contains(out, "正式站没有动") {
+				t.Error("says that nothing was done to the station")
+			}
+			if messages := s.value(filepath.Join(s.home, "alex.db"), "SELECT count(*) FROM messages"); messages != "3" {
+				t.Errorf("%s messages left", messages)
+			}
+
+			// That was it. From now on there is nothing half done, and a station that
+			// somebody stops by hand stays so.
+			if _, record := s.record(); record["phase"] == "switching" {
+				t.Error("the record still says halfway")
+			}
+			calls := s.calls()
+			if out, err = s.release("", 30, "--evidence", evidence, "apply"); err == nil || strings.Contains(out, "换到一半") || s.calls() != calls {
+				t.Errorf("%v, and the services were touched again: %v", err, s.calls() != calls)
+			}
+			if s.expect(out, says); !complete && tc.running == built.old {
+				s.expect(out, "正式站没有动")
+			}
+			s.expectLive(tc.running)
+		})
+	}
+}
+
+// Somebody may have started it by hand meanwhile. Then nothing is left to do for it.
+func TestReleaseLeavesAStationAloneThatCameBackByHand(t *testing.T) {
+	s := newStation(t)
+	evidence := s.evidence(built.update, built.next)
+	if _, err := s.release("bootout hub 1", 30, "--evidence", evidence, "apply"); err == nil {
+		t.Fatal("the script was not killed")
+	}
+	s.eventually("the Hub is down", func() bool { _, err := os.Stat(filepath.Join(s.services, label+"hub.pid")); return err != nil })
+	for _, name := range []string{"hub", "node"} {
+		s.must("launchctl", "bootstrap", "gui/0", filepath.Join(s.dir, "agents", label+name+".plist"))
+	}
+	s.expectLive(built.old)
+	s.onGitHub("completed", "failure")
+	calls := s.calls()
+	out, err := s.release("", 30, "--evidence", evidence, "apply")
+	if err == nil || s.calls() != calls || strings.Contains(out, "换到一半") {
+		t.Errorf("%v, and the services were touched: %v", err, s.calls() != calls)
+	}
+	s.expect(out, "正式站没有动")
+	if _, record := s.record(); record["phase"] == "switching" {
+		t.Error("the record still says halfway")
 	}
 }
 
@@ -858,6 +991,25 @@ func TestReleaseRefusesAServiceWithAnotherHome(t *testing.T) {
 		t.Errorf("services were touched:\n%s", calls)
 	}
 	s.expectLive(built.old)
+
+	// Nor does the station come back that way after a switch that broke off.
+	elsewhere := s.read("agents/" + label + "node.plist")
+	s.agent("node", s.home, s.program, "node", "up", "--name", "workstation", "--harnesses", "fake", "--hub-url", s.url)
+	fixed := s.read("agents/" + label + "node.plist")
+	if _, err := s.release("bootout hub 1", 30, "--evidence", s.evidence(built.update, built.next), "apply"); err == nil {
+		t.Fatal("the script was not killed")
+	}
+	s.write("agents/"+label+"node.plist", elsewhere)
+	out, _ = s.release("", 30, "--evidence", s.evidence(built.update, built.next), "apply")
+	s.expect(out, "还没有完全恢复", label+"node", "ALEX_HOME")
+	if strings.Contains(s.calls(), "bootstrap") {
+		t.Error("started what would look for its data elsewhere")
+	}
+	s.write("agents/"+label+"node.plist", fixed)
+	if _, err := s.release("", 30, "--evidence", s.evidence(built.update, built.next), "apply"); err != nil {
+		t.Error(err)
+	}
+	s.expectLive(built.next)
 }
 
 // Neither a full disk nor a second Ctrl-C may keep the station down.
@@ -1138,9 +1290,9 @@ func TestReleaseNeedsAWordFromLinux(t *testing.T) {
 	}
 }
 
-// What is known to fail on GitHub goes nowhere, whatever state the station is in
-// and whatever the owner is told to add to the command.
-func TestReleaseNeverTakesWhatFailedOnGitHub(t *testing.T) {
+// What is known to fail, on GitHub or on Linux here, goes nowhere, whatever state
+// the station is in and whatever the owner is told to add to the command.
+func TestReleaseNeverTakesWhatIsKnownToFail(t *testing.T) {
 	for _, tc := range []struct {
 		name             string
 		down, unfinished bool
@@ -1153,12 +1305,18 @@ func TestReleaseNeverTakesWhatFailedOnGitHub(t *testing.T) {
 		{"the last release did not finish and it passed here", false, true, "passed", "", nil},
 		{"the first look got no answer", false, false, "not_run", "offline", []string{"--without-linux"}},
 		{"it failed during the trial", false, false, "passed", githubPending, nil},
+		{"the station is down and it failed here", true, false, "failed", "", []string{"--without-linux"}},
+		{"the last release did not finish and it failed here", false, true, "failed", "", []string{"--without-linux"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := newStation(t)
 			evidence := s.evidence(built.update, built.next)
 			s.write(filepath.Join(filepath.Base(evidence), "linux/result.json"), fmt.Sprintf(`{"result":%q,"reason":"容器服务没有开","commit":%q}`, tc.here, built.next))
-			s.onGitHub("completed", "failure")
+			says := []string{"GitHub 上的检查没有通过", "TestOnLinux", "正式站没有动"}
+			if s.onGitHub("completed", "failure"); tc.here == "failed" {
+				says = []string{"本机的 Linux 容器里没有通过", "正式站没有动"}
+				s.onGitHub("completed", "success")
+			}
 			if tc.first == "offline" { // the answer after it is the one that counts
 				s.write("github-first", "")
 			} else if tc.first != "" {
@@ -1174,9 +1332,9 @@ func TestReleaseNeverTakesWhatFailedOnGitHub(t *testing.T) {
 			calls := s.calls()
 			out, err := s.release("", 30, append([]string{"--evidence", evidence, "apply"}, tc.more...)...)
 			if err == nil {
-				t.Error("released what is known to fail on GitHub")
+				t.Error("released what is known to fail")
 			}
-			s.expect(out, "GitHub 上的检查没有通过", "TestOnLinux", "正式站没有动")
+			s.expect(out, says...)
 			if both := strings.Contains(out, "两边不一致"); both != (tc.here == "passed") {
 				t.Errorf("says that the two disagree: %v", both)
 			}
