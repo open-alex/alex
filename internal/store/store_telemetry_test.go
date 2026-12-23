@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -293,13 +294,15 @@ func TestCacheCountersAcrossAdaptersAndRange(t *testing.T) {
 // What each executor puts into its numbers, checked 2026-12-23:
 //   - Claude: total_cost_usd is what the conversation has cost since it began, usage
 //     is this turn only. Since 2.1.277 a resumed one goes on from where it was.
+//     A stopped turn closes with a report like any other. A killed one has none, and
+//     no later total contains its cost.
 //     https://code.claude.com/docs/en/agent-sdk/cost-tracking
 //   - Antigravity: every counter in a result is the conversation's, and input leaves
 //     cache reads out. https://antigravity.google/docs/cli/headless/
 //   - Codex: "last" is one request. Pi: one message.
 //
-// The first two cases are real resumed conversations, recorded with Claude 2.1.346
-// and agy 1.5.30.
+// The first three cases are real conversations, recorded with Claude 2.1.354 and
+// agy 1.5.30.
 func TestEachTurnCountsOnce(t *testing.T) {
 	type row struct {
 		session              string
@@ -316,10 +319,26 @@ func TestEachTurnCountsOnce(t *testing.T) {
 		lastIn, lastRead, lastO int64
 		lastCost                float64
 	}{
-		"Claude 接着聊": {
-			rows:  []row{{"a", cc, 3, 0, 24143, 6, 0.096704}, {"a", cc, 3, 23936, 873, 6, 0.1051152}},
-			turns: 2, in: 48958, read: 23936, out: 12, cost: 0.1051152,
-			lastIn: 24812, lastRead: 23936, lastO: 6, lastCost: 0.0084112,
+		"Claude 停掉第二轮再接着聊": {
+			rows: []row{
+				{"a", cc, 2, 14552, 12108, 12, 0.0636984},
+				{"a", cc, 4, 26660, 99, 234, 0.0742214}, // stopped
+				{"a", cc, 4, 26759, 380, 157, 0.0846292},
+				{"a", cc, 2, 27139, 1081, 4, 0.09555},
+				{"a", cc, 8, 85526, 547, 114, 0.1177022}, // three requests
+			},
+			turns: 5, in: 194871, read: 180636, out: 521, cost: 0.1177022, // as its modelUsage says
+			lastIn: 86081, lastRead: 85526, lastO: 114, lastCost: 0.0221522,
+		},
+		"Claude 第二轮被强杀再接着聊": {
+			rows: []row{
+				{"a", cc, 2, 14552, 12116, 4, 0.0635784},
+				{"a", cc, 4, 26668, 92, 0, 0}, // its one request, there was no closing report
+				{"a", cc, 4, 26760, 344, 341, 0.0774864},
+				{"a", cc, 2, 27104, 1271, 7, 0.0894102},
+			},
+			turns: 4, in: 108919, read: 95084, out: 352, cost: 0.0894102,
+			lastIn: 28377, lastRead: 27104, lastO: 7, lastCost: 0.0119238,
 		},
 		"Antigravity 接着聊": {
 			rows:  []row{{"a", agy, 31932, 0, 0, 64, 0}, {"a", agy, 36657, 28313, 0, 112, 0}},
@@ -341,11 +360,6 @@ func TestEachTurnCountsOnce(t *testing.T) {
 			turns: 3, in: 1085, read: 115, out: 46, restarts: 1,
 			lastIn: 40, lastRead: 20, lastO: 2,
 		},
-		"Claude 崩溃后报的零不算重新起算": {
-			rows:  []row{{"a", cc, 10, 0, 0, 1, 0.1}, {"a", cc, 0, 0, 0, 0, 0}, {"a", cc, 10, 0, 0, 1, 0.25}},
-			turns: 3, in: 20, out: 2, cost: 0.25,
-			lastIn: 10, lastO: 1, lastCost: 0.15,
-		},
 		"一轮里报两次": {
 			rows:  []row{{"a", cc, 10, 0, 0, 1, 0.1}, {"a", cc, 10, 0, 0, 1, 0.2}, {"a", cc, 5, 0, 0, 1, 0.21}},
 			turns: 3, in: 25, out: 3, cost: 0.21,
@@ -358,7 +372,7 @@ func TestEachTurnCountsOnce(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			s, _ := openTestStore(t)
+			s, dir := openTestStore(t)
 			ctx, now := t.Context(), time.Now().UTC()
 			for i, r := range tc.rows {
 				if err := s.RecordUsage(ctx, domain.UsageEvent{
@@ -369,44 +383,67 @@ func TestEachTurnCountsOnce(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			from := "new"
 			same := func(where string, in, read, out int64, cost float64) {
 				t.Helper()
+				where = from + " database, " + where
 				if in != tc.in || read != tc.read || out != tc.out || math.Abs(cost-tc.cost) > 1e-9 {
 					t.Errorf("%s: input %d, cached %d, output %d, $%.7f; want %d, %d, %d, $%.7f", where, in, read, out, cost, tc.in, tc.read, tc.out, tc.cost)
 				}
 			}
-			sum, err := s.GetThreadUsageSummary(ctx, "thr", domain.SessionID(tc.rows[len(tc.rows)-1].session))
-			if err != nil || sum.Turns != tc.turns {
-				t.Errorf("%d turns under the conversation, want %d: %v", sum.Turns, tc.turns, err)
+			check := func(s *Store) {
+				t.Helper()
+				sum, err := s.GetThreadUsageSummary(ctx, "thr", domain.SessionID(tc.rows[len(tc.rows)-1].session))
+				if err != nil || sum.Turns != tc.turns {
+					t.Errorf("%d turns under the conversation, want %d: %v", sum.Turns, tc.turns, err)
+				}
+				same("under the conversation", sum.InputTokens, sum.CachedInputTokens, sum.OutputTokens, sum.CostUSD)
+				rep, err := s.GetTelemetryUsage(ctx, "7d", now)
+				if err != nil {
+					t.Fatal(err)
+				}
+				same("usage page", rep.Totals.InputTokens, rep.Totals.CachedInputTokens, rep.Totals.OutputTokens, rep.Totals.TotalCostUSD)
+				if n := rep.ByHarness[0].Restarts; n != tc.restarts {
+					t.Errorf("%d totals fell back, want %d", n, tc.restarts)
+				}
+				all, err := s.GetTelemetrySummary(ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				same("status", all.InputTokens, all.CachedInputTokens, all.OutputTokens, all.TotalCostUSD)
+				by, err := s.GetHarnessUsageSummary(ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var in, read, out int64
+				var cost float64
+				for _, u := range by {
+					in, read, out, cost = in+u.InputTokens, read+u.CachedTokens, out+u.OutputTokens, cost+u.CostUSD
+				}
+				same("models page", in, read, out, cost)
+				last, err := s.TurnUsage(ctx, fmt.Sprint("u", len(tc.rows)-1))
+				if err != nil || last.InputTokens != tc.lastIn || last.CachedInputTokens != tc.lastRead || last.OutputTokens != tc.lastO || math.Abs(last.CostUSD-tc.lastCost) > 1e-9 {
+					t.Errorf("last turn %+v, want input %d, cached %d, output %d, $%.7f: %v", last, tc.lastIn, tc.lastRead, tc.lastO, tc.lastCost, err)
+				}
 			}
-			same("under the conversation", sum.InputTokens, sum.CachedInputTokens, sum.OutputTokens, sum.CostUSD)
-			rep, err := s.GetTelemetryUsage(ctx, "7d", now)
+			check(s)
+			// One that recorded these reports before it knew to compare them.
+			if _, err := s.writer.ExecContext(ctx, `DROP TRIGGER usage_events_baseline;
+ALTER TABLE usage_events DROP COLUMN restarted;
+ALTER TABLE usage_events DROP COLUMN was_input;
+ALTER TABLE usage_events DROP COLUMN was_cached;
+ALTER TABLE usage_events DROP COLUMN was_output;
+ALTER TABLE usage_events DROP COLUMN was_cost`); err != nil {
+				t.Fatal(err)
+			}
+			_ = s.Close()
+			old, err := Open(ctx, filepath.Join(dir, "alex.db"))
 			if err != nil {
 				t.Fatal(err)
 			}
-			same("usage page", rep.Totals.InputTokens, rep.Totals.CachedInputTokens, rep.Totals.OutputTokens, rep.Totals.TotalCostUSD)
-			if n := rep.ByHarness[0].Restarts; n != tc.restarts {
-				t.Errorf("%d totals fell back, want %d", n, tc.restarts)
-			}
-			all, err := s.GetTelemetrySummary(ctx)
-			if err != nil {
-				t.Fatal(err)
-			}
-			same("status", all.InputTokens, all.CachedInputTokens, all.OutputTokens, all.TotalCostUSD)
-			by, err := s.GetHarnessUsageSummary(ctx)
-			if err != nil {
-				t.Fatal(err)
-			}
-			var in, read, out int64
-			var cost float64
-			for _, u := range by {
-				in, read, out, cost = in+u.InputTokens, read+u.CachedTokens, out+u.OutputTokens, cost+u.CostUSD
-			}
-			same("models page", in, read, out, cost)
-			last, err := s.TurnUsage(ctx, fmt.Sprint("u", len(tc.rows)-1))
-			if err != nil || last.InputTokens != tc.lastIn || last.CachedInputTokens != tc.lastRead || last.OutputTokens != tc.lastO || math.Abs(last.CostUSD-tc.lastCost) > 1e-9 {
-				t.Errorf("last turn %+v, want input %d, cached %d, output %d, $%.7f: %v", last, tc.lastIn, tc.lastRead, tc.lastO, tc.lastCost, err)
-			}
+			defer func() { _ = old.Close() }()
+			from = "old"
+			check(old)
 		})
 	}
 }
@@ -465,7 +502,7 @@ func TestContextIsWhatTheExecutorReported(t *testing.T) {
 	want(tell(claude), 0, 0)
 	claude.ContextTokens, claude.ContextWindow = 61_000, 1_000_000
 	want(tell(claude), 61_000, 1_000_000)
-	// A stopped turn has no closing report, and only that one names the window.
+	// A killed turn has no closing report, and only that one names the window.
 	claude.ContextTokens, claude.ContextWindow = 64_000, 0
 	want(tell(claude), 64_000, 1_000_000)
 	claude.Model = "claude-haiku-5"

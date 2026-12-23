@@ -16,24 +16,18 @@ import (
 //
 // Claude's cost and all of Antigravity's counters are totals since the conversation
 // began, so what the last report had said comes off; Codex and Pi report every
-// request by itself. A total that is smaller than the one before began again. A
-// report of nothing is how Claude ends after a crash and is no total to go on from.
+// request by itself. A total that is smaller than the one before began again.
 // input_tokens includes cache reads and writes, which Claude and Antigravity
-// report apart. Sources and versions: TestEachTurnCountsOnce.
-const turnUsage = `(SELECT n,id,session_id,thread_id,node_id,harness,model,prefix_reused,created_at,context_tokens,context_window,
-  input_tokens-IIF(goes_on AND harness='agy',was_input,0)
-    +IIF(harness IN ('cc','agy'),cached_input_tokens,0)-IIF(goes_on AND harness='agy',was_cached,0)+IIF(harness='cc',cache_write_tokens,0) AS input_tokens,
-  cached_input_tokens-IIF(goes_on AND harness='agy',was_cached,0) AS cached_input_tokens,
+// report apart. The was_ columns are filled in by usageBaseline. Sources and
+// versions: TestEachTurnCountsOnce.
+const turnUsage = `(SELECT rowid AS n,id,session_id,thread_id,node_id,harness,model,prefix_reused,created_at,context_window,restarted,
+  input_tokens-was_input*(1-restarted)
+    +IIF(harness IN ('cc','agy'),cached_input_tokens,0)-was_cached*(1-restarted)+IIF(harness='cc',cache_write_tokens,0) AS input_tokens,
+  cached_input_tokens-was_cached*(1-restarted) AS cached_input_tokens,
   cache_write_tokens,
-  output_tokens-IIF(goes_on AND harness='agy',was_output,0) AS output_tokens,
-  cost_usd-IIF(goes_on,was_cost,0) AS cost_usd,
-  was_cost IS NOT NULL AND NOT goes_on AND IIF(harness='cc',cost_usd,input_tokens+output_tokens)>0 AS restarted
-FROM (SELECT e.rowid AS n,e.*,p.input_tokens AS was_input,p.cached_input_tokens AS was_cached,p.output_tokens AS was_output,p.cost_usd AS was_cost,
-    p.rowid IS NOT NULL AND e.cost_usd>=p.cost_usd AND (e.harness='cc' OR e.input_tokens>=p.input_tokens AND e.cached_input_tokens>=p.cached_input_tokens AND e.output_tokens>=p.output_tokens) AS goes_on
-  FROM usage_events e LEFT JOIN usage_events p ON p.rowid=(SELECT b.rowid FROM usage_events b
-    WHERE e.harness IN ('cc','agy') AND b.session_id=e.session_id AND (b.created_at,b.rowid)<(e.created_at,e.rowid)
-      AND IIF(e.harness='cc',b.cost_usd,b.input_tokens+b.output_tokens)>0
-    ORDER BY b.created_at DESC,b.rowid DESC LIMIT 1)))`
+  output_tokens-was_output*(1-restarted) AS output_tokens,
+  cost_usd-was_cost*(1-restarted) AS cost_usd
+FROM usage_events)`
 
 type CacheSample struct {
 	Records int64 `json:"records"`

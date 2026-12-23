@@ -330,7 +330,34 @@ CREATE INDEX IF NOT EXISTS idx_messages_thread ON messages(thread_id, created_at
 CREATE INDEX IF NOT EXISTS idx_approvals_status ON approvals(status, expires_at);
 CREATE INDEX IF NOT EXISTS idx_usage_session ON usage_events(session_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_usage_thread ON usage_events(thread_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_usage_created ON usage_events(created_at);
 `
+
+// usageBaseline has every running total carry what the one before it had said, for
+// turnUsage to take off. The database does it itself, so that rows an older program
+// writes after a step back are right too. A report without a cost is what a killed
+// Claude turn or one that could not resume leaves, and is no total to go on from.
+const (
+	usageBaseline = `ALTER TABLE usage_events ADD COLUMN was_input INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE usage_events ADD COLUMN was_cached INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE usage_events ADD COLUMN was_output INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE usage_events ADD COLUMN was_cost REAL NOT NULL DEFAULT 0;
+ALTER TABLE usage_events ADD COLUMN restarted INTEGER NOT NULL DEFAULT 0;
+` + noteLastTotal + `;
+CREATE TRIGGER usage_events_baseline AFTER INSERT ON usage_events BEGIN
+` + noteLastTotal + ` AND usage_events.id=NEW.id;
+END;`
+	noteLastTotal = `UPDATE usage_events SET was_cost=p.cost_usd,
+  was_input=IIF(p.harness='agy',p.input_tokens,0),was_cached=IIF(p.harness='agy',p.cached_input_tokens,0),was_output=IIF(p.harness='agy',p.output_tokens,0),
+  restarted=usage_events.cost_usd<p.cost_usd OR p.harness='agy' AND
+    (usage_events.input_tokens<p.input_tokens OR usage_events.cached_input_tokens<p.cached_input_tokens OR usage_events.output_tokens<p.output_tokens)
+FROM usage_events p
+WHERE usage_events.harness IN ('cc','agy') AND IIF(usage_events.harness='cc',usage_events.cost_usd,usage_events.input_tokens+usage_events.output_tokens)>0
+  AND p.rowid=(SELECT b.rowid FROM usage_events b
+    WHERE b.session_id=usage_events.session_id AND (b.created_at,b.rowid)<(usage_events.created_at,usage_events.rowid)
+      AND IIF(b.harness='cc',b.cost_usd,b.input_tokens+b.output_tokens)>0
+    ORDER BY b.created_at DESC,b.rowid DESC LIMIT 1)`
+)
 
 func newerSchemaError(version int) error {
 	return say.Errorf("数据库是第 %d 版，这个程序只认识到第 %d 版，没有改动它。请换用新版程序", version, SchemaVersion)
@@ -391,6 +418,7 @@ func (s *Store) migrate(ctx context.Context) error {
 		{"messages", "recalled", `ALTER TABLE messages ADD COLUMN recalled INTEGER NOT NULL DEFAULT 0`},
 		{"usage_events", "context_tokens", `ALTER TABLE usage_events ADD COLUMN context_tokens INTEGER NOT NULL DEFAULT 0`},
 		{"usage_events", "context_window", `ALTER TABLE usage_events ADD COLUMN context_window INTEGER NOT NULL DEFAULT 0`},
+		{"usage_events", "restarted", usageBaseline},
 		{"triggers", "name", `ALTER TABLE triggers ADD COLUMN name TEXT NOT NULL DEFAULT ''`},
 		{"triggers", "prompt", `ALTER TABLE triggers ADD COLUMN prompt TEXT NOT NULL DEFAULT ''`},
 		{"triggers", "tier", `ALTER TABLE triggers ADD COLUMN tier TEXT NOT NULL DEFAULT ''`},
@@ -489,6 +517,14 @@ func (s *Store) ensureColumn(ctx context.Context, table, col, ddl string) error 
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	_, err = s.writer.ExecContext(ctx, ddl)
-	return err
+	// All of it or nothing: the column is what says that it was done.
+	tx, err := s.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, ddl); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
