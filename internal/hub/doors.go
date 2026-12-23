@@ -23,9 +23,10 @@ import (
 // whose the thing is that it changes. A GET is here only if it changes something.
 
 type door struct {
-	who who
-	why string // for anybody: what keeps it away from what is the owner's
-	say string // what to tell those it is closed to, if there is something better to say
+	who   who
+	about string // for a tool that changes somebody's thing: goal or task, and its arguments name which
+	why   string // for anybody: what keeps it away from what is the owner's
+	say   string // what to tell those it is closed to, if there is something better to say
 }
 
 type who int
@@ -152,8 +153,8 @@ var doors = map[string]door{
 // reads, none of these is offered.
 var toolDoors = map[string]door{
 	ownerRequestTool:         {who: onlyTheOwner}, // ownerRequest looks for his very sentence
-	"alex_mission_revise":    {who: whoseItIs, say: notYourGoal},
-	"alex_task_update":       {who: whoseItIs, say: notYourGoal},
+	"alex_mission_revise":    {who: whoseItIs, about: "goal", say: notYourGoal},
+	"alex_task_update":       {who: whoseItIs, about: "task", say: notYourGoal},
 	"alex_session_send":      {who: whoeverSpeaks}, // goes on in the name of the turn it is called in, see aModel
 	"alex_kb_write":          {who: anybody, why: "what others have it write down is kept apart from what the owner said, see trustOf"},
 	"alex_kb_forget":         {who: anybody, why: "asks for approval every time"},
@@ -348,7 +349,7 @@ func letsTool(ctx context.Context, h *Hub, sess domain.Session, th domain.Thread
 	}
 	_ = json.Unmarshal(args, &in)
 	it := thing{"goal", cmp.Or(in.Mission, string(th.MissionID))}
-	if in.Task != "" {
+	if d.about == "task" {
 		it = thing{"task", in.Task}
 	}
 	if may(ctx, h, worksFor(ctx, h, sess), it) != changes {

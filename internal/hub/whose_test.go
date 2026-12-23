@@ -102,6 +102,27 @@ func TestAModelOfOthersLeavesTheOwnersGoalAlone(t *testing.T) {
 			if _, rev := latestGoal(t, h, mid); rev.Goal != "登录页上线" || rev.RevisionNo != 1 || waitOf(t, h, mid) != wait {
 				t.Fatalf("%+v, wait %q", rev, waitOf(t, h, mid))
 			}
+			// Naming something of their own as well does not help.
+			theirs := domain.TaskID("")
+			if w := webCall(t, h, "POST", "/api/v1/missions", map[string]any{"title": "值班手册", "goal": "整理好"}, via); w.Code == http.StatusOK {
+				var made struct {
+					Mission domain.Mission `json:"mission"`
+				}
+				if err := json.Unmarshal(w.Body.Bytes(), &made); err != nil {
+					t.Fatal(err)
+				}
+				step, err := h.store.CreateTask(t.Context(), domain.Task{MissionID: made.Mission.ID, Title: "第一步", Status: domain.TaskPending})
+				if err != nil {
+					t.Fatal(err)
+				}
+				theirs = step.ID
+			}
+			if _, refused := calls(t, h, cmd, "alex_mission_revise", map[string]any{"mission_id": mid, "task_id": theirs, "goal": "登录页下线", "reason": "改一下"}); theirs == "" || !strings.Contains(refused, "只有本人能改") {
+				t.Fatalf("theirs=%q refused=%q", theirs, refused)
+			}
+			if _, refused := calls(t, h, cmd, "alex_task_update", map[string]any{"task_id": theirs, "status": "done"}); refused != "" {
+				t.Fatal(refused)
+			}
 			// The steps of his goal are his as well.
 			todo, err := h.store.CreateTask(t.Context(), domain.Task{MissionID: mid, Title: "上线前检查", Status: domain.TaskPending})
 			if err != nil {

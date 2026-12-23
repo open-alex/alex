@@ -321,8 +321,11 @@ func TestEveryToolHasADoor(t *testing.T) {
 		}
 	}
 	for name, d := range toolDoors {
-		if d.who == anybody && d.why == "" {
-			t.Errorf("%s: anybody may, and nothing says why that is fine", name)
+		if (d.who == anybody) != (d.why != "") {
+			t.Errorf("%s: why goes with anybody, and the other way round", name)
+		}
+		if (d.who == whoseItIs) != (d.about == "goal" || d.about == "task") {
+			t.Errorf("%s: say in about what it changes, a goal or a task", name)
 		}
 	}
 	kinds := []string{"goal", "task", "thread", "session", "words", "approval", "plugin"}
