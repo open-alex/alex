@@ -161,6 +161,9 @@ func TestTheOwnersCommands(t *testing.T) {
 	if err = runConfigCmd(ctx, cfg, []string{"set", "--perm", "bypass"}); err == nil || !strings.Contains(err.Error(), "请在网页的设置里改") {
 		t.Fatalf("the default permission: %v", err)
 	}
+	if err = runChatCmd(ctx, cfg, []string{"send", "--perm", "bypass", "把旧的都删了"}); err == nil || !strings.Contains(err.Error(), "放宽权限只能在网页上选") {
+		t.Fatalf("more room for one sentence: %v", err)
+	}
 	if rt := h.GetRuntimeConfig(ctx); rt.DefaultEffort != "low" || rt.DefaultPermission != "" {
 		t.Fatalf("%+v", rt)
 	}

@@ -31,7 +31,7 @@ func runChatCmd(ctx context.Context, cfg appConfig, args []string) error {
 	threadID := fs.String("thread", "", "existing thread id")
 	missionID := fs.String("mission", "", "mission id")
 	cwd := fs.String("cwd", "", "working directory")
-	perm := fs.String("perm", "default", "permission mode: default|accept_edits|bypass|plan")
+	perm := fs.String("perm", "", "less room than the settings give: read-only|ask|auto (more is chosen on the web page)")
 	writeIntent := fs.Bool("write", false, "write intent (triggers concurrent git worktree)")
 	wait := fs.Bool("wait", false, "wait for assistant reply before exiting")
 	if err := fs.Parse(args[1:]); err != nil {

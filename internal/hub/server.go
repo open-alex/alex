@@ -1675,7 +1675,7 @@ func routes(h *Hub) *http.ServeMux {
 		}
 		res, err := h.submitWeb(r.WithContext(context.WithoutCancel(r.Context())), req, req.AutoRoute && req.ThreadID == "") // refreshing the page must not drop what it sent
 		if err != nil {
-			http.Error(w, notSent(h, r, err), http.StatusBadRequest)
+			http.Error(w, notSent(h, r, err), notTaken(err))
 			return
 		}
 		if res.ThreadID != "" {
@@ -1696,7 +1696,7 @@ func routes(h *Hub) *http.ServeMux {
 		}
 		res, err := h.submitWeb(r.WithContext(context.WithoutCancel(r.Context())), req, true)
 		if err != nil {
-			http.Error(w, notSent(h, r, err), http.StatusBadRequest)
+			http.Error(w, notSent(h, r, err), notTaken(err))
 			return
 		}
 		if res.ThreadID != "" {

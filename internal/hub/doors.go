@@ -36,7 +36,7 @@ const (
 	onlyTheOwner                 // the owner, on his page or with the alex command on this machine
 	ownerFromAfar                // the owner, also with a registered owner's token
 	whoseItIs                    // whoever the thing named in the path belongs to, see may
-	whoeverSpeaks                // anybody has a say. In the owner's work a turn of theirs only reads, see byOthers
+	whoeverSpeaks                // anybody has a say. In the owner's work a turn of theirs only reads, see byOthers, and they choose no wider tier, see widens
 	anybody                      // it touches nothing of the owner's
 )
 
@@ -328,6 +328,18 @@ func permissionIsHis(h *Hub, r *http.Request, next domain.RuntimeConfig) error {
 		return nil
 	}
 	return errPermissionIsHis
+}
+
+// errWider is what widens says: a sentence brings no more room with it than the
+// owner has given, unless he says it on his page.
+var errWider = refusal(say.Later("放宽权限只能在网页上选：新对话看设置，已有的对话看它的输入框旁边"))
+
+// notTaken is the status of a sentence that Alex did not take in.
+func notTaken(err error) int {
+	if errors.Is(err, errWider) {
+		return http.StatusForbidden
+	}
+	return http.StatusBadRequest
 }
 
 // letsTool refuses a tool in a turn that works for somebody who may not do that.

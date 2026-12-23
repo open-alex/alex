@@ -681,6 +681,7 @@
   "改动后": "After",
   "改动太多，设备没来得及算完": "There are too many changes for the device to list in time",
   "改动涉及敏感文件，请人工核对": "The changes touch sensitive files. Check them by hand",
+  "放宽权限只能在网页上选：新对话看设置，已有的对话看它的输入框旁边": "More room can only be given on the web page: for new chats in the settings, for a chat that is there already next to its input box",
   "敏感操作": "Sensitive action",
   "数据库不在已登记的位置": "The database is not at its registered location",
   "数据库完整性检查失败": "The database’s integrity check failed",

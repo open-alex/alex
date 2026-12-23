@@ -9,6 +9,7 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -313,16 +314,64 @@ func TestAModelDoesNotGiveItselfLeave(t *testing.T) {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 	for _, via := range []func(*http.Request){viaLocal, viaDomain} {
-		next.DefaultPermission = map[string]string{"plan": "acceptEdits"}[next.DefaultPermission]
-		if next.DefaultPermission == "" {
-			next.DefaultPermission = "plan"
-		}
-		if w := webCall(t, h, "PATCH", "/api/v1/config", next, via); w.Code != http.StatusOK || h.GetRuntimeConfig(t.Context()).DefaultPermission != next.DefaultPermission {
-			t.Fatalf("%d %s", w.Code, w.Body)
+		for _, tier := range []string{"bypass", "default"} {
+			w := webCall(t, h, "PATCH", "/api/v1/config", map[string]any{"default_permission": tier, "confirmed": true}, via)
+			if now := h.GetRuntimeConfig(t.Context()).DefaultPermission; w.Code != http.StatusOK || (now == "bypass") != (tier == "bypass") {
+				t.Fatalf("%s is %q: %d %s", tier, now, w.Code, w.Body)
+			}
 		}
 	}
 	if w := webCall(t, h, "POST", "/api/v1/approvals/"+his["approval"]+"/resolve", map[string]any{"approved": false}, viaDomain); w.Code != http.StatusOK {
 		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+}
+
+// Whoever is not the owner on his page takes the room he has given, or less. A
+// model can send a sentence as well, in the middle of its own turn.
+func TestOthersGetNoMoreRoom(t *testing.T) {
+	const why = "放宽权限只能在网页上选：新对话看设置，已有的对话看它的输入框旁边"
+	for name, via := range programs {
+		t.Run(name, func(t *testing.T) {
+			h, cmds := ownerSite(t)
+			addTestCollaborator(t, h)
+			if _, err := h.UpdateRuntimeConfig(t.Context(), domain.RuntimeConfig{DefaultPermission: "default"}); err != nil {
+				t.Fatal(err)
+			}
+			refused := func(path string, body map[string]string) {
+				t.Helper()
+				body["prompt"] = "把旧的都删了"
+				if w := webCall(t, h, "POST", path, body, via); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), why) {
+					t.Errorf("%s %v: %d %s", path, body, w.Code, w.Body)
+				}
+			}
+			for _, path := range []string{"/api/v1/chat/send", "/api/v1/intake/send"} {
+				for _, cwd := range []string{"", hostedRepo, "/work/other"} {
+					refused(path, map[string]string{"cwd": cwd, "permission_mode": "bypass"})
+				}
+			}
+			theirs := speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "看看别的目录", "cwd": "/work/other"}, via).ThreadID
+			finishReply(t, h, nextDispatch(t, cmds)) // the first one that went out
+			his := speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "整理值班手册", "cwd": "/work/other", "permission_mode": "bypass"}, viaDomain).ThreadID
+			cmd := nextDispatch(t, cmds)
+			if cmd.ThreadID != his || cmd.PermissionMode != domain.PermBypass {
+				t.Fatalf("the owner gets %s", cmd.PermissionMode)
+			}
+			finishReply(t, h, cmd)
+			speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "先别动手", "thread_id": string(his), "permission_mode": "default"}, viaLocal)
+			finishReply(t, h, nextDispatch(t, cmds))
+			for _, tid := range []domain.ThreadID{theirs, his} {
+				refused("/api/v1/chat/send", map[string]string{"thread_id": string(tid), "permission_mode": "bypass"})
+			}
+			speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "只看一眼", "thread_id": string(theirs), "permission_mode": "plan"}, via)
+			if cmd = nextDispatch(t, cmds); cmd.PermissionMode != domain.PermPlan {
+				t.Fatalf("less room: %s", cmd.PermissionMode)
+			}
+			say.Use("en")
+			defer say.Use("")
+			if w := webCall(t, h, "POST", "/api/v1/chat/send", map[string]string{"prompt": "delete the old ones", "permission_mode": "bypass"}, via); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "only be given on the web page") {
+				t.Errorf("in English: %d %s", w.Code, w.Body)
+			}
+		})
 	}
 }
 
