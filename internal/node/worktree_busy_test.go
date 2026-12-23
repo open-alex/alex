@@ -308,7 +308,7 @@ func TestNothingIsSavedIntoWhatIsGoing(t *testing.T) {
 			time.Sleep(took * time.Duration(i) / 10)
 			saved <- os.WriteFile(filepath.Join(own.root, "late"), []byte("late"), 0o600) == nil
 		}()
-		err = dropWorktree(t.Context(), o.WorktreeRecord, itsGit, seen)
+		err = discard(t.Context(), o.WorktreeRecord, itsGit, seen)
 		if <-saved && fileSize(filepath.Join(own.root, "late")) == 0 {
 			t.Errorf("%d: what he saved is gone: %v", i, err)
 		}

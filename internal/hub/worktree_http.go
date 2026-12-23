@@ -298,11 +298,13 @@ func (h *Hub) HandleSessionWorktreeMerge(w http.ResponseWriter, r *http.Request,
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	}
-	message := ""
+	message, nothing := "", !res.MergedCommit && !res.AppliedPatch && len(res.CopiedFiles) == 0
 	switch {
+	case nothing && res.Problem != "":
+		message = say.T("没有需要合并的改动。目录留着，因为%s", res.Problem)
 	case res.Problem != "":
-		message = say.T("改动已经合进去了，但原来的目录没能清理：%s", res.Problem)
-	case !res.MergedCommit && !res.AppliedPatch && len(res.CopiedFiles) == 0:
+		message = say.T("改动已经合进去了。目录留着，因为%s", res.Problem)
+	case nothing:
 		message = say.T("没有需要合并的改动")
 	}
 	writeJSON(w, http.StatusOK, map[string]any{

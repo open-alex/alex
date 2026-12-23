@@ -192,6 +192,10 @@ func (g gitDir) losses(ctx context.Context, elsewhere string, ignored []string) 
 	if blind(err); len(hidden) > 0 {
 		said = append(said, say.T("改过，但 Git 被设成不看的：%s", someFiles(hidden)))
 	}
+	stripped, err := g.stripped(ctx, elsewhere)
+	if blind(err); len(stripped) > 0 {
+		said = append(said, say.T("被仓库的过滤器去掉、没存进 Git 的内容：%s", someFiles(stripped)))
+	}
 	alone, err := g.run(ctx, "rev-list", "--count", "HEAD", "--not", "--branches", "--tags", "--remotes")
 	if blind(err); err == nil && alone != "0" {
 		said = append(said, say.T("%s 个提交还没有合并", alone))
@@ -199,7 +203,7 @@ func (g gitDir) losses(ctx context.Context, elsewhere string, ignored []string) 
 	inside, err := stranded(ctx, g, elsewhere)
 	blind(err)
 	said = append(said, inside...)
-	sum := sha256.Sum256([]byte(strings.Join(append(said, g.head(ctx), g.keyOf(slices.Concat(files, hidden, ignored))), "\x00")))
+	sum := sha256.Sum256([]byte(strings.Join(append(said, g.head(ctx), g.keyOf(slices.Concat(files, hidden, stripped, ignored))), "\x00")))
 	return said, hex.EncodeToString(sum[:8])
 }
 
@@ -308,6 +312,70 @@ func stranded(ctx context.Context, own gitDir, elsewhere string) (said []string,
 		said = append(said, deeper...)
 	}
 	return said, err
+}
+
+// stripped finds the files with something in them that a filter takes out on the
+// way to Git, and that a checkout does not give back, such as what a notebook has
+// printed. No status shows it. elsewhere is the owner's checkout, which may have
+// the same files.
+func (g gitDir) stripped(ctx context.Context, elsewhere string) (names []string, err error) {
+	repos, err := g.repositories(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, name := range repos {
+		deeper, err := gitDir{root: filepath.Join(g.root, name)}.stripped(ctx, filepath.Join(elsewhere, name))
+		if err != nil {
+			return nil, err
+		}
+		for _, d := range deeper {
+			names = append(names, name+"/"+d)
+		}
+	}
+	files, err := g.list(ctx, "ls-files", "-co", "--exclude-standard", "-z")
+	if err != nil {
+		return nil, err
+	}
+	cmd := g.command(ctx, "check-attr", "-z", "--stdin", "filter") // ls-files does not find those in a new directory by it
+	cmd.Stdin = strings.NewReader(strings.Join(append(files, ""), "\x00"))
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("git check-attr: %w", err)
+	}
+	tmp, err := os.MkdirTemp("", "alex-filter-*")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = os.RemoveAll(tmp) }()
+	g.env = append(slices.Clip(g.env), "GIT_OBJECT_DIRECTORY="+tmp) // Git touches the objects it has already, which would be a change
+	like := g.head(ctx)
+	for about := range slices.Chunk(strings.Split(string(out), "\x00"), 3) {
+		name := about[0]
+		if len(about) < 3 || about[2] == "unspecified" || about[2] == "unset" {
+			continue
+		}
+		here, _, info, err := at(filepath.Join(g.root, name), like)
+		if err != nil {
+			return nil, err
+		} else if here.Mode != "100644" && here.Mode != "100755" {
+			continue
+		}
+		if there, _, _, err := at(filepath.Join(elsewhere, name), like); err == nil && there.Blob == here.Blob {
+			continue
+		}
+		blob, err := g.run(ctx, "hash-object", "-w", "--", name)
+		if err != nil {
+			return nil, err
+		} else if blob == here.Blob {
+			continue
+		}
+		back, given := g.command(ctx, "cat-file", "--filters", "--path="+name, blob), naming(like, info.Size())
+		back.Stdout = given
+		if err := back.Run(); err != nil || hex.EncodeToString(given.Sum(nil)) != here.Blob {
+			names = append(names, name)
+		}
+	}
+	return names, nil
 }
 
 // asSeen stands for all there is in a directory, and in what is its own of the
@@ -606,13 +674,23 @@ func CleanWorktree(ctx context.Context, rec WorktreeRecord, force bool, agreed s
 	} else if !force && len(ignored) > 0 && agreed != AnyIgnored && agreed != own.keyOf(ignored) {
 		return notAgreed(ignored)
 	}
-	return dropWorktree(ctx, rec, itsGit, seen)
+	return discard(ctx, rec, itsGit, seen)
 }
 
-// dropWorktree lets go of a directory, if it still is as it was seen. It gets
+// dropWorktree lets go of a directory whose work is in the owner's by now.
+func dropWorktree(ctx context.Context, rec WorktreeRecord, itsGit, seen string) error {
+	if only, err := (gitDir{root: rec.WorktreePath}).stripped(ctx, rec.RepoRoot); err != nil {
+		return err
+	} else if len(only) > 0 {
+		return say.Errorf("这个仓库的过滤器去掉了 %s 里的一些内容（例如 notebook 的输出），它们没有合进去，只有这个目录里有。要留的先复制出来，再强制清理", someFiles(only))
+	}
+	return discard(ctx, rec, itsGit, seen)
+}
+
+// discard removes a directory, if it still is as it was seen. It gets
 // another name before the last look: what is written there by the old one from
 // then on fails, and does not end up in what is about to go.
-func dropWorktree(ctx context.Context, rec WorktreeRecord, itsGit, seen string) error {
+func discard(ctx context.Context, rec WorktreeRecord, itsGit, seen string) error {
 	if _, err := os.Lstat(filepath.Join(itsGit, "locked")); err == nil {
 		return say.Errorf("这个目录被 git worktree lock 锁住了，先解锁再来")
 	}

@@ -887,6 +887,9 @@ func runWorktreeCmd(ctx context.Context, cfg appConfig, args []string) error {
 		}
 		fmt.Printf("Merged worktree %s into %s (commit=%v patch=%v copied=%d cleaned=%v)\n",
 			res.SessionID, res.RepoRoot, res.MergedCommit, res.AppliedPatch, len(res.CopiedFiles), res.Cleaned)
+		if res.Problem != "" {
+			fmt.Println("The directory is still there:", res.Problem)
+		}
 		return nil
 
 	case "clean":
