@@ -21,6 +21,9 @@ type ThreadFilter struct {
 	Limit    int
 }
 
+// ErrNoSuchPlace is for a Before no page has ever given as its Next.
+var ErrNoSuchPlace = errors.New("not a place in this list")
+
 type ThreadPage struct {
 	Threads []domain.Thread
 	Total   int
@@ -62,7 +65,7 @@ func (s *Store) ListThreadPage(ctx context.Context, f ThreadFilter) (p ThreadPag
 		at, row, _ := strings.Cut(f.Before, "~")
 		n, err := strconv.ParseInt(row, 10, 64)
 		if err != nil {
-			return p, errors.New("before: not a place in this list")
+			return p, ErrNoSuchPlace
 		}
 		where += ` AND (rtrim(updated_at,'Z'),rowid)<(?,?)`
 		args = append(args, at, n)
@@ -106,23 +109,14 @@ func (s *Store) LatestSessions(ctx context.Context, threads []domain.Thread) (ma
 	return out, rows.Err()
 }
 
-// RenameThread leaves the conversation at its place in the list.
-func (s *Store) RenameThread(ctx context.Context, id domain.ThreadID, title string) error {
-	return s.changeThread(ctx, `UPDATE threads SET title=? WHERE id=?`, title, string(id))
-}
-
-// ArchiveThread puts a conversation away or brings it back. One that got busy
-// meanwhile stays, and sql.ErrNoRows says so.
-func (s *Store) ArchiveThread(ctx context.Context, id domain.ThreadID, away bool) error {
-	if !away {
-		return s.changeThread(ctx, `UPDATE threads SET archived_at='' WHERE id=?`, string(id))
-	}
-	return s.changeThread(ctx, `UPDATE threads SET archived_at=? WHERE id=? AND status NOT IN ('running','starting','queued','waiting_approval')
-		AND id NOT IN (SELECT thread_id FROM approvals WHERE status='pending')`, nowRFC3339(), string(id))
-}
-
-func (s *Store) changeThread(ctx context.Context, query string, args ...any) error {
-	res, err := s.writer.ExecContext(ctx, query, args...)
+// ChangeThread gives a conversation another name, unless that is empty, and
+// puts it away or brings it back. It keeps its place in the list. One that got
+// busy meanwhile is not put away nor renamed, and sql.ErrNoRows says so.
+func (s *Store) ChangeThread(ctx context.Context, id domain.ThreadID, title string, away *bool) error {
+	put := away != nil && *away
+	res, err := s.writer.ExecContext(ctx, `UPDATE threads SET title=CASE WHEN ?1='' THEN title ELSE ?1 END, archived_at=CASE WHEN ?2 THEN ?3 WHEN ?4 THEN '' ELSE archived_at END
+		WHERE id=?5 AND NOT (?2 AND (status IN ('running','starting','queued','waiting_approval') OR id IN (SELECT thread_id FROM approvals WHERE status='pending')))`,
+		title, put, nowRFC3339(), away != nil, string(id))
 	if err != nil {
 		return err
 	}

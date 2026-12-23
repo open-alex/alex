@@ -41,10 +41,19 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 		if limit <= 0 {
 			limit = 50
 		}
+		title := strings.TrimSpace(q.Get("q"))
+		if utf8.RuneCountInString(title) > longestTitle {
+			http.Error(w, say.T("搜索词太长，最多 %d 个字", longestTitle), http.StatusBadRequest)
+			return
+		}
 		page, err := h.store.ListThreadPage(r.Context(), store.ThreadFilter{
-			Title: strings.TrimSpace(q.Get("q")), Node: domain.NodeID(q.Get("node")), Archived: q.Get("archived") == "1",
+			Title: title, Node: domain.NodeID(q.Get("node")), Archived: q.Get("archived") == "1",
 			Before: q.Get("before"), Limit: min(limit, 200),
 		})
+		if errors.Is(err, store.ErrNoSuchPlace) {
+			http.Error(w, say.T("列表里没有这个位置，请从头再看"), http.StatusBadRequest)
+			return
+		}
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -185,6 +194,10 @@ func changeThread(h *Hub, w http.ResponseWriter, r *http.Request, id domain.Thre
 		Title    *string `json:"title"`
 		Archived *bool   `json:"archived"`
 	}
+	if !isOwner(h, r) {
+		http.Error(w, say.T("对话的名字和归档只有本人能改"), http.StatusForbidden)
+		return
+	}
 	if err := json.NewDecoder(r.Body).Decode(&change); err != nil {
 		http.Error(w, "invalid json", http.StatusBadRequest)
 		return
@@ -193,9 +206,9 @@ func changeThread(h *Hub, w http.ResponseWriter, r *http.Request, id domain.Thre
 		http.Error(w, err.Error(), http.StatusNotFound)
 		return
 	}
-	var err error
+	title := ""
 	if change.Title != nil {
-		title := cleanThreadTitle(*change.Title)
+		title = cleanThreadTitle(*change.Title)
 		switch {
 		case title == "":
 			http.Error(w, say.T("名字不能是空的"), http.StatusBadRequest)
@@ -204,19 +217,17 @@ func changeThread(h *Hub, w http.ResponseWriter, r *http.Request, id domain.Thre
 			http.Error(w, say.T("名字太长，最多 %d 个字", longestTitle), http.StatusBadRequest)
 			return
 		}
-		err = h.store.RenameThread(r.Context(), id, title)
 	}
-	if err == nil && change.Archived != nil {
-		if *change.Archived {
-			var why string
-			if why, err = busyWith(r.Context(), h, id); err == nil && why != "" {
-				http.Error(w, why, http.StatusConflict)
-				return
-			}
+	var err error
+	if change.Archived != nil && *change.Archived {
+		var why string
+		if why, err = busyWith(r.Context(), h, id); err == nil && why != "" {
+			http.Error(w, why, http.StatusConflict)
+			return
 		}
-		if err == nil {
-			err = h.store.ArchiveThread(r.Context(), id, *change.Archived)
-		}
+	}
+	if err == nil {
+		err = h.store.ChangeThread(r.Context(), id, title, change.Archived)
 	}
 	switch {
 	case errors.Is(err, sql.ErrNoRows): // it began to work just now

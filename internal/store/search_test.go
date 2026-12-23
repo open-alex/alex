@@ -72,7 +72,7 @@ func TestSearchFindsAConversationByItsName(t *testing.T) {
 	}
 	first := speak(t, s, domain.Message{ChatID: chat.ID, ThreadID: th.ID, Content: "看看为什么打不开"})
 	speak(t, s, domain.Message{ChatID: chat.ID, ThreadID: th.ID, Content: "再看看日志"})
-	if err := s.RenameThread(t.Context(), th.ID, "支付页 白屏"); err != nil {
+	if err := s.ChangeThread(t.Context(), th.ID, "支付页 白屏", nil); err != nil {
 		t.Fatal(err)
 	}
 	for query, want := range map[string]int{"白屏": 1, "支付 白屏": 1, "打不开": 1, "日志": 1, "看看": 2, "没有的": 0} {
@@ -80,6 +80,13 @@ func TestSearchFindsAConversationByItsName(t *testing.T) {
 		if err != nil || len(hits) != want || want > 0 && hits[len(hits)-1].ThreadTitle != "支付页 白屏" || query == "白屏" && hits[0].ID != first.ID {
 			t.Errorf("%q: %+v %v", query, hits, err)
 		}
+	}
+	// Taking the first thing back leaves the name to the next.
+	if _, err := s.writer.ExecContext(t.Context(), `UPDATE messages SET recalled=1 WHERE id=?`, string(first.ID)); err != nil {
+		t.Fatal(err)
+	}
+	if hits, err := s.SearchMessages(t.Context(), "白屏", 10, ""); err != nil || len(hits) != 1 || hits[0].Content != "再看看日志" {
+		t.Errorf("%+v %v", hits, err)
 	}
 }
 

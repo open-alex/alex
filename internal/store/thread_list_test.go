@@ -129,6 +129,10 @@ func TestEveryConversationIsWithinReach(t *testing.T) {
 	}
 }
 
+func (x *threadShelf) change(id domain.ThreadID, title string, away bool) error {
+	return x.s.ChangeThread(x.Context(), id, title, &away)
+}
+
 func TestPutAwayAndBack(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "alex.db")
 	x := shelf(t, file)
@@ -136,7 +140,7 @@ func TestPutAwayAndBack(t *testing.T) {
 	count := func(archived bool) int { return x.page(ThreadFilter{Archived: archived}).Total }
 	away := func() {
 		t.Helper()
-		if err := x.s.ArchiveThread(t.Context(), id, true); err != nil || count(false) != 1 || count(true) != 1 {
+		if err := x.change(id, "", true); err != nil || count(false) != 1 || count(true) != 1 {
 			t.Fatalf("%v, %d left, %d away", err, count(false), count(true))
 		}
 	}
@@ -146,17 +150,20 @@ func TestPutAwayAndBack(t *testing.T) {
 			t.Fatalf("%s did not bring it back", how)
 		}
 	}
-	if err := x.s.RenameThread(t.Context(), id, "新名字"); err != nil {
+	if err := x.s.ChangeThread(t.Context(), id, "新名字", nil); err != nil {
 		t.Fatal(err)
 	}
 	if p := x.page(ThreadFilter{}); p.Threads[1].Title != "新名字" {
 		t.Fatalf("moved by its name: %+v", p.Threads)
 	}
-	if err := x.s.ArchiveThread(t.Context(), busy, true); !errors.Is(err, sql.ErrNoRows) {
+	if err := x.change(busy, "不该留下", true); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("put away while running: %v", err)
 	}
+	if p := x.page(ThreadFilter{}); p.Threads[0].Title != "在做" {
+		t.Fatalf("refused, and renamed all the same: %+v", p.Threads[0])
+	}
 	away()
-	if err := x.s.ArchiveThread(t.Context(), id, false); err != nil {
+	if err := x.change(id, "", false); err != nil {
 		t.Fatal(err)
 	}
 	back("the owner")
@@ -193,4 +200,81 @@ func TestPutAwayAndBack(t *testing.T) {
 	if p := x.page(ThreadFilter{Title: "新名"}); p.Total != 1 {
 		t.Fatalf("%+v", p)
 	}
+}
+
+// It comes back when it needs the owner, whichever way that is written down,
+// and not for a schedule that simply did its work.
+func TestWhatBringsAConversationBack(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "alex.db")
+	x := shelf(t, file)
+	main := x.chat
+	jobs, err := x.s.UpsertChat(t.Context(), domain.Chat{AgentID: "agt", PersonaID: "per", Channel: "trigger", ExternalChatID: "trigger:trg_1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	status := func(to string) func(domain.ThreadID) error {
+		return func(id domain.ThreadID) error {
+			sess, err := x.s.GetLatestSessionByThread(t.Context(), id)
+			if err != nil {
+				return err
+			}
+			return x.s.UpdateThreadState(t.Context(), sess.ID, domain.SlotActive, to)
+		}
+	}
+	says := func(sender string) func(domain.ThreadID) error {
+		return func(id domain.ThreadID) error {
+			_, err := x.s.AppendMessage(t.Context(), domain.Message{ChatID: main.ID, ThreadID: id, SenderType: "user", SenderID: sender, Direction: "inbound", Content: "核对"})
+			return err
+		}
+	}
+	asks := func(id domain.ThreadID) error {
+		_, err := x.s.CreateApproval(t.Context(), domain.Approval{ThreadID: id, SessionID: "ses", NodeID: "nod_a", Kind: domain.ApprovalToolPerm})
+		return err
+	}
+	check := func(when string) {
+		t.Helper()
+		for _, c := range []struct {
+			what string
+			chat domain.Chat
+			do   []func(domain.ThreadID) error
+			back bool
+		}{
+			{"a schedule that does its work", jobs, []func(domain.ThreadID) error{says("trigger"), status("queued"), status("starting"), status("running"), status("completed")}, false},
+			{"a schedule that fails", jobs, []func(domain.ThreadID) error{says("trigger"), status("running"), status("failed")}, true},
+			{"a schedule nobody knows the end of", jobs, []func(domain.ThreadID) error{status("running"), status("outcome_unknown")}, true},
+			{"a schedule without quota", jobs, []func(domain.ThreadID) error{status("running"), status("paused_quota")}, true},
+			{"a schedule that waits for a yes", jobs, []func(domain.ThreadID) error{status("running"), status("waiting_approval")}, true},
+			{"a schedule that asks", jobs, []func(domain.ThreadID) error{asks}, true},
+			{"the owner in the conversation of a schedule", jobs, []func(domain.ThreadID) error{says("web")}, true},
+			{"a question", main, []func(domain.ThreadID) error{asks}, true},
+			{"work", main, []func(domain.ThreadID) error{status("running")}, true},
+			{"a word of his", main, []func(domain.ThreadID) error{says("web")}, true},
+		} {
+			x.chat = c.chat
+			id := x.thread(when+c.what, "completed", "nod_a")
+			if err := x.change(id, "", true); err != nil {
+				t.Fatal(err)
+			}
+			for _, do := range c.do {
+				if err := do(id); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if back := x.page(ThreadFilter{Title: when + c.what}).Total == 1; back != c.back {
+				t.Errorf("%s%s: back %v", when, c.what, back)
+			}
+		}
+	}
+	check("at first, ")
+	// The power went between the column and what watches over it.
+	for _, name := range []string{"threads_back_on_words", "threads_back_on_work", "threads_back_on_question"} {
+		if _, err := x.s.writer.ExecContext(t.Context(), "DROP TRIGGER IF EXISTS "+name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := x.s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	x = shelf(t, file)
+	check("after a restart, ")
 }

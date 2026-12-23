@@ -96,6 +96,70 @@ func TestRenameAndPutAwayAConversation(t *testing.T) {
 	}
 }
 
+// A collaborator works in the owner's conversations; what they are called and
+// which of them are on view is the owner's.
+func TestOnlyTheOwnerRenamesAndPutsAway(t *testing.T) {
+	h := stagingHub(t)
+	id := newConversation(t, h, "核对账单", "completed")
+	change := func(body string, who func(*http.Request)) int {
+		return peerCall(h, http.MethodPatch, "/api/v1/threads/"+string(id), body, remotePeer, who).Code
+	}
+	for _, body := range []string{`{"title":"改了"}`, `{"archived":true}`} {
+		if code := change(body, asPrincipal("ops", "ops-token")); code != http.StatusForbidden {
+			t.Errorf("%s: %d", body, code)
+		}
+	}
+	if th, err := h.store.GetThread(t.Context(), id); err != nil || th.Title != "核对账单" {
+		t.Errorf("%+v %v", th, err)
+	}
+	if w := peerCall(h, http.MethodPatch, "/api/v1/threads/"+string(id), `{"title":"改了"}`, "127.0.0.1:12345", nil); w.Code != http.StatusOK {
+		t.Errorf("%d %s", w.Code, w.Body)
+	}
+}
+
+func TestTheListSaysWhatItCannotDo(t *testing.T) {
+	h := newTestHub(t)
+	id := newConversation(t, h, "在做", "running")
+	for _, c := range []struct {
+		method, path string
+		body         any
+		code         int
+		says         string
+	}{
+		{http.MethodGet, "/api/v1/threads?q=" + strings.Repeat("a", 60000), nil, http.StatusBadRequest, "搜索词太长，最多 200 个字"},
+		{http.MethodGet, "/api/v1/threads?q=" + url.QueryEscape(strings.Repeat("长", 200)), nil, http.StatusOK, `"total":0`},
+		{http.MethodGet, "/api/v1/search?q=" + strings.Repeat("a", 60000), nil, http.StatusBadRequest, "搜索词太长，最多 1000 个字"},
+		{http.MethodGet, "/api/v1/threads?before=nonsense", nil, http.StatusBadRequest, "列表里没有这个位置"},
+		// Both or neither.
+		{http.MethodPatch, "/api/v1/threads/" + string(id), map[string]any{"title": "改了", "archived": true}, http.StatusConflict, "还在做"},
+		{http.MethodPatch, "/api/v1/threads/" + string(id), map[string]any{"title": "", "archived": false}, http.StatusBadRequest, "名字不能是空的"},
+	} {
+		if w := webCall(t, h, c.method, c.path, c.body, nil); w.Code != c.code || !strings.Contains(w.Body.String(), c.says) {
+			t.Errorf("%s %.60s: %d %.200s", c.method, c.path, w.Code, w.Body)
+		}
+	}
+	if th, err := h.store.GetThread(t.Context(), id); err != nil || th.Title != "在做" {
+		t.Errorf("%+v %v", th, err)
+	}
+}
+
+func newConversation(t *testing.T, h *Hub, title, status string) domain.ThreadID {
+	t.Helper()
+	ag, per, err := h.EnsureDefaults(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	chat, err := h.store.UpsertChat(t.Context(), domain.Chat{AgentID: ag.ID, PersonaID: per.ID, Channel: "web", ExternalChatID: "main"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	th, err := h.store.CreateThread(t.Context(), domain.Thread{ChatID: chat.ID, AgentID: ag.ID, PersonaID: per.ID, Title: title, Status: status})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return th.ID
+}
+
 // What did not get done may be put away, which answers it. A step of a goal may not.
 func TestOnlyWhatIsSettledIsPutAway(t *testing.T) {
 	h, dep, mid, _ := controlPair(t)

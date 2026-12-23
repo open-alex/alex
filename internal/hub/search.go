@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -16,6 +17,10 @@ import (
 // searchHistory backs both the search panel and the assistant's own lookup. Each hit keeps
 // about 300 characters, starting at most lead characters before the first match.
 func searchHistory(ctx context.Context, st *store.Store, query string, limit, lead int, asking domain.ThreadID) ([]store.MessageHit, error) {
+	const longest = 1000
+	if slices.ContainsFunc(strings.Fields(query), func(w string) bool { return utf8.RuneCountInString(w) > longest }) {
+		return nil, say.Errorf("搜索词太长，最多 %d 个字", longest)
+	}
 	hits, err := st.SearchMessages(ctx, query, limit, asking)
 	for i := range hits {
 		hits[i].ThreadTitle = cleanThreadTitle(hits[i].ThreadTitle)
