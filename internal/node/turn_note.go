@@ -380,7 +380,15 @@ func (d *Daemon) share(ctx context.Context, sid domain.SessionID, dir string) er
 		return nil
 	}
 	ids, _ := json.Marshal(append(found, sid))
-	_, err := d.journal.db.ExecContext(ctx, `UPDATE turn_notes SET shared=1 WHERE session_id IN (SELECT value FROM json_each(?))`, string(ids))
+	_, err := d.journal.db.ExecContext(ctx, `INSERT INTO turn_notes(session_id, shared) SELECT value, 1 FROM json_each(?) WHERE true
+		ON CONFLICT(session_id) DO UPDATE SET shared=1`, string(ids))
+	return err
+}
+
+// alone forgets who worked along with the turn before. All that is marked from
+// here on is about the one to come.
+func (j *Journal) alone(ctx context.Context, sid domain.SessionID) error {
+	_, err := j.db.ExecContext(ctx, `UPDATE turn_notes SET shared=0 WHERE session_id=?`, string(sid))
 	return err
 }
 
@@ -416,7 +424,7 @@ func (j *Journal) began(ctx context.Context, sid domain.SessionID, root string, 
 		return err
 	}
 	if _, err = j.db.ExecContext(ctx, `INSERT INTO turn_notes(session_id, began) VALUES(?, ?)
-		ON CONFLICT(session_id) DO UPDATE SET began=excluded.began, shared=0`, string(sid), b); err != nil {
+		ON CONFLICT(session_id) DO UPDATE SET began=excluded.began`, string(sid), b); err != nil {
 		return err
 	}
 	_, err = j.db.ExecContext(ctx, `INSERT INTO turn_changes(session_id, root, running) VALUES(?, ?, ?)
