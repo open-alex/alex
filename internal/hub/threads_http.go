@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/say"
 )
 
 type threadLatestSessionSummary struct {
@@ -128,6 +129,12 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 			latest, err := h.store.GetLatestSessionByThread(r.Context(), tid)
 			if err != nil {
 				http.Error(w, "session not found for thread", http.StatusNotFound)
+				return
+			}
+			switch latest.Status {
+			case domain.SessionStarting, domain.SessionRunning, domain.SessionWaitingApproval:
+				// The device would go on writing in the same place as the terminal.
+				http.Error(w, say.T("这一轮还没停。先停下它，再到终端接管"), http.StatusConflict)
 				return
 			}
 			sess, err := h.DetachSession(r.Context(), latest.ID, body.Reason)
