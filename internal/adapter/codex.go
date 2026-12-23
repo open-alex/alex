@@ -289,11 +289,11 @@ func (c *CodexAdapter) startTurn(cs *codexSession, req protocol.AdapterStartRequ
 func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSession, stdout io.ReadCloser) {
 	defer cs.run.done()
 
+	var turnID string // of the turn begun last, also after it has ended
 	// Only this goroutine assembles the public text. A new native turn must
 	// not inherit an earlier answer when the next turn fails to produce one.
 	var lastText strings.Builder
 	var terminal, partial bool
-	var turnID string // of the turn begun last, also after it has ended
 	var writeErr error
 	var end []protocol.AdapterEvent
 	finish := func(events ...protocol.AdapterEvent) {
