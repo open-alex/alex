@@ -289,6 +289,30 @@ func (h *Hub) expireApprovals(ctx context.Context) {
 	owed(ctx, h, "")
 }
 
+// asksInVain settles a request that is not for the owner to answer any more, and
+// reports whether it did. The turn may have been stopped before the request got
+// here, or it is over and a helper it left behind asks. The device hears no, and
+// the conversation stays as it is: nothing would ever end it again.
+func asksInVain(ctx context.Context, h *Hub, sess domain.Session, a domain.Approval) bool {
+	if errors.Is(stoppedBefore(ctx, h, sess.ID), store.ErrStopped) {
+		_, _ = h.store.ExpireApproval(ctx, a.ID, a.Status, "stopped", h.now())
+		return true // its device ends the turn without an answer
+	}
+	switch sess.Status {
+	case domain.SessionStarting, domain.SessionRunning, domain.SessionWaitingApproval:
+		return false
+	case domain.SessionOutcomeUnknown:
+		// Alex gave it up, but the device may be back with it.
+		if !h.nodes.confirmsIdle(sess.NodeID, sess.ID) {
+			return false
+		}
+	}
+	retireApprovals(ctx, h, sess.ID, sess.Status)
+	a.Status, a.Resolver = domain.ApprovalExpired, "session_ended"
+	sendAnswer(ctx, h, sess.NodeID, a)
+	return true
+}
+
 // retireApprovals voids what a turn was still asking for when it ended or was
 // told to stop. One that finished keeps what Alex's own tools asked: they end
 // their turn, and the owner answers afterwards. An approval no device confirmed

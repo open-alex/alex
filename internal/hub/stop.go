@@ -43,6 +43,9 @@ func (h *Hub) InterruptThread(ctx context.Context, tid domain.ThreadID, reason s
 		// Another executor may have taken the turn over since the last look.
 		next := slices.IndexFunc(turns, func(d store.Delivery) bool { return !asked[d.Item.ID] })
 		if next < 0 && !stopped {
+			if left, err := endLeftover(ctx, h, tid, reason); err != nil || left {
+				return say.T("已停止。"), err
+			}
 			return say.T("这条对话现在没有在跑的任务。"), nil
 		}
 		if next < 0 {
@@ -86,6 +89,27 @@ func stopTurn(ctx context.Context, h *Hub, d store.Delivery, reason string) (boo
 	// reconcileStops repeats it at the device's next report.
 	retireApprovals(ctx, h, it.SessionID, domain.SessionInterrupted)
 	return true, nil
+}
+
+// endLeftover ends a turn that shows as running although Alex has closed its
+// books on it, and reports whether there was one. Its device may be back with it
+// after Alex gave it up. Otherwise nothing but this ends it.
+func endLeftover(ctx context.Context, h *Hub, tid domain.ThreadID, reason string) (bool, error) {
+	last, err := h.store.GetLatestSessionByThread(ctx, tid)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil || last.Status != domain.SessionRunning && last.Status != domain.SessionWaitingApproval {
+		return false, err
+	}
+	if !h.nodes.confirmsIdle(last.NodeID, last.ID) {
+		if _, err = h.nodes.callRPC(ctx, last.NodeID, protocol.MethodInterruptTurn, protocol.InterruptTurnParams{
+			CommandID: domain.NewID("cmd"), SessionID: last.ID, Reason: reason,
+		}, stopReply); err == nil {
+			return true, nil // it reports the end
+		}
+	}
+	return true, endStopped(ctx, h, store.Delivery{Item: store.MissionMailboxItem{SessionID: last.ID}}, false)
 }
 
 // endStopped closes a turn no device will report on.

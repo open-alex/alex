@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -216,4 +217,113 @@ func TestCodexWorksFreelyInItsDirectoryWhenChosen(t *testing.T) {
 		fmt.Sprint(turn["sandboxPolicy"]) != "map[networkAccess:false type:workspaceWrite writableRoots:[/work]]" || turn["approvalPolicy"] != nil {
 		t.Fatalf("%v\n%v", thread, turn)
 	}
+}
+
+// leading is a Codex whose main turn starts a helper and is over before that.
+// What is said and in which order was recorded with codex-cli 0.179.0. then runs
+// after the main turn, with the words of the main turn's end in mainEnd.
+func leading(t *testing.T, mainEnd, then string) (*CodexAdapter, string) {
+	t.Helper()
+	log := filepath.Join(t.TempDir(), "heard")
+	a := NewCodexAdapter(script(t, `hear() { read -r line && printf '%s\n' "$line" >>"`+log+`"; }
+tell() { printf '%s\n' "$1"; }
+hear; hear; tell '{"id":2,"result":{"thread":{"id":"main"}}}'
+hear; tell '{"method":"turn/started","params":{"threadId":"main","turn":{"id":"tu"}}}'
+tell '{"method":"thread/status/changed","params":{"threadId":"helper","status":{"type":"idle"}}}'
+tell '{"method":"item/completed","params":{"threadId":"main","item":{"id":"c1","type":"collabAgentToolCall","tool":"spawnAgent","prompt":"查附录","status":"completed","receiverThreadIds":["helper"],"agentsStates":{"helper":{"status":"pendingInit"}}}}}'
+helper() { tell '{"method":"turn/started","params":{"threadId":"helper","turn":{"id":"sub"}}}'; }
+helped() { tell '{"method":"item/completed","params":{"threadId":"helper","item":{"type":"agentMessage","text":"帮手的话"}}}'
+tell '{"method":"thread/status/changed","params":{"threadId":"helper","status":{"type":"idle"}}}'
+tell '{"method":"turn/completed","params":{"threadId":"helper","turn":{"id":"sub","status":"completed"}}}'; }
+ask() { tell '{"id":91,"method":"item/commandExecution/requestApproval","params":{"threadId":"helper","turnId":"sub","itemId":"i1","command":"touch appendix.md"}}'; hear; }
+over() { tell '{"method":"item/completed","params":{"threadId":"main","item":{"type":"agentMessage","text":"手册写好了"}}}'
+tell '{"method":"turn/completed","params":{"threadId":"main","turn":{"id":"tu",'"$1"'}}}'; }
+`+strings.ReplaceAll(then, "over", "over '"+mainEnd+"'")), "")
+	t.Cleanup(func() { _ = a.Close(context.Background()) })
+	startTurn(t, t.Context(), a, "")
+	return a, log
+}
+
+func nextOf(t *testing.T, a *CodexAdapter, kinds ...string) protocol.AdapterEvent {
+	t.Helper()
+	for limit := time.After(stopLimit); ; {
+		select {
+		case ev := <-a.Events():
+			if slices.Contains(kinds, ev.Kind) {
+				return ev
+			}
+		case <-limit:
+			t.Fatalf("no %v", kinds)
+		}
+	}
+}
+
+// The main turn has written its answer while a helper is still at work and is
+// yet to ask for something. The turn is over when all of it is.
+func TestCodexIsDoneWhenItsHelpersAre(t *testing.T) {
+	t.Parallel()
+	a, log := leading(t, `"status":"completed"`, `helper; over; sleep 0.3; ask; helped; read -r end`)
+	ask := nextOf(t, a, "approval", "completed", "error")
+	if ask.Kind != "approval" {
+		t.Fatalf("reported %s before the helper was done", ask.Kind)
+	}
+	if err := a.ResolveApproval(t.Context(), "ses", ask.ApprovalID, true); err != nil {
+		t.Fatal(err)
+	}
+	if text, end := turnEnd(t, a); end.Kind != "completed" || text != "手册写好了" {
+		t.Fatalf("the turn ended with %q and %+v", text, end)
+	}
+	if raw, _ := os.ReadFile(log); !strings.Contains(string(raw), `"decision":"accept"`) {
+		t.Errorf("the helper did not hear the answer: %s", raw)
+	}
+	expectNoMore(t, a)
+}
+
+// Stop has to reach a helper as well. The answer that was written stays.
+func TestCodexHelperCanBeStopped(t *testing.T) {
+	t.Parallel()
+	alive := filepath.Join(t.TempDir(), "alive")
+	a, _ := leading(t, `"status":"completed"`, `sh -c '`+writing(alive)+`' & helper; over; sleep 0.2; ask; wait`)
+	nextOf(t, a, "approval")
+	begun := time.Now()
+	stop(t, a)
+	text, end := turnEnd(t, a)
+	if end.Kind != "error" || text != "手册写好了" || time.Since(begun) > 10*time.Second {
+		t.Errorf("after %s the turn ended with %q and %+v", time.Since(begun), text, end)
+	}
+	if grows(alive) {
+		t.Error("the helper is still at it")
+	}
+}
+
+// After a limit somebody else goes on with the work. A helper must not be at it too.
+func TestCodexHelperEndsWithAFailedTurn(t *testing.T) {
+	t.Parallel()
+	alive := filepath.Join(t.TempDir(), "alive")
+	a, _ := leading(t, `"status":"failed","error":{"message":"limit","codexErrorInfo":"usageLimitExceeded"}`, `sh -c '`+writing(alive)+`' & helper; over; wait`)
+	if _, end := turnEnd(t, a); end.ErrorClass != domain.ErrQuotaExhaust {
+		t.Errorf("the turn ended with %+v", end)
+	}
+	if grows(alive) {
+		t.Error("the helper is still at it")
+	}
+}
+
+// A helper nobody saw starting asks after the turn was reported as over. There
+// is no turn any more that could wait for the owner, so it is turned down.
+func TestCodexTurnsDownWhatComesAfterTheEnd(t *testing.T) {
+	t.Parallel()
+	a, log := leading(t, `"status":"completed"`, `over; sleep 0.3; ask; helped; read -r end`)
+	if _, end := turnEnd(t, a); end.Kind != "completed" {
+		t.Fatalf("%+v", end)
+	}
+	for deadline := time.Now().Add(stopLimit); ; time.Sleep(20 * time.Millisecond) {
+		if raw, _ := os.ReadFile(log); strings.Contains(string(raw), `"decision":"decline"`) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the helper still waits for an answer")
+		}
+	}
+	expectNoMore(t, a)
 }

@@ -1325,9 +1325,7 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 			}
 			return aprErr
 		}
-		if errors.Is(stoppedBefore(ctx, h, sess.ID), store.ErrStopped) {
-			// Asked before the stop arrived there. The owner is done with it.
-			_, _ = h.store.ExpireApproval(ctx, createdApr.ID, createdApr.Status, "stopped", h.now())
+		if asksInVain(ctx, h, sess, createdApr) {
 			return nil
 		}
 		_ = h.store.UpdateSessionStatus(ctx, sess.ID, domain.SessionWaitingApproval, "", "", "")

@@ -383,3 +383,134 @@ func TestInstructionTheRunningTurnDidNotTake(t *testing.T) {
 		})
 	}
 }
+
+// asksLate is a helper of a turn that wants something. The device has let go of
+// the turn by then and cannot tell any more which command it was.
+func (d *stopDevice) asksLate(sid domain.SessionID, id string) {
+	d.t.Helper()
+	d.event(sid, protocol.EventApprovalRequested, map[string]any{"approval_id": id, "kind": "tool_perm", "payload": `{"kind":"command","command":"touch appendix.md"}`})
+}
+
+func (d *stopDevice) heardNo(id string) {
+	d.t.Helper()
+	var p protocol.ResolveApprovalParams
+	d.wait(protocol.MethodResolveApproval, 1, &p)
+	if string(p.ApprovalID) != id || p.Approved {
+		d.t.Fatalf("the device heard %+v", p)
+	}
+}
+
+// Device programs from before 2026-12-23 pass on what a helper asks after they
+// reported the turn as over. The conversation then ran for good and kept its
+// place on the device, and no button let go of it.
+func TestApprovalAfterTheTurnIsOver(t *testing.T) {
+	for name, end := range map[string]struct {
+		how    func(*testing.T, *Hub, *stopDevice, protocol.DispatchCommandParams)
+		status domain.SessionStatus
+	}{
+		"done": {func(_ *testing.T, _ *Hub, mac *stopDevice, cmd protocol.DispatchCommandParams) { mac.done(cmd) }, domain.SessionCompleted},
+		"failed": {func(_ *testing.T, _ *Hub, mac *stopDevice, cmd protocol.DispatchCommandParams) {
+			mac.event(cmd.SessionID, protocol.EventSessionError, ending(cmd, map[string]any{"error_class": domain.ErrProtocol, "message": "broken"}))
+		}, domain.SessionFailed},
+		"used up": {func(_ *testing.T, _ *Hub, mac *stopDevice, cmd protocol.DispatchCommandParams) {
+			mac.event(cmd.SessionID, protocol.EventSessionError, ending(cmd, map[string]any{"error_class": domain.ErrQuotaExhaust, "message": "limit"}))
+		}, domain.SessionPausedQuota},
+		"in a terminal": {func(t *testing.T, h *Hub, _ *stopDevice, cmd protocol.DispatchCommandParams) {
+			if _, err := h.DetachSession(t.Context(), cmd.SessionID, ""); err != nil {
+				t.Fatal(err)
+			}
+		}, domain.SessionDetachedExternal},
+		"device was gone for a day": {func(t *testing.T, h *Hub, mac *stopDevice, cmd protocol.DispatchCommandParams) {
+			mac.drop()
+			sess, _ := h.store.GetSession(t.Context(), cmd.SessionID)
+			if !h.reconcileSingleOrphan(t.Context(), sess, orphanLost) {
+				t.Fatal("not given up")
+			}
+			mac.connect()
+		}, domain.SessionOutcomeUnknown},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newTestHub(t)
+			oneAtATime(t, h)
+			mac := newStopDevice(t, h, "mac", runs(domain.HarnessCodex))
+			res := mustSend(t, h, map[string]any{"prompt": "整理值班手册", "harness": "codex"})
+			cmd := mac.dispatched(1)
+			end.how(t, h, mac, cmd)
+			before := openThread(t, h, res.ThreadID)
+			if before.Session.Status != end.status {
+				t.Fatalf("it ended as %s", before.Session.Status)
+			}
+			mac.asksLate(cmd.SessionID, "apr_late")
+			mac.heardNo("apr_late")
+			v := openThread(t, h, res.ThreadID)
+			if v.Thread.Status != before.Thread.Status || v.Session.Status != end.status || v.Thread.SlotState != domain.SlotReleased {
+				t.Errorf("the conversation became %s, %s, %s", v.Thread.Status, v.Session.Status, v.Thread.SlotState)
+			}
+			if said := strings.TrimPrefix(v.said(), before.said()); !strings.Contains(said, "touch appendix.md") || !strings.Contains(said, "没有执行") {
+				t.Errorf("the owner does not know what was left out: %q", said)
+			}
+			if err := h.ResolveApproval(t.Context(), "apr_late", true, "owner", ""); err == nil {
+				t.Error("it can still be approved")
+			}
+			if other := mustSend(t, h, map[string]any{"prompt": "另一件事", "harness": "codex"}); other.Queued {
+				t.Error("the device is still held up")
+			}
+		})
+	}
+}
+
+// Alex gave the turn up, but the device came back with it. It is as good as any.
+func TestApprovalOfATurnGivenUpTooEarly(t *testing.T) {
+	h := newTestHub(t)
+	mac := newStopDevice(t, h, "mac", runs(domain.HarnessCodex))
+	res := mustSend(t, h, map[string]any{"prompt": "整理值班手册", "harness": "codex"})
+	cmd := mac.dispatched(1)
+	mac.drop()
+	sess, _ := h.store.GetSession(t.Context(), cmd.SessionID)
+	if !h.reconcileSingleOrphan(t.Context(), sess, orphanLost) {
+		t.Fatal("not given up")
+	}
+	mac.connect(cmd.SessionID)
+	mac.asksLate(cmd.SessionID, "apr_back")
+	if v := openThread(t, h, res.ThreadID); v.Thread.Status != "waiting_approval" {
+		t.Fatalf("the conversation is %s", v.Thread.Status)
+	}
+	if err := h.ResolveApproval(t.Context(), "apr_back", true, "owner", ""); err != nil {
+		t.Fatal(err)
+	}
+	var p protocol.ResolveApprovalParams
+	if mac.wait(protocol.MethodResolveApproval, 1, &p); !p.Approved {
+		t.Fatalf("the device heard %+v", p)
+	}
+}
+
+// A conversation that an older Alex left running or waiting with nothing behind
+// it. The only button there is stop.
+func TestStopLetsGoOfATurnNobodyRuns(t *testing.T) {
+	for _, status := range []domain.SessionStatus{domain.SessionRunning, domain.SessionWaitingApproval} {
+		t.Run(string(status), func(t *testing.T) {
+			h := newTestHub(t)
+			oneAtATime(t, h)
+			mac := newStopDevice(t, h, "mac", runs(domain.HarnessCodex))
+			res := mustSend(t, h, map[string]any{"prompt": "整理值班手册", "harness": "codex"})
+			cmd := mac.dispatched(1)
+			mac.done(cmd)
+			waitForCondition(t, 3*time.Second, func() bool { return h.AtRest(t.Context(), res.ThreadID) }, "the end")
+			_ = h.store.UpdateSessionStatus(t.Context(), cmd.SessionID, status, "", "", "")
+			_ = h.store.UpdateThreadState(t.Context(), cmd.SessionID, domain.SlotActive, string(status))
+			h.slots.restore(mac.id, cmd.SessionID, "", false)
+			other := mustSend(t, h, map[string]any{"prompt": "另一件事", "harness": "codex"})
+			if !other.Queued {
+				t.Fatal("the place is not taken")
+			}
+			mustStop(t, h, res.ThreadID, "已停止")
+			if v := openThread(t, h, res.ThreadID); v.Thread.Status != "interrupted" || v.Session.Status != domain.SessionInterrupted {
+				t.Errorf("the conversation is %s, %s", v.Thread.Status, v.Session.Status)
+			}
+			if next := mac.dispatched(2); next.ThreadID != other.ThreadID {
+				t.Errorf("the device got %q", next.UserPrompt)
+			}
+			mustStop(t, h, res.ThreadID, "没有在跑")
+		})
+	}
+}

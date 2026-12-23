@@ -17,6 +17,7 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/version"
 )
 
@@ -28,6 +29,7 @@ type codexSession struct {
 	threadID      string
 	turnID        string
 	requested     int64 // turn/start that Codex has not picked up yet
+	helped        bool  // the answer is written, and helpers of the turn are still at it
 	stopping      bool
 	resolvedModel string
 	asked         map[domain.ApprovalID]codexAsk // what awaits a decision
@@ -363,18 +365,26 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 	var resetsAt int64
 	var writeErr error
 	var end []protocol.AdapterEvent
-	edits := map[string]any{} // what each running step is about to write
+	edits := map[string]any{}            // what each running step is about to write
+	helpers := map[string]bool{}         // by thread, those at work
+	var answered []protocol.AdapterEvent // the end of a turn whose helpers are at work
 	finish := func(events ...protocol.AdapterEvent) {
 		if terminal {
 			return
 		}
-		terminal = true
 		c.mu.Lock()
 		stopping := cs.stopping
+		waits := !stopping && len(helpers) > 0 && events[len(events)-1].Kind == "completed"
+		cs.helped = waits
 		c.mu.Unlock()
-		if stopping {
-			// Codex ended the turn, but not the background commands it left
-			// running. Report the end only once they are gone as well.
+		if waits {
+			answered = events
+			return
+		}
+		terminal, answered = true, nil
+		if stopping || len(helpers) > 0 {
+			// Codex ended the turn, but not the background commands and helpers it
+			// left running. Report the end only once they are gone as well.
 			end = events
 			cs.run.stop()
 			return
@@ -468,10 +478,18 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 					continue
 				}
 			}
+			ask := codexAsk{rawID, method, maps.Clone(params)}
 			aprID := domain.ApprovalID(domain.NewID("apr"))
 			c.mu.Lock()
-			cs.asked[aprID] = codexAsk{rawID, method, maps.Clone(params)}
+			late := terminal && cs.requested == 0
+			if !late {
+				cs.asked[aprID] = ask
+			}
 			c.mu.Unlock()
+			if late { // the turn it is for was reported as over
+				_ = cs.sendRPC(map[string]any{"jsonrpc": "2.0", "id": rawID, "result": ask.answer(false)})
+				continue
+			}
 			if method == "item/fileChange/requestApproval" && params != nil {
 				step, _ := params["itemId"].(string)
 				params["tool"], params["args"] = "file_change", codexEdit(edits[step])
@@ -493,19 +511,33 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 		// and use shows, their turns and words are not those of the conversation.
 		thread, _ := params["threadId"].(string)
 		helper := thread != "" && thread != cs.threadID
+		if helper {
+			switch method {
+			case "turn/started":
+				helpers[thread] = true
+			case "turn/completed", "thread/closed":
+				delete(helpers, thread)
+			}
+			if len(helpers) == 0 && answered != nil {
+				finish(answered...)
+			}
+		}
 		if item, _ := params["item"].(map[string]any); helper && method != "thread/tokenUsage/updated" &&
 			!strings.HasSuffix(method, "/outputDelta") && (item == nil || item["type"] == "agentMessage") {
 			continue
 		}
 		switch method {
 		case "turn/started":
+			if answered != nil { // it goes on by itself with what its helpers found
+				c.emit(answered[0])
+			}
 			lastText.Reset()
-			terminal, partial = false, false
+			terminal, partial, answered = false, false, nil
 			if turn, ok := params["turn"].(map[string]any); ok {
 				turnID, _ = turn["id"].(string)
 				c.mu.Lock()
 				cs.turnID = turnID
-				cs.requested = 0
+				cs.requested, cs.helped = 0, false
 				c.mu.Unlock()
 			}
 		case "item/started":
@@ -646,6 +678,10 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 	if !terminal || cs.requested != 0 {
 		end = []protocol.AdapterEvent{{SessionID: req.SessionID, Kind: "error", ErrorClass: domain.ErrProtocol, ErrorMessage: reason}}
 	}
+	if answered != nil {
+		end[0].ErrorMessage = say.T("回答写完了，它的助手还没做完就中断了")
+		end = append(answered[:1], end...)
+	}
 	if c.sessions[req.SessionID] == cs {
 		delete(c.sessions, req.SessionID)
 	}
@@ -695,7 +731,7 @@ func (c *CodexAdapter) Steer(ctx context.Context, sessionID domain.SessionID, pr
 func (c *CodexAdapter) Interrupt(ctx context.Context, sessionID domain.SessionID) error {
 	c.mu.Lock()
 	cs := c.sessions[sessionID]
-	if cs == nil || cs.stopping || (cs.threadID != "" && cs.turnID == "" && cs.requested == 0) {
+	if cs == nil || cs.stopping || cs.threadID != "" && cs.turnID == "" && cs.requested == 0 && !cs.helped {
 		c.mu.Unlock()
 		return nil
 	}
