@@ -92,6 +92,7 @@ func (r *feishuReply) say(ctx context.Context, state FeishuTurnState, thread dom
 	err := say.Errorf("机器人没有连上")
 	if rich, ok := r.client.(FeishuRichClient); ok {
 		r.target.ThreadID = string(thread)
+		r.h.feishuLive.reactions.keep(r.route.ReplyTo, r.id, "")
 		err = r.h.feishuLive.DeliverInstantReply(ctx, rich, r.target, state, text, r.key, buttons...)
 	} else if r.client != nil {
 		err = r.client.ReplyMessage(ctx, r.route.ChatID, r.route.ReplyTo, text)

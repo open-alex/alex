@@ -236,9 +236,13 @@ func TestQuoteThatPointsNowhereIsAskedAbout(t *testing.T) {
 			if code, body := pick(t, h, waiting[0].ID, decide.Say+"_"+string(a.ThreadID), viaLocal); code != 200 {
 				t.Fatalf("%d %s", code, body)
 			}
-			if cmd := mac.dispatched(2); cmd.ThreadID != a.ThreadID || cmd.UserPrompt != "这个再改一下" {
+			cmd := mac.dispatched(2)
+			if cmd.ThreadID != a.ThreadID || cmd.UserPrompt != "这个再改一下" {
 				t.Fatalf("%+v", cmd)
 			}
+			waitForCondition(t, 3*time.Second, func() bool { return mock.mark("om_q") == "OnIt" }, "the mark to say that it works on it")
+			mac.answers(cmd, "改好了")
+			waitForCondition(t, 5*time.Second, func() bool { return mock.mark("om_q") == "DONE" }, "the answer")
 		})
 	}
 }

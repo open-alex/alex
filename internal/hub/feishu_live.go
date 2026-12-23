@@ -154,7 +154,9 @@ func (m *feishuLiveManager) StartTurn(ctx context.Context, client FeishuRichClie
 }
 
 func (m *feishuLiveManager) newTurn(ctx context.Context, client FeishuRichClient, res SendResult, target FeishuReplyTarget, showProcess bool, outboxID domain.OutboxID) *feishuLiveTurn {
-	m.reactions.keep(target.OriginMessageID, outboxID, "")
+	var mark string // left there when the message was first answered with a question
+	_ = m.hub.store.Reader().QueryRowContext(ctx, `SELECT coalesce(json_extract(payload_json,'$.shown.reaction'),'') FROM outbox WHERE id=?`, outboxID).Scan(&mark)
+	m.reactions.keep(target.OriginMessageID, outboxID, mark)
 	webURL := ""
 	if !target.Restricted && target.WebBaseURL != "" {
 		webURL = strings.TrimRight(target.WebBaseURL, "/") + "/c/" + string(res.ThreadID)
