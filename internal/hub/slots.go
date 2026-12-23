@@ -119,26 +119,24 @@ func (m *SlotManager) ReleaseForApproval(node domain.NodeID, sid domain.SessionI
 	return m.startable(node)
 }
 
-// ResumeAfterApproval puts an answered turn back on a slot, or into the queue.
-func (m *SlotManager) ResumeAfterApproval(turn QueuedTurn) (acquired bool, queuePos int) {
+// ResumeAfterApproval puts an answered turn back on a slot, or into the queue,
+// and tells whether it has to wait there. One that is not waiting for an approval
+// any more gets nothing: it has ended, and what stands here under its session
+// belongs to the next turn.
+func (m *SlotManager) ResumeAfterApproval(turn QueuedTurn) (queued bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	d := m.on(turn.NodeID)
-	if _, already := d.active[turn.SessionID]; already {
-		return true, 0
-	}
-	for i, queued := range d.queue {
-		if queued.Approval != nil && queued.SessionID == turn.SessionID {
-			return false, i + 1
-		}
+	if _, waits := d.waitingApproval[turn.SessionID]; !waits {
+		return slices.ContainsFunc(d.queue, func(q QueuedTurn) bool { return q.Approval != nil && q.SessionID == turn.SessionID })
 	}
 	delete(d.waitingApproval, turn.SessionID)
 	if m.hasRoom(turn.NodeID, turn.Background) {
 		d.active[turn.SessionID] = struct{}{}
-		return true, 0
+		return false
 	}
 	d.queue = append(d.queue, turn)
-	return false, len(d.queue)
+	return true
 }
 
 // Complete lets go of all a turn held and returns the turns that can start now.

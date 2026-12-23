@@ -104,10 +104,8 @@ func deliverDecision(ctx context.Context, h *Hub, a domain.Approval) bool {
 	turn := QueuedTurn{AgentID: th.AgentID, ThreadID: th.ID, SessionID: sess.ID, NodeID: sess.NodeID, Approval: &a}
 	if sess.Status == domain.SessionWaitingApproval && h.nodes.IsOnline(sess.NodeID) {
 		// Publish the queued state before making the turn eligible for promotion.
-		if moveTurn(ctx, h, turn, domain.SessionWaitingApproval, domain.SlotQueued, "queued") {
-			if acquired, _ := h.slots.ResumeAfterApproval(turn); !acquired {
-				return true
-			}
+		if moveTurn(ctx, h, turn, domain.SessionWaitingApproval, domain.SlotQueued, "queued") && h.slots.ResumeAfterApproval(turn) {
+			return true
 		}
 	}
 	return sendDecision(ctx, h, turn)
@@ -130,8 +128,8 @@ func resumeTurn(ctx context.Context, h *Hub, turn QueuedTurn) {
 func sendDecision(ctx context.Context, h *Hub, turn QueuedTurn) bool {
 	if h.nodes.IsOnline(turn.NodeID) {
 		// Written before the send: a quick executor may finish the turn first.
-		moveTurn(ctx, h, turn, domain.SessionRunning, domain.SlotActive, "running")
-		if sendAnswer(ctx, h, turn.NodeID, *turn.Approval) {
+		goesOn := moveTurn(ctx, h, turn, domain.SessionRunning, domain.SlotActive, "running")
+		if sendAnswer(ctx, h, turn.NodeID, *turn.Approval) || !goesOn {
 			return true
 		}
 	}
@@ -141,15 +139,11 @@ func sendDecision(ctx context.Context, h *Hub, turn QueuedTurn) bool {
 
 // moveTurn reports false for a turn that has ended since the caller looked, for
 // one because its device dropped off and came back with the end. The outcome
-// stands, and a slot the turn has got in the meantime is let go.
+// stands. Its end has let go of its slot, and one that the session has now is
+// that of the next turn.
 func moveTurn(ctx context.Context, h *Hub, turn QueuedTurn, to domain.SessionStatus, slot domain.SlotState, status string) bool {
-	if ok, err := h.store.MoveTurn(ctx, turn.SessionID, to, slot, status); ok || err != nil {
-		return true
-	}
-	for _, next := range h.slots.Complete(turn.NodeID, turn.SessionID) {
-		h.dispatchPromoted(ctx, next)
-	}
-	return false
+	ok, err := h.store.MoveTurn(ctx, turn.SessionID, to, slot, status)
+	return ok || err != nil
 }
 
 func sendAnswer(ctx context.Context, h *Hub, node domain.NodeID, a domain.Approval) bool {

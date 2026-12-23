@@ -456,6 +456,68 @@ func TestALateStepLeavesAnEndedTurnAlone(t *testing.T) {
 	}
 }
 
+// What the owner added while the approval was open is next in the same session.
+// The late step belongs to the turn before it.
+func TestALateStepLeavesTheNextTurnAlone(t *testing.T) {
+	const words, dir = "标题改短一点", "nod_mac:/repo"
+	for name, late := range map[string]func(context.Context, *Hub, QueuedTurn){
+		"the device dropped off":  parkDecision,
+		"the answer is going out": func(ctx context.Context, h *Hub, turn QueuedTurn) { sendDecision(ctx, h, turn) },
+	} {
+		for _, promoted := range []bool{false, true} {
+			h := newTestHub(t)
+			h.slots.cap = 2
+			mac := newStopDevice(t, h, "mac")
+			res := chat(t, h, "整理值班手册", nil)
+			first := mac.dispatched(1)
+			mac.event(res.SessionID, protocol.EventApprovalRequested, map[string]any{"approval_id": "apr_1", "command_id": first.CommandID, "payload": `{"command":"git push"}`})
+			for _, other := range []domain.SessionID{"ses_a", "ses_b"} {
+				if ok, _ := h.slots.TryAcquire(QueuedTurn{NodeID: mac.id, SessionID: other, ThreadID: "thr_other"}); !ok {
+					t.Fatal("slot not free")
+				}
+			}
+			if more := tell(t, h, res.ThreadID, words, nil); !more.Held {
+				t.Fatalf("%+v", more)
+			}
+			a, err := h.lookupApproval(t.Context(), "apr_1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			mac.event(res.SessionID, protocol.EventSessionCompleted, ending(first, map[string]any{}))
+			if n, _ := h.slots.place(mac.id, res.SessionID); n != 1 {
+				t.Fatalf("the next turn stands at %d", n)
+			}
+			h.slots.on(mac.id).queue[0].ExclusiveKey = dir
+			var starting []QueuedTurn
+			if promoted { // it has its place, and the page is not told yet
+				starting = h.slots.Complete(mac.id, "ses_a")
+			}
+
+			turn := QueuedTurn{ThreadID: res.ThreadID, SessionID: res.SessionID, NodeID: mac.id, Approval: &a}
+			h.slots.ResumeAfterApproval(turn)
+			late(t.Context(), h, turn)
+
+			if !promoted {
+				starting = h.slots.Complete(mac.id, "ses_a")
+			}
+			if len(starting) != 1 || starting[0].Approval != nil {
+				t.Errorf("%s, promoted %v: %d turns start", name, promoted, len(starting))
+				continue
+			}
+			if now := h.slots.on(mac.id); len(now.active) != 2 || len(now.queue) != 0 || now.writers[res.SessionID] != dir {
+				t.Errorf("%s, promoted %v: the next turn lost its place or its directory: %+v", name, promoted, now)
+			}
+			h.dispatchPromoted(t.Context(), starting[0])
+			if next := mac.dispatched(2); next.UserPrompt != words {
+				t.Errorf("%s, promoted %v: %q", name, promoted, next.UserPrompt)
+			}
+			if got := openThread(t, h, res.ThreadID).Thread.Status; got != "running" {
+				t.Errorf("%s, promoted %v: the conversation shows %s", name, promoted, got)
+			}
+		}
+	}
+}
+
 // Claude's questions take another way through the device program than what it
 // prints. On a busy device the first one arrives before the turn is reported
 // as started, and must not disappear behind that report.
