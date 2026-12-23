@@ -30,10 +30,11 @@ const (
 
 // groupJudge asks the classifier on this machine about what is said in groups.
 // It goes to no other candidate: colleagues' words stay here, and nobody
-// reading along in a group should cost the subscription. One that is late has
+// reading along in a group should cost the subscription. patience is for one
+// request, for which judgePatience is a good choice. A classifier that is late has
 // failed at this one question and stays in use for everything else, so this
 // does without choose and its resting.
-func groupJudge(ctx context.Context, h *Hub) (decide.AskAll, error) {
+func groupJudge(ctx context.Context, h *Hub, patience time.Duration) (decide.AskAll, error) {
 	c := readClassifier(ctx, h)
 	for _, one := range c.Candidates {
 		if !c.On || one.Endpoint == "" || one.Reach != "here" {
@@ -48,7 +49,7 @@ func groupJudge(ctx context.Context, h *Hub) (decide.AskAll, error) {
 			e.Key = key
 		}
 		return func(ctx context.Context, asked []decide.Question) (decide.Answer, error) {
-			ctx, cancel := context.WithTimeout(ctx, judgePatience)
+			ctx, cancel := context.WithTimeout(ctx, patience)
 			defer cancel()
 			return e.AskAll(ctx, asked)
 		}, nil
@@ -121,7 +122,7 @@ type groupVerdict struct {
 // rewritten and checked again if there is something in it.
 func clearForGroup(ctx context.Context, h *Hub, d decide.Draft, question string, known decide.Known, rewrite func(context.Context, string) (string, error)) (v groupVerdict) {
 	v.Draft = d.Text
-	ask, err := groupJudge(ctx, h)
+	ask, err := groupJudge(ctx, h, judgePatience)
 	if err != nil {
 		v.Err = err
 		return v

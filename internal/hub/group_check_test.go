@@ -40,8 +40,9 @@ func judges(t *testing.T, h *Hub, w *watcher) {
 			State     string                     `json:"state"`
 			Questions map[string]json.RawMessage `json:"questions"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&q); err != nil {
-			t.Error(err)
+		if json.NewDecoder(r.Body).Decode(&q) != nil {
+			rw.WriteHeader(http.StatusBadRequest) // whoever asked has given up already
+			return
 		}
 		w.mu.Lock()
 		w.keys = append(w.keys, r.Header.Get("Authorization"))
@@ -152,9 +153,10 @@ func TestWhatCannotBeCheckedIsNotPosted(t *testing.T) {
 		h := newTestHub(t)
 		w := &watcher{hang: make(chan struct{})}
 		judges(t, h, w)
-		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+		known := ownNames(t, h)
+		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 		defer cancel()
-		v := clearForGroup(ctx, h, draft, "", ownNames(t, h), never(t))
+		v := clearForGroup(ctx, h, draft, "", known, never(t))
 		close(w.hang)
 		kept(t, v, "时限")
 		if len(v.Checks) != 1 || v.Checks[0].Problem == "" {
@@ -286,12 +288,12 @@ func TestARewritingIsAskedForOnce(t *testing.T) {
 func TestATalkIsJudgedOnThisMachine(t *testing.T) {
 	h := newTestHub(t)
 	talk := decide.GroupTalk{Group: "发布答疑", Name: "发布小助手", Job: "管发布失败", Lines: []decide.Line{{ID: "M1", Ago: 5, From: "甲", Text: "发布卡住了"}}}
-	if _, err := groupJudge(t.Context(), h); err == nil {
+	if _, err := groupJudge(t.Context(), h, time.Minute); err == nil {
 		t.Fatal("there is no classifier")
 	}
 	w := &watcher{}
 	judges(t, h, w)
-	ask, err := groupJudge(t.Context(), h)
+	ask, err := groupJudge(t.Context(), h, time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -305,9 +307,10 @@ func TestATalkIsJudgedOnThisMachine(t *testing.T) {
 	w.hang = make(chan struct{})
 	defer close(w.hang)
 	w.mu.Unlock()
-	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
-	defer cancel()
-	if got, err := talk.Pick(ctx, ask); got != "" || err == nil {
+	if ask, err = groupJudge(t.Context(), h, 50*time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := talk.Pick(t.Context(), ask); got != "" || err == nil {
 		t.Fatalf("late: got %q %v", got, err)
 	}
 }
