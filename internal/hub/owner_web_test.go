@@ -677,7 +677,8 @@ func TestProgressQuestionsAreKeptOnePerDay(t *testing.T) {
 }
 
 // With nothing running, the answer still says so in plain words, names what
-// finished last, and never lists its own earlier answers as work.
+// finished last, and never lists its own earlier answers or a patrol's advice as
+// work.
 func TestProgressAnswerWhenNothingRuns(t *testing.T) {
 	for name, ask := range ownerEntries {
 		t.Run(name, func(t *testing.T) {
@@ -686,6 +687,10 @@ func TestProgressAnswerWhenNothingRuns(t *testing.T) {
 			t.Cleanup(func() { h.StopFeishu(context.Background()) })
 			h.cfg.PrivateWeb = privateTestHub(t).cfg.PrivateWeb
 			progressAsked(t, h, "现在在做什么")
+			h.alerts = append(h.alerts, "node gone") // gives the patrol something to suggest
+			if made, err := h.RunRSIPatrol(t.Context()); err != nil || len(made) == 0 {
+				t.Fatal(made, err)
+			}
 			ask(t, h, "", "整理值班手册")
 			finishReply(t, h, nextDispatch(t, cmds))
 			ask(t, h, "", "现在在做什么")

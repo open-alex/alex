@@ -68,6 +68,26 @@ func oneRoute(list []Route, err error) (Route, error) {
 	return list[0], nil
 }
 
+// ThreadsBegunBy returns the conversations whose first sentence was sorted by
+// that choice.
+func (s *Store) ThreadsBegunBy(ctx context.Context, choice string) (map[domain.ThreadID]bool, error) {
+	// SQLite takes the other columns from the row min() found.
+	rows, err := s.reader.QueryContext(ctx, `SELECT thread_id FROM (SELECT thread_id, choice, min(at) FROM routes WHERE thread_id<>'' GROUP BY thread_id) WHERE choice=?`, choice)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[domain.ThreadID]bool{}
+	for rows.Next() {
+		var id domain.ThreadID
+		if err = rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
+}
+
 // RoutesInThread returns what was chosen for the messages of a conversation, by message.
 func (s *Store) RoutesInThread(ctx context.Context, tid domain.ThreadID) (map[domain.MessageID]Route, error) {
 	rows, err := s.reader.QueryContext(ctx, `SELECT m.id,r.id,r.decided_by,r.choice,r.sure,r.picked,r.moved_to FROM messages m JOIN routes r ON r.message_key=m.external_msg_id

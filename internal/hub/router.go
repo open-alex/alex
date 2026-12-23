@@ -259,6 +259,16 @@ func carryOut(ctx context.Context, h *Hub, req SendRequest, log store.Route, pla
 	}
 	res := SendResult{RouteAction: "new_session"}
 	var err error
+	small := verb == decide.Chat
+	if small {
+		why, req.title = say.T("随口一问，放在闲聊里"), say.T("闲聊")
+		if tid, err = smallTalk(ctx, h, places); err != nil {
+			return res, err
+		}
+		if verb = decide.New; tid != "" {
+			verb = decide.Say
+		}
+	}
 	switch verb {
 	case decide.Stop:
 		if !slices.Contains(running, tid) {
@@ -286,8 +296,10 @@ func carryOut(ctx context.Context, h *Hub, req SendRequest, log store.Route, pla
 					return SendResult{}, err
 				}
 			}
-		} else if err = inDefaultProject(ctx, h, &req); err != nil {
-			return SendResult{}, err
+		} else if !small { // small talk needs no project
+			if err = inDefaultProject(ctx, h, &req); err != nil {
+				return SendResult{}, err
+			}
 		}
 		res, err = h.Send(ctx, req)
 		res.RouteAction = action
@@ -309,6 +321,22 @@ func carryOut(ctx context.Context, h *Hub, req SendRequest, log store.Route, pla
 		"action": res.RouteAction, "thread_id": res.ThreadID, "backend": log.By, "confidence": log.Sure, "reason": why,
 	})
 	return res, nil
+}
+
+// smallTalk is the conversation that small talk goes on in: one that began with
+// it, is not busy and was used within a day. What has become a goal of its own
+// is no longer small talk.
+func smallTalk(ctx context.Context, h *Hub, places []place) (domain.ThreadID, error) {
+	began, err := h.store.ThreadsBegunBy(ctx, decide.Chat)
+	if err != nil {
+		return "", err
+	}
+	for _, p := range places {
+		if began[p.ID] && p.MissionID == "" && !p.running && !p.shared && h.now().Sub(p.UpdatedAt) <= feishuWarmWindow {
+			return p.ID, nil
+		}
+	}
+	return "", nil
 }
 
 // stopEach carries out "stop everything" and says so in each conversation.
@@ -414,6 +442,19 @@ func asking(a decide.Answer, real func(string) string, places, near []place) Rou
 		}
 		if verb == decide.Stop {
 			add(decide.Say + "_" + id)
+		}
+	}
+	if verb == decide.Which {
+		q.Text = say.T("你说的是哪件事？点一下，我去那条对话里答：")
+		// The likeliest first, and among equals the latest.
+		order := make([]int, len(near))
+		for i := range order {
+			order[i] = i
+		}
+		odd := func(i int) float64 { return odds[fmt.Sprintf("%s_T%d", decide.Say, i+1)] }
+		slices.SortStableFunc(order, func(i, j int) int { return cmp.Compare(odd(j), odd(i)) })
+		for _, i := range order[:min(len(order), 4)] {
+			add(decide.Say + "_" + string(near[i].ID))
 		}
 	}
 	for _, choice := range likely {

@@ -319,6 +319,7 @@ type SendRequest struct {
 	saidAt               string              // where the owner said what is now handed to another executor
 	controlNotice        string
 	coordinator          bool
+	title                string // for a conversation this begins, when its first sentence says little about it
 	observedProject      store.HostedProject
 	coalesceKey          string
 	quoted               []string              // messages the owner replied to, nearest first, by external id
@@ -642,7 +643,7 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 		}
 	}
 	if req.ThreadID == "" {
-		title := cleanThreadTitle(req.Prompt)
+		title := cleanThreadTitle(cmp.Or(req.title, req.Prompt))
 		if len([]rune(title)) > 48 {
 			title = string([]rune(title)[:48]) + "..."
 		}

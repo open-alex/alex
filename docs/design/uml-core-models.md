@@ -246,11 +246,13 @@ sequenceDiagram
         Hub->>Route: L0 0ms 直接锁定 session_id（跳过防抖与分类）
     else IM 裸发消息
         Hub->>Hub: 自适应防抖（Web 空闲 0ms；仅 IM 短窗合批；按钮和 /stop 立即清空缓冲）
-        Hub->>Route: 分类器在“接着哪条说、停哪件、停全部、看全部进度、新事”里选一个（材料是最近 8 条对话的标题、状态、最近一问一答）
+        Hub->>Route: 分类器在“接着哪条说、停哪件、停全部、没说清是哪件、看全部进度、闲聊、新事”里选一个（材料是最近 8 条对话的标题、状态、最近一问一答）
     end
 
     alt 把握不够（停止低于 0.95，其他低于 0.7）
-        Route-->>Owner: ASK_CLARIFY（按钮里点一下，这句话存着，点了才办）
+        Route-->>Owner: ASK_CLARIFY（按钮里点一下，这句话存着，点了才办；没说清是哪件时一律先问哪件）
+    else 闲聊
+        Route->>Slot: 入队最近那条以闲聊开头的对话，没有就新开一条「闲聊」
     else 命中已有 Session #1
         Route->>Slot: 入队 Session #1 Mailbox（Turn 2..N 常态 0 字节注入）
     else 新开或路由至 Session #2（例如 Session #1 所在笔记本已休眠）

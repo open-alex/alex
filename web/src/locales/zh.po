@@ -5115,6 +5115,10 @@ msgstr "改用手动填写"
 msgid "放弃修改"
 msgstr "放弃修改"
 
+#: src/components/models/ClassifierPanel.tsx
+msgid "放进闲聊"
+msgstr "放进闲聊"
+
 #: src/pages/SkillCard.tsx
 msgid "文件太大，请只选择技能说明。"
 msgstr "文件太大，请只选择技能说明。"
@@ -6536,6 +6540,10 @@ msgstr "没有需要你决定的事"
 #: src/components/models/ClassifierPanel.tsx
 msgid "没试成：{0}"
 msgstr "没试成：{0}"
+
+#: src/components/models/ClassifierPanel.tsx
+msgid "没说是哪件"
+msgstr "没说是哪件"
 
 #. placeholder {0}: groups.error.message
 #: src/pages/FeishuAccess.tsx

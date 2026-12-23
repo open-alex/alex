@@ -22,9 +22,11 @@ const (
 	Say     = "say"
 	Stop    = "stop"
 	New     = "say_new"
+	Chat    = "chat" // small talk, which needs no conversation of its own
 	StopAll = "stop_all"
 	Overall = "overall"
 	Unclear = "unclear" // something is to stop, but not what
+	Which   = "which"   // it is about one conversation, but not which
 )
 
 // Route asks what to do with a sentence that does not say itself which
@@ -47,9 +49,13 @@ func route(talks []Talk, open, message string) Question {
 			Option{StopAll, "user wants every running task stopped"},
 			Option{Unclear, "user wants something stopped but it is unclear which running task"})
 	}
+	if len(talks) > 1 {
+		says = append(says, Option{Which, "user asks about one piece of work (is it finished, why was it done so, where is it stuck, what comes next) but does not say which one, and several listed conversations could be meant"})
+	}
 	options := slices.Concat(stops, says, []Option{
-		{Overall, "user asks how all of the work is going, not about one conversation"},
-		{New, "a separate request unrelated to the listed conversations, including asking to stop some other service, program or schedule"},
+		{Overall, "user only asks for the status of everything at once and wants nothing done"},
+		{Chat, "small talk, or a quick general question that has nothing to do with the user's work"},
+		{New, "a separate request unrelated to the listed conversations, including asking to stop some other service, program or schedule, or asking the assistant to take over and push forward everything unfinished"},
 	})
 	return Question{
 		Ask:     "What should be done with new_message?",
@@ -65,7 +71,8 @@ func route(talks []Talk, open, message string) Question {
 // Target splits a routing choice into what to do and with which conversation.
 // The conversation is empty for the choices that name none.
 func Target(choice string) (verb, talk string) {
-	if choice == New || choice == StopAll || choice == Overall || choice == Unclear {
+	switch choice {
+	case New, Chat, StopAll, Overall, Unclear, Which:
 		return choice, ""
 	}
 	verb, talk, _ = strings.Cut(choice, "_")

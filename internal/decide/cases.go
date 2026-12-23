@@ -17,10 +17,13 @@ const (
 func Settled(a Answer) bool {
 	verb, _ := Target(a.Choice)
 	switch verb {
-	case Unclear:
+	case Unclear, Which:
 		return false
 	case Stop, StopAll:
 		return a.Sure >= SureToStop
+	case New, Chat:
+		// Torn between these two, a question would only be in the way.
+		return max(a.Sure, a.Odds[New]+a.Odds[Chat]) >= SureEnough
 	}
 	return a.Sure >= SureEnough
 }

@@ -100,6 +100,34 @@ for (const entry of ["local", "domain"]) {
       await expect(page.locator("[data-route-question]")).toHaveCount(0);
     });
 
+    test("没说清是哪件时先问哪件再答，两句闲聊放进同一条对话", async ({ page, request }) => {
+      service = await decider({ "这件事弄完了吗": ["which"], "珠峰有多高": ["chat"], "讲个冷笑话": ["chat"] });
+      await say(page, "整理值班手册");
+      await expect(reply(page, "整理值班手册")).toBeVisible();
+      const work = page.url();
+      await say(page, "核对发布清单");
+      await expect(reply(page, "核对发布清单")).toBeVisible();
+      await useDecider(request, service);
+      await say(page, "这件事弄完了吗");
+      const ask = question(page, "这件事弄完了吗");
+      await expect(ask).toContainText("你说的是哪件事？");
+      await expect(ask.getByRole("button", { name: "接着说「核对发布清单」" })).toBeVisible();
+      await capture(page, "which-one");
+      await ask.getByRole("button", { name: "接着说「整理值班手册」" }).click();
+      await expect(page).toHaveURL(work);
+      await expect(reply(page, "这件事弄完了吗")).toBeVisible();
+
+      await say(page, "珠峰有多高");
+      await expect(reply(page, "珠峰有多高")).toBeVisible();
+      const talk = page.url();
+      expect(talk).not.toBe(work);
+      await say(page, "讲个冷笑话");
+      await expect(page).toHaveURL(talk);
+      await expect(reply(page, "讲个冷笑话")).toBeVisible();
+      await expect(page.locator("main").getByText("闲聊", { exact: true }).first()).toBeVisible();
+      await capture(page, "small-talk");
+    });
+
     test("听懂“停一下”，停下的是在跑的那件，别的都没动", async ({ page, request }) => {
       service = await decider({ "停一下": ["stop", "整理值班手册"] });
       await useDecider(request, service);

@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -147,7 +148,7 @@ func TestCasesAreSound(t *testing.T) {
 			}
 		}
 	}
-	if len(Cases()) != 100 || try != 20 || stops < 5 || stops > 10 {
+	if len(Cases()) < 143 || try != 20 || stops < 5 || stops > 10 {
 		t.Fatalf("%d cases, %d to try, %d of them stop", len(Cases()), try, stops)
 	}
 }
@@ -157,14 +158,21 @@ func TestSettled(t *testing.T) {
 		choice string
 		sure   float64
 		want   bool
-	}{{"say_T1", .7, true}, {"say_T1", .69, false}, {"stop_T1", .94, false}, {"stop_T1", .95, true}, {StopAll, .94, false}, {New, .7, true}, {Overall, .7, true}, {Unclear, 1, false}} {
+	}{{"say_T1", .7, true}, {"say_T1", .69, false}, {"stop_T1", .94, false}, {"stop_T1", .95, true}, {StopAll, .94, false}, {New, .7, true}, {Overall, .7, true}, {Unclear, 1, false}, {Which, 1, false}, {Chat, .7, true}} {
 		if got := Settled(Answer{Choice: tc.choice, Sure: tc.sure}); got != tc.want {
 			t.Errorf("%+v: got %v", tc, got)
 		}
 	}
 }
 
-// Runs all hundred sentences against a real model, in the exact words Alex
+// Torn only between small talk and something new, Alex goes ahead.
+func TestSmallTalkOrNewIsNoReasonToAsk(t *testing.T) {
+	if !Settled(Answer{Choice: Chat, Sure: .5, Odds: map[string]float64{Chat: .5, New: .45}}) || Settled(Answer{Choice: New, Sure: .5, Odds: map[string]float64{New: .5, "say_T1": .5}}) {
+		t.Fatal("asks at the wrong time")
+	}
+}
+
+// Runs every sentence against a real model, in the exact words Alex
 // uses. ALEX_DECIDE_URL and ALEX_DECIDE_MODEL name it, ALEX_DECIDE_KEY_FILE
 // holds its key if it needs one.
 func TestLive(t *testing.T) {
@@ -182,7 +190,8 @@ func TestLive(t *testing.T) {
 	var right, did, wrong, stopped int
 	var took []time.Duration
 	var off []string
-	for _, c := range Cases() {
+	from, _ := strconv.Atoi(os.Getenv("ALEX_DECIDE_FROM")) // skip this many, to try a wording on the last ones
+	for _, c := range Cases()[from:] {
 		from := time.Now()
 		a, err := e.Ask(t.Context(), c.Question)
 		if err != nil {
@@ -205,8 +214,9 @@ func TestLive(t *testing.T) {
 		}
 	}
 	slices.Sort(took)
-	t.Logf("%s：判对 %d/100，直接办 %d，反问 %d，办错 %d，误停 %d；中位 %s，最慢一成 %s\n%s", e.Model, right, did, 100-did, wrong, stopped,
-		took[50].Round(time.Millisecond), took[90].Round(time.Millisecond), strings.Join(off, "\n"))
+	n := len(took)
+	t.Logf("%s：判对 %d/%d，直接办 %d，反问 %d，办错 %d，误停 %d；中位 %s，最慢一成 %s\n%s", e.Model, right, n, did, n-did, wrong, stopped,
+		took[n/2].Round(time.Millisecond), took[n*9/10].Round(time.Millisecond), strings.Join(off, "\n"))
 	if stopped > 0 {
 		t.Error("误停不为 0")
 	}
@@ -222,7 +232,7 @@ func TestQuestionShape(t *testing.T) {
 	for _, o := range q.Options {
 		ids = append(ids, o.ID)
 	}
-	if got := strings.Join(ids, " "); got != "stop_T1 say_T1 say_T2 overall say_new" {
+	if got := strings.Join(ids, " "); got != "stop_T1 say_T1 say_T2 which overall chat say_new" {
 		t.Fatal(got)
 	}
 	if v, id := Target("say_T2"); v != Say || id != "T2" {

@@ -279,6 +279,74 @@ func TestClassifierDecidesWhereASentenceGoes(t *testing.T) {
 	}
 }
 
+func TestSmallTalkSharesOneConversation(t *testing.T) {
+	for name, tell := range ownerEntries {
+		t.Run(name, func(t *testing.T) {
+			h, mac := ownerDesk(t)
+			d := sorted(t, h)
+			work := chat(t, h, "整理值班手册", map[string]string{"harness": "cc"})
+			mac.rest(1)
+			d.says(decide.Chat, "", 0.9)
+			first := tell(t, h, "", "珠峰有多高")
+			if first.ThreadID == work.ThreadID || first.RouteAction != "new_session" {
+				t.Fatalf("%+v", first)
+			}
+			if th, err := h.store.GetThread(t.Context(), first.ThreadID); err != nil || th.Title != "闲聊" {
+				t.Fatalf("%q %v", th.Title, err)
+			}
+			mac.rest(2)
+			// Work in between makes no difference.
+			d.says(decide.Say, "整理值班手册", 0.9)
+			tell(t, h, "", "再加一节交接")
+			mac.rest(3)
+			d.says(decide.Chat, "", 0.9)
+			if next := tell(t, h, "", "晚饭吃什么好"); next.ThreadID != first.ThreadID || next.RouteAction != "append_warm" {
+				t.Fatalf("%+v", next)
+			}
+			// It is busy, so the next one does not wait for it.
+			other := tell(t, h, "", "讲个笑话")
+			if other.ThreadID == first.ThreadID || other.ThreadID == work.ThreadID {
+				t.Fatalf("%+v", other)
+			}
+			mac.rest(4)
+			mac.rest(5)
+			setTestNow(h, h.now().Add(25*time.Hour))
+			if later := tell(t, h, "", "你是谁做的"); later.RouteAction != "new_session" {
+				t.Fatalf("yesterday's small talk goes on: %+v", later)
+			}
+		})
+	}
+}
+
+// A question about one matter is answered only once it is clear which.
+func TestAsksWhichMatterIsMeant(t *testing.T) {
+	for name, tell := range ownerEntries {
+		t.Run(name, func(t *testing.T) {
+			h, mac := ownerDesk(t)
+			d := sorted(t, h)
+			for i, what := range []string{"整理值班手册", "核对发布清单", "迁移旧图片"} {
+				chat(t, h, what, map[string]string{"harness": "cc"})
+				mac.rest(i + 1)
+			}
+			d.says(decide.Which, "", 0.99)
+			res := tell(t, h, "", "这件事弄完了吗")
+			if res.RouteAction != "ask" || !strings.Contains(res.StatusText, "哪件事") {
+				t.Fatalf("%+v", res)
+			}
+			var labels []string
+			for _, o := range res.Asking.Options {
+				labels = append(labels, o.Label)
+			}
+			if want := []string{"接着说「迁移旧图片」", "接着说「核对发布清单」", "接着说「整理值班手册」", "当成一件新的事"}; !slices.Equal(labels, want) {
+				t.Fatalf("%q", labels)
+			}
+			if n := mac.count(protocol.MethodDispatchCommand); n != 3 {
+				t.Fatalf("answered before it was clear: %d", n)
+			}
+		})
+	}
+}
+
 func TestClassifierStopsEverythingWhenTold(t *testing.T) {
 	h, mac := ownerDesk(t)
 	d := sorted(t, h)
