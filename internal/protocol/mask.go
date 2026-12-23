@@ -32,15 +32,15 @@ func MaskText(s string, maxBytes int) string {
 	return kept
 }
 
-// MaskApproval makes a request fit to be stored and shown, as is done with tool
-// records. How much was cut from which field is counted under "hidden", for the
-// owner has to know that there is more. A second pass changes nothing.
+// MaskApproval makes a request fit to be stored and shown. How much was cut from
+// which field is counted under "hidden", for the owner has to know that there is
+// more. A second pass changes nothing.
 func MaskApproval(payload string) string {
 	var body map[string]any
 	dec := json.NewDecoder(strings.NewReader(payload))
 	dec.UseNumber()
 	if !json.Valid([]byte(payload)) || dec.Decode(&body) != nil || body == nil {
-		return MaskText(payload, MaxToolEventFieldBytes)
+		return MaskText(payload, MaxApprovalFieldBytes)
 	}
 	hidden, _ := body["hidden"].(map[string]any)
 	delete(body, "hidden")
@@ -48,7 +48,7 @@ func MaskApproval(payload string) string {
 	mask = func(field string, v any) any {
 		switch v := v.(type) {
 		case string:
-			kept, rest := CoverAndCut(v, MaxToolEventFieldBytes)
+			kept, rest := CoverAndCut(v, MaxApprovalFieldBytes)
 			if rest > 0 {
 				if hidden == nil {
 					hidden = map[string]any{}
@@ -82,7 +82,7 @@ func MaskApproval(payload string) string {
 	}
 	b, err := json.Marshal(body)
 	if err != nil {
-		return MaskText(payload, MaxToolEventFieldBytes)
+		return MaskText(payload, MaxApprovalFieldBytes)
 	}
 	return string(b)
 }

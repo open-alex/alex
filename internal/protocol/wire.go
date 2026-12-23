@@ -11,6 +11,9 @@ const (
 	MaxWSFrameBytes int64 = 16 << 20
 	// MaxToolEventFieldBytes bounds node-side tool/activity text previews before journaling & WSS send.
 	MaxToolEventFieldBytes = 16 * 1024
+	// MaxApprovalFieldBytes bounds each field of an approval request. Whoever approves has to be able to read
+	// all of it, so this is more than a model writes in one call.
+	MaxApprovalFieldBytes = 256 * 1024
 )
 
 const (

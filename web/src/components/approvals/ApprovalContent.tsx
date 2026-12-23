@@ -12,7 +12,7 @@ export function ApprovalFlags({ shown }: { shown: ApprovalShown }) {
 
 const LINE = 18;
 
-/** 批准前要看的内容。每段折到 fold 这么高，展开就是全部。全部露出来过，就叫一次 onWhole。 */
+/** 批准前要看的内容。每段折到 fold 这么高，展开就是全部。全部露出来过，就叫一次 onWhole；Alex 自己也没留全的，怎么展开都不算。 */
 export function ApprovalContent({ shown, fold, onWhole }: { shown: ApprovalShown; fold: number; onWhole: () => void }) {
   const box = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
@@ -26,7 +26,7 @@ export function ApprovalContent({ shown, fold, onWhole }: { shown: ApprovalShown
     return () => observer.disconnect();
   }, []);
   useEffect(() => {
-    if (left === 0) onWhole();
+    if (left === 0 && !shown.parts?.some((part) => part.hidden)) onWhole();
   }, [left]);
 
   return (
@@ -46,7 +46,7 @@ export function ApprovalContent({ shown, fold, onWhole }: { shown: ApprovalShown
               {part.text}
             </pre>
             {!!part.hidden && (
-              <div className="text-[var(--attention-fg)]">{t`还有 ${part.hidden} 字没显示。内容太长，Alex 只留了前面这些。`}</div>
+              <div className="text-[var(--attention-fg)]">{t`还有 ${part.hidden} 字没显示。内容太长，Alex 只留了前面这些，看不全，不能在这里批准。可以拒绝，让它分几次来。`}</div>
             )}
           </div>
         );

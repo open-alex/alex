@@ -123,12 +123,17 @@ function reads(entry, width) {
 
     await ask(page, request, wants("Write", { file_path: hubHome + "/long.txt", content: "长".repeat(20000) }));
     await expect(card).toContainText("写入内容");
-    const kept = (await card.getByText(/^长+$/).textContent()).length;
-    expect(kept).toBeLessThan(20000);
-    await expect(card).toContainText(`还有 ${20000 - kept} 字没显示`);
-    await capture(page, "write-chat");
-    await page.goto("/");
-    await expect(row).toContainText(`还有 ${20000 - kept} 字没显示`);
+    for (const [where, name] of [[card, "chat"], [row, "home"]]) {
+      if (name === "home") await page.goto("/");
+      expect((await where.getByText(/^长+$/).textContent()).length, "一个字都没少").toBe(20000);
+      await expect(where).toContainText(/还有 \d+ 行没显示/);
+      await expect(where.getByRole("button", { name: "批准" })).toBeDisabled();
+      await capture(page, "write-" + name);
+      await where.getByRole("button", { name: "展开", exact: true }).click();
+      expect(await cut(where)).toBe(false);
+      await expect(where).not.toContainText("没显示");
+      await expect(where.getByRole("button", { name: "批准" })).toBeEnabled();
+    }
     await decide("拒绝");
 
     // Shown and kept with the secret covered. What runs is what Claude wrote.
