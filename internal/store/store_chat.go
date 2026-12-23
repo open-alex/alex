@@ -442,9 +442,12 @@ func appendMessage(ctx context.Context, db messageWriter, m domain.Message) (dom
 	if m.CreatedAt.IsZero() {
 		m.CreatedAt = time.Now().UTC()
 	}
-	bounded, truncated, toks := domain.BoundTaskReport(m.Content, m.TranscriptRef)
-	m.Content = bounded
-	m.Truncated = m.Truncated || truncated
+	toks := domain.EstimateTokens(m.Content)
+	if m.SenderType != "user" { // what a person said is kept whole, however long
+		var cut bool
+		m.Content, cut, toks = domain.BoundTaskReport(m.Content, m.TranscriptRef)
+		m.Truncated = m.Truncated || cut
+	}
 	if m.TokenEstimate == 0 {
 		m.TokenEstimate = toks
 	}

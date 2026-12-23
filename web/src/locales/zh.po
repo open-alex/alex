@@ -3343,6 +3343,11 @@ msgstr "展开"
 msgid "展开侧栏 (⌘B)"
 msgstr "展开侧栏 (⌘B)"
 
+#. placeholder {0}: [...text].length.toLocaleString(locale)
+#: src/components/chat/FoldedText.tsx
+msgid "展开全文，共 {0} 字"
+msgstr "展开全文，共 {0} 字"
+
 #. placeholder {0}: models.length - 12
 #: src/components/models/ExecSheet.tsx
 msgid "展开其余 {0} 个模型"
@@ -5057,6 +5062,7 @@ msgid "支持的推理强度 (Effort)"
 msgstr "支持的推理强度 (Effort)"
 
 #: src/components/approvals/ApprovalContent.tsx
+#: src/components/chat/FoldedText.tsx
 #: src/components/models/TierSheet.tsx
 #: src/components/nodes/PairNodeDialog.tsx
 #: src/components/nodes/TopologyStage.tsx

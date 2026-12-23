@@ -67,6 +67,7 @@ import {
 } from "@/components/chat/chatUtils";
 import { TurnTimeline } from "@/components/chat/LiveExecutionTimeline";
 import { MoveMessage } from "@/components/chat/MoveMessage";
+import { FoldedText } from "@/components/chat/FoldedText";
 import { scrollToMessage } from "@/components/chat/scrollToMessage";
 import { useChatStream } from "@/components/chat/useChatStream";
 import { MarkdownMessage, WrappableCodeBlock } from "@/components/chat/MarkdownMessage";
@@ -90,7 +91,7 @@ import {
   type ComposerOverride,
 } from "@/components/TierComposerBar";
 
-function UserMessageBubble({ content }: { content: string }) {
+function UserMessageBubble({ content, jumpedTo }: { content: string; jumpedTo: boolean }) {
   const [showDelta, setShowDelta] = useState(false);
   const { clean, delta } = useMemo(() => extractDeltaBlock(content), [content]);
 
@@ -99,8 +100,8 @@ function UserMessageBubble({ content }: { content: string }) {
   return (
     <div data-user-message className="flex max-w-[82%] flex-col items-end gap-1 max-md:max-w-[92%]">
       {clean && (
-        <div className="whitespace-pre-wrap [overflow-wrap:anywhere] rounded-[16px] bg-[var(--fill-strong)] px-3.5 py-2.5 text-[13.5px] leading-[1.6] text-[var(--ink)]">
-          {clean}
+        <div className="min-w-0 max-w-full rounded-[16px] bg-[var(--fill-strong)] px-3.5 py-2.5 text-[13.5px] leading-[1.6] text-[var(--ink)]">
+          <FoldedText text={clean} jumpedTo={jumpedTo} />
         </div>
       )}
       {delta && (
@@ -673,7 +674,7 @@ export function ChatPage() {
           {m.Attachments && m.Attachments.length > 0 && (
             <MessageAttachments attachments={m.Attachments} align="end" />
           )}
-          {m.Content && <UserMessageBubble content={m.Content} />}
+          {m.Content && <UserMessageBubble content={m.Content} jumpedTo={m.ID === replyID} />}
           {activeId && detailQ.data?.routes?.[m.ID] && <MoveMessage route={detailQ.data.routes[m.ID]!} threadId={activeId} />}
         </div>
       );

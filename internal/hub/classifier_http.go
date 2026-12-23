@@ -173,7 +173,7 @@ func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, who S
 	if to == msg.ThreadID {
 		return SendResult{}, refusal(say.T("它就在这条对话里"))
 	}
-	if msg.Truncated {
+	if msg.Truncated { // saved before Alex kept long words whole
 		return SendResult{}, refusal(say.T("这句太长，Alex 只留了开头和结尾，搬过去会缺中间。请把原文复制到那条对话里再发一次"))
 	}
 	// What Alex answered by itself has no session.
