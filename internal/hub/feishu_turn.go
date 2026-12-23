@@ -111,8 +111,8 @@ func openTurn(ctx context.Context, h *Hub, thread domain.ThreadID, turn domain.M
 // endedUnseen tells whether a turn ended before its card was there to hear of
 // it. The words are in the row for the outbox worker, or else returned.
 func endedUnseen(ctx context.Context, h *Hub, t *feishuLiveTurn) (told bool, words string, state FeishuTurnState) {
-	var turn domain.MessageID
-	if err := h.store.Reader().QueryRowContext(ctx, `SELECT coalesce(json_extract(payload_json,'$.text'),'')<>'', coalesce(json_extract(payload_json,'$.shown.turn'),'') FROM outbox WHERE id=?`, t.outboxID).Scan(&told, &turn); err != nil || told || turn == "" {
+	told, turn := noted(ctx, h, t.outboxID)
+	if told || turn == "" {
 		return told, "", ""
 	}
 	if _, open, err := openTurn(ctx, h, t.threadID, turn); err != nil || open {
@@ -120,6 +120,23 @@ func endedUnseen(ctx context.Context, h *Hub, t *feishuLiveTurn) (told bool, wor
 	}
 	words, state = howItEnded(ctx, h, domain.Message{ID: turn, ThreadID: t.threadID}, t.target.Restricted)
 	return false, words, state
+}
+
+// saidUnseen is the answer of a turn that gave it before its card was there to
+// hear of it and ended after.
+func saidUnseen(ctx context.Context, h *Hub, t *feishuLiveTurn) (told bool, words string) {
+	told, turn := noted(ctx, h, t.outboxID)
+	if !told && turn != "" {
+		_, words, _ = answerTo(ctx, h, domain.Message{ID: turn, ThreadID: t.threadID})
+	}
+	return told, words
+}
+
+// noted reads the row of a message: whether the words for the outbox worker are
+// in it, and the turn that answers it.
+func noted(ctx context.Context, h *Hub, id domain.OutboxID) (told bool, turn domain.MessageID) {
+	_ = h.store.Reader().QueryRowContext(ctx, `SELECT coalesce(json_extract(payload_json,'$.text'),'')<>'', coalesce(json_extract(payload_json,'$.shown.turn'),'') FROM outbox WHERE id=?`, id).Scan(&told, &turn)
+	return told, turn
 }
 
 // howItEnded is what a message gets to read when its turn ended while no one was

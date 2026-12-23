@@ -490,6 +490,14 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 	bgCtx, cancel := context.WithTimeout(context.WithoutCancel(turnCtx), 20*time.Second)
 	defer cancel()
 
+	if finalText == "" && snap.State == FeishuTurnStateCompleted {
+		told, words := saidUnseen(bgCtx, m.hub, t)
+		if told {
+			return nil
+		}
+		finalText, snap.Markdown = words, words
+	}
+
 	var deliveryErr error
 	if showProcess && sess != nil {
 		cardBytes := 0
