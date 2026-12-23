@@ -1,10 +1,11 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
-
+	"slices"
 	"strings"
 
 	"github.com/open-alex/alex/internal/domain"
@@ -77,6 +78,9 @@ func (h *Hub) sendQueued(ctx context.Context, node domain.NodeID, p protocol.Dis
 			return say.Errorf("排队期间技能授权已更改，请核对后再发送")
 		}
 	}
+	if off, err := calledOff(ctx, h, p); err != nil || off {
+		return cmp.Or(err, store.ErrStopped)
+	}
 	if err := h.store.ClaimDelivery(ctx, p.CommandID); err != nil {
 		return err
 	}
@@ -85,6 +89,51 @@ func (h *Hub) sendQueued(ctx context.Context, node domain.NodeID, p protocol.Dis
 		return err
 	}
 	return nil
+}
+
+// closedGoal gives the title of a goal if it is closed.
+func closedGoal(ctx context.Context, h *Hub, id domain.MissionID) (title string, closed bool) {
+	if id == "" {
+		return "", false
+	}
+	m, _, err := h.store.GetMission(ctx, id)
+	return m.Title, err == nil && (m.Status == domain.MissionCompleted || m.Status == domain.MissionArchived)
+}
+
+// runsFor refuses a run of a scheduled task whose goal is closed.
+func runsFor(ctx context.Context, h *Hub, req SendRequest, of domain.MissionID) error {
+	if title, closed := closedGoal(ctx, h, cmp.Or(req.MissionID, of)); closed && req.Channel == "trigger" {
+		return say.Errorf("「%s」已经结束，它的定时任务不再执行。重新打开这件事项，或者停用任务", title)
+	}
+	return nil
+}
+
+// calledOff ends a turn that waited until its goal was closed. What the owner says
+// around a closed goal is not for it any more and goes out all the same.
+func calledOff(ctx context.Context, h *Hub, p protocol.DispatchCommandParams) (bool, error) {
+	th, err := h.store.GetThread(ctx, p.ThreadID)
+	if err != nil {
+		return false, err
+	}
+	title, closed := closedGoal(ctx, h, th.MissionID)
+	if !closed {
+		return false, nil
+	}
+	turns, err := h.store.LiveTurns(ctx, p.ThreadID)
+	i := slices.IndexFunc(turns, func(d store.Delivery) bool { return d.Item.ID == p.CommandID })
+	if err != nil || i < 0 {
+		return false, err
+	}
+	d, talk := turns[i], false
+	if d.Source == "chat" {
+		if err := h.store.Reader().QueryRowContext(ctx, `SELECT sender_id<>'trigger' FROM messages WHERE id=?`, d.Item.InputID).Scan(&talk); err != nil || talk {
+			return false, err
+		}
+	}
+	if unsent, err := h.store.RequestStop(ctx, d.Item.ID, h.now()); err != nil || !unsent {
+		return false, err
+	}
+	return true, endHere(ctx, h, d, map[string]any{"stopped": true, "unsent": true, "closed_goal": title})
 }
 
 func (h *Hub) rehydrateQueue(ctx context.Context, d store.Delivery, th domain.Thread, ag domain.Agent, sess domain.Session) (QueuedTurn, error) {
@@ -114,12 +163,11 @@ func (h *Hub) rehydrateQueue(ctx context.Context, d store.Delivery, th domain.Th
 	p.PrefixBlock = prefix.SystemText
 	if th.MissionID != "" {
 		m, _, err := h.store.GetMission(ctx, th.MissionID)
-		// What is said around a closed goal is not for it any more.
-		talk := err == nil && d.Source == "chat" && (m.Status == domain.MissionCompleted || m.Status == domain.MissionArchived)
-		if !talk && (err != nil || m.Status != domain.MissionActive || it.Advance != nil && (it.Advance.State == "paused" || m.CurrentRevisionNo != it.Advance.Revision)) {
+		_, closed := closedGoal(ctx, h, th.MissionID) // then sendQueued knows what still goes out
+		if !closed && (err != nil || m.Status != domain.MissionActive || it.Advance != nil && (it.Advance.State == "paused" || m.CurrentRevisionNo != it.Advance.Revision)) {
 			return QueuedTurn{}, say.Errorf("目标已暂停或更改")
 		}
-		if !talk {
+		if !closed {
 			p.LedgerBlock, _ = h.turnDelta(ctx, sess, p.ResumeRef != "", ownerContext{}, m.Ledger, "")
 		}
 	}

@@ -631,7 +631,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 			fresh = cmp.Or(fresh, say.T("群聊里只能用只读权限"))
 		}
 	}
-	if err := asksThere(node, harness, req.PermissionMode); err != nil {
+	if err := cmp.Or(asksThere(node, harness, req.PermissionMode), runsFor(ctx, h, req, th.MissionID)); err != nil {
 		return SendResult{}, err
 	}
 	cwd := cmp.Or(among[node.ID].dir, req.CWD)

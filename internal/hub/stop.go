@@ -360,12 +360,15 @@ func settleStop(ctx context.Context, h *Hub, sess domain.Session, meta turnMeta,
 // howItStopped is what to say of a stopped turn right under its own work.
 func howItStopped(ev protocol.NodeEventParams) string {
 	var p struct {
-		Unsent bool `json:"unsent"`
+		Unsent bool   `json:"unsent"`
+		Closed string `json:"closed_goal"` // see calledOff
 	}
 	_ = json.Unmarshal(ev.Payload, &p)
 	switch {
 	case ev.EventType == protocol.EventSessionCompleted:
 		return say.T("点停止时这一轮已经做完，结果在上面。")
+	case p.Closed != "":
+		return say.T("「%s」已经结束，这一轮没有做。", p.Closed)
 	case p.Unsent:
 		return say.T("已停止，还没开始做。")
 	}
