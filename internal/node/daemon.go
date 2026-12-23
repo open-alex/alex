@@ -873,7 +873,7 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 	var worktreePath string
 	var observed *protocol.ProjectChange
 	fail := func(err error) {
-		d.recordAndSend(ctx, p.SessionID, protocol.EventSessionError, map[string]any{"error_class": domain.ErrNotReady, "message": err.Error()})
+		d.recordAndSend(ctx, p.SessionID, protocol.EventSessionError, map[string]any{"error_class": domain.ErrNotReady, "message": protocol.Scrub(err.Error())})
 	}
 	if err := checkWorkspace(d.grant, cwd, scopes, p.PermissionMode); err != nil {
 		d.recordAndSend(ctx, p.SessionID, protocol.EventSessionError, map[string]any{"error_class": domain.ErrPolicyBlocked, "message": err.Error()})
@@ -1040,7 +1040,7 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 		d.watchdog.Untrack(p.SessionID)
 		d.recordAndSend(ctx, p.SessionID, protocol.EventSessionError, map[string]any{
 			"error_class": domain.ErrNotRun,
-			"message":     err.Error(),
+			"message":     protocol.ScrubReport(err.Error()),
 		})
 	}
 }
@@ -1158,7 +1158,7 @@ func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEven
 		}
 		payload := map[string]any{
 			"error_class": ev.ErrorClass,
-			"message":     ev.ErrorMessage,
+			"message":     protocol.ScrubReport(ev.ErrorMessage),
 		}
 		if ev.ResetsAt != 0 {
 			payload["resets_at"] = ev.ResetsAt
@@ -1183,11 +1183,6 @@ func (d *Daemon) recordAndSend(ctx context.Context, sessionID domain.SessionID, 
 		delete(d.activeCommands, sessionID)
 	}
 	d.mu.Unlock()
-	if data, ok := payload.(map[string]any); ok && eventType == protocol.EventSessionError {
-		if message, said := data["message"].(string); said {
-			data["message"] = protocol.ScrubReport(message)
-		}
-	}
 	if id != "" {
 		if data, ok := payload.(map[string]any); ok {
 			data["command_id"] = id
