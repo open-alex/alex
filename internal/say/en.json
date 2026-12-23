@@ -720,7 +720,6 @@
   "最强推理": "Strongest",
   "最近一次分析": "Latest analysis",
   "最近的对话": "Latest chats",
-  "最近结束的对话 · %d 条\n": "Chats that ended lately · %d\n",
   "有 %d 件事在等你": "Things waiting for you: %d",
   "有 %d 件在等你。\n\n": "Waiting for you: %d.\n\n",
   "有 %d 件在跑，不知道要停哪一件，都没有停。点开要停的那件，再点停止：\n": "Tasks running: %d. It is not clear which one to stop, so none was. Open the one you mean and click Stop:\n",

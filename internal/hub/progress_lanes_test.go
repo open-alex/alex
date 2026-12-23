@@ -10,6 +10,7 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/store"
 )
 
 func fails(t *testing.T, h *Hub, cmd protocol.DispatchCommandParams, class domain.ErrorClass, message string) {
@@ -259,5 +260,44 @@ func TestOldFailuresDoNotComeUp(t *testing.T) {
 	setTestNow(h, start.Add(8*24*time.Hour))
 	if lanes, _ := placed(t, h, inThread(last)); len(lanes) != 0 {
 		t.Errorf("after eight days still in %v", lanes)
+	}
+}
+
+// "Just done" is about the last day, whatever kind of thing was done. What the
+// owner only talked about says that it was answered, not that it was delivered.
+func TestJustDoneIsTheLastDay(t *testing.T) {
+	h, cmds := ownerSite(t)
+	start := time.Now()
+	setTestNow(h, start)
+	id := speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "慢查询一般怎么看"}, viaLocal).ThreadID
+	finishReply(t, h, nextDispatch(t, cmds))
+	mid := alexsOwn(t, h)
+	if err := h.store.ChangeMission(t.Context(), mid, store.MissionChange{Action: "complete", Checked: &[]int{}, Revision: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if w := webCall(t, h, "POST", "/api/v1/triggers", map[string]any{"name": "巡检", "kind": "interval", "schedule_expr": "15m", "prompt": "看看告警", "tier": "workhorse", "enabled": true}, nil); w.Code != 200 {
+		t.Fatal(w.Code, w.Body)
+	}
+	list, err := h.store.ListTriggers(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		if _, _, err := h.FireTriggerByID(t.Context(), list[0].ID); err != nil {
+			t.Fatal(err)
+		}
+		finishReply(t, h, nextDispatch(t, cmds))
+	}
+	p := board(t, h)
+	if len(p.Done) != 3 || p.Done[2].Thread != id || p.Done[2].Phase != "replied" || p.Done[2].Detail != "已回复" || p.Done[1].Mission != mid || p.Done[0].Title != "定时任务「巡检」" {
+		t.Fatalf("%+v", p.Done)
+	}
+	text := h.progressSummary(t.Context(), false)
+	if !strings.Contains(text, "刚完成 · 3") || !strings.Contains(text, "已回复") || strings.Contains(text, "最近结束") {
+		t.Errorf("%s", text)
+	}
+	setTestNow(h, start.Add(25*time.Hour))
+	if p = board(t, h); len(p.Done) != 0 {
+		t.Fatalf("a day later: %+v", p.Done)
 	}
 }

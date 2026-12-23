@@ -136,12 +136,14 @@ func failuresSince(ctx context.Context, h *Hub) time.Time {
 // failedItem is what the owner reads about a turn that did not get done.
 func failedItem(c lastTurn, inARow int) ProgressItem {
 	why, next, _ := stopWords(c.status, c.failure)
-	it := ProgressItem{Mission: c.mission, Thread: c.thread, Message: c.ask, Title: c.title, Phase: "failed", Since: c.ended, Unassigned: c.mission == ""}
-	it.Detail = didNotGetDone(why, next, inARow)
+	return ProgressItem{Mission: c.mission, Thread: c.thread, Message: c.ask, Title: c.name(), Detail: didNotGetDone(why, next, inARow), Phase: "failed", Since: c.ended, Unassigned: c.mission == ""}
+}
+
+func (c lastTurn) name() string {
 	if c.job != "" {
-		it.Title = say.T("定时任务「%s」", c.job)
+		return say.T("定时任务「%s」", c.job)
 	}
-	return it
+	return c.title
 }
 
 func didNotGetDone(why, next string, inARow int) string {
@@ -185,6 +187,27 @@ func failedTurns(ctx context.Context, h *Hub) (out []failedTurn, err error) {
 			times = n
 		}
 		out = append(out, failedTurn{failedItem(c, times), !c.seen && !c.ended.Before(since)})
+	}
+	return out, nil
+}
+
+// answeredTurns lists the conversations outside any mission that were answered,
+// the latest first. A scheduled task has one row here too.
+func answeredTurns(ctx context.Context, h *Hub, since time.Time) (out []ProgressItem, err error) {
+	turns, err := lastTurns(ctx, h, `t.status='completed' AND rtrim(t.updated_at, 'Z')>=?`, sqlTime(since))
+	if err != nil {
+		return nil, err
+	}
+	slices.Reverse(turns)
+	jobs := map[domain.ChatID]bool{}
+	for _, c := range turns {
+		if c.mission != "" || c.job != "" && jobs[c.jobChat] {
+			continue
+		}
+		if c.job != "" {
+			jobs[c.jobChat] = true
+		}
+		out = append(out, ProgressItem{Thread: c.thread, Title: c.name(), Detail: say.T("已回复"), Phase: "replied", Since: c.ended, Unassigned: true})
 	}
 	return out, nil
 }

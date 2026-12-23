@@ -401,7 +401,7 @@ func stoppedTurns(ctx context.Context, h *Hub, since time.Time) (out []notice, e
 		return nil, err
 	}
 	for _, turn := range turns {
-		c := notice{id: turn.ask, label: say.T("已停下"), thread: turn.thread, title: turn.title, node: turn.node}
+		c := notice{id: turn.ask, label: say.T("已停下"), thread: turn.thread, title: turn.name(), node: turn.node}
 		var status, shown string
 		if err := h.store.Reader().QueryRowContext(ctx, `
 SELECT COALESCE((SELECT status FROM outbox WHERE idempotency_key='notice-'||m.id), ''),
@@ -425,7 +425,6 @@ FROM messages m WHERE m.id=?`, c.id).Scan(&status, &shown); err != nil {
 		}
 		c.why, c.next, c.detail = stopWords(turn.status, turn.failure)
 		if turn.job != "" {
-			c.title = say.T("定时任务「%s」", turn.job)
 			c.next += say.T("。这个任务跑成功之前，再失败不再重复提醒")
 		}
 		out = append(out, c)

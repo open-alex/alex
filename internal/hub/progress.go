@@ -50,12 +50,16 @@ type Progress struct {
 	Owner       []ProgressItem `json:"owner"`
 	Waiting     []ProgressItem `json:"waiting"`
 	Done        []ProgressItem `json:"done"`
-	Recent      []ProgressItem `json:"recent"`
+	Recent      []ProgressItem `json:"recent"` // always empty; a page from before 2026-12-23 that is still open counts it
 }
+
+// doneShown is how long something counts as just done.
+const doneShown = 24 * time.Hour
 
 func (h *Hub) progress(ctx context.Context) (Progress, error) {
 	p := Progress{Replied: []ProgressItem{}, Idle: []ProgressItem{}, Interrupted: []ProgressItem{}, Doing: []ProgressItem{}, Owner: []ProgressItem{}, Waiting: []ProgressItem{}, Done: []ProgressItem{}, Recent: []ProgressItem{}}
-	missions, e := h.store.ProgressMissions(ctx)
+	now := h.now()
+	missions, e := h.store.ProgressMissions(ctx, now.Add(-doneShown))
 	if e != nil {
 		return p, e
 	}
@@ -127,7 +131,6 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 		}
 		p.Owner = append(p.Owner, ProgressItem{Mission: t.MissionID, Thread: t.ID, Approval: a.ID, Title: title, Phase: "approval", Detail: say.T("操作需要你的批准或拒绝"), Since: a.CreatedAt})
 	}
-	now := h.now()
 	for _, m := range missions {
 		if m.Status == domain.MissionArchived || needs[m.ID] {
 			continue
@@ -147,9 +150,7 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 				r.Verified = f.verified
 				r.Thread = f.control.Thread
 			}
-			if len(p.Done) < 25 {
-				p.Done = append(p.Done, r)
-			}
+			p.Done = append(p.Done, r)
 			continue
 		}
 		c, tracked := controls[m.ID]
@@ -326,13 +327,18 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 		case "waiting_approval":
 			r.Detail = say.T("未关联事项 · %s", unresolvedReason(t.Status))
 			p.Owner = append(p.Owner, r)
-		case "completed":
-			if len(p.Recent) < 15 {
-				r.Detail = say.T("已结束")
-				p.Recent = append(p.Recent, r)
-			}
 		}
 	}
+	answered, e := answeredTurns(ctx, h, now.Add(-doneShown))
+	if e != nil {
+		return p, e
+	}
+	for _, it := range answered {
+		if !waiting[it.Thread] {
+			p.Done = append(p.Done, it)
+		}
+	}
+	slices.SortStableFunc(p.Done, func(a, b ProgressItem) int { return b.Since.Compare(a.Since) })
 	for _, f := range failed {
 		if f.Mission == "" && f.waits && !waiting[f.Thread] {
 			p.Owner = append(p.Owner, f.ProgressItem)
@@ -446,8 +452,7 @@ func (p Progress) summaryText(web bool) string {
 		key, label string
 		items      []ProgressItem
 	}{{"doing", say.T("正在做"), p.Doing}, {"owner", say.T("等你"), p.Owner}, {"waiting", say.T("等条件"), p.Waiting}, {"done", say.T("刚完成"), p.Done}}
-	// Show one item per occupied lane before giving any lane a second
-	// row. Recent, unrelated chats use only the remaining space.
+	// Show one item per occupied lane before giving any lane a second row.
 	const maxRows = 4
 	remaining := maxRows
 	shown := make([]int, len(lanes))
@@ -530,14 +535,6 @@ func (p Progress) summaryText(web bool) string {
 			other = append(other, preview)
 		}
 		text.WriteString(strings.Join(other, "　") + "\n\n")
-		remaining--
-	}
-	if remaining > 0 && len(p.Recent) > 0 {
-		rows := p.Recent[:min(remaining, 3, len(p.Recent))]
-		text.WriteString(say.T("最近结束的对话 · %d 条\n", len(rows)))
-		for _, r := range rows {
-			fmt.Fprintf(&text, "- %s · %s\n", plainLabel(r.Title, 55), plainLabel(r.Detail, 80))
-		}
 	}
 	return strings.TrimSpace(text.String())
 }

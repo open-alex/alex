@@ -14,7 +14,7 @@ func TestProgressSummaryAccountsForEveryLane(t *testing.T) {
 		{Title: "第二项"},
 		{Title: "第三项"},
 	}
-	p := Progress{Doing: rows, Owner: rows, Waiting: rows, Done: rows, Recent: rows}
+	p := Progress{Doing: rows, Owner: rows, Waiting: rows, Done: rows}
 	web, dm := p.summaryText(true), p.summaryText(false)
 	for _, lane := range []string{"doing", "owner", "waiting", "done"} {
 		if strings.Count(web, "(/progress?show="+lane+")") != 1 {
@@ -23,7 +23,7 @@ func TestProgressSummaryAccountsForEveryLane(t *testing.T) {
 	}
 	for _, result := range []string{web, dm} {
 		if strings.Count(result, "另有 2 项") != 4 || strings.Count(result, "首项") != 4 ||
-			strings.Contains(result, "第二项") || strings.Contains(result, "最近结束的对话") {
+			strings.Contains(result, "第二项") {
 			t.Errorf("wrong summary budget: %s", result)
 		}
 	}
