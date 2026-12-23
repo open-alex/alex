@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -481,19 +482,24 @@ func TestFeishuConversationIsNotRepeatedInPrivate(t *testing.T) {
 	r.want(0)
 }
 
-// A restart loses the reply card that would have shown what happened next.
+// After a restart the conversation still shows what happens next.
 func TestFeishuConversationCutOffByRestart(t *testing.T) {
 	r := started(t)
 	res := r.dm("om_cut", "整理这周的账单")
 	r.restart()
 	r.ask(res, "apr_cut", "git push origin main")
+	waitForCondition(t, 3*time.Second, func() bool {
+		rows := r.rows()
+		return len(rows) == 1 && rows[0].Status == "sent" && slices.ContainsFunc(r.mock.snapshotCalls(), func(c mockFeishuCall) bool {
+			return strings.HasSuffix(c.Path, "/reply") && strings.Contains(c.Body, "git push origin main")
+		})
+	}, "the request in the conversation")
 	r.wait(50 * time.Second)
-	r.want(1, "git push origin main", linkTo(res))
 	r.tap("apr_cut", "approve")
 	r.fail(res, domain.ErrAPI5xx, "503")
 	r.settled("om_cut", "503")
 	r.wait(5 * time.Minute)
-	r.want(1, "git push origin main") // the approval, and no second word about the failure
+	r.want(0) // all of it was told in the conversation
 }
 
 // The owner taps 重试 on the failed answer. A restart then loses the card that shows the new attempt.
@@ -550,7 +556,7 @@ func TestFeishuGroupsStayOutOfPrivateChat(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		r.restart() // nothing left in the original chat to show it
+		r.restart()
 		r.ask(res, fmt.Sprintf("apr_ext_%d", i), "git push origin main")
 		r.wait(2 * time.Minute)
 		r.web("POST", fmt.Sprintf("/api/v1/approvals/apr_ext_%d/resolve", i), map[string]any{"approved": true})
