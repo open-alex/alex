@@ -13,6 +13,8 @@ const known = ref => existsSync(file(ref));
 const out = msg => console.log(JSON.stringify(msg));
 // 测试给的岔子，键是话里的字：值是字符串就照着答，{ error } 是这一轮报错，{ signal } 是半路被杀，{ tool, args, say } 是先调一次 Alex 的工具再照着答。
 const mishaps = Object.entries(JSON.parse(process.env.STANDIN_MISHAPS ?? "{}"));
+// 两家报的累计：每听过一句，多 10 进 5 出。
+const heardBy = ref => JSON.parse(readFileSync(file(ref), "utf8")).length;
 const mishap = prompt => mishaps.find(([word]) => prompt.split("<alex_delta>")[0].includes(word))?.[1]; // 只认这次说的话，不认附带的旧记录
 let working;
 
@@ -66,7 +68,8 @@ if (cli === "claude") {
   let failed = false;
   const text = await think(ref, args.at(-1), servers.live, ask, servers.alex).catch(e => ((failed = true), e.message));
   out({ type: "assistant", message: { content: [{ type: "text", text }] } });
-  out({ type: "result", subtype: "success", is_error: failed, session_id: ref, result: text, usage: failed ? { input_tokens: 0, output_tokens: 0 } : { input_tokens: 10, output_tokens: 5 } });
+  out({ type: "result", subtype: "success", is_error: failed, session_id: ref, result: text, total_cost_usd: heardBy(ref) / 100,
+    modelUsage: { "stand-in": { inputTokens: 10 * heardBy(ref), outputTokens: 5 * heardBy(ref), costUSD: heardBy(ref) / 100, contextWindow: 200000 } }, usage: failed ? { input_tokens: 0, output_tokens: 0 } : { input_tokens: 10, output_tokens: 5 } });
   if (failed) process.exitCode = 1;
 } else {
   let ref, turn, waiting;
@@ -78,13 +81,14 @@ if (cli === "claude") {
     out({ id: "ask", method: "item/commandExecution/requestApproval", params: { threadId: ref, turnId: turn, command } });
     return new Promise(done => (waiting = done));
   };
+  const used = turnId => out({ method: "thread/tokenUsage/updated", params: { threadId: ref, turnId, tokenUsage: { last: { inputTokens: 10, outputTokens: 5 }, total: { inputTokens: 10 * heardBy(ref), outputTokens: 5 * heardBy(ref) }, modelContextWindow: 256000 } } });
   const work = async text => {
     out({ method: "turn/started", params: { threadId: ref, turn: { id: turn } } });
     let error;
     const reply = await think(ref, text, served("live"), ask, served("alex")).catch(e => void (error = { message: e.message }));
     if (reply) {
       out({ method: "item/completed", params: { item: { type: "agentMessage", text: reply } } });
-      out({ method: "thread/tokenUsage/updated", params: { threadId: ref, tokenUsage: { last: { inputTokens: 10, outputTokens: 5 } } } });
+      used(turn);
     }
     out({ method: "turn/completed", params: { threadId: ref, turn: { id: turn, status: reply ? "completed" : error ? "failed" : "interrupted", error } } });
     turn = undefined;
@@ -98,6 +102,7 @@ if (cli === "claude") {
     else if (method === "thread/start" || method === "thread/resume") {
       ref = params.threadId ?? randomUUID();
       out({ id, result: { thread: { id: ref }, model: "stand-in" } });
+      if (method === "thread/resume") used("before"); // 真实的 codex 0.179.0 接上时也再报一遍上一次的
     } else if (method === "turn/start") {
       turn = randomUUID();
       out({ id, result: { turn: { id: turn } } });
