@@ -1,7 +1,9 @@
 package node
 
 import (
+	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -583,4 +585,102 @@ func TestUndoWithGitKilled(t *testing.T) {
 	if undone, refused := r.tryUndo(); len(undone) != 800 {
 		t.Fatalf("undid %d, refused with %q", len(undone), refused)
 	}
+}
+
+// Nobody waits for the answer any longer, but what went wrong is still what is said.
+func TestUndoSaysWhatWentWrongHoweverLongItTook(t *testing.T) {
+	t.Parallel()
+	r, _ := newChangesRig(t)
+	r.turn("echo one more > mine.txt; echo 口径二 > 账单.md")
+	plan, _ := r.askUndo("")
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	r.d.onUndo = func(at string, i int) error {
+		if at == "move" && i == 1 {
+			cancel()
+			put(t, r.repo, "mine.txt", "saved over it\n")
+			return errors.New("no more")
+		}
+		return nil
+	}
+	params, _ := json.Marshal(protocol.TurnUndoRequest{SessionID: "ses", Turn: plan.Turn})
+	r.d.mu.Lock()
+	conn := r.d.conn
+	r.d.mu.Unlock()
+	r.d.serveChanges(ctx, conn, protocol.WireMessage{ID: "late", Method: protocol.MethodTurnUndo, Params: params})
+	if msg := r.reply("late"); msg.Error == nil || !strings.Contains(msg.Error.Message, "mine.txt") || !strings.Contains(msg.Error.Message, "cat-file") {
+		t.Fatalf("says %+v", msg.Error)
+	}
+}
+
+// Of two that are at work together both know, even if one is done before the
+// other has begun, or begins only while the first is being looked through.
+func TestUndoIsNotOfferedToEitherOfTwo(t *testing.T) {
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	fake := fmt.Sprintf(`#!/bin/sh
+case "$GIT_INDEX_FILE $* " in */turn-index/ses_slow*' add -A ') [ -e %[1]s/hold ] && { : > %[1]s/held; while [ -e %[1]s/hold ]; do sleep .05; done; } ;; esac
+exec %[2]s "$@"
+`, bin, git)
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(fake), 0o755); err != nil { // #nosec G306 -- a program
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	held := func() {
+		t.Helper()
+		for {
+			if _, err := os.Stat(filepath.Join(bin, "held")); err == nil {
+				return
+			}
+			if t.Context().Err() != nil {
+				t.Fatal("nobody waits")
+			}
+		}
+	}
+	as := func(sid domain.SessionID) func(*protocol.DispatchCommandParams) {
+		return func(p *protocol.DispatchCommandParams) { p.SessionID = sid }
+	}
+	refused := func(r *changesRig, sid domain.SessionID) {
+		t.Helper()
+		if out, err := r.d.undoTurn(t.Context(), protocol.TurnUndoRequest{SessionID: sid}); err == nil || !strings.Contains(err.Error(), "别的对话") {
+			t.Errorf("offers %s to undo %+v, says %v", sid, out, err)
+		}
+	}
+	t.Run("one is done before the other has begun", func(t *testing.T) {
+		r, _ := newChangesRig(t)
+		r.begin("echo first > first.txt; while [ ! -e "+bin+"/go ]; do sleep .05; done; echo more >> first.txt", as("ses_quick"))
+		r.event(protocol.EventSessionStarted)
+		put(t, bin, "hold", "")
+		r.begin("echo second > second.txt", as("ses_slow"))
+		held()
+		put(t, bin, "go", "")
+		r.event(protocol.EventSessionCompleted)
+		sh(t, bin, "rm hold held")
+		r.event(protocol.EventSessionCompleted)
+		refused(r, "ses_quick")
+		refused(r, "ses_slow")
+	})
+	t.Run("one begins while the other is looked through", func(t *testing.T) {
+		r, _ := newChangesRig(t)
+		r.begin("echo first > first.txt; while [ ! -e "+bin+"/on ]; do sleep .05; done", as("ses_slow"))
+		r.event(protocol.EventSessionStarted)
+		put(t, bin, "hold", "")
+		put(t, bin, "on", "")
+		held()
+		r.begin("echo second > second.txt; while [ ! -e "+bin+"/off ]; do sleep .05; done", as("ses_quick"))
+		for fileSize(filepath.Join(r.repo, "second.txt")) == 0 {
+			if t.Context().Err() != nil {
+				t.Fatal("the turn never wrote")
+			}
+		}
+		sh(t, bin, "rm hold held")
+		r.event(protocol.EventSessionCompleted)
+		put(t, bin, "off", "")
+		r.event(protocol.EventSessionCompleted)
+		refused(r, "ses_slow")
+		refused(r, "ses_quick")
+	})
 }

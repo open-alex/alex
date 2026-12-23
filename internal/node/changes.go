@@ -63,7 +63,15 @@ func (d *Daemon) changesBegin(ctx context.Context, sid domain.SessionID, root st
 	lock := d.checkout(root)
 	lock.RLock() // half undone it is nothing to begin with
 	defer lock.RUnlock()
-	d.places.Store(sid, root) // before the look at who else is there, as they do
+	if err := d.journal.alone(ctx, sid); err != nil {
+		return err
+	}
+	// This goes before the look at who else is there, as with them. One look is
+	// before the snapshot, since some may be done by the end of it.
+	d.places.Store(sid, root)
+	if err := d.share(ctx, sid, root); err != nil {
+		return err
+	}
 	g, n := asTheyAre(ctx, root)
 	n.Why = cmp.Or(n.Why, g.unfinished(ctx))
 	g.index = d.turnIndex(sid)
@@ -147,6 +155,12 @@ func (d *Daemon) changesEnd(ctx context.Context, sid domain.SessionID, late bool
 				Log.Printf("%q cannot offer to undo this turn of %s: %v", d.cfg.NodeName, sid, err)
 				n.Why = whyUnknown
 			}
+		}
+		again, err := d.journal.note(ctx, sid, c.running) // one may have begun while this one was looked through
+		if err != nil {
+			return err
+		} else if again.Why == whyShared {
+			n.Why = cmp.Or(n.Why, whyShared)
 		}
 		n.Of = ended.after
 	}
@@ -278,7 +292,7 @@ func (d *Daemon) serveChanges(ctx context.Context, c *websocket.Conn, msg protoc
 	}
 	reply := protocol.WireMessage{ID: msg.ID}
 	if err != nil {
-		if ctx.Err() != nil {
+		if ctx.Err() != nil && q.Turn == "" && !say.Ours(err) { // an undo goes on for longer, and says itself how it went
 			err = say.Errorf("改动太多，设备没来得及算完")
 		}
 		reply.Error = wireError(-32003, err)
