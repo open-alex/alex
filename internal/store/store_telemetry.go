@@ -408,3 +408,75 @@ func sortedBreakdown(m map[string]*UsageBreakdownRow) []UsageBreakdownRow {
 	})
 	return out
 }
+
+func (s *Store) RecordUsage(ctx context.Context, u domain.UsageEvent) error {
+	if u.ID == "" {
+		u.ID = domain.NewID("usg")
+	}
+	if u.CreatedAt.IsZero() {
+		u.CreatedAt = time.Now().UTC()
+	}
+	pr := 0
+	if u.PrefixReused {
+		pr = 1
+	}
+	_, err := s.writer.ExecContext(ctx,
+		`INSERT INTO usage_events(id, session_id, thread_id, mission_id, node_id, harness, model, input_tokens, cached_input_tokens, cache_write_tokens, output_tokens, cost_usd, prefix_reused, created_at)
+		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		u.ID, string(u.SessionID), string(u.ThreadID), string(u.MissionID), string(u.NodeID),
+		string(u.Harness), u.Model, u.InputTokens, u.CachedInputTokens, u.CacheWriteTokens, u.OutputTokens, u.CostUSD, pr,
+		u.CreatedAt.UTC().Format(time.RFC3339Nano),
+	)
+	return err
+}
+
+type TelemetrySummary struct {
+	EventCount        int64   `json:"event_count"`
+	InputTokens       int64   `json:"input_tokens"`
+	CachedInputTokens int64   `json:"cached_input_tokens"`
+	CacheWriteTokens  int64   `json:"cache_write_tokens"`
+	OutputTokens      int64   `json:"output_tokens"`
+	TotalCostUSD      float64 `json:"total_cost_usd"`
+	PrefixReusedCount int64   `json:"prefix_reused_count"`
+	PrefixReuseRate   float64 `json:"prefix_reuse_rate"`
+}
+
+func (s *Store) GetTelemetrySummary(ctx context.Context) (TelemetrySummary, error) {
+	var sum TelemetrySummary
+	err := s.reader.QueryRowContext(ctx,
+		`SELECT COUNT(*), COALESCE(SUM(`+inclusiveInputSQL+`),0), COALESCE(SUM(cached_input_tokens),0),
+		        COALESCE(SUM(cache_write_tokens),0), COALESCE(SUM(output_tokens),0),
+		        COALESCE(SUM(cost_usd),0), COALESCE(SUM(prefix_reused),0)
+		 FROM usage_events`,
+	).Scan(&sum.EventCount, &sum.InputTokens, &sum.CachedInputTokens, &sum.CacheWriteTokens, &sum.OutputTokens, &sum.TotalCostUSD, &sum.PrefixReusedCount)
+	if err != nil {
+		return sum, err
+	}
+	if sum.EventCount > 0 {
+		sum.PrefixReuseRate = float64(sum.PrefixReusedCount) / float64(sum.EventCount)
+	}
+	return sum, nil
+}
+
+func (s *Store) GetHarnessUsageSummary(ctx context.Context) ([]domain.HarnessUsage, error) {
+	rows, err := s.reader.QueryContext(ctx,
+		`SELECT harness, COUNT(*), COALESCE(SUM(`+inclusiveInputSQL+`),0), COALESCE(SUM(cached_input_tokens),0),
+		        COALESCE(SUM(output_tokens),0), COALESCE(SUM(cost_usd),0)
+		 FROM usage_events GROUP BY harness ORDER BY harness ASC`,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := make([]domain.HarnessUsage, 0)
+	for rows.Next() {
+		var u domain.HarnessUsage
+		var hk string
+		if err := rows.Scan(&hk, &u.Runs, &u.InputTokens, &u.CachedTokens, &u.OutputTokens, &u.CostUSD); err != nil {
+			return nil, err
+		}
+		u.Harness = domain.HarnessKind(hk)
+		out = append(out, u)
+	}
+	return out, rows.Err()
+}

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 )
@@ -97,4 +98,130 @@ func bindTrigger(ctx context.Context, tx *sql.Tx, key string, sid domain.Session
 		return fmt.Errorf("trigger key no longer reserved")
 	}
 	return nil
+}
+
+func (s *Store) CreateTrigger(ctx context.Context, tr domain.Trigger) (domain.Trigger, error) {
+	if tr.ID == "" {
+		tr.ID = domain.TriggerID(domain.NewID("trg"))
+	}
+	if tr.NextRunAt.IsZero() {
+		tr.NextRunAt = time.Now().UTC()
+	}
+	if tr.Mode == "" {
+		tr.Mode = "new_session"
+	}
+	if tr.Name == "" {
+		tr.Name = tr.Kind
+	}
+	en, pr := 0, 0
+	if tr.Enabled {
+		en = 1
+	}
+	if tr.PausedByRestore {
+		pr = 1
+	}
+	_, err := s.writer.ExecContext(ctx,
+		`INSERT INTO triggers(id, agent_id, mission_id, name, kind, schedule_expr, event_topic, prompt, tier, target_node, mode, coalesce_key, enabled, paused_by_restore, last_error, run_count, coalesced_count, next_run_at)
+		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		string(tr.ID), string(tr.AgentID), string(tr.MissionID), tr.Name, tr.Kind, tr.ScheduleExpr, tr.EventTopic, tr.Prompt, tr.Tier, tr.TargetNode, tr.Mode, tr.CoalesceKey, en, pr, tr.LastError, tr.RunCount, tr.CoalescedCount,
+		tr.NextRunAt.UTC().Format(time.RFC3339Nano),
+	)
+	return tr, err
+}
+
+func (s *Store) GetTrigger(ctx context.Context, id domain.TriggerID) (domain.Trigger, error) {
+	var tr domain.Trigger
+	var tid, aid, mid, nextRun string
+	var lastRun sql.NullString
+	var en, pbr int
+	err := s.reader.QueryRowContext(ctx,
+		`SELECT id, agent_id, mission_id, name, kind, schedule_expr, event_topic, prompt, tier, target_node, mode, coalesce_key, enabled, paused_by_restore, last_error, run_count, coalesced_count, next_run_at, last_run_at
+		 FROM triggers WHERE id=?`,
+		string(id),
+	).Scan(&tid, &aid, &mid, &tr.Name, &tr.Kind, &tr.ScheduleExpr, &tr.EventTopic, &tr.Prompt, &tr.Tier, &tr.TargetNode, &tr.Mode, &tr.CoalesceKey, &en, &pbr, &tr.LastError, &tr.RunCount, &tr.CoalescedCount, &nextRun, &lastRun)
+	if err != nil {
+		return tr, err
+	}
+	tr.ID = domain.TriggerID(tid)
+	tr.AgentID = domain.AgentID(aid)
+	tr.MissionID = domain.MissionID(mid)
+	tr.Enabled = en != 0
+	tr.PausedByRestore = pbr != 0
+	tr.NextRunAt = parseTime(nextRun)
+	if lastRun.Valid && lastRun.String != "" {
+		t := parseTime(lastRun.String)
+		tr.LastRunAt = &t
+	}
+	return tr, nil
+}
+
+func (s *Store) UpdateTrigger(ctx context.Context, tr domain.Trigger) error {
+	en, pr := 0, 0
+	if tr.Enabled {
+		en = 1
+	}
+	if tr.PausedByRestore {
+		pr = 1
+	}
+	if tr.Mode == "" {
+		tr.Mode = "new_session"
+	}
+	_, err := s.writer.ExecContext(ctx,
+		`UPDATE triggers SET name=?, kind=?, schedule_expr=?, event_topic=?, prompt=?, tier=?, target_node=?, mode=?, coalesce_key=?, enabled=?, paused_by_restore=?, next_run_at=? WHERE id=?`,
+		tr.Name, tr.Kind, tr.ScheduleExpr, tr.EventTopic, tr.Prompt, tr.Tier, tr.TargetNode, tr.Mode, tr.CoalesceKey, en, pr,
+		tr.NextRunAt.UTC().Format(time.RFC3339Nano), string(tr.ID),
+	)
+	return err
+}
+
+func (s *Store) DeleteTrigger(ctx context.Context, id domain.TriggerID) error {
+	_, err := s.writer.ExecContext(ctx, `DELETE FROM triggers WHERE id=?`, string(id))
+	return err
+}
+
+func (s *Store) RecordTriggerExecution(ctx context.Context, id domain.TriggerID, nextRunAt time.Time, lastErr string, incRun, incCoalesced int) error {
+	if incRun > 0 {
+		_, err := s.writer.ExecContext(ctx,
+			`UPDATE triggers SET run_count=run_count+?, coalesced_count=coalesced_count+?, last_error=?, last_run_at=?, next_run_at=? WHERE id=?`,
+			incRun, incCoalesced, lastErr, nowRFC3339(), nextRunAt.UTC().Format(time.RFC3339Nano), string(id),
+		)
+		return err
+	}
+	_, err := s.writer.ExecContext(ctx,
+		`UPDATE triggers SET coalesced_count=coalesced_count+?, last_error=?, next_run_at=? WHERE id=?`,
+		incCoalesced, lastErr, nextRunAt.UTC().Format(time.RFC3339Nano), string(id),
+	)
+	return err
+}
+
+func (s *Store) ListTriggers(ctx context.Context) ([]domain.Trigger, error) {
+	rows, err := s.reader.QueryContext(ctx,
+		`SELECT id, agent_id, mission_id, name, kind, schedule_expr, event_topic, prompt, tier, target_node, mode, coalesce_key, enabled, paused_by_restore, last_error, run_count, coalesced_count, next_run_at, last_run_at FROM triggers ORDER BY id ASC`,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := make([]domain.Trigger, 0)
+	for rows.Next() {
+		var tr domain.Trigger
+		var id, aid, mid, nextRun string
+		var lastRun sql.NullString
+		var en, pbr int
+		if err := rows.Scan(&id, &aid, &mid, &tr.Name, &tr.Kind, &tr.ScheduleExpr, &tr.EventTopic, &tr.Prompt, &tr.Tier, &tr.TargetNode, &tr.Mode, &tr.CoalesceKey, &en, &pbr, &tr.LastError, &tr.RunCount, &tr.CoalescedCount, &nextRun, &lastRun); err != nil {
+			return nil, err
+		}
+		tr.ID = domain.TriggerID(id)
+		tr.AgentID = domain.AgentID(aid)
+		tr.MissionID = domain.MissionID(mid)
+		tr.Enabled = en != 0
+		tr.PausedByRestore = pbr != 0
+		tr.NextRunAt = parseTime(nextRun)
+		if lastRun.Valid && lastRun.String != "" {
+			t := parseTime(lastRun.String)
+			tr.LastRunAt = &t
+		}
+		out = append(out, tr)
+	}
+	return out, rows.Err()
 }
