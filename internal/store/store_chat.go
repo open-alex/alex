@@ -325,15 +325,29 @@ func (s *Store) UpdateSessionStatusOnly(ctx context.Context, id domain.SessionID
 }
 
 func (s *Store) UpdateSessionStatus(ctx context.Context, id domain.SessionID, status domain.SessionStatus, cliRef, resumeCmd, worktreePath string) error {
+	return noteSession(ctx, s, id, status, nil, cliRef, resumeCmd, worktreePath)
+}
+
+// SessionStarted notes that a device has begun a turn. What the turn asks can
+// arrive before that report, and stays open.
+func (s *Store) SessionStarted(ctx context.Context, id domain.SessionID, cliRef, resumeCmd, worktreePath string) error {
+	return noteSession(ctx, s, id, domain.SessionRunning, []domain.SessionStatus{domain.SessionWaitingApproval}, cliRef, resumeCmd, worktreePath)
+}
+
+// noteSession notes what came in about a session. One that is in a state in
+// stays keeps it. It is read and written in one step: between two, the owner
+// answers and the answer is lost.
+func noteSession(ctx context.Context, s *Store, id domain.SessionID, status domain.SessionStatus, stays []domain.SessionStatus, cliRef, resumeCmd, worktreePath string) error {
+	keep, _ := json.Marshal(stays)
 	_, err := s.writer.ExecContext(ctx,
 		`UPDATE sessions SET
-			status = ?,
+			status = CASE WHEN status IN (SELECT value FROM json_each(?)) THEN status ELSE ? END,
 			cli_session_ref = COALESCE(NULLIF(?, ''), cli_session_ref),
 			cli_resume_cmd = COALESCE(NULLIF(?, ''), cli_resume_cmd),
 			worktree_path = COALESCE(NULLIF(?, ''), worktree_path),
 			updated_at = ?
 		 WHERE id = ?`,
-		string(status), cliRef, resumeCmd, worktreePath, nowRFC3339(), string(id),
+		string(keep), string(status), cliRef, resumeCmd, worktreePath, nowRFC3339(), string(id),
 	)
 	return err
 }

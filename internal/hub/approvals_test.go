@@ -484,9 +484,7 @@ func TestALateStepLeavesTheNextTurnAlone(t *testing.T) {
 				t.Fatal(err)
 			}
 			mac.event(res.SessionID, protocol.EventSessionCompleted, ending(first, map[string]any{}))
-			if n, _ := h.slots.place(mac.id, res.SessionID); n != 1 {
-				t.Fatalf("the next turn stands at %d", n)
-			}
+			waitForCondition(t, 3*time.Second, func() bool { n, _ := h.slots.place(mac.id, res.SessionID); return n == 1 }, "the next turn to stand in line")
 			h.slots.on(mac.id).queue[0].ExclusiveKey = dir
 			var starting []QueuedTurn
 			if promoted { // it has its place, and the page is not told yet
@@ -535,5 +533,33 @@ func TestQuestionOutlivesALateStart(t *testing.T) {
 	}
 	if s := openThread(t, h, res.ThreadID).Session; s.Status != domain.SessionRunning {
 		t.Fatalf("answered, and the turn is %s", s.Status)
+	}
+}
+
+// The start is reported late, and the owner answers while the Hub is noting it.
+// The turn goes on and must not be shown as waiting for him again.
+func TestALateStartDoesNotReopenAnAnsweredQuestion(t *testing.T) {
+	r := newApprovalRig(t)
+	r.ask("apr_1")
+	db := r.h.store.Writer()
+	busy, err := db.Conn(t.Context()) // the only one that writes
+	if err != nil {
+		t.Fatal(err)
+	}
+	waited := db.Stats().WaitCount
+	noted := make(chan error, 1)
+	go func() {
+		noted <- r.h.processNodeEvent(t.Context(), protocol.NodeEventParams{NodeID: "nod_laptop", SessionID: r.sess.ID, EventType: protocol.EventSessionStarted, Payload: json.RawMessage(`{"command_id":"cmd_push","cli_session_ref":"native"}`)})
+	}()
+	waitForCondition(t, 3*time.Second, func() bool { return db.Stats().WaitCount > waited }, "the start being noted")
+	if _, err = busy.ExecContext(t.Context(), `UPDATE sessions SET status='running' WHERE id=?`, r.sess.ID); err != nil {
+		t.Fatal(err)
+	}
+	_ = busy.Close()
+	if err = <-noted; err != nil {
+		t.Fatal(err)
+	}
+	if s := r.session(); s.Status != domain.SessionRunning || s.CLISessionRef != "native" {
+		t.Fatalf("answered, and the turn is %s in %q", s.Status, s.CLISessionRef)
 	}
 }
