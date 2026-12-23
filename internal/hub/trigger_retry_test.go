@@ -375,6 +375,38 @@ func TestTaskAtItsLimitLeavesTheConversationToTheOwner(t *testing.T) {
 	}
 }
 
+// While it is tried again there is nothing for the owner to do, and the page does not
+// ask him to. After a day there is.
+func TestProgressDoesNotAskForWhatIsTriedAgain(t *testing.T) {
+	r := remind(t, false, "")
+	r.limit(r.first)
+	look := func(when string) {
+		t.Helper()
+		p, err := r.h.progress(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(p.Owner) != 0 {
+			t.Errorf("%s: asks for %+v", when, p.Owner)
+		}
+		if len(p.Waiting) != 1 || p.Waiting[0].Thread != r.first.ThreadID || !strings.Contains(p.Waiting[0].Detail, "再试") {
+			t.Errorf("%s: waits for %+v", when, p.Waiting)
+		}
+		if got := listed(t, r.h, r.id); !got.Enabled || !strings.Contains(got.Waiting, "额度") {
+			t.Errorf("%s: enabled=%v, waits for %q", when, got.Enabled, got.Waiting)
+		}
+	}
+	look("at once")
+	clocked(t, r.h, r.at)
+	look("once it is promised")
+	r.pass(20 * time.Hour)
+	look("hours later")
+	r.pass(8 * time.Hour)
+	if p, err := r.h.progress(t.Context()); err != nil || len(p.Waiting) != 0 || !strings.Contains(fmt.Sprint(p.Owner), "没跑成") {
+		t.Errorf("after a day: %+v %v", p.Owner, err)
+	}
+}
+
 // He gives a reminder that is tried again another time. It runs at that time, once, and
 // not before.
 func TestReminderAtALimitIsGivenAnotherTime(t *testing.T) {

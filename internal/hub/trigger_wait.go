@@ -258,3 +258,46 @@ func putAway(ctx context.Context, h *Hub, tr *domain.Trigger) error {
 	tr.State.Left = domain.TriggerTraces{}
 	return nil
 }
+
+// runsThatWait lists the runs that go on by themselves: those whose words are kept for
+// their device, and those of a reminder that are tried again after a limit. There is
+// nothing for the owner to do.
+func runsThatWait(ctx context.Context, h *Hub) ([]ProgressItem, error) {
+	out := []ProgressItem{}
+	list, err := h.store.ListTriggers(ctx)
+	for _, tr := range list {
+		if tr.LastRunAt == nil || h.now().Sub(*tr.LastRunAt) >= missedShown {
+			continue
+		}
+		runs, err := h.store.TriggerRuns(ctx, tr.ID)
+		if err != nil {
+			return nil, err
+		}
+		w, err := waitsToBegin(ctx, h, tr, runs)
+		if err != nil {
+			return nil, err
+		}
+		if tr, err = triedAgain(ctx, h, tr, runs); err != nil {
+			return nil, err
+		}
+		item := ProgressItem{Phase: "waiting", Unassigned: true}
+		switch {
+		case w != nil && !w.queued:
+			item.Thread, item.Detail = w.Thread, w.Words
+		case w == nil && isTriedAgain(tr):
+			at := tr.LastRunAt.Add(limitPause(tr))
+			item.Thread, item.NextCheck, item.Detail = runs[0].Thread, &at, say.T("%s，恢复后自动再试", tr.State.Waits)
+		default:
+			continue
+		}
+		th, err := h.store.GetThread(ctx, item.Thread)
+		if err != nil {
+			return nil, err
+		}
+		item.Title, item.Since = cleanThreadTitle(th.Title), th.UpdatedAt
+		if th.MissionID == "" {
+			out = append(out, item)
+		}
+	}
+	return out, err
+}

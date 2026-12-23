@@ -69,6 +69,7 @@
   "%s，%d/%d 个来源已完成。": "%s, sources finished: %d/%d.",
   "%s，之后自动开始": "%s; it starts by itself after that",
   "%s，回来后再开始": "%s; it starts once the device is back",
+  "%s，恢复后自动再试": "%s; it is tried again by itself once that is over",
   "%s，等了一天": "%s; it waited for a day",
   "%s，等你批准的「%s」没有执行。要继续就直接说。": "%s. “%s” was waiting for your approval and was not run. Just say so if you want to go on.",
   "%s，等它回来再发。%s": "%s. Goes out once it is back. %s",

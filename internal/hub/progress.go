@@ -75,6 +75,9 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 		return p, e
 	}
 	p.Owner = append(p.Owner, missed...)
+	if p.Waiting, e = runsThatWait(ctx, h); e != nil {
+		return p, e
+	}
 	p.Conditions, e = h.waitInfo(ctx, missions, controls)
 	if e != nil {
 		return p, e
@@ -90,6 +93,9 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 	tm := map[domain.ThreadID]domain.Thread{}
 	running := map[domain.MissionID]domain.Thread{}
 	waiting := map[domain.ThreadID]bool{}
+	for _, r := range p.Waiting {
+		waiting[r.Thread] = true
+	}
 	needs := map[domain.MissionID]bool{}
 	uncertain := map[domain.MissionID]domain.Thread{}
 	for _, t := range threads {

@@ -288,6 +288,31 @@ test.describe("从页面交代一件定时的事", () => {
     await expect(row(page, "交周报")).toContainText("已运行 0 次");
     await capture(page, "waiting");
   });
+
+  test("单次提醒碰到限流自己等着再试，不来问本人；本人接着说了就不再跑", async ({ page, request }) => {
+    test.setTimeout(180_000);
+    await task(request, { name: "交周报", kind: "once", schedule_expr: "+1s", prompt: "提醒我交周报 [FAKE:429]" });
+    await page.goto("/automations");
+    await expect(row(page, "交周报")).toContainText("限流", { timeout: 30_000 });
+    await expect(row(page, "交周报")).toContainText("启用");
+    await capture(page, "limit");
+    await page.goto("/progress?show=waiting");
+    const card = page.locator("[data-progress-card]", { hasText: "交周报" });
+    await expect(card).toContainText("恢复后自动再试");
+    await expect(page.locator("main")).not.toContainText("等待恢复或切换执行器");
+    await capture(page, "limit-progress");
+
+    const { last_run, run_count } = await saved(request, "交周报");
+    await page.goto("/c/" + last_run.thread_id);
+    await page.locator("textarea:visible").fill("算了，不用再提醒了 [FAKE:429]");
+    await button(page, "发送消息").click();
+    await expect(page.getByText("算了，不用再提醒了 [FAKE:429]")).toBeVisible();
+    await page.goto("/automations");
+    await expect(row(page, "交周报")).toContainText("已跑完");
+    await page.waitForTimeout(75_000); // it would be tried again within a minute or so
+    await expect(row(page, "交周报")).toContainText(`已运行 ${run_count} 次`);
+    expect((await saved(request, "交周报")).enabled).toBe(false);
+  });
 });
 
 test("页面选不出来的时间照原样显示，改别的不动它；几种选择各写成对的时间", async ({ page, request }) => {

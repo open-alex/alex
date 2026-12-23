@@ -246,7 +246,7 @@ export function AutomationsPage() {
                                 <Badge size="sm" tone="warning" dot>{t`已暂停`}</Badge>
                               ) : tr.enabled ? (
                                 <Badge size="sm" tone="success" dot>{t`启用`}</Badge>
-                              ) : tr.kind === "once" && tr.last_run ? (
+                              ) : tr.kind === "once" && tr.last_run && !UNDER_WAY.includes(tr.last_run.status) ? (
                                 <Badge size="sm" tone="neutral" dot>{t`已跑完`}</Badge>
                               ) : (
                                 <Badge size="sm" tone="neutral" dot>{t`未启用`}</Badge>
