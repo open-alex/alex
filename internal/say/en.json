@@ -772,6 +772,7 @@
   "本机未授权项目目录": "No project directory is authorized on this device",
   "本机模型没答上来，今天不再问，剩下的明天接着看": "The local model gave no usable answer. It is not asked again today, the rest is looked at tomorrow",
   "本机登录已失效，请重新登录": "The local login has expired. Log in again",
+  "本机的分类器没有开，群里的话没法检查": "The classifier on this machine is off, so nothing can be checked for the group",
   "本次对话已关联。直接告诉我希望交付什么，后续工作会留在这个项目里。": "and this chat is linked to it. Tell me what you want delivered; the work that follows stays in this project.",
   "本次约定的交付步骤均有回执。": "Every delivery step agreed on has its receipt.",
   "本轮已结束，缺少回复回执，请核对原对话。": "This turn ended without a reply on record. Check the original chat.",
