@@ -1,6 +1,7 @@
 package node
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"os"
@@ -192,5 +193,36 @@ func TestDeviceSaysWhetherADirectoryIsThere(t *testing.T) {
 	})
 	if got := string(end.Params); !strings.Contains(got, `"no_workdir"`) || !strings.Contains(got, "没有这个目录："+filepath.Join(here, "gone")) {
 		t.Error(got)
+	}
+}
+
+// git status rewrites the index when files were only touched, and holds its lock
+// for that. A commit made in the same moment then fails.
+func TestLookingAtARepositoryDoesNotLockIt(t *testing.T) {
+	dir := t.TempDir()
+	for _, args := range [][]string{{"init", "-q"}, {"commit", "-q", "--allow-empty", "-m", "base"}} {
+		if out, err := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com"}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+	}
+	file, index := filepath.Join(dir, "a"), filepath.Join(dir, ".git", "index")
+	if err := os.WriteFile(file, []byte("a"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gitRun(t.Context(), dir, "add", "a"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(file, time.Unix(1e9, 0), time.Unix(1e9, 0)); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(index)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dirty, err := isGitDirty(t.Context(), dir); err != nil || !dirty {
+		t.Fatal(dirty, err)
+	}
+	if after, err := os.ReadFile(index); err != nil || !bytes.Equal(before, after) {
+		t.Errorf("wrote to the repository: %v", err)
 	}
 }

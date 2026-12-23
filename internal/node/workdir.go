@@ -72,9 +72,10 @@ type WorktreeMergeResult struct {
 }
 
 // SafeGitArgs returns mandatory git global flags ensuring untrusted repositories
-// cannot execute arbitrary hooks or fsmonitor helpers on Node hosts.
+// cannot execute arbitrary hooks or fsmonitor helpers on Node hosts, and that a
+// look at one does not lock it while somebody commits.
 func SafeGitArgs(args ...string) []string {
-	base := []string{"-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"}
+	base := []string{"-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "--no-optional-locks"}
 	return append(base, args...)
 }
 
