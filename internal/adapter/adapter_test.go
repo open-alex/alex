@@ -2,13 +2,13 @@ package adapter
 
 import (
 	"context"
-	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/testprog"
 )
 
 func TestFakeAdapterScriptedModes(t *testing.T) {
@@ -136,7 +136,7 @@ echo '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"typ
 echo '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"STREAM"}}}'
 echo '{"type":"result","is_error":false,"result":"HI_STREAM","total_cost_usd":0.01,"usage":{"input_tokens":10,"output_tokens":2,"cache_read_input_tokens":5}}'
 `
-	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
+	if err := testprog.WriteFile(script, []byte(body), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	ca := NewClaudeAdapter(script, "")

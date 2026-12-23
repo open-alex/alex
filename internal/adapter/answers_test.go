@@ -1,18 +1,18 @@
 package adapter
 
 import (
-	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/testprog"
 )
 
 func program(t *testing.T, body string) string {
 	t.Helper()
 	file := filepath.Join(t.TempDir(), "cli")
-	if err := os.WriteFile(file, []byte("#!/bin/sh\n"+body+"\n"), 0o700); err != nil {
+	if err := testprog.WriteFile(file, []byte("#!/bin/sh\n"+body+"\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	return file

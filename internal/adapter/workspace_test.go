@@ -10,6 +10,7 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/testprog"
 )
 
 type turnBuffer struct{ bytes.Buffer }
@@ -66,7 +67,7 @@ func TestCodexDarwinLaunchResolvesOnlyTheHelper(t *testing.T) {
 		t.Fatal(err)
 	}
 	real, link := filepath.Join(dir, "codex-bin"), filepath.Join(dir, "codex")
-	if err := os.WriteFile(real, []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
+	if err := testprog.WriteFile(real, []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Symlink(real, link); err != nil {

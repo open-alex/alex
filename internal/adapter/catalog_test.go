@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/testprog"
 )
 
 func TestProbeFakeCatalog(t *testing.T) {
@@ -112,7 +113,7 @@ func TestParseAgyModelsOutputAndEffort(t *testing.T) {
 func TestProbeAgyCatalogNeedsAuthDetection(t *testing.T) {
 	dir := t.TempDir()
 	authScript := filepath.Join(dir, "agy-auth.sh")
-	if err := os.WriteFile(authScript, []byte("#!/bin/sh\necho 'Error: Please sign in to view available models.' >&2\nexit 1\n"), 0o755); err != nil {
+	if err := testprog.WriteFile(authScript, []byte("#!/bin/sh\necho 'Error: Please sign in to view available models.' >&2\nexit 1\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	cat := probeAgyCatalog(t.Context(), authScript)
@@ -121,7 +122,7 @@ func TestProbeAgyCatalogNeedsAuthDetection(t *testing.T) {
 	}
 
 	loginScript := filepath.Join(dir, "agy-login.sh")
-	if err := os.WriteFile(loginScript, []byte("#!/bin/sh\necho 'please login first'\nexit 1\n"), 0o755); err != nil {
+	if err := testprog.WriteFile(loginScript, []byte("#!/bin/sh\necho 'please login first'\nexit 1\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	catLogin := probeAgyCatalog(t.Context(), loginScript)
@@ -130,7 +131,7 @@ func TestProbeAgyCatalogNeedsAuthDetection(t *testing.T) {
 	}
 
 	failScript := filepath.Join(dir, "agy-fail.sh")
-	if err := os.WriteFile(failScript, []byte("#!/bin/sh\necho 'network timeout' >&2\nexit 1\n"), 0o755); err != nil {
+	if err := testprog.WriteFile(failScript, []byte("#!/bin/sh\necho 'network timeout' >&2\nexit 1\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	catFail := probeAgyCatalog(t.Context(), failScript)

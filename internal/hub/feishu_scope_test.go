@@ -17,6 +17,7 @@ import (
 	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher/callback"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/testprog"
 )
 
 func TestFeishuScopedGroupDispatch(t *testing.T) {
@@ -493,7 +494,7 @@ func larkCLI(t *testing.T, bot string, events ...string) {
 		"'event consume im.message.receive_v1') cat <<'EVENTS'\n" + strings.Join(events, "\n") + "\nEVENTS\ncat >/dev/null ;;\n" +
 		"'event consume '*) cat >/dev/null ;;\n" +
 		"*/open-apis/bot/v3/info*) " + info + " ;;\n*) exit 1 ;;\nesac\n"
-	if err := os.WriteFile(filepath.Join(dir, "lark-cli"), []byte(script), 0o700); err != nil {
+	if err := testprog.WriteFile(filepath.Join(dir, "lark-cli"), []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))

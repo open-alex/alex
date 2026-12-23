@@ -21,6 +21,7 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/store"
+	"github.com/open-alex/alex/internal/testprog"
 )
 
 // Real builds and a real Git history, shared by every test. Only launchctl is
@@ -62,7 +63,7 @@ func buildPrograms() error {
 		if err != nil {
 			return err
 		}
-		if err := os.WriteFile(filepath.Join(built.repo, "scripts", name), script, 0o755); err != nil {
+		if err := testprog.WriteFile(filepath.Join(built.repo, "scripts", name), script, 0o755); err != nil {
 			return err
 		}
 	}
@@ -333,7 +334,7 @@ func (s *station) write(name, body string) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		s.Fatal(err)
 	}
-	if err := os.WriteFile(path, []byte(body), 0o700); err != nil {
+	if err := testprog.WriteFile(path, []byte(body), 0o700); err != nil {
 		s.Fatal(err)
 	}
 }

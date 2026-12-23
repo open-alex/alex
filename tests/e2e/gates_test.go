@@ -18,6 +18,7 @@ import (
 	"github.com/open-alex/alex/internal/hub"
 	"github.com/open-alex/alex/internal/node"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/testprog"
 )
 
 func verifyDoctor(t *testing.T, sb *Sandbox) {
@@ -184,7 +185,7 @@ func verifySafeProbe(t *testing.T) {
 	sb := NewSandbox(t, 2, false)
 	marker := filepath.Join(sb.RootDir, "hook-ran")
 	hook := filepath.Join(sb.GitRepo, ".git", "hooks", "post-checkout")
-	if err := os.WriteFile(hook, []byte("#!/bin/sh\ntouch '"+marker+"'\n"), 0700); err != nil {
+	if err := testprog.WriteFile(hook, []byte("#!/bin/sh\ntouch '"+marker+"'\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := node.ProbeGitRoot(sb.Ctx, sb.GitRepo); !ok {

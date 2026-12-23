@@ -18,6 +18,7 @@ import (
 	"github.com/open-alex/alex/internal/node"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/store"
+	"github.com/open-alex/alex/internal/testprog"
 )
 
 // standInCLI answers as claude, codex, agy or pi, by the name it is started
@@ -113,7 +114,7 @@ func newResumeSite(t *testing.T, entry string, harness domain.HarnessKind) *resu
 	t.Helper()
 	s := &resumeSite{T: t, dir: t.TempDir(), entry: entry, harness: harness, mock: newMockFeishuOpenAPI(t)}
 	for _, name := range []string{"claude", "codex", "agy", "pi"} {
-		if err := os.WriteFile(filepath.Join(s.dir, name), []byte(strings.Replace(standInCLI, "DIR", s.dir, 1)), 0o700); err != nil {
+		if err := testprog.WriteFile(filepath.Join(s.dir, name), []byte(strings.Replace(standInCLI, "DIR", s.dir, 1)), 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}

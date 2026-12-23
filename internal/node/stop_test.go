@@ -17,6 +17,7 @@ import (
 	"github.com/open-alex/alex/internal/adapter"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/testprog"
 )
 
 // stopHub is the far end of one device connection: it accepts the device, sends
@@ -31,7 +32,7 @@ type stopHub struct {
 func connectStandIn(t *testing.T, ctx context.Context, body string, tune ...func(*Daemon)) (*Daemon, *stopHub) {
 	t.Helper()
 	cli := filepath.Join(t.TempDir(), "claude.sh")
-	if err := os.WriteFile(cli, []byte("#!/bin/sh\n"+body+"\n"), 0o700); err != nil {
+	if err := testprog.WriteFile(cli, []byte("#!/bin/sh\n"+body+"\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	return connectClaude(t, ctx, cli, "", tune...)

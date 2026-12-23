@@ -18,6 +18,7 @@ import (
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/mcpshim"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/testprog"
 )
 
 // The test program also plays the two programs of a turn that asks: Claude, and
@@ -46,7 +47,7 @@ func TestMain(m *testing.M) {
 func playing(t *testing.T, role string) string {
 	t.Helper()
 	file := filepath.Join(t.TempDir(), role)
-	if err := os.WriteFile(file, []byte("#!/bin/sh\nALEX_STAND_IN="+role+" exec '"+os.Args[0]+"' \"$@\"\n"), 0o700); err != nil {
+	if err := testprog.WriteFile(file, []byte("#!/bin/sh\nALEX_STAND_IN="+role+" exec '"+os.Args[0]+"' \"$@\"\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	return file

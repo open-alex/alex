@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/testprog"
 )
 
 // No provider or credentials, only the native CLI, temporary roots and TCP loopback.
@@ -47,7 +48,7 @@ func TestNativeCodexWorkspace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = os.WriteFile(filepath.Join(g.Work, "probe"), b, 0700); err != nil {
+	if err = testprog.WriteFile(filepath.Join(g.Work, "probe"), b, 0700); err != nil {
 		t.Fatal(err)
 	}
 	req := protocol.AdapterStartRequest{Grant: g, CWD: g.Work, CleanEnv: []string{"HOME=" + home, "CODEX_HOME=" + home, "PATH=" + os.Getenv("PATH")}}

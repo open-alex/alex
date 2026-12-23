@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/say"
+	"github.com/open-alex/alex/internal/testprog"
 )
 
 type testDriver struct {
@@ -61,7 +62,7 @@ func stagingFixture(t *testing.T) (Supervisor, Intent, string) {
 		t.Fatal(err)
 	}
 	for _, f := range []string{"releases/abcdef0/bin/alex", "build/candidate"} {
-		if err = os.WriteFile(filepath.Join(root, f), []byte(f), 0700); err != nil {
+		if err = testprog.WriteFile(filepath.Join(root, f), []byte(f), 0700); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -163,7 +164,7 @@ func TestUpgradeRejectsDifferentBinaryAndPaths(t *testing.T) {
 	if err := Submit(s.Root, bin, q); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(s.Root, "releases", q.Commit, "bin/alex"), []byte("changed"), 0700); err != nil {
+	if err := testprog.WriteFile(filepath.Join(s.Root, "releases", q.Commit, "bin/alex"), []byte("changed"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Tick(t.Context()); err != nil {
