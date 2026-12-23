@@ -3603,8 +3603,12 @@ msgstr "工作目录"
 msgid "工作目录（可选）"
 msgstr "工作目录（可选）"
 
-#: src/pages/ProfileEditor.tsx
 #: src/pages/ProfileSources.tsx
+msgid "工具"
+msgstr "工具"
+
+#: src/pages/ProfileEditor.tsx
+msgctxt "几个"
 msgid "工具"
 msgstr "工具"
 
@@ -6434,10 +6438,10 @@ msgstr "概览"
 #: src/components/models/ClassifierPanel.tsx
 #: src/components/telemetry/Breakdown.tsx
 #: src/components/TierComposerBar.tsx
-#: src/pages/ProfileEditor.tsx
 msgid "模型"
 msgstr "模型"
 
+#: src/pages/ProfileEditor.tsx
 #: src/shell/Shell.tsx
 msgctxt "导航"
 msgid "模型"
@@ -8166,12 +8170,12 @@ msgstr "设为默认档位"
 #: src/components/TierComposerBar.tsx
 #: src/pages/ModelsPage.tsx
 #: src/pages/NodesPage.tsx
-#: src/pages/ProfileEditor.tsx
 msgid "设备"
 msgstr "设备"
 
 #: src/pages/NodeDetailPage.tsx
 #: src/pages/NodesPage.tsx
+#: src/pages/ProfileEditor.tsx
 #: src/shell/CommandPalette.tsx
 #: src/shell/Shell.tsx
 msgctxt "导航"

@@ -43,13 +43,13 @@ function inWords(c: ProfileContent): [string, string][] {
     [t`不管什么`, c.not_for],
     [t`说话方式和规矩`, c.style],
     [t`技能`, join(c.skills)],
-    [t`工具`, join(c.tools.map((x) => `${toolName(x)} (${x.changes ? t`会改` : t`只查`})`))],
+    [t({ message: "工具", context: "几个" }), join(c.tools.map((x) => `${toolName(x)} (${x.changes ? t`会改` : t`只查`})`))],
     [t`仓库`, join(c.repos.map(byName))],
     [t`资料`, join(c.docs.map(byName))],
     [t`代码细节`, c.code_details ? t`可以讲` : t`不讲`],
     [t`等多久没人回答`, t`${c.wait_minutes} 分钟`],
-    [t`设备`, join(c.devices.map(byName))],
-    [t`模型`, join(c.models.map(modelName))],
+    [t({ message: "设备", context: "导航" }), join(c.devices.map(byName))],
+    [t({ message: "模型", context: "导航" }), join(c.models.map(modelName))],
   ];
 }
 
@@ -312,7 +312,7 @@ function Editor({ profile, others }: { profile?: ProfileInfo; others: ProfileInf
                   {sourcesFrom && <p className={quiet}>{t`保存以后和「${sourcesFrom.name}」用同一份，改哪边两边都变。`}</p>}
                   {sourcesWith.length > 0 && <p className={quiet}>{t`和${quote(sourcesWith)}共用，这里一改，对方也变。`}</p>}
                   <Picks
-                    {...there.tools} title={t`工具`} hint={t`只能从你已经允许的里面选。每个标清是只查，还是会改东西。`}
+                    {...there.tools} title={t({ message: "工具", context: "几个" })} hint={t`只能从你已经允许的里面选。每个标清是只查，还是会改东西。`}
                     picked={sources.tools} readOnly={!!sourcesFrom} keyOf={toolKey} nameOf={toolName}
                     nothing={<Trans>还没有允许过的工具，先到<Link href="/settings?section=mcp">设置</Link>里接上服务。</Trans>}
                     stale={(one, now) => (!now ? t`已经不能用了` : now.digest !== one.digest ? t`服务改过它，去掉再选一次` : "")}
@@ -351,8 +351,8 @@ function Editor({ profile, others }: { profile?: ProfileInfo; others: ProfileInf
               <Card as="section" aria-label={t`用谁来跑`}>
                 <CardHeader titleAs="h2" title={t`用谁来跑`} description={t`可以不选，由 Alex 自己挑。选了就只用选中的，都用不了时它停下来告诉你。`} />
                 <CardContent className="flex flex-col gap-5">
-                  <Picks {...there.devices} title={t`设备`} picked={v.devices} keyOf={byId} nameOf={byName} nothing={t`还没有设备。`} onChange={(devices) => set({ devices })} />
-                  <Picks {...there.models} title={t`模型`} picked={v.models} keyOf={modelKey} nameOf={modelName} nothing={t`还没有设备报来模型。`} onChange={(models) => set({ models })} />
+                  <Picks {...there.devices} title={t({ message: "设备", context: "导航" })} picked={v.devices} keyOf={byId} nameOf={byName} nothing={t`还没有设备。`} onChange={(devices) => set({ devices })} />
+                  <Picks {...there.models} title={t({ message: "模型", context: "导航" })} picked={v.models} keyOf={modelKey} nameOf={modelName} nothing={t`还没有设备报来模型。`} onChange={(models) => set({ models })} />
                 </CardContent>
               </Card>
             </div>

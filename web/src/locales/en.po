@@ -3603,10 +3603,14 @@ msgstr "Working directory"
 msgid "工作目录（可选）"
 msgstr "Working directory (optional)"
 
-#: src/pages/ProfileEditor.tsx
 #: src/pages/ProfileSources.tsx
 msgid "工具"
 msgstr "Tool"
+
+#: src/pages/ProfileEditor.tsx
+msgctxt "几个"
+msgid "工具"
+msgstr "Tools"
 
 #: src/pages/ProfileEditor.tsx
 msgid "工具和资料用谁的"
@@ -6434,10 +6438,10 @@ msgstr "Overview"
 #: src/components/models/ClassifierPanel.tsx
 #: src/components/telemetry/Breakdown.tsx
 #: src/components/TierComposerBar.tsx
-#: src/pages/ProfileEditor.tsx
 msgid "模型"
 msgstr "Model"
 
+#: src/pages/ProfileEditor.tsx
 #: src/shell/Shell.tsx
 msgctxt "导航"
 msgid "模型"
@@ -8166,12 +8170,12 @@ msgstr "Make default tier"
 #: src/components/TierComposerBar.tsx
 #: src/pages/ModelsPage.tsx
 #: src/pages/NodesPage.tsx
-#: src/pages/ProfileEditor.tsx
 msgid "设备"
 msgstr "Device"
 
 #: src/pages/NodeDetailPage.tsx
 #: src/pages/NodesPage.tsx
+#: src/pages/ProfileEditor.tsx
 #: src/shell/CommandPalette.tsx
 #: src/shell/Shell.tsx
 msgctxt "导航"
