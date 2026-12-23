@@ -505,10 +505,11 @@ for (const width of [1440, 390])
 
     test(width + "px 判断归哪件要三秒，按下去马上写着已发出、正在安排，判断完写交代得怎样", async ({ page, request }) => {
       test.setTimeout(60_000);
-      const service = await decider();
+      let late = 0;
+      const service = await decider({}, () => new Promise((done) => setTimeout(done, late)));
       await useDecider(request, service);
       const sorting = "已发出，正在安排";
-      service.late = 3000;
+      late = 3000;
       await page.goto("/");
       await box(page).fill("核对发布清单 [FAKE:SLOW]");
       await page.locator("main .overflow-y-auto").first().evaluate((el) => el.scrollTo(0, el.scrollHeight));
