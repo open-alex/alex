@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -391,6 +392,26 @@ sh -c '`+writing(file)+`'`, "")
 			}
 		})
 	}
+}
+
+// Not every Linux has a ps, and stop must find the tools there as well.
+func TestProcessesAreFoundWithoutPs(t *testing.T) {
+	if runtime.GOOS == "linux" {
+		t.Setenv("PATH", t.TempDir())
+	}
+	out, err := listProcesses(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for line := range strings.Lines(string(out)) {
+		if f := strings.Fields(line); len(f) == 4 && f[0] == strconv.Itoa(os.Getpid()) {
+			if f[1] != strconv.Itoa(os.Getppid()) || f[2] != strconv.Itoa(syscall.Getpgrp()) || f[3][0] == 'Z' {
+				t.Fatalf("this process reads as %q", line)
+			}
+			return
+		}
+	}
+	t.Fatalf("this process is missing in\n%s", out)
 }
 
 // Each turn owns its stop handle and its temporary files. A turn that lingers
