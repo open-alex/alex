@@ -2098,7 +2098,7 @@ msgstr "最近 {n} 天"
 msgid "最近 24 小时暂无用量记录。"
 msgstr "最近 24 小时暂无用量记录。"
 
-#. placeholder {0}: last.reply_message_id && last.status === "done" ? t`已回复` : stateName(last.status)
+#. placeholder {0}: last.reply_message_id && last.status === "done" ? t`有结果` : stateName(last.status)
 #: src/pages/MissionsPage.tsx
 msgid "最近执行 · {0}"
 msgstr "最近执行 · {0}"
@@ -3137,6 +3137,10 @@ msgstr "它在等你批准，现在说的要等你点过以后才送到…"
 msgid "它答了你，这条提示就会消失。"
 msgstr "它答了你，这条提示就会消失。"
 
+#: src/pages/MissionsPage.tsx
+msgid "它给了结果，没有另外检查过。你看过没问题，就点「验收并完成」。"
+msgstr "它给了结果，没有另外检查过。你看过没问题，就点「验收并完成」。"
+
 #: src/pages/FeishuAccess.tsx
 msgid "它认不出哪个是你，所以私聊、指令和卡片按钮都没有反应，你自己发的也一样。"
 msgstr "它认不出哪个是你，所以私聊、指令和卡片按钮都没有反应，你自己发的也一样。"
@@ -3166,6 +3170,10 @@ msgstr "完全放行"
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "完成"
 msgstr "完成"
+
+#: src/pages/MissionsPage.tsx
+msgid "完成情况"
+msgstr "完成情况"
 
 #. placeholder {0}: delivery.passed
 #. placeholder {1}: delivery.steps
@@ -3355,10 +3363,6 @@ msgstr "尚未授权"
 #: src/pages/NodeDetailPage.tsx
 msgid "尚未探测到任何 CLI 执行器。"
 msgstr "尚未探测到任何 CLI 执行器。"
-
-#: src/pages/MissionsPage.tsx
-msgid "尚未核实交付"
-msgstr "尚未核实交付"
 
 #: src/pages/KnowledgePatrol.tsx
 msgid "尚未巡检"
@@ -3604,8 +3608,6 @@ msgid "已启用 {count}"
 msgstr "已启用 {count}"
 
 #: src/components/chat/threadActivity.ts
-#: src/lib/workStatus.ts
-#: src/pages/MissionsPage.tsx
 msgid "已回复"
 msgstr "已回复"
 
@@ -5559,6 +5561,12 @@ msgstr "有未发布的更改"
 msgid "有独立工作区授权的设备使用受管环境。个人全局指令、技能和 MCP 不再按目录继承。未授权设备请先核对执行环境。"
 msgstr "有独立工作区授权的设备使用受管环境。个人全局指令、技能和 MCP 不再按目录继承。未授权设备请先核对执行环境。"
 
+#: src/pages/MissionsPage.tsx
+msgid "有结果"
+msgstr "有结果"
+
+#: src/lib/workStatus.ts
+#: src/pages/MissionsPage.tsx
 #: src/pages/ProgressPage.tsx
 msgid "有结果，等你看"
 msgstr "有结果，等你看"
@@ -6576,8 +6584,8 @@ msgid "没有标题的对话"
 msgstr "没有标题的对话"
 
 #: src/pages/MissionsPage.tsx
-msgid "没有独立检查记录。仅凭对话回复无法确认交付。"
-msgstr "没有独立检查记录。仅凭对话回复无法确认交付。"
+msgid "没有独立检查记录，是你看过以后点的完成。"
+msgstr "没有独立检查记录，是你看过以后点的完成。"
 
 #: src/pages/ProgressPage.tsx
 msgid "没有登记中的等待"
@@ -7662,8 +7670,8 @@ msgid "自动选择设备"
 msgstr "自动选择设备"
 
 #: src/pages/MissionsPage.tsx
-msgid "自动选择设备 · 默认目录"
-msgstr "自动选择设备 · 默认目录"
+msgid "自动选择设备 · 项目的目录"
+msgstr "自动选择设备 · 项目的目录"
 
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "自定义 Hub 地址"
@@ -8357,6 +8365,10 @@ msgstr "还有 {0} 句没听准"
 #: src/components/approvals/ApprovalContent.tsx
 msgid "还有 {0} 字没显示。内容太长，Alex 只留了前面这些。"
 msgstr "还有 {0} 字没显示。内容太长，Alex 只留了前面这些。"
+
+#: src/pages/MissionsPage.tsx
+msgid "还没做完"
+msgstr "还没做完"
 
 #: src/pages/ProjectsPage.tsx
 msgid "还没有事项。可以直接关联已有事项，原对话会一起显示。"

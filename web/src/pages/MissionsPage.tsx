@@ -380,25 +380,31 @@ function DeliveryStatus({ data }: { data: MissionDetail }) {
   const completed = mission.Status === "completed";
   if (!completed && !delivery?.steps && !data.mailbox?.length) return null;
   const verified = completed && delivery?.verified;
+  const last = data.mailbox?.at(-1);
+  const answered = last?.status === "done" && !!last.reply_message_id;
   return (
     <section
       aria-label={t`交付核验`}
       className="min-w-0 space-y-1.5 rounded-lg border border-[var(--border)] p-3 text-[13px]"
     >
       <div className="flex flex-wrap items-center gap-2">
-        <b>{t`交付核验`}</b>
+        <b>{t`完成情况`}</b>
         <Badge tone={verified ? "success" : completed ? "warning" : "neutral"}>
           {verified
             ? t`已核验完结`
             : completed
               ? t`已标记完成，未核实独立交付`
-              : t`尚未核实交付`}
+              : answered ? t`有结果，等你看` : t`还没做完`}
         </Badge>
       </div>
       {!delivery ? (
         <p className={small}>{t`Hub 未返回交付记录。`}</p>
       ) : !delivery.steps ? (
-        <p className={small}>{t`没有独立检查记录。仅凭对话回复无法确认交付。`}</p>
+        (completed || answered) && (
+          <p className={small}>
+            {completed ? t`没有独立检查记录，是你看过以后点的完成。` : t`它给了结果，没有另外检查过。你看过没问题，就点「验收并完成」。`}
+          </p>
+        )
       ) : delivery.checklist?.length ? (
         <DeliveryChecklist checks={delivery.checklist} />
       ) : (
@@ -450,6 +456,7 @@ function Work({
 
   const [section, setSection] = useState(0);
   const [full, setFull] = useState(false);
+  const long = (data.latest_result?.length ?? 0) > 1500;
   const repair = isRepair(last);
   const uncertain = history.find((it) => it.status === "needs_review");
   const review = useMutation({
@@ -677,7 +684,7 @@ function Work({
                     <div className="rounded-lg bg-[var(--sunken)] p-3">
                       <div className={line}>
                         <b>{t`最近执行 · ${last.reply_message_id && last.status === "done"
-                            ? t`已回复`
+                            ? t`有结果`
                             : stateName(last.status)}`}
                         </b>
                         {last.thread_id && (
@@ -705,7 +712,7 @@ function Work({
                         <div
                           data-execution-result
                           className="mt-2 min-w-0 [overflow-wrap:anywhere]"
-                          style={{ maxHeight: full ? "none" : undefined }}
+                          style={{ maxHeight: full || !long ? "none" : "26rem" }}
                         >
                           <MarkdownMessage
                             evidence
@@ -732,8 +739,7 @@ function Work({
                       ) : busy ? (
                         <p>{t`等待执行结果，可进入对话查看进度和审批。`}</p>
                       ) : null}
-                      {data.latest_result &&
-                        data.latest_result.length > 200 && (
+                      {long && (
                           <button
                             className={action + " mt-2"}
                             onClick={() => setFull(!full)}
@@ -781,7 +787,7 @@ function Work({
                           value={folder}
                           onChange={(e) => setFolder(e.target.value)}
                         >
-                          <option value="">{t`自动选择设备 · 默认目录`}</option>
+                          <option value="">{t`自动选择设备 · 项目的目录`}</option>
                           {project.folders.map((f) => (
                             <option
                               key={JSON.stringify(f)}
@@ -930,7 +936,7 @@ function Work({
                       <div className={line}>
                         <small>
                           {it.reply_message_id && it.status === "done"
-                            ? t`已回复`
+                            ? t`有结果`
                             : stateName(it.status)}{" "}
                           · {new Date(it.enqueued_at).toLocaleString(locale)}
                         </small>
