@@ -20,7 +20,7 @@ import { TextArea } from "@/components/affect/text-area-clean";
 import { BypassRiskBanner, PermissionModePicker } from "@/components/chat/PermissionModePicker";
 import { ApprovalContent, ApprovalFlags, approvalDeadline } from "@/components/approvals/ApprovalContent";
 import { ChannelLogo, ExecutorLogo, HARNESS_DISPLAY } from "@/components/brand/ProductLogo";
-import { harnessDisplayName, healthBadgeMeta, healthNote } from "@/components/models/modelUtils";
+import { computeTierAvailability, harnessDisplayName, healthBadgeMeta, healthNote } from "@/components/models/modelUtils";
 import { BudgetNotice } from "@/components/BudgetNotice";
 import { RouteQuestions } from "@/components/RouteQuestions";
 import { routedBy } from "@/lib/routes";
@@ -68,7 +68,7 @@ export function OverviewPage() {
   const [autoRoute, setAutoRoute] = useState(true);
   const [selectedTierId, setSelectedTierId] = useState("");
   const [override, setOverride] = useState<ComposerOverride>(EMPTY_OVERRIDE);
-  const [permissionMode, setPermissionMode] = useState<PermissionMode>("default");
+  const [pickedPerm, setPickedPerm] = useState<PermissionMode | null>(null);
   const [bypassDismissed, setBypassDismissed] = useState(false);
   const [lastRoute, setLastRoute] = useState<SendChatResult | null>(null);
   const [sendErr, setSendErr] = useState<string | null>(null);
@@ -79,11 +79,6 @@ export function OverviewPage() {
   useLayoutEffect(() => {
     if (lastRoute?.status_text) replyRef.current?.scrollIntoView({ block: "nearest" });
   }, [lastRoute]);
-
-  const handlePermissionChange = (next: PermissionMode) => {
-    setPermissionMode(next);
-    setBypassDismissed(false);
-  };
 
   const statusQ = useQuery({ queryKey: ["status"], queryFn: api.status });
   const approvalsQ = useQuery({ queryKey: ["approvals", "pending"], queryFn: () => api.approvals("pending") });
@@ -127,7 +122,7 @@ export function OverviewPage() {
         harness: overridden && override.harness ? override.harness : undefined,
         model: overridden && override.model ? override.model : undefined,
         effort: overridden && override.effort ? override.effort : undefined,
-        permission_mode: permissionMode,
+        permission_mode: pickedPerm ?? undefined,
       };
       return sendDraft("home", [], (external_msg_id) => (autoRoute ? api.intakeSend : api.sendChat)({ ...payload, external_msg_id }));
     },
@@ -135,6 +130,7 @@ export function OverviewPage() {
       setPrompt((current) => (current === sent ? "" : current));
       setSendErr(null);
       setOverride(EMPTY_OVERRIDE);
+      setPickedPerm(null);
       setLastRoute(res.asking ? null : res);
       void qc.invalidateQueries({ queryKey: ["routeQuestions"] });
       void qc.invalidateQueries({ queryKey: ["threads"] });
@@ -151,6 +147,9 @@ export function OverviewPage() {
   const missions = (missionsQ.data ?? []).filter(m => !["completed", "archived"].includes(m.Status));
   const triggers = (triggersQ.data ?? []).filter(t => t.kind !== "condition");
   const st = statusQ.data;
+  const chosenPerm = st && (st.runtime_config?.default_permission ?? "auto");
+  const permissionMode = pickedPerm ?? chosenPerm;
+  const tier = tiers.find((t) => t.id === selectedTierId);
   const activeSlots = st?.slot_status.active ?? 0;
   const slotCap = st?.slot_status.slot_cap ?? 2;
   const nodesOnline = st?.nodes_online ?? 0;
@@ -510,9 +509,9 @@ export function OverviewPage() {
 
       <div className="shrink-0 border-t border-[var(--hairline)] bg-[var(--surface)] px-5 py-3 max-md:px-3 max-md:py-2">
         <div className="mx-auto flex max-w-[780px] flex-col gap-2">
-          {permissionMode === "bypass" && !bypassDismissed && (
+          {pickedPerm === "bypass" && !bypassDismissed && (
             <BypassRiskBanner
-              onReset={() => handlePermissionChange("default")}
+              onReset={() => setPickedPerm(null)}
               onDismiss={() => setBypassDismissed(true)}
             />
           )}
@@ -559,7 +558,12 @@ export function OverviewPage() {
               </button>
               <PermissionModePicker
                 value={permissionMode}
-                onChange={handlePermissionChange}
+                onChange={(next) => {
+                  setPickedPerm(next === chosenPerm ? null : next);
+                  setBypassDismissed(false);
+                }}
+                activeHarness={override.harness || (tier && computeTierAvailability(tier, nodes).activeCandidate?.harness)}
+                scope={t`只管接下来这一句派的事`}
                 disabled={noOnlineNodes}
                 popoverSide="top"
               />

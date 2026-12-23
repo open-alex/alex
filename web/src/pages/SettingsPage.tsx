@@ -4,6 +4,7 @@ import {
   Plug,
   Workflow,
   ScrollText,
+  Shield,
   ShieldCheck,
   Package,
   Pencil,
@@ -33,6 +34,7 @@ import {
   Languages,
 } from "lucide-react";
 import { LanguageCard } from "./LanguageCard";
+import { PermissionCard } from "./PermissionCard";
 import { SkillCard } from "./SkillCard";
 import { InstructionCard } from "./InstructionCard";
 import { useEffect, useState } from "react";
@@ -328,6 +330,7 @@ const sections = [
   ["profile", t`个人档案`, UserRound],
   ["scope", t`使用范围`, ShieldCheck],
   ["appearance", t`外观`, Type],
+  ["permission", t`权限`, Shield],
   ["instructions", t`全局指令`, ScrollText],
   ["skills", t`技能`, Blocks],
   ["mcp", t`MCP 服务`, Plug],
@@ -372,7 +375,7 @@ export function SettingsPage() {
             <span className="settings-caption">{t`个人`}</span>
             {sections.map(([id, title, Icon]) => (
               <div key={id}>
-                {id === "instructions" && (
+                {id === "permission" && (
                   <span className="settings-caption">{t`助理与能力`}</span>
                 )}
                 {id === "migration" && (
@@ -412,6 +415,7 @@ export function SettingsPage() {
                     scope={current === "scope"}
                   />
                 </div>
+                {current === "permission" && <PermissionCard />}
                 {current === "instructions" && <InstructionCard />}
                 {current === "skills" && <SkillCard />}
                 {current === "mcp" && <ConnectorCard />}

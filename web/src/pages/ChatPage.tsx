@@ -5,6 +5,7 @@ import {ThreadProgress} from "./ProgressPage";
 import { ThreadMission } from "@/components/MissionActions";
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  AlertTriangle,
   AlertCircle,
   ArrowDown,
   ArrowUp,
@@ -45,7 +46,6 @@ import { useLocation, useParams, useSearch } from "wouter";
 import { useHistoryState } from "wouter/use-browser-location";
 import {
   api,
-  normalizePermissionMode,
   type MessageInfo,
   type PermissionMode,
   type ToolRunSummary,
@@ -179,8 +179,7 @@ export function ChatPage() {
   const [cwd, setCwd] = useState("");
   const [cwdDirty, setCwdDirty] = useState(false);
   const [writeIntent, setWriteIntent] = useState(false);
-  const [permissionMode, setPermissionMode] = useState<PermissionMode>("default");
-  const [permDirty, setPermDirty] = useState(false);
+  const [pickedPerm, setPickedPerm] = useState<PermissionMode | null>(null);
   const [popoverOpenCount, setPopoverOpenCount] = useState(0);
   const [forceNewOnDetached, setForceNewOnDetached] = useState(false);
   const [errMsg, setErrMsg] = useState<string | null>(null);
@@ -203,12 +202,10 @@ export function ChatPage() {
   const nodesQ = useQuery({ queryKey: ["nodes"], queryFn: api.nodes });
   const statusQ = useQuery({ queryKey: ["status"], queryFn: api.status });
   const tiersQ = useQuery({ queryKey: ["tiers"], queryFn: api.tiers });
-  const capsQ = useQuery({ queryKey: ["capabilities"], queryFn: api.capabilities, staleTime: 60_000 });
 
   const threads = threadsQ.data ?? [];
   const nodes = nodesQ.data ?? [];
   const tiers = tiersQ.data?.tiers ?? [];
-  const capabilities = capsQ.data ?? [];
   const noOnlineNodes = !!statusQ.data && statusQ.data.nodes_online === 0;
 
   // True empty new-chat view when visiting /c without a threadId
@@ -264,7 +261,7 @@ export function ChatPage() {
     setTierDirty(false);
     setForceNewOnDetached(false);
     setCwdDirty(false);
-    setPermDirty(false);
+    setPickedPerm(null);
     setPaneConfirm(null);
     setPaneFilePath(undefined);
     setMainTab("chat");
@@ -276,25 +273,21 @@ export function ChatPage() {
     setErrMsg(null);
     setShowScrollDown(false);
     setWriteIntent(false);
-    if (!activeId) {
-      setCwd("");
-      setPermissionMode("default");
-    }
+    if (!activeId) setCwd("");
   }, [activeId]);
 
   useEffect(() => {
     if (!sess || !activeId) return;
     if (!cwdDirty) setCwd(sess.CWD || "");
-    if (!permDirty) setPermissionMode(normalizePermissionMode(sess.PermissionMode));
     if (sess.CWD) {
       setRecentDirs((prev) => (prev.includes(sess.CWD) ? prev : [sess.CWD, ...prev].slice(0, 8)));
     }
-  }, [sess, activeId, cwdDirty, permDirty]);
+  }, [sess, activeId, cwdDirty]);
 
-  // Reset dismissed state whenever leaving bypass mode
-  useEffect(() => {
-    if (permissionMode !== "bypass") setBypassDismissed(false);
-  }, [permissionMode]);
+  const chosenPerm = statusQ.data && (statusQ.data.runtime_config?.default_permission ?? "auto");
+  const currentPerm = activeId ? detailQ.data?.permission_mode : chosenPerm;
+  const permissionMode = pickedPerm ?? currentPerm;
+  const permissionActual = pickedPerm ? null : detailQ.data?.permission_actual;
 
   // Auto-surface on-demand diff tab when there is something to see (unless user closed it)
   useEffect(() => {
@@ -439,7 +432,7 @@ export function ChatPage() {
 
   const sendMut = useMutation({
     ...SENDING,
-    onMutate: () => ({ threadId, draft, pendingFiles, setDraft, setPendingFiles }),
+    onMutate: () => ({ threadId, draft, pendingFiles, pickedPerm, setDraft, setPendingFiles }),
     mutationFn: () => {
       const overridden = hasComposerOverride(override);
       const effectiveCwd = cwd.trim() || undefined;
@@ -457,7 +450,7 @@ export function ChatPage() {
           model: sess.Model || "default",
           effort: sess.Effort || "default",
           cwd: effectiveCwd,
-          permission_mode: permissionMode,
+          permission_mode: pickedPerm ?? undefined,
           write_intent: writeIntent || undefined,
         }));
       }
@@ -472,13 +465,13 @@ export function ChatPage() {
         model: overridden && override.model ? override.model : undefined,
         effort: overridden && override.effort ? override.effort : undefined,
         cwd: effectiveCwd,
-        permission_mode: permissionMode,
+        permission_mode: pickedPerm ?? undefined,
         write_intent: writeIntent || undefined,
         force_new_session: forceNewOnDetached || undefined,
       }));
     },
     onSuccess: (res, _, sent) => {
-      void qc.invalidateQueries({ queryKey: ["thread", res.thread_id] });
+      const reread = qc.invalidateQueries({ queryKey: ["thread", res.thread_id] });
       void qc.invalidateQueries({ queryKey: ["threads"] });
       void qc.invalidateQueries({ queryKey: ["status"] });
       if (!sent) return;
@@ -491,7 +484,8 @@ export function ChatPage() {
       setOverride(EMPTY_OVERRIDE);
       setTierDirty(false);
       setCwdDirty(false);
-      setPermDirty(false);
+      // Not before the conversation has it, or the old one would show for a moment.
+      void reread.then(() => setPickedPerm((now) => (now === sent.pickedPerm ? null : now)));
       if (cwd.trim()) {
         const saved = cwd.trim();
         setRecentDirs((prev) => (prev.includes(saved) ? prev : [saved, ...prev].slice(0, 8)));
@@ -1051,7 +1045,7 @@ export function ChatPage() {
               {!activeId ? (
                 <div className="flex flex-col items-center justify-center py-16 text-center">
                   <h2 className="m-0 text-[18px] font-semibold tracking-tight text-[var(--ink)]">{t`想推进什么任务？`}</h2>
-                  <p className="mt-2 max-w-[440px] text-[13px] leading-relaxed text-[var(--ink-2)]">{t`直接提问、粘贴截图或拖入文件即可开始；仅在需要改代码或运行命令时，按需在下方绑定目录或切换权限模式。`}</p>
+                  <p className="mt-2 max-w-[440px] text-[13px] leading-relaxed text-[var(--ink-2)]">{t`直接提问、粘贴截图或拖入文件即可开始；仅在需要改代码或运行命令时，按需在下方绑定目录或换一档权限。`}</p>
                 </div>
               ) : detailQ.isError && !detailQ.data ? (
                 <div role="alert" className="flex items-center gap-3 text-[13px] text-[var(--danger-fg)]">{t`对话加载失败，请检查链接或重试。`}<Button size="sm" variant="secondary" onClick={() => void detailQ.refetch()}>{t`重试`}</Button>
@@ -1210,15 +1204,18 @@ export function ChatPage() {
         {/* Codex Floating Composer Dock (INNER controls + OUTER 11px quiet status bar) */}
         <div className="shrink-0 bg-[var(--surface)] px-5 pb-3 pt-1.5 max-md:border-t max-md:border-[var(--hairline)] max-md:px-3 max-md:pb-2.5">
           <div className="mx-auto flex max-w-[740px] flex-col gap-1.5">
-            {permissionMode === "bypass" && !bypassDismissed && popoverOpenCount === 0 && (
+            {/* Where it is the tier from before, it has been said when that was chosen. */}
+            {pickedPerm === "bypass" && !bypassDismissed && popoverOpenCount === 0 && (
               <BypassRiskBanner
-                onReset={() => {
-                  setPermissionMode("default");
-                  setPermDirty(true);
-                  setBypassDismissed(false);
-                }}
+                onReset={() => setPickedPerm(null)}
                 onDismiss={() => setBypassDismissed(true)}
               />
+            )}
+            {permissionActual && (
+              <div role="status" data-perm-note className="flex items-start gap-1.5 px-1 text-[12px] leading-snug text-[var(--attention-fg)]">
+                <AlertTriangle className="mt-[2px] size-3.5 shrink-0" strokeWidth={1.75} />
+                <span className="min-w-0">{permissionActual.note}</span>
+              </div>
             )}
 
             <div
@@ -1321,17 +1318,13 @@ export function ChatPage() {
 
                   <PermissionModePicker
                     value={permissionMode}
+                    actual={permissionActual}
                     onChange={(next) => {
-                      if (next === "bypass" && permissionMode !== "bypass") {
-                        setBypassDismissed(false);
-                      } else if (next !== "bypass") {
-                        setBypassDismissed(false);
-                      }
-                      setPermissionMode(next);
-                      setPermDirty(true);
+                      setPickedPerm(next === currentPerm ? null : next);
+                      setBypassDismissed(false);
                     }}
-                    capabilities={capabilities}
                     activeHarness={activeHarness}
+                    scope={t`只改这条对话，发出下一句时生效`}
                     disabled={noOnlineNodes}
                     popoverSide="top"
                     onOpenChange={trackPopOpen}
@@ -1458,6 +1451,7 @@ export function ChatPage() {
           setPaneFilePath(undefined);
         }}
         session={sess}
+        permissionActual={detailQ.data?.permission_actual}
         nodeName={sessNodeName}
         threadId={activeId}
         worktree={worktree}

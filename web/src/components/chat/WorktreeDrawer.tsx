@@ -5,9 +5,9 @@ import { ChevronDown, GitBranch, Trash2, Undo2, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import {
   api,
-  normalizePermissionMode,
   type MessageInfo,
   type SessionInfo,
+  type TierInEffect,
   type ToolRunSummary,
   type WorktreeStatus,
 } from "@/api/client";
@@ -22,6 +22,7 @@ import { FileTypeIcon } from "./FileTypeIcon";
 import { StepTimelineList } from "./LiveExecutionTimeline";
 import { WrappableCodeBlock } from "./MarkdownMessage";
 import { MessageAttachments } from "./MediaAttachments";
+import { nameInEffect } from "@/lib/permission";
 
 interface DiffLine {
   kind: "hunk" | "add" | "del" | "ctx";
@@ -115,6 +116,7 @@ interface Props {
   open: boolean;
   onClose: () => void;
   session: SessionInfo | null;
+  permissionActual?: TierInEffect | null;
   nodeName?: string;
   threadId?: string;
   worktree?: WorktreeStatus | null;
@@ -127,17 +129,11 @@ interface Props {
   mode?: "drawer" | "tab";
 }
 
-const PERM_LABEL_ZH: Record<string, string> = {
-  default: t`默认询问`,
-  accept_edits: t`自动编辑`,
-  plan: t`只读规划`,
-  bypass: t`完全放行`,
-};
-
 export function WorktreeDrawer({
   open,
   onClose,
   session,
+  permissionActual,
   nodeName,
   threadId,
   worktree,
@@ -278,7 +274,6 @@ export function WorktreeDrawer({
   const pathSubtitle = diff?.worktree_path || worktree?.worktree_path || session?.CWD || t`未绑定目录`;
   const hasWorktree = Boolean(worktree && !diffQ.isError);
   const against = hasWorktree || diff?.isolated ? `→ ${diff?.base_ref || t`目标仓库`}` : diff ? t`和这次动手之前比` : "";
-  const canonicalPerm = normalizePermissionMode(session?.PermissionMode);
   const totalAdded = files.reduce((s, f) => s + f.added, 0);
   const totalRemoved = files.reduce((s, f) => s + f.removed, 0);
 
@@ -643,7 +638,7 @@ export function WorktreeDrawer({
                 <KvRow label={t`设备`} value={nodeName || session.NodeID || "—"} />
                 <KvRow label={t`模型`} value={session.Model || t`默认模型`} />
                 <KvRow label={t`推理强度`} value={session.Effort || t`默认`} />
-                <KvRow label={t`权限模式`} value={PERM_LABEL_ZH[canonicalPerm] || canonicalPerm} />
+                <KvRow label={t`权限`} value={nameInEffect(session.PermissionMode, permissionActual)} />
                 <KvRow label={t`状态`} value={statusLabelZh(session.Status)} />
                 <KvRow label={t`目录`} value={session.CWD === "." ? t`默认目录` : session.CWD || t`未绑定`} />
                 {worktree?.worktree_path && <KvRow label={t`工作树`} value={worktree.worktree_path} />}
