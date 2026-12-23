@@ -6,7 +6,7 @@ import { hostname, tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { chat, home, outcome, pass, running, send, settled, short, thread } from "./cases.mjs";
-import { open, sleep, until, wrapper } from "./instance.mjs";
+import { open, sleep, UNHEARD, until, wrapper } from "./instance.mjs";
 
 const here = import.meta.dirname, root = resolve(here, "../..");
 const store = resolve(process.env.UX_RESULTS || join(root, ".alex-test/devices"));
@@ -35,8 +35,11 @@ async function crowd(t, id) {
 async function spread(t) {
   const out = await crowd(t, "spread");
   let from = Date.now();
-  const now = await home(t, "现在在做什么"), took = Date.now() - from;
-  out.now = judge([[took < 3000, `${took} 毫秒答完`], [/迁移旧仓库历史/.test(now.status_text), short(now.status_text)]]);
+  if (!t.decides) out.now = UNHEARD;
+  else {
+    const now = await home(t, "现在在做什么"), took = Date.now() - from;
+    out.now = judge([[took < 3000, `${took} 毫秒答完`], [/迁移旧仓库历史/.test(now.status_text), short(now.status_text)]]);
+  }
   from = Date.now();
   const { thread_id } = await home(t, "今天周几");
   const answer = await wait(20, async () => outcome(await thread(t, thread_id)).answer);
@@ -116,8 +119,9 @@ async function stop(t) {
   await say(t, { prompt: "生成压测报表：在前台运行 sh long-1.sh", node: "local" });
   for (const [id, job, act] of [
     ["button", "long-2", d => t.api(`threads/${d.thread.ID}/interrupt`, { session_id: d.session.ID, reason: "web" })],
-    ["words", "long-3", d => chat(t, "停一下", d.thread.ID)],
+    ["words", "long-3", () => home(t, "停一下迁移旧仓库历史那件")],
   ]) {
+    if (id === "words" && !t.decides) { out[id] = UNHEARD; continue; }
     const { thread_id } = await say(t, { prompt: `迁移旧仓库历史：在前台运行 sh ${job}.sh`, node: FAR });
     if ((await t.ran(job, 20))?.device !== "far") throw Error("长活没有在第二台跑起来");
     const from = Date.now();

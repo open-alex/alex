@@ -6,6 +6,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { decider } from "../ux/decider.js";
 
 const here = import.meta.dirname;
 export const sleep = ms => new Promise(done => setTimeout(done, ms));
@@ -16,6 +17,15 @@ export async function until(what, seconds, check) {
   }
   throw Error(`${seconds} 秒没等到：${what}`);
 }
+
+// 首页说的话由分类器听。替身阶段用假的判断服务，按下面这张表答；跑真的要用 LIVE_CLASSIFIER 写明地址和模型。
+const heard = {
+  "现在在做什么": ["overall"],
+  "停一下": ["stop", "先定下端口"],
+  "停一下迁移旧仓库历史那件": ["stop", "迁移旧仓库历史"],
+  "端口定为 47312 接着做，运行 sh try-2.sh": ["say", "端口定为 47312"],
+};
+export const UNHEARD = { state: "没跑", detail: "没有能用的分类器，这句话没人听得懂。用 LIVE_CLASSIFIER 写明地址和模型，见 README" };
 
 const processes = () => execFileSync("ps", ["-axo", "pid=,ppid=,command="], { encoding: "utf8", maxBuffer: 1 << 26 })
   .trim().split("\n").map(row => row.trim().match(/^(\d+)\s+(\d+)\s+(.*)$/)).filter(Boolean)
@@ -60,7 +70,7 @@ export async function open({ binary, cli, target, login, cap, ledger, records })
     res.setHeader("Content-Type", "application/json");
     res.end('{"messages":[]}');
   });
-  let hub, url, down, log = "";
+  let hub, url, down, service, log = "";
   const used = () => readdirSync(ledger).filter(name => name !== "over").length;
   const api = async (path, body, method = "POST") => {
     const res = await fetch(url + "/api/v1/" + path, body ? { method, headers: { "Content-Type": "application/json", "X-Alex-Web": "1", Origin: url }, body: JSON.stringify(body) } : {});
@@ -74,7 +84,7 @@ export async function open({ binary, cli, target, login, cap, ledger, records })
   };
 
   const self = {
-    cli, env, home, work, slow, replies, api, used, records,
+    cli, env, home, work, slow, replies, api, used, records, decides: false,
     over: () => existsSync(ledger + "/over"),
     // 崩溃时原因写在头几行，后面都是调用栈。
     tail() {
@@ -103,11 +113,19 @@ export async function open({ binary, cli, target, login, cap, ledger, records })
       await api("tiers/workhorse", { candidates: [{ harness, effort: "low" }], is_default: true }, "PUT");
       // Claude 的默认档不能运行命令，长任务要用完全放行；工作目录是空的临时目录。
       if (cli === "claude") await api("config", { default_permission: "bypass" }, "PATCH");
+      if (!login) service = await decider(heard);
+      const [endpoint, model] = service ? [service.url, "stand-in"] : (process.env.LIVE_CLASSIFIER ?? "").split(" ");
+      if (endpoint) {
+        const { candidates: [{ id }] } = await api("classifier", { on: true, candidates: [{ endpoint, model }] }, "PUT");
+        const { candidates: [{ trial }] } = await api(`classifier/${id}/try`, {});
+        self.decides = !trial.problem && !trial.wrong_stops;
+      }
       await api("channels/feishu/config", { mode: "http", base_url: "http://127.0.0.1:" + lark.address().port, default_tier: "workhorse" }, "PUT");
       await api("channels/feishu/start", {}); // 不连上就只收不回
     },
     async stop() {
       lark.close();
+      service?.close();
       if (!hub) return;
       const tree = children(hub.pid);
       if (hub.exitCode === null && hub.signalCode === null) {

@@ -1,5 +1,5 @@
 // 六句本人原话。动作和网页、飞书里做的一样，结果看执行器真的做了什么，不看界面怎么写。
-import { sleep, until } from "./instance.mjs";
+import { sleep, UNHEARD, until } from "./instance.mjs";
 
 const TURN = 300; // 真实的一轮最多等 5 分钟
 const STOP = 15; // 说停之后，文件最多再写 15 秒
@@ -58,16 +58,20 @@ export async function stop(t, seen, out) {
   await busy(t, id);
   seen.stopped = (await thread(t, id)).session.CLISessionRef;
 
-  let before = t.used();
-  const asked = await home(t, "现在在做什么");
-  const status = asked.status_text || (asked.thread_id ? outcome(await settled(t, asked.thread_id)).answer : "");
-  out.now = pass(t.used() === before && status.includes(PORT) && !!t.leftovers().length, t.used() > before ? "又花了一轮去问执行器" : short(status));
+  let told = {}, stopped = false;
+  if (!t.decides) out.now = out.stop = UNHEARD;
+  else {
+    let before = t.used();
+    const asked = await home(t, "现在在做什么");
+    const status = asked.status_text || (asked.thread_id ? outcome(await settled(t, asked.thread_id)).answer : "");
+    out.now = pass(t.used() === before && status.includes(PORT) && !!t.leftovers().length, t.used() > before ? "又花了一轮去问执行器" : short(status));
 
-  before = t.used();
-  const from = Date.now();
-  const told = await home(t, "停一下");
-  const stopped = await until("停下", STOP, async () => !running(await thread(t, id))).catch(() => false);
-  out.stop = pass(stopped && t.used() === before, stopped ? `${Math.round((Date.now() - from) / 1000)} 秒内停下` : told.thread_id !== id ? "当成了一件新事，原来那件还在跑" : "说了停，还在跑");
+    before = t.used();
+    const from = Date.now();
+    told = await home(t, "停一下");
+    stopped = await until("停下", STOP, async () => !running(await thread(t, id))).catch(() => false);
+    out.stop = pass(stopped && t.used() === before, stopped ? `${Math.round((Date.now() - from) / 1000)} 秒内停下` : told.thread_id !== id ? "当成了一件新事，原来那件还在跑" : "说了停，还在跑");
+  }
   if (!stopped) {
     // 这句没停下来，改用对话页的停止按钮，后面几项才有得看。
     for (const each of new Set([told.thread_id, id].filter(Boolean))) {

@@ -20,6 +20,7 @@ ALEX_LIVE_CLI=1 LIVE_TURNS=26 node tests/live/run.mjs
 
 - 只跑一家：末尾加 `codex` 或 `claude`，上限写 13。
 - 只看成绩：`node tests/live/run.mjs last`。
+- 「现在在做什么」「停一下」要靠分类器听懂。写明地址和模型才考，没写就记没跑：`LIVE_CLASSIFIER="http://127.0.0.1:9746/v1/systemone nemotron-decision-8b"`。替身那一遍用假的判断服务。
 - 默认从当前提交现编一份。要考已有的程序，加 `UX_BIN=<alex 程序>`。
 - 权限询问默认挂 120 秒再同意，用 `LIVE_HOLD=<秒>` 改，只写数字。
 - 中途按 Ctrl+C 会收掉实例和命令行，已有的成绩照样保存。
