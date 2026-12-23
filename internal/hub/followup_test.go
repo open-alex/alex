@@ -289,7 +289,7 @@ func TestWordsTheDeviceRefusesAreDoneNext(t *testing.T) {
 func TestWaitingWordsFollowWhoeverTookOver(t *testing.T) {
 	h := newTestHub(t)
 	mac := newStopDevice(t, h, "mac")
-	if w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]string{{"harness": "cc"}, {"harness": "agy"}}, "is_default": true}, nil); w.Code != 200 {
+	if w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]string{{"harness": "cc"}, {"harness": "fake"}}, "is_default": true}, nil); w.Code != 200 {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 	res := chat(t, h, "整理值班手册", map[string]string{"harness": "", "tier": "workhorse"})
@@ -302,13 +302,13 @@ func TestWaitingWordsFollowWhoeverTookOver(t *testing.T) {
 	tell(t, h, res.ThreadID, "再补一段说明", map[string]any{"harness": "cc", "effort": "high"})
 	mac.event(first.SessionID, protocol.EventSessionError, ending(first, map[string]any{"error_class": domain.ErrRateLimit, "message": "429"}))
 	took := mac.dispatched(2)
-	if took.Harness != domain.HarnessAgy || took.UserPrompt != "整理值班手册" {
+	if took.Harness != domain.HarnessFake || took.UserPrompt != "整理值班手册" {
 		t.Fatalf("%s: %q", took.Harness, took.UserPrompt)
 	}
 	wantWaiting(t, h, res.ThreadID, "held", "", "顺便把标题改短", "再补一段说明")
 	mac.done(took)
 	next := mac.dispatched(3)
-	if next.Harness != domain.HarnessAgy || next.UserPrompt != "顺便把标题改短" {
+	if next.Harness != domain.HarnessFake || next.UserPrompt != "顺便把标题改短" {
 		t.Fatalf("%s: %q", next.Harness, next.UserPrompt)
 	}
 	mac.done(next)

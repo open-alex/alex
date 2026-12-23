@@ -756,6 +756,11 @@ func (m *feishuLiveManager) OnSessionTerminal(ctx context.Context, _ domain.Thre
 		t.finalText = words
 	case words != "":
 		t.snap.ErrorMessage = words
+		for i := range t.snap.Tools {
+			if t.snap.Tools[i].Status == "running" {
+				t.snap.Tools[i].Status = unclear
+			}
+		}
 	}
 	t.finished = true
 	t.mu.Unlock()

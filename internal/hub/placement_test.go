@@ -247,12 +247,12 @@ func TestLimitDoesNotLeadAwayFromTheDirectory(t *testing.T) {
 		t.Run(dir, func(t *testing.T) {
 			h, mac, far := twoDevices(t)
 			w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]any{
-				{"harness": "cc", "allowed_node_ids": []string{"mac"}}, {"harness": "agy", "allowed_node_ids": []string{"macbook-pro"}}, {"harness": "pi", "allowed_node_ids": []string{"mac"}},
+				{"harness": "cc", "allowed_node_ids": []string{"mac"}}, {"harness": "agy", "allowed_node_ids": []string{"macbook-pro"}}, {"harness": "fake", "allowed_node_ids": []string{"mac"}},
 			}, "is_default": true}, nil)
 			if w.Code != 200 {
 				t.Fatal(w.Body)
 			}
-			chat(t, h, "跑测试", map[string]string{"tier": "workhorse", "harness": "", "cwd": dir, "node": "mac"})
+			chat(t, h, "跑测试", map[string]string{"tier": "workhorse", "harness": "", "cwd": dir, "node": "mac", "permission_mode": "bypass"})
 			cmd := mac.dispatched(1)
 			mac.event(cmd.SessionID, protocol.EventSessionError, ending(cmd, map[string]any{"error_class": domain.ErrRateLimit, "message": "limit"}))
 			next := map[string]*stopDevice{"nod_mac": mac, "nod_macbook-pro": far}[at]

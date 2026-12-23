@@ -34,7 +34,7 @@ func newTalk(t *testing.T) *talk {
 	if err != nil {
 		t.Fatal(err)
 	}
-	node.Harnesses = append(node.Harnesses, domain.NodeHarness{Harness: domain.HarnessCC, Status: "ready"})
+	node.Harnesses = append(node.Harnesses, domain.NodeHarness{Harness: domain.HarnessCC, Status: "ready", Capabilities: map[string]any{"asks": true}})
 	if err = h.store.UpsertNode(t.Context(), node); err != nil {
 		t.Fatal(err)
 	}
@@ -574,7 +574,10 @@ func TestSwitchAtALimitHandsOverTheWork(t *testing.T) {
 	}
 	k.wantOut(page.String(), "ses_", "nod_", "Ledger")
 
-	// The sentence it repeated for the other executor was said once.
+	// The sentence goes on under its own name and is nowhere said twice.
+	if said := slices.DeleteFunc(k.page(), func(m domain.Message) bool { return m.SenderType != "user" }); len(said) != 2 || said[1].Content != "开始改配置" {
+		t.Fatalf("the owner's sentences are %+v", said)
+	}
 	k.answers(moved, "配置改好了")
 	later := k.send("接着说", map[string]any{"harness": "cc", "permission_mode": "plan"}, nil).LedgerBlock
 	if strings.Count(later, "开始改配置") != 1 || !strings.Contains(later, "配置改好了") {

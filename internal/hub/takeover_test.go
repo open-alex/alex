@@ -1,0 +1,382 @@
+package hub
+
+import (
+	"cmp"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
+)
+
+// relay is a conversation that begins on Codex and may move on to others.
+type relay struct {
+	*testing.T
+	h   *Hub
+	mac *stopDevice
+	res SendResult
+	cmd protocol.DispatchCommandParams
+}
+
+func newRelay(t *testing.T, then ...map[string]any) *relay {
+	t.Helper()
+	h := newTestHub(t)
+	h.assets = NewAssetStore(h.store, t.TempDir(), 0)
+	r := &relay{T: t, h: h}
+	r.mac = newStopDevice(t, h, "mac", runs(domain.HarnessCodex, domain.HarnessCC, domain.HarnessAgy, domain.HarnessPi))
+	r.tier(then...)
+	return r
+}
+
+func runs(list ...domain.HarnessKind) func(*stopDevice, *domain.Node) {
+	return func(d *stopDevice, _ *domain.Node) { d.runs = list }
+}
+
+func (r *relay) tier(then ...map[string]any) {
+	r.Helper()
+	list := append([]map[string]any{{"harness": "codex", "allowed_node_ids": []string{"nod_mac"}}}, then...)
+	if w := webCall(r.T, r.h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": list, "is_default": true}, nil); w.Code != 200 {
+		r.Fatalf("set the tier: %d %s", w.Code, w.Body)
+	}
+}
+
+func (r *relay) begin(more map[string]any) {
+	r.Helper()
+	body := map[string]any{"prompt": "整理值班手册", "tier": "workhorse"}
+	for k, v := range more {
+		body[k] = v
+	}
+	r.res = mustSend(r.T, r.h, body)
+	r.cmd = r.mac.dispatched(1)
+	if r.cmd.Harness != domain.HarnessCodex {
+		r.Fatalf("began on %s", r.cmd.Harness)
+	}
+	r.mac.event(r.cmd.SessionID, protocol.EventSessionStarted, map[string]any{"command_id": r.cmd.CommandID, "cli_session_ref": "cli-1"})
+}
+
+func (r *relay) step(id, kind, tool, target, status string) {
+	r.Helper()
+	what := protocol.EventToolCompleted
+	if status == "running" {
+		what = protocol.EventToolStarted
+	}
+	r.mac.event(r.cmd.SessionID, what, map[string]any{"command_id": r.cmd.CommandID, "id": id, "kind": kind, "tool": tool, "target": target, "status": status})
+}
+
+func (r *relay) limit() {
+	r.Helper()
+	r.mac.event(r.cmd.SessionID, protocol.EventSessionError, ending(r.cmd, map[string]any{"error_class": domain.ErrQuotaExhaust, "message": "You've hit your usage limit.", "resets_at": time.Now().Add(2 * time.Hour).Unix()}))
+}
+
+// stays checks that nobody else got the work, and why the owner is told.
+func (r *relay) stays(why string) {
+	r.Helper()
+	waitForCondition(r.T, 3*time.Second, func() bool { return r.h.AtRest(r.Context(), r.res.ThreadID) }, "the turn to end")
+	r.mac.noMore(1)
+	v := openThread(r.T, r.h, r.res.ThreadID)
+	if v.Thread.Status != "paused_quota" || v.Session.ID != r.cmd.SessionID {
+		r.Fatalf("the conversation is %s in %s", v.Thread.Status, v.Session.ID)
+	}
+	if said := v.said(); why != "" && !strings.Contains(said, why) || why == "" && strings.Contains(said, "自动") {
+		r.Fatalf("it does not say %q\n%s", why, said)
+	}
+}
+
+// The second Codex shares the used up quota of the first, on whatever device.
+func TestLimitSkipsTheSameExecutorOnOtherDevices(t *testing.T) {
+	r := newRelay(t, map[string]any{"harness": "codex"}, map[string]any{"harness": "cc"})
+	laptop := newStopDevice(t, r.h, "laptop", runs(domain.HarnessCodex, domain.HarnessCC))
+	r.begin(nil)
+	r.limit()
+	waitForCondition(t, 3*time.Second, func() bool {
+		return r.mac.count(protocol.MethodDispatchCommand)+laptop.count(protocol.MethodDispatchCommand) == 2
+	}, "somebody to go on")
+	next := r.mac
+	n := 2
+	if laptop.count(protocol.MethodDispatchCommand) > 0 {
+		next, n = laptop, 1
+	}
+	if took := next.dispatched(n); took.Harness != domain.HarnessCC || took.UserPrompt != "整理值班手册" {
+		t.Fatalf("%s got %q", took.Harness, took.UserPrompt)
+	}
+}
+
+// What the owner said stands there once, with its picture, and that is what the
+// second executor gets. It also learns every step that was taken for it.
+func TestTheSentenceGoesOnWithItsPictureAndSteps(t *testing.T) {
+	r := newRelay(t, map[string]any{"harness": "cc"})
+	asset, err := r.h.store.CreateAsset(t.Context(), domain.Asset{ID: "ast_1", Name: "标题.png", ContentType: "image/png", SizeBytes: 3, SHA256: "x", StoragePath: "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.begin(map[string]any{"asset_ids": []string{asset.ID}})
+	for i := range 14 {
+		r.step(fmt.Sprintf("trn_%d", i), "command", "shell", fmt.Sprintf("make part-%d", i), "ok")
+	}
+	r.step("trn_mail", "mcp", "send_mail", "ops@example.com", "ok")
+	r.step("trn_read", "file", "Read", "/work/readme.md", "ok")
+	r.limit()
+	took := r.mac.dispatched(2)
+	if took.Harness != domain.HarnessCC || took.UserPrompt != "整理值班手册" || len(took.Attachments) != 1 || took.Attachments[0].ID != asset.ID {
+		t.Fatalf("%s got %q with %+v", took.Harness, took.UserPrompt, took.Attachments)
+	}
+	for _, want := range []string{"make part-0", "make part-13", "ops@example.com", "已经由 Codex 做了一部分"} {
+		if !strings.Contains(took.LedgerBlock, want) {
+			t.Errorf("the note lacks %q\n%s", want, took.LedgerBlock)
+		}
+	}
+	if strings.Contains(took.LedgerBlock, "readme.md") {
+		t.Errorf("what was only read is no step\n%s", took.LedgerBlock)
+	}
+	msgs := openThread(t, r.h, r.res.ThreadID).Messages
+	said := slices.DeleteFunc(slices.Clone(msgs), func(m domain.Message) bool { return m.SenderType != "user" })
+	if len(said) != 1 || said[0].ID != msgs[0].ID || len(said[0].Attachments) != 1 {
+		t.Fatalf("the owner's sentence stands there %d times, first is %+v", len(said), msgs[0])
+	}
+	// The limit is told with when it ends, and no advice, since the work goes on.
+	stop := explainStops(msgs, false)[msgs[1].ID]
+	if at := time.Now().Add(2 * time.Hour).Local().Format("15:"); !strings.Contains(stop.Why, "额度用完了，约") || !strings.Contains(stop.Why, at) || stop.Next != "" || stop.Detail != "You've hit your usage limit." {
+		t.Errorf("%+v", stop)
+	}
+	r.mac.done(took)
+	if v := openThread(t, r.h, r.res.ThreadID); v.Thread.Status != "completed" || strings.Count(v.said(), "整理值班手册") != 2 { // asked once, answered once
+		t.Fatalf("%s\n%s", v.Thread.Status, v.said())
+	}
+}
+
+// Nobody knows how far the deployment got, so nobody starts it again.
+func TestNobodyTakesOverHalfAStep(t *testing.T) {
+	r := newRelay(t, map[string]any{"harness": "cc"})
+	r.begin(nil)
+	r.step("trn_1", "command", "shell", "make deploy", "running")
+	r.limit()
+	r.stays("没有自动换执行器：停下的时候「make deploy」还没有结果")
+}
+
+// What was pushed, what may have been pushed and what was not pushed are three
+// things to whoever goes on, here because the owner says so.
+func TestTheNoteTellsDoneFromMaybeDone(t *testing.T) {
+	for status, reads := range map[string]string{"ok": "成功", "running": "不知道做没做成，先核对", "error": "失败"} {
+		t.Run(status, func(t *testing.T) {
+			r := newRelay(t)
+			r.begin(nil)
+			r.step("trn_1", "command", "shell", "git push origin main", "running")
+			if status != "running" {
+				r.step("trn_1", "command", "shell", "git push origin main", status)
+			}
+			r.limit()
+			waitForCondition(t, 3*time.Second, func() bool { return r.h.AtRest(t.Context(), r.res.ThreadID) }, "the turn to end")
+			runs, err := r.h.store.ListToolRunsByThread(t.Context(), r.res.ThreadID, 10)
+			if want := map[string]string{"running": "outcome_unknown"}; err != nil || len(runs) != 1 || runs[0].Status != cmp.Or(want[status], status) {
+				t.Fatalf("%+v %v", runs, err)
+			}
+			mustSend(t, r.h, map[string]any{"prompt": "继续", "thread_id": r.res.ThreadID, "node": "mac", "harness": "cc"})
+			note := r.mac.dispatched(2).LedgerBlock
+			if want := `{"操作":"git push origin main","结果":"` + reads + `"}`; !strings.Contains(note, want) {
+				t.Errorf("the note lacks %s\n%s", want, note)
+			}
+		})
+	}
+}
+
+// The card in Feishu says the same as the page, in words and without codes.
+func TestFeishuSaysWhichStepIsUnclear(t *testing.T) {
+	h, mac, mock := feishuDesk(t)
+	tellFeishu(t, h, "om_push", "把改动推上去")
+	cmd := mac.dispatched(1)
+	mac.event(cmd.SessionID, protocol.EventToolStarted, ending(cmd, map[string]any{"id": "trn_1", "kind": "command", "tool": "Bash", "target": "git push origin main"}))
+	mac.event(cmd.SessionID, protocol.EventSessionError, ending(cmd, map[string]any{"error_class": domain.ErrQuotaExhaust, "message": "limit hit, code 7", "resets_at": time.Now().Add(-time.Minute).Unix()}))
+	waitForCondition(t, 5*time.Second, func() bool { return strings.Contains(mock.under("om_push"), "没做完") }, "the end to reach Feishu")
+	card := mock.under("om_push")
+	for _, want := range []string{"额度用完了，现在应该已经恢复", "还没有结果，不知道做没做成", "结果不明"} {
+		if !strings.Contains(card, want) {
+			t.Errorf("the card lacks %q\n%s", want, card)
+		}
+	}
+	if strings.Contains(card, "code 7") || strings.Contains(card, "quota_exhausted") {
+		t.Errorf("the card shows codes\n%s", card)
+	}
+}
+
+// Someone else in a group is no reason to spend another of the owner's quotas,
+// or to give his words to one more program.
+func TestOnlyTheOwnersConversationMovesOn(t *testing.T) {
+	for _, who := range []string{"ou_colleague", "ou_owner"} {
+		t.Run(who, func(t *testing.T) {
+			h, mac, _ := feishuDesk(t)
+			if w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]string{{"harness": "cc"}, {"harness": "fake"}}, "is_default": true}, nil); w.Code != 200 {
+				t.Fatalf("%d %s", w.Code, w.Body)
+			}
+			openFeishuGroup(t, h, "oc_team")
+			res, err := h.HandleFeishuInbound(t.Context(), FeishuInboundEvent{MessageID: "om_1", ChatID: "oc_team", ChatType: "group", SenderID: who, MsgType: "text", Text: "看看值班表", IsMention: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			cmd := mac.dispatched(1)
+			mac.event(cmd.SessionID, protocol.EventSessionError, ending(cmd, map[string]any{"error_class": domain.ErrRateLimit, "message": "429"}))
+			waitForCondition(t, 3*time.Second, func() bool { return h.AtRest(t.Context(), res.ThreadID) }, "the turn to end")
+			mac.noMore(1)
+			if v := openThread(t, h, res.ThreadID); v.Thread.Status != "paused_quota" || !strings.Contains(v.said(), "没有自动换执行器：这段对话不是你本人发起的") {
+				t.Fatalf("%s\n%s", v.Thread.Status, v.said())
+			}
+		})
+	}
+}
+
+// A schedule has no owner at the keyboard. What was said before in its
+// conversation cannot be passed on, so it moves only if nothing was.
+func TestWhatCannotBePassedOnIsNotLeftBehind(t *testing.T) {
+	r := newRelay(t, map[string]any{"harness": "cc"})
+	send := func(tid domain.ThreadID) SendResult {
+		res, err := r.h.Send(t.Context(), SendRequest{Channel: "cli", ThreadID: tid, Prompt: "整理值班手册", Tier: "workhorse", NodeName: "mac"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	r.res = send("")
+	r.cmd = r.mac.dispatched(1)
+	r.step("trn_1", "command", "shell", "make part-1", "ok")
+	r.limit()
+	took := r.mac.dispatched(2)
+	if took.Harness != domain.HarnessCC || !strings.Contains(took.LedgerBlock, "make part-1") {
+		t.Fatalf("%s got %s", took.Harness, took.LedgerBlock)
+	}
+	r.mac.done(took)
+	r.h.circuit.RecordSuccess("nod_mac", domain.HarnessCodex)
+	send(r.res.ThreadID)
+	again := r.mac.dispatched(3)
+	r.mac.event(again.SessionID, protocol.EventSessionError, ending(again, map[string]any{"error_class": domain.ErrRateLimit, "message": "429"}))
+	waitForCondition(t, 3*time.Second, func() bool { return r.h.AtRest(t.Context(), r.res.ThreadID) }, "the turn to end")
+	r.mac.noMore(3)
+	if said := openThread(t, r.h, r.res.ThreadID).said(); !strings.Contains(said, "没有自动换执行器：这段对话之前的内容不能交给另一个执行器") {
+		t.Fatal(said)
+	}
+}
+
+// What was done lies on the first device.
+func TestNobodyTakesOverFromAnotherDevice(t *testing.T) {
+	r := newRelay(t, map[string]any{"harness": "cc", "allowed_node_ids": []string{"laptop"}})
+	newStopDevice(t, r.h, "laptop")
+	r.begin(nil)
+	r.step("trn_1", "file", "file_change", "/work/site/index.html", "ok")
+	r.limit()
+	r.stays("没有自动换执行器：这一轮已经在mac上动过手，能接手的 Claude Code 不在这台设备上")
+}
+
+// Codex says that it gave work to a helper, not what the helper did.
+func TestNobodyTakesOverFromHelpers(t *testing.T) {
+	r := newRelay(t, map[string]any{"harness": "cc"})
+	r.begin(nil)
+	r.step("trn_1", "agent", "helper_agent", "把改动推上去", "ok")
+	r.limit()
+	r.stays("没有自动换执行器：这一轮还派了别的助手去做")
+}
+
+// Reading twice does no harm.
+func TestAHalfReadFileHoldsNothingUp(t *testing.T) {
+	r := newRelay(t, map[string]any{"harness": "cc"})
+	r.begin(nil)
+	r.step("trn_1", "file", "Read", "/work/readme.md", "running")
+	r.limit()
+	if took := r.mac.dispatched(2); took.Harness != domain.HarnessCC {
+		t.Fatalf("%s took over", took.Harness)
+	}
+}
+
+// More steps than the note can hold would leave the next one to do some again.
+func TestNobodyTakesOverMoreThanTheNoteHolds(t *testing.T) {
+	r := newRelay(t, map[string]any{"harness": "cc"})
+	r.begin(nil)
+	for i := range noteSteps + 1 {
+		r.step(fmt.Sprintf("trn_%d", i), "command", "shell", fmt.Sprintf("make part-%d", i), "ok")
+	}
+	r.limit()
+	r.stays("没有自动换执行器：这一轮已经做了 41 步")
+}
+
+// Codex stops to ask before it does something that needs a yes. Antigravity
+// decides by itself, so it only takes over what needs no asking.
+func TestNobodyWhoCannotAskTakesOver(t *testing.T) {
+	for mode, takes := range map[string]bool{"default": false, "accept_edits": false, "plan": true, "bypass": true} {
+		t.Run(mode, func(t *testing.T) {
+			r := newRelay(t, map[string]any{"harness": "agy"})
+			r.begin(map[string]any{"permission_mode": mode})
+			r.limit()
+			if !takes {
+				r.stays("没有自动换执行器：能接手的只有 Antigravity，它碰到要你批准的步骤不会停下来问")
+				return
+			}
+			if took := r.mac.dispatched(2); took.Harness != domain.HarnessAgy || took.PermissionMode != r.cmd.PermissionMode {
+				t.Fatalf("%s took over with %s", took.Harness, took.PermissionMode)
+			}
+		})
+	}
+}
+
+// The other one hit its own limit a moment ago.
+func TestNobodyAtALimitTakesOver(t *testing.T) {
+	r := newRelay(t, map[string]any{"harness": "cc"})
+	r.begin(nil)
+	r.h.circuit.RecordFailure("nod_mac", domain.HarnessCC, domain.ErrRateLimit, "429")
+	r.limit()
+	r.stays("")
+}
+
+// Two turns answer the same sentence now. What became of it is what the second
+// one came to.
+func TestTheSecondEndingCounts(t *testing.T) {
+	r := newRelay(t, map[string]any{"harness": "cc"})
+	r.begin(nil)
+	r.limit()
+	took := r.mac.dispatched(2)
+	r.mac.event(took.SessionID, protocol.EventSessionError, ending(took, map[string]any{"error_class": domain.ErrAPI5xx, "message": "503"}))
+	waitForCondition(t, 3*time.Second, func() bool { return r.h.AtRest(t.Context(), r.res.ThreadID) }, "the turn to end")
+	msgs := openThread(t, r.h, r.res.ThreadID).Messages
+	if text, _ := howItEnded(t.Context(), r.h, msgs[0], false); !strings.Contains(text, "模型服务出错") {
+		t.Error(text)
+	}
+	stops := explainStops(msgs, false)
+	if len(stops) != 2 || stops[msgs[1].ID].Next != "" || stops[msgs[len(msgs)-1].ID].Next != "过一会儿说「继续」" {
+		t.Errorf("%+v", stops)
+	}
+	r.mac.noMore(2)
+}
+
+// The device was too busy for the second executor. Kept for later, the sentence
+// would go out without what was already done for it.
+func TestATakeoverTurnedAwayIsNotKeptForLater(t *testing.T) {
+	r := newRelay(t, map[string]any{"harness": "cc"})
+	r.begin(nil)
+	r.step("trn_1", "command", "shell", "make part-1", "ok")
+	r.mac.mu.Lock()
+	r.mac.full = &protocol.WireError{Code: protocol.CodeBusy, Message: "session busy or node stopping"}
+	r.mac.mu.Unlock()
+	r.limit()
+	r.mac.dispatched(2)
+	waitForCondition(t, 3*time.Second, func() bool { return r.h.AtRest(t.Context(), r.res.ThreadID) }, "the turn to end")
+	wantWaiting(t, r.h, r.res.ThreadID, "", "")
+	if v := openThread(t, r.h, r.res.ThreadID); v.Thread.Status != "failed" {
+		t.Fatalf("%s\n%s", v.Thread.Status, v.said())
+	}
+}
+
+// The other one was free a moment ago, and then could not be given the work. The
+// conversation must not end with the words that somebody goes on.
+func TestATakeoverThatFailsSaysSo(t *testing.T) {
+	r := newRelay(t, map[string]any{"harness": "cc"})
+	r.begin(nil)
+	if err := r.h.store.SetSystemState(t.Context(), "isolation:"+string(r.res.ThreadID), domain.IsolationL1); err != nil {
+		t.Fatal(err)
+	}
+	r.limit()
+	r.stays("想换成 Claude Code（mac）接着做，没有换成")
+	for id, stop := range explainStops(openThread(t, r.h, r.res.ThreadID).Messages, false) {
+		if stop.Next == "" {
+			t.Errorf("%s reads as if somebody went on: %+v", id, stop)
+		}
+	}
+}

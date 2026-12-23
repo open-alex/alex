@@ -37,7 +37,7 @@ func (s *Store) SearchMessages(ctx context.Context, query string, limit int, ask
 	// A schedule opens a conversation for every run, so all of its runs count as one.
 	rows, err := s.reader.QueryContext(ctx, `WITH hit AS (
   SELECT rowid AS id,thread_id,rtrim(created_at,'Z') AS at,`+strings.Repeat(`(content LIKE ? ESCAPE '\')+`, len(words))+`0 AS score FROM messages
-  WHERE score>0 AND recalled=0 AND NOT (sender_type='user' AND sender_id IN ('feishu','handoff') AND instr(content,'<external_data nonce=')>0)
+  WHERE score>0 AND recalled=0 AND NOT (sender_type='user' AND (sender_id='handoff' OR sender_id='feishu' AND instr(content,'<external_data nonce=')>0))
   AND NOT (thread_id=@asking AND sender_type='user' AND rowid>COALESCE((SELECT max(rowid) FROM messages WHERE thread_id=@asking AND sender_type<>'user'
    AND rowid<(SELECT max(rowid) FROM messages WHERE thread_id=@asking AND sender_type='user')),0))
  ), ranked AS (SELECT *,row_number() OVER (PARTITION BY COALESCE((SELECT c.id FROM threads t JOIN chats c ON c.id=t.chat_id WHERE t.id=thread_id AND c.channel='trigger'),thread_id)

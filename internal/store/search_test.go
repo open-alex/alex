@@ -157,3 +157,16 @@ func TestMessageWindowKeepsBothSides(t *testing.T) {
 		t.Errorf("whole conversation: got %d messages, older=%v newer=%v, err=%v", len(got), older, newer, err)
 	}
 }
+
+// Until 2026-12-23 a change of executor put the owner's sentence down again.
+func TestASentenceStoredTwiceByASwitchShowsOnce(t *testing.T) {
+	s, _ := openTestStore(t)
+	said := speak(t, s, domain.Message{ThreadID: "thr_1", Content: "整理值班手册"})
+	speak(t, s, domain.Message{ThreadID: "thr_1", Content: "整理值班手册", SenderType: "user", SenderID: "handoff", Direction: "inbound"})
+	if got, _, _, err := s.MessageWindow(t.Context(), "thr_1", 100, ""); err != nil || len(got) != 1 || got[0].ID != said.ID {
+		t.Errorf("%+v %v", got, err)
+	}
+	if got, err := s.SearchMessages(t.Context(), "值班手册", 10, ""); err != nil || len(got) != 1 || got[0].ID != said.ID {
+		t.Errorf("%+v %v", got, err)
+	}
+}

@@ -210,3 +210,15 @@ echo '{"type":"agent_end"}'
 		}
 	}
 }
+
+// Fields as in ThreadItem of codex-cli 0.179.0. Waiting for a helper is no work.
+func TestCodexTellsThatAHelperWorks(t *testing.T) {
+	item := map[string]any{"type": "collabAgentToolCall", "id": "c1", "tool": "spawnAgent", "status": "completed", "prompt": "push it"}
+	if ev := codexItemEvent("ses_1", item, false); ev == nil || ev.ToolKind != "agent" || ev.ToolTarget != "push it" || ev.ToolStatus != "ok" {
+		t.Fatalf("%+v", ev)
+	}
+	item["tool"] = "wait"
+	if ev := codexItemEvent("ses_1", item, true); ev != nil {
+		t.Fatalf("%+v", ev)
+	}
+}

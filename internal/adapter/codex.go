@@ -736,6 +736,18 @@ func codexItemEvent(sid domain.SessionID, item map[string]any, started bool) *pr
 			ev.ToolOutput = string(b)
 		}
 		return ev
+	case "collabAgentToolCall":
+		// A helper works in a conversation of its own, and all that is seen of it here is what it was told.
+		switch item["tool"] {
+		case "spawnAgent", "resumeAgent", "sendInput", "sendMessage", "followupTask":
+		default:
+			return nil
+		}
+		ev.ToolKind = "agent"
+		ev.ToolName = "helper_agent"
+		ev.ToolTarget, _ = item["prompt"].(string)
+		ev.ToolInput = ev.ToolTarget
+		return ev
 	case "webSearch":
 		ev.ToolKind = "search"
 		ev.ToolName = "web_search"

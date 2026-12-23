@@ -54,7 +54,7 @@ type FeishuToolStep struct {
 	Summary     string
 	Input       string
 	Output      string
-	Status      string // "running" | "done" | "error"
+	Status      string // "running" | "done" | "error" | unclear
 	Elapsed     time.Duration
 }
 
@@ -495,10 +495,15 @@ func buildFeishuNestedToolPanel(t FeishuToolStep, idSuffix string) map[string]an
 		lampColor = "trace_success"
 	case "error", "failed", "denied":
 		lampColor = "trace_failure"
+	case unclear:
+		lampColor = "grey"
 	}
 
 	displayName, category := humanizeFeishuToolStep(t)
 	safeName := feishuEscapeInlineMD(feishuTruncatePlain(displayName, 48))
+	if t.Status == unclear {
+		safeName += "　" + say.T("结果不明")
+	}
 
 	var titleContent strings.Builder
 	fmt.Fprintf(&titleContent, "<font color='%s'>●</font>　%s", lampColor, safeName)

@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -127,7 +126,7 @@ func endedUnseen(ctx context.Context, h *Hub, t *feishuLiveTurn) (told bool, wor
 // there to pass that on.
 func howItEnded(ctx context.Context, h *Hub, turn domain.Message, group bool) (text string, state FeishuTurnState) {
 	var status, message string
-	err := h.store.Reader().QueryRowContext(ctx, `SELECT i.status, coalesce((SELECT e.content FROM messages e WHERE e.thread_id=m.thread_id AND e.rowid>m.rowid AND e.sender_type='system' AND e.content LIKE '[error%' ORDER BY e.rowid LIMIT 1),'')
+	err := h.store.Reader().QueryRowContext(ctx, `SELECT i.status, coalesce((SELECT e.content FROM messages e WHERE e.thread_id=m.thread_id AND e.rowid>m.rowid AND e.session_id=i.session_id AND e.sender_type='system' AND e.content LIKE '[error%' ORDER BY e.rowid LIMIT 1),'')
  FROM instructions i JOIN messages m ON m.id=json_extract(i.item,'$.input_message_id') WHERE m.id=? ORDER BY i.rowid DESC LIMIT 1`, turn.ID).Scan(&status, &message)
 	if errors.Is(err, sql.ErrNoRows) {
 		return say.T(feishuNeverStarted), FeishuTurnStateFailed
@@ -141,8 +140,7 @@ func howItEnded(ctx context.Context, h *Hub, turn domain.Message, group bool) (t
 	case status == "failed" && group:
 		return say.T("这条没有做完，请稍后再试。"), FeishuTurnStateFailed
 	case status == "failed":
-		why, next, _ := stopWords(status, message)
-		return say.T("没做完：%s。%s。", why, fmt.Sprintf(next, say.T("打开对话"))), FeishuTurnStateFailed
+		return stopLine(status, message), FeishuTurnStateFailed
 	case answer != "":
 		return answer, ""
 	case status == "done":

@@ -33,6 +33,7 @@ type fakeSessionState struct {
 //   - [FAKE:503]            -> streams half a reply, then emits session.error with ErrAPI5xx
 //   - [FAKE:FAIL:<class>:<seconds>:<text>] -> emits session.error of that class; a number other than 0 is how
 //     long until the quota is back
+//   - [FAKE:HALF]           -> starts a push and never tells how it went
 //   - [FAKE:RECALL]         -> repeats every prompt this native session has heard
 //   - [FAKE:NOTE]           -> repeats what the Hub handed over along with this prompt
 //   - [FAKE:OVERSIZE]       -> emits >4000-token output (tests bounded report truncation)
@@ -114,6 +115,9 @@ func (f *FakeAdapter) runTurn(ctx context.Context, st *fakeSessionState, req pro
 	if strings.Contains(p, "[FAKE:429]") {
 		f.fail(req.SessionID, domain.ErrRateLimit, "429 upstream rate limit reached")
 		return
+	}
+	if strings.Contains(p, "[FAKE:HALF]") {
+		f.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "tool_started", ToolKind: "command", ToolCallID: domain.NewID("trn"), ToolName: "shell", ToolInput: "git push origin main", ToolTarget: "git push origin main", ToolStatus: "running"})
 	}
 	if m := fakeFail.FindStringSubmatch(p); m != nil {
 		ev := protocol.AdapterEvent{SessionID: req.SessionID, Kind: "error", ErrorClass: domain.ErrorClass(m[1]), ErrorMessage: m[3]}

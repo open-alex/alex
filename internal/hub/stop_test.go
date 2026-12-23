@@ -85,7 +85,7 @@ func (d *stopDevice) connect(active ...domain.SessionID) {
 	go d.read(c, ready)
 	var harnesses []domain.NodeHarness
 	for _, kind := range d.runs {
-		harnesses = append(harnesses, domain.NodeHarness{Harness: kind, Status: "ready"})
+		harnesses = append(harnesses, domain.NodeHarness{Harness: kind, Status: "ready", Capabilities: map[string]any{"asks": kind == domain.HarnessCC}})
 	}
 	d.send(protocol.WireMessage{ID: "register", Method: protocol.MethodNodeRegister}, protocol.NodeRegisterParams{
 		ProtocolVersion: version.ProtocolVersion, NodeName: deviceName(d.id), LastNodeEventSeq: d.seq, ActiveSessionIDs: active, WorkdirProbe: d.looksUp != nil || d.dirs != nil,
@@ -995,7 +995,7 @@ func rebootHub(t *testing.T, h *Hub, mac *stopDevice, active ...domain.SessionID
 // used to stay on the page, under a card in Feishu that says it failed.
 func TestFeishuGetsTheAnswerOfWhoeverTookOver(t *testing.T) {
 	h, mac, mock := feishuDesk(t)
-	if w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]string{{"harness": "cc"}, {"harness": "agy"}}, "is_default": true}, nil); w.Code != 200 {
+	if w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]string{{"harness": "cc"}, {"harness": "fake"}}, "is_default": true}, nil); w.Code != 200 {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 	tellFeishu(t, h, "om_work", "统计支付服务的慢查询")

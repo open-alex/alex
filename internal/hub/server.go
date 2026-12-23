@@ -318,6 +318,7 @@ type turnInput struct {
 	text           string
 	modelPrompt    string
 	unopened       bool // handed a native conversation that has not opened yet
+	begun
 }
 
 type SendRequest struct {
@@ -362,6 +363,7 @@ type SendRequest struct {
 	ExternalMsgID        string                `json:"external_msg_id,omitempty"`
 	executorSwitchReason string                // set when Alex hands a turn to another executor by itself
 	switchedFrom         domain.SessionID      // whose turn that was
+	taken                *turnInput            // what that one was given
 	message              domain.MessageID      // what the sentence is called in the conversation, if it has a name already
 	followup             string                // the kept sentence this is, see followup.go
 	adding               *store.Followup       // for the running turn or for none
@@ -792,7 +794,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	}
 	inputMsg := words[len(words)-1]
 	for _, m := range words {
-		if mainAssistant {
+		if mainAssistant && req.taken == nil {
 			req.modelPrompt += noteOwnerWord(ctx, h, req, th, m, owner, said)
 		}
 	}
@@ -875,7 +877,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 
 	var note, notice string
 	if priorSess != nil && sess.CLISessionRef == "" {
-		note, notice, err = handOver(ctx, h, handoff{thread: th, from: *priorSess, to: sess, said: words[0].ID, why: fresh, clean: clean,
+		note, notice, err = handOver(ctx, h, handoff{thread: th, from: *priorSess, to: sess, said: words[0].ID, why: fresh, clean: clean, taken: req.taken,
 			allowed: owner && th.AgentID == ag.ID && th.PersonaID == per.ID, private: privateContext})
 		if err != nil {
 			h.releaseWorkdir(sess.ID)
@@ -888,21 +890,18 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 		ledger, note = domain.WorkingStateLedger{}, ""
 	}
 	deltaBlock, stamp := h.turnDelta(ctx, sess, reuseExisting, ownerData, ledger, note)
+	marks := map[string]string{}
 	if privateContext != "" {
-		if err := h.store.SetSystemState(ctx, "personalized:"+string(sess.ID), "1"); err != nil {
-			h.releaseWorkdir(sess.ID)
-			return SendResult{}, err
-		}
+		marks["personalized:"] = "1"
 	}
-
 	if knowledgeRevision != "" && !reuseExisting {
-		if err := h.store.SetSystemState(ctx, "knowledge-generation:"+string(sess.ID), knowledgeRevision); err != nil {
-			h.releaseWorkdir(sess.ID)
-			return SendResult{}, err
-		}
+		marks["knowledge-generation:"] = knowledgeRevision
 	}
 	if chatNetwork && !reuseExisting {
-		if err := h.store.SetSystemState(ctx, "chat-network:"+string(sess.ID), "1"); err != nil {
+		marks["chat-network:"] = "1"
+	}
+	for key, value := range marks {
+		if err := h.store.SetSystemState(ctx, key+string(sess.ID), value); err != nil {
 			h.releaseWorkdir(sess.ID)
 			return SendResult{}, err
 		}
@@ -963,6 +962,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 		delete(h.handoffDepth, sess.ID) // every sentence may switch executors once
 	}
 	h.mu.Unlock()
+	noteBegun(ctx, h, sess.ID, req, words)
 	res := SendResult{
 		ChatID:       chat.ID,
 		ThreadID:     th.ID,

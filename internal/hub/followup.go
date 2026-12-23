@@ -602,12 +602,12 @@ func asFollowup(ctx context.Context, h *Hub, it store.MissionMailboxItem) (store
 		return store.Followup{}, err
 	}
 	h.mu.Lock()
-	turn := h.turnPrompt[it.SessionID]
+	turn, takenOver := h.turnPrompt[it.SessionID], h.handoffDepth[it.SessionID] > 0
 	h.mu.Unlock()
 	i := slices.IndexFunc(msgs, func(m domain.Message) bool {
 		return m.ID == it.InputID && m.SenderType == "user" && m.SenderID != "handoff" && m.SenderID != "mission"
 	})
-	if i < 0 || turn.text == "" {
+	if i < 0 || turn.text == "" || takenOver {
 		return store.Followup{}, errFollowupGone
 	}
 	m := msgs[i]
@@ -701,6 +701,9 @@ func saidBefore(ctx context.Context, h *Hub, req *SendRequest) (SendResult, bool
 // sayWords puts what a turn is asked into its conversation. What waited stands
 // there sentence by sentence, although it is one turn.
 func sayWords(ctx context.Context, h *Hub, req SendRequest, m domain.Message) ([]domain.Message, error) {
+	if req.taken != nil {
+		return req.taken.words, nil
+	}
 	if len(req.together) == 0 {
 		m.ID = req.message
 		m, err := h.store.SayMessage(ctx, m)
