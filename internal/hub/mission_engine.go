@@ -335,7 +335,7 @@ func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domai
 		modelPrompt:    prompt,
 	}
 
-	if claimed.ThreadID != "" {
+	if claimed.ThreadID != "" && webItem != claimed.ID { // what the owner says himself goes by the conversation
 		if previous, e := h.store.GetLatestSessionByThread(ctx, claimed.ThreadID); e == nil && previous.PermissionMode == domain.PermPlan {
 			sendReq.PermissionMode = domain.PermPlan
 		}
@@ -355,7 +355,7 @@ func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domai
 	if a := claimed.Advance; a != nil {
 		sendReq.PermissionMode = domain.PermPlan
 		if a.Phase == "work" {
-			sendReq.PermissionMode = workTier(ctx, h, claimed.ThreadID)
+			sendReq.PermissionMode = tierOf(ctx, h, SendRequest{ThreadID: claimed.ThreadID})
 		}
 		items, e := h.store.ListMissionMailbox(ctx, missionID)
 		if e != nil {
@@ -551,7 +551,7 @@ func (h *Hub) drainPendingMissions(ctx context.Context) {
 			if it.Tier != "" {
 				mode := domain.PermPlan
 				if it.Advance == nil || it.Advance.Phase == "work" {
-					mode = workTier(ctx, h, it.ThreadID)
+					mode = tierOf(ctx, h, SendRequest{ThreadID: it.ThreadID})
 				}
 				if _, _, _, err := h.resolveTierCandidate(ctx, it.Tier, it.NodeName, domain.HarnessKind(it.Harness), nil, domain.Session{PermissionMode: mode}, among); err != nil && !nobodyWouldAsk(ctx, h, it, mode, err) {
 					break

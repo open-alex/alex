@@ -89,7 +89,7 @@ func widens(ctx context.Context, h *Hub, req SendRequest) error {
 // that counts from the moment he says it: a sentence that waited has done so
 // already. picked is what the sentence brought, and req has what it gets.
 func keepTier(ctx context.Context, h *Hub, req SendRequest, picked domain.PermissionMode, id domain.ThreadID) error {
-	if req.missionItemID != "" || req.switchedFrom != "" || req.Channel == "session_send" {
+	if req.switchedFrom != "" { // that turn goes on in the tier it began with
 		return nil
 	}
 	tier := domain.NormalizePermissionMode(req.PermissionMode)
@@ -110,15 +110,6 @@ func conversationTier(ctx context.Context, h *Hub, th domain.Thread) domain.Perm
 		return domain.PermPlan
 	}
 	return tierOf(ctx, h, SendRequest{ThreadID: th.ID})
-}
-
-// workTier is for a step of a mission that changes things. The conversation may
-// have been left read-only by the planning before it.
-func workTier(ctx context.Context, h *Hub, id domain.ThreadID) domain.PermissionMode {
-	if tier := tierOf(ctx, h, SendRequest{ThreadID: id}); tier != domain.PermPlan {
-		return tier
-	}
-	return h.defaultTier(ctx)
 }
 
 // noWider keeps one conversation from doing things through another that it may

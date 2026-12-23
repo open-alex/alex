@@ -92,6 +92,27 @@ func TestWhatWaitsRunsInTheTierOfItsMoment(t *testing.T) {
 	}
 }
 
+// A turn that somebody else takes over goes on in the tier it began with. The
+// conversation stays in the one picked since.
+func TestAChangeOfHandsLeavesThePickedTier(t *testing.T) {
+	h, mac := ownerDesk(t)
+	settle(t, h, "default")
+	onlyThese(t, h, domain.HarnessCC, domain.HarnessFake)
+	res := chat(t, h, "整理值班手册", map[string]string{"tier": "workhorse"})
+	first := mac.dispatched(1)
+	mac.event(first.SessionID, protocol.EventSessionStarted, map[string]any{"command_id": first.CommandID, "cli_session_ref": "native"})
+	tell(t, h, res.ThreadID, "换一档接着做", map[string]any{"permission_mode": "auto"})
+	mac.event(first.SessionID, protocol.EventSessionError, ending(first, map[string]any{"error_class": domain.ErrRateLimit, "message": "429"}))
+	took := mac.dispatched(2)
+	if took.Harness == first.Harness || took.PermissionMode != domain.PermDefault {
+		t.Fatalf("%s goes on with %q in %s", took.Harness, took.UserPrompt, took.PermissionMode)
+	}
+	wantTier(t, h, res.ThreadID, "auto")
+	mac.done(took)
+	wantTurn(t, mac.dispatched(3), "换一档接着做", domain.PermAuto)
+	wantTier(t, h, res.ThreadID, "auto")
+}
+
 // Words the owner got back, or that a busy device turned away, go out later. By
 // then he may allow less than when he said them. That holds for a tier he chose
 // with them as well.

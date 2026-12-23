@@ -465,22 +465,34 @@ func TestFullAccessStopsWhereReadingIsAllThereIs(t *testing.T) {
 			}, "the turn to be settled")
 		}
 	})
-	t.Run("waits that only answer", func(t *testing.T) {
-		h, cmds := ownerSite(t)
-		settle(t, h, "bypass")
-		th, cmd, _ := waits(t, h, cmds, "两分钟后告诉我跑完没有", map[string]any{"until": "time", "seconds": 120, "then": "看构建跑完没有", "answer_only": true})
-		finishReply(t, h, cmd)
-		setTestNow(h, h.now().Add(3*60e9))
-		h.tickControls(t.Context())
-		wake := nextDispatch(t, cmds)
-		if wake.PermissionMode != domain.PermPlan {
-			t.Fatalf("looks in %s", wake.PermissionMode)
-		}
-		// Alex reading something by itself does not turn the conversation.
-		if tier, _ := shownTier(t, h, th.ID); tier != "bypass" {
-			t.Errorf("the conversation is now in %s", tier)
-		}
-	})
+	for name, kept := range map[string]string{"waits that only answer": "bypass", "waits that only answer, begun before tiers were kept": ""} {
+		t.Run(name, func(t *testing.T) {
+			h, cmds := ownerSite(t)
+			settle(t, h, "bypass")
+			th, cmd, _ := waits(t, h, cmds, "两分钟后告诉我跑完没有", map[string]any{"until": "time", "seconds": 120, "then": "看构建跑完没有", "answer_only": true})
+			finishReply(t, h, cmd)
+			if err := h.store.SetSystemState(t.Context(), tierKey(th.ID), kept); err != nil {
+				t.Fatal(err)
+			}
+			setTestNow(h, h.now().Add(3*60e9))
+			h.tickControls(t.Context())
+			wake := nextDispatch(t, cmds)
+			if wake.PermissionMode != domain.PermPlan {
+				t.Fatalf("looks in %s", wake.PermissionMode)
+			}
+			// Alex reading something by itself does not turn the conversation, nor does
+			// it hold back what the owner says about it next.
+			wantTier(t, h, th.ID, "bypass")
+			finishReply(t, h, wake)
+			if w := webCall(t, h, "POST", "/api/v1/missions/"+string(th.MissionID)+"/instruct", map[string]any{"thread_id": th.ID, "instruction": "那就把旧的都删了"}, nil); w.Code != 200 {
+				t.Fatalf("%d %s", w.Code, w.Body)
+			}
+			if cmd := nextDispatch(t, cmds); cmd.PermissionMode != domain.PermBypass {
+				t.Errorf("%q runs in %s", cmd.UserPrompt, cmd.PermissionMode)
+			}
+			wantTier(t, h, th.ID, "bypass")
+		})
+	}
 }
 
 // One conversation cannot get done through another what it may not do itself.
