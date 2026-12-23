@@ -32,10 +32,13 @@ type keptWords struct {
 	Owner       string         `json:"owner,omitempty"`
 	Remote      bool           `json:"remote,omitempty"`
 	Coalesce    string         `json:"coalesce,omitempty"`
+	Notice      string         `json:"notice,omitempty"`
+	OnlyTool    string         `json:"only_tool,omitempty"`
+	SaidAt      string         `json:"said_at,omitempty"`
 }
 
 func pack(req SendRequest) string {
-	raw, _ := json.Marshal(keptWords{req, req.modelPrompt, req.feishuRoute, req.ownerBinding, req.remoteWebOwner, req.coalesceKey})
+	raw, _ := json.Marshal(keptWords{req, req.modelPrompt, req.feishuRoute, req.ownerBinding, req.remoteWebOwner, req.coalesceKey, req.controlNotice, req.onlyTool, req.saidAt})
 	return string(raw)
 }
 
@@ -44,6 +47,7 @@ func unpack(f store.Followup) SendRequest {
 	_ = json.Unmarshal([]byte(f.Request), &k)
 	req := k.Request
 	req.modelPrompt, req.feishuRoute, req.ownerBinding, req.remoteWebOwner, req.coalesceKey = k.ModelPrompt, k.Feishu, k.Owner, k.Remote, k.Coalesce
+	req.controlNotice, req.onlyTool, req.saidAt = k.Notice, k.OnlyTool, k.SaidAt
 	req.followup, req.message = f.ID, f.Message
 	return req
 }
@@ -52,7 +56,7 @@ func unpack(f store.Followup) SendRequest {
 // and which message they came in differ.
 func alike(a, b SendRequest) bool {
 	bare := func(r SendRequest) string {
-		r.Prompt, r.modelPrompt, r.AssetIDs, r.ExternalMsgID = "", "", nil, ""
+		r.Prompt, r.modelPrompt, r.AssetIDs, r.ExternalMsgID, r.controlNotice = "", "", nil, "", ""
 		if r.feishuRoute != nil {
 			route := *r.feishuRoute
 			route.ReplyTo = ""
@@ -200,7 +204,7 @@ func keepWords(ctx context.Context, h *Hub, req SendRequest, last domain.Session
 			return res, nil
 		}
 	}
-	if len(waiting) == 0 && f.Past == "" && cur.ID != "" && last.Status == domain.SessionRunning && hearsMidTurn(last.Harness) && len(req.AssetIDs) == 0 && !req.ForceNewSession && req.Channel != "trigger" {
+	if len(waiting) == 0 && f.Past == "" && cur.ID != "" && last.Status == domain.SessionRunning && hearsMidTurn(last.Harness) && len(req.AssetIDs) == 0 && !req.ForceNewSession && req.Channel != "trigger" && req.onlyTool == "" {
 		f.Turn = cur.ID
 		req.adding, req.followup, req.message = &f, f.ID, f.Message
 		if into, err := h.startTurn(ctx, req); err == nil {
@@ -309,7 +313,7 @@ func handOverWords(ctx context.Context, h *Hub, f store.Followup, sid domain.Ses
 	case err == nil:
 		req := unpack(f)
 		th, e := h.store.GetThread(ctx, f.ThreadID)
-		if _, e2 := sayWords(ctx, h, req, domain.Message{ChatID: th.ChatID, ThreadID: f.ThreadID, SenderType: "user", SenderID: req.Channel, Direction: "inbound", Content: f.Text, ExternalMsgID: f.Key}); cmp.Or(e, e2) != nil {
+		if _, e2 := sayWords(ctx, h, req, asNotice(domain.Message{ChatID: th.ChatID, ThreadID: f.ThreadID, SenderType: "user", SenderID: req.Channel, Direction: "inbound", Content: f.Text, ExternalMsgID: f.Key}, req)); cmp.Or(e, e2) != nil {
 			return f // asked about again
 		}
 		f.Status = store.FollowupSent
@@ -714,7 +718,7 @@ func sayWords(ctx context.Context, h *Hub, req SendRequest, m domain.Message) ([
 			return nil, err
 		}
 		m.ID, m.Content, m.ExternalMsgID, m.Attachments = f.Message, f.Text, f.Key, files
-		put, err := h.store.SayMessage(ctx, m)
+		put, err := h.store.SayMessage(ctx, asNotice(m, one))
 		if err != nil {
 			return nil, err
 		}

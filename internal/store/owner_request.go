@@ -41,7 +41,7 @@ func (s *Store) SpokenTurn(ctx context.Context, session domain.SessionID) (Spoke
  FROM instructions i
  LEFT JOIN system_state begun ON begun.key='owner-word:'||json_extract(i.item,'$.input_message_id')
  LEFT JOIN messages m ON m.recalled=0 AND m.rowid=(SELECT MAX(u.rowid) FROM messages u
-   WHERE u.thread_id=json_extract(i.item,'$.thread_id') AND u.sender_type='user' AND u.sender_id<>'handoff'
+   WHERE u.thread_id=json_extract(i.item,'$.thread_id') AND (u.sender_type='user' AND u.sender_id<>'handoff' OR u.sender_id='session_send')
    AND NOT EXISTS(SELECT 1 FROM instructions n WHERE n.rowid>i.rowid AND json_extract(n.item,'$.input_message_id')=u.id))
  LEFT JOIN system_state latest ON latest.key='owner-word:'||m.id
  WHERE i.session_id=? AND i.delivery='sent' AND i.status='in_flight' ORDER BY i.rowid DESC LIMIT 1`, string(session)).

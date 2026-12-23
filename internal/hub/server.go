@@ -160,27 +160,8 @@ func New(st *store.Store, vault *store.Vault, cfg Config) *Hub {
 	})
 	h.nodes.onLeftOut = func(ctx context.Context, ev protocol.NodeEventParams) { tellLeftOut(ctx, h, ev) }
 	h.gateway.hub = h
-	h.gateway.SetSessionSender(func(ctx context.Context, _ domain.Session, targetID domain.SessionID, message string) (map[string]any, error) {
-		target, err := h.store.GetSession(ctx, targetID)
-		if err != nil {
-			return nil, fmt.Errorf("target session %q not found: %w", targetID, err)
-		}
-		res, err := h.Send(ctx, SendRequest{
-			ThreadID: target.ThreadID,
-			Prompt:   message,
-			Channel:  "session_send",
-		})
-		if err != nil {
-			return nil, err
-		}
-		return map[string]any{
-			"target_session_id": res.SessionID,
-			"thread_id":         res.ThreadID,
-			"steered":           res.Steered,
-			"waits":             res.StatusText,
-			"queued":            res.Queued,
-			"queue_pos":         res.QueuePos,
-		}, nil
+	h.gateway.SetSessionSender(func(ctx context.Context, from domain.Session, to domain.SessionID, message string) (map[string]any, error) {
+		return carryWords(ctx, h, from, to, message)
 	})
 	if cfg.HomeDir != "" {
 		h.assets = NewAssetStore(st, filepath.Join(cfg.HomeDir, "hub", "blobs", "assets"), 0)
@@ -322,6 +303,7 @@ type SendRequest struct {
 	remoteWebOwner       bool                // webOwner came through the private site. Only narrows what starts, never proves identity
 	saidAt               string              // where the owner said what is now handed to another executor
 	controlNotice        string
+	onlyTool             string // the turn has this tool and no other
 	coordinator          bool
 	title                string // for a conversation this begins, when its first sentence says little about it
 	observedProject      store.HostedProject
@@ -780,10 +762,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 		Attachments:   msgAttachments,
 		ExternalMsgID: req.ExternalMsgID,
 	}
-	if req.controlNotice != "" {
-		input.SenderType, input.SenderID, input.Direction, input.Content = "system", "hub-control", "internal", req.controlNotice
-	}
-	words, err := sayWords(ctx, h, req, input)
+	words, err := sayWords(ctx, h, req, asNotice(input, req))
 	if err != nil {
 		return SendResult{}, err
 	}
@@ -924,6 +903,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 		Attachments:    dispatchAttachments,
 		ToolsHash:      snap.ToolsHash,
 		PrefixHash:     snap.PrefixHash,
+		OnlyTool:       req.onlyTool,
 	}
 
 	if req.missionItemID != "" {

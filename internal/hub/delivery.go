@@ -94,7 +94,7 @@ func (h *Hub) rehydrateQueue(ctx context.Context, d store.Delivery, th domain.Th
 		return QueuedTurn{}, say.Errorf("无法核实原指令的上下文")
 	}
 	var content string
-	if err := h.store.Reader().QueryRowContext(ctx, `SELECT content FROM messages WHERE id=? AND thread_id=? AND recalled=0 AND (sender_type='user' OR (? AND sender_type='system' AND sender_id='hub-control'))`, it.InputID, it.ThreadID, d.Source == "mission" && it.ControlRevision > 0).Scan(&content); err != nil {
+	if err := h.store.Reader().QueryRowContext(ctx, `SELECT content FROM messages WHERE id=? AND thread_id=? AND recalled=0 AND (sender_type='user' OR sender_id='session_send' OR (? AND sender_type='system' AND sender_id='hub-control'))`, it.InputID, it.ThreadID, d.Source == "mission" && it.ControlRevision > 0).Scan(&content); err != nil {
 		return QueuedTurn{}, err
 	}
 	if d.Source == "chat" {

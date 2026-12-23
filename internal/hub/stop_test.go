@@ -37,6 +37,7 @@ type stopDevice struct {
 	looksUp chan struct{}       // holds back what it finds in a directory
 	dirs    []string            // the directories it has, if it can tell
 	runs    []domain.HarnessKind
+	old     bool // its program cannot hold a turn to one tool
 
 	mu   sync.Mutex
 	conn *websocket.Conn
@@ -88,7 +89,7 @@ func (d *stopDevice) connect(active ...domain.SessionID) {
 		harnesses = append(harnesses, domain.NodeHarness{Harness: kind, Status: "ready"})
 	}
 	d.send(protocol.WireMessage{ID: "register", Method: protocol.MethodNodeRegister}, protocol.NodeRegisterParams{
-		ProtocolVersion: version.ProtocolVersion, NodeName: deviceName(d.id), LastNodeEventSeq: d.seq, ActiveSessionIDs: active, WorkdirProbe: d.looksUp != nil || d.dirs != nil,
+		ProtocolVersion: version.ProtocolVersion, NodeName: deviceName(d.id), LastNodeEventSeq: d.seq, ActiveSessionIDs: active, WorkdirProbe: d.looksUp != nil || d.dirs != nil, OneTool: !d.old,
 		Harnesses: harnesses,
 	})
 	<-ready
