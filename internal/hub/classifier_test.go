@@ -716,6 +716,52 @@ func TestPointingBeatsTheClassifier(t *testing.T) {
 	}
 }
 
+// What the owner says away from this machine starts less. Choosing where it
+// goes later, even on this machine, must not widen that.
+func TestSortedSentenceKeepsWhereItWasSaid(t *testing.T) {
+	h, mac := ownerDesk(t)
+	d := sorted(t, h)
+	chat(t, h, "整理值班手册", map[string]string{"harness": "cc"})
+	mac.rest(1)
+	away := func(tid domain.ThreadID) bool {
+		t.Helper()
+		sess, err := h.store.GetLatestSessionByThread(t.Context(), tid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		return h.turnPrompt[sess.ID].remoteWebOwner
+	}
+	n := 1
+	for _, one := range []struct {
+		said, picked func(*http.Request)
+		away         bool
+	}{{viaLocal, viaLocal, false}, {viaDomain, viaLocal, true}, {viaDomain, viaDomain, true}, {viaLocal, viaDomain, true}} {
+		d.says(decide.New, "", 0.4)
+		q := sayOnWeb(one.said)(t, h, "", "起草发布说明").Asking
+		if code, body := pick(t, h, q.ID, decide.New, one.picked); code != 200 {
+			t.Fatalf("%d %s", code, body)
+		}
+		n++
+		tid := mac.dispatched(n).ThreadID
+		if away(tid) != one.away {
+			t.Fatalf("%+v: picked", one)
+		}
+		mac.rest(n)
+		_, res, body := move(t, h, routeOf(t, h, tid, "起草发布说明"), "")
+		if res.ThreadID == "" {
+			t.Fatal(body)
+		}
+		n++
+		mac.dispatched(n)
+		if away(res.ThreadID) != one.away {
+			t.Fatalf("%+v: moved", one)
+		}
+		mac.rest(n)
+	}
+}
+
 func move(t *testing.T, h *Hub, id string, to domain.ThreadID) (int, SendResult, string) {
 	t.Helper()
 	w := webCall(t, h, "POST", "/api/v1/routes/"+id+"/move", map[string]any{"thread_id": to}, viaLocal)

@@ -110,8 +110,8 @@ func routeHandlers(h *Hub, mux *http.ServeMux) {
 		var body struct {
 			Choice string `json:"choice"`
 		}
-		answerRoute(h, w, r, &body, func(ctx context.Context, binding string) (SendResult, error) {
-			res, req, err := pickRoute(ctx, h, r.PathValue("id"), body.Choice, binding)
+		answerRoute(h, w, r, &body, func(ctx context.Context, who SendRequest) (SendResult, error) {
+			res, req, err := pickRoute(ctx, h, r.PathValue("id"), body.Choice, who)
 			if err == nil && req.feishuRoute != nil {
 				followPicked(ctx, h, req, res)
 			}
@@ -122,20 +122,20 @@ func routeHandlers(h *Hub, mux *http.ServeMux) {
 		var body struct {
 			ThreadID domain.ThreadID `json:"thread_id"`
 		}
-		answerRoute(h, w, r, &body, func(ctx context.Context, binding string) (SendResult, error) {
-			return moveRoute(ctx, h, r.PathValue("id"), body.ThreadID, binding)
+		answerRoute(h, w, r, &body, func(ctx context.Context, who SendRequest) (SendResult, error) {
+			return moveRoute(ctx, h, r.PathValue("id"), body.ThreadID, who)
 		})
 	})
 }
 
-func answerRoute(h *Hub, w http.ResponseWriter, r *http.Request, body any, do func(context.Context, string) (SendResult, error)) {
+func answerRoute(h *Hub, w http.ResponseWriter, r *http.Request, body any, do func(context.Context, SendRequest) (SendResult, error)) {
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(body); err != nil {
 		http.Error(w, "invalid json", http.StatusBadRequest)
 		return
 	}
 	var who SendRequest
 	h.identifyWebRequest(r, &who)
-	res, err := do(context.WithoutCancel(r.Context()), who.ownerBinding)
+	res, err := do(context.WithoutCancel(r.Context()), who)
 	if err != nil {
 		http.Error(w, failureReason(r.Context(), h, err), http.StatusConflict)
 		return
@@ -145,8 +145,8 @@ func answerRoute(h *Hub, w http.ResponseWriter, r *http.Request, body any, do fu
 
 // moveRoute sends a sentence that went to the wrong conversation to another one,
 // or to a new one. What the wrong one began because of it is stopped.
-func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, binding string) (SendResult, error) {
-	if !h.verifiedOwner(ctx, binding) {
+func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, who SendRequest) (SendResult, error) {
+	if !h.verifiedOwner(ctx, who.ownerBinding) {
 		return SendResult{}, refusal("只有本人能改")
 	}
 	log, err := h.store.RouteByID(ctx, id)
@@ -170,7 +170,7 @@ func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, bindi
 	if err != nil {
 		return SendResult{}, err
 	}
-	req := SendRequest{Channel: "web", ThreadID: to, Prompt: msg.Content, ownerBinding: binding, Tier: was.Tier, PermissionMode: was.PermissionMode}
+	req := SendRequest{Channel: "web", ThreadID: to, Prompt: msg.Content, ownerBinding: who.ownerBinding, remoteWebOwner: saidAway(log, who), Tier: was.Tier, PermissionMode: was.PermissionMode}
 	title := "新对话"
 	if to != "" {
 		th, err := h.store.GetThread(ctx, to)
@@ -188,6 +188,9 @@ func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, bindi
 		req.AssetIDs = append(req.AssetIDs, a.ID)
 	}
 	next := store.Route{ID: domain.NewID("rte"), At: h.now(), Channel: "web", By: byOwner, Choice: decide.New, Sure: 1}
+	if req.remoteWebOwner {
+		next.Channel = webAway
+	}
 	next.Message, req.ExternalMsgID = next.ID, next.ID
 	if to != "" {
 		next.Choice = decide.Say + "_" + string(to)

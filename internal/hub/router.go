@@ -183,6 +183,9 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 		return SendResult{}, err
 	}
 	log := store.Route{ID: domain.NewID("rte"), At: h.now(), Channel: cmp.Or(req.Channel, "cli"), By: byOwner, Sure: 1}
+	if req.remoteWebOwner {
+		log.Channel = webAway
+	}
 	// The page gives its messages no id of their own.
 	req.ExternalMsgID = cmp.Or(req.ExternalMsgID, log.ID)
 	log.Message = req.ExternalMsgID
@@ -409,10 +412,20 @@ func askOwner(ctx context.Context, h *Hub, req SendRequest, log store.Route, q R
 	return SendResult{RouteAction: "ask", RouteBackend: log.By, RouteConfidence: log.Sure, StatusText: q.Text, Asking: &q}, nil
 }
 
-// pickRoute carries out what the owner chose. binding proves who that is and
-// comes from the tap, not from the stored sentence. An empty choice drops it.
-func pickRoute(ctx context.Context, h *Hub, id, choice, binding string) (SendResult, SendRequest, error) {
-	if !h.verifiedOwner(ctx, binding) {
+// webAway marks words from the private site rather than from this machine.
+const webAway = "web-remote"
+
+// saidAway tells whether a sentence, or the owner's tap on it, came from
+// elsewhere. Work begun there may do less, see SendRequest.remoteWebOwner.
+func saidAway(log store.Route, who SendRequest) bool {
+	return who.ownerBinding == webOwner && (who.remoteWebOwner || log.Channel == webAway || log.Channel == "feishu")
+}
+
+// pickRoute carries out what the owner chose. who proves who that is and comes
+// from the tap, not from the stored sentence. A sentence said elsewhere gains
+// nothing by being picked on this machine. An empty choice drops it.
+func pickRoute(ctx context.Context, h *Hub, id, choice string, who SendRequest) (SendResult, SendRequest, error) {
+	if !h.verifiedOwner(ctx, who.ownerBinding) {
 		return SendResult{}, SendRequest{}, refusal("只有本人能选")
 	}
 	log, w, err := waitingFor(ctx, h, id)
@@ -423,7 +436,8 @@ func pickRoute(ctx context.Context, h *Hub, id, choice, binding string) (SendRes
 		return SendResult{}, SendRequest{}, refusal("没有这个选项")
 	}
 	req := w.Request
-	req.modelPrompt, req.feishuRoute, req.quoted, req.ownerBinding = w.ModelPrompt, w.Feishu, w.Quoted, binding
+	req.modelPrompt, req.feishuRoute, req.quoted, req.ownerBinding = w.ModelPrompt, w.Feishu, w.Quoted, who.ownerBinding
+	req.remoteWebOwner = saidAway(log, who)
 	places, err := reachable(ctx, h, &req)
 	if err != nil {
 		return SendResult{}, req, err
@@ -433,6 +447,9 @@ func pickRoute(ctx context.Context, h *Hub, id, choice, binding string) (SendRes
 	}
 	kept := log.Waiting
 	log.Waiting = ""
+	if req.remoteWebOwner && req.feishuRoute == nil {
+		log.Channel = webAway
+	}
 	if choice == "" {
 		return SendResult{RouteAction: "dropped"}, req, nil
 	}

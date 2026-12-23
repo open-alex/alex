@@ -114,7 +114,7 @@ func routeFromCard(ctx context.Context, h *Hub, event *callback.CardActionTrigge
 	go func() {
 		ctx, cancel := context.WithTimeout(ctx, feishuCardActionAsyncTimeout)
 		defer cancel()
-		res, req, err := pickRoute(ctx, h, id, choice, feishuOwnerBinding(cfg))
+		res, req, err := pickRoute(ctx, h, id, choice, SendRequest{ownerBinding: feishuOwnerBinding(cfg)})
 		if err == nil {
 			followPicked(ctx, h, req, res)
 		}
