@@ -3,13 +3,12 @@ package hub
 import (
 	"cmp"
 	"context"
-
+	"database/sql"
+	"encoding/json"
+	"errors"
 	"strings"
 	"time"
 	"unicode"
-
-	"database/sql"
-	"errors"
 
 	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher/callback"
 
@@ -68,8 +67,15 @@ func (q *quote) thread() domain.ThreadID {
 // findQuote goes from a message in Feishu to the conversation it belongs to. A
 // card of Alex answers one of the owner's messages, or was sent because of one.
 func findQuote(ctx context.Context, h *Hub, ev FeishuInboundEvent, parent FeishuMessage) *quote {
-	if m, err := h.store.GetMessageByExternalID(ctx, ev.bot.key(ev.ParentID)); err == nil {
-		return &quote{Thread: m.ThreadID, Message: m.ID}
+	for said := ev.bot.key(ev.ParentID); said != ""; {
+		if m, err := h.store.GetMessageByExternalID(ctx, said); err == nil {
+			return &quote{Thread: m.ThreadID, Message: m.ID}
+		}
+		var p OutboxPayload
+		if row, err := h.store.OutboxByKey(ctx, "feishu-reply-"+said); err == nil {
+			_ = json.Unmarshal([]byte(row.PayloadJSON), &p)
+		}
+		said = p.With // a picture is part of the sentence that came after it
 	}
 	roots := []string{parent.ParentID}
 	if ev.ChatType == "p2p" { // in a topic all messages share one root

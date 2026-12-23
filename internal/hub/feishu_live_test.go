@@ -122,6 +122,10 @@ func newMockFeishuOpenAPI(t *testing.T) *mockFeishuOpenAPI {
 			Query:  r.URL.RawQuery,
 			Body:   bodyStr,
 		})
+		if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/reactions") {
+			m.rxSeq++ // counted along with the calls, see mark
+		}
+		reaction := m.rxSeq
 		m.mu.Unlock()
 
 		w.Header().Set("Content-Type", "application/json")
@@ -236,7 +240,9 @@ func newMockFeishuOpenAPI(t *testing.T) *mockFeishuOpenAPI {
 			_, _ = fmt.Fprintf(w, `{"code":0,"msg":"ok","data":{"message_id":%q}}`, id)
 
 		case strings.Contains(r.URL.Path, "/resources/") && m.resourceStatus != 0:
+			w.Header().Set("Content-Type", "image/png")
 			w.WriteHeader(m.resourceStatus)
+			_, _ = io.WriteString(w, "\x89PNG "+r.URL.Path)
 
 		case r.URL.Path == "/open-apis/im/v1/chats":
 			respBytes, _ := json.Marshal(map[string]any{"code": 0, "msg": "ok", "data": map[string]any{"items": m.groups}})
@@ -300,8 +306,7 @@ func newMockFeishuOpenAPI(t *testing.T) *mockFeishuOpenAPI {
 			_, _ = w.Write([]byte(`{"code":0,"msg":"ok","data":{}}`))
 
 		case strings.HasPrefix(r.URL.Path, "/open-apis/im/v1/messages/") && strings.HasSuffix(r.URL.Path, "/reactions") && r.Method == http.MethodPost:
-			rid := fmt.Sprintf("rx_%d", atomic.AddInt64(&m.rxSeq, 1))
-			_, _ = fmt.Fprintf(w, `{"code":0,"msg":"ok","data":{"reaction_id":%q}}`, rid)
+			_, _ = fmt.Fprintf(w, `{"code":0,"msg":"ok","data":{"reaction_id":"rx_%d"}}`, reaction)
 
 		case strings.Contains(r.URL.Path, "/reactions/") && r.Method == http.MethodDelete:
 			_, _ = w.Write([]byte(`{"code":0,"msg":"ok","data":{}}`))
@@ -454,6 +459,7 @@ func setupFeishuHubWithDispatch(t *testing.T, mock *mockFeishuOpenAPI, showProce
 	cli.SetWebBaseURL("https://alex.example.com")
 	h.SetFeishuClient(cli)
 	h.publicHubURL = "https://alex.example.com"
+	h.feishuLive.patience = 0
 	return h, cli
 }
 

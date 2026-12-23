@@ -175,7 +175,7 @@ func takeUpReplies(ctx context.Context, h *Hub) {
 	}
 	for _, row := range rows {
 		var p OutboxPayload
-		if row.Channel != "feishu" || json.Unmarshal([]byte(row.PayloadJSON), &p) != nil || !p.Inbound || p.Text != "" || h.feishuLive.holds(row.ID) {
+		if row.Channel != "feishu" || json.Unmarshal([]byte(row.PayloadJSON), &p) != nil || !p.Inbound || p.Text != "" || h.feishuLive.holds(row.ID) || h.feishuLive.knows(strings.TrimPrefix(row.IdempotencyKey, "feishu-reply-")) {
 			continue
 		}
 		if err := takeUpReply(ctx, h, row, p); err != nil {
@@ -188,7 +188,7 @@ func takeUpReply(ctx context.Context, h *Hub, row domain.OutboxEntry, p OutboxPa
 	text, state := say.T(feishuNeverStarted), FeishuTurnStateFailed
 	if p.Shown.Turn == "" {
 		age := h.startedAt.Sub(row.CreatedAt)
-		if row.ThreadID != "" || age <= 0 || age > 24*time.Hour {
+		if p.Kept == nil && (row.ThreadID != "" || age <= 0 || age > 24*time.Hour) {
 			return nil // an earlier version left it, and what it waits for is not known
 		}
 		msg, err := h.store.GetMessageByExternalID(ctx, strings.TrimPrefix(row.IdempotencyKey, "feishu-reply-"))
@@ -200,6 +200,9 @@ func takeUpReply(ctx context.Context, h *Hub, row domain.OutboxEntry, p OutboxPa
 		}
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
+		}
+		if err != nil && p.Kept != nil && age <= 24*time.Hour {
+			return takeUpKept(ctx, h, row, p)
 		}
 	}
 	if turn := (domain.Message{ID: p.Shown.Turn, ThreadID: row.ThreadID}); turn.ID != "" {

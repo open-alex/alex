@@ -119,6 +119,7 @@ func (h *Hub) startExtraBots(ctx context.Context, primary domain.FeishuConfig) {
 		h.feishuMgr.mu.Unlock()
 		go h.runBotWS(ctx, cfg, secret, client, b)
 	}
+	takeUpReplies(ctx, h) // theirs could not be answered before
 }
 func (h *Hub) checkBot(scope string, b *botConnection) bool {
 	h.feishuMgr.mu.Lock()

@@ -37,6 +37,8 @@ func (r *feishuReply) answer(ctx context.Context, cfg domain.FeishuConfig, res S
 	switch res.RouteAction {
 	case "ask":
 		r.ask(ctx, res.Asking)
+	case "dropped":
+		r.leave(ctx)
 	case "stopped", "held":
 		// "继续" picks its conversation from these rows, and what was just
 		// stopped is one. An answer about progress is not.
@@ -49,6 +51,19 @@ func (r *feishuReply) answer(ctx context.Context, cfg domain.FeishuConfig, res S
 	}
 }
 
+// leave takes the mark off a message that gets no answer of its own.
+func (r *feishuReply) leave(ctx context.Context) {
+	ctx = context.WithoutCancel(ctx)
+	if rich, ok := r.client.(FeishuRichClient); ok {
+		marks := r.h.feishuLive.reactions
+		marks.keep(r.route.ReplyTo, r.id, feishuMark(ctx, r.h, r.id))
+		marks.SetState(ctx, rich, r.route.ReplyTo, FeishuReactionStopped)
+		marks.Forget(r.route.ReplyTo)
+	}
+	_, _ = r.h.store.PatchOutbox(ctx, r.id, map[string]any{"kept": nil})
+	_, _ = r.h.store.UpdateOutboxStatus(ctx, r.id, "canceled", 0)
+}
+
 func takeFeishuReply(ctx context.Context, h *Hub, cfg domain.FeishuConfig, ev FeishuInboundEvent) (*feishuReply, error) {
 	if ev.MessageID == "" || ev.ChatID == "" {
 		return nil, say.Errorf("飞书消息没有编号")
@@ -59,7 +74,9 @@ func takeFeishuReply(ctx context.Context, h *Hub, cfg domain.FeishuConfig, ev Fe
 	if ev.bot == nil && ev.ChatType == "p2p" && ev.SenderID != "" && ev.SenderID == cfg.OwnerOpenID && ev.ownerBinding == feishuOwnerBinding(cfg) {
 		r.route.OwnerScope = ev.ownerBinding
 	}
-	payload, err := json.Marshal(r.route)
+	kept := r.route
+	kept.Kept = keepEvent(ev)
+	payload, err := json.Marshal(kept)
 	if err != nil {
 		return nil, err
 	}
@@ -92,7 +109,7 @@ func (r *feishuReply) say(ctx context.Context, state FeishuTurnState, thread dom
 	err := say.Errorf("机器人没有连上")
 	if rich, ok := r.client.(FeishuRichClient); ok {
 		r.target.ThreadID = string(thread)
-		r.h.feishuLive.reactions.keep(r.route.ReplyTo, r.id, "")
+		r.h.feishuLive.reactions.keep(r.route.ReplyTo, r.id, feishuMark(ctx, r.h, r.id))
 		err = r.h.feishuLive.DeliverInstantReply(ctx, rich, r.target, state, text, r.key, buttons...)
 	} else if r.client != nil {
 		err = r.client.ReplyMessage(ctx, r.route.ChatID, r.route.ReplyTo, text)

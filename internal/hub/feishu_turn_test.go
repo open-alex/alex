@@ -241,7 +241,7 @@ func TestFeishuSaysWhatATaskWaitsFor(t *testing.T) {
 		waitForCondition(t, 3*time.Second, func() bool { return mock.mark("om_a") == "OnIt" }, "the work to begin")
 		mac.drop()
 		waitForCondition(t, 8*time.Second, func() bool {
-			return strings.Contains(mock.shows("card_ck_1"), "mac 不在线，还不知道做到哪了")
+			return strings.Contains(cardOpened(mock)+mock.shows("card_ck_1"), "mac 不在线，还不知道做到哪了")
 		}, "the card to say so")
 	})
 	t.Run("服务重启后还在排队", func(t *testing.T) {

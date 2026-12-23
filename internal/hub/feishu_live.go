@@ -85,6 +85,9 @@ type feishuLiveManager struct {
 	mu        sync.Mutex
 	turns     []*feishuLiveTurn // in the order they were asked for, which is the order a session goes through its own
 	approvals map[domain.ApprovalID]*feishuApprovalCardRef
+	taken     map[string]*feishuTaken // messages nothing has come of yet, see feishu_line.go
+	last      map[string]*feishuTaken // the latest one of each private chat
+	patience  time.Duration
 	wg        sync.WaitGroup
 }
 
@@ -95,6 +98,9 @@ func newFeishuLiveManager(h *Hub) *feishuLiveManager {
 			_, _ = h.store.PatchOutbox(context.WithoutCancel(ctx), row, map[string]any{"shown": map[string]string{"reaction": id}})
 		}),
 		approvals: make(map[domain.ApprovalID]*feishuApprovalCardRef),
+		taken:     map[string]*feishuTaken{},
+		last:      map[string]*feishuTaken{},
+		patience:  feishuPatience,
 	}
 }
 
@@ -102,6 +108,9 @@ func newFeishuLiveManager(h *Hub) *feishuLiveManager {
 func (m *feishuLiveManager) Stop() {
 	m.mu.Lock()
 	for _, t := range m.turns {
+		t.cancel()
+	}
+	for _, t := range m.taken {
 		t.cancel()
 	}
 	m.mu.Unlock()
@@ -132,6 +141,8 @@ func (m *feishuLiveManager) DeliverInstantReply(ctx context.Context, client Feis
 	reaction := FeishuReactionDone
 	if err != nil || state == FeishuTurnStateFailed {
 		reaction = FeishuReactionFailed
+	} else if len(buttons) > 0 {
+		reaction = FeishuReactionWaitingHuman // nothing is done before the owner has chosen
 	}
 	m.reactions.SetState(ctx, client, target.OriginMessageID, reaction)
 	return err
@@ -154,9 +165,7 @@ func (m *feishuLiveManager) StartTurn(ctx context.Context, client FeishuRichClie
 }
 
 func (m *feishuLiveManager) newTurn(ctx context.Context, client FeishuRichClient, res SendResult, target FeishuReplyTarget, showProcess bool, outboxID domain.OutboxID) *feishuLiveTurn {
-	var mark string // left there when the message was first answered with a question
-	_ = m.hub.store.Reader().QueryRowContext(ctx, `SELECT coalesce(json_extract(payload_json,'$.shown.reaction'),'') FROM outbox WHERE id=?`, outboxID).Scan(&mark)
-	m.reactions.keep(target.OriginMessageID, outboxID, mark)
+	m.reactions.keep(target.OriginMessageID, outboxID, feishuMark(ctx, m.hub, outboxID))
 	webURL := ""
 	if !target.Restricted && target.WebBaseURL != "" {
 		webURL = strings.TrimRight(target.WebBaseURL, "/") + "/c/" + string(res.ThreadID)
@@ -199,6 +208,13 @@ func (m *feishuLiveManager) newTurn(ctx context.Context, client FeishuRichClient
 		cancel:   cancel,
 		wakeCh:   make(chan struct{}, 1),
 	}
+}
+
+// feishuMark is Alex's mark on a message, left there for instance when it was
+// first answered with a question.
+func feishuMark(ctx context.Context, h *Hub, row domain.OutboxID) (id string) {
+	_ = h.store.Reader().QueryRowContext(ctx, `SELECT coalesce(json_extract(payload_json,'$.shown.reaction'),'') FROM outbox WHERE id=?`, row).Scan(&id)
+	return id
 }
 
 // handOn passes everything a turn has shown on to the message that was added to
