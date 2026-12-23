@@ -1382,7 +1382,12 @@ func stageAttachments(
 		}
 
 		safeName := sanitizeAttachmentSegment(ref.Name, ref.ID)
-		destPath := filepath.Join(stageDir, safeName)
+		own := filepath.Join(stageDir, ref.ID) // many files are called image.png
+		if err := os.MkdirAll(own, 0o700); err != nil {
+			_ = resp.Body.Close()
+			return nil, stageDir, err
+		}
+		destPath := filepath.Join(own, safeName)
 		if !protocol.IsWithinScopeRoots(destPath, []string{stageDir}) {
 			_ = resp.Body.Close()
 			return nil, stageDir, fmt.Errorf("attachment path escapes stage dir")

@@ -676,3 +676,75 @@ func (k *talk) revision() string {
 	}
 	return p.Revision
 }
+
+// The next executor has to see the picture itself. Its name alone sent Claude
+// searching the whole disk for it.
+func TestSwitchingExecutorsHandsOverThePictures(t *testing.T) {
+	k := newTalk(t)
+	k.h.assets = NewAssetStore(k.h.store, t.TempDir(), 0)
+	file := func(id, name, kind string, size int64) string {
+		if _, err := k.h.store.CreateAsset(t.Context(), domain.Asset{ID: id, Name: name, ContentType: kind, SizeBytes: size, SHA256: id, StoragePath: id}); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	ids := func(cmd protocol.DispatchCommandParams) string {
+		var list []string
+		for _, a := range cmd.Attachments {
+			list = append(list, a.ID)
+		}
+		return strings.Join(list, " ")
+	}
+	k.answers(k.send("这啥意思", map[string]any{"asset_ids": []string{file("ast_pay", "pay.png", "image/png", 3)}}, nil), "付款失败的截图")
+	k.answers(k.send("别看这张", map[string]any{"asset_ids": []string{file("ast_gone", "gone.png", "image/png", 3)}}, nil), "好")
+	k.recall("别看这张")
+	k.answers(k.send("还有合同", map[string]any{"asset_ids": []string{file("ast_lease", "lease.pdf", "application/pdf", 3)}}, nil), "看过了")
+	if more := k.send("再说一遍", nil, nil); len(more.Attachments) != 0 {
+		t.Fatalf("Codex has the files already and got %s again", ids(more))
+	} else {
+		k.answers(more, "好")
+	}
+
+	taken := k.send("图上的订单号发我", map[string]any{"harness": "cc", "asset_ids": []string{file("ast_new", "new.png", "image/png", 3)}}, nil)
+	if got := ids(taken); got != "ast_new ast_lease ast_pay" {
+		t.Errorf("Claude got %q", got)
+	}
+	k.wantIn(taken.LedgerBlock, "pay.png", "之前的附件已经随这次一起给你")
+	const why = "已换新会话，原因是执行器从 Codex 换成了 Claude Code"
+	k.wantTold(why + "。最初的要求、改过的文件、最近几轮对话和 2 个附件已经带过去。")
+	k.answers(taken, "订单号 1024")
+	if more := k.send("电话呢", map[string]any{"harness": "cc"}, nil); len(more.Attachments) != 0 {
+		t.Errorf("the same session got %s again", ids(more))
+	} else {
+		k.answers(more, "没有")
+	}
+
+	// Whoever wants to begin afresh gets nothing of it.
+	afresh := k.send("重新来", map[string]any{"harness": "cc", "force_new_session": true}, nil)
+	if len(afresh.Attachments) != 0 {
+		t.Errorf("a fresh start got %s", ids(afresh))
+	}
+	k.answers(afresh, "好")
+
+	// There is a limit to it, and the owner is told what stays behind.
+	k.answers(k.send("大文件", map[string]any{"harness": "cc", "asset_ids": []string{file("ast_big", "big.zip", "application/zip", carriedFileBytes-1), file("ast_big2", "big2.zip", "application/zip", 2)}}, nil), "收到")
+	taken = k.send("接着看", nil, nil)
+	if got := ids(taken); got != "ast_big" {
+		t.Errorf("Codex got %q", got)
+	}
+	k.wantIn(k.told()[len(k.told())-1], "和 1 个附件已经带过去", "还有 1 个没有带")
+}
+
+func TestNewSessionNamesEverythingThatChanged(t *testing.T) {
+	last := domain.Session{NodeID: "a", Harness: domain.HarnessCC, Model: "opus", PermissionMode: domain.PermDefault, CWD: "."}
+	next := last
+	next.NodeID, next.Harness, next.Model, next.PermissionMode = "b", domain.HarnessCodex, "", domain.PermPlan
+	if got, want := whyOther(last, next), "换了设备、执行器从 Claude Code 换成了 Codex、换了权限"; got != want {
+		t.Errorf("told %q, want %q", got, want)
+	}
+	next = last
+	next.Model, next.CWD = "haiku", "/work"
+	if got, want := whyOther(last, next), "换了模型或思考强度、换了目录"; got != want {
+		t.Errorf("told %q, want %q", got, want)
+	}
+}

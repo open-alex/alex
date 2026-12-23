@@ -396,7 +396,7 @@ type SendResult struct {
 
 // startTurn begins the next turn of a conversation that is at rest, or adds to
 // the one under way. Send decides which.
-func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error) {
+func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, failed error) {
 	if req.modelPrompt == "" {
 		req.modelPrompt = req.Prompt
 	}
@@ -646,18 +646,13 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 			title = string([]rune(title)[:48]) + "..."
 		}
 		th, err = h.store.CreateThread(ctx, domain.Thread{
-			ChatID:       chat.ID,
-			AgentID:      ag.ID,
-			PersonaID:    per.ID,
-			MissionID:    req.MissionID,
-			TargetNodeID: node.ID,
-			Title:        title,
-			Status:       "open",
-			SlotState:    domain.SlotIdle,
+			ChatID: chat.ID, AgentID: ag.ID, PersonaID: per.ID, MissionID: req.MissionID,
+			TargetNodeID: node.ID, Title: title, Status: "open", SlotState: domain.SlotIdle,
 		})
 		if err != nil {
 			return SendResult{}, err
 		}
+		defer dropUnsaid(ctx, h, th.ID, &failed)
 	}
 
 	if req.feishuRoute != nil && th.ChatID != chat.ID && !pageConversation(ctx, h, req, th) {
@@ -875,8 +870,9 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	}
 
 	var note, notice string
+	var before []protocol.AttachmentRef
 	if priorSess != nil && sess.CLISessionRef == "" {
-		note, notice, err = handOver(ctx, h, handoff{thread: th, from: *priorSess, to: sess, said: words[0].ID, why: fresh, clean: clean,
+		note, notice, before, err = handOver(ctx, h, handoff{thread: th, from: *priorSess, to: sess, said: words[0].ID, why: fresh, clean: clean,
 			allowed: owner && th.AgentID == ag.ID && th.PersonaID == per.ID, private: privateContext})
 	}
 	aside, e := tellAside(ctx, h, th, sess.ID, skills.aside)
@@ -887,7 +883,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	// A resumed CLI already has the transcript. Queue state, global alerts,
 	// message echoes and unmodified personal data do not belong in a turn.
 	if external {
-		ledger, note = domain.WorkingStateLedger{}, ""
+		ledger, note, before = domain.WorkingStateLedger{}, "", nil
 	}
 	deltaBlock, stamp := h.turnDelta(ctx, sess, reuseExisting, ownerData, ledger, note)
 	if privateContext != "" {
@@ -926,7 +922,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 		PrefixBlock:    snap.SystemText,
 		LedgerBlock:    deltaBlock,
 		UserPrompt:     req.modelPrompt,
-		Attachments:    dispatchAttachments,
+		Attachments:    append(dispatchAttachments, before...),
 		ToolsHash:      snap.ToolsHash,
 		PrefixHash:     snap.PrefixHash,
 	}
