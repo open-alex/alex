@@ -221,8 +221,9 @@ func TestFeishuShowsAnAnswerThatCameBeforeItsCard(t *testing.T) {
 // it does not stay "in progress".
 func TestFeishuCardFindsWhoeverTookOver(t *testing.T) {
 	for _, shows := range []bool{true, false} {
-		for cardAfter := range 6 {
-			t.Run(fmt.Sprintf("process shown: %v, card after step %d", shows, cardAfter), func(t *testing.T) {
+		for at := range 10 {
+			cardAfter, late := at%6, at > 5 // late: the card looks only once everything is over
+			t.Run(fmt.Sprintf("process shown: %v, card after step %d, late: %v", shows, cardAfter, late), func(t *testing.T) {
 				h, mac, mock := feishuDesk(t)
 				showProcess(t, h, shows)
 				if w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]string{{"harness": "cc"}, {"harness": "fake"}}, "is_default": true}, nil); w.Code != 200 {
@@ -259,8 +260,14 @@ func TestFeishuCardFindsWhoeverTookOver(t *testing.T) {
 					func() { mac.event(second.SessionID, protocol.EventSessionCompleted, ending(second, map[string]any{})) },
 				} {
 					if step(); i == cardAfter {
+						if late {
+							holdCards(h, res.ThreadID, 1)
+						}
 						reply.answer(ctx, cfg, res)
 					}
+				}
+				if late {
+					holdCards(h, res.ThreadID, -1)
 				}
 				// Without a card the answer goes out as any other message, and nothing was marked.
 				ends := map[bool]string{true: "DONE"}[cardAfter < 4]
@@ -269,7 +276,7 @@ func TestFeishuCardFindsWhoeverTookOver(t *testing.T) {
 				if !strings.Contains(got, "手册分三章") || strings.Contains(got, "没做完") {
 					t.Fatalf("under the message: %s", got)
 				}
-				if cardAfter < 4 && !strings.Contains(got, "改由") {
+				if cardAfter < 4 && (!strings.Contains(got, "改由") || shows && (!strings.Contains(got, ">Fake<") || strings.Contains(got, ">Claude Code<"))) {
 					t.Errorf("it does not say who took over: %s", got)
 				}
 			})
@@ -304,9 +311,24 @@ func TestFeishuCardHearsOfATakeoverThatIsOver(t *testing.T) {
 	}
 }
 
+// holdCards keeps the cards of a conversation from looking at what became of
+// their turn, as while its end is being recorded.
+func holdCards(h *Hub, tid domain.ThreadID, n int) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.ending[tid] += n
+}
+
 // Words said into the first turn hold the answer from then on, also if their
-// card comes after somebody else took that turn over.
+// card comes after somebody else took that turn over. If the answer is there by
+// then, both have it.
 func TestFeishuCardOfAnAddedWordFindsWhoeverTookOver(t *testing.T) {
+	for _, late := range []bool{false, true} {
+		t.Run(fmt.Sprint("late: ", late), func(t *testing.T) { addedWordFindsWhoeverTookOver(t, late) })
+	}
+}
+
+func addedWordFindsWhoeverTookOver(t *testing.T, late bool) {
 	h, mac, mock := feishuDesk(t)
 	if w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]string{{"harness": "fake"}, {"harness": "cc"}}, "is_default": true}, nil); w.Code != 200 {
 		t.Fatalf("%d %s", w.Code, w.Body)
@@ -326,11 +348,22 @@ func TestFeishuCardOfAnAddedWordFindsWhoeverTookOver(t *testing.T) {
 	}
 	mac.event(first.SessionID, protocol.EventSessionError, ending(first, map[string]any{"error_class": domain.ErrRateLimit, "message": "429"}))
 	second := mac.dispatched(2)
-	reply.answer(ctx, cfg, res)
+	merged := func() bool { return strings.Contains(mock.under("om_a"), "结果回在后一句下面") }
+	if late {
+		waitForCondition(t, 5*time.Second, func() bool { return strings.Contains(mock.under("om_a"), "改由") }, "the first card to go on with the other one")
+		holdCards(h, res.ThreadID, 1)
+	}
+	if reply.answer(ctx, cfg, res); !late {
+		waitForCondition(t, 5*time.Second, merged, "the first message to hand on")
+	}
 	mac.event(second.SessionID, protocol.EventAssistantMessage, ending(second, map[string]any{"text": "手册分三章"}))
 	mac.event(second.SessionID, protocol.EventSessionCompleted, ending(second, map[string]any{}))
+	if late {
+		waitForCondition(t, 5*time.Second, func() bool { return mock.mark("om_a") == "DONE" }, "the first message to have the answer")
+		holdCards(h, res.ThreadID, -1)
+	}
 	waitForCondition(t, 5*time.Second, func() bool { return len(pendingRows(t, h)) == 0 && mock.mark("om_b") == "DONE" }, "the end of the turn")
-	if a, b := mock.under("om_a"), mock.under("om_b"); !strings.Contains(b, "手册分三章") || strings.Contains(a, "手册分三章") || !strings.Contains(a, "结果回在后一句下面") {
+	if a, b := mock.under("om_a"), mock.under("om_b"); !strings.Contains(b, "手册分三章") || !strings.Contains(b, ">Claude Code<") || strings.Contains(a, "手册分三章") != late || merged() == late {
 		t.Fatalf("under the first message: %s\nunder the second: %s", a, b)
 	}
 }

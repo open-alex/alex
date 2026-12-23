@@ -256,14 +256,25 @@ func (m *feishuLiveManager) removeTurn(t *feishuLiveTurn) {
 	m.mu.Unlock()
 }
 
-// carryOn keeps the card open for the executor that takes over at a limit. Words
-// said into that turn may have a card with it already, and they get the answer.
+// carryOn keeps the card open for the executor that takes over at a limit.
 func (m *feishuLiveManager) carryOn(from domain.SessionID, res SendResult) {
 	m.mu.Lock()
 	t := m.open(from)
+	m.mu.Unlock()
 	if t != nil {
-		first := m.open(res.SessionID)
-		t.mu.Lock()
+		m.move(t, res)
+	}
+}
+
+// move hands a card to the session that has its turn now, and reports whether it
+// was somebody else's before. Words said into that turn may have a card with
+// that session already, and the later ones get the answer.
+func (m *feishuLiveManager) move(t *feishuLiveTurn, res SendResult) bool {
+	m.mu.Lock()
+	first := m.open(res.SessionID)
+	t.mu.Lock()
+	moves := !t.finished && t.sessionID != res.SessionID
+	if moves {
 		t.sessionID, t.moved = res.SessionID, true
 		t.snap.SessionID, t.snap.NodeName, t.snap.Harness, t.snap.Model = string(res.SessionID), res.NodeName, string(res.Harness), res.Model
 		t.snap.Notice, t.snap.Markdown, t.finalText = strings.TrimSpace(res.Notice+"\n\n"+strings.Join(t.receipts, "\n\n")), "", ""
@@ -271,20 +282,14 @@ func (m *feishuLiveManager) carryOn(from domain.SessionID, res SendResult) {
 			t.snap.Notice = "" // it is on the other one
 			first.handOn(t)
 		}
-		t.mu.Unlock()
 	}
+	t.mu.Unlock()
 	m.mu.Unlock()
-	if t == nil {
-		return
+	if moves {
+		joinTurn(t.ctx, m.hub, t.outboxID, res)
+		t.wake(true)
 	}
-	joinTurn(t.ctx, m.hub, t.outboxID, res)
-	t.wake(true)
-}
-
-func (m *feishuLiveManager) sessionOf(t *feishuLiveTurn) domain.SessionID {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return t.sessionID
+	return moves
 }
 
 // missed ends a turn that was over before its card could hear of it. It reports

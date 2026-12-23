@@ -119,19 +119,17 @@ func endedUnseen(ctx context.Context, h *Hub, t *feishuLiveTurn) (told bool, wor
 		if err != nil {
 			return false, "", ""
 		}
+		by := d.Item.SessionID
+		if !open {
+			_ = h.store.Reader().QueryRowContext(ctx, `SELECT session_id FROM instructions WHERE json_extract(item,'$.input_message_id')=? ORDER BY rowid DESC LIMIT 1`, turn).Scan(&by)
+		}
+		if sess, err := h.store.GetSession(ctx, by); err == nil && h.feishuLive.move(t, SendResult{SessionID: sess.ID, ThreadID: t.threadID, NodeName: nodeLabel(ctx, h, sess.NodeID), Harness: sess.Harness, Model: sess.Model, Notice: whyNew(ctx, h, sess.ID)}) {
+			continue
+		}
 		if !open {
 			words, state = howItEnded(ctx, h, domain.Message{ID: turn, ThreadID: t.threadID}, t.target.Restricted)
-			return false, words, state
 		}
-		from := h.feishuLive.sessionOf(t)
-		if d.Item.SessionID == from {
-			return false, "", ""
-		}
-		sess, err := h.store.GetSession(ctx, d.Item.SessionID)
-		if err != nil {
-			return false, "", ""
-		}
-		h.feishuLive.carryOn(from, SendResult{SessionID: sess.ID, ThreadID: t.threadID, NodeName: nodeLabel(ctx, h, sess.NodeID), Harness: sess.Harness, Model: sess.Model, Notice: whyNew(ctx, h, sess.ID)})
+		return false, words, state
 	}
 }
 
