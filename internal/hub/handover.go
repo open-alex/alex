@@ -86,10 +86,13 @@ func carryOn(ctx context.Context, h *Hub) {
 // carryOnce reports true when it began something, and it is worth another look.
 func carryOnce(ctx context.Context, h *Hub, tid domain.ThreadID, run coverageRun) bool {
 	rows, err := rowsOf(ctx, h, run, run.Items)
-	if err == nil { // something may have gone out at the very moment he called it off
-		_, err = stopPieces(ctx, h, run.ID, rows)
+	if err != nil {
+		return false
 	}
-	if err != nil || heardThere(ctx, h, tid) {
+	// Something may have gone out at the very moment he called it off. What cannot
+	// be stopped now is tried again at the next look.
+	_, _ = stopPieces(ctx, h, run.ID, rows)
+	if heardThere(ctx, h, tid) {
 		return false
 	}
 	if why := whyEnough(ctx, h, run); why != "" && run.Why == "" {
