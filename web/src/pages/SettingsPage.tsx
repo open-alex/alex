@@ -332,7 +332,7 @@ const sections = [
   ["skills", t`技能`, Blocks],
   ["mcp", t`MCP 服务`, Plug],
   ["hooks", t`Hooks 与插件`, Workflow],
-  ["migration", t`迁移与机器人`, Package],
+  ["migration", t`迁移核对`, Package],
   ["language", "语言 / Language", Languages],
   ["more", t`其他设置`, Settings],
 ] as const;
