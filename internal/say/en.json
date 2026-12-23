@@ -1292,6 +1292,7 @@
   "这种格式我还读不了": "I cannot read this format yet",
   "这轮任务没有在这台设备上运行": "This turn is not running on this device",
   "这里只看得到对话，事项的进度请到网页的进度页查看。": "Only chats are visible here. For missions, see the progress page on the web.",
+  "这里没有「%s」的凭据，启动不了。在网页「设备」页点「配对设备」填同一个名字，再到这里运行给出的命令": "There are no credentials for “%s” here, so it cannot start. On the Devices page choose Pair device, enter the same name, then run the command it gives you here",
   "进度读取失败": "The progress could not be read",
   "连不上：%w": "Cannot connect: %w",
   "连接与本机授权不符": "The connection does not match what this device authorized",

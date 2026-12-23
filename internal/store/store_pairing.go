@@ -81,6 +81,11 @@ func (s *Store) CreatePairingToken(ctx context.Context, rec domain.PairingTokenR
 	return err
 }
 
+func (s *Store) DeletePairingToken(ctx context.Context, tokenHash string) error {
+	_, err := s.writer.ExecContext(ctx, `DELETE FROM pairing_tokens WHERE token_hash=?`, tokenHash)
+	return err
+}
+
 // ConsumePairingToken atomically marks the pairing token consumed (invalidating its
 // paired bootstrap token too) and creates or rotates the target node's revocable credential.
 func (s *Store) ConsumePairingToken(ctx context.Context, tokenHash, nodeID, nodeName, nodeTokenHash string, now time.Time, online func(domain.NodeID) bool) (domain.Node, error) {

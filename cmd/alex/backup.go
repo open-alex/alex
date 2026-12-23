@@ -229,6 +229,16 @@ func lockHubHome(home string) (*os.File, error) {
 	return f, nil
 }
 
+// hubRuns tells whether a Hub serves this home right now.
+func hubRuns(home string) bool {
+	f, err := os.Open(filepath.Join(home, ".hub.lock"))
+	if err != nil {
+		return false
+	}
+	defer func() { _ = f.Close() }()
+	return errors.Is(syscall.Flock(int(f.Fd()), syscall.LOCK_SH|syscall.LOCK_NB), syscall.EWOULDBLOCK)
+}
+
 // Prepare every artifact off to the side. Only publish a migrated, safe-landing
 // database after validating the archive and rebuilding all derived indexes.
 func restoreHub(ctx context.Context, cfg appConfig, from string) (string, error) {

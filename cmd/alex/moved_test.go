@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -127,31 +129,132 @@ func TestThisMachineComesBackWithoutItsFiles(t *testing.T) {
 	}
 }
 
+// up runs a device from its home until stopped.
+func (s station) up(home string, args ...string) (stop func()) {
+	s.Helper()
+	return start(s.T, func(ctx context.Context) error {
+		return runNodeCmd(ctx, appConfig{Home: home, HubURL: s.url}, append([]string{"up", "--harnesses", "fake"}, args...))
+	})
+}
+
+func (s station) connected(name string) bool {
+	var list struct{ Nodes []domain.Node }
+	_ = httpDoJSON(s.Context(), http.MethodGet, s.url+"/api/v1/nodes", nil, &list)
+	return slices.ContainsFunc(list.Nodes, func(n domain.Node) bool { return n.Name == name && n.Status == domain.NodeOnline })
+}
+
+// record is what the database in this home knows about a device, and about codes to pair one.
+func record(t *testing.T, home, name string) (key string, codes int) {
+	t.Helper()
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(home, "alex.db")+"?mode=ro&_pragma=busy_timeout(5000)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if err := db.QueryRow(`SELECT auth_token_hash, (SELECT count(*) FROM pairing_tokens) FROM nodes WHERE name=?`, name).Scan(&key, &codes); err != nil {
+		t.Fatal(err)
+	}
+	return key, codes
+}
+
+// refuses starts a device that has no token. It has to be told to pair again, and nothing may change.
+func (s station) refuses(why, home, name string, args ...string) {
+	s.Helper()
+	dir := filepath.Join(home, "nodes", name)
+	_, missing := os.Stat(dir)
+	key, codes := record(s.T, home, name)
+	ctx, cancel := context.WithTimeout(s.Context(), 5*time.Second)
+	defer cancel()
+	err := runNodeCmd(ctx, appConfig{Home: home, HubURL: s.url}, append([]string{"up", "--harnesses", "fake", "--name", name, "--hub-url", s.url}, args...))
+	if err == nil || !strings.Contains(err.Error(), "配对设备") {
+		s.Errorf("%s: %v", why, err)
+	}
+	if now, left := record(s.T, home, name); now != key || left != codes {
+		s.Errorf("%s: the credentials of the device were replaced, or a code was left behind", why)
+	}
+	if _, err := os.Stat(dir); (err == nil) != (missing == nil) {
+		s.Errorf("%s: left a directory behind", why)
+	}
+}
+
 // The device of this machine may also run on its own, next to the Hub.
 func TestADeviceNextToTheHubComesBackWithoutItsToken(t *testing.T) {
 	home := t.TempDir()
-	cfg := appConfig{Home: home}
 	command(t, home, "init")
-	if err := runNodeCmd(t.Context(), cfg, []string{"pair", "--name", "desk"}); err != nil {
+	if err := runNodeCmd(t.Context(), appConfig{Home: home}, []string{"pair", "--name", "desk"}); err != nil {
 		t.Fatal(err)
 	}
 	s := serve(t, home, "--local-node=false")
+	defer func() { s.stop() }()
+	token := filepath.Join(home, "nodes", "desk", "token")
+	stop := s.up(home, "--name", "desk")
+	thread := s.say("", "凭据还在")
+	if err := os.Remove(token); err != nil {
+		t.Fatal(err)
+	}
+	s.refuses("still connected", home, "desk")
+	stop()
+	s.until("the device to go", func() bool { return !s.connected("desk") })
+
+	stop = s.up(home, "--name", "desk")
+	s.say(thread, "凭据丢过一次")
+	stop()
+	s.until("the device to go", func() bool { return !s.connected("desk") })
+
+	// The Hub moved to another computer. What the old one still has is history.
+	command(t, home, "backup", "--out", filepath.Join(home, "backup.zip"))
+	moved := t.TempDir()
+	command(t, moved, "restore", "--from", filepath.Join(home, "backup.zip"))
+	if err := os.Remove(token); err != nil {
+		t.Fatal(err)
+	}
+	after := serve(t, moved, "--local-node=false")
+	defer after.stop()
+	key, _ := record(t, moved, "desk")
+	after.refuses("the old Hub still runs", home, "desk")
+	s.stop()
+	s.stop = func() {}
+	after.refuses("an old database is left", home, "desk")
+	if now, _ := record(t, moved, "desk"); now != key {
+		t.Error("the new Hub gave the credentials away")
+	}
+}
+
+func TestADeviceOfAnotherComputerKeepsItsPlace(t *testing.T) {
+	home, away := t.TempDir(), t.TempDir()
+	command(t, home, "init")
+	s := serve(t, home)
 	defer s.stop()
-	up := func(home string) error {
-		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
-		defer cancel()
-		return runNodeCmd(ctx, appConfig{Home: home}, []string{"up", "--name", "desk", "--harnesses", "fake", "--hub-url", s.url})
-	}
-	if err := os.Remove(filepath.Join(home, "nodes", "desk", "token")); err != nil {
+	s.until("the Hub", s.online)
+	var paired struct{ Token string }
+	if err := httpDoJSON(t.Context(), http.MethodPost, s.url+"/api/v1/nodes/pair", map[string]string{"name": "laptop"}, &paired); err != nil {
 		t.Fatal(err)
 	}
-	// Any other computer has to be paired again, and is told so.
-	if err := up(t.TempDir()); err == nil || !strings.Contains(err.Error(), "--pair-token") {
+	stop := s.up(away, "--name", "laptop", "--hub-url", s.url, "--token", paired.Token)
+	s.until("the laptop", func() bool { return s.connected("laptop") })
+	s.refuses("the laptop is connected", home, "laptop")
+	key, _ := record(t, home, "laptop")
+	pair := func(why string, args ...string) {
+		t.Helper()
+		err := runNodeCmd(t.Context(), appConfig{Home: home}, append([]string{"pair", "--name", "laptop"}, args...))
+		if now, _ := record(t, home, "laptop"); err == nil || now != key {
+			t.Errorf("paired over a device %s: %v", why, err)
+		}
+	}
+	pair("nobody asked to replace")
+	pair("that is connected", "--replace")
+	if !s.connected("laptop") {
+		t.Error("the laptop was pushed out")
+	}
+	stop()
+	s.until("the laptop to go", func() bool { return !s.connected("laptop") })
+	s.refuses("the laptop is away", home, "laptop")
+	pair("nobody asked to replace")
+	if err := os.MkdirAll(filepath.Join(home, "nodes", "spare"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	stop := start(t, func(ctx context.Context) error {
-		return runNodeCmd(ctx, cfg, []string{"up", "--name", "desk", "--harnesses", "fake", "--hub-url", s.url})
-	})
-	defer stop()
-	s.say("", "凭据丢过一次")
+	if err := os.WriteFile(filepath.Join(home, "nodes", "spare", "journal.db"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s.refuses("the directory belongs to another device", home, "laptop", "--node-id", "spare")
 }
