@@ -514,6 +514,10 @@ msgstr "{count} 模型（缓存）"
 msgid "{deadline} · 同一目录还有 {0} 件任务在等它"
 msgstr "{deadline} · 同一目录还有 {0} 件任务在等它"
 
+#: src/components/chat/LiveExecutionTimeline.tsx
+msgid "{denied} 次你没批准"
+msgstr "{denied} 次你没批准"
+
 #: src/components/models/modelUtils.ts
 msgid "{diffHr}h 前"
 msgstr "{diffHr}h 前"
@@ -1503,6 +1507,19 @@ msgstr "你改到了别处"
 #: src/components/models/ClassifierPanel.tsx
 msgid "你没发"
 msgstr "你没发"
+
+#: src/components/chat/LiveExecutionTimeline.tsx
+msgid "你没批准"
+msgstr "你没批准"
+
+#. placeholder {0}: cmd || t`命令`
+#: src/components/chat/LiveExecutionTimeline.tsx
+msgid "你没批准 {0}"
+msgstr "你没批准 {0}"
+
+#: src/components/chat/LiveExecutionTimeline.tsx
+msgid "你没批准，没有执行"
+msgstr "你没批准，没有执行"
 
 #: src/pages/ChannelsPage.tsx
 msgid "你的飞书账号（Owner OpenID）"
@@ -2589,6 +2606,11 @@ msgstr "另一个事项完成"
 msgid "另有 {extraCount} 台设备未在图内展开"
 msgstr "另有 {extraCount} 台设备未在图内展开"
 
+#. placeholder {0}: formatTurnDuration(waited)
+#: src/components/chat/LiveExecutionTimeline.tsx
+msgid "另等你批准 {0}"
+msgstr "另等你批准 {0}"
+
 #: src/pages/ProjectsPage.tsx
 msgid "只列出未归类的事项，关联时不会自动执行。"
 msgstr "只列出未归类的事项，关联时不会自动执行。"
@@ -2832,11 +2854,6 @@ msgstr "命令仅可使用一次 · 若新设备尚未刷新 PATH，可用 <0>~/
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "命令仅可使用一次，兑换后自动失效"
 msgstr "命令仅可使用一次，兑换后自动失效"
-
-#. placeholder {0}: cmd ? ` (${cmd})` : ""
-#: src/components/chat/LiveExecutionTimeline.tsx
-msgid "命令执行失败{0}"
-msgstr "命令执行失败{0}"
 
 #: src/components/nodes/NodeVersion.tsx
 msgid "和 Alex 不是同一版"
@@ -3090,7 +3107,6 @@ msgid "天"
 msgstr "天"
 
 #: src/components/chat/chatUtils.ts
-#: src/components/chat/LiveExecutionTimeline.tsx
 #: src/lib/workStatus.ts
 #: src/pages/NodeDetailPage.tsx
 #: src/shell/CommandPalette.tsx
@@ -7226,6 +7242,15 @@ msgstr "等什么"
 msgid "等你"
 msgstr "等你"
 
+#: src/components/chat/LiveExecutionTimeline.tsx
+msgid "等你批准"
+msgstr "等你批准"
+
+#. placeholder {0}: cmd || t`命令`
+#: src/components/chat/LiveExecutionTimeline.tsx
+msgid "等你批准 {0}"
+msgstr "等你批准 {0}"
+
 #. placeholder {0}: pending.name
 #: src/components/nodes/PendingPairLine.tsx
 msgid "等待 {0} 连接"
@@ -8485,6 +8510,10 @@ msgstr "退出失败，请重试。"
 #: src/shell/RemoteAccess.tsx
 msgid "退出登录"
 msgstr "退出登录"
+
+#: src/components/chat/LiveExecutionTimeline.tsx
+msgid "退出码非 0"
+msgstr "退出码非 0"
 
 #: src/components/MissionActions.tsx
 msgid "适合需要多轮推进和验收的目标。保存不执行任务，修订历史将保留。"

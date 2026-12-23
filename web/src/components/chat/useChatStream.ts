@@ -7,16 +7,18 @@ import { subscribeToStream } from "@/api/useEvents";
 type Detail = Awaited<ReturnType<typeof api.threadDetail>>;
 type Paragraph = { id: string; revision: number; text: string };
 type Stream = {
-  thread: string;
   session?: string;
   paragraph?: Paragraph;
   tools: Record<string, ToolRunSummary>;
   note: string;
 };
+/**
+ * `kept` was on the page when its turn ended, or when the connection was lost.
+ * It stays until the conversation has been read again, which is where the answer is.
+ */
+type View = { thread?: string; now: Stream; kept?: { stream: Stream; at: number } };
 
-function empty(thread = ""): Stream {
-  return { thread, tools: {}, note: "" };
-}
+const empty = (): Stream => ({ tools: {}, note: "" });
 
 function snapshot(detail?: Detail): Paragraph {
   return {
@@ -26,26 +28,31 @@ function snapshot(detail?: Detail): Paragraph {
   };
 }
 
+const newer = (live: Paragraph | undefined, saved: Paragraph) =>
+  !live || (saved.id === live.id && saved.revision > live.revision) ? saved : live;
+
 // The Shell owns the one EventSource. Stream deltas bypass the normal query
 // debounce. A snapshot is only needed on entry, reconnect or a missed chunk.
-export function useChatStream(thread: string | undefined, detail?: Detail) {
+export function useChatStream(thread: string | undefined, detail: Detail | undefined, readAt: number) {
   const qc = useQueryClient();
-  const latest = useRef(detail);
-  latest.current = detail;
-  const [view, setView] = useState<Stream>(empty);
+  const latest = useRef({ detail, readAt });
+  latest.current = { detail, readAt };
+  const [view, setView] = useState<View>({ now: empty() });
   useEffect(() => {
-    let stream = empty(thread);
-    setView(stream);
+    let stream = empty();
+    let kept: View["kept"];
+    setView({ thread, now: stream });
     if (!thread) return;
     let frame = 0;
     let recovering = false;
     let closed = false;
+    const show = () => {
+      cancelAnimationFrame(frame);
+      frame = 0;
+      setView({ thread, now: { ...stream }, kept });
+    };
     const paint = () => {
-      if (frame) return;
-      frame = requestAnimationFrame(() => {
-        frame = 0;
-        setView({ ...stream });
-      });
+      frame ||= requestAnimationFrame(show);
     };
     const refreshDetail = async () => {
       const queryKey = ["thread", thread];
@@ -60,31 +67,25 @@ export function useChatStream(thread: string | undefined, detail?: Detail) {
       });
       if (!closed) return qc.invalidateQueries({ queryKey });
     };
-    function recover() {
+    const recover = () => {
       if (recovering) return;
       recovering = true;
       void refreshDetail().finally(() => {
         recovering = false;
-        if (closed) return;
-        const current = snapshot(latest.current);
-        if (
-          !stream.paragraph ||
-          current.id !== stream.paragraph.id ||
-          current.revision >= stream.paragraph.revision
-        ) {
-          stream.paragraph = undefined;
-          paint();
-        }
       });
-    }
+    };
+    /** What comes next is another piece. The one on the page stays until it can be read. */
+    const letGo = () => {
+      const { detail, readAt } = latest.current;
+      const paragraph = newer(stream.paragraph, snapshot(detail));
+      kept = { stream: kept && kept.at >= readAt ? kept.stream : { ...stream, paragraph }, at: Date.now() };
+      stream = empty();
+      show();
+      void refreshDetail();
+    };
     const unsubscribe = subscribeToStream((type, p) => {
-      if (type === "ready") {
-        // The first snapshot may have been read before this SSE subscription.
-        stream = empty(thread);
-        paint();
-        recover();
-        return;
-      }
+      // The first snapshot may have been read before this SSE subscription.
+      if (type === "ready") return letGo();
       if (p.thread_id !== thread) return;
       const session = String(p.session_id ?? "");
       const terminal =
@@ -94,18 +95,12 @@ export function useChatStream(thread: string | undefined, detail?: Detail) {
       if (terminal) {
         // A new executor can finish before its session appears in the
         // detail query. Match the stream we actually painted first.
-        const active = stream.session ?? latest.current?.session?.ID;
+        const active = stream.session ?? latest.current.detail?.session?.ID;
         if (session && active && session !== active) return;
-        stream = empty(thread);
-        cancelAnimationFrame(frame);
-        frame = 0;
-        setView(stream);
-        void refreshDetail();
-        return;
+        return letGo();
       }
       if (session) {
-        if (stream.session && stream.session !== session)
-          stream = empty(thread);
+        if (stream.session && stream.session !== session) letGo();
         stream.session = session;
       }
       if (type === "assistant.delta") {
@@ -115,10 +110,13 @@ export function useChatStream(thread: string | undefined, detail?: Detail) {
           recover();
           return;
         }
-        const saved = snapshot(latest.current);
-        let prior = stream.paragraph ?? saved;
-        if (prior.id !== id)
+        const saved = snapshot(latest.current.detail);
+        let prior = newer(stream.paragraph, saved);
+        if (prior.id !== id) {
+          if (stream.paragraph?.text) letGo();
+          stream.session = session;
           prior = saved.id === id ? saved : { id, text: "", revision: 0 };
+        }
         if (revision <= prior.revision) return;
         if (revision !== prior.revision + 1) {
           recover();
@@ -135,7 +133,7 @@ export function useChatStream(thread: string | undefined, detail?: Detail) {
         if (!run?.id) return;
         const prev =
           stream.tools[run.id] ??
-          latest.current?.tool_runs?.find((t) => t.id === run.id);
+          latest.current.detail?.tool_runs?.find((t) => t.id === run.id);
         const merged: ToolRunSummary = {
           ...prev,
           ...run,
@@ -166,7 +164,7 @@ export function useChatStream(thread: string | undefined, detail?: Detail) {
           const id = String(p.activity_id ?? "");
           const prev =
             stream.tools[id] ??
-            latest.current?.tool_runs?.find((t) => t.id === id);
+            latest.current.detail?.tool_runs?.find((t) => t.id === id);
           if (!prev || prev.message_id) return;
           const output = (
             (prev.output_preview ?? "") + String(p.text ?? "")
@@ -191,9 +189,10 @@ export function useChatStream(thread: string | undefined, detail?: Detail) {
     };
   }, [thread, qc]);
 
-  const active = view.thread === thread ? view : empty();
+  const kept = view.kept && view.kept.at >= readAt ? view.kept.stream : undefined;
+  const active = view.thread === thread ? (kept ?? view.now) : empty();
   const saved = snapshot(detail);
-  const p = active.paragraph;
+  const p = newer(active.paragraph, saved);
   // HTTP and SSE are independent. The durable reply may be on screen before
   // the terminal event arrives, especially when switching executors.
   const last = detail?.messages?.at(-1);
@@ -202,11 +201,6 @@ export function useChatStream(thread: string | undefined, detail?: Detail) {
     active.session &&
     last?.SenderType === "assistant" &&
     last.SessionID === active.session &&
-    p?.text &&
     last.Content.startsWith(p.text);
-  const liveDraft =
-    committed || !p || (saved.id === p.id && saved.revision > p.revision)
-      ? saved.text
-      : p.text;
-  return { liveDraft, liveTools: active.tools, activityNote: active.note };
+  return { liveDraft: committed ? "" : p.text, liveTools: active.tools, activityNote: active.note };
 }

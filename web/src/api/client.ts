@@ -380,6 +380,8 @@ export interface ToolRunSummary {
   completed_at?: string;
   created_at?: string;
   calls?: ToolCallDetail[];
+  /** From when to when it waited for the owner, in milliseconds. Worked out on the page. */
+  waited?: [number, number][];
 }
 
 export interface MessageAttachment {
@@ -646,6 +648,7 @@ export interface ApprovalInfo {
   Resolver: string;
   ExpiresAt: string;
   CreatedAt: string;
+  ResolvedAt?: string | null;
   Behind?: number;
   Shown: ApprovalShown; // only while it is pending
 }

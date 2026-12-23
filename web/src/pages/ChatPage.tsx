@@ -64,6 +64,7 @@ import {
   harnessShortFromSender,
   placeLooseRuns,
   sanitizeDisplayText,
+  withDecisions,
 } from "@/components/chat/chatUtils";
 import { TurnTimeline } from "@/components/chat/LiveExecutionTimeline";
 import { MoveMessage } from "@/components/chat/MoveMessage";
@@ -225,7 +226,6 @@ export function ChatPage() {
   const sess = detailQ.data?.session ?? null;
   const worktree = detailQ.data?.worktree ?? null;
   const undoRefs = detailQ.data?.undo_refs ?? [];
-  const persistedToolRuns = detailQ.data?.tool_runs ?? [];
   const sessionUsage = detailQ.data?.session_usage ?? null;
 
   const diffSummaryQ = useQuery({
@@ -546,12 +546,16 @@ export function ChatPage() {
     });
     return ()=>cancelAnimationFrame(id);
   },[replyLoaded,replyID,jump,mainTab]);
-  const {liveDraft, liveTools, activityNote} = useChatStream(activeId, detailQ.data);
+  const {liveDraft, liveTools, activityNote} = useChatStream(activeId, detailQ.data, detailQ.dataUpdatedAt);
   // The page stops before the latest message, so what is going on now has no place at its end.
   const past = detailQ.data?.newer_messages;
   const waiting = past ? [] : (detailQ.data?.followups ?? []);
-  const aprs = past ? [] : (detailQ.data?.approvals ?? []).filter((a) => a.Status === "pending");
+  const asked = (detailQ.data?.approvals ?? []).filter((a) => a.Status === "pending");
+  const aprs = past ? [] : asked;
   const isRunning = sess?.Status === "running" || detailQ.data?.thread.Status === "running";
+  const atWork = isRunning || !!held || sess?.Status === "waiting_approval";
+  // What the owner says, and what it says to that, can come in between while a step still runs.
+  const stillGoing = (steps: ToolRunSummary[]) => atWork && steps.some((r) => r.status === "running");
   const isOrphan =
     sess?.Status === "outcome_unknown" || detailQ.data?.thread.Status === "outcome_unknown";
   const isDetached = sess?.Status === "detached_external";
@@ -572,10 +576,18 @@ export function ChatPage() {
     override.harness ||
     (!tierDirty && sess?.Harness ? sess.Harness : activeTierAvail?.activeCandidate?.harness);
 
-  const { toolRunsByMsgId, unattachedPersistedRuns } = useMemo(() => {
+  const allTraceRuns = useMemo(() => {
+    const runs = new Map((detailQ.data?.tool_runs ?? []).map((r) => [r.id, r]));
+    for (const [id, live] of Object.entries(liveTools)) {
+      if (!runs.get(id)?.message_id) runs.set(id, live);
+    }
+    return withDecisions([...runs.values()], detailQ.data?.approvals ?? []);
+  }, [detailQ.data, liveTools]);
+
+  const { toolRunsByMsgId, unattachedRuns } = useMemo(() => {
     const byMsg = new Map<string, ToolRunSummary[]>();
     const loose: ToolRunSummary[] = [];
-    for (const run of persistedToolRuns) {
+    for (const run of allTraceRuns) {
       if (run.message_id) {
         const list = byMsg.get(run.message_id) ?? [];
         list.push(run);
@@ -584,25 +596,13 @@ export function ChatPage() {
         loose.push(run);
       }
     }
-    return { toolRunsByMsgId: byMsg, unattachedPersistedRuns: loose };
-  }, [persistedToolRuns]);
+    return { toolRunsByMsgId: byMsg, unattachedRuns: loose };
+  }, [allTraceRuns]);
 
   const looseRuns = useMemo(
-    () => placeLooseRuns(unattachedPersistedRuns, msgs, detailQ.data?.older_messages),
-    [unattachedPersistedRuns, msgs, detailQ.data?.older_messages],
+    () => placeLooseRuns(unattachedRuns, msgs, detailQ.data?.older_messages),
+    [unattachedRuns, msgs, detailQ.data?.older_messages],
   );
-
-  const activeLiveSteps = useMemo(() => {
-    const placed = new Set([...looseRuns.before.values()].flat().map((r) => r.id));
-    const merged = new Map<string, ToolRunSummary>();
-    for (const r of looseRuns.tail) {
-      merged.set(r.id ?? `${r.tool}-${r.started_at}`, r);
-    }
-    for (const [k, v] of Object.entries(liveTools)) {
-      if (!placed.has(k) && !persistedToolRuns.some(t => t.id === k && t.message_id)) merged.set(k, v);
-    }
-    return Array.from(merged.values());
-  }, [looseRuns, liveTools, persistedToolRuns]);
 
   useLayoutEffect(() => {
     followTail.current = !replyID;
@@ -610,15 +610,8 @@ export function ChatPage() {
   useLayoutEffect(() => {
     const el = streamRef.current;
     if (el && followTail.current && !replyID) el.scrollTop = el.scrollHeight;
-  }, [activeId, replyID, msgs.length, waiting.length, liveDraft, activeLiveSteps.length, mainTab]);
+  }, [activeId, replyID, msgs.length, waiting.length, liveDraft, looseRuns.tail.length, aprs.length, mainTab]);
 
-  const allTraceRuns = useMemo(() => {
-    const list = [...persistedToolRuns];
-    for (const v of Object.values(liveTools)) {
-      if (!list.some((x) => x.id && x.id === v.id)) list.push(v);
-    }
-    return list;
-  }, [persistedToolRuns, liveTools]);
 
   const willHandoff =
     !!sess &&
@@ -765,7 +758,7 @@ export function ChatPage() {
         </div>
 
         <TurnTimeline steps={stepRuns} answer={m.Content} expanded={expandedGroups}
-          onToggle={toggleGroup} onOpenDiff={handleOpenDiff} />
+          earlier active={stillGoing(stepRuns)} held={held} onToggle={toggleGroup} onOpenDiff={handleOpenDiff} />
 
         {m.Attachments && m.Attachments.length > 0 && (
           <MessageAttachments attachments={m.Attachments} align="start" />
@@ -1106,7 +1099,8 @@ export function ChatPage() {
                     <Fragment key={m.ID}>
                       {looseRuns.before.has(m.ID) && (
                         <TurnTimeline steps={looseRuns.before.get(m.ID)!} answer="" expanded={expandedGroups}
-                          onToggle={toggleGroup} onOpenDiff={handleOpenDiff} />
+                          earlier active={stillGoing(looseRuns.before.get(m.ID)!)}
+                          held={held} onToggle={toggleGroup} onOpenDiff={handleOpenDiff} />
                       )}
                       <div id={"reply-"+m.ID} className={m.ID===replyID?"flex flex-col gap-2 rounded-lg bg-[var(--working-soft)] p-3":"contents"}>
                         {m.ID===replyID&&<span className="text-[12px] text-[var(--working-fg)]">{t`找到的这条`}</span>}
@@ -1118,10 +1112,10 @@ export function ChatPage() {
                   {past && (
                     <button type="button" className="self-center py-2 text-[12px] text-[var(--working-fg)]" onClick={() => navigate("/c/" + activeId)}>{t`后面还有更新的消息，返回最新对话`}</button>
                   )}
-                  {!past && (isRunning || held || liveDraft || activeLiveSteps.length > 0) && (
-                    <TurnTimeline steps={activeLiveSteps} answer={liveDraft} expanded={expandedGroups}
-                      onToggle={toggleGroup} active={isRunning || !!held || sess?.Status === "waiting_approval"}
-                      note={activityNote} held={held} onOpenDiff={handleOpenDiff} />
+                  {!past && (isRunning || held || liveDraft || looseRuns.tail.length > 0) && (
+                    <TurnTimeline steps={looseRuns.tail} answer={liveDraft} expanded={expandedGroups}
+                      onToggle={toggleGroup} active={atWork}
+                      note={activityNote} held={held} asking={aprs.length > 0} onOpenDiff={handleOpenDiff} />
                   )}
 
                   {!past && coverage && !coverageInReply && (
