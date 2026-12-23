@@ -58,6 +58,29 @@ func TestOwnerNamesTheDevice(t *testing.T) {
 	}
 }
 
+// Asked which conversation they mean, the owner does not have to name the
+// device again.
+func TestNamedDeviceOutlivesTheQuestion(t *testing.T) {
+	h, mac, far := twoDevices(t)
+	d := sorted(t, h)
+	d.says(decide.Say, "整理值班手册", 0.5)
+	d.where = map[string]string{"在 mbp 上": "mbp"}
+	chat(t, h, "整理值班手册", nil)
+	mac.rest(1)
+	res := atHome(t, h, "在 mbp 上跑一遍压测", nil)
+	if res.Asking == nil {
+		t.Fatalf("%+v", res)
+	}
+	far.none(t)
+	if code, body := pick(t, h, res.Asking.ID, decide.New, nil); code != 200 {
+		t.Fatal(code, body)
+	}
+	far.dispatched(1)
+	if n := mac.count(protocol.MethodDispatchCommand); n != 1 {
+		t.Fatalf("mac got %d turns", n)
+	}
+}
+
 // What the owner set is certain. It is not up for a guess, nor is the guess
 // allowed to undo it.
 func TestWhatIsSetIsNotGuessed(t *testing.T) {
