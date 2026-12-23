@@ -2451,6 +2451,10 @@ msgstr "The one-time pairing token and the bootstrap download token were both re
 msgid "原一次性配对令牌已在 Hub 原子失效，无需保留终端命令。"
 msgstr "The one-time pairing token was revoked on the Hub, so you don’t need to keep the terminal command."
 
+#: src/components/chat/StoppedNotice.tsx
+msgid "原始报错"
+msgstr "Original error"
+
 #: src/components/WaitContext.tsx
 msgid "原对话"
 msgstr "Original chat"
@@ -3428,11 +3432,6 @@ msgstr "Interrupted"
 #: src/pages/ProgressPage.tsx
 msgid "已中断 · 结果待核对"
 msgstr "Interrupted · result needs checking"
-
-#. placeholder {0}: cmd || t`命令`
-#: src/components/chat/LiveExecutionTimeline.tsx
-msgid "已中断 {0}"
-msgstr "Interrupted {0}"
 
 #: src/pages/OverviewPage.tsx
 msgid "已交付"
@@ -5136,6 +5135,10 @@ msgstr "Too many changes. Only some are listed here."
 msgid "改用手动填写"
 msgstr "Enter manually instead"
 
+#: src/components/chat/StoppedNotice.tsx
+msgid "放回输入框"
+msgstr "Put back into the input"
+
 #: src/pages/InstructionCard.tsx
 msgid "放弃修改"
 msgstr "Discard changes"
@@ -6436,6 +6439,17 @@ msgstr "Communication preferences"
 msgid "没保存成功：{0}"
 msgstr "Could not save: {0}"
 
+#. placeholder {0}: stop.why
+#: src/components/chat/StoppedNotice.tsx
+msgid "没做完：{0}。"
+msgstr "Not finished: {0}."
+
+#. placeholder {0}: stop.why
+#. placeholder {1}: stop.next
+#: src/components/chat/StoppedNotice.tsx
+msgid "没做完：{0}。{1}。"
+msgstr "Not finished: {0}. {1}."
+
 #: src/pages/FeishuAccess.tsx
 msgid "没取到群名"
 msgstr "Could not get the group name"
@@ -7397,6 +7411,10 @@ msgstr "Command to take over in a terminal"
 #: src/pages/SettingsPage.tsx
 msgid "绑定飞书本人私聊"
 msgstr "Bind your Feishu direct message"
+
+#: src/components/chat/LiveExecutionTimeline.tsx
+msgid "结果不明"
+msgstr "Outcome unknown"
 
 #: src/pages/NodeDetailPage.tsx
 msgid "结果未知"

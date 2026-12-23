@@ -2451,6 +2451,10 @@ msgstr "原一次性配对令牌与引导下载令牌已在 Hub 原子失效，�
 msgid "原一次性配对令牌已在 Hub 原子失效，无需保留终端命令。"
 msgstr "原一次性配对令牌已在 Hub 原子失效，无需保留终端命令。"
 
+#: src/components/chat/StoppedNotice.tsx
+msgid "原始报错"
+msgstr "原始报错"
+
 #: src/components/WaitContext.tsx
 msgid "原对话"
 msgstr "原对话"
@@ -3428,11 +3432,6 @@ msgstr "已中断"
 #: src/pages/ProgressPage.tsx
 msgid "已中断 · 结果待核对"
 msgstr "已中断 · 结果待核对"
-
-#. placeholder {0}: cmd || t`命令`
-#: src/components/chat/LiveExecutionTimeline.tsx
-msgid "已中断 {0}"
-msgstr "已中断 {0}"
 
 #: src/pages/OverviewPage.tsx
 msgid "已交付"
@@ -5136,6 +5135,10 @@ msgstr "改动太多，这里只列出一部分。"
 msgid "改用手动填写"
 msgstr "改用手动填写"
 
+#: src/components/chat/StoppedNotice.tsx
+msgid "放回输入框"
+msgstr "放回输入框"
+
 #: src/pages/InstructionCard.tsx
 msgid "放弃修改"
 msgstr "放弃修改"
@@ -6436,6 +6439,17 @@ msgstr "沟通偏好"
 msgid "没保存成功：{0}"
 msgstr "没保存成功：{0}"
 
+#. placeholder {0}: stop.why
+#: src/components/chat/StoppedNotice.tsx
+msgid "没做完：{0}。"
+msgstr "没做完：{0}。"
+
+#. placeholder {0}: stop.why
+#. placeholder {1}: stop.next
+#: src/components/chat/StoppedNotice.tsx
+msgid "没做完：{0}。{1}。"
+msgstr "没做完：{0}。{1}。"
+
 #: src/pages/FeishuAccess.tsx
 msgid "没取到群名"
 msgstr "没取到群名"
@@ -7397,6 +7411,10 @@ msgstr "终端接管命令"
 #: src/pages/SettingsPage.tsx
 msgid "绑定飞书本人私聊"
 msgstr "绑定飞书本人私聊"
+
+#: src/components/chat/LiveExecutionTimeline.tsx
+msgid "结果不明"
+msgstr "结果不明"
 
 #: src/pages/NodeDetailPage.tsx
 msgid "结果未知"

@@ -67,6 +67,7 @@ import {
 } from "@/components/chat/chatUtils";
 import { TurnTimeline } from "@/components/chat/LiveExecutionTimeline";
 import { MoveMessage } from "@/components/chat/MoveMessage";
+import { StoppedNotice } from "@/components/chat/StoppedNotice";
 import { WaitingMessage } from "@/components/chat/WaitingMessage";
 import { FoldedText } from "@/components/chat/FoldedText";
 import { scrollToMessage } from "@/components/chat/scrollToMessage";
@@ -193,6 +194,7 @@ export function ChatPage() {
   const [dragActive, setDragActive] = useState(false);
   const dragDepthRef = useRef(0);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const streamRef = useRef<HTMLDivElement | null>(null);
 
   const followTail = useRef(true);
@@ -373,6 +375,18 @@ export function ChatPage() {
     const hit = pendingFiles.find(item => item.localId === localId);
     if (hit) releasePreview(hit);
     setPendingFiles(prev => prev.filter(item => item.localId !== localId));
+  };
+
+  /** What a stopped turn was asked goes back to where it was typed, below what is there now. */
+  const putBack = (stopped: MessageInfo) => {
+    const before = msgs.slice(0, msgs.indexOf(stopped)).reverse();
+    const asked = before.slice(before.findIndex((m) => m.SenderType === "user"));
+    const answered = asked.findIndex((m) => m.SenderType !== "user");
+    const said = asked.slice(0, answered < 0 ? undefined : answered).reverse().filter((m) => !m.Recalled);
+    setDraft((typed) => [typed.trimEnd(), ...said.map((m) => m.Content)].filter(Boolean).join("\n"));
+    setPendingFiles((prev) => [...prev, ...said.flatMap((m) => m.Attachments ?? []).filter((a) => !prev.some((p) => p.assetId === a.id))
+      .map((a) => ({ localId: a.id, assetId: a.id, previewUrl: a.url, uploading: false, file: { name: a.name, type: a.content_type, size: a.size_bytes } }))]);
+    inputRef.current?.focus();
   };
 
   const handlePaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
@@ -729,6 +743,8 @@ export function ChatPage() {
           </Card>
         );
       }
+      const stop = detailQ.data?.stops?.[m.ID];
+      if (stop) return <StoppedNotice key={m.ID} stop={stop} onPutBack={() => putBack(m)} />;
       return (
         <Card key={m.ID} className="p-3" data-system-notice>
           <div className="flex items-start gap-2.5 text-[13px]">
@@ -1234,6 +1250,7 @@ export function ChatPage() {
               <div className="flex items-start gap-1.5">
                 <div className="min-w-0 flex-1">
                   <TextArea
+                    ref={inputRef}
                     value={draft}
                     onChange={(e) => setDraft(e.target.value)}
                     onPaste={handlePaste}
