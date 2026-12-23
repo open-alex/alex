@@ -159,7 +159,7 @@ extra = {
     "TestAutoCloseRequiresVerifiedDelivery": "V05_StoreReceipt",
     "TestProjectJobRequiresNodeGrant": "V05_NodeGrant",
     "TestProjectDeliveryReceipts": "V05_DeliveryReceipt",
-    "TestHostedMissionCapturesProjectDefaultsOnlyAtCreation": "V05_ProjectDefaults",
+    "TestHostedMissionKeepsTheOwnersMilestones": "V05_ProjectDefaults",
     "TestProjectReleaseEvidence": "V05_ReleaseEvidence",
     "TestUpgradeAndRollbackOfNewerDatabase": "V05_Rollback",
     "TestUpgradeRejectsDifferentBinaryAndPaths": "V05_ReleaseBoundary",
