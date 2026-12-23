@@ -56,28 +56,34 @@ func claudeSaid(total float64) map[string]any {
 }
 
 // Claude says after every turn what the whole conversation has cost. A turn the
-// owner stopped reports nothing; the next total has it.
+// owner stopped has no total, at most the input of its requests; the next total has it.
 func TestCostAfterAStoppedTurn(t *testing.T) {
-	h, mac := ownerDesk(t)
-	res := chat(t, h, "看一下 README", map[string]string{"harness": "cc"})
-	first := mac.dispatched(1)
-	mac.spent(first, claudeSaid(0.10))
-	mac.done(first)
+	for _, input := range []int64{0, 24_146} {
+		h, mac := ownerDesk(t)
+		res := chat(t, h, "看一下 README", map[string]string{"harness": "cc"})
+		first := mac.dispatched(1)
+		mac.spent(first, claudeSaid(0.10))
+		mac.done(first)
 
-	tell(t, h, res.ThreadID, "再看一遍", nil)
-	stopped := mac.dispatched(2)
-	mustStop(t, h, res.ThreadID, "正在停止")
-	mac.killed(stopped)
-	wantSpent(t, h, res.ThreadID, 1, 10, 0.10)
+		tell(t, h, res.ThreadID, "再看一遍", nil)
+		stopped, turns := mac.dispatched(2), int64(1)
+		mustStop(t, h, res.ThreadID, "正在停止")
+		if input > 0 {
+			mac.spent(stopped, map[string]any{"input_tokens": input})
+			turns++
+		}
+		mac.killed(stopped)
+		wantSpent(t, h, res.ThreadID, turns, 10+input, 0.10)
 
-	tell(t, h, res.ThreadID, "只看第一段", nil)
-	third := mac.dispatched(3)
-	if third.SessionID != first.SessionID {
-		t.Fatal("not the same native session, this case shows nothing")
+		tell(t, h, res.ThreadID, "只看第一段", nil)
+		third := mac.dispatched(3)
+		if third.SessionID != first.SessionID {
+			t.Fatal("not the same native session, this case shows nothing")
+		}
+		mac.spent(third, claudeSaid(0.25))
+		mac.done(third)
+		wantSpent(t, h, res.ThreadID, turns+1, 20+input, 0.25)
 	}
-	mac.spent(third, claudeSaid(0.25))
-	mac.done(third)
-	wantSpent(t, h, res.ThreadID, 2, 20, 0.25)
 }
 
 // What the first executor used does not vanish when another one takes over.
