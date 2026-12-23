@@ -276,37 +276,27 @@ func TestOutboxWorkerIdempotencyAndGracefulShutdown(t *testing.T) {
 }
 
 func TestAttachPendingFeishuReplyIgnoresNeedsReview(t *testing.T) {
-	h := newTestHub(t)
-	ctx := t.Context()
-
-	revRow, _ := h.Store().CreateOutbox(ctx, domain.OutboxEntry{
-		Channel:        "feishu",
-		ChatID:         "cht_1",
-		ThreadID:       "thr_feishu",
-		IdempotencyKey: "k-review",
-		PayloadJSON:    `{"chat_id":"oc_1","reply_to":"om_rev"}`,
-		Status:         "needs_review",
-	})
-	pendRow, _ := h.Store().CreateOutbox(ctx, domain.OutboxEntry{
-		Channel:        "feishu",
-		ChatID:         "cht_1",
-		ThreadID:       "thr_feishu",
-		IdempotencyKey: "k-pend",
-		PayloadJSON:    `{"chat_id":"oc_1","reply_to":"om_ok"}`,
-		Status:         "pending",
-	})
-
-	h.attachPendingFeishuReply(ctx, "thr_feishu", "", "", "final assistant answer")
-
-	rows, _ := h.Store().ListOutbox(ctx, "")
-	for _, r := range rows {
-		var p OutboxPayload
-		_ = json.Unmarshal([]byte(r.PayloadJSON), &p)
-		if r.ID == revRow.ID && p.Text != "" {
-			t.Fatalf("needs_review row was unexpectedly populated: %s", r.PayloadJSON)
+	h, _, conn, cmds := feishuInbox(t)
+	for _, tc := range []struct{ message, status, want string }{
+		{"om_rev", "needs_review", ""},
+		{"om_ok", "pending", "final assistant answer"},
+	} {
+		feishuSays(t, conn, tc.message, "oc_dm", "p2p", "ou_owner", "/new 整理一份报告")
+		cmd := nextDispatch(t, cmds)
+		row, err := h.store.OutboxByKey(t.Context(), "feishu-reply-"+tc.message)
+		if err != nil {
+			t.Fatal(err)
 		}
-		if r.ID == pendRow.ID && p.Text != "final assistant answer" {
-			t.Fatalf("pending row missing attached reply text: %s", r.PayloadJSON)
+		if _, err := h.store.UpdateOutboxStatus(t.Context(), row.ID, tc.status, 0); err != nil {
+			t.Fatal(err)
+		}
+		h.attachPendingFeishuReply(t.Context(), cmd.ThreadID, cmd.SessionID, cmd.CommandID, "final assistant answer")
+		if row, err = h.store.OutboxByKey(t.Context(), "feishu-reply-"+tc.message); err != nil {
+			t.Fatal(err)
+		}
+		var p OutboxPayload
+		if err := json.Unmarshal([]byte(row.PayloadJSON), &p); err != nil || p.Text != tc.want || row.Status != tc.status {
+			t.Fatalf("%s: %s %s %v", tc.message, row.Status, row.PayloadJSON, err)
 		}
 	}
 }

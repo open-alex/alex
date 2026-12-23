@@ -4,8 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"fmt"
-	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -36,8 +35,9 @@ type feishuApprovalCardRef struct {
 type feishuLiveTurn struct {
 	mu          sync.Mutex
 	threadID    domain.ThreadID
-	sessionID   domain.SessionID
+	sessionID   domain.SessionID // the manager's lock guards it: another executor may take over
 	outboxID    domain.OutboxID
+	seed        string // makes Feishu drop what it is sent twice
 	client      FeishuRichClient
 	target      FeishuReplyTarget
 	showProcess bool
@@ -82,8 +82,7 @@ type feishuLiveManager struct {
 	reactions *feishuReactionTracker
 
 	mu        sync.Mutex
-	byThread  map[domain.ThreadID]*feishuLiveTurn
-	bySession map[domain.SessionID]*feishuLiveTurn
+	turns     []*feishuLiveTurn // in the order they were asked for, which is the order a session goes through its own
 	approvals map[domain.ApprovalID]*feishuApprovalCardRef
 	wg        sync.WaitGroup
 }
@@ -92,8 +91,6 @@ func newFeishuLiveManager(h *Hub) *feishuLiveManager {
 	return &feishuLiveManager{
 		hub:       h,
 		reactions: newFeishuReactionTracker(),
-		byThread:  make(map[domain.ThreadID]*feishuLiveTurn),
-		bySession: make(map[domain.SessionID]*feishuLiveTurn),
 		approvals: make(map[domain.ApprovalID]*feishuApprovalCardRef),
 	}
 }
@@ -101,16 +98,10 @@ func newFeishuLiveManager(h *Hub) *feishuLiveManager {
 // Stop cancels all active live turn goroutines and waits for them to exit cleanly.
 func (m *feishuLiveManager) Stop() {
 	m.mu.Lock()
-	var cancels []context.CancelFunc
-	for _, t := range m.byThread {
-		if t.cancel != nil {
-			cancels = append(cancels, t.cancel)
-		}
+	for _, t := range m.turns {
+		t.cancel()
 	}
 	m.mu.Unlock()
-	for _, fn := range cancels {
-		fn()
-	}
 	m.wg.Wait()
 }
 
@@ -164,6 +155,7 @@ func (m *feishuLiveManager) StartTurn(ctx context.Context, client FeishuRichClie
 		threadID:    res.ThreadID,
 		sessionID:   res.SessionID,
 		outboxID:    outboxID,
+		seed:        cmp.Or(string(outboxID), domain.NewID("fsh")),
 		client:      client,
 		target:      target,
 		showProcess: showProcess,
@@ -192,58 +184,81 @@ func (m *feishuLiveManager) StartTurn(ctx context.Context, client FeishuRichClie
 	}
 
 	m.mu.Lock()
-	if prev := m.byThread[res.ThreadID]; prev != nil && prev.cancel != nil {
-		prev.cancel()
+	if prev := m.open(res.SessionID); prev != nil && res.Steered {
+		prev.handOn(t)
 	}
-	m.byThread[res.ThreadID] = t
-	if res.SessionID != "" {
-		m.bySession[res.SessionID] = t
-	}
+	m.turns = append(m.turns, t)
 	m.mu.Unlock()
 
-	m.wg.Add(1)
-	go m.runTurn(t)
+	m.wg.Go(func() { m.runTurn(t) })
 }
 
-func (m *feishuLiveManager) findTurn(threadID domain.ThreadID, sessionID domain.SessionID) *feishuLiveTurn {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if sessionID != "" {
-		if t := m.bySession[sessionID]; t != nil {
+// handOn passes everything a turn has shown on to the message that was added to
+// it, which gets the answer.
+func (t *feishuLiveTurn) handOn(next *feishuLiveTurn) {
+	t.mu.Lock()
+	shown := cloneTurnSnapshot(t.snap)
+	shown.Notice = strings.TrimSpace(shown.Notice + "\n\n" + next.snap.Notice)
+	next.snap, next.finalText, next.receipts, next.startedAt = shown, t.finalText, t.receipts, t.startedAt
+	t.snap.State, t.snap.Notice, t.snap.Tools, t.snap.Thinking = FeishuTurnStateMerged, "", nil, nil
+	t.finalText, t.finished = say.T(feishuMerged), true
+	t.mu.Unlock()
+	t.wake(true)
+}
+
+// open finds the turn a session is in. The caller holds the lock.
+func (m *feishuLiveManager) open(session domain.SessionID) *feishuLiveTurn {
+	for _, t := range m.turns {
+		if session == "" || t.sessionID != session {
+			continue
+		}
+		t.mu.Lock()
+		finished := t.finished
+		t.mu.Unlock()
+		if !finished {
 			return t
 		}
 	}
-	return m.byThread[threadID]
+	return nil
+}
+
+func (m *feishuLiveManager) running(session domain.SessionID) *feishuLiveTurn {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.open(session)
+}
+
+// findTurn finds the latest turn whose answer has not reached Feishu, of a
+// session or else of a conversation.
+func (m *feishuLiveManager) findTurn(thread domain.ThreadID, session domain.SessionID) *feishuLiveTurn {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, t := range slices.Backward(m.turns) {
+		if t.sessionID == session || session == "" && t.threadID == thread {
+			return t
+		}
+	}
+	return nil
 }
 
 func (m *feishuLiveManager) removeTurn(t *feishuLiveTurn) {
 	m.mu.Lock()
-	if m.byThread[t.threadID] == t {
-		delete(m.byThread, t.threadID)
-	}
-	maps.DeleteFunc(m.bySession, func(_ domain.SessionID, other *feishuLiveTurn) bool { return other == t })
+	m.turns = slices.DeleteFunc(m.turns, func(other *feishuLiveTurn) bool { return other == t })
 	m.mu.Unlock()
-}
-
-// owns tells whether the card of this turn is the one shown for the session.
-func (m *feishuLiveManager) owns(session domain.SessionID) bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.bySession[session] != nil
 }
 
 // carryOn keeps the card open for the executor that takes over at a limit.
 func (m *feishuLiveManager) carryOn(from domain.SessionID, res SendResult) {
 	m.mu.Lock()
-	t := m.bySession[from]
+	t := m.open(from)
 	if t != nil {
-		delete(m.bySession, from)
-		m.bySession[res.SessionID] = t
+		t.sessionID = res.SessionID
 	}
 	m.mu.Unlock()
 	if t == nil {
 		return
 	}
+	joinTurn(t.ctx, m.hub, t.outboxID, res)
 	t.mu.Lock()
 	t.snap.SessionID, t.snap.NodeName, t.snap.Harness, t.snap.Model = string(res.SessionID), res.NodeName, string(res.Harness), res.Model
 	t.snap.Notice, t.snap.Markdown, t.finalText = strings.TrimSpace(res.Notice+"\n\n"+strings.Join(t.receipts, "\n\n")), "", ""
@@ -256,9 +271,7 @@ func (m *feishuLiveManager) addReceipt(session domain.SessionID, text string) {
 	if m == nil {
 		return
 	}
-	m.mu.Lock()
-	t := m.bySession[session]
-	m.mu.Unlock()
+	t := m.running(session)
 	if t == nil {
 		return
 	}
@@ -270,8 +283,18 @@ func (m *feishuLiveManager) addReceipt(session domain.SessionID, text string) {
 }
 
 func (m *feishuLiveManager) runTurn(t *feishuLiveTurn) {
-	defer m.wg.Done()
 	defer t.cancel()
+	defer m.removeTurn(t)
+
+	if told, over, words := endedUnseen(t.ctx, m.hub, t.outboxID); told {
+		close(t.openDone)
+		return
+	} else if over {
+		t.mu.Lock()
+		t.finished, t.finalText = true, cmp.Or(t.finalText, words)
+		t.mu.Unlock()
+		t.wake(true)
+	}
 
 	// 1. Show processing reaction immediately.
 	m.reactions.SetState(t.ctx, t.client, t.target.OriginMessageID, FeishuReactionProcessing)
@@ -314,7 +337,6 @@ func (m *feishuLiveManager) runTurn(t *feishuLiveTurn) {
 		// Fast-finish race guard: terminal event arrived while OpenTurnCard was in flight.
 		if alreadyFinished {
 			m.finalizeTurn(t.ctx, t)
-			m.removeTurn(t)
 			return
 		}
 	} else {
@@ -362,7 +384,12 @@ func (m *feishuLiveManager) runTurn(t *feishuLiveTurn) {
 	for {
 		select {
 		case <-t.ctx.Done():
-			m.removeTurn(t)
+			t.mu.Lock()
+			fin := t.finished
+			t.mu.Unlock()
+			if fin {
+				m.finalizeTurn(t.ctx, t)
+			}
 			return
 		case <-t.wakeCh:
 			t.mu.Lock()
@@ -372,7 +399,6 @@ func (m *feishuLiveManager) runTurn(t *feishuLiveTurn) {
 			if fin {
 				stopDebounce()
 				m.finalizeTurn(t.ctx, t)
-				m.removeTurn(t)
 				return
 			}
 			if imm {
@@ -450,17 +476,13 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 				Brand:        t.client.Brand(),
 				LinkOpenMode: target.LinkOpenMode,
 			})
-			relaySeed := fmt.Sprintf("relay:%s:%s:%s", target.OriginMessageID, t.outboxID, t.sessionID)
-			if target.OriginMessageID == "" && t.outboxID == "" {
-				relaySeed += ":" + domain.NewID("fsh")
-			}
-			if _, rErr := t.client.SendReplyCards(bgCtx, relayTarget, cards, relaySeed); rErr != nil && deliveryErr == nil {
+			if _, rErr := t.client.SendReplyCards(bgCtx, relayTarget, cards, "relay:"+t.seed); rErr != nil && deliveryErr == nil {
 				deliveryErr = rErr
 			}
 		} else {
 			deliveryErr = sess.Update(bgCtx, snap, opts)
 		}
-	} else {
+	} else if snap.State != FeishuTurnStateMerged { // without a card there is nothing to close
 		// Quiet mode (show_process=false) or OpenTurnCard failed: deliver via static Schema 2.0 reply card(s).
 		if finalText == "" && snap.State == FeishuTurnStateFailed {
 			finalText = snap.ErrorMessage
@@ -486,24 +508,22 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 			Brand:        t.client.Brand(),
 			LinkOpenMode: target.LinkOpenMode,
 		})
-		finalSeed := fmt.Sprintf("final:%s:%s:%s", target.OriginMessageID, t.outboxID, t.sessionID)
-		if target.OriginMessageID == "" && t.outboxID == "" {
-			finalSeed += ":" + domain.NewID("fsh")
-		}
-		_, deliveryErr = t.client.SendReplyCards(bgCtx, target, cards, finalSeed)
+		_, deliveryErr = t.client.SendReplyCards(bgCtx, target, cards, "final:"+t.seed)
 	}
 
 	if deliveryErr == nil {
-		reaction := FeishuReactionDone
+		reaction, status := FeishuReactionDone, "sent"
 		switch snap.State {
 		case FeishuTurnStateFailed:
 			reaction = FeishuReactionFailed
 		case FeishuTurnStateCanceled:
 			reaction = FeishuReactionStopped
+		case FeishuTurnStateMerged:
+			reaction, status = FeishuReactionStopped, "canceled"
 		}
 		m.reactions.SetState(bgCtx, t.client, target.OriginMessageID, reaction)
 		if outboxID != "" {
-			_, _ = m.hub.store.UpdateOutboxStatus(bgCtx, outboxID, "sent", 0)
+			_, _ = m.hub.store.UpdateOutboxStatus(bgCtx, outboxID, status, 0)
 		}
 	} else {
 		m.reactions.SetState(bgCtx, t.client, target.OriginMessageID, FeishuReactionFailed)
@@ -512,7 +532,7 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 			fallback = snap.ErrorMessage
 		}
 		if fallback != "" {
-			fillFeishuReply(bgCtx, m.hub, fallback, func(row domain.OutboxEntry) bool { return row.ID == outboxID })
+			_, _ = m.hub.store.PatchOutbox(bgCtx, outboxID, OutboxPayload{Text: fallback})
 		}
 	}
 	m.reactions.Forget(target.OriginMessageID)
@@ -530,11 +550,11 @@ func cloneTurnSnapshot(s FeishuTurnCardSnapshot) FeishuTurnCardSnapshot {
 }
 
 // OnAssistantDelta appends streaming text to an active Feishu live turn (debounced 350ms).
-func (m *feishuLiveManager) OnAssistantDelta(threadID domain.ThreadID, sessionID domain.SessionID, delta string) {
+func (m *feishuLiveManager) OnAssistantDelta(_ domain.ThreadID, sessionID domain.SessionID, delta string) {
 	if delta == "" {
 		return
 	}
-	t := m.findTurn(threadID, sessionID)
+	t := m.running(sessionID)
 	if t == nil {
 		return
 	}
@@ -545,8 +565,8 @@ func (m *feishuLiveManager) OnAssistantDelta(threadID domain.ThreadID, sessionID
 }
 
 // OnToolStarted records a started tool step and triggers an immediate card refresh.
-func (m *feishuLiveManager) OnToolStarted(threadID domain.ThreadID, sessionID domain.SessionID, tr domain.ToolRun) {
-	t := m.findTurn(threadID, sessionID)
+func (m *feishuLiveManager) OnToolStarted(_ domain.ThreadID, sessionID domain.SessionID, tr domain.ToolRun) {
+	t := m.running(sessionID)
 	if t == nil {
 		return
 	}
@@ -578,8 +598,8 @@ func (m *feishuLiveManager) OnToolStarted(threadID domain.ThreadID, sessionID do
 }
 
 // OnToolCompleted updates a tool step status/output and triggers an immediate card refresh.
-func (m *feishuLiveManager) OnToolCompleted(threadID domain.ThreadID, sessionID domain.SessionID, tr domain.ToolRun) {
-	t := m.findTurn(threadID, sessionID)
+func (m *feishuLiveManager) OnToolCompleted(_ domain.ThreadID, sessionID domain.SessionID, tr domain.ToolRun) {
+	t := m.running(sessionID)
 	if t == nil {
 		return
 	}
@@ -619,12 +639,12 @@ func (m *feishuLiveManager) OnToolCompleted(threadID domain.ThreadID, sessionID 
 }
 
 // OnActivityNote records a short status/thinking note and nudges an immediate refresh.
-func (m *feishuLiveManager) OnActivityNote(threadID domain.ThreadID, sessionID domain.SessionID, kind, text string) {
+func (m *feishuLiveManager) OnActivityNote(_ domain.ThreadID, sessionID domain.SessionID, kind, text string) {
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return
 	}
-	t := m.findTurn(threadID, sessionID)
+	t := m.running(sessionID)
 	if t == nil {
 		return
 	}
@@ -639,8 +659,8 @@ func (m *feishuLiveManager) OnActivityNote(threadID domain.ThreadID, sessionID d
 }
 
 // OnUsageReported accumulates token usage, cost, and backfills resolved model on the active turn snapshot.
-func (m *feishuLiveManager) OnUsageReported(threadID domain.ThreadID, sessionID domain.SessionID, model string, inTok, outTok int64, costUSD float64) {
-	t := m.findTurn(threadID, sessionID)
+func (m *feishuLiveManager) OnUsageReported(_ domain.ThreadID, sessionID domain.SessionID, model string, inTok, outTok int64, costUSD float64) {
+	t := m.running(sessionID)
 	if t == nil {
 		return
 	}
@@ -657,8 +677,8 @@ func (m *feishuLiveManager) OnUsageReported(threadID domain.ThreadID, sessionID 
 
 // OnAssistantMessage stores the authoritative final assistant reply text for an active Feishu live turn.
 // Returns true if owned by feishuLiveManager (caller MUST NOT attach to Outbox prematurely).
-func (m *feishuLiveManager) OnAssistantMessage(threadID domain.ThreadID, sessionID domain.SessionID, text string) bool {
-	t := m.findTurn(threadID, sessionID)
+func (m *feishuLiveManager) OnAssistantMessage(_ domain.ThreadID, sessionID domain.SessionID, text string) bool {
+	t := m.running(sessionID)
 	if t == nil {
 		return false
 	}
@@ -671,16 +691,10 @@ func (m *feishuLiveManager) OnAssistantMessage(threadID domain.ThreadID, session
 
 // OnSessionTerminal marks the active turn completed/failed/canceled and wakes finalization.
 // words say why it failed, or how a turn the owner stopped came to its end.
-func (m *feishuLiveManager) OnSessionTerminal(threadID domain.ThreadID, sessionID domain.SessionID, state FeishuTurnState, words string) {
-	t := m.findTurn(threadID, sessionID)
+func (m *feishuLiveManager) OnSessionTerminal(_ domain.ThreadID, sessionID domain.SessionID, state FeishuTurnState, words string) {
+	t := m.running(sessionID)
 	if t == nil {
 		return
-	}
-	if t.sessionID != "" && !m.owns(sessionID) {
-		// A device that was away may still end what the conversation has moved on from.
-		if last, err := m.hub.store.GetLatestSessionByThread(t.ctx, threadID); err != nil || last.ID != sessionID {
-			return
-		}
 	}
 	t.mu.Lock()
 	if t.finished {
@@ -706,7 +720,7 @@ func (m *feishuLiveManager) OnSessionTerminal(threadID domain.ThreadID, sessionI
 // OnApprovalRequested sends an interactive GateCard to the conversation the turn came from and
 // transitions the origin reaction to Alarm. Anything else reaches the owner through ownerNotices.
 func (m *feishuLiveManager) OnApprovalRequested(ctx context.Context, apr domain.Approval, th domain.Thread) {
-	t := m.findTurn(th.ID, apr.SessionID)
+	t := m.running(apr.SessionID)
 	if t == nil {
 		return
 	}
@@ -889,10 +903,7 @@ func (m *feishuLiveManager) approvalTargetRestricted(id domain.ApprovalID) bool 
 // lookupThreadTarget resolves the latest known Feishu target audience for a thread.
 // Checks active in-memory turns first, then recent Feishu outbox entries.
 func (m *feishuLiveManager) lookupThreadTarget(ctx context.Context, tid domain.ThreadID) (FeishuReplyTarget, bool) {
-	m.mu.Lock()
-	t := m.byThread[tid]
-	m.mu.Unlock()
-	if t != nil {
+	if t := m.findTurn(tid, ""); t != nil {
 		t.mu.Lock()
 		target := t.target
 		t.mu.Unlock()

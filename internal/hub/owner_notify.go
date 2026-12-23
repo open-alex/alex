@@ -399,7 +399,8 @@ func stoppedTurns(ctx context.Context, h *Hub, since time.Time) (out []notice, e
 	rows, err := h.store.Reader().QueryContext(ctx, `
 SELECT m.id, t.id, t.status, t.updated_at, t.title, COALESCE(n.name, i.node_id), COALESCE(j.name, ''), o.id IS NOT NULL,
   COALESCE((SELECT e.content FROM messages e WHERE e.thread_id=t.id AND e.rowid>m.rowid AND e.sender_type='system' AND e.content LIKE '[error%' ORDER BY e.rowid DESC LIMIT 1), ''),
-  COALESCE((SELECT CASE WHEN json_extract(r.payload_json, '$.text')<>'' THEN 'text ' ELSE '' END || r.status FROM outbox r WHERE r.idempotency_key=`+feishuReplyKey+`), '')
+  COALESCE((SELECT CASE WHEN json_extract(r.payload_json, '$.text')<>'' THEN 'text ' ELSE '' END || r.status FROM outbox r
+    WHERE r.idempotency_key=`+feishuReplyKey+` OR r.thread_id=t.id AND r.channel='feishu' AND json_extract(r.payload_json, '$.shown.turn')=m.id ORDER BY r.created_at DESC LIMIT 1), '')
 FROM threads t
 JOIN chats home ON home.id=t.chat_id AND home.trust_domain NOT LIKE 'ext:%'
 JOIN instructions i ON i.rowid=(SELECT MAX(x.rowid) FROM sessions s JOIN instructions x ON x.session_id=s.id WHERE s.thread_id=t.id) AND i.source='chat'

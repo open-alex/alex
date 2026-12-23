@@ -1305,12 +1305,13 @@ func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, event *callb
 			var reply domain.OutboxEntry
 			if err == nil && routed {
 				// As for a message, so that a restart does not lose the answer.
-				route.Text = ""
+				route.Text, route.Shown = "", feishuShown{}
 				if event.Event.Context != nil && event.Event.Context.OpenMessageID != "" {
 					route.ReplyTo = event.Event.Context.OpenMessageID
 				}
 				payload, _ := json.Marshal(route)
 				reply, _ = h.store.CreateOutbox(bgCtx, domain.OutboxEntry{Channel: "feishu", ChatID: res.ChatID, ThreadID: tid, IdempotencyKey: "feishu-reply-" + retryID, PayloadJSON: string(payload)})
+				joinTurn(bgCtx, h, reply.ID, res)
 			}
 			if err == nil && h.feishuLive != nil {
 				if richCli, ok := h.getFeishuClient(bgCtx).(FeishuRichClient); ok {

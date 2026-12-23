@@ -935,6 +935,21 @@ func (s *Store) UpdateOutboxPayload(ctx context.Context, id domain.OutboxID, pay
 	return n > 0, nil
 }
 
+// PatchOutbox changes only the parts of payload_json that patch names, so what
+// others wrote into a pending row meanwhile stays.
+func (s *Store) PatchOutbox(ctx context.Context, id domain.OutboxID, patch any) (bool, error) {
+	raw, err := json.Marshal(patch)
+	if err != nil {
+		return false, err
+	}
+	res, err := s.writer.ExecContext(ctx, `UPDATE outbox SET payload_json=json_patch(payload_json,?), updated_at=? WHERE id=? AND status='pending'`, string(raw), nowRFC3339(), string(id))
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
 func (s *Store) RecordUsage(ctx context.Context, u domain.UsageEvent) error {
 	if u.ID == "" {
 		u.ID = domain.NewID("usg")

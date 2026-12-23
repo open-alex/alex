@@ -83,6 +83,7 @@ func (r *feishuReply) link(ctx context.Context, res SendResult) {
 // follow shows the work that was started and answers when it ends.
 func (r *feishuReply) follow(ctx context.Context, cfg domain.FeishuConfig, res SendResult) {
 	r.link(ctx, res)
+	joinTurn(ctx, r.h, r.id, res)
 	if rich, ok := r.client.(FeishuRichClient); ok {
 		r.target.ThreadID = string(res.ThreadID)
 		r.h.feishuLive.StartTurn(ctx, rich, res, r.target, cfg.ShowProcessEnabled() && !r.target.Restricted, r.id)
@@ -161,7 +162,7 @@ func closeFeishuTurn(ctx context.Context, h *Hub, thread domain.ThreadID, sessio
 			text = private
 		}
 	}
-	if h.feishuLive.owns(session) {
+	if h.feishuLive.running(session) != nil {
 		h.feishuLive.OnSessionTerminal(thread, session, FeishuTurnStateFailed, text)
 	} else {
 		h.attachPendingFeishuReply(ctx, thread, session, command, text)

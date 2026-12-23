@@ -42,6 +42,7 @@ const (
 	FeishuTurnStateCompleted FeishuTurnState = "completed"
 	FeishuTurnStateFailed    FeishuTurnState = "failed"
 	FeishuTurnStateCanceled  FeishuTurnState = "canceled"
+	FeishuTurnStateMerged    FeishuTurnState = "merged" // a later message gets the answer
 )
 
 // FeishuToolStep represents one tool execution row inside a TurnCard's collapsible trace panel.
@@ -1478,6 +1479,8 @@ func feishuTurnStatePresentation(state FeishuTurnState) (title, tagColor, dotCol
 		return say.T("执行失败"), "yellow", "trace_failure"
 	case FeishuTurnStateCanceled:
 		return say.T("已停止"), "grey", "grey"
+	case FeishuTurnStateMerged:
+		return say.T("并到后一句"), "grey", "grey"
 	default:
 		return say.T("处理中"), "wathet", "trace_running"
 	}

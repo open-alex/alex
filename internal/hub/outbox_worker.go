@@ -2,7 +2,6 @@ package hub
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,10 +19,12 @@ type OutboxPayload struct {
 	BotScope       string `json:"bot_scope,omitempty"`
 	OwnerScope     string `json:"owner_scope,omitempty"`
 	FeishuThreadID string `json:"feishu_thread_id,omitempty"`
-	ChatID         string `json:"chat_id"`
-	ReplyTo        string `json:"reply_to"`
+	ChatID         string `json:"chat_id,omitempty"`
+	ReplyTo        string `json:"reply_to,omitempty"`
 	ChatType       string `json:"chat_type,omitempty"`
-	Text           string `json:"text"`
+	Text           string `json:"text,omitempty"`
+
+	Shown feishuShown `json:"shown,omitzero"`
 }
 
 // OutboxWorkerConfig configures polling, retry count, and exponential backoff for OutboxWorker.
@@ -344,41 +345,6 @@ func (h *Hub) ensureOutboxWorker() *OutboxWorker {
 	return h.outboxWorker
 }
 
-// feishuReplyKey names the row that answers m, the sentence a turn was asked
-// with. What was said on the page has none.
-const feishuReplyKey = `'feishu-reply-'||(SELECT CASE WHEN f.sender_id='feishu' THEN f.external_msg_id END FROM messages f
-  WHERE f.thread_id=m.thread_id AND f.sender_type='user' AND f.sender_id<>'handoff' AND f.rowid<=m.rowid ORDER BY f.rowid DESC LIMIT 1)`
-
-// attachPendingFeishuReply puts the words that end a turn into the row of the
-// message that asked for it. A turn nothing is known about gets the oldest row
-// of its conversation that has none.
-func (h *Hub) attachPendingFeishuReply(ctx context.Context, threadID domain.ThreadID, session domain.SessionID, command, text string) {
-	if threadID == "" {
-		return
-	}
-	var key sql.NullString
-	var id, author, done string
-	err := h.store.Reader().QueryRowContext(ctx, `SELECT `+feishuReplyKey+`, i.id, coalesce(json_extract(i.item,'$.author_id'),''),
-  coalesce((SELECT group_concat(r.content, char(10)||char(10)) FROM messages r WHERE r.thread_id=m.thread_id AND r.sender_id='`+receiptSender+`' AND r.rowid>(
-    SELECT MAX(f.rowid) FROM messages f WHERE f.thread_id=m.thread_id AND f.sender_type='user' AND f.sender_id<>'handoff' AND f.rowid<=m.rowid)),'')
-  FROM instructions i JOIN messages m ON m.id=json_extract(i.item,'$.input_message_id')
-  WHERE i.id=?1 OR ?1='' AND i.session_id=?2 AND i.delivery<>'queued' ORDER BY i.rowid DESC LIMIT 1`, command, session).Scan(&key, &id, &author, &done)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		feishuLog("没查到对话 %s 的回答属于哪条消息: %v", threadID, err)
-		return
-	}
-	if author == "condition" {
-		followUpInFeishu(ctx, h, threadID, "wake-"+id, text)
-		return
-	}
-	if done != "" {
-		text += "\n\n" + done
-	}
-	fillFeishuReply(ctx, h, text, func(row domain.OutboxEntry) bool {
-		return row.ThreadID == threadID && (err != nil || row.IdempotencyKey == key.String)
-	})
-}
-
 // followUpInFeishu says something in the owner's private conversation that no
 // message of his is waiting for, like what came of a condition. id keeps it from
 // being said twice.
@@ -391,32 +357,9 @@ func followUpInFeishu(ctx context.Context, h *Hub, threadID domain.ThreadID, id,
 	if !ok || route.ChatType != "p2p" {
 		return
 	}
-	route.Inbound, route.Text = false, text
+	route.Inbound, route.Text, route.Shown = false, text, feishuShown{}
 	payload, _ := json.Marshal(route)
 	if _, err = h.store.CreateOutbox(ctx, domain.OutboxEntry{Channel: "feishu", ChatID: th.ChatID, ThreadID: th.ID, IdempotencyKey: "feishu-" + id, PayloadJSON: string(payload)}); err != nil && !errors.Is(err, store.ErrOutboxTaken) {
 		feishuLog("对话 %s 有后续，没能记下要发的话: %v", threadID, err)
-	}
-}
-
-// fillFeishuReply leaves words for the worker in the first row that matches and
-// waits for some. Rows that were sent, or need a look, stay as they are.
-func fillFeishuReply(ctx context.Context, h *Hub, text string, match func(domain.OutboxEntry) bool) {
-	if text = strings.TrimSpace(text); text == "" {
-		return
-	}
-	rows, err := h.store.ListOutbox(ctx, "pending")
-	if err != nil {
-		feishuLog("没能记下要回的话: %v", err)
-	}
-	for _, row := range rows {
-		var payload OutboxPayload
-		if row.Channel != "feishu" || !match(row) || json.Unmarshal([]byte(row.PayloadJSON), &payload) != nil || strings.TrimSpace(payload.Text) != "" {
-			continue
-		}
-		payload.Text = text
-		raw, _ := json.Marshal(payload)
-		if updated, _ := h.store.UpdateOutboxPayload(ctx, row.ID, string(raw)); updated {
-			return
-		}
 	}
 }
