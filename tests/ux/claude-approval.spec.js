@@ -106,6 +106,7 @@ function reads(entry, width) {
     await expect(card).toContainText("请求编辑文件：a.go");
     await expect(card).toContainText(hubHome + "/a.go");
     await expect(card).toContainText(/改动前\s*port := 80[\s\S]*改动后\s*新的第 1 行/);
+    await expect(card.getByRole("button", { name: "展开", exact: true })).toBeVisible();
     await capture(page, "edit-chat");
     await page.goto("/");
     await expect(row).toContainText(/改动前\s*port := 80[\s\S]*改动后\s*新的第 1 行/);

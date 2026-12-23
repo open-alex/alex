@@ -28,6 +28,25 @@ test("发送、追问、刷新后同一对话两轮回复各保留一次", async
   await capture(page, "conversation");
 });
 
+// A link or a token has no spaces to break at.
+for (const width of [390, 1440]) {
+  test("很长的一串字符在气泡里换行，看得到开头 " + width, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const link = "https://example.com/" + "abc123".repeat(80);
+    await send(page, "看看 " + link);
+    await expect(page.getByText("ack: 看看 " + link)).toBeVisible();
+    const column = await page.locator("[data-user-message]").evaluate((el) => {
+      const text = document.createRange();
+      text.selectNodeContents(el);
+      const [inner, outer] = [text.getBoundingClientRect(), el.parentElement.getBoundingClientRect()];
+      return inner.left >= outer.left && inner.right <= outer.right;
+    });
+    expect(column).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await capture(page, "long-word");
+  });
+}
+
 for (const decision of ["批准", "拒绝"]) {
   test("审批卡展示命令，" + decision + "后同步清除待办", async ({ page, request }) => {
     await send(page, "检查提交 [FAKE:APPROVAL]");

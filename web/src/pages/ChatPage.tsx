@@ -99,7 +99,7 @@ function UserMessageBubble({ content }: { content: string }) {
   return (
     <div data-user-message className="flex max-w-[82%] flex-col items-end gap-1 max-md:max-w-[92%]">
       {clean && (
-        <div className="whitespace-pre-wrap break-words rounded-[16px] bg-[var(--fill-strong)] px-3.5 py-2.5 text-[13.5px] leading-[1.6] text-[var(--ink)]">
+        <div className="whitespace-pre-wrap [overflow-wrap:anywhere] rounded-[16px] bg-[var(--fill-strong)] px-3.5 py-2.5 text-[13.5px] leading-[1.6] text-[var(--ink)]">
           {clean}
         </div>
       )}
