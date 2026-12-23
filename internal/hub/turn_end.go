@@ -306,6 +306,16 @@ func closeUnsent(ctx context.Context, h *Hub, turn QueuedTurn, cause error) {
 	for _, next := range h.slots.Complete(turn.NodeID, turn.SessionID) {
 		h.dispatchPromoted(ctx, next)
 	}
+	if st == domain.SessionInterrupted {
+		return // its stop settles the rest
+	}
+	// Left open, it would hold up the conversation for good.
+	_ = h.store.SettleDelivery(ctx, turn.Dispatch.CommandID, turn.SessionID, "needs_review")
+	words, _ := h.store.FollowupsOf(ctx, turn.Dispatch.CommandID)
+	for _, f := range words {
+		giveBack(ctx, h, f, failureReason(ctx, h, cause))
+	}
+	goOn(ctx, h, turn.ThreadID, "")
 }
 
 func (h *Hub) releaseWorkdir(sessionID domain.SessionID) {

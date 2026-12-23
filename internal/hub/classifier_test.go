@@ -648,6 +648,43 @@ func TestOnlyTheOwnerPicks(t *testing.T) {
 	}
 }
 
+// The page sends a sentence again when the answer to it got lost. The question
+// is the same one, and what the owner chose meanwhile stands.
+func TestASentenceSentAgainIsNotAskedAboutTwice(t *testing.T) {
+	for _, choice := range []string{"接着说「整理值班手册」", "当成一件新的事"} {
+		t.Run(choice, func(t *testing.T) {
+			h, mac := ownerDesk(t)
+			d := sorted(t, h)
+			chat(t, h, "整理值班手册", map[string]string{"harness": "cc"})
+			first := mac.dispatched(1)
+			d.says(decide.Say, "整理值班手册", 0.4)
+			send := func() SendResult {
+				return speak(t, h, "/api/v1/intake/send", map[string]string{"prompt": "再加一节交接", "external_msg_id": "web_1"}, viaDomain)
+			}
+			q := send().Asking
+			if again := send().Asking; again == nil || again.ID != q.ID || len(waitingOnPage(t, h, viaDomain)) != 1 {
+				t.Fatalf("%+v, asked %d times", again, len(waitingOnPage(t, h, viaDomain)))
+			}
+			if code, body := pick(t, h, q.ID, labelled(t, q, choice), viaDomain); code != 200 || strings.Contains(body, `"asking"`) {
+				t.Fatalf("%d %s", code, body)
+			}
+			again := send()
+			if again.ThreadID == "" || again.Asking != nil || (again.ThreadID == first.ThreadID) != again.Held {
+				t.Fatalf("%+v", again)
+			}
+			if again.Held {
+				wantWaiting(t, h, first.ThreadID, "held", "", "再加一节交接")
+			} else if next := mac.dispatched(2); next.ThreadID != again.ThreadID || next.UserPrompt != "再加一节交接" {
+				t.Fatalf("%+v", next)
+			}
+			mac.noMore(mac.count(protocol.MethodDispatchCommand))
+			if n := len(d.questions()); n != 1 {
+				t.Fatalf("the classifier was asked %d times", n)
+			}
+		})
+	}
+}
+
 // A choice that cannot be carried out leaves the question where it was.
 func TestPickThatFailsCanBeRepeated(t *testing.T) {
 	h, mac := ownerDesk(t)

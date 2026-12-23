@@ -54,6 +54,7 @@ type Daemon struct {
 	activeCommands map[domain.SessionID]string
 	dirSlots       chan struct{}
 	jobs           sync.WaitGroup
+	steering       sync.Map // a lock per session
 	cfg            DaemonConfig
 	journal        *Journal
 	closed         bool
@@ -499,13 +500,20 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 		if err := json.Unmarshal(msg.Params, &p); err != nil {
 			return nil
 		}
-		return d.report(ctx, c, msg.ID, d.journal.once(ctx, p.CommandID, p.SessionID, msg.Method, func() error {
-			ad := d.adapterForSession(p.SessionID)
-			if ad == nil {
-				return errNotRunning
-			}
-			return ad.Steer(ctx, p.SessionID, p.Prompt)
-		}))
+		// The executor takes its time to answer, and a stop has to get past it.
+		// Asked twice, the second waits for what became of the first.
+		go func() {
+			line, _ := d.steering.LoadOrStore(p.SessionID, &sync.Mutex{})
+			line.(*sync.Mutex).Lock()
+			defer line.(*sync.Mutex).Unlock()
+			_ = d.report(ctx, c, msg.ID, d.journal.once(ctx, p.CommandID, p.SessionID, msg.Method, func() error {
+				ad := d.adapterForSession(p.SessionID)
+				if ad == nil {
+					return errNotRunning
+				}
+				return ad.Steer(ctx, p.SessionID, p.Prompt)
+			}))
+		}()
 
 	case protocol.MethodInterruptTurn:
 		var p protocol.InterruptTurnParams

@@ -361,6 +361,16 @@ func (h *Hub) StartBackground(ctx context.Context) {
 	}
 	go h.watchRepositories(ctx)
 	go (&ownerNotices{hub: h}).run(ctx)
+	go func() { // a device that does not answer holds this up, so it runs apart
+		for tick := time.NewTicker(10 * time.Second); ; {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+				sendWaiting(ctx, h)
+			}
+		}
+	}()
 	// Slow consistency checks must not delay trigger or approval processing.
 	if h.cfg.HomeDir != "" {
 		go func() {

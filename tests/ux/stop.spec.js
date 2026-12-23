@@ -141,25 +141,24 @@ test("没停下来要说原因，按钮还能再点", async ({ page }) => {
 });
 
 for (const width of [390, 1440]) {
-  laptop(width + "px 中途听不到补充时如实说，字留在输入框，停止后能接着发", async ({ page, request, device }) => {
+  laptop(width + "px 中途听不到的补充先存着，停止后写没有送到，点重发就接着做", async ({ page, request, device }) => {
     await page.setViewportSize({ width, height: 844 });
     await ask(page, "整理值班手册");
     await expect(button(page, "停止执行")).toBeVisible();
     await say(page, "先做第一章");
-    await expect(page.getByText("它正在干活，中途听不到补充；等它做完再说，或先点停止")).toBeVisible();
-    await expect(box(page)).toHaveValue("先做第一章");
+    await expect(box(page)).toHaveValue("");
+    const words = page.locator("[data-waiting]").filter({ hasText: "先做第一章" });
+    await expect(words.getByRole("status")).toHaveText("等它做完就发");
     const id = page.url().split("/").pop();
     expect((await read(request, "threads/" + id)).messages).toHaveLength(1);
-    await capture(page, "words-kept");
-    // The words stay in the box, so stop has to be there beside send.
     await button(page, "停止执行").click();
     await expect(notice(page)).toHaveText("已停止。");
+    await expect(words.getByRole("status")).toHaveText("没有送到：你停止了上一轮。");
     await calm(page, request);
     await writeFile(join(device.home, "go"), "");
-    await expect(box(page)).toHaveValue("先做第一章");
-    await button(page, "发送消息").click();
+    await button(words, "重发").click();
     await expect(page.getByText("办好了：先做第一章")).toBeVisible();
-    await expect(box(page)).toHaveValue("");
+    await expect(words).toHaveCount(0);
   });
 }
 

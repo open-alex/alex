@@ -67,6 +67,7 @@ import {
 } from "@/components/chat/chatUtils";
 import { TurnTimeline } from "@/components/chat/LiveExecutionTimeline";
 import { MoveMessage } from "@/components/chat/MoveMessage";
+import { WaitingMessage } from "@/components/chat/WaitingMessage";
 import { scrollToMessage } from "@/components/chat/scrollToMessage";
 import { useChatStream } from "@/components/chat/useChatStream";
 import { MarkdownMessage, WrappableCodeBlock } from "@/components/chat/MarkdownMessage";
@@ -437,7 +438,8 @@ export function ChatPage() {
       const basePrompt = draft.trim() || (assetIds ? t`请查看附件内容并给出分析。` : "");
 
       if (activeId && sess && !overridden && !tierDirty && !forceNewOnDetached) {
-        return sendDraft(draftId, api.sendChat({
+        return sendDraft(draftId, uploadedAssetIds, (external_msg_id) => api.sendChat({
+          external_msg_id,
           thread_id: activeId,
           prompt: basePrompt,
           asset_ids: assetIds,
@@ -450,7 +452,8 @@ export function ChatPage() {
           write_intent: writeIntent || undefined,
         }));
       }
-      return sendDraft(draftId, api.sendChat({
+      return sendDraft(draftId, uploadedAssetIds, (external_msg_id) => api.sendChat({
+        external_msg_id,
         thread_id: activeId,
         prompt: basePrompt,
         asset_ids: assetIds,
@@ -535,6 +538,7 @@ export function ChatPage() {
   const {liveDraft, liveTools, activityNote} = useChatStream(activeId, detailQ.data);
   // The page stops before the latest message, so what is going on now has no place at its end.
   const past = detailQ.data?.newer_messages;
+  const waiting = past ? [] : (detailQ.data?.followups ?? []);
   const aprs = past ? [] : (detailQ.data?.approvals ?? []).filter((a) => a.Status === "pending");
   const isRunning = sess?.Status === "running" || detailQ.data?.thread.Status === "running";
   const isOrphan =
@@ -595,7 +599,7 @@ export function ChatPage() {
   useLayoutEffect(() => {
     const el = streamRef.current;
     if (el && followTail.current && !replyID) el.scrollTop = el.scrollHeight;
-  }, [activeId, replyID, msgs.length, liveDraft, activeLiveSteps.length, mainTab]);
+  }, [activeId, replyID, msgs.length, waiting.length, liveDraft, activeLiveSteps.length, mainTab]);
 
   const allTraceRuns = useMemo(() => {
     const list = [...persistedToolRuns];
@@ -1170,6 +1174,11 @@ export function ChatPage() {
                       </Card>
                     );
                   })}
+                  {waiting.map((w) => (
+                    <WaitingMessage key={w.id} words={w}>
+                      <UserMessageBubble content={w.text} />
+                    </WaitingMessage>
+                  ))}
                 </>
               )}
             </div>
@@ -1223,8 +1232,8 @@ export function ChatPage() {
                         ? t`请先上线至少一个设备后再发送消息…`
                         : composerBlockedByDetach
                           ? t`当前会话已脱离接管，请先点击上方「强制开启新会话」…`
-                          : isRunning
-                            ? t`会话运行中，发送将作为中途引导…`
+                          : canStop
+                            ? t`接着说，Alex 会记下来交给它…`
                             : activeId
                               ? t`继续对话，或拖入/粘贴图片与文件…`
                               : t`描述任务，或拖入/粘贴图片与文件…`

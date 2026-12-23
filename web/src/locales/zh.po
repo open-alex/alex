@@ -1445,10 +1445,6 @@ msgstr "会话时间范围"
 msgid "会话更新自动保存，手动编辑后请保存设置"
 msgstr "会话更新自动保存，手动编辑后请保存设置"
 
-#: src/pages/ChatPage.tsx
-msgid "会话运行中，发送将作为中途引导…"
-msgstr "会话运行中，发送将作为中途引导…"
-
 #. placeholder {0}: sampleText(totals.first)
 #: src/components/telemetry/UsageKpis.tsx
 msgid "会话首条　{0}"
@@ -2253,6 +2249,10 @@ msgstr "初判"
 #: src/components/MissionActions.tsx
 msgid "初始目标描述"
 msgstr "初始目标描述"
+
+#: src/components/chat/WaitingMessage.tsx
+msgid "删除"
+msgstr "删除"
 
 #. placeholder {0}: tr.name
 #: src/pages/AutomationsPage.tsx
@@ -4820,6 +4820,10 @@ msgstr "接着上次的对话"
 #: src/components/models/ClassifierPanel.tsx
 msgid "接着说"
 msgstr "接着说"
+
+#: src/pages/ChatPage.tsx
+msgid "接着说，Alex 会记下来交给它…"
+msgstr "接着说，Alex 会记下来交给它…"
 
 #: src/pages/OverviewPage.tsx
 msgid "接续热会话"
@@ -8613,6 +8617,10 @@ msgstr "配置多层模型与执行器"
 #: src/pages/ChatPage.tsx
 msgid "配置已变更，发送后将开启新会话并继承工作状态"
 msgstr "配置已变更，发送后将开启新会话并继承工作状态"
+
+#: src/components/chat/WaitingMessage.tsx
+msgid "重发"
+msgstr "重发"
 
 #: src/pages/KnowledgePatrol.tsx
 msgid "重建核对通过"

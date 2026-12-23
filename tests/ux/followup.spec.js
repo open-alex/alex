@@ -1,0 +1,162 @@
+import { existsSync, readFileSync } from "node:fs";
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { test, expect, capture } from "./fixture.js";
+
+// What the owner says while a turn is under way: it stays on the page with how
+// it stands, and is done once. The executor cannot hear anything mid-turn. It
+// writes down each turn it is given and answers once the file "go" exists.
+const claude = `#!${process.execPath}
+const fs = require("node:fs");
+const line = (v) => console.log(JSON.stringify(v));
+line({ type: "system", subtype: "init", session_id: "native" });
+const words = process.argv.at(-1).trim().split("\\n").at(-1);
+const mode = process.argv[process.argv.indexOf("--permission-mode") + 1];
+fs.appendFileSync(process.env.HOME + "/turns", JSON.stringify({ words, mode, prompt: process.argv.at(-1) }) + "\\n");
+(function finish() {
+  if (!fs.existsSync(__filename)) return;
+  if (!fs.existsSync(process.env.HOME + "/go")) return setTimeout(finish, 30);
+  const text = "办好了：" + words;
+  line({ type: "assistant", message: { content: [{ type: "text", text }] } });
+  line({ type: "result", is_error: false, result: text, usage: { input_tokens: 1, output_tokens: 1 } });
+})();
+`;
+test.use({ claude, entry: "domain" });
+
+const button = (page, name) => page.getByRole("button", { name, exact: true });
+const box = (page) => page.locator("main textarea:visible");
+const said = (page, text) => page.locator("[data-user-message]").filter({ hasText: text });
+const waiting = (page) => page.locator("[data-waiting]");
+const notice = (page) => page.locator("[data-system-notice]");
+const turns = (home) =>
+  existsSync(join(home, "turns")) ? readFileSync(join(home, "turns"), "utf8").trim().split("\n").map((l) => JSON.parse(l)) : [];
+const finish = (home) => writeFile(join(home, "go"), "");
+const say = async (page, text) => {
+  await box(page).fill(text);
+  await button(page, "发送消息").click();
+};
+
+// A turn that goes on until the test ends it, in a conversation of its own.
+const busy = async (page, home) => {
+  const tier = await page.request.put("/api/v1/tiers/workhorse", {
+    headers: { "X-Alex-Web": "1", Origin: new URL(page.url()).origin },
+    data: { candidates: [{ harness: "cc" }], is_default: true },
+  });
+  expect(tier.ok(), await tier.text()).toBeTruthy();
+  await page.goto("/c");
+  await say(page, "整理值班手册");
+  await expect(page).toHaveURL(/\/c\/[^/]+$/);
+  await expect.poll(() => turns(home).length).toBe(1);
+};
+
+for (const width of [390, 1440]) {
+  test(width + "px 任务在跑时再说一句，写着等它做完就发，做完自动接着做，只做一次", async ({ page, hubHome }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/");
+    await busy(page, hubHome);
+    await say(page, "顺便把标题改短");
+    await expect(box(page)).toHaveValue("");
+    await expect(waiting(page)).toContainText("顺便把标题改短");
+    await expect(waiting(page).getByRole("status")).toHaveText("等它做完就发");
+    await page.reload();
+    await expect(waiting(page).getByRole("status")).toHaveText("等它做完就发");
+    await capture(page, "waits");
+    expect(turns(hubHome)).toHaveLength(1);
+    await finish(hubHome);
+    await expect(page.getByText("办好了：顺便把标题改短")).toBeVisible();
+    await expect(waiting(page)).toHaveCount(0);
+    await expect(said(page, "顺便把标题改短")).toHaveCount(1);
+    expect(turns(hubHome).map((t) => t.words)).toEqual(["整理值班手册", "顺便把标题改短"]);
+  });
+
+  test(width + "px 停止之后，等着的那句写没有送到，可以重发也可以删除", async ({ page, hubHome }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/");
+    await busy(page, hubHome);
+    await say(page, "顺便把标题改短");
+    await say(page, "再补一段说明");
+    await expect(waiting(page)).toHaveCount(2);
+    await button(page, "停止执行").click();
+    await expect(notice(page)).toHaveText("已停止。");
+    for (const i of [0, 1]) await expect(waiting(page).nth(i).getByRole("status")).toHaveText("没有送到：你停止了上一轮。");
+    await expect(page.locator("main, aside").getByText(/执行中/)).toHaveCount(0);
+    await capture(page, "not-sent");
+    await finish(hubHome);
+    await button(waiting(page).filter({ hasText: "再补一段说明" }), "删除").click();
+    await expect(waiting(page)).toHaveCount(1);
+    await page.reload();
+    await expect(waiting(page)).toHaveCount(1);
+    expect(turns(hubHome)).toHaveLength(1);
+    await button(waiting(page), "重发").click();
+    await expect(page.getByText("办好了：顺便把标题改短")).toBeVisible();
+    await expect(waiting(page)).toHaveCount(0);
+    await expect(said(page, "再补一段说明")).toHaveCount(0);
+    expect(turns(hubHome).map((t) => t.words)).toEqual(["整理值班手册", "顺便把标题改短"]);
+  });
+}
+
+test("等着的时候删掉就不会再做，附件跟着自己那句话走", async ({ page, hubHome }) => {
+  await page.goto("/");
+  await busy(page, hubHome);
+  await say(page, "这句不要了");
+  await expect(waiting(page)).toHaveCount(1);
+  await page.locator("input[type=file]").setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("release 42") });
+  await say(page, "按附件改");
+  await expect(waiting(page)).toHaveCount(2);
+  await expect(waiting(page).last().getByLabel("下载 notes.txt")).toBeVisible();
+  await button(waiting(page).first(), "删除").click();
+  await expect(waiting(page)).toHaveCount(1);
+  await finish(hubHome);
+  await expect(page.getByText("办好了：", { exact: false }).last()).toBeVisible();
+  await expect.poll(() => turns(hubHome).length).toBe(2);
+  expect(turns(hubHome)[1].prompt).toContain("按附件改");
+  expect(turns(hubHome)[1].prompt).toContain("notes.txt");
+  expect(turns(hubHome)[1].prompt).not.toContain("这句不要了");
+  await expect(waiting(page)).toHaveCount(0);
+  await expect(page.locator("[data-message-attachments]")).toHaveCount(1);
+});
+
+test("改成只读再说一句，先停下在做的，再只读接着", async ({ page, hubHome }) => {
+  await page.goto("/");
+  await busy(page, hubHome);
+  await page.locator("[data-perm-trigger]").click();
+  await page.locator('[data-perm-option="plan"]').click();
+  await say(page, "先别动文件，只看看");
+  await expect(notice(page).first()).toHaveText("已停下，改成只读继续。");
+  await expect.poll(() => turns(hubHome).length).toBe(2);
+  expect(turns(hubHome)[1]).toMatchObject({ words: "先别动文件，只看看", mode: "plan" });
+  await finish(hubHome);
+  await expect(page.getByText("办好了：先别动文件，只看看")).toBeVisible();
+  await capture(page, "read-only");
+});
+
+test("发出去了但没等到回音，刷新后再按一次发送，还是同一句，只做一次", async ({ page, hubHome }) => {
+  await page.goto("/");
+  await busy(page, hubHome);
+  const url = page.url();
+  const numbers = [];
+  await page.route("**/api/v1/chat/send", async (route) => {
+    numbers.push(route.request().postDataJSON().external_msg_id);
+    await route.fetch(); // it arrives, the answer does not
+    await route.abort();
+  }, { times: 1 });
+  await say(page, "顺便把标题改短");
+  await expect(page.getByText("没有连上 Alex，请检查网络后再试")).toBeVisible();
+  await expect(box(page)).toHaveValue("顺便把标题改短");
+  await page.reload();
+  await expect(box(page)).toHaveValue("顺便把标题改短");
+  page.on("request", (r) => r.url().endsWith("/chat/send") && numbers.push(r.postDataJSON().external_msg_id));
+  await button(page, "发送消息").click();
+  await expect(box(page)).toHaveValue("");
+  await expect(page).toHaveURL(url);
+  await expect(waiting(page)).toHaveCount(1);
+  expect(numbers[0]).toMatch(/^web_/);
+  expect(numbers).toEqual([numbers[0], numbers[0]]);
+  await finish(hubHome);
+  await expect(page.getByText("办好了：顺便把标题改短")).toBeVisible();
+  // Said again on purpose, it is another sentence.
+  await say(page, "顺便把标题改短");
+  await expect(page.getByText("办好了：顺便把标题改短")).toHaveCount(2);
+  expect(numbers[2]).not.toBe(numbers[0]);
+  expect(turns(hubHome)).toHaveLength(3);
+});

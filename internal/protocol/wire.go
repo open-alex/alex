@@ -64,6 +64,10 @@ type WireMessage struct {
 // CodeUnknownRequest answers a method the receiving program does not have.
 const CodeUnknownRequest = -32601
 
+// CodeBusy answers a turn the device cannot begin: it is still at one of that
+// session, or it is shutting down. Nothing of the turn was done.
+const CodeBusy = -32003
+
 type WireError struct {
 	Code    int    `json:"code"`
 	Message string `json:"message"`

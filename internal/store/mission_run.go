@@ -194,6 +194,9 @@ func quarantineRestoredRuns(ctx context.Context, tx *sql.Tx) error {
 		WHERE delivery IN ('queued','sent'); DELETE FROM trigger_runs`); err != nil {
 		return err
 	}
+	if _, err := tx.ExecContext(ctx, `UPDATE instructions SET item=json_set(item,'$.status','unsent','$.error',?) WHERE source='followup' AND status IN ('held','sending')`, say.Later("这是从备份恢复的，可能已经发过")); err != nil {
+		return err
+	}
 	rows, err := tx.QueryContext(ctx, `SELECT id FROM missions`)
 	if err != nil {
 		return err

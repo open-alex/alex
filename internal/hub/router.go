@@ -305,9 +305,8 @@ func carryOut(ctx context.Context, h *Hub, req SendRequest, log store.Route, pla
 			}
 		}
 		res, err = h.Send(ctx, req)
-		res.RouteAction = action
-		if errors.Is(err, errCannotHear) && req.feishuRoute != nil {
-			err = refusal(say.T("%s。如果说的是另一件事，前面加上 /new 再发一次", err.Error()))
+		if res.RouteAction = action; res.Held {
+			res.RouteAction = "held"
 		}
 	default:
 		err = fmt.Errorf("unknown choice %q", choice)

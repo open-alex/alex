@@ -60,9 +60,24 @@ func handOver(ctx context.Context, h *Hub, m handoff) (note, notice string, err 
 // executor cannot carry its own conversation over to another device, program,
 // permission or directory, and changing the model midway is not proven yet.
 func whyMoved(h *Hub, last *domain.Session, next domain.Session) string {
-	switch {
-	case last == nil:
+	if last == nil {
 		return ""
+	}
+	why := whyOther(*last, next)
+	switch {
+	case why != "":
+		return why
+	case last.Status == domain.SessionOutcomeUnknown && !atRest(h, *last):
+		return say.T("还不能确定上一轮已经停下")
+	case !atRest(h, *last):
+		return say.T("上一轮还没有结束")
+	}
+	return ""
+}
+
+// whyOther names the setting in which the next turn differs from a session.
+func whyOther(last, next domain.Session) string {
+	switch {
 	case last.NodeID != next.NodeID:
 		return say.T("换了设备")
 	case last.Harness != next.Harness:
@@ -73,10 +88,6 @@ func whyMoved(h *Hub, last *domain.Session, next domain.Session) string {
 		return say.T("换了权限")
 	case last.CWD != next.CWD:
 		return say.T("换了目录")
-	case last.Status == domain.SessionOutcomeUnknown && !atRest(h, *last):
-		return say.T("还不能确定上一轮已经停下")
-	case !atRest(h, *last):
-		return say.T("上一轮还没有结束")
 	}
 	return ""
 }

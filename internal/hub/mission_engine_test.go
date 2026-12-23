@@ -245,4 +245,5 @@ func (h *Hub) onMissionTurnFinished(ctx context.Context, mid domain.MissionID, s
 		status = "failed"
 	}
 	_ = h.finishMission(ctx, mid, sid, "", status, reason)
+	_, _, _ = h.DispatchNextMissionItem(ctx, mid)
 }

@@ -77,12 +77,12 @@ func TestChatNetworkCannotSteerOrResumeAcrossPolicy(t *testing.T) {
 	h.handleNodeEvent(ctx, protocol.NodeEventParams{SessionID: first.SessionID, EventType: protocol.EventSessionStarted, Payload: []byte(`{"cli_session_ref":"native-chat"}`)})
 	req.ThreadID = first.ThreadID
 	req.ownerBinding = ""
-	if _, err = h.Send(ctx, req); err == nil || !strings.Contains(err.Error(), "联网权限") {
-		t.Fatalf("steering: %v", err)
+	if held, err := h.Send(ctx, req); err != nil || !held.Held {
+		t.Fatalf("steering: %+v %v", held, err)
 	}
+	nextDispatch(t, commands)
 	h.handleNodeEvent(ctx, protocol.NodeEventParams{SessionID: first.SessionID, EventType: protocol.EventSessionCompleted, Payload: []byte("{}")})
-	next, err := h.Send(ctx, req)
-	if err != nil || next.SessionID == first.SessionID {
-		t.Fatalf("unexpected reuse: %v %v", next, err)
+	if next := nextDispatch(t, commands); next.SessionID == first.SessionID || next.ChatNetwork {
+		t.Fatalf("unexpected reuse: %+v", next)
 	}
 }

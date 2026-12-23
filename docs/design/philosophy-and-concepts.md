@@ -273,7 +273,7 @@ Session : Client  = 1 : n    # 多端实时同步同一 Session（含后台 Task
 - **可变运行参数**：`(model, effort, permission)`（受权限交集与 Harness 能力约束）。
 - **运行中纠偏与打断契约（4 入口 × 3 语义）**：
   - **入口分级**：具体 `Session` 内、`Mission` 内及卡片引用回复走 L0 `0ms` 直达；总台里说的停，由分类器判断停哪件，把握低于 0.95 就用按钮反问；没试过或试出过误停的候选，不让它判断停止；
-  - **按 Adapter 能力诚实分流**：`Queue Next Turn`（全 Adapter 支持）、`Mid-Turn Steer`（按各家实测能力决定：支持则原生注入，不支持则诚实排队）、`Hard Interrupt`（强杀进程组 + 合成占位 + 诚实结算 `Usage`）。
+  - **按 Adapter 能力诚实分流**：`Queue Next Turn`（全 Adapter 支持）、`Mid-Turn Steer`（按各家实测能力决定：支持则原生注入，不支持就先存着，这一轮做完再作为下一轮发出，见 [runtime-and-permissions.md](runtime-and-permissions.md)）、`Hard Interrupt`（强杀进程组 + 合成占位 + 诚实结算 `Usage`）。
 - **上下文压缩（Compact）与换新（Rollover）边界**：
   - **尊重原生压缩自治**：`cc` / `codex`（及 `[v0.2]` `agy`）由各自原生机制触发并观测上报 `context_compacted`；`pi`（`[v0.3]`）在配置阈值内受控压缩；
   - **何时坚决换新 Session**：换话题、收紧 `Persona`（强制空白新 Session 防泄密）、变更锚点、累计 `compact_count >= 2~3`、短时连续压缩熔断、以及 `Warm` 槽位里“Cache 已冷 + 高水位（`> 70%`）”的旧会话不再硬蹭。

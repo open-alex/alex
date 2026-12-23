@@ -809,6 +809,18 @@ export interface SendChatPayload {
   write_intent?: boolean;
   auto_route?: boolean;
   force_new_session?: boolean;
+  /** 这句话自己的编号。同一个编号再来，就是同一句话。 */
+  external_msg_id?: string;
+}
+
+/** 说了但还没交出去的一句话。held 会自己发，unsent 等本人决定。 */
+export interface WaitingWords {
+  id: string;
+  text: string;
+  status: "held" | "sending" | "unsent";
+  note: string;
+  attachments?: MessageAttachment[];
+  at: string;
 }
 
 export interface SendChatResult {
@@ -824,6 +836,7 @@ export interface SendChatResult {
   fallback_used?: boolean;
   queued: boolean;
   steered: boolean;
+  held?: boolean;
   worktree_mode: string;
   prefix_hash: string;
   route_action?: string;
@@ -1039,6 +1052,7 @@ export const api = {
     reqJSON<{
       thread: ThreadInfo;
       messages: MessageInfo[] | null;
+      followups?: WaitingWords[];
       /** Messages left out before and after the ones above. */
       older_messages?: boolean;
       newer_messages?: boolean;
@@ -1055,6 +1069,8 @@ export const api = {
       undo_refs?: string[] | null;
       session_usage?: SessionUsageSummary | null;
     }>(`/api/v1/threads/${encodeURIComponent(id)}${reply ? "?reply="+encodeURIComponent(reply) : ""}`, { headers: webHeaders, cache: "no-store", signal }),
+  resendWords: (id: string) => reqJSON<unknown>(`/api/v1/followups/${encodeURIComponent(id)}/resend`, { method: "POST", headers: webHeaders }),
+  dropWords: (id: string) => reqJSON<unknown>(`/api/v1/followups/${encodeURIComponent(id)}`, { method: "DELETE", headers: webHeaders }),
   worktreeDiff: (sessionId: string) =>
     reqJSON<WorktreeDiffResponse>(`/api/v1/sessions/${encodeURIComponent(sessionId)}/worktree/diff`),
   worktreeMerge: (sessionId: string, keep = false) =>

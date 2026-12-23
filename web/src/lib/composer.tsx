@@ -24,6 +24,7 @@ export function SendHint() {
 }
 
 const PREFIX = "alex.draft.";
+const NUMBER = "alex.draft-number.";
 const drafts = new Map<string, string>();
 const listeners = new Set<() => void>();
 
@@ -64,19 +65,35 @@ export function useTextDraft(id: string) {
   return [text, setText] as const;
 }
 
+// 没等到结果的一句话留着编号，刷新后再发也还是同一句，Alex 不会做两遍。改过字或附件就是另一句。
+function numberOf(id: string, words: string): string {
+  const [was, kept] = JSON.parse(sessionStorage.getItem(NUMBER + id) ?? "[]") as string[];
+  if (was === words && kept) return kept;
+  const next = "web_" + Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
+  try {
+    sessionStorage.setItem(NUMBER + id, JSON.stringify([words, next]));
+  } catch {
+    // 存储写满时照样发，只是失败后再发会是一个新编号。
+  }
+  return next;
+}
+
 /**
- * 把一个输入框里的话发出去，request 是已经发出的请求。没等到结果就刷新的，话多半已经送到，
+ * 把一个输入框里的话发出去，send 拿到这句话的编号。没等到结果就刷新的，话多半已经送到，
  * 不再留着，免得又发一遍；没发成的、发送之后又改过的，照旧留着。
  * 用 beforeunload，因为浏览器会在 pagehide 之前掐断请求，看着像发送失败。手机 Safari 没有这个事件，刷新后字还在。
  */
-export async function sendDraft<T>(id: string, request: Promise<T>) {
+export async function sendDraft<T>(id: string, assets: string[], send: (number: string) => Promise<T>) {
   const sent = readDraft(id);
+  const number = numberOf(id, JSON.stringify([sent, ...assets]));
   const leave = () => {
     if (sessionStorage.getItem(PREFIX + id) === sent) sessionStorage.removeItem(PREFIX + id);
   };
   window.addEventListener("beforeunload", leave);
   try {
-    return await request;
+    const result = await send(number);
+    sessionStorage.removeItem(NUMBER + id);
+    return result;
   } finally {
     window.removeEventListener("beforeunload", leave);
   }
@@ -85,5 +102,5 @@ export async function sendDraft<T>(id: string, request: Promise<T>) {
 /** 退出登录时用，之后页面会整页重载。 */
 export function forgetTextDrafts() {
   drafts.clear();
-  for (const key of Object.keys(sessionStorage)) if (key.startsWith(PREFIX)) sessionStorage.removeItem(key);
+  for (const key of Object.keys(sessionStorage)) if (key.startsWith(PREFIX) || key.startsWith(NUMBER)) sessionStorage.removeItem(key);
 }

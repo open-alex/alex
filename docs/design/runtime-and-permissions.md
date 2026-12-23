@@ -160,7 +160,7 @@
 | 4. 目录隔离与跨目录授权（`cwd` + `scope_roots`） | **原生**（子进程 `cwd` + `--add-dir <dir>`） | **原生**（`thread/start.cwd` + `turn/start.sandboxPolicy.workspaceWrite.writableRoots`） | **原生**（子进程 `cwd` + `--add-dir <dir>`，所有参数必须位于 `-p` 之前） | 待 `v0.3` 实测 |
 | 5. 原生沙箱与权限档位映射 | **原生**（`--permission-mode default/acceptEdits/bypassPermissions/plan`） | **原生**（`sandbox: read-only / workspace-write / danger-full-access` + `approvalPolicy`） | **原生**（`--dangerously-skip-permissions` / `--mode accept-edits\|plan` / `--sandbox`） | 待 `v0.3` 实测 |
 | 6. 运行中工具审批回调桥接（`Approval(tool_perm)`） | **原生**（`internal/adapter/claude_ask.go`）：`--permission-prompt-tool mcp__owner__approve`，由每轮单独挂的 `owner` MCP 服务（`alex mcp-shim --ask`）经 UDS 交给设备程序，设备程序发 `approval.requested` 并一直等到本人回答，不走有 10 秒上限的 Hub 转发。只有默认档和自动编辑档带它；一次性提问、只读规划和完全放行不带。Claude 等一个工具默认最多 30 分钟，给 `owner` 单独写了 24 小时，长过 12 小时的审批有效期。**限定了目录的设备问不了**：`--safe-mode` 不加载任何 MCP 服务，设备用 `Capabilities.asks=false` 上报，设备页写明 | **原生**（`item/commandExecution/requestApproval` 实测回传 `{"decision":"accept"}` 放行；MCP 工具走 `mcpServer/elicitation/request` 回传 `{"action":"accept"}`） | **不支持 / 待后续扩展（当前 `AgyAdapter.ResolveApproval` 为 no-op）**（设备页和选权限的地方写明「不能中途问你」；`agy -p --output-format stream-json` 无双向审批回调；后续可评估 `agy acp`） | 待 `v0.3` 实测 |
-| 7. `Queue Next Turn` / `Mid-Turn Steer` | **Adapter 模拟（Hub Turn 边界队列兜底；`cc -p` 无运行中 Steer）** | **原生**（`turn/steer` 带 `expectedTurnId` + Hub 队列兜底） | **Adapter 模拟（Hub Turn 边界队列兜底；`agy -p` 返回队列提示）** | 待 `v0.3` 实测 |
+| 7. `Queue Next Turn` / `Mid-Turn Steer` | **Adapter 模拟（`cc -p` 听不到，Hub 存下来作为下一轮）** | **原生**（`turn/steer` 带 `expectedTurnId`，Codex 回应后才算收下；不收就作为下一轮，已写好的回答不丢） | **Adapter 模拟（`agy -p` 听不到，Hub 存下来作为下一轮）** | 待 `v0.3` 实测 |
 | 8. `Hard Interrupt` 与嵌套 `Subagent Cancel` | **Adapter 模拟**（进程组 / ctx `SIGINT/SIGTERM` 终止） | **原生**（`turn/interrupt` 实测返回 `status: interrupted`） | **Adapter 模拟**（ctx 取消终止子进程） | 待 `v0.3` 实测 |
 | 9. Token Usage / Cache Hit / Cost 上报口径 | **原生**（`result.usage` 含 `input_tokens`/`cache_creation_input_tokens`/`cache_read_input_tokens`/`output_tokens` 与 `total_cost_usd`） | **原生**（`thread/tokenUsage/updated` 含 `inputTokens`/`cachedInputTokens`/`cacheWriteInputTokens`/`outputTokens`） | **原生**（`result.usage` 含 `input_tokens`/`output_tokens`/`cache_read_tokens`） | 待 `v0.3` 实测 |
 | 10. 原生上下文压缩事件（`context_compacted`）暴露 | **原生**（`stream-json` `system` 事件） | **原生**（`thread/compacted` 通知） | **不支持 / 待后续扩展**（当前 `stream-json` 解析未见压缩事件） | 待 `v0.3` 实测 |
@@ -176,5 +176,10 @@
 - **`waiting_approval` 槽位释放**：一旦会话进入人工审批等待态，立即让出所在设备的位置；待批复回传后按优先级重新排队恢复。批复先记在 Hub，设备回执收到这个编号才算送到（`approvals.heard_at`）；没有回执的每条连接最多发一次，重连后补发，设备对同一编号只执行一次。超过有效期（默认 12 小时）、任务已停下或这一轮正常结束就作废，并在对话里写明没有执行；正常结束时 Alex 自己的工具发的请示（`ask_` 开头）保留。
 - **停止优先于批准**：Hub 收到停止就作废这一轮的询问，不再补发，飞书卡改成「已停止」，再点批准会说明这一轮已经停止。设备对已叫停的会话拒收批准，先批准、后停止而批准还没执行的，也按停止算。
 - **批准前看得到要批准什么**：Hub 用同一份说法（`presentApproval`）给网页和飞书卡：完整命令、改动前后、写入内容、其他参数，绕开沙箱和后台运行单独标出，执行器自己写的说明注明出处。目录只写这一轮的起始目录，命令里或之前切换过以实际为准。放不下的写明还有多少字没显示，飞书上给去网页看的入口。密钥在展示和存储时遮盖，每段最多留 16 KB，交给执行器的原文不变。
-- **插话要设备收下才算送到**：设备说这一轮已经结束时，这句话按新的一轮接着送；设备没有回应时如实说不确定。
+- **做着的时候再说的话先存下，再决定怎么送**：一条对话同一时刻只有一轮，排队、启动、运行、等批准都算。话先写进 `instructions`（`source='followup'`，状态 `held` / `sending` / `sent` / `unsent` / `dropped`），然后二选一。
+  - 直接加进这一轮：Codex 在跑、这一轮已有编号、设备、模型、强度、权限、目录都没变、没有附件、前面没有别的在等。设备回执说收下才算送到；不收、没赶上或设备离线就改成等着。设备没有回应时用同一编号再问，不会做两遍。
+  - 其余等着：这一轮正常结束后，设置相同的几句合成下一轮，对话里仍逐句显示。设备回「正忙」（`-32003`）的那一轮也退回来等着，每 10 秒再试。
+  - 上一轮是停止、失败、限流或断线结束的，不自动发，写「没有送到」和原因，由本人点「重发」或「删除」。点了停止之后才说的、设备掉线时说的，等停好或设备回来就发。
+  - 权限变严先停下当前这一轮再按新权限发出，变宽就等着。
+- **同一句话只做一次**：网页发送带编号（`external_msg_id`），和草稿一起留着，没等到回音再发还是同一个编号；Hub 找得到就返回那一句现在的状态。
 - **异常前置与 Turn 边界合并（Batching）**：多条排队触发与 Steer 在 Turn 边界合并为单条 `<alex_delta>`（异常/超限状态永远置顶），减少主会话注意力碎片化。

@@ -36,13 +36,19 @@ func (s *Store) SaveRoute(ctx context.Context, r Route) error {
 }
 
 // ForgetWaiting drops the sentence kept for a message its author took back.
-func (s *Store) ForgetWaiting(ctx context.Context, message string) (bool, error) {
-	res, err := s.writer.ExecContext(ctx, `UPDATE routes SET waiting='', picked='dropped' WHERE message_key=? AND message_key<>'' AND waiting<>''`, message)
-	if err != nil {
-		return false, err
+func (s *Store) ForgetWaiting(ctx context.Context, message string) (forgot bool, err error) {
+	for _, sql := range []string{
+		`UPDATE routes SET waiting='', picked='dropped' WHERE message_key=? AND message_key<>'' AND waiting<>''`,
+		`UPDATE instructions SET item=json_set(item,'$.status','dropped') WHERE source='followup' AND status IN ('held','unsent') AND json_extract(item,'$.request_id')=?`,
+	} {
+		res, err := s.writer.ExecContext(ctx, sql, message)
+		if err != nil {
+			return false, err
+		}
+		n, _ := res.RowsAffected()
+		forgot = forgot || n > 0
 	}
-	n, err := res.RowsAffected()
-	return n > 0, err
+	return forgot, nil
 }
 
 func (s *Store) RecentRoutes(ctx context.Context, limit int) ([]Route, error) {

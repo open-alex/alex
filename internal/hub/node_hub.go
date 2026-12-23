@@ -442,8 +442,10 @@ func (nh *NodeHub) managedCodex(id domain.NodeID) bool {
 	return c != nil && c.registered && c.managedCodex
 }
 
+// SendDispatch does not wait. A device that cannot begin the turn answers under
+// the turn's own ID, see turnedAway.
 func (nh *NodeHub) SendDispatch(ctx context.Context, nodeID domain.NodeID, p protocol.DispatchCommandParams) error {
-	return nh.sendMethod(ctx, nodeID, domain.NewID("rpc"), protocol.MethodDispatchCommand, p)
+	return nh.sendMethod(ctx, nodeID, p.CommandID, protocol.MethodDispatchCommand, p)
 }
 
 // SendSteer returns once the device has said whether the turn took the words in.
