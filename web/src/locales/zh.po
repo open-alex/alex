@@ -1511,6 +1511,15 @@ msgid "你写的完成标准"
 msgstr "你写的完成标准"
 
 #: src/components/OwnerList.tsx
+msgid "你写的时候这件事已经不在等你了。"
+msgstr "你写的时候这件事已经不在等你了。"
+
+#. placeholder {0}: live.detail
+#: src/components/OwnerList.tsx
+msgid "你写的时候这件事有了变化：{0}"
+msgstr "你写的时候这件事有了变化：{0}"
+
+#: src/components/OwnerList.tsx
 msgid "你希望怎么做"
 msgstr "你希望怎么做"
 
@@ -3466,6 +3475,7 @@ msgstr "已中断 {0}"
 msgid "已中断，结果未确认"
 msgstr "已中断，结果未确认"
 
+#. placeholder {0}: (item && ownerPhase(item)) ?? t`现在等你`
 #. placeholder {0}: activity.note
 #: src/pages/OverviewPage.tsx
 msgid "已交代，{0}"
@@ -3486,10 +3496,6 @@ msgstr "已交代，正在等条件"
 #: src/pages/OverviewPage.tsx
 msgid "已交代，没做完"
 msgstr "已交代，没做完"
-
-#: src/pages/OverviewPage.tsx
-msgid "已交代，现在等你"
-msgstr "已交代，现在等你"
 
 #: src/components/OwnerList.tsx
 msgid "已交给原事项"
@@ -3573,6 +3579,10 @@ msgstr "已创建"
 #: src/components/TriggerDrawer.tsx
 msgid "已创建触发器"
 msgstr "已创建触发器"
+
+#: src/pages/OverviewPage.tsx
+msgid "已删掉，没有发出"
+msgstr "已删掉，没有发出"
 
 #: src/pages/AutomationsPage.tsx
 msgid "已删除触发器"
@@ -3728,6 +3738,7 @@ msgstr "已打开，@ 它就会回答"
 msgid "已执行 {total} 次工具"
 msgstr "已执行 {total} 次工具"
 
+#: src/components/approvals/ThreadApprovals.tsx
 #: src/components/OwnerList.tsx
 #: src/components/telemetry/OpsCards.tsx
 msgid "已批准"
@@ -3738,6 +3749,7 @@ msgstr "已批准"
 msgid "已批准「{0}」"
 msgstr "已批准「{0}」"
 
+#: src/components/approvals/ThreadApprovals.tsx
 #: src/components/OwnerList.tsx
 #: src/components/telemetry/OpsCards.tsx
 msgid "已拒绝"
@@ -4313,10 +4325,6 @@ msgstr "忘记"
 msgid "忘记这条记录？"
 msgstr "忘记这条记录？"
 
-#: src/pages/ChatPage.tsx
-msgid "快捷键"
-msgstr "快捷键"
-
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "快照回退"
 msgstr "快照回退"
@@ -4678,9 +4686,9 @@ msgstr "扫码一键创建并自动配齐权限与事件 · 无需本机安装 <
 msgid "扫码后若租户所属区域不同，会自动切换对应域名。"
 msgstr "扫码后若租户所属区域不同，会自动切换对应域名。"
 
+#: src/components/approvals/ThreadApprovals.tsx
 #: src/components/OwnerList.tsx
 #: src/components/telemetry/OpsCards.tsx
-#: src/pages/ChatPage.tsx
 msgid "批准"
 msgstr "批准"
 
@@ -4766,9 +4774,9 @@ msgstr "护栏正常"
 msgid "报告已截断 ≤4000 tok"
 msgstr "报告已截断 ≤4000 tok"
 
+#: src/components/approvals/ThreadApprovals.tsx
 #: src/components/OwnerList.tsx
 #: src/components/telemetry/OpsCards.tsx
-#: src/pages/ChatPage.tsx
 #: src/pages/ProfileSources.tsx
 msgid "拒绝"
 msgstr "拒绝"
@@ -6008,7 +6016,7 @@ msgstr "查看原始状态 JSON（高级）"
 msgid "查看原始诊断"
 msgstr "查看原始诊断"
 
-#: src/pages/ChatPage.tsx
+#: src/components/approvals/ThreadApprovals.tsx
 msgid "查看原始请求数据"
 msgstr "查看原始请求数据"
 
@@ -6585,6 +6593,10 @@ msgstr "没填账号"
 msgid "没打开，@ 它没有反应"
 msgstr "没打开，@ 它没有反应"
 
+#: src/api/webAccess.ts
+msgid "没收到回音，不知道办成没有。先看一眼现在的样子，再决定要不要重来"
+msgstr "没收到回音，不知道办成没有。先看一眼现在的样子，再决定要不要重来"
+
 #: src/lib/useOwnerRows.ts
 msgid "没收到回音，以下面的清单为准"
 msgstr "没收到回音，以下面的清单为准"
@@ -6961,6 +6973,10 @@ msgstr "现在的进度"
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "现在看不到改动"
 msgstr "现在看不到改动"
+
+#: src/pages/OverviewPage.tsx
+msgid "现在等你"
+msgstr "现在等你"
 
 #: src/pages/ChannelsPage.tsx
 msgid "生成扫码与确认链接"
@@ -7383,8 +7399,8 @@ msgstr "等待中"
 msgid "等待你在{0}中确认创建"
 msgstr "等待你在{0}中确认创建"
 
+#: src/components/approvals/ThreadApprovals.tsx
 #: src/lib/workStatus.ts
-#: src/pages/ChatPage.tsx
 msgid "等待审批"
 msgstr "等待审批"
 
@@ -8449,8 +8465,8 @@ msgstr "还不知道做到哪了"
 
 #. placeholder {0}: part.hidden
 #: src/components/approvals/ApprovalContent.tsx
-msgid "还有 {0} 字没显示。内容太长，Alex 只留了前面这些。"
-msgstr "还有 {0} 字没显示。内容太长，Alex 只留了前面这些。"
+msgid "还有 {0} 字没显示。内容太长，Alex 只留了前面这些，看不全，不能在这里批准。可以拒绝，让它分几次来。"
+msgstr "还有 {0} 字没显示。内容太长，Alex 只留了前面这些，看不全，不能在这里批准。可以拒绝，让它分几次来。"
 
 #: src/components/approvals/ApprovalContent.tsx
 msgid "还有 {left} 行没显示"
