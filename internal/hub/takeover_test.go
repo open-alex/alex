@@ -226,6 +226,42 @@ func TestOnlyTheOwnersConversationMovesOn(t *testing.T) {
 	}
 }
 
+// The limit can be hit before Alex has noted which conversation the owner's
+// message in Feishu began. It is his all the same.
+func TestTheOwnersNewConversationInFeishuMovesOn(t *testing.T) {
+	for _, who := range []string{"ou_owner", "ou_colleague"} {
+		t.Run(who, func(t *testing.T) {
+			h, mac, _ := feishuDesk(t)
+			if w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]string{{"harness": "cc"}, {"harness": "fake"}}, "is_default": true}, nil); w.Code != 200 {
+				t.Fatalf("%d %s", w.Code, w.Body)
+			}
+			ctx, cfg := t.Context(), h.GetFeishuConfig(t.Context())
+			ev := FeishuInboundEvent{MessageID: "om_a", ChatID: "oc_dm", ChatType: "p2p", SenderID: who, MsgType: "text", Text: "看看值班表", ownerBinding: feishuOwnerBinding(cfg)}
+			reply, err := takeFeishuReply(ctx, h, cfg, ev)
+			if err != nil {
+				t.Fatal(err)
+			}
+			res, err := h.startFromFeishu(ctx, cfg, ev, reply)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cmd := mac.dispatched(1)
+			mac.event(cmd.SessionID, protocol.EventSessionError, ending(cmd, map[string]any{"error_class": domain.ErrRateLimit, "message": "429"}))
+			if who == "ou_owner" {
+				if took := mac.dispatched(2); took.Harness != domain.HarnessFake {
+					t.Fatalf("%s took over", took.Harness)
+				}
+				return
+			}
+			waitForCondition(t, 3*time.Second, func() bool { return h.AtRest(ctx, res.ThreadID) }, "the turn to end")
+			mac.noMore(1)
+			if said := openThread(t, h, res.ThreadID).said(); !strings.Contains(said, "没有自动换执行器：这段对话不是你本人发起的") {
+				t.Fatal(said)
+			}
+		})
+	}
+}
+
 // A schedule has no owner at the keyboard. What was said before in its
 // conversation cannot be passed on, so it moves only if nothing was.
 func TestWhatCannotBePassedOnIsNotLeftBehind(t *testing.T) {

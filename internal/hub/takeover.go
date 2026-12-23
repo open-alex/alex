@@ -51,10 +51,14 @@ func whyAlone(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session
 	if err != nil {
 		return "", err
 	}
+	mine := h.verifiedOwner(ctx, input.ownerBinding)
+	if input.ownerBinding == "" { // a schedule, or somebody else
+		mine = h.localProfileAllowed(ctx, th)
+	}
 	switch {
 	case len(open) > 0:
 		return say.T("停下的时候%s还没有结果，不知道做没做成。先核对一下，再说「继续」", strings.Join(open[:min(3, len(open))], say.T("、"))), nil
-	case !h.localProfileAllowed(ctx, th) || input.ownerBinding != "" && !h.verifiedOwner(ctx, input.ownerBinding):
+	case !mine:
 		return say.T("这段对话不是你本人发起的"), nil
 	case slices.ContainsFunc(acts, func(run domain.ToolRun) bool { return run.Kind == "agent" }):
 		return say.T("这一轮还派了别的助手去做，不知道它们做到了哪一步"), nil
