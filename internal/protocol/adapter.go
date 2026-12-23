@@ -65,6 +65,8 @@ type AdapterEvent struct {
 	CacheWrite     int64
 	OutputTokens   int64
 	CostUSD        float64
+	ContextTokens  int64 // of "usage": all that went into the last request, 0 if not known
+	ContextWindow  int64 // of "usage": the most this model takes, 0 if not known
 	PrefixReused   bool
 	ErrorClass     domain.ErrorClass
 	ErrorMessage   string

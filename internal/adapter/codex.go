@@ -293,6 +293,7 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 	// not inherit an earlier answer when the next turn fails to produce one.
 	var lastText strings.Builder
 	var terminal, partial bool
+	var turnID string // of the turn begun last, also after it has ended
 	var writeErr error
 	var end []protocol.AdapterEvent
 	finish := func(events ...protocol.AdapterEvent) {
@@ -414,8 +415,9 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 			lastText.Reset()
 			terminal, partial = false, false
 			if turn, ok := params["turn"].(map[string]any); ok {
+				turnID, _ = turn["id"].(string)
 				c.mu.Lock()
-				cs.turnID, _ = turn["id"].(string)
+				cs.turnID = turnID
 				cs.requested = 0
 				c.mu.Unlock()
 			}
@@ -475,20 +477,25 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 			}
 		case "thread/tokenUsage/updated":
 			if tu, ok := params["tokenUsage"].(map[string]any); ok {
-				if inTok, cached, cw, outTok, emit := computeCodexUsageDelta(cs, tu); emit {
+				inTok, cached, cw, outTok, emit := computeCodexUsageDelta(cs, tu)
+				// Opening a thread again repeats the last count of its last turn.
+				if of, _ := params["turnId"].(string); emit && (of == "" || of == turnID) {
 					usedModel := cs.resolvedModel
 					if usedModel == "" {
 						usedModel = req.Model
 					}
+					last, _ := tu["last"].(map[string]any)
 					c.emit(protocol.AdapterEvent{
-						SessionID:    req.SessionID,
-						Kind:         "usage",
-						Model:        usedModel,
-						InputTokens:  inTok,
-						CachedTokens: cached,
-						CacheWrite:   cw,
-						OutputTokens: outTok,
-						PrefixReused: cached > 0,
+						SessionID:     req.SessionID,
+						Kind:          "usage",
+						Model:         usedModel,
+						InputTokens:   inTok,
+						CachedTokens:  cached,
+						CacheWrite:    cw,
+						OutputTokens:  outTok,
+						ContextTokens: int64FromAny(last["inputTokens"]),
+						ContextWindow: int64FromAny(tu["modelContextWindow"]),
+						PrefixReused:  cached > 0,
 					})
 				}
 			}
