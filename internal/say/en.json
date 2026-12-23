@@ -456,6 +456,7 @@
   "定时「%s」本来就停着，没有再动它。": "The schedule \"%s\" was off already. Nothing was changed.",
   "定时任务「%s」": "Scheduled task “%s”",
   "定时任务只有本人能管理。请用本人网页，或在装着 Alex 的那台设备上用 alex trigger": "Only the owner manages scheduled tasks. Use your own web page, or alex trigger on the device where Alex is installed",
+  "定时只能由本人定，这个命令没有生效。本人刚说了要定的话，请用 %s 的 schedule；要停用，用它的 cancel_schedule": "Only the owner can set up schedules, and this command did nothing. If he has just asked for one, use schedule of %s, or its cancel_schedule to turn one off",
   "定时更新个人档案": "Scheduled profile update",
   "定时没有动。": " Schedules were left alone.",
   "审批不属于此应用": "This approval does not belong to this app",
