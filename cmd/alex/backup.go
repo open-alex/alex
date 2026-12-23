@@ -12,6 +12,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/open-alex/alex/internal/hub"
 	"github.com/open-alex/alex/internal/sag2"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
@@ -373,8 +374,9 @@ func unopened(ctx context.Context, st *store.Store, keyPath string) (int, error)
 	return n, err
 }
 
-// leftToDo tells the owner what a restored Hub still needs from them.
-func leftToDo(ctx context.Context, cfg appConfig) (steps []string) {
+// leftToDo tells the owner what a restored Hub still needs from them. Other devices
+// are to come to hubURL, or to this computer when that is empty.
+func leftToDo(ctx context.Context, cfg appConfig, hubURL string) (steps []string) {
 	st, err := store.OpenReadOnly(ctx, cfg.dbPath())
 	if err != nil {
 		return nil
@@ -390,15 +392,27 @@ func leftToDo(ctx context.Context, cfg appConfig) (steps []string) {
 	if len(triggers) > 0 {
 		steps = append(steps, say.T("%d 个定时任务都停着，到「自动化」页核对后逐个打开", len(triggers)))
 	}
-	nodes, _ := st.ListNodes(ctx)
-	var away []string
-	for _, n := range nodes {
-		if n.Labels["local"] != "true" {
-			away = append(away, n.Name)
+	if hubURL = strings.TrimRight(strings.TrimSpace(hubURL), "/"); hubURL == "" {
+		hubURL = "http://" + say.T("这台电脑的地址") + ":9740"
+		if found, _ := hub.DetectHostURLs("0.0.0.0:9740"); len(found) > 0 {
+			hubURL = found[0]
 		}
 	}
-	if len(away) > 0 {
-		steps = append(steps, say.T("这些设备还连着原来的地址：%s。Alex 的地址变了的话，在那些电脑上加 --hub-url 新地址，再运行一次 alex node up", strings.Join(away, "、")))
+	quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
+	nodes, _ := st.ListNodes(ctx)
+	var away strings.Builder
+	for _, n := range nodes {
+		if n.Labels["local"] == "true" {
+			continue
+		}
+		folder := string(n.ID) // as the pairing page names it
+		if strings.HasPrefix(folder, "nod_") {
+			folder = n.Name
+		}
+		fmt.Fprintf(&away, "\n     %s\n       alex node up --node-id %s --name %s --hub-url %s", n.Name, quote(folder), quote(n.Name), quote(hubURL))
+	}
+	if away.Len() > 0 {
+		steps = append(steps, say.T("这些设备还连着原来的地址。Alex 的地址变了的话，在每台上先停掉正在跑的 alex，再运行它那一行，以后启动也用新地址。这里写的是 %s，不对就先改掉：", hubURL)+away.String())
 	}
 	return steps
 }

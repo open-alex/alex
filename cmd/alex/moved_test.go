@@ -3,8 +3,10 @@ package main
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -37,7 +39,11 @@ func start(t *testing.T, run func(context.Context) error) (stop func()) {
 
 func serve(t *testing.T, home string, flags ...string) station {
 	t.Helper()
-	addr := freeLoopbackAddr(t)
+	return serveAt(t, freeLoopbackAddr(t), home, flags...)
+}
+
+func serveAt(t *testing.T, addr, home string, flags ...string) station {
+	t.Helper()
 	s := station{T: t, url: "http://" + addr}
 	s.stop = start(t, func(ctx context.Context) error {
 		return runHubCmd(ctx, appConfig{Home: home}, append([]string{"serve", "--addr", addr, "--local-harnesses", "fake"}, flags...))
@@ -257,4 +263,122 @@ func TestADeviceOfAnotherComputerKeepsItsPlace(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.refuses("the directory belongs to another device", home, "laptop", "--node-id", "spare")
+}
+
+// printed is what a command says to the owner.
+func printed(t *testing.T, run func() error) string {
+	t.Helper()
+	file, err := os.Create(filepath.Join(t.TempDir(), "out"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout := os.Stdout
+	os.Stdout = file
+	err = run()
+	os.Stdout = stdout
+	body, readErr := os.ReadFile(file.Name())
+	if err = errors.Join(err, readErr, file.Close()); err != nil {
+		t.Fatal(err)
+	}
+	return string(body)
+}
+
+func TestTheCommandsPrintedAfterAMoveBringEveryDeviceBack(t *testing.T) {
+	old, moved, bundle := t.TempDir(), t.TempDir(), filepath.Join(t.TempDir(), "backup.zip")
+	command(t, old, "init")
+	before := serve(t, old, "--local-node=false")
+	before.until("the Hub", func() bool { return httpDoJSON(t.Context(), http.MethodGet, before.url+"/healthz", nil, nil) == nil })
+	// The page puts a device into a folder that need not be called like the device.
+	folders := map[string]string{"书房电脑": "device", "Lee's Mac": "Lee's Mac"}
+	homes, threads := map[string]string{}, map[string]domain.ThreadID{}
+	for name, folder := range folders {
+		var made struct {
+			Code  string `json:"pairing_token"`
+			Token string `json:"token"`
+		}
+		path, key := "/tokens", "--pair-token"
+		body := map[string]string{"node_name": name, "node_id": folder}
+		if folder == name {
+			path, key, body = "", "--token", map[string]string{"name": name}
+		}
+		if err := httpDoJSON(t.Context(), http.MethodPost, before.url+"/api/v1/nodes/pair"+path, body, &made); err != nil {
+			t.Fatal(err)
+		}
+		homes[name] = t.TempDir()
+		stop := before.up(homes[name], "--node-id", folder, "--name", name, "--hub-url", before.url, key, made.Code+made.Token)
+		threads[name] = before.say("", "搬家前 "+folder)
+		stop()
+		before.until(name+" to go", func() bool { return !before.connected(name) })
+	}
+	before.stop()
+	command(t, old, "backup", "--out", bundle)
+
+	addr := freeLoopbackAddr(t)
+	out := printed(t, func() error {
+		return runHubCmd(t.Context(), appConfig{Home: moved}, []string{"restore", "--from", bundle, "--hub-url", "http://" + addr})
+	})
+	after := serveAt(t, addr, moved, "--local-node=false")
+	defer after.stop()
+	commands := map[string][]string{}
+	for _, line := range strings.Split(out, "\n") {
+		if !strings.HasPrefix(strings.TrimSpace(line), "alex node up") {
+			continue
+		}
+		raw, err := exec.Command("sh", "-c", `alex() { printf '%s\n' "$@"; }; `+line).Output()
+		if err != nil {
+			t.Fatalf("%v: %s", err, line)
+		}
+		words := strings.Split(strings.TrimSpace(string(raw)), "\n")
+		if at := slices.Index(words, "--name"); at > 0 && at+1 < len(words) {
+			commands[words[at+1]] = words[2:]
+		}
+	}
+	for name, home := range homes {
+		if commands[name] == nil {
+			t.Fatalf("no command for %s in:\n%s", name, out)
+		}
+		// Where the device went before is gone, and is all it knows without the command.
+		run := func(args ...string) func() {
+			return start(t, func(ctx context.Context) error {
+				return runNodeCmd(ctx, appConfig{Home: home, HubURL: before.url}, append(append([]string{"up"}, args...), "--harnesses", "fake"))
+			})
+		}
+		stop := run(commands[name]...)
+		after.until(name, func() bool { return after.connected(name) })
+		stop()
+		after.until(name+" to go", func() bool { return !after.connected(name) })
+		stop = run()
+		after.until(name+" to come back", func() bool { return after.connected(name) })
+		after.say(threads[name], "搬家后")
+		stop()
+		after.until(name+" to go", func() bool { return !after.connected(name) })
+		stop = run("--name", name) // as the page calls it
+		after.until(name+" by its name", func() bool { return after.connected(name) })
+		stop()
+	}
+}
+
+func TestStartingWithoutADeviceLeavesNothingBehind(t *testing.T) {
+	home := t.TempDir()
+	up := func(args ...string) error {
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		return runNodeCmd(ctx, appConfig{Home: home, HubURL: "http://" + freeLoopbackAddr(t)}, append([]string{"up", "--harnesses", "fake"}, args...))
+	}
+	for _, args := range [][]string{nil, {"--name", "laptop"}, {"--name", "laptop", "--pair-token", "alex_pair_x"}} {
+		if err := up(args...); err == nil || errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("%v: started without credentials: %v", args, err)
+		}
+	}
+	if left, err := os.ReadDir(home); err != nil || len(left) != 0 {
+		t.Errorf("left behind: %v %v", left, err)
+	}
+	for _, name := range []string{"laptop", "studio"} {
+		if err := keepLogin(filepath.Join(home, "nodes", name), map[string]string{"token": "x", "hub_url": "http://hub.invalid"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := up(); err == nil || !strings.Contains(err.Error(), "laptop") || !strings.Contains(err.Error(), "studio") {
+		t.Errorf("does not say which devices there are: %v", err)
+	}
 }

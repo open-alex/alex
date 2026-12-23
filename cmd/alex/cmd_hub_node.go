@@ -293,6 +293,7 @@ func runHubCmd(ctx context.Context, cfg appConfig, args []string) error {
 	case "restore":
 		fs := flag.NewFlagSet("hub restore", flag.ContinueOnError)
 		from := fs.String("from", "", "backup file path")
+		hubURL := fs.String("hub-url", "", "address at which other devices will reach this Hub (default: this computer, port 9740)")
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
 		}
@@ -308,15 +309,16 @@ func runHubCmd(ctx context.Context, cfg appConfig, args []string) error {
 		if err != nil {
 			return err
 		}
+		steps := leftToDo(ctx, cfg, *hubURL)
 		if cfg.JSONOut {
-			printJSON(map[string]any{"restored_db": cfg.dbPath(), "restore_flag": "1", "rollback_dir": rollback, "left_to_do": leftToDo(ctx, cfg)})
+			printJSON(map[string]any{"restored_db": cfg.dbPath(), "restore_flag": "1", "rollback_dir": rollback, "left_to_do": steps})
 			return nil
 		}
 		if rollback != "" {
 			fmt.Printf("Previous data preserved: %s\n", rollback)
 		}
 		fmt.Println(say.T("已恢复到 %s。当时还在跑的事和没发出去的消息都标成待核对，不会自动重做。", cfg.dbPath()))
-		if steps := leftToDo(ctx, cfg); len(steps) > 0 {
+		if len(steps) > 0 {
 			fmt.Println(say.T("还要你动手的："))
 			for i, step := range steps {
 				fmt.Printf("  %d. %s\n", i+1, step)
@@ -478,32 +480,28 @@ func runNodeCmd(ctx context.Context, cfg appConfig, args []string) error {
 		nodeID := strings.TrimSpace(*nodeIDFlag)
 		nodeName := strings.TrimSpace(*nameFlag)
 		if nodeID == "" {
-			nodeID = nodeName
+			var fits []string
+			for _, id := range startedBefore(cfg.Home) {
+				if nodeName == "" || nodeName == cmp.Or(readLine(filepath.Join(cfg.Home, "nodes", id), "node_name"), id) {
+					fits = append(fits, id)
+				}
+			}
+			if len(fits) == 1 {
+				nodeID = fits[0]
+			} else if nodeName == "" && len(fits) > 1 {
+				return say.Errorf("这里有几台设备的凭据：%s。加上 --node-id 指明启动哪一台", strings.Join(fits, say.T("、")))
+			}
 		}
-		if nodeName == "" {
-			nodeName = nodeID
-		}
-		if nodeName == "" {
-			nodeName = hn
-		}
-		if nodeID == "" {
-			nodeID = nodeName
-		}
+		nodeID = cmp.Or(nodeID, nodeName, hn)
+		nodeName = cmp.Or(nodeName, nodeID)
 		if nodeID == "" {
 			return fmt.Errorf("--node-id or --name required")
 		}
 		nodeDir := filepath.Join(cfg.Home, "nodes", nodeID)
 
-		hubBaseURL := strings.TrimRight(strings.TrimSpace(*hubURLFlag), "/")
-		if hubBaseURL == "" {
-			if savedURL, err := os.ReadFile(filepath.Join(nodeDir, "hub_url")); err == nil {
-				hubBaseURL = strings.TrimRight(strings.TrimSpace(string(savedURL)), "/")
-			}
-		}
-		if hubBaseURL == "" {
-			hubBaseURL = strings.TrimRight(cfg.HubURL, "/")
-		}
 		hubWS := strings.TrimSpace(*hubWSFlag)
+		asked := cmp.Or(strings.TrimRight(strings.TrimSpace(*hubURLFlag), "/"), wsToHTTPBase(hubWS))
+		hubBaseURL := cmp.Or(asked, strings.TrimRight(readLine(nodeDir, "hub_url"), "/"), strings.TrimRight(cfg.HubURL, "/"))
 		if hubWS == "" {
 			hubWS = httpToWSBase(hubBaseURL) + "/ws/node"
 		}
@@ -514,6 +512,9 @@ func runNodeCmd(ctx context.Context, cfg appConfig, args []string) error {
 			pairTok = strings.TrimSpace(os.Getenv("ALEX_PAIR_TOKEN"))
 		}
 		files := map[string]string{}
+		if asked != "" {
+			files["hub_url"] = asked
+		}
 		switch {
 		case tok != "":
 			files["hub_url"], files["node_name"] = hubBaseURL, nodeName
@@ -645,6 +646,18 @@ func httpToWSBase(rawURL string) string {
 		return "ws://" + after
 	}
 	return u
+}
+
+// wsToHTTPBase is the address of the Hub behind its endpoint for devices, or empty.
+func wsToHTTPBase(endpoint string) string {
+	base, ok := strings.CutSuffix(strings.TrimRight(endpoint, "/"), "/ws/node")
+	if after, secure := strings.CutPrefix(base, "wss://"); ok && secure {
+		return "https://" + after
+	}
+	if after, plain := strings.CutPrefix(base, "ws://"); ok && plain {
+		return "http://" + after
+	}
+	return ""
 }
 
 func exchangePairingTokenHTTP(ctx context.Context, hubBaseURL, pairToken, nodeID, nodeName string) (pairExchangeResp, error) {
@@ -1141,6 +1154,19 @@ func ensureLocalNodeToken(ctx context.Context, st *store.Store, name, nodeDir st
 func readLine(nodeDir, name string) string {
 	raw, _ := os.ReadFile(filepath.Join(nodeDir, name))
 	return strings.TrimSpace(string(raw))
+}
+
+// startedBefore lists the folders of the devices that have run on their own from this
+// home. The one inside the Hub has no address on file.
+func startedBefore(home string) (ids []string) {
+	devices, _ := os.ReadDir(filepath.Join(home, "nodes"))
+	for _, d := range devices {
+		dir := filepath.Join(home, "nodes", d.Name())
+		if readLine(dir, "token") != "" && readLine(dir, "hub_url") != "" {
+			ids = append(ids, d.Name())
+		}
+	}
+	return ids
 }
 
 // keepLogin writes down what a device needs to start by itself the next time.

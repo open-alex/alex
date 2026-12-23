@@ -347,7 +347,7 @@ func TestRestoreSaysWhatIsLeftToDo(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	left := strings.Join(leftToDo(ctx, dst), "\n")
+	left := strings.Join(leftToDo(ctx, dst, ""), "\n")
 	for _, want := range []string{"1 项加密保存的密钥", dst.recoveryKeyPath(), "不要运行 alex hub init", "1 个定时任务", "书房电脑", "owner-access.db"} {
 		if !strings.Contains(left, want) {
 			t.Errorf("%q is not mentioned in:\n%s", want, left)
@@ -400,7 +400,7 @@ func TestRestoreSaysWhatIsLeftToDo(t *testing.T) {
 	if status, _ := verdict(report()); status != "ok" {
 		t.Errorf("doctor with the old key: %s", status)
 	}
-	if left := strings.Join(leftToDo(ctx, dst), "\n"); strings.Contains(left, "密钥") {
+	if left := strings.Join(leftToDo(ctx, dst, ""), "\n"); strings.Contains(left, "密钥") {
 		t.Errorf("still asks for the key:\n%s", left)
 	}
 }
