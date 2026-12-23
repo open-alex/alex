@@ -1,6 +1,7 @@
 package node
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"os"
@@ -193,6 +194,26 @@ func TestWorktreeKeepsWhatNothingElseHas(t *testing.T) {
 		return rec
 	}
 
+	// Git tidies its index when asked for the state of the files and locks it
+	// meanwhile. A commit the owner makes at that moment would fail.
+	t.Run("looking does not touch the index", func(t *testing.T) {
+		rec := setup(t)
+		index := git(t, rec.WorktreePath, "rev-parse", "--path-format=absolute", "--git-path", "index")
+		long := time.Now().Add(-time.Hour)
+		if err := os.Chtimes(filepath.Join(rec.WorktreePath, "main.txt"), long, long); err != nil {
+			t.Fatal(err)
+		}
+		before, err := os.ReadFile(index)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if dirty, err := isGitDirty(t.Context(), rec.WorktreePath); err != nil || dirty {
+			t.Fatalf("%v, %v", dirty, err)
+		}
+		if after, err := os.ReadFile(index); err != nil || !bytes.Equal(before, after) {
+			t.Fatalf("the index was written: %v", err)
+		}
+	})
 	t.Run("a new file with a Chinese name", func(t *testing.T) {
 		rec := setup(t)
 		write(t, rec.WorktreePath, "说明 一.md", "一\n")
