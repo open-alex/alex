@@ -189,7 +189,10 @@ func (c *ownerCall) once(loc *time.Location, now time.Time) (time.Time, error) {
 // setUp tells the owner what he can count on: what, when next, where he hears of it
 // and how to get rid of it.
 func (c *ownerCall) setUp(ctx context.Context, tr domain.Trigger, now time.Time) string {
-	next, what := sayMoment(tr.NextRunAt, now, true), inFull(tr.Prompt)
+	next, what, more := sayMoment(tr.NextRunAt, now, true), inFull(tr.Prompt), ""
+	if tr.Action != domain.Remind && len([]rune(what)) > 60 { // that is for whoever does it
+		what, more = tr.Name, say.T("具体怎么做，在自动化页看得到。")
+	}
 	var head string
 	switch {
 	case tr.Action == domain.Remind && tr.Kind == "once":
@@ -207,7 +210,7 @@ func (c *ownerCall) setUp(ctx context.Context, tr domain.Trigger, now time.Time)
 	if tr.NewsOnly {
 		head += say.T("有新情况才告诉你，没有就不打扰。")
 	}
-	return head + "\n\n" + c.whereTold(ctx, tr.Action == domain.Remind) + say.T("想取消就说一声，也可以在[自动化页](/automations)停用。")
+	return head + more + "\n\n" + c.whereTold(ctx, tr.Action == domain.Remind) + say.T("想取消就说一声，也可以在[自动化页](/automations)停用。")
 }
 
 // whereTold is honest about a page that nobody looks at.

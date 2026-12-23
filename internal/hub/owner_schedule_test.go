@@ -88,6 +88,20 @@ func TestOwnerSchedulesFromEveryEntry(t *testing.T) {
 
 // The model fills in fields. What cannot be meant is refused, with what it takes to
 // get it right, and nothing is left behind.
+// How a model writes down what to do is for the one that does it.
+func TestReceiptKeepsLongInstructionsShort(t *testing.T) {
+	h, cmds := ownerSite(t)
+	setTestNow(h, evening(0))
+	ownerEntries["本机"](t, h, "", "每天早上8点看看有没有新提交")
+	out := asks(t, h, nextDispatch(t, cmds), map[string]any{"action": "schedule", "what": "do", "name": "看新提交", "cron": "0 8 * * *",
+		"then": "只读检查 /work/repo 的 main 分支，对比上次检查时的提交和现在的提交，首次以 a31cf6e10c21b0b828ccb45d490a500ccf4f7496 为基准，列出新增的数量、短哈希和标题"})
+	receipt := out["receipt"].(string)
+	has(t, receipt, "每天 08:00 去做「看新提交」", "具体怎么做，在自动化页看得到")
+	if strings.Contains(receipt, "a31cf6e") {
+		t.Errorf("%q", receipt)
+	}
+}
+
 func TestScheduleChecksItsFields(t *testing.T) {
 	h, cmds := ownerSite(t)
 	setTestNow(h, evening(0))
