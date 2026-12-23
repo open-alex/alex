@@ -563,3 +563,26 @@ func TestALateStartDoesNotReopenAnAnsweredQuestion(t *testing.T) {
 		t.Fatalf("answered, and the turn is %s in %q", s.Status, s.CLISessionRef)
 	}
 }
+
+// An answer that was on its way when the device dropped off goes back to
+// waiting, and so does the place of its turn on that device.
+func TestAnAnswerThatDidNotArriveGivesThePlaceBack(t *testing.T) {
+	r := newApprovalRig(t)
+	d := r.connect(r.sess.ID)
+	id := r.ask("apr_1")
+	d.asleep.Store(true)
+	r.click(id, true)
+	d.leave()
+	if got := r.session().Status; got != domain.SessionWaitingApproval {
+		t.Fatalf("wrong fixture: the turn is %s", got)
+	}
+	if got := r.h.slots.Status(r.sess.NodeID); got.Active != 0 || got.WaitingApproval != 1 {
+		t.Errorf("while the device is away: %+v", got)
+	}
+	if got := r.connect(r.sess.ID).decisions(); len(got) != 1 {
+		t.Fatalf("the device heard %+v", got)
+	}
+	if got := r.h.slots.Status(r.sess.NodeID); got.Active != 1 || got.WaitingApproval != 0 {
+		t.Errorf("back again: %+v", got)
+	}
+}

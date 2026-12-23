@@ -222,7 +222,7 @@ func resendDecisions(ctx context.Context, h *Hub, node domain.NodeID, active []d
 			return true
 		}
 		if th, err := h.store.GetThread(ctx, sess.ThreadID); err == nil {
-			parkDecision(ctx, h, QueuedTurn{AgentID: th.AgentID, ThreadID: th.ID, SessionID: sess.ID})
+			parkDecision(ctx, h, QueuedTurn{AgentID: th.AgentID, ThreadID: th.ID, SessionID: sess.ID, NodeID: sess.NodeID})
 		}
 		return true
 	})
