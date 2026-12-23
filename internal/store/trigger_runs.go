@@ -204,12 +204,6 @@ func (s *Store) DeleteTrigger(ctx context.Context, id domain.TriggerID) error {
 	return err
 }
 
-// LastMessage marks the present for TriggerState.
-func (s *Store) LastMessage(ctx context.Context) (row int64, err error) {
-	err = s.reader.QueryRowContext(ctx, `SELECT COALESCE(MAX(rowid),0) FROM messages`).Scan(&row)
-	return row, err
-}
-
 // Firing is a scheduled task going off once. It is saved together with the turn
 // it begins: what the task was due for is used up then, not before and not after,
 // whenever the Hub goes away in between.

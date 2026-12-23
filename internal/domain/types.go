@@ -564,7 +564,8 @@ type Trigger struct {
 }
 
 // TriggerState is what Alex keeps about a scheduled task between its runs. It
-// marks a point in time by the last message there was, which no clock can move.
+// marks a point in time by the row of the message the last run began with, which
+// no clock can move.
 type TriggerState struct {
 	Counted int64 `json:"counted,omitempty"` // failures up to here are over and done with
 	Anew    int64 `json:"anew,omitempty"`    // conversations from before are not gone on with

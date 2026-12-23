@@ -100,7 +100,11 @@ func checkTrigger(ctx context.Context, h *Hub, was, tr domain.Trigger) error {
 // startOver is for a task the owner has changed or turned on. What went wrong
 // before was with the one it used to be.
 func startOver(ctx context.Context, h *Hub, was, tr domain.Trigger) (domain.Trigger, error) {
-	last, err := h.store.LastMessage(ctx)
+	runs, err := h.store.TriggerRuns(ctx, was.ID)
+	var last int64
+	if len(runs) > 0 {
+		last = runs[0].Row
+	}
 	if tr.Enabled || was.Enabled {
 		tr.State.Counted, tr.State.Fault, tr.State.Waits, tr.LastError = last, nil, "", ""
 	}

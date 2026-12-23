@@ -393,6 +393,38 @@ func TestTaskStopsAfterThreeFailuresInARow(t *testing.T) {
 	}
 }
 
+// Words that go back to waiting leave the conversation, and the next one takes the
+// row they had. That must not pass off a new failure as one from before.
+func TestFailuresCountThoughAMessageIsGone(t *testing.T) {
+	h, mac := ownerDesk(t)
+	setTestNow(h, evening(0))
+	id := newTask(t, h, nil)
+	stray, err := h.store.CreateThread(t.Context(), domain.Thread{Title: "别的事"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg, err := h.store.AppendMessage(t.Context(), domain.Message{ThreadID: stray.ID, SenderType: "user", Direction: "inbound", Content: "等一下再说"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, code, said := schedule(t, h, "PATCH", "/"+string(id), map[string]any{"name": "晚上看一遍"}); code != http.StatusOK {
+		t.Fatalf("%d %s", code, said)
+	}
+	if _, err = h.store.Writer().Exec(`DELETE FROM messages WHERE id=?`, msg.ID); err != nil {
+		t.Fatal(err)
+	}
+	for i := range triggerFailures {
+		if n := clocked(t, h, evening(15*(i+1))); n != 1 {
+			t.Fatalf("%d runs, round %d", n, i)
+		}
+		mac.failed(mac.dispatched(i+1), domain.ErrAPI5xx)
+	}
+	clocked(t, h, evening(15*triggerFailures+1))
+	if got := listed(t, h, id); got.Enabled {
+		t.Fatal("one failure was not counted")
+	}
+}
+
 // A limit is nobody's mistake. The task goes on by itself, in the conversation
 // that waits for it, and does not begin another each time.
 func TestTaskAtItsLimitTriesAgainInOneConversation(t *testing.T) {
