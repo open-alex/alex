@@ -110,13 +110,13 @@ func verifyPairAndRevoke(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	done := make(chan error, 1)
+	done := make(chan struct{})
 	go func() {
+		defer close(done)
 		var err error
 		for err == nil { // what the Hub had still to say may come first
 			_, _, err = conn.Read(sb.Ctx)
 		}
-		done <- err
 	}()
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
