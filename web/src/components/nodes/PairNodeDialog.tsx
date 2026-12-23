@@ -11,6 +11,7 @@ import { SegmentedControl } from "@/components/affect/segmented-control-clean";
 import { Spinner } from "@/components/affect/spinner-clean";
 import { TextField } from "@/components/affect/text-field-clean";
 import { harnessDisplayName, harnessDotColor } from "@/components/models/modelUtils";
+import { buildHint, buildLabel } from "./NodeVersion";
 import {
   BOOTSTRAP_PLATFORMS,
   PAIRING_COUNTDOWN_MS,
@@ -251,21 +252,24 @@ function FallbackInstallPanel({ platformHint }: { platformHint?: string }) {
 
 function PlatformPicker({
   targets,
-  hubVersion,
   selected,
   onSelect,
 }: {
   targets: readonly BootstrapTarget[];
-  hubVersion?: string;
   selected: BootstrapPlatformKey;
   onSelect: (k: BootstrapPlatformKey) => void;
 }) {
   const byKey = new Map(targets.map((t) => [targetPlatformKey(t), t]));
+  const chosen = byKey.get(selected);
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-[var(--ink-3)]">
         <span>{t`选择目标设备平台（查看本 Hub 已构建包）`}</span>
-        {hubVersion && <span className="font-mono tabular-nums">v{hubVersion}</span>}
+        {chosen && (
+          <span className="font-mono tabular-nums" data-package-version>
+            {buildLabel(chosen.version, chosen.commit) || t`版本未知`}
+          </span>
+        )}
       </div>
       <div role="radiogroup" aria-label={t`目标设备平台`} className="grid grid-cols-2 gap-1.5 max-sm:grid-cols-1">
         {BOOTSTRAP_PLATFORMS.map((key) => {
@@ -350,6 +354,9 @@ export function PairNodeDialog({ open, onOpenChange, pairing, nodes }: Props) {
   };
 
   const selectedTarget = pending?.availableTargets.find((t) => targetPlatformKey(t) === platform);
+  const packageHint = selectedTarget
+    ? buildHint(selectedTarget.version, selectedTarget.commit, { version: pending?.hubVersion ?? "", commit: pending?.hubCommit ?? "dev" })
+    : "";
   const availableList = pending?.availableTargets.map((t) => targetPlatformKey(t)).join("、") ?? "";
 
   let title = t`配对设备`;
@@ -527,7 +534,6 @@ export function PairNodeDialog({ open, onOpenChange, pairing, nodes }: Props) {
                 <>
                   <PlatformPicker
                     targets={pending.availableTargets}
-                    hubVersion={pending.hubVersion}
                     selected={platform}
                     onSelect={setPlatform}
                   />
@@ -543,6 +549,11 @@ export function PairNodeDialog({ open, onOpenChange, pairing, nodes }: Props) {
                           {platform} · {formatBytes(selectedTarget.size_bytes)} · SHA256 {selectedTarget.sha256.slice(0, 8)}…
                         </span>
                       </div>
+                      {packageHint && (
+                        <div className="rounded-lg border border-[var(--attention)]/35 bg-[var(--attention-soft)] px-3 py-2 text-[12px]"><Trans>
+                          这个安装包{packageHint}。在 Alex 那台电脑上运行 <code className="font-mono">make build-releases</code> 重新生成，再点「刷新令牌」就会换成新的。
+                        </Trans></div>
+                      )}
                       <CodeBlock
                         code={bootstrapInstallCommand({
                           bootstrapToken: pending.bootstrapToken,

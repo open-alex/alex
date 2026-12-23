@@ -6,11 +6,13 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -20,6 +22,7 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/store"
+	"github.com/open-alex/alex/internal/version"
 )
 
 func newPairingTestHub(t *testing.T, cfg Config) (*Hub, *httptest.Server, *time.Time) {
@@ -415,5 +418,83 @@ func TestDeleteNodeOnlineRequiresForce(t *testing.T) {
 	}
 	if nodes, _ := h.Store().ListNodes(context.Background()); len(nodes) != 0 {
 		t.Fatalf("expected 0 nodes after delete, got %d", len(nodes))
+	}
+}
+
+func TestInstallPackagesSayWhichBuildTheyAre(t *testing.T) {
+	first, home := t.TempDir(), t.TempDir()
+	source := filepath.Join(t.TempDir(), "main.go")
+	if err := os.WriteFile(source, []byte("package main\n\nfunc main() {}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	pack := func(dir, platform, number, commit string) {
+		t.Helper()
+		file := filepath.Join(dir, "alex-"+platform)
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if commit == "" {
+			if err := os.WriteFile(file, []byte("no build information"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			return
+		}
+		flags := "-X github.com/open-alex/alex/internal/version.Version=" + number + " -X github.com/open-alex/alex/internal/version.Commit=" + commit
+		if out, err := exec.Command("go", "build", "-ldflags", flags, "-o", file, source).CombinedOutput(); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+	}
+	old := strings.Repeat("1", 40)
+	releases := filepath.Join(home, "releases")
+	pack(first, "linux-amd64", "3.0.5", old)
+	pack(releases, "linux-amd64", version.Version, version.Commit)
+	pack(first, "linux-arm64", "3.0.5", old)
+	pack(releases, "linux-arm64", "3.0.6", strings.Repeat("2", 40))
+	pack(first, "darwin-amd64", "", "")
+	_, ts, _ := newPairingTestHub(t, Config{HomeDir: home, ReleasesDir: first, DisableSelfBinaryBootstrap: true})
+
+	resp, err := http.Post(ts.URL+"/api/v1/nodes/pair/tokens", "application/json", strings.NewReader(`{"node_name":"Mac mini"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	var made struct {
+		BootstrapToken   string                   `json:"bootstrap_token"`
+		AvailableTargets []domain.BootstrapTarget `json:"available_targets"`
+	}
+	if err = json.NewDecoder(resp.Body).Decode(&made); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, p := range made.AvailableTargets {
+		got[p.GOOS+"/"+p.GOARCH] = p.Version + " " + p.Commit
+		if p.GOOS+p.GOARCH == "linuxamd64" {
+			own, err := os.ReadFile(filepath.Join(releases, "alex-linux-amd64"))
+			if sum := sha256.Sum256(own); err != nil || hex.EncodeToString(sum[:]) != p.SHA256 {
+				t.Errorf("an older package is offered although the Hub's own build is there: %v", err)
+			}
+		}
+	}
+	want := map[string]string{
+		"linux/amd64":  version.Version + " " + version.Commit,
+		"linux/arm64":  "3.0.5 " + old,
+		"darwin/amd64": " ",
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+
+	req, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/v1/nodes/pair/install.sh", nil)
+	req.Header.Set("Authorization", "Bearer "+made.BootstrapToken)
+	script, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = script.Body.Close() }()
+	body, _ := io.ReadAll(script.Body)
+	for platform, release := range map[string]string{"linux/arm64": "'3.0.5'", "darwin/amd64": "'(unknown version)'"} {
+		if !regexp.MustCompile(regexp.QuoteMeta(platform) + `\).* RELEASE_VERSION=` + regexp.QuoteMeta(release)).Match(body) {
+			t.Errorf("the script does not install %s as %s", platform, release)
+		}
 	}
 }

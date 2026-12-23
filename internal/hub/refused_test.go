@@ -152,6 +152,7 @@ func TestDevicePageSaysItsCredentialsAreNotKnown(t *testing.T) {
 			_ = c.CloseNow()
 			t.Fatal("taken with credentials nobody gave out")
 		}
+		_ = resp.Body.Close()
 		if resp.StatusCode != http.StatusUnauthorized {
 			t.Fatal(resp.Status)
 		}

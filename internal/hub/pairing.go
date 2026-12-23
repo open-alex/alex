@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -101,6 +102,7 @@ type cachedArtifact struct {
 	modNano int64
 	size    int64
 	sha256  string
+	build   version.Info
 }
 
 type resolvedBootstrapTarget struct {
@@ -329,104 +331,64 @@ func (h *Hub) releaseSearchDirs() []string {
 	return dirs
 }
 
-func (h *Hub) hashFileCached(path string) (size int64, digest string, err error) {
+func (h *Hub) hashFileCached(path string) (cachedArtifact, error) {
 	info, err := os.Stat(path)
 	if err != nil {
-		return 0, "", err
+		return cachedArtifact{}, err
 	}
 	if !info.Mode().IsRegular() || info.Size() <= 0 {
-		return 0, "", fmt.Errorf("not a regular non-empty file: %s", path)
+		return cachedArtifact{}, fmt.Errorf("not a regular non-empty file: %s", path)
 	}
 	modNano := info.ModTime().UnixNano()
 	h.mu.Lock()
 	if c, ok := h.artifactCache[path]; ok && c.modNano == modNano && c.size == info.Size() && c.sha256 != "" {
 		h.mu.Unlock()
-		return c.size, c.sha256, nil
+		return c, nil
 	}
 	h.mu.Unlock()
 
 	f, err := os.Open(path)
 	if err != nil {
-		return 0, "", err
+		return cachedArtifact{}, err
 	}
 	defer func() { _ = f.Close() }()
 	sum := sha256.New()
 	n, err := io.Copy(sum, f)
 	if err != nil {
-		return 0, "", err
+		return cachedArtifact{}, err
 	}
-	hexSum := hex.EncodeToString(sum.Sum(nil))
+	a := cachedArtifact{path: path, modNano: modNano, size: n, sha256: hex.EncodeToString(sum.Sum(nil)), build: version.Of(f)}
 	h.mu.Lock()
-	if h.artifactCache == nil {
-		h.artifactCache = make(map[string]cachedArtifact)
-	}
-	h.artifactCache[path] = cachedArtifact{
-		path:    path,
-		modNano: modNano,
-		size:    n,
-		sha256:  hexSum,
-	}
+	h.artifactCache[path] = a
 	h.mu.Unlock()
-	return n, hexSum, nil
+	return a, nil
 }
 
+// probeBootstrapTargets finds one program for each platform. The first one wins
+// unless a later one is the very build this Hub runs.
 func (h *Hub) probeBootstrapTargets() []resolvedBootstrapTarget {
-	ver := version.Current()
-	found := make(map[string]resolvedBootstrapTarget)
-	dirs := h.releaseSearchDirs()
-
+	var out []resolvedBootstrapTarget
 	for _, p := range supportedBootstrapPlatforms {
-		key := p.goos + "/" + p.goarch
-		fname := fmt.Sprintf("alex-%s-%s", p.goos, p.goarch)
-		for _, dir := range dirs {
-			candidate := filepath.Join(dir, fname)
-			size, sum, err := h.hashFileCached(candidate)
-			if err != nil {
-				continue
-			}
-			found[key] = resolvedBootstrapTarget{
-				meta: domain.BootstrapTarget{
-					GOOS:      p.goos,
-					GOARCH:    p.goarch,
-					Version:   ver.Version,
-					Commit:    ver.Commit,
-					SHA256:    sum,
-					SizeBytes: size,
-				},
-				path: candidate,
-			}
-			break
+		var files []string
+		for _, dir := range h.releaseSearchDirs() {
+			files = append(files, filepath.Join(dir, fmt.Sprintf("alex-%s-%s", p.goos, p.goarch)))
 		}
-	}
-
-	selfKey := runtime.GOOS + "/" + runtime.GOARCH
-	if !h.cfg.DisableSelfBinaryBootstrap && isSupportedBootstrapTarget(runtime.GOOS, runtime.GOARCH) {
-		if _, exists := found[selfKey]; !exists {
-			if exe, err := os.Executable(); err == nil && exe != "" {
-				if realExe, err := filepath.EvalSymlinks(exe); err == nil {
-					exe = realExe
-				}
-				if size, sum, err := h.hashFileCached(exe); err == nil {
-					found[selfKey] = resolvedBootstrapTarget{
-						meta: domain.BootstrapTarget{
-							GOOS:      runtime.GOOS,
-							GOARCH:    runtime.GOARCH,
-							Version:   ver.Version,
-							Commit:    ver.Commit,
-							SHA256:    sum,
-							SizeBytes: size,
-						},
-						path: exe,
-					}
-				}
+		if p.goos == runtime.GOOS && p.goarch == runtime.GOARCH && !h.cfg.DisableSelfBinaryBootstrap {
+			if exe, err := os.Executable(); err == nil {
+				files = append(files, exe)
 			}
 		}
-	}
-
-	out := make([]resolvedBootstrapTarget, 0, len(found))
-	for _, p := range supportedBootstrapPlatforms {
-		if t, ok := found[p.goos+"/"+p.goarch]; ok {
-			out = append(out, t)
+		var best cachedArtifact
+		for _, file := range files {
+			a, err := h.hashFileCached(file)
+			if err == nil && (best.path == "" || a.build.Commit == version.Commit && best.build.Commit != version.Commit) {
+				best = a
+			}
+		}
+		if best.path != "" {
+			out = append(out, resolvedBootstrapTarget{path: best.path, meta: domain.BootstrapTarget{
+				GOOS: p.goos, GOARCH: p.goarch, Version: best.build.Version, Commit: best.build.Commit, SHA256: best.sha256, SizeBytes: best.size,
+			}})
 		}
 	}
 	return out
@@ -739,7 +701,7 @@ func renderPairingInstallScript(defaultHubURL, ver, commit string, targets []dom
 			key,
 			shellSingleQuote(sanitizeSingleLine(t.SHA256)),
 			shellSingleQuote(strconv.FormatInt(t.SizeBytes, 10)),
-			shellSingleQuote(sanitizeSingleLine(t.Version)),
+			shellSingleQuote(sanitizeSingleLine(cmp.Or(t.Version, "(unknown version)"))),
 		)
 	}
 	availableList := strings.Join(availNames, ", ")

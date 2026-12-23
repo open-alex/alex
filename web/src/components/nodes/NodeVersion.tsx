@@ -13,19 +13,24 @@ export function NodeState({ node, className }: { node: NodeInfo; className?: str
 
 export function buildLabel(version: string, commit?: string): string {
   if (!commit || commit === "dev") return version;
-  return `${version} · ${commit.replace(/^([0-9a-f]{8})[0-9a-f]+/, "$1").replace("-dirty", t`（有改动）`)}`;
+  const short = commit.replace(/^([0-9a-f]{8})[0-9a-f]+/, "$1").replace("-dirty", t`（有改动）`);
+  return version ? `${version} · ${short}` : short;
+}
+
+/** How a build differs from the Alex this page belongs to. Empty means it is the same one. */
+export function buildHint(version: string, commit: string | undefined, alex: { version: string; commit: string }): string {
+  if (commit === "dev" || alex.commit === "dev" || !(version || commit)) return t`没有提交号，看不出和 Alex 是不是同一版`;
+  // Two builds of the same version can only be told apart, not put in order.
+  const order = version ? version.localeCompare(alex.version, "en", { numeric: true }) : 0;
+  if (order < 0) return t`比 Alex 旧，要更新`;
+  if (order > 0) return t`比 Alex 新`;
+  return commit === alex.commit ? "" : t`和 Alex 不是同一版`;
 }
 
 function versionHint(node: NodeInfo, alex?: VersionInfo): string {
   if (node.Refused) return node.Refused;
   if (!node.Version) return node.Status === "online" ? t`这台设备要更新` : t`连上后才知道`;
-  if (!alex) return "";
-  if (node.Commit === "dev" || alex.commit === "dev") return t`没有提交号，看不出和 Alex 是不是同一版`;
-  // Two builds of the same version can only be told apart, not put in order.
-  const order = node.Version.localeCompare(alex.version, "en", { numeric: true });
-  if (order < 0) return t`比 Alex 旧，要更新`;
-  if (order > 0) return t`比 Alex 新`;
-  return node.Commit === alex.commit ? "" : t`和 Alex 不是同一版`;
+  return alex ? buildHint(node.Version, node.Commit, alex) : "";
 }
 
 export function NodeVersion({ node, alex, className = "" }: { node: NodeInfo; alex?: VersionInfo; className?: string }) {

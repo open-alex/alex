@@ -6804,6 +6804,7 @@ msgid "版本历史 · {0}"
 msgstr "版本历史 · {0}"
 
 #: src/components/nodes/NodeVersion.tsx
+#: src/components/nodes/PairNodeDialog.tsx
 msgid "版本未知"
 msgstr "版本未知"
 
@@ -8338,6 +8339,10 @@ msgstr "还没试过，先不让它停任务"
 #: src/pages/ChatPage.tsx
 msgid "这一轮没做完就断了"
 msgstr "这一轮没做完就断了"
+
+#: src/components/nodes/PairNodeDialog.tsx
+msgid "这个安装包{packageHint}。在 Alex 那台电脑上运行 <0>make build-releases</0> 重新生成，再点「刷新令牌」就会换成新的。"
+msgstr "这个安装包{packageHint}。在 Alex 那台电脑上运行 <0>make build-releases</0> 重新生成，再点「刷新令牌」就会换成新的。"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "这个对话没有绑定目录。"

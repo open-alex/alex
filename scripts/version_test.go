@@ -51,7 +51,7 @@ func TestEveryCommitBuildsItsOwnVersion(t *testing.T) {
 		if out, err := exec.Command("go", "build", "-ldflags", string(flags), "-o", program, "../cmd/alex").CombinedOutput(); err != nil {
 			t.Fatalf("%v\n%s", err, out)
 		}
-		out, err := exec.Command(program, "version", "--json").Output()
+		out, _ := exec.Command(program, "version", "--json").Output()
 		if err = json.Unmarshal(out, &v); err != nil {
 			t.Fatalf("%v: %s", err, out)
 		}
