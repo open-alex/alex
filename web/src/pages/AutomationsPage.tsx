@@ -27,6 +27,9 @@ const reminds = (tr: TriggerInfo) => tr.action === "remind";
 
 const UNDER_WAY = ["running", "queued", "offline"];
 
+// 只一次的已经过去了，排到最后，免得挡住还会来的。
+const over = (tr: TriggerInfo) => tr.kind === "once" && !tr.enabled && !!tr.last_run && !UNDER_WAY.includes(tr.last_run.status);
+
 function LastRun({ tr, now }: { tr: TriggerInfo; now: number }) {
   const last = tr.last_run;
   if (!last) return null;
@@ -115,7 +118,7 @@ export function AutomationsPage() {
     },
   });
 
-  const triggers = (triggersQ.data ?? []).filter(trigger => trigger.kind !== "condition");
+  const triggers = (triggersQ.data ?? []).filter(trigger => trigger.kind !== "condition").sort((a, b) => Number(over(a)) - Number(over(b)));
   const progress = useWorkStatus();
   const tiers = tiersQ.data?.tiers ?? [];
   const pausedRestoreCount = triggers.filter((tr) => tr.paused_by_restore && !byHand(tr)).length;
@@ -248,7 +251,7 @@ export function AutomationsPage() {
                                 <Badge size="sm" tone="warning" dot>{t`已暂停`}</Badge>
                               ) : tr.enabled ? (
                                 <Badge size="sm" tone="success" dot>{t`启用`}</Badge>
-                              ) : tr.kind === "once" && tr.last_run && !UNDER_WAY.includes(tr.last_run.status) ? (
+                              ) : over(tr) ? (
                                 <Badge size="sm" tone="neutral" dot>{reminds(tr) ? t`已提醒` : t`已跑完`}</Badge>
                               ) : (
                                 <Badge size="sm" tone="neutral" dot>{t`未启用`}</Badge>

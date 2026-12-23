@@ -145,13 +145,13 @@ type Awaited struct {
 	Thread  domain.ThreadID
 	Mission domain.MissionID
 	Reply   domain.MessageID // the last one
-	Done    bool
+	Status  string           // see TriggerRun
 }
 
 // AwaitedTurns lists those where the last turn has ended and nobody was told yet.
 // action is the request that asked for it.
 func (s *Store) AwaitedTurns(ctx context.Context, action string) (out []Awaited, err error) {
-	rows, err := s.reader.QueryContext(ctx, `SELECT m.id,t.id,t.mission_id,COALESCE(json_extract(i.item,'$.reply_message_id'),''),i.status='done'
+	rows, err := s.reader.QueryContext(ctx, `SELECT m.id,t.id,t.mission_id,COALESCE(json_extract(i.item,'$.reply_message_id'),''),i.status
  FROM system_state r JOIN messages m ON m.id=substr(r.key,15,length(r.key)-15-length(?1)) JOIN threads t ON t.id=m.thread_id
  JOIN instructions i ON i.rowid=(SELECT MAX(x.rowid) FROM sessions s JOIN instructions x ON x.session_id=s.id WHERE s.thread_id=m.thread_id)
  WHERE r.key GLOB 'owner-request:*:'||?1 AND r.value<>'' AND i.status<>'in_flight' AND NOT EXISTS(SELECT 1 FROM outbox o WHERE o.idempotency_key='notice-job-'||m.id)`, action)
@@ -161,7 +161,7 @@ func (s *Store) AwaitedTurns(ctx context.Context, action string) (out []Awaited,
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var a Awaited
-		if err := rows.Scan(&a.Message, &a.Thread, &a.Mission, &a.Reply, &a.Done); err != nil {
+		if err := rows.Scan(&a.Message, &a.Thread, &a.Mission, &a.Reply, &a.Status); err != nil {
 			return nil, err
 		}
 		out = append(out, a)

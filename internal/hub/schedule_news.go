@@ -264,13 +264,13 @@ func tellAwaited(ctx context.Context, h *Hub) {
 			return
 		}
 		row := domain.OutboxEntry{Channel: "feishu", IdempotencyKey: noticePrefix + taskPrefix + string(a.Message), Status: "pending", PayloadJSON: noticeState{Say: a.Reply}.String(), CreatedAt: h.now()}
-		if entry == entryFeishu || !a.Done || a.Reply == "" || !noticesOn(cfg) { // it was said there, or is not to be
+		if entry == entryFeishu || a.Status != "done" || a.Reply == "" || !noticesOn(cfg) { // it was said there, or is not to be
 			row.Status = "canceled"
 		}
 		if _, err = h.store.CreateOutbox(ctx, row); err != nil {
 			continue
 		}
-		if entry != entryFeishu {
+		if entry != entryFeishu && a.Status != "interrupted" { // that was himself
 			_, _ = h.store.SetUnread(ctx, a.Thread, true)
 			h.bus.Publish("thread.updated", map[string]any{"thread_id": a.Thread})
 		}

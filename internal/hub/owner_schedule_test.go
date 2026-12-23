@@ -535,6 +535,19 @@ func TestOwnerHearsWhenItIsDone(t *testing.T) {
 	r.answers(quiet, "理好了。")
 	r.tick(time.Minute)
 	r.want(1) // nobody asked
+
+	given := r.say("", "把手册再理一遍，好了叫我")
+	r.asks(given, map[string]any{"action": "tell_when_done"})
+	if w := r.web("POST", "/api/v1/threads/"+string(given.ThreadID)+"/interrupt", map[string]any{"session_id": given.SessionID}); w.Code != http.StatusOK {
+		t.Fatal(w.Code, w.Body)
+	}
+	r.fail(given, domain.ErrProtocol, "interrupted")
+	waitForCondition(t, 3*time.Second, func() bool { return r.h.AtRest(t.Context(), given.ThreadID) }, "the turn to be wound up")
+	r.tick(time.Minute)
+	r.want(1)
+	if r.unread(given.ThreadID) {
+		t.Error("called to what he stopped himself")
+	}
 }
 
 // "What have I got scheduled" may be answered from the overall progress.
