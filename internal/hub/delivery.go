@@ -21,7 +21,7 @@ func (h *Hub) queueTurn(ctx context.Context, turn QueuedTurn, mid domain.Mission
 	p := turn.Dispatch
 	d := store.Delivery{Source: "chat", ProjectID: req.observedProject.ID, ExclusiveKey: turn.ExclusiveKey, CoalesceKey: req.coalesceKey,
 
-		Item: store.MissionMailboxItem{ID: p.CommandID, CommandID: p.CommandID, ThreadID: turn.ThreadID, SessionID: turn.SessionID, NodeID: turn.NodeID, InputID: input.ID, MissionID: mid, Others: mid != "" && byOthers(ctx, h, req)}}
+		Item: store.MissionMailboxItem{ID: p.CommandID, CommandID: p.CommandID, ThreadID: turn.ThreadID, SessionID: turn.SessionID, NodeID: turn.NodeID, InputID: input.ID, MissionID: mid, Others: byOthers(ctx, h, req)}}
 	for _, f := range req.together {
 		d.Followups = append(d.Followups, f.ID)
 	}

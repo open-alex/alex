@@ -1,11 +1,13 @@
 package hub
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
@@ -242,46 +244,54 @@ func TestAChainGoesOnWhileOthersAsk(t *testing.T) {
 // without a look at it from him, and so does he.
 func TestTheOwnerDoesNotSettleWhatOthersAsked(t *testing.T) {
 	for name, via := range programs {
-		t.Run(name, func(t *testing.T) {
-			h, cmds := ownerSite(t)
-			addTestCollaborator(t, h)
-			mid := newGoal(t, h, "登录页上线", viaLocal)
-			tellGoal(t, h, mid, map[string]any{"instruction": "把标题改短"}, viaLocal)
-			his := nextDispatch(t, cmds)
-			finishReply(t, h, his)
-			tellGoal(t, h, mid, map[string]any{"instruction": "看看进度", "thread_id": his.ThreadID}, via)
-			theirs := nextDispatch(t, cmds)
-			if theirs.ThreadID != his.ThreadID {
-				t.Fatalf("%s", theirs.ThreadID)
-			}
-			if err := h.store.MarkMissionUnknown(t.Context(), mid, theirs.CommandID); err != nil {
-				t.Fatal(err)
-			}
-			if err := h.store.SettleDelivery(t.Context(), theirs.CommandID, theirs.SessionID, "needs_review"); err != nil {
-				t.Fatal(err)
-			}
-			if err := h.store.UpdateSessionStatusOnly(t.Context(), theirs.SessionID, domain.SessionFailed); err != nil {
-				t.Fatal(err)
-			}
-			if _, _, err := h.store.EnqueueMissionMailbox(t.Context(), mid, store.MissionMailboxItem{Instruction: "再改颜色", AuthorID: "owner", OwnerEntry: "web"}); err != nil {
-				t.Fatal(err)
-			}
-			h.drainPendingMissions(t.Context())
-			cmd := nextDispatch(t, cmds)
-			if !strings.HasSuffix(cmd.UserPrompt, "再改颜色") {
-				t.Fatalf("%q", cmd.UserPrompt)
-			}
-			finishReply(t, h, cmd)
-			if code, body := tellGoal(t, h, mid, map[string]any{"instruction": "边框去掉"}, viaLocal); code != http.StatusOK {
-				t.Fatalf("%d %s", code, body)
-			}
-			finishReply(t, h, nextDispatch(t, cmds))
-			speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "发一版", "thread_id": string(his.ThreadID)}, viaLocal)
-			finishReply(t, h, nextDispatch(t, cmds))
-			if c := goalNow(t, h, mid); c.Thread != his.ThreadID || c.Phase != "review" {
-				t.Fatalf("his last turn is over, and the goal says %s", c.Phase)
-			}
-		})
+		for _, chat := range []bool{false, true} {
+			t.Run(name+map[bool]string{false: "/在事项页下指令", true: "/在对话里问"}[chat], func(t *testing.T) {
+				h, cmds := ownerSite(t)
+				addTestCollaborator(t, h)
+				mid := newGoal(t, h, "登录页上线", viaLocal)
+				tellGoal(t, h, mid, map[string]any{"instruction": "把标题改短"}, viaLocal)
+				his := nextDispatch(t, cmds)
+				finishReply(t, h, his)
+				if chat {
+					speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "看看进度", "thread_id": string(his.ThreadID)}, via)
+				} else {
+					tellGoal(t, h, mid, map[string]any{"instruction": "看看进度", "thread_id": his.ThreadID}, via)
+				}
+				theirs := nextDispatch(t, cmds)
+				if theirs.ThreadID != his.ThreadID {
+					t.Fatalf("%s", theirs.ThreadID)
+				}
+				if !chat {
+					if err := h.store.MarkMissionUnknown(t.Context(), mid, theirs.CommandID); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if err := h.store.SettleDelivery(t.Context(), theirs.CommandID, theirs.SessionID, "needs_review"); err != nil {
+					t.Fatal(err)
+				}
+				if err := h.store.UpdateSessionStatusOnly(t.Context(), theirs.SessionID, domain.SessionFailed); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := h.store.ChangeControl(t.Context(), mid, store.ControlChange{State: goalNow(t, h, mid), Now: h.now(), Enqueue: &store.MissionMailboxItem{Instruction: "再改颜色", AuthorID: "owner", OwnerEntry: "web"}}); err != nil {
+					t.Fatal(err)
+				}
+				h.drainPendingMissions(t.Context())
+				cmd := nextDispatch(t, cmds)
+				if !strings.HasSuffix(cmd.UserPrompt, "再改颜色") {
+					t.Fatalf("%q", cmd.UserPrompt)
+				}
+				finishReply(t, h, cmd)
+				if code, body := tellGoal(t, h, mid, map[string]any{"instruction": "边框去掉"}, viaLocal); code != http.StatusOK {
+					t.Fatalf("%d %s", code, body)
+				}
+				finishReply(t, h, nextDispatch(t, cmds))
+				speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "发一版", "thread_id": string(his.ThreadID)}, viaLocal)
+				finishReply(t, h, nextDispatch(t, cmds))
+				if c := goalNow(t, h, mid); c.Thread != his.ThreadID || c.Phase != "review" {
+					t.Fatalf("his last turn is over, and the goal says %s", c.Phase)
+				}
+			})
+		}
 	}
 }
 
@@ -396,5 +406,99 @@ func TestOthersStopWhatIsTheirs(t *testing.T) {
 				t.Fatalf("%q", cmd.UserPrompt)
 			}
 		})
+	}
+}
+
+// What others asked and what they still have running does not hold up the owner's
+// goal, whether he stops a step of his, ends his last one or says that it is done.
+func TestOthersDoNotHoldUpTheOwnersGoal(t *testing.T) {
+	for name, via := range programs {
+		t.Run(name, func(t *testing.T) {
+			h, cmds := ownerSite(t)
+			addTestCollaborator(t, h)
+			mid := newGoal(t, h, "登录页上线", viaLocal)
+			tellGoal(t, h, mid, map[string]any{"instruction": "把标题改短"}, viaLocal)
+			his := nextDispatch(t, cmds)
+			tellGoal(t, h, mid, map[string]any{"instruction": "看看进度", "thread_id": his.ThreadID}, via)
+			if w := webCall(t, h, "POST", "/api/v1/threads/"+string(his.ThreadID)+"/interrupt", nil, viaLocal); w.Code != http.StatusOK {
+				t.Fatalf("%d %s", w.Code, w.Body)
+			}
+			h.handleNodeEvent(t.Context(), protocol.NodeEventParams{SessionID: his.SessionID, EventType: protocol.EventSessionCompleted, Payload: json.RawMessage(`{"stopped":true,"command_id":"` + his.CommandID + `"}`)})
+			if c := goalNow(t, h, mid); strings.Contains(c.Detail, "后面还排着") {
+				t.Fatalf("only they wait: %s", c.Detail)
+			}
+			if cmd := nextDispatch(t, cmds); !strings.HasSuffix(cmd.UserPrompt, "看看进度") {
+				t.Fatalf("%q", cmd.UserPrompt)
+			} else {
+				finishReply(t, h, cmd)
+			}
+
+			// They begin a conversation of their own under it, and that is busy.
+			theirs := speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "看看别的页面", "mission_id": string(mid), "cwd": "/work/other"}, via).ThreadID
+			busy := nextDispatch(t, cmds)
+			speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "边框去掉", "thread_id": string(his.ThreadID)}, viaLocal)
+			finishReply(t, h, nextDispatch(t, cmds))
+			if c := goalNow(t, h, mid); c.Thread != his.ThreadID || c.Phase != "review" || mustThread(t, h, theirs).Status == "completed" {
+				t.Fatalf("his last turn is over, and the goal says %s", c.Phase)
+			}
+			finishReply(t, h, busy)
+
+			if _, _, err := h.store.EnqueueMissionMailbox(t.Context(), mid, store.MissionMailboxItem{Instruction: "看看进度", AuthorID: "cli", Others: true}); err != nil {
+				t.Fatal(err)
+			}
+			if err := h.store.ChangeMission(t.Context(), mid, store.MissionChange{Action: "complete", Checked: &[]int{}, Revision: 1}); err != nil {
+				t.Fatalf("he says that it is done: %v", err)
+			}
+		})
+	}
+}
+
+// A change of the owner's is checked and committed while something others asked
+// still waits. Something he said himself comes first.
+func TestAChangeIsCheckedWhileOthersWait(t *testing.T) {
+	for _, others := range []bool{true, false} {
+		h, _ := ownerSite(t)
+		projects, err := h.store.HostedProjects(t.Context())
+		if err != nil || len(projects) != 1 {
+			t.Fatal(projects, err)
+		}
+		ag, _, err := h.EnsureDefaults(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		m, _, err := h.store.CreateLinkedMission(t.Context(), domain.Mission{Title: "登录页上线", AgentID: ag.ID}, "登录页上线", nil, nil, theOwner, projects[0].ID, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, err := h.store.ChangeControl(t.Context(), m.ID, store.ControlChange{Now: h.now(), State: store.MissionControl{Revision: 1, Phase: "checking", Node: "nod_test", CWD: hostedRepo,
+			Job: &protocol.ProjectJob{ID: "job", Step: "check", Check: "regression", Finish: "commit", Change: protocol.ProjectChange{Branch: "main"}}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err = h.store.EnqueueMissionMailbox(t.Context(), m.ID, store.MissionMailboxItem{Instruction: "看看进度", AuthorID: "cli", Others: others}); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+		go func() {
+			h.pollProjectJob(ctx, m.ID, c)
+			close(done)
+		}()
+		asked := false
+		for left := false; !asked && !left; {
+			select {
+			case <-done:
+				left = true
+			case <-time.After(5 * time.Millisecond):
+				h.nodes.mu.Lock()
+				asked = len(h.nodes.pendingRPC) > 0
+				h.nodes.mu.Unlock()
+			}
+		}
+		cancel()
+		<-done
+		if asked != others {
+			t.Errorf("others=%v: the device is asked for the check=%v", others, asked)
+		}
 	}
 }
