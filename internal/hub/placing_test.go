@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -366,7 +367,7 @@ func TestTwoMessagesInARowStayTogether(t *testing.T) {
 }
 
 // By the time the next message may be read, the first is known to have begun a
-// conversation here, and which turn answers it.
+// conversation here and which turn answers it, and its card is there.
 func TestAConversationIsKnownBeforeTheNextMessageIsRead(t *testing.T) {
 	h, _ := ownerDesk(t)
 	cfg := h.GetFeishuConfig(t.Context())
@@ -383,9 +384,66 @@ func TestAConversationIsKnownBeforeTheNextMessageIsRead(t *testing.T) {
 	if err != nil || len(here) != 1 || here[0].ID != res.ThreadID {
 		t.Fatalf("%s is not among %v: %v", res.ThreadID, here, err)
 	}
-	turn, key, err := turnOf(t.Context(), h, res.SessionID, true)
-	if rows := waitingReplies(t.Context(), h, turn.ID, ""); err != nil || len(rows) != 1 || rows[0].ID != reply.id {
-		t.Fatalf("%s is answered by %v: %v", key, rows, err)
+	var noted domain.MessageID
+	turn, _, err := turnOf(t.Context(), h, res.SessionID, true)
+	if err == nil {
+		err = h.store.Reader().QueryRow(`SELECT json_extract(payload_json,'$.shown.turn') FROM outbox WHERE id=?`, reply.id).Scan(&noted)
+	}
+	if err != nil || noted != turn.ID {
+		t.Fatalf("answered by the turn %q, not %q: %v", noted, turn.ID, err)
+	}
+	if card := h.feishuLive.running(res.SessionID); card == nil || card.outboxID != reply.id {
+		t.Fatal("no card yet")
+	}
+}
+
+// slowCards is a connection that takes its time over the first card.
+type slowCards struct {
+	*OpenLarkFeishuClient
+	begun *atomic.Bool
+	pause func()
+}
+
+func (c slowCards) Brand() string {
+	if c.begun.CompareAndSwap(false, true) {
+		c.pause()
+	}
+	return c.OpenLarkFeishuClient.Brand()
+}
+
+// The next sentence comes in while the card of the first is being set up. Each
+// answer goes under the message it belongs to, and so does every later one.
+func TestAnswersStayUnderTheirMessages(t *testing.T) {
+	h, mac, mock, _ := ownerPhone(t)
+	if w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]string{{"harness": "fake"}}, "is_default": true}, nil); w.Code != 200 {
+		t.Fatal(w.Body)
+	}
+	setting := make(chan struct{})
+	h.SetFeishuClient(slowCards{h.getFeishuClient(t.Context()).(*OpenLarkFeishuClient), new(atomic.Bool), func() {
+		close(setting)
+		time.Sleep(200 * time.Millisecond)
+	}})
+	var a SendResult
+	var first sync.WaitGroup
+	first.Go(func() { a = tellFeishu(t, h, "om_a", "整理值班手册") })
+	<-setting
+	b := tellFeishu(t, h, "om_b", "顺便把日期补全")
+	first.Wait()
+	if a.ThreadID == "" || b.ThreadID != a.ThreadID || !b.Steered {
+		t.Fatalf("wrong fixture: %+v then %+v", a, b)
+	}
+	for i, turn := range []struct{ id, answer string }{{"om_b", "手册分三章"}, {"om_c", "第二章是值班表"}, {"om_d", "第三章是交接"}} {
+		if i > 0 {
+			tellFeishu(t, h, turn.id, "再说说后面一章")
+		}
+		mac.answers(mac.dispatched(i+1), turn.answer)
+		waitForCondition(t, 5*time.Second, func() bool { return len(pendingRows(t, h)) == 0 && mock.mark(turn.id) == "DONE" }, "the answer to "+turn.id)
+		if got := mock.under(turn.id); !strings.Contains(got, turn.answer) || timesTold(mock, turn.answer) != 1 {
+			t.Errorf("under %s: %s", turn.id, got)
+		}
+	}
+	if got := mock.under("om_a"); mock.mark("om_a") != "" || strings.Contains(got, "手册分三章") {
+		t.Errorf("under the first message: %s %s", mock.mark("om_a"), got)
 	}
 }
 

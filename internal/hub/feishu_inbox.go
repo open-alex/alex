@@ -18,7 +18,8 @@ type feishuReply struct {
 	key    string
 	route  OutboxPayload
 	target FeishuReplyTarget
-	placed bool
+	placed bool // the conversation and the turn are noted
+	shown  bool // the card of the turn is there
 }
 
 func replyTo(ctx context.Context, h *Hub, route OutboxPayload) *feishuReply {
@@ -34,35 +35,40 @@ func replyTo(ctx context.Context, h *Hub, route OutboxPayload) *feishuReply {
 }
 
 // answer replies with what came of a message. Work that was started is shown
-// from here on and answers when it ends.
+// from place on and answers when it ends.
 func (r *feishuReply) answer(ctx context.Context, cfg domain.FeishuConfig, res SendResult) {
-	r.place(ctx, res)
+	r.place(ctx, cfg, res)
 	switch res.RouteAction {
 	case "ask":
 		r.ask(ctx, res.Asking)
 	case "stopped", "held", "status_reply":
 		r.say(ctx, FeishuTurnStateCompleted, res.ThreadID, res.StatusText)
-	default:
-		if rich, ok := r.client.(FeishuRichClient); ok {
-			r.target.ThreadID = string(res.ThreadID)
-			r.h.feishuLive.StartTurn(ctx, rich, res, r.target, cfg.ShowProcessEnabled() && !r.target.Restricted, r.id)
-		}
 	}
 }
 
-// place notes which conversation a message went to, and which turn answers it.
-// "继续" picks its conversation from these rows, and what was just stopped is
-// one. An answer about progress is not.
-func (r *feishuReply) place(ctx context.Context, res SendResult) {
-	if r.placed || res.RouteAction == "ask" || res.RouteAction == "status_reply" {
+// place notes which conversation a message went to and which turn answers it,
+// and opens the card of that turn. What is said next in the same chat has to
+// find all of it: added to the turn, it takes the card over. "继续" picks its
+// conversation from these rows, and what was just stopped is one. An answer
+// about progress is not.
+func (r *feishuReply) place(ctx context.Context, cfg domain.FeishuConfig, res SendResult) {
+	if res.RouteAction == "ask" || res.RouteAction == "status_reply" {
 		return
 	}
-	r.placed = true
-	if err := r.h.store.LinkOutbox(context.WithoutCancel(ctx), r.id, res.ChatID, res.ThreadID); err != nil {
-		feishuLog("消息 %s 没有关联到对话 %s: %v", r.route.ReplyTo, res.ThreadID, err)
+	works := res.RouteAction != "stopped" && res.RouteAction != "held"
+	if !r.placed {
+		r.placed = true
+		if err := r.h.store.LinkOutbox(context.WithoutCancel(ctx), r.id, res.ChatID, res.ThreadID); err != nil {
+			feishuLog("消息 %s 没有关联到对话 %s: %v", r.route.ReplyTo, res.ThreadID, err)
+		}
+		if works {
+			joinTurn(ctx, r.h, r.id, res)
+		}
 	}
-	if res.RouteAction != "stopped" && res.RouteAction != "held" {
-		joinTurn(ctx, r.h, r.id, res)
+	if rich, ok := r.client.(FeishuRichClient); ok && works && !r.shown {
+		r.shown = true
+		r.target.ThreadID = string(res.ThreadID)
+		r.h.feishuLive.StartTurn(ctx, rich, res, r.target, cfg.ShowProcessEnabled() && !r.target.Restricted, r.id)
 	}
 }
 
