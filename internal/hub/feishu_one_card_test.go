@@ -263,7 +263,7 @@ func TestAnAnswerThatOvertakesTheBookkeepingIsToldOnce(t *testing.T) {
 		d.h.SetClock(func() time.Time {
 			// A card looks at the clock while it is locked, and could not take the answer.
 			turns, _ := d.h.store.LiveTurns(d.Context(), d.thread)
-			if len(turns) != 1 || turns[0].State != "sent" || strings.Contains(string(debug.Stack()), "feishuLiveManager") || !over.CompareAndSwap(false, true) {
+			if len(turns) != 1 || turns[0].State != "sent" || strings.Contains(string(debug.Stack()), ").runTurn") || !over.CompareAndSwap(false, true) {
 				return time.Now()
 			}
 			if sid := turns[0].Item.SessionID; d.h.feishuLive.running(sid) != nil {
