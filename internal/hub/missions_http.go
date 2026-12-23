@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -15,15 +16,24 @@ import (
 func missionHandlers(h *Hub, mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/missions", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet {
-			list, err := h.store.ListMissions(r.Context(), 50)
+			q := r.URL.Query()
+			limit, _ := strconv.Atoi(q.Get("limit"))
+			if limit <= 0 {
+				limit = 50
+			}
+			page, err := h.store.ListMissionPage(r.Context(), strings.TrimSpace(q.Get("q")), q.Get("before"), min(limit, 200))
+			if errors.Is(err, store.ErrNoSuchPlace) {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return
 			}
-			if list == nil {
-				list = []domain.Mission{}
+			if page.Missions == nil {
+				page.Missions = []domain.Mission{}
 			}
-			writeJSON(w, http.StatusOK, map[string]any{"missions": list})
+			writeJSON(w, http.StatusOK, map[string]any{"missions": page.Missions, "total": page.Total, "next": page.Next})
 			return
 		}
 		if r.Method != http.MethodPost {
