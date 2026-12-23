@@ -43,12 +43,12 @@ func (m *mockFeishuOpenAPI) mark(id string) string {
 	return strings.Join(on, "+")
 }
 
-// shows is what the cards with the process say after their last update. The
-// mock gives every card its own number.
+// shows is what a card with the process says after its last update, which may
+// replace only its text. The mock gives every card its own number.
 func (m *mockFeishuOpenAPI) shows(card string) string {
 	last := ""
 	for _, c := range m.snapshotCalls() {
-		if c.Method == http.MethodPut && strings.HasSuffix(c.Path, "/cards/"+card) {
+		if c.Method == http.MethodPut && (strings.HasSuffix(c.Path, "/cards/"+card) || strings.Contains(c.Path, "/cards/"+card+"/")) {
 			last = cardWords(c.Body)
 		}
 	}
@@ -179,6 +179,55 @@ func TestFeishuCardTakesOnlyItsOwnTurn(t *testing.T) {
 	if timesTold(mock, "第二章是值班表") != 0 || timesTold(mock, "手册分三章") == 0 {
 		t.Fatalf("under the message: %s", mock.under("om_a"))
 	}
+}
+
+// The card says why nothing happens yet, and the mark on the message changes
+// once it does.
+func TestFeishuSaysWhatATaskWaitsFor(t *testing.T) {
+	t.Run("排队", func(t *testing.T) {
+		for _, shows := range []bool{true, false} {
+			h, mac, mock, _ := ownerPhone(t)
+			showProcess(t, h, shows)
+			oneAtATime(t, h)
+			chat(t, h, "别的事占着", map[string]string{"harness": "cc"})
+			busy := mac.dispatched(1)
+			tellFeishu(t, h, "om_a", "整理值班手册")
+			waitForCondition(t, 3*time.Second, func() bool { return mock.mark("om_a") == "OneSecond" }, "the waiting mark")
+			if shows {
+				waitForCondition(t, 3*time.Second, func() bool { return strings.Contains(cardOpened(mock), "排队中，第 1 个") }, "the card to say so")
+			}
+			mac.rest(1)
+			waitForCondition(t, 8*time.Second, func() bool { return mock.mark("om_a") == "OnIt" }, "its turn")
+			if now := mock.shows("card_ck_1"); shows && (strings.Contains(now, "排队") || !strings.Contains(now, "正在处理")) {
+				t.Fatalf("the card still says: %s", now)
+			}
+			if next := mac.dispatched(2); next.SessionID == busy.SessionID {
+				t.Fatal("wrong fixture")
+			} else {
+				mac.answers(next, "手册分三章")
+			}
+			waitForCondition(t, 5*time.Second, func() bool { return mock.mark("om_a") == "DONE" }, "the answer")
+		}
+	})
+	t.Run("设备离线", func(t *testing.T) {
+		h, mac, mock, _ := ownerPhone(t)
+		tellFeishu(t, h, "om_a", "整理值班手册")
+		mac.dispatched(1)
+		waitForCondition(t, 3*time.Second, func() bool { return mock.mark("om_a") == "OnIt" }, "the work to begin")
+		mac.drop()
+		waitForCondition(t, 8*time.Second, func() bool {
+			return strings.Contains(mock.shows("card_ck_1"), "mac 不在线，还不知道做到哪了")
+		}, "the card to say so")
+	})
+}
+
+func cardOpened(m *mockFeishuOpenAPI) string {
+	for _, c := range m.snapshotCalls() {
+		if c.Method == http.MethodPost && c.Path == "/open-apis/cardkit/v1/cards" {
+			return cardWords(c.Body)
+		}
+	}
+	return ""
 }
 
 func showProcess(t *testing.T, h *Hub, on bool) {

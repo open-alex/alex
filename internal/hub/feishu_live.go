@@ -43,6 +43,7 @@ type feishuLiveTurn struct {
 	showProcess bool
 	startedAt   time.Time
 
+	where    string // where it was last seen, in the words of whereAt
 	snap     FeishuTurnCardSnapshot
 	opts     FeishuTurnCardOptions
 	cardSess FeishuTurnCardSession
@@ -296,8 +297,8 @@ func (m *feishuLiveManager) runTurn(t *feishuLiveTurn) {
 		t.wake(true)
 	}
 
-	// 1. Show processing reaction immediately.
-	m.reactions.SetState(t.ctx, t.client, t.target.OriginMessageID, FeishuReactionProcessing)
+	// 1. Show at once that the message is taken in, or what it waits for.
+	m.showPlace(t)
 
 	// 2. Open streaming TurnCard if show_process is enabled.
 	if t.showProcess {
@@ -415,10 +416,39 @@ func (m *feishuLiveManager) runTurn(t *feishuLiveTurn) {
 			debounceCh = nil
 			flush()
 		case <-ticker.C:
-			if t.showProcess {
-				flush()
-			}
+			m.showPlace(t)
+			flush()
 		}
+	}
+}
+
+// showPlace tells what a turn waits for, on its card and with the mark on the
+// message, and takes that back once the turn goes on.
+func (m *feishuLiveManager) showPlace(t *feishuLiveTurn) {
+	m.mu.Lock()
+	session := t.sessionID
+	m.mu.Unlock()
+	state, text, mark := "running", say.T("正在执行"), FeishuReactionProcessing
+	th, err := m.hub.store.GetThread(t.ctx, t.threadID)
+	if last, lastErr := m.hub.store.GetLatestSessionByThread(t.ctx, t.threadID); err == nil && lastErr == nil && last.ID == session {
+		if last.Status == domain.SessionWaitingApproval {
+			return // the approval card and its mark say more
+		}
+		if state, text = whereAt(t.ctx, m.hub, th); state != "running" && th.Status == "queued" {
+			mark = FeishuReactionQueued
+		}
+	}
+	t.mu.Lock()
+	was := t.where
+	t.where = text
+	if state != "running" {
+		t.snap.Phase = text
+	} else if was != "" && was != text {
+		t.snap.Phase = say.T("正在处理…")
+	}
+	t.mu.Unlock()
+	if was != text {
+		m.reactions.SetState(t.ctx, t.client, t.target.OriginMessageID, mark)
 	}
 }
 
