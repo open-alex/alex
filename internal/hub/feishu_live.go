@@ -180,6 +180,7 @@ func (m *feishuLiveManager) newTurn(ctx context.Context, client FeishuRichClient
 		snap: FeishuTurnCardSnapshot{
 			ThreadID:   string(res.ThreadID),
 			SessionID:  string(res.SessionID),
+			Title:      nameOnCard(ctx, m.hub, target),
 			NodeName:   res.NodeName,
 			Harness:    string(res.Harness),
 			Model:      model,

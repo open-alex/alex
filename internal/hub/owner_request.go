@@ -40,7 +40,7 @@ const receiptSender = "hub-receipt"
 // What the owner says where work waits for him is the answer. The wait is over
 // then, or the work could run twice, and the model is told what was answered.
 func noteOwnerWord(ctx context.Context, h *Hub, req SendRequest, th domain.Thread, msg domain.Message, owner bool, said string) (aside string) {
-	if msg.SenderType != "user" {
+	if msg.SenderType != "user" || req.controlNotice != "" { // nobody typed it
 		return ""
 	}
 	entry := req.ownerEntry

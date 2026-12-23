@@ -363,7 +363,7 @@ func TestMeetingAgainKeepsWhatIsThere(t *testing.T) {
 		t.Fatalf("kept %+v", kept)
 	}
 	back := func() {
-		if w := webCall(t, f.h, "POST", "/api/v1/settings/versions", map[string]any{"id": kept[0].ID, "revision": f.profile().Revision}, nil); w.Code != 204 {
+		if w := webCall(t, f.h, "POST", "/api/v1/settings/versions", map[string]any{"id": kept[0].ID, "revision": f.profile().Revision}, nil); w.Code != 200 {
 			t.Fatal(w.Code, w.Body)
 		}
 		list()

@@ -100,5 +100,5 @@ func (h *Hub) profileVersionsHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, say.T("保存失败，请检查档案目录"), http.StatusInternalServerError)
 		return
 	}
-	w.WriteHeader(http.StatusNoContent)
+	writeJSON(w, http.StatusOK, p)
 }

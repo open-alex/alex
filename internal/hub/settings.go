@@ -205,6 +205,10 @@ func (h *Hub) settingsHandler(w http.ResponseWriter, r *http.Request) {
 		h.meetHandler(w, r)
 		return
 	}
+	if r.URL.Path == "/api/v1/settings/look" {
+		h.lookHandler(w, r)
+		return
+	}
 	if r.URL.Path == "/api/v1/settings/native-profile" {
 		h.nativeHandler(w, r)
 		return

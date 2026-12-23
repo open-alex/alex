@@ -1283,6 +1283,7 @@
   "这台设备的版本不支持": "The version on this device does not support this",
   "这台设备的程序旧，升级后可看": "Alex on this device is too old to show this. Update it to see the changes",
   "这台设备还不能隔离运行助手，请更新设备上的 Alex 后再发一次": "This device cannot run the assistant in isolation yet. Update Alex on it and send this again",
+  "这张图片用不了，请换一张 PNG 或 JPEG": "This picture cannot be used. Please try another PNG or JPEG",
   "这是从备份恢复的，可能已经发过": "this comes from a backup and may have been sent already",
   "这条对话已接上事项「%s」，进度记在%s。": "This chat has joined the mission “%s”. Progress is kept on %s.",
   "这条对话已经在推进事项「%s」，继续按它的目标做。查看或调整在%s。": "This chat is already working on the mission “%s”. Keep to its goal. See or change it on %s.",
