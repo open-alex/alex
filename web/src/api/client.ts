@@ -1032,7 +1032,8 @@ export const api = {
     reqJSON<MemoryEntry[]>("/api/v1/settings/memories", { method: "POST", headers: webHeaders, body: JSON.stringify({ title, content }) }),
   forgetMemory: (id: string) =>
     reqJSON<MemoryEntry[]>("/api/v1/settings/memories?id=" + encodeURIComponent(id), { method: "DELETE", headers: webHeaders }),
-  status: () => reqJSON<HubStatus>("/api/v1/status"),
+  /** 有没有连上就看它。八秒没有回音就算没连上。 */
+  status: () => reqJSON<HubStatus>("/api/v1/status", { signal: AbortSignal.timeout(8_000) }),
   config: () => reqJSON<RuntimeConfig>("/api/v1/config"),
   updateConfig: (body: RuntimeConfig) =>
     reqJSON<RuntimeConfig>("/api/v1/config", { method: "PATCH", body: JSON.stringify(body) }),

@@ -11,18 +11,22 @@ import { TextField } from "@/components/affect/text-field-clean";
 
 const signedOut = new BroadcastChannel("alex.signed-out");
 
-/** 连不上时写明下面是几点的内容。readAt 是最后一次读到的时间，还没读到过是 0。 */
-function Lost({ readAt }: { readAt: number }) {
+/** lost 是连不上，不然就只有进度没读到。readAt 是最后一次读到的时间，还没读到过是 0。 */
+type Trouble = { lost: boolean; readAt: number };
+
+function Cut({ lost, readAt }: Trouble) {
   const at = clockTime(new Date(readAt).toISOString());
   return (
-    <span role="status" data-connection-lost className="alex-fade-in flex min-w-0 flex-1 items-center gap-2 text-[var(--ink)]">
+    <span role="status" {...{ [lost ? "data-connection-lost" : "data-progress-stale"]: true }} className="alex-fade-in flex min-w-0 flex-1 items-center gap-2 text-[var(--ink)]">
       <CloudOff className="size-3.5 shrink-0 text-[var(--attention)]" strokeWidth={1.75} />
-      {readAt ? t`连不上 Alex，下面是 ${at} 的内容，正在重连` : t`连不上 Alex，正在重连`}
+      {lost
+        ? readAt ? t`连不上 Alex，下面是 ${at} 的内容，正在重连` : t`连不上 Alex，正在重连`
+        : readAt ? t`进度没读到，等你的事停在 ${at}` : t`进度没读到，不知道有没有事在等你`}
     </span>
   );
 }
 
-export function RemoteAccess({ lost, readAt }: { lost: boolean; readAt: number }) {
+export function RemoteAccess({ trouble }: { trouble?: Trouble }) {
   const [access, setAccess] = useState<Access>();
   const [open, setOpen] = useState(false);
   const [identity, setIdentity] = useState("");
@@ -54,7 +58,7 @@ export function RemoteAccess({ lost, readAt }: { lost: boolean; readAt: number }
     };
   }, []);
 
-  const cut = lost && !access?.expired && <Lost readAt={readAt} />;
+  const cut = trouble && !access?.expired && <Cut {...trouble} />;
   // 本机打开时平时没有这一条。慢慢推开和收起，不让下面的内容猛地一跳。
   if (!access?.remote)
     return (

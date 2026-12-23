@@ -65,6 +65,13 @@ export function observeAccess(onChange: NonNullable<typeof listener>) {
 }
 
 let asking: ReturnType<typeof askLogin> | undefined;
+const loggedIn = new Set<() => void>();
+
+/** 登录过期以后又登录了，不管是在哪个窗口。 */
+export function onLoggedIn(fn: () => void) {
+  loggedIn.add(fn);
+  return () => { loggedIn.delete(fn); };
+}
 
 /** 实时更新重连前先问一次。登录过期时顶部会写明，调用方就别再连了。同时来问的只问一次。 */
 export const checkLogin = () => (asking ??= askLogin().finally(() => (asking = undefined)));
@@ -83,10 +90,12 @@ async function askLogin(): Promise<"ok" | "expired" | "down"> {
   } catch {
     return "down";
   }
+  const back = loginExpired() && !value.expired;
   if (!credential) {
     access = value;
     listener?.(value);
   }
+  if (back) for (const fn of loggedIn) fn();
   return value.expired ? "expired" : "ok";
 }
 
@@ -113,6 +122,15 @@ export function signOut() {
     listener?.(guest);
   }
 }
+
+/** status 是 0 时，请求发出去了，没有收到回音，办没办成不知道。 */
+export class HubError extends Error {
+  constructor(text: string, readonly status: number) {
+    super(text);
+  }
+}
+
+export const noReply = (e: unknown) => e instanceof HubError && e.status === 0;
 
 export async function hubRequest(path: string, init: RequestInit = {}) {
   const url = new URL(path, window.location.origin);
@@ -147,6 +165,8 @@ export async function hubRequest(path: string, init: RequestInit = {}) {
   const expired = loginExpired();
   const response = await fetch(path, {
     ...init,
+    // 换过网络以后，有的读取永远等不到回音，还一直占着连接，后面的都排不上。
+    signal: init.signal ?? (write ? undefined : AbortSignal.timeout(60_000)),
     ...(identity && {
       headers: headersFor(identity, init.headers),
       redirect: "error" as const,
@@ -154,7 +174,7 @@ export async function hubRequest(path: string, init: RequestInit = {}) {
     }),
   }).catch((error: unknown) => {
     // 主动取消的照原样抛出；连不上时浏览器只给一句英文。
-    if (error instanceof TypeError) throw new Error(t`没有连上 Alex，请检查网络后再试`);
+    if (error instanceof TypeError || (!init.signal && (error as Error).name === "TimeoutError")) throw new HubError(t`没有连上 Alex，请检查网络后再试`, navigator.onLine ? 0 : -1);
     throw error;
   });
   if (

@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { checkLogin, loginExpired } from "./webAccess";
+import { checkLogin, loginExpired, onLoggedIn } from "./webAccess";
 
 const EVENT_QUERY_KEYS: Record<string, string[]> = {
   "node.updated": ["nodes", "node", "status", "tiers", "threads", "thread"],
@@ -119,8 +119,8 @@ export function useHubEvents(): void {
         const login = await checkLogin();
         if (mine !== round || login === "expired") return;
         if (login === "down") {
-          // 顶部那条“连不上”看的是它，不等下一个十秒。
-          void qc.invalidateQueries({ queryKey: ["status"] });
+          // 顶部那条“连不上”看的是它，不等下一个十秒。已经在问的不重来，重来就又从头等起。
+          void qc.invalidateQueries({ queryKey: ["status"] }, { cancelRefetch: false });
           return lost();
         }
       }
@@ -143,7 +143,9 @@ export function useHubEvents(): void {
     void connect();
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("online", reconnect);
+    const forget = onLoggedIn(reconnect);
     return () => {
+      forget();
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("online", reconnect);
       close();

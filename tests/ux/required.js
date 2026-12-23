@@ -48,7 +48,7 @@ export default class RequiredFlows {
       "motion.spec.js": 6,
       "conversation.spec.js": 13,
       "composer.spec.js": 17,
-      "reconnect.spec.js": 18,
+      "reconnect.spec.js": 23,
       "stream.spec.js": 7,
       "remote-access.spec.js": 4,
       "owner-https.spec.js": 2,

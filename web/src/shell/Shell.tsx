@@ -177,11 +177,14 @@ export function Shell({ children }: { children: ReactNode }) {
 
   const statusQ = useQuery({ queryKey: ["status"], queryFn: api.status, refetchInterval: 10000 });
   const qc = useQueryClient();
-  const lost = statusQ.isError;
+  // 还没读到过时，每次重试 isError 都会先变回 false，照它写就会一闪一闪，还当成恢复了。
+  const lost = statusQ.errorUpdatedAt > statusQ.dataUpdatedAt;
+  const stale = !lost && progress.errorUpdatedAt > progress.dataUpdatedAt;
   const wasLost = useRef(false);
   useEffect(() => {
     // Live updates may take up to half a minute more to connect. What happened meanwhile must not wait for them.
-    if (wasLost.current && !lost) void qc.invalidateQueries();
+    // 断着的时候发出去的读取不会有回音了，不取消就一直等到超时。
+    if (wasLost.current && !lost) void qc.cancelQueries().then(() => qc.invalidateQueries());
     wasLost.current = lost;
   }, [lost, qc]);
   const config = statusQ.data?.runtime_config;
@@ -481,7 +484,7 @@ export function Shell({ children }: { children: ReactNode }) {
 
       {/* Main seamless full-bleed workspace (zero margin/radius/border/shadow) */}
       <main className="flex min-w-0 flex-1 flex-col overflow-hidden bg-[var(--surface)] pb-14 md:pb-0">
-        <RemoteAccess lost={lost} readAt={statusQ.dataUpdatedAt} />
+        <RemoteAccess trouble={lost ? { lost, readAt: statusQ.dataUpdatedAt } : stale ? { lost, readAt: progress.dataUpdatedAt } : undefined} />
         {children}
       </main>
 
