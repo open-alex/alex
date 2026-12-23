@@ -60,13 +60,45 @@ export interface TriggerInfo {
   last_run_at?: string | null;
 }
 
-export interface RouterConfig {
-  backend: "heuristic" | "jev" | "openai_small" | string;
+/** 分类器只在 Alex 给的选项里挑一个，不派活。候选要么是地址，要么是执行器加模型。 */
+export interface ClassifierCandidate {
+  id?: string;
   endpoint?: string;
+  harness?: string;
   model?: string;
-  confidence_threshold?: number;
-  timeout_ms?: number;
-  has_api_key?: boolean;
+  effort?: string;
+  has_key?: boolean;
+  trial?: { at: string; right: number; of: number; wrong_stops: number; ms: number; problem?: string };
+}
+
+export interface RouteRecord {
+  id: string;
+  at: string;
+  channel: string;
+  by: string;
+  choice: string;
+  sure: number;
+  ms: number;
+  skipped?: string;
+  title?: string;
+  asked?: boolean;
+  picked?: string;
+  thread_id?: string;
+  moved_to?: string;
+}
+
+export interface ClassifierConfig {
+  on: boolean;
+  candidates: ClassifierCandidate[];
+  recent: RouteRecord[];
+}
+
+/** 分类器没把握时问本人的一道选择题，那句话先留着，选了才办。 */
+export interface RouteQuestion {
+  id: string;
+  said: string;
+  text: string;
+  options: { choice: string; label: string }[];
 }
 
 export interface FeishuConfig {
@@ -787,6 +819,7 @@ export interface SendChatResult {
   route_backend?: string;
   route_confidence?: number;
   status_text?: string;
+  asking?: RouteQuestion;
 }
 
 async function reqJSON<T>(path: string, init?: RequestInit): Promise<T> {
@@ -1004,6 +1037,7 @@ export const api = {
       live_draft_revision?: number;
       coverage?: string;
       stop_note?: string;
+      routes?: Record<string, RouteRecord>;
       tool_runs?: ToolRunSummary[] | null;
       worktree?: WorktreeStatus | null;
       undo_refs?: string[] | null;
@@ -1030,9 +1064,18 @@ export const api = {
     reqJSON<SendChatResult>("/api/v1/chat/send", { method: "POST", headers: webHeaders, body: JSON.stringify(body) }),
   intakeSend: (body: SendChatPayload) =>
     reqJSON<SendChatResult>("/api/v1/intake/send", { method: "POST", headers: webHeaders, body: JSON.stringify(body) }),
-  routerConfig: () => reqJSON<RouterConfig>("/api/v1/router/config"),
-  updateRouterConfig: (body: RouterConfig & { api_key?: string }) =>
-    reqJSON<RouterConfig>("/api/v1/router/config", { method: "PATCH", body: JSON.stringify(body) }),
+  classifier: () => reqJSON<ClassifierConfig>("/api/v1/classifier"),
+  updateClassifier: (body: Pick<ClassifierConfig, "on" | "candidates"> & { keys?: Record<string, string> }) =>
+    reqJSON<ClassifierConfig>("/api/v1/classifier", { method: "PUT", headers: webHeaders, body: JSON.stringify(body) }),
+  tryClassifier: (id: string) =>
+    reqJSON<ClassifierConfig>(`/api/v1/classifier/${encodeURIComponent(id)}/try`, { method: "POST", headers: webHeaders }),
+  routeQuestions: () => reqJSON<RouteQuestion[]>("/api/v1/routes/waiting", { headers: webHeaders }),
+  /** choice 留空就是这句不发了。 */
+  pickRoute: (id: string, choice: string) =>
+    reqJSON<SendChatResult>(`/api/v1/routes/${encodeURIComponent(id)}/pick`, { method: "POST", headers: webHeaders, body: JSON.stringify({ choice }) }),
+  /** threadId 留空就是另开一条。 */
+  moveRoute: (id: string, threadId: string) =>
+    reqJSON<SendChatResult>(`/api/v1/routes/${encodeURIComponent(id)}/move`, { method: "POST", headers: webHeaders, body: JSON.stringify({ thread_id: threadId }) }),
   detachSession: (sessionId: string, reason?: string) =>
     reqJSON<SessionInfo>(`/api/v1/sessions/${encodeURIComponent(sessionId)}/detach`, {
       method: "POST",

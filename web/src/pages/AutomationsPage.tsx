@@ -3,7 +3,7 @@ import { WaitHistory } from "@/components/WaitContext";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Clock, Play, Plus, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { api, type FeishuConfig, type RouterConfig, type TriggerInfo } from "@/api/client";
+import { api, type FeishuConfig, type TriggerInfo } from "@/api/client";
 import { Badge } from "@/components/affect/badge-clean";
 import { Button } from "@/components/affect/button-clean";
 import { Card, CardContent, CardHeader } from "@/components/affect/card-clean";
@@ -16,17 +16,6 @@ import { TextArea } from "@/components/affect/text-area-clean";
 import { TextField } from "@/components/affect/text-field-clean";
 import { ChannelLogo } from "@/components/brand/ProductLogo";
 import { formatRunTime } from "@/components/models/modelUtils";
-
-function routerBackendLabel(b?: string): string {
-  switch (b) {
-    case "jev":
-      return "Jev";
-    case "openai_small":
-      return "Qwen-0.6B";
-    default:
-      return "规则";
-  }
-}
 
 export function AutomationsPage() {
   const qc = useQueryClient();
@@ -56,40 +45,16 @@ export function AutomationsPage() {
   const [feishuDirty, setFeishuDirty] = useState(false);
   const [feishuSaved, setFeishuSaved] = useState(false);
 
-  // Router form state
-  const [routerDraft, setRouterDraft] = useState<RouterConfig>({
-    backend: "heuristic",
-    endpoint: "",
-    model: "",
-    confidence_threshold: 0.62,
-    timeout_ms: 2000,
-  });
-  const [threshold, setThreshold] = useState("0.62");
-  const [timeoutMs, setTimeoutMs] = useState("2000");
-  const thresholdValid = Number(threshold) > 0 && Number(threshold) <= 1;
-  const timeoutValid = Number.isSafeInteger(Number(timeoutMs)) && Number(timeoutMs) > 0;
-  const [routerApiKey, setRouterApiKey] = useState("");
-  const [routerDirty, setRouterDirty] = useState(false);
-  const [routerSaved, setRouterSaved] = useState(false);
-
   // Refetching also moves "today" and "tomorrow" on while the page stays open.
   const triggersQ = useQuery({ queryKey: ["triggers"], queryFn: api.triggers, refetchInterval: 60_000 });
   const tiersQ = useQuery({ queryKey: ["tiers"], queryFn: api.tiers });
   const feishuCfgQ = useQuery({ queryKey: ["feishu"], queryFn: api.feishuConfig });
   const feishuStQ = useQuery({ queryKey: ["feishuStatus"], queryFn: api.feishuStatus });
-  const routerQ = useQuery({ queryKey: ["router"], queryFn: api.routerConfig });
 
   useEffect(() => {
     if (!feishuCfgQ.data || feishuDirty) return;
     setFeishuDraft(feishuCfgQ.data);
   }, [feishuCfgQ.data, feishuDirty]);
-
-  useEffect(() => {
-    if (!routerQ.data || routerDirty) return;
-    setRouterDraft(routerQ.data);
-    setThreshold(String(routerQ.data.confidence_threshold ?? 0.62));
-    setTimeoutMs(String(routerQ.data.timeout_ms ?? 2000));
-  }, [routerQ.data, routerDirty]);
 
   useEffect(() => {
     if (!drawerOpen) return;
@@ -185,25 +150,6 @@ export function AutomationsPage() {
     },
   });
 
-  const saveRouterMut = useMutation({
-    mutationFn: () =>
-      api.updateRouterConfig({
-        ...routerDraft,
-        confidence_threshold: Number(threshold),
-        timeout_ms: Number(timeoutMs),
-        api_key: routerApiKey.trim() || undefined,
-      }),
-    onError: (e: Error) => setActionMsg("保存路由配置失败，" + e.message),
-    onSuccess: (saved) => {
-      qc.setQueryData(["router"], saved);
-      setRouterDirty(false);
-      setRouterApiKey("");
-      setRouterSaved(true);
-      void qc.invalidateQueries({ queryKey: ["router"] });
-      window.setTimeout(() => setRouterSaved(false), 1800);
-    },
-  });
-
   const triggers = (triggersQ.data ?? []).filter(t => t.kind !== "condition");
   const progress = useWorkStatus();
   const tiers = tiersQ.data?.tiers ?? [];
@@ -237,7 +183,7 @@ export function AutomationsPage() {
               onChange={(v) => setTab(v as "triggers" | "feishu")}
               options={[
                 { value: "triggers", label: "定时与触发器" },
-                { value: "feishu", label: "飞书与路由" },
+                { value: "feishu", label: "飞书" },
               ]}
             />
           </div>
@@ -271,7 +217,7 @@ export function AutomationsPage() {
               onChange={(v) => setTab(v as "triggers" | "feishu")}
               options={[
                 { value: "triggers", label: "定时与触发器", count: triggers.length },
-                { value: "feishu", label: "飞书与路由" },
+                { value: "feishu", label: "飞书" },
               ]}
             />
           </div>
@@ -426,8 +372,8 @@ export function AutomationsPage() {
               {progress.isError && <p role="alert">事项等待暂时无法读取，请刷新重试。</p>}
             </>
           ) : (
-            <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-2">
-              {/* Left Card: Feishu IM Connector summary -> single source of truth at /channels */}
+            <div className="max-w-[560px]">
+              {/* Feishu: Feishu IM Connector summary -> single source of truth at /channels */}
               <Card className="flex flex-col">
                 <CardHeader
                   icon={<ChannelLogo channel="feishu" size="md" variant="tile" />}
@@ -474,132 +420,6 @@ export function AutomationsPage() {
                     >
                       前往渠道接入与管理
                     </a>
-                  </div>
-                </CardContent>
-              </Card>
-
-              {/* Right Card: Intake Router */}
-              <Card className="flex flex-col">
-                <CardHeader
-                  title="总台 Intake 路由器"
-                  description="在合法活跃会话候选内打分；超时或异常时自动平滑回退至规则启发式。"
-                  action={
-                    <Badge size="sm" tone="info">
-                      {routerBackendLabel(routerDraft.backend)}
-                    </Badge>
-                  }
-                />
-                <CardContent className="flex flex-1 flex-col justify-between gap-4">
-                  <div className="flex flex-col gap-3">
-                    <div className="flex flex-col gap-1">
-                      <label className="text-[12px] font-medium text-[var(--ink-2)]">分类器后端</label>
-                      <Select
-                        size="sm"
-                        value={routerDraft.backend || "heuristic"}
-                        aria-label="路由分类器后端"
-                        options={[
-                          { value: "heuristic", label: "规则启发式（零网络默认）" },
-                          { value: "jev", label: "Jev（外部服务）" },
-                          { value: "openai_small", label: "本地小模型 Qwen-0.6B（OpenAI 兼容）" },
-                        ]}
-                        onChange={(val) => {
-                          setRouterDirty(true);
-                          setRouterDraft((prev) => ({ ...prev, backend: val }));
-                        }}
-                      />
-                    </div>
-
-                    {routerDraft.backend === "jev" && (
-                      <p className="m-0 text-[12px] text-[var(--ink-2)]">启用后，你在首页和飞书说的话，连同近期对话的标题，会发到下面的地址。</p>
-                    )}
-
-                    {routerDraft.backend !== "heuristic" && (
-                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                        <div className="flex flex-col gap-1">
-                          <label className="text-[12px] font-medium text-[var(--ink-2)]">Endpoint</label>
-                          <TextField
-                            value={routerDraft.endpoint ?? ""}
-                            onChange={(e) => {
-                              setRouterDirty(true);
-                              setRouterDraft((prev) => ({ ...prev, endpoint: e.target.value }));
-                            }}
-                            placeholder={routerDraft.backend === "jev" ? "https://api.typesafe.ai/v1/systemone" : "http://127.0.0.1:11434/v1"}
-                            aria-label="路由器 Endpoint"
-                          />
-                        </div>
-                        <div className="flex flex-col gap-1">
-                          <label className="text-[12px] font-medium text-[var(--ink-2)]">模型名</label>
-                          <TextField
-                            value={routerDraft.model ?? ""}
-                            onChange={(e) => {
-                              setRouterDirty(true);
-                              setRouterDraft((prev) => ({ ...prev, model: e.target.value }));
-                            }}
-                            placeholder={routerDraft.backend === "jev" ? "jev-latest" : "qwen2.5-0.5b-instruct"}
-                            aria-label="路由器模型名"
-                          />
-                        </div>
-                      </div>
-                    )}
-
-                    <div className="grid grid-cols-2 gap-3">
-                      <div className="flex flex-col gap-1">
-                        <label className="text-[12px] font-medium text-[var(--ink-2)]">置信度阈值 (0–1)</label>
-                        <TextField
-                          inputMode="decimal"
-                          value={threshold}
-                          error={!thresholdValid && "请输入大于 0 且不超过 1 的数值"}
-                          onChange={(e) => {
-                            setRouterDirty(true);
-                            setThreshold(e.target.value);
-                          }}
-                          aria-label="置信度阈值"
-                        />
-                      </div>
-                      <div className="flex flex-col gap-1">
-                        <label className="text-[12px] font-medium text-[var(--ink-2)]">超时 (ms)</label>
-                        <TextField
-                          type="number"
-                          value={timeoutMs}
-                          error={!timeoutValid && "请输入正整数毫秒数"}
-                          onChange={(e) => {
-                            setRouterDirty(true);
-                            setTimeoutMs(e.target.value);
-                          }}
-                          aria-label="路由超时毫秒"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="flex flex-col gap-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <label className="text-[12px] font-medium text-[var(--ink-2)]">API Key（加密存入 AES Vault）</label>
-                        {routerQ.data?.has_api_key && (
-                          <Badge size="sm" tone="success" dot>已配置密钥</Badge>
-                        )}
-                      </div>
-                      <TextField
-                        type="password"
-                        value={routerApiKey}
-                        onChange={(e) => setRouterApiKey(e.target.value)}
-                        placeholder={routerQ.data?.has_api_key ? "留空保持现有密钥不变" : "可选，仅需要鉴权的评分器端点使用"}
-                        aria-label="路由器 API Key"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[var(--border)] pt-3">
-                    {routerSaved && <Badge size="sm" tone="success" dot>已保存</Badge>}
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      className="shrink-0 whitespace-nowrap"
-                      loading={saveRouterMut.isPending}
-                      disabled={saveRouterMut.isPending || !thresholdValid || !timeoutValid || !routerQ.data}
-                      onClick={() => saveRouterMut.mutate()}
-                    >
-                      保存路由配置
-                    </Button>
                   </div>
                 </CardContent>
               </Card>
@@ -676,14 +496,14 @@ export function AutomationsPage() {
                   <TextField value={trCoalesce} onChange={(e) => setTrCoalesce(e.target.value)} placeholder="例如：ci-main" aria-label="合并键" />
                 </div>
                 <div className="flex flex-col gap-1">
-                  <label className="text-[12px] font-medium text-[var(--ink-2)]">派发模式</label>
+                  <label className="text-[12px] font-medium text-[var(--ink-2)]">每次运行</label>
                   <Select
                     size="sm"
                     value={trMode}
-                    aria-label="派发模式"
+                    aria-label="每次运行"
                     options={[
-                      { value: "new_session", label: "new_session（新建）" },
-                      { value: "enqueue", label: "enqueue（经路由）" },
+                      { value: "new_session", label: "每次新开一条" },
+                      { value: "enqueue", label: "接着上次的对话" },
                     ]}
                     onChange={(v) => setTrMode(v as "new_session" | "enqueue")}
                   />

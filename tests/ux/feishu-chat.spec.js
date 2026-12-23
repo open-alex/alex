@@ -124,45 +124,6 @@ test("飞书转网页再回飞书，明确追问不被另一条同名旧对话�
   }
 });
 
-test("飞书里问完进度再说“继续”，回到原来那件事，问答在网页找得到", async ({ page, request }) => {
-  const sent = [];
-  const mock = createServer(async (req, res) => {
-    let body = "";
-    for await (const chunk of req) body += chunk;
-    if (req.url.endsWith("/messages/reply")) sent.push(JSON.parse(body));
-    res.setHeader("content-type", "application/json");
-    res.end(JSON.stringify({ messages: [] }));
-  });
-  mock.listen(0, "127.0.0.1");
-  await once(mock, "listening");
-  try {
-    const base_url = "http://127.0.0.1:" + mock.address().port;
-    expect((await request.put(config, { data: { mode: "http", base_url, default_tier: "workhorse" } })).ok()).toBeTruthy();
-    expect((await request.post("/api/v1/channels/feishu/start")).ok()).toBeTruthy();
-    const inbound = async (message_id, text) => {
-      const res = await request.post(webhook, {
-        data: { chat_id: "oc_ask", chat_type: "p2p", sender_id: "ou_qa", msg_type: "text", message_id, text },
-      });
-      expect(res.ok()).toBeTruthy();
-      return res.json();
-    };
-    const work = await inbound("om_work", "统计支付服务的慢查询");
-    const status = async () => (await (await request.get("/api/v1/threads/" + work.thread_id)).json()).session.Status;
-    await expect.poll(status).toBe("completed");
-    const asked = await inbound("om_ask", "现在在做什么");
-    expect(asked.thread_id).not.toBe(work.thread_id);
-    await expect.poll(() => sent.find((m) => m.reply_to_msg_id === "om_ask")?.text).toContain("现在没有在跑的对话");
-    expect(await inbound("om_go", "继续")).toMatchObject({ thread_id: work.thread_id, session_id: work.session_id });
-    await expect.poll(status).toBe("completed");
-    await page.goto("/c/" + asked.thread_id);
-    await expect(page.locator("main").getByText("现在在做什么", { exact: true })).toBeVisible();
-    await expect(page.getByText("统计支付服务的慢查询 · 已结束")).toBeVisible();
-    await capture(page, "asked-in-feishu");
-  } finally {
-    mock.close();
-  }
-});
-
 test("飞书里派不出去时，原消息下写明原因和下一步，弄好再发一次就做", async ({ page, request }) => {
   const sent = [];
   const mock = createServer(async (req, res) => {

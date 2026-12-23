@@ -1,0 +1,184 @@
+import { test, expect, capture } from "./fixture.js";
+import { decider, useDecider } from "./decider.js";
+
+const button = (page, name) => page.getByRole("button", { name, exact: true });
+const box = (page) => page.locator("main textarea:visible");
+const reply = (page, text) => page.getByText("ack: " + text);
+const banner = (page) => page.locator("[data-route-banner]");
+const question = (page, said) => page.getByRole("region", { name: "没听准：" + said });
+
+async function say(page, text) {
+  await page.goto("/");
+  await box(page).fill(text);
+  const sent = page.waitForResponse("**/api/v1/intake/send");
+  await button(page, "发送").click();
+  expect((await sent).ok()).toBeTruthy();
+}
+
+let service;
+test.afterEach(() => { service?.close(); service = undefined; });
+
+for (const width of [390, 1440]) {
+  test(width + "px 从模型页加一个本地模型，试过、开启，刷新后还在，首页也看得到", async ({ page }) => {
+    await page.setViewportSize({ width, height: 860 });
+    service = await decider();
+    const row = page.locator('[data-tier-row="classifier"]');
+    const sheet = page.getByRole("complementary", { name: "分类器" });
+    await page.goto("/");
+    if (width === 390) await button(page, "更多页面").click();
+    await page.getByRole("link", { name: "模型", exact: false }).first().click();
+    await expect(row).toContainText("未开启");
+    await row.click();
+    await expect(sheet.getByText("还没有候选。")).toBeVisible();
+    await sheet.getByRole("button", { name: "加一个" }).click();
+    // 填外部地址时，先说清楚什么会发出去。
+    await sheet.getByLabel("候选 #1 地址").fill("https://api.typesafe.ai/v1/systemone");
+    await expect(sheet.getByText(/最后一问一答.*会发到外部服务 api\.typesafe\.ai/)).toBeVisible();
+    await capture(page, "outside");
+    await sheet.getByLabel("候选 #1 地址").fill(service.url);
+    await expect(sheet.getByText("只在 Alex 所在的这台机器上判断，原话不出去。")).toBeVisible();
+    await sheet.getByLabel("候选 #1 模型名").fill("my-local-model");
+    await sheet.getByLabel("候选 #1 Key").fill("k-only-once");
+    await expect(sheet.getByText("还没试过，先不让它停任务")).toBeVisible();
+    await sheet.getByRole("button", { name: "存下并试一下" }).click();
+    await expect(sheet.getByText(/20 句对 \d+ 句 · 误停 0/)).toBeVisible();
+    expect(service.asked).toHaveLength(20);
+    expect(service.asked[0].key).toBe("Bearer k-only-once");
+    await sheet.getByRole("switch", { name: /开启分类器/ }).click();
+    await capture(page, "tried");
+    await sheet.getByRole("button", { name: "保存", exact: true }).click();
+    await expect(sheet).toHaveCount(0);
+    await expect(row).toContainText("已开启");
+    await page.reload();
+    await expect(row).toContainText("my-local-model");
+    await row.click();
+    await expect(sheet.getByLabel("候选 #1 Key")).toHaveValue("");
+    await expect(sheet.getByLabel("候选 #1 Key")).toHaveAttribute("placeholder", /已存/);
+    await expect(sheet.getByText(/20 句对/)).toBeVisible();
+    await capture(page, "after-reload");
+    await page.keyboard.press("Escape");
+    await page.goto("/");
+    await expect(page.locator("main").getByRole("link", { name: "my-local-model" })).toBeVisible();
+  });
+}
+
+test("执行器候选写明会占用订阅额度，填错的地址存不下来并说明原因", async ({ page }) => {
+  await page.goto("/models");
+  await page.locator('[data-tier-row="classifier"]').click();
+  const sheet = page.getByRole("complementary", { name: "分类器" });
+  await sheet.getByRole("button", { name: "加一个" }).click();
+  await sheet.getByRole("radio", { name: "Claude 或 Codex" }).click();
+  await expect(sheet.getByText(/会发给 Claude Code 的模型服务，占用你的订阅额度/)).toBeVisible();
+  await capture(page, "executor");
+  await sheet.getByRole("radio", { name: "模型地址" }).click();
+  await sheet.getByLabel("候选 #1 地址").fill("http://example.org/v1/systemone");
+  await sheet.getByLabel("候选 #1 模型名").fill("x");
+  await sheet.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(sheet.getByRole("alert")).toContainText("第 1 个候选：发到外部的地址要用 https");
+});
+
+for (const entry of ["local", "domain"]) {
+  test.describe(entry === "domain" ? "域名入口" : "本机入口", () => {
+    test.use({ entry });
+
+    test("没听准时先问，刷新后还在问，选了才去做", async ({ page, request }) => {
+      service = await decider({ "再加一节交接": ["say", "整理值班手册", 0.4] });
+      await say(page, "整理值班手册");
+      await expect(reply(page, "整理值班手册")).toBeVisible();
+      const work = page.url();
+      await useDecider(request, service);
+      await say(page, "再加一节交接");
+      const ask = question(page, "再加一节交接");
+      await expect(ask).toContainText("没听准这句是说哪件事，点一下：");
+      await expect(box(page)).toHaveValue("");
+      await capture(page, "asking");
+      await page.reload();
+      await ask.getByRole("button", { name: "接着说「整理值班手册」" }).click();
+      await expect(page).toHaveURL(work);
+      await expect(reply(page, "再加一节交接")).toBeVisible();
+      await page.goto("/");
+      await expect(page.locator("[data-route-question]")).toHaveCount(0);
+    });
+
+    test("听懂“停一下”，停下的是在跑的那件，别的都没动", async ({ page, request }) => {
+      service = await decider({ "停一下": ["stop", "整理值班手册"] });
+      await useDecider(request, service);
+      await say(page, "整理值班手册 [FAKE:SLOW]");
+      await expect(button(page, "中断执行")).toBeVisible();
+      const work = page.url();
+      await say(page, "停一下");
+      await expect(banner(page)).toContainText("停的是「整理值班手册");
+      await capture(page, "stopped");
+      await page.goto(work);
+      await expect(button(page, "中断执行")).toHaveCount(0);
+      await expect(page.locator("main").getByText("停一下", { exact: true })).toBeVisible();
+    });
+
+    test("放错对话的一句，挪到另一条去，原处留下说明", async ({ page, request }) => {
+      service = await decider({ "把日期补全": ["say", "整理值班手册"] });
+      await say(page, "核对发布清单");
+      await expect(reply(page, "核对发布清单")).toBeVisible();
+      const right = page.url();
+      await say(page, "整理值班手册");
+      await expect(reply(page, "整理值班手册")).toBeVisible();
+      const wrong = page.url();
+      await useDecider(request, service);
+      await say(page, "把日期补全");
+      await expect(page).toHaveURL(wrong);
+      await expect(reply(page, "把日期补全")).toBeVisible();
+      await expect(page.getByText("test-model 判断放在这里")).toBeVisible();
+      await button(page, "改到别的对话").last().click();
+      const menu = page.getByRole("dialog", { name: "这句话该去哪儿" });
+      await expect(menu).toHaveCSS("opacity", "1");
+      await capture(page, "moving");
+      await menu.getByRole("button", { name: /核对发布清单/ }).click();
+      await expect(page).toHaveURL(right);
+      await expect(reply(page, "把日期补全")).toBeVisible();
+      await page.goto(wrong);
+      await expect(page.getByText(/这句话改到了「核对发布清单/)).toBeVisible();
+      await page.getByRole("link", { name: "已改到另一条对话" }).click();
+      await expect(page).toHaveURL(right);
+    });
+  });
+}
+
+test("不发了的那句不会再冒出来，也没有新开对话", async ({ page, request }) => {
+  service = await decider({ "嗯": ["say_new", undefined, 0.3] });
+  await useDecider(request, service);
+  await say(page, "嗯");
+  await question(page, "嗯").getByRole("button", { name: "不发了" }).click();
+  await expect(page.locator("[data-route-question]")).toHaveCount(0);
+  await page.reload();
+  await expect(box(page)).toBeEnabled();
+  await expect(page.locator("[data-route-question]")).toHaveCount(0);
+  const list = (await (await request.get("/api/v1/threads")).json()).threads ?? [];
+  expect(list).toHaveLength(0);
+});
+
+test("分类器连不上时，首页照常新开一条，设置里看得到原因", async ({ page, request }) => {
+  service = await decider();
+  await useDecider(request, service);
+  service.close();
+  await say(page, "整理值班手册");
+  await expect(reply(page, "整理值班手册")).toBeVisible();
+  await page.goto("/models");
+  await page.locator('[data-tier-row="classifier"]').click();
+  const recent = page.getByRole("region", { name: "最近的判断" });
+  await expect(recent).toContainText("新开一条");
+  await expect(recent).toContainText("按固定规则");
+  await expect(recent).toContainText("连不上");
+  await capture(page, "down");
+});
+
+test("自动化页不再有路由器卡片，触发器说得清是新开还是接着上次", async ({ page }) => {
+  await page.goto("/automations");
+  await expect(page.getByRole("tab", { name: "定时与触发器" })).toBeVisible();
+  await page.getByRole("tab", { name: "飞书", exact: true }).click();
+  await expect(page.getByText("飞书 / Lark 渠道")).toBeVisible();
+  await expect(page.getByText(/路由/)).toHaveCount(0);
+  await capture(page, "feishu-tab");
+  await page.getByRole("tab", { name: "定时与触发器" }).click();
+  await button(page, "新建触发器").click();
+  await page.getByRole("combobox", { name: "每次运行" }).click();
+  await expect(page.getByRole("option", { name: "接着上次的对话" })).toBeVisible();
+});

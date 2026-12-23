@@ -201,7 +201,7 @@ func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, bindi
 	if err = errors.Join(h.store.SaveRoute(ctx, next), h.store.SaveRoute(ctx, log)); err != nil {
 		return res, err
 	}
-	note := "这句话改到了[" + title + "](/c/" + string(res.ThreadID) + ")。"
+	note := "这句话改到了「" + title + "」。"
 	live, err := h.store.LiveTurns(ctx, msg.ThreadID)
 	if err != nil {
 		return res, err

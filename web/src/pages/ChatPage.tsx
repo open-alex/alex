@@ -65,6 +65,7 @@ import {
   sanitizeDisplayText,
 } from "@/components/chat/chatUtils";
 import { TurnTimeline } from "@/components/chat/LiveExecutionTimeline";
+import { MoveMessage } from "@/components/chat/MoveMessage";
 import { scrollToMessage } from "@/components/chat/scrollToMessage";
 import { useChatStream } from "@/components/chat/useChatStream";
 import { MarkdownMessage, WrappableCodeBlock } from "@/components/chat/MarkdownMessage";
@@ -667,11 +668,12 @@ export function ChatPage() {
 
     if (m.SenderType === "user") {
       return (
-        <div key={m.ID} className="flex flex-col items-end gap-2">
+        <div key={m.ID} className="group flex flex-col items-end gap-2">
           {m.Attachments && m.Attachments.length > 0 && (
             <MessageAttachments attachments={m.Attachments} align="end" />
           )}
           {m.Content && <UserMessageBubble content={m.Content} />}
+          {activeId && detailQ.data?.routes?.[m.ID] && <MoveMessage route={detailQ.data.routes[m.ID]!} threadId={activeId} />}
         </div>
       );
     }

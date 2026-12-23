@@ -8,6 +8,7 @@ import { Card, CardContent, CardHeader } from "@/components/affect/card-clean";
 import { Spinner } from "@/components/affect/spinner-clean";
 import { ExecutorLogo } from "@/components/brand/ProductLogo";
 import { CapabilitiesMatrixCard } from "@/components/models/CapabilitiesMatrixCard";
+import { ClassifierRow } from "@/components/models/ClassifierPanel";
 import { CatalogDialog } from "@/components/models/CatalogDialog";
 import { ExecSheet } from "@/components/models/ExecSheet";
 import {
@@ -573,6 +574,7 @@ export function ModelsPage() {
                         </button>
                       );
                     })}
+                    <ClassifierRow nodes={nodes} />
                   </div>
                 </CardContent>
               </Card>

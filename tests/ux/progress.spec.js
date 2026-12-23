@@ -1,4 +1,5 @@
 import { test, expect, capture } from "./fixture.js";
+import { decider, useDecider } from "./decider.js";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 async function settle(dialog) {
@@ -146,6 +147,8 @@ test("总台一句话建项目并绑定原会话，查全局进度无需模型",
   expect(detail.thread.MissionID).toBe(project.mission_ids[0]);
   await page.getByRole("link", { name: "查看关联事项" }).click();
   await expect(page).toHaveURL(/\/missions\/mis_/);
+  const service = await decider({ "现在在做什么，哪些做了，哪些还没做": ["overall"] });
+  await useDecider(request, service);
   await page.goto("/");
   const start = Date.now();
   await input.fill("现在在做什么，哪些做了，哪些还没做");
@@ -304,14 +307,14 @@ for (const mobile of [false, true]) {
       expect(initial.owner).toHaveLength(5);
       expect(initial.owner.at(-1).mission_id).toBe(oldest);
       const prompt = "现在在做什么，哪些做了，哪些还没做";
-      await page.goto(mobile ? "/c" : "/");
+      const service = await decider({ [prompt]: ["overall"] });
+      await useDecider(request, service);
+      await page.goto("/");
       const input = page.locator("main textarea:visible");
       await input.fill(prompt);
       const start = Date.now();
-      await button(page, mobile ? "发送消息" : "发送").click();
-      const reply = page
-        .locator(mobile ? "[data-turn-answer]" : "[data-route-banner]")
-        .last();
+      await button(page, "发送").click();
+      const reply = page.locator("[data-route-banner]");
       await expect(reply).toContainText("等你 · 5");
       const more = reply.getByRole("link", { name: "另有 1 项，查看全部" });
       await expect(more).toHaveAttribute("href", "/progress?show=owner");
@@ -367,6 +370,8 @@ for (const width of [1440, 390]) {
         });
         expect(r.ok()).toBeTruthy();
       }
+      const service = await decider({ "现在在做什么，哪些做了，哪些还没做": ["overall"] });
+      await useDecider(request, service);
       await page.goto("/");
       await page
         .locator("[data-progress-strip]")
