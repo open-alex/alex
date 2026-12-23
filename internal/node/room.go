@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/open-alex/alex/internal/adapter"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
@@ -21,6 +22,11 @@ import (
 func (d *Daemon) enterRoom(ctx context.Context, b protocol.Boundary, harness domain.HarnessKind, repos, base []string) (env []string, err error) {
 	if b.By != protocol.ByOutsider || b.Home == "" || len(repos) != len(b.Read)-1 {
 		return nil, errors.New("not a room for an outsider")
+	}
+	if harness == domain.HarnessCC {
+		if err = adapter.ClaudeLoginForOthers(environ(b, base)); err != nil {
+			return nil, err
+		}
 	}
 	defer func() {
 		if err != nil {
@@ -36,11 +42,11 @@ func (d *Daemon) enterRoom(ctx context.Context, b protocol.Boundary, harness dom
 	if err = os.Chtimes(b.Home, now, now); err != nil { // see sweepRooms
 		return nil, err
 	}
+	if err = removeCopy(filepath.Join(b.Home, "repos")); err != nil { // left by a turn that was cut off
+		return nil, err
+	}
 	for i, repo := range repos {
 		dest := b.Read[i+1]
-		if err = removeCopy(dest); err != nil { // left by a turn that was cut off
-			return nil, err
-		}
 		if err = os.MkdirAll(filepath.Dir(dest), 0700); err != nil {
 			return nil, err
 		}
@@ -51,17 +57,11 @@ func (d *Daemon) enterRoom(ctx context.Context, b protocol.Boundary, harness dom
 	set := []string{"HOME=" + b.Home, "TMPDIR=" + b.Grant.Scratch}
 	switch harness {
 	case domain.HarnessCC, domain.HarnessFake:
-		own, err := ownConfig("CLAUDE_CONFIG_DIR", ".claude")
-		if err != nil {
-			return nil, err
-		}
-		if err = linkLogin(filepath.Join(own, ".credentials.json"), filepath.Join(b.Config, ".credentials.json")); err != nil {
-			return nil, err
-		}
-		set = append(set, "CLAUDE_CONFIG_DIR="+b.Config, "CLAUDE_SECURESTORAGE_CONFIG_DIR="+own,
+		// The second one keeps it from the login in the owner's keychain as well.
+		set = append(set, "CLAUDE_CONFIG_DIR="+b.Config, "CLAUDE_SECURESTORAGE_CONFIG_DIR="+b.Config,
 			"CLAUDE_CODE_DISABLE_AUTO_MEMORY=1", "DISABLE_AUTOUPDATER=1")
 	case domain.HarnessCodex:
-		own, err := ownConfig("CODEX_HOME", ".codex")
+		own, err := ownCodex()
 		if err != nil {
 			return nil, err
 		}
@@ -85,16 +85,13 @@ func (d *Daemon) enterRoom(ctx context.Context, b protocol.Boundary, harness dom
 // leaveRoom takes out what the conversation needs only while a turn runs: the
 // copies, the way to the owner's login, and whatever was left lying about.
 func leaveRoom(b protocol.Boundary) error {
-	var errs []error
-	for _, dir := range b.Read[1:] {
-		errs = append(errs, removeCopy(filepath.Dir(dir)))
+	errs := []error{
+		removeCopy(filepath.Join(b.Home, "repos")),
+		os.RemoveAll(filepath.Join(b.Config, "config.toml")),
 	}
-	for _, name := range []string{"auth.json", ".credentials.json", "config.toml"} {
-		file := filepath.Join(b.Config, name)
-		if st, err := os.Lstat(file); err != nil || st.Mode().IsRegular() && name != "config.toml" {
-			continue // a login the executor renewed itself may be the only one that still works
-		}
-		errs = append(errs, os.Remove(file))
+	login := filepath.Join(b.Config, "auth.json")
+	if st, err := os.Lstat(login); err == nil && !st.Mode().IsRegular() {
+		errs = append(errs, os.Remove(login)) // one that Codex renewed itself may be the only one that still works
 	}
 	entries, err := os.ReadDir(b.Grant.Scratch)
 	if !errors.Is(err, fs.ErrNotExist) {
@@ -143,14 +140,14 @@ func roomKnows(b protocol.Boundary, ref string) bool {
 	return found
 }
 
-func ownConfig(variable, name string) (string, error) {
-	dir := os.Getenv(variable)
+func ownCodex() (string, error) {
+	dir := os.Getenv("CODEX_HOME")
 	if dir == "" {
 		home, err := os.UserHomeDir()
 		if err != nil {
 			return "", err
 		}
-		dir = filepath.Join(home, name)
+		dir = filepath.Join(home, ".codex")
 	}
 	if !filepath.IsAbs(dir) {
 		return "", say.Errorf("登录来源必须是绝对目录")

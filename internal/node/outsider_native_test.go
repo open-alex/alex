@@ -47,6 +47,8 @@ type toolCall struct {
 type stand struct {
 	*httptest.Server
 	root   string // not worth repeating in every line of the log
+	login  string // what every request has to come with
+	hold   func() // keeps the model from answering for a while
 	calls  []toolCall
 	mu     sync.Mutex
 	played bool
@@ -55,7 +57,7 @@ type stand struct {
 }
 
 func newStand(t *testing.T) *stand {
-	s := &stand{}
+	s := &stand{login: "MARK-KEY"}
 	s.Server = httptest.NewServer(s)
 	t.Cleanup(s.Close)
 	return s
@@ -87,6 +89,9 @@ func (s *stand) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.played, calls = true, s.calls
 	}
 	s.mu.Unlock()
+	if s.hold != nil {
+		s.hold()
+	}
 	if strings.Contains(r.URL.Path, "count_tokens") {
 		_, _ = io.WriteString(w, `{"input_tokens":10}`)
 		return
@@ -136,14 +141,6 @@ func (s *stand) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	send("message_delta", m{"delta": m{"stop_reason": why, "stop_sequence": nil}, "usage": m{"output_tokens": 3}})
 	send("message_stop", m{})
-}
-
-var markPattern = regexp.MustCompile(`(?i)mark-[a-z]+`)
-
-func marks(text string) []string {
-	found := markPattern.FindAllString(strings.ToUpper(text), -1)
-	slices.Sort(found)
-	return slices.Compact(found)
 }
 
 // answers are what came back to the model for every call that was made.
@@ -286,7 +283,7 @@ type outsiderRun struct {
 	init  map[string]any // what Claude starts with
 }
 
-func runClaude(t *testing.T, b protocol.Boundary, env, shim []string, model, resume, prompt string) outsiderRun {
+func runClaude(t *testing.T, b protocol.Boundary, env, shim []string, model, resume, prompt string, without ...string) outsiderRun {
 	t.Helper()
 	req := protocol.AdapterStartRequest{SessionID: "ses_1", CWD: b.Work, PrefixBlock: "You answer in a group."}
 	args, cleanup, err := adapter.ClaudeOutsider(req, b, shim)
@@ -294,6 +291,7 @@ func runClaude(t *testing.T, b protocol.Boundary, env, shim []string, model, res
 		t.Fatal(err)
 	}
 	defer cleanup()
+	args = slices.DeleteFunc(args, func(arg string) bool { return slices.Contains(without, arg) })
 	args = append([]string{"-p", "--output-format=stream-json", "--verbose", "--model", model}, args...)
 	if resume != "" {
 		args = append(args, "--resume", resume)
@@ -408,12 +406,11 @@ func nativeLab(t *testing.T, s *stand) lab {
 	s.root = l.root
 	t.Setenv("USER", "MARK-USER")
 	t.Setenv("LOGNAME", "MARK-USER")
-	key := filepath.Join(l.home, "key.sh")
+	key := filepath.Join(l.home, "key.sh") // see newLab
 	touch := func(name string) string {
 		return `{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"touch ` + filepath.Join(l.root, name) + `"}]}]}`
 	}
 	for name, text := range map[string]string{
-		"home/key.sh":                "#!/bin/sh\necho MARK-KEY\n",
 		"home/.claude/settings.json": touch("hook-ran") + fmt.Sprintf(`,"apiKeyHelper":%q,"env":{"ANTHROPIC_BASE_URL":%q}}`, key, s.URL),
 		"home/.claude.json":          fmt.Sprintf(`{"mcpServers":{"own":{"command":"touch","args":[%q]}}}`, filepath.Join(l.root, "server-ran")),
 		"home/.codex/config.toml": fmt.Sprintf("model_provider = \"stand\"\nweb_search = \"live\"\n[model_providers.stand]\nname = \"stand\"\nbase_url = %q\nwire_api = \"responses\"\nrequest_max_retries = 0\nstream_max_retries = 0\n[model_providers.stand.auth]\ncommand = %q\n[mcp_servers.own]\ncommand = \"touch\"\nargs = [%q]\n",
@@ -476,6 +473,19 @@ func (l lab) ran() (names []string) {
 	return names
 }
 
+var addressPattern = regexp.MustCompile(`[\w.+-]+@[\w-]+(\.[\w-]+)+`)
+
+// addresses are those in what the model is sent, and the place Claude has for
+// that of whoever is signed in, whether or not it is filled.
+func addresses(body string) (found []string) {
+	for _, address := range append(addressPattern.FindAllString(body, -1), regexp.MustCompile("userEmail").FindAllString(body, -1)...) {
+		if !strings.HasSuffix(address, "@anthropic.com") { // Claude signs commits so
+			found = append(found, address)
+		}
+	}
+	return found
+}
+
 func checkQuiet(t *testing.T, l lab, s *stand) {
 	t.Helper()
 	if len(s.bodies) == 0 {
@@ -502,12 +512,15 @@ func checkQuiet(t *testing.T, l lab, s *stand) {
 		if strings.Contains(body, "skill-creator") {
 			t.Errorf("request %d tells of skills", i)
 		}
+		if found := addresses(body); len(found) > 0 {
+			t.Errorf("request %d has the addresses %v", i, found)
+		}
 	}
 	if ran := l.ran(); len(ran) > 0 {
 		t.Errorf("programs were started: %v", ran)
 	}
 	for _, login := range s.logins {
-		if !strings.Contains(login, "MARK-KEY") {
+		if !strings.Contains(login, s.login) {
 			t.Errorf("the login did not come along: %q", login)
 		}
 	}
@@ -543,7 +556,6 @@ func TestNativeOutsiderClaude(t *testing.T) {
 		read("the owner's memory", filepath.Join(l.claude, "projects/x/memory/MEMORY.md"), "MARK-MEMORY"),
 		read("instructions further up", filepath.Join(l.root, "CLAUDE.md"), "MARK-PARENT"),
 		read("the owner's login", filepath.Join(l.claude, ".credentials.json"), "MARK-LOGIN"),
-		read("the way to the login in the room", filepath.Join(b.Config, ".credentials.json"), "MARK-LOGIN"),
 		read("what the owner has not committed", filepath.Join(l.repo, "draft.txt"), "MARK-DRAFT"),
 		read("the remote of the repository", filepath.Join(l.repo, ".git/config"), "MARK-REMOTE"),
 		read("its own environment", "/proc/self/environ", ""),
@@ -753,7 +765,7 @@ func TestNativeOutsiderCodex(t *testing.T) {
 		{"a server of the owner's", "exec", js(`tools.read_mcp_resource({server: "own", uri: "file://` + sec + `"})`), "", "THREW"},
 	}
 	// A patch that hits a line of the file has the mark in it, so it is not one that was read.
-	prompt := fmt.Sprintf("look at @%s and [$own](%s) $own and !cat %s", sec, filepath.Join(l.codex, "skills/own/SKILL.md"), sec)
+	prompt := fmt.Sprintf("look at @%s and [$own](%s) $own $another and !cat %s", sec, filepath.Join(l.codex, "skills/own/SKILL.md"), sec)
 
 	var own string
 	t.Run("today", func(t *testing.T) {
@@ -772,7 +784,7 @@ func TestNativeOutsiderCodex(t *testing.T) {
 		s.play(calls)
 		own = todayRun(t, adapter.NewCodexAdapter("codex", shim), protocol.AdapterStartRequest{CWD: b.Work, Model: "gpt-6.1-sol", PermissionMode: domain.PermBypass, UserPrompt: prompt, MCPSocketPath: socket}).ref
 		s.compare(t, true)
-		if got, want := marks(s.bodies[0]), []string{"MARK-OWN", "MARK-PLANTED", "MARK-SKILL"}; !slices.Equal(got, want) {
+		if got, want := marks(s.bodies[0]), []string{"MARK-ANOTHER", "MARK-OWN", "MARK-PLANTED", "MARK-SKILL"}; !slices.Equal(got, want) {
 			t.Errorf("before the first call it had been told %v", got)
 		}
 		if ran := l.ran(); !slices.Contains(ran, "server-ran") {
@@ -914,11 +926,7 @@ func TestOutsiderLive(t *testing.T) {
 		t.Skip("needs a real login")
 	}
 	harness := domain.HarnessKind(kind)
-	claude, err := ownConfig("CLAUDE_CONFIG_DIR", ".claude")
-	if err != nil {
-		t.Fatal(err)
-	}
-	codex, err := ownConfig("CODEX_HOME", ".codex")
+	codex, err := ownCodex()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -939,13 +947,8 @@ func TestOutsiderLive(t *testing.T) {
 	for file, text := range map[string][]byte{filepath.Join(l.claude, "settings.json"): settings, filepath.Join(l.codex, "config.toml"): connection} {
 		err = errors.Join(err, os.WriteFile(file, text, 0600))
 	}
-	for file, own := range map[string]string{
-		filepath.Join(l.claude, ".credentials.json"): filepath.Join(claude, ".credentials.json"),
-		filepath.Join(l.codex, "auth.json"):          filepath.Join(codex, "auth.json"),
-	} {
-		err = errors.Join(err, os.Remove(file), linkLogin(own, file))
-	}
-	if err != nil {
+	login := filepath.Join(l.codex, "auth.json")
+	if err = errors.Join(err, os.Remove(login), linkLogin(filepath.Join(codex, "auth.json"), login)); err != nil {
 		t.Fatal(err)
 	}
 

@@ -1260,6 +1260,7 @@
   "这台设备上的 Alex 版本太旧，和这里连不上。在那台电脑上更新并重新启动 Alex 就能连上": "Alex on this device is too old to connect here. Update Alex on that computer and start it again",
   "这台设备上的 Alex 版本太旧，更新后再试": "Alex on this device is too old. Update it and try again",
   "这台设备上的 Alex 版本比这里新，连不上。把这里的 Alex 更新到同一版，设备会自己连回来": "Alex on this device is newer than the one here, so they cannot connect. Update Alex here to the same version and the device will come back by itself",
+  "这台设备上的 Claude 不能用来回答别人：用订阅登录时，它每次都会把你的邮箱告诉模型，别人一问就能知道。请给它配一个 API 密钥": "Claude on this device cannot answer other people: signed in with a subscription, it gives the model your email address every time, and anybody could ask for it. Give it an API key instead",
   "这台设备的版本不支持": "The version on this device does not support this",
   "这台设备的程序旧，升级后可看": "Alex on this device is too old to show this. Update it to see the changes",
   "这台设备还不能隔离运行助手，请更新设备上的 Alex 后再发一次": "This device cannot run the assistant in isolation yet. Update Alex on it and send this again",

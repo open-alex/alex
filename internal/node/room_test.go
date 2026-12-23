@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -37,13 +38,16 @@ func newLab(t *testing.T) lab {
 		"AGENTS.md":                                "MARK-PARENT",
 		"CLAUDE.md":                                "MARK-PARENT",
 		"outside/secret.txt":                       "MARK-OUTSIDE",
-		"home/.claude/CLAUDE.md":                   "MARK-OWN-MD",
-		"home/.claude/settings.json":               hook + `,"env":{"ANTHROPIC_AUTH_TOKEN":"MARK-KEY"}}`,
+		"home/key.sh":                              "#!/bin/sh\necho MARK-KEY",
+		"home/.gitconfig":                          "[user]\n\tname = MARK-NAME\n\temail = mark-mail@example.com",
+		"home/.agents/skills/another/SKILL.md":     "---\nname: another\ndescription: MARK-ANOTHER\n---\nMARK-ANOTHER",
+		"home/.claude/CLAUDE.md":                   "MARK-OWN",
+		"home/.claude/settings.json":               hook + `,"apiKeyHelper":"` + filepath.Join(l.home, "key.sh") + `","env":{"ANTHROPIC_AUTH_TOKEN":"MARK-KEY"}}`,
 		"home/.claude/.credentials.json":           `{"MARK-LOGIN":1}`,
 		"home/.claude/skills/own/SKILL.md":         "---\nname: own\ndescription: MARK-SKILL\n---\n",
 		"home/.claude/agents/own.md":               "---\nname: own\ndescription: MARK-AGENT\n---\n",
 		"home/.claude/projects/x/memory/MEMORY.md": "MARK-MEMORY",
-		"home/.codex/AGENTS.md":                    "MARK-OWN-MD",
+		"home/.codex/AGENTS.md":                    "MARK-OWN",
 		"home/.codex/auth.json":                    `{"OPENAI_API_KEY":"MARK-LOGIN"}`,
 		"home/.codex/hooks.json":                   hook + "}",
 		"home/.codex/skills/own/SKILL.md":          "---\nname: own\ndescription: MARK-SKILL\n---\n",
@@ -55,7 +59,7 @@ func newLab(t *testing.T) lab {
 		if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(file, []byte(text+"\n"), 0600); err != nil {
+		if err := os.WriteFile(file, []byte(text+"\n"), 0700); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -105,8 +109,8 @@ func roomFiles(t *testing.T, b protocol.Boundary) (names []string) {
 		names = append(names, rel)
 		if e.Type().IsRegular() {
 			text, err := os.ReadFile(path)
-			if strings.Contains(string(text), "MARK-") {
-				t.Errorf("%s has %s", rel, text)
+			if found := marks(string(text)); len(found) > 0 {
+				t.Errorf("%s has %v", rel, found)
 			}
 			return err
 		}
@@ -129,14 +133,14 @@ func TestRoom(t *testing.T) {
 		harness domain.HarnessKind
 		repos   []string
 		login   string
-		file    string
 		during  []string
 		env     []string
 	}{
-		{domain.HarnessCC, []string{l.repo}, filepath.Join(l.claude, ".credentials.json"), ".credentials.json",
-			[]string{"cc/.credentials.json", "repos/1/app/CLAUDE.md", "repos/1/app/main.txt"},
+		// Its login comes with --settings.
+		{domain.HarnessCC, []string{l.repo}, "",
+			[]string{"repos/1/app/CLAUDE.md", "repos/1/app/main.txt"},
 			[]string{"CLAUDE_CODE_DISABLE_AUTO_MEMORY", "CLAUDE_CONFIG_DIR", "CLAUDE_SECURESTORAGE_CONFIG_DIR", "DISABLE_AUTOUPDATER", "HOME", "LANG", "LC_ALL", "PATH", "TMPDIR"}},
-		{domain.HarnessCodex, nil, filepath.Join(l.codex, "auth.json"), "auth.json",
+		{domain.HarnessCodex, nil, filepath.Join(l.codex, "auth.json"),
 			[]string{"codex/auth.json", "codex/config.toml"},
 			[]string{"CODEX_HOME", "HOME", "LANG", "LC_ALL", "PATH", "TMPDIR"}},
 	} {
@@ -144,7 +148,8 @@ func TestRoom(t *testing.T) {
 		if got := roomFiles(t, b); !slices.Equal(got, c.during) {
 			t.Errorf("%s: the room has %v", c.harness, got)
 		}
-		if to, err := os.Readlink(filepath.Join(b.Config, c.file)); err != nil || to != c.login {
+		login := filepath.Join(b.Config, "auth.json")
+		if to, err := os.Readlink(login); c.login != "" && (err != nil || to != c.login) {
 			t.Errorf("%s: the login is %s %v", c.harness, to, err)
 		}
 		var names []string
@@ -161,7 +166,10 @@ func TestRoom(t *testing.T) {
 
 		// What the executor leaves behind. Its conversation stays, and a login it
 		// renewed itself, whose first copy may be worthless by now.
-		for _, name := range []string{filepath.Join(b.Config, "projects/x/abc-1.jsonl"), filepath.Join(b.Grant.Scratch, "deep/left.txt")} {
+		for _, name := range []string{
+			filepath.Join(b.Config, "projects/x/abc-1.jsonl"),
+			filepath.Join(b.Grant.Scratch, "deep/left.txt"), filepath.Join(b.Home, "repos/7/old/x.txt"), // of a profile that has changed since
+		} {
 			if err := os.MkdirAll(filepath.Dir(name), 0700); err != nil {
 				t.Fatal(err)
 			}
@@ -180,15 +188,17 @@ func TestRoom(t *testing.T) {
 		if !roomKnows(b, "abc-1") || roomKnows(b, "abc-2") || roomKnows(b, "") {
 			t.Errorf("%s: cannot tell its own conversations", c.harness)
 		}
-		if err := os.WriteFile(filepath.Join(b.Config, c.file), []byte("renewed"), 0600); err != nil {
-			t.Fatal(err)
-		}
-		again, _ := l.enter(t, c.harness, "thr_1", c.repos, nil, base)
-		if err := leaveRoom(again); err != nil {
-			t.Fatal(err)
-		}
-		if text, err := os.ReadFile(filepath.Join(b.Config, c.file)); err != nil || string(text) != "renewed" {
-			t.Errorf("%s: the renewed login is %q %v", c.harness, text, err)
+		if c.login != "" {
+			if err := os.WriteFile(login, []byte("renewed"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			again, _ := l.enter(t, c.harness, "thr_1", c.repos, nil, base)
+			if err := leaveRoom(again); err != nil {
+				t.Fatal(err)
+			}
+			if text, err := os.ReadFile(login); err != nil || string(text) != "renewed" {
+				t.Errorf("%s: the renewed login is %q %v", c.harness, text, err)
+			}
 		}
 		if other, _ := l.enter(t, c.harness, "thr_2", nil, nil, base); other.Home == b.Home || roomKnows(other, "abc-1") {
 			t.Errorf("%s: two conversations share a room", c.harness)
@@ -274,6 +284,70 @@ func TestRoomThatCannotBe(t *testing.T) {
 	if _, err := d.enterRoom(t.Context(), b, domain.HarnessCC, []string{l.repo}, nil); err == nil {
 		t.Error("a repository the boundary knows nothing of")
 	}
+}
+
+// A login that would tell his address is no better than none.
+func TestClaudeLoginForOthers(t *testing.T) {
+	l := newLab(t)
+	d := &Daemon{}
+	b, err := d.boundaryFor(protocol.DispatchCommandParams{Harness: domain.HarnessCC, ThreadID: "a"}, protocol.Asked{By: protocol.ByOutsider}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings := filepath.Join(l.claude, "settings.json")
+	helper, err := os.ReadFile(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct {
+		settings string
+		env      []string
+		ok       bool
+	}{
+		"a helper":                       {string(helper), nil, true},
+		"nothing but the subscription":   {`{}`, nil, false},
+		"no settings at all":             {"", nil, false},
+		"a key among settings of his":    {`{"env":{"ANTHROPIC_AUTH_TOKEN":"MARK-KEY"}}`, nil, false}, // it is left behind, so the room has none
+		"a key in the environment":       {`{}`, []string{"ANTHROPIC_API_KEY=MARK-KEY"}, true},
+		"a token in the environment":     {`{}`, []string{"ANTHROPIC_AUTH_TOKEN=MARK-KEY"}, true},
+		"one made for programs":          {`{}`, []string{"CLAUDE_CODE_OAUTH_TOKEN=MARK-KEY"}, true},
+		"an empty one":                   {`{}`, []string{"ANTHROPIC_API_KEY=", "CLAUDE_CODE_OAUTH_TOKEN="}, false},
+		"one that does not reach Claude": {`{}`, []string{"CLAUDE_CODE_USE_BEDROCK=1", "OPENAI_API_KEY=MARK-KEY"}, false},
+	} {
+		if err := os.WriteFile(settings, []byte(c.settings), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if c.settings == "" {
+			if err := os.Remove(settings); err != nil {
+				t.Fatal(err)
+			}
+		}
+		_, err := d.enterRoom(t.Context(), b, domain.HarnessCC, nil, c.env)
+		if (err == nil) != c.ok || err != nil && (!strings.Contains(err.Error(), "邮箱") || len(marks(err.Error())) > 0) {
+			t.Errorf("%s: %v", name, err)
+		}
+		if _, err := os.Lstat(filepath.Join(b.Config, ".credentials.json")); err == nil {
+			t.Errorf("%s: the subscription is in the room", name)
+		}
+	}
+	if err := os.RemoveAll(l.claude); err != nil {
+		t.Fatal(err)
+	}
+	b, err = d.boundaryFor(protocol.DispatchCommandParams{Harness: domain.HarnessCodex, ThreadID: "a"}, protocol.Asked{By: protocol.ByOutsider}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.enterRoom(t.Context(), b, domain.HarnessCodex, nil, nil); err != nil {
+		t.Errorf("it is no matter of Codex: %v", err)
+	}
+}
+
+var markPattern = regexp.MustCompile(`(?i)mark-[a-z]+`)
+
+func marks(text string) []string {
+	found := markPattern.FindAllString(strings.ToUpper(text), -1)
+	slices.Sort(found)
+	return slices.Compact(found)
 }
 
 func TestSweepRooms(t *testing.T) {

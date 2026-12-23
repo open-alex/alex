@@ -11,6 +11,7 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/say"
 )
 
 // ClaudeOutsider is all that limits Claude in a turn for somebody other than the
@@ -73,6 +74,33 @@ func ClaudeOutsider(req protocol.AdapterStartRequest, b protocol.Boundary, shim 
 		args = append(args, "--disallowedTools", strings.Join(hidden, ","))
 	}
 	return args, done, nil
+}
+
+// ClaudeLoginForOthers refuses where Claude would answer with the login of a
+// subscription. It then tells the model the email address of its owner, which
+// anybody can ask for, and there is no switch against that. So only a login that
+// is known to come without it will do, and the room has no other.
+func ClaudeLoginForOthers(env []string) error {
+	for _, pair := range env {
+		switch name, value, _ := strings.Cut(pair, "="); name {
+		case "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN":
+			if value != "" {
+				return nil
+			}
+		}
+	}
+	config, err := claudeProviderConfig(protocol.AdapterStartRequest{})
+	if err != nil {
+		return err
+	}
+	var provider claudeProvider
+	if len(config) > 0 {
+		err = json.Unmarshal(config, &provider)
+	}
+	if err == nil && provider.Helper == "" {
+		err = say.Errorf("这台设备上的 Claude 不能用来回答别人：用订阅登录时，它每次都会把你的邮箱告诉模型，别人一问就能知道。请给它配一个 API 密钥")
+	}
+	return err
 }
 
 // CodexOutsider does the same for the Codex app-server. It reads files by
