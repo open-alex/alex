@@ -61,6 +61,7 @@ type mockFeishuOpenAPI struct {
 	createFailures    int              // refuse this many direct messages first
 	resourceStatus    int              // answer to downloading an attachment
 	slow              string           // paths that end like this are answered only after a while
+	until             chan struct{}    // or, if it is set, once it is closed
 }
 
 var (
@@ -153,9 +154,11 @@ func newMockFeishuOpenAPI(t *testing.T) *mockFeishuOpenAPI {
 			Query:  r.URL.RawQuery,
 			Body:   bodyStr,
 		})
-		slow := m.slow != "" && strings.HasSuffix(r.URL.Path, m.slow)
+		slow, until := m.slow != "" && strings.HasSuffix(r.URL.Path, m.slow), m.until
 		m.mu.Unlock()
-		if slow {
+		if slow && until != nil {
+			<-until
+		} else if slow {
 			time.Sleep(200 * time.Millisecond)
 		}
 
