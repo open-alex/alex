@@ -70,7 +70,7 @@ export function ConnectorCard() {
                 value={node}
                 onChange={(e) => setNode(e.target.value)}
               >
-                <option value="">{t`Hub · 仅 HTTP`}</option>
+                <option value="">{t`Alex · 仅 HTTP`}</option>
                 {nodes.data?.nodes.map((n) => (
                   <option key={n.id} value={n.id}>
                     {n.name} · {n.online ? t`在线` : t`离线`}
@@ -113,7 +113,7 @@ export function ConnectorCard() {
               const location =
                 nodes.data?.nodes.find((x) => x.id === c.Node)?.name ||
                 c.Node ||
-                "Hub";
+                "Alex";
               return {
                 name: n,
                 source: c.Origin,
@@ -141,7 +141,7 @@ export function ConnectorCard() {
                       {c.Node
                         ? nodes.data?.nodes.find((x) => x.id === c.Node)
                             ?.name || c.Node
-                        : "Hub"}{" "}
+                        : "Alex"}{" "}
                       · {c.Ref.Pin.slice(0, 12)}
                     </p>
                     <div className="flex gap-2 flex-wrap">

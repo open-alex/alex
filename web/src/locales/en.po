@@ -626,20 +626,12 @@ msgid "「{0}」已创建并接入"
 msgstr "“{0}” was created and connected"
 
 #: src/pages/ChannelsPage.tsx
-msgid "「发送测试消息」将向绑定的 Owner OpenID 发送一张 Schema 2.0 测试卡片。"
-msgstr "“Send test message” sends a Schema 2.0 test card to the bound Owner OpenID."
+msgid "「发送测试消息」会私聊你一张卡片。"
+msgstr "“Send test message” sends you a card in a direct message."
 
 #: src/pages/SettingsPage.tsx
 msgid "「我是谁？」回答预览"
 msgstr "“Who am I?” answer preview"
-
-#: src/pages/ChannelsPage.tsx
-msgid "@bot 上下文拉取窗口"
-msgstr "@bot context fetch window"
-
-#: src/pages/ChannelsPage.tsx
-msgid "@bot 上下文窗口"
-msgstr "@bot context window"
 
 #. placeholder {0}: m.CurrentRevisionNo
 #: src/pages/MissionsPage.tsx
@@ -741,6 +733,14 @@ msgstr "90 days"
 msgid "AI 执行器"
 msgstr "AI executors"
 
+#: src/pages/ExtensionCard.tsx
+msgid "Alex · 仅 Hook"
+msgstr "Alex · hooks only"
+
+#: src/pages/ConnectorCard.tsx
+msgid "Alex · 仅 HTTP"
+msgstr "Alex · HTTP only"
+
 #: src/pages/ChannelsPage.tsx
 msgid "Alex 助理"
 msgstr "Alex assistant"
@@ -758,21 +758,17 @@ msgstr "Alex’s own version is {0}."
 msgid "Alex 飞书机器人"
 msgstr "Alex Feishu bot"
 
-#: src/pages/ChannelsPage.tsx
-msgid "App Secret 仅写入 Hub AES-GCM Vault，绝不回显或注入 CLI ENV。"
-msgstr "The App Secret is written only to the Hub AES-GCM Vault. It is never shown again or injected into the CLI environment."
+#: src/pages/KnowledgePage.tsx
+msgid "Alex 马上不再用它，下一轮也不带着旧内容。原对话记录保留，24 小时内可以撤销。"
+msgstr "Alex stops using it at once, and the next turn starts without it. The original conversation stays. You can undo this within 24 hours."
 
 #: src/pages/ChannelsPage.tsx
-msgid "CardKit 实时打字机流式 + 可折叠步骤 + 中断按钮"
-msgstr "Streams live through CardKit, with steps that fold and a stop button"
+msgid "App Secret 加密保存在 Alex 所在的电脑上，不再显示，也不会交给执行器。"
+msgstr "The App Secret is stored encrypted on the computer Alex runs on. It is never shown again and never handed to a harness."
 
 #: src/components/models/ClassifierPanel.tsx
 msgid "Claude 或 Codex"
 msgstr "Claude or Codex"
-
-#: src/pages/ChannelsPage.tsx
-msgid "CLI 运行中"
-msgstr "CLI running"
 
 #: src/components/models/modelUtils.ts
 #: src/components/TierComposerBar.tsx
@@ -807,20 +803,8 @@ msgid "Hooks 与插件"
 msgstr "Hooks and plugins"
 
 #: src/pages/ChannelsPage.tsx
-msgid "HTTP 运行中"
-msgstr "HTTP running"
-
-#: src/pages/ChannelsPage.tsx
 msgid "http（Mock / OpenAPI 沙箱）"
 msgstr "http (mock / OpenAPI sandbox)"
-
-#: src/pages/ExtensionCard.tsx
-msgid "Hub · 仅 Hook"
-msgstr "Hub · hooks only"
-
-#: src/pages/ConnectorCard.tsx
-msgid "Hub · 仅 HTTP"
-msgstr "Hub · HTTP only"
 
 #: src/pages/ChatPage.tsx
 msgid "Hub 已停止继续写入此会话，避免覆盖终端操作。"
@@ -878,10 +862,6 @@ msgstr "MCP configuration"
 msgid "once（单次）"
 msgstr "once"
 
-#: src/pages/ChannelsPage.tsx
-msgid "OpenLark WebSocket 长连接"
-msgstr "OpenLark WebSocket connection"
-
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "OS、架构、主机名以及已安装的 CLI（Codex / Claude / agy）会在设备连接后自动探测，无需手填标签。点击「生成配对命令」后将返回 10 分钟一次性令牌与可用的安装方式。"
 msgstr "OS, architecture, hostname and installed CLIs (Codex / Claude / agy) are detected automatically once the device connects, so no labels are needed. “Generate pairing command” returns a 10-minute one-time token and the install methods available."
@@ -894,14 +874,6 @@ msgstr "ou_xxx (listen to this account only)"
 msgid "RSI 巡检提案"
 msgstr "RSI checkup proposals"
 
-#: src/pages/ChannelsPage.tsx
-msgid "Schema 2.0 测试卡片已发送至绑定的 Owner OpenID。"
-msgstr "A Schema 2.0 test card was sent to the bound Owner OpenID."
-
-#: src/pages/ChannelsPage.tsx
-msgid "Socket Mode 长连接接入"
-msgstr "Socket Mode connection"
-
 #: src/pages/ExtensionCard.tsx
 msgid "Starlark 表达式"
 msgstr "Starlark expression"
@@ -913,14 +885,6 @@ msgstr "SVN working copy"
 #: src/pages/ExtensionCard.tsx
 msgid "text 为工具名、执行器名、结束状态或插件输入。Hook 只能返回 pass 或 deny。插件返回文本。每次变更后需重新试运行和授权。"
 msgstr "text is the tool name, executor name, end status or plugin input. A hook can return only pass or deny. A plugin returns text. After every change, run a trial and authorize again."
-
-#: src/pages/ChannelsPage.tsx
-msgid "Vault 加密凭证"
-msgstr "Vault-encrypted credentials"
-
-#: src/pages/ChannelsPage.tsx
-msgid "WebSocket 运行中"
-msgstr "WebSocket running"
 
 #: src/pages/ChannelsPage.tsx
 msgid "ws（推荐：原生 OpenLark 长连接）"
@@ -950,10 +914,6 @@ msgstr "The previous turn was cut off"
 msgid "上一页"
 msgstr "Previous page"
 
-#: src/pages/ChannelsPage.tsx
-msgid "上下文拉取窗口"
-msgstr "Context fetch window"
-
 #: src/components/chat/ContextUsageRing.tsx
 msgid "上下文窗口占用"
 msgstr "Context window usage"
@@ -965,10 +925,6 @@ msgstr "Context window usage {pct}%"
 #: src/components/chat/ContextUsageRing.tsx
 msgid "上下文窗口占用 {pct}%（点击查看详情）"
 msgstr "Context window usage {pct}% (click for details)"
-
-#: src/pages/ChannelsPage.tsx
-msgid "上下文窗口必须为正整数"
-msgstr "The context window must be a positive whole number"
 
 #: src/components/chat/MediaAttachments.tsx
 msgid "上传中…"
@@ -1062,8 +1018,8 @@ msgid "不发了"
 msgstr "Don’t send"
 
 #: src/pages/KnowledgePage.tsx
-msgid "不可撤销。仅清理此版本在回收区的正文和索引。原对话、其他版本及已有备份可能仍有内容。"
-msgstr "This can’t be undone. It clears only this version’s text and index in the trash. The original chat, other versions and existing backups may still contain it."
+msgid "不可撤销。只清理回收区里的这个版本，之后也搜不到。原对话、其他版本和已有备份里可能还有。"
+msgstr "This cannot be undone. It removes only this version from the trash and from search. The original conversation, other versions and existing backups may still contain it."
 
 #: src/components/models/modelUtils.ts
 #: src/components/nodes/TopologyStage.tsx
@@ -1078,6 +1034,10 @@ msgstr "If you leave this empty, the bot ignores everyone. If you don’t know y
 msgid "不支持"
 msgstr "Not supported"
 
+#: src/pages/ChannelsPage.tsx
+msgid "不用手动复制密钥，绑定你本人的飞书账号"
+msgstr "No copying secrets by hand, bound to your own Feishu account"
+
 #: src/components/chat/WorkdirPicker.tsx
 msgid "不绑定也可直接对话、查状态或做摘要。"
 msgstr "Without a directory you can still chat, check status or get summaries."
@@ -1085,6 +1045,10 @@ msgstr "Without a directory you can still chat, check status or get summaries."
 #: src/components/models/modelUtils.ts
 msgid "不能中途问你，碰到要批准的步骤按它自己的规则处理。"
 msgstr "Cannot ask you midway. Steps that need approval follow its own rules."
+
+#: src/pages/ChannelsPage.tsx
+msgid "不需要公网地址"
+msgstr "No public address needed"
 
 #: src/pages/InstructionCard.tsx
 msgid "与个人档案的绑定独立。"
@@ -1513,8 +1477,8 @@ msgid "你没发"
 msgstr "You didn’t send it"
 
 #: src/pages/ChannelsPage.tsx
-msgid "你的飞书账号（Owner OpenID）"
-msgstr "Your Feishu account (Owner OpenID)"
+msgid "你的飞书账号（OpenID）"
+msgstr "Your Feishu account (OpenID)"
 
 #: src/components/models/ClassifierPanel.tsx
 msgid "你说的这句，设备的名字和标签、项目的名字，加上最近 8 条对话的标题和最后一问一答（各取开头 160 字）"
@@ -1634,12 +1598,8 @@ msgid "保存后仅授权当前已验证的本人私聊。更换机器人后需�
 msgstr "After saving, only your currently verified Feishu direct message is authorized. Re-bind after changing the bot."
 
 #: src/pages/ChannelsPage.tsx
-msgid "保存并启动监听"
-msgstr "Save and start listening"
-
-#: src/pages/ChannelsPage.tsx
-msgid "保存并启动长连接"
-msgstr "Save and start the connection"
+msgid "保存并启动"
+msgstr "Save and start"
 
 #: src/components/TriggerDrawer.tsx
 #: src/pages/SettingsPage.tsx
@@ -1803,6 +1763,10 @@ msgstr "Preferences"
 #: src/pages/KnowledgePatrol.tsx
 msgid "偏好识别 · {0}"
 msgstr "Spotting preferences · {0}"
+
+#: src/pages/ChannelsPage.tsx
+msgid "做的时候用表情示意，做完发一张卡片"
+msgstr "An emoji shows that it is working, and a card arrives when it is done"
 
 #: src/components/models/ClassifierPanel.tsx
 msgid "停掉"
@@ -2142,10 +2106,6 @@ msgstr "Enter the address up to the endpoint, ending in /v1/systemone or /v1/cha
 #: src/components/chat/chatUtils.ts
 msgid "准备项目关联建议"
 msgstr "Prepare project link suggestions"
-
-#: src/pages/ChannelsPage.tsx
-msgid "凭证已加密写入 Hub Vault，已发起 WebSocket 长连接。"
-msgstr "Credentials were encrypted into the Hub Vault and the WebSocket connection was started."
 
 #: src/pages/SkillCard.tsx
 msgid "出现不支持的目录"
@@ -2506,8 +2466,8 @@ msgid "反对"
 msgstr "Against"
 
 #: src/pages/InstructionCard.tsx
-msgid "发布后从下一轮生效。指令变化时将使用新的执行器上下文，保留对话记录。"
-msgstr "Takes effect from the next turn after publishing. When instructions change, a new executor context is used and the chat history is kept."
+msgid "发布后从下一轮生效。指令变了，执行器会重新开始读，对话记录保留。"
+msgstr "Takes effect with the next turn after publishing. When the instructions change, the harness starts afresh. The conversation stays."
 
 #: src/pages/InstructionCard.tsx
 msgid "发布新版本"
@@ -2647,6 +2607,10 @@ msgstr "You can link several repositories at once, and keep a separate documents
 #: src/pages/ProfileSources.tsx
 msgid "可从已授权的 Codex 和 Claude Code 会话整理偏好、关注方向与工具。"
 msgstr "Preferences, areas of focus and tools can be gathered from authorized Codex and Claude Code sessions."
+
+#: src/pages/TransitionCard.tsx
+msgid "可以托管，还没有准备"
+msgstr "Can be managed, not prepared yet"
 
 #: src/pages/MissionsPage.tsx
 msgid "可关联对话"
@@ -2855,6 +2819,10 @@ msgstr "Command failed{0}"
 msgid "和 Alex 不是同一版"
 msgstr "Not the same version as Alex"
 
+#: src/pages/ChannelsPage.tsx
+msgid "和其他系统互发消息"
+msgstr "Exchange messages with other systems"
+
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "和这次动手之前比"
 msgstr "compared with before this work"
@@ -2944,12 +2912,12 @@ msgid "在所选设备上读取文件夹名称。保存前会检查路径，不�
 msgstr "Reads folder names on the chosen device. The path is checked before saving; no files are copied and no permissions change."
 
 #: src/pages/ChannelsPage.tsx
-msgid "在手机或 IM 里直接派活、审批、接收长程任务进展。默认走 WebSocket 出站长连接，无需公网域名或内网穿透。"
-msgstr "Hand out work, approve and follow long-running tasks from your phone or IM. By default it uses an outbound WebSocket connection, so no public domain or tunnel is needed."
+msgid "在手机上派活、审批、看进展。不需要公网域名，也不用内网穿透。"
+msgstr "Hand out work, approve and follow progress from your phone. No public domain or tunnel needed."
 
 #: src/pages/ChannelsPage.tsx
-msgid "在手机或桌面飞书里确认一次，Alex 自动创建机器人、配齐最小权限并建立长连接。"
-msgstr "Confirm once in Feishu on your phone or desktop. Alex creates the bot, sets the minimum permissions and opens the connection."
+msgid "在手机或桌面飞书里确认一次，Alex 自动创建机器人，只申请需要的权限，然后连上。"
+msgstr "Confirm once in Feishu on your phone or computer. Alex creates the bot, asks only for the permissions it needs, and connects."
 
 #: src/pages/CapabilityList.tsx
 msgid "在支持并接入 Alex 工具的会话中按需加载。权限由当前会话和工具审批决定。"
@@ -3204,8 +3172,16 @@ msgid "审批失败，{0}"
 msgstr "Approval failed: {0}"
 
 #: src/pages/ChannelsPage.tsx
-msgid "对外事件推送与入站签名验证"
-msgstr "Outgoing event push and incoming signature check"
+msgid "密钥加密保存"
+msgstr "Keys stored encrypted"
+
+#: src/pages/ChannelsPage.tsx
+msgid "密钥加密保存在 Alex 所在的电脑上"
+msgstr "Keys are stored encrypted on the computer Alex runs on"
+
+#: src/pages/ChannelsPage.tsx
+msgid "密钥已加密保存，正在连接飞书。"
+msgstr "The keys are stored encrypted. Connecting to Feishu."
 
 #. placeholder {0}: maskSecretId(status.owner_open_id)
 #: src/pages/FeishuAccess.tsx
@@ -3535,6 +3511,10 @@ msgstr "Linked"
 msgid "已关闭"
 msgstr "Off"
 
+#: src/pages/TransitionCard.tsx
+msgid "已准备好"
+msgstr "Ready"
+
 #: src/lib/workStatus.ts
 msgid "已创建"
 msgstr "Created"
@@ -3556,8 +3536,8 @@ msgid "已刷新 {ok}/{total} 台在线设备目录"
 msgstr "Refreshed the catalogs of {ok}/{total} online devices"
 
 #: src/pages/ChannelsPage.tsx
-msgid "已加密存于 Vault（留空保持不变）"
-msgstr "Stored encrypted in the Vault (leave empty to keep it)"
+msgid "已加密保存，留空就不改"
+msgstr "Stored encrypted. Leave empty to keep it"
 
 #: src/components/WaitContext.tsx
 msgid "已取消"
@@ -3577,6 +3557,10 @@ msgstr "Merged branch {0}{1}"
 #: src/pages/ConnectorCard.tsx
 msgid "已同步修订 {0}"
 msgstr "Synced revision {0}"
+
+#: src/pages/ChannelsPage.tsx
+msgid "已启动"
+msgstr "Started"
 
 #: src/pages/ChannelsPage.tsx
 msgid "已启动监听。"
@@ -3755,18 +3739,14 @@ msgid "已暂停，继续时将恢复派发"
 msgstr "Paused; dispatching resumes when you continue"
 
 #: src/pages/ChannelsPage.tsx
-msgid "已更新消息展示模式、上下文窗口与默认档位。"
-msgstr "Updated the message display mode, context window and default tier."
+msgid "已更新消息展示模式、带上几条消息和默认档位。"
+msgstr "Display mode, number of messages and default tier are updated."
 
 #. placeholder {0}: source(d)
 #. placeholder {1}: new Date(d.updated).toLocaleString(locale)
 #: src/pages/KnowledgePage.tsx
 msgid "已替代 · {0} · {1}"
 msgstr "Replaced · {0} · {1}"
-
-#: src/pages/TransitionCard.tsx
-msgid "已有准备回执"
-msgstr "Preparation receipt exists"
 
 #: src/pages/ChannelsPage.tsx
 msgid "已有自建应用，填写 App ID / App Secret"
@@ -3810,8 +3790,8 @@ msgid "已汇总"
 msgstr "Summarized"
 
 #: src/pages/KnowledgePage.tsx
-msgid "已清理回收区正文和索引。原始对话、其他版本和已有备份未改动。"
-msgstr "Cleared the text and index from the trash. The original chat, other versions and existing backups were not changed."
+msgid "已清理回收区里的这一条，也搜不到了。原对话、其他版本和已有备份没有动。"
+msgstr "Removed from the trash and from search. The original conversation, other versions and existing backups were not touched."
 
 #. placeholder {0}: res.branch ? ` (${res.branch})` : ""
 #: src/components/chat/WorktreeDrawer.tsx
@@ -3849,10 +3829,6 @@ msgstr "Condition met"
 msgid "已纠正，旧版仅供追溯"
 msgstr "Corrected; the old version is kept for reference only"
 
-#: src/pages/ChannelsPage.tsx
-msgid "已绑定 Owner OpenID"
-msgstr "Owner OpenID bound"
-
 #: src/pages/SettingsPage.tsx
 msgid "已绑定档案"
 msgstr "Profile bound"
@@ -3885,8 +3861,8 @@ msgid "已自动暂停"
 msgstr "Paused automatically"
 
 #: src/pages/ChannelsPage.tsx
-msgid "已解绑飞书机器人并清除 Vault 中的密钥。"
-msgstr "Unbound the Feishu bot and removed its secret from the Vault."
+msgid "已解绑飞书机器人，保存的密钥也已删除。"
+msgstr "The Feishu bot is disconnected and its stored keys are deleted."
 
 #: src/pages/ChatPage.tsx
 msgid "已解锁新会话"
@@ -4631,12 +4607,12 @@ msgid "扫码一键创建、OpenLark WebSocket 长连接与 Vault 凭证管理�
 msgstr "QR-code setup, the OpenLark WebSocket connection and Vault credentials now live on the separate Channels page."
 
 #: src/pages/ChannelsPage.tsx
-msgid "扫码一键创建并自动配齐权限与事件 · 无需本机安装 <0>lark-cli</0> · 凭证仅存 Hub Vault"
-msgstr "Scan to create, with permissions and events set up for you · no local <0>lark-cli</0> needed · credentials stay in the Hub Vault"
-
-#: src/pages/ChannelsPage.tsx
 msgid "扫码后若租户所属区域不同，会自动切换对应域名。"
 msgstr "If your tenant is in a different region, the matching domain is used automatically after the scan."
+
+#: src/pages/ChannelsPage.tsx
+msgid "扫码就能建好机器人，权限一起配好 · 不用装 <0>lark-cli</0> · 密钥加密保存在 Alex 所在的电脑上"
+msgstr "Scan once to create the bot with its permissions · No <0>lark-cli</0> to install · Keys are stored encrypted on the computer Alex runs on"
 
 #: src/components/telemetry/OpsCards.tsx
 #: src/pages/ChatPage.tsx
@@ -4693,6 +4669,11 @@ msgstr "Skills"
 msgid "技能原文"
 msgstr "Skill source text"
 
+#. placeholder {0}: data.digest.slice(0, 12)
+#: src/pages/SkillCard.tsx
+msgid "技能库版本 {0}。设备下面写的是技能放好的时间，不代表模型用过。"
+msgstr "Skill library version {0}. Below each device is when the skills were put in place. It does not mean a model used them."
+
 #: src/pages/SkillCard.tsx
 msgid "技能目录"
 msgstr "Skill directory"
@@ -4746,8 +4727,8 @@ msgid "挂到事项"
 msgstr "Attach to mission"
 
 #: src/pages/ChannelsPage.tsx
-msgid "按下面 3 步在开放平台配好后，填写凭证并测试长连接。"
-msgstr "Set things up on the developer platform in the 3 steps below, then enter the credentials and test the connection."
+msgid "按下面 3 步在开放平台配好后，填写凭证并测试连接。"
+msgstr "Follow the 3 steps on the developer platform, then enter the credentials and test the connection."
 
 #: src/pages/ProjectRepositories.tsx
 msgid "按仓库、远端或设备筛选"
@@ -5113,10 +5094,6 @@ msgstr "Supports one-scan app creation from your phone, a 3-step manual guide an
 #: src/pages/SkillCard.tsx
 msgid "支持托管 Codex"
 msgstr "Supports hosted Codex"
-
-#: src/pages/TransitionCard.tsx
-msgid "支持托管，暂无执行回执"
-msgstr "Hosting supported, no execution receipt yet"
 
 #: src/components/models/ExecSheet.tsx
 msgid "支持的推理强度 (Effort)"
@@ -5555,8 +5532,8 @@ msgid "有效期剩余：<0>{0}</0>"
 msgstr "Time left: <0>{0}</0>"
 
 #: src/pages/KnowledgePage.tsx
-msgid "有效期已过，停止召回。请核实后更新"
-msgstr "Expired, so it is no longer recalled. Check it and update"
+msgid "有效期已过，不再使用。请核实后更新"
+msgstr "Expired and no longer used. Check it and update"
 
 #: src/pages/KnowledgePage.tsx
 msgid "有效至"
@@ -6200,11 +6177,6 @@ msgstr "Model usage {0, plural, one {{0} token} other {{0} tokens}}"
 msgid "模型配置"
 msgstr "Model settings"
 
-#. placeholder {0}: status.mode === "ws" ? t`OpenLark WebSocket 长连接` : status.mode
-#: src/pages/ChannelsPage.tsx
-msgid "模式：{0} · 外部文本自动随机 nonce 包裹"
-msgstr "Mode: {0} · external text is wrapped in a random nonce"
-
 #: src/components/chat/LiveExecutionTimeline.tsx
 msgid "次操作"
 msgstr "actions"
@@ -6429,8 +6401,8 @@ msgid "每天更新个人档案"
 msgstr "Update the profile daily"
 
 #: src/pages/KnowledgePatrol.tsx
-msgid "每天检查有没有变化，每周核对同名不同内容的记忆，每月重建一次索引来核对。这些都不用模型。"
-msgstr "Looks for changes every day, compares notes with the same title every week and rebuilds the index as a check every month. None of this uses a model."
+msgid "每天检查有没有变化，每周核对同名不同内容的记忆，每月全部重新核对一次。这些都不用模型。"
+msgstr "Checks for changes every day, for memories with the same name and different content every week, and everything once a month. None of this uses a model."
 
 #: src/pages/RepositoriesPage.tsx
 msgid "每小时更新"
@@ -6652,8 +6624,12 @@ msgid "浅色模式"
 msgstr "Light mode"
 
 #: src/pages/ChannelsPage.tsx
-msgid "测试按钮将向 Owner 私聊发送一张 Schema 2.0 测试卡片"
-msgstr "The test button sends a Schema 2.0 test card to the Owner in a direct message"
+msgid "测试会私聊你一张卡片"
+msgstr "The test sends you a card in a direct message"
+
+#: src/pages/ChannelsPage.tsx
+msgid "测试卡片已发到你的飞书。"
+msgstr "The test card was sent to you in Feishu."
 
 #. placeholder {0}: testResult.code ? ` (code ${testResult.code})` : ""
 #: src/pages/ChannelsPage.tsx
@@ -7120,8 +7096,8 @@ msgid "确认后，凡是共用了个人档案的地方都会带上它。手填�
 msgstr "Once confirmed, it goes along wherever your profile is shared. What you wrote in the profile yourself comes first. After a rewrite, confirm it again. Rejecting only keeps it out of the profile, the note stays."
 
 #: src/pages/ChannelsPage.tsx
-msgid "确认后自动回填 App ID / App Secret / Owner OpenID 并启动长连接。"
-msgstr "After you confirm, the App ID / App Secret / Owner OpenID are filled in and the connection starts."
+msgid "确认后自动填好 App ID、App Secret 和你的账号，并连上飞书。"
+msgstr "After you confirm, the App ID, App Secret and your account are filled in and Feishu is connected."
 
 #: src/pages/CapabilityList.tsx
 #: src/pages/SkillCard.tsx
@@ -7251,10 +7227,6 @@ msgstr "Empty instructions"
 #: src/components/chat/chatUtils.ts
 msgid "空闲"
 msgstr "Idle"
-
-#: src/pages/KnowledgePage.tsx
-msgid "立即停止检索。原对话记录保留，下一轮切换新的执行器上下文。24 小时内可以撤销。"
-msgstr "Stops retrieval right away. The original chat is kept, and the next turn switches to a new executor context. You can undo this within 24 hours."
 
 #: src/pages/KnowledgePatrol.tsx
 msgid "立即检查"
@@ -7588,10 +7560,9 @@ msgstr "The page, notices and Feishu cards use this language. The language you u
 msgid "群聊与私聊里展示的名称，之后可在开放平台修改。"
 msgstr "The name shown in group chats and direct messages. You can change it later on the developer platform."
 
-#. placeholder {0}: data.digest.slice(0, 12)
-#: src/pages/SkillCard.tsx
-msgid "能力库摘要 {0}。设备回执表示已完成配置准备，不代表模型调用了技能。"
-msgstr "Capability library digest {0}. A device receipt means setup is done; it does not mean the model called the skill."
+#: src/pages/ChannelsPage.tsx
+msgid "群里 @ 它时带上最近几条消息"
+msgstr "Recent messages to include when it is @-mentioned in a group"
 
 #: src/pages/NodeDetailPage.tsx
 msgid "能力标签"
@@ -7719,10 +7690,6 @@ msgstr "Adds context to this turn"
 #: src/pages/ProfileSources.tsx
 msgid "补读缺失来源"
 msgstr "Read missing sources"
-
-#: src/pages/ChannelsPage.tsx
-msgid "表情状态反馈 + 最终 Schema 2.0 卡片"
-msgstr "Shows progress as emoji reactions, then one final Schema 2.0 card"
 
 #: src/components/models/modelUtils.ts
 msgid "装了，但启动后没有反应，先不派任务给它。在这台设备上修好后，一分钟左右自动变回可用。"
@@ -8012,6 +7979,10 @@ msgstr "Re-run the check that failed last time in this mission’s original work
 msgid "请填写其他机器可访问的 Hub 地址："
 msgstr "Enter a Hub address other machines can reach:"
 
+#: src/pages/ChannelsPage.tsx
+msgid "请填正整数"
+msgstr "Enter a whole number above zero"
+
 #: src/pages/ChatPage.tsx
 msgid "请查看附件内容并给出分析。"
 msgstr "Look at the attachment and give me your analysis."
@@ -8021,8 +7992,8 @@ msgid "请核对当前实例与登记身份。"
 msgstr "Check the current instance and the registered identity."
 
 #: src/pages/ChannelsPage.tsx
-msgid "请检查网络或 Hub 服务日志。"
-msgstr "Check the network or the Hub service log."
+msgid "请检查网络，或查看 Alex 的日志。"
+msgstr "Check the network, or look at Alex's log."
 
 #: src/api/webAccess.ts
 msgid "请检查身份 ID 和令牌，去掉空格或特殊字符。"
@@ -8076,6 +8047,12 @@ msgstr "Select a path to copy"
 #: src/components/models/ClassifierPanel.tsx
 msgid "读不到分类器设置，请刷新重试。"
 msgstr "Can’t read the classifier settings. Reload and try again."
+
+#. placeholder {0}: data.meter.input
+#. placeholder {1}: data.meter.output
+#: src/pages/KnowledgePatrol.tsx
+msgid "读了 {0} token，写了 {1} token，都在本机，不花钱。"
+msgstr "{0} tokens read, {1} written, all on this computer at no cost."
 
 #: src/pages/SkillCard.tsx
 msgid "读取 ZIP 失败"
@@ -8233,20 +8210,13 @@ msgstr "Extra info and technical details"
 msgid "输入 {0} · 输出 {1}"
 msgstr "Input {0} · output {1}"
 
-#. placeholder {0}: data.meter.input
-#. placeholder {1}: data.meter.input - data.meter.cached
-#. placeholder {2}: data.meter.output
-#: src/pages/KnowledgePatrol.tsx
-msgid "输入 {0}，其中未缓存 {1}，输出 {2} token。费用由模型提供方计量。"
-msgstr "Input {0}, of which {1} uncached; output {2, plural, one {{2} token} other {{2} tokens}}. Cost is metered by the model provider."
-
 #: src/pages/KnowledgePage.tsx
 msgid "输入「彻底清理」确认"
 msgstr "Type “Clear for good” to confirm"
 
 #: src/pages/ChannelsPage.tsx
-msgid "输入后加密存入 Vault"
-msgstr "Encrypted into the Vault once entered"
+msgid "输入后加密保存"
+msgstr "Stored encrypted once entered"
 
 #: src/pages/NodeDetailPage.tsx
 msgid "输入新设备名"
@@ -8264,6 +8234,10 @@ msgstr "Input cache hit rate"
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "输出内容"
 msgstr "Output"
+
+#: src/pages/ChannelsPage.tsx
+msgid "边做边更新卡片，步骤可以展开，也能中途停下"
+msgstr "The card updates while it works. You can expand the steps and stop it midway"
 
 #. placeholder {0}: e.message
 #: src/components/telemetry/OpsCards.tsx
@@ -8816,10 +8790,6 @@ msgstr "Long-term preference"
 msgid "长期记忆"
 msgstr "Long-term memory"
 
-#: src/pages/ChannelsPage.tsx
-msgid "长连接运行中"
-msgstr "Connection running"
-
 #: src/pages/OverviewPage.tsx
 msgid "问 Alex，或直接派发新任务…"
 msgstr "Ask Alex, or dispatch a new task directly…"
@@ -8868,10 +8838,6 @@ msgstr "Recovering from rate limit"
 #: src/components/chat/chatUtils.ts
 msgid "限流暂停"
 msgstr "Paused by rate limit"
-
-#: src/pages/ChannelsPage.tsx
-msgid "零手动复制密钥 · 自动绑定 Owner OpenID"
-msgstr "No copying secrets by hand · Owner OpenID bound automatically"
 
 #: src/pages/InstructionCard.tsx
 msgid "需先配置飞书本人身份。"
@@ -9079,8 +9045,8 @@ msgid "高级 / 开发者接入（lark_cli / HTTP 沙箱兼容）"
 msgstr "Advanced / developer setup (lark_cli / HTTP sandbox)"
 
 #: src/pages/ChannelsPage.tsx
-msgid "高级：接入模式（默认 OpenLark WebSocket）"
-msgstr "Advanced: connection mode (default OpenLark WebSocket)"
+msgid "高级：接入模式"
+msgstr "Advanced: connection mode"
 
 #: src/components/chat/ModelNodePopover.tsx
 #: src/components/chat/WorktreeDrawer.tsx

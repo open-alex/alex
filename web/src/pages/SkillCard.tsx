@@ -154,7 +154,7 @@ export function SkillCard() {
             ))}
             <details className="text-[13px]">
               <summary className="cursor-pointer">{t`设备环境 · ${data.nodes.filter((n) => n.managed).length}/${data.nodes.length} 支持隔离`}</summary>
-              <p className={muted}>{t`能力库摘要 ${data.digest.slice(0, 12)}。设备回执表示已完成配置准备，不代表模型调用了技能。`}</p>
+              <p className={muted}>{t`技能库版本 ${data.digest.slice(0, 12)}。设备下面写的是技能放好的时间，不代表模型用过。`}</p>
               {data.nodes.map((n) => (
                 <div
                   key={n.id}

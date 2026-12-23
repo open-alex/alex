@@ -183,7 +183,7 @@ export function KnowledgePage() {
           add: t`记忆已保存`,
           forget: t`已停止引用，24 小时内可撤销`,
           restore: t`已恢复原记录`,
-          purge: t`已清理回收区正文和索引。原始对话、其他版本和已有备份未改动。`,
+          purge: t`已清理回收区里的这一条，也搜不到了。原对话、其他版本和已有备份没有动。`,
           correct: t`已纠正，旧版仅供追溯`,
         }[edit],
       );
@@ -398,7 +398,7 @@ export function KnowledgePage() {
                   {row.valid_until && (
                     <p className={muted}>
                       {row.status === "expired"
-                        ? t`有效期已过，停止召回。请核实后更新`
+                        ? t`有效期已过，不再使用。请核实后更新`
                         : t`有效至`}{" "}
                       · {new Date(row.valid_until).toLocaleString(locale)}
                     </p>
@@ -541,9 +541,9 @@ export function KnowledgePage() {
         closeLabel={t`关闭`}
         description={
           edit === "purge"
-            ? t`不可撤销。仅清理此版本在回收区的正文和索引。原对话、其他版本及已有备份可能仍有内容。`
+            ? t`不可撤销。只清理回收区里的这个版本，之后也搜不到。原对话、其他版本和已有备份里可能还有。`
             : edit === "forget"
-              ? t`立即停止检索。原对话记录保留，下一轮切换新的执行器上下文。24 小时内可以撤销。`
+              ? t`Alex 马上不再用它，下一轮也不带着旧内容。原对话记录保留，24 小时内可以撤销。`
               : edit === "correct"
                 ? t`保留旧版本供追溯。原有可见范围不变。`
                 : edit === "restore"

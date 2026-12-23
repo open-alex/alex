@@ -117,7 +117,7 @@ for (const [name, mobile, reduced] of [["桌面", false, false], ["窄屏", true
       await record(page, null, await pill.elementHandle());
       await live.click();
       await expect(live).toBeChecked();
-      await expect(page.getByText(/CardKit 实时打字机/)).toBeVisible();
+      await expect(page.getByText(/边做边更新卡片/)).toBeVisible();
       await settle(pill);
       const to = (await pill.boundingBox()).x;
       expect(from - to).toBeGreaterThan(50);
@@ -141,7 +141,7 @@ for (const [name, mobile, reduced] of [["桌面", false, false], ["窄屏", true
       await page.reload();
       await manual.click();
       await expect(quiet).toBeChecked();
-      await expect(page.getByText(/表情状态反馈/)).toBeVisible();
+      await expect(page.getByText(/用表情示意/)).toBeVisible();
     });
   });
 }

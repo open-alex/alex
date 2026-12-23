@@ -88,7 +88,7 @@ export function KnowledgePatrol({
       {data && (
         <div className="mt-4 grid min-w-0 gap-4 md:grid-cols-2">
           <div className="min-w-0">
-            <p>{t`每天检查有没有变化，每周核对同名不同内容的记忆，每月重建一次索引来核对。这些都不用模型。`}</p>
+            <p>{t`每天检查有没有变化，每周核对同名不同内容的记忆，每月全部重新核对一次。这些都不用模型。`}</p>
             <Switch
               label={t`归档新完成事项`}
               checked={!data.since.startsWith("0001-")}
@@ -119,7 +119,7 @@ export function KnowledgePatrol({
               )}
               <p>
                 {t`${data.meter.day || t`还没检查过`} · 已用 ${data.meter.used} 次 · 待处理 ${data.meter.pending} 条`}</p>
-              <p>{t`输入 ${data.meter.input}，其中未缓存 ${data.meter.input - data.meter.cached}，输出 ${data.meter.output} token。费用由模型提供方计量。`}</p>
+              <p>{t`读了 ${data.meter.input} token，写了 ${data.meter.output} token，都在本机，不花钱。`}</p>
               <div className="flex flex-wrap gap-2">
                 {data.classifier &&
                   [1, 3, 5].map((n) => (

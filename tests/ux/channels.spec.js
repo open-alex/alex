@@ -88,10 +88,10 @@ test("HTTP 沙箱启动和停止，编辑后保留群范围，解绑可以取消
   await page.goto("/channels");
   await button("启动监听").click();
   await expect(button("停止监听")).toBeVisible();
-  await expect.soft(page.getByText("WebSocket 运行中")).toHaveCount(0, { timeout: 800 });
+  await expect.soft(page.getByText(/WebSocket/)).toHaveCount(0, { timeout: 800 });
   await button("停止监听").click();
   await expect(button("启动监听")).toBeVisible();
-  const count = page.getByLabel("上下文拉取窗口");
+  const count = page.getByLabel("群里 @ 它时带上最近几条消息");
   await count.fill("1.5");
   await expect.soft(button("保存设置")).toBeDisabled({ timeout: 800 });
   await count.fill("12");
@@ -102,7 +102,7 @@ test("HTTP 沙箱启动和停止，编辑后保留群范围，解绑可以取消
   expect.soft(cfg.allowed_chat_ids).toEqual(["oc_sandbox"]);
   await button("编辑配置").click();
   await page.getByLabel("机器人名称").fill("QA Bot");
-  await page.getByRole("button", { name: /保存并启动/ }).click();
+  await page.getByRole("button", { name: "保存并启动" }).click();
   await expect(button("停止监听")).toBeVisible();
   expect.soft((await (await request.get(config)).json()).allowed_chat_ids).toEqual(["oc_sandbox"]);
   await button("解绑").click();
@@ -118,7 +118,7 @@ test("HTTP 沙箱启动和停止，编辑后保留群范围，解绑可以取消
 test("手动配置未填写凭据时不启动，连接错误有可操作提示", async ({ page }) => {
   await page.goto("/channels");
   await page.getByRole("button", { name: "手动填写凭证" }).click();
-  await expect.soft(page.getByRole("button", { name: "保存并启动长连接" })).toBeDisabled({ timeout: 800 });
+  await expect.soft(page.getByRole("button", { name: "保存并启动" })).toBeDisabled({ timeout: 800 });
   await page.getByRole("radio", { name: "Lark 国际版" }).click();
   await page.route("**/api/v1/channels/feishu/test", (r) =>
     r.fulfill({ json: { ok: false, error: "测试凭据无效", hint: "核对应用区域" } }),
@@ -161,7 +161,7 @@ for (const outcome of ["completed", "expired"]) {
     if (outcome === "completed") {
       await expect(page.getByText(/QA Bot.*已创建并接入/)).toBeVisible();
       await button("发送测试消息").click();
-      await expect(page.getByText(/测试卡片已发送/)).toBeVisible();
+      await expect(page.getByText(/测试卡片已发到你的飞书/)).toBeVisible();
       expect(sent).toBe(1);
     } else {
       await expect(page.getByText("确认链接已过期")).toBeVisible();
@@ -193,4 +193,56 @@ test("确认链接过期后即使轮询断网也停止等待", async ({ page }) 
   await expect(page.getByText("正在自动轮询")).toBeVisible();
   await expect(page.getByText("确认链接已过期")).toBeVisible({ timeout: 5000 });
   await expect(page.getByText("正在自动轮询")).toBeHidden();
+});
+
+test.describe("域名入口", () => {
+  test.use({ entry: "domain" });
+  // 我们自己写在页面上的字，不该出现实现里的名词。收在「高级」里的原词不算。
+  const inside = /Vault|AES|WebSocket|nonce|OpenLark|\bENV\b|\bHub\b|\bOwner\b|保险库|召回|检索|执行器上下文|未缓存|回执|Schema 2|CardKit/;
+  const reads = async (page, where) => {
+    await page.waitForTimeout(500);
+    const words = await page.locator("main").innerText();
+    expect(words.trim(), where).not.toBe("");
+    expect.soft(words.split("\n").filter((line) => inside.test(line)), where).toEqual([]);
+  };
+  test("渠道、设置和知识库说的是人话，没有实现里的名词", async ({ page, request }) => {
+    test.setTimeout(60000);
+    await page.goto("/channels");
+    await expect(page.getByText("密钥加密保存在 Alex 所在的电脑上")).toBeVisible();
+    await reads(page, "还没接入");
+    await page.getByRole("button", { name: "接入飞书 / Lark", exact: true }).click();
+    await expect(page.getByRole("button", { name: "生成扫码与确认链接" })).toBeVisible();
+    await reads(page, "扫码");
+    await page.goto("/channels");
+    await page.getByRole("button", { name: "手动填写凭证" }).click();
+    await expect(page.getByPlaceholder("输入后加密保存")).toBeVisible();
+    await reads(page, "手动填写");
+    await page.getByText("高级：接入模式").click();
+    await expect(page.getByRole("combobox", { name: "运行模式" }).or(page.getByLabel("运行模式")).first()).toContainText("长连接");
+
+    // 模式只在页面上假装，不去连真的飞书。
+    await request.put(config, { data: { enabled: true, mode: "http", base_url: "http://127.0.0.1:1", display_name: "回归机器人" } });
+    await page.route("**/api/v1/channels/feishu/status", async (route) => {
+      const res = await route.fetch();
+      await route.fulfill({ json: { ...(await res.json()), mode: "ws", running: true, last_error: "" } });
+    });
+    await page.goto("/channels");
+    await expect(page.getByText("运行中", { exact: true }).first()).toBeVisible();
+    await reads(page, "已接入");
+
+    for (const section of ["profile", "scope", "instructions", "skills", "mcp", "hooks", "migration", "appearance", "language", "more"]) {
+      await page.goto("/settings?section=" + section);
+      await reads(page, section);
+    }
+    await page.goto("/knowledge");
+    await page.getByText("维护记录", { exact: true }).click();
+    await page.getByText(/^偏好识别/).click();
+    await reads(page, "维护记录");
+    await page.getByRole("button", { name: "新建页面" }).click();
+    await page.getByRole("textbox", { name: "标题" }).fill("临时地址");
+    await page.getByRole("textbox", { name: "知识内容" }).fill("仅在周五有效");
+    await page.getByRole("button", { name: "保存记忆" }).click();
+    await page.getByRole("button", { name: "忘记" }).click();
+    expect.soft((await page.getByRole("dialog").innerText()).split("\n").filter((line) => inside.test(line)), "忘记").toEqual([]);
+  });
 });
