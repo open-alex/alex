@@ -142,6 +142,15 @@ func (s *Store) ListThreads(ctx context.Context, limit int) ([]domain.Thread, er
 	return s.queryThreads(ctx, `SELECT `+threadColumns+` FROM threads ORDER BY rtrim(updated_at,'Z') DESC,rowid DESC LIMIT ?`, limit)
 }
 
+// ListPageThreads returns what the owner began outside Feishu, latest first.
+// Nobody goes on talking to a step of a goal or to a scheduled task.
+func (s *Store) ListPageThreads(ctx context.Context, limit int) ([]domain.Thread, error) {
+	return s.queryThreads(ctx, `SELECT `+threadColumns+` FROM threads
+		WHERE mission_id='' AND chat_id IN (SELECT id FROM chats WHERE channel NOT IN ('feishu','trigger','mission') AND trust_domain NOT LIKE 'ext:%')
+		AND id IN (SELECT thread_id FROM sessions)
+		ORDER BY rtrim(updated_at,'Z') DESC,rowid DESC LIMIT ?`, limit)
+}
+
 // LastSpokenTo picks the conversation the owner said something in last.
 func (s *Store) LastSpokenTo(ctx context.Context, threads []domain.ThreadID) (id domain.ThreadID, err error) {
 	raw, err := json.Marshal(threads)

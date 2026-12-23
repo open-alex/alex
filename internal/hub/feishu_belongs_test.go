@@ -3,11 +3,14 @@ package hub
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher"
 
+	"github.com/open-alex/alex/internal/decide"
+	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
 )
 
@@ -67,6 +70,63 @@ func TestFeishuAddsToWhatIsNotDoneYet(t *testing.T) {
 				t.Fatalf("began something else: %+v", b)
 			}
 		})
+	}
+}
+
+// What began on the page goes on in the owner's private chat as it was. A step
+// of a goal, a scheduled task or a group never takes a sentence by accident.
+func TestFeishuGoesOnWithWhatBeganOnThePage(t *testing.T) {
+	h, mac, _, _ := ownerPhone(t)
+	page := chat(t, h, "看看支付服务的慢查询", map[string]string{"harness": "cc", "model": "opus", "permission_mode": "plan"})
+	first := mac.dispatched(1)
+	mac.works(first, "cli-1")
+	mac.answers(first, "慢查询有三条")
+	// Plenty of other things happen after it.
+	ag, per, err := h.EnsureDefaults(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	job, err := h.store.UpsertChat(t.Context(), domain.Chat{Channel: "trigger", ExternalChatID: "trigger:trg_1", AgentID: ag.ID, PersonaID: per.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mission := addMission(t, h, "迁移到新机房")
+	page0, err := h.store.GetThread(t.Context(), page.ThreadID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 25 {
+		th := domain.Thread{ChatID: job.ID, AgentID: ag.ID, PersonaID: per.ID, Title: fmt.Sprintf("每日巡检 %d", i), UpdatedAt: h.now().Add(time.Minute)}
+		if i%2 == 0 {
+			th.ChatID, th.MissionID, th.Title = page0.ChatID, mission, fmt.Sprintf("迁移第 %d 步", i)
+		}
+		if th, err = h.store.CreateThread(t.Context(), th); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = h.store.CreateSession(t.Context(), domain.Session{ThreadID: th.ID, NodeID: mac.id, Harness: domain.HarnessCC, Status: domain.SessionCompleted}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d := sorted(t, h)
+	d.says(decide.Say, "看看支付服务的慢查询", 0.95)
+	res := tellFeishu(t, h, "om_1", "第二条是哪个表")
+	if asked := fmt.Sprint(d.questions()); strings.Contains(asked, "巡检") || strings.Contains(asked, "迁移第") {
+		t.Fatalf("offered %s", asked)
+	}
+	if res.ThreadID != page.ThreadID {
+		t.Fatalf("%+v", res)
+	}
+	setClassifier(t, h, false, nil)
+	second := mac.dispatched(2)
+	mac.answers(second, "订单表")
+	// Said here once, it is what this chat goes on with, classifier or not.
+	if res := tellFeishu(t, h, "om_2", "继续"); res.ThreadID != page.ThreadID {
+		t.Fatalf("%+v", res)
+	}
+	for i, cmd := range []protocol.DispatchCommandParams{second, mac.dispatched(3)} {
+		if cmd.SessionID != first.SessionID || cmd.ResumeRef != "cli-1" || cmd.PermissionMode != domain.PermPlan || cmd.Model != "opus" {
+			t.Fatalf("sentence %d went on as %s with %q, %s, %s", i+1, cmd.SessionID, cmd.ResumeRef, cmd.PermissionMode, cmd.Model)
+		}
 	}
 }
 

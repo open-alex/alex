@@ -64,70 +64,43 @@ type place struct {
 	turns   []string // which turns that would be
 	latest  bool     // the one a private Feishu chat goes on with by itself
 	shared  bool     // others read it too
+	aside   bool     // in Feishu, a goal or a scheduled task: only for who points at it, or stops it
 }
 
 // reachable lists the conversations a sentence may go to, latest first.
 func reachable(ctx context.Context, h *Hub, req *SendRequest) ([]place, error) {
-	var threads []domain.Thread
-	var err error
+	live, err := h.store.LiveTurns(ctx, "")
+	if err != nil {
+		return nil, err
+	}
 	route := req.feishuRoute
-	if route != nil {
+	var threads, here []domain.Thread // here is what was said in this Feishu chat before
+	if route == nil {
+		threads, err = h.store.ListThreads(ctx, 20)
+	} else {
 		if req.ExternalChatID == "" {
 			req.ExternalChatID = "main"
 		}
 		if route.BotScope == "" && (route.ChatType == "group" || route.ChatType == "topic") {
 			req.ExternalChatID = domain.ExternalTrustDomain(route.ChatID)
 		}
-		threads, err = h.store.ListFeishuBotThreads(ctx, route.ChatID, route.ChatType, route.FeishuThreadID, route.OwnerScope, route.BotScope, 20)
-	} else {
-		threads, err = h.store.ListThreads(ctx, 20)
+		if here, err = saidHere(ctx, h, route, 20); err == nil {
+			threads, err = andElsewhere(ctx, h, *req, here, live)
+		}
 	}
 	if err != nil {
 		return nil, err
-	}
-	live, err := h.store.LiveTurns(ctx, "")
-	if err != nil {
-		return nil, err
-	}
-	// Answers Alex gave by itself never reached a CLI, so there is nothing in
-	// them to continue.
-	threads = slices.DeleteFunc(threads, func(th domain.Thread) bool {
-		_, err := h.store.GetLatestSessionByThread(ctx, th.ID)
-		return errors.Is(err, sql.ErrNoRows) && th.Status == "completed" && th.MissionID == ""
-	})
-	var line domain.ThreadID // one private chat is one line of talk, and so is a topic in a group
-	if route != nil && (route.ChatType == "p2p" || route.FeishuThreadID != "") {
-		var lately []domain.ThreadID
-		for _, th := range threads {
-			if h.now().Sub(th.UpdatedAt) <= feishuWarmWindow && (route.ChatType == "p2p" || len(lately) == 0) {
-				lately = append(lately, th.ID)
-			}
-		}
-		if len(lately) > 0 {
-			if line, err = h.store.LastSpokenTo(ctx, lately); err != nil {
-				return nil, err
-			}
-		}
-	}
-	if route != nil && route.ChatType == "p2p" {
-		// The owner may speak of what they began on the page as well.
-		all, err := h.store.ListThreads(ctx, 20)
-		if err != nil {
-			return nil, err
-		}
-		for _, th := range all {
-			if pageConversation(ctx, h, *req, th) && !slices.ContainsFunc(threads, func(o domain.Thread) bool { return o.ID == th.ID }) {
-				threads = append(threads, th)
-			}
-		}
-		slices.SortStableFunc(threads, func(a, b domain.Thread) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
 	}
 	var out []place
+	var line []domain.ThreadID // one private chat is one line of talk, and so is a topic in a group
 	for _, th := range threads {
 		sess, err := h.store.GetLatestSessionByThread(ctx, th.ID)
-		if err == nil && sess.Status == domain.SessionDetachedExternal {
+		// Answers Alex gave by itself never reached a CLI, so there is nothing in
+		// them to continue.
+		if errors.Is(err, sql.ErrNoRows) && th.Status == "completed" && th.MissionID == "" {
 			continue
 		}
+		taken := err == nil && sess.Status == domain.SessionDetachedExternal // the owner goes on with it in a terminal
 		p := place{Thread: th, shared: route == nil && !h.localProfileAllowed(ctx, th)}
 		for _, d := range live {
 			if d.Item.ThreadID == th.ID {
@@ -142,12 +115,71 @@ func reachable(ctx context.Context, h *Hub, req *SendRequest) ([]place, error) {
 			if !pageConversation(ctx, h, *req, th) && (ch.ExternalChatID != req.ExternalChatID || (domain.IsExternalTrustDomain(req.ExternalChatID) && ch.TrustDomain != req.ExternalChatID)) {
 				continue
 			}
+			p.aside = ch.Channel != "feishu" && (th.MissionID != "" || ch.Channel == "trigger" || ch.Channel == "mission")
+			k := slices.IndexFunc(here, func(o domain.Thread) bool { return o.ID == th.ID })
 			// Others in a topic must not talk into work that is under way.
-			p.latest = th.ID == line && (route.ChatType == "p2p" || atRest(h, sess))
+			if !p.aside && h.now().Sub(th.UpdatedAt) <= feishuWarmWindow && (route.ChatType == "p2p" && k >= 0 || route.FeishuThreadID != "" && k == 0 && atRest(h, sess)) {
+				line = append(line, th.ID)
+			}
 		}
-		out = append(out, p)
+		if !taken {
+			out = append(out, p)
+		}
+	}
+	if len(line) > 0 {
+		last, err := h.store.LastSpokenTo(ctx, line)
+		if err != nil {
+			return nil, err
+		}
+		for i := range out {
+			out[i].latest = out[i].ID == last
+		}
 	}
 	return out, nil
+}
+
+func saidHere(ctx context.Context, h *Hub, route *OutboxPayload, limit int) ([]domain.Thread, error) {
+	return h.store.ListFeishuBotThreads(ctx, route.ChatID, route.ChatType, route.FeishuThreadID, route.OwnerScope, route.BotScope, limit)
+}
+
+// andElsewhere adds what else a sentence in Feishu may be about: in the owner's
+// private chat what he began on the page and, however old they are, what runs
+// and what he points at.
+func andElsewhere(ctx context.Context, h *Hub, req SendRequest, here []domain.Thread, live []store.Delivery) ([]domain.Thread, error) {
+	threads := slices.Clone(here)
+	pointed := []domain.ThreadID{domain.ThreadID(threadIDRe.FindString(req.Prompt))}
+	more := slices.Clone(pointed)
+	if req.feishuRoute.ChatType == "p2p" && h.verifiedOwner(ctx, req.ownerBinding) {
+		page, err := h.store.ListPageThreads(ctx, 20)
+		if err != nil {
+			return nil, err
+		}
+		threads = append(threads, page...)
+		for _, d := range live {
+			more = append(more, d.Item.ThreadID)
+		}
+	}
+	for _, id := range more {
+		if th, err := h.store.GetThread(ctx, id); id != "" && err == nil && pageConversation(ctx, h, req, th) {
+			threads = append(threads, th)
+		}
+	}
+	for _, id := range pointed {
+		if id == "" || slices.ContainsFunc(threads, func(th domain.Thread) bool { return th.ID == id }) {
+			continue
+		}
+		all, err := saidHere(ctx, h, req.feishuRoute, -1)
+		if err != nil {
+			return nil, err
+		}
+		if k := slices.IndexFunc(all, func(th domain.Thread) bool { return th.ID == id }); k >= 0 {
+			threads = append(threads, all[k])
+		}
+	}
+	slices.SortStableFunc(threads, func(a, b domain.Thread) int {
+		return cmp.Or(b.UpdatedAt.Compare(a.UpdatedAt), cmp.Compare(b.ID, a.ID))
+	})
+	return slices.CompactFunc(threads, func(a, b domain.Thread) bool { return a.ID == b.ID }), nil
 }
 
 // pointed is where the owner put a sentence without leaving anything to guess.
@@ -206,23 +238,29 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 	log.Message = req.ExternalMsgID
 
 	choice, why := pointed(ctx, h, req, places)
+	// Only the owner's own words are sorted. What others say in a group is
+	// neither theirs to send elsewhere nor a reason to stop the owner's work.
+	mine := h.verifiedOwner(ctx, req.ownerBinding) && (req.feishuRoute == nil || req.feishuRoute.ChatType == "p2p")
 	if choice == "" {
 		c := readClassifier(ctx, h)
-		// Only the owner's own words are sorted. What others say in a group is
-		// neither theirs to send elsewhere nor a reason to stop the owner's work.
-		mine := h.verifiedOwner(ctx, req.ownerBinding) && (req.feishuRoute == nil || req.feishuRoute.ChatType == "p2p")
+		// What others can read is no place for a guess, and what they wrote
+		// there is not for the classifier to go by.
+		near := slices.DeleteFunc(slices.Clone(places), func(p place) bool { return p.shared || p.aside && !p.running })
+		near = near[:min(len(near), 8)]
 		if c.On && mine {
-			// What others can read is no place for a guess, and what they wrote
-			// there is not for the classifier to go by.
-			near := slices.DeleteFunc(slices.Clone(places), func(p place) bool { return p.shared })
-			near = near[:min(len(near), 8)]
 			said := talks(ctx, h, near)
 			v, err := choose(ctx, h, c, func(stops bool) decide.Question {
 				list := slices.Clone(said)
 				for i := range list {
 					list[i].Running = list[i].Running && stops
 				}
-				return decide.Route(list, req.Prompt)
+				q := decide.Route(list, req.Prompt)
+				q.Options = slices.DeleteFunc(q.Options, func(o decide.Option) bool {
+					verb, talk := decide.Target(o.ID)
+					k := slices.IndexFunc(said, func(t decide.Talk) bool { return t.ID == talk })
+					return verb == decide.Say && k >= 0 && near[k].aside
+				})
+				return q
 			})
 			if ctx.Err() != nil {
 				return SendResult{}, ctx.Err()
@@ -372,8 +410,9 @@ type waiting struct {
 func asking(a decide.Answer, real func(string) string, places, near []place) RouteQuestion {
 	var running []string
 	title := map[string]string{}
+	aside := map[string]bool{}
 	for _, p := range near {
-		title[string(p.ID)] = plainLabel(cleanThreadTitle(p.Title), 24)
+		title[string(p.ID)], aside[string(p.ID)] = plainLabel(cleanThreadTitle(p.Title), 24), p.aside
 		if p.running {
 			running = append(running, string(p.ID))
 		}
@@ -402,7 +441,7 @@ func asking(a decide.Answer, real func(string) string, places, near []place) Rou
 			decide.Say: say.T("接着说「%s」", title[id]), decide.Stop: say.T("停掉「%s」", title[id]), decide.StopAll: say.T("%d 件全部停下", all),
 			decide.Overall: say.T("看全部进度"), decide.New: say.T("当成一件新的事"),
 		}[verb]
-		if label != "" && len(q.Options) < 6 && !slices.ContainsFunc(q.Options, func(o RouteOption) bool { return o.Choice == choice }) {
+		if label != "" && !(verb == decide.Say && aside[id]) && len(q.Options) < 6 && !slices.ContainsFunc(q.Options, func(o RouteOption) bool { return o.Choice == choice }) {
 			q.Options = append(q.Options, RouteOption{choice, label})
 		}
 	}
