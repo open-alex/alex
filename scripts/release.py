@@ -499,15 +499,15 @@ def without_switching(site, folder, last, apply):
         return "正式站没有动。"
     if not apply:
         return f"{broke}，正式站停在半路。这次只做检查，没有动它。加 apply 再跑一次，这个提交还是不能换的话，也会先把它拉起来。"
-    say(f"{broke}，正式站停在半路，先把它拉起来。")
+    limit = last.get("trial", {}).get("limit_seconds", site.wait_seconds)
+    say(f"{broke}，正式站停在半路，先把它拉起来，最多等 {limit} 秒。这时按 Ctrl-C 不会中断。")
     try:
         for name in site.services:
             same_home(site, name)
-        with uninterrupted():
-            start_all(site)
         running = commit_of(site.program)
-        # 刚收到停止的服务，名字还在，过几秒才消失。所以边等边看，没了就再启动。
-        wait_for(site, running, last.get("trial", {}).get("limit_seconds", site.wait_seconds), site.devices, feishu, start=True)
+        # 刚收到停止的服务，名字还在，过几秒才消失。所以边等边看，没了就再启动，看到站好了才算。
+        with uninterrupted():
+            wait_for(site, running, limit, site.devices, feishu, start=True)
     except Exception as error:
         return f"{broke}，正式站停在半路。这次去拉它，还没有完全恢复：{error or type(error).__name__}。\n{log_tail(site)}"
     note(folder, last, phase="failed", reason=f"{broke}，后来拉了起来", finished_at=clock())

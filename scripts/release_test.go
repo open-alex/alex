@@ -825,6 +825,7 @@ func TestReleaseComesBackFromBeingKilledWithoutWhatFailed(t *testing.T) {
 		{"bootout hub 1", "Linux", built.old},
 		{"bootout hub 1", "GitHub, and its name takes a while to go", built.old},
 		{"bootout hub 1", "GitHub, and somebody presses Ctrl-C again", built.old},
+		{"bootout hub 1", "GitHub, its name takes a while to go, and somebody presses Ctrl-C again", built.old},
 		{"bootout hub 1", "Ctrl-C", built.old},
 		{"bootstrap hub 1", "GitHub", built.next},
 		{"bootstrap node 1", "GitHub", built.next},
