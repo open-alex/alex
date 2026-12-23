@@ -509,6 +509,11 @@ func (h *Hub) SaveFeishuConfigWithSecret(ctx context.Context, cfg domain.FeishuC
 	if cfg.PrivateNotices == nil { // saved by something that does not know the switch
 		cfg.PrivateNotices = prev.PrivateNotices
 	}
+	if cfg.AppID != prev.AppID {
+		if err := mainBotFree(ctx, h, cfg.AppID); err != nil {
+			return domain.FeishuConfig{}, err
+		}
+	}
 	secretChanged := false
 	if sec := strings.TrimSpace(appSecret); sec != "" {
 		if h.vault == nil {

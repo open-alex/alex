@@ -21,6 +21,9 @@ func secondBot(t *testing.T, h *Hub, cfg domain.FeishuConfig, client FeishuClien
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err = h.store.SetProfileBot(t.Context(), p.ID, domain.ProfileBot{AppID: cfg.AppID, Brand: cfg.Brand, Owner: cfg.OwnerOpenID}); err != nil {
+		t.Fatal(err)
+	}
 	b := &botConnection{profile: p.ID, scope: feishuOwnerBinding(cfg), cfg: cfg, client: client, state: botConnected}
 	h.feishuMgr.bots = map[string]*botConnection{b.scope: b}
 	return b

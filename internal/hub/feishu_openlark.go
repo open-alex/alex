@@ -1591,6 +1591,11 @@ func (h *Hub) botDispatcher(cfg domain.FeishuConfig, botOpenID string, bot *botC
 
 				mentionGuessed: botID == "",
 			})
+			if bot != nil { // it may have been switched off while the message was on its way in
+				if e := silenceBots(evCtx, h); e != nil {
+					feishuLog("消息 %s 的机器人停用了，没收好尾: %v", derefStrPtr(msg.MessageId), e)
+				}
+			}
 			return err
 		}).
 		OnP2MessageRecalledV1(func(evCtx context.Context, event *larkim.P2MessageRecalledV1) error {
@@ -1650,7 +1655,7 @@ func (h *Hub) runBotWS(ctx context.Context, cfg domain.FeishuConfig, appSecret s
 	wsClient := ws.NewClient(strings.TrimSpace(cfg.AppID), strings.TrimSpace(appSecret), opts...)
 	if err := wsClient.Start(ctx); err != nil && ctx.Err() == nil {
 		if bot != nil {
-			bot.now(h, botFailed, err.Error())
+			bot.now(h, botFailed, whyNotConnected(err))
 			return
 		}
 		h.recordFeishuConsumeError(true, err)

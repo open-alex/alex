@@ -70,6 +70,8 @@ func viewProfiles(ctx context.Context, h *Hub) ([]profileView, error) {
 
 const maxProfileName = 32
 
+var errTooLong = say.Errorf("文字太长了，请精简后再保存")
+
 // checkProfile accepts what the owner picks from the lists he has. Something
 // picked before that is gone by now may stay: the page tells him, and taking it
 // away behind his back would hide what the profile was made for.
@@ -79,7 +81,7 @@ func checkProfile(ctx context.Context, h *Hub, id string, in *store.ProfileSave)
 		return say.Errorf("名字要写，最多 32 个字")
 	}
 	if len(in.Solves)+len(in.NotFor)+len(in.Style) > maxProfileBytes {
-		return say.Errorf("文字太长了，请精简后再保存")
+		return errTooLong
 	}
 	if in.WaitMinutes < 1 || in.WaitMinutes > 24*60 {
 		return say.Errorf("等待时间要在 1 分钟到 24 小时之间")
@@ -202,7 +204,9 @@ func profileRoutes(h *Hub, mux *http.ServeMux) {
 				http.Error(w, err.Error(), http.StatusConflict)
 			case say.Ours(err):
 				http.Error(w, err.Error(), http.StatusBadRequest)
-			case errors.As(err, &bad) || errors.As(err, &tooBig):
+			case errors.As(err, &tooBig):
+				http.Error(w, errTooLong.Error(), http.StatusBadRequest)
+			case errors.As(err, &bad):
 				http.Error(w, "invalid json", http.StatusBadRequest)
 			default:
 				http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -264,24 +268,21 @@ func profileRoutes(h *Hub, mux *http.ServeMux) {
 		if err := h.store.SetProfileEnabled(r.Context(), id, on); err != nil {
 			return nil, err
 		}
-		profilesChanged(h)
-		return nil, nil
+		return nil, profilesChanged(r.Context(), h)
 	})
 	handle("DELETE /api/v1/profiles/{id}", func(r *http.Request, id string) (any, error) {
-		p, err := h.store.GetProfile(r.Context(), id)
-		if err != nil {
+		if err := h.store.DeleteProfile(r.Context(), id); err != nil {
 			return nil, err
 		}
-		if err = h.store.DeleteProfile(r.Context(), id); err != nil {
-			return nil, err
-		}
-		profilesChanged(h)
-		return nil, dropBotReplies(r.Context(), h, p)
+		return nil, profilesChanged(r.Context(), h)
 	})
 	handle("POST /api/v1/profiles/{id}/bot", func(r *http.Request, id string) (any, error) {
 		p, err := h.store.GetProfile(r.Context(), id)
 		if err != nil {
 			return nil, err
+		}
+		if h.vault == nil {
+			return nil, errNoKey
 		}
 		return startRegistration(r.Context(), h, p.Name, h.GetFeishuConfig(r.Context()).Brand, id)
 	})

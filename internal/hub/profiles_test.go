@@ -25,6 +25,7 @@ import (
 	"github.com/open-alex/alex/internal/connector"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/sag2"
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -35,9 +36,12 @@ type feishuTown struct {
 	scans   int
 	waiting map[string]bool
 	refused map[string]bool
+	down    chan struct{} // nobody answers a bot that wants to connect, until it is closed
 	open    map[string]*websocket.Conn
-	again   string // what he chooses instead of a new application
-	unnamed bool   // does not say who scanned
+	again   string              // what he chooses instead of a new application
+	unnamed bool                // does not say who scanned
+	quoting string              // the message that what is said next answers
+	hold    func(*http.Request) // before the message API answers
 }
 
 func newFeishuTown(t *testing.T, mock *mockFeishuOpenAPI) *feishuTown {
@@ -73,8 +77,16 @@ func newFeishuTown(t *testing.T, mock *mockFeishuOpenAPI) *feishuTown {
 			var in ws.BootstrapRequest
 			_ = json.NewDecoder(r.Body).Decode(&in)
 			town.mu.Lock()
-			refused := town.refused[in.AppID]
+			refused, down := town.refused[in.AppID], town.down
 			town.mu.Unlock()
+			if down != nil {
+				select {
+				case <-down:
+				case <-r.Context().Done():
+				}
+				w.WriteHeader(http.StatusBadGateway)
+				return
+			}
 			if refused || in.AppSecret != "never-shown-"+strings.TrimPrefix(in.AppID, "cli_") && in.AppID != "cli_test" {
 				_, _ = fmt.Fprintf(w, `{"code":%d,"msg":"app disabled"}`, ws.AuthFailed)
 				return
@@ -98,6 +110,12 @@ func newFeishuTown(t *testing.T, mock *mockFeishuOpenAPI) *feishuTown {
 			}
 			town.mu.Unlock()
 		default:
+			town.mu.Lock()
+			hold := town.hold
+			town.mu.Unlock()
+			if hold != nil {
+				hold(r)
+			}
 			messages.ServeHTTP(w, r)
 		}
 	})
@@ -114,10 +132,13 @@ func (f *feishuTown) connected(app string) bool {
 func (f *feishuTown) says(t *testing.T, app, id, sender, chatType, text string) {
 	t.Helper()
 	content, _ := json.Marshal(map[string]string{"text": text})
+	f.mu.Lock()
+	parent := f.quoting
+	f.mu.Unlock()
 	event, _ := json.Marshal(map[string]any{"schema": "2.0",
 		"header": map[string]any{"event_id": "ev_" + id, "event_type": "im.message.receive_v1", "app_id": app},
 		"event": map[string]any{"sender": map[string]any{"sender_type": "user", "sender_id": map[string]any{"open_id": sender}},
-			"message": map[string]any{"message_id": id, "chat_id": "oc_" + chatType + app, "chat_type": chatType, "message_type": "text", "content": string(content),
+			"message": map[string]any{"message_id": id, "parent_id": parent, "chat_id": "oc_" + chatType + app, "chat_type": chatType, "message_type": "text", "content": string(content),
 				"mentions": []any{map[string]any{"key": "@_user_1", "name": "bot", "id": map[string]any{"open_id": "ou_bot_1"}}}}},
 	})
 	frame := ws.Frame{Method: int32(ws.FrameTypeData), Service: 1, Payload: event, Headers: []ws.Header{
@@ -136,6 +157,7 @@ func (f *feishuTown) says(t *testing.T, app, id, sender, chatType, text string) 
 type profilePage struct {
 	t    *testing.T
 	h    *Hub
+	mock *mockFeishuOpenAPI
 	town *feishuTown
 	seen strings.Builder // everything the page was ever told
 }
@@ -156,7 +178,7 @@ func newProfilePage(t *testing.T, dispatch chan<- protocol.DispatchCommandParams
 	if err := h.StartFeishu(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	return &profilePage{t: t, h: h, town: town}
+	return &profilePage{t: t, h: h, mock: mock, town: town}
 }
 
 func (p *profilePage) call(method, path string, body any) *httptest.ResponseRecorder {
@@ -333,8 +355,8 @@ func TestABotThatCannotConnectSaysSo(t *testing.T) {
 	p.town.mu.Unlock()
 	app := p.scan(id)
 	p.waits("支付答疑", botFailed)
-	if b := p.list()["支付答疑"].Bot; !strings.Contains(b.Problem, "app disabled") {
-		t.Fatalf("no reason: %+v", b)
+	if b := p.list()["支付答疑"].Bot; !strings.Contains(b.Problem, "应用停用了") || strings.Contains(b.Problem, "app disabled") {
+		t.Fatalf("no reason he can read: %+v", b)
 	}
 	p.town.mu.Lock()
 	p.town.refused[app] = false
@@ -358,11 +380,56 @@ func TestABotThatCannotConnectSaysSo(t *testing.T) {
 	}
 }
 
+// The line to Feishu breaks and comes back on its own. The page says so all along,
+// without being asked to look again.
+func TestABotThatLostItsLineSaysSoUntilItIsBack(t *testing.T) {
+	p := newProfilePage(t, nil)
+	id := p.create("支付答疑")
+	app := p.scan(id)
+	p.waits("支付答疑", botConnected)
+	news, done := p.h.bus.Subscribe()
+	defer done()
+	until := func(state, problem string) {
+		t.Helper()
+		soon := time.After(4 * time.Second) // well before a try that nobody answers is given up
+		for {
+			if b := p.list()["支付答疑"].Bot; b.State == state && b.Problem == problem {
+				return
+			}
+			select {
+			case <-news:
+			case <-soon:
+				t.Fatalf("the page was not told of %q %q: %+v", state, problem, p.list()["支付答疑"].Bot)
+			}
+		}
+	}
+	const gone = "网络不通，或者飞书没有回应。会自己再试"
+	p.town.mu.Lock()
+	down := make(chan struct{})
+	p.town.down = down
+	line := p.town.open[app]
+	p.town.mu.Unlock()
+	_ = line.CloseNow()
+	until(botConnecting, gone)
+	close(down)
+	time.Sleep(1200 * time.Millisecond) // it tried in vain meanwhile
+	until(botConnecting, gone)
+	p.town.mu.Lock()
+	p.town.down = nil
+	p.town.mu.Unlock()
+	until(botConnected, "")
+}
+
 // Nothing answers in a group yet, and a private message to the bot goes on as it
 // did for the second bots before: the scanner alone, in the profile's words.
 func TestAProfileBotTalksToItsOwnerAloneAndNeverInAGroup(t *testing.T) {
 	cmds := make(chan protocol.DispatchCommandParams, 4)
 	p := newProfilePage(t, cmds)
+	main := p.h.GetFeishuConfig(t.Context())
+	main.DefaultTier = "frontier"
+	if _, err := p.h.SaveFeishuConfigWithSecret(t.Context(), main, "", false); err != nil {
+		t.Fatal(err)
+	}
 	first := p.create("支付答疑")
 	app := p.scan(first)
 	p.waits("支付答疑", botConnected)
@@ -384,6 +451,9 @@ func TestAProfileBotTalksToItsOwnerAloneAndNeverInAGroup(t *testing.T) {
 	content := p.list()["支付答疑"]
 	p.do("PUT", "/"+first, store.ProfileSave{ProfileContent: content.ProfileContent, Base: content.Revision, StyleOf: second}, nil)
 	bot := p.h.feishuMgr.bots[feishuOwnerBinding(domain.FeishuConfig{Mode: "ws", Brand: "feishu", AppID: app, OwnerOpenID: "ou_me_dev1"})]
+	if bot.cfg.DefaultTier != "frontier" {
+		t.Fatalf("a tier of its own: %q", bot.cfg.DefaultTier)
+	}
 	per, err := bot.persona(t.Context(), p.h)
 	if err != nil {
 		t.Fatal(err)
@@ -430,14 +500,33 @@ func TestProfilePageTakesOnlyWhatThereIsToPick(t *testing.T) {
 		"没有的设备":    func(in *store.ProfileSave) { in.Devices = []domain.ProfileItem{{ID: "nod_x", Name: "x"}} },
 		"没有的skill": func(in *store.ProfileSave) { in.Skills = []string{"x"} },
 		"没有名字":     func(in *store.ProfileSave) { in.Name = " " },
+		"名字太长":     func(in *store.ProfileSave) { in.Name = strings.Repeat("长", 33) },
 		"不等人":      func(in *store.ProfileSave) { in.WaitMinutes = 0 },
+		"等太久":      func(in *store.ProfileSave) { in.WaitMinutes = 24*60 + 1 },
 		"文字太长":     func(in *store.ProfileSave) { in.Style = strings.Repeat("a", maxProfileBytes+1) },
 	} {
 		if w := save(edit); w.Code != http.StatusBadRequest {
 			t.Errorf("%s: %d %s", name, w.Code, w.Body)
 		}
 	}
-	p.create("退款答疑")
+	if w := p.call("PUT", "/"+id, map[string]string{"x": strings.Repeat("a", 256<<10)}); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "文字太长了") {
+		t.Errorf("a page of that size: %d %s", w.Code, w.Body)
+	}
+	if idx := h.gateway.sag2(); idx != nil {
+		ag, _, err := h.EnsureDefaults(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for title, status := range map[string]string{"退款手册": "active", "去年的退款手册": "superseded"} {
+			if _, _, err = idx.WriteDoc(ctx, sag2.Document{ID: "doc_" + status, AgentID: string(ag.ID), Kind: "doc", TrustOrigin: "owner", Status: status, Title: title, Body: title, VisibilityRank: domain.VisibilityPrivate}, 1); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if there, err := profileChoices(ctx, h); err != nil || len(there.Docs) != 1 || there.Docs[0].Name != "退款手册" {
+		t.Errorf("to pick from: %+v %v", there.Docs, err)
+	}
+	p.create(" 退款答疑 ")
 	if w := save(func(in *store.ProfileSave) { in.Name = "退款答疑" }); w.Code != http.StatusBadRequest {
 		t.Errorf("two of one name: %d", w.Code)
 	}
@@ -462,6 +551,39 @@ func TestProfilePageTakesOnlyWhatThereIsToPick(t *testing.T) {
 			t.Errorf("%s: %d %s", path, w.Code, w.Body)
 		}
 	}
+}
+
+// He has the page open twice, or on the phone as well.
+func TestEveryOpenPageHearsOfAChange(t *testing.T) {
+	p := newProfilePage(t, nil)
+	news, done := p.h.bus.Subscribe()
+	defer done()
+	heard := func(what string) {
+		t.Helper()
+		found := false
+		for more := true; more; {
+			select {
+			case e := <-news:
+				found = found || e.Type == "profile.updated"
+			default:
+				more = false
+			}
+		}
+		if !found {
+			t.Errorf("%s: nobody was told", what)
+		}
+	}
+	id := p.create("支付答疑")
+	heard("a new one")
+	now := p.list()["支付答疑"]
+	now.Style = "先说结论"
+	p.do("PUT", "/"+id, store.ProfileSave{ProfileContent: now.ProfileContent, Base: 1}, nil)
+	heard("a save")
+	p.do("POST", "/"+id+"/return", map[string]int64{"base": 2, "revision": 1}, nil)
+	heard("going back")
+	p.h.StopFeishu(t.Context()) // no connection that would tell by itself
+	p.scan(id)
+	heard("a bot")
 }
 
 func TestScanOfOneProfileIsNotTheBotOfAnother(t *testing.T) {

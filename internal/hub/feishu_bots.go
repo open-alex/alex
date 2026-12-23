@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"net/http"
 
 	"github.com/larksuite/oapi-sdk-go/v3/ws"
 
@@ -48,10 +49,36 @@ func (b *botConnection) scopeID() string {
 // connected.
 func (b *botConnection) persona(ctx context.Context, h *Hub) (string, error) {
 	p, err := h.store.GetProfile(ctx, b.profile)
-	if errors.Is(err, sql.ErrNoRows) || err == nil && !p.Enabled {
-		err = say.Errorf("这个机器人的 profile 停用了或不在了，请到网页核对后再发一次")
+	if errors.Is(err, sql.ErrNoRows) || err == nil && (!p.Enabled || feishuOwnerBinding(botConfig(p)) != b.scope) {
+		err = errBotOff
 	}
 	return string(p.PersonaID), err
+}
+
+var (
+	errBotOff = say.Errorf("机器人已停用，没有发出。")
+	errNoKey  = say.Errorf("恢复密钥 recovery.key 不在，机器人的密钥打不开。放回原处，再启动 Alex")
+)
+
+// botLine is how the client of a profile's bot reaches Feishu. It asks the
+// profile every time, so whoever still holds the client of a bot that was
+// switched off, deleted or replaced sends nothing more. Taking something back,
+// like the mark on a message, still gets through.
+type botLine struct {
+	h   *Hub
+	bot *botConnection
+}
+
+func (l botLine) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.Method != http.MethodDelete {
+		if _, err := l.bot.persona(r.Context(), l.h); err != nil {
+			if r.Body != nil {
+				_ = r.Body.Close()
+			}
+			return nil, err
+		}
+	}
+	return http.DefaultTransport.RoundTrip(r)
 }
 
 // botConfig has no group in it: a profile does not answer in groups yet.
@@ -75,20 +102,29 @@ func (h *Hub) botClient(ctx context.Context, key string) FeishuClient {
 // of the main one, lives.
 func openBots(ctx context.Context, h *Hub) {
 	h.feishuMgr.mu.Lock()
+	if ctx.Err() != nil { // another start or a stop came first
+		h.feishuMgr.mu.Unlock()
+		return
+	}
 	h.feishuMgr.bots, h.feishuMgr.syncBots = nil, func() { syncBots(ctx, h) }
 	h.feishuMgr.mu.Unlock()
 	logOldBots(ctx, h)
-	profilesChanged(h)
+	if err := profilesChanged(ctx, h); err != nil {
+		feishuLog("停用的机器人还有没收尾的: %v", err)
+	}
 }
 
-// profilesChanged brings the bots in line, if the main one is connected at all.
-func profilesChanged(h *Hub) {
+// profilesChanged brings the bots in line, if the main one is connected at all,
+// and ends what those that are gone were still at.
+func profilesChanged(ctx context.Context, h *Hub) error {
 	h.feishuMgr.mu.Lock()
 	again := h.feishuMgr.syncBots
 	h.feishuMgr.mu.Unlock()
 	if again != nil {
 		again()
 	}
+	h.bus.Publish("profile.updated", map[string]any{})
+	return silenceBots(ctx, h)
 }
 
 // syncBots makes the connections match the profiles: what is new or had failed
@@ -97,9 +133,6 @@ func syncBots(ctx context.Context, h *Hub) {
 	h.feishuMgr.botSync.Lock()
 	defer h.feishuMgr.botSync.Unlock()
 	list, err := h.store.ListProfiles(ctx)
-	if ctx.Err() != nil {
-		return
-	}
 	if err != nil {
 		feishuLog("没读到 profile，机器人的连接没有更新: %v", err)
 		return
@@ -114,11 +147,21 @@ func syncBots(ctx context.Context, h *Hub) {
 		cfg.DefaultTier = primary.DefaultTier
 		b := &botConnection{profile: p.ID, cfg: cfg, scope: feishuOwnerBinding(cfg), state: botConnecting}
 		want[b.scope] = b
+		switch {
+		case primary.AppID == cfg.AppID:
+			b.state, b.problem = botFailed, say.T("它和「渠道」页的主机器人是同一个应用，不能两边都连。请在那边换一个，或者这里换一个")
+			continue
+		case h.vault == nil:
+			b.state, b.problem = botFailed, errNoKey.Error()
+			continue
+		}
 		if secrets[b.scope], _, err = h.vault.GetSecret(ctx, p.Bot.Secret); err != nil {
 			b.state, b.problem = botFailed, say.T("这个机器人的密钥打不开，请重新扫码")
 			continue
 		}
-		b.client = NewOpenLarkFeishuClientWithBaseURL(cfg.Brand, cfg.AppID, secrets[b.scope], feishuStandIn(h, primary))
+		client := NewOpenLarkFeishuClientWithBaseURL(cfg.Brand, cfg.AppID, secrets[b.scope], feishuStandIn(h, primary))
+		client.httpCli.Transport = botLine{h, b}
+		b.client = client
 	}
 	h.feishuMgr.mu.Lock()
 	defer h.feishuMgr.mu.Unlock()
@@ -167,9 +210,21 @@ func (b *botConnection) watch(h *Hub) []ws.ClientOption {
 	return []ws.ClientOption{
 		ws.WithOnReady(up),
 		ws.WithOnReconnected(up),
-		ws.WithOnReconnecting(func() { b.now(h, botConnecting, "") }),
-		ws.WithOnError(func(err error) { b.now(h, botConnecting, err.Error()) }),
+		ws.WithOnReconnecting(func() { b.now(h, botConnecting, whyNotConnected(nil)) }),
+		ws.WithOnError(func(err error) {
+			feishuLog("profile 的机器人没连上: %v", err)
+			b.now(h, botConnecting, whyNotConnected(err))
+		}),
 	}
+}
+
+// whyNotConnected puts what Feishu or the network answered into words the owner
+// can act on.
+func whyNotConnected(err error) string {
+	if refused := (*ws.ClientError)(nil); errors.As(err, &refused) {
+		return say.T("飞书不让它连，多半是应用停用了、密钥换过，或者别的电脑上的 Alex 也连着它。到飞书开发者后台看看，或者换一个机器人")
+	}
+	return say.T("网络不通，或者飞书没有回应。会自己再试")
 }
 
 func (b *botConnection) now(h *Hub, state, problem string) {
@@ -208,6 +263,9 @@ func takeProfileBot(ctx context.Context, h *Hub, id string, bot domain.ProfileBo
 	if err != nil {
 		return err
 	}
+	if h.vault == nil {
+		return errNoKey
+	}
 	bot.Secret = feishuAppSecretVaultKey + ":" + id + ":" + bot.AppID
 	if err := h.vault.SetSecret(ctx, bot.Secret, "channel:feishu", secret); err != nil {
 		return err
@@ -216,27 +274,77 @@ func takeProfileBot(ctx context.Context, h *Hub, id string, bot domain.ProfileBo
 		return errors.Join(err, h.vault.DeleteSecret(ctx, bot.Secret))
 	}
 	replaceOldBot(ctx, h, old, bot.AppID, before.Name)
-	profilesChanged(h)
-	h.bus.Publish("profile.updated", map[string]any{"profile_id": id})
-	return dropBotReplies(ctx, h, before)
+	return profilesChanged(ctx, h)
 }
 
-// dropBotReplies gives up on answers nobody is left to send.
-func dropBotReplies(ctx context.Context, h *Hub, p domain.Profile) error {
-	scope := feishuOwnerBinding(botConfig(p))
-	waiting, err := h.store.ListOutbox(ctx, "pending")
-	if err != nil || scope == "" {
-		return err
-	}
-	for _, row := range waiting {
-		var reply OutboxPayload
-		if json.Unmarshal([]byte(row.PayloadJSON), &reply) == nil && reply.BotScope == scope {
-			if _, err = h.store.UpdateOutboxStatus(ctx, row.ID, "failed", row.RetryCount); err != nil {
-				return err
-			}
+// mainBotFree keeps the main bot from being set up with the application of a
+// profile: Feishu hands every message to just one of two connections.
+func mainBotFree(ctx context.Context, h *Hub, app string) error {
+	list, err := h.store.ListProfiles(ctx)
+	for _, p := range list {
+		if app != "" && p.Bot.AppID == app {
+			return say.Errorf("这个应用是 profile「%s」的机器人，不能两边都用。先在那份 profile 里换一个，或者这里换一个", p.Name)
 		}
 	}
-	return nil
+	return err
+}
+
+// silenceBots ends what still waits for a bot that is gone. The turn is stopped,
+// and both the record of the message and the conversation say that nothing went out.
+func silenceBots(ctx context.Context, h *Hub) error {
+	ctx = context.WithoutCancel(ctx)
+	profiles, err := h.store.ListProfiles(ctx)
+	if err != nil {
+		return err
+	}
+	there := map[string]bool{"": true}
+	for _, p := range profiles {
+		if p.Enabled && p.Bot.AppID != "" {
+			there[feishuOwnerBinding(botConfig(p))] = true
+		}
+	}
+	waiting, err := h.store.ListOutbox(ctx, "pending")
+	if err != nil {
+		return err
+	}
+	said := map[domain.ThreadID]bool{"": true}
+	for _, row := range waiting {
+		var reply OutboxPayload
+		if json.Unmarshal([]byte(row.PayloadJSON), &reply) != nil || there[reply.BotScope] {
+			continue
+		}
+		if _, e := h.store.PatchOutbox(ctx, row.ID, map[string]string{"why": errBotOff.Error()}); e != nil {
+			return e
+		}
+		if _, e := h.store.UpdateOutboxStatus(ctx, row.ID, "canceled", row.RetryCount); e != nil {
+			return e
+		}
+		if e := stopReplyTurn(ctx, h, row.ThreadID, reply.Shown.Turn); e != nil {
+			err = say.Errorf("机器人已经断开，但它正在答的那一轮还没停：%w", e)
+		}
+		if said[row.ThreadID] {
+			continue
+		}
+		said[row.ThreadID] = true
+		if _, e := h.store.AppendMessage(ctx, domain.Message{ChatID: row.ChatID, ThreadID: row.ThreadID, SenderType: "system", SenderID: "hub", Direction: "internal", Content: errBotOff.Error()}); e != nil {
+			return e
+		}
+		h.bus.Publish("thread.updated", map[string]any{"thread_id": row.ThreadID})
+	}
+	return err
+}
+
+func stopReplyTurn(ctx context.Context, h *Hub, thread domain.ThreadID, turn domain.MessageID) error {
+	if thread == "" || turn == "" {
+		return nil
+	}
+	turns, err := h.store.LiveTurns(ctx, thread)
+	for _, d := range turns {
+		if d.Item.InputID == turn {
+			_, err = stopTurn(ctx, h, d, "bot switched off")
+		}
+	}
+	return err
 }
 
 func (h *Hub) checkBot(scope string, b *botConnection) bool {
