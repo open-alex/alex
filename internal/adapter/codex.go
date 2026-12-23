@@ -292,7 +292,7 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 	// Only this goroutine assembles the public text. A new native turn must
 	// not inherit an earlier answer when the next turn fails to produce one.
 	var lastText strings.Builder
-	var terminal, partial bool
+	var terminal, partial, begun bool
 	var writeErr error
 	var end []protocol.AdapterEvent
 	finish := func(events ...protocol.AdapterEvent) {
@@ -412,7 +412,7 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 		switch method {
 		case "turn/started":
 			lastText.Reset()
-			terminal, partial = false, false
+			terminal, partial, begun = false, false, true
 			if turn, ok := params["turn"].(map[string]any); ok {
 				c.mu.Lock()
 				cs.turnID, _ = turn["id"].(string)
@@ -475,20 +475,22 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 			}
 		case "thread/tokenUsage/updated":
 			if tu, ok := params["tokenUsage"].(map[string]any); ok {
-				if inTok, cached, cw, outTok, emit := computeCodexUsageDelta(cs, tu); emit {
+				// Taken up again, a thread first repeats what it had used before.
+				if inTok, cached, cw, outTok, emit := computeCodexUsageDelta(cs, tu); emit && begun {
 					usedModel := cs.resolvedModel
 					if usedModel == "" {
 						usedModel = req.Model
 					}
 					c.emit(protocol.AdapterEvent{
-						SessionID:    req.SessionID,
-						Kind:         "usage",
-						Model:        usedModel,
-						InputTokens:  inTok,
-						CachedTokens: cached,
-						CacheWrite:   cw,
-						OutputTokens: outTok,
-						PrefixReused: cached > 0,
+						SessionID:     req.SessionID,
+						Kind:          "usage",
+						Model:         usedModel,
+						InputTokens:   inTok,
+						CachedTokens:  cached,
+						CacheWrite:    cw,
+						OutputTokens:  outTok,
+						PrefixReused:  cached > 0,
+						ContextTokens: inTok,
 					})
 				}
 			}

@@ -1136,13 +1136,14 @@ func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEven
 		})
 	case "usage":
 		d.recordAndSend(ctx, ev.SessionID, protocol.EventUsageReported, map[string]any{
-			"model":         ev.Model,
-			"input_tokens":  ev.InputTokens,
-			"cached_tokens": ev.CachedTokens,
-			"cache_write":   ev.CacheWrite,
-			"output_tokens": ev.OutputTokens,
-			"cost_usd":      ev.CostUSD,
-			"prefix_reused": ev.PrefixReused,
+			"model":          ev.Model,
+			"input_tokens":   ev.InputTokens,
+			"cached_tokens":  ev.CachedTokens,
+			"cache_write":    ev.CacheWrite,
+			"output_tokens":  ev.OutputTokens,
+			"context_tokens": ev.ContextTokens,
+			"cost_usd":       ev.CostUSD,
+			"prefix_reused":  ev.PrefixReused,
 		})
 	case "compacted":
 		d.recordAndSend(ctx, ev.SessionID, protocol.EventContextCompacted, map[string]any{})

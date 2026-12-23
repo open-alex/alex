@@ -278,6 +278,7 @@ func ParsePiStreamLine(sid domain.SessionID, model, line string) (ev *protocol.A
 			event.PrefixReused = event.CachedTokens > 0
 			cost, _ := usage["cost"].(map[string]any)
 			event.CostUSD, _ = cost["total"].(float64)
+			event.ContextTokens = event.InputTokens
 		}
 		return event, false, false, "", ""
 	case "init", "session":

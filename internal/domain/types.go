@@ -614,6 +614,7 @@ type UsageEvent struct {
 	CacheWriteTokens  int64
 	OutputTokens      int64
 	CostUSD           float64
+	ContextTokens     int64 // what the last call had to read, 0 if not known; the others are sums
 	PrefixReused      bool
 	CreatedAt         time.Time
 }

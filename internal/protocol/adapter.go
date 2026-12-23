@@ -67,6 +67,7 @@ type AdapterEvent struct {
 	CostUSD        float64
 	PrefixReused   bool
 	ErrorClass     domain.ErrorClass
+	ContextTokens  int64 // what the last call of the model was given to read; the others are sums
 	ErrorMessage   string
 }
 

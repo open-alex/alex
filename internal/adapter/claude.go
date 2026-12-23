@@ -2,6 +2,7 @@ package adapter
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -177,6 +178,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 	tools := map[string]string{}
 	var partial bool
 	var gotResult bool
+	var given int64      // what the last call had to read
 	var answers []string // Claude speaks again once a command in the background is done
 	resolvedModel := req.Model
 	for sc.Scan() {
@@ -189,6 +191,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 			continue
 		}
 		typ, _ := raw["type"].(string)
+		parent, _ := raw["parent_tool_use_id"].(string) // set for what a helper of Claude's does
 		switch typ {
 		case "stream_event":
 			if ev, ok := raw["event"].(map[string]any); ok {
@@ -242,6 +245,9 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 			}
 		case "assistant":
 			if msg, ok := raw["message"].(map[string]any); ok {
+				if usage, ok := msg["usage"].(map[string]any); ok && parent == "" {
+					given = cmp.Or(int64FromAny(usage["input_tokens"])+int64FromAny(usage["cache_creation_input_tokens"])+int64FromAny(usage["cache_read_input_tokens"]), given)
+				}
 				if arr, ok := msg["content"].([]any); ok {
 					for _, item := range arr {
 						m, ok := item.(map[string]any)
@@ -333,8 +339,10 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 					CachedTokens: crTok,
 					CacheWrite:   ccTok,
 					OutputTokens: outTok,
-					CostUSD:      cost,
-					PrefixReused: crTok > 0,
+					// Without calls of its own to go by, it was one call.
+					ContextTokens: cmp.Or(given, inTok+ccTok+crTok),
+					CostUSD:       cost,
+					PrefixReused:  crTok > 0,
 				})
 			}
 			if isErr {

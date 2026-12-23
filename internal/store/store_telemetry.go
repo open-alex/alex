@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"sort"
 	"strings"
@@ -302,10 +303,10 @@ func (s *Store) GetThreadUsageSummary(ctx context.Context, threadID domain.Threa
 		arg   string
 	)
 	if sessionID != "" {
-		query = `SELECT harness, ` + inclusiveInputSQL + `, cached_input_tokens, output_tokens, cost_usd FROM usage_events WHERE session_id = ? ORDER BY created_at ASC`
+		query = `SELECT harness, ` + inclusiveInputSQL + `, cached_input_tokens, output_tokens, cost_usd, context_tokens FROM usage_events WHERE session_id = ? ORDER BY created_at ASC`
 		arg = string(sessionID)
 	} else if threadID != "" {
-		query = `SELECT harness, ` + inclusiveInputSQL + `, cached_input_tokens, output_tokens, cost_usd FROM usage_events WHERE thread_id = ? ORDER BY created_at ASC`
+		query = `SELECT harness, ` + inclusiveInputSQL + `, cached_input_tokens, output_tokens, cost_usd, context_tokens FROM usage_events WHERE thread_id = ? ORDER BY created_at ASC`
 		arg = string(threadID)
 	} else {
 		return sum, nil
@@ -319,13 +320,13 @@ func (s *Store) GetThreadUsageSummary(ctx context.Context, threadID domain.Threa
 
 	allCodex := true
 	monotonic := true
-	var prevIn, lastIn, lastCached, lastOut int64
+	var prevIn, lastIn, lastCached, lastOut, given int64
 
 	for rows.Next() {
 		var harness string
 		var inTok, cached, outTok int64
 		var cost float64
-		if err := rows.Scan(&harness, &inTok, &cached, &outTok, &cost); err != nil {
+		if err := rows.Scan(&harness, &inTok, &cached, &outTok, &cost, &given); err != nil {
 			return sum, err
 		}
 		if harness != string(domain.HarnessCodex) {
@@ -347,14 +348,16 @@ func (s *Store) GetThreadUsageSummary(ctx context.Context, threadID domain.Threa
 		sum.OutputTokens += outTok
 		sum.TotalTokens += inTok + outTok
 		sum.CostUSD += cost
-		sum.LatestInputTokens = inTok
+		// A turn that used tools called the model several times, and its tokens are
+		// the sum. How full the context is shows in the last call alone.
+		sum.LatestInputTokens = cmp.Or(given, inTok)
 	}
 	if err := rows.Err(); err != nil {
 		return sum, err
 	}
 
 	// Read-side calibration for legacy Codex rows recorded as cumulative thread totals.
-	if allCodex && sum.Turns >= 2 && monotonic && lastIn > sum.ContextWindow && prevIn > 0 && lastIn > prevIn {
+	if given == 0 && allCodex && sum.Turns >= 2 && monotonic && lastIn > sum.ContextWindow && prevIn > 0 && lastIn > prevIn {
 		sum.InputTokens = lastIn
 		sum.CachedInputTokens = lastCached
 		sum.OutputTokens = lastOut
