@@ -250,8 +250,10 @@ func (h *Hub) fireTrigger(ctx context.Context, tr domain.Trigger, reason string)
 			return false, err
 		}
 	case "once":
-		tr.Enabled = false
-		_ = h.store.UpdateTrigger(ctx, tr)
+		if !tr.NextRunAt.After(now) { // trying it out before leaves its time alone
+			tr.Enabled = false
+			_ = h.store.UpdateTrigger(ctx, tr)
+		}
 	}
 
 	// Coalesce storm protection: if a run for the same coalesce_key is already active, collapse into 1 trailing mark.

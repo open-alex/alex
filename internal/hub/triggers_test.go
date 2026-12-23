@@ -306,3 +306,26 @@ func TestScheduledTaskGoesOnInItsOwnConversation(t *testing.T) {
 		t.Errorf("sorted like the owner's own words: %+v %v", routes, err)
 	}
 }
+
+// The owner tries a reminder out before its time. It still comes at its time.
+func TestTryingOutAOneOffLeavesItsTime(t *testing.T) {
+	h, mac := ownerDesk(t)
+	start := time.Date(2026, 12, 23, 19, 0, 0, 0, time.Local)
+	setTestNow(h, start)
+	tr := scheduled(t, h, "once", "2026-12-23 20:00")
+	if w := webCall(t, h, "POST", "/api/v1/triggers/"+string(tr.ID)+"/fire", nil, nil); w.Code != http.StatusOK {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	mac.rest(1)
+	if got, _ := h.store.GetTrigger(t.Context(), tr.ID); !got.Enabled || !got.NextRunAt.Equal(tr.NextRunAt) {
+		t.Fatalf("enabled=%v next=%s after a try, want %s", got.Enabled, got.NextRunAt, tr.NextRunAt)
+	}
+	setTestNow(h, start.Add(time.Hour))
+	if n := h.TickTriggers(t.Context()); n != 1 {
+		t.Fatalf("%d runs at eight", n)
+	}
+	mac.rest(2)
+	if got, _ := h.store.GetTrigger(t.Context(), tr.ID); got.Enabled {
+		t.Fatal("still waits for a time that has passed")
+	}
+}
