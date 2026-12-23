@@ -116,14 +116,16 @@ func noteOnce(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session
 		case outcome != "done":
 			u.Hold, u.Why = store.HoldHalf, say.T("这一轮没做完，%s 改了还没有检查和提交。", u.What())
 		case stale:
-			u.Hold, u.Why = store.HoldRevised, say.T("执行期间目标或托管范围变了，%s 改了还没有检查和提交。", u.What())
+			keepBack(u, store.HoldRevised)
 		case domain.NormalizePermissionMode(sess.PermissionMode) == domain.PermBypass:
-			u.Hold, u.Why = store.HoldFree, say.T("这一轮完全放开，改了 %d 个文件，没有检查和提交：%s。", len(u.Files), store.Names(u.Files))
+			keepBack(u, store.HoldFree)
 		case r.Files == nil && r.Change.Conflict != "":
 			u.Hold, u.Why = store.HoldBlocked, say.T("%s。", r.Change.Conflict)
 		}
 	} else if repair && outcome == "done" {
 		u.Why = say.T("返修没有产生新改动，已停止重复检查。")
+	} else if was != nil && !slices.Equal(u.Files, was.Files) {
+		keepBack(u, u.Hold)
 	}
 	h.checkNext(ctx, &c, project)
 	if outcome == "handed on" || !apart && u.Hold != "" && outcome == "failed" && stepsLeft(ctx, h, mid) {
@@ -202,6 +204,22 @@ func (h *Hub) checkNext(ctx context.Context, c *store.MissionControl, p store.Ho
 		c.Evidence = nil
 	}
 	c.Rest(now, now.Add(stallInterval))
+}
+
+// keepBack keeps files from being checked. Where the reason names them, it names those
+// that are left.
+func keepBack(u *store.Uncommitted, why store.Hold) {
+	u.Hold = why
+	switch why {
+	case store.HoldHalf:
+		u.Why = say.T("有一轮没做完，%s 改了还没有检查和提交。", u.What())
+	case store.HoldStopped:
+		u.Why = say.T("你停下了检查，%s 改了还没有提交。", u.What())
+	case store.HoldRevised:
+		u.Why = say.T("执行期间目标或托管范围变了，%s 改了还没有检查和提交。", u.What())
+	case store.HoldFree:
+		u.Why = say.T("这一轮完全放开，改了 %d 个文件，没有检查和提交：%s。", len(u.Files), store.Names(u.Files))
+	}
 }
 
 // askWhy names the files that go along only with the owner's word, and whose
@@ -402,7 +420,10 @@ func lookAgain(ctx context.Context, h *Hub, mid domain.MissionID, c store.Missio
 		if !slices.Contains(u.Threads, turn.ThreadID) {
 			u.Threads = append(u.Threads, turn.ThreadID)
 		}
-		u.Hold, u.Why, u.Revision = store.HoldHalf, say.T("有一轮没做完，%s 改了还没有检查和提交。", u.What()), m.CurrentRevisionNo
+		u.Revision = m.CurrentRevisionNo
+		keepBack(u, store.HoldHalf)
+	} else if was != nil && !slices.Equal(u.Files, was.Files) {
+		keepBack(u, u.Hold)
 	}
 	if was == nil || was.Hold != "" || u.Hold != "" || was.Look || c.Job == nil || u.Change.After != was.Change.After { // otherwise the check that is running is of just that
 		h.checkNext(ctx, &c, project)
@@ -443,10 +464,10 @@ func watchHeld(ctx context.Context, h *Hub, mid domain.MissionID, c store.Missio
 	if err != nil || json.Unmarshal(raw, &got) != nil || got.Files == nil {
 		return false
 	}
-	lies := func(files []string) bool {
-		return slices.ContainsFunc(files, func(f string) bool { return slices.Contains(got.Files.Left, f) })
+	missing := func(files []string) bool {
+		return slices.ContainsFunc(files, func(f string) bool { return !slices.Contains(got.Files.Left, f) })
 	}
-	return (!lies(u.Files) || u.Hold == store.HoldAsk && !lies(u.Ask)) && lookAgain(ctx, h, mid, c)
+	return (missing(u.Files) || u.Hold == store.HoldAsk && missing(u.Ask)) && lookAgain(ctx, h, mid, c)
 }
 
 // checkNow has the files checked as they are, because the owner says so. What he
@@ -530,7 +551,7 @@ func stopCheck(ctx context.Context, h *Hub, tid domain.ThreadID) (string, error)
 		return say.T("检查已经通过，正在提交，停不下来。提交完会告诉你。"), nil
 	}
 	job := c.Job
-	u.Hold, u.Why = store.HoldStopped, say.T("你停下了检查，%s 改了还没有提交。", u.What())
+	keepBack(u, store.HoldStopped)
 	c.Rest(now, now)
 	if _, err = h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Now: now}); err != nil {
 		return "", err

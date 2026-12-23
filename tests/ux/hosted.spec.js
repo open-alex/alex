@@ -325,7 +325,7 @@ async function exercise(page, info, { needOwner = false, missingTool = false, st
     await expect(page.locator("[data-progress-lane=doing]")).toContainText(
       "修复计算结果",
     );
-    const pending = page.locator("[data-progress-lane=doing] details");
+    const pending = page.locator("[data-progress-lane=doing] details").filter({ hasText: "完成清单" });
     await expect(pending.locator("summary")).toHaveText(/完成清单 · 0\/2/);
     await pending.locator("summary").click();
     await expect(pending).toContainText("分支集成 · 待核验");

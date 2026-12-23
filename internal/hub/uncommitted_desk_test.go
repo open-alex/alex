@@ -84,6 +84,7 @@ func newSite(t *testing.T) *site {
 	mac.answer = s.answer
 	mac.mu.Unlock()
 	h.SetClock(s.time)
+	s.beat()
 	return s
 }
 
@@ -268,12 +269,13 @@ func (s *site) settle() {
 	s.t.Helper()
 	ctx := s.t.Context()
 	for last := ""; ; {
+		// Alex gives a turn it is just sending five seconds to show up. The clock
+		// here skips them, so the device names that turn itself.
+		coming := s.coming()
 		s.takesUp()
 		s.later(time.Minute)
 		if s.up {
-			beats := s.beats()
-			s.mac.heartbeat(s.active()...)
-			waitForCondition(s.t, 10*time.Second, func() bool { return s.beats() > beats }, "the answer to a heartbeat")
+			s.beat(coming...)
 		}
 		sendWaiting(ctx, s.h)
 		waitForCondition(s.t, 10*time.Second, func() bool { _, busy := s.h.placing.Load(holding{}); return !busy }, "words that waited to go out")
@@ -295,10 +297,31 @@ func (s *site) settle() {
 	}
 }
 
+// coming are the turns Alex has yet to send.
+func (s *site) coming() (out []domain.SessionID) {
+	s.t.Helper()
+	live, err := s.h.store.LiveTurns(s.t.Context(), "")
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	for _, d := range live {
+		if d.State == "queued" {
+			out = append(out, d.Item.SessionID)
+		}
+	}
+	return out
+}
+
 // takesUp waits until the device has what Alex sent it, and has it begin.
 func (s *site) takesUp() {
 	s.t.Helper()
 	if s.up {
+		waitForCondition(s.t, 10*time.Second, func() bool {
+			return !slices.ContainsFunc(s.coming(), func(sid domain.SessionID) bool {
+				sess, err := s.h.store.GetSession(s.t.Context(), sid)
+				return err != nil || sess.Status == domain.SessionRunning
+			})
+		}, "a turn that is just being sent")
 		live, err := s.h.store.LiveTurns(s.t.Context(), "")
 		if err != nil {
 			s.t.Fatal(err)
@@ -310,6 +333,15 @@ func (s *site) takesUp() {
 		}
 	}
 	s.begin()
+}
+
+// beat has Alex compare what runs with what the device says. It does so message
+// by message, so after the answer it has also done so for the last connection.
+func (s *site) beat(coming ...domain.SessionID) {
+	s.t.Helper()
+	beats := s.beats()
+	s.mac.heartbeat(append(s.active(), coming...)...)
+	waitForCondition(s.t, 10*time.Second, func() bool { return s.beats() > beats }, "the answer to a heartbeat")
 }
 
 func (s *site) beats() int {
@@ -392,6 +424,7 @@ func (s *site) back() {
 	s.t.Helper()
 	s.mac.connect(s.active()...)
 	s.up = true
+	s.beat()
 	for _, ev := range s.unheard {
 		s.arrives(ev)
 	}

@@ -527,6 +527,19 @@ func TestTheRecordFollowsTheFiles(t *testing.T) {
 			t.Fatalf("%+v", c.Uncommitted)
 		}
 	})
+	t.Run("两轮改了不同文件，只撤销后一轮", func(t *testing.T) {
+		s, tid, mid, _ := half(t)
+		_, turn := s.says(tid, "接着改标题", map[string]any{"permission_mode": "default"})
+		s.edit("title.go", "2")
+		mustStop(t, s.h, tid, "正在停止")
+		s.ends(turn, "killed")
+		s.wants(mid, "等你", "review", "login.go、title.go 改了还没有检查和提交")
+		s.undo(turn)
+		s.wants(mid, "等你", "review", "login.go 改了还没有检查和提交")
+		if u := s.control(mid).Uncommitted; !slices.Equal(u.Files, []string{"login.go"}) {
+			t.Fatalf("%+v", u)
+		}
+	})
 	t.Run("本人改回去", func(t *testing.T) {
 		s, _, mid, _ := half(t)
 		s.edit("login.go", "1")

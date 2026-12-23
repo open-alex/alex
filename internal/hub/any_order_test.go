@@ -196,6 +196,11 @@ func (w *world) looksAt(mid domain.MissionID) {
 			w.fail("检查还没有结果就能确认做完：%d %s", code, body)
 		}
 	default:
+		for _, f := range []string{"login.go", "title.go", "new.go"} {
+			if !slices.Contains(w.site.left(), f) && (slices.Contains(u.Files, f) || strings.Contains(detail, f)) {
+				w.fail("%s 已经没有改动了，却还写着它：%s", f, detail)
+			}
+		}
 		if lane != "等你" || it.Recheck == "" || !slices.Equal(it.Files, u.Files) || !strings.Contains(detail, strings.TrimSuffix(u.Why, "。")) && phase != "failed" {
 			w.fail("%s 停着，却显示 %s · %s · %s（按钮 %q，文件 %v）", u.Hold, lane, phase, detail, it.Recheck, it.Files)
 		}
