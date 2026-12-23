@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -172,6 +173,11 @@ func (s *resumeSite) launch() *node.Daemon {
 	var ready []domain.NodeHarness
 	for kind := range ads {
 		ready = append(ready, domain.NodeHarness{Harness: kind, Status: "ready"})
+	}
+	if signal.Ignored(os.Interrupt) {
+		// So it is under test2json, and executors would inherit that and not hear a
+		// stop before the next signal. The real program listens, which undoes it.
+		signal.Notify(make(chan os.Signal, 1), os.Interrupt)
 	}
 	ctx, cancel := context.WithCancel(s.Context())
 	d, err := node.NewDaemon(ctx, node.DaemonConfig{NodeID: "nod_mac", NodeName: "mac", NodeDir: filepath.Join(s.dir, "node"), HubWSURL: s.url,

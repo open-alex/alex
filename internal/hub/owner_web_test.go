@@ -497,6 +497,7 @@ func addMission(t *testing.T, h *Hub, title string) domain.MissionID {
 func TestWordsAreLeftToTheModel(t *testing.T) {
 	for name, tell := range ownerEntries {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel() // some hundred turns for each entry
 			h, cmds := ownerSite(t)
 			addMission(t, h, "登录页")
 			addMission(t, h, "支付改造")
