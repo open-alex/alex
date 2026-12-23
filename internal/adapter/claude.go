@@ -177,6 +177,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 	tools := map[string]string{}
 	var partial bool
 	var gotResult bool
+	var answers []string // Claude speaks again once a command in the background is done
 	resolvedModel := req.Model
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
@@ -339,8 +340,16 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 			if isErr {
 				errClass := classifyClaudeError(reason, lastText)
 				_ = cmd.Wait()
+				if len(answers) > 0 {
+					c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "message", Text: strings.Join(answers, "\n\n")})
+				}
 				c.emitError(req.SessionID, errClass, lastText)
 				return
+			}
+			if n := len(answers); n > 0 && strings.HasPrefix(lastText, answers[n-1]) {
+				answers[n-1] = lastText // the same again, or with more to it
+			} else if lastText != "" {
+				answers = append(answers, lastText)
 			}
 		}
 	}
@@ -368,6 +377,9 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 	if !gotResult || lastText == "" {
 		c.emitError(req.SessionID, domain.ErrProtocol, "Claude stream ended without a complete response")
 		return
+	}
+	if len(answers) > 0 {
+		lastText = strings.Join(answers, "\n\n")
 	}
 	c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "message", Text: lastText})
 	c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "completed"})
