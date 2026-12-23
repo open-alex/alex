@@ -25,6 +25,8 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
 import { api } from "@/api/client";
 import { useHubEvents } from "@/api/useEvents";
+import { useAlex } from "@/api/meet";
+import { AlexFace } from "@/components/AlexFace";
 import { Button } from "@/components/affect/button-clean";
 import { IconButton } from "@/components/affect/icon-button-clean";
 import { Popover } from "@/components/affect/popover-clean";
@@ -132,6 +134,7 @@ export function Shell({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  const alex = useAlex();
   const statusQ = useQuery({ queryKey: ["status"], queryFn: api.status, refetchInterval: 10000 });
   const config = statusQ.data?.runtime_config;
   useEffect(() => { if (config) followLanguage(config.language ?? "zh"); }, [config]);
@@ -187,14 +190,9 @@ export function Shell({ children }: { children: ReactNode }) {
           }`}
         >
           <div className="flex min-w-0 items-center gap-2">
-            <span
-              aria-hidden="true"
-              className="inline-flex size-[22px] shrink-0 items-center justify-center rounded-[6px] border border-[var(--border-strong)] bg-[var(--card)] text-[11.5px] font-semibold text-[var(--ink)]"
-            >
-              A
-            </span>
+            <AlexFace {...alex} />
             {!collapsed && (
-              <span className="truncate text-[13px] font-semibold tracking-tight text-[var(--ink)]">Alex</span>
+              <span className="truncate text-[13px] font-semibold tracking-tight text-[var(--ink)]">{alex.name}</span>
             )}
           </div>
           {!collapsed && (

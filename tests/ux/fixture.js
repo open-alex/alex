@@ -88,12 +88,21 @@ export const test = base.extend({
       await mkdir(join(home,"nodes","local"),{recursive:true});
       await writeFile(join(home,"nodes","local","project-roots.json"),JSON.stringify([home]));
       if (entry === "domain") hop = await ownerHTTPS(home, options);
-      child = spawn(binary, ["hub", "serve", "--addr", "127.0.0.1:0", "--local-harnesses", claude ? "fake,cc" : "fake",
-        ...(hop ? ["--owner-origin", hop.origin, "--trusted-proxy", "127.0.0.1/32"] : [])], options);
-      child.stderr.on("data", chunk => { log += chunk; });
-      const address = () => log.match(/hub listening on (http:\/\/127\.0\.0\.1:\d+)/)?.[1];
-      await expect.poll(address).toBeTruthy();
-      const url = address();
+      const serve = async (addr) => {
+        child = spawn(binary, ["hub", "serve", "--addr", addr, "--local-harnesses", claude ? "fake,cc" : "fake",
+          ...(hop ? ["--owner-origin", hop.origin, "--trusted-proxy", "127.0.0.1/32"] : [])], options);
+        let said = "";
+        child.stderr.on("data", chunk => { log += chunk; said += chunk; });
+        const address = () => said.match(/hub listening on (http:\/\/127\.0\.0\.1:\d+)/)?.[1];
+        await expect.poll(address).toBeTruthy();
+        return address();
+      };
+      const url = await serve("127.0.0.1:0");
+      // The same data at the same address, as after an update.
+      const restart = async () => {
+        await stop(child);
+        await serve(new URL(url).host);
+      };
       if (volume) for (const { id, name } of devices.filter((d) => d.name !== "local" && !d.away)) {
         const own = join(home, "devices", id);
         await mkdir(own, { recursive: true });
@@ -106,7 +115,7 @@ export const test = base.extend({
       });
       expect(setup.ok).toBeTruthy();
       if (hop) hop.hub = url;
-      await use({ url: hop?.origin ?? url, token: hop?.token, hub: url }); // devices connect to hub
+      await use({ url: hop?.origin ?? url, token: hop?.token, hub: url, restart }); // devices connect to hub
     } finally {
       hop?.close();
       await Promise.all([...others, child].map(stop));

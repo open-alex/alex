@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import { useRef, useLayoutEffect } from "react";
 import "./library.css";
-import { ProfileSources } from "./ProfileSources";
+import { AlexLook, MeetAgain, ProfileExtras } from "./ProfileExtras";
 import { TransitionCard } from "./TransitionCard";
 import { AppearanceCard } from "./AppearanceCard";
 import { ExtensionCard } from "./ExtensionCard";
@@ -53,6 +53,7 @@ const fields = [
   ["style", t`助理风格`, 1000],
   ["focus", t`近期关注`, 1000],
   ["tools", t`常用工具`, 1000],
+  ["projects", t`各项目的约定`, 2000],
 ] as const;
 function ReadingField({
   label,
@@ -120,6 +121,8 @@ function PersonalForm({
     draft.style !== saved.style ||
     draft.focus !== saved.focus ||
     draft.tools !== saved.tools ||
+    draft.assistant !== saved.assistant ||
+    draft.projects !== saved.projects ||
     draft.web_enabled !== saved.web_enabled ||
     (draft.bind_feishu ?? saved.feishu_bound) !== saved.feishu_bound;
   useEffect(() => {
@@ -131,6 +134,7 @@ function PersonalForm({
     onSuccess: (result) => {
       setDraft(null);
       qc.setQueryData(profileKey, result);
+      void qc.invalidateQueries({ queryKey: ["look"] });
     },
   });
   // 开关一直没碰过，填完称呼多半就是想用起来。
@@ -170,7 +174,8 @@ function PersonalForm({
                 <label htmlFor="profile-name">{t`修改称呼`}</label>
               </div>
             </div>
-            <ProfileSources dirty={dirty} />
+            <AlexLook name={draft.assistant ?? ""} change={(assistant) => edit({ assistant })} />
+            <MeetAgain saved={saved} dirty={dirty} />
             {fields.map(([key, label, limit]) => (
               <ReadingField
                 key={key}
@@ -180,6 +185,7 @@ function PersonalForm({
                 change={(v) => edit({ [key]: v })}
               />
             ))}
+            <ProfileExtras saved={saved} dirty={dirty} />
             <Link className="profile-link" href="/settings?section=scope">
               <ShieldCheck size={17} />{t`使用范围`}<span className={hint}>
                 {[

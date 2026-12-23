@@ -67,6 +67,7 @@ import {
 } from "@/components/chat/chatUtils";
 import { TurnTimeline } from "@/components/chat/LiveExecutionTimeline";
 import { MoveMessage } from "@/components/chat/MoveMessage";
+import { MeetPanel } from "@/components/Meet";
 import { WaitingMessage } from "@/components/chat/WaitingMessage";
 import { FoldedText } from "@/components/chat/FoldedText";
 import { scrollToMessage } from "@/components/chat/scrollToMessage";
@@ -1130,6 +1131,7 @@ export function ChatPage() {
                       <MarkdownMessage content={coverage} />
                     </Card>
                   )}
+                  {!past && <MeetPanel thread={activeId} />}
                   {!past && <ThreadProgress key={activeId} id={detailQ.data?.thread.MissionID} thread={activeId} />}
                   {aprs.map((a) => {
                     return (

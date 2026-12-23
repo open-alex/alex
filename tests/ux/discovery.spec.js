@@ -6,14 +6,13 @@ import { join } from "node:path";
 const btn = (page, name) => page.getByRole("button", { name, exact: true });
 for (const width of [390, 1440]) {
   test(
-    width + "px 从本人对话生成画像并检查来源，保存不扩大共用范围",
+    width + "px 照原话记下长期偏好并找得到出处，保存不扩大共用范围",
     async ({ page }) => {
       await page.setViewportSize({ width, height: 860 });
       await page.goto("/settings");
-      await btn(page, "来源与更新记录").click();
-      await page.getByText("同时整理 Alex 本人对话", { exact: true }).click();
+      await page.getByText("记下你在对话里说的长期偏好", { exact: true }).click();
       await expect(
-        page.getByRole("switch", { name: "同时整理 Alex 本人对话" }),
+        page.getByRole("switch", { name: "记下你在对话里说的长期偏好" }),
       ).toBeChecked();
       await page.goto("/c");
       await page
@@ -29,7 +28,6 @@ for (const width of [390, 1440]) {
       const origin = page.url();
       await page.goto("/settings");
       await expect(page.getByLabel("我的称呼")).toHaveValue("小林");
-      await btn(page, "来源与更新记录").click();
       await page.getByText("本人自述来源").click();
       await expect(
         page.getByRole("link", { name: "查看原对话" }).first(),
@@ -52,10 +50,9 @@ for (const width of [390, 1440]) {
         page.getByRole("switch", { name: "在本人网页共用档案" }),
       ).not.toBeChecked();
       await settingsSection(page,"profile","个人档案");
-      await btn(page, "来源与更新记录").click();
-      await page.getByText("同时整理 Alex 本人对话", { exact: true }).click();
+      await page.getByText("记下你在对话里说的长期偏好", { exact: true }).click();
       await expect(
-        page.getByRole("switch", { name: "同时整理 Alex 本人对话" }),
+        page.getByRole("switch", { name: "记下你在对话里说的长期偏好" }),
       ).not.toBeChecked();
       await expect(page.getByLabel("我的称呼")).toHaveValue("");
       await expect(page.getByLabel("沟通偏好", { exact: true })).toHaveValue(
