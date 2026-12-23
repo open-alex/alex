@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -262,6 +263,60 @@ func TestTurnThatWaitsHoldsUpNothing(t *testing.T) {
 	r.wantText("new.txt", "")
 	r.turn("echo y > new.txt")
 	r.wantText("new.txt", "y\n")
+}
+
+// To look at a big checkout, or to make a copy of it, takes a while.
+func TestBeginningATurnHoldsUpNothing(t *testing.T) {
+	t.Parallel()
+	for name, set := range map[string]func(*protocol.DispatchCommandParams){"there": func(*protocol.DispatchCommandParams) {}, "in a copy": auto} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r, git := newChangesRig(t, func(d *Daemon) {
+				d.cfg.Adapters[domain.HarnessCC] = &listens{HarnessAdapter: d.cfg.Adapters[domain.HarnessCC]}
+			})
+			git("config", "filter.slow.clean", "touch '"+r.repo+"/.git/adding'; while [ ! -e '"+r.repo+"/.git/on' ]; do sleep .05; done; cat")
+			put(t, r.repo, ".gitattributes", "*.slow filter=slow\n")
+			put(t, r.repo, "a.slow", "x\n")
+			r.begin("echo x > new.txt", set)
+			for limit := time.Now().Add(time.Minute); ; time.Sleep(10 * time.Millisecond) {
+				if _, err := os.Stat(filepath.Join(r.repo, ".git", "adding")); err == nil {
+					break
+				} else if time.Now().After(limit) {
+					t.Fatal("the turn never began")
+				}
+			}
+			if msg := r.reply(r.stop("another")); msg.Error == nil || msg.Error.Code != protocol.CodeNotRunning {
+				t.Fatalf("%+v", msg)
+			}
+			said := r.send(protocol.MethodSteerTurn, protocol.SteerTurnParams{CommandID: "words", SessionID: "ses", Prompt: "顺便"})
+			time.Sleep(300 * time.Millisecond)
+			put(t, r.repo, ".git/on", "")
+			if msg := r.reply(said); msg.Error != nil {
+				t.Fatalf("not taken in by the turn that was about to begin: %+v", msg.Error)
+			}
+			if kind, end := r.event(protocol.EventSessionError, protocol.EventSessionCompleted); kind != protocol.EventSessionCompleted {
+				t.Fatalf("%s %v", kind, end)
+			}
+		})
+	}
+}
+
+// listens takes words in from the moment its turn has begun.
+type listens struct {
+	protocol.HarnessAdapter
+	begun atomic.Bool
+}
+
+func (l *listens) StartOrResume(ctx context.Context, req protocol.AdapterStartRequest) error {
+	defer l.begun.Store(true)
+	return l.HarnessAdapter.StartOrResume(ctx, req)
+}
+
+func (l *listens) Steer(context.Context, domain.SessionID, string) error {
+	if !l.begun.Load() {
+		return errNotRunning
+	}
+	return nil
 }
 
 // startsSlowly lets a test in when an executor is about to be started.

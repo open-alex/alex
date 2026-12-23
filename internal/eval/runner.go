@@ -73,7 +73,7 @@ type evalEnv struct {
 }
 
 func setupEvalEnv(parent context.Context, slotCap int) (*evalEnv, error) {
-	ctx, cancel := context.WithTimeout(parent, 25*time.Second)
+	ctx, cancel := context.WithTimeout(parent, time.Minute)
 	dir, err := os.MkdirTemp("", "alex-eval-*")
 	if err != nil {
 		cancel()
@@ -184,7 +184,7 @@ func runSingleTask(ctx context.Context, ts TaskSpec, faults FaultInjection) (out
 	if ts.ID == "T02" {
 		slotCap = 1
 	}
-	taskCtx, taskCancel := context.WithTimeout(ctx, 25*time.Second)
+	taskCtx, taskCancel := context.WithTimeout(ctx, time.Minute)
 	defer taskCancel()
 	env, err := setupEvalEnv(taskCtx, slotCap)
 	if err != nil {

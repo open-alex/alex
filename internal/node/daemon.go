@@ -520,9 +520,14 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 			return nil
 		}
 		d.mu.Lock()
+		defer d.mu.Unlock()
+		if d.closed {
+			return nil
+		}
 		d.activeCommands[p.SessionID] = p.CommandID
-		d.mu.Unlock()
-		d.execDispatch(ctx, p, time.Now().Add(enterTime))
+		d.access[p.SessionID] = sessionAccess{harness: p.Harness}
+		// It looks at a checkout first, and may make a copy of it.
+		d.jobs.Go(func() { d.execDispatch(ctx, p, time.Now().Add(enterTime)) })
 
 	case protocol.MethodSteerTurn:
 		var p protocol.SteerTurnParams
@@ -536,7 +541,9 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 			line.(*sync.Mutex).Lock()
 			defer line.(*sync.Mutex).Unlock()
 			_ = d.report(ctx, c, msg.ID, d.journal.once(ctx, p.CommandID, p.SessionID, msg.Method, func() error {
+				d.starting.Lock() // words for a turn that is about to begin
 				ad := d.adapterForSession(p.SessionID)
+				d.starting.Unlock()
 				if ad == nil {
 					return errNotRunning
 				}
