@@ -348,3 +348,16 @@ func TestTheMainBotAndAProfileNeverHaveOneApplication(t *testing.T) {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 }
+
+// Starting what runs already must not leave answers lying.
+func TestASecondStartStillSendsWhatIsWaiting(t *testing.T) {
+	p := newProfilePage(t, nil)
+	if err := p.h.StartFeishu(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	reply, _ := json.Marshal(OutboxPayload{ChatID: "oc_dm", ReplyTo: "om_1", ChatType: "p2p", Text: "三个工作日"})
+	if _, err := p.h.store.CreateOutbox(t.Context(), domain.OutboxEntry{Channel: "feishu", IdempotencyKey: "waiting", PayloadJSON: string(reply)}); err != nil {
+		t.Fatal(err)
+	}
+	waitForCondition(t, 5*time.Second, func() bool { row, _ := p.lastReply(); return row.Status == "sent" }, "the waiting answer")
+}

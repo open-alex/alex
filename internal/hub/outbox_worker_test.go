@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -273,6 +274,31 @@ func TestOutboxWorkerIdempotencyAndGracefulShutdown(t *testing.T) {
 	if len(calls) != 1 || calls[0].ReplyTo != "om_i2" {
 		t.Fatalf("expected exactly 1 call for om_i2 (deduped idem-dup-mem), got %+v", calls)
 	}
+}
+
+// Started again while the one before is still busy with its last look.
+func TestAWorkerOnItsWayOutIsReplaced(t *testing.T) {
+	h := newTestHub(t)
+	busy, over := make(chan struct{}), make(chan struct{})
+	var looks atomic.Int32
+	w := NewOutboxWorker(h.Store(), func(context.Context) FeishuClient {
+		if looks.Add(1) == 1 {
+			close(busy)
+			<-over
+		}
+		return nil
+	}, OutboxWorkerConfig{PollInterval: time.Millisecond})
+	first, cancel := context.WithCancel(t.Context())
+	w.Start(first)
+	<-busy
+	cancel()
+	started := make(chan struct{})
+	go func() { w.Start(t.Context()); close(started) }()
+	time.Sleep(50 * time.Millisecond) // it has seen that the first is still there
+	close(over)
+	<-started
+	waitForCondition(t, 5*time.Second, func() bool { return looks.Load() > 1 }, "somebody to look at what waits")
+	w.Stop()
 }
 
 func TestAttachPendingFeishuReplyIgnoresNeedsReview(t *testing.T) {
