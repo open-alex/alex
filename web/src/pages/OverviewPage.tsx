@@ -7,9 +7,9 @@ import { OwnerNotice } from "@/components/OwnerNotice";
 import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUp, CheckCircle2, Compass, Monitor, ServerOff, Stamp, Target, X } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Link, useLocation } from "wouter";
-import { api, type PermissionMode, type SendChatResult } from "@/api/client";
+import { api, normalizePermissionMode, type PermissionMode, type SendChatResult } from "@/api/client";
 import { Badge } from "@/components/affect/badge-clean";
 import { Button } from "@/components/affect/button-clean";
 import { Card, CardContent, CardHeader } from "@/components/affect/card-clean";
@@ -24,9 +24,10 @@ import { harnessDisplayName, healthBadgeMeta, healthNote } from "@/components/mo
 import { BudgetNotice } from "@/components/BudgetNotice";
 import { RouteQuestions } from "@/components/RouteQuestions";
 import { routedBy } from "@/lib/routes";
+import { useChoice, type Offer } from "@/lib/choice";
 import { SendHint, sendDraft, sendOnEnter, useTextDraft } from "@/lib/composer";
 import { NodeState } from "@/components/nodes/NodeVersion";
-import { EMPTY_OVERRIDE, hasComposerOverride, TierComposerBar, type ComposerOverride } from "@/components/TierComposerBar";
+import { EMPTY_OVERRIDE, hasComposerOverride, TierComposerBar } from "@/components/TierComposerBar";
 
 function threadStatusMeta(activity: Activity): {
   label: string;
@@ -65,10 +66,9 @@ export function OverviewPage() {
   const qc = useQueryClient();
   const [, navigate] = useLocation();
   const [prompt, setPrompt] = useTextDraft("home");
-  const [autoRoute, setAutoRoute] = useState(true);
-  const [selectedTierId, setSelectedTierId] = useState("");
-  const [override, setOverride] = useState<ComposerOverride>(EMPTY_OVERRIDE);
-  const [permissionMode, setPermissionMode] = useState<PermissionMode>("default");
+  const { choice, choose, override } = useChoice("home");
+  const autoRoute = !choice.direct;
+  const permissionMode = normalizePermissionMode(choice.permission);
   const [bypassDismissed, setBypassDismissed] = useState(false);
   const [lastRoute, setLastRoute] = useState<SendChatResult | null>(null);
   const [sendErr, setSendErr] = useState<string | null>(null);
@@ -81,7 +81,7 @@ export function OverviewPage() {
   }, [lastRoute]);
 
   const handlePermissionChange = (next: PermissionMode) => {
-    setPermissionMode(next);
+    choose({ permission: next });
     setBypassDismissed(false);
   };
 
@@ -96,11 +96,7 @@ export function OverviewPage() {
   const feishuStQ = useQuery({ queryKey: ["feishuStatus"], queryFn: api.feishuStatus });
 
   const tiers = tiersQ.data?.tiers ?? [];
-  useEffect(() => {
-    if (selectedTierId || tiers.length === 0) return;
-    const def = tiers.find((t) => t.is_default) ?? tiers[0];
-    if (def) setSelectedTierId(def.id);
-  }, [tiers, selectedTierId]);
+  const selectedTierId = choice.tier || (tiers.find((t) => t.is_default) ?? tiers[0])?.id || "";
 
   const resolveMut = useMutation({
     mutationFn: ({ id, approved }: { id: string; approved: boolean }) => api.resolveApproval(id, approved),
@@ -111,8 +107,9 @@ export function OverviewPage() {
     },
   });
 
-  const follow = (res: SendChatResult) => {
-    if (!["status_reply", "stopped"].includes(res.route_action ?? "") && res.thread_id) navigate(`/c/${res.thread_id}`);
+  const follow = (res: SendChatResult, said = "") => {
+    const offer: Offer | null = res.offer_harness ? { harness: res.offer_harness, said } : null;
+    if (!["status_reply", "stopped"].includes(res.route_action ?? "") && res.thread_id) navigate(`/c/${res.thread_id}`, { state: { offer } });
   };
 
   const sendMut = useMutation({
@@ -134,12 +131,12 @@ export function OverviewPage() {
     onSuccess: (res, _, sent) => {
       setPrompt((current) => (current === sent ? "" : current));
       setSendErr(null);
-      setOverride(EMPTY_OVERRIDE);
+      choose({ ...EMPTY_OVERRIDE, tier: "", permission: "", direct: false });
       setLastRoute(res.asking ? null : res);
       void qc.invalidateQueries({ queryKey: ["routeQuestions"] });
       void qc.invalidateQueries({ queryKey: ["threads"] });
       void qc.invalidateQueries({ queryKey: ["status"] });
-      follow(res);
+      follow(res, sent);
     },
     onError: (e: Error) => setSendErr(e.message),
   });
@@ -543,7 +540,7 @@ export function OverviewPage() {
               <button
                 type="button"
                 data-auto-route-toggle
-                onClick={() => setAutoRoute((v) => !v)}
+                onClick={() => choose({ direct: autoRoute })}
                 className={`inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border px-2 text-[12px] font-medium whitespace-nowrap transition-colors ${
                   autoRoute
                     ? "border-[var(--working)]/40 bg-[var(--working-soft)] text-[var(--working-fg)]"
@@ -567,9 +564,9 @@ export function OverviewPage() {
                 tiers={tiers}
                 nodes={nodes}
                 selectedTierId={selectedTierId}
-                onTierChange={setSelectedTierId}
+                onTierChange={(tier) => choose({ tier })}
                 override={override}
-                onOverrideChange={setOverride}
+                onOverrideChange={choose}
                 disabled={noOnlineNodes}
                 popoverSide="top"
               />

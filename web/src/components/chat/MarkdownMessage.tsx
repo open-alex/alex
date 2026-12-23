@@ -1,9 +1,10 @@
 import { t } from "@lingui/core/macro";
 import { WrapText } from "lucide-react";
 import { useState, type ComponentPropsWithoutRef } from "react";
-import ReactMarkdown, { type Components } from "react-markdown";
+import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { CodeBlock } from "@/components/affect/code-block-clean";
+import { DeviceFile, readablePath } from "./DeviceFile";
 
 /** Wraps affectUI CodeBlock with an interactive line-wrap toggle (default ON for long single lines). */
 export function WrappableCodeBlock({
@@ -53,13 +54,18 @@ export function WrappableCodeBlock({
   );
 }
 
-// Relative files in model output refer to the checkout. The Hub has no
-// generic route for them. Never resolve these paths on the server.
-function ResultLink({ href, children, title }: ComponentPropsWithoutRef<"a">) {
+// Executors also name a file on the device as file:///path or sandbox:/path.
+const LOCAL = /^(?:file|sandbox):(?:\/\/(?:localhost)?(?=\/))?/i;
+
+// Files in model output are on the device of that turn, which hands them out
+// itself. Never resolve these paths on the server.
+function ResultLink({ href: target, children, title }: ComponentPropsWithoutRef<"a">) {
   const [copy, setCopy] = useState<"ready" | "copied" | "manual">("ready");
+  const local = LOCAL.test(target ?? "");
+  const href = target?.replace(LOCAL, "");
   if (!href || href.startsWith("//") || href.includes("\\"))
     return <span>{children}</span>;
-  const absoluteFile = /^\/(?:Users|private|home|tmp|var)\//.test(href);
+  const absoluteFile = local || /^\/(?:Users|private|home|tmp|var)\//.test(href);
   if (!absoluteFile && /^(?:https?:\/\/|mailto:|\/(?!\/)|#|[?])/i.test(href)) {
     return (
       <a
@@ -73,9 +79,10 @@ function ResultLink({ href, children, title }: ComponentPropsWithoutRef<"a">) {
     );
   }
   if (/^[a-z][a-z0-9+.-]*:/i.test(href)) return <span>{children}</span>;
+  const path = readablePath(href);
   const copyPath = async () => {
     try {
-      await navigator.clipboard.writeText(href);
+      await navigator.clipboard.writeText(path);
       setCopy("copied");
     } catch {
       setCopy("manual");
@@ -83,7 +90,8 @@ function ResultLink({ href, children, title }: ComponentPropsWithoutRef<"a">) {
   };
   return (
     <span data-checkout-file className="[overflow-wrap:anywhere]">
-      {children} <code className="select-all">{href}</code>{" "}
+      {children} <code className="select-all">{path}</code>{" "}
+      <DeviceFile path={path} />
       <button
         type="button"
         className="whitespace-nowrap text-[12px] text-[var(--working-fg)] hover:underline"
@@ -151,6 +159,7 @@ export function MarkdownMessage({
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         components={evidence ? evidenceComponents : components}
+        urlTransform={(url, key) => (key === "href" && LOCAL.test(url) ? url : defaultUrlTransform(url))}
       >
         {content}
       </ReactMarkdown>

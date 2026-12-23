@@ -5,6 +5,7 @@ import { useLocation } from "wouter";
 import type { NodeInfo } from "@/api/client";
 import { Badge } from "@/components/affect/badge-clean";
 import { ChannelLogo, ExecutorLogo, HARNESS_DISPLAY } from "@/components/brand/ProductLogo";
+import { healthBadgeMeta } from "@/components/models/modelUtils";
 
 interface Props {
   nodes: NodeInfo[];
@@ -315,43 +316,24 @@ export function TopologyStage({
                           <span className="text-[10.5px] text-[var(--ink-3)]">{t`无可用执行器`}</span>
                         ) : (
                           (n.Harnesses ?? []).map((h) => {
-                            const hState = h.Health?.state ?? "healthy";
-                            const isErr = isOnline && (h.Status === "stuck" || h.Status === "unavailable" || hState === "unavailable");
-                            const isWarn =
-                              isOnline &&
-                              !isErr &&
-                              (h.Status === "degraded" ||
-                                h.Status === "needs_auth" ||
-                                hState === "degraded" ||
-                                hState === "needs_auth" ||
-                                hState === "rate_limited");
-                            const ready = isOnline && !isErr && !isWarn && (!h.Status || h.Status === "ready") && hState === "healthy";
+                            const { label: state, tone } = healthBadgeMeta(h.Health, true, h.Status);
                             const label = HARNESS_DISPLAY[h.Harness]?.label ?? h.Harness;
-                            const suffix =
-                              isErr
-                                ? h.Status === "stuck" ? t`启动没反应` : t`不可用`
-                                : h.Status === "needs_auth" || hState === "needs_auth"
-                                  ? t`待认证`
-                                  : hState === "rate_limited"
-                                    ? t`限流`
-                                    : isWarn
-                                      ? t`降级`
-                                      : "";
+                            const bad = isOnline && tone !== "success";
                             return (
                               <span
                                 key={h.Harness}
-                                title={`${label}${ready ? t` · 就绪` : suffix ? ` · ${suffix}` : t` · 不可用`}`}
+                                title={bad ? `${label} · ${state}` : isOnline ? t`${label} · 就绪` : label}
                                 className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10.5px] ${
-                                  isErr
+                                  bad && tone === "danger"
                                     ? "border-[var(--danger)]/40 bg-[var(--danger-soft)] text-[var(--danger-fg)]"
-                                    : isWarn
+                                    : bad
                                       ? "border-[var(--attention)]/40 bg-[var(--attention-soft)] text-[var(--attention-fg)]"
                                       : "border-[var(--border)] bg-[var(--surface)] text-[var(--ink-2)]"
                                 }`}
                               >
-                                <ExecutorLogo executor={h.Harness} size="xs" variant="glyph" muted={!ready && !isWarn && !isErr} />
+                                <ExecutorLogo executor={h.Harness} size="xs" variant="glyph" muted={!isOnline} />
                                 <span>{label}</span>
-                                {suffix && <span className="font-medium opacity-90">{suffix}</span>}
+                                {bad && <span className="font-medium opacity-90">{state}</span>}
                               </span>
                             );
                           })

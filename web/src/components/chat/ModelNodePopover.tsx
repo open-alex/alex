@@ -13,8 +13,10 @@ import {
   effortShort,
   effortsForSelection,
   harnessDisplayName,
-  resolveCatalog,
+  resolveHarness,
 } from "@/components/models/modelUtils";
+import { ModelPicker } from "@/components/models/ModelPicker";
+import { goOn, type Running } from "@/lib/choice";
 import { EMPTY_OVERRIDE, hasComposerOverride, type ComposerOverride } from "@/components/TierComposerBar";
 
 interface Props {
@@ -24,7 +26,8 @@ interface Props {
   onTierChange: (tierId: string) => void;
   override: ComposerOverride;
   onOverrideChange: (next: ComposerOverride) => void;
-  sessionHint?: { node?: string; harness: string; model?: string; effort?: string };
+  /** What the open conversation runs on. */
+  now?: Running;
   disabled?: boolean;
   onOpenChange?: (open: boolean) => void;
 }
@@ -72,7 +75,7 @@ export function ModelNodePopover({
   onTierChange,
   override,
   onOverrideChange,
-  sessionHint,
+  now,
   disabled = false,
   onOpenChange,
 }: Props) {
@@ -105,43 +108,30 @@ export function ModelNodePopover({
   const onlineNodes = useMemo(() => nodes.filter((n) => n.Status === "online"), [nodes]);
   const harnesses = useMemo(() => allDiscoveredHarnesses(nodes), [nodes]);
 
-  const effectiveNode =
-    override.node ||
-    (!isOverridden && sessionHint?.node ? sessionHint.node : tierAvail?.activeNode?.Name || "auto");
-  const effectiveHarness =
-    override.harness ||
-    (!isOverridden && sessionHint?.harness
-      ? sessionHint.harness
-      : tierAvail?.activeCandidate?.harness || harnesses[0] || "codex");
-  const effectiveModel =
-    override.model ||
-    (!isOverridden && sessionHint
-      ? sessionHint.model || ""
-      : tierAvail?.activeCandidate?.model || "");
-  const effectiveEffort =
-    override.effort ||
-    (!isOverridden && sessionHint
-      ? sessionHint.effort || ""
-      : tierAvail?.activeCandidate?.effort || "");
+  const other = !!now && !!override.harness && override.harness !== now.harness;
+  const next = now ? goOn(now, override, nodes) : {
+    node: override.node || tierAvail?.activeNode?.Name,
+    harness: override.harness || tierAvail?.activeCandidate?.harness || harnesses[0] || "codex",
+    model: override.model || tierAvail?.activeCandidate?.model || "",
+    effort: override.effort || tierAvail?.activeCandidate?.effort || "",
+  };
+  const { node: effectiveNode = "auto", harness: effectiveHarness, model: effectiveModel } = next;
+  const choose = (part: Partial<ComposerOverride>) => onOverrideChange({ ...override, ...part });
+  /** Picking what a setting would be anyway changes nothing. */
+  const unless = (picked: string, was: string) => (picked === was ? "" : picked);
 
   const shortModelLabel = effectiveModel && effectiveModel !== "default"
     ? effectiveModel
     : HARNESS_DISPLAY[effectiveHarness]?.label || harnessDisplayName(effectiveHarness);
-  const triggerEffortText = effectiveEffort && effectiveEffort !== "default" ? effortShort(effectiveEffort) : "";
 
-  const activeCatalog = useMemo(
-    () => resolveCatalog(nodes, effectiveNode === "auto" ? "" : effectiveNode, effectiveHarness),
+  const runner = useMemo(
+    () => resolveHarness(nodes, effectiveNode === "auto" ? "" : effectiveNode, effectiveHarness),
     [nodes, effectiveNode, effectiveHarness],
   );
-  const modelOptions = useMemo(() => {
-    const base = [{ value: "default", label: t`默认 (${activeCatalog?.default_model || "CLI"})` }];
-    for (const m of (activeCatalog?.models ?? []).slice(0, 60)) {
-      base.push({ value: m.id, label: m.id });
-    }
-    return base;
-  }, [activeCatalog]);
-
-  const efforts = effortsForSelection(activeCatalog, override.model || effectiveModel);
+  const catalog = runner?.Capabilities?.catalog;
+  const defaultModel = catalog?.default_model || "CLI";
+  const efforts = effortsForSelection(catalog, effectiveModel);
+  const effectiveEffort = efforts.includes(next.effort) ? next.effort : "";
 
   return (
     <div className="relative min-w-0">
@@ -153,7 +143,7 @@ export function ModelNodePopover({
         onClick={() => setPopOpen(!open)}
         aria-haspopup="dialog"
         aria-expanded={open}
-        title={t`设备：${effectiveNode} · 执行器：${HARNESS_DISPLAY[effectiveHarness]?.label || effectiveHarness}${effectiveModel ? t` · 模型：${effectiveModel}` : ""}`}
+        title={t`设备：${effectiveNode} · 执行器：${harnessDisplayName(effectiveHarness)}${shortModelLabel === effectiveModel ? t` · 模型：${effectiveModel}` : ""}`}
         className={`flex h-7 max-w-[230px] items-center gap-1.5 rounded-[7px] px-2 text-[12px] transition-colors disabled:opacity-45 ${
           open || isOverridden
             ? "bg-[var(--fill-strong)] text-[var(--ink)]"
@@ -165,9 +155,9 @@ export function ModelNodePopover({
         <span className="truncate text-[12px]">
           {shortModelLabel}
         </span>
-        {triggerEffortText && (
+        {effectiveEffort && (
           <span className="hidden shrink-0 text-[11.5px] text-[var(--ink-3)] sm:inline">
-            · {triggerEffortText}
+            · {effortShort(effectiveEffort)}
           </span>
         )}
         <ChevronDown className="size-3 shrink-0 opacity-60" strokeWidth={1.75} />
@@ -183,14 +173,15 @@ export function ModelNodePopover({
       >
         <div className="flex flex-col gap-2.5 p-3">
           <div className="flex items-center justify-between border-b border-[var(--hairline)] pb-2">
-            <div>
+            <div className="min-w-0">
               <div className="text-[12.5px] font-semibold text-[var(--ink)]">{t`设备与模型`}</div>
-              <div className="text-[11px] text-[var(--ink-3)]">{t`切换后可能开启新会话，仅交接部分上下文`}</div>
+              {now && <div className="text-[11px] text-[var(--ink-3)]">{t`换了以后，前面的要点和附件会带过去`}</div>}
             </div>
             {isOverridden && (
               <Button
                 variant="ghost"
                 size="sm"
+                className="shrink-0"
                 icon={<RotateCcw className="size-3" strokeWidth={1.75} />}
                 onClick={() => onOverrideChange(EMPTY_OVERRIDE)}
               >{t`重置`}</Button>
@@ -219,68 +210,55 @@ export function ModelNodePopover({
               <label className="text-[11px] font-medium text-[var(--ink-3)]">{t`设备`}</label>
               <Select
                 size="sm"
-                value={override.node || "auto"}
+                value={override.node || now?.node || "auto"}
                 options={[
-                  { value: "auto", label: t`自动` },
+                  ...(now?.node ? [] : [{ value: "auto", label: t`自动` }]),
+                  ...(now?.node && !onlineNodes.some((n) => n.Name === now.node) ? [{ value: now.node, label: now.node }] : []),
                   ...onlineNodes.map((n) => ({ value: n.Name, label: n.Name })),
                 ]}
                 aria-label={t`覆盖设备`}
-                onChange={(val) =>
-                  onOverrideChange({ ...override, node: val === "auto" ? "" : val })
-                }
+                onChange={(val) => choose({ node: unless(val, now?.node || "auto") })}
               />
             </div>
             <div className="flex flex-col gap-1">
               <label className="text-[11px] font-medium text-[var(--ink-3)]">{t`执行器`}</label>
               <Select
                 size="sm"
-                value={override.harness || "auto"}
+                value={override.harness || now?.harness || "auto"}
                 options={[
-                  { value: "auto", label: t`跟随档位` },
+                  ...(now ? [] : [{ value: "auto", label: t`跟随档位` }]),
                   ...harnesses.map((h) => ({ value: h, label: harnessDisplayName(h) })),
                 ]}
                 aria-label={t`覆盖执行器`}
-                onChange={(val) =>
-                  onOverrideChange({
-                    ...override,
-                    harness: val === "auto" ? "" : val,
-                    model: "",
-                    effort: "",
-                  })
-                }
+                onChange={(val) => choose({ harness: unless(val, now?.harness || "auto"), model: "", effort: "" })}
               />
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
-            <div className="flex flex-col gap-1">
-              <label className="text-[11px] font-medium text-[var(--ink-3)]">{t`模型`}</label>
-              <Select
-                size="sm"
-                value={override.model || "default"}
-                options={modelOptions}
-                aria-label={t`覆盖模型`}
-                listMinWidth={240}
-                onChange={(val) =>
-                  onOverrideChange({ ...override, model: val === "default" ? "" : val })
-                }
-              />
-            </div>
-            <div className="flex flex-col gap-1">
-              <label className="text-[11px] font-medium text-[var(--ink-3)]">{t`推理强度`}</label>
-              <Select
-                size="sm"
-                value={override.effort || "default"}
-                options={[
-                  { value: "default", label: t`默认` },
-                  ...efforts.map((eff) => ({ value: eff, label: effortLabel(eff) })),
-                ]}
-                aria-label={t`覆盖推理强度`}
-                onChange={(val) =>
-                  onOverrideChange({ ...override, effort: val === "default" ? "" : val })
-                }
-              />
-            </div>
+          <div className="flex flex-col gap-1">
+            <label className="text-[11px] font-medium text-[var(--ink-3)]">{t`模型`}</label>
+            <ModelPicker
+              harness={runner}
+              value={!now ? override.model : effectiveModel === "default" ? "" : effectiveModel}
+              inherit={t`默认 (${defaultModel})`}
+              onChange={(val) => choose({
+                model: now && !other ? unless(val || "default", now.model || "default") : val,
+                effort: effortsForSelection(catalog, val).includes(override.effort) ? override.effort : "",
+              })}
+            />
+          </div>
+          <div className="flex flex-col gap-1">
+            <label className="text-[11px] font-medium text-[var(--ink-3)]">{t`推理强度`}</label>
+            <Select
+              size="sm"
+              value={(now ? effectiveEffort : override.effort) || "default"}
+              options={[
+                { value: "default", label: t`默认` },
+                ...efforts.map((eff) => ({ value: eff, label: effortLabel(eff) })),
+              ]}
+              aria-label={t`覆盖推理强度`}
+              onChange={(val) => choose({ effort: unless(val, now ? goOn(now, { ...override, effort: "" }, nodes).effort : "default") })}
+            />
           </div>
         </div>
       </Popover>

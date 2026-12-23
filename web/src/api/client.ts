@@ -510,6 +510,7 @@ export interface NodeHarness {
   Health?: HarnessHealth | null;
   Capabilities?: {
     catalog?: HarnessCatalog;
+    refused_models?: string[];
     [key: string]: unknown;
   } | null;
 }
@@ -848,6 +849,7 @@ export interface SendChatResult {
   route_confidence?: number;
   status_text?: string;
   asking?: RouteQuestion;
+  offer_harness?: string;
 }
 
 async function reqJSON<T>(path: string, init?: RequestInit): Promise<T> {

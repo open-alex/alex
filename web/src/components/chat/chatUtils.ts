@@ -450,14 +450,13 @@ export function statusLabelZh(status?: string): string {
   }
 }
 
-export function harnessShortFromSender(senderId?: string, fallback?: string): string {
-  const s = `${senderId ?? ""} ${fallback ?? ""}`.toLowerCase();
+export function harnessShortFromSender(senderId = "", fallback = ""): string {
+  const s = senderId.toLowerCase();
   if (s.includes("codex") || s.includes("openai")) return "codex";
-  if (s.includes("claude") || s === "cc" || s.startsWith("cc ")) return "cc";
+  if (s.includes("claude") || s === "cc") return "cc";
   if (s.includes("agy") || s.includes("antigravity")) return "agy";
   if (s.includes("gemini")) return "gemini";
-  if (s.includes("pi")) return "pi";
-  return fallback || "";
+  return s === "pi" || s === "fake" ? s : fallback;
 }
 
 /**

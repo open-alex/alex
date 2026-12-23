@@ -1,0 +1,259 @@
+import { readFile } from "node:fs/promises";
+import { decider, useDecider } from "./decider.js";
+import { connect, pair } from "./device.js";
+import { test, expect, capture } from "./fixture.js";
+
+// Answers the way the real one does. The words decide what it does with the turn.
+const claude = `#!${process.execPath}
+const args = process.argv.slice(2);
+if (args[0] !== "-p") { console.log("2.1.0"); process.exit(0); }
+const id = args.includes("--resume") ? args[args.indexOf("--resume") + 1] : require("node:crypto").randomUUID();
+const line = (v) => console.log(JSON.stringify(v));
+const say = (text, more) => line({ type: "assistant", message: { content: [{ type: "text", text }] }, session_id: id, ...more });
+const end = (result, more) => line({ type: "result", subtype: "success", is_error: false, result, session_id: id, usage: { input_tokens: 1, output_tokens: 1 }, ...more });
+const model = args.includes("--model") ? args[args.indexOf("--model") + 1] : "";
+const asked = args.at(-1);
+(async () => {
+  line({ type: "system", subtype: "init", session_id: id });
+  if (model === "claude-gone") {
+    const why = "There's an issue with the selected model (claude-gone).";
+    say(why, { error: "model_not_found", is_api_error_message: true, api_error_status: 404 });
+    return end(why, { is_error: true, terminal_reason: "api_error", api_error_status: 404 });
+  }
+  let text = "Claude 记下了";
+  if (asked.includes("写一份手册")) {
+    require("node:fs").writeFileSync("从零装修手册.html", "<h1>从零装修</h1>");
+    text = "做好了：[手册](./" + encodeURIComponent("从零装修手册.html") + ")，参照了 [系统文件](/tmp/别处/没有.txt)，全路径 [手册](file://" + process.cwd() + "/从零装修手册.html)";
+  }
+  if (asked.includes("慢慢写")) {
+    say("我先列提纲");
+    await new Promise((done) => setTimeout(done, 6000));
+  }
+  say(text);
+  end(text);
+})();
+`;
+
+const headers = { "X-Alex-Web": "1" };
+const button = (page, name) => page.getByRole("button", { name, exact: true });
+const box = (page) => page.locator("main textarea:visible");
+const picker = (page) => page.locator("[data-model-node-trigger]");
+const read = async (request, path) => (await request.get("/api/v1/" + path, { headers })).json();
+const thread = (page) => page.url().split("/").at(-1);
+
+const claudeFirst = async (request) => {
+  const tier = await request.put("/api/v1/tiers/workhorse", { headers, data: { candidates: [{ harness: "cc" }], is_default: true } });
+  expect(tier.ok()).toBeTruthy();
+};
+
+async function say(page, text) {
+  await box(page).fill(text);
+  const sent = page.waitForRequest((r) => r.method() === "POST" && /\/(chat|intake)\/send$/.test(r.url()));
+  await button(page, "发送消息").click();
+  await expect(page).toHaveURL(/\/c\/[^/]+$/);
+  return (await sent).postDataJSON();
+}
+
+async function pick(page, field, option) {
+  await page.getByRole("combobox", { name: field }).click();
+  await page.getByRole("option", { name: option, exact: true }).click();
+}
+
+const answered = (page, n) => expect(page.locator("[data-turn-answer]").filter({ hasText: "Claude 记下了" })).toHaveCount(n);
+
+function flows(entry, width) {
+  const name = (text) => `${text} ${entry} ${width}`;
+  test.describe(() => {
+    test.use({ entry, claude, viewport: { width, height: 880 } });
+    test.beforeEach(({ request }) => claudeFirst(request));
+
+    test(name("选了用不了的模型：说清楚，一下换回默认，话还在，执行器不停用"), async ({ page, request }) => {
+      await page.goto("/c");
+      await picker(page).click();
+      await page.getByRole("textbox", { name: "搜索模型" }).fill("claude-gone");
+      await page.getByRole("option", { name: "使用自定义: claude-gone" }).click();
+      await capture(page, "picker");
+      await page.keyboard.press("Escape");
+      await say(page, "列一份采购单");
+      const card = page.locator("[data-model-refused]");
+      await expect(card).toContainText("在 Claude Code 里用不了「claude-gone」这个模型，这一轮没有做");
+      await capture(page, "refused");
+      const { nodes } = await read(request, "nodes");
+      const cc = nodes[0].Harnesses.find((h) => h.Harness === "cc");
+      expect([cc.Health?.state ?? "healthy", cc.Capabilities.refused_models]).toEqual(["healthy", ["claude-gone"]]);
+
+      await button(card, "换回默认模型").click();
+      await expect(box(page)).toHaveValue("列一份采购单");
+      await expect(picker(page)).toContainText("Claude Code");
+      expect((await say(page, "列一份采购单")).model).toBe("default");
+      await answered(page, 1);
+      await expect(button(card, "换回默认模型")).toHaveCount(0);
+      await expect(card).toContainText("在 Claude Code 里用不了选的模型");
+    });
+
+    test(name("只动一项，别的沿用这条对话的"), async ({ page, request }) => {
+      await page.goto("/c");
+      await say(page, "列一份采购单");
+      await answered(page, 1);
+      // The default is another executor now. This conversation stays with its own.
+      await request.put("/api/v1/tiers/workhorse", { headers, data: { candidates: [{ harness: "fake" }], is_default: true } });
+      await page.reload();
+      await picker(page).click();
+      await expect(page.getByRole("combobox", { name: "覆盖执行器" })).toContainText("Claude Code");
+      await pick(page, "覆盖推理强度", "高 (high)");
+      await page.keyboard.press("Escape");
+      await expect(page.getByText("配置已变更")).toBeVisible();
+      const sent = await say(page, "再加两盏灯");
+      expect([sent.harness, sent.effort, sent.node, sent.tier]).toEqual(["cc", "high", "local", undefined]);
+      await answered(page, 2);
+      const { session } = await read(request, "threads/" + thread(page));
+      expect([session.Harness, session.Effort]).toEqual(["cc", "high"]);
+      await expect(page.getByText("原因是换了模型或思考强度")).toBeVisible();
+    });
+
+    test(name("只换设备，执行器还是这条对话的"), async ({ page, request, site }) => {
+      const efforts = ["low", "medium", "high"];
+      const laptop = await connect(site.hub, "laptop", await pair(request, "laptop"), {
+        harnesses: ["cc", "fake", "agy"].map((h) => ({
+          Harness: h,
+          Status: "ready",
+          Capabilities: { catalog: { supported_efforts: efforts, models: [{ id: h + "-low", label: h, supported_efforts: h === "agy" ? [] : efforts }] } },
+        })),
+      });
+      try {
+        await page.goto("/c");
+        await say(page, "列一份采购单");
+        await answered(page, 1);
+        await request.put("/api/v1/tiers/workhorse", { headers, data: { candidates: [{ harness: "fake" }], is_default: true } });
+        await page.reload();
+        await picker(page).click();
+        await pick(page, "覆盖设备", "laptop");
+        await expect(page.getByRole("combobox", { name: "覆盖执行器" })).toContainText("Claude Code");
+        // A model that is one at a set effort leaves none to choose.
+        await pick(page, "覆盖执行器", "Antigravity");
+        await pick(page, "覆盖推理强度", "中 (medium)");
+        await page.getByRole("option", { name: "agy-low", exact: true }).click();
+        await expect(picker(page)).toHaveText("agy-low");
+        await page.getByRole("combobox", { name: "覆盖推理强度" }).click();
+        const left = page.getByRole("listbox", { name: "覆盖推理强度" }).getByRole("option");
+        await expect(left).toHaveText(["默认"]);
+        await left.click();
+        await pick(page, "覆盖执行器", "Claude Code");
+        await page.keyboard.press("Escape");
+        await expect(picker(page)).toHaveAttribute("title", /设备：laptop · 执行器：Claude Code/);
+        const sent = await say(page, "再加两盏灯");
+        expect([sent.harness, sent.node]).toEqual(["cc", "laptop"]);
+        const turn = await laptop.turn();
+        expect(turn.harness).toBe("cc");
+        laptop.report(turn, "turn.completed", { result: "加好了" });
+        await expect(page.getByText("原因是换了设备", { exact: false })).toBeVisible();
+        await expect(page.getByText("执行器从", { exact: false })).toHaveCount(0);
+        await capture(page, "moved");
+      } finally {
+        laptop.leave();
+      }
+    });
+
+    test(name("选好执行器去别的页看一眼再回来，还是选好的"), async ({ page }) => {
+      const go = async (path) => {
+        if (width > 1024) await page.locator(`aside a[href="${path}"]`).first().click();
+        else await page.goto(path); // the phone hides this page's link behind a menu
+      };
+      await page.goto("/c");
+      await expect(box(page)).toBeEnabled();
+      await picker(page).click();
+      await pick(page, "覆盖执行器", "Fake");
+      await page.keyboard.press("Escape");
+      await box(page).fill("换它来写");
+      await go("/nodes");
+      await expect(page).toHaveURL("/nodes");
+      await go("/c");
+      await expect(box(page)).toHaveValue("换它来写");
+      await expect(picker(page)).toHaveAttribute("title", /执行器：Fake/);
+      await capture(page, "still-picked");
+      expect((await say(page, "换它来写")).harness).toBe("fake");
+
+      const home = page.locator("[data-override-trigger]");
+      await page.goto("/");
+      await home.click();
+      await pick(page, "覆盖执行器", "Fake");
+      await page.keyboard.press("Escape");
+      await go("/nodes");
+      await expect(page).toHaveURL("/nodes");
+      await go("/");
+      await expect(home).toContainText("覆盖");
+      await expect(home).toContainText("Fake");
+    });
+
+    test(name("它做好的文件显示中文名，点一下就拿到；不给的说为什么"), async ({ page }) => {
+      await page.goto("/c");
+      await say(page, "写一份手册");
+      const answer = page.locator("[data-turn-answer]").filter({ hasText: "做好了" });
+      const [made, other, full] = [0, 1, 2].map((n) => answer.locator("[data-checkout-file]").nth(n));
+      await expect(made).toContainText("./从零装修手册.html");
+      await expect(full).toContainText(/手册 \/.+\/从零装修手册\.html/);
+      for (const one of [made, full]) {
+        const download = page.waitForEvent("download");
+        await button(one, "下载").click();
+        const file = await download;
+        expect(file.suggestedFilename()).toBe("从零装修手册.html");
+        expect(await readFile(await file.path(), "utf8")).toBe("<h1>从零装修</h1>");
+      }
+      await button(other, "下载").click();
+      await expect(other.getByRole("alert")).toHaveText("这个文件不在允许取用的目录里，请到设备上拿。");
+      await capture(page, "files");
+    });
+
+    test(name("写长东西时一直有一行说在做什么、多久了"), async ({ page }) => {
+      await page.goto("/c");
+      await say(page, "慢慢写");
+      await expect(page.locator("[data-turn-answer]").filter({ hasText: "我先列提纲" })).toBeVisible();
+      const row = page.locator("[data-live-activity-header]");
+      await expect(row).toHaveText(/正在写\s*· 2s/, { timeout: 5000 });
+      await capture(page, "at-work");
+      await expect(row).toHaveText(/· 4s/, { timeout: 5000 });
+      await answered(page, 1);
+      await expect(row).toHaveCount(0);
+    });
+
+    test(name("话里点名另一个执行器就换它；没把握不换，给一个按钮"), async ({ page, request }) => {
+      const service = await decider({}, undefined, { "继续让 Fake 看看": "by Fake", "Fake 也许行": { name: "by Fake", sure: 0.8 } });
+      try {
+        await useDecider(request, service);
+        await page.goto("/c");
+        await say(page, "列一份采购单");
+        await answered(page, 1);
+        await say(page, "Fake 上次说的不对");
+        await answered(page, 2);
+        const offer = page.locator("[data-offered-executor]");
+        await expect(offer).toHaveCount(0);
+
+        await say(page, "Fake 也许行");
+        await answered(page, 3);
+        await expect(offer).toContainText("刚才那句没有换执行器");
+        await capture(page, "offered");
+        await button(offer, "改用 Fake").click();
+        await expect(offer).toHaveCount(0);
+        await expect(box(page)).toHaveValue("Fake 也许行");
+        await expect(picker(page)).toHaveAttribute("title", /执行器：Fake/);
+        await page.reload();
+        await box(page).fill("");
+        await picker(page).click();
+        await button(page, "重置").click();
+        await page.keyboard.press("Escape");
+
+        await say(page, "继续让 Fake 看看");
+        await expect(page.getByText("ack: 继续让 Fake 看看")).toBeVisible();
+        await expect(page.getByText("执行器从 Claude Code 换成了 Fake")).toBeVisible();
+        await expect(page.locator("[data-turn-executor]")).toHaveText(["Claude Code", "Claude Code", "Claude Code", "fake"]);
+        await expect(offer).toHaveCount(0);
+        await capture(page, "handed-over");
+      } finally {
+        service.close();
+      }
+    });
+  });
+}
+
+flows("local", 1440);
+flows("domain", 390);

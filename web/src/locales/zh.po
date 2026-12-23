@@ -33,10 +33,6 @@ msgstr " · {pausedRestoreTriggers} 待恢复"
 msgid " · 上次成功"
 msgstr " · 上次成功"
 
-#: src/components/nodes/TopologyStage.tsx
-msgid " · 不可用"
-msgstr " · 不可用"
-
 #: src/pages/ProjectsPage.tsx
 msgid " · 仅资料关联，未授权执行"
 msgstr " · 仅资料关联，未授权执行"
@@ -49,10 +45,6 @@ msgstr " · 双方认可"
 #: src/pages/ProfileSources.tsx
 msgid " · 复用 {0} 个"
 msgstr " · 复用 {0} 个"
-
-#: src/components/nodes/TopologyStage.tsx
-msgid " · 就绪"
-msgstr " · 就绪"
 
 #: src/pages/RepositoryScanDialog.tsx
 msgid " · 扫描未覆盖全部目录"
@@ -544,6 +536,10 @@ msgstr "{failed} 次失败"
 msgid "{host} (局域网)"
 msgstr "{host} (局域网)"
 
+#: src/components/nodes/TopologyStage.tsx
+msgid "{label} · 就绪"
+msgstr "{label} · 就绪"
+
 #: src/components/nodes/PairNodeDialog.tsx
 #: src/components/nodes/PendingPairLine.tsx
 msgid "{left}后失效"
@@ -993,6 +989,10 @@ msgstr "上次检查 {0} · 新增 {1} 个"
 msgid "上次独立检查未通过。请核对修复结果和最新验收记录。"
 msgstr "上次独立检查未通过。请核对修复结果和最新验收记录。"
 
+#: src/components/models/ModelPicker.tsx
+msgid "上次用不了"
+msgstr "上次用不了"
+
 #: src/components/models/ClassifierPanel.tsx
 #: src/components/models/TierSheet.tsx
 msgid "上移"
@@ -1040,6 +1040,7 @@ msgstr "下次检查 {0}"
 msgid "下移"
 msgstr "下移"
 
+#: src/components/chat/DeviceFile.tsx
 #: src/components/chat/MediaAttachments.tsx
 msgid "下载"
 msgstr "下载"
@@ -1066,7 +1067,6 @@ msgid "不可撤销。仅清理此版本在回收区的正文和索引。原对�
 msgstr "不可撤销。仅清理此版本在回收区的正文和索引。原对话、其他版本及已有备份可能仍有内容。"
 
 #: src/components/models/modelUtils.ts
-#: src/components/nodes/TopologyStage.tsx
 msgid "不可用"
 msgstr "不可用"
 
@@ -1077,6 +1077,10 @@ msgstr "不填的话机器人谁都不理。不知道编号就先保存，再私
 #: src/pages/CapabilityList.tsx
 msgid "不支持"
 msgstr "不支持"
+
+#: src/components/chat/OfferedExecutor.tsx
+msgid "不用换"
+msgstr "不用换"
 
 #: src/components/chat/WorkdirPicker.tsx
 msgid "不绑定也可直接对话、查状态或做摘要。"
@@ -1504,6 +1508,14 @@ msgstr "你改到了别处"
 msgid "你没发"
 msgstr "你没发"
 
+#: src/components/chat/ModelRefused.tsx
+msgid "你的账号在 {name} 里用不了「{model}」这个模型，这一轮没有做。"
+msgstr "你的账号在 {name} 里用不了「{model}」这个模型，这一轮没有做。"
+
+#: src/components/chat/ModelRefused.tsx
+msgid "你的账号在 {name} 里用不了选的模型，这一轮没有做。"
+msgstr "你的账号在 {name} 里用不了选的模型，这一轮没有做。"
+
 #: src/pages/ChannelsPage.tsx
 msgid "你的飞书账号（Owner OpenID）"
 msgstr "你的飞书账号（Owner OpenID）"
@@ -1538,10 +1550,9 @@ msgstr "使用真实模型提炼和复核"
 msgid "使用自定义 ID: {0}"
 msgstr "使用自定义 ID: {0}"
 
-#. placeholder {0}: modelSearch.trim()
-#: src/components/TierComposerBar.tsx
-msgid "使用自定义: {0}"
-msgstr "使用自定义: {0}"
+#: src/components/models/ModelPicker.tsx
+msgid "使用自定义: {id}"
+msgstr "使用自定义: {id}"
 
 #: src/pages/SettingsPage.tsx
 msgid "使用范围"
@@ -2180,10 +2191,6 @@ msgstr "切换主题"
 msgid "切换事项"
 msgstr "切换事项"
 
-#: src/components/chat/ModelNodePopover.tsx
-msgid "切换后可能开启新会话，仅交接部分上下文"
-msgstr "切换后可能开启新会话，仅交接部分上下文"
-
 #. placeholder {0}: e.message
 #: src/pages/AutomationsPage.tsx
 msgid "切换监听失败，{0}"
@@ -2216,6 +2223,10 @@ msgstr "刚失败"
 #: src/shell/CommandPalette.tsx
 msgid "刚完成"
 msgstr "刚完成"
+
+#: src/components/chat/OfferedExecutor.tsx
+msgid "刚才那句没有换执行器。是想让 {name} 来做吗？"
+msgstr "刚才那句没有换执行器。是想让 {name} 来做吗？"
 
 #: src/components/TriggerDrawer.tsx
 msgid "创建中…"
@@ -2450,6 +2461,10 @@ msgstr "原一次性配对令牌与引导下载令牌已在 Hub 原子失效，�
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "原一次性配对令牌已在 Hub 原子失效，无需保留终端命令。"
 msgstr "原一次性配对令牌已在 Hub 原子失效，无需保留终端命令。"
+
+#: src/components/chat/ModelRefused.tsx
+msgid "原始报错"
+msgstr "原始报错"
 
 #: src/components/WaitContext.tsx
 msgid "原对话"
@@ -2785,7 +2800,6 @@ msgid "启动并检查工具"
 msgstr "启动并检查工具"
 
 #: src/components/models/modelUtils.ts
-#: src/components/nodes/TopologyStage.tsx
 msgid "启动没反应"
 msgstr "启动没反应"
 
@@ -4208,7 +4222,6 @@ msgid "待检查工具"
 msgstr "待检查工具"
 
 #: src/components/models/modelUtils.ts
-#: src/components/nodes/TopologyStage.tsx
 msgid "待认证"
 msgstr "待认证"
 
@@ -4253,7 +4266,7 @@ msgstr "快照回退"
 msgid "怎么填："
 msgstr "怎么填："
 
-#: src/components/chat/LiveExecutionTimeline.tsx
+#: src/components/chat/StillAtWork.tsx
 #: src/components/chat/useChatStream.ts
 msgid "思考中"
 msgstr "思考中"
@@ -4777,6 +4790,14 @@ msgstr "按顺序用候选，前一个不可用就换下一个。"
 msgid "按顺序配置主选与降级备用候选链，主选限流或离线时自动切换。"
 msgstr "按顺序配置主选与降级备用候选链，主选限流或离线时自动切换。"
 
+#: src/components/chat/ModelNodePopover.tsx
+msgid "换了以后，前面的要点和附件会带过去"
+msgstr "换了以后，前面的要点和附件会带过去"
+
+#: src/components/chat/ModelRefused.tsx
+msgid "换回默认模型"
+msgstr "换回默认模型"
+
 #: src/components/chat/MarkdownMessage.tsx
 msgid "换行"
 msgstr "换行"
@@ -4805,10 +4826,6 @@ msgstr "排除：{p}"
 #: src/components/models/ExecSheet.tsx
 msgid "探测与熔断技术参数"
 msgstr "探测与熔断技术参数"
-
-#: src/components/models/modelUtils.ts
-msgid "探测恢复中"
-msgstr "探测恢复中"
 
 #: src/pages/ChannelsPage.tsx
 msgid "接入飞书 / Lark"
@@ -4968,11 +4985,15 @@ msgstr "搜索探测到的模型或输入自定义模型 ID…"
 msgid "搜索来源会话"
 msgstr "搜索来源会话"
 
+#: src/components/models/ModelPicker.tsx
+msgid "搜索模型"
+msgstr "搜索模型"
+
 #: src/components/models/CatalogDialog.tsx
 msgid "搜索模型 ID、名称或说明…"
 msgstr "搜索模型 ID、名称或说明…"
 
-#: src/components/TierComposerBar.tsx
+#: src/components/models/ModelPicker.tsx
 msgid "搜索模型或输入自定义 ID…"
 msgstr "搜索模型或输入自定义 ID…"
 
@@ -5135,6 +5156,10 @@ msgstr "改动名称（可选）"
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "改动太多，这里只列出一部分。"
 msgstr "改动太多，这里只列出一部分。"
+
+#: src/components/chat/OfferedExecutor.tsx
+msgid "改用 {name}"
+msgstr "改用 {name}"
 
 #: src/pages/ChannelsPage.tsx
 msgid "改用手动填写"
@@ -6113,6 +6138,7 @@ msgstr "概览"
 #: src/components/chat/ModelNodePopover.tsx
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/components/models/ClassifierPanel.tsx
+#: src/components/models/ModelPicker.tsx
 #: src/components/telemetry/Breakdown.tsx
 #: src/components/TierComposerBar.tsx
 msgid "模型"
@@ -6207,6 +6233,10 @@ msgstr "正在做 {slotActive}/{slotCap}"
 msgid "正在停止。"
 msgstr "正在停止。"
 
+#: src/components/chat/StillAtWork.tsx
+msgid "正在写"
+msgstr "正在写"
+
 #: src/pages/MissionsPage.tsx
 msgid "正在加载…"
 msgstr "正在加载…"
@@ -6259,6 +6289,10 @@ msgstr "正在加载项目…"
 msgid "正在加载预算配置…"
 msgstr "正在加载预算配置…"
 
+#: src/components/chat/DeviceFile.tsx
+msgid "正在取…"
+msgstr "正在取…"
+
 #: src/components/chat/threadActivity.ts
 msgid "正在启动"
 msgstr "正在启动"
@@ -6298,6 +6332,10 @@ msgstr "正在清点…"
 #: src/pages/ProfileSources.tsx
 msgid "正在生成…"
 msgstr "正在生成…"
+
+#: src/components/chat/StillAtWork.tsx
+msgid "正在用：{tool}"
+msgstr "正在用：{tool}"
 
 #: src/pages/ChatPage.tsx
 msgid "正在看这条消息前后的对话"
@@ -6577,6 +6615,14 @@ msgstr "没试成：{0}"
 #: src/components/models/ClassifierPanel.tsx
 msgid "没说是哪件"
 msgstr "没说是哪件"
+
+#: src/components/models/modelUtils.ts
+msgid "没读到它的模型列表，照样能用。Alex 会自己再试，也可以点「刷新目录」现在就试。"
+msgstr "没读到它的模型列表，照样能用。Alex 会自己再试，也可以点「刷新目录」现在就试。"
+
+#: src/components/models/modelUtils.ts
+msgid "没读到模型"
+msgstr "没读到模型"
 
 #. placeholder {0}: groups.error.message
 #: src/pages/FeishuAccess.tsx
@@ -7671,14 +7717,6 @@ msgid "覆盖推理强度"
 msgstr "覆盖推理强度"
 
 #: src/components/chat/ModelNodePopover.tsx
-msgid "覆盖模型"
-msgstr "覆盖模型"
-
-#: src/components/TierComposerBar.tsx
-msgid "覆盖模型搜索"
-msgstr "覆盖模型搜索"
-
-#: src/components/chat/ModelNodePopover.tsx
 #: src/components/TierComposerBar.tsx
 msgid "覆盖设备"
 msgstr "覆盖设备"
@@ -7785,8 +7823,8 @@ msgstr "设备 {nodesOnline}/{nodesTotal}"
 msgid "设备 × 执行器可用矩阵"
 msgstr "设备 × 执行器可用矩阵"
 
-#. placeholder {0}: HARNESS_DISPLAY[effectiveHarness]?.label || effectiveHarness
-#. placeholder {1}: effectiveModel ? t` · 模型：${effectiveModel}` : ""
+#. placeholder {0}: harnessDisplayName(effectiveHarness)
+#. placeholder {1}: shortModelLabel === effectiveModel ? t` · 模型：${effectiveModel}` : ""
 #: src/components/chat/ModelNodePopover.tsx
 msgid "设备：{effectiveNode} · 执行器：{0}{1}"
 msgstr "设备：{effectiveNode} · 执行器：{0}{1}"
@@ -8332,6 +8370,10 @@ msgstr "还没有关联对话。可关联本人已有讨论，也可在推进时
 msgid "还没有发现仓库"
 msgstr "还没有发现仓库"
 
+#: src/components/models/modelUtils.ts
+msgid "还没有登录。在这台设备上登录后，直接发一句就行。"
+msgstr "还没有登录。在这台设备上登录后，直接发一句就行。"
+
 #: src/components/models/ClassifierPanel.tsx
 msgid "还没试过，停任务前先问你"
 msgstr "还没试过，停任务前先问你"
@@ -8611,6 +8653,10 @@ msgstr "遗忘此项"
 msgid "遗忘知识文档"
 msgstr "遗忘知识文档"
 
+#: src/components/chat/ModelRefused.tsx
+msgid "那句话会放回输入框。也可以在输入框下面选别的模型。"
+msgstr "那句话会放回输入框。也可以在输入框下面选别的模型。"
+
 #: src/pages/CapabilityList.tsx
 msgid "部分启用"
 msgstr "部分启用"
@@ -8757,8 +8803,6 @@ msgid "附加飞书机器人"
 msgstr "附加飞书机器人"
 
 #: src/components/models/CapabilitiesMatrixCard.tsx
-#: src/components/models/modelUtils.ts
-#: src/components/nodes/TopologyStage.tsx
 msgid "降级"
 msgstr "降级"
 
@@ -8776,10 +8820,6 @@ msgstr "降级 · 仅备用 #{0} 可用"
 #: src/components/models/CapabilitiesMatrixCard.tsx
 msgid "降级 → {0}"
 msgstr "降级 → {0}"
-
-#: src/components/nodes/TopologyStage.tsx
-msgid "限流"
-msgstr "限流"
 
 #: src/components/models/modelUtils.ts
 msgid "限流冷却"
@@ -9007,6 +9047,7 @@ msgstr "高级：接入模式（默认 OpenLark WebSocket）"
 #: src/components/models/CapabilitiesMatrixCard.tsx
 #: src/components/models/CatalogDialog.tsx
 #: src/components/models/ExecSheet.tsx
+#: src/components/models/ModelPicker.tsx
 #: src/components/models/modelUtils.ts
 #: src/components/models/TierSheet.tsx
 #: src/components/TierComposerBar.tsx
@@ -9014,11 +9055,9 @@ msgstr "高级：接入模式（默认 OpenLark WebSocket）"
 msgid "默认"
 msgstr "默认"
 
-#. placeholder {0}: activeCatalog?.default_model || "CLI"
 #: src/components/chat/ModelNodePopover.tsx
-#: src/components/TierComposerBar.tsx
-msgid "默认 ({0})"
-msgstr "默认 ({0})"
+msgid "默认 ({defaultModel})"
+msgstr "默认 ({defaultModel})"
 
 #. placeholder {0}: defaultPairs[0]?.defModel || cat?.default_model || "CLI"
 #: src/pages/ModelsPage.tsx

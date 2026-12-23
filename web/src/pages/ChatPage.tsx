@@ -40,6 +40,7 @@ import {
   type DragEvent,
 } from "react";
 import { SendHint, sendDraft, sendOnEnter, useTextDraft } from "@/lib/composer";
+import { goOn, useChoice, type Offer } from "@/lib/choice";
 import { useDraftById } from "@/lib/useDraftById";
 import { useLocation, useParams, useSearch } from "wouter";
 import { useHistoryState } from "wouter/use-browser-location";
@@ -80,6 +81,10 @@ import {
 } from "@/components/chat/MediaAttachments";
 import { ContextUsageRing } from "@/components/chat/ContextUsageRing";
 import { ModelNodePopover } from "@/components/chat/ModelNodePopover";
+import { isModelRefused, ModelRefused } from "@/components/chat/ModelRefused";
+import { OfferedExecutor } from "@/components/chat/OfferedExecutor";
+import { StillAtWork } from "@/components/chat/StillAtWork";
+import { TurnOf } from "@/components/chat/DeviceFile";
 import { BypassRiskBanner, PermissionModePicker } from "@/components/chat/PermissionModePicker";
 import { ThreadListRail } from "@/components/chat/ThreadListRail";
 import { ApprovalContent, ApprovalFlags, approvalDeadline, rawRequest } from "@/components/approvals/ApprovalContent";
@@ -89,7 +94,6 @@ import { computeTierAvailability, formatTokens } from "@/components/models/model
 import {
   EMPTY_OVERRIDE,
   hasComposerOverride,
-  type ComposerOverride,
 } from "@/components/TierComposerBar";
 
 function UserMessageBubble({ content, jumpedTo }: { content: string; jumpedTo: boolean }) {
@@ -173,14 +177,8 @@ export function ChatPage() {
   const [expandedTrunc, setExpandedTrunc] = useState<Record<string, boolean>>({});
   const draftId = threadId ?? "new";
   const [draft, setDraft] = useTextDraft(draftId);
-  const [selectedTierId, setSelectedTierId] = useState("");
-  const [tierDirty, setTierDirty] = useState(false);
-  const [override, setOverride] = useState<ComposerOverride>(EMPTY_OVERRIDE);
-  const [cwd, setCwd] = useState("");
-  const [cwdDirty, setCwdDirty] = useState(false);
+  const { choice, choose, override } = useChoice(draftId);
   const [writeIntent, setWriteIntent] = useState(false);
-  const [permissionMode, setPermissionMode] = useState<PermissionMode>("default");
-  const [permDirty, setPermDirty] = useState(false);
   const [popoverOpenCount, setPopoverOpenCount] = useState(0);
   const [forceNewOnDetached, setForceNewOnDetached] = useState(false);
   const [errMsg, setErrMsg] = useState<string | null>(null);
@@ -253,18 +251,17 @@ export function ChatPage() {
     );
   }, [diffSummaryQ.data?.files]);
 
-  useEffect(() => {
-    if (selectedTierId || tiers.length === 0) return;
-    const def = tiers.find((t) => t.is_default) ?? tiers[0];
-    if (def) setSelectedTierId(def.id);
-  }, [tiers, selectedTierId]);
+  const selectedTierId = choice.tier || (tiers.find((t) => t.is_default) ?? tiers[0])?.id || "";
+  const tierDirty = !!activeId && !!sess && !!choice.tier;
+  // What an open conversation runs on. A tier picked for it takes the place of all that.
+  const running = activeId && sess && !tierDirty
+    ? { node: nodes.find((n) => n.ID === sess.NodeID)?.Name, harness: sess.Harness, model: sess.Model, effort: sess.Effort }
+    : undefined;
+  const cwd = choice.cwd ?? sess?.CWD ?? "";
+  const permissionMode = normalizePermissionMode(choice.permission || sess?.PermissionMode);
 
   useEffect(() => {
-    setOverride(EMPTY_OVERRIDE);
-    setTierDirty(false);
     setForceNewOnDetached(false);
-    setCwdDirty(false);
-    setPermDirty(false);
     setPaneConfirm(null);
     setPaneFilePath(undefined);
     setMainTab("chat");
@@ -276,20 +273,11 @@ export function ChatPage() {
     setErrMsg(null);
     setShowScrollDown(false);
     setWriteIntent(false);
-    if (!activeId) {
-      setCwd("");
-      setPermissionMode("default");
-    }
   }, [activeId]);
 
   useEffect(() => {
-    if (!sess || !activeId) return;
-    if (!cwdDirty) setCwd(sess.CWD || "");
-    if (!permDirty) setPermissionMode(normalizePermissionMode(sess.PermissionMode));
-    if (sess.CWD) {
-      setRecentDirs((prev) => (prev.includes(sess.CWD) ? prev : [sess.CWD, ...prev].slice(0, 8)));
-    }
-  }, [sess, activeId, cwdDirty, permDirty]);
+    if (sess?.CWD) setRecentDirs((prev) => (prev.includes(sess.CWD) ? prev : [sess.CWD, ...prev].slice(0, 8)));
+  }, [sess]);
 
   // Reset dismissed state whenever leaving bypass mode
   useEffect(() => {
@@ -375,6 +363,17 @@ export function ChatPage() {
     setPendingFiles(prev => prev.filter(item => item.localId !== localId));
   };
 
+  /** What a stopped turn was asked goes back to where it was typed, below what is there now. */
+  const putBack = (stopped: MessageInfo) => {
+    const before = msgs.slice(0, msgs.indexOf(stopped)).reverse();
+    const asked = before.slice(before.findIndex((m) => m.SenderType === "user"));
+    const answered = asked.findIndex((m) => m.SenderType !== "user");
+    const said = asked.slice(0, answered < 0 ? undefined : answered).reverse().filter((m) => !m.Recalled);
+    setDraft((typed) => [typed.trimEnd(), ...said.map((m) => m.Content)].filter(Boolean).join("\n"));
+    setPendingFiles((prev) => [...prev, ...said.flatMap((m) => m.Attachments ?? []).filter((a) => !prev.some((p) => p.assetId === a.id))
+      .map((a) => ({ localId: a.id, assetId: a.id, previewUrl: a.url, uploading: false, file: { name: a.name, type: a.content_type, size: a.size_bytes } }))]);
+  };
+
   const handlePaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
     const items = e.clipboardData?.items;
     if (!items) return;
@@ -439,39 +438,26 @@ export function ChatPage() {
 
   const sendMut = useMutation({
     ...SENDING,
-    onMutate: () => ({ threadId, draft, pendingFiles, setDraft, setPendingFiles }),
+    onMutate: () => ({ threadId, draft, pendingFiles, setDraft, setPendingFiles, choose }),
     mutationFn: () => {
-      const overridden = hasComposerOverride(override);
-      const effectiveCwd = cwd.trim() || undefined;
       const assetIds = uploadedAssetIds.length > 0 ? uploadedAssetIds : undefined;
-      const basePrompt = draft.trim() || (assetIds ? t`请查看附件内容并给出分析。` : "");
-
-      if (activeId && sess && !overridden && !tierDirty && !forceNewOnDetached) {
-        return sendDraft(draftId, uploadedAssetIds, (external_msg_id) => api.sendChat({
-          external_msg_id,
-          thread_id: activeId,
-          prompt: basePrompt,
-          asset_ids: assetIds,
-          node: nodes.find((n) => n.ID === sess.NodeID)?.Name || undefined,
-          harness: sess.Harness || undefined,
-          model: sess.Model || "default",
-          effort: sess.Effort || "default",
-          cwd: effectiveCwd,
-          permission_mode: permissionMode,
-          write_intent: writeIntent || undefined,
-        }));
-      }
+      const runs = running
+        // 换了执行器又没选设备：总台留在原设备，那里没有它才去别的设备找。
+        ? { ...goOn(running, override, nodes), ...(override.harness && !override.node && { node: undefined }) }
+        : {
+            tier: selectedTierId || undefined,
+            node: override.node || undefined,
+            harness: override.harness || undefined,
+            model: override.model || undefined,
+            effort: override.effort || undefined,
+          };
       return sendDraft(draftId, uploadedAssetIds, (external_msg_id) => api.sendChat({
         external_msg_id,
         thread_id: activeId,
-        prompt: basePrompt,
+        prompt: draft.trim() || (assetIds ? t`请查看附件内容并给出分析。` : ""),
         asset_ids: assetIds,
-        tier: selectedTierId || undefined,
-        node: overridden && override.node ? override.node : undefined,
-        harness: overridden && override.harness ? override.harness : undefined,
-        model: overridden && override.model ? override.model : undefined,
-        effort: overridden && override.effort ? override.effort : undefined,
-        cwd: effectiveCwd,
+        ...runs,
+        cwd: cwd.trim() || undefined,
         permission_mode: permissionMode,
         write_intent: writeIntent || undefined,
         force_new_session: forceNewOnDetached || undefined,
@@ -485,18 +471,17 @@ export function ChatPage() {
       sent.setDraft(current => current === sent.draft ? "" : current);
       sent.pendingFiles.forEach(releasePreview);
       sent.setPendingFiles(items => items.filter(item => !sent.pendingFiles.includes(item)));
+      sent.choose({ ...EMPTY_OVERRIDE, tier: "", permission: "", cwd: undefined });
       if (sent.threadId !== threadId) return;
       setErrMsg(null);
       setForceNewOnDetached(false);
-      setOverride(EMPTY_OVERRIDE);
-      setTierDirty(false);
-      setCwdDirty(false);
-      setPermDirty(false);
       if (cwd.trim()) {
         const saved = cwd.trim();
         setRecentDirs((prev) => (prev.includes(saved) ? prev : [saved, ...prev].slice(0, 8)));
       }
-      if (replyID || !threadId || threadId !== res.thread_id) navigate(`/c/${res.thread_id}`);
+      const offer: Offer | null = res.offer_harness ? { harness: res.offer_harness, said: sent.draft } : null;
+      if (replyID || threadId !== res.thread_id) navigate(`/c/${res.thread_id}`, { state: { offer } });
+      else if (offer || jump?.offer) navigate(`/c/${res.thread_id}`, { replace: true, state: { offer } });
     },
     onError: (e: Error) => setErrMsg(e.message),
   });
@@ -536,7 +521,7 @@ export function ChatPage() {
   const coverageInReply = coverage && lastMessage?.SenderType === "assistant" &&
     lastMessage.Content.endsWith(coverage.slice(coverage.indexOf("\n\n")));
   const replyLoaded=!!replyID&&msgs.some(m=>m.ID===replyID);
-  const jump=useHistoryState<{words?:string[]}|null>();
+  const jump=useHistoryState<{words?:string[];offer?:Offer|null}|null>();
   useEffect(()=>setMainTab("chat"),[replyID,jump]);
   useEffect(()=>{
     if(!replyLoaded||mainTab!=="chat")return;
@@ -620,13 +605,7 @@ export function ChatPage() {
     return list;
   }, [persistedToolRuns, liveTools]);
 
-  const willHandoff =
-    !!sess &&
-    !!activeId &&
-    (tierDirty ||
-      (override.harness && override.harness !== sess.Harness) ||
-      (override.model && override.model !== (sess.Model || "")) ||
-      (override.effort && override.effort !== (sess.Effort || "")));
+  const willHandoff = !!sess && !!activeId && (tierDirty || hasComposerOverride(override));
 
   const workStatus = useWorkStatus().data;
   const headerTitle = activeId
@@ -729,6 +708,16 @@ export function ChatPage() {
           </Card>
         );
       }
+      if (isModelRefused(m.Content)) {
+        const mine = sess?.ID === m.SessionID;
+        return (
+          <ModelRefused key={m.ID} harness={harnessShortFromSender(m.SenderID, sess?.Harness)} model={(mine && sess?.Model) || ""} content={m.Content}
+            onDefault={mine && m === msgs.at(-1) ? () => {
+              choose({ model: "default", effort: "default" });
+              putBack(m);
+            } : undefined} />
+        );
+      }
       return (
         <Card key={m.ID} className="p-3" data-system-notice>
           <div className="flex items-start gap-2.5 text-[13px]">
@@ -753,7 +742,7 @@ export function ChatPage() {
       <div key={m.ID} className="group flex min-w-0 flex-col gap-2">
         <div className="flex items-center gap-2 text-[12px] text-[var(--ink-3)]">
           <ExecutorLogo executor={senderHarness} size="xs" variant="glyph" />
-          <span className="font-medium text-[var(--ink-2)]">{senderLabel}</span>
+          <span className="font-medium text-[var(--ink-2)]" data-turn-executor>{senderLabel}</span>
           {m.Truncated && (
             <Badge size="sm" tone="warning">{t`报告已截断 ≤4000 tok`}</Badge>
           )}
@@ -764,8 +753,10 @@ export function ChatPage() {
           )}
         </div>
 
-        <TurnTimeline steps={stepRuns} answer={m.Content} expanded={expandedGroups}
-          onToggle={toggleGroup} onOpenDiff={handleOpenDiff} />
+        <TurnOf value={m.SessionID}>
+          <TurnTimeline steps={stepRuns} answer={m.Content} expanded={expandedGroups}
+            onToggle={toggleGroup} onOpenDiff={handleOpenDiff} />
+        </TurnOf>
 
         {m.Attachments && m.Attachments.length > 0 && (
           <MessageAttachments attachments={m.Attachments} align="start" />
@@ -1118,11 +1109,16 @@ export function ChatPage() {
                   {past && (
                     <button type="button" className="self-center py-2 text-[12px] text-[var(--working-fg)]" onClick={() => navigate("/c/" + activeId)}>{t`后面还有更新的消息，返回最新对话`}</button>
                   )}
+                  <TurnOf value={sess?.ID ?? ""}>
                   {!past && (isRunning || held || liveDraft || activeLiveSteps.length > 0) && (
                     <TurnTimeline steps={activeLiveSteps} answer={liveDraft} expanded={expandedGroups}
                       onToggle={toggleGroup} active={isRunning || !!held || sess?.Status === "waiting_approval"}
-                      note={activityNote} held={held} onOpenDiff={handleOpenDiff} />
+                      held={held} onOpenDiff={handleOpenDiff} />
                   )}
+                  {!past && isRunning && !held && aprs.length === 0 && (
+                    <StillAtWork since={msgs.filter((m) => m.SenderType === "user").at(-1)?.CreatedAt} steps={activeLiveSteps} answer={liveDraft} note={activityNote} />
+                  )}
+                  </TurnOf>
 
                   {!past && coverage && !coverageInReply && (
                     <Card className="min-w-0 p-3 [&_a]:underline [&_a]:underline-offset-2" data-coverage>
@@ -1213,8 +1209,7 @@ export function ChatPage() {
             {permissionMode === "bypass" && !bypassDismissed && popoverOpenCount === 0 && (
               <BypassRiskBanner
                 onReset={() => {
-                  setPermissionMode("default");
-                  setPermDirty(true);
+                  choose({ permission: "default" });
                   setBypassDismissed(false);
                 }}
                 onDismiss={() => setBypassDismissed(true)}
@@ -1225,6 +1220,19 @@ export function ChatPage() {
               className="alex-composer-card flex flex-col gap-2 rounded-[14px] bg-[var(--card)] px-3 pb-2 pt-2.5"
               data-bypass={permissionMode === "bypass" ? "true" : undefined}
             >
+              {jump?.offer && jump.offer.harness !== activeHarness && (
+                <OfferedExecutor
+                  harness={jump.offer.harness}
+                  onTake={() => {
+                    const { harness, said } = jump.offer!;
+                    choose({ harness, model: "", effort: "" });
+                    setDraft((typed) => typed || said);
+                    navigate(`/c/${activeId}`, { replace: true, state: null });
+                  }}
+                  onDrop={() => navigate(`/c/${activeId}`, { replace: true, state: null })}
+                />
+              )}
+
               {willHandoff && (
                 <div className="rounded-md bg-[var(--fill)] px-2.5 py-1 text-[11.5px] text-[var(--ink-2)]">{t`配置已变更，发送后将开启新会话并继承工作状态`}</div>
               )}
@@ -1299,22 +1307,10 @@ export function ChatPage() {
                     tiers={tiers}
                     nodes={nodes}
                     selectedTierId={selectedTierId}
-                    onTierChange={(id) => {
-                      setSelectedTierId(id);
-                      if (activeId && sess) setTierDirty(true);
-                    }}
+                    onTierChange={(tier) => choose({ tier })}
                     override={override}
-                    onOverrideChange={setOverride}
-                    sessionHint={
-                      activeId && sess && !tierDirty
-                        ? {
-                            node: sessNodeName,
-                            harness: sess.Harness,
-                            model: sess.Model,
-                            effort: sess.Effort,
-                          }
-                        : undefined
-                    }
+                    onOverrideChange={choose}
+                    now={running}
                     disabled={noOnlineNodes}
                     onOpenChange={trackPopOpen}
                   />
@@ -1327,8 +1323,7 @@ export function ChatPage() {
                       } else if (next !== "bypass") {
                         setBypassDismissed(false);
                       }
-                      setPermissionMode(next);
-                      setPermDirty(true);
+                      choose({ permission: next });
                     }}
                     capabilities={capabilities}
                     activeHarness={activeHarness}
@@ -1389,10 +1384,7 @@ export function ChatPage() {
                 )}
                 <WorkdirPicker
                   cwd={cwd}
-                  onCwdChange={(next) => {
-                    setCwd(next);
-                    setCwdDirty(true);
-                  }}
+                  onCwdChange={(cwd) => choose({ cwd })}
                   writeIntent={writeIntent}
                   onWriteIntentChange={setWriteIntent}
                   recentDirs={recentDirs}

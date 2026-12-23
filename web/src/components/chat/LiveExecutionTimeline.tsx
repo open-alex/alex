@@ -40,7 +40,7 @@ function isFailedStatus(status?: string): boolean {
   return s === "fail" || s === "failed" || s === "error" || s === "denied";
 }
 
-function isRunningStatus(status?: string): boolean {
+export function isRunningStatus(status?: string): boolean {
   const s = (status ?? "").toLowerCase();
   return s === "running" || s === "pending" || s === "started";
 }
@@ -479,7 +479,6 @@ interface TurnProps {
   steps: ToolRunSummary[];
   answer?: string;
   active?: boolean;
-  note?: string;
   /** Why an active turn is not going on, or not known to. */
   held?: string;
   expanded: Record<string, boolean>;
@@ -523,7 +522,7 @@ function ActionGroup({ group, active, held, expanded, onToggle, onOpenDiff }: Om
   );
 }
 
-export function TurnTimeline({ steps, answer, active, note, held, ...props }: TurnProps) {
+export function TurnTimeline({ steps, answer, active, held, ...props }: TurnProps) {
   const groups = consecutiveCalls(steps);
   // Some adapters return the entire transcript at completion, others only
   // return the final answer. Only strip a complete, exact repeated prefix.
@@ -538,19 +537,12 @@ export function TurnTimeline({ steps, answer, active, note, held, ...props }: Tu
       }
     }
   }
-  const running = steps.some(s => s.kind !== "thinking" && isRunningStatus(s.status));
   if (!active && !groups.length && !final) return null;
   return (
     <div className="flex min-w-0 flex-col gap-2.5" data-live-activity={active || undefined}>
       {groups.map(group => <ActionGroup key={group.id} group={group} active={active} held={held} {...props} />)}
       {final && <div data-turn-answer className="min-w-0"><MarkdownMessage content={final} /></div>}
       {active && held && <div role="status" className="text-[12.5px] text-[var(--ink-2)]">{held}</div>}
-      {active && !held && !running && !final && (
-        <div data-live-activity-header className="flex min-w-0 items-center gap-2 text-[12.5px] text-[var(--ink-3)]">
-          <Spinner size={12} />
-          <span className="min-w-0 truncate">{sanitizeDisplayText(note || t`思考中`)}</span>
-        </div>
-      )}
     </div>
   );
 }
