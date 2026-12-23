@@ -43,7 +43,7 @@ flowchart LR
 | 版本段 | 定位与门禁 | 说明 |
 |---|---|---|
 | `0.1.x` | 单 Owner + 多 Node 闭环骨架（`G01–G12`） | 范围包括 `cc` + `codex` 双主力、UDS `mcp-shim`、DB Mission、仿 Alex 节点与多层模型 ADE |
-| `0.2.x` | **双主线体验与触达（`G21`、`G23–G28`）** | 本轮包含：`cc` token 级流式输出、总台 Intake Router（规则 + `Jev` / `Qwen-0.6B`）、`agy` Adapter、`paused_quota` 自动降级续跑、`detached_external` 接管、`Trigger` 引擎、飞书 Connector + `<external_data>` 包裹 + `im_history`/`im_search`；**`pi`（`G22`）后置至 `0.3.x`** |
+| `0.2.x` | **双主线体验与触达（`G21`、`G23–G28`）** | 本轮包含：`cc` token 级流式输出、总台分类器档（固定规则 + 可选的 `Jev` / 本机模型 / Claude / Codex）、`agy` Adapter、`paused_quota` 自动降级续跑、`detached_external` 接管、`Trigger` 引擎、飞书 Connector + `<external_data>` 包裹 + `im_history`/`im_search`；**`pi`（`G22`）后置至 `0.3.x`** |
 | `0.3.x` | 外域群隔离、插件、跨节点转发与 `pi`（`G22`、`G31–G35`） | 收紧 Fail-Closed 与外域隔离策略，补齐开源兜底 Harness `pi` |
 | `0.4.x` | SAG2 完整管道、RSI 与 Litestream | 独立演进 `sag2.db` 与巡检提案流程，不影响主会话稳定性 |
 | `1.0.0` | 兼容性冻结基线 | 冻结 SQLite 主表、Wire 协议、Adapter 与 MCP 契约，通过 72h Soak Test |
@@ -78,7 +78,7 @@ flowchart LR
 - **新增范围**：
   - **补充执行器**：接入 `agy` Adapter；支持 `paused_quota` 跨订阅开新会话并携带交接摘要；支持 `cli_resume_cmd` 脱离接管态 `detached_external`。
   - **飞书 Connector**：`im_history` / `im_search` 实时调平台 API 并返回 `coverage`；`@bot` 确定性拉取被引用消息与前 N 条群聊；外部内容统一按 `<external_data nonce="..." source="..." coverage="...">` 第一层包裹并转义伪造闭合标签；撤回消息在 Web 上直接隐藏。
-  - **自动化与小模型调度**：上线 `Trigger`（`once/cron/event` + `coalesce_key` 合并，支持 `new_session` / `enqueue`）；接入 `Jev / Qwen-0.6B` 对合法集合内候选打分。
+  - **自动化与小模型调度**：上线 `Trigger`（`once/cron/event` + `coalesce_key` 合并，支持 `new_session` / `enqueue`）；模型档位加「分类器」，在合法集合内选一个。
   - **测试补强**：新增 `R` 层（录制回放真实 CLI 协议流）。
 - **Exit Gate**：保留 0.1 门禁，新增 `G21`、`G23–G28`，累计 19 项。协议回放通过，完成至少一次真实飞书沙箱联调。
 
@@ -121,7 +121,7 @@ flowchart LR
 | Hub 控制面（SQLite WAL `NORMAL`） | 单 Hub 骨架 | + `Trigger` 引擎 | 多 `Principal` | + `Litestream` | 契约冻结 |
 | 多 `Node` 数据面 | **同机 + 远程配对 + 补传对账** | 同 `v0.1` | + `isolation` `L0/L1` + 插件 | 同左 | 协议冻结 |
 | 主力与兜底 Harness | `cc` + `codex` | + `agy` + `paused_quota` | + `pi` 和 `Provider` | 同左 | 兼容性认证 |
-| Selector / 调度 | 规则路由（会话 + Node） | + `Jev/0.6B` 打分 | + `L1` 硬过滤 | + `EvidenceSelector` | 规则+打分稳定 |
+| Selector / 调度 | 规则路由（会话 + Node） | + 分类器档 | + `L1` 硬过滤 | + `EvidenceSelector` | 规则+打分稳定 |
 | `Project` / `Workdir` / `worktree` | 探测（禁 hooks）+ `git worktree` 并发保护 | 同 `v0.1` | + 回合 Git Undo (`P1`) | 同左 | 稳定支持 |
 | 交互渠道 (Surface) | Web ADE 基础对话（先原型） | + 飞书 IM + `@bot` + nonce 包裹 | + 外部群隔离 | + 多胶囊 ADE（先原型） | 稳定支持 |
 | 历史与记忆 | `alex_history_*` + 基础 FTS | + `im_history` / `im_search` | + `visibility_rank` + 禁写 | + SAG2 完整管道 | 迁移兼容 |

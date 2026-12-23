@@ -44,8 +44,9 @@
    - 跨天、跨节点、需等待外部事件的长程工作，通过**持久化 `Mission` 档案 + 统一 `Mailbox` 输入队列 + 极简 `Trigger`（含可选 0-Token 检查脚本）+ 短生命周期回合**推进，不再依赖永生进程、静态 DAG 或复杂事件状态机。
 
 4. **统一 `Selector` 决策原语：确定性硬过滤在前，小模型只在合法集合内打分**
-   - 会话归属（`SessionSelector`）与资源选型（`ResourceSelector`）收敛为**同一套 `Selector` 引擎**：`HardFilter（确定性安全/可用性硬过滤） → ShortCircuit → Scorer（[v0.2] Jev / Qwen-0.6B 并行打分） → PolicyResolver → DecisionAudit`。
-   - 仅按风险区分低置信策略：选 `Session` 走 `ASK_CLARIFY`（防错杀/防串味）；选 `Resource` 走 `BaseScoreFallback`，并带 `[NO_CAPABLE]` 哨兵拒绝矮子里拔将军。**`v0.1` 全部用确定性规则路由，小模型打分 `v0.2` 接入。**
+   - 会话归属（`SessionSelector`）与资源选型（`ResourceSelector`）收敛为**同一套 `Selector` 引擎**：`HardFilter（确定性安全/可用性硬过滤） → ShortCircuit → Scorer（分类器档） → PolicyResolver → DecisionAudit`。
+   - **一句话是什么意思，只由模型结合上下文判断，代码里不许有意图词表**。代码只认明确操作：按钮、`/stop`、`/new`、引用、正开着的对话。`Scorer` 是模型档位里的第五档「分类器」，默认关闭；候选按顺序用，可以填地址和 key（Jev、本机模型、网关），也可以选 Claude、Codex 里的模型。关闭或全部不可用时按固定规则走：首页新开，飞书私聊接着最近一条，不猜。
+   - 仅按风险区分低置信策略：选 `Session` 走 `ASK_CLARIFY`（防错杀/防串味）；选 `Resource` 走 `BaseScoreFallback`，并带 `[NO_CAPABLE]` 哨兵拒绝矮子里拔将军。**会话归属和停止已接分类器；选设备仍走确定性规则，下一步接入。**
 
 5. **确定性安全边界 + 零 CLI ENV 凭据 + 运行中硬熔断 + 全链路脱敏**
    - 权限交集（`Agent 授权 ∩ Persona 天花板 ∩ NodePolicy 上限`）、`Approval`、外发审查（Outbound Guard）、CLI 零 ENV Token（每会话 UDS）、全链路脱敏与 **Watchdog** 均由代码层强制兜底；外部内容以 nonce 标签标注为数据；细节见 [runtime-and-permissions.md](runtime-and-permissions.md)。
@@ -133,9 +134,9 @@ Mission : Task    = 1 : n    # 轻量动态工作项；Task 结束/报错自动�
 Trigger           = (once|cron|event) → optional check_script → (new_session | enqueue(target_id))   # [v0.2]
 
 # 调度、检索与观测原语（归属 Hub 控制面）
-Selector          = HardFilter → ShortCircuit → Scorer([v0.2] Jev/0.6B) → PolicyResolver → DecisionAudit
-                    ├── Pass 1: SessionSelector  (v0.1 规则; Jev/0.6B v0.2)
-                    ├── Pass 2: ResourceSelector (v0.1 规则: 指定→所在Node→标签→空闲→[NO_CAPABLE]; Jev/0.6B v0.2)
+Selector          = HardFilter → ShortCircuit → Scorer(分类器档, 默认关闭) → PolicyResolver → DecisionAudit
+                    ├── Pass 1: SessionSelector  (明确操作 → 分类器 → 把握不够就问；关闭时固定规则)
+                    ├── Pass 2: ResourceSelector (v0.1 规则: 指定→所在Node→标签→空闲→[NO_CAPABLE]; 听懂“派到哪台”待接分类器)
                     └── Pass 3: EvidenceSelector ([v0.4] SAG2 知识库多跳证据精排; v0.1 先用 alex_history_* 热 FTS5)
 Telemetry         = Usage(tokens, cache, rework_waste, usage_known, cost_source)
                   + HumanLoad(approvals, clarify_rate, override_rate)
@@ -172,7 +173,7 @@ Session : Client  = 1 : n    # 多端实时同步同一 Session（含后台 Task
 - **定义**：整个 C/S 架构的唯一中心控制面与逻辑真源，只提供**控制、路由、调度、持久化与同步**，不提供执行资源。
 - **核心模块职责**：
   - **真源与密钥**：采用 SQLite `WAL`（详见 [storage-and-knowledge.md](storage-and-knowledge.md)）持久化逻辑面实体、DB-only `Mission` 与 `alex_history` 热 FTS5；托管加密 **Vault（`Secret`）**、首次启动导出的恢复密钥文件与全链路脱敏器；
-  - **单入口分流与调度**：`v0.1` 采用规则路由（会话与 Node 选点）+ `Slot Manager`；`v0.2` 接入小模型打分，`v0.4` 接入 `EvidenceSelector`；
+  - **单入口分流与调度**：会话归属与停止由分类器档判断，关闭时走固定规则；Node 选点走规则 + `Slot Manager`；`v0.4` 接入 `EvidenceSelector`；
   - **安全 MCP 网关与工具策略门禁**：工具注册必须声明 Policy（单测守卫）；只承接由 `Node` 经认证 WSS 转发的会话 MCP 调用，Hub 外部 HTTP 拒绝会话级 `/mcp`；维护 `Agent ∩ Persona` 与 Outbound Guard；`[v0.3]` 承担 `Plugin` 声明分发（Hub 零插件进程执行）；
   - **生态接入与发布**：承接 `Client`（`hub_stream_seq` 补帧与 `Presence`）、富交互 `Channel`（`[v0.2]` 飞书）、外部 `Connector`（`[v0.2]`）以及独立 Origin `/p/{id}`（`[v0.3]`）；
   - **可观测与 RSI 引擎**：聚合 `Usage`、`HumanLoad` 与 `SystemAnomaly`，`[v0.4]` 驱动低 Token 巡检提案。
@@ -268,7 +269,7 @@ Session : Client  = 1 : n    # 多端实时同步同一 Session（含后台 Task
 - **零 ENV 凭据、每会话 UDS 与跨会话协同**：CLI `ENV` 绝不注入凭据，改由 Node 宿主每会话短路径 UDS（`0600`）经认证 WSS 转发至 Hub `/mcp`；同域跨会话可使用 `session_list` / `session_read` / `session_send`；`[v0.3]` 外部群会话直接禁用 `session_send` 和 `kb_write`（权限与 UDS 边界详见 [runtime-and-permissions.md](runtime-and-permissions.md)）。
 - **可变运行参数**：`(model, effort, permission)`（受权限交集与 Harness 能力约束）。
 - **运行中纠偏与打断契约（4 入口 × 3 语义）**：
-  - **入口分级**：具体 `Session` 内、`Mission` 内及卡片引用回复走 L0 `0ms` 直达；总台裸发破坏性中断且 `Working > 1` 时强制 `ASK_CLARIFY` 弹按钮防误杀；
+  - **入口分级**：具体 `Session` 内、`Mission` 内及卡片引用回复走 L0 `0ms` 直达；总台里说的停，由分类器判断停哪件，把握低于 0.95 就用按钮反问；没试过或试出过误停的候选，不让它判断停止；
   - **按 Adapter 能力诚实分流**：`Queue Next Turn`（全 Adapter 支持）、`Mid-Turn Steer`（按各家实测能力决定：支持则原生注入，不支持则诚实排队）、`Hard Interrupt`（强杀进程组 + 合成占位 + 诚实结算 `Usage`）。
 - **上下文压缩（Compact）与换新（Rollover）边界**：
   - **尊重原生压缩自治**：`cc` / `codex`（及 `[v0.2]` `agy`）由各自原生机制触发并观测上报 `context_compacted`；`pi`（`[v0.3]`）在配置阈值内受控压缩；
