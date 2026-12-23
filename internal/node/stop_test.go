@@ -270,3 +270,16 @@ func TestSlow(t *testing.T) { _ = exec.Command("sh", "-c", ` + "`while :; do ech
 		t.Fatalf("the interrupted check reads as %+v", r)
 	}
 }
+
+// What the program said when it failed leaves the device without its keys, and
+// without the name of who uses the device.
+func TestAFailureLeavesNoSecretsWithTheHub(t *testing.T) {
+	t.Parallel()
+	_, hub := connectStandIn(t, t.Context(), `echo '{"type":"system","subtype":"init","session_id":"native"}'
+echo '{"type":"result","is_error":true,"result":"cannot read /Users/lin/work/key.txt, password=made-up-hunter2"}'`)
+	hub.say("cmd_first")
+	kind, end := hub.event(protocol.EventSessionError, protocol.EventSessionCompleted)
+	if said, _ := end["message"].(string); kind != protocol.EventSessionError || strings.Contains(said, "hunter2") || strings.Contains(said, "lin") || !strings.Contains(said, "cannot read ~/work/key.txt") {
+		t.Fatalf("%s %v", kind, end)
+	}
+}

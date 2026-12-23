@@ -1,10 +1,9 @@
-package hub
+package protocol
 
 import (
+	"os"
 	"regexp"
 	"strings"
-
-	"github.com/open-alex/alex/internal/store"
 )
 
 var secrets = func() []*regexp.Regexp {
@@ -61,13 +60,31 @@ var secrets = func() []*regexp.Regexp {
 	return rules
 }()
 
-// scrub takes the secrets out of a text that goes to another program.
-func scrub(s string) string {
-	s = store.RedactAndBoundPreview(s, len(s))
+// Scrub takes the secrets out of a text that goes to another program, or to the
+// owner's screen.
+func Scrub(s string) string {
+	s = secretRe.ReplaceAllString(s, "[REDACTED]")
 	for _, rule := range secrets {
 		s = mask(rule, s)
 	}
 	return s
+}
+
+var homes = regexp.MustCompile(`(^|[^\w.~-])(?:/Users|/home)/([^/\s"'<>:;,()\[\]]+)`)
+
+// ScrubReport makes what a program said when it failed fit to be shown. It says
+// "~" for the home directory, on whatever device that is.
+func ScrubReport(s string) string {
+	if home, err := os.UserHomeDir(); err == nil && len(home) > 1 {
+		s = strings.ReplaceAll(s, home+"/", "~/")
+	}
+	return Scrub(homes.ReplaceAllStringFunc(s, func(found string) string {
+		at := homes.FindStringSubmatch(found)
+		if at[2] == "Shared" {
+			return found
+		}
+		return at[1] + "~"
+	}))
 }
 
 // mask keeps what the rule captured and takes out the rest of what it matched.

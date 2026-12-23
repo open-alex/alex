@@ -13,7 +13,6 @@ import (
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
-	"github.com/open-alex/alex/internal/store"
 )
 
 // failureReason tells the owner in plain words why something was not done and
@@ -36,7 +35,7 @@ func failureReason(_ context.Context, _ *Hub, err error) string {
 		reason = say.T("设备刚刚断开了。等它重新连上后再发一次")
 	// A device from before 2026-12-23 cannot say whose words it sends, only that they are Chinese.
 	case !ours && !strings.ContainsFunc(reason, func(r rune) bool { return unicode.Is(unicode.Han, r) }):
-		reason = say.T("Alex 内部出错了（%s）。请再发一次，还不行就到网页看看", reason)
+		reason = say.T("Alex 内部出错了（%s）。请再发一次，还不行就到网页看看", protocol.ScrubReport(reason))
 	}
 	return say.T("%s。", strings.TrimRight(reason, "。."))
 }
@@ -106,7 +105,7 @@ func whyStopped(status, message string, now time.Time) stopping {
 		return stopping{Why: say.T("没能交给设备执行"), Next: say.T("确认设备在线，再%s重新说一遍")}
 	}
 	t, _ := readTrouble(message)
-	s := stopping{Next: say.T("%s说「继续」"), Detail: feishuTruncatePlain(store.RedactAndBoundPreview(t.report, 400), 160)}
+	s := stopping{Next: say.T("%s说「继续」"), Detail: feishuTruncatePlain(protocol.ScrubReport(t.report), 160)}
 	switch t.class {
 	case domain.ErrRateLimit:
 		s.Why, s.Next = say.T("模型限流，或额度用完了"), say.T("等额度恢复后%s说「继续」，或者换个模型")

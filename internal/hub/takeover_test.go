@@ -421,3 +421,25 @@ func TestATakeoverThatFailsSaysSo(t *testing.T) {
 		}
 	}
 }
+
+// An older device sends what the executor said as it is. The owner reads it on
+// the page and in Feishu, others with him.
+func TestAFailureShowsNoSecrets(t *testing.T) {
+	h, mac, mock := feishuDesk(t)
+	res := tellFeishu(t, h, "om_push", "把改动推上去")
+	cmd := mac.dispatched(1)
+	mac.event(cmd.SessionID, protocol.EventSessionError, ending(cmd, map[string]any{"error_class": domain.ErrAPI5xx,
+		"message": strings.Repeat("retry ", 4) + "cannot read /Users/lin/work/key.txt, password=made-up-hunter2, postgres://ops:made-up-hunter2@db.example/app"}))
+	waitForCondition(t, 5*time.Second, func() bool { return strings.Contains(mock.under("om_push"), "没做完") }, "the end to reach Feishu")
+	page := webCall(t, h, "GET", "/api/v1/threads/"+string(res.ThreadID), nil, nil).Body.String()
+	nodes := webCall(t, h, "GET", "/api/v1/nodes", nil, nil).Body.String()
+	status := webCall(t, h, "GET", "/api/v1/status", nil, nil).Body.String()
+	for where, text := range map[string]string{"the page": page, "Feishu": mock.under("om_push"), "the devices": nodes, "the status": status} {
+		if strings.Contains(text, "hunter2") || strings.Contains(text, "/Users/lin") {
+			t.Errorf("%s shows it: %s", where, text)
+		}
+	}
+	if !strings.Contains(page, "cannot read ~/work/key.txt") {
+		t.Errorf("what went wrong is gone: %s", page)
+	}
+}

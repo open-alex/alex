@@ -1182,6 +1182,11 @@ func (d *Daemon) recordAndSend(ctx context.Context, sessionID domain.SessionID, 
 		delete(d.activeCommands, sessionID)
 	}
 	d.mu.Unlock()
+	if data, ok := payload.(map[string]any); ok && eventType == protocol.EventSessionError {
+		if message, said := data["message"].(string); said {
+			data["message"] = protocol.ScrubReport(message)
+		}
+	}
 	if id != "" {
 		if data, ok := payload.(map[string]any); ok {
 			data["command_id"] = id

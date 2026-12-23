@@ -295,6 +295,8 @@ func (b *noteBody) addNow(ctx context.Context, h *Hub, m handoff) (map[string]bo
 	return now, err
 }
 
+func scrub(s string) string { return protocol.Scrub(s) }
+
 // scrub runs before render shortens anything, or half of a secret would get through.
 func (b *noteBody) scrub() {
 	b.Goal, b.Said = scrub(b.Goal), scrub(b.Said)
