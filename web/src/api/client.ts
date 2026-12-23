@@ -457,6 +457,8 @@ export interface WorktreeDiffResponse {
   diff: string;
   worktree_path: string;
   repo_root: string;
+  isolated?: boolean;
+  clipped?: boolean;
 }
 
 export interface WorktreeMergeResponse {

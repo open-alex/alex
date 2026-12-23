@@ -45,6 +45,7 @@ func connectClaude(t *testing.T, ctx context.Context, cli, shim string, tune ...
 		if err != nil {
 			return
 		}
+		conn.SetReadLimit(protocol.MaxWSFrameBytes)
 		h := &stopHub{t: t, conn: conn, in: make(chan protocol.WireMessage, 256)}
 		for {
 			var msg protocol.WireMessage

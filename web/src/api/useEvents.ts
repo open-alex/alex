@@ -85,6 +85,8 @@ export function useHubEvents(): void {
       if (name === "ping") delay = RETRY_MIN_MS;
       const keys = EVENT_QUERY_KEYS[name];
       for (const k of keys ?? []) scheduleKey(k);
+      // 改动看不到多半是因为设备不在线，它一进一出就重问一次。
+      if (name === "node.updated") void qc.invalidateQueries({ queryKey: ["worktree-diff"], predicate: q => q.state.status === "error" });
       if (keys?.some(k => ["missions", "threads", "approvals", "triggers"].includes(k))) scheduleKey("progress");
       if (!STREAM_EVENTS.has(name) || !subscribers.size) return;
       let payload;

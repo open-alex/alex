@@ -553,6 +553,8 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 
 	case extension.Method:
 		go d.serveExtension(ctx, c, msg)
+	case protocol.MethodTurnChanges:
+		go d.serveTurnChanges(ctx, c, msg)
 	case capability.Method:
 		go func() {
 			var q capability.Query
@@ -907,10 +909,23 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 			d.recordAndSend(ctx, p.SessionID, protocol.EventSessionStarted, map[string]any{"worktree_path": worktreePath})
 		}
 		if isGit || worktreePath != "" {
-			_, snapshot, err := SnapshotTurnRef(ctx, cwd, string(p.SessionID), 0)
+			index := ""
+			if worktreePath == "" { // the changes of a directory of its own are all there to see
+				index = d.turnIndex(p.SessionID)
+				if err := d.changesEnd(ctx, p.SessionID); err != nil {
+					Log.Printf("%q lost sight of what the last turn of %s changed: %v", d.cfg.NodeName, p.SessionID, err)
+				}
+			}
+			_, snapshot, err := snapshotTurn(ctx, cwd, string(p.SessionID), 0, index)
 			if err != nil {
 				fail(fmt.Errorf("snapshot before dispatch: %w", err))
 				return
+			}
+			if worktreePath == "" {
+				if err := d.changesBegin(ctx, p.SessionID, root, snapshot); err != nil {
+					fail(err)
+					return
+				}
 			}
 			if worktreePath == "" && root == p.ObserveRepo && d.observedCheckout(p) {
 				observed, err = beginChange(ctx, root, snapshot)
@@ -1036,6 +1051,13 @@ func (d *Daemon) pumpAdapterEvents(ctx context.Context, ad protocol.HarnessAdapt
 func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEvent) {
 	d.watchdog.Heartbeat(ev.SessionID)
 	ev = d.ending(ev)
+	if ev.Kind == "completed" || ev.Kind == "error" {
+		look, cancel := context.WithTimeout(ctx, settleTime)
+		if err := d.changesEnd(look, ev.SessionID); err != nil { // the first look at the changes tries again
+			Log.Printf("%q has not kept what %s changed: %v", d.cfg.NodeName, ev.SessionID, err)
+		}
+		cancel()
+	}
 	switch ev.Kind {
 	case "started":
 		d.recordAndSend(ctx, ev.SessionID, protocol.EventSessionStarted, map[string]any{

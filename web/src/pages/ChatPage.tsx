@@ -229,19 +229,27 @@ export function ChatPage() {
   const diffSummaryQ = useQuery({
     queryKey: ["worktree-diff", sess?.ID],
     queryFn: () => api.worktreeDiff(sess!.ID),
-    enabled: !!sess?.ID && !!worktree?.branch,
+    enabled: !!sess && (!!worktree?.branch || (!!sess.CWD && sess.CWD !== ".")),
     retry: false,
   });
+  const showsChanges = !!worktree?.branch || (diffSummaryQ.data?.files.length ?? 0) > 0;
+  // What a turn changed is settled when it ends.
+  const turnKey = `${sess?.ID}/${sess?.Status}`;
+  const seenTurn = useRef(turnKey);
+  useEffect(() => {
+    const [id] = turnKey.split("/");
+    if (seenTurn.current.startsWith(id + "/") && seenTurn.current !== turnKey) void qc.invalidateQueries({ queryKey: ["worktree-diff", id] });
+    seenTurn.current = turnKey;
+  }, [turnKey, qc]);
 
   const diffTotals = useMemo(() => {
-    if (!worktree) return null;
     const files = diffSummaryQ.data?.files ?? [];
     if (files.length === 0) return null;
     return files.reduce(
       (acc, f) => ({ added: acc.added + f.added, removed: acc.removed + f.removed }),
       { added: 0, removed: 0 },
     );
-  }, [worktree, diffSummaryQ.data?.files]);
+  }, [diffSummaryQ.data?.files]);
 
   useEffect(() => {
     if (selectedTierId || tiers.length === 0) return;
@@ -286,12 +294,12 @@ export function ChatPage() {
     if (permissionMode !== "bypass") setBypassDismissed(false);
   }, [permissionMode]);
 
-  // Auto-surface on-demand diff tab when session has a worktree (unless user closed it)
+  // Auto-surface on-demand diff tab when there is something to see (unless user closed it)
   useEffect(() => {
-    if (worktree?.branch && !diffTabDismissed) {
+    if (showsChanges && !diffTabDismissed) {
       setDiffTabOpen(true);
     }
-  }, [worktree?.branch, diffTabDismissed]);
+  }, [showsChanges, diffTabDismissed]);
 
   // Track scroll position for floating scroll-to-bottom pill
   const handleStreamScroll = useCallback(() => {
@@ -867,7 +875,7 @@ export function ChatPage() {
             <h1 className="m-0 min-w-0 truncate text-[13px] font-semibold tracking-tight text-[var(--ink)]">
               {headerTitle}
             </h1>
-            {worktree && sess && !diffTabOpen && (
+            {showsChanges && sess && !diffTabOpen && (
               <button
                 type="button"
                 onClick={() => handleOpenDiff()}
@@ -929,7 +937,7 @@ export function ChatPage() {
           <button className="text-[var(--working-fg)]" onClick={()=>navigate("/c/"+activeId)}>{t`返回最新对话`}</button>
         </div>}
         {/* On-demand Main Area Tab Bar (only Chat + optional Diff, zero telemetry report tab) */}
-        {(diffTabOpen || worktree?.branch) && (
+        {(diffTabOpen || showsChanges) && (
           <div
             role="tablist"
             aria-label={t`主区视图标签`}

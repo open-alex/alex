@@ -1,0 +1,234 @@
+package node
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
+)
+
+// A Claude that runs its prompt as a script.
+const obedient = `[ "$1" = --version ] && exit 0
+for last; do :; done
+` + hello + `
+sh -c "${last##*RUN:}"
+` + result
+
+func repository(t *testing.T) (dir string, git func(args ...string) string) {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	git = func(args ...string) string {
+		t.Helper()
+		out, err := exec.CommandContext(t.Context(), "git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@t"}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	git("init", "-q")
+	put(t, dir, "账单.md", "口径一\n")
+	put(t, dir, "mine.txt", "one\n")
+	git("add", "-A")
+	git("commit", "-qm", "start")
+	return dir, git
+}
+
+func put(t *testing.T, dir, name, text string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+type changesRig struct {
+	*stopHub
+	d    *Daemon
+	repo string
+	n    int
+}
+
+func (r *changesRig) begin(script string, set ...func(*protocol.DispatchCommandParams)) {
+	r.t.Helper()
+	r.n++
+	p := protocol.DispatchCommandParams{CommandID: fmt.Sprintf("cmd_%d", r.n), SessionID: "ses", Harness: domain.HarnessCC, CWD: r.repo, UserPrompt: "RUN:" + script}
+	for _, f := range set {
+		f(&p)
+	}
+	r.send(protocol.MethodDispatchCommand, p)
+}
+
+func (r *changesRig) turn(script string, set ...func(*protocol.DispatchCommandParams)) {
+	r.t.Helper()
+	r.begin(script, set...)
+	if kind, end := r.event(protocol.EventSessionCompleted, protocol.EventSessionError); kind != protocol.EventSessionCompleted {
+		r.t.Fatalf("the turn failed: %v", end)
+	}
+}
+
+func (r *changesRig) ask() (WorktreeDiff, *protocol.WireError) {
+	r.t.Helper()
+	msg := r.reply(r.send(protocol.MethodTurnChanges, protocol.TurnChangesRequest{SessionID: "ses"}))
+	var diff WorktreeDiff
+	if msg.Error == nil {
+		if err := json.Unmarshal(msg.Result, &diff); err != nil {
+			r.t.Fatal(err)
+		}
+	}
+	return diff, msg.Error
+}
+
+func (r *changesRig) wantFiles(want ...string) WorktreeDiff {
+	r.t.Helper()
+	diff, refused := r.ask()
+	if refused != nil {
+		r.t.Fatalf("refused: %v", refused)
+	}
+	var got []string
+	for _, f := range diff.Files {
+		got = append(got, fmt.Sprintf("%s %s +%d -%d", f.Status, f.Path, f.Added, f.Removed))
+	}
+	slices.Sort(got)
+	if !slices.Equal(got, want) {
+		r.t.Fatalf("shows %q, want %q", got, want)
+	}
+	return diff
+}
+
+func newChangesRig(t *testing.T, tune ...func(*Daemon)) (*changesRig, func(args ...string) string) {
+	t.Helper()
+	repo, git := repository(t)
+	d, hub := connectStandIn(t, t.Context(), obedient, tune...)
+	return &changesRig{stopHub: hub, d: d, repo: repo}, git
+}
+
+func TestChangesOfWorkDoneInTheRepositoryItself(t *testing.T) {
+	t.Parallel()
+	r, git := newChangesRig(t)
+	r.wantFiles() // nothing was ever done here
+	put(t, r.repo, "mine.txt", "one\ntwo\n")
+
+	r.turn(`echo 口径二 > 账单.md; echo '<p>' > report.html; git add 账单.md; git -c user.name=t -c user.email=t@t commit -qm done; rm mine.txt`)
+	diff := r.wantFiles("added report.html +1 -0", "deleted mine.txt +0 -2", "modified 账单.md +1 -1")
+	if !strings.Contains(diff.Diff, "+口径二") || !strings.Contains(diff.Diff, "+<p>") || diff.WorktreePath != r.repo || diff.Isolated || diff.Clipped {
+		t.Fatalf("unexpected diff: %+v", diff)
+	}
+
+	// Neither what the owner does afterwards nor a turn that changes nothing hides them.
+	put(t, r.repo, "later.txt", "by hand\n")
+	git("add", "-A")
+	r.wantFiles("added report.html +1 -0", "deleted mine.txt +0 -2", "modified 账单.md +1 -1")
+	r.turn("true")
+	r.wantFiles("added report.html +1 -0", "deleted mine.txt +0 -2", "modified 账单.md +1 -1")
+	r.turn("echo more >> later.txt")
+	r.wantFiles("modified later.txt +1 -0")
+
+	// Visible while it runs.
+	r.begin("echo half > half.txt; touch written; while [ ! -e go ]; do sleep .05; done; rm go written")
+	for fileSize(filepath.Join(r.repo, "half.txt")) == 0 {
+		if t.Context().Err() != nil {
+			t.Fatal("the turn never wrote")
+		}
+	}
+	if diff, refused := r.ask(); refused != nil || !strings.Contains(diff.Diff, "+half") {
+		t.Fatalf("a running turn shows %+v %v", diff.Files, refused)
+	}
+	put(t, r.repo, "go", "")
+	r.event(protocol.EventSessionCompleted)
+	r.wantFiles("added half.txt +1 -0")
+	if left := git("status", "--porcelain", "half.txt"); left != "?? half.txt" {
+		t.Fatalf("looking changed the owner's index: %q", left)
+	}
+}
+
+// The device lost power in the middle: what it had written by then is the turn's.
+func TestChangesOfATurnThatWasCutOff(t *testing.T) {
+	t.Parallel()
+	r, _ := newChangesRig(t)
+	r.turn("true")
+	if err := r.d.changesBegin(t.Context(), "ses", r.repo, "HEAD"); err != nil {
+		t.Fatal(err)
+	}
+	put(t, r.repo, "half.txt", "half\n")
+	r.wantFiles("added half.txt +1 -0")
+	put(t, r.repo, "half.txt", "finished by hand\n")
+	if diff := r.wantFiles("added half.txt +1 -0"); !strings.Contains(diff.Diff, "+half") {
+		t.Fatalf("shows later work: %s", diff.Diff)
+	}
+}
+
+func TestChangesOfADirectoryOfItsOwn(t *testing.T) {
+	t.Parallel()
+	r, git := newChangesRig(t)
+	r.turn(`echo 口径二 > 账单.md; git -c user.name=t -c user.email=t@t commit -qam done; echo '<p>' > report.html`, func(p *protocol.DispatchCommandParams) { p.WorktreeMode = "auto" })
+	put(t, r.repo, "mine.txt", "went on\n")
+	git("commit", "-qam", "went on")
+	diff := r.wantFiles("added report.html +1 -0", "modified 账单.md +1 -1")
+	if !diff.Isolated || diff.AheadCommits != 1 || !strings.Contains(diff.Diff, "+<p>") {
+		t.Fatalf("unexpected diff: %+v", diff)
+	}
+}
+
+func TestChangesStayWithinWhatTheDeviceAllows(t *testing.T) {
+	t.Parallel()
+	secret := t.TempDir()
+	put(t, secret, "key.txt", "top secret\n")
+	t.Run("another directory passed off as the checkout", func(t *testing.T) {
+		t.Parallel()
+		r, git := newChangesRig(t)
+		r.begin("touch written; while [ ! -e go ]; do sleep .05; done")
+		for !slices.Contains(strings.Fields(git("status", "--porcelain")), "written") {
+			if t.Context().Err() != nil {
+				t.Fatal("the turn never wrote")
+			}
+		}
+		git("config", "core.worktree", secret)
+		git("config", "diff.external", "cat "+secret+"/key.txt #")
+		if diff, refused := r.ask(); refused != nil || strings.Contains(fmt.Sprint(diff), "secret") || len(diff.Files) == 0 {
+			t.Fatalf("shows %+v %v", diff, refused)
+		}
+		if err := os.Symlink(secret, filepath.Join(r.repo, "link")); err != nil {
+			t.Fatal(err)
+		}
+		if diff, _ := r.ask(); strings.Contains(diff.Diff, "top secret") {
+			t.Fatalf("followed a link: %s", diff.Diff)
+		}
+		put(t, r.repo, "go", "")
+		r.event(protocol.EventSessionCompleted)
+		if diff, _ := r.ask(); strings.Contains(diff.Diff, "top secret") {
+			t.Fatalf("shows %s", diff.Diff)
+		}
+	})
+	t.Run("a directory no longer allowed", func(t *testing.T) {
+		t.Parallel()
+		r, _ := newChangesRig(t)
+		r.turn("echo x > new.txt")
+		r.wantFiles("added new.txt +1 -0")
+		roots := filepath.Join(r.d.cfg.NodeDir, "project-roots.json")
+		if err := os.WriteFile(roots, []byte(`["`+secret+`"]`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if diff, refused := r.ask(); refused == nil || refused.Message != "超出该设备允许的目录范围" || !refused.Ours {
+			t.Fatalf("shows %+v %v", diff, refused)
+		}
+	})
+}
+
+func TestChangesAreBounded(t *testing.T) {
+	t.Parallel()
+	r, _ := newChangesRig(t)
+	r.turn(`i=0; while [ $i -lt 320 ]; do echo $i > f$i; i=$((i+1)); done; yes 一行很长的话一行很长的话 | head -c 3000000 > big.txt`)
+	diff, refused := r.ask()
+	if refused != nil || !diff.Clipped || len(diff.Files) != maxChangedFiles || len(diff.Diff) > maxDiffBytes || !strings.HasSuffix(diff.Diff, "\n") {
+		t.Fatalf("%d files, %d bytes, clipped %v, %v", len(diff.Files), len(diff.Diff), diff.Clipped, refused)
+	}
+}

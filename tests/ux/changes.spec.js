@@ -1,0 +1,92 @@
+import { test, expect, capture } from "./fixture.js";
+import { connect, pair } from "./device.js";
+import { execFileSync } from "node:child_process";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+
+// Does the work in the checkout itself, the way Claude does.
+const claude = `#!/bin/sh
+[ "$1" = -p ] || exit 0
+echo '{"type":"system","subtype":"init","session_id":"s1"}'
+case "$*" in *对账*) echo 口径二 > 账单.md; echo '<h1>对账</h1>' > report.html ;; esac
+echo '{"type":"result","subtype":"success","result":"做完了"}'
+`;
+test.use({ entry: "domain", claude });
+
+async function repository(home) {
+  const repo = join(home, "ledger");
+  const git = (...args) => execFileSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], { encoding: "utf8" });
+  await mkdir(repo);
+  git("init", "-q", "-b", "main");
+  await writeFile(join(repo, "账单.md"), "口径一\n");
+  git("add", "-A");
+  git("commit", "-qm", "base");
+  return repo;
+}
+
+for (const width of [390, 1440]) {
+  test(width + "px 直接改仓库的，对话页列出改了哪些文件，之后手工改的不算进来", async ({ page, request, hubHome }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const repo = await repository(hubHome);
+    const send = async (prompt, thread_id) => (await request.post("/api/v1/chat/send", { data: { prompt, thread_id, harness: "cc", cwd: repo } })).json();
+    const { thread_id } = await send("把账单对账");
+    await page.goto("/c/" + thread_id);
+    await expect(page.getByText("做完了").first()).toBeVisible();
+    const tab = page.locator("[data-tab-diff]"), panel = page.locator("[data-diff-tab-panel]");
+    await expect(tab).toContainText("+2");
+    await writeFile(join(repo, "later.txt"), "by hand\n");
+    await page.reload();
+    await tab.click();
+    await expect(panel.getByRole("button", { name: /账单\.md/ })).toBeVisible();
+    await expect(panel).toContainText("和这次动手之前比");
+    await expect(panel).not.toContainText("later.txt");
+    await panel.getByRole("button", { name: /账单\.md/ }).click();
+    await expect(panel.locator(".alex-diff-table")).toContainText("口径二");
+    await panel.getByRole("button", { name: /report\.html/ }).click();
+    await expect(panel.locator(".alex-diff-table")).toContainText("<h1>对账</h1>");
+    await expect(panel.getByRole("button", { name: /合并到|清理工作树/ })).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+    await capture(page, "changes");
+  });
+
+  test(width + "px 第二台设备改的文件在网页上看得到，旧程序写明升级后可看", async ({ page, request, site }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const changed = {
+      worktree_path: "/work/ledger", repo_root: "/work/ledger", branch: "main", clipped: true,
+      files: [{ path: "账单.md", added: 1, removed: 1, status: "modified" }],
+      diff: "diff --git a/账单.md b/账单.md\n--- a/账单.md\n+++ b/账单.md\n@@ -1 +1 @@\n-口径一\n+口径二\n",
+    };
+    const work = async (name, answers) => {
+      const device = await connect(site.hub, name, await pair(request, name), { answers });
+      const { thread_id } = await (await request.post("/api/v1/chat/send", { data: { prompt: "把账单对账", harness: "fake", node: name, cwd: "/work/ledger" } })).json();
+      await page.goto("/c/" + thread_id);
+      const turn = await device.turn();
+      device.report(turn, "assistant.message", { text: "对完了" });
+      device.report(turn, "session.completed", {});
+      await expect(page.getByText("对完了").first()).toBeVisible();
+      return { device, asked: turn.session_id };
+    };
+
+    const asked = [];
+    const far = await work("studio", { "hub.turn_changes": (p) => (asked.push(p), changed) });
+    await page.locator("[data-tab-diff]").click();
+    const panel = page.locator("[data-diff-tab-panel]");
+    await expect(panel.locator(".alex-diff-table")).toContainText("口径二");
+    await expect(panel).toContainText("改动太多，这里只列出一部分。");
+    await capture(page, "changes-far");
+    expect(asked.length).toBeGreaterThan(0);
+    expect(asked.every((p) => JSON.stringify(p) === JSON.stringify({ session_id: far.asked }))).toBe(true);
+
+    const old = await work("laptop", {});
+    await expect(page.locator("[data-tab-diff]")).toHaveCount(0);
+    await page.getByRole("button", { name: "辅助信息与工程详情" }).click();
+    const pane = page.locator("[data-worktree-drawer]");
+    await pane.getByRole("tab", { name: "更改" }).click();
+    await expect(pane).toContainText("现在看不到改动");
+    await expect(pane).toContainText("这台设备的程序旧，升级后可看");
+    await capture(page, "changes-old");
+    old.device.leave();
+    await expect(pane).toContainText("设备 laptop 不在线，等它连上再看");
+    far.device.leave();
+  });
+}

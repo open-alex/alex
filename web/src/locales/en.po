@@ -2823,6 +2823,10 @@ msgstr "Command failed{0}"
 msgid "和 Alex 不是同一版"
 msgstr "Not the same version as Alex"
 
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "和这次动手之前比"
+msgstr "compared with before this work"
+
 #: src/pages/MissionsPage.tsx
 msgid "回到对话"
 msgstr "Back to the chat"
@@ -4002,14 +4006,6 @@ msgstr "Current task: {0}"
 msgid "当前会话已脱离接管，请先点击上方「强制开启新会话」…"
 msgstr "This session is no longer under takeover. Select “Force a new session” above first…"
 
-#: src/components/chat/WorktreeDrawer.tsx
-msgid "当前会话暂无隔离工作树改动"
-msgstr "This session has no isolated worktree changes yet"
-
-#: src/components/chat/WorktreeDrawer.tsx
-msgid "当前会话未绑定隔离工作树。"
-msgstr "This session has no isolated worktree."
-
 #: src/shell/RemoteAccess.tsx
 msgid "当前使用 HTTP，请确认连接已通过可信的加密组网保护。"
 msgstr "Currently using HTTP. Make sure the connection is protected by a trusted encrypted network."
@@ -4030,10 +4026,6 @@ msgstr "No cost reported in this range"
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "当前命令地址仅本机可达（Loopback）"
 msgstr "The command address is reachable only from this machine (loopback)"
-
-#: src/components/chat/WorktreeDrawer.tsx
-msgid "当前工作树暂无文件改动。"
-msgstr "This worktree has no file changes yet."
 
 #: src/components/chat/WorkdirPicker.tsx
 msgid "当前工作目录: {displayLabel}"
@@ -5107,6 +5099,10 @@ msgstr "Move to another chat"
 msgid "改动名称（可选）"
 msgstr "Change name (optional)"
 
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "改动太多，这里只列出一部分。"
+msgstr "Too many changes. Only some are listed here."
+
 #: src/pages/ChannelsPage.tsx
 msgid "改用手动填写"
 msgstr "Enter manually instead"
@@ -5625,10 +5621,6 @@ msgstr "Unknown device"
 #: src/pages/FeishuAccess.tsx
 msgid "未绑定"
 msgstr "Not set"
-
-#: src/components/chat/WorktreeDrawer.tsx
-msgid "未绑定 Worktree 或仓库尚无 diff"
-msgstr "No worktree bound, or the repository has no diff yet"
 
 #: src/pages/SettingsPage.tsx
 msgid "未绑定档案"
@@ -6500,6 +6492,10 @@ msgstr "Could not find this message"
 msgid "没有提交号，看不出和 Alex 是不是同一版"
 msgstr "No commit hash, so it can’t be compared with Alex"
 
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "没有改动文件。"
+msgstr "No files changed."
+
 #: src/pages/ProgressPage.tsx
 msgid "没有新进展 · 请决定再等多久或直接干预"
 msgstr "No new progress · decide how much longer to wait, or step in"
@@ -6789,6 +6785,10 @@ msgstr "Second opinion"
 #: src/pages/OverviewPage.tsx
 msgid "现在的进度"
 msgstr "Progress right now"
+
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "现在看不到改动"
+msgstr "The changes cannot be shown now"
 
 #: src/pages/ChannelsPage.tsx
 msgid "生成扫码与确认链接"
@@ -7952,10 +7952,6 @@ msgstr "Choose a Markdown file under 16 KiB."
 msgid "请选择仅含技能说明和受支持文本资源的目录。"
 msgstr "Choose a directory that contains only skill instructions and supported text resources."
 
-#: src/components/chat/WorktreeDrawer.tsx
-msgid "请选择左侧文件查看 Diff。"
-msgstr "Choose a file on the left to see its diff."
-
 #: src/components/chat/MarkdownMessage.tsx
 msgid "请选择路径复制"
 msgstr "Select a path to copy"
@@ -8298,6 +8294,14 @@ msgstr "Not tried yet, so it can’t stop tasks"
 #: src/pages/ChatPage.tsx
 msgid "这一轮没做完就断了"
 msgstr "This turn was cut off"
+
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "这个对话没有绑定目录。"
+msgstr "This conversation has no folder."
+
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "这个文件改了什么没有列出来。"
+msgstr "What changed in this file is not listed."
 
 #: src/api/webAccess.ts
 msgid "这个身份只有查看权限。请使用可操作的身份登录。"
