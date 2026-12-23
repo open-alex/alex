@@ -525,7 +525,7 @@ func FeishuCardJSON(card map[string]any) (string, error) {
 // of a turn snapshot so CardKit can skip full-card rebuilds during pure text streaming deltas.
 func FeishuTurnSnapshotStructSig(snap FeishuTurnCardSnapshot) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "s=%s|h=%s|m=%s|t=%s|n=%s|th=%s|ss=%s|err=%s|r=%t|tk=%d|ti=%d|to=%d|c=%.4f|",
+	fmt.Fprintf(&b, "s=%s|h=%s|m=%s|t=%s|n=%s|th=%s|ss=%s|err=%s|r=%t|tk=%d|",
 		snap.State,
 		snap.Harness,
 		snap.Model,
@@ -536,9 +536,6 @@ func FeishuTurnSnapshotStructSig(snap FeishuTurnCardSnapshot) string {
 		snap.ErrorMessage,
 		snap.Restricted,
 		len(snap.Thinking),
-		snap.TokensIn,
-		snap.TokensOut,
-		snap.CostUSD,
 	)
 	for _, tool := range snap.Tools {
 		fmt.Fprintf(&b, "%s:%s:%s:%s:%d:%d|",

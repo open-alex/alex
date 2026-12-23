@@ -154,3 +154,62 @@ echo '{"type":"system","subtype":"init","session_id":"native"}'; while :; do sle
 	}
 	expectNoMore(t, a)
 }
+
+// A step nobody agreed to never ran. Claude reports it as an error, in words
+// that are meant for the model.
+func TestAStepTheOwnerRefusedIsNoError(t *testing.T) {
+	t.Parallel()
+	model := `The user doesn't want to proceed with this tool use. STOP what you are doing.`
+	step := func(id string) string {
+		return `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"` + id + `","name":"Bash","input":{"command":"make"}}]}}`
+	}
+	result := func(id string) string {
+		return `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"` + id + `","is_error":true,"content":"` + model + `"}]}}`
+	}
+	answered := filepath.Join(t.TempDir(), "answered")
+	a := NewClaudeAdapter(script(t, `trap 'echo "$held"; exit 130' INT
+held='`+strings.ReplaceAll(result("toolu_held"), "'", `'"'"'`)+`'
+echo '`+step("toolu_no")+`'
+while [ ! -e "`+answered+`" ]; do sleep 0.05; done
+echo '`+strings.ReplaceAll(result("toolu_no"), "'", `'"'"'`)+`'
+echo '`+strings.ReplaceAll(result("toolu_broke"), "'", `'"'"'`)+`'
+echo '`+step("toolu_held")+`'
+while :; do sleep 0.05; done`), "")
+	t.Cleanup(func() { _ = a.Close(t.Context()) })
+	startTurn(t, t.Context(), a, "")
+	next := func(kind string) protocol.AdapterEvent {
+		t.Helper()
+		for {
+			select {
+			case ev := <-a.Events():
+				if ev.Kind == kind {
+					return ev
+				}
+			case <-time.After(stopLimit):
+				t.Fatal("no " + kind)
+			}
+		}
+	}
+	ask := func(id string) domain.ApprovalID {
+		go a.Ask("ses", "/work", json.RawMessage(`{"tool_name":"Bash","tool_use_id":"`+id+`","input":{"command":"make"}}`))
+		return next("approval").ApprovalID
+	}
+	if err := a.ResolveApproval(t.Context(), "ses", ask("toolu_no"), false); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(answered, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if ev := next("tool_completed"); ev.ToolCallID != "toolu_no" || ev.ToolStatus != "denied" || ev.ToolOutput != "" {
+		t.Fatalf("%+v", ev)
+	}
+	if ev := next("tool_completed"); ev.ToolStatus != "error" || ev.ToolOutput != model {
+		t.Fatalf("a step that did fail: %+v", ev)
+	}
+	next("tool_started")
+	ask("toolu_held")
+	stop(t, a)
+	if ev := next("tool_completed"); ev.ToolCallID != "toolu_held" || ev.ToolStatus != "interrupted" || ev.ToolOutput != "" {
+		t.Fatalf("%+v", ev)
+	}
+}

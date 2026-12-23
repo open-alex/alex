@@ -200,9 +200,6 @@ func TestFeishuTurnCardRunningVsCompletedAndBudget(t *testing.T) {
 	doneSnap := runningSnap
 	doneSnap.State = FeishuTurnStateCompleted
 	doneSnap.Markdown = "已经完成修复。"
-	doneSnap.TokensIn = 1500
-	doneSnap.TokensOut = 420
-	doneSnap.CostUSD = 0.0125
 	doneSnap.Tools[0].Status = "done"
 
 	doneCard := BuildFeishuTurnCard(doneSnap, opts)
@@ -220,9 +217,6 @@ func TestFeishuTurnCardRunningVsCompletedAndBudget(t *testing.T) {
 	}
 	if strings.Contains(rawDone, `"action":"interrupt"`) || strings.Contains(rawDone, `"action":"retry"`) {
 		t.Fatalf("expected no action buttons when completed:\n%s", rawDone)
-	}
-	if !strings.Contains(rawDone, "$0.0125") {
-		t.Fatalf("expected positive cost in footer:\n%s", rawDone)
 	}
 
 	// Struct signature ignores pure markdown streaming text changes.

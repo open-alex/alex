@@ -10,6 +10,7 @@ import (
 	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher/callback"
 
 	"github.com/open-alex/alex/internal/decide"
+	"github.com/open-alex/alex/internal/protocol"
 )
 
 // rewritten lists what cards that were already there were changed to, by the
@@ -111,9 +112,9 @@ func TestFeishuStopIsOneCard(t *testing.T) {
 		}
 		mac.stopped(1)
 		mac.killed(mac.dispatched(2))
-		waitForCondition(t, 8*time.Second, func() bool { return len(mock.rewritten()["om_question"]) == 1 }, "the question to say how it ended")
-		if now := mock.rewritten()["om_question"][0]; !strings.Contains(now, "已停止。") || mock.mark("om_vague") != "DONE" {
-			t.Fatalf("%q, marked %q", now, mock.mark("om_vague"))
+		waitForCondition(t, 8*time.Second, func() bool { return mock.mark("om_vague") == "DONE" }, "the end of it")
+		if now := mock.rewritten()["om_question"]; len(now) != 1 || !strings.Contains(now[0], "已停止。") {
+			t.Fatalf("%q", now)
 		}
 		silent(t, mock)
 		if cards, _ := mock.repliesTo("om_vague"); len(cards) != 1 {
@@ -138,4 +139,65 @@ func TestFeishuStopIsOneCard(t *testing.T) {
 			}
 		}
 	})
+}
+
+// The owner stopped it while it waited for a yes. That is one line on the page,
+// and nothing in it has failed. On the phone, the step says that it was not done
+// and not what the executor tells its model about it.
+func TestFeishuStepsThatWereNotDone(t *testing.T) {
+	model := "The user doesn't want to proceed with this tool use."
+	for name, tc := range map[string]struct{ status, says, stored string }{
+		"停下时还在等批准": {status: "error", says: "已经停下，没有做完。", stored: "interrupted"},
+		"没有批准":     {status: "denied", says: "没有得到批准，没有执行。", stored: "denied"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, mac, mock, _ := ownerPhone(t)
+			showProcess(t, h, true)
+			res := tellFeishu(t, h, "om_a", "整理值班手册")
+			cmd := mac.dispatched(1)
+			mac.event(cmd.SessionID, protocol.EventToolStarted, map[string]any{"id": "toolu_1", "kind": "command", "tool": "Bash", "target": "make", "status": "running"})
+			mac.event(cmd.SessionID, protocol.EventApprovalRequested, map[string]any{"approval_id": "apr_1", "payload": `{"tool":"Bash","args":{"command":"make"}}`})
+			waitForCondition(t, 5*time.Second, func() bool { return mock.mark("om_a") == "Alarm" }, "the request")
+			ended := func() {
+				mac.event(cmd.SessionID, protocol.EventToolCompleted, map[string]any{"id": "toolu_1", "kind": "command", "tool": "Bash", "status": tc.status, "output_preview": model, "duration_ms": 1500})
+			}
+			mac.event(cmd.SessionID, protocol.EventUsageReported, map[string]any{"input_tokens": 26900, "output_tokens": 225, "cost_usd": 0.0689})
+			if tc.stored == "interrupted" {
+				if _, err := h.InterruptThread(t.Context(), res.ThreadID, "test"); err != nil {
+					t.Fatal(err)
+				}
+				ended()
+				mac.killed(cmd)
+			} else {
+				if _, err := h.resolveApprovalWithSource(t.Context(), "apr_1", false, "owner", "web", "", false); err != nil {
+					t.Fatal(err)
+				}
+				ended()
+				mac.answers(cmd, "没有打包，等你定。")
+			}
+			waitForCondition(t, 5*time.Second, func() bool { return len(pendingRows(t, h)) == 0 }, "the end of it")
+
+			card := mock.shows("card_ck_1")
+			if !strings.Contains(card, tc.says) || strings.Contains(card, model) || strings.Contains(card, "tok") || strings.Contains(card, "$") || strings.Count(card, "耗时") != 1 {
+				t.Errorf("the card says %s", card)
+			}
+			runs, err := h.store.ListToolRunsBySession(t.Context(), cmd.SessionID, 10)
+			if err != nil || len(runs) != 1 || runs[0].Status != tc.stored {
+				t.Errorf("%+v %v", runs, err)
+			}
+			msgs, err := h.store.ListMessages(t.Context(), res.ThreadID, 50)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var notes []string
+			for _, m := range msgs {
+				if m.SenderType == "system" {
+					notes = append(notes, m.Content)
+				}
+			}
+			if want := map[string]string{"interrupted": "已叫停，等你批准的「make」没有执行。要继续就直接说。"}[tc.stored]; strings.Join(notes, "|") != want {
+				t.Errorf("the page says %q", notes)
+			}
+		})
+	}
 }

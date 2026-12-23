@@ -43,11 +43,13 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 		// The owner's own stop is no fault of the executor or the goal.
 		st, thStatus = domain.SessionInterrupted, "interrupted"
 		outcome, toolFinal, cardState = "interrupted", "interrupted", FeishuTurnStateCanceled
-		_, _ = h.store.AppendMessage(ctx, domain.Message{
-			ID:     domain.MessageID(recordID("msg_", commandID(meta.ID, meta.Command), ev)),
-			ChatID: th.ChatID, ThreadID: th.ID, SessionID: sess.ID,
-			SenderType: "system", SenderID: "hub", Direction: "internal", Content: stopNotice,
-		})
+		if !saysStopped(ctx, h, th.ID, stopNotice) {
+			_, _ = h.store.AppendMessage(ctx, domain.Message{
+				ID:     domain.MessageID(recordID("msg_", commandID(meta.ID, meta.Command), ev)),
+				ChatID: th.ChatID, ThreadID: th.ID, SessionID: sess.ID,
+				SenderType: "system", SenderID: "hub", Direction: "internal", Content: stopNotice,
+			})
+		}
 	case ev.EventType == protocol.EventSessionError:
 		outcome, toolFinal, cardState = "failed", "failed", FeishuTurnStateFailed
 		var p struct {

@@ -20,7 +20,8 @@ type ClaudeAdapter struct {
 	BinaryPath  string
 	ShimBinPath string
 	*turns
-	asked map[domain.ApprovalID]*question // guarded by turns.mu
+	asked   map[domain.ApprovalID]*question // guarded by turns.mu
+	refused map[string]bool                 // steps the owner said no to, until Claude reports them, guarded likewise
 }
 
 func NewClaudeAdapter(binPath, shimBinPath string) *ClaudeAdapter {
@@ -32,6 +33,7 @@ func NewClaudeAdapter(binPath, shimBinPath string) *ClaudeAdapter {
 		ShimBinPath: shimBinPath,
 		turns:       newTurns(),
 		asked:       make(map[domain.ApprovalID]*question),
+		refused:     make(map[string]bool),
 	}
 }
 
@@ -294,11 +296,10 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 							continue
 						}
 						isErr, _ := m["is_error"].(bool)
-						status := "ok"
+						status, outStr := "ok", extractToolResultContent(m["content"])
 						if isErr {
-							status = "error"
+							status, outStr = c.failedStep(id, outStr)
 						}
-						outStr := extractToolResultContent(m["content"])
 						c.emit(protocol.AdapterEvent{
 							SessionID:  req.SessionID,
 							Kind:       "tool_completed",

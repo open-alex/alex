@@ -1199,9 +1199,7 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 		if p.ID == "" {
 			p.ID = domain.NewID("trn")
 		}
-		if p.Status == "" {
-			p.Status = "ok"
-		}
+		p.Status = stepEnded(ctx, h, sess.ID, p.Status)
 		doneAt := h.now()
 		tr, err := h.store.UpsertToolRun(ctx, domain.ToolRun{
 			ID:            p.ID,

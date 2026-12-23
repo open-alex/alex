@@ -356,6 +356,26 @@ func howItStopped(ev protocol.NodeEventParams) string {
 	return say.T("已停止。")
 }
 
+// stoppedAsking begins the number of a line that says a turn was stopped and
+// what it was still asking for.
+const stoppedAsking = "msg_stopped_"
+
+// saysStopped reports whether the conversation ends with that line. "Stopped"
+// once more tells nothing new.
+func saysStopped(ctx context.Context, h *Hub, tid domain.ThreadID, notice string) bool {
+	var last string
+	err := h.store.Reader().QueryRowContext(ctx, `SELECT id FROM messages WHERE thread_id=? ORDER BY rowid DESC LIMIT 1`, tid).Scan(&last)
+	return err == nil && strings.HasPrefix(last, stoppedAsking) && notice == say.T("已停止。")
+}
+
+// stepEnded is how a step came to its end. One the owner cut off has not failed.
+func stepEnded(ctx context.Context, h *Hub, sid domain.SessionID, status string) string {
+	if status == "error" && errors.Is(stoppedBefore(ctx, h, sid), store.ErrStopped) {
+		return "interrupted"
+	}
+	return cmp.Or(status, "ok")
+}
+
 // stoppedBefore returns store.ErrStopped if the owner stopped a session's turn
 // that Alex is about to carry on, itself or with another executor.
 func stoppedBefore(ctx context.Context, h *Hub, from domain.SessionID) error {

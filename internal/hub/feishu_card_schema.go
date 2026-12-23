@@ -54,7 +54,7 @@ type FeishuToolStep struct {
 	Summary     string
 	Input       string
 	Output      string
-	Status      string // "running" | "done" | "error"
+	Status      string // "running" | "done" | "error" | "denied" | "stopped"
 	Elapsed     time.Duration
 }
 
@@ -72,9 +72,6 @@ type FeishuTurnCardSnapshot struct {
 	Markdown     string
 	ErrorMessage string
 	Elapsed      time.Duration
-	TokensIn     int64
-	TokensOut    int64
-	CostUSD      float64
 	Tools        []FeishuToolStep
 	Thinking     []string
 	WebURL       string
@@ -436,6 +433,9 @@ func buildFeishuTraceOverviewPanel(snap FeishuTurnCardSnapshot, isRunning bool, 
 	}
 
 	for idx, t := range snap.Tools {
+		if t.Status == "running" && snap.State == FeishuTurnStateCanceled {
+			t.Status = "stopped"
+		}
 		children = append(children, buildFeishuNestedToolPanel(t, fmt.Sprintf("%d", idx)))
 	}
 
@@ -489,11 +489,18 @@ func buildFeishuTraceOverviewPanel(snap FeishuTurnCardSnapshot, isRunning bool, 
 }
 
 func buildFeishuNestedToolPanel(t FeishuToolStep, idSuffix string) map[string]any {
+	sections := make([]map[string]any, 0, 2)
 	lampColor := "trace_running"
 	switch strings.ToLower(strings.TrimSpace(t.Status)) {
+	case "denied":
+		lampColor, t.Output = "grey", ""
+		sections = append(sections, notDone(say.T("没有得到批准，没有执行。")))
+	case "stopped":
+		lampColor, t.Output = "grey", ""
+		sections = append(sections, notDone(say.T("已经停下，没有做完。")))
 	case "done", "ok", "completed":
 		lampColor = "trace_success"
-	case "error", "failed", "denied":
+	case "error", "failed":
 		lampColor = "trace_failure"
 	}
 
@@ -509,7 +516,6 @@ func buildFeishuNestedToolPanel(t FeishuToolStep, idSuffix string) map[string]an
 		fmt.Fprintf(&titleContent, "　<font color='grey'>%s</font>", feishuFormatElapsed(t.Elapsed))
 	}
 
-	sections := make([]map[string]any, 0, 2)
 	if in := strings.TrimSpace(t.Input); in != "" {
 		sections = append(sections, map[string]any{
 			"tag":       "markdown",
@@ -561,6 +567,10 @@ func buildFeishuNestedToolPanel(t FeishuToolStep, idSuffix string) map[string]an
 		},
 		"elements": sections,
 	}
+}
+
+func notDone(why string) map[string]any {
+	return map[string]any{"tag": "markdown", "content": feishuFormatFontLines(why, "grey"), "text_size": "notation", "margin": "0px"}
 }
 
 func humanizeFeishuToolStep(t FeishuToolStep) (displayName, category string) {
@@ -627,22 +637,11 @@ func BuildFeishuTurnBodyMarkdown(snap FeishuTurnCardSnapshot, opts FeishuTurnCar
 }
 
 func buildFeishuTraceFooter(snap FeishuTurnCardSnapshot, linkOpts FeishuCardLinkOptions) map[string]any {
-	parts := make([]string, 0, 5)
-	parts = append(parts, say.T("耗时 %s", feishuFormatElapsed(snap.Elapsed)))
-	if node := strings.TrimSpace(snap.NodeName); node != "" {
-		parts = append(parts, node)
-	}
-	if snap.TokensIn > 0 || snap.TokensOut > 0 {
-		parts = append(parts, fmt.Sprintf("%s/%s tok", feishuFormatTokens(snap.TokensIn), feishuFormatTokens(snap.TokensOut)))
-	}
-	if snap.CostUSD > 0 {
-		parts = append(parts, fmt.Sprintf("$%.4f", snap.CostUSD))
-	}
 	var wrappedURL string
 	if !snap.Restricted && strings.TrimSpace(snap.WebURL) != "" {
 		wrappedURL = wrapFeishuAppLink(snap.WebURL, linkOpts.WebBaseURL, linkOpts.Brand, linkOpts.LinkOpenMode)
 	}
-	return buildFeishuCompactFooter(strings.Join(parts, " · "), wrappedURL)
+	return buildFeishuCompactFooter(strings.TrimSpace(snap.NodeName), wrappedURL)
 }
 
 func buildFeishuCompactFooter(statusText, webURL string) map[string]any {
@@ -1603,13 +1602,6 @@ func feishuFormatElapsed(d time.Duration) string {
 		return fmt.Sprintf("%dm", m)
 	}
 	return fmt.Sprintf("%dm %ds", m, s)
-}
-
-func feishuFormatTokens(n int64) string {
-	if n >= 1000 {
-		return fmt.Sprintf("%.1fk", float64(n)/1000.0)
-	}
-	return fmt.Sprintf("%d", n)
 }
 
 func feishuShortID(id string) string {

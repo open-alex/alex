@@ -685,8 +685,12 @@ func (m *feishuLiveManager) OnToolCompleted(_ domain.ThreadID, sessionID domain.
 	lbl := protocol.HumanizeTool(tr.Tool)
 	st := "done"
 	switch strings.ToLower(strings.TrimSpace(tr.Status)) {
-	case "failed", "error", "denied":
+	case "failed", "error":
 		st = "error"
+	case "denied":
+		st = "denied"
+	case "interrupted":
+		st = "stopped"
 	case "running":
 		st = "running"
 	}
@@ -737,8 +741,8 @@ func (m *feishuLiveManager) OnActivityNote(_ domain.ThreadID, sessionID domain.S
 	t.wake(true)
 }
 
-// OnUsageReported accumulates token usage, cost, and backfills resolved model on the active turn snapshot.
-func (m *feishuLiveManager) OnUsageReported(_ domain.ThreadID, sessionID domain.SessionID, model string, inTok, outTok int64, costUSD float64) {
+// OnUsageReported names the model that did the work. What it used is on the page.
+func (m *feishuLiveManager) OnUsageReported(_ domain.ThreadID, sessionID domain.SessionID, model string, _, _ int64, _ float64) {
 	t := m.running(sessionID)
 	if t == nil {
 		return
@@ -747,9 +751,6 @@ func (m *feishuLiveManager) OnUsageReported(_ domain.ThreadID, sessionID domain.
 	if t.snap.Model == "" && strings.TrimSpace(model) != "" {
 		t.snap.Model = strings.TrimSpace(model)
 	}
-	t.snap.TokensIn += inTok
-	t.snap.TokensOut += outTok
-	t.snap.CostUSD += costUSD
 	t.mu.Unlock()
 	t.wake(false)
 }
