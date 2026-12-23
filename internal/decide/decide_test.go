@@ -560,3 +560,68 @@ func TestQuestionShape(t *testing.T) {
 		t.Fatal(v, id)
 	}
 }
+
+func TestExecutorsAreSound(t *testing.T) {
+	named, talkedAbout := 0, 0
+	for _, c := range ExecutorCases() {
+		if len(c.Want) == 0 || len(c.Options) < 4 {
+			t.Fatalf("%s in %s: %v of %v", c.Say, c.World, c.Want, c.Options)
+		}
+		for _, id := range c.Want {
+			if !slices.ContainsFunc(c.Options, func(o Option) bool { return o.ID == id }) {
+				t.Errorf("%s in %s: %s is not offered", c.Say, c.World, id)
+			}
+		}
+		if c.Want[0] != unsaid {
+			named++
+		} else if low := strings.ToLower(c.Say); strings.Contains(low, "codex") || strings.Contains(low, "claude") {
+			talkedAbout++
+		}
+	}
+	if named < 25 || talkedAbout < 25 {
+		t.Fatalf("%d name an executor, %d only talk about one", named, talkedAbout)
+	}
+	for _, tc := range []struct {
+		Answer
+		id   string
+		sure bool
+	}{{Answer{}, "", false}, {Answer{Choice: unsaid, Sure: 1}, "", false}, {Answer{Choice: "codex", Sure: .49}, "", false}, {Answer{Choice: "codex", Sure: .94}, "codex", false}, {Answer{Choice: "codex", Sure: .95}, "codex", true}} {
+		if id, sure := Switch(tc.Answer); id != tc.id || sure != tc.sure {
+			t.Errorf("%+v: %q %v", tc, id, sure)
+		}
+	}
+}
+
+func TestLiveExecutors(t *testing.T) {
+	e := live(t)
+	var took []time.Duration
+	var off []string
+	offered, wrong := 0, 0
+	for _, c := range ExecutorCases() {
+		from := time.Now()
+		a, err := e.Ask(t.Context(), c.Question)
+		if err != nil {
+			t.Fatalf("%s: %v", c.Say, err)
+		}
+		took = append(took, time.Since(from))
+		id, sure := Switch(a)
+		got := id
+		if !sure {
+			got = unsaid
+		}
+		if slices.Contains(c.Want, got) {
+			continue
+		}
+		switch {
+		case sure:
+			wrong++
+		case slices.Contains(c.Want, id):
+			offered++
+		}
+		off = append(off, fmt.Sprintf("[%s] %s → %s %.2f，应为 %v", c.World, c.Say, a.Choice, a.Sure, c.Want))
+	}
+	t.Logf("%s：办对 %d/%d，没把握只给按钮 %d，换错 %d；%s\n%s", e.Model, len(took)-len(off), len(took), offered, wrong, middle(took), strings.Join(off, "\n"))
+	if wrong > 0 {
+		t.Error("换错执行器不为 0")
+	}
+}

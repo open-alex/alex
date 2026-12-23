@@ -879,6 +879,7 @@
   "没有找到数据库 %s": "No database found at %s",
   "没有找到这个事项，先用 alex_mission_status 核对编号": "This mission was not found. Check the ID with alex_mission_status first",
   "没有按要求回答": "Did not answer as asked",
+  "没有换执行器。想换成 %s 的话，说一声「用 %s 来做」。": "The executor stays the same. To switch to %s, say \"use %s for this\".",
   "没有收到可核对的仓库关联依据。": "No basis for a repository link that could be checked.",
   "没有新进展 · %s": "No progress · %s",
   "没有独立检查记录。仅有对话回复无法确认交付。\n\n": "No independent check on record. A chat reply alone cannot confirm delivery.\n\n",

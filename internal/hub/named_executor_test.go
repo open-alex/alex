@@ -1,0 +1,175 @@
+package hub
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/open-alex/alex/internal/decide"
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
+)
+
+// names has the classifier find Pi named in one sentence, that sure.
+func (d *decider) names(sentence string, sure float64) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.where, d.sure, d.runs = map[string]string{sentence: "by Pi"}, sure, nil
+}
+
+func (d *decider) heardOfExecutors() int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return len(d.runs)
+}
+
+// inPage says something in an open conversation, where the page sends along what
+// the conversation runs on.
+func inPage(t *testing.T, h *Hub, tid domain.ThreadID, text string, more map[string]any) SendResult {
+	t.Helper()
+	body := map[string]any{"harness": "cc", "node": "mac", "model": "opus", "effort": "high"}
+	for k, v := range more {
+		body[k] = v
+	}
+	return tell(t, h, tid, text, body)
+}
+
+func TestTheExecutorASentenceNamesTakesOver(t *testing.T) {
+	h, mac := ownerDesk(t)
+	h.assets = NewAssetStore(h.store, t.TempDir(), 0)
+	if _, err := h.store.CreateAsset(t.Context(), domain.Asset{ID: "ast_1", Name: "预算.png", ContentType: "image/png", SizeBytes: 3, SHA256: "x", StoragePath: "x"}); err != nil {
+		t.Fatal(err)
+	}
+	d := sorted(t, h)
+	d.names("只是第一句", 1)
+	a := inPage(t, h, "", "按这张图列预算", map[string]any{"asset_ids": []string{"ast_1"}})
+	mac.rest(1)
+
+	d.names("Pi 上次说的不对", 0) // only talked about
+	d.where = nil
+	if res := inPage(t, h, a.ThreadID, "Pi 上次说的不对", nil); res.Harness != domain.HarnessCC || res.OfferHarness != "" || d.heardOfExecutors() != 1 {
+		t.Fatalf("%+v, asked %d times", res, d.heardOfExecutors())
+	}
+	mac.rest(2)
+	for _, want := range []string{`"working_here": "Claude Code"`, "按这张图列预算"} {
+		if !strings.Contains(d.runs[0], want) {
+			t.Errorf("asked without %s: %s", want, d.runs[0])
+		}
+	}
+
+	d.names("Pi 说不定行", 0.94) // it stays, and the owner is offered the other one
+	if res := inPage(t, h, a.ThreadID, "Pi 说不定行", nil); res.Harness != domain.HarnessCC || res.OfferHarness != domain.HarnessPi {
+		t.Fatalf("%+v", res)
+	}
+	mac.rest(3)
+
+	d.names("继续让 Pi 看看", 0.95)
+	res := inPage(t, h, a.ThreadID, "继续让 Pi 看看", nil)
+	next := mac.dispatched(4)
+	if next.Harness != domain.HarnessPi || next.Model != "" || next.Effort != "" || len(next.Attachments) != 1 || !strings.Contains(next.LedgerBlock, "按这张图列预算") || res.OfferHarness != "" || !strings.Contains(res.Notice, "Claude Code 换成了 Pi") {
+		t.Fatalf("%+v\n%+v", next, res)
+	}
+	mac.rest(4)
+
+	// What the owner picked on the page needs no guessing.
+	d.names("继续让 Pi 看看吧", 1)
+	if res := inPage(t, h, a.ThreadID, "继续让 Pi 看看吧", map[string]any{"harness": "agy"}); res.Harness != domain.HarnessAgy || d.heardOfExecutors() != 0 {
+		t.Fatalf("%+v, asked %d times", res, d.heardOfExecutors())
+	}
+}
+
+func TestTheNamedExecutorWaitsForTheTurnThatRuns(t *testing.T) {
+	h, mac := ownerDesk(t)
+	d := sorted(t, h)
+	a := inPage(t, h, "", "查一下登录为什么慢", nil)
+	first := mac.dispatched(1)
+	d.says("none", "", 1)
+	d.names("让 Pi 去改", 1)
+	if res := inPage(t, h, a.ThreadID, "让 Pi 去改", nil); !res.Held || mac.count(protocol.MethodSteerTurn) != 0 {
+		t.Fatalf("%+v", res)
+	}
+	mac.done(first)
+	if next := mac.dispatched(2); next.Harness != domain.HarnessPi || next.UserPrompt != "让 Pi 去改" {
+		t.Fatalf("%+v", next)
+	}
+}
+
+func TestNobodyWaitsForTheNameOfAnExecutor(t *testing.T) {
+	h, mac := ownerDesk(t)
+	d := newDecider(t)
+	setClassifier(t, h, true, nil, d.candidate()) // never tried
+	a := inPage(t, h, "", "查一下登录为什么慢", nil)
+	mac.rest(1)
+	d.names("让 Pi 去改", 1)
+	if res := inPage(t, h, a.ThreadID, "让 Pi 去改", nil); res.Harness != domain.HarnessCC || d.heardOfExecutors() != 0 {
+		t.Fatalf("%+v, asked %d times", res, d.heardOfExecutors())
+	}
+	mac.rest(2)
+
+	d = sorted(t, h)
+	d.hang = make(chan struct{})
+	defer close(d.hang)
+	began := time.Now()
+	res := inPage(t, h, a.ThreadID, "让 Pi 去改", nil) // at rest
+	mac.dispatched(3)
+	if took := time.Since(began); res.Harness != domain.HarnessCC || took > placePatience+time.Second {
+		t.Fatalf("%+v after %s", res, took)
+	}
+	began = time.Now()
+	if res = inPage(t, h, a.ThreadID, "让 Pi 去改", nil); !res.Held && !res.Steered || time.Since(began) > placePatience+time.Second {
+		t.Fatalf("%+v after %s", res, time.Since(began))
+	}
+}
+
+// It takes over where the work is, if that device has it.
+func TestTheNamedExecutorMayBeOnAnotherDevice(t *testing.T) {
+	h, mac := ownerDesk(t)
+	mac.drop()
+	with := func(runs ...domain.HarnessKind) func(*stopDevice, *domain.Node) {
+		return func(d *stopDevice, _ *domain.Node) { d.runs = runs }
+	}
+	other := newStopDevice(t, h, "a", with(domain.HarnessPi))
+	both, single := newStopDevice(t, h, "both", with(domain.HarnessCC, domain.HarnessPi)), newStopDevice(t, h, "single", with(domain.HarnessCC))
+	d := sorted(t, h)
+	for _, tc := range []struct{ from, to *stopDevice }{{both, both}, {single, other}} {
+		name := deviceName(tc.from.id)
+		d.where = nil
+		a := inPage(t, h, "", "查一下登录为什么慢", map[string]any{"node": name})
+		tc.from.rest(1)
+		d.names("让 Pi 去改", 1)
+		if res := inPage(t, h, a.ThreadID, "让 Pi 去改", map[string]any{"node": name}); res.NodeID != tc.to.id || res.Harness != domain.HarnessPi {
+			t.Fatalf("from %s: %+v", name, res)
+		}
+	}
+}
+
+// The home page and Feishu send their default tier along. That is no choice.
+func TestTheExecutorIsNamedOutsideAConversation(t *testing.T) {
+	h, mac := ownerDesk(t)
+	d := sorted(t, h)
+	d.says(decide.New, "", 1)
+	d.names("让 Pi 起草发布说明", 1)
+	if res := atHome(t, h, "让 Pi 起草发布说明", nil); res.Harness != domain.HarnessPi {
+		t.Fatalf("%+v", res)
+	}
+	mac.rest(1)
+
+	d.names("用 Pi 算一遍账", 1)
+	a := tellFeishu(t, h, "om_1", "用 Pi 算一遍账")
+	mac.rest(2)
+	if a.Harness != domain.HarnessPi {
+		t.Fatalf("%+v", a)
+	}
+	d.says(decide.Say, "用 Pi 算一遍账", 1)
+	d.names("", 0)
+	d.where = nil
+	if res := tellFeishu(t, h, "om_2", "再加一列合计"); res.ThreadID != a.ThreadID || res.Harness != domain.HarnessPi || res.SessionID != a.SessionID {
+		t.Fatalf("it went back to the default: %+v", res)
+	}
+	mac.rest(3)
+	d.says(decide.New, "", 1)
+	d.names("也许该问 Pi", 0.8)
+	if res := tellFeishu(t, h, "om_3", "也许该问 Pi"); res.Harness != domain.HarnessCC || !strings.Contains(res.Notice, "用 Pi 来做") {
+		t.Fatalf("%+v", res)
+	}
+}

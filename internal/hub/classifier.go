@@ -313,6 +313,9 @@ func placesToName(ctx context.Context, h *Hub, req SendRequest, tid domain.Threa
 		}
 	}
 	p.asked = decide.Where(devices, projects, bothEnds(req.Prompt, 200))
+	if last, err := h.store.GetLatestSessionByThread(ctx, tid); err != nil || atRest(h, last) || len(req.AssetIDs) > 0 { // else saysStop asks
+		p.asked = append(p.asked, whoToName(ctx, h, req, tid)...)
+	}
 	return p
 }
 
@@ -367,13 +370,15 @@ func hearPlace(ctx context.Context, h *Hub, req *SendRequest, tid domain.ThreadI
 		all := map[string]decide.Answer{q.Name: v.Answer}
 		maps.Copy(all, v.Also)
 		p.heed(req, all)
+		goWith(ctx, h, req, tid, v.by, all[decide.Executor])
 	}
 }
 
-// saysStop tells whether a sentence said to work under way orders it to stop.
+// saysStop tells whether a sentence said to work under way orders it to stop. In
+// the same breath it asks who is to do it if not.
 // Without a sure answer in time the sentence goes to that work like any other.
-func saysStop(ctx context.Context, h *Hub, req SendRequest, tid domain.ThreadID) bool {
-	if !ownWords(ctx, h, req) || len(req.AssetIDs) > 0 {
+func saysStop(ctx context.Context, h *Hub, req *SendRequest, tid domain.ThreadID) bool {
+	if !ownWords(ctx, h, *req) || len(req.AssetIDs) > 0 {
 		return false
 	}
 	live, err := h.store.LiveTurns(ctx, tid)
@@ -382,8 +387,14 @@ func saysStop(ctx context.Context, h *Hub, req SendRequest, tid domain.ThreadID)
 		return false
 	}
 	work, _ := talks(ctx, h, []place{{Thread: th, running: true}})
-	v, ok := inPassing(ctx, h, decide.Halt(bothEnds(req.Prompt, 200), work[0]), ClassifierCandidate.mayStop)
-	return ok && v.Choice == decide.Stop && decide.Settled(v.Answer, true)
+	q := decide.Halt(bothEnds(req.Prompt, 200), work[0])
+	q.Also = whoToName(ctx, h, *req, tid)
+	v, ok := inPassing(ctx, h, q, ClassifierCandidate.mayStop)
+	if ok && v.Choice == decide.Stop && decide.Settled(v.Answer, true) {
+		return true
+	}
+	goWith(ctx, h, req, tid, v.by, v.Also[decide.Executor])
+	return false
 }
 
 // inPassing asks something that a sentence can do without.

@@ -366,6 +366,7 @@ type SendRequest struct {
 	followup             string                // the kept sentence this is, see followup.go
 	adding               *store.Followup       // for the running turn or for none
 	together             []store.Followup      // the kept sentences that make up this turn
+	maybe                domain.HarnessKind    // the executor they may have named, see goWith
 }
 
 type SendResult struct {
@@ -389,6 +390,7 @@ type SendResult struct {
 	RouteReason     string             `json:"route_reason,omitempty"`
 	RouteBackend    string             `json:"route_backend,omitempty"`
 	RouteConfidence float64            `json:"route_confidence,omitempty"`
+	OfferHarness    domain.HarnessKind `json:"offer_harness,omitempty"` // the owner may have meant this executor
 	StatusText      string             `json:"status_text,omitempty"`
 	Notice          string             `json:"notice,omitempty"` // why the turn runs in a new session, or without a skill
 	Asking          *RouteQuestion     `json:"asking,omitempty"` // Alex does not know what is meant and has done nothing yet
@@ -995,28 +997,6 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		res.StatusText = "budget warning (manual turn allowed): " + reason
 	}
 	return res, nil
-}
-
-func chooseDefaultHarness(harnesses []domain.NodeHarness) domain.HarnessKind {
-	priority := []domain.HarnessKind{
-		domain.HarnessCodex,
-		domain.HarnessCC,
-		domain.HarnessAgy,
-		domain.HarnessFake,
-	}
-	for _, want := range priority {
-		for _, nh := range harnesses {
-			if nh.Harness == want && (nh.Status == "" || nh.Status == "ready") {
-				return nh.Harness
-			}
-		}
-	}
-	for _, nh := range harnesses {
-		if nh.Status == "" || nh.Status == "ready" {
-			return nh.Harness
-		}
-	}
-	return ""
 }
 
 func (h *Hub) resolveAgentAndPersona(ctx context.Context, agentName, personaName string) (domain.Agent, domain.Persona, error) {

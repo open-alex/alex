@@ -243,7 +243,7 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 	}
 	if verb, id := decide.Target(choice); choice != "" {
 		tid := domain.ThreadID(id)
-		if verb == decide.Say && slices.ContainsFunc(places, func(p place) bool { return p.ID == tid && p.running }) && saysStop(ctx, h, req, tid) {
+		if verb == decide.Say && slices.ContainsFunc(places, func(p place) bool { return p.ID == tid && p.running }) && saysStop(ctx, h, &req, tid) {
 			choice, why = decide.Stop+"_"+id, say.T("按意思判断")
 		} else {
 			hearPlace(ctx, h, &req, tid)
@@ -279,6 +279,7 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 			log.Skipped, log.MS = v.skipped, v.took.Milliseconds()
 			if err == nil {
 				where.heed(&req, v.Also)
+				goWith(ctx, h, &req, "", v.by, v.Also[decide.Executor])
 				at := func(talk string) int { return slices.IndexFunc(said, func(t decide.Talk) bool { return t.ID == talk }) }
 				real := func(choice string) string {
 					verb, talk := decide.Target(choice)
@@ -368,6 +369,7 @@ func carryOut(ctx context.Context, h *Hub, req SendRequest, log store.Route, pla
 			}
 		}
 		res, err = h.Send(ctx, req)
+		res = offerOther(req, res)
 		if res.RouteAction = action; res.Held {
 			res.RouteAction = "held"
 		}

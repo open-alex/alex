@@ -63,6 +63,24 @@ func IsHarnessReady(n domain.Node, h domain.HarnessKind) bool {
 	return false
 }
 
+// chooseDefaultHarness picks for someone who named none. One that did not list
+// its models comes last.
+func chooseDefaultHarness(harnesses []domain.NodeHarness) domain.HarnessKind {
+	order := []domain.HarnessKind{domain.HarnessCodex, domain.HarnessCC, domain.HarnessAgy, domain.HarnessFake}
+	for _, nh := range harnesses {
+		order = append(order, nh.Harness)
+	}
+	for _, listed := range []bool{true, false} {
+		for _, want := range order {
+			if IsHarnessReady(domain.Node{Harnesses: harnesses}, want) &&
+				(!listed || slices.ContainsFunc(harnesses, func(h domain.NodeHarness) bool { return h.Harness == want && h.Status != domain.HealthDegraded })) {
+				return want
+			}
+		}
+	}
+	return ""
+}
+
 // SelectNodeForTask chooses an online Node matching all hard constraints.
 // Isolation L1 is strictly Fail-Closed: if no online L1 node qualifies, ErrNoCapable is returned
 // and L0 nodes are never selected as fallback.

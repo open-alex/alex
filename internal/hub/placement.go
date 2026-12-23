@@ -104,6 +104,9 @@ func moveAlong(ctx context.Context, h *Hub, req *SendRequest, last domain.Sessio
 		}
 		req.NodeName = string(n.ID)
 	}
+	if err := whereItRuns(ctx, h, req, last); err != nil {
+		return err
+	}
 	to := nodeNamed(ctx, h, req.NodeName)
 	if to == "" || to == last.NodeID || given(last.CWD) == "" || req.CWD != "" && req.CWD != last.CWD {
 		return nil

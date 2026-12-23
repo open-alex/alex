@@ -1,0 +1,97 @@
+package hub
+
+import (
+	"context"
+	"slices"
+	"strings"
+
+	"github.com/open-alex/alex/internal/decide"
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/say"
+)
+
+// alsoCalled is what else people call an executor.
+var alsoCalled = map[domain.HarnessKind][]string{domain.HarnessCC: {"Claude", "cc"}, domain.HarnessAgy: {"agy"}}
+
+// whoToName is the question whether a sentence names another executor to do it.
+// Only a classifier that has been tried is asked. With none, or when the owner
+// picked the executor on the page, there is no question and nothing to wait for.
+func whoToName(ctx context.Context, h *Hub, req SendRequest, tid domain.ThreadID) []decide.Question {
+	c := readClassifier(ctx, h)
+	if !c.On || !slices.ContainsFunc(c.Candidates, func(c ClassifierCandidate) bool { return c.mayStop() && (tid == "" || c.Endpoint != "") }) {
+		return nil
+	}
+	var now domain.HarnessKind
+	var before decide.Said
+	if last, err := h.store.GetLatestSessionByThread(ctx, tid); err == nil {
+		now = last.Harness
+		if th, err := h.store.GetThread(ctx, tid); err == nil {
+			said, _ := talks(ctx, h, []place{{Thread: th}})
+			before = decide.Said{User: said[0].LastUser, Assistant: said[0].LastAssistant}
+		}
+	}
+	if req.Harness != "" && req.Harness != now {
+		return nil
+	}
+	nodes, err := h.store.ListNodes(ctx)
+	if err != nil {
+		return nil
+	}
+	var others []decide.Spot
+	for _, n := range nodes {
+		for _, x := range n.Harnesses {
+			id := string(x.Harness)
+			if x.Harness != now && h.nodes.IsOnline(n.ID) && !slices.ContainsFunc(others, func(s decide.Spot) bool { return s.ID == id }) {
+				others = append(others, decide.Spot{ID: id, Name: feishuFriendlyHarnessName(id), Known: alsoCalled[x.Harness]})
+			}
+		}
+	}
+	if len(others) == 0 {
+		return nil
+	}
+	return []decide.Question{decide.Who(feishuFriendlyHarnessName(string(now)), others, before, bothEnds(req.Prompt, 200))}
+}
+
+// goWith hands a sentence to the executor it names. The settings that came along
+// belong to the one before. Less than sure, it stays where it is and the owner
+// is offered the other one.
+func goWith(ctx context.Context, h *Hub, req *SendRequest, tid domain.ThreadID, by ClassifierCandidate, a decide.Answer) {
+	id, sure := decide.Switch(a)
+	if id == "" || !by.mayStop() {
+		return
+	}
+	if !sure {
+		req.maybe = domain.HarnessKind(id)
+		return
+	}
+	req.Harness, req.Model, req.Effort, req.Tier = domain.HarnessKind(id), "", "", ""
+	if last, err := h.store.GetLatestSessionByThread(ctx, tid); err == nil && nodeNamed(ctx, h, req.NodeName) == last.NodeID {
+		req.NodeName = "" // the page repeats where the conversation is
+	}
+}
+
+// offerOther tells the owner how to get the executor they may have meant.
+func offerOther(req SendRequest, res SendResult) SendResult {
+	if req.maybe == "" || req.maybe == res.Harness || res.ThreadID == "" {
+		return res
+	}
+	res.OfferHarness = req.maybe
+	if req.feishuRoute != nil {
+		res.Notice = strings.TrimSpace(res.Notice + "\n\n" + say.T("没有换执行器。想换成 %s 的话，说一声「用 %s 来做」。", feishuFriendlyHarnessName(string(req.maybe)), feishuFriendlyHarnessName(string(req.maybe))))
+	}
+	return res
+}
+
+// whereItRuns finds the device on which a conversation goes on with another
+// executor: the one it is on, or one that has it.
+func whereItRuns(ctx context.Context, h *Hub, req *SendRequest, last domain.Session) error {
+	if req.Harness == "" || req.Harness == last.Harness || req.Tier != "" || len(req.Nodes) > 0 || nodeNamed(ctx, h, req.NodeName) != "" {
+		return nil
+	}
+	n, err := h.nodes.SelectNode(ctx, last.NodeID, req.Harness, req.Labels, nil)
+	if err != nil {
+		n, err = selectNow(ctx, h, "", req.Harness, req.Labels, nil)
+	}
+	req.NodeName = string(n.ID)
+	return err
+}

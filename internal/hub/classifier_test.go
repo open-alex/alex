@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -34,6 +35,8 @@ type decider struct {
 	keys  []string
 	where map[string]string   // a sentence and what the device or project it names is called
 	wards []map[string]string // the devices and projects it was asked about
+	runs  []string            // the states in which it was asked for an executor
+	sure  float64             // of what a sentence names, 0.9 if not set
 }
 
 func newDecider(t *testing.T) *decider {
@@ -62,6 +65,9 @@ func newDecider(t *testing.T) *decider {
 				if name == decide.Device || name == decide.Project {
 					d.wards = append(d.wards, one.Criteria)
 				}
+				if name == decide.Executor {
+					d.runs = append(d.runs, q.State)
+				}
 			}
 			if hang := d.hang; hang != nil {
 				d.mu.Unlock()
@@ -80,7 +86,8 @@ func newDecider(t *testing.T) *decider {
 						}
 					}
 				}
-				answers[name] = map[string]any{"choice": choice, "confidence": 0.9, "probabilities": map[string]float64{choice: 0.9}}
+				sure := cmp.Or(d.sure, 0.9)
+				answers[name] = map[string]any{"choice": choice, "confidence": sure, "probabilities": map[string]float64{choice: sure}}
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"answers": answers})
 			return
