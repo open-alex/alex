@@ -46,6 +46,28 @@ func TestBuildCleanEnvZeroSecretExposure(t *testing.T) {
 	}
 }
 
+// An executor that runs the alex command by itself once wrote a schedule into the
+// owner's Hub, though its work came from another one on the same machine.
+func TestExecutorsReachTheHubTheirWorkCameFrom(t *testing.T) {
+	for hub, want := range map[string]string{
+		"ws://127.0.0.1:19761/ws/node":           "ALEX_HUB=http://127.0.0.1:19761",
+		"wss://alex.example.org/ws/node":         "ALEX_HUB=https://alex.example.org",
+		"wss://someone:secret@alex.example.org/": "ALEX_HUB=https://alex.example.org",
+		"":                                       "",
+	} {
+		d := &Daemon{cfg: DaemonConfig{HubWSURL: hub}}
+		var got []string
+		for _, kv := range d.executorEnv([]string{"HOME=/Users/example", "ALEX_HUB=http://127.0.0.1:9740", "ALEX_HOME=/Users/example/.alex", "ALEX_HUB_TOKEN=x"}) {
+			if strings.HasPrefix(kv, "ALEX_") {
+				got = append(got, kv)
+			}
+		}
+		if strings.Join(got, " ") != want {
+			t.Errorf("%q: got %q, want %q", hub, got, want)
+		}
+	}
+}
+
 func TestSafeGitWorktreeAndNoHooks(t *testing.T) {
 	args := SafeGitArgs("status")
 	if len(args) < 5 || args[0] != "-c" || args[1] != "core.hooksPath=/dev/null" || args[2] != "-c" || args[3] != "core.fsmonitor=false" {
