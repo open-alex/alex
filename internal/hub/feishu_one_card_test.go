@@ -84,7 +84,7 @@ func (d *refusedDesk) waits(id string) {
 // turnedAway lets om_b wait behind om_a, and the device then turns it away.
 func (d *refusedDesk) turnedAway() {
 	d.Helper()
-	first := d.mac.dispatched(1)
+	first := d.mac.taken(1)
 	d.says("om_b", "把标题改短")
 	d.busy(true)
 	d.mac.answers(first, "手册分三章")
@@ -125,7 +125,7 @@ func (d *refusedDesk) reads(id, mark, words string) {
 func (d *refusedDesk) goesOnAfter(turns int) {
 	d.Helper()
 	d.says("om_z", "查一下排班")
-	last := d.mac.dispatched(turns + 1)
+	last := d.mac.taken(turns + 1)
 	if !strings.HasPrefix(last.UserPrompt, "查一下排班") {
 		d.Fatalf("wrong fixture: %q", last.UserPrompt)
 	}
@@ -148,29 +148,29 @@ func TestAFeishuSentenceKeepsItsCardUntilItIsAnswered(t *testing.T) {
 			d.waits("om_a")
 			d.busy(false)
 			flushAll(d.T, d.h)
-			d.mac.answers(d.mac.dispatched(2), "手册分三章")
+			d.mac.answers(d.mac.taken(1), "手册分三章")
 			d.reads("om_a", "DONE", "手册分三章")
 			if n := cardsUnder(d.mock, "om_a"); n != 1 {
 				d.Errorf("%d cards under om_a", n)
 			}
-			return 2
+			return 1
 		},
 		"the first sentence, deleted on the page": func(d *refusedDesk) int {
 			d.mac.dispatched(1)
 			d.waits("om_a")
 			d.deleted("om_a")
-			return 1
+			return 0
 		},
 		"one that waited": func(d *refusedDesk) int {
 			d.turnedAway()
 			d.busy(false)
 			flushAll(d.T, d.h)
-			d.mac.answers(d.mac.dispatched(3), "标题改短了")
+			d.mac.answers(d.mac.taken(2), "标题改短了")
 			d.reads("om_b", "DONE", "标题改短了")
 			if n := cardsUnder(d.mock, "om_b"); n != 2 { // the first says that it waits
 				d.Errorf("%d cards under om_b", n)
 			}
-			return 3
+			return 2
 		},
 		"one that goes into a new session": func(d *refusedDesk) int {
 			d.turnedAway()
@@ -180,13 +180,13 @@ func TestAFeishuSentenceKeepsItsCardUntilItIsAnswered(t *testing.T) {
 			}
 			d.busy(false)
 			flushAll(d.T, d.h)
-			next := d.mac.dispatched(3)
+			next := d.mac.taken(2)
 			if next.SessionID == old {
 				d.Fatal("wrong fixture: the same session")
 			}
 			d.mac.answers(next, "标题改短了")
 			d.reads("om_b", "DONE", "标题改短了")
-			return 3
+			return 2
 		},
 		"two that go out together": func(d *refusedDesk) int {
 			d.turnedAway()
@@ -195,7 +195,7 @@ func TestAFeishuSentenceKeepsItsCardUntilItIsAnswered(t *testing.T) {
 			waitForCondition(d.T, 3*time.Second, func() bool { return len(waitingIn(d.T, d.h, d.thread)) == 2 }, "both to wait")
 			d.busy(false)
 			flushAll(d.T, d.h)
-			both := d.mac.dispatched(4)
+			both := d.mac.taken(2)
 			if !strings.HasPrefix(both.UserPrompt, "把标题改短") || !strings.Contains(both.UserPrompt, "再加一章") {
 				d.Fatalf("wrong fixture: %q", both.UserPrompt)
 			}
@@ -205,12 +205,12 @@ func TestAFeishuSentenceKeepsItsCardUntilItIsAnswered(t *testing.T) {
 			if under := d.mock.under("om_b"); strings.Contains(under, "都改好了") {
 				d.Errorf("answered twice:\n%s", under)
 			}
-			return 4
+			return 2
 		},
 		"deleted on the page": func(d *refusedDesk) int {
 			d.turnedAway()
 			d.deleted("om_b")
-			return 2
+			return 1
 		},
 		"given back, and another with it": func(d *refusedDesk) int {
 			d.turnedAway()
@@ -221,9 +221,9 @@ func TestAFeishuSentenceKeepsItsCardUntilItIsAnswered(t *testing.T) {
 			d.reads("om_c", "DONE", "没有送到")
 			back() // the first one goes out after all
 			d.followup("POST", "/resend")
-			d.mac.answers(d.mac.dispatched(3), "标题改短了")
+			d.mac.answers(d.mac.taken(2), "标题改短了")
 			d.reads("om_b", "DONE", "标题改短了")
-			return 3
+			return 2
 		},
 	} {
 		for _, shows := range []bool{true, false} {
@@ -250,7 +250,7 @@ func TestASentenceOnceMergedIsAnsweredWhenItGoesOutAlone(t *testing.T) {
 	d.reads("om_c", "", "已经在网页上删掉")
 	d.busy(false)
 	flushAll(t, d.h)
-	d.mac.answers(d.mac.dispatched(4), "标题改短了")
+	d.mac.answers(d.mac.taken(2), "标题改短了")
 	d.reads("om_b", "DONE", "标题改短了")
 }
 
@@ -283,7 +283,7 @@ func TestAnAnswerThatOvertakesTheBookkeepingIsToldOnce(t *testing.T) {
 		d.busy(false)
 		over := overtaken(d)
 		flushAll(t, d.h)
-		d.mac.answers(d.mac.dispatched(3), "标题改短了")
+		d.mac.answers(d.mac.taken(2), "标题改短了")
 		d.reads("om_b", "DONE", "标题改短了")
 		waitForCondition(t, 3*time.Second, func() bool { return d.h.AtRest(t.Context(), d.thread) && !d.h.feishuLive.holds(d.row("om_b")) }, "the turn to end")
 		if n := cardsUnder(d.mock, "om_b"); !over.Load() || n != 2 {
@@ -296,7 +296,7 @@ func TestAnAnswerThatOvertakesTheBookkeepingIsToldOnce(t *testing.T) {
 		d.busy(false)
 		over := overtaken(d)
 		d.says("om_c", "再加一章")
-		d.mac.answers(d.mac.dispatched(3), "标题改短了")
+		d.mac.answers(d.mac.taken(2), "标题改短了")
 		d.reads("om_c", "DONE", "标题改短了")
 		d.reads("om_b", "", "结果回在后一句下面")
 		if under := d.mock.under("om_b"); !over.Load() || strings.Contains(under, "标题改短了") {
@@ -320,7 +320,7 @@ func TestASentenceFromAGroupThatWasTurnedAwayIsAnsweredThere(t *testing.T) {
 	waitForCondition(t, 5*time.Second, func() bool { return len(waitingIn(t, h, d.thread)) == 1 }, "the sentence to wait")
 	d.busy(false)
 	flushAll(t, h)
-	mac.answers(mac.dispatched(2), "下午三点")
+	mac.answers(mac.taken(1), "下午三点")
 	d.reads("om_g", "DONE", "下午三点")
 }
 
@@ -343,7 +343,7 @@ func TestASentenceSentAfterAllIsAnsweredAfterItsLastWords(t *testing.T) {
 	go func() {
 		sent <- webCall(t, d.h, "POST", "/api/v1/followups/"+waitingIn(t, d.h, d.thread)[0].ID+"/resend", nil, nil).Code
 	}()
-	d.mac.answers(d.mac.dispatched(2), "手册分三章")
+	d.mac.answers(d.mac.taken(1), "手册分三章")
 	time.Sleep(100 * time.Millisecond)
 	close(told)
 	if code := <-sent; code != 200 {
@@ -358,7 +358,7 @@ func TestASentenceSentAfterAllIsAnsweredAfterItsLastWords(t *testing.T) {
 // what the message was told first.
 func TestThatASentenceIsNotSentIsToldOnceFeishuListens(t *testing.T) {
 	d := newRefusedDesk(t, false, false)
-	first := d.mac.dispatched(1)
+	first := d.mac.taken(1)
 	d.says("om_b", "把标题改短")
 	d.reads("om_b", "DONE", "等它做完就发")
 	d.withoutClaude()
