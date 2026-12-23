@@ -139,7 +139,7 @@ flowchart LR
 2. **飞书语音消息 ASR 处理链路（目标 `v0.2` / `v0.3`）**：
    - **已拍板 — 暂缓（deferred）**：本阶段不接入本地 Whisper/SenseVoice 或云端 ASR；入站飞书 `audio`/`media` 消息返回诚实占位提示 `[飞书语音消息暂未启用 ASR 转写，请发送文字]`。
 3. **费用硬上限与 `usage_unknown` 回合策略（目标 `v0.2` / `v0.4`）**：
-   - **已拍板 — 连续缺失自动暂停**：配置 `daily_cost_limit_usd` 与 `max_consecutive_usage_unknown`（默认 `3`）；达阈值时自动暂停后台 `Trigger` 与 `Mission` Mailbox 派发并推送 `budget.paused` 告警与 SSE 事件，人工交互 Owner 回合保持放行并附告警。
+   - **已拍板（2026-12-23 改定）— 只有每日上限会停自动任务**：花到 `daily_cost_limit_usd` 时暂停后台 `Trigger` 与 `Mission` Mailbox 派发并推送 `budget.paused`，首页和自动化页写明原因并给恢复入口；恢复后再花满一个上限才会再停，第二天自动恢复。连续 `max_consecutive_usage_unknown`（默认 `3`）轮拿不到用量只提醒，不停。人工交互 Owner 回合始终放行。
 4. **Web ADE 前端交互原型门禁（`v0.1`、`v0.2.1` 与 `v0.4` 均适用）**：
    - 受限于全局协作约定：**无论是基础 Web ADE 对话页面、自托管工作区改版，还是多胶囊总台与 RSI 看板，在编写任何前端业务代码前，必须先制作带真实数据密度的可交互 HTML 原型并经用户确认**。
 

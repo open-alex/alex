@@ -245,7 +245,7 @@ func (h *Hub) EmitTriggerEvent(ctx context.Context, topic, payload string) int {
 
 func (h *Hub) fireTrigger(ctx context.Context, tr domain.Trigger, reason string) (coalesced bool, err error) {
 	if paused, pReason := h.IsBudgetPaused(ctx); paused {
-		return false, fmt.Errorf("%w: %s", ErrBudgetPaused, pReason)
+		return false, errBudgetPaused(pReason)
 	}
 	now := h.now()
 	nextRun := tr.NextRunAt

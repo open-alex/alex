@@ -116,10 +116,9 @@ func TestAcceleratedSoak72hSimulated(t *testing.T) {
 		// 3. Usage accounting & budget pause/resume cycle.
 		if hour%24 == 10 {
 			h.RecordTurnUsageAccounting(ctx, false, 0)
-			h.RecordTurnUsageAccounting(ctx, false, 0)
-			h.RecordTurnUsageAccounting(ctx, false, 0)
+			h.RecordTurnUsageAccounting(ctx, true, 5)
 			if paused, _ := h.IsBudgetPaused(ctx); !paused {
-				t.Fatalf("hour %d: expected budget paused after 3 usage_unknown", hour)
+				t.Fatalf("hour %d: expected budget paused at the daily limit", hour)
 			}
 			_, _ = h.ResumeBudget(ctx)
 		} else {
