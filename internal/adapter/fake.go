@@ -35,6 +35,8 @@ type fakeSessionState struct {
 //   - [FAKE:SLOW]           -> waits for Steer or Interrupt or short timeout
 //   - [FAKE:ECHO_ENV]       -> returns CleanEnv keys back as output (tests Zero ENV secret isolation)
 //   - [FAKE:MCP:<tool>:<j>] -> calls UDS mcp-shim socket directly if present (or ShimBinPath subprocess)
+//   - [FAKE:TOOL:<tool>:<j>] -> calls the tools like a model that understood the words before them, one after
+//     the other, and answers in words: with a report, that it is done, or why it was refused
 type FakeAdapter struct {
 	ShimBinPath string
 
@@ -166,6 +168,9 @@ func (f *FakeAdapter) runTurn(ctx context.Context, st *fakeSessionState, req pro
 	case strings.Contains(p, "[FAKE:MCP:"):
 		outText = f.invokeMCPDirective(ctx, req, p)
 
+	case strings.Contains(p, "[FAKE:TOOL:"):
+		outText = f.useTools(ctx, req, p)
+
 	default:
 		outText = fmt.Sprintf("[fake turn=%d cwd=%s] ack: %s", turnNum, req.CWD, p)
 	}
@@ -195,6 +200,53 @@ func (f *FakeAdapter) runTurn(ctx context.Context, st *fakeSessionState, req pro
 	})
 }
 
+// useTools acts on every tool the prompt names and puts what came back into words.
+func (f *FakeAdapter) useTools(ctx context.Context, req protocol.AdapterStartRequest, prompt string) string {
+	var said []string
+	for _, call := range strings.Split(prompt, "[FAKE:TOOL:")[1:] {
+		tool, rest, _ := strings.Cut(call, ":")
+		var args json.RawMessage
+		if err := json.NewDecoder(strings.NewReader(rest)).Decode(&args); err != nil {
+			said = append(said, "参数写错了："+err.Error())
+			continue
+		}
+		raw := f.callTool(ctx, req, tool, string(args))
+		var reply struct {
+			ID     int `json:"id"`
+			Result struct {
+				Content []struct {
+					Text string `json:"text"`
+				} `json:"content"`
+			} `json:"result"`
+		}
+		for _, line := range strings.Split(raw, "\n") {
+			if json.Unmarshal([]byte(strings.TrimPrefix(line, "MCP_SHIM_OUT: ")), &reply) == nil && reply.ID == 2 {
+				break
+			}
+		}
+		if len(reply.Result.Content) == 0 {
+			said = append(said, "没用上工具："+raw)
+			continue
+		}
+		var out struct{ Receipt, Report, Handover, Reason string }
+		if err := json.Unmarshal([]byte(reply.Result.Content[0].Text), &out); err != nil {
+			said = append(said, reply.Result.Content[0].Text)
+			continue
+		}
+		switch {
+		case out.Reason != "":
+			said = append(said, "没有办成："+out.Reason)
+		case out.Report != "":
+			said = append(said, strings.TrimSpace(out.Handover+"\n\n"+out.Report))
+		case out.Receipt != "":
+			said = append(said, "已经照办。")
+		default:
+			said = append(said, reply.Result.Content[0].Text)
+		}
+	}
+	return strings.Join(said, "\n\n")
+}
+
 func (f *FakeAdapter) invokeMCPDirective(ctx context.Context, req protocol.AdapterStartRequest, prompt string) string {
 	idx := strings.Index(prompt, "[FAKE:MCP:")
 	rest := prompt[idx+len("[FAKE:MCP:"):]
@@ -208,7 +260,10 @@ func (f *FakeAdapter) invokeMCPDirective(ctx context.Context, req protocol.Adapt
 	if len(parts) == 2 && parts[1] != "" {
 		args = parts[1]
 	}
+	return f.callTool(ctx, req, tool, args)
+}
 
+func (f *FakeAdapter) callTool(ctx context.Context, req protocol.AdapterStartRequest, tool, args string) string {
 	if f.ShimBinPath != "" && req.MCPSocketPath != "" {
 		// Execute real `alex mcp-shim` child process under CleanEnv!
 		cmd := exec.CommandContext(ctx, f.ShimBinPath, "mcp-shim", "--socket", req.MCPSocketPath, "--session", string(req.SessionID))
