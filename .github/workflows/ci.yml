@@ -27,7 +27,8 @@ jobs:
           npm --prefix web ci --no-audit --no-fund
           npm --prefix web run build
           go vet ./...
-      - uses: golangci/golangci-lint-action@v7
+      # Not from GitHub itself, so it is held to one commit.
+      - uses: golangci/golangci-lint-action@9fae48acfc02a90574d7c304a1758ef9895495fa # v7.0.1
         with:
           version: v2.15.0
       - name: Check release binary and offline evaluation
@@ -67,15 +68,18 @@ jobs:
         # Pi is not installed here. Its protocol is replayed all the same.
         run: bash tests/ux/go-tests.sh ${{ matrix.part }} | tee "$RUNNER_TEMP/events.jsonl" | python3 tests/ux/gates.py "$RUNNER_TEMP" --part --without TestPiNativeLoopback
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: events-${{ matrix.part }}
           path: ${{ runner.temp }}/events.jsonl
           retention-days: 1
 
   # One of them may lose a test, or both may leave out the same. Together they
-  # have to have run every test there is, and every gate of a release.
+  # have to have run every test there is, and every gate of a release. When one
+  # failed, this still says what is missing, and fails too.
   gates:
     needs: tests
+    if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -86,3 +90,6 @@ jobs:
       - name: Every test and every gate
         shell: bash
         run: cat parts/*/events.jsonl | python3 tests/ux/gates.py "$RUNNER_TEMP" --without TestPiNativeLoopback
+      - name: Neither part failed
+        if: always()
+        run: test "${{ needs.tests.result }}" = success
