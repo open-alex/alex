@@ -56,6 +56,8 @@ const row =
 const action =
   "flex items-center gap-1 text-[12px] text-[var(--working-fg)] hover:underline";
 const line = "flex flex-wrap items-center justify-between gap-2";
+/** 接连翻了几页都没有要找的，就停下来问。 */
+const DRY = 3;
 
 export function MissionsPage() {
   const { missionId } = useParams<{ missionId?: string }>();
@@ -71,15 +73,6 @@ export function MissionsPage() {
   const list = useMissionPages();
   const found = useMissionPages(words, !!words && !missionId);
   const missions = latestFirst([...list.rows, ...found.rows]);
-  const { hasNextPage, isFetching, isError, fetchNextPage } = words ? found : list;
-  const tail = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const end = tail.current;
-    if (!end || !hasNextPage || isFetching || isError) return;
-    const io = new IntersectionObserver(([seen]) => seen?.isIntersecting && void fetchNextPage(), { root: end.closest(".overflow-y-auto"), rootMargin: "600px 0px" });
-    io.observe(end);
-    return () => io.disconnect();
-  }, [missionId, hasNextPage, isFetching, isError, fetchNextPage]);
   const status = useWorkStatus().data;
   const byMission = new Map(
     [
@@ -113,6 +106,24 @@ export function MissionsPage() {
         .toLowerCase()
         .includes(q),
   );
+  const pages = words ? found : list;
+  // 没了结的都在第一页，只有找做完的、归档的才往前翻。
+  const older = pages.more && (!filter || [stateName("completed"), stateName("archived")].includes(filter));
+  const tail = useRef<HTMLDivElement>(null);
+  const view = words + "\n" + filter;
+  const [dry, setDry] = useState({ view, rows: 0, times: 0 });
+  const rare = dry.view === view && dry.rows === visible.length && dry.times >= DRY;
+  const turn = () => {
+    setDry({ view, rows: visible.length, times: dry.view === view && dry.rows === visible.length ? (dry.times % DRY) + 1 : 1 });
+    pages.turn();
+  };
+  useEffect(() => {
+    const end = tail.current;
+    if (!end || pages.turning || pages.stuck || rare) return;
+    const io = new IntersectionObserver(([seen]) => seen?.isIntersecting && turn(), { root: end.closest(".overflow-y-auto"), rootMargin: "600px 0px" });
+    io.observe(end);
+    return () => io.disconnect();
+  });
   const missionList = (
     <div>
       <div className="ws-form">
@@ -172,16 +183,18 @@ export function MissionsPage() {
           <ChevronRight size={15} />
         </Link>
       ))}
-      {hasNextPage && (
+      {older && (
         <div ref={tail} data-mission-more className="flex h-12 items-center justify-center text-[12.5px] text-[var(--ink-2)]">
-          {isError ? (
-            <>{t`更早的没读到`}<Button size="sm" variant="secondary" className="ml-2" onClick={() => void fetchNextPage()}>{t`重试`}</Button></>
+          {pages.stuck ? (
+            <>{t`更早的没读到`}<Button size="sm" variant="secondary" className="ml-2" onClick={turn}>{t`重试`}</Button></>
+          ) : rare && !pages.turning ? (
+            <>{t`已看过最近 ${pages.rows.length} 件`}<Button size="sm" variant="secondary" className="ml-2" onClick={turn}>{t`继续往前找`}</Button></>
           ) : (
             <Spinner size={14} />
           )}
         </div>
       )}
-      {words && !found.data && (isUnread(found) || !visible.length) ? <Reading of={found} /> : !visible.length && !hasNextPage && (
+      {words && !found.data && (isUnread(found) || !visible.length) ? <Reading of={found} /> : !visible.length && !older && (
         <div className="py-12 text-center text-[var(--ink-2)]">{t`没有匹配的事项。`}{" "}
           <button
             className={action + " mx-auto mt-3"}

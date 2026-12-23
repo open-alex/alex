@@ -556,6 +556,57 @@ for (const width of [1440, 390])
     });
   });
 
+test.describe("三千件事项", () => {
+  test.use({ entry: "domain" });
+
+  test("看进行中的不去翻早就做完的，来了更新只重读一次；找很少见的，翻几页就停下来问", async ({ page, request, hubHome }) => {
+    test.setTimeout(90_000);
+    const db = new DatabaseSync(join(hubHome, "alex.db"));
+    db.exec("PRAGMA busy_timeout=5000; BEGIN");
+    const agent = db.prepare("SELECT id FROM agents").get().id;
+    const mission = db.prepare("INSERT INTO missions(id,agent_id,title,status,current_revision_no,current_revision_id,ledger_json,created_at,updated_at) VALUES(?,?,?,?,1,?,?,?,?)");
+    const revision = db.prepare("INSERT INTO mission_revisions(id,mission_id,revision_no,goal,created_at) VALUES(?,?,1,?,?)");
+    for (let i = 0; i < 3000; i++) {
+      const id = "mis_vol_" + String(i).padStart(6, "0"), at = new Date(Date.now() - 86_400_000 - (3000 - i) * 60_000).toISOString();
+      mission.run(id, agent, "值班记录第 " + i + " 份", i === 7 ? "archived" : i < 3 ? "active" : "completed", "rev_" + id, JSON.stringify({ objective: "值班记录第 " + i + " 份" }), at, at);
+      revision.run("rev_" + id, id, "值班记录第 " + i + " 份", at);
+    }
+    db.exec("COMMIT");
+    db.close();
+    let asked = [];
+    page.on("request", (r) => { if (/\/api\/v1\/missions(\?|$)/.test(r.url())) asked.push(r.url()); });
+    const rows = page.locator("[data-mission-row]");
+    const pick = page.getByRole("combobox", { name: "筛选事项状态" });
+    await page.goto("/missions");
+    await expect(page.locator("[data-mission-total]")).toHaveText("3000");
+    await pick.selectOption("待开始");
+    await expect(rows).toHaveCount(3);
+    await page.waitForTimeout(1500);
+    expect(asked.length).toBeLessThanOrEqual(3);
+    await expect(page.locator("[data-mission-more]")).toHaveCount(0);
+    await capture(page, "open-ones");
+    // 往下拉过几页以后来了更新，不把每一页都重读。
+    await pick.selectOption("");
+    await expect(async () => {
+      await rows.last().scrollIntoViewIfNeeded();
+      expect(await rows.count()).toBeGreaterThan(250);
+    }).toPass();
+    asked = [];
+    await create(request, "新来的一件");
+    await expect(page.locator("[data-mission-total]")).toHaveText("3001");
+    await expect(rows.first()).toContainText("新来的一件");
+    await page.waitForTimeout(2000);
+    expect(await rows.count()).toBeGreaterThan(250);
+    expect(asked.length).toBeLessThanOrEqual(4);
+    asked = [];
+    await page.goto("/missions?status=已归档");
+    await expect(button(page, "继续往前找")).toBeVisible();
+    await expect(page.locator("[data-mission-more]")).toContainText(/已看过最近 \d+ 件/);
+    expect(asked.length).toBeLessThanOrEqual(4);
+    await capture(page, "rare");
+  });
+});
+
 test("手机底栏有事项，模型在更多里", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
