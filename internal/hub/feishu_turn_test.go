@@ -524,6 +524,30 @@ func TestFeishuAnswersAnewWhenTheOldCardIsLost(t *testing.T) {
 	}
 }
 
+// Claude answered and then ran out of quota, and the card takes no more. The new
+// one has the answer and says why there is no more to it.
+func TestFeishuSaysWhyWhenTheOldCardIsLost(t *testing.T) {
+	const answer = "手册改好了：第一章重写，第二章补了表。"
+	h, mac, mock, _ := ownerPhone(t)
+	tellFeishu(t, h, "om_a", "整理值班手册")
+	cmd := mac.dispatched(1)
+	waitForCondition(t, 3*time.Second, func() bool { return mock.mark("om_a") == "OnIt" && keepsCard(t, h, "om_a") }, "the work to show")
+	mock.mu.Lock()
+	mock.cardUpdateCode = 300317
+	mock.mu.Unlock()
+	mac.event(cmd.SessionID, protocol.EventAssistantDelta, ending(cmd, map[string]any{"text": answer}))
+	mac.event(cmd.SessionID, protocol.EventAssistantMessage, ending(cmd, map[string]any{"text": answer}))
+	mac.event(cmd.SessionID, protocol.EventSessionError, ending(cmd, map[string]any{"error_class": domain.ErrRateLimit, "message": "429"}))
+	waitForCondition(t, 5*time.Second, func() bool { return len(pendingRows(t, h)) == 0 && mock.mark("om_a") == "ERROR" }, "the end")
+	cards, _ := mock.repliesTo("om_a")
+	if len(cards) != 2 {
+		t.Fatalf("%q", cards)
+	}
+	if got := "\n" + cardWords(cards[1]) + "\n"; strings.Count(got, "\n"+answer+"\n") != 1 || !strings.Contains(got, "没做完：模型限流") {
+		t.Errorf("the new card says%s", got)
+	}
+}
+
 // Work that waits for the owner across a restart goes on being shown once he
 // has answered.
 func TestFeishuGoesOnAfterAnApprovalAcrossARestart(t *testing.T) {

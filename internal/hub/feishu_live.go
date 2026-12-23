@@ -608,8 +608,8 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 	} else {
 		m.reactions.SetState(bgCtx, t.client, target.OriginMessageID, FeishuReactionFailed)
 		fallback := finalText
-		if fallback == "" {
-			fallback = snap.ErrorMessage
+		if fallback == "" || snap.State == FeishuTurnStateFailed { // the new card has the answer from the conversation
+			fallback = cmp.Or(snap.ErrorMessage, fallback)
 		}
 		if fallback != "" {
 			_, _ = m.hub.store.PatchOutbox(bgCtx, outboxID, OutboxPayload{Text: fallback, Shown: feishuShown{State: snap.State}})
