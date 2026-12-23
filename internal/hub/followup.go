@@ -143,6 +143,13 @@ func underWay(ctx context.Context, h *Hub, tid domain.ThreadID) (turns []store.D
 	return turns, len(turns) > 0 || h.ending[tid] > 0, err
 }
 
+// isEnding tells whether the end of a turn is being recorded right now.
+func isEnding(h *Hub, tid domain.ThreadID) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.ending[tid] > 0
+}
+
 // AtRest tells whether nothing is under way in a conversation. Its status says
 // so a moment before the last turn is wound up, and what is said in between waits.
 func (h *Hub) AtRest(ctx context.Context, tid domain.ThreadID) bool {

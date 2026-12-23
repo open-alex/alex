@@ -96,6 +96,10 @@ func waitingReplies(ctx context.Context, h *Hub, turn domain.MessageID, key stri
 
 // openTurn finds the turn a message began, if it has not ended yet.
 func openTurn(ctx context.Context, h *Hub, thread domain.ThreadID, turn domain.MessageID) (d store.Delivery, open bool, err error) {
+	// While its end is being recorded, half of it reads like a turn that broke off.
+	for i := 0; i < 250 && ctx.Err() == nil && isEnding(h, thread); i++ {
+		time.Sleep(20 * time.Millisecond)
+	}
 	list, err := h.store.LiveTurns(ctx, thread)
 	for _, d := range list {
 		if d.Item.InputID == turn {

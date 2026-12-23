@@ -95,7 +95,8 @@ func (h *Hub) ownerTurnData(ctx context.Context, binding string, agent domain.Ag
 	}
 	var memories []string
 	if idx := h.gateway.sag2(); idx != nil {
-		searchCtx, cancel := context.WithTimeout(ctx, 150*time.Millisecond)
+		// Usually a few milliseconds. Giving up means that Alex seems to have forgotten.
+		searchCtx, cancel := context.WithTimeout(ctx, time.Second)
 		defer cancel()
 		if confirmed := h.confirmedPreferences(searchCtx, agent.ID, idx); len(confirmed) > 0 {
 			profile += "\n经本人确认的补充偏好（手填档案优先）\n" + strings.Join(confirmed, "\n")
