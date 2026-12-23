@@ -1,10 +1,12 @@
 package hub
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -164,6 +166,12 @@ func TestDevicePageSaysThatAStrangerCame(t *testing.T) {
 	url, token := addDevice(t, h, id)
 	changes, stop := h.bus.Subscribe()
 	defer stop()
+	var lost atomic.Bool
+	change := h.nodes.onNodeChange
+	h.nodes.SetOnNodeChange(func(ctx context.Context, id domain.NodeID, online bool) {
+		lost.Store(lost.Load() || !online)
+		change(ctx, id, online)
+	})
 	try := func() (before, after time.Time) {
 		t.Helper()
 		before = time.Now()
@@ -203,6 +211,9 @@ func TestDevicePageSaysThatAStrangerCame(t *testing.T) {
 	}
 	if n := onPage(t, h, id); n.Refused != nil {
 		t.Fatalf("still shown: %+v", n.Refused)
+	}
+	if lost.Load() {
+		t.Fatal("taken for the device losing its connection, which its turns hear of")
 	}
 
 	// Why the device itself cannot come in matters more.

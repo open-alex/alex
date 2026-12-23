@@ -29,7 +29,7 @@ func (nh *NodeHub) refuse(ctx context.Context, id domain.NodeID, p protocol.Node
 }
 
 // stranger remembers that somebody used the name of a device without its credentials.
-func (nh *NodeHub) stranger(ctx context.Context, id domain.NodeID) {
+func (nh *NodeHub) stranger(id domain.NodeID) {
 	nh.mu.Lock()
 	_, known := nh.strangers[id]
 	nh.strangers[id] = time.Now()
@@ -38,12 +38,11 @@ func (nh *NodeHub) stranger(ctx context.Context, id domain.NodeID) {
 		return
 	}
 	deviceLog.Printf("somebody came as node %q with credentials it was not given", id)
-	ctx = context.WithoutCancel(ctx)
-	nh.strangerChanged(ctx, id)
-	time.AfterFunc(nh.noticeFor, func() { nh.forgetStranger(ctx, id) })
+	nh.strangerChanged(id)
+	time.AfterFunc(nh.noticeFor, func() { nh.forgetStranger(id) })
 }
 
-func (nh *NodeHub) forgetStranger(ctx context.Context, id domain.NodeID) {
+func (nh *NodeHub) forgetStranger(id domain.NodeID) {
 	nh.mu.Lock()
 	last, known := nh.strangers[id]
 	left := nh.noticeFor - time.Since(last)
@@ -52,16 +51,16 @@ func (nh *NodeHub) forgetStranger(ctx context.Context, id domain.NodeID) {
 	}
 	nh.mu.Unlock()
 	if known && left <= 0 {
-		nh.strangerChanged(ctx, id)
+		nh.strangerChanged(id)
 	} else if known {
-		time.AfterFunc(left, func() { nh.forgetStranger(ctx, id) })
+		time.AfterFunc(left, func() { nh.forgetStranger(id) })
 	}
 }
 
 // strangerChanged has the pages ask again. They say nothing of it on a connected device.
-func (nh *NodeHub) strangerChanged(ctx context.Context, id domain.NodeID) {
-	if !nh.IsOnline(id) {
-		nh.notifyNodeChange(ctx, id, false)
+func (nh *NodeHub) strangerChanged(id domain.NodeID) {
+	if !nh.IsOnline(id) && nh.onStranger != nil {
+		nh.onStranger(id)
 	}
 }
 

@@ -79,10 +79,11 @@ type NodeHub struct {
 	onReconcile  func(ctx context.Context, nodeID domain.NodeID, activeIDs []domain.SessionID)
 	onAnswer     func(ctx context.Context, conn *nodeConn, id string, refused *protocol.WireError) // to a request nobody waits on
 
-	onLeftOut func(ctx context.Context, ev protocol.NodeEventParams)
-	silence   time.Duration
-	retry     time.Duration // first pause before a record that could not be stored is asked for again
-	noticeFor time.Duration // how long the page says that a stranger came
+	onLeftOut  func(ctx context.Context, ev protocol.NodeEventParams)
+	onStranger func(nodeID domain.NodeID)
+	silence    time.Duration
+	retry      time.Duration // first pause before a record that could not be stored is asked for again
+	noticeFor  time.Duration // how long the page says that a stranger came
 
 	mu         sync.RWMutex
 	conns      map[domain.NodeID]*nodeConn
@@ -163,7 +164,7 @@ func (nh *NodeHub) ServeWS(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil || store.HashToken(tok) != node.AuthTokenHash {
 		if err == nil {
-			nh.stranger(r.Context(), node.ID)
+			nh.stranger(node.ID)
 		}
 		http.Error(w, "invalid node credentials", http.StatusUnauthorized)
 		return
@@ -337,8 +338,9 @@ func (nh *NodeHub) handleMessage(ctx context.Context, nc *nodeConn, nodeID domai
 		if err == nil {
 			// The device numbers its records. One that has fewer of them than were
 			// confirmed lost the last ones or its files, and so does a restored Hub's
-			// own. Its next record is new although the number was used before, and what
-			// it still has was confirmed.
+			// own. Its next record is new although the number was used before. What it
+			// still has is not asked for again. One written after the loss and before it
+			// came here is passed over, and its turn is settled below as one that broke off.
 			if p.LastNodeEventSeq < cur.LastHubEventSeq && nh.store.SetNodeAckSeq(ctx, nodeID, p.LastNodeEventSeq) == nil {
 				cur.LastHubEventSeq = p.LastNodeEventSeq
 			}

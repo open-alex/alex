@@ -145,6 +145,7 @@ func New(st *store.Store, vault *store.Vault, cfg Config) *Hub {
 			"online":  online,
 		})
 	})
+	h.nodes.onStranger = func(id domain.NodeID) { h.bus.Publish("node.updated", map[string]any{"node_id": id, "online": false}) }
 	h.nodes.onAnswer = func(ctx context.Context, conn *nodeConn, id string, refused *protocol.WireError) {
 		answerHeard(ctx, h, conn, domain.ApprovalID(id), refused)
 		go turnedAway(context.WithoutCancel(ctx), h, id, refused)

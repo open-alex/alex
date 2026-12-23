@@ -2,6 +2,7 @@ package hub
 
 import (
 	"cmp"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -163,6 +164,9 @@ func TestATurnInItsMiddleLeavesTheConversationToTheTerminal(t *testing.T) {
 			w := webCall(t, h, "POST", "/api/v1/chat/send", map[string]string{"prompt": "再来一句", "thread_id": string(res.ThreadID)}, nil)
 			if w.Code == http.StatusOK || mac.count(protocol.MethodDispatchCommand) != 1 || studio.count(protocol.MethodDispatchCommand) != 0 {
 				t.Fatalf("Alex went on with it: %d %s", w.Code, w.Body)
+			}
+			if why := failureReason(t.Context(), h, errors.New(strings.TrimSpace(w.Body.String()))); !strings.Contains(why, "交还给 Alex") || strings.Contains(why, "detached") {
+				t.Fatalf("does not tell the owner what to do: %s", why)
 			}
 		})
 	}
