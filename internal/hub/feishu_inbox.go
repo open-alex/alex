@@ -157,7 +157,7 @@ func closeFeishuTurn(ctx context.Context, h *Hub, thread domain.ThreadID, sessio
 		}
 	}
 	if h.feishuLive.running(session) != nil {
-		h.feishuLive.OnSessionTerminal(thread, session, FeishuTurnStateFailed, text)
+		h.feishuLive.OnSessionTerminal(ctx, thread, session, FeishuTurnStateFailed, text)
 		return
 	}
 	state := FeishuTurnStateFailed

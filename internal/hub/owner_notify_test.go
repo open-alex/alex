@@ -966,9 +966,11 @@ func TestFeishuTestMessageArrivesInPrivateChat(t *testing.T) {
 func TestFeishuNoticesDoNotDisturbReplies(t *testing.T) {
 	r := started(t)
 	res := r.dm("om_own", "整理这周的账单")
+	r.finish(res)
+	r.settled("om_own", "已完成")
 	r.online(false)
 	r.restart()
-	r.ask(res, "apr_row", "git push origin main")
+	r.ask(r.say(res.ThreadID, "把发布分支推上去"), "apr_row", "git push origin main")
 	r.wait(time.Minute)
 	r.want(0)
 	rows := r.rows()

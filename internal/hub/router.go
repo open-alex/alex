@@ -447,7 +447,7 @@ func asking(a decide.Answer, real func(string) string, places, near []place) Rou
 			decide.Say: say.T("接着说「%s」", title[id]), decide.Stop: say.T("停掉「%s」", title[id]), decide.StopAll: say.T("%d 件全部停下", all),
 			decide.Overall: say.T("看全部进度"), decide.New: say.T("当成一件新的事"),
 		}[verb]
-		if label != "" && !(verb == decide.Say && aside[id]) && len(q.Options) < 6 && !slices.ContainsFunc(q.Options, func(o RouteOption) bool { return o.Choice == choice }) {
+		if label != "" && (verb != decide.Say || !aside[id]) && len(q.Options) < 6 && !slices.ContainsFunc(q.Options, func(o RouteOption) bool { return o.Choice == choice }) {
 			q.Options = append(q.Options, RouteOption{choice, label})
 		}
 	}

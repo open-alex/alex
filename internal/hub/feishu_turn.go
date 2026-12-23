@@ -67,6 +67,11 @@ func joinTurn(ctx context.Context, h *Hub, id domain.OutboxID, res SendResult) {
 	}
 }
 
+// keepCard notes where a turn is shown, also while the Hub is shutting down.
+func keepCard(ctx context.Context, h *Hub, id domain.OutboxID, card FeishuTurnCardSession) {
+	_, _ = h.store.PatchOutbox(context.WithoutCancel(ctx), id, OutboxPayload{Shown: feishuShown{Card: card.CardID(), Message: card.MessageID()}})
+}
+
 type waitingReply struct {
 	domain.OutboxEntry
 	shown feishuShown
@@ -146,8 +151,7 @@ func howItEnded(ctx context.Context, h *Hub, turn domain.Message, group bool) (t
 
 // closeUntold ends the wait of a message whose turn went well without the
 // answer having come by since the Hub started.
-func closeUntold(h *Hub, session domain.SessionID) {
-	ctx := context.Background()
+func closeUntold(ctx context.Context, h *Hub, session domain.SessionID) {
 	turn, key, err := turnOf(ctx, h, session, false)
 	if err != nil {
 		return

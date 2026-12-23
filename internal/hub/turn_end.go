@@ -158,7 +158,7 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 	switch {
 	case h.feishuLive == nil || takenOver:
 	case st == domain.SessionCompleted || h.feishuLive.findTurn(th.ID, sess.ID) != nil:
-		h.feishuLive.OnSessionTerminal(th.ID, sess.ID, cardState, words)
+		h.feishuLive.OnSessionTerminal(ctx, th.ID, sess.ID, cardState, words)
 	case stopNotice != "":
 		closeFeishuTurn(ctx, h, th.ID, sess.ID, commandID(meta.ID, meta.Command), words, words)
 	default:

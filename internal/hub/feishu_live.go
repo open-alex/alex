@@ -316,7 +316,7 @@ func (m *feishuLiveManager) runTurn(t *feishuLiveTurn) {
 		var openErr error
 		if sess == nil {
 			if sess, openErr = t.client.OpenTurnCard(t.ctx, t.target, initSnap, initOpts); openErr == nil && sess != nil {
-				_, _ = m.hub.store.PatchOutbox(context.WithoutCancel(t.ctx), t.outboxID, OutboxPayload{Shown: feishuShown{Card: sess.CardID(), Message: sess.MessageID()}})
+				keepCard(t.ctx, m.hub, t.outboxID, sess)
 			}
 		}
 
@@ -731,11 +731,11 @@ func (m *feishuLiveManager) OnAssistantMessage(_ domain.ThreadID, sessionID doma
 
 // OnSessionTerminal marks the active turn completed/failed/canceled and wakes finalization.
 // words say why it failed, or how a turn the owner stopped came to its end.
-func (m *feishuLiveManager) OnSessionTerminal(_ domain.ThreadID, sessionID domain.SessionID, state FeishuTurnState, words string) {
+func (m *feishuLiveManager) OnSessionTerminal(ctx context.Context, _ domain.ThreadID, sessionID domain.SessionID, state FeishuTurnState, words string) {
 	t := m.running(sessionID)
 	if t == nil {
 		if state == FeishuTurnStateCompleted {
-			closeUntold(m.hub, sessionID)
+			closeUntold(context.WithoutCancel(ctx), m.hub, sessionID)
 		}
 		return
 	}
