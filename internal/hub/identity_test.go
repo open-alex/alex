@@ -128,7 +128,7 @@ func TestFeishuOwnerIdentityDispatch(t *testing.T) {
 			t.Fatal("private native session reusable after identity change")
 		}
 	}
-	deliver("om_c", "oc_owner", "p2p", "ou_owner", "新话题：蓝鸟项目什么时候交付")
+	deliver("om_c", "oc_owner", "p2p", "ou_owner", "/new 蓝鸟项目什么时候交付")
 	fresh := receive()
 	if fresh.SessionID == first.SessionID || !strings.Contains(fresh.LedgerBlock, "周五") || !strings.Contains(fresh.LedgerBlock, "小林") {
 		t.Fatal("missing cross-session memory")

@@ -163,8 +163,8 @@ sequenceDiagram
 ### 5A. 总台单入口并发调度、跨会话协同与原生编码
 - **用户操作（默认零前置）**：直接在总台或飞书私聊发任务 A → 10 秒后继续发无关消息 B → 再给 A 补一句要求 C（或直接引用回复 / 飞书表情回复）→ 随时点开任意紧凑胶囊全屏进入原生 `Session` 视图看实时流/Diff/跨目录改动、单独取消嵌套 `Subagent`、点 `Approval`，或一键复制 `cli_resume_cmd` 宿主机终端接管；也可让任务 B 通过 `/mcp` 查看任务 A 进展或经 `session_send` 温和同步契约。
 - **用户操作（二级直通）**：极少数场景可在二级 `Project / Node` 抽屉手动挑目录直开零额外记忆注入的原生 `Session`。
-- **系统触发**：`Hub`（控制面）通过统一 **`Selector`** 引擎执行两阶段裁决（`v0.1` 全部走规则路由，小模型 `Jev/0.6B` 打分 `v0.2` 接入：`Pass 1 SessionSelector` 低置信走 `ASK_CLARIFY`；`Pass 2 ResourceSelector` 按显式指定 → 目录所在 Node → 标签 → 空闲度路由，带 `[NO_CAPABLE]` 哨兵；同 Git 目录并发写自动开 `git worktree`，详见 [runtime-and-permissions.md](runtime-and-permissions.md)），维护 `Intake ⟹ Working ⟹ Warm` 调度状态，将实际执行派发到目标 `Node` 的独立 `Session` 进程（**CLI ENV 零 Token**，采用每会话短路径 UDS + `alex mcp-shim` 经认证 WSS 直通 Hub `/mcp`；尊重 CLI 原生沙箱与原生 `~/.claude`/`~/.codex` 配置目录）；
-  - **运行中纠偏与打断**：`Session` 内 / `Mission` 内 / 卡片引用走 L0 `0ms` 直达，总台并发（`Working > 1`）裸发破坏性中断强制 `ASK_CLARIFY` 防误杀；底层按 `HarnessAdapter` 能力表诚实区分 `Queue Next Turn`、`Mid-Turn Steer` 与 `Hard Interrupt`；
+- **系统触发**：`Hub`（控制面）通过统一 **`Selector`** 引擎执行两阶段裁决（`Pass 1 SessionSelector` 由分类器档判断，低把握走 `ASK_CLARIFY`，关闭时走固定规则；`Pass 2 ResourceSelector` 按显式指定 → 目录所在 Node → 标签 → 空闲度路由，带 `[NO_CAPABLE]` 哨兵；同 Git 目录并发写自动开 `git worktree`，详见 [runtime-and-permissions.md](runtime-and-permissions.md)），维护 `Intake ⟹ Working ⟹ Warm` 调度状态，将实际执行派发到目标 `Node` 的独立 `Session` 进程（**CLI ENV 零 Token**，采用每会话短路径 UDS + `alex mcp-shim` 经认证 WSS 直通 Hub `/mcp`；尊重 CLI 原生沙箱与原生 `~/.claude`/`~/.codex` 配置目录）；
+  - **运行中纠偏与打断**：`Session` 内 / `Mission` 内 / 卡片引用走 L0 `0ms` 直达，总台里说的停由分类器判断停哪件，把握不够就用按钮反问；底层按 `HarnessAdapter` 能力表诚实区分 `Queue Next Turn`、`Mid-Turn Steer` 与 `Hard Interrupt`；
   - **动态编排透传**：单家 CLI 自带的 Subagents / Dynamic Workflow 在进程组 + `Watchdog` 笼内零降级原生透传（**不做跨会话 `Code-as-Workflow` 编排**）；
   - **压缩、限流与熔断恢复**：外部主力 CLI（`cc` / `codex` `[v0.1]`；`agy` `[v0.2]`）尊重原生压缩自治并仅观测 `context_compacted`（`[v0.3]` 兜底 `pi` 在阈值内受控压缩）；触及压缩上限（`2~3` 次）、反复压缩或 `Warm` 冷高水位时坚决换新 `Session`；短时 429 有界退避，额度耗尽标 `paused_quota` 推恢复卡（切模型或 `[v0.2]` 跨订阅摘要开新），登录失效标 `auth_expired` 瞬时移出 `HardFilter`；`[v0.2]` IM 通道通过富交互原语呈现卡片与回执。
 
@@ -213,7 +213,7 @@ sequenceDiagram
 ### 涉及与衍生对象
 | 对象 / 机制 | 归属层级 | 说明 |
 |---|---|---|
-| `Selector`（统一决策原语） | 核心引擎（已校准入概念文档） | `HardFilter → ShortCircuit → Scorer(Jev/0.6B) → PolicyResolver → DecisionAudit`，三次复用分别承接 `SessionSelector`、`ResourceSelector` 与 `SAG2 EvidenceSelector` |
+| `Selector`（统一决策原语） | 核心引擎（已校准入概念文档） | `HardFilter → ShortCircuit → Scorer(分类器档) → PolicyResolver → DecisionAudit`，三次复用分别承接 `SessionSelector`、`ResourceSelector` 与 `SAG2 EvidenceSelector` |
 | `Mailbox` & `Trigger` | 核心编排（已校准入概念文档） | 统一输入队列（天然单飞+自动合批+审批暂停）+ 极简 `Trigger`（`once/cron/event` → 可选 0-Token `check_script` → `new_session \| enqueue`，带不重入/连败暂停/全局急停） |
 | `Approval`（审批/提问/拍板/RSI） | 核心概念（已校准入概念文档） | 统一收口四类人工介入：① `tool_perm`、② `question`、③ `mission_gate`、④ `rsi_proposal` (`[v0.4]`)；`v0.1` 仅 Owner 登录，按 `expires_at` 与先点先生效互斥 |
 | `Skill` | 核心概念（已校准入概念文档） | 封装可复用的领域操作规程（如 Oncall 排障 SOP、代码审查规范），可按需加载、预挂 `Persona` 或由 RSI 闭环演化 |
@@ -402,7 +402,7 @@ sequenceDiagram
 
 全部 10 个阶段推演出的核心对象与工程防线均已按 `rev.3` 核对并同步至 [philosophy-and-concepts.md](philosophy-and-concepts.md)、[storage-and-knowledge.md](storage-and-knowledge.md)、[runtime-and-permissions.md](runtime-and-permissions.md)、[uml-core-models.md](uml-core-models.md)、[roadmap.md](roadmap.md) 与 [e2e-testing.md](e2e-testing.md)：
 
-1. **核心业务与能力对象**：`Project` + `Workdir(含禁用 hooks 的 VCSInfo 探测)` + 同目录并发 `git worktree`、`Approval(仅含 expires_at 与先点先生效)`、纯 DB 只改不删的 `Mission(missions + mission_revisions + tasks)`、`Skill`、`Plugin [v0.3]`、`Provider [v0.3 专供 pi]`、`Selector(v0.1 规则路由; v0.2 小模型打分)`、`MCP Gateway(每会话短路径 UDS + 工具声明 Policy 单测守卫)`、`Connector [v0.2]`、`Publish(/p/{id} 独立 Origin) [v0.3]`、`Telemetry & RSI [v0.1 基础采集 / v0.4 巡检]`。
+1. **核心业务与能力对象**：`Project` + `Workdir(含禁用 hooks 的 VCSInfo 探测)` + 同目录并发 `git worktree`、`Approval(仅含 expires_at 与先点先生效)`、纯 DB 只改不删的 `Mission(missions + mission_revisions + tasks)`、`Skill`、`Plugin [v0.3]`、`Provider [v0.3 专供 pi]`、`Selector(分类器档判断归属与停止; 选设备走规则)`、`MCP Gateway(每会话短路径 UDS + 工具声明 Policy 单测守卫)`、`Connector [v0.2]`、`Publish(/p/{id} 独立 Origin) [v0.3]`、`Telemetry & RSI [v0.1 基础采集 / v0.4 巡检]`。
 2. **基础设施与安全防线（下一阶段进入 `data-and-api-model.md` 精确定义 Schema 与协议）**：
    - 安全与配对：`Secret / Vault`、首次导出恢复密钥文件、全链路脱敏器、`Outbound Guard`、`<external_data>` nonce 标签包裹（`v0.2`）、`[v0.3]` `trust_domain` / `visibility_rank` / `isolation`、`Host/Origin` 校验、`BootstrapToken`、`PairingToken`、`NodeCredential`、`ClientCredential`、`NodePolicy`、`Watchdog`；
    - 可靠同步与恢复：`node_event_seq` / `hub_stream_seq` 双序列域、`Outbox / inbound_commands`、`ExecutionJournal`、`NodeState`、`outcome_unknown`、`alex hub restore` 简化恢复、`CLI Resume (v0.2 detached_external)`、`Subagent Cancel`；

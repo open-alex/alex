@@ -19,14 +19,10 @@ import { BypassRiskBanner, PermissionModePicker } from "@/components/chat/Permis
 import { approvalDeadline, presentApproval } from "@/components/approvals/approvalPresenter";
 import { ChannelLogo, ExecutorLogo, HARNESS_DISPLAY } from "@/components/brand/ProductLogo";
 import { harnessDisplayName, healthBadgeMeta } from "@/components/models/modelUtils";
+import { RouteQuestions } from "@/components/RouteQuestions";
+import { routedBy } from "@/lib/routes";
 import { SendHint, sendDraft, sendOnEnter, useTextDraft } from "@/lib/composer";
 import { EMPTY_OVERRIDE, hasComposerOverride, TierComposerBar, type ComposerOverride } from "@/components/TierComposerBar";
-
-function routerLabel(backend?: string): string {
-  if (backend === "jev") return "Jev";
-  if (backend === "openai_small") return "Qwen-0.6B";
-  return "规则";
-}
 
 function threadStatusMeta(activity: Activity): {
   label: string;
@@ -92,7 +88,7 @@ export function OverviewPage() {
   const missionsQ = useQuery({ queryKey: ["missions"], queryFn: api.missions });
   const tiersQ = useQuery({ queryKey: ["tiers"], queryFn: api.tiers });
   const triggersQ = useQuery({ queryKey: ["triggers"], queryFn: api.triggers });
-  const routerQ = useQuery({ queryKey: ["router"], queryFn: api.routerConfig });
+  const classifierQ = useQuery({ queryKey: ["classifier"], queryFn: api.classifier });
   const feishuStQ = useQuery({ queryKey: ["feishuStatus"], queryFn: api.feishuStatus });
 
   const tiers = tiersQ.data?.tiers ?? [];
@@ -110,6 +106,10 @@ export function OverviewPage() {
       void qc.invalidateQueries({ queryKey: ["threads"] });
     },
   });
+
+  const follow = (res: SendChatResult) => {
+    if (!["status_reply", "stopped"].includes(res.route_action ?? "") && res.thread_id) navigate(`/c/${res.thread_id}`);
+  };
 
   const sendMut = useMutation({
     ...SENDING,
@@ -131,12 +131,11 @@ export function OverviewPage() {
       setPrompt((current) => (current === sent ? "" : current));
       setSendErr(null);
       setOverride(EMPTY_OVERRIDE);
-      setLastRoute(res);
+      setLastRoute(res.asking ? null : res);
+      void qc.invalidateQueries({ queryKey: ["routeQuestions"] });
       void qc.invalidateQueries({ queryKey: ["threads"] });
       void qc.invalidateQueries({ queryKey: ["status"] });
-      if (!["status_reply", "stopped"].includes(res.route_action ?? "") && res.thread_id) {
-        navigate(`/c/${res.thread_id}`);
-      }
+      follow(res);
     },
     onError: (e: Error) => setSendErr(e.message),
   });
@@ -162,7 +161,7 @@ export function OverviewPage() {
   const enabledTriggers = triggers.filter((t) => t.enabled && !t.paused_by_restore).length;
   const pausedRestoreTriggers = triggers.filter((t) => t.paused_by_restore).length;
   const feishuRunning = feishuStQ.data?.running ?? false;
-  const activeBackend = routerLabel(routerQ.data?.backend);
+  const classifier = classifierQ.data?.on ? classifierQ.data.candidates[0]?.model || "已开启" : "未开启";
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -172,7 +171,7 @@ export function OverviewPage() {
           <Badge size="sm" tone="info" dot={activeSlots > 0} live={activeSlots > 0}>
             槽位 {activeSlots}/{slotCap}
           </Badge>
-          <Badge size="sm" className="hidden xl:inline-flex">有缓存读取的记录 {st?.telemetry.event_count ? reusePct+"%" : "—"}</Badge><Badge size="sm" className="hidden sm:inline-flex">路由: {activeBackend}</Badge>
+          <Badge size="sm" className="hidden xl:inline-flex">有缓存读取的记录 {st?.telemetry.event_count ? reusePct+"%" : "—"}</Badge><Badge size="sm" className="hidden sm:inline-flex">分类器: {classifier}</Badge>
         </div>
         <span className="hidden shrink-0 text-[12px] text-[var(--ink-3)] sm:inline">
           {st
@@ -203,8 +202,8 @@ export function OverviewPage() {
                   </span>
                   {lastRoute.route_backend && (
                     <Badge size="sm" tone="info">
-                      {routerLabel(lastRoute.route_backend)}
-                      {lastRoute.route_confidence ? ` · ${(lastRoute.route_confidence * 100).toFixed(0)}%` : ""}
+                      {routedBy(lastRoute.route_backend)}
+                      {lastRoute.route_confidence && lastRoute.route_backend !== "owner" ? ` · ${(lastRoute.route_confidence * 100).toFixed(0)}%` : ""}
                     </Badge>
                   )}
                 </div>
@@ -225,6 +224,8 @@ export function OverviewPage() {
               />
             </div>
           )}
+
+          <RouteQuestions onPicked={(res) => { setLastRoute(res); follow(res); }} />
 
           {noOnlineNodes && (
             <div className="flex flex-wrap items-start gap-3 rounded-xl border border-[var(--danger)]/35 bg-[var(--danger-soft)] px-4 py-3 text-[13px]">
@@ -418,8 +419,8 @@ export function OverviewPage() {
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[var(--ink-2)]">Intake 路由器</span>
-                      <Badge size="sm" tone="info">{activeBackend}</Badge>
+                      <span className="text-[var(--ink-2)]">分类器</span>
+                      <Link href="/models" className="no-underline"><Badge size="sm" tone={classifierQ.data?.on ? "success" : "neutral"} dot>{classifier}</Badge></Link>
                     </div>
                   </div>
                 </CardContent>
@@ -561,7 +562,7 @@ export function OverviewPage() {
                     ? "border-[var(--working)]/40 bg-[var(--working-soft)] text-[var(--working-fg)]"
                     : "border-[var(--border)] bg-[var(--sunken)] text-[var(--ink-2)] hover:border-[var(--border-strong)]"
                 }`}
-                title="开启后将经 Intake Router 自动决定追加会话、状态快照或新开会话"
+                title="开启时由 Alex 判断这句是接着哪件事，还是一件新事；关闭时每次都新开一条"
               >
                 <span
                   className="size-1.5 rounded-full"

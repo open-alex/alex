@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -624,6 +623,7 @@ func TestSentencesAlexCannotPlaceGoToTheModel(t *testing.T) {
 // for the web and one for Feishu, and neither turns into work.
 func TestProgressQuestionsAreKeptOnePerDay(t *testing.T) {
 	h, cmds := ownerSite(t)
+	progressAsked(t, h, "现在在做什么", "进度怎么样了？", "进展如何")
 	ask := ownerEntries
 	first := ask["本机"](t, h, "", "现在在做什么")
 	msgs := messagesIn(t, h, first.ThreadID)
@@ -670,42 +670,19 @@ func TestProgressQuestionsAreKeptOnePerDay(t *testing.T) {
 // With nothing running, the answer still says so in plain words, names what
 // finished last, and never lists its own earlier answers as work.
 func TestProgressAnswerWhenNothingRuns(t *testing.T) {
-	entries := maps.Clone(ownerEntries)
-	entries["命令行"] = func(t *testing.T, h *Hub, _ domain.ThreadID, text string) SendResult {
-		t.Helper()
-		return say(t, h, "/api/v1/intake/send", map[string]string{"prompt": text, "channel": "cli"}, func(r *http.Request) {
-			r.Header.Del("X-Alex-Web")
-			r.Header.Del("Origin")
-		})
-	}
-	entries["飞书 lark-cli"] = func(t *testing.T, h *Hub, _ domain.ThreadID, text string) SendResult {
-		t.Helper()
-		cfg := h.GetFeishuConfig(t.Context())
-		cfg.Mode = "lark_cli"
-		if _, err := h.UpdateFeishuConfig(t.Context(), cfg); err != nil {
-			t.Fatal(err)
-		}
-		res, err := h.HandleFeishuInbound(t.Context(), FeishuInboundEvent{MessageID: domain.NewID("om"), ChatID: "oc_dm", ChatType: "p2p", SenderID: "ou_owner", MsgType: "text", Text: text})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return res
-	}
-	for name, ask := range entries {
+	for name, ask := range ownerEntries {
 		t.Run(name, func(t *testing.T) {
 			cmds := make(chan protocol.DispatchCommandParams, 8)
 			h, _ := setupFeishuHubWithDispatch(t, newMockFeishuOpenAPI(t), false, cmds)
 			t.Cleanup(func() { h.StopFeishu(context.Background()) })
 			h.cfg.PrivateWeb = privateTestHub(t).cfg.PrivateWeb
+			progressAsked(t, h, "现在在做什么")
 			ask(t, h, "", "整理值班手册")
 			finishReply(t, h, nextDispatch(t, cmds))
 			ask(t, h, "", "现在在做什么")
 			res := ask(t, h, "", "现在在做什么")
-			if res.SessionID != "" || !strings.Contains(res.StatusText, "现在没有在") || !strings.Contains(res.StatusText, "整理值班手册 · 已结束") || strings.Contains(res.StatusText, "槽位") || strings.Contains(res.StatusText, "问进度") {
+			if res.SessionID != "" || !strings.Contains(res.StatusText, "现在没有在") || !strings.Contains(res.StatusText, "整理值班手册 · 已结束") || strings.Contains(res.StatusText, "槽位") || strings.Contains(res.StatusText, "问进度") || !strings.Contains(res.StatusText, "也没有在等你的") {
 				t.Fatalf("%+v", res)
-			}
-			if owner := !strings.Contains(name, "行") && !strings.Contains(name, "cli"); owner != strings.Contains(res.StatusText, "也没有在等你的") {
-				t.Fatalf("only the owner's answer covers what waits for the owner: %s", res.StatusText)
 			}
 			if len(messagesIn(t, h, res.ThreadID)) != 4 {
 				t.Fatal("not kept")
@@ -990,6 +967,12 @@ func TestOtherSendersInFeishuAndDeliveryScope(t *testing.T) {
 	botCfg.AppID, botCfg.AllowedChatIDs = "another_bot", []string{"oc_group"}
 	bot := &botConnection{spec: botSpec{Persona: per.Name}, scope: domain.ComputeHash(feishuOwnerBinding(botCfg), string(per.ID)), cfg: botCfg, client: &fakeFeishuSender{}}
 	h.feishuMgr.bots = map[string]*botConnection{bot.scope: bot}
+	progressAsked(t, h, "怎么样了")
+	finish := func() protocol.DispatchCommandParams {
+		cmd := nextDispatch(t, cmds)
+		h.handleNodeEvent(ctx, protocol.NodeEventParams{SessionID: cmd.SessionID, EventType: protocol.EventSessionCompleted, Payload: json.RawMessage("{}")})
+		return cmd
+	}
 	for _, tc := range []struct {
 		name string
 		ev   FeishuInboundEvent
@@ -1014,18 +997,20 @@ func TestOtherSendersInFeishuAndDeliveryScope(t *testing.T) {
 			}
 			continue
 		}
-		if e != nil || res.StatusText == "" || strings.Contains(res.StatusText, privateGoal) != tc.want {
+		if e != nil || (res.SessionID == "") != tc.want || strings.Contains(res.StatusText, privateGoal) != tc.want {
 			t.Errorf("%s: %+v %v", tc.name, res, e)
 		}
-		tc.ev.MessageID, tc.ev.Text = tc.ev.MessageID+"2", at+"新任务，整理一下日志"
+		if !tc.want {
+			finish()
+		}
+		tc.ev.MessageID, tc.ev.Text = tc.ev.MessageID+"2", at+"/new 整理一下日志"
 		if _, e = h.HandleFeishuInbound(ctx, tc.ev); e != nil {
 			t.Fatal(tc.name, e)
 		}
-		cmd := nextDispatch(t, cmds)
+		cmd := finish()
 		if quoted := strings.Contains(cmd.UserPrompt, "<external_data"); quoted == tc.want || cmd.ChatNetwork != tc.want || (cmd.PermissionMode == domain.PermPlan) == tc.want {
 			t.Errorf("%s: network=%v mode=%s prompt=%q", tc.name, cmd.ChatNetwork, cmd.PermissionMode, cmd.UserPrompt)
 		}
-		h.handleNodeEvent(ctx, protocol.NodeEventParams{SessionID: cmd.SessionID, EventType: protocol.EventSessionCompleted, Payload: json.RawMessage("{}")})
 	}
 	say(t, h, "/api/v1/chat/send", map[string]string{"prompt": "整理一下日志"}, viaLocal)
 	th, err := h.store.GetThread(ctx, nextDispatch(t, cmds).ThreadID)

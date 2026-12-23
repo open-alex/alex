@@ -40,7 +40,7 @@ func verifiedDMFixture(t *testing.T) (*Hub, string, <-chan protocol.DispatchComm
 			h.handleNodeEvent(ctx, protocol.NodeEventParams{SessionID: cmd.SessionID, EventType: protocol.EventAssistantMessage, Payload: json.RawMessage(`{"text":"ok"}`)})
 			h.handleNodeEvent(ctx, protocol.NodeEventParams{SessionID: cmd.SessionID, EventType: protocol.EventSessionCompleted, Payload: json.RawMessage("{}")})
 			waitForCondition(t, 3*time.Second, func() bool { return h.feishuLive.findTurn(cmd.ThreadID, cmd.SessionID) == nil }, "delivery")
-			if cmd.UserPrompt != text || strings.Contains(cmd.LedgerBlock, "[SLOTS]") || strings.Contains(cmd.LedgerBlock, "[LEDGER]") {
+			if cmd.UserPrompt != strings.TrimPrefix(text, "/new ") || strings.Contains(cmd.LedgerBlock, "[SLOTS]") || strings.Contains(cmd.LedgerBlock, "[LEDGER]") {
 				t.Errorf("unexpected replay or boilerplate on %s", id)
 			}
 			return cmd
@@ -68,7 +68,7 @@ func TestCacheVerifiedDMNoReplayOfTimelineOrProfile(t *testing.T) {
 	if d := send("qa4", "继续"); d.LedgerBlock != "" {
 		t.Error("profile update repeated")
 	}
-	if e := send("qa5", "新话题：测试"); e.SessionID == a.SessionID || !strings.Contains(e.LedgerBlock, "小林") {
+	if e := send("qa5", "/new 测试"); e.SessionID == a.SessionID || !strings.Contains(e.LedgerBlock, "小林") {
 		t.Error("new native session lacks profile")
 	}
 }
@@ -98,7 +98,7 @@ func TestDMVerifiedReplayWithStaleTitle(t *testing.T) {
 		t.Fatal(err)
 	}
 	stale := send("qa1", "接着说，刚才网页给的新回执是什么？只答回执，不调工具。")
-	cur := send("qa2", "新话题：你知道我是谁吗")
+	cur := send("qa2", "/new 再核对一次我的称呼")
 	if cur.ThreadID == stale.ThreadID {
 		t.Fatal("new topic lost")
 	}

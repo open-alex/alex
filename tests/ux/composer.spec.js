@@ -240,12 +240,13 @@ test("首页还在挑哪条对话接着做，就刷新了页面，话照样送�
   let asked = 0;
   const slow = http.createServer((_, res) => {
     asked++;
-    setTimeout(() => res.end(JSON.stringify({ choices: [{ message: { content: '{"choice":"__new_session__","confidence":1}' } }] })), 1500);
+    setTimeout(() => res.end(JSON.stringify({ choices: [{ message: { content: '{"choice":"say_new","sure":1}' } }] })), 1500);
   }).listen(0, "127.0.0.1");
   try {
     await once(slow, "listening");
-    const set = await request.put("/api/v1/router/config", {
-      data: { backend: "openai_small", endpoint: `http://127.0.0.1:${slow.address().port}/v1`, timeout_ms: 5000 },
+    const set = await request.put("/api/v1/classifier", {
+      headers: { "X-Alex-Web": "1" },
+      data: { on: true, candidates: [{ endpoint: `http://127.0.0.1:${slow.address().port}/v1/chat/completions`, model: "slow" }] },
     });
     expect(set.ok(), await set.text()).toBe(true);
     await page.goto("/");

@@ -1247,6 +1247,9 @@ func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, event *callb
 		}
 		return stopFromCard(ctx, h, tid), nil
 
+	case "route":
+		return routeFromCard(ctx, h, event, cfg, syncBudget), nil
+
 	case "retry":
 		tidStr, _ := val["thread_id"].(string)
 		tid := domain.ThreadID(strings.TrimSpace(tidStr))

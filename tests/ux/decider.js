@@ -1,0 +1,41 @@
+import { once } from "node:events";
+import http from "node:http";
+
+/**
+ * 一个判断服务的替身，讲 Jev 的协议。hears 是 {一句话: [动作, 对话标题, 把握]}，没写到的话都算一件新事。
+ * 它一直收着每次收到的材料，用例能查有没有问过、问的时候带了什么。
+ */
+export async function decider(hears = {}) {
+  const asked = [];
+  const server = http.createServer(async (req, res) => {
+    let raw = "";
+    for await (const chunk of req) raw += chunk;
+    const { state, questions } = JSON.parse(raw);
+    const said = JSON.parse(state).new_message;
+    const options = questions.act.criteria;
+    asked.push({ said, options, state, key: req.headers.authorization });
+    const [verb, title, sure = 0.98] = hears[said] ?? ["say_new"];
+    const choice = title ? Object.keys(options).find((id) => id.startsWith(verb + "_T") && options[id].includes(title)) ?? "没有这个选项" : verb;
+    res.setHeader("Content-Type", "application/json");
+    res.end(JSON.stringify({ answers: { act: { choice, confidence: sure, probabilities: { [choice]: sure } } }, usage: { input_tokens: 700, output_tokens: 1 } }));
+  }).listen(0, "127.0.0.1");
+  server.unref(); // 用例忘了关也不会拖住整场
+  await once(server, "listening");
+  return {
+    asked,
+    url: `http://127.0.0.1:${server.address().port}/v1/systemone`,
+    close: () => { server.closeAllConnections(); server.close(); },
+  };
+}
+
+const headers = { "X-Alex-Web": "1" };
+
+/** 开启分类器，再试一遍，试过才能停任务。 */
+export async function useDecider(request, service) {
+  const set = await request.put("/api/v1/classifier", { headers, data: { on: true, candidates: [{ endpoint: service.url, model: "test-model" }] } });
+  if (!set.ok()) throw Error("分类器没存下：" + await set.text());
+  const [{ id }] = (await set.json()).candidates;
+  const tried = await request.post(`/api/v1/classifier/${id}/try`, { headers });
+  if (!tried.ok()) throw Error("分类器没试成：" + await tried.text());
+  service.asked.length = 0;
+}

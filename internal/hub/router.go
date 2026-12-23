@@ -1,554 +1,33 @@
 package hub
 
 import (
-	"bytes"
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"net/http"
+	"os"
 	"regexp"
 	"slices"
 	"strings"
 	"time"
-	"unicode"
 
+	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
-)
-
-const (
-	routerConfigKey       = "router_config"
-	defaultJevEndpoint    = "https://api.typesafe.ai/v1/systemone"
-	defaultJevModel       = "jev-latest"
-	secretNameJevKey      = "JEV_API_KEY"
-	secretNameLocalLLMKey = "LOCAL_LLM_API_KEY"
-
-	choiceNewSession = "__new_session__"
+	"github.com/open-alex/alex/internal/store"
 )
 
 var threadIDRe = regexp.MustCompile(`thr_[0-9A-Za-z]+`)
 
-type IntakeCandidate struct {
-	ThreadID      domain.ThreadID
-	Title         string
-	Status        string
-	SessionStatus domain.SessionStatus
-	Harness       domain.HarnessKind
-	UpdatedAt     time.Time
-}
-
-type IntakeScore struct {
-	Action     string          // "new_session" | "append_warm" | "steer_running"
-	ThreadID   domain.ThreadID // set for append_warm / steer_running
-	Confidence float64
-	Backend    string
-	Reason     string
-}
-
-// IntakeScorer scores a user prompt against legal active/warm threads.
-type IntakeScorer interface {
-	Score(ctx context.Context, prompt string, candidates []IntakeCandidate) (IntakeScore, error)
-}
-
-// HeuristicScorer provides deterministic, zero-network routing as default and graceful fallback.
-type HeuristicScorer struct {
-	Threshold float64
-	NowFn     func() time.Time
-}
-
-func (s *HeuristicScorer) Score(_ context.Context, prompt string, candidates []IntakeCandidate) (IntakeScore, error) {
-	threshold := s.Threshold
-	if threshold <= 0 {
-		threshold = 0.62
-	}
-	now := time.Now().UTC()
-	if s.NowFn != nil {
-		now = s.NowFn().UTC()
-	}
-
-	// 1. Explicit #thr_... or thr_... reference always wins.
-	if m := threadIDRe.FindString(prompt); m != "" {
-		tid := domain.ThreadID(m)
-		for _, c := range candidates {
-			if c.ThreadID == tid {
-				act := "append_warm"
-				if c.SessionStatus == domain.SessionRunning || c.Status == "running" {
-					act = "steer_running"
-				}
-				return IntakeScore{
-					Action:     act,
-					ThreadID:   c.ThreadID,
-					Confidence: 1.0,
-					Backend:    "heuristic",
-					Reason:     fmt.Sprintf("explicit thread reference %s", tid),
-				}, nil
-			}
-		}
-	}
-
-	if len(candidates) == 0 {
-		return IntakeScore{
-			Action:     "new_session",
-			Confidence: 1.0,
-			Backend:    "heuristic",
-			Reason:     "no active or warm threads available",
-		}, nil
-	}
-
-	// 2. Lexical / identifier / CJK-bigram + recency overlap.
-	promptTokens := tokenizeForRouting(prompt)
-	var best IntakeCandidate
-	bestScore := 0.0
-	for _, c := range candidates {
-		titleTokens := tokenizeForRouting(c.Title)
-		overlap := tokenOverlapScore(promptTokens, titleTokens)
-		// Small recency boost for very fresh threads (<= 5 min).
-		age := now.Sub(c.UpdatedAt)
-		recency := 0.0
-		if age >= 0 && age <= 5*time.Minute {
-			recency = 0.08
-		}
-		score := min(1.0, overlap+recency)
-		if score > bestScore {
-			bestScore = score
-			best = c
-		}
-	}
-
-	if bestScore >= threshold && best.ThreadID != "" {
-		act := "append_warm"
-		if best.SessionStatus == domain.SessionRunning || best.Status == "running" {
-			act = "steer_running"
-		}
-		return IntakeScore{
-			Action:     act,
-			ThreadID:   best.ThreadID,
-			Confidence: bestScore,
-			Backend:    "heuristic",
-			Reason:     fmt.Sprintf("matched %q (score=%.2f)", best.Title, bestScore),
-		}, nil
-	}
-	return IntakeScore{
-		Action:     "new_session",
-		Confidence: max(0.0, 1.0-bestScore),
-		Backend:    "heuristic",
-		Reason:     fmt.Sprintf("no thread exceeded threshold %.2f (best=%.2f)", threshold, bestScore),
-	}, nil
-}
-
-func tokenizeForRouting(s string) map[string]struct{} {
-	out := make(map[string]struct{})
-	var word strings.Builder
-	var cjk []rune
-	flushWord := func() {
-		if word.Len() >= 2 {
-			out[word.String()] = struct{}{}
-		}
-		word.Reset()
-	}
-	flushCJK := func() {
-		if len(cjk) >= 2 {
-			for i := 0; i < len(cjk)-1; i++ {
-				out[string(cjk[i:i+2])] = struct{}{}
-			}
-		} else if len(cjk) == 1 {
-			out[string(cjk)] = struct{}{}
-		}
-		cjk = cjk[:0]
-	}
-	for _, r := range strings.ToLower(s) {
-		switch {
-		case unicode.Is(unicode.Han, r):
-			flushWord()
-			cjk = append(cjk, r)
-		case unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' || r == '-':
-			flushCJK()
-			word.WriteRune(r)
-		default:
-			flushWord()
-			flushCJK()
-		}
-	}
-	flushWord()
-	flushCJK()
-	return out
-}
-
-func tokenOverlapScore(a, b map[string]struct{}) float64 {
-	if len(a) == 0 || len(b) == 0 {
-		return 0
-	}
-	inter := 0
-	for k := range a {
-		if _, ok := b[k]; ok {
-			inter++
-		}
-	}
-	if inter == 0 {
-		return 0
-	}
-	denom := min(len(a), len(b))
-	if denom == 0 {
-		return 0
-	}
-	return float64(inter) / float64(denom)
-}
-
-// JevSystemOneScorer adapts TypeSafe AI System-1 (/v1/systemone) to IntakeScorer.
-type JevSystemOneScorer struct {
-	Endpoint  string
-	Model     string
-	APIKey    string
-	Threshold float64
-	Client    *http.Client
-}
-
-func (s *JevSystemOneScorer) Score(ctx context.Context, prompt string, candidates []IntakeCandidate) (IntakeScore, error) {
-	if strings.TrimSpace(s.APIKey) == "" {
-		return IntakeScore{}, errors.New("jev api key not configured")
-	}
-	endpoint := strings.TrimSpace(s.Endpoint)
-	if endpoint == "" {
-		endpoint = defaultJevEndpoint
-	}
-	model := strings.TrimSpace(s.Model)
-	if model == "" {
-		model = defaultJevModel
-	}
-	threshold := s.Threshold
-	if threshold <= 0 {
-		threshold = 0.62
-	}
-	client := s.Client
-	if client == nil {
-		client = &http.Client{Timeout: 2500 * time.Millisecond}
-	}
-
-	criteria := make(map[string]string, len(candidates)+2)
-	validIDs := make(map[string]IntakeCandidate, len(candidates))
-	var stateBuf strings.Builder
-	stateBuf.WriteString("Active/Warm Threads:\n")
-	for _, c := range candidates {
-		id := string(c.ThreadID)
-		validIDs[id] = c
-		criteria[id] = fmt.Sprintf("Follow-up belonging to thread %s (%s, status=%s)", id, c.Title, c.Status)
-		fmt.Fprintf(&stateBuf, "- %s | %s | status=%s\n", id, c.Title, c.Status)
-	}
-	criteria[choiceNewSession] = "Unrelated or new task requiring a fresh session"
-	fmt.Fprintf(&stateBuf, "\nUser Message:\n%s\n", prompt)
-
-	payload := map[string]any{
-		"model": model,
-		"state": stateBuf.String(),
-		"questions": map[string]any{
-			"route_target": map[string]any{
-				"type":         "choice",
-				"instructions": "Select the single best routing target for the user message.",
-				"criteria":     criteria,
-			},
-		},
-	}
-	b, err := json.Marshal(payload)
-	if err != nil {
-		return IntakeScore{}, err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(b))
-	if err != nil {
-		return IntakeScore{}, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+s.APIKey)
-	resp, err := client.Do(req)
-	if err != nil {
-		return IntakeScore{}, err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 256*1024))
-	if err != nil {
-		return IntakeScore{}, err
-	}
-	if resp.StatusCode >= 300 {
-		return IntakeScore{}, fmt.Errorf("jev HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
-	}
-	var parsed struct {
-		Answers map[string]struct {
-			Choice     string  `json:"choice"`
-			Confidence float64 `json:"confidence"`
-		} `json:"answers"`
-	}
-	if err := json.Unmarshal(raw, &parsed); err != nil {
-		return IntakeScore{}, err
-	}
-	ans, ok := parsed.Answers["route_target"]
-	if !ok {
-		return IntakeScore{}, errors.New("jev response missing route_target")
-	}
-	if c, exists := validIDs[ans.Choice]; exists && ans.Confidence >= threshold {
-		act := "append_warm"
-		if c.SessionStatus == domain.SessionRunning || c.Status == "running" {
-			act = "steer_running"
-		}
-		return IntakeScore{Action: act, ThreadID: c.ThreadID, Confidence: ans.Confidence, Backend: "jev", Reason: fmt.Sprintf("jev matched %s (%.2f)", c.ThreadID, ans.Confidence)}, nil
-	}
-	return IntakeScore{Action: "new_session", Confidence: ans.Confidence, Backend: "jev", Reason: fmt.Sprintf("jev chose %s (conf=%.2f)", ans.Choice, ans.Confidence)}, nil
-}
-
-// OpenAISmallModelScorer calls an OpenAI-compatible /v1/chat/completions endpoint (e.g., local Qwen-0.6B).
-type OpenAISmallModelScorer struct {
-	Endpoint  string
-	Model     string
-	APIKey    string
-	Threshold float64
-	Client    *http.Client
-}
-
-func (s *OpenAISmallModelScorer) Score(ctx context.Context, prompt string, candidates []IntakeCandidate) (IntakeScore, error) {
-	endpoint := strings.TrimSpace(s.Endpoint)
-	if endpoint == "" {
-		return IntakeScore{}, errors.New("openai_small endpoint not configured")
-	}
-	if !strings.HasSuffix(endpoint, "/chat/completions") {
-		endpoint = strings.TrimRight(endpoint, "/") + "/chat/completions"
-	}
-	model := strings.TrimSpace(s.Model)
-	if model == "" {
-		model = "qwen2.5-0.5b-instruct"
-	}
-	threshold := s.Threshold
-	if threshold <= 0 {
-		threshold = 0.62
-	}
-	client := s.Client
-	if client == nil {
-		client = &http.Client{Timeout: 3000 * time.Millisecond}
-	}
-
-	validIDs := make(map[string]IntakeCandidate, len(candidates))
-	var list strings.Builder
-	for _, c := range candidates {
-		validIDs[string(c.ThreadID)] = c
-		fmt.Fprintf(&list, "- %s: %s (status=%s)\n", c.ThreadID, c.Title, c.Status)
-	}
-	sys := "You are a strict session router. Reply ONLY with compact JSON: {\"choice\":\"<thread_id>|__new_session__\",\"confidence\":0.0-1.0,\"reason\":\"short\"}."
-	usr := fmt.Sprintf("Candidates:\n%s\nMessage: %s", list.String(), prompt)
-	payload := map[string]any{
-		"model":       model,
-		"temperature": 0,
-		"messages": []map[string]string{
-			{"role": "system", "content": sys},
-			{"role": "user", "content": usr},
-		},
-	}
-	b, err := json.Marshal(payload)
-	if err != nil {
-		return IntakeScore{}, err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(b))
-	if err != nil {
-		return IntakeScore{}, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	if s.APIKey != "" {
-		req.Header.Set("Authorization", "Bearer "+s.APIKey)
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return IntakeScore{}, err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 256*1024))
-	if err != nil {
-		return IntakeScore{}, err
-	}
-	if resp.StatusCode >= 300 {
-		return IntakeScore{}, fmt.Errorf("small model HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
-	}
-	var chatResp struct {
-		Choices []struct {
-			Message struct {
-				Content string `json:"content"`
-			} `json:"message"`
-		} `json:"choices"`
-	}
-	if err := json.Unmarshal(raw, &chatResp); err != nil || len(chatResp.Choices) == 0 {
-		return IntakeScore{}, errors.New("invalid chat completions response")
-	}
-	content := strings.TrimSpace(chatResp.Choices[0].Message.Content)
-	content = strings.TrimPrefix(content, "```json")
-	content = strings.TrimPrefix(content, "```")
-	content = strings.TrimSuffix(content, "```")
-	content = strings.TrimSpace(content)
-	var decision struct {
-		Choice     string  `json:"choice"`
-		Confidence float64 `json:"confidence"`
-		Reason     string  `json:"reason"`
-	}
-	if err := json.Unmarshal([]byte(content), &decision); err != nil {
-		return IntakeScore{}, fmt.Errorf("parse router json: %w", err)
-	}
-	if c, exists := validIDs[decision.Choice]; exists && decision.Confidence >= threshold {
-		act := "append_warm"
-		if c.SessionStatus == domain.SessionRunning || c.Status == "running" {
-			act = "steer_running"
-		}
-		return IntakeScore{Action: act, ThreadID: c.ThreadID, Confidence: decision.Confidence, Backend: "openai_small", Reason: decision.Reason}, nil
-	}
-	return IntakeScore{Action: "new_session", Confidence: decision.Confidence, Backend: "openai_small", Reason: decision.Reason}, nil
-}
-
-func (h *Hub) GetRouterConfig(ctx context.Context) domain.RouterConfig {
-	cfg := domain.RouterConfig{
-		Backend:             "heuristic",
-		ConfidenceThreshold: 0.62,
-		TimeoutMS:           2000,
-	}
-	if raw, err := h.store.GetSystemState(ctx, routerConfigKey); err == nil && strings.TrimSpace(raw) != "" {
-		var saved domain.RouterConfig
-		if json.Unmarshal([]byte(raw), &saved) == nil {
-			if saved.Backend != "" {
-				cfg.Backend = saved.Backend
-			}
-			cfg.Endpoint = saved.Endpoint
-			cfg.Model = saved.Model
-			if saved.ConfidenceThreshold > 0 {
-				cfg.ConfidenceThreshold = saved.ConfidenceThreshold
-			}
-			if saved.TimeoutMS > 0 {
-				cfg.TimeoutMS = saved.TimeoutMS
-			}
-		}
-	}
-	if h.vault != nil {
-		switch cfg.Backend {
-		case "jev":
-			if v, _, err := h.vault.GetSecret(ctx, secretNameJevKey); err == nil && v != "" {
-				cfg.HasAPIKey = true
-			}
-		case "openai_small":
-			if v, _, err := h.vault.GetSecret(ctx, secretNameLocalLLMKey); err == nil && v != "" {
-				cfg.HasAPIKey = true
-			}
-		}
-	}
-	return cfg
-}
-
-func (h *Hub) UpdateRouterConfig(ctx context.Context, cfg domain.RouterConfig, apiKey string) (domain.RouterConfig, error) {
-	backend := strings.TrimSpace(cfg.Backend)
-	if backend == "" {
-		backend = "heuristic"
-	}
-	if !slices.Contains([]string{"heuristic", "jev", "openai_small"}, backend) {
-		return domain.RouterConfig{}, fmt.Errorf("invalid router backend %q", backend)
-	}
-	thresh := cfg.ConfidenceThreshold
-	if thresh <= 0 || thresh > 1 {
-		thresh = 0.62
-	}
-	timeoutMS := cfg.TimeoutMS
-	if timeoutMS <= 0 {
-		timeoutMS = 2000
-	}
-	clean := domain.RouterConfig{
-		Backend:             backend,
-		Endpoint:            strings.TrimSpace(cfg.Endpoint),
-		Model:               strings.TrimSpace(cfg.Model),
-		ConfidenceThreshold: thresh,
-		TimeoutMS:           timeoutMS,
-	}
-	if strings.TrimSpace(apiKey) != "" && h.vault != nil {
-		secName := secretNameJevKey
-		if backend == "openai_small" {
-			secName = secretNameLocalLLMKey
-		}
-		if err := h.vault.SetSecret(ctx, secName, "router", strings.TrimSpace(apiKey)); err != nil {
-			return domain.RouterConfig{}, err
-		}
-	}
-	b, err := json.Marshal(clean)
-	if err != nil {
-		return domain.RouterConfig{}, err
-	}
-	if err := h.store.SetSystemState(ctx, routerConfigKey, string(b)); err != nil {
-		return domain.RouterConfig{}, err
-	}
-	out := h.GetRouterConfig(ctx)
-	h.bus.Publish("router.updated", out)
-	return out, nil
-}
-
-func (h *Hub) activeScorer(ctx context.Context) (IntakeScorer, time.Duration) {
-	cfg := h.GetRouterConfig(ctx)
-	timeout := time.Duration(cfg.TimeoutMS) * time.Millisecond
-	if timeout <= 0 {
-		timeout = 2 * time.Second
-	}
-	switch cfg.Backend {
-	case "jev":
-		var key string
-		if h.vault != nil {
-			key, _, _ = h.vault.GetSecret(ctx, secretNameJevKey)
-		}
-		if key != "" {
-			return &JevSystemOneScorer{
-				Endpoint:  cfg.Endpoint,
-				Model:     cfg.Model,
-				APIKey:    key,
-				Threshold: cfg.ConfidenceThreshold,
-			}, timeout
-		}
-	case "openai_small":
-		var key string
-		if h.vault != nil {
-			key, _, _ = h.vault.GetSecret(ctx, secretNameLocalLLMKey)
-		}
-		if cfg.Endpoint != "" {
-			return &OpenAISmallModelScorer{
-				Endpoint:  cfg.Endpoint,
-				Model:     cfg.Model,
-				APIKey:    key,
-				Threshold: cfg.ConfidenceThreshold,
-			}, timeout
-		}
-	}
-	return &HeuristicScorer{Threshold: cfg.ConfidenceThreshold, NowFn: h.now}, timeout
-}
-
 // This is a routing window, independent of the lifetime of a Hub or CLI process.
 const feishuWarmWindow = 24 * time.Hour
 
-// Explicit continuations outrank a similar old title. An unrelated short
-// question only falls back to the latest DM if topic routing found nothing.
-func dmFollowup(prompt string) (explicit, brief bool) {
-	text := strings.ToLower(strings.TrimSpace(prompt))
-	if text == "" || strings.HasPrefix(text, "/") || threadIDRe.MatchString(text) {
-		return false, false
-	}
-	switch strings.TrimRight(text, " 。！!？?，,.~～") {
-	case "你好", "您好", "hi", "hello", "继续", "接着", "continue":
-		return true, false
-	}
-	// A user switching back from Web may explicitly refer to that turn.
-	// The thread title and Feishu timeline cannot contain the Web-only text.
-	for _, prefix := range []string{"接着说", "接着刚才", "接着上", "继续刚才", "继续上次", "继续上面", "继续这个", "刚才那", "刚才的", "刚刚那", "上条消息", "上一条", "你刚才", "你刚刚", "前面提到", "上面提到", "按刚才", "回到刚才", "what you just", "as we discussed", "continue from", "following up on"} {
-		if strings.HasPrefix(text, prefix) {
-			return true, false
-		}
-	}
-	return false, len([]rune(text)) <= 16 && len(strings.Fields(text)) <= 4
-}
-
-func startsNewTopic(prompt string) bool {
-	text := strings.ToLower(strings.TrimSpace(prompt))
-	for _, prefix := range []string{"新任务", "新话题", "另起", "换个话题", "重新开始", "new task", "new topic", "start over"} {
-		if strings.HasPrefix(text, prefix) {
-			return true
-		}
-	}
-	return false
-}
+// Who decided where a sentence goes, when no classifier did.
+const (
+	byRule  = "rule"  // nothing points anywhere, so the fixed rule of that entry
+	byOwner = "owner" // the owner said so: a quote, an id, a button, /new
+)
 
 // At startup the local node can register before the machine holding the CLI
 // session. Give the original node a bounded chance to reconnect before fallback.
@@ -575,24 +54,35 @@ func (h *Hub) waitForWarmNode(ctx context.Context, id domain.NodeID) error {
 	}
 }
 
-// IntakeSend routes a prompt from the single-entry Intake console (or Feishu) to an active/warm thread,
-// the day's progress answers, or a brand-new Session.
-func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, error) {
+// place is a conversation the entry a sentence came through may reach.
+type place struct {
+	domain.Thread
+	running bool // has something the owner could stop
+	latest  bool // the one a private Feishu chat goes on with by itself
+}
+
+// reachable lists the conversations a sentence may go to, latest first.
+func reachable(ctx context.Context, h *Hub, req *SendRequest) ([]place, error) {
 	var threads []domain.Thread
-	var loadErr error
-	if route := req.feishuRoute; route != nil {
+	var err error
+	route := req.feishuRoute
+	if route != nil {
 		if req.ExternalChatID == "" {
 			req.ExternalChatID = "main"
 		}
 		if route.BotScope == "" && (route.ChatType == "group" || route.ChatType == "topic") {
 			req.ExternalChatID = domain.ExternalTrustDomain(route.ChatID)
 		}
-		threads, loadErr = h.store.ListFeishuBotThreads(ctx, route.ChatID, route.ChatType, route.FeishuThreadID, route.OwnerScope, route.BotScope, 20)
+		threads, err = h.store.ListFeishuBotThreads(ctx, route.ChatID, route.ChatType, route.FeishuThreadID, route.OwnerScope, route.BotScope, 20)
 	} else {
-		threads, loadErr = h.store.ListThreads(ctx, 20)
+		threads, err = h.store.ListThreads(ctx, 20)
 	}
-	if loadErr != nil {
-		return SendResult{}, loadErr
+	if err != nil {
+		return nil, err
+	}
+	live, err := h.store.LiveTurns(ctx, "")
+	if err != nil {
+		return nil, err
 	}
 	// Answers Alex gave by itself never reached a CLI, so there is nothing in
 	// them to continue.
@@ -600,118 +90,395 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 		_, err := h.store.GetLatestSessionByThread(ctx, th.ID)
 		return errors.Is(err, sql.ErrNoRows) && th.Status == "completed" && th.MissionID == ""
 	})
-	if asksOverallProgress(ctx, h, req) {
-		if domain.IsExternalTrustDomain(req.ExternalChatID) {
-			return SendResult{RouteAction: "status_reply", StatusText: "Alex 在线。"}, nil
-		}
-		return answerProgress(ctx, h, req, "", threads)
+	var line domain.ThreadID // one chat is one line of talk, and so is a topic in a group
+	if route != nil && len(threads) > 0 && (route.ChatType == "p2p" || route.FeishuThreadID != "") && h.now().Sub(threads[0].UpdatedAt) <= feishuWarmWindow {
+		line = threads[0].ID
 	}
-	var warm domain.ThreadID
-	var cut error
-	candidates := make([]IntakeCandidate, 0, len(threads))
-	for i, th := range threads {
-		recent := i == 0 && req.feishuRoute != nil && req.feishuRoute.ChatType == "p2p" && h.now().Sub(th.UpdatedAt) <= feishuWarmWindow
-		if recent {
-			cut = afterStop(ctx, h, th.ID) // it may have been stopped a moment ago
+	if route != nil && route.ChatType == "p2p" {
+		// The owner may speak of what they began on the page as well.
+		all, err := h.store.ListThreads(ctx, 20)
+		if err != nil {
+			return nil, err
 		}
+		for _, th := range all {
+			if pageConversation(ctx, h, *req, th) && !slices.ContainsFunc(threads, func(o domain.Thread) bool { return o.ID == th.ID }) {
+				threads = append(threads, th)
+			}
+		}
+		slices.SortStableFunc(threads, func(a, b domain.Thread) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
+	}
+	var out []place
+	for _, th := range threads {
 		sess, err := h.store.GetLatestSessionByThread(ctx, th.ID)
 		if err == nil && sess.Status == domain.SessionDetachedExternal {
 			continue
 		}
-		if req.feishuRoute != nil {
+		p := place{Thread: th, running: slices.ContainsFunc(live, func(d store.Delivery) bool { return d.Item.ThreadID == th.ID })}
+		if route != nil {
 			ch, err := h.store.GetChat(ctx, th.ChatID)
 			if err != nil {
-				return SendResult{}, err
+				return nil, err
 			}
-			if !pageConversation(ctx, h, req, th) && (ch.ExternalChatID != req.ExternalChatID || (domain.IsExternalTrustDomain(req.ExternalChatID) && ch.TrustDomain != req.ExternalChatID)) {
+			if !pageConversation(ctx, h, *req, th) && (ch.ExternalChatID != req.ExternalChatID || (domain.IsExternalTrustDomain(req.ExternalChatID) && ch.TrustDomain != req.ExternalChatID)) {
 				continue
 			}
-			// Explicit and topical matches can steer a running turn as before.
 			rest := atRest(h, sess)
 			if !rest && sess.Status != domain.SessionRunning {
 				continue
 			}
-			// Only the most recent conversation can supply an implicit continuation.
-			// Never jump back past a detached or unresolved turn.
-			if rest && recent && sess.CLISessionRef != "" {
-				warm = th.ID
-			}
+			// Others in a topic must not talk into work that is under way.
+			p.latest = th.ID == line && (rest || route.ChatType == "p2p")
 		}
-		candidates = append(candidates, IntakeCandidate{
-			ThreadID:      th.ID,
-			Title:         th.Title,
-			Status:        th.Status,
-			SessionStatus: sess.Status,
-			Harness:       sess.Harness,
-			UpdatedAt:     th.UpdatedAt,
-		})
+		out = append(out, p)
 	}
+	return out, nil
+}
 
-	explicit, brief := dmFollowup(req.Prompt)
-	var score IntakeScore
+// pointed is where the owner put a sentence without leaving anything to guess.
+func pointed(ctx context.Context, h *Hub, req SendRequest, places []place) (choice, why string) {
+	at := func(id domain.ThreadID) bool {
+		return id != "" && slices.ContainsFunc(places, func(p place) bool { return p.ID == id })
+	}
+	switch id := domain.ThreadID(threadIDRe.FindString(req.Prompt)); {
+	case req.newTopic || req.ForceNewSession:
+		return decide.New, "你要求新开一条"
+	case req.ThreadID != "":
+		return decide.Say + "_" + string(req.ThreadID), "你开着这条对话"
+	case at(id):
+		return decide.Say + "_" + string(id), "你写了这条对话的编号"
+	}
+	for _, key := range req.quoted {
+		if m, err := h.store.GetMessageByExternalID(ctx, key); err == nil && at(m.ThreadID) {
+			return decide.Say + "_" + string(m.ThreadID), "你引用的消息在这条对话里"
+		}
+	}
+	return "", ""
+}
+
+// byDefault is where a sentence goes that points nowhere, if nobody can tell
+// what it means. It never looks at the words.
+func byDefault(ctx context.Context, h *Hub, req SendRequest, places []place) (choice, why string) {
 	switch {
-	case req.feishuRoute != nil && startsNewTopic(req.Prompt):
-		score = IntakeScore{Action: "new_session", Backend: "heuristic", Reason: "explicit new topic", Confidence: 1}
-	case explicit && !req.feishuQuoted && !req.ForceNewSession && req.feishuRoute != nil &&
-		req.feishuRoute.ChatType == "p2p" && req.ThreadID == "":
-		// warm is populated only from the newest eligible conversation in
-		// this chat, topic and owner scope. Never fall back to a stale title.
-		if cut != nil {
-			return SendResult{}, cut
-		}
-		score = IntakeScore{Action: "new_session", Backend: "heuristic", Reason: "no resumable latest DM"}
-		if warm != "" {
-			score = IntakeScore{Action: "append_warm", ThreadID: warm, Backend: "heuristic", Reason: "explicit continuation of latest Feishu DM", Confidence: 1}
-		}
-	default:
-		scorer, timeout := h.activeScorer(ctx)
-		scoreCtx, cancel := context.WithTimeout(ctx, timeout)
-		var err error
-		score, err = scorer.Score(scoreCtx, req.Prompt, candidates)
-		cancel()
-		if err != nil {
-			// Graceful fallback to deterministic heuristic scorer.
-			fb := &HeuristicScorer{Threshold: h.GetRouterConfig(ctx).ConfidenceThreshold, NowFn: h.now}
-			score, _ = fb.Score(ctx, req.Prompt, candidates)
-			score.Reason = "fallback(" + err.Error() + "): " + score.Reason
-		}
-	}
-	if warm != "" && score.Action == "new_session" && score.Backend == "heuristic" &&
-		!req.ForceNewSession && !startsNewTopic(req.Prompt) && (brief || (explicit && req.feishuQuoted)) {
-		score = IntakeScore{Action: "append_warm", ThreadID: warm, Backend: "heuristic",
-			Reason: "follow-up in the same Feishu DM"}
-	}
-	if (score.Action == "append_warm" || score.Action == "steer_running") && score.ThreadID != "" {
-		if req.feishuRoute != nil {
-			found := false
-			for _, c := range candidates {
-				if c.ThreadID == score.ThreadID {
-					found = true
-				}
-			}
-			if !found {
-				return SendResult{}, fmt.Errorf("thread outside bot scope")
+	case req.Channel == "trigger":
+		// Its own conversation from last time, not one that sounds alike.
+		for _, p := range places {
+			if ch, err := h.store.GetChat(ctx, p.ChatID); err == nil && ch.Channel == "trigger" && ch.ExternalChatID == req.ExternalChatID {
+				return decide.Say + "_" + string(p.ID), "接着这个自动任务上次的对话"
 			}
 		}
-		req.ThreadID = score.ThreadID
-		if err := asOnPage(ctx, h, &req); err != nil {
-			return SendResult{}, err
+	case req.feishuRoute != nil:
+		if k := slices.IndexFunc(places, func(p place) bool { return p.latest }); k >= 0 {
+			return decide.Say + "_" + string(places[k].ID), "接着最近一条对话"
 		}
 	}
-	res, err := h.Send(ctx, req)
+	return decide.New, "新开一条对话"
+}
+
+// IntakeSend finds out what to do with a sentence that was not said inside a
+// conversation. What the owner pointed at counts first. Then the classifier
+// says what the words mean, or a fixed rule applies. Unsure, Alex asks.
+func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, error) {
+	places, err := reachable(ctx, h, &req)
 	if err != nil {
 		return SendResult{}, err
 	}
-	res.RouteAction = score.Action
-	res.RouteReason = score.Reason
-	res.RouteBackend = score.Backend
-	res.RouteConfidence = score.Confidence
+	log := store.Route{ID: domain.NewID("rte"), At: h.now(), Channel: cmp.Or(req.Channel, "cli"), By: byOwner, Sure: 1}
+	if req.remoteWebOwner {
+		log.Channel = webAway
+	}
+	// The page gives its messages no id of their own.
+	req.ExternalMsgID = cmp.Or(req.ExternalMsgID, log.ID)
+	log.Message = req.ExternalMsgID
+
+	choice, why := pointed(ctx, h, req, places)
+	if choice == "" {
+		c := readClassifier(ctx, h)
+		// Only the owner's own words are sorted. What others say in a group is
+		// neither theirs to send elsewhere nor a reason to stop the owner's work.
+		mine := h.verifiedOwner(ctx, req.ownerBinding) && (req.feishuRoute == nil || req.feishuRoute.ChatType == "p2p")
+		if c.On && mine {
+			near := places[:min(len(places), 8)]
+			said := talks(ctx, h, near)
+			v, err := choose(ctx, h, c, func(stops bool) decide.Question {
+				list := slices.Clone(said)
+				for i := range list {
+					list[i].Running = list[i].Running && stops
+				}
+				return decide.Route(list, req.Prompt)
+			})
+			if ctx.Err() != nil {
+				return SendResult{}, ctx.Err()
+			}
+			log.Skipped, log.MS = v.skipped, v.took.Milliseconds()
+			if err == nil {
+				real := func(choice string) string {
+					verb, talk := decide.Target(choice)
+					if k := slices.IndexFunc(said, func(t decide.Talk) bool { return t.ID == talk }); k >= 0 {
+						return verb + "_" + string(near[k].ID)
+					}
+					return choice
+				}
+				log.By, log.Choice, log.Sure = v.by.label(), real(v.Choice), v.Sure
+				if !decide.Settled(v.Answer) {
+					return askOwner(ctx, h, req, log, asking(v.Answer, real, near))
+				}
+				choice, why = log.Choice, "按意思判断"
+			}
+		}
+	}
+	if choice == "" {
+		choice, why = byDefault(ctx, h, req, places)
+		log.By, log.Sure = byRule, 0
+	}
+	log.Choice = choice
+	return carryOut(ctx, h, req, log, places, why)
+}
+
+// carryOut does what was chosen and keeps a record of it.
+func carryOut(ctx context.Context, h *Hub, req SendRequest, log store.Route, places []place, why string) (SendResult, error) {
+	choice := cmp.Or(log.Picked, log.Choice)
+	verb, id := decide.Target(choice)
+	tid := domain.ThreadID(id)
+	var running []domain.ThreadID
+	for _, p := range places {
+		if p.running {
+			running = append(running, p.ID)
+		}
+	}
+	res := SendResult{RouteAction: "new_session"}
+	var err error
+	switch verb {
+	case decide.Stop:
+		res, err = stopNamed(ctx, h, req, tid, len(slices.DeleteFunc(running, func(r domain.ThreadID) bool { return r == tid })))
+	case decide.StopAll:
+		res, err = stopEach(ctx, h, req, running)
+	case decide.Overall:
+		res, err = answerProgress(ctx, h, req, "", nil)
+	case decide.Say, decide.New:
+		action := "new_session"
+		if verb == decide.Say {
+			action = "append_warm"
+			if k := slices.IndexFunc(places, func(p place) bool { return p.ID == tid }); k >= 0 && places[k].running {
+				action = "steer_running"
+			} else if k < 0 && req.feishuRoute != nil {
+				return SendResult{}, refusal("这条对话现在接不上，请到网页打开它再说")
+			}
+			req.ThreadID = tid
+			if err = asOnPage(ctx, h, &req); err != nil {
+				return SendResult{}, err
+			}
+		}
+		res, err = h.Send(ctx, req)
+		res.RouteAction = action
+		if errors.Is(err, errCannotHear) && req.feishuRoute != nil {
+			err = refusal(err.Error() + "。如果说的是另一件事，前面加上 /new 再发一次")
+		}
+	default:
+		err = fmt.Errorf("unknown choice %q", choice)
+	}
+	if err != nil {
+		return res, err
+	}
+	log.ThreadID = res.ThreadID
+	if err := h.store.SaveRoute(ctx, log); err != nil {
+		fmt.Fprintf(os.Stderr, "alex router: 判断没记下来: %v\n", err)
+	}
+	res.RouteReason, res.RouteBackend, res.RouteConfidence = why, log.By, log.Sure
 	h.bus.Publish("intake.routed", map[string]any{
-		"action":     res.RouteAction,
-		"thread_id":  res.ThreadID,
-		"backend":    res.RouteBackend,
-		"confidence": res.RouteConfidence,
-		"reason":     res.RouteReason,
+		"action": res.RouteAction, "thread_id": res.ThreadID, "backend": log.By, "confidence": log.Sure, "reason": why,
 	})
 	return res, nil
+}
+
+// stopEach carries out "stop everything" and says so in each conversation.
+func stopEach(ctx context.Context, h *Hub, req SendRequest, running []domain.ThreadID) (SendResult, error) {
+	if len(running) == 1 {
+		return stopNamed(ctx, h, req, running[0], 0)
+	}
+	res := SendResult{RouteAction: "stopped", StatusText: "现在没有在跑的任务。"}
+	var said []string
+	var failed error
+	for _, id := range running {
+		one, err := stopNamed(ctx, h, req, id, 0)
+		if err != nil {
+			failed = cmp.Or(failed, err)
+			one.StatusText = "有一件" + err.Error()
+		}
+		said = append(said, "- "+one.StatusText)
+		res.ChatID, res.ThreadID = one.ChatID, one.ThreadID
+		req.ExternalMsgID = "" // the message is one, its copies are not it
+	}
+	if len(said) > 0 {
+		res.StatusText = strings.Join(said, "\n")
+	}
+	if failed != nil {
+		return res, refusal(res.StatusText)
+	}
+	return res, nil
+}
+
+// RouteQuestion is what Alex asks when it is not sure enough to act.
+type RouteQuestion struct {
+	ID      string        `json:"id"`
+	Said    string        `json:"said"`
+	Text    string        `json:"text"`
+	Options []RouteOption `json:"options"`
+}
+
+type RouteOption struct {
+	Choice string `json:"choice"`
+	Label  string `json:"label"`
+}
+
+// waiting is a sentence kept until the owner says where it belongs. Who may
+// say so is settled again then, so nothing here vouches for anybody.
+type waiting struct {
+	Request     SendRequest    `json:"request"`
+	ModelPrompt string         `json:"model_prompt,omitempty"`
+	Feishu      *OutboxPayload `json:"feishu,omitempty"`
+	Quoted      []string       `json:"quoted,omitempty"`
+	Question    RouteQuestion  `json:"question"`
+}
+
+// asking turns an unsure answer into the few options worth showing.
+func asking(a decide.Answer, real func(string) string, places []place) RouteQuestion {
+	var running []string
+	title := map[string]string{}
+	for _, p := range places {
+		title[string(p.ID)] = plainLabel(cleanThreadTitle(p.Title), 24)
+		if p.running {
+			running = append(running, string(p.ID))
+		}
+	}
+	odds := a.Odds
+	if len(odds) == 0 {
+		odds = map[string]float64{a.Choice: 1}
+	}
+	var likely []string
+	for choice, p := range odds {
+		if p >= 0.05 {
+			likely = append(likely, choice)
+		}
+	}
+	slices.SortFunc(likely, func(x, y string) int { return cmp.Or(cmp.Compare(odds[y], odds[x]), cmp.Compare(x, y)) })
+	q := RouteQuestion{Text: "没听准这句是说哪件事，点一下："}
+	add := func(choice string) {
+		verb, id := decide.Target(choice)
+		label := map[string]string{
+			decide.Say: "接着说「" + title[id] + "」", decide.Stop: "停掉「" + title[id] + "」", decide.StopAll: fmt.Sprintf("%d 件全部停下", len(running)),
+			decide.Overall: "看全部进度", decide.New: "当成一件新的事",
+		}[verb]
+		if label != "" && len(q.Options) < 6 && !slices.ContainsFunc(q.Options, func(o RouteOption) bool { return o.Choice == choice }) {
+			q.Options = append(q.Options, RouteOption{choice, label})
+		}
+	}
+	verb, id := decide.Target(real(a.Choice))
+	if verb == decide.Stop || verb == decide.StopAll || verb == decide.Unclear {
+		q.Text = "你是要停下在跑的事吗？现在都没有停，点一下："
+		if verb != decide.Unclear {
+			add(real(a.Choice))
+		}
+		for _, r := range running {
+			add(decide.Stop + "_" + r)
+		}
+		if len(running) > 1 {
+			add(decide.StopAll)
+		}
+		if verb == decide.Stop {
+			add(decide.Say + "_" + id)
+		}
+	}
+	for _, choice := range likely {
+		if len(q.Options) < 5 {
+			add(real(choice))
+		}
+	}
+	add(decide.New)
+	return q
+}
+
+// askOwner keeps the sentence and returns the question.
+func askOwner(ctx context.Context, h *Hub, req SendRequest, log store.Route, q RouteQuestion) (SendResult, error) {
+	q.ID, q.Said = log.ID, req.Prompt
+	raw, err := json.Marshal(waiting{req, req.modelPrompt, req.feishuRoute, req.quoted, q})
+	if err != nil {
+		return SendResult{}, err
+	}
+	log.Waiting = string(raw)
+	if err = h.store.SaveRoute(ctx, log); err != nil {
+		return SendResult{}, err
+	}
+	h.bus.Publish("intake.asked", map[string]any{"id": log.ID})
+	return SendResult{RouteAction: "ask", RouteBackend: log.By, RouteConfidence: log.Sure, StatusText: q.Text, Asking: &q}, nil
+}
+
+// webAway marks words from the private site rather than from this machine.
+const webAway = "web-remote"
+
+// saidAway tells whether a sentence, or the owner's tap on it, came from
+// elsewhere. Work begun there may do less, see SendRequest.remoteWebOwner.
+func saidAway(log store.Route, who SendRequest) bool {
+	return who.ownerBinding == webOwner && (who.remoteWebOwner || log.Channel == webAway || log.Channel == "feishu")
+}
+
+// pickRoute carries out what the owner chose. who proves who that is and comes
+// from the tap, not from the stored sentence. A sentence said elsewhere gains
+// nothing by being picked on this machine. An empty choice drops it.
+func pickRoute(ctx context.Context, h *Hub, id, choice string, who SendRequest) (SendResult, SendRequest, error) {
+	if !h.verifiedOwner(ctx, who.ownerBinding) {
+		return SendResult{}, SendRequest{}, refusal("只有本人能选")
+	}
+	log, w, err := waitingFor(ctx, h, id)
+	if err != nil {
+		return SendResult{}, SendRequest{}, err
+	}
+	if choice != "" && !slices.ContainsFunc(w.Question.Options, func(o RouteOption) bool { return o.Choice == choice }) {
+		return SendResult{}, SendRequest{}, refusal("没有这个选项")
+	}
+	req := w.Request
+	req.modelPrompt, req.feishuRoute, req.quoted, req.ownerBinding = w.ModelPrompt, w.Feishu, w.Quoted, who.ownerBinding
+	req.remoteWebOwner = saidAway(log, who)
+	places, err := reachable(ctx, h, &req)
+	if err != nil {
+		return SendResult{}, req, err
+	}
+	if log, err = h.store.TakeWaiting(ctx, log.ID, cmp.Or(choice, "dropped")); err != nil {
+		return SendResult{}, req, alreadyPicked(err)
+	}
+	kept := log.Waiting
+	log.Waiting = ""
+	if req.remoteWebOwner && req.feishuRoute == nil {
+		log.Channel = webAway
+	}
+	if choice == "" {
+		return SendResult{RouteAction: "dropped"}, req, nil
+	}
+	res, err := carryOut(ctx, h, req, log, places, "你选的")
+	if err != nil {
+		// Nothing was done, so the sentence waits on.
+		log.Waiting, log.Picked = kept, ""
+		if e := h.store.SaveRoute(ctx, log); e != nil {
+			err = errors.Join(err, e)
+		}
+	}
+	return res, req, err
+}
+
+func waitingFor(ctx context.Context, h *Hub, id string) (store.Route, waiting, error) {
+	var w waiting
+	log, err := h.store.RouteByID(ctx, id)
+	if err == nil && log.Waiting == "" {
+		err = sql.ErrNoRows
+	}
+	if err == nil {
+		err = json.Unmarshal([]byte(log.Waiting), &w)
+	}
+	return log, w, alreadyPicked(err)
+}
+
+func alreadyPicked(err error) error {
+	if errors.Is(err, sql.ErrNoRows) {
+		return refusal("这句已经处理过了")
+	}
+	return err
 }

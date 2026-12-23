@@ -211,6 +211,7 @@ func TestFeishuSameMessageIsHandledOnce(t *testing.T) {
 		t.Errorf("stored %d conversations: %v", len(list), err)
 	}
 
+	progressAsked(t, h, "现在在做什么")
 	for _, text := range []string{"/process on", "我是谁", "现在在做什么"} {
 		id := "om_" + domain.NewID("x")
 		feishuSays(t, conn, id, "oc_dm", "p2p", "ou_owner", text)
@@ -426,7 +427,7 @@ func TestFeishuSaysWhenQueuedWorkCouldNotStart(t *testing.T) {
 			}
 			say("om_first", "整理值班手册")
 			first := nextDispatch(t, cmds)
-			if res := say("om_queued", "新任务，把发布说明写好"); !res.Queued {
+			if res := say("om_queued", "/new 把发布说明写好"); !res.Queued {
 				t.Fatalf("wrong fixture: %+v", res)
 			}
 			if entry.restarted {

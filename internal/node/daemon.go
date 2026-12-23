@@ -669,6 +669,8 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 		})
 		_ = d.writeWire(ctx, c, protocol.WireMessage{ID: msg.ID, Result: resBytes})
 
+	case protocol.MethodAskOnce:
+		go d.serveAskOnce(ctx, c, msg)
 	case collab.Method, collab.ModelMethod:
 		select {
 		case d.dirSlots <- struct{}{}:

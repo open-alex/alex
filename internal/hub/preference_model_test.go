@@ -32,11 +32,12 @@ func TestPreferenceModelBudget(t *testing.T) {
 			http.Error(w, "failed", http.StatusServiceUnavailable)
 			return
 		}
-		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"YES"}}],"usage":{"prompt_tokens":50,"completion_tokens":1,"prompt_tokens_details":{"cached_tokens":20}}}`))
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"{\"choice\":\"yes\",\"sure\":0.9}"}}],"usage":{"prompt_tokens":50,"completion_tokens":1,"prompt_tokens_details":{"cached_tokens":20}}}`))
 	}))
 	defer srv.Close()
 	configure := func(url, model string) {
-		if _, e := h.UpdateRouterConfig(ctx, domain.RouterConfig{Backend: "openai_small", Endpoint: url, Model: model}, ""); e != nil {
+		one := ClassifierCandidate{ModelCandidate: domain.ModelCandidate{Model: model}, Endpoint: url + "/chat/completions"}
+		if _, e := saveClassifier(ctx, h, Classifier{On: true, Candidates: []ClassifierCandidate{one}}, nil); e != nil {
 			t.Fatal(e)
 		}
 	}
@@ -65,12 +66,12 @@ func TestPreferenceModelBudget(t *testing.T) {
 	add("工作方式")
 	add("排版")
 	configure("https://example.invalid/v1", "test")
-	if h.classifier(ctx) != nil {
+	if onThisMachine(ctx, h) != nil {
 		t.Fatal("external model allowed")
 	}
 	limit(1, "", 400)
-	configure(srv.URL, "test")
-	pin := h.classifier(ctx).Pin
+	configure(srv.URL+"/v1", "test")
+	pin := onThisMachine(ctx, h).Pin
 	if run().Meter.Used != 0 || calls.Load() != 0 {
 		t.Fatal("no consent")
 	}
@@ -89,12 +90,12 @@ func TestPreferenceModelBudget(t *testing.T) {
 		t.Fatal("automatically accepted model inference")
 	}
 	now = now.Add(24 * time.Hour)
-	configure(srv.URL, "changed")
+	configure(srv.URL+"/v1", "changed")
 	if run().Meter.Issue == "" || calls.Load() != 1 {
 		t.Fatal("changed model retained authority")
 	}
 	limit(1, pin, 400)
-	pin = h.classifier(ctx).Pin
+	pin = onThisMachine(ctx, h).Pin
 	limit(3, pin, 200)
 	if len(run().Suggestions) != 2 || calls.Load() != 2 {
 		t.Fatal("pending work not resumed")

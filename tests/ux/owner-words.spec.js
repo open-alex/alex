@@ -1,5 +1,6 @@
 import { test, expect, capture } from "./fixture.js";
 import { knownGap } from "./known.js";
+import { decider, useDecider } from "./decider.js";
 
 // The owner's own sentences, said the way the owner says them. Every case runs
 // on localhost and again through the signed-in HTTPS entry.
@@ -50,6 +51,8 @@ for (const width of [390, 1440]) {
     expect(page.url()).toBe(here);
     expect(await threads(request)).toHaveLength(3);
 
+    const service = await decider({ "现在在做什么": ["overall"], "进度怎么样了？": ["overall"] });
+    await useDecider(request, service);
     await say(page, "现在在做什么");
     const banner = page.locator("[data-route-banner]");
     await expect(banner).toContainText("现在没有在做的事，也没有在等你的。");
@@ -64,6 +67,7 @@ for (const width of [390, 1440]) {
     await say(page, "进度怎么样了？");
     await expect(banner).toBeVisible();
     expect(await threads(request), "一天的问答放在一条对话里").toHaveLength(4);
+    service.close();
   });
 }
 
@@ -83,15 +87,13 @@ test("长任务在跑时回首页发 /stop，停下的是那件任务", async ({
   await expect(page.locator("[data-route-banner]")).toContainText("现在没有在跑的任务。");
 });
 
-test("长任务在跑时回首页说“停一下”，停下的是那件任务", async ({ page, request }) => {
+test("没有分类器时，“停一下”只是一句普通的话，不会停掉在跑的任务", async ({ page, request }) => {
   await say(page, "整理值班手册 [FAKE:SLOW]");
   await expect(button(page, "中断执行")).toBeVisible();
   const [work] = await threads(request);
   await say(page, "停一下");
-  // 听懂一句话要靠分类器，不靠词表。它启用之前这句会当成普通的话。
-  await page.waitForTimeout(1500);
-  const { Status } = (await threads(request)).find((one) => one.ID === work.ID);
-  await knownGap("分类器", () => expect(Status).toBe("interrupted"));
+  await expect(reply(page, "停一下")).toBeVisible();
+  expect((await threads(request)).find((one) => one.ID === work.ID).Status).toBe("running");
 });
 
 test("登录页和支付页是两件事，分在两条对话里", async ({ page }) => {
@@ -100,7 +102,7 @@ test("登录页和支付页是两件事，分在两条对话里", async ({ page 
   const first = page.url();
   await say(page, "给支付页的超时错误改成英文提示");
   await expect(reply(page, "给支付页的超时错误改成英文提示")).toBeVisible();
-  await knownGap("A2", () => expect(page.url()).not.toBe(first));
+  expect(page.url()).not.toBe(first);
 });
 
 test("说“负责到底”“等 2 小时后”“新建一个项目”，三句都照办", async ({ page, request, entry }) => {

@@ -1,0 +1,110 @@
+package node
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/open-alex/alex/internal/adapter"
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
+)
+
+// Nobody waits longer than this for a sentence to be sorted.
+const askOnceLimit = 30 * time.Second
+
+func (d *Daemon) serveAskOnce(ctx context.Context, c *websocket.Conn, msg protocol.WireMessage) {
+	reply := protocol.WireMessage{ID: msg.ID}
+	var q protocol.AskOnceParams
+	err := json.Unmarshal(msg.Params, &q)
+	if err == nil {
+		asked, cancel := context.WithTimeout(ctx, askOnceLimit)
+		var got protocol.AskOnceResult
+		if got, err = d.askOnce(asked, q); err == nil {
+			reply.Result, err = json.Marshal(got)
+		}
+		cancel()
+	}
+	if err != nil {
+		reply.Error = &protocol.WireError{Code: -32003, Message: err.Error()}
+	}
+	_ = d.writeWire(ctx, c, reply)
+}
+
+// askOnce runs an executor in an empty folder of its own. An answer that came
+// with a tool call is no answer.
+func (d *Daemon) askOnce(ctx context.Context, q protocol.AskOnceParams) (out protocol.AskOnceResult, err error) {
+	tmp, err := os.MkdirTemp("", "alex-ask-")
+	if err != nil {
+		return out, err
+	}
+	defer func() { _ = os.RemoveAll(tmp) }()
+	if tmp, err = filepath.EvalSymlinks(tmp); err != nil {
+		return out, err
+	}
+	grant := &protocol.WorkspaceGrant{Work: filepath.Join(tmp, "work"), Scratch: filepath.Join(tmp, "scratch")}
+	for _, dir := range []string{grant.Work, grant.Scratch} {
+		if err = os.Mkdir(dir, 0700); err != nil {
+			return out, err
+		}
+	}
+	alone := Daemon{cfg: DaemonConfig{NodeDir: tmp}, grant: grant}
+	p := protocol.DispatchCommandParams{SessionID: domain.SessionID(domain.NewID("ses")), SkillDigest: protocol.SkillDigest(nil), Harness: q.Harness}
+	env := BuildCleanEnv(os.Environ(), nil)
+	var ad protocol.HarnessAdapter
+	if _, stand := d.cfg.Adapters[q.Harness].(*adapter.FakeAdapter); stand {
+		ad = adapter.NewFakeAdapter("")
+	} else {
+		switch q.Harness {
+		case domain.HarnessCC:
+			env, err = alone.managedText(&p, env)
+			ad = adapter.NewClaudeAdapter("", "")
+		case domain.HarnessCodex:
+			env, grant, err = alone.managedCodex(p, grant.Work, env)
+			ad = adapter.NewCodexAdapter("", "")
+		default:
+			err = errors.New("这种执行器不能只回答一次，请用 Claude 或 Codex")
+		}
+	}
+	if err != nil {
+		return out, err
+	}
+	defer func() { _ = ad.Close(context.WithoutCancel(ctx)) }()
+	err = ad.StartOrResume(ctx, protocol.AdapterStartRequest{
+		OneShot: true, SessionID: p.SessionID, Harness: q.Harness, Model: q.Model, Effort: q.Effort,
+		PermissionMode: domain.PermPlan, Grant: grant, CWD: filepath.Join(tmp, "work"), CleanEnv: env, UserPrompt: q.Prompt,
+	})
+	if err != nil {
+		return out, err
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			return out, errors.New("没有在时限内回答")
+		case ev, ok := <-ad.Events():
+			switch {
+			case !ok:
+				return out, errors.New("没回答就退出了")
+			case ev.Kind == "error":
+				return out, fmt.Errorf("执行器报错：%.200s", ev.ErrorMessage)
+			case ev.Kind == "tool_started" || ev.Kind == "approval":
+				return out, errors.New("没有直接回答，想用工具")
+			case ev.Kind == "message":
+				out.Text = strings.TrimSpace(ev.Text)
+			case ev.Kind == "usage":
+				out.Model = ev.Model
+				out.Input += ev.InputTokens + ev.CacheWrite
+				out.Cached += ev.CachedTokens
+				out.Output += ev.OutputTokens
+			case ev.Kind == "completed":
+				return out, nil
+			}
+		}
+	}
+}

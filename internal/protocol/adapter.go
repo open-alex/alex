@@ -22,7 +22,7 @@ type WorkspaceGrant struct {
 }
 
 type AdapterStartRequest struct {
-	ProfileReview  bool
+	OneShot        bool // answers once from the prompt alone: no tools, nothing kept
 	ChatNetwork    bool
 	Grant          *WorkspaceGrant
 	SessionID      domain.SessionID

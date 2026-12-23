@@ -1,7 +1,7 @@
 # Alex 核心承重墙 UML 模型
 
 > 状态：**设计基线 rev.3（2026-12-19，已按"去过度设计"评审精简；多 Node 纳入 v0.1）**
-> 范围边界：刻画 `v0.1`（多 Node 闭环、`cc` / `codex` Adapter、并发 `worktree` 与 DB Mission）、`v0.2`（`agy`、飞书与 `external_data`、`Trigger`、Jev/0.6B）以及 `v0.3` 接口挂点（`pi`、外部群、`visibility_rank`、`Plugin`）。
+> 范围边界：刻画 `v0.1`（多 Node 闭环、`cc` / `codex` Adapter、并发 `worktree` 与 DB Mission）、`v0.2`（`agy`、飞书与 `external_data`、`Trigger`、分类器档）以及 `v0.3` 接口挂点（`pi`、外部群、`visibility_rank`、`Plugin`）。
 > 关联文档：[philosophy-and-concepts.md](philosophy-and-concepts.md) · [lifecycle.md](lifecycle.md) · [storage-and-knowledge.md](storage-and-knowledge.md) · [runtime-and-permissions.md](runtime-and-permissions.md) · [roadmap.md](roadmap.md) · [e2e-testing.md](e2e-testing.md)
 
 ---
@@ -245,12 +245,12 @@ sequenceDiagram
     alt 显式引用卡片 / 具体 Session 内 / 按钮回调
         Hub->>Route: L0 0ms 直接锁定 session_id（跳过防抖与分类）
     else IM 裸发消息
-        Hub->>Hub: 自适应防抖（Web 空闲 0ms；仅 IM 短窗合批；遇急停词立即清空缓冲）
-        Hub->>Route: 结合 last_focused_session_id + Working/Warm 摘要判归属
+        Hub->>Hub: 自适应防抖（Web 空闲 0ms；仅 IM 短窗合批；按钮和 /stop 立即清空缓冲）
+        Hub->>Route: 分类器在“接着哪条说、停哪件、停全部、看全部进度、新事”里选一个（材料是最近 8 条对话的标题、状态、最近一问一答）
     end
 
-    alt 破坏性中断词 且 Working > 1
-        Route-->>Owner: 强制 ASK_CLARIFY（弹一键停止按钮，禁止盲猜误杀）
+    alt 把握不够（停止低于 0.95，其他低于 0.7）
+        Route-->>Owner: ASK_CLARIFY（按钮里点一下，这句话存着，点了才办）
     else 命中已有 Session #1
         Route->>Slot: 入队 Session #1 Mailbox（Turn 2..N 常态 0 字节注入）
     else 新开或路由至 Session #2（例如 Session #1 所在笔记本已休眠）

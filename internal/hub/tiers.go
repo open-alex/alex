@@ -13,6 +13,12 @@ import (
 
 const modelTiersKey = "model_tiers"
 
+// The tier used to promise sorting and summaries, which nothing ever gave it.
+const (
+	fastDescription    = "巡检、整理这类轻活；新建的定时任务默认用它"
+	oldFastDescription = "消息分流、会话标题摘要、WorkingStateLedger 压缩"
+)
+
 var validTierIDs = []string{"frontier", "workhorse", "review", "fast"}
 
 // DefaultModelTiers returns the 4 canonical Alex model tiers.
@@ -52,7 +58,7 @@ func DefaultModelTiers() []domain.ModelTier {
 		{
 			ID:          "fast",
 			Name:        "便宜快速",
-			Description: "消息分流、会话标题摘要、WorkingStateLedger 压缩",
+			Description: fastDescription,
 			IsDefault:   false,
 			Candidates: []domain.ModelCandidate{
 				{Harness: domain.HarnessCodex, Model: "", Effort: "low"},
@@ -82,6 +88,9 @@ func (h *Hub) GetModelTiers(ctx context.Context) []domain.ModelTier {
 		if got, ok := byID[def.ID]; ok && len(got.Candidates) > 0 {
 			if strings.TrimSpace(got.Name) == "" {
 				got.Name = def.Name
+			}
+			if got.Description == oldFastDescription {
+				got.Description = fastDescription
 			}
 			if got.IsDefault {
 				hasDefault = true

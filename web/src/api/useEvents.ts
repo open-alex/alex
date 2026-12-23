@@ -16,7 +16,8 @@ const EVENT_QUERY_KEYS: Record<string, string[]> = {
   "session.reconciled": ["threads", "thread", "status"],
 
   "assistant.message": ["threads", "thread", "status"],
-  "intake.routed": ["threads", "thread", "status"],
+  "intake.routed": ["threads", "thread", "status", "classifier", "routeQuestions"],
+  "intake.asked": ["classifier", "routeQuestions"],
   "message.recalled": ["threads", "thread", "status"],
   "approval.requested": ["approvals", "thread", "threads", "status"],
   "approval.resolved": ["approvals", "thread", "threads", "status"],
@@ -27,9 +28,8 @@ const EVENT_QUERY_KEYS: Record<string, string[]> = {
   "trigger.updated": ["triggers", "status"],
   "trigger.fired": ["triggers", "status"],
   "trigger.coalesced": ["triggers", "status"],
-  "tiers.updated": ["tiers", "router", "config", "status"],
-  "router.updated": ["tiers", "router", "config", "status"],
-  "config.updated": ["tiers", "router", "config", "status"],
+  "tiers.updated": ["tiers", "classifier", "config", "status"],
+  "config.updated": ["tiers", "classifier", "config", "status"],
 };
 
 const STREAM_EVENTS = new Set(["ready", "assistant.delta", "tool.started", "tool.completed", "session.activity", "assistant.message", "session.completed", "session.error"]);

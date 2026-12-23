@@ -304,6 +304,23 @@ CREATE TABLE IF NOT EXISTS vault_secrets (
 	updated_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS routes (
+	id TEXT PRIMARY KEY,
+	at TEXT NOT NULL,
+	channel TEXT NOT NULL,
+	message_key TEXT NOT NULL,
+	decided_by TEXT NOT NULL,
+	choice TEXT NOT NULL DEFAULT '',
+	sure REAL NOT NULL DEFAULT 0,
+	ms INTEGER NOT NULL DEFAULT 0,
+	skipped TEXT NOT NULL DEFAULT '',
+	thread_id TEXT NOT NULL DEFAULT '',
+	picked TEXT NOT NULL DEFAULT '',
+	moved_to TEXT NOT NULL DEFAULT '',
+	waiting TEXT NOT NULL DEFAULT ''
+);
+
+CREATE INDEX IF NOT EXISTS idx_routes_message ON routes(message_key);
 CREATE INDEX IF NOT EXISTS idx_threads_chat ON threads(chat_id, updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_sessions_thread ON sessions(thread_id, updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_messages_thread ON messages(thread_id, created_at ASC);

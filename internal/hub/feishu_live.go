@@ -114,7 +114,7 @@ func (m *feishuLiveManager) Stop() {
 
 // DeliverInstantReply sends a static Schema 2.0 reply card immediately (e.g. status_reply)
 // and marks the original message as done or failed. Returns nil only when confirmed delivered.
-func (m *feishuLiveManager) DeliverInstantReply(ctx context.Context, client FeishuRichClient, target FeishuReplyTarget, state FeishuTurnState, markdown, idemKey string) error {
+func (m *feishuLiveManager) DeliverInstantReply(ctx context.Context, client FeishuRichClient, target FeishuReplyTarget, state FeishuTurnState, markdown, idemKey string, buttons ...map[string]any) error {
 	defer m.reactions.Forget(target.OriginMessageID)
 	webURL := ""
 	if !target.Restricted && target.WebBaseURL != "" && target.ThreadID != "" {
@@ -126,6 +126,7 @@ func (m *feishuLiveManager) DeliverInstantReply(ctx context.Context, client Feis
 		WebURL:     webURL,
 		ChatType:   target.ChatType,
 		Visibility: target.Visibility,
+		Buttons:    buttons,
 	}, FeishuCardLinkOptions{
 		WebBaseURL:   target.WebBaseURL,
 		Brand:        client.Brand(),

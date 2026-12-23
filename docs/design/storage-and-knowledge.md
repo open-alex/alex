@@ -178,7 +178,7 @@ updated_at: 2026-12-18T12:00:00Z
   │
   ▼ [Hop 1 — 0ms 纯本地 CJK BM25 Top-K (v0.1 起可用)]
   ├── [v0.4] 若 Hop 1 命中稀疏且改写熔断器闭合 → 快模型扩展 2–4 个同义/实体检索词
-  └── [v0.4] 调用统一 Selector 引擎的 Jev / Qwen-0.6B（EvidenceSelector）并行打分
+  └── [v0.4] 调用统一 Selector 引擎的分类器档（EvidenceSelector）并行打分
   │
   ▼ [Hop 2 — 硬上限 <= 2 跳 (v0.4)]
   ├── 优先沿 sag2_links 扩展 Top-3 种子文档的显式关联文档（[v0.3] 受 visibility_rank 约束）

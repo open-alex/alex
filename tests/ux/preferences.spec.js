@@ -19,7 +19,7 @@ for (const width of [390, 1440]) {
       await open();
       await page.getByText("偏好识别预算 · 已关闭").click();
       await expect(
-        page.getByText(/请先在路由设置中指定本机回环地址/),
+        page.getByText(/请先在「模型」页的分类器里加一个本机地址/),
       ).toBeVisible();
       await expect(button("授权每天 1 次")).toHaveCount(0);
       await click("立即巡检");

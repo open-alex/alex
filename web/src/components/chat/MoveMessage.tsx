@@ -1,0 +1,48 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { Link, useLocation } from "wouter";
+import { api, type RouteRecord } from "@/api/client";
+import { Popover } from "@/components/affect/popover-clean";
+import { Spinner } from "@/components/affect/spinner-clean";
+import { routedBy } from "@/lib/routes";
+
+/** 首页或飞书说的话由 Alex 放进了这条对话。放错了，从这里挪走。 */
+export function MoveMessage({ route, threadId }: { route: RouteRecord; threadId: string }) {
+  const qc = useQueryClient();
+  const [, navigate] = useLocation();
+  const [open, setOpen] = useState(false);
+  const threads = useQuery({ queryKey: ["threads"], queryFn: api.threads, enabled: open });
+  const move = useMutation({
+    mutationFn: (to: string) => api.moveRoute(route.id, to),
+    onSuccess: (res) => {
+      setOpen(false);
+      for (const key of ["threads", "thread"]) void qc.invalidateQueries({ queryKey: [key] });
+      navigate(`/c/${res.thread_id}`);
+    },
+  });
+  if (route.moved_to)
+    return <Link href={`/c/${route.moved_to}`} className="text-[11.5px] text-[var(--ink-3)] hover:text-[var(--ink)]">已改到另一条对话</Link>;
+
+  // 分类器放的一直看得见；按规则放的，指到这句话时才出现。
+  const guessed = route.by !== "rule" && route.by !== "owner";
+  const others = (threads.data ?? []).filter((t) => t.ID !== threadId).slice(0, 8);
+  const item = "w-full truncate rounded-md px-2 py-1.5 text-left text-[12.5px] hover:bg-[var(--fill)] disabled:opacity-60";
+  return (
+    <div className={`relative flex items-center gap-1.5 text-[11.5px] text-[var(--ink-3)] ${guessed || open ? "" : "opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100"}`}>
+      {guessed && <span>{routedBy(route.by)}放在这里</span>}
+      <button type="button" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)} className="rounded px-1 py-0.5 underline-offset-2 hover:text-[var(--ink)] hover:underline pointer-coarse:py-2">
+        改到别的对话
+      </button>
+      <Popover open={open} onClose={() => setOpen(false)} side="bottom" align="end" title="这句话该去哪儿" description="会在那边重新说一遍，因它在这里开始的事会停下。" width={300}>
+        <div className="flex max-h-[300px] flex-col overflow-y-auto">
+          <button type="button" className={item} disabled={move.isPending} onClick={() => move.mutate("")}>新开一条</button>
+          {others.map((t) => (
+            <button key={t.ID} type="button" className={item} disabled={move.isPending} onClick={() => move.mutate(t.ID)}>{t.Title || "没有标题的对话"}</button>
+          ))}
+          {(threads.isLoading || move.isPending) && <Spinner size={14} />}
+        </div>
+        {move.isError && <p role="alert" className="m-0 pt-2 text-[12px] text-[var(--danger-fg)]">{move.error.message}</p>}
+      </Popover>
+    </div>
+  );
+}

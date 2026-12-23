@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"os/exec"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -34,6 +35,7 @@ type fakeSessionState struct {
 //   - [FAKE:OVERSIZE]       -> emits >4000-token output (tests bounded report truncation)
 //   - [FAKE:SLOW]           -> waits for Steer or Interrupt or short timeout
 //   - [FAKE:ECHO_ENV]       -> returns CleanEnv keys back as output (tests Zero ENV secret isolation)
+//   - [FAKE:PICK:<option>:<sure>] -> answers a one-shot question with that option
 //   - [FAKE:MCP:<tool>:<j>] -> calls UDS mcp-shim socket directly if present (or ShimBinPath subprocess)
 type FakeAdapter struct {
 	ShimBinPath string
@@ -43,6 +45,8 @@ type FakeAdapter struct {
 	heard    map[string][]string // native session -> prompts, so tests can tell a resume from a fresh start
 	*eventStream
 }
+
+var fakePick = regexp.MustCompile(`\[FAKE:PICK:(\w+):([0-9.]+)\]`)
 
 func NewFakeAdapter(shimBinPath string) *FakeAdapter {
 	return &FakeAdapter{
@@ -150,7 +154,10 @@ func (f *FakeAdapter) runTurn(ctx context.Context, st *fakeSessionState, req pro
 	}
 
 	var outText string
-	switch {
+	switch pick := fakePick.FindStringSubmatch(p); {
+	case req.OneShot && pick != nil:
+		outText = fmt.Sprintf(`{"choice":%q,"sure":%s}`, pick[1], pick[2])
+
 	case strings.Contains(p, "[FAKE:RECALL]"):
 		outText = "听到过：" + heard
 

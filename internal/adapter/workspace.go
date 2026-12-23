@@ -134,5 +134,8 @@ func claudePermissionArgs(req protocol.AdapterStartRequest) []string {
 		tools += ",Edit,Write"
 		mode = domain.PermAcceptEdits
 	}
+	if req.OneShot {
+		tools = ""
+	}
 	return append([]string{"--restricted", "--tools", tools}, TranslatePermission(domain.HarnessCC, mode).NativeArgs...)
 }
