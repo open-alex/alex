@@ -101,12 +101,23 @@ func grows(file string) bool {
 	return size(file) > before
 }
 
+// waitWriting is for a file something keeps writing to. What was written before
+// the call does not count, so a file written only once needs waitWritten.
 func waitWriting(t *testing.T, file string) {
 	t.Helper()
-	before := size(file)
-	for deadline := time.Now().Add(stopLimit); size(file) == before; time.Sleep(10 * time.Millisecond) {
+	waitBeyond(t, file, size(file))
+}
+
+func waitWritten(t *testing.T, file string) {
+	t.Helper()
+	waitBeyond(t, file, 0)
+}
+
+func waitBeyond(t *testing.T, file string, before int64) {
+	t.Helper()
+	for deadline := time.Now().Add(stopLimit); size(file) <= before; time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(deadline) {
-			t.Fatalf("nothing writes to %s", filepath.Base(file))
+			t.Fatalf("nothing writes to %s, it stays at %d bytes", filepath.Base(file), before)
 		}
 	}
 }
@@ -335,7 +346,7 @@ echo '{"method":"turn/completed","params":{"turn":{"id":"tu","status":"completed
 					// Like the real app-server, a request that comes too late is refused.
 					a := standIn(t, name, `echo x >>"`+ready+`"; sleep 0.06; `+answer, `echo '{"id":4,"error":{"message":"no active turn to interrupt"}}'`)
 					startTurn(t, t.Context(), a, "")
-					waitWriting(t, ready)
+					waitWritten(t, ready)
 					time.Sleep(time.Duration(i) * 10 * time.Millisecond)
 					stop(t, a)
 					if reply, ev := turnEnd(t, a); (ev.Kind == "completed") != (reply == "完成") {
