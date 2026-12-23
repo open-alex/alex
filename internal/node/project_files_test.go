@@ -1,9 +1,11 @@
 package node
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -94,6 +96,87 @@ func TestATurnSaysWhatTheOneBeforeItCouldNot(t *testing.T) {
 	put(t, r.repo, "half.txt", "half\n")
 	wantReport(t, r.ends("true", protocol.EventSessionCompleted), "", "half.txt", "half.txt", "")
 	wantReport(t, r.ends("true", protocol.EventSessionCompleted), "half.txt", "", "half.txt", "")
+}
+
+// The owner is resolving a merge. What a turn changes meanwhile is known all the
+// same, and is checked once he is through with it.
+func TestATurnInTheMiddleOfAMerge(t *testing.T) {
+	t.Parallel()
+	r, git := newHostedRig(t)
+	as := []string{"-c", "user.name=t", "-c", "user.email=t@t"}
+	git("branch", "other")
+	put(t, r.repo, "both.txt", "here\n")
+	git("add", ".")
+	git(append(as, "commit", "-qm", "here")...)
+	git("checkout", "-q", "other")
+	put(t, r.repo, "both.txt", "there\n")
+	git("add", ".")
+	git(append(as, "commit", "-qm", "there")...)
+	git("checkout", "-q", "main")
+	merge := exec.CommandContext(t.Context(), "git", append(append([]string{"-C", r.repo}, as...), "merge", "-q", "other")...)
+	if out, err := merge.CombinedOutput(); err == nil {
+		t.Fatalf("no conflict: %s", out)
+	}
+	got := r.ends("echo two >> 账单.md", protocol.EventSessionCompleted)
+	wantReport(t, got, "both.txt", "账单.md", "both.txt 账单.md", "")
+
+	r.d.grant.AcceptanceTests = ""
+	job := func() protocol.ProjectResult {
+		now, err := r.d.lookAt(t.Context(), r.repo, "", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return jobEnds(t, r.d, protocol.ProjectJob{ID: domain.NewID("job"), Step: "check", Check: "go-test", Finish: "commit", Change: *now.Change, Paths: []string{"账单.md"}})
+	}
+	if res := job(); res.Status != "review" || !strings.Contains(res.Summary, "还没解决的冲突") {
+		t.Fatalf("%+v", res)
+	}
+	put(t, r.repo, "both.txt", "both\n")
+	git("add", "both.txt")
+	if res := job(); strings.Contains(res.Summary, "冲突") { // there is no go.mod for the check itself
+		t.Fatalf("%+v", res)
+	}
+}
+
+// Git failed just when a turn had ended. Whoever is asked first says what that one
+// did, and nobody says it twice.
+func TestAChangeThatCouldNotBeToldIsToldOnce(t *testing.T) {
+	t.Parallel()
+	r, _ := newHostedRig(t)
+	silent := func(edit string) {
+		_, commit, err := SnapshotTurnRef(t.Context(), r.repo, "before", 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		was, err := observe(t.Context(), r.repo, "", commit, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.ends(edit, protocol.EventSessionCompleted)
+		for { // until that turn is all over
+			r.d.mu.Lock()
+			if _, on := r.d.access["ses"]; !on {
+				break
+			}
+			r.d.mu.Unlock()
+			time.Sleep(10 * time.Millisecond)
+		}
+		r.d.access["ses"] = sessionAccess{change: was}
+		r.d.mu.Unlock()
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		if out := r.d.endPayload(ctx, "ses", map[string]any{}); len(out) != 0 {
+			t.Fatalf("%v", out)
+		}
+		r.d.mu.Lock()
+		delete(r.d.access, "ses")
+		r.d.mu.Unlock()
+	}
+	silent("echo x > a.txt")
+	wantReport(t, r.ends("echo x > b.txt", protocol.EventSessionCompleted), "", "a.txt b.txt", "a.txt b.txt", "")
+	silent("echo x > c.txt")
+	wantReport(t, r.probe(protocol.ProbeChanges, "ses").ProjectReport, "a.txt b.txt", "c.txt", "a.txt b.txt c.txt", "")
+	wantReport(t, r.ends("true", protocol.EventSessionCompleted), "a.txt b.txt c.txt", "", "a.txt b.txt c.txt", "")
 }
 
 func TestTooManyFilesAreNotNamed(t *testing.T) {

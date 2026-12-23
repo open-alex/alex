@@ -763,6 +763,7 @@
   "旧版本指令仍在执行，新指令已排队": "An instruction for an older version is still running. The new one is queued",
   "旧版本指令仍在执行，结束后再核对当前目标": "An instruction for an older version is still running. The current goal comes after it",
   "暂存区正被别的 git 操作占用，还没有提交": "Another git command is using the staging area, so nothing was committed",
+  "暂存区里有还没解决的冲突，或者读不出来。解决以后再检查": "The staging area has unresolved conflicts or cannot be read. Check again once that is sorted out",
   "暂存区里的 %s 和这次改动放不到一起，还没有提交": "%s in the staging area is in the way of this change, so nothing was committed",
   "暂时无法核对前置事项的交付记录": "The delivery record of the prerequisite mission cannot be checked for now",
   "暂时无法核对项目策略": "The project’s policy cannot be checked for now",

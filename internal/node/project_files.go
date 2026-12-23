@@ -61,7 +61,7 @@ func turnFiles(ctx context.Context, g gitDir, f *protocol.ProjectFiles, from, to
 
 // lookAt is the same when the Hub asks, about the checkout as it is. With a
 // session it adds what that one's last turn changed, for a turn whose ending
-// never came. It leaves nothing behind in the repository.
+// never came.
 func (d *Daemon) lookAt(ctx context.Context, repo string, session domain.SessionID, since string) (out protocol.ProjectReport, err error) {
 	head, err := rev(ctx, repo, "HEAD")
 	if err != nil {
@@ -91,7 +91,10 @@ func (d *Daemon) lookAt(ctx context.Context, repo string, session domain.Session
 	if from == "" {
 		return out, nil
 	}
-	return out, turnFiles(ctx, g, out.Files, from, to)
+	if err = turnFiles(ctx, g, out.Files, from, to); err == nil && c.running != "" {
+		err = d.changesEnd(ctx, session) // or the next turn would say it once more
+	}
+	return out, err
 }
 
 // statusOf names what is not committed without reading the files.
@@ -133,8 +136,8 @@ func namedFiles(ctx context.Context, g gitDir, now, since string) (*protocol.Pro
 		f.Taken = overlap(f.Left, later)
 	}
 	index, err := indexTree(ctx, g)
-	if err != nil {
-		return nil, err
+	if err != nil { // the owner has a merge to resolve. A check says so, and this is no reason to forget a change
+		return f, nil
 	}
 	f.Staged, err = halfStaged(ctx, g, head, index, now)
 	return f, err

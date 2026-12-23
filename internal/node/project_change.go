@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 )
@@ -43,10 +44,7 @@ func beginChange(ctx context.Context, repo, commit string) (*protocol.ProjectCha
 		return nil, err
 	}
 	index, err := indexTree(ctx, gitDir{root: repo})
-	if err != nil {
-		return nil, err
-	}
-	return &protocol.ProjectChange{Repository: repo, Base: head, Before: before, Branch: currentBranch(ctx, repo), DirtyStart: before != base || index != base}, nil
+	return &protocol.ProjectChange{Repository: repo, Base: head, Before: before, Branch: currentBranch(ctx, repo), DirtyStart: err != nil || before != base || index != base}, nil
 }
 
 // git refs point at temporary tree snapshots. This never stages or resets
@@ -60,16 +58,19 @@ func captureTree(ctx context.Context, repo, sid string) (string, error) {
 }
 
 // endPayload adds to the news of an ending what the turn did to the checkout,
-// however it ended. If it cannot tell, the Hub asks later.
-func endPayload(ctx context.Context, sid string, o *observation, out map[string]any) map[string]any {
+// however it ended. If it cannot tell, the Hub asks later, or the next turn of the
+// conversation says it as well.
+func (d *Daemon) endPayload(ctx context.Context, sid domain.SessionID, out map[string]any) map[string]any {
+	o := d.observed(sid)
 	if o == nil {
 		return out
 	}
-	ctx, cancel := context.WithTimeout(ctx, changesTime)
+	limit, cancel := context.WithTimeout(ctx, changesTime)
 	defer cancel()
-	r, err := o.report(ctx, sid)
+	r, err := o.report(limit, string(sid))
 	if err != nil {
 		Log.Printf("cannot tell what %s changed: %v", sid, err)
+		_ = d.changesBegin(context.WithoutCancel(ctx), sid, o.Repository, o.from)
 		return out
 	}
 	if head, e := rev(ctx, o.Repository, "HEAD"); e != nil || head != o.Base || currentBranch(ctx, o.Repository) != o.Branch {
@@ -149,7 +150,7 @@ func needsWord(ctx context.Context, q protocol.ProjectJob, tree string) *protoco
 	}
 	index, err := indexTree(ctx, g)
 	if err != nil {
-		return refuse(say.T("无法核对暂存区"))
+		return refuse(say.T("暂存区里有还没解决的冲突，或者读不出来。解决以后再检查"))
 	}
 	half, err := halfStaged(ctx, g, c.Base, index, c.After)
 	if half = slices.DeleteFunc(half, func(p string) bool {

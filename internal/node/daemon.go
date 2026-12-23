@@ -1153,14 +1153,14 @@ func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEven
 		d.recordAndSend(ctx, ev.SessionID, protocol.EventContextCompacted, map[string]any{})
 	case "completed":
 		d.watchdog.Untrack(ev.SessionID)
-		d.recordAndSend(ctx, ev.SessionID, protocol.EventSessionCompleted, endPayload(ctx, string(ev.SessionID), d.observed(ev.SessionID), map[string]any{}))
+		d.recordAndSend(ctx, ev.SessionID, protocol.EventSessionCompleted, d.endPayload(ctx, ev.SessionID, map[string]any{}))
 	case "error":
 		if ev.ErrorClass == domain.ErrRateLimit || ev.ErrorClass == domain.ErrQuotaExhaust {
 			d.watchdog.SetStatus(ev.SessionID, domain.SessionPausedQuota)
 		} else {
 			d.watchdog.Untrack(ev.SessionID)
 		}
-		d.recordAndSend(ctx, ev.SessionID, protocol.EventSessionError, endPayload(ctx, string(ev.SessionID), d.observed(ev.SessionID), map[string]any{
+		d.recordAndSend(ctx, ev.SessionID, protocol.EventSessionError, d.endPayload(ctx, ev.SessionID, map[string]any{
 			"error_class": ev.ErrorClass,
 			"message":     ev.ErrorMessage,
 		}))

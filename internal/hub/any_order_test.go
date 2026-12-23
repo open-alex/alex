@@ -209,7 +209,7 @@ func (w *world) looksAt(mid domain.MissionID) {
 		}
 	default:
 		for _, f := range []string{"login.go", "title.go", "new.go"} {
-			if !slices.Contains(w.site.left(), f) && (slices.Contains(u.Files, f) || strings.Contains(detail, f)) {
+			if !w.stuck && !slices.Contains(w.site.left(), f) && (slices.Contains(u.Files, f) || strings.Contains(detail, f)) {
 				w.fail("%s 已经没有改动了，却还写着它：%s", f, detail)
 			}
 		}
@@ -279,6 +279,7 @@ func (w *world) goesOn(g *aGoal, tid domain.ThreadID) {
 	if !w.up {
 		w.returns()
 	}
+	w.hears()
 	w.checks("")
 	w.finishes()
 	text := w.text("接着做")
@@ -354,8 +355,31 @@ func (w *world) works(turn *aTurn) {
 	if edits {
 		w.touches()
 	}
-	w.note("那一轮%s，改了东西=%v", how, edits)
+	// Without a goal there is nothing to ask it for. The next turn of the
+	// conversation says it then.
+	mid := mustThread(w.t, w.h, turn.cmd.ThreadID).MissionID
+	mute := mid != "" && missionStatus(w.t, w.h, mid) == domain.MissionActive && w.chance(10)
+	stuck := mute && w.chance(50)
+	w.note("那一轮%s，改了东西=%v，没上报=%v，问也问不到=%v", how, edits, mute, stuck)
+	w.mu.Lock()
+	w.mute, w.stuck = mute, stuck
+	w.mu.Unlock()
 	w.over(turn, how)
+	if w.chance(50) {
+		w.hears()
+	}
+}
+
+// hears has the device answer again.
+func (w *world) hears() {
+	w.t.Helper()
+	w.mu.Lock()
+	was := w.stuck
+	w.stuck = false
+	w.mu.Unlock()
+	if was {
+		w.settle()
+	}
 }
 
 // confirms is him calling it done, in the conversation.
@@ -592,7 +616,7 @@ func (w *world) takesBack() {
 	w.t.Helper()
 	w.mu.Lock()
 	i := len(w.turns) - 1
-	for i >= 0 && len(w.turns[i].before.differs(w.turns[i].after)) == 0 {
+	for i >= 0 && len(w.turns[i].start.differs(w.turns[i].after)) == 0 {
 		i--
 	}
 	w.mu.Unlock()

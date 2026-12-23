@@ -98,6 +98,26 @@ func TestACheckOutlastsAQuestionThatBreaksOff(t *testing.T) {
 	}
 }
 
+// A turn can end without a word of what it changed. The device is asked until it
+// can say, and the goal is not called done over that by accident.
+func TestAChangeNobodyToldOfIsAskedAbout(t *testing.T) {
+	s := newSite(t)
+	tid, mid, turn := s.goal("登录页你盯到上线", "登录页上线")
+	s.edit("login.go", "2")
+	s.mute, s.stuck = true, true
+	s.ends(turn, "killed")
+	for range 3 {
+		s.settle()
+		s.refuses(mid, "还不知道它改了哪些文件")
+	}
+	s.mu.Lock()
+	s.stuck = false
+	s.mu.Unlock()
+	s.settle()
+	s.wants(mid, "等你", "review", "有一轮没做完，login.go 改了还没有检查和提交")
+	s.goesOn(tid, mid)
+}
+
 // What a goal has changed and not committed is its own when it goes on, however
 // its last turn ended.
 func TestAGoalGoesOnWithItsOwnFiles(t *testing.T) {

@@ -45,10 +45,12 @@ func (f files) differs(g files) (out []string) {
 
 // aTurn is what a device knows of a turn: the files before and after it.
 type aTurn struct {
-	cmd           protocol.DispatchCommandParams
-	head          string
-	before, after files
-	over          bool
+	cmd          protocol.DispatchCommandParams
+	head, from   string // the commit it began at, and the one that before is compared with
+	start, after files
+	before       files // start, or that of a turn before it which Alex has not heard of
+	over         bool
+	untold       bool // Alex has not heard what it changed
 }
 
 // site is a device with the hosted checkout. It answers as the real one does (see
@@ -72,6 +74,8 @@ type site struct {
 	took      []string         // files that Alex has committed
 	at        map[string]files // what is in each commit
 	slow      bool             // so does a commit
+	mute      bool             // the next turn ends without a word of what it changed
+	stuck     bool             // git fails when the device is asked
 
 	up      bool
 	unheard []protocol.NodeEventParams // happened while it was away
@@ -120,7 +124,7 @@ func (s *site) report(turn *aTurn, base files) protocol.ProjectReport {
 	if turn.head != s.head {
 		r.Change.Conflict = "执行期间分支或提交已变化，请先核对实际产出"
 	}
-	r.Files.Found, r.Files.Made = turn.before.differs(base), turn.before.differs(turn.after)
+	r.Files.Found, r.Files.Made = turn.before.differs(s.at[turn.from]), turn.before.differs(turn.after)
 	return r
 }
 
@@ -131,6 +135,9 @@ func (s *site) answer(msg protocol.WireMessage) any {
 	case protocol.MethodProjectProbe:
 		var q protocol.ProjectProbe
 		_ = json.Unmarshal(msg.Params, &q)
+		if s.stuck {
+			return &protocol.WireError{Code: -32003, Message: "exit status 128"}
+		}
 		out := protocol.ProbeResult{ProjectReport: protocol.ProjectReport{Files: s.named(q.Since)}}
 		if q.Kind == protocol.ProbeChanges {
 			now := s.now.tree()
@@ -143,7 +150,8 @@ func (s *site) answer(msg protocol.WireMessage) any {
 				if !turn.over {
 					after = s.now
 				}
-				out.Files.Found, out.Files.Made = turn.before.differs(s.committed), turn.before.differs(after)
+				out.Files.Found, out.Files.Made = turn.before.differs(s.at[turn.from]), turn.before.differs(after)
+				turn.untold = false
 			}
 		}
 		return out
@@ -272,7 +280,13 @@ func (s *site) begin() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, cmd := range all[len(s.turns):] {
-		s.turns = append(s.turns, &aTurn{cmd: cmd, head: s.head, before: maps.Clone(s.now)})
+		turn := &aTurn{cmd: cmd, head: s.head, from: s.head, start: maps.Clone(s.now), before: maps.Clone(s.now)}
+		for _, was := range s.turns {
+			if was.untold && was.cmd.SessionID == cmd.SessionID {
+				turn.from, turn.before, was.untold = was.from, was.before, false
+			}
+		}
+		s.turns = append(s.turns, turn)
 	}
 }
 
@@ -418,10 +432,11 @@ func (s *site) ends(turn *aTurn, how string) {
 	s.t.Helper()
 	s.mu.Lock()
 	turn.over, turn.after = true, maps.Clone(s.now)
-	r := s.report(turn, s.committed)
+	r, mute := s.report(turn, s.committed), s.mute
+	s.mute, turn.untold = false, mute
 	s.mu.Unlock()
 	end := map[string]any{}
-	if turn.cmd.ObserveRepo != "" {
+	if turn.cmd.ObserveRepo != "" && !mute {
 		end["project_change"], end["project_files"] = r.Change, r.Files
 	}
 	kind := protocol.EventSessionError
@@ -481,8 +496,8 @@ func (s *site) later(d time.Duration) {
 func (s *site) undo(turn *aTurn) {
 	s.t.Helper()
 	s.mu.Lock()
-	for _, name := range turn.before.differs(turn.after) {
-		if content, was := turn.before[name]; was {
+	for _, name := range turn.start.differs(turn.after) {
+		if content, was := turn.start[name]; was {
 			s.now[name] = content
 		} else {
 			delete(s.now, name)

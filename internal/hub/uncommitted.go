@@ -387,8 +387,8 @@ func lookAgain(ctx context.Context, h *Hub, mid domain.MissionID, c store.Missio
 	if err == nil {
 		err = json.Unmarshal(raw, &got)
 	}
-	if err != nil && !errors.As(err, &refused) && !errors.Is(err, errOldDevice) {
-		return false // the next round asks again
+	if no := errors.As(err, &refused) && refused.Ours || errors.Is(err, errOldDevice); err != nil && !no {
+		return false // git did not get through with it, say. The next round asks again
 	}
 	m, _, err := h.store.GetMission(ctx, mid)
 	if err != nil {

@@ -116,7 +116,11 @@ func (d *stopDevice) read(c *websocket.Conn, ready chan struct{}) {
 		reply := protocol.WireMessage{ID: msg.ID, Result: json.RawMessage(`{"ok":true}`)}
 		if d.answer != nil {
 			if out := d.answer(msg); out != nil {
-				reply.Result, _ = json.Marshal(out)
+				if bad, is := out.(*protocol.WireError); is {
+					reply = protocol.WireMessage{ID: msg.ID, Error: bad}
+				} else {
+					reply.Result, _ = json.Marshal(out)
+				}
 				d.send(reply, nil)
 				continue
 			}
