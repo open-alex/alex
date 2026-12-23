@@ -559,6 +559,7 @@ func (h *Hub) endTurn(ctx context.Context, ev protocol.NodeEventParams, th domai
 	ending(-1)
 	if err == nil {
 		goOn(ctx, h, th.ID, th.MissionID)
+		go watchMeeting(context.WithoutCancel(ctx), h)
 	}
 	return err
 }

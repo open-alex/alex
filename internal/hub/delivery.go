@@ -77,6 +77,7 @@ func (h *Hub) sendQueued(ctx context.Context, node domain.NodeID, p protocol.Dis
 			return say.Errorf("排队期间技能授权已更改，请核对后再发送")
 		}
 	}
+	p.OnlyTool, p.HistoryDays = readersLimit(ctx, h, p)
 	if err := h.store.ClaimDelivery(ctx, p.CommandID); err != nil {
 		return err
 	}

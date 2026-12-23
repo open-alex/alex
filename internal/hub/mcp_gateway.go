@@ -147,7 +147,7 @@ func (g *MCPGateway) Handle(ctx context.Context, req protocol.MCPProxyRequest) p
 			}
 		}
 		input := string(req.Arguments)
-		if isProjectTool(req.ToolName) || strings.HasPrefix(req.ToolName, "alex_extension_") || req.ToolName == "alex_kb_search" || req.ToolName == "alex_im_history" || req.ToolName == "alex_im_search" {
+		if isProjectTool(req.ToolName) || strings.HasPrefix(req.ToolName, "alex_extension_") || req.ToolName == "alex_kb_search" || req.ToolName == "alex_im_history" || req.ToolName == "alex_im_search" || req.ToolName == protocol.MeetTool {
 			target, input, outPreview = "", "", ""
 		}
 		run := domain.ToolRun{
@@ -320,6 +320,10 @@ func (g *MCPGateway) execute(ctx context.Context, sess domain.Session, th domain
 	switch tool {
 	case ownerRequestTool:
 		return ownerRequest(ctx, g.hub, sess, th, argsJSON)
+	case protocol.MeetTool:
+		return meetCards(ctx, g.hub, th.ID, argsJSON)
+	case protocol.HistoryTool:
+		return historyAsked(ctx, g.hub, th, argsJSON)
 	case "alex_extension_list", "alex_extension_call":
 		return g.hub.extension(ctx, sess, tool == "alex_extension_list", argsJSON)
 	case "alex_ping":

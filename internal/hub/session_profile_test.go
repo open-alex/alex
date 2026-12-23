@@ -188,42 +188,20 @@ func TestLinesFoundByAnEarlierVersionStay(t *testing.T) {
 	}
 }
 
-func TestRefreshingTheProfileFromAConversation(t *testing.T) {
+func TestGettingToKnowEachOtherAgainFromAConversation(t *testing.T) {
 	h, cmds := ownerSite(t)
-	again := map[string]any{"action": "refresh_profile"}
-	speak(t, h, "/api/v1/intake/send", map[string]string{"prompt": "重新生成我的画像"}, viaDomain)
-	cmd := nextDispatch(t, cmds)
-	if _, refused := calls(t, h, cmd, "alex_owner_request", again); !strings.Contains(refused, "先在个人档案中选择会话来源") {
-		t.Fatal(refused)
-	}
-	learnsAboutOwner(t, h)
-	if out, _ := calls(t, h, cmd, "alex_mission_status", map[string]any{"all": true}); out["profile_analysis"] != "最近一次分析，1/1 个来源已完成。" {
-		t.Fatal(out["profile_analysis"])
-	}
-	if out := asks(t, h, cmd, again); !strings.Contains(out["receipt"].(string), "正在按已授权的会话更新个人档案") {
-		t.Fatal(out)
-	}
-	if job, err := h.nativeState(t.Context()); err != nil || job.Status != "running" && job.Status != "partial" || len(job.Sources) != 1 || len(job.Reviewers) != 0 {
-		t.Fatalf("%+v %v", job, err)
-	}
-	finishReply(t, h, cmd)
-	job, _ := h.nativeState(t.Context())
-	if w := webCall(t, h, "POST", "/api/v1/settings/native-profile", map[string]any{"Action": "revoke", "Key": "other/codex", "Revision": job.Revision}, nil); w.Code != 200 {
-		t.Fatal(w.Code, w.Body)
-	}
-	speak(t, h, "/api/v1/intake/send", map[string]string{"prompt": "重新生成我的画像"}, viaLocal)
-	cmd = nextDispatch(t, cmds)
-	if _, refused := calls(t, h, cmd, "alex_owner_request", again); !strings.Contains(refused, "分析已停止") {
-		t.Fatal(refused)
-	}
-	finishReply(t, h, cmd)
-	sayInFeishu(t, h, "", "重新生成我的画像")
-	cmd = nextDispatch(t, cmds)
-	if _, refused := calls(t, h, cmd, "alex_owner_request", again); !strings.Contains(refused, "网页") {
-		t.Fatal(refused)
-	}
-	if out, _ := calls(t, h, cmd, "alex_mission_status", map[string]any{"all": true}); out["profile_analysis"] != nil {
-		t.Fatal(out["profile_analysis"])
+	for name, tell := range ownerEntries {
+		tell(t, h, "", "重新认识一下")
+		cmd := nextDispatch(t, cmds)
+		out := asks(t, h, cmd, map[string]any{"action": "refresh_profile"})
+		m, err := meetingNow(t.Context(), h)
+		if err != nil || m.State != meetTalking || !strings.Contains(out["receipt"].(string), "(/c/"+string(m.Thread)+")") || m.Thread == cmd.ThreadID {
+			t.Fatalf("%s: %v, meeting %+v %v", name, out, m, err)
+		}
+		if said := messagesIn(t, h, m.Thread); len(said) != 1 {
+			t.Fatalf("%s: opened twice or said nothing: %+v", name, said)
+		}
+		finishReply(t, h, cmd)
 	}
 }
 

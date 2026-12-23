@@ -369,6 +369,7 @@ func (h *Hub) StartBackground(ctx context.Context) {
 				return
 			case <-tick.C:
 				sendWaiting(ctx, h)
+				watchMeeting(ctx, h)
 			}
 		}
 	}()

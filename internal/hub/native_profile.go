@@ -616,31 +616,3 @@ func profileAnalysis(ctx context.Context, h *Hub) string {
 	}
 	return analysing(h, s)
 }
-
-// refreshProfile analyses the owner's sessions again. It never broadens the last
-// approved scope or authorizes model spending. New scopes are confirmed on the
-// owner's settings page.
-func (c *ownerCall) refreshProfile(ctx context.Context) (store.OwnerRequest, error) {
-	var none store.OwnerRequest
-	link := say.T("[查看个人档案](/settings)")
-	if c.turn.Entry == entryFeishu {
-		return none, say.Errorf("请本人在网页里操作：%s", link)
-	}
-	h := c.h
-	h.native.Lock()
-	defer h.native.Unlock()
-	s, err := h.nativeState(ctx)
-	switch {
-	case err != nil || len(s.Sources) == 0:
-		return none, say.Errorf("请先在个人档案中选择会话来源。%s", link)
-	case h.native.active != "":
-		return store.OwnerRequest{Receipt: analysing(h, s) + link}, nil
-	case s.Status == "stopped":
-		return none, say.Errorf("分析已停止，请重新选择范围。%s", link)
-	}
-	s.Reviewers = nil
-	if h.startNative(ctx, &s, "regenerate") != nil {
-		return none, say.Errorf("未能登记分析，请稍后重试。%s", link)
-	}
-	return store.OwnerRequest{Receipt: say.T("正在按已授权的会话更新个人档案，完成后自动保存。本次不调用外部模型。[查看生成会话](/c/%s) %s", string(s.ThreadID), link)}, nil
-}

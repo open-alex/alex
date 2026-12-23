@@ -15,6 +15,7 @@ type contextStamp struct {
 	Memories string `json:"memories,omitempty"`
 	Mission  string `json:"mission,omitempty"`
 	Missing  string `json:"missing,omitempty"`
+	Meet     string `json:"meet,omitempty"`
 }
 
 func contextKey(sess domain.Session) string {
@@ -59,6 +60,11 @@ func (h *Hub) turnDelta(ctx context.Context, sess domain.Session, resume bool, o
 	}
 	if extra := owner.render(); extra != "" {
 		parts = append(parts, extra)
+	}
+	if brief := meetBrief(ctx, h, sess.ThreadID); brief != "" {
+		if next.Meet = domain.ComputeHash(brief); next.Meet != previous.Meet {
+			parts = append(parts, brief)
+		}
 	}
 	if len(parts) == 0 {
 		return "", ""

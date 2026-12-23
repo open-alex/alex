@@ -1344,6 +1344,8 @@ func (h *Hub) Handler() http.Handler {
 	mux.HandleFunc("/api/v1/progress", h.progressHTTP)
 	mux.HandleFunc("/api/v1/projects/policy", h.projectPolicy)
 	mux.HandleFunc("/api/v1/settings", h.settingsHandler)
+	mux.HandleFunc("/api/v1/settings/meet", h.settingsHandler)
+	mux.HandleFunc("/api/v1/settings/versions", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/instructions", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/knowledge", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/bots", h.settingsHandler)

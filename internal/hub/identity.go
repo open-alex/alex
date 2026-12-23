@@ -50,6 +50,9 @@ func (h *Hub) ownerProfile(binding string) string {
 	if p.Name != "" {
 		lines = append(lines, "我的称呼是"+p.Name+"。")
 	}
+	if p.Assistant != "" {
+		lines = append(lines, "我给你起的名字是"+p.Assistant+"，自我介绍和提到自己时用它。")
+	}
 	if p.Preferences != "" {
 		lines = append(lines, p.Preferences)
 	}
@@ -61,6 +64,9 @@ func (h *Hub) ownerProfile(binding string) string {
 	}
 	if p.Tools != "" {
 		lines = append(lines, "常用工具："+p.Tools)
+	}
+	if p.Projects != "" {
+		lines = append(lines, "各项目的约定，只在做那个项目时用：\n"+p.Projects)
 	}
 	if p.Name == "" && (len(lines) > 0 || p.Web) {
 		lines = append(lines, "档案里没有填写称呼，上文没写就不要猜。")
