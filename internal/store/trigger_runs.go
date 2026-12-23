@@ -3,11 +3,14 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/say"
 )
 
 // An occupied key retains the latest overlapping trigger. Its trailing slot
@@ -18,6 +21,13 @@ func (s *Store) ReserveTrigger(ctx context.Context, key string, id domain.Trigge
 		return false, err
 	}
 	defer func() { _ = tx.Rollback() }()
+	// A run whose end nobody saw does not hold the key for good. And one that is
+	// ready to go off now is this one, if the task is the same.
+	if _, err = tx.ExecContext(ctx, `UPDATE trigger_runs SET trigger_id=CASE WHEN trailing='' THEN ?2 ELSE trailing END,trailing='',session_id='',state='ready' WHERE key=?1 AND state='active'
+ AND NOT EXISTS (SELECT 1 FROM instructions i WHERE i.session_id=trigger_runs.session_id AND i.coalesce_key=?1 AND i.delivery IN ('queued','sent') AND i.status='in_flight');
+DELETE FROM trigger_runs WHERE key=?1 AND trigger_id=?2 AND state='ready'`, key, id); err != nil {
+		return false, err
+	}
 	res, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO trigger_runs(key,trigger_id,state) VALUES(?,?,'reserved')`, key, id)
 	if err != nil {
 		return false, err
@@ -60,13 +70,14 @@ func (s *Store) ReleaseUnsentTrigger(ctx context.Context, key string) error {
 }
 
 // TriggerThread is the conversation a task last ran in, or empty before its first
-// run. One the owner took over in a terminal is no longer the task's.
-func (s *Store) TriggerThread(ctx context.Context, id domain.TriggerID) (domain.ThreadID, error) {
+// run. One the owner took over in a terminal is no longer the task's, and one
+// from before it was given another project is about something else.
+func (s *Store) TriggerThread(ctx context.Context, tr domain.Trigger) (domain.ThreadID, error) {
 	var thread domain.ThreadID
-	err := s.reader.QueryRowContext(ctx, `SELECT t.id FROM threads t JOIN chats c ON c.id=t.chat_id
- WHERE c.channel='trigger' AND c.external_chat_id='trigger:'||?
+	err := s.reader.QueryRowContext(ctx, `SELECT t.id FROM `+triggerThreads+`?
  AND COALESCE((SELECT status FROM sessions WHERE thread_id=t.id`+lastBegun+`),'')<>?
- ORDER BY rtrim(t.updated_at,'Z') DESC, t.rowid DESC LIMIT 1`, id, domain.SessionDetachedExternal).Scan(&thread)
+ AND (?=0 OR (SELECT MIN(rowid) FROM messages WHERE thread_id=t.id)>?)
+ ORDER BY rtrim(t.updated_at,'Z') DESC, t.rowid DESC LIMIT 1`, tr.ID, domain.SessionDetachedExternal, tr.State.Anew, tr.State.Anew).Scan(&thread)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
@@ -100,6 +111,8 @@ func bindTrigger(ctx context.Context, tx *sql.Tx, key string, sid domain.Session
 	return nil
 }
 
+const triggerColumns = `id, agent_id, mission_id, name, kind, schedule_expr, event_topic, prompt, tier, target_node, mode, coalesce_key, project_id, report, state_json, enabled, paused_by_restore, last_error, run_count, coalesced_count, next_run_at`
+
 func (s *Store) CreateTrigger(ctx context.Context, tr domain.Trigger) (domain.Trigger, error) {
 	if tr.ID == "" {
 		tr.ID = domain.TriggerID(domain.NewID("trg"))
@@ -113,70 +126,188 @@ func (s *Store) CreateTrigger(ctx context.Context, tr domain.Trigger) (domain.Tr
 	if tr.Name == "" {
 		tr.Name = tr.Kind
 	}
-	en, pr := 0, 0
-	if tr.Enabled {
-		en = 1
-	}
-	if tr.PausedByRestore {
-		pr = 1
-	}
-	_, err := s.writer.ExecContext(ctx,
-		`INSERT INTO triggers(id, agent_id, mission_id, name, kind, schedule_expr, event_topic, prompt, tier, target_node, mode, coalesce_key, enabled, paused_by_restore, last_error, run_count, coalesced_count, next_run_at)
-		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		string(tr.ID), string(tr.AgentID), string(tr.MissionID), tr.Name, tr.Kind, tr.ScheduleExpr, tr.EventTopic, tr.Prompt, tr.Tier, tr.TargetNode, tr.Mode, tr.CoalesceKey, en, pr, tr.LastError, tr.RunCount, tr.CoalescedCount,
-		tr.NextRunAt.UTC().Format(time.RFC3339Nano),
-	)
+	_, err := s.writer.ExecContext(ctx, `INSERT INTO triggers(`+triggerColumns+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		tr.ID, tr.AgentID, tr.MissionID, tr.Name, tr.Kind, tr.ScheduleExpr, tr.EventTopic, tr.Prompt, tr.Tier, tr.TargetNode, tr.Mode, tr.CoalesceKey,
+		tr.ProjectID, tr.Report, packState(tr.State), tr.Enabled, tr.PausedByRestore, tr.LastError, tr.RunCount, tr.CoalescedCount, dueTime(tr.NextRunAt))
 	return tr, err
 }
 
-func (s *Store) GetTrigger(ctx context.Context, id domain.TriggerID) (domain.Trigger, error) {
-	var tr domain.Trigger
-	var tid, aid, mid, nextRun string
-	var lastRun sql.NullString
-	var en, pbr int
-	err := s.reader.QueryRowContext(ctx,
-		`SELECT id, agent_id, mission_id, name, kind, schedule_expr, event_topic, prompt, tier, target_node, mode, coalesce_key, enabled, paused_by_restore, last_error, run_count, coalesced_count, next_run_at, last_run_at
-		 FROM triggers WHERE id=?`,
-		string(id),
-	).Scan(&tid, &aid, &mid, &tr.Name, &tr.Kind, &tr.ScheduleExpr, &tr.EventTopic, &tr.Prompt, &tr.Tier, &tr.TargetNode, &tr.Mode, &tr.CoalesceKey, &en, &pbr, &tr.LastError, &tr.RunCount, &tr.CoalescedCount, &nextRun, &lastRun)
-	if err != nil {
-		return tr, err
+func packState(st domain.TriggerState) string {
+	if st == (domain.TriggerState{}) {
+		return ""
 	}
-	tr.ID = domain.TriggerID(tid)
-	tr.AgentID = domain.AgentID(aid)
-	tr.MissionID = domain.MissionID(mid)
-	tr.Enabled = en != 0
-	tr.PausedByRestore = pbr != 0
-	tr.NextRunAt = parseTime(nextRun)
-	if lastRun.Valid && lastRun.String != "" {
-		t := parseTime(lastRun.String)
-		tr.LastRunAt = &t
-	}
-	return tr, nil
+	raw, _ := json.Marshal(st)
+	return string(raw)
 }
 
+func dueTime(at time.Time) string { return at.UTC().Format(time.RFC3339Nano) }
+
+func (s *Store) triggers(ctx context.Context, where string, args ...any) ([]domain.Trigger, error) {
+	rows, err := s.reader.QueryContext(ctx, `SELECT `+triggerColumns+`, last_run_at FROM triggers `+where, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := make([]domain.Trigger, 0)
+	for rows.Next() {
+		var tr domain.Trigger
+		var state, next string
+		var last sql.NullString
+		if err := rows.Scan(&tr.ID, &tr.AgentID, &tr.MissionID, &tr.Name, &tr.Kind, &tr.ScheduleExpr, &tr.EventTopic, &tr.Prompt, &tr.Tier, &tr.TargetNode, &tr.Mode, &tr.CoalesceKey,
+			&tr.ProjectID, &tr.Report, &state, &tr.Enabled, &tr.PausedByRestore, &tr.LastError, &tr.RunCount, &tr.CoalescedCount, &next, &last); err != nil {
+			return nil, err
+		}
+		if state != "" {
+			if err := json.Unmarshal([]byte(state), &tr.State); err != nil {
+				return nil, err
+			}
+		}
+		tr.NextRunAt = parseTime(next)
+		if last.String != "" {
+			at := parseTime(last.String)
+			tr.LastRunAt = &at
+		}
+		out = append(out, tr)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) ListTriggers(ctx context.Context) ([]domain.Trigger, error) {
+	return s.triggers(ctx, `ORDER BY id`)
+}
+
+func (s *Store) GetTrigger(ctx context.Context, id domain.TriggerID) (domain.Trigger, error) {
+	list, err := s.triggers(ctx, `WHERE id=?`, id)
+	if err == nil && len(list) == 0 {
+		err = sql.ErrNoRows
+	}
+	if err != nil {
+		return domain.Trigger{}, err
+	}
+	return list[0], nil
+}
+
+// UpdateTrigger saves all but its runs, see Firing. The caller has kept others from
+// changing it since it was read.
 func (s *Store) UpdateTrigger(ctx context.Context, tr domain.Trigger) error {
-	en, pr := 0, 0
-	if tr.Enabled {
-		en = 1
-	}
-	if tr.PausedByRestore {
-		pr = 1
-	}
 	if tr.Mode == "" {
 		tr.Mode = "new_session"
 	}
 	_, err := s.writer.ExecContext(ctx,
-		`UPDATE triggers SET name=?, kind=?, schedule_expr=?, event_topic=?, prompt=?, tier=?, target_node=?, mode=?, coalesce_key=?, enabled=?, paused_by_restore=?, next_run_at=? WHERE id=?`,
-		tr.Name, tr.Kind, tr.ScheduleExpr, tr.EventTopic, tr.Prompt, tr.Tier, tr.TargetNode, tr.Mode, tr.CoalesceKey, en, pr,
-		tr.NextRunAt.UTC().Format(time.RFC3339Nano), string(tr.ID),
-	)
+		`UPDATE triggers SET name=?, kind=?, schedule_expr=?, event_topic=?, prompt=?, tier=?, target_node=?, mode=?, coalesce_key=?, project_id=?, report=?, state_json=?, enabled=?, paused_by_restore=?, last_error=?, coalesced_count=?, next_run_at=? WHERE id=?`,
+		tr.Name, tr.Kind, tr.ScheduleExpr, tr.EventTopic, tr.Prompt, tr.Tier, tr.TargetNode, tr.Mode, tr.CoalesceKey, tr.ProjectID, tr.Report, packState(tr.State), tr.Enabled, tr.PausedByRestore, tr.LastError, tr.CoalescedCount, dueTime(tr.NextRunAt), tr.ID)
 	return err
 }
 
 func (s *Store) DeleteTrigger(ctx context.Context, id domain.TriggerID) error {
 	_, err := s.writer.ExecContext(ctx, `DELETE FROM triggers WHERE id=?`, string(id))
 	return err
+}
+
+// LastMessage marks the present for TriggerState.
+func (s *Store) LastMessage(ctx context.Context) (row int64, err error) {
+	err = s.reader.QueryRowContext(ctx, `SELECT COALESCE(MAX(rowid),0) FROM messages`).Scan(&row)
+	return row, err
+}
+
+// Firing is a scheduled task going off once. It is saved together with the turn
+// it begins: what the task was due for is used up then, not before and not after,
+// whenever the Hub goes away in between.
+type Firing struct {
+	Trigger domain.TriggerID
+	Key     string    // no two tasks with the same one run at a time
+	At      time.Time // now
+	Due     time.Time // the time that is used up, or none if the owner just tries it out
+	Next    time.Time // when it is due after that
+	Last    bool      // or never again
+	Saved   bool      // that is on record
+}
+
+func (f *Firing) Holds() string {
+	if f == nil {
+		return ""
+	}
+	return f.Key
+}
+
+func (f *Firing) save(ctx context.Context, tx *sql.Tx) error {
+	if f == nil || f.Saved {
+		return nil
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE triggers SET run_count=run_count+1,last_run_at=?1,last_error='',
+ state_json=CASE WHEN state_json='' THEN '' ELSE json_remove(state_json,'$.fault','$.waits') END,
+ next_run_at=CASE WHEN ?2='' OR ?4 THEN next_run_at ELSE ?3 END,enabled=CASE WHEN ?2<>'' AND ?4 THEN 0 ELSE enabled END
+ WHERE id=?5 AND (?2='' OR next_run_at=?2 AND enabled=1 AND paused_by_restore=0)`, dueTime(f.At), f.due(), dueTime(f.Next), f.Last, f.Trigger)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return ErrNotDue
+	}
+	return nil
+}
+
+func (f *Firing) due() string {
+	if f.Due.IsZero() {
+		return ""
+	}
+	return dueTime(f.Due)
+}
+
+// ErrNotDue means that a task ran for this time already, or was changed since.
+var ErrNotDue = say.Errorf("这个任务刚刚改过或者已经跑过了，看一眼再试")
+
+// TriggerRun is one run of a scheduled task, whoever carried it out in the end.
+type TriggerRun struct {
+	Message  domain.MessageID // what the task said to begin it
+	Row      int64            // of that message, see TriggerState
+	Thread   domain.ThreadID
+	ThreadAt string // how the conversation stands
+	Status   string // of its instruction: in_flight, done, failed, interrupted, needs_review
+	Live     bool
+	Reply    domain.MessageID
+	Failure  string // what the executor said when it broke off
+	At       time.Time
+}
+
+const triggerThreads = `chats c JOIN threads t ON t.chat_id=c.id WHERE c.channel='trigger' AND c.external_chat_id='trigger:'||`
+
+// TriggerRuns lists the latest runs of a task, the last one first.
+func (s *Store) TriggerRuns(ctx context.Context, id domain.TriggerID) ([]TriggerRun, error) {
+	rows, err := s.reader.QueryContext(ctx, `WITH talk AS (SELECT t.id,t.status FROM `+triggerThreads+`? ORDER BY t.rowid DESC LIMIT 50),
+latest AS (SELECT i.rowid AS n FROM talk JOIN sessions s ON s.thread_id=talk.id JOIN instructions i ON i.session_id=s.id ORDER BY i.rowid DESC LIMIT 100)
+SELECT m.id,m.rowid,talk.id,talk.status,i.status,i.status='in_flight' AND (`+turnIsLive+`),COALESCE(json_extract(i.item,'$.reply_message_id'),''),
+ CASE WHEN i.status='failed' THEN COALESCE((SELECT e.content FROM messages e WHERE e.thread_id=talk.id AND e.session_id=s.id AND e.rowid>m.rowid AND e.sender_type='system' AND e.content LIKE '[error%' ORDER BY e.rowid LIMIT 1),'') ELSE '' END,
+ COALESCE(json_extract(i.item,'$.processed_at'),json_extract(i.item,'$.enqueued_at'),m.created_at)
+FROM latest JOIN instructions i ON i.rowid=latest.n JOIN sessions s ON s.id=i.session_id JOIN talk ON talk.id=s.thread_id
+JOIN messages m ON m.id=json_extract(i.item,'$.input_message_id') AND m.sender_type='user' AND m.sender_id='trigger'
+ORDER BY i.rowid DESC`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []TriggerRun
+	for rows.Next() {
+		var r TriggerRun
+		var at string
+		if err := rows.Scan(&r.Message, &r.Row, &r.Thread, &r.ThreadAt, &r.Status, &r.Live, &r.Reply, &r.Failure, &at); err != nil {
+			return nil, err
+		}
+		r.At = parseTime(at)
+		// Another executor that took over began with the same message.
+		if !slices.ContainsFunc(out, func(o TriggerRun) bool { return o.Message == r.Message }) {
+			out = append(out, r)
+		}
+	}
+	return out, rows.Err()
+}
+
+// TriggerWaits tells whether what a task said lies in one of its conversations
+// and goes out by itself.
+func (s *Store) TriggerWaits(ctx context.Context, id domain.TriggerID) (waits bool, err error) {
+	err = s.reader.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM instructions WHERE source='followup' AND status IN ('held','sending')
+ AND json_extract(queue_json,'$.request.channel')='trigger' AND json_extract(item,'$.thread_id') IN (SELECT t.id FROM `+triggerThreads+`?))`, id).Scan(&waits)
+	return waits, err
 }
 
 func (s *Store) RecordTriggerExecution(ctx context.Context, id domain.TriggerID, nextRunAt time.Time, lastErr string, incRun, incCoalesced int) error {
@@ -192,36 +323,4 @@ func (s *Store) RecordTriggerExecution(ctx context.Context, id domain.TriggerID,
 		incCoalesced, lastErr, nextRunAt.UTC().Format(time.RFC3339Nano), string(id),
 	)
 	return err
-}
-
-func (s *Store) ListTriggers(ctx context.Context) ([]domain.Trigger, error) {
-	rows, err := s.reader.QueryContext(ctx,
-		`SELECT id, agent_id, mission_id, name, kind, schedule_expr, event_topic, prompt, tier, target_node, mode, coalesce_key, enabled, paused_by_restore, last_error, run_count, coalesced_count, next_run_at, last_run_at FROM triggers ORDER BY id ASC`,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	out := make([]domain.Trigger, 0)
-	for rows.Next() {
-		var tr domain.Trigger
-		var id, aid, mid, nextRun string
-		var lastRun sql.NullString
-		var en, pbr int
-		if err := rows.Scan(&id, &aid, &mid, &tr.Name, &tr.Kind, &tr.ScheduleExpr, &tr.EventTopic, &tr.Prompt, &tr.Tier, &tr.TargetNode, &tr.Mode, &tr.CoalesceKey, &en, &pbr, &tr.LastError, &tr.RunCount, &tr.CoalescedCount, &nextRun, &lastRun); err != nil {
-			return nil, err
-		}
-		tr.ID = domain.TriggerID(id)
-		tr.AgentID = domain.AgentID(aid)
-		tr.MissionID = domain.MissionID(mid)
-		tr.Enabled = en != 0
-		tr.PausedByRestore = pbr != 0
-		tr.NextRunAt = parseTime(nextRun)
-		if lastRun.Valid && lastRun.String != "" {
-			t := parseTime(lastRun.String)
-			tr.LastRunAt = &t
-		}
-		out = append(out, tr)
-	}
-	return out, rows.Err()
 }

@@ -550,6 +550,8 @@ type Trigger struct {
 	TargetNode      string     `json:"target_node,omitempty"`
 	Mode            string     `json:"mode,omitempty"` // "new_session" | "enqueue"
 	CoalesceKey     string     `json:"coalesce_key,omitempty"`
+	ProjectID       string     `json:"project_id,omitempty"` // where it works, if it matters
+	Report          string     `json:"report,omitempty"`     // where its answer goes: "web" (or empty) | "feishu"
 	Enabled         bool       `json:"enabled"`
 	PausedByRestore bool       `json:"paused_by_restore"`
 	LastError       string     `json:"last_error,omitempty"`
@@ -557,6 +559,29 @@ type Trigger struct {
 	CoalescedCount  int        `json:"coalesced_count"`
 	NextRunAt       time.Time  `json:"next_run_at"`
 	LastRunAt       *time.Time `json:"last_run_at,omitempty"`
+
+	State TriggerState `json:"-"`
+}
+
+// TriggerState is what Alex keeps about a scheduled task between its runs. It
+// marks a point in time by the last message there was, which no clock can move.
+type TriggerState struct {
+	Counted int64 `json:"counted,omitempty"` // failures up to here are over and done with
+	Anew    int64 `json:"anew,omitempty"`    // conversations from before are not gone on with
+	Told    int64 `json:"told,omitempty"`    // answers from before do not go to Feishu
+
+	Waits string        `json:"waits,omitempty"` // why it has not begun yet although it is time
+	Fault *TriggerFault `json:"fault,omitempty"`
+}
+
+// TriggerFault is a time a task came due for and did not run. There is no
+// conversation that says so. It lasts until the task runs or is changed.
+type TriggerFault struct {
+	Kind  string    `json:"kind"`  // "missed": nothing could take it for a day; "refused": it cannot run like this; "stopped": it failed too often
+	Why   string    `json:"why"`   // in words
+	First time.Time `json:"first"` // the first such time of several in a row
+	At    time.Time `json:"at"`    // when Alex gave up on the last one
+	Times int       `json:"times"`
 }
 
 // FeishuConfig configures the Feishu IM Connector.

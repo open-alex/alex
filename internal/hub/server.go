@@ -328,7 +328,7 @@ type SendRequest struct {
 	coordinator          bool
 	title                string // for a conversation this begins, when its first sentence says little about it
 	observedProject      store.HostedProject
-	coalesceKey          string
+	firing               *store.Firing         // of the scheduled task that says this
 	quoted               *quote                // what the owner replied to in Feishu
 	newTopic             bool                  // "/new"
 	missionItemID        string                // only assigned by the serialized mission dispatcher

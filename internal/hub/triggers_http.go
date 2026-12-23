@@ -1,34 +1,174 @@
 package hub
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/say"
 )
 
+// taskView is a scheduled task for the page and the command line.
+type taskView struct {
+	domain.Trigger
+	Waiting string    `json:"waiting,omitempty"` // it is time, but something is missing
+	LastRun *taskPast `json:"last_run,omitempty"`
+}
+
+type taskPast struct {
+	Thread domain.ThreadID `json:"thread_id"`
+	Status string          `json:"status"` // running, queued, offline, done, failed, interrupted or unknown
+	Words  string          `json:"words"`
+	At     time.Time       `json:"at"`
+}
+
+func showTrigger(ctx context.Context, h *Hub, tr domain.Trigger) (v taskView, err error) {
+	now := h.now()
+	if goesByClock(tr) && !tr.NextRunAt.After(now) && tr.State.Waits != "" {
+		at := tr.NextRunAt.Local().Format("15:04")
+		if day := tr.NextRunAt.Local().Format("01-02 "); day != now.Local().Format("01-02 ") {
+			at = day + at
+		}
+		v.Waiting = say.T("该在 %s 跑，先等着：%s。24 小时内会补上", at, tr.State.Waits)
+	}
+	// Carry the Hub's UTC offset: the page shows this clock time whatever the browser's zone is.
+	tr.NextRunAt = tr.NextRunAt.Local()
+	tr.Enabled = tr.Enabled && (byClock(tr.Kind) || tr.Kind == "condition")
+	v.Trigger = tr
+	runs, err := h.store.TriggerRuns(ctx, tr.ID)
+	if err != nil || len(runs) == 0 {
+		return v, err
+	}
+	r := runs[0]
+	v.LastRun = &taskPast{Thread: r.Thread, Status: r.Status, At: r.At.Local()}
+	switch {
+	case r.Live:
+		th, err := h.store.GetThread(ctx, r.Thread)
+		if err != nil {
+			return v, err
+		}
+		v.LastRun.Status, v.LastRun.Words = whereAt(ctx, h, th)
+	case r.Status == "done":
+		v.LastRun.Words = say.T("做完了")
+	case r.Status == "interrupted":
+		v.LastRun.Words = say.T("你停下了它")
+	case r.Status == "failed":
+		v.LastRun.Words, _, _ = stopWords(r.Status, r.Failure)
+	default:
+		v.LastRun.Status = "unknown"
+		v.LastRun.Words, _, _ = stopWords(string(domain.SessionOutcomeUnknown), "")
+	}
+	return v, nil
+}
+
+// readTrigger overlays what the caller sent on tr. A field that is misspelt must
+// not pass for one that was saved.
+func readTrigger(body io.Reader, tr *domain.Trigger) error {
+	d := json.NewDecoder(body)
+	d.DisallowUnknownFields()
+	if err := d.Decode(tr); err != nil {
+		return say.Errorf("这个请求读不懂：%w", err)
+	}
+	return nil
+}
+
+// checkTrigger refuses what could not work when it is time. was is the task
+// before, or nothing.
+func checkTrigger(ctx context.Context, h *Hub, was, tr domain.Trigger) error {
+	if !slices.Contains([]string{"", "web", "feishu"}, tr.Report) {
+		return say.Errorf("做完后只能选 web（只在网页看）或 feishu（发到飞书私聊），没有 %q", tr.Report)
+	}
+	if tr.ProjectID == "" || tr.ProjectID == was.ProjectID && tr.TargetNode == was.TargetNode {
+		return nil
+	}
+	var may spots
+	if to := nodeNamed(ctx, h, tr.TargetNode); to != "" {
+		may = anyOf([]domain.NodeID{to})
+	}
+	if _, err := inProject(ctx, h, may, tr.ProjectID); !errors.Is(err, ErrNoCapable) { // a device can be away now and back in time
+		return err
+	}
+	return nil
+}
+
+// startOver is for a task the owner has changed or turned on. What went wrong
+// before was with the one it used to be.
+func startOver(ctx context.Context, h *Hub, was, tr domain.Trigger) (domain.Trigger, error) {
+	last, err := h.store.LastMessage(ctx)
+	if tr.Enabled || was.Enabled {
+		tr.State.Counted, tr.State.Fault, tr.State.Waits, tr.LastError = last, nil, "", ""
+	}
+	if tr.ProjectID != was.ProjectID {
+		tr.State.Anew = last
+	}
+	if tr.Report != was.Report {
+		tr.State.Told = last
+	}
+	return tr, err
+}
+
 func triggerRoutes(h *Hub, mux *http.ServeMux) {
+	show := func(w http.ResponseWriter, r *http.Request, tr domain.Trigger) {
+		v, err := showTrigger(r.Context(), h, tr)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, http.StatusOK, v)
+	}
+	save := func(w http.ResponseWriter, r *http.Request, was, tr domain.Trigger) {
+		tr, err := startOver(r.Context(), h, was, tr)
+		if err == nil {
+			err = h.store.UpdateTrigger(r.Context(), tr)
+		}
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		h.bus.Publish("trigger.updated", map[string]any{"trigger_id": tr.ID})
+		show(w, r, tr)
+	}
+
 	mux.HandleFunc("/api/v1/triggers", func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet:
 			list, err := h.store.ListTriggers(r.Context())
+			views := make([]taskView, len(list))
+			for i := 0; i < len(list) && err == nil; i++ {
+				views[i], err = showTrigger(r.Context(), h, list[i])
+			}
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return
 			}
-			for i := range list {
-				// Carry the Hub's UTC offset: the page shows this clock time whatever the browser's zone is.
-				list[i].NextRunAt = list[i].NextRunAt.Local()
-				list[i].Enabled = list[i].Enabled && (byClock(list[i].Kind) || list[i].Kind == "condition")
-			}
-			writeJSON(w, http.StatusOK, map[string]any{"triggers": list})
+			writeJSON(w, http.StatusOK, map[string]any{"triggers": views})
 		case http.MethodPost:
 			var req domain.Trigger
-			if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.Kind) == "" {
-				http.Error(w, "kind required", http.StatusBadRequest)
+			err := readTrigger(r.Body, &req)
+			if err == nil && strings.TrimSpace(req.Kind) == "" {
+				err = errors.New("kind required")
+			}
+			if err == nil {
+				err = checkTrigger(r.Context(), h, domain.Trigger{}, req)
+			}
+			if err == nil {
+				req.NextRunAt, err = computeInitialNextRun(req.Kind, req.ScheduleExpr, h.now())
+			}
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
 				return
+			}
+			if req.Report == "" { // a reminder is no good on a page nobody looks at
+				req.Report = "web"
+				if req.Kind == "once" {
+					req.Report = "feishu"
+				}
 			}
 			ag, _, err := h.EnsureDefaults(r.Context())
 			if err != nil {
@@ -36,12 +176,6 @@ func triggerRoutes(h *Hub, mux *http.ServeMux) {
 				return
 			}
 			req.AgentID = ag.ID
-			nextRun, err := computeInitialNextRun(req.Kind, req.ScheduleExpr, h.now())
-			if err != nil {
-				http.Error(w, err.Error(), http.StatusBadRequest)
-				return
-			}
-			req.NextRunAt = nextRun
 			if req.Name == "" {
 				req.Name = req.Kind + ":" + req.ScheduleExpr
 			}
@@ -51,136 +185,87 @@ func triggerRoutes(h *Hub, mux *http.ServeMux) {
 				return
 			}
 			h.bus.Publish("trigger.updated", map[string]any{"trigger_id": created.ID})
-			writeJSON(w, http.StatusOK, created)
+			show(w, r, created)
 		default:
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		}
 	})
 
+	// The page has no clock of the Hub's own and shows what it would do.
+	mux.HandleFunc("GET /api/v1/triggers/next", func(w http.ResponseWriter, r *http.Request) {
+		next, err := computeInitialNextRun(r.FormValue("kind"), r.FormValue("expr"), h.now())
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"next_run_at": next.Local()})
+	})
+
 	mux.HandleFunc("/api/v1/triggers/", func(w http.ResponseWriter, r *http.Request) {
-		path := strings.TrimPrefix(r.URL.Path, "/api/v1/triggers/")
-		parts := strings.Split(strings.Trim(path, "/"), "/")
-		if len(parts) == 0 || parts[0] == "" {
+		id, action, _ := strings.Cut(strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/v1/triggers/"), "/"), "/")
+		tid := domain.TriggerID(id)
+		if tid == "" || !slices.Contains([]string{"", "fire", "resume"}, action) || action != "" && r.Method != http.MethodPost {
 			http.NotFound(w, r)
 			return
 		}
-		tid := domain.TriggerID(parts[0])
-		if r.Method != http.MethodGet {
-			if tr, e := h.store.GetTrigger(r.Context(), tid); e == nil && tr.Kind == "condition" {
-				http.Error(w, say.T("请在事项进度里处理该等待"), http.StatusConflict)
-				return
-			}
+		if action != "fire" && r.Method != http.MethodGet {
+			line := ownTrigger(h, tid)
+			line.Lock()
+			defer line.Unlock()
 		}
-		if len(parts) == 1 {
-			switch r.Method {
-			case http.MethodGet:
-				tr, err := h.store.GetTrigger(r.Context(), tid)
-				if err != nil {
-					http.Error(w, "trigger not found", http.StatusNotFound)
-					return
-				}
-				writeJSON(w, http.StatusOK, tr)
-			case http.MethodPatch, http.MethodPut:
-				existing, err := h.store.GetTrigger(r.Context(), tid)
-				if err != nil {
-					http.Error(w, "trigger not found", http.StatusNotFound)
-					return
-				}
-				was := existing
-				var patch struct {
-					Name         *string `json:"name"`
-					Kind         *string `json:"kind"`
-					ScheduleExpr *string `json:"schedule_expr"`
-					Prompt       *string `json:"prompt"`
-					Tier         *string `json:"tier"`
-					TargetNode   *string `json:"target_node"`
-					Mode         *string `json:"mode"`
-					CoalesceKey  *string `json:"coalesce_key"`
-					Enabled      *bool   `json:"enabled"`
-				}
-				if err := json.NewDecoder(r.Body).Decode(&patch); err != nil {
-					http.Error(w, "invalid json", http.StatusBadRequest)
-					return
-				}
-				if patch.Name != nil {
-					existing.Name = *patch.Name
-				}
-				if patch.Kind != nil {
-					existing.Kind = *patch.Kind
-				}
-				if patch.ScheduleExpr != nil {
-					existing.ScheduleExpr = *patch.ScheduleExpr
-				}
-				if patch.Prompt != nil {
-					existing.Prompt = *patch.Prompt
-				}
-				if patch.Tier != nil {
-					existing.Tier = *patch.Tier
-				}
-				if patch.TargetNode != nil {
-					existing.TargetNode = *patch.TargetNode
-				}
-				if patch.Mode != nil {
-					existing.Mode = *patch.Mode
-				}
-				if patch.CoalesceKey != nil {
-					existing.CoalesceKey = *patch.CoalesceKey
-				}
-				if patch.Enabled != nil {
-					existing.Enabled = *patch.Enabled
-				}
-				if existing.Kind != was.Kind || existing.ScheduleExpr != was.ScheduleExpr || existing.Enabled && !was.Enabled {
-					if existing.NextRunAt, err = computeInitialNextRun(existing.Kind, existing.ScheduleExpr, h.now()); err != nil {
-						http.Error(w, err.Error(), http.StatusBadRequest)
-						return
-					}
-				}
-				if err := h.store.UpdateTrigger(r.Context(), existing); err != nil {
-					http.Error(w, err.Error(), http.StatusInternalServerError)
-					return
-				}
-				h.bus.Publish("trigger.updated", map[string]any{"trigger_id": tid})
-				writeJSON(w, http.StatusOK, existing)
-			case http.MethodDelete:
-				if err := h.store.DeleteTrigger(r.Context(), tid); err != nil {
-					http.Error(w, err.Error(), http.StatusInternalServerError)
-					return
-				}
-				h.bus.Publish("trigger.updated", map[string]any{"trigger_id": tid, "deleted": true})
-				writeJSON(w, http.StatusOK, map[string]any{"deleted": tid})
-			default:
-				http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-			}
+		tr, err := h.store.GetTrigger(r.Context(), tid)
+		if err != nil {
+			http.Error(w, "trigger not found", http.StatusNotFound)
 			return
 		}
-		if len(parts) == 2 && parts[1] == "fire" && r.Method == http.MethodPost {
-			tr, coalesced, err := h.FireTriggerByID(r.Context(), tid)
+		if tr.Kind == "condition" && r.Method != http.MethodGet {
+			http.Error(w, say.T("请在事项进度里处理该等待"), http.StatusConflict)
+			return
+		}
+		was := tr
+		switch {
+		case action == "fire":
+			tr, skipped, err := h.FireTriggerByID(r.Context(), tid)
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusBadRequest)
 				return
 			}
-			writeJSON(w, http.StatusOK, map[string]any{"trigger": tr, "coalesced": coalesced})
-			return
-		}
-		if len(parts) == 2 && parts[1] == "resume" && r.Method == http.MethodPost {
-			tr, err := h.store.GetTrigger(r.Context(), tid)
-			if err != nil {
-				http.Error(w, "trigger not found", http.StatusNotFound)
-				return
-			}
+			v, _ := showTrigger(r.Context(), h, tr)
+			writeJSON(w, http.StatusOK, map[string]any{"trigger": v, "coalesced": skipped})
+		case action == "resume":
 			tr.Enabled, tr.PausedByRestore = true, false
 			if tr.NextRunAt, err = computeInitialNextRun(tr.Kind, tr.ScheduleExpr, h.now()); err != nil {
 				http.Error(w, err.Error(), http.StatusBadRequest)
 				return
 			}
-			if err := h.store.UpdateTrigger(r.Context(), tr); err != nil {
+			save(w, r, was, tr)
+		case r.Method == http.MethodGet:
+			show(w, r, tr)
+		case r.Method == http.MethodPatch || r.Method == http.MethodPut:
+			sent := tr
+			err := readTrigger(r.Body, &sent)
+			tr.Name, tr.Kind, tr.ScheduleExpr, tr.Prompt, tr.Tier, tr.TargetNode = sent.Name, sent.Kind, sent.ScheduleExpr, sent.Prompt, sent.Tier, sent.TargetNode
+			tr.Mode, tr.CoalesceKey, tr.ProjectID, tr.Report, tr.Enabled = sent.Mode, sent.CoalesceKey, sent.ProjectID, sent.Report, sent.Enabled
+			if err == nil {
+				err = checkTrigger(r.Context(), h, was, tr)
+			}
+			if err == nil && (tr.Kind != was.Kind || tr.ScheduleExpr != was.ScheduleExpr || tr.Enabled && !was.Enabled) {
+				tr.NextRunAt, err = computeInitialNextRun(tr.Kind, tr.ScheduleExpr, h.now())
+			}
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			save(w, r, was, tr)
+		case r.Method == http.MethodDelete:
+			if err := h.store.DeleteTrigger(r.Context(), tid); err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return
 			}
-			h.bus.Publish("trigger.updated", map[string]any{"trigger_id": tid})
-			writeJSON(w, http.StatusOK, tr)
-			return
+			h.bus.Publish("trigger.updated", map[string]any{"trigger_id": tid, "deleted": true})
+			writeJSON(w, http.StatusOK, map[string]any{"deleted": tid})
+		default:
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		}
-		http.NotFound(w, r)
 	})
 }

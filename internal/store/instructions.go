@@ -131,6 +131,7 @@ type Delivery struct {
 	PriorID      string
 	CoalesceKey  string
 	Followups    []string // the waiting words this turn is made of
+	Firing       *Firing  // of the scheduled task that begins it
 }
 
 func (s *Store) QueueDelivery(ctx context.Context, d Delivery) error {
@@ -164,9 +165,18 @@ func (s *Store) QueueDelivery(ctx context.Context, d Delivery) error {
 		return fmt.Errorf("instruction already dispatched or not bound")
 	}
 	if d.CoalesceKey != "" {
-		if err = bindTrigger(ctx, tx, d.CoalesceKey, it.SessionID); err != nil {
+		waited := len(d.Followups) > 0 // and gave the key back meanwhile
+		if waited {
+			if _, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO trigger_runs(key,trigger_id,state) VALUES(?,'','reserved')`, d.CoalesceKey); err != nil {
+				return err
+			}
+		}
+		if err = bindTrigger(ctx, tx, d.CoalesceKey, it.SessionID); err != nil && !waited {
 			return err
 		}
+	}
+	if err = d.Firing.save(ctx, tx); err != nil {
+		return err
 	}
 	for _, id := range d.Followups { // with the turn itself, so that they go out once
 		res, err := tx.ExecContext(ctx, `UPDATE instructions SET item=json_set(item,'$.status','sent','$.turn',?),updated_at=? WHERE id=? AND source='followup' AND status='held'`, it.ID, nowRFC3339(), id)
@@ -177,7 +187,10 @@ func (s *Store) QueueDelivery(ctx context.Context, d Delivery) error {
 			return fmt.Errorf("the words %s are no longer waiting", id)
 		}
 	}
-	return tx.Commit()
+	if err = tx.Commit(); err == nil && d.Firing != nil {
+		d.Firing.Saved = true
+	}
+	return err
 }
 
 // Claim before send. After this transition the original command must never
@@ -222,14 +235,15 @@ func (s *Store) ClearStop(ctx context.Context, id string) error {
 	return err
 }
 
+const turnIsLive = `i.delivery='queued' OR i.delivery='sent' AND (s.status IN ('starting','running','waiting_approval','paused_quota') OR json_extract(i.item,'$.stop_requested_at') IS NOT NULL)`
+
 // LiveTurns lists what a conversation still has queued or running, or every
 // conversation if tid is empty. A lost dispatch can stay "sent" for good, so
 // its session has the last word. One that hit a limit counts until its delivery
 // is settled: another executor may be taking it over.
 func (s *Store) LiveTurns(ctx context.Context, tid domain.ThreadID) ([]Delivery, error) {
 	rows, err := s.reader.QueryContext(ctx, `SELECT i.item,i.source,i.delivery FROM sessions s JOIN instructions i ON i.session_id=s.id
- WHERE (?1='' OR s.thread_id=?1) AND i.delivery IN ('queued','sent') AND i.status='in_flight'
- AND (i.delivery='queued' OR s.status IN ('starting','running','waiting_approval','paused_quota') OR json_extract(i.item,'$.stop_requested_at') IS NOT NULL)
+ WHERE (?1='' OR s.thread_id=?1) AND i.status='in_flight' AND (`+turnIsLive+`)
  AND NOT EXISTS (SELECT 1 FROM instructions n WHERE n.session_id=s.id AND n.delivery='sent' AND n.status='in_flight' AND n.rowid>i.rowid)
  ORDER BY i.rowid`, tid)
 	if err != nil {
@@ -386,6 +400,7 @@ type Followup struct {
 	Past     string           `json:"past,omitempty"`     // the turn whose bad end does not hold it back
 	Narrower bool             `json:"narrower,omitempty"` // Past is being stopped because this takes rights away
 	Request  string           `json:"-"`                  // all it takes to send it
+	Firing   *Firing          `json:"-"`                  // of the scheduled task that said it
 }
 
 const (
@@ -398,8 +413,22 @@ const (
 
 func (s *Store) AddFollowup(ctx context.Context, f Followup) error {
 	raw, err := json.Marshal(f)
-	if err == nil {
-		_, err = s.writer.ExecContext(ctx, `INSERT INTO instructions(id,source,item,queue_json,updated_at) VALUES(?,'followup',?,?,?)`, f.ID, string(raw), f.Request, nowRFC3339())
+	if err != nil {
+		return err
+	}
+	tx, err := s.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err = tx.ExecContext(ctx, `INSERT INTO instructions(id,source,item,queue_json,updated_at) VALUES(?,'followup',?,?,?)`, f.ID, string(raw), f.Request, nowRFC3339()); err != nil {
+		return err
+	}
+	if err = f.Firing.save(ctx, tx); err != nil {
+		return err
+	}
+	if err = tx.Commit(); err == nil && f.Firing != nil {
+		f.Firing.Saved = true
 	}
 	return err
 }

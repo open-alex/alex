@@ -35,7 +35,7 @@ type keptWords struct {
 }
 
 func pack(req SendRequest) string {
-	raw, _ := json.Marshal(keptWords{req, req.modelPrompt, req.feishuRoute, req.ownerBinding, req.remoteWebOwner, req.coalesceKey})
+	raw, _ := json.Marshal(keptWords{req, req.modelPrompt, req.feishuRoute, req.ownerBinding, req.remoteWebOwner, req.firing.Holds()})
 	return string(raw)
 }
 
@@ -43,7 +43,10 @@ func unpack(f store.Followup) SendRequest {
 	var k keptWords
 	_ = json.Unmarshal([]byte(f.Request), &k)
 	req := k.Request
-	req.modelPrompt, req.feishuRoute, req.ownerBinding, req.remoteWebOwner, req.coalesceKey = k.ModelPrompt, k.Feishu, k.Owner, k.Remote, k.Coalesce
+	req.modelPrompt, req.feishuRoute, req.ownerBinding, req.remoteWebOwner = k.ModelPrompt, k.Feishu, k.Owner, k.Remote
+	if k.Coalesce != "" { // the task counted this run when it was kept
+		req.firing = &store.Firing{Key: k.Coalesce, Saved: true}
+	}
 	req.followup, req.message = f.ID, f.Message
 	return req
 }
@@ -174,7 +177,7 @@ func keepWords(ctx context.Context, h *Hub, req SendRequest, last domain.Session
 		return res, nil // a schedule that comes round faster than its work gets done
 	}
 	f := store.Followup{ID: domain.NewID("flw"), ThreadID: th.ID, Key: req.ExternalMsgID, Text: req.Prompt, Status: store.FollowupHeld,
-		At: h.now(), Message: domain.MessageID(domain.NewID("msg")), Request: pack(asBefore(ctx, h, req, last))}
+		At: h.now(), Message: domain.MessageID(domain.NewID("msg")), Request: pack(asBefore(ctx, h, req, last)), Firing: req.firing}
 	var cur store.MissionMailboxItem
 	if len(turns) > 0 {
 		cur = turns[len(turns)-1].Item

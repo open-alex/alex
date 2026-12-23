@@ -395,6 +395,9 @@ func (s *Store) migrate(ctx context.Context) error {
 		{"triggers", "last_error", `ALTER TABLE triggers ADD COLUMN last_error TEXT NOT NULL DEFAULT ''`},
 		{"triggers", "run_count", `ALTER TABLE triggers ADD COLUMN run_count INTEGER NOT NULL DEFAULT 0`},
 		{"triggers", "coalesced_count", `ALTER TABLE triggers ADD COLUMN coalesced_count INTEGER NOT NULL DEFAULT 0`},
+		{"triggers", "project_id", `ALTER TABLE triggers ADD COLUMN project_id TEXT NOT NULL DEFAULT ''`},
+		{"triggers", "report", `ALTER TABLE triggers ADD COLUMN report TEXT NOT NULL DEFAULT ''`},
+		{"triggers", "state_json", `ALTER TABLE triggers ADD COLUMN state_json TEXT NOT NULL DEFAULT ''`},
 		// Nobody noted what a device had heard before. Only what a session still
 		// waits for goes out once more: its answers since it last asked.
 		{"approvals", "heard_at", `ALTER TABLE approvals ADD COLUMN heard_at TEXT NOT NULL DEFAULT '';
