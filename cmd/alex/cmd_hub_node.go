@@ -513,14 +513,14 @@ func runNodeCmd(ctx context.Context, cfg appConfig, args []string) error {
 			}
 		}
 		nodeID = cmp.Or(nodeID, nodeName, hn)
+		nodeDir := filepath.Join(cfg.Home, "nodes", nodeID)
 		if tok == "" && pairTok == "" {
-			nodeID = spelledByHub(cfg.Home, nodeID)
+			nodeID = knownToHub(nodeDir)
 		}
 		nodeName = cmp.Or(nodeName, nodeID)
 		if nodeID == "" {
 			return fmt.Errorf("--node-id or --name required")
 		}
-		nodeDir := filepath.Join(cfg.Home, "nodes", nodeID)
 
 		hubWS := strings.TrimSpace(*hubWSFlag)
 		asked := cmp.Or(strings.TrimRight(strings.TrimSpace(*hubURLFlag), "/"), wsToHTTPBase(hubWS))
@@ -535,7 +535,7 @@ func runNodeCmd(ctx context.Context, cfg appConfig, args []string) error {
 		}
 		switch {
 		case tok != "":
-			files["hub_url"], files["node_name"] = hubBaseURL, nodeName
+			files["hub_url"], files["node_name"], files["node_id"] = hubBaseURL, nodeName, nodeID
 		case pairTok != "":
 			exch, err := exchangePairingTokenHTTP(ctx, hubBaseURL, pairTok, nodeID, nodeName)
 			if err != nil {
@@ -543,7 +543,7 @@ func runNodeCmd(ctx context.Context, cfg appConfig, args []string) error {
 			}
 			tok = exch.NodeToken
 			nodeID, nodeName = cmp.Or(exch.NodeID, nodeID), cmp.Or(exch.NodeName, nodeName)
-			files["hub_url"], files["node_name"] = hubBaseURL, nodeName
+			files["hub_url"], files["node_name"], files["node_id"] = hubBaseURL, nodeName, nodeID
 			node.Log.Printf("%q paired (id=%s)", nodeName, nodeID)
 		default:
 			if strings.TrimSpace(*nameFlag) == "" {
@@ -557,6 +557,7 @@ func runNodeCmd(ctx context.Context, cfg appConfig, args []string) error {
 					}
 					return errors.Join(say.Errorf("这里没有「%s」的凭据，启动不了。在网页「设备」页点「配对设备」填同一个名字，再到这里运行给出的命令", nodeName), err)
 				}
+				nodeID = knownToHub(nodeDir)
 			}
 		}
 		files["token"] = tok
@@ -1215,25 +1216,22 @@ func startedBefore(home string) (ids []string) {
 	return ids
 }
 
-// spelledByHub is how the Hub spells the device in this folder. Most disks find the
-// folder by another spelling as well.
-func spelledByHub(home, id string) string {
-	nodes := filepath.Join(home, "nodes")
-	asked, err := os.Stat(filepath.Join(nodes, id))
-	if err != nil {
-		return id
+// knownToHub is the ID under which the Hub knows the device in this folder. One
+// paired before that was kept is called like its folder, which most disks find by
+// another spelling as well.
+func knownToHub(nodeDir string) string {
+	nodes, folder := filepath.Split(nodeDir)
+	asked, err := os.Stat(nodeDir)
+	if id := readLine(nodeDir, "node_id"); err != nil || id != "" {
+		return cmp.Or(id, folder)
 	}
-	names := []string{readLine(filepath.Join(nodes, id), "node_name")} // as it was paired last
 	devices, _ := os.ReadDir(nodes)
 	for _, d := range devices {
-		names = append(names, d.Name())
-	}
-	for _, name := range names {
-		if found, err := os.Stat(filepath.Join(nodes, name)); err == nil && os.SameFile(asked, found) {
-			return name
+		if found, err := os.Stat(filepath.Join(nodes, d.Name())); err == nil && os.SameFile(asked, found) {
+			return d.Name()
 		}
 	}
-	return id
+	return folder
 }
 
 // keepLogin writes down what a device needs to start by itself the next time.
@@ -1287,7 +1285,7 @@ func replaceLostToken(ctx context.Context, cfg appConfig, hubBaseURL, name, node
 	if err != nil {
 		return "", errors.Join(err, st.DeletePairingToken(context.WithoutCancel(ctx), store.HashToken(code)))
 	}
-	return got.NodeToken, nil
+	return got.NodeToken, keepLogin(nodeDir, map[string]string{"node_id": string(known.ID)})
 }
 
 // answers tells whether a Hub, or a sign-in page in front of it, is at this address.

@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -481,8 +482,37 @@ func TestADeviceWhoseFolderIsSpelledAnotherWayComesBack(t *testing.T) {
 		stop()
 		s.until(name+" to go", func() bool { return !s.connected(name) })
 	}
-	defer s.up(other, "--name", here+"-2")()
+	stop = s.up(other, "--name", here+"-2")
 	s.until("the device paired last", func() bool { return s.connected(here + "-2") })
+	stop()
+
+	// Its ID and its name differ in their case only, and it is renamed later on.
+	third := t.TempDir()
+	var code struct {
+		Token string `json:"pairing_token"`
+	}
+	if err := httpDoJSON(t.Context(), http.MethodPost, s.url+"/api/v1/nodes/pair/tokens", map[string]string{"node_name": spelled + "-3", "node_id": here + "-3"}, &code); err != nil {
+		t.Fatal(err)
+	}
+	stop = s.up(third, "--node-id", here+"-3", "--name", spelled+"-3", "--pair-token", code.Token)
+	s.until("the third device", func() bool { return s.connected(spelled + "-3") })
+	if err := httpDoJSON(t.Context(), http.MethodPatch, s.url+"/api/v1/nodes/"+url.PathEscape(here+"-3"), map[string]string{"name": "客厅电脑"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{nil, {"--node-id", spelled + "-3"}} {
+		stop()
+		s.until("the third device to go", func() bool { return !s.connected("客厅电脑") })
+		stop = s.up(third, args...)
+		s.until("the third device under its new name", func() bool { return s.connected("客厅电脑") })
+	}
+	stop()
+	s.until("the third device to go", func() bool { return !s.connected("客厅电脑") })
+	// Computers paired before have no ID on file.
+	if err := os.Remove(filepath.Join(third, "nodes", here+"-3", "node_id")); err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	defer s.up(third)()
+	s.until("the third device without its ID on file", func() bool { return s.connected("客厅电脑") })
 }
 
 func TestALostTokenWithTheHubStoppedAsksToStartTheHub(t *testing.T) {
@@ -494,7 +524,18 @@ func TestALostTokenWithTheHubStoppedAsksToStartTheHub(t *testing.T) {
 	if err := os.Remove(filepath.Join(home, "nodes", "local", "token")); err != nil {
 		t.Fatal(err)
 	}
+	// In this process some of the Hub's work may outlive it for a moment. The
+	// database changes its mode once nobody else has it open.
 	database := filepath.Join(home, "alex.db")
+	db, err := sql.Open("sqlite", "file:"+database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first.until("the records to be closed", func() bool {
+		var mode string
+		return db.QueryRow("PRAGMA journal_mode=DELETE").Scan(&mode) == nil && mode == "delete"
+	})
+	_ = db.Close()
 	before, err := os.ReadFile(database)
 	if err != nil {
 		t.Fatal(err)
