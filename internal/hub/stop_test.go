@@ -1053,6 +1053,8 @@ func TestFeishuAnswersTheRightMessageAfterRestarts(t *testing.T) {
 // permission, and what was said before.
 func TestRetryFromFeishuKeepsThePageSettings(t *testing.T) {
 	h, mac, _ := feishuDesk(t)
+	h.StartOutboxWorker(t.Context()) // follows the stop to its end
+	t.Cleanup(h.StopOutboxWorker)
 	res := chat(t, h, "看看支付服务的慢查询", map[string]string{"harness": "cc", "model": "opus", "permission_mode": "plan"})
 	first := mac.dispatched(1)
 	mac.event(first.SessionID, protocol.EventSessionStarted, map[string]any{"command_id": first.CommandID, "cli_session_ref": "cli-1"})

@@ -30,6 +30,7 @@ func (m *mockFeishuOpenAPI) arrived() []string {
 func TestFeishuRecallTakesTheWordsOffEverything(t *testing.T) {
 	const words = "把每个文档都看一遍"
 	h, mac, mock, conn := album(t, 0)
+	showProcess(t, h, false) // or the card with the process is one more that arrives
 	h.StartOutboxWorker(t.Context())
 	t.Cleanup(h.StopOutboxWorker)
 	conn.says(t, "om_a", words)
@@ -74,7 +75,9 @@ func TestFeishuRecallTakesTheWordsOffEverything(t *testing.T) {
 		t.Fatalf("%s", now)
 	}
 	if n := len(mock.arrived()); n != 1 {
-		t.Errorf("%d cards", n)
+		for _, c := range mock.arrived() {
+			t.Errorf("one of %d cards: %q", n, cardWords(c))
+		}
 	}
 	for _, c := range mock.snapshotCalls() {
 		if c.Method != http.MethodGet && strings.Contains(cardWords(c.Body), words) {
@@ -85,6 +88,8 @@ func TestFeishuRecallTakesTheWordsOffEverything(t *testing.T) {
 
 func TestFeishuRecallLeavesTheRestAlone(t *testing.T) {
 	h, mac, mock, conn := album(t, 0)
+	h.StartOutboxWorker(t.Context()) // sends what is done before its card is there
+	t.Cleanup(h.StopOutboxWorker)
 	conn.says(t, "om_a", "整理值班手册")
 	first := mac.dispatched(1)
 	mac.answers(first, "手册分三章")

@@ -97,17 +97,22 @@ func waitingReplies(ctx context.Context, h *Hub, turn domain.MessageID, key stri
 
 // openTurn finds the turn a message began, if it has not ended yet.
 func openTurn(ctx context.Context, h *Hub, thread domain.ThreadID, turn domain.MessageID) (d store.Delivery, open bool, err error) {
-	// While its end is being recorded, half of it reads like a turn that broke off.
-	for i := 0; i < 250 && ctx.Err() == nil && isEnding(h, thread); i++ {
-		time.Sleep(20 * time.Millisecond)
-	}
-	list, err := h.store.LiveTurns(ctx, thread)
-	for _, d := range list {
-		if d.Item.InputID == turn {
-			return d, true, nil
+	// While its end is being recorded, half of it reads like a turn that broke
+	// off. That may begin just before it is read, so look again afterwards.
+	for i := 0; ; i++ {
+		for ; i < 250 && ctx.Err() == nil && isEnding(h, thread); i++ {
+			time.Sleep(20 * time.Millisecond)
+		}
+		list, err := h.store.LiveTurns(ctx, thread)
+		for _, d := range list {
+			if d.Item.InputID == turn {
+				return d, true, nil
+			}
+		}
+		if err != nil || i >= 250 || !isEnding(h, thread) {
+			return d, false, err
 		}
 	}
-	return d, false, err
 }
 
 // endedUnseen tells whether a turn ended before its card was there to hear of
@@ -176,7 +181,8 @@ func takeUpReplies(ctx context.Context, h *Hub) {
 	}
 	for _, row := range rows {
 		var p OutboxPayload
-		if row.Channel != "feishu" || json.Unmarshal([]byte(row.PayloadJSON), &p) != nil || !p.Inbound || p.Text != "" || h.feishuLive.holds(row.ID) || h.feishuLive.knows(strings.TrimPrefix(row.IdempotencyKey, "feishu-reply-")) {
+		// A message that is being taken up now has its turn before it is let go of.
+		if row.Channel != "feishu" || json.Unmarshal([]byte(row.PayloadJSON), &p) != nil || !p.Inbound || p.Text != "" || h.feishuLive.knows(strings.TrimPrefix(row.IdempotencyKey, "feishu-reply-")) || h.feishuLive.holds(row.ID) {
 			continue
 		}
 		if err := takeUpReply(ctx, h, row, p); err != nil {
