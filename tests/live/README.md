@@ -132,6 +132,19 @@ ALEX_LIVE_CLI=1 LIVE_TURNS=40 BENCH_MODEL=codex=<模型>,claude=<模型> BENCH_E
 
 改了这套脚本，跑 `UX_BIN=<alex 程序> node --test tests/live/`，全程用替身。
 
+# 说的话听没听对（words.mjs）
+
+七句话各说一遍，看真实的 Codex 和 Claude 该调 Alex 工具的调了没有，不该登记的有没有乱登记：「这件事负责到底……」「等 2 分钟后再继续」「新建一个项目叫蓝鲸」「现在在忙什么」「这个任务做完了吗」「把重试间隔改成等 3 秒」「写个进度条组件」。
+
+```
+node tests/live/words.mjs --stand-in                       # 只证明脚本走得通，替身不会调工具，前五句写没过
+ALEX_LIVE_CLI=1 LIVE_TURNS=16 node tests/live/words.mjs    # 每家 8 轮，花你本人的订阅额度
+```
+
+- 只跑一家：末尾加 `codex` 或 `claude`，上限写 8。
+- 权限用「可改文件」，不是完全放行。碰到额度或登录提示就停，后面的写没跑。
+- 成绩在 `.alex-test/live-words/<版本>-<提交>-<时间>/result.json`，每句写着调了哪些工具、本人看到的回执和它的回答。
+
 # 两台设备验收
 
 一个 Hub 接两台设备，考派到哪台、停不停得住、断电断网合盖之后怎么说。活是真的脚本，谁跑了、跑了几次，看它在那台机器上留下的记录和进程。

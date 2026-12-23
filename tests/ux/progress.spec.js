@@ -1,4 +1,5 @@
 import { test, expect, capture } from "./fixture.js";
+import { asks } from "./tools.js";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 async function settle(dialog) {
@@ -134,7 +135,7 @@ test("总台一句话建项目并绑定原会话，查全局进度无需模型",
 }) => {
   await page.goto("/");
   const input = page.locator("main textarea:visible");
-  await input.fill("开始做一个新任务，先帮我创建一个项目");
+  await input.fill(asks("开始做一个新任务，先帮我创建一个项目", "create_project"));
   await button(page, "发送").click();
   await expect(page).toHaveURL(/\/c\/thr_/);
   await expect(page.getByText(/已创建项目/)).toBeVisible();
@@ -144,6 +145,10 @@ test("总台一句话建项目并绑定原会话，查全局进度无需模型",
   )[0];
   const detail = await (await request.get("/api/v1/threads/" + thread)).json();
   expect(detail.thread.MissionID).toBe(project.mission_ids[0]);
+  const events = async () =>
+    (await (await request.get("/api/v1/status")).json()).telemetry.event_count;
+  await expect(page.getByText("已经照办。")).toBeVisible();
+  const spent = await events();
   await page.getByRole("link", { name: "查看关联事项" }).click();
   await expect(page).toHaveURL(/\/missions\/mis_/);
   await page.goto("/");
@@ -161,9 +166,7 @@ test("总台一句话建项目并绑定原会话，查全局进度无需模型",
   expect(
     (await (await request.get("/api/v1/threads")).json()).threads,
   ).toHaveLength(2);
-  expect(
-    (await (await request.get("/api/v1/status")).json()).telemetry.event_count,
-  ).toBe(0);
+  expect(await events()).toBe(spent);
   await capture(page, "status");
   await banner.getByRole("link", { name: "待开始 · 1" }).click();
   const idle = page.locator("[data-progress-state=idle]");
@@ -211,16 +214,17 @@ test("从对话一句话启动目标并回到执行记录，等待实际有回�
 }) => {
   await page.goto("/c");
   const input = page.locator("textarea:visible");
-  await input.fill("继续帮我把这个项目做好");
+  const receipt = page.locator("[data-owner-receipt]").last();
+  await input.fill(asks("继续帮我把这个项目做好", "goal", { goal: "把这个项目做好" }));
   await button(page, "发送消息").click();
-  await expect(page.getByText(/ack: .*继续帮我把这个项目做好/)).toBeVisible();
+  await expect(receipt).toContainText("已接手目标「把这个项目做好」");
   const thread = page.url().split("/").at(-1);
   const m = (await (await request.get("/api/v1/threads/" + thread)).json())
     .thread.MissionID;
   expect(m).toBeTruthy();
-  await input.fill("等 2 小时后再检查进度");
+  await input.fill(asks("等 2 小时后再检查进度", "wait", { until: "time", seconds: 7200, then: "检查进度" }));
   await button(page, "发送消息").click();
-  await expect(page.getByText(/已登记等待/)).toBeVisible();
+  await expect(receipt).toContainText("已登记等待");
   await page.reload();
   await expect(page.getByText(/到点自动继续/)).toBeVisible();
   const state = await current(request);
@@ -240,7 +244,7 @@ test("原对话提问可直接回复中文时长，过期后再发自然语言�
     await button(page, "发送消息").click();
     await expect(input).toHaveValue("");
   };
-  await send("等 2 小时后再确认交付物");
+  await send(asks("等 2 小时后再确认交付物", "wait", { until: "time", seconds: 7200, then: "确认交付物" }));
   await expect(page.getByText(/已登记等待/)).toBeVisible();
   const item = (await current(request)).waiting[0];
   askNow(hubHome, item.mission_id);
@@ -248,11 +252,13 @@ test("原对话提问可直接回复中文时长，过期后再发自然语言�
   await expect(
     page.getByRole("region", { name: "这件事等你决定" }),
   ).toBeVisible();
-  await send("再等半小时");
+  await send(asks("再等半小时", "extend_wait", { seconds: 1800 }));
   await expect(page.getByText(/已延长等待/)).toBeVisible();
-  const delayed = (await current(request)).waiting[0];
-  expect(+new Date(delayed.ask_at) - Date.now()).toBeGreaterThan(1780000);
-  expect(+new Date(delayed.ask_at) - Date.now()).toBeLessThanOrEqual(1800000);
+  const { waiting, conditions } = await current(request);
+  expect(waiting.map((w) => w.mission_id)).toEqual([item.mission_id]);
+  const again = conditions.find((w) => w.mission_id === item.mission_id && w.next_at);
+  expect(+new Date(again.next_at) - Date.now()).toBeGreaterThan(1780000);
+  expect(+new Date(again.next_at) - Date.now()).toBeLessThanOrEqual(1800000);
   askNow(hubHome, item.mission_id);
   await page.reload();
   await send("先查本地记录");
@@ -264,8 +270,7 @@ test("原对话提问可直接回复中文时长，过期后再发自然语言�
   const detail = await (
     await request.get("/api/v1/missions/" + item.mission_id, { headers })
   ).json();
-  expect(detail.mailbox).toHaveLength(1);
-  expect(detail.mailbox[0].instruction).toBe("先查本地记录");
+  expect(detail.mailbox.filter((m) => m.instruction === "先查本地记录")).toHaveLength(1);
 });
 
 test("停滞时的人工指令立即送进正在执行的原会话", async ({
@@ -275,7 +280,10 @@ test("停滞时的人工指令立即送进正在执行的原会话", async ({
 }) => {
   await page.goto("/c");
   const input = page.locator("textarea:visible");
-  await input.fill("持续推进这个工作 [FAKE:SLOW]");
+  await input.fill(asks("持续推进这个工作", "goal", { goal: "推进这个工作" }));
+  await button(page, "发送消息").click();
+  await expect(page.locator("[data-owner-receipt]")).toContainText("已接手目标");
+  await input.fill("先做第一步 [FAKE:SLOW]");
   await button(page, "发送消息").click();
   await expect(button(page, "中断执行")).toBeVisible();
   const ongoing = (await current(request)).doing[0];

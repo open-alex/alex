@@ -1,5 +1,6 @@
 import {settingsSection} from "./fixture.js";
 import { test, expect, capture } from "./fixture.js";
+import { looks } from "./tools.js";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -143,7 +144,7 @@ for (const width of [390, 1440]) {
       await expect(row).toContainText("取消固定");
       await expect(row).toContainText("简短列出结论和依据");
       await page.goto("/c");
-      await page.locator("main textarea").fill("查看画像进度");
+      await page.locator("main textarea").fill(looks("查看画像进度", { all: true }));
       await click("发送消息");
       await expect(page.getByText(/2\/2 个来源已完成/)).toBeVisible();
       await page.goto("/settings");

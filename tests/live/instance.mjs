@@ -63,7 +63,7 @@ export async function open({ binary, cli, target, login, cap, ledger, records })
   let hub, url, down, log = "";
   const used = () => readdirSync(ledger).filter(name => name !== "over").length;
   const api = async (path, body, method = "POST") => {
-    const res = await fetch(url + "/api/v1/" + path, body ? { method, headers: { "Content-Type": "application/json", "X-Alex-Web": "1", Origin: url }, body: JSON.stringify(body) } : {});
+    const res = await fetch(url + "/api/v1/" + path, body ? { method, headers: { "Content-Type": "application/json", "X-Alex-Web": "1", Origin: url }, body: JSON.stringify(body) } : { headers: { "X-Alex-Web": "1" } });
     if (!res.ok) throw Error(`${path} 返回 ${res.status} ${await res.text()}`);
     return res.json();
   };
