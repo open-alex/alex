@@ -412,7 +412,7 @@
   "尚未配置飞书 App ID / App Secret": "No Feishu App ID / App Secret yet",
   "尚未配置飞书 App ID，请先扫码一键创建或手动填写": "No Feishu App ID yet. Scan the code to create a bot, or fill it in by hand",
   "展开详情": "Show details",
-  "巡检、整理这类轻活；新建的定时任务默认用它": "Light work such as checkups and tidying; new scheduled tasks use it by default",
+  "巡检、整理这类轻活；新建的定时任务默认用它；新对话会用它起标题，第一句和回答的开头会发给其中单次花费小的那个": "Light work such as checkups and tidying; new scheduled tasks use it by default. It also gives new conversations their title: the first message and the start of the answer go to the one in it that costs little per question",
   "巡检提案": "Checkup proposal",
   "巡检未完成，保留上次结果，请检查索引与知识原文后重试。": "The checkup did not finish, so the last result is kept. Check the index and the source files and try again.",
   "巡检未完成，请检查索引与原文后重试": "The checkup did not finish. Check the index and the source files and try again",

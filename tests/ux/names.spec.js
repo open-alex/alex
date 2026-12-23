@@ -25,6 +25,11 @@ test("第一轮答完，对话列表里写的是哪件事，不是照抄第一�
   await expect(named).toBeVisible();
 });
 
+test("便宜档写明会用它给新对话起标题", async ({ page }) => {
+  await page.goto("/models");
+  await expect(page.getByText(/新对话会用它起标题/)).toBeVisible();
+});
+
 test("话里说到清单里的仓库，执行器就知道它在这台设备的哪个目录", async ({ page, hubHome }) => {
   const dir = join(hubHome, "work", "todo-cli");
   execFileSync("git", ["init", "-q", "-b", "main", dir]);

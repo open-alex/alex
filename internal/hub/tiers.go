@@ -14,10 +14,11 @@ import (
 
 const modelTiersKey = "model_tiers"
 
-// The tier used to promise sorting and summaries, which nothing ever gave it.
+// What the tier said it is for before, kept with the tiers he changed. The first
+// promised sorting and summaries, which nothing ever gave it.
 var (
-	fastDescription    = say.Later("巡检、整理这类轻活；新建的定时任务默认用它")
-	oldFastDescription = "消息分流、会话标题摘要、WorkingStateLedger 压缩"
+	fastDescription     = say.Later("巡检、整理这类轻活；新建的定时任务默认用它；新对话会用它起标题，第一句和回答的开头会发给其中单次花费小的那个")
+	oldFastDescriptions = []string{"消息分流、会话标题摘要、WorkingStateLedger 压缩", "巡检、整理这类轻活；新建的定时任务默认用它"}
 )
 
 var validTierIDs = []string{"frontier", "workhorse", "review", "fast"}
@@ -108,7 +109,7 @@ func (h *Hub) GetModelTiers(ctx context.Context) []domain.ModelTier {
 			if strings.TrimSpace(got.Name) == "" {
 				got.Name = def.Name
 			}
-			if got.Description == oldFastDescription {
+			if slices.Contains(oldFastDescriptions, got.Description) {
 				got.Description = fastDescription
 			}
 			if got.IsDefault {
