@@ -95,7 +95,7 @@ extra = {
     "TestMissionLinksExistingConversation": "MissionLinks",
     "TestRestoredMissionQueueRequiresReview": "RestoreQuarantine",
     "TestRecoverMissionMailboxes": "MissionRecovery",
-    "TestCompletionWakesIndependentAgentAndDirectory": "SlotWakeup",
+    "TestCompletionWakesSlotAndDirectory": "SlotWakeup",
     "TestApprovalWaitsForFreeSlot": "ApprovalQueue",
     "TestCacheVerifiedDMNoReplayOfTimelineOrProfile": "CacheDM",
     "TestCacheCountersAcrossAdaptersAndRange": "CacheUsage",
