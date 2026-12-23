@@ -226,7 +226,21 @@ func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, who S
 	if err != nil {
 		return res, err
 	}
-	if slices.ContainsFunc(live, func(d store.Delivery) bool { return d.Item.InputID == msg.ID }) {
+	if k := slices.IndexFunc(live, func(d store.Delivery) bool { return d.Item.InputID == msg.ID }); k >= 0 {
+		// This stop is about the sentence that left. What was said after it stays
+		// and goes on as soon as the turn is over.
+		list, err := h.store.Followups(ctx, msg.ThreadID)
+		if err != nil {
+			return res, err
+		}
+		for _, f := range list {
+			if f.Status == store.FollowupHeld {
+				f.Past = live[k].Item.ID
+				if _, err = h.store.MoveFollowup(ctx, f, store.FollowupHeld); err != nil {
+					return res, err
+				}
+			}
+		}
 		said, err := h.InterruptThread(ctx, msg.ThreadID, "moved")
 		if err != nil {
 			said = failureReason(ctx, h, err)

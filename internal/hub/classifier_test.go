@@ -6,10 +6,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher/callback"
 
@@ -56,8 +58,10 @@ func newDecider(t *testing.T) *decider {
 			answers := map[string]any{}
 			d.mu.Lock()
 			defer d.mu.Unlock()
-			for _, one := range q.Questions {
-				d.wards = append(d.wards, one.Criteria)
+			for name, one := range q.Questions {
+				if name == decide.Device || name == decide.Project {
+					d.wards = append(d.wards, one.Criteria)
+				}
 			}
 			if hang := d.hang; hang != nil {
 				d.mu.Unlock()
@@ -103,6 +107,9 @@ func newDecider(t *testing.T) *decider {
 			}
 			_ = json.Unmarshal([]byte(q.State), &world)
 			choice, sure = pick(means, world.Said)
+			if _, only := means["none"]; only && means[choice] == "" {
+				choice = "none"
+			}
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"answers": map[string]any{"act": map[string]any{
 			"choice": choice, "confidence": sure, "probabilities": map[string]float64{choice: sure}}}, "usage": map[string]int{"input_tokens": 700}})
@@ -379,12 +386,59 @@ func TestAsksWhichMatterIsMeant(t *testing.T) {
 	}
 }
 
+// A question back that lacks the one thing meant is worse than none. What the
+// owner was just in and what runs are always there, a hair's breadth in the odds
+// does not decide the order, and what the model liked best has a button.
+func TestAskingBackOffersWhatIsLikelyMeant(t *testing.T) {
+	near := []place{}
+	for i, title := range []string{"订报纸", "排查慢日志", "写周报", "修首页", "备份脚本", "闲话"} {
+		near = append(near, place{Thread: domain.Thread{ID: domain.ThreadID(fmt.Sprintf("thr_%d", i+1)), Title: title}, running: i == 4})
+	}
+	near[5].aside = true
+	real := func(choice string) string {
+		verb, talk := decide.Target(choice)
+		if n, err := strconv.Atoi(strings.TrimPrefix(talk, "T")); err == nil {
+			return verb + "_" + string(near[n-1].ID)
+		}
+		return choice
+	}
+	for name, tc := range map[string]struct {
+		answer decide.Answer
+		last   int
+		want   string
+	}{
+		"刚聊的和在跑的都没被看好": {decide.Answer{Choice: decide.Overall, Odds: map[string]float64{decide.Overall: .48, decide.Chat: .4}}, 0,
+			"overall chat say_thr_1 say_thr_5 say_new"},
+		"没准是闲聊":        {decide.Answer{Choice: decide.Chat, Odds: map[string]float64{decide.Chat: .45, "say_T3": .3, decide.Overall: .2}}, 2, "chat say_thr_3 overall say_thr_5 say_new"},
+		"没说是哪件，差之毫厘":   {decide.Answer{Choice: decide.Which, Odds: map[string]float64{decide.Which: .9, "say_T3": .012, "say_T1": .011, "say_T2": .01}}, 0, "say_thr_1 say_thr_2 say_thr_3 say_thr_5 say_new"},
+		"没说是哪件，有一件更像":  {decide.Answer{Choice: decide.Which, Odds: map[string]float64{decide.Which: .6, "say_T4": .3}}, -1, "say_thr_4 say_thr_1 say_thr_2 say_thr_5 say_new"},
+		"别人做的事不能接着说":   {decide.Answer{Choice: "say_T6", Odds: map[string]float64{"say_T6": .4, "say_T2": .3}}, -1, "say_thr_2 say_thr_5 say_new"},
+		"要停，没说准":       {decide.Answer{Choice: "stop_T5", Odds: map[string]float64{"stop_T5": .8, "say_T5": .15}}, 0, "stop_thr_5 say_thr_5 say_new"},
+		"要停，可不知道停哪件":   {decide.Answer{Choice: decide.Unclear}, 0, "stop_thr_5 say_new"},
+		"一条对话都没聊过也没在跑": {decide.Answer{Choice: decide.New, Odds: map[string]float64{decide.New: .4}}, -1, "say_new say_thr_5"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			q := asking(tc.answer, real, near, near, tc.last)
+			var got []string
+			for _, o := range q.Options {
+				if o.Label == "" {
+					t.Errorf("%s has no words on it", o.Choice)
+				}
+				got = append(got, o.Choice)
+			}
+			if strings.Join(got, " ") != tc.want {
+				t.Fatalf("got  %s\nwant %s", strings.Join(got, " "), tc.want)
+			}
+		})
+	}
+}
+
 // The sentences are measured with conversations made up for them. Those must read
 // like real ones, or the measurement says nothing about real use.
 func TestInventedConversationsReadLikeRealOnes(t *testing.T) {
 	now := time.Now()
 	real := map[string]bool{}
-	for _, status := range []string{"running", "waiting_approval", "failed", "interrupted", "completed"} {
+	for _, status := range []string{"running", "waiting_approval", "failed", "interrupted", "outcome_unknown", "paused_quota", "completed"} {
 		for ago := time.Duration(0); ago < 72*time.Hour; ago += time.Minute {
 			real[standing(now, place{Thread: domain.Thread{Status: status, UpdatedAt: now.Add(-ago)}, running: status == "running"})] = true
 		}
@@ -468,6 +522,31 @@ func TestClassifierHearsWhatWasJustSaid(t *testing.T) {
 	}
 }
 
+// The local model reads about a thousand characters a second. Long messages must
+// not cost the owner that wait, and what the last answer asked must get through.
+func TestClassifierGetsAShortReadOfLongConversations(t *testing.T) {
+	h, mac := ownerDesk(t)
+	d := sorted(t, h)
+	long := strings.Repeat("慢日志里前三名都是订单列表那条联表查询，周三之后变慢了。", 60)
+	for i := range 8 {
+		chat(t, h, fmt.Sprintf("第 %d 件。%s", i, long), map[string]string{"harness": "cc"})
+		cmd := mac.dispatched(i + 1)
+		mac.event(cmd.SessionID, protocol.EventAssistantMessage, map[string]any{"text": long + "要我直接改吗？"})
+		mac.event(cmd.SessionID, protocol.EventSessionCompleted, ending(cmd, map[string]any{}))
+	}
+	d.says(decide.Chat, "", 1)
+	sayOnWeb(viaLocal)(t, h, "", "改吧")
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	read := utf8.RuneCountInString(d.state[0])
+	for _, means := range d.asked[0] {
+		read += utf8.RuneCountInString(means)
+	}
+	if len(d.asked[0]) != 12 || read > 4500 || strings.Count(d.state[0], "要我直接改吗？") != 1 {
+		t.Fatalf("%d options, %d characters: %s", len(d.asked[0]), read, d.state[0])
+	}
+}
+
 func TestClassifierStopsEverythingWhenTold(t *testing.T) {
 	h, mac := ownerDesk(t)
 	d := sorted(t, h)
@@ -487,23 +566,93 @@ func TestClassifierStopsEverythingWhenTold(t *testing.T) {
 	}
 }
 
+// In the conversation that is at work "stop" is an order as well, not one more
+// thing for it to do. Everything else goes on to that work.
+func TestStopSaidWhereItRuns(t *testing.T) {
+	quoting := func(t *testing.T, h *Hub, id domain.ThreadID, text string) SendResult {
+		t.Helper()
+		res, err := h.HandleFeishuInbound(t.Context(), FeishuInboundEvent{
+			MessageID: domain.NewID("om"), ParentID: "om_work", ChatID: "oc_dm", ChatType: "p2p", SenderID: "ou_owner", MsgType: "text", Text: text,
+			ownerBinding: feishuOwnerBinding(h.GetFeishuConfig(t.Context())),
+		})
+		if err != nil {
+			t.Fatal(text, err)
+		}
+		return res
+	}
+	for name, say := range map[string]sayFunc{"本机": sayOnWeb(viaLocal), "域名": sayOnWeb(viaDomain), "飞书引用": quoting} {
+		t.Run(name, func(t *testing.T) {
+			h, mac := ownerDesk(t)
+			d := newDecider(t)
+			v := setClassifier(t, h, true, nil, d.candidate())
+			d.says(decide.New, "", 1)
+			var work domain.ThreadID
+			if name == "飞书引用" {
+				work = tellFeishu(t, h, "om_work", "整理值班手册").ThreadID
+			} else {
+				work = say(t, h, "", "整理值班手册").ThreadID
+			}
+			mac.dispatched(1)
+			other := sayOnWeb(viaLocal)(t, h, "", "核对发布清单").ThreadID
+			mac.dispatched(2)
+			busy := func(id domain.ThreadID) bool {
+				live, err := h.store.LiveTurns(t.Context(), id)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return len(live) > 0
+			}
+			// A model nobody tried is not asked: the owner would not learn why it stopped.
+			d.says(decide.Stop, "", 1)
+			if res := say(t, h, work, "停一下"); res.RouteAction == "stopped" || !busy(work) {
+				t.Fatalf("stopped by a model nobody tried: %+v", res)
+			}
+			d.mu.Lock()
+			d.pick = nil
+			d.mu.Unlock()
+			tried(t, h, v.Candidates[0].ID)
+			d.says(decide.Stop, "", 0.9)
+			if res := say(t, h, work, "先别写结论"); res.RouteAction == "stopped" || !busy(work) {
+				t.Fatalf("stopped without being sure: %+v", res)
+			}
+			d.says(decide.Stop, "", 0.99)
+			if res := say(t, h, work, "停一下"); res.RouteAction != "stopped" || res.ThreadID != work {
+				t.Fatalf("%+v", res)
+			}
+			mac.stopped(1)
+			if !busy(other) {
+				t.Fatal("stopped the other one, too")
+			}
+			if v := openThread(t, h, work); !strings.Contains(v.said(), "停一下") {
+				t.Fatalf("it does not say why it stopped: %s", v.said())
+			}
+		})
+	}
+}
+
 // Ending work by mistake costs more than a tap, so a model has to show first
-// that it does not take other sentences for a stop.
+// that it does not take other sentences for a stop. Until then the owner taps.
 func TestClassifierMayStopOnlyAfterItsTrial(t *testing.T) {
 	h, mac := ownerDesk(t)
 	d := newDecider(t)
 	v := setClassifier(t, h, true, nil, d.candidate())
-	chat(t, h, "整理值班手册", map[string]string{"harness": "cc"})
+	work := chat(t, h, "整理值班手册", map[string]string{"harness": "cc"}).ThreadID
 	mac.dispatched(1)
-	stops := func() bool {
-		d.says(decide.New, "", 0.9)
-		sayOnWeb(viaLocal)(t, h, "", "翻译一段话")
-		asked := d.questions()
-		return slices.ContainsFunc(slices.Sorted(mapKeys(asked[len(asked)-1])), func(id string) bool { return strings.HasPrefix(id, decide.Stop+"_") })
+	stop := func() SendResult {
+		d.says(decide.Stop, "整理值班手册", 1)
+		return sayOnWeb(viaLocal)(t, h, "", "停一下")
 	}
-	if stops() {
-		t.Fatal("offered a stop to a model nobody tried")
+	asks := func(why string) {
+		t.Helper()
+		res := stop()
+		if res.Asking == nil || res.Asking.Options[0].Choice != decide.Stop+"_"+string(work) {
+			t.Fatalf("%s: %+v", why, res)
+		}
+		if live, _ := h.store.LiveTurns(t.Context(), work); len(live) != 1 {
+			t.Fatalf("%s: stopped it without asking", why)
+		}
 	}
+	asks("a model nobody tried")
 	// It takes everything for a stop.
 	d.mu.Lock()
 	d.pick = func(means map[string]string, _ string) (string, float64) {
@@ -518,31 +667,19 @@ func TestClassifierMayStopOnlyAfterItsTrial(t *testing.T) {
 	if got := tried(t, h, v.Candidates[0].ID).Candidates[0].Trial; got.WrongStops == 0 {
 		t.Fatalf("%+v", got)
 	}
-	if stops() {
-		t.Fatal("offered a stop to a model that stops wrongly")
-	}
+	asks("a model that stops wrongly")
 	d.mu.Lock()
 	d.pick = nil
 	d.mu.Unlock()
 	tried(t, h, v.Candidates[0].ID)
-	if !stops() {
-		t.Fatal("never offers a stop")
+	if res := stop(); res.Asking != nil || res.RouteAction != "stopped" || res.ThreadID != work {
+		t.Fatalf("still asks after its trial: %+v", res)
 	}
 	// The result is that model's own.
 	other := d.candidate()
 	other["model"] = "another"
 	if v = setClassifier(t, h, true, nil, other); v.Candidates[0].Trial != nil {
 		t.Fatal("another model inherited the trial")
-	}
-}
-
-func mapKeys(m map[string]string) func(func(string) bool) {
-	return func(yield func(string) bool) {
-		for k := range m {
-			if !yield(k) {
-				return
-			}
-		}
 	}
 }
 
