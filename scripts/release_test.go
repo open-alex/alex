@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -511,18 +512,53 @@ func (s *station) raw(path string) *sql.DB {
 	return db
 }
 
-// databaseBytes is what is on disk once nothing has been written for a while.
-func (s *station) databaseBytes() string {
-	read := func() string {
-		db, _ := os.ReadFile(filepath.Join(s.home, "alex.db"))
-		wal, _ := os.ReadFile(filepath.Join(s.home, "alex.db-wal"))
-		return fmt.Sprintf("%x %x", sha256.Sum256(db), sha256.Sum256(wal))
+// contents is every row of the running Hub's database, by table. It leaves out the
+// two things that a Hub with nothing to do writes by itself: when each device was
+// last heard, twice a minute, and when it last looked for something to suggest,
+// ten seconds after it started.
+func (s *station) contents() map[string]string {
+	s.Helper()
+	db := s.raw(filepath.Join(s.home, "alex.db"))
+	defer func() { _ = db.Close() }()
+	lines := func(query string) (all []string) {
+		rows, err := db.QueryContext(s.Context(), query)
+		if err != nil {
+			s.Fatalf("%s: %v", query, err)
+		}
+		defer func() { _ = rows.Close() }()
+		columns, _ := rows.Columns()
+		row, into := make([]any, len(columns)), make([]any, len(columns))
+		for i := range row {
+			into[i] = &row[i]
+		}
+		for rows.Next() {
+			if err := rows.Scan(into...); err != nil {
+				s.Fatal(err)
+			}
+			if i := slices.Index(columns, "last_seen_at"); i >= 0 {
+				row[i] = ""
+			}
+			if !slices.Contains(row, "rsi_last_patrol") {
+				all = append(all, fmt.Sprintf("%q", row))
+			}
+		}
+		return all
 	}
-	last := read()
-	for time.Sleep(2 * time.Second); read() != last; time.Sleep(2 * time.Second) {
-		last = read()
+	found := map[string]string{"sqlite_master": strings.Join(lines("SELECT * FROM sqlite_master"), "\n")}
+	for _, name := range lines("SELECT name FROM sqlite_master WHERE type='table'") {
+		name = strings.Trim(name, `[]"`)
+		found[name] = strings.Join(lines(`SELECT * FROM "`+name+`"`), "\n")
 	}
-	return last
+	return found
+}
+
+func differences(before, after map[string]string) (tables []string) {
+	for name := range after {
+		if before[name] != after[name] {
+			tables = append(tables, name)
+		}
+	}
+	return tables
 }
 
 // copies lists private files that a refused or finished check left in the records.
@@ -570,27 +606,23 @@ func (s *station) expect(text string, parts ...string) {
 
 func TestReleaseChecksWithoutTouchingTheStation(t *testing.T) {
 	s := newStation(t)
-	before, evidence := s.live(), s.evidence(built.newer, built.next)
-	var out string
-	// The Hub writes now and then by itself. A check that writes does so every time.
-	for try := 1; ; try++ {
-		onDisk := s.databaseBytes()
-		var err error
-		if out, err = s.release("", 30, "--evidence", evidence); err != nil {
-			t.Fatal(err)
-		}
-		if s.databaseBytes() == onDisk {
-			break
-		}
-		if try == 3 {
-			t.Fatal("the check wrote to the database of the running Hub")
-		}
+	before, evidence, rows := s.live(), s.evidence(built.newer, built.next), s.contents()
+	out, err := s.release("", 30, "--evidence", evidence)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changed := differences(rows, s.contents()); len(changed) != 0 {
+		t.Errorf("the check wrote to the database of the running Hub: %v", changed)
+	}
+	s.change(filepath.Join(s.home, "alex.db"), "INSERT OR IGNORE INTO system_state(key,value) VALUES('release_check','1')")
+	if changed := differences(rows, s.contents()); !slices.Equal(changed, []string{"system_state"}) {
+		t.Fatalf("something wrote once, and it shows in %v", changed)
 	}
 	s.expect(out, built.old[:8], built.next[:8], "第 6 版 → 第 7 版", "release_trial", "正式站没有动")
 	_, record := s.record()
 	trial, _ := record["trial"].(map[string]any)
-	rows, _ := trial["rows"].(map[string]any)
-	if record["phase"] != "checked" || trial["start_seconds"] == nil || rows["messages"] != 3.0 || fmt.Sprint(trial["schema"]) != "[6 7]" {
+	counted, _ := trial["rows"].(map[string]any)
+	if record["phase"] != "checked" || trial["start_seconds"] == nil || counted["messages"] != 3.0 || fmt.Sprint(trial["schema"]) != "[6 7]" {
 		t.Errorf("trial record: %v", record)
 	}
 	if left := s.copies(); len(left) != 0 {
@@ -601,7 +633,7 @@ func TestReleaseChecksWithoutTouchingTheStation(t *testing.T) {
 	if out, err := exec.Command("go", "build", "-o", unrelated, "-ldflags", "-X github.com/open-alex/alex/internal/version.Commit="+built.foreign, "../cmd/alex").CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	out, err := s.release("", 30, "--evidence", s.evidence(unrelated, built.foreign), "apply")
+	out, err = s.release("", 30, "--evidence", s.evidence(unrelated, built.foreign), "apply")
 	if err == nil {
 		t.Error("candidate without the running commit accepted")
 	}
