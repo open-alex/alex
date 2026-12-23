@@ -2,6 +2,7 @@ package hub
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -9,6 +10,8 @@ import (
 	"time"
 
 	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher/callback"
+
+	"github.com/open-alex/alex/internal/protocol"
 )
 
 func takeBackInFeishu(t *testing.T, conn *feishuWire, id string) {
@@ -36,6 +39,8 @@ func TestFeishuRecallTakesTheWordsOffEverything(t *testing.T) {
 	conn.says(t, "om_a", words)
 	cmd := mac.dispatched(1)
 	waitForCondition(t, 5*time.Second, func() bool { return h.feishuLive.findTurn(cmd.ThreadID, "") != nil }, "the turn")
+	mac.event(cmd.SessionID, protocol.EventApprovalRequested, map[string]any{"approval_id": "apr_1", "payload": `{"tool":"Bash","args":{"command":"make"}}`})
+	waitForCondition(t, 5*time.Second, func() bool { return strings.Contains(mock.under("om_a"), words) && mock.mark("om_a") == "Alarm" }, "the request")
 	mock.mu.Lock()
 	mock.calls, mock.inbox = nil, nil
 	mock.replyErrByMsgID = map[string]int{"om_a": 230011} // Feishu: it was withdrawn
@@ -43,6 +48,9 @@ func TestFeishuRecallTakesTheWordsOffEverything(t *testing.T) {
 
 	takeBackInFeishu(t, conn, "om_a")
 	waitForCondition(t, 5*time.Second, func() bool { return len(mock.arrived()) == 1 }, "a word about the work")
+	if now := slices.Concat(slices.Collect(maps.Values(mock.rewritten()))...); len(now) != 1 || !strings.Contains(now[0], "已撤回 · ") || !strings.Contains(now[0], "approve") {
+		t.Fatalf("the request reads %q", now)
+	}
 	card := mock.arrived()[0]
 	if !strings.Contains(cardWords(card), "没有停") || !strings.Contains(card, "停下") {
 		t.Fatalf("%s", card)

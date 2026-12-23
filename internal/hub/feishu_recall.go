@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"slices"
 	"strings"
 
@@ -38,13 +39,27 @@ func unsay(ctx context.Context, h *Hub, msg domain.Message, words string) error 
 		next = say.T("已撤回 · %s", msg.CreatedAt.Local().Format("15:04"))
 	}
 	if err = h.store.Unsay(ctx, th.ID, words, th.Title, next); err == nil {
-		h.feishuLive.rename(th.ID, next)
+		h.feishuLive.rename(ctx, th.ID, next)
 	}
 	return err
 }
 
-// rename changes what the cards of running turns are called.
-func (m *feishuLiveManager) rename(thread domain.ThreadID, title string) {
+// rename changes what the cards of running turns are called, and those that ask
+// for an approval.
+func (m *feishuLiveManager) rename(ctx context.Context, thread domain.ThreadID, title string) {
+	m.mu.Lock()
+	asking := slices.Collect(maps.Values(m.approvals))
+	m.mu.Unlock()
+	for _, ref := range asking {
+		ref.mu.Lock()
+		shown := ref.approval.ThreadID == thread && !ref.busy && !ref.settled && ref.messageID != ""
+		ref.busy = ref.busy || shown
+		ref.mu.Unlock()
+		if shown {
+			_ = ref.client.PatchCard(ctx, ref.messageID, requestCard(ctx, m.hub, ref, title))
+			ref.showNext(ctx) // it may have been answered meanwhile
+		}
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, t := range m.turns {

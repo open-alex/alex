@@ -895,6 +895,17 @@ func (m *feishuLiveManager) trackApproval(apr domain.Approval, client FeishuRich
 }
 
 func (m *feishuLiveManager) sendApprovalCard(ctx context.Context, ref *feishuApprovalCardRef, title string) (string, error) {
+	apr := ref.approval
+	msgID, err := ref.client.SendInteractiveCard(ctx, ref.target, requestCard(ctx, m.hub, ref, title), "feishu-apr-"+string(apr.ID))
+
+	ref.mu.Lock()
+	ref.messageID = msgID
+	ref.mu.Unlock()
+	ref.showNext(ctx) // it may have been answered while it was on its way
+	return msgID, err
+}
+
+func requestCard(ctx context.Context, h *Hub, ref *feishuApprovalCardRef, title string) map[string]any {
 	apr, client, target := ref.approval, ref.client, ref.target
 	webURL := ""
 	if !target.Restricted && target.WebBaseURL != "" {
@@ -905,20 +916,13 @@ func (m *feishuLiveManager) sendApprovalCard(ctx context.Context, ref *feishuApp
 		Brand:        client.Brand(),
 		LinkOpenMode: target.LinkOpenMode,
 	}
-	card := BuildFeishuApprovalCard(FeishuApprovalCardInput{
+	return BuildFeishuApprovalCard(FeishuApprovalCardInput{
 		Approval:    apr,
-		NodeName:    nodeLabel(ctx, m.hub, apr.NodeID),
+		NodeName:    nodeLabel(ctx, h, apr.NodeID),
 		ThreadTitle: cleanThreadTitle(title),
 		WebURL:      webURL,
 		Restricted:  target.Restricted,
 	}, opts)
-	msgID, err := client.SendInteractiveCard(ctx, target, card, "feishu-apr-"+string(apr.ID))
-
-	ref.mu.Lock()
-	ref.messageID = msgID
-	ref.mu.Unlock()
-	ref.showNext(ctx) // it may have been answered while it was on its way
-	return msgID, err
 }
 
 // showNext updates a card until it shows the newest state. The caller has set busy.
