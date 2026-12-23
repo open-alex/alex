@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -425,6 +426,33 @@ func TestFeishuCardOfDeadApproval(t *testing.T) {
 	card, _ := json.Marshal(resp.Card)
 	if !strings.Contains(string(card), "已失效") || strings.Contains(string(card), "已拒绝") {
 		t.Fatalf("old card: %s", card)
+	}
+}
+
+// The device drops off or an answer goes out at the moment the turn ends. What
+// has ended stays ended, or the conversation would show it as running for good.
+func TestALateStepLeavesAnEndedTurnAlone(t *testing.T) {
+	for name, late := range map[string]func(context.Context, *Hub, QueuedTurn){
+		"the device dropped off":  parkDecision,
+		"the answer is going out": func(ctx context.Context, h *Hub, turn QueuedTurn) { sendDecision(ctx, h, turn) },
+	} {
+		r := newApprovalRig(t)
+		r.connect(r.sess.ID)
+		a := r.approval(r.ask("apr_late"))
+		r.event(protocol.EventSessionCompleted, map[string]any{"command_id": "cmd_push"})
+		turn := QueuedTurn{ThreadID: r.th.ID, SessionID: r.sess.ID, NodeID: r.sess.NodeID, Approval: &a}
+		r.h.slots.ResumeAfterApproval(turn)
+		late(t.Context(), r.h, turn)
+		th, err := r.h.store.GetThread(t.Context(), r.th.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := r.session().Status; got != domain.SessionCompleted || th.Status != "completed" {
+			t.Errorf("%s: the finished turn became %s and its conversation %s", name, got, th.Status)
+		}
+		if got := r.h.slots.Status(r.sess.NodeID); got.Active+got.WaitingApproval+got.Queued != 0 {
+			t.Errorf("%s: the finished turn still takes a slot: %+v", name, got)
+		}
 	}
 }
 

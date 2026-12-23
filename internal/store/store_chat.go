@@ -101,12 +101,41 @@ func (s *Store) DailyThread(ctx context.Context, th domain.Thread, day time.Time
 // UpdateThreadState shows how a session stands on its conversation. Once that
 // has gone on in a newer session, the older one has no say in it any more.
 func (s *Store) UpdateThreadState(ctx context.Context, id domain.SessionID, slotState domain.SlotState, status string) error {
-	_, err := s.writer.ExecContext(ctx,
+	return updateThreadState(ctx, s.writer, id, slotState, status)
+}
+
+func updateThreadState(ctx context.Context, db interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}, id domain.SessionID, slotState domain.SlotState, status string) error {
+	_, err := db.ExecContext(ctx,
 		`UPDATE threads SET slot_state=?, status=COALESCE(NULLIF(?, ''), status), updated_at=?
 		 WHERE id=(SELECT thread_id FROM sessions WHERE id=?4) AND ?4=(SELECT id FROM sessions WHERE thread_id=threads.id`+lastBegun+`)`,
 		string(slotState), status, nowRFC3339(), string(id),
 	)
 	return err
+}
+
+// MoveTurn is for a turn that goes back and forth between running and waiting for
+// an approval. It changes the session and its conversation together, and nothing
+// if the turn has ended in the meantime: then it reports false.
+func (s *Store) MoveTurn(ctx context.Context, id domain.SessionID, to domain.SessionStatus, slot domain.SlotState, status string) (bool, error) {
+	tx, err := s.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	res, err := tx.ExecContext(ctx, `UPDATE sessions SET status=?, updated_at=? WHERE id=? AND status IN (?, ?)`,
+		string(to), nowRFC3339(), string(id), string(domain.SessionRunning), string(domain.SessionWaitingApproval))
+	if err != nil {
+		return false, err
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		return false, err
+	}
+	if err := updateThreadState(ctx, tx, id, slot, status); err != nil {
+		return false, err
+	}
+	return true, tx.Commit()
 }
 
 func (s *Store) GetThread(ctx context.Context, id domain.ThreadID) (domain.Thread, error) {
