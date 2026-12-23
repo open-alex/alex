@@ -1319,7 +1319,18 @@ func (h *Hub) startFromFeishu(ctx context.Context, cfg domain.FeishuConfig, ev F
 
 // HandleFeishuRecall masks recalled message text in SQLite & FTS5 and broadcasts "message.recalled".
 func (h *Hub) HandleFeishuRecall(ctx context.Context, externalMsgID string) (domain.Message, error) {
+	// A sentence Alex asked back about is not in any conversation yet.
+	forgot, err := h.store.ForgetWaiting(ctx, externalMsgID)
+	if err != nil {
+		return domain.Message{}, err
+	}
 	msg, err := h.store.RecallMessageByExternalID(ctx, externalMsgID)
+	if forgot {
+		h.bus.Publish("intake.asked", map[string]any{})
+		if errors.Is(err, sql.ErrNoRows) {
+			return domain.Message{ExternalMsgID: externalMsgID, Recalled: true}, nil
+		}
+	}
 	if err != nil {
 		return domain.Message{}, err
 	}

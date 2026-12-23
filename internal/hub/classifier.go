@@ -69,10 +69,10 @@ func (c ClassifierCandidate) label() string {
 	return cmp.Or(c.Model, map[domain.HarnessKind]string{domain.HarnessCC: "Claude", domain.HarnessCodex: "Codex"}[c.Harness], string(c.Harness), say.T("分类器"))
 }
 
-// mayStop tells whether a candidate has shown that it does not take other
-// sentences for a stop.
+// mayStop tells whether a candidate has shown that it understands sentences and
+// does not take other ones for a stop. One that never picks a stop shows neither.
 func (c ClassifierCandidate) mayStop() bool {
-	return c.Trial != nil && c.Trial.Problem == "" && c.Trial.WrongStops == 0
+	return c.Trial != nil && c.Trial.Problem == "" && c.Trial.WrongStops == 0 && c.Trial.Right*5 >= c.Trial.Of*4
 }
 
 // keyName binds a key to the address it was typed in for.

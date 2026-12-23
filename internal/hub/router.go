@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/open-alex/alex/internal/decide"
@@ -59,8 +60,10 @@ func (h *Hub) waitForWarmNode(ctx context.Context, id domain.NodeID) error {
 // place is a conversation the entry a sentence came through may reach.
 type place struct {
 	domain.Thread
-	running bool // has something the owner could stop
-	latest  bool // the one a private Feishu chat goes on with by itself
+	running bool     // has something the owner could stop
+	turns   []string // which turns that would be
+	latest  bool     // the one a private Feishu chat goes on with by itself
+	shared  bool     // others read it too
 }
 
 // reachable lists the conversations a sentence may go to, latest first.
@@ -115,7 +118,12 @@ func reachable(ctx context.Context, h *Hub, req *SendRequest) ([]place, error) {
 		if err == nil && sess.Status == domain.SessionDetachedExternal {
 			continue
 		}
-		p := place{Thread: th, running: slices.ContainsFunc(live, func(d store.Delivery) bool { return d.Item.ThreadID == th.ID })}
+		p := place{Thread: th, shared: route == nil && !h.localProfileAllowed(ctx, th)}
+		for _, d := range live {
+			if d.Item.ThreadID == th.ID {
+				p.running, p.turns = true, append(p.turns, d.Item.ID)
+			}
+		}
 		if route != nil {
 			ch, err := h.store.GetChat(ctx, th.ChatID)
 			if err != nil {
@@ -180,6 +188,13 @@ func byDefault(ctx context.Context, h *Hub, req SendRequest, places []place) (ch
 // conversation. What the owner pointed at counts first. Then the classifier
 // says what the words mean, or a fixed rule applies. Unsure, Alex asks.
 func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, error) {
+	if route := req.feishuRoute; route != nil && route.ChatType == "p2p" {
+		// Two messages in a row are one after the other. The second may belong
+		// to the conversation the first is about to begin.
+		line, _ := h.lines.LoadOrStore(route.ChatID, &sync.Mutex{})
+		line.(*sync.Mutex).Lock()
+		defer line.(*sync.Mutex).Unlock()
+	}
 	places, err := reachable(ctx, h, &req)
 	if err != nil {
 		return SendResult{}, err
@@ -199,7 +214,10 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 		// neither theirs to send elsewhere nor a reason to stop the owner's work.
 		mine := h.verifiedOwner(ctx, req.ownerBinding) && (req.feishuRoute == nil || req.feishuRoute.ChatType == "p2p")
 		if c.On && mine {
-			near := places[:min(len(places), 8)]
+			// What others can read is no place for a guess, and what they wrote
+			// there is not for the classifier to go by.
+			near := slices.DeleteFunc(slices.Clone(places), func(p place) bool { return p.shared })
+			near = near[:min(len(near), 8)]
 			said := talks(ctx, h, near)
 			v, err := choose(ctx, h, c, func(stops bool) decide.Question {
 				list := slices.Clone(said)
@@ -222,7 +240,7 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 				}
 				log.By, log.Choice, log.Sure = v.by.label(), real(v.Choice), v.Sure
 				if !decide.Settled(v.Answer) {
-					return askWhere(ctx, h, req, log, asking(v.Answer, real, near))
+					return askWhere(ctx, h, req, log, places, asking(v.Answer, real, places, near))
 				}
 				choice, why = log.Choice, say.T("按意思判断")
 			}
@@ -251,6 +269,11 @@ func carryOut(ctx context.Context, h *Hub, req SendRequest, log store.Route, pla
 	var err error
 	switch verb {
 	case decide.Stop:
+		if !slices.Contains(running, tid) {
+			th, e := h.store.GetThread(ctx, tid)
+			res, err = SendResult{RouteAction: "stopped", ChatID: th.ChatID, ThreadID: tid, StatusText: say.T("「%s」当时在跑的那一轮已经结束了，没有停别的。", plainLabel(cleanThreadTitle(th.Title), 48))}, e
+			break
+		}
 		res, err = stopNamed(ctx, h, req, tid, len(slices.DeleteFunc(running, func(r domain.ThreadID) bool { return r == tid })))
 	case decide.StopAll:
 		res, err = stopEach(ctx, h, req, running)
@@ -265,10 +288,14 @@ func carryOut(ctx context.Context, h *Hub, req SendRequest, log store.Route, pla
 			} else if k < 0 && req.feishuRoute != nil {
 				return SendResult{}, refusal(say.T("这条对话现在接不上，请到网页打开它再说"))
 			}
-			req.ThreadID = tid
-			if err = asOnPage(ctx, h, &req); err != nil {
-				return SendResult{}, err
+			if req.ThreadID == "" {
+				req.ThreadID = tid
+				if err = asItWas(ctx, h, &req); err != nil {
+					return SendResult{}, err
+				}
 			}
+		} else if err = inDefaultProject(ctx, h, &req); err != nil {
+			return SendResult{}, err
 		}
 		res, err = h.Send(ctx, req)
 		res.RouteAction = action
@@ -340,16 +367,23 @@ type waiting struct {
 	Feishu      *OutboxPayload `json:"feishu,omitempty"`
 	Quoted      []string       `json:"quoted,omitempty"`
 	Question    RouteQuestion  `json:"question"`
+	Turns       []string       `json:"turns,omitempty"` // what was running, and all a stop is about
 }
 
 // asking turns an unsure answer into the few options worth showing.
-func asking(a decide.Answer, real func(string) string, places []place) RouteQuestion {
+func asking(a decide.Answer, real func(string) string, places, near []place) RouteQuestion {
 	var running []string
 	title := map[string]string{}
-	for _, p := range places {
+	for _, p := range near {
 		title[string(p.ID)] = plainLabel(cleanThreadTitle(p.Title), 24)
 		if p.running {
 			running = append(running, string(p.ID))
+		}
+	}
+	all := 0
+	for _, p := range places {
+		if p.running {
+			all++
 		}
 	}
 	odds := a.Odds
@@ -367,7 +401,7 @@ func asking(a decide.Answer, real func(string) string, places []place) RouteQues
 	add := func(choice string) {
 		verb, id := decide.Target(choice)
 		label := map[string]string{
-			decide.Say: say.T("接着说「%s」", title[id]), decide.Stop: say.T("停掉「%s」", title[id]), decide.StopAll: say.T("%d 件全部停下", len(running)),
+			decide.Say: say.T("接着说「%s」", title[id]), decide.Stop: say.T("停掉「%s」", title[id]), decide.StopAll: say.T("%d 件全部停下", all),
 			decide.Overall: say.T("看全部进度"), decide.New: say.T("当成一件新的事"),
 		}[verb]
 		if label != "" && len(q.Options) < 6 && !slices.ContainsFunc(q.Options, func(o RouteOption) bool { return o.Choice == choice }) {
@@ -383,7 +417,7 @@ func asking(a decide.Answer, real func(string) string, places []place) RouteQues
 		for _, r := range running {
 			add(decide.Stop + "_" + r)
 		}
-		if len(running) > 1 {
+		if all > 1 {
 			add(decide.StopAll)
 		}
 		if verb == decide.Stop {
@@ -400,9 +434,13 @@ func asking(a decide.Answer, real func(string) string, places []place) RouteQues
 }
 
 // askWhere keeps the sentence and returns the question.
-func askWhere(ctx context.Context, h *Hub, req SendRequest, log store.Route, q RouteQuestion) (SendResult, error) {
+func askWhere(ctx context.Context, h *Hub, req SendRequest, log store.Route, places []place, q RouteQuestion) (SendResult, error) {
 	q.ID, q.Said = log.ID, req.Prompt
-	raw, err := json.Marshal(waiting{req, req.modelPrompt, req.feishuRoute, req.quoted, q})
+	var turns []string
+	for _, p := range places {
+		turns = append(turns, p.turns...)
+	}
+	raw, err := json.Marshal(waiting{req, req.modelPrompt, req.feishuRoute, req.quoted, q, turns})
 	if err != nil {
 		return SendResult{}, err
 	}
@@ -427,6 +465,11 @@ func pickRoute(ctx context.Context, h *Hub, id, choice string, who SendRequest) 
 	if !h.verifiedOwner(ctx, who.ownerBinding) {
 		return SendResult{}, SendRequest{}, refusal(say.T("只有本人能选"))
 	}
+	release, err := holdRoute(h, id)
+	if err != nil {
+		return SendResult{}, SendRequest{}, err
+	}
+	defer release()
 	log, w, err := waitingFor(ctx, h, id)
 	if err != nil {
 		return SendResult{}, SendRequest{}, err
@@ -441,17 +484,32 @@ func pickRoute(ctx context.Context, h *Hub, id, choice string, who SendRequest) 
 	if err != nil {
 		return SendResult{}, req, err
 	}
-	if log, err = h.store.TakeWaiting(ctx, log.ID, cmp.Or(choice, "dropped")); err != nil {
-		return SendResult{}, req, alreadyPicked(err)
-	}
-	kept := log.Waiting
-	log.Waiting = ""
+	kept, began := log.Waiting, log.Picked != ""
+	log.Picked = cmp.Or(choice, "dropped")
 	if req.remoteWebOwner && req.feishuRoute == nil {
 		log.Channel = entryRemote
 	}
 	if choice == "" {
-		return SendResult{RouteAction: "dropped"}, req, nil
+		log.Waiting = ""
+		return SendResult{RouteAction: "dropped"}, req, h.store.SaveRoute(ctx, log)
 	}
+	if began {
+		// The Hub went away while it was being sent. It may have arrived.
+		if _, err = h.store.GetMessageByExternalID(ctx, log.Message); err == nil {
+			log.Waiting = ""
+			return SendResult{}, req, cmp.Or(h.store.SaveRoute(ctx, log), alreadyPicked(sql.ErrNoRows))
+		}
+	}
+	if verb, _ := decide.Target(choice); verb == decide.Stop || verb == decide.StopAll {
+		for i := range places {
+			places[i].running = slices.ContainsFunc(places[i].turns, func(turn string) bool { return slices.Contains(w.Turns, turn) })
+		}
+	}
+	// It stays until it has arrived, so that nothing said gets lost.
+	if err = h.store.SaveRoute(ctx, log); err != nil {
+		return SendResult{}, req, err
+	}
+	log.Waiting = ""
 	res, err := carryOut(ctx, h, req, log, places, say.T("你选的"))
 	if err != nil {
 		// Nothing was done, so the sentence waits on.
@@ -461,6 +519,15 @@ func pickRoute(ctx context.Context, h *Hub, id, choice string, who SendRequest) 
 		}
 	}
 	return res, req, err
+}
+
+// holdRoute keeps a sentence from being placed twice at a time, by two taps or
+// by a request the browser repeats.
+func holdRoute(h *Hub, id string) (release func(), err error) {
+	if _, busy := h.placing.LoadOrStore(id, true); busy {
+		return nil, refusal(say.T("这句正在处理，稍等一下"))
+	}
+	return func() { h.placing.Delete(id) }, nil
 }
 
 func waitingFor(ctx context.Context, h *Hub, id string) (store.Route, waiting, error) {

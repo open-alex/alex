@@ -235,7 +235,7 @@ func TestManualInstructionReplacesWaitExactlyOnce(t *testing.T) {
 		}
 		return SendResult{ThreadID: "thr_owner", SessionID: "ses_owner"}, nil
 	}
-	req := MissionInstructRequest{Instruction: "改为检查本机构建", RequestID: "owner-action", fromOwnerWeb: true}
+	req := MissionInstructRequest{Instruction: "改为检查本机构建", RequestID: "owner-action", ownerEntry: entryWeb}
 	res, err := h.InstructMission(ctx, mid, req)
 	if err != nil || !res.Dispatched || res.Item.ID == "" {
 		t.Fatalf("manual instruction stuck %+v %v", res, err)

@@ -1,11 +1,23 @@
 import { once } from "node:events";
+import { existsSync, readFileSync } from "node:fs";
 import http from "node:http";
+
+// 回归在快照里跑，那里只有 ux 目录，run.sh 会把它放在旁边。
+const trial = [new URL("./cases.json", import.meta.url), new URL("../../internal/decide/cases.json", import.meta.url)].find((at) => existsSync(at));
+const { worlds, cases } = JSON.parse(readFileSync(trial, "utf8"));
+
+/** “试一下”的那 20 句照正确答案答，不然它拿不到停任务的资格。 */
+function tried(said, state) {
+  const talks = (one) => worlds[one.world].talks;
+  const fits = cases.filter((one) => one.try && one.say === said && talks(one).every((t) => state.includes(t.title)));
+  return fits.sort((a, b) => talks(b).length - talks(a).length)[0]?.want[0];
+}
 
 /**
  * 一个判断服务的替身，讲 Jev 的协议。hears 是 {一句话: [动作, 对话标题, 把握]}，没写到的话都算一件新事。
  * 它一直收着每次收到的材料，用例能查有没有问过、问的时候带了什么。
  */
-export async function decider(hears = {}) {
+export async function decider(hears = {}, trialAnswer = tried) {
   const asked = [];
   const server = http.createServer(async (req, res) => {
     let raw = "";
@@ -14,7 +26,7 @@ export async function decider(hears = {}) {
     const said = JSON.parse(state).new_message;
     const options = questions.act.criteria;
     asked.push({ said, options, state, key: req.headers.authorization });
-    const [verb, title, sure = 0.98] = hears[said] ?? ["say_new"];
+    const [verb, title, sure = 0.98] = hears[said] ?? [trialAnswer(said, state) ?? "say_new"];
     const choice = title ? Object.keys(options).find((id) => id.startsWith(verb + "_T") && options[id].includes(title)) ?? "没有这个选项" : verb;
     res.setHeader("Content-Type", "application/json");
     res.end(JSON.stringify({ answers: { act: { choice, confidence: sure, probabilities: { [choice]: sure } } }, usage: { input_tokens: 700, output_tokens: 1 } }));

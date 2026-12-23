@@ -114,6 +114,21 @@ for (const entry of ["local", "domain"]) {
       await expect(page.locator("main").getByText("停一下", { exact: true })).toBeVisible();
     });
 
+    test("首页接着说的一句，沿用那条对话自己的只读权限，不另起一轮", async ({ page, request }) => {
+      service = await decider({ "再加一节交接": ["say", "整理值班手册"] });
+      await useDecider(request, service);
+      const sent = await request.post("/api/v1/chat/send", { headers: { "X-Alex-Web": "1" }, data: { prompt: "整理值班手册", harness: "fake", permission_mode: "plan" } });
+      const { thread_id, session_id } = await sent.json();
+      await page.goto("/c/" + thread_id);
+      await expect(reply(page, "整理值班手册")).toBeVisible();
+      await say(page, "再加一节交接");
+      await expect(page).toHaveURL(new RegExp("/c/" + thread_id));
+      await expect(reply(page, "再加一节交接")).toBeVisible();
+      const { session } = await (await request.get("/api/v1/threads/" + thread_id)).json();
+      expect([session.ID, session.PermissionMode]).toEqual([session_id, "plan"]);
+      await capture(page, "goes-on");
+    });
+
     test("放错对话的一句，挪到另一条去，原处留下说明", async ({ page, request }) => {
       service = await decider({ "把日期补全": ["say", "整理值班手册"] });
       await say(page, "核对发布清单");
@@ -141,6 +156,15 @@ for (const entry of ["local", "domain"]) {
     });
   });
 }
+
+test("什么都听不懂的模型，页面写明不让它停任务", async ({ page, request }) => {
+  service = await decider({}, () => "say_new");
+  await useDecider(request, service);
+  await page.goto("/models");
+  await page.locator('[data-tier-row="classifier"]').click();
+  await expect(page.getByRole("complementary", { name: "分类器" }).getByText(/20 句对 \d 句 · 误停 0 .*，不让它停任务/)).toBeVisible();
+  await capture(page, "no-stops");
+});
 
 test("不发了的那句不会再冒出来，也没有新开对话", async ({ page, request }) => {
   service = await decider({ "嗯": ["say_new", undefined, 0.3] });

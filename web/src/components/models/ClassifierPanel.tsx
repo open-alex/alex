@@ -58,8 +58,8 @@ function trialText(c: ClassifierCandidate): { text: string; tone: "success" | "w
   if (!trial) return { text: t`还没试过，先不让它停任务`, tone: "neutral" };
   if (trial.problem) return { text: t`没试成：${trial.problem}`, tone: "danger" };
   const score = t`${trial.of} 句对 ${trial.right} 句 · 误停 ${trial.wrong_stops} · 一般 ${trial.ms < 1000 ? t`${trial.ms} 毫秒` : t`${(trial.ms / 1000).toFixed(1)} 秒`}`;
-  if (trial.wrong_stops > 0) return { text: t`${score}，不让它停任务`, tone: "warning" };
-  return { text: score, tone: trial.right * 5 >= trial.of * 4 ? "success" : "warning" };
+  if (trial.wrong_stops > 0 || trial.right * 5 < trial.of * 4) return { text: t`${score}，不让它停任务`, tone: "warning" };
+  return { text: score, tone: "success" };
 }
 
 /** 模型页档位列表里的最后一行。 */

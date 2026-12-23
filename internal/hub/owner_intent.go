@@ -71,38 +71,36 @@ func (h *Hub) submitWeb(r *http.Request, req SendRequest, route bool) (SendResul
 		if result, handled, err := stopCommand(r.Context(), h, req); handled {
 			return result, err
 		}
-		if result, handled, err := h.ownerIntent(r.Context(), &req); handled || err != nil {
+		if result, handled, err := answerAsked(r.Context(), h, req); handled || err != nil {
 			return result, err
 		}
 	}
 	if route {
 		return h.IntakeSend(r.Context(), req)
 	}
+	if err := inDefaultProject(r.Context(), h, &req); err != nil {
+		return SendResult{}, err
+	}
 	return h.Send(r.Context(), req)
 }
 
-// ownerIntent hands the owner's words to the work that waits for them and opens a
-// new conversation in the default project. What the words mean is up to the model.
-func (h *Hub) ownerIntent(ctx context.Context, req *SendRequest) (SendResult, bool, error) {
-	var none SendResult
-	if req.PermissionMode == domain.PermPlan || req.PermissionMode == domain.PermBypass {
-		return none, false, nil
+// inDefaultProject opens a new conversation of the owner's in the default
+// project, unless they said where. A conversation that goes on stays where it is.
+func inDefaultProject(ctx context.Context, h *Hub, req *SendRequest) error {
+	if req.ThreadID != "" || req.ownerBinding != webOwner || !h.verifiedOwner(ctx, req.ownerBinding) || req.missionItemID != "" || req.AgentName != "" || req.PersonaName != "" {
+		return nil
 	}
-	if req.ThreadID != "" {
-		th, err := h.store.GetThread(ctx, req.ThreadID)
-		if err != nil || !h.localProfileAllowed(ctx, th) {
-			return none, false, nil
-		}
-		return answerAsked(ctx, h, *req, th)
+	if req.PermissionMode == domain.PermPlan || req.PermissionMode == domain.PermBypass || req.CWD != "" && req.CWD != "." {
+		return nil
 	}
 	// The private site does not drop a plain sentence into the default checkout
 	// yet. See observeProject.
-	if req.remoteWebOwner || req.CWD != "" && req.CWD != "." {
-		return none, false, nil
+	if req.remoteWebOwner {
+		return nil
 	}
 	projects, err := h.store.HostedProjects(ctx)
 	if err != nil {
-		return none, false, err
+		return err
 	}
 	var selected domain.NodeID
 	if req.NodeName != "" && req.NodeName != "auto" {
@@ -114,7 +112,7 @@ func (h *Hub) ownerIntent(ctx context.Context, req *SendRequest) (SendResult, bo
 	if project, ok := store.MatchProject(projects, selected, req.ScopeRoots); ok {
 		req.NodeName, req.CWD = string(project.NodeID), project.Repository
 	}
-	return none, false, nil
+	return nil
 }
 
 func projectMilestones(p store.ProjectPolicy) []string {

@@ -35,23 +35,14 @@ func (s *Store) SaveRoute(ctx context.Context, r Route) error {
 	return err
 }
 
-// TakeWaiting hands out a waiting sentence once. Two taps on the same question
-// must not send it twice.
-func (s *Store) TakeWaiting(ctx context.Context, id, picked string) (Route, error) {
-	tx, err := s.writer.BeginTx(ctx, nil)
+// ForgetWaiting drops the sentence kept for a message its author took back.
+func (s *Store) ForgetWaiting(ctx context.Context, message string) (bool, error) {
+	res, err := s.writer.ExecContext(ctx, `UPDATE routes SET waiting='', picked='dropped' WHERE message_key=? AND message_key<>'' AND waiting<>''`, message)
 	if err != nil {
-		return Route{}, err
+		return false, err
 	}
-	defer func() { _ = tx.Rollback() }()
-	r, err := oneRoute(scanRoutes(tx.QueryContext(ctx, `SELECT `+routeColumns+` FROM routes WHERE id=? AND waiting<>''`, id)))
-	if err != nil {
-		return Route{}, err
-	}
-	if _, err = tx.ExecContext(ctx, `UPDATE routes SET waiting='', picked=? WHERE id=?`, picked, id); err != nil {
-		return Route{}, err
-	}
-	r.Picked = picked
-	return r, tx.Commit()
+	n, err := res.RowsAffected()
+	return n > 0, err
 }
 
 func (s *Store) RecentRoutes(ctx context.Context, limit int) ([]Route, error) {

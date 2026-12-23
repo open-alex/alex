@@ -86,8 +86,12 @@ func answeredWait(ctx context.Context, h *Hub, id domain.TriggerID) string {
 // answerAsked hands a sentence said on this machine to the work that waits for
 // the owner's answer there. Which work asks is on record. What the sentence
 // means is up to the model.
-func answerAsked(ctx context.Context, h *Hub, req SendRequest, th domain.Thread) (SendResult, bool, error) {
-	if th.MissionID == "" || req.remoteWebOwner || len(req.AssetIDs) > 0 {
+func answerAsked(ctx context.Context, h *Hub, req SendRequest) (SendResult, bool, error) {
+	if req.ThreadID == "" || req.PermissionMode == domain.PermPlan || req.PermissionMode == domain.PermBypass || req.remoteWebOwner || len(req.AssetIDs) > 0 {
+		return SendResult{}, false, nil
+	}
+	th, err := h.store.GetThread(ctx, req.ThreadID)
+	if err != nil || th.MissionID == "" || !h.localProfileAllowed(ctx, th) {
 		return SendResult{}, false, nil
 	}
 	m, _, err := h.store.GetMission(ctx, th.MissionID)
@@ -338,7 +342,7 @@ func (c *ownerCall) goal(ctx context.Context) (store.OwnerRequest, error) {
 		return none, err
 	}
 	h.trackMissionTurn(ctx, c.th, c.sess)
-	return store.OwnerRequest{Mission: mid, Receipt: say.T("已接手目标「%s」。完成标准是：%s。进度记在%s，可以在那里修改或归档。", plainLabel(goal, 80), plainLabel(strings.Join(milestones, say.T("；")), 200), missionLink(mid))}, nil
+	return store.OwnerRequest{Mission: mid, Receipt: say.T("已接手目标「%s」。完成标准是：%s。进度记在%s，可以在那里修改或归档。", inFull(goal), inFull(strings.Join(milestones, say.T("；"))), missionLink(mid))}, nil
 }
 
 func openMission(m domain.Mission) error {
@@ -441,6 +445,7 @@ func (c *ownerCall) wait(ctx context.Context) (store.OwnerRequest, error) {
 	if err != nil {
 		return none, err
 	}
+	made := ""
 	if c.th.MissionID == "" {
 		// A mission cannot be deleted, so refuse a bad condition before making one.
 		if _, _, err := waitTerms(ctx, c.h, domain.Mission{AgentID: c.th.AgentID}, &q, project, hosted); err != nil {
@@ -451,7 +456,7 @@ func (c *ownerCall) wait(ctx context.Context) (store.OwnerRequest, error) {
 		if err != nil {
 			return none, err
 		}
-		c.th.MissionID = m.ID
+		c.th.MissionID, made = m.ID, goal
 	}
 	receipt, err := c.h.registerWait(ctx, c.th.MissionID, q)
 	if err != nil {
@@ -460,8 +465,15 @@ func (c *ownerCall) wait(ctx context.Context) (store.OwnerRequest, error) {
 	if err := c.adopt(ctx, c.th.MissionID, current); err != nil {
 		return none, err
 	}
+	if made != "" && made != q.Instruction {
+		receipt += "\n\n" + say.T("为它新建了事项，目标是：%s", inFull(made))
+	}
 	return c.waiting(ctx, receipt, q)
 }
+
+// inFull is for what the model wrote and Alex will act on later. The owner has
+// to be able to see all of it, or something they never said could hide in the end.
+func inFull(text string) string { return plainLabel(text, len(text)) }
 
 func (c *ownerCall) waiting(ctx context.Context, receipt string, q waitRequest) (store.OwnerRequest, error) {
 	control, err := c.h.store.Control(ctx, c.th.MissionID)
@@ -473,7 +485,7 @@ func (c *ownerCall) waiting(ctx context.Context, receipt string, q waitRequest) 
 		then = say.T("到时只查看和回答，不改文件：")
 	}
 	return store.OwnerRequest{Mission: c.th.MissionID, Wait: control.WaitID,
-		Receipt: say.T("%s\n\n%s%s\n\n调整或取消在%s。", receipt, then, plainLabel(q.Instruction, 200), missionLink(c.th.MissionID))}, nil
+		Receipt: say.T("%s\n\n%s%s\n\n调整或取消在%s。", receipt, then, inFull(q.Instruction), missionLink(c.th.MissionID))}, nil
 }
 
 // lastCondition is what the mission of this conversation waits for, or waited
