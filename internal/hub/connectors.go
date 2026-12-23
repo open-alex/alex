@@ -225,7 +225,8 @@ func (h *Hub) extensionOwner(s domain.Session) bool {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.turnPrompt[s.ID].extensionOwner
+	_, step := h.missionInFlight[s.ID] // Alex goes on by itself there, and he is not looking
+	return !step && h.turnPrompt[s.ID].extensionOwner
 }
 func (h *Hub) externalSources(ctx context.Context, s domain.Session, query string) []map[string]string {
 	query = strings.TrimSpace(strings.ToLower(query))

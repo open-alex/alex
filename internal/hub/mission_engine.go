@@ -348,8 +348,8 @@ func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domai
 		sendReq.controlNotice = controlNotice(*claimed)
 	}
 	sendReq.ownerEntry = claimed.OwnerEntry
-	if webItem == claimed.ID {
-		sendReq.ownerBinding = webOwner
+	if webItem == claimed.ID || !sendReq.others && claimed.Advance == nil {
+		sendReq.ownerBinding, sendReq.saidAt = whoseConversation(ctx, h, claimed.ThreadID)
 	}
 	var sendRes SendResult
 	var sendErr error

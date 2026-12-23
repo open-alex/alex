@@ -28,10 +28,11 @@ const receiptSender = "hub-receipt"
 
 // markOwnerWord keeps that the owner said a message, and where, to look it up.
 // Where never decides what he may do. It goes by what the connector proved; a
-// prompt, a channel name or a tool can never reach it.
+// prompt, a channel name or a tool can never reach it. A step that Alex takes in
+// his conversation knows who he is, and is still not something he said.
 func markOwnerWord(ctx context.Context, h *Hub, req SendRequest, id domain.MessageID, owner bool, said string) bool {
 	entry, account := req.ownerEntry, ""
-	if entry == "" && owner {
+	if entry == "" && owner && req.missionItemID == "" {
 		if entry = cmp.Or(said, "web"); req.ownerBinding != webOwner {
 			account = req.ownerBinding
 		}

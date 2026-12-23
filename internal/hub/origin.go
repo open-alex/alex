@@ -29,6 +29,23 @@ func originOf(ctx context.Context, h *Hub, req SendRequest) store.Origin {
 	return from
 }
 
+// whoseConversation gives a step of a goal what the owner's next sentence there
+// would have: his profile, his instructions and with them the same session. It
+// is where he last spoke, as each entry may be given something else to know.
+func whoseConversation(ctx context.Context, h *Hub, id domain.ThreadID) (binding, said string) {
+	if id == "" {
+		return webOwner, "web"
+	}
+	th, err := h.store.GetThread(ctx, id)
+	if err != nil || !h.localProfileAllowed(ctx, th) {
+		return "", ""
+	}
+	if entry, account, err := h.store.LastOwnerWord(ctx, id); err == nil && account != "" && h.verifiedOwner(ctx, account) {
+		return account, entry
+	}
+	return webOwner, "web"
+}
+
 // openedFrom names the conversation another one was opened from.
 type openedFrom struct {
 	ID    domain.ThreadID `json:"id"`
