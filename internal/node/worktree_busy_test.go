@@ -289,6 +289,31 @@ func TestMergeLosesNothingThatIsBeingWritten(t *testing.T) {
 	}
 }
 
+// He saves something while the directory is looked through for the last time,
+// which is not in time for that look, and must not go with the rest.
+func TestNothingIsSavedIntoWhatIsGoing(t *testing.T) {
+	t.Parallel()
+	for i := range 12 {
+		o := newOwnDir(t, "mkdir zz; for i in $(seq 1000); do echo $i > zz/$i; done")
+		own := gitDir{root: o.WorktreePath}
+		itsGit, err := own.run(t.Context(), "rev-parse", "--absolute-git-dir")
+		if err != nil {
+			t.Fatal(err)
+		}
+		began := time.Now()
+		seen := own.asSeen(itsGit)
+		took, saved := time.Since(began), make(chan bool)
+		go func() {
+			time.Sleep(took * time.Duration(i) / 10)
+			saved <- os.WriteFile(filepath.Join(own.root, "late"), []byte("late"), 0o600) == nil
+		}()
+		err = dropWorktree(t.Context(), o.WorktreeRecord, itsGit, seen)
+		if <-saved && fileSize(filepath.Join(own.root, "late")) == 0 {
+			t.Errorf("%d: what he saved is gone: %v", i, err)
+		}
+	}
+}
+
 // By force everything goes, but only what he was shown.
 func TestCleanByForceListsWhatGoes(t *testing.T) {
 	t.Parallel()
@@ -318,7 +343,7 @@ func TestCleanByForceListsWhatGoes(t *testing.T) {
 	}
 	refused("", append(diff.Losses, ".env")...)
 	refused(diff.IgnoredKey, diff.Losses...)
-	for _, does := range []string{"echo edited again > main.txt", "echo K=22 > .env", "git add main.txt; git commit -qm three", "cd lib; echo x > x; git add x; git commit -qm x"} {
+	for _, does := range []string{"echo edited again > main.txt", "echo K=22 > .env", "git add main.txt; git commit -qm three", "git commit -q --amend -m another", "cd lib; echo x > x; git add x; git commit -qm x"} {
 		key := see().LossesKey
 		o.own(does)
 		refused(key, "提交")
