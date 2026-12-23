@@ -224,6 +224,41 @@ var dangers = map[string]danger{
 		first:  `git init -q sub; (cd sub; echo s > s; git add s; git -c user.name=t -c user.email=t@t commit -qm s); git add sub 2>/dev/null; git -c user.name=t -c user.email=t@t commit -qm sub`,
 		script: "cd sub; echo s2 > s; git -c user.name=t -c user.email=t@t commit -qam s2; cd ..; echo x > new.txt", says: "子模块",
 	},
+	"only the case of a name changed": {
+		first:  "git config core.ignoreCase false; echo 合同 > Foo.txt; git add -A; git -c user.name=t -c user.email=t@t commit -qm more",
+		script: "mv Foo.txt foo.txt; echo x > new.txt", names: []string{"new.txt"}, only: "darwin",
+	},
+	"only the case of a name changed, and Git was never told": {
+		first:  "git config --unset core.ignoreCase; echo 合同 > Foo.txt; git add -A; git -c user.name=t -c user.email=t@t commit -qm more",
+		script: "mv Foo.txt foo.txt; echo x > new.txt", names: []string{"new.txt"}, only: "darwin",
+	},
+	"only the case of a directory changed": {
+		first:  "git config core.ignoreCase false; mkdir -p Docs/deep; echo 合同 > Docs/a; echo b > Docs/deep/b; git add -A; git -c user.name=t -c user.email=t@t commit -qm more",
+		script: "mv Docs docs; echo x > new.txt", names: []string{"new.txt"}, only: "darwin",
+	},
+	"only the case of a name changed, that Git ignores": {
+		first:  "git config core.ignoreCase false; echo .env > .gitignore; echo SECRET=1 > .env; git add -A; git -c user.name=t -c user.email=t@t commit -qm more",
+		script: "mv .env .ENV; : > .gitignore", names: []string{".gitignore"}, kept: []string{".ENV"}, only: "darwin",
+	},
+	"only the way an accent is written changed": {
+		first:  `git config core.precomposeUnicode false; echo 合同 > "$(printf 'caf\303\251')"; git add -A; git -c user.name=t -c user.email=t@t commit -qm more`,
+		script: `mv "$(printf 'caf\303\251')" "$(printf 'cafe\314\201')"; echo x > new.txt`, names: []string{"new.txt"}, only: "darwin",
+	},
+	"the case of a name changed, and what it holds": {
+		first:  "git config core.ignoreCase false; echo 合同 > Foo.txt; git add -A; git -c user.name=t -c user.email=t@t commit -qm more",
+		script: "mv Foo.txt foo.txt; echo 第二条 >> foo.txt; git add -A", says: "Foo.txt", only: "darwin",
+	},
+	"the case of a directory changed, and what is in it": {
+		first:  "mkdir Docs; echo 合同 > Docs/a; echo b > Docs/b; git add -A; git -c user.name=t -c user.email=t@t commit -qm more",
+		script: "mv Docs docs; echo 第二条 >> docs/a; rm docs/b", says: "Docs/a", only: "darwin",
+	},
+	"a second name the turn made for a file of the owner's": {
+		script: "ln mine.txt also.txt; echo x > new.txt", says: "also.txt",
+	},
+	"committed by the turn, and staged anew": {
+		script: "echo 口径二 > 账单.md; echo x > new.txt; git add -A; git -c user.name=t -c user.email=t@t commit -qm done; echo 口径三 > 账单.md; git add 账单.md",
+		names:  []string{"new.txt", "账单.md"},
+	},
 	"files edited inside a repository inside": {
 		first:  `git init -q sub; (cd sub; echo s > s; git add s; git -c user.name=t -c user.email=t@t commit -qm s); git add sub 2>/dev/null; git -c user.name=t -c user.email=t@t commit -qm sub`,
 		script: "echo s2 > sub/s; echo x > new.txt", says: "子模块",
@@ -345,6 +380,43 @@ func TestUndoIsNotOfferedWhenOneWorkedAroundIt(t *testing.T) {
 	}
 }
 
+// onDisk moves the repository to a disk of its own.
+func (r *changesRig) onDisk(size, kind, script string) {
+	t := r.t
+	t.Helper()
+	disk := filepath.Join(t.TempDir(), "disk")
+	run := func(name string, args ...string) {
+		t.Helper()
+		if out, err := exec.CommandContext(t.Context(), name, args...).CombinedOutput(); err != nil {
+			t.Fatalf("%s %v: %v: %s", name, args, err, out)
+		}
+	}
+	run("hdiutil", "create", "-quiet", "-size", size, "-fs", kind, "-volname", "alex-undo-test", disk+".dmg")
+	run("hdiutil", "attach", "-quiet", "-nobrowse", "-mountpoint", disk, disk+".dmg")
+	t.Cleanup(func() { _ = exec.Command("hdiutil", "detach", "-quiet", "-force", disk).Run() })
+	r.repo, _ = filepath.EvalSymlinks(disk)
+	sh(t, r.repo, "git init -q; "+script+"; git add -A; git -c user.name=t -c user.email=t@t commit -qm start")
+}
+
+// On this one two names that differ by case are two files, though the settings
+// came along from another where they are not.
+func TestUndoWhereCaseMakesAnotherFile(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("needs a disk of another kind")
+	}
+	t.Parallel()
+	r, _ := newChangesRig(t)
+	r.onDisk("20m", "Case-sensitive APFS", "git config core.ignoreCase true; echo 合同 > Foo.txt; echo b > bar.txt")
+	before := look(t, r.repo)
+	r.turn("echo 草稿 > foo.txt; mv bar.txt Bar.txt; echo b2 >> Bar.txt")
+	since := look(t, r.repo)
+	undone, refused := r.tryUndo()
+	wantOnly(t, before, since, look(t, r.repo), undone)
+	if !slices.Equal(undone, []string{"Bar.txt", "bar.txt", "foo.txt"}) {
+		t.Fatalf("undid %q, refused with %q", undone, refused)
+	}
+}
+
 // The disk has no room left for what is to be written.
 func TestUndoOnAFullDisk(t *testing.T) {
 	if runtime.GOOS != "darwin" {
@@ -352,18 +424,7 @@ func TestUndoOnAFullDisk(t *testing.T) {
 	}
 	t.Parallel()
 	r, _ := newChangesRig(t)
-	disk := filepath.Join(t.TempDir(), "small")
-	run := func(name string, args ...string) {
-		t.Helper()
-		if out, err := exec.CommandContext(t.Context(), name, args...).CombinedOutput(); err != nil {
-			t.Fatalf("%s %v: %v: %s", name, args, err, out)
-		}
-	}
-	run("hdiutil", "create", "-quiet", "-size", "12m", "-fs", "HFS+", "-volname", "alex-undo-test", disk+".dmg")
-	run("hdiutil", "attach", "-quiet", "-nobrowse", "-mountpoint", disk, disk+".dmg")
-	t.Cleanup(func() { _ = exec.Command("hdiutil", "detach", "-quiet", "-force", disk).Run() })
-	r.repo, _ = filepath.EvalSymlinks(disk)
-	sh(t, r.repo, `git init -q; echo a > a.txt; head -c 1500000 /dev/urandom > b.bin; echo c > z.txt; git add a.txt b.bin z.txt; git -c user.name=t -c user.email=t@t commit -qm start`)
+	r.onDisk("12m", "HFS+", `echo a > a.txt; head -c 1500000 /dev/urandom > b.bin; echo c > z.txt`)
 	r.turn("echo a2 > a.txt; echo small > b.bin; echo c2 > z.txt")
 	sh(t, r.repo, "dd if=/dev/zero of=.git/fill bs=65536 2>/dev/null || true; dd if=/dev/zero of=.git/fill2 bs=512 2>/dev/null || true")
 	since := look(t, r.repo)
@@ -540,8 +601,12 @@ func TestUndoThatCannotGoBack(t *testing.T) {
 	ask := protocol.TurnUndoRequest{SessionID: "ses", Turn: plan.Turn}
 	_, err := r.d.undoTurn(t.Context(), ask)
 	const ref = "refs/alex/undone/ses"
-	if err == nil || !strings.Contains(err.Error(), "撤销前的样子：mine.txt。") || !strings.Contains(err.Error(), "cat-file blob "+ref+":") || strings.Contains(err.Error(), "没有动") {
+	if err == nil || !strings.Contains(err.Error(), "撤销前的样子：mine.txt。") || !strings.Contains(err.Error(), "git -C '"+r.repo+"' cat-file blob '"+ref+":") || strings.Contains(err.Error(), "没有动") {
 		t.Fatalf("says %v", err)
+	}
+	// It is not for the next commit.
+	if got := git("status", "--porcelain"); got != "M mine.txt\n M 账单.md" && got != "M mine.txt\n M \"\\350\\264\\246\\345\\215\\225.md\"" {
+		t.Fatalf("Git sees %q", got)
 	}
 	r.wantText("mine.txt", "saved over it\n")
 	r.wantText("账单.md", "口径二\n")
@@ -584,6 +649,116 @@ func TestUndoWithGitKilled(t *testing.T) {
 	}
 	if undone, refused := r.tryUndo(); len(undone) != 800 {
 		t.Fatalf("undid %d, refused with %q", len(undone), refused)
+	}
+}
+
+// Every one of them is named, however many there are.
+func TestUndoNamesAllThatCannotGoBack(t *testing.T) {
+	t.Parallel()
+	r, _ := newChangesRig(t)
+	sh(t, r.repo, "for i in $(seq 10 40); do echo old > f$i; done; git add -A; git -c user.name=t -c user.email=t@t commit -qm many")
+	r.turn("for i in $(seq 10 40); do echo new > f$i; done")
+	plan, _ := r.askUndo("")
+	r.d.onUndo = func(at string, i int) error {
+		if at != "move" || i < 30 {
+			return nil
+		}
+		sh(t, r.repo, "for i in $(seq 10 39); do echo saved > f$i; done")
+		return errors.New("no more")
+	}
+	_, err := r.d.undoTurn(t.Context(), protocol.TurnUndoRequest{SessionID: "ses", Turn: plan.Turn})
+	for i := 10; i < 40; i++ {
+		if err == nil || !strings.Contains(err.Error(), fmt.Sprint("f", i)) {
+			t.Fatalf("f%d is missing in %v", i, err)
+		}
+	}
+}
+
+// The device died in the middle, and before it is back the owner helps himself.
+func TestUndoLeavesWhatTheOwnerBroughtBackHimself(t *testing.T) {
+	t.Parallel()
+	for _, at := range []string{"write 0", "write 1", "move 0", "move 1"} {
+		t.Run(at, func(t *testing.T) {
+			t.Parallel()
+			r, git := newChangesRig(t)
+			sh(t, r.repo, "echo a > a.txt; git add -A; git -c user.name=t -c user.email=t@t commit -qm more; chmod 644 *")
+			r.turn("echo a2 > a.txt; rm mine.txt; echo 口径二 > 账单.md")
+			plan, _ := r.askUndo("")
+			r.d.onUndo = func(step string, i int) error {
+				if fmt.Sprint(step, " ", i) == at {
+					panic("the device is gone")
+				}
+				return nil
+			}
+			func() {
+				defer func() { _ = recover() }()
+				_, _ = r.d.undoTurn(t.Context(), protocol.TurnUndoRequest{SessionID: "ses", Turn: plan.Turn})
+			}()
+			r.d.onUndo = nil
+			sh(t, r.repo, "git checkout -- .")
+			err := r.d.settleUndos(t.Context())
+			r.wantText("a.txt", "a\n")
+			r.wantText("mine.txt", "one\n")
+			r.wantText("账单.md", "口径一\n")
+			if at == "move 1" { // what the turn had left there is still around, for him to choose
+				if err == nil || !strings.Contains(err.Error(), "撤销前的样子：a.txt。") {
+					t.Fatalf("says %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if left, _ := filepath.Glob(filepath.Join(r.repo, ".alex-undo*")); len(left) > 0 {
+				t.Fatalf("leaves %q", left)
+			}
+			r.wantRefused("这些文件已经是这一轮之前的样子")
+			if got := git("status", "--porcelain"); got != "" {
+				t.Fatalf("leaves %q", got)
+			}
+		})
+	}
+}
+
+// It took longer than it may. What it says is over must be.
+func TestUndoThatRanOutOfTime(t *testing.T) {
+	t.Parallel()
+	r, _ := newChangesRig(t)
+	r.turn("rm mine.txt; echo 口径二 > 账单.md")
+	since := look(t, r.repo)
+	c, err := r.d.journal.changes(t.Context(), "ses")
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := r.d.journal.note(t.Context(), "ses", c.after)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := undo{Daemon: r.d, sid: "ses", c: c, n: n, g: n.dir(c.root)}
+	if _, err := u.plan(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	r.d.onUndo = func(step string, i int) error {
+		if step == "move" && i == 1 {
+			cancel()
+		}
+		return nil
+	}
+	if err := u.files(ctx); err == nil || !strings.HasSuffix(err.Error(), "一个文件都没有动") {
+		t.Fatalf("says %v", err)
+	}
+	r.d.onUndo = nil
+	wantOnly(t, nil, since, look(t, r.repo), nil)
+	sh(t, r.repo, "git checkout -- mine.txt")
+	if err := r.d.settleUndos(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	r.wantText("mine.txt", "one\n")
+	var undoing int
+	if err := r.d.journal.db.QueryRowContext(t.Context(), `SELECT count(*) FROM turn_notes WHERE undoing`).Scan(&undoing); err != nil || undoing != 0 {
+		t.Fatalf("still under way: %d %v", undoing, err)
 	}
 }
 
