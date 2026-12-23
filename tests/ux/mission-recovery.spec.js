@@ -10,6 +10,7 @@ import { DatabaseSync } from "node:sqlite";
 
 const peer = `#!${process.execPath}
 const fs = require('node:fs');
+if (process.argv.includes('--version')) process.exit(0);
 const path = process.env.HOME + '/';
 const turn=process.argv.at(-1).includes('alpha')?'alpha':'beta';
 fs.appendFileSync(path+'invocations',turn+'\\n');
