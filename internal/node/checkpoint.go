@@ -52,7 +52,7 @@ func (d *Daemon) checkpoint(ctx context.Context, p protocol.DispatchCommandParam
 	if e != nil {
 		return ""
 	}
-	status, e := gitRun(ctx, root, "--no-optional-locks", "status", "--porcelain=v1", "--untracked-files=normal")
+	status, e := gitRun(ctx, root, "status", "--porcelain=v1", "--untracked-files=normal")
 	if e != nil || strings.TrimSpace(status) != "" {
 		return ""
 	}
