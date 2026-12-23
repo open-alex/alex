@@ -1,5 +1,7 @@
 import { test, expect, capture } from "./fixture.js";
 import { connect, pair } from "./device.js";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 // A device that is gone, as the owner meets it: what ran there says so wherever it
 // is shown, other work goes on, and its result still arrives.
@@ -62,5 +64,34 @@ for (const [entry, width] of [["local", 390], ["domain", 1440]])
       await expect(page.getByText(lost)).toHaveCount(0);
       await capture(page, "back");
       laptop.leave();
+    });
+
+    test(width + "px 一条存不下的记录只少这一条，设备不掉线，断掉的一轮写明原因", async ({ page, request, site, hubHome }) => {
+      await page.setViewportSize({ width, height: 900 });
+      const db = new DatabaseSync(join(hubHome, "alex.db"));
+      try { db.exec("CREATE TRIGGER refuse BEFORE INSERT ON messages WHEN NEW.content='bad' BEGIN SELECT RAISE(ABORT,'not a valid record'); END"); } finally { db.close(); }
+      const token = await pair(request, "laptop");
+      const laptop = await connect(site.hub, "laptop", token);
+      const send = async (data) => (await request.post("/api/v1/chat/send", { data: { harness: "fake", node: "laptop", ...data } })).json();
+      const { thread_id } = await send({ prompt: "生成压测报表" });
+      const turn = await laptop.turn();
+      await page.goto("/c/" + thread_id);
+      for (const text of ["bad", "报表做好了"]) laptop.report(turn, "assistant.message", { text });
+      laptop.report(turn, "session.completed", {});
+      await expect(page.locator("[data-system-notice]")).toHaveText("设备发来的一段回答没能存下来，已经跳过。可以让它再说一遍，或者到那台设备上看。");
+      await expect(page.getByText("报表做好了", { exact: true })).toHaveCount(1);
+      expect((await (await request.get("/api/v1/status")).json()).nodes_online).toBe(2);
+      await capture(page, "left-out");
+
+      await send({ prompt: "再跑一遍", thread_id });
+      await laptop.turn();
+      laptop.leave();
+      await expect(page.locator("[data-live-activity]").getByRole("status")).toHaveText(lost);
+      const again = await connect(site.hub, "laptop", token, { seq: laptop.seq() });
+      await expect(page.locator("[data-orphan-banner]")).toContainText("设备重新连上时，这一轮已经中断");
+      await expect(page.locator("[data-orphan-banner]")).not.toContainText("槽位");
+      expect(await page.locator("main").evaluate((m) => m.scrollWidth - m.clientWidth)).toBeLessThanOrEqual(1);
+      await capture(page, "cut-off");
+      again.leave();
     });
   });

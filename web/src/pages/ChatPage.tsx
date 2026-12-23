@@ -695,7 +695,7 @@ export function ChatPage() {
             className="flex items-center gap-3 py-1 text-[11.5px] text-[var(--ink-3)]"
           >
             <span className="h-px flex-1 bg-[var(--hairline)]" />
-            <span>{t`上一轮执行因服务重启或断连中断`}</span>
+            <span>{t`上一轮没做完就断了`}</span>
             <span className="h-px flex-1 bg-[var(--hairline)]" />
           </div>
         );
@@ -1057,8 +1057,8 @@ export function ChatPage() {
                             strokeWidth={1.75}
                           />
                           <div className="min-w-0">
-                            <div className="text-[13px] font-semibold text-[var(--ink)]">{t`会话因重启中断 · 已自动释放槽位`}</div>
-                            <div className="mt-0.5 text-[12.5px] text-[var(--ink-2)]">{t`历史记录已完整保留，可直接继续追问或开启新对话。`}</div>
+                            <div className="text-[13px] font-semibold text-[var(--ink)]">{t`这一轮没做完就断了`}</div>
+                            <div className="mt-0.5 text-[12.5px] text-[var(--ink-2)]">{msgs.filter((m) => m.SenderID === "hub-interrupted").at(-1)?.Content || t`历史记录已完整保留，可直接继续追问或开启新对话。`}</div>
                           </div>
                         </div>
                         <Button variant="secondary" size="sm" onClick={handleNewChat}>{t`新建会话`}</Button>

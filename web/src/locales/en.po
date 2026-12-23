@@ -939,8 +939,8 @@ msgid "上一级"
 msgstr "Up one level"
 
 #: src/pages/ChatPage.tsx
-msgid "上一轮执行因服务重启或断连中断"
-msgstr "The last run was interrupted by a service restart or a lost connection"
+msgid "上一轮没做完就断了"
+msgstr "The previous turn was cut off"
 
 #: src/components/ProjectDirectoryBrowser.tsx
 msgid "上一页"
@@ -1417,10 +1417,6 @@ msgstr "Session {0} · valid inputs: {1}"
 #: src/pages/ExtensionCard.tsx
 msgid "会话启动 · 可拦截"
 msgstr "Session start · can block"
-
-#: src/pages/ChatPage.tsx
-msgid "会话因重启中断 · 已自动释放槽位"
-msgstr "Session interrupted by a restart · slot released automatically"
 
 #: src/pages/CapabilityList.tsx
 msgid "会话工具桥接"
@@ -8286,6 +8282,10 @@ msgstr "No repositories found yet"
 #: src/components/models/ClassifierPanel.tsx
 msgid "还没试过，先不让它停任务"
 msgstr "Not tried yet, so it can’t stop tasks"
+
+#: src/pages/ChatPage.tsx
+msgid "这一轮没做完就断了"
+msgstr "This turn was cut off"
 
 #: src/api/webAccess.ts
 msgid "这个身份只有查看权限。请使用可操作的身份登录。"

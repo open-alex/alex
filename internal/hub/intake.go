@@ -1,0 +1,188 @@
+package hub
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"os"
+	"time"
+
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/say"
+
+	"github.com/open-alex/alex/internal/store"
+	"github.com/open-alex/alex/internal/version"
+)
+
+var deviceLog = log.New(os.Stderr, "alex hub: ", log.LstdFlags|log.Lmsgprefix)
+
+// recordTries is how often a record may fail for a reason that is not the
+// database's before it is left out.
+const recordTries = 5
+
+// stuck is the record of a device that Alex could not store yet.
+type stuck struct {
+	seq   int64
+	tries int
+}
+
+// take stores one record of a device and confirms it. The device keeps what is
+// not confirmed. Confirming one confirms all before it, so nothing behind a stuck
+// one may be stored until that one is in or left out.
+func (nh *NodeHub) take(ctx context.Context, nc *nodeConn, ev protocol.NodeEventParams) {
+	if nc.stuck.seq != 0 && ev.Seq > nc.stuck.seq {
+		nc.replayThrough = max(nc.replayThrough, ev.Seq)
+		return
+	}
+	cur, err := nh.store.GetNode(ctx, nc.nodeID)
+	if errors.Is(err, sql.ErrNoRows) { // removed by the owner
+		_ = nc.conn.CloseNow()
+		return
+	}
+	if err == nil && ev.Seq > cur.LastHubEventSeq {
+		if err = nh.keep(ctx, ev); err != nil && (store.Refused(err) || !store.Unavailable(err) && ctx.Err() == nil && nc.stuck.tries+1 >= recordTries) {
+			deviceLog.Printf("device %q: left out record %d (%s of %s): %v", nc.nodeID, ev.Seq, ev.EventType, ev.SessionID, err)
+			nh.onLeftOut(ctx, ev)
+			err = nil
+		}
+		if err == nil {
+			err = nh.store.UpdateNodeAckSeq(ctx, nc.nodeID, ev.Seq)
+		}
+	}
+	if err != nil {
+		nh.askAgain(ctx, nc, ev.Seq, err)
+		return
+	}
+	nc.stuck = stuck{}
+	if nc.replayThrough != 0 && ev.Seq >= nc.replayThrough {
+		nc.replayThrough = 0
+		if !nc.outdated {
+			nh.notifyReconcile(ctx, nc.nodeID, nc.reportedActive)
+		}
+		nc.outdated = false
+	}
+	ackBytes, _ := json.Marshal(protocol.AckEventsParams{UpToSeq: ev.Seq})
+	_ = nc.send(ctx, protocol.WireMessage{Method: protocol.MethodAckEvents, Params: ackBytes})
+}
+
+func (nh *NodeHub) keep(ctx context.Context, ev protocol.NodeEventParams) error {
+	if nh.onEvent == nil {
+		return nil
+	}
+	// The end of a turn starts the next one in the queue. That one would fail too,
+	// so make sure first that the database takes anything.
+	if ev.EventType == protocol.EventSessionCompleted || ev.EventType == protocol.EventSessionError {
+		if err := nh.store.UpdateNodeAckSeq(ctx, ev.NodeID, ev.Seq-1); err != nil {
+			return err
+		}
+	}
+	return nh.onEvent(context.WithValue(ctx, nodeReadLoopKey{}, ev.NodeID), ev)
+}
+
+// askAgain has the device send everything from seq on once more, after a pause.
+// Every device program does that when it is told again how far Alex has come.
+func (nh *NodeHub) askAgain(ctx context.Context, nc *nodeConn, seq int64, cause error) {
+	if nc.stuck.seq != seq {
+		nc.stuck = stuck{seq: seq}
+		deviceLog.Printf("device %q: cannot store record %d, will try again: %v", nc.nodeID, seq, cause)
+	}
+	nc.stuck.tries++
+	nc.outdated = true
+	nc.replayThrough = max(nc.replayThrough, seq)
+	raw, _ := json.Marshal(protocol.NodeRegisterResult{NodeID: nc.nodeID, ProtocolVersion: version.ProtocolVersion, LastHubAckedSeq: seq - 1})
+	time.AfterFunc(min(nh.retry<<min(nc.stuck.tries-1, 5), 30*time.Second), func() {
+		_ = nc.send(ctx, protocol.WireMessage{ID: "again", Result: raw})
+	})
+}
+
+// recordID stays the same when a device sends a record again.
+func recordID(prefix string, command string, ev protocol.NodeEventParams) string {
+	if command == "" {
+		return ""
+	}
+	return prefix + domain.ComputeHash(command, fmt.Sprint(ev.Seq))[:26]
+}
+
+// tellLeftOut says in the conversation which record of a device is missing. The
+// rest of the turn is there.
+func tellLeftOut(ctx context.Context, h *Hub, ev protocol.NodeEventParams) {
+	sess, err := h.store.GetSession(ctx, ev.SessionID)
+	if err != nil {
+		return
+	}
+	var meta turnMeta
+	_ = json.Unmarshal(ev.Payload, &meta)
+	kind, text := "step", say.T("这一轮有执行记录没能存下来，已经跳过，后面的照常收。")
+	switch ev.EventType {
+	case protocol.EventAssistantMessage:
+		kind, text = "answer", say.T("设备发来的一段回答没能存下来，已经跳过。可以让它再说一遍，或者到那台设备上看。")
+	case protocol.EventApprovalRequested:
+		var ask struct {
+			ID domain.ApprovalID `json:"approval_id"`
+		}
+		_ = json.Unmarshal(ev.Payload, &ask)
+		kind, text = "approval", say.T("它要你批准一步，但这条请求没能存下来，已经替你拒绝，没有执行。")
+		_ = h.nodes.SendResolveApproval(ctx, sess.NodeID, protocol.ResolveApprovalParams{ApprovalID: ask.ID, SessionID: sess.ID, Resolver: "hub"})
+	case protocol.EventSessionCompleted, protocol.EventSessionError:
+		turns, _ := openTurns(ctx, h)
+		giveUp(ctx, h, sess, turns[sess.ID], orphanUnsaved)
+		return
+	}
+	th, err := h.store.GetThread(ctx, sess.ThreadID)
+	if err != nil {
+		return
+	}
+	// Once for each kind in a turn, however many there are.
+	_, _ = h.store.AppendMessage(ctx, domain.Message{
+		ID:     domain.MessageID("msg_" + domain.ComputeHash(string(sess.ID), commandID(meta.ID, meta.Command), kind)[:26]),
+		ChatID: th.ChatID, ThreadID: th.ID, SessionID: sess.ID, SenderType: "system", SenderID: "hub", Direction: "internal", Content: text,
+	})
+	h.bus.Publish("thread.updated", map[string]any{"thread_id": th.ID})
+}
+
+func takeUsage(ctx context.Context, h *Hub, ev protocol.NodeEventParams, th domain.Thread, sess domain.Session, meta turnMeta) error {
+	var p struct {
+		Model        string  `json:"model"`
+		InputTokens  int64   `json:"input_tokens"`
+		CachedTokens int64   `json:"cached_tokens"`
+		CacheWrite   int64   `json:"cache_write"`
+		OutputTokens int64   `json:"output_tokens"`
+		CostUSD      float64 `json:"cost_usd"`
+		PrefixReused bool    `json:"prefix_reused"`
+	}
+	_ = json.Unmarshal(ev.Payload, &p)
+	if p.Model == "" {
+		p.Model = sess.Model
+	}
+	err := h.store.RecordUsage(ctx, domain.UsageEvent{
+		ID:                recordID("usg_", commandID(meta.ID, meta.Command), ev),
+		SessionID:         sess.ID,
+		ThreadID:          th.ID,
+		MissionID:         th.MissionID,
+		NodeID:            sess.NodeID,
+		Harness:           sess.Harness,
+		Model:             p.Model,
+		InputTokens:       p.InputTokens,
+		CachedInputTokens: p.CachedTokens,
+		CacheWriteTokens:  p.CacheWrite,
+		OutputTokens:      p.OutputTokens,
+		CostUSD:           p.CostUSD,
+		PrefixReused:      p.PrefixReused,
+	})
+	if err != nil && !store.Refused(err) { // refused: counted already
+		return err
+	}
+	h.noteTurnUsage(string(sess.ID), p.CostUSD)
+	if h.feishuLive != nil {
+		input := p.InputTokens
+		if sess.Harness == domain.HarnessCC {
+			input += p.CachedTokens + p.CacheWrite
+		}
+		h.feishuLive.OnUsageReported(th.ID, sess.ID, p.Model, input, p.OutputTokens, p.CostUSD)
+	}
+	return nil
+}

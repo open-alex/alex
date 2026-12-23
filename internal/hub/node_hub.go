@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -23,7 +22,9 @@ import (
 )
 
 type nodeConn struct {
-	replayThrough  int64 // read loop only
+	replayThrough  int64 // read loop only, as are the next two
+	stuck          stuck
+	outdated       bool // reportedActive is from before the trouble; the next report brings a new one
 	reportedActive []domain.SessionID
 	registered     bool
 	managedVersion int
@@ -76,7 +77,9 @@ type NodeHub struct {
 	onReconcile  func(ctx context.Context, nodeID domain.NodeID, activeIDs []domain.SessionID)
 	onAnswer     func(ctx context.Context, conn *nodeConn, id string, refused *protocol.WireError) // to a request nobody waits on
 
-	silence time.Duration
+	onLeftOut func(ctx context.Context, ev protocol.NodeEventParams)
+	silence   time.Duration
+	retry     time.Duration // first pause before a record that could not be stored is asked for again
 
 	mu         sync.RWMutex
 	conns      map[domain.NodeID]*nodeConn
@@ -120,6 +123,7 @@ func NewNodeHub(st *store.Store, gw *MCPGateway, slots *SlotManager, onEvent Eve
 		gateway:    gw,
 		onEvent:    onEvent,
 		silence:    deviceSilence,
+		retry:      time.Second,
 		conns:      make(map[domain.NodeID]*nodeConn),
 		pendingRPC: make(map[string]rpcWaiter),
 	}
@@ -188,7 +192,7 @@ func (nh *NodeHub) ServeWS(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			cs := websocket.CloseStatus(err)
 			if cs != websocket.StatusNormalClosure && cs != websocket.StatusGoingAway && r.Context().Err() == nil {
-				fmt.Fprintf(os.Stderr, "alex hub: node %q ws closed: %v\n", node.ID, err)
+				deviceLog.Printf("node %q ws closed: %v", node.ID, err)
 			}
 			return
 		}
@@ -372,30 +376,7 @@ func (nh *NodeHub) handleMessage(ctx context.Context, nc *nodeConn, nodeID domai
 			return
 		}
 		ev.NodeID = nodeID
-		cur, err := nh.store.GetNode(ctx, nodeID)
-		if err != nil {
-			_ = nc.conn.CloseNow()
-			return
-		}
-		// Idempotent strict replay protection: only process strictly newer seqs, still ack cleanly.
-		if ev.Seq > cur.LastHubEventSeq {
-			if nh.onEvent != nil {
-				if err := nh.onEvent(context.WithValue(ctx, nodeReadLoopKey{}, nodeID), ev); err != nil {
-					_ = nc.conn.CloseNow()
-					return
-				}
-			}
-			if err := nh.store.UpdateNodeAckSeq(ctx, nodeID, ev.Seq); err != nil {
-				_ = nc.conn.CloseNow()
-				return
-			}
-		}
-		if nc.replayThrough != 0 && ev.Seq >= nc.replayThrough {
-			nc.replayThrough = 0
-			nh.notifyReconcile(ctx, nodeID, nc.reportedActive)
-		}
-		ackBytes, _ := json.Marshal(protocol.AckEventsParams{UpToSeq: ev.Seq})
-		_ = nc.send(ctx, protocol.WireMessage{Method: protocol.MethodAckEvents, Params: ackBytes})
+		nh.take(ctx, nc, ev)
 
 	case protocol.MethodNodeMCPProxy:
 		var req protocol.MCPProxyRequest

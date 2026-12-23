@@ -51,6 +51,7 @@ func (h *Hub) ReconcileOrphanSessions(ctx context.Context, nodeID domain.NodeID,
 const (
 	orphanOnReturn = "node reconnected without this active session"
 	orphanLost     = "node did not come back"
+	orphanUnsaved  = "the ending could not be stored"
 )
 
 // ReconcileOfflineOrphans gives up the turns of devices nothing was heard from
@@ -60,13 +61,9 @@ func (h *Hub) ReconcileOfflineOrphans(ctx context.Context, minAge time.Duration)
 	if minAge <= 0 {
 		minAge = defaultOrphanGraceAge
 	}
-	open, err := h.store.OpenDeliveries(ctx)
+	turns, err := openTurns(ctx, h)
 	if err != nil {
 		return 0, err
-	}
-	turns := map[domain.SessionID]store.Delivery{}
-	for _, d := range open {
-		turns[d.Item.SessionID] = d
 	}
 	reconciled := 0
 	for _, status := range []domain.SessionStatus{domain.SessionStarting, domain.SessionRunning, domain.SessionWaitingApproval} {
@@ -75,28 +72,41 @@ func (h *Hub) ReconcileOfflineOrphans(ctx context.Context, minAge time.Duration)
 			return reconciled, err
 		}
 		for _, sess := range sessions {
-			d, tracked := turns[sess.ID]
-			if d.State == "queued" || !lost(ctx, h, sess.NodeID, sess.UpdatedAt, minAge) {
-				continue
-			}
-			if tracked && d.Source == "mission" {
-				_ = h.store.MarkMissionUnknown(ctx, d.Item.MissionID, d.Item.ID)
-			}
-			if !h.reconcileSingleOrphan(ctx, sess, orphanLost) {
-				continue
-			}
-			reconciled++
-			if tracked {
-				_ = h.finishDelivery(ctx, sess.ID, d.Item.ID, "needs_review")
+			d := turns[sess.ID]
+			if d.State != "queued" && lost(ctx, h, sess.NodeID, sess.UpdatedAt, minAge) && giveUp(ctx, h, sess, d, orphanLost) {
+				reconciled++
 			}
 		}
 	}
 	return reconciled, nil
 }
 
+func openTurns(ctx context.Context, h *Hub) (map[domain.SessionID]store.Delivery, error) {
+	open, err := h.store.OpenDeliveries(ctx)
+	turns := map[domain.SessionID]store.Delivery{}
+	for _, d := range open {
+		turns[d.Item.SessionID] = d
+	}
+	return turns, err
+}
+
+// giveUp settles a turn whose ending Alex will not get, with its delivery if it
+// has one.
+func giveUp(ctx context.Context, h *Hub, sess domain.Session, d store.Delivery, reason string) bool {
+	if d.Source == "mission" {
+		_ = h.store.MarkMissionUnknown(ctx, d.Item.MissionID, d.Item.ID)
+	}
+	done := h.reconcileSingleOrphan(ctx, sess, reason)
+	_ = h.store.SettleDelivery(ctx, d.Item.ID, sess.ID, "needs_review")
+	return done
+}
+
 func (h *Hub) reconcileSingleOrphan(ctx context.Context, sess domain.Session, reason string) bool {
-	content := say.T("会话因%s中断，槽位已释放；可直接继续追问或新建会话。", say.T("设备重连后原执行已退出"))
-	if reason == orphanLost {
+	content := say.T("设备重新连上时，这一轮已经中断，不在它上面跑了，做到哪了还不清楚。核对后可以接着说。")
+	switch reason {
+	case orphanUnsaved:
+		content = say.T("这一轮在设备上已经结束，但它的收尾没能存下来，所以结果标成未确认。核对后可以接着说。")
+	case orphanLost:
 		content = say.T("设备一天没有回来，不再等它了，还不知道这一轮做到哪了。可以接着说，或者换一台设备做。它回来后要是有结果，会补在这里。")
 	}
 	if err := h.store.UpdateSessionStatus(ctx, sess.ID, domain.SessionOutcomeUnknown, "", "", ""); err != nil {
