@@ -424,6 +424,28 @@ func TestResultGoesBackToWhereHeAsked(t *testing.T) {
 	r.want(2, "看新提交", "已停下") // as for any other task, and once
 }
 
+// He is not there when it stops for his approval, so he is told where he asked for it.
+func TestOwnerHearsThatARunWaitsForHim(t *testing.T) {
+	r := started(t)
+	res := r.say("", "每小时看看新提交，有的话告诉我")
+	r.asks(res, map[string]any{"action": "schedule", "what": "do", "name": "看新提交", "then": "看 /work/repo 的新提交", "cron": "@every 1h", "news_only": true})
+	r.finish(res)
+	run := r.run()
+	r.ask(run, "ap_1", "git fetch")
+	r.tick(20 * time.Second)
+	if said := newsIn(t, r.h, res.ThreadID); len(said) != 0 {
+		t.Fatalf("told while he may be settling it: %q", said)
+	}
+	r.tick(time.Minute)
+	r.tick(time.Minute)
+	r.want(1, "看新提交", "git fetch") // the card with the buttons, and no other
+	said := newsIn(t, r.h, res.ThreadID)
+	if len(said) != 1 || !r.unread(res.ThreadID) {
+		t.Fatalf("%q", said)
+	}
+	has(t, said[0], "「看新提交」", "/c/"+string(run.ThreadID), "等你批准")
+}
+
 func (d *stopDevice) finds(cmd protocol.DispatchCommandParams, text string) {
 	d.t.Helper()
 	d.event(cmd.SessionID, protocol.EventSessionStarted, map[string]any{"command_id": cmd.CommandID, "cli_session_ref": "cli-" + string(cmd.SessionID)})
@@ -444,7 +466,7 @@ func TestRunKnowsWhatTheOwnerSaid(t *testing.T) {
 	eight := time.Date(2026, 12, 24, 8, 0, 0, 0, time.Local)
 	clocked(t, h, eight)
 	run := mac.dispatched(2)
-	has(t, run.UserPrompt, "看新提交", "他不在场", "每天早上8点看看有没有新提交，有的话告诉我", nothingNew)
+	has(t, run.UserPrompt, "看新提交", "他不在场", "批不了命令", "每天早上8点看看有没有新提交，有的话告诉我", nothingNew)
 	if run.ThreadID == res.ThreadID || listed(t, h, id).LastRun == nil {
 		t.Error("runs in the conversation he talks in")
 	}

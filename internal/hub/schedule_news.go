@@ -123,7 +123,14 @@ func reportBack(ctx context.Context, h *Hub, list []domain.Trigger) {
 			if i == 5 || r.Row <= tr.State.Told { // it comes by every few seconds
 				break
 			}
-			if r.Status == "in_flight" || r.Status == "interrupted" { // he stopped it himself
+			if r.Status == "interrupted" { // he stopped it himself
+				continue
+			}
+			if r.Status == "in_flight" {
+				if held, err := h.store.HeldUp(ctx, r.Thread, h.now().Add(-noticeDelay)); err == nil && held {
+					run := say.T("[%s 那次](/c/%s)", pastTime(r.Begun, h.now()), string(r.Thread))
+					_ = tellBack(ctx, h, nil, tr, "news-held-"+string(r.Message), say.T("「%s」%s停下来等你批准，批了才接着做。", tr.Name, run), false)
+				}
 				continue
 			}
 			text, ring, err := outcome(ctx, h, tr, r)
@@ -190,7 +197,7 @@ func aloneNotes(ctx context.Context, h *Hub, tr domain.Trigger, runs []store.Tri
 		return ""
 	}
 	var b strings.Builder
-	b.WriteString("\n\n[Alex 的记录] 这是本人定好的事，现在到点了，由你来做。他不在场，答不了问题，也不用再定时。做完后你的最后一条答复会原样发给他：先说结论，写短。")
+	b.WriteString("\n\n[Alex 的记录] 这是本人定好的事，现在到点了，由你来做。他不在场，答不了问题，也批不了命令：停下来等他批准，这件事就耽误了。查看的时候一次只跑一条最简单的只读命令，不要用分号、&&、管道或 $ 拼接。不用再定时。做完后你的最后一条答复会原样发给他：先说结论，写短。")
 	if tr.Said != "" {
 		b.WriteString("\n他定的时候说的原话：「" + shorten(tr.Said, 400) + "」")
 	}

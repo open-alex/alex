@@ -105,6 +105,13 @@ func (s *Store) NewsBefore(ctx context.Context, tid domain.ThreadID, words domai
 	return out, rows.Err()
 }
 
+// HeldUp tells whether the work in a conversation has been waiting for the owner's
+// approval since then.
+func (s *Store) HeldUp(ctx context.Context, tid domain.ThreadID, since time.Time) (held bool, err error) {
+	err = s.reader.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM approvals WHERE thread_id=? AND status='pending' AND julianday(created_at)<=julianday(?))`, tid, dueTime(since)).Scan(&held)
+	return held, err
+}
+
 // SetUnread says whether something in a conversation waits to be seen, and tells
 // whether that is new.
 func (s *Store) SetUnread(ctx context.Context, tid domain.ThreadID, unread bool) (bool, error) {

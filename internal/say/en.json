@@ -169,6 +169,7 @@
   "。这个任务跑成功之前，再失败不再重复提醒": ". Until this task works again, you will not be told about further failures",
   "「%s」": "“%s”",
   "「%s」%s 还要它做，就再说一次。": "“%s”: %s Say it again if you still want it done.",
+  "「%s」%s停下来等你批准，批了才接着做。": "“%s”: %s has stopped for your approval and goes on once you give it.",
   "「%s」%s没做成：%s。%s。": "\"%s\", %s did not work out: %s. %s.",
   "「%s」%s的结果：": "\"%s\", result of %s:",
   "「%s」发布并通过健康检查": "“%s” is released and passes its health check",
