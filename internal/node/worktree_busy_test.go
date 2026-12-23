@@ -294,7 +294,8 @@ func TestMergeLosesNothingThatIsBeingWritten(t *testing.T) {
 func TestNothingIsSavedIntoWhatIsGoing(t *testing.T) {
 	t.Parallel()
 	for i := range 12 {
-		o := newOwnDir(t, "mkdir zz; for i in $(seq 1000); do echo $i > zz/$i; done")
+		o := newOwnDir(t, "")
+		o.own("mkdir out; cd out; mkdir $(seq 1000)") // there is something to look through
 		own := gitDir{root: o.WorktreePath}
 		itsGit, err := own.run(t.Context(), "rev-parse", "--absolute-git-dir")
 		if err != nil {
