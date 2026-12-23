@@ -1,6 +1,7 @@
 package protocol
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -28,6 +29,15 @@ func TestHumanizeToolRegisteredInternalTools(t *testing.T) {
 				t.Errorf("HumanizeTool(%q).DisplayName leaked raw prefix: %q", variant, lbl.DisplayName)
 			}
 		}
+	}
+}
+
+// Claude Code hides the description of a server tool until it searches for it,
+// and nothing in the name says that goals and waits are asked for here.
+func TestOwnerRequestIsAlwaysShownToClaude(t *testing.T) {
+	raw, err := json.Marshal(ownerRequestTool())
+	if err != nil || !strings.Contains(string(raw), `"_meta":{"anthropic/alwaysLoad":true}`) {
+		t.Fatal(string(raw), err)
 	}
 }
 
