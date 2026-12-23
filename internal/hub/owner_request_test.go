@@ -441,7 +441,7 @@ func TestOneSentenceIsCarriedOutOnce(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		node.Harnesses = append(node.Harnesses, domain.NodeHarness{Harness: domain.HarnessCC, Status: "ready"})
+		node.Harnesses = append(node.Harnesses, domain.NodeHarness{Harness: domain.HarnessCC, Status: "ready", Capabilities: map[string]any{"asks": true}})
 		if err = h.store.UpsertNode(ctx, node); err != nil {
 			t.Fatal(err)
 		}

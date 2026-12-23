@@ -279,6 +279,7 @@ Session : Client  = 1 : n    # 多端实时同步同一 Session（含后台 Task
   - **何时坚决换新 Session**：换话题、收紧 `Persona`（强制空白新 Session 防泄密）、变更锚点、累计 `compact_count >= 2~3`、短时连续压缩熔断、以及 `Warm` 槽位里“Cache 已冷 + 高水位（`> 70%`）”的旧会话不再硬蹭。
 - **限流、额度与登录过期治理**：
   - 短时 429 在 `Node` 侧有界指数退避（最多 3 次 / ≤ 60s，可随时 `Interrupt`）；额度耗尽标 `paused_quota` + 熔断冷却，支持切模型或 `[v0.2]` 跨订阅摘要开新 `Session`；CLI 认证失效标 `auth_expired` 瞬时移出 `HardFilter`。
+  - **自动换执行器**（`internal/hub/takeover.go`）：接手的用原来那条消息，不再存第二条，附件和已经做过的步骤一起带过去，只换一次，对话里写明换了谁、为什么。下面这些情况不换，停下来写明原因：不是本人的对话；停下的那一刻还有一步没有结果，又不是查看类的工具；派过助手；做过的步骤多到交接单写不下；已经动过手而能接手的不在同一台设备；本人选的是「询问」而接手的没法停下来问。
 - **运行时句柄与硬不变量**：保留本机 `cli_resume_cmd`（`[v0.2]` 支持终端接管切 `detached_external`）、嵌套 `Subagent Cancel`、`Watchdog` 熔断及 `outcome_unknown`；严格单归属 XOR。
 
 ##### 16. `Channel`、`Client`、`Connector` 与 `MCP`

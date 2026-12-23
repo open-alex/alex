@@ -34,7 +34,7 @@ func newTalk(t *testing.T) *talk {
 	if err != nil {
 		t.Fatal(err)
 	}
-	node.Harnesses = append(node.Harnesses, domain.NodeHarness{Harness: domain.HarnessCC, Status: "ready"})
+	node.Harnesses = append(node.Harnesses, domain.NodeHarness{Harness: domain.HarnessCC, Status: "ready", Capabilities: map[string]any{"asks": true}})
 	if err = h.store.UpsertNode(t.Context(), node); err != nil {
 		t.Fatal(err)
 	}
@@ -574,11 +574,64 @@ func TestSwitchAtALimitHandsOverTheWork(t *testing.T) {
 	}
 	k.wantOut(page.String(), "ses_", "nod_", "Ledger")
 
-	// The sentence it repeated for the other executor was said once.
+	// The sentence goes on under its own name and is nowhere said twice.
+	if said := slices.DeleteFunc(k.page(), func(m domain.Message) bool { return m.SenderType != "user" }); len(said) != 2 || said[1].Content != "开始改配置" {
+		t.Fatalf("the owner's sentences are %+v", said)
+	}
 	k.answers(moved, "配置改好了")
 	later := k.send("接着说", map[string]any{"harness": "cc", "permission_mode": "plan"}, nil).LedgerBlock
 	if strings.Count(later, "开始改配置") != 1 || !strings.Contains(later, "配置改好了") {
 		t.Fatalf("handed over %s", later)
+	}
+}
+
+// What the owner takes back must not be passed on, and neither may what was said
+// with a profile he has closed since. Whoever took over then would know nothing
+// of what was done, and would do it again.
+func TestNobodyTakesOverWithoutTheNote(t *testing.T) {
+	for _, tc := range []struct {
+		name, why string
+		happens   func(k *talk)
+	}{
+		{"忘掉了一条记忆", "没有自动换执行器：做的时候有记忆或个人档案被删掉", func(k *talk) {
+			var saved []struct{ ID string }
+			if err := json.Unmarshal(k.call("GET", "/api/v1/settings/memories", nil), &saved); err != nil || len(saved) != 1 {
+				k.Fatal(saved, err)
+			}
+			k.call("DELETE", "/api/v1/settings/memories?id="+saved[0].ID, nil)
+		}},
+		{"关掉了个人档案", "没有自动换执行器：做的时候个人档案关掉了", func(k *talk) {
+			k.call("PUT", "/api/v1/settings", map[string]any{"revision": k.revision(), "name": "林舟", "style": "先给结论\n少用术语", "web_enabled": false})
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			k := newTalk(t)
+			k.call("POST", "/api/v1/settings/memories", map[string]string{"title": "蓝鸟", "content": "蓝鸟周五交付"})
+			k.call("PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]string{{"harness": "codex"}, {"harness": "cc"}}, "is_default": true})
+			work := k.send("把改动推上去", map[string]any{"tier": "workhorse", "node": nil, "harness": nil}, nil)
+			k.runs(work, "command", "shell", "git push origin main", "", "", "ok")
+			time.Sleep(2 * time.Millisecond)
+			tc.happens(k)
+			k.h.mu.Lock()
+			turn := k.h.turnPrompt[work.SessionID]
+			k.h.mu.Unlock()
+			k.fails(work, "rate_limit", "429 slow down")
+			select {
+			case next := <-k.cmds:
+				t.Fatalf("%s got %q with\n%s", next.Harness, next.UserPrompt, next.LedgerBlock)
+			case <-time.After(200 * time.Millisecond):
+			}
+			page := k.page()
+			if last := page[len(page)-1].Content; !strings.Contains(last, tc.why) {
+				t.Fatalf("it says %q", last)
+			}
+			// It can happen a moment later as well, and still nobody else begins.
+			_, err := k.h.Send(t.Context(), SendRequest{Channel: "handoff", ExternalChatID: "main", ThreadID: work.ThreadID, Harness: domain.HarnessCC, NodeName: "TestNode",
+				Prompt: turn.text, modelPrompt: turn.modelPrompt, ownerBinding: turn.ownerBinding, taken: &turn, executorSwitchReason: "x", switchedFrom: work.SessionID})
+			if last, e := k.h.store.GetLatestSessionByThread(t.Context(), work.ThreadID); err == nil || e != nil || last.ID != work.SessionID || len(k.page()) != len(page) {
+				t.Fatalf("%v, now in %+v %v", err, last, e)
+			}
+		})
 	}
 }
 

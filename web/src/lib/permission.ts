@@ -14,10 +14,10 @@ export function tierName(mode: PermissionMode): string {
   return permissionTiers.find((tier) => tier.id === mode)?.name ?? t`只读`;
 }
 
-/** The tier a program really works in. A device under its own grant goes by none of them. */
+/** The tier a program really works in. A device limited to certain directories goes by none of them. */
 export function nameInEffect(mode: PermissionMode, actual?: TierInEffect | null): string {
   if (!actual) return tierName(mode);
-  return actual.mode ? tierName(actual.mode) : t`按设备授权`;
+  return actual.mode ? tierName(actual.mode) : t`按设备规则`;
 }
 
 /** What a program does in a tier, tried out with the program itself. */

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
@@ -167,17 +168,94 @@ func TestConversationKeepsItsTier(t *testing.T) {
 	}
 }
 
+// What the settings say later is for new conversations, also in the middle of a turn.
 func TestTheProgramThatTakesOverKeepsTheTier(t *testing.T) {
-	h, mac := ownerDesk(t)
-	if w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]string{{"harness": "cc"}, {"harness": "agy"}}, "is_default": true}, nil); w.Code != 200 {
-		t.Fatalf("%d %s", w.Code, w.Body)
+	for _, tier := range []string{"default", "auto"} {
+		t.Run(tier, func(t *testing.T) {
+			h := newTestHub(t)
+			mac := newStopDevice(t, h, "mac", runs(domain.HarnessCodex, domain.HarnessCC))
+			if w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]string{{"harness": "cc"}, {"harness": "codex"}}, "is_default": true}, nil); w.Code != 200 {
+				t.Fatalf("%d %s", w.Code, w.Body)
+			}
+			settle(t, h, tier)
+			res := chat(t, h, "整理值班手册", map[string]string{"harness": "", "tier": "workhorse"})
+			first := mac.dispatched(1)
+			settle(t, h, "bypass")
+			mac.event(first.SessionID, protocol.EventSessionError, ending(first, map[string]any{"error_class": domain.ErrRateLimit, "message": "429"}))
+			if took := mac.dispatched(2); took.Harness != domain.HarnessCodex || string(took.PermissionMode) != tier {
+				t.Fatalf("%s in %s", took.Harness, took.PermissionMode)
+			}
+			if shown, _ := shownTier(t, h, res.ThreadID); shown != tier {
+				t.Fatalf("shown as %s", shown)
+			}
+		})
 	}
-	chat(t, h, "整理值班手册", map[string]string{"harness": "", "tier": "workhorse", "permission_mode": "default"})
-	first := mac.dispatched(1)
-	mac.event(first.SessionID, protocol.EventSessionError, ending(first, map[string]any{"error_class": domain.ErrRateLimit, "message": "429"}))
-	if took := mac.dispatched(2); took.Harness != domain.HarnessAgy || took.PermissionMode != domain.PermDefault {
-		t.Fatalf("%s in %s", took.Harness, took.PermissionMode)
+}
+
+// Until a device is updated its Alex takes auto for ask. With Codex that lets it
+// write in its directory without a word, which is less than auto and more than
+// ask. So what the owner did not change goes through, and ask is turned down
+// before there is a conversation.
+func TestAnOldDeviceTakesAutoAndNotAskForCodex(t *testing.T) {
+	desk := func(t *testing.T, harness domain.HarnessKind) (*Hub, *stopDevice, *mockFeishuOpenAPI) {
+		mock := newMockFeishuOpenAPI(t)
+		h, _ := setupFeishuLiveHub(t, mock, true)
+		t.Cleanup(func() { h.StopFeishu(context.Background()) })
+		h.nodes.DisconnectNode("nod_test")
+		mac := newStopDevice(t, h, "mac", runs(harness), func(d *stopDevice, _ *domain.Node) { d.old = true })
+		if w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]string{{"harness": string(harness)}}, "is_default": true}, nil); w.Code != 200 {
+			t.Fatalf("%d %s", w.Code, w.Body)
+		}
+		return h, mac, mock
 	}
+	tier := map[string]string{"harness": "", "tier": "workhorse"}
+	for harness, want := range map[domain.HarnessKind]struct{ mode, note string }{
+		domain.HarnessCC:    {"default", "现在按「询问」执行"},
+		domain.HarnessCodex: {"auto", "还不会让 Codex 自己检查有风险的步骤。它在当前目录里照样直接动手"},
+		domain.HarnessAgy:   {"auto", "它改文件、跑命令照样直接做"},
+		domain.HarnessPi:    {},
+	} {
+		t.Run(string(harness), func(t *testing.T) {
+			h, mac, _ := desk(t, harness)
+			res := chat(t, h, "整理值班手册", tier)
+			cmd := mac.dispatched(1)
+			if cmd.PermissionMode != domain.PermAuto {
+				t.Fatalf("sent out in %s", cmd.PermissionMode)
+			}
+			mac.event(cmd.SessionID, protocol.EventSessionStarted, map[string]any{"command_id": cmd.CommandID, "cli_session_ref": "native"})
+			shown, actual := shownTier(t, h, res.ThreadID)
+			switch {
+			case shown != "auto":
+				t.Fatalf("the conversation is in %s", shown)
+			case want.note == "" && actual != nil:
+				t.Fatalf("%+v", actual)
+			case want.note != "" && (actual == nil || string(actual.Mode) != want.mode || !strings.Contains(actual.Note, want.note) || !strings.Contains(actual.Note, "到设备页更新它")):
+				t.Fatalf("%+v", actual)
+			}
+		})
+	}
+	t.Run("ask in the settings", func(t *testing.T) {
+		h, mac, mock := desk(t, domain.HarnessCodex)
+		settle(t, h, "default")
+		for _, path := range []string{"/api/v1/chat/send", "/api/v1/intake/send"} {
+			w := webCall(t, h, "POST", path, map[string]string{"prompt": "整理值班手册", "tier": "workhorse"}, viaLocal)
+			if w.Code == 200 || !strings.Contains(w.Body.String(), "先更新这台设备，或者在网页上换一档权限再发") {
+				t.Errorf("%s: %d %s", path, w.Code, w.Body)
+			}
+		}
+		tellFeishu(t, h, "om_1", "整理值班手册")
+		waitForCondition(t, 5*time.Second, func() bool { return strings.Contains(mock.under("om_1"), "先更新这台设备") }, "Feishu to say why")
+		mac.noMore(0)
+		if n := threadCount(t, h); n != 0 {
+			t.Errorf("%d conversations nobody works on", n)
+		}
+		// What it is told to do works.
+		settle(t, h, "auto")
+		chat(t, h, "整理值班手册", tier)
+		if cmd := mac.dispatched(1); cmd.PermissionMode != domain.PermAuto {
+			t.Fatal(cmd.PermissionMode)
+		}
+	})
 }
 
 // Conversations from before keep what they had. Read-only ones stay so until
@@ -357,7 +435,7 @@ func TestShownTierIsTheOneInEffect(t *testing.T) {
 		"full access it drops":     {"bypass", "agy", says("default"), "default", "没有按这一档启动"},
 		"an old device in auto":    {"auto", "cc", map[string]any{}, "default", "更新"},
 		"an old device in ask":     {"default", "cc", map[string]any{}, "", ""},
-		"a device under a grant":   {"auto", "cc", says(""), "", "授权"},
+		"a device under a grant":   {"auto", "cc", says(""), "", "限定了目录"},
 		"a grant, asking":          {"default", "cc", says(""), "", ""},
 		"a program that only chat": {"auto", "pi", says(""), "", ""},
 	} {

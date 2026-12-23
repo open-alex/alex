@@ -22,22 +22,22 @@ import (
 )
 
 // The owner with a phone browser, a Feishu chat with Alex, and one device at
-// home. The test moves the clock by hand.
+// home. The test moves the clock on by hand. It also runs by itself, because the
+// store writes the real time down, and a slow machine takes some.
 type awayRig struct {
 	*testing.T
 	h      *Hub
 	mock   *mockFeishuOpenAPI
 	n      *ownerNotices
-	start  time.Time
 	passed atomic.Int64
 }
 
-func (r *awayRig) now() time.Time          { return r.start.Add(time.Duration(r.passed.Load())) }
+func (r *awayRig) now() time.Time          { return time.Now().UTC().Add(time.Duration(r.passed.Load())) }
 func (r *awayRig) forward(d time.Duration) { r.passed.Add(int64(d)) }
 
 func newAwayRig(t *testing.T) *awayRig {
 	t.Helper()
-	r := &awayRig{T: t, mock: newMockFeishuOpenAPI(t), start: time.Now().UTC()}
+	r := &awayRig{T: t, mock: newMockFeishuOpenAPI(t)}
 	h, cli := setupFeishuLiveHub(t, r.mock, true)
 	t.Cleanup(func() { h.StopFeishu(t.Context()) })
 	h.publicHubURL = "" // only the domain the owner logs in at is known
@@ -410,11 +410,12 @@ func TestFeishuTellsOwnerWhyWorkStopped(t *testing.T) {
 		why, next string
 	}{
 		{domain.ErrRateLimit, quota, "换个模型"},
-		{domain.ErrQuotaExhaust, quota, "换个模型"},
+		{domain.ErrQuotaExhaust, "额度用完了", "换个模型"},
+		{"no_credit", "账户余额不足", "先充值"},
 		{domain.ErrAuthInvalid, "登录失效", "重新登录"},
 		{domain.ErrAPI5xx, "模型服务出错", "说「继续」"},
 		{domain.ErrTimeout, "太久没有回应", "说「继续」"},
-		{domain.ErrProtocol, "执行程序中途退出", "说「继续」"},
+		{domain.ErrProtocol, "执行器报了错", "说「继续」"},
 		{"device lost", "设备中途断开", "核对"},
 	} {
 		t.Run(string(tc.class), func(t *testing.T) {
@@ -497,7 +498,7 @@ func TestFeishuConversationCutOffByRestart(t *testing.T) {
 	r.wait(50 * time.Second)
 	r.tap("apr_cut", "approve")
 	r.fail(res, domain.ErrAPI5xx, "503")
-	r.settled("om_cut", "503")
+	r.settled("om_cut", "没做完：模型服务出错")
 	r.wait(5 * time.Minute)
 	r.want(0) // all of it was told in the conversation
 }
@@ -532,7 +533,7 @@ func TestFeishuRetryCutOffByRestart(t *testing.T) {
 			r.want(0)
 		} else {
 			r.fail(again, domain.ErrAPI5xx, "503")
-			r.settled("om_failed_card", "503")
+			r.settled("om_failed_card", "没做完：模型服务出错")
 			r.wait(5 * time.Minute)
 			r.want(0) // said once is enough
 		}
@@ -645,7 +646,7 @@ func TestFeishuRetriesDoNotBuzzAgain(t *testing.T) {
 func TestFeishuNoCardWhileAnotherModelTakesOver(t *testing.T) {
 	r := started(t)
 	if err := r.h.store.UpsertNode(t.Context(), domain.Node{ID: "nod_test", Name: "TestNode", Status: domain.NodeOnline, Harnesses: []domain.NodeHarness{
-		{Harness: domain.HarnessCodex, Status: "ready"}, {Harness: domain.HarnessCC, Status: "ready"},
+		{Harness: domain.HarnessCodex, Status: "ready", Capabilities: map[string]any{"asks": true}}, {Harness: domain.HarnessCC, Status: "ready", Capabilities: map[string]any{"asks": true}},
 	}}); err != nil {
 		t.Fatal(err)
 	}

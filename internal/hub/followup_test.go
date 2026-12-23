@@ -289,7 +289,7 @@ func TestWordsTheDeviceRefusesAreDoneNext(t *testing.T) {
 func TestWaitingWordsFollowWhoeverTookOver(t *testing.T) {
 	h := newTestHub(t)
 	mac := newStopDevice(t, h, "mac")
-	if w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]string{{"harness": "cc"}, {"harness": "agy"}}, "is_default": true}, nil); w.Code != 200 {
+	if w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]string{{"harness": "cc"}, {"harness": "fake"}}, "is_default": true}, nil); w.Code != 200 {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 	res := chat(t, h, "整理值班手册", map[string]string{"harness": "", "tier": "workhorse"})
@@ -302,18 +302,112 @@ func TestWaitingWordsFollowWhoeverTookOver(t *testing.T) {
 	tell(t, h, res.ThreadID, "再补一段说明", map[string]any{"harness": "cc", "effort": "high"})
 	mac.event(first.SessionID, protocol.EventSessionError, ending(first, map[string]any{"error_class": domain.ErrRateLimit, "message": "429"}))
 	took := mac.dispatched(2)
-	if took.Harness != domain.HarnessAgy || took.UserPrompt != "整理值班手册" {
+	if took.Harness != domain.HarnessFake || took.UserPrompt != "整理值班手册" {
 		t.Fatalf("%s: %q", took.Harness, took.UserPrompt)
 	}
 	wantWaiting(t, h, res.ThreadID, "held", "", "顺便把标题改短", "再补一段说明")
 	mac.done(took)
 	next := mac.dispatched(3)
-	if next.Harness != domain.HarnessAgy || next.UserPrompt != "顺便把标题改短" {
+	if next.Harness != domain.HarnessFake || next.UserPrompt != "顺便把标题改短" {
 		t.Fatalf("%s: %q", next.Harness, next.UserPrompt)
 	}
 	mac.done(next)
 	if own := mac.dispatched(4); own.Harness != domain.HarnessCC || own.Effort != "high" {
 		t.Fatalf("a choice of the owner's got lost: %s %s", own.Harness, own.Effort)
+	}
+}
+
+// The device may say that it took words in after it has said that the executor
+// hit its limit. Whoever takes the turn over knows nothing of them then. They
+// become the next turn, unless the first one may have acted on them already.
+func TestWordsTakenInAtTheLimitAreNotLost(t *testing.T) {
+	for name, c := range map[string]struct {
+		before, after string // what the executor does before and after it hears the words
+		end           func(*stopDevice, protocol.DispatchCommandParams)
+		alone         bool // nobody else goes on
+		sent, held    bool
+	}{
+		"换了执行器": {held: true},
+		"换了执行器，之前做过别的步骤":   {before: "make test", held: true},
+		"换了执行器，之后又做了几步":    {after: "make title"},
+		"换了执行器，之后只看了看":     {after: "Read", held: true},
+		"没有人接手":            {alone: true, sent: true},
+		"没有人接手，之后又做了几步":    {alone: true, after: "make title", sent: true},
+		"第一家做完了":           {end: (*stopDevice).done, sent: true},
+		"第一家做完了，说完之后又做了几步": {end: (*stopDevice).done, after: "make title", sent: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := newTestHub(t)
+			slow := make(chan struct{})
+			mac := newStopDevice(t, h, "mac", runs(domain.HarnessCodex, domain.HarnessCC), func(d *stopDevice, _ *domain.Node) { d.slow = slow })
+			tier := []map[string]string{{"harness": "codex"}, {"harness": "cc"}}
+			if c.alone {
+				tier = tier[:1]
+			}
+			if w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": tier, "is_default": true}, nil); w.Code != 200 {
+				t.Fatalf("%d %s", w.Code, w.Body)
+			}
+			res := chat(t, h, "整理值班手册", map[string]string{"harness": "", "tier": "workhorse"})
+			first := mac.dispatched(1)
+			mac.works(first, "cli-1")
+			step := func(id, what string) {
+				p := map[string]any{"id": id, "kind": "command", "tool": "shell", "target": what, "status": "ok"}
+				if what == "Read" {
+					p["kind"], p["tool"] = "file", what
+				}
+				if what != "" {
+					mac.event(first.SessionID, protocol.EventToolStarted, ending(first, p))
+					mac.event(first.SessionID, protocol.EventToolCompleted, ending(first, p))
+				}
+			}
+			step("trn_1", c.before)
+			answer := make(chan string, 1)
+			go func() {
+				answer <- webCall(t, h, "POST", "/api/v1/chat/send", map[string]any{"thread_id": res.ThreadID, "prompt": "顺便把标题改短"}, viaLocal).Body.String()
+			}()
+			var words protocol.SteerTurnParams
+			mac.wait(protocol.MethodSteerTurn, 1, &words)
+			step("trn_2", c.after)
+			if c.end != nil {
+				c.end(mac, first)
+			} else {
+				mac.event(first.SessionID, protocol.EventSessionError, ending(first, map[string]any{"error_class": domain.ErrRateLimit, "message": "429"}))
+			}
+			close(slow)
+			out := <-answer
+			if strings.Contains(out, `"steered":true`) != c.sent || !c.sent && !c.held && !strings.Contains(out, "没有送到") {
+				t.Errorf("the page is told: %s", out)
+			}
+			said := strings.Contains(openThread(t, h, res.ThreadID).said(), "user: 顺便把标题改短")
+			if said != c.sent {
+				t.Errorf("it stands among what an executor has read: %v", said)
+			}
+			if c.sent {
+				wantWaiting(t, h, res.ThreadID, "", "")
+				mac.noMore(1)
+				return
+			}
+			took := mac.dispatched(2)
+			if took.Harness != domain.HarnessCC || took.UserPrompt != "整理值班手册" {
+				t.Fatalf("%s got %q", took.Harness, took.UserPrompt)
+			}
+			if !c.held {
+				wantWaiting(t, h, res.ThreadID, "unsent", "不确定之前那个有没有照做", "顺便把标题改短")
+				mac.done(took)
+				mac.noMore(2)
+				return
+			}
+			wantWaiting(t, h, res.ThreadID, "held", "等它做完就发", "顺便把标题改短")
+			mac.done(took)
+			if next := mac.dispatched(3); next.Harness != domain.HarnessCC || next.UserPrompt != "顺便把标题改短" {
+				t.Fatalf("%s got %q", next.Harness, next.UserPrompt)
+			}
+			mac.noMore(3)
+			if n := strings.Count(openThread(t, h, res.ThreadID).said(), "user: 顺便把标题改短"); n != 1 {
+				t.Errorf("it stands there %d times", n)
+			}
+		})
 	}
 }
 

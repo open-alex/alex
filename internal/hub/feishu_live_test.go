@@ -417,7 +417,7 @@ func setupFeishuHubWithDispatch(t *testing.T, mock *mockFeishuOpenAPI, showProce
 		ID:        "nod_test",
 		Name:      "TestNode",
 		Status:    domain.NodeOnline,
-		Harnesses: []domain.NodeHarness{{Harness: domain.HarnessCodex, Status: "ready"}},
+		Harnesses: []domain.NodeHarness{{Harness: domain.HarnessCodex, Status: "ready", Capabilities: map[string]any{"asks": true}}},
 	}); err != nil {
 		t.Fatalf("UpsertNode: %v", err)
 	}

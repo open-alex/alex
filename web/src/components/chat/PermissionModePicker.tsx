@@ -30,7 +30,8 @@ interface PickerProps {
   /** What the last turn really worked in. */
   actual?: TierInEffect | null;
   onChange: (next: Tier) => void;
-  activeHarness?: string;
+  /** See whoRuns. */
+  runs: { harness?: string; limits: string[] };
   /** What the choice is for. */
   scope: string;
   disabled?: boolean;
@@ -42,7 +43,7 @@ export function PermissionModePicker({
   value,
   actual,
   onChange,
-  activeHarness,
+  runs: { harness: activeHarness, limits },
   scope,
   disabled = false,
   popoverSide = "top",
@@ -124,6 +125,13 @@ export function PermissionModePicker({
           {value === "plan" && (
             <p className="m-0 text-[11.5px] leading-snug text-[var(--ink-2)]" data-perm-plan>{t`这条对话现在只读，不改文件。选一档之后才会动手。`}</p>
           )}
+          {/* Antigravity's notes are with the modes they are about. */}
+          {activeHarness !== "agy" && limits.map((text) => (
+            <div key={text} className="flex items-start gap-1 text-[11px] leading-snug text-[var(--attention-fg)] [overflow-wrap:anywhere]">
+              <AlertTriangle className="mt-[2px] size-3 shrink-0" strokeWidth={1.75} />
+              <span>{text}</span>
+            </div>
+          ))}
 
           <div className="flex flex-col gap-1">
             {permissionTiers.map((tier) => {

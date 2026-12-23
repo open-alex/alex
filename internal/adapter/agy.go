@@ -2,6 +2,7 @@ package adapter
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -154,8 +155,9 @@ func (a *AgyAdapter) execTurn(ctx context.Context, r *process, req protocol.Adap
 		a.emitError(req.SessionID, domain.ErrProtocol, "read agy stream: "+readErr.Error())
 		return
 	}
+	reported := agyReported(stderrBuf.String())
 	if failedClass != "" {
-		a.emitError(req.SessionID, failedClass, failedMsg)
+		a.emitError(req.SessionID, cmp.Or(reported, failedClass), failedMsg)
 		return
 	}
 	if waitErr != nil && !gotResult {
@@ -163,7 +165,7 @@ func (a *AgyAdapter) execTurn(ctx context.Context, r *process, req protocol.Adap
 		if errMsg == "" {
 			errMsg = waitErr.Error()
 		}
-		a.emitError(req.SessionID, classifyAgyError(strings.ReplaceAll(errMsg, req.ResumeRef, "")), errMsg)
+		a.emitError(req.SessionID, cmp.Or(reported, agyFailure(errMsg)), errMsg)
 		return
 	}
 	if finalText == "" {
@@ -283,7 +285,7 @@ func ParseAgyStreamLine(sid domain.SessionID, model, line string) (ev *protocol.
 				if msg == "" {
 					msg = respText
 				}
-				return usageEv, true, true, classifyAgyError(msg), msg
+				return usageEv, true, true, agyFailure(msg), msg
 			}
 			// Some versions only send the public answer alongside the usage.
 			usageEv.Text = strings.TrimRight(respText, "\n")
@@ -294,7 +296,7 @@ func ParseAgyStreamLine(sid domain.SessionID, model, line string) (ev *protocol.
 			if msg == "" {
 				msg = respText
 			}
-			return nil, true, true, classifyAgyError(msg), msg
+			return nil, true, true, agyFailure(msg), msg
 		}
 		if respText != "" {
 			return &protocol.AdapterEvent{
@@ -326,18 +328,4 @@ func (a *AgyAdapter) emitError(sid domain.SessionID, cls domain.ErrorClass, msg 
 		ErrorClass:   cls,
 		ErrorMessage: msg,
 	})
-}
-
-func classifyAgyError(msg string) domain.ErrorClass {
-	low := strings.ToLower(msg)
-	switch {
-	case strings.Contains(low, "429") || strings.Contains(low, "rate_limit") || strings.Contains(low, "quota") || strings.Contains(low, "exhausted"):
-		return domain.ErrRateLimit
-	case strings.Contains(low, "401") || strings.Contains(low, "unauthorized") || strings.Contains(low, "not logged in") || strings.Contains(low, "auth"):
-		return domain.ErrAuthInvalid
-	case strings.Contains(low, "503") || strings.Contains(low, "502") || strings.Contains(low, "500"):
-		return domain.ErrAPI5xx
-	default:
-		return domain.ErrProtocol
-	}
 }

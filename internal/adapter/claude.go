@@ -12,6 +12,7 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/say"
 )
 
 // ClaudeAdapter runs the official `claude` binary in structured stream-json mode
@@ -175,9 +176,18 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 	var lastText string
 	var streamedText strings.Builder
 	tools := map[string]string{}
+	tasks := newClaudeTasks()
 	var partial bool
 	var gotResult bool
+	var failed *protocol.AdapterEvent
+	var trouble claudeTrouble
 	resolvedModel := req.Model
+	var used claudeUsage
+	report := func(ev protocol.AdapterEvent, ok bool) {
+		if ev.SessionID, ev.Model = req.SessionID, resolvedModel; ok {
+			c.emit(ev)
+		}
+	}
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
 		if line == "" {
@@ -188,6 +198,8 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 			continue
 		}
 		typ, _ := raw["type"].(string)
+		trouble.hear(raw)
+		used.hear(raw)
 		switch typ {
 		case "stream_event":
 			if ev, ok := raw["event"].(map[string]any); ok {
@@ -241,6 +253,10 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 					PermissionMode: claudeSays(raw["permissionMode"], req.Grant != nil),
 				})
 			}
+			if id, name, status := tasks.hear(raw); id != "" {
+				summary, _ := raw["summary"].(string)
+				c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "tool_completed", ToolKind: claudeToolKind(name), ToolName: name, ToolCallID: id, ToolOutput: summary, ToolStatus: status})
+			}
 		case "assistant":
 			if msg, ok := raw["message"].(map[string]any); ok {
 				if arr, ok := msg["content"].([]any); ok {
@@ -253,7 +269,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 						case "text":
 							if t, _ := m["text"].(string); t != "" {
 								lastText = t
-								if !partial {
+								if !partial && raw["error"] == nil { // that one is no answer
 									c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "delta", Text: t})
 								}
 								partial = false
@@ -296,6 +312,9 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 							continue
 						}
 						isErr, _ := m["is_error"].(bool)
+						if !isErr && tasks.goesOn(id, name, raw["tool_use_result"]) {
+							continue
+						}
 						status := "ok"
 						if isErr {
 							status = "error"
@@ -319,35 +338,26 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 		case "result":
 			gotResult = true
 			isErr, _ := raw["is_error"].(bool)
-			reason, _ := raw["terminal_reason"].(string)
 			resText, _ := raw["result"].(string)
 			if resText != "" {
 				lastText = resText
 			}
-			if usage, ok := raw["usage"].(map[string]any); ok {
-				inTok := int64FromAny(usage["input_tokens"])
-				ccTok := int64FromAny(usage["cache_creation_input_tokens"])
-				crTok := int64FromAny(usage["cache_read_input_tokens"])
-				outTok := int64FromAny(usage["output_tokens"])
-				cost, _ := raw["total_cost_usd"].(float64)
-				c.emit(protocol.AdapterEvent{
-					SessionID:    req.SessionID,
-					Kind:         "usage",
-					Model:        resolvedModel,
-					InputTokens:  inTok,
-					CachedTokens: crTok,
-					CacheWrite:   ccTok,
-					OutputTokens: outTok,
-					CostUSD:      cost,
-					PrefixReused: crTok > 0,
-				})
-			}
+			report(used.result(raw))
 			if isErr {
-				errClass := classifyClaudeError(reason, lastText)
-				_ = cmd.Wait()
-				c.emitError(req.SessionID, errClass, lastText)
-				return
+				class, message, resetsAt := trouble.ended(raw, lastText)
+				if failed == nil && len(tasks.away) > 0 {
+					notice := say.T("出错了，在等后台命令结束。")
+					if class.Limited() {
+						notice = say.T("额度用完了，在等后台命令结束。")
+					}
+					c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "activity", ToolKind: protocol.ActivityNotice, Text: notice})
+				}
+				// Commands in the background go on, and it leaves once they are done.
+				// What became of them is still to come.
+				failed = &protocol.AdapterEvent{SessionID: req.SessionID, Kind: "error", ErrorClass: class, ErrorMessage: message, ResetsAt: resetsAt}
+				continue
 			}
+			failed = nil
 		}
 	}
 
@@ -356,6 +366,11 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 		r.stop()
 	}
 	err = cmd.Wait()
+	report(used.unfinished())
+	if failed != nil {
+		c.emit(*failed)
+		return
+	}
 	if readErr != nil && !gotResult {
 		c.emitError(req.SessionID, domain.ErrProtocol, "read claude stream: "+readErr.Error())
 		return
@@ -375,6 +390,9 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 		c.emitError(req.SessionID, domain.ErrProtocol, "Claude stream ended without a complete response")
 		return
 	}
+	for id, name := range tasks.away { // Claude ends them together with itself
+		c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "tool_completed", ToolKind: claudeToolKind(name), ToolName: name, ToolCallID: id, ToolStatus: unclear})
+	}
 	c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "message", Text: lastText})
 	c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "completed"})
 }
@@ -392,22 +410,6 @@ func (c *ClaudeAdapter) emitError(sid domain.SessionID, cls domain.ErrorClass, m
 	})
 }
 
-func classifyClaudeError(reason, text string) domain.ErrorClass {
-	low := strings.ToLower(reason + " " + text)
-	switch {
-	case strings.Contains(low, "safeguards flagged") || strings.Contains(low, "policy_blocked"):
-		return domain.ErrPolicyBlocked
-	case strings.Contains(low, "429") || strings.Contains(low, "rate_limit"):
-		return domain.ErrRateLimit
-	case strings.Contains(low, "401") || strings.Contains(low, "unauthorized") || strings.Contains(low, "auth") || strings.Contains(low, "not logged in"):
-		return domain.ErrAuthInvalid
-	case strings.Contains(low, "503") || strings.Contains(low, "502") || strings.Contains(low, "500") || reason == "api_error":
-		return domain.ErrAPI5xx
-	default:
-		return domain.ErrProtocol
-	}
-}
-
 func int64FromAny(v any) int64 {
 	if f, ok := v.(float64); ok {
 		return int64(f)
@@ -422,6 +424,8 @@ func claudeToolKind(name string) string {
 		return ""
 	case strings.HasPrefix(low, "mcp__") || strings.HasPrefix(low, "alex_"):
 		return "mcp"
+	case slices.Contains([]string{"agent", "task", "sendmessage", "workflow"}, low) || strings.HasSuffix(low, "_subagent"):
+		return "agent" // it works out of sight
 	case strings.Contains(low, "bash") || strings.Contains(low, "shell") || strings.Contains(low, "command"):
 		return "command"
 	case strings.Contains(low, "read") || strings.Contains(low, "write") || strings.Contains(low, "edit") || strings.Contains(low, "glob"):
@@ -438,7 +442,7 @@ func extractToolTarget(input any) string {
 	if !ok {
 		return ""
 	}
-	for _, k := range []string{"command", "file_path", "path", "pattern", "query", "url"} {
+	for _, k := range []string{"command", "file_path", "path", "pattern", "query", "url", "description"} {
 		if v, _ := m[k].(string); v != "" {
 			return v
 		}

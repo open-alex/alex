@@ -419,6 +419,11 @@ msgstr "{0} input / {1, plural, one {{1} output token} other {{1} output tokens}
 msgid "{0}: {1} tokens, {2} 次"
 msgstr "{0}: {1, plural, one {{1} token} other {{1} tokens}}, {2, plural, one {{2} run} other {{2} runs}}"
 
+#. placeholder {0}: node.Name
+#: src/components/models/modelUtils.ts
+msgid "{0}：{text}"
+msgstr "{0}: {text}"
+
 #. placeholder {0}: failedModel ? (names.get(failedModel.Node) || failedModel.Node) + " · " + title(failedModel.Harness) + " · " + failedModel.Result.Problem : t`未取得两种不同模型认可且证据充分的摘要`
 #. placeholder {0}: failedModel ? (names.get(failedModel.Node) || failedModel.Node) + " · " + title(failedModel.Harness) + " · " + failedModel.Result.Problem : t`未取得两种不同模型认可且证据充分的摘要`
 #: src/pages/ProfileSources.tsx
@@ -2412,6 +2417,10 @@ msgstr "The one-time pairing token and the bootstrap download token were both re
 msgid "原一次性配对令牌已在 Hub 原子失效，无需保留终端命令。"
 msgstr "The one-time pairing token was revoked on the Hub, so you don’t need to keep the terminal command."
 
+#: src/components/chat/StoppedNotice.tsx
+msgid "原始报错"
+msgstr "Original error"
+
 #: src/components/WaitContext.tsx
 msgid "原对话"
 msgstr "Original chat"
@@ -3428,11 +3437,6 @@ msgstr "Interrupted"
 msgid "已中断 · 结果待核对"
 msgstr "Interrupted · result needs checking"
 
-#. placeholder {0}: cmd || t`命令`
-#: src/components/chat/LiveExecutionTimeline.tsx
-msgid "已中断 {0}"
-msgstr "Interrupted {0}"
-
 #: src/pages/OverviewPage.tsx
 msgid "已交付"
 msgstr "Delivered"
@@ -4256,10 +4260,6 @@ msgstr "Forget"
 msgid "忘记这条记录？"
 msgstr "Forget this record?"
 
-#: src/pages/ChatPage.tsx
-msgid "快捷键"
-msgstr "Shortcuts"
-
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "快照回退"
 msgstr "Snapshot rollback"
@@ -4794,8 +4794,8 @@ msgid "按设备"
 msgstr "By device"
 
 #: src/lib/permission.ts
-msgid "按设备授权"
-msgstr "Device's grant"
+msgid "按设备规则"
+msgstr "By the device’s rules"
 
 #: src/pages/CapabilityList.tsx
 msgid "按需启用"
@@ -5191,6 +5191,10 @@ msgstr "It changes and deletes files, runs commands, goes online and pushes code
 #: src/pages/ChannelsPage.tsx
 msgid "改用手动填写"
 msgstr "Enter manually instead"
+
+#: src/components/chat/StoppedNotice.tsx
+msgid "放回输入框"
+msgstr "Put back into the input"
 
 #: src/pages/InstructionCard.tsx
 msgid "放弃修改"
@@ -6497,6 +6501,17 @@ msgstr "Communication preferences"
 msgid "没保存成功：{0}"
 msgstr "Could not save: {0}"
 
+#. placeholder {0}: stop.why
+#: src/components/chat/StoppedNotice.tsx
+msgid "没做完：{0}。"
+msgstr "Not finished: {0}."
+
+#. placeholder {0}: stop.why
+#. placeholder {1}: stop.next
+#: src/components/chat/StoppedNotice.tsx
+msgid "没做完：{0}。{1}。"
+msgstr "Not finished: {0}. {1}."
+
 #: src/pages/FeishuAccess.tsx
 msgid "没取到群名"
 msgstr "Could not get the group name"
@@ -7481,6 +7496,10 @@ msgstr "Command to take over in a terminal"
 msgid "绑定飞书本人私聊"
 msgstr "Bind your Feishu direct message"
 
+#: src/components/chat/LiveExecutionTimeline.tsx
+msgid "结果不明"
+msgstr "Outcome unknown"
+
 #: src/pages/NodeDetailPage.tsx
 msgid "结果未知"
 msgstr "Outcome unknown"
@@ -7600,8 +7619,8 @@ msgid "群聊与私聊里展示的名称，之后可在开放平台修改。"
 msgstr "The name shown in group chats and direct messages. You can change it later on the developer platform."
 
 #: src/pages/PermissionCard.tsx
-msgid "群聊和外人始终只读。只授权了部分目录的设备按它自己的授权来，不接受「完全放开」。"
-msgstr "Groups and outsiders can only ever read. Devices that share only some directories go by their own grant and do not take Full access."
+msgid "群聊和外人始终只读。限定了目录的设备按它自己的规则来，不能用「完全放开」。"
+msgstr "Groups and other people are always read-only. A device limited to certain directories works by its own rules and cannot use Full access."
 
 #: src/pages/ChannelsPage.tsx
 msgid "群里 @ 它时带上最近几条消息"
@@ -8474,8 +8493,12 @@ msgid "这台设备还没安装 Alex？去安装"
 msgstr "Alex isn’t installed on this device yet? Install it"
 
 #: src/components/models/modelUtils.ts
-msgid "这台设备限定了目录，它在这里不能运行命令，也不能中途问你。"
-msgstr "This device is limited to certain directories. Here it can neither run commands nor ask you midway."
+msgid "这台设备限定了目录，Claude 在 {edits} 里能改文件，在别处只能读；不能运行命令。"
+msgstr "This device is limited to certain directories. Here Claude can change files in {edits} and only read elsewhere. It cannot run commands."
+
+#: src/components/models/modelUtils.ts
+msgid "这台设备限定了目录，Claude 在这里只能读，不能改文件、不能运行命令。"
+msgstr "This device is limited to certain directories. Here Claude can only read. It cannot change files or run commands."
 
 #: src/pages/ProjectRepositories.tsx
 msgid "这是助理的关联建议。请核对依据、主仓和工作目录，保存后才生效。"

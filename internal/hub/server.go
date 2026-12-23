@@ -305,6 +305,7 @@ type turnInput struct {
 	text           string
 	modelPrompt    string
 	unopened       bool // handed a native conversation that has not opened yet
+	begun
 }
 
 type SendRequest struct {
@@ -349,6 +350,7 @@ type SendRequest struct {
 	ExternalMsgID        string                `json:"external_msg_id,omitempty"`
 	executorSwitchReason string                // set when Alex hands a turn to another executor by itself
 	switchedFrom         domain.SessionID      // whose turn that was
+	taken                *turnInput            // what that one was given
 	message              domain.MessageID      // what the sentence is called in the conversation, if it has a name already
 	followup             string                // the kept sentence this is, see followup.go
 	adding               *store.Followup       // for the running turn or for none
@@ -612,6 +614,9 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 			fresh = cmp.Or(fresh, say.T("群聊里只能用只读权限"))
 		}
 	}
+	if err := cmp.Or(asksThere(node, harness, req.PermissionMode), runsFor(ctx, h, req, th.MissionID)); err != nil {
+		return SendResult{}, err
+	}
 	cwd := cmp.Or(among[node.ID].dir, req.CWD)
 	if cwd == "" && priorSess != nil {
 		cwd = priorSess.CWD
@@ -656,24 +661,16 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	if req.ownerBinding == webOwner && req.ThreadID != "" && !h.localProfileAllowed(ctx, th) {
 		req.ownerBinding = ""
 	}
-	// A channel name, prompt or client-supplied flag cannot opt into networking.
 	owner := !external && h.verifiedOwner(ctx, req.ownerBinding)
 	said := saidAt(req)
 	ownerDM := owner && said == "feishu"
 	ownerBrowser := owner && said == "web"
-	chatNetwork := (ownerBrowser || ownerDM) && harness == domain.HarnessCodex &&
-		(req.PermissionMode == domain.PermDefault || req.PermissionMode == domain.PermAuto) &&
-		th.MissionID == "" && req.missionItemID == "" && !req.coordinator && cwd == "." && len(req.ScopeRoots) == 0
-	// Native processes retain their startup profile across turns and steering.
-	if priorSess != nil && priorSess.Harness == domain.HarnessCodex && priorSess.Harness == harness && fresh == "" {
-		v, e := h.store.GetSystemState(ctx, "chat-network:"+string(priorSess.ID))
-		if e != nil && !errors.Is(e, sql.ErrNoRows) {
-			return SendResult{}, e
-		}
-		if (v == "1") != chatNetwork {
-			fresh = say.T("联网权限变了")
-		}
+	chatNetwork, changed, err := codexLimits(ctx, h, req, priorSess, domain.Session{Harness: harness, PermissionMode: req.PermissionMode, CWD: cwd}, (ownerDM || ownerBrowser) && th.MissionID == "")
+	if err != nil {
+		return SendResult{}, err
 	}
+	fresh = cmp.Or(fresh, changed)
+
 	// The prefix is constructed from trusted connector metadata only. Keeping
 	// this separate from the personal profile allows either scope to be revoked.
 	rules := ""
@@ -733,6 +730,9 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	}
 	ownerData := askedBy(req, h.ownerTurnData(ctx, req.ownerBinding, ag, req.Prompt))
 	privateContext := ownerData.render()
+	if err := needsNote(ctx, h, req, priorSess, privateContext); err != nil {
+		return SendResult{}, err
+	}
 	// A native session retains its earlier model inputs. A turn without
 	// access must not resume or steer a previously personalized session.
 	if priorSess != nil && privateContext == "" {
@@ -777,7 +777,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	}
 	inputMsg := words[len(words)-1]
 	for _, m := range words {
-		if mainAssistant {
+		if mainAssistant && req.taken == nil {
 			req.modelPrompt += noteOwnerWord(ctx, h, req, th, m, owner, said)
 		}
 	}
@@ -860,7 +860,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 
 	var note, notice string
 	if priorSess != nil && sess.CLISessionRef == "" {
-		note, notice, err = handOver(ctx, h, handoff{thread: th, from: *priorSess, to: sess, said: words[0].ID, why: fresh, clean: clean,
+		note, notice, err = handOver(ctx, h, handoff{thread: th, from: *priorSess, to: sess, said: words[0].ID, why: fresh, clean: clean, taken: req.taken,
 			allowed: owner && th.AgentID == ag.ID && th.PersonaID == per.ID, private: privateContext})
 		if err != nil {
 			h.releaseWorkdir(sess.ID)
@@ -873,21 +873,18 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 		ledger, note = domain.WorkingStateLedger{}, ""
 	}
 	deltaBlock, stamp := h.turnDelta(ctx, sess, reuseExisting, ownerData, ledger, note)
+	marks := map[string]string{}
 	if privateContext != "" {
-		if err := h.store.SetSystemState(ctx, "personalized:"+string(sess.ID), "1"); err != nil {
-			h.releaseWorkdir(sess.ID)
-			return SendResult{}, err
-		}
+		marks["personalized:"] = "1"
 	}
-
 	if knowledgeRevision != "" && !reuseExisting {
-		if err := h.store.SetSystemState(ctx, "knowledge-generation:"+string(sess.ID), knowledgeRevision); err != nil {
-			h.releaseWorkdir(sess.ID)
-			return SendResult{}, err
-		}
+		marks["knowledge-generation:"] = knowledgeRevision
 	}
 	if chatNetwork && !reuseExisting {
-		if err := h.store.SetSystemState(ctx, "chat-network:"+string(sess.ID), "1"); err != nil {
+		marks[chatNetworkKey] = "1"
+	}
+	for key, value := range marks {
+		if err := h.store.SetSystemState(ctx, key+string(sess.ID), value); err != nil {
 			h.releaseWorkdir(sess.ID)
 			return SendResult{}, err
 		}
@@ -948,6 +945,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 		delete(h.handoffDepth, sess.ID) // every sentence may switch executors once
 	}
 	h.mu.Unlock()
+	noteBegun(ctx, h, sess.ID, req, words)
 	res := SendResult{
 		ChatID:       chat.ID,
 		ThreadID:     th.ID,
@@ -1226,6 +1224,9 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 		busPayload["activity_id"] = p.ID
 		busPayload["activity_kind"] = p.Kind
 		busPayload["text"] = p.Text
+		if p.Kind == protocol.ActivityNotice {
+			keepNotice(ctx, h, ev, th, sess, meta, p.Text)
+		}
 		if h.feishuLive != nil {
 			h.feishuLive.OnActivityNote(th.ID, sess.ID, p.Kind, p.Text)
 		}
@@ -1321,9 +1322,7 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 			}
 			return aprErr
 		}
-		if errors.Is(stoppedBefore(ctx, h, sess.ID), store.ErrStopped) {
-			// Asked before the stop arrived there. The owner is done with it.
-			_, _ = h.store.ExpireApproval(ctx, createdApr.ID, createdApr.Status, "stopped", h.now())
+		if asksInVain(ctx, h, sess, createdApr) {
 			return nil
 		}
 		_ = h.store.UpdateSessionStatus(ctx, sess.ID, domain.SessionWaitingApproval, "", "", "")

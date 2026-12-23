@@ -52,6 +52,7 @@ type feishuLiveTurn struct {
 	openDone    chan struct{}
 	dirty       bool
 	immediate   bool
+	moved       bool // somebody else has just taken it over, and may be done already
 	finished    bool
 	finalText   string
 	receipts    []string // what Alex did on request in this turn
@@ -259,19 +260,48 @@ func (m *feishuLiveManager) removeTurn(t *feishuLiveTurn) {
 func (m *feishuLiveManager) carryOn(from domain.SessionID, res SendResult) {
 	m.mu.Lock()
 	t := m.open(from)
-	if t != nil {
-		t.sessionID = res.SessionID
-	}
 	m.mu.Unlock()
-	if t == nil {
-		return
+	if t != nil {
+		m.move(t, res)
 	}
-	joinTurn(t.ctx, m.hub, t.outboxID, res)
+}
+
+// move hands a card to the session that has its turn now, and reports whether it
+// was somebody else's before. Words said into that turn may have a card with
+// that session already, and the later ones get the answer.
+func (m *feishuLiveManager) move(t *feishuLiveTurn, res SendResult) bool {
+	m.mu.Lock()
+	first := m.open(res.SessionID)
 	t.mu.Lock()
-	t.snap.SessionID, t.snap.NodeName, t.snap.Harness, t.snap.Model = string(res.SessionID), res.NodeName, string(res.Harness), res.Model
-	t.snap.Notice, t.snap.Markdown, t.finalText = strings.TrimSpace(res.Notice+"\n\n"+strings.Join(t.receipts, "\n\n")), "", ""
+	moves := !t.finished && t.sessionID != res.SessionID
+	if moves {
+		t.sessionID, t.moved = res.SessionID, true
+		t.snap.SessionID, t.snap.NodeName, t.snap.Harness, t.snap.Model = string(res.SessionID), res.NodeName, string(res.Harness), res.Model
+		t.snap.Notice, t.snap.Markdown, t.finalText = strings.TrimSpace(res.Notice+"\n\n"+strings.Join(t.receipts, "\n\n")), "", ""
+		t.snap.Waits = ""
+		if first != nil {
+			t.snap.Notice = "" // it is on the other one
+			first.handOn(t)
+		}
+	}
 	t.mu.Unlock()
-	t.wake(true)
+	m.mu.Unlock()
+	if moves {
+		joinTurn(t.ctx, m.hub, t.outboxID, res)
+		t.wake(true)
+	}
+	return moves
+}
+
+// missed ends a turn that was over before its card could hear of it. It reports
+// whether somebody else answers the message.
+func (m *feishuLiveManager) missed(t *feishuLiveTurn) bool {
+	told, words, state := endedUnseen(t.ctx, m.hub, t)
+	if words != "" {
+		t.end(words, state)
+		t.wake(true)
+	}
+	return told
 }
 
 // addReceipt adds what Alex did on request to the card of the running turn.
@@ -294,12 +324,9 @@ func (m *feishuLiveManager) runTurn(t *feishuLiveTurn) {
 	defer t.cancel()
 	defer m.removeTurn(t)
 
-	if told, words, state := endedUnseen(t.ctx, m.hub, t); told {
+	if m.missed(t) {
 		close(t.openDone)
 		return
-	} else if words != "" {
-		t.end(words, state)
-		t.wake(true)
 	}
 
 	// 1. Show at once that the message is taken in, or what it waits for.
@@ -405,9 +432,13 @@ func (m *feishuLiveManager) runTurn(t *feishuLiveTurn) {
 			return
 		case <-t.wakeCh:
 			t.mu.Lock()
-			fin := t.finished
+			fin, moved := t.finished, t.moved
 			imm := t.immediate
+			t.moved = false
 			t.mu.Unlock()
+			if !fin && moved && m.missed(t) {
+				return
+			}
 			if fin {
 				stopDebounce()
 				_ = m.finalizeTurn(t.ctx, t)
@@ -489,6 +520,14 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 
 	bgCtx, cancel := context.WithTimeout(context.WithoutCancel(turnCtx), 20*time.Second)
 	defer cancel()
+
+	if finalText == "" && snap.State == FeishuTurnStateCompleted {
+		told, words := saidUnseen(bgCtx, m.hub, t)
+		if told {
+			return nil
+		}
+		finalText, snap.Markdown = words, words
+	}
 
 	var deliveryErr error
 	if showProcess && sess != nil {
@@ -650,8 +689,8 @@ func (m *feishuLiveManager) OnToolCompleted(_ domain.ThreadID, sessionID domain.
 	switch strings.ToLower(strings.TrimSpace(tr.Status)) {
 	case "failed", "error", "denied":
 		st = "error"
-	case "running", "blocked":
-		st = strings.ToLower(strings.TrimSpace(tr.Status))
+	case "running", "blocked", unclear:
+		st = tr.Status
 	}
 	step := FeishuToolStep{
 		ID:          tr.ID,
@@ -691,9 +730,12 @@ func (m *feishuLiveManager) OnActivityNote(_ domain.ThreadID, sessionID domain.S
 		return
 	}
 	t.mu.Lock()
-	if strings.EqualFold(kind, "reasoning") || strings.EqualFold(kind, "thinking") {
+	switch {
+	case strings.EqualFold(kind, "reasoning") || strings.EqualFold(kind, "thinking"):
 		t.snap.Thinking = append(t.snap.Thinking, text)
-	} else {
+	case kind == protocol.ActivityNotice:
+		t.snap.Waits = text
+	default:
 		t.snap.Phase = text
 	}
 	t.mu.Unlock()
@@ -756,6 +798,11 @@ func (m *feishuLiveManager) OnSessionTerminal(ctx context.Context, _ domain.Thre
 		t.finalText = words
 	case words != "":
 		t.snap.ErrorMessage = words
+		for i := range t.snap.Tools {
+			if t.snap.Tools[i].Status == "running" {
+				t.snap.Tools[i].Status = unclear
+			}
+		}
 	}
 	t.finished = true
 	t.mu.Unlock()

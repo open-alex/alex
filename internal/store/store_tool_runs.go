@@ -164,6 +164,30 @@ func (s *Store) ListToolRunsByThread(ctx context.Context, threadID domain.Thread
 	return scanToolRuns(rows)
 }
 
+// onlyLooks picks the steps that leave everything as it was, by the kind of tool
+// the executor named. One that is not in here may have done anything.
+const onlyLooks = `(kind='thinking' OR kind='file' AND tool IN ('Read','Glob')
+ OR kind='search' AND tool IN ('Grep','WebSearch','WebFetch','web_search','grep_search','search_web'))`
+
+// LastStep marks how far the record of a session's steps goes.
+func (s *Store) LastStep(ctx context.Context, id domain.SessionID) (mark int64, err error) {
+	err = s.reader.QueryRowContext(ctx, `SELECT COALESCE(MAX(rowid),0) FROM tool_runs WHERE session_id=?`, id).Scan(&mark)
+	return mark, err
+}
+
+// ActsAfter lists what a session did after a mark, except for what only looked.
+func (s *Store) ActsAfter(ctx context.Context, id domain.SessionID, mark int64) ([]domain.ToolRun, error) {
+	rows, err := s.reader.QueryContext(ctx,
+		`SELECT id, session_id, thread_id, message_id, kind, tool, target,
+		        input_preview, output_preview, status, duration_ms, started_at, completed_at,COALESCE(progress_before,''),progress_before IS NULL
+		 FROM tool_runs WHERE session_id=? AND rowid>? AND NOT `+onlyLooks+` ORDER BY rowid`, id, mark)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	return scanToolRuns(rows)
+}
+
 func scanToolRuns(rows interface {
 	Next() bool
 	Scan(dest ...any) error

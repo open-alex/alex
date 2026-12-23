@@ -54,7 +54,6 @@ import { Badge } from "@/components/affect/badge-clean";
 import { Button } from "@/components/affect/button-clean";
 import { Card } from "@/components/affect/card-clean";
 import { IconButton } from "@/components/affect/icon-button-clean";
-import { Kbd } from "@/components/affect/kbd-clean";
 import { Spinner } from "@/components/affect/spinner-clean";
 import { TextArea } from "@/components/affect/text-area-clean";
 import { Tooltip } from "@/components/affect/tooltip-clean";
@@ -67,6 +66,7 @@ import {
 } from "@/components/chat/chatUtils";
 import { TurnTimeline } from "@/components/chat/LiveExecutionTimeline";
 import { MoveMessage } from "@/components/chat/MoveMessage";
+import { StoppedNotice } from "@/components/chat/StoppedNotice";
 import { WaitingMessage } from "@/components/chat/WaitingMessage";
 import { FoldedText } from "@/components/chat/FoldedText";
 import { scrollToMessage } from "@/components/chat/scrollToMessage";
@@ -85,7 +85,7 @@ import { ThreadListRail } from "@/components/chat/ThreadListRail";
 import { ApprovalContent, ApprovalFlags, approvalDeadline, rawRequest } from "@/components/approvals/ApprovalContent";
 import { WorkdirPicker } from "@/components/chat/WorkdirPicker";
 import { WorktreeDrawer, type PaneTab } from "@/components/chat/WorktreeDrawer";
-import { computeTierAvailability, formatTokens } from "@/components/models/modelUtils";
+import { formatTokens, whoRuns } from "@/components/models/modelUtils";
 import {
   EMPTY_OVERRIDE,
   hasComposerOverride,
@@ -192,6 +192,7 @@ export function ChatPage() {
   const [dragActive, setDragActive] = useState(false);
   const dragDepthRef = useRef(0);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const streamRef = useRef<HTMLDivElement | null>(null);
 
   const followTail = useRef(true);
@@ -366,6 +367,18 @@ export function ChatPage() {
     const hit = pendingFiles.find(item => item.localId === localId);
     if (hit) releasePreview(hit);
     setPendingFiles(prev => prev.filter(item => item.localId !== localId));
+  };
+
+  /** What a stopped turn was asked goes back to where it was typed, below what is there now. */
+  const putBack = (stopped: MessageInfo) => {
+    const before = msgs.slice(0, msgs.indexOf(stopped)).reverse();
+    const asked = before.slice(before.findIndex((m) => m.SenderType === "user"));
+    const answered = asked.findIndex((m) => m.SenderType !== "user");
+    const said = asked.slice(0, answered < 0 ? undefined : answered).reverse().filter((m) => !m.Recalled);
+    setDraft((typed) => [typed.trimEnd(), ...said.map((m) => m.Content)].filter(Boolean).join("\n"));
+    setPendingFiles((prev) => [...prev, ...said.flatMap((m) => m.Attachments ?? []).filter((a) => !prev.some((p) => p.assetId === a.id))
+      .map((a) => ({ localId: a.id, assetId: a.id, previewUrl: a.url, uploading: false, file: { name: a.name, type: a.content_type, size: a.size_bytes } }))]);
+    inputRef.current?.focus();
   };
 
   const handlePaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
@@ -554,17 +567,11 @@ export function ChatPage() {
     ? (nodes.find((n) => n.ID === sess.NodeID)?.Name ?? sess.NodeID)
     : "";
 
-  const activeTier = useMemo(
-    () => tiers.find((t) => t.id === selectedTierId) ?? tiers.find((t) => t.is_default) ?? tiers[0],
-    [tiers, selectedTierId],
-  );
-  const activeTierAvail = useMemo(
-    () => (activeTier ? computeTierAvailability(activeTier, nodes) : undefined),
-    [activeTier, nodes],
-  );
-  const activeHarness =
-    override.harness ||
-    (!tierDirty && sess?.Harness ? sess.Harness : activeTierAvail?.activeCandidate?.harness);
+  const stays = !tierDirty && sess;
+  const runs = whoRuns(nodes, tiers, selectedTierId, {
+    harness: override.harness || (stays && sess.Harness) || "",
+    node: override.node || (stays && sess.NodeID) || "",
+  });
 
   const { toolRunsByMsgId, unattachedPersistedRuns } = useMemo(() => {
     const byMsg = new Map<string, ToolRunSummary[]>();
@@ -723,6 +730,8 @@ export function ChatPage() {
           </Card>
         );
       }
+      const stop = detailQ.data?.stops?.[m.ID];
+      if (stop) return <StoppedNotice key={m.ID} stop={stop} onPutBack={() => putBack(m)} />;
       return (
         <Card key={m.ID} className="p-3" data-system-notice>
           <div className="flex items-start gap-2.5 text-[13px]">
@@ -1156,21 +1165,17 @@ export function ChatPage() {
                               />
                             </div>
                           </details>
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] text-[var(--ink-3)]">
-                              <span data-approval-deadline>{approvalDeadline(a)}</span>
-                              <span className="inline-flex items-center gap-1.5">{t`快捷键`}{" "}<Kbd keys={["mod", "enter"]} />
-                              </span>
-                            </span>
-                            <div className="flex gap-2">
+                          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+                            <span className="text-[11.5px] text-[var(--ink-3)]" data-approval-deadline>{approvalDeadline(a)}</span>
+                            <div className="flex gap-[16px] max-md:w-full">
                               <Button
                                 variant="secondary"
-                                size="sm"
+                                className="max-md:h-[40px] max-md:flex-1"
                                 onClick={() => resolveMut.mutate({ id: a.ID, approved: false })}
                               >{t`拒绝`}</Button>
                               <Button
                                 variant="primary"
-                                size="sm"
+                                className="max-md:h-[40px] max-md:flex-1"
                                 onClick={() => resolveMut.mutate({ id: a.ID, approved: true })}
                               >{t`批准`}</Button>
                             </div>
@@ -1231,6 +1236,7 @@ export function ChatPage() {
               <div className="flex items-start gap-1.5">
                 <div className="min-w-0 flex-1">
                   <TextArea
+                    ref={inputRef}
                     value={draft}
                     onChange={(e) => setDraft(e.target.value)}
                     onPaste={handlePaste}
@@ -1323,7 +1329,7 @@ export function ChatPage() {
                       setPickedPerm(next === currentPerm ? null : next);
                       setBypassDismissed(false);
                     }}
-                    activeHarness={activeHarness}
+                    runs={runs}
                     scope={t`只改这条对话，发出下一句时生效`}
                     disabled={noOnlineNodes}
                     popoverSide="top"

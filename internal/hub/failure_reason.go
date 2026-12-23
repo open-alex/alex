@@ -1,16 +1,18 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
-	"github.com/open-alex/alex/internal/store"
 )
 
 // failureReason tells the owner in plain words why something was not done and
@@ -33,7 +35,7 @@ func failureReason(_ context.Context, _ *Hub, err error) string {
 		reason = say.T("设备刚刚断开了。等它重新连上后再发一次")
 	// A device from before 2026-12-23 cannot say whose words it sends, only that they are Chinese.
 	case !ours && !strings.ContainsFunc(reason, func(r rune) bool { return unicode.Is(unicode.Han, r) }):
-		reason = say.T("Alex 内部出错了（%s）。请再发一次，还不行就到网页看看", reason)
+		reason = say.T("Alex 内部出错了（%s）。请再发一次，还不行就到网页看看", protocol.ScrubReport(reason))
 	}
 	return say.T("%s。", strings.TrimRight(reason, "。."))
 }
@@ -56,29 +58,153 @@ func notSent(h *Hub, r *http.Request, err error) string {
 	return err.Error()
 }
 
-// stopWords leaves a blank in next for how to open the conversation.
-func stopWords(status, message string) (why, next, detail string) {
+// trouble is what a broken turn leaves in its conversation: what kind it was,
+// when a used up quota is back, and the executor's own words.
+type trouble struct {
+	class  domain.ErrorClass
+	resets int64
+	report string
+}
+
+func (t trouble) String() string {
+	tag := "[error"
+	if t.class != "" {
+		tag += ": " + string(t.class)
+		if t.resets != 0 {
+			tag += fmt.Sprintf(" resets=%d", t.resets)
+		}
+	}
+	return tag + "] " + t.report
+}
+
+// fitToShow takes out what the owner's screen must not show. Where the device
+// itself says which directory it could not use, that stays as it is.
+func fitToShow(class domain.ErrorClass, report string) string {
+	switch class {
+	case domain.ErrNotReady, domain.ErrPolicyBlocked, domain.ErrNoWorkdir:
+		return protocol.Scrub(report)
+	}
+	return protocol.ScrubReport(report)
+}
+
+func readTrouble(message string) (t trouble, ok bool) {
+	tag, report, ok := strings.Cut(message, "]")
+	if !ok || !strings.HasPrefix(tag, "[error") {
+		return trouble{report: message}, false
+	}
+	_, _ = fmt.Sscanf(tag, "[error: %s resets=%d", &t.class, &t.resets)
+	t.report = strings.TrimSpace(report)
+	return t, true
+}
+
+// stopping tells the owner why work ended early and what to do next, in which
+// there is a blank for how to open the conversation. Open says that only the
+// detail tells what happened, so it must not be folded away.
+type stopping struct {
+	Why    string `json:"why"`
+	Next   string `json:"next"`
+	Detail string `json:"detail"`
+	Open   bool   `json:"open,omitempty"`
+}
+
+func whyStopped(status, message string, now time.Time) stopping {
 	if status == string(domain.SessionOutcomeUnknown) {
-		return say.T("设备中途断开，原来的执行已经不在了"), say.T("%s核对做到了哪一步，再说「继续」"), ""
+		return stopping{Why: say.T("设备中途断开，原来的执行已经不在了"), Next: say.T("%s核对做到了哪一步，再说「继续」")}
 	}
 	if message == "" {
-		return say.T("没能交给设备执行"), say.T("确认设备在线，再%s重新说一遍"), ""
+		return stopping{Why: say.T("没能交给设备执行"), Next: say.T("确认设备在线，再%s重新说一遍")}
 	}
-	class, detail, _ := strings.Cut(message, "] ")
-	why, next = say.T("执行程序中途退出"), say.T("%s说「继续」")
-	switch domain.ErrorClass(strings.TrimPrefix(class, "[error: ")) {
-	case domain.ErrRateLimit, domain.ErrQuotaExhaust:
-		why, next = say.T("模型限流，或额度用完了"), say.T("等额度恢复后%s说「继续」，或者换个模型")
+	t, _ := readTrouble(message)
+	s := stopping{Next: say.T("%s说「继续」"), Detail: feishuTruncatePlain(fitToShow(t.class, t.report), 160)}
+	switch t.class {
+	case domain.ErrRateLimit:
+		s.Why, s.Next = say.T("模型限流，或额度用完了"), say.T("等额度恢复后%s说「继续」，或者换个模型")
+	case domain.ErrQuotaExhaust:
+		s.Why, s.Next = say.T("额度用完了"), say.T("等额度恢复后%s说「继续」，或者换个模型")
+		if back := time.Unix(t.resets, 0); back.After(now) {
+			s.Why = say.T("额度用完了，约 %s 恢复", clock(back, now))
+		} else if t.resets != 0 {
+			s.Why, s.Next = say.T("额度用完了，现在应该已经恢复"), say.T("%s说「继续」")
+		}
+	case domain.ErrNoCredit:
+		s.Why, s.Next = say.T("账户余额不足"), say.T("先充值，再%s说「继续」，或者换个模型")
 	case domain.ErrAuthInvalid:
-		why, next = say.T("模型账号的登录失效了"), say.T("在这台设备上重新登录，再%s说「继续」")
+		s.Why, s.Next = say.T("模型账号的登录失效了"), say.T("到执行它的设备上重新登录，再%s说「继续」")
+	case domain.ErrModel:
+		s.Why, s.Next = say.T("这个模型现在用不了"), say.T("%s换个模型，再说「继续」")
 	case domain.ErrAPI5xx:
-		why, next = say.T("模型服务出错"), say.T("过一会儿%s说「继续」")
+		s.Why, s.Next = say.T("模型服务出错"), say.T("过一会儿%s说「继续」")
+	case domain.ErrNotRun:
+		s.Why, s.Next = say.T("设备上没能启动执行器"), say.T("看看设备上装了没有，再%s说「继续」")
 	case domain.ErrNoWorkdir:
-		why, next = say.T("设备上没有要用的目录"), say.T("%s核对一下目录，再重新说一遍")
+		s.Why, s.Next = say.T("设备上没有要用的目录"), say.T("%s核对一下目录，再重新说一遍")
+	case domain.ErrNotReady:
+		s.Why, s.Next, s.Open = say.T("设备上没准备好，还没开始做"), say.T("%s看看原因，再说「继续」"), true
 	case domain.ErrTimeout:
-		why = say.T("太久没有回应，已经停下")
+		s.Why = say.T("太久没有回应，已经停下")
 	case domain.ErrPolicyBlocked:
-		why, next = say.T("这一步没有得到允许"), say.T("%s看看要不要换个做法")
+		s.Why, s.Next, s.Open = say.T("这一步没有得到允许"), say.T("%s看看要不要换个做法"), true
+	default:
+		s.Why, s.Open = say.T("执行器报了错"), true
 	}
-	return why, next, feishuTruncatePlain(store.RedactAndBoundPreview(detail, 400), 160)
+	return s
+}
+
+// clock leaves out the day if it is today.
+func clock(at, now time.Time) string {
+	at, now = at.Local(), now.Local()
+	if at.YearDay() == now.YearDay() && at.Year() == now.Year() {
+		return at.Format("15:04")
+	}
+	return at.Format("01-02 15:04")
+}
+
+// stopWords leaves a blank in next for how to open the conversation.
+func stopWords(status, message string) (why, next, detail string) {
+	s := whyStopped(status, message, time.Now())
+	return s.Why, s.Next, s.Detail
+}
+
+// stopLine is the same in one paragraph for Feishu.
+func stopLine(status, message string) string {
+	s := whyStopped(status, message, time.Now())
+	text := say.T("没做完：%s。%s。", s.Why, fmt.Sprintf(s.Next, say.T("打开对话")))
+	if s.Open && s.Detail != "" {
+		text += "\n\n" + s.Detail
+	}
+	return text
+}
+
+// here is advice to someone who has the conversation open already. The English
+// begins "%s and".
+func here(next string) string {
+	text := []rune(strings.TrimPrefix(strings.TrimLeft(fmt.Sprintf(next, ""), ", "), "and "))
+	text[0] = unicode.ToUpper(text[0])
+	return string(text)
+}
+
+// explainStops puts the failures among these messages into words for the page.
+// Advice comes only with the one the conversation still stands at. "more" says
+// that this is not the end of it: newer messages were left out, or it is still
+// at work, for instance looking for an executor that can go on.
+func explainStops(msgs []domain.Message, more bool) map[domain.MessageID]stopping {
+	stops := map[domain.MessageID]stopping{}
+	for i, m := range msgs {
+		if _, broke := readTrouble(m.Content); m.SenderType != "system" || !broke {
+			continue
+		}
+		s := whyStopped("", m.Content, time.Now())
+		s.Next = here(s.Next)
+		goesOn, in := more, m.SessionID
+		for _, after := range msgs[i+1:] {
+			goesOn = goesOn || after.SenderType != "system"
+			in = cmp.Or(after.SessionID, in)
+		}
+		// Another session has it, unless Alex says further down that it has not.
+		if goesOn || in != m.SessionID {
+			s.Next = ""
+		}
+		stops[m.ID] = s
+	}
+	return stops
 }

@@ -110,14 +110,25 @@ func TestNoDeviceHasTheDirectory(t *testing.T) {
 	far.none(t)
 }
 
-// A directory that is not there says nothing about the executor.
+// A directory that is not there or out of bounds says nothing about the executor.
 func TestMissingDirectoryIsNoFaultOfTheExecutor(t *testing.T) {
-	h, mac := ownerDesk(t) // a device that cannot tell beforehand
-	chat(t, h, "跑测试", map[string]string{"cwd": "/work/none"})
-	cmd := mac.dispatched(1)
-	mac.event(cmd.SessionID, protocol.EventSessionError, ending(cmd, map[string]any{"error_class": "no_workdir", "message": "没有这个目录：/work/none"}))
-	if h.circuit.IsBlocked(mac.id, domain.HarnessFake) {
-		t.Fatal("the device rests although nothing is wrong with it")
+	for class, said := range map[string]string{"no_workdir": "没有这个目录：/work/none", "policy_blocked": "这个目录不在这台设备限定的范围里：/work/none", "not_ready": "未能核实中断前的工作区，停止自动续做"} {
+		h, mac := ownerDesk(t) // a device that cannot tell beforehand
+		res := chat(t, h, "跑测试", map[string]string{"cwd": "/work/none"})
+		cmd := mac.dispatched(1)
+		mac.event(cmd.SessionID, protocol.EventSessionError, ending(cmd, map[string]any{"error_class": class, "message": said}))
+		if h.circuit.IsBlocked(mac.id, domain.HarnessFake) {
+			t.Errorf("%s: the device rests although nothing is wrong with it", class)
+		}
+		v := openThread(t, h, res.ThreadID)
+		for _, stop := range explainStops(v.Messages, false) {
+			if stop.Detail != said || stop.Open == (class == "no_workdir") || strings.Contains(stop.Why, "执行器") {
+				t.Errorf("%s: the page is told %+v", class, stop)
+			}
+		}
+		if len(explainStops(v.Messages, false)) != 1 {
+			t.Errorf("%s: %s", class, v.said())
+		}
 	}
 }
 
@@ -247,12 +258,12 @@ func TestLimitDoesNotLeadAwayFromTheDirectory(t *testing.T) {
 		t.Run(dir, func(t *testing.T) {
 			h, mac, far := twoDevices(t)
 			w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]any{
-				{"harness": "cc", "allowed_node_ids": []string{"mac"}}, {"harness": "agy", "allowed_node_ids": []string{"macbook-pro"}}, {"harness": "pi", "allowed_node_ids": []string{"mac"}},
+				{"harness": "cc", "allowed_node_ids": []string{"mac"}}, {"harness": "agy", "allowed_node_ids": []string{"macbook-pro"}}, {"harness": "fake", "allowed_node_ids": []string{"mac"}},
 			}, "is_default": true}, nil)
 			if w.Code != 200 {
 				t.Fatal(w.Body)
 			}
-			chat(t, h, "跑测试", map[string]string{"tier": "workhorse", "harness": "", "cwd": dir, "node": "mac"})
+			chat(t, h, "跑测试", map[string]string{"tier": "workhorse", "harness": "", "cwd": dir, "node": "mac", "permission_mode": "bypass"})
 			cmd := mac.dispatched(1)
 			mac.event(cmd.SessionID, protocol.EventSessionError, ending(cmd, map[string]any{"error_class": domain.ErrRateLimit, "message": "limit"}))
 			next := map[string]*stopDevice{"nod_mac": mac, "nod_macbook-pro": far}[at]

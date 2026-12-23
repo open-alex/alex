@@ -48,6 +48,10 @@ const (
 	EventSessionError      = "session.error"
 )
 
+// ActivityNotice is the kind of a session.activity that tells the owner why a turn
+// is still running. The conversation keeps it.
+const ActivityNotice = "notice"
+
 // WireMessage is the canonical JSON-RPC envelope over WSS (Hub <-> Node) and UDS.
 type WireMessage struct {
 	JSONRPC string          `json:"jsonrpc"`

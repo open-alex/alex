@@ -54,7 +54,7 @@ type FeishuToolStep struct {
 	Summary     string
 	Input       string
 	Output      string
-	Status      string // "running" | "done" | "error" | "blocked"
+	Status      string // "running" | "done" | "error" | "blocked" | unclear
 	Elapsed     time.Duration
 }
 
@@ -69,6 +69,7 @@ type FeishuTurnCardSnapshot struct {
 	State        FeishuTurnState
 	Phase        string
 	Notice       string // why this turn runs in a new session
+	Waits        string // why a turn that has come to its end is still running
 	Markdown     string
 	ErrorMessage string
 	Elapsed      time.Duration
@@ -495,10 +496,15 @@ func buildFeishuNestedToolPanel(t FeishuToolStep, idSuffix string) map[string]an
 		lampColor = "trace_success"
 	case "error", "failed", "denied", "blocked":
 		lampColor = "trace_failure"
+	case unclear:
+		lampColor = "grey"
 	}
 
 	displayName, category := humanizeFeishuToolStep(t)
 	safeName := feishuEscapeInlineMD(feishuTruncatePlain(displayName, 48))
+	if t.Status == unclear {
+		safeName += "　" + say.T("结果不明")
+	}
 
 	var titleContent strings.Builder
 	fmt.Fprintf(&titleContent, "<font color='%s'>●</font>　%s", lampColor, safeName)
@@ -591,6 +597,11 @@ func BuildFeishuTurnBodyMarkdown(snap FeishuTurnCardSnapshot, opts FeishuTurnCar
 	if lines := blockedSteps(snap); lines != "" {
 		snap.Tools = nil
 		return lines + "\n\n" + BuildFeishuTurnBodyMarkdown(snap, opts)
+	}
+	if snap.Waits != "" && snap.State == FeishuTurnStateRunning && !snap.Restricted {
+		line := feishuFormatFontLines(snap.Waits, "grey")
+		snap.Waits = ""
+		return BuildFeishuTurnBodyMarkdown(snap, opts) + "\n\n" + line
 	}
 	md := strings.TrimSpace(snap.Markdown)
 	if md == "" {
@@ -1133,6 +1144,16 @@ func presentApproval(approval domain.Approval, nodeName, threadTitle string) pre
 					p.Title = say.T("请求执行终端命令")
 					p.Parts = []approvalPart{{Text: command, Form: "bash", Hidden: cutFrom(hidden, "command")}}
 				}
+				p.Parts = append(p.Parts, codexWants(parsed).parts(0)...)
+				return p
+			}
+
+			// Codex asks for nothing but more room.
+			if _, ok := parsed["permissions"]; ok && feishuPickString(parsed, "tool") == "" {
+				p := presentGrants(parsed, hidden)
+				p.Says = labeled(say.T("执行器的说明："), feishuPickString(parsed, "reason"))
+				p.Dir = labeled(say.T("目录："), feishuPickString(parsed, "cwd"))
+				p.NodeLabel, p.ThreadTitle = nodeLabel, cleanTitle
 				return p
 			}
 
@@ -1145,6 +1166,10 @@ func presentApproval(approval domain.Approval, nodeName, threadTitle string) pre
 						p.Dir = say.T("起始目录：%s（命令里或之前切换过目录的话，以实际为准）", dir)
 					}
 				}
+				if root := feishuPickString(parsed, "grantRoot"); root != "" {
+					p.Parts = append(p.Parts, approvalPart{Label: say.T("这条对话里都能写入"), Text: root, Form: "line"})
+				}
+				p.Says = cmp.Or(p.Says, labeled(say.T("执行器的说明："), feishuPickString(parsed, "reason")))
 				p.NodeLabel, p.ThreadTitle = nodeLabel, cleanTitle
 				return p
 			}
@@ -1190,6 +1215,10 @@ func presentApproval(approval domain.Approval, nodeName, threadTitle string) pre
 					break
 				}
 			}
+			p.Parts = append(p.Parts, codexWants(parsed).parts(0)...)
+			if len(p.Parts) == 0 && p.Title == fallbackKind && p.Says == "" {
+				p.Parts = textPart(say.T("请求里没有写明要做什么，Alex 读不出来。拿不准就拒绝。"), 0)
+			}
 			return p
 		}
 	}
@@ -1221,7 +1250,7 @@ func presentApproval(approval domain.Approval, nodeName, threadTitle string) pre
 var toolParts = []struct{ key, label, form string }{
 	{"file_path", say.Later("文件"), "line"}, {"notebook_path", say.Later("文件"), "line"}, {"path", say.Later("路径"), "line"}, {"target", say.Later("目标"), "line"},
 	{"url", say.Later("网址"), "line"}, {"query", say.Later("搜索"), "line"}, {"command", say.Later("命令"), "bash"},
-	{"old_string", say.Later("改动前"), "code"}, {"new_string", say.Later("改动后"), "code"}, {"content", say.Later("写入内容"), "code"}, {"new_source", say.Later("新内容"), "code"},
+	{"old_string", say.Later("改动前"), "code"}, {"new_string", say.Later("改动后"), "code"}, {"content", say.Later("写入内容"), "code"}, {"new_source", say.Later("新内容"), "code"}, {"diff", say.Later("改动"), "code"},
 }
 
 // presentTool puts a tool request into words. Whatever has no name of its own is

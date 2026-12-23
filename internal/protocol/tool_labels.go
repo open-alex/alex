@@ -66,6 +66,11 @@ var nativeToolLabels = map[string]ToolLabel{
 	"web_search":       {DisplayName: say.Later("网络检索"), Category: "search"},
 	"webfetch":         {DisplayName: say.Later("打开网页"), Category: "search"},
 	"reasoning":        {DisplayName: say.Later("思考过程"), Category: "thinking"},
+	"helper_agent":     {DisplayName: say.Later("派助手去做"), Category: "tool"},
+	"agent":            {DisplayName: say.Later("派助手去做"), Category: "tool"},
+	"task":             {DisplayName: say.Later("派助手去做"), Category: "tool"},
+	"helper_done":      {DisplayName: say.Later("助手交回结果"), Category: "tool"},
+	"helper_stopped":   {DisplayName: say.Later("助手停下了"), Category: "tool"},
 }
 
 // HumanizeTool returns a clean display label and internal flag without exposing

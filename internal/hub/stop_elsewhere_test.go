@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
 )
 
@@ -204,4 +205,30 @@ func TestTurnLeftBehindDoesNotEndTheCardOfTheNext(t *testing.T) {
 		cards, _ := mock.repliesTo("om_next")
 		return len(cards) == 1 && strings.Contains(cards[0], "手册整理完了")
 	}, "the answer in Feishu")
+}
+
+// Claude is at its limit and stays until its command in the background is done.
+// Without a word about that the owner only sees a turn that does not move.
+func TestWhyATurnIsStillRunning(t *testing.T) {
+	const why = "额度用完了，在等后台命令结束。"
+	h, mac, mock := feishuDesk(t)
+	showProcess(t, h, true)
+	if w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]string{{"harness": "cc"}, {"harness": "fake"}}, "is_default": true}, nil); w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	res := tellFeishu(t, h, "om_work", "部署值班手册")
+	first := mac.dispatched(1)
+	mac.works(first, "cli-1")
+	mac.event(first.SessionID, protocol.EventActivityNote, ending(first, map[string]any{"kind": "notice", "text": why}))
+	if v := openThread(t, h, res.ThreadID); v.Thread.Status != "running" || strings.Count(v.said(), why) != 1 {
+		t.Errorf("%s: %s", v.Thread.Status, v.said())
+	}
+	waitForCondition(t, 5*time.Second, func() bool { return strings.Contains(mock.shows("card_ck_1"), why) }, "the card to say why")
+	mac.event(first.SessionID, protocol.EventSessionError, ending(first, map[string]any{"error_class": domain.ErrRateLimit, "message": "429"}))
+	second := mac.dispatched(2)
+	mac.answers(second, "部署好了")
+	waitForCondition(t, 8*time.Second, func() bool { return mock.mark("om_work") == "DONE" }, "the end of the turn")
+	if got := mock.shows("card_ck_1"); strings.Contains(got, why) || !strings.Contains(got, "部署好了") {
+		t.Errorf("the card ends with %s", got)
+	}
 }

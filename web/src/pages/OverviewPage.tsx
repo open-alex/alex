@@ -20,7 +20,7 @@ import { TextArea } from "@/components/affect/text-area-clean";
 import { BypassRiskBanner, PermissionModePicker } from "@/components/chat/PermissionModePicker";
 import { ApprovalContent, ApprovalFlags, approvalDeadline } from "@/components/approvals/ApprovalContent";
 import { ChannelLogo, ExecutorLogo, HARNESS_DISPLAY } from "@/components/brand/ProductLogo";
-import { computeTierAvailability, harnessDisplayName, healthBadgeMeta, healthNote } from "@/components/models/modelUtils";
+import { harnessDisplayName, healthBadgeMeta, healthNote, whoRuns } from "@/components/models/modelUtils";
 import { BudgetNotice } from "@/components/BudgetNotice";
 import { RouteQuestions } from "@/components/RouteQuestions";
 import { routedBy } from "@/lib/routes";
@@ -562,7 +562,7 @@ export function OverviewPage() {
                   setPickedPerm(next === chosenPerm ? null : next);
                   setBypassDismissed(false);
                 }}
-                activeHarness={override.harness || (tier && computeTierAvailability(tier, nodes).activeCandidate?.harness)}
+                runs={whoRuns(nodes, tiers, selectedTierId, override)}
                 scope={t`只管接下来这一句派的事`}
                 disabled={noOnlineNodes}
                 popoverSide="top"

@@ -186,6 +186,171 @@ func TestFeishuCardTakesOnlyItsOwnTurn(t *testing.T) {
 	}
 }
 
+// An executor may answer while the card of its turn is still being set up.
+func TestFeishuShowsAnAnswerThatCameBeforeItsCard(t *testing.T) {
+	for _, card := range []bool{false, true} {
+		t.Run(fmt.Sprint("process shown: ", card), func(t *testing.T) {
+			h, mac, mock, _ := ownerPhone(t)
+			showProcess(t, h, card)
+			ctx, cfg := t.Context(), h.GetFeishuConfig(t.Context())
+			ev := FeishuInboundEvent{MessageID: "om_a", ChatID: "oc_dm", ChatType: "p2p", SenderID: "ou_owner", MsgType: "text", Text: "整理值班手册", ownerBinding: feishuOwnerBinding(cfg)}
+			reply, err := takeFeishuReply(ctx, h, cfg, ev)
+			if err != nil {
+				t.Fatal(err)
+			}
+			res, err := h.startFromFeishu(ctx, cfg, ev, reply)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cmd := mac.dispatched(1)
+			if _, err := h.store.AppendMessage(ctx, domain.Message{ThreadID: res.ThreadID, SessionID: res.SessionID, SenderType: "assistant", Content: "手册分三章"}); err != nil {
+				t.Fatal(err)
+			}
+			reply.answer(ctx, cfg, res)
+			mac.event(cmd.SessionID, protocol.EventSessionCompleted, ending(cmd, map[string]any{}))
+			waitForCondition(t, 5*time.Second, func() bool { return len(pendingRows(t, h)) == 0 }, "the end of the turn")
+			if got := mock.under("om_a"); !strings.Contains(got, "手册分三章") || mock.mark("om_a") != "DONE" {
+				t.Fatalf("under the message: %s", got)
+			}
+		})
+	}
+}
+
+// The first executor may hit its limit before the card of its turn is set up.
+// Whenever that is, the card shows what the second one says and who that is, and
+// it does not stay "in progress".
+func TestFeishuCardFindsWhoeverTookOver(t *testing.T) {
+	for _, shows := range []bool{true, false} {
+		for at := range 10 {
+			cardAfter, late := at%6, at > 5 // late: the card looks only once everything is over
+			t.Run(fmt.Sprintf("process shown: %v, card after step %d, late: %v", shows, cardAfter, late), func(t *testing.T) {
+				h, mac, mock := feishuDesk(t)
+				showProcess(t, h, shows)
+				if w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]string{{"harness": "cc"}, {"harness": "fake"}}, "is_default": true}, nil); w.Code != 200 {
+					t.Fatalf("%d %s", w.Code, w.Body)
+				}
+				ctx, cfg := t.Context(), h.GetFeishuConfig(t.Context())
+				ev := FeishuInboundEvent{MessageID: "om_a", ChatID: "oc_dm", ChatType: "p2p", SenderID: "ou_owner", MsgType: "text", Text: "整理值班手册", ownerBinding: feishuOwnerBinding(cfg)}
+				reply, err := takeFeishuReply(ctx, h, cfg, ev)
+				if err != nil {
+					t.Fatal(err)
+				}
+				res, err := h.startFromFeishu(ctx, cfg, ev, reply)
+				if err != nil {
+					t.Fatal(err)
+				}
+				first := mac.dispatched(1)
+				var second protocol.DispatchCommandParams
+				for i, step := range []func(){
+					func() {},
+					func() { // the card comes while this is being recorded
+						mac.emit(first.SessionID, protocol.EventSessionError, ending(first, map[string]any{"error_class": domain.ErrRateLimit, "message": "429"}))
+					},
+					func() {
+						if second = mac.dispatched(2); second.Harness != domain.HarnessFake {
+							t.Fatalf("%s took over", second.Harness)
+						}
+					},
+					func() {
+						mac.event(second.SessionID, protocol.EventToolStarted, ending(second, map[string]any{"id": "trn_1", "kind": "file", "tool": "Read", "target": "handbook.md"}))
+					},
+					func() {
+						mac.event(second.SessionID, protocol.EventAssistantMessage, ending(second, map[string]any{"text": "手册分三章"}))
+					},
+					func() { mac.event(second.SessionID, protocol.EventSessionCompleted, ending(second, map[string]any{})) },
+				} {
+					if step(); i == cardAfter {
+						if late {
+							holdCards(h, res.ThreadID, 1)
+						}
+						reply.answer(ctx, cfg, res)
+					}
+				}
+				if late {
+					holdCards(h, res.ThreadID, -1)
+				}
+				// Without a card the answer goes out as any other message, and nothing was marked.
+				ends := map[bool]string{true: "DONE"}[cardAfter < 4]
+				waitForCondition(t, 5*time.Second, func() bool { return len(pendingRows(t, h)) == 0 && mock.mark("om_a") == ends }, "the end of the turn")
+				got := mock.under("om_a")
+				if !strings.Contains(got, "手册分三章") || strings.Contains(got, "没做完") {
+					t.Fatalf("under the message: %s", got)
+				}
+				if cardAfter < 4 && (!strings.Contains(got, "改由") || shows && (!strings.Contains(got, ">Fake<") || strings.Contains(got, ">Claude Code<"))) {
+					t.Errorf("it does not say who took over: %s", got)
+				}
+			})
+		}
+	}
+}
+
+// The second one can be done before the card hears of it, on another device.
+func TestFeishuCardHearsOfATakeoverThatIsOver(t *testing.T) {
+	h, mac, mock := feishuDesk(t)
+	if w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]string{{"harness": "cc"}, {"harness": "fake"}}, "is_default": true}, nil); w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	res := tellFeishu(t, h, "om_a", "整理值班手册")
+	first := mac.dispatched(1)
+	waitForCondition(t, 3*time.Second, func() bool { return mock.mark("om_a") == "OnIt" }, "the card")
+	card := h.feishuLive.findTurn(res.ThreadID, first.SessionID)
+	belongs := func(to domain.SessionID) {
+		h.feishuLive.mu.Lock()
+		card.sessionID = to
+		h.feishuLive.mu.Unlock()
+	}
+	belongs("ses_late")
+	mac.event(first.SessionID, protocol.EventSessionError, ending(first, map[string]any{"error_class": domain.ErrRateLimit, "message": "429"}))
+	second := mac.dispatched(2)
+	mac.event(second.SessionID, protocol.EventAssistantMessage, ending(second, map[string]any{"text": "手册分三章"}))
+	mac.event(second.SessionID, protocol.EventSessionCompleted, ending(second, map[string]any{}))
+	h.feishuLive.carryOn("ses_late", SendResult{ThreadID: res.ThreadID, SessionID: second.SessionID})
+	waitForCondition(t, 5*time.Second, func() bool { return len(pendingRows(t, h)) == 0 && mock.mark("om_a") == "DONE" }, "the end of the turn")
+	if got := mock.under("om_a"); !strings.Contains(got, "手册分三章") {
+		t.Fatalf("under the message: %s", got)
+	}
+}
+
+// holdCards keeps the cards of a conversation from looking at what became of
+// their turn, as while its end is being recorded.
+func holdCards(h *Hub, tid domain.ThreadID, n int) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.ending[tid] += n
+}
+
+// Words said into the first turn hold the answer from then on, also if their
+// card comes after somebody else took that turn over.
+func TestFeishuCardOfAnAddedWordFindsWhoeverTookOver(t *testing.T) {
+	h, mac, mock := feishuDesk(t)
+	if w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]string{{"harness": "fake"}, {"harness": "cc"}}, "is_default": true}, nil); w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	ctx, cfg := t.Context(), h.GetFeishuConfig(t.Context())
+	tellFeishu(t, h, "om_a", "整理值班手册")
+	first := mac.dispatched(1)
+	mac.works(first, "cli-1")
+	ev := FeishuInboundEvent{MessageID: "om_b", ChatID: "oc_dm", ChatType: "p2p", SenderID: "ou_owner", MsgType: "text", Text: "顺便把日期补全", ownerBinding: feishuOwnerBinding(cfg)}
+	reply, err := takeFeishuReply(ctx, h, cfg, ev)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := h.startFromFeishu(ctx, cfg, ev, reply)
+	if err != nil || !res.Steered {
+		t.Fatalf("%+v %v", res, err)
+	}
+	mac.event(first.SessionID, protocol.EventSessionError, ending(first, map[string]any{"error_class": domain.ErrRateLimit, "message": "429"}))
+	second := mac.dispatched(2)
+	reply.answer(ctx, cfg, res)
+	waitForCondition(t, 5*time.Second, func() bool { return strings.Contains(mock.under("om_a"), "结果回在后一句下面") }, "the first message to hand on")
+	mac.event(second.SessionID, protocol.EventAssistantMessage, ending(second, map[string]any{"text": "手册分三章"}))
+	mac.event(second.SessionID, protocol.EventSessionCompleted, ending(second, map[string]any{}))
+	waitForCondition(t, 5*time.Second, func() bool { return len(pendingRows(t, h)) == 0 && mock.mark("om_b") == "DONE" }, "the end of the turn")
+	if a, b := mock.under("om_a"), mock.under("om_b"); !strings.Contains(b, "手册分三章") || !strings.Contains(b, ">Claude Code<") || strings.Contains(a, "手册分三章") {
+		t.Fatalf("under the first message: %s\nunder the second: %s", a, b)
+	}
+}
+
 // The card says why nothing happens yet, and the mark on the message changes
 // once it does.
 func TestFeishuSaysWhatATaskWaitsFor(t *testing.T) {

@@ -2,9 +2,17 @@ package adapter
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
 )
 
 // steerable is a Codex that has written its answer and then does as told when
@@ -91,4 +99,226 @@ echo '{"method":"item/completed","params":{"item":{"type":"agentMessage","text":
 	if text, end := turnEnd(t, a); end.Kind != "completed" || text != "完成" {
 		t.Fatalf("the turn ended with %q and %+v", text, end)
 	}
+}
+
+// asking is a Codex that wants to change a file, run a command and reach a
+// server, one after the other. It goes on whatever the answers are, and keeps
+// what it was told in a file.
+func asking(t *testing.T, req protocol.AdapterStartRequest, approve bool) (heard []map[string]any, asked []protocol.AdapterEvent, ended map[string]string) {
+	t.Helper()
+	log := filepath.Join(t.TempDir(), "heard")
+	a := NewCodexAdapter(script(t, `hear() { read -r line; printf '%s\n' "$line" >>"`+log+`"; }
+step() { case "$line" in *accept*) echo completed ;; *) echo declined ;; esac; }
+hear; hear; echo '{"id":2,"result":{"thread":{"id":"native"},"approvalsReviewer":"auto_review"}}'
+hear; echo '{"method":"turn/started","params":{"turn":{"id":"tu"}}}'
+change='"id":"i1","type":"fileChange","changes":[{"path":"/work/a.txt","kind":{"type":"update","move_path":null},"diff":"-old\n+new"},{"path":"/work/b.txt","kind":{"type":"delete"},"diff":"gone"}]'
+printf '%s\n' '{"method":"item/started","params":{"item":{'"$change"',"status":"inProgress"}}}'
+echo '{"id":91,"method":"item/fileChange/requestApproval","params":{"itemId":"i1","reason":null}}'
+hear; printf '%s\n' '{"method":"item/completed","params":{"item":{'"$change"',"status":"'$(step)'"}}}'
+echo '{"method":"item/started","params":{"item":{"id":"i2","type":"commandExecution","command":"make","status":"inProgress"}}}'
+echo '{"id":92,"method":"item/commandExecution/requestApproval","params":{"itemId":"i2","command":"make"}}'
+hear; echo '{"method":"item/completed","params":{"item":{"id":"i2","type":"commandExecution","command":"make","status":"'$(step)'"}}}'
+echo '{"id":93,"method":"item/permissions/requestApproval","params":{"itemId":"i3","permissions":{"network":{"enabled":true},"fileSystem":null}}}'; hear
+echo '{"id":94,"method":"mcpServer/elicitation/request","params":{"serverName":"mail","mode":"form","message":"Send it?"}}'; hear
+echo '{"method":"item/completed","params":{"item":{"type":"agentMessage","text":"完成"}}}'; `+codexDone+`; read -r end`), "")
+	t.Cleanup(func() { _ = a.Close(context.Background()) })
+	req.SessionID, req.CWD, req.UserPrompt = "ses", t.TempDir(), "干活"
+	if err := a.StartOrResume(t.Context(), req); err != nil {
+		t.Fatal(err)
+	}
+	ended = map[string]string{}
+	for limit := time.After(stopLimit); ended["turn"] == ""; {
+		select {
+		case ev := <-a.Events():
+			switch ev.Kind {
+			case "approval":
+				asked = append(asked, ev)
+				if err := a.ResolveApproval(t.Context(), "ses", ev.ApprovalID, approve); err != nil {
+					t.Fatal(err)
+				}
+			case "tool_completed":
+				ended[ev.ToolCallID] = ev.ToolStatus
+			case "error", "completed":
+				ended["turn"] = ev.Kind
+			}
+		case <-limit:
+			t.Fatal("the turn never ended")
+		}
+	}
+	raw, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for line := range strings.Lines(string(raw)) {
+		var msg map[string]any
+		if err := json.Unmarshal([]byte(line), &msg); err != nil {
+			t.Fatal(err)
+		}
+		heard = append(heard, msg)
+	}
+	return heard, asked, ended
+}
+
+// Where the owner is asked first, Codex may change nothing by itself. What he
+// refuses is not done, and the rest of the turn goes on.
+func TestCodexAsksFirst(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []domain.PermissionMode{domain.PermDefault, ""} {
+		for _, resume := range []string{"", "native"} {
+			for _, approve := range []bool{true, false} {
+				t.Run(fmt.Sprint(mode, resume, approve), func(t *testing.T) {
+					t.Parallel()
+					heard, asked, ended := asking(t, protocol.AdapterStartRequest{ChatNetwork: true, PermissionMode: mode, ScopeRoots: []string{"/work"}, ResumeRef: resume}, approve)
+					thread, _ := heard[1]["params"].(map[string]any)
+					turn, _ := heard[2]["params"].(map[string]any)
+					if thread["sandbox"] != "read-only" || thread["approvalPolicy"] != "on-request" || thread["approvalsReviewer"] != "user" {
+						t.Errorf("opened with %v", thread)
+					}
+					if fmt.Sprint(turn["sandboxPolicy"]) != "map[networkAccess:false type:readOnly]" || turn["approvalPolicy"] != "on-request" || turn["approvalsReviewer"] != "user" {
+						t.Errorf("began with %v", turn)
+					}
+					want := []string{"map[decision:accept]", "map[decision:accept]", "map[permissions:map[network:map[enabled:true]] scope:turn]", "map[action:accept content:map[]]"}
+					status := "ok"
+					if !approve {
+						want, status = []string{"map[decision:decline]", "map[decision:decline]", "map[permissions:map[] scope:turn]", "map[action:decline content:<nil>]"}, "denied"
+					}
+					for i, w := range want {
+						if got := fmt.Sprint(heard[3+i]["result"]); got != w || heard[3+i]["id"] != float64(91+i) {
+							t.Errorf("answer %d is %v: %s, want %s", i, heard[3+i]["id"], got, w)
+						}
+					}
+					if ended["i1"] != status || ended["i2"] != status || ended["turn"] != "completed" {
+						t.Errorf("the steps ended as %v", ended)
+					}
+					// The request does not say which files are to be changed, and how.
+					for _, part := range []string{"file_change", `/work/a.txt`, `update /work/a.txt\n-old\n+new`, `delete /work/b.txt`} {
+						if !strings.Contains(asked[0].ApprovalBody, part) {
+							t.Errorf("the owner is not told %q: %s", part, asked[0].ApprovalBody)
+						}
+					}
+				})
+			}
+		}
+	}
+}
+
+// In auto it works in its directory by itself.
+func TestCodexWorksFreelyInItsDirectoryWhereItMayEdit(t *testing.T) {
+	t.Parallel()
+	heard, _, _ := asking(t, protocol.AdapterStartRequest{PermissionMode: domain.PermAuto, ScopeRoots: []string{"/work"}}, true)
+	thread, _ := heard[1]["params"].(map[string]any)
+	turn, _ := heard[2]["params"].(map[string]any)
+	if thread["sandbox"] != "workspace-write" || thread["approvalPolicy"] != "on-request" || thread["approvalsReviewer"] != "auto_review" ||
+		fmt.Sprint(turn["sandboxPolicy"]) != "map[networkAccess:false type:workspaceWrite writableRoots:[/work]]" || turn["approvalPolicy"] != nil {
+		t.Fatalf("%v\n%v", thread, turn)
+	}
+}
+
+// leading is a Codex whose main turn starts a helper and is over before that.
+// What is said and in which order was recorded with codex-cli 0.179.0. then runs
+// after the main turn, with the words of the main turn's end in mainEnd.
+func leading(t *testing.T, mainEnd, then string) (*CodexAdapter, string) {
+	t.Helper()
+	log := filepath.Join(t.TempDir(), "heard")
+	a := NewCodexAdapter(script(t, `hear() { read -r line && printf '%s\n' "$line" >>"`+log+`"; }
+tell() { printf '%s\n' "$1"; }
+hear; hear; tell '{"id":2,"result":{"thread":{"id":"main"}}}'
+hear; tell '{"method":"turn/started","params":{"threadId":"main","turn":{"id":"tu"}}}'
+tell '{"method":"thread/status/changed","params":{"threadId":"helper","status":{"type":"idle"}}}'
+tell '{"method":"item/completed","params":{"threadId":"main","item":{"id":"c1","type":"collabAgentToolCall","tool":"spawnAgent","prompt":"查附录","status":"completed","receiverThreadIds":["helper"],"agentsStates":{"helper":{"status":"pendingInit"}}}}}'
+helper() { tell '{"method":"turn/started","params":{"threadId":"helper","turn":{"id":"sub"}}}'; }
+helped() { tell '{"method":"item/completed","params":{"threadId":"helper","item":{"type":"agentMessage","text":"帮手的话"}}}'
+tell '{"method":"thread/status/changed","params":{"threadId":"helper","status":{"type":"idle"}}}'
+tell '{"method":"turn/completed","params":{"threadId":"helper","turn":{"id":"sub","status":"completed"}}}'; }
+ask() { tell '{"id":91,"method":"item/commandExecution/requestApproval","params":{"threadId":"helper","turnId":"sub","itemId":"i1","command":"touch appendix.md"}}'; hear; }
+over() { tell '{"method":"item/completed","params":{"threadId":"main","item":{"type":"agentMessage","text":"手册写好了"}}}'
+tell '{"method":"turn/completed","params":{"threadId":"main","turn":{"id":"tu",'"$1"'}}}'; }
+`+strings.ReplaceAll(then, "over", "over '"+mainEnd+"'")), "")
+	t.Cleanup(func() { _ = a.Close(context.Background()) })
+	startTurn(t, t.Context(), a, "")
+	return a, log
+}
+
+func nextOf(t *testing.T, a *CodexAdapter, kinds ...string) protocol.AdapterEvent {
+	t.Helper()
+	for limit := time.After(stopLimit); ; {
+		select {
+		case ev := <-a.Events():
+			if slices.Contains(kinds, ev.Kind) {
+				return ev
+			}
+		case <-limit:
+			t.Fatalf("no %v", kinds)
+		}
+	}
+}
+
+// The main turn has written its answer while a helper is still at work and is
+// yet to ask for something. The turn is over when all of it is.
+func TestCodexIsDoneWhenItsHelpersAre(t *testing.T) {
+	t.Parallel()
+	a, log := leading(t, `"status":"completed"`, `helper; over; sleep 0.3; ask; helped; read -r end`)
+	ask := nextOf(t, a, "approval", "completed", "error")
+	if ask.Kind != "approval" {
+		t.Fatalf("reported %s before the helper was done", ask.Kind)
+	}
+	if err := a.ResolveApproval(t.Context(), "ses", ask.ApprovalID, true); err != nil {
+		t.Fatal(err)
+	}
+	if text, end := turnEnd(t, a); end.Kind != "completed" || text != "手册写好了" {
+		t.Fatalf("the turn ended with %q and %+v", text, end)
+	}
+	if raw, _ := os.ReadFile(log); !strings.Contains(string(raw), `"decision":"accept"`) {
+		t.Errorf("the helper did not hear the answer: %s", raw)
+	}
+	expectNoMore(t, a)
+}
+
+// Stop has to reach a helper as well. The answer that was written stays.
+func TestCodexHelperCanBeStopped(t *testing.T) {
+	t.Parallel()
+	alive := filepath.Join(t.TempDir(), "alive")
+	a, _ := leading(t, `"status":"completed"`, `sh -c '`+writing(alive)+`' & helper; over; sleep 0.2; ask; wait`)
+	nextOf(t, a, "approval")
+	begun := time.Now()
+	stop(t, a)
+	text, end := turnEnd(t, a)
+	if end.Kind != "error" || text != "手册写好了" || time.Since(begun) > 10*time.Second {
+		t.Errorf("after %s the turn ended with %q and %+v", time.Since(begun), text, end)
+	}
+	if grows(alive) {
+		t.Error("the helper is still at it")
+	}
+}
+
+// After a limit somebody else goes on with the work. A helper must not be at it too.
+func TestCodexHelperEndsWithAFailedTurn(t *testing.T) {
+	t.Parallel()
+	alive := filepath.Join(t.TempDir(), "alive")
+	a, _ := leading(t, `"status":"failed","error":{"message":"limit","codexErrorInfo":"usageLimitExceeded"}`, `sh -c '`+writing(alive)+`' & helper; over; wait`)
+	if _, end := turnEnd(t, a); end.ErrorClass != domain.ErrQuotaExhaust {
+		t.Errorf("the turn ended with %+v", end)
+	}
+	if grows(alive) {
+		t.Error("the helper is still at it")
+	}
+}
+
+// A helper nobody saw starting asks after the turn was reported as over. There
+// is no turn any more that could wait for the owner, so it is turned down.
+func TestCodexTurnsDownWhatComesAfterTheEnd(t *testing.T) {
+	t.Parallel()
+	a, log := leading(t, `"status":"completed"`, `over; sleep 0.3; ask; helped; read -r end`)
+	if _, end := turnEnd(t, a); end.Kind != "completed" {
+		t.Fatalf("%+v", end)
+	}
+	for deadline := time.Now().Add(stopLimit); ; time.Sleep(20 * time.Millisecond) {
+		if raw, _ := os.ReadFile(log); strings.Contains(string(raw), `"decision":"decline"`) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the helper still waits for an answer")
+		}
+	}
+	expectNoMore(t, a)
 }

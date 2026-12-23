@@ -419,6 +419,11 @@ msgstr "{0} 输入 / {1} 输出 token"
 msgid "{0}: {1} tokens, {2} 次"
 msgstr "{0}: {1} tokens, {2} 次"
 
+#. placeholder {0}: node.Name
+#: src/components/models/modelUtils.ts
+msgid "{0}：{text}"
+msgstr "{0}：{text}"
+
 #. placeholder {0}: failedModel ? (names.get(failedModel.Node) || failedModel.Node) + " · " + title(failedModel.Harness) + " · " + failedModel.Result.Problem : t`未取得两种不同模型认可且证据充分的摘要`
 #. placeholder {0}: failedModel ? (names.get(failedModel.Node) || failedModel.Node) + " · " + title(failedModel.Harness) + " · " + failedModel.Result.Problem : t`未取得两种不同模型认可且证据充分的摘要`
 #: src/pages/ProfileSources.tsx
@@ -2412,6 +2417,10 @@ msgstr "原一次性配对令牌与引导下载令牌已在 Hub 原子失效，�
 msgid "原一次性配对令牌已在 Hub 原子失效，无需保留终端命令。"
 msgstr "原一次性配对令牌已在 Hub 原子失效，无需保留终端命令。"
 
+#: src/components/chat/StoppedNotice.tsx
+msgid "原始报错"
+msgstr "原始报错"
+
 #: src/components/WaitContext.tsx
 msgid "原对话"
 msgstr "原对话"
@@ -3428,11 +3437,6 @@ msgstr "已中断"
 msgid "已中断 · 结果待核对"
 msgstr "已中断 · 结果待核对"
 
-#. placeholder {0}: cmd || t`命令`
-#: src/components/chat/LiveExecutionTimeline.tsx
-msgid "已中断 {0}"
-msgstr "已中断 {0}"
-
 #: src/pages/OverviewPage.tsx
 msgid "已交付"
 msgstr "已交付"
@@ -4256,10 +4260,6 @@ msgstr "忘记"
 msgid "忘记这条记录？"
 msgstr "忘记这条记录？"
 
-#: src/pages/ChatPage.tsx
-msgid "快捷键"
-msgstr "快捷键"
-
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "快照回退"
 msgstr "快照回退"
@@ -4794,8 +4794,8 @@ msgid "按设备"
 msgstr "按设备"
 
 #: src/lib/permission.ts
-msgid "按设备授权"
-msgstr "按设备授权"
+msgid "按设备规则"
+msgstr "按设备规则"
 
 #: src/pages/CapabilityList.tsx
 msgid "按需启用"
@@ -5191,6 +5191,10 @@ msgstr "改文件、删文件、跑命令、联网、推送代码，都不再问
 #: src/pages/ChannelsPage.tsx
 msgid "改用手动填写"
 msgstr "改用手动填写"
+
+#: src/components/chat/StoppedNotice.tsx
+msgid "放回输入框"
+msgstr "放回输入框"
 
 #: src/pages/InstructionCard.tsx
 msgid "放弃修改"
@@ -6497,6 +6501,17 @@ msgstr "沟通偏好"
 msgid "没保存成功：{0}"
 msgstr "没保存成功：{0}"
 
+#. placeholder {0}: stop.why
+#: src/components/chat/StoppedNotice.tsx
+msgid "没做完：{0}。"
+msgstr "没做完：{0}。"
+
+#. placeholder {0}: stop.why
+#. placeholder {1}: stop.next
+#: src/components/chat/StoppedNotice.tsx
+msgid "没做完：{0}。{1}。"
+msgstr "没做完：{0}。{1}。"
+
 #: src/pages/FeishuAccess.tsx
 msgid "没取到群名"
 msgstr "没取到群名"
@@ -7481,6 +7496,10 @@ msgstr "终端接管命令"
 msgid "绑定飞书本人私聊"
 msgstr "绑定飞书本人私聊"
 
+#: src/components/chat/LiveExecutionTimeline.tsx
+msgid "结果不明"
+msgstr "结果不明"
+
 #: src/pages/NodeDetailPage.tsx
 msgid "结果未知"
 msgstr "结果未知"
@@ -7600,8 +7619,8 @@ msgid "群聊与私聊里展示的名称，之后可在开放平台修改。"
 msgstr "群聊与私聊里展示的名称，之后可在开放平台修改。"
 
 #: src/pages/PermissionCard.tsx
-msgid "群聊和外人始终只读。只授权了部分目录的设备按它自己的授权来，不接受「完全放开」。"
-msgstr "群聊和外人始终只读。只授权了部分目录的设备按它自己的授权来，不接受「完全放开」。"
+msgid "群聊和外人始终只读。限定了目录的设备按它自己的规则来，不能用「完全放开」。"
+msgstr "群聊和外人始终只读。限定了目录的设备按它自己的规则来，不能用「完全放开」。"
 
 #: src/pages/ChannelsPage.tsx
 msgid "群里 @ 它时带上最近几条消息"
@@ -8474,8 +8493,12 @@ msgid "这台设备还没安装 Alex？去安装"
 msgstr "这台设备还没安装 Alex？去安装"
 
 #: src/components/models/modelUtils.ts
-msgid "这台设备限定了目录，它在这里不能运行命令，也不能中途问你。"
-msgstr "这台设备限定了目录，它在这里不能运行命令，也不能中途问你。"
+msgid "这台设备限定了目录，Claude 在 {edits} 里能改文件，在别处只能读；不能运行命令。"
+msgstr "这台设备限定了目录，Claude 在 {edits} 里能改文件，在别处只能读；不能运行命令。"
+
+#: src/components/models/modelUtils.ts
+msgid "这台设备限定了目录，Claude 在这里只能读，不能改文件、不能运行命令。"
+msgstr "这台设备限定了目录，Claude 在这里只能读，不能改文件、不能运行命令。"
 
 #: src/pages/ProjectRepositories.tsx
 msgid "这是助理的关联建议。请核对依据、主仓和工作目录，保存后才生效。"

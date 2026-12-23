@@ -62,6 +62,11 @@ function isInterruptedStatus(status?: string): boolean {
   );
 }
 
+/** A step that was cut off. One whose outcome nobody knows may well have been carried out, so that is said. */
+function cutOffLabel(status?: string): string {
+  return status === "outcome_unknown" ? t`结果不明` : t`已中断`;
+}
+
 function categoryIcon(category: ToolCategory) {
   switch (category) {
     case "command":
@@ -159,7 +164,7 @@ export function ShellCard({
           <span className="inline-flex items-center gap-1.5 text-[var(--shell-muted)]">
             <Spinner size={10} />{t`运行中`}</span>
         ) : interrupted ? (
-          <span className="inline-flex items-center gap-1 text-[var(--shell-muted)]">{t`已中断`}</span>
+          <span className="inline-flex items-center gap-1 text-[var(--shell-muted)]">{cutOffLabel(status)}</span>
         ) : failed ? (
           <span className="inline-flex items-center gap-1 text-[var(--shell-muted)]">
             <X className="size-3" strokeWidth={1.75} />{t`失败`}</span>
@@ -260,7 +265,7 @@ export function StepTimelineList({
             : failed
               ? t`命令执行失败${cmd ? ` (${cmd})` : ""}`
               : interrupted
-                ? t`已中断 ${cmd || t`命令`}`
+                ? `${cutOffLabel(step.status)} ${cmd || t`命令`}`
                 : running
                   ? t`正在运行 ${cmd || t`命令`}`
                   : t`已运行 ${cmd || t`命令`}`;
@@ -349,7 +354,7 @@ export function StepTimelineList({
                   </span>
                 )}
                 {interrupted && (
-                  <span className="shrink-0 text-[11px] opacity-75">{t`已中断`}</span>
+                  <span className="shrink-0 text-[11px] opacity-75">{cutOffLabel(step.status)}</span>
                 )}
                 {blocked && (
                   <span className="shrink-0 text-[11px] opacity-75">{t`被拦下`}</span>
@@ -431,7 +436,7 @@ export function StepTimelineList({
               )}
 
               {interrupted && (
-                <span className="shrink-0 text-[11px] opacity-75">{t`已中断`}</span>
+                <span className="shrink-0 text-[11px] opacity-75">{cutOffLabel(step.status)}</span>
               )}
               {blocked && (
                 <span className="shrink-0 text-[11px] opacity-75">{t`被拦下`}</span>
@@ -526,7 +531,7 @@ function ActionGroup({ group, active, held, expanded, onToggle, onOpenDiff }: Om
           <span className="tabular-nums">{running ? t`正在执行` : t`执行了`} {steps.length} {commands ? t`条命令` : t`次操作`}</span>
           {!!failed && <span className="text-[var(--danger-fg)]">{t`${failed} 次失败`}</span>}
           {!!blocked.length && <span className="text-[var(--attention-fg)]">{t`${blocked.length} 次被拦下`}</span>}
-          {incomplete && <span>{t`已中断`}</span>}
+          {incomplete && <span>{cutOffLabel(steps.find((s) => s.status === "outcome_unknown")?.status)}</span>}
           {!running && duration && <span className="text-[11.5px] tabular-nums">{duration}</span>}
           {open ? <ChevronDown className="size-3.5 shrink-0" /> : <ChevronRight className="size-3.5 shrink-0" />}
         </button>

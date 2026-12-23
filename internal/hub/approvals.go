@@ -161,7 +161,11 @@ var notWaiting = say.Later("设备那边已经不在等这一步")
 // turned an approval down did not carry the step out, and the owner believes it
 // did. It runs on the device's read loop.
 func answerHeard(ctx context.Context, h *Hub, conn *nodeConn, id domain.ApprovalID, refused *protocol.WireError) {
-	if !h.decisions.sent.CompareAndDelete(id, conn) || h.store.MarkHeard(ctx, id, h.now()) != nil || refused == nil {
+	if !h.decisions.sent.CompareAndDelete(id, conn) || h.store.MarkHeard(ctx, id, h.now()) != nil {
+		return
+	}
+	h.bus.Publish("approval.resolved", map[string]any{"approval_id": id}) // the page waits for the device no longer
+	if refused == nil {
 		return
 	}
 	a, err := h.lookupApproval(ctx, id)
@@ -283,6 +287,30 @@ func (h *Hub) expireApprovals(ctx context.Context) {
 	h.decisions.mu.Lock()
 	defer h.decisions.mu.Unlock()
 	owed(ctx, h, "")
+}
+
+// asksInVain settles a request that is not for the owner to answer any more, and
+// reports whether it did. The turn may have been stopped before the request got
+// here, or it is over and a helper it left behind asks. The device hears no, and
+// the conversation stays as it is: nothing would ever end it again.
+func asksInVain(ctx context.Context, h *Hub, sess domain.Session, a domain.Approval) bool {
+	if errors.Is(stoppedBefore(ctx, h, sess.ID), store.ErrStopped) {
+		_, _ = h.store.ExpireApproval(ctx, a.ID, a.Status, "stopped", h.now())
+		return true // its device ends the turn without an answer
+	}
+	switch sess.Status {
+	case domain.SessionStarting, domain.SessionRunning, domain.SessionWaitingApproval:
+		return false
+	case domain.SessionOutcomeUnknown:
+		// Alex gave it up, but the device may be back with it.
+		if !h.nodes.confirmsIdle(sess.NodeID, sess.ID) {
+			return false
+		}
+	}
+	retireApprovals(ctx, h, sess.ID, sess.Status)
+	a.Status, a.Resolver = domain.ApprovalExpired, "session_ended"
+	sendAnswer(ctx, h, sess.NodeID, a)
+	return true
 }
 
 // retireApprovals voids what a turn was still asking for when it ended or was

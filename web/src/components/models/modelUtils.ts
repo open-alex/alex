@@ -122,13 +122,15 @@ export function healthNote(h: NodeHarness): string {
   return h.Status === "stuck" ? t`装了，但启动后没有反应，先不派任务给它。在这台设备上修好后，一分钟左右自动变回可用。` : (h.Health?.note ?? "");
 }
 
-/** 干活途中碰到要批准的步骤却没法来问你的执行器，说明原因；能问的返回空。asks 只有新版设备的 Claude 会报。 */
+/** 干活途中碰到要批准的步骤却没法来问你的执行器，说明它在这里能做到哪一步；能问的返回空。asks 和 edits 只有新版设备的 Claude 会报。 */
 export function cannotAsk(h: NodeHarness): string {
   if (h.Harness === "agy") return t`不能中途问你，碰到要批准的步骤按它自己的规则处理。`;
   if (h.Harness !== "cc" || h.Capabilities?.asks) return "";
-  return h.Capabilities?.asks === false
-    ? t`这台设备限定了目录，它在这里不能运行命令，也不能中途问你。`
-    : t`这台设备的 Alex 版本较旧，它在这里不能中途问你，要批准的步骤会跳过。`;
+  const edits = h.Capabilities?.edits;
+  if (typeof edits !== "string") return t`这台设备的 Alex 版本较旧，它在这里不能中途问你，要批准的步骤会跳过。`;
+  return edits
+    ? t`这台设备限定了目录，Claude 在 ${edits} 里能改文件，在别处只能读；不能运行命令。`
+    : t`这台设备限定了目录，Claude 在这里只能读，不能改文件、不能运行命令。`;
 }
 
 export function pickDefaultHarness(hs: NodeHarness[]): NodeHarness | undefined {
@@ -163,6 +165,21 @@ export function resolveCatalog(nodes: NodeInfo[], nodeRef: string, harness: stri
     if (h?.Capabilities?.catalog) return h.Capabilities.catalog;
   }
   return undefined;
+}
+
+/** 下一句会交给哪个执行器，以及可能接手的设备上它做不到什么。没有定下设备时，每台各说各的。 */
+export function whoRuns(nodes: NodeInfo[], tiers: ModelTier[], tierId: string, picked: { harness: string; node: string }): { harness?: string; limits: string[] } {
+  const tier = tiers.find((x) => x.id === tierId) ?? tiers.find((x) => x.is_default) ?? tiers[0];
+  const cand = tier && computeTierAvailability(tier, nodes).activeCandidate;
+  const harness = picked.harness || cand?.harness;
+  if (!harness) return { limits: [] };
+  const hosts = candidateMatchesNodes(picked.harness || !cand ? { harness } : cand, nodes)
+    .filter(({ node }) => !picked.node || [node.ID, node.Name].includes(picked.node));
+  const limits = hosts.flatMap(({ node, harness: h }) => {
+    const text = cannotAsk(h);
+    return text ? [picked.node ? text : t`${node.Name}：${text}`] : [];
+  });
+  return { harness, limits };
 }
 
 export function effortsForSelection(cat: HarnessCatalog | undefined, modelId: string): string[] {

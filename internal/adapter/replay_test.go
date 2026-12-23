@@ -89,8 +89,8 @@ func TestReplayClaudeSuccessAndRateLimit(t *testing.T) {
 		select {
 		case ev := <-caErr.Events():
 			if ev.Kind == "error" {
-				if ev.ErrorClass != domain.ErrRateLimit {
-					t.Fatalf("expected ErrRateLimit, got %s (%s)", ev.ErrorClass, ev.ErrorMessage)
+				if ev.ErrorClass != domain.ErrQuotaExhaust {
+					t.Fatalf("expected ErrQuotaExhaust, got %s (%s)", ev.ErrorClass, ev.ErrorMessage)
 				}
 				gotRL = true
 			}
@@ -201,8 +201,8 @@ func TestReplayCodexSuccessAndRateLimit(t *testing.T) {
 		select {
 		case ev := <-cxErr.Events():
 			if ev.Kind == "error" {
-				if ev.ErrorClass != domain.ErrRateLimit || !strings.Contains(ev.ErrorMessage, "429") {
-					t.Fatalf("expected HTTP 429 ErrRateLimit, got %s (%s)", ev.ErrorClass, ev.ErrorMessage)
+				if ev.ErrorClass != domain.ErrQuotaExhaust || !strings.Contains(ev.ErrorMessage, "usage limit") {
+					t.Fatalf("expected ErrQuotaExhaust, got %s (%s)", ev.ErrorClass, ev.ErrorMessage)
 				}
 				gotRL = true
 			}

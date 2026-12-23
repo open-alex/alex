@@ -143,15 +143,23 @@ const (
 
 type ErrorClass string
 
+// Limited tells whether somebody else could go on where this account cannot.
+func (c ErrorClass) Limited() bool {
+	return c == ErrRateLimit || c == ErrQuotaExhaust || c == ErrNoCredit
+}
+
 const (
 	ErrNone          ErrorClass = "none"
 	ErrRateLimit     ErrorClass = "rate_limit"
 	ErrQuotaExhaust  ErrorClass = "quota_exhausted"
+	ErrNoCredit      ErrorClass = "no_credit" // paid by use, and nothing is left. Waiting does not help
 	ErrAuthInvalid   ErrorClass = "auth_invalid"
 	ErrAPI5xx        ErrorClass = "api_5xx"
+	ErrModel         ErrorClass = "model_unavailable" // this account cannot use the model
 	ErrProtocol      ErrorClass = "protocol_error"
 	ErrNotRun        ErrorClass = "not_run"    // the executor's program never got to run
 	ErrNoWorkdir     ErrorClass = "no_workdir" // the directory it was to work in is not there
+	ErrNotReady      ErrorClass = "not_ready"  // the device could not get things ready for it, and says why
 	ErrTimeout       ErrorClass = "timeout"
 	ErrPolicyBlocked ErrorClass = "policy_blocked"
 )

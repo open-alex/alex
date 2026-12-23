@@ -126,7 +126,7 @@ func TestFeishuMotion(t *testing.T) {
 			defer unblock()
 			res, err := h.HandleFeishuInbound(ctx, FeishuInboundEvent{
 				MessageID: "om_motion", ChatID: "oc_motion", ChatType: "p2p", SenderID: "ou_owner",
-				MsgType: "text", Text: "检查构建失败原因",
+				MsgType: "text", Text: "检查构建失败原因", ownerBinding: feishuOwnerBinding(h.GetFeishuConfig(ctx)),
 			})
 			if err != nil {
 				t.Fatal(err)
