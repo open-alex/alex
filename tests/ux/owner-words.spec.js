@@ -1,5 +1,4 @@
 import { test, expect, capture } from "./fixture.js";
-import { knownGap } from "./known.js";
 import { decider, useDecider } from "./decider.js";
 import { asks, looks } from "./tools.js";
 

@@ -53,7 +53,8 @@ extra = {
     "TestKnowledgeUndoAndScope": "KnowledgeUndo",
     "TestForgottenKnowledgeStartsCleanSession": "KnowledgeSession",
     "TestRestoredKnowledgeUsesCorrectedVersion": "KnowledgeRestore",
-    "TestIdentityWithoutExecutor": "IdentityLocalAnswer",
+    "TestWhoAmIReachesTheModelWithTheFacts": "IdentityFacts",
+    "TestWhoAmIFromTheWeb": "IdentityWeb",
     "TestManagedInstructionsSwitch": "ManagedInstructionVersion",
     "TestInstructionsNotSelectedByClient": "ManagedInstructionScope",
     "TestCodexNamedPermissions": "Alex3_CodexDefault",
@@ -211,5 +212,7 @@ if not any(n.startswith("TestScenariosS/") for n in required["G06"]):
 report = dict(scope="offline", milestones=milestones, passed=required, skipped=skipped, missing=missing, failed=failed)
 (out / "gates.json").write_text(json.dumps(report, ensure_ascii=False, indent=2))
 print("Gate receipt", out / "gates.json", "missing", missing, "failed", failed, "skipped", skipped)
-if missing or failed or any(n != "TestScenariosLive" for n in skipped):
+# These need a real model or executor; tests/live runs them on purpose.
+live = {"TestScenariosLive", "TestLive", "TestAskOnceLive"}
+if missing or failed or set(skipped) - live:
     sys.exit(1)

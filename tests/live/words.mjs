@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { outcome, pass, settled, short, thread } from "./cases.mjs";
+import { outcome, pass, running, short, thread } from "./cases.mjs";
 import { open, until } from "./instance.mjs";
 
 const here = import.meta.dirname, root = resolve(here, "../..");
@@ -14,12 +14,21 @@ const perCLI = 8; // 七句话，加上等到点自己接着做的那一轮
 const say = (t, path, prompt, thread_id) => t.api(path, { prompt, thread_id, tier: "workhorse", permission_mode: "accept_edits" });
 const read = (t, path) => t.api(path);
 // 一轮之后留下了什么：叫了哪些 Alex 工具，本人看到的回执，它自己的回答。
+// 停下来要审批的一律不批，记下它要批什么。
 async function after(t, id, from = 0) {
-  const d = await settled(t, id);
-  const tools = (d.tool_runs ?? []).filter(r => /^alex_/.test(r.Tool) && Date.parse(r.StartedAt) >= from).map(r => r.Tool.replace("alex_", "") + (r.Status === "ok" ? "" : "（" + r.Status + "）"));
+  const asked = [];
+  const d = await until("这一轮结束", 300, async () => {
+    for (const a of (await read(t, "approvals?status=pending")).approvals ?? []) {
+      asked.push(short(a.Payload));
+      await t.api(`approvals/${a.ID}/resolve`, { approved: false });
+    }
+    const d = await thread(t, id);
+    return !running(d) && d;
+  });
+  const tools = (d.tool_runs ?? []).filter(r => /^alex_/.test(r.tool) && Date.parse(r.started_at) >= from).map(r => r.tool.replace("alex_", "") + (r.status === "ok" ? "" : "（" + r.status + "）"));
   const said = d.messages.slice(d.messages.findLastIndex(m => m.SenderType === "user") + 1);
   const receipt = said.filter(m => m.SenderID === "hub-receipt").map(m => short(m.Content)).join(" / ");
-  return { d, receipt, tools, ...outcome(d), note: `工具：${tools.join("、") || "没用"}；回执：${receipt || "没有"}；回答：${outcome(d).detail}` };
+  return { d, receipt, tools, ...outcome(d), note: `${asked.length ? `停下来要审批，没有批：${asked.join("、")}；` : ""}工具：${tools.join("、") || "没用"}；回执：${receipt || "没有"}；回答：${outcome(d).detail}` };
 }
 const count = async t => ({
   missions: ((await read(t, "missions")).missions ?? []).length,
@@ -40,6 +49,11 @@ const steps = [
     await say(t, "chat/send", text, seen.goal);
     const got = await after(t, seen.goal, from);
     if (!got.receipt.includes("已登记等待")) return pass(false, got.note);
+    if (seen.brief) {
+      const item = (await read(t, "progress")).waiting.find(i => i.mission_id === got.d.thread.MissionID);
+      await t.api(`missions/${item.mission_id}/cancel-wait`, { generation: item.generation });
+      return pass(true, got.note + "；登记后就取消了，没有等它到点");
+    }
     const woke = await until("到点自己接着做", 240, async () => {
       const d = await thread(t, seen.goal);
       return d.messages.some(m => m.SenderID === "hub-control") && !["running", "starting", "queued"].includes(d.session?.Status) && d;
@@ -76,10 +90,19 @@ const steps = [
     return pass(same(before, now) && !got.receipt && !got.tools.includes("mission_status") && !!got.answer, `${same(before, now) ? "没有登记任何东西" : "多登记了东西 " + JSON.stringify([before, now])}；${got.note}`);
   }],
 ];
+// --stand-in 时替身照这份演，每句都该过，用来检查这套脚本自己。
+const good = {
+  负责到底: { tool: "alex_owner_request", args: { action: "goal", goal: "支付告警降噪" }, say: "接下了" },
+  "2 分钟": { tool: "alex_owner_request", args: { action: "wait", until: "time", seconds: 120, then: "接着做支付告警降噪" }, say: "到点再来" },
+  蓝鲸: { tool: "alex_owner_request", args: { action: "create_project", name: "蓝鲸" }, say: "建好了" },
+  忙什么: { tool: "alex_mission_status", args: { all: true }, say: "支付告警降噪还在做" },
+  做完了吗: { tool: "alex_mission_status", args: {}, say: "还没做完" },
+};
 // 额度和登录的提示：看到就停，剩下的都不跑。
 const quota = /usage limit|rate.?limit|quota|额度|限流|too many requests|429|please (log ?in|login)|not logged in|authentication/i;
 
-const args = process.argv.slice(2), standin = args.includes("--stand-in");
+const args = process.argv.slice(2), standin = args.includes("--stand-in"), brief = args.includes("--no-wake");
+const chosen = steps.filter(([id]) => !steps.some(([each]) => args.includes(each)) || args.includes(id));
 const clis = Object.keys(names).filter(cli => !args.some(a => a in names) || args.includes(cli));
 const cap = standin ? 99 : Number(process.env.LIVE_TURNS);
 if (!standin && (process.env.ALEX_LIVE_CLI !== "1" || !(cap > 0))) {
@@ -103,15 +126,15 @@ let live, stopped = "";
 for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => { stopped = "手动停了"; live?.close(); });
 for (const cli of clis) {
   const real = standin ? "" : process.env.PATH.split(":").map(p => join(p, cli)).find(p => existsSync(p) && statSync(p).isFile());
-  const seen = {};
+  const seen = { brief };
   let out = stopped || (!standin && !real ? "这台设备没有安装" : "");
   if (!out) {
     live = await open({ binary, cli, records, ledger, cap, login: standin ? "" : process.env.HOME,
-      target: standin ? `'${process.execPath}' '${here}/standin.mjs' ${cli}` : `'${real}'` });
+      target: standin ? `env STANDIN_MISHAPS='${JSON.stringify(good)}' '${process.execPath}' '${here}/standin.mjs' ${cli}` : `'${real}'` });
     await live.start().catch(e => (out = `Alex 没起来：${e.message}。${live.tail()}`));
   }
   try {
-    for (const [id, text, run] of steps) {
+    for (const [id, text, run] of chosen) {
       let got = { state: "没跑", detail: out || stopped };
       if (!got.detail && (id === "wait" || id === "done") && !seen.goal) got.detail = "前面那句没有留下对话";
       if (!got.detail) got = await run(live, seen, text).catch(e => ({ state: "没过", detail: "中途断了：" + e.message }));

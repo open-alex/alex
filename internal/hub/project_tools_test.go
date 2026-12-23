@@ -87,6 +87,9 @@ func TestProjectAgentProposal(t *testing.T) {
 	if p, e := h.store.ListProjects(ctx); e != nil || len(p) != 0 {
 		t.Fatal("proposal changed a project")
 	}
+	if r := call("alex_prepare_project", projectToolInput{Name: "Atlas", Revision: inv.Revision, Reasons: map[string]string{}}); r.Allowed || !strings.Contains(r.Reason, "create_project") {
+		t.Fatal("no word on how to make a project without repositories", r.Reason)
+	}
 	in.Revision++
 	if call("alex_prepare_project", in).Allowed {
 		t.Fatal("stale revision")

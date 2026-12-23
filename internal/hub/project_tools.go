@@ -153,7 +153,10 @@ func (h *Hub) saveProjectDraft(ctx context.Context, thread domain.ThreadID, inv 
 	if len(in.Repos) > 50 {
 		return "", errors.New("候选项过多")
 	}
-	if in.Revision != inv.Revision || len(in.Repos) == 0 || strings.TrimSpace(in.Name) == "" || in.Primary != "" && !slices.Contains(in.Repos, in.Primary) {
+	if len(in.Repos) == 0 {
+		return "", errors.New("没有要关联的仓库就不用预览。本人要新建项目时，用 alex_owner_request 的 create_project 直接建")
+	}
+	if in.Revision != inv.Revision || strings.TrimSpace(in.Name) == "" || in.Primary != "" && !slices.Contains(in.Repos, in.Primary) {
 		return "", errors.New("请核对项目名称、仓库和当前清单版本")
 	}
 	for i, id := range in.Repos {

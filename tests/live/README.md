@@ -138,11 +138,13 @@ ALEX_LIVE_CLI=1 LIVE_TURNS=40 BENCH_MODEL=codex=<模型>,claude=<模型> BENCH_E
 七句话各说一遍，看真实的 Codex 和 Claude 该调 Alex 工具的调了没有，不该登记的有没有乱登记：「这件事负责到底……」「等 2 分钟后再继续」「新建一个项目叫蓝鲸」「现在在忙什么」「这个任务做完了吗」「把重试间隔改成等 3 秒」「写个进度条组件」。
 
 ```
-node tests/live/words.mjs --stand-in                       # 只证明脚本走得通，替身不会调工具，前五句写没过
+node tests/live/words.mjs --stand-in                       # 替身照着演，七句都该过，只证明脚本走得通
 ALEX_LIVE_CLI=1 LIVE_TURNS=16 node tests/live/words.mjs    # 每家 8 轮，花你本人的订阅额度
 ```
 
-- 只跑一家：末尾加 `codex` 或 `claude`，上限写 8。
+- 只跑一家：末尾加 `codex` 或 `claude`，上限写 8。只跑几句：写 `goal` `wait` `project` `busy` `done` `retry` `bar` 里的几个。
+- `--no-wake`：登记等待之后就取消，省掉到点接着做的那一轮。
+- 停下来要审批的一律不批，成绩里写着它要批什么。
 - 权限用「可改文件」，不是完全放行。碰到额度或登录提示就停，后面的写没跑。
 - 成绩在 `.alex-test/live-words/<版本>-<提交>-<时间>/result.json`，每句写着调了哪些工具、本人看到的回执和它的回答。
 
