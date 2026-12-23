@@ -1,5 +1,8 @@
 import { createServer } from "node:http";
 import { once } from "node:events";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { connect, pair } from "./device.js";
 import { test, expect, capture, settingsSection } from "./fixture.js";
 
 const button = (page, name) => page.getByRole("button", { name, exact: true });
@@ -43,7 +46,7 @@ for (const width of [390, 1440]) {
     for (const program of ["cc", "codex", "agy", "pi"]) {
       await expect(page.locator(`[data-tier-notes="${program}"] dd`)).toHaveText([/\S/, /\S/, /\S/]);
     }
-    await expect(page.locator('[data-tier-notes="agy"]')).toContainText("它没法中途问你");
+    await expect(page.locator('[data-tier-notes="agy"]')).toContainText("它动手之前不会问你，所以选「询问」时不交给它");
     await expect(page.getByText("「自动」可能不问你就推送到当前仓库。")).toBeVisible();
     await capture(page, "auto");
     await page.locator('[data-tier="default"]').click();
@@ -163,6 +166,124 @@ test("在对话里换一档只影响这一条，刷新后还在，放开一条�
   await expect(trigger(page)).toHaveText("自动");
 });
 
+for (const width of [390, 1440]) {
+  test(width + "px 放开一条的提醒说清能动整台设备，字和按钮都排得下", async ({ page }) => {
+    await page.setViewportSize({ width, height: 880 });
+    for (const path of ["/c", "/"]) {
+      await page.goto(path);
+      await pick(page, "bypass");
+      const banner = page.locator("[data-bypass-banner]");
+      await expect(banner).toContainText("它能动整台设备，不只是当前目录。");
+      await expect(banner).not.toContainText("就检查并提交");
+      await still(page);
+      const words = await banner.locator("span").first().boundingBox(), back = await button(banner, "换回来").boundingBox();
+      const row = await banner.boundingBox();
+      if (width === 390) {
+        expect(back.y).toBeGreaterThanOrEqual(words.y + words.height);
+        expect(words.width).toBeGreaterThan(row.width * 0.8);
+      } else {
+        expect(Math.abs(back.y + back.height / 2 - (words.y + words.height / 2))).toBeLessThan(6);
+      }
+      expect(back.x + back.width).toBeLessThanOrEqual(row.x + row.width);
+      await capture(page, path === "/" ? "home" : "chat");
+    }
+  });
+}
+
+test("首页点了和默认一样的一档，也按它做，哪怕这句归到另一档的对话里", async ({ page }) => {
+  await page.goto("/c");
+  await pick(page, "default");
+  await say(page, "整理值班手册 [FAKE:TIER]");
+  await expect(heard(page, "default")).toBeVisible();
+  const thread = page.url().split("/").at(-1);
+  await page.goto("/");
+  await say(page, thread + " 再加一节交接 [FAKE:TIER]");
+  await expect(page).toHaveURL(new RegExp(thread));
+  await expect(heard(page, "default")).toHaveCount(2);
+  await page.goto("/");
+  await expect(trigger(page)).toHaveText("自动");
+  await pick(page, "auto");
+  await say(page, thread + " 放手做 [FAKE:TIER]");
+  await expect(page).toHaveURL(new RegExp(thread));
+  await expect(heard(page, "auto")).toBeVisible();
+  await expect(trigger(page)).toHaveText("自动");
+});
+
+const tierOf = async (page, ...kinds) => {
+  const set = await page.request.put("/api/v1/tiers/workhorse", { headers: { "X-Alex-Web": "1", Origin: new URL(page.url()).origin }, data: { candidates: kinds.map((harness) => ({ harness })), is_default: true } });
+  expect(set.ok(), await set.text()).toBeTruthy();
+};
+const ready = (Harness, Capabilities = {}) => ({ Harness, Capabilities, Status: "ready" });
+
+// Antigravity never asks before it acts.
+test("选了询问就不交给不会问的执行器，原来归它的对话换人接着做，一个都不剩时说明原因", async ({ page, request, site }) => {
+  const studio = await connect(site.hub, "studio", await pair(request, "studio"), { harnesses: [ready("agy")] });
+  try {
+    await page.goto("/c");
+    await tierOf(page, "agy", "fake");
+    await page.reload();
+    await say(page, "整理值班手册");
+    const turn = await studio.turn();
+    expect([turn.harness, turn.permission_mode]).toEqual(["agy", "auto"]);
+    studio.report(turn, "session.started", { cli_session_ref: "native", permission_mode: "auto" });
+    studio.report(turn, "assistant.message", { text: "目录写好了" });
+    studio.report(turn, "session.completed", {});
+    await expect(page.getByText("目录写好了")).toBeVisible();
+
+    await pick(page, "default");
+    await say(page, "再加一节交接 [FAKE:TIER]");
+    await expect(heard(page, "default")).toBeVisible();
+    await expect(page.getByText("Antigravity 动手之前不会问你，换了别的执行器接着做")).toBeVisible();
+    await capture(page, "handed-over");
+
+    await button(page, "新建对话").click();
+    await pick(page, "default");
+    await say(page, "起草发布说明 [FAKE:TIER]");
+    await expect(heard(page, "default")).toBeVisible();
+
+    const why = page.getByText("现在没有别的执行器能用。Antigravity 动手之前不会问你，所以选「询问」时不交给它。换一个执行器，或者在网页上换一档权限再发");
+    await tierOf(page, "agy");
+    for (const path of ["/c", "/"]) {
+      await page.goto(path);
+      await pick(page, "default");
+      await say(page, "把旧的都删了");
+      await expect(why).toBeVisible();
+      await expect(page.locator("main textarea:visible")).toHaveValue("把旧的都删了");
+      await capture(page, path === "/" ? "nobody-home" : "nobody-chat");
+    }
+  } finally {
+    studio.leave();
+  }
+});
+
+for (const [kind, name] of [["codex", "Codex"], ["cc", "Claude"]]) {
+  test("限定了目录的设备在询问档照样直接改文件，选的时候和对话里都写明 " + name, async ({ page, request, site }) => {
+    const site2 = await connect(site.hub, "limited", await pair(request, "limited"), { harnesses: [ready(kind, { asks: kind === "codex", edits: "/work/site" })] });
+    const truth = "这台设备限定了目录，目录里的文件会直接改，不会先问";
+    try {
+      await page.goto("/c");
+      await tierOf(page, kind);
+      await page.reload();
+      await trigger(page).click();
+      await expect(page.locator("[data-perm-popover]")).toContainText(truth);
+      await still(page);
+      await capture(page, "picker");
+      await page.locator('[data-perm-option="default"]').click();
+      await say(page, "整理值班手册");
+      const turn = await site2.turn();
+      expect(turn.permission_mode).toBe("default");
+      // Its own limits are all there is, so it reports no tier.
+      site2.report(turn, "session.started", { cli_session_ref: "native", permission_mode: "" });
+      await expect(page.locator("[data-perm-note]")).toContainText(kind === "codex" ? truth : "Claude Code 在这里只能读");
+      await page.reload();
+      await expect(page.locator("[data-perm-note]")).toBeVisible();
+      await capture(page, "chat");
+    } finally {
+      site2.leave();
+    }
+  });
+}
+
 test("以前设成只读的对话还是只读，选一档之后才动手", async ({ page, request }) => {
   const sent = await request.post("/api/v1/chat/send", { headers: { "X-Alex-Web": "1" }, data: { prompt: "整理值班手册 [FAKE:TIER]", harness: "fake", permission_mode: "plan" } });
   await page.goto("/c/" + (await sent.json()).thread_id);
@@ -179,6 +300,57 @@ test("以前设成只读的对话还是只读，选一档之后才动手", async
   await say(page, "动手吧 [FAKE:TIER]");
   await expect(heard(page, "auto")).toBeVisible();
   await expect(trigger(page)).toHaveText("自动");
+});
+
+// It works until it is let go, notes how each turn was started, and takes a
+// moment to stop, as the real one does.
+const slow = `#!${process.execPath}
+if (process.argv.includes("--version")) process.exit(0);
+const fs = require("node:fs");
+const line = (v) => console.log(JSON.stringify(v));
+const words = process.argv.at(-1).trim().split("\\n").at(-1);
+const mode = process.argv[process.argv.indexOf("--permission-mode") + 1];
+line({ type: "system", subtype: "init", session_id: "native-" + process.pid, permissionMode: mode });
+fs.appendFileSync(process.env.HOME + "/turns", JSON.stringify([words, mode]) + "\\n");
+for (const s of ["SIGINT", "SIGTERM"]) process.on(s, () => setTimeout(() => process.exit(130), 1500));
+(function finish() {
+  if (!fs.existsSync(__filename)) return process.exit(0);
+  if (!fs.existsSync(process.env.HOME + "/go")) return setTimeout(finish, 30);
+  const text = "办好了：" + words;
+  line({ type: "assistant", message: { content: [{ type: "text", text }] } });
+  line({ type: "result", is_error: false, result: text, usage: { input_tokens: 1, output_tokens: 1 } });
+  process.exit(0);
+})();
+`;
+
+test.describe("任务在跑时换一档，紧接着再说一句", () => {
+  test.use({ claude: slow });
+  for (const [was, now, label] of [["auto", "default", "询问"], ["default", "auto", "自动"]]) {
+    test("两句都按" + label + "跑，对话也停在" + label, async ({ page, hubHome }) => {
+      test.setTimeout(60_000);
+      const turns = () => (existsSync(join(hubHome, "turns")) ? readFileSync(join(hubHome, "turns"), "utf8").trim().split("\n").map((l) => JSON.parse(l)) : []);
+      const box = page.locator("main textarea:visible");
+      await settle(page, was);
+      await tierOf(page, "cc");
+      await page.goto("/c");
+      await say(page, "整理值班手册");
+      await expect.poll(() => turns().length).toBe(1);
+      await pick(page, now);
+      await say(page, "换一档接着做");
+      await expect(box).toHaveValue("");
+      await expect(trigger(page)).toHaveText(label);
+      await say(page, "把旧的都删了");
+      await expect(box).toHaveValue("");
+      await expect(trigger(page)).toHaveText(label);
+      if (now === "default") await expect.poll(() => turns().length, { timeout: 20_000 }).toBe(2); // the running one was stopped
+      writeFileSync(join(hubHome, "go"), "");
+      await expect(page.getByText("办好了：把旧的都删了")).toBeVisible({ timeout: 20_000 });
+      expect(turns()).toEqual([["整理值班手册", was], ["换一档接着做", now], ["把旧的都删了", now]]);
+      await page.reload();
+      await expect(trigger(page)).toHaveText(label);
+      await capture(page, "in-the-end");
+    });
+  }
 });
 
 // Shaped like the real one: it tells which mode it is in, has no auto mode with

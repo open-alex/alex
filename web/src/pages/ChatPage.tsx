@@ -85,7 +85,7 @@ import { ThreadListRail } from "@/components/chat/ThreadListRail";
 import { ApprovalContent, ApprovalFlags, approvalDeadline, rawRequest } from "@/components/approvals/ApprovalContent";
 import { WorkdirPicker } from "@/components/chat/WorkdirPicker";
 import { WorktreeDrawer, type PaneTab } from "@/components/chat/WorktreeDrawer";
-import { formatTokens, whoRuns } from "@/components/models/modelUtils";
+import { formatTokens, tiersIn, whoRuns } from "@/components/models/modelUtils";
 import {
   EMPTY_OVERRIDE,
   hasComposerOverride,
@@ -567,8 +567,10 @@ export function ChatPage() {
     ? (nodes.find((n) => n.ID === sess.NodeID)?.Name ?? sess.NodeID)
     : "";
 
-  const stays = !tierDirty && sess;
-  const runs = whoRuns(nodes, tiers, selectedTierId, {
+  // Where the owner wants to be asked, Antigravity hands over to somebody who does.
+  const stays = !tierDirty && !(permissionMode === "default" && sess?.Harness === "agy") && sess;
+  const usable = tiersIn(permissionMode, tiers);
+  const runs = whoRuns(nodes, usable, selectedTierId, {
     harness: override.harness || (stays && sess.Harness) || "",
     node: override.node || (stays && sess.NodeID) || "",
   });
@@ -1210,7 +1212,7 @@ export function ChatPage() {
         <div className="shrink-0 bg-[var(--surface)] px-5 pb-3 pt-1.5 max-md:border-t max-md:border-[var(--hairline)] max-md:px-3 max-md:pb-2.5">
           <div className="mx-auto flex max-w-[740px] flex-col gap-1.5">
             {/* Where it is the tier from before, it has been said when that was chosen. */}
-            {pickedPerm === "bypass" && !bypassDismissed && popoverOpenCount === 0 && (
+            {pickedPerm === "bypass" && currentPerm !== "bypass" && !bypassDismissed && popoverOpenCount === 0 && (
               <BypassRiskBanner
                 onReset={() => setPickedPerm(null)}
                 onDismiss={() => setBypassDismissed(true)}
@@ -1299,7 +1301,7 @@ export function ChatPage() {
                   </Tooltip>
 
                   <ModelNodePopover
-                    tiers={tiers}
+                    tiers={usable}
                     nodes={nodes}
                     selectedTierId={selectedTierId}
                     onTierChange={(id) => {
@@ -1309,7 +1311,7 @@ export function ChatPage() {
                     override={override}
                     onOverrideChange={setOverride}
                     sessionHint={
-                      activeId && sess && !tierDirty
+                      activeId && stays
                         ? {
                             node: sessNodeName,
                             harness: sess.Harness,
@@ -1326,7 +1328,7 @@ export function ChatPage() {
                     value={permissionMode}
                     actual={permissionActual}
                     onChange={(next) => {
-                      setPickedPerm(next === currentPerm ? null : next);
+                      setPickedPerm(activeId && next === currentPerm ? null : next);
                       setBypassDismissed(false);
                     }}
                     runs={runs}

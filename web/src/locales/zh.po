@@ -707,8 +707,8 @@ msgid "<0>{0}</0> 已换取独立设备凭证，正在建立 WSS 连接并上报
 msgstr "<0>{0}</0> 已换取独立设备凭证，正在建立 WSS 连接并上报执行器状态…"
 
 #: src/components/chat/PermissionModePicker.tsx
-msgid "<0>完全放开：</0>这条对话改文件、跑命令、联网都不再问你，也不再检查。托管项目里改了哪些文件仍会记下，说一声就检查并提交。"
-msgstr "<0>完全放开：</0>这条对话改文件、跑命令、联网都不再问你，也不再检查。托管项目里改了哪些文件仍会记下，说一声就检查并提交。"
+msgid "<0>完全放开：</0>这条对话改文件、跑命令、联网都不再问你，也不再检查。它能动整台设备，不只是当前目录。"
+msgstr "<0>完全放开：</0>这条对话改文件、跑命令、联网都不再问你，也不再检查。它能动整台设备，不只是当前目录。"
 
 #: src/pages/ChannelsPage.tsx
 msgid "<0>手机端</0>：打开飞书 / Lark App 扫左侧二维码并确认创建。"
@@ -8493,12 +8493,16 @@ msgid "这台设备还没安装 Alex？去安装"
 msgstr "这台设备还没安装 Alex？去安装"
 
 #: src/components/models/modelUtils.ts
-msgid "这台设备限定了目录，Claude 在 {edits} 里能改文件，在别处只能读；不能运行命令。"
-msgstr "这台设备限定了目录，Claude 在 {edits} 里能改文件，在别处只能读；不能运行命令。"
-
-#: src/components/models/modelUtils.ts
 msgid "这台设备限定了目录，Claude 在这里只能读，不能改文件、不能运行命令。"
 msgstr "这台设备限定了目录，Claude 在这里只能读，不能改文件、不能运行命令。"
+
+#: src/components/models/modelUtils.ts
+msgid "这台设备限定了目录，目录里的文件会直接改，不会先问。"
+msgstr "这台设备限定了目录，目录里的文件会直接改，不会先问。"
+
+#: src/components/models/modelUtils.ts
+msgid "这台设备限定了目录，目录里的文件会直接改，不会先问。Claude 只改 {edits} 里的，别处只能读；不能运行命令。"
+msgstr "这台设备限定了目录，目录里的文件会直接改，不会先问。Claude 只改 {edits} 里的，别处只能读；不能运行命令。"
 
 #: src/pages/ProjectRepositories.tsx
 msgid "这是助理的关联建议。请核对依据、主仓和工作目录，保存后才生效。"
@@ -8613,8 +8617,8 @@ msgid "适用端 · {0}"
 msgstr "适用端 · {0}"
 
 #: src/pages/PermissionCard.tsx
-msgid "选「完全放开」后，托管项目不会自动检查和交付。改了哪些文件仍会记下，你在对话里说一声，就检查并提交。"
-msgstr "选「完全放开」后，托管项目不会自动检查和交付。改了哪些文件仍会记下，你在对话里说一声，就检查并提交。"
+msgid "选「完全放开」后，托管项目不会自动检查和交付。"
+msgstr "选「完全放开」后，托管项目不会自动检查和交付。"
 
 #: src/pages/ProjectRepositories.tsx
 msgid "选中建议仓库"

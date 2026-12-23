@@ -109,19 +109,22 @@
 
 | | Claude | Codex | agy | Pi |
 |---|---|---|---|---|
-| 询问 | `--permission-mode default`，加 `owner` 的提问工具 | `read-only` + `on-request` + `approvalsReviewer=user` | 不带参数。它没法中途问，改文件、跑命令直接做，界面写明 | 只聊天 |
+| 询问 | `--permission-mode default`，加 `owner` 的提问工具 | `read-only` + `on-request` + `approvalsReviewer=user` | 不交给它。它动手之前不会问 | 只聊天 |
 | 自动 | `--permission-mode auto`，仍带提问工具 | `workspace-write` + `on-request` + `approvalsReviewer=auto_review` | `--mode auto`，实测和不带参数一样 | 只聊天 |
 | 完全放开 | `bypassPermissions` | `danger-full-access` + `never` | `--dangerously-skip-permissions` | 只聊天 |
 
 - **一轮用哪档**（`internal/hub/permission.go` 的 `tierOf`）：这一句自己带的，其次这条对话记下的（`system_state` 的 `permission:<对话>`），再次设置里的，都没有就是「自动」。网页、域名、飞书私聊、命令行、事项里动手的一轮、定时任务都走这一处。改设置不动已有的对话。读不出来按「询问」。
-- **只有本人的网页能放宽**。执行器在自己那一轮里也能敲 `alex` 或直接请求 Hub，不能让它给自己放权。`PATCH /api/v1/config` 改默认档要过 `ownerBrowserRequest`，否则 403「请在网页的设置里改」，命令行只能看。发一句话时带的档比原来宽，不是从网页来的就拒绝（`widens`）；更窄的可以，只管这一句，不改对话记下的档。这一层挡不住同一台机器上伪造网页请求头的程序，和其他本机接口一样。
-- **显示实际生效的档**：设备在 `session.started` 里带 `permission_mode`。Claude 看 `init.permissionMode`，Codex 看 `thread/start` 的回答。和要的不一样就记在 `permission-actual:<会话>`，对话里写明现在按哪档、为什么。空字符串表示设备只按自己的授权干活。旧设备不带这一项，它把 `auto` 当成 `default`：Claude 每一步来问；Codex 在当前目录里直接动手，只是没有自己的检查；agy 本来就直接做。对话里照这个写明，并提示更新。**旧设备上的 Codex 做不到「询问」**（它在当前目录里照写不误），所以这一档在建对话之前就拒绝，提示先更新或换一档（`codex_limits.go` 的 `asksThere`）；没改过设置的走「自动」，不受影响。
+- **一句话按它真正开跑那一刻对话的档跑**（`internal/hub/followup.go`）：排队、被设备退回、退给本人再点重发的都一样，除非这句话自己带了档。自己带的档后来被收窄了，也按收窄后的来。只有本人在网页上随一句话选的档会改写对话的档，从他发出那一刻算起，不等它开跑；没带档的话不改写。把一句话改到新对话时按设置，不沿用原来那条的。
+- **「询问」只交给会问的执行器**（`internal/hub/codex_limits.go` 的 `asksThere`，挑人时和目录、隔离、冷却一起筛）：agy 和旧设备上的 Codex 不算，前面的执行器在冷却也不落到它们头上。原来归 agy 的对话换成「询问」后，由会问的接着做：先看同一台设备，没有就看目录对得上的别的设备，对话里写明为什么换人。一个都不剩就不开始，网页和飞书都写原因和怎么办；事项里的一步记成失败并写明原因，只是会问的那台设备暂时不在线时照旧等它。旧设备上的 Claude 不会直接动手，要批准的步骤会跳过，所以不排除。
+- **只有本人的网页能放宽**。执行器在自己那一轮里也能敲 `alex` 或直接请求 Hub，不能让它给自己放权。`PATCH /api/v1/config` 改默认档要过 `ownerBrowserRequest`，否则 403「请在网页的设置里改」，命令行只能看。发一句话时带的档比原来宽，不是从网页来的就拒绝（`widens`，400），`chat/send` 和 `intake/send` 都在选定对话之后才比，因为原来是哪档要看它落进哪条对话；更窄的可以，只管这一句，不改对话记下的档。这一层挡不住同一台机器上伪造网页请求头的程序，和其他本机接口一样。
+- **显示实际生效的档**：设备在 `session.started` 里带 `permission_mode`。Claude 看 `init.permissionMode`，Codex 看 `thread/start` 的回答。和要的不一样就记在 `permission-actual:<会话>`，对话里写明现在按哪档、为什么，飞书卡写同一句话（都取自 `tierInEffect`，群里不写）。空字符串表示设备只按自己的授权干活。旧设备不带这一项，它把 `auto` 当成 `default`：Claude 每一步来问；Codex 在当前目录里直接动手，只是没有自己的检查；agy 本来就直接做。对话里照这个写明，并提示更新。**旧设备上的 Codex 做不到「询问」**（它在当前目录里照写不误），所以这一档在建对话之前就拒绝，提示先更新或换一档（`codex_limits.go` 的 `asksThere`）；没改过设置的走「自动」，不受影响。
 - **进不了自动就按询问做，不会变宽**。Claude 有的模型没有自动模式（实测 `claude-haiku-4-5`），它自己退回 `default`，每一步照常来问本人。Codex 没有确认 `auto_review` 时改用「询问」的参数再开这一轮。
 - **自动拦下的步骤状态是 `blocked`**，不和「失败」「本人没同意」混在一起。Claude 从 `tool_result_meta.non_execution_kind` 读，Codex 从 `item/autoApprovalReview/completed` 读。对话和飞书卡直接写「自动模式拦下了什么、为什么」。Claude 连着拦几次之后会改成来问，走的就是 Alex 的审批。
 - **自动不等于不会推送**。实测本人点名要求时，Claude 在自动档里不问就强推了当前仓库的远端；本人在 Claude 自己的设置里放行过的命令也不经过检查。
 - **完全放开会关掉的保护**：托管项目的核对和交付（`observeProject`）、新事自动放进默认项目（`inDefaultProject`）。断线后自己接着做（`checkpoint`、`continueInterrupted`）本来就只给只读的一轮和有目录授权的设备，不受影响。接口要带 `confirmed`，网页先弹一次说明。它不影响群聊、协调和分类的只读，也不影响推送、合并、发布、预算和密钥这些 Alex 自己的限制。
-- **限定了目录的设备**：Claude 和 Codex 的参数由授权决定，不随档位变；设成「完全放开」的对话派过去会被设备拒绝，并说明原因。
-- **额度用完自动换执行器时档位不变**（`takeover.go`）。Codex、Claude 按同一档接手。agy 没法中途问，「询问」档不让它接，停下来写明原因；「自动」档让它接，并在换执行器的那句话里写明它改文件、跑命令都会直接做。Pi 不接手。
+- **Codex 在「自动」档往 `/tmp` 写文件不经过审查**：实测 `workspace-write` 把 `/tmp` 当成可写，`auto_review` 不看。
+- **限定了目录的设备**：Claude 和 Codex 的参数由授权决定，不随档位变。选「询问」时 Codex 照样直接改授权目录里的文件，Claude 在它能改的那个目录里也一样，别处只能读。设备用 `Capabilities.edits` 报哪里会直接改，选权限的地方、对话和飞书卡都写明「这台设备限定了目录，目录里的文件会直接改，不会先问」。要不要在这种设备上逐次批准，本人还没定。设成「完全放开」的对话派过去会被设备拒绝，并说明原因。
+- **额度用完自动换执行器时档位不变**（`takeover.go`）。Codex、Claude 按同一档接手。agy 动手之前不会问，「询问」档不让它接，停下来写明原因；「自动」档让它接，并在换执行器的那句话里写明它改文件、跑命令都会直接做。Pi 不接手。
 - **一条对话不能借另一条的权**：`session_send` 按两边里更窄的那档做。
 
 ---

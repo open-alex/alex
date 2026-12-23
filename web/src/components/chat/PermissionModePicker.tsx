@@ -194,13 +194,14 @@ export function BypassRiskBanner({
       data-bypass-banner
       className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--danger)]/35 bg-[var(--danger-soft)] px-3 py-1.5 text-[12px] text-[var(--danger-fg)]"
     >
-      <div className="flex min-w-0 flex-1 items-center gap-2">
+      {/* On a phone the buttons go below, or the words would be left a narrow strip. */}
+      <div className="flex min-w-[min(100%,260px)] flex-1 items-center gap-2">
         <AlertTriangle className="size-3.5 shrink-0" strokeWidth={1.75} />
         <span className="min-w-0 leading-snug"><Trans>
-          <strong>完全放开：</strong>这条对话改文件、跑命令、联网都不再问你，也不再检查。托管项目里改了哪些文件仍会记下，说一声就检查并提交。
+          <strong>完全放开：</strong>这条对话改文件、跑命令、联网都不再问你，也不再检查。它能动整台设备，不只是当前目录。
         </Trans></span>
       </div>
-      <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+      <div className="ml-auto flex shrink-0 items-center gap-1.5">
         <Button variant="secondary" size="sm" onClick={onReset}>{t`换回来`}</Button>
         {onDismiss && (
           <>

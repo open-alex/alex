@@ -20,7 +20,7 @@ import { TextArea } from "@/components/affect/text-area-clean";
 import { BypassRiskBanner, PermissionModePicker } from "@/components/chat/PermissionModePicker";
 import { ApprovalContent, ApprovalFlags, approvalDeadline } from "@/components/approvals/ApprovalContent";
 import { ChannelLogo, ExecutorLogo, HARNESS_DISPLAY } from "@/components/brand/ProductLogo";
-import { harnessDisplayName, healthBadgeMeta, healthNote, whoRuns } from "@/components/models/modelUtils";
+import { harnessDisplayName, healthBadgeMeta, healthNote, tiersIn, whoRuns } from "@/components/models/modelUtils";
 import { BudgetNotice } from "@/components/BudgetNotice";
 import { RouteQuestions } from "@/components/RouteQuestions";
 import { routedBy } from "@/lib/routes";
@@ -149,6 +149,7 @@ export function OverviewPage() {
   const st = statusQ.data;
   const chosenPerm = st && (st.runtime_config?.default_permission ?? "auto");
   const permissionMode = pickedPerm ?? chosenPerm;
+  const usable = tiersIn(permissionMode, tiers);
   const tier = tiers.find((t) => t.id === selectedTierId);
   const activeSlots = st?.slot_status.active ?? 0;
   const slotCap = st?.slot_status.slot_cap ?? 2;
@@ -509,7 +510,7 @@ export function OverviewPage() {
 
       <div className="shrink-0 border-t border-[var(--hairline)] bg-[var(--surface)] px-5 py-3 max-md:px-3 max-md:py-2">
         <div className="mx-auto flex max-w-[780px] flex-col gap-2">
-          {pickedPerm === "bypass" && !bypassDismissed && (
+          {pickedPerm === "bypass" && chosenPerm !== "bypass" && !bypassDismissed && (
             <BypassRiskBanner
               onReset={() => setPickedPerm(null)}
               onDismiss={() => setBypassDismissed(true)}
@@ -559,16 +560,17 @@ export function OverviewPage() {
               <PermissionModePicker
                 value={permissionMode}
                 onChange={(next) => {
-                  setPickedPerm(next === chosenPerm ? null : next);
+                  // Also where it is the usual one: Alex may put this into a conversation that has another.
+                  setPickedPerm(next);
                   setBypassDismissed(false);
                 }}
-                runs={whoRuns(nodes, tiers, selectedTierId, override)}
+                runs={whoRuns(nodes, usable, selectedTierId, override)}
                 scope={t`只管接下来这一句派的事`}
                 disabled={noOnlineNodes}
                 popoverSide="top"
               />
               <TierComposerBar
-                tiers={tiers}
+                tiers={usable}
                 nodes={nodes}
                 selectedTierId={selectedTierId}
                 onTierChange={setSelectedTierId}
