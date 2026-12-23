@@ -2,6 +2,7 @@ package store
 
 import (
 	"encoding/json"
+	"errors"
 	"path/filepath"
 	"testing"
 
@@ -110,6 +111,34 @@ func TestTriggerOverlapSurvivesReopenAndSettlesOnce(t *testing.T) {
 	}
 	if ok, e := a.ReserveTrigger(ctx, key, "next"); !ok || e != nil {
 		t.Fatal(ok, e)
+	}
+}
+
+// Only a terminal that has the conversation is a reason to keep the words for it.
+func TestATurnThatCannotLeaveIsTakenOverOnlyByATerminal(t *testing.T) {
+	ctx := t.Context()
+	s, _ := openTestStore(t)
+	if _, err := s.CreateThread(ctx, domain.Thread{ID: "thr_test"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateSession(ctx, domain.Session{ID: "ses_test", ThreadID: "thr_test", NodeID: "nod_test", Harness: domain.HarnessCC, Status: domain.SessionRunning}); err != nil {
+		t.Fatal(err)
+	}
+	turn := Delivery{Source: "chat", Item: MissionMailboxItem{ID: "cmd_test", InputID: "msg_test", SessionID: "ses_test", NodeID: "nod_test", ThreadID: "thr_test"}}
+	if err := s.QueueDelivery(ctx, turn); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Writer().ExecContext(ctx, `UPDATE instructions SET item=json_set(item,'$.status','failed') WHERE id='cmd_test'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ClaimDelivery(ctx, "cmd_test"); err == nil || errors.Is(err, ErrStopped) {
+		t.Fatalf("it had failed already: %v", err)
+	}
+	if err := s.UpdateSessionStatusOnly(ctx, "ses_test", domain.SessionDetachedExternal); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ClaimDelivery(ctx, "cmd_test"); !errors.Is(err, ErrTakenOver) {
+		t.Fatalf("in a terminal: %v", err)
 	}
 }
 

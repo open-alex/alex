@@ -189,11 +189,12 @@ func (s *Store) ClaimDelivery(ctx context.Context, id string) error {
 		return err
 	}
 	if n, _ := r.RowsAffected(); n != 1 {
-		var stopped, waits bool
-		if err = s.reader.QueryRowContext(ctx, `SELECT json_extract(item,'$.stop_requested_at') IS NOT NULL,delivery='queued' FROM instructions WHERE id=?`, id).Scan(&stopped, &waits); err == nil && stopped {
+		var stopped, taken bool
+		if err = s.reader.QueryRowContext(ctx, `SELECT json_extract(item,'$.stop_requested_at') IS NOT NULL,
+ delivery='queued' AND EXISTS (SELECT 1 FROM sessions s WHERE s.id=session_id AND s.status='detached_external') FROM instructions WHERE id=?`, id).Scan(&stopped, &taken); err == nil && stopped {
 			return ErrStopped
 		}
-		if waits {
+		if taken {
 			return ErrTakenOver
 		}
 		return fmt.Errorf("delivery %s is no longer queued", id)
