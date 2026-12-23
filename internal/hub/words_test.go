@@ -457,6 +457,8 @@ func TestFeishuGoesOnWithTheHalfAfterARestart(t *testing.T) {
 			waitForCondition(t, 10*time.Second, func() bool { return strings.Contains(mock.shows("card_ck_1"), text) }, "the card to show "+text+"\nnot\n"+mock.shows("card_ck_1"))
 		}
 		if alive {
+			mac.event(cmd.SessionID, protocol.EventAssistantMessage, ending(cmd, map[string]any{"text": "手册分三章，", "goes_on": true}))
+			mac.says(cmd, "2", "第二章")
 			h = rebootHub(t, h, mac, cmd.SessionID)
 		} else {
 			h = rebootHub(t, h, mac)
@@ -464,9 +466,17 @@ func TestFeishuGoesOnWithTheHalfAfterARestart(t *testing.T) {
 		h.StartOutboxWorker(t.Context())
 		t.Cleanup(h.StopOutboxWorker)
 		if alive {
-			shows("手册分三章，")
-			mac.says(cmd, "1", "第二章")
-			shows("手册分三章，第二章")
+			shows("第二章")
+			// It may hear again of what was said while it was being taken up.
+			msgs, _ := h.store.ListMessages(t.Context(), cmd.ThreadID, 1)
+			h.feishuLive.OnAssistantMessage(cmd.SessionID, msgs[0].ID, msgs[0].Content)
+			d, _ := h.store.OpenDraft(t.Context(), cmd.ThreadID, cmd.SessionID)
+			h.feishuLive.OnAssistantDelta(cmd.SessionID, d.ID, d.Revision, d.Text)
+			mac.says(cmd, "2", "讲交接。")
+			shows("手册分三章，\n\n第二章讲交接。")
+			if n := strings.Count(mock.shows("card_ck_1"), "手册分三章，"); n != 1 {
+				t.Errorf("said %d times", n)
+			}
 			continue
 		}
 		waitForCondition(t, 10*time.Second, func() bool { return mock.mark("om_a") == "ERROR" }, "the mark")

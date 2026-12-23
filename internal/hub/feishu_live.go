@@ -54,8 +54,10 @@ type feishuLiveTurn struct {
 	immediate   bool
 	finished    bool
 	finalText   string
-	draft       string   // the paragraph being written
-	receipts    []string // what Alex did on request in this turn
+	draft       string           // the paragraph being written
+	revision    int              // how far of it is there
+	said        domain.MessageID // the last message in finalText
+	receipts    []string         // what Alex did on request in this turn
 	delivered   bool
 
 	ctx    context.Context
@@ -625,7 +627,7 @@ func cloneTurnSnapshot(s FeishuTurnCardSnapshot) FeishuTurnCardSnapshot {
 
 // OnAssistantDelta appends streaming text to an active Feishu live turn (debounced 350ms).
 // The page calls the same words one paragraph, so they share the draft ID.
-func (m *feishuLiveManager) OnAssistantDelta(_ domain.ThreadID, sessionID domain.SessionID, draft, delta string) {
+func (m *feishuLiveManager) OnAssistantDelta(sessionID domain.SessionID, draft string, revision int, delta string) {
 	if delta == "" {
 		return
 	}
@@ -634,10 +636,14 @@ func (m *feishuLiveManager) OnAssistantDelta(_ domain.ThreadID, sessionID domain
 		return
 	}
 	t.mu.Lock()
+	if t.draft == draft && revision <= t.revision {
+		t.mu.Unlock()
+		return
+	}
 	if t.draft != draft && t.snap.Markdown != "" {
 		t.snap.Markdown += "\n\n"
 	}
-	t.draft = draft
+	t.draft, t.revision = draft, revision
 	t.snap.Markdown += delta
 	t.mu.Unlock()
 	t.wake(false)
@@ -757,15 +763,17 @@ func (m *feishuLiveManager) OnUsageReported(_ domain.ThreadID, sessionID domain.
 // OnAssistantMessage stores the authoritative final assistant reply text for an active Feishu live turn.
 // What was kept of the same turn before, when it broke off or the owner cut in, stays above it.
 // Returns true if owned by feishuLiveManager (caller MUST NOT attach to Outbox prematurely).
-func (m *feishuLiveManager) OnAssistantMessage(_ domain.ThreadID, sessionID domain.SessionID, text string) bool {
+func (m *feishuLiveManager) OnAssistantMessage(sessionID domain.SessionID, id domain.MessageID, text string) bool {
 	t := m.running(sessionID)
 	if t == nil {
 		return false
 	}
 	t.mu.Lock()
-	t.finalText = strings.TrimSpace(t.finalText + "\n\n" + text)
-	t.snap.Markdown = t.finalText
-	t.mu.Unlock()
+	defer t.mu.Unlock()
+	if t.said != id {
+		t.said, t.finalText = id, strings.TrimSpace(t.finalText+"\n\n"+text)
+		t.snap.Markdown = t.finalText
+	}
 	return true
 }
 

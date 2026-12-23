@@ -37,7 +37,7 @@ func hear(ctx context.Context, h *Hub, ev protocol.NodeEventParams, sess domain.
 	}
 	payload["text"], payload["draft_id"], payload["revision"] = text, id, revision
 	if h.feishuLive != nil {
-		h.feishuLive.OnAssistantDelta(sess.ThreadID, sess.ID, id, text)
+		h.feishuLive.OnAssistantDelta(sess.ID, id, revision, text)
 	}
 	return nil
 }
@@ -84,7 +84,7 @@ func keepDraft(ctx context.Context, h *Hub, th domain.Thread, sess domain.Sessio
 	}
 	_ = h.store.AttachToolRunsToMessage(ctx, sess.ID, m.ID)
 	if h.feishuLive != nil {
-		h.feishuLive.OnAssistantMessage(th.ID, sess.ID, m.Content)
+		h.feishuLive.OnAssistantMessage(sess.ID, m.ID, m.Content)
 	}
 	return nil
 }
@@ -174,7 +174,7 @@ func takeAnswer(ctx context.Context, h *Hub, ev protocol.NodeEventParams, th dom
 		return nil
 	}
 	_ = h.store.AttachToolRunsToMessage(ctx, sess.ID, msg.ID)
-	if h.feishuLive == nil || !h.feishuLive.OnAssistantMessage(th.ID, sess.ID, msg.Content) {
+	if h.feishuLive == nil || !h.feishuLive.OnAssistantMessage(sess.ID, msg.ID, msg.Content) {
 		h.attachPendingFeishuReply(ctx, th.ID, sess.ID, commandID(meta.ID, meta.Command), msg.Content)
 	}
 	return nil

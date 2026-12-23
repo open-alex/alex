@@ -246,13 +246,15 @@ func (m *feishuLiveManager) resume(ctx context.Context, client FeishuRichClient,
 		return
 	}
 	t := m.reopen(ctx, client, row, p, SendResult{SessionID: sess.ID, NodeName: nodeLabel(ctx, m.hub, sess.NodeID), Harness: sess.Harness, Model: sess.Model})
-	_, t.finalText, _, _ = answerTo(ctx, m.hub, domain.Message{ID: p.Shown.Turn, ThreadID: row.ThreadID})
-	saying, _ := m.hub.store.OpenDraft(ctx, row.ThreadID, session)
-	t.draft, t.snap.Markdown = saying.ID, strings.TrimSpace(t.finalText+"\n\n"+saying.Text)
 	m.mu.Lock()
 	m.turns = append(m.turns, t)
+	t.mu.Lock() // it hears everything from here on, but after what is read now
+	defer t.mu.Unlock()
 	m.wg.Go(func() { m.runTurn(t) })
 	m.mu.Unlock()
+	t.said, t.finalText, _, _ = answerTo(ctx, m.hub, domain.Message{ID: p.Shown.Turn, ThreadID: row.ThreadID})
+	saying, _ := m.hub.store.OpenDraft(ctx, row.ThreadID, session)
+	t.draft, t.revision, t.snap.Markdown = saying.ID, saying.Revision, strings.TrimSpace(t.finalText+"\n\n"+saying.Text)
 }
 
 // settle writes the last words of a turn where the owner saw it going on. When
