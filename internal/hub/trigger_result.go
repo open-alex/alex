@@ -86,7 +86,7 @@ func missedRuns(ctx context.Context, h *Hub, since time.Time) (out []notice, err
 	}
 	for _, tr := range list {
 		f := tr.State.Fault
-		if f == nil || f.At.Before(since) || h.now().Sub(f.At) < noticeDelay {
+		if f == nil || tr.State.Guest || f.At.Before(since) || h.now().Sub(f.At) < noticeDelay {
 			continue
 		}
 		c := notice{id: missID(tr), label: say.T("没跑成"), title: say.T("定时任务「%s」", tr.Name), why: tr.LastError}
@@ -150,4 +150,25 @@ func missedItems(ctx context.Context, h *Hub) (out []ProgressItem, err error) {
 			Title: say.T("定时任务「%s」", tr.Name), Phase: "failed", Since: f.At, Unassigned: true, Detail: say.T("%s。%s。", tr.LastError, strings.ReplaceAll(next, "%s", where))})
 	}
 	return out, err
+}
+
+// foreignRuns are the conversations of tasks that somebody else wrote, down to
+// their names. The owner sees them on the page, and none of it in his private
+// chat. Of a task that is gone nobody knows any more.
+func foreignRuns(ctx context.Context, h *Hub) (map[domain.ThreadID]bool, error) {
+	rows, err := h.store.Reader().QueryContext(ctx, `SELECT t.id FROM chats c JOIN threads t ON t.chat_id=c.id LEFT JOIN triggers j ON c.external_chat_id='trigger:'||j.id
+ WHERE c.channel='trigger' AND (j.id IS NULL OR json_extract(NULLIF(j.state_json,''),'$.guest'))`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[domain.ThreadID]bool{}
+	for rows.Next() {
+		var id domain.ThreadID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
 }

@@ -1020,6 +1020,7 @@
   "等额度恢复后%s说「继续」，或者换个模型": "%s and say “continue” once the quota is back, or switch to another model",
   "约 %d 字": "About %d characters",
   "结果为空、过长或含敏感信息，已拦截": "The result was empty, too long or contained sensitive data, and was blocked",
+  "结果发到飞书的、在项目里跑的定时任务，请在本人网页里设置和运行": "A scheduled task that reports to Feishu or runs in a project is set up and run from the owner’s own page",
   "结果过大，请减少所选设备": "The result is too large. Choose fewer devices",
   "绕开沙箱": "Outside the sandbox",
   "编辑 Notebook": "Edit notebook",

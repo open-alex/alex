@@ -143,6 +143,14 @@ func startOver(ctx context.Context, h *Hub, was, tr domain.Trigger) (domain.Trig
 	return tr, err
 }
 
+// ownersOnly tells whether only the owner may deal with a task: it writes to him
+// or works in his projects.
+func ownersOnly(tr domain.Trigger) bool { return tr.Report == "feishu" || tr.ProjectID != "" }
+
+func refuseGuest(w http.ResponseWriter) {
+	http.Error(w, say.T("结果发到飞书的、在项目里跑的定时任务，请在本人网页里设置和运行"), http.StatusForbidden)
+}
+
 func triggerRoutes(h *Hub, mux *http.ServeMux) {
 	show := func(w http.ResponseWriter, r *http.Request, tr domain.Trigger) {
 		v, err := showTrigger(r.Context(), h, tr)
@@ -188,6 +196,11 @@ func triggerRoutes(h *Hub, mux *http.ServeMux) {
 		case http.MethodPost:
 			var req domain.Trigger
 			err := readTrigger(r.Body, &req)
+			req.State.Guest = !h.ownerWorkspace(r)
+			if err == nil && req.State.Guest && ownersOnly(req) {
+				refuseGuest(w)
+				return
+			}
 			if err == nil && strings.TrimSpace(req.Kind) == "" {
 				err = errors.New("kind required")
 			}
@@ -203,7 +216,7 @@ func triggerRoutes(h *Hub, mux *http.ServeMux) {
 			}
 			if req.Report == "" {
 				req.Report = "web"
-				if req.Kind == "once" { // a reminder is no good on a page nobody looks at
+				if req.Kind == "once" && !req.State.Guest { // a reminder is no good on a page nobody looks at
 					req.Report = "feishu"
 				}
 			}
@@ -259,7 +272,11 @@ func triggerRoutes(h *Hub, mux *http.ServeMux) {
 			http.Error(w, say.T("请在事项进度里处理该等待"), http.StatusConflict)
 			return
 		}
-		was := tr
+		was, guest := tr, r.Method != http.MethodGet && !h.ownerWorkspace(r)
+		if guest && ownersOnly(tr) {
+			refuseGuest(w)
+			return
+		}
 		switch {
 		case action == "fire":
 			tr, skipped, err := h.FireTriggerByID(r.Context(), tid)
@@ -284,6 +301,11 @@ func triggerRoutes(h *Hub, mux *http.ServeMux) {
 			show(w, r, tr)
 		case r.Method == http.MethodPatch || r.Method == http.MethodPut:
 			err := readTrigger(r.Body, &tr)
+			if err == nil && guest && ownersOnly(tr) {
+				refuseGuest(w)
+				return
+			}
+			tr.State.Guest = guest
 			if err == nil && (tr.Enabled || tr.Tier != was.Tier || tr.TargetNode != was.TargetNode || tr.ProjectID != was.ProjectID || tr.Report != was.Report) {
 				err = checkTrigger(r.Context(), h, tr)
 			}
