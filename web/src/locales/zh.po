@@ -2898,6 +2898,11 @@ msgstr "在 Alex 中显示的设备名称"
 msgid "在{0}打开确认"
 msgstr "在{0}打开确认"
 
+#. placeholder {0}: nodeName || session.NodeID
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "在「{0}」那台设备的终端里运行，会回到原来的目录接上这段对话。终端里不受 Alex 的目录授权限制。"
+msgstr "在「{0}」那台设备的终端里运行，会回到原来的目录接上这段对话。终端里不受 Alex 的目录授权限制。"
+
 #: src/pages/ChannelsPage.tsx
 msgid "在「权限管理 → 批量导入/导出」粘贴下方 JSON；在「事件与回调」选择<0>使用长连接接收事件</0>（无需填 Webhook URL），订阅 <1>im.message.receive_v1</1> 与 <2>im.message.recalled_v1</2>，最后<3>创建版本并发布</3>。"
 msgstr "在「权限管理 → 批量导入/导出」粘贴下方 JSON；在「事件与回调」选择<0>使用长连接接收事件</0>（无需填 Webhook URL），订阅 <1>im.message.receive_v1</1> 与 <2>im.message.recalled_v1</2>，最后<3>创建版本并发布</3>。"

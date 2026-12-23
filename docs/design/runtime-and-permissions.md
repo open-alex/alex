@@ -173,6 +173,8 @@
 | 11. `429 Rate Limit` / Quota 耗尽 / Auth 失效精准区分 | **原生**（实测 `result.terminal_reason == "api_error"` + 状态码分类 `503/429/401`） | **原生**（`account/rateLimits/updated` 与 `error` 通知） | **Adapter 模拟**（基于 `result.error` / `stderr` 关键词分类 `429`/`401`/`5xx`） | 待 `v0.3` 实测 |
 | 12. 运行时稳定性备注（实测踩坑） | 勿向 `claude -p` 传 `stdin=nil`；MCP shim 必须忽略无 `id` 的 `notifications/initialized` 并响应 `server/discover` | `mcpToolCall` 在 `approvalPolicy=never` 下会被拒；动态 Alex shim 需切至 `on-request` 并由 Adapter 自动放行内部 MCP 调用 | 所有 flag 必须放在 `-p <prompt>` 之前；`-p` 会立即消费紧随其后的参数；当前 `ResolveApproval` 与每会话 MCP 注入均诚实标记未支持 | — |
 
+`cc`、`codex` 和 `pi` 的 `cli_resume_cmd` 是 `alex node resume <session_id>`，在跑这段对话的设备上执行。它从设备日志取原生会话号和托管配置，找到执行器自己的记录文件，进入原来的目录再启动执行器；记录或目录没了、上一轮还没结束时说明原因，不启动。`agy` 没有可核对的记录文件，仍给原生命令。
+
 ### 7.3 Prompt Cache 冻结与有界上下文协议（融合 MiniMax Code 实践）
 
 - **Prefix-Window Byte-Identical Freeze**：同一 `Session` 内，系统规则与排序后的 `tools/list` 冻结为不可变前缀；`ClaudeAdapter` 默认启用 `--system-prompt-snapshot=on`；每轮变化状态（队列长度、`WorkingStateLedger` 摘要）统一放在消息尾部的 `<alex_delta>`，严禁修改前置系统提示词导致 Cache Miss。

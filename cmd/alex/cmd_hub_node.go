@@ -330,7 +330,7 @@ func runHubCmd(ctx context.Context, cfg appConfig, args []string) error {
 
 func runNodeCmd(ctx context.Context, cfg appConfig, args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: alex node <pair|up|ls|rm>")
+		return fmt.Errorf("usage: alex node <pair|up|ls|rm|resume>")
 	}
 	switch args[0] {
 	case "pair":
@@ -416,6 +416,42 @@ func runNodeCmd(ctx context.Context, cfg appConfig, args []string) error {
 				n.Name, n.Status, n.ID, strings.Join(hs, ","), n.Labels)
 		}
 		return nil
+
+	case "resume":
+		fs := flag.NewFlagSet("node resume", flag.ContinueOnError)
+		now := fs.Bool("now", false, "go on although no end of the last turn is on record")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		if fs.NArg() != 1 {
+			return fmt.Errorf("usage: alex node resume [--now] <session_id>")
+		}
+		t, err := node.FindTakeover(ctx, cfg.Home, domain.SessionID(fs.Arg(0)))
+		if err != nil {
+			return err
+		}
+		if cfg.JSONOut {
+			printJSON(t)
+			return nil
+		}
+		if t.Running && !*now {
+			return say.Errorf("这段对话的上一轮还没结束。先在网页上停下它，或等它说完再运行这条命令。确定它已经停了，就加上 --now")
+		}
+		name := harnessBinaryName(t.Harness)
+		program := findBinaryCommon(name)
+		if program == "" {
+			return say.Errorf("这台设备上没有找到 %s", name)
+		}
+		for key, value := range t.Env {
+			if err := os.Setenv(key, value); err != nil {
+				return err
+			}
+		}
+		if err := os.Chdir(t.Dir); err != nil {
+			return err
+		}
+		fmt.Fprintln(os.Stderr, say.T("在 %s 里接着用 %s。终端里不受 Alex 的目录授权限制，做的事也不会出现在网页上。", t.Dir, name))
+		return syscall.Exec(program, append([]string{name}, t.Args...), os.Environ())
 
 	case "up":
 		fs := flag.NewFlagSet("node up", flag.ContinueOnError)

@@ -81,16 +81,10 @@ func (d *Daemon) managedCodex(p protocol.DispatchCommandParams, cwd string, env 
 	if d.grant == nil || p.Harness != domain.HarnessCodex || p.SessionID == "" || p.SkillDigest != protocol.SkillDigest(p.Skills) {
 		return nil, nil, say.Errorf("设备无法核对托管能力版本")
 	}
-	base, err := filepath.EvalSymlinks(d.cfg.NodeDir)
+	home, root, err := managedState(d.cfg.NodeDir, p.SessionID, p.SkillDigest, p.Harness)
 	if err != nil {
 		return nil, nil, err
 	}
-	base, err = filepath.Abs(base)
-	if err != nil {
-		return nil, nil, err
-	}
-	home := filepath.Join(base, "managed", domain.ComputeHash(string(p.SessionID), p.SkillDigest))
-	root := filepath.Join(home, "codex")
 	if err = managedDir(root); err != nil {
 		return nil, nil, err
 	}
@@ -114,13 +108,9 @@ func (d *Daemon) managedCodex(p protocol.DispatchCommandParams, cwd string, env 
 			}
 		}
 	}
-	source := os.Getenv("CODEX_HOME")
-	if source == "" {
-		host, e := os.UserHomeDir()
-		if e != nil {
-			return nil, nil, e
-		}
-		source = filepath.Join(host, ".codex")
+	source, err := natives[p.Harness].own()
+	if err != nil {
+		return nil, nil, err
 	}
 	if !filepath.IsAbs(source) {
 		return nil, nil, say.Errorf("本机 Codex 登录目录无效")
@@ -220,42 +210,25 @@ func (d *Daemon) managedText(p *protocol.DispatchCommandParams, env []string) ([
 	if d.grant == nil || p.SkillDigest != protocol.SkillDigest(p.Skills) || p.SessionID == "" {
 		return nil, say.Errorf("托管配置不匹配")
 	}
-	base, err := filepath.EvalSymlinks(d.cfg.NodeDir)
+	home, state, err := managedState(d.cfg.NodeDir, p.SessionID, p.SkillDigest, p.Harness)
 	if err != nil {
 		return nil, err
 	}
-	base, err = filepath.Abs(base)
-	if err != nil {
-		return nil, err
-	}
-	home := filepath.Join(base, "managed", domain.ComputeHash(string(p.SessionID), p.SkillDigest, string(p.Harness)))
-	state := filepath.Join(home, "state")
 	if err = managedDir(state); err != nil {
 		return nil, err
 	}
-	personal, err := os.UserHomeDir()
-	if err != nil {
-		return nil, err
-	}
-	var from, variable string
 	var login []string
 	switch p.Harness {
 	case domain.HarnessCC:
-		from = os.Getenv("CLAUDE_CONFIG_DIR")
-		if from == "" {
-			from = filepath.Join(personal, ".claude")
-		}
-		variable = "CLAUDE_CONFIG_DIR"
 		login = []string{".credentials.json"}
 	case domain.HarnessPi:
-		from = os.Getenv("PI_CODING_AGENT_DIR")
-		if from == "" {
-			from = filepath.Join(personal, ".pi", "agent")
-		}
-		variable = "PI_CODING_AGENT_DIR"
 		login = []string{"auth.json", "models.json"}
 	default:
 		return nil, say.Errorf("当前执行器不支持受管能力")
+	}
+	from, err := natives[p.Harness].own()
+	if err != nil {
+		return nil, err
 	}
 	if !filepath.IsAbs(from) {
 		return nil, say.Errorf("登录来源必须是绝对目录")
@@ -280,7 +253,7 @@ func (d *Daemon) managedText(p *protocol.DispatchCommandParams, env []string) ([
 		}
 		clean = append(clean, pair)
 	}
-	clean = append(clean, "HOME="+home, variable+"="+state, "XDG_CONFIG_HOME="+filepath.Join(home, ".config"))
+	clean = append(clean, "HOME="+home, natives[p.Harness].variable+"="+state, "XDG_CONFIG_HOME="+filepath.Join(home, ".config"))
 	if p.Harness == domain.HarnessCC {
 		clean = append(clean, "CLAUDE_SECURESTORAGE_CONFIG_DIR="+from)
 	}

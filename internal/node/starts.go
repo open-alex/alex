@@ -63,9 +63,13 @@ func (d *Daemon) endUnlessItStarts(ctx context.Context, sid domain.SessionID) {
 }
 
 // ending puts the reason in place of what a CLI that was cut off leaves behind.
+// It also sees each turn begin, and says there how to go on with it in a terminal.
 func (d *Daemon) ending(ev protocol.AdapterEvent) protocol.AdapterEvent {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if _, known := natives[d.access[ev.SessionID].harness]; known && ev.Kind == "started" {
+		ev.CLIResumeCmd = takeoverCommand(d.cfg.NodeDir, ev.SessionID)
+	}
 	if !d.access[ev.SessionID].stuck || ev.Kind != "completed" && ev.Kind != "error" {
 		return ev
 	}
