@@ -1,13 +1,17 @@
 package node
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/open-alex/alex/internal/adapter"
+	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
 )
@@ -35,7 +39,8 @@ func TestAskOnce(t *testing.T) {
 	}
 }
 
-// With ALEX_ASK_ONCE=cc:model or codex:model this asks the real executor.
+// With ALEX_ASK_ONCE=cc:model or codex:model this asks the real executor, and
+// with ALEX_ASK_ALL=1 it has it sort all the sentences of package decide.
 func TestAskOnceLive(t *testing.T) {
 	kind, model, ok := strings.Cut(os.Getenv("ALEX_ASK_ONCE"), ":")
 	if !ok {
@@ -47,4 +52,57 @@ func TestAskOnceLive(t *testing.T) {
 		t.Fatalf("got %+v %v", got, err)
 	}
 	t.Logf("%s %+v", time.Since(from).Round(time.Millisecond), got)
+	if os.Getenv("ALEX_ASK_ALL") == "" {
+		return
+	}
+	// The same sentences decide.TestLive puts to an address.
+	var mu sync.Mutex
+	var group sync.WaitGroup
+	var right, did, wrong, stopped, failed int
+	var took []time.Duration
+	var off []string
+	var tokens protocol.AskOnceResult
+	room := make(chan struct{}, 5)
+	for _, c := range decide.Cases() {
+		group.Go(func() {
+			room <- struct{}{}
+			defer func() { <-room }()
+			from := time.Now()
+			got, err := (&Daemon{}).askOnce(t.Context(), protocol.AskOnceParams{Harness: domain.HarnessKind(kind), Model: model, Effort: "low", Prompt: decide.Prompt(c.Question)})
+			var a decide.Answer
+			if err == nil {
+				a, err = decide.Read(c.Question, got.Text)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			took = append(took, time.Since(from))
+			tokens.Input, tokens.Cached, tokens.Output = tokens.Input+got.Input, tokens.Cached+got.Cached, tokens.Output+got.Output
+			if err != nil {
+				failed++
+				off = append(off, fmt.Sprintf("%s → %v", c.Say, err))
+				return
+			}
+			if c.Right(a) {
+				right++
+			} else {
+				off = append(off, fmt.Sprintf("%s → %s %.2f，应为 %v", c.Say, a.Choice, a.Sure, c.Want))
+			}
+			if decide.Settled(a) {
+				did++
+				if !c.Right(a) {
+					wrong++
+				}
+			}
+			if c.StopsWrongly(a) {
+				stopped++
+			}
+		})
+	}
+	group.Wait()
+	slices.Sort(took)
+	t.Logf("判对 %d/%d，直接办 %d，办错 %d，误停 %d，没答成 %d；中位 %s，最慢一成 %s；输入 %d，缓存 %d，输出 %d\n%s", right, len(took), did, wrong, stopped, failed,
+		took[len(took)/2].Round(time.Millisecond), took[len(took)*9/10].Round(time.Millisecond), tokens.Input, tokens.Cached, tokens.Output, strings.Join(off, "\n"))
+	if stopped > 0 {
+		t.Error("误停不为 0")
+	}
 }
