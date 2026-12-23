@@ -18,9 +18,9 @@ import (
 // already consumed, or expired.
 var ErrPairingTokenInvalid = errors.New("pairing token invalid, expired, or already used")
 
-// PairingConflict tells the owner why a pairing was turned down. No device lost its
+// PairingConflictError tells the owner why a pairing was turned down. No device lost its
 // credentials.
-type PairingConflict struct{ error }
+type PairingConflictError struct{ error }
 
 // PairingPlace finds the device that a pairing under this name or ID would take the
 // place of. That needs the owner's choice, and a connected device keeps its place.
@@ -43,10 +43,10 @@ func pairingPlace(ctx context.Context, db interface {
 			return "", "", err
 		}
 		if online(domain.NodeID(known)) {
-			return "", "", PairingConflict{say.Errorf("「%s」现在连着，不会被替换。确实要换掉它，先在那台电脑上停掉 Alex", knownName)}
+			return "", "", PairingConflictError{say.Errorf("「%s」现在连着，不会被替换。确实要换掉它，先在那台电脑上停掉 Alex", knownName)}
 		}
 		if taken != "" || !mayReplace(known) {
-			return "", "", PairingConflict{say.Errorf("已经有一台叫「%s」的设备。要让别的电脑接替它，到「设备」页点「配对设备」并勾选「替换」", knownName)}
+			return "", "", PairingConflictError{say.Errorf("已经有一台叫「%s」的设备。要让别的电脑接替它，到「设备」页点「配对设备」并勾选「替换」", knownName)}
 		}
 		taken, labels = known, knownLabels
 	}
@@ -120,7 +120,7 @@ func (s *Store) ConsumePairingToken(ctx context.Context, tokenHash, nodeID, node
 		return domain.Node{}, ErrPairingTokenInvalid
 	}
 	if given := strings.TrimSpace(nodeName); given != "" && given != name {
-		return domain.Node{}, PairingConflict{say.Errorf("这个配对码是给「%s」生成的，不能用来配对「%s」。运行页面给出的整条命令，名字不要改", name, given)}
+		return domain.Node{}, PairingConflictError{say.Errorf("这个配对码是给「%s」生成的，不能用来配对「%s」。运行页面给出的整条命令，名字不要改", name, given)}
 	}
 
 	savedID := cmp.Or(replaces, hint, strings.TrimSpace(nodeID), domain.NewID("nod"))

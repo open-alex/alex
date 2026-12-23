@@ -446,7 +446,7 @@ func (h *Hub) authenticatePairBootstrap(w http.ResponseWriter, r *http.Request) 
 
 func writePairingError(w http.ResponseWriter, err error) {
 	status := http.StatusInternalServerError
-	var conflict store.PairingConflict
+	var conflict store.PairingConflictError
 	if errors.As(err, &conflict) {
 		status = http.StatusConflict
 	} else if errors.Is(err, store.ErrPairingTokenInvalid) {
