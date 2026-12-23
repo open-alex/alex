@@ -116,6 +116,8 @@ func whyStopped(status, message string, now time.Time) stopping {
 		} else if t.resets != 0 {
 			s.Why, s.Next = say.T("额度用完了，现在应该已经恢复"), say.T("%s说「继续」")
 		}
+	case domain.ErrNoCredit:
+		s.Why, s.Next = say.T("账户余额不足"), say.T("先充值，再%s说「继续」，或者换个模型")
 	case domain.ErrAuthInvalid:
 		s.Why, s.Next = say.T("模型账号的登录失效了"), say.T("到执行它的设备上重新登录，再%s说「继续」")
 	case domain.ErrModel:

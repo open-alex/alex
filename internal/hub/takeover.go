@@ -16,6 +16,8 @@ type begun struct {
 	words  []domain.Message // as they stand in the conversation
 	assets []string
 	mark   int64 // the last step its session took before
+	// What the executor said after its last step in this turn, known once it broke off.
+	lastWords string
 }
 
 // noteBegun is called before a turn can go out. A turn that was taken over is
@@ -25,7 +27,7 @@ func noteBegun(ctx context.Context, h *Hub, id domain.SessionID, req SendRequest
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	turn := h.turnPrompt[id]
-	turn.begun = begun{words, req.AssetIDs, mark}
+	turn.begun = begun{words: words, assets: req.AssetIDs, mark: mark}
 	if req.taken != nil {
 		turn.proposalKey = req.taken.proposalKey
 		h.handoffDepth[id] = 1

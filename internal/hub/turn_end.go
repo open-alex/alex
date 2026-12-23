@@ -36,6 +36,7 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 	var missionErrMsg string
 	var broke trouble
 	h.draftMu.Lock()
+	draft := h.liveDraft[th.ID]
 	delete(h.liveDraft, th.ID)
 	h.draftMu.Unlock()
 	switch {
@@ -60,7 +61,7 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 		missionErrMsg, broke = p.Message, trouble{p.ErrorClass, p.ResetsAt, p.Message}
 		h.circuit.RecordFailure(sess.NodeID, sess.Harness, broke.class, p.Message)
 		h.bus.Publish("node.updated", map[string]any{"node_id": sess.NodeID})
-		if broke.class == domain.ErrRateLimit || broke.class == domain.ErrQuotaExhaust {
+		if broke.class.Limited() {
 			st = domain.SessionPausedQuota
 			thStatus = "paused_quota"
 		} else {
@@ -112,6 +113,9 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 	delete(h.turnPrompt, sess.ID)
 	depth := h.handoffDepth[sess.ID]
 	h.mu.Unlock()
+	if draft.Session == sess.ID {
+		savedPrompt.lastWords = draft.Text
+	}
 	// If somebody else may go on with it, the conversation has not come to an end yet.
 	open := st == domain.SessionPausedQuota && depth == 0 && sess.Tier != "" && meta.ID == ""
 	if !open {

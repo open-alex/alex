@@ -68,7 +68,7 @@ func (t *claudeTrouble) class(status int64) domain.ErrorClass {
 		}
 		return domain.ErrRateLimit
 	case "billing_error":
-		return domain.ErrQuotaExhaust
+		return domain.ErrNoCredit
 	case "authentication_failed", "oauth_org_not_allowed", "cloud_credential_error":
 		return domain.ErrAuthInvalid
 	case "model_not_found":

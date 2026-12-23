@@ -63,7 +63,7 @@ func (cb *CircuitBreaker) RecordFailure(nodeID domain.NodeID, harness domain.Har
 	var state string
 	var cooldown time.Duration
 	switch errClass {
-	case domain.ErrRateLimit, domain.ErrQuotaExhaust:
+	case domain.ErrRateLimit, domain.ErrQuotaExhaust, domain.ErrNoCredit:
 		state = "rate_limited"
 		cooldown = 60 * time.Second
 	case domain.ErrAPI5xx, domain.ErrAuthInvalid, domain.ErrProtocol:

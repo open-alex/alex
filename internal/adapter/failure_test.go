@@ -85,7 +85,7 @@ func TestClaudeFailuresGoByTheirCode(t *testing.T) {
 		says  string
 	}{
 		{"服务端限流，额度还在", []string{allowed, said("rate_limit", "null", "API Error: Server is temporarily limiting requests"), ended("429", "API Error: Server is temporarily limiting requests")}, domain.ErrRateLimit, "temporarily limiting"},
-		{"余额不足", []string{said("billing_error", "null", "Credit balance is too low"), ended("400", "Credit balance is too low")}, domain.ErrQuotaExhaust, "Credit balance"},
+		{"余额不足", []string{said("billing_error", "null", "Credit balance is too low"), ended("400", "Credit balance is too low")}, "no_credit", "Credit balance"},
 		{"没有登录", []string{said("authentication_failed", "null", "Not logged in · Please run /login"), ended("null", "Not logged in · Please run /login")}, domain.ErrAuthInvalid, "Not logged in"},
 		{"模型不可用", []string{said("model_not_found", "null", "There's an issue with the selected model"), ended("404", "There's an issue with the selected model")}, domain.ErrModel, "selected model"},
 		{"服务出错", []string{said("server_error", "null", "API Error: Overloaded"), ended("529", "API Error: Overloaded")}, domain.ErrAPI5xx, "Overloaded"},

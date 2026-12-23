@@ -411,6 +411,7 @@ func TestFeishuTellsOwnerWhyWorkStopped(t *testing.T) {
 	}{
 		{domain.ErrRateLimit, quota, "换个模型"},
 		{domain.ErrQuotaExhaust, "额度用完了", "换个模型"},
+		{"no_credit", "账户余额不足", "先充值"},
 		{domain.ErrAuthInvalid, "登录失效", "重新登录"},
 		{domain.ErrAPI5xx, "模型服务出错", "说「继续」"},
 		{domain.ErrTimeout, "太久没有回应", "说「继续」"},

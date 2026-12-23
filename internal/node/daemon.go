@@ -1151,7 +1151,7 @@ func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEven
 		d.mu.Unlock()
 		d.recordAndSend(ctx, ev.SessionID, protocol.EventSessionCompleted, d.completePayload(ctx, string(ev.SessionID), change))
 	case "error":
-		if ev.ErrorClass == domain.ErrRateLimit || ev.ErrorClass == domain.ErrQuotaExhaust {
+		if ev.ErrorClass.Limited() {
 			d.watchdog.SetStatus(ev.SessionID, domain.SessionPausedQuota)
 		} else {
 			d.watchdog.Untrack(ev.SessionID)

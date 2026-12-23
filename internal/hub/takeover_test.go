@@ -148,6 +148,24 @@ func TestTheSentenceGoesOnWithItsPictureAndSteps(t *testing.T) {
 	}
 }
 
+// What the first executor said last often tells more than its steps.
+func TestTheNoteCarriesTheLastWords(t *testing.T) {
+	r := newRelay(t, map[string]any{"harness": "cc"})
+	r.begin(nil)
+	say := func(text string) {
+		r.mac.event(r.cmd.SessionID, protocol.EventAssistantDelta, map[string]any{"command_id": r.cmd.CommandID, "text": text})
+	}
+	say("先看测试。")
+	r.step("trn_1", "command", "shell", "make test", "running")
+	r.step("trn_1", "command", "shell", "make test", "ok")
+	say("问题在排班表的")
+	say("时区换算。")
+	r.limit()
+	if note := r.mac.dispatched(2).LedgerBlock; !strings.Contains(note, `"做的时候说过":"先看测试。\n问题在排班表的时区换算。"`) {
+		t.Fatal(note)
+	}
+}
+
 // While another executor takes over, the conversation is at work. It used to say
 // for a moment that it was out of quota, and whoever read it then told the owner.
 func TestATakeoverNeverLooksLikeAnEnd(t *testing.T) {

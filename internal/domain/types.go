@@ -142,10 +142,16 @@ const (
 
 type ErrorClass string
 
+// Limited tells whether somebody else could go on where this account cannot.
+func (c ErrorClass) Limited() bool {
+	return c == ErrRateLimit || c == ErrQuotaExhaust || c == ErrNoCredit
+}
+
 const (
 	ErrNone          ErrorClass = "none"
 	ErrRateLimit     ErrorClass = "rate_limit"
 	ErrQuotaExhaust  ErrorClass = "quota_exhausted"
+	ErrNoCredit      ErrorClass = "no_credit" // paid by use, and nothing is left. Waiting does not help
 	ErrAuthInvalid   ErrorClass = "auth_invalid"
 	ErrAPI5xx        ErrorClass = "api_5xx"
 	ErrModel         ErrorClass = "model_unavailable" // this account cannot use the model

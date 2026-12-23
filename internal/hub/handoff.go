@@ -292,6 +292,7 @@ func (b *noteBody) addNow(ctx context.Context, h *Hub, m handoff) (map[string]bo
 		b.Now = append(b.Now, stepOf(run))
 		b.Said = strings.TrimSpace(b.Said + "\n" + run.ProgressBefore)
 	}
+	b.Said = strings.TrimSpace(b.Said + "\n" + m.taken.lastWords)
 	return now, err
 }
 
