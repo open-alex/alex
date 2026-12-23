@@ -103,7 +103,7 @@ func TestFeishuSpeaksTheChosenLanguage(t *testing.T) {
 	english("Waiting for you", "Approve", "Deny", "Run command")
 	tap("apr_yes", "approve", "Approved")
 	ask(cmd, "apr_no", `{"tool":"write","args":{"path":"a.txt","content":"hello"}}`)
-	english("Write file: a.txt", "About 5 characters to write")
+	english("Write file: a.txt", "Content to write", "hello")
 	tap("apr_no", "deny", "Denied")
 	mac.answers(cmd, "| Check | Result |\n|---|---|\n| build | green |")
 	english("Took", "green")
@@ -113,12 +113,12 @@ func TestFeishuSpeaksTheChosenLanguage(t *testing.T) {
 	english("Run failed", "Retry")
 
 	cmd = begin("/new Tidy the handbook")
-	ask(cmd, "apr_open", `{"command":"rm -r old"}`)
-	english("rm -r old")
+	ask(cmd, "apr_open", `{"tool":"Bash","args":{"command":"rm -r old","dangerouslyDisableSandbox":true,"description":"Tidy up"},"start_dir":"/srv"}`)
+	english("rm -r old", "Outside the sandbox", "Starts in: /srv", "Claude says: Tidy up")
 	mac.event(cmd.SessionID, protocol.EventAssistantDelta, map[string]any{"command_id": cmd.CommandID, "text": "There are three chapters"})
 	tellFeishu(t, h, "om_stop", "/stop")
 	mac.killed(cmd)
-	english("three chapters", "Stopped.", "Expired")
+	english("three chapters", "Stopped.", "Not run")
 
 	for id, text := range map[string]string{"om_status": "/status", "om_help": "/help", "om_process": "/process"} {
 		tellFeishu(t, h, id, text)

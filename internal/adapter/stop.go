@@ -50,6 +50,7 @@ func newProcesses() *processes { return &processes{eventStream: newEventStream()
 type process struct {
 	over    chan struct{} // of a turn: closed once it and all it started are gone
 	stop    context.CancelFunc
+	stopped func() bool // told to end, but maybe still running
 	leaving func() bool
 	done    func()
 	tree    family
@@ -67,6 +68,7 @@ func (p *processes) begin(device context.Context) (context.Context, *process, er
 	detach := context.AfterFunc(p.life, stop) //nolint:contextcheck // the adapter can close before its device does
 	return ctx, &process{
 		stop:    stop,
+		stopped: func() bool { return ctx.Err() != nil },
 		leaving: func() bool { return device.Err() != nil || p.life.Err() != nil },
 		done:    func() { detach(); stop(); p.running.Done() },
 	}, nil

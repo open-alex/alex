@@ -510,7 +510,7 @@ msgid "{count} 模型（缓存）"
 msgstr "{count} 模型（缓存）"
 
 #. placeholder {0}: a.Behind
-#: src/components/approvals/approvalPresenter.ts
+#: src/components/approvals/ApprovalContent.tsx
 msgid "{deadline} · 同一目录还有 {0} 件任务在等它"
 msgstr "{deadline} · 同一目录还有 {0} 件任务在等它"
 
@@ -1240,10 +1240,6 @@ msgstr "交接清单 · 最新进度"
 msgid "交给原事项"
 msgstr "交给原事项"
 
-#: src/components/approvals/approvalPresenter.ts
-msgid "人工审批"
-msgstr "人工审批"
-
 #: src/shell/CommandPalette.tsx
 msgid "人格"
 msgstr "人格"
@@ -1339,7 +1335,7 @@ msgstr "仅资料关联，不可执行"
 msgid "仅飞书本人私聊"
 msgstr "仅飞书本人私聊"
 
-#: src/components/approvals/approvalPresenter.ts
+#: src/components/approvals/ApprovalContent.tsx
 #: src/components/chat/chatUtils.ts
 #: src/components/models/modelUtils.ts
 msgid "今天"
@@ -2101,16 +2097,10 @@ msgstr "写下目标，关联已有对话或发起新对话。每次执行的结
 msgid "写入、删除与命令执行前需人工确认"
 msgstr "写入、删除与命令执行前需人工确认"
 
-#: src/components/approvals/approvalPresenter.ts
-msgid "写入内容约 {contentLen} 字符"
-msgstr "写入内容约 {contentLen} 字符"
-
-#: src/components/approvals/approvalPresenter.ts
 #: src/components/chat/chatUtils.ts
 msgid "写入文件"
 msgstr "写入文件"
 
-#: src/components/approvals/approvalPresenter.ts
 #: src/components/chat/chatUtils.ts
 msgid "写入知识库"
 msgstr "写入知识库"
@@ -2788,10 +2778,6 @@ msgstr "命令仅可使用一次 · 若新设备尚未刷新 PATH，可用 <0>~/
 msgid "命令仅可使用一次，兑换后自动失效"
 msgstr "命令仅可使用一次，兑换后自动失效"
 
-#: src/components/approvals/approvalPresenter.ts
-msgid "命令执行"
-msgstr "命令执行"
-
 #. placeholder {0}: cmd ? ` (${cmd})` : ""
 #: src/components/chat/LiveExecutionTimeline.tsx
 msgid "命令执行失败{0}"
@@ -3136,10 +3122,6 @@ msgstr "审批"
 msgid "审批失败，{0}"
 msgstr "审批失败，{0}"
 
-#: src/components/approvals/approvalPresenter.ts
-msgid "密钥访问"
-msgstr "密钥访问"
-
 #: src/pages/ChannelsPage.tsx
 msgid "对外事件推送与入站签名验证"
 msgstr "对外事件推送与入站签名验证"
@@ -3311,6 +3293,7 @@ msgstr "就绪"
 msgid "就绪 · {0} 模型"
 msgstr "就绪 · {0} 模型"
 
+#: src/components/approvals/ApprovalContent.tsx
 #: src/components/models/TierSheet.tsx
 #: src/components/nodes/TopologyStage.tsx
 msgid "展开"
@@ -3361,14 +3344,6 @@ msgstr "工作目录（可选）"
 #: src/pages/ProfileSources.tsx
 msgid "工具"
 msgstr "工具"
-
-#: src/components/approvals/approvalPresenter.ts
-msgid "工具权限"
-msgstr "工具权限"
-
-#: src/components/approvals/approvalPresenter.ts
-msgid "工具调用"
-msgstr "工具调用"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "工程标识"
@@ -4112,10 +4087,6 @@ msgstr "待审 {pendingCount}"
 msgid "待审批"
 msgstr "待审批"
 
-#: src/components/approvals/approvalPresenter.ts
-msgid "待审批巡检提案"
-msgstr "待审批巡检提案"
-
 #: src/pages/CapabilityList.tsx
 msgid "待导入"
 msgstr "待导入"
@@ -4277,10 +4248,9 @@ msgstr "所在设备"
 msgid "所在项目"
 msgstr "所在项目"
 
-#. placeholder {0}: info.threadTitle
 #: src/pages/OverviewPage.tsx
-msgid "所属对话：{0}"
-msgstr "所属对话：{0}"
+msgid "所属对话：{thTitle}"
+msgstr "所属对话：{thTitle}"
 
 #: src/components/MissionActions.tsx
 #: src/pages/MissionsPage.tsx
@@ -4351,7 +4321,6 @@ msgstr "打开对话"
 msgid "打开开放平台控制台创建应用，在「添加应用能力」里启用「机器人」。"
 msgstr "打开开放平台控制台创建应用，在「添加应用能力」里启用「机器人」。"
 
-#: src/components/approvals/approvalPresenter.ts
 #: src/components/chat/chatUtils.ts
 msgid "打开网页"
 msgstr "打开网页"
@@ -5042,6 +5011,7 @@ msgstr "支持托管，暂无执行回执"
 msgid "支持的推理强度 (Effort)"
 msgstr "支持的推理强度 (Effort)"
 
+#: src/components/approvals/ApprovalContent.tsx
 #: src/components/models/TierSheet.tsx
 #: src/components/nodes/PairNodeDialog.tsx
 #: src/components/nodes/TopologyStage.tsx
@@ -5099,10 +5069,6 @@ msgstr "改用手动填写"
 #: src/pages/InstructionCard.tsx
 msgid "放弃修改"
 msgstr "放弃修改"
-
-#: src/components/approvals/approvalPresenter.ts
-msgid "敏感操作"
-msgstr "敏感操作"
 
 #: src/pages/SkillCard.tsx
 msgid "文件太大，请只选择技能说明。"
@@ -5206,10 +5172,6 @@ msgstr "新目标"
 msgid "新设备名称"
 msgstr "新设备名称"
 
-#: src/components/approvals/approvalPresenter.ts
-msgid "方案确认"
-msgstr "方案确认"
-
 #: src/components/models/modelUtils.ts
 #: src/pages/InstructionCard.tsx
 #: src/pages/NodesPage.tsx
@@ -5262,7 +5224,7 @@ msgstr "时长"
 msgid "时间线"
 msgstr "时间线"
 
-#: src/components/approvals/approvalPresenter.ts
+#: src/components/approvals/ApprovalContent.tsx
 #: src/components/models/modelUtils.ts
 msgid "明天"
 msgstr "明天"
@@ -5400,10 +5362,6 @@ msgstr "更改将在下一轮生效，保留原始对话记录，不会修改个
 msgid "更改项目"
 msgstr "更改项目"
 
-#: src/components/approvals/approvalPresenter.ts
-msgid "更新事项"
-msgstr "更新事项"
-
 #: src/components/chat/chatUtils.ts
 msgid "更新任务进展"
 msgstr "更新任务进展"
@@ -5462,7 +5420,7 @@ msgid "有操作等你批准，或者交代的事中途停下，45 秒没处理�
 msgstr "有操作等你批准，或者交代的事中途停下，45 秒没处理就在飞书私聊你一次。其他等你的事只在网页提醒。"
 
 #. placeholder {0}: day ? `${day} ${time}` : ` ${waitTime(a.ExpiresAt)}`
-#: src/components/approvals/approvalPresenter.ts
+#: src/components/approvals/ApprovalContent.tsx
 msgid "有效到{0}"
 msgstr "有效到{0}"
 
@@ -6068,7 +6026,6 @@ msgstr "检索历史消息"
 msgid "检索对话历史"
 msgstr "检索对话历史"
 
-#: src/components/approvals/approvalPresenter.ts
 #: src/components/chat/chatUtils.ts
 msgid "检索知识库"
 msgstr "检索知识库"
@@ -6883,16 +6840,9 @@ msgid "目录"
 msgstr "目录"
 
 #. placeholder {0}: i + 1
-#. placeholder {0}: info.cwd
-#: src/pages/OverviewPage.tsx
 #: src/pages/ProjectsPage.tsx
 msgid "目录 {0}"
 msgstr "目录 {0}"
-
-#. placeholder {0}: info.cwd
-#: src/pages/ChatPage.tsx
-msgid "目录：{0}"
-msgstr "目录：{0}"
 
 #: src/pages/KnowledgePage.tsx
 msgid "目录中暂无页面"
@@ -7434,10 +7384,6 @@ msgstr "编辑了文件"
 msgid "编辑关联"
 msgstr "编辑关联"
 
-#: src/components/approvals/approvalPresenter.ts
-msgid "编辑文件"
-msgstr "编辑文件"
-
 #: src/pages/NodeDetailPage.tsx
 msgid "编辑标签"
 msgstr "编辑标签"
@@ -7464,7 +7410,6 @@ msgstr "编辑配置"
 msgid "编辑项目"
 msgstr "编辑项目"
 
-#: src/components/approvals/approvalPresenter.ts
 #: src/components/chat/chatUtils.ts
 msgid "网络检索"
 msgstr "网络检索"
@@ -7900,26 +7845,9 @@ msgstr "请检查网络或 Hub 服务日志。"
 msgid "请检查身份 ID 和令牌，去掉空格或特殊字符。"
 msgstr "请检查身份 ID 和令牌，去掉空格或特殊字符。"
 
-#: src/components/approvals/approvalPresenter.ts
-msgid "请求{toolLabel}"
-msgstr "请求{toolLabel}"
-
-#. placeholder {0}: truncateLine(target, 96)
-#: src/components/approvals/approvalPresenter.ts
-msgid "请求{toolLabel}：{0}"
-msgstr "请求{toolLabel}：{0}"
-
 #: src/components/models/CapabilitiesMatrixCard.tsx
 msgid "请求失败"
 msgstr "请求失败"
-
-#: src/components/approvals/approvalPresenter.ts
-msgid "请求执行命令"
-msgstr "请求执行命令"
-
-#: src/components/approvals/approvalPresenter.ts
-msgid "请求执行终端命令"
-msgstr "请求执行终端命令"
 
 #: src/pages/NodesPage.tsx
 msgid "请确认 Hub 启动时未禁用本地设备（默认自动启动 <0>local</0>），或点击右上角「配对设备」生成远端接入命令。"
@@ -7986,7 +7914,6 @@ msgstr "读取失败"
 msgid "读取失败，可重试"
 msgstr "读取失败，可重试"
 
-#: src/components/approvals/approvalPresenter.ts
 #: src/components/chat/chatUtils.ts
 msgid "读取文件"
 msgstr "读取文件"
@@ -8092,7 +8019,6 @@ msgstr "跟随档位默认"
 msgid "跟随默认"
 msgstr "跟随默认"
 
-#: src/components/approvals/approvalPresenter.ts
 #: src/components/chat/chatUtils.ts
 msgid "跨会话发送"
 msgstr "跨会话发送"
@@ -8171,10 +8097,6 @@ msgstr "巡检失败：{0}"
 #: src/components/telemetry/OpsCards.tsx
 msgid "巡检完成，无新增异常"
 msgstr "巡检完成，无新增异常"
-
-#: src/components/approvals/approvalPresenter.ts
-msgid "巡检提案"
-msgstr "巡检提案"
 
 #: src/pages/SettingsPage.tsx
 msgid "迁移与机器人"
@@ -8268,6 +8190,11 @@ msgstr "返回清单"
 #: src/pages/NodeDetailPage.tsx
 msgid "返回设备列表"
 msgstr "返回设备列表"
+
+#. placeholder {0}: part.hidden
+#: src/components/approvals/ApprovalContent.tsx
+msgid "还有 {0} 字没显示。内容太长，Alex 只留了前面这些。"
+msgstr "还有 {0} 字没显示。内容太长，Alex 只留了前面这些。"
 
 #: src/pages/ProjectsPage.tsx
 msgid "还没有事项。可以直接关联已有事项，原对话会一起显示。"

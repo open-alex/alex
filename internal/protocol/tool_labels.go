@@ -56,6 +56,7 @@ var nativeToolLabels = map[string]ToolLabel{
 	"filechange":       {DisplayName: say.Later("编辑文件"), Category: "file"},
 	"file_change":      {DisplayName: say.Later("编辑文件"), Category: "file"},
 	"edit":             {DisplayName: say.Later("编辑文件"), Category: "file"},
+	"notebookedit":     {DisplayName: say.Later("编辑 Notebook"), Category: "file"},
 	"write":            {DisplayName: say.Later("写入文件"), Category: "file"},
 	"read":             {DisplayName: say.Later("读取文件"), Category: "file"},
 	"read_file":        {DisplayName: say.Later("读取文件"), Category: "file"},

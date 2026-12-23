@@ -1373,7 +1373,7 @@ func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, event *callb
 		type aprResult struct {
 			card            map[string]any
 			alreadyResolved bool
-			expired         bool
+			void            error
 			saved           string
 			err             error
 		}
@@ -1389,7 +1389,11 @@ func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, event *callb
 			if apr.Status != domain.ApprovalPending {
 				alreadyApproved := apr.Status == domain.ApprovalApproved
 				resolvedCard := h.buildResolvedApprovalCardForID(bgCtx, apr, alreadyApproved, "feishu", apr.Resolver, "")
-				resCh <- aprResult{card: resolvedCard, alreadyResolved: true, expired: apr.Status == domain.ApprovalExpired}
+				out := aprResult{card: resolvedCard, alreadyResolved: true}
+				if apr.Status == domain.ApprovalExpired {
+					out.void = whyVoid(apr)
+				}
+				resCh <- out
 				return
 			}
 			saved, err := h.resolveApprovalWithSource(bgCtx, aid, approved, operatorOpenID, "feishu", "", true)
@@ -1405,6 +1409,9 @@ func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, event *callb
 		defer syncTimer.Stop()
 		select {
 		case out := <-resCh:
+			if errors.Is(out.err, store.ErrApprovalStopped) || errors.Is(out.err, store.ErrApprovalExpired) {
+				return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "info", Content: out.err.Error()}}, nil
+			}
 			if out.err != nil {
 				return &callback.CardActionTriggerResponse{
 					Toast: &callback.Toast{Type: "error", Content: say.T("审批处理失败：%s", out.err.Error())},
@@ -1415,8 +1422,8 @@ func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, event *callb
 			if out.alreadyResolved {
 				toastType = "info"
 				msg = say.T("该审批已处理")
-				if out.expired {
-					msg = store.ErrApprovalExpired.Error()
+				if out.void != nil {
+					msg = out.void.Error()
 				}
 			} else if !approved {
 				msg = say.T("已拒绝该操作")

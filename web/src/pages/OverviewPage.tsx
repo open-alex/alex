@@ -18,7 +18,7 @@ import { IconButton } from "@/components/affect/icon-button-clean";
 import { Spinner } from "@/components/affect/spinner-clean";
 import { TextArea } from "@/components/affect/text-area-clean";
 import { BypassRiskBanner, PermissionModePicker } from "@/components/chat/PermissionModePicker";
-import { approvalDeadline, presentApproval } from "@/components/approvals/approvalPresenter";
+import { ApprovalContent, ApprovalFlags, approvalDeadline } from "@/components/approvals/ApprovalContent";
 import { ChannelLogo, ExecutorLogo, HARNESS_DISPLAY } from "@/components/brand/ProductLogo";
 import { harnessDisplayName, healthBadgeMeta } from "@/components/models/modelUtils";
 import { RouteQuestions } from "@/components/RouteQuestions";
@@ -102,7 +102,7 @@ export function OverviewPage() {
 
   const resolveMut = useMutation({
     mutationFn: ({ id, approved }: { id: string; approved: boolean }) => api.resolveApproval(id, approved),
-    onSuccess: () => {
+    onSettled: () => { // a refusal means that the list is out of date
       void qc.invalidateQueries({ queryKey: ["approvals"] });
       void qc.invalidateQueries({ queryKey: ["status"] });
       void qc.invalidateQueries({ queryKey: ["threads"] });
@@ -267,14 +267,6 @@ export function OverviewPage() {
                         const th = threads.find((t) => t.ID === a.ThreadID);
                         const thTitle = th && threadActivity(th, progress).title;
                         const notice = progress?.owner.find((i) => i.approval_id === a.ID)?.notice;
-                        const info = presentApproval(a, { nodeName, threadTitle: thTitle });
-                        const subMeta = [
-                          info.detail,
-                          info.threadTitle ? t`所属对话：${info.threadTitle}` : undefined,
-                          info.cwd ? t`目录 ${info.cwd}` : undefined,
-                        ]
-                          .filter(Boolean)
-                          .join(" · ");
                         return (
                           <div
                             key={a.ID}
@@ -284,37 +276,31 @@ export function OverviewPage() {
                             <div className="flex min-w-0 flex-1 flex-col gap-1.5">
                               <div className="flex flex-wrap items-center gap-2">
                                 <Badge size="sm" tone="warning" icon={<Stamp strokeWidth={1.75} />}>
-                                  {info.kindLabel}
+                                  {a.Shown.kind}
                                 </Badge>
+                                <ApprovalFlags shown={a.Shown} />
                                 {a.ThreadID ? (
                                   <Link
                                     href={`/c/${a.ThreadID}`}
-                                    className="min-w-0 text-[13px] font-medium text-[var(--ink)] no-underline hover:underline"
+                                    className="min-w-0 text-[13px] font-medium text-[var(--ink)] no-underline [overflow-wrap:anywhere] hover:underline"
                                   >
-                                    {info.title}
+                                    {a.Shown.title}
                                   </Link>
                                 ) : (
-                                  <span className="min-w-0 text-[13px] font-medium text-[var(--ink)]">
-                                    {info.title}
+                                  <span className="min-w-0 text-[13px] font-medium text-[var(--ink)] [overflow-wrap:anywhere]">
+                                    {a.Shown.title}
                                   </span>
                                 )}
-                                {info.nodeLabel && <Badge size="sm">{info.nodeLabel}</Badge>}
+                                {(nodeName || a.NodeID) && <Badge size="sm">{nodeName || a.NodeID}</Badge>}
                               </div>
-                              {(info.command || info.target) && (
-                                <div
-                                  title={info.command ? `$ ${info.command}` : info.target}
-                                  className="truncate rounded-md border border-[var(--hairline)] bg-[var(--sunken)] px-2.5 py-1 font-mono text-[11.5px] text-[var(--ink-2)]"
-                                >
-                                  {info.command ? `$ ${info.command}` : info.target}
-                                </div>
-                              )}
+                              <ApprovalContent shown={a.Shown} fold={76} />
                               <div className="flex flex-wrap gap-x-3 text-[11.5px] text-[var(--ink-3)]">
                                 <span data-approval-deadline>{approvalDeadline(a)}</span>
                                 {notice && <OwnerNotice notice={notice} />}
                               </div>
-                              {subMeta && (
-                                <div className="truncate text-[11.5px] text-[var(--ink-3)]" title={subMeta}>
-                                  {subMeta}
+                              {thTitle && (
+                                <div className="truncate text-[11.5px] text-[var(--ink-3)]" title={thTitle}>
+                                  {t`所属对话：${thTitle}`}
                                 </div>
                               )}
                             </div>

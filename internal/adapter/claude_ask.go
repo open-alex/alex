@@ -33,17 +33,14 @@ func claudeAsks(req protocol.AdapterStartRequest) bool {
 // leaving, Claude would write that the owner refused, and end as if it were done.
 func (c *ClaudeAdapter) Ask(sid domain.SessionID, cwd string, request json.RawMessage) json.RawMessage {
 	var p struct {
-		Tool  string         `json:"tool_name"`
-		Input map[string]any `json:"input"`
+		Tool  string          `json:"tool_name"`
+		Input json.RawMessage `json:"input"`
 	}
 	if json.Unmarshal(request, &p) != nil || p.Tool == "" {
 		return refuse(say.T("没有说明要做什么，这一步没有执行。"))
 	}
-	shown := map[string]any{"tool": p.Tool, "args": p.Input}
-	if command, _ := p.Input["command"].(string); command != "" {
-		shown = map[string]any{"kind": "command", "command": command, "cwd": cwd, "reason": p.Input["description"]}
-	}
-	body, err := json.Marshal(shown)
+	// The input goes along whole: what is left out here nobody can object to.
+	body, err := json.Marshal(map[string]any{"tool": p.Tool, "args": p.Input, "start_dir": cwd})
 	if err != nil {
 		return refuse(err.Error())
 	}
@@ -51,12 +48,18 @@ func (c *ClaudeAdapter) Ask(sid domain.SessionID, cwd string, request json.RawMe
 	id, q := domain.ApprovalID(domain.NewID("apr")), &question{session: sid, answer: make(chan bool, 1)}
 	c.mu.Lock()
 	turn := c.active[sid]
-	if turn != nil {
+	stopped := turn != nil && turn.stopped()
+	if turn != nil && !stopped {
 		c.asked[id] = q
 	}
 	c.mu.Unlock()
-	if turn == nil {
+	refused := say.T("本人没有同意，这一步没有执行。不要换个写法再试，在回答里说明哪一步没有执行。")
+	switch {
+	case turn == nil:
 		return refuse(say.T("这一轮已经结束，这一步没有执行。"))
+	case stopped:
+		<-turn.over
+		return refuse(refused)
 	}
 	defer func() {
 		c.mu.Lock()
@@ -66,13 +69,15 @@ func (c *ClaudeAdapter) Ask(sid domain.SessionID, cwd string, request json.RawMe
 	c.emit(protocol.AdapterEvent{SessionID: sid, Kind: "approval", ApprovalID: id, ApprovalKind: domain.ApprovalToolPerm, ApprovalBody: string(body)})
 	select {
 	case approved := <-q.answer:
-		if approved {
+		if approved && turn.stopped() {
+			<-turn.over
+		} else if approved {
 			// Empty keeps the input as it is. Versions before 2.1.207 insist on it.
 			return json.RawMessage(`{"behavior":"allow","updatedInput":{}}`)
 		}
 	case <-turn.over:
 	}
-	return refuse(say.T("本人没有同意，这一步没有执行。不要换个写法再试，在回答里说明哪一步没有执行。"))
+	return refuse(refused)
 }
 
 func refuse(why string) json.RawMessage {
@@ -83,8 +88,8 @@ func refuse(why string) json.RawMessage {
 func (c *ClaudeAdapter) ResolveApproval(_ context.Context, sid domain.SessionID, id domain.ApprovalID, approved bool) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	q := c.asked[id]
-	if q == nil || q.session != sid {
+	q, turn := c.asked[id], c.active[sid]
+	if q == nil || q.session != sid || turn == nil || turn.stopped() {
 		return fmt.Errorf("claude is not waiting for approval %s", id)
 	}
 	delete(c.asked, id)

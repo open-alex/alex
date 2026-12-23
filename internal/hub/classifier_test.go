@@ -833,7 +833,6 @@ func TestWronglySortedSentenceIsMoved(t *testing.T) {
 // Moving a word out of work that began before it must not end that work.
 func TestMovingASentenceLeavesEarlierWorkAlone(t *testing.T) {
 	h, mac := ownerDesk(t)
-	mac.hears = true
 	d := sorted(t, h)
 	a := chat(t, h, "整理值班手册", nil)
 	mac.dispatched(1)

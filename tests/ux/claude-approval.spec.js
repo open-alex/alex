@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test, expect, capture } from "./fixture.js";
 
@@ -13,13 +13,15 @@ const args = process.argv.slice(2);
 if (args[0] !== "-p") process.exit(0);
 const value = (flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : "");
 const line = (v) => console.log(JSON.stringify(v));
-const command = args.at(-1).match(/touch \\S+/)[0];
+const spelled = args.at(-1).match(/工具请求 ([\\w+/=]+)/);
+const wanted = spelled ? JSON.parse(Buffer.from(spelled[1], "base64")) : { tool_name: "Bash", input: { command: args.at(-1).match(/touch \\S+/)[0], description: "打一个标记" } };
+const { command } = wanted.input;
 function ask() {
   const [, server, tool] = value("--permission-prompt-tool").split("__");
   if (!tool) return { behavior: "deny" };
   const { command: program, args: rest } = JSON.parse(require("node:fs").readFileSync(value("--mcp-config"), "utf8")).mcpServers[server];
   const child = spawn(program, rest, { stdio: ["pipe", "pipe", "inherit"] });
-  const input = { tool_name: "Bash", input: { command, description: "打一个标记" }, tool_use_id: id };
+  const input = { ...wanted, tool_use_id: id };
   child.stdin.write([{ id: 1, method: "initialize" }, { id: 2, method: "tools/call", params: { name: tool, arguments: input } }].map((m) => JSON.stringify(m) + "\\n").join(""));
   return new Promise((done) => require("node:readline").createInterface({ input: child.stdout }).on("line", (l) => {
     const msg = JSON.parse(l);
@@ -30,9 +32,9 @@ function ask() {
 }
 (async () => {
   line({ type: "system", subtype: "init", session_id: randomUUID() });
-  line({ type: "assistant", message: { content: [{ type: "tool_use", id, name: "Bash", input: { command } }] } });
+  line({ type: "assistant", message: { content: [{ type: "tool_use", id, name: wanted.tool_name, input: wanted.input }] } });
   const { behavior, message = "没有人能批准" } = await ask();
-  if (behavior === "allow") execSync(command);
+  if (behavior === "allow" && command) execSync(command);
   line({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, is_error: behavior !== "allow", content: message } ] } });
   const text = behavior === "allow" ? "标记打好了" : "没有执行：" + message;
   line({ type: "assistant", message: { content: [{ type: "text", text }] } });
@@ -55,6 +57,8 @@ async function ask(page, request, text) {
   await expect(page).toHaveURL(/\/c\/[^/]+$/);
   return page.url().split("/").at(-1);
 }
+
+const wants = (tool_name, input) => "工具请求 " + Buffer.from(JSON.stringify({ tool_name, input })).toString("base64");
 
 function asks(entry, width) {
   test(`Claude 要跑命令时先来问，同意才执行，拒绝就说没执行 ${entry} ${width}`, async ({ page, request, hubHome }) => {
@@ -85,13 +89,77 @@ function asks(entry, width) {
     expect(existsSync(no)).toBe(false);
   });
 }
-for (const width of [390, 1440]) asks("本机", width);
+
+// Nobody can agree to what they cannot read.
+function reads(entry, width) {
+  test(`批准前看得到改什么、写什么、跑什么 ${entry} ${width}`, async ({ page, request, hubHome }) => {
+    await page.setViewportSize({ width, height: 880 });
+    const card = page.locator("[data-approval-card]"), row = page.locator("[data-approval-row]");
+    const cut = (where) => where.locator("pre").evaluateAll((all) => all.some((p) => p.scrollHeight > p.clientHeight + 1));
+    const decide = async (verdict) => {
+      await row.getByRole("button", { name: verdict }).click();
+      await expect(row).toHaveCount(0);
+    };
+
+    const after = Array.from({ length: 30 }, (_, i) => "新的第 " + (i + 1) + " 行").join("\n");
+    await ask(page, request, wants("Edit", { file_path: hubHome + "/a.go", old_string: "port := 80", new_string: after }));
+    await expect(card).toContainText("请求编辑文件：a.go");
+    await expect(card).toContainText(hubHome + "/a.go");
+    await expect(card).toContainText(/改动前\s*port := 80[\s\S]*改动后\s*新的第 1 行/);
+    await capture(page, "edit-chat");
+    await page.goto("/");
+    await expect(row).toContainText(/改动前\s*port := 80[\s\S]*改动后\s*新的第 1 行/);
+    const more = row.getByRole("button", { name: "展开", exact: true });
+    await expect(more).toBeInViewport();
+    expect(await cut(row)).toBe(true);
+    await capture(page, "edit-folded");
+    await more.click();
+    await expect(row.getByRole("button", { name: "收起" })).toBeVisible();
+    expect(await cut(row)).toBe(false);
+    await capture(page, "edit-open");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await decide("拒绝");
+
+    await ask(page, request, wants("Write", { file_path: hubHome + "/long.txt", content: "长".repeat(20000) }));
+    await expect(card).toContainText("写入内容");
+    const kept = (await card.getByText(/^长+$/).textContent()).length;
+    expect(kept).toBeLessThan(20000);
+    await expect(card).toContainText(`还有 ${20000 - kept} 字没显示`);
+    await capture(page, "write-chat");
+    await page.goto("/");
+    await expect(row).toContainText(`还有 ${20000 - kept} 字没显示`);
+    await decide("拒绝");
+
+    // Shown and kept with the secret covered. What runs is what Claude wrote.
+    const secret = "sk-ant-api03-" + "x1".repeat(20), file = join(hubHome, "secret");
+    const thread = await ask(page, request, wants("Bash", { command: `printf %s ${secret} > ${file}`, description: "看一眼状态", dangerouslyDisableSandbox: true, run_in_background: true }));
+    await expect(card).toContainText("请求执行终端命令");
+    await expect(card).toContainText("Claude 的说明：看一眼状态");
+    for (const [where, name] of [[card, "chat"], [row, "home"]]) {
+      if (name === "home") await page.goto("/");
+      await expect(where).toContainText("$ printf %s [REDACTED] > " + file);
+      await expect(where.getByText("绕开沙箱", { exact: true })).toBeVisible();
+      await expect(where.getByText("后台运行", { exact: true })).toBeVisible();
+      await expect(where).toContainText(/起始目录：\/.+（命令里或之前切换过目录的话，以实际为准）/);
+      await capture(page, "command-" + name);
+    }
+    for (const path of ["approvals", "threads/" + thread]) expect(JSON.stringify(await read(request, path))).not.toContain(secret);
+    await decide("批准");
+    await expect.poll(() => existsSync(file) && readFileSync(file, "utf8")).toBe(secret);
+  });
+}
+
+for (const width of [390, 1440]) {
+  asks("本机", width);
+  reads("本机", width);
+}
 test.describe(() => {
   test.use({ entry: "domain" });
   asks("域名", 390);
+  reads("域名", 390);
 });
 
-test("还没点就按停止，任务结束，旧的询问作废，什么都没留下", async ({ page, request, hubHome }) => {
+test("还没点就按停止，任务结束，旧的询问作废，再点批准说清楚，什么都没留下", async ({ page, context, request, hubHome }) => {
   const file = join(hubHome, "never");
   const id = await ask(page, request, "打个标记 touch " + file);
   const card = page.locator("[data-approval-card]");
@@ -99,8 +167,19 @@ test("还没点就按停止，任务结束，旧的询问作废，什么都没�
   const { session } = await read(request, "threads/" + id);
   const mine = () => execFileSync("ps", ["-axo", "command="], { encoding: "utf8" }).split("\n").filter((l) => l.includes(hubHome + "/claude") || l.includes(session.ID));
   expect(mine().length).toBeGreaterThan(1);
+  // A page left open elsewhere that has not heard of the stop.
+  const stale = await context.newPage();
+  await stale.goto("/");
+  const old = stale.locator("[data-approval-row]");
+  await expect(old).toContainText("touch " + file);
+  await stale.route("**/api/v1/approvals?*", (route) => route.abort());
   await page.getByRole("button", { name: "停止执行", exact: true }).click();
   await expect(card).toHaveCount(0);
+  await expect(page.locator("[data-system-notice]").filter({ hasText: "已叫停，等你批准的「touch " })).toBeVisible();
+  await old.getByRole("button", { name: "批准" }).click();
+  await expect(stale.getByRole("status").filter({ hasText: "这一轮已经停止，这一步没有执行" })).toBeVisible();
+  await capture(stale, "stale-approve");
+  await stale.close();
   await expect.poll(async () => (await read(request, "threads/" + id)).session.Status, { timeout: 15000 }).toBe("interrupted");
   expect(mine()).toEqual([]);
   expect(existsSync(file)).toBe(false);

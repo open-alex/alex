@@ -78,10 +78,11 @@ func TestDecisionSurvivesHalfOpenConnection(t *testing.T) {
 			r := newApprovalRig(t)
 			d := r.connect(r.sess.ID)
 			id := r.ask("apr_asleep")
+			d.asleep.Store(true)
 			if code, body := r.click(id, true); code != http.StatusOK {
 				t.Fatalf("approve: %d %s", code, body)
 			}
-			if got := d.decisions(); len(got) != 1 { // written, but the test device was asleep and drops it
+			if got := d.decisions(); len(got) != 1 {
 				t.Fatalf("wrote %+v", got)
 			}
 			switch wake {
@@ -137,6 +138,7 @@ func TestDecisionOutlivesItsExecutor(t *testing.T) {
 		r := newApprovalRig(t)
 		d := r.connect(r.sess.ID)
 		id := r.ask("apr_reboot")
+		d.asleep.Store(true)
 		if noticed {
 			d.leave()
 		}
@@ -255,7 +257,7 @@ func TestBothAnswersArriveOnceASlotIsFree(t *testing.T) {
 // Built-in tools read the answer later; a closed laptop must not hold it back.
 func TestAnswerToFinishedTurnNeedsNoDevice(t *testing.T) {
 	r := newApprovalRig(t)
-	a, err := r.h.store.CreateApproval(t.Context(), domain.Approval{SessionID: r.sess.ID, ThreadID: r.th.ID, NodeID: "nod_laptop", Kind: domain.ApprovalPlanConfirm, Payload: "要不要现在合并", CreatedAt: r.now})
+	a, err := r.h.store.CreateApproval(t.Context(), domain.Approval{ID: "ask_merge", SessionID: r.sess.ID, ThreadID: r.th.ID, NodeID: "nod_laptop", Kind: domain.ApprovalPlanConfirm, Payload: "要不要现在合并", CreatedAt: r.now})
 	if err != nil {
 		t.Fatal(err)
 	}

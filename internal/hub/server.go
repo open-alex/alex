@@ -146,6 +146,9 @@ func New(st *store.Store, vault *store.Vault, cfg Config) *Hub {
 			"online":  online,
 		})
 	})
+	h.nodes.onAnswer = func(ctx context.Context, conn *nodeConn, id string, refused *protocol.WireError) {
+		answerHeard(ctx, h, conn, domain.ApprovalID(id), refused)
+	}
 	h.nodes.SetOnReconcile(func(ctx context.Context, nodeID domain.NodeID, activeIDs []domain.SessionID) {
 		reconcileStops(ctx, h, nodeID, activeIDs)
 		h.reconcileDeliveries(ctx, nodeID, activeIDs)
@@ -834,13 +837,21 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 				steerPrompt += "\n\n" + extra
 			}
 		}
+		// The sentence is stored: whether it arrived has to be settled even if the page closes.
+		ctx = context.WithoutCancel(ctx)
 		if err := h.nodes.SendSteer(ctx, node.ID, protocol.SteerTurnParams{
 			CommandID: domain.NewID("cmd"),
 			SessionID: priorSess.ID,
 			Prompt:    steerPrompt,
 		}); err != nil {
-			return SendResult{}, err
+			over, err := notTakenIn(ctx, h, *priorSess, err)
+			if err != nil {
+				return SendResult{}, err
+			}
+			priorSess, steer = &over, false
 		}
+	}
+	if steer {
 		return SendResult{
 			ChatID:       chat.ID,
 			ThreadID:     th.ID,
@@ -1131,7 +1142,6 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 	if ev.NodeID != "" && ev.NodeID != sess.NodeID {
 		return nil
 	}
-	h.decisions.unheard.CompareAndDelete(sess.ID, h.nodes.conn(sess.NodeID))
 	var meta turnMeta
 	_ = json.Unmarshal(ev.Payload, &meta)
 	if meta.ID != "" {
@@ -1386,9 +1396,14 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 			ThreadID:  th.ID,
 			NodeID:    sess.NodeID,
 			Kind:      p.Kind,
-			Payload:   p.Payload,
+			Payload:   protocol.MaskApproval(p.Payload),
 		})
 		if aprErr != nil {
+			return nil
+		}
+		if errors.Is(stoppedBefore(ctx, h, sess.ID), store.ErrStopped) {
+			// Asked before the stop arrived there. The owner is done with it.
+			_, _ = h.store.ExpireApproval(ctx, createdApr.ID, createdApr.Status, "stopped", h.now())
 			return nil
 		}
 		_ = h.store.UpdateSessionStatus(ctx, sess.ID, domain.SessionWaitingApproval, "", "", "")
@@ -2259,7 +2274,7 @@ func (h *Hub) Handler() http.Handler {
 			if errors.Is(err, store.ErrApprovalClosed) {
 				code = http.StatusConflict
 			}
-			if errors.Is(err, store.ErrApprovalExpired) {
+			if errors.Is(err, store.ErrApprovalExpired) || errors.Is(err, store.ErrApprovalStopped) {
 				code = http.StatusGone
 			}
 			http.Error(w, err.Error(), code)

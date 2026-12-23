@@ -19,8 +19,11 @@ import (
 	"github.com/open-alex/alex/internal/store"
 )
 
-// A Feishu button must be answered within three seconds.
-const stopReply = 2 * time.Second
+const (
+	// A Feishu button must be answered within three seconds.
+	stopReply  = 2 * time.Second
+	steerReply = 5 * time.Second
+)
 
 // InterruptThread stops whatever the conversation has queued or running, on
 // the device that runs it, and returns what to tell the owner. Nothing is
@@ -58,7 +61,9 @@ func (h *Hub) InterruptThread(ctx context.Context, tid domain.ThreadID, reason s
 // stopTurn reports false when the turn had ended by itself.
 func stopTurn(ctx context.Context, h *Hub, d store.Delivery, reason string) (bool, error) {
 	it := d.Item
+	h.decisions.mu.Lock() // an answer goes out before the stop or not at all
 	unsent, err := h.store.RequestStop(ctx, it.ID, h.now())
+	h.decisions.mu.Unlock()
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return false, nil
@@ -79,6 +84,7 @@ func stopTurn(ctx context.Context, h *Hub, d store.Delivery, reason string) (boo
 	}
 	// Offline, silent or just ended. The request stays on the turn, and
 	// reconcileStops repeats it at the device's next report.
+	retireApprovals(ctx, h, it.SessionID, domain.SessionInterrupted)
 	return true, nil
 }
 
@@ -430,6 +436,44 @@ func afterStop(ctx context.Context, h *Hub, tid domain.ThreadID) error {
 	return refusal(say.T("上一轮还没停下，停好后再发。%s%s", note, wayOut(ctx, h, tid)))
 }
 
+// notTakenIn settles what becomes of a sentence that a running turn did not take
+// in. If the turn has ended meanwhile, it starts the next one in the session
+// returned. Otherwise the conversation has to say so, for it stands there as if
+// it were being worked on.
+func notTakenIn(ctx context.Context, h *Hub, sess domain.Session, cause error) (domain.Session, error) {
+	var refused *protocol.WireError
+	text := say.T("不确定上面这句有没有送到，设备没有回应。看它接下来的回答提没提到，没有就再发一次。")
+	switch {
+	case errors.As(cause, &refused):
+		if over, ok := turnOver(ctx, h, sess.ID); ok {
+			return over, nil
+		}
+		text = say.T("上面这句没有送到，设备没有接。等它停下来再发一次。")
+	case errors.Is(cause, errNodeOffline):
+		text = say.T("上面这句没有送到，%s。等设备回来再发一次。", offline(ctx, h, sess.NodeID))
+	}
+	th, err := h.store.GetThread(ctx, sess.ThreadID)
+	if err != nil {
+		return sess, err
+	}
+	_, _ = h.store.AppendMessage(ctx, domain.Message{ChatID: th.ChatID, ThreadID: th.ID, SessionID: sess.ID, SenderType: "system", SenderID: "hub", Direction: "internal", Content: text})
+	return sess, refusal(text)
+}
+
+// turnOver waits for the end of a turn that no longer takes anything in. Its
+// delivery is settled last: what starts any earlier would be cleared away with it.
+func turnOver(ctx context.Context, h *Hub, sid domain.SessionID) (domain.Session, bool) {
+	for range 20 {
+		sess, err := h.store.GetSession(ctx, sid)
+		open, e := h.store.OpenDeliveries(ctx)
+		if err == nil && e == nil && atRest(h, sess) && !slices.ContainsFunc(open, func(d store.Delivery) bool { return d.Item.SessionID == sid }) {
+			return sess, true
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	return domain.Session{}, false
+}
+
 func steerThread(h *Hub, w http.ResponseWriter, r *http.Request, tid domain.ThreadID) {
 	var body struct {
 		Prompt string `json:"prompt"`
@@ -452,8 +496,14 @@ func steerThread(h *Hub, w http.ResponseWriter, r *http.Request, tid domain.Thre
 	case !hearsMidTurn(sess.Harness):
 		http.Error(w, errCannotHear.Error(), http.StatusConflict)
 	default:
-		if err = h.nodes.SendSteer(r.Context(), sess.NodeID, protocol.SteerTurnParams{CommandID: domain.NewID("cmd"), SessionID: sess.ID, Prompt: body.Prompt}); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
+		err = h.nodes.SendSteer(r.Context(), sess.NodeID, protocol.SteerTurnParams{CommandID: domain.NewID("cmd"), SessionID: sess.ID, Prompt: body.Prompt})
+		var refused *protocol.WireError
+		if errors.As(err, &refused) {
+			http.Error(w, say.T("这句没有送到，这一轮已经不接收补充；直接在对话里发"), http.StatusConflict)
+			return
+		}
+		if err != nil {
+			http.Error(w, say.T("不确定这句有没有送到：%s", err.Error()), http.StatusBadGateway)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"status": "steered"})

@@ -361,7 +361,7 @@ ORDER BY a.created_at`, ApprovalKindRSIProposal)
 // voidedApprovals lists steps the owner approved that no device took up in time.
 func voidedApprovals(ctx context.Context, h *Hub, since time.Time) (out []notice, err error) {
 	rows, err := h.store.Reader().QueryContext(ctx, `
-SELECT a.id, a.thread_id, a.kind, a.payload_json, a.resolved_at, t.title, COALESCE(n.name, a.node_id)
+SELECT a.id, a.thread_id, a.kind, a.payload_json, a.resolver, a.resolved_at, t.title, COALESCE(n.name, a.node_id)
 FROM outbox o
 JOIN approvals a ON o.idempotency_key='notice-'||?||a.id
 JOIN threads t ON t.id=a.thread_id
@@ -375,8 +375,11 @@ WHERE o.status='pending'`, voidPrefix)
 	for rows.Next() {
 		c, a := notice{label: say.T("没有执行"), why: say.T("你批准后，设备没在有效期内确认收到"), next: say.T("要继续就%s直接说"), recorded: true}, domain.Approval{}
 		var voided string
-		if err := rows.Scan(&a.ID, &c.thread, &a.Kind, &a.Payload, &voided, &c.detail, &c.node); err != nil {
+		if err := rows.Scan(&a.ID, &c.thread, &a.Kind, &a.Payload, &a.Resolver, &voided, &c.detail, &c.node); err != nil {
 			return nil, err
+		}
+		if a.Resolver == "device" {
+			c.why = say.T("你批准时，%s", say.T(notWaiting))
 		}
 		if at, _ := time.Parse(time.RFC3339Nano, voided); at.Before(since) {
 			continue

@@ -525,8 +525,8 @@ func (h *Hub) answerControl(ctx context.Context, mid domain.MissionID, q ownerAn
 		h.publishControl(mid)
 		return say.T("已安排重新检查原快照，不重复执行之前的对话。工作区如有变化会停止。"), nil
 	}
-	if handled, e := h.interveneRunning(ctx, mid, c, q); handled {
-		return say.T("已将这条指令发往正在执行的原会话。"), e
+	if done, e := h.interveneRunning(ctx, mid, c, q); done != "" {
+		return done, e
 	}
 	if err = h.resumeControlled(ctx, mid, c, q, false, ""); err != nil {
 		return "", err
@@ -581,20 +581,22 @@ func controlHeld(c store.MissionControl, now time.Time) bool {
 // A running native Codex turn can receive an owner correction immediately.
 // Other executors retain the instruction in the durable FIFO and consume it
 // at their next safe turn boundary.
-func (h *Hub) interveneRunning(ctx context.Context, mid domain.MissionID, c store.MissionControl, q ownerAnswer) (bool, error) {
+// It returns what became of the instruction, or nothing if it did not take it on.
+func (h *Hub) interveneRunning(ctx context.Context, mid domain.MissionID, c store.MissionControl, q ownerAnswer) (string, error) {
 	if c.Thread == "" || c.WaitID != "" || (c.Phase != "working" && c.Phase != "repairing") {
-		return false, nil
+		return "", nil
 	}
 	sess, err := h.store.GetLatestSessionByThread(ctx, c.Thread)
 	if err != nil || sess.Status != domain.SessionRunning || !hearsMidTurn(sess.Harness) || stopNote(ctx, h, c.Thread) != "" {
-		return false, nil
+		return "", nil
 	}
 	if !h.nodes.IsOnline(sess.NodeID) {
-		return false, nil
+		return "", nil
 	}
+	sent := say.T("已将这条指令发往正在执行的原会话。")
 	th, err := h.store.GetThread(ctx, c.Thread)
 	if err != nil || th.MissionID != mid || !h.localProfileAllowed(ctx, th) {
-		return true, say.Errorf("原对话目前无法接收干预")
+		return sent, say.Errorf("原对话目前无法接收干预")
 	}
 	now := h.now()
 	c.Asked = false
@@ -603,22 +605,24 @@ func (h *Hub) interveneRunning(ctx context.Context, mid domain.MissionID, c stor
 	c.Detail = say.T("正在按你的新指令继续")
 	c, err = h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Now: now})
 	if err != nil {
-		return true, err
+		return sent, err
+	}
+	sendErr := h.nodes.SendSteer(ctx, sess.NodeID, protocol.SteerTurnParams{CommandID: domain.NewID("intervene"), SessionID: sess.ID, Prompt: q.Instruction})
+	var refused *protocol.WireError
+	if errors.As(sendErr, &refused) {
+		return say.T("那一轮已经不接收补充，这条指令排在下一轮。"), h.resumeControlled(ctx, mid, c, q, false, "")
 	}
 	msg, err := h.store.AppendMessage(ctx, domain.Message{ThreadID: th.ID, ChatID: th.ChatID, SessionID: sess.ID, SenderID: "web", SenderType: "user", Direction: "inbound", Content: q.Instruction})
-	if err == nil {
-		if q.entry != "" {
-			_ = h.store.MarkOwnerWord(ctx, msg.ID, q.entry)
-		}
-		err = h.nodes.SendSteer(ctx, sess.NodeID, protocol.SteerTurnParams{CommandID: "intervene_" + string(msg.ID), SessionID: sess.ID, Prompt: q.Instruction})
+	if err == nil && q.entry != "" {
+		_ = h.store.MarkOwnerWord(ctx, msg.ID, q.entry)
 	}
-	if err != nil {
+	if err = cmp.Or(sendErr, err); err != nil {
 		c.Asked = true
 		c.Detail = say.T("这条干预的送达结果不确定，请核对原对话")
 		_, _ = h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Now: now})
 	}
 	h.publishControl(mid)
-	return true, err
+	return sent, err
 }
 
 // Turn completion and goal acceptance are different receipts. Stop the

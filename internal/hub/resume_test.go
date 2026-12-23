@@ -104,6 +104,7 @@ type resumeSite struct {
 	mock    *mockFeishuOpenAPI
 	claude  *adapter.ClaudeAdapter
 	leave   func()
+	shut    atomic.Bool // the device gets no connection, although it runs
 	sent    int
 }
 
@@ -125,7 +126,13 @@ func newResumeSite(t *testing.T, entry string, harness domain.HarnessKind) *resu
 		t.Fatal(err)
 	}
 	s.tier(harness)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { s.hub.Load().nodes.ServeWS(w, r) }))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.shut.Load() {
+			http.Error(w, "out of reach", http.StatusServiceUnavailable)
+			return
+		}
+		s.hub.Load().nodes.ServeWS(w, r)
+	}))
 	t.Cleanup(srv.Close)
 	s.url = "ws" + strings.TrimPrefix(srv.URL, "http")
 	t.Cleanup(func() { s.leave(); s.hub.Load().StopFeishu(context.Background()) })

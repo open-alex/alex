@@ -499,39 +499,31 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 		if err := json.Unmarshal(msg.Params, &p); err != nil {
 			return nil
 		}
-		dup, err := d.journal.TryRecordInboundCommand(ctx, p.CommandID, string(p.SessionID), protocol.MethodSteerTurn)
-		if err == nil && !dup {
-			err = errNotRunning
-			if ad := d.adapterForSession(p.SessionID); ad != nil {
-				err = ad.Steer(ctx, p.SessionID, p.Prompt)
+		return d.report(ctx, c, msg.ID, d.journal.once(ctx, p.CommandID, p.SessionID, msg.Method, func() error {
+			ad := d.adapterForSession(p.SessionID)
+			if ad == nil {
+				return errNotRunning
 			}
-		}
-		return d.report(ctx, c, msg.ID, err)
+			return ad.Steer(ctx, p.SessionID, p.Prompt)
+		}))
 
 	case protocol.MethodInterruptTurn:
 		var p protocol.InterruptTurnParams
 		if err := json.Unmarshal(msg.Params, &p); err != nil {
 			return nil
 		}
-		dup, err := d.journal.TryRecordInboundCommand(ctx, p.CommandID, string(p.SessionID), protocol.MethodInterruptTurn)
-		if err == nil && !dup {
-			err = d.interrupt(ctx, p.SessionID)
-		}
-		return d.report(ctx, c, msg.ID, err)
+		return d.report(ctx, c, msg.ID, d.journal.once(ctx, p.CommandID, p.SessionID, msg.Method, func() error {
+			return d.interrupt(ctx, p.SessionID)
+		}))
 
 	case protocol.MethodResolveApproval:
 		var p protocol.ResolveApprovalParams
 		if err := json.Unmarshal(msg.Params, &p); err != nil {
 			return nil
 		}
-		err := errNotRunning
-		if ad := d.adapterForSession(p.SessionID); ad != nil {
-			err = ad.ResolveApproval(ctx, p.SessionID, p.ApprovalID, p.Approved)
-		}
-		if err == nil { // refused or not, the turn goes on
-			d.watchdog.SetStatus(p.SessionID, domain.SessionRunning)
-		}
-		return d.report(ctx, c, msg.ID, err)
+		return d.report(ctx, c, msg.ID, d.journal.once(ctx, string(p.ApprovalID), p.SessionID, msg.Method, func() error {
+			return d.resolveApproval(ctx, p)
+		}))
 
 	case protocol.MethodAckEvents:
 		var p protocol.AckEventsParams
@@ -819,6 +811,27 @@ func (d *Daemon) interrupt(ctx context.Context, sid domain.SessionID) error {
 	return ad.Interrupt(ctx, sid)
 }
 
+// resolveApproval passes the owner's answer on. After a stop it is no longer
+// wanted: the turn still runs for a moment, and an approval would get its step
+// done in that time.
+func (d *Daemon) resolveApproval(ctx context.Context, p protocol.ResolveApprovalParams) error {
+	d.mu.Lock()
+	a, running := d.access[p.SessionID]
+	ad := d.cfg.Adapters[a.harness]
+	d.mu.Unlock()
+	switch {
+	case !running || ad == nil:
+		return errNotRunning
+	case a.stopped:
+		return say.Errorf("这一轮已经叫停，不再接受批准")
+	}
+	if err := ad.ResolveApproval(ctx, p.SessionID, p.ApprovalID, p.Approved); err != nil {
+		return err
+	}
+	d.watchdog.SetStatus(p.SessionID, domain.SessionRunning) // refused or not, the turn goes on
+	return nil
+}
+
 func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandParams) {
 	if d.grant != nil && p.Harness == domain.HarnessAgy {
 		d.recordAndSend(ctx, p.SessionID, protocol.EventSessionError, map[string]any{
@@ -1047,8 +1060,8 @@ func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEven
 			"id":            ev.ToolCallID,
 			"kind":          ev.ToolKind,
 			"tool":          ev.ToolName,
-			"target":        boundNodeField(ev.ToolTarget, 512),
-			"input_preview": boundNodeField(ev.ToolInput, protocol.MaxToolEventFieldBytes),
+			"target":        protocol.MaskText(ev.ToolTarget, 512),
+			"input_preview": protocol.MaskText(ev.ToolInput, protocol.MaxToolEventFieldBytes),
 			"status":        "running",
 		})
 	case "tool_completed":
@@ -1060,9 +1073,9 @@ func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEven
 			"id":             ev.ToolCallID,
 			"kind":           ev.ToolKind,
 			"tool":           ev.ToolName,
-			"target":         boundNodeField(ev.ToolTarget, 512),
-			"input_preview":  boundNodeField(ev.ToolInput, protocol.MaxToolEventFieldBytes),
-			"output_preview": boundNodeField(ev.ToolOutput, protocol.MaxToolEventFieldBytes),
+			"target":         protocol.MaskText(ev.ToolTarget, 512),
+			"input_preview":  protocol.MaskText(ev.ToolInput, protocol.MaxToolEventFieldBytes),
+			"output_preview": protocol.MaskText(ev.ToolOutput, protocol.MaxToolEventFieldBytes),
 			"status":         status,
 			"duration_ms":    ev.DurationMS,
 		})
@@ -1070,7 +1083,7 @@ func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEven
 		d.recordAndSend(ctx, ev.SessionID, protocol.EventActivityNote, map[string]any{
 			"id":   ev.ToolCallID,
 			"kind": ev.ToolKind,
-			"text": boundNodeField(ev.Text, protocol.MaxToolEventFieldBytes),
+			"text": protocol.MaskText(ev.Text, protocol.MaxToolEventFieldBytes),
 		})
 	case "message":
 		ref := ""
@@ -1094,7 +1107,7 @@ func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEven
 		d.recordAndSend(ctx, ev.SessionID, protocol.EventApprovalRequested, map[string]any{
 			"approval_id": ev.ApprovalID,
 			"kind":        ev.ApprovalKind,
-			"payload":     ev.ApprovalBody,
+			"payload":     protocol.MaskApproval(ev.ApprovalBody),
 		})
 	case "usage":
 		d.recordAndSend(ctx, ev.SessionID, protocol.EventUsageReported, map[string]any{

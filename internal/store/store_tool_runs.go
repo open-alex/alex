@@ -2,40 +2,22 @@ package store
 
 import (
 	"context"
-	"regexp"
-	"strings"
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
 )
 
 const (
 	defaultToolPreviewMaxBytes = 4096
 )
 
-var previewSecretRe = regexp.MustCompile(`(?i)(Bearer\s+[A-Za-z0-9._\-+/=]{12,}|sk-[A-Za-z0-9\-_]{12,}|ghp_[A-Za-z0-9]{16,}|(?:alex_(?:node|boot|pair|tok|ses)|c3[pbn])_[A-Za-z0-9_-]{16,})`)
-
 // RedactAndBoundPreview scrubs common secret tokens and truncates safely on a UTF-8 rune boundary.
 func RedactAndBoundPreview(s string, maxBytes int) string {
-	if s == "" {
-		return ""
-	}
 	if maxBytes <= 0 {
 		maxBytes = defaultToolPreviewMaxBytes
 	}
-	cleaned := previewSecretRe.ReplaceAllString(s, "[REDACTED]")
-	if len(cleaned) <= maxBytes {
-		return cleaned
-	}
-	// Trim strictly at rune boundary.
-	var b strings.Builder
-	for _, r := range cleaned {
-		if b.Len()+len(string(r)) > maxBytes {
-			break
-		}
-		b.WriteRune(r)
-	}
-	return b.String() + "\n...[clipped]"
+	return protocol.MaskText(s, maxBytes)
 }
 
 // migrateV5 applies idempotent v5 schema additions:

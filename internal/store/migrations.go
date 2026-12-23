@@ -394,6 +394,12 @@ func (s *Store) migrate(ctx context.Context) error {
 		{"triggers", "last_error", `ALTER TABLE triggers ADD COLUMN last_error TEXT NOT NULL DEFAULT ''`},
 		{"triggers", "run_count", `ALTER TABLE triggers ADD COLUMN run_count INTEGER NOT NULL DEFAULT 0`},
 		{"triggers", "coalesced_count", `ALTER TABLE triggers ADD COLUMN coalesced_count INTEGER NOT NULL DEFAULT 0`},
+		// Nobody noted what a device had heard before. Only what a session still
+		// waits for goes out once more: its answers since it last asked.
+		{"approvals", "heard_at", `ALTER TABLE approvals ADD COLUMN heard_at TEXT NOT NULL DEFAULT '';
+UPDATE approvals SET heard_at=resolved_at WHERE resolved_at IS NOT NULL AND NOT (
+ EXISTS (SELECT 1 FROM sessions s WHERE s.id=approvals.session_id AND s.status='waiting_approval')
+ AND resolved_at>=(SELECT max(n.created_at) FROM approvals n WHERE n.session_id=approvals.session_id))`},
 	}
 	for _, m := range migrations {
 		if err := s.ensureColumn(ctx, m.table, m.col, m.ddl); err != nil {

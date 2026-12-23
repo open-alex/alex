@@ -74,7 +74,6 @@ func TestSentenceTakesOnWhatItsConversationHas(t *testing.T) {
 
 func TestSentenceReachesTheTurnThatRuns(t *testing.T) {
 	h, mac := hostedDesk(t)
-	mac.hears = true
 	d := sorted(t, h)
 	a := chat(t, h, "整理值班手册", nil)
 	mac.dispatched(1)
@@ -289,8 +288,7 @@ func TestPickedSentenceSurvivesARestart(t *testing.T) {
 // The classifier takes a moment. The second message comes in before it knows
 // about the first.
 func TestTwoMessagesInARowStayTogether(t *testing.T) {
-	h, mac := ownerDesk(t)
-	mac.hears = true
+	h, _ := ownerDesk(t)
 	if w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]string{{"harness": "fake"}}, "is_default": true}, nil); w.Code != 200 {
 		t.Fatal(w.Body)
 	}

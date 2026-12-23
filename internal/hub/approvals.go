@@ -6,9 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
@@ -20,10 +20,11 @@ import (
 // decisions tracks the owner's answers on their way to a device.
 type decisions struct {
 	mu sync.Mutex // held while an answer is recorded and sent, or sent again
-	// unheard maps a session to the connection its answer went out on, until
-	// the session shows a sign of life. A sleeping laptop leaves a socket that
-	// accepts writes for minutes, so a successful send alone proves nothing.
-	unheard sync.Map
+	// sent maps an answer to the connection it went out on until the device
+	// confirms it. A sleeping laptop leaves a socket that accepts writes for
+	// minutes, so a successful send alone proves nothing. While it is in here
+	// the answer does not go out on that connection again.
+	sent sync.Map
 }
 
 // toolAsk numbers requests by Alex's own tools apart from a device's: the tool
@@ -53,7 +54,7 @@ func (h *Hub) resolveApprovalWithSource(ctx context.Context, id domain.ApprovalI
 		return "", err
 	}
 	if target.Status == domain.ApprovalExpired {
-		return "", store.ErrApprovalExpired
+		return "", whyVoid(target)
 	}
 	target.Status, target.Resolver, saved = domain.ApprovalDenied, resolver, say.T("已记下，设备回来后跳过")
 	line := say.T("已记下，设备回来后跳过「%s」。")
@@ -65,6 +66,9 @@ func (h *Hub) resolveApprovalWithSource(ctx context.Context, id domain.ApprovalI
 	ctx = context.WithoutCancel(ctx)
 	h.decisions.mu.Lock()
 	defer h.decisions.mu.Unlock()
+	if errors.Is(stoppedBefore(ctx, h, target.SessionID), store.ErrStopped) {
+		return "", store.ErrApprovalStopped
+	}
 	err = h.store.ResolveApprovalAt(ctx, id, target.Status, resolver, h.now())
 	if errors.Is(err, store.ErrApprovalExpired) {
 		target.Status = domain.ApprovalExpired
@@ -115,39 +119,73 @@ func deliverDecision(ctx context.Context, h *Hub, a domain.Approval) bool {
 // resumeTurn runs once a slot is free. The turn may have stopped at several
 // steps, and it needs every answer that came in meanwhile to get anywhere.
 func resumeTurn(ctx context.Context, h *Hub, turn QueuedTurn) {
-	first := *turn.Approval
-	sess, err := h.store.GetSession(ctx, turn.SessionID)
-	if err != nil {
-		return
+	list := owed(ctx, h, turn.SessionID)
+	if len(list) == 0 { // stopped while it waited for the slot
+		parkDecision(ctx, h, turn)
 	}
-	rest := undelivered(ctx, h, sess)
-	if !sendDecision(ctx, h, turn) {
-		return
-	}
-	for _, a := range rest {
-		if turn.Approval = &a; a.ID != first.ID && !sendDecision(ctx, h, turn) {
+	for _, a := range list {
+		if turn.Approval = &a; !sendDecision(ctx, h, turn) {
 			return
 		}
 	}
 }
 
 func sendDecision(ctx context.Context, h *Hub, turn QueuedTurn) bool {
-	a := turn.Approval
-	if conn := h.nodes.conn(turn.NodeID); conn != nil {
+	if h.nodes.IsOnline(turn.NodeID) {
 		// Written before the send: a quick executor may finish the turn first.
 		_ = h.store.UpdateSessionStatus(ctx, turn.SessionID, domain.SessionRunning, "", "", "")
 		_ = h.store.UpdateThreadState(ctx, turn.SessionID, domain.SlotActive, "running")
-		h.decisions.unheard.Store(turn.SessionID, conn)
-		if h.nodes.SendResolveApproval(ctx, turn.NodeID, protocol.ResolveApprovalParams{
-			ApprovalID: a.ID, SessionID: turn.SessionID, Resolver: a.Resolver,
-			Approved: a.Status == domain.ApprovalApproved && h.now().Before(a.ExpiresAt),
-		}) == nil {
+		if sendAnswer(ctx, h, turn.NodeID, *turn.Approval) {
 			return true
 		}
-		h.decisions.unheard.Delete(turn.SessionID)
 	}
 	parkDecision(ctx, h, turn)
 	return false
+}
+
+func sendAnswer(ctx context.Context, h *Hub, node domain.NodeID, a domain.Approval) bool {
+	conn := h.nodes.conn(node)
+	if conn == nil {
+		return false
+	}
+	h.decisions.sent.Store(a.ID, conn)
+	if h.nodes.SendResolveApproval(ctx, node, protocol.ResolveApprovalParams{
+		ApprovalID: a.ID, SessionID: a.SessionID, Resolver: a.Resolver,
+		Approved: a.Status == domain.ApprovalApproved && h.now().Before(a.ExpiresAt),
+	}) == nil {
+		return true
+	}
+	h.decisions.sent.CompareAndDelete(a.ID, conn)
+	return false
+}
+
+var notWaiting = say.Later("设备那边已经不在等这一步")
+
+// answerHeard settles an answer once its device has replied to it. A device that
+// turned an approval down did not carry the step out, and the owner believes it
+// did. It runs on the device's read loop.
+func answerHeard(ctx context.Context, h *Hub, conn *nodeConn, id domain.ApprovalID, refused *protocol.WireError) {
+	if !h.decisions.sent.CompareAndDelete(id, conn) || h.store.MarkHeard(ctx, id, h.now()) != nil || refused == nil {
+		return
+	}
+	a, err := h.lookupApproval(ctx, id)
+	if err != nil || a.Status != domain.ApprovalApproved {
+		return
+	}
+	stopped := errors.Is(stoppedBefore(ctx, h, a.SessionID), store.ErrStopped)
+	resolver, why := "device", say.T(notWaiting)
+	if stopped {
+		resolver, why = "stopped", say.T("这一轮已经停止")
+	}
+	if ok, err := h.store.ExpireApproval(ctx, id, a.Status, resolver, h.now()); err != nil || !ok {
+		return
+	}
+	a.Resolver = resolver
+	announceRetired(ctx, h, a, say.T("你批准的「%s」没有执行，%s。要继续就直接说。", "%s", why), say.T("没有执行，%s", why))
+	h.bus.Publish("thread.updated", map[string]any{"thread_id": a.ThreadID})
+	if !stopped && noticesOn(h.GetFeishuConfig(ctx)) {
+		recordNotice(ctx, h, voidPrefix+string(id), "pending", "")
+	}
 }
 
 // parkDecision puts a session back to waiting because its answer did not reach
@@ -166,12 +204,16 @@ func resendDecisions(ctx context.Context, h *Hub, node domain.NodeID, active []d
 	h.decisions.mu.Lock()
 	defer h.decisions.mu.Unlock()
 	conn := h.nodes.conn(node)
-	h.decisions.unheard.Range(func(key, sentOn any) bool {
+	h.decisions.sent.Range(func(key, sentOn any) bool {
 		if c := sentOn.(*nodeConn); c.nodeID != node || c == conn {
 			return true
 		}
-		h.decisions.unheard.Delete(key)
-		sess, err := h.store.GetSession(ctx, key.(domain.SessionID))
+		h.decisions.sent.Delete(key)
+		a, err := h.lookupApproval(ctx, key.(domain.ApprovalID))
+		if err != nil {
+			return true
+		}
+		sess, err := h.store.GetSession(ctx, a.SessionID)
 		if err != nil || sess.Status != domain.SessionRunning {
 			return true
 		}
@@ -180,45 +222,39 @@ func resendDecisions(ctx context.Context, h *Hub, node domain.NodeID, active []d
 		}
 		return true
 	})
-	for _, sid := range active {
-		sess, err := h.store.GetSession(ctx, sid)
-		if err != nil || sess.NodeID != node {
+	if conn == nil {
+		return
+	}
+	for _, a := range owed(ctx, h, "") {
+		if _, out := h.decisions.sent.Load(a.ID); out || a.NodeID != node {
 			continue
 		}
-		for _, a := range undelivered(ctx, h, sess) {
-			if deliverDecision(ctx, h, a) {
-				h.bus.Publish("thread.updated", map[string]any{"thread_id": sess.ThreadID})
-			}
+		sess, err := h.store.GetSession(ctx, a.SessionID)
+		switch {
+		case err != nil:
+		case sess.Status == domain.SessionCompleted:
+			sendAnswer(ctx, h, node, a)
+		case slices.Contains(active, sess.ID) && deliverDecision(ctx, h, a):
+			h.bus.Publish("thread.updated", map[string]any{"thread_id": sess.ThreadID})
 		}
 	}
 }
 
-// undelivered lists the answers a waiting session has not received: sending one
-// moves the session on, and a newer request outdates earlier answers. Approvals
-// that outlived their deadline on the way are voided and come back as refusals.
-func undelivered(ctx context.Context, h *Hub, sess domain.Session) (out []domain.Approval) {
-	if sess.Status != domain.SessionWaitingApproval {
-		return nil
-	}
-	list, err := h.store.SessionApprovals(ctx, sess.ID)
+// owed lists the answers no device has confirmed, of every session if sid is
+// empty. Approvals that outlived their deadline on the way are voided and come
+// back as refusals.
+func owed(ctx context.Context, h *Hub, sid domain.SessionID) []domain.Approval {
+	list, err := h.store.OwedAnswers(ctx, sid)
 	if err != nil {
 		return nil
 	}
-	var asked time.Time
+	out := list[:0]
 	for _, a := range list {
-		if a.CreatedAt.After(asked) {
-			asked = a.CreatedAt
-		}
-	}
-	for _, a := range list {
-		if a.ResolvedAt == nil || a.ResolvedAt.Before(asked) {
-			continue
-		}
 		if a.Status == domain.ApprovalApproved && !h.now().Before(a.ExpiresAt) {
 			if ok, err := h.store.ExpireApproval(ctx, a.ID, a.Status, "timeout", h.now()); err != nil || !ok {
 				continue
 			}
-			a.Status = domain.ApprovalExpired
+			a.Status, a.Resolver = domain.ApprovalExpired, "timeout"
 			announceRetired(ctx, h, a, say.T("你批准的「%s」没等到设备确认就过期了，已作废。要继续就直接说。"), say.T("没等到设备确认就过期了"))
 			if noticesOn(h.GetFeishuConfig(ctx)) { // the owner believes it ran
 				recordNotice(ctx, h, voidPrefix+string(a.ID), "pending", "")
@@ -238,54 +274,57 @@ func (h *Hub) expireApprovals(ctx context.Context) {
 	}
 	now := h.now()
 	for _, a := range pending {
-		if !now.Before(a.ExpiresAt) {
+		sess, err := h.store.GetSession(ctx, a.SessionID)
+		switch {
+		case err == nil && errors.Is(stoppedBefore(ctx, h, sess.ID), store.ErrStopped):
+			retireApprovals(ctx, h, sess.ID, domain.SessionInterrupted)
+		case !now.Before(a.ExpiresAt):
 			_, _ = h.resolveApprovalWithSource(ctx, a.ID, false, "timeout", "timeout", "", false)
-		} else if sess, err := h.store.GetSession(ctx, a.SessionID); err == nil {
-			retireApprovals(ctx, h, sess, sess.Status)
+		case err == nil:
+			retireApprovals(ctx, h, sess.ID, sess.Status)
 		}
-	}
-	waiting, err := h.store.ListSessionsByStatus(ctx, domain.SessionWaitingApproval)
-	if err != nil {
-		return
 	}
 	h.decisions.mu.Lock()
 	defer h.decisions.mu.Unlock()
-	for _, sess := range waiting {
-		undelivered(ctx, h, sess)
-	}
+	owed(ctx, h, "")
 }
 
-// retireApprovals voids what a turn was still asking for when it stopped early.
-// A turn that finished keeps its requests: built-in tools ask, end their turn,
-// and the owner answers afterwards.
-func retireApprovals(ctx context.Context, h *Hub, sess domain.Session, ended domain.SessionStatus) {
-	text := say.T("任务已停下，等你批准的「%s」没有执行。要继续就直接说。")
+// retireApprovals voids what a turn was still asking for when it ended or was
+// told to stop. One that finished keeps what Alex's own tools asked: they end
+// their turn, and the owner answers afterwards. An approval no device confirmed
+// is voided too, except after a finished turn: its device can still say.
+func retireApprovals(ctx context.Context, h *Hub, sid domain.SessionID, ended domain.SessionStatus) {
+	how, resolver, finished := say.T("任务已停下"), "session_ended", false
 	switch ended {
-	case domain.SessionFailed, domain.SessionInterrupted, domain.SessionPausedQuota, domain.SessionOutcomeUnknown:
+	case domain.SessionInterrupted:
+		how, resolver = say.T("已叫停"), "stopped"
+	case domain.SessionFailed, domain.SessionPausedQuota, domain.SessionOutcomeUnknown:
 	case domain.SessionDetachedExternal:
-		text = say.T("对话已转到终端，等你批准的「%s」在这里没有执行。")
+		how = say.T("对话已转到终端")
+	case domain.SessionCompleted:
+		how, finished = say.T("这一轮已经结束"), true
 	default:
 		return
 	}
-	list, err := h.store.SessionApprovals(ctx, sess.ID)
+	list, err := h.store.SessionApprovals(ctx, sid)
 	if err != nil {
 		return
 	}
-	retire := func(a domain.Approval, text, note string) {
-		if ok, err := h.store.ExpireApproval(ctx, a.ID, a.Status, "session_ended", h.now()); err == nil && ok {
+	for _, a := range list {
+		text, note := say.T("%s，等你批准的「%s」没有执行。要继续就直接说。", how, "%s"), ""
+		switch {
+		case a.Status == domain.ApprovalPending && (!finished || !isToolAsk(a.ID)):
+		case a.Status == domain.ApprovalApproved && !a.Heard && !finished && !isToolAsk(a.ID):
+			text, note = say.T("%s，设备没有确认收到你的批准，「%s」可能没有执行，请先核对。", how, "%s"), say.T("设备没有确认收到，请先核对")
+		default:
+			continue
+		}
+		if ok, err := h.store.ExpireApproval(ctx, a.ID, a.Status, resolver, h.now()); err == nil && ok {
+			a.Resolver = resolver
 			announceRetired(ctx, h, a, text, note)
 		}
 	}
-	for _, a := range list {
-		if a.Status == domain.ApprovalPending {
-			retire(a, text, "")
-		}
-	}
-	for _, a := range undelivered(ctx, h, sess) {
-		if a.Status == domain.ApprovalApproved {
-			retire(a, say.T("任务已停下，设备没有确认收到你的批准，「%s」可能没有执行，请先核对。"), say.T("设备没有确认收到，请先核对"))
-		}
-	}
+	_ = h.store.DropRefusals(ctx, sid, h.now())
 }
 
 // announceRetired tells every place that showed the request that it is void.
@@ -309,14 +348,23 @@ func noteApproval(ctx context.Context, h *Hub, a domain.Approval, text string) {
 		Content: fmt.Sprintf(text, shorten(approvalStep(a), 80))})
 }
 
+// whyVoid says why nobody can answer a request any more.
+func whyVoid(a domain.Approval) error {
+	if a.Resolver == "stopped" {
+		return store.ErrApprovalStopped
+	}
+	return store.ErrApprovalExpired
+}
+
 func approvalStep(a domain.Approval) string {
-	p := humanizeFeishuApproval(a, "", "")
-	return strings.Join(strings.Fields(store.RedactAndBoundPreview(cmp.Or(p.Command, p.Title), 1200)), " ")
+	p := presentApproval(a, "", "")
+	return strings.Join(strings.Fields(cmp.Or(p.Command, p.Title)), " ")
 }
 
 type approvalView struct {
 	domain.Approval
-	Behind int `json:",omitempty"` // tasks held up in the same directory
+	Behind int                `json:",omitempty"` // tasks held up in the same directory
+	Shown  *presentedApproval `json:",omitempty"`
 }
 
 // approvalViews lists requests for display, for one conversation unless tid is empty.
@@ -325,9 +373,11 @@ func approvalViews(h *Hub, list []domain.Approval, tid domain.ThreadID) (out []a
 		if tid != "" && a.ThreadID != tid {
 			continue
 		}
+		a.Payload = protocol.MaskApproval(a.Payload)
 		v := approvalView{Approval: a}
 		if a.Status == domain.ApprovalPending {
-			v.Behind = h.slots.behind(a.SessionID)
+			shown := presentApproval(a, "", "")
+			v.Behind, v.Shown = h.slots.behind(a.SessionID), &shown
 		}
 		out = append(out, v)
 	}
