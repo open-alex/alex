@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -182,6 +183,10 @@ func (g gitDir) losses(ctx context.Context, elsewhere string, ignored []string) 
 			said = append(said, say.T("可能还有别的，没能看全（%s）", err))
 		}
 	}
+	var only []string
+	var unsure error
+	var aside sync.WaitGroup
+	aside.Go(func() { only, unsure = g.stripped(ctx, elsewhere) }) // it takes the longest
 	now, err := g.midway(ctx)
 	if blind(err); now != "" {
 		said = append(said, say.T("正%s到一半", now))
@@ -194,9 +199,9 @@ func (g gitDir) losses(ctx context.Context, elsewhere string, ignored []string) 
 	if blind(err); len(hidden) > 0 {
 		said = append(said, say.T("改过，但 Git 被设成不看的：%s", someFiles(hidden)))
 	}
-	stripped, err := g.stripped(ctx, elsewhere)
-	if blind(err); len(stripped) > 0 {
-		said = append(said, say.T("被仓库的过滤器去掉、没存进 Git 的内容：%s", someFiles(stripped)))
+	aside.Wait()
+	if blind(unsure); len(only) > 0 {
+		said = append(said, say.T("被仓库的过滤器去掉、没存进 Git 的内容：%s", someFiles(only)))
 	}
 	alone, err := g.run(ctx, "rev-list", "--count", "HEAD", "--not", "--branches", "--tags", "--remotes")
 	if blind(err); err == nil && alone != "0" {
@@ -205,7 +210,7 @@ func (g gitDir) losses(ctx context.Context, elsewhere string, ignored []string) 
 	inside, err := stranded(ctx, g, elsewhere)
 	blind(err)
 	said = append(said, inside...)
-	sum := sha256.Sum256([]byte(strings.Join(append(said, g.head(ctx), g.keyOf(slices.Concat(files, hidden, stripped, ignored))), "\x00")))
+	sum := sha256.Sum256([]byte(strings.Join(append(said, g.head(ctx), g.keyOf(slices.Concat(files, hidden, only, ignored))), "\x00")))
 	return said, hex.EncodeToString(sum[:8])
 }
 
@@ -322,24 +327,7 @@ func stranded(ctx context.Context, own gitDir, elsewhere string) (said []string,
 // no change in a file it has read, so this goes by what Git has. elsewhere is the
 // owner's checkout, which may have the same files.
 func (g gitDir) stripped(ctx context.Context, elsewhere string) (names []string, err error) {
-	repos, err := g.repositories(ctx)
-	if err != nil {
-		return nil, err
-	}
-	for _, name := range repos {
-		deeper, err := gitDir{root: filepath.Join(g.root, name)}.stripped(ctx, filepath.Join(elsewhere, name))
-		if err != nil {
-			return nil, err
-		}
-		for _, d := range deeper {
-			names = append(names, name+"/"+d)
-		}
-	}
-	hidden, err := g.hidden(ctx) // these are told of as what they are
-	if err != nil {
-		return nil, err
-	}
-	tracked, err := g.list(ctx, "ls-files", "-s", "-z")
+	tracked, err := g.list(ctx, "ls-files", "-v", "-s", "-z")
 	if err != nil {
 		return nil, err
 	}
@@ -348,17 +336,40 @@ func (g gitDir) stripped(ctx context.Context, elsewhere string) (names []string,
 		return nil, err
 	}
 	var blobs, paths strings.Builder
+	like, marked := "", false
 	stored := map[string]string{} // nothing for what Git is yet to read
 	for _, line := range tracked {
 		about, name, _ := strings.Cut(line, "\t")
-		stored[name] = strings.Fields(about)[1]
-		blobs.WriteString(stored[name] + "\n")
+		as := strings.Fields(about)
+		if as[1] == gitlink {
+			sub := gitDir{root: filepath.Join(g.root, name)}
+			if _, err := os.Lstat(filepath.Join(sub.root, ".git")); err != nil {
+				continue
+			}
+			deeper, err := sub.stripped(ctx, filepath.Join(elsewhere, name))
+			if err != nil {
+				return nil, err
+			}
+			for _, d := range deeper {
+				names = append(names, name+"/"+d)
+			}
+			continue
+		}
+		marked = marked || as[0] != "H"
+		stored[name], like = as[2], as[2]
+		blobs.WriteString(like + "\n")
 	}
 	for _, name := range unread {
 		stored[name] = ""
 	}
-	for _, name := range hidden {
-		delete(stored, name)
+	if marked { // what is hidden is told of as such
+		hidden, err := g.hidden(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, name := range hidden {
+			delete(stored, name)
+		}
 	}
 	sized, err := g.ask(ctx, blobs.String(), "cat-file", "--batch-check=%(objectname) %(objectsize)")
 	if err != nil {
@@ -379,7 +390,6 @@ func (g gitDir) stripped(ctx context.Context, elsewhere string) (names []string,
 		plain      bool // no filter now
 	}
 	var differ []file
-	like := g.head(ctx)
 	for about := range slices.Chunk(strings.Split(strings.TrimSuffix(ruled, "\x00"), "\x00"), 3) {
 		if len(about) < 3 {
 			break
@@ -401,6 +411,9 @@ func (g gitDir) stripped(ctx context.Context, elsewhere string) (names []string,
 			continue
 		}
 		differ = append(differ, file{name, here.Blob, info.Size(), plain})
+		if blob != "" && !plain {
+			continue
+		}
 		paths.WriteString(`"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`).Replace(name) + "\"\n")
 	}
 	if len(differ) == 0 {
@@ -413,17 +426,22 @@ func (g gitDir) stripped(ctx context.Context, elsewhere string) (names []string,
 	defer func() { _ = os.RemoveAll(tmp) }()
 	apart := g
 	apart.env = append(slices.Clip(g.env), "GIT_OBJECT_DIRECTORY="+tmp) // Git touches the objects it has already, which would be a change
-	read, err := apart.ask(ctx, paths.String(), "hash-object", "-w", "--stdin-paths")
+	apart.flags = append(slices.Clip(g.flags), "-c", "core.fsync=none") // it is gone in a moment
+	out, err := apart.ask(ctx, paths.String(), "hash-object", "-w", "--stdin-paths")
 	if err != nil {
 		return nil, err
 	}
-	for i, now := range strings.Fields(read) {
-		f, from := differ[i], g
-		blob := stored[f.name]
-		if blob == "" {
-			blob, from = now, apart
-		} else if f.plain && blob == now { // the line ends only
-			continue
+	read := strings.Fields(out)
+	for _, f := range differ {
+		blob, from := stored[f.name], g
+		if blob == "" || f.plain {
+			now := read[0]
+			read = read[1:]
+			if blob == now { // the line ends only
+				continue
+			} else if blob == "" {
+				blob, from = now, apart
+			}
 		}
 		if blob == f.here {
 			continue
