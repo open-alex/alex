@@ -1,0 +1,400 @@
+package hub
+
+import (
+	"encoding/json"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/store"
+)
+
+// tellGoal says something under a goal and returns what the Hub answered.
+func tellGoal(t *testing.T, h *Hub, mid domain.MissionID, body map[string]any, via func(*http.Request)) (int, string) {
+	t.Helper()
+	w := webCall(t, h, "POST", "/api/v1/missions/"+string(mid)+"/instruct", body, via)
+	return w.Code, w.Body.String()
+}
+
+func statusOf(t *testing.T, h *Hub, mid domain.MissionID) domain.MissionStatus {
+	t.Helper()
+	m, _, err := h.store.GetMission(t.Context(), mid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m.Status
+}
+
+// newGoal is a goal without a conversation so far.
+func newGoal(t *testing.T, h *Hub, title string, via func(*http.Request)) domain.MissionID {
+	t.Helper()
+	w := webCall(t, h, "POST", "/api/v1/missions", map[string]any{"title": title, "goal": title}, via)
+	var made struct {
+		Mission domain.Mission `json:"mission"`
+	}
+	if w.Code/100 != 2 || json.Unmarshal(w.Body.Bytes(), &made) != nil || made.Mission.ID == "" {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	return made.Mission.ID
+}
+
+func goalNow(t *testing.T, h *Hub, mid domain.MissionID) store.MissionControl {
+	t.Helper()
+	c, err := h.store.Control(t.Context(), mid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+// A goal of the owner's that stands still starts again when he says so. What he
+// has lined up there would run with his rights.
+func TestOnlyTheOwnerStartsHisGoalAgain(t *testing.T) {
+	for name, via := range programs {
+		t.Run(name, func(t *testing.T) {
+			h, cmds := ownerSite(t)
+			addTestCollaborator(t, h)
+			mid := newGoal(t, h, "登录页上线", viaLocal)
+			if _, _, err := h.store.EnqueueMissionMailbox(t.Context(), mid, store.MissionMailboxItem{Instruction: "把按钮改成蓝色", AuthorID: "owner", OwnerEntry: "web"}); err != nil {
+				t.Fatal(err)
+			}
+			for range MissionMaxConsecutiveFailures {
+				if _, _, err := h.store.RecordMissionOutcome(t.Context(), mid, true, MissionMaxConsecutiveFailures); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, again := range []bool{false, true} {
+				code, body := tellGoal(t, h, mid, map[string]any{"instruction": "看看进度", "resume": again}, via)
+				if want := map[bool]int{false: http.StatusConflict, true: http.StatusForbidden}[again]; code != want || !strings.Contains(body, "只有本人能让它重新开始") {
+					t.Errorf("resume=%v: %d %s", again, code, body)
+				}
+			}
+			if n, _ := h.store.GetMissionFailureCount(t.Context(), mid); statusOf(t, h, mid) != MissionPausedStatus || n != MissionMaxConsecutiveFailures {
+				t.Fatalf("%s after %d failures", statusOf(t, h, mid), n)
+			}
+			nothingMore(t, cmds)
+			if code, body := tellGoal(t, h, mid, map[string]any{"instruction": "接着做", "resume": true}, viaLocal); code != http.StatusOK {
+				t.Fatalf("the owner himself: %d %s", code, body)
+			}
+			if cmd := nextDispatch(t, cmds); !strings.HasSuffix(cmd.UserPrompt, "把按钮改成蓝色") {
+				t.Fatalf("%q", cmd.UserPrompt)
+			}
+			theirs := newGoal(t, h, "值班手册", via)
+			if err := h.store.UpdateMissionStatus(t.Context(), theirs, MissionPausedStatus); err != nil {
+				t.Fatal(err)
+			}
+			if code, body := tellGoal(t, h, theirs, map[string]any{"instruction": "接着做", "resume": true}, via); code != http.StatusOK || statusOf(t, h, theirs) != domain.MissionActive {
+				t.Fatalf("their own: %d %s", code, body)
+			}
+		})
+	}
+}
+
+// How the instructions of others go neither stops a goal of the owner's nor
+// makes up for what failed there.
+func TestOthersDoNotCountForTheOwnersGoal(t *testing.T) {
+	for name, via := range programs {
+		t.Run(name, func(t *testing.T) {
+			h, cmds := ownerSite(t)
+			addTestCollaborator(t, h)
+			mid := newGoal(t, h, "登录页上线", viaLocal)
+			failures := func(want int) {
+				t.Helper()
+				if n, err := h.store.GetMissionFailureCount(t.Context(), mid); err != nil || n != want || statusOf(t, h, mid) != domain.MissionActive {
+					t.Fatalf("%d failures, want %d, and it is %s (%v)", n, want, statusOf(t, h, mid), err)
+				}
+			}
+			if _, _, err := h.store.RecordMissionOutcome(t.Context(), mid, true, MissionMaxConsecutiveFailures); err != nil {
+				t.Fatal(err)
+			}
+			for range MissionMaxConsecutiveFailures {
+				if code, body := tellGoal(t, h, mid, map[string]any{"instruction": "看看进度", "node": "nowhere"}, via); code != http.StatusOK || !strings.Contains(body, `"status":"failed"`) {
+					t.Fatalf("%d %s", code, body)
+				}
+				failures(1)
+			}
+			if code, body := tellGoal(t, h, mid, map[string]any{"instruction": "看看进度"}, via); code != http.StatusOK {
+				t.Fatalf("%d %s", code, body)
+			}
+			finishReply(t, h, nextDispatch(t, cmds))
+			failures(1)
+			m, _, err := h.store.GetMission(t.Context(), mid)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if p, err := h.store.MissionMailboxProgress(t.Context(), m); err != nil || p != (store.MailboxProgress{}) {
+				t.Fatalf("the goal shows it as its own work: %+v %v", p, err)
+			}
+			for range 2 {
+				if code, body := tellGoal(t, h, mid, map[string]any{"instruction": "改标题", "node": "nowhere"}, viaLocal); code != http.StatusOK {
+					t.Fatalf("%d %s", code, body)
+				}
+			}
+			if statusOf(t, h, mid) != MissionPausedStatus {
+				t.Fatal("the owner's own failures do not count any more")
+			}
+			theirs := newGoal(t, h, "值班手册", via)
+			for range MissionMaxConsecutiveFailures {
+				tellGoal(t, h, theirs, map[string]any{"instruction": "接着做", "node": "nowhere"}, via)
+			}
+			if statusOf(t, h, theirs) != MissionPausedStatus {
+				t.Fatal("their own goal goes on failing")
+			}
+		})
+	}
+}
+
+// chain begins to work for a goal step by step, as the owner does on his page.
+func chain(t *testing.T, h *Hub, mid domain.MissionID) {
+	t.Helper()
+	if w := webCall(t, h, "POST", "/api/v1/missions/"+string(mid)+"/advance", map[string]any{"revision": 1, "node": "nod_test", "harness": "codex", "cwd": "/work/other", "steps": 3, "request_id": "r1"}, viaLocal); w.Code/100 != 2 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+}
+
+// endsStep answers a step as a device does, which names the instruction.
+func endsStep(t *testing.T, h *Hub, cmd protocol.DispatchCommandParams, text string) {
+	t.Helper()
+	which := `"command_id":"` + cmd.CommandID + `","mission_item_id":"` + cmd.CommandID + `"`
+	for _, ev := range []protocol.NodeEventParams{
+		{EventType: protocol.EventSessionStarted, Payload: json.RawMessage(`{"cli_session_ref":"native-` + string(cmd.SessionID) + `"}`)},
+		{EventType: protocol.EventAssistantMessage, Payload: json.RawMessage(`{"text":"` + text + `",` + which + `}`)},
+		{EventType: protocol.EventSessionCompleted, Payload: json.RawMessage(`{` + which + `}`)},
+	} {
+		ev.SessionID = cmd.SessionID
+		h.handleNodeEvent(t.Context(), ev)
+	}
+}
+
+// The owner lets a goal go on by itself. Others may ask something at any step,
+// and it still gets to its end.
+func TestAChainGoesOnWhileOthersAsk(t *testing.T) {
+	for name, via := range programs {
+		t.Run(name, func(t *testing.T) {
+			h, cmds := ownerSite(t)
+			addTestCollaborator(t, h)
+			mid := newGoal(t, h, "登录页上线", viaLocal)
+			if code, body := tellGoal(t, h, mid, map[string]any{"instruction": "先看看现状"}, via); code != http.StatusOK {
+				t.Fatalf("%d %s", code, body)
+			}
+			first := nextDispatch(t, cmds)
+			chain(t, h, mid) // it waits for that one
+			nothingMore(t, cmds)
+			finishReply(t, h, first)
+			for i, says := range []string{
+				`{\"action\":\"work\",\"task\":\"改标题\",\"check\":\"标题变短\"}`,
+				`{\"action\":\"passed\",\"summary\":\"改好了\",\"evidence\":\"标题四个字\"}`,
+				`{\"action\":\"ready\",\"summary\":\"都做完了\"}`,
+			} {
+				step := nextDispatch(t, cmds)
+				if step.CWD != "/work/other" || step.PermissionMode != map[bool]domain.PermissionMode{true: domain.PermDefault, false: domain.PermPlan}[i == 1] {
+					t.Fatalf("step %d: mode=%s in %s: %s", i, step.PermissionMode, step.CWD, step.UserPrompt)
+				}
+				if code, body := tellGoal(t, h, mid, map[string]any{"instruction": "看看做到哪了"}, via); code != http.StatusOK {
+					t.Fatalf("%d %s", code, body)
+				}
+				endsStep(t, h, step, says)
+				if theirs := nextDispatch(t, cmds); !strings.HasSuffix(theirs.UserPrompt, "看看做到哪了") {
+					t.Fatalf("%q", theirs.UserPrompt)
+				} else {
+					finishReply(t, h, theirs)
+				}
+			}
+			items, err := h.store.ListMissionMailbox(t.Context(), mid)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.ContainsFunc(items, func(it store.MissionMailboxItem) bool {
+				return it.Advance != nil && it.Advance.State == "ready" && it.Advance.Evidence == "标题四个字"
+			}) {
+				t.Fatalf("%s", asJSON(t, items))
+			}
+			// The owner's own word stops it, as before.
+			if code, body := tellGoal(t, h, mid, map[string]any{"instruction": "先停一下，换个做法"}, viaLocal); code != http.StatusOK {
+				t.Fatalf("%d %s", code, body)
+			}
+			finishReply(t, h, nextDispatch(t, cmds))
+			nothingMore(t, cmds)
+		})
+	}
+	t.Run("本人说了话就停", func(t *testing.T) {
+		h, cmds := ownerSite(t)
+		mid := newGoal(t, h, "登录页上线", viaLocal)
+		chain(t, h, mid)
+		step := nextDispatch(t, cmds)
+		if code, body := tellGoal(t, h, mid, map[string]any{"instruction": "换个做法"}, viaLocal); code != http.StatusOK {
+			t.Fatalf("%d %s", code, body)
+		}
+		endsStep(t, h, step, `{\"action\":\"work\",\"task\":\"改标题\",\"check\":\"标题变短\"}`)
+		if cmd := nextDispatch(t, cmds); !strings.HasSuffix(cmd.UserPrompt, "换个做法") {
+			t.Fatalf("%q", cmd.UserPrompt)
+		} else {
+			finishReply(t, h, cmd)
+		}
+		nothingMore(t, cmds)
+	})
+}
+
+// Nobody knows what became of something others asked. The owner's goal goes on
+// without a look at it from him, and so does he.
+func TestTheOwnerDoesNotSettleWhatOthersAsked(t *testing.T) {
+	for name, via := range programs {
+		t.Run(name, func(t *testing.T) {
+			h, cmds := ownerSite(t)
+			addTestCollaborator(t, h)
+			mid := newGoal(t, h, "登录页上线", viaLocal)
+			tellGoal(t, h, mid, map[string]any{"instruction": "把标题改短"}, viaLocal)
+			his := nextDispatch(t, cmds)
+			finishReply(t, h, his)
+			tellGoal(t, h, mid, map[string]any{"instruction": "看看进度", "thread_id": his.ThreadID}, via)
+			theirs := nextDispatch(t, cmds)
+			if theirs.ThreadID != his.ThreadID {
+				t.Fatalf("%s", theirs.ThreadID)
+			}
+			if err := h.store.MarkMissionUnknown(t.Context(), mid, theirs.CommandID); err != nil {
+				t.Fatal(err)
+			}
+			if err := h.store.SettleDelivery(t.Context(), theirs.CommandID, theirs.SessionID, "needs_review"); err != nil {
+				t.Fatal(err)
+			}
+			if err := h.store.UpdateSessionStatusOnly(t.Context(), theirs.SessionID, domain.SessionFailed); err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := h.store.EnqueueMissionMailbox(t.Context(), mid, store.MissionMailboxItem{Instruction: "再改颜色", AuthorID: "owner", OwnerEntry: "web"}); err != nil {
+				t.Fatal(err)
+			}
+			h.drainPendingMissions(t.Context())
+			cmd := nextDispatch(t, cmds)
+			if !strings.HasSuffix(cmd.UserPrompt, "再改颜色") {
+				t.Fatalf("%q", cmd.UserPrompt)
+			}
+			finishReply(t, h, cmd)
+			if code, body := tellGoal(t, h, mid, map[string]any{"instruction": "边框去掉"}, viaLocal); code != http.StatusOK {
+				t.Fatalf("%d %s", code, body)
+			}
+			finishReply(t, h, nextDispatch(t, cmds))
+			speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "发一版", "thread_id": string(his.ThreadID)}, viaLocal)
+			finishReply(t, h, nextDispatch(t, cmds))
+			if c := goalNow(t, h, mid); c.Thread != his.ThreadID || c.Phase != "review" {
+				t.Fatalf("his last turn is over, and the goal says %s", c.Phase)
+			}
+		})
+	}
+}
+
+// Alex asks the owner, waits for something or checks what was made. That goes on
+// just the same when others say something there.
+func TestOthersLeaveAGoalAsItIs(t *testing.T) {
+	for name, via := range programs {
+		for _, how := range []string{"说话", "下指令"} {
+			for _, state := range []string{"asked", "waiting", "review", "checking"} {
+				t.Run(name+how+"/"+state, func(t *testing.T) {
+					h, cmds := ownerSite(t)
+					addTestCollaborator(t, h)
+					tid := speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "登录页"}, viaLocal).ThreadID
+					cmd := nextDispatch(t, cmds)
+					asks(t, h, cmd, map[string]any{"action": "goal", "goal": "登录页上线"})
+					if state == "waiting" {
+						asks(t, h, cmd, map[string]any{"action": "wait", "until": "time", "seconds": 3600, "then": "接着看"})
+					}
+					finishReply(t, h, cmd)
+					mid := mustThread(t, h, tid).MissionID
+					if c := goalNow(t, h, mid); state != "waiting" {
+						c.Phase, c.Asked, c.Detail = state, state == "asked", "还差一项"
+						if state == "asked" {
+							c.Phase = "review"
+						}
+						if _, err := h.store.ChangeControl(t.Context(), mid, store.ControlChange{State: c, Now: h.now()}); err != nil {
+							t.Fatal(err)
+						}
+					}
+					was := goalNow(t, h, mid)
+					if how == "说话" {
+						speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "看看进度", "thread_id": string(tid)}, via)
+					} else if code, body := tellGoal(t, h, mid, map[string]any{"instruction": "看看进度"}, via); code != http.StatusOK {
+						t.Fatalf("%d %s", code, body)
+					}
+					same := func(when string) {
+						t.Helper()
+						now := goalNow(t, h, mid)
+						if a, b := asJSON(t, was), asJSON(t, now); a != b {
+							t.Fatalf("%s it was\n%s\nand is\n%s", when, a, b)
+						}
+					}
+					same("while they are answered")
+					if how == "说话" || state == "review" || state == "checking" {
+						theirs := nextDispatch(t, cmds)
+						if theirs.PermissionMode != domain.PermPlan {
+							t.Fatalf("mode=%s", theirs.PermissionMode)
+						}
+						finishReply(t, h, theirs)
+					}
+					same("after that")
+				})
+			}
+		}
+	}
+}
+
+func asJSON(t *testing.T, v any) string {
+	t.Helper()
+	raw, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+// The first to say something under a new goal may be somebody else. It still goes
+// on where the owner says something.
+func TestAGoalGoesOnWhereTheOwnerSpeaks(t *testing.T) {
+	for name, via := range programs {
+		t.Run(name, func(t *testing.T) {
+			h, cmds := ownerSite(t)
+			addTestCollaborator(t, h)
+			mid := newGoal(t, h, "登录页上线", viaLocal)
+			tellGoal(t, h, mid, map[string]any{"instruction": "看看从哪开始"}, via)
+			theirs := nextDispatch(t, cmds)
+			finishReply(t, h, theirs)
+			if c := goalNow(t, h, mid); c.Thread != "" || c.Phase != "" {
+				t.Fatalf("%+v", c)
+			}
+			tellGoal(t, h, mid, map[string]any{"instruction": "把标题改短"}, viaLocal)
+			his := nextDispatch(t, cmds)
+			if c := goalNow(t, h, mid); c.Thread != his.ThreadID || his.ThreadID == theirs.ThreadID {
+				t.Fatalf("it goes on in %s, he is in %s and they in %s", c.Thread, his.ThreadID, theirs.ThreadID)
+			}
+			finishReply(t, h, his)
+			tellGoal(t, h, mid, map[string]any{"instruction": "看看好了没有"}, via)
+			theirs = nextDispatch(t, cmds)
+			finishReply(t, h, theirs)
+			if c := goalNow(t, h, mid); c.Thread != his.ThreadID || theirs.ThreadID == his.ThreadID {
+				t.Fatalf("it goes on in %s, he is in %s and they in %s", c.Thread, his.ThreadID, theirs.ThreadID)
+			}
+		})
+	}
+}
+
+// Somebody stops what he asked under the owner's goal. The rest of it goes on.
+func TestOthersStopWhatIsTheirs(t *testing.T) {
+	for name, via := range programs {
+		t.Run(name, func(t *testing.T) {
+			h, cmds := ownerSite(t)
+			addTestCollaborator(t, h)
+			mid := newGoal(t, h, "登录页上线", viaLocal)
+			tellGoal(t, h, mid, map[string]any{"instruction": "看看从哪开始"}, via)
+			theirs := nextDispatch(t, cmds)
+			tellGoal(t, h, mid, map[string]any{"instruction": "把标题改短"}, viaLocal)
+			if w := webCall(t, h, "POST", "/api/v1/threads/"+string(theirs.ThreadID)+"/interrupt", nil, via); w.Code != http.StatusOK {
+				t.Fatalf("%d %s", w.Code, w.Body)
+			}
+			h.handleNodeEvent(t.Context(), protocol.NodeEventParams{SessionID: theirs.SessionID, EventType: protocol.EventSessionCompleted, Payload: json.RawMessage(`{"stopped":true,"command_id":"` + theirs.CommandID + `"}`)})
+			if cmd := nextDispatch(t, cmds); !strings.HasSuffix(cmd.UserPrompt, "把标题改短") {
+				t.Fatalf("%q", cmd.UserPrompt)
+			}
+		})
+	}
+}

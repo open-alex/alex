@@ -128,6 +128,13 @@ func (s *Store) SettleMissionRun(ctx context.Context, mid domain.MissionID, id, 
 		if err = saveMailboxTx(ctx, tx, mid, items); err != nil {
 			return 0, false, err
 		}
+		if it.Others {
+			if err = tx.Commit(); err != nil {
+				return 0, false, err
+			}
+			n, err := s.GetMissionFailureCount(ctx, mid)
+			return n, false, err
+		}
 		n, paused, err := recordMissionOutcomeTx(ctx, tx, mid, status == "failed", limit)
 		if err != nil {
 			return 0, false, err

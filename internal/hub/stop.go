@@ -381,15 +381,19 @@ func stoppedAtLimit(ctx context.Context, h *Hub, th domain.Thread, sess domain.S
 }
 
 // holdAfterStop keeps the rest of a mission's queue from starting by itself.
-// The next sentence in the conversation releases it.
-func holdAfterStop(ctx context.Context, h *Hub, mid domain.MissionID) error {
+// The next sentence in the conversation releases it. Whether what somebody else
+// asked was stopped makes no difference to it.
+func holdAfterStop(ctx context.Context, h *Hub, mid domain.MissionID, stopped string) error {
 	items, err := h.store.ListMissionMailbox(ctx, mid)
 	if err != nil {
 		return err
 	}
 	waiting := 0
 	for _, it := range items {
-		if it.Status == "pending" {
+		if it.ID == stopped && it.Others {
+			return nil
+		}
+		if it.Status == "pending" && !it.Others {
 			waiting++
 		}
 	}

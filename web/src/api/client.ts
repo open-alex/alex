@@ -760,7 +760,7 @@ export interface MissionDetail {
   revisions: MissionRevision[] | null;
   tasks: TaskInfo[] | null;
   threads: ThreadInfo[];
-  mailbox: { id: string; author_id?: string; advance?: object; session_id?:string; reply_message_id?:string; result?:string; node_id?:string; instruction: string; thread_id?: string; status: string; error?: string; enqueued_at: string }[] | null;
+  mailbox: { id: string; author_id?: string; others?: boolean; advance?: object; session_id?:string; reply_message_id?:string; result?:string; node_id?:string; instruction: string; thread_id?: string; status: string; error?: string; enqueued_at: string }[] | null;
   workspace: { project_id: string; checked: number[] };
   latest_result: string;
 }

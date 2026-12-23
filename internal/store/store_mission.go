@@ -371,6 +371,7 @@ type MissionMailboxItem struct {
 	Milestones  []string         `json:"milestones,omitempty"`
 	AuthorID    string           `json:"author_id,omitempty"`
 	OwnerEntry  string           `json:"owner_entry,omitempty"` // where the verified owner said it; AuthorID alone proves nothing
+	Others      bool             `json:"others,omitempty"`      // said by somebody else under a goal of the owner's; how it goes says nothing about the goal
 	Reason      string           `json:"reason,omitempty"`
 	NodeName    string           `json:"node,omitempty"`
 	Tier        string           `json:"tier,omitempty"`
@@ -385,6 +386,10 @@ type MissionMailboxItem struct {
 	ProcessedAt *time.Time       `json:"processed_at,omitempty"`
 	StopAt      *time.Time       `json:"stop_requested_at,omitempty"`
 }
+
+// InDoubt tells whether the owner has to look what became of an instruction
+// before his goal goes on.
+func (it MissionMailboxItem) InDoubt() bool { return it.Status == "needs_review" && !it.Others }
 
 func missionFailuresKey(missionID domain.MissionID) string {
 	return "mission_failures:" + string(missionID)
@@ -412,8 +417,10 @@ func (s *Store) EnqueueMissionMailbox(ctx context.Context, missionID domain.Miss
 	if err != nil {
 		return item, 0, err
 	}
-	if _, err := pauseAdvance(ctx, tx, items, say.T("收到人工指令，停止原计划")); err != nil {
-		return item, 0, err
+	if !item.Others {
+		if _, err := pauseAdvance(ctx, tx, items, say.T("收到人工指令，停止原计划")); err != nil {
+			return item, 0, err
+		}
 	}
 	items = append(items, item)
 	if err := saveMailboxTx(ctx, tx, missionID, items); err != nil {
@@ -449,7 +456,7 @@ func (s *Store) ClaimNextMissionMailboxItem(ctx context.Context, missionID domai
 		return nil, err
 	}
 	for _, it := range items {
-		if it.Status == "needs_review" {
+		if it.InDoubt() {
 			return nil, ErrMissionReview
 		}
 		if it.Status == "in_flight" {

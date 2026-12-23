@@ -451,14 +451,16 @@ function Work({
   const [section, setSection] = useState(0);
   const [full, setFull] = useState(false);
   const repair = isRepair(last);
-  const uncertain = history.find((it) => it.status === "needs_review");
+  // What others asked neither holds up the owner nor waits for his word.
+  const his = history.filter((it) => !it.others);
+  const uncertain = his.find((it) => it.status === "needs_review");
   const review = useMutation({
     mutationFn: (item: string) => api.reviewMissionRun(m.ID, item),
     onSuccess: async () => {
       await refresh();
     },
   });
-  const busy = history.some((i) => ["pending", "in_flight"].includes(i.status));
+  const busy = his.some((i) => ["pending", "in_flight"].includes(i.status));
   const closed = ["completed", "archived"].includes(m.Status);
   const latest = data.revisions?.at(-1);
   const criteria = latest?.Milestones || [];

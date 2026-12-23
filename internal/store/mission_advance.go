@@ -7,6 +7,7 @@ import (
 	"errors"
 
 	"io"
+	"slices"
 	"strings"
 	"time"
 
@@ -47,10 +48,11 @@ func (s *Store) StartAdvance(ctx context.Context, mid domain.MissionID, first Mi
 			}
 			return old, nil
 		}
-		switch old.Status {
-		case "needs_review":
+		switch {
+		case old.Others: // it waits for that one, no more
+		case old.Status == "needs_review":
 			return first, ErrMissionReview
-		case "pending", "in_flight":
+		case old.Status == "pending", old.Status == "in_flight":
 			return first, say.Errorf("已有工作，请等待当前执行结束或暂停后再继续")
 		}
 	}
@@ -181,7 +183,8 @@ func settleAdvance(ctx context.Context, tx *sql.Tx, items []MissionMailboxItem, 
 	if err := tx.QueryRowContext(ctx, "SELECT current_revision_no,status FROM missions WHERE id=?", it.MissionID).Scan(&rev, &status); err != nil {
 		return nil, err
 	}
-	stopped := a.State == "paused" || rev != a.Revision || status != domain.MissionActive || idx != len(items)-1 || uncertain
+	stopped := a.State == "paused" || rev != a.Revision || status != domain.MissionActive || uncertain ||
+		slices.ContainsFunc(items[idx+1:], func(next MissionMailboxItem) bool { return !next.Others })
 	if it.Status == "failed" {
 		d = decision{}
 	}
@@ -239,8 +242,12 @@ func settleAdvance(ctx context.Context, tx *sql.Tx, items []MissionMailboxItem, 
 				return items, nil
 			}
 		case "ready":
-			if d.Summary != "" && idx > 0 {
-				prev := items[idx-1].Advance
+			before := idx - 1
+			for before >= 0 && items[before].Others {
+				before--
+			}
+			if d.Summary != "" && before >= 0 {
+				prev := items[before].Advance
 				if prev != nil && prev.Run == a.Run && prev.Phase == "work" && prev.State == "passed" && prev.Evidence != "" {
 					a.State = "ready"
 					a.Evidence = prev.Evidence

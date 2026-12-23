@@ -226,12 +226,20 @@ func missionHandlers(h *Hub, mux *http.ServeMux) {
 				}
 				req.ownerEntry = "web"
 			}
-			if strings.TrimSpace(req.Goal) != "" && !mayRevise(h, r, mid) {
+			req.AuthorID, req.others = author(h, r), !mayRevise(h, r, mid)
+			switch {
+			case req.others && strings.TrimSpace(req.Goal) != "":
 				http.Error(w, say.T(notYourGoal), http.StatusForbidden)
 				return
+			case req.others && req.Resume:
+				http.Error(w, say.T(notYoursToResume), http.StatusForbidden)
+				return
 			}
-			req.AuthorID = author(h, r)
 			res, err := h.InstructMission(r.Context(), mid, req)
+			if req.others && errors.Is(err, ErrMissionPaused) {
+				http.Error(w, say.T(notYoursToResume), http.StatusConflict)
+				return
+			}
 			if err != nil {
 				if errors.Is(err, store.ErrMissionReview) || strings.Contains(err.Error(), "request_id") || strings.Contains(err.Error(), ErrMissionPaused.Error()) {
 					http.Error(w, err.Error(), http.StatusConflict)

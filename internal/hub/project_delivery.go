@@ -251,7 +251,7 @@ func (h *Hub) pollProjectJob(ctx context.Context, mid domain.MissionID, c store.
 	// A queued owner direction, another active writer or an approval takes
 	// priority over commit and upgrade.
 	var busy bool
-	if err = h.store.Reader().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM instructions WHERE mission_id=? AND status IN ('pending','in_flight','needs_review')) OR EXISTS(SELECT 1 FROM sessions WHERE node_id=? AND cwd=? AND status IN ('running','starting','waiting_approval'))`, mid, c.Node, c.CWD).Scan(&busy); err != nil || busy {
+	if err = h.store.Reader().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM instructions WHERE mission_id=? AND status IN ('pending','in_flight','needs_review') AND json_extract(item,'$.others') IS NULL) OR EXISTS(SELECT 1 FROM sessions WHERE node_id=? AND cwd=? AND status IN ('running','starting','waiting_approval'))`, mid, c.Node, c.CWD).Scan(&busy); err != nil || busy {
 		return
 	}
 	data, err := h.nodes.callRPC(ctx, c.Node, protocol.MethodProjectJob, *c.Job, 4*time.Second)

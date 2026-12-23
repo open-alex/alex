@@ -639,13 +639,14 @@ func (h *Hub) settleIdleTurn(ctx context.Context, mid domain.MissionID, c store.
 		return false
 	}
 	var status, delivery, author, reply string
-	err := h.store.Reader().QueryRowContext(ctx, `SELECT i.status,i.delivery,
-		coalesce(json_extract(i.item,'$.author_id'),''), coalesce(json_extract(i.item,'$.reply_message_id'),'')
-		FROM instructions i
-		WHERE i.mission_id=? AND json_extract(i.item,'$.thread_id')=?
-		AND NOT EXISTS(SELECT 1 FROM instructions WHERE mission_id=? AND (status IN ('pending','in_flight','needs_review') OR delivery IN ('queued','sent','needs_review')))
-		AND NOT EXISTS(SELECT 1 FROM threads WHERE mission_id=? AND status IN ('starting','running','queued','waiting_approval','outcome_unknown'))
-		ORDER BY i.rowid DESC LIMIT 1`, mid, c.Thread, mid, mid).Scan(&status, &delivery, &author, &reply)
+	// What others asked neither ends the owner's turn nor holds up its result.
+	err := h.store.Reader().QueryRowContext(ctx, `WITH his AS (SELECT rowid AS at,status,delivery,item FROM instructions WHERE mission_id=? AND json_extract(item,'$.others') IS NULL)
+		SELECT status,delivery,coalesce(json_extract(item,'$.author_id'),''), coalesce(json_extract(item,'$.reply_message_id'),'')
+		FROM his WHERE json_extract(item,'$.thread_id')=?
+		AND NOT EXISTS(SELECT 1 FROM his WHERE status IN ('pending','in_flight','needs_review') OR delivery IN ('queued','sent','needs_review'))
+		AND NOT EXISTS(SELECT 1 FROM threads t WHERE t.mission_id=? AND t.status IN ('starting','running','queued','waiting_approval','outcome_unknown')
+			AND NOT EXISTS(SELECT 1 FROM instructions l WHERE l.rowid=(SELECT MAX(x.rowid) FROM sessions s JOIN instructions x ON x.session_id=s.id WHERE s.thread_id=t.id) AND json_extract(l.item,'$.others')))
+		ORDER BY at DESC LIMIT 1`, mid, c.Thread, mid).Scan(&status, &delivery, &author, &reply)
 	over := []string{"done", "failed", "interrupted"}
 	if err != nil || !slices.Contains(over, status) || (delivery != "" && !slices.Contains(over, delivery)) {
 		return false

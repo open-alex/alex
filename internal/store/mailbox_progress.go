@@ -54,11 +54,15 @@ func (it *MissionMailboxItem) currentFor(revision int, start time.Time) bool {
 }
 
 // The mailbox is FIFO. Keep the earliest queued command and let later
-// outcomes supersede earlier ones only within the current revision.
+// outcomes supersede earlier ones only within the current revision. What others
+// asked is no work on the goal.
 func SummarizeMailbox(items []MissionMailboxItem, revision int, start time.Time) MailboxProgress {
 	var p MailboxProgress
 	for i := range items {
 		it := &items[i]
+		if it.Others {
+			continue
+		}
 		a := it.Advance
 		current := it.currentFor(revision, start)
 		if it.Status == "needs_review" || (a != nil && a.State == "needs_review") {

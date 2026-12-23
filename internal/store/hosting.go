@@ -333,7 +333,7 @@ func (s *Store) ChangeControl(ctx context.Context, mid domain.MissionID, op Cont
 			return c, e
 		}
 		for _, it := range items {
-			if it.Status == "needs_review" {
+			if it.InDoubt() {
 				return c, ErrMissionReview
 			}
 		}

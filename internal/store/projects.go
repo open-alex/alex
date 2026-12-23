@@ -303,7 +303,7 @@ func (s *Store) ChangeMission(ctx context.Context, mid domain.MissionID, c Missi
 				return err
 			}
 			for _, it := range items {
-				if (it.Status == "needs_review" || it.Status == "in_flight" || it.Status == "pending") && it.ID != word.Command {
+				if !it.Others && (it.Status == "needs_review" || it.Status == "in_flight" || it.Status == "pending") && it.ID != word.Command {
 					return say.Errorf("仍有待执行的指令")
 				}
 			}

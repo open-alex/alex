@@ -257,3 +257,38 @@ test("别的程序批不了、停不了，也改不了默认权限，本人在�
   await expect(reply(page, "推送发布分支")).toBeVisible();
   await expect(card).toHaveCount(0);
 });
+
+test("别人在本人的事项里说话，不算进成败，也不能让停着的重新开始", async ({ page, request, outsider, site }) => {
+  const at = async (id) => read(request, "missions/" + id);
+  const made = await request.post("/api/v1/missions", { data: { title: "登录页上线", goal: "登录页上线" } });
+  expect(made.ok()).toBeTruthy();
+  const { mission: { ID: id } } = await made.json();
+  const instruct = (who, data) => who.post((who === outsider ? site.hub : "") + "/api/v1/missions/" + id + "/instruct", { data });
+  const failThrice = async (who, before) => {
+    for (const n of [1, 2, 3]) {
+      expect((await instruct(who, { instruction: "同步账单 [FAKE:503]" })).ok()).toBeTruthy();
+      await expect.poll(async () => (await at(id)).mailbox.filter((it) => it.status === "failed").length).toBe(before + n);
+    }
+  };
+  await failThrice(outsider, 0);
+  let now = await at(id);
+  expect([now.mission.Status, now.consecutive_failures]).toEqual(["active", 0]);
+
+  await failThrice(request, 3);
+  now = await at(id);
+  expect([now.mission.Status, now.consecutive_failures]).toEqual(["paused", 3]);
+  await page.goto("/missions/" + id);
+  await expect(page.getByText("已暂停，继续时将恢复派发")).toBeVisible();
+  for (const [resume, status] of [[true, 403], [undefined, 409]]) {
+    const no = await instruct(outsider, { instruction: "看看进度", resume });
+    expect(no.status()).toBe(status);
+    expect(await no.text()).toContain("这件事停着，只有本人能让它重新开始，请在网页的事项页上点「恢复并执行」");
+  }
+  await page.reload();
+  await expect(page.getByText("已暂停，继续时将恢复派发")).toBeVisible();
+  await capture(page, "still-paused");
+  await page.getByLabel("下一步指令").fill("把按钮改成蓝色");
+  await button(page, "恢复并执行").click();
+  await expect.poll(async () => (await at(id)).mission.Status).toBe("active");
+  await expect.poll(async () => (await at(id)).mailbox.at(-1)).toMatchObject({ instruction: "把按钮改成蓝色", status: "done" });
+});

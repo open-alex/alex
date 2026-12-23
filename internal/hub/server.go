@@ -604,7 +604,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 				return SendResult{}, e
 			}
 			for _, it := range items {
-				if it.ThreadID == th.ID && it.Status == "needs_review" {
+				if it.ThreadID == th.ID && it.InDoubt() {
 					return SendResult{}, store.ErrMissionReview
 				}
 			}
