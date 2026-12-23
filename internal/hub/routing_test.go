@@ -163,6 +163,28 @@ func TestWhatWaitsWasSaidLast(t *testing.T) {
 	}
 }
 
+// Of two sentences that wait for turns of their own, the second is still the
+// last one said after the first has gone out.
+func TestWhatStillWaitsWasSaidLast(t *testing.T) {
+	h, mac := ownerDesk(t)
+	d := sorted(t, h)
+	a := chat(t, h, "整理值班手册", map[string]string{"harness": "cc"}).ThreadID
+	mac.dispatched(1)
+	d.says(decide.New, "", 1)
+	chat(t, h, "封面换成蓝色", map[string]string{"thread_id": string(a), "effort": "high"})
+	chat(t, h, "目录加上页码", map[string]string{"thread_id": string(a), "effort": "low"})
+	time.Sleep(5 * time.Millisecond)
+	mac.rest(1)
+	if cmd := mac.dispatched(2); strings.Contains(cmd.UserPrompt, "目录加上页码") {
+		t.Fatalf("one turn for both: %q", cmd.UserPrompt)
+	}
+	d.says(decide.Chat, "", 1)
+	atHome(t, h, "再说吧", nil)
+	if _, just, _ := d.shown(); just["user"] != "目录加上页码" || just["assistant"] != "(has not got to it yet)" {
+		t.Fatal(just)
+	}
+}
+
 // Words that were never sent stay there, but others were said since.
 func TestWordsLeftUnsentWereNotSaidLast(t *testing.T) {
 	h, mac := ownerDesk(t)
