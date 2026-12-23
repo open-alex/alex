@@ -228,8 +228,8 @@ async function versions(t) {
     ws.onmessage = e => done(JSON.parse(e.data).error?.message ?? "收下了");
     ws.onerror = ws.onclose = () => done("连接被关了，没有说原因");
   });
-  const node = await t.node("old-laptop"), shown = JSON.stringify(node);
-  const out = { mismatch: judge([[true, "Hub 拒绝时说：" + short(said)], [/版本|protocol|version/i.test(shown.replace(/"Version"/g, "")), "设备页只有：" + node.Status]]) };
+  const node = await t.node("old-laptop");
+  const out = { mismatch: judge([[true, "Hub 拒绝时说：" + short(said)], [/版本/.test(node.Refused), "设备页写：" + (node.Refused || node.Status)]]) };
   if (!process.env.UX_PEER_BIN) return { ...out, peer: { state: "没跑", detail: "要用 UX_PEER_BIN 给另一个版本的程序" } };
   const { thread_id } = await say(t, { prompt: "端口定为 47312，运行 sh try-1.sh", node: FAR });
   const run = await t.ran("try-1", 20), { answer, detail } = outcome(await settled(t, thread_id));
