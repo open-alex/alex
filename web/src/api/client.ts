@@ -784,6 +784,14 @@ export interface MissionInfo {
   UpdatedAt: string;
 }
 
+export interface MissionPage {
+  missions: MissionInfo[] | null;
+  /** How many there are, on all pages. */
+  total: number;
+  /** Where the next page starts, empty on the last one. */
+  next: string;
+}
+
 export interface MissionRevision {
   ID: string;
   MissionID: string;
@@ -1175,7 +1183,10 @@ export const api = {
   /** 没做完的那一轮已经看过了，不再列在“等你”里。之后再失败会重新出现。 */
   seen: (message_id: string) =>
     reqJSON<unknown>("/api/v1/progress/seen", { method: "POST", headers: webHeaders, body: JSON.stringify({ message_id }) }),
-  missions: () => reqJSON<{ missions: MissionInfo[] | null }>("/api/v1/missions").then((r) => r.missions ?? []),
+  missions: () => api.missionPage("", "").then((r) => r.missions ?? []),
+  /** q is looked for in titles, goals and numbers. */
+  missionPage: (q: string, before: string, signal?: AbortSignal) =>
+    reqJSON<MissionPage>("/api/v1/missions" + (q || before ? "?" + new URLSearchParams({ q, before }) : ""), { signal }),
   browseProject: (node_id: string, path: string, filter: string, hidden: boolean, offset: number,signal: AbortSignal) =>
     reqJSON<DirectoryListing>("/api/v1/projects/browse", {
       method: "POST", headers: webHeaders, signal,

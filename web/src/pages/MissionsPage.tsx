@@ -25,9 +25,11 @@ import {
   CheckCircle2,
   FolderKanban,
 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useParams, useSearch } from "wouter";
-import { isUnread, Unread } from "@/components/Unread";
+import { isUnread, Reading, Unread } from "@/components/Unread";
+import { latestFirst, useMissionPages } from "@/lib/useMissionPages";
+import { Spinner } from "@/components/affect/spinner-clean";
 import { api, type MissionDetail } from "@/api/client";
 import { DeliveryChecklist } from "@/components/DeliveryChecklist";
 import { useDraftById } from "@/lib/useDraftById";
@@ -65,8 +67,19 @@ export function MissionsPage() {
   if (q) back.set("q", search);
   if (filter) back.set("status", filter);
   const listUrl = "/missions" + (back.size ? "?" + back.toString() : "");
-  const list = useQuery({ queryKey: ["missions"], queryFn: api.missions });
-  const missions = list.data ?? [];
+  const words = q.replace(/^#/, "");
+  const list = useMissionPages();
+  const found = useMissionPages(words, !!words && !missionId);
+  const missions = latestFirst([...list.rows, ...found.rows]);
+  const { hasNextPage, isFetching, isError, fetchNextPage } = words ? found : list;
+  const tail = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const end = tail.current;
+    if (!end || !hasNextPage || isFetching || isError) return;
+    const io = new IntersectionObserver(([seen]) => seen?.isIntersecting && void fetchNextPage(), { root: end.closest(".overflow-y-auto"), rootMargin: "600px 0px" });
+    io.observe(end);
+    return () => io.disconnect();
+  }, [missionId, hasNextPage, isFetching, isError, fetchNextPage]);
   const status = useWorkStatus().data;
   const byMission = new Map(
     [
@@ -95,7 +108,7 @@ export function MissionsPage() {
       (!filter ||
         label === filter ||
         (filter === "active" && [t`正在做`, t`等条件`].includes(label))) &&
-      [title, summary, workCode(m.ID), m.ID]
+      [title, summary, workCode(m.ID), m.ID, m.Title, m.Ledger?.objective]
         .join(" ")
         .toLowerCase()
         .includes(q),
@@ -159,7 +172,16 @@ export function MissionsPage() {
           <ChevronRight size={15} />
         </Link>
       ))}
-      {!visible.length && (
+      {hasNextPage && (
+        <div ref={tail} data-mission-more className="flex h-12 items-center justify-center text-[12.5px] text-[var(--ink-2)]">
+          {isError ? (
+            <>{t`更早的没读到`}<Button size="sm" variant="secondary" className="ml-2" onClick={() => void fetchNextPage()}>{t`重试`}</Button></>
+          ) : (
+            <Spinner size={14} />
+          )}
+        </div>
+      )}
+      {words && !found.data && (isUnread(found) || !visible.length) ? <Reading of={found} /> : !visible.length && !hasNextPage && (
         <div className="py-12 text-center text-[var(--ink-2)]">{t`没有匹配的事项。`}{" "}
           <button
             className={action + " mx-auto mt-3"}
@@ -220,7 +242,7 @@ export function MissionsPage() {
           <Unread of={list} />
         ) : list.isLoading ? (
           <p>{t`正在加载…`}</p>
-        ) : !missions.length && !id ? (
+        ) : !list.rows.length && !id ? (
           <div className="mx-auto mt-[10vh] max-w-[445px] rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-8 text-center">
             <Target
               className="mx-auto mb-4 text-[var(--working-fg)]"

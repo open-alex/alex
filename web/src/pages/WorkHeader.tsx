@@ -1,11 +1,10 @@
 import { t } from "@lingui/core/macro";
-import { useQuery } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { Activity, ListChecks, Plus } from "lucide-react";
 import { Link } from "wouter";
-import { api } from "@/api/client";
 import { NewMission } from "@/components/MissionActions";
 import { Button } from "@/components/affect/button-clean";
+import { useMissionPages } from "@/lib/useMissionPages";
 import "./workspace.css";
 
 export function WorkHeader({
@@ -18,7 +17,7 @@ export function WorkHeader({
   listUrl?: string;
 }) {
   const [create, setCreate] = useState(false);
-  const list = useQuery({ queryKey: ["missions"], queryFn: api.missions });
+  const { total } = useMissionPages();
   return (
     <>
       <div className="ws-title">
@@ -43,7 +42,7 @@ export function WorkHeader({
           href={listUrl}
           aria-current={view === "list" ? "page" : undefined}
         >
-          <ListChecks size={15} />{t`全部事项`}{" "}<span aria-hidden>{list.data?.length}</span>
+          <ListChecks size={15} />{t`全部事项`}{" "}<span aria-hidden data-mission-total>{total}</span>
         </Link>
       </nav>
       {create && <NewMission onClose={() => setCreate(false)} />}

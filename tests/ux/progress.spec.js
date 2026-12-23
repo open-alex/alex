@@ -467,6 +467,35 @@ for (const width of [1440, 390])
       await expect(page).toHaveTitle("Alex");
       await expect(count).toHaveCount(0);
     });
+
+    test(width + "px 全部事项写总数，往下拉能到最早那件，搜它的标题也能找到", async ({ page, request }) => {
+      test.setTimeout(60_000);
+      await create(request, "最早那件还没做完");
+      for (let i = 1; i <= 104; i++) {
+        const id = await create(request, "值班记录第 " + i + " 份");
+        const res = await request.post("/api/v1/missions/" + id + "/workspace", { headers, data: { action: "complete", checked: [], revision: 1 } });
+        expect(res.ok()).toBeTruthy();
+      }
+      await page.goto("/missions");
+      const rows = page.locator("[data-mission-row]");
+      await expect(page.locator("[data-mission-total]")).toHaveText("105");
+      await expect(rows.first()).toContainText("值班记录第 104 份");
+      await expect(rows.last()).toContainText("最早那件还没做完");
+      expect(await rows.count()).toBeLessThan(105);
+      await capture(page, "missions");
+      await expect(async () => {
+        await rows.last().scrollIntoViewIfNeeded();
+        await expect(rows).toHaveCount(105, { timeout: 300 });
+      }).toPass();
+      await expect(rows.nth(103)).toContainText("值班记录第 1 份");
+      await expect(rows.last()).toContainText("最早那件还没做完");
+      await expect(page.locator("[data-mission-more]")).toHaveCount(0);
+      await page.reload();
+      await page.getByRole("searchbox", { name: "搜索事项" }).fill("记录第 2 份");
+      await expect(rows).toHaveCount(1);
+      await rows.click();
+      await expect(page.getByRole("heading", { name: "值班记录第 2 份" })).toBeVisible();
+    });
   });
 
 test("手机底栏有事项，模型在更多里", async ({ page }) => {
