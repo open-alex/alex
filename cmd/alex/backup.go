@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -21,7 +22,16 @@ import (
 // Only include live Hub data. Never package node tokens, recovery.key, the
 // derived FTS cache, forgotten entries, repo history or previous backups.
 const bundleDB = "alex.db"
-const bundleVersion = "alex-hub-v1"
+const botsFile = "feishu-bots.json"
+
+// A bundle holds every part there was, so a missing one means there was none. The
+// first format came from programs that did not know of botsFile and left it out
+// without a word. They turn the current one down as an unknown format.
+const (
+	bundleVersion  = "alex-hub-v2"
+	oldBundle      = "alex-hub-v1"
+	bundleVersions = "alex-hub-v"
+)
 
 func portableFile(name string) bool {
 	if !fs.ValidPath(name) || strings.Contains(name, "\\") {
@@ -32,7 +42,7 @@ func portableFile(name string) bool {
 			return false
 		}
 	}
-	return name == bundleDB || name == "hub/identity/owner.md" || name == "feishu-bots.json" ||
+	return name == bundleDB || name == "hub/identity/owner.md" || name == botsFile ||
 		(strings.HasPrefix(name, "hub/knowledge/") && strings.HasSuffix(strings.ToLower(name), ".md")) ||
 		strings.HasPrefix(name, "hub/blobs/assets/")
 }
@@ -55,7 +65,7 @@ func checkBackupDestination(cfg appConfig, out string) error {
 		return err
 	}
 	if dst, err := os.Stat(out); err == nil {
-		for _, path := range []string{cfg.dbPath(), cfg.dbPath() + "-wal", cfg.dbPath() + "-shm", cfg.recoveryKeyPath(), filepath.Join(cfg.Home, ".hub.lock"), filepath.Join(cfg.Home, "owner-access.db"), filepath.Join(cfg.Home, "feishu-bots.json")} {
+		for _, path := range []string{cfg.dbPath(), cfg.dbPath() + "-wal", cfg.dbPath() + "-shm", cfg.recoveryKeyPath(), filepath.Join(cfg.Home, ".hub.lock"), filepath.Join(cfg.Home, "owner-access.db"), filepath.Join(cfg.Home, botsFile)} {
 			src, err := os.Stat(path)
 			if err == nil && os.SameFile(src, dst) {
 				return fmt.Errorf("backup target is live Hub data")
@@ -139,12 +149,20 @@ func writeBundle(ctx context.Context, z *zip.Writer, home, snap string) error {
 	if err = add(bundleDB, db); err != nil {
 		return err
 	}
+	// The Hub reads this one through a link, so the link may lead anywhere.
+	if bots, err := os.Open(filepath.Join(home, botsFile)); err == nil {
+		if err = add(botsFile, bots); err != nil {
+			return err
+		}
+	} else if !os.IsNotExist(err) {
+		return err
+	}
 	root, err := os.OpenRoot(home)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = root.Close() }()
-	for _, prefix := range []string{"feishu-bots.json", "hub/identity", "hub/knowledge", "hub/blobs/assets"} {
+	for _, prefix := range []string{"hub/identity", "hub/knowledge", "hub/blobs/assets"} {
 		if _, err := root.Lstat(prefix); os.IsNotExist(err) {
 			continue
 		}
@@ -195,8 +213,11 @@ func stageSnapshot(from, stage string) (bool, error) {
 		return false, err
 	}
 	defer func() { _ = archive.Close() }()
-	if archive.Comment != bundleVersion {
-		return false, fmt.Errorf("unknown Hub backup format")
+	if archive.Comment != bundleVersion && archive.Comment != oldBundle {
+		if strings.HasPrefix(archive.Comment, bundleVersions) {
+			return false, say.Errorf("这个备份是更新的 Alex 做的，先把这里的程序更新到那一版再恢复")
+		}
+		return false, say.Errorf("%s 不是 Alex 的备份", from)
 	}
 	for _, file := range archive.File {
 		if !portableFile(file.Name) || !file.Mode().IsRegular() {
@@ -212,6 +233,16 @@ func stageSnapshot(from, stage string) (bool, error) {
 		}
 	}
 	return true, nil
+}
+
+// leavesOutBots tells whether a backup cannot say which additional Feishu apps there were.
+func leavesOutBots(from string) bool {
+	archive, err := zip.OpenReader(from)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = archive.Close() }()
+	return archive.Comment == oldBundle && !slices.ContainsFunc(archive.File, func(f *zip.File) bool { return f.Name == botsFile })
 }
 
 // The serving Hub and restore must never open the same home concurrently.
@@ -266,7 +297,11 @@ func restoreHub(ctx context.Context, cfg appConfig, from string) (string, error)
 	}
 	targets := []string{}
 	if full {
-		for _, rel := range []string{"feishu-bots.json", "hub/identity/owner.md", "hub/knowledge", "hub/blobs/assets"} {
+		parts := []string{"hub/identity/owner.md", "hub/knowledge", "hub/blobs/assets"}
+		if !leavesOutBots(from) {
+			parts = append(parts, botsFile)
+		}
+		for _, rel := range parts {
 			src := filepath.Join(stage, rel)
 			targets = append(targets, rel)
 			if _, err := os.Stat(src); os.IsNotExist(err) {
@@ -376,7 +411,7 @@ func unopened(ctx context.Context, st *store.Store, keyPath string) (int, error)
 
 // leftToDo tells the owner what a restored Hub still needs from them. Other devices
 // are to come to hubURL, or to this computer when that is empty.
-func leftToDo(ctx context.Context, cfg appConfig, hubURL string) (steps []string) {
+func leftToDo(ctx context.Context, cfg appConfig, from, hubURL string) (steps []string) {
 	st, err := store.OpenReadOnly(ctx, cfg.dbPath())
 	if err != nil {
 		return nil
@@ -387,6 +422,14 @@ func leftToDo(ctx context.Context, cfg appConfig, hubURL string) (steps []string
 	}
 	if _, err := os.Stat(filepath.Join(cfg.Home, "owner-access.db")); err != nil {
 		steps = append(steps, say.T("用域名登录的话，把原来的 owner-access.db 也放到 %s", cfg.Home))
+	}
+	if leavesOutBots(from) {
+		file := filepath.Join(cfg.Home, botsFile)
+		if _, err := os.Stat(file); err == nil {
+			steps = append(steps, say.T("这个备份是旧版程序做的，里面没有写额外接的飞书应用。这里原有的 %s 没有动，打开它看看里面的应用还要不要", file))
+		} else {
+			steps = append(steps, say.T("这个备份是旧版程序做的，里面没有写额外接的飞书应用。接过的话，把原来那台电脑上的 feishu-bots.json 放到 %s", cfg.Home))
+		}
 	}
 	triggers, _ := st.ListTriggers(ctx)
 	if len(triggers) > 0 {
