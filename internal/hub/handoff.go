@@ -292,7 +292,10 @@ func (b *noteBody) addNow(ctx context.Context, h *Hub, m handoff) (map[string]bo
 		b.Now = append(b.Now, stepOf(run))
 		b.Said = strings.TrimSpace(b.Said + "\n" + run.ProgressBefore)
 	}
-	b.Said = strings.TrimSpace(b.Said + "\n" + m.taken.lastWords)
+	var answer string // written before the limit was reached
+	_ = h.store.Reader().QueryRowContext(ctx, `SELECT coalesce(r.content,'') FROM instructions i LEFT JOIN messages r ON r.id=json_extract(i.item,'$.reply_message_id') AND r.recalled=0
+ WHERE i.session_id=? AND i.delivery<>'queued' ORDER BY i.rowid DESC LIMIT 1`, m.from.ID).Scan(&answer)
+	b.Said = strings.TrimSpace(b.Said + "\n" + strings.TrimSpace(answer+"\n"+m.taken.lastWords))
 	return now, err
 }
 
