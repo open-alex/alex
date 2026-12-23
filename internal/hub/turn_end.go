@@ -57,7 +57,7 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 			ResetsAt   int64             `json:"resets_at"`
 		}
 		_ = json.Unmarshal(ev.Payload, &p)
-		p.Message = protocol.ScrubReport(p.Message) // an older device sends it as it is
+		p.Message = fitToShow(p.ErrorClass, p.Message) // an older device sends it as it is
 		missionErrMsg, broke = p.Message, trouble{p.ErrorClass, p.ResetsAt, p.Message}
 		h.circuit.RecordFailure(sess.NodeID, sess.Harness, broke.class, p.Message)
 		h.bus.Publish("node.updated", map[string]any{"node_id": sess.NodeID})

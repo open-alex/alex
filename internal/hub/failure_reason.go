@@ -77,6 +77,16 @@ func (t trouble) String() string {
 	return tag + "] " + t.report
 }
 
+// fitToShow takes out what the owner's screen must not show. Where the device
+// itself says which directory it could not use, that stays as it is.
+func fitToShow(class domain.ErrorClass, report string) string {
+	switch class {
+	case domain.ErrNotReady, domain.ErrPolicyBlocked, domain.ErrNoWorkdir:
+		return protocol.Scrub(report)
+	}
+	return protocol.ScrubReport(report)
+}
+
 func readTrouble(message string) (t trouble, ok bool) {
 	tag, report, ok := strings.Cut(message, "]")
 	if !ok || !strings.HasPrefix(tag, "[error") {
@@ -105,7 +115,7 @@ func whyStopped(status, message string, now time.Time) stopping {
 		return stopping{Why: say.T("没能交给设备执行"), Next: say.T("确认设备在线，再%s重新说一遍")}
 	}
 	t, _ := readTrouble(message)
-	s := stopping{Next: say.T("%s说「继续」"), Detail: feishuTruncatePlain(protocol.ScrubReport(t.report), 160)}
+	s := stopping{Next: say.T("%s说「继续」"), Detail: feishuTruncatePlain(fitToShow(t.class, t.report), 160)}
 	switch t.class {
 	case domain.ErrRateLimit:
 		s.Why, s.Next = say.T("模型限流，或额度用完了"), say.T("等额度恢复后%s说「继续」，或者换个模型")

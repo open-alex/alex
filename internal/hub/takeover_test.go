@@ -494,6 +494,37 @@ func TestAFailureShowsNoSecrets(t *testing.T) {
 	}
 }
 
+// The device itself says which directory it could not use. The owner has to find
+// it, so it stays as it is, and only secrets are taken out.
+func TestADirectoryIsNamedAsItIs(t *testing.T) {
+	for class, said := range map[domain.ErrorClass]string{
+		domain.ErrNotReady:      "目录 /Users/lin/work/手册 不存在，请先在设备上建好",
+		domain.ErrPolicyBlocked: "工作目录 /Users/lin/secret 不在这台设备允许的范围里，允许 /Users/lin/work",
+		domain.ErrNoWorkdir:     "没有这个目录：/home/lin/手册",
+	} {
+		t.Run(string(class), func(t *testing.T) {
+			t.Parallel()
+			h, mac, mock := feishuDesk(t)
+			res := tellFeishu(t, h, "om_a", "整理值班手册")
+			cmd := mac.dispatched(1)
+			mac.event(cmd.SessionID, protocol.EventSessionError, ending(cmd, map[string]any{"error_class": class, "message": said + "，password=made-up-hunter2"}))
+			waitForCondition(t, 5*time.Second, func() bool { return strings.Contains(mock.under("om_a"), "没做完") }, "the end to reach Feishu")
+			var page struct{ Stops map[string]stopping }
+			if err := json.Unmarshal(webCall(t, h, "GET", "/api/v1/threads/"+string(res.ThreadID), nil, nil).Body.Bytes(), &page); err != nil || len(page.Stops) != 1 {
+				t.Fatal(page, err)
+			}
+			for _, stop := range page.Stops {
+				if !strings.Contains(stop.Detail, said) || strings.Contains(stop.Detail, "hunter2") {
+					t.Errorf("the page says %+v", stop)
+				}
+			}
+			if text := mock.under("om_a"); class != domain.ErrNoWorkdir && !strings.Contains(text, said) || strings.Contains(text, "hunter2") {
+				t.Errorf("Feishu says %s", text)
+			}
+		})
+	}
+}
+
 // Under the permission where the owner is asked first, Codex may only read by
 // itself, whoever chose it and whatever was allowed in between. Under the other
 // permissions it does what they say, and Alex adds no questions of its own.
