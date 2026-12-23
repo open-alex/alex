@@ -564,8 +564,51 @@ func TestAScheduledTaskStoppedInLineDoesNotCount(t *testing.T) {
 			busy = mac.dispatched(2) // the first run is under way and stays counted
 			continue
 		}
-		mustStop(t, h, runs[1].Item.ThreadID, "")
+		run := runs[1].Item.ThreadID
+		mustStop(t, h, run, "")
+		counts(1)
+		// What the owner says there himself is no run.
+		if res := tell(t, h, run, "那就明天再看", nil); !res.Queued {
+			t.Fatalf("%+v", res)
+		}
+		mustStop(t, h, run, "")
 		counts(1)
 		mac.noMore(2)
+	}
+}
+
+// A scheduled task was at work until the limit of its account. Whoever takes over
+// waits in line and never gets to it. The task ran once all the same.
+func TestAScheduledTaskCountsAlthoughNobodyFinishesIt(t *testing.T) {
+	t.Parallel()
+	h, mac := ownerDesk(t)
+	if w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]string{{"harness": "cc"}, {"harness": "fake"}}, "is_default": true}, nil); w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	if err := setDeviceTurns(t.Context(), h, mac.id, 1); err != nil {
+		t.Fatal(err)
+	}
+	ag, _, err := h.EnsureDefaults(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, err := h.store.CreateTrigger(t.Context(), domain.Trigger{AgentID: ag.ID, Name: "巡检", Kind: "event", EventTopic: "x", Prompt: "看一遍值班手册", Tier: "workhorse", Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := h.FireTriggerByID(t.Context(), task.ID); err != nil {
+		t.Fatal(err)
+	}
+	run := mac.dispatched(1)
+	mac.works(run, "cli-1")
+	chat(t, h, "别的事排着", map[string]string{"harness": "cc"}) // gets the free place first
+	mac.event(run.SessionID, protocol.EventSessionError, ending(run, map[string]any{"error_class": domain.ErrRateLimit, "message": "429"}))
+	waitForCondition(t, 3*time.Second, func() bool {
+		turns, err := h.store.LiveTurns(t.Context(), run.ThreadID)
+		return err == nil && len(turns) == 1 && turns[0].State == "queued" && turns[0].Item.SessionID != run.SessionID
+	}, "somebody else to wait in line with it")
+	mustStop(t, h, run.ThreadID, "")
+	if tr, err := h.store.GetTrigger(t.Context(), task.ID); err != nil || tr.RunCount != 1 {
+		t.Errorf("it says it ran %d times (%v)", tr.RunCount, err)
 	}
 }
