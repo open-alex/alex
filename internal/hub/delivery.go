@@ -114,10 +114,14 @@ func (h *Hub) rehydrateQueue(ctx context.Context, d store.Delivery, th domain.Th
 	p.PrefixBlock = prefix.SystemText
 	if th.MissionID != "" {
 		m, _, err := h.store.GetMission(ctx, th.MissionID)
-		if err != nil || m.Status != domain.MissionActive || it.Advance != nil && (it.Advance.State == "paused" || m.CurrentRevisionNo != it.Advance.Revision) {
+		// What is said around a closed goal is not for it any more.
+		talk := err == nil && d.Source == "chat" && (m.Status == domain.MissionCompleted || m.Status == domain.MissionArchived)
+		if !talk && (err != nil || m.Status != domain.MissionActive || it.Advance != nil && (it.Advance.State == "paused" || m.CurrentRevisionNo != it.Advance.Revision)) {
 			return QueuedTurn{}, say.Errorf("目标已暂停或更改")
 		}
-		p.LedgerBlock, _ = h.turnDelta(ctx, sess, p.ResumeRef != "", ownerContext{}, m.Ledger, "")
+		if !talk {
+			p.LedgerBlock, _ = h.turnDelta(ctx, sess, p.ResumeRef != "", ownerContext{}, m.Ledger, "")
+		}
 	}
 	if !h.restoreObservation(ctx, d, th, &p) {
 		return QueuedTurn{}, say.Errorf("排队期间项目范围已变化，请核对")
@@ -322,7 +326,11 @@ func (h *Hub) continueInterrupted(ctx context.Context, d store.Delivery, th doma
 		tag = "mbx"
 	}
 	next := domain.NewID(tag)
-	p := protocol.DispatchCommandParams{SkillDigest: digest, CommandID: next, PriorCommandID: d.Item.ID, SessionID: sess.ID, ThreadID: th.ID,
+	first, err := markedAskFirst(ctx, h, sess.ID)
+	if err != nil {
+		return false
+	}
+	p := protocol.DispatchCommandParams{SkillDigest: digest, AskFirst: first, CommandID: next, PriorCommandID: d.Item.ID, SessionID: sess.ID, ThreadID: th.ID,
 		Harness: sess.Harness, Model: sess.Model, Effort: sess.Effort, PermissionMode: sess.PermissionMode, CWD: sess.CWD,
 		ScopeRoots: sess.ScopeRoots, ResumeRef: sess.CLISessionRef, PrefixBlock: prefix.SystemText, ToolsHash: prefix.ToolsHash, PrefixHash: prefix.PrefixHash,
 		UserPrompt: "执行节点重启，已重新接入原会话。先核对上次进度，只续做同一目标中尚未完成的部分。不得重复已发生的操作，结果不确定就停下说明。"}

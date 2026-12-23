@@ -395,3 +395,57 @@ func TestMissionRemembersWhereItWasTold(t *testing.T) {
 		}
 	}
 }
+
+// A goal that is done does not keep the owner from talking on. What waited in
+// line goes out after a restart, as it would have without one.
+func TestWordsInLineAfterTheGoalIsClosed(t *testing.T) {
+	for _, tc := range []struct {
+		status domain.MissionStatus
+		before bool // it was closed before they were said
+		goes   bool
+	}{{domain.MissionCompleted, true, true}, {domain.MissionArchived, true, true}, {domain.MissionCompleted, false, true}, {domain.MissionBlocked, false, false}} {
+		t.Run(fmt.Sprint(tc.status, tc.before), func(t *testing.T) {
+			t.Parallel()
+			h, mac := ownerDesk(t)
+			if err := setDeviceTurns(t.Context(), h, mac.id, 1); err != nil {
+				t.Fatal(err)
+			}
+			a := chat(t, h, "整理值班手册", map[string]string{"harness": "cc"})
+			mac.done(mac.dispatched(1))
+			th, err := h.store.GetThread(t.Context(), a.ThreadID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			m, _, err := h.store.CreateLinkedMission(t.Context(), domain.Mission{AgentID: th.AgentID, Title: "值班手册"}, "值班手册", nil, nil, "owner", "", a.ThreadID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			turn := func() {
+				if err := h.store.UpdateMissionStatus(t.Context(), m.ID, tc.status); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.before {
+				turn()
+			}
+			chat(t, h, "别的事占着", map[string]string{"harness": "cc"})
+			busy := mac.dispatched(2)
+			if res := tell(t, h, a.ThreadID, "再说说排班的规矩", nil); !res.Queued {
+				t.Fatalf("not in line: %+v", res)
+			}
+			if !tc.before {
+				turn()
+			}
+			h = rebootHub(t, h, mac, busy.SessionID)
+			mac.rest(2)
+			if !tc.goes {
+				waitForCondition(t, 3*time.Second, func() bool { return h.AtRest(t.Context(), a.ThreadID) }, "the words to be given up")
+				mac.noMore(2)
+				return
+			}
+			if cmd := mac.dispatched(3); cmd.ThreadID != a.ThreadID || cmd.UserPrompt != "再说说排班的规矩" {
+				t.Fatalf("%+v", cmd)
+			}
+		})
+	}
+}

@@ -171,14 +171,18 @@ func asksFirst(ctx context.Context, h *Hub, req SendRequest, prior *domain.Sessi
 		chosen := strings.TrimSpace(string(req.Harness))
 		return req.taken != nil || to.Tier != "" && to.Tier == prior.Tier && (chosen == "" || strings.EqualFold(chosen, "auto")), nil
 	}
-	mark, err := h.store.GetSystemState(ctx, askFirstKey+string(prior.ID))
+	return markedAskFirst(ctx, h, prior.ID)
+}
+
+const askFirstKey = "ask-first:"
+
+func markedAskFirst(ctx context.Context, h *Hub, id domain.SessionID) (bool, error) {
+	mark, err := h.store.GetSystemState(ctx, askFirstKey+string(id))
 	if errors.Is(err, sql.ErrNoRows) {
 		err = nil
 	}
 	return mark == "1", err
 }
-
-const askFirstKey = "ask-first:"
 
 // aside is what Alex adds below a failure.
 func aside(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session, text string) string {
