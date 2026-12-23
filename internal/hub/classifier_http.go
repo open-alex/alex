@@ -1,7 +1,6 @@
 package hub
 
 import (
-	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -146,10 +145,10 @@ func answerRoute(h *Hub, w http.ResponseWriter, r *http.Request, body any, do fu
 	writeJSON(w, http.StatusOK, res)
 }
 
-// moveRoute sends a sentence that went to the wrong conversation to another one,
 // leave stops the turn that a sentence began in a conversation it is taken out
 // of. Whatever else was said to that turn, or waits behind it, is none of that
-// sentence's business: it goes out as soon as the turn is over.
+// sentence's business: it goes out as soon as the turn is over, unless the turn
+// got everything done all the same, as on a device the stop did not reach.
 func leave(ctx context.Context, h *Hub, msg domain.Message) (note string, err error) {
 	defer goOn(ctx, h, msg.ThreadID, "") // it may be over at once
 	ctx, release := hold(ctx, h, msg.ThreadID)
@@ -163,34 +162,40 @@ func leave(ctx context.Context, h *Hub, msg domain.Message) (note string, err er
 		return say.T("原来在做的事听到过这句，仍在继续；不要它了就点停止。"), nil
 	}
 	turn := live[k].Item.ID
-	said, err := h.InterruptThread(ctx, msg.ThreadID, "moved")
+	heard, err := h.store.FollowupsOf(ctx, turn)
 	if err != nil {
-		return say.T("因为它开始的这一轮：%s", failureReason(ctx, h, err)), nil
-	}
-	last, _, err := h.store.LastTurn(ctx, msg.ThreadID)
-	words, e := h.store.Followups(ctx, msg.ThreadID)
-	if err = cmp.Or(err, e); err != nil {
 		return "", err
 	}
-	if last.Item.ID == turn && last.Item.StopAt != nil { // and not done just before
-		heard, err := h.store.FollowupsOf(ctx, turn)
-		if err != nil {
-			return "", err
+	mark := func(past string) {
+		for _, f := range heard {
+			if f.Past = past; f.Message != msg.ID {
+				_, _ = h.store.MoveFollowup(ctx, f, store.FollowupSent)
+			}
 		}
-		words = append(words, heard...)
+	}
+	mark(turn) // endTurn gives them back
+	said, err := h.InterruptThread(ctx, msg.ThreadID, "moved")
+	if err != nil {
+		mark("")
+		return say.T("因为它开始的这一轮：%s", failureReason(ctx, h, err)), nil
+	}
+	words, err := h.store.Followups(ctx, msg.ThreadID)
+	if err != nil {
+		return "", err
 	}
 	for _, f := range words {
-		if f.Message == msg.ID || f.Status != store.FollowupHeld && f.Status != store.FollowupSent {
+		if f.Message == msg.ID || f.Status != store.FollowupHeld {
 			continue
 		}
-		f.Status, f.Turn, f.Past = store.FollowupHeld, "", turn
-		if _, err = h.store.MoveFollowup(ctx, f, store.FollowupHeld, store.FollowupSent); err != nil {
+		f.Past = turn
+		if _, err = h.store.MoveFollowup(ctx, f, store.FollowupHeld); err != nil {
 			return "", err
 		}
 	}
 	return say.T("因为它开始的这一轮：%s", said), nil
 }
 
+// moveRoute sends a sentence that went to the wrong conversation to another one,
 // or to a new one. What the wrong one began because of it is stopped.
 func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, who SendRequest) (SendResult, error) {
 	if !h.verifiedOwner(ctx, who.ownerBinding) {

@@ -552,6 +552,7 @@ func talks(ctx context.Context, h *Hub, places []place) (out []decide.Talk, just
 	for i, p := range places {
 		t := decide.Talk{ID: fmt.Sprintf("T%d", i+1), Title: plainLabel(cleanThreadTitle(p.Title), 30), Status: standing(h.now(), p), Running: p.running}
 		msgs, _ := h.store.ListMessages(ctx, p.ID, 12)
+		var said time.Time
 		answer := "(still working on it)"
 		if !p.running {
 			answer = "(no answer: " + t.Status + ")"
@@ -561,7 +562,7 @@ func talks(ctx context.Context, h *Hub, places []place) (out []decide.Talk, just
 			switch {
 			case m.Recalled:
 			case m.SenderType == "user" && t.LastUser == "":
-				t.LastUser = text()
+				t.LastUser, said = text(), m.CreatedAt
 				if m.CreatedAt.After(last) && slices.Contains([]string{"web", entryFeishu, "cli"}, m.SenderID) {
 					last, just = m.CreatedAt, decide.Just{In: t.ID, Assistant: answer}
 				}
@@ -572,7 +573,7 @@ func talks(ctx context.Context, h *Hub, places []place) (out []decide.Talk, just
 		// What still waits for its turn is not among the messages, but was said last.
 		waits, _ := h.store.Followups(ctx, p.ID)
 		for _, f := range slices.Backward(waits) {
-			if channel := unpack(f).Channel; slices.Contains([]string{"web", entryFeishu, "cli"}, channel) {
+			if channel := unpack(f).Channel; f.At.After(said) && slices.Contains([]string{"web", entryFeishu, "cli"}, channel) {
 				t.LastUser = forClassifier(cleanThreadTitle(f.Text), i)
 				if f.At.After(last) {
 					last, just = f.At, decide.Just{In: t.ID, Assistant: "(has not got to it yet)"}

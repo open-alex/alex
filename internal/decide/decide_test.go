@@ -176,7 +176,6 @@ func TestSmallTalkOrNewIsNoReasonToAsk(t *testing.T) {
 	}
 }
 
-// Which of two running tasks is to stop gets asked once more, and only then.
 // "Drop it" right after something else was finished or failed is about that. The
 // question whether it is an order to stop has to know what was said last.
 func TestOrderToStopIsJudgedByWhatWasSaidLast(t *testing.T) {
@@ -196,6 +195,7 @@ func TestOrderToStopIsJudgedByWhatWasSaidLast(t *testing.T) {
 	}
 }
 
+// Which of two running tasks is to stop gets asked once more, and only then.
 func TestAskAgainWhichToStop(t *testing.T) {
 	two := Route([]Talk{{ID: "T1", Title: "迁移", Running: true}, {ID: "T2", Title: "迁移"}, {ID: "T3", Title: "报表", Running: true}}, Just{}, "停一下迁移那件")
 	two.Also = Where([]Spot{{ID: "D1"}}, nil, "")

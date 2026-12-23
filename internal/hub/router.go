@@ -544,14 +544,15 @@ func asking(a decide.Answer, real func(string) string, places, near []place, las
 		if verb == decide.Stop {
 			running = slices.Insert(slices.DeleteFunc(running, func(r string) bool { return r == id }), 0, id)
 		}
-		for _, r := range running[:min(len(running), 3)] {
+		listed := min(len(running), 3)
+		for _, r := range running[:listed] {
 			add(decide.Stop + "_" + r)
 		}
 		if all > 1 {
 			add(decide.StopAll)
 		}
-		if all > 3 {
-			q.Text = say.T("你是要停下在跑的事吗？现在都没有停。有 %d 件在跑，这里只列了 3 件，别的要点开它再停：", all)
+		if listed > 0 && all > listed {
+			q.Text = say.T("你是要停下在跑的事吗？现在都没有停。有 %d 件在跑，这里只列了 %d 件，别的要点开它再停：", all, listed)
 		}
 		if verb == decide.Stop && len(running) < 3 {
 			add(decide.Say + "_" + id)
