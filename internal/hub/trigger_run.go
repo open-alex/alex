@@ -105,7 +105,7 @@ func tendTrigger(ctx context.Context, h *Hub, id domain.TriggerID) (began bool) 
 	case errors.As(err, &wait):
 		waitTrigger(ctx, h, tr, wait.why)
 	case say.Ours(err) && !errors.Is(err, ErrNoCapable):
-		refuseTrigger(ctx, h, tr, inWords(err), now)
+		refuseTrigger(ctx, h, tr, firstSentence(failureReason(ctx, h, err)), now)
 	default: // a device that is away or slow, or trouble of our own: it may well work in a while
 		waitTrigger(ctx, h, tr, firstSentence(failureReason(ctx, h, err)))
 	}

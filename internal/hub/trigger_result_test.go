@@ -603,3 +603,204 @@ func TestNextRunIsWorkedOutByTheHub(t *testing.T) {
 		t.Fatalf("%d %s", code, said)
 	}
 }
+
+func (r *awayRig) task(fields map[string]any) domain.TriggerID {
+	r.Helper()
+	body := map[string]any{"name": "晨报", "kind": "interval", "schedule_expr": "1h", "prompt": "写一份晨报", "enabled": true}
+	for k, v := range fields {
+		body[k] = v
+	}
+	w := r.web("POST", "/api/v1/triggers", body)
+	var tr domain.Trigger
+	if err := json.Unmarshal(w.Body.Bytes(), &tr); w.Code != http.StatusOK || err != nil {
+		r.Fatalf("create the task: %d %s", w.Code, w.Body.String())
+	}
+	return tr.ID
+}
+
+// run lets an hour pass and returns the turn the task began.
+func (r *awayRig) run() SendResult {
+	r.Helper()
+	r.forward(time.Hour)
+	if n := r.h.TickTriggers(r.Context()); n != 1 {
+		r.Fatalf("%d tasks started", n)
+	}
+	list, err := r.h.store.ListSessionsByStatus(r.Context(), domain.SessionRunning)
+	if err != nil || len(list) != 1 {
+		r.Fatalf("running: %+v %v", list, err)
+	}
+	return SendResult{SessionID: list[0].ID, ThreadID: list[0].ThreadID}
+}
+
+func (r *awayRig) answers(res SendResult, text string) {
+	r.Helper()
+	if text != "" {
+		r.device(res, protocol.EventAssistantMessage, map[string]any{"text": text})
+	}
+	r.finish(res)
+	waitForCondition(r.T, 3*time.Second, func() bool { return r.h.AtRest(r.Context(), res.ThreadID) }, "the run to be wound up")
+}
+
+// What a task found comes to the owner as an answer he can reply to.
+func TestFeishuGetsWhatATaskFound(t *testing.T) {
+	r := started(t)
+	r.task(map[string]any{"report": "feishu"})
+	first := r.run()
+	r.answers(first, "昨晚三个服务都正常，磁盘还剩 **40%**。")
+	r.wait(time.Second)
+	r.want(1, "晨报", "昨晚三个服务都正常", "40%", linkTo(first))
+	if card := r.cards()[0]; strings.Contains(card, "下一步") || strings.Contains(card, "已停下") {
+		t.Errorf("reads like something went wrong: %s", card)
+	}
+	r.wait(time.Minute)
+	r.restart()
+	r.wait(time.Minute)
+	r.want(1)
+
+	card := ""
+	if rows := r.rows(); len(rows) == 1 {
+		var st noticeState
+		_ = json.Unmarshal([]byte(rows[0].PayloadJSON), &st)
+		card = st.Message
+	}
+	res, err := r.h.HandleFeishuInbound(t.Context(), FeishuInboundEvent{MessageID: "om_more", ParentID: card, ChatID: "oc_owner", ChatType: "p2p", SenderID: "ou_owner", MsgType: "text",
+		Text: "磁盘主要是谁占的", ownerBinding: feishuOwnerBinding(r.h.GetFeishuConfig(t.Context()))})
+	if card == "" || err != nil || res.ThreadID != first.ThreadID {
+		t.Fatalf("a reply to card %q went to %s, want %s: %v", card, res.ThreadID, first.ThreadID, err)
+	}
+	r.finish(res)
+
+	r.answers(r.run(), "")
+	r.wait(time.Second)
+	r.want(2, "晨报", "没有文字答复")
+}
+
+// Feishu was out of reach while the task ran twice more.
+func TestFeishuGetsOnlyTheLastOfWhatATaskFound(t *testing.T) {
+	r := started(t)
+	r.task(map[string]any{"report": "feishu"})
+	r.online(false)
+	r.answers(r.run(), "第一份")
+	r.wait(time.Minute)
+	r.answers(r.run(), "第二份")
+	r.wait(time.Minute)
+	r.online(true)
+	r.wait(5 * time.Minute)
+	r.want(1, "第二份")
+	r.wait(5 * time.Minute)
+	r.want(1)
+}
+
+// Where the answer goes is the owner's choice. A reminder comes to him by itself.
+func TestTaskAnswersGoWhereTheOwnerWantsThem(t *testing.T) {
+	for name, tc := range map[string]struct {
+		fields map[string]any
+		want   int
+	}{
+		"every hour":               {nil, 0},
+		"once":                     {map[string]any{"kind": "once", "schedule_expr": "+1h"}, 1},
+		"once, only on the page":   {map[string]any{"kind": "once", "schedule_expr": "+1h", "report": "web"}, 0},
+		"every hour, on the phone": {map[string]any{"report": "feishu"}, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := started(t)
+			r.task(tc.fields)
+			r.answers(r.run(), "都正常")
+			r.wait(time.Minute)
+			r.want(tc.want)
+		})
+	}
+	t.Run("not what it found before he asked for it", func(t *testing.T) {
+		r := started(t)
+		id := r.task(nil)
+		r.answers(r.run(), "旧的一份")
+		if w := r.web("PATCH", "/api/v1/triggers/"+string(id), map[string]any{"report": "feishu"}); w.Code != http.StatusOK {
+			t.Fatal(w.Body.String())
+		}
+		r.wait(time.Minute)
+		r.want(0)
+		r.answers(r.run(), "新的一份")
+		r.wait(time.Minute)
+		r.want(1, "新的一份")
+	})
+}
+
+// A task that never began has no conversation that says so.
+func TestFeishuSaysATaskDidNotRun(t *testing.T) {
+	r := started(t)
+	if err := r.h.store.UpsertNode(t.Context(), domain.Node{ID: "nod_mini", Name: "mini"}); err != nil {
+		t.Fatal(err)
+	}
+	pid := project(t, r.h, "值班", store.ProjectFolder{NodeID: "nod_test", Path: "/work/oncall"})
+	id := r.task(map[string]any{"project_id": pid, "target_node": "TestNode"})
+	// Then the project moves to another computer.
+	if _, err := r.h.store.SaveProject(t.Context(), store.Project{ID: pid, Name: "值班", Folders: []store.ProjectFolder{{NodeID: "nod_mini", Path: "/work/oncall"}}}); err != nil {
+		t.Fatal(err)
+	}
+	miss := func() {
+		t.Helper()
+		r.forward(time.Hour)
+		if n := r.h.TickTriggers(t.Context()); n != 0 {
+			t.Fatalf("%d tasks started", n)
+		}
+	}
+	miss()
+	r.wait(40 * time.Second)
+	r.want(0)
+	r.wait(10 * time.Second)
+	r.want(1, "晨报", "没跑成", "没有「值班」的目录", "mini", "automations")
+	if card := r.cards()[0]; strings.Contains(card, "%s") {
+		t.Errorf("%s", card)
+	}
+	owner := func() (out []ProgressItem) {
+		p, err := r.h.progress(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, it := range p.Owner {
+			if it.Trigger == id {
+				out = append(out, it)
+			}
+		}
+		return out
+	}
+	if got := owner(); len(got) != 1 || !strings.Contains(got[0].Title, "晨报") || !strings.Contains(got[0].Detail, "没有「值班」的目录") {
+		t.Fatalf("waiting for the owner: %+v", got)
+	}
+	r.restart()
+	miss()
+	r.wait(time.Minute)
+	r.want(1) // once is enough while it is the same trouble
+	miss()
+	r.h.TickTriggers(t.Context())
+	r.wait(time.Minute)
+	r.want(2, "晨报", "已停用", "3 次")
+	if got := must(r.h.store.GetTrigger(t.Context(), id)); got.Enabled {
+		t.Fatal("still tried")
+	}
+	if w := r.web("PATCH", "/api/v1/triggers/"+string(id), map[string]any{"project_id": "", "enabled": true}); w.Code != http.StatusOK {
+		t.Fatal(w.Body.String())
+	}
+	if got := owner(); len(got) != 0 {
+		t.Fatalf("put right and still listed: %+v", got)
+	}
+	r.answers(r.run(), "好了")
+	r.wait(time.Minute)
+	r.want(2)
+}
+
+// The computer was off for longer than a reminder is made up for.
+func TestFeishuSaysAReminderWasMissed(t *testing.T) {
+	r := started(t)
+	conn := r.h.nodes.conn("nod_test")
+	r.h.nodes.detachConn("nod_test", conn)
+	r.task(map[string]any{"name": "交周报", "kind": "once", "schedule_expr": "+1h"})
+	r.forward(time.Hour)
+	r.h.TickTriggers(t.Context())
+	r.wait(time.Hour)
+	r.want(0)
+	r.forward(24 * time.Hour)
+	r.h.TickTriggers(t.Context())
+	r.wait(time.Minute)
+	r.want(1, "交周报", "没跑成", "不在线", "重新定个时间")
+}

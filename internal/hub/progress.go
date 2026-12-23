@@ -32,6 +32,7 @@ type ProgressItem struct {
 	Verified   bool                `json:"verified,omitempty"` // done, and the receipts prove it
 	Unassigned bool                `json:"unassigned,omitempty"`
 	Notice     *PageNotice         `json:"notice,omitempty"`
+	Trigger    domain.TriggerID    `json:"trigger_id,omitempty"` // a scheduled task that did not run when it should have
 }
 type Progress struct {
 	Conditions  []WaitInfo     `json:"conditions"`
@@ -254,6 +255,11 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 			p.Owner = append(p.Owner, r)
 		}
 	}
+	missed, e := missedItems(ctx, h)
+	if e != nil {
+		return p, e
+	}
+	p.Owner = append(p.Owner, missed...)
 	for i, r := range p.Doing {
 		if t := tm[r.Thread]; t.Status == "queued" || t.Status == "running" || t.Status == "starting" {
 			if state, text := whereAt(ctx, h, t); state != "running" {

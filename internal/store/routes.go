@@ -146,7 +146,7 @@ func (s *Store) ReopenOutbox(ctx context.Context, id domain.OutboxID) error {
 // ThreadOfNotice finds the conversation of a card Alex sent by itself. A card
 // about several of them names none.
 func (s *Store) ThreadOfNotice(ctx context.Context, card string) (id domain.ThreadID, err error) {
-	err = s.reader.QueryRowContext(ctx, `WITH told AS (SELECT replace(substr(idempotency_key,8),'void-','') AS about FROM outbox
+	err = s.reader.QueryRowContext(ctx, `WITH told AS (SELECT replace(replace(substr(idempotency_key,8),'void-',''),'job-','') AS about FROM outbox
   WHERE ?1<>'' AND idempotency_key LIKE 'notice-%' AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json,'$.message_id') END=?1),
  talk AS (SELECT thread_id FROM messages WHERE id IN (SELECT about FROM told) UNION SELECT thread_id FROM approvals WHERE id IN (SELECT about FROM told))
  SELECT max(thread_id) FROM talk HAVING count(*)=1`, card).Scan(&id)
