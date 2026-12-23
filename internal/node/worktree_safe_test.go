@@ -219,6 +219,21 @@ func TestMergeKeepsWhatAFilterTookOutBefore(t *testing.T) {
 	}
 }
 
+// Looking at a file must not touch what Git has in there, or it would seem that
+// somebody else did.
+func TestCleanByForceWithOutputInARepositoryInside(t *testing.T) {
+	t.Parallel()
+	o := newOwnDir(t, withSub)
+	o.own("git -c protocol.file.allow=always submodule --quiet update --init; cd lib; " + strips + "echo 'lib filter=strip' > $(git rev-parse --git-path info/attributes); echo out: 1 >> lib")
+	diff := WorktreeDiff{WorktreePath: o.WorktreePath, RepoRoot: o.RepoRoot}
+	if err := errors.Join(diff.AddLosses(t.Context()), CleanWorktree(t.Context(), o.WorktreeRecord, true, diff.LossesKey)); err != nil || isDir(o.WorktreePath) {
+		t.Errorf("lists %q, %v", diff.Losses, err)
+	}
+	if !strings.Contains(strings.Join(diff.Losses, "\n"), "lib/lib") {
+		t.Errorf("lists %q", diff.Losses)
+	}
+}
+
 // Others give it all back, as Git LFS does, or have nothing to take out.
 func TestMergeLetsGoOfWhatAFilterGivesBack(t *testing.T) {
 	t.Parallel()
