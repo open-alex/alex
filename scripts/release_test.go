@@ -402,6 +402,7 @@ func (s *station) evidence(program, commit string) string {
 		"eval.log":                "Eval Compare: PASS (pass_delta=+0.00%)\n",
 		"candidate.json":          `{"passed_tasks":20,"total_tasks":20,"security_bypass":0}`,
 		"gates.json":              `{"missing":[],"failed":[],"skipped":["TestScenariosLive"],"unexpected":[]}`,
+		"linux/result.json":       fmt.Sprintf(`{"result":"passed","reason":"","commit":%q}`, commit),
 		"local/flows.json":        `{"tests":[{"file":"chat.spec.js"}],"failed":[],"missing":[]}`,
 		"local/report/index.html": "<html>",
 	} {
@@ -654,17 +655,6 @@ func TestReleaseChecksWithoutTouchingTheStation(t *testing.T) {
 		t.Error("candidate with a test left out accepted")
 	}
 	s.expect(out, "Go 用例没有全部通过")
-
-	onLinux := filepath.Join(s.evidence(built.update, built.next), "linux")
-	s.write(filepath.Join(filepath.Base(untested), "linux/gates.json"), `{"missing":["G07"],"failed":["TestScenariosS"],"skipped":[],"unexpected":[]}`)
-	out, err = s.release("", 30, "--evidence", untested, "apply")
-	if err == nil {
-		t.Error("candidate that failed on Linux accepted")
-	}
-	s.expect(out, "在 Linux 上没有全部通过")
-	if err := os.RemoveAll(onLinux); err != nil {
-		t.Fatal(err)
-	}
 
 	s.write("never-starts", fmt.Sprintf("#!/bin/sh\n[ \"$1 $2\" = 'hub serve' ] && { echo 端口配置损坏 >&2; exit 1; }\nexec '%s' \"$@\"\n", built.update))
 	out, err = s.release("", 30, "--evidence", s.evidence(filepath.Join(s.dir, "never-starts"), built.next), "apply")
@@ -1010,5 +1000,70 @@ func TestNewProgramBacksUpAnOlderRunningDatabase(t *testing.T) {
 	restored.Env = append(restored.Env, "ALEX_HOME="+filepath.Join(s.dir, "restored"))
 	if text, err := restored.CombinedOutput(); err != nil {
 		t.Fatalf("backup is not usable by the running version: %v\n%s", err, text)
+	}
+}
+
+// Linux is where the last versions broke. A release needs its yes, from this Mac
+// or from GitHub, and says where it has it from, in a check as well.
+func TestReleaseNeedsAWordFromLinux(t *testing.T) {
+	s := newStation(t)
+	evidence := s.evidence(built.update, built.next)
+	result := filepath.Join(filepath.Base(evidence), "linux/result.json")
+	left := func(result, reason, commit string) string {
+		return fmt.Sprintf(`{"result":%q,"reason":%q,"commit":%q}`, result, reason, commit)
+	}
+	for _, tc := range []struct{ name, here, status, conclusion, says string }{
+		{"it failed here", left("failed", "Go 用例没有全部通过", built.next), "completed", "success", "Go 用例没有全部通过"},
+		{"it did not run here and is still running there", left("not_run", "容器服务没有开", built.next), "in_progress", "", "容器服务没有开"},
+		{"it did not run here and was not pushed", left("not_run", "容器服务没有开", built.next), "", "", "容器服务没有开"},
+		{"it broke off without a word", "", "", "", "没有留下结果"},
+		{"it ran for something else", left("passed", "", built.old), "", "", built.old[:8]},
+		{"it is not known what it says", `{"result":"fine"}`, "", "", "没有留下结果"},
+	} {
+		s.write(result, tc.here)
+		if s.onGitHub(tc.status, tc.conclusion); tc.status == "" {
+			s.write("github-list", "[]")
+		}
+		out, err := s.release("", 30, "--evidence", evidence, "apply")
+		if err == nil {
+			t.Fatalf("%s: released all the same", tc.name)
+		}
+		s.expect(out, "Linux", tc.says, "正式站没有动")
+		if tc.name != "it failed here" {
+			s.expect(out, "--without-linux")
+			// The check goes on, and does not keep it to itself.
+			if out, err = s.release("", 30, "--evidence", evidence); err != nil {
+				t.Errorf("%s: %v", tc.name, err)
+			}
+			s.expect(out, "Linux", tc.says, "--without-linux", "试装：")
+		} else if _, err = s.release("", 30, "--evidence", evidence, "--without-linux", "apply"); err == nil {
+			t.Error("released what failed on Linux")
+		}
+	}
+	if calls := s.calls(); calls != "" {
+		t.Fatalf("services were touched:\n%s", calls)
+	}
+
+	s.write(result, left("passed", "", built.next))
+	out, err := s.release("", 30, "--evidence", evidence)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.expect(out, "Linux：本机跑过，通过")
+
+	s.write(result, left("not_run", "容器服务没有开", built.next))
+	s.onGitHub("completed", "success")
+	if out, err = s.release("", 30, "--evidence", evidence); err != nil {
+		t.Fatal(err)
+	}
+	s.expect(out, "Linux：本机没有跑", "GitHub 上通过了", "https://example.invalid/runs/7")
+
+	// An urgent fix need not wait for either. That is said and written down.
+	s.write("github-list", "[]")
+	out, _ = s.release("", 30, "--evidence", evidence, "--without-linux", "apply")
+	s.expect(out, "没有 Linux 的结果", "--without-linux", "已换到 "+built.next[:8])
+	s.expectLive(built.next)
+	if _, record := s.record(); !strings.Contains(fmt.Sprint(record["linux"]), "容器服务没有开") {
+		t.Errorf("not in the record: %v", record)
 	}
 }

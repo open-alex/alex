@@ -248,12 +248,34 @@ def free_to_switch(site, now, broken, interrupt):
     require(broken or not absent, f"设备 {'、'.join(absent)} 现在就不在线，换完没法确认它连得回来，正式站没有动")
 
 
-# ---- GitHub 上的检查 ----
-# 回归跑在 macOS 上，这一份跑在 Linux 上。两边不一样时，只看回归发现不了。
+# ---- Linux 上的检查 ----
+# 回归跑在 macOS 上。两边不一样时，只看回归发现不了。Linux 那一份在本机的容器里或 GitHub 上跑。
+
+
+def on_linux(evidence, commit):
+    """这个提交在 Linux 上通过没有，和一句说明。只认本机通过，或者本机没跑而 GitHub 上通过；跑挂了直接停下。"""
+    folder = evidence / "linux"
+    try:
+        here = json.loads((folder / "result.json").read_text())
+        result, reason, tested = here["result"], here["reason"], here["commit"]
+        require(result in ("passed", "failed", "not_run"), "")
+    except (OSError, ValueError, KeyError, TypeError, Stop):
+        result, reason, tested = "not_run", "没有留下结果", commit
+    if tested != commit:
+        result, reason = "not_run", f"跑的是另一个提交 {tested[:8]}"
+    require(result != "failed", f"候选提交在本机的 Linux 容器里没有通过：{reason}。详情在证据目录的 linux.log，重跑用 bash tests/linux.sh {folder}。正式站没有动")
+    if result == "passed":
+        return True, "Linux：本机跑过，通过。"
+    try:
+        found = ci_result.latest(commit)
+        there = "GitHub 上还没有这个提交" if not found else "GitHub 上还没跑完" if found["status"] != "completed" else "GitHub 上没有通过" if ci_result.failed(found) else ""
+    except ci_result.Unknown as error:
+        there = f"GitHub 上查不到：{error}"
+    return not there, f"Linux：本机没有跑（{reason}），" + (there or f"GitHub 上通过了：{found['url']}") + "。"
 
 
 def not_known_to_fail(commit):
-    """换之前：已经知道没过就不换。没推送、没跑完或查不到，不拦着急用的修复，换完再看。"""
+    """换之前：已经知道 GitHub 上没过就不换，哪怕本机的 Linux 容器里过了。"""
     try:
         found = ci_result.latest(commit)
     except ci_result.Unknown:
@@ -288,10 +310,6 @@ def candidate(evidence):
         require((evidence / "local/report/index.html").is_file(), "缺浏览器报告")
         gates = json.loads((evidence / "gates.json").read_text())
         require(not gates["failed"] and not gates["missing"] and not gates["unexpected"], "Go 用例没有全部通过")
-        linux = evidence / "linux/gates.json"  # 本机没有开容器服务时没有这一份，靠 GitHub 上的检查
-        if linux.exists():
-            gates = json.loads(linux.read_text())
-            require(not gates["failed"] and not gates["missing"] and not gates["unexpected"], "Go 用例在 Linux 上没有全部通过")
         require("0 issues." in (evidence / "lint.log").read_text(), "静态检查没有通过")
         score = json.loads((evidence / "candidate.json").read_text())
         require("Eval Compare: PASS" in (evidence / "eval.log").read_text() and score["passed_tasks"] == score["total_tasks"] and not score["security_bypass"], "评测没有通过")
@@ -371,7 +389,7 @@ def rehearse(site, new, commit, trial):
     }
 
 
-def check(site, evidence, last, keep, interrupt):
+def check(site, evidence, last, keep, interrupt, without_linux):
     program, commit = candidate(evidence)
     try:
         now = look(site)
@@ -392,12 +410,18 @@ def check(site, evidence, last, keep, interrupt):
     require(ancestor.returncode == 0, f"候选提交 {commit[:8]} 不包含正式站现在的提交 {installed[:8]}，换过去会丢掉已经上线的改动")
     if not broken:
         not_known_to_fail(commit)
+    proven, linux = on_linux(evidence, commit)
+    if not proven and without_linux:
+        linux += "没有 Linux 的结果，加了 --without-linux，照样换。"
+    elif not proven:
+        linux += f"没有 Linux 的结果就不会换：推送后等 GitHub 跑完，或者在本机补跑 bash tests/linux.sh {evidence / 'linux'}；急着修就加 --without-linux。"
+        require(not keep, linux + "正式站没有动")
     if keep:
         free_to_switch(site, now, broken, interrupt)
 
     folder = Path(tempfile.mkdtemp(prefix=f"{time.strftime('%Y%m%d-%H%M%S')}-{commit[:8]}-", dir=site.records))
     new, trial = folder / "alex.new", folder / "trial"
-    record = {"phase": "checking", "from": installed, "to": commit, "started_at": clock(), "feishu": last["feishu"] if broken and "feishu" in last else bool(now and now.feishu)}
+    record = {"phase": "checking", "from": installed, "to": commit, "started_at": clock(), "linux": linux, "feishu": last["feishu"] if broken and "feishu" in last else bool(now and now.feishu)}
     note(folder, record)
     passed = False
     try:
@@ -422,6 +446,7 @@ def check(site, evidence, last, keep, interrupt):
         say(f"数据库：不变，第 {schema[0]} 版。")
     else:
         say(f"数据库：会改，第 {schema[0]} 版 → 第 {schema[1]} 版，变化：{'、'.join(found['changes']) or '只改版本号'}。")
+    say(linux)
     say(f"试装：打开数据副本用 {found['migrate_seconds']} 秒，启动用 {found['start_seconds']} 秒。")
     say(f"切换：预计停站约 {stop} 秒，最多等 {found['limit_seconds']} 秒。")
     say("主要表行数：" + "、".join(f"{name} {count}" for name, count in found["rows"].items()) + "。")
@@ -532,6 +557,7 @@ def main():
     parser.add_argument("--site", required=True, help="本机登记文件，放在仓库外；格式见 scripts/release.example.json")
     parser.add_argument("--evidence", type=Path, required=True, help="make regression 的证据目录")
     parser.add_argument("--interrupt", action="store_true", help="打断还在跑、排队或等审批的事")
+    parser.add_argument("--without-linux", action="store_true", help="没有 Linux 上的结果也换，只用于急修")
     parser.add_argument("action", nargs="?", choices=("check", "apply"), default="check")
     args = parser.parse_args()
     os.umask(0o077)
@@ -552,7 +578,7 @@ def main():
                 shutil.rmtree(path.parent)
             elif record["phase"] in ("switching", "failed", "done"):
                 last = record
-        checked = check(site, evidence, last, apply, args.interrupt)
+        checked = check(site, evidence, last, apply, args.interrupt, args.without_linux)
         if not apply:
             say("只做了检查和试装，正式站没有动。确认后加 apply 切换。")
             return

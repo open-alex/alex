@@ -27,7 +27,7 @@ python3 scripts/release.py --site SITE.json --evidence EVIDENCE_DIR
 
 它核对回归结果、提交号和 SHA-256，并确认候选提交包含正式站现在的提交。随后用新程序备份正式库，只读，不改动它；新程序再在临时目录里打开这份副本，在随机回环端口启动一次。副本不带恢复密钥，不连飞书和设备，用完即删。
 
-结果会写明从哪版到哪版、改不改数据库、预计停多久。启动用时、主要表行数和库版本记在 `records` 下的 `record.json`。
+结果会写明从哪版到哪版、改不改数据库、在 Linux 上通过没有、预计停多久。启动用时、主要表行数和库版本记在 `records` 下的 `record.json`。
 
 ## 切换
 
@@ -41,7 +41,8 @@ python3 scripts/release.py --site SITE.json --evidence EVIDENCE_DIR apply
 - `devices` 里的设备本来就不在线。
 - 某个服务的 plist 没写 `ALEX_HOME`，或者和登记的 `home` 不同。换上去会打开另一个库。
 - 命令是从正式站自己的对话里发起的。停服务会把它一起停掉。
-- 已经知道这个提交在 GitHub 上的检查没有通过。还没推送或还没跑完时不拦，换完再看。
+- 已经知道这个提交在 GitHub 上的检查没有通过。
+- 没有 Linux 上的结果，见下一节。急着修时加 `--without-linux` 才换，记录里会写明。
 
 正式站换好后更新 `remotes`。某台设备关机、休眠、还有事在跑，或者它的服务没写 `ALEX_HOME`，只会说明它没有更新，不影响正式站；之后再跑一次同一条命令，只补没更新的设备。换完打开「设备」页核对：Alex 和每台设备都写着版本和提交号，不同的会标出来。不在 `remotes` 里的设备要各自更新，程序用 `make build-releases` 生成。
 
@@ -49,7 +50,7 @@ python3 scripts/release.py --site SITE.json --evidence EVIDENCE_DIR apply
 
 正式站跑在 macOS 上，GitHub 上的检查跑在 Linux 上，设备两种都有，两边会不一样。
 
-推送前，`make regression` 会顺带在本机的 Linux 容器里跑同一份 Go 用例和发布程序检查，结果在证据目录的 `linux.log` 和 `linux/gates.json`。它需要 macOS 的 `container` 服务和 `golang:bookworm` 镜像，都不会自动启动或下载。缺了哪样，`linux.log` 会写明，回归不因此失败。单独跑用 `make linux`。
+推送前，`make regression` 会顺带在本机的 Linux 容器里跑同一份 Go 用例和发布程序检查，过程在证据目录的 `linux.log`，结论在 `linux/result.json`：通过、没通过，或者没跑和原因。它需要 macOS 的 `container` 服务和 `golang:bookworm` 镜像，都不会自动启动或下载。缺了哪样，回归不因此失败，结论写成没跑。单独跑用 `make linux`；给已有的证据目录补跑用 `bash tests/linux.sh EVIDENCE_DIR/linux`，工作目录要停在同一个提交上，没有改动。
 
 推送到 `main` 后运行：
 
@@ -59,7 +60,17 @@ make ci-result
 
 它等检查跑完，没过就列出没过的用例。退出码 0 是通过，1 是没过，2 是没看到结果。
 
-`apply` 换完也会等这个结果，看到通过才算发布完，通常要几分钟。这时正式站已经换好，中断不影响它。还没推送时它会说明并以失败退出，推送后再跑一次同一条命令，只补这一步。两处都用 `gh` 读结果，需要先登录。
+发布脚本要求这个提交在 Linux 上通过过一次，试装时也会写出来：
+
+| 本机的 Linux 容器 | GitHub | `apply` |
+| --- | --- | --- |
+| 通过 | 没有结果 | 换 |
+| 没跑，或跑的是另一个提交 | 通过 | 换 |
+| 没跑，或跑的是另一个提交 | 没推送、没跑完或查不到 | 不换，加 `--without-linux` 才换 |
+| 没通过 | 不论 | 不换 |
+| 不论 | 没通过 | 不换；只有正式站停着等修、本机又通过时不拦 |
+
+`apply` 换完也会等 GitHub 上的结果，看到通过才算发布完，通常要几分钟。这时正式站已经换好，中断不影响它。还没推送时它会说明并以失败退出，推送后再跑一次同一条命令，只补这一步。两处都用 `gh` 读结果，需要先登录。
 
 ## 没有换成怎么办
 
