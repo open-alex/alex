@@ -141,7 +141,7 @@ for (const entry of ["local", "domain"]) {
       await expect(banner(page)).toContainText("停的是「整理值班手册");
       await expect(banner(page)).toContainText("你说：停一下");
       await expect(banner(page)).not.toContainText(/test-model|%/);
-      await expect(page.locator("main")).toContainText("没有需要你决定的事");
+      await expect(page.locator("main")).toContainText("现在没有要你批准的操作");
       await expect(page.locator("main")).not.toContainText(/test-model|缓存|工具审批|Trigger/);
       await expect(page.locator('main a[href="/models"]').getByTitle("test-model")).toHaveText("已开启");
       await capture(page, "stopped");

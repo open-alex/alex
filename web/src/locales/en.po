@@ -6603,7 +6603,6 @@ msgstr "Can’t reach Alex. Check your network and try again"
 msgid "没有连上 Alex，请稍后再试"
 msgstr "Could not reach Alex. Try again later"
 
-#: src/pages/OverviewPage.tsx
 #: src/pages/ProgressPage.tsx
 msgid "没有需要你决定的事"
 msgstr "Nothing needs your decision"
@@ -6869,6 +6868,10 @@ msgstr "Independent apps use the given role and read-only sessions. Group chats 
 #: src/pages/AutomationsPage.tsx
 msgid "独立把关"
 msgstr "Second opinion"
+
+#: src/pages/OverviewPage.tsx
+msgid "现在没有要你批准的操作"
+msgstr "Nothing needs your approval right now"
 
 #: src/pages/OverviewPage.tsx
 msgid "现在的进度"
@@ -7710,8 +7713,8 @@ msgid "装了，但启动后没有反应，先不派任务给它。在这台设�
 msgstr "Installed, but it hangs when started, so it gets no work. Once it is fixed on this device it is used again in about a minute."
 
 #: src/pages/OverviewPage.tsx
-msgid "要你批准、确认或决定的事"
-msgstr "What needs your approval, OK or decision"
+msgid "要你点头才会做的操作"
+msgstr "What it only does once you agree"
 
 #: src/components/TierComposerBar.tsx
 msgid "覆盖"

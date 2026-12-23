@@ -22,6 +22,7 @@ import { ApprovalContent, ApprovalFlags, approvalDeadline } from "@/components/a
 import { ChannelLogo, ExecutorLogo, HARNESS_DISPLAY } from "@/components/brand/ProductLogo";
 import { harnessDisplayName, healthBadgeMeta, healthNote } from "@/components/models/modelUtils";
 import { BudgetNotice } from "@/components/BudgetNotice";
+import { Reading } from "@/components/Unread";
 import { RouteQuestions } from "@/components/RouteQuestions";
 import { routedBy } from "@/lib/routes";
 import { SendHint, sendDraft, sendOnEnter, tierToSend, useTextDraft } from "@/lib/composer";
@@ -235,8 +236,8 @@ export function OverviewPage() {
               <Card>
                 <CardHeader
                   title={t`需要你`}
-                  description={t`要你批准、确认或决定的事`}
-                  action={<Badge tone={pending.length > 0 ? "warning" : "success"}>{pending.length}</Badge>}
+                  description={t`要你点头才会做的操作`}
+                  action={approvalsQ.data && <Badge data-now tone={pending.length > 0 ? "warning" : "success"}>{pending.length}</Badge>}
                 />
                 <CardContent>
                   {(resolveMut.error || resolveMut.data?.saved) && (
@@ -244,11 +245,9 @@ export function OverviewPage() {
                       {resolveMut.error?.message ?? resolveMut.data?.saved}
                     </div>
                   )}
-                  {approvalsQ.isLoading ? (
-                    <div className="flex items-center gap-2 py-2 text-[var(--ink-3)]"><Spinner size={14} />{" "}{t`加载中…`}</div>
-                  ) : pending.length === 0 ? (
+                  {!approvalsQ.data ? <Reading of={approvalsQ} /> : pending.length === 0 ? (
                     <div className="flex items-center gap-2 py-1 text-[13px] text-[var(--ink-3)]">
-                      <CheckCircle2 className="size-4 text-[var(--success)]" strokeWidth={1.75} />{t`没有需要你决定的事`}</div>
+                      <CheckCircle2 className="size-4 text-[var(--success)]" strokeWidth={1.75} />{t`现在没有要你批准的操作`}</div>
                   ) : (
                     <div className="flex flex-col divide-y divide-[var(--hairline)]">
                       {pending.map((a) => {
@@ -312,9 +311,7 @@ export function OverviewPage() {
                   action={<Link href="/c" className="text-[12px] text-[var(--working-fg)] no-underline hover:underline">{t`全部对话`}</Link>}
                 />
                 <CardContent>
-                  {threadsQ.isLoading ? (
-                    <div className="flex items-center gap-2 py-2 text-[var(--ink-3)]"><Spinner size={14} />{" "}{t`加载中…`}</div>
-                  ) : threads.length === 0 ? (
+                  {!threadsQ.data ? <Reading of={threadsQ} /> : threads.length === 0 ? (
                     <EmptyState bare title={t`还没有会话`} text={t`在下方输入框发送第一条任务，或先启动设备。`} />
                   ) : (
                     <div className="flex flex-col divide-y divide-[var(--hairline)]">
@@ -406,10 +403,10 @@ export function OverviewPage() {
                   action={<Link href="/nodes" className="text-[12px] text-[var(--working-fg)] no-underline hover:underline">{t`管理`}</Link>}
                 />
                 <CardContent>
-                  {nodes.length === 0 ? (
+                  {!nodesQ.data ? <Reading of={nodesQ} /> : nodes.length === 0 ? (
                     <div className="text-[12.5px] text-[var(--ink-3)]">{t`尚未配对任何设备。`}</div>
                   ) : (
-                    <div className="flex flex-col gap-3">
+                    <div data-now className="flex flex-col gap-3">
                       {nodes.map((n) => (
                         <div key={n.ID} className="flex flex-col gap-1.5 text-[12.5px]">
                           <div className="flex items-center justify-between gap-2">
@@ -464,7 +461,7 @@ export function OverviewPage() {
                   action={<Link href="/missions" className="text-[12px] text-[var(--working-fg)] no-underline hover:underline">{t`详情`}</Link>}
                 />
                 <CardContent>
-                  {missions.length === 0 ? (
+                  {!missionsQ.data ? <Reading of={missionsQ} /> : missions.length === 0 ? (
                     <div className="text-[12.5px] text-[var(--ink-3)]">{t`没有未完结的事项。`}</div>
                   ) : (
                     <div className="flex flex-col gap-2">

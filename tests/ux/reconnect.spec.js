@@ -514,11 +514,12 @@ test("首页断开后，在线数和进度变灰、不再写成此刻的样子�
   await waitLive(site);
   const now = page.locator("main [data-now]").filter({ hasText: "1/1 设备在线" });
   const strip = page.locator("[data-progress-strip]");
+  const device = page.locator("main [data-now]").filter({ has: page.getByText("在线", { exact: true }) });
   await expect(now).toHaveCSS("filter", "none");
   await expect(strip).toHaveCSS("opacity", "1");
   cutOff(site);
   await expect(lost(page)).toBeVisible({ timeout: 3000 });
-  for (const old of [now, strip]) {
+  for (const old of [now, strip, device]) {
     await expect(old).toHaveCSS("filter", "grayscale(1)");
     await expect(old).toHaveCSS("opacity", "0.55");
   }
@@ -528,13 +529,17 @@ test("首页断开后，在线数和进度变灰、不再写成此刻的样子�
   await expect(lost(page)).toHaveCount(0, { timeout: 5000 });
   await expect(now).toHaveCSS("filter", "none");
 
-  await page.route("**/api/v1/progress", (r) => r.fulfill({ status: 500, body: "boom" }));
+  const unread = /\/api\/v1\/(progress|approvals|nodes|missions)(\?|$)/;
+  await page.route(unread, (r) => r.fulfill({ status: 500, body: "boom" }));
   await page.reload();
   const again = page.locator("main [data-unread]").getByRole("button", { name: "重试" });
-  await expect(again).toBeVisible();
+  await expect(again).toHaveCount(4);
+  await expect(page.locator("main")).not.toContainText(/没有要你批准的|尚未配对|没有未完结/);
   await expect(strip).toHaveCount(0);
   await shot(page, "home-unread");
-  await page.unroute("**/api/v1/progress");
-  await again.click();
+  await page.unroute(unread);
+  await again.first().click(); // reads all of them again
+  await expect(again).toHaveCount(0);
   await expect(strip).toBeVisible();
+  await expect(page.locator("main")).toContainText("现在没有要你批准的操作");
 });

@@ -6603,7 +6603,6 @@ msgstr "没有连上 Alex，请检查网络后再试"
 msgid "没有连上 Alex，请稍后再试"
 msgstr "没有连上 Alex，请稍后再试"
 
-#: src/pages/OverviewPage.tsx
 #: src/pages/ProgressPage.tsx
 msgid "没有需要你决定的事"
 msgstr "没有需要你决定的事"
@@ -6869,6 +6868,10 @@ msgstr "独立应用使用指定角色和只读会话。群聊须在允许列表
 #: src/pages/AutomationsPage.tsx
 msgid "独立把关"
 msgstr "独立把关"
+
+#: src/pages/OverviewPage.tsx
+msgid "现在没有要你批准的操作"
+msgstr "现在没有要你批准的操作"
 
 #: src/pages/OverviewPage.tsx
 msgid "现在的进度"
@@ -7710,8 +7713,8 @@ msgid "装了，但启动后没有反应，先不派任务给它。在这台设�
 msgstr "装了，但启动后没有反应，先不派任务给它。在这台设备上修好后，一分钟左右自动变回可用。"
 
 #: src/pages/OverviewPage.tsx
-msgid "要你批准、确认或决定的事"
-msgstr "要你批准、确认或决定的事"
+msgid "要你点头才会做的操作"
+msgstr "要你点头才会做的操作"
 
 #: src/components/TierComposerBar.tsx
 msgid "覆盖"
