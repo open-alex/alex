@@ -21,14 +21,21 @@ const (
 
 // fixedSecret covers formats that protocol.MaskText leaves alone: keys of other
 // services, and whatever stands behind "password:" and the like.
-var fixedSecret = regexp.MustCompile(`(?i)(AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|xox[abeprs]-[0-9A-Za-z-]{10,}|gh[ousr]_[0-9A-Za-z]{16,}|github_pat_\w{20,}|glpat-[\w-]{16,}|eyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]{8,}|-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----|$)|((?:password|passwd|secret|token|api[_-]?key|密码|口令|密钥|令牌)["']?\s*[:=：]\s*)["']?[^\s"',，。]{4,})`)
+var fixedSecret = regexp.MustCompile(`(?i)(AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|xox[abeprs]-[0-9A-Za-z-]{10,}|gh[ousr]_[0-9A-Za-z]{16,}|github_pat_\w{20,}|glpat-[\w-]{16,}|eyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]{8,}|-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----|$)|((?:password|passwd|secret|token|api[_-]?key|密码|口令|密钥|令牌)["']?\s*[:=：]\s*)["']?[^\s"',，。]{4,}|((?:密码|口令|密钥|令牌)\s*[是为]\s*)[!-~]{4,})`)
 
-// Mask covers what looks like a key before anybody gets to see it.
+// contact is how a person is reached or registered: phone, ID card, mail.
+var contact = regexp.MustCompile(`\b1[3-9]\d[ -]?\d{4}[ -]?\d{4}\b|\b\d{17}[\dXx]\b|\+\d[\d -]{7,}\d\b|\b[\w.%+-]+@[\w-]+(\.[\w-]+)+`)
+
+// Mask covers keys and contact details before anybody gets to see them.
 func Mask(text string) string {
 	text = protocol.MaskText(text, len(text)+1)
-	return fixedSecret.ReplaceAllStringFunc(text, func(s string) string {
-		if m := fixedSecret.FindStringSubmatch(s); m[3] != "" {
-			return m[3] + "[REDACTED]"
+	text = fixedSecret.ReplaceAllStringFunc(text, func(s string) string {
+		m := fixedSecret.FindStringSubmatch(s)
+		return m[3] + m[4] + "[REDACTED]"
+	})
+	return contact.ReplaceAllStringFunc(text, func(s string) string {
+		if strings.HasPrefix(s, "git@") { // the address of a repository
+			return s
 		}
 		return "[REDACTED]"
 	})

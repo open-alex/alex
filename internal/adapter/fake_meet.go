@@ -31,7 +31,7 @@ func (f *FakeAdapter) meet(ctx context.Context, req protocol.AdapterStartRequest
 		}
 		var out []string
 		for _, m := range fakeListed.FindAllStringSubmatch(text, -1) {
-			if !strings.Contains(m[4], "[FAKE:") {
+			if !strings.Contains(m[4], "[FAKE:") && !strings.Contains(m[4], "[REDACTED]") {
 				out = append(out, "- "+strings.Join([]string{m[4], m[1], m[3], "对话 " + m[2]}, "｜"))
 			}
 		}

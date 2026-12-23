@@ -79,7 +79,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]])
     test(width + "px 打招呼、聊几句、点了同意才看、两台设备各看一遍、改一条去一条再保存，重启后下一句话就照着做", async ({ page, request, site, hubHome }) => {
       test.setTimeout(120_000);
       await page.setViewportSize({ width, height: 860 });
-      await past(hubHome, "claude", "shop", 3, "回答先给结论", "连测试库用 password=QpLmXz81Vt2n，别外传");
+      await past(hubHome, "claude", "shop", 3, "回答先给结论", "连测试库用 password=QpLmXz81Vt2n，别外传", "同事的电话是 13900001234");
       await past(hubHome, "codex", "shop", 2, "回答先给结论", "改数据库之前先问我");
       await past(hubHome, "codex", "api", 60, "一个多月前说过的话");
       const laptop = await device(site, request, "笔记本");
@@ -109,7 +109,8 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]])
       await button(page, "可以看").click();
 
       await expect(panel(page)).toHaveAttribute("data-meet", "draft", { timeout: 40_000 });
-      await expect(panel(page).getByRole("heading", { name: "我记下的，你看对不对" })).toBeInViewport();
+      await expect(page.getByText("草稿在下面，改一改再点保存。")).toBeAttached();
+      await expect(panel(page).getByRole("heading", { name: "我记下的，你看对不对" }), "从头看起，最后一句话到了也不跳到末尾").toBeInViewport();
       await expect(line(page, "小林")).toContainText("称呼你");
       await expect(line(page, "阿福")).toContainText("你叫我");
       const conclusion = line(page, "回答先给结论");
@@ -118,8 +119,8 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]])
       await expect(conclusion).toContainText("笔记本");
       await expect(conclusion).toContainText("shop");
       await expect(line(page, "这个项目的报告一律用中文写")).toContainText("report");
-      expect(JSON.stringify(await own(page, "/meet")), "口令没出过那台设备").not.toContain("QpLmXz81Vt");
-      await expect(panel(page)).not.toContainText("一个多月前说过的话");
+      expect(JSON.stringify(await own(page, "/meet")), "口令和别人的号码没出过那台设备").not.toMatch(/QpLmXz81Vt|13900001234/);
+      await expect(panel(page)).not.toContainText(/一个多月前说过的话|REDACTED/);
       await expect(panel(page), "不分是哪个编程工具里说的").not.toContainText(/Codex|Claude/);
       await panel(page).getByText("看过哪些设备").click();
       await expect(panel(page).locator("[data-meet-device=away]")).toContainText("旧台式机不在线");
@@ -156,7 +157,17 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]])
       await expect(page.getByText(/^带来的记录：[^]*我的称呼是小林[^]*改数据库和发消息之前先问我/)).toBeVisible({ timeout: 20_000 });
       const got = await page.getByText(/^带来的记录：/).innerText();
       expect(got).toContain("阿福");
-      expect(got).not.toContain("报告一律用中文写");
+      expect(got).not.toMatch(/报告一律用中文写|QpLmXz81Vt|13900001234/);
+
+      // 去掉过的，再认识一次也不会又拿出来。
+      await page.goto("/settings");
+      await page.getByRole("region", { name: "重新认识一下" }).getByRole("button", { name: "开始" }).click();
+      await expect(page.getByText(/^我们重新认识一下/)).toBeVisible();
+      await button(page, "看看以前的对话").click();
+      await button(page, "可以看").click();
+      await expect(panel(page)).toHaveAttribute("data-meet", "draft", { timeout: 40_000 });
+      await expect(line(page, "改数据库之前先问我")).toBeVisible();
+      await expect(panel(page).getByLabel("改这一条：这个项目的报告一律用中文写")).toHaveCount(0);
     });
   });
 

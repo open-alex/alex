@@ -49,6 +49,7 @@ type meeting struct {
 	Note    string          `json:"note,omitempty"` // Alex has to be told this once the conversation is at rest
 	Asked   int             `json:"asked,omitempty"`
 	Saved   time.Time       `json:"saved,omitzero"`
+	Out     []string        `json:"out,omitempty"` // lines he took out of a draft, kept so that they are not offered again
 }
 
 type meetDevice struct {
@@ -116,6 +117,7 @@ type meetRequest struct {
 	Devices []domain.NodeID `json:"devices"`
 	Days    int             `json:"days"`
 	Lines   []draftLine     `json:"lines"`
+	Out     []string        `json:"out"`
 }
 
 // meetView is what the page shows. It is handed only to the owner's own browser.
@@ -182,7 +184,7 @@ func decideMeeting(ctx context.Context, h *Hub, q meetRequest) (meeting, error) 
 	case "begin":
 		return beginMeeting(ctx, h)
 	case "save":
-		return saveDraft(ctx, h, q.Lines)
+		return saveDraft(ctx, h, q)
 	}
 	var stop []domain.ThreadID
 	m, err := changeMeeting(ctx, h, func(m *meeting) error {
@@ -195,6 +197,7 @@ func decideMeeting(ctx context.Context, h *Hub, q meetRequest) (meeting, error) 
 				}
 			}
 			// Nothing was agreed to be kept, so nothing is.
+			m.refuse(q.Out)
 			m.State, m.Devices, m.Draft, m.Note = meetSkipped, nil, nil, ""
 		case q.Action == "ask" && in(meetTalking, meetStuck, meetDraft):
 			askHistory(h, m)
@@ -259,7 +262,7 @@ func beginMeeting(ctx context.Context, h *Hub) (meeting, error) {
 	}
 	h.bus.Publish("thread.updated", map[string]any{"thread_id": th.ID})
 	return changeMeeting(ctx, h, func(m *meeting) error {
-		*m = meeting{State: meetTalking, Thread: th.ID, Again: again(p)}
+		*m = meeting{State: meetTalking, Thread: th.ID, Again: again(p), Out: m.Out}
 		return nil
 	})
 }

@@ -150,7 +150,7 @@
   "「%s」设成了不用审批，请在网页上打开它再说": "“%s” runs without approvals. Open it on the web page and say it there",
   "「%s」进入 %s": "“%s” reaches %s",
   "「%s」部署并通过健康回读": "“%s” is deployed and passes its health check",
-  "「%s」里面像是有密码或密钥，不能写进草稿": "“%s” seems to contain a password or key and cannot go into the draft",
+  "「%s」里面像是有密码、密钥或联系方式，不能写进草稿": "“%s” seems to have a password, a key or contact details in it, so it cannot go into the draft",
   "〔内部链接〕": "(internal link)",
   "一个群": "a group",
   "一共最多 40 条，请挑以后真用得上的": "At most 40 lines in all. Please keep those that will really be of use",

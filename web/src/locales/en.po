@@ -6272,8 +6272,8 @@ msgid "每 60 秒检查一次。一小时仍未满足时询问你，条件先满
 msgstr "Checked every 60 seconds. If the condition is still unmet after an hour, it asks you; if it is met first, it continues automatically."
 
 #: src/components/Meet.tsx
-msgid "每台设备上你用过的各个编程工具里的对话都会看，由 Alex 当时选中的模型来读。只看你亲手说过的话，密码和密钥先遮住。不改任何文件，也不联网。每台写一份小结，合成草稿给你过目。"
-msgstr "On each device, your conversations in every coding tool you used there are read, by the model Alex picks at that time. Only what you typed yourself is read, with passwords and keys masked first. No file is changed and nothing is looked up online. Each device writes a short summary, and you get one draft to check."
+msgid "每台设备上你用过的各个编程工具里的对话都会看，由 Alex 当时选中的模型来读。只看你亲手说过的话，密码、密钥和联系方式先遮住。不改任何文件，也不联网。每台写一份小结，合成草稿给你过目。"
+msgstr "On each device, your conversations in every coding tool you used there are read, by the model Alex picks at that time. Only what you typed yourself is read, with passwords, keys and contact details masked first. No file is changed and nothing is looked up online. Each device writes a short summary, and you get one draft to check."
 
 #: src/pages/KnowledgePatrol.tsx
 msgid "每周复查"
@@ -6670,8 +6670,8 @@ msgid "滚动到最新消息"
 msgstr "Scroll to the latest message"
 
 #: src/components/Meet.tsx
-msgid "点一下文字就能改，不要的去掉。你点了保存才会写进个人档案。"
-msgstr "Click a line to edit it, and leave out what you don't want. Nothing goes into your profile until you save."
+msgid "点一下文字就能改，不要的去掉，以后不再提。你点了保存才会写进个人档案。"
+msgstr "Click a line to edit it. What you leave out will not be brought up again. Nothing goes into your profile until you save."
 
 #: src/pages/AutomationsPage.tsx
 msgid "点击下方按钮配置定时巡检或单次任务。"

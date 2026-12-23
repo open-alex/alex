@@ -154,7 +154,7 @@ function Consent({ m }: { m: Meeting }) {
   const until = m.until && new Date(m.until).toLocaleString(locale, { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
   return (
     <Panel state="asking" title={t`要不要让我看看你以前和编程工具的对话？`}>
-      <p className={`${quiet} m-0`}>{t`每台设备上你用过的各个编程工具里的对话都会看，由 Alex 当时选中的模型来读。只看你亲手说过的话，密码和密钥先遮住。不改任何文件，也不联网。每台写一份小结，合成草稿给你过目。`}</p>
+      <p className={`${quiet} m-0`}>{t`每台设备上你用过的各个编程工具里的对话都会看，由 Alex 当时选中的模型来读。只看你亲手说过的话，密码、密钥和联系方式先遮住。不改任何文件，也不联网。每台写一份小结，合成草稿给你过目。`}</p>
       <div role="group" aria-label={t`看哪些设备`} className="flex flex-col gap-2">
         {devices.map((d) => (
           <Checkbox
@@ -233,6 +233,7 @@ function Draft({ m }: { m: Meeting }) {
   const [lines, setLines] = useState((m.draft ?? []).map((l) => ({ ...l, out: false })));
   const kept = lines.filter((l) => !l.out && (l.text.trim() || l.replaces));
   const count = kept.length;
+  const out = (m.draft ?? []).flatMap((l, i) => (lines[i]?.out ? [l.text] : []));
   const groups = [
     [t`怎么称呼`, ["name", "alex"]],
     [t`你在做什么`, ["doing"]],
@@ -251,7 +252,7 @@ function Draft({ m }: { m: Meeting }) {
   }
   return (
     <Panel state="draft" title={m.again ? t`和现在的档案不一样的地方` : t`我记下的，你看对不对`}>
-      <p className={`${quiet} m-0`}>{t`点一下文字就能改，不要的去掉。你点了保存才会写进个人档案。`}</p>
+      <p className={`${quiet} m-0`}>{t`点一下文字就能改，不要的去掉，以后不再提。你点了保存才会写进个人档案。`}</p>
       {groups.map(([title, sections]) => {
         const rows = lines.map((l, i) => [l, i] as const).filter(([l]) => (sections as readonly string[]).includes(l.section));
         return rows.length > 0 && (
@@ -268,8 +269,8 @@ function Draft({ m }: { m: Meeting }) {
         </details>
       )}
       <div className="flex flex-wrap items-center gap-2">
-        <Button size="sm" loading={decide.isPending && decide.variables.action === "save"} disabled={!count || decide.isPending} onClick={() => decide.mutate({ action: "save", lines: kept.map(({ out: _, basis: __, ...l }) => l) })}>{t`保存这 ${count} 条`}</Button>
-        <Button size="sm" variant="secondary" disabled={decide.isPending} onClick={() => decide.mutate({ action: "skip" })}>{t`都不要`}</Button>
+        <Button size="sm" loading={decide.isPending && decide.variables.action === "save"} disabled={!count || decide.isPending} onClick={() => decide.mutate({ action: "save", lines: kept.map(({ out: _, basis: __, ...l }) => l), out })}>{t`保存这 ${count} 条`}</Button>
+        <Button size="sm" variant="secondary" disabled={decide.isPending} onClick={() => decide.mutate({ action: "skip", out })}>{t`都不要`}</Button>
         {!m.devices?.length && <Button size="sm" variant="ghost" disabled={decide.isPending} onClick={() => decide.mutate({ action: "ask" })}>{t`看看以前的对话`}</Button>}
       </div>
       <p className={`${faint} m-0`}>{t`存好以后，你在网页和飞书私聊里说话，我都照着做。随时能改，也能退回上一版。群里和别人那里不会提。`}</p>

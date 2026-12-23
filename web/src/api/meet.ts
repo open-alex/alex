@@ -36,7 +36,7 @@ const post = (body: unknown) => ({ method: "POST", headers: webHeaders, body: JS
 
 export const meetApi = {
   now: () => reqJSON<Meeting>("/api/v1/settings/meet", { headers: webHeaders, cache: "no-store" }),
-  decide: (input: { action: string; devices?: string[]; days?: number; lines?: DraftLine[] }) =>
+  decide: (input: { action: string; devices?: string[]; days?: number; lines?: DraftLine[]; out?: string[] }) =>
     reqJSON<Meeting>("/api/v1/settings/meet", post(input)),
   versions: () => reqJSON<KeptProfile[]>("/api/v1/settings/versions", { headers: webHeaders, cache: "no-store" }),
   goBack: (id: string, revision: string) => reqJSON<PersonalSettings>("/api/v1/settings/versions", post({ id, revision })),

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/open-alex/alex/internal/domain"
@@ -118,6 +119,16 @@ func (p *personalSettings) put(l draftLine) {
 	}
 }
 
+// bare leaves the letters and digits, so that a quote is known in other punctuation.
+func bare(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			return r
+		}
+		return -1
+	}, s)
+}
+
 // meetCards is the tool with which the model puts a card before the owner.
 func meetCards(ctx context.Context, h *Hub, tid domain.ThreadID, raw json.RawMessage) (any, error) {
 	var q struct {
@@ -134,6 +145,24 @@ func meetCards(ctx context.Context, h *Hub, tid domain.ThreadID, raw json.RawMes
 	if len(q.Lines) > 40 {
 		return nil, say.Errorf("一共最多 40 条，请挑以后真用得上的")
 	}
+	now, err := meetingNow(ctx, h)
+	if err != nil {
+		return nil, err
+	}
+	msgs, err := h.store.ListMessages(ctx, tid, 200)
+	if err != nil {
+		return nil, err
+	}
+	var words strings.Builder // where a quote has to come from
+	for _, d := range now.Devices {
+		words.WriteString(d.Report + "\n")
+	}
+	for _, msg := range msgs {
+		if msg.SenderType == "user" {
+			words.WriteString(msg.Content + "\n")
+		}
+	}
+	heard := bare(words.String())
 	draft := []draftLine{}
 	for _, l := range q.Lines {
 		l.Text, l.Project, l.Replaces = strings.TrimSpace(l.Text), strings.TrimSpace(l.Project), strings.TrimSpace(l.Replaces)
@@ -143,13 +172,21 @@ func meetCards(ctx context.Context, h *Hub, tid domain.ThreadID, raw json.RawMes
 		if !p.has(l.Replaces) {
 			l.Replaces = ""
 		}
-		if history.Mask(l.line()) != l.line() {
-			return nil, say.Errorf("「%s」里面像是有密码或密钥，不能写进草稿", plainLabel(l.Text, 60))
+		if history.Mask(l.line()) != l.line() || strings.Contains(l.line(), "[REDACTED]") {
+			return nil, say.Errorf("「%s」里面像是有密码、密钥或联系方式，不能写进草稿", plainLabel(l.Text, 60))
 		}
-		for i := range l.Basis {
-			l.Basis[i].Quote = cutRunes(history.Mask(strings.TrimSpace(l.Basis[i].Quote)), 200)
+		basis := l.Basis
+		l.Basis = nil
+		for _, b := range basis {
+			parts := strings.Split(strings.ReplaceAll(b.Quote, "...", "…"), "…")
+			if bare(b.Quote) == "" || slices.ContainsFunc(parts, func(part string) bool { return !strings.Contains(heard, bare(part)) }) {
+				continue // the model's own words, passed off as his
+			}
+			b.Quote = cutRunes(history.Mask(strings.TrimSpace(b.Quote)), 200)
+			if l.Basis = append(l.Basis, b); len(l.Basis) == 5 {
+				break
+			}
 		}
-		l.Basis = l.Basis[:min(5, len(l.Basis))]
 		if known := p.has(l.line()) || l.Text == p.Name || l.Text == p.Assistant; l.Text == "" && l.Replaces != "" || l.Text != "" && !known {
 			draft = append(draft, l)
 		}
@@ -169,6 +206,7 @@ func meetCards(ctx context.Context, h *Hub, tid domain.ThreadID, raw json.RawMes
 		case q.Action == "draft" && m.Again && slices.ContainsFunc(draft, func(l draftLine) bool { return len(l.Basis) == 0 }):
 			return say.Errorf("和档案不一样的每一条，都要在 basis 里写上本人的原话")
 		case q.Action == "draft":
+			draft = slices.DeleteFunc(draft, func(l draftLine) bool { return l.Text != "" && slices.Contains(m.Out, l.Text) })
 			m.State, m.Draft, m.Note, m.Asked = meetDraft, draft, "", 0
 		default:
 			return say.Errorf("没有「%s」这个动作", plainLabel(q.Action, 40))
@@ -178,8 +216,18 @@ func meetCards(ctx context.Context, h *Hub, tid domain.ThreadID, raw json.RawMes
 	return map[string]string{"note": "卡片已经放在这条对话里，等本人点。你不用再复述一遍。"}, err
 }
 
+// refuse keeps the lines he took out, so that they are not offered again.
+func (m *meeting) refuse(texts []string) {
+	for _, l := range m.Draft {
+		if l.Text != "" && slices.Contains(texts, l.Text) {
+			m.Out = append(m.Out, l.Text)
+		}
+	}
+	m.Out = m.Out[max(0, len(m.Out)-60):]
+}
+
 // saveDraft writes what the owner saw when he clicked, his own changes included.
-func saveDraft(ctx context.Context, h *Hub, lines []draftLine) (meeting, error) {
+func saveDraft(ctx context.Context, h *Hub, q meetRequest) (meeting, error) {
 	h.settingsMu.Lock()
 	defer h.settingsMu.Unlock()
 	m, err := meetingNow(ctx, h)
@@ -191,7 +239,7 @@ func saveDraft(ctx context.Context, h *Hub, lines []draftLine) (meeting, error) 
 		return m, err
 	}
 	p := before
-	for _, l := range lines {
+	for _, l := range q.Lines {
 		l.Text, l.Project = strings.TrimSpace(l.Text), strings.TrimSpace(l.Project)
 		if err := l.check(); err != nil {
 			return m, err
@@ -212,13 +260,14 @@ func saveDraft(ctx context.Context, h *Hub, lines []draftLine) (meeting, error) 
 		return m, say.Errorf("保存失败，请检查档案目录")
 	}
 	m, err = changeMeeting(ctx, h, func(m *meeting) error {
-		*m = meeting{State: meetDone, Thread: m.Thread, Again: m.Again, Saved: h.now()}
+		m.refuse(q.Out)
+		*m = meeting{State: meetDone, Thread: m.Thread, Again: m.Again, Saved: h.now(), Out: m.Out}
 		return nil
 	})
 	if err != nil {
 		return m, err
 	}
-	told := say.T("已存进个人档案，共 %d 条。随时可以在[个人档案](/settings)里改，也能退回上一版。", len(lines))
+	told := say.T("已存进个人档案，共 %d 条。随时可以在[个人档案](/settings)里改，也能退回上一版。", len(q.Lines))
 	if !p.Web {
 		told += say.T("网页现在没有共用档案，要在对话里生效，请在[使用范围](/settings?section=scope)打开「在本人网页共用档案」。")
 	}

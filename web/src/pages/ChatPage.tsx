@@ -610,7 +610,9 @@ export function ChatPage() {
   }, [activeId, replyID]);
   useLayoutEffect(() => {
     const el = streamRef.current;
-    if (el && followTail.current && !replyID) el.scrollTop = el.scrollHeight;
+    if (!el || !followTail.current || replyID) return;
+    el.scrollTop = el.scrollHeight;
+    el.querySelector("[data-meet=draft] h3")?.scrollIntoView({ block: "nearest" }); // 草稿从头看起
   }, [activeId, replyID, msgs.length, waiting.length, liveDraft, activeLiveSteps.length, mainTab]);
 
   const allTraceRuns = useMemo(() => {

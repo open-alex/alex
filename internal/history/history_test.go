@@ -220,3 +220,22 @@ func TestAMonthInSeconds(t *testing.T) {
 		t.Errorf("too slow or too much memory")
 	}
 }
+
+func TestKeysAndContactsNeverLeaveTheDevice(t *testing.T) {
+	for _, text := range []string{"口令是 QpLmXz81Vt2n", "密码为QpLmXz81Vt2n，别外传", "李敏的电话 13900001234", "打 139 0000 1234", "+44 20 7946 0958", "证件号 11010519491231002X", "发到 limin.qa@example.com"} {
+		got := Mask(text)
+		if !strings.Contains(got, "[REDACTED]") {
+			t.Errorf("%q is handed out as it is", text)
+		}
+		for _, secret := range []string{"QpLm", "0000", "7946", "1949", "limin"} {
+			if strings.Contains(got, secret) {
+				t.Errorf("%q still has %s", got, secret)
+			}
+		}
+	}
+	for _, text := range []string{"密码是什么格式都要说清楚", "端口 9740，超时 30000 毫秒", "时间戳 1766534400000", "git@example.com:org/repo.git 拉代码", "2026-12-20 前交"} {
+		if got := Mask(text); got != text {
+			t.Errorf("%q became %q", text, got)
+		}
+	}
+}
