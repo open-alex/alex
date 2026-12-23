@@ -273,6 +273,7 @@ func (m *feishuLiveManager) resume(ctx context.Context, client FeishuRichClient,
 	}
 	t := m.reopen(ctx, client, row, p, SendResult{SessionID: sess.ID, NodeName: nodeLabel(ctx, m.hub, sess.NodeID), Harness: sess.Harness, Model: sess.Model})
 	_, t.finalText, _ = answerTo(ctx, m.hub, domain.Message{ID: p.Shown.Turn, ThreadID: row.ThreadID})
+	t.snap.Markdown = t.finalText
 	m.mu.Lock()
 	m.turns = append(m.turns, t)
 	m.mu.Unlock()
@@ -287,6 +288,7 @@ func (m *feishuLiveManager) settle(ctx context.Context, client FeishuRichClient,
 	}
 	t := m.reopen(ctx, client, row, p, SendResult{})
 	defer t.cancel()
+	_, t.snap.Markdown, _ = answerTo(ctx, m.hub, domain.Message{ID: p.Shown.Turn, ThreadID: row.ThreadID}) // stays above why it failed
 	t.end(p.Text, p.Shown.State)
 	return m.finalizeTurn(ctx, t)
 }

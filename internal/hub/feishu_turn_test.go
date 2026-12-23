@@ -477,6 +477,13 @@ func TestFeishuCardOutlivesTheHub(t *testing.T) {
 				online(t, h)
 				return h
 			}},
+			{"回答存下了，重启后才断", "手册分三章", "ERROR", func(t *testing.T, h *Hub, mac *stopDevice, cmd protocol.DispatchCommandParams) *Hub {
+				mac.event(cmd.SessionID, protocol.EventAssistantMessage, ending(cmd, map[string]any{"text": "手册分三章"}))
+				h = rebootHub(t, h, mac, cmd.SessionID)
+				mac.event(cmd.SessionID, protocol.EventSessionError, ending(cmd, map[string]any{"error_class": domain.ErrProtocol, "message": "助手没做完就断了"}))
+				online(t, h)
+				return h
+			}},
 		} {
 			t.Run(tc.name+map[bool]string{true: "，显示过程", false: "，只回结果"}[shows], func(t *testing.T) {
 				h, mac, mock, _ := ownerPhone(t)

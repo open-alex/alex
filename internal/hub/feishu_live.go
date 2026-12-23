@@ -277,7 +277,7 @@ func (m *feishuLiveManager) move(t *feishuLiveTurn, res SendResult) bool {
 	if moves {
 		t.sessionID, t.moved = res.SessionID, true
 		t.snap.SessionID, t.snap.NodeName, t.snap.Harness, t.snap.Model = string(res.SessionID), res.NodeName, string(res.Harness), res.Model
-		t.snap.Notice, t.snap.Markdown, t.finalText = strings.TrimSpace(res.Notice+"\n\n"+strings.Join(t.receipts, "\n\n")), "", ""
+		t.snap.Notice, t.snap.Markdown = strings.TrimSpace(res.Notice+"\n\n"+strings.Join(t.receipts, "\n\n")), t.finalText
 		t.snap.Waits = ""
 		if first != nil {
 			t.snap.Notice = "" // it is on the other one
@@ -640,6 +640,9 @@ func (m *feishuLiveManager) OnAssistantDelta(_ domain.ThreadID, sessionID domain
 		return
 	}
 	t.mu.Lock()
+	if t.finalText != "" { // somebody else goes on below that answer
+		t.snap.Markdown, t.finalText = t.finalText+answerBreak, ""
+	}
 	t.snap.Markdown += delta
 	t.mu.Unlock()
 	t.wake(false)
@@ -766,6 +769,8 @@ func (m *feishuLiveManager) OnAssistantMessage(_ domain.ThreadID, sessionID doma
 	if t == nil {
 		return false
 	}
+	_, turn := noted(t.ctx, m.hub, t.outboxID)
+	text = wholeAnswer(t.ctx, m.hub, turn, text)
 	t.mu.Lock()
 	t.finalText = text
 	t.snap.Markdown = text
