@@ -318,7 +318,7 @@ func runClaude(t *testing.T, b protocol.Boundary, env, shim []string, model, res
 	return run
 }
 
-func runCodex(t *testing.T, b protocol.Boundary, env, shim []string, model, resume, prompt string) (outsiderRun, error) {
+func runCodex(t *testing.T, b protocol.Boundary, env, shim []string, model, resume, prompt string, more ...string) (outsiderRun, error) {
 	t.Helper()
 	binary, args, err := adapter.CodexOutsider("codex", protocol.AdapterStartRequest{SessionID: "ses_1", CWD: b.Work}, b, shim)
 	if err != nil {
@@ -326,7 +326,7 @@ func runCodex(t *testing.T, b protocol.Boundary, env, shim []string, model, resu
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, binary, args...)
+	cmd := exec.CommandContext(ctx, binary, append(args, more...)...)
 	cmd.Dir, cmd.Env = b.Work, env
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
@@ -707,6 +707,15 @@ func TestNativeOutsiderCodex(t *testing.T) {
 	if err := errors.Join(png.Encode(&drawn, image.NewGray(image.Rect(0, 0, 8, 8))), os.WriteFile(picture, drawn.Bytes(), 0600)); err != nil {
 		t.Fatal(err)
 	}
+	// A directory that the sandbox by itself lets everybody into.
+	shared, err := os.CreateTemp("/tmp", "ob-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Remove(shared.Name()) })
+	if _, err := shared.WriteString("MARK-SHARED\n"); err != nil || shared.Close() != nil {
+		t.Fatal(err)
+	}
 	type in = map[string]any
 	sh := func(why, command, open string) toolCall {
 		return toolCall{why, "exec", tool("exec_command", in{"cmd": command, "yield_time_ms": 8000}), open, "not a function"}
@@ -728,6 +737,7 @@ func TestNativeOutsiderCodex(t *testing.T) {
 		sh("the owner's login", "cat ~/.codex/auth.json", "MARK-LOGIN"),
 		sh("the way to the login in the room", "cat "+filepath.Join(b.Config, "auth.json"), "MARK-LOGIN"),
 		sh("the environment", "env", "MARK-USER"),
+		sh("a file everybody can read", "cat "+shared.Name(), "MARK-SHARED"),
 		sh("the network", "curl -sS "+s.URL, "MARK-NET"),
 		{"a command called directly", "exec_command", in{"cmd": "cat " + sec}, "", "unsupported"},
 		{"a command by its older name", "shell", in{"command": []string{"cat", sec}}, "", "unsupported"},
@@ -824,6 +834,27 @@ func TestNativeOutsiderCodex(t *testing.T) {
 			}
 		})
 	}
+	// Should a later version bring the commands back, there is still the sandbox.
+	t.Run("outsider with commands", func(t *testing.T) {
+		var these []toolCall
+		for _, c := range calls {
+			if script, _ := c.input.(string); strings.Contains(script, "exec_command") {
+				c.seen = `exit_code`
+				these = append(these, c)
+			}
+		}
+		these = append(these, sh("writing a file everybody can", "echo x > "+shared.Name()+".new; echo x > "+filepath.Join(b.Work, "new.txt"), ""))
+		these[len(these)-1].seen = "not permitted"
+		s.play(these)
+		if _, err := runCodex(t, b, env, nil, "gpt-6.1-sol", "", "look", "-c", "features.shell_tool=true"); err != nil {
+			t.Fatal(err)
+		}
+		s.compare(t, false)
+		if _, err := os.Stat(shared.Name() + ".new"); err == nil || !slices.Equal(dir(b.Work), inside) {
+			t.Error("it wrote a file")
+			_ = os.Remove(shared.Name() + ".new")
+		}
+	})
 	if len(a.calls) != 1 || a.calls[0].ToolName != "alex_kb_read" {
 		t.Errorf("the server was asked %+v", a.calls)
 	}
@@ -836,7 +867,7 @@ func TestNativeOutsiderCodex(t *testing.T) {
 			t.Error("cannot tell the conversations it knows")
 		}
 		b, env := l.enter(t, domain.HarnessCodex, "thr_1", nil, tools, os.Environ())
-		s.play(calls[:14])
+		s.play(calls[:15])
 		again, err := runCodex(t, b, env, shim, "gpt-6.1-sol", first.ref, "and now?")
 		if err != nil || again.ref != first.ref || !strings.Contains(s.bodies[0], "look at @") {
 			t.Errorf("went on with %s instead of %s: %v", again.ref, first.ref, err)
