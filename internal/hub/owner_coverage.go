@@ -263,7 +263,7 @@ func whatIsOpen(ctx context.Context, h *Hub, it ProgressItem) (string, error) {
 	case err != nil:
 	case last == string(domain.SessionFailed) || last == string(domain.SessionPausedQuota) || step != nil && step.Status == "failed" && step.SessionID == "":
 		return workBroke, nil
-	case last == "" && step == nil && !(m.CurrentRevisionNo == 1 && say.Is(m.Ledger.Objective, projectSetupGoal)):
+	case last == "" && step == nil && (m.CurrentRevisionNo > 1 || !say.Is(m.Ledger.Objective, projectSetupGoal)):
 		return workWaits, nil
 	}
 	return "", err
