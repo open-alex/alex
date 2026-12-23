@@ -38,12 +38,20 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
     change = { id: "c" + id, type: "fileChange", changes: [{ path, kind: { type: "update", move_path: null }, diff: "@@ -1 +1,2 @@\\n+日期：周三" }] };
     line({ id, result: { turn: { id: "tu" } } });
     say("turn/started", { turn: { id: "tu" } });
+    if (params.input[0].text.includes("装依赖")) {
+      const entries = [{ path: { type: "path", path: __dirname + "/node_modules" }, access: "write" }, { path: { type: "glob_pattern", pattern: "**/.env" }, access: "deny" }];
+      return line({ id: 91, method: "item/permissions/requestApproval", params: { itemId: "p1", cwd: __dirname, reason: "装依赖要下载", permissions: { network: { enabled: true }, fileSystem: { read: null, write: null, entries } } } });
+    }
     say("item/started", { item: { ...change, status: "inProgress" } });
     if (params.sandboxPolicy?.type !== "readOnly") end("completed");
     else line({ id: 90, method: "item/fileChange/requestApproval", params: { itemId: change.id, reason: null } });
   } else if (method === "model/list") { // without models it counts as out of order and gets no work
     line({ id, result: { data: [{ model: "gpt-test", displayName: "GPT Test", isDefault: true, supportedReasoningEfforts: [{ reasoningEffort: "medium" }] }] } });
   } else if (id === 90) end(result.decision === "accept" ? "completed" : "declined");
+  else if (id === 91) {
+    say("item/completed", { item: { type: "agentMessage", id: "a2", text: "得到的权限：" + Object.keys(result.permissions).sort().join() } });
+    say("turn/completed", { turn: { id: "tu", status: "completed" } });
+  }
   else if (id !== undefined && method) line({ id, result: {} });
 });
 `;
@@ -83,8 +91,8 @@ function asksFirst(entry, width) {
     await say("再加一行");
     await expect(card).toContainText("日期：周三");
     await page.goto("/");
-    const row = page.locator("[data-approval-row]");
-    await expect(row).toContainText("日期：周三");
+    const row = page.locator("[data-approval-row]", { hasText: "日期：周三" }); // Alex's own proposals after the limit may stand there too
+    await expect(row).toBeVisible();
     await capture(page, "takeover-home");
     await row.getByRole("button", { name: "拒绝" }).click();
     await expect(row).toHaveCount(0);
@@ -137,12 +145,38 @@ function noAdvice(entry, width) {
   });
 }
 
+// Agreeing gives Codex all it names, for the rest of the turn. So all of that has
+// to be on the card, not just the directory it works in.
+function saysWhatItWants(entry, width) {
+  test(`Codex 要更多权限时，卡上写明联网和要写的目录 ${entry} ${width}`, async ({ page, request, hubHome }) => {
+    await page.setViewportSize({ width, height: 880 });
+    const sent = await request.post("/api/v1/chat/send", { data: { prompt: "装依赖", harness: "codex", permission_mode: "default" } });
+    expect(sent.ok(), await sent.text()).toBeTruthy();
+    await page.goto("/c/" + (await sent.json()).thread_id);
+    const card = page.locator("[data-approval-card]");
+    await expect(card).toContainText("请求在这一轮里放开权限：联网；写入 " + hubHome + "/node_modules");
+    const content = card.locator("[data-approval-content]");
+    for (const part of ["联网", "任意地址", "写入", hubHome + "/node_modules", "不许碰", "**/.env", "装依赖要下载"]) await expect(content).toContainText(part);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await capture(page, "wants-more");
+    await page.goto("/");
+    await expect(page.locator("[data-approval-row]", { hasText: "请求在这一轮里放开权限：联网" })).toBeVisible();
+    await capture(page, "wants-more-home");
+    await page.goBack();
+    await card.getByRole("button", { name: "批准" }).click();
+    await expect(page.getByText("得到的权限：fileSystem,network")).toBeVisible();
+  });
+}
+
 asksFirst("本机", 390);
 asksFirst("本机", 1440);
 noAdvice("本机", 390);
 noAdvice("本机", 1440);
+saysWhatItWants("本机", 390);
+saysWhatItWants("本机", 1440);
 test.describe(() => {
   test.use({ entry: "domain" });
   asksFirst("域名", 1066);
   noAdvice("域名", 1066);
+  saysWhatItWants("域名", 1066);
 });

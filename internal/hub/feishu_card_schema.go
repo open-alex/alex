@@ -1118,6 +1118,16 @@ func presentApproval(approval domain.Approval, nodeName, threadTitle string) pre
 					p.Title = say.T("请求执行终端命令")
 					p.Parts = []approvalPart{{Text: command, Form: "bash", Hidden: cutFrom(hidden, "command")}}
 				}
+				p.Parts = append(p.Parts, codexWants(parsed).parts(0)...)
+				return p
+			}
+
+			// Codex asks for nothing but more room.
+			if _, ok := parsed["permissions"]; ok && feishuPickString(parsed, "tool") == "" {
+				p := presentGrants(parsed, hidden)
+				p.Says = labeled(say.T("执行器的说明："), feishuPickString(parsed, "reason"))
+				p.Dir = labeled(say.T("目录："), feishuPickString(parsed, "cwd"))
+				p.NodeLabel, p.ThreadTitle = nodeLabel, cleanTitle
 				return p
 			}
 
@@ -1129,6 +1139,9 @@ func presentApproval(approval domain.Approval, nodeName, threadTitle string) pre
 					if dir := feishuPickString(parsed, "start_dir"); dir != "" {
 						p.Dir = say.T("起始目录：%s（命令里或之前切换过目录的话，以实际为准）", dir)
 					}
+				}
+				if root := feishuPickString(parsed, "grantRoot"); root != "" {
+					p.Parts = append(p.Parts, approvalPart{Label: say.T("这条对话里都能写入"), Text: root, Form: "line"})
 				}
 				p.Says = cmp.Or(p.Says, labeled(say.T("执行器的说明："), feishuPickString(parsed, "reason")))
 				p.NodeLabel, p.ThreadTitle = nodeLabel, cleanTitle
@@ -1175,6 +1188,10 @@ func presentApproval(approval domain.Approval, nodeName, threadTitle string) pre
 					p.Parts = []approvalPart{{Label: say.T("目标"), Text: v, Form: "line", Hidden: cutFrom(hidden, key)}}
 					break
 				}
+			}
+			p.Parts = append(p.Parts, codexWants(parsed).parts(0)...)
+			if len(p.Parts) == 0 && p.Title == fallbackKind && p.Says == "" {
+				p.Parts = textPart(say.T("请求里没有写明要做什么，Alex 读不出来。拿不准就拒绝。"), 0)
 			}
 			return p
 		}
