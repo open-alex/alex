@@ -1,3 +1,5 @@
+import { locale } from "@/i18n";
+import { t } from "@lingui/core/macro";
 import { WorkHeader } from "./WorkHeader";
 import { workCode, workSummary } from "@/lib/workStatus";
 import { OwnerNotice } from "@/components/OwnerNotice";
@@ -43,31 +45,31 @@ import {
 const lanes = [
   {
     id: "doing",
-    name: "正在做",
+    name: t`正在做`,
     icon: CircleDot,
     color: "var(--working-fg)",
-    empty: "当前没有正在执行的任务",
+    empty: t`当前没有正在执行的任务`,
   },
   {
     id: "owner",
-    name: "等你",
+    name: t`等你`,
     icon: MessageSquareText,
     color: "var(--attention-fg)",
-    empty: "没有需要你决定的事",
+    empty: t`没有需要你决定的事`,
   },
   {
     id: "waiting",
-    name: "等条件",
+    name: t`等条件`,
     icon: Clock3,
     color: "var(--ink-2)",
-    empty: "没有登记中的等待",
+    empty: t`没有登记中的等待`,
   },
   {
     id: "done",
-    name: "刚完成",
+    name: t`刚完成`,
     icon: CheckCircle2,
     color: "var(--success-fg)",
-    empty: "完成的事项会留在这里",
+    empty: t`完成的事项会留在这里`,
   },
 ] as const;
 type Lane = (typeof lanes)[number]["id"];
@@ -75,7 +77,7 @@ const linkClass =
   "inline-flex items-center gap-1 text-[12px] font-medium text-[var(--working-fg)] no-underline hover:underline";
 const date = (v?: string) =>
   v
-    ? new Date(v).toLocaleString("zh-CN", {
+    ? new Date(v).toLocaleString(locale, {
         month: "numeric",
         day: "numeric",
         hour: "2-digit",
@@ -104,8 +106,8 @@ export function ProgressStrip() {
           </span>
           <span className={"truncate " + small}>
             {error
-              ? "读取失败，可重试"
-              : (data?.[id][0]?.title ?? (data ? "暂无" : "正在读取…"))}
+              ? t`读取失败，可重试`
+              : (data?.[id][0]?.title ?? (data ? t`暂无` : t`正在读取…`))}
           </span>
         </Link>
       ))}
@@ -140,7 +142,7 @@ export function ProgressPage() {
         <div className="workspace">
           <WorkHeader view="overview">
             <button
-              aria-label="刷新进度"
+              aria-label={t`刷新进度`}
               className="p-1 text-[var(--ink-3)]"
               onClick={() => void query.refetch()}
             >
@@ -158,20 +160,16 @@ export function ProgressPage() {
               {notice}
             </div>
           )}
-          {query.isPending && <p role="status">正在读取进度…</p>}
+          {query.isPending && <p role="status">{t`正在读取进度…`}</p>}
           {query.isError && (
-            <div role="alert">
-              进度读取失败。
-              <Button onClick={() => void query.refetch()}>重试</Button>
+            <div role="alert">{t`进度读取失败。`}<Button onClick={() => void query.refetch()}>{t`重试`}</Button>
             </div>
           )}
           {data && (
             <>
               <div className="min-w-0" data-progress-board>
                 {!lanes.some((l) => data[l.id].length > 0) && (
-                  <p className="my-6 text-sm text-[var(--ink-2)]">
-                    暂时没有进行中或需要处理的任务。
-                  </p>
+                  <p className="my-6 text-sm text-[var(--ink-2)]">{t`暂时没有进行中或需要处理的任务。`}</p>
                 )}
                 {[lanes[1], lanes[0], lanes[2], lanes[3]].map(
                   ({ id, name, icon: Icon, color, empty }) => (
@@ -197,9 +195,7 @@ export function ProgressPage() {
                             <Link
                               href="/missions?status=active"
                               className={linkClass + " ml-auto"}
-                            >
-                              在列表中查看
-                            </Link>
+                            >{t`在列表中查看`}</Link>
                           )}
                         <span className="font-normal tabular-nums text-[var(--ink-3)]">
                           {data[id].length}
@@ -241,15 +237,15 @@ export function ProgressPage() {
               {[
                 {
                   key: "outcome_unknown",
-                  name: "已中断 · 结果待核对",
+                  name: t`已中断 · 结果待核对`,
                   items: data.interrupted,
                 },
                 {
                   key: "replied",
-                  name: "已回复 · 未核实交付",
+                  name: t`已回复 · 未核实交付`,
                   items: data.replied,
                 },
-                { key: "idle", name: "待开始", items: data.idle },
+                { key: "idle", name: t`待开始`, items: data.idle },
               ].map(({ key, name, items }) =>
                 items?.length ? (
                   <details
@@ -292,7 +288,7 @@ export function ProgressPage() {
                             {wait && <WaitContext compact wait={wait} />}
                             <p className={small}>
                               {key === "replied" && wait?.state === "met"
-                                ? "已收到回复，未核实独立交付。"
+                                ? t`已收到回复，未核实独立交付。`
                                 : workSummary(item.detail)}
                             </p>
                             <div className="flex gap-4">
@@ -301,16 +297,14 @@ export function ProgressPage() {
                                   className={linkClass}
                                   href={"/missions/" + item.mission_id}
                                 >
-                                  {key === "replied" ? "查看结果" : "事项详情"}
+                                  {key === "replied" ? t`查看结果` : t`事项详情`}
                                 </Link>
                               )}
                               {item.thread_id && (
                                 <Link
                                   className={linkClass}
                                   href={"/c/" + item.thread_id}
-                                >
-                                  打开对话
-                                </Link>
+                                >{t`打开对话`}</Link>
                               )}
                             </div>
                           </article>
@@ -321,8 +315,7 @@ export function ProgressPage() {
                 ) : null,
               )}
               <details hidden={!data.recent.length} className="ws-foot">
-                <summary className="cursor-pointer text-[13px] font-medium">
-                  已结束的未关联对话 · {data.recent.length}
+                <summary className="cursor-pointer text-[13px] font-medium">{t`已结束的未关联对话 · ${data.recent.length}`}
                 </summary>
                 <div className="mt-2 divide-y divide-[var(--hairline)]">
                   {data.recent.map((item) => (
@@ -379,12 +372,10 @@ function Recent({
         {item.detail} · {date(item.since)}
       </span>
       {enabled && (
-        <Button variant="ghost" size="sm" onClick={() => setShow(true)}>
-          挂到事项
-        </Button>
+        <Button variant="ghost" size="sm" onClick={() => setShow(true)}>{t`挂到事项`}</Button>
       )}
       <Dialog
-        title="挂到事项"
+        title={t`挂到事项`}
         description={item.title}
         open={show}
         onOpenChange={setShow}
@@ -393,14 +384,12 @@ function Recent({
             disabled={!selected}
             loading={link.isPending}
             onClick={() => link.mutate()}
-          >
-            确认关联
-          </Button>
+          >{t`确认关联`}</Button>
         }
       >
         <Select
-          label="选择事项"
-          placeholder="选择进行中的事项"
+          label={t`选择事项`}
+          placeholder={t`选择进行中的事项`}
           options={(list.data ?? [])
             .filter((m) => m.Status === "active")
             .map((m) => ({
@@ -470,12 +459,12 @@ function ProgressCard({
         <div className={"flex flex-wrap items-center gap-1.5 mb-1 " + small}>
           <span>
             {item.unassigned
-              ? "对话"
+              ? t`对话`
               : item.approval_id
-                ? "审批"
+                ? t`审批`
                 : item.mission_id
                   ? workCode(item.mission_id)
-                  : "事项"}
+                  : t`事项`}
           </span>
           <time dateTime={item.since} className="ml-auto">
             {date(item.since)}
@@ -486,7 +475,7 @@ function ProgressCard({
         </h3>
         {activeWait ? (
           <>
-            {lane === "owner" && <b>没有新进展 · 请决定再等多久或直接干预</b>}
+            {lane === "owner" && <b>{t`没有新进展 · 请决定再等多久或直接干预`}</b>}
             <WaitContext wait={activeWait} compact />
           </>
         ) : (
@@ -504,11 +493,11 @@ function ProgressCard({
       {lane === "waiting" && (
         <p className={small}>
           {activeWait?.kind === "time"
-            ? "到点自动继续"
+            ? t`到点自动继续`
             : item.next_check && Date.parse(item.next_check) > Date.now()
-              ? "下次检查 " + date(item.next_check)
-              : "等待下一次检查"}
-          {item.ask_at ? " · " + date(item.ask_at) + " 仍无进展就问你" : ""}
+              ? t`下次检查 ${date(item.next_check)}`
+              : t`等待下一次检查`}
+          {item.ask_at ? t` · ${date(item.ask_at)} 仍无进展就问你` : ""}
         </p>
       )}
       {lane === "owner" && allow && (
@@ -518,40 +507,30 @@ function ProgressCard({
               size="sm"
               variant="secondary"
               onClick={() => setMode("extend")}
-            >
-              再等多久
-            </Button>
+            >{t`再等多久`}</Button>
           )}
-          <Button size="sm" onClick={() => setMode("instruction")}>
-            直接干预
-          </Button>
+          <Button size="sm" onClick={() => setMode("instruction")}>{t`直接干预`}</Button>
         </div>
       )}
       {lane === "waiting" && allow && (
         <button
           className={linkClass + " self-start"}
           onClick={() => setMode("cancel-wait")}
-        >
-          取消等待
-        </button>
+        >{t`取消等待`}</button>
       )}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         {item.mission_id && (
-          <Link className={linkClass} href={"/missions/" + item.mission_id}>
-            事项详情
-            <ChevronRight size={13} />
+          <Link className={linkClass} href={"/missions/" + item.mission_id}>{t`事项详情`}<ChevronRight size={13} />
           </Link>
         )}
         {item.thread_id && (
           <Link className={linkClass} href={"/c/" + item.thread_id}>
-            {item.approval_id ? "查看审批" : "打开对话"}
+            {item.approval_id ? t`查看审批` : t`打开对话`}
             <MoveUpRight size={12} />
           </Link>
         )}
         {item.approval_id && !item.thread_id && (
-          <Link href="/" className={linkClass}>
-            去总台处理
-          </Link>
+          <Link href="/" className={linkClass}>{t`去总台处理`}</Link>
         )}
       </div>
       <Dialog
@@ -561,17 +540,15 @@ function ProgressCard({
         }}
         title={
           mode === "extend"
-            ? "再等多久"
+            ? t`再等多久`
             : mode === "instruction"
-              ? "直接干预"
-              : "取消等待"
+              ? t`直接干预`
+              : t`取消等待`
         }
         description={item.title}
         footer={
           <div className="flex gap-2">
-            <Button variant="secondary" onClick={() => setMode(null)}>
-              返回
-            </Button>
+            <Button variant="secondary" onClick={() => setMode(null)}>{t`返回`}</Button>
             <Button
               loading={mutate.isPending}
               disabled={
@@ -582,10 +559,10 @@ function ProgressCard({
               onClick={() => mutate.mutate()}
             >
               {mode === "extend"
-                ? "确认延长"
+                ? t`确认延长`
                 : mode === "instruction"
-                  ? "交给原事项"
-                  : "确认取消等待"}
+                  ? t`交给原事项`
+                  : t`确认取消等待`}
             </Button>
           </div>
         }
@@ -595,39 +572,37 @@ function ProgressCard({
             <>
               <div className="grid grid-cols-2 gap-3">
                 <TextField
-                  label="时长"
+                  label={t`时长`}
                   type="number"
                   min="1"
                   value={count}
                   onChange={(e) => setCount(e.target.value)}
                 />
                 <Select
-                  label="单位"
+                  label={t`单位`}
                   options={[
-                    { value: "60", label: "分钟" },
-                    { value: "3600", label: "小时" },
-                    { value: "86400", label: "天" },
+                    { value: "60", label: t`分钟` },
+                    { value: "3600", label: t`小时` },
+                    { value: "86400", label: t`天` },
                   ]}
                   value={unit}
                   onChange={setUnit}
                 />
               </div>
-              <p className={small}>
-                从现在开始计算。期间如果条件满足，会自动继续。
-              </p>
+              <p className={small}>{t`从现在开始计算。期间如果条件满足，会自动继续。`}</p>
             </>
           ) : mode === "instruction" ? (
             <>
               <TextArea
-                label="你希望怎么做"
+                label={t`你希望怎么做`}
                 value={instruction}
                 onChange={(e) => setInstruction(e.target.value)}
-                placeholder="例如，改用已发布的版本核对，先把差异告诉我。"
+                placeholder={t`例如，改用已发布的版本核对，先把差异告诉我。`}
               />
-              <p className={small}>将原样交给这个事项，替代未触发的等待。</p>
+              <p className={small}>{t`将原样交给这个事项，替代未触发的等待。`}</p>
             </>
           ) : (
-            <p>取消后不会在条件满足时自动开始，已有工作和记录会保留。</p>
+            <p>{t`取消后不会在条件满足时自动开始，已有工作和记录会保留。`}</p>
           )}
           <Issue error={mutate.error} />
         </div>
@@ -724,16 +699,12 @@ export function MissionWait({
           (current ? "waiting" : question ? "owner" : passive)
         }
         className={linkClass}
-      >
-        查看进度
-        <MoveUpRight size={13} />
+      >{t`查看进度`}<MoveUpRight size={13} />
       </Link>
       {current ? (
-        <span className={small}>{date(current.ask_at)} 仍无进展就问你</span>
+        <span className={small}>{t`${date(current.ask_at)} 仍无进展就问你`}</span>
       ) : question ? (
-        <Link className={linkClass} href="/progress?show=owner">
-          有一项需要你决定
-        </Link>
+        <Link className={linkClass} href="/progress?show=owner">{t`有一项需要你决定`}</Link>
       ) : (
         !busy &&
         q.data.can_answer && (
@@ -742,9 +713,7 @@ export function MissionWait({
             icon={<PauseCircle size={14} />}
             variant="secondary"
             onClick={() => setOpen(true)}
-          >
-            等条件再开始
-          </Button>
+          >{t`等条件再开始`}</Button>
         )
       )}
       {receipt && current && (
@@ -758,38 +727,34 @@ export function MissionWait({
       <Dialog
         open={open}
         onOpenChange={setOpen}
-        title="等条件再开始"
-        description="等待时不调用模型。到点或条件满足后，继续推进原事项。"
+        title={t`等条件再开始`}
+        description={t`等待时不调用模型。到点或条件满足后，继续推进原事项。`}
         footer={
           <div className="flex gap-2">
-            <Button variant="secondary" onClick={() => setOpen(false)}>
-              取消
-            </Button>
+            <Button variant="secondary" onClick={() => setOpen(false)}>{t`取消`}</Button>
             <Button
               disabled={!valid || !instruction.trim()}
               loading={wait.isPending}
               onClick={() => wait.mutate()}
-            >
-              登记等待
-            </Button>
+            >{t`登记等待`}</Button>
           </div>
         }
       >
         <div className={stack}>
           <Select
-            label="等什么"
+            label={t`等什么`}
             value={kind}
             onChange={setKind}
             options={[
-              { value: "time", label: "到指定时间" },
-              { value: "mission", label: "另一个事项完成" },
-              { value: "git", label: "提交进入指定分支" },
-              { value: "check", label: "项目检查通过" },
+              { value: "time", label: t`到指定时间` },
+              { value: "mission", label: t`另一个事项完成` },
+              { value: "git", label: t`提交进入指定分支` },
+              { value: "check", label: t`项目检查通过` },
             ]}
           />
           {kind === "time" && (
             <TextField
-              label="本地时间"
+              label={t`本地时间`}
               type="datetime-local"
               value={at}
               onChange={(e) => setAt(e.target.value)}
@@ -797,7 +762,7 @@ export function MissionWait({
           )}
           {kind === "mission" && (
             <Select
-              label="前置事项"
+              label={t`前置事项`}
               options={(list.data ?? [])
                 .filter((m) => m.ID !== id && m.Status !== "archived")
                 .map((m) => ({
@@ -806,25 +771,25 @@ export function MissionWait({
                 }))}
               value={target}
               onChange={setTarget}
-              placeholder="选择另一事项"
+              placeholder={t`选择另一事项`}
             />
           )}
           {kind === "git" && (
             <>
               <TextField
-                label="改动名称（可选）"
+                label={t`改动名称（可选）`}
                 value={subject}
                 onChange={(e) => setSubject(e.target.value)}
-                placeholder="留空时从仓库读取提交说明"
+                placeholder={t`留空时从仓库读取提交说明`}
               />
               <TextField
-                label="提交编号"
+                label={t`提交编号`}
                 value={commit}
                 onChange={(e) => setCommit(e.target.value)}
               />
               <TextField
-                label="目标分支"
-                placeholder="例如 main 或 origin/main"
+                label={t`目标分支`}
+                placeholder={t`例如 main 或 origin/main`}
                 value={branch}
                 onChange={(e) => setBranch(e.target.value)}
               />
@@ -832,21 +797,19 @@ export function MissionWait({
           )}
           {kind === "check" && (
             <TextField
-              label="设备已登记的检查名"
+              label={t`设备已登记的检查名`}
               value={check}
               onChange={(e) => setCheck(e.target.value)}
             />
           )}
           {kind !== "time" && (
-            <p className={small}>
-              每 60 秒检查一次。一小时仍未满足时询问你，条件先满足则自动继续。
-            </p>
+            <p className={small}>{t`每 60 秒检查一次。一小时仍未满足时询问你，条件先满足则自动继续。`}</p>
           )}
           <TextArea
-            label="满足后做什么"
+            label={t`满足后做什么`}
             value={instruction}
             onChange={(e) => setInstruction(e.target.value)}
-            placeholder="例如，验证新版本的手机界面并回报结果。"
+            placeholder={t`例如，验证新版本的手机界面并回报结果。`}
           />
           <Issue error={wait.error ?? list.error} />
         </div>
@@ -874,7 +837,7 @@ export function ThreadProgress({
   );
   if (pending && (!pending.thread_id || pending.thread_id === thread)) {
     return (
-      <div role="region" aria-label="这件事等你决定">
+      <div role="region" aria-label={t`这件事等你决定`}>
         <ProgressCard
           item={pending}
           condition={waitForMission(data, id)}
@@ -891,8 +854,7 @@ export function ThreadProgress({
     return (
       <div className="min-w-0 rounded-xl border border-[var(--border)] px-3 py-2">
         <WaitContext wait={wait} compact />
-        <Link className={linkClass} href="/progress?show=waiting">
-          查看进度 <ChevronRight size={13} />
+        <Link className={linkClass} href="/progress?show=waiting">{t`查看进度`}{" "}<ChevronRight size={13} />
         </Link>
       </div>
     );
@@ -909,9 +871,7 @@ export function ThreadProgress({
             ? "/progress?show=waiting"
             : "/progress?show=doing"
         }
-      >
-        查看进度
-        <ChevronRight size={13} />
+      >{t`查看进度`}<ChevronRight size={13} />
       </Link>
     </div>
   );

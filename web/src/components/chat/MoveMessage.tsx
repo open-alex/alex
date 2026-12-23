@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useLocation } from "wouter";
@@ -21,7 +22,7 @@ export function MoveMessage({ route, threadId }: { route: RouteRecord; threadId:
     },
   });
   if (route.moved_to)
-    return <Link href={`/c/${route.moved_to}`} className="text-[11.5px] text-[var(--ink-3)] hover:text-[var(--ink)]">已改到另一条对话</Link>;
+    return <Link href={`/c/${route.moved_to}`} className="text-[11.5px] text-[var(--ink-3)] hover:text-[var(--ink)]">{t`已改到另一条对话`}</Link>;
 
   // 分类器放的一直看得见；按规则放的，指到这句话时才出现。
   const guessed = route.by !== "rule" && route.by !== "owner";
@@ -29,15 +30,13 @@ export function MoveMessage({ route, threadId }: { route: RouteRecord; threadId:
   const item = "w-full truncate rounded-md px-2 py-1.5 text-left text-[12.5px] hover:bg-[var(--fill)] disabled:opacity-60";
   return (
     <div className={`relative flex items-center gap-1.5 text-[11.5px] text-[var(--ink-3)] ${guessed || open ? "" : "opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100"}`}>
-      {guessed && <span>{routedBy(route.by)}放在这里</span>}
-      <button type="button" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)} className="rounded px-1 py-0.5 underline-offset-2 hover:text-[var(--ink)] hover:underline pointer-coarse:py-2">
-        改到别的对话
-      </button>
-      <Popover open={open} onClose={() => setOpen(false)} side="bottom" align="end" title="这句话该去哪儿" description="会在那边重新说一遍，因它在这里开始的事会停下。" width={300}>
+      {guessed && <span>{t`${routedBy(route.by)}放在这里`}</span>}
+      <button type="button" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)} className="rounded px-1 py-0.5 underline-offset-2 hover:text-[var(--ink)] hover:underline pointer-coarse:py-2">{t`改到别的对话`}</button>
+      <Popover open={open} onClose={() => setOpen(false)} side="bottom" align="end" title={t`这句话该去哪儿`} description={t`会在那边重新说一遍，因它在这里开始的事会停下。`} width={300}>
         <div className="flex max-h-[300px] flex-col overflow-y-auto">
-          <button type="button" className={item} disabled={move.isPending} onClick={() => move.mutate("")}>新开一条</button>
+          <button type="button" className={item} disabled={move.isPending} onClick={() => move.mutate("")}>{t`新开一条`}</button>
           {others.map((th) => (
-            <button key={th.ID} type="button" className={item} disabled={move.isPending} onClick={() => move.mutate(th.ID)}>{th.Title || "没有标题的对话"}</button>
+            <button key={th.ID} type="button" className={item} disabled={move.isPending} onClick={() => move.mutate(th.ID)}>{th.Title || t`没有标题的对话`}</button>
           ))}
           {(threads.isLoading || move.isPending) && <Spinner size={14} />}
         </div>

@@ -1,32 +1,34 @@
+import { locale } from "@/i18n";
+import { t } from "@lingui/core/macro";
 import type { HarnessCatalog, HarnessHealth, ModelCandidate, ModelTier, NodeHarness, NodeInfo } from "@/api/client";
 
 export const EFFORT_LABELS: Record<string, string> = {
-  none: "无 (none)",
-  low: "低 (low)",
-  medium: "中 (medium)",
-  high: "高 (high)",
-  xhigh: "极高 (xhigh)",
-  max: "最高 (max)",
-  ultra: "超高 (ultra)",
-  persistent: "持久 (persistent)",
+  none: t`无 (none)`,
+  low: t`低 (low)`,
+  medium: t`中 (medium)`,
+  high: t`高 (high)`,
+  xhigh: t`极高 (xhigh)`,
+  max: t`最高 (max)`,
+  ultra: t`超高 (ultra)`,
+  persistent: t`持久 (persistent)`,
 };
 
 export function effortLabel(effort?: string): string {
-  if (!effort) return "默认";
+  if (!effort) return t`默认`;
   return EFFORT_LABELS[effort] ?? effort;
 }
 
 export function effortShort(effort?: string): string {
-  if (!effort) return "默认";
+  if (!effort) return t`默认`;
   const map: Record<string, string> = {
-    none: "无",
-    low: "低",
-    medium: "中",
-    high: "高",
-    xhigh: "极高",
-    max: "最高",
-    ultra: "超高",
-    persistent: "持久",
+    none: t`无`,
+    low: t`低`,
+    medium: t`中`,
+    high: t`高`,
+    xhigh: t`极高`,
+    max: t`最高`,
+    ultra: t`超高`,
+    persistent: t`持久`,
   };
   return map[effort] ?? effort;
 }
@@ -46,7 +48,7 @@ export function harnessDisplayName(h?: string): string {
     case "fake":
       return "Fake";
     default:
-      return h || "自动";
+      return h || t`自动`;
   }
 }
 
@@ -69,13 +71,13 @@ export function formatRelativeTime(iso?: string): string {
   const ts = Date.parse(iso);
   if (Number.isNaN(ts)) return "—";
   const diffSec = Math.max(0, Math.round((Date.now() - ts) / 1000));
-  if (diffSec < 10) return "刚刚";
-  if (diffSec < 60) return `${diffSec}s 前`;
+  if (diffSec < 10) return t`刚刚`;
+  if (diffSec < 60) return t`${diffSec}s 前`;
   const diffMin = Math.round(diffSec / 60);
-  if (diffMin < 60) return `${diffMin}m 前`;
+  if (diffMin < 60) return t`${diffMin}m 前`;
   const diffHr = Math.round(diffMin / 60);
-  if (diffHr < 24) return `${diffHr}h 前`;
-  return `${Math.round(diffHr / 24)}d 前`;
+  if (diffHr < 24) return t`${diffHr}h 前`;
+  return t`${Math.round(diffHr / 24)}d 前`;
 }
 
 /** Names the day and clock time in the offset the Hub sent, which may differ from the browser's zone. */
@@ -83,14 +85,14 @@ export function formatRunTime(iso: string, now: number): string {
   const clock = new Date(iso.slice(0, 19) + "Z");
   const today = new Date(now + clock.getTime() - Date.parse(iso));
   const days = Math.floor(clock.getTime() / 864e5) - Math.floor(today.getTime() / 864e5);
-  const day = ["今天", "明天", "后天"][days] ?? clock.toLocaleDateString("zh-CN", {
+  const day = [t`今天`, t`明天`, t`后天`][days] ?? clock.toLocaleDateString(locale, {
     timeZone: "UTC",
     year: clock.getUTCFullYear() === today.getUTCFullYear() ? undefined : "numeric",
     month: "long",
     day: "numeric",
     weekday: "short",
   });
-  const zone = iso.endsWith("+08:00") ? "北京时间" : iso.endsWith("Z") ? "UTC" : `UTC${iso.slice(-6)}`;
+  const zone = iso.endsWith("+08:00") ? t`北京时间` : iso.endsWith("Z") ? "UTC" : `UTC${iso.slice(-6)}`;
   return `${day} ${iso.slice(11, 16)}（${zone}）`;
 }
 
@@ -102,16 +104,16 @@ export function healthBadgeMeta(
   label: string;
   tone: "success" | "warning" | "danger" | "neutral";
 } {
-  if (!nodeOnline) return { label: "离线", tone: "neutral" };
+  if (!nodeOnline) return { label: t`离线`, tone: "neutral" };
   const status = (harnessStatus ?? "").toLowerCase();
   const st = (health?.state ?? "healthy").toLowerCase();
-  if (st === "needs_auth" || status === "needs_auth") return { label: "待认证", tone: "warning" };
-  if (st === "degraded" || status === "degraded") return { label: "降级", tone: "warning" };
-  if (st === "unavailable" || status === "unavailable" || status === "missing") return { label: "不可用", tone: "danger" };
-  if (st === "half_open") return { label: "探测恢复中", tone: "warning" };
-  if (st === "rate_limited") return { label: "限流冷却", tone: "warning" };
-  if (st === "healthy") return { label: "就绪", tone: "success" };
-  return { label: "不可用", tone: "danger" };
+  if (st === "needs_auth" || status === "needs_auth") return { label: t`待认证`, tone: "warning" };
+  if (st === "degraded" || status === "degraded") return { label: t`降级`, tone: "warning" };
+  if (st === "unavailable" || status === "unavailable" || status === "missing") return { label: t`不可用`, tone: "danger" };
+  if (st === "half_open") return { label: t`探测恢复中`, tone: "warning" };
+  if (st === "rate_limited") return { label: t`限流冷却`, tone: "warning" };
+  if (st === "healthy") return { label: t`就绪`, tone: "success" };
+  return { label: t`不可用`, tone: "danger" };
 }
 
 export function pickDefaultHarness(hs: NodeHarness[]): NodeHarness | undefined {
@@ -174,8 +176,8 @@ export function allDiscoveredHarnesses(nodes: NodeInfo[]): string[] {
 export function resolveCandidateModelLabel(cand: ModelCandidate, nodes: NodeInfo[]): string {
   if (cand.model) return cand.model;
   const cat = resolveCatalog(nodes, "", cand.harness);
-  if (cat?.default_model) return `${cat.default_model}（默认）`;
-  return "CLI 默认";
+  if (cat?.default_model) return t`${cat.default_model}（默认）`;
+  return t`CLI 默认`;
 }
 
 export type TierAvailabilityState = "primary_usable" | "fallback_only" | "recovering" | "unavailable";
@@ -218,7 +220,7 @@ export function computeTierAvailability(tier: ModelTier, nodes: NodeInfo[]): Tie
         if (i === 0) {
           return {
             state: "primary_usable",
-            label: "主选可用",
+            label: t`主选可用`,
             tone: "success",
             activeCandidate: cand,
             activeNode: node,
@@ -239,7 +241,7 @@ export function computeTierAvailability(tier: ModelTier, nodes: NodeInfo[]): Tie
   if (fallbackHit) {
     return {
       state: "fallback_only",
-      label: `降级 · 仅备用 #${fallbackHit.idx + 1} 可用`,
+      label: t`降级 · 仅备用 #${fallbackHit.idx + 1} 可用`,
       tone: "warning",
       activeCandidate: fallbackHit.cand,
       activeNode: fallbackHit.node,
@@ -249,7 +251,7 @@ export function computeTierAvailability(tier: ModelTier, nodes: NodeInfo[]): Tie
   if (recoveringHit) {
     return {
       state: "recovering",
-      label: "限流恢复中",
+      label: t`限流恢复中`,
       tone: "warning",
       activeCandidate: recoveringHit.cand,
       activeNode: recoveringHit.node,
@@ -258,7 +260,7 @@ export function computeTierAvailability(tier: ModelTier, nodes: NodeInfo[]): Tie
   }
   return {
     state: "unavailable",
-    label: "暂无可用",
+    label: t`暂无可用`,
     tone: "danger",
     candidateIndex: -1,
   };

@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { useState } from "react";
 import { Link } from "wouter";
 import {
@@ -26,7 +27,7 @@ function Online({ node }: { node?: NodeInfo }) {
           (online ? "bg-emerald-500" : "bg-[var(--ink-3)]")
         }
       />
-      {online ? "在线" : "离线"}
+      {online ? t`在线` : t`离线`}
     </span>
   );
 }
@@ -74,11 +75,10 @@ export function RepositoryGroup({
           {group.label}
         </span>
         <span className="rt-meta">
-          {repos.length} 个仓库
-          {device ? (
+          {t`${repos.length} 个仓库`}{device ? (
             <Online node={device} />
           ) : (
-            count > 0 && <span>{count} 台设备</span>
+            count > 0 && <span>{t`${count} 台设备`}</span>
           )}
         </span>
       </button>
@@ -86,8 +86,8 @@ export function RepositoryGroup({
         <>
           {project && (
             <div className="rt-actions">
-              <Link href={"/projects/" + project.id}>查看项目</Link>
-              <button onClick={() => edit(project)}>管理关联</button>
+              <Link href={"/projects/" + project.id}>{t`查看项目`}</Link>
+              <button onClick={() => edit(project)}>{t`管理关联`}</button>
             </div>
           )}
           <div className="rt-children">
@@ -105,7 +105,7 @@ export function RepositoryGroup({
                   {select && (
                     <input
                       type="checkbox"
-                      aria-label={"选择 " + title}
+                      aria-label={t`选择 ${title}`}
                       disabled={!repo.Locations.length}
                       checked={selected.has(repo.ID)}
                       onChange={() => select(repo.ID)}
@@ -121,9 +121,7 @@ export function RepositoryGroup({
                       <span className="flex items-center gap-2">
                         <span className="truncate font-medium">{title}</span>
                         {link?.primary && (
-                          <span className="shrink-0 text-xs text-[var(--working-fg)]">
-                            主仓
-                          </span>
+                          <span className="shrink-0 text-xs text-[var(--working-fg)]">{t`主仓`}</span>
                         )}
                       </span>
                       <span
@@ -132,7 +130,7 @@ export function RepositoryGroup({
                       >
                         {repo.Remote ||
                           [
-                            title === repo.Name ? "本地仓库" : repo.Name,
+                            title === repo.Name ? t`本地仓库` : repo.Name,
                             locations[0]?.Name,
                           ]
                             .filter(Boolean)
@@ -141,24 +139,24 @@ export function RepositoryGroup({
                     </span>
                     <span className="rt-meta">
                       {repo.projects.length > 1 && (
-                        <span>{repo.projects.length} 个项目共享</span>
+                        <span>{t`${repo.projects.length} 个项目共享`}</span>
                       )}
                       {locations.length > 0 && (
-                        <span>{locations.length} 个目录</span>
+                        <span>{t`${locations.length} 个目录`}</span>
                       )}
                       <span
                         className="rt-access"
                         data-granted={authorized > 0 && !link?.metadata_only}
                       >
                         {!locations.length
-                          ? "未扫描到"
+                          ? t`未扫描到`
                           : link?.metadata_only
-                            ? "仅资料关联"
+                            ? t`仅资料关联`
                             : !authorized
-                              ? "仅发现"
+                              ? t`仅发现`
                               : authorized === locations.length
-                                ? "已授权"
-                                : authorized + " 个已授权"}
+                                ? t`已授权`
+                                : t`${authorized} 个已授权`}
                       </span>
                     </span>
                     <ChevronRight size={15} />
@@ -194,33 +192,27 @@ export function RepositoryDetail({
       open
       className="rt-sheet"
       title={repo.Name}
-      description={repo.Remote || "本地 Git 仓库"}
+      description={repo.Remote || t`本地 Git 仓库`}
       onOpenChange={(v) => {
         if (!v) close();
       }}
       footer={
         <div className="flex justify-end gap-2">
-          <Button variant="secondary" onClick={close}>
-            关闭详情
-          </Button>
+          <Button variant="secondary" onClick={close}>{t`关闭详情`}</Button>
           <Button
             icon={<Plus size={15} />}
             disabled={!locations.length}
             onClick={add}
-          >
-            加入项目
-          </Button>
+          >{t`加入项目`}</Button>
         </div>
       }
     >
       <div className="rt-detail">
         <p className="text-[var(--ink-2)]">
-          {ids.length} 台设备 · {locations.length} 个目录 · {repo.Sessions}{" "}
-          个会话
-        </p>
-        <h3>所在项目</h3>
+          {t`${ids.length} 台设备 · ${locations.length} 个目录 · ${repo.Sessions} 个会话`}</p>
+        <h3>{t`所在项目`}</h3>
         {!repo.projects.length && (
-          <p className="text-[var(--ink-2)]">未关联项目</p>
+          <p className="text-[var(--ink-2)]">{t`未关联项目`}</p>
         )}
         {repo.projects.map((project) => {
           const r = project.repositories!.find((r) => r.id === repo.ID)!;
@@ -234,21 +226,19 @@ export function RepositoryDetail({
                   {project.name}
                 </Link>
                 {r.primary && (
-                  <span className="text-[var(--working-fg)]">主仓</span>
+                  <span className="text-[var(--working-fg)]">{t`主仓`}</span>
                 )}
                 <Button
                   variant="secondary"
                   size="sm"
                   onClick={() => edit(project)}
-                >
-                  编辑关联
-                </Button>
+                >{t`编辑关联`}</Button>
               </div>
               {(r.alias !== repo.Name || r.metadata_only) && (
                 <p className="text-xs text-[var(--ink-2)]">
                   {[
-                    r.alias !== repo.Name ? "别名 · " + r.alias : "",
-                    r.metadata_only ? "仅资料关联" : "",
+                    r.alias !== repo.Name ? t`别名 · ${r.alias}` : "",
+                    r.metadata_only ? t`仅资料关联` : "",
                   ]
                     .filter(Boolean)
                     .join(" · ")}
@@ -260,8 +250,8 @@ export function RepositoryDetail({
             </div>
           );
         })}
-        <h3>所在设备</h3>
-        {!ids.length && <p>当前清单未扫描到该仓库，已保存的关联仍然保留。</p>}
+        <h3>{t`所在设备`}</h3>
+        {!ids.length && <p>{t`当前清单未扫描到该仓库，已保存的关联仍然保留。`}</p>}
         {ids.map((id) => {
           const node = nodes.find((n) => n.ID === id);
           const copies = locations.filter((l) => l.Node === id);
@@ -281,9 +271,9 @@ export function RepositoryDetail({
                 >
                   <div className="flex items-center gap-2 flex-wrap">
                     <GitBranch size={14} />
-                    <span>{c.Branch || "无分支"}</span>
+                    <span>{c.Branch || t`无分支`}</span>
                     {c.Path !== c.Main && (
-                      <span className={small}>附加工作树</span>
+                      <span className={small}>{t`附加工作树`}</span>
                     )}
                   </div>
                   <code className="block break-all text-xs my-1.5 text-[var(--ink-2)]">
@@ -293,8 +283,8 @@ export function RepositoryDetail({
                     className="rt-access text-xs text-[var(--ink-2)]"
                     data-granted={!c.DiscoveryOnly}
                   >
-                    {c.DiscoveryOnly ? "仅发现，未授权执行" : "已授权执行"}
-                    {c.Sessions > 0 ? " · " + c.Sessions + " 个会话" : ""}
+                    {c.DiscoveryOnly ? t`仅发现，未授权执行` : t`已授权执行`}
+                    {c.Sessions > 0 ? t` · ${c.Sessions} 个会话` : ""}
                   </p>
                 </div>
               ))}
@@ -303,7 +293,7 @@ export function RepositoryDetail({
         })}
         {!!tools.length && (
           <>
-            <h3>技术栈</h3>
+            <h3>{t`技术栈`}</h3>
             <p>{tools.join(" · ")}</p>
           </>
         )}

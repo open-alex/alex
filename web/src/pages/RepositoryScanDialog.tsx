@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { useState } from "react";
 import { useQueryClient, useMutation } from "@tanstack/react-query";
 import { api, type NodeInfo, type RepositoryMapData } from "@/api/client";
@@ -42,8 +43,8 @@ export function RepositoryScanDialog({
       await refresh();
       close(
         action === "clear"
-          ? "已清除清单，现有项目保持不变。"
-          : "清单已更新，项目关联保持不变。",
+          ? t`已清除清单，现有项目保持不变。`
+          : t`清单已更新，项目关联保持不变。`,
       );
     },
   });
@@ -51,8 +52,8 @@ export function RepositoryScanDialog({
   return (
     <Dialog
       open
-      title="扫描设备"
-      description="更新所选设备的仓库清单，不会创建项目或修改权限。"
+      title={t`扫描设备`}
+      description={t`更新所选设备的仓库清单，不会创建项目或修改权限。`}
       onOpenChange={(v) => {
         if (!v && !busy) close();
       }}
@@ -66,24 +67,20 @@ export function RepositoryScanDialog({
               onClick={() => {
                 if (
                   window.confirm(
-                    "清除仓库清单并停止定时更新？现有项目和本地仓库不受影响。",
+                    t`清除仓库清单并停止定时更新？现有项目和本地仓库不受影响。`,
                   )
                 )
                   change.mutate("clear");
               }}
-            >
-              清除清单
-            </Button>
+            >{t`清除清单`}</Button>
           )}
           <div className="flex-1" />
-          <Button disabled={busy} variant="secondary" onClick={() => close()}>
-            取消
-          </Button>
+          <Button disabled={busy} variant="secondary" onClick={() => close()}>{t`取消`}</Button>
           <Button
             disabled={!chosen.length || busy}
             onClick={() => change.mutate("scan")}
           >
-            {busy ? "正在核对…" : "扫描并更新清单"}
+            {busy ? t`正在核对…` : t`扫描并更新清单`}
           </Button>
         </div>
       }
@@ -113,49 +110,44 @@ export function RepositoryScanDialog({
                   {info && (
                     <span className={small + " block"}>
                       {info.Problem ||
-                        info.Roots +
-                          " 个授权根目录 · 跳过 " +
-                          info.Skipped +
-                          " 项 · 范围外会话 " +
-                          info.Outside +
-                          (info.Limited ? " · 扫描未覆盖全部目录" : "")}
+                        t`${info.Roots} 个授权根目录 · 跳过 ${info.Skipped} 项 · 范围外会话 ${info.Outside}${info.Limited ? t` · 扫描未覆盖全部目录` : ""}`}
                     </span>
                   )}
                 </span>
                 <span className={small}>
-                  {n.Status === "online" ? "在线" : "离线"}
+                  {n.Status === "online" ? t`在线` : t`离线`}
                 </span>
               </label>
             );
           })}
-          {!nodes.length && <p>没有可扫描的设备，请先连接设备。</p>}
+          {!nodes.length && <p>{t`没有可扫描的设备，请先连接设备。`}</p>}
         </div>
         <Switch
-          label="参考原生会话工作目录"
+          label={t`参考原生会话工作目录`}
           checked={sessions}
           onChange={(e) => {
             setSessions(e.target.checked);
             setOnce(false);
           }}
-          description="统计已选会话使用的目录，默认仅检查已授权范围。"
+          description={t`统计已选会话使用的目录，默认仅检查已授权范围。`}
         />
         {sessions && (
           <Switch
-            label="本次只读识别其他会话仓库"
+            label={t`本次只读识别其他会话仓库`}
             checked={once}
             disabled={automatic || busy}
             onChange={(e) => setOnce(e.target.checked)}
-            description="仅查看本人主目录内会话仓库的元数据，不读取正文或授权执行。定时更新时不可用。"
+            description={t`仅查看本人主目录内会话仓库的元数据，不读取正文或授权执行。定时更新时不可用。`}
           />
         )}
         <Switch
-          label="每小时更新清单"
+          label={t`每小时更新清单`}
           checked={automatic}
           onChange={(e) => {
             setAuto(e.target.checked);
             setOnce(false);
           }}
-          description="扫描成功后生效，仅更新仓库信息。"
+          description={t`扫描成功后生效，仅更新仓库信息。`}
         />
         <Issue error={change.error} />
       </fieldset>

@@ -1,3 +1,5 @@
+import { locale } from "@/i18n";
+import { t } from "@lingui/core/macro";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Layers } from "lucide-react";
@@ -8,11 +10,11 @@ import { Dialog } from "@/components/affect/dialog-clean";
 import { TextArea } from "@/components/affect/text-area-clean";
 
 const labels = {
-  import: "导入技能",
-  replace: "替换技能",
-  enable: "启用技能",
-  disable: "撤销授权",
-  rollback: "回滚技能",
+  import: t`导入技能`,
+  replace: t`替换技能`,
+  enable: t`启用技能`,
+  disable: t`撤销授权`,
+  rollback: t`回滚技能`,
 };
 const key = ["managedSkills"];
 const muted = "text-[12px] text-[var(--ink-3)]";
@@ -40,7 +42,7 @@ export function SkillCard() {
     onSuccess: (r) => {
       if (r.sources) {
         setSources(r.sources);
-        setWarning(r.sources.length ? "" : "该设备没有可导入的技能。");
+        setWarning(r.sources.length ? "" : t`该设备没有可导入的技能。`);
         return;
       }
       if (r.markdown) {
@@ -87,17 +89,15 @@ export function SkillCard() {
     <Card>
       <CardHeader
         icon={<Layers className="size-4" />}
-        title="能力管理"
-        description="主助理 · Codex 支持说明与文本资源，受管 Claude Code 和 Pi 支持纯文字规程。"
+        title={t`能力管理`}
+        description={t`主助理 · Codex 支持说明与文本资源，受管 Claude Code 和 Pi 支持纯文字规程。`}
         action={
           <Button
             size="sm"
             variant="secondary"
             disabled={!data}
             onClick={() => begin("import")}
-          >
-            导入技能
-          </Button>
+          >{t`导入技能`}</Button>
         }
       />
       <CardContent className="flex flex-col gap-3">
@@ -105,7 +105,7 @@ export function SkillCard() {
         {data && (
           <>
             {data.library.items.length === 0 && (
-              <p className={muted}>尚未导入技能。导入后需单独启用。</p>
+              <p className={muted}>{t`尚未导入技能。导入后需单独启用。`}</p>
             )}
             {data.library.items.map((item) => (
               <details
@@ -114,19 +114,17 @@ export function SkillCard() {
               >
                 <summary className="cursor-pointer break-all font-medium">
                   {item.name} · v{item.revision} ·{" "}
-                  {item.enabled ? "已启用" : "未启用"}
+                  {item.enabled ? t`已启用` : t`未启用`}
                 </summary>
                 <p>{item.description}</p>
                 <p className={muted}>
-                  {item.enabled
+                  {t`${item.enabled
                     ? item.scope === "web"
-                      ? "仅本人网页"
+                      ? t`仅本人网页`
                       : item.scope === "feishu"
-                        ? "仅飞书本人私聊"
-                        : "本人网页与飞书本人私聊"
-                    : "尚未授权"}{" "}
-                  · {Object.keys(item.files ?? {}).length} 个资源文件
-                </p>
+                        ? t`仅飞书本人私聊`
+                        : t`本人网页与飞书本人私聊`
+                    : t`尚未授权`} · ${Object.keys(item.files ?? {}).length} 个资源文件`}</p>
                 <div className="max-h-40 overflow-y-auto whitespace-pre-wrap break-words rounded-lg bg-[var(--fill)] p-2">
                   {item.content}
                 </div>
@@ -137,36 +135,26 @@ export function SkillCard() {
                       begin(item.enabled ? "disable" : "enable", item)
                     }
                   >
-                    {item.enabled ? "撤销授权" : "启用技能"}
+                    {item.enabled ? t`撤销授权` : t`启用技能`}
                   </Button>
                   <Button
                     size="sm"
                     variant="secondary"
                     onClick={() => begin("replace", item)}
-                  >
-                    替换版本
-                  </Button>
+                  >{t`替换版本`}</Button>
                   {!!item.history?.length && (
                     <Button
                       size="sm"
                       variant="secondary"
                       onClick={() => begin("rollback", item)}
-                    >
-                      历史版本
-                    </Button>
+                    >{t`历史版本`}</Button>
                   )}
                 </div>
               </details>
             ))}
             <details className="text-[13px]">
-              <summary className="cursor-pointer">
-                设备环境 · {data.nodes.filter((n) => n.managed).length}/
-                {data.nodes.length} 支持隔离
-              </summary>
-              <p className={muted}>
-                能力库摘要 {data.digest.slice(0, 12)}
-                。设备回执表示已完成配置准备，不代表模型调用了技能。
-              </p>
+              <summary className="cursor-pointer">{t`设备环境 · ${data.nodes.filter((n) => n.managed).length}/${data.nodes.length} 支持隔离`}</summary>
+              <p className={muted}>{t`能力库摘要 ${data.digest.slice(0, 12)}。设备回执表示已完成配置准备，不代表模型调用了技能。`}</p>
               {data.nodes.map((n) => (
                 <div
                   key={n.id}
@@ -175,16 +163,16 @@ export function SkillCard() {
                   <span>{n.name}</span>
                   <span className={muted}>
                     {n.managed
-                      ? "支持托管 Codex"
+                      ? t`支持托管 Codex`
                       : n.online
-                        ? "需要升级或授权工作区"
-                        : "离线"}
+                        ? t`需要升级或授权工作区`
+                        : t`离线`}
                   </span>
                   {n.receipt && (
                     <p className={muted + " w-full break-words"}>
-                      {new Date(n.receipt.at).toLocaleString()} ·{" "}
+                      {new Date(n.receipt.at).toLocaleString(locale)} ·{" "}
                       {n.receipt.harness} · {n.receipt.digest.slice(0, 12)} ·{" "}
-                      {n.receipt.names.join("、") || "无自定义技能"}
+                      {n.receipt.names.join("、") || t`无自定义技能`}
                     </p>
                   )}
                 </div>
@@ -198,12 +186,12 @@ export function SkillCard() {
         onOpenChange={(o) => {
           if (!o && !save.isPending) setEdit(null);
         }}
-        title={edit ? labels[edit.action] : "管理技能"}
-        closeLabel="关闭"
+        title={edit ? labels[edit.action] : t`管理技能`}
+        closeLabel={t`关闭`}
         description={
           importing
-            ? "选择 SKILL.md、目录或固定版本的 Git ZIP。仅读取文本资源，不自动运行脚本。替换及回滚后需重新启用。"
-            : "更改将在下一轮生效，保留原始对话记录，不会修改个人 CLI 配置。"
+            ? t`选择 SKILL.md、目录或固定版本的 Git ZIP。仅读取文本资源，不自动运行脚本。替换及回滚后需重新启用。`
+            : t`更改将在下一轮生效，保留原始对话记录，不会修改个人 CLI 配置。`
         }
         footer={
           <div className="flex justify-end gap-2">
@@ -211,9 +199,7 @@ export function SkillCard() {
               variant="secondary"
               disabled={save.isPending}
               onClick={() => setEdit(null)}
-            >
-              取消
-            </Button>
+            >{t`取消`}</Button>
             <Button
               disabled={
                 !edit ||
@@ -236,12 +222,12 @@ export function SkillCard() {
               }
             >
               {importing
-                ? "保存技能草稿"
+                ? t`保存技能草稿`
                 : edit?.action === "enable"
-                  ? "确认启用"
+                  ? t`确认启用`
                   : edit?.action === "rollback"
-                    ? "回滚为草稿"
-                    : "确认撤销"}
+                    ? t`回滚为草稿`
+                    : t`确认撤销`}
             </Button>
           </div>
         }
@@ -251,14 +237,14 @@ export function SkillCard() {
             <input
               type="file"
               accept=".md,.zip,text/markdown"
-              aria-label="选择技能文件"
+              aria-label={t`选择技能文件`}
               className="max-w-full text-sm"
               onChange={async (e) => {
                 const f = e.target.files?.[0];
                 if (!f) return;
                 if (f.name.toLowerCase().endsWith(".zip")) {
                   if (f.size > 1 << 20) {
-                    setWarning("ZIP 超过 1 MiB");
+                    setWarning(t`ZIP 超过 1 MiB`);
                     return;
                   }
                   const reader = new FileReader();
@@ -266,12 +252,12 @@ export function SkillCard() {
                     preview.mutate({
                       zip: String(reader.result).split(",")[1],
                     });
-                  reader.onerror = () => setWarning("读取 ZIP 失败");
+                  reader.onerror = () => setWarning(t`读取 ZIP 失败`);
                   reader.readAsDataURL(f);
                   return;
                 }
                 if (f.size > 36000) {
-                  setWarning("文件太大，请只选择技能说明。");
+                  setWarning(t`文件太大，请只选择技能说明。`);
                   return;
                 }
                 try {
@@ -279,18 +265,16 @@ export function SkillCard() {
                   setMd(await f.text());
                   setWarning("");
                 } catch {
-                  setWarning("文件读取失败");
+                  setWarning(t`文件读取失败`);
                 }
               }}
             />
             <details className="text-[13px]">
-              <summary className="cursor-pointer">从目录或在线设备选择</summary>
-              <label className="my-2 block">
-                技能目录
-                <input
+              <summary className="cursor-pointer">{t`从目录或在线设备选择`}</summary>
+              <label className="my-2 block">{t`技能目录`}<input
                   type="file"
                   className="block max-w-full"
-                  aria-label="选择技能目录"
+                  aria-label={t`选择技能目录`}
                   multiple
                   {...{ webkitdirectory: "" }}
                   onChange={async (e) => {
@@ -300,7 +284,7 @@ export function SkillCard() {
                       items.length > 65 ||
                       items.reduce((sum, f) => sum + f.size, 0) > 290000
                     ) {
-                      setWarning("目录超过文件或容量限制");
+                      setWarning(t`目录超过文件或容量限制`);
                       return;
                     }
                     try {
@@ -315,21 +299,19 @@ export function SkillCard() {
                             name,
                           )
                         )
-                          throw new Error("出现不支持的目录");
+                          throw new Error(t`出现不支持的目录`);
                         loaded[name] = new TextDecoder("utf-8", {
                           fatal: true,
                         }).decode(await f.arrayBuffer());
                       }
                       preview.mutate({ files: loaded });
                     } catch {
-                      setWarning("请选择仅含技能说明和受支持文本资源的目录。");
+                      setWarning(t`请选择仅含技能说明和受支持文本资源的目录。`);
                     }
                   }}
                 />
               </label>
-              <label>
-                在线设备
-                <select
+              <label>{t`在线设备`}<select
                   className="my-2 block max-w-full rounded border bg-transparent p-2"
                   value={node}
                   onChange={(e) => {
@@ -338,7 +320,7 @@ export function SkillCard() {
                     setWarning("");
                   }}
                 >
-                  <option value="">选择已授权设备</option>
+                  <option value="">{t`选择已授权设备`}</option>
                   {data?.nodes
                     .filter((n) => n.online && n.managed)
                     .map((n) => (
@@ -353,9 +335,7 @@ export function SkillCard() {
                 variant="secondary"
                 disabled={!node || preview.isPending}
                 onClick={() => preview.mutate({ node })}
-              >
-                扫描已授权目录
-              </Button>
+              >{t`扫描已授权目录`}</Button>
               {sources.map((s) => (
                 <div key={s.source + s.skill}>
                   <Button
@@ -370,7 +350,7 @@ export function SkillCard() {
             </details>
             {Object.keys(files).length > 0 && (
               <details>
-                <summary>查看 {Object.keys(files).length} 个资源文件</summary>
+                <summary>{t`查看 ${Object.keys(files).length} 个资源文件`}</summary>
                 {Object.entries(files).map(([path, text]) => (
                   <details key={path}>
                     <summary>{path}</summary>
@@ -382,7 +362,7 @@ export function SkillCard() {
               </details>
             )}
             <TextArea
-              label="技能原文"
+              label={t`技能原文`}
               value={md}
               onChange={(e) => {
                 setWarning("");
@@ -391,15 +371,13 @@ export function SkillCard() {
               minRows={8}
               maxRows={14}
               placeholder={
-                "---\nname: daily-review\ndescription: 复盘一天的交付\n---\n先核对验收记录。"
+                t`---\nname: daily-review\ndescription: 复盘一天的交付\n---\n先核对验收记录。`
               }
             />
           </div>
         ) : edit?.action === "rollback" ? (
           <>
-            <label>
-              版本
-              <select
+            <label>{t`版本`}<select
                 className="mx-2 rounded border p-1"
                 value={version}
                 onChange={(e) => setVersion(Number(e.target.value))}
@@ -418,22 +396,20 @@ export function SkillCard() {
         ) : (
           <>
             {edit?.action === "enable" && (
-              <label className="mb-3 block">
-                授权来源
-                <select
-                  aria-label="授权来源"
+              <label className="mb-3 block">{t`授权来源`}<select
+                  aria-label={t`授权来源`}
                   className="ml-2 rounded border bg-transparent p-1"
                   value={scope}
                   onChange={(e) => setScope(e.target.value)}
                 >
-                  <option value="">本人网页与飞书本人私聊</option>
-                  <option value="web">仅本人网页</option>
-                  <option value="feishu">仅飞书本人私聊</option>
+                  <option value="">{t`本人网页与飞书本人私聊`}</option>
+                  <option value="web">{t`仅本人网页`}</option>
+                  <option value="feishu">{t`仅飞书本人私聊`}</option>
                 </select>
               </label>
             )}
             <strong>{edit?.item?.name}</strong>
-            <p>主助理 · 默认人格。群聊不可用。</p>
+            <p>{t`主助理 · 默认人格。群聊不可用。`}</p>
             <p className="whitespace-pre-wrap break-words">
               {edit?.item?.content}
             </p>

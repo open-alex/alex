@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { Check, Copy, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { NodeInfo } from "@/api/client";
@@ -53,8 +54,8 @@ export function CatalogDialog({ open, onOpenChange, nodes, initialHarness }: Pro
         onOpenChange(next);
         if (!next) setQuery("");
       }}
-      title="完整模型目录"
-      description="跨执行器检索已探测到的原生 CLI 模型与支持的推理强度，点击 ID 可复制。"
+      title={t`完整模型目录`}
+      description={t`跨执行器检索已探测到的原生 CLI 模型与支持的推理强度，点击 ID 可复制。`}
     >
       <div className="flex flex-col gap-3 pt-1">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -73,22 +74,22 @@ export function CatalogDialog({ open, onOpenChange, nodes, initialHarness }: Pro
           />
           <span className="inline-flex items-center gap-1.5 text-[11.5px] text-[var(--ink-3)]">
             <ExecutorLogo executor={activeHarness} size="xs" variant="glyph" />
-            <span>共 {filtered.length} 个模型</span>
+            <span>{t`共 ${filtered.length} 个模型`}</span>
           </span>
         </div>
 
         <TextField
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="搜索模型 ID、名称或说明…"
+          placeholder={t`搜索模型 ID、名称或说明…`}
           prefix={<Search className="size-3.5 text-[var(--ink-3)]" strokeWidth={1.75} />}
-          aria-label="搜索完整模型目录"
+          aria-label={t`搜索完整模型目录`}
         />
 
         <div className="max-h-[380px] overflow-y-auto rounded-lg border border-[var(--border)] bg-[var(--surface)]">
           {filtered.length === 0 ? (
             <div className="px-4 py-8 text-center text-[12.5px] text-[var(--ink-3)]">
-              {models.length === 0 ? "当前执行器暂未上报模型目录。" : "没有匹配的模型。"}
+              {models.length === 0 ? t`当前执行器暂未上报模型目录。` : t`没有匹配的模型。`}
             </div>
           ) : (
             <div className="divide-y divide-[var(--hairline)]">
@@ -102,7 +103,7 @@ export function CatalogDialog({ open, onOpenChange, nodes, initialHarness }: Pro
                       type="button"
                       onClick={() => void copyId(m.id)}
                       className="inline-flex max-w-full items-center gap-1.5 rounded bg-[var(--sunken)] px-2 py-0.5 font-mono text-[11.5px] font-medium text-[var(--ink)] hover:bg-[var(--fill-strong)]"
-                      title="复制模型 ID"
+                      title={t`复制模型 ID`}
                     >
                       <span className="break-all">{m.id}</span>
                       {copiedId === m.id ? (
@@ -112,7 +113,7 @@ export function CatalogDialog({ open, onOpenChange, nodes, initialHarness }: Pro
                       )}
                     </button>
                     {m.is_default && (
-                      <Badge size="sm" tone="info">默认</Badge>
+                      <Badge size="sm" tone="info">{t`默认`}</Badge>
                     )}
                   </div>
                   {(m.label !== m.id || m.description) && (

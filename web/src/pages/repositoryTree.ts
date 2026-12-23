@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import type { NodeInfo, Project, RepositoryMapData } from "@/api/client";
 
 type Repo = NonNullable<RepositoryMapData["Groups"]>[number];
@@ -44,7 +45,7 @@ export function repositoryTree(
   const byId = new Map<string, Group>();
   const loose: Group = {
     id: "loose",
-    label: view === "project" ? "未关联项目" : "暂无可用设备",
+    label: view === "project" ? t`未关联项目` : t`暂无可用设备`,
     repos: [],
   };
   if (view === "project") {

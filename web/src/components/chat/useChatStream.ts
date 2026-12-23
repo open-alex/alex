@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { api, ToolRunSummary } from "@/api/client";
@@ -156,11 +157,11 @@ export function useChatStream(thread: string | undefined, detail?: Detail) {
           stream.paragraph = { id: "", revision: 0, text: "" };
         stream.tools = { ...stream.tools, [run.id]: merged };
         stream.note =
-          type === "tool.started" && run.kind === "thinking" ? "思考中" : "";
+          type === "tool.started" && run.kind === "thinking" ? t`思考中` : "";
       } else if (type === "session.activity") {
         const kind = String(p.activity_kind ?? "");
         if (kind === "thinking") {
-          stream.note = "思考中";
+          stream.note = t`思考中`;
         } else if (kind === "command" || kind === "file") {
           const id = String(p.activity_id ?? "");
           const prev =

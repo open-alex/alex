@@ -1,3 +1,5 @@
+import { locale } from "@/i18n";
+import { t } from "@lingui/core/macro";
 import type { ApprovalInfo } from "@/api/client";
 import { stripAlexDelta } from "@/components/brand/ProductLogo";
 import { waitTime } from "@/lib/workStatus";
@@ -15,20 +17,20 @@ export interface PresentedApproval {
 }
 
 const APPROVAL_KIND_LABELS: Record<string, string> = {
-  tool_perm: "工具权限",
-  plan_confirm: "方案确认",
-  secret_access: "密钥访问",
-  rsi_proposal: "巡检提案",
+  tool_perm: t`工具权限`,
+  plan_confirm: t`方案确认`,
+  secret_access: t`密钥访问`,
+  rsi_proposal: t`巡检提案`,
 };
 
 const MCP_TOOL_LABELS: Record<string, string> = {
-  alex_write_file_scoped: "写入文件",
-  alex_read_file_scoped: "读取文件",
-  alex_search_knowledge: "检索知识库",
-  alex_write_knowledge: "写入知识库",
-  alex_send_to_session: "跨会话发送",
-  alex_ask_approval: "人工审批",
-  alex_manage_mission: "更新事项",
+  alex_write_file_scoped: t`写入文件`,
+  alex_read_file_scoped: t`读取文件`,
+  alex_search_knowledge: t`检索知识库`,
+  alex_write_knowledge: t`写入知识库`,
+  alex_send_to_session: t`跨会话发送`,
+  alex_ask_approval: t`人工审批`,
+  alex_manage_mission: t`更新事项`,
 };
 
 function cleanThreadTitle(raw?: string): string | undefined {
@@ -47,7 +49,7 @@ function humanizeMcpTool(name: string): string {
     .replace(/^mcp__[^_]+__/i, "")
     .replace(/^alex_/i, "")
     .replace(/_/g, " ")
-    .trim() || "工具调用";
+    .trim() || t`工具调用`;
 }
 
 /** Strips outer shell wrapper such as `/bin/zsh -lc '...'` while keeping inner quotes intact. */
@@ -115,7 +117,7 @@ export function presentApproval(
   const rawJson = formatRawPayload(raw);
   const nodeLabel = opts?.nodeName?.trim() || approval.NodeID || undefined;
   const threadTitle = cleanThreadTitle(opts?.threadTitle);
-  const fallbackKind = APPROVAL_KIND_LABELS[approval.Kind] ?? "敏感操作";
+  const fallbackKind = APPROVAL_KIND_LABELS[approval.Kind] ?? t`敏感操作`;
 
   let parsed: Record<string, unknown> | null = null;
   if (raw.trim().startsWith("{")) {
@@ -141,8 +143,8 @@ export function presentApproval(
       const reason = pickString(parsed, "reason");
       const cwd = pickString(parsed, "cwd");
       return {
-        kindLabel: "命令执行",
-        title: reason || (command ? "请求执行终端命令" : "请求执行命令"),
+        kindLabel: t`命令执行`,
+        title: reason || (command ? t`请求执行终端命令` : t`请求执行命令`),
         command,
         cwd,
         nodeLabel,
@@ -170,10 +172,10 @@ export function presentApproval(
       const contentLen =
         args && typeof args.content === "string" ? args.content.length : undefined;
       return {
-        kindLabel: "工具权限",
-        title: target ? `请求${toolLabel}：${truncateLine(target, 96)}` : `请求${toolLabel}`,
+        kindLabel: t`工具权限`,
+        title: target ? t`请求${toolLabel}：${truncateLine(target, 96)}` : t`请求${toolLabel}`,
         target,
-        detail: contentLen !== undefined ? `写入内容约 ${contentLen} 字符` : undefined,
+        detail: contentLen !== undefined ? t`写入内容约 ${contentLen} 字符` : undefined,
         nodeLabel,
         threadTitle,
         rawJson,
@@ -185,8 +187,8 @@ export function presentApproval(
     const rsiRec = pickString(parsed, "recommendation");
     if (approval.Kind === "rsi_proposal" || (rsiTitle && rsiRec)) {
       return {
-        kindLabel: "巡检提案",
-        title: rsiTitle || "待审批巡检提案",
+        kindLabel: t`巡检提案`,
+        title: rsiTitle || t`待审批巡检提案`,
         detail: rsiRec,
         nodeLabel,
         threadTitle,
@@ -234,8 +236,8 @@ export function presentApproval(
 export function approvalDeadline(a: ApprovalInfo): string {
   const at = new Date(a.ExpiresAt);
   const sameDay = (offset: number) => at.toDateString() === new Date(Date.now() + offset).toDateString();
-  const day = sameDay(0) ? "今天" : sameDay(86_400_000) ? "明天" : "";
-  const time = at.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
-  const deadline = "有效到" + (day ? `${day} ${time}` : ` ${waitTime(a.ExpiresAt)}`);
-  return a.Behind ? `${deadline} · 同一目录还有 ${a.Behind} 件任务在等它` : deadline;
+  const day = sameDay(0) ? t`今天` : sameDay(86_400_000) ? t`明天` : "";
+  const time = at.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
+  const deadline = t`有效到${day ? `${day} ${time}` : ` ${waitTime(a.ExpiresAt)}`}`;
+  return a.Behind ? t`${deadline} · 同一目录还有 ${a.Behind} 件任务在等它` : deadline;
 }

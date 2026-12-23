@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { ChevronDown, RotateCcw } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import type { ModelTier, NodeInfo } from "@/api/client";
@@ -133,7 +134,7 @@ export function ModelNodePopover({
     [nodes, effectiveNode, effectiveHarness],
   );
   const modelOptions = useMemo(() => {
-    const base = [{ value: "default", label: `默认 (${activeCatalog?.default_model || "CLI"})` }];
+    const base = [{ value: "default", label: t`默认 (${activeCatalog?.default_model || "CLI"})` }];
     for (const m of (activeCatalog?.models ?? []).slice(0, 60)) {
       base.push({ value: m.id, label: m.id });
     }
@@ -152,7 +153,7 @@ export function ModelNodePopover({
         onClick={() => setPopOpen(!open)}
         aria-haspopup="dialog"
         aria-expanded={open}
-        title={`设备：${effectiveNode} · 执行器：${HARNESS_DISPLAY[effectiveHarness]?.label || effectiveHarness}${effectiveModel ? ` · 模型：${effectiveModel}` : ""}`}
+        title={t`设备：${effectiveNode} · 执行器：${HARNESS_DISPLAY[effectiveHarness]?.label || effectiveHarness}${effectiveModel ? t` · 模型：${effectiveModel}` : ""}`}
         className={`flex h-7 max-w-[230px] items-center gap-1.5 rounded-[7px] px-2 text-[12px] transition-colors disabled:opacity-45 ${
           open || isOverridden
             ? "bg-[var(--fill-strong)] text-[var(--ink)]"
@@ -183,8 +184,8 @@ export function ModelNodePopover({
         <div className="flex flex-col gap-2.5 p-3">
           <div className="flex items-center justify-between border-b border-[var(--hairline)] pb-2">
             <div>
-              <div className="text-[12.5px] font-semibold text-[var(--ink)]">设备与模型</div>
-              <div className="text-[11px] text-[var(--ink-3)]">切换后可能开启新会话，仅交接部分上下文</div>
+              <div className="text-[12.5px] font-semibold text-[var(--ink)]">{t`设备与模型`}</div>
+              <div className="text-[11px] text-[var(--ink-3)]">{t`切换后可能开启新会话，仅交接部分上下文`}</div>
             </div>
             {isOverridden && (
               <Button
@@ -192,22 +193,20 @@ export function ModelNodePopover({
                 size="sm"
                 icon={<RotateCcw className="size-3" strokeWidth={1.75} />}
                 onClick={() => onOverrideChange(EMPTY_OVERRIDE)}
-              >
-                重置
-              </Button>
+              >{t`重置`}</Button>
             )}
           </div>
 
           <div className="flex flex-col gap-1">
-            <label className="text-[11px] font-medium text-[var(--ink-3)]">档位</label>
+            <label className="text-[11px] font-medium text-[var(--ink-3)]">{t`档位`}</label>
             <Select
               size="sm"
               value={activeTier?.id ?? "workhorse"}
               options={tiers.map((tier) => ({
                 value: tier.id,
-                label: tier.is_default ? `${tier.name} · 默认` : tier.name,
+                label: tier.is_default ? t`${tier.name} · 默认` : tier.name,
               }))}
-              aria-label="选择档位"
+              aria-label={t`选择档位`}
               onChange={(val) => {
                 onTierChange(val);
                 if (isOverridden) onOverrideChange(EMPTY_OVERRIDE);
@@ -217,30 +216,30 @@ export function ModelNodePopover({
 
           <div className="grid grid-cols-2 gap-2">
             <div className="flex flex-col gap-1">
-              <label className="text-[11px] font-medium text-[var(--ink-3)]">设备</label>
+              <label className="text-[11px] font-medium text-[var(--ink-3)]">{t`设备`}</label>
               <Select
                 size="sm"
                 value={override.node || "auto"}
                 options={[
-                  { value: "auto", label: "自动" },
+                  { value: "auto", label: t`自动` },
                   ...onlineNodes.map((n) => ({ value: n.Name, label: n.Name })),
                 ]}
-                aria-label="覆盖设备"
+                aria-label={t`覆盖设备`}
                 onChange={(val) =>
                   onOverrideChange({ ...override, node: val === "auto" ? "" : val })
                 }
               />
             </div>
             <div className="flex flex-col gap-1">
-              <label className="text-[11px] font-medium text-[var(--ink-3)]">执行器</label>
+              <label className="text-[11px] font-medium text-[var(--ink-3)]">{t`执行器`}</label>
               <Select
                 size="sm"
                 value={override.harness || "auto"}
                 options={[
-                  { value: "auto", label: "跟随档位" },
+                  { value: "auto", label: t`跟随档位` },
                   ...harnesses.map((h) => ({ value: h, label: harnessDisplayName(h) })),
                 ]}
-                aria-label="覆盖执行器"
+                aria-label={t`覆盖执行器`}
                 onChange={(val) =>
                   onOverrideChange({
                     ...override,
@@ -255,12 +254,12 @@ export function ModelNodePopover({
 
           <div className="grid grid-cols-2 gap-2">
             <div className="flex flex-col gap-1">
-              <label className="text-[11px] font-medium text-[var(--ink-3)]">模型</label>
+              <label className="text-[11px] font-medium text-[var(--ink-3)]">{t`模型`}</label>
               <Select
                 size="sm"
                 value={override.model || "default"}
                 options={modelOptions}
-                aria-label="覆盖模型"
+                aria-label={t`覆盖模型`}
                 listMinWidth={240}
                 onChange={(val) =>
                   onOverrideChange({ ...override, model: val === "default" ? "" : val })
@@ -268,15 +267,15 @@ export function ModelNodePopover({
               />
             </div>
             <div className="flex flex-col gap-1">
-              <label className="text-[11px] font-medium text-[var(--ink-3)]">推理强度</label>
+              <label className="text-[11px] font-medium text-[var(--ink-3)]">{t`推理强度`}</label>
               <Select
                 size="sm"
                 value={override.effort || "default"}
                 options={[
-                  { value: "default", label: "默认" },
+                  { value: "default", label: t`默认` },
                   ...efforts.map((eff) => ({ value: eff, label: effortLabel(eff) })),
                 ]}
-                aria-label="覆盖推理强度"
+                aria-label={t`覆盖推理强度`}
                 onChange={(val) =>
                   onOverrideChange({ ...override, effort: val === "default" ? "" : val })
                 }

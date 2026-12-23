@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "wouter";
@@ -100,7 +101,7 @@ export function ProjectRepositories({
           : undefined,
         harness,
         auto_route: false,
-        prompt: "请识别项目「" + name.trim() + "」的相关仓库并归纳依据。",
+        prompt: t`请识别项目「${name.trim()}」的相关仓库并归纳依据。`,
       }),
     onSuccess: () => setAsk(false),
   });
@@ -160,26 +161,22 @@ export function ProjectRepositories({
   return (
     <section className="min-w-0 space-y-3 border-y border-[var(--hairline)] py-4">
       <div className="flex items-center justify-between gap-2">
-        <strong>关联仓库 · {selected.length}</strong>
+        <strong>{t`关联仓库 · ${selected.length}`}</strong>
         <Button
           variant="secondary"
           size="sm"
           disabled={!data || scan.isPending}
           onClick={() => setScanOpen(!scanOpen)}
         >
-          {scanOpen ? "收起扫描" : "扫描设备"}
+          {scanOpen ? t`收起扫描` : t`扫描设备`}
         </Button>
       </div>
       {proposal && (
-        <p className="rounded-lg bg-[var(--working-soft)] p-3 text-[13px]">
-          这是助理的关联建议。请核对依据、主仓和工作目录，保存后才生效。
-        </p>
+        <p className="rounded-lg bg-[var(--working-soft)] p-3 text-[13px]">{t`这是助理的关联建议。请核对依据、主仓和工作目录，保存后才生效。`}</p>
       )}
       {scanOpen && (
         <div className="space-y-2 rounded-lg bg-[var(--fill)] p-3">
-          <p className={small}>
-            只读扫描所选设备的已授权目录，更新共用清单。保留现有定时和会话设置，一次性发现的记录不续用。
-          </p>
+          <p className={small}>{t`只读扫描所选设备的已授权目录，更新共用清单。保留现有定时和会话设置，一次性发现的记录不续用。`}</p>
           {nodes.data?.map((n) => (
             <label key={n.ID} className="flex items-center gap-2">
               <input
@@ -193,7 +190,7 @@ export function ProjectRepositories({
                   )
                 }
               />
-              {n.Name} · {n.Status === "online" ? "在线" : "离线"}
+              {n.Name} · {n.Status === "online" ? t`在线` : t`离线`}
             </label>
           ))}
           <Button
@@ -201,14 +198,14 @@ export function ProjectRepositories({
             disabled={!chosen.length || scan.isPending}
             onClick={() => scan.mutate()}
           >
-            {scan.isPending ? "正在扫描…" : "扫描并更新清单"}
+            {scan.isPending ? t`正在扫描…` : t`扫描并更新清单`}
           </Button>
         </div>
       )}
       {data?.State.Nodes?.filter((n) => n.Data.Problem || n.Data.Limited).map(
         (n) => (
           <p key={n.Node} className={small}>
-            {n.Name} · {n.Data.Problem || "只扫描了部分目录"}
+            {n.Name} · {n.Data.Problem || t`只扫描了部分目录`}
           </p>
         ),
       )}
@@ -224,24 +221,18 @@ export function ProjectRepositories({
                 (!name.trim() && !selected.length && !description.trim())
               }
               onClick={() => advice.mutate(adviceInput)}
-            >
-              识别相关仓库
-            </Button>
+            >{t`识别相关仓库`}</Button>
             <Button
               variant="secondary"
               size="sm"
               icon={<Sparkles size={14} />}
               disabled={!name.trim() || agent.isPending}
               onClick={() => setAsk(!ask)}
-            >
-              让 Agent 归纳
-            </Button>
+            >{t`让 Agent 归纳`}</Button>
           </div>
           {ask && (
             <div className="space-y-2 rounded-lg bg-[var(--fill)] p-3">
-              <p className={small}>
-                在新对话中进行只读分析。会将项目描述、仓库元数据和依赖线索交给当前模型服务，可能消耗订阅额度。
-              </p>
+              <p className={small}>{t`在新对话中进行只读分析。会将项目描述、仓库元数据和依赖线索交给当前模型服务，可能消耗订阅额度。`}</p>
               {canAuto ? (
                 <label className="flex items-start gap-2 text-[13px]">
                   <input
@@ -249,24 +240,18 @@ export function ProjectRepositories({
                     className="mt-1"
                     checked={auto}
                     onChange={(e) => setAuto(e.target.checked)}
-                  />
-                  自动关联有明确依据的仓库，歧义项待确认
-                </label>
+                  />{t`自动关联有明确依据的仓库，歧义项待确认`}</label>
               ) : (
-                <p className={small}>
-                  本次只生成建议。修改项目说明后，请先保存再自动关联。
-                </p>
+                <p className={small}>{t`本次只生成建议。修改项目说明后，请先保存再自动关联。`}</p>
               )}
               {autoEnabled && (
                 <p className={small}>
-                  {project
-                    ? "仅向现有项目追加资料关联。"
-                    : "核实后将按当前名称新建项目。"}
-                  以确认的仓库或唯一匹配为起点，核对直接依赖。不新增执行目录，不保存其他未提交的表单变更。
-                </p>
+                  {t`${project
+                    ? t`仅向现有项目追加资料关联。`
+                    : t`核实后将按当前名称新建项目。`}以确认的仓库或唯一匹配为起点，核对直接依赖。不新增执行目录，不保存其他未提交的表单变更。`}</p>
               )}
               <select
-                aria-label="归纳执行器"
+                aria-label={t`归纳执行器`}
                 className={field}
                 value={harness}
                 onChange={(e) => setHarness(e.target.value)}
@@ -278,9 +263,7 @@ export function ProjectRepositories({
                 size="sm"
                 disabled={agent.isPending}
                 onClick={() => agent.mutate()}
-              >
-                确认发起分析
-              </Button>
+              >{t`确认发起分析`}</Button>
             </div>
           )}
           {agent.data && (
@@ -288,9 +271,7 @@ export function ProjectRepositories({
               className="block text-[var(--working-fg)] underline"
               href={"/c/" + agent.data.thread_id}
               target="_blank"
-            >
-              查看归纳会话 ↗
-            </Link>
+            >{t`查看归纳会话 ↗`}</Link>
           )}
           {advice.data &&
             current?.Name === name &&
@@ -300,33 +281,29 @@ export function ProjectRepositories({
                 role="status"
               >
                 {candidates.length
-                  ? "找到 " + candidates.length + " 个候选，请核对依据"
-                  : "没有足够依据，请指定一个已知仓库再识别。"}
+                  ? t`找到 ${candidates.length} 个候选，请核对依据`
+                  : t`没有足够依据，请指定一个已知仓库再识别。`}
                 {!!candidates.length && (
                   <Button
                     variant="secondary"
                     size="sm"
                     onClick={addSuggestions}
-                  >
-                    选中建议仓库
-                  </Button>
+                  >{t`选中建议仓库`}</Button>
                 )}
               </div>
             )}
           <input
             type="search"
-            aria-label="搜索关联仓库"
+            aria-label={t`搜索关联仓库`}
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="按仓库、远端或设备筛选"
+            placeholder={t`按仓库、远端或设备筛选`}
             className={field}
           />
         </>
       )}
       {!groups.length && data && (
-        <p className={small}>
-          还没有仓库清单。可先扫描设备，也可以只创建项目。
-        </p>
+        <p className={small}>{t`还没有仓库清单。可先扫描设备，也可以只创建项目。`}</p>
       )}
       <div className="max-h-80 overflow-y-auto">
         {offered.map((g) => {
@@ -352,10 +329,10 @@ export function ProjectRepositories({
                 <span className="min-w-0 flex-1 break-all">
                   <strong>{g.Name}</strong> ·{" "}
                   {valid.length
-                    ? valid.length + " 个可用目录"
-                    : "仅资料关联，不可执行"}
+                    ? t`${valid.length} 个可用目录`
+                    : t`仅资料关联，不可执行`}
                   <span className={small + " block"}>
-                    {g.Remote || "本地仓库 · " + g.Locations[0].Name}
+                    {g.Remote || t`本地仓库 · ${g.Locations[0].Name}`}
                   </span>
                 </span>
               </label>
@@ -367,7 +344,7 @@ export function ProjectRepositories({
                   <div className="flex items-center gap-3">
                     <input
                       className={field + " min-w-0 flex-1"}
-                      aria-label={"仓库别名 " + g.Name}
+                      aria-label={t`仓库别名 ${g.Name}`}
                       value={row.alias}
                       onChange={(e) => patch(g.ID, { alias: e.target.value })}
                     />
@@ -377,25 +354,19 @@ export function ProjectRepositories({
                         name="primary-repository"
                         checked={row.primary}
                         onChange={() => patch(g.ID, { primary: true })}
-                      />
-                      主仓
-                    </label>
+                      />{t`主仓`}</label>
                   </div>
                   {!!valid.length && row.metadata_only && (
                     <button
                       className="text-[var(--working-fg)] underline"
                       type="button"
                       onClick={() => patch(g.ID, { metadata_only: false })}
-                    >
-                      仅资料关联 · 添加已授权工作目录
-                    </button>
+                    >{t`仅资料关联 · 添加已授权工作目录`}</button>
                   )}
                   {!!valid.length && !row.metadata_only && (
                     <details>
                       <summary className={small + " cursor-pointer"}>
-                        {[...new Set(valid.map((l) => l.Name))].join("、")} ·
-                        查看目录和分支
-                      </summary>
+                        {t`${[...new Set(valid.map((l) => l.Name))].join("、")} · 查看目录和分支`}</summary>
                       {valid.map((l) => (
                         <div
                           className={small + " break-all"}
@@ -416,20 +387,15 @@ export function ProjectRepositories({
             className="flex items-center justify-between gap-2 py-2 text-[13px]"
             key={r.id}
           >
-            {r.alias} · 已关联，当前清单不可见
-            <Button
+            {t`${r.alias} · 已关联，当前清单不可见`}<Button
               variant="ghost"
               size="sm"
               onClick={() => choose(r.id, false)}
-            >
-              解除关联
-            </Button>
+            >{t`解除关联`}</Button>
           </div>
         ))}
       </div>
-      <p className={small}>
-        同一远端的副本归为一个仓库。主仓用于标明项目入口，不会自动开启托管或扩大执行权限。解除关联保留本地文件。
-      </p>
+      <p className={small}>{t`同一远端的副本归为一个仓库。主仓用于标明项目入口，不会自动开启托管或扩大执行权限。解除关联保留本地文件。`}</p>
       <Issue
         error={inventory.error || scan.error || advice.error || agent.error}
       />

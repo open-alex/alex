@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { useWorkStatus } from "@/lib/workStatus";
 import { threadActivity, threadGroups, type Activity } from "./threadActivity";
 import { useQueryClient } from "@tanstack/react-query";
@@ -42,7 +43,7 @@ function threadGroupKey(th: ThreadInfo): string {
   if (wt) return wt;
   const cwd = (th.latest_session?.cwd ?? "").trim();
   if (cwd && cwd !== ".") return cwd;
-  return "未绑定目录（总台/问答）";
+  return t`未绑定目录（总台/问答）`;
 }
 
 function ThreadRow({
@@ -71,7 +72,7 @@ function ThreadRow({
   const isUnknown = thread.Status === "outcome_unknown";
   const rel = formatRelativeShort(thread.UpdatedAt || thread.CreatedAt);
   const harness = thread.latest_session?.harness;
-  const nodeName = threadNodeLabel(thread) || "默认设备";
+  const nodeName = threadNodeLabel(thread) || t`默认设备`;
   const title = activity.title;
   const canDetach = Boolean(
     thread.latest_session?.session_id &&
@@ -105,7 +106,7 @@ function ThreadRow({
             <ExecutorLogo executor={harness} size="sm" variant="glyph" />
             {isRun ? (
               <span
-                aria-label="运行中"
+                aria-label={t`运行中`}
                 className={`absolute -right-[2px] -bottom-[2px] size-[6px] animate-pulse rounded-full bg-[var(--working)] ring-[1.5px] ${
                   active
                     ? "ring-[var(--fill-strong)]"
@@ -114,7 +115,7 @@ function ThreadRow({
               />
             ) : isAsk ? (
               <span
-                aria-label="待审批"
+                aria-label={t`待审批`}
                 className={`absolute -right-[2px] -bottom-[2px] size-[6px] rounded-full bg-[var(--attention)] ring-[1.5px] ${
                   active
                     ? "ring-[var(--fill-strong)]"
@@ -123,7 +124,7 @@ function ThreadRow({
               />
             ) : isUnknown ? (
               <span
-                aria-label="已中断"
+                aria-label={t`已中断`}
                 className={`absolute -right-[2px] -bottom-[2px] size-[6px] rounded-full bg-[var(--ink-3)] ring-[1.5px] ${
                   active
                     ? "ring-[var(--fill-strong)]"
@@ -151,7 +152,7 @@ function ThreadRow({
             title={activity.note + " · " + nodeName}
           >
             {activity.note}
-            {nodeName !== "默认设备" ? " · " + nodeName : ""}
+            {nodeName !== t`默认设备` ? " · " + nodeName : ""}
           </span>
           <span className="flex shrink-0 items-center gap-1.5">
             {diffTotals && (diffTotals.added > 0 || diffTotals.removed > 0) && (
@@ -172,7 +173,7 @@ function ThreadRow({
       <button
         ref={moreRef}
         type="button"
-        aria-label="对话操作"
+        aria-label={t`对话操作`}
         onClick={(e) => {
           e.preventDefault();
           e.stopPropagation();
@@ -208,7 +209,7 @@ function ThreadRow({
             className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[var(--ink)] hover:bg-[var(--fill)]"
           >
             <Plus className="size-3.5 text-[var(--ink-3)]" strokeWidth={1.75} />
-            <span>新建会话</span>
+            <span>{t`新建会话`}</span>
           </button>
           <button
             type="button"
@@ -226,7 +227,7 @@ function ThreadRow({
                 strokeWidth={1.75}
               />
             )}
-            <span>{copied ? "已复制 ID" : "复制会话 ID"}</span>
+            <span>{copied ? t`已复制 ID` : t`复制会话 ID`}</span>
           </button>
           {canDetach && (
             <button
@@ -241,7 +242,7 @@ function ThreadRow({
                 className="size-3.5 text-[var(--ink-3)]"
                 strokeWidth={1.75}
               />
-              <span>终端接管</span>
+              <span>{t`终端接管`}</span>
             </button>
           )}
         </div>
@@ -331,8 +332,8 @@ export function ThreadListRail({
     }
     const entries = Array.from(map.entries());
     entries.sort(([a], [b]) => {
-      const aUnbound = a.startsWith("未绑定目录");
-      const bUnbound = b.startsWith("未绑定目录");
+      const aUnbound = a.startsWith(t`未绑定目录`);
+      const bUnbound = b.startsWith(t`未绑定目录`);
       if (aUnbound !== bUnbound) return aUnbound ? 1 : -1;
       return a.localeCompare(b);
     });
@@ -365,15 +366,13 @@ export function ThreadListRail({
       {/* 40px header pixel-aligned with ChatPage top breadcrumb border */}
       <div className="flex h-[40px] shrink-0 items-center justify-between gap-2 border-b border-[var(--border)] px-3">
         <div className="flex min-w-0 items-center gap-1.5">
-          <span className="text-[12.5px] font-semibold text-[var(--ink)]">
-            对话
-          </span>
+          <span className="text-[12.5px] font-semibold text-[var(--ink)]">{t`对话`}</span>
           <Badge size="sm">{filtered.length}</Badge>
         </div>
         <div className="flex items-center gap-0.5">
-          <Tooltip content="新建对话" side="bottom">
+          <Tooltip content={t`新建对话`} side="bottom">
             <IconButton
-              label="新建对话"
+              label={t`新建对话`}
               size="sm"
               onClick={onNewChat}
               icon={<Plus className="size-3.5" strokeWidth={1.75} />}
@@ -381,7 +380,7 @@ export function ThreadListRail({
           </Tooltip>
           {onCloseMobile && (
             <IconButton
-              label="关闭对话列表"
+              label={t`关闭对话列表`}
               size="sm"
               onClick={onCloseMobile}
               icon={<X className="size-3.5" strokeWidth={1.75} />}
@@ -401,14 +400,14 @@ export function ThreadListRail({
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="搜索对话…"
-            aria-label="搜索对话"
+            placeholder={t`搜索对话…`}
+            aria-label={t`搜索对话`}
             className="min-w-0 flex-1 bg-transparent text-[12px] text-[var(--ink)] placeholder:text-[var(--ink-3)] outline-none"
           />
           {query && (
             <button
               type="button"
-              aria-label="清除搜索"
+              aria-label={t`清除搜索`}
               onClick={() => setQuery("")}
               className="rounded p-0.5 text-[var(--ink-3)] hover:bg-[var(--fill)] hover:text-[var(--ink)]"
             >
@@ -430,7 +429,7 @@ export function ThreadListRail({
           className="flex h-[26px] min-w-0 flex-1 items-center justify-between gap-1 rounded-[6px] border border-[var(--border)] bg-[var(--fill)] px-2 text-[11.5px] text-[var(--ink-2)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--fill-strong)] hover:text-[var(--ink)]"
         >
           <span className="truncate">
-            {nodeFilter === "all" ? "全部设备" : nodeFilter}
+            {nodeFilter === "all" ? t`全部设备` : nodeFilter}
           </span>
           <ChevronDown
             className="size-3 shrink-0 opacity-65"
@@ -462,7 +461,7 @@ export function ThreadListRail({
                   : "text-[var(--ink-2)] hover:bg-[var(--fill)]"
               }`}
             >
-              <span>全部设备</span>
+              <span>{t`全部设备`}</span>
               {nodeFilter === "all" && (
                 <Check className="size-3.5 shrink-0" strokeWidth={1.75} />
               )}
@@ -501,10 +500,10 @@ export function ThreadListRail({
         >
           <span className="whitespace-nowrap">
             {viewMode === "status"
-              ? "按状态"
+              ? t`按状态`
               : viewMode === "timeline"
-                ? "时间线"
-                : "按目录分组"}
+                ? t`时间线`
+                : t`按目录分组`}
           </span>
           <ChevronDown
             className="size-3 shrink-0 opacity-65"
@@ -525,9 +524,9 @@ export function ThreadListRail({
             data-rail-view-menu
           >
             {[
-              { id: "status" as const, label: "按状态" },
-              { id: "timeline" as const, label: "时间线" },
-              { id: "grouped" as const, label: "按目录分组" },
+              { id: "status" as const, label: t`按状态` },
+              { id: "timeline" as const, label: t`时间线` },
+              { id: "grouped" as const, label: t`按目录分组` },
             ].map((opt) => (
               <button
                 key={opt.id}
@@ -557,8 +556,8 @@ export function ThreadListRail({
         {filtered.length === 0 ? (
           <div className="px-2 py-6 text-[12px] text-[var(--ink-3)]">
             {query.trim() || nodeFilter !== "all"
-              ? "没有匹配的对话"
-              : "暂无对话记录"}
+              ? t`没有匹配的对话`
+              : t`暂无对话记录`}
           </div>
         ) : viewMode === "status" ? (
           <div className="flex flex-col gap-2">
@@ -618,9 +617,7 @@ export function ThreadListRail({
                       onClick={() =>
                         setFolded((prev) => ({ ...prev, [key]: false }))
                       }
-                    >
-                      展开其余 {items.length - visible.length} 条
-                    </button>
+                    >{t`展开其余 ${items.length - visible.length} 条`}</button>
                   )}
                 </section>
               );
@@ -677,7 +674,7 @@ export function ThreadListRail({
                           strokeWidth={1.75}
                         />
                       )}
-                      {!g.label.startsWith("未绑定目录") && (
+                      {!g.label.startsWith(t`未绑定目录`) && (
                         <Folder
                           className="size-3 shrink-0 opacity-75"
                           strokeWidth={1.75}

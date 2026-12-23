@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { useState, type ReactNode } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
@@ -31,7 +32,7 @@ type Props = {
   pick: (node: string, id: string) => void;
 };
 type Found = DiscoveryEntry & { node: string; location: string };
-const sources = { builtin: "内置", scan: "扫描发现", manual: "手动导入" };
+const sources = { builtin: t`内置`, scan: t`扫描发现`, manual: t`手动导入` };
 function Origin({
   type,
   where,
@@ -72,7 +73,7 @@ export function CapabilityList({ kind, rows, pending, pick }: Props) {
             const items: Found[] = [];
             const issues: string[] = [];
             try {
-              if (n.Status !== "online") throw new Error("设备离线");
+              if (n.Status !== "online") throw new Error(t`设备离线`);
               const res = await api.discover(n.ID, kind);
               for (const it of res.Items ?? [])
                 items.push({ ...it, node: n.ID, location: n.Name });
@@ -80,7 +81,7 @@ export function CapabilityList({ kind, rows, pending, pick }: Props) {
                 issues.push(n.Name + " · " + issue);
             } catch (e) {
               issues.push(
-                n.Name + " · " + (e instanceof Error ? e.message : "读取失败"),
+                n.Name + " · " + (e instanceof Error ? e.message : t`读取失败`),
               );
             }
             return { items, issues };
@@ -109,15 +110,15 @@ export function CapabilityList({ kind, rows, pending, pick }: Props) {
   const builtin = mcp
     ? [
         "Alex MCP",
-        "会话工具桥接",
+        t`会话工具桥接`,
         "Codex · Claude Code",
-        "在支持并接入 Alex 工具的会话中按需加载。权限由当前会话和工具审批决定。",
+        t`在支持并接入 Alex 工具的会话中按需加载。权限由当前会话和工具审批决定。`,
       ]
     : [
         "UserPromptSubmit",
-        "补充本轮上下文",
+        t`补充本轮上下文`,
         "Claude Code",
-        "只在支持的私有上下文请求中按需加载，不会读取个人 Hooks。",
+        t`只在支持的私有上下文请求中按需加载，不会读取个人 Hooks。`,
       ];
   const showBuiltin = match("builtin", "system", builtin.join(" "));
   const installed = rows.filter((r) =>
@@ -138,14 +139,14 @@ export function CapabilityList({ kind, rows, pending, pick }: Props) {
   const drafts = rows.filter((r) => !!r.disabled).length;
   const available = discoveries.filter((r) => !r.Reason).length;
   const countText = [
-    `已启用 ${count}`,
-    `未启用 ${rows.length - count - drafts}`,
-    drafts ? `待配置 ${drafts}` : "",
-    available ? `待导入 ${available}` : "",
+    t`已启用 ${count}`,
+    t`未启用 ${rows.length - count - drafts}`,
+    drafts ? t`待配置 ${drafts}` : "",
+    available ? t`待导入 ${available}` : "",
     discoveries.length > available
-      ? `仅查看 ${discoveries.length - available}`
+      ? t`仅查看 ${discoveries.length - available}`
       : "",
-    "系统管理 1",
+    t`系统管理 1`,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -159,26 +160,24 @@ export function CapabilityList({ kind, rows, pending, pick }: Props) {
           icon={<ScanLine size={15} />}
           disabled={!nodes?.length || scan.isPending || pending}
           onClick={() => setOpen(true)}
-        >
-          扫描设备
-        </Button>
+        >{t`扫描设备`}</Button>
       </div>
       <div className="cap-filters">
         <input
           className="ws-input"
           type="search"
-          aria-label="搜索名称或设备"
-          placeholder="搜索名称或设备"
+          aria-label={t`搜索名称或设备`}
+          placeholder={t`搜索名称或设备`}
           value={text}
           onChange={(e) => setText(e.target.value)}
         />
         <select
           className="ws-input"
-          aria-label="筛选来源"
+          aria-label={t`筛选来源`}
           value={origin}
           onChange={(e) => setOrigin(e.target.value)}
         >
-          <option value="">全部来源</option>
+          <option value="">{t`全部来源`}</option>
           {Object.entries(sources).map(([key, label]) => (
             <option key={key} value={key}>
               {label}
@@ -187,33 +186,30 @@ export function CapabilityList({ kind, rows, pending, pick }: Props) {
         </select>
         <select
           className="ws-input"
-          aria-label="筛选状态"
+          aria-label={t`筛选状态`}
           value={status}
           onChange={(e) => setStatus(e.target.value)}
         >
-          <option value="">全部状态</option>
-          <option value="on">已启用</option>
-          <option value="off">未启用</option>
-          <option value="draft">待配置</option>
-          <option value="new">待导入</option>
-          <option value="unsupported">仅查看</option>
-          <option value="system">系统管理</option>
+          <option value="">{t`全部状态`}</option>
+          <option value="on">{t`已启用`}</option>
+          <option value="off">{t`未启用`}</option>
+          <option value="draft">{t`待配置`}</option>
+          <option value="new">{t`待导入`}</option>
+          <option value="unsupported">{t`仅查看`}</option>
+          <option value="system">{t`系统管理`}</option>
         </select>
       </div>
       {scan.data && (
-        <div className="cap-note">
-          扫描 {scan.data.total} 台设备，发现 {scan.data.items.length}{" "}
-          项配置。未自动授权。
-          {scan.data.issues.map((issue, i) => (
+        <div className="cap-note">{t`扫描 ${scan.data.total} 台设备，发现 ${scan.data.items.length} 项配置。未自动授权。`}{scan.data.issues.map((issue, i) => (
             <p key={i}>{issue}</p>
           ))}
         </div>
       )}
       <div className="cap-grid cap-head">
-        <span>名称与用途</span>
-        <span>来源</span>
-        <span>状态</span>
-        <span>操作</span>
+        <span>{t`名称与用途`}</span>
+        <span>{t`来源`}</span>
+        <span>{t`状态`}</span>
+        <span>{t`操作`}</span>
       </div>
       {showBuiltin && (
         <details>
@@ -222,9 +218,9 @@ export function CapabilityList({ kind, rows, pending, pick }: Props) {
               <b>{builtin[0]}</b>
               <small>{builtin[1]}</small>
             </div>
-            <Origin type="builtin" where={"适用端 · " + builtin[2]} />
-            <span className="cap-state system">按需启用</span>
-            <span className="cap-last">系统管理</span>
+            <Origin type="builtin" where={t`适用端 · ${builtin[2]}`} />
+            <span className="cap-state system">{t`按需启用`}</span>
+            <span className="cap-last">{t`系统管理`}</span>
           </summary>
           <p className="cap-note">{builtin[3]}</p>
         </details>
@@ -237,7 +233,7 @@ export function CapabilityList({ kind, rows, pending, pick }: Props) {
                 <ChevronRight size={15} />
                 <div>
                   {r.title}
-                  {r.disabled && <small>未启用 · {r.disabled}</small>}
+                  {r.disabled && <small>{t`未启用 · ${r.disabled}`}</small>}
                 </div>
               </div>
               <Origin
@@ -246,26 +242,26 @@ export function CapabilityList({ kind, rows, pending, pick }: Props) {
               />
               <span className="cap-state" data-on={r.enabled}>
                 {r.partial
-                  ? "部分启用"
+                  ? t`部分启用`
                   : r.enabled
-                    ? "已启用"
+                    ? t`已启用`
                     : r.disabled
                       ? mcp
-                        ? "待授权"
-                        : "待验证"
-                      : "未启用"}
+                        ? t`待授权`
+                        : t`待验证`
+                      : t`未启用`}
               </span>
             </summary>
             <div className="cap-body">
               <p className="pt-2 text-[12px] text-[var(--ink-2)]">
-                {r.source ? "已从扫描结果导入" : "已手动导入"}
+                {r.source ? t`已从扫描结果导入` : t`已手动导入`}
               </p>
               {r.detail}
             </div>
           </details>
           <div className="cap-toggle">
             <Switch
-              aria-label={r.name + " 启用状态"}
+              aria-label={t`${r.name} 启用状态`}
               checked={r.enabled}
               disabled={pending || !!r.disabled}
               onChange={() => setConfirm(r)}
@@ -284,72 +280,62 @@ export function CapabilityList({ kind, rows, pending, pick }: Props) {
             type="scan"
             where={r.location + " · " + r.Source + " · " + r.File}
           />
-          <span className="cap-state">{r.Reason ? "仅查看" : "待导入"}</span>
+          <span className="cap-state">{r.Reason ? t`仅查看` : t`待导入`}</span>
           <div className="cap-last">
             {r.Reason ? (
-              "不支持"
+              t`不支持`
             ) : rows.some((x) => x.name === r.Name) ? (
-              "名称冲突"
+              t`名称冲突`
             ) : (
               <Button
                 size="sm"
                 variant="secondary"
                 disabled={pending}
                 onClick={() => pick(r.node, r.ID)}
-              >
-                导入草稿
-              </Button>
+              >{t`导入草稿`}</Button>
             )}
           </div>
         </div>
       ))}
       {!showBuiltin && !installed.length && !found.length && (
-        <p className="my-8 text-center text-[var(--ink-2)]">
-          没有匹配的配置。
-          <button
+        <p className="my-8 text-center text-[var(--ink-2)]">{t`没有匹配的配置。`}<button
             className="underline"
             onClick={() => {
               setOrigin("");
               setStatus("");
               setText("");
             }}
-          >
-            清空筛选
-          </button>
+          >{t`清空筛选`}</button>
         </p>
       )}
       <div className="cap-note flex gap-2">
         <ShieldCheck className="shrink-0" size={16} />
         {mcp
-          ? "导入后先检查工具并逐项授权。暂停连接会保留授权并停止调用和知识引用。"
-          : "扫描不执行原生命令。仅支持导入受限的 Starlark Hook，试运行通过后才能启用。"}
+          ? t`导入后先检查工具并逐项授权。暂停连接会保留授权并停止调用和知识引用。`
+          : t`扫描不执行原生命令。仅支持导入受限的 Starlark Hook，试运行通过后才能启用。`}
       </div>
       <Dialog
-        title="扫描设备"
+        title={t`扫描设备`}
         open={open}
         onOpenChange={setOpen}
         footer={
           <Button
             disabled={scan.isPending || !nodes?.length}
             onClick={() => scan.mutate(node)}
-          >
-            开始扫描
-          </Button>
+          >{t`开始扫描`}</Button>
         }
       >
         <p className="mb-3 text-sm">
-          {mcp
-            ? "检查 Codex config.toml、Claude Code .claude.json 与 settings.json 的 MCP 配置。"
-            : "检查 Claude Code settings.json 与 Codex hooks.json 中的事件映射。"}
-          只返回名称、来源和可导入状态。不会连接服务或执行脚本。
-        </p>
+          {t`${mcp
+            ? t`检查 Codex config.toml、Claude Code .claude.json 与 settings.json 的 MCP 配置。`
+            : t`检查 Claude Code settings.json 与 Codex hooks.json 中的事件映射。`}只返回名称、来源和可导入状态。不会连接服务或执行脚本。`}</p>
         <select
           className="ws-input w-full"
-          aria-label="扫描范围"
+          aria-label={t`扫描范围`}
           value={node}
           onChange={(e) => setNode(e.target.value)}
         >
-          <option value="">全部设备</option>
+          <option value="">{t`全部设备`}</option>
           {nodes?.map((n) => (
             <option key={n.ID} value={n.ID}>
               {n.Name}
@@ -358,16 +344,14 @@ export function CapabilityList({ kind, rows, pending, pick }: Props) {
         </select>
       </Dialog>
       <Dialog
-        title={selected?.enabled ? "停用配置" : "启用配置"}
+        title={selected?.enabled ? t`停用配置` : t`启用配置`}
         open={!!selected}
         onOpenChange={(v) => {
           if (!v) setConfirm(undefined);
         }}
         footer={
           <div className="flex gap-2">
-            <Button variant="secondary" onClick={() => setConfirm(undefined)}>
-              取消
-            </Button>
+            <Button variant="secondary" onClick={() => setConfirm(undefined)}>{t`取消`}</Button>
             <Button
               disabled={pending}
               onClick={() => {
@@ -375,7 +359,7 @@ export function CapabilityList({ kind, rows, pending, pick }: Props) {
                 setConfirm(undefined);
               }}
             >
-              {selected?.enabled ? "确认停用" : "确认启用"}
+              {selected?.enabled ? t`确认停用` : t`确认启用`}
             </Button>
           </div>
         }
@@ -384,12 +368,12 @@ export function CapabilityList({ kind, rows, pending, pick }: Props) {
           <>
             <strong>{selected.name}</strong>
             <p>
-              {selected.location} · {selected.source || "手动导入"}
+              {selected.location} · {selected.source || t`手动导入`}
             </p>
             <p className="mt-3">
               {mcp
-                ? "影响该服务已授权的工具和已同步知识，不会新增授权。"
-                : "影响本人网页主助理的后续执行。仅使用已试运行的版本。"}
+                ? t`影响该服务已授权的工具和已同步知识，不会新增授权。`
+                : t`影响本人网页主助理的后续执行。仅使用已试运行的版本。`}
             </p>
           </>
         )}

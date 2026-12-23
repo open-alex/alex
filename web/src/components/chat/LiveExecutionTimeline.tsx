@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import {
   Check,
   ChevronDown,
@@ -119,7 +120,7 @@ export function ShellCard({
           <button
             type="button"
             onClick={handleCopy}
-            aria-label="复制命令与输出"
+            aria-label={t`复制命令与输出`}
             className="inline-flex size-5 items-center justify-center rounded text-[var(--shell-muted)] transition-colors hover:bg-[var(--shell-hover)] hover:text-[var(--shell-ink)]"
           >
             {copied ? (
@@ -141,32 +142,24 @@ export function ShellCard({
         {output ? (
           <div className={`${command ? "mt-2" : ""} text-[var(--shell-output)]`}>{output}</div>
         ) : running ? (
-          <div className="mt-2 text-[var(--shell-muted)]">正在等待输出…</div>
+          <div className="mt-2 text-[var(--shell-muted)]">{t`正在等待输出…`}</div>
         ) : interrupted ? (
-          <div className="mt-2 text-[var(--shell-muted)]">执行已中断，未收到完整输出</div>
+          <div className="mt-2 text-[var(--shell-muted)]">{t`执行已中断，未收到完整输出`}</div>
         ) : null}
       </div>
 
       <div className="alex-shell-foot">
         {running ? (
           <span className="inline-flex items-center gap-1.5 text-[var(--shell-muted)]">
-            <Spinner size={10} />
-            运行中
-          </span>
+            <Spinner size={10} />{t`运行中`}</span>
         ) : interrupted ? (
-          <span className="inline-flex items-center gap-1 text-[var(--shell-muted)]">
-            已中断
-          </span>
+          <span className="inline-flex items-center gap-1 text-[var(--shell-muted)]">{t`已中断`}</span>
         ) : failed ? (
           <span className="inline-flex items-center gap-1 text-[var(--shell-muted)]">
-            <X className="size-3" strokeWidth={1.75} />
-            失败
-          </span>
+            <X className="size-3" strokeWidth={1.75} />{t`失败`}</span>
         ) : (
           <span className="inline-flex items-center gap-1 text-[var(--shell-muted)]">
-            <Check className="size-3" strokeWidth={1.75} />
-            成功
-          </span>
+            <Check className="size-3" strokeWidth={1.75} />{t`成功`}</span>
         )}
       </div>
     </div>
@@ -218,7 +211,7 @@ export function StepTimelineList({
   });
 
   if (steps.length === 0) {
-    return <div className="text-[12px] text-[var(--ink-3)]">暂无工具执行记录。</div>;
+    return <div className="text-[12px] text-[var(--ink-3)]">{t`暂无工具执行记录。`}</div>;
   }
 
   return (
@@ -256,12 +249,12 @@ export function StepTimelineList({
           const out = extractOutputText(step);
           const hasDetails = Boolean(cmd || out);
           const headline = failed
-            ? `命令执行失败${cmd ? ` (${cmd})` : ""}`
+            ? t`命令执行失败${cmd ? ` (${cmd})` : ""}`
             : interrupted
-              ? `已中断 ${cmd || "命令"}`
+              ? t`已中断 ${cmd || "命令"}`
               : running
-                ? `正在运行 ${cmd || "命令"}`
-                : `已运行 ${cmd || "命令"}`;
+                ? t`正在运行 ${cmd || "命令"}`
+                : t`已运行 ${cmd || "命令"}`;
 
           return (
             <div key={key} className="flex min-w-0 flex-col gap-1.5">
@@ -329,7 +322,7 @@ export function StepTimelineList({
                 className={`group -ml-1.5 inline-flex max-w-full self-start items-center gap-1.5 rounded-[7px] px-1.5 py-1 text-left text-[12.5px] text-[var(--ink-3)] transition-colors hover:bg-[var(--fill)] hover:text-[var(--ink-2)] ${
                   running ? "animate-pulse" : ""
                 }`}
-                title={clickableDiff ? `${info.target}（点击查看 Diff）` : info.target}
+                title={clickableDiff ? t`${info.target}（点击查看 Diff）` : info.target}
               >
                 <span className="shrink-0">{info.displayName}</span>
                 <FileTypeIcon path={info.target} size={14} className="shrink-0" />
@@ -347,10 +340,10 @@ export function StepTimelineList({
                   </span>
                 )}
                 {interrupted && (
-                  <span className="shrink-0 text-[11px] opacity-75">已中断</span>
+                  <span className="shrink-0 text-[11px] opacity-75">{t`已中断`}</span>
                 )}
                 {!interrupted && failed && (
-                  <span className="shrink-0 text-[11px] opacity-75">未通过</span>
+                  <span className="shrink-0 text-[11px] opacity-75">{t`未通过`}</span>
                 )}
                 {dur && (
                   <span className="shrink-0 font-mono text-[11px] tabular-nums opacity-65">
@@ -426,10 +419,10 @@ export function StepTimelineList({
               )}
 
               {interrupted && (
-                <span className="shrink-0 text-[11px] opacity-75">已中断</span>
+                <span className="shrink-0 text-[11px] opacity-75">{t`已中断`}</span>
               )}
               {!interrupted && failed && (
-                <span className="shrink-0 text-[11px] opacity-75">未通过</span>
+                <span className="shrink-0 text-[11px] opacity-75">{t`未通过`}</span>
               )}
               {dur && (
                 <span className="shrink-0 font-mono text-[11px] tabular-nums opacity-65">
@@ -512,9 +505,9 @@ function ActionGroup({ group, active, expanded, onToggle, onOpenDiff }: Omit<Tur
           className="group/trace -ml-1.5 inline-flex min-h-7 max-w-full items-center gap-2 self-start rounded-md px-1.5 text-left text-[13px] text-[var(--ink-3)] transition-colors hover:bg-[var(--fill)] hover:text-[var(--ink-2)]"
         >
           {running ? <Spinner size={14} /> : <Icon className="size-3.5 shrink-0" strokeWidth={1.75} />}
-          <span className="tabular-nums">{running ? "正在执行" : "执行了"} {steps.length} {commands ? "条命令" : "次操作"}</span>
-          {!!failed && <span className="text-[var(--danger-fg)]">{failed} 次失败</span>}
-          {incomplete && <span>已中断</span>}
+          <span className="tabular-nums">{running ? t`正在执行` : t`执行了`} {steps.length} {commands ? t`条命令` : t`次操作`}</span>
+          {!!failed && <span className="text-[var(--danger-fg)]">{t`${failed} 次失败`}</span>}
+          {incomplete && <span>{t`已中断`}</span>}
           {!running && duration && <span className="text-[11.5px] tabular-nums">{duration}</span>}
           {open ? <ChevronDown className="size-3.5 shrink-0" /> : <ChevronRight className="size-3.5 shrink-0" />}
         </button>
@@ -552,7 +545,7 @@ export function TurnTimeline({ steps, answer, active, note, ...props }: TurnProp
       {active && !running && !final && (
         <div data-live-activity-header className="flex min-w-0 items-center gap-2 text-[12.5px] text-[var(--ink-3)]">
           <Spinner size={12} />
-          <span className="min-w-0 truncate">{sanitizeDisplayText(note || "思考中")}</span>
+          <span className="min-w-0 truncate">{sanitizeDisplayText(note || t`思考中`)}</span>
         </div>
       )}
     </div>

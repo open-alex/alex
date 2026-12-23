@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { Check, ChevronDown, Folder, GitBranch, X } from "lucide-react";
 import { useRef, useState } from "react";
 import { Popover } from "@/components/affect/popover-clean";
@@ -42,12 +43,12 @@ export function WorkdirPicker({
   const uniqueDirs = Array.from(
     new Set([...(cwd ? [cwd] : []), ...recentDirs].map((d) => d.trim()).filter(Boolean)),
   );
-  const friendlyCwd = cwd === "." ? "默认目录" : cwd;
+  const friendlyCwd = cwd === "." ? t`默认目录` : cwd;
   const displayLabel = friendlyCwd
     ? nodeName && nodeName !== "local"
       ? `${nodeName}:${friendlyCwd}`
       : friendlyCwd
-    : "未绑定目录";
+    : t`未绑定目录`;
 
   const applyCustom = () => {
     const next = customInput.trim();
@@ -68,7 +69,7 @@ export function WorkdirPicker({
         data-workdir-trigger="true"
         aria-haspopup="dialog"
         aria-expanded={open}
-        title={cwd ? `当前工作目录: ${displayLabel}` : "可选绑定工作目录或隔离 Git Worktree"}
+        title={cwd ? t`当前工作目录: ${displayLabel}` : t`可选绑定工作目录或隔离 Git Worktree`}
         className={
           compact
             ? `inline-flex h-5 max-w-[200px] items-center gap-1 rounded px-1 text-[11px] transition-colors disabled:opacity-45 ${
@@ -93,7 +94,7 @@ export function WorkdirPicker({
           <Folder className="size-3 shrink-0" strokeWidth={1.75} />
         )}
         <span className={`truncate font-mono ${compact ? "text-[11px]" : "text-[11.5px]"}`}>
-          {compact ? (friendlyCwd || "未绑定目录") : displayLabel}
+          {compact ? (friendlyCwd || t`未绑定目录`) : displayLabel}
         </span>
         {!compact && <ChevronDown className="size-3 shrink-0 opacity-60" strokeWidth={1.75} />}
       </button>
@@ -108,17 +109,15 @@ export function WorkdirPicker({
       >
         <div className="flex flex-col gap-2.5 p-3" data-workdir-popover>
           <div className="border-b border-[var(--hairline)] pb-2">
-            <div className="text-[12.5px] font-semibold text-[var(--ink)]">工作目录（可选）</div>
-            <div className="mt-0.5 text-[11px] text-[var(--ink-3)]">
-              不绑定也可直接对话、查状态或做摘要。
-            </div>
+            <div className="text-[12.5px] font-semibold text-[var(--ink)]">{t`工作目录（可选）`}</div>
+            <div className="mt-0.5 text-[11px] text-[var(--ink-3)]">{t`不绑定也可直接对话、查状态或做摘要。`}</div>
           </div>
 
           <TextField
             value={customInput}
             onChange={(e) => setCustomInput(e.target.value)}
-            placeholder="输入绝对或 ~/ 路径，回车确认…"
-            aria-label="自定义 Workdir 路径"
+            placeholder={t`输入绝对或 ~/ 路径，回车确认…`}
+            aria-label={t`自定义 Workdir 路径`}
             onKeyDown={(e) => {
               if (e.key === "Enter") {
                 e.preventDefault();
@@ -142,7 +141,7 @@ export function WorkdirPicker({
             >
               <span className="flex min-w-0 items-center gap-1.5">
                 <X className="size-3 shrink-0 text-[var(--ink-3)]" strokeWidth={1.75} />
-                <span className="truncate">未绑定目录（通用对话 / 运维 / 飞书）</span>
+                <span className="truncate">{t`未绑定目录（通用对话 / 运维 / 飞书）`}</span>
               </span>
               {!cwd && <Check className="size-3.5 shrink-0" strokeWidth={1.75} />}
             </button>
@@ -180,7 +179,7 @@ export function WorkdirPicker({
               onChange={(e) => onWriteIntentChange(e.target.checked)}
               className="size-3.5 accent-[var(--primary)]"
             />
-            <span>修改文件时自动创建隔离工作树</span>
+            <span>{t`修改文件时自动创建隔离工作树`}</span>
           </label>
         </div>
       </Popover>

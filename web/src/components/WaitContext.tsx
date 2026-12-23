@@ -1,14 +1,15 @@
+import { t } from "@lingui/core/macro";
 import { Link } from "wouter";
 import { type WaitInfo } from "@/api/client";
 import { waitTime } from "@/lib/workStatus";
 
 const names = {
-  waiting: "等待中",
-  met: "已满足",
-  paused: "已暂停",
-  cancelled: "已取消",
-  intervened: "已人工接管",
-  inactive: "已停止",
+  waiting: t`等待中`,
+  met: t`已满足`,
+  paused: t`已暂停`,
+  cancelled: t`已取消`,
+  intervened: t`已人工接管`,
+  inactive: t`已停止`,
 };
 const linkClass = "text-[var(--working-fg)] underline underline-offset-2";
 export function WaitContext({
@@ -52,54 +53,47 @@ export function WaitContext({
         {w.project && <span className="text-[var(--ink-3)]">{w.project}</span>}
         {met && (
           <span className="text-[12px] text-[var(--ink-2)]">
-            {waitTime(w.last_at)} · 已唤醒 {w.count} 次
-          </span>
+            {t`${waitTime(w.last_at)} · 已唤醒 ${w.count} 次`}</span>
         )}
       </div>
       {w.state === "intervened" && (
         <div className="text-[12px] text-[var(--ink-2)]">
-          {waitTime(w.last_at)} · 已按新指令接手，原条件没有触发
-        </div>
+          {t`${waitTime(w.last_at)} · 已按新指令接手，原条件没有触发`}</div>
       )}
       <div>
-        {active ? "正在等" : met ? "已等到" : "原条件"}　{target}
+        {active ? t`正在等` : met ? t`已等到` : t`原条件`}　{target}
       </div>
       {w.action && (
         <div className="text-[var(--ink-2)]">
-          {active ? "满足后" : met ? "后续工作" : "原计划"}　{w.action}
+          {active ? t`满足后` : met ? t`后续工作` : t`原计划`}　{w.action}
         </div>
       )}
       {active && w.note && (
-        <div className="text-[var(--ink-2)]">上次检查　{w.note}</div>
+        <div className="text-[var(--ink-2)]">{t`上次检查　${w.note}`}</div>
       )}
       {active && w.next_at && !compact && (
         <div className="text-[12px] text-[var(--ink-3)]">
           {w.kind === "time"
-            ? "到点自动继续"
+            ? t`到点自动继续`
             : new Date(w.next_at).getTime() <= Date.now()
-              ? "等待下一次检查"
-              : "下次检查 " + waitTime(w.next_at)}
+              ? t`等待下一次检查`
+              : t`下次检查 ${waitTime(w.next_at)}`}
         </div>
       )}
       {links && (
         <div className="flex flex-wrap gap-3 pt-1">
           <Link className={linkClass} href={"/missions/" + w.mission_id}>
-            {active ? "查看等待" : met ? "查看结果" : "查看事项"}
+            {active ? t`查看等待` : met ? t`查看结果` : t`查看事项`}
           </Link>
           {w.thread_id && (
-            <Link className={linkClass} href={"/c/" + w.thread_id}>
-              原对话
-            </Link>
+            <Link className={linkClass} href={"/c/" + w.thread_id}>{t`原对话`}</Link>
           )}
         </div>
       )}
       {w.commit && !compact && (
         <details>
-          <summary className="cursor-pointer text-[12px] text-[var(--ink-3)]">
-            技术信息
-          </summary>
-          <code>
-            提交 {w.commit} · {w.branch}
+          <summary className="cursor-pointer text-[12px] text-[var(--ink-3)]">{t`技术信息`}</summary>
+          <code>{t`提交 ${w.commit} ·`}{" "}{w.branch}
           </code>
         </details>
       )}
@@ -132,15 +126,12 @@ export function WaitHistory({ conditions }: { conditions: WaitInfo[] }) {
       data-mission-waits
       className="min-w-0 rounded-xl border border-[var(--border)] bg-[var(--card)] p-4"
     >
-      <h2 className="font-semibold">事项等待</h2>
-      <p className="my-2 text-[12.5px] text-[var(--ink-2)]">
-        条件满足后只唤醒一次。需要调整时，请打开对应事项。
-      </p>
+      <h2 className="font-semibold">{t`事项等待`}</h2>
+      <p className="my-2 text-[12.5px] text-[var(--ink-2)]">{t`条件满足后只唤醒一次。需要调整时，请打开对应事项。`}</p>
       {group(pending)}
       {!!ended.length && (
         <details>
-          <summary className="cursor-pointer py-1 text-[13px] font-medium">
-            已结束的等待 · {ended.length}
+          <summary className="cursor-pointer py-1 text-[13px] font-medium">{t`已结束的等待 · ${ended.length}`}
           </summary>
           {group(ended)}
         </details>

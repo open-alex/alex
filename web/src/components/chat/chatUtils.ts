@@ -1,16 +1,18 @@
+import { locale } from "@/i18n";
+import { t } from "@lingui/core/macro";
 import type { ThreadInfo, ToolRunSummary } from "@/api/client";
 import { stripAlexDelta } from "@/components/brand/ProductLogo";
 
 /** Strips <alex_delta> blocks, stray inline markdown backticks & formatting noise from titles. */
 export function stripTitleMarkdown(raw?: string): string {
   const noDelta = stripAlexDelta(raw);
-  if (!noDelta) return "未命名对话";
+  if (!noDelta) return t`未命名对话`;
   return (
     noDelta
       .replace(/`+/g, "")
       .replace(/\*\*/g, "")
       .replace(/\s+/g, " ")
-      .trim() || "未命名对话"
+      .trim() || t`未命名对话`
   );
 }
 
@@ -38,19 +40,19 @@ export function formatRelativeShort(iso?: string): string {
   const ts = Date.parse(iso);
   if (Number.isNaN(ts)) return "";
   const diffSec = Math.max(0, Math.round((Date.now() - ts) / 1000));
-  if (diffSec < 60) return "刚刚";
+  if (diffSec < 60) return t`刚刚`;
   const min = Math.floor(diffSec / 60);
   if (min < 60) return `${min}m`;
   const hr = Math.floor(min / 60);
   if (hr < 24) return `${hr}h`;
   const day = Math.floor(hr / 24);
-  if (day === 1) return "昨天";
+  if (day === 1) return t`昨天`;
   if (day < 30) return `${day}d`;
-  return new Date(ts).toLocaleDateString("zh-CN", { month: "numeric", day: "numeric" });
+  return new Date(ts).toLocaleDateString(locale, { month: "numeric", day: "numeric" });
 }
 
 export interface ThreadGroup {
-  label: "进行中" | "今天" | "更早";
+  label: string;
   items: ThreadInfo[];
 }
 
@@ -75,9 +77,9 @@ export function groupThreadsByRecency(threads: ThreadInfo[]): ThreadGroup[] {
   }
 
   const out: ThreadGroup[] = [];
-  if (running.length > 0) out.push({ label: "进行中", items: running });
-  if (today.length > 0) out.push({ label: "今天", items: today });
-  if (earlier.length > 0) out.push({ label: "更早", items: earlier });
+  if (running.length > 0) out.push({ label: t`进行中`, items: running });
+  if (today.length > 0) out.push({ label: t`今天`, items: today });
+  if (earlier.length > 0) out.push({ label: t`更早`, items: earlier });
   return out;
 }
 
@@ -140,47 +142,47 @@ interface LocalToolMeta {
 
 const HUMAN_TOOL_MAP: Record<string, LocalToolMeta> = {
   // Internal tools (mirrors internal/protocol/tool_labels.go)
-  alex_read_file_scoped: { displayName: "读取文件", category: "file", isInternal: true },
-  alex_write_file_scoped: { displayName: "写入文件", category: "file_edit", isInternal: true },
-  alex_worktree_info: { displayName: "查看工作区", category: "file", isInternal: true },
-  alex_history_recent: { displayName: "查看近期对话", category: "history", isInternal: true },
-  alex_history_search: { displayName: "检索对话历史", category: "history", isInternal: true },
-  alex_thread_list: { displayName: "查看对话列表", category: "history", isInternal: true },
-  alex_thread_search: { displayName: "检索历史消息", category: "history", isInternal: true },
-  alex_extension_list: { displayName: "查看授权工具", category: "tool", isInternal: true },
-  alex_extension_call: { displayName: "调用授权工具", category: "tool", isInternal: true },
-  alex_kb_search: { displayName: "检索知识库", category: "knowledge", isInternal: true },
-  alex_kb_read: { displayName: "读取知识文档", category: "knowledge", isInternal: true },
-  alex_kb_write: { displayName: "写入知识库", category: "knowledge", isInternal: true },
-  alex_kb_links: { displayName: "查看知识关联", category: "knowledge", isInternal: true },
-  alex_kb_forget: { displayName: "遗忘知识文档", category: "knowledge", isInternal: true },
-  alex_session_send: { displayName: "跨会话发送", category: "comms", isInternal: true },
-  alex_im_history: { displayName: "读取飞书历史", category: "comms", isInternal: true },
-  alex_im_search: { displayName: "搜索飞书消息", category: "comms", isInternal: true },
-  alex_secret_list: { displayName: "查看凭据清单", category: "security", isInternal: true },
-  alex_secret_use: { displayName: "调用受控凭据", category: "security", isInternal: true },
-  alex_approval_request: { displayName: "发起审批请求", category: "security", isInternal: true },
-  alex_mission_status: { displayName: "查看事项状态", category: "mission", isInternal: true },
-  alex_owner_request: { displayName: "按你的要求登记", category: "mission", isInternal: true },
-  alex_mission_revise: { displayName: "修订事项记录", category: "mission", isInternal: true },
-  alex_mission_instruct: { displayName: "下发事项指令", category: "mission", isInternal: true },
-  alex_task_update: { displayName: "更新任务进展", category: "mission", isInternal: true },
-  alex_ping: { displayName: "连通性探测", category: "tool", isInternal: true },
+  alex_read_file_scoped: { displayName: t`读取文件`, category: "file", isInternal: true },
+  alex_write_file_scoped: { displayName: t`写入文件`, category: "file_edit", isInternal: true },
+  alex_worktree_info: { displayName: t`查看工作区`, category: "file", isInternal: true },
+  alex_history_recent: { displayName: t`查看近期对话`, category: "history", isInternal: true },
+  alex_history_search: { displayName: t`检索对话历史`, category: "history", isInternal: true },
+  alex_thread_list: { displayName: t`查看对话列表`, category: "history", isInternal: true },
+  alex_thread_search: { displayName: t`检索历史消息`, category: "history", isInternal: true },
+  alex_extension_list: { displayName: t`查看授权工具`, category: "tool", isInternal: true },
+  alex_extension_call: { displayName: t`调用授权工具`, category: "tool", isInternal: true },
+  alex_kb_search: { displayName: t`检索知识库`, category: "knowledge", isInternal: true },
+  alex_kb_read: { displayName: t`读取知识文档`, category: "knowledge", isInternal: true },
+  alex_kb_write: { displayName: t`写入知识库`, category: "knowledge", isInternal: true },
+  alex_kb_links: { displayName: t`查看知识关联`, category: "knowledge", isInternal: true },
+  alex_kb_forget: { displayName: t`遗忘知识文档`, category: "knowledge", isInternal: true },
+  alex_session_send: { displayName: t`跨会话发送`, category: "comms", isInternal: true },
+  alex_im_history: { displayName: t`读取飞书历史`, category: "comms", isInternal: true },
+  alex_im_search: { displayName: t`搜索飞书消息`, category: "comms", isInternal: true },
+  alex_secret_list: { displayName: t`查看凭据清单`, category: "security", isInternal: true },
+  alex_secret_use: { displayName: t`调用受控凭据`, category: "security", isInternal: true },
+  alex_approval_request: { displayName: t`发起审批请求`, category: "security", isInternal: true },
+  alex_mission_status: { displayName: t`查看事项状态`, category: "mission", isInternal: true },
+  alex_owner_request: { displayName: t`按你的要求登记`, category: "mission", isInternal: true },
+  alex_mission_revise: { displayName: t`修订事项记录`, category: "mission", isInternal: true },
+  alex_mission_instruct: { displayName: t`下发事项指令`, category: "mission", isInternal: true },
+  alex_task_update: { displayName: t`更新任务进展`, category: "mission", isInternal: true },
+  alex_ping: { displayName: t`连通性探测`, category: "tool", isInternal: true },
   // Native CLI tools
-  commandexecution: { displayName: "运行命令", category: "command" },
-  shell: { displayName: "运行命令", category: "command" },
-  bash: { displayName: "运行命令", category: "command" },
-  filechange: { displayName: "已编辑", category: "file_edit" },
-  file_change: { displayName: "已编辑", category: "file_edit" },
-  edit: { displayName: "已编辑", category: "file_edit" },
-  write: { displayName: "写入文件", category: "file_edit" },
-  read: { displayName: "读取文件", category: "file" },
-  read_file: { displayName: "读取文件", category: "file" },
-  glob: { displayName: "查找文件", category: "file" },
-  grep: { displayName: "搜索代码", category: "search" },
-  websearch: { displayName: "网络检索", category: "search" },
-  web_search: { displayName: "网络检索", category: "search" },
-  reasoning: { displayName: "思考过程", category: "thinking" },
+  commandexecution: { displayName: t`运行命令`, category: "command" },
+  shell: { displayName: t`运行命令`, category: "command" },
+  bash: { displayName: t`运行命令`, category: "command" },
+  filechange: { displayName: t`已编辑`, category: "file_edit" },
+  file_change: { displayName: t`已编辑`, category: "file_edit" },
+  edit: { displayName: t`已编辑`, category: "file_edit" },
+  write: { displayName: t`写入文件`, category: "file_edit" },
+  read: { displayName: t`读取文件`, category: "file" },
+  read_file: { displayName: t`读取文件`, category: "file" },
+  glob: { displayName: t`查找文件`, category: "file" },
+  grep: { displayName: t`搜索代码`, category: "search" },
+  websearch: { displayName: t`网络检索`, category: "search" },
+  web_search: { displayName: t`网络检索`, category: "search" },
+  reasoning: { displayName: t`思考过程`, category: "thinking" },
 };
 
 function stripRawToolPrefixes(raw?: string): string {
@@ -206,11 +208,11 @@ export function sanitizeDisplayText(raw?: string): string {
   return raw
     .replace(/mcp__alex__([a-z0-9_]+)/gi, (_m, name: string) => {
       const hit = HUMAN_TOOL_MAP[name.toLowerCase()];
-      return hit ? hit.displayName : "内部操作";
+      return hit ? hit.displayName : t`内部操作`;
     })
     .replace(/\balex_([a-z0-9_]+)\b/gi, (full) => {
       const hit = HUMAN_TOOL_MAP[full.toLowerCase()];
-      return hit ? hit.displayName : "内部操作";
+      return hit ? hit.displayName : t`内部操作`;
     })
     .replace(/\bMCP\s*[·:：]\s*/gi, "")
     .trim();
@@ -246,12 +248,12 @@ export function humanizeToolRun(step: ToolRunSummary): HumanizedTool {
       : meta?.displayName || "";
 
   if (!displayName) {
-    if (rawKind === "command") displayName = "运行命令";
-    else if (rawKind === "file") displayName = "操作文件";
+    if (rawKind === "command") displayName = t`运行命令`;
+    else if (rawKind === "file") displayName = t`操作文件`;
     else if (rawKind === "search") displayName = "检索";
-    else if (rawKind === "thinking") displayName = "思考过程";
-    else if (hasLeakedToolPrefix(step.tool) || step.is_internal) displayName = "内部操作";
-    else displayName = strippedName && !hasLeakedToolPrefix(strippedName) ? strippedName : "执行工具";
+    else if (rawKind === "thinking") displayName = t`思考过程`;
+    else if (hasLeakedToolPrefix(step.tool) || step.is_internal) displayName = t`内部操作`;
+    else displayName = strippedName && !hasLeakedToolPrefix(strippedName) ? strippedName : t`执行工具`;
   }
 
   // Upgrade file edit verbs for natural Codex reading cadence
@@ -265,7 +267,7 @@ export function humanizeToolRun(step: ToolRunSummary): HumanizedTool {
     category === "file_edit"
   ) {
     category = "file_edit";
-    if (displayName === "编辑文件") displayName = "已编辑";
+    if (displayName === "编辑文件" || displayName === t`编辑文件`) displayName = t`已编辑`;
   } else if (rawKind === "file" || displayName.includes("读取文件") || displayName.includes("查看工作区")) {
     category = "file";
   } else if (rawKind === "search" || displayName.includes("搜索") || displayName.includes("检索")) {
@@ -408,11 +410,11 @@ export function summarizeTurnActions(steps: ToolRunSummary[]): string {
   }
 
   const phrases: string[] = [];
-  if (hasEdit) phrases.push("编辑了文件");
-  if (hasCmd) phrases.push("运行了命令");
-  if (!hasEdit && hasRead) phrases.push("读取了文件");
-  if (hasSearch && phrases.length < 2) phrases.push("检索了上下文");
-  if (phrases.length === 0 && hasOther) phrases.push(`执行了 ${steps.length} 次操作`);
+  if (hasEdit) phrases.push(t`编辑了文件`);
+  if (hasCmd) phrases.push(t`运行了命令`);
+  if (!hasEdit && hasRead) phrases.push(t`读取了文件`);
+  if (hasSearch && phrases.length < 2) phrases.push(t`检索了上下文`);
+  if (phrases.length === 0 && hasOther) phrases.push(t`执行了 ${steps.length} 次操作`);
   return phrases.join("");
 }
 
@@ -424,23 +426,23 @@ export function toolVerbLabel(kind?: string, name?: string): string {
 export function statusLabelZh(status?: string): string {
   switch (status) {
     case "running":
-      return "运行中";
+      return t`运行中`;
     case "waiting_approval":
-      return "待审批";
+      return t`待审批`;
     case "completed":
-      return "已完成";
+      return t`已完成`;
     case "failed":
-      return "失败";
+      return t`失败`;
     case "interrupted":
-      return "已停止";
+      return t`已停止`;
     case "outcome_unknown":
-      return "已中断";
+      return t`已中断`;
     case "detached_external":
-      return "终端接管";
+      return t`终端接管`;
     case "paused_quota":
-      return "限流暂停";
+      return t`限流暂停`;
     default:
-      return status || "空闲";
+      return status || t`空闲`;
   }
 }
 

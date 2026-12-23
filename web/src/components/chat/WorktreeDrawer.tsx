@@ -1,3 +1,5 @@
+import { t } from "@lingui/core/macro";
+import { Trans } from "@lingui/react/macro";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, GitBranch, Trash2, Undo2, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
@@ -126,10 +128,10 @@ interface Props {
 }
 
 const PERM_LABEL_ZH: Record<string, string> = {
-  default: "默认询问",
-  accept_edits: "自动编辑",
-  plan: "只读规划",
-  bypass: "完全放行",
+  default: t`默认询问`,
+  accept_edits: t`自动编辑`,
+  plan: t`只读规划`,
+  bypass: t`完全放行`,
 };
 
 export function WorktreeDrawer({
@@ -197,13 +199,13 @@ export function WorktreeDrawer({
       setConfirmAction(null);
       setFeedback({
         tone: "success",
-        text: res.message || `已合并分支 ${res.branch}${res.commit ? ` (${res.commit.slice(0, 8)})` : ""}`,
+        text: res.message || t`已合并分支 ${res.branch}${res.commit ? ` (${res.commit.slice(0, 8)})` : ""}`,
       });
       invalidateThread();
     },
     onError: (e: Error) => {
       setConfirmAction(null);
-      setFeedback({ tone: "danger", text: `合并失败：${e.message}` });
+      setFeedback({ tone: "danger", text: t`合并失败：${e.message}` });
     },
   });
 
@@ -213,13 +215,13 @@ export function WorktreeDrawer({
       setConfirmAction(null);
       setFeedback({
         tone: "success",
-        text: `已清理工作树${res.branch ? ` (${res.branch})` : ""}`,
+        text: t`已清理工作树${res.branch ? ` (${res.branch})` : ""}`,
       });
       invalidateThread();
     },
     onError: (e: Error) => {
       setConfirmAction(null);
-      setFeedback({ tone: "danger", text: `清理失败：${e.message}` });
+      setFeedback({ tone: "danger", text: t`清理失败：${e.message}` });
     },
   });
 
@@ -228,12 +230,12 @@ export function WorktreeDrawer({
     onSuccess: (res) => {
       setFeedback({
         tone: "success",
-        text: `已回退到快照 ${res.restored_ref}${res.turn_index !== undefined ? ` (turn ${res.turn_index})` : ""}`,
+        text: t`已回退到快照 ${res.restored_ref}${res.turn_index !== undefined ? ` (turn ${res.turn_index})` : ""}`,
       });
       invalidateThread();
     },
     onError: (e: Error) => {
-      setFeedback({ tone: "danger", text: `撤销失败：${e.message}` });
+      setFeedback({ tone: "danger", text: t`撤销失败：${e.message}` });
     },
   });
 
@@ -276,8 +278,8 @@ export function WorktreeDrawer({
 
   if (!open) return null;
 
-  const branchLabel = diff?.branch || worktree?.branch || "更改";
-  const pathSubtitle = diff?.worktree_path || worktree?.worktree_path || session?.CWD || "未绑定目录";
+  const branchLabel = diff?.branch || worktree?.branch || t`更改`;
+  const pathSubtitle = diff?.worktree_path || worktree?.worktree_path || session?.CWD || t`未绑定目录`;
   const hasWorktree = Boolean(worktree && !diffQ.isError);
   const canonicalPerm = normalizePermissionMode(session?.PermissionMode);
   const totalAdded = files.reduce((s, f) => s + f.added, 0);
@@ -287,7 +289,7 @@ export function WorktreeDrawer({
     return (
       <div
         role="region"
-        aria-label="代码改动统一 Diff"
+        aria-label={t`代码改动统一 Diff`}
         data-diff-tab-panel
         className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[var(--surface)]"
       >
@@ -296,7 +298,7 @@ export function WorktreeDrawer({
           <div className="flex min-w-0 items-center gap-2 text-[12px]">
             <GitBranch className="size-3.5 shrink-0 text-[var(--ink-3)]" strokeWidth={1.75} />
             <span className="truncate font-mono text-[12px] text-[var(--ink)]">{branchLabel}</span>
-            {hasWorktree && <span className="truncate text-[var(--ink-3)]">→ {diff?.base_ref || "目标仓库"}</span>}
+            {hasWorktree && <span className="truncate text-[var(--ink-3)]">→ {diff?.base_ref || t`目标仓库`}</span>}
             {files.length > 0 && (
               <span className="flex shrink-0 items-center gap-1 font-mono text-[11px] tabular-nums">
                 <span className="text-[var(--success-fg)]">+{totalAdded}</span>
@@ -312,9 +314,7 @@ export function WorktreeDrawer({
                 disabled={undoMut.isPending}
                 icon={<Undo2 className="size-3" strokeWidth={1.75} />}
                 onClick={() => undoMut.mutate()}
-              >
-                撤销上轮
-              </Button>
+              >{t`撤销上轮`}</Button>
             )}
             {hasWorktree && session && (
               <>
@@ -323,16 +323,13 @@ export function WorktreeDrawer({
                   size="sm"
                   icon={<Trash2 className="size-3" strokeWidth={1.75} />}
                   onClick={() => { setForceClean(false); setConfirmAction("clean"); }}
-                >
-                  清理工作树
-                </Button>
+                >{t`清理工作树`}</Button>
                 <Button
                   variant="primary"
                   size="sm"
                   icon={<GitBranch className="size-3" strokeWidth={1.75} />}
                   onClick={() => setConfirmAction("merge")}
-                >
-                  合并到 {diff?.base_ref || "目标仓库"}
+                >{t`合并到 ${diff?.base_ref || t`目标仓库`}`}
                 </Button>
               </>
             )}
@@ -356,34 +353,28 @@ export function WorktreeDrawer({
             {confirmAction === "merge" && (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--working)]/35 bg-[var(--working-soft)] p-3 text-[12px]">
                 <div className="min-w-0 flex-1">
-                  <div className="font-semibold text-[var(--working-fg)]">
-                    确认合并 {branchLabel} 到 {diff?.base_ref || "目标仓库"}？
-                  </div>
-                  <div className="mt-0.5 text-[var(--ink-2)]">
-                    目标仓库需保持干净。将合并提交，应用工作树中的未提交改动，复制未跟踪文件，并在成功后移除工作树。
-                  </div>
+                  <div className="font-semibold text-[var(--working-fg)]">{t`确认合并 ${branchLabel} 到 ${diff?.base_ref || t`目标仓库`}？`}</div>
+                  <div className="mt-0.5 text-[var(--ink-2)]">{t`目标仓库需保持干净。将合并提交，应用工作树中的未提交改动，复制未跟踪文件，并在成功后移除工作树。`}</div>
                 </div>
                 <div className="flex shrink-0 gap-2">
-                  <Button variant="secondary" size="sm" onClick={() => setConfirmAction(null)}>
-                    取消
-                  </Button>
+                  <Button variant="secondary" size="sm" onClick={() => setConfirmAction(null)}>{t`取消`}</Button>
                   <Button
                     variant="primary"
                     size="sm"
                     disabled={mergeMut.isPending}
                     onClick={() => mergeMut.mutate()}
                   >
-                    {mergeMut.isPending ? "合并中…" : "确认合并"}
+                    {mergeMut.isPending ? t`合并中…` : t`确认合并`}
                   </Button>
                 </div>
               </div>
             )}
             {confirmAction === "clean" && (
               <div className="flex flex-col gap-2 rounded-lg border border-[var(--danger)]/35 bg-[var(--danger-soft)] p-3 text-[12px]">
-                <div className="font-semibold text-[var(--danger-fg)]">确认清理隔离工作树？</div>
-                <div className="text-[var(--ink-2)]">
+                <div className="font-semibold text-[var(--danger-fg)]">{t`确认清理隔离工作树？`}</div>
+                <div className="text-[var(--ink-2)]"><Trans>
                   将移除目录 <code className="font-mono text-[11px]">{pathSubtitle}</code>，未提交改动可能丢失。
-                </div>
+                </Trans></div>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <label className="flex cursor-pointer items-center gap-2 text-[11.5px] text-[var(--ink-2)]">
                     <input
@@ -392,19 +383,17 @@ export function WorktreeDrawer({
                       onChange={(e) => setForceClean(e.target.checked)}
                       className="size-3.5 accent-[var(--danger-fg)]"
                     />
-                    <span>强制清理未提交改动 (force)</span>
+                    <span>{t`强制清理未提交改动 (force)`}</span>
                   </label>
                   <div className="flex gap-2">
-                    <Button variant="secondary" size="sm" onClick={() => setConfirmAction(null)}>
-                      取消
-                    </Button>
+                    <Button variant="secondary" size="sm" onClick={() => setConfirmAction(null)}>{t`取消`}</Button>
                     <Button
                       variant="destructive"
                       size="sm"
                       disabled={cleanMut.isPending}
                       onClick={() => cleanMut.mutate()}
                     >
-                      {cleanMut.isPending ? "清理中…" : "确认清理"}
+                      {cleanMut.isPending ? t`清理中…` : t`确认清理`}
                     </Button>
                   </div>
                 </div>
@@ -416,24 +405,21 @@ export function WorktreeDrawer({
         {/* Full-width Split: Left 260px file list + Right full-width unified diff */}
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
           {!session ? (
-            <div className="p-5 text-[12.5px] text-[var(--ink-3)]">暂无关联会话。</div>
+            <div className="p-5 text-[12.5px] text-[var(--ink-3)]">{t`暂无关联会话。`}</div>
           ) : !worktree ? (
-            <div className="p-4 text-[12.5px] text-[var(--ink-3)]">当前会话未绑定隔离工作树。</div>
+            <div className="p-4 text-[12.5px] text-[var(--ink-3)]">{t`当前会话未绑定隔离工作树。`}</div>
           ) : diffQ.isLoading ? (
             <div className="flex items-center gap-2 p-5 text-[12.5px] text-[var(--ink-3)]">
-              <Spinner size={14} /> 正在加载改动 Diff…
-            </div>
+              <Spinner size={14} />{" "}{t`正在加载改动 Diff…`}</div>
           ) : diffQ.isError ? (
             <div className="m-4 rounded-lg border border-[var(--border)] bg-[var(--sunken)] p-4 text-[12px] text-[var(--ink-2)]">
-              <div className="font-medium text-[var(--ink)]">当前会话暂无隔离工作树改动</div>
+              <div className="font-medium text-[var(--ink)]">{t`当前会话暂无隔离工作树改动`}</div>
               <div className="mt-1 font-mono text-[11px] text-[var(--ink-3)]">
-                {diffQ.error instanceof Error ? diffQ.error.message : "未绑定 Worktree 或仓库尚无 diff"}
+                {diffQ.error instanceof Error ? diffQ.error.message : t`未绑定 Worktree 或仓库尚无 diff`}
               </div>
             </div>
           ) : files.length === 0 && !activeDiff ? (
-            <div className="m-4 rounded-lg border border-[var(--border)] bg-[var(--card)] p-5 text-[12.5px] text-[var(--ink-3)]">
-              当前工作树暂无文件改动。
-            </div>
+            <div className="m-4 rounded-lg border border-[var(--border)] bg-[var(--card)] p-5 text-[12.5px] text-[var(--ink-3)]">{t`当前工作树暂无文件改动。`}</div>
           ) : (
             <>
               <div className="flex max-h-[180px] w-full shrink-0 flex-col gap-1 overflow-y-auto border-b border-[var(--border)] bg-[var(--surface-l2)] p-2.5 lg:max-h-none lg:w-[260px] lg:border-r lg:border-b-0">
@@ -496,9 +482,7 @@ export function WorktreeDrawer({
                     </div>
                   </div>
                 ) : (
-                  <div className="rounded-lg border border-[var(--border)] bg-[var(--card)] p-4 text-[12.5px] text-[var(--ink-3)]">
-                    请选择左侧文件查看 Diff。
-                  </div>
+                  <div className="rounded-lg border border-[var(--border)] bg-[var(--card)] p-4 text-[12.5px] text-[var(--ink-3)]">{t`请选择左侧文件查看 Diff。`}</div>
                 )}
               </div>
             </>
@@ -511,7 +495,7 @@ export function WorktreeDrawer({
   return (
     <aside
       role="region"
-      aria-label="更改、来源与输出内容"
+      aria-label={t`更改、来源与输出内容`}
       data-worktree-drawer
       className="fixed inset-0 z-40 flex h-full w-full min-w-0 flex-col overflow-hidden border-l border-[var(--hairline)] bg-[var(--surface)] xl:static xl:z-auto xl:w-[420px] xl:shrink-0"
     >
@@ -527,17 +511,17 @@ export function WorktreeDrawer({
             setConfirmAction(null);
           }}
           options={[
-            { value: "diff", label: "更改", count: files.length > 0 ? files.length : undefined },
-            { value: "sources", label: "来源", count: sourceRuns.length > 0 ? sourceRuns.length : undefined },
+            { value: "diff", label: t`更改`, count: files.length > 0 ? files.length : undefined },
+            { value: "sources", label: t`来源`, count: sourceRuns.length > 0 ? sourceRuns.length : undefined },
             {
               value: "outputs",
-              label: "输出内容",
+              label: t`输出内容`,
               count: allAttachments.length > 0 ? allAttachments.length : undefined,
             },
           ]}
         />
         <IconButton
-          label="关闭右侧面板"
+          label={t`关闭右侧面板`}
           size="sm"
           onClick={onClose}
           icon={<X className="size-4" strokeWidth={1.75} />}
@@ -560,29 +544,26 @@ export function WorktreeDrawer({
 
         {tab === "diff" ? (
           !session ? (
-            <div className="text-[12.5px] text-[var(--ink-3)]">暂无关联会话。</div>
+            <div className="text-[12.5px] text-[var(--ink-3)]">{t`暂无关联会话。`}</div>
           ) : !worktree ? (
-            <div className="p-4 text-[12.5px] text-[var(--ink-3)]">当前会话未绑定隔离工作树。</div>
+            <div className="p-4 text-[12.5px] text-[var(--ink-3)]">{t`当前会话未绑定隔离工作树。`}</div>
           ) : diffQ.isLoading ? (
             <div className="flex items-center gap-2 py-4 text-[12.5px] text-[var(--ink-3)]">
-              <Spinner size={14} /> 正在加载改动 Diff…
-            </div>
+              <Spinner size={14} />{" "}{t`正在加载改动 Diff…`}</div>
           ) : diffQ.isError ? (
             <div className="shrink-0 rounded-lg border border-[var(--border)] bg-[var(--sunken)] p-3 text-[12px] text-[var(--ink-2)]">
-              <div className="font-medium text-[var(--ink)]">当前会话暂无隔离工作树改动</div>
+              <div className="font-medium text-[var(--ink)]">{t`当前会话暂无隔离工作树改动`}</div>
               <div className="mt-1 font-mono text-[11px] text-[var(--ink-3)]">
-                {diffQ.error instanceof Error ? diffQ.error.message : "未绑定 Worktree 或仓库尚无 diff"}
+                {diffQ.error instanceof Error ? diffQ.error.message : t`未绑定 Worktree 或仓库尚无 diff`}
               </div>
             </div>
           ) : files.length === 0 && !activeDiff ? (
-            <div className="shrink-0 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-4 text-[12.5px] text-[var(--ink-3)]">
-              当前工作树暂无文件改动。
-            </div>
+            <div className="shrink-0 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-4 text-[12.5px] text-[var(--ink-3)]">{t`当前工作树暂无文件改动。`}</div>
           ) : (
             <>
               <div className="flex shrink-0 items-center justify-between gap-2 text-[12px]">
                 <span className="truncate font-mono text-[11.5px] text-[var(--ink-2)]">
-                  {branchLabel} → {diff?.base_ref || "目标仓库"}
+                  {branchLabel} → {diff?.base_ref || t`目标仓库`}
                 </span>
                 <span className="flex shrink-0 items-center gap-1.5 font-mono text-[11.5px] tabular-nums">
                   <span className="text-[var(--success-fg)]">+{totalAdded}</span>
@@ -656,7 +637,7 @@ export function WorktreeDrawer({
             {session ? (
               <div className="divide-y divide-[var(--hairline)] overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--card)] text-[12px]">
                 <div className="flex items-center justify-between gap-3 px-3 py-2">
-                  <span className="shrink-0 text-[var(--ink-3)]">执行器</span>
+                  <span className="shrink-0 text-[var(--ink-3)]">{t`执行器`}</span>
                   <span className="inline-flex min-w-0 items-center gap-1.5 font-medium text-[var(--ink)]">
                     <ExecutorLogo executor={session.Harness} size="xs" variant="glyph" />
                     <span className="truncate">
@@ -664,22 +645,22 @@ export function WorktreeDrawer({
                     </span>
                   </span>
                 </div>
-                <KvRow label="设备" value={nodeName || session.NodeID || "—"} />
-                <KvRow label="模型" value={session.Model || "默认模型"} />
-                <KvRow label="推理强度" value={session.Effort || "默认"} />
-                <KvRow label="权限模式" value={PERM_LABEL_ZH[canonicalPerm] || canonicalPerm} />
-                <KvRow label="状态" value={statusLabelZh(session.Status)} />
-                <KvRow label="目录" value={session.CWD === "." ? "默认目录" : session.CWD || "未绑定"} />
-                {worktree?.worktree_path && <KvRow label="工作树" value={worktree.worktree_path} />}
+                <KvRow label={t`设备`} value={nodeName || session.NodeID || "—"} />
+                <KvRow label={t`模型`} value={session.Model || t`默认模型`} />
+                <KvRow label={t`推理强度`} value={session.Effort || t`默认`} />
+                <KvRow label={t`权限模式`} value={PERM_LABEL_ZH[canonicalPerm] || canonicalPerm} />
+                <KvRow label={t`状态`} value={statusLabelZh(session.Status)} />
+                <KvRow label={t`目录`} value={session.CWD === "." ? t`默认目录` : session.CWD || t`未绑定`} />
+                {worktree?.worktree_path && <KvRow label={t`工作树`} value={worktree.worktree_path} />}
               </div>
             ) : (
-              <div className="text-[12.5px] text-[var(--ink-3)]">暂无关联会话。</div>
+              <div className="text-[12.5px] text-[var(--ink-3)]">{t`暂无关联会话。`}</div>
             )}
 
             {toolRuns.length > 0 && (
               <div className="flex flex-col gap-1.5">
                 <div className="flex items-center justify-between text-[11.5px] font-medium text-[var(--ink-3)]">
-                  <span>引用与执行记录</span>
+                  <span>{t`引用与执行记录`}</span>
                   <span className="tabular-nums">{toolRuns.length}</span>
                 </div>
                 <div className="rounded-lg border border-[var(--border)] bg-[var(--card)] p-2">
@@ -702,7 +683,7 @@ export function WorktreeDrawer({
 
             {session?.CLIResumeCmd && (
               <div className="flex flex-col gap-1">
-                <div className="text-[11.5px] font-medium text-[var(--ink-3)]">终端接管命令</div>
+                <div className="text-[11.5px] font-medium text-[var(--ink-3)]">{t`终端接管命令`}</div>
                 <WrappableCodeBlock
                   code={session.CLIResumeCmd}
                   language="bash"
@@ -715,7 +696,7 @@ export function WorktreeDrawer({
             {undoRefs.length > 0 && session && (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-2.5 text-[12px]">
                 <div className="min-w-0 flex-1">
-                  <div className="font-medium text-[var(--ink)]">快照回退</div>
+                  <div className="font-medium text-[var(--ink)]">{t`快照回退`}</div>
                   <div className="mt-0.5 truncate font-mono text-[11px] text-[var(--ink-3)]">
                     {undoRefs[0]}
                   </div>
@@ -726,23 +707,21 @@ export function WorktreeDrawer({
                   disabled={undoMut.isPending}
                   icon={<Undo2 className="size-3" strokeWidth={1.75} />}
                   onClick={() => undoMut.mutate()}
-                >
-                  撤销上轮
-                </Button>
+                >{t`撤销上轮`}</Button>
               </div>
             )}
 
             {session && (
               <details className="rounded-lg border border-[var(--border)] bg-[var(--sunken)]/60 text-[11.5px]">
                 <summary className="flex cursor-pointer list-none items-center justify-between px-3 py-2 text-[var(--ink-3)] hover:text-[var(--ink)]">
-                  <span>工程标识</span>
+                  <span>{t`工程标识`}</span>
                   <ChevronDown className="size-3.5" strokeWidth={1.75} />
                 </summary>
                 <div className="divide-y divide-[var(--hairline)] border-t border-[var(--hairline)]">
                   <KvRow label="Session" value={session.ID} />
                   {session.Tier && <KvRow label="Tier" value={session.Tier} />}
                   {session.HandoffFromSessionID && (
-                    <KvRow label="交接来源" value={session.HandoffFromSessionID} />
+                    <KvRow label={t`交接来源`} value={session.HandoffFromSessionID} />
                   )}
                   <KvRow label="PrefixHash" value={session.PrefixHash.slice(0, 12)} />
                   <KvRow label="ToolsHash" value={session.ToolsHash.slice(0, 12)} />
@@ -753,17 +732,15 @@ export function WorktreeDrawer({
         ) : (
           <div className="flex shrink-0 flex-col gap-3">
             <div className="rounded-lg border border-[var(--border)] bg-[var(--card)] p-3">
-              <div className="text-[12.5px] font-medium text-[var(--ink)]">本会话产物汇总</div>
+              <div className="text-[12.5px] font-medium text-[var(--ink)]">{t`本会话产物汇总`}</div>
               <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11.5px]">
-                <Badge size="sm">{files.length} 个改动文件</Badge>
+                <Badge size="sm">{t`${files.length} 个改动文件`}</Badge>
                 {commandSummary.total > 0 && (
-                  <Badge size="sm" tone={commandSummary.failed > 0 ? "danger" : "success"}>
-                    命令 {commandSummary.passed} 通过
-                    {commandSummary.failed > 0 ? ` / ${commandSummary.failed} 失败` : ""}
+                  <Badge size="sm" tone={commandSummary.failed > 0 ? "danger" : "success"}>{t`命令 ${commandSummary.passed} 通过${commandSummary.failed > 0 ? t` / ${commandSummary.failed} 失败` : ""}`}
                   </Badge>
                 )}
                 {allAttachments.length > 0 && (
-                  <Badge size="sm">{allAttachments.length} 个附件</Badge>
+                  <Badge size="sm">{t`${allAttachments.length} 个附件`}</Badge>
                 )}
               </div>
               {files.length > 0 && (
@@ -791,13 +768,11 @@ export function WorktreeDrawer({
 
             {allAttachments.length > 0 ? (
               <div className="flex flex-col gap-1.5">
-                <div className="text-[11.5px] font-medium text-[var(--ink-3)]">对话附件与媒体</div>
+                <div className="text-[11.5px] font-medium text-[var(--ink-3)]">{t`对话附件与媒体`}</div>
                 <MessageAttachments attachments={allAttachments} align="start" />
               </div>
             ) : files.length === 0 && commandSummary.total === 0 ? (
-              <div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] p-4 text-[12.5px] text-[var(--ink-3)]">
-                暂无生成的补丁或附件输出。
-              </div>
+              <div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] p-4 text-[12.5px] text-[var(--ink-3)]">{t`暂无生成的补丁或附件输出。`}</div>
             ) : null}
           </div>
         )}
@@ -807,32 +782,26 @@ export function WorktreeDrawer({
       <div className="flex shrink-0 flex-col gap-2 border-t border-[var(--hairline)] bg-[var(--surface)] px-4 py-3">
         {confirmAction === "merge" ? (
           <div className="flex flex-col gap-2 rounded-lg border border-[var(--working)]/35 bg-[var(--working-soft)] p-3 text-[12px]">
-            <div className="font-semibold text-[var(--working-fg)]">
-              确认合并 {branchLabel} 到 {diff?.base_ref || "目标仓库"}？
-            </div>
-            <div className="text-[var(--ink-2)]">
-              目标仓库需保持干净。将合并提交，应用工作树中的未提交改动，复制未跟踪文件，并在成功后移除工作树。
-            </div>
+            <div className="font-semibold text-[var(--working-fg)]">{t`确认合并 ${branchLabel} 到 ${diff?.base_ref || t`目标仓库`}？`}</div>
+            <div className="text-[var(--ink-2)]">{t`目标仓库需保持干净。将合并提交，应用工作树中的未提交改动，复制未跟踪文件，并在成功后移除工作树。`}</div>
             <div className="flex justify-end gap-2">
-              <Button variant="secondary" size="sm" onClick={() => setConfirmAction(null)}>
-                取消
-              </Button>
+              <Button variant="secondary" size="sm" onClick={() => setConfirmAction(null)}>{t`取消`}</Button>
               <Button
                 variant="primary"
                 size="sm"
                 disabled={mergeMut.isPending}
                 onClick={() => mergeMut.mutate()}
               >
-                {mergeMut.isPending ? "合并中…" : "确认合并"}
+                {mergeMut.isPending ? t`合并中…` : t`确认合并`}
               </Button>
             </div>
           </div>
         ) : confirmAction === "clean" ? (
           <div className="flex flex-col gap-2 rounded-lg border border-[var(--danger)]/35 bg-[var(--danger-soft)] p-3 text-[12px]">
-            <div className="font-semibold text-[var(--danger-fg)]">确认清理隔离工作树？</div>
-            <div className="text-[var(--ink-2)]">
+            <div className="font-semibold text-[var(--danger-fg)]">{t`确认清理隔离工作树？`}</div>
+            <div className="text-[var(--ink-2)]"><Trans>
               将移除目录 <code className="font-mono text-[11px]">{pathSubtitle}</code>，未提交改动可能丢失。
-            </div>
+            </Trans></div>
             <label className="flex cursor-pointer items-center gap-2 text-[11.5px] text-[var(--ink-2)]">
               <input
                 type="checkbox"
@@ -840,19 +809,17 @@ export function WorktreeDrawer({
                 onChange={(e) => setForceClean(e.target.checked)}
                 className="size-3.5 accent-[var(--danger-fg)]"
               />
-              <span>强制清理未提交改动 (force)</span>
+              <span>{t`强制清理未提交改动 (force)`}</span>
             </label>
             <div className="flex justify-end gap-2">
-              <Button variant="secondary" size="sm" onClick={() => setConfirmAction(null)}>
-                取消
-              </Button>
+              <Button variant="secondary" size="sm" onClick={() => setConfirmAction(null)}>{t`取消`}</Button>
               <Button
                 variant="destructive"
                 size="sm"
                 disabled={cleanMut.isPending}
                 onClick={() => cleanMut.mutate()}
               >
-                {cleanMut.isPending ? "清理中…" : "确认清理"}
+                {cleanMut.isPending ? t`清理中…` : t`确认清理`}
               </Button>
             </div>
           </div>
@@ -864,11 +831,9 @@ export function WorktreeDrawer({
                 size="sm"
                 icon={<Trash2 className="size-3" strokeWidth={1.75} />}
                 onClick={() => { setForceClean(false); setConfirmAction("clean"); }}
-              >
-                清理工作树
-              </Button>
+              >{t`清理工作树`}</Button>
             ) : (
-              <span className="text-[11.5px] text-[var(--ink-3)]">未绑定隔离工作树</span>
+              <span className="text-[11.5px] text-[var(--ink-3)]">{t`未绑定隔离工作树`}</span>
             )}
             <div className="flex items-center gap-1.5">
               {undoRefs.length > 0 && session && (
@@ -878,21 +843,16 @@ export function WorktreeDrawer({
                   disabled={undoMut.isPending}
                   icon={<Undo2 className="size-3" strokeWidth={1.75} />}
                   onClick={() => undoMut.mutate()}
-                >
-                  撤销上轮
-                </Button>
+                >{t`撤销上轮`}</Button>
               )}
-              <Button variant="secondary" size="sm" onClick={onClose}>
-                关闭
-              </Button>
+              <Button variant="secondary" size="sm" onClick={onClose}>{t`关闭`}</Button>
               {hasWorktree && session && (
                 <Button
                   variant="primary"
                   size="sm"
                   icon={<GitBranch className="size-3" strokeWidth={1.75} />}
                   onClick={() => setConfirmAction("merge")}
-                >
-                  合并到 {diff?.base_ref || "目标仓库"}
+                >{t`合并到 ${diff?.base_ref || t`目标仓库`}`}
                 </Button>
               )}
             </div>

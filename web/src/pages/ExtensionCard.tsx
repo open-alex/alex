@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { CapabilityList } from "./CapabilityList";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -8,11 +9,11 @@ import { TextArea } from "@/components/affect/text-area-clean";
 
 const key = ["extensions"];
 const events: Record<string, string> = {
-  Plugin: "设备插件 · 文本处理",
-  PreToolUse: "MCP 调用前 · 可拦截",
-  PostToolUse: "MCP 调用后 · 记录",
-  SessionStart: "会话启动 · 可拦截",
-  Stop: "任务结束 · 记录",
+  Plugin: t`设备插件 · 文本处理`,
+  PreToolUse: t`MCP 调用前 · 可拦截`,
+  PostToolUse: t`MCP 调用后 · 记录`,
+  SessionStart: t`会话启动 · 可拦截`,
+  Stop: t`任务结束 · 记录`,
 };
 const blank = { Name: "", Event: "Plugin", Script: "text.strip().upper()" };
 export function ExtensionCard() {
@@ -58,8 +59,8 @@ export function ExtensionCard() {
   return (
     <Card>
       <CardHeader
-        title="Hooks 与插件"
-        description="本人网页主助理 · 独立进程限时 2 秒。仅处理指定文本，不能联网、读写文件或代替审批。"
+        title={t`Hooks 与插件`}
+        description={t`本人网页主助理 · 独立进程限时 2 秒。仅处理指定文本，不能联网、读写文件或代替审批。`}
         action={
           <Button
             size="sm"
@@ -72,15 +73,14 @@ export function ExtensionCard() {
               setNode("");
             }}
           >
-            {open ? "取消导入" : "导入扩展"}
+            {open ? t`取消导入` : t`导入扩展`}
           </Button>
         }
       />
       <CardContent className="flex flex-col gap-3 text-[13px] break-words">
         {open && (
           <>
-            <label>
-              扩展名{" "}
+            <label>{t`扩展名`}{" "}
               <input
                 className="border rounded p-1"
                 placeholder="review"
@@ -88,8 +88,7 @@ export function ExtensionCard() {
                 onChange={(e) => setSpec({ ...spec, Name: e.target.value })}
               />
             </label>
-            <label>
-              事件映射{" "}
+            <label>{t`事件映射`}{" "}
               <select
                 value={spec.Event}
                 onChange={(e) =>
@@ -110,10 +109,9 @@ export function ExtensionCard() {
                 ))}
               </select>
             </label>
-            <label>
-              安装位置{" "}
+            <label>{t`安装位置`}{" "}
               <select value={node} onChange={(e) => setNode(e.target.value)}>
-                <option value="">Hub · 仅 Hook</option>
+                <option value="">{t`Hub · 仅 Hook`}</option>
                 {nodes.data?.nodes.map((n) => (
                   <option key={n.id} value={n.id}>
                     {n.name}
@@ -122,18 +120,13 @@ export function ExtensionCard() {
               </select>
             </label>
             <TextArea
-              label="Starlark 表达式"
+              label={t`Starlark 表达式`}
               minRows={2}
               value={spec.Script}
               onChange={(e) => setSpec({ ...spec, Script: e.target.value })}
             />
-            <p>
-              text 为工具名、执行器名、结束状态或插件输入。Hook 只能返回 pass 或
-              deny。插件返回文本。每次变更后需重新试运行和授权。
-            </p>
-            <label>
-              也可选择清单替代以上表达式
-              <input
+            <p>{t`text 为工具名、执行器名、结束状态或插件输入。Hook 只能返回 pass 或 deny。插件返回文本。每次变更后需重新试运行和授权。`}</p>
+            <label>{t`也可选择清单替代以上表达式`}<input
                 type="file"
                 className="block w-full"
                 accept=".json,.zip,.star"
@@ -142,7 +135,7 @@ export function ExtensionCard() {
                   setFile({});
                   if (!f) return;
                   if (f.size > 512 * 1024) {
-                    alert("文件超过 512 KiB");
+                    alert(t`文件超过 512 KiB`);
                     e.target.value = "";
                     return;
                   }
@@ -157,17 +150,12 @@ export function ExtensionCard() {
                 }}
               />
             </label>
-            <p className="text-[var(--ink-3)]">
-              支持单一 Alex JSON 清单、只含 alex-extension.json 的 ZIP、受限
-              .star 和 Claude 的 starlark 事件。原生命令不会执行。
-            </p>
+            <p className="text-[var(--ink-3)]">{t`支持单一 Alex JSON 清单、只含 alex-extension.json 的 ZIP、受限 .star 和 Claude 的 starlark 事件。原生命令不会执行。`}</p>
             <Button
               size="sm"
               disabled={save.isPending}
               onClick={() => act("import")}
-            >
-              保存扩展草稿
-            </Button>
+            >{t`保存扩展草稿`}</Button>
           </>
         )}
         {data && (
@@ -194,7 +182,7 @@ export function ExtensionCard() {
                 id: x.ScanID,
                 location,
                 enabled: x.Enabled,
-                disabled: x.Verified ? undefined : "请先试运行",
+                disabled: x.Verified ? undefined : t`请先试运行`,
                 onSwitch: () => act(x.Enabled ? "disable" : "enable", s.Name),
                 title: (
                   <>
@@ -219,7 +207,7 @@ export function ExtensionCard() {
                       {s.Script}
                     </pre>
                     <TextArea
-                      label="测试输入"
+                      label={t`测试输入`}
                       value={input}
                       onChange={(e) => setInput(e.target.value)}
                       minRows={1}
@@ -231,7 +219,7 @@ export function ExtensionCard() {
                         disabled={save.isPending}
                         onClick={() => act("verify", s.Name)}
                       >
-                        {s.Event === "Plugin" ? "安装并试运行" : "试运行 Hook"}
+                        {s.Event === "Plugin" ? t`安装并试运行` : t`试运行 Hook`}
                       </Button>
                       <Button
                         size="sm"
@@ -240,7 +228,7 @@ export function ExtensionCard() {
                           act(x.Enabled ? "disable" : "enable", s.Name)
                         }
                       >
-                        {x.Enabled ? "停用扩展" : "启用扩展"}
+                        {x.Enabled ? t`停用扩展` : t`启用扩展`}
                       </Button>
                       {!x.Enabled && (
                         <Button
@@ -252,9 +240,7 @@ export function ExtensionCard() {
                             setSpec(s);
                             setFile({});
                           }}
-                        >
-                          更新扩展
-                        </Button>
+                        >{t`更新扩展`}</Button>
                       )}
                       {x.History?.map((_, i) => (
                         <Button
@@ -263,14 +249,11 @@ export function ExtensionCard() {
                           variant="secondary"
                           disabled={save.isPending}
                           onClick={() => act("rollback", s.Name, i + 1)}
-                        >
-                          回滚至 v{i + 1} 草稿
-                        </Button>
+                        >{t`回滚至 v${i + 1} 草稿`}</Button>
                       ))}
                     </div>
                     {save.variables?.Name === s.Name && save.data?.Result && (
-                      <p role="status" className="break-all">
-                        进程返回 · {save.data.Result}
+                      <p role="status" className="break-all">{t`进程返回 · ${save.data.Result}`}
                       </p>
                     )}
                   </>
@@ -284,7 +267,7 @@ export function ExtensionCard() {
         )}
         {data?.Log && (
           <details>
-            <summary className="cursor-pointer">扩展执行记录</summary>
+            <summary className="cursor-pointer">{t`扩展执行记录`}</summary>
             {data.Log.map((l, i) => (
               <p key={i} className="break-all">
                 {l}

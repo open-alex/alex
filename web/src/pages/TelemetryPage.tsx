@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { useQuery } from "@tanstack/react-query";
 import { BarChart3, Download } from "lucide-react";
 import { useState } from "react";
@@ -16,21 +17,21 @@ type UsageRange = "24h" | "7d" | "30d" | "90d";
 
 const RANGE_OPTIONS: { value: UsageRange; label: string }[] = [
   { value: "24h", label: "24h" },
-  { value: "7d", label: "7 天" },
-  { value: "30d", label: "30 天" },
-  { value: "90d", label: "90 天" },
+  { value: "7d", label: t`7 天` },
+  { value: "30d", label: t`30 天` },
+  { value: "90d", label: t`90 天` },
 ];
 
 function rangeText(r: UsageRange): string {
   switch (r) {
     case "24h":
-      return "24 小时";
+      return t`24 小时`;
     case "7d":
-      return "近 7 天";
+      return t`近 7 天`;
     case "30d":
-      return "近 30 天";
+      return t`近 30 天`;
     case "90d":
-      return "近 90 天";
+      return t`近 90 天`;
   }
 }
 
@@ -105,7 +106,7 @@ export function TelemetryPage() {
       <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[var(--hairline)] px-5 max-md:px-4">
         <div className="flex min-w-0 items-center gap-2">
           <BarChart3 className="size-4 shrink-0 text-[var(--ink-2)]" strokeWidth={1.75} />
-          <h1 className="m-0 truncate text-[13.5px] font-semibold">可观测与用量</h1>
+          <h1 className="m-0 truncate text-[13.5px] font-semibold">{t`可观测与用量`}</h1>
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <div className="hidden sm:block">
@@ -124,7 +125,7 @@ export function TelemetryPage() {
             icon={<Download className="size-3.5" strokeWidth={1.75} />}
             onClick={() => report && exportUsageCSV(report)}
           >
-            <span className="hidden sm:inline">导出 CSV</span>
+            <span className="hidden sm:inline">{t`导出 CSV`}</span>
             <span className="sm:hidden">CSV</span>
           </Button>
         </div>
@@ -144,14 +145,11 @@ export function TelemetryPage() {
           </div>
 
           {reportQ.isError && !report ? (
-            <div role="alert" className="flex items-center gap-3 py-8 text-[13px] text-[var(--danger-fg)]">
-              用量报表加载失败。
-              <Button size="sm" variant="secondary" onClick={() => void reportQ.refetch()}>重试</Button>
+            <div role="alert" className="flex items-center gap-3 py-8 text-[13px] text-[var(--danger-fg)]">{t`用量报表加载失败。`}<Button size="sm" variant="secondary" onClick={() => void reportQ.refetch()}>{t`重试`}</Button>
             </div>
           ) : reportQ.isLoading || !report ? (
             <div className="flex items-center gap-2 py-8 text-[var(--ink-3)]">
-              <Spinner size={14} /> 正在加载用量报表…
-            </div>
+              <Spinner size={14} />{" "}{t`正在加载用量报表…`}</div>
           ) : (
             <>
               <UsageKpis totals={report.totals} rangeLabel={label} />

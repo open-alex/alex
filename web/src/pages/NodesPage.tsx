@@ -1,3 +1,5 @@
+import { t } from "@lingui/core/macro";
+import { Trans } from "@lingui/react/macro";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronRight, Monitor, Plus, RefreshCw, ServerOff, Trash2, X } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -68,19 +70,16 @@ export function NodesPage() {
       <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[var(--hairline)] px-5 max-md:px-4">
         <div className="flex min-w-0 items-center gap-2">
           <Monitor className="size-4 shrink-0 text-[var(--ink-2)]" strokeWidth={1.75} />
-          <h1 className="m-0 truncate text-[13.5px] font-semibold">设备</h1>
+          <h1 className="m-0 truncate text-[13.5px] font-semibold">{t`设备`}</h1>
           <Badge size="sm" tone={onlineCount > 0 ? "success" : "neutral"} dot>
-            {onlineCount}/{nodes.length} 在线
-          </Badge>
+            {t`${onlineCount}/${nodes.length} 在线`}</Badge>
         </div>
         <Button
           variant="primary"
           size="sm"
           icon={<Plus className="size-3.5" strokeWidth={1.75} />}
           onClick={() => setPairOpen(true)}
-        >
-          配对设备
-        </Button>
+        >{t`配对设备`}</Button>
       </header>
 
       <div className="flex-1 overflow-y-auto px-6 py-5 max-md:px-4">
@@ -100,7 +99,7 @@ export function NodesPage() {
             <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--success)]/30 bg-[var(--success-soft)] px-4 py-2.5 text-[12.5px] font-medium text-[var(--success-fg)]">
               <span>{pairing.connectedNotice}</span>
               <IconButton
-                label="关闭通知"
+                label={t`关闭通知`}
                 size="sm"
                 onClick={pairing.dismissConnectedNotice}
                 icon={<X className="size-3.5" strokeWidth={1.75} />}
@@ -112,28 +111,25 @@ export function NodesPage() {
             <div className="flex flex-wrap items-start gap-3 rounded-xl border border-[var(--danger)]/35 bg-[var(--danger-soft)] px-4 py-3 text-[13px]">
               <ServerOff className="mt-0.5 size-4 shrink-0 text-[var(--danger-fg)]" strokeWidth={1.75} />
               <div className="min-w-0 flex-1">
-                <div className="font-semibold text-[var(--danger-fg)]">当前没有在线设备</div>
-                <div className="mt-0.5 text-[12px] text-[var(--ink-2)]">
+                <div className="font-semibold text-[var(--danger-fg)]">{t`当前没有在线设备`}</div>
+                <div className="mt-0.5 text-[12px] text-[var(--ink-2)]"><Trans>
                   请确认 Hub 启动时未禁用本地设备（默认自动启动 <code className="rounded bg-[var(--sunken)] px-1 py-0.5 font-mono text-[11px]">local</code>），或点击右上角「配对设备」生成远端接入命令。
-                </div>
+                </Trans></div>
               </div>
             </div>
           )}
 
           {refreshErr && (
-            <div className="rounded-lg border border-[var(--danger)]/35 bg-[var(--danger-soft)] px-3 py-2 text-[12px] text-[var(--danger-fg)]">
-              刷新模型目录失败：{refreshErr}
+            <div className="rounded-lg border border-[var(--danger)]/35 bg-[var(--danger-soft)] px-3 py-2 text-[12px] text-[var(--danger-fg)]">{t`刷新模型目录失败：${refreshErr}`}
             </div>
           )}
 
           <Card>
             <CardHeader
-              title="设备健康"
+              title={t`设备健康`}
               description={
                 <>
-                  {alex && <span data-alex-version>Alex 自己的版本是 {buildLabel(alex.version, alex.commit)}。</span>}
-                  点击任意设备进入详情页，管理能力标签、查看近期会话与诊断信息。
-                </>
+                  {alex && <span data-alex-version>{t`Alex 自己的版本是 ${buildLabel(alex.version, alex.commit)}。`}</span>}{t`点击任意设备进入详情页，管理能力标签、查看近期会话与诊断信息。`}</>
               }
               action={
                 <div className="hidden sm:block">
@@ -143,9 +139,9 @@ export function NodesPage() {
                     value={filter}
                     onChange={(v) => setFilter(v as "all" | "online" | "offline")}
                     options={[
-                      { value: "all", label: "全部", count: nodes.length },
-                      { value: "online", label: "在线", count: onlineCount },
-                      { value: "offline", label: "离线", count: offlineCount },
+                      { value: "all", label: t`全部`, count: nodes.length },
+                      { value: "online", label: t`在线`, count: onlineCount },
+                      { value: "offline", label: t`离线`, count: offlineCount },
                     ]}
                   />
                 </div>
@@ -159,19 +155,19 @@ export function NodesPage() {
                   value={filter}
                   onChange={(v) => setFilter(v as "all" | "online" | "offline")}
                   options={[
-                    { value: "all", label: "全部", count: nodes.length },
-                    { value: "online", label: "在线", count: onlineCount },
-                    { value: "offline", label: "离线", count: offlineCount },
+                    { value: "all", label: t`全部`, count: nodes.length },
+                    { value: "online", label: t`在线`, count: onlineCount },
+                    { value: "offline", label: t`离线`, count: offlineCount },
                   ]}
                 />
               </div>
               {nodesQ.isLoading ? (
-                <div className="flex items-center gap-2 py-4 text-[var(--ink-3)]"><Spinner size={14} /> 加载设备列表…</div>
+                <div className="flex items-center gap-2 py-4 text-[var(--ink-3)]"><Spinner size={14} />{" "}{t`加载设备列表…`}</div>
               ) : filtered.length === 0 ? (
                 <EmptyState
                   bare
-                  title={nodes.length === 0 ? "尚未配对任何设备" : "当前筛选下没有设备"}
-                  text={nodes.length === 0 ? "点击右上角「配对设备」生成 token 与接入命令。" : "切换筛选条件查看其他状态的设备。"}
+                  title={nodes.length === 0 ? t`尚未配对任何设备` : t`当前筛选下没有设备`}
+                  text={nodes.length === 0 ? t`点击右上角「配对设备」生成 token 与接入命令。` : t`切换筛选条件查看其他状态的设备。`}
                 />
               ) : (
                 <>
@@ -180,13 +176,13 @@ export function NodesPage() {
                     <table className="w-full border-collapse text-[12.5px]">
                       <thead>
                         <tr className="border-b border-[var(--hairline)] text-left text-[11.5px] font-medium text-[var(--ink-3)]">
-                          <th className="whitespace-nowrap pb-2 pr-3">设备</th>
-                          <th className="whitespace-nowrap pb-2 pr-3">状态</th>
-                          <th className="whitespace-nowrap pb-2 pr-3">槽位</th>
-                          <th className="whitespace-nowrap pb-2 pr-3">执行器</th>
-                          <th className="whitespace-nowrap pb-2 pr-3">标签</th>
-                          <th className="hidden whitespace-nowrap pb-2 pr-3 lg:table-cell">心跳</th>
-                          <th className="whitespace-nowrap pb-2 text-right">操作</th>
+                          <th className="whitespace-nowrap pb-2 pr-3">{t`设备`}</th>
+                          <th className="whitespace-nowrap pb-2 pr-3">{t`状态`}</th>
+                          <th className="whitespace-nowrap pb-2 pr-3">{t`槽位`}</th>
+                          <th className="whitespace-nowrap pb-2 pr-3">{t`执行器`}</th>
+                          <th className="whitespace-nowrap pb-2 pr-3">{t`标签`}</th>
+                          <th className="hidden whitespace-nowrap pb-2 pr-3 lg:table-cell">{t`心跳`}</th>
+                          <th className="whitespace-nowrap pb-2 text-right">{t`操作`}</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[var(--hairline)]">
@@ -217,7 +213,7 @@ export function NodesPage() {
                               </td>
                               <td className="whitespace-nowrap py-3 pr-3">
                                 <Badge size="sm" tone={online ? "success" : "neutral"} dot>
-                                  {online ? "在线" : "离线"}
+                                  {online ? t`在线` : t`离线`}
                                 </Badge>
                               </td>
                               <td className="whitespace-nowrap py-3 pr-3 font-mono text-[12px] tabular-nums text-[var(--ink-2)]">
@@ -226,7 +222,7 @@ export function NodesPage() {
                               <td className="py-3 pr-3">
                                 <div className="flex flex-wrap gap-1.5">
                                   {(n.Harnesses ?? []).length === 0 ? (
-                                    <span className="text-[11.5px] text-[var(--ink-3)]">无</span>
+                                    <span className="text-[11.5px] text-[var(--ink-3)]">{t`无`}</span>
                                   ) : (
                                     (n.Harnesses ?? []).map((h) => {
                                       const meta = healthBadgeMeta(h.Health, online, h.Status);
@@ -237,7 +233,7 @@ export function NodesPage() {
                                       return (
                                         <span
                                           key={h.Harness}
-                                          title={`${disp}: ${meta.label}${count ? ` · ${count} 模型` : ""}${h.Health?.note ? ` · ${h.Health.note}` : ""}`}
+                                          title={`${disp}: ${meta.label}${count ? t` · ${count} 模型` : ""}${h.Health?.note ? ` · ${h.Health.note}` : ""}`}
                                           className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] ${
                                             warnTone
                                               ? "border-[var(--attention)]/40 bg-[var(--attention-soft)] text-[var(--attention-fg)]"
@@ -288,11 +284,9 @@ export function NodesPage() {
                                     icon={<RefreshCw className={`size-3 ${refreshingId === n.ID ? "animate-spin" : ""}`} strokeWidth={1.75} />}
                                     disabled={!online || refreshingId === n.ID}
                                     onClick={() => refreshMut.mutate(n.ID)}
-                                  >
-                                    刷新目录
-                                  </Button>
+                                  >{t`刷新目录`}</Button>
                                   <IconButton
-                                    label={`删除设备 ${n.Name}`}
+                                    label={t`删除设备 ${n.Name}`}
                                     size="sm"
                                     onClick={() => setDeleteTarget(n)}
                                     icon={<Trash2 className="size-3.5" strokeWidth={1.75} />}
@@ -320,13 +314,12 @@ export function NodesPage() {
                           <div className="flex items-center justify-between gap-2">
                             <div className="min-w-0">
                               <div className="truncate font-semibold">{n.Name}</div>
-                              <div className="font-mono text-[11px] text-[var(--ink-3)]">
-                                槽位 {n.ActiveSlots ?? 0}/{n.SlotCap ?? slotCap} · {formatRelativeTime(n.LastSeenAt)}
+                              <div className="font-mono text-[11px] text-[var(--ink-3)]">{t`槽位 ${n.ActiveSlots ?? 0}/${n.SlotCap ?? slotCap} · ${formatRelativeTime(n.LastSeenAt)}`}
                               </div>
                               <NodeVersion node={n} alex={alex} />
                             </div>
                             <Badge size="sm" tone={online ? "success" : "neutral"} dot>
-                              {online ? "在线" : "离线"}
+                              {online ? t`在线` : t`离线`}
                             </Badge>
                           </div>
                           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -363,11 +356,9 @@ export function NodesPage() {
                                 disabled={!online || refreshingId === n.ID}
                                 icon={<RefreshCw className={`size-3 ${refreshingId === n.ID ? "animate-spin" : ""}`} strokeWidth={1.75} />}
                                 onClick={() => refreshMut.mutate(n.ID)}
-                              >
-                                刷新
-                              </Button>
+                              >{t`刷新`}</Button>
                               <IconButton
-                                label={`删除设备 ${n.Name}`}
+                                label={t`删除设备 ${n.Name}`}
                                 size="sm"
                                 onClick={() => setDeleteTarget(n)}
                                 icon={<Trash2 className="size-3.5" strokeWidth={1.75} />}

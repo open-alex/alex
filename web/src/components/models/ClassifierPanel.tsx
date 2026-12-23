@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, ChevronRight, Plus, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -33,20 +34,20 @@ function reach(endpoint: string): "here" | "home" | "outside" | "" {
 }
 
 function candidateName(c: ClassifierCandidate): string {
-  return c.endpoint ? c.model || "没填模型" : `${harnessDisplayName(c.harness)} · ${c.model || "默认模型"}`;
+  return c.endpoint ? c.model || t`没填模型` : `${harnessDisplayName(c.harness)} · ${c.model || t`默认模型`}`;
 }
 
 /** 说清楚原话会到哪里，选之前就要看到。 */
 function sentTo(c: ClassifierCandidate): string {
-  const what = "你说的这句，加上最近 8 条对话的标题和最后一问一答（各取开头 160 字）";
-  if (!c.endpoint) return `${what}，会发给 ${harnessDisplayName(c.harness)} 的模型服务，占用你的订阅额度。每句约 2 到 5 秒。`;
+  const what = t`你说的这句，加上最近 8 条对话的标题和最后一问一答（各取开头 160 字）`;
+  if (!c.endpoint) return t`${what}，会发给 ${harnessDisplayName(c.harness)} 的模型服务，占用你的订阅额度。每句约 2 到 5 秒。`;
   switch (reach(c.endpoint)) {
     case "here":
-      return "只在 Alex 所在的这台机器上判断，原话不出去。";
+      return t`只在 Alex 所在的这台机器上判断，原话不出去。`;
     case "home":
-      return `${what}，会发到你内网里的另一台机器。`;
+      return t`${what}，会发到你内网里的另一台机器。`;
     case "outside":
-      return `${what}，会发到外部服务 ${new URL(c.endpoint).hostname}。`;
+      return t`${what}，会发到外部服务 ${new URL(c.endpoint).hostname}。`;
     default:
       return "";
   }
@@ -54,10 +55,10 @@ function sentTo(c: ClassifierCandidate): string {
 
 function trialText(c: ClassifierCandidate): { text: string; tone: "success" | "warning" | "danger" | "neutral" } {
   const trial = c.trial;
-  if (!trial) return { text: "还没试过，先不让它停任务", tone: "neutral" };
-  if (trial.problem) return { text: `没试成：${trial.problem}`, tone: "danger" };
-  const score = `${trial.of} 句对 ${trial.right} 句 · 误停 ${trial.wrong_stops} · 一般 ${trial.ms < 1000 ? `${trial.ms} 毫秒` : `${(trial.ms / 1000).toFixed(1)} 秒`}`;
-  if (trial.wrong_stops > 0) return { text: `${score}，不让它停任务`, tone: "warning" };
+  if (!trial) return { text: t`还没试过，先不让它停任务`, tone: "neutral" };
+  if (trial.problem) return { text: t`没试成：${trial.problem}`, tone: "danger" };
+  const score = t`${trial.of} 句对 ${trial.right} 句 · 误停 ${trial.wrong_stops} · 一般 ${trial.ms < 1000 ? t`${trial.ms} 毫秒` : t`${(trial.ms / 1000).toFixed(1)} 秒`}`;
+  if (trial.wrong_stops > 0) return { text: t`${score}，不让它停任务`, tone: "warning" };
   return { text: score, tone: trial.right * 5 >= trial.of * 4 ? "success" : "warning" };
 }
 
@@ -77,18 +78,18 @@ export function ClassifierRow({ nodes }: { nodes: NodeInfo[] }) {
       >
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[13.5px] font-semibold text-[var(--ink)]">分类器</span>
-            <Badge size="sm" tone={c?.on ? "success" : "neutral"} dot>{c?.on ? "已开启" : "未开启"}</Badge>
+            <span className="text-[13.5px] font-semibold text-[var(--ink)]">{t`分类器`}</span>
+            <Badge size="sm" tone={c?.on ? "success" : "neutral"} dot>{c?.on ? t`已开启` : t`未开启`}</Badge>
           </div>
-          <div className="mt-0.5 text-[12px] text-[var(--ink-3)]">听出一句话是接着哪件事、要停哪件，还是一件新事。它只做选择，不派活。</div>
+          <div className="mt-0.5 text-[12px] text-[var(--ink-3)]">{t`听出一句话是接着哪件事、要停哪件，还是一件新事。它只做选择，不派活。`}</div>
           <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11.5px]">
             {(c?.candidates ?? []).map((one, i) => (
               <span key={one.id} className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 ${i === 0 ? "border-[var(--border-strong)] bg-[var(--surface)]" : "border-[var(--border)] text-[var(--ink-3)]"}`}>
-                <span className="font-medium">{i === 0 ? "主选" : `备#${i + 1}`}</span>
+                <span className="font-medium">{i === 0 ? t`主选` : t`备#${i + 1}`}</span>
                 <span className="font-mono">{candidateName(one)}</span>
               </span>
             ))}
-            {q.isError && <span role="alert" className="text-[var(--danger-fg)]">读不到分类器设置，请刷新重试。</span>}
+            {q.isError && <span role="alert" className="text-[var(--danger-fg)]">{t`读不到分类器设置，请刷新重试。`}</span>}
           </div>
         </div>
         <ChevronRight className="size-4 shrink-0 text-[var(--ink-3)]" strokeWidth={1.75} />
@@ -144,13 +145,13 @@ function ClassifierSheet({ config, nodes, onClose }: { config: ClassifierConfig;
 
   return (
     <div className="fixed inset-0 z-40 flex justify-end bg-black/30" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <aside aria-label="分类器" className="alex-sheet-panel flex h-full w-full max-w-[500px] flex-col border-l border-[var(--border)] bg-[var(--card)] shadow-[var(--elev-popover)]">
+      <aside aria-label={t`分类器`} className="alex-sheet-panel flex h-full w-full max-w-[500px] flex-col border-l border-[var(--border)] bg-[var(--card)] shadow-[var(--elev-popover)]">
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--hairline)] px-5 py-3.5">
           <div className="min-w-0">
-            <h2 className="m-0 text-[14.5px] font-semibold">分类器</h2>
-            <div className="text-[11.5px] text-[var(--ink-3)]">按顺序用候选，前一个不可用就换下一个。</div>
+            <h2 className="m-0 text-[14.5px] font-semibold">{t`分类器`}</h2>
+            <div className="text-[11.5px] text-[var(--ink-3)]">{t`按顺序用候选，前一个不可用就换下一个。`}</div>
           </div>
-          <IconButton label="关闭抽屉" size="sm" onClick={onClose} icon={<X className="size-4" strokeWidth={1.75} />} />
+          <IconButton label={t`关闭抽屉`} size="sm" onClick={onClose} icon={<X className="size-4" strokeWidth={1.75} />} />
         </div>
 
         <div className="flex flex-1 flex-col gap-4 overflow-y-auto px-5 py-4">
@@ -158,8 +159,8 @@ function ClassifierSheet({ config, nodes, onClose }: { config: ClassifierConfig;
             <Switch
               placement="end"
               size="sm"
-              label="开启分类器"
-              description="关闭时：飞书私聊接着最近一条对话，网页首页每次新开；要停任务请点停止或发 /stop，要新开请发 /new。"
+              label={t`开启分类器`}
+              description={t`关闭时：飞书私聊接着最近一条对话，网页首页每次新开；要停任务请点停止或发 /stop，要新开请发 /new。`}
               checked={on}
               onChange={(e) => setOn(e.target.checked)}
             />
@@ -167,12 +168,10 @@ function ClassifierSheet({ config, nodes, onClose }: { config: ClassifierConfig;
 
           <section className="flex flex-col gap-2.5">
             <div className="flex items-center justify-between">
-              <span className="text-[12px] font-semibold text-[var(--ink-2)]">候选</span>
-              <Button variant="secondary" size="sm" icon={<Plus className="size-3.5" strokeWidth={1.75} />} onClick={() => setList((l) => [...l, { endpoint: "", model: "" }])}>
-                加一个
-              </Button>
+              <span className="text-[12px] font-semibold text-[var(--ink-2)]">{t`候选`}</span>
+              <Button variant="secondary" size="sm" icon={<Plus className="size-3.5" strokeWidth={1.75} />} onClick={() => setList((l) => [...l, { endpoint: "", model: "" }])}>{t`加一个`}</Button>
             </div>
-            {list.length === 0 && <p className="m-0 text-[12.5px] text-[var(--ink-3)]">还没有候选。可以填自己的本地模型、Jev，或者用 Claude、Codex 里的模型。</p>}
+            {list.length === 0 && <p className="m-0 text-[12.5px] text-[var(--ink-3)]">{t`还没有候选。可以填自己的本地模型、Jev，或者用 Claude、Codex 里的模型。`}</p>}
             {list.map((c, i) => (
               <CandidateCard
                 key={i}
@@ -196,8 +195,8 @@ function ClassifierSheet({ config, nodes, onClose }: { config: ClassifierConfig;
         </div>
 
         <div className="flex shrink-0 items-center justify-end gap-2 border-t border-[var(--hairline)] px-5 py-3">
-          <Button variant="secondary" size="sm" onClick={onClose}>取消</Button>
-          <Button variant="primary" size="sm" disabled={busy} loading={save.isPending} onClick={() => save.mutate()}>保存</Button>
+          <Button variant="secondary" size="sm" onClick={onClose}>{t`取消`}</Button>
+          <Button variant="primary" size="sm" disabled={busy} loading={save.isPending} onClick={() => save.mutate()}>{t`保存`}</Button>
         </div>
       </aside>
     </div>
@@ -229,65 +228,65 @@ function CandidateCard({ index, last, c, nodes, trying, busy, onChange, onMove, 
   return (
     <div className="flex flex-col gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-3" data-classifier-candidate={index}>
       <div className="flex items-center justify-between gap-2">
-        <Badge size="sm" tone={index === 0 ? "info" : "neutral"}>{index === 0 ? "主选" : `备用 #${n}`}</Badge>
+        <Badge size="sm" tone={index === 0 ? "info" : "neutral"}>{index === 0 ? t`主选` : t`备用 #${n}`}</Badge>
         <div className="flex items-center gap-0.5">
-          <IconButton label="上移" size="sm" disabled={index === 0} onClick={() => onMove(-1)} icon={<ArrowUp className="size-3.5" strokeWidth={1.75} />} />
-          <IconButton label="下移" size="sm" disabled={last} onClick={() => onMove(1)} icon={<ArrowDown className="size-3.5" strokeWidth={1.75} />} />
-          <IconButton label={`删除候选 #${n}`} size="sm" onClick={onRemove} icon={<Trash2 className="size-3.5" strokeWidth={1.75} />} />
+          <IconButton label={t`上移`} size="sm" disabled={index === 0} onClick={() => onMove(-1)} icon={<ArrowUp className="size-3.5" strokeWidth={1.75} />} />
+          <IconButton label={t`下移`} size="sm" disabled={last} onClick={() => onMove(1)} icon={<ArrowDown className="size-3.5" strokeWidth={1.75} />} />
+          <IconButton label={t`删除候选 #${n}`} size="sm" onClick={onRemove} icon={<Trash2 className="size-3.5" strokeWidth={1.75} />} />
         </div>
       </div>
 
       <SegmentedControl
         size="sm"
         fullWidth
-        aria-label={`候选 #${n} 用什么`}
+        aria-label={t`候选 #${n} 用什么`}
         value={byAddress ? "address" : "executor"}
         onChange={(v) => onChange(v === "address" ? { harness: undefined, effort: undefined, endpoint: "", model: "" } : { harness: harnesses[0], endpoint: undefined, model: "", effort: "" })}
         options={[
-          { value: "address", label: "模型地址" },
-          { value: "executor", label: "Claude 或 Codex" },
+          { value: "address", label: t`模型地址` },
+          { value: "executor", label: t`Claude 或 Codex` },
         ]}
       />
 
       {byAddress ? (
         <>
           <TextField
-            label="地址"
+            label={t`地址`}
             value={c.endpoint ?? ""}
             onChange={(e) => onChange({ endpoint: e.target.value, has_key: false })}
             placeholder="http://127.0.0.1:9746/v1/systemone"
-            hint={`写到接口为止，以 /v1/systemone 或 /v1/chat/completions 结尾。Jev 是 ${JEV}`}
-            aria-label={`候选 #${n} 地址`}
+            hint={t`写到接口为止，以 /v1/systemone 或 /v1/chat/completions 结尾。Jev 是 ${JEV}`}
+            aria-label={t`候选 #${n} 地址`}
           />
-          <TextField label="模型名" value={c.model ?? ""} onChange={(e) => onChange({ model: e.target.value })} placeholder="nemotron-decision-8b" aria-label={`候选 #${n} 模型名`} />
+          <TextField label={t`模型名`} value={c.model ?? ""} onChange={(e) => onChange({ model: e.target.value })} placeholder="nemotron-decision-8b" aria-label={t`候选 #${n} 模型名`} />
           <TextField
             label="Key"
             type="password"
             autoComplete="off"
             value={c.key ?? ""}
             onChange={(e) => onChange({ key: e.target.value })}
-            placeholder={c.has_key ? "已存，留空就用原来的" : "本机模型一般不用填"}
-            aria-label={`候选 #${n} Key`}
+            placeholder={c.has_key ? t`已存，留空就用原来的` : t`本机模型一般不用填`}
+            aria-label={t`候选 #${n} Key`}
           />
         </>
       ) : (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Select size="sm" label="执行器" aria-label={`候选 #${n} 执行器`} value={c.harness} options={harnesses.map((h) => ({ value: h, label: harnessDisplayName(h) }))} onChange={(v) => onChange({ harness: v, model: "", effort: "" })} />
+          <Select size="sm" label={t`执行器`} aria-label={t`候选 #${n} 执行器`} value={c.harness} options={harnesses.map((h) => ({ value: h, label: harnessDisplayName(h) }))} onChange={(v) => onChange({ harness: v, model: "", effort: "" })} />
           <Select
             size="sm"
-            label="推理强度"
-            aria-label={`候选 #${n} 推理强度`}
+            label={t`推理强度`}
+            aria-label={t`候选 #${n} 推理强度`}
             value={c.effort || "default"}
-            options={[{ value: "default", label: "跟随默认" }, ...effortsForSelection(cat, c.model ?? "").map((e) => ({ value: e, label: effortLabel(e) }))]}
+            options={[{ value: "default", label: t`跟随默认` }, ...effortsForSelection(cat, c.model ?? "").map((e) => ({ value: e, label: effortLabel(e) }))]}
             onChange={(v) => onChange({ effort: v === "default" ? "" : v })}
           />
           <Select
             size="sm"
             className="sm:col-span-2"
-            label="模型"
-            aria-label={`候选 #${n} 模型`}
+            label={t`模型`}
+            aria-label={t`候选 #${n} 模型`}
             value={c.model || "default"}
-            options={[{ value: "default", label: "跟随默认" }, ...(cat?.models ?? []).map((m) => ({ value: m.id, label: m.label || m.id }))]}
+            options={[{ value: "default", label: t`跟随默认` }, ...(cat?.models ?? []).map((m) => ({ value: m.id, label: m.label || m.id }))]}
             onChange={(v) => onChange({ model: v === "default" ? "" : v, effort: "" })}
           />
         </div>
@@ -297,27 +296,27 @@ function CandidateCard({ index, last, c, nodes, trying, busy, onChange, onMove, 
 
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--hairline)] pt-2.5">
         <span role="status" className="min-w-0 flex-1 text-[12px] text-[var(--ink-2)]">
-          <Badge size="sm" tone={trying ? "info" : trial.tone} dot live={trying}>{trying ? "正在试 20 句" : trial.text}</Badge>
+          <Badge size="sm" tone={trying ? "info" : trial.tone} dot live={trying}>{trying ? t`正在试 20 句` : trial.text}</Badge>
         </span>
-        <Button variant="secondary" size="sm" disabled={busy || (byAddress && (!c.endpoint || !c.model))} loading={trying} onClick={onTry}>存下并试一下</Button>
+        <Button variant="secondary" size="sm" disabled={busy || (byAddress && (!c.endpoint || !c.model))} loading={trying} onClick={onTry}>{t`存下并试一下`}</Button>
       </div>
     </div>
   );
 }
 
 const CHOICES: Record<string, string> = {
-  say: "接着说", say_new: "新开一条", stop: "停掉", stop_all: "全部停下", overall: "看全部进度", unclear: "没听准要停哪件", dropped: "你没发",
+  say: t`接着说`, say_new: t`新开一条`, stop: t`停掉`, stop_all: t`全部停下`, overall: t`看全部进度`, unclear: t`没听准要停哪件`, dropped: t`你没发`,
 };
 
 function RecentRoutes({ list }: { list: RouteRecord[] }) {
   if (list.length === 0) return null;
   return (
-    <section className="flex flex-col gap-1.5" aria-label="最近的判断">
-      <span className="text-[12px] font-semibold text-[var(--ink-2)]">最近的判断</span>
+    <section className="flex flex-col gap-1.5" aria-label={t`最近的判断`}>
+      <span className="text-[12px] font-semibold text-[var(--ink-2)]">{t`最近的判断`}</span>
       <ul className="m-0 flex list-none flex-col divide-y divide-[var(--hairline)] p-0">
         {list.map((r) => {
           const what = `${CHOICES[r.choice] ?? r.choice}${r.title ? `「${r.title}」` : ""}`;
-          const after = r.asked ? "在等你选" : r.moved_to ? "你改到了别处" : r.picked ? `你选了${CHOICES[r.picked] ?? r.picked}` : "";
+          const after = r.asked ? t`在等你选` : r.moved_to ? t`你改到了别处` : r.picked ? t`你选了${CHOICES[r.picked] ?? r.picked}` : "";
           return (
             <li key={r.id} className="flex flex-col gap-0.5 py-2 text-[12px]">
               <div className="flex items-baseline justify-between gap-2">
@@ -325,7 +324,7 @@ function RecentRoutes({ list }: { list: RouteRecord[] }) {
                 <span className="shrink-0 text-[11.5px] text-[var(--ink-3)]">{formatRelativeTime(r.at)}</span>
               </div>
               <span className="text-[11.5px] text-[var(--ink-3)]">
-                {[routedBy(r.by), r.sure > 0 && r.by !== "owner" && `把握 ${Math.round(r.sure * 100)}%`, r.ms > 0 && `${r.ms} 毫秒`, after].filter(Boolean).join(" · ")}
+                {[routedBy(r.by), r.sure > 0 && r.by !== "owner" && t`把握 ${Math.round(r.sure * 100)}%`, r.ms > 0 && t`${r.ms} 毫秒`, after].filter(Boolean).join(" · ")}
               </span>
               {r.skipped && <span className="text-[11.5px] text-[var(--attention-fg)]">{r.skipped}</span>}
             </li>

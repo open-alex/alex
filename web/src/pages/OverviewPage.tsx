@@ -1,3 +1,5 @@
+import { t } from "@lingui/core/macro";
+import { Trans } from "@lingui/react/macro";
 import { missionDisplay, useWorkStatus } from "@/lib/workStatus";
 import { threadActivity, type Activity } from "@/components/chat/threadActivity";
 import { ProgressStrip } from "./ProgressPage";
@@ -30,28 +32,28 @@ function threadStatusMeta(activity: Activity): {
 } {
   switch (activity.state) {
     case "doing":
-      return { label: "正在做", tone: "info" };
+      return { label: t`正在做`, tone: "info" };
     case "owner":
-      return { label: "等你", tone: "warning" };
+      return { label: t`等你`, tone: "warning" };
     case "waiting":
-      return { label: "等条件", tone: "neutral" };
+      return { label: t`等条件`, tone: "neutral" };
     case "interrupted":
-      return { label: "已中断", tone: "danger" };
+      return { label: t`已中断`, tone: "danger" };
     case "ended":
       return activity.note === "已核验交付"
-        ? { label: "已交付", tone: "success" }
-        : { label: "已结束", tone: "neutral" };
+        ? { label: t`已交付`, tone: "success" }
+        : { label: t`已结束`, tone: "neutral" };
   }
 }
 
 function actionLabel(action?: string): string {
   switch (action) {
     case "steer_running":
-      return "追加至运行中会话";
+      return t`追加至运行中会话`;
     case "append_warm":
-      return "接续热会话";
+      return t`接续热会话`;
     default:
-      return "新建会话";
+      return t`新建会话`;
   }
 }
 
@@ -161,30 +163,29 @@ export function OverviewPage() {
   const enabledTriggers = triggers.filter((t) => t.enabled && !t.paused_by_restore).length;
   const pausedRestoreTriggers = triggers.filter((t) => t.paused_by_restore).length;
   const feishuRunning = feishuStQ.data?.running ?? false;
-  const classifier = classifierQ.data?.on ? classifierQ.data.candidates[0]?.model || "已开启" : "未开启";
+  const classifier = classifierQ.data?.on ? classifierQ.data.candidates[0]?.model || t`已开启` : t`未开启`;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[var(--hairline)] px-5 max-md:px-4">
         <div className="flex min-w-0 items-center gap-2">
-          <span className="text-[13.5px] font-semibold">总台</span>
-          <Badge size="sm" tone="info" dot={activeSlots > 0} live={activeSlots > 0}>
-            槽位 {activeSlots}/{slotCap}
+          <span className="text-[13.5px] font-semibold">{t`总台`}</span>
+          <Badge size="sm" tone="info" dot={activeSlots > 0} live={activeSlots > 0}>{t`槽位 ${activeSlots}/${slotCap}`}
           </Badge>
-          <Badge size="sm" className="hidden xl:inline-flex">有缓存读取的记录 {st?.telemetry.event_count ? reusePct+"%" : "—"}</Badge><Badge size="sm" className="hidden sm:inline-flex">分类器: {classifier}</Badge>
+          <Badge size="sm" className="hidden xl:inline-flex">{t`有缓存读取的记录 ${st?.telemetry.event_count ? reusePct+"%" : "—"}`}</Badge><Badge size="sm" className="hidden sm:inline-flex">{t`分类器: ${classifier}`}</Badge>
         </div>
         <span className="hidden shrink-0 text-[12px] text-[var(--ink-3)] sm:inline">
           {st
-            ? `${feishuStQ.data?.configured ? (feishuRunning ? "飞书运行中" : feishuStQ.data?.last_error ? "飞书异常" : "飞书已停止") : "飞书未接入"} · ${st.nodes_online}/${st.nodes_total} 设备在线`
-            : "加载中…"}
+            ? t`${feishuStQ.data?.configured ? (feishuRunning ? t`飞书运行中` : feishuStQ.data?.last_error ? t`飞书异常` : t`飞书已停止`) : t`飞书未接入`} · ${st.nodes_online}/${st.nodes_total} 设备在线`
+            : t`加载中…`}
         </span>
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5 max-md:px-4 max-md:py-4">
         <div className="mx-auto flex max-w-[1120px] flex-col gap-5">
           <div>
-            <h1 className="m-0 text-[21px] font-semibold tracking-tight">现在的进度</h1>
-            <p className="mt-1 mb-3 text-[13px] text-[var(--ink-2)]">在下方交代新目标，或点开一栏查看具体进展。</p>
+            <h1 className="m-0 text-[21px] font-semibold tracking-tight">{t`现在的进度`}</h1>
+            <p className="mt-1 mb-3 text-[13px] text-[var(--ink-2)]">{t`在下方交代新目标，或点开一栏查看具体进展。`}</p>
             <ProgressStrip />
           </div>
 
@@ -198,7 +199,7 @@ export function OverviewPage() {
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-semibold text-[var(--working-fg)]">
-                    {lastRoute.status_text ? "Alex 的回答" : `最近分流：${actionLabel(lastRoute.route_action)}`}
+                    {lastRoute.status_text ? t`Alex 的回答` : t`最近分流：${actionLabel(lastRoute.route_action)}`}
                   </span>
                   {lastRoute.route_backend && (
                     <Badge size="sm" tone="info">
@@ -213,11 +214,11 @@ export function OverviewPage() {
                   )}
                 </div>
                 {lastRoute.status_text && lastRoute.thread_id && (
-                  <Link href={`/c/${lastRoute.thread_id}`} className="mt-1 inline-block text-[12px] text-[var(--working-fg)] no-underline hover:underline">查看记录</Link>
+                  <Link href={`/c/${lastRoute.thread_id}`} className="mt-1 inline-block text-[12px] text-[var(--working-fg)] no-underline hover:underline">{t`查看记录`}</Link>
                 )}
               </div>
               <IconButton
-                label="关闭分流提示"
+                label={t`关闭分流提示`}
                 size="sm"
                 onClick={() => setLastRoute(null)}
                 icon={<X className="size-3.5" strokeWidth={1.75} />}
@@ -231,12 +232,12 @@ export function OverviewPage() {
             <div className="flex flex-wrap items-start gap-3 rounded-xl border border-[var(--danger)]/35 bg-[var(--danger-soft)] px-4 py-3 text-[13px]">
               <ServerOff className="mt-0.5 size-4 shrink-0 text-[var(--danger-fg)]" strokeWidth={1.75} />
               <div className="min-w-0 flex-1">
-                <div className="font-semibold text-[var(--danger-fg)]">当前没有在线设备，暂时无法派发任务</div>
-                <div className="mt-0.5 text-[12.5px] text-[var(--ink-2)]">
+                <div className="font-semibold text-[var(--danger-fg)]">{t`当前没有在线设备，暂时无法派发任务`}</div>
+                <div className="mt-0.5 text-[12.5px] text-[var(--ink-2)]"><Trans>
                   请使用默认启用本地设备的 <code className="rounded bg-[var(--sunken)] px-1 py-0.5 font-mono text-[11.5px]">alex hub serve</code>，或在远端机器运行配对命令。
-                </div>
+                </Trans></div>
               </div>
-              <Link href="/nodes" className="shrink-0 text-[12px] font-medium text-[var(--danger-fg)] no-underline hover:underline">查看设备</Link>
+              <Link href="/nodes" className="shrink-0 text-[12px] font-medium text-[var(--danger-fg)] no-underline hover:underline">{t`查看设备`}</Link>
             </div>
           )}
 
@@ -244,8 +245,8 @@ export function OverviewPage() {
             <div className="flex flex-col gap-4">
               <Card>
                 <CardHeader
-                  title="需要你"
-                  description="待拍板的工具审批与敏感操作"
+                  title={t`需要你`}
+                  description={t`待拍板的工具审批与敏感操作`}
                   action={<Badge tone={pending.length > 0 ? "warning" : "success"}>{pending.length}</Badge>}
                 />
                 <CardContent>
@@ -255,12 +256,10 @@ export function OverviewPage() {
                     </div>
                   )}
                   {approvalsQ.isLoading ? (
-                    <div className="flex items-center gap-2 py-2 text-[var(--ink-3)]"><Spinner size={14} /> 加载中…</div>
+                    <div className="flex items-center gap-2 py-2 text-[var(--ink-3)]"><Spinner size={14} />{" "}{t`加载中…`}</div>
                   ) : pending.length === 0 ? (
                     <div className="flex items-center gap-2 py-1 text-[13px] text-[var(--ink-3)]">
-                      <CheckCircle2 className="size-4 text-[var(--success)]" strokeWidth={1.75} />
-                      当前没有阻塞等待审批的操作。
-                    </div>
+                      <CheckCircle2 className="size-4 text-[var(--success)]" strokeWidth={1.75} />{t`当前没有阻塞等待审批的操作。`}</div>
                   ) : (
                     <div className="flex flex-col divide-y divide-[var(--hairline)]">
                       {pending.map((a) => {
@@ -271,8 +270,8 @@ export function OverviewPage() {
                         const info = presentApproval(a, { nodeName, threadTitle: thTitle });
                         const subMeta = [
                           info.detail,
-                          info.threadTitle ? `所属对话：${info.threadTitle}` : undefined,
-                          info.cwd ? `目录 ${info.cwd}` : undefined,
+                          info.threadTitle ? t`所属对话：${info.threadTitle}` : undefined,
+                          info.cwd ? t`目录 ${info.cwd}` : undefined,
                         ]
                           .filter(Boolean)
                           .join(" · ");
@@ -320,8 +319,8 @@ export function OverviewPage() {
                               )}
                             </div>
                             <div className="flex shrink-0 items-center gap-1.5 sm:pt-0.5">
-                              <Button variant="secondary" size="sm" disabled={resolveMut.isPending} onClick={() => resolveMut.mutate({ id: a.ID, approved: false })}>拒绝</Button>
-                              <Button variant="primary" size="sm" disabled={resolveMut.isPending} onClick={() => resolveMut.mutate({ id: a.ID, approved: true })}>批准</Button>
+                              <Button variant="secondary" size="sm" disabled={resolveMut.isPending} onClick={() => resolveMut.mutate({ id: a.ID, approved: false })}>{t`拒绝`}</Button>
+                              <Button variant="primary" size="sm" disabled={resolveMut.isPending} onClick={() => resolveMut.mutate({ id: a.ID, approved: true })}>{t`批准`}</Button>
                             </div>
                           </div>
                         );
@@ -333,15 +332,15 @@ export function OverviewPage() {
 
               <Card>
                 <CardHeader
-                  title="活跃与热会话槽位"
-                  description="来自 Web、飞书 @bot 与 Trigger 的统一时间线"
-                  action={<Link href="/c" className="text-[12px] text-[var(--working-fg)] no-underline hover:underline">全部对话</Link>}
+                  title={t`活跃与热会话槽位`}
+                  description={t`来自 Web、飞书 @bot 与 Trigger 的统一时间线`}
+                  action={<Link href="/c" className="text-[12px] text-[var(--working-fg)] no-underline hover:underline">{t`全部对话`}</Link>}
                 />
                 <CardContent>
                   {threadsQ.isLoading ? (
-                    <div className="flex items-center gap-2 py-2 text-[var(--ink-3)]"><Spinner size={14} /> 加载中…</div>
+                    <div className="flex items-center gap-2 py-2 text-[var(--ink-3)]"><Spinner size={14} />{" "}{t`加载中…`}</div>
                   ) : threads.length === 0 ? (
-                    <EmptyState bare title="还没有会话" text="在下方输入框发送第一条任务，或先启动设备。" />
+                    <EmptyState bare title={t`还没有会话`} text={t`在下方输入框发送第一条任务，或先启动设备。`} />
                   ) : (
                     <div className="flex flex-col divide-y divide-[var(--hairline)]">
                       {threads.slice(0, 8).map((th) => {
@@ -353,10 +352,10 @@ export function OverviewPage() {
                           ls?.node_id ||
                           nodes.find((n) => n.ID === th.TargetNodeID)?.Name ||
                           th.TargetNodeID ||
-                          "自动设备";
+                          t`自动设备`;
                         const harnessKey = ls?.harness || "";
-                        const harnessLabel = HARNESS_DISPLAY[harnessKey]?.label ?? (harnessKey ? harnessDisplayName(harnessKey) : "自动执行");
-                        const modelLabel = ls?.model || "默认模型";
+                        const harnessLabel = HARNESS_DISPLAY[harnessKey]?.label ?? (harnessKey ? harnessDisplayName(harnessKey) : t`自动执行`);
+                        const modelLabel = ls?.model || t`默认模型`;
                         return (
                           <Link
                             key={th.ID}
@@ -394,32 +393,32 @@ export function OverviewPage() {
             <aside className="flex flex-col gap-4">
               <Card>
                 <CardHeader
-                  title="渠道与自动化状态"
-                  action={<Link href="/automations" className="text-[12px] text-[var(--working-fg)] no-underline hover:underline">管理</Link>}
+                  title={t`渠道与自动化状态`}
+                  action={<Link href="/automations" className="text-[12px] text-[var(--working-fg)] no-underline hover:underline">{t`管理`}</Link>}
                 />
                 <CardContent>
                   <div className="flex flex-col gap-2.5 text-[12.5px]">
                     <Link href="/channels" className="flex items-center justify-between gap-2 no-underline hover:opacity-85">
                       <span className="flex items-center gap-2 text-[var(--ink-2)]">
                         <ChannelLogo channel="feishu" size="sm" variant="tile" />
-                        <span>飞书 / Lark</span>
+                        <span>{t`飞书 / Lark`}</span>
                       </span>
                       <Badge
                         size="sm"
                         tone={feishuRunning ? "success" : feishuStQ.data?.last_error ? "danger" : "neutral"}
                         dot
                       >
-                        {feishuRunning ? "运行中" : feishuStQ.data?.last_error ? "异常" : feishuStQ.data?.configured ? "已停止" : "未接入"}
+                        {feishuRunning ? t`运行中` : feishuStQ.data?.last_error ? t`异常` : feishuStQ.data?.configured ? t`已停止` : t`未接入`}
                       </Badge>
                     </Link>
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[var(--ink-2)]">活跃触发器</span>
+                      <span className="text-[var(--ink-2)]">{t`活跃触发器`}</span>
                       <span className="font-mono text-[12px] tabular-nums text-[var(--ink-3)]">
-                        {enabledTriggers} 启用{pausedRestoreTriggers > 0 ? ` · ${pausedRestoreTriggers} 待恢复` : ""}
+                        {t`${enabledTriggers} 启用${pausedRestoreTriggers > 0 ? t` · ${pausedRestoreTriggers} 待恢复` : ""}`}
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[var(--ink-2)]">分类器</span>
+                      <span className="text-[var(--ink-2)]">{t`分类器`}</span>
                       <Link href="/models" className="no-underline"><Badge size="sm" tone={classifierQ.data?.on ? "success" : "neutral"} dot>{classifier}</Badge></Link>
                     </div>
                   </div>
@@ -428,12 +427,12 @@ export function OverviewPage() {
 
               <Card>
                 <CardHeader
-                  title="设备与执行器"
-                  action={<Link href="/nodes" className="text-[12px] text-[var(--working-fg)] no-underline hover:underline">管理</Link>}
+                  title={t`设备与执行器`}
+                  action={<Link href="/nodes" className="text-[12px] text-[var(--working-fg)] no-underline hover:underline">{t`管理`}</Link>}
                 />
                 <CardContent>
                   {nodes.length === 0 ? (
-                    <div className="text-[12.5px] text-[var(--ink-3)]">尚未配对任何设备。</div>
+                    <div className="text-[12.5px] text-[var(--ink-3)]">{t`尚未配对任何设备。`}</div>
                   ) : (
                     <div className="flex flex-col gap-3">
                       {nodes.map((n) => (
@@ -444,7 +443,7 @@ export function OverviewPage() {
                               <span className="truncate font-medium">{n.Name}</span>
                             </Link>
                             <Badge size="sm" tone={n.Status === "online" ? "success" : "neutral"} dot>
-                              {n.Status === "online" ? "在线" : "离线"}
+                              {n.Status === "online" ? t`在线` : t`离线`}
                             </Badge>
                           </div>
                           {(n.Harnesses ?? []).length > 0 && (
@@ -488,12 +487,12 @@ export function OverviewPage() {
 
               <Card>
                 <CardHeader
-                  title="未完结的事项"
-                  action={<Link href="/missions" className="text-[12px] text-[var(--working-fg)] no-underline hover:underline">详情</Link>}
+                  title={t`未完结的事项`}
+                  action={<Link href="/missions" className="text-[12px] text-[var(--working-fg)] no-underline hover:underline">{t`详情`}</Link>}
                 />
                 <CardContent>
                   {missions.length === 0 ? (
-                    <div className="text-[12.5px] text-[var(--ink-3)]">没有未完结的事项。</div>
+                    <div className="text-[12.5px] text-[var(--ink-3)]">{t`没有未完结的事项。`}</div>
                   ) : (
                     <div className="flex flex-col gap-2">
                       {missions.slice(0, 5).map((m) => {
@@ -542,10 +541,10 @@ export function OverviewPage() {
             disabled={noOnlineNodes}
             placeholder={
               noOnlineNodes
-                ? "请先上线至少一个设备后再派发任务…"
+                ? t`请先上线至少一个设备后再派发任务…`
                 : autoRoute
-                  ? "直接问进度、追问运行中任务，或派发新任务…"
-                  : "问 Alex，或直接派发新任务…"
+                  ? t`直接问进度、追问运行中任务，或派发新任务…`
+                  : t`问 Alex，或直接派发新任务…`
             }
             minRows={1}
             maxRows={4}
@@ -562,13 +561,13 @@ export function OverviewPage() {
                     ? "border-[var(--working)]/40 bg-[var(--working-soft)] text-[var(--working-fg)]"
                     : "border-[var(--border)] bg-[var(--sunken)] text-[var(--ink-2)] hover:border-[var(--border-strong)]"
                 }`}
-                title="开启时由 Alex 判断这句是接着哪件事，还是一件新事；关闭时每次都新开一条"
+                title={t`开启时由 Alex 判断这句是接着哪件事，还是一件新事；关闭时每次都新开一条`}
               >
                 <span
                   className="size-1.5 rounded-full"
                   style={{ background: autoRoute ? "var(--working)" : "var(--ink-3)" }}
                 />
-                <span>{autoRoute ? "自动分流" : "直派"}</span>
+                <span>{autoRoute ? t`自动分流` : t`直派`}</span>
               </button>
               <PermissionModePicker
                 value={permissionMode}
@@ -595,9 +594,7 @@ export function OverviewPage() {
               iconRight={<ArrowUp className="size-3.5" strokeWidth={1.75} />}
               disabled={!canSend}
               onClick={send}
-            >
-              发送
-            </Button>
+            >{t`发送`}</Button>
           </div>
           {sendErr && <div className="mt-1.5 text-[12px] text-[var(--danger-fg)]">{sendErr}</div>}
           </div>

@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { AlertTriangle, Check, ChevronDown, ChevronRight, Copy, X } from "lucide-react";
 import { useState } from "react";
 import type { ToolRunSummary } from "@/api/client";
@@ -18,8 +19,8 @@ function buildSummaryText(run: ToolRunSummary): string {
   const calls = run.calls ?? [];
   const total = run.tool_count ?? calls.length;
   const failed = run.failed_count ?? calls.filter((c) => isCallFailed(c.status)).length;
-  const parts = [`已执行 ${total} 次工具`];
-  if (failed > 0) parts.push(`${failed} 次失败`);
+  const parts = [t`已执行 ${total} 次工具`];
+  if (failed > 0) parts.push(t`${failed} 次失败`);
   return parts.join(" · ");
 }
 
@@ -83,7 +84,7 @@ export function ToolRunSummaryBar({ run }: { run: ToolRunSummary }) {
       {expanded && (
         <div className="border-t border-[var(--hairline)] bg-[var(--surface)]">
           {calls.length === 0 ? (
-            <div className="px-3 py-2 text-[11.5px] text-[var(--ink-3)]">暂无工具调用明细。</div>
+            <div className="px-3 py-2 text-[11.5px] text-[var(--ink-3)]">{t`暂无工具调用明细。`}</div>
           ) : (
             calls.map((c, idx) => {
               const key = c.id ?? `${run.id ?? "run"}-${idx}`;
@@ -149,7 +150,7 @@ export function ToolRunSummaryBar({ run }: { run: ToolRunSummary }) {
                           className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10.5px] text-[var(--ink-2)] hover:bg-[var(--fill)] hover:text-[var(--ink)]"
                         >
                           <Copy className="size-3" strokeWidth={1.75} />
-                          <span>{copiedKey === key ? "已复制" : "复制"}</span>
+                          <span>{copiedKey === key ? t`已复制` : t`复制`}</span>
                         </button>
                       </div>
                       <pre className="m-0 max-h-[190px] overflow-auto px-2.5 py-2 font-mono text-[11px] leading-relaxed text-[var(--ink)]">

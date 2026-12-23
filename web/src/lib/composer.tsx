@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { useCallback, useSyncExternalStore, type KeyboardEvent, type SetStateAction } from "react";
 
 /** 首页和对话页共用：回车发送；Shift+回车，或触屏上的回车换行；⌘/Ctrl+回车总是发送。 */
@@ -15,9 +16,7 @@ export function sendOnEnter(send: () => void) {
 /** 只占按钮行剩下的宽度，不把按钮挤到下一行；触屏上回车是换行，不显示。 */
 export function SendHint() {
   return (
-    <span className="pointer-coarse:hidden max-md:hidden min-w-0 flex-1 truncate text-right text-[11px] text-[var(--ink-3)]">
-      回车发送，Shift+回车换行
-    </span>
+    <span className="pointer-coarse:hidden max-md:hidden min-w-0 flex-1 truncate text-right text-[11px] text-[var(--ink-3)]">{t`回车发送，Shift+回车换行`}</span>
   );
 }
 

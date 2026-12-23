@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { ChevronDown, ChevronUp, Globe, Server, Terminal } from "lucide-react";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
@@ -51,17 +52,17 @@ export function TopologyStage({
   const extraCount = Math.max(0, nodes.length - shownNodes.length);
 
   const feishuSub = feishuRunning
-    ? "监听中"
+    ? t`监听中`
     : feishuError
-      ? "连接异常"
+      ? t`连接异常`
       : feishuConfigured
-        ? "已停止"
-        : "未接入";
+        ? t`已停止`
+        : t`未接入`;
 
   const ingressItems = [
-    { key: "web", label: "Web ADE", sub: "本机控制台", active: true, error: false },
+    { key: "web", label: "Web ADE", sub: t`本机控制台`, active: true, error: false },
     { key: "cli", label: "alex CLI", sub: "HTTP / SSE", active: true, error: false },
-    { key: "feishu", label: "飞书 IM", sub: feishuSub, active: feishuRunning, error: !feishuRunning && feishuError },
+    { key: "feishu", label: t`飞书 IM`, sub: feishuSub, active: feishuRunning, error: !feishuRunning && feishuError },
   ];
 
   const recompute = useCallback(() => {
@@ -171,14 +172,13 @@ export function TopologyStage({
         className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-[var(--fill)]/35"
       >
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-[13px] font-semibold">控制面与数据面拓扑</span>
+          <span className="text-[13px] font-semibold">{t`控制面与数据面拓扑`}</span>
           <Badge size="sm" tone={online > 0 ? "success" : "neutral"} dot>
-            {online}/{nodes.length} 设备在线
-          </Badge>
-          <Badge size="sm">活跃槽位 {slotActive}/{slotCap}</Badge>
+            {t`${online}/${nodes.length} 设备在线`}</Badge>
+          <Badge size="sm">{t`活跃槽位 ${slotActive}/${slotCap}`}</Badge>
         </div>
         <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[11.5px] text-[var(--ink-3)]">
-          {open ? "收起" : "展开"}
+          {open ? t`收起` : t`展开`}
           {open ? <ChevronUp className="size-3.5" strokeWidth={1.75} /> : <ChevronDown className="size-3.5" strokeWidth={1.75} />}
         </span>
       </button>
@@ -269,18 +269,15 @@ export function TopologyStage({
                 <Server className="size-4 text-[var(--ink)]" strokeWidth={1.75} />
               </span>
               <div className="text-[13.5px] font-semibold tracking-tight text-[var(--ink)]">Alex Hub</div>
-              <div className="text-[10.5px] text-[var(--ink-3)]">控制面 · SQLite WAL</div>
+              <div className="text-[10.5px] text-[var(--ink-3)]">{t`控制面 · SQLite WAL`}</div>
               <Badge size="sm" tone={online > 0 ? "success" : "neutral"} dot className="mt-0.5">
-                {online} 设备在线
-              </Badge>
+                {t`${online} 设备在线`}</Badge>
             </div>
 
             {/* Right compute nodes column */}
             <div className="relative z-10 flex w-[238px] shrink-0 flex-col gap-3">
               {shownNodes.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--card)] px-4 py-5 text-center text-[12px] text-[var(--ink-3)]">
-                  尚未配对设备
-                </div>
+                <div className="rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--card)] px-4 py-5 text-center text-[12px] text-[var(--ink-3)]">{t`尚未配对设备`}</div>
               ) : (
                 shownNodes.map((n) => {
                   const isOnline = n.Status === "online";
@@ -310,12 +307,12 @@ export function TopologyStage({
                           <span className="truncate text-[12.5px] font-semibold text-[var(--ink)]">{n.Name}</span>
                         </div>
                         <span className="shrink-0 font-mono text-[10.5px] tabular-nums text-[var(--ink-3)]">
-                          {isOnline ? `${n.ActiveSlots ?? 0}/${n.SlotCap ?? slotCap}` : "离线"}
+                          {isOnline ? `${n.ActiveSlots ?? 0}/${n.SlotCap ?? slotCap}` : t`离线`}
                         </span>
                       </div>
                       <div className="flex flex-wrap items-center gap-1.5">
                         {(n.Harnesses ?? []).length === 0 ? (
-                          <span className="text-[10.5px] text-[var(--ink-3)]">无可用执行器</span>
+                          <span className="text-[10.5px] text-[var(--ink-3)]">{t`无可用执行器`}</span>
                         ) : (
                           (n.Harnesses ?? []).map((h) => {
                             const hState = h.Health?.state ?? "healthy";
@@ -332,18 +329,18 @@ export function TopologyStage({
                             const label = HARNESS_DISPLAY[h.Harness]?.label ?? h.Harness;
                             const suffix =
                               isErr
-                                ? "不可用"
+                                ? t`不可用`
                                 : h.Status === "needs_auth" || hState === "needs_auth"
-                                  ? "待认证"
+                                  ? t`待认证`
                                   : hState === "rate_limited"
-                                    ? "限流"
+                                    ? t`限流`
                                     : isWarn
-                                      ? "降级"
+                                      ? t`降级`
                                       : "";
                             return (
                               <span
                                 key={h.Harness}
-                                title={`${label}${ready ? " · 就绪" : suffix ? ` · ${suffix}` : " · 不可用"}`}
+                                title={`${label}${ready ? t` · 就绪` : suffix ? ` · ${suffix}` : t` · 不可用`}`}
                                 className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10.5px] ${
                                   isErr
                                     ? "border-[var(--danger)]/40 bg-[var(--danger-soft)] text-[var(--danger-fg)]"
@@ -365,9 +362,7 @@ export function TopologyStage({
                 })
               )}
               {extraCount > 0 && (
-                <div className="text-center text-[10.5px] text-[var(--ink-3)]">
-                  另有 {extraCount} 台设备未在图内展开
-                </div>
+                <div className="text-center text-[10.5px] text-[var(--ink-3)]">{t`另有 ${extraCount} 台设备未在图内展开`}</div>
               )}
             </div>
           </div>
@@ -395,7 +390,7 @@ export function TopologyStage({
               <div className="flex items-center gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--card)] px-3.5 py-2 text-[12.5px] font-semibold">
                 <Server className="size-3.5 text-[var(--ink-2)]" strokeWidth={1.75} />
                 <span>Alex Hub</span>
-                <Badge size="sm" tone={online > 0 ? "success" : "neutral"} dot>{online} 在线</Badge>
+                <Badge size="sm" tone={online > 0 ? "success" : "neutral"} dot>{t`${online} 在线`}</Badge>
               </div>
             </div>
             <div className="flex flex-col gap-2">

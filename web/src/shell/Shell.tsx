@@ -1,3 +1,5 @@
+import { followLanguage } from "@/i18n";
+import { t } from "@lingui/core/macro";
 import { useQuery } from "@tanstack/react-query";
 import {
   Activity,
@@ -32,29 +34,29 @@ import { RemoteAccess } from "./RemoteAccess";
 import { CommandPalette } from "./CommandPalette";
 
 const NAV_WORK = [
-  { href: "/", label: "总台", icon: LayoutGrid },
-  { href: "/progress", label: "事项", icon: Target },
-  { href: "/c", label: "对话", icon: MessagesSquare },
-  { href: "/projects", label: "项目", icon: FolderKanban },
-  { href: "/automations", label: "自动化", icon: Clock },
+  { href: "/", label: t`总台`, icon: LayoutGrid },
+  { href: "/progress", label: t`事项`, icon: Target },
+  { href: "/c", label: t`对话`, icon: MessagesSquare },
+  { href: "/projects", label: t`项目`, icon: FolderKanban },
+  { href: "/automations", label: t`自动化`, icon: Clock },
 ] as const;
 
 const NAV_RES = [
-  { href: "/repositories", label: "仓库", icon: BookMarked },
-  { href: "/channels", label: "渠道", icon: Link2 },
-  { href: "/nodes", label: "设备", icon: Monitor },
-  { href: "/models", label: "模型", icon: Layers },
-  { href: "/telemetry", label: "可观测", icon: BarChart3 },
-  { href: "/knowledge", label: "知识库", icon: BookOpen },
-  { href: "/settings", label: "设置", icon: Settings },
+  { href: "/repositories", label: t`仓库`, icon: BookMarked },
+  { href: "/channels", label: t`渠道`, icon: Link2 },
+  { href: "/nodes", label: t`设备`, icon: Monitor },
+  { href: "/models", label: t`模型`, icon: Layers },
+  { href: "/telemetry", label: t`可观测`, icon: BarChart3 },
+  { href: "/knowledge", label: t`知识库`, icon: BookOpen },
+  { href: "/settings", label: t`设置`, icon: Settings },
 ] as const;
 
 const MOBILE_NAV = [
-  { href: "/", label: "总台", icon: LayoutGrid },
-  { href: "/c", label: "对话", icon: MessagesSquare },
-  { href: "/automations", label: "自动化", icon: Clock },
-  { href: "/nodes", label: "设备", icon: Monitor },
-  { href: "/models", label: "模型", icon: Layers },
+  { href: "/", label: t`总台`, icon: LayoutGrid },
+  { href: "/c", label: t`对话`, icon: MessagesSquare },
+  { href: "/automations", label: t`自动化`, icon: Clock },
+  { href: "/nodes", label: t`设备`, icon: Monitor },
+  { href: "/models", label: t`模型`, icon: Layers },
 ] as const;
 
 function isRouteActive(pathname: string, href: string): boolean {
@@ -144,6 +146,8 @@ export function Shell({ children }: { children: ReactNode }) {
   }, []);
 
   const statusQ = useQuery({ queryKey: ["status"], queryFn: api.status, refetchInterval: 10000 });
+  const config = statusQ.data?.runtime_config;
+  useEffect(() => { if (config) followLanguage(config.language ?? "zh"); }, [config]);
   const approvalsQ = useQuery({ queryKey: ["approvals", "pending"], queryFn: () => api.approvals("pending"), refetchInterval: 10000 });
   const feishuQ = useQuery({ queryKey: ["feishu", "status"], queryFn: api.feishuStatus, refetchInterval: 10000 });
   const usageQ = useQuery({
@@ -162,14 +166,14 @@ export function Shell({ children }: { children: ReactNode }) {
           ? "var(--ink-3)"
           : null;
   const feishuLabel = feishuQ.data?.last_error
-    ? "异常"
+    ? t`异常`
     : feishuQ.data?.needs_owner
-      ? "没填账号"
+      ? t`没填账号`
       : feishuQ.data?.running
-        ? "运行中"
+        ? t`运行中`
         : feishuQ.data?.configured
-          ? "已停止"
-          : "未接入";
+          ? t`已停止`
+          : t`未接入`;
   const nodesOnline = statusQ.data?.nodes_online ?? 0;
   const nodesTotal = statusQ.data?.nodes_total ?? 0;
   const usageTotals = usageQ.data?.totals;
@@ -179,7 +183,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const todayByHarness = usageQ.data?.by_harness ?? [];
   const todayCost = usageTotals?.total_cost_usd ?? 0;
   const compactUsageLine = todayTokens > 0
-    ? `${formatCompactTokens(todayTokens)}${usageTotals?.input_tokens ? ` · ${cachePct}% 缓存` : " tok"}`
+    ? `${formatCompactTokens(todayTokens)}${usageTotals?.input_tokens ? t` · ${cachePct}% 缓存` : " tok"}`
     : "0 tok";
 
   return (
@@ -209,13 +213,13 @@ export function Shell({ children }: { children: ReactNode }) {
           {!collapsed && (
             <div className="flex shrink-0 items-center gap-0.5">
               <IconButton
-                label="搜索 (⌘K)"
+                label={t`搜索 (⌘K)`}
                 size="sm"
                 onClick={() => setPaletteOpen(true)}
                 icon={<Search className="size-3.5" strokeWidth={1.75} />}
               />
               <IconButton
-                label="折叠侧栏 (⌘B)"
+                label={t`折叠侧栏 (⌘B)`}
                 size="sm"
                 onClick={() => setCollapsed(true)}
                 icon={<PanelLeft className="size-3.5" strokeWidth={1.75} />}
@@ -227,7 +231,7 @@ export function Shell({ children }: { children: ReactNode }) {
         {collapsed && (
           <div className="pt-2">
             <IconButton
-              label="搜索 (⌘K)"
+              label={t`搜索 (⌘K)`}
               size="sm"
               onClick={() => setPaletteOpen(true)}
               icon={<Search className="size-3.5" strokeWidth={1.75} />}
@@ -237,7 +241,7 @@ export function Shell({ children }: { children: ReactNode }) {
 
         <nav className={`flex min-h-0 flex-1 flex-col overflow-y-auto px-2 py-1 ${collapsed ? "items-center gap-1 pt-2" : "gap-1"}`}>
           <div className={`flex flex-col gap-0.5 ${collapsed ? "items-center" : "w-full"}`}>
-            {!collapsed && <div className="px-2 pt-2.5 pb-1 text-[10.5px] font-medium text-[var(--ink-3)]">工作</div>}
+            {!collapsed && <div className="px-2 pt-2.5 pb-1 text-[10.5px] font-medium text-[var(--ink-3)]">{t`工作`}</div>}
             {NAV_WORK.map(({ href, label, icon: Icon }) => {
               const active = isRouteActive(pathname, href);
               return (
@@ -269,7 +273,7 @@ export function Shell({ children }: { children: ReactNode }) {
           </div>
 
           <div className={`flex flex-col gap-0.5 ${collapsed ? "items-center" : "w-full"}`}>
-            {!collapsed && <div className="px-2 pt-2.5 pb-1 text-[10.5px] font-medium text-[var(--ink-3)]">资源与配置</div>}
+            {!collapsed && <div className="px-2 pt-2.5 pb-1 text-[10.5px] font-medium text-[var(--ink-3)]">{t`资源与配置`}</div>}
             {NAV_RES.map(({ href, label, icon: Icon }) => {
               const active = isRouteActive(pathname, href);
               return (
@@ -291,13 +295,13 @@ export function Shell({ children }: { children: ReactNode }) {
                     <span
                       className="size-1.5 shrink-0 rounded-full"
                       style={{ background: feishuDotColor }}
-                      title={"飞书" + feishuLabel}
+                      title={t`飞书${feishuLabel}`}
                     />
                   )}
                   {!collapsed && href === "/nodes" && statusQ.data && (
                     <span
                       className="inline-flex shrink-0 items-center gap-1 font-mono text-[11px] tabular-nums text-[var(--ink-3)]"
-                      title={`在线设备 ${statusQ.data.nodes_online}/${statusQ.data.nodes_total}`}
+                      title={t`在线设备 ${statusQ.data.nodes_online}/${statusQ.data.nodes_total}`}
                     >
                       <span
                         className="size-1.5 rounded-full"
@@ -315,19 +319,19 @@ export function Shell({ children }: { children: ReactNode }) {
         {collapsed ? (
           <div className="flex w-full shrink-0 flex-col items-center gap-1 border-t border-[var(--border)] p-2">
             <IconButton
-              label={`今日用量 ${compactUsageLine}`}
+              label={t`今日用量 ${compactUsageLine}`}
               size="sm"
               onClick={() => navigate("/telemetry")}
               icon={<BarChart3 className="size-4" strokeWidth={1.75} />}
             />
             <IconButton
-              label="切换主题"
+              label={t`切换主题`}
               size="sm"
               onClick={() => setDark((d) => !d)}
               icon={dark ? <Sun className="size-4" strokeWidth={1.75} /> : <Moon className="size-4" strokeWidth={1.75} />}
             />
             <IconButton
-              label="展开侧栏 (⌘B)"
+              label={t`展开侧栏 (⌘B)`}
               size="sm"
               onClick={() => setCollapsed(false)}
               icon={<PanelLeft className="size-4" strokeWidth={1.75} />}
@@ -345,7 +349,7 @@ export function Shell({ children }: { children: ReactNode }) {
                   className="size-1.5 shrink-0 rounded-full"
                   style={{ background: nodesOnline > 0 ? "var(--success)" : "var(--ink-3)" }}
                 />
-                <span className="truncate tabular-nums">设备 {nodesOnline}/{nodesTotal}</span>
+                <span className="truncate tabular-nums">{t`设备 ${nodesOnline}/${nodesTotal}`}</span>
               </Link>
 {feishuQ.data?.configured && <>
               <span aria-hidden="true" className="opacity-45">·</span>
@@ -357,7 +361,7 @@ export function Shell({ children }: { children: ReactNode }) {
                   className="size-1.5 shrink-0 rounded-full"
                   style={{ background: feishuDotColor ?? "var(--border-strong)" }}
                 />
-                <span className="truncate">飞书{feishuLabel}</span>
+                <span className="truncate">{t`飞书${feishuLabel}`}</span>
               </Link></>}
             </div>
 
@@ -374,7 +378,7 @@ export function Shell({ children }: { children: ReactNode }) {
                 }`}
               >
                 <div className="flex w-full items-center justify-between gap-1.5">
-                  <span className="text-[10.5px] leading-none text-[var(--ink-3)]">今日用量</span>
+                  <span className="text-[10.5px] leading-none text-[var(--ink-3)]">{t`今日用量`}</span>
                   <UsageSparkline buckets={hourlyBuckets} />
                 </div>
                 <div className="truncate whitespace-nowrap font-mono text-[11px] leading-tight tabular-nums text-[var(--ink-2)]">
@@ -382,7 +386,7 @@ export function Shell({ children }: { children: ReactNode }) {
                 </div>
               </button>
               <IconButton
-                label="切换主题"
+                label={t`切换主题`}
                 size="sm"
                 className="size-7 shrink-0"
                 onClick={() => setDark((d) => !d)}
@@ -400,13 +404,13 @@ export function Shell({ children }: { children: ReactNode }) {
               >
                 <div className="flex flex-col gap-2.5">
                   <div className="flex items-center justify-between gap-2 border-b border-[var(--hairline)] pb-2">
-                    <span className="text-[12.5px] font-semibold text-[var(--ink)]">今日用量</span>
+                    <span className="text-[12.5px] font-semibold text-[var(--ink)]">{t`今日用量`}</span>
                     <span className="font-mono text-[11px] tabular-nums text-[var(--ink-3)]">
                       {todayTokens > 0 ? `${formatCompactTokens(todayTokens)} tok` : "0 tok"}
                     </span>
                   </div>
                   {todayByHarness.length === 0 ? (
-                    <div className="text-[12px] text-[var(--ink-3)]">最近 24 小时暂无用量记录。</div>
+                    <div className="text-[12px] text-[var(--ink-3)]">{t`最近 24 小时暂无用量记录。`}</div>
                   ) : (
                     <div className="flex flex-col gap-1.5">
                       {todayByHarness.map((row) => (
@@ -416,20 +420,17 @@ export function Shell({ children }: { children: ReactNode }) {
                             <span className="truncate">{HARNESS_DISPLAY[row.key]?.label ?? row.label}</span>
                           </span>
                           <span className="shrink-0 font-mono text-[11px] tabular-nums text-[var(--ink-3)]">
-                            {formatCompactTokens(row.total_tokens)} · {row.runs} 次
-                          </span>
+                            {t`${formatCompactTokens(row.total_tokens)} · ${row.runs} 次`}</span>
                         </div>
                       ))}
                     </div>
                   )}
                   <div className="flex flex-col gap-1 rounded-lg bg-[var(--sunken)] px-2.5 py-2 text-[11px] text-[var(--ink-2)]">
                     <div className="flex items-center justify-between">
-                      <span>输入缓存命中率</span>
+                      <span>{t`输入缓存命中率`}</span>
                       <span className="font-mono tabular-nums text-[var(--ink)]">{usageTotals?.input_tokens ? cachePct + "%" : "—"}</span>
                     </div>
-                    <div className="truncate text-[var(--ink-3)] tabular-nums">
-                      估 ${todayCost.toFixed(2)} · 订阅制仅作参考口径
-                    </div>
+                    <div className="truncate text-[var(--ink-3)] tabular-nums">{t`估 $${todayCost.toFixed(2)} · 订阅制仅作参考口径`}</div>
                   </div>
                   <Button
                     variant="secondary"
@@ -438,9 +439,7 @@ export function Shell({ children }: { children: ReactNode }) {
                       setUsageOpen(false);
                       navigate("/telemetry");
                     }}
-                  >
-                    查看可观测
-                  </Button>
+                  >{t`查看可观测`}</Button>
                 </div>
               </Popover>
             </div>
@@ -475,7 +474,7 @@ export function Shell({ children }: { children: ReactNode }) {
         <div className="relative flex h-full flex-1 items-center justify-center">
           <button
             type="button"
-            aria-label="更多页面"
+            aria-label={t`更多页面`}
             aria-expanded={moreOpen}
             onClick={() => setMoreOpen((v) => !v)}
             className={`flex h-full w-full flex-col items-center justify-center gap-0.5 text-[10.5px] ${
@@ -485,7 +484,7 @@ export function Shell({ children }: { children: ReactNode }) {
             }`}
           >
             <MoreHorizontal className="size-4" strokeWidth={1.75} />
-            <span>更多</span>
+            <span>{t`更多`}</span>
           </button>
           <Popover
             open={moreOpen}
@@ -506,7 +505,7 @@ export function Shell({ children }: { children: ReactNode }) {
                 className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] text-[var(--ink-2)] hover:bg-[var(--fill)]"
               >
                 <Search className="size-4 shrink-0" strokeWidth={1.75} />
-                <span>搜索</span>
+                <span>{t`搜索`}</span>
               </button>
               <Link
                 href="/progress"
@@ -518,7 +517,7 @@ export function Shell({ children }: { children: ReactNode }) {
                 }`}
               >
                 <Target className="size-4 shrink-0" strokeWidth={1.75} />
-                <span>事项</span>
+                <span>{t`事项`}</span>
               </Link>
               <Link
                 href="/channels"
@@ -530,7 +529,7 @@ export function Shell({ children }: { children: ReactNode }) {
                 }`}
               >
                 <Link2 className="size-4 shrink-0" strokeWidth={1.75} />
-                <span>渠道</span>
+                <span>{t`渠道`}</span>
               </Link>
               <Link
                 href="/projects"
@@ -542,7 +541,7 @@ export function Shell({ children }: { children: ReactNode }) {
                 }`}
               >
                 <FolderKanban className="size-4 shrink-0" strokeWidth={1.75} />
-                <span>项目</span>
+                <span>{t`项目`}</span>
               </Link>
               <Link
                 href="/repositories"
@@ -554,7 +553,7 @@ export function Shell({ children }: { children: ReactNode }) {
                 }`}
               >
                 <BookMarked className="size-4 shrink-0" strokeWidth={1.75} />
-                <span>仓库</span>
+                <span>{t`仓库`}</span>
               </Link>
               <Link
                 href="/telemetry"
@@ -566,7 +565,7 @@ export function Shell({ children }: { children: ReactNode }) {
                 }`}
               >
                 <BarChart3 className="size-4 shrink-0" strokeWidth={1.75} />
-                <span>可观测</span>
+                <span>{t`可观测`}</span>
               </Link>
               <Link
                 href="/knowledge"
@@ -578,7 +577,7 @@ export function Shell({ children }: { children: ReactNode }) {
                 }`}
               >
                 <BookOpen className="size-4 shrink-0" strokeWidth={1.75} />
-                <span>知识库</span>
+                <span>{t`知识库`}</span>
               </Link>
               <Link
                 href="/settings"
@@ -590,7 +589,7 @@ export function Shell({ children }: { children: ReactNode }) {
                 }`}
               >
                 <Settings className="size-4 shrink-0" strokeWidth={1.75} />
-                <span>设置</span>
+                <span>{t`设置`}</span>
               </Link>
               <Separator className="my-1" />
               <button
@@ -602,7 +601,7 @@ export function Shell({ children }: { children: ReactNode }) {
                 className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] text-[var(--ink-2)] hover:bg-[var(--fill)]"
               >
                 {dark ? <Sun className="size-4 shrink-0" strokeWidth={1.75} /> : <Moon className="size-4 shrink-0" strokeWidth={1.75} />}
-                <span>{dark ? "浅色模式" : "深色模式"}</span>
+                <span>{dark ? t`浅色模式` : t`深色模式`}</span>
               </button>
             </div>
           </Popover>

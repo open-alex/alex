@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { useWorkStatus } from "@/lib/workStatus";
 import { threadActivity } from "@/components/chat/threadActivity";
 import {ThreadProgress} from "./ProgressPage";
@@ -109,7 +110,7 @@ function UserMessageBubble({ content }: { content: string }) {
             onClick={() => setShowDelta((v) => !v)}
             className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-[var(--ink-3)] transition-colors hover:bg-[var(--fill)] hover:text-[var(--ink-2)]"
           >
-            <span>系统上下文</span>
+            <span>{t`系统上下文`}</span>
             {showDelta ? (
               <ChevronUp className="size-3" strokeWidth={1.75} />
             ) : (
@@ -138,7 +139,7 @@ function AssistantCopyButton({ text }: { text: string }) {
           window.setTimeout(() => setCopied(false), 1400);
         });
       }}
-      aria-label="复制回复内容"
+      aria-label={t`复制回复内容`}
       className="inline-flex size-6 items-center justify-center rounded-md text-[var(--ink-3)] transition-colors hover:bg-[var(--fill)] hover:text-[var(--ink)]"
     >
       {copied ? (
@@ -348,7 +349,7 @@ export function ChatPage() {
           );
         })
         .catch((err: unknown) => {
-          const msg = err instanceof Error ? err.message : "上传失败";
+          const msg = err instanceof Error ? err.message : t`上传失败`;
           setPendingFiles((prev) =>
             prev.map((it) =>
               it.localId === localId ? { ...it, uploading: false, error: msg } : it,
@@ -433,7 +434,7 @@ export function ChatPage() {
       const overridden = hasComposerOverride(override);
       const effectiveCwd = cwd.trim() || undefined;
       const assetIds = uploadedAssetIds.length > 0 ? uploadedAssetIds : undefined;
-      const basePrompt = draft.trim() || (assetIds ? "请查看附件内容并给出分析。" : "");
+      const basePrompt = draft.trim() || (assetIds ? t`请查看附件内容并给出分析。` : "");
 
       if (activeId && sess && !overridden && !tierDirty && !forceNewOnDetached) {
         return sendDraft(draftId, api.sendChat({
@@ -499,7 +500,7 @@ export function ChatPage() {
   );
   const stopNote =
     interruptMut.isPending && interruptMut.variables === activeId
-      ? "正在停止。"
+      ? t`正在停止。`
       : detailQ.data?.stop_note;
 
   const resolveMut = useMutation({
@@ -614,8 +615,8 @@ export function ChatPage() {
 
   const workStatus = useWorkStatus().data;
   const headerTitle = activeId
-    ? (detailQ.data?.thread ? threadActivity(detailQ.data.thread, workStatus).title : "对话")
-    : "新对话";
+    ? (detailQ.data?.thread ? threadActivity(detailQ.data.thread, workStatus).title : t`对话`)
+    : t`新对话`;
 
   const sending = useIsMutating(SENDING) > 0;
   const canSend =
@@ -661,7 +662,7 @@ export function ChatPage() {
           className="inline-flex items-center gap-2 self-start rounded-lg border border-dashed border-[var(--border-strong)] px-3 py-1.5 text-[12px] italic text-[var(--ink-3)]"
         >
           <Ban className="size-3.5 shrink-0" strokeWidth={1.75} />
-          <span>该飞书消息已撤回 · 正文已隐藏</span>
+          <span>{t`该飞书消息已撤回 · 正文已隐藏`}</span>
         </div>
       );
     }
@@ -691,7 +692,7 @@ export function ChatPage() {
             className="flex items-center gap-3 py-1 text-[11.5px] text-[var(--ink-3)]"
           >
             <span className="h-px flex-1 bg-[var(--hairline)]" />
-            <span>上一轮执行因服务重启或断连中断</span>
+            <span>{t`上一轮执行因服务重启或断连中断`}</span>
             <span className="h-px flex-1 bg-[var(--hairline)]" />
           </div>
         );
@@ -738,9 +739,7 @@ export function ChatPage() {
           <ExecutorLogo executor={senderHarness} size="xs" variant="glyph" />
           <span className="font-medium text-[var(--ink-2)]">{senderLabel}</span>
           {m.Truncated && (
-            <Badge size="sm" tone="warning">
-              报告已截断 ≤4000 tok
-            </Badge>
+            <Badge size="sm" tone="warning">{t`报告已截断 ≤4000 tok`}</Badge>
           )}
           {m.Content && (
             <div className="ml-auto opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 max-md:opacity-100">
@@ -765,8 +764,7 @@ export function ChatPage() {
               }
               className="flex w-full items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-[12px] text-[var(--ink-2)] hover:bg-[var(--fill)]"
             >
-              <span className="truncate font-mono text-[11px]">
-                完整记录引用: {m.TranscriptRef}
+              <span className="truncate font-mono text-[11px]">{t`完整记录引用: ${m.TranscriptRef}`}
               </span>
               {expandedTrunc[m.ID] ? (
                 <ChevronUp className="size-3.5" strokeWidth={1.75} />
@@ -801,10 +799,8 @@ export function ChatPage() {
         <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-[var(--surface)]/80 backdrop-blur-[2px]">
           <div className="flex flex-col items-center gap-2 rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--card)] px-8 py-6 text-[var(--ink)]">
             <Upload className="size-6 text-[var(--ink-2)]" strokeWidth={1.75} />
-            <div className="text-[14px] font-medium">松开以上传图片、音视频或文件</div>
-            <div className="text-[12px] text-[var(--ink-3)]">
-              支持 PNG / JPG / WebP / GIF / Audio / Video / PDF
-            </div>
+            <div className="text-[14px] font-medium">{t`松开以上传图片、音视频或文件`}</div>
+            <div className="text-[12px] text-[var(--ink-3)]">{t`支持 PNG / JPG / WebP / GIF / Audio / Video / PDF`}</div>
           </div>
         </div>
       )}
@@ -848,7 +844,7 @@ export function ChatPage() {
         <header className="flex h-[40px] shrink-0 items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--surface)] px-3.5 max-md:px-2.5">
           <div className="flex min-w-0 flex-1 items-center gap-1.5">
             <IconButton
-              label="打开会话列表"
+              label={t`打开会话列表`}
               size="sm"
               className="lg:hidden"
               onClick={() => setMobileRailOpen(true)}
@@ -873,7 +869,7 @@ export function ChatPage() {
                 type="button"
                 onClick={() => handleOpenDiff()}
                 className="inline-flex h-[20px] shrink-0 items-center gap-1 rounded-[5px] bg-[var(--fill)] px-1.5 font-mono text-[11px] tabular-nums transition-colors hover:bg-[var(--fill-strong)]"
-                title="打开代码改动标签页"
+                title={t`打开代码改动标签页`}
               >
                 {diffTotals ? (
                   <>
@@ -881,7 +877,7 @@ export function ChatPage() {
                     <span className="text-[var(--danger-fg)]">-{diffTotals.removed}</span>
                   </>
                 ) : (
-                  <span className="text-[var(--ink-2)]">代码改动</span>
+                  <span className="text-[var(--ink-2)]">{t`代码改动`}</span>
                 )}
               </button>
             )}
@@ -889,9 +885,9 @@ export function ChatPage() {
 
           <div className="flex shrink-0 items-center gap-0.5">
             {detailQ.data?.thread && <ThreadMission key={detailQ.data.thread.ID} thread={detailQ.data.thread} />}
-            <Tooltip content="新建对话" side="bottom">
+            <Tooltip content={t`新建对话`} side="bottom">
               <IconButton
-                label="新建对话"
+                label={t`新建对话`}
                 size="sm"
                 className="lg:hidden"
                 onClick={handleNewChat}
@@ -899,9 +895,9 @@ export function ChatPage() {
               />
             </Tooltip>
             {canStop && (
-              <Tooltip content="中断执行" side="bottom">
+              <Tooltip content={t`中断执行`} side="bottom">
                 <IconButton
-                  label="中断执行"
+                  label={t`中断执行`}
                   size="sm"
                   disabled={!!stopNote}
                   onClick={() => interruptMut.mutate(activeId!)}
@@ -909,9 +905,9 @@ export function ChatPage() {
                 />
               </Tooltip>
             )}
-            <Tooltip content="辅助信息与工程详情" side="bottom">
+            <Tooltip content={t`辅助信息与工程详情`} side="bottom">
               <IconButton
-                label="辅助信息与工程详情"
+                label={t`辅助信息与工程详情`}
                 size="sm"
                 onClick={() => {
                   setPaneFilePath(undefined);
@@ -926,14 +922,14 @@ export function ChatPage() {
         </header>
 
         {replyID && <div className="flex items-center justify-between gap-2 bg-[var(--working-soft)] px-4 py-2 text-[12px]">
-          <span>{replyLoaded?"正在看这条消息前后的对话":detailQ.isLoading?"正在打开这条消息…":"没有找到这条消息"}</span>
-          <button className="text-[var(--working-fg)]" onClick={()=>navigate("/c/"+activeId)}>返回最新对话</button>
+          <span>{replyLoaded?t`正在看这条消息前后的对话`:detailQ.isLoading?t`正在打开这条消息…`:t`没有找到这条消息`}</span>
+          <button className="text-[var(--working-fg)]" onClick={()=>navigate("/c/"+activeId)}>{t`返回最新对话`}</button>
         </div>}
         {/* On-demand Main Area Tab Bar (only Chat + optional Diff, zero telemetry report tab) */}
         {(diffTabOpen || worktree?.branch) && (
           <div
             role="tablist"
-            aria-label="主区视图标签"
+            aria-label={t`主区视图标签`}
             data-main-tabbar
             className="flex h-[34px] shrink-0 items-center gap-1 overflow-x-auto border-b border-[var(--border)] bg-[var(--surface)] px-3"
           >
@@ -949,7 +945,7 @@ export function ChatPage() {
               }`}
             >
               <MessagesSquare className="size-3.5 shrink-0" strokeWidth={1.75} />
-              <span>对话</span>
+              <span>{t`对话`}</span>
             </button>
 
             {diffTabOpen && (
@@ -969,7 +965,7 @@ export function ChatPage() {
                   className="inline-flex items-center gap-1.5 whitespace-nowrap"
                 >
                   <FileDiff className="size-3.5 shrink-0" strokeWidth={1.75} />
-                  <span>代码改动</span>
+                  <span>{t`代码改动`}</span>
                   {diffTotals && (
                     <span className="inline-flex items-center gap-1 font-mono text-[10.5px] tabular-nums">
                       <span className="text-[var(--success-fg)]">+{diffTotals.added}</span>
@@ -979,7 +975,7 @@ export function ChatPage() {
                 </button>
                 <button
                   type="button"
-                  aria-label="关闭代码改动标签"
+                  aria-label={t`关闭代码改动标签`}
                   onClick={() => {
                     setDiffTabOpen(false);
                     setDiffTabDismissed(true);
@@ -993,10 +989,10 @@ export function ChatPage() {
             )}
 
             {!diffTabOpen && (
-              <Tooltip content="重新打开代码改动" side="bottom">
+              <Tooltip content={t`重新打开代码改动`} side="bottom">
                 <button
                   type="button"
-                  aria-label="打开代码改动标签"
+                  aria-label={t`打开代码改动标签`}
                   onClick={() => handleOpenDiff()}
                   className="inline-flex size-6 shrink-0 items-center justify-center rounded-[6px] text-[var(--ink-3)] transition-colors hover:bg-[var(--fill)] hover:text-[var(--ink)]"
                 >
@@ -1038,22 +1034,15 @@ export function ChatPage() {
             <div className="mx-auto flex max-w-[740px] flex-col gap-6 pb-16">
               {!activeId ? (
                 <div className="flex flex-col items-center justify-center py-16 text-center">
-                  <h2 className="m-0 text-[18px] font-semibold tracking-tight text-[var(--ink)]">
-                    想推进什么任务？
-                  </h2>
-                  <p className="mt-2 max-w-[440px] text-[13px] leading-relaxed text-[var(--ink-2)]">
-                    直接提问、粘贴截图或拖入文件即可开始；仅在需要改代码或运行命令时，按需在下方绑定目录或切换权限模式。
-                  </p>
+                  <h2 className="m-0 text-[18px] font-semibold tracking-tight text-[var(--ink)]">{t`想推进什么任务？`}</h2>
+                  <p className="mt-2 max-w-[440px] text-[13px] leading-relaxed text-[var(--ink-2)]">{t`直接提问、粘贴截图或拖入文件即可开始；仅在需要改代码或运行命令时，按需在下方绑定目录或切换权限模式。`}</p>
                 </div>
               ) : detailQ.isError && !detailQ.data ? (
-                <div role="alert" className="flex items-center gap-3 text-[13px] text-[var(--danger-fg)]">
-                  对话加载失败，请检查链接或重试。
-                  <Button size="sm" variant="secondary" onClick={() => void detailQ.refetch()}>重试</Button>
+                <div role="alert" className="flex items-center gap-3 text-[13px] text-[var(--danger-fg)]">{t`对话加载失败，请检查链接或重试。`}<Button size="sm" variant="secondary" onClick={() => void detailQ.refetch()}>{t`重试`}</Button>
                 </div>
               ) : detailQ.isLoading ? (
                 <div className="flex items-center gap-2 text-[13px] text-[var(--ink-3)]">
-                  <Spinner size={14} /> 加载对话…
-                </div>
+                  <Spinner size={14} />{" "}{t`加载对话…`}</div>
               ) : (
                 <>
                   {isOrphan && (
@@ -1065,17 +1054,11 @@ export function ChatPage() {
                             strokeWidth={1.75}
                           />
                           <div className="min-w-0">
-                            <div className="text-[13px] font-semibold text-[var(--ink)]">
-                              会话因重启中断 · 已自动释放槽位
-                            </div>
-                            <div className="mt-0.5 text-[12.5px] text-[var(--ink-2)]">
-                              历史记录已完整保留，可直接继续追问或开启新对话。
-                            </div>
+                            <div className="text-[13px] font-semibold text-[var(--ink)]">{t`会话因重启中断 · 已自动释放槽位`}</div>
+                            <div className="mt-0.5 text-[12.5px] text-[var(--ink-2)]">{t`历史记录已完整保留，可直接继续追问或开启新对话。`}</div>
                           </div>
                         </div>
-                        <Button variant="secondary" size="sm" onClick={handleNewChat}>
-                          新建会话
-                        </Button>
+                        <Button variant="secondary" size="sm" onClick={handleNewChat}>{t`新建会话`}</Button>
                       </div>
                     </Card>
                   )}
@@ -1086,10 +1069,10 @@ export function ChatPage() {
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-2 font-semibold text-[var(--ink)]">
                             <Terminal className="size-3.5 text-[var(--ink-3)]" strokeWidth={1.75} />
-                            <span>已进入终端接管态</span>
+                            <span>{t`已进入终端接管态`}</span>
                           </div>
                           <div className="mt-0.5 truncate font-mono text-[11px] text-[var(--ink-3)]">
-                            {sess?.CLIResumeCmd || "Hub 已停止继续写入此会话，避免覆盖终端操作。"}
+                            {sess?.CLIResumeCmd || t`Hub 已停止继续写入此会话，避免覆盖终端操作。`}
                           </div>
                         </div>
                         <Button
@@ -1097,7 +1080,7 @@ export function ChatPage() {
                           size="sm"
                           onClick={() => setForceNewOnDetached(true)}
                         >
-                          {forceNewOnDetached ? "已解锁新会话" : "强制开启新会话"}
+                          {forceNewOnDetached ? t`已解锁新会话` : t`强制开启新会话`}
                         </Button>
                       </div>
                     </Card>
@@ -1110,16 +1093,14 @@ export function ChatPage() {
                           onToggle={toggleGroup} onOpenDiff={handleOpenDiff} />
                       )}
                       <div id={"reply-"+m.ID} className={m.ID===replyID?"flex flex-col gap-2 rounded-lg bg-[var(--working-soft)] p-3":"contents"}>
-                        {m.ID===replyID&&<span className="text-[12px] text-[var(--working-fg)]">找到的这条</span>}
+                        {m.ID===replyID&&<span className="text-[12px] text-[var(--working-fg)]">{t`找到的这条`}</span>}
                         {renderMessage(m)}
                       </div>
                     </Fragment>
                   ))}
 
                   {past && (
-                    <button type="button" className="self-center py-2 text-[12px] text-[var(--working-fg)]" onClick={() => navigate("/c/" + activeId)}>
-                      后面还有更新的消息，返回最新对话
-                    </button>
+                    <button type="button" className="self-center py-2 text-[12px] text-[var(--working-fg)]" onClick={() => navigate("/c/" + activeId)}>{t`后面还有更新的消息，返回最新对话`}</button>
                   )}
                   {!past && (isRunning || liveDraft || activeLiveSteps.length > 0) && (
                     <TurnTimeline steps={activeLiveSteps} answer={liveDraft} expanded={expandedGroups}
@@ -1129,7 +1110,7 @@ export function ChatPage() {
 
                   {!past && coverage && !coverageInReply && (
                     <Card className="min-w-0 p-3 [&_a]:underline [&_a]:underline-offset-2" data-coverage>
-                      <h3 className="mb-2 text-[13px] font-semibold">交接清单 · 最新进度</h3>
+                      <h3 className="mb-2 text-[13px] font-semibold">{t`交接清单 · 最新进度`}</h3>
                       <MarkdownMessage content={coverage} />
                     </Card>
                   )}
@@ -1142,7 +1123,7 @@ export function ChatPage() {
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div className="flex flex-wrap items-center gap-2 text-[13.5px] font-semibold">
                               <Stamp className="size-3.5 text-[var(--ink-2)]" strokeWidth={1.75} />
-                              <span>等待审批</span>
+                              <span>{t`等待审批`}</span>
                               <Badge size="sm" tone="warning" dot>
                                 {info.kindLabel}
                               </Badge>
@@ -1158,8 +1139,7 @@ export function ChatPage() {
                                 {info.command ? `$ ${info.command}` : info.target}
                               </div>
                               {info.cwd && (
-                                <div className="truncate font-mono text-[11px] text-[var(--ink-3)]" title={info.cwd}>
-                                  目录：{info.cwd}
+                                <div className="truncate font-mono text-[11px] text-[var(--ink-3)]" title={info.cwd}>{t`目录：${info.cwd}`}
                                 </div>
                               )}
                             </div>
@@ -1168,9 +1148,7 @@ export function ChatPage() {
                             <div className="text-[12.5px] text-[var(--ink-2)]">{info.detail}</div>
                           )}
                           <details className="text-[12px] text-[var(--ink-3)]">
-                            <summary className="cursor-pointer select-none hover:text-[var(--ink-2)]">
-                              查看原始请求数据
-                            </summary>
+                            <summary className="cursor-pointer select-none hover:text-[var(--ink-2)]">{t`查看原始请求数据`}</summary>
                             <div className="mt-2">
                               <WrappableCodeBlock
                                 code={info.rawJson}
@@ -1184,8 +1162,7 @@ export function ChatPage() {
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] text-[var(--ink-3)]">
                               <span data-approval-deadline>{approvalDeadline(a)}</span>
-                              <span className="inline-flex items-center gap-1.5">
-                                快捷键 <Kbd keys={["mod", "enter"]} />
+                              <span className="inline-flex items-center gap-1.5">{t`快捷键`}{" "}<Kbd keys={["mod", "enter"]} />
                               </span>
                             </span>
                             <div className="flex gap-2">
@@ -1193,16 +1170,12 @@ export function ChatPage() {
                                 variant="secondary"
                                 size="sm"
                                 onClick={() => resolveMut.mutate({ id: a.ID, approved: false })}
-                              >
-                                拒绝
-                              </Button>
+                              >{t`拒绝`}</Button>
                               <Button
                                 variant="primary"
                                 size="sm"
                                 onClick={() => resolveMut.mutate({ id: a.ID, approved: true })}
-                              >
-                                批准
-                              </Button>
+                              >{t`批准`}</Button>
                             </div>
                           </div>
                         </div>
@@ -1218,7 +1191,7 @@ export function ChatPage() {
             <button
               type="button"
               onClick={scrollToBottom}
-              aria-label="滚动到最新消息"
+              aria-label={t`滚动到最新消息`}
               className="alex-float-down absolute bottom-3 left-1/2 z-10 inline-flex size-8 -translate-x-1/2 items-center justify-center rounded-full bg-[var(--card)] text-[var(--ink-2)] transition-colors hover:text-[var(--ink)]"
             >
               <ArrowDown className="size-4" strokeWidth={1.75} />
@@ -1245,9 +1218,7 @@ export function ChatPage() {
               data-bypass={permissionMode === "bypass" ? "true" : undefined}
             >
               {willHandoff && (
-                <div className="rounded-md bg-[var(--fill)] px-2.5 py-1 text-[11.5px] text-[var(--ink-2)]">
-                  配置已变更，发送后将开启新会话并继承工作状态
-                </div>
+                <div className="rounded-md bg-[var(--fill)] px-2.5 py-1 text-[11.5px] text-[var(--ink-2)]">{t`配置已变更，发送后将开启新会话并继承工作状态`}</div>
               )}
 
               <PendingAttachmentChips items={pendingFiles} onRemove={removePending} />
@@ -1261,24 +1232,24 @@ export function ChatPage() {
                     disabled={noOnlineNodes || composerBlockedByDetach || threadUnavailable}
                     placeholder={
                       noOnlineNodes
-                        ? "请先上线至少一个设备后再发送消息…"
+                        ? t`请先上线至少一个设备后再发送消息…`
                         : composerBlockedByDetach
-                          ? "当前会话已脱离接管，请先点击上方「强制开启新会话」…"
+                          ? t`当前会话已脱离接管，请先点击上方「强制开启新会话」…`
                           : isRunning
-                            ? "会话运行中，发送将作为中途引导…"
+                            ? t`会话运行中，发送将作为中途引导…`
                             : activeId
-                              ? "继续对话，或拖入/粘贴图片与文件…"
-                              : "描述任务，或拖入/粘贴图片与文件…"
+                              ? t`继续对话，或拖入/粘贴图片与文件…`
+                              : t`描述任务，或拖入/粘贴图片与文件…`
                     }
                     minRows={composerExpanded ? 5 : 1}
                     maxRows={composerExpanded ? 12 : 5}
                     onKeyDown={sendOnEnter(send)}
                   />
                 </div>
-                <Tooltip content={composerExpanded ? "收起输入框高度" : "展开输入框高度"} side="left">
+                <Tooltip content={composerExpanded ? t`收起输入框高度` : t`展开输入框高度`} side="left">
                   <button
                     type="button"
-                    aria-label={composerExpanded ? "收起输入框高度" : "展开输入框高度"}
+                    aria-label={composerExpanded ? t`收起输入框高度` : t`展开输入框高度`}
                     onClick={() => setComposerExpanded((v) => !v)}
                     className="mt-0.5 inline-flex size-6 shrink-0 items-center justify-center rounded-md text-[var(--ink-3)] transition-colors hover:bg-[var(--fill)] hover:text-[var(--ink)]"
                   >
@@ -1304,12 +1275,12 @@ export function ChatPage() {
                       e.target.value = "";
                     }}
                   />
-                  <Tooltip content="添加附件（支持拖拽与粘贴截图）" side="top">
+                  <Tooltip content={t`添加附件（支持拖拽与粘贴截图）`} side="top">
                     <button
                       type="button"
                       disabled={noOnlineNodes || composerBlockedByDetach || threadUnavailable}
                       onClick={() => fileInputRef.current?.click()}
-                      aria-label="添加附件"
+                      aria-label={t`添加附件`}
                       className="inline-flex size-7 shrink-0 items-center justify-center rounded-[7px] text-[var(--ink-2)] transition-colors hover:bg-[var(--fill)] hover:text-[var(--ink)] disabled:opacity-45"
                     >
                       <Plus className="size-4" strokeWidth={1.75} />
@@ -1370,7 +1341,7 @@ export function ChatPage() {
                   {canStop && (
                     <button
                       type="button"
-                      aria-label="停止执行"
+                      aria-label={t`停止执行`}
                       disabled={!!stopNote}
                       onClick={() => interruptMut.mutate(activeId!)}
                       className="inline-flex size-[30px] shrink-0 items-center justify-center rounded-full bg-[var(--primary)] text-[var(--on-primary)] transition-transform hover:opacity-90 active:scale-95 disabled:opacity-35"
@@ -1381,7 +1352,7 @@ export function ChatPage() {
                   {(!canStop || draft.trim() || uploadedAssetIds.length > 0) && (
                     <button
                       type="button"
-                      aria-label="发送消息"
+                      aria-label={t`发送消息`}
                       disabled={!canSend}
                       onClick={send}
                       className="inline-flex size-[30px] shrink-0 items-center justify-center rounded-full bg-[var(--primary)] text-[var(--on-primary)] transition-transform hover:opacity-90 active:scale-95 disabled:opacity-35"
@@ -1437,18 +1408,18 @@ export function ChatPage() {
                   <button
                     type="button"
                     onClick={() => navigate("/telemetry")}
-                    title="查看可观测"
+                    title={t`查看可观测`}
                     className="inline-flex items-center gap-1 whitespace-nowrap rounded px-1 py-0.5 font-mono text-[11px] tabular-nums text-[var(--ink-3)] transition-colors hover:bg-[var(--fill)] hover:text-[var(--ink-2)]"
                   >
                     <span>{formatTokens(sessionUsage.total_tokens)} tok</span>
                     {sessionUsage.cost_usd > 0 && (
                       <>
                         <span className="opacity-50">·</span>
-                        <span>估 ${sessionUsage.cost_usd.toFixed(2)}</span>
+                        <span>{t`估 $${sessionUsage.cost_usd.toFixed(2)}`}</span>
                       </>
                     )}
                     <span className="opacity-50">·</span>
-                    <span>缓存 {Math.round(sessionUsage.cache_hit_rate * 100)}%</span>
+                    <span>{t`缓存 ${Math.round(sessionUsage.cache_hit_rate * 100)}%`}</span>
                   </button>
                 )}
                 {sess && !isDetached && (
@@ -1459,7 +1430,7 @@ export function ChatPage() {
                     className="inline-flex items-center gap-1 whitespace-nowrap rounded px-1 py-0.5 text-[11px] text-[var(--ink-3)] transition-colors hover:bg-[var(--fill)] hover:text-[var(--ink-2)] disabled:opacity-45"
                   >
                     <Terminal className="size-3 shrink-0" strokeWidth={1.75} />
-                    <span>终端接管</span>
+                    <span>{t`终端接管`}</span>
                   </button>
                 )}
               </div>

@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { useMutation, useQuery, useQueryClient, type Query } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type BootstrapTarget, type NodeInfo } from "@/api/client";
@@ -83,7 +84,7 @@ export function usePairing(takenIds: readonly string[], dialogOpen: boolean): Pa
 
   useEffect(() => {
     if (progress !== "connected" || !pending || dialogOpenRef.current) return;
-    setConnectedNotice(`${pending.name} 已连接上线`);
+    setConnectedNotice(t`${pending.name} 已连接上线`);
     setPending(null);
   }, [progress, pending]);
 

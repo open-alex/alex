@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CircleHelp } from "lucide-react";
 import { useLayoutEffect, useRef } from "react";
@@ -26,7 +27,7 @@ function Question({ q, onPicked }: { q: RouteQuestion; onPicked: (res: SendChatR
     },
   });
   return (
-    <section ref={box} aria-label={`没听准：${q.said}`} data-route-question className="flex items-start gap-2.5 rounded-xl border border-[var(--attention)]/35 bg-[var(--attention-soft)] px-4 py-3 text-[13px]">
+    <section ref={box} aria-label={t`没听准：${q.said}`} data-route-question className="flex items-start gap-2.5 rounded-xl border border-[var(--attention)]/35 bg-[var(--attention-soft)] px-4 py-3 text-[13px]">
       <CircleHelp className="mt-0.5 size-4 shrink-0 text-[var(--attention-fg)]" strokeWidth={1.75} />
       <div className="min-w-0 flex-1">
         <p className="m-0 line-clamp-3 break-words font-medium text-[var(--ink)]">「{q.said}」</p>
@@ -37,7 +38,7 @@ function Question({ q, onPicked }: { q: RouteQuestion; onPicked: (res: SendChatR
               {o.label}
             </Button>
           ))}
-          <Button variant="ghost" size="sm" disabled={pick.isPending} onClick={() => pick.mutate("")}>不发了</Button>
+          <Button variant="ghost" size="sm" disabled={pick.isPending} onClick={() => pick.mutate("")}>{t`不发了`}</Button>
         </div>
         {pick.isError && <p role="alert" className="mt-2 mb-0 text-[12px] text-[var(--danger-fg)]">{pick.error.message}</p>}
       </div>

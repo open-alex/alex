@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/api/client";
 import { Switch } from "@/components/affect/switch-clean";
@@ -21,16 +22,16 @@ export function PrivateNoticesSwitch() {
     <div className="border-t border-[var(--hairline)] pt-3">
       <Switch
         placement="end"
-        label="需要我时发私聊"
+        label={t`需要我时发私聊`}
         description={
           on
-            ? "有操作等你批准，或者交代的事中途停下，45 秒没处理就在飞书私聊你一次。其他等你的事只在网页提醒。"
-            : "已关掉，不再发新的私聊。等你的事只在网页上看。"
+            ? t`有操作等你批准，或者交代的事中途停下，45 秒没处理就在飞书私聊你一次。其他等你的事只在网页提醒。`
+            : t`已关掉，不再发新的私聊。等你的事只在网页上看。`
         }
         checked={on}
         onChange={(e) => save.mutate(e.target.checked)}
       />
-      {save.error && <p className="m-0 mt-1 text-[12px] text-[var(--danger-fg)]">没保存成功：{save.error.message}</p>}
+      {save.error && <p className="m-0 mt-1 text-[12px] text-[var(--danger-fg)]">{t`没保存成功：${save.error.message}`}</p>}
     </div>
   );
 }

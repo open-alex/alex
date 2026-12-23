@@ -283,6 +283,7 @@ type RuntimeConfig struct {
 	DefaultEffort     string `json:"default_effort,omitempty"`
 	DefaultPermission string `json:"default_permission,omitempty"`
 	PublicHubURL      string `json:"public_hub_url,omitempty"`
+	Language          string `json:"language,omitempty"` // "en", or empty for Chinese
 }
 
 // PairingTokenRecord stores hashed one-time pairing and optional read-only bootstrap tokens.

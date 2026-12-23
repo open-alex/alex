@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { WrapText } from "lucide-react";
 import { useState, type ComponentPropsWithoutRef } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
@@ -30,7 +31,7 @@ export function WrappableCodeBlock({
         type="button"
         onClick={() => setWrap((v) => !v)}
         aria-pressed={wrap}
-        title={wrap ? "切换为横向滚动" : "切换为自动换行"}
+        title={wrap ? t`切换为横向滚动` : t`切换为自动换行`}
         className={`absolute top-[6px] right-[36px] z-[2] inline-flex h-[24px] items-center gap-1 rounded-[5px] px-1.5 text-[11px] transition-colors ${
           wrap
             ? "bg-[var(--fill-strong)] text-[var(--ink)]"
@@ -38,7 +39,7 @@ export function WrappableCodeBlock({
         }`}
       >
         <WrapText className="size-3" strokeWidth={1.75} />
-        <span>{wrap ? "已换行" : "换行"}</span>
+        <span>{wrap ? t`已换行` : t`换行`}</span>
       </button>
       <CodeBlock
         code={code}
@@ -46,7 +47,7 @@ export function WrappableCodeBlock({
         filename={filename}
         wrap={wrap}
         maxHeight={maxHeight}
-        labels={{ copy: "复制", copied: "已复制" }}
+        labels={{ copy: t`复制`, copied: t`已复制` }}
       />
     </div>
   );
@@ -90,10 +91,10 @@ function ResultLink({ href, children, title }: ComponentPropsWithoutRef<"a">) {
         aria-live="polite"
       >
         {copy === "copied"
-          ? "已复制路径"
+          ? t`已复制路径`
           : copy === "manual"
-            ? "请选择路径复制"
-            : "复制路径"}
+            ? t`请选择路径复制`
+            : t`复制路径`}
       </button>
     </span>
   );
@@ -135,7 +136,7 @@ const components: Components = {
 // A saved report should never pull in remote tracking pixels.
 const evidenceComponents: Components = {
   ...components,
-  img: ({ alt }) => <span>{alt || "图片"}</span>,
+  img: ({ alt }) => <span>{alt || t`图片`}</span>,
 };
 
 export function MarkdownMessage({

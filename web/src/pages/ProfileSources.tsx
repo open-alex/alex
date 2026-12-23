@@ -1,3 +1,5 @@
+import { locale } from "@/i18n";
+import { t } from "@lingui/core/macro";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type NativeSource } from "@/api/client";
@@ -10,11 +12,11 @@ const key = ["nativeProfile"];
 const sourceKey = (s: NativeSource) => s.Node + "/" + s.Query.Source;
 const title = (tag: string) => (tag === "cc" ? "Claude Code" : "Codex");
 const status: Record<string, string> = {
-  running: "各设备分析中",
-  done: "已汇总",
-  partial: "部分完成",
-  interrupted: "中断待续",
-  stopped: "已停止",
+  running: t`各设备分析中`,
+  done: t`已汇总`,
+  partial: t`部分完成`,
+  interrupted: t`中断待续`,
+  stopped: t`已停止`,
 };
 const hint = "text-[12px] text-[var(--ink-3)] leading-relaxed";
 export function ProfileSources({ dirty }: { dirty: boolean }) {
@@ -191,15 +193,13 @@ export function ProfileSources({ dirty }: { dirty: boolean }) {
             }
           }}
         >
-          {running ? "正在生成…" : hasSources ? "重新生成画像" : "生成画像"}
+          {running ? t`正在生成…` : hasSources ? t`重新生成画像` : t`生成画像`}
         </Button>
         {job?.ThreadID && (
           <Link
             className="underline underline-offset-4"
             href={"/c/" + job.ThreadID}
-          >
-            查看生成会话
-          </Link>
+          >{t`查看生成会话`}</Link>
         )}
         {hasSources && !running && (
           <button
@@ -215,7 +215,7 @@ export function ProfileSources({ dirty }: { dirty: boolean }) {
               setChoose(null);
             }}
           >
-            {browse ? "收起会话" : "来源会话"}
+            {browse ? t`收起会话` : t`来源会话`}
           </button>
         )}
         <button
@@ -229,40 +229,38 @@ export function ProfileSources({ dirty }: { dirty: boolean }) {
             setChoose(null);
           }}
         >
-          {expanded ? "收起来源" : "来源与更新记录"}
+          {expanded ? t`收起来源` : t`来源与更新记录`}
         </button>
       </div>
       <p className={hint}>
         {dirty
-          ? "请先保存或撤销手动修改。"
+          ? t`请先保存或撤销手动修改。`
           : running
-            ? "正在读取会话或提炼摘要，完成后自动更新此档案。"
+            ? t`正在读取会话或提炼摘要，完成后自动更新此档案。`
             : hasSources
-              ? (job?.Status === "partial" ? "部分完成 · " : "") +
+              ? (job?.Status === "partial" ? t`部分完成 · ` : "") +
                 count +
-                " 个会话 · " +
+                t` 个会话 · ` +
                 (job?.Reviewed
-                  ? "双模型提炼 · "
+                  ? t`双模型提炼 · `
                   : job?.MaterialCount
-                    ? "复核未完成 · "
-                    : "本地规则 · ") +
-                new Date(job!.At).toLocaleString() +
-                " 更新"
-              : "可从已授权的 Codex 和 Claude Code 会话整理偏好、关注方向与工具。"}
+                    ? t`复核未完成 · `
+                    : t`本地规则 · `) +
+                new Date(job!.At).toLocaleString(locale) +
+                t` 更新`
+              : t`可从已授权的 Codex 和 Claude Code 会话整理偏好、关注方向与工具。`}
       </p>
       {job?.Status === "partial" &&
         !!job.Reviewers?.length &&
         !job.Reviewed && (
           <p role="alert" className="text-[13px] text-[var(--ink-2)]">
-            {failedModel
+            {t`${failedModel
               ? (names.get(failedModel.Node) || failedModel.Node) +
                 " · " +
                 title(failedModel.Harness) +
                 " · " +
                 failedModel.Result.Problem
-              : "未取得两种不同模型认可且证据充分的摘要"}
-            。未写入本次推断。请检查来源或更换设备后重新生成。
-          </p>
+              : t`未取得两种不同模型认可且证据充分的摘要`}。未写入本次推断。请检查来源或更换设备后重新生成。`}</p>
         )}
       {(change.error || q.error || preview.error || include.error) && (
         <p role="alert">
@@ -270,29 +268,27 @@ export function ProfileSources({ dirty }: { dirty: boolean }) {
             !!job.Reviewers?.length &&
             !job.Reviewed && (
               <p role="alert" className="text-[13px] text-[var(--ink-2)]">
-                {failedModel
+                {t`${failedModel
                   ? (names.get(failedModel.Node) || failedModel.Node) +
                     " · " +
                     title(failedModel.Harness) +
                     " · " +
                     failedModel.Result.Problem
-                  : "未取得两种不同模型认可且证据充分的摘要"}
-                。未写入本次推断。请检查来源或更换设备后重新生成。
-              </p>
+                  : t`未取得两种不同模型认可且证据充分的摘要`}。未写入本次推断。请检查来源或更换设备后重新生成。`}</p>
             )}
           {(change.error || q.error || preview.error || include.error)?.message}
         </p>
       )}
       {browse && !running && (
         <section
-          aria-label="来源会话"
+          aria-label={t`来源会话`}
           className="space-y-2 rounded-lg bg-[var(--fill)] p-3"
         >
           <input
             type="search"
-            aria-label="搜索来源会话"
+            aria-label={t`搜索来源会话`}
             value={filter}
-            placeholder="搜索设备、项目、主题或会话编号"
+            placeholder={t`搜索设备、项目、主题或会话编号`}
             className={field}
             onChange={(e) => {
               setFilter(e.target.value);
@@ -300,16 +296,12 @@ export function ProfileSources({ dirty }: { dirty: boolean }) {
             }}
           />
           {sessions.isLoading ? (
-            <p>正在加载会话…</p>
+            <p>{t`正在加载会话…`}</p>
           ) : sessions.isError ? (
             <p role="alert">{sessions.error.message}</p>
           ) : (
             <>
-              <p className={hint}>
-                列出 {matches.length} 个会话 ·{" "}
-                {matches.filter((r) => r.Matches?.length).length}{" "}
-                个有主题记录。只显示摘要和位置，原文留在设备上。
-              </p>
+              <p className={hint}>{t`列出 ${matches.length} 个会话 · ${matches.filter((r) => r.Matches?.length).length} 个有主题记录。只显示摘要和位置，原文留在设备上。`}</p>
               <div className="max-h-80 overflow-y-auto">
                 {matches.slice(0, limit).map((r) => (
                   <details
@@ -317,9 +309,9 @@ export function ProfileSources({ dirty }: { dirty: boolean }) {
                     className="break-words border-t border-[var(--hairline)] py-2"
                   >
                     <summary className="cursor-pointer">
-                      <strong>{r.Project || "未命名范围"}</strong> ·{" "}
+                      <strong>{r.Project || t`未命名范围`}</strong> ·{" "}
                       {rowTitle(r.Source)} ·{" "}
-                      {new Date(r.At * 1000).toLocaleDateString()}
+                      {new Date(r.At * 1000).toLocaleDateString(locale)}
                       <div className={hint}>
                         {[
                           ...new Set(
@@ -331,18 +323,13 @@ export function ProfileSources({ dirty }: { dirty: boolean }) {
                           [
                             ...new Set((r.Matches ?? []).map((m) => m.Label)),
                           ].join(" · ") ||
-                          "未采纳主题"}
+                          t`未采纳主题`}
                       </div>
                     </summary>
-                    <p className={hint + " break-all"}>
-                      会话 {r.ID} · {r.Turns} 条有效输入
-                    </p>
+                    <p className={hint + " break-all"}>{t`会话 ${r.ID} · ${r.Turns} 条有效输入`}</p>
                     {r.Matches?.map((m, i) => (
                       <p className={hint} key={i}>
-                        {new Date(m.At * 1000).toLocaleString()} · 第 {m.Line}{" "}
-                        行 ·{" "}
-                        {m.Cited ? "摘要依据" : m.Against ? "反对" : "主题命中"}{" "}
-                        · {m.Label}
+                        {t`${new Date(m.At * 1000).toLocaleString(locale)} · 第 ${m.Line} 行 · ${m.Cited ? t`摘要依据` : m.Against ? t`反对` : t`主题命中`} · ${m.Label}`}
                       </p>
                     ))}
                   </details>
@@ -352,9 +339,7 @@ export function ProfileSources({ dirty }: { dirty: boolean }) {
                     type="button"
                     className="underline"
                     onClick={() => setLimit(limit + 25)}
-                  >
-                    查看更多会话
-                  </button>
+                  >{t`查看更多会话`}</button>
                 )}
               </div>
             </>
@@ -364,31 +349,26 @@ export function ProfileSources({ dirty }: { dirty: boolean }) {
       {(expanded || regenerate) && (
         <div className="min-w-0 space-y-3 rounded-lg bg-[var(--fill)] p-3">
           {regenerate ? (
-            <p className="m-0">
-              重新读取已授权的 {job?.Sources?.length} 个来源，最近 {job?.Days}{" "}
-              天。跳过缓存，保留手填、固定和已排除的内容。
-            </p>
+            <p className="m-0">{t`重新读取已授权的`}{" "}{job?.Sources?.length}{" "}{t`个来源，最近`}{" "}{job?.Days}{" "}{t`天。跳过缓存，保留手填、固定和已排除的内容。`}</p>
           ) : (
             <>
               <Link
                 className="text-[13px] underline underline-offset-4"
                 href="/knowledge"
-              >
-                管理知识库中的偏好候选
-              </Link>
+              >{t`管理知识库中的偏好候选`}</Link>
               <Switch
-                label="同时整理 Alex 本人对话"
+                label={t`同时整理 Alex 本人对话`}
                 checked={!!statements.data?.enabled}
                 disabled={!statements.data || pending || running}
-                description="开启后，你在对话里说到称呼或长期偏好，Alex 会照你的原话记进档案，并当场告诉你。关闭后移除这样记下的内容，保留手动修改。"
+                description={t`开启后，你在对话里说到称呼或长期偏好，Alex 会照你的原话记进档案，并当场告诉你。关闭后移除这样记下的内容，保留手动修改。`}
                 onChange={(e) => include.mutate(e.target.checked)}
               />
               {statements.data?.enabled && !!statements.data.facts.length && (
                 <details>
-                  <summary className="cursor-pointer">本人自述来源</summary>
+                  <summary className="cursor-pointer">{t`本人自述来源`}</summary>
                   {statements.data.facts.map((f, i) => (
                     <p key={i} className="break-all">
-                      {f.text} · <Link href={"/c/" + f.thread}>查看原对话</Link>
+                      {f.text} · <Link href={"/c/" + f.thread}>{t`查看原对话`}</Link>
                     </p>
                   ))}
                 </details>
@@ -396,7 +376,7 @@ export function ProfileSources({ dirty }: { dirty: boolean }) {
               <div className="flex flex-wrap items-center gap-2">
                 <select
                   className={field + " !w-auto"}
-                  aria-label="会话时间范围"
+                  aria-label={t`会话时间范围`}
                   value={days}
                   disabled={running || pending}
                   onChange={(e) => {
@@ -405,9 +385,7 @@ export function ProfileSources({ dirty }: { dirty: boolean }) {
                   }}
                 >
                   {[7, 30, 90, 180, 365].map((n) => (
-                    <option key={n} value={n}>
-                      最近 {n} 天
-                    </option>
+                    <option key={n} value={n}>{t`最近 ${n} 天`}</option>
                   ))}
                 </select>
                 <Button
@@ -415,18 +393,15 @@ export function ProfileSources({ dirty }: { dirty: boolean }) {
                   disabled={!job || pending || running}
                   onClick={() => preview.mutate(days)}
                 >
-                  {preview.isPending ? "正在清点…" : "选择会话来源"}
+                  {preview.isPending ? t`正在清点…` : t`选择会话来源`}
                 </Button>
               </div>
-              <p className={hint}>
-                只读当前设备系统用户的交互记录。排除脚本、子代理、引用与敏感文本。清点仅返回目录标签与计数，选择真实模型时才会传出筛选脱敏的本人发言。
-              </p>
+              <p className={hint}>{t`只读当前设备系统用户的交互记录。排除脚本、子代理、引用与敏感文本。清点仅返回目录标签与计数，选择真实模型时才会传出筛选脱敏的本人发言。`}</p>
               {job?.ID && !choose && (
                 <div className="flex flex-wrap items-center gap-2">
                   <strong>{status[job.Status] || job.Status}</strong>
                   <span className={hint}>
-                    {job.Days} 天 · {job.Automatic ? "每日增量" : "单次任务"} ·{" "}
-                    {new Date(job.At).toLocaleString()}
+                    {t`${job.Days} 天 · ${job.Automatic ? t`每日增量` : t`单次任务`} · ${new Date(job.At).toLocaleString(locale)}`}
                   </span>
                   {["partial", "interrupted"].includes(job.Status) && (
                     <Button
@@ -434,9 +409,7 @@ export function ProfileSources({ dirty }: { dirty: boolean }) {
                       variant="secondary"
                       disabled={pending}
                       onClick={() => act("retry")}
-                    >
-                      补读缺失来源
-                    </Button>
+                    >{t`补读缺失来源`}</Button>
                   )}
                 </div>
               )}
@@ -454,7 +427,7 @@ export function ProfileSources({ dirty }: { dirty: boolean }) {
                         <input
                           type="checkbox"
                           aria-label={
-                            "选择 " + s.Name + " " + title(s.Query.Source)
+                            t`选择 ${s.Name} ${title(s.Query.Source)}`
                           }
                           checked={!!selected.length}
                           disabled={!list.length || !!inv.Problem}
@@ -475,29 +448,18 @@ export function ProfileSources({ dirty }: { dirty: boolean }) {
                           variant="ghost"
                           disabled={pending}
                           onClick={() => act("revoke", sourceKey(s))}
-                        >
-                          撤销来源
-                        </Button>
+                        >{t`撤销来源`}</Button>
                       )}
                     </div>
                     <p className={hint}>
                       {inv.Problem ||
                         (inv.Files === 0
-                          ? "暂无会话文件"
-                          : inv.Files +
-                            " 个文件 · " +
-                            inv.Sessions +
-                            " 个会话 · 已跳过 " +
-                            inv.Skipped +
-                            " 个" +
-                            (choose ? "" : " · 复用 " + inv.Reused + " 个"))}
+                          ? t`暂无会话文件`
+                          : t`${inv.Files} 个文件 · ${inv.Sessions} 个会话 · 已跳过 ${inv.Skipped} 个${choose ? "" : t` · 复用 ${inv.Reused} 个`}`)}
                     </p>
                     {list.length > 0 && choose && (
                       <details>
-                        <summary className="cursor-pointer">
-                          设备账号 {s.Query.Account.slice(0, 8)} · 已选{" "}
-                          {selected.length}/{list.length} 个目录
-                        </summary>
+                        <summary className="cursor-pointer">{t`设备账号 ${s.Query.Account.slice(0, 8)} · 已选 ${selected.length}/${list.length} 个目录`}</summary>
                         <div className="max-h-48 overflow-auto">
                           {list.map((p) => (
                             <label
@@ -516,9 +478,7 @@ export function ProfileSources({ dirty }: { dirty: boolean }) {
                                   )
                                 }
                               />
-                              {p.Name} · {p.ID.slice(0, 6)} · {p.Sessions}{" "}
-                              个会话
-                            </label>
+                              {t`${p.Name} · ${p.ID.slice(0, 6)} · ${p.Sessions} 个会话`}</label>
                           ))}
                         </div>
                       </details>
@@ -532,23 +492,23 @@ export function ProfileSources({ dirty }: { dirty: boolean }) {
             <>
               {!regenerate && (
                 <Switch
-                  label="每天更新个人档案"
+                  label={t`每天更新个人档案`}
                   checked={automatic}
                   onChange={(e) => setAutomatic(e.target.checked)}
-                  description="按已选来源在本机增量整理，不自动付费。"
+                  description={t`按已选来源在本机增量整理，不自动付费。`}
                 />
               )}
               <Switch
-                label="使用真实模型提炼和复核"
+                label={t`使用真实模型提炼和复核`}
                 checked={review}
                 onChange={(e) => setReview(e.target.checked)}
-                description="本次把筛选脱敏的本人发言发送给两台设备的模型服务商，消耗订阅额度。摘要和证据位置保存到 Alex，不保存发言原文。"
+                description={t`本次把筛选脱敏的本人发言发送给两台设备的模型服务商，消耗订阅额度。摘要和证据位置保存到 Alex，不保存发言原文。`}
               />
               {review && (
                 <>
                   {(["codex", "cc"] as const).map((k, i) => (
                     <label className="block" key={k}>
-                      {title(k)} · {i ? "复核" : "初判"}
+                      {title(k)} · {i ? t`复核` : t`初判`}
                       <select
                         className={field}
                         value={i ? b : a}
@@ -556,17 +516,17 @@ export function ProfileSources({ dirty }: { dirty: boolean }) {
                           i ? setB(e.target.value) : setA(e.target.value)
                         }
                       >
-                        <option value="">选择可用设备</option>
+                        <option value="">{t`选择可用设备`}</option>
                         {available(k).map((n) => (
                           <option value={n.ID} key={n.ID}>
                             {n.Name} ·{" "}
                             {n.Harnesses?.find((h) => h.Harness === k)
                               ?.Capabilities?.catalog?.default_model ||
-                              "默认模型"}
+                              t`默认模型`}
                             {job?.LastVerified?.some(
                               (r) => r.Node === n.ID && r.Harness === k,
                             )
-                              ? " · 上次成功"
+                              ? t` · 上次成功`
                               : ""}
                           </option>
                         ))}
@@ -574,14 +534,12 @@ export function ProfileSources({ dirty }: { dirty: boolean }) {
                     </label>
                   ))}
                   {!validModels && (
-                    <p role="alert">需要两台不同且执行器可用的在线设备</p>
+                    <p role="alert">{t`需要两台不同且执行器可用的在线设备`}</p>
                   )}
                 </>
               )}
               {!regenerate && (
-                <p className={hint}>
-                  本次范围将替换之前的来源。仅选择本人独占的系统账号和可共同分析的目录。模型费用取决于设备当前服务商，未确认复核时调用为零。
-                </p>
+                <p className={hint}>{t`本次范围将替换之前的来源。仅选择本人独占的系统账号和可共同分析的目录。模型费用取决于设备当前服务商，未确认复核时调用为零。`}</p>
               )}
               <div className="flex flex-wrap gap-2">
                 <Button
@@ -594,10 +552,10 @@ export function ProfileSources({ dirty }: { dirty: boolean }) {
                   onClick={submit}
                 >
                   {review
-                    ? "确认使用模型生成"
+                    ? t`确认使用模型生成`
                     : regenerate
-                      ? "仅本地重算"
-                      : "确认并更新档案"}
+                      ? t`仅本地重算`
+                      : t`确认并更新档案`}
                 </Button>
                 <Button
                   size="sm"
@@ -606,9 +564,7 @@ export function ProfileSources({ dirty }: { dirty: boolean }) {
                     setChoose(null);
                     setRegenerate(false);
                   }}
-                >
-                  取消
-                </Button>
+                >{t`取消`}</Button>
               </div>
             </>
           )}
@@ -618,19 +574,16 @@ export function ProfileSources({ dirty }: { dirty: boolean }) {
                 <div className="space-y-2">
                   <strong>
                     {job.Reviewed
-                      ? "已核实两个不同模型"
-                      : "未取得两种独立模型的有效回执"}
+                      ? t`已核实两个不同模型`
+                      : t`未取得两种独立模型的有效回执`}
                   </strong>
                   {verdicts.map((v) => (
                     <p className={hint + " break-all"} key={v.Harness}>
                       {names.get(v.Node) || v.Node} · {title(v.Harness)} ·{" "}
                       {v.Result.Problem || v.Result.Model} ·{" "}
                       {v.Reused
-                        ? "复用原回执"
-                        : v.Result.Input +
-                          " 输入 / " +
-                          v.Result.Output +
-                          " 输出 token"}
+                        ? t`复用原回执`
+                        : t`${v.Result.Input} 输入 / ${v.Result.Output} 输出 token`}
                     </p>
                   ))}
                 </div>
@@ -638,12 +591,10 @@ export function ProfileSources({ dirty }: { dirty: boolean }) {
               {!running && (
                 <>
                   <p className={hint}>
-                    {job.Summaries?.length
-                      ? "双模型摘要和已固定项优先写入档案。其余主题仅供核对。"
-                      : "仅将有多次支持的长期偏好和最多四项近期关注写入档案。工具提及需本人核对。"}
-                    {job.Changed?.length ?? 0} 项变化。
-                  </p>
-                  {!active.length && <p>暂无符合条件的会话内容。</p>}
+                    {t`${job.Summaries?.length
+                      ? t`双模型摘要和已固定项优先写入档案。其余主题仅供核对。`
+                      : t`仅将有多次支持的长期偏好和最多四项近期关注写入档案。工具提及需本人核对。`}${job.Changed?.length ?? 0} 项变化。`}</p>
+                  {!active.length && <p>{t`暂无符合条件的会话内容。`}</p>}
                   {active.slice(0, more ? active.length : 6).map((f) => (
                     <article
                       className="space-y-1 border-t border-[var(--hairline)] pt-2"
@@ -651,13 +602,13 @@ export function ProfileSources({ dirty }: { dirty: boolean }) {
                     >
                       <strong>{job.Corrections?.[f.Key] || f.Label}</strong>
                       {job.Corrections?.[f.Key] && (
-                        <p className={hint}>本人更正 · 原建议为{f.Label}</p>
+                        <p className={hint}>{t`本人更正 · 原建议为${f.Label}`}</p>
                       )}
                       {fix?.key === f.Key && (
                         <div className="space-y-2">
                           <input
                             className={field}
-                            aria-label="更正档案内容"
+                            aria-label={t`更正档案内容`}
                             value={fix.text}
                             maxLength={200}
                             onChange={(e) =>
@@ -675,44 +626,30 @@ export function ProfileSources({ dirty }: { dirty: boolean }) {
                                 Revision: job.Revision,
                               })
                             }
-                          >
-                            确认更正并固定
-                          </Button>
+                          >{t`确认更正并固定`}</Button>
                           <Button
                             size="sm"
                             variant="ghost"
                             onClick={() => setFix(undefined)}
-                          >
-                            取消更正
-                          </Button>
+                          >{t`取消更正`}</Button>
                         </div>
                       )}
                       <p className={hint}>
-                        {job.Summaries?.some((m) => m.Key === f.Key)
-                          ? "模型摘要 · "
-                          : ""}
-                        {f.Kind} · {f.Grade} · {f.Sessions} 个独立会话 · 支持{" "}
-                        {f.Support} / 反对 {f.Against}
-                        {job.Reviewed
+                        {t`${job.Summaries?.some((m) => m.Key === f.Key)
+                          ? t`模型摘要 · `
+                          : ""}${f.Kind} · ${f.Grade} · ${f.Sessions} 个独立会话 · 支持 ${f.Support} / 反对 ${f.Against}${job.Reviewed
                           ? verdicts.every((v) =>
                               v.Result.Accepted?.includes(f.Key),
                             )
-                            ? " · 双方认可"
-                            : " · 未一致认可"
-                          : ""}
-                        {job.Changed?.includes(f.Key) ? " · 有变化" : ""}
+                            ? t` · 双方认可`
+                            : t` · 未一致认可`
+                          : ""}${job.Changed?.includes(f.Key) ? t` · 有变化` : ""}`}
                       </p>
                       <details>
-                        <summary className="cursor-pointer">
-                          查看来源记录
-                        </summary>
+                        <summary className="cursor-pointer">{t`查看来源记录`}</summary>
                         {f.Samples.map((s, i) => (
                           <p key={i} className={hint + " break-all"}>
-                            {rowTitle(s.Scope)} ·{" "}
-                            {new Date(s.At * 1000).toLocaleDateString()} ·{" "}
-                            {s.Against ? "反对" : "支持"} · 会话 {s.Session} 第{" "}
-                            {s.Line} 行
-                          </p>
+                            {t`${rowTitle(s.Scope)} · ${new Date(s.At * 1000).toLocaleDateString(locale)} · ${s.Against ? t`反对` : t`支持`} · 会话 ${s.Session} 第 ${s.Line} 行`}</p>
                         ))}
                         <button
                           type="button"
@@ -723,9 +660,7 @@ export function ProfileSources({ dirty }: { dirty: boolean }) {
                             setExpanded(false);
                             setBrowse(true);
                           }}
-                        >
-                          筛选相关会话
-                        </button>
+                        >{t`筛选相关会话`}</button>
                       </details>
                       <div className="flex flex-wrap gap-1">
                         <Button
@@ -738,44 +673,34 @@ export function ProfileSources({ dirty }: { dirty: boolean }) {
                               text: job.Corrections?.[f.Key] || f.Label,
                             })
                           }
-                        >
-                          更正
-                        </Button>
+                        >{t`更正`}</Button>
                         {job.Decisions?.[f.Key] === "pin" ? (
                           <Button
                             variant="secondary"
                             size="sm"
                             disabled={pending}
                             onClick={() => act("undo", f.Key)}
-                          >
-                            取消固定
-                          </Button>
+                          >{t`取消固定`}</Button>
                         ) : (
                           <Button
                             variant="secondary"
                             size="sm"
                             disabled={pending || f.Conflict}
                             onClick={() => act("pin", f.Key)}
-                          >
-                            固定到档案
-                          </Button>
+                          >{t`固定到档案`}</Button>
                         )}
                         <Button
                           variant="ghost"
                           size="sm"
                           disabled={pending}
                           onClick={() => act("reject", f.Key)}
-                        >
-                          拒绝
-                        </Button>
+                        >{t`拒绝`}</Button>
                         <Button
                           variant="ghost"
                           size="sm"
                           disabled={pending}
                           onClick={() => act("forget", f.Key)}
-                        >
-                          遗忘此项
-                        </Button>
+                        >{t`遗忘此项`}</Button>
                       </div>
                     </article>
                   ))}
@@ -785,21 +710,19 @@ export function ProfileSources({ dirty }: { dirty: boolean }) {
                       variant="secondary"
                       onClick={() => setMore(!more)}
                     >
-                      {more ? "收起" : "显示全部 " + active.length + " 项"}
+                      {more ? t`收起` : t`显示全部 ${active.length} 项`}
                     </Button>
                   )}
                   {findings
                     .filter((f) => job.Decisions?.[f.Key] === "reject")
                     .map((f) => (
                       <div key={f.Key}>
-                        {f.Label} · 已拒绝{" "}
+                        {t`${f.Label} · 已拒绝`}{" "}
                         <Button
                           size="sm"
                           variant="ghost"
                           onClick={() => act("undo", f.Key)}
-                        >
-                          撤销拒绝
-                        </Button>
+                        >{t`撤销拒绝`}</Button>
                       </div>
                     ))}
                 </>
@@ -811,14 +734,12 @@ export function ProfileSources({ dirty }: { dirty: boolean }) {
                 onClick={() => {
                   if (
                     confirm(
-                      "清除自动汇总的原生会话内容并停止更新？原生会话和手填内容保留。",
+                      t`清除自动汇总的原生会话内容并停止更新？原生会话和手填内容保留。`,
                     )
                   )
                     act("clear");
                 }}
-              >
-                清除会话生成内容
-              </Button>
+              >{t`清除会话生成内容`}</Button>
             </>
           )}
         </div>

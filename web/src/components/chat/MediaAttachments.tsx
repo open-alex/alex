@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { Download, ExternalLink, FileAudio, FileText, FileVideo, Image as ImageIcon, Paperclip, X } from "lucide-react";
 import { useState } from "react";
 import { api, type MessageAttachment } from "@/api/client";
@@ -88,14 +89,14 @@ export function PendingAttachmentChips({
             <div className="min-w-0 flex-1">
               <div className="truncate font-medium text-[var(--ink)]">{it.file.name}</div>
               <div className="truncate font-mono text-[10px] text-[var(--ink-3)]">
-                {it.error ? it.error : it.uploading ? "上传中…" : formatBytes(it.file.size)}
+                {it.error ? it.error : it.uploading ? t`上传中…` : formatBytes(it.file.size)}
               </div>
             </div>
 
             <button
               type="button"
               onClick={() => onRemove(it.localId)}
-              aria-label={`移除 ${it.file.name}`}
+              aria-label={t`移除 ${it.file.name}`}
               className="rounded p-0.5 text-[var(--ink-3)] hover:bg-[var(--fill)] hover:text-[var(--ink)]"
             >
               <X className="size-3" strokeWidth={1.75} />
@@ -135,7 +136,7 @@ export function MessageAttachments({
                 type="button"
                 onClick={() => setLightbox(img)}
                 className="group relative overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--sunken)] transition-colors hover:border-[var(--border-strong)]"
-                title={`预览 ${img.name}`}
+                title={t`预览 ${img.name}`}
               >
                 <img
                   src={inlineUrl}
@@ -215,22 +216,18 @@ export function MessageAttachments({
                   href={inlineUrl}
                   target="_blank"
                   rel="noreferrer"
-                  aria-label={`预览 ${att.name}`}
+                  aria-label={t`预览 ${att.name}`}
                   className="inline-flex h-6 items-center gap-1 rounded px-1.5 text-[11px] text-[var(--ink-2)] no-underline hover:bg-[var(--fill)] hover:text-[var(--ink)]"
                 >
-                  <ExternalLink className="size-3" strokeWidth={1.75} />
-                  预览
-                </a>
+                  <ExternalLink className="size-3" strokeWidth={1.75} />{t`预览`}</a>
               )}
               <a
                 href={downloadUrl}
                 download={att.name}
-                aria-label={`下载 ${att.name}`}
+                aria-label={t`下载 ${att.name}`}
                 className="inline-flex h-6 items-center gap-1 rounded px-1.5 text-[11px] text-[var(--ink-2)] no-underline hover:bg-[var(--fill)] hover:text-[var(--ink)]"
               >
-                <Download className="size-3" strokeWidth={1.75} />
-                下载
-              </a>
+                <Download className="size-3" strokeWidth={1.75} />{t`下载`}</a>
             </div>
           </div>
         );
@@ -241,23 +238,19 @@ export function MessageAttachments({
         onOpenChange={(open) => {
           if (!open) setLightbox(null);
         }}
-        title={lightbox?.name ?? "图片预览"}
+        title={lightbox?.name ?? t`图片预览`}
         description={lightbox ? formatBytes(lightbox.size_bytes) : undefined}
         size="lg"
         footer={
           lightbox ? (
             <div className="flex items-center gap-2">
-              <Button variant="secondary" size="sm" onClick={() => setLightbox(null)}>
-                关闭
-              </Button>
+              <Button variant="secondary" size="sm" onClick={() => setLightbox(null)}>{t`关闭`}</Button>
               <a
                 href={api.assetDownloadUrl(lightbox.id)}
                 download={lightbox.name}
                 className="inline-flex h-7 items-center gap-1.5 rounded-[7px] bg-[var(--primary)] px-3 text-[12px] font-medium text-[var(--on-primary)] no-underline hover:opacity-90"
               >
-                <Download className="size-3.5" strokeWidth={1.75} />
-                下载原图
-              </a>
+                <Download className="size-3.5" strokeWidth={1.75} />{t`下载原图`}</a>
             </div>
           ) : undefined
         }

@@ -1,3 +1,5 @@
+import { t } from "@lingui/core/macro";
+import { Trans } from "@lingui/react/macro";
 import { AlertTriangle, Check, ChevronDown, Shield, ShieldAlert, X } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import type { HarnessCapabilityMatrix, PermissionMode } from "@/api/client";
@@ -13,23 +15,23 @@ const PERM_OPTIONS: Array<{
 }> = [
   {
     id: "default",
-    title: "默认询问",
-    desc: "写入、删除与命令执行前需人工确认",
+    title: t`默认询问`,
+    desc: t`写入、删除与命令执行前需人工确认`,
   },
   {
     id: "accept_edits",
-    title: "自动编辑",
-    desc: "自动接受工作区文件修改，运行命令仍需确认",
+    title: t`自动编辑`,
+    desc: t`自动接受工作区文件修改，运行命令仍需确认`,
   },
   {
     id: "plan",
-    title: "只读规划",
-    desc: "仅允许读取文件与检索，禁止写入或执行变更命令",
+    title: t`只读规划`,
+    desc: t`仅允许读取文件与检索，禁止写入或执行变更命令`,
   },
   {
     id: "bypass",
-    title: "完全放行",
-    desc: "跳过所有确认直接执行，仅建议在隔离工作树内使用",
+    title: t`完全放行`,
+    desc: t`跳过所有确认直接执行，仅建议在隔离工作树内使用`,
     danger: true,
   },
 ];
@@ -110,8 +112,8 @@ export function PermissionModePicker({
         aria-expanded={open}
         title={
           isDegraded && activeTranslation?.note
-            ? `${selectedOption.title}（${activeMatrix?.label ?? activeHarness} 降级：${activeTranslation.note}）`
-            : `权限模式：${selectedOption.title}`
+            ? t`${selectedOption.title}（${activeMatrix?.label ?? activeHarness ?? ""} 降级：${activeTranslation.note}）`
+            : t`权限模式：${selectedOption.title}`
         }
         className={`flex h-7 items-center gap-1.5 rounded-[7px] px-2 text-[12px] transition-colors disabled:opacity-45 ${
           isBypass
@@ -131,7 +133,7 @@ export function PermissionModePicker({
         <span className="truncate whitespace-nowrap text-[12px]">{selectedOption.title}</span>
         {isDegraded && (
           <span
-            aria-label="当前执行器存在降级"
+            aria-label={t`当前执行器存在降级`}
             className="size-1.5 shrink-0 rounded-full bg-[var(--attention)]"
           />
         )}
@@ -149,8 +151,8 @@ export function PermissionModePicker({
         <div className="flex flex-col gap-2 p-3" data-perm-popover>
           <div className="flex items-center justify-between gap-2 border-b border-[var(--hairline)] pb-2">
             <div>
-              <div className="text-[12.5px] font-semibold text-[var(--ink)]">权限模式</div>
-              <div className="mt-0.5 text-[11px] text-[var(--ink-3)]">仅对当前会话后续发送生效</div>
+              <div className="text-[12.5px] font-semibold text-[var(--ink)]">{t`权限模式`}</div>
+              <div className="mt-0.5 text-[11px] text-[var(--ink-3)]">{t`仅对当前会话后续发送生效`}</div>
             </div>
             {activeHarness && (
               <div className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-[var(--fill)] px-2 py-1 text-[11px] text-[var(--ink-2)]">
@@ -204,9 +206,7 @@ export function PermissionModePicker({
                         </span>
                       )}
                       {currentTrans?.degraded && (
-                        <span className="rounded bg-[var(--attention-soft)] px-1.5 py-[1px] text-[10.5px] font-medium text-[var(--attention-fg)]">
-                          降级
-                        </span>
+                        <span className="rounded bg-[var(--attention-soft)] px-1.5 py-[1px] text-[10.5px] font-medium text-[var(--attention-fg)]">{t`降级`}</span>
                       )}
                     </div>
                     <div className="mt-0.5 text-[11px] leading-snug text-[var(--ink-3)]">{opt.desc}</div>
@@ -250,23 +250,19 @@ export function BypassRiskBanner({
     >
       <div className="flex min-w-0 flex-1 items-center gap-2">
         <AlertTriangle className="size-3.5 shrink-0" strokeWidth={1.75} />
-        <span className="min-w-0 leading-snug">
+        <span className="min-w-0 leading-snug"><Trans>
           <strong>完全放行已启用：</strong>本会话将跳过审批直接执行命令与文件写入，建议仅在隔离工作树内使用。
-        </span>
+        </Trans></span>
       </div>
       <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-        <Button variant="secondary" size="sm" onClick={onReset}>
-          切回默认
-        </Button>
+        <Button variant="secondary" size="sm" onClick={onReset}>{t`切回默认`}</Button>
         {onDismiss && (
           <>
-            <Button variant="ghost" size="sm" onClick={onDismiss}>
-              知道了
-            </Button>
+            <Button variant="ghost" size="sm" onClick={onDismiss}>{t`知道了`}</Button>
             <button
               type="button"
               onClick={onDismiss}
-              aria-label="关闭风险提示"
+              aria-label={t`关闭风险提示`}
               className="inline-flex size-6 items-center justify-center rounded-md text-[var(--danger-fg)]/80 transition-colors hover:bg-[var(--danger)]/10 hover:text-[var(--danger-fg)]"
             >
               <X className="size-3.5" strokeWidth={1.75} />

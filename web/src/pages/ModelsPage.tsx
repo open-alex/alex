@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, ChevronRight, Layers, RefreshCw, Search } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -70,7 +71,7 @@ export function ModelsPage() {
     onSuccess: ({ ok, total }) => {
       void qc.invalidateQueries({ queryKey: ["nodes"] });
       void qc.invalidateQueries({ queryKey: ["tiers"] });
-      setRefreshMsg(`已刷新 ${ok}/${total} 台在线设备目录`);
+      setRefreshMsg(t`已刷新 ${ok}/${total} 台在线设备目录`);
       window.setTimeout(() => setRefreshMsg(null), 2600);
     },
   });
@@ -96,24 +97,24 @@ export function ModelsPage() {
 
   const bannerTitle =
     onlineNodes.length === 0
-      ? "当前没有在线设备，所有档位均不可派发"
+      ? t`当前没有在线设备，所有档位均不可派发`
       : brokenCount > 0
-        ? `${brokenCount} 个档位暂无可用候选，请检查执行器健康状态`
+        ? t`${brokenCount} 个档位暂无可用候选，请检查执行器健康状态`
         : degradedCount > 0
-          ? `主选存在降级或限流冷却（${degradedCount} 个档位使用备用候选）`
-          : `全部 ${tiers.length} 个档位主选就绪 · ${readyHarnessCount} 类执行器在线可用`;
+          ? t`主选存在降级或限流冷却（${degradedCount} 个档位使用备用候选）`
+          : t`全部 ${tiers.length} 个档位主选就绪 · ${readyHarnessCount} 类执行器在线可用`;
 
   const bannerSub = defaultTier
-    ? `默认档位「${defaultTier.name}」优先走 ${harnessDisplayName(defaultTier.candidates[0]?.harness)} · ${resolveCandidateModelLabel(defaultTier.candidates[0] ?? { harness: "codex" }, nodes)} · ${effortShort(defaultTier.candidates[0]?.effort)}。`
-    : "正在加载档位配置…";
+    ? t`默认档位「${defaultTier.name}」优先走 ${harnessDisplayName(defaultTier.candidates[0]?.harness)} · ${resolveCandidateModelLabel(defaultTier.candidates[0] ?? { harness: "codex" }, nodes)} · ${effortShort(defaultTier.candidates[0]?.effort)}。`
+    : t`正在加载档位配置…`;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[var(--hairline)] px-5">
         <div className="flex min-w-0 items-center gap-2">
           <Layers className="size-4 shrink-0 text-[var(--ink-2)]" strokeWidth={1.75} />
-          <h1 className="m-0 truncate text-[13.5px] font-semibold">模型与执行器</h1>
-          {tiers.length > 0 && <Badge size="sm">{tiers.length} 档位</Badge>}
+          <h1 className="m-0 truncate text-[13.5px] font-semibold">{t`模型与执行器`}</h1>
+          {tiers.length > 0 && <Badge size="sm">{t`${tiers.length} 档位`}</Badge>}
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <Button
@@ -125,8 +126,8 @@ export function ModelsPage() {
               setCatalogOpen(true);
             }}
           >
-            <span className="hidden sm:inline">完整模型目录</span>
-            <span className="sm:hidden">目录</span>
+            <span className="hidden sm:inline">{t`完整模型目录`}</span>
+            <span className="sm:hidden">{t`目录`}</span>
           </Button>
           <Button
             variant="secondary"
@@ -135,8 +136,8 @@ export function ModelsPage() {
             disabled={refreshAllMut.isPending || onlineNodes.length === 0}
             onClick={() => refreshAllMut.mutate()}
           >
-            <span className="hidden sm:inline">全部设备刷新</span>
-            <span className="sm:hidden">刷新</span>
+            <span className="hidden sm:inline">{t`全部设备刷新`}</span>
+            <span className="sm:hidden">{t`刷新`}</span>
           </Button>
         </div>
       </header>
@@ -182,19 +183,18 @@ export function ModelsPage() {
 
           {nodesQ.isLoading || tiersQ.isLoading ? (
             <div className="flex items-center gap-2 py-6 text-[var(--ink-3)]">
-              <Spinner size={14} /> 正在加载设备矩阵与多层模型配置…
-            </div>
+              <Spinner size={14} />{" "}{t`正在加载设备矩阵与多层模型配置…`}</div>
           ) : (
             <>
               {/* 2. Node × Harness Availability Matrix */}
               <Card>
                 <CardHeader
-                  title="设备 × 执行器可用矩阵"
-                  description="熔断按「设备 × 执行器」粒度独立生效，点击任意单元格查看该执行器详情与模型目录。"
+                  title={t`设备 × 执行器可用矩阵`}
+                  description={t`熔断按「设备 × 执行器」粒度独立生效，点击任意单元格查看该执行器详情与模型目录。`}
                 />
                 <CardContent>
                   {nodes.length === 0 ? (
-                    <div className="py-4 text-[12.5px] text-[var(--ink-3)]">尚未配对设备，请先在「设备」页面配对设备。</div>
+                    <div className="py-4 text-[12.5px] text-[var(--ink-3)]">{t`尚未配对设备，请先在「设备」页面配对设备。`}</div>
                   ) : (
                     <>
                     {/* Desktop matrix table */}
@@ -202,7 +202,7 @@ export function ModelsPage() {
                       <table className="w-full min-w-[580px] border-separate border-spacing-1.5 text-[12.5px]">
                         <thead>
                           <tr>
-                            <th className="w-[140px] px-2 pb-1 text-left text-[11.5px] font-medium whitespace-nowrap text-[var(--ink-3)]">设备</th>
+                            <th className="w-[140px] px-2 pb-1 text-left text-[11.5px] font-medium whitespace-nowrap text-[var(--ink-3)]">{t`设备`}</th>
                             {harnesses.map((h) => {
                               const disp = harnessDisplayName(h);
                               return (
@@ -230,7 +230,7 @@ export function ModelsPage() {
                                     <div className="min-w-0">
                                       <div className="truncate font-medium">{node.Name}</div>
                                       <div className="text-[11px] whitespace-nowrap text-[var(--ink-3)]">
-                                        {online ? `槽位 ${node.ActiveSlots ?? 0}/${node.SlotCap ?? 2}` : "离线"}
+                                        {online ? t`槽位 ${node.ActiveSlots ?? 0}/${node.SlotCap ?? 2}` : t`离线`}
                                       </div>
                                     </div>
                                   </div>
@@ -248,8 +248,8 @@ export function ModelsPage() {
                                         className="alex-matrix-offline cursor-pointer rounded-lg border border-[var(--border)] px-3 py-2 text-[var(--ink-3)] transition-colors hover:border-[var(--border-strong)]"
                                         onClick={() => setExecHarness(h)}
                                       >
-                                        <div className="text-[12px] font-medium">设备离线</div>
-                                        <div className="text-[11px]">{nh ? `${count} 模型（缓存）` : "未知"}</div>
+                                        <div className="text-[12px] font-medium">{t`设备离线`}</div>
+                                        <div className="text-[11px]">{nh ? t`${count} 模型（缓存）` : t`未知`}</div>
                                       </td>
                                     );
                                   }
@@ -260,8 +260,8 @@ export function ModelsPage() {
                                         className="cursor-pointer rounded-lg border border-dashed border-[var(--border-strong)] bg-transparent px-3 py-2 text-[var(--ink-3)] transition-colors hover:bg-[var(--fill)]"
                                         onClick={() => setExecHarness(h)}
                                       >
-                                        <div className="text-[12px]">未安装</div>
-                                        <div className="text-[11px]">此设备未探测到</div>
+                                        <div className="text-[12px]">{t`未安装`}</div>
+                                        <div className="text-[11px]">{t`此设备未探测到`}</div>
                                       </td>
                                     );
                                   }
@@ -281,10 +281,10 @@ export function ModelsPage() {
                                     >
                                       <div className="flex items-center justify-between gap-2 whitespace-nowrap">
                                         <Badge size="sm" tone={cellMeta.tone} dot>{cellMeta.label}</Badge>
-                                        <span className="font-mono text-[11px] tabular-nums whitespace-nowrap text-[var(--ink-3)]">{count} 模型</span>
+                                        <span className="font-mono text-[11px] tabular-nums whitespace-nowrap text-[var(--ink-3)]">{t`${count} 模型`}</span>
                                       </div>
                                       <div className="mt-1 truncate font-mono text-[11px] text-[var(--ink-2)]">
-                                        {nh.Capabilities?.catalog?.default_model || nh.Version || "CLI 默认"}
+                                        {nh.Capabilities?.catalog?.default_model || nh.Version || t`CLI 默认`}
                                       </div>
                                     </td>
                                   );
@@ -311,7 +311,7 @@ export function ModelsPage() {
                                 <span className="truncate font-semibold">{node.Name}</span>
                               </div>
                               <span className="shrink-0 font-mono text-[11px] text-[var(--ink-3)]">
-                                {online ? `槽位 ${node.ActiveSlots ?? 0}/${node.SlotCap ?? 2}` : "离线"}
+                                {online ? t`槽位 ${node.ActiveSlots ?? 0}/${node.SlotCap ?? 2}` : t`离线`}
                               </span>
                             </div>
                             <div className="flex flex-col gap-1.5">
@@ -319,9 +319,9 @@ export function ModelsPage() {
                                 const nh = (node.Harnesses ?? []).find((x) => x.Harness === h);
                                 const count = nh?.Capabilities?.catalog?.models?.length ?? 0;
                                 const cellMeta = !online
-                                  ? { label: "离线", tone: "neutral" as const }
+                                  ? { label: t`离线`, tone: "neutral" as const }
                                   : !nh
-                                    ? { label: "未安装", tone: "neutral" as const }
+                                    ? { label: t`未安装`, tone: "neutral" as const }
                                     : healthBadgeMeta(nh.Health, true, nh.Status);
                                 return (
                                   <button
@@ -340,7 +340,7 @@ export function ModelsPage() {
                                       <div className="min-w-0">
                                         <div className="font-medium text-[var(--ink)]">{harnessDisplayName(h)}</div>
                                         <div className="truncate font-mono text-[11px] text-[var(--ink-3)]">
-                                          {nh ? (nh.Capabilities?.catalog?.default_model || `${count} 模型`) : "此设备未探测到"}
+                                          {nh ? (nh.Capabilities?.catalog?.default_model || t`${count} 模型`) : t`此设备未探测到`}
                                         </div>
                                       </div>
                                     </div>
@@ -365,7 +365,7 @@ export function ModelsPage() {
 
               {/* 3. Executor summary cards */}
               <section className="flex flex-col gap-2.5">
-                <h2 className="m-0 px-0.5 text-[13px] font-semibold text-[var(--ink-2)]">执行器概览</h2>
+                <h2 className="m-0 px-0.5 text-[13px] font-semibold text-[var(--ink-2)]">{t`执行器概览`}</h2>
                 <div className="grid grid-cols-1 items-stretch gap-3 md:grid-cols-2 lg:grid-cols-3">
                   {harnesses.map((h) => {
                     const cat = resolveCatalog(nodes, "", h);
@@ -409,20 +409,16 @@ export function ModelsPage() {
                                 }
                                 dot
                               >
-                                {readyOnline}/{onlineNodes.length} 就绪
-                              </Badge>
+                                {t`${readyOnline}/${onlineNodes.length} 就绪`}</Badge>
                             </div>
 
                             <div className="mt-3 flex flex-wrap items-center gap-2 text-[11.5px] text-[var(--ink-2)]">
                               <span className="rounded bg-[var(--sunken)] px-1.5 py-0.5 font-mono tabular-nums">
-                                {cat?.models?.length ?? 0} 模型
-                              </span>
+                                {t`${cat?.models?.length ?? 0} 模型`}</span>
                               <span className="rounded bg-[var(--sunken)] px-1.5 py-0.5 font-mono tabular-nums">
-                                {cat?.supported_efforts?.length ?? 0} 档强度
-                              </span>
+                                {t`${cat?.supported_efforts?.length ?? 0} 档强度`}</span>
                               {uniqueDefaults.size <= 1 && (
-                                <span className="max-w-full truncate font-mono text-[11px] text-[var(--ink-3)]">
-                                  默认 {defaultPairs[0]?.defModel || cat?.default_model || "CLI"}
+                                <span className="max-w-full truncate font-mono text-[11px] text-[var(--ink-3)]">{t`默认 ${defaultPairs[0]?.defModel || cat?.default_model || "CLI"}`}
                                 </span>
                               )}
                             </div>
@@ -440,15 +436,15 @@ export function ModelsPage() {
 
                           <div className="grid grid-cols-3 gap-2 border-t border-[var(--hairline)] pt-2.5 text-[11px]">
                             <div>
-                              <div className="text-[var(--ink-3)]">运行</div>
+                              <div className="text-[var(--ink-3)]">{t`运行`}</div>
                               <div className="font-mono font-medium tabular-nums">{usage?.runs ?? 0}</div>
                             </div>
                             <div>
-                              <div className="text-[var(--ink-3)]">缓存读</div>
+                              <div className="text-[var(--ink-3)]">{t`缓存读`}</div>
                               <div className="font-mono font-medium tabular-nums">{formatTokens(usage?.cached_tokens ?? 0)}</div>
                             </div>
                             <div>
-                              <div className="text-[var(--ink-3)]">估算</div>
+                              <div className="text-[var(--ink-3)]">{t`估算`}</div>
                               <div className="font-mono font-medium tabular-nums">
                                 {(usage?.cost_usd ?? 0) > 0 ? `$${usage!.cost_usd.toFixed(3)}` : "—"}
                               </div>
@@ -465,17 +461,15 @@ export function ModelsPage() {
               {defaultTier && (
                 <Card>
                   <CardHeader
-                    title="默认派发策略"
-                    description="新对话与未显式指定档位的 CLI 命令将自动使用默认档位及其候选回退链。"
+                    title={t`默认派发策略`}
+                    description={t`新对话与未显式指定档位的 CLI 命令将自动使用默认档位及其候选回退链。`}
                     action={
-                      <Button variant="secondary" size="sm" onClick={() => setEditingTier(defaultTier)}>
-                        调整默认档位
-                      </Button>
+                      <Button variant="secondary" size="sm" onClick={() => setEditingTier(defaultTier)}>{t`调整默认档位`}</Button>
                     }
                   />
                   <CardContent>
                     <div className="flex flex-wrap items-center gap-2 text-[12.5px]">
-                      <Badge size="sm" tone="info">默认</Badge>
+                      <Badge size="sm" tone="info">{t`默认`}</Badge>
                       <span className="font-semibold">{defaultTier.name}</span>
                       <span className="font-mono text-[11px] text-[var(--ink-3)]">{defaultTier.id}</span>
                       <span className="text-[var(--ink-3)]">→</span>
@@ -505,8 +499,8 @@ export function ModelsPage() {
               {/* 5. 4 Model Tiers list */}
               <Card>
                 <CardHeader
-                  title="多层模型档位"
-                  description="点击任意档位配置名称、是否设为默认、以及有序的主选 / 备用候选链。"
+                  title={t`多层模型档位`}
+                  description={t`点击任意档位配置名称、是否设为默认、以及有序的主选 / 备用候选链。`}
                 />
                 <CardContent>
                   <div className="divide-y divide-[var(--hairline)]">
@@ -525,7 +519,7 @@ export function ModelsPage() {
                             <div className="flex flex-wrap items-center gap-2">
                               <span className="text-[13.5px] font-semibold text-[var(--ink)]">{tier.name}</span>
                               <span className="font-mono text-[11px] text-[var(--ink-3)]">{tier.id}</span>
-                              {tier.is_default && <Badge size="sm" tone="info">默认</Badge>}
+                              {tier.is_default && <Badge size="sm" tone="info">{t`默认`}</Badge>}
                               <Badge size="sm" tone={avail.tone} dot>{avail.label}</Badge>
                             </div>
                             <div className="mt-0.5 text-[12px] text-[var(--ink-3)]">{tier.description}</div>
@@ -533,7 +527,7 @@ export function ModelsPage() {
                               {primary && (
                                 <span className="inline-flex flex-wrap items-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-2 py-1 text-[11.5px] text-[var(--ink)]">
                                   <ExecutorLogo executor={primary.harness} size="xs" variant="glyph" />
-                                  <span className="font-medium">主选</span>
+                                  <span className="font-medium">{t`主选`}</span>
                                   <span>{harnessDisplayName(primary.harness)}</span>
                                   <span className="text-[var(--ink-3)]">·</span>
                                   <span className="font-mono">{resolveCandidateModelLabel(primary, nodes)}</span>
@@ -554,10 +548,10 @@ export function ModelsPage() {
                                     className="inline-flex flex-wrap items-center gap-1.5 rounded-md border border-[var(--border)] bg-transparent px-2 py-1 text-[11px] text-[var(--ink-3)]"
                                   >
                                     <ExecutorLogo executor={b.harness} size="xs" variant="glyph" muted />
-                                    <span>备#{bi + 2}</span>
+                                    <span>{t`备#${bi + 2}`}</span>
                                     <span>{harnessDisplayName(b.harness)}</span>
                                     <span>·</span>
-                                    <span className="font-mono">{b.model || "默认"}</span>
+                                    <span className="font-mono">{b.model || t`默认`}</span>
                                     <span>·</span>
                                     <span>{effortShort(b.effort)}</span>
                                     {bScope && (

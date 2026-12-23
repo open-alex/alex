@@ -1,6 +1,7 @@
 /* affectUI (MIT) – https://www.affectui.com, MIT License, Copyright (c) 2026 Florian Höller (adfects); full text: https://github.com/flohoeller/affectui/blob/main/LICENSE */
 "use client";
 
+import { t } from "@lingui/core/macro";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from "react";
 
 /*
@@ -83,7 +84,7 @@ export function Select({
   ref,
   ...data
 }: SelectProps) {
-  const placeholder = placeholderProp ?? "请选择";
+  const placeholder = placeholderProp ?? t`请选择`;
   const autoId = useId();
   const triggerId = id ?? `${autoId}-trigger`;
   const listId = `${autoId}-list`;

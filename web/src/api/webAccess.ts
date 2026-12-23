@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 export type Access = {
   remote: boolean;
   can_write?: boolean;
@@ -36,8 +37,8 @@ async function check(
   signal?: AbortSignal,
 ): Promise<Access> {
   const res = await ask(identity, signal);
-  if (res.status === 401) throw new Error("身份或令牌无效，请核对后重试。");
-  if (!res.ok) throw new Error("暂时无法核对身份，请稍后重试。");
+  if (res.status === 401) throw new Error(t`身份或令牌无效，请核对后重试。`);
+  if (!res.ok) throw new Error(t`暂时无法核对身份，请稍后重试。`);
   return res.json();
 }
 
@@ -85,14 +86,14 @@ export async function checkLogin(): Promise<"ok" | "expired" | "down"> {
 export async function signIn(id: string, token: string, signal: AbortSignal) {
   const identity = { id: id.trim(), token: token.trim() };
   if (!/^[!-~]+$/.test(identity.id) || !/^[!-~]+$/.test(identity.token)) {
-    throw new Error("请检查身份 ID 和令牌，去掉空格或特殊字符。");
+    throw new Error(t`请检查身份 ID 和令牌，去掉空格或特殊字符。`);
   }
   const value = await check(identity, signal);
   if (signal.aborted) return;
   if (!value.remote || value.id !== identity.id)
-    throw new Error("请核对当前实例与登记身份。");
+    throw new Error(t`请核对当前实例与登记身份。`);
   if (!value.can_write)
-    throw new Error("这个身份只有查看权限。请使用可操作的身份登录。");
+    throw new Error(t`这个身份只有查看权限。请使用可操作的身份登录。`);
   credential = identity;
   access = value;
   listener?.(value);
@@ -112,7 +113,7 @@ export async function hubRequest(path: string, init: RequestInit = {}) {
     url.origin !== window.location.origin ||
     !url.pathname.startsWith("/api/v1/")
   ) {
-    throw new Error("仅支持当前实例的接口。");
+    throw new Error(t`仅支持当前实例的接口。`);
   }
   const write =
     !["GET", "HEAD", "OPTIONS"].includes(init.method?.toUpperCase() ?? "GET") ||
@@ -120,14 +121,14 @@ export async function hubRequest(path: string, init: RequestInit = {}) {
   const identity = credential;
   const needsLogin = (expired: boolean) => {
     const text = expired
-      ? "登录已失效，操作未执行。请重新登录。"
-      : "当前为远端只读，登录后请重新操作。";
+      ? t`登录已失效，操作未执行。请重新登录。`
+      : t`当前为远端只读，登录后请重新操作。`;
     if (identity === credential) {
       credential = undefined;
       access = guest;
       listener?.(guest, text);
     }
-    return new Error("操作未执行。请在登录后重试。");
+    return new Error(t`操作未执行。请在登录后重试。`);
   };
   if (write && access?.remote && !identity && !access.owner_session)
     throw needsLogin(false);
@@ -145,7 +146,7 @@ export async function hubRequest(path: string, init: RequestInit = {}) {
     }),
   }).catch((error: unknown) => {
     // 主动取消的照原样抛出；连不上时浏览器只给一句英文。
-    if (error instanceof TypeError) throw new Error("没有连上 Alex，请检查网络后再试");
+    if (error instanceof TypeError) throw new Error(t`没有连上 Alex，请检查网络后再试`);
     throw error;
   });
   if (
@@ -158,7 +159,7 @@ export async function hubRequest(path: string, init: RequestInit = {}) {
     response.status === 401 &&
     response.headers.get("X-Alex-Access") === "session-expired"
   ) {
-    throw new Error("登录已过期。请刷新页面登录，未重新发送操作。");
+    throw new Error(t`登录已过期。请刷新页面登录，未重新发送操作。`);
   }
   return response;
 }

@@ -304,6 +304,9 @@ func (h *Hub) UpdateRuntimeConfig(ctx context.Context, cfg domain.RuntimeConfig)
 		DefaultPermission: normalizeConfigValue(cfg.DefaultPermission),
 		PublicHubURL:      pubURL,
 	}
+	if cfg.Language == "en" {
+		clean.Language = "en"
+	}
 	b, err := json.Marshal(clean)
 	if err != nil {
 		return domain.RuntimeConfig{}, err

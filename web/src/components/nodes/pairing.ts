@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import type { BootstrapTarget, NodeInfo } from "@/api/client";
 
 export const PAIRING_TTL_SECONDS = 10 * 60;
@@ -82,12 +83,12 @@ export function bootstrapInstallCommand(input: { bootstrapToken: string; hubUrl:
 export function bootstrapAuditCommand(input: { bootstrapToken: string; hubUrl: string }): string {
   const cleanHub = input.hubUrl.replace(/\/+$/, "");
   return [
-    "# 1. 先下载脚本到本地审查（脚本本身不含任何密钥）",
+    t`# 1. 先下载脚本到本地审查（脚本本身不含任何密钥）`,
     `curl -fsSL -H ${shellQuote(`Authorization: Bearer ${input.bootstrapToken}`)} \\`,
     `  ${shellQuote(`${cleanHub}/api/v1/nodes/pair/install.sh`)} -o /tmp/alex-install.sh`,
     "less /tmp/alex-install.sh",
     "",
-    "# 2. 确认无误后再执行（仅透传只读引导令牌）",
+    t`# 2. 确认无误后再执行（仅透传只读引导令牌）`,
     `ALEX_BOOTSTRAP_TOKEN=${shellQuote(input.bootstrapToken)} \\`,
     `ALEX_HUB_URL=${shellQuote(cleanHub)} \\`,
     "  sh /tmp/alex-install.sh && rm -f /tmp/alex-install.sh",
@@ -107,7 +108,7 @@ export function sourceInstallCommand(): string {
 export function copyHostInstallCommand(platformHint?: string): string {
   const label = platformHint ? `（${platformHint}）` : "";
   return [
-    `# 在已有同系统同架构${label}的 Alex 主机上执行：`,
+    t`# 在已有同系统同架构${label}的 Alex 主机上执行：`,
     "ssh user@target-host 'mkdir -p ~/.local/bin' && \\",
     'scp "$(command -v alex)" user@target-host:~/.local/bin/alex && \\',
     "ssh user@target-host 'chmod +x ~/.local/bin/alex'",
@@ -171,9 +172,9 @@ export function formatCountdown(remainingMs: number): string {
   if (totalSec <= 0) return "";
   const min = Math.floor(totalSec / 60);
   const sec = totalSec % 60;
-  if (min <= 0) return `${sec} 秒`;
-  if (sec === 0) return `${min} 分钟`;
-  return `${min} 分 ${sec} 秒`;
+  if (min <= 0) return t`${sec} 秒`;
+  if (sec === 0) return t`${min} 分钟`;
+  return t`${min} 分 ${sec} 秒`;
 }
 
 export type PairProgress = "waiting" | "paired" | "connected" | "expired";

@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { missionDisplay, useWorkStatus } from "@/lib/workStatus";
 export { stateName } from "@/lib/workStatus";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -80,11 +81,11 @@ export function NewMission({
       onOpenChange={(v) => {
         if (!v && !create.isPending) onClose();
       }}
-      title={source ? "将对话转为事项" : "新建事项"}
+      title={source ? t`将对话转为事项` : t`新建事项`}
       description={
         source
-          ? "保留原对话。保存后可从事项继续执行，不会自动发送消息。"
-          : "适合需要多轮推进和验收的目标。保存不执行任务，修订历史将保留。"
+          ? t`保留原对话。保存后可从事项继续执行，不会自动发送消息。`
+          : t`适合需要多轮推进和验收的目标。保存不执行任务，修订历史将保留。`
       }
       footer={
         <div className="flex justify-end gap-2">
@@ -92,54 +93,48 @@ export function NewMission({
             variant="secondary"
             disabled={create.isPending}
             onClick={onClose}
-          >
-            取消
-          </Button>
+          >{t`取消`}</Button>
           <Button
             loading={create.isPending}
             disabled={!title.trim() || !goal.trim()}
             onClick={() => create.mutate()}
-          >
-            创建事项
-          </Button>
+          >{t`创建事项`}</Button>
         </div>
       }
     >
       <div className={stack}>
         <TextField
-          label="事项标题"
-          placeholder="例如，修复跨设备续聊"
+          label={t`事项标题`}
+          placeholder={t`例如，修复跨设备续聊`}
           value={title}
           onChange={(e) => setTitle(e.target.value)}
         />
         <TextArea
-          label="目标"
-          aria-label="初始目标描述"
-          placeholder="希望完成什么？"
+          label={t`目标`}
+          aria-label={t`初始目标描述`}
+          placeholder={t`希望完成什么？`}
           value={goal}
           onChange={(e) => setGoal(e.target.value)}
           minRows={2}
         />
         <TextArea
-          label="验收条件（每行一条，可选）"
+          label={t`验收条件（每行一条，可选）`}
           placeholder={
             project
-              ? "若项目已托管，留空将采用项目的验收条件"
-              : "例如，换设备后能接着上轮回答"
+              ? t`若项目已托管，留空将采用项目的验收条件`
+              : t`例如，换设备后能接着上轮回答`
           }
           value={checks}
           onChange={(e) => setChecks(e.target.value)}
           minRows={2}
         />
-        <label>
-          所属项目
-          <select
-            aria-label="所属项目"
+        <label>{t`所属项目`}<select
+            aria-label={t`所属项目`}
             className={field + " mt-1"}
             value={project}
             onChange={(e) => setProject(e.target.value)}
           >
-            <option value="">独立事项</option>
+            <option value="">{t`独立事项`}</option>
             {projects.data?.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}
@@ -172,13 +167,13 @@ export function ThreadMission({ thread }: { thread: ThreadInfo }) {
   });
   const current = list.data?.find((m) => m.ID === thread.MissionID);
   const progress = useWorkStatus().data;
-  const title = current ? missionDisplay(current, progress).title : "查看事项";
+  const title = current ? missionDisplay(current, progress).title : t`查看事项`;
   if (thread.MissionID)
     return (
       <Link
         className="flex max-w-[170px] items-center gap-1 rounded-lg bg-[var(--working-soft)] px-2 py-1 text-[12px] text-[var(--working-fg)] no-underline max-md:max-w-[85px]"
         href={"/missions/" + thread.MissionID}
-        aria-label="查看关联事项"
+        aria-label={t`查看关联事项`}
         title={title}
       >
         <Target size={14} className="shrink-0" />
@@ -195,28 +190,26 @@ export function ThreadMission({ thread }: { thread: ThreadInfo }) {
           link.reset();
           setMode("link");
         }}
-      >
-        关联事项
-      </Button>
+      >{t`关联事项`}</Button>
       {mode === "new" && (
         <NewMission source={thread} onClose={() => setMode(null)} />
       )}
       <Dialog
         open={mode === "link"}
-        title="关联事项"
-        description="将这段对话归入一个已有事项，或转为新事项。关联不会启动执行。"
+        title={t`关联事项`}
+        description={t`将这段对话归入一个已有事项，或转为新事项。关联不会启动执行。`}
         onOpenChange={(v) => {
           if (!v) setMode(null);
         }}
       >
         <div className={stack}>
           <select
-            aria-label="选择已有事项"
+            aria-label={t`选择已有事项`}
             className={field}
             value={id}
             onChange={(e) => setId(e.target.value)}
           >
-            <option value="">选择已有事项</option>
+            <option value="">{t`选择已有事项`}</option>
             {list.data
               ?.filter((m) => !["completed", "archived"].includes(m.Status))
               .map((m) => (
@@ -231,16 +224,12 @@ export function ThreadMission({ thread }: { thread: ThreadInfo }) {
               variant="secondary"
               icon={<Plus size={14} />}
               onClick={() => setMode("new")}
-            >
-              转为新事项
-            </Button>
+            >{t`转为新事项`}</Button>
             <Button
               disabled={!id}
               loading={link.isPending}
               onClick={() => link.mutate()}
-            >
-              确认关联
-            </Button>
+            >{t`确认关联`}</Button>
           </div>
         </div>
       </Dialog>

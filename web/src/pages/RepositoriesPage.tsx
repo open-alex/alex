@@ -1,3 +1,5 @@
+import { locale } from "@/i18n";
+import { t } from "@lingui/core/macro";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useLocation, useSearch } from "wouter";
@@ -79,7 +81,7 @@ export function RepositoriesPage() {
   return (
     <div className="min-w-0 flex-1 overflow-y-auto">
       <header className="flex h-12 items-center justify-between border-b border-[var(--hairline)] px-5 max-md:px-3">
-        <h1 className="font-semibold">仓库</h1>
+        <h1 className="font-semibold">{t`仓库`}</h1>
         <div className="flex gap-2">
           <Button
             variant="secondary"
@@ -87,17 +89,13 @@ export function RepositoriesPage() {
             icon={<Plus size={15} />}
             disabled={!ready}
             onClick={() => form()}
-          >
-            新建项目
-          </Button>
+          >{t`新建项目`}</Button>
           <Button
             size="sm"
             icon={<ScanLine size={15} />}
             disabled={!state || !fleet.data}
             onClick={() => show("scan")}
-          >
-            扫描设备
-          </Button>
+          >{t`扫描设备`}</Button>
         </div>
       </header>
       <div className="mx-auto max-w-[960px] px-5 py-7 max-md:px-3 max-md:py-4">
@@ -109,24 +107,21 @@ export function RepositoriesPage() {
               void fleet.refetch();
               void inventory.refetch();
             }}
-          >
-            重试
-          </Button>
+          >{t`重试`}</Button>
         )}
-        {!ready && !error && <p>正在读取仓库…</p>}
+        {!ready && !error && <p>{t`正在读取仓库…`}</p>}
         {ready && (
           <>
             <div className="mb-3 flex flex-wrap gap-2 items-center justify-between">
               <div className="text-sm font-medium">
-                {repos.length} 个仓库 · {total} 个工作目录
-              </div>
+                {t`${repos.length} 个仓库 · ${total} 个工作目录`}</div>
               <Button
                 variant="ghost"
                 size="sm"
                 onClick={() => select(batch ? undefined : new Set())}
                 disabled={!total}
               >
-                {batch ? "取消选择" : "批量关联"}
+                {batch ? t`取消选择` : t`批量关联`}
               </Button>
             </div>
             {notice && (
@@ -142,8 +137,7 @@ export function RepositoriesPage() {
                 className="mb-3 text-[13px] underline"
                 onClick={() => show("scan")}
               >
-                {issues.map((n) => n.Name).join("、")} 扫描不完整，查看详情
-              </button>
+                {t`${issues.map((n) => n.Name).join("、")} 扫描不完整，查看详情`}</button>
             )}
             <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] overflow-hidden">
               <div className="flex flex-wrap items-center gap-3 border-b border-[var(--hairline)] p-3">
@@ -151,8 +145,8 @@ export function RepositoriesPage() {
                   <Search size={16} className="shrink-0 text-[var(--ink-3)]" />
                   <input
                     type="search"
-                    aria-label="搜索仓库"
-                    placeholder="搜索仓库、项目、远端或设备"
+                    aria-label={t`搜索仓库`}
+                    placeholder={t`搜索仓库、项目、远端或设备`}
                     className="flex-1 min-w-0 h-9 text-[13px] outline-none"
                     value={filter}
                     onChange={(e) => setFilter(e.target.value)}
@@ -161,7 +155,7 @@ export function RepositoriesPage() {
                 <div
                   className="flex gap-0.5 p-0.5 bg-[var(--fill)] rounded-lg max-sm:w-full"
                   role="group"
-                  aria-label="仓库分组"
+                  aria-label={t`仓库分组`}
                 >
                   {(["project", "device"] as const).map((v) => (
                     <button
@@ -175,21 +169,19 @@ export function RepositoriesPage() {
                           : "text-[var(--ink-2)]")
                       }
                     >
-                      {v === "project" ? "按项目" : "按设备"}
+                      {v === "project" ? t`按项目` : t`按设备`}
                     </button>
                   ))}
                 </div>
               </div>
               {batch && (
                 <div className="flex items-center justify-between gap-2 bg-[var(--working-soft)] px-4 py-2 text-[13px]">
-                  <span>已选 {selected.length} 个仓库</span>
+                  <span>{t`已选 ${selected.length} 个仓库`}</span>
                   <Button
                     size="sm"
                     disabled={!selected.length}
                     onClick={() => show("link")}
-                  >
-                    加入项目
-                  </Button>
+                  >{t`加入项目`}</Button>
                 </div>
               )}
               <div className="divide-y divide-[var(--hairline)]">
@@ -219,9 +211,7 @@ export function RepositoriesPage() {
                   />
                 ))}
                 {!groups.length && filter.trim() && (
-                  <p className="text-center text-[var(--ink-2)] text-sm py-9">
-                    没有匹配的仓库
-                  </p>
+                  <p className="text-center text-[var(--ink-2)] text-sm py-9">{t`没有匹配的仓库`}</p>
                 )}
                 {!repos.length && !filter.trim() && (
                   <div className="py-10 text-center">
@@ -229,17 +219,13 @@ export function RepositoriesPage() {
                       className="mx-auto mb-3 text-[var(--ink-3)]"
                       size={28}
                     />
-                    <h2 className="font-medium text-[15px]">还没有发现仓库</h2>
-                    <p className={small + " my-2 px-4"}>
-                      扫描设备上的 Git 仓库，同一远端的副本会合并显示。
-                    </p>
+                    <h2 className="font-medium text-[15px]">{t`还没有发现仓库`}</h2>
+                    <p className={small + " my-2 px-4"}>{t`扫描设备上的 Git 仓库，同一远端的副本会合并显示。`}</p>
                     <Button
                       size="sm"
                       variant="secondary"
                       onClick={() => show("scan")}
-                    >
-                      选择扫描设备
-                    </Button>
+                    >{t`选择扫描设备`}</Button>
                   </div>
                 )}
               </div>
@@ -251,28 +237,23 @@ export function RepositoriesPage() {
               >
                 <Settings2 size={14} />
                 {state.Nodes?.length
-                  ? (state.Automatic ? "每小时更新" : "手动更新") +
-                    " · 上次扫描 " +
-                    new Date(state.At).toLocaleString("zh-CN", {
+                  ? t`${state.Automatic ? t`每小时更新` : t`手动更新`} · 上次扫描 ${new Date(state.At).toLocaleString(locale, {
                       month: "numeric",
                       day: "numeric",
                       hour: "2-digit",
                       minute: "2-digit",
                       hour12: false,
-                    })
-                  : "扫描设置"}
+                    })}`
+                  : t`扫描设置`}
               </button>
               <button
                 className="flex items-center gap-1 text-[13px] text-[var(--ink-2)] hover:underline"
                 onClick={() => show("import")}
-              >
-                按目录导入项目
-                <ChevronRight size={14} />
+              >{t`按目录导入项目`}<ChevronRight size={14} />
               </button>
             </div>
             {repoId && !focused && (
-              <p role="alert">
-                当前清单中没有此仓库。<button onClick={close}>返回清单</button>
+              <p role="alert">{t`当前清单中没有此仓库。`}<button onClick={close}>{t`返回清单`}</button>
               </p>
             )}
             {focused && !panel && !editor && (
@@ -287,7 +268,7 @@ export function RepositoriesPage() {
             {panel === "link" && (
               <Dialog
                 open
-                title="加入项目"
+                title={t`加入项目`}
                 description={targets.map((g) => g.Name).join("、")}
                 onOpenChange={(v) => {
                   if (!v) show(null);
@@ -298,9 +279,7 @@ export function RepositoriesPage() {
                     className="rt-row text-[var(--working-fg)]"
                     onClick={() => form(undefined, selections(targets))}
                   >
-                    <Plus size={16} />
-                    新建项目
-                  </button>
+                    <Plus size={16} />{t`新建项目`}</button>
                   {list.map((p) => {
                     const initial = selections(targets, p);
                     return (
@@ -313,7 +292,7 @@ export function RepositoriesPage() {
                         <span className="flex-1 text-left truncate">
                           {p.name}
                         </span>
-                        {initial.length ? <ChevronRight size={16} /> : "已关联"}
+                        {initial.length ? <ChevronRight size={16} /> : t`已关联`}
                       </button>
                     );
                   })}

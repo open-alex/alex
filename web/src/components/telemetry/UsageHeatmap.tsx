@@ -1,3 +1,5 @@
+import { locale } from "@/i18n";
+import { t } from "@lingui/core/macro";
 import { useMemo, useState } from "react";
 import type { UsageDailyPoint } from "@/api/client";
 import { Card, CardContent, CardHeader } from "@/components/affect/card-clean";
@@ -85,17 +87,17 @@ export function UsageHeatmap({ daily }: Props) {
   return (
     <Card className="min-w-0">
       <CardHeader
-        title="72 天活跃热力图"
+        title={t`72 天活跃热力图`}
         description={
           hoverDay
-            ? `${hoverDay.day} · ${formatTokens(hoverDay.tokens)} Token（缓存 ${formatTokens(hoverDay.cached)}）· ${hoverDay.runs} 次${hoverDay.cost > 0 ? ` · $${hoverDay.cost.toFixed(4)}` : ""}`
+            ? t`${hoverDay.day} · ${formatTokens(hoverDay.tokens)} Token（缓存 ${formatTokens(hoverDay.cached)}）· ${hoverDay.runs} 次${hoverDay.cost > 0 ? ` · $${hoverDay.cost.toFixed(4)}` : ""}`
             : activeDays > 0
-              ? `近 ${TOTAL_DAYS} 天内有 ${activeDays} 天活跃`
-              : `近 ${TOTAL_DAYS} 天暂无活动记录`
+              ? t`近 ${TOTAL_DAYS} 天内有 ${activeDays} 天活跃`
+              : t`近 ${TOTAL_DAYS} 天暂无活动记录`
         }
         action={
           <div className="flex items-center gap-1 text-[10.5px] text-[var(--ink-3)]" aria-hidden="true">
-            <span>少</span>
+            <span>{t`少`}</span>
             {[0, 1, 2, 3, 4].map((lv) => (
               <span
                 key={lv}
@@ -103,12 +105,12 @@ export function UsageHeatmap({ daily }: Props) {
                 style={{ background: levelColor(lv) }}
               />
             ))}
-            <span>多</span>
+            <span>{t`多`}</span>
           </div>
         }
       />
       <CardContent>
-        <div className="grid grid-cols-12 gap-1.5" role="img" aria-label="近 72 天用量热力矩阵">
+        <div className="grid grid-cols-12 gap-1.5" role="img" aria-label={t`近 72 天用量热力矩阵`}>
           {cols.map((col, ci) => (
             <div key={ci} className="flex flex-col gap-1.5">
               {col.map((cell) => (
@@ -119,8 +121,8 @@ export function UsageHeatmap({ daily }: Props) {
                   onMouseLeave={() => setHoverDay(null)}
                   onFocus={() => setHoverDay(cell)}
                   onBlur={() => setHoverDay(null)}
-                  title={`${cell.day}: ${cell.tokens.toLocaleString()} tokens · ${cell.runs} runs`}
-                  aria-label={`${cell.day}: ${cell.tokens} tokens, ${cell.runs} 次`}
+                  title={`${cell.day}: ${cell.tokens.toLocaleString(locale)} tokens · ${cell.runs} runs`}
+                  aria-label={t`${cell.day}: ${cell.tokens} tokens, ${cell.runs} 次`}
                   className="aspect-square w-full rounded-[4px] border border-[var(--border)]/50 transition-transform hover:scale-110 focus:outline-none focus:ring-1 focus:ring-[var(--working)]"
                   style={{ background: levelColor(cell.level) }}
                 />

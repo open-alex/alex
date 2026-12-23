@@ -1,3 +1,5 @@
+import { t } from "@lingui/core/macro";
+import { Trans } from "@lingui/react/macro";
 import { FileDiff, GitBranch, Undo2 } from "lucide-react";
 import type { WorktreeStatus } from "@/api/client";
 import { Badge } from "@/components/affect/badge-clean";
@@ -38,15 +40,15 @@ export function WorktreeBar({
         </span>
         {nodeLabel && <Badge size="sm">{nodeLabel}</Badge>}
         {dirty > 0 ? (
-          <span className="inline-flex items-center gap-1 whitespace-nowrap font-medium text-[var(--attention-fg)] tabular-nums">
+          <span className="inline-flex items-center gap-1 whitespace-nowrap font-medium text-[var(--attention-fg)] tabular-nums"><Trans>
             <span className="size-1.5 rounded-full bg-[var(--attention)]" />
             {dirty} 未提交
-          </span>
+          </Trans></span>
         ) : (
-          <span className="inline-flex items-center gap-1 whitespace-nowrap text-[var(--success-fg)]">
+          <span className="inline-flex items-center gap-1 whitespace-nowrap text-[var(--success-fg)]"><Trans>
             <span className="size-1.5 rounded-full bg-[var(--success)]" />
             工作区干净
-          </span>
+          </Trans></span>
         )}
         <span className="whitespace-nowrap text-[var(--ink-2)] tabular-nums">ahead {ahead}</span>
       </div>
@@ -59,26 +61,20 @@ export function WorktreeBar({
             disabled={undoPending}
             icon={<Undo2 className="size-3" strokeWidth={1.75} />}
             onClick={onUndo}
-          >
-            撤销上轮
-          </Button>
+          >{t`撤销上轮`}</Button>
         )}
         <Button
           variant="secondary"
           size="sm"
           icon={<FileDiff className="size-3" strokeWidth={1.75} />}
           onClick={onOpenDiff}
-        >
-          Diff / 合并
-        </Button>
+        >{t`Diff / 合并`}</Button>
         <Button
           variant="ghost"
           size="sm"
           className="hidden sm:inline-flex"
           onClick={onQuickClean}
-        >
-          清理
-        </Button>
+        >{t`清理`}</Button>
       </div>
     </div>
   );

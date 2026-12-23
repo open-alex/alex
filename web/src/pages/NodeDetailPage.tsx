@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Pencil, RefreshCw, Tag, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -44,23 +45,23 @@ function sessionStatusMeta(status?: string): {
 } {
   switch (status) {
     case "running":
-      return { label: "运行中", tone: "info" };
+      return { label: t`运行中`, tone: "info" };
     case "waiting_approval":
-      return { label: "待审批", tone: "warning" };
+      return { label: t`待审批`, tone: "warning" };
     case "paused_quota":
-      return { label: "额度暂停", tone: "warning" };
+      return { label: t`额度暂停`, tone: "warning" };
     case "completed":
-      return { label: "已完成", tone: "success" };
+      return { label: t`已完成`, tone: "success" };
     case "failed":
-      return { label: "失败", tone: "danger" };
+      return { label: t`失败`, tone: "danger" };
     case "outcome_unknown":
-      return { label: "结果未知", tone: "warning" };
+      return { label: t`结果未知`, tone: "warning" };
     case "interrupted":
-      return { label: "已停止", tone: "neutral" };
+      return { label: t`已停止`, tone: "neutral" };
     case "detached_external":
-      return { label: "已接管", tone: "neutral" };
+      return { label: t`已接管`, tone: "neutral" };
     default:
-      return { label: status || "待命", tone: "neutral" };
+      return { label: status || t`待命`, tone: "neutral" };
   }
 }
 
@@ -128,16 +129,15 @@ export function NodeDetailPage() {
   if (detailQ.isLoading) {
     return (
       <div className="flex flex-1 items-center justify-center gap-2 text-[var(--ink-3)]">
-        <Spinner size={14} /> 正在加载设备详情…
-      </div>
+        <Spinner size={14} />{" "}{t`正在加载设备详情…`}</div>
     );
   }
 
   if (!node) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
-        <div className="text-[14px] font-semibold">找不到设备 {nodeId}</div>
-        <Button variant="secondary" size="sm" onClick={() => navigate("/nodes")}>返回设备列表</Button>
+        <div className="text-[14px] font-semibold">{t`找不到设备 ${nodeId}`}</div>
+        <Button variant="secondary" size="sm" onClick={() => navigate("/nodes")}>{t`返回设备列表`}</Button>
       </div>
     );
   }
@@ -179,13 +179,13 @@ export function NodeDetailPage() {
           <Breadcrumb
             separator="chevron"
             items={[
-              { label: "设备", onClick: () => navigate("/nodes") },
+              { label: t`设备`, onClick: () => navigate("/nodes") },
               { label: node.Name },
             ]}
           />
           <h1 className="sr-only">{node.Name}</h1>
           <Badge size="sm" tone={online ? "success" : "neutral"} dot className="hidden shrink-0 sm:inline-flex">
-            {online ? "在线" : "离线"}
+            {online ? t`在线` : t`离线`}
           </Badge>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
@@ -198,11 +198,11 @@ export function NodeDetailPage() {
               setLabelDlgOpen(true);
             }}
           >
-            <span className="hidden sm:inline">编辑标签</span>
-            <span className="sm:hidden">标签</span>
+            <span className="hidden sm:inline">{t`编辑标签`}</span>
+            <span className="sm:hidden">{t`标签`}</span>
           </Button>
           <IconButton
-            label="重命名"
+            label={t`重命名`}
             size="sm"
             className="sm:hidden"
             onClick={() => {
@@ -220,9 +220,7 @@ export function NodeDetailPage() {
               setNameInput(node.Name);
               setRenameDlgOpen(true);
             }}
-          >
-            重命名
-          </Button>
+          >{t`重命名`}</Button>
           <Button
             variant="secondary"
             size="sm"
@@ -230,11 +228,11 @@ export function NodeDetailPage() {
             disabled={!online || refreshMut.isPending}
             onClick={() => refreshMut.mutate()}
           >
-            <span className="hidden sm:inline">刷新目录</span>
-            <span className="sm:hidden">刷新</span>
+            <span className="hidden sm:inline">{t`刷新目录`}</span>
+            <span className="sm:hidden">{t`刷新`}</span>
           </Button>
           <IconButton
-            label="删除设备"
+            label={t`删除设备`}
             size="sm"
             onClick={() => setDeleteDlgOpen(true)}
             icon={<Trash2 className="size-3.5" strokeWidth={1.75} />}
@@ -254,36 +252,36 @@ export function NodeDetailPage() {
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <Card>
               <CardContent>
-                <div className="text-[11.5px] text-[var(--ink-3)]">连接状态</div>
+                <div className="text-[11.5px] text-[var(--ink-3)]">{t`连接状态`}</div>
                 <div className="mt-1 flex items-center gap-2">
-                  <Badge size="sm" tone={online ? "success" : "neutral"} dot>{online ? "在线" : "离线"}</Badge>
+                  <Badge size="sm" tone={online ? "success" : "neutral"} dot>{online ? t`在线` : t`离线`}</Badge>
                 </div>
-                <div className="mt-1 text-[11px] text-[var(--ink-3)]">心跳 {formatRelativeTime(node.LastSeenAt)}</div>
+                <div className="mt-1 text-[11px] text-[var(--ink-3)]">{t`心跳 ${formatRelativeTime(node.LastSeenAt)}`}</div>
                 <NodeVersion node={node} alex={statusQ.data?.version} />
               </CardContent>
             </Card>
             <Card>
               <CardContent>
-                <div className="text-[11.5px] text-[var(--ink-3)]">活跃槽位</div>
+                <div className="text-[11.5px] text-[var(--ink-3)]">{t`活跃槽位`}</div>
                 <div className="mt-1 font-mono text-[20px] font-semibold tabular-nums">
                   {node.ActiveSlots ?? 0}<span className="text-[13px] font-normal text-[var(--ink-3)]">/{node.SlotCap ?? 2}</span>
                 </div>
-                <div className="mt-0.5 text-[11px] text-[var(--ink-3)]">当前工作目录并发</div>
+                <div className="mt-0.5 text-[11px] text-[var(--ink-3)]">{t`当前工作目录并发`}</div>
               </CardContent>
             </Card>
             <Card>
               <CardContent>
-                <div className="text-[11.5px] text-[var(--ink-3)]">已探测执行器</div>
+                <div className="text-[11.5px] text-[var(--ink-3)]">{t`已探测执行器`}</div>
                 <div className="mt-1 font-mono text-[20px] font-semibold tabular-nums">{(node.Harnesses ?? []).length}</div>
-                <div className="mt-0.5 text-[11px] text-[var(--ink-3)]">共 {totalModels} 个模型</div>
+                <div className="mt-0.5 text-[11px] text-[var(--ink-3)]">{t`共 ${totalModels} 个模型`}</div>
               </CardContent>
             </Card>
             <Card>
               <CardContent>
-                <div className="text-[11.5px] text-[var(--ink-3)]">能力标签</div>
+                <div className="text-[11.5px] text-[var(--ink-3)]">{t`能力标签`}</div>
                 <div className="mt-1 flex flex-wrap gap-1">
                   {labels.length === 0 ? (
-                    <span className="text-[12px] text-[var(--ink-3)]">无标签</span>
+                    <span className="text-[12px] text-[var(--ink-3)]">{t`无标签`}</span>
                   ) : (
                     labels.map(([k, v]) => (
                       <span
@@ -308,8 +306,8 @@ export function NodeDetailPage() {
               value={tab}
               onChange={(v) => setTab(v as "overview" | "tech")}
               options={[
-                { value: "overview", label: "概览" },
-                { value: "tech", label: "技术细节" },
+                { value: "overview", label: t`概览` },
+                { value: "tech", label: t`技术细节` },
               ]}
             />
           </div>
@@ -319,13 +317,13 @@ export function NodeDetailPage() {
               {/* 3-col symmetric harness grid with ExecutorLogo tiles */}
               <Card>
                 <CardHeader
-                  title="AI 执行器"
-                  description="点击卡片查看熔断状态与完整模型目录。"
-                  action={<Link href="/models" className="text-[12px] text-[var(--working-fg)] no-underline hover:underline">模型配置</Link>}
+                  title={t`AI 执行器`}
+                  description={t`点击卡片查看熔断状态与完整模型目录。`}
+                  action={<Link href="/models" className="text-[12px] text-[var(--working-fg)] no-underline hover:underline">{t`模型配置`}</Link>}
                 />
                 <CardContent>
                   {(node.Harnesses ?? []).length === 0 ? (
-                    <div className="text-[12.5px] text-[var(--ink-3)]">尚未探测到任何 CLI 执行器。</div>
+                    <div className="text-[12.5px] text-[var(--ink-3)]">{t`尚未探测到任何 CLI 执行器。`}</div>
                   ) : (
                     <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
                       {(node.Harnesses ?? []).map((h) => {
@@ -359,10 +357,10 @@ export function NodeDetailPage() {
                               <Badge size="sm" tone={meta.tone} dot className="shrink-0">{meta.label}</Badge>
                             </div>
                             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-[var(--hairline)] pt-2.5 text-[11.5px] text-[var(--ink-2)]">
-                              <span className="font-mono tabular-nums">{cat?.models?.length ?? 0} 模型</span>
+                              <span className="font-mono tabular-nums">{t`${cat?.models?.length ?? 0} 模型`}</span>
                               <span className="text-[var(--ink-3)]">·</span>
                               <span className="min-w-0 truncate font-mono text-[11px] text-[var(--ink-3)]">
-                                {cat?.default_model || "默认模型"}
+                                {cat?.default_model || t`默认模型`}
                               </span>
                             </div>
                             {showNote && (
@@ -384,16 +382,16 @@ export function NodeDetailPage() {
 
               {/* Recent Sessions with human-readable thread titles */}
               <Card>
-                <CardHeader title="近期会话" action={<Badge size="sm">{sessions.length}</Badge>} />
+                <CardHeader title={t`近期会话`} action={<Badge size="sm">{sessions.length}</Badge>} />
                 <CardContent>
                   {sessions.length === 0 ? (
-                    <div className="py-3 text-[12.5px] text-[var(--ink-3)]">此设备暂无历史会话。</div>
+                    <div className="py-3 text-[12.5px] text-[var(--ink-3)]">{t`此设备暂无历史会话。`}</div>
                   ) : (
                     <div className="divide-y divide-[var(--hairline)]">
                       {sessions.map((s) => {
                         const sm = sessionStatusMeta(s.Status);
                         const humanTitle = stripAlexDelta(s.thread_title || s.title);
-                        const dirLabel = !s.CWD || s.CWD === "." ? "默认工作区" : s.CWD;
+                        const dirLabel = !s.CWD || s.CWD === "." ? t`默认工作区` : s.CWD;
                         const disp = HARNESS_DISPLAY[s.Harness]?.label ?? s.Harness;
                         return (
                           <Link
@@ -405,12 +403,12 @@ export function NodeDetailPage() {
                               <ExecutorLogo executor={s.Harness} size="sm" variant="glyph" />
                               <div className="min-w-0 flex-1">
                                 <div className="truncate font-medium text-[var(--ink)]">
-                                  {humanTitle || `${disp} 会话`}
+                                  {humanTitle || t`${disp} 会话`}
                                 </div>
                                 <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--ink-3)]">
                                   <span>{disp}</span>
                                   <span>·</span>
-                                  <span className="font-mono">{s.Model || "默认模型"}</span>
+                                  <span className="font-mono">{s.Model || t`默认模型`}</span>
                                   <span>·</span>
                                   <span className="truncate">{dirLabel}</span>
                                 </div>
@@ -432,14 +430,14 @@ export function NodeDetailPage() {
             </>
           ) : (
             <Card>
-              <CardHeader title="技术细节与安全" description="脱敏诊断信息与设备生命周期控制" />
+              <CardHeader title={t`技术细节与安全`} description={t`脱敏诊断信息与设备生命周期控制`} />
               <CardContent>
                 <div className="flex flex-col gap-4">
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2.5 text-[12.5px]">
                     <div>
-                      <div className="font-medium">能力标签</div>
+                      <div className="font-medium">{t`能力标签`}</div>
                       <div className="mt-0.5 font-mono text-[11.5px] text-[var(--ink-3)]">
-                        {labelsToText(node.Labels) || "未设置"}
+                        {labelsToText(node.Labels) || t`未设置`}
                       </div>
                     </div>
                     <Button
@@ -450,21 +448,19 @@ export function NodeDetailPage() {
                         setLabelsInput(labelsToText(node.Labels));
                         setLabelDlgOpen(true);
                       }}
-                    >
-                      编辑标签
-                    </Button>
+                    >{t`编辑标签`}</Button>
                   </div>
 
                   <div>
-                    <div className="mb-1.5 text-[12px] font-medium text-[var(--ink-2)]">脱敏诊断快照（不含 Token / 凭证）</div>
+                    <div className="mb-1.5 text-[12px] font-medium text-[var(--ink-2)]">{t`脱敏诊断快照（不含 Token / 凭证）`}</div>
                     <CodeBlock code={diagJSON} language="json" wrap />
                   </div>
 
                   <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--danger)]/30 bg-[var(--danger-soft)]/50 px-3.5 py-3">
                     <div>
-                      <div className="text-[12.5px] font-semibold text-[var(--danger-fg)]">删除设备</div>
+                      <div className="text-[12.5px] font-semibold text-[var(--danger-fg)]">{t`删除设备`}</div>
                       <div className="text-[11.5px] text-[var(--ink-2)]">
-                        {online ? "将立即断开该设备 WSS 连接、吊销凭证并移除记录。" : "移除后将清除 Hub 上的设备记录与熔断状态。"}
+                        {online ? t`将立即断开该设备 WSS 连接、吊销凭证并移除记录。` : t`移除后将清除 Hub 上的设备记录与熔断状态。`}
                       </div>
                     </div>
                     <Button
@@ -473,7 +469,7 @@ export function NodeDetailPage() {
                       icon={<Trash2 className="size-3.5" strokeWidth={1.75} />}
                       onClick={() => setDeleteDlgOpen(true)}
                     >
-                      {online ? "断开并删除" : "删除设备"}
+                      {online ? t`断开并删除` : t`删除设备`}
                     </Button>
                   </div>
                 </div>
@@ -486,19 +482,17 @@ export function NodeDetailPage() {
       <Dialog
         open={labelDlgOpen}
         onOpenChange={setLabelDlgOpen}
-        title="编辑设备能力标签"
-        description="使用 key=value 逗号分隔，路由与候选链可基于标签匹配设备。"
+        title={t`编辑设备能力标签`}
+        description={t`使用 key=value 逗号分隔，路由与候选链可基于标签匹配设备。`}
         footer={
           <div className="flex items-center gap-2">
-            <Button variant="secondary" size="sm" onClick={() => setLabelDlgOpen(false)}>取消</Button>
+            <Button variant="secondary" size="sm" onClick={() => setLabelDlgOpen(false)}>{t`取消`}</Button>
             <Button
               variant="primary"
               size="sm"
               disabled={updateMetaMut.isPending || !parsedLabels}
               onClick={() => parsedLabels && updateMetaMut.mutate({ labels: parsedLabels })}
-            >
-              保存标签
-            </Button>
+            >{t`保存标签`}</Button>
           </div>
         }
       >
@@ -507,8 +501,8 @@ export function NodeDetailPage() {
             value={labelsInput}
             onChange={(e) => setLabelsInput(e.target.value)}
             placeholder="os=darwin,arch=arm64,gpu=apple-m4"
-            aria-label="设备能力标签"
-            error={!parsedLabels && "请使用逗号分隔的 key=value 格式，键名不能重复"}
+            aria-label={t`设备能力标签`}
+            error={!parsedLabels && t`请使用逗号分隔的 key=value 格式，键名不能重复`}
           />
         </div>
       </Dialog>
@@ -516,19 +510,17 @@ export function NodeDetailPage() {
       <Dialog
         open={renameDlgOpen}
         onOpenChange={setRenameDlgOpen}
-        title="重命名设备"
-        description="更新设备在总台、拓扑图与模型矩阵中的显示名称。"
+        title={t`重命名设备`}
+        description={t`更新设备在总台、拓扑图与模型矩阵中的显示名称。`}
         footer={
           <div className="flex items-center gap-2">
-            <Button variant="secondary" size="sm" onClick={() => setRenameDlgOpen(false)}>取消</Button>
+            <Button variant="secondary" size="sm" onClick={() => setRenameDlgOpen(false)}>{t`取消`}</Button>
             <Button
               variant="primary"
               size="sm"
               disabled={!nameInput.trim() || updateMetaMut.isPending}
               onClick={() => updateMetaMut.mutate({ name: nameInput.trim() })}
-            >
-              保存名称
-            </Button>
+            >{t`保存名称`}</Button>
           </div>
         }
       >
@@ -536,8 +528,8 @@ export function NodeDetailPage() {
           <TextField
             value={nameInput}
             onChange={(e) => setNameInput(e.target.value)}
-            placeholder="输入新设备名"
-            aria-label="新设备名称"
+            placeholder={t`输入新设备名`}
+            aria-label={t`新设备名称`}
           />
         </div>
       </Dialog>

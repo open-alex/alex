@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { ArrowUpRight } from "lucide-react";
 import { useRef, useState } from "react";
 import type { SessionUsageSummary } from "@/api/client";
@@ -43,7 +44,7 @@ export function ContextUsageRing({ usage, onNavigateTelemetry, onOpenChange }: P
 
   const cachePct = Math.round((usage?.cache_hit_rate ?? 0) * 100);
   const costUsd = usage?.cost_usd ?? 0;
-  const costText = costUsd > 0 ? `估 $${costUsd.toFixed(2)}` : "订阅（无额外计费）";
+  const costText = costUsd > 0 ? t`估 $${costUsd.toFixed(2)}` : t`订阅（无额外计费）`;
   const latestIn = usage?.latest_input_tokens ?? 0;
   const windowMax = usage?.context_window ?? 200_000;
   const totalTok = usage?.total_tokens ?? 0;
@@ -57,8 +58,8 @@ export function ContextUsageRing({ usage, onNavigateTelemetry, onOpenChange }: P
         onClick={() => setPopOpen(!open)}
         aria-haspopup="dialog"
         aria-expanded={open}
-        aria-label={`上下文窗口占用 ${pct}%`}
-        title={`上下文窗口占用 ${pct}%（点击查看详情）`}
+        aria-label={t`上下文窗口占用 ${pct}%`}
+        title={t`上下文窗口占用 ${pct}%（点击查看详情）`}
         className={`inline-flex h-7 items-center gap-1 rounded-[7px] px-1.5 text-[11px] tabular-nums transition-colors hover:bg-[var(--fill)] ${textClass}`}
       >
         <svg
@@ -103,10 +104,8 @@ export function ContextUsageRing({ usage, onNavigateTelemetry, onOpenChange }: P
       >
         <div className="flex flex-col gap-2.5 p-3 text-[12px]" data-context-popover>
           <div className="border-b border-[var(--hairline)] pb-2">
-            <div className="text-[12.5px] font-semibold text-[var(--ink)]">上下文窗口占用</div>
-            <div className="mt-0.5 font-mono text-[11px] tabular-nums text-[var(--ink-3)]">
-              当前上下文：{formatTokens(latestIn)} / {formatTokens(windowMax)} ({pct}%)
-            </div>
+            <div className="text-[12.5px] font-semibold text-[var(--ink)]">{t`上下文窗口占用`}</div>
+            <div className="mt-0.5 font-mono text-[11px] tabular-nums text-[var(--ink-3)]">{t`当前上下文：${formatTokens(latestIn)} / ${formatTokens(windowMax)} (${pct}%)`}</div>
           </div>
 
           <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--fill-strong)]">
@@ -125,17 +124,17 @@ export function ContextUsageRing({ usage, onNavigateTelemetry, onOpenChange }: P
 
           <div className="flex flex-col gap-1.5 text-[11.5px]">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[var(--ink-3)]">累计 Token</span>
+              <span className="text-[var(--ink-3)]">{t`累计 Token`}</span>
               <span className="font-mono tabular-nums text-[var(--ink)]">
                 {formatTokens(totalTok)}
               </span>
             </div>
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[var(--ink-3)]">缓存命中率</span>
+              <span className="text-[var(--ink-3)]">{t`缓存命中率`}</span>
               <span className="font-mono tabular-nums text-[var(--ink)]">{cachePct}%</span>
             </div>
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[var(--ink-3)]">估算消耗</span>
+              <span className="text-[var(--ink-3)]">{t`估算消耗`}</span>
               <span className="font-mono tabular-nums text-[var(--ink)]">{costText}</span>
             </div>
           </div>
@@ -148,10 +147,10 @@ export function ContextUsageRing({ usage, onNavigateTelemetry, onOpenChange }: P
             }`}
           >
             {pct >= 90
-              ? "已高于自动压缩阈值（80%），建议尽快精简上下文或开启新会话。"
+              ? t`已高于自动压缩阈值（80%），建议尽快精简上下文或开启新会话。`
               : pct >= compactThresholdPct
-                ? "即将触发自动压缩阈值（80%），长工具输出可能会被折叠。"
-                : `距离自动压缩阈值（${compactThresholdPct}%）仍有充足余量。`}
+                ? t`即将触发自动压缩阈值（80%），长工具输出可能会被折叠。`
+                : t`距离自动压缩阈值（${compactThresholdPct}%）仍有充足余量。`}
           </div>
 
           {onNavigateTelemetry && (
@@ -164,9 +163,7 @@ export function ContextUsageRing({ usage, onNavigateTelemetry, onOpenChange }: P
                 setPopOpen(false);
                 onNavigateTelemetry();
               }}
-            >
-              查看可观测
-            </Button>
+            >{t`查看可观测`}</Button>
           )}
         </div>
       </Popover>

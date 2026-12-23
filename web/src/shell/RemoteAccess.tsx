@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { useEffect, useRef, useState } from "react";
 import { Eye, ShieldCheck } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -66,7 +67,7 @@ export function RemoteAccess() {
       setToken("");
       setProblem(
         err instanceof TypeError
-          ? "连接失败，请检查网络后重试。"
+          ? t`连接失败，请检查网络后重试。`
           : (err as Error).message,
       );
     } finally {
@@ -89,26 +90,24 @@ export function RemoteAccess() {
               redirect: "error",
             });
             // 401 是登录早已过期，和退出了一样。
-            if (!r.ok && r.status !== 401) throw new Error("退出失败");
+            if (!r.ok && r.status !== 401) throw new Error(t`退出失败`);
             forgetTextDrafts();
             signedOut.postMessage("");
             window.location.replace("/");
           } catch {
-            setProblem("退出失败，请重试。");
+            setProblem(t`退出失败，请重试。`);
           }
         }}
       >
         <ShieldCheck size={14} />
         {access.expired ? (
-          <span role="alert" className="flex-1">
-            登录已过期，这一页不再更新
-          </span>
+          <span role="alert" className="flex-1">{t`登录已过期，这一页不再更新`}</span>
         ) : (
-          <span className="flex-1">已登录 · 本人</span>
+          <span className="flex-1">{t`已登录 · 本人`}</span>
         )}
         {problem && <span role="alert">{problem}</span>}
         <button type="submit" className="px-2 py-1 underline">
-          {access.expired ? "重新登录" : "退出登录"}
+          {access.expired ? t`重新登录` : t`退出登录`}
         </button>
       </form>
     );
@@ -121,8 +120,8 @@ export function RemoteAccess() {
       <Icon className="size-3.5 shrink-0" />
       <span className="min-w-0 flex-1 truncate">
         {access.can_write
-          ? `已登录 · ${access.id} · 可操作`
-          : "远端只读 · 登录后可发消息和处理审批"}
+          ? t`已登录 · ${access.id ?? ""} · 可操作`
+          : t`远端只读 · 登录后可发消息和处理审批`}
       </span>
       <Button
         variant="secondary"
@@ -134,7 +133,7 @@ export function RemoteAccess() {
           } else setOpen(true);
         }}
       >
-        {access.can_write ? "退出登录" : "登录"}
+        {access.can_write ? t`退出登录` : t`登录`}
       </Button>
       <Dialog
         open={open}
@@ -142,20 +141,16 @@ export function RemoteAccess() {
           if (!value) close();
         }}
         size="sm"
-        title="登录当前实例"
-        description="使用已登记的身份和访问令牌。仅保留在当前页面，刷新或退出即清除。"
+        title={t`登录当前实例`}
+        description={t`使用已登记的身份和访问令牌。仅保留在当前页面，刷新或退出即清除。`}
         footer={
           <div className="flex gap-2">
-            <Button variant="secondary" onClick={close}>
-              取消
-            </Button>
+            <Button variant="secondary" onClick={close}>{t`取消`}</Button>
             <Button
               onClick={() => void verify()}
               loading={pending}
               disabled={!identity.trim() || !token.trim()}
-            >
-              登录
-            </Button>
+            >{t`登录`}</Button>
           </div>
         }
       >
@@ -173,7 +168,7 @@ export function RemoteAccess() {
           }}
         >
           <TextField
-            label="身份 ID"
+            label={t`身份 ID`}
             autoComplete="off"
             autoCapitalize="none"
             spellCheck={false}
@@ -183,7 +178,7 @@ export function RemoteAccess() {
             onChange={(e) => setIdentity(e.target.value)}
           />
           <TextField
-            label="访问令牌"
+            label={t`访问令牌`}
             type="password"
             autoComplete="off"
             spellCheck={false}
@@ -193,9 +188,7 @@ export function RemoteAccess() {
             onChange={(e) => setToken(e.target.value)}
           />
           {location.protocol === "http:" && (
-            <p className="text-[12px] text-[var(--ink-3)]">
-              当前使用 HTTP，请确认连接已通过可信的加密组网保护。
-            </p>
+            <p className="text-[12px] text-[var(--ink-3)]">{t`当前使用 HTTP，请确认连接已通过可信的加密组网保护。`}</p>
           )}
           {problem && (
             <p role="alert" className="text-[13px] text-[var(--danger-fg)]">

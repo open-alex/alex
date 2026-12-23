@@ -1,13 +1,14 @@
+import { t } from "@lingui/core/macro";
 import type { ProgressSnapshot, ThreadInfo } from "@/api/client";
 import { stripTitleMarkdown } from "./chatUtils";
 import { waitTime } from "@/lib/workStatus";
 
 export const threadGroups = [
-  ["doing", "正在做", "var(--working-fg)"],
-  ["owner", "等你", "var(--attention-fg)"],
-  ["waiting", "等条件", "var(--ink-2)"],
-  ["interrupted", "已中断", "var(--danger-fg)"],
-  ["ended", "已结束", "var(--ink-3)"],
+  ["doing", t`正在做`, "var(--working-fg)"],
+  ["owner", t`等你`, "var(--attention-fg)"],
+  ["waiting", t`等条件`, "var(--ink-2)"],
+  ["interrupted", t`已中断`, "var(--danger-fg)"],
+  ["ended", t`已结束`, "var(--ink-3)"],
 ] as const;
 
 type State = (typeof threadGroups)[number][0];
@@ -30,7 +31,7 @@ export function threadActivity(th: ThreadInfo, p?: ProgressSnapshot): Activity {
   const wait = p?.conditions?.find(
     (w) => w.thread_id === th.ID && w.mission_id === th.MissionID,
   );
-  const original = stripTitleMarkdown(th.Title) || "未命名对话";
+  const original = stripTitleMarkdown(th.Title) || t`未命名对话`;
   const title =
     wait?.title &&
     ((wait.commit && th.Title.includes(wait.commit)) ||
@@ -55,14 +56,14 @@ export function threadActivity(th: ThreadInfo, p?: ProgressSnapshot): Activity {
       .toLowerCase(),
   });
   if (th.Status === "waiting_approval" || owner?.approval_id)
-    return status("owner", "需要审批");
-  if (th.Status === "paused_quota") return status("owner", "额度不足，等待处理");
+    return status("owner", t`需要审批`);
+  if (th.Status === "paused_quota") return status("owner", t`额度不足，等待处理`);
   if (owner) return status("owner", owner.detail);
   if (["starting", "queued", "running"].includes(th.Status))
     return status(
       "doing",
       (
-        { starting: "正在启动", queued: "排队中", running: "执行中" } as Record<
+        { starting: t`正在启动`, queued: t`排队中`, running: t`执行中` } as Record<
           string,
           string
         >
@@ -72,23 +73,23 @@ export function threadActivity(th: ThreadInfo, p?: ProgressSnapshot): Activity {
   if (waiting)
     return status(
       "waiting",
-      wait?.state === "waiting" ? "等" + wait.target : waiting.detail,
+      wait?.state === "waiting" ? t`等${wait.target}` : waiting.detail,
     );
-  if (th.Status === "interrupted") return status("ended", "已停止");
+  if (th.Status === "interrupted") return status("ended", t`已停止`);
   if (th.Status === "outcome_unknown" || th.Status === "failed")
     return status(
       "interrupted",
-      th.Status === "failed" ? "执行失败" : "结果未确认",
+      th.Status === "failed" ? t`执行失败` : t`结果未确认`,
     );
-  if (th.Status === "detached_external") return status("ended", "已转交终端");
+  if (th.Status === "detached_external") return status("ended", t`已转交终端`);
   if (done)
     return status(
       "ended",
-      done.detail.startsWith("已核验完结") ? "已核验交付" : "已标记完成",
+      done.detail.startsWith("已核验完结") ? t`已核验交付` : t`已标记完成`,
     );
   if (wait?.state === "met" && replied?.wait_id === wait.id)
-    return status("ended", waitTime(wait.last_at) + " 已唤醒 · 已回复");
+    return status("ended", t`${waitTime(wait.last_at)} 已唤醒 · 已回复`);
   if (wait?.state === "intervened" && replied?.wait_id === wait.id)
-    return status("ended", "已人工接管 · 已回复");
-  return status("ended", th.Status === "completed" ? "已回复" : "本轮已结束");
+    return status("ended", t`已人工接管 · 已回复`);
+  return status("ended", th.Status === "completed" ? t`已回复` : t`本轮已结束`);
 }

@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { useState } from "react";
 import type { TelemetryUsageReport, UsageBreakdownRow } from "@/api/client";
 import { Card, CardContent, CardHeader } from "@/components/affect/card-clean";
@@ -25,8 +26,8 @@ export function Breakdown({ report }: Props) {
   return (
     <Card>
       <CardHeader
-        title="用量分布明细"
-        description="按执行器、模型或设备查看总用量及输入缓存命中率"
+        title={t`用量分布明细`}
+        description={t`按执行器、模型或设备查看总用量及输入缓存命中率`}
         action={
           <SegmentedControl
             size="sm"
@@ -35,29 +36,29 @@ export function Breakdown({ report }: Props) {
             value={dim}
             onChange={(v) => setDim(v as Dimension)}
             options={[
-              { value: "harness", label: "按执行器" },
-              { value: "model", label: "按模型" },
-              { value: "node", label: "按设备" },
+              { value: "harness", label: t`按执行器` },
+              { value: "model", label: t`按模型` },
+              { value: "node", label: t`按设备` },
             ]}
           />
         }
       />
       <CardContent>
         {rows.length === 0 ? (
-          <div className="py-4 text-center text-[12.5px] text-[var(--ink-3)]">当前区间无明细记录。</div>
+          <div className="py-4 text-center text-[12.5px] text-[var(--ink-3)]">{t`当前区间无明细记录。`}</div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full border-collapse text-[12.5px]">
               <thead>
                 <tr className="border-b border-[var(--hairline)] text-left text-[11.5px] font-medium text-[var(--ink-3)]">
                   <th className="whitespace-nowrap pb-2 pr-3">
-                    {dim === "harness" ? "执行器" : dim === "model" ? "模型" : "设备"}
+                    {dim === "harness" ? t`执行器` : dim === "model" ? t`模型` : t`设备`}
                   </th>
-                  <th className="w-[34%] whitespace-nowrap pb-2 pr-3">占比</th>
-                  <th className="whitespace-nowrap pb-2 pr-3 text-right">记录</th>
-                  <th className="hidden whitespace-nowrap pb-2 pr-3 text-right sm:table-cell">缓存读 / 命中率</th>
+                  <th className="w-[34%] whitespace-nowrap pb-2 pr-3">{t`占比`}</th>
+                  <th className="whitespace-nowrap pb-2 pr-3 text-right">{t`记录`}</th>
+                  <th className="hidden whitespace-nowrap pb-2 pr-3 text-right sm:table-cell">{t`缓存读 / 命中率`}</th>
                   <th className="whitespace-nowrap pb-2 pr-3 text-right">Token</th>
-                  <th className="whitespace-nowrap pb-2 text-right">费用</th>
+                  <th className="whitespace-nowrap pb-2 text-right">{t`费用`}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--hairline)]">

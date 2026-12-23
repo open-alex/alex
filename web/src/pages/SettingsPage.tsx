@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import {
   Blocks,
   Plug,
@@ -27,7 +28,9 @@ import {
   Settings,
   SlidersHorizontal,
   UserRound,
+  Languages,
 } from "lucide-react";
+import { LanguageCard } from "./LanguageCard";
 import { SkillCard } from "./SkillCard";
 import { InstructionCard } from "./InstructionCard";
 import { useEffect, useState } from "react";
@@ -44,10 +47,10 @@ const errorClass = "text-[12.5px] text-[var(--danger-fg)]";
 const hint = "text-[12px] leading-relaxed text-[var(--ink-3)]";
 const profileKey = ["personalSettings"];
 const fields = [
-  ["preferences", "沟通偏好", 2000],
-  ["style", "助理风格", 1000],
-  ["focus", "近期关注", 1000],
-  ["tools", "常用工具", 1000],
+  ["preferences", t`沟通偏好`, 2000],
+  ["style", t`助理风格`, 1000],
+  ["focus", t`近期关注`, 1000],
+  ["tools", t`常用工具`, 1000],
 ] as const;
 function ReadingField({
   label,
@@ -79,11 +82,11 @@ function ReadingField({
         <strong>{label}</strong>
         <button
           type="button"
-          aria-label={"编辑" + label}
+          aria-label={t`编辑${label}`}
           onClick={() => el.current?.focus()}
         >
           <Pencil size={13} />
-          {value ? "编辑" : "添加"}
+          {value ? t`编辑` : t`添加`}
         </button>
       </div>
       <textarea
@@ -91,7 +94,7 @@ function ReadingField({
         ref={el}
         rows={1}
         value={value}
-        placeholder="未填写"
+        placeholder={t`未填写`}
         maxLength={limit}
         onChange={(e) => change(e.target.value)}
       />
@@ -139,7 +142,7 @@ function PersonalForm({
           disabled={save.isPending}
         >
           <div hidden={scope}>
-            <h2 className="sr-only">个人档案</h2>
+            <h2 className="sr-only">{t`个人档案`}</h2>
             <div className="owner-name">
               <span aria-hidden>
                 {Array.from(draft.name)[0] || <UserRound size={22} />}
@@ -147,15 +150,15 @@ function PersonalForm({
               <div className="min-w-0 flex-1">
                 <input
                   id="profile-name"
-                  aria-label="我的称呼"
+                  aria-label={t`我的称呼`}
                   type="text"
                   autoComplete="off"
                   maxLength={64}
-                  placeholder="填写称呼"
+                  placeholder={t`填写称呼`}
                   value={draft.name}
                   onChange={(e) => edit({ name: e.target.value })}
                 />
-                <label htmlFor="profile-name">修改称呼</label>
+                <label htmlFor="profile-name">{t`修改称呼`}</label>
               </div>
             </div>
             <ProfileSources dirty={dirty} />
@@ -169,33 +172,30 @@ function PersonalForm({
               />
             ))}
             <Link className="profile-link" href="/settings?section=scope">
-              <ShieldCheck size={17} />
-              使用范围
-              <span className={hint}>
+              <ShieldCheck size={17} />{t`使用范围`}<span className={hint}>
                 {[
-                  draft.web_enabled ? "本人网页" : "",
+                  draft.web_enabled ? t`本人网页` : "",
                   (draft.bind_feishu ?? saved.feishu_bound)
-                    ? "飞书本人私聊"
+                    ? t`飞书本人私聊`
                     : "",
                 ]
                   .filter(Boolean)
-                  .join("、") || "尚未共用"}
+                  .join("、") || t`尚未共用`}
               </span>
               <ChevronRight size={15} />
             </Link>
             <Link className="profile-link" href="/knowledge">
-              <BookMarked size={17} />
-              长期记忆<span className={hint}>去知识库管理</span>
+              <BookMarked size={17} />{t`长期记忆`}<span className={hint}>{t`去知识库管理`}</span>
               <ChevronRight size={15} />
             </Link>
           </div>
           <div className={scope ? "space-y-5" : "hidden"}>
-            <h2 className="panel-title">使用范围</h2>
+            <h2 className="panel-title">{t`使用范围`}</h2>
             <div className="border-t border-[var(--hairline)] pt-4">
               <Switch
-                label="在本人网页共用档案"
+                label={t`在本人网页共用档案`}
                 placement="end"
-                description="总台和对话会使用你的称呼、偏好和相关记忆。关闭后，新请求不再附带个人资料，已有记录保留。"
+                description={t`总台和对话会使用你的称呼、偏好和相关记忆。关闭后，新请求不再附带个人资料，已有记录保留。`}
                 checked={draft.web_enabled}
                 onChange={(e) => edit({ web_enabled: e.target.checked })}
               />
@@ -203,49 +203,40 @@ function PersonalForm({
             {(saved.feishu_available || saved.feishu_bound) && (
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 text-[12.5px]">
-                  <Fingerprint className={icon} /> 飞书本人私聊
-                </div>
+                  <Fingerprint className={icon} />{" "}{t`飞书本人私聊`}</div>
                 <Badge
                   size="sm"
                   tone={saved.feishu_bound ? "success" : "neutral"}
                   dot
                 >
-                  {saved.feishu_bound ? "已绑定档案" : "未绑定档案"}
+                  {saved.feishu_bound ? t`已绑定档案` : t`未绑定档案`}
                 </Badge>
               </div>
             )}
             {saved.feishu_available && (
               <Switch
-                label="绑定飞书本人私聊"
+                label={t`绑定飞书本人私聊`}
                 placement="end"
                 checked={draft.bind_feishu ?? saved.feishu_bound}
                 onChange={(e) => edit({ bind_feishu: e.target.checked })}
-                description="保存后仅授权当前已验证的本人私聊。更换机器人后需重新绑定。"
+                description={t`保存后仅授权当前已验证的本人私聊。更换机器人后需重新绑定。`}
               />
             )}
             <div className="rounded-lg bg-[var(--fill)] p-3 text-[13px]">
-              <strong>「我是谁？」回答预览</strong>
-              <p className={hint + " mt-1"}>
-                本人网页 ·{" "}
-                {draft.web_enabled
+              <strong>{t`「我是谁？」回答预览`}</strong>
+              <p className={hint + " mt-1"}>{t`本人网页 · ${draft.web_enabled
                   ? draft.name.trim()
-                    ? "你希望我称呼你为「" + draft.name.trim() + "」。"
-                    : "尚未填写称呼"
-                  : "未开启共用"}
+                    ? t`你希望我称呼你为「${draft.name.trim()}」。`
+                    : t`尚未填写称呼`
+                  : t`未开启共用`}`}
               </p>
               {(saved.feishu_available || saved.feishu_bound) && (
-                <p className={hint}>
-                  飞书私聊 ·{" "}
-                  {(draft.bind_feishu ?? saved.feishu_bound)
-                    ? draft.name.trim() || "尚未填写称呼"
-                    : "未绑定档案"}{" "}
-                  · 群聊不披露
-                </p>
+                <p className={hint}>{t`飞书私聊 · ${(draft.bind_feishu ?? saved.feishu_bound)
+                    ? draft.name.trim() || t`尚未填写称呼`
+                    : t`未绑定档案`} · 群聊不披露`}</p>
               )}
             </div>
-            <p className={hint + " m-0"}>
-              本人网页包括本机直连和已登录的正式站。群聊不自动引用个人档案。
-            </p>
+            <p className={hint + " m-0"}>{t`本人网页包括本机直连和已登录的正式站。群聊不自动引用个人档案。`}</p>
           </div>
         </fieldset>
         <div
@@ -259,10 +250,10 @@ function PersonalForm({
           ) : (
             <span role="status" className={hint}>
               {dirty
-                ? "有未保存的更改"
+                ? t`有未保存的更改`
                 : save.isSuccess
-                  ? "已保存，下轮生效"
-                  : "会话更新自动保存，手动编辑后请保存设置"}
+                  ? t`已保存，下轮生效`
+                  : t`会话更新自动保存，手动编辑后请保存设置`}
             </span>
           )}
           <div className="ml-auto flex items-center gap-2">
@@ -275,9 +266,7 @@ function PersonalForm({
                   save.reset();
                   setDraft(null);
                 }}
-              >
-                撤销更改
-              </Button>
+              >{t`撤销更改`}</Button>
             )}
             <Button
               size="sm"
@@ -285,9 +274,7 @@ function PersonalForm({
               disabled={!dirty || save.isPending}
               loading={save.isPending}
               onClick={() => save.mutate(draft)}
-            >
-              保存设置
-            </Button>
+            >{t`保存设置`}</Button>
           </div>
         </div>
       </CardContent>
@@ -296,23 +283,24 @@ function PersonalForm({
 }
 
 const links = [
-  { label: "知识库与回收区", href: "/knowledge", icon: BookOpen },
-  { label: "模型与执行器", href: "/models", icon: Layers },
-  { label: "消息渠道", href: "/channels", icon: Link2 },
-  { label: "设备与配对", href: "/nodes", icon: Monitor },
-  { label: "自动化与路由", href: "/automations", icon: SlidersHorizontal },
-  { label: "用量与预算", href: "/telemetry", icon: ArrowUpRight },
+  { label: t`知识库与回收区`, href: "/knowledge", icon: BookOpen },
+  { label: t`模型与执行器`, href: "/models", icon: Layers },
+  { label: t`消息渠道`, href: "/channels", icon: Link2 },
+  { label: t`设备与配对`, href: "/nodes", icon: Monitor },
+  { label: t`自动化与路由`, href: "/automations", icon: SlidersHorizontal },
+  { label: t`用量与预算`, href: "/telemetry", icon: ArrowUpRight },
 ];
 
 const sections = [
-  ["profile", "个人档案", UserRound],
-  ["scope", "使用范围", ShieldCheck],
-  ["instructions", "全局指令", ScrollText],
-  ["skills", "技能", Blocks],
-  ["mcp", "MCP 服务", Plug],
-  ["hooks", "Hooks 与插件", Workflow],
-  ["migration", "迁移与机器人", Package],
-  ["more", "其他设置", Settings],
+  ["profile", t`个人档案`, UserRound],
+  ["scope", t`使用范围`, ShieldCheck],
+  ["instructions", t`全局指令`, ScrollText],
+  ["skills", t`技能`, Blocks],
+  ["mcp", t`MCP 服务`, Plug],
+  ["hooks", t`Hooks 与插件`, Workflow],
+  ["migration", t`迁移与机器人`, Package],
+  ["language", "语言 / Language", Languages],
+  ["more", t`其他设置`, Settings],
 ] as const;
 export function SettingsPage() {
   const profile = useQuery({
@@ -331,10 +319,10 @@ export function SettingsPage() {
     <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
       <div className="workspace settings-view" key="settings">
         <div className="ws-title">
-          <h1>设置</h1>
+          <h1>{t`设置`}</h1>
           <select
             className="ws-input md:hidden"
-            aria-label="设置分类"
+            aria-label={t`设置分类`}
             value={current}
             onChange={(e) => go(url(e.target.value))}
           >
@@ -346,15 +334,15 @@ export function SettingsPage() {
           </select>
         </div>
         <div className="settings-layout">
-          <nav aria-label="设置分类" className="hidden md:block">
-            <span className="settings-caption">个人</span>
+          <nav aria-label={t`设置分类`} className="hidden md:block">
+            <span className="settings-caption">{t`个人`}</span>
             {sections.map(([id, title, Icon]) => (
               <div key={id}>
                 {id === "instructions" && (
-                  <span className="settings-caption">助理与能力</span>
+                  <span className="settings-caption">{t`助理与能力`}</span>
                 )}
                 {id === "migration" && (
-                  <span className="settings-caption">管理</span>
+                  <span className="settings-caption">{t`管理`}</span>
                 )}
                 <Link
                   href={url(id)}
@@ -371,7 +359,7 @@ export function SettingsPage() {
               <Card>
                 <CardHeader
                   icon={<LockKeyhole className={icon} />}
-                  title="个人设置暂不可用"
+                  title={t`个人设置暂不可用`}
                   description={profile.error.message}
                 />
                 <CardContent>
@@ -379,9 +367,7 @@ export function SettingsPage() {
                     size="sm"
                     variant="secondary"
                     onClick={() => void profile.refetch()}
-                  >
-                    重试
-                  </Button>
+                  >{t`重试`}</Button>
                 </CardContent>
               </Card>
             ) : profile.data ? (
@@ -397,9 +383,10 @@ export function SettingsPage() {
                 {current === "mcp" && <ConnectorCard />}
                 {current === "hooks" && <ExtensionCard />}
                 {current === "migration" && <TransitionCard />}
+                {current === "language" && <LanguageCard />}
                 {current === "more" && (
                   <Card>
-                    <CardHeader title="其他设置" />
+                    <CardHeader title={t`其他设置`} />
                     <CardContent className="flex flex-col">
                       {links.map(({ href, label, icon: Icon }) => (
                         <Link
@@ -417,7 +404,7 @@ export function SettingsPage() {
                 )}
               </>
             ) : (
-              <p className={hint}>正在加载设置…</p>
+              <p className={hint}>{t`正在加载设置…`}</p>
             )}
           </div>
         </div>

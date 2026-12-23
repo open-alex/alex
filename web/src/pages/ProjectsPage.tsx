@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { ProjectRepositories } from "./ProjectRepositories";
 import { missionDisplay, useWorkStatus } from "@/lib/workStatus";
 import { threadActivity } from "@/components/chat/threadActivity";
@@ -134,13 +135,11 @@ export function ProjectForm({
       onOpenChange={(v) => {
         if (!v) onClose();
       }}
-      title={value ? "编辑项目" : "新建项目"}
-      description="可一次关联多个仓库，也可保留独立的文档目录。"
+      title={value ? t`编辑项目` : t`新建项目`}
+      description={t`可一次关联多个仓库，也可保留独立的文档目录。`}
       footer={
         <div className="flex justify-end gap-2">
-          <Button variant="secondary" onClick={onClose}>
-            取消
-          </Button>
+          <Button variant="secondary" onClick={onClose}>{t`取消`}</Button>
           <Button
             disabled={
               changed ||
@@ -150,24 +149,22 @@ export function ProjectForm({
             }
             loading={save.isPending}
             onClick={() => save.mutate()}
-          >
-            保存项目
-          </Button>
+          >{t`保存项目`}</Button>
         </div>
       }
     >
       <div className={stack}>
         <TextField
-          label="项目名称"
+          label={t`项目名称`}
           value={name}
           onChange={(e) => setName(e.target.value)}
-          placeholder="例如，Alex"
+          placeholder={t`例如，Alex`}
         />
         <TextField
-          label="项目说明"
+          label={t`项目说明`}
           value={description}
           onChange={(e) => setDescription(e.target.value)}
-          placeholder="简述项目用途（可选）"
+          placeholder={t`简述项目用途（可选）`}
         />
         <ProjectRepositories
           name={name}
@@ -177,9 +174,9 @@ export function ProjectForm({
           project={value}
           proposal={proposal}
         />
-        {changed && <p role="alert">建议对应的仓库清单已变化，请重新识别。</p>}
+        {changed && <p role="alert">{t`建议对应的仓库清单已变化，请重新识别。`}</p>}
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <b>工作目录</b>
+          <b>{t`工作目录`}</b>
           <Button
             variant="secondary"
             size="sm"
@@ -193,9 +190,7 @@ export function ProjectForm({
                 nodes.data?.[0];
               setFolders([...folders, { node_id: node?.ID || "", path: "" }]);
             }}
-          >
-            添加目录
-          </Button>
+          >{t`添加目录`}</Button>
         </div>
         {folders.map((f, i) => {
           const node = nodes.data?.find((n) => n.ID === f.node_id);
@@ -210,7 +205,7 @@ export function ProjectForm({
             >
               <div className="flex min-w-0 items-center gap-2">
                 <select
-                  aria-label={"设备 " + (i + 1)}
+                  aria-label={t`设备 ${i + 1}`}
                   className={field + " flex-1"}
                   value={f.node_id}
                   onChange={(e) => {
@@ -218,11 +213,11 @@ export function ProjectForm({
                     setBrowse(e.target.value ? i : null);
                   }}
                 >
-                  <option value="">选择设备</option>
+                  <option value="">{t`选择设备`}</option>
                   {nodes.data?.map((n) => (
                     <option key={n.ID} value={n.ID}>
                       {n.Name}
-                      {n.Status === "online" ? "" : "（离线）"}
+                      {n.Status === "online" ? "" : t`（离线）`}
                     </option>
                   ))}
                 </select>
@@ -233,11 +228,11 @@ export function ProjectForm({
                   disabled={!f.node_id}
                   onClick={() => setBrowse(browse === i ? null : i)}
                 >
-                  {browse === i ? "收起" : "浏览目录"}
+                  {browse === i ? t`收起` : t`浏览目录`}
                 </Button>
                 <button
                   className="rounded-md p-1.5 hover:bg-[var(--fill)]"
-                  aria-label={"移除目录关联 " + (i + 1)}
+                  aria-label={t`移除目录关联 ${i + 1}`}
                   onClick={() => {
                     save.reset();
                     setBrowse(null);
@@ -249,8 +244,8 @@ export function ProjectForm({
               </div>
               <input
                 className={field}
-                aria-label={"目录 " + (i + 1)}
-                placeholder="浏览选择，或粘贴绝对路径、~/ 路径"
+                aria-label={t`目录 ${i + 1}`}
+                placeholder={t`浏览选择，或粘贴绝对路径、~/ 路径`}
                 title={f.path}
                 value={f.path}
                 onChange={(e) => {
@@ -269,7 +264,7 @@ export function ProjectForm({
                 <ProjectDirectoryBrowser
                   key={f.node_id}
                   nodeID={f.node_id}
-                  name={node?.Name || "未知设备"}
+                  name={node?.Name || t`未知设备`}
                   online={node?.Status === "online"}
                   initial={f.path.trim()}
                   onSelect={(path, vcs) => {
@@ -282,9 +277,7 @@ export function ProjectForm({
             </div>
           );
         })}
-        <span className={small}>
-          在所选设备上读取文件夹名称。保存前会检查路径，不复制文件或修改权限。
-        </span>
+        <span className={small}>{t`在所选设备上读取文件夹名称。保存前会检查路径，不复制文件或修改权限。`}</span>
         <Issue error={save.error || nodes.error} />
       </div>
     </Dialog>
@@ -366,18 +359,14 @@ export function ProjectsPage() {
   return (
     <div className="min-w-0 flex-1 overflow-y-auto">
       <header className="flex h-12 items-center justify-between border-b border-[var(--hairline)] px-5">
-        <h1 className="font-semibold">项目</h1>
+        <h1 className="font-semibold">{t`项目`}</h1>
         <div className="flex items-center gap-2">
-          <Link href="/repositories" className="rounded-lg px-2.5 py-1 text-[13px] text-[var(--ink-2)] hover:bg-[var(--fill)]">
-            管理仓库
-          </Link>
+          <Link href="/repositories" className="rounded-lg px-2.5 py-1 text-[13px] text-[var(--ink-2)] hover:bg-[var(--fill)]">{t`管理仓库`}</Link>
           <Button
             size="sm"
             icon={<Plus size={15} />}
             onClick={() => setDialog("create")}
-          >
-            新建项目
-          </Button>
+          >{t`新建项目`}</Button>
         </div>
       </header>
       <div className="mx-auto max-w-[1150px] px-5 py-6 max-md:px-3">
@@ -388,29 +377,25 @@ export function ProjectsPage() {
         />
         {draftId && inventory.error && <Issue error={inventory.error} />}
         {proposal?.project_id && projects.data && !p && (
-          <p role="alert">建议所对应的项目已不存在。</p>
+          <p role="alert">{t`建议所对应的项目已不存在。`}</p>
         )}
         {projects.isLoading ? (
-          <p>正在加载项目…</p>
+          <p>{t`正在加载项目…`}</p>
         ) : !list.length && !projects.error ? (
           <div className="mx-auto mt-[10vh] max-w-[470px] rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-8 text-center">
             <FolderKanban
               size={34}
               className="mx-auto mb-4 text-[var(--working-fg)]"
             />
-            <h2 className="mb-2 text-[19px] font-semibold">
-              把相关工作放进一个项目
-            </h2>
-            <p className="mb-5 leading-relaxed text-[var(--ink-2)]">
-              例如，创建「Alex」，把跨设备测试和版本发布放在一起。每个事项都能找到原对话，也可以为不同设备指定工作目录。
-            </p>
-            <Button onClick={() => setDialog("create")}>创建第一个项目</Button>
-            <p className={small + " mt-4"}>临时对话和独立事项无需选择项目。</p>
+            <h2 className="mb-2 text-[19px] font-semibold">{t`把相关工作放进一个项目`}</h2>
+            <p className="mb-5 leading-relaxed text-[var(--ink-2)]">{t`例如，创建「Alex」，把跨设备测试和版本发布放在一起。每个事项都能找到原对话，也可以为不同设备指定工作目录。`}</p>
+            <Button onClick={() => setDialog("create")}>{t`创建第一个项目`}</Button>
+            <p className={small + " mt-4"}>{t`临时对话和独立事项无需选择项目。`}</p>
           </div>
         ) : (
           <div className="grid items-start gap-5 lg:grid-cols-[240px_minmax(0,1fr)]">
             <Card>
-              <CardHeader title="全部项目" />
+              <CardHeader title={t`全部项目`} />
               <CardContent>
                 {list.map((x) => (
                   <Link
@@ -439,14 +424,11 @@ export function ProjectsPage() {
                     size="sm"
                     variant="secondary"
                     onClick={() => setDialog("edit")}
-                  >
-                    编辑项目
-                  </Button>
+                  >{t`编辑项目`}</Button>
                 </div>
                 {!!p.repositories?.length && (
                   <section className="rounded-xl border border-[var(--hairline)] p-4">
-                    <h3 className="mb-2 font-semibold">
-                      关联仓库 · {p.repositories.length}
+                    <h3 className="mb-2 font-semibold">{t`关联仓库 · ${p.repositories.length}`}
                     </h3>
                     {p.repositories.map((r) => (
                       <details
@@ -456,18 +438,14 @@ export function ProjectsPage() {
                         <summary className="cursor-pointer break-all">
                           <strong>{r.alias || r.name}</strong>
                           {r.primary && (
-                            <span className="ml-2 text-[var(--working-fg)]">
-                              主仓
-                            </span>
+                            <span className="ml-2 text-[var(--working-fg)]">{t`主仓`}</span>
                           )}{" "}
-                          · {r.remote || "本地仓库"}
-                          {r.metadata_only && " · 仅资料关联，未授权执行"}
+                          · {r.remote || t`本地仓库`}
+                          {r.metadata_only && t` · 仅资料关联，未授权执行`}
                         </summary>
-                        <Link href={"/repositories?repo=" + encodeURIComponent(r.id)} className="inline-block py-2 text-[var(--working-fg)]">
-                          查看仓库详情
-                        </Link>
+                        <Link href={"/repositories?repo=" + encodeURIComponent(r.id)} className="inline-block py-2 text-[var(--working-fg)]">{t`查看仓库详情`}</Link>
                         {r.reason && (
-                          <p className="py-2">关联依据 · {r.reason}</p>
+                          <p className="py-2">{t`关联依据 · ${r.reason}`}</p>
                         )}
                         {p.folders
                           .filter((f) => f.repository_id === r.id)
@@ -477,7 +455,7 @@ export function ProjectsPage() {
                               className={small + " break-all"}
                             >
                               {nodes.data?.find((n) => n.ID === f.node_id)
-                                ?.Name ?? "离线设备"}{" "}
+                                ?.Name ?? t`离线设备`}{" "}
                               · {f.path}
                             </div>
                           ))}
@@ -491,12 +469,10 @@ export function ProjectsPage() {
                   </p>
                 )}
                 <Card>
-                  <CardHeader title="项目事项" />
+                  <CardHeader title={t`项目事项`} />
                   <CardContent>
                     <div className="flex flex-wrap gap-2">
-                      <Button size="sm" onClick={() => setDialog("mission")}>
-                        新建事项
-                      </Button>
+                      <Button size="sm" onClick={() => setDialog("mission")}>{t`新建事项`}</Button>
                       <Button
                         size="sm"
                         variant="secondary"
@@ -505,9 +481,7 @@ export function ProjectsPage() {
                           link.reset();
                           setDialog("link");
                         }}
-                      >
-                        关联已有事项
-                      </Button>
+                      >{t`关联已有事项`}</Button>
                     </div>
                     {mine.map((m) => (
                       <Link
@@ -524,14 +498,12 @@ export function ProjectsPage() {
                       </Link>
                     ))}
                     {!mine.length && (
-                      <p className={small + " mt-3"}>
-                        还没有事项。可以直接关联已有事项，原对话会一起显示。
-                      </p>
+                      <p className={small + " mt-3"}>{t`还没有事项。可以直接关联已有事项，原对话会一起显示。`}</p>
                     )}
                   </CardContent>
                 </Card>
                 <Card>
-                  <CardHeader title="最近的项目对话" />
+                  <CardHeader title={t`最近的项目对话`} />
                   <CardContent>
                     {chats.map((t) => (
                       <Link key={t.ID} className={row} href={"/c/" + t.ID}>
@@ -542,16 +514,14 @@ export function ProjectsPage() {
                       </Link>
                     ))}
                     {!chats.length && (
-                      <p className={small}>
-                        事项关联对话后，可以在这里继续讨论。
-                      </p>
+                      <p className={small}>{t`事项关联对话后，可以在这里继续讨论。`}</p>
                     )}
                   </CardContent>
                 </Card>
                 <Card>
                   <CardHeader
-                    title="工作目录"
-                    description="在事项中发起新对话时可指定这些目录。"
+                    title={t`工作目录`}
+                    description={t`在事项中发起新对话时可指定这些目录。`}
                   />
                   <CardContent>
                     {p.folders.map((f) => (
@@ -562,7 +532,7 @@ export function ProjectsPage() {
                         <FolderOpen className="shrink-0" size={16} />
                         <span>
                           {nodes.data?.find((n) => n.ID === f.node_id)?.Name ||
-                            "设备不可用"}
+                            t`设备不可用`}
                         </span>
                         <code className="col-span-2 col-start-2 row-start-2 min-w-0 break-all">
                           {f.path}
@@ -576,15 +546,13 @@ export function ProjectsPage() {
                       <Button
                         variant="secondary"
                         onClick={() => setDialog("edit")}
-                      >
-                        设置工作目录
-                      </Button>
+                      >{t`设置工作目录`}</Button>
                     )}
                   </CardContent>
                 </Card>
               </div>
             ) : (
-              <p>找不到此项目，请选择其他项目。</p>
+              <p>{t`找不到此项目，请选择其他项目。`}</p>
             )}
           </div>
         )}
@@ -604,8 +572,8 @@ export function ProjectsPage() {
       )}
       <Dialog
         open={dialog === "link"}
-        title="关联已有事项"
-        description="只列出未归类的事项，关联时不会自动执行。"
+        title={t`关联已有事项`}
+        description={t`只列出未归类的事项，关联时不会自动执行。`}
         onOpenChange={(v) => {
           if (!v) setDialog(null);
         }}
@@ -613,12 +581,12 @@ export function ProjectsPage() {
         <div className={stack}>
           <select
             className={field}
-            aria-label="选择独立事项"
+            aria-label={t`选择独立事项`}
             value={mid}
             onChange={(e) => setMid(e.target.value)}
           >
             <option value="">
-              {independent.length ? "选择独立事项" : "没有可关联的独立事项"}
+              {independent.length ? t`选择独立事项` : t`没有可关联的独立事项`}
             </option>
             {independent.map((m) => (
               <option key={m.ID} value={m.ID}>
@@ -631,9 +599,7 @@ export function ProjectsPage() {
             disabled={!independent.some((m) => m.ID === mid)}
             loading={link.isPending}
             onClick={() => link.mutate()}
-          >
-            确认关联
-          </Button>
+          >{t`确认关联`}</Button>
         </div>
       </Dialog>
     </div>

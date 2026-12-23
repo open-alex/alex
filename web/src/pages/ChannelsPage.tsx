@@ -1,3 +1,5 @@
+import { t } from "@lingui/core/macro";
+import { Trans } from "@lingui/react/macro";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
@@ -72,7 +74,7 @@ export function ChannelsPage() {
 
   // QR wizard state
   const [regBrand, setRegBrand] = useState<"feishu" | "lark">("feishu");
-  const [regBotName, setRegBotName] = useState("Alex 助理");
+  const [regBotName, setRegBotName] = useState(t`Alex 助理`);
   const [regSession, setRegSession] = useState<FeishuRegisterStartResponse | null>(null);
   const [regResult, setRegResult] = useState<{
     app_id?: string;
@@ -89,7 +91,7 @@ export function ChannelsPage() {
 
   // Manual / edit form state
   const [manualBrand, setManualBrand] = useState<"feishu" | "lark">("feishu");
-  const [manualName, setManualName] = useState("Alex 助理");
+  const [manualName, setManualName] = useState(t`Alex 助理`);
   const [manualAppID, setManualAppID] = useState("");
   const [manualSecret, setManualSecret] = useState("");
   const [manualOwner, setManualOwner] = useState("");
@@ -125,7 +127,7 @@ export function ChannelsPage() {
 
   const tierOptions = useMemo(() => {
     const list = tiersQ.data?.tiers ?? [];
-    if (list.length === 0) return [{ value: "workhorse", label: "日常主力 (workhorse)" }];
+    if (list.length === 0) return [{ value: "workhorse", label: t`日常主力 (workhorse)` }];
     return list.map((t) => ({ value: t.id, label: `${t.name} (${t.id})` }));
   }, [tiersQ.data]);
 
@@ -134,7 +136,7 @@ export function ChannelsPage() {
   const openManualWithSaved = () => {
     setTestResult(null);
     setManualBrand(savedCfg?.brand === "lark" ? "lark" : "feishu");
-    setManualName(savedCfg?.display_name || "Alex 助理");
+    setManualName(savedCfg?.display_name || t`Alex 助理`);
     setManualAppID(savedCfg?.app_id || "");
     setManualSecret("");
     setManualOwner(savedCfg?.owner_open_id || "");
@@ -151,7 +153,7 @@ export function ChannelsPage() {
   };
 
   const startRegMut = useMutation({
-    mutationFn: () => api.startFeishuRegister({ bot_name: regBotName.trim() || "Alex 助理", brand: regBrand }),
+    mutationFn: () => api.startFeishuRegister({ bot_name: regBotName.trim() || t`Alex 助理`, brand: regBrand }),
     onSuccess: (res) => {
       setNotice(null);
       setRegSession(res);
@@ -226,7 +228,7 @@ export function ChannelsPage() {
       }),
     onSuccess: (res) => setTestResult(res),
     onError: (err: Error) =>
-      setTestResult({ ok: false, brand: manualBrand, error: err.message, hint: "请检查网络或 Hub 服务日志。" }),
+      setTestResult({ ok: false, brand: manualBrand, error: err.message, hint: t`请检查网络或 Hub 服务日志。` }),
   });
 
   const saveManualMut = useMutation({
@@ -244,7 +246,7 @@ export function ChannelsPage() {
         enabled: true,
         mode: manualMode,
         brand: manualBrand,
-        display_name: manualName.trim() || "Alex 助理",
+        display_name: manualName.trim() || t`Alex 助理`,
         app_id: manualAppID.trim(),
         owner_open_id: staleOwner ? "" : manualOwner.trim(),
         base_url: manualMode === "http" ? manualBaseURL.trim() : "",
@@ -260,7 +262,7 @@ export function ChannelsPage() {
       qc.setQueryData(["feishu", "config"], saved);
       setManualSecret("");
       setQuickDirty(false);
-      setNotice({ tone: "ok", text: "渠道配置已保存，监听已启动。" });
+      setNotice({ tone: "ok", text: t`渠道配置已保存，监听已启动。` });
       setViewMode("connected");
       invalidateAll();
     },
@@ -269,7 +271,7 @@ export function ChannelsPage() {
 
   const saveQuickMut = useMutation({
     mutationFn: () => {
-      if (!savedCfg) throw new Error("请等待渠道配置加载完成");
+      if (!savedCfg) throw new Error(t`请等待渠道配置加载完成`);
       return api.updateFeishuConfig({
         ...savedCfg,
         context_window: Number(quickWindow),
@@ -280,7 +282,7 @@ export function ChannelsPage() {
     onSuccess: (saved) => {
       qc.setQueryData(["feishu", "config"], saved);
       setQuickDirty(false);
-      setNotice({ tone: "ok", text: "已更新消息展示模式、上下文窗口与默认档位。" });
+      setNotice({ tone: "ok", text: t`已更新消息展示模式、上下文窗口与默认档位。` });
       invalidateAll();
     },
     onError: (err: Error) => setNotice({ tone: "err", text: err.message }),
@@ -292,7 +294,7 @@ export function ChannelsPage() {
       invalidateAll();
       setNotice({
         tone: st.last_error ? "err" : "ok",
-        text: st.running ? "已启动监听。" : "已停止监听。",
+        text: st.running ? t`已启动监听。` : t`已停止监听。`,
       });
     },
     onError: (err: Error) => setNotice({ tone: "err", text: err.message }),
@@ -300,7 +302,7 @@ export function ChannelsPage() {
 
   const testMsgMut = useMutation({
     mutationFn: api.sendFeishuTestMessage,
-    onSuccess: () => setNotice({ tone: "ok", text: "Schema 2.0 测试卡片已发送至绑定的 Owner OpenID。" }),
+    onSuccess: () => setNotice({ tone: "ok", text: t`Schema 2.0 测试卡片已发送至绑定的 Owner OpenID。` }),
     onError: (err: Error) => setNotice({ tone: "err", text: err.message }),
   });
 
@@ -309,7 +311,7 @@ export function ChannelsPage() {
     onSuccess: () => {
       setConfirmUnbind(false);
       setQuickDirty(false);
-      setNotice({ tone: "info", text: "已解绑飞书机器人并清除 Vault 中的密钥。" });
+      setNotice({ tone: "info", text: t`已解绑飞书机器人并清除 Vault 中的密钥。` });
       setViewMode("empty");
       invalidateAll();
     },
@@ -317,21 +319,21 @@ export function ChannelsPage() {
   });
 
   const topBadge = status?.last_error
-    ? { tone: "danger" as const, label: "连接异常" }
+    ? { tone: "danger" as const, label: t`连接异常` }
     : status?.needs_owner
-      ? { tone: "warning" as const, label: "没填你的账号" }
+      ? { tone: "warning" as const, label: t`没填你的账号` }
       : status?.running
-        ? { tone: "success" as const, label: "运行中" }
+        ? { tone: "success" as const, label: t`运行中` }
         : configured
-          ? { tone: "warning" as const, label: "已停止" }
-          : { tone: "neutral" as const, label: "未接入" };
+          ? { tone: "warning" as const, label: t`已停止` }
+          : { tone: "neutral" as const, label: t`未接入` };
 
   return (
     <div className="flex h-full min-h-0 flex-col">
       <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-[var(--border)] bg-[var(--surface)] px-5 max-md:px-4">
         <div className="flex min-w-0 items-center gap-2.5">
           <Link2 className="size-4 shrink-0 text-[var(--ink-2)]" strokeWidth={1.75} />
-          <h1 className="m-0 truncate text-[14px] font-semibold">渠道</h1>
+          <h1 className="m-0 truncate text-[14px] font-semibold">{t`渠道`}</h1>
           <Badge size="sm" tone={topBadge.tone} dot>
             {topBadge.label}
           </Badge>
@@ -345,8 +347,8 @@ export function ChannelsPage() {
               icon={<Plus className="size-3.5" strokeWidth={1.75} />}
               onClick={() => setViewMode("qr-form")}
             >
-              <span className="hidden sm:inline">重新扫码接入</span>
-              <span className="sm:hidden">重绑</span>
+              <span className="hidden sm:inline">{t`重新扫码接入`}</span>
+              <span className="sm:hidden">{t`重绑`}</span>
             </Button>
           ) : (
             <Button
@@ -354,9 +356,7 @@ export function ChannelsPage() {
               variant="primary"
               icon={<Plus className="size-3.5" strokeWidth={1.75} />}
               onClick={() => setViewMode("qr-form")}
-            >
-              接入飞书 / Lark
-            </Button>
+            >{t`接入飞书 / Lark`}</Button>
           )}
         </div>
       </header>
@@ -379,25 +379,22 @@ export function ChannelsPage() {
                 type="button"
                 className="shrink-0 text-[11.5px] opacity-80 hover:opacity-100"
                 onClick={() => setNotice(null)}
-              >
-                关闭
-              </button>
+              >{t`关闭`}</button>
             </div>
           )}
 
           {statusQ.isLoading && viewMode === "auto" ? (
             <div className="flex items-center gap-2 py-8 text-[13px] text-[var(--ink-3)]">
-              <Spinner size={14} /> 正在读取渠道状态…
-            </div>
+              <Spinner size={14} />{" "}{t`正在读取渠道状态…`}</div>
           ) : null}
 
           {/* 1. Empty Channel Directory */}
           {!statusQ.isLoading && effectiveView === "empty" && (
             <Card>
               <CardHeader
-                title="连接消息渠道"
-                description="在手机或 IM 里直接派活、审批、接收长程任务进展。默认走 WebSocket 出站长连接，无需公网域名或内网穿透。"
-                action={<Badge size="sm" tone="info">Vault 加密凭证</Badge>}
+                title={t`连接消息渠道`}
+                description={t`在手机或 IM 里直接派活、审批、接收长程任务进展。默认走 WebSocket 出站长连接，无需公网域名或内网穿透。`}
+                action={<Badge size="sm" tone="info">{t`Vault 加密凭证`}</Badge>}
               />
               <CardContent className="flex flex-col gap-3">
                 <div className="flex flex-col gap-3 rounded-xl border border-[var(--border)] bg-[var(--card)] p-4 sm:flex-row sm:items-center sm:justify-between">
@@ -405,21 +402,17 @@ export function ChannelsPage() {
                     <ChannelLogo channel="feishu" size="lg" variant="tile" />
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-[14px] font-semibold">飞书 / Lark 机器人</span>
-                        <Badge size="sm" tone="success">推荐</Badge>
+                        <span className="text-[14px] font-semibold">{t`飞书 / Lark 机器人`}</span>
+                        <Badge size="sm" tone="success">{t`推荐`}</Badge>
                       </div>
-                      <p className="mt-0.5 text-[12.5px] text-[var(--ink-3)]">
+                      <p className="mt-0.5 text-[12.5px] text-[var(--ink-3)]"><Trans>
                         扫码一键创建并自动配齐权限与事件 · 无需本机安装 <code className="font-mono">lark-cli</code> · 凭证仅存 Hub Vault
-                      </p>
+                      </Trans></p>
                     </div>
                   </div>
                   <div className="flex shrink-0 flex-wrap gap-2">
-                    <Button size="sm" variant="secondary" onClick={openManualWithSaved}>
-                      手动填写凭证
-                    </Button>
-                    <Button size="sm" variant="primary" onClick={() => setViewMode("qr-form")}>
-                      一键扫码接入
-                    </Button>
+                    <Button size="sm" variant="secondary" onClick={openManualWithSaved}>{t`手动填写凭证`}</Button>
+                    <Button size="sm" variant="primary" onClick={() => setViewMode("qr-form")}>{t`一键扫码接入`}</Button>
                   </div>
                 </div>
 
@@ -430,10 +423,10 @@ export function ChannelsPage() {
                     </span>
                     <div className="min-w-0">
                       <div className="text-[13.5px] font-semibold">Slack</div>
-                      <div className="text-[12px] text-[var(--ink-3)]">Socket Mode 长连接接入</div>
+                      <div className="text-[12px] text-[var(--ink-3)]">{t`Socket Mode 长连接接入`}</div>
                     </div>
                   </div>
-                  <Badge size="sm" className="shrink-0">后续支持</Badge>
+                  <Badge size="sm" className="shrink-0">{t`后续支持`}</Badge>
                 </div>
 
                 <div className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 opacity-65">
@@ -442,11 +435,11 @@ export function ChannelsPage() {
                       WH
                     </span>
                     <div className="min-w-0">
-                      <div className="text-[13.5px] font-semibold">通用 Webhook / 自定义渠道</div>
-                      <div className="text-[12px] text-[var(--ink-3)]">对外事件推送与入站签名验证</div>
+                      <div className="text-[13.5px] font-semibold">{t`通用 Webhook / 自定义渠道`}</div>
+                      <div className="text-[12px] text-[var(--ink-3)]">{t`对外事件推送与入站签名验证`}</div>
                     </div>
                   </div>
-                  <Badge size="sm" className="shrink-0">后续支持</Badge>
+                  <Badge size="sm" className="shrink-0">{t`后续支持`}</Badge>
                 </div>
               </CardContent>
             </Card>
@@ -457,17 +450,15 @@ export function ChannelsPage() {
             <Card>
               <CardHeader
                 icon={<ChannelLogo channel="feishu" size="md" variant="tile" />}
-                title="接入飞书 / Lark 机器人"
-                description="在手机或桌面飞书里确认一次，Alex 自动创建机器人、配齐最小权限并建立长连接。"
+                title={t`接入飞书 / Lark 机器人`}
+                description={t`在手机或桌面飞书里确认一次，Alex 自动创建机器人、配齐最小权限并建立长连接。`}
                 action={
                   <Button
                     size="sm"
                     variant="ghost"
                     icon={<ArrowLeft className="size-3.5" strokeWidth={1.75} />}
                     onClick={() => setViewMode(configured ? "connected" : "empty")}
-                  >
-                    返回
-                  </Button>
+                  >{t`返回`}</Button>
                 }
               />
               <CardContent className="flex flex-col gap-4">
@@ -477,55 +468,49 @@ export function ChannelsPage() {
                     onClick={() => setViewMode("qr-form")}
                     className="flex flex-col gap-1 rounded-xl border border-[var(--primary)] bg-[var(--card)] p-3.5 text-left"
                   >
-                    <span className="text-[13px] font-semibold">扫码 / 一键创建（推荐）</span>
-                    <span className="text-[12px] text-[var(--ink-3)]">零手动复制密钥 · 自动绑定 Owner OpenID</span>
+                    <span className="text-[13px] font-semibold">{t`扫码 / 一键创建（推荐）`}</span>
+                    <span className="text-[12px] text-[var(--ink-3)]">{t`零手动复制密钥 · 自动绑定 Owner OpenID`}</span>
                   </button>
                   <button
                     type="button"
                     onClick={openManualWithSaved}
                     className="flex flex-col gap-1 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5 text-left transition-colors hover:border-[var(--border-strong)]"
                   >
-                    <span className="text-[13px] font-semibold">手动接入已有应用</span>
-                    <span className="text-[12px] text-[var(--ink-3)]">已有自建应用，填写 App ID / App Secret</span>
+                    <span className="text-[13px] font-semibold">{t`手动接入已有应用`}</span>
+                    <span className="text-[12px] text-[var(--ink-3)]">{t`已有自建应用，填写 App ID / App Secret`}</span>
                   </button>
                 </div>
 
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div className="flex flex-col gap-1.5">
-                    <label className="text-[12px] font-medium text-[var(--ink-2)]">账号区域</label>
+                    <label className="text-[12px] font-medium text-[var(--ink-2)]">{t`账号区域`}</label>
                     <SegmentedControl
                       size="sm"
                       fullWidth
                       value={regBrand}
                       onChange={(v) => setRegBrand(v === "lark" ? "lark" : "feishu")}
                       options={[
-                        { value: "feishu", label: "飞书国内版" },
-                        { value: "lark", label: "Lark 国际版" },
+                        { value: "feishu", label: t`飞书国内版` },
+                        { value: "lark", label: t`Lark 国际版` },
                       ]}
                     />
-                    <span className="text-[11.5px] text-[var(--ink-3)]">
-                      扫码后若租户所属区域不同，会自动切换对应域名。
-                    </span>
+                    <span className="text-[11.5px] text-[var(--ink-3)]">{t`扫码后若租户所属区域不同，会自动切换对应域名。`}</span>
                   </div>
                   <div className="flex flex-col gap-1.5">
-                    <label className="text-[12px] font-medium text-[var(--ink-2)]">机器人显示名称</label>
+                    <label className="text-[12px] font-medium text-[var(--ink-2)]">{t`机器人显示名称`}</label>
                     <TextField
                       value={regBotName}
                       onChange={(e) => setRegBotName(e.target.value)}
                       maxLength={32}
-                      placeholder="Alex 助理"
-                      aria-label="机器人显示名称"
+                      placeholder={t`Alex 助理`}
+                      aria-label={t`机器人显示名称`}
                     />
-                    <span className="text-[11.5px] text-[var(--ink-3)]">
-                      群聊与私聊里展示的名称，之后可在开放平台修改。
-                    </span>
+                    <span className="text-[11.5px] text-[var(--ink-3)]">{t`群聊与私聊里展示的名称，之后可在开放平台修改。`}</span>
                   </div>
                 </div>
 
                 <details className="rounded-xl border border-[var(--hairline)] bg-[var(--surface)] px-3.5 py-2.5 text-[12px]">
-                  <summary className="cursor-pointer font-medium text-[var(--ink-2)]">
-                    将自动申请哪些最小权限与事件？
-                  </summary>
+                  <summary className="cursor-pointer font-medium text-[var(--ink-2)]">{t`将自动申请哪些最小权限与事件？`}</summary>
                   <div className="mt-2.5 flex flex-col gap-2 text-[var(--ink-2)]">
                     <div className="flex flex-wrap gap-1.5">
                       {RECOMMENDED_SCOPES.map((s) => (
@@ -545,29 +530,21 @@ export function ChannelsPage() {
                 </details>
 
                 <details className="rounded-xl border border-[var(--hairline)] bg-[var(--surface)] px-3.5 py-2.5 text-[12px]">
-                  <summary className="cursor-pointer font-medium text-[var(--ink-2)]">
-                    高级 / 开发者接入（lark_cli / HTTP 沙箱兼容）
-                  </summary>
+                  <summary className="cursor-pointer font-medium text-[var(--ink-2)]">{t`高级 / 开发者接入（lark_cli / HTTP 沙箱兼容）`}</summary>
                   <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[var(--ink-3)]">
-                    <span>保留用于本地开发或 G23–G28 Mock 沙箱；可在手动配置页切换接入模式。</span>
-                    <Button size="sm" variant="secondary" onClick={openManualWithSaved}>
-                      前往手动/高级配置
-                    </Button>
+                    <span>{t`保留用于本地开发或 G23–G28 Mock 沙箱；可在手动配置页切换接入模式。`}</span>
+                    <Button size="sm" variant="secondary" onClick={openManualWithSaved}>{t`前往手动/高级配置`}</Button>
                   </div>
                 </details>
 
                 <div className="flex flex-col items-start gap-3 border-t border-[var(--hairline)] pt-3 sm:flex-row sm:items-center sm:justify-between">
-                  <span className="text-[12px] text-[var(--ink-3)]">
-                    App Secret 仅写入 Hub AES-GCM Vault，绝不回显或注入 CLI ENV。
-                  </span>
+                  <span className="text-[12px] text-[var(--ink-3)]">{t`App Secret 仅写入 Hub AES-GCM Vault，绝不回显或注入 CLI ENV。`}</span>
                   <Button
                     variant="primary"
                     loading={startRegMut.isPending}
                     disabled={startRegMut.isPending}
                     onClick={() => startRegMut.mutate()}
-                  >
-                    生成扫码与确认链接
-                  </Button>
+                  >{t`生成扫码与确认链接`}</Button>
                 </div>
               </CardContent>
             </Card>
@@ -578,12 +555,10 @@ export function ChannelsPage() {
             <Card>
               <CardHeader
                 icon={<ChannelLogo channel="feishu" size="md" variant="tile" />}
-                title={`等待你在${regSession.brand === "lark" ? " Lark " : "飞书"}中确认创建`}
-                description="手机扫码或点桌面直达按钮都可以，确认后本页自动进入下一步。"
+                title={t`等待你在${regSession.brand === "lark" ? " Lark " : t`飞书`}中确认创建`}
+                description={t`手机扫码或点桌面直达按钮都可以，确认后本页自动进入下一步。`}
                 action={
-                  <Badge size="sm" tone="info" icon={<Spinner size={11} />}>
-                    正在自动轮询
-                  </Badge>
+                  <Badge size="sm" tone="info" icon={<Spinner size={11} />}>{t`正在自动轮询`}</Badge>
                 }
               />
               <CardContent className="flex flex-col gap-5">
@@ -594,16 +569,14 @@ export function ChannelsPage() {
                       // Safe: generated strictly server-side by rsc.io/qr from RFC 8628 URL.
                       dangerouslySetInnerHTML={{ __html: regSession.qr_svg }}
                     />
-                    <span className="font-mono text-[10.5px] text-[#6b6b6b]">
-                      手机扫码一键创建
-                    </span>
+                    <span className="font-mono text-[10.5px] text-[#6b6b6b]">{t`手机扫码一键创建`}</span>
                   </div>
 
                   <div className="flex min-w-0 flex-col gap-3 text-[13px] text-[var(--ink-2)]">
                     <ol className="m-0 flex list-decimal flex-col gap-1.5 pl-5">
-                      <li><strong>手机端</strong>：打开飞书 / Lark App 扫左侧二维码并确认创建。</li>
-                      <li><strong>桌面端</strong>：也可以直接点下方「在飞书打开确认」。</li>
-                      <li>确认后自动回填 App ID / App Secret / Owner OpenID 并启动长连接。</li>
+                      <li><Trans><strong>手机端</strong>：打开飞书 / Lark App 扫左侧二维码并确认创建。</Trans></li>
+                      <li><Trans><strong>桌面端</strong>：也可以直接点下方「在飞书打开确认」。</Trans></li>
+                      <li>{t`确认后自动回填 App ID / App Secret / Owner OpenID 并启动长连接。`}</li>
                     </ol>
 
                     <div className="flex flex-wrap items-center gap-2 pt-1">
@@ -613,7 +586,7 @@ export function ChannelsPage() {
                         rel="noopener noreferrer"
                         className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[var(--primary)] px-3.5 text-[12.5px] font-medium text-[var(--on-primary)] no-underline hover:bg-[var(--primary-hover)]"
                       >
-                        <span>在{regSession.brand === "lark" ? " Lark " : "飞书"}打开确认</span>
+                        <span>{t`在${regSession.brand === "lark" ? " Lark " : t`飞书`}打开确认`}</span>
                         <ExternalLink className="size-3.5" strokeWidth={1.75} />
                       </a>
                       <Button
@@ -627,31 +600,27 @@ export function ChannelsPage() {
                           });
                         }}
                       >
-                        {copiedLink ? "已复制链接" : "复制链接"}
+                        {copiedLink ? t`已复制链接` : t`复制链接`}
                       </Button>
                     </div>
 
                     <div className="flex flex-wrap gap-x-5 gap-y-1 text-[12px] text-[var(--ink-3)]">
                       {regSession.user_code && (
-                        <span>
+                        <span><Trans>
                           确认码：<strong className="font-mono text-[var(--ink)]">{regSession.user_code}</strong>
-                        </span>
+                        </Trans></span>
                       )}
-                      <span>
+                      <span><Trans>
                         有效期剩余：<strong className="font-mono tabular-nums text-[var(--ink)]">{formatCountdown(regSession.expires_at, nowMs)}</strong>
-                      </span>
+                      </Trans></span>
                       <span className="font-mono">{regSession.domain}</span>
                     </div>
                   </div>
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--hairline)] pt-3">
-                  <Button size="sm" variant="ghost" onClick={() => setViewMode("qr-form")}>
-                    ← 返回上一步
-                  </Button>
-                  <Button size="sm" variant="secondary" onClick={openManualWithSaved}>
-                    扫不了码？改用手动填写
-                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => setViewMode("qr-form")}>{t`← 返回上一步`}</Button>
+                  <Button size="sm" variant="secondary" onClick={openManualWithSaved}>{t`扫不了码？改用手动填写`}</Button>
                 </div>
               </CardContent>
             </Card>
@@ -662,11 +631,11 @@ export function ChannelsPage() {
             <Card>
               <CardHeader
                 icon={<ChannelLogo channel="feishu" size="md" variant="tile" />}
-                title={`「${regResult?.display_name || "Alex 助理"}」已创建并接入`}
-                description="凭证已加密写入 Hub Vault，已发起 WebSocket 长连接。"
+                title={t`「${regResult?.display_name || t`Alex 助理`}」已创建并接入`}
+                description={t`凭证已加密写入 Hub Vault，已发起 WebSocket 长连接。`}
                 action={
                   <Badge size="sm" tone={regResult?.last_error ? "danger" : "success"} dot>
-                    {regResult?.last_error ? "需排查" : "长连接运行中"}
+                    {regResult?.last_error ? t`需排查` : t`长连接运行中`}
                   </Badge>
                 }
               />
@@ -677,35 +646,29 @@ export function ChannelsPage() {
                     <div className="mt-0.5 font-mono text-[12.5px] font-medium">{maskSecretId(regResult?.app_id)}</div>
                   </div>
                   <div className="rounded-lg border border-[var(--hairline)] bg-[var(--surface)] px-3.5 py-2.5">
-                    <div className="text-[11px] text-[var(--ink-3)]">已绑定 Owner OpenID</div>
+                    <div className="text-[11px] text-[var(--ink-3)]">{t`已绑定 Owner OpenID`}</div>
                     <div className="mt-0.5 font-mono text-[12.5px] font-medium">{maskSecretId(regResult?.owner_open_id)}</div>
                   </div>
                 </div>
                 <div className="flex items-start gap-2.5 rounded-xl border border-[var(--success)]/30 bg-[var(--success-soft)] px-4 py-3 text-[12.5px]">
                   <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-[var(--success-fg)]" strokeWidth={1.75} />
                   <div>
-                    <div className="font-semibold text-[var(--success-fg)]">下一步：发第一条消息验证</div>
-                    <div className="mt-0.5 text-[var(--ink-2)]">
+                    <div className="font-semibold text-[var(--success-fg)]">{t`下一步：发第一条消息验证`}</div>
+                    <div className="mt-0.5 text-[var(--ink-2)]"><Trans>
                       打开飞书搜索机器人发一句「你好」，它只回答你本人。拉进群后默认不回答：先在群里 <code className="font-mono">@机器人</code> 一次，再到渠道管理里打开那个群。
-                    </div>
+                    </Trans></div>
                   </div>
                 </div>
                 <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[var(--hairline)] pt-3">
-                  <span className="mr-auto text-[11.5px] text-[var(--ink-3)]">
-                    测试按钮将向 Owner 私聊发送一张 Schema 2.0 测试卡片
-                  </span>
+                  <span className="mr-auto text-[11.5px] text-[var(--ink-3)]">{t`测试按钮将向 Owner 私聊发送一张 Schema 2.0 测试卡片`}</span>
                   <Button
                     size="sm"
                     variant="secondary"
                     icon={<Send className="size-3.5" strokeWidth={1.75} />}
                     loading={testMsgMut.isPending}
                     onClick={() => testMsgMut.mutate()}
-                  >
-                    发送测试消息
-                  </Button>
-                  <Button size="sm" variant="primary" onClick={() => setViewMode("connected")}>
-                    前往渠道管理
-                  </Button>
+                  >{t`发送测试消息`}</Button>
+                  <Button size="sm" variant="primary" onClick={() => setViewMode("connected")}>{t`前往渠道管理`}</Button>
                 </div>
               </CardContent>
             </Card>
@@ -716,22 +679,18 @@ export function ChannelsPage() {
             <Card>
               <CardHeader
                 icon={<ChannelLogo channel="feishu" size="md" variant="tile" />}
-                title={regEndReason === "denied" ? "已取消或拒绝创建" : "确认链接已过期"}
-                description="飞书一次性创建链接默认 10 分钟有效，未确认不会创建应用或写入凭证。"
-                action={<Badge size="sm" tone="warning" dot>未完成</Badge>}
+                title={regEndReason === "denied" ? t`已取消或拒绝创建` : t`确认链接已过期`}
+                description={t`飞书一次性创建链接默认 10 分钟有效，未确认不会创建应用或写入凭证。`}
+                action={<Badge size="sm" tone="warning" dot>{t`未完成`}</Badge>}
               />
               <CardContent className="flex flex-wrap items-center justify-end gap-2">
-                <Button size="sm" variant="secondary" onClick={openManualWithSaved}>
-                  改用手动填写
-                </Button>
+                <Button size="sm" variant="secondary" onClick={openManualWithSaved}>{t`改用手动填写`}</Button>
                 <Button
                   size="sm"
                   variant="primary"
                   loading={startRegMut.isPending}
                   onClick={() => startRegMut.mutate()}
-                >
-                  重新生成二维码
-                </Button>
+                >{t`重新生成二维码`}</Button>
               </CardContent>
             </Card>
           )}
@@ -741,12 +700,10 @@ export function ChannelsPage() {
             <Card>
               <CardHeader
                 icon={<ChannelLogo channel="feishu" size="md" variant="tile" />}
-                title="手动接入已有飞书 / Lark 应用"
-                description="按下面 3 步在开放平台配好后，填写凭证并测试长连接。"
+                title={t`手动接入已有飞书 / Lark 应用`}
+                description={t`按下面 3 步在开放平台配好后，填写凭证并测试长连接。`}
                 action={
-                  <Button size="sm" variant="ghost" onClick={() => setViewMode("qr-form")}>
-                    ← 改用一键扫码
-                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => setViewMode("qr-form")}>{t`← 改用一键扫码`}</Button>
                 }
               />
               <CardContent className="flex flex-col gap-4">
@@ -755,26 +712,22 @@ export function ChannelsPage() {
                     1
                   </span>
                   <div className="flex min-w-0 flex-1 flex-col gap-2">
-                    <div className="text-[13px] font-semibold">新建企业自建应用并开启「机器人」能力</div>
-                    <div className="text-[12.5px] text-[var(--ink-3)]">
-                      打开开放平台控制台创建应用，在「添加应用能力」里启用「机器人」。
-                    </div>
+                    <div className="text-[13px] font-semibold">{t`新建企业自建应用并开启「机器人」能力`}</div>
+                    <div className="text-[12.5px] text-[var(--ink-3)]">{t`打开开放平台控制台创建应用，在「添加应用能力」里启用「机器人」。`}</div>
                     <div className="flex flex-wrap gap-2">
                       <a
                         href="https://open.feishu.cn/app"
                         target="_blank"
                         rel="noopener noreferrer"
                         className="inline-flex h-7 items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--card)] px-2.5 text-[12px] text-[var(--ink)] no-underline hover:bg-[var(--fill)]"
-                      >
-                        打开飞书开放平台 <ExternalLink className="size-3" strokeWidth={1.75} />
+                      >{t`打开飞书开放平台`}{" "}<ExternalLink className="size-3" strokeWidth={1.75} />
                       </a>
                       <a
                         href="https://open.larksuite.com/app"
                         target="_blank"
                         rel="noopener noreferrer"
                         className="inline-flex h-7 items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--card)] px-2.5 text-[12px] text-[var(--ink)] no-underline hover:bg-[var(--fill)]"
-                      >
-                        打开 Lark 控制台 <ExternalLink className="size-3" strokeWidth={1.75} />
+                      >{t`打开 Lark 控制台`}{" "}<ExternalLink className="size-3" strokeWidth={1.75} />
                       </a>
                     </div>
                   </div>
@@ -785,10 +738,10 @@ export function ChannelsPage() {
                     2
                   </span>
                   <div className="flex min-w-0 flex-1 flex-col gap-2">
-                    <div className="text-[13px] font-semibold">批量导入最小权限，事件订阅选「长连接接收」</div>
-                    <div className="text-[12.5px] text-[var(--ink-3)]">
+                    <div className="text-[13px] font-semibold">{t`批量导入最小权限，事件订阅选「长连接接收」`}</div>
+                    <div className="text-[12.5px] text-[var(--ink-3)]"><Trans>
                       在「权限管理 → 批量导入/导出」粘贴下方 JSON；在「事件与回调」选择<strong>使用长连接接收事件</strong>（无需填 Webhook URL），订阅 <code className="font-mono">im.message.receive_v1</code> 与 <code className="font-mono">im.message.recalled_v1</code>，最后<strong>创建版本并发布</strong>。
-                    </div>
+                    </Trans></div>
                     <CodeBlock code={scopesJSON} language="json" filename="scopes.json" wrap maxHeight={210} />
                   </div>
                 </div>
@@ -798,25 +751,25 @@ export function ChannelsPage() {
                     3
                   </span>
                   <div className="flex min-w-0 flex-1 flex-col gap-3">
-                    <div className="text-[13px] font-semibold">填写凭证并测试连接</div>
+                    <div className="text-[13px] font-semibold">{t`填写凭证并测试连接`}</div>
 
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <div className="flex flex-col gap-1">
-                        <label className="text-[12px] font-medium text-[var(--ink-2)]">账号区域</label>
+                        <label className="text-[12px] font-medium text-[var(--ink-2)]">{t`账号区域`}</label>
                         <SegmentedControl
                           size="sm"
                           fullWidth
                           value={manualBrand}
                           onChange={(v) => setManualBrand(v === "lark" ? "lark" : "feishu")}
                           options={[
-                            { value: "feishu", label: "飞书国内版" },
-                            { value: "lark", label: "Lark 国际版" },
+                            { value: "feishu", label: t`飞书国内版` },
+                            { value: "lark", label: t`Lark 国际版` },
                           ]}
                         />
                       </div>
                       <div className="flex flex-col gap-1">
-                        <label className="text-[12px] font-medium text-[var(--ink-2)]">显示名称</label>
-                        <TextField value={manualName} onChange={(e) => setManualName(e.target.value)} aria-label="机器人名称" />
+                        <label className="text-[12px] font-medium text-[var(--ink-2)]">{t`显示名称`}</label>
+                        <TextField value={manualName} onChange={(e) => setManualName(e.target.value)} aria-label={t`机器人名称`} />
                       </div>
                     </div>
 
@@ -838,7 +791,7 @@ export function ChannelsPage() {
                           className="font-mono"
                           value={manualSecret}
                           onChange={(e) => setManualSecret(e.target.value)}
-                          placeholder={savedCfg?.has_app_secret ? "已加密存于 Vault（留空保持不变）" : "输入后加密存入 Vault"}
+                          placeholder={savedCfg?.has_app_secret ? t`已加密存于 Vault（留空保持不变）` : t`输入后加密存入 Vault`}
                           aria-label="App Secret"
                         />
                       </div>
@@ -846,68 +799,64 @@ export function ChannelsPage() {
 
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <div className="flex flex-col gap-1">
-                        <label className="text-[12px] font-medium text-[var(--ink-2)]">你的飞书账号（Owner OpenID）</label>
+                        <label className="text-[12px] font-medium text-[var(--ink-2)]">{t`你的飞书账号（Owner OpenID）`}</label>
                         <TextField
                           className="font-mono"
                           value={manualOwner}
                           onChange={(e) => setManualOwner(e.target.value)}
-                          placeholder="ou_xxx（只听这个账号的）"
+                          placeholder={t`ou_xxx（只听这个账号的）`}
                           aria-label="Owner OpenID"
                         />
                         {!manualOwner.trim() && manualMode !== "http" && (
-                          <span className="text-[11.5px] text-[var(--attention-fg)]">
-                            不填的话机器人谁都不理。不知道编号就先保存，再私聊机器人一句，回渠道页点「这是我」。
-                          </span>
+                          <span className="text-[11.5px] text-[var(--attention-fg)]">{t`不填的话机器人谁都不理。不知道编号就先保存，再私聊机器人一句，回渠道页点「这是我」。`}</span>
                         )}
                       </div>
                       <div className="flex flex-col gap-1">
-                        <label className="text-[12px] font-medium text-[var(--ink-2)]">默认执行档位</label>
+                        <label className="text-[12px] font-medium text-[var(--ink-2)]">{t`默认执行档位`}</label>
                         <Select
                           size="sm"
                           value={manualTier}
                           options={tierOptions}
                           onChange={setManualTier}
-                          aria-label="飞书默认档位"
+                          aria-label={t`飞书默认档位`}
                         />
                       </div>
                     </div>
 
                     <div className="flex flex-col gap-1.5">
-                      <label className="text-[12px] font-medium text-[var(--ink-2)]">消息展示模式</label>
+                      <label className="text-[12px] font-medium text-[var(--ink-2)]">{t`消息展示模式`}</label>
                       <SegmentedControl
                         size="sm"
                         fullWidth
                         value={manualShowProcess ? "true" : "false"}
                         onChange={(v) => setManualShowProcess(v === "true")}
                         options={[
-                          { value: "true", label: "流式过程卡片" },
-                          { value: "false", label: "简洁结果卡片" },
+                          { value: "true", label: t`流式过程卡片` },
+                          { value: "false", label: t`简洁结果卡片` },
                         ]}
                       />
-                      <span className="text-[11.5px] text-[var(--ink-3)]">
+                      <span className="text-[11.5px] text-[var(--ink-3)]"><Trans>
                         {manualShowProcess
                           ? "CardKit 实时打字机流式 + 可折叠步骤 + 中断按钮"
                           : "表情状态反馈 + 最终 Schema 2.0 卡片"}
                         {" · "}也可在飞书私聊发送 <code className="font-mono">/process on</code> 或 <code className="font-mono">/process off</code> 随时切换
-                      </span>
+                      </Trans></span>
                     </div>
 
                     <details className="rounded-lg border border-[var(--hairline)] bg-[var(--card)] px-3 py-2 text-[12px]">
-                      <summary className="cursor-pointer font-medium text-[var(--ink-2)]">
-                        高级：接入模式（默认 OpenLark WebSocket）
-                      </summary>
+                      <summary className="cursor-pointer font-medium text-[var(--ink-2)]">{t`高级：接入模式（默认 OpenLark WebSocket）`}</summary>
                       <div className="mt-2.5 grid grid-cols-1 gap-3 sm:grid-cols-2">
                         <div className="flex flex-col gap-1">
-                          <label className="text-[11.5px] text-[var(--ink-3)]">运行模式</label>
+                          <label className="text-[11.5px] text-[var(--ink-3)]">{t`运行模式`}</label>
                           <Select
                             size="sm"
-                            aria-label="运行模式"
+                            aria-label={t`运行模式`}
                             value={manualMode}
                             onChange={(v) => setManualMode(v as "ws" | "lark_cli" | "http")}
                             options={[
-                              { value: "ws", label: "ws（推荐：原生 OpenLark 长连接）" },
-                              { value: "lark_cli", label: "lark_cli（复用本机 CLI）" },
-                              { value: "http", label: "http（Mock / OpenAPI 沙箱）" },
+                              { value: "ws", label: t`ws（推荐：原生 OpenLark 长连接）` },
+                              { value: "lark_cli", label: t`lark_cli（复用本机 CLI）` },
+                              { value: "http", label: t`http（Mock / OpenAPI 沙箱）` },
                             ]}
                           />
                         </div>
@@ -922,11 +871,11 @@ export function ChannelsPage() {
                           </div>
                         )}
                         <div className="flex flex-col gap-1">
-                          <label className="text-[11.5px] text-[var(--ink-3)]">@bot 上下文窗口</label>
+                          <label className="text-[11.5px] text-[var(--ink-3)]">{t`@bot 上下文窗口`}</label>
                           <TextField
                             type="number"
                             value={manualWindow}
-                            error={!validWindow(manualWindow) && "上下文窗口必须为正整数"}
+                            error={!validWindow(manualWindow) && t`上下文窗口必须为正整数`}
                             onChange={(e) => setManualWindow(e.target.value)}
                           />
                         </div>
@@ -943,9 +892,8 @@ export function ChannelsPage() {
                       >
                         {testResult.ok ? (
                           <div>
-                            <div className="font-semibold">测试连接通过</div>
-                            <div className="mt-0.5 text-[var(--ink-2)]">
-                              已识别 Bot：<strong>{testResult.bot_name || "飞书机器人"}</strong>
+                            <div className="font-semibold">{t`测试连接通过`}</div>
+                            <div className="mt-0.5 text-[var(--ink-2)]">{t`已识别 Bot：`}<strong>{testResult.bot_name || t`飞书机器人`}</strong>
                               {testResult.bot_open_id && (
                                 <span className="ml-1 font-mono text-[11.5px]">({testResult.bot_open_id})</span>
                               )}
@@ -953,8 +901,7 @@ export function ChannelsPage() {
                           </div>
                         ) : (
                           <div>
-                            <div className="font-semibold">
-                              测试未通过{testResult.code ? ` (code ${testResult.code})` : ""}：{testResult.error}
+                            <div className="font-semibold">{t`测试未通过${testResult.code ? ` (code ${testResult.code})` : ""}：`}{testResult.error}
                             </div>
                             {testResult.hint && <div className="mt-0.5 text-[var(--ink-2)]">{testResult.hint}</div>}
                           </div>
@@ -968,24 +915,20 @@ export function ChannelsPage() {
                         variant="secondary"
                         loading={testConnMut.isPending}
                         onClick={() => testConnMut.mutate()}
-                      >
-                        测试连接
-                      </Button>
+                      >{t`测试连接`}</Button>
                     </div>
                   </div>
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--hairline)] pt-3">
-                  <Button size="sm" variant="ghost" onClick={() => setViewMode(configured ? "connected" : "empty")}>
-                    取消
-                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => setViewMode(configured ? "connected" : "empty")}>{t`取消`}</Button>
                   <Button
                     variant="primary"
                     loading={saveManualMut.isPending}
                     disabled={!savedCfg || saveManualMut.isPending || !manualReady || !validWindow(manualWindow)}
                     onClick={() => saveManualMut.mutate()}
                   >
-                    {manualMode === "ws" ? "保存并启动长连接" : "保存并启动监听"}
+                    {manualMode === "ws" ? t`保存并启动长连接` : t`保存并启动监听`}
                   </Button>
                 </div>
               </CardContent>
@@ -1003,12 +946,10 @@ export function ChannelsPage() {
                   <div className="flex min-w-0 flex-1 items-start gap-3">
                     <AlertTriangle className="mt-0.5 size-4 shrink-0 text-[var(--danger-fg)]" strokeWidth={1.75} />
                     <div className="min-w-0 flex-1">
-                      <div className="font-semibold text-[var(--danger-fg)]">飞书连接异常，需要排查或重连</div>
-                      <div className="mt-0.5 text-[var(--ink-2)]">
-                        请确认开放平台已开启「使用长连接接收事件」并发布包含所需权限的版本。
-                      </div>
+                      <div className="font-semibold text-[var(--danger-fg)]">{t`飞书连接异常，需要排查或重连`}</div>
+                      <div className="mt-0.5 text-[var(--ink-2)]">{t`请确认开放平台已开启「使用长连接接收事件」并发布包含所需权限的版本。`}</div>
                       <details className="mt-2">
-                        <summary className="cursor-pointer text-[11.5px] text-[var(--ink-3)]">查看原始诊断</summary>
+                        <summary className="cursor-pointer text-[11.5px] text-[var(--ink-3)]">{t`查看原始诊断`}</summary>
                         <div className="mt-1.5">
                           <CodeBlock code={status.last_error} language="text" filename="feishu-ws.log" wrap maxHeight={140} />
                         </div>
@@ -1022,12 +963,8 @@ export function ChannelsPage() {
                       icon={<RefreshCw className="size-3.5" strokeWidth={1.75} />}
                       loading={toggleRunMut.isPending}
                       onClick={() => toggleRunMut.mutate(false)}
-                    >
-                      立即重连
-                    </Button>
-                    <Button size="sm" variant="secondary" onClick={openManualWithSaved}>
-                      修复向导
-                    </Button>
+                    >{t`立即重连`}</Button>
+                    <Button size="sm" variant="secondary" onClick={openManualWithSaved}>{t`修复向导`}</Button>
                   </div>
                 </div>
               )}
@@ -1040,18 +977,18 @@ export function ChannelsPage() {
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="text-[14px] font-semibold leading-[1.35] text-[var(--ink)]">
-                        {status.display_name || "Alex 飞书机器人"}
+                        {status.display_name || t`Alex 飞书机器人`}
                       </div>
                       <div className="mt-0.5 text-[12px] leading-[1.45] text-[var(--ink-3)]">
-                        {`模式：${status.mode === "ws" ? "OpenLark WebSocket 长连接" : status.mode} · 外部文本自动随机 nonce 包裹`}
+                        {t`模式：${status.mode === "ws" ? t`OpenLark WebSocket 长连接` : status.mode} · 外部文本自动随机 nonce 包裹`}
                       </div>
                     </div>
                   </div>
                   <div className="col-start-2 flex shrink-0 flex-wrap items-center gap-2 sm:col-start-auto sm:pt-0.5">
                     <Badge size="sm" tone={status.running ? "success" : status.last_error ? "danger" : "neutral"} dot>
-                      {status.running ? (status.mode === "ws" ? "WebSocket 运行中" : status.mode === "http" ? "HTTP 运行中" : "CLI 运行中") : status.last_error ? "连接异常" : "已停止"}
+                      {status.running ? (status.mode === "ws" ? t`WebSocket 运行中` : status.mode === "http" ? t`HTTP 运行中` : t`CLI 运行中`) : status.last_error ? t`连接异常` : t`已停止`}
                     </Badge>
-                    <Badge size="sm">{status.brand === "lark" ? "Lark 国际版" : "飞书国内版"}</Badge>
+                    <Badge size="sm">{status.brand === "lark" ? t`Lark 国际版` : t`飞书国内版`}</Badge>
                   </div>
                 </div>
                 <CardContent className="flex flex-col gap-4">
@@ -1070,20 +1007,20 @@ export function ChannelsPage() {
 
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div className="flex flex-col gap-1">
-                      <label className="text-[12px] font-medium text-[var(--ink-2)]">@bot 上下文拉取窗口</label>
+                      <label className="text-[12px] font-medium text-[var(--ink-2)]">{t`@bot 上下文拉取窗口`}</label>
                       <TextField
                         type="number"
                         value={quickWindow}
-                        error={!validWindow(quickWindow) && "上下文窗口必须为正整数"}
+                        error={!validWindow(quickWindow) && t`上下文窗口必须为正整数`}
                         onChange={(e) => {
                           setQuickDirty(true);
                           setQuickWindow(e.target.value);
                         }}
-                        aria-label="上下文拉取窗口"
+                        aria-label={t`上下文拉取窗口`}
                       />
                     </div>
                     <div className="flex flex-col gap-1">
-                      <label className="text-[12px] font-medium text-[var(--ink-2)]">默认执行档位</label>
+                      <label className="text-[12px] font-medium text-[var(--ink-2)]">{t`默认执行档位`}</label>
                       <Select
                         size="sm"
                         value={quickTier}
@@ -1092,11 +1029,11 @@ export function ChannelsPage() {
                           setQuickDirty(true);
                           setQuickTier(v);
                         }}
-                        aria-label="飞书默认执行档位"
+                        aria-label={t`飞书默认执行档位`}
                       />
                     </div>
                     <div className="flex flex-col gap-1.5 sm:col-span-2">
-                      <label className="text-[12px] font-medium text-[var(--ink-2)]">消息展示模式</label>
+                      <label className="text-[12px] font-medium text-[var(--ink-2)]">{t`消息展示模式`}</label>
                       <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-3">
                         <div className="w-full sm:w-[260px] sm:shrink-0">
                           <SegmentedControl
@@ -1108,17 +1045,17 @@ export function ChannelsPage() {
                               setQuickShowProcess(v === "true");
                             }}
                             options={[
-                              { value: "true", label: "流式过程卡片" },
-                              { value: "false", label: "简洁结果卡片" },
+                              { value: "true", label: t`流式过程卡片` },
+                              { value: "false", label: t`简洁结果卡片` },
                             ]}
                           />
                         </div>
-                        <span className="text-[11.5px] text-[var(--ink-3)]">
+                        <span className="text-[11.5px] text-[var(--ink-3)]"><Trans>
                           {quickShowProcess
                             ? "CardKit 实时打字机流式 + 可折叠步骤 + 中断按钮"
                             : "表情状态反馈 + 最终 Schema 2.0 卡片"}
                           {" · "}也可在飞书私聊发送 <code className="font-mono">/process on</code> 或 <code className="font-mono">/process off</code> 随时切换
-                        </span>
+                        </Trans></span>
                       </div>
                     </div>
                   </div>
@@ -1134,16 +1071,14 @@ export function ChannelsPage() {
                           icon={<Send className="size-3.5" strokeWidth={1.75} />}
                           loading={testMsgMut.isPending}
                           onClick={() => testMsgMut.mutate()}
-                        >
-                          发送测试消息
-                        </Button>
+                        >{t`发送测试消息`}</Button>
                         <Button
                           size="sm"
                           variant="secondary"
                           loading={toggleRunMut.isPending}
                           onClick={() => toggleRunMut.mutate(status.running)}
                         >
-                          {status.running ? "停止监听" : "启动监听"}
+                          {status.running ? t`停止监听` : t`启动监听`}
                         </Button>
                         {quickDirty && (
                           <Button
@@ -1152,41 +1087,29 @@ export function ChannelsPage() {
                             loading={saveQuickMut.isPending}
                             disabled={!savedCfg || saveQuickMut.isPending || !validWindow(quickWindow)}
                             onClick={() => saveQuickMut.mutate()}
-                          >
-                            保存设置
-                          </Button>
+                          >{t`保存设置`}</Button>
                         )}
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2">
-                        <Button size="sm" variant="secondary" onClick={openManualWithSaved}>
-                          编辑配置
-                        </Button>
+                        <Button size="sm" variant="secondary" onClick={openManualWithSaved}>{t`编辑配置`}</Button>
                         {confirmUnbind ? (
                           <>
-                            <Button size="sm" variant="ghost" onClick={() => setConfirmUnbind(false)}>
-                              取消
-                            </Button>
+                            <Button size="sm" variant="ghost" onClick={() => setConfirmUnbind(false)}>{t`取消`}</Button>
                             <Button
                               size="sm"
                               variant="destructive"
                               icon={<Trash2 className="size-3.5" strokeWidth={1.75} />}
                               loading={unbindMut.isPending}
                               onClick={() => unbindMut.mutate()}
-                            >
-                              确认解绑
-                            </Button>
+                            >{t`确认解绑`}</Button>
                           </>
                         ) : (
-                          <Button size="sm" variant="ghost" onClick={() => setConfirmUnbind(true)}>
-                            解绑
-                          </Button>
+                          <Button size="sm" variant="ghost" onClick={() => setConfirmUnbind(true)}>{t`解绑`}</Button>
                         )}
                       </div>
                     </div>
-                    <span className="text-[11.5px] text-[var(--ink-3)]">
-                      「发送测试消息」将向绑定的 Owner OpenID 发送一张 Schema 2.0 测试卡片。
-                    </span>
+                    <span className="text-[11.5px] text-[var(--ink-3)]">{t`「发送测试消息」将向绑定的 Owner OpenID 发送一张 Schema 2.0 测试卡片。`}</span>
                   </div>
                 </CardContent>
               </Card>

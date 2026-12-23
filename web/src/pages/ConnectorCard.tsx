@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { CapabilityList } from "./CapabilityList";
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -46,8 +47,8 @@ export function ConnectorCard() {
   return (
     <Card>
       <CardHeader
-        title="MCP 服务与知识源"
-        description="仅本人网页主助理可用。导入后逐项授权，模型调用还需当次审批。"
+        title={t`MCP 服务与知识源`}
+        description={t`仅本人网页主助理可用。导入后逐项授权，模型调用还需当次审批。`}
         action={
           <Button
             size="sm"
@@ -55,34 +56,30 @@ export function ConnectorCard() {
             disabled={!data}
             onClick={() => setOpen(!open)}
           >
-            {open ? "收起" : "导入 MCP"}
+            {open ? t`收起` : t`导入 MCP`}
           </Button>
         }
       />
       <CardContent className="flex flex-col gap-3 text-[13px] break-words">
         {open && (
           <>
-            <p>
-              粘贴一个 Claude JSON 或 Codex TOML
-              服务。请移除密钥和请求头，改用环境变量名。只保存名称、类型和配置摘要。
-            </p>
-            <label>
-              执行位置{" "}
+            <p>{t`粘贴一个 Claude JSON 或 Codex TOML 服务。请移除密钥和请求头，改用环境变量名。只保存名称、类型和配置摘要。`}</p>
+            <label>{t`执行位置`}{" "}
               <select
-                aria-label="MCP 执行位置"
+                aria-label={t`MCP 执行位置`}
                 value={node}
                 onChange={(e) => setNode(e.target.value)}
               >
-                <option value="">Hub · 仅 HTTP</option>
+                <option value="">{t`Hub · 仅 HTTP`}</option>
                 {nodes.data?.nodes.map((n) => (
                   <option key={n.id} value={n.id}>
-                    {n.name} · {n.online ? "在线" : "离线"}
+                    {n.name} · {n.online ? t`在线` : t`离线`}
                   </option>
                 ))}
               </select>
             </label>
             <TextArea
-              label="MCP 配置"
+              label={t`MCP 配置`}
               placeholder={
                 '{"mcpServers":{"docs":{"url":"https://example.org/mcp"}}}'
               }
@@ -90,17 +87,12 @@ export function ConnectorCard() {
               onChange={(e) => setConfig(e.target.value)}
               minRows={3}
             />
-            <p className="text-[var(--ink-3)]">
-              执行端须在自己的 connectors.json 中按服务名授权相同配置。stdio
-              使用绝对程序路径。保存草稿不会连接或执行。
-            </p>
+            <p className="text-[var(--ink-3)]">{t`执行端须在自己的 connectors.json 中按服务名授权相同配置。stdio 使用绝对程序路径。保存草稿不会连接或执行。`}</p>
             <Button
               size="sm"
               disabled={!config.trim() || save.isPending}
               onClick={() => act("import")}
-            >
-              保存连接草稿
-            </Button>
+            >{t`保存连接草稿`}</Button>
           </>
         )}
         {data && (
@@ -133,15 +125,14 @@ export function ConnectorCard() {
                 disabled: count
                   ? undefined
                   : c.Tools?.length
-                    ? "请先授权工具"
-                    : "待检查工具",
+                    ? t`请先授权工具`
+                    : t`待检查工具`,
                 onSwitch: () => act(c.Paused ? "resume" : "pause", n),
                 title: (
                   <>
                     <strong>{n}</strong>
                     <small>
-                      {c.Ref.Kind} · {count} 项授权
-                    </small>
+                      {t`${c.Ref.Kind} · ${count} 项授权`}</small>
                   </>
                 ),
                 detail: (
@@ -161,26 +152,24 @@ export function ConnectorCard() {
                         onClick={() => act("inspect", n)}
                       >
                         {c.Ref.Kind === "stdio"
-                          ? "启动并检查工具"
-                          : "连接并检查工具"}
+                          ? t`启动并检查工具`
+                          : t`连接并检查工具`}
                       </Button>
                       <Button
                         size="sm"
                         variant="secondary"
                         disabled={save.isPending}
                         onClick={() => {
-                          if (confirm("移除连接并清除该连接的知识快照？"))
+                          if (confirm(t`移除连接并清除该连接的知识快照？`))
                             act("remove", n);
                         }}
-                      >
-                        移除连接
-                      </Button>
+                      >{t`移除连接`}</Button>
                     </div>
                     {c.Tools?.map((tool) => (
                       <div key={tool.Name} className="mt-3">
                         <details>
                           <summary className="cursor-pointer break-all">
-                            {tool.Name} · {tool.ReadOnly ? "声明只读" : "可能写入"} ·{" "}
+                            {tool.Name} · {tool.ReadOnly ? t`声明只读` : t`可能写入`} ·{" "}
                             {tool.Digest.slice(0, 8)}
                           </summary>
                           <pre className="whitespace-pre-wrap break-all">
@@ -201,22 +190,19 @@ export function ConnectorCard() {
                             }
                           >
                             {c.Allowed[tool.Name]
-                              ? "撤权并清除知识"
-                              : "授权此工具"}
+                              ? t`撤权并清除知识`
+                              : t`授权此工具`}
                           </Button>
                           {c.Allowed[tool.Name] && tool.ReadOnly && (
                             <Button
                               size="sm"
                               disabled={save.isPending || c.Paused}
                               onClick={() => act("sync", n, tool.Name)}
-                            >
-                              调用并同步知识
-                            </Button>
+                            >{t`调用并同步知识`}</Button>
                           )}
                         </div>
                         {c.Sources[tool.Name] && (
-                          <p>
-                            已同步修订 {c.Sources[tool.Name].Revision.slice(0, 12)}
+                          <p>{t`已同步修订 ${c.Sources[tool.Name].Revision.slice(0, 12)}`}
                           </p>
                         )}
                       </div>
@@ -232,7 +218,7 @@ export function ConnectorCard() {
         )}
         {data?.History && (
           <details>
-            <summary className="cursor-pointer">连接操作记录</summary>
+            <summary className="cursor-pointer">{t`连接操作记录`}</summary>
             {data.History.map((line, i) => (
               <p key={i} className="break-all">
                 {line}

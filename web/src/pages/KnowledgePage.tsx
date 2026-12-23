@@ -1,3 +1,5 @@
+import { locale } from "@/i18n";
+import { t } from "@lingui/core/macro";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import "./library.css";
@@ -12,36 +14,36 @@ import { TextArea } from "@/components/affect/text-area-clean";
 import { TextField } from "@/components/affect/text-field-clean";
 
 const muted = "text-[12px] text-[var(--ink-3)]";
-const filters = ["全部", "待核实", "记忆", "文档", "共享", "归档", "回收区"];
+const filters = [t`全部`, t`待核实`, t`记忆`, t`文档`, t`共享`, t`归档`, t`回收区`];
 const category = (d: KnowledgeEntry) =>
   d.status === "forgotten"
-    ? "回收区"
+    ? t`回收区`
     : d.shared
-      ? "共享"
+      ? t`共享`
       : d.kind === "memory"
-        ? "记忆"
+        ? t`记忆`
         : d.kind === "archive"
-          ? "归档"
-          : "文档";
+          ? t`归档`
+          : t`文档`;
 const source = (d: KnowledgeEntry) =>
   d.source === "local-settings"
-    ? "本人录入"
+    ? t`本人录入`
     : d.source === "owner-confirmed"
-      ? "本人确认"
-      : d.source || "未记录来源";
+      ? t`本人确认`
+      : d.source || t`未记录来源`;
 const titles = {
-  add: "新建页面",
-  correct: "纠正知识",
-  forget: "忘记这条记录？",
-  restore: "撤销忘记？",
-  purge: "彻底清理回收区记录？",
+  add: t`新建页面`,
+  correct: t`纠正知识`,
+  forget: t`忘记这条记录？`,
+  restore: t`撤销忘记？`,
+  purge: t`彻底清理回收区记录？`,
 };
 const actions = {
-  add: "保存记忆",
-  correct: "保存纠正",
-  forget: "确认忘记",
-  restore: "确认恢复",
-  purge: "确认彻底清理",
+  add: t`保存记忆`,
+  correct: t`保存纠正`,
+  forget: t`确认忘记`,
+  restore: t`确认恢复`,
+  purge: t`确认彻底清理`,
 };
 type Edit = keyof typeof titles;
 function historyOf(row: KnowledgeEntry, list: KnowledgeEntry[]) {
@@ -68,7 +70,7 @@ export function KnowledgePage() {
     retry: false,
     refetchOnWindowFocus: false,
   });
-  const [filter, setFilter] = useState("全部");
+  const [filter, setFilter] = useState(t`全部`);
   const [text, setText] = useState("");
   const [chosen, choose] = useState("");
   const [directory, setDirectory] = useState(false);
@@ -89,9 +91,9 @@ export function KnowledgePage() {
   const list = data.filter(
     (d) =>
       d.status !== "superseded" &&
-      (filter === "全部"
+      (filter === t`全部`
         ? d.status !== "forgotten"
-        : filter === "待核实"
+        : filter === t`待核实`
           ? d.status === "expired"
           : category(d) === filter) &&
       [d.title, d.content, source(d)]
@@ -101,7 +103,7 @@ export function KnowledgePage() {
   );
   const row = list.find((d) => d.id === chosen) ?? list[0];
   const mobileDetail = !!row && !directory;
-  function reset(category = "全部") {
+  function reset(category = t`全部`) {
     choose("");
     setDirectory(false);
     setFilter(category);
@@ -114,7 +116,7 @@ export function KnowledgePage() {
         await api.addMemory(title.trim(), body.trim());
         return api.knowledge();
       }
-      if (!target) throw new Error("未选择记录");
+      if (!target) throw new Error(t`未选择记录`);
       return api.changeKnowledge({
         id: target.id,
         revision: target.revision,
@@ -133,7 +135,7 @@ export function KnowledgePage() {
       qc.setQueryData(["knowledge"], rows);
       void qc.invalidateQueries({ queryKey: ["ownerMemories"] });
       setOpen(false);
-      reset(edit === "forget" ? "回收区" : "全部");
+      reset(edit === "forget" ? t`回收区` : t`全部`);
       if (edit === "add") {
         const added = rows.find(
           (x) => !data.some((d) => d.id === x.id) && x.title === title.trim(),
@@ -148,11 +150,11 @@ export function KnowledgePage() {
       }
       setNotice(
         {
-          add: "记忆已保存",
-          forget: "已停止引用，24 小时内可撤销",
-          restore: "已恢复原记录",
-          purge: "已清理回收区正文和索引。原始对话、其他版本和已有备份未改动。",
-          correct: "已纠正，旧版仅供追溯",
+          add: t`记忆已保存`,
+          forget: t`已停止引用，24 小时内可撤销`,
+          restore: t`已恢复原记录`,
+          purge: t`已清理回收区正文和索引。原始对话、其他版本和已有备份未改动。`,
+          correct: t`已纠正，旧版仅供追溯`,
         }[edit],
       );
     },
@@ -180,7 +182,7 @@ export function KnowledgePage() {
       <div className="flex-1 overflow-auto">
         <div className="workspace wiki-view">
           <div className="ws-title">
-            <h1>知识库</h1>
+            <h1>{t`知识库`}</h1>
             {query.data && (
               <div className="flex flex-wrap gap-2">
                 {!!row && (
@@ -190,7 +192,7 @@ export function KnowledgePage() {
                       variant="secondary"
                       onClick={() => setDirectory(!directory)}
                     >
-                      {directory ? "返回正文" : "目录"}
+                      {directory ? t`返回正文` : t`目录`}
                     </Button>
                   </span>
                 )}
@@ -198,9 +200,7 @@ export function KnowledgePage() {
                   size="sm"
                   icon={<Plus size={15} />}
                   onClick={() => start("add")}
-                >
-                  新建页面
-                </Button>
+                >{t`新建页面`}</Button>
               </div>
             )}
           </div>
@@ -209,7 +209,7 @@ export function KnowledgePage() {
               onRewrite={(d) => start("correct", d)}
               entries={data}
               onConflict={(title) => {
-                reset("记忆");
+                reset(t`记忆`);
                 setDirectory(true);
                 setText(title);
               }}
@@ -223,28 +223,26 @@ export function KnowledgePage() {
           {query.isError ? (
             <div role="alert">
               {query.error.message}{" "}
-              <Button variant="secondary" onClick={() => void query.refetch()}>
-                重试
-              </Button>
+              <Button variant="secondary" onClick={() => void query.refetch()}>{t`重试`}</Button>
             </div>
           ) : !query.data ? (
-            <p>正在加载知识库…</p>
+            <p>{t`正在加载知识库…`}</p>
           ) : (
             <div className="wiki-grid">
               <section
                 className={
                   "wiki-tree " + (mobileDetail ? "hidden md:block" : "")
                 }
-                aria-label="知识目录"
+                aria-label={t`知识目录`}
               >
                 <div className="flex gap-2 items-center rounded-lg border border-[var(--border)] py-2 px-3">
                   <Search size={16} />
                   <input
-                    aria-label="搜索知识"
+                    aria-label={t`搜索知识`}
                     className="min-w-0 w-full text-[13px] bg-transparent"
                     type="search"
                     value={text}
-                    placeholder="搜索知识库"
+                    placeholder={t`搜索知识库`}
                     onChange={(e) => {
                       setText(e.target.value);
                       choose("");
@@ -252,7 +250,7 @@ export function KnowledgePage() {
                   />
                 </div>
                 <div className="flex gap-2 py-3 flex-wrap">
-                  {["全部", "待核实", "回收区"].map((k) => (
+                  {[t`全部`, t`待核实`, t`回收区`].map((k) => (
                     <button
                       key={k}
                       className="px-2 py-1.5 text-[13px] rounded-lg cursor-pointer aria-pressed:bg-[var(--fill-strong)]"
@@ -267,7 +265,7 @@ export function KnowledgePage() {
                   ))}
                 </div>
                 {filters
-                  .filter((k) => !["全部", "待核实"].includes(k))
+                  .filter((k) => ![t`全部`, t`待核实`].includes(k))
                   .map((k) => {
                     const rows = list.filter((r) => category(r) === k);
                     if (!rows.length) return null;
@@ -290,9 +288,7 @@ export function KnowledgePage() {
                             <span>
                               {d.title}
                               {d.status === "expired" && (
-                                <span className="block text-[var(--attention-fg)]">
-                                  已过期
-                                </span>
+                                <span className="block text-[var(--attention-fg)]">{t`已过期`}</span>
                               )}
                             </span>
                           </button>
@@ -303,37 +299,33 @@ export function KnowledgePage() {
                 {!list.length && (
                   <p className="py-5 text-[13px] text-[var(--ink-2)]">
                     {text
-                      ? "未找到匹配内容"
-                      : filter === "回收区"
-                        ? "暂无可恢复的记录"
-                        : filter === "待核实"
-                          ? "没有待核实的记录"
-                          : "目录中暂无页面"}
+                      ? t`未找到匹配内容`
+                      : filter === t`回收区`
+                        ? t`暂无可恢复的记录`
+                        : filter === t`待核实`
+                          ? t`没有待核实的记录`
+                          : t`目录中暂无页面`}
                   </p>
                 )}
               </section>
-              {!row && !text && filter === "全部" && (
+              {!row && !text && filter === t`全部` && (
                 <div className="text-center py-14 px-3">
                   <BookOpen
                     size={42}
                     className="mx-auto mb-5 text-[var(--working-fg)]"
                   />
-                  <h2 className="text-xl font-semibold">创建第一篇知识页面</h2>
-                  <p className="text-[var(--ink-2)] my-4">
-                    保存项目约定、日常流程或参考资料。你的称呼和偏好在个人档案中单独管理。
-                  </p>
+                  <h2 className="text-xl font-semibold">{t`创建第一篇知识页面`}</h2>
+                  <p className="text-[var(--ink-2)] my-4">{t`保存项目约定、日常流程或参考资料。你的称呼和偏好在个人档案中单独管理。`}</p>
                   <Button
                     onClick={() => {
                       start("add");
-                      setTitle("发布检查清单");
+                      setTitle(t`发布检查清单`);
                       setBody(
-                        "## 发布前\n\n- 完成回归测试\n- 核对版本\n\n## 发布后\n\n验证服务状态并记录入口。",
+                        t`## 发布前\n\n- 完成回归测试\n- 核对版本\n\n## 发布后\n\n验证服务状态并记录入口。`,
                       );
                     }}
                     variant="secondary"
-                  >
-                    用检查清单模板开始
-                  </Button>
+                  >{t`用检查清单模板开始`}</Button>
                 </div>
               )}
               {row && (
@@ -343,8 +335,7 @@ export function KnowledgePage() {
                   }
                   data-wiki-article
                 >
-                  <div className="flex flex-wrap gap-2 items-center text-[13px] text-[var(--ink-2)]">
-                    知识库 <ChevronRight size={14} />
+                  <div className="flex flex-wrap gap-2 items-center text-[13px] text-[var(--ink-2)]">{t`知识库`}{" "}<ChevronRight size={14} />
                     {category(row)}
                   </div>
                   <h2>{row.title}</h2>
@@ -352,52 +343,46 @@ export function KnowledgePage() {
                     <span
                       className="ws-state"
                       data-status={
-                        row.status === "active" ? "已完成" : "待核对"
+                        row.status === "active" ? t`已完成` : t`待核对`
                       }
                     >
                       {row.expires
-                        ? "已停止引用"
+                        ? t`已停止引用`
                         : row.status === "expired"
-                          ? "待核实"
-                          : "正在使用"}
+                          ? t`待核实`
+                          : t`正在使用`}
                     </span>
                     <span className={muted}>
                       {source(row)} ·{" "}
-                      {new Date(row.updated).toLocaleDateString()}
+                      {new Date(row.updated).toLocaleDateString(locale)}
                     </span>
-                    <span className={muted}>
-                      版本 {historyOf(row, data).length + 1}
+                    <span className={muted}>{t`版本 ${historyOf(row, data).length + 1}`}
                     </span>
                     <span className={muted}>
                       {row.expires
-                        ? "已停止引用"
-                        : (["可对外", "内部", "私密"][row.visibility] ??
-                          "私密")}
+                        ? t`已停止引用`
+                        : ([t`可对外`, t`内部`, t`私密`][row.visibility] ??
+                          t`私密`)}
                     </span>
                   </div>
                   {row.valid_until && (
                     <p className={muted}>
                       {row.status === "expired"
-                        ? "有效期已过，停止召回。请核实后更新"
-                        : "有效至"}{" "}
-                      · {new Date(row.valid_until).toLocaleString()}
+                        ? t`有效期已过，停止召回。请核实后更新`
+                        : t`有效至`}{" "}
+                      · {new Date(row.valid_until).toLocaleString(locale)}
                     </p>
                   )}
                   {row.expires ? (
                     <>
-                      <p className={muted}>
-                        可恢复至 {new Date(row.expires).toLocaleString()}
+                      <p className={muted}>{t`可恢复至 ${new Date(row.expires).toLocaleString(locale)}`}
                       </p>
-                      <Button size="sm" onClick={() => start("restore")}>
-                        撤销忘记
-                      </Button>
+                      <Button size="sm" onClick={() => start("restore")}>{t`撤销忘记`}</Button>
                       <Button
                         variant="ghost"
                         size="sm"
                         onClick={() => start("purge")}
-                      >
-                        彻底清理
-                      </Button>
+                      >{t`彻底清理`}</Button>
                     </>
                   ) : (
                     <>
@@ -427,17 +412,13 @@ export function KnowledgePage() {
                             size="sm"
                             variant="secondary"
                             onClick={() => start("correct")}
-                          >
-                            纠正
-                          </Button>
+                          >{t`纠正`}</Button>
                           <Button
                             size="sm"
                             variant="ghost"
                             className="text-[var(--danger-fg)]"
                             onClick={() => start("forget")}
-                          >
-                            忘记
-                          </Button>
+                          >{t`忘记`}</Button>
                         </div>
                       )}
                       {row.links?.map((l) => {
@@ -454,8 +435,7 @@ export function KnowledgePage() {
                                 reset();
                                 choose(match.id);
                               }}
-                            >
-                              关联 · {match.title}
+                            >{t`关联 · ${match.title}`}
                             </Button>
                           )
                         );
@@ -464,21 +444,15 @@ export function KnowledgePage() {
                         className="mt-5 border-t border-[var(--hairline)] pt-3 text-[13px]"
                         key={row.id}
                       >
-                        <summary className="cursor-pointer">
-                          查看来源与变更历史
-                        </summary>
-                        <p>
-                          当前版本 · {source(row)} ·{" "}
-                          {new Date(row.updated).toLocaleString()}
+                        <summary className="cursor-pointer">{t`查看来源与变更历史`}</summary>
+                        <p>{t`当前版本 · ${source(row)} · ${new Date(row.updated).toLocaleString(locale)}`}
                         </p>
                         {historyOf(row, data).map((d) => (
                           <div
                             className="mt-3 rounded-lg bg-[var(--fill)] p-3"
                             key={d.id}
                           >
-                            <small className={muted}>
-                              已替代 · {source(d)} ·{" "}
-                              {new Date(d.updated).toLocaleString()}
+                            <small className={muted}>{t`已替代 · ${source(d)} · ${new Date(d.updated).toLocaleString(locale)}`}
                             </small>
                             <p className="whitespace-pre-wrap">{d.content}</p>
                           </div>
@@ -498,17 +472,17 @@ export function KnowledgePage() {
           if (!change.isPending) setOpen(o);
         }}
         title={titles[edit]}
-        closeLabel="关闭"
+        closeLabel={t`关闭`}
         description={
           edit === "purge"
-            ? "不可撤销。仅清理此版本在回收区的正文和索引。原对话、其他版本及已有备份可能仍有内容。"
+            ? t`不可撤销。仅清理此版本在回收区的正文和索引。原对话、其他版本及已有备份可能仍有内容。`
             : edit === "forget"
-              ? "立即停止检索。原对话记录保留，下一轮切换新的执行器上下文。24 小时内可以撤销。"
+              ? t`立即停止检索。原对话记录保留，下一轮切换新的执行器上下文。24 小时内可以撤销。`
               : edit === "correct"
-                ? "保留旧版本供追溯。原有可见范围不变。"
+                ? t`保留旧版本供追溯。原有可见范围不变。`
                 : edit === "restore"
-                  ? "按原可见范围恢复到知识库。"
-                  : "默认仅本人可见，请勿填写凭据。"
+                  ? t`按原可见范围恢复到知识库。`
+                  : t`默认仅本人可见，请勿填写凭据。`
         }
         footer={
           <div className="flex gap-2 justify-end">
@@ -516,15 +490,13 @@ export function KnowledgePage() {
               disabled={change.isPending}
               variant="secondary"
               onClick={() => setOpen(false)}
-            >
-              取消
-            </Button>
+            >{t`取消`}</Button>
             <Button
               disabled={
                 change.isPending ||
                 (editing && !body.trim()) ||
                 (edit === "add" && !title.trim()) ||
-                (edit === "purge" && confirmation !== "彻底清理")
+                (edit === "purge" && confirmation !== t`彻底清理`)
               }
               variant={
                 edit === "forget" || edit === "purge"
@@ -540,7 +512,7 @@ export function KnowledgePage() {
       >
         {edit === "add" ? (
           <TextField
-            label="标题"
+            label={t`标题`}
             maxLength={100}
             value={title}
             onChange={(e) => setTitle(e.target.value)}
@@ -550,7 +522,7 @@ export function KnowledgePage() {
         )}
         {editing && (
           <TextArea
-            label="知识内容"
+            label={t`知识内容`}
             value={body}
             minRows={5}
             maxRows={14}
@@ -560,16 +532,14 @@ export function KnowledgePage() {
         )}
         {edit === "purge" && (
           <TextField
-            label="输入「彻底清理」确认"
+            label={t`输入「彻底清理」确认`}
             value={confirmation}
             onChange={(e) => setConfirmation(e.target.value)}
           />
         )}
         {edit === "correct" && (
-          <label className="mt-3 block text-sm">
-            有效至（留空为长期有效）
-            <input
-              aria-label="有效至"
+          <label className="mt-3 block text-sm">{t`有效至（留空为长期有效）`}<input
+              aria-label={t`有效至`}
               type="date"
               value={until}
               className="mt-1 block rounded border border-[var(--border)] bg-transparent p-2"

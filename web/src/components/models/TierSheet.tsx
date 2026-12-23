@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, ChevronDown, ChevronUp, Plus, Search, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
@@ -127,18 +128,18 @@ export function TierSheet({ tier, onClose, nodes, onSaved }: Props) {
     >
       <aside
         className="alex-sheet-panel flex h-full w-full max-w-[500px] flex-col border-l border-[var(--border)] bg-[var(--card)] shadow-[var(--elev-popover)]"
-        aria-label={`编辑档位 ${tier.name}`}
+        aria-label={t`编辑档位 ${tier.name}`}
       >
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--hairline)] px-5 py-3.5">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <h2 className="m-0 truncate text-[14.5px] font-semibold">编辑档位：{tier.name}</h2>
+              <h2 className="m-0 truncate text-[14.5px] font-semibold">{t`编辑档位：${tier.name}`}</h2>
               <span className="rounded bg-[var(--fill)] px-1.5 py-0.5 font-mono text-[10.5px] text-[var(--ink-3)]">{tier.id}</span>
             </div>
-            <div className="text-[11.5px] text-[var(--ink-3)]">按顺序配置主选与降级备用候选链，主选限流或离线时自动切换。</div>
+            <div className="text-[11.5px] text-[var(--ink-3)]">{t`按顺序配置主选与降级备用候选链，主选限流或离线时自动切换。`}</div>
           </div>
           <IconButton
-            label="关闭抽屉"
+            label={t`关闭抽屉`}
             size="sm"
             onClick={onClose}
             icon={<X className="size-4" strokeWidth={1.75} />}
@@ -148,22 +149,22 @@ export function TierSheet({ tier, onClose, nodes, onSaved }: Props) {
         <div className="flex flex-1 flex-col gap-4 overflow-y-auto px-5 py-4">
           <div className="flex flex-col gap-3">
             <div className="flex flex-col gap-1">
-              <label className="text-[12px] font-medium text-[var(--ink-2)]">档位名称</label>
+              <label className="text-[12px] font-medium text-[var(--ink-2)]">{t`档位名称`}</label>
               <TextField
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="例如：日常主力"
+                placeholder={t`例如：日常主力`}
               />
             </div>
 
             <div className="flex flex-col gap-1">
-              <label className="text-[12px] font-medium text-[var(--ink-2)]">用途说明</label>
+              <label className="text-[12px] font-medium text-[var(--ink-2)]">{t`用途说明`}</label>
               <TextArea
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 minRows={2}
                 maxRows={4}
-                placeholder="说明适合哪类任务"
+                placeholder={t`说明适合哪类任务`}
               />
             </div>
 
@@ -171,8 +172,8 @@ export function TierSheet({ tier, onClose, nodes, onSaved }: Props) {
               <Switch
                 placement="end"
                 size="sm"
-                label="设为默认档位"
-                description="新发起对话未指定档位时默认使用此配置。"
+                label={t`设为默认档位`}
+                description={t`新发起对话未指定档位时默认使用此配置。`}
                 checked={isDefault}
                 onChange={(e) => setIsDefault(e.target.checked)}
               />
@@ -181,15 +182,13 @@ export function TierSheet({ tier, onClose, nodes, onSaved }: Props) {
 
           <section className="flex flex-col gap-2.5">
             <div className="flex items-center justify-between">
-              <span className="text-[12px] font-semibold text-[var(--ink-2)]">候选链（主选 → 备用）</span>
+              <span className="text-[12px] font-semibold text-[var(--ink-2)]">{t`候选链（主选 → 备用）`}</span>
               <Button
                 variant="secondary"
                 size="sm"
                 icon={<Plus className="size-3.5" strokeWidth={1.75} />}
                 onClick={addBackup}
-              >
-                添加备用
-              </Button>
+              >{t`添加备用`}</Button>
             </div>
 
             {candidates.map((cand, idx) => {
@@ -204,7 +203,7 @@ export function TierSheet({ tier, onClose, nodes, onSaved }: Props) {
                 : allModels;
               const efforts = effortsForSelection(cat, cand.model ?? "");
               const autoNode = !cand.allowed_node_ids || cand.allowed_node_ids.length === 0;
-              const displayModel = cand.model || (cat?.default_model ? `跟随 CLI 默认 (${cat.default_model})` : "跟随 CLI 默认");
+              const displayModel = cand.model || (cat?.default_model ? t`跟随 CLI 默认 (${cat.default_model})` : t`跟随 CLI 默认`);
 
               return (
                 <div
@@ -219,37 +218,37 @@ export function TierSheet({ tier, onClose, nodes, onSaved }: Props) {
                       className="flex min-w-0 flex-1 items-center gap-2 text-left"
                     >
                       <Badge size="sm" tone={idx === 0 ? "info" : "neutral"}>
-                        {idx === 0 ? "主选 #1" : `备用 #${idx + 1}`}
+                        {idx === 0 ? t`主选 #1` : t`备用 #${idx + 1}`}
                       </Badge>
                       <ExecutorLogo executor={cand.harness} size="xs" variant="glyph" />
                       <span className="truncate text-[12px] text-[var(--ink)]">
-                        {harnessDisplayName(cand.harness)} · <span className="font-mono">{cand.model || "默认"}</span> · {cand.effort || "默认"}
+                        {harnessDisplayName(cand.harness)} · <span className="font-mono">{cand.model || t`默认`}</span> · {cand.effort || t`默认`}
                       </span>
                     </button>
                     <div className="flex shrink-0 items-center gap-0.5">
                       <IconButton
-                        label="上移"
+                        label={t`上移`}
                         size="sm"
                         disabled={idx === 0}
                         onClick={() => moveCand(idx, -1)}
                         icon={<ArrowUp className="size-3.5" strokeWidth={1.75} />}
                       />
                       <IconButton
-                        label="下移"
+                        label={t`下移`}
                         size="sm"
                         disabled={idx === candidates.length - 1}
                         onClick={() => moveCand(idx, 1)}
                         icon={<ArrowDown className="size-3.5" strokeWidth={1.75} />}
                       />
                       <IconButton
-                        label="删除候选"
+                        label={t`删除候选`}
                         size="sm"
                         disabled={candidates.length <= 1}
                         onClick={() => removeCand(idx)}
                         icon={<Trash2 className="size-3.5" strokeWidth={1.75} />}
                       />
                       <IconButton
-                        label={expanded ? "收起" : "展开"}
+                        label={expanded ? t`收起` : t`展开`}
                         size="sm"
                         onClick={() => setExpandedIdx(expanded ? -1 : idx)}
                         icon={expanded ? <ChevronUp className="size-3.5" strokeWidth={1.75} /> : <ChevronDown className="size-3.5" strokeWidth={1.75} />}
@@ -261,11 +260,11 @@ export function TierSheet({ tier, onClose, nodes, onSaved }: Props) {
                     <div className="flex flex-col gap-3 border-t border-[var(--hairline)] bg-[var(--card)] px-3.5 py-3">
                       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                         <div className="flex flex-col gap-1">
-                          <label className="text-[11.5px] font-medium text-[var(--ink-3)]">执行器 (Harness)</label>
+                          <label className="text-[11.5px] font-medium text-[var(--ink-3)]">{t`执行器 (Harness)`}</label>
                           <Select
                             size="sm"
                             value={cand.harness}
-                            aria-label={`候选 #${idx + 1} 执行器`}
+                            aria-label={t`候选 #${idx + 1} 执行器`}
                             options={harnesses.map((h) => ({
                               value: h,
                               label: harnessDisplayName(h),
@@ -281,13 +280,13 @@ export function TierSheet({ tier, onClose, nodes, onSaved }: Props) {
                         </div>
 
                         <div className="flex flex-col gap-1">
-                          <label className="text-[11.5px] font-medium text-[var(--ink-3)]">推理强度 (Effort)</label>
+                          <label className="text-[11.5px] font-medium text-[var(--ink-3)]">{t`推理强度 (Effort)`}</label>
                           <Select
                             size="sm"
                             value={cand.effort || "default"}
-                            aria-label={`候选 #${idx + 1} 推理强度`}
+                            aria-label={t`候选 #${idx + 1} 推理强度`}
                             options={[
-                              { value: "default", label: "跟随默认", description: cat?.default_effort ? `CLI 默认: ${cat.default_effort}` : undefined },
+                              { value: "default", label: t`跟随默认`, description: cat?.default_effort ? t`CLI 默认: ${cat.default_effort}` : undefined },
                               ...efforts.map((eff) => ({ value: eff, label: effortLabel(eff) })),
                             ]}
                             onChange={(val) => updateCand(idx, { effort: val === "default" ? "" : val })}
@@ -297,15 +296,15 @@ export function TierSheet({ tier, onClose, nodes, onSaved }: Props) {
 
                       <div className="flex flex-col gap-1.5">
                         <div className="flex items-center justify-between">
-                          <label className="text-[11.5px] font-medium text-[var(--ink-3)]">模型 (Model)</label>
+                          <label className="text-[11.5px] font-medium text-[var(--ink-3)]">{t`模型 (Model)`}</label>
                           <span className="truncate font-mono text-[11px] text-[var(--ink-2)]">{displayModel}</span>
                         </div>
                         <TextField
                           value={modelSearch[idx] ?? ""}
                           onChange={(e) => setModelSearch((prev) => ({ ...prev, [idx]: e.target.value }))}
-                          placeholder="搜索探测到的模型或输入自定义模型 ID…"
+                          placeholder={t`搜索探测到的模型或输入自定义模型 ID…`}
                           prefix={<Search className="size-3.5 text-[var(--ink-3)]" strokeWidth={1.75} />}
-                          aria-label={`搜索候选 #${idx + 1} 的模型`}
+                          aria-label={t`搜索候选 #${idx + 1} 的模型`}
                         />
                         <div className="max-h-[168px] overflow-y-auto rounded-lg border border-[var(--border)] bg-[var(--surface)] p-1">
                           <button
@@ -315,8 +314,8 @@ export function TierSheet({ tier, onClose, nodes, onSaved }: Props) {
                               !cand.model ? "bg-[var(--fill-strong)] font-medium text-[var(--ink)]" : "text-[var(--ink-2)] hover:bg-[var(--fill)]"
                             }`}
                           >
-                            <span>跟随 CLI 默认{cat?.default_model ? ` (${cat.default_model})` : ""}</span>
-                            {!cand.model && <Badge size="sm" tone="info">当前</Badge>}
+                            <span>{t`跟随 CLI 默认${cat?.default_model ? ` (${cat.default_model})` : ""}`}</span>
+                            {!cand.model && <Badge size="sm" tone="info">{t`当前`}</Badge>}
                           </button>
                           {(modelSearch[idx] ?? "").trim() &&
                             !allModels.some((m) => m.id === (modelSearch[idx] ?? "").trim()) && (
@@ -329,7 +328,7 @@ export function TierSheet({ tier, onClose, nodes, onSaved }: Props) {
                                 }}
                                 className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left font-mono text-[12px] text-[var(--working-fg)] hover:bg-[var(--working-soft)]"
                               >
-                                <span>使用自定义 ID: {(modelSearch[idx] ?? "").trim()}</span>
+                                <span>{t`使用自定义 ID: ${(modelSearch[idx] ?? "").trim()}`}</span>
                               </button>
                             )}
                           {filteredModels.slice(0, 60).map((m) => (
@@ -346,7 +345,7 @@ export function TierSheet({ tier, onClose, nodes, onSaved }: Props) {
                               }`}
                             >
                               <span className="truncate font-mono text-[11.5px]">{m.id}</span>
-                              {m.is_default && <span className="shrink-0 text-[10.5px] text-[var(--ink-3)]">默认</span>}
+                              {m.is_default && <span className="shrink-0 text-[10.5px] text-[var(--ink-3)]">{t`默认`}</span>}
                             </button>
                           ))}
                         </div>
@@ -356,8 +355,8 @@ export function TierSheet({ tier, onClose, nodes, onSaved }: Props) {
                         <Switch
                           placement="end"
                           size="sm"
-                          label="自动选择设备"
-                          description="关闭后可限定此候选仅在勾选的设备上执行。"
+                          label={t`自动选择设备`}
+                          description={t`关闭后可限定此候选仅在勾选的设备上执行。`}
                           checked={autoNode}
                           onChange={(e) => {
                             if (e.target.checked) {
@@ -375,7 +374,7 @@ export function TierSheet({ tier, onClose, nodes, onSaved }: Props) {
                                 key={n.ID}
                                 variant="card"
                                 label={n.Name}
-                                description={n.Status === "online" ? "在线" : "离线"}
+                                description={n.Status === "online" ? t`在线` : t`离线`}
                                 checked={(cand.allowed_node_ids ?? []).includes(n.ID) || (cand.allowed_node_ids ?? []).includes(n.Name)}
                                 onChange={(e) => toggleAllowedNode(idx, n.ID, e.target.checked)}
                               />
@@ -398,14 +397,14 @@ export function TierSheet({ tier, onClose, nodes, onSaved }: Props) {
         </div>
 
         <div className="flex shrink-0 items-center justify-end gap-2 border-t border-[var(--hairline)] px-5 py-3">
-          <Button variant="secondary" size="sm" onClick={onClose}>取消</Button>
+          <Button variant="secondary" size="sm" onClick={onClose}>{t`取消`}</Button>
           <Button
             variant="primary"
             size="sm"
             disabled={saveMut.isPending || candidates.length === 0}
             onClick={() => saveMut.mutate()}
           >
-            {saveMut.isPending ? "保存中…" : "保存档位"}
+            {saveMut.isPending ? t`保存中…` : t`保存档位`}
           </Button>
         </div>
       </aside>

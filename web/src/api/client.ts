@@ -25,6 +25,8 @@ export interface RuntimeConfig {
   default_effort?: string;
   default_permission?: string;
   public_hub_url?: string;
+  /** 没有就是中文。 */
+  language?: "en";
 }
 
 export interface VersionInfo {

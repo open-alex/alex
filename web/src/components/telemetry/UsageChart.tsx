@@ -1,3 +1,5 @@
+import { locale } from "@/i18n";
+import { t } from "@lingui/core/macro";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { UsageDailyPoint } from "@/api/client";
 import { Card, CardContent, CardHeader } from "@/components/affect/card-clean";
@@ -51,8 +53,8 @@ export function UsageChart({ daily, rangeLabel }: Props) {
   return (
     <Card className="min-w-0">
       <CardHeader
-        title="每日用量趋势"
-        description={`按执行器堆叠展示（${rangeLabel}）：总输入与输出 Token，输入已含缓存读取`}
+        title={t`每日用量趋势`}
+        description={t`按执行器堆叠展示（${rangeLabel}）：总输入与输出 Token，输入已含缓存读取`}
         action={
           focused ? (
             <span className="font-mono text-[11.5px] tabular-nums text-[var(--ink-2)]">
@@ -60,7 +62,7 @@ export function UsageChart({ daily, rangeLabel }: Props) {
               {focused.cost_usd > 0 ? ` · $${focused.cost_usd.toFixed(4)}` : ""}
             </span>
           ) : (
-            <span className="text-[11.5px] text-[var(--ink-3)]">悬停柱条查看详情</span>
+            <span className="text-[11.5px] text-[var(--ink-3)]">{t`悬停柱条查看详情`}</span>
           )
         }
       />
@@ -79,8 +81,7 @@ export function UsageChart({ daily, rangeLabel }: Props) {
 
         {daily.length === 0 || maxTotal === 0 ? (
           <div className="flex h-[156px] items-center justify-center rounded-lg border border-dashed border-[var(--border)] text-[12.5px] text-[var(--ink-3)]">
-            {rangeLabel}内暂无 Token 用量数据。
-          </div>
+            {t`${rangeLabel}内暂无 Token 用量数据。`}</div>
         ) : (
           <div ref={chart} className="overflow-x-auto">
             <div className="flex flex-col gap-1.5" style={{ minWidth: Math.max(300, daily.length * 10) }}>
@@ -99,7 +100,7 @@ export function UsageChart({ daily, rangeLabel }: Props) {
                       onMouseLeave={() => setHoverIdx(null)}
                       onFocus={() => setHoverIdx(rawIdx)}
                       onBlur={() => setHoverIdx(null)}
-                      aria-label={`${pt.day}: ${daySum.toLocaleString()} tokens, ${pt.runs} 次`}
+                      aria-label={t`${pt.day}: ${daySum.toLocaleString(locale)} tokens, ${pt.runs} 次`}
                       className={`group flex h-full min-w-0 flex-1 flex-col items-center justify-end rounded-t px-px focus:outline-none ${
                         active ? "bg-[var(--fill)]/70" : ""
                       }`}
