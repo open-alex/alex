@@ -453,15 +453,14 @@ func TestASentenceThatIsSentAgainAndAgainIsAlwaysUnderWay(t *testing.T) {
 
 // Whoever shows a message a second time goes on with the card it has.
 func TestShowingAMessageTwiceOpensOneCard(t *testing.T) {
-	h, mac, mock, _ := ownerPhone(t)
-	d := refusedDesk{T: t, h: h}
-	res := tellFeishu(t, h, "om_a", "整理值班手册")
-	cmd := mac.dispatched(1)
-	client, _ := h.getFeishuClient(t.Context()).(FeishuRichClient)
-	h.feishuLive.StartTurn(t.Context(), client, res, FeishuReplyTarget{OriginMessageID: "om_a", ChatID: "oc_dm", ChatType: "p2p"}, true, d.row("om_a"))
-	mac.answers(cmd, "手册分三章")
-	waitForCondition(t, 5*time.Second, func() bool { return mock.mark("om_a") == "DONE" }, "the answer")
-	if n := cardsUnder(mock, "om_a"); n != 1 {
+	d := newRefusedDesk(t, true, false)
+	cmd := d.mac.taken(1)
+	client, _ := d.h.getFeishuClient(t.Context()).(FeishuRichClient)
+	d.h.feishuLive.StartTurn(t.Context(), client, SendResult{ThreadID: d.thread, SessionID: cmd.SessionID}, FeishuReplyTarget{OriginMessageID: "om_a", ChatID: "oc_dm", ChatType: "p2p"}, true, d.row("om_a"))
+	d.mac.answers(cmd, "手册分三章")
+	d.reads("om_a", "DONE", "手册分三章")
+	if n := cardsUnder(d.mock, "om_a"); n != 1 {
 		t.Fatalf("%d cards under the message", n)
 	}
+	d.goesOnAfter(1)
 }
