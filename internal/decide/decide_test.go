@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -149,7 +150,7 @@ func TestCasesAreSound(t *testing.T) {
 			}
 		}
 	}
-	if len(Cases()) < 151 || try != 20 || stops < 5 || stops > 10 {
+	if len(Cases()) < 165 || try != 20 || stops < 5 || stops > 10 {
 		t.Fatalf("%d cases, %d to try, %d of them stop", len(Cases()), try, stops)
 	}
 }
@@ -170,6 +171,57 @@ func TestSettled(t *testing.T) {
 func TestSmallTalkOrNewIsNoReasonToAsk(t *testing.T) {
 	if !Settled(Answer{Choice: Chat, Sure: .5, Odds: map[string]float64{Chat: .5, New: .45}}) || Settled(Answer{Choice: New, Sure: .5, Odds: map[string]float64{New: .5, "say_T1": .5}}) {
 		t.Fatal("asks at the wrong time")
+	}
+}
+
+// Which of two running tasks is to stop gets asked once more, and only then.
+func TestAskAgainWhichToStop(t *testing.T) {
+	two := Route([]Talk{{ID: "T1", Title: "迁移", Running: true}, {ID: "T2", Title: "迁移"}, {ID: "T3", Title: "报表", Running: true}}, "停一下迁移那件")
+	two.Also = Where([]Spot{{ID: "D1"}}, nil, "")
+	one := Route([]Talk{{ID: "T1", Title: "迁移", Running: true}, {ID: "T2", Title: "迁移"}}, "停一下迁移那件")
+	split := Answer{Choice: "stop_T1", Sure: 0.8, Odds: map[string]float64{"stop_T1": 0.8, Unclear: 0.17, "say_T2": 0.03}, Input: 10, Also: map[string]Answer{Device: {Choice: "D1"}}}
+	for name, c := range map[string]struct {
+		q             Question
+		first, second Answer
+		fails         bool
+		asked         int
+		want          string
+		sure          float64
+	}{
+		"第二次说准了":     {two, split, Answer{Choice: "stop_T1", Sure: 0.99, Input: 5}, false, 2, "stop_T1", 0.99},
+		"第二次还是没准":    {two, split, Answer{Choice: "stop_T1", Sure: 0.94, Input: 5}, false, 2, "stop_T1", 0.8},
+		"第二次说都不是":    {two, split, Answer{Choice: none, Sure: 0.99, Input: 5}, false, 2, "stop_T1", 0.8},
+		"第二次没答上":     {two, split, Answer{}, true, 2, "stop_T1", 0.8},
+		"第一次就准":      {two, Answer{Choice: "stop_T3", Sure: 0.97}, Answer{}, false, 1, "stop_T3", 0.97},
+		"也可能不是要停":    {two, Answer{Choice: "stop_T1", Sure: 0.8, Odds: map[string]float64{"stop_T1": 0.8, Unclear: 0.1, "say_T1": 0.1}}, Answer{}, false, 1, "stop_T1", 0.8},
+		"只有一件在跑":     {one, Answer{Choice: "stop_T1", Sure: 0.8, Odds: map[string]float64{"stop_T1": 0.96}}, Answer{}, false, 1, "stop_T1", 0.8},
+		"只给一个把握的，没准": {two, Answer{Choice: Unclear, Sure: 0.99}, Answer{Choice: "stop_T1", Sure: 0.98}, false, 2, "stop_T1", 0.98},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var asked []Question
+			a, err := Ask(t.Context(), c.q, func(_ context.Context, q Question) (Answer, error) {
+				if asked = append(asked, q); len(asked) == 1 {
+					return c.first, nil
+				} else if c.fails {
+					return c.second, errors.New("没有在时限内回答")
+				}
+				return c.second, nil
+			})
+			if err != nil || len(asked) != c.asked || a.Choice != c.want || a.Sure != c.sure || a.Input != c.first.Input+c.second.Input || len(a.Also) != len(c.first.Also) {
+				t.Fatalf("asked %d times: %+v %v", len(asked), a, err)
+			}
+			if c.asked == 1 {
+				return
+			}
+			var ids []string
+			for _, o := range asked[1].Options {
+				ids = append(ids, o.ID)
+			}
+			shown := asked[1].State.(heard).Talks
+			if got := strings.Join(ids, " "); got != "stop_T1 stop_T3 stop_all unclear none" || asked[1].Also != nil || len(shown) != 2 || !shown[0].Running || !shown[1].Running {
+				t.Fatal(got, shown)
+			}
+		})
 	}
 }
 
@@ -346,7 +398,7 @@ func liveRoutes(t *testing.T, along bool) {
 			c.Also = Where(w.Devices, w.Projects, c.Say)
 		}
 		from := time.Now()
-		a, err := e.Ask(t.Context(), c.Question)
+		a, err := Ask(t.Context(), c.Question, e.Ask)
 		if err != nil {
 			t.Fatalf("%s: %v", c.Say, err)
 		}
