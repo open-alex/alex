@@ -717,6 +717,10 @@ msgstr "<0>桌面端</0>：也可以直接点下方「在飞书打开确认」�
 msgid "24 小时"
 msgstr "24 小时"
 
+#: src/pages/AppearanceCard.tsx
+msgid "25 项通过，没有失败"
+msgstr "25 项通过，没有失败"
+
 #: src/pages/TelemetryPage.tsx
 msgid "30 天"
 msgstr "30 天"
@@ -1154,6 +1158,10 @@ msgstr "主选可用"
 msgid "主选存在降级或限流冷却（{degradedCount} 个档位使用备用候选）"
 msgstr "主选存在降级或限流冷却（{degradedCount} 个档位使用备用候选）"
 
+#: src/pages/AppearanceCard.tsx
+msgid "主题"
+msgstr "主题"
+
 #: src/pages/ProfileSources.tsx
 msgid "主题命中"
 msgstr "主题命中"
@@ -1392,6 +1400,10 @@ msgstr "仓库别名 {0}"
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "代理环境自动沿用 HTTPS_PROXY / NO_PROXY；内网自签证书可通过 CURL_CA_BUNDLE 注入。"
 msgstr "代理环境自动沿用 HTTPS_PROXY / NO_PROXY；内网自签证书可通过 CURL_CA_BUNDLE 注入。"
+
+#: src/pages/AppearanceCard.tsx
+msgid "代码和命令输出"
+msgstr "代码和命令输出"
 
 #: src/pages/ChatPage.tsx
 msgid "代码改动"
@@ -2598,6 +2610,10 @@ msgstr "只在 Alex 所在的这台机器上判断，原话不出去。"
 msgid "只在支持的私有上下文请求中按需加载，不会读取个人 Hooks。"
 msgstr "只在支持的私有上下文请求中按需加载，不会读取个人 Hooks。"
 
+#: src/pages/AppearanceCard.tsx
+msgid "只影响这个浏览器，手机和电脑可以不一样。"
+msgstr "只影响这个浏览器，手机和电脑可以不一样。"
+
 #: src/pages/ProjectRepositories.tsx
 msgid "只扫描了部分目录"
 msgstr "只扫描了部分目录"
@@ -3070,6 +3086,11 @@ msgstr "复核未完成 · "
 msgid "复用原回执"
 msgstr "复用原回执"
 
+#: src/pages/AppearanceCard.tsx
+#: src/pages/SettingsPage.tsx
+msgid "外观"
+msgstr "外观"
+
 #: src/shell/CommandPalette.tsx
 msgid "外部群"
 msgstr "外部群"
@@ -3206,6 +3227,10 @@ msgstr "对话加载失败，请检查链接或重试。"
 #: src/components/chat/ThreadListRail.tsx
 msgid "对话操作"
 msgstr "对话操作"
+
+#: src/pages/AppearanceCard.tsx
+msgid "对话正文"
+msgstr "对话正文"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "对话附件与媒体"
@@ -4297,6 +4322,10 @@ msgstr "恢复自动任务"
 msgid "恢复自动派发"
 msgstr "恢复自动派发"
 
+#: src/pages/AppearanceCard.tsx
+msgid "恢复默认字号"
+msgstr "恢复默认字号"
+
 #: src/components/telemetry/UsageChart.tsx
 msgid "悬停柱条查看详情"
 msgstr "悬停柱条查看详情"
@@ -5148,6 +5177,10 @@ msgstr "改动名称（可选）"
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "改动太多，这里只列出一部分。"
 msgstr "改动太多，这里只列出一部分。"
+
+#: src/pages/AppearanceCard.tsx
+msgid "改好了，验证码能收到，输错五次会锁住。先看 `登录` 这一组检查的结果。"
+msgstr "改好了，验证码能收到，输错五次会锁住。先看 `登录` 这一组检查的结果。"
 
 #: src/pages/ChannelsPage.tsx
 msgid "改用手动填写"
@@ -6609,6 +6642,7 @@ msgstr "活跃触发器"
 msgid "流式过程卡片"
 msgstr "流式过程卡片"
 
+#: src/pages/AppearanceCard.tsx
 #: src/shell/CommandPalette.tsx
 msgid "浅色"
 msgstr "浅色"
@@ -6662,6 +6696,7 @@ msgstr "消息搜索失败，请稍后重试"
 msgid "消息渠道"
 msgstr "消息渠道"
 
+#: src/pages/AppearanceCard.tsx
 #: src/shell/CommandPalette.tsx
 msgid "深色"
 msgstr "深色"
@@ -6921,6 +6956,10 @@ msgstr "登录已过期。请刷新页面登录，未重新发送操作。"
 msgid "登录当前实例"
 msgstr "登录当前实例"
 
+#: src/pages/AppearanceCard.tsx
+msgid "登录页改好了吗？"
+msgstr "登录页改好了吗？"
+
 #: src/pages/ProgressPage.tsx
 msgid "登记等待"
 msgstr "登记等待"
@@ -7146,6 +7185,10 @@ msgstr "确认解绑"
 #: src/pages/ChannelsPage.tsx
 msgid "确认链接已过期"
 msgstr "确认链接已过期"
+
+#: src/pages/AppearanceCard.tsx
+msgid "示例"
+msgstr "示例"
 
 #: src/components/models/ExecSheet.tsx
 #: src/components/models/modelUtils.ts
@@ -7664,6 +7707,10 @@ msgstr "花到每日上限时停下自动任务。拿不到用量只提醒，不
 #: src/components/MissionActions.tsx
 msgid "若项目已托管，留空将采用项目的验收条件"
 msgstr "若项目已托管，留空将采用项目的验收条件"
+
+#: src/pages/AppearanceCard.tsx
+msgid "菜单和按钮的字用浏览器的缩放来调。"
+msgstr "菜单和按钮的字用浏览器的缩放来调。"
 
 #: src/pages/CapabilityList.tsx
 msgid "补充本轮上下文"

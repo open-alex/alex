@@ -8,11 +8,13 @@ import {
   Package,
   Pencil,
   BookMarked,
+  Type,
 } from "lucide-react";
 import { useRef, useLayoutEffect } from "react";
 import "./library.css";
 import { ProfileSources } from "./ProfileSources";
 import { TransitionCard } from "./TransitionCard";
+import { AppearanceCard } from "./AppearanceCard";
 import { ExtensionCard } from "./ExtensionCard";
 import { ConnectorCard } from "./ConnectorCard";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -313,6 +315,7 @@ const links = [
 const sections = [
   ["profile", t`个人档案`, UserRound],
   ["scope", t`使用范围`, ShieldCheck],
+  ["appearance", t`外观`, Type],
   ["instructions", t`全局指令`, ScrollText],
   ["skills", t`技能`, Blocks],
   ["mcp", t`MCP 服务`, Plug],
@@ -402,6 +405,7 @@ export function SettingsPage() {
                 {current === "mcp" && <ConnectorCard />}
                 {current === "hooks" && <ExtensionCard />}
                 {current === "migration" && <TransitionCard />}
+                {current === "appearance" && <AppearanceCard />}
                 {current === "language" && <LanguageCard />}
                 {current === "more" && (
                   <Card>

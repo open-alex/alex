@@ -30,6 +30,7 @@ import { IconButton } from "@/components/affect/icon-button-clean";
 import { Popover } from "@/components/affect/popover-clean";
 import { Separator } from "@/components/affect/separator-clean";
 import { ExecutorLogo, HARNESS_DISPLAY } from "@/components/brand/ProductLogo";
+import { setDark, useDark } from "@/lib/appearance";
 import { RemoteAccess } from "./RemoteAccess";
 import { CommandPalette } from "./CommandPalette";
 
@@ -63,13 +64,6 @@ function isRouteActive(pathname: string, href: string): boolean {
   if (href === "/progress" && (pathname === "/missions" || pathname.startsWith("/missions/"))) return true;
   if (href === "/") return pathname === "/";
   return pathname === href || pathname.startsWith(`${href}/`);
-}
-
-function readInitialDark(): boolean {
-  if (typeof window === "undefined") return false;
-  const saved = window.localStorage.getItem("alex-theme");
-  if (saved) return saved === "dark";
-  return window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false;
 }
 
 function formatCompactTokens(n: number): string {
@@ -119,15 +113,8 @@ export function Shell({ children }: { children: ReactNode }) {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [usageOpen, setUsageOpen] = useState(false);
-  const [dark, setDark] = useState(readInitialDark);
+  const dark = useDark();
   const usageAnchorRef = useRef<HTMLButtonElement | null>(null);
-
-  useEffect(() => {
-    const root = document.documentElement;
-    root.setAttribute("data-theme", dark ? "dark" : "light");
-    root.classList.toggle("dark", dark);
-    window.localStorage.setItem("alex-theme", dark ? "dark" : "light");
-  }, [dark]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -327,7 +314,7 @@ export function Shell({ children }: { children: ReactNode }) {
             <IconButton
               label={t`切换主题`}
               size="sm"
-              onClick={() => setDark((d) => !d)}
+              onClick={() => setDark(!dark)}
               icon={dark ? <Sun className="size-4" strokeWidth={1.75} /> : <Moon className="size-4" strokeWidth={1.75} />}
             />
             <IconButton
@@ -389,7 +376,7 @@ export function Shell({ children }: { children: ReactNode }) {
                 label={t`切换主题`}
                 size="sm"
                 className="size-7 shrink-0"
-                onClick={() => setDark((d) => !d)}
+                onClick={() => setDark(!dark)}
                 icon={dark ? <Sun className="size-3.5" strokeWidth={1.75} /> : <Moon className="size-3.5" strokeWidth={1.75} />}
               />
               <Popover
@@ -595,7 +582,7 @@ export function Shell({ children }: { children: ReactNode }) {
               <button
                 type="button"
                 onClick={() => {
-                  setDark((d) => !d);
+                  setDark(!dark);
                   setMoreOpen(false);
                 }}
                 className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] text-[var(--ink-2)] hover:bg-[var(--fill)]"
@@ -611,7 +598,7 @@ export function Shell({ children }: { children: ReactNode }) {
       <CommandPalette
         open={paletteOpen}
         onOpenChange={setPaletteOpen}
-        onToggleTheme={() => setDark((d) => !d)}
+        onToggleTheme={() => setDark(!dark)}
         onToggleSidebar={() => setCollapsed((v) => !v)}
         dark={dark}
       />

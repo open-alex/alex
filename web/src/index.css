@@ -173,7 +173,7 @@ body,
   overflow-x: auto;
   overflow-y: hidden;
   font-family: var(--aui-font-mono);
-  font-size: 11px;
+  font-size: calc(11px * var(--type-scale-code, 1));
   line-height: 1.55;
   tab-size: 2;
   -moz-tab-size: 2;
@@ -244,8 +244,31 @@ body,
 .alex-composer-card[data-bypass="true"] {
   box-shadow: 0 0 0 1px rgba(224, 58, 62, 0.45), var(--elev-composer);
 }
+/* What is said in a conversation, by either side, follows --type-scale-text. Code
+   blocks, command output and diffs follow --type-scale-code. The owner sets both
+   under Settings, see lib/appearance.ts. */
+[data-user-message] {
+  font-size: calc(13.5px * var(--type-scale-text, 1));
+}
+[data-user-message] > div:first-child {
+  font-size: inherit;
+}
+[data-trace-thinking] {
+  font-size: calc(13px * var(--type-scale-text, 1));
+}
+:root .ui-tac {
+  --fs: calc(13px * var(--type-scale-text, 1));
+  --lh: calc(20px * var(--type-scale-text, 1));
+}
+/* Below 16px iOS zooms into the page when the field is tapped. */
+@media (pointer: coarse) {
+  :root .ui-tac {
+    --fs: max(16px, calc(16px * var(--type-scale-text, 1)));
+    --lh: max(24px, calc(24px * var(--type-scale-text, 1)));
+  }
+}
 .alex-codex-prose {
-  font-size: 14.5px;
+  font-size: calc(14.5px * var(--type-scale-text, 1));
   line-height: 1.65;
   color: var(--ink);
   word-break: break-word;
@@ -277,7 +300,7 @@ body,
   margin-bottom: 0.25rem;
 }
 [data-route-banner] .alex-codex-prose {
-  font-size: 13px;
+  font-size: calc(13px * var(--type-scale-text, 1));
   line-height: 1.5;
 }
 [data-route-banner] .alex-codex-prose :is(p, ul, ol) {
@@ -290,7 +313,7 @@ body,
 }
 .alex-codex-prose code:not(.alex-in-cb) {
   font-family: var(--aui-font-mono);
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--type-scale-text, 1));
   background: var(--fill);
   padding: 1px 5px;
   border-radius: 4px;
@@ -298,7 +321,7 @@ body,
 .alex-codex-prose table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--type-scale-text, 1));
   margin: 0.65rem 0;
 }
 .alex-codex-prose th,
@@ -310,7 +333,7 @@ body,
 .alex-codex-prose th {
   color: var(--ink-3);
   font-weight: 500;
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--type-scale-text, 1));
 }
 .alex-codex-prose blockquote {
   margin: 0.6rem 0;
@@ -319,7 +342,7 @@ body,
   background: var(--sunken);
   border-radius: 0 7px 7px 0;
   color: var(--ink-2);
-  font-size: 13px;
+  font-size: calc(13px * var(--type-scale-text, 1));
 }
 
 /* Codex Shell execution card (theme-adaptive) */
@@ -344,7 +367,7 @@ body,
 }
 .alex-shell-body {
   padding: 10px 12px;
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--type-scale-code, 1));
   line-height: 1.58;
   max-height: 260px;
   overflow: auto;
@@ -366,4 +389,18 @@ body,
 /* Floating scroll-to-bottom pill strictly above composer dock */
 .alex-float-down {
   box-shadow: 0 0 0 1px var(--border-strong), 0 4px 14px rgb(0 0 0 / 0.08);
+}
+
+/* A plain range input in the neutral ink, the filled part is up to the browser. */
+.alex-slider {
+  width: 100%;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--ink);
+  cursor: pointer;
+}
+@media (pointer: coarse) {
+  .alex-slider {
+    height: 32px;
+  }
 }

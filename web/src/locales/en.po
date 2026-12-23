@@ -717,6 +717,10 @@ msgstr "<0>On desktop</0>: or select “Open in Feishu to confirm” below."
 msgid "24 小时"
 msgstr "24 hours"
 
+#: src/pages/AppearanceCard.tsx
+msgid "25 项通过，没有失败"
+msgstr "25 passed, none failed"
+
 #: src/pages/TelemetryPage.tsx
 msgid "30 天"
 msgstr "30 days"
@@ -1154,6 +1158,10 @@ msgstr "First choice available"
 msgid "主选存在降级或限流冷却（{degradedCount} 个档位使用备用候选）"
 msgstr "First choice is degraded or cooling down after a rate limit ({degradedCount, plural, one {{degradedCount} tier is} other {{degradedCount} tiers are}} using a fallback)"
 
+#: src/pages/AppearanceCard.tsx
+msgid "主题"
+msgstr "Theme"
+
 #: src/pages/ProfileSources.tsx
 msgid "主题命中"
 msgstr "Topic hit"
@@ -1392,6 +1400,10 @@ msgstr "Repository alias {0}"
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "代理环境自动沿用 HTTPS_PROXY / NO_PROXY；内网自签证书可通过 CURL_CA_BUNDLE 注入。"
 msgstr "Proxy settings follow HTTPS_PROXY / NO_PROXY automatically. For a self-signed certificate on your network, set CURL_CA_BUNDLE."
+
+#: src/pages/AppearanceCard.tsx
+msgid "代码和命令输出"
+msgstr "Code and command output"
 
 #: src/pages/ChatPage.tsx
 msgid "代码改动"
@@ -2598,6 +2610,10 @@ msgstr "Decides only on the machine Alex runs on; your words don’t leave it."
 msgid "只在支持的私有上下文请求中按需加载，不会读取个人 Hooks。"
 msgstr "Loaded on demand, and only for supported private-context requests. Personal hooks are never read."
 
+#: src/pages/AppearanceCard.tsx
+msgid "只影响这个浏览器，手机和电脑可以不一样。"
+msgstr "Only for this browser. Your phone and your computer can differ."
+
 #: src/pages/ProjectRepositories.tsx
 msgid "只扫描了部分目录"
 msgstr "Only some directories were scanned"
@@ -3070,6 +3086,11 @@ msgstr "Review incomplete · "
 msgid "复用原回执"
 msgstr "Reuse earlier receipt"
 
+#: src/pages/AppearanceCard.tsx
+#: src/pages/SettingsPage.tsx
+msgid "外观"
+msgstr "Appearance"
+
 #: src/shell/CommandPalette.tsx
 msgid "外部群"
 msgstr "External groups"
@@ -3206,6 +3227,10 @@ msgstr "Could not load the chat. Check the link or try again."
 #: src/components/chat/ThreadListRail.tsx
 msgid "对话操作"
 msgstr "Chat actions"
+
+#: src/pages/AppearanceCard.tsx
+msgid "对话正文"
+msgstr "Conversation text"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "对话附件与媒体"
@@ -4297,6 +4322,10 @@ msgstr "Resume automatic work"
 msgid "恢复自动派发"
 msgstr "Resume automatic dispatch"
 
+#: src/pages/AppearanceCard.tsx
+msgid "恢复默认字号"
+msgstr "Reset text sizes"
+
 #: src/components/telemetry/UsageChart.tsx
 msgid "悬停柱条查看详情"
 msgstr "Hover over a bar for details"
@@ -5148,6 +5177,10 @@ msgstr "Change name (optional)"
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "改动太多，这里只列出一部分。"
 msgstr "Too many changes. Only some are listed here."
+
+#: src/pages/AppearanceCard.tsx
+msgid "改好了，验证码能收到，输错五次会锁住。先看 `登录` 这一组检查的结果。"
+msgstr "Done. The code arrives, and five wrong tries lock it. Look at the `login` checks first."
 
 #: src/pages/ChannelsPage.tsx
 msgid "改用手动填写"
@@ -6609,6 +6642,7 @@ msgstr "Active triggers"
 msgid "流式过程卡片"
 msgstr "Streaming progress card"
 
+#: src/pages/AppearanceCard.tsx
 #: src/shell/CommandPalette.tsx
 msgid "浅色"
 msgstr "light"
@@ -6662,6 +6696,7 @@ msgstr "Message search failed. Try again later"
 msgid "消息渠道"
 msgstr "Message channels"
 
+#: src/pages/AppearanceCard.tsx
 #: src/shell/CommandPalette.tsx
 msgid "深色"
 msgstr "dark"
@@ -6921,6 +6956,10 @@ msgstr "Your sign-in has expired. Reload the page and sign in; the action was no
 msgid "登录当前实例"
 msgstr "Sign in to this instance"
 
+#: src/pages/AppearanceCard.tsx
+msgid "登录页改好了吗？"
+msgstr "Is the sign-in page done?"
+
 #: src/pages/ProgressPage.tsx
 msgid "登记等待"
 msgstr "Register wait"
@@ -7146,6 +7185,10 @@ msgstr "Confirm unbind"
 #: src/pages/ChannelsPage.tsx
 msgid "确认链接已过期"
 msgstr "The confirm link has expired"
+
+#: src/pages/AppearanceCard.tsx
+msgid "示例"
+msgstr "Sample"
 
 #: src/components/models/ExecSheet.tsx
 #: src/components/models/modelUtils.ts
@@ -7664,6 +7707,10 @@ msgstr "Stops automatic work at the daily limit. Missing usage numbers are only 
 #: src/components/MissionActions.tsx
 msgid "若项目已托管，留空将采用项目的验收条件"
 msgstr "If the project is hosted, leave blank to use the project’s acceptance criteria"
+
+#: src/pages/AppearanceCard.tsx
+msgid "菜单和按钮的字用浏览器的缩放来调。"
+msgstr "Use your browser's zoom for menus and buttons."
 
 #: src/pages/CapabilityList.tsx
 msgid "补充本轮上下文"
