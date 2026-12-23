@@ -56,7 +56,6 @@ type Daemon struct {
 	dirSlots       chan struct{}
 	jobs           sync.WaitGroup
 	steering       sync.Map // a lock per session
-	known          sync.Map // the files Git had before a session's turn, by number
 	cfg            DaemonConfig
 	journal        *Journal
 	closed         bool

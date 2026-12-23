@@ -78,28 +78,28 @@ func TestUndoKeepsWhatWasThereBeforeTheTurn(t *testing.T) {
 	const ignoring = "printf '*.key\\n/data/\\nbuild/\\n' > .gitignore; " + commitAll
 	for name, c := range map[string]struct {
 		first, script string
-		says          string // why it is refused; empty when it goes through
-		elsewhere     bool   // the files come from another disk
+		elsewhere     bool // the files come from another disk
 	}{
-		"a file from outside":                              {script: "mkdir docs; mv $OUT/report.pdf docs/", says: "docs/report.pdf"},
-		"a directory from outside":                         {script: "mv $OUT/photos .", says: "photos/2019/a.jpg"},
-		"a file Git ignored":                               {first: ignoring + "echo SECRET > prod.key", script: "mkdir conf; mv prod.key conf/key.txt", says: "conf/key.txt"},
-		"a directory Git ignored":                          {first: ignoring + "mkdir -p data/deep; echo rows > data/ledger; echo more > data/deep/x", script: "mv data dataset", says: "dataset/ledger"},
-		"one file out of a directory Git ignored":          {first: ignoring + "mkdir build; echo BIN > build/out.bin", script: "mkdir release; mv build/out.bin release/", says: "release/out.bin"},
+		"a file from outside":                              {script: "mkdir docs; mv $OUT/report.pdf docs/"},
+		"a directory from outside":                         {script: "mv $OUT/photos ."},
+		"a file Git ignored":                               {first: ignoring + "echo SECRET > prod.key", script: "mkdir conf; mv prod.key conf/key.txt"},
+		"a directory Git ignored":                          {first: ignoring + "mkdir -p data/deep; echo rows > data/ledger; echo more > data/deep/x", script: "mv data dataset"},
+		"one file out of a directory Git ignored":          {first: ignoring + "mkdir build; echo BIN > build/out.bin", script: "mkdir release; mv build/out.bin release/"},
 		"a file Git ignored, copied and then removed":      {first: ignoring + "echo SECRET > prod.key", script: "cp prod.key key.txt; rm prod.key"},
 		"a file from outside, copied and then removed":     {script: "cp $OUT/report.pdf .; rm $OUT/report.pdf"},
-		"a file Git ignored in a repository inside":        {first: sub, script: "mv sub/a.key key.txt", says: "key.txt"},
+		"a file Git ignored in a repository inside":        {first: sub, script: "mv sub/a.key key.txt"},
 		"a newer one from outside in place of a file":      {script: "mv $OUT/report.pdf 账单.md"},
 		"a newer one of those Git ignored, in its place":   {first: ignoring + "echo SECRET > prod.key", script: "mv prod.key 账单.md; echo x > new.txt"},
-		"files from another disk":                          {script: "mv $OUT/report.pdf $OUT/photos .", says: "photos/2019/a.jpg", elsewhere: true},
+		"files from another disk":                          {script: "mv $OUT/report.pdf $OUT/photos .", elsewhere: true},
 		"files from another disk, copied and then removed": {script: "cp -R $OUT/report.pdf $OUT/photos .; rm -r $OUT/report.pdf $OUT/photos", elsewhere: true},
+		"copies with the times of the originals":           {script: "cp -p $OUT/report.pdf .; tar -cf - -C $OUT photos | tar -xf -; rm -r $OUT/report.pdf $OUT/photos"},
 		"another name for a file, and nothing else":        {first: "mkdir d; echo d > d/a; " + commitAll, script: "mv mine.txt yours.txt; mv d e"},
 		"another name for a file, and more in it":          {script: "mv mine.txt yours.txt; echo two >> yours.txt"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			if (c.elsewhere || c.says != "") && runtime.GOOS != "darwin" {
-				t.Skip("needs another disk, or one that says when a file was made")
+			if c.elsewhere && runtime.GOOS != "darwin" {
+				t.Skip("needs another disk")
 			}
 			r, _ := newChangesRig(t)
 			out := t.TempDir()
@@ -109,14 +109,14 @@ func TestUndoKeepsWhatWasThereBeforeTheTurn(t *testing.T) {
 			sh(t, out, "echo REPORT > report.pdf; mkdir -p photos/2019; echo A > photos/2019/a.jpg; echo B > photos/b.jpg")
 			sh(t, r.repo, c.first)
 			r.turn("OUT='" + out + "'; " + c.script)
-			before, since := held(t, r.repo, out), look(t, r.repo)
-			if _, refused := r.tryUndo(); (refused == "") != (c.says == "") || !strings.Contains(refused, c.says) {
-				t.Errorf("refused with %q, want %q", refused, c.says)
-			} else if refused != "" {
-				wantOnly(t, nil, since, look(t, r.repo), nil)
-			} else {
-				r.wantText("账单.md", "口径一\n")
-				r.wantText("mine.txt", "one\n")
+			before := held(t, r.repo, out)
+			if _, refused := r.tryUndo(); refused != "" {
+				t.Errorf("refused with %q", refused)
+			}
+			r.wantText("账单.md", "口径一\n")
+			r.wantText("mine.txt", "one\n")
+			if left, err := gitRun(t.Context(), r.repo, "status", "--porcelain"); err != nil || left != "" {
+				t.Errorf("leaves %q %v", left, err)
 			}
 			wantHeld(t, before, held(t, r.repo, out))
 		})

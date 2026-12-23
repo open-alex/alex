@@ -102,14 +102,11 @@ func (d *Daemon) changesBegin(ctx context.Context, sid domain.SessionID, root st
 		return err
 	}
 	if n.Why == "" {
-		known, err := n.look(ctx, g)
-		if err != nil {
+		if err := n.look(ctx, g); err != nil {
 			Log.Printf("%q cannot offer to undo this turn of %s: %v", d.cfg.NodeName, sid, err)
 			n.Why = whyUnknown
 		}
-		d.known.Store(sid, known)
 	}
-	n.Began = time.Now()
 	return d.journal.began(ctx, sid, root, n)
 }
 
@@ -133,8 +130,6 @@ func (d *Daemon) changesEnd(ctx context.Context, sid domain.SessionID, late bool
 	if err != nil {
 		return err
 	}
-	found, _ := d.known.LoadAndDelete(sid)
-	known, _ := found.(map[uint64]bool)
 	g := n.dir(c.root)
 	g.index = d.turnIndex(sid)
 	if _, err := os.Stat(g.index); err != nil {
@@ -168,7 +163,7 @@ func (d *Daemon) changesEnd(ctx context.Context, sid domain.SessionID, late bool
 			n.Why = cmp.Or(n.Why, whyLate)
 		}
 		if n.Why = cmp.Or(n.Why, g.unfinished(ctx)); n.Why == "" {
-			if err := n.leave(ctx, g, ended, known); err != nil {
+			if err := n.leave(ctx, g, ended); err != nil {
 				Log.Printf("%q cannot offer to undo this turn of %s: %v", d.cfg.NodeName, sid, err)
 				n.Why = whyUnknown
 			}
