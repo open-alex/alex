@@ -93,6 +93,7 @@ func (c *CodexAdapter) StartOrResume(ctx context.Context, req protocol.AdapterSt
 	if cs != nil {
 		cs.run.stop()
 	}
+	c.takeOver(req)
 
 	binary, args, err := codexLaunch(c.BinaryPath, runtime.GOOS, req)
 	if err != nil {

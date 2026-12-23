@@ -679,15 +679,12 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 		(req.PermissionMode == domain.PermDefault || req.PermissionMode == domain.PermAcceptEdits) &&
 		th.MissionID == "" && req.missionItemID == "" && !req.coordinator && cwd == "." && len(req.ScopeRoots) == 0
 	// Native processes retain their startup profile across turns and steering.
-	if priorSess != nil && priorSess.Harness == domain.HarnessCodex && priorSess.Harness == harness && fresh == "" {
-		v, e := h.store.GetSystemState(ctx, "chat-network:"+string(priorSess.ID))
-		if e != nil && !errors.Is(e, sql.ErrNoRows) {
-			return SendResult{}, e
-		}
-		if (v == "1") != chatNetwork {
-			fresh = say.T("联网权限变了")
-		}
+	next := domain.Session{NodeID: node.ID, Harness: harness, Model: model, Effort: effort, PermissionMode: req.PermissionMode, CWD: cwd}
+	reopen, why, err := sameTalk(ctx, h, req, priorSess, next, chatNetwork, owner && th.AgentID == ag.ID && th.PersonaID == per.ID)
+	if err != nil {
+		return SendResult{}, err
 	}
+	fresh = cmp.Or(fresh, why)
 	// The prefix is constructed from trusted connector metadata only. Keeping
 	// this separate from the personal profile allows either scope to be revoked.
 	rules := ""
@@ -762,7 +759,6 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	if err != nil {
 		return SendResult{}, err
 	}
-	next := domain.Session{NodeID: node.ID, Harness: harness, Model: model, Effort: effort, PermissionMode: req.PermissionMode, CWD: cwd}
 	if req.adding != nil {
 		if priorSess == nil || fresh != "" || whyOther(*priorSess, next) != "" {
 			return SendResult{}, errNextTurn
@@ -812,8 +808,8 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 		ledger = domain.WorkingStateLedger{Objective: th.Title, ActiveTask: req.Prompt}
 	}
 
-	fresh = cmp.Or(fresh, whyMoved(h, priorSess, next))
-	reuseExisting := priorSess != nil && fresh == ""
+	native, fresh := goesOn(h, priorSess, next, reopen, fresh)
+	reuseExisting := priorSess != nil && fresh == "" && native.ID == ""
 	var sess domain.Session
 	var snap domain.PrefixSnapshot
 	if reuseExisting {
@@ -836,7 +832,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 		// Reserve the original checkout or queue behind its existing writer.
 		if reuseExisting && sess.WorktreePath != "" {
 			exclusiveKey = WorkdirLockKey(node.ID, sess.WorktreePath)
-		} else if len(set) > 0 && !reuseExisting {
+		} else if len(set) > 0 && !reuseExisting && native.ID == "" {
 			wtMode = "auto"
 		} else {
 			exclusiveKey = wdKey
@@ -856,7 +852,9 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 			Harness:              harness,
 			Model:                model,
 			Effort:               effort,
-			Tier:                 tierUsed,
+			Tier:                 cmp.Or(tierUsed, native.Tier),
+			CLISessionRef:        native.CLISessionRef,
+			CLIResumeCmd:         native.CLIResumeCmd,
 			HandoffFromSessionID: from,
 			PermissionMode:       req.PermissionMode,
 			CWD:                  cwd,
@@ -900,11 +898,9 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 			return SendResult{}, err
 		}
 	}
-	if chatNetwork && !reuseExisting {
-		if err := h.store.SetSystemState(ctx, "chat-network:"+string(sess.ID), "1"); err != nil {
-			h.releaseWorkdir(sess.ID)
-			return SendResult{}, err
-		}
+	if err := noteRights(ctx, h, req, priorSess, sess, chatNetwork); err != nil {
+		h.releaseWorkdir(sess.ID)
+		return SendResult{}, err
 	}
 	dispatch := protocol.DispatchCommandParams{
 		Skills: skills, SkillDigest: digest, SkillScope: said,
@@ -957,7 +953,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	if req.missionItemID != "" {
 		h.missionInFlight[sess.ID] = missionFlightRef{MissionID: th.MissionID, ItemID: req.missionItemID}
 	}
-	h.turnPrompt[sess.ID] = turnInput{recognition: req.Recognition, extensionOwner: extensionOwner, contextStamp: stamp, labels: maps.Clone(req.Labels), text: req.Prompt, modelPrompt: req.modelPrompt, ownerBinding: req.ownerBinding, remoteWebOwner: req.remoteWebOwner, saidAt: said, unopened: dispatch.ResumeRef != ""}
+	h.turnPrompt[sess.ID] = turnInput{recognition: req.Recognition, extensionOwner: extensionOwner && req.controlNotice == "", contextStamp: stamp, labels: maps.Clone(req.Labels), text: req.Prompt, modelPrompt: req.modelPrompt, ownerBinding: req.ownerBinding, remoteWebOwner: req.remoteWebOwner, saidAt: said, unopened: dispatch.ResumeRef != ""}
 	if req.executorSwitchReason == "" {
 		delete(h.handoffDepth, sess.ID) // every sentence may switch executors once
 	}
@@ -1704,7 +1700,7 @@ func (h *Hub) Handler() http.Handler {
 					Harness:        sess.Harness,
 					Model:          sess.Model,
 					Effort:         sess.Effort,
-					PermissionMode: sess.PermissionMode,
+					PermissionMode: asLeft(r.Context(), h, sess),
 					CWD:            sess.CWD,
 					WorktreePath:   sess.WorktreePath,
 					Status:         sess.Status,
@@ -1734,6 +1730,7 @@ func (h *Hub) Handler() http.Handler {
 			// turn marked finished after, so finished always comes with it.
 			var latestSess *domain.Session
 			if s, sErr := h.store.GetLatestSessionByThread(r.Context(), tid); sErr == nil {
+				s.PermissionMode = asLeft(r.Context(), h, s)
 				latestSess = &s
 			}
 			msgs, older, newer, _ := h.store.MessageWindow(r.Context(), tid, 100, r.URL.Query().Get("reply"))

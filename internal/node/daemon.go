@@ -353,6 +353,7 @@ func (d *Daemon) connectOnce(ctx context.Context) error {
 	regParams, _ := json.Marshal(protocol.NodeRegisterParams{
 		ManagedVersion: 2, ManagedCodex: d.grant != nil,
 		WorkdirProbe:     true,
+		Takeover:         true,
 		ProjectDirs:      true,
 		ProtocolVersion:  version.ProtocolVersion,
 		Version:          version.Version,
