@@ -116,6 +116,7 @@ func TestModelTiersAPIAndSingleDefaultInvariant(t *testing.T) {
 	body, _ := json.Marshal(patch)
 	req = httptest.NewRequest(http.MethodPut, "/api/v1/tiers/frontier", bytes.NewReader(body))
 	req.Host = "127.0.0.1:9740"
+	asOwner(req)
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
@@ -266,6 +267,7 @@ func TestNodePairUpdateDeleteLifecycle(t *testing.T) {
 	// Pair with empty token -> auto-generates alex_node_ token + up_command.
 	pairReq := httptest.NewRequest(http.MethodPost, "/api/v1/nodes/pair", strings.NewReader(`{"name":"devbox-1","labels":{"os":"linux"}}`))
 	pairReq.Host = "127.0.0.1:9740"
+	asOwner(pairReq)
 	pairRec := httptest.NewRecorder()
 	handler.ServeHTTP(pairRec, pairReq)
 	if pairRec.Code != http.StatusOK {
@@ -290,6 +292,7 @@ func TestNodePairUpdateDeleteLifecycle(t *testing.T) {
 	// PATCH rename & labels.
 	patchReq := httptest.NewRequest(http.MethodPatch, "/api/v1/nodes/"+paired.ID, strings.NewReader(`{"name":"devbox-eu","labels":{"os":"linux","gpu":"rtx"}}`))
 	patchReq.Host = "127.0.0.1:9740"
+	asOwner(patchReq)
 	patchRec := httptest.NewRecorder()
 	handler.ServeHTTP(patchRec, patchReq)
 	if patchRec.Code != http.StatusOK {
@@ -309,6 +312,7 @@ func TestNodePairUpdateDeleteLifecycle(t *testing.T) {
 	h.nodes.mu.Unlock()
 	delOnlineReq := httptest.NewRequest(http.MethodDelete, "/api/v1/nodes/"+paired.ID, nil)
 	delOnlineReq.Host = "127.0.0.1:9740"
+	asOwner(delOnlineReq)
 	delOnlineRec := httptest.NewRecorder()
 	handler.ServeHTTP(delOnlineRec, delOnlineReq)
 	if delOnlineRec.Code != http.StatusConflict {
@@ -321,6 +325,7 @@ func TestNodePairUpdateDeleteLifecycle(t *testing.T) {
 	h.nodes.mu.Unlock()
 	delOffReq := httptest.NewRequest(http.MethodDelete, "/api/v1/nodes/"+paired.ID, nil)
 	delOffReq.Host = "127.0.0.1:9740"
+	asOwner(delOffReq)
 	delOffRec := httptest.NewRecorder()
 	handler.ServeHTTP(delOffRec, delOffReq)
 	if delOffRec.Code != http.StatusOK {

@@ -59,12 +59,16 @@ func handOver(ctx context.Context, h *Hub, m handoff) (note, notice string, err 
 // whyMoved says what keeps a session from going on with the next turn. An
 // executor cannot carry its own conversation over to another device, program,
 // permission or directory, and changing the model midway is not proven yet.
-func whyMoved(h *Hub, last *domain.Session, next domain.Session) string {
+func whyMoved(ctx context.Context, h *Hub, last *domain.Session, next domain.Session) string {
 	if last == nil {
 		return ""
 	}
 	why := whyOther(*last, next)
+	left := *last
+	left.PermissionMode = asLeft(ctx, h, *last)
 	switch {
+	case why != "" && whyOther(left, next) == "":
+		return say.T("上一轮是别人来问的，只能看")
 	case why != "":
 		return why
 	case last.Status == domain.SessionOutcomeUnknown && !atRest(h, *last):

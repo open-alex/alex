@@ -60,7 +60,7 @@ func TestPairingTokenLifecycleAndAtomicInvalidation(t *testing.T) {
 
 	// 1. Create pairing token returns 201, no-store, bootstrap_token, and NO phantom node row.
 	createBody := `{"node_name":"Mac mini","node_id":"mac-mini","ttl_seconds":600}`
-	resp, err := http.Post(ts.URL+"/api/v1/nodes/pair/tokens", "application/json", strings.NewReader(createBody))
+	resp, err := postAsOwner(ts.URL+"/api/v1/nodes/pair/tokens", createBody)
 	if err != nil {
 		t.Fatalf("create pair token: %v", err)
 	}
@@ -194,7 +194,7 @@ func TestPairingTokenLifecycleAndAtomicInvalidation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("get node: %v", err)
 	}
-	resp2, _ := http.Post(ts.URL+"/api/v1/nodes/pair/tokens", "application/json", strings.NewReader(createBody))
+	resp2, _ := postAsOwner(ts.URL+"/api/v1/nodes/pair/tokens", createBody)
 	var tokResp2 struct {
 		PairingToken string `json:"pairing_token"`
 	}
@@ -219,7 +219,7 @@ func TestPairingTokenLifecycleAndAtomicInvalidation(t *testing.T) {
 	}
 
 	// 9. Expired token rejected on both /exchange and /install.sh.
-	respExp, _ := http.Post(ts.URL+"/api/v1/nodes/pair/tokens", "application/json", strings.NewReader(`{"node_name":"late","ttl_seconds":60}`))
+	respExp, _ := postAsOwner(ts.URL+"/api/v1/nodes/pair/tokens", `{"node_name":"late","ttl_seconds":60}`)
 	var tokExp struct {
 		PairingToken   string `json:"pairing_token"`
 		BootstrapToken string `json:"bootstrap_token"`
@@ -247,7 +247,7 @@ func TestPairingDegradedWhenNoReleasesAndTamperCheck(t *testing.T) {
 		ReleasesDir:                t.TempDir(),
 		DisableSelfBinaryBootstrap: true,
 	})
-	resp, err := http.Post(ts.URL+"/api/v1/nodes/pair/tokens", "application/json", strings.NewReader(`{"node_name":"bare"}`))
+	resp, err := postAsOwner(ts.URL+"/api/v1/nodes/pair/tokens", `{"node_name":"bare"}`)
 	if err != nil {
 		t.Fatalf("create degraded token: %v", err)
 	}
@@ -267,7 +267,7 @@ func TestPairingDegradedWhenNoReleasesAndTamperCheck(t *testing.T) {
 	binPath := filepath.Join(relDir, "alex-"+runtime.GOOS+"-"+runtime.GOARCH)
 	_ = os.WriteFile(binPath, []byte("original-content-12345"), 0o755)
 	h2, ts2, _ := newPairingTestHub(t, Config{ReleasesDir: relDir, DisableSelfBinaryBootstrap: true})
-	r2, _ := http.Post(ts2.URL+"/api/v1/nodes/pair/tokens", "application/json", strings.NewReader(`{"node_name":"tamp"}`))
+	r2, _ := postAsOwner(ts2.URL+"/api/v1/nodes/pair/tokens", `{"node_name":"tamp"}`)
 	var o2 struct {
 		BootstrapToken string `json:"bootstrap_token"`
 	}
@@ -342,7 +342,7 @@ func TestDeleteNodeOnlineRequiresForce(t *testing.T) {
 	h, ts, _ := newPairingTestHub(t, Config{DisableSelfBinaryBootstrap: true})
 
 	// Pair a node via /tokens + /exchange.
-	r1, err := http.Post(ts.URL+"/api/v1/nodes/pair/tokens", "application/json", strings.NewReader(`{"node_name":"del-test","node_id":"del-test"}`))
+	r1, err := postAsOwner(ts.URL+"/api/v1/nodes/pair/tokens", `{"node_name":"del-test","node_id":"del-test"}`)
 	if err != nil {
 		t.Fatalf("create pair token: %v", err)
 	}
@@ -391,7 +391,7 @@ func TestDeleteNodeOnlineRequiresForce(t *testing.T) {
 
 	// DELETE without force=true must return 409 Conflict.
 	reqNoForce, _ := http.NewRequest(http.MethodDelete, ts.URL+"/api/v1/nodes/"+exch.NodeID, nil)
-	recNoForce, err := http.DefaultClient.Do(reqNoForce)
+	recNoForce, err := http.DefaultClient.Do(fromHisPage(reqNoForce))
 	if err != nil {
 		t.Fatalf("delete no force: %v", err)
 	}
@@ -402,7 +402,7 @@ func TestDeleteNodeOnlineRequiresForce(t *testing.T) {
 
 	// DELETE with ?force=true disconnects and removes node.
 	reqForce, _ := http.NewRequest(http.MethodDelete, ts.URL+"/api/v1/nodes/"+exch.NodeID+"?force=true", nil)
-	recForce, err := http.DefaultClient.Do(reqForce)
+	recForce, err := http.DefaultClient.Do(fromHisPage(reqForce))
 	if err != nil {
 		t.Fatalf("delete force: %v", err)
 	}
@@ -416,4 +416,19 @@ func TestDeleteNodeOnlineRequiresForce(t *testing.T) {
 	if nodes, _ := h.Store().ListNodes(context.Background()); len(nodes) != 0 {
 		t.Fatalf("expected 0 nodes after delete, got %d", len(nodes))
 	}
+}
+
+// fromHisPage makes a request over a real connection come from the owner's page.
+func fromHisPage(r *http.Request) *http.Request {
+	r.Header.Set("X-Alex-Web", "1")
+	r.Header.Set("Origin", "http://"+r.URL.Host)
+	return r
+}
+
+func postAsOwner(url, body string) (*http.Response, error) {
+	r, err := http.NewRequest(http.MethodPost, url, strings.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	return http.DefaultClient.Do(fromHisPage(r))
 }

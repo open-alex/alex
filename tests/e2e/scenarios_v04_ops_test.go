@@ -130,7 +130,7 @@ INSERT INTO nodes(id, name, auth_token_hash, last_seen_at, created_at) VALUES ('
 
 		patchReq := httptest.NewRequest(http.MethodPatch, "http://127.0.0.1:9740/api/v1/budget", bytes.NewBufferString(`{"daily_cost_limit_usd":2.5,"max_consecutive_usage_unknown":3}`))
 		patchRec := httptest.NewRecorder()
-		h.ServeHTTP(patchRec, patchReq)
+		h.ServeHTTP(patchRec, AsOwner(patchReq))
 		if patchRec.Code != http.StatusOK {
 			t.Fatalf("PATCH /api/v1/budget failed: %d %s", patchRec.Code, patchRec.Body.String())
 		}
@@ -164,7 +164,7 @@ INSERT INTO nodes(id, name, auth_token_hash, last_seen_at, created_at) VALUES ('
 
 		resReq := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:9740/api/v1/budget/resume", nil)
 		resRec := httptest.NewRecorder()
-		h.ServeHTTP(resRec, resReq)
+		h.ServeHTTP(resRec, AsOwner(resReq))
 		if resRec.Code != http.StatusOK {
 			t.Fatalf("POST /api/v1/budget/resume failed: %d", resRec.Code)
 		}
@@ -201,7 +201,7 @@ INSERT INTO nodes(id, name, auth_token_hash, last_seen_at, created_at) VALUES ('
 		h := sb.Hub.Handler()
 		pReq := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:9740/api/v1/rsi/patrol", nil)
 		pRec := httptest.NewRecorder()
-		h.ServeHTTP(pRec, pReq)
+		h.ServeHTTP(pRec, AsOwner(pReq))
 		if pRec.Code != http.StatusOK {
 			t.Fatalf("POST /api/v1/rsi/patrol failed: %d %s", pRec.Code, pRec.Body.String())
 		}
@@ -227,7 +227,7 @@ INSERT INTO nodes(id, name, auth_token_hash, last_seen_at, created_at) VALUES ('
 		badBody := `{"enabled":true,"replica_url":"file://` + filepath.Join(t.TempDir(), "rep") + `","config_path":"` + badPath + `"}`
 		badReq := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:9740/api/v1/backup/litestream/config", bytes.NewBufferString(badBody))
 		badRec := httptest.NewRecorder()
-		h.ServeHTTP(badRec, badReq)
+		h.ServeHTTP(badRec, AsOwner(badReq))
 		if badRec.Code != http.StatusBadRequest {
 			t.Fatalf("expected 400 for outside config_path, got %d %s", badRec.Code, badRec.Body.String())
 		}
@@ -235,7 +235,7 @@ INSERT INTO nodes(id, name, auth_token_hash, last_seen_at, created_at) VALUES ('
 		body := `{"enabled":true,"replica_url":"file://` + filepath.Join(t.TempDir(), "rep") + `"}`
 		req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:9740/api/v1/backup/litestream/config", bytes.NewBufferString(body))
 		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, req)
+		h.ServeHTTP(rec, AsOwner(req))
 		if rec.Code != http.StatusOK {
 			t.Fatalf("POST /api/v1/backup/litestream/config failed: %d %s", rec.Code, rec.Body.String())
 		}

@@ -526,7 +526,7 @@ func TestEveryMoveHasAReason(t *testing.T) {
 	} {
 		from, to := last, last
 		change(&from, &to)
-		if got := whyMoved(h, &from, to); got != want {
+		if got := whyMoved(t.Context(), h, &from, to); got != want {
 			t.Errorf("says %q, want %q", got, want)
 		}
 	}

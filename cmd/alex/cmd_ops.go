@@ -178,9 +178,9 @@ func runThreadCmd(ctx context.Context, cfg appConfig, args []string) error {
 			return fmt.Errorf("usage: alex thread interrupt <thread_id>")
 		}
 		var out map[string]string
-		err := httpDoJSON(ctx, http.MethodPost, cfg.HubURL+"/api/v1/threads/"+fs.Arg(0)+"/interrupt", map[string]string{
+		err := requestJSON(ctx, http.MethodPost, cfg.HubURL+"/api/v1/threads/"+fs.Arg(0)+"/interrupt", map[string]string{
 			"reason": *reason,
-		}, &out)
+		}, &out, true)
 		if err != nil {
 			return err
 		}
@@ -201,9 +201,9 @@ func runThreadCmd(ctx context.Context, cfg appConfig, args []string) error {
 			return fmt.Errorf("usage: alex thread detach [--reason r] <thread_id>")
 		}
 		var out map[string]any
-		if err := httpDoJSON(ctx, http.MethodPost, cfg.HubURL+"/api/v1/threads/"+rem[0]+"/detach", map[string]string{
+		if err := requestJSON(ctx, http.MethodPost, cfg.HubURL+"/api/v1/threads/"+rem[0]+"/detach", map[string]string{
 			"reason": *reason,
-		}, &out); err != nil {
+		}, &out, true); err != nil {
 			return err
 		}
 		if cfg.JSONOut {
@@ -486,7 +486,7 @@ func runConfigCmd(ctx context.Context, cfg appConfig, args []string) error {
 		return nil
 	}
 	if args[0] != "set" {
-		return fmt.Errorf("usage: alex config <get|set> [--node ...] [--harness ...] [--model ...] [--effort ...] [--perm ...]")
+		return fmt.Errorf("usage: alex config <get|set> [--node ...] [--harness ...] [--model ...] [--effort ...]")
 	}
 	var cur domain.RuntimeConfig
 	if err := httpDoJSON(ctx, http.MethodGet, cfg.HubURL+"/api/v1/config", nil, &cur); err != nil {
@@ -497,7 +497,7 @@ func runConfigCmd(ctx context.Context, cfg appConfig, args []string) error {
 	harness := fs.String("harness", "\x00", "default harness: cc|codex|fake (empty/auto clears)")
 	model := fs.String("model", "\x00", "default model id (empty/default clears)")
 	effort := fs.String("effort", "\x00", "default effort: low|medium|high|xhigh|max|ultra (empty/default clears)")
-	perm := fs.String("perm", "\x00", "default permission mode (empty/default clears)")
+	perm := fs.String("perm", "\x00", "refused here: the owner changes it in the settings on the web page")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
 	}
@@ -517,7 +517,7 @@ func runConfigCmd(ctx context.Context, cfg appConfig, args []string) error {
 		cur.DefaultPermission = *perm
 	}
 	var saved domain.RuntimeConfig
-	if err := httpDoJSON(ctx, http.MethodPatch, cfg.HubURL+"/api/v1/config", cur, &saved); err != nil {
+	if err := requestJSON(ctx, http.MethodPatch, cfg.HubURL+"/api/v1/config", cur, &saved, true); err != nil {
 		return err
 	}
 	if cfg.JSONOut {
@@ -530,6 +530,9 @@ func runConfigCmd(ctx context.Context, cfg appConfig, args []string) error {
 }
 
 func runTriggerCmd(ctx context.Context, cfg appConfig, args []string) error {
+	ownTasks := func(method, path string, body, out any) error { // the Hub takes this from nobody else
+		return requestJSON(ctx, method, cfg.HubURL+"/api/v1/triggers"+path, body, out, true)
+	}
 	if len(args) == 0 || args[0] == "ls" {
 		var resp struct {
 			Triggers []domain.Trigger `json:"triggers"`
@@ -563,7 +566,7 @@ func runTriggerCmd(ctx context.Context, cfg appConfig, args []string) error {
 			return fmt.Errorf("--prompt required")
 		}
 		var created domain.Trigger
-		if err := httpDoJSON(ctx, http.MethodPost, cfg.HubURL+"/api/v1/triggers", domain.Trigger{
+		if err := ownTasks(http.MethodPost, "", domain.Trigger{
 			Name:         *name,
 			Kind:         *kind,
 			ScheduleExpr: *expr,
@@ -581,7 +584,7 @@ func runTriggerCmd(ctx context.Context, cfg appConfig, args []string) error {
 			return fmt.Errorf("usage: alex trigger fire <trigger_id>")
 		}
 		var out map[string]any
-		if err := httpDoJSON(ctx, http.MethodPost, cfg.HubURL+"/api/v1/triggers/"+args[1]+"/fire", nil, &out); err != nil {
+		if err := ownTasks(http.MethodPost, "/"+args[1]+"/fire", nil, &out); err != nil {
 			return err
 		}
 		printJSON(out)
@@ -592,7 +595,7 @@ func runTriggerCmd(ctx context.Context, cfg appConfig, args []string) error {
 		}
 		enabled := false
 		var out domain.Trigger
-		if err := httpDoJSON(ctx, http.MethodPatch, cfg.HubURL+"/api/v1/triggers/"+args[1], map[string]any{"enabled": enabled}, &out); err != nil {
+		if err := ownTasks(http.MethodPatch, "/"+args[1], map[string]any{"enabled": enabled}, &out); err != nil {
 			return err
 		}
 		printJSON(out)
@@ -602,7 +605,7 @@ func runTriggerCmd(ctx context.Context, cfg appConfig, args []string) error {
 			return fmt.Errorf("usage: alex trigger resume <trigger_id>")
 		}
 		var out domain.Trigger
-		if err := httpDoJSON(ctx, http.MethodPost, cfg.HubURL+"/api/v1/triggers/"+args[1]+"/resume", nil, &out); err != nil {
+		if err := ownTasks(http.MethodPost, "/"+args[1]+"/resume", nil, &out); err != nil {
 			return err
 		}
 		printJSON(out)
@@ -612,7 +615,7 @@ func runTriggerCmd(ctx context.Context, cfg appConfig, args []string) error {
 			return fmt.Errorf("usage: alex trigger rm <trigger_id>")
 		}
 		var out map[string]any
-		if err := httpDoJSON(ctx, http.MethodDelete, cfg.HubURL+"/api/v1/triggers/"+args[1], nil, &out); err != nil {
+		if err := ownTasks(http.MethodDelete, "/"+args[1], nil, &out); err != nil {
 			return err
 		}
 		printJSON(out)

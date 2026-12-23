@@ -16,7 +16,7 @@ import (
 func (r *approvalRig) stop() {
 	r.Helper()
 	req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1/api/v1/threads/"+string(r.th.ID)+"/interrupt", strings.NewReader("{}"))
-	req.RemoteAddr = "127.0.0.1:9000"
+	asOwner(req)
 	w := httptest.NewRecorder()
 	r.h.Handler().ServeHTTP(w, req)
 	if w.Code != http.StatusOK {

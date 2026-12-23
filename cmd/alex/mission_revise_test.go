@@ -108,3 +108,72 @@ func TestMissionCLISpeaksForTheOwner(t *testing.T) {
 		t.Fatalf("it was changed: %+v", rev)
 	}
 }
+
+// The same goes for the rest of what the owner has. Two things he does on the
+// page or in Feishu alone, as a model can run these commands too.
+func TestTheOwnersCommands(t *testing.T) {
+	ctx := t.Context()
+	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "owner.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	h := hub.New(st, nil, hub.Config{})
+	srv := httptest.NewServer(h.Handler())
+	defer srv.Close()
+	cfg := appConfig{HubURL: srv.URL}
+
+	if err := runTriggerCmd(ctx, cfg, []string{"create", "--kind", "interval", "--expr", "1h", "--prompt", "看看进度"}); err != nil {
+		t.Fatal(err)
+	}
+	list, err := st.ListTriggers(ctx)
+	if err != nil || len(list) != 1 {
+		t.Fatalf("%+v %v", list, err)
+	}
+	id := string(list[0].ID)
+	err = httpDoJSON(ctx, http.MethodDelete, srv.URL+"/api/v1/triggers/"+id, nil, nil)
+	if err == nil || !strings.Contains(err.Error(), "HTTP 403") || !strings.Contains(err.Error(), "alex trigger") {
+		t.Fatalf("anybody may delete it: %v", err)
+	}
+	for _, args := range [][]string{{"pause", id}, {"resume", id}, {"rm", id}} {
+		if err := runTriggerCmd(ctx, cfg, args); err != nil {
+			t.Fatalf("%v: %v", args, err)
+		}
+	}
+	if list, err = st.ListTriggers(ctx); err != nil || len(list) != 0 {
+		t.Fatalf("%+v %v", list, err)
+	}
+	if err := st.UpsertNode(ctx, domain.Node{ID: "nod_old", Name: "old-mac"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := runNodeCmd(ctx, cfg, []string{"rm", "old-mac"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"interrupt", "thr_x"}, {"detach", "thr_x"}} {
+		if err := runThreadCmd(ctx, cfg, args); err != nil && strings.Contains(err.Error(), "HTTP 403") {
+			t.Fatalf("%v: %v", args, err)
+		}
+	}
+
+	if err := runConfigCmd(ctx, cfg, []string{"set", "--effort", "low"}); err != nil {
+		t.Fatal(err)
+	}
+	if err = runConfigCmd(ctx, cfg, []string{"set", "--perm", "bypass"}); err == nil || !strings.Contains(err.Error(), "请在网页的设置里改") {
+		t.Fatalf("the default permission: %v", err)
+	}
+	if rt := h.GetRuntimeConfig(ctx); rt.DefaultEffort != "low" || rt.DefaultPermission != "" {
+		t.Fatalf("%+v", rt)
+	}
+	asked, err := st.CreateApproval(ctx, domain.Approval{SessionID: "ses_x", ThreadID: "thr_x", Kind: domain.ApprovalToolPerm, Payload: "{}"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, answer := range []string{"approve", "deny"} {
+		if err = runApprovalCmd(ctx, cfg, []string{answer, string(asked.ID)}); err == nil || !strings.Contains(err.Error(), "请在网页或飞书里批") {
+			t.Fatalf("%s: %v", answer, err)
+		}
+	}
+	if err := runApprovalCmd(ctx, cfg, []string{"ls"}); err != nil {
+		t.Fatalf("the list: %v", err)
+	}
+}

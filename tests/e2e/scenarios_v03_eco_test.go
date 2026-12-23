@@ -270,7 +270,7 @@ func TestScenariosV03Eco(t *testing.T) {
 		// Register collaborator principal via Owner.
 		prReq := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:9740/api/v1/principals", bytes.NewBufferString(`{"id":"collab_alice","role":"collaborator","allowed_plugins":["safe-helper"],"allowed_tools":["summarize"]}`))
 		prRec := httptest.NewRecorder()
-		handler.ServeHTTP(prRec, prReq)
+		handler.ServeHTTP(prRec, AsOwner(prReq))
 		if prRec.Code != http.StatusOK {
 			t.Fatalf("upsert principal failed: %d %s", prRec.Code, prRec.Body.String())
 		}
@@ -291,7 +291,7 @@ func TestScenariosV03Eco(t *testing.T) {
 		} {
 			r := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:9740/api/v1/plugins/install", bytes.NewBufferString(body))
 			w := httptest.NewRecorder()
-			handler.ServeHTTP(w, r)
+			handler.ServeHTTP(w, AsOwner(r))
 			if w.Code != http.StatusOK {
 				t.Fatalf("owner install failed: %d %s", w.Code, w.Body.String())
 			}

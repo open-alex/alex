@@ -101,7 +101,7 @@ func (r *approvalRig) click(id domain.ApprovalID, approve bool) (int, string) {
 	r.Helper()
 	body, _ := json.Marshal(map[string]any{"approved": approve})
 	req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1/api/v1/approvals/"+string(id)+"/resolve", strings.NewReader(string(body)))
-	req.RemoteAddr = "127.0.0.1:9000"
+	asOwner(req)
 	w := httptest.NewRecorder()
 	r.h.Handler().ServeHTTP(w, req)
 	return w.Code, w.Body.String()

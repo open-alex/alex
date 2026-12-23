@@ -102,7 +102,7 @@ export const test = base.extend({
       }
       await expect.poll(async () => (await (await fetch(url + "/api/v1/status")).json()).nodes_online).toBe(1 + others.length);
       const setup = await fetch(url + "/api/v1/tiers/workhorse", {
-        method: "PUT", body: JSON.stringify({ candidates: [{ harness: "fake" }], is_default: true }),
+        method: "PUT", headers: { Origin: url, "X-Alex-Web": "1" }, body: JSON.stringify({ candidates: [{ harness: "fake" }], is_default: true }),
       });
       expect(setup.ok).toBeTruthy();
       if (hop) hop.hub = url;

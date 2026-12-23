@@ -711,6 +711,9 @@ func sayWords(ctx context.Context, h *Hub, req SendRequest, m domain.Message) ([
 	if len(req.together) == 0 {
 		m.ID = req.message
 		m, err := h.store.SayMessage(ctx, m)
+		if err == nil {
+			noteSpeaker(ctx, h, req, m.ID)
+		}
 		return []domain.Message{m}, err
 	}
 	var said []domain.Message
@@ -725,6 +728,7 @@ func sayWords(ctx context.Context, h *Hub, req SendRequest, m domain.Message) ([
 		if err != nil {
 			return nil, err
 		}
+		noteSpeaker(ctx, h, one, put.ID)
 		said = append(said, put)
 	}
 	return said, nil

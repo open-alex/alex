@@ -140,16 +140,17 @@ func TestWaitingWordsOfTheFormerAccountAreGivenBack(t *testing.T) {
 				t.Fatalf("the former account is told: %s", got)
 			}
 			// Nor does it go out for somebody else who asks for that.
-			press := func(via func(*http.Request)) {
-				if w := webCall(t, h, "POST", "/api/v1/followups/"+id+"/resend", nil, via); w.Code != 200 {
+			press := func(via func(*http.Request), want int) {
+				t.Helper()
+				if w := webCall(t, h, "POST", "/api/v1/followups/"+id+"/resend", nil, via); w.Code != want {
 					t.Fatalf("%d %s", w.Code, w.Body)
 				}
 			}
-			press(noOwner)
+			press(noOwner, http.StatusForbidden)
 			nothingMore(t, cmds)
 			unsent()
 			// The owner reads it on the page and wants it sent, so it is his word now.
-			press(viaDomain)
+			press(viaDomain, http.StatusOK)
 			cmd := nextDispatch(t, cmds)
 			if cmd.ThreadID != tid || cmd.UserPrompt != words {
 				t.Fatalf("%+v", cmd)

@@ -22,6 +22,7 @@ func stagingHub(t *testing.T) *Hub {
 	h.cfg.ListenAddrs = []string{"127.0.0.1:18430", "100.64.0.10:18430"}
 	owner := Principal{ID: "owner", Role: RoleOwner}
 	for _, p := range []Principal{
+		{ID: "boss", Role: RoleOwner, TokenHash: HashPrincipalToken("boss-token")},
 		{ID: "ops", Role: RoleCollaborator, TokenHash: HashPrincipalToken("ops-token")},
 		{ID: "watcher", Role: RoleViewer, TokenHash: HashPrincipalToken("watch-token")},
 		{ID: "tokenless", Role: RoleCollaborator},
@@ -127,7 +128,7 @@ func TestRemotePeerReadsButCannotWriteWithoutToken(t *testing.T) {
 	if got := peerCall(h, http.MethodGet, "/api/v1/budget", "", loopbackPeer, nil).Body.String(); strings.Contains(got, `"daily_cost_limit_usd":7`) {
 		t.Fatalf("refused remote write changed the budget: %s", got)
 	}
-	if w := peerCall(h, http.MethodPatch, "/api/v1/budget", body, loopbackPeer, nil); w.Code != http.StatusOK {
+	if w := peerCall(h, http.MethodPatch, "/api/v1/budget", body, loopbackPeer, asOwner); w.Code != http.StatusOK {
 		t.Fatalf("loopback write = %d %s, want 200", w.Code, w.Body.String())
 	}
 	if got := peerCall(h, http.MethodGet, "/api/v1/budget", "", remotePeer, nil).Body.String(); !strings.Contains(got, `"daily_cost_limit_usd":7`) {
@@ -176,10 +177,10 @@ func TestRemotePeerWritesOnlyWithValidPrincipalToken(t *testing.T) {
 	}
 
 	for name, edit := range map[string]func(*http.Request){
-		"authorization header": asPrincipal("ops", "ops-token"),
+		"authorization header": asPrincipal("boss", "boss-token"),
 		"principal token header": func(r *http.Request) {
-			r.Header.Set("X-Alex-Principal", "ops")
-			r.Header.Set("X-Alex-Principal-Token", "ops-token")
+			r.Header.Set("X-Alex-Principal", "boss")
+			r.Header.Set("X-Alex-Principal-Token", "boss-token")
 		},
 	} {
 		if w := peerCall(h, http.MethodPatch, "/api/v1/budget", body, remotePeer, edit); w.Code != http.StatusOK {
@@ -190,8 +191,15 @@ func TestRemotePeerWritesOnlyWithValidPrincipalToken(t *testing.T) {
 		t.Fatalf("token write did not land: %s", got)
 	}
 	// Operating routes open up too: the request now reaches the handler.
-	if w := peerCall(h, http.MethodPost, "/api/v1/budget/resume", "", remotePeer, asPrincipal("ops", "ops-token")); w.Code != http.StatusOK {
+	if w := peerCall(h, http.MethodPost, "/api/v1/budget/resume", "", remotePeer, asPrincipal("boss", "boss-token")); w.Code != http.StatusOK {
 		t.Fatalf("remote operate with a valid token = %d %s", w.Code, w.Body.String())
+	}
+	// A collaborator gets past this gate as well, and Alex itself is still not his to set up.
+	if w := peerCall(h, http.MethodPost, "/api/v1/previews", `{"title":"t","body":"b"}`, remotePeer, asPrincipal("ops", "ops-token")); w.Code != http.StatusCreated {
+		t.Fatalf("collaborator with a valid token = %d %s", w.Code, w.Body.String())
+	}
+	if w := peerCall(h, http.MethodPatch, "/api/v1/budget", body, remotePeer, asPrincipal("ops", "ops-token")); w.Code != http.StatusForbidden || isRemoteGateRefusal(w) {
+		t.Fatalf("collaborator changes the budget: %d %s", w.Code, w.Body.String())
 	}
 }
 
@@ -215,10 +223,11 @@ func TestLoopbackBehaviourUnchangedByRemoteGate(t *testing.T) {
 	// Loopback peers on a Hub that also listens on an overlay address.
 	h := stagingHub(t)
 	for _, peer := range []string{loopbackPeer, "[::1]:40000"} {
-		if w := peerCall(h, http.MethodPatch, "/api/v1/budget", body, peer, nil); w.Code != http.StatusOK {
+		onPage := func(r *http.Request) { asOwner(r); r.RemoteAddr = peer }
+		if w := peerCall(h, http.MethodPatch, "/api/v1/budget", body, peer, onPage); w.Code != http.StatusOK {
 			t.Errorf("loopback peer %s write = %d %s", peer, w.Code, w.Body.String())
 		}
-		if w := peerCall(h, http.MethodPost, "/api/v1/budget/resume", "", peer, nil); w.Code != http.StatusOK {
+		if w := peerCall(h, http.MethodPost, "/api/v1/budget/resume", "", peer, onPage); w.Code != http.StatusOK {
 			t.Errorf("loopback peer %s operate = %d %s", peer, w.Code, w.Body.String())
 		}
 	}
@@ -226,7 +235,7 @@ func TestLoopbackBehaviourUnchangedByRemoteGate(t *testing.T) {
 	// A loopback-only Hub has no remote surface and is not gated at all.
 	local := newTestHub(t)
 	local.cfg.ListenAddrs = []string{"127.0.0.1:18430", "[::1]:18430"}
-	if w := peerCall(local, http.MethodPatch, "/api/v1/budget", body, remotePeer, nil); w.Code != http.StatusOK {
+	if w := peerCall(local, http.MethodPost, "/api/v1/previews", `{"title":"t","body":"b"}`, remotePeer, nil); w.Code != http.StatusCreated {
 		t.Errorf("loopback-only hub write = %d %s", w.Code, w.Body.String())
 	}
 
@@ -292,10 +301,10 @@ func TestRemoteGateOnRealListeners(t *testing.T) {
 	if code, msg := call("PATCH", outside.Addr(), "/api/v1/budget", body, nil); code != http.StatusForbidden || !strings.Contains(msg, "remote") {
 		t.Fatalf("write through the outside address = %d %q, want the read-only refusal", code, msg)
 	}
-	if code, msg := call("PATCH", outside.Addr(), "/api/v1/budget", body, asPrincipal("ops", "ops-token")); code != http.StatusOK {
+	if code, msg := call("PATCH", outside.Addr(), "/api/v1/budget", body, asPrincipal("boss", "boss-token")); code != http.StatusOK {
 		t.Fatalf("token write through the outside address = %d %q", code, msg)
 	}
-	if code, msg := call("PATCH", inside.Addr(), "/api/v1/budget", body, nil); code != http.StatusOK {
+	if code, msg := call("PATCH", inside.Addr(), "/api/v1/budget", body, func(r *http.Request) { fromHisPage(r) }); code != http.StatusOK {
 		t.Fatalf("write through loopback = %d %q", code, msg)
 	}
 }
@@ -324,7 +333,7 @@ func TestRemoteWebIdentityAndRevocation(t *testing.T) {
 		}
 	}
 	alter := func(data string) {
-		w := peerCall(h, "POST", "/api/v1/principals", data, loopbackPeer, nil)
+		w := peerCall(h, "POST", "/api/v1/principals", data, loopbackPeer, asOwner)
 		if w.Code != 200 || strings.Contains(w.Body.String(), "token_hash") {
 			t.Fatalf("save principal %d: %s", w.Code, w.Body)
 		}

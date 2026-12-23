@@ -568,7 +568,7 @@ func runNodeCmd(ctx context.Context, cfg appConfig, args []string) error {
 			u += "?force=true"
 		}
 		var out map[string]any
-		if err := httpDoJSON(ctx, http.MethodDelete, u, nil, &out); err != nil {
+		if err := requestJSON(ctx, http.MethodDelete, u, nil, &out, true); err != nil {
 			return err
 		}
 		if cfg.JSONOut {

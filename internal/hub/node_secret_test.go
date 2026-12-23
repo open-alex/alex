@@ -26,6 +26,7 @@ func TestNodeAPIResponsesOmitAuthTokenHash(t *testing.T) {
 		t.Helper()
 		req := httptest.NewRequest(method, path, strings.NewReader(body))
 		req.Host = "127.0.0.1:9740"
+		asOwner(req)
 		rec := httptest.NewRecorder()
 		handler.ServeHTTP(rec, req)
 		if rec.Code != http.StatusOK {
@@ -73,6 +74,7 @@ func TestPrincipalAPIResponsesOmitTokenHash(t *testing.T) {
 		t.Helper()
 		req := httptest.NewRequest(method, "/api/v1/principals", strings.NewReader(body))
 		req.Host = "127.0.0.1:9740"
+		asOwner(req)
 		rec := httptest.NewRecorder()
 		handler.ServeHTTP(rec, req)
 		if rec.Code != http.StatusOK {

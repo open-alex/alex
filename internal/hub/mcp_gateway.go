@@ -188,6 +188,11 @@ func (g *MCPGateway) Handle(ctx context.Context, req protocol.MCPProxyRequest) p
 		decision.Action = protocol.ActionDeny
 		decision.Reason = say.T("仅限本人网页主助理，禁止传入凭据")
 	}
+	if decision.Action != protocol.ActionDeny {
+		if e := letsTool(ctx, g.hub, sess, th, req.ToolName, req.Arguments); e != nil {
+			decision.Action, decision.Reason = protocol.ActionDeny, e.Error()
+		}
+	}
 	if decision.Action == protocol.ActionDeny {
 		recordRun("denied", decision.Reason)
 		return protocol.MCPProxyResponse{Allowed: false, Reason: decision.Reason}
@@ -357,7 +362,7 @@ func (g *MCPGateway) execute(ctx context.Context, sess domain.Session, th domain
 		if mid == "" {
 			mid = th.MissionID
 		}
-		m, rev, err := g.store.ReviseMission(ctx, mid, args.Goal, nil, nil, string(sess.ID), args.Reason)
+		m, rev, err := g.store.ReviseMission(ctx, mid, args.Goal, nil, nil, signs(ctx, g.hub, sess), args.Reason)
 		if err != nil {
 			return nil, err
 		}
@@ -513,7 +518,7 @@ func (g *MCPGateway) execute(ctx context.Context, sess domain.Session, th domain
 				Body:           args.Content,
 				Kind:           args.Kind,
 				VisibilityRank: vis,
-				TrustOrigin:    domain.TrustDomainOwner,
+				TrustOrigin:    trustOf(ctx, g.hub, sess),
 				SourceRef:      args.SourceRef,
 				Links:          args.Links,
 			}, 0.72)
@@ -534,7 +539,7 @@ func (g *MCPGateway) execute(ctx context.Context, sess domain.Session, th domain
 			Title:          args.Title,
 			Content:        args.Content,
 			VisibilityRank: vis,
-			TrustOrigin:    domain.TrustDomainOwner,
+			TrustOrigin:    trustOf(ctx, g.hub, sess),
 			SourceRef:      args.SourceRef,
 		})
 		if err != nil {

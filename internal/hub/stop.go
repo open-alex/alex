@@ -277,9 +277,11 @@ func stopNamed(ctx context.Context, h *Hub, req SendRequest, tid domain.ThreadID
 	if err != nil {
 		return SendResult{}, err
 	}
-	if _, err = h.store.AppendMessage(ctx, domain.Message{ChatID: th.ChatID, ThreadID: tid, SenderType: "user", SenderID: req.Channel, Direction: "inbound", Content: req.Prompt, ExternalMsgID: req.ExternalMsgID}); err != nil {
+	said, err := h.store.AppendMessage(ctx, domain.Message{ChatID: th.ChatID, ThreadID: tid, SenderType: "user", SenderID: req.Channel, Direction: "inbound", Content: req.Prompt, ExternalMsgID: req.ExternalMsgID})
+	if err != nil {
 		return SendResult{}, err
 	}
+	noteSpeaker(ctx, h, req, said.ID)
 	res := SendResult{ChatID: th.ChatID, ThreadID: tid, RouteAction: "stopped"}
 	res.StatusText, err = h.InterruptThread(ctx, tid, "said")
 	if err != nil {

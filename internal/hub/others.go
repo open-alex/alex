@@ -23,23 +23,45 @@ type reading struct {
 // byOthers tells whether somebody goes on with work of the owner's who is not
 // known to be him. A schedule is his, and so is every step Alex takes for a goal.
 func byOthers(ctx context.Context, h *Hub, req SendRequest) bool {
-	switch by := whoSays(ctx, h, req); {
-	case by.Name == theOwner, by.Name == itself:
-		return false
-	case req.adding != nil && by.Helps:
-		return false
-	case req.missionItemID == "" && (req.ThreadID == "" || req.switchedFrom != "" && req.ownerBinding == ""):
+	by := whoSays(ctx, h, req)
+	if by.Name == theOwner || by.Name == itself || req.adding != nil && by.Helps {
 		return false
 	}
-	return true
+	goal := req.MissionID
+	if req.ThreadID != "" {
+		th, err := h.store.GetThread(ctx, req.ThreadID)
+		if err != nil || may(ctx, h, by, thing{"thread", string(th.ID)}) != changes {
+			return true
+		}
+		goal = th.MissionID
+	}
+	return goal != "" && may(ctx, h, by, thing{"goal", string(goal)}) != changes
+}
+
+// follow has a goal go on in the conversation that works for it now. What others
+// begin under a goal of the owner's does not take the place of his.
+func follow(ctx context.Context, h *Hub, req SendRequest, th domain.Thread, sess domain.Session) {
+	if th.MissionID != "" && byOthers(ctx, h, req) {
+		if c, err := h.store.Control(ctx, th.MissionID); err != nil || c.Thread != "" && c.Thread != th.ID {
+			return
+		}
+	}
+	h.trackMissionTurn(ctx, th, sess)
 }
 
 // aModel is one that says something in another conversation. While it carries out
 // what the owner said, it may add to a turn of his that is under way. What comes
-// of it is checked and committed with that turn.
+// of it is checked and committed with that turn. For anybody else it speaks in
+// his name.
 func aModel(ctx context.Context, h *Hub, from domain.Session) speaker {
-	turn, err := h.store.SpokenTurn(ctx, from.ID)
-	return speaker{Name: "model", Helps: err == nil && turn.Entry != "" && !formerAccounts(ctx, h, turn)}
+	switch by := worksFor(ctx, h, from); by.Name {
+	case theOwner:
+		return speaker{Name: "model", Helps: true}
+	case itself, "":
+		return speaker{Name: "model"}
+	default:
+		return by
+	}
 }
 
 // workplaceFor is workplace for whoever speaks.

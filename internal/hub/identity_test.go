@@ -171,6 +171,7 @@ func TestFeishuOwnerIdentityDispatch(t *testing.T) {
 	}
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/channels/feishu/webhook", strings.NewReader(`{"sender_id":"ou_owner","chat_type":"p2p","chat_id":"oc_owner","text":"我是谁"}`))
 	req.Host = "127.0.0.1"
+	asOwner(req)
 	rr := httptest.NewRecorder()
 	h.Handler().ServeHTTP(rr, req)
 	if rr.Code != http.StatusForbidden {

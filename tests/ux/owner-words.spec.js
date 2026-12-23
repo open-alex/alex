@@ -233,3 +233,26 @@ test("命令行说的一句，本人替它挪走会说明原因，自己说一�
   await page.goto("/c/" + his.ID);
   await expect(reply(page, text)).toBeVisible();
 });
+
+test("别的程序批不了、停不了，也改不了默认权限，本人在网页上照样能批", async ({ page, request, outsider, site }) => {
+  await say(page, "推送发布分支 [FAKE:APPROVAL]");
+  const card = page.locator("[data-approval-card]");
+  await expect(card).toContainText("git push origin main");
+  const [{ ID, ThreadID }] = (await read(request, "approvals?status=pending")).approvals;
+  // The executor runs here as well, and could send this about its own request.
+  for (const [method, path, data, why] of [
+    ["POST", `approvals/${ID}/resolve`, { approved: true }, "只有本人能批准或拒绝，请在网页或飞书里批"],
+    ["POST", `threads/${ThreadID}/interrupt`, {}, "这条对话不是你开的，只能看"],
+    ["PATCH", "config", { default_permission: "bypass" }, "这件事只有本人能做"],
+    ["POST", "nothing-like-this", {}, "POST /api/v1/nothing-like-this 没有执行"],
+  ]) {
+    const no = await outsider.fetch(site.hub + "/api/v1/" + path, { method, data });
+    expect(no.ok(), path).toBe(false);
+    expect(await no.text()).toContain(why);
+  }
+  expect((await read(request, "config")).default_permission ?? "").not.toBe("bypass");
+  await expect(card).toBeVisible();
+  await card.getByRole("button", { name: "批准" }).click();
+  await expect(reply(page, "推送发布分支")).toBeVisible();
+  await expect(card).toHaveCount(0);
+});

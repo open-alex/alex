@@ -63,6 +63,11 @@ func (h *Hub) projectPolicy(w http.ResponseWriter, r *http.Request) {
 // Free-form work still goes to the selected native CLI. Remote content,
 // copied quotes and automation payloads cannot grant control of a project.
 func (h *Hub) submitWeb(r *http.Request, req SendRequest, route bool) (SendResult, error) {
+	switch req.Channel {
+	case "", "web", "cli":
+	default: // the others say that Alex, Feishu or a scheduled task speaks
+		return SendResult{}, say.Errorf("channel 只能是 web 或 cli，没有 %q", req.Channel)
+	}
 	h.identifyWebRequest(r, &req)
 	if err := h.authorizeRecognition(r, &req); err != nil {
 		return SendResult{}, err
@@ -165,6 +170,7 @@ func (h *Hub) receipt(ctx context.Context, req SendRequest, mid domain.MissionID
 		return out, err
 	}
 	markOwnerWord(ctx, h, req, question.ID, ownWords(ctx, h, req), saidAt(req))
+	noteSpeaker(ctx, h, req, question.ID)
 	h.bus.Publish("mission.updated", map[string]any{"mission_id": mid, "thread_id": th.ID})
 	return SendResult{ChatID: th.ChatID, ThreadID: th.ID, RouteAction: "receipt", StatusText: text}, nil
 }

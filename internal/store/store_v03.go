@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -163,16 +164,22 @@ func (s *Store) UpsertKnowledgeItem(ctx context.Context, item domain.KnowledgeIt
 	}
 	item.UpdatedAt = now
 
-	_, err := s.writer.ExecContext(ctx,
+	res, err := s.writer.ExecContext(ctx,
 		`INSERT INTO knowledge_items(id, agent_id, title, content, visibility_rank, trust_origin, source_ref, status, created_at, updated_at)
 		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		 ON CONFLICT(id) DO UPDATE SET
 		   title=excluded.title, content=excluded.content, visibility_rank=excluded.visibility_rank,
-		   source_ref=excluded.source_ref, status=excluded.status, updated_at=excluded.updated_at`,
+		   source_ref=excluded.source_ref, status=excluded.status, updated_at=excluded.updated_at
+		 WHERE knowledge_items.trust_origin=excluded.trust_origin`,
 		item.ID, string(item.AgentID), item.Title, item.Content, item.VisibilityRank,
 		item.TrustOrigin, item.SourceRef, item.Status,
 		item.CreatedAt.UTC().Format(time.RFC3339Nano), item.UpdatedAt.UTC().Format(time.RFC3339Nano),
 	)
+	if err == nil {
+		if n, e := res.RowsAffected(); e == nil && n == 0 { // what others say does not replace what the owner said
+			err = errors.New("document unavailable")
+		}
+	}
 	return item, err
 }
 

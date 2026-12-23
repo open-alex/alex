@@ -105,7 +105,7 @@ func TestOthersDoNotChooseForTheOwner(t *testing.T) {
 				t.Fatal("not asked")
 			}
 			for _, choice := range []string{decide.New, ""} { // an empty one drops it
-				if code, body := pick(t, h, q.ID, choice, via); code != http.StatusConflict || !strings.Contains(body, "只有本人能选") {
+				if code, body := pick(t, h, q.ID, choice, via); code != http.StatusForbidden || !strings.Contains(body, "只有本人能选") {
 					t.Fatalf("%q: %d %s", choice, code, body)
 				}
 			}
@@ -127,7 +127,7 @@ func TestOthersDoNotMoveTheOwnersWords(t *testing.T) {
 			finishReply(t, h, nextDispatch(t, cmds))
 			before := threadCount(t, h)
 			w := webCall(t, h, "POST", "/api/v1/routes/"+routed(t, h, tid, words)+"/move", map[string]any{"thread_id": ""}, via)
-			if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "只有本人能改") || threadCount(t, h) != before {
+			if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "只有本人能改") || threadCount(t, h) != before {
 				t.Fatalf("%d %s", w.Code, w.Body)
 			}
 			nothingMore(t, cmds)

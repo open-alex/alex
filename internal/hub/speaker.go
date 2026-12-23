@@ -3,7 +3,10 @@ package hub
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strings"
+
+	"github.com/open-alex/alex/internal/domain"
 )
 
 // speaker is who says something to Alex. Whoever lets it in fills this in once,
@@ -38,10 +41,54 @@ func fromRequest(h *Hub, r *http.Request, binding string) speaker {
 	if binding != "" {
 		return speaker{Name: theOwner}
 	}
-	if name := author(h, r); name != theOwner {
-		return speaker{Name: name}
+	if by := whoSends(h, r); by.Name != theOwner {
+		return by
 	}
 	return speaker{Name: "cli"}
+}
+
+type asked struct{} // context key: who sends a request
+
+// whoSends is who sends a request. It is made out once, at the door.
+func whoSends(h *Hub, r *http.Request) speaker {
+	if by, ok := r.Context().Value(asked{}).(speaker); ok {
+		return by
+	}
+	if h.ownerWorkspace(r) {
+		return speaker{Name: theOwner}
+	}
+	if p, err := h.ResolveRequestPrincipal(r.Context(), r); err == nil && p.Role != RoleOwner {
+		return speaker{Name: "principal:" + p.ID} // apart from the names Alex itself signs with
+	}
+	return speaker{Name: "cli"}
+}
+
+// worksFor is who a session's running turn works for. It is the owner only while
+// he began the turn and said the last word in it.
+func worksFor(ctx context.Context, h *Hub, sess domain.Session) speaker {
+	turn, err := h.store.SpokenTurn(ctx, sess.ID)
+	if err != nil || formerAccounts(ctx, h, turn) {
+		return speaker{}
+	}
+	if turn.Entry != "" {
+		return speaker{Name: theOwner}
+	}
+	names, err := h.store.TurnSaidBy(ctx, turn.Command)
+	if err != nil || len(names) == 0 {
+		return speaker{}
+	}
+	if !slices.ContainsFunc(names, func(n string) bool { return n != theOwner && n != itself }) {
+		return speaker{Name: itself}
+	}
+	if len(names) == 1 {
+		return speaker{Name: names[0]}
+	}
+	return speaker{}
+}
+
+// noteSpeaker keeps with a message who said it.
+func noteSpeaker(ctx context.Context, h *Hub, req SendRequest, id domain.MessageID) {
+	_ = h.store.MarkSaidBy(ctx, id, whoSays(ctx, h, req).Name)
 }
 
 // fromFeishu is who writes there. binding is empty unless it is the owner in his

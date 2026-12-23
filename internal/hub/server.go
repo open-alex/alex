@@ -806,7 +806,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 		ledger = domain.WorkingStateLedger{Objective: th.Title, ActiveTask: req.Prompt}
 	}
 
-	fresh = cmp.Or(fresh, req.home.whyElsewhere(ctx, h, node.Name), whyMoved(h, priorSess, next))
+	fresh = cmp.Or(fresh, req.home.whyElsewhere(ctx, h, node.Name), whyMoved(ctx, h, priorSess, next))
 	reuseExisting := priorSess != nil && fresh == ""
 	var sess domain.Session
 	var snap domain.PrefixSnapshot
@@ -945,7 +945,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 		return SendResult{}, err
 	}
 	letGo(ctx, h, priorSess, sess.ID)
-	h.trackMissionTurn(ctx, th, sess)
+	follow(ctx, h, req, th, sess)
 	// Publish before enqueue so a fast promotion cannot be overwritten.
 	_ = h.store.UpdateThreadState(ctx, sess.ID, domain.SlotQueued, "queued")
 	h.mu.Lock()
@@ -1354,8 +1354,8 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 	return nil
 }
 
-// Handler returns the secured HTTP mux with Host/Origin checks and hard `/mcp` rejection.
-func (h *Hub) Handler() http.Handler {
+// routes holds every request there is. Who may make those that write is in doors.go.
+func routes(h *Hub) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/v1/web/access", h.webAccess)
 	mux.HandleFunc("/api/v1/progress", h.progressHTTP)
@@ -1438,6 +1438,10 @@ func (h *Hub) Handler() http.Handler {
 			var req domain.RuntimeConfig
 			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 				http.Error(w, "invalid json", http.StatusBadRequest)
+				return
+			}
+			if err := permissionIsHis(h, r, req); err != nil {
+				http.Error(w, err.Error(), http.StatusForbidden)
 				return
 			}
 			saved, err := h.UpdateRuntimeConfig(r.Context(), req)
@@ -2128,7 +2132,7 @@ func (h *Hub) Handler() http.Handler {
 	// Serve embedded React Web ADE with SPA fallback (keeps /mcp 403 and /api/* isolated).
 	mux.Handle("/", webui.Handler())
 
-	return h.securityMiddleware(mux)
+	return mux
 }
 
 func (h *Hub) isValidNodeBearer(r *http.Request) bool {
@@ -2216,7 +2220,9 @@ func (h *Hub) securityMiddleware(next http.Handler) http.Handler {
 			http.Error(w, err.Error(), http.StatusForbidden)
 			return
 		}
-		next.ServeHTTP(w, r)
+		if r = r.WithContext(context.WithValue(r.Context(), asked{}, whoSends(h, r))); atTheDoor(h, w, r) {
+			next.ServeHTTP(w, r)
+		}
 	})
 }
 

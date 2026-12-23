@@ -1,0 +1,67 @@
+package store
+
+import (
+	"context"
+
+	"github.com/open-alex/alex/internal/domain"
+)
+
+// saidByKey marks a message with who said it, as the Hub made out when it came
+// in. Earlier versions did not write that down.
+func saidByKey(id domain.MessageID) string { return "said-by:" + string(id) }
+
+func (s *Store) MarkSaidBy(ctx context.Context, id domain.MessageID, name string) error {
+	if name == "" {
+		return nil
+	}
+	return s.SetSystemState(ctx, saidByKey(id), name)
+}
+
+// TurnSaidBy lists who began a turn and who said something to it since. An empty
+// name stands for somebody who is not known.
+func (s *Store) TurnSaidBy(ctx context.Context, turn string) ([]string, error) {
+	rows, err := s.reader.QueryContext(ctx, `SELECT DISTINCT coalesce(k.value,'')
+ FROM messages b JOIN messages m ON m.thread_id=b.thread_id AND m.rowid>=b.rowid AND (m.id=b.id OR m.sender_type='user')
+ LEFT JOIN system_state k ON k.key='said-by:'||m.id
+ WHERE b.id=(SELECT json_extract(item,'$.input_message_id') FROM instructions WHERE id=?)`, turn)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		out = append(out, name)
+	}
+	return out, rows.Err()
+}
+
+// ThreadBegunBy is who began a conversation that only others ever spoke in. It is
+// empty for the owner's: he or Alex said something there, or it is not known who
+// did.
+func (s *Store) ThreadBegunBy(ctx context.Context, id domain.ThreadID, owner, alex string) (string, error) {
+	var name string
+	err := s.reader.QueryRowContext(ctx, `WITH said AS (
+  SELECT m.rowid AS at, coalesce(k.value,'') AS name FROM messages m LEFT JOIN system_state k ON k.key='said-by:'||m.id
+  WHERE m.thread_id=? AND (m.sender_type='user' OR k.value IS NOT NULL))
+ SELECT CASE WHEN EXISTS(SELECT 1 FROM said WHERE name IN ('',?,?)) THEN '' ELSE coalesce((SELECT name FROM said ORDER BY at LIMIT 1),'') END`,
+		string(id), owner, alex).Scan(&name)
+	return name, err
+}
+
+// TaskMission is the goal a task belongs to.
+func (s *Store) TaskMission(ctx context.Context, id domain.TaskID) (domain.MissionID, error) {
+	var mid string
+	err := s.reader.QueryRowContext(ctx, `SELECT mission_id FROM tasks WHERE id=?`, string(id)).Scan(&mid)
+	return domain.MissionID(mid), err
+}
+
+// ApprovalThread is the conversation an approval was asked for in.
+func (s *Store) ApprovalThread(ctx context.Context, id domain.ApprovalID) (domain.ThreadID, error) {
+	var tid string
+	err := s.reader.QueryRowContext(ctx, `SELECT thread_id FROM approvals WHERE id=?`, string(id)).Scan(&tid)
+	return domain.ThreadID(tid), err
+}

@@ -1,0 +1,377 @@
+package hub
+
+import (
+	"cmp"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/url"
+	"path"
+	"strings"
+	"sync"
+
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/say"
+)
+
+// Everything that changes something is listed here with who may do it: each HTTP
+// request that writes, and each tool a model can write with. What is not on the
+// list does not work. A new entry needs a line, and the one question to answer is
+// whose the thing is that it changes. A GET is here only if it changes something.
+
+type door struct {
+	who who
+	why string // for anybody: what keeps it away from what is the owner's
+	say string // what to tell those it is closed to, if there is something better to say
+}
+
+type who int
+
+const (
+	theOwnersPage who = iota + 1 // the owner on his page: it gives a model more rights. Others for what they began, with a token
+	onlyTheOwner                 // the owner, on his page or with the alex command on this machine
+	ownerFromAfar                // the owner, also with a registered owner's token
+	whoseItIs                    // whoever the thing named in the path belongs to, see may
+	whoeverSpeaks                // anybody has a say. In the owner's work a turn of theirs only reads, see byOthers
+	anybody                      // it touches nothing of the owner's
+)
+
+var (
+	schedulesAreHis = say.Later("定时任务只有本人能管理。请用本人网页，或在装着 Alex 的那台设备上用 alex trigger")
+	threadIsHis     = say.Later("这条对话不是你开的，只能看。本人请用自己的网页，或在装着 Alex 的那台设备上用 alex 命令")
+	wordsAreHis     = say.Later("这句话只有本人能重发或删掉")
+	approvalIsHis   = say.Later("只有本人能批准或拒绝，请在网页或飞书里批")
+	feishuIsHis     = say.Later("飞书渠道只有本人能管理")
+	ownerOnly       = say.Later("这件事只有本人能做。请用本人网页，或在装着 Alex 的那台设备上用 alex 命令")
+)
+
+// The {…} in a path names what the door is about, in the words of may.
+var doors = map[string]door{
+	// what the owner told Alex about himself, his projects and his work
+	"POST /api/v1/projects":                      {who: onlyTheOwner},
+	"POST /api/v1/projects/map":                  {who: onlyTheOwner},
+	"POST /api/v1/projects/repositories":         {who: onlyTheOwner},
+	"POST /api/v1/projects/browse":               {who: onlyTheOwner},
+	"PUT /api/v1/projects/policy":                {who: onlyTheOwner},
+	"PUT /api/v1/settings":                       {who: onlyTheOwner},
+	"PUT /api/v1/settings/instructions":          {who: onlyTheOwner},
+	"POST /api/v1/settings/knowledge":            {who: onlyTheOwner},
+	"POST /api/v1/settings/knowledge/patrol":     {who: onlyTheOwner},
+	"PATCH /api/v1/settings/knowledge/patrol":    {who: onlyTheOwner},
+	"PUT /api/v1/settings/knowledge/patrol":      {who: onlyTheOwner},
+	"POST /api/v1/settings/extensions":           {who: onlyTheOwner},
+	"POST /api/v1/settings/discovery":            {who: onlyTheOwner},
+	"POST /api/v1/settings/connectors":           {who: onlyTheOwner},
+	"POST /api/v1/settings/skills":               {who: onlyTheOwner},
+	"POST /api/v1/settings/skills/preview":       {who: onlyTheOwner},
+	"POST /api/v1/settings/native-profile":       {who: onlyTheOwner},
+	"POST /api/v1/settings/session-profile":      {who: onlyTheOwner},
+	"PUT /api/v1/settings/session-profile":       {who: onlyTheOwner},
+	"POST /api/v1/settings/memories":             {who: onlyTheOwner},
+	"DELETE /api/v1/settings/memories":           {who: onlyTheOwner},
+	"POST /api/v1/progress/seen":                 {who: onlyTheOwner},
+	"POST /api/v1/routes/{route}/pick":           {who: onlyTheOwner, say: say.Later("只有本人能选")},
+	"POST /api/v1/routes/{route}/move":           {who: onlyTheOwner, say: say.Later("只有本人能改")},
+	"POST /api/v1/missions/{goal}/wait":          {who: onlyTheOwner},
+	"POST /api/v1/missions/{goal}/answer":        {who: onlyTheOwner},
+	"POST /api/v1/missions/{goal}/cancel-wait":   {who: onlyTheOwner},
+	"POST /api/v1/missions/{goal}/advance":       {who: onlyTheOwner},
+	"POST /api/v1/missions/{goal}/pause":         {who: onlyTheOwner},
+	"POST /api/v1/missions/{goal}/workspace":     {who: onlyTheOwner},
+	"POST /api/v1/missions/{goal}/threads":       {who: onlyTheOwner},
+	"POST /api/v1/missions/{goal}/review/{item}": {who: onlyTheOwner},
+	"POST /api/v1/triggers":                      {who: onlyTheOwner, say: schedulesAreHis},
+	"PATCH /api/v1/triggers/{schedule}":          {who: onlyTheOwner, say: schedulesAreHis},
+	"PUT /api/v1/triggers/{schedule}":            {who: onlyTheOwner, say: schedulesAreHis},
+	"DELETE /api/v1/triggers/{schedule}":         {who: onlyTheOwner, say: schedulesAreHis},
+	"POST /api/v1/triggers/{schedule}/fire":      {who: onlyTheOwner, say: schedulesAreHis},
+	"POST /api/v1/triggers/{schedule}/resume":    {who: onlyTheOwner, say: schedulesAreHis},
+
+	// how Alex itself is set up. For the default permission see permissionIsHis.
+	"PATCH /api/v1/config":                           {who: ownerFromAfar},
+	"PUT /api/v1/config":                             {who: ownerFromAfar},
+	"POST /api/v1/nodes/pair":                        {who: ownerFromAfar},
+	"POST /api/v1/nodes/pair/tokens":                 {who: ownerFromAfar},
+	"PATCH /api/v1/nodes/{device}":                   {who: ownerFromAfar},
+	"PUT /api/v1/nodes/{device}":                     {who: ownerFromAfar},
+	"DELETE /api/v1/nodes/{device}":                  {who: ownerFromAfar},
+	"POST /api/v1/nodes/{device}/refresh-catalog":    {who: ownerFromAfar},
+	"PUT /api/v1/tiers/{tier}":                       {who: ownerFromAfar},
+	"PATCH /api/v1/tiers/{tier}":                     {who: ownerFromAfar},
+	"PUT /api/v1/classifier":                         {who: ownerFromAfar},
+	"POST /api/v1/classifier/{candidate}/try":        {who: ownerFromAfar},
+	"PATCH /api/v1/budget":                           {who: ownerFromAfar},
+	"POST /api/v1/budget/resume":                     {who: ownerFromAfar},
+	"POST /api/v1/rsi/patrol":                        {who: ownerFromAfar},
+	"POST /api/v1/rsi/proposals/{proposal}/resolve":  {who: ownerFromAfar},
+	"POST /api/v1/backup/litestream/config":          {who: ownerFromAfar},
+	"POST /api/v1/principals":                        {who: ownerFromAfar},
+	"POST /api/v1/plugins/install":                   {who: ownerFromAfar},
+	"PUT /api/v1/channels/feishu/config":             {who: ownerFromAfar, say: feishuIsHis},
+	"PATCH /api/v1/channels/feishu/config":           {who: ownerFromAfar, say: feishuIsHis},
+	"DELETE /api/v1/channels/feishu/config":          {who: ownerFromAfar, say: feishuIsHis},
+	"POST /api/v1/channels/feishu/register/start":    {who: ownerFromAfar, say: feishuIsHis},
+	"GET /api/v1/channels/feishu/register/{attempt}": {who: ownerFromAfar, say: feishuIsHis}, // it stores the credentials once they are there
+	"POST /api/v1/channels/feishu/test":              {who: ownerFromAfar, say: feishuIsHis},
+	"POST /api/v1/channels/feishu/test-message":      {who: ownerFromAfar, say: feishuIsHis},
+	"POST /api/v1/channels/feishu/start":             {who: ownerFromAfar, say: feishuIsHis},
+	"POST /api/v1/channels/feishu/stop":              {who: ownerFromAfar, say: feishuIsHis},
+	"POST /api/v1/channels/feishu/webhook":           {who: ownerFromAfar, say: feishuIsHis}, // a made-up message, for trying things out. Feishu itself comes over its own connection
+	"POST /api/v1/channels/feishu/recall":            {who: ownerFromAfar, say: feishuIsHis},
+
+	// what belongs to whoever began it
+	"POST /api/v1/approvals/{approval}/resolve":      {who: theOwnersPage, say: approvalIsHis},
+	"POST /api/v1/missions/{goal}/revise":            {who: whoseItIs, say: notYourGoal},
+	"POST /api/v1/threads/{thread}/interrupt":        {who: whoseItIs, say: threadIsHis},
+	"POST /api/v1/threads/{thread}/detach":           {who: whoseItIs, say: threadIsHis},
+	"POST /api/v1/sessions/{session}/detach":         {who: whoseItIs, say: threadIsHis},
+	"POST /api/v1/sessions/{session}/undo":           {who: whoseItIs, say: threadIsHis},
+	"POST /api/v1/sessions/{session}/worktree/merge": {who: whoseItIs, say: threadIsHis},
+	"POST /api/v1/sessions/{session}/worktree/clean": {who: whoseItIs, say: threadIsHis},
+	"POST /api/v1/followups/{words}/resend":          {who: whoseItIs, say: wordsAreHis},
+	"DELETE /api/v1/followups/{words}":               {who: whoseItIs, say: wordsAreHis},
+	"POST /api/v1/plugins/{plugin}/invoke":           {who: whoseItIs}, // InvokePlugin asks the principal's own list
+
+	// what anybody may say to Alex
+	"POST /api/v1/chat/send":                {who: whoeverSpeaks},
+	"POST /api/v1/intake/send":              {who: whoeverSpeaks},
+	"POST /api/v1/missions/{goal}/instruct": {who: whoeverSpeaks}, // naming another goal in it takes what revise takes
+
+	"POST /api/v1/missions":            {who: anybody, why: "a new goal, signed with the name of whoever sets it; only the owner ties it to a project or conversation"},
+	"POST /api/v1/assets":              {who: anybody, why: "a new file under a number of its own; it replaces nothing and starts nothing"},
+	"POST /api/v1/previews":            {who: anybody, why: "a new page under a number of its own, gone with the next start"},
+	"POST /api/v1/nodes/pair/exchange": {who: anybody, why: "a device that is not known yet: the one-time pairing code in the body is its proof"},
+	"/mcp":                             {who: anybody, why: "answers every request with a refusal; models come over their device's connection"},
+	"/mcp/":                            {who: anybody, why: "as /mcp"},
+}
+
+// These are for models. Reading tools are not on the list. In a turn that only
+// reads, none of these is offered.
+var toolDoors = map[string]door{
+	ownerRequestTool:         {who: onlyTheOwner}, // ownerRequest looks for his very sentence
+	"alex_mission_revise":    {who: whoseItIs, say: notYourGoal},
+	"alex_task_update":       {who: whoseItIs, say: notYourGoal},
+	"alex_session_send":      {who: whoeverSpeaks}, // goes on in the name of the turn it is called in, see aModel
+	"alex_kb_write":          {who: anybody, why: "what others have it write down is kept apart from what the owner said, see trustOf"},
+	"alex_kb_forget":         {who: anybody, why: "asks for approval every time"},
+	"alex_secret_use":        {who: anybody, why: "asks for approval every time"},
+	"alex_extension_call":    {who: anybody, why: "only in the owner's own conversation on the page, and asks for approval every time"},
+	"alex_write_file_scoped": {who: anybody, why: "only below the directories of its own conversation, and asks for approval every time"},
+	"alex_approval_request":  {who: anybody, why: "only asks"},
+}
+
+// thing is something of somebody's, by what a path calls it.
+type thing struct{ kind, id string }
+
+type reach int
+
+const (
+	nothing reach = iota
+	looks
+	changes
+)
+
+// may is how far somebody can go with something. What the owner or Alex began is
+// the owner's, and so is what earlier versions did not write down whose it is.
+// Others can change what they began themselves and look at the rest.
+func may(ctx context.Context, h *Hub, by speaker, it thing) reach {
+	if by.Name == theOwner {
+		return changes
+	}
+	var whose string
+	var err error
+	switch it.kind {
+	case "goal": // whoever set it last
+		_, revs, e := h.store.GetMission(ctx, domain.MissionID(it.id))
+		if err = e; len(revs) > 0 {
+			whose = revs[len(revs)-1].AuthorID
+		}
+	case "task": // Alex keeps the list of steps itself
+		if by.Name == itself {
+			return changes
+		}
+		mid, e := h.store.TaskMission(ctx, domain.TaskID(it.id))
+		if err = e; err == nil {
+			return may(ctx, h, by, thing{"goal", string(mid)})
+		}
+	case "thread":
+		whose, err = h.store.ThreadBegunBy(ctx, domain.ThreadID(it.id), theOwner, itself)
+	case "session":
+		sess, e := h.store.GetSession(ctx, domain.SessionID(it.id))
+		if err = e; err == nil {
+			return may(ctx, h, by, thing{"thread", string(sess.ThreadID)})
+		}
+	case "words":
+		f, e := h.store.FollowupBy(ctx, it.id, "")
+		if err = e; err == nil {
+			whose = whoSays(ctx, h, unpack(f)).Name
+		}
+	case "plugin": // only somebody with a name has a list of what he may use
+		if strings.HasPrefix(by.Name, "principal:") {
+			return changes
+		}
+	case "approval":
+		// Alex's own tools ask for what is the owner's. And whoever has no token
+		// could be the very model that asks.
+		tid, e := h.store.ApprovalThread(ctx, domain.ApprovalID(it.id))
+		if err = e; isToolAsk(domain.ApprovalID(it.id)) || !strings.HasPrefix(by.Name, "principal:") {
+			return looks
+		} else if err == nil {
+			return may(ctx, h, by, thing{"thread", string(tid)})
+		}
+	}
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return changes // there is no such thing, which the handler has words for
+	case err != nil:
+		return nothing
+	case whose != "" && whose == by.Name:
+		return changes
+	}
+	return looks
+}
+
+var doorways = sync.OnceValue(func() *http.ServeMux {
+	mux := http.NewServeMux()
+	for pattern := range doors {
+		mux.HandleFunc(pattern, http.NotFound)
+	}
+	return mux
+})
+
+// thingIn is the thing a request is about, by the first {…} of its door.
+func thingIn(pattern, path string) thing {
+	_, pattern, _ = strings.Cut(pattern, " ")
+	at := strings.Split(path, "/")
+	for i, part := range strings.Split(pattern, "/") {
+		if strings.HasPrefix(part, "{") && i < len(at) {
+			return thing{strings.Trim(part, "{}"), at[i]}
+		}
+	}
+	return thing{}
+}
+
+// Handler takes every request to the Hub.
+func (h *Hub) Handler() http.Handler { return h.securityMiddleware(routes(h)) }
+
+// atTheDoor refuses a request that whoever sends it may not make.
+func atTheDoor(h *Hub, w http.ResponseWriter, r *http.Request) bool {
+	// Handlers take their paths apart after decoding, and some skip a slash too
+	// many. So this decodes first as well, and takes no such paths.
+	_, pattern := doorways().Handler(&http.Request{Method: r.Method, URL: &url.URL{Path: r.URL.Path}})
+	d, listed := doors[pattern]
+	if !listed && isRemoteReadRequest(r) {
+		return true
+	}
+	if !listed || strings.TrimSuffix(r.URL.Path, "/") != path.Clean(r.URL.Path) {
+		deviceLog.Printf("refused %s %q: nobody has said who may do that, see doors.go", r.Method, r.URL.Path)
+		http.Error(w, say.T("%s %s 没有执行：Alex 没有这个接口，或者还没有登记谁能用它（internal/hub/doors.go）", r.Method, r.URL.Path), http.StatusMethodNotAllowed)
+		return false
+	}
+	if d.lets(r.Context(), h, r, thingIn(pattern, r.URL.Path)) {
+		return true
+	}
+	http.Error(w, say.T(cmp.Or(d.say, ownerOnly)), http.StatusForbidden)
+	return false
+}
+
+func (d door) lets(ctx context.Context, h *Hub, r *http.Request, it thing) bool {
+	switch d.who {
+	case theOwnersPage:
+		by := whoSends(h, r)
+		return onHisPage(h, r) || by.Name != theOwner && may(ctx, h, by, it) == changes
+	case onlyTheOwner:
+		return h.ownerWorkspace(r)
+	case ownerFromAfar:
+		return h.ownerWorkspace(r) || ownersToken(h, r)
+	case whoseItIs:
+		return may(ctx, h, whoSends(h, r), it) == changes || ownersToken(h, r)
+	case whoeverSpeaks, anybody:
+		return true
+	}
+	return false
+}
+
+// ownersToken tells whether a request carries the token of a registered owner. No
+// model can have that. Without one, being on this machine proves nothing: every
+// executor is.
+func ownersToken(h *Hub, r *http.Request) bool {
+	p, err := h.ResolveRequestPrincipal(r.Context(), r)
+	return err == nil && p.Role == RoleOwner && p.TokenHash != "" && extractBearerToken(r) != ""
+}
+
+// fromTheCommandLine is what the alex command says about itself.
+const fromTheCommandLine = "X-Alex-Cli"
+
+// onHisPage is asked where a model could give itself more rights: approvals and
+// the default permission. It can call the alex command, so that is not enough.
+func onHisPage(h *Hub, r *http.Request) bool {
+	if r.Header.Get(fromTheCommandLine) != "" {
+		return false
+	}
+	if h.ownerBrowserRequest(r) {
+		return true
+	}
+	origin, err := url.Parse(r.Header.Get("Origin"))
+	return err == nil && origin.Host != "" && strings.EqualFold(origin.Host, r.Host) && r.Header.Get("X-Alex-Web") == "1" && ownersToken(h, r)
+}
+
+var errPermissionIsHis = say.Errorf("默认权限只有本人能改，请在网页的设置里改")
+
+// permissionIsHis refuses a change of the default permission from anywhere else.
+func permissionIsHis(h *Hub, r *http.Request, next domain.RuntimeConfig) error {
+	if normalizeConfigValue(next.DefaultPermission) == h.GetRuntimeConfig(r.Context()).DefaultPermission || onHisPage(h, r) {
+		return nil
+	}
+	return errPermissionIsHis
+}
+
+// letsTool refuses a tool in a turn that works for somebody who may not do that.
+func letsTool(ctx context.Context, h *Hub, sess domain.Session, th domain.Thread, tool string, args json.RawMessage) error {
+	if protocol.DefaultToolPolicies()[tool].Tier == protocol.TierRead {
+		return nil
+	}
+	d, listed := toolDoors[tool]
+	if !listed {
+		deviceLog.Printf("refused the tool %q: nobody has said who may use it, see doors.go", tool)
+		return say.Errorf("工具 %s 没有执行：还没有登记谁能用它（internal/hub/doors.go）", tool)
+	}
+	if d.who != whoseItIs || h == nil {
+		return nil
+	}
+	var in struct {
+		Mission string `json:"mission_id"`
+		Task    string `json:"task_id"`
+	}
+	_ = json.Unmarshal(args, &in)
+	it := thing{"goal", cmp.Or(in.Mission, string(th.MissionID))}
+	if in.Task != "" {
+		it = thing{"task", in.Task}
+	}
+	if may(ctx, h, worksFor(ctx, h, sess), it) != changes {
+		return say.Errorf(d.say)
+	}
+	return nil
+}
+
+// signs is the name a model writes under.
+func signs(ctx context.Context, h *Hub, sess domain.Session) string {
+	if h == nil {
+		return string(sess.ID)
+	}
+	return cmp.Or(worksFor(ctx, h, sess).Name, string(sess.ID))
+}
+
+// trustOf is what a model writes down counts as later on. Only a turn of the
+// owner's, or a step of Alex's for him, adds to what Alex knows from him.
+func trustOf(ctx context.Context, h *Hub, sess domain.Session) string {
+	if h != nil {
+		if by := worksFor(ctx, h, sess); by.Name != theOwner && by.Name != itself {
+			return "external"
+		}
+	}
+	return domain.TrustDomainOwner
+}

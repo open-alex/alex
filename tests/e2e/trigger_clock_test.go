@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
-	"strings"
 	"testing"
 	"time"
 
@@ -154,7 +153,7 @@ func setHostClock(sb *Sandbox, now time.Time) {
 func createTrigger(sb *Sandbox, name, kind, expr string) {
 	sb.T.Helper()
 	body, _ := json.Marshal(map[string]any{"name": name, "kind": kind, "schedule_expr": expr, "prompt": name, "tier": "fast", "enabled": true})
-	res, err := http.Post(sb.HTTP.URL+"/api/v1/triggers", "application/json", strings.NewReader(string(body)))
+	res, err := postAsOwner(sb.HTTP.URL+"/api/v1/triggers", string(body))
 	if err != nil {
 		sb.T.Fatal(err)
 	}

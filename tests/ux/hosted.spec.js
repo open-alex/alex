@@ -483,6 +483,8 @@ async function exercise(page, info, { needOwner = false, missingTool = false, st
     await page.getByRole("button", { name: "发送消息" }).click();
     await expect(page.locator("[data-turn-answer]").last()).toContainText(reached);
     await expect.poll(mode).toBe(his);
+    // He changed no permission, so he is told what really happened in between.
+    await expect(page.locator("[data-system-notice]").filter({ hasText: "已换新会话，原因是上一轮是别人来问的，只能看" })).toBeVisible();
   } finally {
     if (hub && hub.exitCode === null && hub.signalCode === null) {
       const e = once(hub, "exit");
