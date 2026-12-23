@@ -33,7 +33,7 @@ type MissionInstructRequest struct {
 	Goal        string             `json:"goal,omitempty"`
 	Constraints []string           `json:"constraints,omitempty"`
 	Milestones  []string           `json:"milestones,omitempty"`
-	AuthorID    string             `json:"author_id,omitempty"`
+	AuthorID    string             `json:"-"`
 	Reason      string             `json:"reason,omitempty"`
 	ThreadID    domain.ThreadID    `json:"thread_id,omitempty"`
 	NodeName    string             `json:"node,omitempty"`

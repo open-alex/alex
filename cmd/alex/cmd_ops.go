@@ -268,7 +268,6 @@ func runMissionCmd(ctx context.Context, cfg appConfig, args []string) error {
 		fs := flag.NewFlagSet("mission create", flag.ContinueOnError)
 		title := fs.String("title", "", "mission title")
 		goal := fs.String("goal", "", "initial goal")
-		author := fs.String("author", "owner", "author")
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
 		}
@@ -276,11 +275,10 @@ func runMissionCmd(ctx context.Context, cfg appConfig, args []string) error {
 			return fmt.Errorf("--title and --goal required")
 		}
 		var out map[string]any
-		if err := httpDoJSON(ctx, http.MethodPost, cfg.HubURL+"/api/v1/missions", map[string]any{
-			"title":     *title,
-			"goal":      *goal,
-			"author_id": *author,
-		}, &out); err != nil {
+		if err := requestJSON(ctx, http.MethodPost, cfg.HubURL+"/api/v1/missions", map[string]any{
+			"title": *title,
+			"goal":  *goal,
+		}, &out, true); err != nil {
 			return err
 		}
 		if cfg.JSONOut {
@@ -366,11 +364,10 @@ func runMissionCmd(ctx context.Context, cfg appConfig, args []string) error {
 			return fmt.Errorf("usage: alex mission revise --goal <goal> [--reason r] <mission_id>")
 		}
 		var out map[string]any
-		if err := httpDoJSON(ctx, http.MethodPost, cfg.HubURL+"/api/v1/missions/"+rem[0]+"/revise", map[string]any{
-			"goal":      *goal,
-			"reason":    *reason,
-			"author_id": "owner",
-		}, &out); err != nil {
+		if err := requestJSON(ctx, http.MethodPost, cfg.HubURL+"/api/v1/missions/"+rem[0]+"/revise", map[string]any{
+			"goal":   *goal,
+			"reason": *reason,
+		}, &out, true); err != nil {
 			return err
 		}
 		printJSON(out)

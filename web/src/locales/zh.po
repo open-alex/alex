@@ -7173,7 +7173,7 @@ msgstr "立即重连"
 
 #. placeholder {0}: r.RevisionNo
 #. placeholder {1}: new Date(r.CreatedAt).toLocaleDateString(locale)
-#. placeholder {2}: r.AuthorID === "owner-web" ? t`本人` : r.AuthorID
+#. placeholder {2}: r.AuthorID.startsWith("owner") ? t`本人` : r.AuthorID
 #: src/pages/MissionsPage.tsx
 msgid "第 {0} 版 · {1} · {2}"
 msgstr "第 {0} 版 · {1} · {2}"

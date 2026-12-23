@@ -47,7 +47,6 @@ func missionHandlers(h *Hub, mux *http.ServeMux) {
 			Goal        string          `json:"goal"`
 			Constraints []string        `json:"constraints"`
 			Milestones  []string        `json:"milestones"`
-			AuthorID    string          `json:"author_id"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.Title) == "" || strings.TrimSpace(req.Goal) == "" {
 			http.Error(w, "title and goal required", http.StatusBadRequest)
@@ -69,7 +68,7 @@ func missionHandlers(h *Hub, mux *http.ServeMux) {
 				return
 			}
 		}
-		m, rev, err := h.store.CreateLinkedMission(r.Context(), domain.Mission{AgentID: ag.ID, Title: req.Title}, req.Goal, req.Constraints, req.Milestones, req.AuthorID, req.ProjectID, req.ThreadID)
+		m, rev, err := h.store.CreateLinkedMission(r.Context(), domain.Mission{AgentID: ag.ID, Title: req.Title}, req.Goal, req.Constraints, req.Milestones, author(h, r), req.ProjectID, req.ThreadID)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -227,6 +226,11 @@ func missionHandlers(h *Hub, mux *http.ServeMux) {
 				}
 				req.ownerEntry = "web"
 			}
+			if strings.TrimSpace(req.Goal) != "" && !mayRevise(h, r, mid) {
+				http.Error(w, say.T(notYourGoal), http.StatusForbidden)
+				return
+			}
+			req.AuthorID = author(h, r)
 			res, err := h.InstructMission(r.Context(), mid, req)
 			if err != nil {
 				if errors.Is(err, store.ErrMissionReview) || strings.Contains(err.Error(), "request_id") || strings.Contains(err.Error(), ErrMissionPaused.Error()) {
@@ -248,14 +252,17 @@ func missionHandlers(h *Hub, mux *http.ServeMux) {
 				Goal        string   `json:"goal"`
 				Constraints []string `json:"constraints"`
 				Milestones  []string `json:"milestones"`
-				AuthorID    string   `json:"author_id"`
 				Reason      string   `json:"reason"`
 			}
 			if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Goal == "" {
 				http.Error(w, "goal required", http.StatusBadRequest)
 				return
 			}
-			m, rev, err := h.store.ReviseMission(r.Context(), mid, req.Goal, req.Constraints, req.Milestones, req.AuthorID, req.Reason)
+			if !mayRevise(h, r, mid) {
+				http.Error(w, say.T(notYourGoal), http.StatusForbidden)
+				return
+			}
+			m, rev, err := h.store.ReviseMission(r.Context(), mid, req.Goal, req.Constraints, req.Milestones, author(h, r), req.Reason)
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusBadRequest)
 				return

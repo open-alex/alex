@@ -1177,7 +1177,7 @@ export const api = {
   missionDetail: (id: string) => reqJSON<MissionDetail>(`/api/v1/missions/${encodeURIComponent(id)}`, { headers: webHeaders }),
   createMission: (title: string, goal: string, milestones: string[]=[], project_id="", thread_id="") =>
     reqJSON<{ mission: MissionInfo; revision: MissionRevision }>("/api/v1/missions", {
-      method: "POST", headers: webHeaders, body: JSON.stringify({ title, goal, milestones, project_id, thread_id, author_id: "owner-web" }),
+      method: "POST", headers: webHeaders, body: JSON.stringify({ title, goal, milestones, project_id, thread_id }),
     }),
   linkMission: (id:string, thread_id:string) =>
     reqJSON<{thread_id:string}>(`/api/v1/missions/${encodeURIComponent(id)}/threads`, {
@@ -1197,7 +1197,7 @@ export const api = {
     }),
   reviseMission: (id: string, goal: string, reason: string, milestones: string[]=[], constraints:string[]=[]) =>
     reqJSON<{ mission: MissionInfo; revision: MissionRevision }>(`/api/v1/missions/${encodeURIComponent(id)}/revise`, {
-      method: "POST", headers:webHeaders, body: JSON.stringify({ goal, reason, milestones,constraints,author_id: "owner-web" }),
+      method: "POST", headers:webHeaders, body: JSON.stringify({ goal, reason, milestones,constraints }),
     }),
   approvals: (status = "pending") =>
     reqJSON<{ approvals: ApprovalInfo[] | null }>(`/api/v1/approvals?status=${encodeURIComponent(status)}`).then((r) => r.approvals ?? []),
