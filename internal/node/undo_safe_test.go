@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/open-alex/alex/internal/domain"
@@ -858,4 +859,100 @@ exec %[2]s "$@"
 		refused(r, "ses_slow")
 		refused(r, "ses_quick")
 	})
+}
+
+// A merge would bring over what is half undone, and a clean-up take it away.
+func TestUndoAndMergeKeepOutOfEachOthersWay(t *testing.T) {
+	t.Parallel()
+	r, git := newChangesRig(t)
+	git("config", "user.name", "t")
+	git("config", "user.email", "t@t")
+	git("add", "-A")
+	r.turn("echo 口径二 > 账单.md; echo x > new.txt", auto)
+	rec := WorktreeRecord{SessionID: "ses", RepoRoot: r.repo, WorktreePath: filepath.Join(r.d.cfg.NodeDir, "worktrees", "ses"), JournalPath: filepath.Join(r.d.cfg.NodeDir, "journal.db")}
+	merge := func() error { _, err := MergeWorktree(t.Context(), rec, false, ""); return err }
+	clean := func(force bool) error { return CleanWorktree(t.Context(), rec, force, "") }
+	stays := func(what, why string, err error) {
+		t.Helper()
+		if err == nil || !strings.Contains(err.Error(), why) || !isDir(rec.WorktreePath) {
+			t.Errorf("%s: %v", what, err)
+		}
+		if got := git("status", "--porcelain"); got != "" {
+			t.Fatalf("%s left %q", what, got)
+		}
+	}
+	plan, _ := r.askUndo("")
+	r.d.onUndo = func(at string, i int) error {
+		if at == "move" && i == 1 {
+			stays("merge", "撤销", merge())
+			stays("clean", "撤销", clean(false))
+			stays("clean by force", "撤销", clean(true))
+			panic("the device is gone")
+		}
+		return nil
+	}
+	func() {
+		defer func() { _ = recover() }()
+		_, _ = r.d.undoTurn(t.Context(), protocol.TurnUndoRequest{SessionID: "ses", Turn: plan.Turn})
+	}()
+	r.d.onUndo = nil
+	stays("merge of half of it", "撤销", merge())
+	stays("clean of half of it", "撤销", clean(false))
+
+	// The other way round.
+	dir, err := gitRun(t.Context(), rec.WorktreePath, "rev-parse", "--absolute-git-dir")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(strings.TrimSpace(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+	if out, refused := r.askUndo(plan.Turn); !strings.Contains(refused, "合并") {
+		t.Fatalf("%+v %s", out, refused)
+	}
+	_ = f.Close()
+	r.wantUndone("new.txt", "账单.md")
+	if err := merge(); err != nil || isDir(rec.WorktreePath) {
+		t.Fatal(err)
+	}
+	if got := git("status", "--porcelain"); got != "" {
+		t.Fatalf("leaves %q", got)
+	}
+}
+
+// Nor is the repository merged into while something is undone there.
+func TestNothingIsMergedIntoWhatIsBeingUndone(t *testing.T) {
+	t.Parallel()
+	r, git := newChangesRig(t)
+	own := filepath.Join(t.TempDir(), "own")
+	if err := CreateWorktree(t.Context(), r.repo, own); err != nil {
+		t.Fatal(err)
+	}
+	put(t, own, "theirs.txt", "x\n")
+	rec := WorktreeRecord{SessionID: "ses_other", RepoRoot: r.repo, WorktreePath: own, JournalPath: filepath.Join(r.d.cfg.NodeDir, "journal.db")}
+	r.turn("echo 口径二 > 账单.md; git -c user.name=t -c user.email=t@t commit -qam done")
+	plan, _ := r.askUndo("")
+	r.d.onUndo = func(at string, _ int) error {
+		if at == "write" { // the repository is still clean
+			if res, err := MergeWorktree(t.Context(), rec, true, ""); err == nil || !strings.Contains(err.Error(), "撤销") {
+				t.Errorf("%+v %v", res, err)
+			}
+			panic("the device is gone")
+		}
+		return nil
+	}
+	func() {
+		defer func() { _ = recover() }()
+		_, _ = r.d.undoTurn(t.Context(), protocol.TurnUndoRequest{SessionID: "ses", Turn: plan.Turn})
+	}()
+	if res, err := MergeWorktree(t.Context(), rec, true, ""); err == nil || !strings.Contains(err.Error(), "撤销") {
+		t.Errorf("%+v %v", res, err)
+	}
+	if got := git("ls-files", "--others", "theirs.txt"); got != "" {
+		t.Fatalf("brought over %q", got)
+	}
 }

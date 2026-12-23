@@ -64,6 +64,7 @@ async function changesTab(page, thread) {
   return panel;
 }
 
+const ownDir = (repo) => repo.git("worktree", "list", "--porcelain").split("\n").filter((l) => l.startsWith("worktree "))[1].slice(9);
 const changed = (repo) => repo.git("status", "--porcelain").split("\n").map((l) => l.trim());
 
 for (const width of [390, 1066, 1440]) {
@@ -133,7 +134,7 @@ for (const width of [390, 1066])
     const { thread_id } = await here("chat/send", { prompt: "改第一行", harness: "cc", cwd: repo.path });
     await changesTab(page, thread_id);
     await here("chat/send", { thread_id, prompt: "出报告", harness: "cc" });
-    const own = repo.git("worktree", "list", "--porcelain").split("\n").filter((l) => l.startsWith("worktree "))[1].slice(9);
+    const own = ownDir(repo);
     await expect.poll(() => readFile(join(own, "报告.md"), "utf8").catch(() => "")).toBe("报告\n");
     await page.reload();
     await expect(page.locator("[data-turn-answer]")).toHaveCount(2);
@@ -167,6 +168,30 @@ for (const width of [390, 1066])
     await expect.poll(() => repo.read("calc.go")).toBe(after);
     await expect.poll(() => repo.git("worktree", "list", "--porcelain").split("worktree ").length).toBe(2);
   });
+
+test("看过清单之后，要一起删掉的目录里又多了文件，名字没变也要重新确认", async ({ page, here, repo }) => {
+  await here("chat/send", { prompt: "守候 [FAKE:APPROVAL]", cwd: repo.path, tier: "workhorse" });
+  const { thread_id } = await here("chat/send", { prompt: "改第一行", harness: "cc", cwd: repo.path });
+  await changesTab(page, thread_id);
+  const out = join(ownDir(repo), "out");
+  await mkdir(out);
+  await writeFile(join(out, "log.txt"), "日志\n");
+  const panel = await changesTab(page, thread_id);
+  const merge = panel.getByRole("button", { name: /合并到/ });
+  const going = panel.getByText("Git 忽略的这些不在改动里，会跟着目录一起删掉：").locator("..");
+  await merge.click();
+  await expect(going).toContainText("out/");
+  await writeFile(join(out, "report.html"), "刚写好\n");
+  await button(panel, "确认合并").click();
+  await expect(panel).toContainText(/合并失败：.*out\/.*重新看过/);
+  expect(await repo.read("calc.go")).toBe(before);
+  expect(await readFile(join(out, "report.html"), "utf8")).toBe("刚写好\n");
+  await capture(page, "merge-asks-again");
+  await merge.click();
+  await expect(going).toContainText("out/");
+  await button(panel, "确认合并").click();
+  await expect.poll(() => repo.read("calc.go")).toBe(after);
+});
 
 test.describe("项目绑定的仓库", () => {
   test.use({ granted: true });

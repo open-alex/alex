@@ -63,7 +63,7 @@ export default class RequiredFlows {
       "away.spec.js": 4,
       "stuck.spec.js": 2,
       "changes.spec.js": 4,
-      "undo.spec.js": 9,
+      "undo.spec.js": 10,
       "progress.spec.js": 11,
       "mission-autonomy.spec.js": 1,
       "restart.spec.js": 3,
