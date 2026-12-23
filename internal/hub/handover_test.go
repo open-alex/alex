@@ -1025,7 +1025,12 @@ func TestWhatGoesOutWhileHeStopsItIsStopped(t *testing.T) {
 func TestWhatIsBeingMendedIsStoppedToo(t *testing.T) {
 	d := newOpenDesk(t)
 	d.hosts()
-	piece := d.broken("改甲", map[string]string{"cwd": hostedRepo, "permission_mode": "bypass"})
+	cfg := d.h.GetRuntimeConfig(t.Context())
+	cfg.DefaultPermission = string(domain.PermBypass)
+	if _, err := d.h.UpdateRuntimeConfig(t.Context(), cfg); err != nil {
+		t.Fatal(err)
+	}
+	piece := d.broken("改甲", map[string]string{"cwd": hostedRepo})
 	id, _ := d.handOver("", sayOnWeb(viaDomain), nil)
 	d.changes(d.carries())
 	d.checkFails(mustThread(t, d.h, piece).MissionID)
@@ -1036,6 +1041,9 @@ func TestWhatIsBeingMendedIsStoppedToo(t *testing.T) {
 	d.mac.works(mends, "a")
 	d.rests()
 	d.stands(id, "改甲", "doing", "")
+	if v := openThread(t, d.h, piece); v.Session.PermissionMode != domain.PermBypass {
+		t.Fatalf("he had it on bypass, now it is %s", v.Session.PermissionMode)
+	}
 	mustStop(t, d.h, id, "在跑的 1 件正在停下")
 	d.mac.killed(mends)
 	d.rests()

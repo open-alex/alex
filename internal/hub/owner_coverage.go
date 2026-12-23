@@ -257,14 +257,10 @@ func whatIsOpen(ctx context.Context, h *Hub, it ProgressItem) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	c, err := h.store.Control(ctx, m.ID)
-	if err != nil {
-		return "", err
-	}
 	box, err := h.store.MissionMailboxProgress(ctx, m)
 	last, step := lastStatus(ctx, h, it.Thread), box.Latest
 	switch {
-	case err != nil || c.Asked && c.Revision == m.CurrentRevisionNo: // he called off what it was waiting for
+	case err != nil:
 	case last == string(domain.SessionFailed) || last == string(domain.SessionPausedQuota) || step != nil && step.Status == "failed" && step.SessionID == "":
 		return workBroke, nil
 	case last == "" && step == nil && !(m.CurrentRevisionNo == 1 && say.Is(m.Ledger.Objective, projectSetupGoal)):
