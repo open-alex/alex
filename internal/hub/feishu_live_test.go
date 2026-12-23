@@ -47,6 +47,7 @@ type mockFeishuOpenAPI struct {
 	botInfoFail       bool
 	byID              map[string]map[string]any // single messages that can be looked up
 	replyErrByMsgID   map[string]int
+	cardUpdateCode    int // what changing a CardKit card gets instead of success
 	replyFail429Once  map[string]bool
 	reply429Fired     map[string]bool
 	sentByUUID        map[string]string
@@ -170,8 +171,9 @@ func newMockFeishuOpenAPI(t *testing.T) *mockFeishuOpenAPI {
 			_ = json.Unmarshal(raw, &req)
 			m.mu.Lock()
 			m.cardSeqs = append(m.cardSeqs, req.Sequence)
+			code := m.cardUpdateCode
 			m.mu.Unlock()
-			_, _ = w.Write([]byte(`{"code":0,"msg":"ok","data":{}}`))
+			_, _ = fmt.Fprintf(w, `{"code":%d,"msg":"","data":{}}`, code)
 
 		case r.URL.Path == "/open-apis/im/v1/messages" && r.Method == http.MethodGet:
 			m.mu.Lock()

@@ -71,7 +71,7 @@ func (r *awayRig) restart() {
 	}
 	h.feishuMgr.activeClient, h.feishuClient = r.h.feishuMgr.activeClient, r.h.feishuClient
 	r.h, r.n = h, &ownerNotices{hub: h}
-	answerCutOff(r.Context(), h)
+	takeUpReplies(r.Context(), h)
 	if _, err := h.DrainOutboxOnce(r.Context()); err != nil {
 		r.Fatal(err)
 	}
@@ -151,6 +151,16 @@ func (r *awayRig) fail(res SendResult, class domain.ErrorClass, message string) 
 func (r *awayRig) finish(res SendResult) {
 	r.Helper()
 	r.device(res, protocol.EventSessionCompleted, map[string]any{})
+}
+
+// settled waits until nothing in Feishu is left to answer, and checks what the
+// owner reads below a message then.
+func (r *awayRig) settled(id, want string) {
+	r.Helper()
+	waitForCondition(r.T, 3*time.Second, func() bool { return len(pendingRows(r.T, r.h)) == 0 }, "every message to be answered")
+	if got := r.mock.under(id); !strings.Contains(got, want) {
+		r.Errorf("under %s: %q, want %q", id, got, want)
+	}
 }
 
 func (r *awayRig) tap(id, decision string) *callback.CardActionTriggerResponse {
@@ -481,12 +491,7 @@ func TestFeishuConversationCutOffByRestart(t *testing.T) {
 	r.want(1, "git push origin main", linkTo(res))
 	r.tap("apr_cut", "approve")
 	r.fail(res, domain.ErrAPI5xx, "503")
-	if _, err := r.h.DrainOutboxOnce(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if cards, _ := r.mock.repliesTo("om_cut"); len(cards) == 0 || !strings.Contains(cards[len(cards)-1], "没做完：模型服务出错") {
-		t.Errorf("the failure is not told under the message: %q", cards)
-	}
+	r.settled("om_cut", "503")
 	r.wait(5 * time.Minute)
 	r.want(1, "git push origin main") // the approval, and no second word about the failure
 }
@@ -516,28 +521,12 @@ func TestFeishuRetryCutOffByRestart(t *testing.T) {
 		if works {
 			r.device(again, protocol.EventAssistantMessage, map[string]any{"text": "账单整理好了"})
 			r.finish(again)
-			if _, err := r.h.DrainOutboxOnce(t.Context()); err != nil {
-				t.Fatal(err)
-			}
-			var answer string
-			for _, c := range r.mock.snapshotCalls() {
-				if c.Path == "/open-apis/im/v1/messages/om_failed_card/reply" {
-					answer += c.Body
-				}
-			}
-			if !strings.Contains(answer, "账单整理好了") {
-				t.Errorf("the answer never reached the conversation: %q", answer)
-			}
+			r.settled("om_failed_card", "账单整理好了")
 			r.wait(5 * time.Minute)
 			r.want(0)
 		} else {
 			r.fail(again, domain.ErrAPI5xx, "503")
-			if _, err := r.h.DrainOutboxOnce(t.Context()); err != nil {
-				t.Fatal(err)
-			}
-			if cards, _ := r.mock.repliesTo("om_failed_card"); len(cards) == 0 || !strings.Contains(cards[len(cards)-1], "模型服务出错") {
-				t.Errorf("the second failure is not told where it was tried again: %q", cards)
-			}
+			r.settled("om_failed_card", "503")
 			r.wait(5 * time.Minute)
 			r.want(0) // said once is enough
 		}

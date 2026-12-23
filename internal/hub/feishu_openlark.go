@@ -56,6 +56,7 @@ type FeishuRichClient interface {
 	Brand() string
 	EnsureLoadingImageKey(ctx context.Context) string
 	OpenTurnCard(ctx context.Context, target FeishuReplyTarget, snap FeishuTurnCardSnapshot, opts FeishuTurnCardOptions) (FeishuTurnCardSession, error)
+	ReopenTurnCard(cardID, messageID string, age time.Duration) FeishuTurnCardSession
 	SendReplyCards(ctx context.Context, target FeishuReplyTarget, cards []map[string]any, idemKey string) (lastMsgID string, err error)
 	SendInteractiveCard(ctx context.Context, target FeishuReplyTarget, card map[string]any, idemKey string) (msgID string, err error)
 	PatchCard(ctx context.Context, messageID string, card map[string]any) error
@@ -721,6 +722,16 @@ func (c *OpenLarkFeishuClient) OpenTurnCard(ctx context.Context, target FeishuRe
 		messageID: msgID,
 		lastJSON:  cardJSON,
 	}, nil
+}
+
+// ReopenTurnCard goes on with a card that another process opened. Feishu takes
+// an update only if its number is higher than the last one, which is not known
+// here. The age in hundredths of a second is, as a card changes less often.
+func (c *OpenLarkFeishuClient) ReopenTurnCard(cardID, messageID string, age time.Duration) FeishuTurnCardSession {
+	if cardID == "" {
+		return &patchTurnCardSession{client: c, messageID: messageID}
+	}
+	return &cardKitTurnSession{client: c, cardID: cardID, messageID: messageID, seq: int(age / (10 * time.Millisecond))}
 }
 
 func (c *OpenLarkFeishuClient) updateCardElementContent(ctx context.Context, cardID, elementID, content string, seq int, uuid string) error {

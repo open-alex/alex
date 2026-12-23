@@ -283,6 +283,7 @@ func TestAttachPendingFeishuReplyIgnoresNeedsReview(t *testing.T) {
 	} {
 		feishuSays(t, conn, tc.message, "oc_dm", "p2p", "ou_owner", "/new 整理一份报告")
 		cmd := nextDispatch(t, cmds)
+		h.feishuLive.Stop() // what has a live card is answered there
 		row, err := h.store.OutboxByKey(t.Context(), "feishu-reply-"+tc.message)
 		if err != nil {
 			t.Fatal(err)

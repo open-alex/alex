@@ -90,8 +90,10 @@ type feishuLiveManager struct {
 
 func newFeishuLiveManager(h *Hub) *feishuLiveManager {
 	return &feishuLiveManager{
-		hub:       h,
-		reactions: newFeishuReactionTracker(),
+		hub: h,
+		reactions: newFeishuReactionTracker(func(ctx context.Context, row domain.OutboxID, id string) {
+			_, _ = h.store.PatchOutbox(context.WithoutCancel(ctx), row, map[string]any{"shown": map[string]string{"reaction": id}})
+		}),
 		approvals: make(map[domain.ApprovalID]*feishuApprovalCardRef),
 	}
 }
@@ -140,7 +142,19 @@ func (m *feishuLiveManager) StartTurn(ctx context.Context, client FeishuRichClie
 	if client == nil || res.ThreadID == "" {
 		return
 	}
-	now := m.hub.now()
+	t := m.newTurn(ctx, client, res, target, showProcess, outboxID)
+	m.mu.Lock()
+	if prev := m.open(res.SessionID); prev != nil && res.Steered {
+		prev.handOn(t)
+	}
+	m.turns = append(m.turns, t)
+	m.mu.Unlock()
+
+	m.wg.Go(func() { m.runTurn(t) })
+}
+
+func (m *feishuLiveManager) newTurn(ctx context.Context, client FeishuRichClient, res SendResult, target FeishuReplyTarget, showProcess bool, outboxID domain.OutboxID) *feishuLiveTurn {
+	m.reactions.keep(target.OriginMessageID, outboxID, "")
 	webURL := ""
 	if !target.Restricted && target.WebBaseURL != "" {
 		webURL = strings.TrimRight(target.WebBaseURL, "/") + "/c/" + string(res.ThreadID)
@@ -152,7 +166,7 @@ func (m *feishuLiveManager) StartTurn(ctx context.Context, client FeishuRichClie
 		}
 	}
 	turnCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	t := &feishuLiveTurn{
+	return &feishuLiveTurn{
 		threadID:    res.ThreadID,
 		sessionID:   res.SessionID,
 		outboxID:    outboxID,
@@ -160,7 +174,7 @@ func (m *feishuLiveManager) StartTurn(ctx context.Context, client FeishuRichClie
 		client:      client,
 		target:      target,
 		showProcess: showProcess,
-		startedAt:   now,
+		startedAt:   m.hub.now(),
 		snap: FeishuTurnCardSnapshot{
 			ThreadID:   string(res.ThreadID),
 			SessionID:  string(res.SessionID),
@@ -183,15 +197,6 @@ func (m *feishuLiveManager) StartTurn(ctx context.Context, client FeishuRichClie
 		cancel:   cancel,
 		wakeCh:   make(chan struct{}, 1),
 	}
-
-	m.mu.Lock()
-	if prev := m.open(res.SessionID); prev != nil && res.Steered {
-		prev.handOn(t)
-	}
-	m.turns = append(m.turns, t)
-	m.mu.Unlock()
-
-	m.wg.Go(func() { m.runTurn(t) })
 }
 
 // handOn passes everything a turn has shown on to the message that was added to
@@ -287,13 +292,11 @@ func (m *feishuLiveManager) runTurn(t *feishuLiveTurn) {
 	defer t.cancel()
 	defer m.removeTurn(t)
 
-	if told, over, words := endedUnseen(t.ctx, m.hub, t.outboxID); told {
+	if told, words, state := endedUnseen(t.ctx, m.hub, t); told {
 		close(t.openDone)
 		return
-	} else if over {
-		t.mu.Lock()
-		t.finished, t.finalText = true, cmp.Or(t.finalText, words)
-		t.mu.Unlock()
+	} else if words != "" {
+		t.end(words, state)
 		t.wake(true)
 	}
 
@@ -307,9 +310,15 @@ func (m *feishuLiveManager) runTurn(t *feishuLiveTurn) {
 		initSnap := t.snap
 		initSnap.Elapsed = m.hub.now().Sub(t.startedAt)
 		initOpts := t.opts
+		sess := t.cardSess
 		t.mu.Unlock()
 
-		sess, openErr := t.client.OpenTurnCard(t.ctx, t.target, initSnap, initOpts)
+		var openErr error
+		if sess == nil {
+			if sess, openErr = t.client.OpenTurnCard(t.ctx, t.target, initSnap, initOpts); openErr == nil && sess != nil {
+				_, _ = m.hub.store.PatchOutbox(context.WithoutCancel(t.ctx), t.outboxID, OutboxPayload{Shown: feishuShown{Card: sess.CardID(), Message: sess.MessageID()}})
+			}
+		}
 
 		t.mu.Lock()
 		t.openingCard = false
@@ -337,7 +346,7 @@ func (m *feishuLiveManager) runTurn(t *feishuLiveTurn) {
 
 		// Fast-finish race guard: terminal event arrived while OpenTurnCard was in flight.
 		if alreadyFinished {
-			m.finalizeTurn(t.ctx, t)
+			_ = m.finalizeTurn(t.ctx, t)
 			return
 		}
 	} else {
@@ -389,7 +398,7 @@ func (m *feishuLiveManager) runTurn(t *feishuLiveTurn) {
 			fin := t.finished
 			t.mu.Unlock()
 			if fin {
-				m.finalizeTurn(t.ctx, t)
+				_ = m.finalizeTurn(t.ctx, t)
 			}
 			return
 		case <-t.wakeCh:
@@ -399,7 +408,7 @@ func (m *feishuLiveManager) runTurn(t *feishuLiveTurn) {
 			t.mu.Unlock()
 			if fin {
 				stopDebounce()
-				m.finalizeTurn(t.ctx, t)
+				_ = m.finalizeTurn(t.ctx, t)
 				return
 			}
 			if imm {
@@ -452,11 +461,11 @@ func (m *feishuLiveManager) showPlace(t *feishuLiveTurn) {
 	}
 }
 
-func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveTurn) {
+func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveTurn) error {
 	t.mu.Lock()
 	if t.delivered {
 		t.mu.Unlock()
-		return
+		return nil
 	}
 	snap := cloneTurnSnapshot(t.snap)
 	snap.Elapsed = m.hub.now().Sub(t.startedAt)
@@ -562,10 +571,11 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 			fallback = snap.ErrorMessage
 		}
 		if fallback != "" {
-			_, _ = m.hub.store.PatchOutbox(bgCtx, outboxID, OutboxPayload{Text: fallback})
+			_, _ = m.hub.store.PatchOutbox(bgCtx, outboxID, OutboxPayload{Text: fallback, Shown: feishuShown{State: snap.State}})
 		}
 	}
 	m.reactions.Forget(target.OriginMessageID)
+	return deliveryErr
 }
 
 func cloneTurnSnapshot(s FeishuTurnCardSnapshot) FeishuTurnCardSnapshot {
@@ -724,6 +734,9 @@ func (m *feishuLiveManager) OnAssistantMessage(_ domain.ThreadID, sessionID doma
 func (m *feishuLiveManager) OnSessionTerminal(_ domain.ThreadID, sessionID domain.SessionID, state FeishuTurnState, words string) {
 	t := m.running(sessionID)
 	if t == nil {
+		if state == FeishuTurnStateCompleted {
+			closeUntold(m.hub, sessionID)
+		}
 		return
 	}
 	t.mu.Lock()

@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"slices"
@@ -80,7 +81,7 @@ func pendingRows(t *testing.T, h *Hub) []domain.OutboxEntry {
 // A word added to a running turn is answered together with it, once, under the
 // later message. The earlier one says so and does not stay "in progress".
 func TestFeishuAnswersAnAddedWordOnce(t *testing.T) {
-	for _, restarted := range []bool{false} {
+	for _, restarted := range []bool{false, true} {
 		for _, shows := range []bool{true, false} {
 			name := map[bool]string{true: "服务重启过", false: "没有重启"}[restarted] + map[bool]string{true: "，显示过程", false: "，只回结果"}[shows]
 			t.Run(name, func(t *testing.T) {
@@ -101,6 +102,7 @@ func TestFeishuAnswersAnAddedWordOnce(t *testing.T) {
 					waitForCondition(t, 3*time.Second, func() bool { return strings.Contains(mock.shows("card_ck_1"), "回在后一句下面") }, "the first card to be closed")
 				}
 				if restarted {
+					waitForCondition(t, 3*time.Second, func() bool { return !shows || keepsCard(t, h, "om_b") }, "the second card")
 					h = rebootHub(t, h, mac, cmd.SessionID)
 				}
 				mac.answers(cmd, "手册分三章")
@@ -198,8 +200,11 @@ func TestFeishuSaysWhatATaskWaitsFor(t *testing.T) {
 			}
 			mac.rest(1)
 			waitForCondition(t, 8*time.Second, func() bool { return mock.mark("om_a") == "OnIt" }, "its turn")
-			if now := mock.shows("card_ck_1"); shows && (strings.Contains(now, "排队") || !strings.Contains(now, "正在处理")) {
-				t.Fatalf("the card still says: %s", now)
+			if shows {
+				waitForCondition(t, 3*time.Second, func() bool {
+					now := mock.shows("card_ck_1")
+					return !strings.Contains(now, "排队") && strings.Contains(now, "正在处理")
+				}, "the card to say so")
 			}
 			if next := mac.dispatched(2); next.SessionID == busy.SessionID {
 				t.Fatal("wrong fixture")
@@ -219,6 +224,27 @@ func TestFeishuSaysWhatATaskWaitsFor(t *testing.T) {
 			return strings.Contains(mock.shows("card_ck_1"), "mac 不在线，还不知道做到哪了")
 		}, "the card to say so")
 	})
+	t.Run("服务重启后还在排队", func(t *testing.T) {
+		h, mac, mock, _ := ownerPhone(t)
+		if err := setDeviceTurns(t.Context(), h, mac.id, 1); err != nil {
+			t.Fatal(err)
+		}
+		chat(t, h, "别的事占着", map[string]string{"harness": "cc"})
+		busy := mac.dispatched(1)
+		tellFeishu(t, h, "om_a", "整理值班手册")
+		waitForCondition(t, 3*time.Second, func() bool { return mock.mark("om_a") == "OneSecond" && keepsCard(t, h, "om_a") }, "the waiting mark")
+		h = rebootHub(t, h, mac, busy.SessionID)
+		h.StartOutboxWorker(t.Context())
+		t.Cleanup(h.StopOutboxWorker)
+		mac.rest(1)
+		next := mac.dispatched(2)
+		waitForCondition(t, 8*time.Second, func() bool { return mock.mark("om_a") == "OnIt" }, "its turn")
+		mac.answers(next, "手册分三章")
+		waitForCondition(t, 5*time.Second, func() bool { return mock.mark("om_a") == "DONE" }, "the answer")
+		if n := cardsUnder(mock, "om_a"); n != 1 {
+			t.Fatalf("%d cards under the message", n)
+		}
+	})
 }
 
 func cardOpened(m *mockFeishuOpenAPI) string {
@@ -228,6 +254,122 @@ func cardOpened(m *mockFeishuOpenAPI) string {
 		}
 	}
 	return ""
+}
+
+// The Hub that opened the card and put the mark on the message is gone. The one
+// that takes over still brings both to an end.
+func TestFeishuCardOutlivesTheHub(t *testing.T) {
+	online := func(t *testing.T, h *Hub) {
+		h.StartOutboxWorker(t.Context())
+		t.Cleanup(h.StopOutboxWorker)
+	}
+	for _, shows := range []bool{true, false} {
+		for _, tc := range []struct {
+			name, want, mark string
+			then             func(t *testing.T, h *Hub, mac *stopDevice, cmd protocol.DispatchCommandParams) *Hub
+		}{
+			{"重启后做完", "手册分三章", "DONE", func(t *testing.T, h *Hub, mac *stopDevice, cmd protocol.DispatchCommandParams) *Hub {
+				h = rebootHub(t, h, mac, cmd.SessionID)
+				online(t, h)
+				mac.answers(cmd, "手册分三章")
+				return h
+			}},
+			{"飞书连上之前就做完了", "手册分三章", "DONE", func(t *testing.T, h *Hub, mac *stopDevice, cmd protocol.DispatchCommandParams) *Hub {
+				h = rebootHub(t, h, mac, cmd.SessionID)
+				mac.answers(cmd, "手册分三章")
+				online(t, h)
+				return h
+			}},
+			{"重启打断了它", "执行结果未确认", "ERROR", func(t *testing.T, h *Hub, mac *stopDevice, _ protocol.DispatchCommandParams) *Hub {
+				h = rebootHub(t, h, mac)
+				online(t, h)
+				return h
+			}},
+			{"回答存下了还没送到就重启", "手册分三章", "DONE", func(t *testing.T, h *Hub, mac *stopDevice, cmd protocol.DispatchCommandParams) *Hub {
+				mac.event(cmd.SessionID, protocol.EventAssistantMessage, ending(cmd, map[string]any{"text": "手册分三章"}))
+				h = rebootHub(t, h, mac, cmd.SessionID)
+				mac.event(cmd.SessionID, protocol.EventSessionCompleted, ending(cmd, map[string]any{}))
+				online(t, h)
+				return h
+			}},
+		} {
+			t.Run(tc.name+map[bool]string{true: "，显示过程", false: "，只回结果"}[shows], func(t *testing.T) {
+				h, mac, mock, _ := ownerPhone(t)
+				showProcess(t, h, shows)
+				tellFeishu(t, h, "om_a", "整理值班手册")
+				cmd := mac.dispatched(1)
+				waitForCondition(t, 3*time.Second, func() bool { return mock.mark("om_a") == "OnIt" && (!shows || keepsCard(t, h, "om_a")) }, "the work to show")
+				h = tc.then(t, h, mac, cmd)
+				waitForCondition(t, 5*time.Second, func() bool { return len(pendingRows(t, h)) == 0 && mock.mark("om_a") == tc.mark }, "the message to be settled, it has "+mock.mark("om_a"))
+				if n := timesTold(mock, tc.want); n != 1 {
+					t.Errorf("told %d times", n)
+				}
+				if shows && !strings.Contains(mock.shows("card_ck_1"), tc.want) {
+					t.Errorf("the card still says: %s", mock.shows("card_ck_1"))
+				}
+				if n := cardsUnder(mock, "om_a"); n != 1 {
+					t.Errorf("%d cards under the message", n)
+				}
+			})
+		}
+	}
+}
+
+// A card may be too old to change. Then the answer comes as a new reply.
+func TestFeishuAnswersAnewWhenTheOldCardIsLost(t *testing.T) {
+	h, mac, mock, _ := ownerPhone(t)
+	tellFeishu(t, h, "om_a", "整理值班手册")
+	cmd := mac.dispatched(1)
+	waitForCondition(t, 3*time.Second, func() bool { return mock.mark("om_a") == "OnIt" && keepsCard(t, h, "om_a") }, "the work to show")
+	mock.mu.Lock()
+	mock.cardUpdateCode = 300317
+	mock.mu.Unlock()
+	h = rebootHub(t, h, mac, cmd.SessionID)
+	mac.answers(cmd, "手册分三章")
+	waitForCondition(t, 5*time.Second, func() bool { return len(pendingRows(t, h)) == 0 }, "the answer")
+	if cards, _ := mock.repliesTo("om_a"); len(cards) != 2 || !strings.Contains(cards[1], "手册分三章") || mock.mark("om_a") != "DONE" {
+		t.Fatalf("%s %q", mock.mark("om_a"), cards)
+	}
+}
+
+// Work that waits for the owner across a restart goes on being shown once he
+// has answered.
+func TestFeishuGoesOnAfterAnApprovalAcrossARestart(t *testing.T) {
+	h, mac, mock, _ := ownerPhone(t)
+	tellFeishu(t, h, "om_a", "整理值班手册")
+	cmd := mac.dispatched(1)
+	mac.works(cmd, "cli-1")
+	mac.event(cmd.SessionID, protocol.EventApprovalRequested, map[string]any{"approval_id": "apr_1", "command_id": cmd.CommandID, "payload": `{"command":"git push"}`})
+	waitForCondition(t, 3*time.Second, func() bool { return mock.mark("om_a") == "Alarm" }, "the request")
+	h = rebootHub(t, h, mac, cmd.SessionID)
+	h.StartOutboxWorker(t.Context())
+	t.Cleanup(h.StopOutboxWorker)
+	time.Sleep(100 * time.Millisecond)
+	if got := mock.mark("om_a"); got != "Alarm" {
+		t.Fatalf("still waiting, but marked %q", got)
+	}
+	if w := webCall(t, h, "POST", "/api/v1/approvals/apr_1/resolve", map[string]any{"decision": "approve"}, nil); w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	waitForCondition(t, 8*time.Second, func() bool { return mock.mark("om_a") == "OnIt" }, "the work to go on")
+	mac.answers(cmd, "手册分三章")
+	waitForCondition(t, 5*time.Second, func() bool { return mock.mark("om_a") == "DONE" }, "the answer")
+}
+
+// keepsCard tells whether the Hub has noted which card shows the work.
+func keepsCard(t *testing.T, h *Hub, id string) bool {
+	t.Helper()
+	var p OutboxPayload
+	row, err := h.store.OutboxByKey(t.Context(), "feishu-reply-"+id)
+	if err != nil || json.Unmarshal([]byte(row.PayloadJSON), &p) != nil {
+		t.Fatal(row, err)
+	}
+	return p.Shown.Message != ""
+}
+
+func cardsUnder(m *mockFeishuOpenAPI, id string) int {
+	cards, _ := m.repliesTo(id)
+	return len(cards)
 }
 
 func showProcess(t *testing.T, h *Hub, on bool) {

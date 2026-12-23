@@ -46,6 +46,9 @@ func (m *mockFeishuOpenAPI) under(id string) string {
 	var out []string
 	for _, c := range cards {
 		out = append(out, cardWords(c))
+		if _, ref, ok := strings.Cut(c, "card_ck_"); ok {
+			out = append(out, m.shows("card_ck_"+ref[:strings.IndexFunc(ref, func(r rune) bool { return r < '0' || r > '9' })]))
+		}
 	}
 	return strings.Join(out, "\n")
 }

@@ -49,6 +49,7 @@ type OutboxDrainStats struct {
 // and strict skipping of non-pending rows (including post-restore 'needs_review').
 type OutboxWorker struct {
 	botFn    func(context.Context, string) FeishuClient
+	settle   func(context.Context, FeishuRichClient, domain.OutboxEntry, OutboxPayload) error // brings what the owner sees of a message to its end
 	store    *store.Store
 	senderFn func(ctx context.Context) FeishuClient
 	cfg      OutboxWorkerConfig
@@ -248,7 +249,11 @@ func (w *OutboxWorker) DrainOnce(ctx context.Context) (OutboxDrainStats, error) 
 		w.mu.Unlock()
 
 		var sendErr error
-		if richCli, ok := client.(FeishuRichClient); ok && strings.TrimSpace(payload.ChatType) != "" {
+		richCli, ok := client.(FeishuRichClient)
+		settles := ok && w.settle != nil && payload.Shown.visible()
+		if settles {
+			sendErr = w.settle(ctx, richCli, entry, payload)
+		} else if ok && strings.TrimSpace(payload.ChatType) != "" {
 			sendErr = richCli.ReplyRichText(ctx, payload.ChatID, payload.ReplyTo, payload.ChatType, payload.Text, entry.IdempotencyKey)
 		} else {
 			sendErr = client.ReplyMessage(ctx, payload.ChatID, payload.ReplyTo, payload.Text)
@@ -266,7 +271,7 @@ func (w *OutboxWorker) DrainOnce(ctx context.Context) (OutboxDrainStats, error) 
 			}
 			delete(w.nextAttempt, entry.ID)
 			w.mu.Unlock()
-			if updated, _ := w.store.UpdateOutboxStatus(ctx, entry.ID, "sent", entry.RetryCount); updated {
+			if updated, _ := w.store.UpdateOutboxStatus(ctx, entry.ID, "sent", entry.RetryCount); updated || settles {
 				stats.Sent++
 			} else {
 				stats.Skipped++
@@ -312,7 +317,7 @@ func (w *OutboxWorker) LastError() string {
 
 // StartOutboxWorker starts the Hub's Feishu outbox reply worker bound to ctx.
 func (h *Hub) StartOutboxWorker(ctx context.Context) {
-	answerCutOff(ctx, h)
+	takeUpReplies(ctx, h)
 	h.ensureOutboxWorker().Start(ctx)
 }
 
@@ -341,6 +346,9 @@ func (h *Hub) ensureOutboxWorker() *OutboxWorker {
 			Now: h.now,
 		})
 		h.outboxWorker.botFn = h.botClient
+		h.outboxWorker.settle = func(ctx context.Context, client FeishuRichClient, row domain.OutboxEntry, p OutboxPayload) error {
+			return h.feishuLive.settle(ctx, client, row, p)
+		}
 	}
 	return h.outboxWorker
 }
