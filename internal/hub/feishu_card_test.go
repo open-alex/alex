@@ -391,8 +391,8 @@ func TestFeishuApprovalCardHumanizationAndResolution(t *testing.T) {
 	if !strings.Contains(pendingMD, "git status && go test ./internal/hub/...") {
 		t.Fatalf("approval card missing cleaned command in markdown:\n%s", pendingMD)
 	}
-	if !strings.Contains(pendingRaw, `"background_style":"grey"`) {
-		t.Fatalf("approval card missing grey inset preview box")
+	if !strings.Contains(pendingMD, "**在 MacBook Pro 的 …/dev/alex 里执行一条命令**") {
+		t.Fatalf("approval card does not say what is done where:\n%s", pendingMD)
 	}
 	if !strings.Contains(pendingRaw, `"decision":"approve"`) || !strings.Contains(pendingRaw, `"decision":"deny"`) {
 		t.Fatalf("approval card missing approve/deny callbacks:\n%s", pendingRaw)
