@@ -2,6 +2,8 @@ package hub
 
 import (
 	"encoding/json"
+	"maps"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -207,7 +209,7 @@ func TestOtherConditionsStillHold(t *testing.T) {
 	}
 	air.rest(1)
 	body := map[string]any{"prompt": "截图", "tier": "workhorse", "harness": "agy", "labels": map[string]string{"display": "no"}}
-	if got := refusedAt(t, h, body); !strings.Contains(got, "mac 不在线，别的在线设备也做不了") {
+	if got := refusedAt(t, h, body); !strings.Contains(got, "没有带「display=no」标签的设备") { // mac has no such label either
 		t.Error(got)
 	}
 	for _, more := range []map[string]any{{"labels": map[string]string{"display": "yes"}}, {"isolation": "L1"}} {
@@ -727,6 +729,67 @@ func TestTheOtherDeviceCannotDoItEither(t *testing.T) {
 		})
 	}
 }
+
+// What is missing is said of all devices, not of the one that comes first. It is
+// away only if that is all that is wrong with it.
+func TestWhatIsMissingOfAllDevices(t *testing.T) {
+	gpu := map[string]any{"labels": map[string]string{"gpu": "yes"}}
+	codex := map[string]any{"harness": "codex"}
+	const (
+		airIsAway = "带「gpu=yes」标签的 air 不在线。等它连上后再发一次"
+		signIn    = "air 上的 Codex 还没有登录。登录后再发一次"
+	)
+	for name, tc := range map[string]struct {
+		asked      map[string]any
+		with       func(*stopDevice, *domain.Node)
+		auth       bool
+		airIn, mac bool // which of them are there
+		want       string
+	}{
+		"标签只有 air 有，它不在线，mac 在":       {asked: gpu, with: gpuLabel, mac: true, want: airIsAway},
+		"标签只有 air 有，它和 mac 都不在线":      {asked: gpu, with: gpuLabel, want: airIsAway},
+		"谁都没有这个标签，mac 不在线":            {asked: gpu, airIn: true, want: "没有带「gpu=yes」标签的设备"},
+		"只有 air 装了 Codex，没登录，mac 在":   {asked: codex, with: onlyCodex, auth: true, airIn: true, mac: true, want: signIn},
+		"只有 air 装了 Codex，没登录，mac 不在线": {asked: codex, with: onlyCodex, auth: true, airIn: true, want: signIn},
+		"只有 air 装了 Codex，它不在线，mac 在":  {asked: codex, with: onlyCodex, mac: true, want: "air 不在线，别的在线设备也做不了。等它连上后再发一次"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for entry, via := range map[string]func(*http.Request){"本机": viaLocal, "域名": viaDomain} {
+				h, mac, _ := twoDesks(t)
+				air := newStopDevice(t, h, "air", func(d *stopDevice, n *domain.Node) {
+					if tc.with != nil {
+						tc.with(d, n)
+					}
+				})
+				if tc.auth {
+					n, err := h.store.GetNode(t.Context(), air.id)
+					n.Harnesses = []domain.NodeHarness{{NodeID: air.id, Harness: domain.HarnessCodex, Status: "needs_auth"}}
+					if err != nil || h.store.UpsertNode(t.Context(), n) != nil {
+						t.Fatal(err)
+					}
+				}
+				if !tc.airIn {
+					air.drop()
+				}
+				if !tc.mac {
+					mac.drop()
+				}
+				body := map[string]any{"prompt": "跑一下评测", "tier": "workhorse"}
+				maps.Copy(body, tc.asked)
+				if w := webCall(t, h, "POST", "/api/v1/chat/send", body, via); w.Code < 400 || !strings.Contains(w.Body.String(), tc.want) {
+					t.Errorf("%s: %d %s", entry, w.Code, w.Body)
+				}
+				if n := threadCount(t, h); n != 0 {
+					t.Errorf("%s: %d conversations", entry, n)
+				}
+			}
+		})
+	}
+}
+
+func gpuLabel(_ *stopDevice, n *domain.Node) { n.Labels = map[string]string{"gpu": "yes"} }
+
+func onlyCodex(d *stopDevice, _ *domain.Node) { d.runs = []domain.HarnessKind{domain.HarnessCodex} }
 
 // What others say never went to the default project, so nothing changes there.
 func TestNobodyElseReadsOfTheDefaultProject(t *testing.T) {
