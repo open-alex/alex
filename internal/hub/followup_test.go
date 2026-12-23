@@ -284,6 +284,39 @@ func TestWordsTheDeviceRefusesAreDoneNext(t *testing.T) {
 	}
 }
 
+// The page names the executor the conversation has, which is no wish for that
+// one. If another takes the turn over, it does what was said meanwhile as well.
+func TestWaitingWordsFollowWhoeverTookOver(t *testing.T) {
+	h := newTestHub(t)
+	mac := newStopDevice(t, h, "mac")
+	if w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]string{{"harness": "cc"}, {"harness": "agy"}}, "is_default": true}, nil); w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	res := chat(t, h, "整理值班手册", map[string]string{"harness": "", "tier": "workhorse"})
+	first := mac.dispatched(1)
+	if first.Harness != domain.HarnessCC {
+		t.Fatal(first.Harness)
+	}
+	page := map[string]any{"node": "mac", "harness": "cc", "model": "default", "effort": "default", "cwd": ".", "permission_mode": "default"}
+	tell(t, h, res.ThreadID, "顺便把标题改短", page)
+	tell(t, h, res.ThreadID, "再补一段说明", map[string]any{"harness": "cc", "effort": "high"})
+	mac.event(first.SessionID, protocol.EventSessionError, ending(first, map[string]any{"error_class": domain.ErrRateLimit, "message": "429"}))
+	took := mac.dispatched(2)
+	if took.Harness != domain.HarnessAgy || took.UserPrompt != "整理值班手册" {
+		t.Fatalf("%s: %q", took.Harness, took.UserPrompt)
+	}
+	wantWaiting(t, h, res.ThreadID, "held", "", "顺便把标题改短", "再补一段说明")
+	mac.done(took)
+	next := mac.dispatched(3)
+	if next.Harness != domain.HarnessAgy || next.UserPrompt != "顺便把标题改短" {
+		t.Fatalf("%s: %q", next.Harness, next.UserPrompt)
+	}
+	mac.done(next)
+	if own := mac.dispatched(4); own.Harness != domain.HarnessCC || own.Effort != "high" {
+		t.Fatalf("a choice of the owner's got lost: %s %s", own.Harness, own.Effort)
+	}
+}
+
 // A device that still has a turn of the session, or is just shutting down, takes
 // no other one. Its refusal used to go nowhere, and the sentence with it.
 func TestWordsADeviceIsTooBusyForGoOutLater(t *testing.T) {

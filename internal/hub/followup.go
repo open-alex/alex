@@ -160,7 +160,7 @@ func keepWords(ctx context.Context, h *Hub, req SendRequest, last domain.Session
 		return res, nil // a schedule that comes round faster than its work gets done
 	}
 	f := store.Followup{ID: domain.NewID("flw"), ThreadID: th.ID, Key: req.ExternalMsgID, Text: req.Prompt, Status: store.FollowupHeld,
-		At: h.now(), Message: domain.MessageID(domain.NewID("msg")), Request: pack(req)}
+		At: h.now(), Message: domain.MessageID(domain.NewID("msg")), Request: pack(asBefore(ctx, h, req, last))}
 	var cur store.MissionMailboxItem
 	if len(turns) > 0 {
 		cur = turns[len(turns)-1].Item
@@ -201,6 +201,30 @@ func keepWords(ctx context.Context, h *Hub, req SendRequest, last domain.Session
 	turns, _, _ = underWay(ctx, h, th.ID)
 	res.StatusText = followupNote(ctx, h, f, turns)
 	return res, nil
+}
+
+// asBefore leaves out settings that only repeat how the conversation is run.
+// Another executor may have taken it over by the time the words go out.
+func asBefore(ctx context.Context, h *Hub, req SendRequest, last domain.Session) SendRequest {
+	pick := func(chosen, was string) string {
+		switch strings.ToLower(strings.TrimSpace(chosen)) {
+		case "":
+			return was
+		case "default", "auto":
+			return ""
+		}
+		return chosen
+	}
+	next := last
+	next.Harness = cmp.Or(req.Harness, last.Harness)
+	next.Model, next.Effort, next.CWD = pick(req.Model, last.Model), canonicalEffort(pick(req.Effort, last.Effort)), cmp.Or(req.CWD, last.CWD)
+	if name := pick(req.NodeName, ""); name != "" {
+		next.NodeID = deviceCalled(ctx, h, name)
+	}
+	if req.Tier == "" && len(req.Labels) == 0 && !req.ForceNewSession && whyOther(last, next) == "" {
+		req.NodeName, req.Harness, req.Model, req.Effort, req.CWD = "", "", "", "", ""
+	}
+	return req
 }
 
 // cutOff tells whether contact with a turn is lost, and nobody knows yet how far
@@ -436,10 +460,7 @@ func badEnd(last store.Delivery, status domain.SessionStatus) string {
 func awaits(ctx context.Context, h *Hub, f store.Followup) string {
 	req := unpack(f)
 	if name := strings.TrimSpace(req.NodeName); name != "" && !strings.EqualFold(name, "auto") {
-		if n, err := h.store.GetNodeByName(ctx, name); err == nil {
-			name = string(n.ID)
-		}
-		return offline(ctx, h, domain.NodeID(name))
+		return offline(ctx, h, deviceCalled(ctx, h, name))
 	}
 	last, err := h.store.GetLatestSessionByThread(ctx, f.ThreadID)
 	if err != nil {
@@ -481,7 +502,7 @@ func goOn(ctx context.Context, h *Hub, tid domain.ThreadID, mid domain.MissionID
 		return // the holder goes on itself
 	}
 	if ctx.Value(nodeReadLoopKey{}) != nil { // what comes next asks that very device
-		go goOn(context.Background(), h, tid, mid)
+		go goOn(context.WithValue(context.WithoutCancel(ctx), nodeReadLoopKey{}, nil), h, tid, mid)
 		return
 	}
 	func() {

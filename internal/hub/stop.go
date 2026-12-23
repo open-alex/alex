@@ -168,10 +168,15 @@ func leavesBehind(ctx context.Context, h *Hub, last domain.Session, name string)
 	if name == "" || strings.EqualFold(name, "auto") || atRest(h, last) || h.nodes.IsOnline(last.NodeID) {
 		return false
 	}
+	return deviceCalled(ctx, h, name) != last.NodeID
+}
+
+// deviceCalled finds a device by its name or its ID.
+func deviceCalled(ctx context.Context, h *Hub, name string) domain.NodeID {
 	if n, err := h.store.GetNodeByName(ctx, name); err == nil {
-		name = string(n.ID)
+		return n.ID
 	}
-	return name != string(last.NodeID)
+	return domain.NodeID(name)
 }
 
 // letGo has a device that is away end its turn once it is back. The
