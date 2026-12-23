@@ -1,4 +1,5 @@
 import { t } from "@lingui/core/macro";
+import { Trans } from "@lingui/react/macro";
 import {
   Check,
   ChevronDown,
@@ -38,6 +39,11 @@ import { MarkdownMessage, WrappableCodeBlock } from "./MarkdownMessage";
 function isFailedStatus(status?: string): boolean {
   const s = (status ?? "").toLowerCase();
   return s === "fail" || s === "failed" || s === "error" || s === "denied";
+}
+
+/** The program's own check did not let it through. */
+function isBlockedStatus(status?: string): boolean {
+  return (status ?? "").toLowerCase() === "blocked";
 }
 
 function isRunningStatus(status?: string): boolean {
@@ -219,6 +225,7 @@ export function StepTimelineList({
       {steps.map((step, idx) => {
         const key = step.id ?? `step-${idx}`;
         const info = humanizeToolRun(step);
+        const blocked = isBlockedStatus(step.status);
         const failed = isFailedStatus(step.status);
         const running = sessionActive && isRunningStatus(step.status);
         const interrupted =
@@ -248,13 +255,15 @@ export function StepTimelineList({
           const cmd = extractCommandText(step) || info.target;
           const out = extractOutputText(step);
           const hasDetails = Boolean(cmd || out);
-          const headline = failed
-            ? t`命令执行失败${cmd ? ` (${cmd})` : ""}`
-            : interrupted
-              ? t`已中断 ${cmd || t`命令`}`
-              : running
-                ? t`正在运行 ${cmd || t`命令`}`
-                : t`已运行 ${cmd || t`命令`}`;
+          const headline = blocked
+            ? t`没有执行 ${cmd || t`命令`}`
+            : failed
+              ? t`命令执行失败${cmd ? ` (${cmd})` : ""}`
+              : interrupted
+                ? t`已中断 ${cmd || t`命令`}`
+                : running
+                  ? t`正在运行 ${cmd || t`命令`}`
+                  : t`已运行 ${cmd || t`命令`}`;
 
           return (
             <div key={key} className="flex min-w-0 flex-col gap-1.5">
@@ -263,7 +272,7 @@ export function StepTimelineList({
                 disabled={!hasDetails}
                 data-trace-cmd
                 aria-expanded={open}
-                data-trace-status={failed ? "failed" : interrupted ? "interrupted" : running ? "running" : "ok"}
+                data-trace-status={blocked ? "blocked" : failed ? "failed" : interrupted ? "interrupted" : running ? "running" : "ok"}
                 onClick={() => setOpenMap((prev) => ({ ...prev, [key]: !open }))}
                 className={`group -ml-1.5 inline-flex max-w-full self-start items-center gap-1.5 rounded-[7px] px-1.5 py-1 text-left text-[12.5px] text-[var(--ink-3)] transition-colors ${
                   hasDetails ? "hover:bg-[var(--fill)] hover:text-[var(--ink-2)]" : "cursor-default"
@@ -341,6 +350,9 @@ export function StepTimelineList({
                 )}
                 {interrupted && (
                   <span className="shrink-0 text-[11px] opacity-75">{t`已中断`}</span>
+                )}
+                {blocked && (
+                  <span className="shrink-0 text-[11px] opacity-75">{t`被拦下`}</span>
                 )}
                 {!interrupted && failed && (
                   <span className="shrink-0 text-[11px] opacity-75">{t`未通过`}</span>
@@ -421,6 +433,9 @@ export function StepTimelineList({
               {interrupted && (
                 <span className="shrink-0 text-[11px] opacity-75">{t`已中断`}</span>
               )}
+              {blocked && (
+                <span className="shrink-0 text-[11px] opacity-75">{t`被拦下`}</span>
+              )}
               {!interrupted && failed && (
                 <span className="shrink-0 text-[11px] opacity-75">{t`未通过`}</span>
               )}
@@ -493,6 +508,7 @@ function ActionGroup({ group, active, held, expanded, onToggle, onOpenDiff }: Om
   const running = active && !held && steps.some((s) => isRunningStatus(s.status));
   const commands = steps.every((s) => humanizeToolRun(s).isCommand);
   const failed = steps.filter((s) => isFailedStatus(s.status)).length;
+  const blocked = steps.filter((s) => isBlockedStatus(s.status));
   const incomplete = steps.some(s => isInterruptedStatus(s.status) || (!active && isRunningStatus(s.status)));
   const Icon = commands ? Terminal : Wrench;
   const duration = formatTurnDuration(computeTurnDurationMs(steps));
@@ -509,6 +525,7 @@ function ActionGroup({ group, active, held, expanded, onToggle, onOpenDiff }: Om
           {running ? <Spinner size={14} /> : <Icon className="size-3.5 shrink-0" strokeWidth={1.75} />}
           <span className="tabular-nums">{running ? t`正在执行` : t`执行了`} {steps.length} {commands ? t`条命令` : t`次操作`}</span>
           {!!failed && <span className="text-[var(--danger-fg)]">{t`${failed} 次失败`}</span>}
+          {!!blocked.length && <span className="text-[var(--attention-fg)]">{t`${blocked.length} 次被拦下`}</span>}
           {incomplete && <span>{t`已中断`}</span>}
           {!running && duration && <span className="text-[11.5px] tabular-nums">{duration}</span>}
           {open ? <ChevronDown className="size-3.5 shrink-0" /> : <ChevronRight className="size-3.5 shrink-0" />}
@@ -518,6 +535,26 @@ function ActionGroup({ group, active, held, expanded, onToggle, onOpenDiff }: Om
             <StepTimelineList steps={steps} sessionActive={!!active} onOpenDiff={onOpenDiff} />
           </div>
         )}
+        {blocked.map((step, i) => {
+          const info = humanizeToolRun(step);
+          const whole = info.isCommand ? extractCommandText(step) || info.displayName : `${info.displayName} ${info.shortTarget || info.target}`.trim();
+          const what = whole.length > 160 ? whole.slice(0, 160) + "…" : whole;
+          const why = extractOutputText(step);
+          return (
+            <div
+              key={step.id ?? i}
+              data-blocked-step
+              className="flex min-w-0 items-start gap-1.5 rounded-md bg-[var(--attention-soft)] px-2 py-1.5 text-[12.5px] leading-snug text-[var(--attention-fg)]"
+            >
+              <Shield className="mt-[2px] size-3.5 shrink-0" strokeWidth={1.75} />
+              <span className="min-w-0 [overflow-wrap:anywhere]">
+                {why
+                  ? <Trans>自动模式拦下了 <code className="font-mono text-[12px]">{what}</code>：{why}</Trans>
+                  : <Trans>自动模式拦下了 <code className="font-mono text-[12px]">{what}</code></Trans>}
+              </span>
+            </div>
+          );
+        })}
       </div>
     </>
   );
