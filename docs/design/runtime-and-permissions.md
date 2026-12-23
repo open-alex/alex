@@ -104,6 +104,24 @@
 2. **简化审批桥接（`Approval`）**：外部 CLI 通过 `HarnessAdapter` 将原生审批请求桥接为 Hub 统一 `Approval` 卡片（`tool_perm | question | mission_gate`，`[v0.4]` 含 `rsi_proposal`）。`v0.1` 只有 `Owner` 能登录，审批仅校验 **`approval_id`、`expires_at` 与先点先生效互斥锁**。
 3. **运行中硬熔断**：`Node` 侧 `Watchdog` 只管从没出过声的一轮：满 1 分钟没有任何输出，而且执行器的 `--version` 也不应答，才结束它并写明「启动没反应，这一轮没有开始」。出过声的一轮不管安静多久都不动，因为它可能在跑很久的命令；**在 `waiting_approval` 与 `paused_quota` 期间不计时**。停止时用进程组 `Hard Interrupt`（清子进程组 + 补齐占位防 API 400 + 诚实结算半截 `Usage`）。
 
+### 4.3 三档权限：询问、自动、完全放开
+本人只选这三档，默认「自动」。设置页的「权限」管新对话，对话输入框下面那个只管这一条。存的值是 `default` / `auto` / `bypass`，不认识的值一律按「询问」。`plan` 是 Alex 自己只读时用的（协调、分类、只问一句、群聊和外人），不能选；以前设成只读的对话保持只读，直到本人选一档。
+
+| | Claude | Codex | agy | Pi |
+|---|---|---|---|---|
+| 询问 | `--permission-mode default`，加 `owner` 的提问工具 | `read-only` + `on-request` + `approvalsReviewer=user` | 不带参数。它没法中途问，改文件、跑命令直接做，界面写明 | 只聊天 |
+| 自动 | `--permission-mode auto`，仍带提问工具 | `workspace-write` + `on-request` + `approvalsReviewer=auto_review` | `--mode auto`，实测和不带参数一样 | 只聊天 |
+| 完全放开 | `bypassPermissions` | `danger-full-access` + `never` | `--dangerously-skip-permissions` | 只聊天 |
+
+- **一轮用哪档**（`internal/hub/permission.go` 的 `tierOf`）：这一句自己带的，其次这条对话记下的（`system_state` 的 `permission:<对话>`），再次设置里的，都没有就是「自动」。网页、域名、飞书私聊、命令行、事项里动手的一轮、定时任务都走这一处。改设置不动已有的对话。读不出来按「询问」。
+- **显示实际生效的档**：设备在 `session.started` 里带 `permission_mode`。Claude 看 `init.permissionMode`，Codex 看 `thread/start` 的回答。和要的不一样就记在 `permission-actual:<会话>`，对话里写明现在按哪档、为什么。空字符串表示设备只按自己的授权干活。旧设备不带这一项，它不认识 `auto`，会按「询问」做，界面提示更新。
+- **进不了自动就按询问做，不会变宽**。Claude 有的模型没有自动模式（实测 `claude-haiku-4-5`），它自己退回 `default`，每一步照常来问本人。Codex 没有确认 `auto_review` 时改用「询问」的参数再开这一轮。
+- **自动拦下的步骤状态是 `blocked`**，不和「失败」「本人没同意」混在一起。Claude 从 `tool_result_meta.non_execution_kind` 读，Codex 从 `item/autoApprovalReview/completed` 读。对话和飞书卡直接写「自动模式拦下了什么、为什么」。Claude 连着拦几次之后会改成来问，走的就是 Alex 的审批。
+- **自动不等于不会推送**。实测本人点名要求时，Claude 在自动档里不问就强推了当前仓库的远端；本人在 Claude 自己的设置里放行过的命令也不经过检查。
+- **完全放开会关掉的保护**：托管项目的核对和交付（`observeProject`）、新事自动放进默认项目（`inDefaultProject`）。断线后自己接着做（`checkpoint`、`continueInterrupted`）本来就只给只读的一轮和有目录授权的设备，不受影响。接口要带 `confirmed`，网页先弹一次说明。它不影响群聊、协调和分类的只读，也不影响推送、合并、发布、预算和密钥这些 Alex 自己的限制。
+- **只授权了部分目录的设备**：Claude 和 Codex 的参数由授权决定，不随档位变；设成「完全放开」的对话派过去会被设备拒绝，并说明原因。
+- **一条对话不能借另一条的权**：`session_send` 按两边里更窄的那档做。
+
 ---
 
 ## 五、历史检索边界与跨会话受控通信（统一走 Hub `/mcp`）
@@ -164,8 +182,8 @@
 | 2. 静态系统提示词增量追加（`append-system-prompt`） | **原生**（`--append-system-prompt` + `--system-prompt-snapshot=on` 冻结前缀） | **原生**（`thread/start.developerInstructions` 实测参数有效） | **Adapter 模拟（首轮前置拼接 `PrefixBlock`；`agy` 无独立 `--append-system-prompt`）** | 待 `v0.3` 实测 |
 | 3. Stdio MCP 挂载（`alex mcp-shim`） | **原生**（`--strict-mcp-config --mcp-config` 实测 `status: connected`；注：需兼容 `server/discover`） | **原生**（`-c mcp_servers.<name>.command/args`；注：需先响应 `server/discover`，且 `approvalPolicy=on-request` 下需响应 `mcpServer/elicitation/request`） | **不支持 / 待后续扩展**（已实测 `agy --help` 无 `--mcp-config` / `--strict-mcp-config` 单次启动参数；仅提供全局 `agy mcp add`，会污染用户配置且无法隔离每会话 UDS socket；`--settings` 未文档化 `mcpServers` schema，故 `ShimBinPath` 暂不注入） | 待 `v0.3` 实测 |
 | 4. 目录隔离与跨目录授权（`cwd` + `scope_roots`） | **原生**（子进程 `cwd` + `--add-dir <dir>`） | **原生**（`thread/start.cwd` + `turn/start.sandboxPolicy.workspaceWrite.writableRoots`） | **原生**（子进程 `cwd` + `--add-dir <dir>`，所有参数必须位于 `-p` 之前） | 待 `v0.3` 实测 |
-| 5. 原生沙箱与权限档位映射 | **原生**（`--permission-mode default/acceptEdits/bypassPermissions/plan`） | **原生**（`sandbox: read-only / workspace-write / danger-full-access` + `approvalPolicy`） | **原生**（`--dangerously-skip-permissions` / `--mode accept-edits\|plan` / `--sandbox`） | 待 `v0.3` 实测 |
-| 6. 运行中工具审批回调桥接（`Approval(tool_perm)`） | **原生**（`internal/adapter/claude_ask.go`）：`--permission-prompt-tool mcp__owner__approve`，由每轮单独挂的 `owner` MCP 服务（`alex mcp-shim --ask`）经 UDS 交给设备程序，设备程序发 `approval.requested` 并一直等到本人回答，不走有 10 秒上限的 Hub 转发。只有默认档和自动编辑档带它；一次性提问、只读规划和完全放行不带。Claude 等一个工具默认最多 30 分钟，给 `owner` 单独写了 24 小时，长过 12 小时的审批有效期。**限定了目录的设备问不了**：`--safe-mode` 不加载任何 MCP 服务，设备用 `Capabilities.asks=false` 上报，设备页写明 | **原生**（`item/commandExecution/requestApproval` 实测回传 `{"decision":"accept"}` 放行；MCP 工具走 `mcpServer/elicitation/request` 回传 `{"action":"accept"}`） | **不支持 / 待后续扩展（当前 `AgyAdapter.ResolveApproval` 为 no-op）**（设备页和选权限的地方写明「不能中途问你」；`agy -p --output-format stream-json` 无双向审批回调；后续可评估 `agy acp`） | 待 `v0.3` 实测 |
+| 5. 原生沙箱与权限档位映射 | **原生**（`--permission-mode default/auto/bypassPermissions/plan`，生效的档看 `init.permissionMode`） | **原生**（`sandbox: read-only / workspace-write / danger-full-access` + `approvalPolicy` + `approvalsReviewer`） | **原生**（`--mode auto\|plan` / `--dangerously-skip-permissions`；不带参数时也直接动手） | 只聊天，三档一样。三档的对照见 4.3 |
+| 6. 运行中工具审批回调桥接（`Approval(tool_perm)`） | **原生**（`internal/adapter/claude_ask.go`）：`--permission-prompt-tool mcp__owner__approve`，由每轮单独挂的 `owner` MCP 服务（`alex mcp-shim --ask`）经 UDS 交给设备程序，设备程序发 `approval.requested` 并一直等到本人回答，不走有 10 秒上限的 Hub 转发。「询问」和「自动」两档带它；一次性提问、只读和「完全放开」不带。Claude 等一个工具默认最多 30 分钟，给 `owner` 单独写了 24 小时，长过 12 小时的审批有效期。**限定了目录的设备问不了**：`--safe-mode` 不加载任何 MCP 服务，设备用 `Capabilities.asks=false` 上报，设备页写明 | **原生**（`item/commandExecution/requestApproval` 实测回传 `{"decision":"accept"}` 放行；「自动」档由 Codex 自己的 `auto_review` 审，不来问本人；MCP 工具走 `mcpServer/elicitation/request` 回传 `{"action":"accept"}`） | **不支持 / 待后续扩展（当前 `AgyAdapter.ResolveApproval` 为 no-op）**（设备页和选权限的地方写明「不能中途问你」；`agy -p --output-format stream-json` 无双向审批回调；后续可评估 `agy acp`） | 待 `v0.3` 实测 |
 | 7. `Queue Next Turn` / `Mid-Turn Steer` | **Adapter 模拟（`cc -p` 听不到，Hub 存下来作为下一轮）** | **原生**（`turn/steer` 带 `expectedTurnId`，Codex 回应后才算收下；不收就作为下一轮，已写好的回答不丢） | **Adapter 模拟（`agy -p` 听不到，Hub 存下来作为下一轮）** | 待 `v0.3` 实测 |
 | 8. `Hard Interrupt` 与嵌套 `Subagent Cancel` | **Adapter 模拟**（进程组 / ctx `SIGINT/SIGTERM` 终止） | **原生**（`turn/interrupt` 实测返回 `status: interrupted`） | **Adapter 模拟**（ctx 取消终止子进程） | 待 `v0.3` 实测 |
 | 9. Token Usage / Cache Hit / Cost 上报口径 | **原生**（`result.usage` 含 `input_tokens`/`cache_creation_input_tokens`/`cache_read_input_tokens`/`output_tokens` 与 `total_cost_usd`） | **原生**（`thread/tokenUsage/updated` 含 `inputTokens`/`cachedInputTokens`/`cacheWriteInputTokens`/`outputTokens`） | **原生**（`result.usage` 含 `input_tokens`/`output_tokens`/`cache_read_tokens`） | 待 `v0.3` 实测 |
