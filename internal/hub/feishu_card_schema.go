@@ -44,6 +44,7 @@ const (
 	FeishuTurnStateFailed    FeishuTurnState = "failed"
 	FeishuTurnStateCanceled  FeishuTurnState = "canceled"
 	FeishuTurnStateMerged    FeishuTurnState = "merged" // a later message gets the answer
+	FeishuTurnStateBelow     FeishuTurnState = "below"  // the answer is a message of its own
 )
 
 // FeishuToolStep represents one tool execution row inside a TurnCard's collapsible trace panel.
@@ -204,7 +205,10 @@ func assembleFeishuTurnCard(snap FeishuTurnCardSnapshot, omittedTools int, opts 
 	if hasTrace {
 		bodyElements = append(bodyElements, buildFeishuTraceOverviewPanel(snap, isRunning, liveTitle, dotColor, omittedTools, opts.LoadingImageKey))
 	} else {
-		statusLine := fmt.Sprintf("<text_tag color='%s'>%s</text_tag>　%s", feishuNormalizeTagColor(statusColor), liveTitle, feishuFormatElapsed(snap.Elapsed))
+		statusLine := fmt.Sprintf("<text_tag color='%s'>%s</text_tag>", feishuNormalizeTagColor(statusColor), liveTitle)
+		if !isRunning { // the card is not changed just because time goes by
+			statusLine += "　" + feishuFormatElapsed(snap.Elapsed)
+		}
 		statusDiv := map[string]any{
 			"tag":        "div",
 			"element_id": "task_status",
@@ -1555,6 +1559,8 @@ func feishuTurnStatePresentation(state FeishuTurnState) (title, tagColor, dotCol
 		return say.T("已停止"), "grey", "grey"
 	case FeishuTurnStateMerged:
 		return say.T("并到后一句"), "grey", "grey"
+	case FeishuTurnStateBelow:
+		return say.T("有结果了"), "grey", "grey"
 	default:
 		return say.T("处理中"), "wathet", "trace_running"
 	}

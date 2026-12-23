@@ -47,6 +47,7 @@ type feishuLiveTurn struct {
 	snap     FeishuTurnCardSnapshot
 	opts     FeishuTurnCardOptions
 	cardSess FeishuTurnCardSession
+	brief    bool // the card says no more than what goes on, see feishu_brief.go
 
 	openingCard bool
 	openDone    chan struct{}
@@ -89,6 +90,7 @@ type feishuLiveManager struct {
 	taken     map[string]*feishuTaken // messages nothing has come of yet, see feishu_line.go
 	last      map[string]*feishuTaken // the latest one of each private chat
 	patience  time.Duration
+	slow      time.Duration   // after this long, a turn says what it is at
 	working   *sync.WaitGroup // on what is in taken
 	wg        *sync.WaitGroup // everything else Stop waits for, both added to under mu
 }
@@ -103,6 +105,7 @@ func newFeishuLiveManager(h *Hub) *feishuLiveManager {
 		taken:     map[string]*feishuTaken{},
 		last:      map[string]*feishuTaken{},
 		patience:  feishuPatience,
+		slow:      feishuSlow,
 		working:   new(sync.WaitGroup),
 		wg:        new(sync.WaitGroup),
 	}
@@ -338,7 +341,7 @@ func (m *feishuLiveManager) openCard(ctx context.Context, t *feishuLiveTurn, sna
 	defer done()
 	sess, err := t.client.OpenTurnCard(ctx, t.target, snap, opts)
 	if err == nil && sess != nil {
-		keepCard(ctx, m.hub, t.outboxID, sess)
+		keepCard(ctx, m.hub, t.outboxID, sess, !t.showProcess)
 	}
 	return sess, err
 }
@@ -405,6 +408,7 @@ func (m *feishuLiveManager) runTurn(t *feishuLiveTurn) {
 	} else {
 		close(t.openDone)
 	}
+	slow := m.whenSlow(t)
 
 	var debounce *time.Timer
 	var debounceCh <-chan time.Time
@@ -427,7 +431,7 @@ func (m *feishuLiveManager) runTurn(t *feishuLiveTurn) {
 
 	flush := func() {
 		t.mu.Lock()
-		if !t.showProcess || t.cardSess == nil {
+		if t.cardSess == nil {
 			t.dirty = false
 			t.immediate = false
 			t.mu.Unlock()
@@ -435,6 +439,9 @@ func (m *feishuLiveManager) runTurn(t *feishuLiveTurn) {
 		}
 		snap := cloneTurnSnapshot(t.snap)
 		snap.Elapsed = m.hub.now().Sub(t.startedAt)
+		if t.brief {
+			snap = briefly(snap)
+		}
 		opts := t.opts
 		sess := t.cardSess
 		t.dirty = false
@@ -480,6 +487,8 @@ func (m *feishuLiveManager) runTurn(t *feishuLiveTurn) {
 		case <-ticker.C:
 			m.showPlace(t)
 			flush()
+		case <-slow:
+			slow = m.openBrief(t)
 		}
 	}
 }
@@ -494,6 +503,9 @@ func (m *feishuLiveManager) showPlace(t *feishuLiveTurn) {
 	th, err := m.hub.store.GetThread(t.ctx, t.threadID)
 	if last, lastErr := m.hub.store.GetLatestSessionByThread(t.ctx, t.threadID); err == nil && lastErr == nil && last.ID == session {
 		if last.Status == domain.SessionWaitingApproval {
+			t.mu.Lock()
+			t.where, t.snap.Phase = "approval", say.T("在等你批准，见另一张卡片。")
+			t.mu.Unlock()
 			return // the approval card and its mark say more
 		}
 		if state, text = whereAt(t.ctx, m.hub, th); state != "running" && th.Status == "queued" {
@@ -542,7 +554,7 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 	sess := t.cardSess
 	target := t.target
 	outboxID := t.outboxID
-	showProcess := t.showProcess
+	brief := t.brief
 	t.delivered = true
 	t.mu.Unlock()
 
@@ -558,8 +570,16 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 		snap.Markdown = finalText
 	}
 
+	if brief && sess != nil {
+		snap = briefly(snap)
+		if answersAnew(snap) {
+			_ = sess.Update(bgCtx, answeredBelow(snap), opts)
+			sess = nil
+		}
+	}
+
 	var deliveryErr error
-	if showProcess && sess != nil {
+	if sess != nil {
 		cardBytes := 0
 		if tmpCard := BuildFeishuTurnCard(snap, opts); tmpCard != nil {
 			cardBytes, _ = FeishuCardMetrics(tmpCard)
@@ -592,7 +612,7 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 			deliveryErr = sess.Update(bgCtx, snap, opts)
 		}
 	} else if snap.State != FeishuTurnStateMerged && (snap.State != FeishuTurnStateCanceled || finalText != "") { // without a card there is nothing to close
-		// Quiet mode (show_process=false) or OpenTurnCard failed: deliver via static Schema 2.0 reply card(s).
+		// No card, or one that only said what went on: deliver via static Schema 2.0 reply card(s).
 		if finalText == "" && snap.State == FeishuTurnStateFailed {
 			finalText = snap.ErrorMessage
 		}
@@ -670,6 +690,7 @@ func (m *feishuLiveManager) OnAssistantDelta(_ domain.ThreadID, sessionID domain
 	}
 	t.mu.Lock()
 	t.snap.Markdown += delta
+	t.snap.Phase = say.T("正在写回答…")
 	t.mu.Unlock()
 	t.wake(false)
 }
@@ -703,6 +724,9 @@ func (m *feishuLiveManager) OnToolStarted(_ domain.ThreadID, sessionID domain.Se
 		t.snap.Tools = append(t.snap.Tools, step)
 	}
 	t.snap.Phase = say.T("正在%s…", lbl.DisplayName)
+	if lbl.DisplayName == tr.Tool {
+		t.snap.Phase = say.T("正在使用工具 %s…", tr.Tool)
+	}
 	t.mu.Unlock()
 	t.wake(true)
 }
@@ -752,10 +776,11 @@ func (m *feishuLiveManager) OnToolCompleted(_ domain.ThreadID, sessionID domain.
 	t.wake(true)
 }
 
-// OnActivityNote records a short status/thinking note and nudges an immediate refresh.
+// OnActivityNote records a thought and nudges an immediate refresh. The other
+// notes are what a command prints, which comes with its step.
 func (m *feishuLiveManager) OnActivityNote(_ domain.ThreadID, sessionID domain.SessionID, kind, text string) {
 	text = strings.TrimSpace(text)
-	if text == "" {
+	if text == "" || !strings.EqualFold(kind, "reasoning") && !strings.EqualFold(kind, "thinking") {
 		return
 	}
 	t := m.running(sessionID)
@@ -763,11 +788,7 @@ func (m *feishuLiveManager) OnActivityNote(_ domain.ThreadID, sessionID domain.S
 		return
 	}
 	t.mu.Lock()
-	if strings.EqualFold(kind, "reasoning") || strings.EqualFold(kind, "thinking") {
-		t.snap.Thinking = append(t.snap.Thinking, text)
-	} else {
-		t.snap.Phase = text
-	}
+	t.snap.Thinking = append(t.snap.Thinking, text)
 	t.mu.Unlock()
 	t.wake(true)
 }

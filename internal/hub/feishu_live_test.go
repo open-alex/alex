@@ -504,8 +504,10 @@ func TestFeishuLiveCardKitLifecycleAndNoDoubleSend(t *testing.T) {
 	// Tool started -> immediate full Card.Update.
 	toolPayload, _ := json.Marshal(map[string]any{"id": "trn_1", "tool": "mcp__alex__alex_read_file_scoped", "target": "README.md", "kind": "file"})
 	h.handleNodeEvent(ctx, protocol.NodeEventParams{SessionID: res.SessionID, EventType: protocol.EventToolStarted, Payload: toolPayload})
-	waitForCondition(t, 3*time.Second, func() bool {
-		return mock.countPathContains("/cardkit/v1/cards/card_ck_1", http.MethodPut) >= 1
+	waitForCondition(t, 3*time.Second, func() bool { // the path of an element begins like that of its card
+		mock.mu.Lock()
+		defer mock.mu.Unlock()
+		return len(mock.cardSeqs) >= 1
 	}, "tool full card update")
 
 	// Final message + completed -> outbox marked sent, trace_overview collapsed, DONE reaction, streaming_mode false.

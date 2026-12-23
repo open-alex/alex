@@ -22,6 +22,7 @@ type feishuShown struct {
 	Turn     domain.MessageID `json:"turn,omitempty"`     // the message that began the turn which answers this one
 	Card     string           `json:"card,omitempty"`     // the card with the process, as CardKit numbers it
 	Message  string           `json:"message,omitempty"`  // the message that shows the card
+	Brief    bool             `json:"brief,omitempty"`    // that card is the small one, see feishu_brief.go
 	Reaction string           `json:"reaction,omitempty"` // Alex's mark on the message
 	State    FeishuTurnState  `json:"state,omitempty"`    // how it ended, unless it went well
 }
@@ -68,8 +69,8 @@ func joinTurn(ctx context.Context, h *Hub, id domain.OutboxID, res SendResult) {
 }
 
 // keepCard notes where a turn is shown, also while the Hub is shutting down.
-func keepCard(ctx context.Context, h *Hub, id domain.OutboxID, card FeishuTurnCardSession) {
-	_, _ = h.store.PatchOutbox(context.WithoutCancel(ctx), id, OutboxPayload{Shown: feishuShown{Card: card.CardID(), Message: card.MessageID()}})
+func keepCard(ctx context.Context, h *Hub, id domain.OutboxID, card FeishuTurnCardSession, brief bool) {
+	_, _ = h.store.PatchOutbox(context.WithoutCancel(ctx), id, OutboxPayload{Shown: feishuShown{Card: card.CardID(), Message: card.MessageID(), Brief: brief}})
 }
 
 type waitingReply struct {
@@ -238,7 +239,7 @@ func (m *feishuLiveManager) reopen(ctx context.Context, client FeishuRichClient,
 	res.ThreadID = row.ThreadID
 	t := m.newTurn(ctx, client, res, r.target, p.Shown.Message != "", row.ID)
 	if t.startedAt = row.CreatedAt; p.Shown.Message != "" {
-		t.target.ChainAnchorID = p.Shown.Message
+		t.target.ChainAnchorID, t.brief = p.Shown.Message, p.Shown.Brief
 		t.cardSess = client.ReopenTurnCard(p.Shown.Card, p.Shown.Message, m.hub.now().Sub(row.CreatedAt))
 	}
 	return t
