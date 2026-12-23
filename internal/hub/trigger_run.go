@@ -51,7 +51,7 @@ func (h *Hub) TickTriggers(ctx context.Context) int {
 	}
 	began := 0
 	for _, tr := range list {
-		if (goesByClock(tr) || gaveUpTooSoon(tr, h.now()) || justRan(tr, h.now()) || tr.State.Left != domain.TriggerTraces{}) && tendTrigger(ctx, h, tr.ID) {
+		if (goesByClock(tr) || gaveUpTooSoon(tr, h.now()) || ranLately(tr, h.now()) || tr.State.Left != domain.TriggerTraces{}) && tendTrigger(ctx, h, tr.ID) {
 			began++
 		}
 	}
@@ -68,9 +68,10 @@ func gaveUpTooSoon(tr domain.Trigger, now time.Time) bool {
 	return tr.Kind == "once" && !tr.Enabled && f != nil && f.Kind == "missed" && f.First.Equal(tr.NextRunAt) && tr.NextRunAt.After(now)
 }
 
-// justRan tells a reminder whose run may wait to begin, or have to be tried again.
-func justRan(tr domain.Trigger, now time.Time) bool {
-	return tr.Kind == "once" && !tr.Enabled && !tr.PausedByRestore && tr.State.Fault == nil && tr.LastRunAt != nil && now.Sub(*tr.LastRunAt) < missedShown
+// ranLately tells a task whose last run may still wait to begin, or have to be tried
+// again, although the task itself is off by now.
+func ranLately(tr domain.Trigger, now time.Time) bool {
+	return tr.LastRunAt != nil && now.Sub(*tr.LastRunAt) < missedShown
 }
 
 // tendTrigger begins a run if it is time. A time that has come stays due until a
@@ -87,7 +88,7 @@ func tendTrigger(ctx context.Context, h *Hub, id domain.TriggerID) (began bool) 
 		tr.Enabled, tr.State.Fault, tr.LastError = true, nil, ""
 		saveTrigger(ctx, h, tr)
 	}
-	if err != nil || putAway(ctx, h, &tr) != nil || !goesByClock(tr) && !justRan(tr, now) {
+	if err != nil || putAway(ctx, h, &tr) != nil || !goesByClock(tr) && !ranLately(tr, now) {
 		return false
 	}
 	past, err := h.store.TriggerPast(ctx, id)
@@ -98,7 +99,8 @@ func tendTrigger(ctx context.Context, h *Hub, id domain.TriggerID) (began bool) 
 	if err != nil {
 		return false
 	}
-	if w != nil && !w.trial && now.Sub(w.At) > triggerPatience {
+	due := goesByClock(tr) && !tr.NextRunAt.After(now)
+	if w != nil && (now.Sub(w.At) > triggerPatience || due && w.trial && (!w.queued || w.Status == "offline")) {
 		if tr, past, err = stopWaiting(ctx, h, tr, w, now); err != nil {
 			return false
 		}
@@ -118,7 +120,7 @@ func tendTrigger(ctx context.Context, h *Hub, id domain.TriggerID) (began bool) 
 			return false
 		}
 	}
-	if !tr.Enabled || isTriedAgain(tr) && now.Sub(tr.NextRunAt) <= triggerPatience && now.Sub(*tr.LastRunAt) < limitPause(tr) {
+	if !goesByClock(tr) || isTriedAgain(tr) && now.Sub(tr.NextRunAt) <= triggerPatience && now.Sub(*tr.LastRunAt) < limitPause(tr) {
 		return false
 	}
 	if n, why := failedInARow(tr, past.Runs); n >= triggerFailures && tr.Kind != "once" {
@@ -169,10 +171,16 @@ func tendTrigger(ctx context.Context, h *Hub, id domain.TriggerID) (began bool) 
 	return began
 }
 
-// stopWaiting gives up a run that has waited to begin for a day.
+// stopWaiting gives up a run that has waited to begin for a day, or until the task is due
+// if the owner just tried it out: that one may well find another device.
 func stopWaiting(ctx context.Context, h *Hub, tr domain.Trigger, w *waitingRun, now time.Time) (domain.Trigger, store.TriggerPast, error) {
-	n, err := callOff(ctx, h, tr.ID, say.T("%s，等了一天", w.why))
-	if err == nil && n > 0 { // or it has just begun after all
+	late := now.Sub(w.At) > triggerPatience
+	why := say.T("到点了，由按时的这一次来做")
+	if late {
+		why = say.T("%s，等了一天", w.why)
+	}
+	n, err := callOff(ctx, h, tr.ID, why)
+	if err == nil && n > 0 && late { // or it has just begun after all
 		next := tr.NextRunAt
 		tr.NextRunAt = w.At
 		tr = didNotRun(tr, "missed", w.why, now)

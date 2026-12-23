@@ -126,10 +126,12 @@ func whatNow(ctx context.Context, h *Hub, tr domain.Trigger) (hung domain.Thread
 		return "", say.T("还要它跑，就先重新打开这件事项，再%s启用它"), nil
 	case kind == "stopped":
 		return "", say.T("%s看看原因，改好后再启用"), nil
-	case tr.Kind == "once":
+	case tr.Kind == "once" && !goesByClock(tr):
 		return "", say.T("还要做的话，%s重新定个时间"), nil
 	case kind == "refused":
 		return "", say.T("%s改好它，不然下次还是跑不成"), nil
+	case !goesByClock(tr): // he had only begun it by hand
+		return "", say.T("还要做的话，%s点「立即运行」"), nil
 	}
 	return "", say.T("下一次照常。想现在就做，%s点「立即运行」"), nil
 }
