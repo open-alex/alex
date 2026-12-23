@@ -1660,21 +1660,12 @@ func (h *Hub) Handler() http.Handler {
 	followupHandlers(h, mux)
 
 	mux.HandleFunc("/api/v1/sessions/", func(w http.ResponseWriter, r *http.Request) {
-		path := strings.TrimPrefix(r.URL.Path, "/api/v1/sessions/")
-		parts := strings.Split(strings.Trim(path, "/"), "/")
-		if len(parts) == 2 && parts[1] == "detach" && r.Method == http.MethodPost {
-			var body struct {
-				Reason string `json:"reason"`
-			}
-			_ = json.NewDecoder(r.Body).Decode(&body)
-			sess, err := h.DetachSession(r.Context(), domain.SessionID(parts[0]), body.Reason)
-			if err != nil {
-				http.Error(w, err.Error(), http.StatusBadRequest)
-				return
-			}
-			writeJSON(w, http.StatusOK, sess)
+		if sid := detaches(r); sid != "" {
+			h.handleDetach(w, r, sid)
 			return
 		}
+		path := strings.TrimPrefix(r.URL.Path, "/api/v1/sessions/")
+		parts := strings.Split(strings.Trim(path, "/"), "/")
 		if len(parts) == 3 && parts[1] == "worktree" {
 			switch parts[2] {
 			case "diff":
@@ -2432,7 +2423,7 @@ type nodeSessionItem struct {
 
 func (h *Hub) securityMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, "/api/v1/assets/") && h.isValidNodeBearer(r) {
+		if strings.HasPrefix(r.URL.Path, "/api/v1/assets/") && h.isValidNodeBearer(r) || h.fromItsDevice(r, detaches(r)) {
 			next.ServeHTTP(w, r)
 			return
 		}

@@ -13,6 +13,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -125,6 +126,11 @@ func runHubCmd(ctx context.Context, cfg appConfig, args []string) error {
 		for _, ln := range lns {
 			boundAddrs = append(boundAddrs, ln.Addr().String())
 		}
+		wsURL := localHubWSURL(pickLocalHubAddr(boundAddrs))
+		if _, err := lock.WriteAt([]byte(wsToHTTPBase(wsURL)+"\n"), 0); err != nil {
+			closeListeners(lns)
+			return err
+		}
 		var private *hub.PrivateWeb
 		if *origin != "" {
 			access, e := store.OpenWebAccess(ctx, cfg.Home)
@@ -205,7 +211,6 @@ func runHubCmd(ctx context.Context, cfg appConfig, args []string) error {
 				if tokErr != nil {
 					fmt.Fprintf(os.Stderr, "alex local node warning: %v\n", tokErr)
 				} else {
-					wsURL := localHubWSURL(pickLocalHubAddr(boundAddrs))
 					d, dErr := node.NewDaemon(sigCtx, node.DaemonConfig{
 						NodeName:    *localNodeName,
 						NodeDir:     nodeDir,
@@ -430,13 +435,14 @@ func runNodeCmd(ctx context.Context, cfg appConfig, args []string) error {
 	case "resume":
 		fs := flag.NewFlagSet("node resume", flag.ContinueOnError)
 		now := fs.Bool("now", false, "go on although no end of the last turn is on record")
-		if err := fs.Parse(args[1:]); err != nil {
+		ids, err := parseAnywhere(fs, args[1:])
+		if err != nil {
 			return err
 		}
-		if fs.NArg() != 1 {
+		if len(ids) != 1 {
 			return fmt.Errorf("usage: alex node resume [--now] <session_id>")
 		}
-		t, err := node.FindTakeover(ctx, cfg.Home, domain.SessionID(fs.Arg(0)))
+		t, err := node.FindTakeover(ctx, cfg.Home, domain.SessionID(ids[0]))
 		if err != nil {
 			return err
 		}
@@ -459,6 +465,13 @@ func runNodeCmd(ctx context.Context, cfg appConfig, args []string) error {
 		}
 		if err := os.Chdir(t.Dir); err != nil {
 			return err
+		}
+		if err := tellTakenOver(ctx, cfg.Home, t.Device, ids[0]); err == nil {
+			fmt.Fprintln(os.Stderr, say.T("网页、飞书和定时任务不会再往这段对话里写。"))
+		} else if err = say.Errorf("没能告诉 Hub 这段对话改在终端里进行，网页、飞书和定时任务可能还会往里写：%v", err); *now {
+			fmt.Fprintln(os.Stderr, err)
+		} else {
+			return say.Errorf("%w。等 Hub 能连上再运行这条命令。一定要现在接着用，就加上 --now", err)
 		}
 		fmt.Fprintln(os.Stderr, say.T("在 %s 里接着用 %s。终端里不受 Alex 的目录授权限制，做的事也不会出现在网页上。", t.Dir, name))
 		return syscall.Exec(program, append([]string{name}, t.Args...), os.Environ())
@@ -591,19 +604,8 @@ func runNodeCmd(ctx context.Context, cfg appConfig, args []string) error {
 	case "rm":
 		fs := flag.NewFlagSet("node rm", flag.ContinueOnError)
 		force := fs.Bool("force", false, "disconnect and remove even if node is online")
-		var rest []string
-		for _, a := range args[1:] {
-			if strings.HasPrefix(a, "-") {
-				rest = append(rest, a)
-			}
-		}
-		var pos []string
-		for _, a := range args[1:] {
-			if !strings.HasPrefix(a, "-") {
-				pos = append(pos, a)
-			}
-		}
-		if err := fs.Parse(rest); err != nil {
+		pos, err := parseAnywhere(fs, args[1:])
+		if err != nil {
 			return err
 		}
 		if len(pos) == 0 || strings.TrimSpace(pos[0]) == "" {
@@ -628,6 +630,27 @@ func runNodeCmd(ctx context.Context, cfg appConfig, args []string) error {
 	default:
 		return fmt.Errorf("unknown node subcommand %q", args[0])
 	}
+}
+
+// parseAnywhere reads the flags before and after the other arguments, which it returns.
+func parseAnywhere(fs *flag.FlagSet, args []string) (rest []string, err error) {
+	for {
+		if err := fs.Parse(args); err != nil || fs.NArg() == 0 {
+			return rest, err
+		}
+		rest, args = append(rest, fs.Arg(0)), fs.Args()[1:]
+	}
+}
+
+// tellTakenOver has the Hub stop writing to a session that goes on in a terminal.
+// A device that runs on its own knows the address, the one inside the Hub does not.
+func tellTakenOver(ctx context.Context, home, nodeDir, sid string) error {
+	base := cmp.Or(readLine(nodeDir, "hub_url"), hubAt(home))
+	if base == "" {
+		return say.Errorf("Hub 没有在运行")
+	}
+	_, err := postJSON(ctx, strings.TrimRight(base, "/")+"/api/v1/sessions/"+url.PathEscape(sid)+"/detach", readLine(nodeDir, "token"), map[string]string{"reason": "alex node resume"})
+	return err
 }
 
 type pairExchangeResp struct {
@@ -660,27 +683,41 @@ func wsToHTTPBase(endpoint string) string {
 	return ""
 }
 
+// postJSON sends what a device has to say to the Hub. The token is its own, if any.
+func postJSON(ctx context.Context, to, token string, body any) ([]byte, error) {
+	raw, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, to, bytes.NewReader(raw))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	client := &http.Client{Timeout: 15 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	raw, _ = io.ReadAll(io.LimitReader(resp.Body, 64*1024))
+	if resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
+	}
+	return raw, nil
+}
+
 func exchangePairingTokenHTTP(ctx context.Context, hubBaseURL, pairToken, nodeID, nodeName string) (pairExchangeResp, error) {
-	body, _ := json.Marshal(map[string]string{
+	raw, err := postJSON(ctx, strings.TrimRight(hubBaseURL, "/")+"/api/v1/nodes/pair/exchange", "", map[string]string{
 		"pairing_token": pairToken,
 		"node_id":       nodeID,
 		"node_name":     nodeName,
 	})
-	url := strings.TrimRight(hubBaseURL, "/") + "/api/v1/nodes/pair/exchange"
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
 		return pairExchangeResp{}, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	client := &http.Client{Timeout: 15 * time.Second}
-	resp, err := client.Do(req)
-	if err != nil {
-		return pairExchangeResp{}, err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
-	if resp.StatusCode >= 300 {
-		return pairExchangeResp{}, fmt.Errorf("HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
 	}
 	var out pairExchangeResp
 	if err := json.Unmarshal(raw, &out); err != nil {
@@ -1150,10 +1187,11 @@ func ensureLocalNodeToken(ctx context.Context, st *store.Store, name, nodeDir st
 	return tok, defaultLocalLabels(), nil
 }
 
-// readLine is a small file of a device, or empty.
-func readLine(nodeDir, name string) string {
-	raw, _ := os.ReadFile(filepath.Join(nodeDir, name))
-	return strings.TrimSpace(string(raw))
+// readLine is the first line of a small file, or empty.
+func readLine(dir, name string) string {
+	raw, _ := os.ReadFile(filepath.Join(dir, name))
+	line, _, _ := strings.Cut(string(raw), "\n")
+	return strings.TrimSpace(line)
 }
 
 // startedBefore lists the folders of the devices that have run on their own from this

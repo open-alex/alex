@@ -271,6 +271,15 @@ func hubRuns(home string) bool {
 	return errors.Is(syscall.Flock(int(f.Fd()), syscall.LOCK_SH|syscall.LOCK_NB), syscall.EWOULDBLOCK)
 }
 
+// hubAt is the address of the Hub that serves this home right now, or empty. The Hub
+// writes it into its lock as soon as it listens.
+func hubAt(home string) string {
+	if !hubRuns(home) {
+		return ""
+	}
+	return readLine(home, ".hub.lock")
+}
+
 // Prepare every artifact off to the side. Only publish a migrated, safe-landing
 // database after validating the archive and rebuilding all derived indexes.
 func restoreHub(ctx context.Context, cfg appConfig, from string) (string, error) {
