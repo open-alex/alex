@@ -119,6 +119,7 @@
    - **`[v0.3]` 外部群会话直接禁用 `session_send`**，不做跨信任域脱敏审批代发。
 4. **本人当面交代 Alex 做的事：`alex_owner_request(action, …)` 与只读的 `alex_mission_status(mission_id?, all?)`**：
    - 定目标、等条件、接管、建项目、记称呼和偏好都由模型调用这一个工具，Hub 不按词语猜意图。动作清单和权限限制见 [hosting-loop.md](hosting-loop.md) 第四节。
+   - 模型得先看得见这个工具。Claude Code 默认只列工具名，搜到才读说明，所以这个工具带 `_meta["anthropic/alwaysLoad"]`，说明始终在场。Codex 自己的提示要求「让等就睡到点」，所以内置人设点明进度和等待用 alex。改这几处文字后，用 `tests/live/words.mjs` 让真实执行器各说一遍再合入。
 
 ---
 
