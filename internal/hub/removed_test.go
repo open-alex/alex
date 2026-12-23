@@ -11,6 +11,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/store"
 	"github.com/open-alex/alex/internal/version"
 )
@@ -58,6 +59,43 @@ func TestRemovingADeviceWhileItSignsInHolds(t *testing.T) {
 		}
 		if n, err := h.store.GetNode(t.Context(), id); err == nil && n.AuthTokenHash == store.HashToken(token) {
 			t.Fatalf("%s: the old key is back", change)
+		}
+	}
+}
+
+// The same for a device that is there and reports which executors it has.
+func TestRemovingADeviceWhileItReportsItsExecutorsHolds(t *testing.T) {
+	h := newTestHub(t)
+	for _, change := range []string{`DELETE FROM nodes WHERE id=?`, `UPDATE nodes SET auth_token_hash='another' WHERE id=?`} {
+		id := domain.NodeID(fmt.Sprint("studio-", strings.Fields(change)[0]))
+		url, token := addDevice(t, h, id)
+		c, _ := signIn(t, url, string(id), token, fmt.Sprintf(`{"protocol_version":%d}`, version.ProtocolVersion))
+		writer, err := h.store.Writer().Conn(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		waiting := h.store.Writer().Stats().WaitCount
+		if err := c.Write(t.Context(), websocket.MessageText, []byte(`{"jsonrpc":"2.0","method":"`+protocol.MethodNodeHarnesses+`","params":{"harnesses":[{"harness":"cc","installed":true}]}}`)); err != nil {
+			t.Fatal(err)
+		}
+		waitForCondition(t, 5*time.Second, func() bool { return h.store.Writer().Stats().WaitCount > waiting }, "the report never came")
+		if _, err := writer.ExecContext(t.Context(), change, string(id)); err != nil {
+			t.Fatal(err)
+		}
+		_ = writer.Close()
+		// Once it answers the next message, the report before it has been dealt with.
+		if err := c.Write(t.Context(), websocket.MessageText, []byte(`{"jsonrpc":"2.0","id":"beat","method":"node.heartbeat","params":{}}`)); err != nil {
+			t.Fatal(err)
+		}
+		for said := ""; !strings.Contains(said, `"id":"beat"`); {
+			_, data, err := c.Read(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			said = string(data)
+		}
+		if n, err := h.store.GetNode(t.Context(), id); err == nil && n.AuthTokenHash == store.HashToken(token) {
+			t.Fatalf("%s: the device is back with its old key", change)
 		}
 	}
 }
