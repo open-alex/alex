@@ -691,7 +691,7 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 		if err := json.Unmarshal(msg.Params, &info); err != nil || info.Dir == "" {
 			return d.writeWire(ctx, c, protocol.WireMessage{ID: msg.ID, Error: &protocol.WireError{Code: -32602, Message: "directory required"}})
 		}
-		dir, err := filepath.Abs(info.Dir)
+		dir, err := filepath.Abs(inHome(info.Dir))
 		if err != nil {
 			return d.writeWire(ctx, c, protocol.WireMessage{ID: msg.ID, Error: &protocol.WireError{Code: -32602, Message: "invalid directory"}})
 		}

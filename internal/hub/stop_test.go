@@ -116,6 +116,9 @@ func (d *stopDevice) read(c *websocket.Conn, ready chan struct{}) {
 				Dir string `json:"dir"`
 			}
 			_ = json.Unmarshal(msg.Params, &asked)
+			if rest, ok := strings.CutPrefix(asked.Dir, "~"); ok {
+				asked.Dir = "/home/" + deviceName(d.id) + rest
+			}
 			reply.Result = json.RawMessage(fmt.Sprintf(`{"dir":%q,"exists":%t}`, asked.Dir, slices.Contains(d.dirs, asked.Dir)))
 		case msg.Method == protocol.MethodNodeWorkdirInfo:
 			go func() {

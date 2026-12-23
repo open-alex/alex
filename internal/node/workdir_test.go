@@ -178,6 +178,14 @@ func TestDeviceSaysWhetherADirectoryIsThere(t *testing.T) {
 			t.Errorf("%s: %s %v", dir, msg.Result, err)
 		}
 	}
+	t.Setenv("HOME", here)
+	if err := os.Mkdir(filepath.Join(here, "app"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var home protocol.WorkdirInfo
+	if err := json.Unmarshal(h.reply(h.send(protocol.MethodNodeWorkdirInfo, map[string]string{"dir": "~/app"})).Result, &home); err != nil || home.Missing() || !strings.HasSuffix(home.Dir, filepath.Join(filepath.Base(here), "app")) {
+		t.Errorf("%+v %v", home, err)
+	}
 	h.send(protocol.MethodDispatchCommand, protocol.DispatchCommandParams{CommandID: "cmd_gone", SessionID: "ses", Harness: domain.HarnessCC, UserPrompt: "干活", CWD: filepath.Join(here, "gone")})
 	end := h.wait("the end of the turn", func(m protocol.WireMessage) bool {
 		return strings.Contains(string(m.Params), protocol.EventSessionError)

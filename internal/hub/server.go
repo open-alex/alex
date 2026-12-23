@@ -630,8 +630,7 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 	if cwd == "" && priorSess != nil {
 		cwd = priorSess.CWD
 	}
-	cwd = cmp.Or(cwd, ".")
-	workdir, exclusiveKey, err := workplace(ctx, h, req, node, cwd, among[node.ID])
+	cwd, workdir, exclusiveKey, err := workplace(ctx, h, req, node, cmp.Or(cwd, "."), among[node.ID])
 	if err != nil {
 		return SendResult{}, err
 	}

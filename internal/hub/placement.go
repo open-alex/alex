@@ -185,6 +185,7 @@ func whoHas(ctx context.Context, h *Hub, may spots, dir string) (spots, error) {
 		case s.info.Exists == nil:
 			maybe[id] = s
 		case *s.info.Exists:
+			s.dir = spelledOut(dir, *s.info)
 			have[id] = s
 		}
 	}
@@ -315,11 +316,12 @@ func successors(ctx context.Context, h *Hub, sess domain.Session) (spots, error)
 	return found, nil
 }
 
-// workplace looks at the directory a turn is about to use. Turns that write
-// outside a repository take a lock on it, those in one share its root.
-func workplace(ctx context.Context, h *Hub, req SendRequest, node domain.Node, cwd string, known spot) (workdir, lock string, err error) {
+// workplace looks at the directory a turn is about to use and returns where it
+// starts. Turns that write outside a repository take a lock on the directory,
+// those in one share its root.
+func workplace(ctx context.Context, h *Hub, req SendRequest, node domain.Node, cwd string, known spot) (start, workdir, lock string, err error) {
 	if cwd == "." {
-		return cwd, "", nil
+		return cwd, cwd, "", nil
 	}
 	reads := req.PermissionMode == domain.PermPlan
 	info := protocol.WorkdirInfo{}
@@ -329,17 +331,28 @@ func workplace(ctx context.Context, h *Hub, req SendRequest, node domain.Node, c
 		err = nil
 	}
 	if err = cmp.Or(err, stoppedBefore(ctx, h, req.switchedFrom)); err != nil { // the look may have taken seconds
-		return "", "", fmt.Errorf("inspect workdir: %w", err)
+		return "", "", "", fmt.Errorf("inspect workdir: %w", err)
 	}
+	if info.Missing() {
+		return "", "", "", noSuchDir([]string{node.Name}, nil, cwd)
+	}
+	cwd = spelledOut(cwd, info)
 	switch {
-	case info.Missing():
-		return "", "", noSuchDir([]string{node.Name}, nil, cwd)
 	case reads:
-		return cwd, "", nil
+		return cwd, cwd, "", nil
 	case info.GitRoot == "":
-		return cwd, WorkdirLockKey(node.ID, info.Dir), nil
+		return cwd, cwd, WorkdirLockKey(node.ID, info.Dir), nil
 	}
-	return info.GitRoot, "", nil
+	return cwd, info.GitRoot, "", nil
+}
+
+// spelledOut is a directory the way its device writes it, if it was given with
+// a ~. Each device has a home of its own.
+func spelledOut(dir string, info protocol.WorkdirInfo) string {
+	if strings.HasPrefix(dir, "~") && info.Exists != nil {
+		return info.Dir
+	}
+	return dir
 }
 
 // defaultNode is the device the owner picked for work that names none. Work it

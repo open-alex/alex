@@ -26,7 +26,7 @@ func twoDevices(t *testing.T) (h *Hub, mac, far *stopDevice) {
 	mac.dirs = []string{"/work/near", "/work/both"}
 	mac.connect()
 	far = newStopDevice(t, h, "macbook-pro", func(d *stopDevice, n *domain.Node) {
-		d.dirs = []string{"/work/far", "/work/both"}
+		d.dirs = []string{"/work/far", "/work/both", "/home/macbook-pro/app"}
 		n.Labels = map[string]string{"display": "yes", "alias": "mbp、银色那台", "host": "silver.local"}
 	})
 	if _, err := h.UpdateRuntimeConfig(t.Context(), domain.RuntimeConfig{DefaultNode: "mac"}); err != nil {
@@ -68,6 +68,15 @@ func TestWorkGoesWhereItsDirectoryIs(t *testing.T) {
 		far.rest(i + 1)
 	}
 	mac.none(t)
+	// Its own home is something only the device knows.
+	a := chat(t, h, "写了 ~ 的目录", map[string]string{"cwd": "~/app"})
+	if cmd := far.rest(4); cmd.CWD != "/home/macbook-pro/app" {
+		t.Fatalf("%+v", cmd)
+	}
+	chat(t, h, "接着说", map[string]string{"cwd": "~/app", "thread_id": string(a.ThreadID)})
+	if cmd := far.rest(5); cmd.CWD != "/home/macbook-pro/app" {
+		t.Fatalf("%+v", cmd)
+	}
 	// Where both have it, the device the owner picked goes first.
 	chat(t, h, "两台都有的目录", map[string]string{"cwd": "/work/both"})
 	mac.rest(1)
@@ -78,7 +87,7 @@ func TestWorkGoesWhereItsDirectoryIs(t *testing.T) {
 	chat(t, h, "占着", map[string]string{"node": "mac"})
 	mac.dispatched(3)
 	chat(t, h, "两台都有的目录", map[string]string{"cwd": "/work/both"})
-	far.dispatched(4)
+	far.dispatched(6)
 }
 
 func TestNoDeviceHasTheDirectory(t *testing.T) {
