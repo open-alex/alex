@@ -47,6 +47,7 @@ func newProcesses() *processes { return &processes{eventStream: newEventStream()
 
 // process is one running CLI and everything it starts.
 type process struct {
+	over    <-chan struct{} // closed when it is stopped, and when it has ended
 	stop    context.CancelFunc
 	leaving func() bool
 	done    func()
@@ -64,6 +65,7 @@ func (p *processes) begin(device context.Context) (context.Context, *process, er
 	ctx, stop := context.WithCancel(device)
 	detach := context.AfterFunc(p.life, stop) //nolint:contextcheck // the adapter can close before its device does
 	return ctx, &process{
+		over:    ctx.Done(),
 		stop:    stop,
 		leaving: func() bool { return device.Err() != nil || p.life.Err() != nil },
 		done:    func() { detach(); stop(); p.running.Done() },

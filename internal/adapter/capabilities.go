@@ -84,7 +84,8 @@ func TranslatePermission(harness domain.HarnessKind, raw domain.PermissionMode) 
 		case domain.PermPlan:
 			return PermissionTranslation{Canonical: canon, NativeMode: "plan", NativeArgs: []string{"--permission-mode", "plan"}}
 		default:
-			return PermissionTranslation{Canonical: canon, NativeMode: "default"}
+			// Left out, the owner's own settings file would decide.
+			return PermissionTranslation{Canonical: canon, NativeMode: "default", NativeArgs: []string{"--permission-mode", "default"}}
 		}
 	case domain.HarnessAgy:
 		switch canon {

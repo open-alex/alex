@@ -36,8 +36,9 @@ type rpcError struct {
 // Verified against Claude Code 2.1.346 & Codex 0.178.0:
 // - Ignores JSON-RPC notifications without an "id" (e.g., notifications/initialized).
 // - Handles "server/discover" with {} result before "initialize".
-// - Serves deterministic sorted RegisteredMCPTools on "tools/list".
-func ServeStdio(ctx context.Context, r io.Reader, w io.Writer, sockPath string, sessionID domain.SessionID) error {
+// - Serves deterministic sorted RegisteredMCPTools on "tools/list", or with ask
+// only the one that asks the owner.
+func ServeStdio(ctx context.Context, r io.Reader, w io.Writer, sockPath string, sessionID domain.SessionID, ask bool) error {
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
 	var wmu sync.Mutex
@@ -53,6 +54,10 @@ func ServeStdio(ctx context.Context, r io.Reader, w io.Writer, sockPath string, 
 		return err
 	}
 
+	tools := protocol.RegisteredMCPTools()
+	if ask {
+		tools = protocol.AskOwnerTools()
+	}
 	for sc.Scan() {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -89,7 +94,7 @@ func ServeStdio(ctx context.Context, r io.Reader, w io.Writer, sockPath string, 
 		case "tools/list":
 			if err := writeResp(rpcResponse{
 				ID:     req.ID,
-				Result: map[string]any{"tools": protocol.RegisteredMCPTools()},
+				Result: map[string]any{"tools": tools},
 			}); err != nil {
 				return err
 			}
@@ -102,38 +107,49 @@ func ServeStdio(ctx context.Context, r io.Reader, w io.Writer, sockPath string, 
 				_ = writeResp(rpcResponse{ID: req.ID, Error: &rpcError{Code: -32602, Message: "invalid tools/call params"}})
 				continue
 			}
-			proxyResp, err := callUDS(sockPath, protocol.MCPProxyRequest{
-				SessionID: sessionID,
-				ToolName:  params.Name,
-				Arguments: params.Arguments,
-			})
-			if err != nil {
-				_ = writeResp(rpcResponse{ID: req.ID, Result: mcpTextResult(true, "UDS_BRIDGE_ERROR: "+err.Error())})
-				continue
+			call := func() {
+				_ = writeResp(rpcResponse{ID: req.ID, Result: callTool(sockPath, protocol.MCPProxyRequest{
+					SessionID: sessionID,
+					ToolName:  params.Name,
+					Arguments: params.Arguments,
+				})})
 			}
-			if !proxyResp.Allowed {
-				denyPayload := map[string]any{
-					"error":  "ALEX_POLICY_DENIED",
-					"reason": proxyResp.Reason,
-				}
-				if len(proxyResp.Result) > 0 {
-					var detail any
-					if err := json.Unmarshal(proxyResp.Result, &detail); err == nil {
-						denyPayload["detail"] = detail
-					} else {
-						denyPayload["detail"] = string(proxyResp.Result)
-					}
-				}
-				b, _ := json.Marshal(denyPayload)
-				_ = writeResp(rpcResponse{ID: req.ID, Result: mcpTextResult(true, string(b))})
-				continue
+			if ask {
+				// The owner may take hours. This program still has to end once
+				// Claude closes the pipe, so the loop keeps reading.
+				go call()
+			} else {
+				call()
 			}
-			_ = writeResp(rpcResponse{ID: req.ID, Result: mcpTextResult(false, string(proxyResp.Result))})
 		default:
 			_ = writeResp(rpcResponse{ID: req.ID, Result: map[string]any{}})
 		}
 	}
 	return sc.Err()
+}
+
+func callTool(sockPath string, req protocol.MCPProxyRequest) map[string]any {
+	proxyResp, err := callUDS(sockPath, req)
+	if err != nil {
+		return mcpTextResult(true, "UDS_BRIDGE_ERROR: "+err.Error())
+	}
+	if !proxyResp.Allowed {
+		denyPayload := map[string]any{
+			"error":  "ALEX_POLICY_DENIED",
+			"reason": proxyResp.Reason,
+		}
+		if len(proxyResp.Result) > 0 {
+			var detail any
+			if err := json.Unmarshal(proxyResp.Result, &detail); err == nil {
+				denyPayload["detail"] = detail
+			} else {
+				denyPayload["detail"] = string(proxyResp.Result)
+			}
+		}
+		b, _ := json.Marshal(denyPayload)
+		return mcpTextResult(true, string(b))
+	}
+	return mcpTextResult(false, string(proxyResp.Result))
 }
 
 func mcpTextResult(isErr bool, text string) map[string]any {

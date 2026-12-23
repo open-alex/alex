@@ -34,6 +34,11 @@ func connectStandIn(t *testing.T, ctx context.Context, body string) (*Daemon, *s
 	if err := os.WriteFile(cli, []byte("#!/bin/sh\n"+body+"\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
+	return connectClaude(t, ctx, cli, "")
+}
+
+func connectClaude(t *testing.T, ctx context.Context, cli, shim string) (*Daemon, *stopHub) {
+	t.Helper()
 	ready := make(chan *stopHub, 1)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		conn, err := websocket.Accept(w, r, nil)
@@ -58,7 +63,7 @@ func connectStandIn(t *testing.T, ctx context.Context, body string) (*Daemon, *s
 	t.Cleanup(srv.Close)
 	d, err := NewDaemon(ctx, DaemonConfig{
 		NodeName: "stop", NodeDir: t.TempDir(), HubWSURL: "ws" + strings.TrimPrefix(srv.URL, "http"),
-		Adapters: map[domain.HarnessKind]protocol.HarnessAdapter{domain.HarnessCC: adapter.NewClaudeAdapter(cli, "")},
+		Adapters: map[domain.HarnessKind]protocol.HarnessAdapter{domain.HarnessCC: adapter.NewClaudeAdapter(cli, shim)},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -111,7 +116,7 @@ func (h *stopHub) wait(what string, match func(protocol.WireMessage) bool) proto
 
 func (h *stopHub) reply(id string) protocol.WireMessage {
 	h.t.Helper()
-	return h.wait("an answer to the stop", func(msg protocol.WireMessage) bool { return msg.Method == "" && msg.ID == id })
+	return h.wait("an answer", func(msg protocol.WireMessage) bool { return msg.Method == "" && msg.ID == id })
 }
 
 func (h *stopHub) event(types ...string) (string, map[string]any) {

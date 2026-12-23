@@ -16,6 +16,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/open-alex/alex/internal/adapter"
 	"github.com/open-alex/alex/internal/capability"
 	"github.com/open-alex/alex/internal/collab"
 	"github.com/open-alex/alex/internal/connector"
@@ -493,12 +494,13 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 			return nil
 		}
 		dup, err := d.journal.TryRecordInboundCommand(ctx, p.CommandID, string(p.SessionID), protocol.MethodSteerTurn)
-		if err != nil || dup {
-			return nil
+		if err == nil && !dup {
+			err = errNotRunning
+			if ad := d.adapterForSession(p.SessionID); ad != nil {
+				err = ad.Steer(ctx, p.SessionID, p.Prompt)
+			}
 		}
-		if ad := d.adapterForSession(p.SessionID); ad != nil {
-			_ = ad.Steer(ctx, p.SessionID, p.Prompt)
-		}
+		return d.report(ctx, c, msg.ID, err)
 
 	case protocol.MethodInterruptTurn:
 		var p protocol.InterruptTurnParams
@@ -509,27 +511,21 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 		if err == nil && !dup {
 			err = d.interrupt(ctx, p.SessionID)
 		}
-		reply := protocol.WireMessage{ID: msg.ID, Result: json.RawMessage(`{"ok":true}`)}
-		if err != nil {
-			code := -32003
-			if errors.Is(err, errNotRunning) {
-				code = protocol.CodeNotRunning
-			}
-			reply = protocol.WireMessage{ID: msg.ID, Error: &protocol.WireError{Code: code, Message: err.Error()}}
-		}
-		return d.writeWire(ctx, c, reply)
+		return d.report(ctx, c, msg.ID, err)
 
 	case protocol.MethodResolveApproval:
 		var p protocol.ResolveApprovalParams
 		if err := json.Unmarshal(msg.Params, &p); err != nil {
 			return nil
 		}
-		if p.Approved {
+		err := errNotRunning
+		if ad := d.adapterForSession(p.SessionID); ad != nil {
+			err = ad.ResolveApproval(ctx, p.SessionID, p.ApprovalID, p.Approved)
+		}
+		if err == nil { // refused or not, the turn goes on
 			d.watchdog.SetStatus(p.SessionID, domain.SessionRunning)
 		}
-		if ad := d.adapterForSession(p.SessionID); ad != nil {
-			_ = ad.ResolveApproval(ctx, p.SessionID, p.ApprovalID, p.Approved)
-		}
+		return d.report(ctx, c, msg.ID, err)
 
 	case protocol.MethodAckEvents:
 		var p protocol.AckEventsParams
@@ -782,6 +778,20 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 
 var errNotRunning = errors.New("这轮任务没有在这台设备上运行")
 
+// report tells the Hub how its request went. One that does not wait for the
+// answer drops it.
+func (d *Daemon) report(ctx context.Context, c *websocket.Conn, id string, err error) error {
+	reply := protocol.WireMessage{ID: id, Result: json.RawMessage(`{"ok":true}`)}
+	if err != nil {
+		code := -32003
+		if errors.Is(err, errNotRunning) {
+			code = protocol.CodeNotRunning
+		}
+		reply = protocol.WireMessage{ID: id, Error: &protocol.WireError{Code: code, Message: err.Error()}}
+	}
+	return d.writeWire(ctx, c, reply)
+}
+
 func (d *Daemon) interrupt(ctx context.Context, sid domain.SessionID) error {
 	d.mu.Lock()
 	a, running := d.access[sid]
@@ -924,6 +934,9 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 	socket, err := StartUDSServer(ctx, path, func(ctx context.Context, r protocol.MCPProxyRequest) protocol.MCPProxyResponse {
 		if r.SessionID != sid {
 			return protocol.MCPProxyResponse{Reason: "socket session mismatch"}
+		}
+		if claude, ok := ad.(*adapter.ClaudeAdapter); ok && r.ToolName == protocol.AskOwnerTool {
+			return protocol.MCPProxyResponse{Allowed: true, Result: claude.Ask(ctx, sid, cwd, r.Arguments)}
 		}
 		return d.forwardMCP(ctx, r)
 	})
