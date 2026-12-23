@@ -187,7 +187,6 @@ export function ChatPage() {
   const [popoverOpenCount, setPopoverOpenCount] = useState(0);
   const [forceNewOnDetached, setForceNewOnDetached] = useState(false);
   const [errMsg, setErrMsg] = useFailure();
-  const [recentDirs, setRecentDirs] = useState<string[]>([]);
   const [showScrollDown, setShowScrollDown] = useState(false);
 
   // Multimedia upload state
@@ -289,9 +288,6 @@ export function ChatPage() {
     if (!sess || !activeId) return;
     if (!cwdDirty) setCwd(sess.CWD || "");
     if (!permDirty) setPermissionMode(normalizePermissionMode(sess.PermissionMode));
-    if (sess.CWD) {
-      setRecentDirs((prev) => (prev.includes(sess.CWD) ? prev : [sess.CWD, ...prev].slice(0, 8)));
-    }
   }, [sess, activeId, cwdDirty, permDirty]);
 
   // Reset dismissed state whenever leaving bypass mode
@@ -504,10 +500,6 @@ export function ChatPage() {
       setTierDirty(false);
       setCwdDirty(false);
       setPermDirty(false);
-      if (cwd.trim()) {
-        const saved = cwd.trim();
-        setRecentDirs((prev) => (prev.includes(saved) ? prev : [saved, ...prev].slice(0, 8)));
-      }
       if (replyID || !threadId || threadId !== res.thread_id) navigate(`/c/${res.thread_id}`);
     },
     onError: (e: Error) => setErrMsg(e),
@@ -1456,7 +1448,6 @@ export function ChatPage() {
                   }}
                   writeIntent={writeIntent}
                   onWriteIntentChange={setWriteIntent}
-                  recentDirs={recentDirs}
                   nodeName={sessNodeName || override.node}
                   worktreeBranch={worktree?.branch}
                   disabled={noOnlineNodes}

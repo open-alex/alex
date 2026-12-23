@@ -1085,6 +1085,10 @@ msgstr "不支持"
 msgid "不绑定也可直接对话、查状态或做摘要。"
 msgstr "不绑定也可直接对话、查状态或做摘要。"
 
+#: src/components/chat/WorkdirPicker.tsx
+msgid "不绑定目录"
+msgstr "不绑定目录"
+
 #: src/components/models/modelUtils.ts
 msgid "不能中途问你，碰到要批准的步骤按它自己的规则处理。"
 msgstr "不能中途问你，碰到要批准的步骤按它自己的规则处理。"
@@ -2099,6 +2103,10 @@ msgstr "最近分流：{0}"
 msgid "最近执行 · {0}"
 msgstr "最近执行 · {0}"
 
+#: src/components/chat/WorkdirPicker.tsx
+msgid "最近用过"
+msgstr "最近用过"
+
 #: src/components/models/ClassifierPanel.tsx
 msgid "最近的判断"
 msgstr "最近的判断"
@@ -2707,10 +2715,6 @@ msgstr "可选 AGENTS.md、CLAUDE.md 或粘贴选段。文件只在浏览器读�
 #: src/components/telemetry/OpsCards.tsx
 msgid "可选组件：安装 litestream 并配置复制目标即可启用连续 WAL 备份。"
 msgstr "可选组件：安装 litestream 并配置复制目标即可启用连续 WAL 备份。"
-
-#: src/components/chat/WorkdirPicker.tsx
-msgid "可选绑定工作目录或隔离 Git Worktree"
-msgstr "可选绑定工作目录或隔离 Git Worktree"
 
 #: src/pages/ProfileSources.tsx
 msgid "各设备分析中"
@@ -3826,6 +3830,10 @@ msgstr "已登录 · {0} · 可操作"
 #: src/shell/RemoteAccess.tsx
 msgid "已登录 · 本人"
 msgstr "已登录 · 本人"
+
+#: src/components/chat/WorkdirPicker.tsx
+msgid "已知仓库"
+msgstr "已知仓库"
 
 #. placeholder {0}: stamp(next)
 #: src/pages/KnowledgePatrol.tsx
@@ -5711,10 +5719,6 @@ msgstr "未绑定目录"
 #: src/components/chat/ThreadListRail.tsx
 msgid "未绑定目录（总台/问答）"
 msgstr "未绑定目录（总台/问答）"
-
-#: src/components/chat/WorkdirPicker.tsx
-msgid "未绑定目录（通用对话 / 运维 / 飞书）"
-msgstr "未绑定目录（通用对话 / 运维 / 飞书）"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "未绑定隔离工作树"
@@ -8577,6 +8581,10 @@ msgstr "适用端 · {0}"
 #: src/pages/ProjectRepositories.tsx
 msgid "选中建议仓库"
 msgstr "选中建议仓库"
+
+#: src/components/chat/WorkdirPicker.tsx
+msgid "选它在哪个目录里做"
+msgstr "选它在哪个目录里做"
 
 #. placeholder {0}: s.Name
 #. placeholder {1}: title(s.Query.Source)

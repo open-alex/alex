@@ -1085,6 +1085,10 @@ msgstr "Not supported"
 msgid "不绑定也可直接对话、查状态或做摘要。"
 msgstr "Without a directory you can still chat, check status or get summaries."
 
+#: src/components/chat/WorkdirPicker.tsx
+msgid "不绑定目录"
+msgstr "No directory"
+
 #: src/components/models/modelUtils.ts
 msgid "不能中途问你，碰到要批准的步骤按它自己的规则处理。"
 msgstr "Cannot ask you midway. Steps that need approval follow its own rules."
@@ -2099,6 +2103,10 @@ msgstr "Last sorted: {0}"
 msgid "最近执行 · {0}"
 msgstr "Latest run · {0}"
 
+#: src/components/chat/WorkdirPicker.tsx
+msgid "最近用过"
+msgstr "Recently used"
+
 #: src/components/models/ClassifierPanel.tsx
 msgid "最近的判断"
 msgstr "Recent decisions"
@@ -2707,10 +2715,6 @@ msgstr "Pick AGENTS.md, CLAUDE.md or paste a passage. The file is read only in y
 #: src/components/telemetry/OpsCards.tsx
 msgid "可选组件：安装 litestream 并配置复制目标即可启用连续 WAL 备份。"
 msgstr "Optional component: install litestream and set a replication target to turn on continuous WAL backup."
-
-#: src/components/chat/WorkdirPicker.tsx
-msgid "可选绑定工作目录或隔离 Git Worktree"
-msgstr "Optionally bind a working directory or an isolated Git worktree"
 
 #: src/pages/ProfileSources.tsx
 msgid "各设备分析中"
@@ -3826,6 +3830,10 @@ msgstr "Signed in · {0} · can act"
 #: src/shell/RemoteAccess.tsx
 msgid "已登录 · 本人"
 msgstr "Signed in · you"
+
+#: src/components/chat/WorkdirPicker.tsx
+msgid "已知仓库"
+msgstr "Known repositories"
 
 #. placeholder {0}: stamp(next)
 #: src/pages/KnowledgePatrol.tsx
@@ -5711,10 +5719,6 @@ msgstr "No directory"
 #: src/components/chat/ThreadListRail.tsx
 msgid "未绑定目录（总台/问答）"
 msgstr "No directory (Home / Q&A)"
-
-#: src/components/chat/WorkdirPicker.tsx
-msgid "未绑定目录（通用对话 / 运维 / 飞书）"
-msgstr "No directory (general chat / ops / Feishu)"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "未绑定隔离工作树"
@@ -8577,6 +8581,10 @@ msgstr "Works with · {0}"
 #: src/pages/ProjectRepositories.tsx
 msgid "选中建议仓库"
 msgstr "Select suggested repositories"
+
+#: src/components/chat/WorkdirPicker.tsx
+msgid "选它在哪个目录里做"
+msgstr "Choose the directory it works in"
 
 #. placeholder {0}: s.Name
 #. placeholder {1}: title(s.Query.Source)
