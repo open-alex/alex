@@ -543,7 +543,6 @@ func TestFeishuWorkHandedOverBeforeACrashStillAnswers(t *testing.T) {
 					t.Cleanup(h.StopOutboxWorker)
 					ev := FeishuInboundEvent{MessageID: "om_work", ChatID: entry.chat, ChatType: entry.kind, SenderID: "ou_owner", MsgType: "text", Text: "把发布说明写好", IsMention: true}
 					reply := takenIn(t, h, ev, time.Second)
-					reply.client = &fakeFeishuSender{} // which shows no cards
 					if _, err := h.startFromFeishu(t.Context(), h.GetFeishuConfig(t.Context()), ev, reply); err != nil {
 						t.Fatal(err)
 					}

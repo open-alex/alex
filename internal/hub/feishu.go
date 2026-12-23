@@ -1311,7 +1311,7 @@ func (h *Hub) startFromFeishu(ctx context.Context, cfg domain.FeishuConfig, ev F
 	}
 	if ev.ChatType == "p2p" {
 		// Two messages in a row are one after the other. The second may belong to
-		// the conversation the first is about to begin, or be added to its turn.
+		// the conversation the first is about to begin.
 		line, _ := h.lines.LoadOrStore(ev.ChatID, &sync.Mutex{})
 		line.(*sync.Mutex).Lock()
 		defer line.(*sync.Mutex).Unlock()
@@ -1329,7 +1329,7 @@ func (h *Hub) startFromFeishu(ctx context.Context, cfg domain.FeishuConfig, ev F
 		ExternalMsgID:  bot.key(ev.MessageID),
 	})
 	if err == nil {
-		reply.place(ctx, cfg, res)
+		reply.place(ctx, res)
 	}
 	return res, err
 }

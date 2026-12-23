@@ -33,21 +33,27 @@ func replyTo(ctx context.Context, h *Hub, route OutboxPayload) *feishuReply {
 	}}
 }
 
-// answer replies with what came of a message.
+// answer replies with what came of a message. Work that was started is shown
+// from here on and answers when it ends.
 func (r *feishuReply) answer(ctx context.Context, cfg domain.FeishuConfig, res SendResult) {
-	r.place(ctx, cfg, res)
+	r.place(ctx, res)
 	switch res.RouteAction {
 	case "ask":
 		r.ask(ctx, res.Asking)
 	case "stopped", "held", "status_reply":
 		r.say(ctx, FeishuTurnStateCompleted, res.ThreadID, res.StatusText)
+	default:
+		if rich, ok := r.client.(FeishuRichClient); ok {
+			r.target.ThreadID = string(res.ThreadID)
+			r.h.feishuLive.StartTurn(ctx, rich, res, r.target, cfg.ShowProcessEnabled() && !r.target.Restricted, r.id)
+		}
 	}
 }
 
-// place notes which conversation a message went to and shows the work that was
-// started, which answers when it ends. "继续" picks its conversation from these
-// rows, and what was just stopped is one. An answer about progress is not.
-func (r *feishuReply) place(ctx context.Context, cfg domain.FeishuConfig, res SendResult) {
+// place notes which conversation a message went to, and which turn answers it.
+// "继续" picks its conversation from these rows, and what was just stopped is
+// one. An answer about progress is not.
+func (r *feishuReply) place(ctx context.Context, res SendResult) {
 	if r.placed || res.RouteAction == "ask" || res.RouteAction == "status_reply" {
 		return
 	}
@@ -55,13 +61,8 @@ func (r *feishuReply) place(ctx context.Context, cfg domain.FeishuConfig, res Se
 	if err := r.h.store.LinkOutbox(context.WithoutCancel(ctx), r.id, res.ChatID, res.ThreadID); err != nil {
 		feishuLog("消息 %s 没有关联到对话 %s: %v", r.route.ReplyTo, res.ThreadID, err)
 	}
-	if res.RouteAction == "stopped" || res.RouteAction == "held" {
-		return
-	}
-	joinTurn(ctx, r.h, r.id, res)
-	if rich, ok := r.client.(FeishuRichClient); ok {
-		r.target.ThreadID = string(res.ThreadID)
-		r.h.feishuLive.StartTurn(ctx, rich, res, r.target, cfg.ShowProcessEnabled() && !r.target.Restricted, r.id)
+	if res.RouteAction != "stopped" && res.RouteAction != "held" {
+		joinTurn(ctx, r.h, r.id, res)
 	}
 }
 

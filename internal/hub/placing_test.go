@@ -366,7 +366,7 @@ func TestTwoMessagesInARowStayTogether(t *testing.T) {
 }
 
 // By the time the next message may be read, the first is known to have begun a
-// conversation here, and its card is there for what is added to the turn.
+// conversation here, and which turn answers it.
 func TestAConversationIsKnownBeforeTheNextMessageIsRead(t *testing.T) {
 	h, _ := ownerDesk(t)
 	cfg := h.GetFeishuConfig(t.Context())
@@ -383,8 +383,9 @@ func TestAConversationIsKnownBeforeTheNextMessageIsRead(t *testing.T) {
 	if err != nil || len(here) != 1 || here[0].ID != res.ThreadID {
 		t.Fatalf("%s is not among %v: %v", res.ThreadID, here, err)
 	}
-	if card := h.feishuLive.running(res.SessionID); card == nil || card.outboxID != reply.id {
-		t.Fatal("no card yet")
+	turn, key, err := turnOf(t.Context(), h, res.SessionID, true)
+	if rows := waitingReplies(t.Context(), h, turn.ID, ""); err != nil || len(rows) != 1 || rows[0].ID != reply.id {
+		t.Fatalf("%s is answered by %v: %v", key, rows, err)
 	}
 }
 
