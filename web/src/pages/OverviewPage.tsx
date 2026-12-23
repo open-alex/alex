@@ -10,7 +10,7 @@ import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/
 import { ArrowUp, Compass, Monitor, MoveUpRight, ServerOff, Target, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link } from "wouter";
-import { api, type PermissionMode, type ProgressItem, type SendChatResult, type ThreadInfo } from "@/api/client";
+import { api, type PermissionMode, type ProgressItem, type SendChatResult, type ThreadInfo, type WaitingWords } from "@/api/client";
 import { Badge } from "@/components/affect/badge-clean";
 import { Button } from "@/components/affect/button-clean";
 import { Card, CardContent, CardHeader } from "@/components/affect/card-clean";
@@ -50,7 +50,8 @@ function threadStatusMeta(th: ThreadInfo, activity: Activity, item?: ProgressIte
 }
 
 /** 这句话交代给了谁，按它现在的样子写，不停在刚发出去那一刻。 */
-function handedOver(res: SendChatResult, activity?: Activity): string {
+function handedOver(res: SendChatResult, status?: string, activity?: Activity, words?: WaitingWords): string {
+  if (words) return words.status === "unsent" ? t`没发出` : t`已存着，还没发出`;
   if (activity?.held) return t`已交代，${activity.note}`;
   switch (activity?.state) {
     case "owner":
@@ -58,9 +59,13 @@ function handedOver(res: SendChatResult, activity?: Activity): string {
     case "waiting":
       return t`已交代，正在等条件`;
     case "interrupted":
-      return t`已交代，没做完`;
     case "ended":
-      return t`已交代，已经有回复`;
+      return (
+        {
+          interrupted: t`已停止`, outcome_unknown: t`已中断，结果未确认`, detached_external: t`已转交终端`,
+          failed: t`已交代，没做完`, paused_quota: t`已交代，没做完`, completed: t`已回复`,
+        } as Record<string, string>
+      )[status ?? ""] ?? t`这一轮已结束`;
     case "doing":
       return t`已交代，正在做`;
     default:
@@ -175,6 +180,11 @@ export function OverviewPage() {
   const sentNow = sentTo && threadActivity(sentTo, progress);
   // 接着一条说完的对话说，刚发出去时读到的还是上一轮的样子。
   const fresh = lastRoute && Math.min(threadsQ.dataUpdatedAt, now) > lastRoute.at;
+  // 前一轮没说完，这句先存着。它自己发没发出，跟那一轮的结果是两回事。
+  const kept = !!sent && !!lastRoute.res.held;
+  const keptQ = useQuery({ queryKey: ["thread", sent], queryFn: ({ signal }) => api.threadDetail(sent as string, "", signal), enabled: kept });
+  const words = kept && keptQ.dataUpdatedAt > lastRoute.at ? keptQ.data?.followups?.filter((w) => w.text === lastRoute.said.trim()).at(-1) : undefined;
+  const resend = useMutation({ mutationFn: api.resendWords, onSettled: () => qc.invalidateQueries({ queryKey: ["thread", sent] }) });
   const classifier = !classifierQ.data ? "—" : classifierQ.data.on ? classifierQ.data.candidates[0]?.model || t`已开启` : t`未开启`;
 
   return (
@@ -213,13 +223,16 @@ export function OverviewPage() {
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-semibold text-[var(--working-fg)]">
-                    {sent ? handedOver(lastRoute.res, fresh ? sentNow : undefined) : t`Alex 的回答`}
+                    {sent ? handedOver(lastRoute.res, sentTo?.Status, fresh ? sentNow : undefined, words) : t`Alex 的回答`}
                   </span>
                   {lastRoute.res.route_backend && (
                     <Badge size="sm" tone="info">
                       {routedBy(lastRoute.res.route_backend)}
                       {lastRoute.res.route_confidence && lastRoute.res.route_backend !== "owner" ? ` · ${(lastRoute.res.route_confidence * 100).toFixed(0)}%` : ""}
                     </Badge>
+                  )}
+                  {words?.status === "unsent" && (
+                    <Button variant="secondary" size="sm" loading={resend.isPending} onClick={() => resend.mutate(words.id)}>{t`重发`}</Button>
                   )}
                   {lastRoute.res.thread_id && (
                     <Link href={`/c/${lastRoute.res.thread_id}`} className={linkClass}>{sent ? t`打开` : t`查看记录`}<MoveUpRight size={12} /></Link>
@@ -228,10 +241,11 @@ export function OverviewPage() {
                 <div className="mt-1 text-[12.5px] text-[var(--ink-2)] [overflow-wrap:anywhere]">
                   {sent && (
                     <div className="line-clamp-3 whitespace-pre-wrap">
-                      「{sentNow?.title ?? lastRoute.said}」{lastRoute.res.route_reason && ` · ${lastRoute.res.route_reason}`}
+                      「{lastRoute.said}」{lastRoute.res.route_reason && ` · ${lastRoute.res.route_reason}`}
                     </div>
                   )}
-                  {lastRoute.res.status_text && <MarkdownMessage content={lastRoute.res.status_text} />}
+                  {words?.note || (!kept && lastRoute.res.status_text && <MarkdownMessage content={lastRoute.res.status_text} />)}
+                  {resend.isError && <div role="alert" className="text-[var(--danger-fg)]">{resend.error.message}</div>}
                 </div>
               </div>
               <IconButton

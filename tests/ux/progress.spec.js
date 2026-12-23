@@ -444,6 +444,64 @@ for (const width of [1440, 390])
       await expect(page.locator("[data-user-message]")).toContainText("清点备用钥匙");
     });
 
+    test(width + "px 首页那句话后来停止、中断、转交终端还是答完了，各写各的", async ({ page, request }) => {
+      await page.goto("/");
+      const say = async (words) => {
+        await box(page).fill(words);
+        await button(page, "发送").click();
+        await expect(banner(page)).toContainText(words);
+        return (await banner(page).getByRole("link", { name: "打开" }).getAttribute("href")).split("/").pop();
+      };
+      const id = await say("跑一遍全部测试 [FAKE:SLOW]");
+      await expect(banner(page)).toContainText("已交代，正在做");
+      const res = await request.post(`/api/v1/threads/${id}/interrupt`, { headers, data: {} });
+      expect(res.ok()).toBeTruthy();
+      await expect(banner(page)).toContainText("已停止");
+      await expect(banner(page)).not.toContainText("回复");
+      await fits(page);
+      await capture(page, "stopped");
+      for (const [status, words] of [["outcome_unknown", "已中断，结果未确认"], ["failed", "没做完"], ["detached_external", "已转交终端"]]) {
+        await page.route("**/api/v1/threads", async (r) => {
+          const json = await (await r.fetch()).json();
+          for (const th of json.threads ?? json) if (th.ID === id) th.Status = status;
+          await r.fulfill({ json });
+        });
+        await page.evaluate(() => window.dispatchEvent(new Event("online"))); // 重读一遍
+        await expect(banner(page)).toContainText(words);
+        await expect(banner(page)).not.toContainText("回复");
+        await capture(page, status);
+        await page.unroute("**/api/v1/threads");
+      }
+      await say("珠峰有多高");
+      await expect(banner(page)).toContainText("已回复");
+    });
+
+    test(width + "px 先存着的那句没发出去就写没发出，原话还在，点重发就发", async ({ page, request }) => {
+      const id = await send(request, "推送发布分支 [FAKE:APPROVAL]");
+      await page.route("**/api/v1/intake/send", async (r) => {
+        const url = r.request().url().replace("intake/send", "chat/send");
+        await r.fulfill({ response: await r.fetch({ url, postData: JSON.stringify({ ...r.request().postDataJSON(), thread_id: id }) }) });
+      });
+      await page.goto("/");
+      await box(page).fill("顺便写个说明");
+      await button(page, "发送").click();
+      await expect(banner(page)).toContainText("已存着，还没发出");
+      await expect(banner(page)).toContainText("「顺便写个说明」");
+      await expect(banner(page)).not.toContainText("现在等你");
+      await capture(page, "held");
+      const res = await request.post(`/api/v1/threads/${id}/interrupt`, { headers, data: {} });
+      expect(res.ok()).toBeTruthy();
+      await expect(banner(page)).toContainText("没发出");
+      await expect(banner(page)).toContainText("「顺便写个说明」");
+      await expect(banner(page)).not.toContainText(/已存着|回复|做完就发/);
+      await fits(page);
+      await capture(page, "unsent");
+      await button(banner(page), "重发").click();
+      await expect(banner(page)).toContainText("已回复");
+      await page.goto("/c/" + id);
+      await expect(page.getByText("ack: 顺便写个说明")).toBeVisible();
+    });
+
     test(width + "px 停在设置页时来了一个批准，标题和导航上的数字跟着变，点一下就到等你", async ({ page, request }) => {
       await page.goto("/settings");
       const work = page.locator("nav:visible, aside:visible").getByRole("link", { name: "事项", exact: true });
