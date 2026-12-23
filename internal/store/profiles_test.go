@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/say"
 )
 
 // The tables of an agent and its one persona as every release before the
@@ -137,6 +138,30 @@ func TestAProfileKeepsEveryVersionAndGoesBack(t *testing.T) {
 	}
 	if _, err = again.ReturnProfile(ctx, one.ID, 3, 9); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("went back to a version that never was: %v", err)
+	}
+}
+
+// Two of one name could not be told apart where one is to share with the other.
+func TestNoTwoProfilesHaveOneName(t *testing.T) {
+	ctx := t.Context()
+	s, _ := openTestStore(t)
+	made, err := s.CreateProfile(ctx, draft("支付答疑"))
+	first := mustProfile(t, made, err)
+	renamed := ProfileSave{ProfileContent: first.ProfileContent, Base: 1}
+	renamed.Name = "支付"
+	if _, err = s.SaveProfile(ctx, first.ID, renamed); err != nil {
+		t.Fatal(err)
+	}
+	made, err = s.CreateProfile(ctx, draft("支付答疑"))
+	second := mustProfile(t, made, err)
+	if _, err = s.CreateProfile(ctx, draft("支付")); !say.Ours(err) {
+		t.Fatalf("made a second one: %v", err)
+	}
+	if _, err = s.ReturnProfile(ctx, first.ID, 2, 1); !say.Ours(err) {
+		t.Fatalf("went back to a name that %s has now: %v", second.ID, err)
+	}
+	if now, err := s.GetProfile(ctx, first.ID); err != nil || now.Name != "支付" || now.Revision != 2 {
+		t.Fatalf("%+v %v", now, err)
 	}
 }
 

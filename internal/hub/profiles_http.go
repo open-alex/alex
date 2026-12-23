@@ -82,16 +82,11 @@ func checkProfile(ctx context.Context, h *Hub, id string, in *store.ProfileSave)
 	if in.WaitMinutes < 1 || in.WaitMinutes > 24*60 {
 		return say.Errorf("等待时间要在 1 分钟到 24 小时之间")
 	}
-	list, err := h.store.ListProfiles(ctx)
-	if err != nil {
-		return err
-	}
 	var before domain.Profile
-	for _, p := range list {
-		if p.ID == id {
-			before = p
-		} else if p.Name == in.Name {
-			return say.Errorf("已经有一份 profile 叫「%s」", in.Name)
+	var err error
+	if id != "" {
+		if before, err = h.store.GetProfile(ctx, id); err != nil {
+			return err
 		}
 	}
 	there, err := profileChoices(ctx, h)

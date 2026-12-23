@@ -237,6 +237,13 @@ func saveProfile(ctx context.Context, tx *sql.Tx, now domain.Profile, in Profile
 	if in.Base != now.Revision {
 		return now, ErrProfileChanged
 	}
+	var same int
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM profiles WHERE name=? AND id<>?`, in.Name, now.ID).Scan(&same); err != nil {
+		return now, err
+	}
+	if same > 0 {
+		return now, say.Errorf("已经有一份 profile 叫「%s」", in.Name)
+	}
 	agent, taken, err := profileSources.pick(ctx, tx, now.ID, string(now.AgentID), in.SourcesOf)
 	if err != nil {
 		return now, err
