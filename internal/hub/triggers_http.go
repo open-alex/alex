@@ -169,12 +169,8 @@ func triggerRoutes(h *Hub, mux *http.ServeMux) {
 		if err == nil {
 			err = h.store.UpdateTrigger(r.Context(), tr)
 		}
-		switch { // one that is off because its time is used up may still wait to run by hand
-		case err != nil:
-		case was.Enabled && !tr.Enabled:
+		if err == nil && was.Enabled && !tr.Enabled { // one that is off because its time is used up may still wait to run by hand
 			err = callOff(context.WithoutCancel(r.Context()), h, tr.ID)
-		case strings.TrimSpace(was.CoalesceKey) != strings.TrimSpace(tr.CoalesceKey):
-			err = h.store.LeaveLine(r.Context(), tr.ID)
 		}
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -280,7 +276,7 @@ func triggerRoutes(h *Hub, mux *http.ServeMux) {
 				return
 			}
 			v, _ := showTrigger(r.Context(), h, tr)
-			writeJSON(w, http.StatusOK, map[string]any{"trigger": v, "coalesced": skipped})
+			writeJSON(w, http.StatusOK, map[string]any{"trigger": v, "coalesced": skipped, "again": skipped && runsAgain(r.Context(), h, tr)})
 		case action == "resume":
 			tr.Enabled, tr.PausedByRestore = true, false
 			if tr.NextRunAt, err = computeInitialNextRun(tr.Kind, tr.ScheduleExpr, h.now()); err != nil {

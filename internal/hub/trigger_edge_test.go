@@ -601,3 +601,145 @@ func TestTaskTurnedOffDoesNotBeginOnceThereIsRoom(t *testing.T) {
 		})
 	}
 }
+
+// The key is changed while a run goes on. That run is still in the way of the next.
+// If the button was pressed during it, the task goes off once more after it.
+func TestChangingTheKeyDoesNotLetATaskRunBesideItself(t *testing.T) {
+	for name, c := range map[string]struct {
+		was, is string
+		early   bool // the button was pressed before the change
+	}{"another one": {"nightly", "weekly", false}, "another one, pressed before": {"nightly", "weekly", true}, "a first one": {"", "nightly", false}, "none any more": {"nightly", "", false}, "none any more, pressed before": {"nightly", "", true}} {
+		for _, at := range []string{"15 20 * * *", "15,30 20 * * *"} {
+			t.Run(name+" "+at, func(t *testing.T) {
+				h, mac := ownerDesk(t)
+				setTestNow(h, evening(0))
+				id := newTask(t, h, map[string]any{"kind": "cron", "schedule_expr": at, "coalesce_key": c.was})
+				if n := clocked(t, h, evening(15)); n != 1 {
+					t.Fatalf("%d runs", n)
+				}
+				press := func() (again bool) {
+					t.Helper()
+					var res struct{ Coalesced, Again bool }
+					if w := webCall(t, h, "POST", "/api/v1/triggers/"+string(id)+"/fire", nil, nil); w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &res) != nil || !res.Coalesced {
+						t.Fatalf("%d %s", w.Code, w.Body)
+					}
+					return res.Again
+				}
+				again := c.early && press()
+				if _, code, said := schedule(t, h, "PATCH", "/"+string(id), map[string]any{"coalesce_key": c.is}); code != http.StatusOK {
+					t.Fatalf("%d %s", code, said)
+				}
+				if !c.early {
+					again = press()
+				}
+				if again != (c.was != "") {
+					t.Errorf("another run is promised: %v", again)
+				}
+				for _, minute := range []int{30, 31} {
+					if n := clocked(t, h, evening(minute)); n != 0 {
+						t.Fatalf("%d runs beside it", n)
+					}
+				}
+				mac.noMore(1)
+				runs := 1
+				if again || at != "15 20 * * *" { // one is enough for both
+					runs = 2
+				}
+				for n := 1; n <= runs; n++ {
+					cmd := mac.dispatched(n)
+					mac.done(cmd)
+					settled(t, h, cmd.ThreadID)
+					clocked(t, h, evening(31+n))
+				}
+				clocked(t, h, evening(40))
+				mac.noMore(runs)
+			})
+		}
+	}
+}
+
+// The button was pressed twice. When it is the second one's turn the owner talks in
+// the conversation the task goes on in.
+func TestSecondPressWaitsForTheConversation(t *testing.T) {
+	h, mac := ownerDesk(t)
+	setTestNow(h, evening(0))
+	id := newTask(t, h, map[string]any{"kind": "cron", "schedule_expr": "0 9 * * *", "coalesce_key": "nightly", "mode": "enqueue"})
+	for i := range 2 {
+		if _, skipped, err := h.FireTriggerByID(t.Context(), id); err != nil || skipped != (i == 1) {
+			t.Fatalf("press %d: %v %v", i+1, skipped, err)
+		}
+	}
+	first := mac.dispatched(1)
+	mac.done(first)
+	settled(t, h, first.ThreadID)
+	chat(t, h, "再看一眼磁盘", map[string]string{"thread_id": string(first.ThreadID)})
+	said := mac.dispatched(2)
+	for minute := 1; minute < 4; minute++ {
+		clocked(t, h, evening(minute))
+	}
+	mac.noMore(2)
+	if got := listed(t, h, id); got.LastError != "" {
+		t.Errorf("given up: %q", got.LastError)
+	}
+	mac.done(said)
+	settled(t, h, first.ThreadID)
+	clocked(t, h, evening(5))
+	if cmd := mac.dispatched(3); cmd.ThreadID != first.ThreadID {
+		t.Error("ran elsewhere")
+	}
+	clocked(t, h, evening(6))
+	mac.noMore(3)
+}
+
+// It is a task's turn, but it has to wait for its conversation. Another one with the
+// same key does not wait for that as well.
+func TestTaskThatCannotTakeItsTurnLetsTheOtherPass(t *testing.T) {
+	h, mac := ownerDesk(t)
+	setTestNow(h, evening(0))
+	id := newTask(t, h, map[string]any{"kind": "cron", "schedule_expr": "0 9 * * *", "coalesce_key": "nightly", "mode": "enqueue"})
+	newTask(t, h, map[string]any{"name": "备份", "kind": "cron", "schedule_expr": "5 20 * * *", "coalesce_key": "nightly", "prompt": "备份一次"})
+	for range 2 {
+		if _, _, err := h.FireTriggerByID(t.Context(), id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first := mac.dispatched(1)
+	mac.done(first)
+	settled(t, h, first.ThreadID)
+	chat(t, h, "再看一眼磁盘", map[string]string{"thread_id": string(first.ThreadID)})
+	said := mac.dispatched(2)
+	clocked(t, h, evening(1))
+	if n := clocked(t, h, evening(5)); n != 1 {
+		t.Fatalf("%d runs of the other one", n)
+	}
+	backup := mac.dispatched(3)
+	mac.done(said)
+	settled(t, h, first.ThreadID)
+	clocked(t, h, evening(6))
+	mac.noMore(3)
+	mac.done(backup)
+	settled(t, h, backup.ThreadID)
+	clocked(t, h, evening(7))
+	if cmd := mac.dispatched(4); cmd.ThreadID != first.ThreadID {
+		t.Error("ran elsewhere")
+	}
+}
+
+// A press that waits its turn is not one that was passed over.
+func TestPressThatWaitsIsNotCountedAsSkipped(t *testing.T) {
+	h, mac := ownerDesk(t)
+	setTestNow(h, evening(0))
+	id := newTask(t, h, map[string]any{"kind": "cron", "schedule_expr": "0 9 * * *", "coalesce_key": "nightly"})
+	for range 3 {
+		if _, _, err := h.FireTriggerByID(t.Context(), id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := listed(t, h, id); got.CoalescedCount != 0 {
+		t.Errorf("says that %d were passed over", got.CoalescedCount)
+	}
+	mac.done(mac.dispatched(1))
+	settled(t, h, mac.dispatched(1).ThreadID)
+	clocked(t, h, evening(1))
+	mac.dispatched(2)
+}

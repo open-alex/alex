@@ -196,7 +196,7 @@ func (s *Store) QueueDelivery(ctx context.Context, d Delivery) error {
 	if d.CoalesceKey != "" && d.From == "" {
 		waited := len(d.Followups) > 0 // and gave the key back meanwhile
 		if waited {
-			if _, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO trigger_runs(key,trigger_id,state) VALUES(?,'','reserved')`, d.CoalesceKey); err != nil {
+			if _, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO trigger_runs(key,trigger_id,state) VALUES(?,?,'reserved')`, d.CoalesceKey, it.Firing.Trigger); err != nil {
 				return err
 			}
 		}

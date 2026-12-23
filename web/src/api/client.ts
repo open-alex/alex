@@ -1142,7 +1142,7 @@ export const api = {
   deleteTrigger: (id: string) =>
     reqJSON<{ deleted: string }>(`/api/v1/triggers/${encodeURIComponent(id)}`, { method: "DELETE" }),
   fireTrigger: (id: string) =>
-    reqJSON<{ trigger: TriggerInfo; coalesced: boolean }>(`/api/v1/triggers/${encodeURIComponent(id)}/fire`, { method: "POST" }),
+    reqJSON<{ trigger: TriggerInfo; coalesced: boolean; again: boolean }>(`/api/v1/triggers/${encodeURIComponent(id)}/fire`, { method: "POST" }),
   resumeTrigger: (id: string) =>
     reqJSON<TriggerInfo>(`/api/v1/triggers/${encodeURIComponent(id)}/resume`, { method: "POST" }),
   feishuConfig: () => reqJSON<FeishuConfig>("/api/v1/channels/feishu/config"),

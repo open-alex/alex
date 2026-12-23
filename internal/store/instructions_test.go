@@ -87,8 +87,8 @@ func TestTriggerOverlapSurvivesReopenAndSettlesOnce(t *testing.T) {
 	if err = a.RecoverTriggerSlots(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if k, _, err := a.TakeReadyTrigger(ctx); err != nil || k != "" {
-		t.Fatal(k, err)
+	if ready, err := a.TriggersInLine(ctx); err != nil || len(ready) != 0 {
+		t.Fatal(ready, err)
 	}
 	open, err := a.OpenDeliveries(ctx)
 	if err != nil || len(open) != 1 || open[0].Payload != "" || open[0].State != "sent" {
@@ -99,13 +99,10 @@ func TestTriggerOverlapSurvivesReopenAndSettlesOnce(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if k, id, e := a.TakeReadyTrigger(ctx); k != key || id != "last" || e != nil {
-		t.Fatal(k, id, e)
+	if ready, e := a.TriggersInLine(ctx); len(ready) != 1 || ready[0] != (TriggerPlace{key, "last"}) || e != nil {
+		t.Fatal(ready, e)
 	}
-	if k, _, e := a.TakeReadyTrigger(ctx); e != nil || k != "" {
-		t.Fatal(k, e)
-	}
-	if err = a.ReleaseUnsentTrigger(ctx, key); err != nil {
+	if err = a.LeaveLine(ctx, "last"); err != nil {
 		t.Fatal(err)
 	}
 	if ok, e := a.ReserveTrigger(ctx, key, "next", true); !ok || e != nil {

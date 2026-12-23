@@ -140,8 +140,16 @@ func beginRun(ctx context.Context, h *Hub, tr domain.Trigger, runs []store.Trigg
 	}
 	now := h.now()
 	key := strings.TrimSpace(tr.CoalesceKey)
+	due := goesByClock(tr) && !tr.NextRunAt.After(now)
+	if err := lastRunOver(ctx, h, tr, runs, !due); err != nil {
+		return false, err
+	}
+	into, err := goesOnIn(ctx, h, tr, runs)
+	if err != nil {
+		return false, err
+	}
 	f := store.Firing{Trigger: tr.ID, Key: key, At: now, Trial: true}
-	if goesByClock(tr) && !tr.NextRunAt.After(now) {
+	if due {
 		f.Trial, f.Due, f.Last = false, tr.NextRunAt, tr.Kind == "once"
 		if !f.Last {
 			if f.Next, err = computeInitialNextRun(tr.Kind, tr.ScheduleExpr, now); err != nil {
@@ -166,18 +174,10 @@ func beginRun(ctx context.Context, h *Hub, tr domain.Trigger, runs []store.Trigg
 				_ = h.store.ReleaseUnsentTrigger(context.WithoutCancel(ctx), key)
 			}
 		}()
-	} else {
-		for _, r := range runs {
-			if r.Live {
-				return false, errStillRunning
-			}
-		}
-		if waits, err := h.store.TriggerWaits(ctx, tr.ID); err != nil || waits {
-			return false, cmp.Or(err, errStillRunning)
-		}
 	}
 	req := SendRequest{
 		firing:         &f,
+		ThreadID:       into,
 		title:          fmt.Sprintf("%s · %s", tr.Name, now.Local().Format("01-02 15:04")),
 		Channel:        "trigger",
 		ExternalChatID: "trigger:" + string(tr.ID),
@@ -187,17 +187,31 @@ func beginRun(ctx context.Context, h *Hub, tr domain.Trigger, runs []store.Trigg
 		Tier:           cmp.Or(tr.Tier, defaultTaskTier),
 		Prompt:         cmp.Or(strings.TrimSpace(tr.Prompt), tr.Name),
 	}
-	if req.ThreadID, err = goesOnIn(ctx, h, tr, runs); err != nil {
-		return false, err
-	}
 	res, err := h.Send(ctx, req)
 	if err == nil && !f.Saved { // the same words wait in that conversation already
 		err = errStillRunning
 	}
 	if f.Saved {
+		_ = h.store.LeaveLine(context.WithoutCancel(ctx), tr.ID) // this is the run it stood in line for
 		h.bus.Publish("trigger.fired", map[string]any{"trigger_id": tr.ID, "thread_id": res.ThreadID})
 	}
 	return f.Saved, err
+}
+
+// lastRunOver makes a task wait for its own last run, whatever key it has been given
+// since. A press of the button gets in line behind that if the run has a key.
+func lastRunOver(ctx context.Context, h *Hub, tr domain.Trigger, runs []store.TriggerRun, pressed bool) error {
+	busy, err := h.store.TriggerWaits(ctx, tr.ID)
+	for _, r := range runs {
+		if busy = busy || r.Live; err == nil && r.Live && r.Key != "" && pressed {
+			err = h.store.GetInLine(ctx, r.Key, tr.ID)
+		}
+	}
+	if err != nil || !busy {
+		return err
+	}
+	h.bus.Publish("trigger.coalesced", map[string]any{"trigger_id": tr.ID})
+	return errStillRunning
 }
 
 // goesOnIn is the conversation a task runs in, or none for a new one.
@@ -286,7 +300,7 @@ func heldUp(ctx context.Context, h *Hub, tr domain.Trigger, runs []store.Trigger
 		}
 		tr.NextRunAt = next
 	}
-	if tr.Kind == "once" || keyed || followsClock(tr.Kind, tr.ScheduleExpr) {
+	if keepsItsTurn(tr) {
 		for tr.Kind != "once" {
 			next, err := computeInitialNextRun(tr.Kind, tr.ScheduleExpr, tr.NextRunAt)
 			if err != nil || next.After(now) {
@@ -301,6 +315,11 @@ func heldUp(ctx context.Context, h *Hub, tr domain.Trigger, runs []store.Trigger
 	if !tr.NextRunAt.Equal(due) || tr.State.Waits != waits {
 		saveTrigger(ctx, h, tr)
 	}
+}
+
+// keepsItsTurn tells the tasks that go off late rather than not at all.
+func keepsItsTurn(tr domain.Trigger) bool {
+	return tr.Kind == "once" || strings.TrimSpace(tr.CoalesceKey) != "" || followsClock(tr.Kind, tr.ScheduleExpr)
 }
 
 // refuseTrigger is for a task that cannot run the way it is.
@@ -417,10 +436,6 @@ func (h *Hub) FireTriggerByID(ctx context.Context, id domain.TriggerID) (tr doma
 	}
 	if skipped = errors.Is(err, errStillRunning); skipped {
 		err = nil
-		if strings.TrimSpace(tr.CoalesceKey) != "" { // it goes off once more after that
-			tr.CoalescedCount++
-			saveTrigger(ctx, h, tr)
-		}
 	}
 	if now, e := h.store.GetTrigger(ctx, id); e == nil {
 		tr = now
@@ -455,32 +470,48 @@ func callOff(ctx context.Context, h *Hub, id domain.TriggerID) error {
 	return err
 }
 
+// runsAgain tells whether a task goes off by itself once what is in its way is over.
+func runsAgain(ctx context.Context, h *Hub, tr domain.Trigger) bool {
+	in, err := h.store.InLine(ctx, "", tr.ID)
+	return err == nil && in || goesByClock(tr) && !tr.NextRunAt.After(h.now()) && keepsItsTurn(tr)
+}
+
 // drainReadyTriggers is for a button that was pressed during a run.
 func (h *Hub) drainReadyTriggers(ctx context.Context) {
 	if paused, _ := h.IsBudgetPaused(ctx); paused {
 		return
 	}
-	key, id, err := h.store.TakeReadyTrigger(ctx)
-	if err != nil || key == "" {
-		return
+	places, _ := h.store.TriggersInLine(ctx)
+	for _, p := range places {
+		takeTurn(ctx, h, p)
 	}
-	line := ownTrigger(h, id)
+}
+
+func takeTurn(ctx context.Context, h *Hub, p store.TriggerPlace) {
+	line := ownTrigger(h, p.Trigger)
 	line.Lock()
 	defer line.Unlock()
-	tr, err := h.store.GetTrigger(ctx, id)
-	wanted, e := h.store.InLine(ctx, key, id) // or the owner has just turned it off
-	if err != nil || e != nil || !wanted || tr.PausedByRestore || strings.TrimSpace(tr.CoalesceKey) != key {
-		_ = h.store.LeaveLine(ctx, id)
+	tr, err := h.store.GetTrigger(ctx, p.Trigger)
+	wanted, e := h.store.InLine(ctx, p.Key, p.Trigger) // or the owner has just turned it off
+	if err != nil || e != nil || !wanted || tr.PausedByRestore {
+		_ = h.store.LeaveLine(ctx, p.Trigger)
 		return
 	}
-	runs, err := h.store.TriggerRuns(ctx, id)
+	runs, err := h.store.TriggerRuns(ctx, p.Trigger)
 	if err == nil {
 		_, err = beginRun(ctx, h, tr, runs)
 	}
-	due := goesByClock(tr) && !tr.NextRunAt.After(h.now()) // and is tried again for that
-	if err != nil && !due && !errors.Is(err, errStillRunning) && !errors.Is(err, context.Canceled) {
-		tr.LastError = say.T("排在后面的那次没跑成：%s", firstSentence(failureReason(ctx, h, err)))
-		saveTrigger(ctx, h, tr)
+	var wait waitError
+	switch {
+	case err == nil || errors.Is(err, context.Canceled):
+	case errors.Is(err, errStillRunning) || errors.As(err, &wait):
+		_ = h.store.LetPass(ctx, p.Key, p.Trigger)
+	default:
+		_ = h.store.LeaveLine(ctx, p.Trigger)
+		if !goesByClock(tr) || tr.NextRunAt.After(h.now()) { // or it is tried again for that
+			tr.LastError = say.T("排在后面的那次没跑成：%s", firstSentence(failureReason(ctx, h, err)))
+			saveTrigger(ctx, h, tr)
+		}
 	}
 }
 

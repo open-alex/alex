@@ -260,6 +260,8 @@ test.describe("从页面交代一件定时的事", () => {
     await expect(page.getByText("开始运行「巡检」")).toBeVisible();
     await button(row(page, "巡检"), "立即运行").click();
     await expect(page.getByText("上一轮还没跑完，等它做完再跑一次")).toBeVisible();
+    await expect(row(page, "巡检")).toContainText("正在执行");
+    await expect(row(page, "巡检")).not.toContainText("跳过");
     await capture(page, "in-line");
     await button(page, "编辑 巡检").click();
     await drawer(page).getByLabel("任务名称").fill("勤巡检");

@@ -46,7 +46,7 @@ func (s *Store) ReserveTrigger(ctx context.Context, key string, id domain.Trigge
 		next = cmp.Or(me, next)
 	case state == "active" && next != "" && next != id:
 		holder, next, state = next, me, "ready"
-	case state == "reserved" && holder != id:
+	case (state == "reserved" || state == "waiting") && holder != id:
 		first, next = true, cmp.Or(next, holder)
 	default:
 		first = true
@@ -65,10 +65,25 @@ func (s *Store) ReserveTrigger(ctx context.Context, key string, id domain.Trigge
 	return first, tx.Commit()
 }
 
-// InLine tells whether a task still has its place for a key.
+// InLine tells whether a task still has its place for a key, or for any if that is
+// empty.
 func (s *Store) InLine(ctx context.Context, key string, id domain.TriggerID) (in bool, err error) {
-	err = s.reader.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM trigger_runs WHERE key=?1 AND (trailing=?2 OR trigger_id=?2 AND state<>'active'))`, key, id).Scan(&in)
+	err = s.reader.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM trigger_runs WHERE ?1 IN (key,'') AND (trailing=?2 OR trigger_id=?2 AND state<>'active'))`, key, id).Scan(&in)
 	return in, err
+}
+
+// GetInLine gives a task the place behind the run that has a key now.
+func (s *Store) GetInLine(ctx context.Context, key string, id domain.TriggerID) error {
+	_, err := s.writer.ExecContext(ctx, `UPDATE trigger_runs SET trailing=? WHERE key=? AND state='active'`, id, key)
+	return err
+}
+
+// LetPass keeps the place of a task that cannot begin yet although it is its turn.
+// Others with the same key go first meanwhile.
+func (s *Store) LetPass(ctx context.Context, key string, id domain.TriggerID) error {
+	_, err := s.writer.ExecContext(ctx, `UPDATE trigger_runs SET state=CASE trailing WHEN '' THEN 'waiting' ELSE 'ready' END,
+ trigger_id=CASE trailing WHEN '' THEN trigger_id ELSE trailing END,trailing=CASE trailing WHEN '' THEN '' ELSE trigger_id END WHERE key=? AND trigger_id=? AND state<>'active'`, key, id)
+	return err
 }
 
 // LeaveLine gives up the place of a task, whatever key that is for. A run of it
@@ -141,14 +156,27 @@ func (s *Store) RecoverTriggerSlots(ctx context.Context) error {
 	return err
 }
 
-func (s *Store) TakeReadyTrigger(ctx context.Context) (string, domain.TriggerID, error) {
-	var key, id string
-	err := s.writer.QueryRowContext(ctx, `UPDATE trigger_runs SET state='reserved' WHERE key=(
-  SELECT key FROM trigger_runs WHERE state='ready' ORDER BY rowid LIMIT 1) RETURNING key,trigger_id`).Scan(&key, &id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", "", nil
+// TriggerPlace is a task that goes off once more when its turn comes.
+type TriggerPlace struct {
+	Key     string
+	Trigger domain.TriggerID
+}
+
+// TriggersInLine lists those whose turn has come.
+func (s *Store) TriggersInLine(ctx context.Context) (out []TriggerPlace, err error) {
+	rows, err := s.reader.QueryContext(ctx, `SELECT key,trigger_id FROM trigger_runs WHERE state IN ('ready','waiting') ORDER BY rowid`)
+	if err != nil {
+		return nil, err
 	}
-	return key, domain.TriggerID(id), err
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var p TriggerPlace
+		if err := rows.Scan(&p.Key, &p.Trigger); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
 }
 
 func bindTrigger(ctx context.Context, tx *sql.Tx, key string, sid domain.SessionID) error {

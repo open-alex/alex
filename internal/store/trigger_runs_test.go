@@ -115,8 +115,8 @@ func TestKeyOfALostRunIsFree(t *testing.T) {
 				t.Fatal(err)
 			}
 			reserve("me", trailing != "another")
-			if key, id, err := s.TakeReadyTrigger(ctx); err != nil || trailing == "another" && id != "another" || trailing != "another" && key != "" {
-				t.Fatalf("%q %q %v", key, id, err)
+			if ready, err := s.TriggersInLine(ctx); err != nil || len(ready) != 0 != (trailing == "another") || trailing == "another" && ready[0].Trigger != "another" {
+				t.Fatalf("%+v %v", ready, err)
 			}
 		})
 	}
@@ -140,8 +140,8 @@ func TestTasksTakeTurnsWithAKey(t *testing.T) {
 	}
 	next := func(want domain.TriggerID) {
 		t.Helper()
-		if _, id, err := s.TakeReadyTrigger(ctx); id != want || err != nil {
-			t.Fatalf("next is %q, want %q %v", id, want, err)
+		if ready, err := s.TriggersInLine(ctx); err != nil || len(ready) > 1 || len(ready) == 0 != (want == "") || want != "" && ready[0].Trigger != want {
+			t.Fatalf("next is %+v, want %q %v", ready, want, err)
 		}
 	}
 	run := func(n string) func() {
@@ -167,7 +167,8 @@ func TestTasksTakeTurnsWithAKey(t *testing.T) {
 	reserve("b", true, true)
 	end = run("2")
 	end()
-	next("a") // which is not through yet when b asks again
+	next("a")
+	reserve("a", true, true) // which is not through yet when b asks again
 	reserve("b", true, true)
 	end = run("3")
 	in, err := s.InLine(ctx, "ci", "a")
@@ -180,7 +181,24 @@ func TestTasksTakeTurnsWithAKey(t *testing.T) {
 	reserve("a", false, false) // b goes on all the same
 	end()
 	next("")
-	reserve("a", false, true)
+	reserve("a", true, true)
+	pass := func(id domain.TriggerID) {
+		t.Helper()
+		if err := s.LetPass(ctx, "ci", id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pass("a") // it cannot begin yet, and nobody else is there
+	next("a")
+	reserve("b", true, true) // so it does not hold up b
+	end = run("4")
+	end()
+	next("a")
+	reserve("b", true, false)
+	pass("a")
+	next("b")
+	pass("b")
+	next("a")
 }
 
 // Turns did not always say whose run they are, and an executor that took over began

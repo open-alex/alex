@@ -114,7 +114,7 @@ func TestRunStaysARunOnItsWay(t *testing.T) {
 // The device was too busy to begin, so the words of the task wait. They are still its
 // run, and the next one does not go off beside it.
 func TestRunThatADeviceTurnedAwayStaysOne(t *testing.T) {
-	for _, key := range []string{""} {
+	for _, key := range []string{"", "nightly"} {
 		h, mac := ownerDesk(t)
 		setTestNow(h, evening(0))
 		id := newTask(t, h, map[string]any{"kind": "cron", "schedule_expr": "15,30 20 * * *", "coalesce_key": key})

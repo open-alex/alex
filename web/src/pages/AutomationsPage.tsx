@@ -67,7 +67,7 @@ export function AutomationsPage() {
     mutationFn: (id: string) => api.fireTrigger(id),
     onSuccess: (res) => {
       void qc.invalidateQueries({ queryKey: ["triggers"] });
-      flash(!res.coalesced ? t`开始运行「${res.trigger.name}」` : res.trigger.coalesce_key ? t`上一轮还没跑完，等它做完再跑一次` : t`上一轮还没跑完，没有再开一轮`);
+      flash(!res.coalesced ? t`开始运行「${res.trigger.name}」` : res.again ? t`上一轮还没跑完，等它做完再跑一次` : t`上一轮还没跑完，没有再开一轮`);
     },
     onError: (e: Error) => setActionMsg(t`没跑成：${e.message}`),
   });
