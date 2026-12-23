@@ -342,7 +342,7 @@ stateDiagram-v2
 ### 系统触发流转
 - **`Hub` 升级**：先自动生成逻辑真源快照（DB + `Memory` + 加密 `Vault`）→ 优雅停机并启动新二进制 → 自动执行显式版本化 `SchemaMigration` → 各 `Node` 保持原 `Session` 运行，自动重连新 `Hub` 完成对账；
 - **`Node` 升级**：先自动进入 `draining` 排空（等待当前活跃 `Session` 收尾或由用户确认强制中止）→ 替换二进制并重启 → 重连 `Hub` 重新上报版本号和最新探测到的 `Harness × Model`；
-- **混版本兼容**：`Hub` 与 `Node` 握手必须校验 `protocol_version`（不兼容直接拒连）。设备页写「连不上」，并说明是哪一边旧、该更新哪一台，更新后设备自己连回来。凭据不对时也写明，并请本人用同一个名字重新配对。拒连的设备不顶掉同名的在线连接。通过后协商 `capability_flags`；
+- **混版本兼容**：`Hub` 与 `Node` 握手必须校验 `protocol_version`（不兼容直接拒连）。设备页写「连不上」，并说明是哪一边旧、该更新哪一台，更新后设备自己连回来。有电脑用不对的凭据来连时，写明最近一次是几点，不再来就在 10 分钟后消失，设备本身仍显示离线。那就是这台设备时，用同一个名字重新配对。拒连的设备不顶掉同名的在线连接。通过后协商 `capability_flags`；
 - **外部 CLI 升级**：`Node` 检测到外部 CLI 二进制版本变化时自动重新探测能力与支持的 `Model`，更新上报给 `Hub`；
 - **执行器装了但起不来**：设备启动和刷新目录时都真的跑一次 `--version`，6 秒没反应就记 `stuck`，页面写「启动没反应」，不派任务过去。之后每分钟再试一次，恢复了用 `node.harnesses` 报给 Hub，自动用回来；
 - **极简换机与简化恢复**：全部逻辑真源位于 `Hub`（`Node` 无长期核心状态，且 `cache/sag2.db` 可重建）；`v0.1` 起提供加密 `BackupSnapshot` + 首次启动导出的**恢复密钥文件**，`v0.4` 补充 **Litestream** 增量 WAL 同步。执行 **`alex hub restore`** 恢复旧快照后只做两件事：**全局暂停 `Trigger`、未发出的 `Outbox` 标为 `needs_review` 等 Owner 确认后再发**；Node 上报 Hub 不认识的会话一律标 `outcome_unknown`，Client 重新拉全量快照（详见 [storage-and-knowledge.md](storage-and-knowledge.md)）。

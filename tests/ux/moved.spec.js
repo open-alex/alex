@@ -68,7 +68,7 @@ test("换了一台电脑，恢复后打开原来的对话接着说，能收到�
 test.describe("从自己的域名进来", () => {
   test.use({ entry: "domain" });
   for (const width of [390, 1440]) {
-    test(width + "px 设备带来的凭据不对时写明原因，用同一个名字重新配对后还是原来那台", async ({ page, request, site }) => {
+    test(width + "px 有电脑用不对的凭据来连时写明，设备仍显示离线，用同一个名字重新配对后还是原来那台", async ({ page, request, site }) => {
       await page.setViewportSize({ width, height: 900 });
       const paired = await (await request.post("/api/v1/nodes/pair", { data: { name: "书房电脑", labels: { alias: "小黑" } } })).json();
       const home = await folder();
@@ -77,8 +77,10 @@ test.describe("从自己的域名进来", () => {
       const row = () => page.locator('[data-node-version="书房电脑"]:visible');
       try {
         await page.goto("/nodes");
-        await expect(row()).toHaveText("版本未知，Alex 不认这台设备带来的凭据，连不上。点「配对设备」填同一个名字，再到那台电脑上运行给出的命令");
-        await expect(page.locator("main").getByText("连不上", { exact: true }).locator("visible=true")).not.toHaveCount(0);
+        await expect(row()).toHaveText(/^版本未知，有一台电脑用不对的凭据来连，最近一次在 \d\d:\d\d，没有让它连上。如果那就是这台设备，点「配对设备」填同一个名字，再到那台电脑上运行给出的命令$/);
+        // Whoever that was, the device itself is only not here.
+        await expect(page.locator("main").getByText("离线", { exact: true }).locator("visible=true")).not.toHaveCount(0);
+        await expect(page.locator("main").getByText("连不上", { exact: true }).locator("visible=true")).toHaveCount(0);
         expect(await page.locator("main").evaluate((m) => m.scrollWidth - m.clientWidth)).toBeLessThanOrEqual(1);
         await row().scrollIntoViewIfNeeded();
         await capture(page, "strange");

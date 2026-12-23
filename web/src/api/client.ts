@@ -521,7 +521,8 @@ export interface NodeInfo {
   Commit?: string;
   Labels: Record<string, string> | null;
   Status: string;
-  Refused?: string;
+  /** Why a connection of this device was turned away. A stranger says nothing about the device itself. */
+  Refused?: { Why: string; Stranger: boolean };
   LastSeenAt: string;
   LastHubEventSeq: number;
   Harnesses: NodeHarness[] | null;

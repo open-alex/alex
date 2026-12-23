@@ -231,6 +231,12 @@ type Persona struct {
 	CreatedAt            time.Time
 }
 
+// Refusal tells the owner why a connection of a device was turned away.
+type Refusal struct {
+	Why      string
+	Stranger bool // it came without the credentials of the device, which may be fine
+}
+
 type Node struct {
 	ID              NodeID
 	Name            string
@@ -240,7 +246,7 @@ type Node struct {
 	Commit          string
 	AuthTokenHash   string `json:"-"` // credential verifier; never serialized to API/CLI output
 	Status          NodeStatus
-	Refused         string // why its program cannot talk to this Hub, for the owner; not stored
+	Refused         *Refusal `json:",omitempty"` // not stored
 	LastSeenAt      time.Time
 	LastHubEventSeq int64
 	Harnesses       []NodeHarness

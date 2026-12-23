@@ -82,10 +82,12 @@ type NodeHub struct {
 	onLeftOut func(ctx context.Context, ev protocol.NodeEventParams)
 	silence   time.Duration
 	retry     time.Duration // first pause before a record that could not be stored is asked for again
+	noticeFor time.Duration // how long the page says that a stranger came
 
 	mu         sync.RWMutex
 	conns      map[domain.NodeID]*nodeConn
-	refused    map[domain.NodeID]int // the protocol each device spoke when it was turned away, or strange
+	refused    map[domain.NodeID]int       // the protocol each device spoke when it was turned away
+	strangers  map[domain.NodeID]time.Time // when somebody last came without the credentials
 	pendingRPC map[string]rpcWaiter
 }
 
@@ -129,6 +131,8 @@ func NewNodeHub(st *store.Store, gw *MCPGateway, slots *SlotManager, onEvent Eve
 		retry:      time.Second,
 		conns:      make(map[domain.NodeID]*nodeConn),
 		refused:    make(map[domain.NodeID]int),
+		strangers:  make(map[domain.NodeID]time.Time),
+		noticeFor:  10 * time.Minute,
 		pendingRPC: make(map[string]rpcWaiter),
 	}
 	slots.away = func(id domain.NodeID) bool { return !nh.IsOnline(id) }
@@ -159,7 +163,7 @@ func (nh *NodeHub) ServeWS(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil || store.HashToken(tok) != node.AuthTokenHash {
 		if err == nil {
-			nh.refuse(r.Context(), node.ID, protocol.NodeRegisterParams{ProtocolVersion: strange})
+			nh.stranger(r.Context(), node.ID)
 		}
 		http.Error(w, "invalid node credentials", http.StatusUnauthorized)
 		return
@@ -326,6 +330,7 @@ func (nh *NodeHub) handleMessage(ctx context.Context, nc *nodeConn, nodeID domai
 		nc.registered = true
 		nc.reportedActive = p.ActiveSessionIDs
 		delete(nh.refused, nodeID)
+		delete(nh.strangers, nodeID)
 		nh.mu.Unlock()
 		nh.attachConn(nodeID, nc)
 		cur, err := nh.store.GetNode(ctx, nodeID)

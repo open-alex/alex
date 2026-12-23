@@ -2,11 +2,14 @@ import { t } from "@lingui/core/macro";
 import type { NodeInfo, VersionInfo } from "@/api/client";
 import { Badge } from "@/components/affect/badge-clean";
 
+export const cannotConnect = (node: NodeInfo) => Boolean(node.Refused && !node.Refused.Stranger);
+
 export function NodeState({ node, className }: { node: NodeInfo; className?: string }) {
   const online = node.Status === "online";
+  const barred = cannotConnect(node);
   return (
-    <Badge size="sm" tone={online ? "success" : node.Refused ? "warning" : "neutral"} dot className={className}>
-      {online ? t`在线` : node.Refused ? t`连不上` : t`离线`}
+    <Badge size="sm" tone={online ? "success" : barred ? "warning" : "neutral"} dot className={className}>
+      {online ? t`在线` : barred ? t`连不上` : t`离线`}
     </Badge>
   );
 }
@@ -28,7 +31,7 @@ export function buildHint(version: string, commit: string | undefined, alex: { v
 }
 
 function versionHint(node: NodeInfo, alex?: VersionInfo): string {
-  if (node.Refused) return node.Refused;
+  if (node.Refused) return node.Refused.Why;
   if (!node.Version) return node.Status === "online" ? t`这台设备要更新` : t`连上后才知道`;
   return alex ? buildHint(node.Version, node.Commit, alex) : "";
 }
