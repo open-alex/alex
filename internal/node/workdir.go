@@ -35,6 +35,12 @@ type WorktreeRecord struct {
 	Dirty        bool   `json:"dirty"`
 	AheadCommits int    `json:"ahead_commits"`
 	Working      bool   `json:"working,omitempty"` // a turn runs there, or broke off and nobody has looked since
+
+	back bool // all of it is in the owner's directory
+
+	// noted has the device keep what is written into the owner's directory as work
+	// of the conversation, which it can show and undo. It returns once that begins.
+	noted func(context.Context) (func(), error)
 }
 
 // WorktreeFileStat summarizes line additions/deletions for a single file in a diff.
@@ -65,6 +71,12 @@ type WorktreeDiff struct {
 	Clipped      bool               `json:"clipped,omitempty"`   // there is more than is listed here
 	CanUndo      bool               `json:"can_undo,omitempty"`  // the last turn's changes can be taken out again
 	UndoNote     string             `json:"undo_note,omitempty"` // or why not
+	Whole        bool               `json:"whole,omitempty"`     // of all the turns, not only of the last one
+	Shared       bool               `json:"shared,omitempty"`    // others worked in the same directory meanwhile
+	Both         []string           `json:"both,omitempty"`      // of a copy: the owner's have changed as well, and both changes stay
+	Clash        []string           `json:"clash,omitempty"`     // of a copy: they do not go together, so these do not go back
+
+	left []string // of a copy: what the owner's directory has not
 }
 
 // WorktreeMergeResult summarizes a merge from a session worktree into its repo_root.
@@ -75,6 +87,10 @@ type WorktreeMergeResult struct {
 	MergedCommit bool     `json:"merged_commit"`
 	AppliedPatch bool     `json:"applied_patch"`
 	CopiedFiles  []string `json:"copied_files,omitempty"`
+	Files        []string `json:"files,omitempty"` // put back one by one, without the commits
+	Both         []string `json:"both,omitempty"`  // of these, changed on both sides
+	Left         []string `json:"left,omitempty"`  // not put back, the owner's have changed in the same place
+	Commits      int      `json:"commits,omitempty"`
 	Cleaned      bool     `json:"cleaned"`
 	Problem      string   `json:"problem,omitempty"` // why the directory is still there
 }
@@ -386,15 +402,24 @@ func ListJournalWorktrees(ctx context.Context, journalPath, nodeName string) ([]
 	return out, nil
 }
 
-// DeleteJournalWorktree removes a worktree entry from a node's journal.db.
-func DeleteJournalWorktree(ctx context.Context, journalPath, worktreePath string) error {
-	dsn := fmt.Sprintf("file:%s?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)", journalPath)
+// DeleteJournalWorktree removes a worktree entry from a node's journal.db. The
+// conversation hears of it with its next turn.
+func DeleteJournalWorktree(ctx context.Context, rec WorktreeRecord) error {
+	dsn := fmt.Sprintf("file:%s?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)", rec.JournalPath)
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = db.Close() }()
-	_, err = db.ExecContext(ctx, `DELETE FROM active_worktrees WHERE worktree_path = ?`, worktreePath)
+	since := copyDropped
+	if rec.back {
+		since = copyBack
+	}
+	if _, err = db.ExecContext(ctx, copySchema+`INSERT OR REPLACE INTO files_since(session_id, what)
+		SELECT session_id, ? FROM active_worktrees WHERE worktree_path = ?`, since, rec.WorktreePath); err != nil {
+		return err
+	}
+	_, err = db.ExecContext(ctx, `DELETE FROM active_worktrees WHERE worktree_path = ?`, rec.WorktreePath)
 	return err
 }
 
@@ -413,6 +438,9 @@ func DiffWorktree(ctx context.Context, rec WorktreeRecord) (WorktreeDiff, error)
 	if out.Branch = currentBranch(ctx, rec.WorktreePath); out.Branch == "" {
 		short, _ := g.run(ctx, "rev-parse", "--short", "HEAD")
 		out.Branch = "detached@" + short
+	}
+	if start := rec.begunFrom(ctx); start != "" {
+		return out, rec.showCopy(ctx, start, &out)
 	}
 	base := head
 	if out.AheadCommits, _ = countAheadCommits(ctx, rec.RepoRoot, rec.WorktreePath); out.AheadCommits > 0 {

@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
@@ -12,18 +14,20 @@ import (
 	"github.com/open-alex/alex/internal/say"
 )
 
-// changesOf is what the work of a session changed in the files of its device.
-func changesOf(ctx context.Context, h *Hub, sess domain.Session) (out node.WorktreeDiff, err error) {
-	err = askChanges(ctx, h, sess, protocol.MethodTurnChanges, protocol.TurnUndoRequest{SessionID: sess.ID}, &out)
-	// A directory of its own on this very machine can be read without the device.
-	if rec, e := h.findWorktreeForSession(ctx, sess); e == nil {
-		if err != nil {
-			out, err = node.DiffWorktree(ctx, rec)
+// changesOf is what the work of a session changed in the files of its device: of
+// all its turns, or only of the last one.
+func changesOf(ctx context.Context, h *Hub, sess domain.Session, of string) (out node.WorktreeDiff, err error) {
+	err = askChanges(ctx, h, sess, protocol.MethodTurnChanges, protocol.TurnUndoRequest{SessionID: sess.ID, Of: of}, &out)
+	if err != nil {
+		// A directory of its own on this very machine can be read without the device.
+		if rec, e := h.findWorktreeForSession(ctx, sess); e == nil {
+			if out, err = node.DiffWorktree(ctx, rec); err == nil {
+				err = out.AddLosses(ctx)
+			}
+			return out, err
 		}
-		if err == nil {
-			err = out.AddLosses(ctx)
-		}
-		return out, err
+	} else if sess.WorktreePath != "" && !out.Isolated && of != protocol.LastTurn && h.AtRest(ctx, sess.ThreadID) {
+		return out, h.store.ForgetWorktree(ctx, sess) // it went some other way
 	}
 	switch {
 	case errors.Is(err, errNodeOffline):
@@ -39,6 +43,9 @@ func changesOf(ctx context.Context, h *Hub, sess domain.Session) (out node.Workt
 // undoTurn has the device put back what the last turn changed. Without a turn
 // it only says what that would be. It worked only if the device says so.
 func undoTurn(ctx context.Context, h *Hub, sess domain.Session, turn string, leave bool) (out protocol.TurnUndone, err error) {
+	if turn != "" {
+		ctx = context.WithoutCancel(ctx) // the device goes on, even if nobody waits for the answer
+	}
 	err = askChanges(ctx, h, sess, protocol.MethodTurnUndo, protocol.TurnUndoRequest{SessionID: sess.ID, Turn: turn, Leave: leave}, &out)
 	switch {
 	case errors.Is(err, errNodeOffline):
@@ -52,12 +59,26 @@ func undoTurn(ctx context.Context, h *Hub, sess domain.Session, turn string, lea
 	case err == nil && out.Turn == "", err == nil && turn != "" && !out.Done:
 		err = say.Errorf("设备没有说改回来了，请先核对")
 	}
+	if err == nil && out.Done && !leave && !out.Index {
+		sayFiles(ctx, h, sess, tookBack(out))
+	}
 	return out, err
+}
+
+func tookBack(done protocol.TurnUndone) string {
+	said := []string{say.T("上面这次改动撤销了：%s 已经改回那之前的样子", listed(slices.Concat(done.Back, done.Removed)))}
+	if done.Committed {
+		said = append(said, say.T("那次提交还在，改回来的内容还没有提交"))
+	}
+	if done.AsideFiles > 0 {
+		said = append(said, say.T("撤销前的样子留在设备上的 %s 里", done.Aside))
+	}
+	return strings.Join(said, say.T("。"))
 }
 
 func askChanges(ctx context.Context, h *Hub, sess domain.Session, method string, q protocol.TurnUndoRequest, out any) error {
 	wait := 25 * time.Second // the device gives up after 20 and says so itself
-	if q.Turn != "" {
+	if q.Turn != "" || method == protocol.MethodPutBack || method == protocol.MethodDropCopy {
 		wait = 2*time.Minute + wait // but not on what it has begun
 	}
 	raw, err := h.nodes.callRPC(ctx, sess.NodeID, method, q, wait)

@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -176,6 +177,9 @@ func (d *Daemon) changesEnd(ctx context.Context, sid domain.SessionID, late bool
 			n.Why = cmp.Or(n.Why, whyShared)
 		}
 		n.Of = ended.after
+		if err := d.widen(ctx, sid, n.dir(c.root), c, ended, n.Why == whyShared); err != nil {
+			Log.Printf("%q can only show the last turn of %s: %v", d.cfg.NodeName, sid, err)
+		}
 	}
 	if err := d.journal.ended(ctx, sid, c, ended, n); err != nil {
 		return err
@@ -203,8 +207,12 @@ func (d *Daemon) lastTurn(ctx context.Context, sid domain.SessionID) (c turnChan
 	if where == "" {
 		return c, own, running, nil
 	}
-	if err := d.mayShow(where); err != nil {
-		return c, own, running, err
+	// The copy is the device's own. What of its disk may be looked at from outside
+	// does not keep the owner from the work that was done for him there.
+	if own.WorktreePath == "" || d.grant != nil {
+		if err := d.mayShow(where); err != nil {
+			return c, own, running, err
+		}
 	}
 	if !running && c.running != "" { // the device lost power, or the turn left too much to look through
 		if err := d.changesEnd(ctx, sid, true); err != nil {
@@ -216,8 +224,9 @@ func (d *Daemon) lastTurn(ctx context.Context, sid domain.SessionID) (c turnChan
 	return c, own, running, nil
 }
 
-// turnChanges is what the owner sees of a conversation's work on this device.
-func (d *Daemon) turnChanges(ctx context.Context, sid domain.SessionID) (out WorktreeDiff, err error) {
+// turnChanges is what the owner sees of a conversation's work on this device: of
+// all its turns or of the last one, see protocol.TurnUndoRequest.
+func (d *Daemon) turnChanges(ctx context.Context, sid domain.SessionID, of string) (out WorktreeDiff, err error) {
 	c, own, running, err := d.lastTurn(ctx, sid)
 	if err != nil {
 		return out, err
@@ -235,13 +244,21 @@ func (d *Daemon) turnChanges(ctx context.Context, sid domain.SessionID) (out Wor
 			}
 		}()
 	}
-	if own.WorktreePath != "" {
-		return DiffWorktree(ctx, own)
+	if own.WorktreePath != "" && of != protocol.LastTurn {
+		if out, err = DiffWorktree(ctx, own); err == nil {
+			err = out.AddLosses(ctx)
+		}
+		return out, err
 	}
-	if out.SessionID = string(sid); c.root == "" {
+	if out.SessionID, out.Whole = string(sid), of == protocol.AllTurns; c.root == "" {
 		return out, nil
 	}
 	out.WorktreePath, out.RepoRoot, out.Branch = c.root, c.root, currentBranch(ctx, c.root)
+	if of == protocol.AllTurns {
+		if done, err := d.showWhole(ctx, sid, c, &out); done || err != nil {
+			return out, err
+		}
+	}
 	if c.running != "" {
 		n, err := d.journal.note(ctx, sid, c.running)
 		if err != nil {
@@ -290,18 +307,31 @@ func (d *Daemon) mayShow(root string) error {
 }
 
 func (d *Daemon) serveChanges(ctx context.Context, c *websocket.Conn, msg protocol.WireMessage) {
-	ctx, cancel := context.WithTimeout(ctx, changesTime)
-	defer cancel()
 	var q protocol.TurnUndoRequest
 	var result any
 	err := json.Unmarshal(msg.Params, &q)
+	// Nobody is shown the changes while they are being taken back or put back.
+	lock, _ := d.moving.LoadOrStore(q.SessionID, &sync.RWMutex{})
+	if moving := lock.(*sync.RWMutex); q.Turn != "" || msg.Method == protocol.MethodPutBack || msg.Method == protocol.MethodDropCopy {
+		moving.Lock()
+		defer moving.Unlock()
+	} else {
+		moving.RLock()
+		defer moving.RUnlock()
+	}
+	ctx, cancel := context.WithTimeout(ctx, changesTime)
+	defer cancel()
 	switch {
 	case err != nil || q.SessionID == "":
 		err = errors.New("invalid params")
 	case msg.Method == protocol.MethodTurnUndo:
 		result, err = d.undoTurn(ctx, q)
+	case msg.Method == protocol.MethodPutBack:
+		result, err = d.putBack(ctx, q)
+	case msg.Method == protocol.MethodDropCopy:
+		result, err = d.dropCopy(ctx, q)
 	default:
-		result, err = d.turnChanges(ctx, q.SessionID)
+		result, err = d.turnChanges(ctx, q.SessionID, q.Of)
 	}
 	reply := protocol.WireMessage{ID: msg.ID}
 	if err != nil {

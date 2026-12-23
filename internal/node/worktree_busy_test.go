@@ -90,7 +90,7 @@ func TestNothingIsMergedWhereAnotherIsAtWork(t *testing.T) {
 			t.Fatalf("%s: the directory is gone", what)
 		}
 	}
-	const busy = "主目录里另一条对话正在做，等它做完再合并"
+	const busy = "你的目录里还有另一条对话没做完，也可能在等你批准。等它做完或者停下它，再放回去"
 	r.begin("while [ ! -e .git/go ]; do sleep .05; done; rm .git/go; echo mine > new.txt")
 	r.event(protocol.EventSessionStarted)
 	refused("a turn", busy)

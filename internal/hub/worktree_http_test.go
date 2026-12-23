@@ -104,9 +104,8 @@ func TestWorktreeHTTPContract(t *testing.T) {
 	}
 	RecordToolRun(sess.ID, ToolRunSummary{ID: "tr1", Tool: "read", Path: "f.txt", Status: "ok", DurationMS: 12})
 
-	// BuildThreadExtras returns tool_runs, worktree (ahead_count=1).
 	extras := h.BuildThreadExtras(ctx, sess)
-	if len(extras.ToolRuns) != 1 || extras.Worktree == nil || extras.Worktree.AheadCount != 1 {
+	if len(extras.ToolRuns) != 1 {
 		t.Fatalf("unexpected BuildThreadExtras: %+v", extras)
 	}
 
@@ -115,7 +114,7 @@ func TestWorktreeHTTPContract(t *testing.T) {
 	dRec := httptest.NewRecorder()
 	h.Handler() // ensure mux unused directly
 	h.HandleSessionWorktreeDiff(dRec, dReq, sess.ID)
-	if dRec.Code != http.StatusOK || !strings.Contains(dRec.Body.String(), "+committed") {
+	if dRec.Code != http.StatusOK || !strings.Contains(dRec.Body.String(), "+committed") || !strings.Contains(dRec.Body.String(), `"ahead_count":1`) {
 		t.Fatalf("unexpected worktree diff response: %d %s", dRec.Code, dRec.Body.String())
 	}
 
@@ -165,8 +164,8 @@ func TestWorktreeHTTPContract(t *testing.T) {
 	_ = j.RecordWorktree(ctx, wtPath, repo, "ses_wthttp")
 	_ = j.Close()
 	for text, says := range map[string]string{
-		"code\nout: 1\n":       "没有需要合并的改动。目录留着，因为这个仓库的过滤器去掉了 a.ipynb 里的一些内容",
-		"code\nmore\nout: 1\n": "改动已经合进去了。目录留着，因为这个仓库的过滤器去掉了 a.ipynb 里的一些内容",
+		"code\nout: 1\n":       "没有需要放回去的改动。副本还留着：这个仓库的过滤器去掉了 a.ipynb 里的一些内容",
+		"code\nmore\nout: 1\n": "改动已经放回去了。副本还留着：这个仓库的过滤器去掉了 a.ipynb 里的一些内容",
 	} {
 		runGit(repo, "reset", "-q", "--hard")
 		_ = os.WriteFile(filepath.Join(wtPath, "a.ipynb"), []byte(text), 0o644)

@@ -93,7 +93,7 @@ func (rec WorktreeRecord) quietIn(ctx context.Context, journal, dir string, whol
 	case slices.Contains(busy, domain.SessionID(rec.SessionID)):
 		return say.Errorf("这条对话还在做，先停下它")
 	case len(busy) > 0 && dir == rec.RepoRoot:
-		return say.Errorf("主目录里另一条对话正在做，等它做完再合并")
+		return say.Errorf("你的目录里还有另一条对话没做完，也可能在等你批准。等它做完或者停下它，再放回去")
 	case len(busy) > 0:
 		return say.Errorf("另一条对话正在这条对话的目录里做，等它做完再来")
 	}
@@ -171,13 +171,17 @@ func (out *WorktreeDiff) AddLosses(ctx context.Context) error {
 	own := gitDir{root: out.WorktreePath}
 	names, err := own.ignoredWithin(ctx)
 	out.Ignored, out.IgnoredKey = names, own.keyOf(names)
-	out.Losses, out.LossesKey = own.losses(ctx, out.RepoRoot, names)
+	pending := own.pending
+	if out.Whole { // has just been looked at
+		pending = func(context.Context, string) ([]string, error) { return out.left, nil }
+	}
+	out.Losses, out.LossesKey = own.losses(ctx, out.RepoRoot, names, pending)
 	return err
 }
 
 // losses tells what is in the directory of a session and nowhere else. key
 // stands for all that, and for the files Git ignores there, as it is now.
-func (g gitDir) losses(ctx context.Context, elsewhere string, ignored []string) (said []string, key string) {
+func (g gitDir) losses(ctx context.Context, elsewhere string, ignored []string, pending func(context.Context, string) ([]string, error)) (said []string, key string) {
 	blind := func(err error) {
 		if err != nil {
 			said = append(said, say.T("可能还有别的，没能看全（%s）", err))
@@ -191,7 +195,7 @@ func (g gitDir) losses(ctx context.Context, elsewhere string, ignored []string) 
 	if blind(err); now != "" {
 		said = append(said, say.T("正%s到一半", now))
 	}
-	files, err := g.uncommitted(ctx)
+	files, err := pending(ctx, elsewhere)
 	if blind(err); len(files) > 0 {
 		said = append(said, say.T("没提交的改动：%s", someFiles(files)))
 	}
@@ -212,6 +216,22 @@ func (g gitDir) losses(ctx context.Context, elsewhere string, ignored []string) 
 	said = append(said, inside...)
 	sum := sha256.Sum256([]byte(strings.Join(append(said, g.head(ctx), g.keyOf(slices.Concat(files, hidden, only, ignored))), "\x00")))
 	return said, hex.EncodeToString(sum[:8])
+}
+
+// pending is what a copy has and the owner's directory has not. A directory with
+// no such beginning has only what is not committed.
+func (g gitDir) pending(ctx context.Context, elsewhere string) ([]string, error) {
+	rec := WorktreeRecord{WorktreePath: g.root, RepoRoot: elsewhere}
+	start := rec.begunFrom(ctx)
+	if start == "" {
+		return g.uncommitted(ctx)
+	}
+	s, done, err := rec.stands(ctx, start)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+	return s.left(), nil
 }
 
 // uncommitted does not go by what the owner likes to be shown.
@@ -521,13 +541,20 @@ func MergeWorktree(ctx context.Context, rec WorktreeRecord, keep bool, agreed st
 	} else if now != "" {
 		return res, say.Errorf("这条对话的目录正%s到一半，先做完或放弃它再合并", now)
 	}
-	if currentBranch(ctx, repo.root) == "" {
-		return res, say.Errorf("主仓库现在不在任何分支上，合进去的提交会没有着落。先切到一个分支再合并")
-	}
-	if dirty, err := isGitDirty(ctx, repo.root); err != nil {
+	start := rec.begunFrom(ctx)
+	byFile, err := rec.byFile(ctx, start)
+	if err != nil {
 		return res, err
-	} else if dirty {
-		return res, say.Errorf("主仓库里还有没提交的改动，先提交好再合并")
+	}
+	if !byFile {
+		if currentBranch(ctx, repo.root) == "" {
+			return res, say.Errorf("主仓库现在不在任何分支上，合进去的提交会没有着落。先切到一个分支再合并")
+		}
+		if dirty, err := isGitDirty(ctx, repo.root); err != nil {
+			return res, err
+		} else if dirty {
+			return res, say.Errorf("主仓库里还有没提交的改动，先提交好再合并")
+		}
 	}
 	if err := own.noticed(ctx); err != nil {
 		return res, err
@@ -543,6 +570,9 @@ func MergeWorktree(ctx context.Context, rec WorktreeRecord, keep bool, agreed st
 		} else if len(ignored) > 0 && agreed != AnyIgnored && agreed != own.keyOf(ignored) {
 			return res, notAgreed(ignored)
 		}
+	}
+	if byFile {
+		return rec.carry(ctx, start, keep, itsGit, seen, res)
 	}
 	ahead, err := countAheadCommits(ctx, rec.RepoRoot, rec.WorktreePath)
 	if err != nil {
@@ -604,6 +634,11 @@ func MergeWorktree(ctx context.Context, rec WorktreeRecord, keep bool, agreed st
 	// From here on it goes through, even if nobody waits for the answer.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Minute)
 	defer cancel()
+	ended, err := rec.note(ctx)
+	if err != nil {
+		return res, err
+	}
+	defer ended()
 	if ahead > 0 {
 		if err := mergeCommits(ctx, repo, head); err != nil {
 			return res, err
@@ -636,6 +671,7 @@ func MergeWorktree(ctx context.Context, rec WorktreeRecord, keep bool, agreed st
 		return res, nil
 	}
 	// The work is in by now, whatever becomes of the directory.
+	rec.back = true
 	if err = dropWorktree(ctx, rec, itsGit, seen); err != nil {
 		res.Problem = err.Error()
 	}
@@ -765,7 +801,7 @@ func CleanWorktree(ctx context.Context, rec WorktreeRecord, force bool, agreed s
 	if err != nil {
 		return err
 	}
-	said, key := own.losses(ctx, rec.RepoRoot, ignored)
+	said, key := own.losses(ctx, rec.RepoRoot, ignored, own.pending)
 	if force && agreed != AnyIgnored && agreed != key {
 		if len(ignored) > 0 {
 			said = append(said, say.T("Git 忽略的：%s", someFiles(ignored)))
@@ -858,8 +894,11 @@ func forget(ctx context.Context, rec WorktreeRecord) error {
 	if err := RemoveWorktree(ctx, rec.RepoRoot, rec.WorktreePath); err != nil {
 		return err
 	}
+	if _, err := (gitDir{root: rec.RepoRoot}).run(ctx, "update-ref", "-d", refOfCopy(rec.WorktreePath)); err != nil {
+		return err
+	}
 	if rec.JournalPath != "" {
-		return DeleteJournalWorktree(ctx, rec.JournalPath, rec.WorktreePath)
+		return DeleteJournalWorktree(ctx, rec)
 	}
 	return nil
 }

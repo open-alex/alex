@@ -55,7 +55,7 @@ func undone(d protocol.TurnUndone) []string {
 func (r *changesRig) wantUndone(files ...string) protocol.TurnUndone {
 	r.t.Helper()
 	if diff, _ := r.ask(); !diff.CanUndo {
-		r.t.Fatal("does not offer to undo")
+		r.t.Fatalf("does not offer to undo: %s", diff.UndoNote)
 	}
 	done, refused := r.undo()
 	if refused != "" || !slices.Equal(undone(done), files) {

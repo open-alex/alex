@@ -183,8 +183,13 @@ func (d *Daemon) undoTurn(ctx context.Context, q protocol.TurnUndoRequest) (out 
 	if err := u.index(ctx); err != nil {
 		return out, say.Errorf("文件都已经改回来，只是暂存区里还留着这一轮的内容（%s）。再撤销一次就只清暂存区", trouble(err))
 	}
+	if err := d.tookBack(ctx, sid, u.g, u.Files); err != nil {
+		Log.Printf("%q still shows what was undone of %s: %v", d.cfg.NodeName, sid, err)
+	}
 	_, err = d.journal.db.ExecContext(ctx, `UPDATE turn_changes SET before_commit='', after_commit='' WHERE session_id=? AND after_commit=?`, string(sid), c.after)
-	out.Done = err == nil
+	if out.Done = err == nil; out.Done && !out.Index {
+		_, _ = d.journal.db.ExecContext(ctx, `INSERT OR REPLACE INTO files_since(session_id, what) VALUES(?, ?)`, string(sid), turnUndone)
+	}
 	return out, err
 }
 

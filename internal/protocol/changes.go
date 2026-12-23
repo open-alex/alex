@@ -10,6 +10,20 @@ const MethodTurnChanges = "hub.turn_changes"
 // conversation changed, or what that would come to.
 const MethodTurnUndo = "hub.turn_undo"
 
+// MethodPutBack asks a device to bring what a conversation did in a copy of the
+// owner's directory back there. MethodDropCopy asks to remove the copy.
+const (
+	MethodPutBack  = "hub.put_back"
+	MethodDropCopy = "hub.drop_copy"
+)
+
+// What to show of a conversation's changes. A device of an older version, and
+// one that is not told, shows those of the last turn.
+const (
+	AllTurns = "all"
+	LastTurn = "turn"
+)
+
 type TurnChangesRequest struct {
 	SessionID domain.SessionID `json:"session_id"`
 }
@@ -20,6 +34,11 @@ type TurnUndoRequest struct {
 	SessionID domain.SessionID `json:"session_id"`
 	Turn      string           `json:"turn,omitempty"`
 	Leave     bool             `json:"leave,omitempty"` // an undo that broke off, where it got stuck
+
+	Of     string `json:"of,omitempty"`     // of the changes to show
+	Keep   bool   `json:"keep,omitempty"`   // the copy, once all of it is back
+	Force  bool   `json:"force,omitempty"`  // drops what is only in the copy
+	Agreed string `json:"agreed,omitempty"` // the key of what goes with it, as it was shown
 }
 
 // Nothing is removed from the disk: what an undo takes out of the way goes to

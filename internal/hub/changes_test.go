@@ -51,7 +51,7 @@ func TestChangesOnAnotherDevice(t *testing.T) {
 					return
 				}
 				var msg protocol.WireMessage
-				if json.Unmarshal(data, &msg) == nil && msg.Method == protocol.MethodTurnChanges && string(msg.Params) == `{"session_id":"ses_far"}` {
+				if json.Unmarshal(data, &msg) == nil && msg.Method == protocol.MethodTurnChanges && string(msg.Params) == `{"session_id":"ses_far","of":"all"}` {
 					_ = c.Write(t.Context(), websocket.MessageText, []byte(`{"id":"`+msg.ID+`",`+reply+`}`))
 				}
 			}
@@ -183,7 +183,7 @@ func TestTheDirectoryOfARunningTurnStays(t *testing.T) {
 			t.Fatalf("%s: %d %s", what, w.Code, w.Body)
 		}
 	}
-	call("merge", nil, http.StatusConflict, "这条对话还在做，先停下它再合并")
+	call("merge", nil, http.StatusConflict, "这条对话还在做，先停下它再放回去")
 	call("clean", map[string]any{"force": true}, http.StatusConflict, "这条对话还在做，先停下它再清理")
 	mac.done(turn)
 	for !h.AtRest(t.Context(), res.ThreadID) {
@@ -268,16 +268,12 @@ func TestNothingIsMergedWhereAnotherConversationIsAtWork(t *testing.T) {
 	put(own, "周报.md", "写好了\n")
 	ends(besideSid, beside.ThreadID)
 
-	post(besideSid, "worktree/merge", nil, http.StatusConflict, "主目录里另一条对话正在做，等它做完再合并")
+	post(besideSid, "worktree/merge", nil, http.StatusConflict, "你的目录里还有另一条对话没做完")
 	if _, err := os.Stat(filepath.Join(repo, "周报.md")); err == nil {
 		t.Fatal("brought over all the same")
 	}
 	put(repo, "台账.md", "写好了\n")
 	ends(mainSid, main.ThreadID)
-	post(besideSid, "worktree/merge", nil, http.StatusConflict, "主仓库里还有没提交的改动")
-	if out, err := exec.CommandContext(t.Context(), "sh", "-c", "cd '"+repo+"'; git add .; git commit -qm more").CombinedOutput(); err != nil {
-		t.Fatalf("%v %s", err, out)
-	}
 	post(besideSid, "worktree/merge", nil, http.StatusOK, `"cleaned":true`)
 
 	w := webCall(t, h, http.MethodGet, "/api/v1/sessions/"+string(mainSid)+"/undo", nil, nil)

@@ -765,6 +765,13 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 		return SendResult{}, err
 	}
 	next := domain.Session{NodeID: node.ID, Harness: harness, Model: model, Effort: effort, PermissionMode: req.PermissionMode, CWD: cwd}
+	place, err := copyFor(priorSess, next, req.WriteIntent)
+	if err != nil {
+		return SendResult{}, err
+	}
+	if place.apart && priorSess != nil {
+		fresh = cmp.Or(fresh, say.T("你要这件事在副本里改"))
+	}
 	if req.adding != nil {
 		if priorSess == nil || fresh != "" || whyOther(*priorSess, next) != "" {
 			return SendResult{}, errNextTurn
@@ -836,15 +843,17 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	if exclusiveKey == "" && cwd != "." && req.PermissionMode != domain.PermPlan {
 		// A resumed native process cannot be moved to another checkout.
 		// Reserve the original checkout or queue behind its existing writer.
-		if reuseExisting && sess.WorktreePath != "" {
-			exclusiveKey = WorkdirLockKey(node.ID, sess.WorktreePath)
-		} else if len(set) > 0 && !reuseExisting {
+		if place.dir != "" {
+			exclusiveKey = WorkdirLockKey(node.ID, place.dir)
+		} else if place.apart || len(set) > 0 && !reuseExisting {
 			wtMode = "auto"
 		} else {
 			exclusiveKey = wdKey
 		}
 	}
-	set[snap.SessionID] = struct{}{}
+	if wtMode == "none" && place.dir == "" { // who works in a copy keeps nobody from the directory itself
+		set[snap.SessionID] = struct{}{}
+	}
 	h.mu.Unlock()
 	if !reuseExisting {
 		var from domain.SessionID
@@ -862,6 +871,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 			HandoffFromSessionID: from,
 			PermissionMode:       req.PermissionMode,
 			CWD:                  cwd,
+			WorktreePath:         place.dir,
 			ScopeRoots:           scopes,
 			Status:               domain.SessionStarting,
 			PrefixHash:           snap.PrefixHash,
@@ -922,6 +932,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 		ScopeRoots:     scopes,
 		WorktreeMode:   wtMode,
 		ResumeRef:      sess.CLISessionRef,
+		Follows:        place.from,
 		PrefixBlock:    snap.SystemText,
 		LedgerBlock:    deltaBlock,
 		UserPrompt:     req.modelPrompt,
@@ -1115,8 +1126,14 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 			Checkpoint    bool   `json:"checkpoint_ready"`
 			CLIResumeCmd  string `json:"cli_resume_cmd"`
 			WorktreePath  string `json:"worktree_path"`
+			StartedIn     string `json:"started_in"`
 		}
 		_ = json.Unmarshal(ev.Payload, &p)
+		if p.StartedIn != "" {
+			if err := h.store.SetSystemState(ctx, startedInKey+string(sess.ID), p.StartedIn); err != nil {
+				return err
+			}
+		}
 		if err := h.store.UpdateSessionStatus(ctx, sess.ID, domain.SessionRunning, p.CLISessionRef, p.CLIResumeCmd, p.WorktreePath); err != nil {
 			return err
 		}
@@ -1835,7 +1852,7 @@ func (h *Hub) Handler() http.Handler {
 			if latestSess != nil {
 				extras := h.BuildThreadExtras(r.Context(), *latestSess)
 				payload["tool_runs"] = extras.ToolRuns
-				payload["worktree"] = extras.Worktree
+				payload["started_in"], _ = h.store.GetSystemState(r.Context(), startedInKey+string(latestSess.ID))
 				if usageSummary, uErr := h.store.GetThreadUsageSummary(r.Context(), tid, latestSess.ID, latestSess.Model); uErr == nil {
 					payload["session_usage"] = usageSummary
 				}

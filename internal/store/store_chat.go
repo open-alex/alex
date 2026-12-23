@@ -338,6 +338,14 @@ func (s *Store) UpdateSessionStatus(ctx context.Context, id domain.SessionID, st
 	return err
 }
 
+// ForgetWorktree is for a directory of a conversation's own that is not there any
+// more. Several of its sessions may have worked in it.
+func (s *Store) ForgetWorktree(ctx context.Context, sess domain.Session) error {
+	_, err := s.writer.ExecContext(ctx, `UPDATE sessions SET worktree_path='' WHERE thread_id=? AND node_id=? AND worktree_path=?`,
+		string(sess.ThreadID), string(sess.NodeID), sess.WorktreePath)
+	return err
+}
+
 func (s *Store) GetSession(ctx context.Context, id domain.SessionID) (domain.Session, error) {
 	var sess domain.Session
 	var sid, tid, nid, hk, hf, pm, scopesJSON, st, ledgerJSON, cAt, uAt string

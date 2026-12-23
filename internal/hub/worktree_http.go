@@ -35,21 +35,9 @@ type ToolRunSummary struct {
 	CompletedAt    string `json:"completed_at,omitempty"`
 }
 
-// WorktreeStatus matches the Web ADE WorktreeBar REST contract.
-type WorktreeStatus struct {
-	Branch       string `json:"branch"`
-	BaseRef      string `json:"base_ref,omitempty"`
-	NodeName     string `json:"node_name,omitempty"`
-	DirtyCount   int    `json:"dirty_count"`
-	AheadCount   int    `json:"ahead_count"`
-	WorktreePath string `json:"worktree_path"`
-	RepoRoot     string `json:"repo_root"`
-}
-
 // ThreadExtras bundles optional fields appended to GET /api/v1/threads/{id}.
 type ThreadExtras struct {
 	ToolRuns []ToolRunSummary `json:"tool_runs"`
-	Worktree *WorktreeStatus  `json:"worktree"`
 }
 
 type worktreeDiffResp struct {
@@ -69,6 +57,10 @@ type worktreeDiffResp struct {
 	IgnoredKey   string                  `json:"ignored_key,omitempty"`
 	Losses       []string                `json:"losses,omitempty"`
 	LossesKey    string                  `json:"losses_key,omitempty"`
+	Whole        bool                    `json:"whole"`
+	Shared       bool                    `json:"shared,omitempty"`
+	Both         []string                `json:"both,omitempty"`
+	Clash        []string                `json:"clash,omitempty"`
 }
 
 var (
@@ -167,8 +159,8 @@ func (h *Hub) isLocalNode(ctx context.Context, nodeID domain.NodeID) bool {
 	return n.Labels["local"] == "true" || n.Name == "local"
 }
 
-// BuildThreadExtras returns persisted tool_runs (falling back to in-memory)
-// and worktree status for GET /api/v1/threads/{id}.
+// BuildThreadExtras returns persisted tool_runs (falling back to in-memory) for
+// GET /api/v1/threads/{id}.
 func (h *Hub) BuildThreadExtras(ctx context.Context, sess domain.Session) ThreadExtras {
 	var runs []ToolRunSummary
 	if dbRuns, err := h.store.ListToolRunsByThread(ctx, sess.ThreadID, 200); err == nil && len(dbRuns) > 0 {
@@ -204,27 +196,7 @@ func (h *Hub) BuildThreadExtras(ctx context.Context, sess domain.Session) Thread
 	} else {
 		runs = listToolRuns(sess.ID)
 	}
-	extras := ThreadExtras{ToolRuns: runs}
-	if rec, err := h.findWorktreeForSession(ctx, sess); err == nil {
-		if diff, dErr := node.DiffWorktree(ctx, rec); dErr == nil {
-			nodeName := rec.Node
-			if nodeName == "" {
-				if n, nErr := h.store.GetNode(ctx, sess.NodeID); nErr == nil {
-					nodeName = n.Name
-				}
-			}
-			extras.Worktree = &WorktreeStatus{
-				Branch:       diff.Branch,
-				BaseRef:      diff.BaseRef,
-				NodeName:     nodeName,
-				DirtyCount:   len(diff.Files),
-				AheadCount:   diff.AheadCommits,
-				WorktreePath: diff.WorktreePath,
-				RepoRoot:     diff.RepoRoot,
-			}
-		}
-	}
-	return extras
+	return ThreadExtras{ToolRuns: runs}
 }
 
 // HandleSessionWorktreeDiff serves GET /api/v1/sessions/{id}/worktree/diff.
@@ -238,7 +210,11 @@ func (h *Hub) HandleSessionWorktreeDiff(w http.ResponseWriter, r *http.Request, 
 		http.Error(w, "session not found", http.StatusNotFound)
 		return
 	}
-	diff, err := changesOf(r.Context(), h, sess)
+	of := r.URL.Query().Get("of")
+	if of != protocol.LastTurn {
+		of = protocol.AllTurns
+	}
+	diff, err := changesOf(r.Context(), h, sess, of)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
@@ -264,6 +240,10 @@ func (h *Hub) HandleSessionWorktreeDiff(w http.ResponseWriter, r *http.Request, 
 		IgnoredKey:   diff.IgnoredKey,
 		Losses:       diff.Losses,
 		LossesKey:    diff.LossesKey,
+		Whole:        diff.Whole,
+		Shared:       diff.Shared,
+		Both:         diff.Both,
+		Clash:        diff.Clash,
 	})
 }
 
@@ -283,36 +263,22 @@ func (h *Hub) HandleSessionWorktreeMerge(w http.ResponseWriter, r *http.Request,
 		http.Error(w, "session not found", http.StatusNotFound)
 		return
 	}
-	rec, err := h.findWorktreeForSession(r.Context(), sess)
-	if err != nil {
-		http.Error(w, "worktree not found for session", http.StatusNotFound)
-		return
-	}
 	if !h.AtRest(r.Context(), sess.ThreadID) {
-		http.Error(w, say.T("这条对话还在做，先停下它再合并"), http.StatusConflict)
+		http.Error(w, say.T("这条对话还在做，先停下它再放回去"), http.StatusConflict)
 		return
 	}
-	diffBefore, _ := node.DiffWorktree(r.Context(), rec)
-	res, err := node.MergeWorktree(r.Context(), rec, body.Keep, body.Agreed)
+	res, err := putBack(r.Context(), h, sess, protocol.TurnUndoRequest{SessionID: sess.ID, Keep: body.Keep, Agreed: body.Agreed})
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	}
-	message, nothing := "", !res.MergedCommit && !res.AppliedPatch && len(res.CopiedFiles) == 0
-	switch {
-	case nothing && res.Problem != "":
-		message = say.T("没有需要合并的改动。目录留着，因为%s", res.Problem)
-	case res.Problem != "":
-		message = say.T("改动已经合进去了。目录留着，因为%s", res.Problem)
-	case nothing:
-		message = say.T("没有需要合并的改动")
-	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"merged":        true,
-		"message":       message,
-		"branch":        diffBefore.Branch,
+		"merged":        len(res.Left) == 0,
+		"message":       cameBack(res),
 		"merged_commit": res.MergedCommit,
 		"cleaned":       res.Cleaned,
+		"files":         res.Files,
+		"left":          res.Left,
 	})
 }
 
@@ -332,24 +298,15 @@ func (h *Hub) HandleSessionWorktreeClean(w http.ResponseWriter, r *http.Request,
 		http.Error(w, "session not found", http.StatusNotFound)
 		return
 	}
-	rec, err := h.findWorktreeForSession(r.Context(), sess)
-	if err != nil {
-		http.Error(w, "worktree not found for session", http.StatusNotFound)
-		return
-	}
 	if !h.AtRest(r.Context(), sess.ThreadID) {
 		http.Error(w, say.T("这条对话还在做，先停下它再清理"), http.StatusConflict)
 		return
 	}
-	diffBefore, _ := node.DiffWorktree(r.Context(), rec)
-	if err := node.CleanWorktree(r.Context(), rec, body.Force, body.Agreed); err != nil {
+	if err := dropCopy(r.Context(), h, sess, protocol.TurnUndoRequest{SessionID: sess.ID, Force: body.Force, Agreed: body.Agreed}); err != nil {
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"cleaned": true,
-		"branch":  diffBefore.Branch,
-	})
+	writeJSON(w, http.StatusOK, map[string]any{"cleaned": true})
 }
 
 // HandleSessionUndo serves /api/v1/sessions/{id}/undo: GET says what it would

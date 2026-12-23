@@ -275,7 +275,7 @@ func TestWorktreeCLILifecycle(t *testing.T) {
 	note(mark, "")
 	// Nor into the repository, while another conversation is at work there.
 	note(`INSERT INTO turn_places(session_id,dir,pid) VALUES('ses_other',?,?)`, repo, os.Getpid())
-	if err := runWorktreeCmd(ctx, cfg, []string{"merge", "--keep", "ses_wt1"}); err == nil || err.Error() != "主目录里另一条对话正在做，等它做完再合并" {
+	if err := runWorktreeCmd(ctx, cfg, []string{"merge", "--keep", "ses_wt1"}); err == nil || !strings.Contains(err.Error(), "你的目录里还有另一条对话没做完") {
 		t.Fatalf("merge into a busy repository: %v", err)
 	}
 	note(`DELETE FROM turn_places`)

@@ -56,6 +56,7 @@ type Daemon struct {
 	dirSlots       chan struct{}
 	jobs           sync.WaitGroup
 	steering       sync.Map // a lock per session
+	moving         sync.Map // the same, for its changes
 	starting       sync.Mutex
 	cfg            DaemonConfig
 	journal        *Journal
@@ -139,6 +140,7 @@ type sessionAccess struct {
 	stuck      bool // its CLI never got going and is being ended
 	checkpoint bool
 	change     *protocol.ProjectChange
+	startedIn  string // where it began, if nobody had chosen a directory
 }
 
 func (d *Daemon) checkFileAccess(sid domain.SessionID, path string, roots []string, write bool) error {
@@ -568,7 +570,7 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 
 	case extension.Method:
 		go d.serveExtension(ctx, c, msg)
-	case protocol.MethodTurnChanges, protocol.MethodTurnUndo:
+	case protocol.MethodTurnChanges, protocol.MethodTurnUndo, protocol.MethodPutBack, protocol.MethodDropCopy:
 		go d.serveChanges(ctx, c, msg)
 	case capability.Method:
 		go func() {
@@ -842,7 +844,7 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 			scopes = append(scopes, sc)
 		}
 	}
-	var worktreePath string
+	var worktreePath, where, startedIn string
 	var observed *protocol.ProjectChange
 	fail := func(err error) {
 		d.recordAndSend(ctx, p.SessionID, protocol.EventSessionError, map[string]any{"error_class": domain.ErrNotRun, "message": err.Error()})
@@ -867,9 +869,18 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 	// daemon's implicit working directory for an unbound chat.
 	if p.CWD != "" && p.CWD != "." && p.PermissionMode != domain.PermPlan {
 		root, isGit := ProbeGitRoot(ctx, cwd)
-		wt := filepath.Join(d.cfg.NodeDir, "worktrees", string(p.SessionID))
+		if err := d.follow(ctx, p.SessionID, p.Follows); err != nil {
+			fail(err)
+			return
+		}
+		own, since, err := d.ownCopy(ctx, p.SessionID)
+		if err != nil {
+			fail(err)
+			return
+		}
+		wt := cmp.Or(own.WorktreePath, filepath.Join(d.cfg.NodeDir, "worktrees", string(p.SessionID)))
 		var places []string
-		if p.ResumeRef != "" {
+		if p.ResumeRef != "" || own.WorktreePath != "" {
 			places = append(places, wt)
 		}
 		if isGit {
@@ -892,7 +903,7 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 				fail(fmt.Errorf("cannot isolate concurrent write outside Git"))
 				return
 			}
-			if err := CreateWorktree(ctx, root, wt); err != nil {
+			if err := newCopy(ctx, root, wt); err != nil {
 				fail(err)
 				return
 			}
@@ -902,12 +913,16 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 				return
 			}
 			worktreePath = wt
+			own = WorktreeRecord{WorktreePath: wt, RepoRoot: root}
 		}
+		owners := ""
 		if worktreePath != "" {
-			cwd = worktreePath
+			owners = cwd
+			cwd = own.inside(ctx, cwd)
 			scopes = append(scopes, worktreePath)
 			d.recordAndSend(ctx, p.SessionID, protocol.EventSessionStarted, map[string]any{"worktree_path": worktreePath})
 		}
+		where = tellWhere(p, cwd, owners, since)
 		if isGit || worktreePath != "" {
 			if err := d.changesEnd(ctx, p.SessionID, true); err != nil {
 				Log.Printf("%q lost sight of what the last turn of %s changed: %v", d.cfg.NodeName, p.SessionID, err)
@@ -931,6 +946,19 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 			return
 		}
 		release()
+	} else if p.CWD == "" || p.CWD == "." {
+		startedIn = cwd
+		where = tellWhere(p, cwd, "", "")
+	} else if own, since, err := d.ownCopy(ctx, p.SessionID); err == nil {
+		owners := ""
+		if own.WorktreePath != "" { // it only looks, but at its own work
+			owners, cwd = cwd, own.inside(ctx, cwd)
+			scopes = append(scopes, own.WorktreePath)
+		}
+		where = tellWhere(p, cwd, owners, since)
+	}
+	if where != "" {
+		p.LedgerBlock = strings.TrimSpace(p.LedgerBlock + "\n\n<alex_delta>\n" + where + "\n</alex_delta>")
 	}
 
 	var stagedAttachments []protocol.StagedAttachment
@@ -976,7 +1004,7 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 	}
 	d.access[p.SessionID] = sessionAccess{
 		harness: p.Harness, socket: socket, checkpoint: checkpoint != "", change: observed, stopped: d.access[p.SessionID].stopped,
-		roots: append([]string(nil), scopes...), readOnly: p.PermissionMode == domain.PermPlan,
+		roots: append([]string(nil), scopes...), readOnly: p.PermissionMode == domain.PermPlan, startedIn: startedIn,
 	}
 	d.mu.Unlock()
 	if d.calledOff(ctx, p.SessionID, true) {
@@ -1037,6 +1065,9 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 	if stopped { // while it was being started, when there may have been nothing to stop
 		_ = ad.Interrupt(ctx, p.SessionID)
 	}
+	if _, err := d.journal.db.ExecContext(ctx, `DELETE FROM files_since WHERE session_id=?`, string(p.SessionID)); err != nil {
+		Log.Printf("%q will tell %s once more what became of its files: %v", d.cfg.NodeName, p.SessionID, err)
+	}
 }
 
 func (d *Daemon) pumpAdapterEvents(ctx context.Context, ad protocol.HarnessAdapter) {
@@ -1072,10 +1103,13 @@ func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEven
 	}
 	switch ev.Kind {
 	case "started":
-		d.recordAndSend(ctx, ev.SessionID, protocol.EventSessionStarted, map[string]any{
-			"cli_session_ref": ev.CLISessionID,
-			"cli_resume_cmd":  ev.CLIResumeCmd,
-		})
+		began := map[string]any{"cli_session_ref": ev.CLISessionID, "cli_resume_cmd": ev.CLIResumeCmd}
+		d.mu.Lock()
+		if dir := d.access[ev.SessionID].startedIn; dir != "" {
+			began["started_in"] = dir
+		}
+		d.mu.Unlock()
+		d.recordAndSend(ctx, ev.SessionID, protocol.EventSessionStarted, began)
 	case "delta":
 		d.recordAndSend(ctx, ev.SessionID, protocol.EventAssistantDelta, map[string]any{"text": ev.Text})
 	case "tool_started":

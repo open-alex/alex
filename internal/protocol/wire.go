@@ -173,6 +173,7 @@ type DispatchCommandParams struct {
 	ScopeRoots     []string              `json:"scope_roots"`
 	WorktreeMode   string                `json:"worktree_mode,omitempty"` // "none", "auto"
 	ResumeRef      string                `json:"resume_ref,omitempty"`
+	Follows        domain.SessionID      `json:"follows,omitempty"` // of the same conversation, whose copy of the directory goes over to this one
 	PrefixBlock    string                `json:"prefix_block"`
 	LedgerBlock    string                `json:"ledger_block"`
 	UserPrompt     string                `json:"user_prompt"`

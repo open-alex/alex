@@ -325,14 +325,14 @@ func runSingleTask(ctx context.Context, ts TaskSpec, faults FaultInjection) (out
 		out.Passed = errA == nil && ra.NodeName == "host-a" && errB == nil && rb.NodeName == "devbox"
 
 	case "T10":
-		r1, _ := env.h.Send(taskCtx, hub.SendRequest{NodeName: "host-a", Harness: domain.HarnessFake, CWD: env.gitRepo, WriteIntent: true, Prompt: "[FAKE:SLOW]"})
-		r2, _ := env.h.Send(taskCtx, hub.SendRequest{NodeName: "host-a", Harness: domain.HarnessFake, CWD: env.gitRepo, WriteIntent: true, Prompt: "write edit"})
+		r1, _ := env.h.Send(taskCtx, hub.SendRequest{NodeName: "host-a", Harness: domain.HarnessFake, CWD: env.gitRepo, Prompt: "[FAKE:SLOW]"})
+		r2, _ := env.h.Send(taskCtx, hub.SendRequest{NodeName: "host-a", Harness: domain.HarnessFake, CWD: env.gitRepo, Prompt: "write edit"})
 		env.waitThread(taskCtx, r2.ThreadID, "completed")
 		s2, _ := env.st.GetSession(taskCtx, r2.SessionID)
 		_ = env.h.Nodes().SendInterrupt(taskCtx, r1.NodeID, protocol.InterruptTurnParams{CommandID: domain.NewID("c"), SessionID: r1.SessionID})
 		out.Turns = 2
 		out.Tokens = 140
-		out.Passed = r2.WorktreeMode == "auto" && s2.WorktreePath != ""
+		out.Passed = r1.WorktreeMode == "none" && r2.WorktreeMode == "auto" && s2.WorktreePath != ""
 
 	case "T11":
 		cid := domain.NewID("cmd")
