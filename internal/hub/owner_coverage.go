@@ -356,7 +356,9 @@ type HandoverRow struct {
 	Thread  domain.ThreadID  `json:"thread_id,omitempty"`
 	Title   string           `json:"title"`
 	State   string           `json:"state"`
+	Label   string           `json:"label,omitempty"` // the state in words
 	Note    string           `json:"note,omitempty"`
+	To      string           `json:"to"` // where to look at it
 	live    bool             // its step has gone out and is not over
 	todo    string           // what is open about it by now
 }
@@ -482,9 +484,21 @@ func rowsOf(ctx context.Context, h *Hub, run coverageRun, items []coverageItem) 
 		if row.State, row.Note, err = standingOf(ctx, h, run, it, at, th, &row); err != nil {
 			return nil, err
 		}
+		if run.ID != "" {
+			row.Label = say.T(pieceNames[row.rank()].name)
+		}
+		row.To = "/c/" + string(row.Thread)
+		if row.Mission != "" && (row.Thread == "" || row.State == pieceLeft || row.State == pieceQueued) {
+			row.To = "/missions/" + string(row.Mission)
+		}
 		rows = append(rows, row)
 	}
+	slices.SortStableFunc(rows, func(a, b HandoverRow) int { return a.rank() - b.rank() })
 	return rows, nil
+}
+
+func (r HandoverRow) rank() int {
+	return slices.IndexFunc(pieceNames, func(k struct{ state, name string }) bool { return k.state == r.State })
 }
 
 // standingOf says how one piece stands. What the owner did about it himself
@@ -536,6 +550,9 @@ func standingOf(ctx context.Context, h *Hub, run coverageRun, it coverageItem, a
 	case "needs_review":
 		return pieceUnknown, step.Error, nil
 	case "interrupted":
+		if it.Halted && !run.Stopped {
+			return pieceMissed, "", nil
+		}
 		return pieceStopped, "", nil
 	case "failed":
 		if step.SessionID == "" {
@@ -597,15 +614,8 @@ func lastLine(text string) string {
 }
 
 // line is one row as it is written in a conversation.
-func (r HandoverRow) line(linked bool) string {
-	to := "/c/" + string(r.Thread)
-	if r.Mission != "" && (r.Thread == "" || r.State == pieceLeft || r.State == pieceQueued) {
-		to = "/missions/" + string(r.Mission)
-	}
-	text := "- " + plainLabel(r.Title, 52)
-	if linked {
-		text = fmt.Sprintf("- [%s](%s)", plainLabel(r.Title, 52), to)
-	}
+func (r HandoverRow) line() string {
+	text := fmt.Sprintf("- [%s](%s)", plainLabel(r.Title, 52), r.To)
 	if r.Note != "" {
 		text += " · " + r.Note
 	}
@@ -614,22 +624,23 @@ func (r HandoverRow) line(linked bool) string {
 
 const rowsInText = 10
 
-// sorted writes the rows of a list under what they have in common.
-func (v HandoverView) sorted(name func(state string) string, linked bool) string {
+// sorted writes the rows of a list under what they have in common, by the names
+// given for that or the usual ones.
+func (v HandoverView) sorted(names map[string]string) string {
 	var b strings.Builder
-	for _, k := range pieceNames {
-		rows := slices.DeleteFunc(slices.Clone(v.Items), func(r HandoverRow) bool { return r.State != k.state })
-		if len(rows) == 0 {
-			continue
+	for rest := v.Items; len(rest) > 0; {
+		n := slices.IndexFunc(rest, func(r HandoverRow) bool { return r.State != rest[0].State })
+		if n < 0 {
+			n = len(rest)
 		}
-		fmt.Fprintf(&b, "\n**%s · %d**\n", cmp.Or(name(k.state), say.T(k.name)), len(rows))
-		for i, r := range rows {
-			if i == rowsInText {
-				b.WriteString(say.T("- 还有 %d 件，打开这条对话可以看全\n", len(rows)-i))
-				break
-			}
-			b.WriteString(r.line(linked))
+		fmt.Fprintf(&b, "\n**%s · %d**\n", cmp.Or(names[rest[0].State], rest[0].Label), n)
+		for _, r := range rest[:min(n, rowsInText)] {
+			b.WriteString(r.line())
 		}
+		if n > rowsInText {
+			b.WriteString(say.T("- 还有 %d 件，打开这条对话可以看全\n", n-rowsInText))
+		}
+		rest = rest[n:]
 	}
 	return b.String()
 }
@@ -654,15 +665,7 @@ func whatWasTaken(ctx context.Context, h *Hub, c ownerCoverage) (string, error) 
 	} else {
 		head += say.T("没有我能接着做的。")
 	}
-	text := head + "\n" + v.sorted(func(state string) string {
-		switch state {
-		case pieceQueued:
-			return say.T("接着做")
-		case pieceLeft:
-			return say.T("先不动")
-		}
-		return ""
-	}, true)
+	text := head + "\n" + v.sorted(map[string]string{pieceQueued: say.T("接着做"), pieceLeft: say.T("先不动")})
 	if old := n[pieceAsk]; old > 0 {
 		text += "\n" + say.T("有 %d 件放了两周以上，拿不准你还要不要。多久以内的还算？说一个范围就行，比如「三个月内的都做」。不说就不动。", old) + "\n"
 	}
@@ -687,10 +690,9 @@ func (h *Hub) coverageReport(ctx context.Context, id domain.ThreadID) (string, e
 	}
 	for _, r := range v.Items {
 		if r.State != pieceLeft {
-			name := pieceNames[slices.IndexFunc(pieceNames, func(k struct{ state, name string }) bool { return k.state == r.State })].name
-			r.Note = strings.TrimSuffix(say.T(name)+" · "+r.Note, " · ")
+			r.Note = strings.TrimSuffix(r.Label+" · "+r.Note, " · ")
 		}
-		b.WriteString(r.line(true))
+		b.WriteString(r.line())
 	}
 	return strings.TrimSpace(b.String()), nil
 }

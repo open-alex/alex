@@ -922,6 +922,10 @@ msgstr "ws (recommended: native OpenLark connection)"
 msgid "ZIP 超过 1 MiB"
 msgstr "ZIP is over 1 MiB"
 
+#: src/components/chat/HandoverCard.tsx
+msgid "一个月内"
+msgstr "Last month"
+
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "一次性令牌"
 msgstr "One-time token"
@@ -929,6 +933,10 @@ msgstr "One-time token"
 #: src/pages/ChannelsPage.tsx
 msgid "一键扫码接入"
 msgstr "Connect by scanning a code"
+
+#: src/components/chat/HandoverCard.tsx
+msgid "三个月内"
+msgstr "Last three months"
 
 #: src/components/ProjectDirectoryBrowser.tsx
 msgid "上一级"
@@ -1048,6 +1056,15 @@ msgstr "Download original"
 #: src/pages/AutomationsPage.tsx
 msgid "不会自动运行"
 msgstr "Never runs by itself"
+
+#: src/components/chat/HandoverCard.tsx
+msgid "不做"
+msgstr "Skip"
+
+#. placeholder {0}: row.title
+#: src/components/chat/HandoverCard.tsx
+msgid "不做「{0}」"
+msgstr "Skip \"{0}\""
 
 #: src/components/RouteQuestions.tsx
 msgid "不发了"
@@ -1229,7 +1246,7 @@ msgstr "Delivery check"
 msgid "交接来源"
 msgstr "Handoff source"
 
-#: src/pages/ChatPage.tsx
+#: src/components/chat/HandoverCard.tsx
 msgid "交接清单 · 最新进度"
 msgstr "Handoff list · latest progress"
 
@@ -1353,6 +1370,11 @@ msgstr "Today’s spend"
 #: src/pages/TransitionCard.tsx
 msgid "从 Hub 的 feishu-bots.json 读取应用与角色，使用独立保险库引用。保存后重新启动飞书连接。"
 msgstr "Reads apps and roles from the Hub’s feishu-bots.json, using separate vault references. Restart the Feishu connection after saving."
+
+#. placeholder {0}: detailQ.data.came_from.title
+#: src/pages/ChatPage.tsx
+msgid "从「{0}」开出来的"
+msgstr "Opened from \"{0}\""
 
 #: src/pages/MissionsPage.tsx
 msgid "从对话中关联"
@@ -1791,9 +1813,17 @@ msgstr "Preferences"
 msgid "偏好识别预算 · {0}"
 msgstr "Preference detection budget · {0}"
 
+#: src/components/chat/HandoverCard.tsx
+msgid "停下这一件，其余照旧"
+msgstr "Stop this one, the rest goes on"
+
 #: src/components/models/ClassifierPanel.tsx
 msgid "停掉"
 msgstr "Stop it"
+
+#: src/components/chat/HandoverCard.tsx
+msgid "停止"
+msgstr "Stop"
 
 #: src/pages/ChatPage.tsx
 msgid "停止执行"
@@ -1892,6 +1922,14 @@ msgstr "Refresh all devices"
 #: src/pages/ProjectsPage.tsx
 msgid "全部项目"
 msgstr "All projects"
+
+#: src/components/chat/HandoverCard.tsx
+msgid "全都算"
+msgstr "All of it"
+
+#: src/components/chat/HandoverCard.tsx
+msgid "共"
+msgstr "In total"
 
 #. placeholder {0}: data.total
 #: src/components/ProjectDirectoryBrowser.tsx
@@ -3077,6 +3115,10 @@ msgstr "External groups"
 msgid "多"
 msgstr "More"
 
+#: src/components/chat/HandoverCard.tsx
+msgid "多久以内的还算？"
+msgstr "How far back should it go?"
+
 #: src/pages/ModelsPage.tsx
 msgid "多层模型档位"
 msgstr "Model tiers"
@@ -3793,6 +3835,10 @@ msgstr "Condition met"
 #: src/pages/KnowledgePage.tsx
 msgid "已纠正，旧版仅供追溯"
 msgstr "Corrected; the old version is kept for reference only"
+
+#: src/components/chat/HandoverCard.tsx
+msgid "已经收尾"
+msgstr "Wrapped up"
 
 #: src/pages/ChannelsPage.tsx
 msgid "已绑定 Owner OpenID"
@@ -4739,6 +4785,10 @@ msgstr "Candidates are used in order; if one is unavailable, the next takes over
 #: src/components/models/TierSheet.tsx
 msgid "按顺序配置主选与降级备用候选链，主选限流或离线时自动切换。"
 msgstr "Set the first choice and the fallback candidates in order. If the first choice is rate limited or offline, the next one takes over."
+
+#: src/components/chat/HandoverCard.tsx
+msgid "换到另一条对话接着做"
+msgstr "Goes on in another conversation"
 
 #: src/components/chat/MarkdownMessage.tsx
 msgid "换行"
@@ -6242,9 +6292,17 @@ msgstr "Scanning…"
 msgid "正在探测备份组件状态…"
 msgstr "Checking backup components…"
 
+#: src/components/chat/HandoverCard.tsx
+msgid "正在接着做没完成的"
+msgstr "Going through what is unfinished"
+
 #: src/pages/MissionsPage.tsx
 msgid "正在推进"
 msgstr "In progress"
+
+#: src/components/chat/HandoverCard.tsx
+msgid "正在收尾"
+msgstr "Winding down"
 
 #: src/pages/RepositoryScanDialog.tsx
 msgid "正在核对…"
@@ -6431,6 +6489,10 @@ msgstr "No model set"
 #: src/shell/Shell.tsx
 msgid "没填账号"
 msgstr "No account entered"
+
+#: src/components/chat/HandoverCard.tsx
+msgid "没完成的过了一遍"
+msgstr "Went through what was unfinished"
 
 #: src/pages/FeishuAccess.tsx
 msgid "没打开，@ 它没有反应"
@@ -8306,6 +8368,10 @@ msgstr "No repositories found yet"
 #: src/components/models/ClassifierPanel.tsx
 msgid "还没试过，先不让它停任务"
 msgstr "Not tried yet, so it can’t stop tasks"
+
+#: src/components/chat/HandoverCard.tsx
+msgid "这一件不做了，其余照旧"
+msgstr "Leave this one out, the rest goes on"
 
 #: src/pages/ChatPage.tsx
 msgid "这一轮没做完就断了"

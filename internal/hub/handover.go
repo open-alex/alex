@@ -93,7 +93,7 @@ func carryOnce(ctx context.Context, h *Hub, tid domain.ThreadID, run coverageRun
 		// What has not gone out never does. What runs comes to its end.
 		ok, _ := editRun(ctx, h, run.ID, func(r *coverageRun) bool { r.Why = why; return true })
 		dropPending(ctx, h, run, why)
-		dropQueued(ctx, h, rows)
+		dropQueued(ctx, h, run.ID, rows)
 		return ok
 	}
 	doing := 0
@@ -169,17 +169,19 @@ func dropPending(ctx context.Context, h *Hub, run coverageRun, why string) {
 	}
 }
 
-// dropQueued takes back what waits for a slot on its device.
-func dropQueued(ctx context.Context, h *Hub, rows []HandoverRow) {
+// dropQueued takes back what waits for a slot on its device, for another time.
+func dropQueued(ctx context.Context, h *Hub, run string, rows []HandoverRow) {
 	for _, r := range rows {
 		if !r.live || r.State != pieceDoing {
 			continue
 		}
 		turns, _ := h.store.LiveTurns(ctx, r.Thread)
 		for _, d := range turns {
-			if d.State == "queued" {
-				_, _ = stopTurn(ctx, h, d, "called off")
+			if d.State != "queued" {
+				continue
 			}
+			_, _ = editPiece(ctx, h, run, string(r.Mission), func(_ *coverageRun, it *coverageItem) bool { it.Halted = true; return true })
+			_, _ = stopTurn(ctx, h, d, "called off")
 		}
 	}
 }
@@ -203,13 +205,13 @@ func nextPiece(ctx context.Context, h *Hub, run coverageRun, rows []HandoverRow)
 			given = !errors.Is(e, sql.ErrNoRows)
 		}
 		holder, e := h.store.DirectoryHolder(ctx, it.Thread)
-		w, e2 := h.store.MissionWorkspace(ctx, it.Mission, 0)
+		project, e2 := projectOf(ctx, h, it)
 		switch err := cmp.Or(err, e, e2); {
 		case err != nil:
 			waits[it.key()], stuck = it.Wait, false
 		case holder == domain.SessionWaitingApproval:
 			waits[it.key()] = say.T("同一目录里有一件在等你批准")
-		case holder != "" || w.ProjectID != "" && busy[w.ProjectID]:
+		case holder != "" || busy[project]:
 			waits[it.key()], stuck = say.T("等同一目录里的另一件做完"), false
 		default:
 			if err := canTake(ctx, h, store.MissionMailboxItem{MissionID: it.Mission, ThreadID: it.Thread}); err != nil {
@@ -246,6 +248,28 @@ func projectsAtWork(ctx context.Context, h *Hub) (map[string]bool, error) {
 		}
 	}
 	return busy, err
+}
+
+// projectOf is the hosted project a piece belongs to, or will once it is a goal.
+func projectOf(ctx context.Context, h *Hub, it coverageItem) (string, error) {
+	if it.Mission != "" {
+		w, err := h.store.MissionWorkspace(ctx, it.Mission, 0)
+		return w.ProjectID, err
+	}
+	hosted, err := h.store.HostedProjects(ctx)
+	if err != nil {
+		return "", err
+	}
+	sess, err := h.store.GetLatestSessionByThread(ctx, it.Thread)
+	if err != nil {
+		return "", err
+	}
+	dirs := slices.DeleteFunc(append([]string{sess.CWD}, sess.ScopeRoots...), func(dir string) bool { return !strings.HasPrefix(dir, "/") })
+	if len(dirs) == 0 {
+		return "", nil
+	}
+	p, _ := store.MatchProject(hosted, sess.NodeID, dirs)
+	return p.ID, nil
 }
 
 // begin gives a piece its one turn. It reports false if the list could not be
@@ -297,23 +321,13 @@ func asGoal(ctx context.Context, h *Hub, it coverageItem) (domain.MissionID, err
 	if goal, err := openGoal(ctx, h, th.MissionID); err != nil || goal.ID != "" {
 		return goal.ID, err
 	}
-	sess, err := h.store.GetLatestSessionByThread(ctx, th.ID)
+	project, err := projectOf(ctx, h, coverageItem{Thread: th.ID})
 	if err != nil {
 		return "", err
 	}
 	var asked string
 	if err = h.store.Reader().QueryRowContext(ctx, `SELECT content FROM messages WHERE id=?`, lastInput(ctx, h, th.ID)).Scan(&asked); err != nil {
 		return "", err
-	}
-	hosted, err := h.store.HostedProjects(ctx)
-	if err != nil {
-		return "", err
-	}
-	project := ""
-	if dirs := slices.DeleteFunc(append([]string{sess.CWD}, sess.ScopeRoots...), func(dir string) bool { return !strings.HasPrefix(dir, "/") }); len(dirs) > 0 {
-		if p, ok := store.MatchProject(hosted, sess.NodeID, dirs); ok {
-			project = p.ID
-		}
 	}
 	m, _, err := h.store.CreateLinkedMission(ctx, domain.Mission{AgentID: th.AgentID, Title: shorten(cleanThreadTitle(th.Title), 48)}, asked, nil, nil, "owner", project, th.ID)
 	return m.ID, err
@@ -531,6 +545,24 @@ func inHand(ctx context.Context, h *Hub, running []domain.ThreadID) []domain.Thr
 	return append(out, at)
 }
 
+// withHandover adds the conversation he handed the work over in to what is going
+// on, also between two steps, when nothing runs in it.
+func withHandover(ctx context.Context, h *Hub, doing []ProgressItem) []ProgressItem {
+	at, c, on := goingOn(ctx, h)
+	if !on || slices.ContainsFunc(doing, func(it ProgressItem) bool { return it.Thread == at }) {
+		return doing
+	}
+	th, err := h.store.GetThread(ctx, at)
+	if err != nil {
+		return doing
+	}
+	detail := say.T("正在接着做没完成的，名单 %d 件", len(c.Run.Items))
+	if c.Run.Why != "" {
+		detail = say.T("%s，等在跑的停下", c.Run.Why)
+	}
+	return append([]ProgressItem{{Thread: at, Title: cleanThreadTitle(th.Title), Detail: detail, Phase: "handover", Since: c.At, Unassigned: true}}, doing...)
+}
+
 func receiptID(run string) domain.MessageID { return domain.MessageID("msg_" + run) }
 
 // endHandover writes down what came of each piece, in the conversation the work
@@ -629,17 +661,18 @@ func (v HandoverView) receipt() string {
 	if v.Note != "" {
 		head = say.T("%s。交给我的 %d 件里接着做了 %d 件，每件一轮。", v.Note, len(v.Items), n)
 	}
-	return head + "\n" + strings.TrimRight(v.sorted(func(string) string { return "" }, true), "\n")
+	return head + "\n" + strings.TrimRight(v.sorted(nil), "\n")
 }
 
-// handoverHTTP is for the buttons on the list.
+// handoverHTTP is for the buttons on the list. All of it is stopped like any
+// other conversation.
 func handoverHTTP(h *Hub, w http.ResponseWriter, r *http.Request, tid domain.ThreadID) {
 	if !h.ownerBrowserRequest(r) {
 		http.Error(w, say.T("请在本人网页处理"), http.StatusForbidden)
 		return
 	}
 	var q struct {
-		Action  string           `json:"action"` // stop, drop, take
+		Action  string           `json:"action"` // drop or take
 		Mission domain.MissionID `json:"mission_id"`
 		Thread  domain.ThreadID  `json:"thread_id"`
 		Days    int              `json:"days"` // how far back, for take
@@ -651,10 +684,6 @@ func handoverHTTP(h *Hub, w http.ResponseWriter, r *http.Request, tid domain.Thr
 	var note string
 	var err error
 	switch ctx := context.WithoutCancel(r.Context()); q.Action {
-	case "stop":
-		if note, err = callOff(ctx, h, tid); note == "" && err == nil {
-			note = say.T("现在没有在接着做的。")
-		}
 	case "drop":
 		note, err = leaveOut(ctx, h, cmp.Or(string(q.Mission), string(q.Thread)))
 	case "take":

@@ -572,6 +572,25 @@ export interface ThreadInfo {
   latest_session?: ThreadLatestSession | null;
 }
 
+/** One piece of work the owner handed over. */
+export interface HandoverRow {
+  mission_id?: string;
+  thread_id?: string;
+  title: string;
+  state: string;
+  /** The state in words. */
+  label?: string;
+  note?: string;
+  to: string;
+}
+
+export interface Handover {
+  state: "going" | "ending" | "ended" | "moved" | "list";
+  note?: string;
+  moved_to?: { id: string; title: string };
+  items: HandoverRow[];
+}
+
 export interface WorkingStateLedger {
   mission_id?: string;
   revision_no?: number;
@@ -1066,7 +1085,11 @@ export const api = {
       live_draft?: string;
       live_draft_id?: string;
       live_draft_revision?: number;
+      /** The handover below, as an answer about the progress puts it. */
       coverage?: string;
+      handover?: Handover;
+      /** The conversation this one was opened from. */
+      came_from?: { id: string; title: string };
       stop_note?: string;
       /** Where the turn that has not ended is, as in ProgressItem. */
       where?: { state: string; text: string } | null;
@@ -1160,6 +1183,8 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ reason: "web operator interrupt" }),
     }),
+  changeHandover: (threadId: string, body: { action: "drop" | "take"; mission_id?: string; thread_id?: string; days?: number }) =>
+    reqJSON<{ message: string }>(`/api/v1/threads/${encodeURIComponent(threadId)}/handover`, { method: "POST", headers: webHeaders, body: JSON.stringify(body) }),
   progress: () => reqJSON<ProgressSnapshot>("/api/v1/progress", {headers:webHeaders, cache:"no-store"}),
   controlMission: (id:string,action:"wait"|"answer"|"cancel-wait",body: Record<string, unknown>) =>
     reqJSON<{mission_id:string;receipt:string}>(`/api/v1/missions/${encodeURIComponent(id)}/${action}`, {

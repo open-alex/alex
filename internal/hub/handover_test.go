@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/store"
@@ -198,6 +199,21 @@ func (d *openDesk) stands(id domain.ThreadID, title, state, note string) {
 	d.t.Fatalf("%q is not on the list: %+v", title, list)
 }
 
+// goesOnIn is where the page says that Alex goes through what was handed over.
+func (d *openDesk) goesOnIn() domain.ThreadID {
+	d.t.Helper()
+	var p Progress
+	if w := webCall(d.t, d.h, "GET", "/api/v1/progress", nil, viaDomain); w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &p) != nil {
+		d.t.Fatal(w.Code, w.Body)
+	}
+	for _, it := range p.Doing {
+		if it.Phase == "handover" {
+			return it.Thread
+		}
+	}
+	return ""
+}
+
 func (d *openDesk) over(id domain.ThreadID) string {
 	d.t.Helper()
 	carryOn(d.t.Context(), d.h)
@@ -231,6 +247,9 @@ func TestWhatIsHandedOverIsDoneOnceEach(t *testing.T) {
 				t.Fatal(first.UserPrompt)
 			}
 			d.rests() // no more than two at a time
+			if at := d.goesOnIn(); at != id {
+				t.Fatalf("the page says that it goes on in %q", at)
+			}
 			d.stands(id, "整理值班手册", "doing", "")
 			d.stands(id, "写一页说明", "queued", "")
 			d.finishes(first, "手册整理好了。\n联系人要不要也核对？")
@@ -243,6 +262,9 @@ func TestWhatIsHandedOverIsDoneOnceEach(t *testing.T) {
 			d.breaks(third)
 
 			receipt := d.over(id)
+			if at := d.goesOnIn(); at != "" {
+				t.Fatalf("the page says that it still goes on in %q", at)
+			}
 			for _, want := range []string{"做了一轮，等你看 · 2", "联系人要不要也核对？", "没做成 · 1", "写一页说明"} {
 				if !strings.Contains(receipt, want) {
 					t.Fatalf("no %q in\n%s", want, receipt)
@@ -379,7 +401,7 @@ func TestAHandoverWorksInADirectoryOnce(t *testing.T) {
 // The owner can call the whole thing off, wherever he says so. What runs is
 // stopped and nothing else begins, not even after a restart.
 func TestAHandoverIsCalledOff(t *testing.T) {
-	for _, how := range []string{"停止按钮", "/stop", "对模型说", "网页上"} {
+	for _, how := range []string{"停止按钮", "/stop", "对模型说"} {
 		t.Run(how, func(t *testing.T) {
 			d := newOpenDesk(t)
 			d.broken("整理值班手册", nil)
@@ -404,10 +426,6 @@ func TestAHandoverIsCalledOff(t *testing.T) {
 					t.Fatal(out)
 				}
 				d.finishes(cmd, "停了。")
-			case "网页上":
-				if w := webCall(t, d.h, "POST", "/api/v1/threads/"+string(id)+"/handover", map[string]any{"action": "stop"}, viaDomain); w.Code != 200 {
-					t.Fatal(w.Code, w.Body)
-				}
 			}
 			asked := []domain.SessionID{d.mac.stopped(1).SessionID, d.mac.stopped(2).SessionID}
 			if !slices.Contains(asked, first.SessionID) || !slices.Contains(asked, second.SessionID) {
@@ -555,6 +573,12 @@ func TestTheOwnersWordTakesOnePieceBack(t *testing.T) {
 // What has lain about for long may not be meant. Alex asks once, for all of it,
 // how far back to go, and leaves it alone until he hears.
 func TestOldWorkIsAskedAboutOnce(t *testing.T) {
+	for _, how := range []string{"说", "点"} {
+		t.Run(how, func(t *testing.T) { oldWorkIsAskedAboutOnce(t, how == "点") })
+	}
+}
+
+func oldWorkIsAskedAboutOnce(t *testing.T, taps bool) {
 	d := newOpenDesk(t)
 	for _, id := range []domain.ThreadID{d.broken("很久以前的手册", nil), d.broken("很久以前的清单", nil)} {
 		if _, err := d.h.store.Writer().ExecContext(t.Context(), `UPDATE threads SET updated_at=? WHERE id=?`, time.Now().Add(-20*24*time.Hour).UTC().Format(time.RFC3339Nano), id); err != nil {
@@ -576,7 +600,13 @@ func TestOldWorkIsAskedAboutOnce(t *testing.T) {
 	if receipt := d.over(id); !strings.Contains(receipt, "很久以前的手册") {
 		t.Fatal(receipt)
 	}
-	_, _ = d.handOver(id, sayOnWeb(viaDomain), map[string]any{"seconds": 30 * 24 * 3600})
+	if taps {
+		if w := webCall(t, d.h, "POST", "/api/v1/threads/"+string(id)+"/handover", map[string]any{"action": "take", "days": 31}, viaDomain); w.Code != 200 {
+			t.Fatal(w.Code, w.Body)
+		}
+	} else {
+		d.handOver(id, sayOnWeb(viaDomain), map[string]any{"seconds": 30 * 24 * 3600})
+	}
 	first, second := d.carries(), d.next()
 	if !strings.Contains(first.UserPrompt+second.UserPrompt, "很久以前的手册") || !strings.Contains(first.UserPrompt+second.UserPrompt, "很久以前的清单") {
 		t.Fatal(first.UserPrompt, second.UserPrompt)
@@ -734,6 +764,93 @@ func TestWhatHeStoppedForItselfStaysStopped(t *testing.T) {
 	d.stands(id, "整理值班手册", "left", "")
 }
 
+// To the owner it is one thing that runs, whether a step is out just now or not.
+// The classifier hears that he wants it stopped, from any entry.
+func TestStoppingItInOtherWordsStopsItAll(t *testing.T) {
+	for _, between := range []bool{false, true} {
+		t.Run(fmt.Sprint("between two steps ", between), func(t *testing.T) {
+			d := newOpenDesk(t)
+			hears := sorted(t, d.h)
+			d.broken("整理值班手册", nil)
+			d.broken("核对发布清单", nil)
+			d.broken("写一页说明", nil)
+			hears.says(decide.New, "", 1)
+			id, _ := d.handOver("", sayOnWeb(viaDomain), nil)
+			first, second := d.carries(), d.next()
+			d.mac.works(first, "a")
+			d.mac.works(second, "b")
+			if between {
+				d.finishes(first, "好了。")
+				d.finishes(second, "好了。")
+			}
+			if hears.says(decide.StopAll, "", 1); between { // it is the only one then
+				hears.says(decide.Stop, "没完成的都做掉", 1)
+			}
+			res := sayInFeishu(t, d.h, "", "先都别弄了")
+			if res.ThreadID != id || strings.Count(res.StatusText, "不再接着做") != 1 || strings.Contains(res.StatusText, "整理值班手册") {
+				t.Fatalf("%+v", res)
+			}
+			if !between {
+				d.mac.stopped(2)
+				d.mac.killed(first)
+				d.mac.killed(second)
+			}
+			d.rests()
+			if receipt := d.over(id); !strings.Contains(receipt, "你叫停") || !strings.Contains(receipt, "没轮到 · 1") {
+				t.Fatal(receipt)
+			}
+		})
+	}
+}
+
+// What has its turn but still waits for room on the device has cost nothing
+// yet. At the daily limit it does not go out any more.
+func TestTheDailyLimitHoldsForWhatWaitsForRoom(t *testing.T) {
+	d := newOpenDesk(t)
+	oneAtATime(t, d.h)
+	d.broken("整理值班手册", nil)
+	d.broken("核对发布清单", nil)
+	id, _ := d.handOver("", sayOnWeb(viaDomain), nil)
+	first := d.carries()
+	d.rests()
+	spendAll(t, d.h)
+	carryOn(t.Context(), d.h)
+	d.finishes(first, "好了。")
+	d.rests()
+	if receipt := d.over(id); !strings.Contains(receipt, "上限") || !strings.Contains(receipt, "没轮到 · 1") {
+		t.Fatal(receipt)
+	}
+}
+
+// Changes to a hosted project are checked and committed one after the other,
+// so the next one waits for the check as well.
+func TestAHandoverWaitsForTheCheckOfAProject(t *testing.T) {
+	d := newOpenDesk(t)
+	p, err := d.h.store.SaveProject(t.Context(), store.Project{Name: "app", Folders: []store.ProjectFolder{{NodeID: d.mac.id, Path: hostedRepo, VCS: "git"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = d.h.store.SetProjectPolicy(t.Context(), p, &store.ProjectPolicy{NodeID: d.mac.id, Repository: hostedRepo, Check: "regression", Finish: "commit", Branch: "main"}); err != nil {
+		t.Fatal(err)
+	}
+	a := d.broken("改甲", map[string]string{"cwd": hostedRepo})
+	d.broken("改乙", map[string]string{"cwd": hostedRepo})
+	id, _ := d.handOver("", sayOnWeb(viaDomain), nil)
+	first := d.carries()
+	if threadOf(t, d.h, first) != a {
+		t.Fatal(first.UserPrompt)
+	}
+	d.rests()
+	d.mac.works(first, "a")
+	d.mac.event(first.SessionID, protocol.EventSessionCompleted, ending(first, map[string]any{"project_change": protocol.ProjectChange{Repository: hostedRepo, Branch: "main", Base: "a", Before: "b", After: "c"}}))
+	d.rests()
+	d.stands(id, "改甲", "doing", "")
+	d.stands(id, "改乙", "queued", "同一目录")
+	if w, err := d.h.store.MissionWorkspace(t.Context(), mustThread(t, d.h, a).MissionID, 0); err != nil || w.ProjectID != p {
+		t.Fatalf("%+v %v", w, err)
+	}
+}
+
 // Nobody but the owner starts or stops it, and a step of it starts nothing.
 func TestOnlyTheOwnerHandsOver(t *testing.T) {
 	d := newOpenDesk(t)
@@ -741,12 +858,13 @@ func TestOnlyTheOwnerHandsOver(t *testing.T) {
 	id, _ := d.handOver("", sayOnWeb(viaDomain), nil)
 	step := d.carries()
 	d.mac.works(step, "a")
+	_, c, _ := goingOn(t.Context(), d.h)
 	for _, action := range []string{"take_over", "cancel_wait"} {
 		if _, refused := calls(t, d.h, step, ownerRequestTool, map[string]any{"action": action}); refused == "" {
 			t.Fatalf("a step may %s", action)
 		}
 	}
-	if w := webCall(t, d.h, "POST", "/api/v1/threads/"+string(id)+"/handover", map[string]any{"action": "stop"}, noOwner); w.Code == 200 {
+	if w := webCall(t, d.h, "POST", "/api/v1/threads/"+string(id)+"/handover", map[string]any{"action": "drop", "mission_id": c.Run.Items[0].Mission}, noOwner); w.Code == 200 {
 		t.Fatal(w.Body)
 	}
 	d.stands(id, "整理值班手册", "doing", "")

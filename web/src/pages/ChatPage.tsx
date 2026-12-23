@@ -41,7 +41,7 @@ import {
 } from "react";
 import { SendHint, sendDraft, sendOnEnter, useTextDraft } from "@/lib/composer";
 import { useDraftById } from "@/lib/useDraftById";
-import { useLocation, useParams, useSearch } from "wouter";
+import { Link, useLocation, useParams, useSearch } from "wouter";
 import { useHistoryState } from "wouter/use-browser-location";
 import {
   api,
@@ -69,6 +69,7 @@ import { TurnTimeline } from "@/components/chat/LiveExecutionTimeline";
 import { MoveMessage } from "@/components/chat/MoveMessage";
 import { WaitingMessage } from "@/components/chat/WaitingMessage";
 import { FoldedText } from "@/components/chat/FoldedText";
+import { HandoverCard } from "@/components/chat/HandoverCard";
 import { scrollToMessage } from "@/components/chat/scrollToMessage";
 import { useChatStream } from "@/components/chat/useChatStream";
 import { MarkdownMessage, WrappableCodeBlock } from "@/components/chat/MarkdownMessage";
@@ -219,7 +220,10 @@ export function ChatPage() {
     queryKey: ["thread", activeId, replyID],
     queryFn: ({ signal }) => api.threadDetail(activeId!,replyID,signal),
     enabled: !!activeId,
-    refetchInterval: (q) => q.state.data?.coverage ? 20000 : false,
+    refetchInterval: (q) => {
+      const state = q.state.data?.handover?.state;
+      return state === "going" || state === "ending" ? 5000 : state ? 20000 : false;
+    },
   });
 
   const sess = detailQ.data?.session ?? null;
@@ -507,7 +511,8 @@ export function ChatPage() {
     onError: (e: Error, id) => id === activeId && setErrMsg(e.message),
     onSettled: (_res, _err, id) => qc.invalidateQueries({ queryKey: ["thread", id] }),
   });
-  const canStop = ["starting", "queued", "running", "waiting_approval"].includes(
+  const handover = detailQ.data?.handover;
+  const canStop = handover?.state === "going" || ["starting", "queued", "running", "waiting_approval"].includes(
     detailQ.data?.thread.Status ?? "",
   );
   const stopNote =
@@ -531,8 +536,8 @@ export function ChatPage() {
   const msgs = detailQ.data?.messages ?? [];
   const coverage = detailQ.data?.coverage;
   const lastMessage = msgs.at(-1);
-  // When a direct status reply already contains the current checklist,
-  // show it just once. The live card returns as soon as a result changes.
+  // When a direct status reply already contains the current checklist, the card
+  // stays folded. It opens as soon as a result changes.
   const coverageInReply = coverage && lastMessage?.SenderType === "assistant" &&
     lastMessage.Content.endsWith(coverage.slice(coverage.indexOf("\n\n")));
   const replyLoaded=!!replyID&&msgs.some(m=>m.ID===replyID);
@@ -610,7 +615,7 @@ export function ChatPage() {
   useLayoutEffect(() => {
     const el = streamRef.current;
     if (el && followTail.current && !replyID) el.scrollTop = el.scrollHeight;
-  }, [activeId, replyID, msgs.length, waiting.length, liveDraft, activeLiveSteps.length, mainTab]);
+  }, [activeId, replyID, msgs.length, waiting.length, liveDraft, activeLiveSteps.length, handover, mainTab]);
 
   const allTraceRuns = useMemo(() => {
     const list = [...persistedToolRuns];
@@ -1103,6 +1108,12 @@ export function ChatPage() {
                     </Card>
                   )}
 
+                  {detailQ.data?.came_from && (
+                    <Link href={"/c/" + detailQ.data.came_from.id} data-came-from className="self-start text-[12px] text-[var(--ink-3)] underline-offset-2 hover:text-[var(--ink)] hover:underline">
+                      {t`从「${detailQ.data.came_from.title}」开出来的`}
+                    </Link>
+                  )}
+
                   {msgs.map((m) => (
                     <Fragment key={m.ID}>
                       {looseRuns.before.has(m.ID) && (
@@ -1125,11 +1136,9 @@ export function ChatPage() {
                       note={activityNote} held={held} onOpenDiff={handleOpenDiff} />
                   )}
 
-                  {!past && coverage && !coverageInReply && (
-                    <Card className="min-w-0 p-3 [&_a]:underline [&_a]:underline-offset-2" data-coverage>
-                      <h3 className="mb-2 text-[13px] font-semibold">{t`交接清单 · 最新进度`}</h3>
-                      <MarkdownMessage content={coverage} />
-                    </Card>
+                  {!past && handover && (
+                    <HandoverCard key={"handover-" + activeId} id={activeId!} list={handover} repeated={!!coverageInReply}
+                      stopping={!!stopNote} onStop={() => interruptMut.mutate(activeId!)} onError={setErrMsg} />
                   )}
                   {!past && <ThreadProgress key={activeId} id={detailQ.data?.thread.MissionID} thread={activeId} />}
                   {aprs.map((a) => {

@@ -922,6 +922,10 @@ msgstr "ws（推荐：原生 OpenLark 长连接）"
 msgid "ZIP 超过 1 MiB"
 msgstr "ZIP 超过 1 MiB"
 
+#: src/components/chat/HandoverCard.tsx
+msgid "一个月内"
+msgstr "一个月内"
+
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "一次性令牌"
 msgstr "一次性令牌"
@@ -929,6 +933,10 @@ msgstr "一次性令牌"
 #: src/pages/ChannelsPage.tsx
 msgid "一键扫码接入"
 msgstr "一键扫码接入"
+
+#: src/components/chat/HandoverCard.tsx
+msgid "三个月内"
+msgstr "三个月内"
 
 #: src/components/ProjectDirectoryBrowser.tsx
 msgid "上一级"
@@ -1048,6 +1056,15 @@ msgstr "下载原图"
 #: src/pages/AutomationsPage.tsx
 msgid "不会自动运行"
 msgstr "不会自动运行"
+
+#: src/components/chat/HandoverCard.tsx
+msgid "不做"
+msgstr "不做"
+
+#. placeholder {0}: row.title
+#: src/components/chat/HandoverCard.tsx
+msgid "不做「{0}」"
+msgstr "不做「{0}」"
 
 #: src/components/RouteQuestions.tsx
 msgid "不发了"
@@ -1229,7 +1246,7 @@ msgstr "交付核验"
 msgid "交接来源"
 msgstr "交接来源"
 
-#: src/pages/ChatPage.tsx
+#: src/components/chat/HandoverCard.tsx
 msgid "交接清单 · 最新进度"
 msgstr "交接清单 · 最新进度"
 
@@ -1353,6 +1370,11 @@ msgstr "今日花费"
 #: src/pages/TransitionCard.tsx
 msgid "从 Hub 的 feishu-bots.json 读取应用与角色，使用独立保险库引用。保存后重新启动飞书连接。"
 msgstr "从 Hub 的 feishu-bots.json 读取应用与角色，使用独立保险库引用。保存后重新启动飞书连接。"
+
+#. placeholder {0}: detailQ.data.came_from.title
+#: src/pages/ChatPage.tsx
+msgid "从「{0}」开出来的"
+msgstr "从「{0}」开出来的"
 
 #: src/pages/MissionsPage.tsx
 msgid "从对话中关联"
@@ -1791,9 +1813,17 @@ msgstr "偏好"
 msgid "偏好识别预算 · {0}"
 msgstr "偏好识别预算 · {0}"
 
+#: src/components/chat/HandoverCard.tsx
+msgid "停下这一件，其余照旧"
+msgstr "停下这一件，其余照旧"
+
 #: src/components/models/ClassifierPanel.tsx
 msgid "停掉"
 msgstr "停掉"
+
+#: src/components/chat/HandoverCard.tsx
+msgid "停止"
+msgstr "停止"
 
 #: src/pages/ChatPage.tsx
 msgid "停止执行"
@@ -1892,6 +1922,14 @@ msgstr "全部设备刷新"
 #: src/pages/ProjectsPage.tsx
 msgid "全部项目"
 msgstr "全部项目"
+
+#: src/components/chat/HandoverCard.tsx
+msgid "全都算"
+msgstr "全都算"
+
+#: src/components/chat/HandoverCard.tsx
+msgid "共"
+msgstr "共"
 
 #. placeholder {0}: data.total
 #: src/components/ProjectDirectoryBrowser.tsx
@@ -3077,6 +3115,10 @@ msgstr "外部群"
 msgid "多"
 msgstr "多"
 
+#: src/components/chat/HandoverCard.tsx
+msgid "多久以内的还算？"
+msgstr "多久以内的还算？"
+
 #: src/pages/ModelsPage.tsx
 msgid "多层模型档位"
 msgstr "多层模型档位"
@@ -3793,6 +3835,10 @@ msgstr "已等到"
 #: src/pages/KnowledgePage.tsx
 msgid "已纠正，旧版仅供追溯"
 msgstr "已纠正，旧版仅供追溯"
+
+#: src/components/chat/HandoverCard.tsx
+msgid "已经收尾"
+msgstr "已经收尾"
 
 #: src/pages/ChannelsPage.tsx
 msgid "已绑定 Owner OpenID"
@@ -4739,6 +4785,10 @@ msgstr "按顺序用候选，前一个不可用就换下一个。"
 #: src/components/models/TierSheet.tsx
 msgid "按顺序配置主选与降级备用候选链，主选限流或离线时自动切换。"
 msgstr "按顺序配置主选与降级备用候选链，主选限流或离线时自动切换。"
+
+#: src/components/chat/HandoverCard.tsx
+msgid "换到另一条对话接着做"
+msgstr "换到另一条对话接着做"
 
 #: src/components/chat/MarkdownMessage.tsx
 msgid "换行"
@@ -6242,9 +6292,17 @@ msgstr "正在扫描…"
 msgid "正在探测备份组件状态…"
 msgstr "正在探测备份组件状态…"
 
+#: src/components/chat/HandoverCard.tsx
+msgid "正在接着做没完成的"
+msgstr "正在接着做没完成的"
+
 #: src/pages/MissionsPage.tsx
 msgid "正在推进"
 msgstr "正在推进"
+
+#: src/components/chat/HandoverCard.tsx
+msgid "正在收尾"
+msgstr "正在收尾"
 
 #: src/pages/RepositoryScanDialog.tsx
 msgid "正在核对…"
@@ -6431,6 +6489,10 @@ msgstr "没填模型"
 #: src/shell/Shell.tsx
 msgid "没填账号"
 msgstr "没填账号"
+
+#: src/components/chat/HandoverCard.tsx
+msgid "没完成的过了一遍"
+msgstr "没完成的过了一遍"
 
 #: src/pages/FeishuAccess.tsx
 msgid "没打开，@ 它没有反应"
@@ -8306,6 +8368,10 @@ msgstr "还没有发现仓库"
 #: src/components/models/ClassifierPanel.tsx
 msgid "还没试过，先不让它停任务"
 msgstr "还没试过，先不让它停任务"
+
+#: src/components/chat/HandoverCard.tsx
+msgid "这一件不做了，其余照旧"
+msgstr "这一件不做了，其余照旧"
 
 #: src/pages/ChatPage.tsx
 msgid "这一轮没做完就断了"

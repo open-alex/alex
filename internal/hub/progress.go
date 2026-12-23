@@ -456,6 +456,9 @@ func (h *Hub) progressHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	p.Summary = summaryFor(r.Context(), h, p, false) // preview of the owner DM
 	p.CanAnswer = h.ownerWorkspace(r)
+	if p.CanAnswer {
+		p.Doing = withHandover(r.Context(), h, p.Doing)
+	}
 	writeJSON(w, 200, p)
 }
 

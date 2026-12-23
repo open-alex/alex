@@ -88,25 +88,36 @@ export const test = base.extend({
       await mkdir(join(home,"nodes","local"),{recursive:true});
       await writeFile(join(home,"nodes","local","project-roots.json"),JSON.stringify([home]));
       if (entry === "domain") hop = await ownerHTTPS(home, options);
-      child = spawn(binary, ["hub", "serve", "--addr", "127.0.0.1:0", "--local-harnesses", claude ? "fake,cc" : "fake",
-        ...(hop ? ["--owner-origin", hop.origin, "--trusted-proxy", "127.0.0.1/32"] : [])], options);
-      child.stderr.on("data", chunk => { log += chunk; });
-      const address = () => log.match(/hub listening on (http:\/\/127\.0\.0\.1:\d+)/)?.[1];
-      await expect.poll(address).toBeTruthy();
-      const url = address();
+      const start = async () => {
+        const before = log.length;
+        child = spawn(binary, ["hub", "serve", "--addr", "127.0.0.1:0", "--local-harnesses", claude ? "fake,cc" : "fake",
+          ...(hop ? ["--owner-origin", hop.origin, "--trusted-proxy", "127.0.0.1/32"] : [])], options);
+        child.stderr.on("data", chunk => { log += chunk; });
+        const address = () => log.slice(before).match(/hub listening on (http:\/\/127\.0\.0\.1:\d+)/)?.[1];
+        await expect.poll(address).toBeTruthy();
+        return address();
+      };
+      const online = async (at) => (await (await fetch(at + "/api/v1/status")).json()).nodes_online;
+      const url = await start();
       if (volume) for (const { id, name } of devices.filter((d) => d.name !== "local" && !d.away)) {
         const own = join(home, "devices", id);
         await mkdir(own, { recursive: true });
         others.push(spawn(binary, ["node", "up", "--hub-url", url, "--node-id", id, "--name", name, "--harnesses", "fake", "--token", tokenOf({ id })],
           { cwd: own, env: { ...options.env, HOME: own, ALEX_HOME: own }, stdio: "ignore" }));
       }
-      await expect.poll(async () => (await (await fetch(url + "/api/v1/status")).json()).nodes_online).toBe(1 + others.length);
+      await expect.poll(() => online(url)).toBe(1 + others.length);
       const setup = await fetch(url + "/api/v1/tiers/workhorse", {
         method: "PUT", body: JSON.stringify({ candidates: [{ harness: "fake" }], is_default: true }),
       });
       expect(setup.ok).toBeTruthy();
       if (hop) hop.hub = url;
-      await use({ url: hop?.origin ?? url, token: hop?.token, hub: url }); // devices connect to hub
+      // Behind the domain, a Hub that starts again is still at the same address.
+      const restart = hop && (async () => {
+        await stop(child);
+        hop.hub = await start();
+        await expect.poll(() => online(hop.hub)).toBe(1);
+      });
+      await use({ url: hop?.origin ?? url, token: hop?.token, hub: url, restart }); // devices connect to hub
     } finally {
       hop?.close();
       await Promise.all([...others, child].map(stop));
