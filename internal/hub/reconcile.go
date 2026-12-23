@@ -109,19 +109,22 @@ func (h *Hub) reconcileSingleOrphan(ctx context.Context, sess domain.Session, re
 	case orphanLost:
 		content = say.T("设备一天没有回来，不再等它了，还不知道这一轮做到哪了。可以接着说，或者换一台设备做。它回来后要是有结果，会补在这里。")
 	}
+	// Once the turn reads as over, a Feishu card may be closed with what is there.
+	th, err := h.store.GetThread(ctx, sess.ThreadID)
+	if err == nil {
+		if err := keepDraft(ctx, h, th, sess, true, ""); err != nil {
+			deviceLog.Printf("the last words of %s are not kept yet: %v", sess.ID, err)
+		}
+	}
 	if err := h.store.UpdateSessionStatus(ctx, sess.ID, domain.SessionOutcomeUnknown, "", "", ""); err != nil {
 		return false
 	}
 	_, _ = h.store.FinalizeRunningToolRuns(ctx, sess.ID, "interrupted", h.now())
 	h.releaseWorkdir(sess.ID)
-	th, err := h.store.GetThread(ctx, sess.ThreadID)
 	if err == nil {
 		_ = h.store.UpdateThreadState(ctx, sess.ID, domain.SlotReleased, "outcome_unknown")
 		for _, next := range h.slots.Complete(sess.NodeID, sess.ID) {
 			h.dispatchPromoted(ctx, next)
-		}
-		if err := keepDraft(ctx, h, th, sess, true, ""); err != nil {
-			deviceLog.Printf("the last words of %s are not kept yet: %v", sess.ID, err)
 		}
 		_, _ = h.store.AppendMessage(ctx, domain.Message{
 			ChatID:     th.ChatID,

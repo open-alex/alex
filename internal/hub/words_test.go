@@ -69,6 +69,23 @@ func (d *stopDevice) back(unheard func(), active ...domain.SessionID) {
 	unheard()
 }
 
+// placedInTime fails a test in which a turn read as over while its last words had
+// no place yet. A Feishu card that looks at that moment, as it does when the Hub has
+// just started, is closed without them.
+func placedInTime(t *testing.T, h *Hub) {
+	t.Helper()
+	if _, err := h.store.Writer().Exec(`CREATE TRIGGER late AFTER UPDATE OF status ON sessions
+ WHEN NEW.status NOT IN ('starting','running','waiting_approval') AND EXISTS (SELECT 1 FROM drafts WHERE session_id=NEW.id)
+ BEGIN INSERT OR REPLACE INTO system_state VALUES('late',NEW.status); END`); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if status, err := h.store.GetSystemState(context.Background(), "late"); err == nil {
+			t.Errorf("the turn read as %s before its last words were in their place", status)
+		}
+	})
+}
+
 // However a turn ends, what the owner has read of the answer stays where it was,
 // once, and the next turn begins with words of its own.
 func TestHalfAnAnswerStays(t *testing.T) {
@@ -133,6 +150,7 @@ func TestHalfAnAnswerStays(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			h := newTestHub(t)
+			placedInTime(t, h)
 			if w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]string{{"harness": c.harness}}, "is_default": true}, nil); w.Code != 200 {
 				t.Fatalf("%d %s", w.Code, w.Body)
 			}
@@ -209,6 +227,7 @@ func TestWhoeverTakesOverKnowsTheHalf(t *testing.T) {
 func TestAnswersDoNotRunTogether(t *testing.T) {
 	setup := func(t *testing.T) (*Hub, *stopDevice, domain.ThreadID, protocol.DispatchCommandParams) {
 		h := newTestHub(t)
+		placedInTime(t, h)
 		mac := newStopDevice(t, h, "mac")
 		res := chat(t, h, "讲讲南京", nil)
 		return h, mac, res.ThreadID, mac.dispatched(1)
