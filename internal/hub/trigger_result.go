@@ -146,7 +146,7 @@ func missedItems(ctx context.Context, h *Hub) (out []ProgressItem, err error) {
 		if thread != "" {
 			where = say.T("打开对话")
 		}
-		out = append(out, ProgressItem{Trigger: tr.ID, Thread: thread,
+		out = append(out, ProgressItem{Trigger: tr.ID, Name: tr.Name, Path: notice{thread: thread}.path(), Thread: thread, news: missID(tr),
 			Title: say.T("定时任务「%s」", tr.Name), Phase: "failed", Since: f.At, Unassigned: true, Detail: say.T("%s。%s。", tr.LastError, strings.ReplaceAll(next, "%s", where))})
 	}
 	return out, err

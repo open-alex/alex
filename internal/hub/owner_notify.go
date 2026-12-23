@@ -569,7 +569,7 @@ func showNotices(ctx context.Context, h *Hub, items []ProgressItem) {
 }
 
 func pageNotice(ctx context.Context, h *Hub, cfg domain.FeishuConfig, online bool, it ProgressItem) *PageNotice {
-	id := string(it.Approval)
+	id := cmp.Or(it.news, string(it.Approval))
 	if id == "" && (it.Phase == string(domain.SessionPausedQuota) || it.Phase == string(domain.SessionOutcomeUnknown)) {
 		id = lastInput(ctx, h, it.Thread)
 	}

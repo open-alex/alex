@@ -22,6 +22,8 @@ type ProgressItem struct {
 	Thread     domain.ThreadID     `json:"thread_id,omitempty"`
 	Approval   domain.ApprovalID   `json:"approval_id,omitempty"`
 	Trigger    domain.TriggerID    `json:"trigger_id,omitempty"` // a scheduled task that did not run when it should have
+	Name       string              `json:"trigger_name,omitempty"`
+	Path       string              `json:"path,omitempty"` // where the owner sees to that task
 	Title      string              `json:"title"`
 	Detail     string              `json:"detail"`
 	Generation string              `json:"generation,omitempty"`
@@ -33,6 +35,8 @@ type ProgressItem struct {
 	Verified   bool                `json:"verified,omitempty"` // done, and the receipts prove it
 	Unassigned bool                `json:"unassigned,omitempty"`
 	Notice     *PageNotice         `json:"notice,omitempty"`
+
+	news string // the notice about it, if that is not about an approval or a turn
 }
 type Progress struct {
 	Conditions  []WaitInfo     `json:"conditions"`

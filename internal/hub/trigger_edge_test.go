@@ -49,6 +49,15 @@ func TestTaskThatCouldNotBeginStaysWithTheOwner(t *testing.T) {
 		if len(got) != 1 {
 			t.Fatalf("after %d times: %+v", i+1, got)
 		}
+		raw, _ := json.Marshal(got[0])
+		var row map[string]any
+		_ = json.Unmarshal(raw, &row)
+		if row["trigger_id"] != string(id) || row["trigger_name"] != "晨报" || row["path"] != "/automations" {
+			t.Errorf("the page cannot link to it: %s", raw)
+		}
+		if n := got[0].Notice; n == nil || !strings.Contains(n.Text, "已发到飞书") {
+			t.Errorf("after %d times the page says %+v though Feishu has it", i+1, n)
+		}
 	}
 	if got := must(r.h.store.GetTrigger(t.Context(), id)); got.Enabled {
 		t.Fatal("still tried")
