@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
@@ -380,6 +381,87 @@ func TestStartingWithoutADeviceLeavesNothingBehind(t *testing.T) {
 	}
 	if err := up(); err == nil || !strings.Contains(err.Error(), "laptop") || !strings.Contains(err.Error(), "studio") {
 		t.Errorf("does not say which devices there are: %v", err)
+	}
+}
+
+// paired makes a device known to the Hub and returns its token.
+func (s station) paired(name string) string {
+	s.Helper()
+	var made struct{ Token string }
+	if err := httpDoJSON(s.Context(), http.MethodPost, s.url+"/api/v1/nodes/pair", map[string]string{"name": name}, &made); err != nil {
+		s.Fatal(err)
+	}
+	return made.Token
+}
+
+// The service of a device may have been set up without its name.
+func TestADeviceStartedWithoutANameIsTheOneCalledLikeThisComputer(t *testing.T) {
+	here, err := os.Hostname()
+	if err != nil || here == "" {
+		t.Skip("this computer has no name")
+	}
+	home := t.TempDir()
+	command(t, home, "init")
+	s := serve(t, home, "--local-node=false")
+	defer s.stop()
+	s.until("the Hub", func() bool { return httpDoJSON(t.Context(), http.MethodGet, s.url+"/healthz", nil, nil) == nil })
+	login := func(home, name string, files map[string]string) string {
+		t.Helper()
+		if err := keepLogin(filepath.Join(home, "nodes", name), files); err != nil {
+			t.Fatal(err)
+		}
+		return filepath.Join(home, "nodes", name, "token")
+	}
+	mine, laptop := s.paired(here), s.paired("laptop")
+	for why, files := range map[string]map[string]string{
+		"two devices in one home":           {"token": mine, "hub_url": s.url},
+		"paired by a program of before now": {"token": mine},
+	} {
+		away := t.TempDir()
+		login(away, here, files)
+		login(away, "laptop", map[string]string{"token": laptop, "hub_url": s.url})
+		if why == "two devices in one home" {
+			login(away, "studio", map[string]string{"token": "x", "hub_url": s.url})
+		}
+		stop := s.up(away)
+		s.until(why, func() bool { return s.connected(here) })
+		stop()
+		s.until("it to go", func() bool { return !s.connected(here) })
+	}
+
+	away := t.TempDir()
+	token := login(away, "laptop", map[string]string{"token": laptop, "hub_url": s.url})
+	stop := s.up(away, "--token", mine)
+	s.until("the token given to it", func() bool { return s.connected(here) })
+	stop()
+	if left := readLine(filepath.Dir(token), "token"); left != laptop {
+		t.Error("the credentials of the laptop were overwritten")
+	}
+}
+
+func TestALostTokenWithTheHubStoppedAsksToStartTheHub(t *testing.T) {
+	home := t.TempDir()
+	command(t, home, "init")
+	first := serve(t, home)
+	first.say("", "丢之前")
+	first.stop()
+	if err := os.Remove(filepath.Join(home, "nodes", "local", "token")); err != nil {
+		t.Fatal(err)
+	}
+	database := filepath.Join(home, "alex.db")
+	before, err := os.ReadFile(database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	err = runNodeCmd(ctx, appConfig{Home: home, HubURL: first.url}, []string{"up", "--harnesses", "fake", "--name", "local"})
+	if err == nil || !strings.Contains(err.Error(), "先启动 Hub") || strings.Contains(err.Error(), "配对") {
+		t.Errorf("what to do about it: %v", err)
+	}
+	// Nobody but the Hub that runs from this home may write there.
+	if after, err := os.ReadFile(database); err != nil || !bytes.Equal(before, after) {
+		t.Errorf("the database of the stopped Hub was written to: %v", err)
 	}
 }
 

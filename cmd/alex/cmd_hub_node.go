@@ -492,6 +492,13 @@ func runNodeCmd(ctx context.Context, cfg appConfig, args []string) error {
 		hn, _ := os.Hostname()
 		nodeID := strings.TrimSpace(*nodeIDFlag)
 		nodeName := strings.TrimSpace(*nameFlag)
+		tok := strings.TrimSpace(*tokFlag)
+		pairTok := cmp.Or(strings.TrimSpace(*pairTokFlag), strings.TrimSpace(os.Getenv("ALEX_PAIR_TOKEN")))
+		// Without a name it is the one called like this computer, unless only another
+		// has run here. New credentials say nothing about whose folder they go into.
+		if nodeName == "" && (tok != "" || pairTok != "" || readLine(filepath.Join(cfg.Home, "nodes", hn), "token") != "") {
+			nodeID = cmp.Or(nodeID, hn)
+		}
 		if nodeID == "" {
 			var fits []string
 			for _, id := range startedBefore(cfg.Home) {
@@ -519,11 +526,6 @@ func runNodeCmd(ctx context.Context, cfg appConfig, args []string) error {
 			hubWS = httpToWSBase(hubBaseURL) + "/ws/node"
 		}
 
-		tok := strings.TrimSpace(*tokFlag)
-		pairTok := strings.TrimSpace(*pairTokFlag)
-		if pairTok == "" {
-			pairTok = strings.TrimSpace(os.Getenv("ALEX_PAIR_TOKEN"))
-		}
 		files := map[string]string{}
 		if asked != "" {
 			files["hub_url"] = asked
@@ -547,6 +549,9 @@ func runNodeCmd(ctx context.Context, cfg appConfig, args []string) error {
 			if tok = readLine(nodeDir, "token"); tok == "" {
 				var err error
 				if tok, err = replaceLostToken(ctx, cfg, hubBaseURL, nodeName, nodeDir); tok == "" {
+					if err == nil && !answers(ctx, hubBaseURL) {
+						return say.Errorf("这里没有「%s」的凭据，要向 Hub 补，但 %s 没有回应。先启动 Hub，再运行这条命令", nodeName, hubBaseURL)
+					}
 					return errors.Join(say.Errorf("这里没有「%s」的凭据，启动不了。在网页「设备」页点「配对设备」填同一个名字，再到这里运行给出的命令", nodeName), err)
 				}
 			}
@@ -1259,6 +1264,22 @@ func replaceLostToken(ctx context.Context, cfg appConfig, hubBaseURL, name, node
 		return "", errors.Join(err, st.DeletePairingToken(context.WithoutCancel(ctx), store.HashToken(code)))
 	}
 	return got.NodeToken, nil
+}
+
+// answers tells whether a Hub, or a sign-in page in front of it, is at this address.
+func answers(ctx context.Context, base string) bool {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/healthz", nil)
+	if err != nil {
+		return false
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return false
+	}
+	_ = resp.Body.Close()
+	return resp.StatusCode < http.StatusInternalServerError
 }
 
 // addrListFlag collects --addr values. The flag may be repeated and each value
