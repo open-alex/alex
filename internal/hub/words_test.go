@@ -231,6 +231,18 @@ func TestAnswersDoNotRunTogether(t *testing.T) {
 		mac.answers(cmd, "明初定都南京。")
 		wantWords(t, h, tid, "我：讲讲南京", "半截：东吴在此建都，前", "我：只讲明朝", "答：明初定都南京。")
 	})
+	t.Run("插话，回答比设备的回执还快", func(t *testing.T) {
+		h, mac, tid, cmd := setup(t)
+		mac.says(cmd, "item-1", "东吴在此建都，前")
+		mac.mu.Lock()
+		mac.quick = func() {
+			mac.event(cmd.SessionID, protocol.EventAssistantMessage, ending(cmd, map[string]any{"text": "东吴在此建都，前", "goes_on": true, "unfinished": true}))
+			mac.answers(cmd, "明初定都南京。")
+		}
+		mac.mu.Unlock()
+		tell(t, h, tid, "只讲明朝", nil)
+		wantWords(t, h, tid, "我：讲讲南京", "半截：东吴在此建都，前", "我：只讲明朝", "答：明初定都南京。")
+	})
 	t.Run("答完一段，第二段写到一半没额度了", func(t *testing.T) {
 		h, mac, tid, cmd := setup(t)
 		mac.says(cmd, "1", "手册改好了。")
@@ -255,6 +267,22 @@ func TestAnswersDoNotRunTogether(t *testing.T) {
 		if said := wordsPage(t, h, tid); strings.Count(said, "南京古称") != 1 {
 			t.Fatalf("%s", said)
 		}
+	})
+	t.Run("在设备上自己接过去做", func(t *testing.T) {
+		h, mac, tid, cmd := setup(t)
+		mac.says(cmd, "1", "南京古称")
+		if w := webCall(t, h, "POST", "/api/v1/sessions/"+string(cmd.SessionID)+"/detach", map[string]string{}, nil); w.Code != 200 {
+			t.Fatalf("%d %s", w.Code, w.Body)
+		}
+		wantWords(t, h, tid, "我：讲讲南京", "半截：南京古称", "告知：会话 "+string(cmd.SessionID)+" 已进入 detached_external 接管态（Hub 停止继续写入）。")
+	})
+	t.Run("收尾后才送到几个字，总台又重启", func(t *testing.T) {
+		h, mac, tid, cmd := setup(t)
+		mac.fails(cmd, domain.ErrAPI5xx, "503")
+		mac.says(cmd, "1", "南京古称")
+		mac.drop()
+		h = restarted(t, h)
+		wantWords(t, h, tid, "我：讲讲南京", "告知：[error: api_5xx] 503", "半截：南京古称")
 	})
 	t.Run("一步报了两次", func(t *testing.T) {
 		h, mac, tid, cmd := setup(t)
