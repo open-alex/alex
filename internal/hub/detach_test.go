@@ -444,6 +444,20 @@ func TestASentenceThatMeetsTheTakeoverWaitsUntilItIsHandedBack(t *testing.T) {
 	mac.noMore(2)
 }
 
+func TestTheFirstSentenceThatMeetsTheTakeoverStaysInItsConversation(t *testing.T) {
+	h := newTestHub(t)
+	mac := newStopDevice(t, h, "mac")
+	over := atThatMoment(t, h, `delivery ON instructions WHEN NEW.delivery='queued'
+ BEGIN UPDATE sessions SET status='detached_external' WHERE id=NEW.session_id; END`)
+	res := chat(t, h, "整理目录", map[string]string{"harness": "cc"})
+	over()
+	wantWaiting(t, h, res.ThreadID, "held", "交还给 Alex", "整理目录")
+	pressHandBack(t, h, res.SessionID)
+	if next := mac.dispatched(1); next.ThreadID != res.ThreadID || next.SessionID != res.SessionID || next.UserPrompt != "整理目录" {
+		t.Fatalf("begun in %s, said in %s: %q", next.ThreadID, res.ThreadID, next.UserPrompt)
+	}
+}
+
 // The same without a fixed moment. A sentence is refused, or it was on its way
 // before the takeover and gets stopped, or it waits. None gets lost.
 func TestSentencesAndTakeoversAtTheSameTime(t *testing.T) {

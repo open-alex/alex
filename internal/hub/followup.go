@@ -660,7 +660,9 @@ func begunWith(ctx context.Context, h *Hub, it store.MissionMailboxItem, req *Se
 	if err != nil {
 		return nil, err
 	}
-	f := store.Followup{ID: domain.NewID("flw"), ThreadID: it.ThreadID, Key: req.ExternalMsgID, Text: req.Prompt, Status: store.FollowupHeld, At: h.now(), Message: it.InputID, Request: pack(asBefore(ctx, h, *req, sess))}
+	again := *req
+	again.ThreadID = it.ThreadID // it may have begun the conversation
+	f := store.Followup{ID: domain.NewID("flw"), ThreadID: it.ThreadID, Key: req.ExternalMsgID, Text: req.Prompt, Status: store.FollowupHeld, At: h.now(), Message: it.InputID, Request: pack(asBefore(ctx, h, again, sess))}
 	return []store.Followup{f}, h.store.AddFollowup(ctx, f)
 }
 
