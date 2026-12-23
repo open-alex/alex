@@ -18,7 +18,7 @@ import (
 // returns the environment to start the executor with. repos are the ones the
 // boundary was decided for. The executor finds its own earlier conversation
 // there, but neither the owner's settings nor those of another conversation.
-func enterRoom(ctx context.Context, b protocol.Boundary, harness domain.HarnessKind, repos, base []string) (env []string, err error) {
+func (d *Daemon) enterRoom(ctx context.Context, b protocol.Boundary, harness domain.HarnessKind, repos, base []string) (env []string, err error) {
 	if b.By != protocol.ByOutsider || b.Home == "" || len(repos) != len(b.Read)-1 {
 		return nil, errors.New("not a room for an outsider")
 	}
@@ -44,7 +44,7 @@ func enterRoom(ctx context.Context, b protocol.Boundary, harness domain.HarnessK
 		if err = os.MkdirAll(filepath.Dir(dest), 0700); err != nil {
 			return nil, err
 		}
-		if _, err = copyRepo(ctx, repo, "HEAD", dest); err != nil {
+		if _, err = copyRepo(ctx, repo, "HEAD", dest, d.grantRoots()); err != nil {
 			return nil, err
 		}
 	}

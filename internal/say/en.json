@@ -132,6 +132,7 @@
   "pi 最低映射到 low": "pi goes no lower than low",
   "pi 最高仅映射到 high": "pi goes no higher than high",
   "profile 里写的仓库不在这台设备限定的目录里": "The repository named in the profile is outside the directories this device allows",
+  "profile 里写的目录不是一个仓库的最上层": "The directory named in the profile is not the top of a repository",
   "request_id 太长": "request_id is too long",
   "request_id 已用于不同指令": "request_id was already used for a different instruction",
   "stdio 必须选择设备": "stdio needs a device to run on",

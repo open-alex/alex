@@ -9,11 +9,18 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 )
+
+// errOutsideGrant says no more, for what is outside is not for the asker either.
+func errOutsideGrant() error {
+	return say.Errorf("profile 里写的仓库不在这台设备限定的目录里")
+}
 
 // maxRepoCopy keeps a question in a group from filling the owner's disk.
 const maxRepoCopy = 2 << 30
@@ -27,23 +34,31 @@ type repoCopy struct {
 // copyRepo puts the files of one commit into dest, which must not exist yet, for
 // somebody who may read them and nothing else. There is no .git in it, so no
 // remote, hook, history or other branch. What is not committed is not there. A
-// committed link is a small file that names its target, so none leads out.
-func copyRepo(ctx context.Context, repo, rev, dest string) (out repoCopy, err error) {
-	source := func(args ...string) (string, error) {
-		text, err := gitRun(ctx, repo, args...)
-		return strings.TrimSpace(text), err
+// committed link is a small file that names its target, so none leads out. With
+// within, all of the repository has to be in there, not only its files.
+func copyRepo(ctx context.Context, repo, rev, dest string, within []string) (out repoCopy, err error) {
+	text, err := gitRun(ctx, repo, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir", "--git-path", "objects", "--show-object-format")
+	if err != nil {
+		return out, err
 	}
-	if out.Commit, err = source("rev-parse", "--verify", "--end-of-options", rev+"^{commit}"); err != nil {
+	facts := strings.Split(strings.TrimSuffix(text, "\n"), "\n")
+	if len(facts) != 4 {
+		return out, errors.New("cannot tell where the repository is")
+	}
+	common, objects, format := facts[1], facts[2], facts[3]
+	// Git also looks further up. That would be more than what was named.
+	if named, err := os.Stat(repo); err != nil {
+		return out, err
+	} else if top, err := os.Stat(facts[0]); err != nil || !os.SameFile(named, top) {
+		return out, say.Errorf("profile 里写的目录不是一个仓库的最上层")
+	}
+	if !allWithin(within, common, objects) {
+		return out, errOutsideGrant()
+	}
+	if text, err = gitRun(ctx, repo, "rev-parse", "--verify", "--end-of-options", rev+"^{commit}"); err != nil {
 		return out, fmt.Errorf("no such commit: %w", err)
 	}
-	objects, err := source("rev-parse", "--path-format=absolute", "--git-path", "objects")
-	if err != nil {
-		return out, err
-	}
-	format, err := source("rev-parse", "--show-object-format")
-	if err != nil {
-		return out, err
-	}
+	out.Commit = strings.TrimSpace(text)
 
 	// A repository of its own that only borrows the objects. The settings of the
 	// original can name programs for git to run on every file.
@@ -53,7 +68,7 @@ func copyRepo(ctx context.Context, repo, rev, dest string) (out repoCopy, err er
 	}
 	defer func() { _ = os.RemoveAll(tmp) }()
 	git := func(args ...string) (string, error) {
-		cmd := exec.CommandContext(ctx, "git", append([]string{"--git-dir=" + tmp, "-c", "core.symlinks=false", "-c", "checkout.workers=0"}, args...)...)
+		cmd := exec.CommandContext(ctx, "git", append([]string{"--git-dir=" + tmp, "-c", "core.symlinks=false", "-c", "core.quotePath=false", "-c", "checkout.workers=0"}, args...)...)
 		cmd.Dir = tmp
 		cmd.Env = []string{
 			"PATH=" + os.Getenv("PATH"), "HOME=" + tmp, "GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_CONFIG_NOSYSTEM=1",
@@ -74,6 +89,16 @@ func copyRepo(ctx context.Context, repo, rev, dest string) (out repoCopy, err er
 	}
 	if err = os.WriteFile(filepath.Join(tmp, "objects", "info", "alternates"), []byte(objects+"\n"), 0600); err != nil {
 		return out, err
+	}
+	// It can borrow in turn, from repositories that were never named.
+	lent, err := git("count-objects", "-v")
+	if err != nil {
+		return out, err
+	}
+	for line := range strings.Lines(lent) {
+		if from, ok := strings.CutPrefix(line, "alternate: "); ok && !allWithin(within, strings.TrimSuffix(from, "\n")) {
+			return out, errOutsideGrant()
+		}
 	}
 	list, err := git("ls-tree", "-r", "-z", "--format=%(objectsize)", out.Commit)
 	if err != nil {
@@ -112,6 +137,14 @@ func copyRepo(ctx context.Context, repo, rev, dest string) (out repoCopy, err er
 			return fmt.Errorf("not a plain file: %s", e.Name())
 		}
 		return os.Chmod(path, 0400)
+	})
+}
+
+// allWithin looks at where the paths really lead. Without roots everything is in.
+func allWithin(roots []string, paths ...string) bool {
+	return len(roots) == 0 || !slices.ContainsFunc(paths, func(path string) bool {
+		real, err := filepath.EvalSymlinks(path)
+		return err != nil || !protocol.IsWithinScopeRoots(real, roots)
 	})
 }
 

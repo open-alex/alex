@@ -88,7 +88,7 @@ func (l lab) enter(t *testing.T, harness domain.HarnessKind, thread string, repo
 	if err != nil {
 		t.Fatal(err)
 	}
-	env, err := enterRoom(t.Context(), b, harness, repos, base)
+	env, err := (&Daemon{}).enterRoom(t.Context(), b, harness, repos, base)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,7 +214,7 @@ func TestRoomThatCannotBe(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = enterRoom(t.Context(), b, domain.HarnessCC, repos, nil)
+		_, err = d.enterRoom(t.Context(), b, domain.HarnessCC, repos, nil)
 		return b, err
 	}
 	b, err := room("plain", l.repo, filepath.Join(l.root, "outside"))
@@ -224,6 +224,28 @@ func TestRoomThatCannotBe(t *testing.T) {
 	if got := roomFiles(t, b); len(got) != 0 {
 		t.Errorf("a turn that did not start left %v", got)
 	}
+	// Git would find a repository for this one further up, and hand out all of it.
+	part := filepath.Join(l.repo, "part")
+	if err := os.Mkdir(part, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if b, err = room("part", part); err == nil || len(roomFiles(t, b)) != 0 {
+		t.Errorf("a part of a repository was handed out: %v", err)
+	}
+	// This one the device may show, but its files are those of one it may not.
+	granted := filepath.Join(l.root, "granted")
+	guise := filepath.Join(granted, "guise")
+	if err := os.MkdirAll(guise, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(guise, ".git"), []byte("gitdir: "+filepath.Join(l.repo, ".git")+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	d.grant = &protocol.WorkspaceGrant{Work: granted, Scratch: filepath.Join(l.root, "scratch")}
+	if b, err = room("guise", guise); err == nil || len(roomFiles(t, b)) != 0 {
+		t.Errorf("a repository outside the grant was handed out: %v", err)
+	}
+	d.grant = nil
 	// Somebody else on the machine was there first.
 	b, _ = room("taken")
 	if err := errors.Join(closeRoom(b), os.Symlink(filepath.Join(l.root, "outside"), b.Home)); err != nil {
@@ -245,11 +267,11 @@ func TestRoomThatCannotBe(t *testing.T) {
 		t.Error("went into a room that others can look into")
 	}
 	for name, other := range map[string]protocol.Boundary{"none": {}, "the owner's": {By: protocol.ByOwner, Home: l.home, Read: []string{"/"}}} {
-		if _, err := enterRoom(t.Context(), other, domain.HarnessCC, nil, nil); err == nil {
+		if _, err := d.enterRoom(t.Context(), other, domain.HarnessCC, nil, nil); err == nil {
 			t.Errorf("%s was made a room", name)
 		}
 	}
-	if _, err := enterRoom(t.Context(), b, domain.HarnessCC, []string{l.repo}, nil); err == nil {
+	if _, err := d.enterRoom(t.Context(), b, domain.HarnessCC, []string{l.repo}, nil); err == nil {
 		t.Error("a repository the boundary knows nothing of")
 	}
 }

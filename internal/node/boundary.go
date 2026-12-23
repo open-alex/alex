@@ -148,14 +148,30 @@ func (d *Daemon) outsiderBoundary(p protocol.DispatchCommandParams, asked protoc
 		if err != nil || !filepath.IsAbs(repo) || !isDir(real) {
 			return none, say.Errorf("这台设备上没有 profile 里写的仓库")
 		}
-		if d.grant != nil && !protocol.IsWithinScopeRoots(real, append([]string{d.grant.Work}, d.grant.ReadOnly...)) {
-			return none, say.Errorf("profile 里写的仓库不在这台设备限定的目录里")
+		// A checkout Alex made for itself lies elsewhere. What it is a checkout of
+		// has to be inside all the same, see copyRepo.
+		if !allWithin(d.grantRoots(), real) && !d.madeForWork(real) {
+			return none, errOutsideGrant()
 		}
 		// The number keeps two repositories of the same name apart.
 		b.Read = append(b.Read, filepath.Join(b.Home, "repos", fmt.Sprint(i+1), filepath.Base(real)))
 	}
 	b.Grant.ReadOnly = b.Read[1:]
 	return b, nil
+}
+
+// grantRoots are the directories this device is kept to, none if it is not.
+func (d *Daemon) grantRoots() []string {
+	if d.grant == nil {
+		return nil
+	}
+	return append([]string{d.grant.Work}, d.grant.ReadOnly...)
+}
+
+// madeForWork tells the checkouts that execDispatch makes.
+func (d *Daemon) madeForWork(dir string) bool {
+	made, err := filepath.EvalSymlinks(filepath.Join(d.cfg.NodeDir, "worktrees"))
+	return err == nil && filepath.Dir(dir) == made
 }
 
 func ownEnv() []string {
