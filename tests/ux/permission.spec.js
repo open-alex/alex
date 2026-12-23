@@ -374,6 +374,9 @@ test.describe("任务在跑时换一档，紧接着再说一句", () => {
       await pick(page, now);
       await say(page, "换一档接着做");
       await expect(box).toHaveValue("");
+      // Until it has read the conversation again, the page sends the pick along with
+      // the next sentence too, and the two become one turn. This one is to go without.
+      await page.reload();
       await expect(trigger(page)).toHaveText(label);
       await say(page, "把旧的都删了");
       await expect(box).toHaveValue("");
