@@ -639,6 +639,9 @@ func TestProgressQuestionsAreKeptOnePerDay(t *testing.T) {
 	if len(msgs) != 2 || msgs[0].Content != "现在在做什么" || msgs[0].SenderID != "web" || !strings.Contains(msgs[1].Content, first.StatusText) || !strings.HasPrefix(msgs[1].Content, "截至 "+h.now().Local().Format("01-02 15:04")) {
 		t.Fatalf("not kept: %+v", msgs)
 	}
+	if first.StatusText != msgs[1].Content {
+		t.Fatalf("the page shows the answer without its time: %q", first.StatusText)
+	}
 	if again := ask["域名"](t, h, "", "进度怎么样了？"); again.ThreadID != first.ThreadID || len(messagesIn(t, h, first.ThreadID)) != 4 {
 		t.Fatalf("a second question opened another conversation: %+v", again)
 	}

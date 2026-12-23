@@ -37,6 +37,9 @@ func answerProgress(ctx context.Context, h *Hub, req SendRequest, mid domain.Mis
 		}
 		// The page shows no message times, and an old answer reads like news.
 		kept = say.T("截至 %s\n\n%s", now.Format("01-02 15:04"), answer)
+		if req.feishuRoute == nil {
+			answer = kept
+		}
 	}
 	if req.ThreadID == "" {
 		var err error
