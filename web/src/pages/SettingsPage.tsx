@@ -127,6 +127,7 @@ function PersonalForm({
   }, [dirty, edits]);
   const save = useMutation({
     mutationFn: api.saveSettings,
+    onMutate: () => ({ shared: saved.web_enabled }),
     onSuccess: (result) => {
       setDraft(null);
       qc.setQueryData(profileKey, result);
@@ -135,8 +136,9 @@ function PersonalForm({
   // 开关一直没碰过，填完称呼多半就是想用起来。
   const firstName =
     !saved.name && !!draft.name.trim() && !draft.web_enabled;
-  const unused =
-    (save.isSuccess || save.isPending) && !dirty && !saved.web_enabled;
+  const unused = save.isSuccess && !dirty && !saved.web_enabled;
+  // 特意关掉的，不劝他再打开。
+  const closed = unused && save.context?.shared;
   function edit(changes: Partial<PersonalSettings>) {
     save.reset();
     setDraft((prev) => ({ ...(prev ?? saved), ...changes }));
@@ -257,15 +259,27 @@ function PersonalForm({
           ) : (
             <span role="status" className={hint}>
               {dirty
-                ? t`有未保存的更改`
-                : save.isSuccess
-                  ? saved.web_enabled
-                    ? t`已保存，下轮生效`
-                    : saved.feishu_bound
-                      ? t`已保存，飞书私聊下轮生效，网页还没有用起来`
-                      : t`已保存，还没有用起来`
-                  : t`正在保存…`}
+                ? firstName
+                  ? t`有未保存的更改。启用后，总台和对话会用你的称呼、偏好和相关记忆。`
+                  : t`有未保存的更改`
+                : closed
+                  ? saved.feishu_bound
+                    ? t`已保存，共用已关闭，网页下轮起不再带上你的资料，飞书私聊照旧`
+                    : t`已保存，共用已关闭，下轮起不再带上你的资料`
+                  : save.isSuccess
+                    ? saved.web_enabled
+                      ? t`已保存，下轮生效`
+                      : saved.feishu_bound
+                        ? t`已保存，飞书私聊下轮生效，网页还没有用起来`
+                        : t`已保存，还没有用起来。打开后，总台和对话会用你的称呼、偏好和相关记忆。`
+                    : t`正在保存…`}
             </span>
+          )}
+          {/* 挨着说明放，不占「保存设置」的位置：连点两下保存不会顺带打开。 */}
+          {unused && !closed && (
+            <Button size="sm" variant="secondary" onClick={() => save.mutate({ ...draft, web_enabled: true })}>
+              {t`打开「在本人网页共用档案」`}
+            </Button>
           )}
           <div className="ml-auto flex items-center gap-2">
             {dirty && (
@@ -279,22 +293,20 @@ function PersonalForm({
                 }}
               >{t`撤销更改`}</Button>
             )}
-            {!unused && (
-              <Button
-                size="sm"
-                variant={firstName ? "secondary" : "primary"}
-                disabled={!dirty || save.isPending}
-                loading={save.isPending}
-                onClick={() => save.mutate(draft)}
-              >{t`保存设置`}</Button>
-            )}
-            {(firstName || unused) && (
+            <Button
+              size="sm"
+              variant={firstName ? "secondary" : "primary"}
+              disabled={!dirty || save.isPending}
+              loading={save.isPending}
+              onClick={() => save.mutate(draft)}
+            >{t`保存设置`}</Button>
+            {firstName && (
               <Button
                 size="sm"
                 variant="primary"
                 disabled={save.isPending}
                 onClick={() => save.mutate({ ...draft, web_enabled: true })}
-              >{unused ? t`打开「在本人网页共用档案」` : t`保存并启用`}</Button>
+              >{t`保存并启用`}</Button>
             )}
           </div>
         </div>

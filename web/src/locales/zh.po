@@ -2466,8 +2466,8 @@ msgid "反对"
 msgstr "反对"
 
 #: src/pages/InstructionCard.tsx
-msgid "发布后从下一轮生效。指令变了，执行器会重新开始读，对话记录保留。"
-msgstr "发布后从下一轮生效。指令变了，执行器会重新开始读，对话记录保留。"
+msgid "发布后从下一轮生效。每条对话的执行器都会换新会话，之前的上下文会丢掉，只带上最初的要求、改过的文件和最近几轮。对话记录保留。"
+msgstr "发布后从下一轮生效。每条对话的执行器都会换新会话，之前的上下文会丢掉，只带上最初的要求、改过的文件和最近几轮。对话记录保留。"
 
 #: src/pages/InstructionCard.tsx
 msgid "发布新版本"
@@ -3452,13 +3452,21 @@ msgstr "已保存"
 msgid "已保存，下轮生效"
 msgstr "已保存，下轮生效"
 
+#: src/pages/SettingsPage.tsx
+msgid "已保存，共用已关闭，下轮起不再带上你的资料"
+msgstr "已保存，共用已关闭，下轮起不再带上你的资料"
+
+#: src/pages/SettingsPage.tsx
+msgid "已保存，共用已关闭，网页下轮起不再带上你的资料，飞书私聊照旧"
+msgstr "已保存，共用已关闭，网页下轮起不再带上你的资料，飞书私聊照旧"
+
 #: src/components/TriggerDrawer.tsx
 msgid "已保存，启用后才会运行"
 msgstr "已保存，启用后才会运行"
 
 #: src/pages/SettingsPage.tsx
-msgid "已保存，还没有用起来"
-msgstr "已保存，还没有用起来"
+msgid "已保存，还没有用起来。打开后，总台和对话会用你的称呼、偏好和相关记忆。"
+msgstr "已保存，还没有用起来。打开后，总台和对话会用你的称呼、偏好和相关记忆。"
 
 #: src/pages/SettingsPage.tsx
 msgid "已保存，飞书私聊下轮生效，网页还没有用起来"
@@ -5546,6 +5554,10 @@ msgstr "有效至（留空为长期有效）"
 #: src/pages/SettingsPage.tsx
 msgid "有未保存的更改"
 msgstr "有未保存的更改"
+
+#: src/pages/SettingsPage.tsx
+msgid "有未保存的更改。启用后，总台和对话会用你的称呼、偏好和相关记忆。"
+msgstr "有未保存的更改。启用后，总台和对话会用你的称呼、偏好和相关记忆。"
 
 #: src/pages/InstructionCard.tsx
 msgid "有未发布的更改"
@@ -8166,6 +8178,10 @@ msgstr "跟随档位/CLI 默认"
 #: src/components/TierComposerBar.tsx
 msgid "跟随档位默认"
 msgstr "跟随档位默认"
+
+#: src/pages/AppearanceCard.tsx
+msgid "跟随系统"
+msgstr "跟随系统"
 
 #: src/components/models/ClassifierPanel.tsx
 #: src/components/models/TierSheet.tsx

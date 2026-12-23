@@ -2466,8 +2466,8 @@ msgid "反对"
 msgstr "Against"
 
 #: src/pages/InstructionCard.tsx
-msgid "发布后从下一轮生效。指令变了，执行器会重新开始读，对话记录保留。"
-msgstr "Takes effect with the next turn after publishing. When the instructions change, the harness starts afresh. The conversation stays."
+msgid "发布后从下一轮生效。每条对话的执行器都会换新会话，之前的上下文会丢掉，只带上最初的要求、改过的文件和最近几轮。对话记录保留。"
+msgstr "Takes effect from the next turn. The executor of every conversation starts a new session and loses its earlier context. Only the original request, the changed files and the last few turns are carried over. The conversation itself is kept."
 
 #: src/pages/InstructionCard.tsx
 msgid "发布新版本"
@@ -3452,13 +3452,21 @@ msgstr "Saved"
 msgid "已保存，下轮生效"
 msgstr "Saved, takes effect next turn"
 
+#: src/pages/SettingsPage.tsx
+msgid "已保存，共用已关闭，下轮起不再带上你的资料"
+msgstr "Saved. Sharing is off, your details are left out from the next turn"
+
+#: src/pages/SettingsPage.tsx
+msgid "已保存，共用已关闭，网页下轮起不再带上你的资料，飞书私聊照旧"
+msgstr "Saved. Sharing is off, the web leaves your details out from the next turn. Feishu direct messages keep them"
+
 #: src/components/TriggerDrawer.tsx
 msgid "已保存，启用后才会运行"
 msgstr "Saved. It runs once you turn it on"
 
 #: src/pages/SettingsPage.tsx
-msgid "已保存，还没有用起来"
-msgstr "Saved, but not in use yet"
+msgid "已保存，还没有用起来。打开后，总台和对话会用你的称呼、偏好和相关记忆。"
+msgstr "Saved, not in use yet. Once on, the overview and conversations use your name, preferences and related memories."
 
 #: src/pages/SettingsPage.tsx
 msgid "已保存，飞书私聊下轮生效，网页还没有用起来"
@@ -5546,6 +5554,10 @@ msgstr "Valid until (leave empty for no end date)"
 #: src/pages/SettingsPage.tsx
 msgid "有未保存的更改"
 msgstr "Unsaved changes"
+
+#: src/pages/SettingsPage.tsx
+msgid "有未保存的更改。启用后，总台和对话会用你的称呼、偏好和相关记忆。"
+msgstr "Unsaved changes. Once on, the overview and conversations use your name, preferences and related memories."
 
 #: src/pages/InstructionCard.tsx
 msgid "有未发布的更改"
@@ -8166,6 +8178,10 @@ msgstr "Follow tier/CLI default"
 #: src/components/TierComposerBar.tsx
 msgid "跟随档位默认"
 msgstr "Follow tier default"
+
+#: src/pages/AppearanceCard.tsx
+msgid "跟随系统"
+msgstr "System"
 
 #: src/components/models/ClassifierPanel.tsx
 #: src/components/models/TierSheet.tsx

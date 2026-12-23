@@ -238,10 +238,43 @@ test.describe("从域名进来", () => {
     await expect(share(page)).toBeChecked();
   });
 
+  test("关掉共用不劝着再开，在保存的位置连点两下也开不了", async ({ page, request }) => {
+    const twice = async (name) => {
+      const box = await button(page, name).boundingBox();
+      const at = [box.x + box.width / 2, box.y + box.height / 2];
+      await page.mouse.click(...at);
+      await expect(page.getByRole("status")).toContainText("已保存");
+      for (const dx of [0, -box.width / 3, box.width / 3]) await page.mouse.click(at[0] + dx, at[1]);
+      await page.waitForTimeout(300);
+    };
+    const shared = async () => (await (await request.get("/api/v1/settings")).json()).web_enabled;
+    for (const width of [390, 1440]) {
+      await page.setViewportSize({ width, height: 860 });
+      // 一直没开共用的，只存称呼。
+      await page.goto("/settings");
+      await page.getByLabel("我的称呼").fill("小舟" + width);
+      await twice("保存设置");
+      expect(await shared(), "只存了称呼").toBe(false);
+      await expect(button(page, "打开「在本人网页共用档案」")).toBeVisible();
+      await button(page, "打开「在本人网页共用档案」").click();
+      await expect(page.getByRole("status")).toContainText("已保存，下轮生效");
+      expect(await shared()).toBe(true);
+      // 特意关掉的，不再劝。
+      await page.goto("/settings?section=scope");
+      await page.getByText("在本人网页共用档案", { exact: true }).click();
+      await twice("保存设置");
+      expect(await shared(), "关掉以后").toBe(false);
+      await expect(page.getByRole("status")).toContainText("共用已关闭");
+      await expect(button(page, "打开「在本人网页共用档案」")).toHaveCount(0);
+      await capture(page, "closed-" + width);
+    }
+  });
+
   test("第一次填称呼，保存条上可以直接保存并启用", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/settings");
     await page.getByLabel("我的称呼").fill("小舟");
+    await expect(page.getByRole("status")).toContainText("相关记忆");
     await capture(page, "first-save");
     await button(page, "保存并启用").click();
     await expect(page.getByRole("status")).toContainText("已保存，下轮生效");
@@ -249,7 +282,7 @@ test.describe("从域名进来", () => {
     await page.goto("/settings?section=scope");
     await page.getByText("在本人网页共用档案", { exact: true }).click();
     await button(page, "保存设置").click();
-    await expect(page.getByRole("status")).toContainText("还没有用起来");
+    await expect(page.getByRole("status")).toContainText("共用已关闭");
     // 开关已经动过，之后只问一次就够了。
     await page.goto("/settings");
     await page.getByLabel("我的称呼").fill("大舟");

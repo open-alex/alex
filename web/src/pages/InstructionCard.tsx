@@ -251,7 +251,7 @@ function Editor({ history }: { history: InstructionHistory }) {
         }}
         closeLabel={t`关闭`}
         title={t`预览全局指令变更`}
-        description={t`发布后从下一轮生效。指令变了，执行器会重新开始读，对话记录保留。`}
+        description={t`发布后从下一轮生效。每条对话的执行器都会换新会话，之前的上下文会丢掉，只带上最初的要求、改过的文件和最近几轮。对话记录保留。`}
         footer={
           <div className="flex justify-end gap-2">
             <Button
