@@ -43,10 +43,13 @@ mkdir -p "$cache"
 downloads=$(go env GOMODCACHE)/cache/download
 go mod download
 # GitHub does not run as root either. Root may read and stop what others may not.
-container run --rm --name "$name" -c 2 -m 8G \
+# A new container's clock is some tenths of a second ahead and set right half a minute later.
+# It must not go back while tests compare times, so it begins a little behind.
+container run --rm --name "$name" -c 2 -m 8G --cap-add CAP_SYS_TIME -e "NOW=$(date +%s)" \
   -v "$work/src:/src:ro" -v "$downloads:/downloads:ro" -v "$cache:/cache" -v "$out:/out" \
   -e "GITHUB_SHA=$(git rev-parse HEAD)" "$image" bash -c '
     set -e
+    date -s "@$NOW" >/dev/null
     useradd -m runner
     cp -r /src /work
     chown -R runner /work
