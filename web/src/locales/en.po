@@ -764,6 +764,10 @@ msgstr "AI executors"
 msgid "Alex 助理"
 msgstr "Alex assistant"
 
+#: src/api/client.ts
+msgid "Alex 没有正常回应（{status}），请稍后再试"
+msgstr "Alex did not answer properly ({status}). Try again later"
+
 #: src/pages/OverviewPage.tsx
 msgid "Alex 的回答"
 msgstr "Alex’s answer"
@@ -3191,6 +3195,7 @@ msgstr "Go to reply"
 msgid "定时与触发器"
 msgstr "Schedules and triggers"
 
+#: src/components/OwnerList.tsx
 #: src/pages/AutomationsPage.tsx
 msgid "定时任务"
 msgstr "Scheduled tasks"
@@ -3457,14 +3462,14 @@ msgstr "Interrupted · result needs checking"
 msgid "已中断 {0}"
 msgstr "Interrupted {0}"
 
+#: src/pages/OverviewPage.tsx
+msgid "已中断，结果未确认"
+msgstr "Interrupted, result not confirmed"
+
 #. placeholder {0}: activity.note
 #: src/pages/OverviewPage.tsx
 msgid "已交代，{0}"
 msgstr "Handed over. {0}"
-
-#: src/pages/OverviewPage.tsx
-msgid "已交代，已经有回复"
-msgstr "Handed over, answered"
 
 #: src/pages/OverviewPage.tsx
 msgid "已交代，排队中"
@@ -3485,6 +3490,10 @@ msgstr "Handed over, did not get done"
 #: src/pages/OverviewPage.tsx
 msgid "已交代，现在等你"
 msgstr "Handed over, waiting for you now"
+
+#: src/components/OwnerList.tsx
+msgid "已交给原事项"
+msgstr "Handed to the mission"
 
 #: src/components/WaitContext.tsx
 msgid "已人工接管"
@@ -3616,6 +3625,7 @@ msgstr "{count} on"
 #: src/components/chat/threadActivity.ts
 #: src/lib/workStatus.ts
 #: src/pages/MissionsPage.tsx
+#: src/pages/OverviewPage.tsx
 msgid "已回复"
 msgstr "Replied"
 
@@ -3652,6 +3662,10 @@ msgstr "Link copied"
 msgid "已存，留空就用原来的"
 msgstr "Saved; leave blank to keep the current one"
 
+#: src/pages/OverviewPage.tsx
+msgid "已存着，还没发出"
+msgstr "Kept, not sent yet"
+
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "已安装 Alex"
 msgstr "Alex installed"
@@ -3676,6 +3690,10 @@ msgstr "Imported {0, plural, one {{0} project} other {{0} projects}}. Repositori
 #: src/pages/KnowledgePatrol.tsx
 msgid "已延后至 {0}"
 msgstr "Postponed until {0}"
+
+#: src/components/OwnerList.tsx
+msgid "已延长等待"
+msgstr "Waiting longer"
 
 #: src/components/models/ClassifierPanel.tsx
 #: src/pages/OverviewPage.tsx
@@ -3710,21 +3728,25 @@ msgstr "On: it answers when @mentioned"
 msgid "已执行 {total} 次工具"
 msgstr "Ran {total, plural, one {{total} tool call} other {{total} tool calls}}"
 
+#: src/components/OwnerList.tsx
 #: src/components/telemetry/OpsCards.tsx
 msgid "已批准"
 msgstr "Approved"
 
+#. placeholder {0}: item.title
 #: src/components/OwnerList.tsx
-msgid "已批准「{title}」"
-msgstr "Approved “{title}”"
+msgid "已批准「{0}」"
+msgstr "Approved “{0}”"
 
+#: src/components/OwnerList.tsx
 #: src/components/telemetry/OpsCards.tsx
 msgid "已拒绝"
 msgstr "Denied"
 
+#. placeholder {0}: item.title
 #: src/components/OwnerList.tsx
-msgid "已拒绝「{title}」"
-msgstr "Declined “{title}”"
+msgid "已拒绝「{0}」"
+msgstr "Denied “{0}”"
 
 #: src/pages/AutomationsPage.tsx
 msgid "已按 coalesce_key 合并本次触发"
@@ -3757,6 +3779,10 @@ msgstr "Reference removed; the original memory is kept"
 #: src/pages/ProgressPage.tsx
 msgid "已收到回复，未核实独立交付。"
 msgstr "A reply was received, but independent delivery was not verified."
+
+#: src/components/OwnerList.tsx
+msgid "已收起"
+msgstr "Put away"
 
 #: src/components/chat/MoveMessage.tsx
 msgid "已改到另一条对话"
@@ -3850,10 +3876,19 @@ msgstr "Signed in · {0} · can act"
 msgid "已登录 · 本人"
 msgstr "Signed in · you"
 
+#. placeholder {0}: pages.rows.length
+#: src/pages/MissionsPage.tsx
+msgid "已看过最近 {0} 件"
+msgstr "Looked through the latest {0}"
+
 #. placeholder {0}: stamp(next)
 #: src/pages/KnowledgePatrol.tsx
 msgid "已确认，下次复核 {0}"
 msgstr "Confirmed; next review {0}"
+
+#: src/components/OwnerList.tsx
+msgid "已确认做完"
+msgstr "Marked as done"
 
 #. placeholder {0}: item.title
 #: src/components/OwnerList.tsx
@@ -3915,6 +3950,7 @@ msgid "已识别 Bot："
 msgstr "Bot found:"
 
 #: src/components/chat/threadActivity.ts
+#: src/pages/OverviewPage.tsx
 msgid "已转交终端"
 msgstr "Handed to terminal"
 
@@ -4438,6 +4474,10 @@ msgstr "Open the developer console, create an app, and turn on “Bot” under �
 #: src/components/chat/chatUtils.ts
 msgid "打开网页"
 msgstr "Open a web page"
+
+#: src/components/OwnerList.tsx
+msgid "打开自动化"
+msgstr "Open automations"
 
 #: src/pages/ChannelsPage.tsx
 msgid "打开飞书开放平台"
@@ -5945,8 +5985,8 @@ msgstr "View repository list"
 msgid "查看仓库详情"
 msgstr "View repository details"
 
-#. placeholder {0}: all.length
-#. placeholder {0}: owner.length
+#. placeholder {0}: data[id].length
+#. placeholder {0}: waits.length
 #: src/pages/OverviewPage.tsx
 #: src/pages/ProgressPage.tsx
 msgid "查看全部 · {0}"
@@ -6504,6 +6544,10 @@ msgstr "Could not save: {0}"
 msgid "没做完"
 msgstr "Not done"
 
+#: src/pages/OverviewPage.tsx
+msgid "没发出"
+msgstr "Not sent"
+
 #: src/pages/FeishuAccess.tsx
 msgid "没取到群名"
 msgstr "Could not get the group name"
@@ -6540,6 +6584,14 @@ msgstr "No account entered"
 #: src/pages/FeishuAccess.tsx
 msgid "没打开，@ 它没有反应"
 msgstr "Off: it does nothing when @mentioned"
+
+#: src/lib/useOwnerRows.ts
+msgid "没收到回音，以下面的清单为准"
+msgstr "No answer came back. The list below is what counts"
+
+#: src/api/client.ts
+msgid "没收到回音，请看它还在不在等批准"
+msgstr "No answer came back. See whether it still waits for approval"
 
 #: src/pages/MissionsPage.tsx
 msgid "没有匹配的事项。"
@@ -6624,6 +6676,10 @@ msgstr "Not enough evidence. Name a known repository and identify again."
 #: src/api/webAccess.ts
 msgid "没有连上 Alex，请检查网络后再试"
 msgstr "Can’t reach Alex. Check your network and try again"
+
+#: src/api/client.ts
+msgid "没有连上 Alex，请稍后再试"
+msgstr "Could not reach Alex. Try again later"
 
 #: src/pages/OverviewPage.tsx
 #: src/pages/ProgressPage.tsx
@@ -7510,6 +7566,10 @@ msgstr "Counts the directories used by the selected sessions; by default checks 
 msgid "继续对话，或拖入/粘贴图片与文件…"
 msgstr "Keep chatting, or drop or paste images and files…"
 
+#: src/pages/MissionsPage.tsx
+msgid "继续往前找"
+msgstr "Look further back"
+
 #: src/pages/KnowledgePatrol.tsx
 msgid "维护记录"
 msgstr "Maintenance log"
@@ -7719,10 +7779,6 @@ msgstr "Custom address"
 #: src/components/telemetry/BudgetCard.tsx
 msgid "花到每日上限时停下自动任务。拿不到用量只提醒，不停"
 msgstr "Stops automatic work at the daily limit. Missing usage numbers are only pointed out"
-
-#: src/components/MissionActions.tsx
-msgid "若项目已托管，留空将采用项目的验收条件"
-msgstr "If the project is hosted, leave blank to use the project’s acceptance criteria"
 
 #: src/pages/CapabilityList.tsx
 msgid "补充本轮上下文"
@@ -8396,6 +8452,10 @@ msgstr "Not known how far it got"
 msgid "还有 {0} 字没显示。内容太长，Alex 只留了前面这些。"
 msgstr "{0} more characters are not shown. The text is too long, so Alex kept only this much."
 
+#: src/components/approvals/ApprovalContent.tsx
+msgid "还有 {left} 行没显示"
+msgstr "{left} more lines not shown"
+
 #: src/pages/ProjectsPage.tsx
 msgid "还没有事项。可以直接关联已有事项，原对话会一起显示。"
 msgstr "No missions yet. Link existing ones directly, and their original chats show with them."
@@ -8427,6 +8487,10 @@ msgstr "No conversations yet"
 #: src/components/models/ClassifierPanel.tsx
 msgid "还没试过，先不让它停任务"
 msgstr "Not tried yet, so it can’t stop tasks"
+
+#: src/pages/OverviewPage.tsx
+msgid "这一轮已结束"
+msgstr "This turn has ended"
 
 #: src/pages/ChatPage.tsx
 msgid "这一轮没做完就断了"
@@ -8492,6 +8556,14 @@ msgstr "this will be replaced with the new one."
 #: src/pages/WorkHeader.tsx
 msgid "进度概览"
 msgstr "Progress overview"
+
+#: src/shell/RemoteAccess.tsx
+msgid "进度没读到，不知道有没有事在等你"
+msgstr "Progress could not be read, so what waits for you is not known"
+
+#: src/shell/RemoteAccess.tsx
+msgid "进度没读到，等你的事停在 {at}"
+msgstr "Progress could not be read. What waits for you is as of {at}"
 
 #: src/pages/ProgressPage.tsx
 msgid "进度读取失败。"
@@ -8741,6 +8813,7 @@ msgid "配置已变更，发送后将开启新会话并继承工作状态"
 msgstr "Settings changed. Sending will start a new session that carries over the working state"
 
 #: src/components/chat/WaitingMessage.tsx
+#: src/pages/OverviewPage.tsx
 msgid "重发"
 msgstr "Send again"
 

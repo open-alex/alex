@@ -764,6 +764,10 @@ msgstr "AI 执行器"
 msgid "Alex 助理"
 msgstr "Alex 助理"
 
+#: src/api/client.ts
+msgid "Alex 没有正常回应（{status}），请稍后再试"
+msgstr "Alex 没有正常回应（{status}），请稍后再试"
+
 #: src/pages/OverviewPage.tsx
 msgid "Alex 的回答"
 msgstr "Alex 的回答"
@@ -3191,6 +3195,7 @@ msgstr "定位回复"
 msgid "定时与触发器"
 msgstr "定时与触发器"
 
+#: src/components/OwnerList.tsx
 #: src/pages/AutomationsPage.tsx
 msgid "定时任务"
 msgstr "定时任务"
@@ -3457,14 +3462,14 @@ msgstr "已中断 · 结果待核对"
 msgid "已中断 {0}"
 msgstr "已中断 {0}"
 
+#: src/pages/OverviewPage.tsx
+msgid "已中断，结果未确认"
+msgstr "已中断，结果未确认"
+
 #. placeholder {0}: activity.note
 #: src/pages/OverviewPage.tsx
 msgid "已交代，{0}"
 msgstr "已交代，{0}"
-
-#: src/pages/OverviewPage.tsx
-msgid "已交代，已经有回复"
-msgstr "已交代，已经有回复"
 
 #: src/pages/OverviewPage.tsx
 msgid "已交代，排队中"
@@ -3485,6 +3490,10 @@ msgstr "已交代，没做完"
 #: src/pages/OverviewPage.tsx
 msgid "已交代，现在等你"
 msgstr "已交代，现在等你"
+
+#: src/components/OwnerList.tsx
+msgid "已交给原事项"
+msgstr "已交给原事项"
 
 #: src/components/WaitContext.tsx
 msgid "已人工接管"
@@ -3616,6 +3625,7 @@ msgstr "已启用 {count}"
 #: src/components/chat/threadActivity.ts
 #: src/lib/workStatus.ts
 #: src/pages/MissionsPage.tsx
+#: src/pages/OverviewPage.tsx
 msgid "已回复"
 msgstr "已回复"
 
@@ -3652,6 +3662,10 @@ msgstr "已复制链接"
 msgid "已存，留空就用原来的"
 msgstr "已存，留空就用原来的"
 
+#: src/pages/OverviewPage.tsx
+msgid "已存着，还没发出"
+msgstr "已存着，还没发出"
+
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "已安装 Alex"
 msgstr "已安装 Alex"
@@ -3676,6 +3690,10 @@ msgstr "已导入 {0} 个项目。已关联的仓库已跳过。"
 #: src/pages/KnowledgePatrol.tsx
 msgid "已延后至 {0}"
 msgstr "已延后至 {0}"
+
+#: src/components/OwnerList.tsx
+msgid "已延长等待"
+msgstr "已延长等待"
 
 #: src/components/models/ClassifierPanel.tsx
 #: src/pages/OverviewPage.tsx
@@ -3710,21 +3728,25 @@ msgstr "已打开，@ 它就会回答"
 msgid "已执行 {total} 次工具"
 msgstr "已执行 {total} 次工具"
 
+#: src/components/OwnerList.tsx
 #: src/components/telemetry/OpsCards.tsx
 msgid "已批准"
 msgstr "已批准"
 
+#. placeholder {0}: item.title
 #: src/components/OwnerList.tsx
-msgid "已批准「{title}」"
-msgstr "已批准「{title}」"
+msgid "已批准「{0}」"
+msgstr "已批准「{0}」"
 
+#: src/components/OwnerList.tsx
 #: src/components/telemetry/OpsCards.tsx
 msgid "已拒绝"
 msgstr "已拒绝"
 
+#. placeholder {0}: item.title
 #: src/components/OwnerList.tsx
-msgid "已拒绝「{title}」"
-msgstr "已拒绝「{title}」"
+msgid "已拒绝「{0}」"
+msgstr "已拒绝「{0}」"
 
 #: src/pages/AutomationsPage.tsx
 msgid "已按 coalesce_key 合并本次触发"
@@ -3757,6 +3779,10 @@ msgstr "已撤销引用，原记忆保留"
 #: src/pages/ProgressPage.tsx
 msgid "已收到回复，未核实独立交付。"
 msgstr "已收到回复，未核实独立交付。"
+
+#: src/components/OwnerList.tsx
+msgid "已收起"
+msgstr "已收起"
 
 #: src/components/chat/MoveMessage.tsx
 msgid "已改到另一条对话"
@@ -3850,10 +3876,19 @@ msgstr "已登录 · {0} · 可操作"
 msgid "已登录 · 本人"
 msgstr "已登录 · 本人"
 
+#. placeholder {0}: pages.rows.length
+#: src/pages/MissionsPage.tsx
+msgid "已看过最近 {0} 件"
+msgstr "已看过最近 {0} 件"
+
 #. placeholder {0}: stamp(next)
 #: src/pages/KnowledgePatrol.tsx
 msgid "已确认，下次复核 {0}"
 msgstr "已确认，下次复核 {0}"
+
+#: src/components/OwnerList.tsx
+msgid "已确认做完"
+msgstr "已确认做完"
 
 #. placeholder {0}: item.title
 #: src/components/OwnerList.tsx
@@ -3915,6 +3950,7 @@ msgid "已识别 Bot："
 msgstr "已识别 Bot："
 
 #: src/components/chat/threadActivity.ts
+#: src/pages/OverviewPage.tsx
 msgid "已转交终端"
 msgstr "已转交终端"
 
@@ -4438,6 +4474,10 @@ msgstr "打开开放平台控制台创建应用，在「添加应用能力」里
 #: src/components/chat/chatUtils.ts
 msgid "打开网页"
 msgstr "打开网页"
+
+#: src/components/OwnerList.tsx
+msgid "打开自动化"
+msgstr "打开自动化"
 
 #: src/pages/ChannelsPage.tsx
 msgid "打开飞书开放平台"
@@ -5945,8 +5985,8 @@ msgstr "查看仓库清单"
 msgid "查看仓库详情"
 msgstr "查看仓库详情"
 
-#. placeholder {0}: all.length
-#. placeholder {0}: owner.length
+#. placeholder {0}: data[id].length
+#. placeholder {0}: waits.length
 #: src/pages/OverviewPage.tsx
 #: src/pages/ProgressPage.tsx
 msgid "查看全部 · {0}"
@@ -6504,6 +6544,10 @@ msgstr "没保存成功：{0}"
 msgid "没做完"
 msgstr "没做完"
 
+#: src/pages/OverviewPage.tsx
+msgid "没发出"
+msgstr "没发出"
+
 #: src/pages/FeishuAccess.tsx
 msgid "没取到群名"
 msgstr "没取到群名"
@@ -6540,6 +6584,14 @@ msgstr "没填账号"
 #: src/pages/FeishuAccess.tsx
 msgid "没打开，@ 它没有反应"
 msgstr "没打开，@ 它没有反应"
+
+#: src/lib/useOwnerRows.ts
+msgid "没收到回音，以下面的清单为准"
+msgstr "没收到回音，以下面的清单为准"
+
+#: src/api/client.ts
+msgid "没收到回音，请看它还在不在等批准"
+msgstr "没收到回音，请看它还在不在等批准"
 
 #: src/pages/MissionsPage.tsx
 msgid "没有匹配的事项。"
@@ -6624,6 +6676,10 @@ msgstr "没有足够依据，请指定一个已知仓库再识别。"
 #: src/api/webAccess.ts
 msgid "没有连上 Alex，请检查网络后再试"
 msgstr "没有连上 Alex，请检查网络后再试"
+
+#: src/api/client.ts
+msgid "没有连上 Alex，请稍后再试"
+msgstr "没有连上 Alex，请稍后再试"
 
 #: src/pages/OverviewPage.tsx
 #: src/pages/ProgressPage.tsx
@@ -7510,6 +7566,10 @@ msgstr "统计已选会话使用的目录，默认仅检查已授权范围。"
 msgid "继续对话，或拖入/粘贴图片与文件…"
 msgstr "继续对话，或拖入/粘贴图片与文件…"
 
+#: src/pages/MissionsPage.tsx
+msgid "继续往前找"
+msgstr "继续往前找"
+
 #: src/pages/KnowledgePatrol.tsx
 msgid "维护记录"
 msgstr "维护记录"
@@ -7719,10 +7779,6 @@ msgstr "自定义地址"
 #: src/components/telemetry/BudgetCard.tsx
 msgid "花到每日上限时停下自动任务。拿不到用量只提醒，不停"
 msgstr "花到每日上限时停下自动任务。拿不到用量只提醒，不停"
-
-#: src/components/MissionActions.tsx
-msgid "若项目已托管，留空将采用项目的验收条件"
-msgstr "若项目已托管，留空将采用项目的验收条件"
 
 #: src/pages/CapabilityList.tsx
 msgid "补充本轮上下文"
@@ -8396,6 +8452,10 @@ msgstr "还不知道做到哪了"
 msgid "还有 {0} 字没显示。内容太长，Alex 只留了前面这些。"
 msgstr "还有 {0} 字没显示。内容太长，Alex 只留了前面这些。"
 
+#: src/components/approvals/ApprovalContent.tsx
+msgid "还有 {left} 行没显示"
+msgstr "还有 {left} 行没显示"
+
 #: src/pages/ProjectsPage.tsx
 msgid "还没有事项。可以直接关联已有事项，原对话会一起显示。"
 msgstr "还没有事项。可以直接关联已有事项，原对话会一起显示。"
@@ -8427,6 +8487,10 @@ msgstr "还没有对话"
 #: src/components/models/ClassifierPanel.tsx
 msgid "还没试过，先不让它停任务"
 msgstr "还没试过，先不让它停任务"
+
+#: src/pages/OverviewPage.tsx
+msgid "这一轮已结束"
+msgstr "这一轮已结束"
 
 #: src/pages/ChatPage.tsx
 msgid "这一轮没做完就断了"
@@ -8492,6 +8556,14 @@ msgstr "这里会换成新的。"
 #: src/pages/WorkHeader.tsx
 msgid "进度概览"
 msgstr "进度概览"
+
+#: src/shell/RemoteAccess.tsx
+msgid "进度没读到，不知道有没有事在等你"
+msgstr "进度没读到，不知道有没有事在等你"
+
+#: src/shell/RemoteAccess.tsx
+msgid "进度没读到，等你的事停在 {at}"
+msgstr "进度没读到，等你的事停在 {at}"
 
 #: src/pages/ProgressPage.tsx
 msgid "进度读取失败。"
@@ -8741,6 +8813,7 @@ msgid "配置已变更，发送后将开启新会话并继承工作状态"
 msgstr "配置已变更，发送后将开启新会话并继承工作状态"
 
 #: src/components/chat/WaitingMessage.tsx
+#: src/pages/OverviewPage.tsx
 msgid "重发"
 msgstr "重发"
 
