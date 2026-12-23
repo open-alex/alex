@@ -6,7 +6,7 @@ import { ProgressStrip } from "./ProgressPage";
 import { linkClass, OwnerAsk, OwnerList, OwnerReceipt, ownerPhase, pace } from "@/components/OwnerList";
 import { isUnread, Reading, Unread } from "@/components/Unread";
 import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
-import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useMutationState, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUp, Compass, Monitor, MoveUpRight, ServerOff, Target, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link } from "wouter";
@@ -16,6 +16,7 @@ import { Button } from "@/components/affect/button-clean";
 import { Card, CardContent, CardHeader } from "@/components/affect/card-clean";
 import { EmptyState } from "@/components/affect/empty-state-clean";
 import { IconButton } from "@/components/affect/icon-button-clean";
+import { Spinner } from "@/components/affect/spinner-clean";
 import { TextArea } from "@/components/affect/text-area-clean";
 import { BypassRiskBanner, PermissionModePicker } from "@/components/chat/PermissionModePicker";
 import { ChannelLogo, ExecutorLogo, HARNESS_DISPLAY } from "@/components/brand/ProductLogo";
@@ -91,13 +92,16 @@ export function OverviewPage() {
   const [lastRoute, setLastRoute] = useState<{ res: SendChatResult; said: string; at: number } | null>(null);
   const [sendErr, setSendErr] = useState<string | null>(null);
   const replyRef = useRef<HTMLDivElement>(null);
+  // 判断这句归哪件要几秒，发出那一刻就写明。离开这一页再回来也看得到。
+  const [going] = useMutationState({ filters: { ...SENDING, status: "pending" }, select: (m) => ({ said: m.state.context as string | undefined }) });
+  const sending = !!going;
 
   // The composer stays fixed below its own scroll pane. Reveal what came of the last message
   // once, without jumping again when the dashboard refreshes.
   useLayoutEffect(() => {
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     replyRef.current?.scrollIntoView({ block: "nearest", behavior: still ? "auto" : "smooth" });
-  }, [lastRoute]);
+  }, [lastRoute, sending]);
 
   const handlePermissionChange = (next: PermissionMode) => {
     setPermissionMode(next);
@@ -167,7 +171,6 @@ export function OverviewPage() {
   const nodesOnline = st?.nodes_online ?? 0;
   const noOnlineNodes = !!st && nodesOnline === 0;
   const channels = [feishuStQ, triggersQ, classifierQ];
-  const sending = useIsMutating(SENDING) > 0;
   const canSend = !noOnlineNodes && !!prompt.trim() && !sending;
   // 连按两下时，第二下赶在页面重画之前，canSend 还是旧的，所以发的那一刻再查一次。
   const send = () => {
@@ -220,49 +223,60 @@ export function OverviewPage() {
             <ProgressStrip />
           </div>
 
-          {lastRoute && (
+          {(going || lastRoute) && (
             <div
               ref={replyRef}
-              key={lastRoute.at}
               role="status"
-              className="alex-fade-in flex items-start gap-2.5 rounded-xl border border-[var(--working)]/30 bg-[var(--working-soft)] px-4 py-3 text-[13px]"
+              className="alex-fade-in flex scroll-my-3 items-start gap-2.5 rounded-xl border border-[var(--working)]/30 bg-[var(--working-soft)] px-4 py-3 text-[13px]"
               data-route-banner
             >
-              <Compass className="mt-0.5 size-4 shrink-0 text-[var(--working-fg)]" strokeWidth={1.75} />
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-semibold text-[var(--working-fg)]">
-                    {sent ? handedOver(lastRoute.res, sentTo?.Status, fresh ? sentNow : undefined, itemOf(sent), dropped ? "dropped" : words) : t`Alex 的回答`}
-                  </span>
-                  {lastRoute.res.route_backend && (
-                    <Badge size="sm" tone="info">
-                      {routedBy(lastRoute.res.route_backend)}
-                      {lastRoute.res.route_confidence && lastRoute.res.route_backend !== "owner" ? ` · ${(lastRoute.res.route_confidence * 100).toFixed(0)}%` : ""}
-                    </Badge>
-                  )}
-                  {words?.status === "unsent" && (
-                    <Button variant="secondary" size="sm" loading={resend.isPending} onClick={() => resend.mutate(words.id)}>{t`重发`}</Button>
-                  )}
-                  {lastRoute.res.thread_id && (
-                    <Link href={`/c/${lastRoute.res.thread_id}`} className={linkClass}>{sent ? t`打开` : t`查看记录`}<MoveUpRight size={12} /></Link>
-                  )}
-                </div>
-                <div className="mt-1 text-[12.5px] text-[var(--ink-2)] [overflow-wrap:anywhere]">
-                  {sent && (
-                    <div className="line-clamp-3 whitespace-pre-wrap">
-                      「{lastRoute.said}」{lastRoute.res.route_reason && ` · ${lastRoute.res.route_reason}`}
+              {going ? (
+                <>
+                  <Spinner className="mt-0.5 size-4 shrink-0 text-[var(--working-fg)]" />
+                  <div className="min-w-0 flex-1">
+                    <span className="font-semibold text-[var(--working-fg)]">{t`已发出，正在安排`}</span>
+                    <div className="mt-1 line-clamp-3 text-[12.5px] whitespace-pre-wrap text-[var(--ink-2)] [overflow-wrap:anywhere]">「{going.said ?? prompt}」</div>
+                  </div>
+                </>
+              ) : lastRoute && (
+                <>
+                  <Compass className="mt-0.5 size-4 shrink-0 text-[var(--working-fg)]" strokeWidth={1.75} />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-semibold text-[var(--working-fg)]">
+                        {sent ? handedOver(lastRoute.res, sentTo?.Status, fresh ? sentNow : undefined, itemOf(sent), dropped ? "dropped" : words) : t`Alex 的回答`}
+                      </span>
+                      {lastRoute.res.route_backend && (
+                        <Badge size="sm" tone="info">
+                          {routedBy(lastRoute.res.route_backend)}
+                          {lastRoute.res.route_confidence && lastRoute.res.route_backend !== "owner" ? ` · ${(lastRoute.res.route_confidence * 100).toFixed(0)}%` : ""}
+                        </Badge>
+                      )}
+                      {words?.status === "unsent" && (
+                        <Button variant="secondary" size="sm" loading={resend.isPending} onClick={() => resend.mutate(words.id)}>{t`重发`}</Button>
+                      )}
+                      {lastRoute.res.thread_id && (
+                        <Link href={`/c/${lastRoute.res.thread_id}`} className={linkClass}>{sent ? t`打开` : t`查看记录`}<MoveUpRight size={12} /></Link>
+                      )}
                     </div>
-                  )}
-                  {words?.note || (!kept && lastRoute.res.status_text && <MarkdownMessage content={lastRoute.res.status_text} />)}
-                  {resend.isError && <div role="alert" className="text-[var(--danger-fg)]">{resend.error.message}</div>}
-                </div>
-              </div>
-              <IconButton
-                label={t`关闭分流提示`}
-                size="sm"
-                onClick={() => setLastRoute(null)}
-                icon={<X className="size-3.5" strokeWidth={1.75} />}
-              />
+                    <div className="mt-1 text-[12.5px] text-[var(--ink-2)] [overflow-wrap:anywhere]">
+                      {sent && (
+                        <div className="line-clamp-3 whitespace-pre-wrap">
+                          「{lastRoute.said}」{lastRoute.res.route_reason && ` · ${lastRoute.res.route_reason}`}
+                        </div>
+                      )}
+                      {words?.note || (!kept && lastRoute.res.status_text && <MarkdownMessage content={lastRoute.res.status_text} />)}
+                      {resend.isError && <div role="alert" className="text-[var(--danger-fg)]">{resend.error.message}</div>}
+                    </div>
+                  </div>
+                  <IconButton
+                    label={t`关闭分流提示`}
+                    size="sm"
+                    onClick={() => setLastRoute(null)}
+                    icon={<X className="size-3.5" strokeWidth={1.75} />}
+                  />
+                </>
+              )}
             </div>
           )}
 

@@ -16,10 +16,11 @@ function tried(said, state) {
 /**
  * 一个判断服务的替身，讲 Jev 的协议。hears 是 {一句话: [动作, 对话标题, 把握]}，没写到的话都算一件新事。
  * places 是 {一句话: 它说的设备或项目叫什么}，在选项说明里找得到这个名字才算听懂，没写到的话都没有指定。
- * 它一直收着每次收到的材料，用例能查有没有问过、问的时候带了什么。
+ * 它一直收着每次收到的材料，用例能查有没有问过、问的时候带了什么。late 是每次想多少毫秒才答。
  */
 export async function decider(hears = {}, trialAnswer = tried, places = {}) {
   const asked = [], placed = [];
+  const service = { asked, placed, late: 0 };
   const server = http.createServer(async (req, res) => {
     let raw = "";
     for await (const chunk of req) raw += chunk;
@@ -36,18 +37,17 @@ export async function decider(hears = {}, trialAnswer = tried, places = {}) {
     }
     const options = questions.act.criteria;
     asked.push({ said, options, state, key: req.headers.authorization });
+    await new Promise((done) => setTimeout(done, service.late));
     const [verb, title, sure = 0.98] = hears[said] ?? [trialAnswer(said, state) ?? "say_new"];
     const choice = title ? Object.keys(options).find((id) => id.startsWith(verb + "_T") && options[id].includes(title)) ?? "没有这个选项" : verb;
     res.end(JSON.stringify({ answers: { act: { choice, confidence: sure, probabilities: { [choice]: sure } } }, usage: { input_tokens: 700, output_tokens: 1 } }));
   }).listen(0, "127.0.0.1");
   server.unref(); // 用例忘了关也不会拖住整场
   await once(server, "listening");
-  return {
-    asked,
-    placed,
+  return Object.assign(service, {
     url: `http://127.0.0.1:${server.address().port}/v1/systemone`,
     close: () => { server.closeAllConnections(); server.close(); },
-  };
+  });
 }
 
 const headers = { "X-Alex-Web": "1" };

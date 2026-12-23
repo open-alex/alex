@@ -502,6 +502,45 @@ for (const width of [1440, 390])
       await expect(page.getByText("ack: 顺便写个说明")).toBeVisible();
     });
 
+    test(width + "px 判断归哪件要三秒，按下去马上写着已发出、正在安排，判断完写交代得怎样", async ({ page, request }) => {
+      test.setTimeout(60_000);
+      const service = await decider();
+      await useDecider(request, service);
+      const sorting = "已发出，正在安排";
+      service.late = 3000;
+      await page.goto("/");
+      await box(page).fill("核对发布清单 [FAKE:SLOW]");
+      await page.locator("main .overflow-y-auto").first().evaluate((el) => el.scrollTo(0, el.scrollHeight));
+      await button(page, "发送").click();
+      await expect(banner(page)).toContainText(sorting, { timeout: 1000 });
+      await expect(banner(page)).toContainText("「核对发布清单 [FAKE:SLOW]」");
+      await expect(banner(page)).toBeInViewport({ ratio: 1 });
+      await expect(banner(page)).toContainText(sorting); // 看得到的时候还没判断完
+      await fits(page);
+      await capture(page, "sorting");
+      await expect(banner(page)).toContainText("已交代，正在做");
+      await expect(banner(page)).toContainText("「核对发布清单 [FAKE:SLOW]」");
+      await expect(banner(page).getByRole("link", { name: "打开" })).toBeVisible();
+      await expect(lane(page, "正在做")).toHaveText("1");
+      await capture(page, "sorted");
+      // 离开再回来，还在安排的那句也看得到。
+      let answer;
+      const held = new Promise((done) => (answer = done));
+      await page.route("**/api/v1/intake/send", async (r) => { await held; await r.continue(); });
+      await box(page).fill("整理值班手册 [FAKE:SLOW]");
+      await button(page, "发送").click();
+      await expect(banner(page)).toContainText(sorting, { timeout: 1000 });
+      const nav = page.locator("nav:visible, aside:visible");
+      await nav.getByRole("link", { name: "事项", exact: true }).click();
+      await nav.getByRole("link", { name: "总台", exact: true }).click();
+      await expect(banner(page)).toContainText(sorting);
+      await expect(banner(page)).toContainText("「整理值班手册 [FAKE:SLOW]」");
+      answer();
+      await expect(lane(page, "正在做")).toHaveText("2");
+      await expect(banner(page)).toHaveCount(0);
+      expect(service.asked.map((one) => one.said)).toEqual(["核对发布清单 [FAKE:SLOW]", "整理值班手册 [FAKE:SLOW]"]);
+    });
+
     test(width + "px 接着说完的那条说，读到新的样子以前不写已回复；没做完就写没做完", async ({ page, request }) => {
       test.setTimeout(60_000);
       const id = await send(request, "珠峰有多高");

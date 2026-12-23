@@ -3600,6 +3600,10 @@ msgstr "Refreshed the catalogs of {ok}/{total} online devices"
 msgid "已加密存于 Vault（留空保持不变）"
 msgstr "Stored encrypted in the Vault (leave empty to keep it)"
 
+#: src/pages/OverviewPage.tsx
+msgid "已发出，正在安排"
+msgstr "Sent, finding out where it belongs"
+
 #: src/components/WaitContext.tsx
 msgid "已取消"
 msgstr "Canceled"

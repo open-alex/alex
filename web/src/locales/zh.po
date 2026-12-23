@@ -3600,6 +3600,10 @@ msgstr "已刷新 {ok}/{total} 台在线设备目录"
 msgid "已加密存于 Vault（留空保持不变）"
 msgstr "已加密存于 Vault（留空保持不变）"
 
+#: src/pages/OverviewPage.tsx
+msgid "已发出，正在安排"
+msgstr "已发出，正在安排"
+
 #: src/components/WaitContext.tsx
 msgid "已取消"
 msgstr "已取消"
