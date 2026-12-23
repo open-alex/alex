@@ -174,7 +174,9 @@ test("手机开着对话，Hub 重启、代理回了几次 502，不刷新也能
   await site.say(thread, "电脑上接着说");
   await expect(answer(page, "电脑上接着说")).toBeVisible({ timeout: 35000 });
   await expect(said(page, "电脑上接着说")).toHaveCount(1);
-  expect(site.badGateways).toBe(0);
+  // The page reads everything again as soon as Alex answers, and that may be before
+  // the live connection gets through. It has to go on trying past both refusals.
+  await expect.poll(() => site.badGateways, { timeout: 35000 }).toBe(0);
 
   // 自己再说一句，做完就停，不会一直显示在忙。
   await box(page).fill("手机上再说一句");
