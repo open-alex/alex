@@ -139,6 +139,7 @@ func TestFeishuAddedWordThatFailsIsToldOnce(t *testing.T) {
 	}
 	r.fail(res, domain.ErrAPI5xx, "503")
 	waitForCondition(t, 3*time.Second, func() bool { return r.mock.mark("om_b") == "ERROR" && r.mock.mark("om_a") == "" }, "the failure under the later message")
+	r.settled("om_b", "") // the mark changes a moment before the row does
 	r.wait(2 * time.Minute)
 	r.want(0)
 }
