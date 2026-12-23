@@ -3,7 +3,7 @@ import { Trans } from "@lingui/react/macro";
 import { missionDisplay, useWorkStatus, useWorkTitle } from "@/lib/workStatus";
 import { threadActivity, type Activity } from "@/components/chat/threadActivity";
 import { ProgressStrip } from "./ProgressPage";
-import { OwnerList, ownerPhase } from "@/components/OwnerList";
+import { OwnerList, ownerPhase, pace } from "@/components/OwnerList";
 import { isUnread, Reading, Unread } from "@/components/Unread";
 import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -283,6 +283,10 @@ export function OverviewPage() {
                         const activity = threadActivity(th, progress);
                         const item = itemOf(th.ID);
                         const sm = threadStatusMeta(th, activity, item);
+                        const note =
+                          activity.state === "doing"
+                            ? item && (pace(item, now) || activity.note)
+                            : ["owner", "waiting"].includes(activity.state) && activity.note;
                         const ls = th.latest_session;
                         const nodeLabel =
                           ls?.node_name ||
@@ -306,7 +310,7 @@ export function OverviewPage() {
                                   {activity.title}
                                 </div>
                                 <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11.5px] text-[var(--ink-3)]">
-                                  {(activity.state === "waiting" || activity.state === "owner" || activity.held) && <span className="truncate">{activity.note} · </span>}
+                                  {note && <span className="truncate" data-pace={activity.state === "doing" ? "" : undefined}>{note} · </span>}
                                   <span>{harnessLabel}</span>
                                   <span>·</span>
                                   <span className="max-w-[180px] truncate font-mono text-[11px] text-[var(--ink-2)]">{modelLabel}</span>

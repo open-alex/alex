@@ -98,6 +98,16 @@ export const clockTime = (v: string) =>
     ? new Date(v).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" })
     : waitTime(v);
 
+/** 从那时到现在多久。只写到看得出快慢的程度。 */
+export function elapsed(since: string, now: number) {
+  const minutes = Math.floor((now - Date.parse(since)) / 60_000);
+  if (!(minutes >= 1)) return t`不到 1 分钟`;
+  if (minutes < 60) return t`${minutes} 分钟`;
+  const hours = Math.floor(minutes / 60);
+  if (hours >= 24) return t`${Math.floor(hours / 24)} 天`;
+  return minutes % 60 ? t`${hours} 小时 ${minutes % 60} 分钟` : t`${hours} 小时`;
+}
+
 export const workCode = (id: string) => "#" + id.slice(-7).toUpperCase();
 type MailboxItem = NonNullable<MissionDetail["mailbox"]>[number];
 

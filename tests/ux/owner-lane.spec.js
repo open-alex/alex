@@ -115,6 +115,30 @@ for (const width of [1440, 390])
       await expect(page.getByText("ack: 推送发布分支")).toBeVisible();
     });
 
+    test(width + "px 正在做的写做了多久、到哪一步，首页和进度页一样（约定的数据）", async ({ page, request }) => {
+      const busy = await send(request, "跑一遍全部测试 [FAKE:SLOW]");
+      const waits = await send(request, "生成月报 [FAKE:SLOW]");
+      await given(page, () => ({
+        doing: [
+          { thread_id: busy, title: "跑一遍全部测试", phase: "running", detail: "正在执行", since: ago(12.5), step: "运行 go test ./...", unassigned: true },
+          { thread_id: waits, title: "生成月报", phase: "queued", detail: "排队中，第 1 个", since: ago(90), unassigned: true },
+        ],
+      }));
+      await page.goto("/");
+      const recent = (text) => page.locator('main a[href^="/c/thr_"]').filter({ hasText: text });
+      await expect(recent("跑一遍全部测试")).toContainText("12 分钟 · 运行 go test ./...");
+      await expect(recent("生成月报")).toContainText("排队中，第 1 个");
+      await expect(recent("生成月报")).not.toContainText(/小时|分钟/);
+      await recent("跑一遍全部测试").scrollIntoViewIfNeeded();
+      await fits(page);
+      await capture(page, "pace-home");
+      await page.goto("/progress");
+      await expect(cards(page, "doing").first()).toContainText("正在做 · 12 分钟 · 运行 go test ./...");
+      await expect(cards(page, "doing").last().locator("[data-pace]")).toHaveCount(0);
+      await expect(cards(page, "doing").last()).toContainText("排队中，第 1 个");
+      await capture(page, "pace-progress");
+    });
+
     test(width + "px 检查过了等你确认，一次确认做完，或者说下一步（约定的数据）", async ({ page }) => {
       const item = { mission_id: "mis_ready", generation: "gen_ready", revision: 3, criteria: ["接口文档改完", "示例能跑通"], title: "整理接口文档", phase: "confirm", detail: "检查通过，已提交到本机的 main，没有推送。等你确认是否做完。", since: ago(130), holds: ["部署新版本", "通知使用方"] };
       let owner = [item];

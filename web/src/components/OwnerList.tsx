@@ -16,7 +16,7 @@ import { Issue, small, stack, useRefreshWork } from "@/components/MissionActions
 import { OwnerNotice } from "@/components/OwnerNotice";
 import { isUnread, Unread } from "@/components/Unread";
 import { WaitContext } from "@/components/WaitContext";
-import { waitTime, workCode } from "@/lib/workStatus";
+import { elapsed, waitTime, workCode } from "@/lib/workStatus";
 
 export const linkClass =
   "inline-flex items-center gap-1 text-[12px] font-medium text-[var(--working-fg)] no-underline hover:underline";
@@ -25,6 +25,16 @@ const choices = "flex shrink-0 items-center gap-[16px] max-sm:w-full";
 const choice = "max-sm:h-[40px] max-sm:flex-1";
 // 进度页的卡片外观由 workspace.css 定，这里只管首页。
 const row = "flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2.5 py-3 [overflow-wrap:anywhere] first:pt-0 last:pb-0";
+/** 排队的和设备不在的没有在做，不写做了多久。 */
+const held = (item: ProgressItem) => ["queued", "offline"].includes(item.phase);
+
+/** 正在做的做了多久、到哪一步。 */
+export const pace = (item: ProgressItem, now: number) =>
+  held(item) ? "" : [elapsed(item.since, now), item.step].filter(Boolean).join(" · ");
+
+const waited = (item: ProgressItem, now: number) =>
+  now - Date.parse(item.since) < 60_000 ? t`刚刚` : t`等了 ${elapsed(item.since, now)}`;
+
 /** 等你的每一件都要能看出要你做什么，失败和等确认的先说清是哪种。 */
 export const ownerPhase = (item: ProgressItem) =>
   item.phase === "failed" ? t`没做完` : item.phase === "confirm" ? t`等你确认` : undefined;
@@ -66,6 +76,7 @@ export function OwnerList({
       <ApprovalRow
         key={item.approval_id}
         item={item}
+        now={now}
         info={approvals.data?.find((a) => a.ID === item.approval_id)}
         unread={isUnread(approvals) && <Unread of={approvals} />}
         nodeName={(id) => nodes?.find((n) => n.ID === id)?.Name ?? id}
@@ -90,6 +101,7 @@ function ApprovalRow({
   item,
   info,
   unread,
+  now,
   nodeName,
   busy,
   onAnswer,
@@ -97,6 +109,7 @@ function ApprovalRow({
   item: ProgressItem;
   info?: ApprovalInfo;
   unread: ReactNode;
+  now: number;
   nodeName: (id: string) => string;
   busy: boolean;
   onAnswer: (approved: boolean) => void;
@@ -127,6 +140,7 @@ function ApprovalRow({
         </div>
         {info ? <ApprovalContent shown={info.Shown} fold={76} /> : unread}
         <div className="flex flex-wrap gap-x-3 text-[11.5px] text-[var(--ink-3)]">
+          <span data-waited title={waitTime(item.since)}>{waited(item, now)}</span>
           {info && <span data-approval-deadline>{approvalDeadline(info)}</span>}
           {item.notice && <OwnerNotice notice={item.notice} />}
         </div>
@@ -197,6 +211,7 @@ export function ProgressCard({
   });
   const allow = canAnswer && item.mission_id && item.generation;
   const activeWait = condition?.state === "waiting" && item.phase === "waiting" ? condition : null;
+  const going = lane === "doing" ? pace(item, now) : "";
   const phase = lane === "owner" && ownerPhase(item);
   const titles: Record<Ask, string> = {
     extend: t`再等多久`,
@@ -209,18 +224,26 @@ export function ProgressCard({
         <div className={"mb-1 flex flex-wrap items-center gap-1.5 " + small}>
           {phase && <Badge size="sm" tone={failed ? "danger" : "warning"}>{phase}</Badge>}
           <span>{item.unassigned || !item.mission_id ? t`对话` : workCode(item.mission_id)}</span>
-          <time dateTime={item.since} className="ml-auto">
-            {waitTime(item.since)}
-          </time>
+          {lane === "owner" ? (
+            <span data-waited className="max-sm:ml-auto" title={waitTime(item.since)}>{waited(item, now)}</span>
+          ) : (
+            <time dateTime={item.since} className="ml-auto">
+              {waitTime(item.since)}
+            </time>
+          )}
         </div>
         <h3 className="text-[14px] font-semibold leading-snug [overflow-wrap:anywhere]">{item.title}</h3>
+        {going && <p data-pace className="text-[12.5px] tabular-nums text-[var(--working-fg)]">{t`正在做 · ${going}`}</p>}
         {activeWait ? (
           <>
             {lane === "owner" && <b>{t`没有新进展 · 请决定再等多久或直接干预`}</b>}
             <WaitContext wait={activeWait} compact />
           </>
         ) : (
-          <p className="leading-relaxed text-[var(--ink-2)] [overflow-wrap:anywhere]">{item.detail}</p>
+          // “正在执行”已经由上面那一行说得更清楚。
+          !(going && item.phase === "running") && (
+            <p className="leading-relaxed text-[var(--ink-2)] [overflow-wrap:anywhere]">{item.detail}</p>
+          )
         )}
         <Holds item={item} />
         {item.notice && (
