@@ -1,12 +1,12 @@
 package e2e
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
 	"os"
 	"os/exec"
-	"strings"
 	"testing"
 	"time"
 
@@ -154,7 +154,13 @@ func setHostClock(sb *Sandbox, now time.Time) {
 func createTrigger(sb *Sandbox, name, kind, expr string) {
 	sb.T.Helper()
 	body, _ := json.Marshal(map[string]any{"name": name, "kind": kind, "schedule_expr": expr, "prompt": name, "tier": "fast", "enabled": true})
-	res, err := http.Post(sb.HTTP.URL+"/api/v1/triggers", "application/json", strings.NewReader(string(body)))
+	req, err := http.NewRequest(http.MethodPost, sb.HTTP.URL+"/api/v1/triggers", bytes.NewReader(body))
+	if err != nil {
+		sb.T.Fatal(err)
+	}
+	req.Header.Set("Origin", sb.HTTP.URL)
+	req.Header.Set("X-Alex-Web", "1") // the owner's page on this machine
+	res, err := http.DefaultClient.Do(req)
 	if err != nil {
 		sb.T.Fatal(err)
 	}

@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,7 @@ import (
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/hub"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/store"
 )
 
 func TestScenariosV02(t *testing.T) {
@@ -187,7 +189,7 @@ func TestScenariosV02(t *testing.T) {
 		}
 		_ = pausedTr
 
-		// Coalesce test: slow first trigger holds coalesce_key; second fire collapses into coalesced_count.
+		// The slow first run holds the key. A second and third press during it make one more run, after it.
 		tr, err := sb.Store.CreateTrigger(sb.Ctx, domain.Trigger{
 			AgentID:     ag.ID,
 			Name:        "coalesced-check",
@@ -206,13 +208,42 @@ func TestScenariosV02(t *testing.T) {
 		if err != nil || coal1 {
 			t.Fatalf("expected first fire non-coalesced, got coal=%v err=%v", coal1, err)
 		}
-		_, coal2, err := sb.Hub.FireTriggerByID(sb.Ctx, tr.ID)
-		if err != nil || !coal2 {
-			t.Fatalf("expected second overlapping fire coalesced, got coal=%v err=%v", coal2, err)
+		for range 2 {
+			if _, coal, err := sb.Hub.FireTriggerByID(sb.Ctx, tr.ID); err != nil || !coal {
+				t.Fatalf("expected an overlapping fire to wait, got coal=%v err=%v", coal, err)
+			}
 		}
-		gotTr, _ := sb.Store.GetTrigger(sb.Ctx, tr.ID)
-		if gotTr.CoalescedCount < 1 {
-			t.Fatalf("expected coalesced_count >= 1, got %+v", gotTr)
+		ctx, stop := context.WithCancel(sb.Ctx)
+		defer stop()
+		sb.Hub.StartBackground(ctx) // it looks every ten seconds
+		runs := func() []store.TriggerRun {
+			out, err := sb.Store.TriggerRuns(sb.Ctx, tr.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return out
+		}
+		first := runs()
+		if len(first) != 1 {
+			t.Fatalf("%d runs side by side", len(first))
+		}
+		if _, err := sb.Hub.InterruptThread(sb.Ctx, first[0].Thread, "test"); err != nil {
+			t.Fatal(err)
+		}
+		var after []store.TriggerRun
+		for deadline := time.Now().Add(40 * time.Second); len(after) < 2; after = runs() {
+			if time.Now().After(deadline) {
+				t.Fatalf("the press during the first run came to nothing: %+v", after)
+			}
+			time.Sleep(30 * time.Millisecond)
+		}
+		if _, err := sb.Hub.InterruptThread(sb.Ctx, after[0].Thread, "test"); err != nil {
+			t.Fatal(err)
+		}
+		sb.WaitThreadStatus(after[0].Thread, "interrupted", "failed", "completed")
+		more, err := sb.Store.InLine(sb.Ctx, "", tr.ID)
+		if got, _ := sb.Store.GetTrigger(sb.Ctx, tr.ID); err != nil || more || len(runs()) != 2 || got.RunCount != 2 || got.CoalescedCount != 0 {
+			t.Fatalf("expected two runs, none skipped and none to come, got %d runs, more=%v, %+v %v", len(runs()), more, got, err)
 		}
 	})
 

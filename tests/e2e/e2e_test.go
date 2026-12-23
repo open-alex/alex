@@ -793,9 +793,15 @@ func testAssistantFindsHistory(t *testing.T) {
 		t.Fatalf("schedules: %+v err=%v", schedules, err)
 	}
 	for range 16 {
-		if _, _, err := sb.Hub.FireTriggerByID(sb.Ctx, schedules[0].ID); err != nil {
-			t.Fatal(err)
+		_, skipped, err := sb.Hub.FireTriggerByID(sb.Ctx, schedules[0].ID)
+		if err != nil || skipped {
+			t.Fatalf("not run: %v %v", skipped, err)
 		}
+		runs, err := sb.Store.TriggerRuns(sb.Ctx, schedules[0].ID)
+		if err != nil || len(runs) == 0 {
+			t.Fatalf("runs: %+v %v", runs, err)
+		}
+		sb.WaitThreadStatus(runs[0].Thread, "completed")
 	}
 	if _, got = ask(`[FAKE:MCP:alex_thread_search:{"query":"备份"}]`); !strings.Contains(got, `"text":"备份要保留三十天"`) {
 		t.Errorf("scheduled runs hide what was said: %s", got)
