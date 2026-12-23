@@ -111,7 +111,7 @@ func tendTrigger(ctx context.Context, h *Hub, id domain.TriggerID) (began bool) 
 	if met, his := metLimit(tr, runs); met {
 		if tr.Enabled == his {
 			if tr.Enabled, tr.State.Waits = !his, ""; !his {
-				tr.State.Waits = say.T("模型限流，或额度用完了")
+				tr.State.Waits, _, _ = stopWords(runs[0].Status, runs[0].Failure)
 			}
 			saveTrigger(ctx, h, tr)
 		}
