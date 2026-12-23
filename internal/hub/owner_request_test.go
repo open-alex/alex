@@ -332,6 +332,37 @@ func TestNobodyElseCanUseTheOwnersRequests(t *testing.T) {
 	}
 }
 
+// Alex still had a question open when the mission was closed. The conversation
+// goes on like any other.
+func TestTalkingGoesOnAfterAMissionIsDone(t *testing.T) {
+	for name, tell := range ownerEntries {
+		t.Run(name, func(t *testing.T) {
+			h, cmds := ownerSite(t)
+			id := tell(t, h, "", "登录页你盯到上线").ThreadID
+			cmd := nextDispatch(t, cmds)
+			asks(t, h, cmd, map[string]any{"action": "goal", "goal": "登录页上线", "milestones": []string{"能登录"}})
+			asks(t, h, cmd, map[string]any{"action": "wait", "until": "time", "seconds": 60, "then": "再看一眼"})
+			asks(t, h, cmd, map[string]any{"action": "cancel_wait"})
+			finishReply(t, h, cmd)
+			mid := mustThread(t, h, id).MissionID
+			if c, err := h.store.Control(t.Context(), mid); err != nil || !c.Asked {
+				t.Fatalf("%+v %v", c, err)
+			}
+			if w := webCall(t, h, "POST", "/api/v1/missions/"+string(mid)+"/workspace", map[string]any{"action": "complete", "checked": []int{0}, "revision": 1}, nil); w.Code != 200 {
+				t.Fatal(w.Code, w.Body)
+			}
+			tell(t, h, id, "这件事做完了吗")
+			cmd = nextDispatch(t, cmds)
+			if cmd.ThreadID != id || cmd.UserPrompt != "这件事做完了吗" {
+				t.Fatalf("%+v", cmd)
+			}
+			if out, _ := calls(t, h, cmd, "alex_mission_status", nil); !strings.Contains(out["report"].(string), "已标记完成") {
+				t.Fatal(out)
+			}
+		})
+	}
+}
+
 // The tools say what to work for. How far the work may go stays as it was.
 func TestOwnerRequestsGrantNothing(t *testing.T) {
 	h, cmds := ownerSite(t)
@@ -658,7 +689,10 @@ func TestTakingOverAndAskingHowItGoes(t *testing.T) {
 		t.Fatalf("the conversation that asks is no work: %v", out)
 	}
 	report, _ = calls(t, h, cmd, "alex_mission_status", nil)
-	if handover, _ := report["handover"].(string); !strings.Contains(handover, privateGoal) {
+	if handover, _ := report["handover"].(string); !strings.Contains(handover, privateGoal) || report["report"] != nil {
+		t.Fatalf("%v", report)
+	}
+	if report, _ = calls(t, h, cmd, "alex_mission_status", map[string]any{"all": true}); report["handover"] == nil || report["list"] == nil {
 		t.Fatalf("%v", report)
 	}
 	finishReply(t, h, cmd)
