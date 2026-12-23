@@ -34,6 +34,8 @@ type decider struct {
 	keys  []string
 	where map[string]string   // a sentence and what the device or project it names is called
 	wards []map[string]string // the devices and projects it was asked about
+	order string              // whether a sentence is an order to stop, asked beside the choice
+	seen  []string            // what it was shown for that
 }
 
 func newDecider(t *testing.T) *decider {
@@ -61,6 +63,8 @@ func newDecider(t *testing.T) *decider {
 			for name, one := range q.Questions {
 				if name == decide.Device || name == decide.Project {
 					d.wards = append(d.wards, one.Criteria)
+				} else {
+					d.seen = append(d.seen, q.State)
 				}
 			}
 			if hang := d.hang; hang != nil {
@@ -80,7 +84,11 @@ func newDecider(t *testing.T) *decider {
 						}
 					}
 				}
-				answers[name] = map[string]any{"choice": choice, "confidence": 0.9, "probabilities": map[string]float64{choice: 0.9}}
+				sure := 0.9
+				if d.order != "" && name != decide.Device && name != decide.Project {
+					choice, sure = d.order, 0.99
+				}
+				answers[name] = map[string]any{"choice": choice, "confidence": sure, "probabilities": map[string]float64{choice: sure}}
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"answers": answers})
 			return
@@ -413,8 +421,9 @@ func TestAskingBackOffersWhatIsLikelyMeant(t *testing.T) {
 		"没说是哪件，差之毫厘":   {decide.Answer{Choice: decide.Which, Odds: map[string]float64{decide.Which: .9, "say_T3": .012, "say_T1": .011, "say_T2": .01}}, 0, "say_thr_1 say_thr_2 say_thr_3 say_thr_5 say_new"},
 		"没说是哪件，有一件更像":  {decide.Answer{Choice: decide.Which, Odds: map[string]float64{decide.Which: .6, "say_T4": .3}}, -1, "say_thr_4 say_thr_1 say_thr_2 say_thr_5 say_new"},
 		"别人做的事不能接着说":   {decide.Answer{Choice: "say_T6", Odds: map[string]float64{"say_T6": .4, "say_T2": .3}}, -1, "say_thr_2 say_thr_5 say_new"},
-		"要停，没说准":       {decide.Answer{Choice: "stop_T5", Odds: map[string]float64{"stop_T5": .8, "say_T5": .15}}, 0, "stop_thr_5 say_thr_5 say_new"},
-		"要停，可不知道停哪件":   {decide.Answer{Choice: decide.Unclear}, 0, "stop_thr_5 say_new"},
+		"要停，没说准":       {decide.Answer{Choice: "stop_T5", Odds: map[string]float64{"stop_T5": .8, "say_T5": .15}}, 0, "stop_thr_5 say_thr_5 say_thr_1 say_new"},
+		"要停，可不知道停哪件":   {decide.Answer{Choice: decide.Unclear}, 0, "stop_thr_5 say_thr_1 say_new"},
+		"要停，刚聊的就是在跑的":  {decide.Answer{Choice: decide.Unclear}, 4, "stop_thr_5 say_new"},
 		"一条对话都没聊过也没在跑": {decide.Answer{Choice: decide.New, Odds: map[string]float64{decide.New: .4}}, -1, "say_new say_thr_5"},
 	} {
 		t.Run(name, func(t *testing.T) {

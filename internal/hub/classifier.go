@@ -410,15 +410,19 @@ func ownWords(ctx context.Context, h *Hub, req SendRequest) bool {
 }
 
 // askRoute asks what to do with a sentence, and which work to stop once more if
-// that is all that is left open.
+// that is all that is left open. Both together get the time of one.
 func askRoute(ctx context.Context, h *Hub, c ClassifierCandidate, q decide.Question) (decide.Answer, error) {
+	patience := executorPatience
+	if c.Endpoint != "" {
+		patience = addressPatience
+	}
+	ctx, cancel := context.WithTimeout(ctx, patience)
+	defer cancel()
 	return decide.Ask(ctx, q, func(ctx context.Context, q decide.Question) (decide.Answer, error) { return askCandidate(ctx, h, c, q) })
 }
 
 func askCandidate(ctx context.Context, h *Hub, c ClassifierCandidate, q decide.Question) (decide.Answer, error) {
 	if c.Endpoint != "" {
-		ctx, cancel := context.WithTimeout(ctx, addressPatience)
-		defer cancel()
 		e := decide.Endpoint{URL: c.Endpoint, Model: c.Model}
 		if c.HasKey {
 			key, _, err := h.vault.GetSecret(ctx, keyName(c.Endpoint))
@@ -549,6 +553,9 @@ func talks(ctx context.Context, h *Hub, places []place) (out []decide.Talk, just
 		t := decide.Talk{ID: fmt.Sprintf("T%d", i+1), Title: plainLabel(cleanThreadTitle(p.Title), 30), Status: standing(h.now(), p), Running: p.running}
 		msgs, _ := h.store.ListMessages(ctx, p.ID, 12)
 		answer := "(still working on it)"
+		if !p.running {
+			answer = "(no answer: " + t.Status + ")"
+		}
 		for _, m := range slices.Backward(msgs) {
 			text := func() string { return forClassifier(cleanThreadTitle(m.Content), i) }
 			switch {
@@ -560,6 +567,17 @@ func talks(ctx context.Context, h *Hub, places []place) (out []decide.Talk, just
 				}
 			case m.SenderType == "assistant" && t.LastAssistant == "":
 				t.LastAssistant, answer = text(), bothEnds(strings.Join(strings.Fields(store.RedactAndBoundPreview(m.Content, 1<<20)), " "), 200)
+			}
+		}
+		// What still waits for its turn is not among the messages, but was said last.
+		waits, _ := h.store.Followups(ctx, p.ID)
+		for _, f := range slices.Backward(waits) {
+			if channel := unpack(f).Channel; slices.Contains([]string{"web", entryFeishu, "cli"}, channel) {
+				t.LastUser = forClassifier(cleanThreadTitle(f.Text), i)
+				if f.At.After(last) {
+					last, just = f.At, decide.Just{In: t.ID, Assistant: "(has not got to it yet)"}
+				}
+				break
 			}
 		}
 		out = append(out, t)
