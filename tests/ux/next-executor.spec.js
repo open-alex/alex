@@ -30,6 +30,22 @@ function end(status) {
   say("item/completed", { item: { type: "agentMessage", id: "a1", text: status === "completed" ? "日期加好了" : "没有改，你没有同意" } });
   say("turn/completed", { turn: { id: "tu", status: "completed" } });
 }
+// Its own answer is written while the helper it sent out is still at work.
+function withHelper() {
+  const threadId = "helper";
+  const step = { id: "h1", type: "commandExecution", command: "cat appendix.md" };
+  say("item/completed", { item: { id: "s1", type: "collabAgentToolCall", tool: "spawnAgent", prompt: "查附录", status: "completed", receiverThreadIds: [threadId], agentsStates: { helper: { status: "pendingInit" } } } });
+  say("turn/started", { threadId, turn: { id: "sub" } });
+  say("item/completed", { item: { type: "agentMessage", id: "a3", text: "手册改好了：第一章重写，第二章补了表。附录让助手去查了。" } });
+  say("turn/completed", { turn: { id: "tu", status: "completed" } });
+  say("item/started", { threadId, item: { ...step, status: "inProgress" } });
+  const look = setInterval(() => {
+    if (!require("node:fs").existsSync(__dirname + "/limit")) return;
+    clearInterval(look);
+    say("item/completed", { threadId, item: { ...step, status: "completed", exitCode: 0, aggregatedOutput: "附录\\n" } });
+    say("turn/completed", { threadId, turn: { id: "sub", status: "failed", error: { message: "You have hit your usage limit.", codexErrorInfo: "usageLimitExceeded" } } });
+  }, 50);
+}
 require("node:readline").createInterface({ input: process.stdin }).on("line", (l) => {
   const { id, method, params, result } = JSON.parse(l);
   if (method === "thread/start" || method === "thread/resume") {
@@ -42,6 +58,7 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
       const entries = [{ path: { type: "path", path: __dirname + "/node_modules" }, access: "write" }, { path: { type: "glob_pattern", pattern: "**/.env" }, access: "deny" }];
       return line({ id: 91, method: "item/permissions/requestApproval", params: { itemId: "p1", cwd: __dirname, reason: "装依赖要下载", permissions: { network: { enabled: true }, fileSystem: { read: null, write: null, entries } } } });
     }
+    if (params.input[0].text.includes("派助手")) return withHelper();
     say("item/started", { item: { ...change, status: "inProgress" } });
     if (params.sandboxPolicy?.type !== "readOnly") end("completed");
     else line({ id: 90, method: "item/fileChange/requestApproval", params: { itemId: change.id, reason: null } });
@@ -168,15 +185,50 @@ function saysWhatItWants(entry, width) {
   });
 }
 
+// The answer is there while a helper is still at work, and stays the only one. If
+// the helper does not get through, the page says so below it.
+function answersFirst(entry, width) {
+  test(`Codex 答完时助手还在做，答案先出来，助手没做完也说一声 ${entry} ${width}`, async ({ page, request, hubHome }) => {
+    await page.setViewportSize({ width, height: 880 });
+    const sent = await request.post("/api/v1/chat/send", { data: { prompt: "整理手册，派助手查附录", harness: "codex", permission_mode: "default" } });
+    expect(sent.ok(), await sent.text()).toBeTruthy();
+    await page.goto("/c/" + (await sent.json()).thread_id);
+    const answer = page.getByText("附录让助手去查了。");
+    const stop = page.getByRole("button", { name: "停止执行", exact: true });
+    await expect(answer).toBeVisible();
+    await expect(page.getByRole("button", { name: "正在执行 1 条命令" })).toBeVisible(); // below the answer
+    await expect(stop).toBeVisible();
+    await expect(answer).toHaveCount(1);
+    await capture(page, "helper-at-work");
+    await page.reload(); // it is kept, not just on this page
+    await expect(answer).toHaveCount(1);
+    await expect(stop).toBeVisible();
+    await expect(page.getByRole("button", { name: "正在执行 1 条命令" })).toBeVisible();
+
+    writeFileSync(join(hubHome, "limit"), "");
+    const told = page.locator("[data-system-notice]", { hasText: "助手没做完：额度用完了。" });
+    await expect(told).toBeVisible();
+    await expect(stop).toHaveCount(0);
+    await expect(page.getByText("执行中 · local")).toHaveCount(0); // nor in the list, a moment later
+    await expect(answer).toHaveCount(1);
+    expect((await told.boundingBox()).y).toBeGreaterThan((await answer.boundingBox()).y);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await capture(page, "helper-failed");
+  });
+}
+
 asksFirst("本机", 390);
 asksFirst("本机", 1440);
 noAdvice("本机", 390);
 noAdvice("本机", 1440);
 saysWhatItWants("本机", 390);
 saysWhatItWants("本机", 1440);
+answersFirst("本机", 390);
+answersFirst("本机", 1440);
 test.describe(() => {
   test.use({ entry: "domain" });
   asksFirst("域名", 1066);
   noAdvice("域名", 1066);
   saysWhatItWants("域名", 1066);
+  answersFirst("域名", 1066);
 });

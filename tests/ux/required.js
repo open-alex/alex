@@ -86,7 +86,7 @@ export default class RequiredFlows {
       "owner-words.spec.js": 11,
       "approval-away.spec.js": 3,
       "claude-approval.spec.js": 10,
-      "next-executor.spec.js": 9,
+      "next-executor.spec.js": 12,
       "owner-notice.spec.js": 4,
       "域名 chat.spec.js": 22,
       "域名 conversation.spec.js": 13,
