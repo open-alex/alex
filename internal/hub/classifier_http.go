@@ -214,7 +214,7 @@ func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, who S
 		return res, err
 	}
 	next.ThreadID, log.MovedTo = res.ThreadID, res.ThreadID
-	if err = errors.Join(h.store.SaveRoute(ctx, next), h.store.SaveRoute(ctx, log)); err != nil {
+	if err = errors.Join(takeBackTier(ctx, h, msg.ThreadID, log.Message), h.store.SaveRoute(ctx, next), h.store.SaveRoute(ctx, log)); err != nil {
 		return res, err
 	}
 	note := say.T("这句话改到了「%s」。", title)

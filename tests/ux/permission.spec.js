@@ -2,6 +2,7 @@ import { createServer } from "node:http";
 import { once } from "node:events";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { decider, useDecider } from "./decider.js";
 import { connect, pair } from "./device.js";
 import { test, expect, capture, settingsSection } from "./fixture.js";
 
@@ -208,6 +209,41 @@ test("首页点了和默认一样的一档，也按它做，哪怕这句归到�
   await expect(heard(page, "auto")).toBeVisible();
   await expect(trigger(page)).toHaveText("自动");
 });
+
+for (const [mode, name] of [["bypass", "完全放开"], ["default", "询问"]]) {
+  test(`首页选了${name}的一句被放错对话，改到别处后，那条对话回到原来的档`, async ({ page, request }) => {
+    const service = await decider({ "把旧的都删了 [FAKE:TIER]": ["say", "整理值班手册"] });
+    try {
+      await useDecider(request, service);
+      await page.goto("/c");
+      await say(page, "整理值班手册");
+      await expect(page.getByText("ack: 整理值班手册")).toBeVisible();
+      const wrong = page.url();
+      await page.goto("/");
+      await pick(page, mode);
+      await say(page, "把旧的都删了 [FAKE:TIER]");
+      await expect(page).toHaveURL(wrong);
+      await expect(heard(page, mode)).toBeVisible();
+      await expect(trigger(page)).toHaveText(name);
+      await capture(page, "wrong-place");
+
+      await button(page, "改到别的对话").last().click();
+      await page.getByRole("dialog", { name: "这句话该去哪儿" }).getByRole("button", { name: "新开一条" }).click();
+      await expect(page).not.toHaveURL(wrong);
+      await expect(heard(page, "auto")).toBeVisible();
+      await expect(trigger(page)).toHaveText("自动");
+
+      await page.goto(wrong);
+      await expect(page.getByText(/这句话改到了「/)).toBeVisible();
+      await expect(trigger(page)).toHaveText("自动");
+      await capture(page, "as-it-was");
+      await say(page, "再加一节交接 [FAKE:TIER]");
+      await expect(heard(page, "auto")).toBeVisible();
+    } finally {
+      service.close();
+    }
+  });
+}
 
 const tierOf = async (page, ...kinds) => {
   const set = await page.request.put("/api/v1/tiers/workhorse", { headers: { "X-Alex-Web": "1", Origin: new URL(page.url()).origin }, data: { candidates: kinds.map((harness) => ({ harness })), is_default: true } });

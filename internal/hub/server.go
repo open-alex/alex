@@ -315,6 +315,7 @@ type SendRequest struct {
 	controlNotice        string
 	coordinator          bool
 	title                string // for a conversation this begins, when its first sentence says little about it
+	placed               bool   // Alex found the conversation for it
 	observedProject      store.HostedProject
 	coalesceKey          string
 	quoted               *quote                // what the owner replied to in Feishu

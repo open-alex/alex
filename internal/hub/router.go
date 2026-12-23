@@ -344,7 +344,7 @@ func carryOut(ctx context.Context, h *Hub, req SendRequest, log store.Route, pla
 				return SendResult{}, refusal(say.T("这条对话现在接不上，请到网页打开它再说"))
 			}
 			if req.ThreadID == "" {
-				req.ThreadID = tid
+				req.ThreadID, req.placed = tid, true
 				if err = asItWas(ctx, h, &req); err != nil {
 					return SendResult{}, err
 				}
@@ -362,6 +362,11 @@ func carryOut(ctx context.Context, h *Hub, req SendRequest, log store.Route, pla
 		err = fmt.Errorf("unknown choice %q", choice)
 	}
 	if err != nil {
+		if req.placed { // it is not there, so its tier has no business there either
+			if e := takeBackTier(context.WithoutCancel(ctx), h, req.ThreadID, req.ExternalMsgID); e != nil {
+				err = errors.Join(err, e)
+			}
+		}
 		return res, err
 	}
 	log.ThreadID = res.ThreadID

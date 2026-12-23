@@ -875,8 +875,10 @@ func drop(ctx context.Context, h *Hub, id string) error {
 		ctx, release = hold(context.WithoutCancel(ctx), h, f.ThreadID)
 		defer release()
 	}
-	_, err = changeFollowup(ctx, h, id, []string{store.FollowupHeld, store.FollowupUnsent}, func(f *store.Followup) { f.Status = store.FollowupDropped })
-	return err
+	if _, err = changeFollowup(ctx, h, id, []string{store.FollowupHeld, store.FollowupUnsent}, func(f *store.Followup) { f.Status = store.FollowupDropped }); err != nil {
+		return err
+	}
+	return takeBackTier(ctx, h, f.ThreadID, f.Key)
 }
 
 func followupHandlers(h *Hub, mux *http.ServeMux) {

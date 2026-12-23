@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"slices"
 
@@ -100,8 +101,81 @@ func keepTier(ctx context.Context, h *Hub, req SendRequest, picked domain.Permis
 		if req.ThreadID != "" { // begun before conversations kept their tier
 			tier = tierOf(ctx, h, SendRequest{ThreadID: id})
 		}
+	} else if err := noteBrought(ctx, h, req, id); err != nil {
+		return err
 	}
 	return h.store.SetSystemState(ctx, tierKey(id), string(tier))
+}
+
+// broughtTier is a tier that a sentence from the home page brought to the
+// conversation Alex put it in. The owner picked it for what he said, and may not
+// have thought of that conversation at all.
+type broughtTier struct {
+	Message string                `json:"message"` // its number, as in the record of where it went
+	Was     domain.PermissionMode `json:"was"`     // what it took the place of
+}
+
+func broughtKey(id domain.ThreadID) string { return "permission-brought:" + string(id) }
+
+// broughtTiers lists them, oldest first, since the owner last picked a tier in
+// the conversation itself.
+func broughtTiers(ctx context.Context, h *Hub, id domain.ThreadID) (list []broughtTier, err error) {
+	raw, err := h.store.GetSystemState(ctx, broughtKey(id))
+	if errors.Is(err, sql.ErrNoRows) || err == nil && raw == "" {
+		return nil, nil
+	}
+	if err == nil {
+		err = json.Unmarshal([]byte(raw), &list)
+	}
+	return list, err
+}
+
+func setBroughtTiers(ctx context.Context, h *Hub, id domain.ThreadID, list []broughtTier) error {
+	raw, err := json.Marshal(list)
+	if err != nil {
+		return err
+	}
+	return h.store.SetSystemState(ctx, broughtKey(id), string(raw))
+}
+
+// noteBrought is for a tier the owner just picked. It comes before the change:
+// if the Hub ends in between, nothing is taken back that was not brought.
+func noteBrought(ctx context.Context, h *Hub, req SendRequest, id domain.ThreadID) error {
+	list, err := broughtTiers(ctx, h, id)
+	if err != nil {
+		return err
+	}
+	if n := len(list); req.placed && n > 0 && list[n-1].Message == req.ExternalMsgID {
+		return nil // the Hub went away while the sentence was on its way there
+	}
+	if req.placed {
+		return setBroughtTiers(ctx, h, id, append(list, broughtTier{req.ExternalMsgID, tierOf(ctx, h, SendRequest{ThreadID: id})}))
+	}
+	if len(list) == 0 {
+		return nil
+	}
+	return setBroughtTiers(ctx, h, id, nil) // from now on it is his choice for this conversation
+}
+
+// takeBackTier leaves a conversation as if a sentence that Alex put there by
+// mistake had never brought its tier. What the owner picked there since stays.
+func takeBackTier(ctx context.Context, h *Hub, id domain.ThreadID, message string) error {
+	if ctx.Value(holding{}) != id {
+		var release func()
+		ctx, release = hold(ctx, h, id)
+		defer release()
+	}
+	list, err := broughtTiers(ctx, h, id)
+	k := slices.IndexFunc(list, func(b broughtTier) bool { return b.Message == message })
+	if err != nil || k < 0 {
+		return err
+	}
+	if k+1 < len(list) {
+		list[k+1].Was = list[k].Was // the next one brought its own, and that goes on
+	} else if err = h.store.SetSystemState(ctx, tierKey(id), string(list[k].Was)); err != nil {
+		return err
+	}
+	return setBroughtTiers(ctx, h, id, slices.Delete(list, k, k+1))
 }
 
 // conversationTier is the one shown on the page.
