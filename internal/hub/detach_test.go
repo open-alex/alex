@@ -478,7 +478,8 @@ func TestASentenceSetAsideKeepsItsPictureAndItsSettings(t *testing.T) {
 			res := chat(t, h, "整理目录", map[string]string{"harness": "cc"})
 			mac.done(mac.dispatched(1))
 			waitForCondition(t, 3*time.Second, func() bool { return h.AtRest(t.Context(), res.ThreadID) }, "the first turn to end")
-			turns, meets := 1, func() {}
+			turns := 1
+			var meets func()
 			if queued {
 				oneAtATime(t, h)
 				chat(t, h, "别的事", nil)
