@@ -196,10 +196,11 @@ func (s *Store) RecordTriggerExecution(ctx context.Context, id domain.TriggerID,
 
 // UncountTriggerRun takes back a run whose only turn waited in line and was never
 // sent. input is what it was to be sent with. Another turn with the same input is
-// the one that had begun, and this one was to go on with it.
+// the one that had begun, and this one was to go on with it. The chat named after a
+// task holds only what the task says, not what the owner says in its conversations.
 func (s *Store) UncountTriggerRun(ctx context.Context, turn string, input domain.MessageID) error {
 	_, err := s.writer.ExecContext(ctx, `UPDATE triggers SET run_count=max(run_count-1,0) WHERE 'trigger:'||id=(
- SELECT c.external_chat_id FROM messages m JOIN chats c ON c.id=m.chat_id WHERE m.id=?1 AND m.sender_id='trigger')
+ SELECT c.external_chat_id FROM messages m JOIN chats c ON c.id=m.chat_id WHERE m.id=?1)
  AND NOT EXISTS (SELECT 1 FROM instructions WHERE json_extract(item,'$.input_message_id')=?1 AND id<>?2)`, input, turn)
 	return err
 }
