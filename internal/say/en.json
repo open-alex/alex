@@ -268,6 +268,8 @@
   "候选构建校验失败，未切换": "The candidate build did not match. Not switched",
   "候选版本的上游提交不一致": "The candidate’s upstream commit does not match",
   "候选项过多": "Too many candidates",
+  "做的时候个人档案关掉了，做过哪些步骤不能再转告别的执行器": "your profile was turned off meanwhile, so the steps taken so far cannot be passed on",
+  "做的时候有记忆或个人档案被删掉，做过哪些步骤不能再转告别的执行器": "a memory or part of your profile was removed meanwhile, so the steps taken so far cannot be passed on",
   "停下的时候%s还没有结果，不知道做没做成。先核对一下，再说「继续」": "when it stopped there was no result yet for %s, so nobody knows whether it was done. Check first, then say “continue”",
   "停掉「%s」": "Stop “%s”",
   "停止": "Stop",

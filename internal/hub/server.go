@@ -750,6 +750,11 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	}
 	ownerData := askedBy(req, h.ownerTurnData(ctx, req.ownerBinding, ag, req.Prompt))
 	privateContext := ownerData.render()
+	if req.taken != nil && priorSess != nil {
+		if why, e := whyNoNote(ctx, h, *priorSess, privateContext); e != nil || why != "" {
+			return SendResult{}, cmp.Or(e, error(refusal(why)))
+		}
+	}
 	// A native session retains its earlier model inputs. A turn without
 	// access must not resume or steer a previously personalized session.
 	if priorSess != nil && privateContext == "" {

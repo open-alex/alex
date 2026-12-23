@@ -69,7 +69,26 @@ func whyAlone(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session
 	case len(earlier) > 0 && !h.verifiedOwner(ctx, input.ownerBinding):
 		return say.T("这段对话之前的内容不能交给另一个执行器"), nil
 	}
-	return "", nil
+	return whyNoNote(ctx, h, sess, h.ownerProfile(input.ownerBinding))
+}
+
+// whyNoNote tells what keeps the steps of a turn from whoever takes it over. It
+// would begin again without them. private is what that one may know of the owner.
+func whyNoNote(ctx context.Context, h *Hub, from domain.Session, private string) (string, error) {
+	revision, err := h.knowledgeGeneration(ctx)
+	if err != nil {
+		return "", err
+	}
+	if _, forget, err := whyOutdated(ctx, h, from, revision); err != nil {
+		return "", err
+	} else if forget {
+		return say.T("做的时候有记忆或个人档案被删掉，做过哪些步骤不能再转告别的执行器"), nil
+	}
+	known, err := knownSessions(ctx, h, handoff{thread: domain.Thread{ID: from.ThreadID}, private: private})
+	if err != nil || known[from.ID] {
+		return "", err
+	}
+	return say.T("做的时候个人档案关掉了，做过哪些步骤不能再转告别的执行器"), nil
 }
 
 // successor finds who goes on with a turn that hit its limit. If somebody could
