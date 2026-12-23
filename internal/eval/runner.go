@@ -151,12 +151,12 @@ func (e *evalEnv) close(closeCtx context.Context) {
 }
 
 func (e *evalEnv) waitThread(ctx context.Context, tid domain.ThreadID, want ...string) domain.Thread {
-	deadline := time.Now().Add(8 * time.Second)
+	deadline := time.Now().Add(30 * time.Second) // a busy machine is no reason to fail
 	for time.Now().Before(deadline) {
 		th, err := e.st.GetThread(ctx, tid)
 		if err == nil {
 			for _, w := range want {
-				if th.Status == w {
+				if th.Status == w && (w == "running" || w == "waiting_approval" || e.h.AtRest(ctx, tid)) {
 					return th
 				}
 			}

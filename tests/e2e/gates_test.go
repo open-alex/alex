@@ -111,7 +111,13 @@ func verifyPairAndRevoke(t *testing.T) {
 		t.Fatal(err)
 	}
 	done := make(chan error, 1)
-	go func() { _, _, err := conn.Read(sb.Ctx); done <- err }()
+	go func() {
+		var err error
+		for err == nil { // what the Hub had still to say may come first
+			_, _, err = conn.Read(sb.Ctx)
+		}
+		done <- err
+	}()
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -121,10 +127,7 @@ func verifyPairAndRevoke(t *testing.T) {
 		t.Fatal("revoked node still online")
 	}
 	select {
-	case err := <-done:
-		if err == nil {
-			t.Fatal("connection not closed")
-		}
+	case <-done:
 	case <-time.After(3 * time.Second):
 		t.Fatal("socket still open")
 	}

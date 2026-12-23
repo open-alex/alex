@@ -239,6 +239,11 @@ func NewSandbox(t *testing.T, slotCap int, liveAdapters bool) *Sandbox {
 	return sb
 }
 
+// live is a status in which a turn is still open.
+func live(status string) bool {
+	return status == "queued" || status == "running" || status == "waiting_approval" || status == "open"
+}
+
 func (sb *Sandbox) WaitThreadStatus(tid domain.ThreadID, want ...string) domain.Thread {
 	sb.T.Helper()
 	timeout := 20 * time.Second
@@ -250,7 +255,7 @@ func (sb *Sandbox) WaitThreadStatus(tid domain.ThreadID, want ...string) domain.
 		th, err := sb.Store.GetThread(sb.Ctx, tid)
 		if err == nil {
 			for _, w := range want {
-				if th.Status == w {
+				if th.Status == w && (live(w) || sb.Hub.AtRest(sb.Ctx, tid)) {
 					return th
 				}
 			}

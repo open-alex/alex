@@ -97,8 +97,9 @@ func TestFeishuSpeaksTheChosenLanguage(t *testing.T) {
 	setLanguage(t, h, "en")
 
 	cmd := begin("/new Check the build")
+	english("Working on it") // else the next step may be the first thing on the card
 	mac.event(cmd.SessionID, protocol.EventToolStarted, map[string]any{"id": "one", "tool": "mcp__alex__alex_read_file_scoped", "target": "README.md", "kind": "file"})
-	english("Working on it", "Read file")
+	english("Read file")
 	ask(cmd, "apr_yes", `{"command":"git push origin main","cwd":"/srv"}`)
 	english("Waiting for you", "Approve", "Deny", "Run command")
 	tap("apr_yes", "approve", "Approved")

@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/hub"
@@ -77,15 +76,7 @@ func TestL1ConstraintSurvivesResumeAndQuota(t *testing.T) {
 		t.Fatalf("dispatch: %v", err)
 	}
 	sb.WaitThreadStatus(r.ThreadID, "paused_quota")
-	// The status shows a moment before the turn is wound up. Until then words are kept, not refused.
-	for range 100 {
-		var kept hub.SendResult
-		if kept, err = sb.Hub.Send(sb.Ctx, hub.SendRequest{ThreadID: r.ThreadID, Tier: "workhorse", NodeName: "devbox", Prompt: "resume"}); err != nil || !kept.Held {
-			break
-		}
-		time.Sleep(30 * time.Millisecond)
-	}
-	if err == nil || !strings.Contains(err.Error(), "NO_CAPABLE") {
+	if _, err = sb.Hub.Send(sb.Ctx, hub.SendRequest{ThreadID: r.ThreadID, Tier: "workhorse", NodeName: "devbox", Prompt: "resume"}); err == nil || !strings.Contains(err.Error(), "NO_CAPABLE") {
 		t.Fatalf("resumed on wrong isolation: %v", err)
 	}
 	if jobs, err := sb.Store.ListSessionsByNode(sb.Ctx, r.NodeID, 5); err != nil || len(jobs) != 1 {

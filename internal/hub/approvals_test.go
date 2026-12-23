@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -143,6 +144,10 @@ func (r *approvalRig) said() string {
 func (r *approvalRig) wantSaid(parts ...string) {
 	r.Helper()
 	got := r.said()
+	// The words may come a moment after the approval changed.
+	for end := time.Now().Add(3 * time.Second); time.Now().Before(end) && slices.ContainsFunc(parts, func(p string) bool { return !strings.Contains(got, p) }); got = r.said() {
+		time.Sleep(10 * time.Millisecond)
+	}
 	for _, p := range parts {
 		if !strings.Contains(got, p) {
 			r.Errorf("the conversation does not say %q:\n%s", p, got)

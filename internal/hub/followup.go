@@ -143,6 +143,13 @@ func underWay(ctx context.Context, h *Hub, tid domain.ThreadID) (turns []store.D
 	return turns, len(turns) > 0 || h.ending[tid] > 0, err
 }
 
+// AtRest tells whether nothing is under way in a conversation. Its status says
+// so a moment before the last turn is wound up, and what is said in between waits.
+func (h *Hub) AtRest(ctx context.Context, tid domain.ThreadID) bool {
+	_, busy, err := underWay(ctx, h, tid)
+	return err == nil && !busy
+}
+
 // keepWords stores a sentence and does with it what can be done now. waiting is
 // what was said before it and has not gone out either.
 func keepWords(ctx context.Context, h *Hub, req SendRequest, last domain.Session, turns []store.Delivery, busy bool, waiting []store.Followup) (SendResult, error) {

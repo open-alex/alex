@@ -264,6 +264,9 @@ func (m *feishuLiveManager) settle(ctx context.Context, client FeishuRichClient,
 func (t *feishuLiveTurn) end(words string, state FeishuTurnState) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if t.finished {
+		return // whoever ended it knew more than what can be read back
+	}
 	t.finished, t.snap.State, t.finalText = true, cmp.Or(state, FeishuTurnStateCompleted), words
 	if state == FeishuTurnStateFailed {
 		t.snap.ErrorMessage, t.finalText = words, ""
