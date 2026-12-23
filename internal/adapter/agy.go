@@ -112,6 +112,7 @@ func (a *AgyAdapter) execTurn(ctx context.Context, r *process, req protocol.Adap
 	sc := bufio.NewScanner(stdout)
 	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
 	var streamed strings.Builder
+	var spoken numbering
 	var finalText string
 	var gotResult bool
 	var failedClass domain.ErrorClass
@@ -126,6 +127,7 @@ func (a *AgyAdapter) execTurn(ctx context.Context, r *process, req protocol.Adap
 		if ev != nil {
 			if ev.Kind == "delta" {
 				streamed.WriteString(ev.Text)
+				ev.Part = spoken.now()
 			} else if isDone && !isErr && ev.Text != "" {
 				finalText = ev.Text
 				ev.Text = ""
@@ -134,10 +136,14 @@ func (a *AgyAdapter) execTurn(ctx context.Context, r *process, req protocol.Adap
 				a.emit(*ev)
 			}
 		}
+		spoken.cut = spoken.cut || ev == nil || ev.Kind != "delta"
 		if isDone {
 			gotResult = true
 			if isErr {
 				failedClass, failedMsg = errClass, errMsg
+				if failedMsg == strings.TrimRight(streamed.String(), "\n") { // half an answer is no reason
+					failedMsg = "agy ended the turn without a reason"
+				}
 			}
 		}
 	}

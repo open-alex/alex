@@ -178,6 +178,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 	tools := map[string]string{}
 	var partial bool
 	var gotResult bool
+	var spoken numbering
 	var given int64      // what the last call had to read
 	var answers []string // Claude speaks again once a command in the background is done
 	resolvedModel := req.Model
@@ -196,8 +197,12 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 		case "stream_event":
 			if ev, ok := raw["event"].(map[string]any); ok {
 				switch ev["type"] {
+				case "message_start":
+					spoken.cut = spoken.cut || parent == ""
 				case "content_block_start":
-					if cb, ok := ev["content_block"].(map[string]any); ok && cb["type"] == "tool_use" {
+					cb, ok := ev["content_block"].(map[string]any)
+					spoken.cut = spoken.cut || parent == "" && cb["type"] != "text"
+					if ok && cb["type"] == "tool_use" {
 						id, _ := cb["id"].(string)
 						name, _ := cb["name"].(string)
 						tools[id] = name
@@ -217,13 +222,14 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 					if delta, ok := ev["delta"].(map[string]any); ok {
 						switch delta["type"] {
 						case "text_delta":
-							if txt, _ := delta["text"].(string); txt != "" {
+							if txt, _ := delta["text"].(string); txt != "" && parent == "" {
 								partial = true
 								streamedText.WriteString(txt)
 								c.emit(protocol.AdapterEvent{
 									SessionID: req.SessionID,
 									Kind:      "delta",
 									Text:      txt,
+									Part:      spoken.now(),
 								})
 							}
 						}
@@ -256,10 +262,12 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 						}
 						switch m["type"] {
 						case "text":
-							if t, _ := m["text"].(string); t != "" {
+							if t, _ := m["text"].(string); t != "" && parent == "" {
 								lastText = t
-								if !partial {
-									c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "delta", Text: t})
+								// Claude Code itself says why it cannot go on. That is no part of the answer.
+								if !partial && msg["model"] != "<synthetic>" {
+									spoken.cut = true
+									c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "delta", Text: t, Part: spoken.now()})
 								}
 								partial = false
 							}
@@ -346,6 +354,9 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 				})
 			}
 			if isErr {
+				if resText == "" { // it broke off, and the last text is half of an answer
+					lastText = cmp.Or(joinStrings(raw["errors"]), lastText)
+				}
 				errClass := classifyClaudeError(reason, lastText)
 				_ = cmd.Wait()
 				if len(answers) > 0 {
@@ -420,6 +431,17 @@ func classifyClaudeError(reason, text string) domain.ErrorClass {
 	default:
 		return domain.ErrProtocol
 	}
+}
+
+func joinStrings(v any) string {
+	list, _ := v.([]any)
+	var out []string
+	for _, item := range list {
+		if s, _ := item.(string); s != "" {
+			out = append(out, s)
+		}
+	}
+	return strings.Join(out, "; ")
 }
 
 func int64FromAny(v any) int64 {

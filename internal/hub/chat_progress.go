@@ -1,58 +1,237 @@
 package hub
 
 import (
+	"cmp"
 	"context"
+	"encoding/json"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/node"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
 )
 
 // Only assistant.delta belongs to the transcript. Tool output, internal
 // activity and reasoning never become assistant messages or model context.
-type draftText struct {
-	Session  domain.SessionID
-	ID       string
-	Text     string
-	Revision int
-}
+//
+// What an executor has said is a draft until it has a place in the record: in
+// front of the step it led to, in the answer, or as what was left when the turn
+// ended. All three are taken from the draft, on the page and in Feishu alike.
 
-func (h *Hub) appendDraft(tid domain.ThreadID, sid domain.SessionID, text string, payload map[string]any) {
-	h.draftMu.Lock()
-	defer h.draftMu.Unlock()
-	d := h.liveDraft[tid]
-	if d.Session != sid || d.ID == "" {
-		d = draftText{Session: sid, ID: domain.NewID("part")}
+// hear takes in what an executor says and returns the words to show.
+func hear(ctx context.Context, h *Hub, ev protocol.NodeEventParams, sess domain.Session, payload map[string]any) error {
+	var p struct {
+		Text string `json:"text"`
+		Part string `json:"part"`
 	}
-	d.Text += text
-	d.Revision++
-	h.liveDraft[tid] = d
-	payload["text"] = text
-	payload["draft_id"] = d.ID
-	payload["revision"] = d.Revision
+	_ = json.Unmarshal(ev.Payload, &p)
+	if p.Text == "" {
+		return nil
+	}
+	id, revision, text, err := h.store.AppendDraft(ctx, sess.ThreadID, sess.ID, ev.Seq, p.Part, p.Text)
+	if err != nil {
+		return err
+	}
+	payload["text"], payload["draft_id"], payload["revision"] = text, id, revision
+	if h.feishuLive != nil {
+		h.feishuLive.OnAssistantDelta(sess.ThreadID, sess.ID, id, text)
+	}
+	return nil
 }
 
 // A tool start closes the preceding public paragraph. The final paragraph
 // remains the canonical assistant message. Attaching the paragraph to its
 // following tool keeps the existing reply, copy, usage, and Feishu contracts.
 func (h *Hub) startTool(ctx context.Context, run domain.ToolRun) (domain.ToolRun, error) {
-	if run.Kind == "thinking" {
+	var known bool // a step that is told of twice has its words already
+	if err := h.store.Reader().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM tool_runs WHERE id=?)`, run.ID).Scan(&known); err != nil {
+		return run, err
+	}
+	if known || run.Kind == "thinking" {
 		return h.store.UpsertToolRun(ctx, run)
 	}
-	h.draftMu.Lock()
-	defer h.draftMu.Unlock()
-	d := h.liveDraft[run.ThreadID]
-	if d.Session == run.SessionID {
-		run.ProgressBefore = d.Text
+	d, err := h.store.OpenDraft(ctx, run.ThreadID, run.SessionID)
+	if err != nil {
+		return run, err
 	}
+	run.ProgressBefore = d.Text
 	tr, err := h.store.UpsertToolRun(ctx, run)
-	if err == nil && run.ProgressBefore != "" {
-		delete(h.liveDraft, run.ThreadID)
+	if err == nil && d.ID != "" {
+		err = h.store.DropDraft(ctx, run.ThreadID, d)
 	}
 	return tr, err
+}
+
+// keepDraft makes a message of what was said and has no place yet, except for
+// why it failed: some programs say that as if it were part of the answer.
+func keepDraft(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session, unfinished bool, why string) error {
+	d, err := h.store.OpenDraft(ctx, th.ID, sess.ID)
+	if err != nil || d.ID == "" {
+		return err
+	}
+	text := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(d.Text), strings.TrimSpace(why)))
+	if text == "" {
+		return h.store.DropDraft(ctx, th.ID, d)
+	}
+	m, err := h.store.SettleDraft(ctx, fit(ctx, h, domain.Message{ID: domain.MessageID("msg_" + strings.TrimPrefix(d.ID, "part_")),
+		ChatID: th.ChatID, ThreadID: th.ID, SessionID: sess.ID, SenderType: "assistant", SenderID: string(sess.Harness), Direction: "outbound",
+		Content: text, Unfinished: unfinished, CreatedAt: d.Began}), d, "")
+	if err != nil {
+		return err
+	}
+	_ = h.store.AttachToolRunsToMessage(ctx, sess.ID, m.ID)
+	if h.feishuLive != nil {
+		h.feishuLive.OnAssistantMessage(th.ID, sess.ID, m.Content)
+	}
+	return nil
+}
+
+// keepLeftDrafts is for words that came after their turn had been given up.
+func keepLeftDrafts(ctx context.Context, h *Hub, node domain.NodeID) {
+	left, err := h.store.LeftDrafts(ctx, node)
+	for _, id := range left {
+		sess, sErr := h.store.GetSession(ctx, id)
+		th, tErr := h.store.GetThread(ctx, sess.ThreadID)
+		if err = cmp.Or(sErr, tErr); err == nil {
+			err = keepDraft(ctx, h, th, sess, true, "")
+		}
+		h.bus.Publish("thread.updated", map[string]any{"thread_id": sess.ThreadID})
+	}
+	if err != nil {
+		deviceLog.Printf("device %q: some last words are not kept yet: %v", node, err)
+	}
+}
+
+// takeAnswer stores what an executor calls its answer, or what it had said when
+// the owner cut in and the turn went on.
+func takeAnswer(ctx context.Context, h *Hub, ev protocol.NodeEventParams, th domain.Thread, sess domain.Session, meta turnMeta) error {
+	var p struct {
+		Text          string `json:"text"`
+		Truncated     bool   `json:"truncated"`
+		TranscriptRef string `json:"transcript_ref"`
+		GoesOn        bool   `json:"goes_on"`
+		Unfinished    bool   `json:"unfinished"`
+	}
+	_ = json.Unmarshal(ev.Payload, &p)
+	if p.GoesOn {
+		return keepDraft(ctx, h, th, sess, p.Unfinished, "")
+	}
+	if sess.Harness == domain.HarnessCC {
+		h.mu.Lock()
+		turn := h.turnPrompt[sess.ID]
+		h.mu.Unlock()
+		if turn.extensionOwner && turn.recognition != nil && !p.Truncated {
+			p.Text = h.collectProjectAnswer(ctx, th.ID, sess.ID, *turn.recognition, p.Text)
+		}
+	}
+	d, err := h.store.OpenDraft(ctx, th.ID, sess.ID)
+	if err != nil {
+		return err
+	}
+	text, rest := joinAnswer(d.Text, p.Text)
+	if p.Truncated && d.Text != "" { // an older device sends only the head and the tail
+		text, rest, p.Truncated, p.TranscriptRef = strings.Trim(d.Text, "\n"), "", false, ""
+	}
+	var replyID domain.MessageID
+	if id := commandID(meta.ID, meta.Command); id != "" {
+		replyID = domain.MessageID(recordID("msg_", id, ev))
+	}
+	msg, writeErr := h.store.SettleDraft(ctx, fit(ctx, h, domain.Message{ID: replyID,
+		ChatID:        th.ChatID,
+		ThreadID:      th.ID,
+		SessionID:     sess.ID,
+		SenderType:    "assistant",
+		SenderID:      string(sess.Harness),
+		Direction:     "outbound",
+		Content:       text,
+		Truncated:     p.Truncated,
+		TranscriptRef: p.TranscriptRef,
+	}), d, rest)
+	if writeErr != nil {
+		if replyID == "" {
+			return writeErr
+		}
+		// An ACK may have been lost after persisting the reply.
+		var present bool
+		if err := h.store.Reader().QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM messages WHERE id=? AND thread_id=? AND session_id=?)", replyID, th.ID, sess.ID).Scan(&present); err != nil || !present {
+			return writeErr
+		}
+	}
+	if meta.ID == "" && meta.Command != "" {
+		if err := h.store.LinkChatReply(ctx, meta.Command, sess.ID, msg.ID); err != nil {
+			return err
+		}
+	}
+	if meta.ID != "" {
+		if err := h.store.LinkMissionReply(ctx, th.MissionID, meta.ID, sess.ID, msg.ID); err != nil {
+			return err
+		}
+	}
+	if writeErr != nil {
+		return nil
+	}
+	_ = h.store.AttachToolRunsToMessage(ctx, sess.ID, msg.ID)
+	if h.feishuLive == nil || !h.feishuLive.OnAssistantMessage(th.ID, sess.ID, msg.Content) {
+		h.attachPendingFeishuReply(ctx, th.ID, sess.ID, commandID(meta.ID, meta.Command), msg.Content)
+	}
+	return nil
+}
+
+// joinAnswer puts together what the owner has read and what the executor calls
+// its answer, everything once. Some say a sentence and then the answer without a
+// step in between, and name only the last part. rest is what was read after the
+// answer: it is no part of it.
+func joinAnswer(shown, answer string) (text, rest string) {
+	if strings.Contains(unspaced(answer), unspaced(shown)) {
+		return answer, ""
+	}
+	paragraphs := strings.Split(answer, "\n\n")
+	for i := range paragraphs {
+		if end := endOf(shown, paragraphs[i:]); end >= 0 {
+			head := append(paragraphs[:i:i], strings.Trim(shown[:end], "\n"))
+			return strings.Join(head, "\n\n"), strings.Trim(shown[end:], "\n")
+		}
+	}
+	return answer, shown
+}
+
+func unspaced(s string) string { return strings.Join(strings.Fields(s), "") }
+
+// endOf is where the last of the paragraphs ends in a text that has them all in
+// this order, or -1.
+func endOf(text string, paragraphs []string) (end int) {
+	for _, p := range paragraphs {
+		p = strings.TrimSpace(p)
+		i := strings.Index(text[end:], p)
+		if i < 0 {
+			return -1
+		}
+		end += i + len(p)
+	}
+	return end
+}
+
+// fit keeps a message at a size that the database and the page can take. The
+// whole text comes along as a file then.
+func fit(ctx context.Context, h *Hub, m domain.Message) domain.Message {
+	if len(m.Content) <= domain.MaxMessageBytes {
+		return m
+	}
+	note := say.T("这段太长，后面的没有存下来。")
+	if h.assets != nil {
+		file, err := h.assets.Store(ctx, strings.NewReader(m.Content), say.T("全文")+".md", "text/markdown; charset=utf-8", m.SessionID, "", 0)
+		if err == nil {
+			note = say.T("这段太长，这里只放了开头，全文在附件里。")
+			m.Attachments = append(m.Attachments, domain.MessageAttachment{ID: file.ID, Name: file.Name, ContentType: file.ContentType, SizeBytes: file.SizeBytes, URL: "/api/v1/assets/" + file.ID})
+		}
+	}
+	m.Content = closeMarkdownFences(strings.ToValidUTF8(m.Content[:domain.MaxMessageBytes], "")) + "\n\n> " + note
+	m.Truncated = true
+	return m
 }
 
 func (h *Hub) recordGatewayTool(ctx context.Context, run domain.ToolRun) {
@@ -107,7 +286,7 @@ func (h *Hub) restorePublicProgress(ctx context.Context, runs []domain.ToolRun) 
 		}
 		for i, r := range runs {
 			if text := wanted[r.SessionID][r.ID]; r.LegacyProgress && text != "" {
-				runs[i].ProgressBefore = store.RedactAndBoundPreview(text, 16384)
+				runs[i].ProgressBefore = store.RedactAndBoundPreview(text, domain.MaxMessageBytes)
 			}
 		}
 	}

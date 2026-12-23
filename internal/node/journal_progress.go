@@ -48,7 +48,7 @@ func ReadJournalProgress(ctx context.Context, path string, wanted map[domain.Ses
 		}
 		switch event {
 		case protocol.EventAssistantDelta:
-			if len(pending[sid]) < 16384 {
+			if len(pending[sid]) < domain.MaxMessageBytes {
 				pending[sid] += value.String
 			}
 		case protocol.EventToolStarted:

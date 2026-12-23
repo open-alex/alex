@@ -120,6 +120,9 @@ func (h *Hub) reconcileSingleOrphan(ctx context.Context, sess domain.Session, re
 		for _, next := range h.slots.Complete(sess.NodeID, sess.ID) {
 			h.dispatchPromoted(ctx, next)
 		}
+		if err := keepDraft(ctx, h, th, sess, true, ""); err != nil {
+			deviceLog.Printf("the last words of %s are not kept yet: %v", sess.ID, err)
+		}
 		_, _ = h.store.AppendMessage(ctx, domain.Message{
 			ChatID:     th.ChatID,
 			ThreadID:   th.ID,

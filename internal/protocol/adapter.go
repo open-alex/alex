@@ -45,6 +45,9 @@ type AdapterEvent struct {
 	SessionID      domain.SessionID
 	Kind           string // "started", "delta", "message", "tool_started", "tool_completed", "activity", "approval", "usage", "compacted", "completed", "error"
 	Text           string
+	Part           string // which of its answers a "delta" belongs to; another one begins a new paragraph
+	GoesOn         bool   // a "message" that is not the last: the owner cut in
+	Unfinished     bool   // such a "message" stops halfway
 	CLISessionID   string
 	CLIResumeCmd   string
 	ToolCallID     string
@@ -64,10 +67,10 @@ type AdapterEvent struct {
 	CachedTokens   int64
 	CacheWrite     int64
 	OutputTokens   int64
+	ContextTokens  int64 // what the last call of the model was given to read; the others are sums
 	CostUSD        float64
 	PrefixReused   bool
 	ErrorClass     domain.ErrorClass
-	ContextTokens  int64 // what the last call of the model was given to read; the others are sums
 	ErrorMessage   string
 }
 

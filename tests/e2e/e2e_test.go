@@ -134,7 +134,7 @@ func runScenarioS(t *testing.T, id string) {
 			t.Fatal("expected error for unmatched hardware label")
 		}
 
-		t.Run("bounded_history", testBoundedHistory)
+		t.Run("long_answer_stays_whole", testLongAnswerStaysWhole)
 		t.Run("assistant_finds_history", testAssistantFindsHistory)
 	case "adapter_lifecycle":
 		sb := NewSandbox(t, 2, false)
@@ -802,7 +802,7 @@ func testAssistantFindsHistory(t *testing.T) {
 	}
 }
 
-func testBoundedHistory(t *testing.T) {
+func testLongAnswerStaysWhole(t *testing.T) {
 	sb := NewSandbox(t, 2, false)
 	r, err := sb.Hub.Send(sb.Ctx, hub.SendRequest{
 		NodeName: "host-a",
@@ -820,15 +820,18 @@ func testBoundedHistory(t *testing.T) {
 			outMsg = &msgs[i]
 		}
 	}
-	if outMsg == nil || !outMsg.Truncated || outMsg.TranscriptRef == "" {
-		t.Fatalf("expected truncated oversize report with transcript_ref, got %+v", outMsg)
+	if outMsg == nil || outMsg.Truncated || strings.Count(outMsg.Content, "NOISE_BLOCK") != 4500 {
+		t.Fatalf("the answer lost words: %+v", outMsg)
 	}
-	if domain.EstimateTokens(outMsg.Content) > domain.MaxReportTokens {
-		t.Fatalf("oversize report exceeded 4000 tokens: %d", domain.EstimateTokens(outMsg.Content))
+	// An executor that looks it up gets the part around the match.
+	r, err = sb.Hub.Send(sb.Ctx, hub.SendRequest{NodeName: "host-a", Harness: domain.HarnessFake, Prompt: `[FAKE:MCP:alex_thread_search:{"query":"TAIL_MARKER"}]`})
+	if err != nil {
+		t.Fatal(err)
 	}
-	hits, err := sb.Store.SearchMessages(sb.Ctx, "TAIL_MARKER", 10, "")
-	if err != nil || len(hits) == 0 {
-		t.Fatalf("expected a hit for TAIL_MARKER, got %d err=%v", len(hits), err)
+	sb.WaitThreadStatus(r.ThreadID, "completed")
+	msgs, _ = sb.Store.ListMessages(sb.Ctx, r.ThreadID, 10)
+	if got := msgs[len(msgs)-1].Content; !strings.Contains(got, "NOISE_BLOCK TAIL_MARKER") || len(got) > 2000 {
+		t.Fatalf("found %d bytes: %.300s", len(got), got)
 	}
 	sum, _ := sb.Store.GetTelemetrySummary(sb.Ctx)
 	if sum.EventCount < 1 {

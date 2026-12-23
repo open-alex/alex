@@ -132,7 +132,7 @@ func howItEnded(ctx context.Context, h *Hub, turn domain.Message, group bool) (t
 	if errors.Is(err, sql.ErrNoRows) {
 		return say.T(feishuNeverStarted), FeishuTurnStateFailed
 	}
-	_, answer, _ := answerTo(ctx, h, turn)
+	_, answer, half, _ := answerTo(ctx, h, turn)
 	switch {
 	case status == "interrupted" && answer != "":
 		return closeMarkdownFences(answer) + "\n\n> " + say.T("已停止。"), FeishuTurnStateCanceled
@@ -143,7 +143,7 @@ func howItEnded(ctx context.Context, h *Hub, turn domain.Message, group bool) (t
 	case status == "failed":
 		why, next, _ := stopWords(status, message)
 		return say.T("没做完：%s。%s。", why, fmt.Sprintf(next, say.T("打开对话"))), FeishuTurnStateFailed
-	case answer != "":
+	case answer != "" && !half:
 		return answer, ""
 	case status == "done":
 		return say.T("已完成。"), ""
@@ -246,7 +246,9 @@ func (m *feishuLiveManager) resume(ctx context.Context, client FeishuRichClient,
 		return
 	}
 	t := m.reopen(ctx, client, row, p, SendResult{SessionID: sess.ID, NodeName: nodeLabel(ctx, m.hub, sess.NodeID), Harness: sess.Harness, Model: sess.Model})
-	_, t.finalText, _ = answerTo(ctx, m.hub, domain.Message{ID: p.Shown.Turn, ThreadID: row.ThreadID})
+	_, t.finalText, _, _ = answerTo(ctx, m.hub, domain.Message{ID: p.Shown.Turn, ThreadID: row.ThreadID})
+	saying, _ := m.hub.store.OpenDraft(ctx, row.ThreadID, session)
+	t.draft, t.snap.Markdown = saying.ID, strings.TrimSpace(t.finalText+"\n\n"+saying.Text)
 	m.mu.Lock()
 	m.turns = append(m.turns, t)
 	m.mu.Unlock()

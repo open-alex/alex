@@ -54,6 +54,7 @@ type feishuLiveTurn struct {
 	immediate   bool
 	finished    bool
 	finalText   string
+	draft       string   // the paragraph being written
 	receipts    []string // what Alex did on request in this turn
 	delivered   bool
 
@@ -592,7 +593,8 @@ func cloneTurnSnapshot(s FeishuTurnCardSnapshot) FeishuTurnCardSnapshot {
 }
 
 // OnAssistantDelta appends streaming text to an active Feishu live turn (debounced 350ms).
-func (m *feishuLiveManager) OnAssistantDelta(_ domain.ThreadID, sessionID domain.SessionID, delta string) {
+// The page calls the same words one paragraph, so they share the draft ID.
+func (m *feishuLiveManager) OnAssistantDelta(_ domain.ThreadID, sessionID domain.SessionID, draft, delta string) {
 	if delta == "" {
 		return
 	}
@@ -601,6 +603,10 @@ func (m *feishuLiveManager) OnAssistantDelta(_ domain.ThreadID, sessionID domain
 		return
 	}
 	t.mu.Lock()
+	if t.draft != draft && t.snap.Markdown != "" {
+		t.snap.Markdown += "\n\n"
+	}
+	t.draft = draft
 	t.snap.Markdown += delta
 	t.mu.Unlock()
 	t.wake(false)
@@ -718,6 +724,7 @@ func (m *feishuLiveManager) OnUsageReported(_ domain.ThreadID, sessionID domain.
 }
 
 // OnAssistantMessage stores the authoritative final assistant reply text for an active Feishu live turn.
+// What was kept of the same turn before, when it broke off or the owner cut in, stays above it.
 // Returns true if owned by feishuLiveManager (caller MUST NOT attach to Outbox prematurely).
 func (m *feishuLiveManager) OnAssistantMessage(_ domain.ThreadID, sessionID domain.SessionID, text string) bool {
 	t := m.running(sessionID)
@@ -725,8 +732,8 @@ func (m *feishuLiveManager) OnAssistantMessage(_ domain.ThreadID, sessionID doma
 		return false
 	}
 	t.mu.Lock()
-	t.finalText = text
-	t.snap.Markdown = text
+	t.finalText = strings.TrimSpace(t.finalText + "\n\n" + text)
+	t.snap.Markdown = t.finalText
 	t.mu.Unlock()
 	return true
 }
@@ -749,6 +756,9 @@ func (m *feishuLiveManager) OnSessionTerminal(ctx context.Context, _ domain.Thre
 	t.snap.State = state
 	switch {
 	case state == FeishuTurnStateCanceled:
+		if t.finalText == "" && t.snap.Markdown != "" { // what is said between steps is no answer
+			words += say.T("还没写出结果，上面是它边做边说的话。")
+		}
 		// Without them half an answer looks like a whole one.
 		if text := cmp.Or(strings.TrimSpace(t.finalText), strings.TrimSpace(t.snap.Markdown)); text != "" {
 			words = closeMarkdownFences(text) + "\n\n> " + words

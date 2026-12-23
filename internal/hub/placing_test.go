@@ -211,13 +211,12 @@ func TestLongWordsStayWhole(t *testing.T) {
 		t.Fatalf("sent %d of %d bytes", len(cmd.UserPrompt), len(long))
 	}
 	mac.answers(cmd, long)
-	said, answered := false, false
+	whole := map[string]bool{}
 	for _, m := range messagesIn(t, h, a.ThreadID) {
-		said = said || m.SenderType == "user" && m.Content == long && !m.Truncated
-		answered = answered || m.SenderType == "assistant" && m.Truncated && len(m.Content) < len(long)
+		whole[m.SenderType] = whole[m.SenderType] || m.Content == long && !m.Truncated
 	}
-	if !said || !answered {
-		t.Fatalf("the owner's words are whole: %v, the answer is bounded: %v", said, answered)
+	if !whole["user"] || !whole["assistant"] {
+		t.Fatalf("whole: %v", whole)
 	}
 }
 

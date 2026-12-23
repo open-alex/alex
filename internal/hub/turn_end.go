@@ -21,6 +21,14 @@ type turnMeta struct {
 	Command string `json:"command_id"`
 }
 
+func whyFailed(ev protocol.NodeEventParams) string {
+	var p struct {
+		Message string `json:"message"`
+	}
+	_ = json.Unmarshal(ev.Payload, &p)
+	return p.Message
+}
+
 // finishTurn settles everything a terminal event touches.
 func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th domain.Thread, sess domain.Session, meta turnMeta) error {
 	stopNotice, stopped, settled, err := settleStop(ctx, h, sess, meta, ev)
@@ -35,9 +43,9 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 	outcome, toolFinal, cardState := "done", "ok", FeishuTurnStateCompleted
 	var missionErrMsg string
 	var class domain.ErrorClass
-	h.draftMu.Lock()
-	delete(h.liveDraft, th.ID)
-	h.draftMu.Unlock()
+	if err := keepDraft(ctx, h, th, sess, ev.EventType != protocol.EventSessionCompleted, whyFailed(ev)); err != nil {
+		return err
+	}
 	if stopNotice != "" {
 		_, _ = h.store.AppendMessage(ctx, domain.Message{
 			ID:     domain.MessageID(recordID("msg_", commandID(meta.ID, meta.Command), ev)),
@@ -71,6 +79,7 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 		if p.ErrorClass == "" {
 			errContent = fmt.Sprintf("[error] %s", p.Message)
 		}
+		errContent, _, _ = domain.BoundTaskReport(errContent, "") // it can be all a program ever printed
 		_, _ = h.store.AppendMessage(ctx, domain.Message{
 			ID:         domain.MessageID(recordID("msg_", commandID(meta.ID, meta.Command), ev)),
 			ChatID:     th.ChatID,
@@ -250,6 +259,9 @@ func (h *Hub) DetachSession(ctx context.Context, sessionID domain.SessionID, rea
 	h.releaseWorkdir(sess.ID)
 	for _, next := range h.slots.Complete(sess.NodeID, sess.ID) {
 		h.dispatchPromoted(ctx, next)
+	}
+	if err := keepDraft(ctx, h, th, sess, true, ""); err != nil {
+		return domain.Session{}, err
 	}
 	msg := say.T("会话 %s 已进入 detached_external 接管态（Hub 停止继续写入）。", sess.ID)
 	if strings.TrimSpace(reason) != "" {

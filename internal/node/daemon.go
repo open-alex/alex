@@ -1079,7 +1079,7 @@ func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEven
 			"cli_resume_cmd":  ev.CLIResumeCmd,
 		})
 	case "delta":
-		d.recordAndSend(ctx, ev.SessionID, protocol.EventAssistantDelta, map[string]any{"text": ev.Text})
+		d.recordAndSend(ctx, ev.SessionID, protocol.EventAssistantDelta, map[string]any{"text": ev.Text, "part": ev.Part})
 	case "tool_started":
 		d.recordAndSend(ctx, ev.SessionID, protocol.EventToolStarted, map[string]any{
 			"id":            ev.ToolCallID,
@@ -1111,19 +1111,14 @@ func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEven
 			"text": protocol.MaskText(ev.Text, protocol.MaxToolEventFieldBytes),
 		})
 	case "message":
-		ref := ""
-		if domain.EstimateTokens(ev.Text) > domain.MaxReportTokens {
-			trDir := filepath.Join(d.cfg.NodeDir, "transcripts")
-			_ = os.MkdirAll(trDir, 0o700)
-			ref = filepath.Join(trDir, string(ev.SessionID)+".log")
-			_ = os.WriteFile(ref, []byte(ev.Text), 0o600)
+		if len(ev.Text) > domain.MaxSpokenBytes {
+			ev.Text = strings.ToValidUTF8(ev.Text[:domain.MaxSpokenBytes], "") + say.T("\n\n……（后面太长，没有再存）")
 		}
-		bounded, truncated, _ := domain.BoundTaskReport(ev.Text, ref)
-		d.recordAndSend(ctx, ev.SessionID, protocol.EventAssistantMessage, map[string]any{
-			"text":           bounded,
-			"truncated":      truncated,
-			"transcript_ref": ref,
-		})
+		said := map[string]any{"text": ev.Text}
+		if ev.GoesOn {
+			said["goes_on"], said["unfinished"] = true, ev.Unfinished
+		}
+		d.recordAndSend(ctx, ev.SessionID, protocol.EventAssistantMessage, said)
 	case "approval":
 		if d.approveInspection(ctx, ev) {
 			return

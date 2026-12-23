@@ -72,8 +72,6 @@ type Hub struct {
 	nowFn                func() time.Time
 	startedAt            time.Time
 	activeWorkdirs       map[string]map[domain.SessionID]struct{} // key: nodeID + "|" + cwd -> active session IDs
-	draftMu              sync.Mutex
-	liveDraft            map[domain.ThreadID]draftText
 	alerts               []string
 	ending               map[domain.ThreadID]int // turns being settled right now, see underWay
 	turnPrompt           map[domain.SessionID]turnInput
@@ -118,7 +116,6 @@ func New(st *store.Store, vault *store.Vault, cfg Config) *Hub {
 		bus:                 NewEventBus(),
 		cfg:                 cfg,
 		activeWorkdirs:      make(map[string]map[domain.SessionID]struct{}),
-		liveDraft:           make(map[domain.ThreadID]draftText),
 		turnPrompt:          make(map[domain.SessionID]turnInput),
 		handoffDepth:        make(map[domain.SessionID]int),
 		ending:              map[domain.ThreadID]int{},
@@ -157,6 +154,7 @@ func New(st *store.Store, vault *store.Vault, cfg Config) *Hub {
 		reconcileStops(ctx, h, nodeID, activeIDs)
 		h.reconcileDeliveries(ctx, nodeID, activeIDs)
 		_, _ = h.ReconcileOrphanSessions(ctx, nodeID, activeIDs, defaultOrphanGraceAge)
+		keepLeftDrafts(ctx, h, nodeID)
 		resendDecisions(ctx, h, nodeID, activeIDs)
 		startQueued(ctx, h, nodeID)
 		go sendWaiting(context.WithoutCancel(ctx), h)
@@ -1135,15 +1133,8 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 		if structured {
 			break
 		}
-		var p struct {
-			Text string `json:"text"`
-		}
-		_ = json.Unmarshal(ev.Payload, &p)
-		if p.Text != "" {
-			h.appendDraft(th.ID, sess.ID, p.Text, busPayload)
-			if h.feishuLive != nil {
-				h.feishuLive.OnAssistantDelta(th.ID, sess.ID, p.Text)
-			}
+		if err := hear(ctx, h, ev, sess, busPayload); err != nil {
+			return err
 		}
 
 	case protocol.EventToolStarted:
@@ -1242,69 +1233,8 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 		}
 
 	case protocol.EventAssistantMessage:
-		var p struct {
-			Text          string `json:"text"`
-			Truncated     bool   `json:"truncated"`
-			TranscriptRef string `json:"transcript_ref"`
-		}
-		_ = json.Unmarshal(ev.Payload, &p)
-		if sess.Harness == domain.HarnessCC {
-			h.mu.Lock()
-			turn := h.turnPrompt[sess.ID]
-			h.mu.Unlock()
-			if turn.extensionOwner && turn.recognition != nil && !p.Truncated {
-				p.Text = h.collectProjectAnswer(ctx, th.ID, sess.ID, *turn.recognition, p.Text)
-			}
-		}
-		h.draftMu.Lock()
-		delete(h.liveDraft, th.ID)
-		h.draftMu.Unlock()
-		var replyID domain.MessageID
-		if id := commandID(meta.ID, meta.Command); id != "" {
-			replyID = domain.MessageID(recordID("msg_", id, ev))
-		}
-		msg, writeErr := h.store.AppendMessage(ctx, domain.Message{ID: replyID,
-			ChatID:        th.ChatID,
-			ThreadID:      th.ID,
-			SessionID:     sess.ID,
-			SenderType:    "assistant",
-			SenderID:      string(sess.Harness),
-			Direction:     "outbound",
-			Content:       p.Text,
-			Truncated:     p.Truncated,
-			TranscriptRef: p.TranscriptRef,
-		})
-		if writeErr != nil {
-			if replyID == "" {
-				return writeErr
-			}
-			// An ACK may have been lost after persisting the reply.
-			var present bool
-			if err := h.store.Reader().QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM messages WHERE id=? AND thread_id=? AND session_id=?)", replyID, th.ID, sess.ID).Scan(&present); err != nil || !present {
-				return writeErr
-			}
-		}
-		if msg.ID == "" {
-			msg.ID = replyID
-		}
-		if meta.ID == "" && meta.Command != "" {
-			if err := h.store.LinkChatReply(ctx, meta.Command, sess.ID, msg.ID); err != nil {
-				return err
-			}
-		}
-		if meta.ID != "" {
-			if err := h.store.LinkMissionReply(ctx, th.MissionID, meta.ID, sess.ID, msg.ID); err != nil {
-				return err
-			}
-		}
-		if writeErr != nil {
-			return nil
-		}
-		if msg.ID != "" {
-			_ = h.store.AttachToolRunsToMessage(ctx, sess.ID, msg.ID)
-		}
-		if h.feishuLive == nil || !h.feishuLive.OnAssistantMessage(th.ID, sess.ID, p.Text) {
-			h.attachPendingFeishuReply(ctx, th.ID, sess.ID, commandID(meta.ID, meta.Command), p.Text)
+		if err := takeAnswer(ctx, h, ev, th, sess, meta); err != nil {
+			return err
 		}
 
 	case protocol.EventApprovalRequested:
@@ -1808,9 +1738,7 @@ func (h *Hub) Handler() http.Handler {
 			msgs, older, newer, _ := h.store.MessageWindow(r.Context(), tid, 100, r.URL.Query().Get("reply"))
 			h.labelPriorControlMessages(r.Context(), th, msgs)
 			allAprs, _ := h.store.ListApprovals(r.Context(), "")
-			h.draftMu.Lock()
-			draft := h.liveDraft[tid]
-			h.draftMu.Unlock()
+			draft, _ := h.store.OpenDraft(r.Context(), tid, "")
 			payload := map[string]any{
 				"thread":              th,
 				"messages":            msgs,

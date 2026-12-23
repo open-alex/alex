@@ -163,6 +163,8 @@ func (p *PiAdapter) execTurn(ctx context.Context, r *process, req protocol.Adapt
 	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
 	var streamed strings.Builder
 	var finalText string
+	var spoken numbering
+	var message int
 	var gotDone bool
 	var failedClass domain.ErrorClass
 	var failedMsg string
@@ -185,7 +187,9 @@ func (p *PiAdapter) execTurn(ctx context.Context, r *process, req protocol.Adapt
 			switch ev.Kind {
 			case "delta":
 				streamed.WriteString(ev.Text)
+				ev.Part = spoken.of(fmt.Sprint(message, ev.Part))
 			case "message", "usage":
+				message++
 				if ev.Text != "" {
 					finalText = ev.Text
 					ev.Text = ""
@@ -243,7 +247,7 @@ func ParsePiStreamLine(sid domain.SessionID, model, line string) (ev *protocol.A
 		evt, _ := raw["assistantMessageEvent"].(map[string]any)
 		if evt["type"] == "text_delta" {
 			if txt, _ := evt["delta"].(string); txt != "" {
-				return &protocol.AdapterEvent{SessionID: sid, Kind: "delta", Text: txt}, false, false, "", ""
+				return &protocol.AdapterEvent{SessionID: sid, Kind: "delta", Text: txt, Part: fmt.Sprint(int64FromAny(evt["contentIndex"]))}, false, false, "", ""
 			}
 		}
 	case "message_end":
@@ -274,11 +278,11 @@ func ParsePiStreamLine(sid domain.SessionID, model, line string) (ev *protocol.A
 			event.CachedTokens = int64FromAny(usage["cacheRead"])
 			event.CacheWrite = int64FromAny(usage["cacheWrite"])
 			event.InputTokens = int64FromAny(usage["input"]) + event.CachedTokens + event.CacheWrite
+			event.ContextTokens = event.InputTokens
 			event.OutputTokens = int64FromAny(usage["output"])
 			event.PrefixReused = event.CachedTokens > 0
 			cost, _ := usage["cost"].(map[string]any)
 			event.CostUSD, _ = cost["total"].(float64)
-			event.ContextTokens = event.InputTokens
 		}
 		return event, false, false, "", ""
 	case "init", "session":

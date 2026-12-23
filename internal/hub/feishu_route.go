@@ -77,7 +77,7 @@ func findQuote(ctx context.Context, h *Hub, ev FeishuInboundEvent, parent Feishu
 	}
 	for _, id := range roots {
 		if m, err := h.store.GetMessageByExternalID(ctx, ev.bot.key(id)); id != "" && err == nil {
-			answer, _, _ := answerTo(ctx, h, m)
+			answer, _, _, _ := answerTo(ctx, h, m)
 			return &quote{Thread: m.ThreadID, Message: answer}
 		}
 	}
@@ -86,13 +86,14 @@ func findQuote(ctx context.Context, h *Hub, ev FeishuInboundEvent, parent Feishu
 }
 
 // answerTo finds what was answered to a message: the last words before the next
-// message or, if that one joined the same turn, the first ones after it.
-func answerTo(ctx context.Context, h *Hub, m domain.Message) (id domain.MessageID, text string, err error) {
+// message or, if that one joined the same turn, the first ones after it. half
+// tells that the turn ended before it had said everything.
+func answerTo(ctx context.Context, h *Hub, m domain.Message) (id domain.MessageID, text string, half bool, err error) {
 	err = h.store.Reader().QueryRowContext(ctx, `WITH me AS (SELECT rowid AS n FROM messages WHERE id=?1),
  next AS (SELECT min(rowid) AS n FROM messages, me WHERE thread_id=?2 AND sender_type='user' AND sender_id<>'handoff' AND rowid>me.n)
- SELECT r.id, r.content FROM messages r, me, next WHERE r.thread_id=?2 AND r.sender_type='assistant' AND r.recalled=0 AND r.rowid>me.n
- ORDER BY r.rowid<coalesce(next.n, r.rowid+1) DESC, CASE WHEN r.rowid<coalesce(next.n, r.rowid+1) THEN -r.rowid ELSE r.rowid END LIMIT 1`, m.ID, m.ThreadID).Scan(&id, &text)
-	return id, text, err
+ SELECT r.id, r.content, r.unfinished FROM messages r, me, next WHERE r.thread_id=?2 AND r.sender_type='assistant' AND r.recalled=0 AND r.rowid>me.n
+ ORDER BY r.rowid<coalesce(next.n, r.rowid+1) DESC, CASE WHEN r.rowid<coalesce(next.n, r.rowid+1) THEN -r.rowid ELSE r.rowid END LIMIT 1`, m.ID, m.ThreadID).Scan(&id, &text, &half)
+	return id, text, half, err
 }
 
 // quoteForModel repeats the quoted words. Even the conversation they come from
