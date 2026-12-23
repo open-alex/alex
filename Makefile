@@ -1,23 +1,21 @@
 .PHONY: build build-web build-releases test lint e2e e2e-replay e2e-live soak-quick eval eval-compare clean
 
 BIN := ./bin/alex
-# build-web regenerates the tracked dist, so a change there does not make a build differ from its commit.
-REVISION := $(shell git rev-parse --verify HEAD 2>/dev/null || echo dev)$(if $(shell git status --porcelain --untracked-files=normal -- . ':!internal/webui/dist' 2>/dev/null),-dirty)
-LDFLAGS := -X github.com/open-alex/alex/internal/version.Commit=$(REVISION)
 
 build-web:
 	npm --prefix web run build
 
 build: build-web
 	@mkdir -p bin
-	go build -ldflags "$(LDFLAGS)" -o $(BIN) ./cmd/alex
+	flags=$$(sh scripts/ldflags.sh) && go build -ldflags "$$flags" -o $(BIN) ./cmd/alex
 
 build-releases: build-web
 	@mkdir -p bin/releases
-	@for target in darwin/arm64 darwin/amd64 linux/amd64 linux/arm64; do \
+	@flags=$$(sh scripts/ldflags.sh) || exit 1; \
+	for target in darwin/arm64 darwin/amd64 linux/amd64 linux/arm64; do \
 		os=$${target%/*}; arch=$${target#*/}; \
 		echo "Building bin/releases/alex-$$os-$$arch ..."; \
-		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build -ldflags "$(LDFLAGS)" -o bin/releases/alex-$$os-$$arch ./cmd/alex || exit 1; \
+		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build -ldflags "$$flags" -o bin/releases/alex-$$os-$$arch ./cmd/alex || exit 1; \
 	done
 
 test:

@@ -11,6 +11,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the version counts the commits
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -34,7 +36,8 @@ jobs:
         run: go test -race -count=1 ./...
       - name: Check release binary and offline evaluation
         run: |
-          go build -ldflags "-X github.com/open-alex/alex/internal/version.Commit=$GITHUB_SHA" -o bin/alex ./cmd/alex
+          flags=$(sh scripts/ldflags.sh)
+          go build -ldflags "$flags" -o bin/alex ./cmd/alex
           bin/alex version
           bin/alex eval run --suite evals/suite_v1.yaml --out evals/results/candidate.json
           bin/alex eval compare evals/results/baseline_v0.1.json evals/results/candidate.json

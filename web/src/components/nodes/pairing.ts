@@ -106,8 +106,8 @@ export function bootstrapAuditCommand(input: { bootstrapToken: string; hubUrl: s
 export function sourceInstallCommand(): string {
   return [
     "mkdir -p ~/.local/bin && \\",
-    "git clone --depth 1 https://github.com/open-alex/alex.git /tmp/alex-src && \\",
-    "(cd /tmp/alex-src && go build -o ~/.local/bin/alex ./cmd/alex) && \\",
+    "git clone --filter=blob:none https://github.com/open-alex/alex.git /tmp/alex-src && \\",
+    "(cd /tmp/alex-src && go build -ldflags \"$(sh scripts/ldflags.sh)\" -o ~/.local/bin/alex ./cmd/alex) && \\",
     "rm -rf /tmp/alex-src && \\",
     'export PATH="$HOME/.local/bin:$PATH"',
   ].join("\n");

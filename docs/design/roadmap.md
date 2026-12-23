@@ -36,7 +36,7 @@ flowchart LR
 |---|---|---|---|
 | **X (`MAJOR`)** | 架构与契约代际 | `0` = `v1.0.0` 前的增量演进代际；`1+` = 冻结 SQLite 主表 Schema、Hub-Node WSS 协议、Adapter ACP+ext 契约与 MCP 工具面，**仅破坏性契约变更时递增** | `1+` 跨大版本须提供显式迁移工具与兼容说明 |
 | **Y (`MINOR`)** | 能力里程碑与门禁层级 | 每递增一位对应一个完整能力面交付，必须通过对应 `Gxx` 场景门禁且 `eval` 基准不回退 | **强制向后兼容的增量 SQLite 迁移**（`PRAGMA table_info` + 幂等 `ALTER TABLE`），保留 `v0.1` 已有数据 |
-| **Z (`PATCH`)** | 缺陷修复与体验打磨 | 同里程碑内的 bugfix、UI 交互打磨、性能优化与安全补丁，不新增门禁层级或破坏性变更 | 支持原地替换 `./bin/alex` 二进制平滑重启 |
+| **Z (`PATCH`)** | 第几次改动 | 等于到这个提交为止的提交总数。构建时由 `scripts/ldflags.sh` 和提交号一起写进程序，不用手改。后面的提交总比前面的大，升 `MINOR` 时不清零 | 支持原地替换 `./bin/alex` 二进制平滑重启 |
 
 **里程碑映射**：
 
@@ -49,7 +49,7 @@ flowchart LR
 | `1.0.0` | 兼容性冻结基线 | 冻结 SQLite 主表、Wire 协议、Adapter 与 MCP 契约，通过 72h Soak Test |
 | Pre-release | `-alpha.N` / `-beta.N` / `-rc.N` | `rc` 阶段禁止非修复类 Schema/API 改动，必须通过对应层级门禁 |
 
-> 约束：设计文档中大阶段简写使用 `v0.1`、`v0.2`、`v0.3`、`v0.4`、`v1.0`，实际构建/API/CLI 统一输出三位 `MAJOR.MINOR.PATCH`（唯一来源 `internal/version/version.go`）。
+> 约束：设计文档中大阶段简写使用 `v0.1`、`v0.2`、`v0.3`、`v0.4`、`v1.0`，实际构建/API/CLI 统一输出三位 `MAJOR.MINOR.PATCH`，前两位手写在 `internal/version/version.go`。两条分支上的不同提交可能数出同一个 `PATCH`，所以命令和页面总把提交号写在版本后面。浅克隆数不全，构建会直接报错；直接 `go build` 的程序没有提交号，版本是 `X.Y.0`。
 
 ---
 

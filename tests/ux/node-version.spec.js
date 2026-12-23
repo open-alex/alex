@@ -30,13 +30,17 @@ for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     const alex = (await (await request.get("/api/v1/status")).json()).version;
     const label = alex.commit === "dev" ? alex.version : `${alex.version} · ${alex.commit.slice(0, 8)}${alex.commit.endsWith("-dirty") ? "（有改动）" : ""}`;
+    // The third part counts the commits.
+    if (alex.commit !== "dev") expect(alex.patch).toBeGreaterThan(400);
+    expect(alex.version).toBe(`${alex.major}.${alex.minor}.${alex.patch}`);
     const tokens = {};
-    for (const name of ["studio", "laptop", "builder", "spare"])
+    for (const name of ["studio", "laptop", "builder", "plain", "spare"])
       tokens[name] = (await (await request.post("/api/v1/nodes/pair", { data: { name } })).json()).token;
     const close = [
       await connect(baseURL, "studio", tokens.studio),
       await connect(baseURL, "laptop", tokens.laptop, { version: alex.version, commit: "1".repeat(40) }),
       await connect(baseURL, "builder", tokens.builder, { version: "3.0.0", commit: "2".repeat(40) }),
+      await connect(baseURL, "plain", tokens.plain, { version: "3.0.0", commit: "dev" }),
     ];
     const open = async (name) => {
       if (width === 390) await page.getByRole("button", { name: "更多页面" }).click();
@@ -51,6 +55,7 @@ for (const width of [390, 1440]) {
     await expect(version("studio")).toHaveText("版本未知，这台设备要更新");
     await expect(version("laptop")).toHaveText(`${alex.version} · 11111111，和 Alex 不是同一版`);
     await expect(version("builder")).toHaveText("3.0.0 · 22222222，比 Alex 旧，要更新");
+    await expect(version("plain")).toHaveText("3.0.0，没有提交号，看不出和 Alex 是不是同一版");
     await expect(version("spare")).toHaveText("版本未知，连上后才知道");
     expect(await page.locator("main").evaluate((m) => m.scrollWidth - m.clientWidth)).toBeLessThanOrEqual(1);
     await version("spare").scrollIntoViewIfNeeded();
