@@ -245,6 +245,7 @@ func TestFeishuQuestionWaitsForTheOwner(t *testing.T) {
 	d := sorted(t, h)
 	tellFeishu(t, h, "om_work", "整理值班手册")
 	mac.rest(1)
+	waitForCondition(t, 5*time.Second, func() bool { return len(pendingRows(t, h)) == 0 }, "the first one to be answered")
 	d.says(decide.Say, "整理值班手册", 0.5)
 
 	dropped := tellFeishu(t, h, "om_dropped", "再加一节交接").Asking
