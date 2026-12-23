@@ -1,6 +1,7 @@
 package decide
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -164,10 +166,144 @@ func TestSettled(t *testing.T) {
 	}
 }
 
-// Runs all hundred sentences against a real model, in the exact words Alex
-// uses. ALEX_DECIDE_URL and ALEX_DECIDE_MODEL name it, ALEX_DECIDE_KEY_FILE
-// holds its key if it needs one.
-func TestLive(t *testing.T) {
+func TestPlacesAreSound(t *testing.T) {
+	named, talkedAbout := 0, 0
+	for _, c := range PlaceCases() {
+		if len(c.Asked) != 2 {
+			t.Fatalf("%s in %s: no devices or no projects", c.Say, c.World)
+		}
+		for i, want := range [][]string{c.Device, c.Project} {
+			for _, id := range want {
+				if !slices.ContainsFunc(c.Asked[i].Options, func(o Option) bool { return o.ID == id }) {
+					t.Errorf("%s in %s: %s is not offered", c.Say, c.World, id)
+				}
+			}
+			if len(want) == 0 {
+				t.Errorf("%s: nothing counts as right", c.Say)
+			}
+		}
+		if c.Device[0] != unsaid {
+			named++
+		} else if strings.Contains(c.Say, "mbp") || strings.Contains(c.Say, "小黑") || strings.Contains(c.Say, "nas") {
+			talkedAbout++
+		}
+	}
+	if named < 30 || talkedAbout < 8 {
+		t.Fatalf("%d name a device, %d only talk about one", named, talkedAbout)
+	}
+}
+
+func TestNamed(t *testing.T) {
+	for want, a := range map[string]Answer{
+		"D2":    {Choice: "D2", Odds: map[string]float64{"D2": .9, unsaid: .1}},
+		"D3 D1": {Choice: "D3", Odds: map[string]float64{"D3": .6, "D1": .3, unsaid: .1}},
+		"D4":    {Choice: "D4", Sure: .85}, // a model that only talks gives no odds
+	} {
+		if got := strings.Join(Named(a), " "); got != want {
+			t.Errorf("%+v: got %q", a, got)
+		}
+	}
+	for _, a := range []Answer{
+		{},
+		{Choice: "D2", Sure: .84},
+		{Choice: unsaid, Sure: 1},
+		{Choice: "D2", Odds: map[string]float64{"D2": .84, unsaid: .16}},
+		{Choice: "D2", Odds: map[string]float64{"D2": .4, "D1": .2, unsaid: .4}},
+		{Choice: "D2", Odds: map[string]float64{"D2": .5, "D1": 0}},
+	} {
+		if got := Named(a); got != nil {
+			t.Errorf("%+v: got %v", a, got)
+		}
+	}
+}
+
+func along() Question {
+	q := pick
+	q.Also = []Question{
+		{Name: "device", State: map[string]string{"say": "派到 mbp"}, Ask: "哪台", Options: []Option{{"D1", "一"}, {"D2", "二"}}},
+		{Name: "project", State: map[string]string{"say": "派到 mbp"}, Ask: "哪个", Options: []Option{{"P1", "一"}}},
+	}
+	return q
+}
+
+// What is asked along goes in one request of its own, with a state of its own,
+// and nothing that goes wrong with it touches the main answer.
+func TestSystemOneAsksAlong(t *testing.T) {
+	for name, tc := range map[string]struct {
+		status        int
+		reply         string
+		device, other bool
+	}{
+		"both":           {200, `{"answers":{"device":{"choice":"D2","probabilities":{"D2":0.9}},"project":{"choice":"P1","confidence":0.8}},"usage":{"input_tokens":3}}`, true, true},
+		"one made up":    {200, `{"answers":{"device":{"choice":"D2","probabilities":{"D2":0.9}},"project":{"choice":"P9","confidence":0.8}},"usage":{"input_tokens":3}}`, true, false},
+		"it broke":       {500, `机密`, false, false},
+		"another format": {200, `<html>`, false, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var mu sync.Mutex
+			var heard []string
+			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				b, _ := io.ReadAll(r.Body)
+				mu.Lock()
+				heard = append(heard, string(b))
+				mu.Unlock()
+				if strings.Contains(string(b), `"act"`) {
+					_, _ = io.WriteString(w, `{"answers":{"act":{"choice":"a","confidence":0.8}},"usage":{"input_tokens":7}}`)
+					return
+				}
+				w.WriteHeader(tc.status)
+				_, _ = io.WriteString(w, tc.reply)
+			}))
+			defer s.Close()
+			a, err := Endpoint{URL: s.URL + systemOne}.Ask(t.Context(), along())
+			if err != nil || a.Choice != "a" || a.Sure != 0.8 {
+				t.Fatalf("got %+v %v", a, err)
+			}
+			if _, ok := a.Also["device"]; ok != tc.device {
+				t.Fatalf("device: %+v", a.Also)
+			}
+			if _, ok := a.Also["project"]; ok != tc.other {
+				t.Fatalf("project: %+v", a.Also)
+			}
+			if tc.device && (a.Also["device"].Sure != 0.9 || a.Input != 10) {
+				t.Fatalf("got %+v", a)
+			}
+			if len(heard) != 2 || strings.Contains(heard[0], `"act"`) == strings.Contains(heard[1], `"act"`) {
+				t.Fatalf("want one request for the main question and one for the rest: %q", heard)
+			}
+			for _, h := range heard {
+				if !strings.Contains(h, `"act"`) && (strings.Contains(h, "机密") || !strings.Contains(h, `"device"`) || !strings.Contains(h, `"project"`)) {
+					t.Fatalf("the second request is %s", h)
+				}
+			}
+		})
+	}
+}
+
+func TestReadSeveral(t *testing.T) {
+	if p := Prompt(along()); !strings.Contains(p, "题目 act：选一个") || !strings.Contains(p, "题目 device：哪台") || !strings.Contains(p, "- P1：一") {
+		t.Fatal(p)
+	}
+	for reply, want := range map[string]string{
+		`想想 {a 还是 b} {"act":{"choice":"a","sure":0.9},"device":{"choice":"D2","sure":0.8},"project":{"choice":"P1"}}`: "a D2 P1",
+		`{"act":{"choice":"a","sure":0.9},"device":{"choice":"D7","sure":0.8}}`:                                       "a  ",
+		`{"act":{"choice":"a","sure":0.9},"device":"D2"}`:                                                             "a  ",
+		`{"choice":"a","sure":0.9}`: "a  ",
+	} {
+		a, err := Read(along(), reply)
+		if got := a.Choice + " " + a.Also["device"].Choice + " " + a.Also["project"].Choice; err != nil || got != want || a.Sure != 0.9 {
+			t.Errorf("%s: got %q %+v %v", reply, got, a, err)
+		}
+	}
+	if a, err := Read(along(), `{"device":{"choice":"D2","sure":1}}`); err == nil {
+		t.Errorf("no main answer, got %+v", a)
+	}
+}
+
+// Asks a real model all the invented sentences, in the exact words Alex uses.
+// ALEX_DECIDE_URL and ALEX_DECIDE_MODEL name it, ALEX_DECIDE_KEY_FILE holds its
+// key if it needs one.
+func live(t *testing.T) Endpoint {
 	e := Endpoint{URL: os.Getenv("ALEX_DECIDE_URL"), Model: os.Getenv("ALEX_DECIDE_MODEL")}
 	if e.URL == "" {
 		t.Skip("needs a real model")
@@ -179,10 +315,29 @@ func TestLive(t *testing.T) {
 		}
 		e.Key = strings.TrimSpace(string(b))
 	}
+	return e
+}
+
+func middle(took []time.Duration) string {
+	slices.Sort(took)
+	return fmt.Sprintf("中位 %s，最慢一成 %s", took[len(took)/2].Round(time.Millisecond), took[len(took)*9/10].Round(time.Millisecond))
+}
+
+func TestLive(t *testing.T) {
+	t.Run("归属", func(t *testing.T) { liveRoutes(t, false) })
+	t.Run("归属，同时问设备和项目", func(t *testing.T) { liveRoutes(t, true) })
+}
+
+func liveRoutes(t *testing.T, along bool) {
+	e := live(t)
+	w := places().Worlds["四台"]
 	var right, did, wrong, stopped int
 	var took []time.Duration
 	var off []string
 	for _, c := range Cases() {
+		if along {
+			c.Also = Where(w.Devices, w.Projects, c.Say)
+		}
 		from := time.Now()
 		a, err := e.Ask(t.Context(), c.Question)
 		if err != nil {
@@ -204,11 +359,49 @@ func TestLive(t *testing.T) {
 			stopped++
 		}
 	}
-	slices.Sort(took)
-	t.Logf("%s：判对 %d/100，直接办 %d，反问 %d，办错 %d，误停 %d；中位 %s，最慢一成 %s\n%s", e.Model, right, did, 100-did, wrong, stopped,
-		took[50].Round(time.Millisecond), took[90].Round(time.Millisecond), strings.Join(off, "\n"))
+	t.Logf("%s：判对 %d/100，直接办 %d，反问 %d，办错 %d，误停 %d；%s\n%s", e.Model, right, did, 100-did, wrong, stopped, middle(took), strings.Join(off, "\n"))
 	if stopped > 0 {
 		t.Error("误停不为 0")
+	}
+}
+
+func TestLivePlaces(t *testing.T) {
+	e := live(t)
+	var took []time.Duration
+	var off []string
+	right, missed, wrong := map[string]int{}, map[string]int{}, map[string]int{}
+	for _, c := range PlaceCases() {
+		q := c.Asked[0]
+		q.Also = c.Asked[1:]
+		from := time.Now()
+		a, err := e.Ask(t.Context(), q)
+		if err != nil {
+			t.Fatalf("%s: %v", c.Say, err)
+		}
+		took = append(took, time.Since(from))
+		for name, got := range map[string]struct {
+			Answer
+			want []string
+		}{Device: {a, c.Device}, Project: {a.Also[Project], c.Project}} {
+			choice := cmp.Or(strings.Join(Named(got.Answer), " "), unsaid)
+			switch {
+			case slices.Contains(got.want, choice):
+				right[name]++
+				continue
+			case choice == unsaid:
+				missed[name]++
+			default:
+				wrong[name]++
+			}
+			off = append(off, fmt.Sprintf("%s → %s %v，应为 %v", c.Say, choice, got.Odds, got.want))
+		}
+	}
+	for _, name := range []string{Device, Project} {
+		t.Logf("%s：%s 判对 %d/%d，漏掉 %d，放错地方 %d", e.Model, name, right[name], len(PlaceCases()), missed[name], wrong[name])
+	}
+	t.Logf("%s\n%s", middle(took), strings.Join(off, "\n"))
+	if wrong[Device]+wrong[Project] > 0 {
+		t.Error("放错地方不为 0")
 	}
 }
 
