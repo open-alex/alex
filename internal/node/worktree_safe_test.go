@@ -179,6 +179,46 @@ func TestMergeKeepsWhatAFilterTakesOut(t *testing.T) {
 	}
 }
 
+// Git goes by the time of a file it has read, so nothing shows any more what
+// the filter took out, once there is no filter.
+func TestMergeKeepsWhatAFilterTookOutBefore(t *testing.T) {
+	t.Parallel()
+	for change, c := range map[string]struct{ file, text string }{
+		"what it printed":          {file: "a.ipynb", text: "code\nout: 1\n"},
+		"the code and what it did": {file: "a.ipynb", text: "code\nmore\nout: 1\n"},
+		"a new file":               {file: "新.ipynb", text: "new\nout: 1\n"},
+	} {
+		for seen, add := range map[string]string{"staged": "git add -A; ", "committed": "git add -A; git commit -q --allow-empty -m work; "} {
+			for off, without := range map[string]string{"the filter is off": "git config --remove-section filter.strip", "the rule is gone": "echo > .gitattributes; git add .gitattributes; git commit -qm rule"} {
+				for next, merge := range map[string]bool{"merged again": true, "cleaned up": false} {
+					t.Run(strings.Join([]string{change, seen, off, next}, ", "), func(t *testing.T) {
+						t.Parallel()
+						o := newOwnDir(t, strips+"echo '*.ipynb filter=strip' > .gitattributes; echo code > a.ipynb; ")
+						o.own("printf '" + c.text + "' > " + c.file + "; sleep 1.2; " + add)
+						if res, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, ""); err != nil || res.Cleaned || !strings.Contains(res.Problem, c.file) {
+							t.Fatalf("%+v, %v", res, err)
+						}
+						o.repo("git add -A; git commit -q --allow-empty -m merged")
+						o.own(without)
+						res, err := WorktreeMergeResult{}, error(nil)
+						if merge {
+							res, err = MergeWorktree(t.Context(), o.WorktreeRecord, false, "")
+						} else {
+							err = CleanWorktree(t.Context(), o.WorktreeRecord, false, "")
+						}
+						got, _ := os.ReadFile(filepath.Join(o.WorktreePath, c.file))
+						if string(got) != c.text {
+							t.Errorf("%+v, %v; what is left is %q", res, err, got)
+						} else if !strings.Contains(res.Problem+said(err), c.file) {
+							t.Errorf("%+v, %v; does not say what it is about", res, err)
+						}
+					})
+				}
+			}
+		}
+	}
+}
+
 // Others give it all back, as Git LFS does, or have nothing to take out.
 func TestMergeLetsGoOfWhatAFilterGivesBack(t *testing.T) {
 	t.Parallel()
@@ -199,6 +239,7 @@ echo '*.bin filter=lfs -text' > .gitattributes; printf 'a\0b' > a.bin; printf 'b
 		"nothing to take out":                  {first: strips + "echo '*.ipynb filter=strip' > .gitattributes; echo code > a.ipynb; echo code > gone.ipynb; ", own: "echo more >> a.ipynb; echo code > b.ipynb; rm gone.ipynb"},
 		"the owner has the same":               {first: strips + "echo '*.ipynb filter=strip' > .gitattributes; echo code > a.ipynb; ", own: "echo out: 1 >> a.ipynb; git add a.ipynb; echo more > main.txt", repo: "echo out: 1 >> a.ipynb; git add a.ipynb"},
 		"a filter nobody has set up":           {first: "echo '*.ipynb filter=other' > .gitattributes; echo code > a.ipynb; ", own: "echo out: 1 >> a.ipynb"},
+		"line ends, and no filter":             {first: "echo '* text=auto' > .gitattributes; printf 'a\\r\\nb\\r\\n' > a.txt; ", own: "printf 'a\\r\\nc\\r\\n' > a.txt; printf 'n\\r\\n' > 'n \"n.txt'; sleep 1.2; git add -A 2>/dev/null; git commit -qm more", repo: "true"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -406,8 +447,8 @@ func TestCleanRefusesWhatWouldBeLost(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct{ first, own, says string }{
 		"a new file the owner has Git not show": {own: "git config status.showUntrackedFiles no; echo x > new.txt", says: "没提交"},
-		"an edit Git takes no notice of":        {own: "git update-index --assume-unchanged main.txt; echo mine > main.txt", says: "main.txt"},
-		"an edit Git leaves out":                {own: "git update-index --skip-worktree main.txt; echo mine > main.txt", says: "main.txt"},
+		"an edit Git takes no notice of":        {own: "git update-index --assume-unchanged main.txt; echo mine and more > main.txt", says: "main.txt"},
+		"an edit Git leaves out":                {own: "git update-index --skip-worktree main.txt; echo mine and more > main.txt", says: "main.txt"},
 		"a rebase half done":                    {first: conflicts, own: "git rebase theirs >/dev/null 2>&1; git checkout -q HEAD -- .; true", says: "变基"},
 		"commits of a repository inside":        {first: withSub, own: "git -c protocol.file.allow=always submodule --quiet update --init; cd lib; git switch -qc mine; echo more > lib; git commit -qam more; git checkout -q --detach HEAD^", says: "lib"},
 	} {
@@ -415,7 +456,7 @@ func TestCleanRefusesWhatWouldBeLost(t *testing.T) {
 			t.Parallel()
 			o := newOwnDir(t, c.first)
 			o.own(c.own)
-			if err := CleanWorktree(t.Context(), o.WorktreeRecord, false, ""); err == nil || !strings.Contains(err.Error(), c.says) || !isDir(o.WorktreePath) {
+			if err := CleanWorktree(t.Context(), o.WorktreeRecord, false, ""); err == nil || !strings.Contains(err.Error(), c.says) || strings.Contains(err.Error(), "过滤器") || !isDir(o.WorktreePath) {
 				t.Fatalf("says %q, want %q", said(err), c.says)
 			}
 			if err := CleanWorktree(t.Context(), o.WorktreeRecord, true, AnyIgnored); err != nil {
