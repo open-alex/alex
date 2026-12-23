@@ -91,7 +91,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
 
 test("写到一半又说了一句，写完时不退回说那句话时的半截，接着做的下一轮也不把它挤掉", async ({ page }) => {
   await open(page);
-  await say(page, "讲一段");
+  await say(page, "讲一段 [PAUSE]"); // time enough to say something in between
   await written(page, "第8句");
   await say(page, "再讲一段短的 [SHORT]");
   await expect(page.locator("[data-waiting]")).toHaveCount(1);
