@@ -261,7 +261,7 @@ func TestRuntimeConfigAndEffortPersistence(t *testing.T) {
 	h := newTestHub(t)
 	handler := h.Handler()
 
-	// PATCH /api/v1/config normalizes auto/default -> "".
+	// PATCH /api/v1/config normalizes auto/default -> "", but not for the tier.
 	body := `{"default_node":"local","default_harness":"codex","default_model":"gpt-6.3-astra","default_effort":"high","default_permission":"default"}`
 	reqPatch := httptest.NewRequest(http.MethodPatch, "http://127.0.0.1:8080/api/v1/config", strings.NewReader(body))
 	recPatch := httptest.NewRecorder()
@@ -271,7 +271,7 @@ func TestRuntimeConfigAndEffortPersistence(t *testing.T) {
 	}
 
 	got := h.GetRuntimeConfig(ctx)
-	if got.DefaultNode != "local" || got.DefaultHarness != "codex" || got.DefaultModel != "gpt-6.3-astra" || got.DefaultEffort != "high" || got.DefaultPermission != "" {
+	if got.DefaultNode != "local" || got.DefaultHarness != "codex" || got.DefaultModel != "gpt-6.3-astra" || got.DefaultEffort != "high" || got.DefaultPermission != "default" {
 		t.Fatalf("unexpected runtime config: %+v", got)
 	}
 

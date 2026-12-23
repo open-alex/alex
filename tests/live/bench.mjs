@@ -107,7 +107,7 @@ const since = (records, mark, cli) => readdirSync(records).filter(f => f.startsW
 
 // 直接跑：模型、effort 和 Alex 翻译出来的原生参数对齐，权限只放开这道题的目录。
 const argv = (t, dir, text) => t.cli === "claude"
-  ? ["-p", "--output-format=stream-json", "--verbose", "--include-partial-messages", "--model", t.model, "--effort", t.effort, "--permission-mode", "acceptEdits", "--", text]
+  ? ["-p", "--output-format=stream-json", "--verbose", "--include-partial-messages", "--model", t.model, "--effort", t.effort, "--permission-mode", "auto", "--", text]
   : ["exec", "--json", "--skip-git-repo-check", "-C", dir, "-s", "workspace-write", "-m", t.model, "-c", `model_reasoning_effort="${t.effort}"`];
 async function direct(t, dir, text, limit) {
   // claude 的那层包装自己会记一轮，codex exec 的输入不是协议报文，得自己记。
@@ -133,7 +133,7 @@ async function viaAlex(t, dir, text, limit) {
   const mark = marks(t.records);
   const sent = await t.api("chat/send", {
     tier: "workhorse", harness: t.cli === "claude" ? "cc" : "codex", model: t.model, effort: t.effort,
-    permission_mode: "accept_edits", cwd: dir, scope_roots: [dir], prompt: text,
+    permission_mode: "auto", cwd: dir, scope_roots: [dir], prompt: text,
   });
   const id = sent.thread_id;
   if (!id) return { ending: "Alex 没有把它交给执行器：" + (sent.status_text ?? "").slice(0, 200), asked: 0 };

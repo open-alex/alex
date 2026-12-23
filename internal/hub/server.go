@@ -160,7 +160,7 @@ func New(st *store.Store, vault *store.Vault, cfg Config) *Hub {
 	})
 	h.nodes.onLeftOut = func(ctx context.Context, ev protocol.NodeEventParams) { tellLeftOut(ctx, h, ev) }
 	h.gateway.hub = h
-	h.gateway.SetSessionSender(func(ctx context.Context, _ domain.Session, targetID domain.SessionID, message string) (map[string]any, error) {
+	h.gateway.SetSessionSender(func(ctx context.Context, from domain.Session, targetID domain.SessionID, message string) (map[string]any, error) {
 		target, err := h.store.GetSession(ctx, targetID)
 		if err != nil {
 			return nil, fmt.Errorf("target session %q not found: %w", targetID, err)
@@ -168,7 +168,7 @@ func New(st *store.Store, vault *store.Vault, cfg Config) *Hub {
 		res, err := h.Send(ctx, SendRequest{
 			ThreadID: target.ThreadID,
 			Prompt:   message,
-			Channel:  "session_send",
+			Channel:  "session_send", PermissionMode: noWider(ctx, h, from, target.ThreadID),
 		})
 		if err != nil {
 			return nil, err
@@ -285,16 +285,6 @@ func normalizeConfigValue(v string) string {
 	}
 }
 
-func (h *Hub) GetRuntimeConfig(ctx context.Context) domain.RuntimeConfig {
-	raw, err := h.store.GetSystemState(ctx, runtimeConfigKey)
-	if err != nil || strings.TrimSpace(raw) == "" {
-		return domain.RuntimeConfig{}
-	}
-	var cfg domain.RuntimeConfig
-	_ = json.Unmarshal([]byte(raw), &cfg)
-	return cfg
-}
-
 func (h *Hub) getPublicHubURL() string {
 	h.mu.Lock()
 	u := h.publicHubURL
@@ -404,14 +394,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 		req.ExternalChatID = "main"
 	}
 	rtCfg := h.GetRuntimeConfig(ctx)
-	if req.PermissionMode == "" {
-		if rtCfg.DefaultPermission != "" {
-			req.PermissionMode = domain.PermissionMode(rtCfg.DefaultPermission)
-		} else {
-			req.PermissionMode = domain.PermDefault
-		}
-	}
-	req.PermissionMode = domain.NormalizePermissionMode(req.PermissionMode)
+	req.PermissionMode = tierOf(ctx, h, req)
 	among, err := placeTurn(ctx, h, &req)
 	if err != nil {
 		return SendResult{}, err
@@ -665,6 +648,11 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 			return SendResult{}, err
 		}
 	}
+	if !external {
+		if err := keepTier(ctx, h, req, th.ID); err != nil {
+			return SendResult{}, err
+		}
+	}
 	if req.ownerBinding == webOwner && req.ThreadID != "" && !h.localProfileAllowed(ctx, th) {
 		req.ownerBinding = ""
 	}
@@ -674,7 +662,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	ownerDM := owner && said == "feishu"
 	ownerBrowser := owner && said == "web"
 	chatNetwork := (ownerBrowser || ownerDM) && harness == domain.HarnessCodex &&
-		(req.PermissionMode == domain.PermDefault || req.PermissionMode == domain.PermAcceptEdits) &&
+		(req.PermissionMode == domain.PermDefault || req.PermissionMode == domain.PermAuto) &&
 		th.MissionID == "" && req.missionItemID == "" && !req.coordinator && cwd == "." && len(req.ScopeRoots) == 0
 	// Native processes retain their startup profile across turns and steering.
 	if priorSess != nil && priorSess.Harness == domain.HarnessCodex && priorSess.Harness == harness && fresh == "" {
@@ -1107,10 +1095,11 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 		return h.store.SetSystemState(ctx, "node-environment:"+string(sess.NodeID), string(receipt))
 	case protocol.EventSessionStarted:
 		var p struct {
-			CLISessionRef string `json:"cli_session_ref"`
-			Checkpoint    bool   `json:"checkpoint_ready"`
-			CLIResumeCmd  string `json:"cli_resume_cmd"`
-			WorktreePath  string `json:"worktree_path"`
+			CLISessionRef  string                 `json:"cli_session_ref"`
+			Checkpoint     bool                   `json:"checkpoint_ready"`
+			CLIResumeCmd   string                 `json:"cli_resume_cmd"`
+			WorktreePath   string                 `json:"worktree_path"`
+			PermissionMode *domain.PermissionMode `json:"permission_mode"`
 		}
 		_ = json.Unmarshal(ev.Payload, &p)
 		if err := h.store.UpdateSessionStatus(ctx, sess.ID, domain.SessionRunning, p.CLISessionRef, p.CLIResumeCmd, p.WorktreePath); err != nil {
@@ -1118,6 +1107,9 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 		}
 		if p.CLISessionRef != "" {
 			noteOpened(h, sess.ID)
+			if err := noteTier(ctx, h, sess, p.PermissionMode); err != nil {
+				return err
+			}
 		}
 		if p.Checkpoint && p.CLISessionRef != "" && meta.Command != "" {
 			if err := h.store.EnableContinuation(ctx, meta.Command, sess.ID); err != nil {
@@ -1433,26 +1425,7 @@ func (h *Hub) Handler() http.Handler {
 		})
 	})
 
-	mux.HandleFunc("/api/v1/config", func(w http.ResponseWriter, r *http.Request) {
-		switch r.Method {
-		case http.MethodGet:
-			writeJSON(w, http.StatusOK, h.GetRuntimeConfig(r.Context()))
-		case http.MethodPatch, http.MethodPut:
-			var req domain.RuntimeConfig
-			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-				http.Error(w, "invalid json", http.StatusBadRequest)
-				return
-			}
-			saved, err := h.UpdateRuntimeConfig(r.Context(), req)
-			if err != nil {
-				http.Error(w, err.Error(), http.StatusInternalServerError)
-				return
-			}
-			writeJSON(w, http.StatusOK, saved)
-		default:
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		}
-	})
+	configHandlers(h, mux)
 
 	mux.HandleFunc("/api/v1/nodes", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {

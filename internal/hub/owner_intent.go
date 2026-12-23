@@ -102,7 +102,7 @@ func inDefaultProject(ctx context.Context, h *Hub, req *SendRequest) error {
 	if req.ThreadID != "" || req.ownerBinding != webOwner || !h.verifiedOwner(ctx, req.ownerBinding) || req.missionItemID != "" || req.AgentName != "" || req.PersonaName != "" {
 		return nil
 	}
-	if req.PermissionMode == domain.PermPlan || req.PermissionMode == domain.PermBypass || req.CWD != "" && req.CWD != "." || req.ProjectID != "" {
+	if tier := tierOf(ctx, h, *req); tier == domain.PermPlan || tier == domain.PermBypass || req.CWD != "" && req.CWD != "." || req.ProjectID != "" {
 		return nil
 	}
 	// The private site does not drop a plain sentence into the default checkout

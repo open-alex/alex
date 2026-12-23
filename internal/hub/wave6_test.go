@@ -122,7 +122,7 @@ func TestWave6EnrichedThreadsNodesAndDeltaStripping(t *testing.T) {
 		Harness:        domain.HarnessCodex,
 		Model:          "gpt-5.4",
 		Effort:         "high",
-		PermissionMode: domain.PermAcceptEdits,
+		PermissionMode: "accept_edits", // from before the three tiers
 		CWD:            "/tmp/repo",
 		Status:         domain.SessionCompleted,
 	})
@@ -166,7 +166,7 @@ func TestWave6EnrichedThreadsNodesAndDeltaStripping(t *testing.T) {
 	if strings.Contains(gotTh.Title, "alex_delta") || gotTh.Title != "修复权限模式 映射" {
 		t.Fatalf("expected stripped title, got %q", gotTh.Title)
 	}
-	if gotTh.LatestSession == nil || gotTh.LatestSession.SessionID != string(sess.ID) || gotTh.LatestSession.NodeName != "MBP-Pro" || gotTh.LatestSession.PermissionMode != "accept_edits" {
+	if gotTh.LatestSession == nil || gotTh.LatestSession.SessionID != string(sess.ID) || gotTh.LatestSession.NodeName != "MBP-Pro" || gotTh.LatestSession.PermissionMode != "auto" {
 		t.Fatalf("unexpected latest_session: %+v", gotTh.LatestSession)
 	}
 

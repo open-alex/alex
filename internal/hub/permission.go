@@ -1,0 +1,172 @@
+package hub
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"slices"
+
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/say"
+)
+
+func tierKey(id domain.ThreadID) string { return "permission:" + string(id) }
+
+func actualKey(id domain.SessionID) string { return "permission-actual:" + string(id) }
+
+// defaultTier is what the owner chose in the settings, and auto until he does.
+func (h *Hub) defaultTier(ctx context.Context) domain.PermissionMode {
+	if tier := h.GetRuntimeConfig(ctx).DefaultPermission; tier != "" {
+		return domain.PermissionMode(tier)
+	}
+	return domain.PermAuto
+}
+
+// tierOf is the tier the next turn gets: the one that came with it, or the one
+// its conversation has, or the one from the settings. What cannot be read asks
+// first.
+func tierOf(ctx context.Context, h *Hub, req SendRequest) domain.PermissionMode {
+	if req.PermissionMode != "" {
+		return domain.NormalizePermissionMode(req.PermissionMode)
+	}
+	if req.ThreadID == "" {
+		return h.defaultTier(ctx)
+	}
+	if kept, err := keptTier(ctx, h, req.ThreadID); err != nil {
+		return domain.PermDefault
+	} else if kept != "" {
+		return kept
+	}
+	// Begun before conversations kept their tier.
+	last, err := h.store.GetLatestSessionByThread(ctx, req.ThreadID)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return h.defaultTier(ctx)
+	case err != nil:
+		return domain.PermDefault
+	case last.PermissionMode == domain.PermPlan && startedInFeishu(ctx, h, req.ThreadID):
+		// Nobody can choose a tier in Feishu. Alex itself read something there.
+		return h.defaultTier(ctx)
+	}
+	return domain.NormalizePermissionMode(last.PermissionMode)
+}
+
+// keptTier is what the owner last had a conversation work with, empty if that is
+// not on record.
+func keptTier(ctx context.Context, h *Hub, id domain.ThreadID) (domain.PermissionMode, error) {
+	kept, err := h.store.GetSystemState(ctx, tierKey(id))
+	if errors.Is(err, sql.ErrNoRows) || err == nil && kept == "" {
+		return "", nil
+	}
+	return domain.NormalizePermissionMode(domain.PermissionMode(kept)), err
+}
+
+// startedInFeishu tells whether a conversation is the owner's own there. In
+// groups everything stays read-only.
+func startedInFeishu(ctx context.Context, h *Hub, id domain.ThreadID) bool {
+	th, err := h.store.GetThread(ctx, id)
+	if err != nil {
+		return false
+	}
+	chat, err := h.store.GetChat(ctx, th.ChatID)
+	return err == nil && chat.Channel == "feishu" && h.localProfileAllowed(ctx, th)
+}
+
+// keepTier has a conversation go on with its tier when the settings change.
+// What Alex does by itself in between, only reading or on another program, and
+// what another conversation says there, leaves it alone.
+func keepTier(ctx context.Context, h *Hub, req SendRequest, id domain.ThreadID) error {
+	if req.missionItemID != "" || req.switchedFrom != "" || req.Channel == "session_send" {
+		return nil
+	}
+	if kept, err := keptTier(ctx, h, id); err == nil && kept == req.PermissionMode {
+		return nil
+	}
+	return h.store.SetSystemState(ctx, tierKey(id), string(req.PermissionMode))
+}
+
+// conversationTier is the one shown on the page.
+func conversationTier(ctx context.Context, h *Hub, th domain.Thread) domain.PermissionMode {
+	if chat, err := h.store.GetChat(ctx, th.ChatID); err == nil && domain.IsExternalTrustDomain(chat.TrustDomain) {
+		return domain.PermPlan
+	}
+	return tierOf(ctx, h, SendRequest{ThreadID: th.ID})
+}
+
+// workTier is for a step of a mission that changes things. The conversation may
+// have been left read-only by the planning before it.
+func workTier(ctx context.Context, h *Hub, id domain.ThreadID) domain.PermissionMode {
+	if tier := tierOf(ctx, h, SendRequest{ThreadID: id}); tier != domain.PermPlan {
+		return tier
+	}
+	return h.defaultTier(ctx)
+}
+
+// noWider keeps one conversation from doing things through another that it may
+// not do itself.
+func noWider(ctx context.Context, h *Hub, from domain.Session, to domain.ThreadID) domain.PermissionMode {
+	if narrower(from.PermissionMode, tierOf(ctx, h, SendRequest{ThreadID: to})) {
+		return domain.NormalizePermissionMode(from.PermissionMode)
+	}
+	return ""
+}
+
+// narrower tells whether a permission allows less than another one.
+func narrower(a, b domain.PermissionMode) bool {
+	order := []domain.PermissionMode{domain.PermPlan, domain.PermDefault, domain.PermAuto, domain.PermBypass}
+	return slices.Index(order, domain.NormalizePermissionMode(a)) < slices.Index(order, domain.NormalizePermissionMode(b))
+}
+
+// These stand in the place of a tier when a session does not work by one.
+const (
+	tierGranted = "granted" // the device goes by its own grant
+	tierUnknown = "unknown" // its Alex is too old to know auto and asks instead
+)
+
+// noteTier keeps what a program really works with where that is not the tier it
+// was asked for. says is nil when the device does not report it.
+func noteTier(ctx context.Context, h *Hub, sess domain.Session, says *domain.PermissionMode) error {
+	now := ""
+	switch {
+	case says == nil && sess.PermissionMode == domain.PermAuto:
+		now = tierUnknown
+	case says != nil && *says == "":
+		now = tierGranted
+	case says != nil && *says != sess.PermissionMode:
+		now = string(*says)
+	}
+	was, err := h.store.GetSystemState(ctx, actualKey(sess.ID))
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if now == was {
+		return nil
+	}
+	return h.store.SetSystemState(ctx, actualKey(sess.ID), now)
+}
+
+// actualTier is what a session works with where that is not what its
+// conversation is set to, and why.
+type actualTier struct {
+	Mode domain.PermissionMode `json:"mode"`
+	Note string                `json:"note"`
+}
+
+func tierInEffect(ctx context.Context, h *Hub, sess domain.Session) *actualTier {
+	was, err := h.store.GetSystemState(ctx, actualKey(sess.ID))
+	if err != nil || was == "" {
+		return nil
+	}
+	name := feishuFriendlyHarnessName(string(sess.Harness))
+	switch {
+	case was == tierGranted && sess.PermissionMode == domain.PermAuto && sess.Harness != domain.HarnessPi:
+		return &actualTier{Note: say.T("这台设备只按它自己的授权干活，「自动」在这里不起作用")}
+	case was == tierGranted:
+		return nil
+	case was == tierUnknown:
+		return &actualTier{Mode: domain.PermDefault, Note: say.T("这台设备上的 Alex 版本旧，还没有「自动」，现在按「询问」执行。到设备页更新它")}
+	case sess.PermissionMode == domain.PermAuto && sess.Harness == domain.HarnessCC:
+		return &actualTier{Mode: domain.PermissionMode(was), Note: say.T("Claude 这次没能进入「自动」，现在按「询问」执行。常见原因是所选模型不支持，换一个模型再试")}
+	}
+	return &actualTier{Mode: domain.PermissionMode(was), Note: say.T("%s 没有按这一档启动，现在按「询问」执行", name)}
+}

@@ -397,7 +397,7 @@ func TestOwnerRequestsGrantNothing(t *testing.T) {
 	finishReply(t, h, cmd)
 	setTestNow(h, h.now().Add(2*time.Minute))
 	h.tickControls(ctx)
-	if wake := nextDispatch(t, cmds); wake.ThreadID != res.ThreadID || wake.PermissionMode != domain.PermDefault || wake.ObserveRepo != "" {
+	if wake := nextDispatch(t, cmds); wake.ThreadID != res.ThreadID || wake.PermissionMode != domain.PermAuto || wake.ObserveRepo != "" {
 		t.Fatalf("woken with %+v", wake)
 	}
 }
@@ -567,7 +567,7 @@ func TestWaitRegisteredByTheModel(t *testing.T) {
 	finishReply(t, h, cmd)
 	h.tickControls(ctx)
 	wake := nextDispatch(t, cmds)
-	if wake.ThreadID != th.ID || !strings.Contains(wake.UserPrompt, "继续整理日志") || wake.PermissionMode != domain.PermDefault {
+	if wake.ThreadID != th.ID || !strings.Contains(wake.UserPrompt, "继续整理日志") || wake.PermissionMode != domain.PermAuto {
 		t.Fatalf("%+v", wake)
 	}
 	items, err := h.store.ListMissionMailbox(ctx, mustThread(t, h, th.ID).MissionID)

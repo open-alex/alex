@@ -128,14 +128,13 @@ func claudePermissionArgs(req protocol.AdapterStartRequest) []string {
 		return TranslatePermission(domain.HarnessCC, mode).NativeArgs
 	}
 	editable := req.Grant.Checkout != "" && req.CWD == req.Grant.Checkout && req.Grant.Verification != "" && mode != domain.PermPlan && mode != domain.PermBypass
-	tools := "Read,Glob,Grep"
-	mode = domain.PermPlan
+	tools, native := "Read,Glob,Grep", "plan"
 	if editable {
 		tools += ",Edit,Write"
-		mode = domain.PermAcceptEdits
+		native = "acceptEdits"
 	}
 	if req.OneShot {
 		tools = ""
 	}
-	return append([]string{"--restricted", "--tools", tools}, TranslatePermission(domain.HarnessCC, mode).NativeArgs...)
+	return []string{"--restricted", "--tools", tools, "--permission-mode", native}
 }

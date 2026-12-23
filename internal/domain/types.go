@@ -55,23 +55,24 @@ const (
 
 type PermissionMode string
 
+// The owner chooses among the first three. PermPlan is what Alex uses by itself
+// where nothing may change: in groups, for planning, for a single question.
 const (
-	PermDefault     PermissionMode = "default"
-	PermAcceptEdits PermissionMode = "accept_edits"
-	PermBypass      PermissionMode = "bypass"
-	PermPlan        PermissionMode = "plan"
+	PermDefault PermissionMode = "default" // 询问
+	PermAuto    PermissionMode = "auto"    // 自动
+	PermBypass  PermissionMode = "bypass"  // 完全放开
+	PermPlan    PermissionMode = "plan"
 )
 
 // NormalizePermissionMode maps camelCase/alias permission mode strings onto canonical values.
+// What it does not know asks first.
 func NormalizePermissionMode(raw PermissionMode) PermissionMode {
 	switch strings.ToLower(strings.TrimSpace(string(raw))) {
-	case "", "default", "ask", "on-request", "on_request":
-		return PermDefault
-	case "accept_edits", "acceptedits", "accept-edits", "auto_edit", "auto-edit", "edit":
-		return PermAcceptEdits
+	case "auto", "accept_edits", "acceptedits", "accept-edits", "auto_edit", "auto-edit", "edit":
+		return PermAuto
 	case "plan", "readonly", "read-only", "read_only":
 		return PermPlan
-	case "bypass", "bypasspermissions", "bypass_permissions", "bypass-permissions", "yolo", "full_auto", "full-auto", "danger-full-access":
+	case "bypass", "bypasspermissions", "bypass_permissions", "bypass-permissions", "full_access", "full-access", "yolo", "full_auto", "full-auto", "danger-full-access":
 		return PermBypass
 	default:
 		return PermDefault
@@ -531,7 +532,7 @@ type ToolRun struct {
 	Target         string     `json:"target,omitempty"`
 	InputPreview   string     `json:"input_preview,omitempty"`
 	OutputPreview  string     `json:"output_preview,omitempty"`
-	Status         string     `json:"status"` // "running" | "ok" | "error" | "denied" | "pending"
+	Status         string     `json:"status"` // "running" | "ok" | "error" | "denied" by the owner | "blocked" by the auto tier | "pending"
 	DurationMS     int64      `json:"duration_ms,omitempty"`
 	StartedAt      time.Time  `json:"started_at"`
 	CompletedAt    *time.Time `json:"completed_at,omitempty"`

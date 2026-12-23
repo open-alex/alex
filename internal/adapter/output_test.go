@@ -84,14 +84,14 @@ func TestClaudeWorkspaceOnlyEditsVerifiedCheckout(t *testing.T) {
 	verify(plan)
 	req.PermissionMode = domain.PermBypass
 	verify(plan)
-	req.PermissionMode = domain.PermAcceptEdits
+	req.PermissionMode = domain.PermAuto
 	req.CWD = "/tmp"
 	verify(plan)
 	req.CWD = req.Grant.Checkout
 	req.Grant.Verification = ""
 	verify(plan)
 	req.Grant = nil
-	verify([]string{"--permission-mode", "acceptEdits"})
+	verify([]string{"--permission-mode", "auto"})
 }
 
 func TestClaudeWorkspaceFiltersNativeSettingsAndUsesPrivateContext(t *testing.T) {

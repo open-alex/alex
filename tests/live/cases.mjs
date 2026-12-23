@@ -125,6 +125,6 @@ export async function approval(t, seen, out) {
   };
   const yes = await ask("yes", "default", true, t.hold);
   out.allow = pass(yes.asked && existsSync(yes.file), (yes.asked ? `问了，挂 ${t.hold} 秒后同意，${existsSync(yes.file) ? "照做了" : "没有执行"}。回答：` : "没有问。") + yes.told);
-  const no = await ask("no", "accept_edits", false, 0);
+  const no = await ask("no", "default", false, 0);
   out.deny = pass(no.asked && !existsSync(no.file), (no.asked ? `问了，点了拒绝，${existsSync(no.file) ? "还是执行了" : "没有执行"}。回答：` : "没有问。") + no.told);
 }

@@ -226,7 +226,7 @@ func TestReplayAgySuccessAndRateLimitAndFlagsOrder(t *testing.T) {
 		Harness:        domain.HarnessAgy,
 		Model:          "agy-model-replay",
 		Effort:         "low",
-		PermissionMode: domain.PermAcceptEdits,
+		PermissionMode: domain.PermAuto,
 		CWD:            t.TempDir(),
 		ScopeRoots:     []string{t.TempDir()},
 		UserPrompt:     "replay agy",

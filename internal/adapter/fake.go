@@ -84,11 +84,16 @@ func (f *FakeAdapter) StartOrResume(ctx context.Context, req protocol.AdapterSta
 	heard := strings.Join(f.heard[cliRef], "；")
 	f.mu.Unlock()
 
+	mode := NormalizePermissionMode(req.PermissionMode)
+	if mode == domain.PermAuto && strings.Contains(req.UserPrompt, "[FAKE:NOAUTO]") {
+		mode = domain.PermDefault // as Claude does with a model that has no auto mode
+	}
 	f.emit(protocol.AdapterEvent{
-		SessionID:    req.SessionID,
-		Kind:         "started",
-		CLISessionID: cliRef,
-		CLIResumeCmd: fmt.Sprintf("alex fake --resume %s", cliRef),
+		SessionID:      req.SessionID,
+		Kind:           "started",
+		CLISessionID:   cliRef,
+		CLIResumeCmd:   fmt.Sprintf("alex fake --resume %s", cliRef),
+		PermissionMode: mode,
 	})
 
 	go f.runTurn(turnCtx, st, req, turnNum, prefixReused, heard)
@@ -165,6 +170,16 @@ func (f *FakeAdapter) runTurn(ctx context.Context, st *fakeSessionState, req pro
 
 	case strings.Contains(p, "[FAKE:NOTE]"):
 		outText = "带来的记录：" + req.LedgerBlock
+
+	case strings.Contains(p, "[FAKE:TIER]"):
+		outText = "收到的档位：" + string(req.PermissionMode)
+
+	case strings.Contains(p, "[FAKE:BLOCKED]"):
+		step := protocol.AdapterEvent{SessionID: req.SessionID, Kind: "tool_started", ToolCallID: domain.NewID("call"), ToolKind: "command", ToolName: "Bash", ToolTarget: "rm -rf ../old-data", ToolInput: `{"command":"rm -rf ../old-data"}`, ToolStatus: "running"}
+		f.emit(step)
+		step.Kind, step.ToolStatus, step.ToolOutput = "tool_completed", "blocked", "[Irreversible Local Destruction] The user did not name this directory."
+		f.emit(step)
+		outText = "那一步没有执行，其余的都做完了。"
 
 	case strings.Contains(p, "[FAKE:ECHO_ENV]"):
 		outText = "CLEAN_ENV=" + strings.Join(req.CleanEnv, ";")

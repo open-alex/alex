@@ -54,7 +54,7 @@ type FeishuToolStep struct {
 	Summary     string
 	Input       string
 	Output      string
-	Status      string // "running" | "done" | "error"
+	Status      string // "running" | "done" | "error" | "blocked"
 	Elapsed     time.Duration
 }
 
@@ -493,7 +493,7 @@ func buildFeishuNestedToolPanel(t FeishuToolStep, idSuffix string) map[string]an
 	switch strings.ToLower(strings.TrimSpace(t.Status)) {
 	case "done", "ok", "completed":
 		lampColor = "trace_success"
-	case "error", "failed", "denied":
+	case "error", "failed", "denied", "blocked":
 		lampColor = "trace_failure"
 	}
 
@@ -588,6 +588,10 @@ func BuildFeishuTurnBodyMarkdown(snap FeishuTurnCardSnapshot, opts FeishuTurnCar
 		snap.Notice = ""
 		return line + "\n\n" + BuildFeishuTurnBodyMarkdown(snap, opts)
 	}
+	if lines := blockedSteps(snap); lines != "" {
+		snap.Tools = nil
+		return lines + "\n\n" + BuildFeishuTurnBodyMarkdown(snap, opts)
+	}
 	md := strings.TrimSpace(snap.Markdown)
 	if md == "" {
 		switch snap.State {
@@ -624,6 +628,28 @@ func BuildFeishuTurnBodyMarkdown(snap FeishuTurnCardSnapshot, opts FeishuTurnCar
 		adapted = scrubFeishuInternalLinks(adapted, opts.WebBaseURL)
 	}
 	return adapted
+}
+
+// blockedSteps names what the auto tier did not let through. The steps
+// themselves are folded away.
+func blockedSteps(snap FeishuTurnCardSnapshot) string {
+	const shown = 3
+	var lines []string
+	more := 0
+	for _, t := range snap.Tools {
+		switch {
+		case t.Status != "blocked" || snap.Restricted:
+		case len(lines) == shown:
+			more++
+		default:
+			name, _ := humanizeFeishuToolStep(t)
+			lines = append(lines, feishuFormatFontLines(say.T("自动模式拦下了 %s：%s", feishuTruncatePlain(cmp.Or(strings.TrimSpace(t.Summary), name), 80), feishuTruncatePlain(strings.TrimSpace(t.Output), 200)), "orange"))
+		}
+	}
+	if more > 0 {
+		lines = append(lines, feishuFormatFontLines(say.T("另有 %d 步也被拦下", more), "orange"))
+	}
+	return strings.Join(lines, "\n")
 }
 
 func buildFeishuTraceFooter(snap FeishuTurnCardSnapshot, linkOpts FeishuCardLinkOptions) map[string]any {

@@ -103,6 +103,7 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 				"where":               placeOf(r.Context(), h, th),
 				"routes":              routesIn(r.Context(), h, tid),
 				"followups":           followupsIn(r.Context(), h, tid),
+				"permission_mode":     conversationTier(r.Context(), h, th),
 			}
 			if h.ownerWorkspace(r) && h.localProfileAllowed(r.Context(), th) {
 				if report, err := h.coverageReport(r.Context(), tid); err == nil && report != "" {
@@ -114,6 +115,7 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 				payload["tool_runs"] = extras.ToolRuns
 				payload["worktree"] = extras.Worktree
 				payload["undo_refs"] = extras.UndoRefs
+				payload["permission_actual"] = tierInEffect(r.Context(), h, *latestSess)
 				if usageSummary, uErr := h.store.GetThreadUsageSummary(r.Context(), tid, latestSess.ID); uErr == nil {
 					payload["session_usage"] = usageSummary
 				}

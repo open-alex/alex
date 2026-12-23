@@ -1077,6 +1077,8 @@ func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEven
 		d.recordAndSend(ctx, ev.SessionID, protocol.EventSessionStarted, map[string]any{
 			"cli_session_ref": ev.CLISessionID,
 			"cli_resume_cmd":  ev.CLIResumeCmd,
+			// Without it the Hub takes the device for one that does not know auto.
+			"permission_mode": ev.PermissionMode,
 		})
 	case "delta":
 		d.recordAndSend(ctx, ev.SessionID, protocol.EventAssistantDelta, map[string]any{"text": ev.Text})

@@ -29,11 +29,11 @@ func hostedDesk(t *testing.T) (*Hub, *stopDevice) {
 	return h, mac
 }
 
-// atHome says something on the home page, which sends its own tier and
-// permission along whether the owner touched them or not.
+// atHome says something on the home page, which sends its own model tier along
+// whether the owner touched it or not.
 func atHome(t *testing.T, h *Hub, text string, more map[string]string) SendResult {
 	t.Helper()
-	body := map[string]string{"prompt": text, "tier": "workhorse", "permission_mode": "default"}
+	body := map[string]string{"prompt": text, "tier": "workhorse"}
 	for k, v := range more {
 		body[k] = v
 	}
@@ -94,8 +94,8 @@ func TestNoGuessLeadsWhereNothingIsApproved(t *testing.T) {
 	chat(t, h, "整理值班手册", map[string]string{"harness": "cc", "permission_mode": "bypass"})
 	mac.rest(1)
 	d.says(decide.Say, "整理值班手册", 0.95)
-	w := webCall(t, h, "POST", "/api/v1/intake/send", map[string]string{"prompt": "把旧的都删了", "permission_mode": "default"}, viaLocal)
-	if w.Code == 200 || !strings.Contains(w.Body.String(), "「整理值班手册」设成了不用审批") || mac.count(protocol.MethodDispatchCommand) != 1 {
+	w := webCall(t, h, "POST", "/api/v1/intake/send", map[string]string{"prompt": "把旧的都删了"}, viaLocal)
+	if w.Code == 200 || !strings.Contains(w.Body.String(), "「整理值班手册」设成了完全放开") || mac.count(protocol.MethodDispatchCommand) != 1 {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 }

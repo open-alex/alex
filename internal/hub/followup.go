@@ -168,7 +168,7 @@ func keepWords(ctx context.Context, h *Hub, req SendRequest, last domain.Session
 		return SendResult{}, err
 	}
 	req.modelPrompt = cmp.Or(req.modelPrompt, req.Prompt)
-	req.PermissionMode = cmp.Or(req.PermissionMode, last.PermissionMode)
+	req.PermissionMode = tierOf(ctx, h, req)
 	res := SendResult{ChatID: th.ChatID, ThreadID: th.ID, Held: true}
 	if req.Channel == "trigger" && slices.ContainsFunc(waiting, func(f store.Followup) bool { return alike(unpack(f), req) && f.Text == req.Prompt }) {
 		return res, nil // a schedule that comes round faster than its work gets done
@@ -248,12 +248,6 @@ func cutOff(h *Hub, turn store.MissionMailboxItem) bool {
 	_, cut := h.recoveries[turn.ID]
 	h.mu.Unlock()
 	return cut || !h.nodes.IsOnline(turn.NodeID)
-}
-
-// narrower tells whether a permission allows less than another one.
-func narrower(a, b domain.PermissionMode) bool {
-	order := []domain.PermissionMode{domain.PermPlan, domain.PermDefault, domain.PermAcceptEdits, domain.PermBypass}
-	return slices.Index(order, domain.NormalizePermissionMode(a)) < slices.Index(order, domain.NormalizePermissionMode(b))
 }
 
 // stoppedToNarrow is what to say of a turn that ends because of words that take

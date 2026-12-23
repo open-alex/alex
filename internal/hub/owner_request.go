@@ -87,8 +87,14 @@ func answeredWait(ctx context.Context, h *Hub, id domain.TriggerID) string {
 // the owner's answer there. Which work asks is on record. What the sentence
 // means is up to the model.
 func answerAsked(ctx context.Context, h *Hub, req SendRequest) (SendResult, bool, error) {
-	if req.ThreadID == "" || req.PermissionMode == domain.PermPlan || req.PermissionMode == domain.PermBypass || req.remoteWebOwner || len(req.AssetIDs) > 0 {
+	if req.ThreadID == "" || req.remoteWebOwner || len(req.AssetIDs) > 0 {
 		return SendResult{}, false, nil
+	}
+	// Not if the owner has the conversation only read. Alex may have done so by
+	// itself just before it asked.
+	kept, err := keptTier(ctx, h, req.ThreadID)
+	if err != nil || cmp.Or(req.PermissionMode, kept) == domain.PermPlan || tierOf(ctx, h, req) == domain.PermBypass {
+		return SendResult{}, false, err
 	}
 	th, err := h.store.GetThread(ctx, req.ThreadID)
 	if err != nil || th.MissionID == "" || !h.localProfileAllowed(ctx, th) {

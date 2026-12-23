@@ -240,7 +240,7 @@ func (s *resumeSite) say(tid domain.ThreadID, text string) SendResult {
 		}
 		return res
 	}
-	body := map[string]string{"prompt": text, "cwd": ".", "permission_mode": "default", "tier": "workhorse"}
+	body := map[string]string{"prompt": text, "cwd": ".", "tier": "workhorse"}
 	if tid != "" {
 		sess := openThread(s.T, h, tid).Session
 		delete(body, "tier")

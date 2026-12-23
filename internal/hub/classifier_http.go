@@ -189,15 +189,11 @@ func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, who S
 		if err != nil {
 			return SendResult{}, err
 		}
-		last, err := h.store.GetLatestSessionByThread(ctx, to)
-		if err != nil {
-			return SendResult{}, err
-		}
 		title = plainLabel(cleanThreadTitle(th.Title), 48)
 		if !h.localProfileAllowed(ctx, th) {
 			return SendResult{}, refusal(say.T("「%s」是群里的对话，别人也看得到，不能直接挪过去。真要在那里说，打开它自己发", title))
 		}
-		req.Tier, req.PermissionMode = "", last.PermissionMode
+		req.Tier, req.PermissionMode = "", "" // as that conversation has them
 	} else if err = inDefaultProject(ctx, h, &req); err != nil {
 		return SendResult{}, err
 	}

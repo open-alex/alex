@@ -417,7 +417,7 @@ func nameOfDevice(ctx context.Context, h *Hub, id domain.NodeID) string {
 	return say.T("原来的设备")
 }
 
-var stepEnds = map[string]string{"ok": "成功", "error": "失败", "failed": "失败", "denied": "没有批准", "interrupted": "被停止"}
+var stepEnds = map[string]string{"ok": "成功", "error": "失败", "failed": "失败", "denied": "没有批准", "blocked": "被自动模式拦下，没有执行", "interrupted": "被停止"}
 
 var turnEnds = map[domain.SessionStatus]string{
 	domain.SessionInterrupted:    "被用户停止，没有做完",

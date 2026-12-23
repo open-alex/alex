@@ -14,6 +14,7 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/say"
 	"mvdan.cc/sh/v3/syntax"
 )
 
@@ -79,7 +80,7 @@ func readGrant(nodeDir string) (*protocol.WorkspaceGrant, error) {
 // The Hub identifies the owner. A local grant remains the upper bound.
 func (d *Daemon) chatNetwork(p protocol.DispatchCommandParams) bool {
 	return p.ChatNetwork && p.Harness == domain.HarnessCodex &&
-		(p.PermissionMode == domain.PermDefault || p.PermissionMode == domain.PermAcceptEdits) &&
+		(p.PermissionMode == domain.PermDefault || p.PermissionMode == domain.PermAuto) &&
 		p.CWD == "." && len(p.ScopeRoots) == 1 && p.ScopeRoots[0] == "." && p.ObserveRepo == "" && p.WorktreeMode != "auto" &&
 		(d.grant == nil || d.grant.ChatNetwork)
 }
@@ -89,7 +90,7 @@ func checkWorkspace(g *protocol.WorkspaceGrant, cwd string, scopes []string, mod
 		return nil
 	}
 	if domain.NormalizePermissionMode(mode) == domain.PermBypass {
-		return fmt.Errorf("workspace grant forbids bypass")
+		return say.Errorf("这台设备只按它自己的授权干活，不接受「完全放开」。换成「询问」或「自动」，或者换一台设备")
 	}
 	for _, p := range append([]string{cwd}, scopes...) {
 		if !filepath.IsAbs(p) || strings.Contains(p, "/../") || strings.HasSuffix(p, "/..") {

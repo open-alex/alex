@@ -25,7 +25,7 @@ type question struct {
 // device starts Claude in --safe-mode, which loads no server to ask through.
 func claudeAsks(req protocol.AdapterStartRequest) bool {
 	mode := NormalizePermissionMode(req.PermissionMode)
-	return req.Grant == nil && !req.OneShot && (mode == domain.PermDefault || mode == domain.PermAcceptEdits)
+	return req.Grant == nil && !req.OneShot && (mode == domain.PermDefault || mode == domain.PermAuto)
 }
 
 // Ask holds Claude's request until the owner decides, and returns what

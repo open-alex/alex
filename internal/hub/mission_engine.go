@@ -355,7 +355,7 @@ func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domai
 	if a := claimed.Advance; a != nil {
 		sendReq.PermissionMode = domain.PermPlan
 		if a.Phase == "work" {
-			sendReq.PermissionMode = domain.PermDefault
+			sendReq.PermissionMode = workTier(ctx, h, claimed.ThreadID)
 		}
 		items, e := h.store.ListMissionMailbox(ctx, missionID)
 		if e != nil {

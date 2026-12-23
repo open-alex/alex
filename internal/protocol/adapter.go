@@ -47,13 +47,14 @@ type AdapterEvent struct {
 	Text           string
 	CLISessionID   string
 	CLIResumeCmd   string
+	PermissionMode domain.PermissionMode // of "started": what the program says it works with, empty if it does not say
 	ToolCallID     string
 	ToolKind       string // "command", "file", "mcp", "search", "thinking"
 	ToolName       string
 	ToolTarget     string
 	ToolInput      string
 	ToolOutput     string
-	ToolStatus     string // "running", "ok", "error", "denied"
+	ToolStatus     string // "running", "ok", "error", "denied" by the owner, "blocked" by the program itself in the auto tier
 	DurationMS     int64
 	ApprovalID     domain.ApprovalID
 	ApprovalKind   domain.ApprovalKind

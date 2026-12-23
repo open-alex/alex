@@ -95,7 +95,7 @@ func TestCodexDarwinLaunchResolvesOnlyTheHelper(t *testing.T) {
 
 func TestCodexChatNetwork(t *testing.T) {
 	for _, enabled := range []bool{true, false} {
-		req := protocol.AdapterStartRequest{ChatNetwork: enabled, PermissionMode: domain.PermDefault, ScopeRoots: []string{"/work"}}
+		req := protocol.AdapterStartRequest{ChatNetwork: enabled, PermissionMode: domain.PermAuto, ScopeRoots: []string{"/work"}}
 		buf := &turnBuffer{}
 		if err := NewCodexAdapter("", "").startTurn(&codexSession{stdin: buf, threadID: "thread"}, req); err != nil {
 			t.Fatal(err)

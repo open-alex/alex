@@ -11,7 +11,7 @@ const here = import.meta.dirname, root = resolve(here, "../..");
 const names = { codex: "Codex", claude: "Claude" };
 const perCLI = 8; // 七句话，加上等到点自己接着做的那一轮
 
-const say = (t, path, prompt, thread_id) => t.api(path, { prompt, thread_id, tier: "workhorse", permission_mode: "accept_edits" });
+const say = (t, path, prompt, thread_id) => t.api(path, { prompt, thread_id, tier: "workhorse", permission_mode: "auto" });
 const read = (t, path) => t.api(path);
 // 一轮之后留下了什么：叫了哪些 Alex 工具，本人看到的回执，它自己的回答。
 // 停下来要审批的一律不批，记下它要批什么。
