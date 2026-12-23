@@ -171,9 +171,9 @@ func changeTrigger(ctx context.Context, h *Hub, tr domain.Trigger, body io.Reade
 
 // startOver is for a task the owner has changed. What went wrong before was with the one
 // it used to be. Where an answer goes is settled when there is one, so a run that goes
-// on is not counted with those before. anew means that he turned it on or off or gave it
-// another time: then a run that met a limit is not tried again either.
-func startOver(ctx context.Context, h *Hub, was, tr domain.Trigger, anew bool) (domain.Trigger, error) {
+// on is not counted with those before. With over the run before that is not wanted any
+// more: it is not tried again, nor does it wait to begin.
+func startOver(ctx context.Context, h *Hub, was, tr domain.Trigger, over bool) (domain.Trigger, error) {
 	past, err := h.store.TriggerPast(ctx, was.ID)
 	if err != nil {
 		return tr, err
@@ -186,10 +186,10 @@ func startOver(ctx context.Context, h *Hub, was, tr domain.Trigger, anew bool) (
 	if i := slices.IndexFunc(runs, func(r store.TriggerRun) bool { return !r.Live }); i >= 0 {
 		answered = runs[i].Row
 	}
-	if (tr.Enabled || was.Enabled) && (anew || !isTriedAgain(tr)) {
+	if (tr.Enabled || was.Enabled) && (over || !isTriedAgain(tr)) {
 		tr.State.Counted, tr.State.Fault, tr.State.Waits, tr.State.Skipped, tr.State.Held, tr.LastError = last, nil, "", 0, time.Time{}, ""
 	}
-	if anew {
+	if over {
 		tr.State.Counted = last // a run that is taken back does not bring up the one before
 		if len(kept) > 0 {
 			tr.State.Retry = domain.TriggerRetry{Run: kept[0].Message, Over: true}
@@ -235,13 +235,19 @@ func triggerRoutes(h *Hub, mux *http.ServeMux) {
 		}
 		writeJSON(w, http.StatusOK, v)
 	}
-	save := func(w http.ResponseWriter, r *http.Request, was, tr domain.Trigger, anew bool, off string) {
-		tr, err := startOver(r.Context(), h, was, tr, anew)
+	save := func(w http.ResponseWriter, r *http.Request, was, tr domain.Trigger, anew, off bool) {
+		over := ""
+		if off {
+			over = say.T("你停用了这个任务")
+		} else if anew && (was.Kind == "once" || tr.Kind == "once") { // it is not wanted for the time before
+			over = say.T("你给这个任务换了时间")
+		}
+		tr, err := startOver(r.Context(), h, was, tr, over != "")
 		if err == nil {
 			err = h.store.UpdateTrigger(r.Context(), tr)
 		}
-		if err == nil && off != "" {
-			_, err = callOff(context.WithoutCancel(r.Context()), h, tr.ID, off)
+		if err == nil && over != "" {
+			_, err = callOff(context.WithoutCancel(r.Context()), h, tr.ID, over)
 		}
 		if err != nil {
 			notDone(w, err, http.StatusInternalServerError)
@@ -356,7 +362,7 @@ func triggerRoutes(h *Hub, mux *http.ServeMux) {
 				notDone(w, err, http.StatusBadRequest)
 				return
 			}
-			save(w, r, was, tr, true, "")
+			save(w, r, was, tr, true, false)
 		case r.Method == http.MethodGet:
 			show(w, r, tr)
 		case r.Method == http.MethodPatch || r.Method == http.MethodPut:
@@ -375,13 +381,7 @@ func triggerRoutes(h *Hub, mux *http.ServeMux) {
 				notDone(w, err, http.StatusBadRequest)
 				return
 			}
-			why := ""
-			if off {
-				why = say.T("你停用了这个任务")
-			} else if moved && was.Kind == "once" { // it is not wanted for the time before
-				why = say.T("你给这个任务换了时间")
-			}
-			save(w, r, was, tr, moved || off, why)
+			save(w, r, was, tr, moved, off)
 		case r.Method == http.MethodDelete:
 			tr.Enabled = false
 			err := putAway(r.Context(), h, &tr)
