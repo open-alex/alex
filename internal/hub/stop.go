@@ -309,28 +309,30 @@ func askWhichToStop(ctx context.Context, h *Hub, threads []domain.ThreadID) (str
 }
 
 // settleStop reads whether the owner stopped the turn that is ending, what to
-// say about it, and whether this ending was handled before.
-func settleStop(ctx context.Context, h *Hub, sess domain.Session, meta turnMeta, ev protocol.NodeEventParams) (notice string, settled bool, err error) {
+// say about it, and whether this ending was handled before. A turn that was
+// done by then is a finished one, which needs no words.
+func settleStop(ctx context.Context, h *Hub, sess domain.Session, meta turnMeta, ev protocol.NodeEventParams) (notice string, stopped, settled bool, err error) {
 	var p struct {
 		Stopped bool `json:"stopped"`
 	}
 	_ = json.Unmarshal(ev.Payload, &p)
 	requested, settled, err := h.store.StopState(ctx, sess.ID, commandID(meta.ID, meta.Command))
 	if err != nil || settled || !p.Stopped && !requested {
-		return "", settled, err
+		return "", false, settled, err
 	}
-	if notice = stoppedToNarrow(ctx, h, sess.ThreadID, commandID(meta.ID, meta.Command), ev); notice == "" {
+	done := ev.EventType == protocol.EventSessionCompleted
+	if notice = stoppedToNarrow(ctx, h, sess.ThreadID, commandID(meta.ID, meta.Command), ev); notice == "" && !done {
 		notice = howItStopped(ev)
 	}
 	if last, err := h.store.GetLatestSessionByThread(ctx, sess.ThreadID); err != nil || last.ID == sess.ID {
-		return notice, false, err
+		return notice, true, false, err
 	}
 	// The conversation is at something else by now.
 	device := nameOfDevice(ctx, h, sess.NodeID)
-	if ev.EventType == protocol.EventSessionCompleted {
-		return say.T("上面这条回答来自之前在 %s 上的那一轮，它已经做完。", device), false, nil
+	if done {
+		return say.T("上面这条回答来自之前在 %s 上的那一轮，它已经做完。", device), true, false, nil
 	}
-	return say.T("之前在 %s 上的那一轮%s", device, notice), false, nil
+	return say.T("之前在 %s 上的那一轮%s", device, notice), true, false, nil
 }
 
 // howItStopped is what to say of a stopped turn right under its own work.
@@ -339,10 +341,7 @@ func howItStopped(ev protocol.NodeEventParams) string {
 		Unsent bool `json:"unsent"`
 	}
 	_ = json.Unmarshal(ev.Payload, &p)
-	switch {
-	case ev.EventType == protocol.EventSessionCompleted:
-		return say.T("点停止时这一轮已经做完，结果在上面。")
-	case p.Unsent:
+	if p.Unsent {
 		return say.T("已停止，还没开始做。")
 	}
 	return say.T("已停止。")

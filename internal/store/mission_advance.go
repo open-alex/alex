@@ -181,7 +181,7 @@ func settleAdvance(ctx context.Context, tx *sql.Tx, items []MissionMailboxItem, 
 	if err := tx.QueryRowContext(ctx, "SELECT current_revision_no,status FROM missions WHERE id=?", it.MissionID).Scan(&rev, &status); err != nil {
 		return nil, err
 	}
-	stopped := a.State == "paused" || rev != a.Revision || status != domain.MissionActive || idx != len(items)-1 || uncertain
+	stopped := a.State == "paused" || it.StopAt != nil || rev != a.Revision || status != domain.MissionActive || idx != len(items)-1 || uncertain
 	if it.Status == "failed" {
 		d = decision{}
 	}

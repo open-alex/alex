@@ -907,7 +907,6 @@
   "演练站已切换": "The staging site was switched over",
   "演练站已切换到 %s，健康、运行提交和在线设备回读通过": "The staging site was switched to %s. Its health, running commit and online devices were verified",
   "演练部署": "Staging deployment",
-  "点停止时这一轮已经做完，结果在上面。": "The turn had already finished when you clicked Stop. The result is above.",
   "版本和设备已回读": "Version and devices were read back",
   "状态已变化，请刷新后核对": "The state has changed. Refresh and check",
   "独立回归回执不完整，%s": "The receipt of the independent regression is incomplete: %s",

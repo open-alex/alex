@@ -455,8 +455,8 @@ func TestStoppingIsNotAFailure(t *testing.T) {
 	}
 }
 
-// The reply can land in the moment between the button and the device. Say so
-// instead of pretending the work was cut short.
+// The reply can land in the moment between the button and the device. What is
+// finished counts as finished, and nothing is said about a stop.
 func TestStopAfterTheWorkIsDone(t *testing.T) {
 	h := newTestHub(t)
 	mac := newStopDevice(t, h, "mac")
@@ -465,7 +465,7 @@ func TestStopAfterTheWorkIsDone(t *testing.T) {
 	mustStop(t, h, res.ThreadID, "正在停止")
 	mac.event(cmd.SessionID, protocol.EventAssistantMessage, ending(cmd, map[string]any{"text": "做完了"}))
 	mac.event(cmd.SessionID, protocol.EventSessionCompleted, ending(cmd, map[string]any{}))
-	if v := openThread(t, h, res.ThreadID); v.Thread.Status != "interrupted" || !strings.Contains(v.said(), "已经做完") {
+	if v := openThread(t, h, res.ThreadID); v.Thread.Status != "completed" || v.Session.Status != "completed" || !strings.HasSuffix(v.said(), "assistant: 做完了") {
 		t.Fatalf("%s\n%s", v.Thread.Status, v.said())
 	}
 	mustStop(t, h, res.ThreadID, "没有在跑的任务")
@@ -593,6 +593,18 @@ func TestWordsRightAfterStopStartTheNextTurn(t *testing.T) {
 }
 
 func TestStoppedMissionStepIsNotAFailure(t *testing.T) {
+	for name, tc := range map[string]struct {
+		status string
+		end    func(*stopDevice, protocol.DispatchCommandParams)
+	}{
+		"cut short":     {"interrupted", (*stopDevice).killed},
+		"was just done": {"done", (*stopDevice).done},
+	} {
+		t.Run(name, func(t *testing.T) { stoppedMissionStep(t, tc.status, tc.end) })
+	}
+}
+
+func stoppedMissionStep(t *testing.T, status string, end func(*stopDevice, protocol.DispatchCommandParams)) {
 	ctx := t.Context()
 	h := newTestHub(t)
 	mac := newStopDevice(t, h, "mac")
@@ -616,10 +628,10 @@ func TestStoppedMissionStepIsNotAFailure(t *testing.T) {
 	order("再写正文", first.SendResult.ThreadID)
 	tid := first.SendResult.ThreadID
 	mustStop(t, h, tid, "正在停止")
-	mac.killed(mac.dispatched(1))
+	end(mac, mac.dispatched(1))
 
 	box, err := h.store.ListMissionMailbox(ctx, m.ID)
-	if err != nil || len(box) != 2 || box[0].Status != "interrupted" || box[0].Error != "" || box[1].Status != "pending" {
+	if err != nil || len(box) != 2 || box[0].Status != status || box[0].Error != "" || box[1].Status != "pending" {
 		t.Fatalf("%+v %v", box, err)
 	}
 	if n, _ := h.store.GetMissionFailureCount(ctx, m.ID); n != 0 {
@@ -1111,7 +1123,7 @@ func cardWords(v any) string {
 // stopped it. Feishu says it in the words of the page, with the process shown
 // or not, and does not tick the message off as done.
 func TestFeishuSaysThatAnAnswerWasStopped(t *testing.T) {
-	const half, late = "已停止。", "点停止时这一轮已经做完，结果在上面。"
+	const half, whole = "已停止。", "手册分三章，第二章是值班表"
 	for _, shows := range []bool{false, true} {
 		for _, tc := range []struct {
 			name, chat, want string
@@ -1123,9 +1135,7 @@ func TestFeishuSaysThatAnAnswerWasStopped(t *testing.T) {
 			}},
 			{"停在半截", "p2p", half, func(mac *stopDevice, cmd protocol.DispatchCommandParams) { mac.killed(cmd) }},
 			{"群里停在半截", "group", half, func(mac *stopDevice, cmd protocol.DispatchCommandParams) { mac.killed(cmd) }},
-			{"停止撞上做完", "p2p", late, func(mac *stopDevice, cmd protocol.DispatchCommandParams) {
-				mac.answers(cmd, "手册分三章，第二章是值班表")
-			}},
+			{"停止撞上做完", "p2p", whole, func(mac *stopDevice, cmd protocol.DispatchCommandParams) { mac.answers(cmd, whole) }},
 		} {
 			t.Run(tc.name+map[bool]string{true: "，显示过程", false: "，只回结果"}[shows], func(t *testing.T) {
 				mock := newMockFeishuOpenAPI(t)
@@ -1161,8 +1171,18 @@ func TestFeishuSaysThatAnAnswerWasStopped(t *testing.T) {
 				waitForCondition(t, 3*time.Second, func() bool { return strings.Contains(shown(), tc.want) }, "the reply to say so, not "+shown())
 				h.StopFeishu(context.Background()) // waits for the last reaction
 				_, marks := mock.repliesTo("om_ask")
-				if len(marks) == 0 || strings.Contains(strings.Join(marks, ""), "DONE") || mock.countPathContains("/om_ask/reactions/", http.MethodDelete) != len(marks) {
-					t.Fatalf("marked with %q, %d taken off", marks, mock.countPathContains("/om_ask/reactions/", http.MethodDelete))
+				ticked, off := strings.Contains(strings.Join(marks, ""), "DONE"), mock.countPathContains("/om_ask/reactions/", http.MethodDelete)
+				if tc.want == whole {
+					if !ticked || off != len(marks)-1 || strings.Contains(shown(), "停止") {
+						t.Fatalf("marked with %q, %d taken off, card says\n%s", marks, off, shown())
+					}
+					if v := openThread(t, h, res.ThreadID); !strings.HasSuffix(v.said(), "assistant: "+whole) {
+						t.Fatalf("the page says\n%s", v.said())
+					}
+					return
+				}
+				if len(marks) == 0 || ticked || off != len(marks) {
+					t.Fatalf("marked with %q, %d taken off", marks, off)
 				}
 				if v := openThread(t, h, res.ThreadID); !strings.HasSuffix(v.said(), "system: "+strings.TrimPrefix(tc.want, "```\n\n> ")) {
 					t.Fatalf("the page says\n%s", v.said())

@@ -454,7 +454,11 @@ func (h *Hub) finishMission(ctx context.Context, mid domain.MissionID, sid domai
 	if id == "" {
 		return nil
 	}
-	if status == "interrupted" {
+	stopped, _, err := h.store.StopState(ctx, sid, id)
+	if err != nil {
+		return err
+	}
+	if stopped || status == "interrupted" {
 		if err := holdAfterStop(ctx, h, mid); err != nil {
 			return err
 		}

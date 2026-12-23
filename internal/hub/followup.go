@@ -364,7 +364,7 @@ func sendHeld(ctx context.Context, h *Hub, tid domain.ThreadID) (SendResult, []s
 		}
 		return SendResult{}, nil
 	}
-	if !never && last.State != "done" && status != string(domain.SessionCompleted) {
+	if !never && (last.Item.StopAt != nil || last.State != "done" && status != string(domain.SessionCompleted)) {
 		held = slices.DeleteFunc(held, func(f store.Followup) bool {
 			if f.Past == last.Item.ID {
 				return false

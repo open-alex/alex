@@ -23,7 +23,7 @@ type turnMeta struct {
 
 // finishTurn settles everything a terminal event touches.
 func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th domain.Thread, sess domain.Session, meta turnMeta) error {
-	stopNotice, settled, err := settleStop(ctx, h, sess, meta, ev)
+	stopNotice, stopped, settled, err := settleStop(ctx, h, sess, meta, ev)
 	if err != nil {
 		return err
 	}
@@ -38,16 +38,18 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 	h.draftMu.Lock()
 	delete(h.liveDraft, th.ID)
 	h.draftMu.Unlock()
-	switch {
-	case stopNotice != "":
-		// The owner's own stop is no fault of the executor or the goal.
-		st, thStatus = domain.SessionInterrupted, "interrupted"
-		outcome, toolFinal, cardState = "interrupted", "interrupted", FeishuTurnStateCanceled
+	if stopNotice != "" {
 		_, _ = h.store.AppendMessage(ctx, domain.Message{
 			ID:     domain.MessageID(recordID("msg_", commandID(meta.ID, meta.Command), ev)),
 			ChatID: th.ChatID, ThreadID: th.ID, SessionID: sess.ID,
 			SenderType: "system", SenderID: "hub", Direction: "internal", Content: stopNotice,
 		})
+	}
+	switch {
+	case stopped && ev.EventType != protocol.EventSessionCompleted:
+		// The owner's own stop is no fault of the executor or the goal.
+		st, thStatus = domain.SessionInterrupted, "interrupted"
+		outcome, toolFinal, cardState = "interrupted", "interrupted", FeishuTurnStateCanceled
 	case ev.EventType == protocol.EventSessionError:
 		outcome, toolFinal, cardState = "failed", "failed", FeishuTurnStateFailed
 		var p struct {
@@ -141,7 +143,7 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 			return err
 		}
 	}
-	if outcome == "done" {
+	if outcome == "done" && !stopped {
 		if err := h.acceptChange(ctx, th, sess, meta.Command, ev.Payload); err != nil && !errors.Is(err, store.ErrStaleControl) {
 			return err
 		}
@@ -155,14 +157,14 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 		}
 	}
 	words := missionErrMsg
-	if stopNotice != "" {
+	if outcome == "interrupted" {
 		words = howItStopped(ev)
 	}
 	switch {
 	case h.feishuLive == nil || takenOver:
 	case st == domain.SessionCompleted || h.feishuLive.findTurn(th.ID, sess.ID) != nil:
 		h.feishuLive.OnSessionTerminal(ctx, th.ID, sess.ID, cardState, words)
-	case stopNotice != "":
+	case outcome == "interrupted":
 		closeFeishuTurn(ctx, h, th.ID, sess.ID, commandID(meta.ID, meta.Command), words, words)
 	default:
 		why, next, _ := stopWords(thStatus, fmt.Sprintf("[error: %s] %s", class, missionErrMsg))

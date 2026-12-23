@@ -3,6 +3,7 @@ package store
 import (
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 )
@@ -88,7 +89,7 @@ func TestAdvanceStops(t *testing.T) {
 			}
 		})
 	}
-	for _, mode := range []string{"pause", "revise", "unknown", "manual"} {
+	for _, mode := range []string{"pause", "revise", "unknown", "manual", "stopped as it got done"} {
 		t.Run(mode, func(t *testing.T) {
 			s, mid := startAdvanceTest(t, 2)
 			ctx := t.Context()
@@ -99,6 +100,11 @@ func TestAdvanceStops(t *testing.T) {
 					err = s.PauseAdvance(ctx, mid)
 				case "revise":
 					_, _, err = s.ReviseMission(ctx, mid, "只看文档", nil, nil, "owner", "调整")
+				case "stopped as it got done":
+					_, err = s.writer.ExecContext(ctx, `UPDATE instructions SET delivery='sent' WHERE id=?`, id)
+					if err == nil {
+						_, err = s.RequestStop(ctx, id, time.Now())
+					}
 				case "unknown":
 					err = s.MarkMissionUnknown(ctx, mid, id)
 				case "manual":

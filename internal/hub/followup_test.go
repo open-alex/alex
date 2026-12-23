@@ -395,6 +395,10 @@ func TestWordsAreNotSentAfterATurnThatEndedBadly(t *testing.T) {
 			mustStop(t, h, cmd.ThreadID, "正在停止")
 			d.killed(cmd)
 		},
+		"stopped when it was just done": func(t *testing.T, h *Hub, d *stopDevice, cmd protocol.DispatchCommandParams) {
+			mustStop(t, h, cmd.ThreadID, "正在停止")
+			d.done(cmd)
+		},
 		"failed": func(_ *testing.T, _ *Hub, d *stopDevice, cmd protocol.DispatchCommandParams) {
 			d.event(cmd.SessionID, protocol.EventSessionError, ending(cmd, map[string]any{"error_class": domain.ErrProtocol, "message": "exit 1"}))
 		},
