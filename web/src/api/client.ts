@@ -750,7 +750,6 @@ export interface ProgressSnapshot {
   owner: ProgressItem[];
   waiting: ProgressItem[];
   done: ProgressItem[];
-  recent: ProgressItem[];
   summary: string;
   can_answer: boolean;
 }

@@ -3,7 +3,7 @@ import { Trans } from "@lingui/react/macro";
 import { missionDisplay, useWorkStatus, useWorkTitle } from "@/lib/workStatus";
 import { threadActivity, type Activity } from "@/components/chat/threadActivity";
 import { ProgressStrip } from "./ProgressPage";
-import { OwnerList, ownerPhase, pace } from "@/components/OwnerList";
+import { linkClass, OwnerList, ownerPhase, pace } from "@/components/OwnerList";
 import { isUnread, Reading, Unread } from "@/components/Unread";
 import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -58,6 +58,8 @@ function actionLabel(action?: string): string {
       return t`新建会话`;
   }
 }
+
+const SHORT = 5;
 
 const SENDING = { mutationKey: ["send", "home"] };
 
@@ -259,9 +261,10 @@ export function OverviewPage() {
                       <div className="py-1 text-[13px] text-[var(--ink-3)]">{t`没有需要你决定的事`}</div>
                     ) : (
                       <div className="flex flex-col divide-y divide-[var(--hairline)]">
-                        <OwnerList items={owner.map((item) => ({ ...item, title: titleOf(item) }))} data={progress} now={now} onSaid={setSaid} />
+                        <OwnerList items={owner.slice(0, SHORT).map((item) => ({ ...item, title: titleOf(item) }))} data={progress} now={now} onSaid={setSaid} />
                       </div>
                     )}
+                    {owner.length > SHORT && <Link href="/progress?show=owner" className={linkClass + " mt-3"}>{t`查看全部 · ${owner.length}`}</Link>}
                   </div>
                 </CardContent>
               </Card>

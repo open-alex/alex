@@ -25,7 +25,7 @@ import {
 } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Link, useSearch } from "wouter";
-import { api, type ProgressItem, type ProgressSnapshot } from "@/api/client";
+import { api } from "@/api/client";
 import { Button } from "@/components/affect/button-clean";
 import { Dialog } from "@/components/affect/dialog-clean";
 import { Select } from "@/components/affect/select-clean";
@@ -65,9 +65,10 @@ const lanes = [
     name: t`刚完成`,
     icon: CheckCircle2,
     color: "var(--success-fg)",
-    empty: t`完成的事项会留在这里`,
+    empty: t`最近 24 小时还没有事情完成`,
   },
 ] as const;
+const SHORT = 5;
 
 export function ProgressStrip() {
   const query = useProgress();
@@ -106,6 +107,7 @@ export function ProgressPage() {
   const query = useProgress();
   const data = query.data;
   const titleOf = useWorkTitle();
+  const [opened, setOpened] = useState<string[]>([]);
   const [notice, setNotice] = useState("");
   const param = new URLSearchParams(useSearch()).get("show");
   const target = useRef<HTMLElement>(null);
@@ -151,7 +153,8 @@ export function ProgressPage() {
                 )}
                 {[lanes[1], lanes[0], lanes[2], lanes[3]].map(
                   ({ id, name, icon: Icon, color, empty }) => {
-                    const items = data[id].map((item) => ({ ...item, title: titleOf(item) }));
+                    const all = data[id].map((item) => ({ ...item, title: titleOf(item) }));
+                    const items = param === id || opened.includes(id) ? all : all.slice(0, SHORT);
                     return (
                     <section
                       key={id}
@@ -203,6 +206,9 @@ export function ProgressPage() {
                           ))
                         )}
                       </div>
+                      {items.length < all.length && (
+                        <button type="button" className={linkClass + " mt-2 px-1"} onClick={() => setOpened([...opened, id])}>{t`查看全部 · ${all.length}`}</button>
+                      )}
                     </section>
                     );
                   },
@@ -288,93 +294,10 @@ export function ProgressPage() {
                   </details>
                 ) : null,
               )}
-              <details hidden={!data.recent.length} className="ws-foot">
-                <summary className="cursor-pointer text-[13px] font-medium">{t`已结束的未关联对话 · ${data.recent.length}`}
-                </summary>
-                <div className="mt-2 divide-y divide-[var(--hairline)]">
-                  {data.recent.map((item) => (
-                    <Recent
-                      key={item.thread_id}
-                      item={item}
-                      progress={data}
-                      enabled={data.can_answer}
-                    />
-                  ))}
-                </div>
-              </details>
             </>
           )}
         </div>
       </div>
-    </div>
-  );
-}
-
-function Recent({
-  item,
-  enabled,
-  progress,
-}: {
-  item: ProgressItem;
-  enabled: boolean;
-  progress: ProgressSnapshot;
-}) {
-  const [show, setShow] = useState(false);
-  const [selected, setSelected] = useState("");
-  const list = useQuery({
-    queryKey: ["missions"],
-    queryFn: api.missions,
-    enabled: show,
-  });
-  const refresh = useRefreshWork();
-  const link = useMutation({
-    mutationFn: () => api.linkMission(selected, item.thread_id!),
-    onSuccess: async () => {
-      setShow(false);
-      await refresh();
-    },
-  });
-  return (
-    <div className="flex min-w-0 flex-wrap items-center gap-2 py-2">
-      <Link
-        className="min-w-0 flex-1 truncate text-[13px] text-[var(--ink)] no-underline hover:underline"
-        href={"/c/" + item.thread_id}
-      >
-        {item.title}
-      </Link>
-      <span className={small}>
-        {item.detail} · {waitTime(item.since)}
-      </span>
-      {enabled && (
-        <Button variant="ghost" size="sm" onClick={() => setShow(true)}>{t`挂到事项`}</Button>
-      )}
-      <Dialog
-        title={t`挂到事项`}
-        description={item.title}
-        open={show}
-        onOpenChange={setShow}
-        footer={
-          <Button
-            disabled={!selected}
-            loading={link.isPending}
-            onClick={() => link.mutate()}
-          >{t`确认关联`}</Button>
-        }
-      >
-        <Select
-          label={t`选择事项`}
-          placeholder={t`选择进行中的事项`}
-          options={(list.data ?? [])
-            .filter((m) => m.Status === "active")
-            .map((m) => ({
-              value: m.ID,
-              label: missionDisplay(m, progress).title,
-            }))}
-          value={selected}
-          onChange={setSelected}
-        />
-        <Issue error={link.error ?? list.error} />
-      </Dialog>
     </div>
   );
 }

@@ -139,6 +139,27 @@ for (const width of [1440, 390])
       await capture(page, "pace-progress");
     });
 
+    test(width + "px 每栏先列五条，点查看全部就地展开（约定的数据）", async ({ page }) => {
+      const many = (n, more) => Array.from({ length: n }, (_, i) => ({ thread_id: "thr_" + i, title: "第 " + (i + 1) + " 件", since: ago(i + 1), unassigned: true, ...more }));
+      await given(page, () => ({
+        done: many(7, { phase: "completed", detail: "已回复" }),
+        owner: many(6, { phase: "failed", detail: "额度用完了，恢复后再说一次。" }).map((item) => ({ ...item, message_id: "msg_" + item.thread_id })),
+        recent: undefined,
+      }));
+      await page.goto("/");
+      await expect(homeCards(page)).toHaveCount(5);
+      await page.locator("[data-owner-card]").getByRole("link", { name: "查看全部 · 6" }).click();
+      await expect(page).toHaveURL("/progress?show=owner");
+      await expect(cards(page, "owner")).toHaveCount(6);
+      await expect(cards(page, "done")).toHaveCount(5);
+      await button(page, "查看全部 · 7").click();
+      await expect(cards(page, "done")).toHaveCount(7);
+      await expect(cards(page, "done").first()).toContainText("已回复");
+      await expect(page.getByText("已结束的未关联对话")).toHaveCount(0);
+      await fits(page);
+      await capture(page, "all");
+    });
+
     test(width + "px 检查过了等你确认，一次确认做完，或者说下一步（约定的数据）", async ({ page }) => {
       const item = { mission_id: "mis_ready", generation: "gen_ready", revision: 3, criteria: ["接口文档改完", "示例能跑通"], title: "整理接口文档", phase: "confirm", detail: "检查通过，已提交到本机的 main，没有推送。等你确认是否做完。", since: ago(130), holds: ["部署新版本", "通知使用方"] };
       let owner = [item];
@@ -196,6 +217,13 @@ for (const width of [1440, 390])
 
 test.describe("域名入口", () => {
   test.use({ entry: "domain" });
+
+  test("刚答完的普通对话在刚完成里，写已回复", async ({ page, request }) => {
+    await settled(request, await send(request, "珠峰有多高"), "completed");
+    await page.goto("/progress");
+    await expect(cards(page, "done")).toContainText("珠峰有多高");
+    await expect(cards(page, "done")).toContainText("已回复");
+  });
 
   test("本人确认做完的那件进刚完成", async ({ page, request }) => {
     const id = await ready(request, "整理接口文档");

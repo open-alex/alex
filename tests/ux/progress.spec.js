@@ -176,7 +176,7 @@ test("总台一句话建项目并绑定原会话，查全局进度无需模型",
   await expect(idle.locator("article")).toBeInViewport();
   await expect(idle.locator("article")).toContainText(project.name);
 });
-test("运行中未挂事项的会话显示在正在做，审批进入等你，结束后折叠", async ({
+test("运行中未挂事项的会话显示在正在做，审批进入等你，本人停下的不留在任何一栏", async ({
   page,
   request,
 }) => {
@@ -201,15 +201,8 @@ test("运行中未挂事项的会话显示在正在做，审批进入等你，�
   await button(page, "中断执行").click();
   await expect(button(page, "中断执行")).toBeHidden();
   await page.goto("/progress");
-  await expect(
-    page.locator("details summary").filter({ hasText: "已结束的未关联对话" }),
-  ).toBeVisible();
-  await expect(page.getByText(/独立测试/)).toBeHidden();
-  await page
-    .locator("details summary")
-    .filter({ hasText: "已结束的未关联对话" })
-    .click();
-  await expect(page.getByRole("link", { name: /独立测试/ })).toBeVisible();
+  await expect(page.locator("[data-progress-lane=owner]")).toContainText("需要决策");
+  await expect(page.getByText(/独立测试/)).toHaveCount(0);
 });
 test("从对话一句话启动目标并回到执行记录，等待实际有回执", async ({
   page,
