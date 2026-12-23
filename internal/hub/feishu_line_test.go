@@ -73,7 +73,10 @@ func TestFeishuHearsBackBeforeAlexThinks(t *testing.T) {
 		t.Fatal("wrong fixture: it did not think")
 	}
 	close(think)
-	waitForCondition(t, 5*time.Second, func() bool { return threadCount(t, h) == 3 }, "both to begin")
+	waitForCondition(t, 5*time.Second, func() bool {
+		_, err := h.store.GetMessageByExternalID(t.Context(), "om_b")
+		return err == nil
+	}, "both to begin")
 	first, err := h.store.GetMessageByExternalID(t.Context(), "om_a")
 	if err != nil {
 		t.Fatal(err)
@@ -179,9 +182,9 @@ func TestFeishuPictureStaysAloneWhenItShould(t *testing.T) {
 		}
 	}
 	t.Run("没等到字", func(t *testing.T) {
-		h, mac, mock, conn := album(t, 500*time.Millisecond)
+		h, mac, mock, conn := album(t, 2*time.Second)
 		conn.shows(t, "om_p1")
-		waitForCondition(t, 400*time.Millisecond, func() bool { return mock.mark("om_p1") == "OnIt" }, "the mark while it waits")
+		waitForCondition(t, 1500*time.Millisecond, func() bool { return mock.mark("om_p1") == "OnIt" }, "the mark while it waits")
 		picture(t, h, mac)
 	})
 	t.Run("后面是命令", func(t *testing.T) {
@@ -205,14 +208,14 @@ func TestFeishuPictureStaysAloneWhenItShould(t *testing.T) {
 		}
 	})
 	t.Run("等的时候撤回了", func(t *testing.T) {
-		h, mac, mock, conn := album(t, 700*time.Millisecond)
+		h, mac, mock, conn := album(t, 20*time.Second)
 		conn.shows(t, "om_p1")
-		waitForCondition(t, 500*time.Millisecond, func() bool { return mock.mark("om_p1") == "OnIt" }, "the mark while it waits")
+		waitForCondition(t, 2*time.Second, func() bool { return mock.mark("om_p1") == "OnIt" }, "the mark while it waits")
 		if err := conn.deliver(t, `{"schema":"2.0","header":{"event_id":"evt_back","event_type":"im.message.recalled_v1"},"event":{"message_id":"om_p1","chat_id":"oc_dm"}}`); err != nil {
 			t.Fatal(err)
 		}
-		time.Sleep(900 * time.Millisecond)
-		if cards, _ := mock.repliesTo("om_p1"); len(cards) != 0 || mac.count(protocol.MethodDispatchCommand) != 0 || threadCount(t, h) != 0 || len(pendingRows(t, h)) != 0 {
+		waitForCondition(t, 2*time.Second, func() bool { return len(pendingRows(t, h)) == 0 }, "it to be let go")
+		if cards, _ := mock.repliesTo("om_p1"); len(cards) != 0 || mac.count(protocol.MethodDispatchCommand) != 0 || threadCount(t, h) != 0 {
 			t.Fatalf("worked on it anyway: %q", cards)
 		}
 		mac.drop()

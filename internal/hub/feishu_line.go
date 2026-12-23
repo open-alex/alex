@@ -44,7 +44,6 @@ type feishuTaken struct {
 	late   bool              // left over from before a restart
 	before *feishuTaken      // what was said before it in a private chat
 	next   chan *feishuTaken // what was said after it
-	marked chan struct{}     // closed when Alex's mark is on it
 	gone   chan struct{}     // closed when its author took it back
 	done   chan struct{}     // closed when res says what came of it
 	res    SendResult
@@ -52,7 +51,7 @@ type feishuTaken struct {
 }
 
 func newFeishuTaken(cfg domain.FeishuConfig, ev FeishuInboundEvent) *feishuTaken {
-	return &feishuTaken{ev: ev, cfg: cfg, cancel: func() {}, next: make(chan *feishuTaken, 1), marked: make(chan struct{}), gone: make(chan struct{}), done: make(chan struct{})}
+	return &feishuTaken{ev: ev, cfg: cfg, cancel: func() {}, next: make(chan *feishuTaken, 1), gone: make(chan struct{}), done: make(chan struct{})}
 }
 
 func (t *feishuTaken) key() string { return t.ev.bot.key(t.ev.MessageID) }
@@ -116,18 +115,17 @@ func (m *feishuLiveManager) begin(ctx context.Context, t *feishuTaken, mark stri
 		m.last[chat] = t
 	}
 	m.mu.Unlock()
-	m.wg.Go(func() {
-		defer close(t.marked)
-		rich, ok := t.reply.client.(FeishuRichClient)
-		if !ok {
-			return
-		}
+	if rich, ok := t.reply.client.(FeishuRichClient); ok && isValidFeishuMessageID(t.ev.MessageID) {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		defer cancel()
 		m.reactions.keep(t.ev.MessageID, t.reply.id, mark)
-		m.reactions.SetState(ctx, rich, t.ev.MessageID, FeishuReactionProcessing)
-	})
-	m.wg.Go(func() { t.work(ctx, m) })
+		// Its place comes first even if Feishu is slow: the answer may be done before this is.
+		set := m.reactions.next(ctx, t.ev.MessageID)
+		m.wg.Go(func() {
+			defer cancel()
+			set(rich, FeishuReactionProcessing)
+		})
+	}
+	m.working.Go(func() { t.work(ctx, m) })
 }
 
 func (t *feishuTaken) work(ctx context.Context, m *feishuLiveManager) {
@@ -148,7 +146,6 @@ func (t *feishuTaken) work(ctx context.Context, m *feishuLiveManager) {
 	}
 	joined := t.ev.ChatType == "p2p" && t.ev.wordless() && t.joinWords(ctx, m)
 	if joined || t.isGone() {
-		<-t.marked
 		t.reply.leave(ctx)
 		return
 	}
@@ -156,7 +153,6 @@ func (t *feishuTaken) work(ctx context.Context, m *feishuLiveManager) {
 		return
 	}
 	res, err := h.startFromFeishu(ctx, t.cfg, t.ev, t.reply)
-	<-t.marked
 	if ctx.Err() != nil {
 		return // the next start finds out from the row how far it got
 	}

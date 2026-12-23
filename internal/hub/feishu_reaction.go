@@ -100,21 +100,31 @@ func (t *feishuReactionTracker) slot(originMessageID string) *feishuReactionSlot
 // SetState transitions the bot's reaction on originMessageID to state.
 // Best-effort: API errors are swallowed so reactions never block the main reply flow.
 func (t *feishuReactionTracker) SetState(ctx context.Context, client FeishuRichClient, originMessageID string, state FeishuReactionState) {
-	if client == nil || !isValidFeishuMessageID(originMessageID) {
-		return
+	if client != nil && isValidFeishuMessageID(originMessageID) {
+		t.next(ctx, originMessageID)(client, state)
 	}
-	emoji := feishuStatusEmoji(state)
-	if emoji == "" && state != FeishuReactionStopped {
-		return
-	}
+}
+
+// next takes the next place in line for a message, and returns what makes the
+// change and lets the one after it go ahead. It has to be called.
+func (t *feishuReactionTracker) next(ctx context.Context, originMessageID string) func(FeishuRichClient, FeishuReactionState) {
 	s := t.slot(originMessageID)
 	select {
 	case s.gate <- struct{}{}:
 	case <-ctx.Done():
+		return func(FeishuRichClient, FeishuReactionState) {}
+	}
+	return func(client FeishuRichClient, state FeishuReactionState) {
+		defer func() { <-s.gate }()
+		t.set(ctx, client, s, originMessageID, state)
+	}
+}
+
+func (t *feishuReactionTracker) set(ctx context.Context, client FeishuRichClient, s *feishuReactionSlot, originMessageID string, state FeishuReactionState) {
+	emoji := feishuStatusEmoji(state)
+	if emoji == "" && state != FeishuReactionStopped {
 		return
 	}
-	defer func() { <-s.gate }()
-
 	t.mu.Lock()
 	prevID := s.reactionID
 	prevEmoji := s.emoji

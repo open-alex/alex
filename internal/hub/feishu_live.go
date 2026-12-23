@@ -90,6 +90,7 @@ type feishuLiveManager struct {
 	last      map[string]*feishuTaken // the latest one of each private chat
 	patience  time.Duration
 	wg        sync.WaitGroup
+	working   sync.WaitGroup // messages in taken
 }
 
 func newFeishuLiveManager(h *Hub) *feishuLiveManager {
@@ -108,10 +109,13 @@ func newFeishuLiveManager(h *Hub) *feishuLiveManager {
 // Stop cancels all active live turn goroutines and waits for them to exit cleanly.
 func (m *feishuLiveManager) Stop() {
 	m.mu.Lock()
-	for _, t := range m.turns {
+	for _, t := range m.taken {
 		t.cancel()
 	}
-	for _, t := range m.taken {
+	m.mu.Unlock()
+	m.working.Wait() // each of them may still open a turn
+	m.mu.Lock()
+	for _, t := range m.turns {
 		t.cancel()
 	}
 	m.mu.Unlock()
