@@ -73,6 +73,7 @@ type ownerContext struct {
 	Profile  string   `json:"profile,omitempty"`
 	Memories []string `json:"memory_excerpts,omitempty"`
 	Missing  string   `json:"-"` // why this turn has no profile, nothing private in it
+	Named    string   `json:"-"` // where the repositories he names are
 }
 
 func (o ownerContext) render() string {

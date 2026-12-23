@@ -744,6 +744,9 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	}
 	ownerData := askedBy(req, h.ownerTurnData(ctx, req.ownerBinding, ag, req.Prompt))
 	privateContext := ownerData.render()
+	if owner && said != "" {
+		ownerData.Named = namedRepositories(ctx, h, node.ID, cwd, req.Prompt)
+	}
 	// A native session retains its earlier model inputs. A turn without
 	// access must not resume or steer a previously personalized session.
 	if priorSess != nil && privateContext == "" {
