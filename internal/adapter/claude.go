@@ -12,6 +12,7 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/say"
 )
 
 // ClaudeAdapter runs the official `claude` binary in structured stream-json mode
@@ -178,6 +179,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 	tasks := newClaudeTasks()
 	var partial bool
 	var gotResult bool
+	var failed *protocol.AdapterEvent
 	var trouble claudeTrouble
 	resolvedModel := req.Model
 	var used claudeUsage
@@ -337,10 +339,19 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 			report(used.result(raw))
 			if isErr {
 				class, message, resetsAt := trouble.ended(raw, lastText)
-				_ = cmd.Wait()
-				c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "error", ErrorClass: class, ErrorMessage: message, ResetsAt: resetsAt})
-				return
+				if failed == nil && len(tasks.away) > 0 {
+					notice := say.T("出错了，在等后台命令结束。")
+					if class.Limited() {
+						notice = say.T("额度用完了，在等后台命令结束。")
+					}
+					c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "activity", ToolKind: protocol.ActivityNotice, Text: notice})
+				}
+				// Commands in the background go on, and it leaves once they are done.
+				// What became of them is still to come.
+				failed = &protocol.AdapterEvent{SessionID: req.SessionID, Kind: "error", ErrorClass: class, ErrorMessage: message, ResetsAt: resetsAt}
+				continue
 			}
+			failed = nil
 		}
 	}
 
@@ -350,6 +361,10 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 	}
 	err = cmd.Wait()
 	report(used.unfinished())
+	if failed != nil {
+		c.emit(*failed)
+		return
+	}
 	if readErr != nil && !gotResult {
 		c.emitError(req.SessionID, domain.ErrProtocol, "read claude stream: "+readErr.Error())
 		return

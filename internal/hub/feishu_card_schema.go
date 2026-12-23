@@ -69,6 +69,7 @@ type FeishuTurnCardSnapshot struct {
 	State        FeishuTurnState
 	Phase        string
 	Notice       string // why this turn runs in a new session
+	Waits        string // why a turn that has come to its end is still running
 	Markdown     string
 	ErrorMessage string
 	Elapsed      time.Duration
@@ -592,6 +593,11 @@ func BuildFeishuTurnBodyMarkdown(snap FeishuTurnCardSnapshot, opts FeishuTurnCar
 		line := feishuFormatFontLines(snap.Notice, "grey")
 		snap.Notice = ""
 		return line + "\n\n" + BuildFeishuTurnBodyMarkdown(snap, opts)
+	}
+	if snap.Waits != "" && snap.State == FeishuTurnStateRunning && !snap.Restricted {
+		line := feishuFormatFontLines(snap.Waits, "grey")
+		snap.Waits = ""
+		return BuildFeishuTurnBodyMarkdown(snap, opts) + "\n\n" + line
 	}
 	md := strings.TrimSpace(snap.Markdown)
 	if md == "" {

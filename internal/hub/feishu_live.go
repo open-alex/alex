@@ -278,6 +278,7 @@ func (m *feishuLiveManager) move(t *feishuLiveTurn, res SendResult) bool {
 		t.sessionID, t.moved = res.SessionID, true
 		t.snap.SessionID, t.snap.NodeName, t.snap.Harness, t.snap.Model = string(res.SessionID), res.NodeName, string(res.Harness), res.Model
 		t.snap.Notice, t.snap.Markdown, t.finalText = strings.TrimSpace(res.Notice+"\n\n"+strings.Join(t.receipts, "\n\n")), "", ""
+		t.snap.Waits = ""
 		if first != nil {
 			t.snap.Notice = "" // it is on the other one
 			first.handOn(t)
@@ -729,9 +730,12 @@ func (m *feishuLiveManager) OnActivityNote(_ domain.ThreadID, sessionID domain.S
 		return
 	}
 	t.mu.Lock()
-	if strings.EqualFold(kind, "reasoning") || strings.EqualFold(kind, "thinking") {
+	switch {
+	case strings.EqualFold(kind, "reasoning") || strings.EqualFold(kind, "thinking"):
 		t.snap.Thinking = append(t.snap.Thinking, text)
-	} else {
+	case kind == protocol.ActivityNotice:
+		t.snap.Waits = text
+	default:
 		t.snap.Phase = text
 	}
 	t.mu.Unlock()

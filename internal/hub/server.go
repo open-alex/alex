@@ -1230,6 +1230,9 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 		busPayload["activity_id"] = p.ID
 		busPayload["activity_kind"] = p.Kind
 		busPayload["text"] = p.Text
+		if p.Kind == protocol.ActivityNotice {
+			keepNotice(ctx, h, ev, th, sess, meta, p.Text)
+		}
 		if h.feishuLive != nil {
 			h.feishuLive.OnActivityNote(th.ID, sess.ID, p.Kind, p.Text)
 		}

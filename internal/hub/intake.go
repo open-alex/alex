@@ -144,6 +144,13 @@ func tellLeftOut(ctx context.Context, h *Hub, ev protocol.NodeEventParams) {
 	h.bus.Publish("thread.updated", map[string]any{"thread_id": th.ID})
 }
 
+// keepNotice puts into the conversation why a turn is still running.
+func keepNotice(ctx context.Context, h *Hub, ev protocol.NodeEventParams, th domain.Thread, sess domain.Session, meta turnMeta, text string) {
+	_, _ = h.store.AppendMessage(ctx, domain.Message{ID: domain.MessageID(recordID("msg_", commandID(meta.ID, meta.Command), ev)),
+		ChatID: th.ChatID, ThreadID: th.ID, SessionID: sess.ID, SenderType: "system", SenderID: "hub", Direction: "internal", Content: text})
+	h.bus.Publish("thread.updated", map[string]any{"thread_id": th.ID})
+}
+
 func takeUsage(ctx context.Context, h *Hub, ev protocol.NodeEventParams, th domain.Thread, sess domain.Session, meta turnMeta) error {
 	var p struct {
 		Model        string  `json:"model"`

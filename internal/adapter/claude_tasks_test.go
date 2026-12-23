@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
 )
 
@@ -135,5 +136,102 @@ func TestAgyHelpersAreHelpers(t *testing.T) {
 		if kind := claudeToolKind(name); kind != want {
 			t.Errorf("%s is %s", name, kind)
 		}
+	}
+}
+
+// What Claude Code 2.1.354 printed when the model refused with 429 while a command
+// of the turn was still running. It stays until the command is done, and says so.
+const (
+	claudeLimitHead = `{"type":"system","subtype":"init","session_id":"cc-1","model":"claude-haiku-5-5","permissionMode":"default"}
+{"type":"assistant","message":{"id":"m1","role":"assistant","model":"claude-haiku-5-5","content":[{"type":"tool_use","id":"one","name":"Bash","input":{"command":"sleep 12; echo finished > marker.txt","description":"deploy","run_in_background":true}}],"usage":{"input_tokens":10,"output_tokens":1,"cache_creation_input_tokens":0,"cache_read_input_tokens":0}},"parent_tool_use_id":null,"session_id":"cc-1"}
+{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"b1","run_id":"r1","task_type":"local_bash","description":"deploy","start_time":1798033712915}],"session_id":"cc-1"}
+{"type":"system","subtype":"task_started","task_id":"b1","run_id":"r1","tool_use_id":"one","description":"deploy","is_backgrounded":true,"task_type":"local_bash","session_id":"cc-1"}
+{"type":"user","message":{"role":"user","content":[{"tool_use_id":"one","type":"tool_result","content":"Command running in background with ID: b1.","is_error":false}]},"parent_tool_use_id":null,"session_id":"cc-1","tool_use_result":{"stdout":"","stderr":"","interrupted":false,"isImage":false,"noOutputExpected":false,"backgroundTaskId":"b1"}}
+{"type":"assistant","message":{"id":"m2","model":"<synthetic>","role":"assistant","stop_reason":"stop_sequence","usage":{"input_tokens":0,"output_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":0},"content":[{"type":"text","text":"API Error: Request rejected (429)"}]},"parent_tool_use_id":null,"session_id":"cc-1","error":"rate_limit","is_api_error_message":true,"api_error_status":429,"api_error_type":"rate_limit_error"}
+{"type":"result","subtype":"success","is_error":true,"api_error_status":429,"api_error_type":"rate_limit_error","terminal_reason":"api_error","result":"API Error: Request rejected (429)","num_turns":2,"result_index":0,"session_id":"cc-1","total_cost_usd":0.0000035,"usage":{"input_tokens":10,"output_tokens":5,"cache_creation_input_tokens":0,"cache_read_input_tokens":0}}
+`
+	claudeLimitTail = `{"type":"system","subtype":"task_updated","task_id":"b1","run_id":"r1","patch":{"status":"completed","end_time":1798033724997},"session_id":"cc-1"}
+{"type":"system","subtype":"task_notification","task_id":"b1","run_id":"r1","tool_use_id":"one","status":"completed","output_file":"","summary":"Background command \"deploy\" completed (exit code 0)","duration_ms":12080,"session_id":"cc-1"}
+{"type":"system","subtype":"background_tasks_changed","tasks":[],"session_id":"cc-1"}
+{"type":"assistant","message":{"id":"m3","model":"<synthetic>","role":"assistant","stop_reason":"stop_sequence","usage":{"input_tokens":0,"output_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":0},"content":[{"type":"text","text":"API Error: Request rejected (429)"}]},"parent_tool_use_id":null,"session_id":"cc-1","error":"rate_limit","is_api_error_message":true,"api_error_status":429,"api_error_type":"rate_limit_error"}
+{"type":"result","subtype":"success","is_error":true,"api_error_status":429,"api_error_type":"rate_limit_error","terminal_reason":"api_error","origin":{"kind":"task-notification","producer":"session-task","runId":"r1"},"result":"API Error: Request rejected (429)","num_turns":1,"result_index":1,"session_id":"cc-1","total_cost_usd":0.0000035,"usage":{"input_tokens":0,"output_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":0}}
+`
+)
+
+// atItsLimit plays that. then is what happens while the command runs, and has the
+// rest of the recording in "$tail".
+func atItsLimit(t *testing.T, then string) *ClaudeAdapter {
+	t.Helper()
+	dir := t.TempDir()
+	for name, text := range map[string]string{"head": claudeLimitHead, "tail": claudeLimitTail} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a := NewClaudeAdapter(script(t, `cat "`+dir+`/head"; tail="`+dir+`/tail"; `+then+`; exit 1`), "")
+	t.Cleanup(func() { _ = a.Close(t.Context()) })
+	startTurn(t, t.Context(), a, "")
+	return a
+}
+
+// A limit does not end the command that runs in the background, so the turn goes on
+// until that is done: another executor would work on the same files. Nobody read what
+// Claude said meanwhile, which kept it from leaving, and the command never got a result.
+func TestClaudeAtItsLimitWaitsForItsCommand(t *testing.T) {
+	t.Parallel()
+	for name, then := range map[string]string{
+		"it ends by itself":   `sleep 1; cat "$tail"`,
+		"a helper says a lot": `i=0; while [ $i -lt 400 ]; do printf '{"type":"assistant","parent_tool_use_id":"two","message":{"content":[{"type":"tool_use","id":"three","name":"Read","input":{"file_path":"%0500d"}}]}}\n' $i; i=$((i+1)); done; cat "$tail"`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			a := atItsLimit(t, then)
+			var step, told string
+			for limit := time.After(10 * time.Second); ; {
+				select {
+				case ev := <-a.Events():
+					switch {
+					case ev.Kind == "activity":
+						told += ev.Text
+					case ev.ToolCallID == "one":
+						step = ev.ToolStatus
+					case ev.Kind == "completed" || ev.Kind == "error":
+						if ev.ErrorClass != domain.ErrRateLimit || step != "ok" {
+							t.Errorf("it ended with %q, the command stands as %q", ev.ErrorClass, step)
+						}
+						if told != "额度用完了，在等后台命令结束。" {
+							t.Errorf("the owner was told %q", told)
+						}
+						return
+					}
+				case <-limit:
+					t.Fatalf("no end, the command stands as %q", step)
+				}
+			}
+		})
+	}
+}
+
+func TestClaudeWaitingForItsCommandCanBeStopped(t *testing.T) {
+	t.Parallel()
+	alive := filepath.Join(t.TempDir(), "alive")
+	a := atItsLimit(t, `sh -c '`+writing(alive)+`'`)
+	waitWriting(t, alive)
+	begun := time.Now()
+	stop(t, a)
+	if _, end := turnEnd(t, a); end.Kind != "error" || time.Since(begun) > 10*time.Second {
+		t.Errorf("after %s: %+v", time.Since(begun), end)
+	}
+	if grows(alive) {
+		t.Error("the command still runs")
+	}
+}
+
+// The model may take requests again by the time the command is done.
+func TestClaudeComesBackAfterItsLimit(t *testing.T) {
+	t.Parallel()
+	a := atItsLimit(t, `echo '{"type":"result","subtype":"success","is_error":false,"result":"部署好了"}'; exit 0`)
+	if text, end := turnEnd(t, a); end.Kind != "completed" || text != "部署好了" {
+		t.Errorf("%q, %+v", text, end)
 	}
 }

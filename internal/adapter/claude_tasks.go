@@ -9,7 +9,8 @@ const unclear = string(domain.SessionOutcomeUnknown)
 // done. Types: SDKTaskStartedMessage, SDKTaskUpdatedMessage and
 // SDKTaskNotificationMessage in sdk.d.ts, BashOutput, AgentOutput and
 // WorkflowOutput in sdk-tools.d.ts of @anthropic-ai/claude-agent-sdk 0.3.354
-// (CLI 2.1.354). None of them has been seen in a real turn so far.
+// (CLI 2.1.354). What that version prints about a command in the background was
+// recorded and is what they say.
 type claudeTasks struct {
 	call   map[string]string // the call that began a task
 	behind map[string]bool   // calls whose task runs in the background
