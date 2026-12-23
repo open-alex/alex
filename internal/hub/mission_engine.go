@@ -338,11 +338,12 @@ func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domai
 	}
 
 	if claimed.ThreadID != "" {
-		if previous, e := h.store.GetLatestSessionByThread(ctx, claimed.ThreadID); e == nil && previous.PermissionMode == domain.PermPlan {
+		if previous, e := h.store.GetLatestSessionByThread(ctx, claimed.ThreadID); e == nil && asLeft(ctx, h, previous) == domain.PermPlan {
 			sendReq.PermissionMode = domain.PermPlan
 		}
 	}
-	if c, e := h.store.Control(ctx, missionID); e == nil && controlItem(c, "").ThreadID == claimed.ThreadID && c.Revision == m.CurrentRevisionNo && (c.Phase == "repairing" || c.Phase == "queued") {
+	sendReq.others = claimed.OwnerEntry == "" && claimed.Advance == nil && claimed.ControlRevision == 0
+	if c, e := h.store.Control(ctx, missionID); e == nil && !sendReq.others && controlItem(c, "").ThreadID == claimed.ThreadID && c.Revision == m.CurrentRevisionNo && (c.Phase == "repairing" || c.Phase == "queued") {
 		sendReq.coordinator = true
 		sendReq.controlNotice = controlNotice(*claimed)
 	}

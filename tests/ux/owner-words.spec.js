@@ -209,3 +209,26 @@ test("说过的话，用里面的词能搜回来", async ({ page }) => {
   for (const word of ["回滚", "部署", "v0.2", "foo-bar"]) if (!(await finds(word))) missed.push(word);
   expect(missed).toEqual([]);
 });
+
+test("命令行说的一句，本人替它挪走会说明原因，自己说一遍就照办", async ({ page, request, site }) => {
+  const text = "登录页你盯到上线";
+  // A program on this machine, which nobody can tell from the owner's own terminal.
+  const said = await fetch(site.hub + "/api/v1/intake/send", { method: "POST", body: JSON.stringify({ prompt: text }) });
+  expect(said.ok).toBeTruthy();
+  const { thread_id: id } = await said.json();
+  await page.goto("/c/" + id);
+  await expect(reply(page, text)).toBeVisible();
+  await page.locator("[data-user-message]").hover();
+  await button(page, "改到别的对话").click();
+  const menu = page.getByRole("dialog", { name: "这句话该去哪儿" });
+  await button(menu, "新开一条").click();
+  await expect(menu.getByRole("alert")).toHaveText("Alex 分不清是不是你本人说的，不能替你挪走。要办这件事，自己在新对话里说一遍。");
+  await capture(page, "not-moved");
+  expect(await threads(request)).toHaveLength(1);
+  await expect(page).toHaveURL("/c/" + id);
+
+  await say(page, text);
+  await expect(reply(page, text)).toBeVisible();
+  expect(page.url()).not.toContain(id);
+  expect(await threads(request)).toHaveLength(2);
+});

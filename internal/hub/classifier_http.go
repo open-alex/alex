@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -173,6 +174,15 @@ func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, who S
 	if to == msg.ThreadID {
 		return SendResult{}, refusal(say.T("它就在这条对话里"))
 	}
+	// Moved, it counts as what the owner says now.
+	from, err := h.store.GetThread(ctx, msg.ThreadID)
+	his, e := h.store.IsOwnerWord(ctx, msg.ID)
+	if err = cmp.Or(err, e); err != nil {
+		return SendResult{}, err
+	}
+	if !his || !h.localProfileAllowed(ctx, from) {
+		return SendResult{}, refusal(say.T("Alex 分不清是不是你本人说的，不能替你挪走。要办这件事，自己在新对话里说一遍"))
+	}
 	if msg.Truncated { // saved before Alex kept long words whole
 		return SendResult{}, refusal(say.T("这句太长，Alex 只留了开头和结尾，搬过去会缺中间。请把原文复制到那条对话里再发一次"))
 	}
@@ -182,7 +192,7 @@ func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, who S
 		return SendResult{}, err
 	}
 	q := quote{Message: log.Quoted, text: quoteForModel(ctx, h, log.Quoted)}
-	req := SendRequest{Channel: "web", ThreadID: to, Prompt: msg.Content, modelPrompt: msg.Content + q.text, quoted: &q, ownerBinding: who.ownerBinding, Tier: was.Tier, PermissionMode: was.PermissionMode}
+	req := SendRequest{Channel: "web", ThreadID: to, Prompt: msg.Content, modelPrompt: msg.Content + q.text, quoted: &q, ownerBinding: who.ownerBinding, Tier: was.Tier, PermissionMode: asLeft(ctx, h, was)}
 	title := say.T("新对话")
 	if to != "" {
 		th, err := h.store.GetThread(ctx, to)
@@ -197,7 +207,7 @@ func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, who S
 		if !h.localProfileAllowed(ctx, th) {
 			return SendResult{}, refusal(say.T("「%s」是群里的对话，别人也看得到，不能直接挪过去。真要在那里说，打开它自己发", title))
 		}
-		req.Tier, req.PermissionMode = "", last.PermissionMode
+		req.Tier, req.PermissionMode = "", asLeft(ctx, h, last)
 	} else if err = inDefaultProject(ctx, h, &req); err != nil {
 		return SendResult{}, err
 	}

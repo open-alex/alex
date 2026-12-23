@@ -160,10 +160,11 @@ func (h *Hub) receipt(ctx context.Context, req SendRequest, mid domain.MissionID
 	if err != nil {
 		return out, err
 	}
-	question := domain.Message{ThreadID: th.ID, ChatID: th.ChatID, SenderID: cmp.Or(req.Channel, "web"), Content: req.Prompt, ExternalMsgID: req.ExternalMsgID}
+	question := domain.Message{ID: domain.MessageID(domain.NewID("msg")), ThreadID: th.ID, ChatID: th.ChatID, SenderID: cmp.Or(req.Channel, "web"), Content: req.Prompt, ExternalMsgID: req.ExternalMsgID}
 	if err = h.store.AppendReceipt(ctx, question, text); err != nil {
 		return out, err
 	}
+	markOwnerWord(ctx, h, req, question.ID, ownWords(ctx, h, req), saidAt(req))
 	h.bus.Publish("mission.updated", map[string]any{"mission_id": mid, "thread_id": th.ID})
 	return SendResult{ChatID: th.ChatID, ThreadID: th.ID, RouteAction: "receipt", StatusText: text}, nil
 }

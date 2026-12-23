@@ -21,6 +21,15 @@ func (s *Store) MarkOwnerWord(ctx context.Context, id domain.MessageID, entry, a
 	return s.SetSystemState(ctx, ownerWordKey(id), strings.TrimSpace(entry+" "+account))
 }
 
+// IsOwnerWord tells whether a message has that mark.
+func (s *Store) IsOwnerWord(ctx context.Context, id domain.MessageID) (bool, error) {
+	v, err := s.GetSystemState(ctx, ownerWordKey(id))
+	if errors.Is(err, sql.ErrNoRows) {
+		err = nil
+	}
+	return v != "", err
+}
+
 // AskedBy is the Feishu account that proved a turn to be the owner's. It is empty
 // for what he says on a page, for others and for what Alex does by itself.
 func (s *Store) AskedBy(ctx context.Context, turn string) (string, error) {

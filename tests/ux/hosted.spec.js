@@ -33,6 +33,7 @@ const tool=(name,args)=>{
   const out=require("node:child_process").execFileSync(alex.command,alex.args,{input,encoding:"utf8",env:{...process.env,...alex.env}});
   return JSON.parse(out.trim().split("\\n").map(JSON.parse).find(m=>m.id===2).result.content[0].text);
 };
+fs.appendFileSync(__dirname+"/modes",(process.argv.includes("--permission-mode")?process.argv[process.argv.indexOf("--permission-mode")+1]:"none")+"\\n");
 const say=text=>{
   console.log(JSON.stringify({type:"system",subtype:"init",session_id:"native-qa"}));
   console.log(JSON.stringify({type:"result",result:text,usage:{input_tokens:8,output_tokens:6}}));
@@ -461,6 +462,27 @@ async function exercise(page, info, { needOwner = false, missingTool = false, st
     expect(
       (await readFile(join(root, "attempts"), "utf8")).trim().split("\n"),
     ).toHaveLength(needOwner ? 4 : 2);
+    if (!missingTool) return;
+    // A program that knows the number of the conversation may ask there, not write.
+    const mode = async () => (await readFile(join(root, "modes"), "utf8")).trim().split("\n").at(-1);
+    const his = await mode();
+    expect(his).not.toBe("plan");
+    const asked = await fetch(base + "/api/v1/chat/send", {
+      method: "POST",
+      body: JSON.stringify({ thread_id: id, prompt: "这个事项是完结了吗？" }),
+    });
+    expect(asked.ok).toBeTruthy();
+    const notice = page.locator("[data-system-notice]").filter({ hasText: "这一句不能确认是你本人说的，在 Alex 托管的项目目录里只能看，不能改" });
+    await expect(notice).toBeVisible();
+    await expect.poll(mode).toBe("plan");
+    await expect(page.locator("[data-turn-answer]")).toHaveCount(5);
+    await info.attach("only-reads.png", { body: await page.screenshot(), contentType: "image/png" });
+    // The conversation is still the owner's, with the permission he left it with.
+    await page.reload();
+    await page.locator("textarea:visible").fill("这个事项是完结了吗，我自己问一遍");
+    await page.getByRole("button", { name: "发送消息" }).click();
+    await expect(page.locator("[data-turn-answer]").last()).toContainText(reached);
+    await expect.poll(mode).toBe(his);
   } finally {
     if (hub && hub.exitCode === null && hub.signalCode === null) {
       const e = once(hub, "exit");

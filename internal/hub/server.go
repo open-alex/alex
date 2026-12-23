@@ -324,6 +324,8 @@ type SendRequest struct {
 	saidAt               string              // where the owner said what is now handed to another executor
 	controlNotice        string
 	coordinator          bool
+	others               bool // a step of a goal that neither the owner nor Alex asked for
+	reading              *reading
 	title                string // for a conversation this begins, when its first sentence says little about it
 	observedProject      store.HostedProject
 	coalesceKey          string
@@ -635,10 +637,11 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	if cwd == "" && priorSess != nil {
 		cwd = priorSess.CWD
 	}
-	cwd, workdir, exclusiveKey, err := workplace(ctx, h, req, node, cmp.Or(cwd, "."), among[node.ID])
+	cwd, workdir, exclusiveKey, err := workplaceFor(ctx, h, &req, th, priorSess, node, cmp.Or(cwd, "."), among[node.ID])
 	if err != nil {
 		return SendResult{}, err
 	}
+	fresh = cmp.Or(fresh, req.reading.first(priorSess))
 	if req.ThreadID == "" {
 		title := cleanThreadTitle(cmp.Or(req.title, req.Prompt))
 		if len([]rune(title)) > 48 {
@@ -666,9 +669,6 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 		if err := h.store.SetSystemState(ctx, "isolation:"+string(th.ID), iso); err != nil {
 			return SendResult{}, err
 		}
-	}
-	if req.ownerBinding == webOwner && req.ThreadID != "" && !h.localProfileAllowed(ctx, th) {
-		req.ownerBinding = ""
 	}
 	// A channel name, prompt or client-supplied flag cannot opt into networking.
 	owner := !external && h.verifiedOwner(ctx, req.ownerBinding)
@@ -881,7 +881,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 			return SendResult{}, err
 		}
 	}
-	notice = cmp.Or(notice, sayAway(ctx, h, req, th, sess.ID, node.Name))
+	notice = cmp.Or(notice, sayAway(ctx, h, req, th, sess.ID, node.Name), req.reading.note(ctx, h, th, sess.ID, priorSess))
 	// A resumed CLI already has the transcript. Queue state, global alerts,
 	// message echoes and unmodified personal data do not belong in a turn.
 	if external {
