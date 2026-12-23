@@ -13,8 +13,10 @@
 
 ### 1.1 身份、节点、目录与会话
 
-- `agents(id TEXT PRIMARY KEY, name TEXT, system_prompt TEXT, default_persona_id TEXT, default_model TEXT, created_at TEXT)`（旧库里还有一列 `slot_cap`，不再使用）
-- `personas(id TEXT PRIMARY KEY, agent_id TEXT, name TEXT, style_prompt TEXT, tool_allow_json TEXT, response_budget_tokens INTEGER, created_at TEXT)`
+- `agents(id TEXT PRIMARY KEY, name TEXT, system_prompt TEXT, default_persona_id TEXT, default_model TEXT, tools_json TEXT, repos_json TEXT, docs_json TEXT, created_at TEXT)`（旧库里还有一列 `slot_cap`，不再使用）
+- `personas(id TEXT PRIMARY KEY, name TEXT, style_prompt TEXT, skills_json TEXT, tool_allow_json TEXT, response_budget_tokens INTEGER, created_at TEXT)`（库里还有一列 `agent_id`，只为退回上一版时能用，新代码不读）
+- `profiles(id TEXT PRIMARY KEY, agent_id TEXT, persona_id TEXT, name TEXT, solves TEXT, not_for TEXT, code_details INTEGER, wait_minutes INTEGER, devices_json TEXT, models_json TEXT, app_id TEXT, brand TEXT, owner_open_id TEXT, secret_ref TEXT, enabled INTEGER, revision INTEGER, updated_at TEXT)`。一份 profile 是一个 agent、一个 persona 和一个飞书机器人；agent 与 persona 多对多，两份 profile 可以共用其中一半。`secret_ref` 是 `vault_secrets` 里的名字，不是值。启动时建的那一对是本人自己的 Alex，不在这张表里
+- `profile_versions(profile_id TEXT, revision INTEGER, content_json TEXT, at TEXT, PRIMARY KEY(profile_id, revision))`：每次改动追加一版完整内容，退回也是追加一版。机器人和启用状态不进版本
 - `owner_bindings(id TEXT PRIMARY KEY, owner_id TEXT, channel TEXT, account_ref TEXT, is_verified INTEGER, created_at TEXT)`
 - `nodes(id TEXT PRIMARY KEY, name TEXT UNIQUE, labels_json TEXT, auth_token_hash TEXT, status TEXT, last_seen_at TEXT, last_hub_event_seq INTEGER, created_at TEXT)`
 - `node_harnesses(node_id TEXT, harness TEXT, version TEXT, capabilities_json TEXT, status TEXT, PRIMARY KEY(node_id, harness))`

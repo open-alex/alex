@@ -91,41 +91,30 @@ func (s *Store) CreatePersona(ctx context.Context, p domain.Persona) error {
 	allowBytes, _ := json.Marshal(p.ToolAllow)
 	_, err := s.writer.ExecContext(ctx,
 		`INSERT INTO personas(id, agent_id, name, style_prompt, tool_allow_json, response_budget_tokens, created_at)
-		 VALUES(?, ?, ?, ?, ?, ?, ?)`,
-		string(p.ID), string(p.AgentID), p.Name, p.StylePrompt, string(allowBytes), p.ResponseBudgetTokens, p.CreatedAt.UTC().Format(time.RFC3339Nano),
+		 VALUES(?, '', ?, ?, ?, ?, ?)`,
+		string(p.ID), p.Name, p.StylePrompt, string(allowBytes), p.ResponseBudgetTokens, p.CreatedAt.UTC().Format(time.RFC3339Nano),
 	)
 	return err
 }
 
 func (s *Store) GetPersona(ctx context.Context, id domain.PersonaID) (domain.Persona, error) {
-	var p domain.Persona
-	var pid, aid, allowJSON, ts string
-	err := s.reader.QueryRowContext(ctx,
-		`SELECT id, agent_id, name, style_prompt, tool_allow_json, response_budget_tokens, created_at FROM personas WHERE id=?`,
-		string(id),
-	).Scan(&pid, &aid, &p.Name, &p.StylePrompt, &allowJSON, &p.ResponseBudgetTokens, &ts)
-	if err != nil {
-		return p, err
-	}
-	p.ID = domain.PersonaID(pid)
-	p.AgentID = domain.AgentID(aid)
-	_ = json.Unmarshal([]byte(allowJSON), &p.ToolAllow)
-	p.CreatedAt = parseTime(ts)
-	return p, nil
+	return s.readPersona(ctx, `id=?`, string(id))
 }
 
-func (s *Store) GetPersonaByName(ctx context.Context, agentID domain.AgentID, name string) (domain.Persona, error) {
+func (s *Store) GetPersonaByName(ctx context.Context, name string) (domain.Persona, error) {
+	return s.readPersona(ctx, `name=? ORDER BY created_at LIMIT 1`, name)
+}
+
+func (s *Store) readPersona(ctx context.Context, where, key string) (domain.Persona, error) {
 	var p domain.Persona
-	var pid, aid, allowJSON, ts string
+	var pid, allowJSON, ts string
 	err := s.reader.QueryRowContext(ctx,
-		`SELECT id, agent_id, name, style_prompt, tool_allow_json, response_budget_tokens, created_at FROM personas WHERE agent_id=? AND name=?`,
-		string(agentID), name,
-	).Scan(&pid, &aid, &p.Name, &p.StylePrompt, &allowJSON, &p.ResponseBudgetTokens, &ts)
+		`SELECT id, name, style_prompt, tool_allow_json, response_budget_tokens, created_at FROM personas WHERE `+where, key,
+	).Scan(&pid, &p.Name, &p.StylePrompt, &allowJSON, &p.ResponseBudgetTokens, &ts)
 	if err != nil {
 		return p, err
 	}
 	p.ID = domain.PersonaID(pid)
-	p.AgentID = domain.AgentID(aid)
 	_ = json.Unmarshal([]byte(allowJSON), &p.ToolAllow)
 	p.CreatedAt = parseTime(ts)
 	return p, nil

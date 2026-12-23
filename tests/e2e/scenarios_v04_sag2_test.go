@@ -42,7 +42,7 @@ func TestScenariosV04SAG2(t *testing.T) {
 	extChat, _ := st.UpsertChat(ctx, domain.Chat{Channel: "feishu", ExternalChatID: "oc_ext_sag2", AgentID: ag.ID, PersonaID: "per_w"})
 	_ = st.SetChatTrustDomain(ctx, extChat.ID, domain.ExternalTrustDomain("oc_ext_sag2"), []string{"read"})
 
-	wildPer := domain.Persona{ID: "per_w", AgentID: ag.ID, Name: "wild", ToolAllow: []string{"*"}}
+	wildPer := domain.Persona{ID: "per_w", Name: "wild", ToolAllow: []string{"*"}}
 	_ = st.CreatePersona(ctx, wildPer)
 	ownerThr, _ := st.CreateThread(ctx, domain.Thread{ChatID: ownerChat.ID, AgentID: ag.ID, PersonaID: wildPer.ID})
 	extThr, _ := st.CreateThread(ctx, domain.Thread{ChatID: extChat.ID, AgentID: ag.ID, PersonaID: wildPer.ID})

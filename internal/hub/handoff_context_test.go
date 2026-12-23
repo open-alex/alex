@@ -432,11 +432,7 @@ func TestTheNoteIsOnlyForTheOwner(t *testing.T) {
 			k.call("PUT", "/api/v1/settings", map[string]any{"revision": k.revision(), "web_enabled": false})
 			first := k.send("先定下端口用 8080", nil, nil)
 			k.answers(first, "端口 8080 记下了")
-			th, err := k.h.store.GetThread(t.Context(), first.ThreadID)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := k.h.store.CreatePersona(t.Context(), domain.Persona{ID: "per_other", AgentID: th.AgentID, Name: "审稿"}); err != nil {
+			if err := k.h.store.CreatePersona(t.Context(), domain.Persona{ID: "per_other", Name: "审稿"}); err != nil {
 				t.Fatal(err)
 			}
 			if tc.out == "记下了" {

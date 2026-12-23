@@ -274,11 +274,7 @@ func TestNobodyElseCanUseTheOwnersRequests(t *testing.T) {
 			return nextDispatch(t, cmds)
 		}},
 		{"另一个角色", func(t *testing.T, h *Hub, cmds <-chan protocol.DispatchCommandParams) protocol.DispatchCommandParams {
-			ag, _, err := h.EnsureDefaults(t.Context())
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err = h.store.CreatePersona(t.Context(), domain.Persona{AgentID: ag.ID, Name: "客服", ToolAllow: []string{"read", "write"}}); err != nil {
+			if err := h.store.CreatePersona(t.Context(), domain.Persona{Name: "客服", ToolAllow: []string{"read", "write"}}); err != nil {
 				t.Fatal(err)
 			}
 			send(t, h, SendRequest{Channel: "web", Prompt: words, PersonaName: "客服", ownerBinding: webOwner})

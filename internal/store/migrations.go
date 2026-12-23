@@ -482,6 +482,9 @@ UPDATE approvals SET heard_at=resolved_at WHERE resolved_at IS NOT NULL AND NOT 
 	if _, err := s.writer.ExecContext(ctx, `INSERT OR IGNORE INTO system_state(key,value) SELECT 'profile-message-boundary',coalesce(max(rowid),0) FROM messages`); err != nil {
 		return err
 	}
+	if err := s.migrateProfiles(ctx); err != nil {
+		return err
+	}
 	return s.migrateInstructions(ctx)
 }
 

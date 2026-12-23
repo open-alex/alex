@@ -258,7 +258,6 @@ func (h *Hub) EnsureDefaults(ctx context.Context) (domain.Agent, domain.Persona,
 	}
 	per := domain.Persona{
 		ID:          domain.PersonaID(domain.NewID("per")),
-		AgentID:     ag.ID,
 		Name:        "chief-of-staff",
 		StylePrompt: defaultStyle,
 		ToolAllow:   []string{"read", "write"},
@@ -1025,7 +1024,7 @@ func (h *Hub) resolveAgentAndPersona(ctx context.Context, agentName, personaName
 			return ag, per, err
 		}
 		if personaName != "" {
-			if custom, err := h.store.GetPersonaByName(ctx, ag.ID, personaName); err == nil {
+			if custom, err := h.store.GetPersonaByName(ctx, personaName); err == nil {
 				return ag, custom, nil
 			}
 		}
@@ -1036,7 +1035,7 @@ func (h *Hub) resolveAgentAndPersona(ctx context.Context, agentName, personaName
 		return domain.Agent{}, domain.Persona{}, err
 	}
 	if personaName != "" {
-		per, err := h.store.GetPersonaByName(ctx, ag.ID, personaName)
+		per, err := h.store.GetPersonaByName(ctx, personaName)
 		if err == nil {
 			return ag, per, nil
 		}

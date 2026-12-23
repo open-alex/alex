@@ -224,7 +224,6 @@ type Agent struct {
 
 type Persona struct {
 	ID                   PersonaID
-	AgentID              AgentID
 	Name                 string
 	StylePrompt          string
 	ToolAllow            []string
