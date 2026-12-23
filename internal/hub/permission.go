@@ -166,6 +166,34 @@ func noteTier(ctx context.Context, h *Hub, sess domain.Session, says *domain.Per
 	return h.store.SetSystemState(ctx, actualKey(sess.ID), now)
 }
 
+func tierName(mode domain.PermissionMode) string {
+	switch domain.NormalizePermissionMode(mode) {
+	case domain.PermPlan:
+		return say.T("只读")
+	case domain.PermAuto:
+		return say.T("自动")
+	case domain.PermBypass:
+		return say.T("完全放开")
+	}
+	return say.T("询问")
+}
+
+// changesFreely tells whether an executor changes files on a device that is
+// limited to certain directories. Codex does, and Claude in one directory at
+// most. A device that does not say which is taken to let it.
+func changesFreely(ctx context.Context, h *Hub, sess domain.Session) bool {
+	n, err := h.store.GetNode(ctx, sess.NodeID)
+	if err != nil || sess.Harness != domain.HarnessCC {
+		return true
+	}
+	for _, on := range n.Harnesses {
+		if dir, told := on.Capabilities["edits"].(string); told && on.Harness == sess.Harness {
+			return dir != "" && dir == sess.CWD
+		}
+	}
+	return true
+}
+
 // actualTier is what a session works with where that is not what its
 // conversation is set to, and why.
 type actualTier struct {
@@ -173,13 +201,31 @@ type actualTier struct {
 	Note string                `json:"note"`
 }
 
+// tierNote is the same in words, empty if there is nothing to say.
+func tierNote(ctx context.Context, h *Hub, id domain.SessionID) string {
+	sess, err := h.store.GetSession(ctx, id)
+	if err != nil {
+		return ""
+	}
+	if now := tierInEffect(ctx, h, sess); now != nil {
+		return now.Note
+	}
+	return ""
+}
+
 func tierInEffect(ctx context.Context, h *Hub, sess domain.Session) *actualTier {
 	was, err := h.store.GetSystemState(ctx, actualKey(sess.ID))
 	if err != nil || was == "" {
 		return nil
 	}
-	name := feishuFriendlyHarnessName(string(sess.Harness))
+	name, now := feishuFriendlyHarnessName(string(sess.Harness)), domain.PermissionMode(was)
 	switch {
+	case was == tierGranted && sess.PermissionMode == domain.PermDefault && sess.Harness != domain.HarnessPi:
+		// Its own limits are all there is. The owner may count on being asked.
+		if changesFreely(ctx, h, sess) {
+			return &actualTier{Note: say.T("这台设备限定了目录，目录里的文件会直接改，不会先问")}
+		}
+		return &actualTier{Note: say.T("这台设备限定了目录，%s 在这里只能读，不会改文件，也不会来问你", name)}
 	case was == tierGranted && sess.PermissionMode == domain.PermAuto && sess.Harness != domain.HarnessPi:
 		return &actualTier{Note: say.T("这台设备限定了目录，按它自己的规则干活，「自动」在这里不起作用")}
 	case was == tierGranted:
@@ -194,7 +240,7 @@ func tierInEffect(ctx context.Context, h *Hub, sess domain.Session) *actualTier 
 	case was == tierUnknown:
 		return &actualTier{Mode: domain.PermDefault, Note: say.T("这台设备上的 Alex 版本旧，还没有「自动」，现在按「询问」执行。到设备页更新它")}
 	case sess.PermissionMode == domain.PermAuto && sess.Harness == domain.HarnessCC:
-		return &actualTier{Mode: domain.PermissionMode(was), Note: say.T("Claude 这次没能进入「自动」，现在按「询问」执行。常见原因是所选模型不支持，换一个模型再试")}
+		return &actualTier{Mode: now, Note: say.T("Claude 这次没能进入「自动」，现在按「%s」执行。常见原因是所选模型不支持，换一个模型再试", tierName(now))}
 	}
-	return &actualTier{Mode: domain.PermissionMode(was), Note: say.T("%s 没有按这一档启动，现在按「询问」执行", name)}
+	return &actualTier{Mode: now, Note: say.T("%s 没有按这一档启动，现在按「%s」执行", name, tierName(now))}
 }

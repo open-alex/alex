@@ -158,7 +158,9 @@ func TestGrantedNodeAdvertisesOnlyContainedTools(t *testing.T) {
 }
 
 // What a device says about Claude is what claudePermissionArgs then lets it do.
-func TestLimitedDeviceTellsWhereClaudeMayEdit(t *testing.T) {
+// Codex writes everywhere it was given, without asking, and the owner may think
+// that it asks. So the page has to know.
+func TestLimitedDeviceTellsWhereFilesAreChanged(t *testing.T) {
 	list := []domain.NodeHarness{{Harness: domain.HarnessCC}, {Harness: domain.HarnessCodex}}
 	for _, tc := range []struct {
 		name  string
@@ -174,10 +176,23 @@ func TestLimitedDeviceTellsWhereClaudeMayEdit(t *testing.T) {
 		if edits := got[0].Capabilities["edits"]; edits != tc.want {
 			t.Errorf("%s: Claude may edit %v, want %v", tc.name, edits, tc.want)
 		}
-		if got[1].Capabilities["edits"] != nil {
-			t.Errorf("%s: Codex keeps to the directories itself, and yet %v", tc.name, got[1].Capabilities)
+		want := any(nil)
+		if tc.grant != nil {
+			want = "/w"
+		}
+		if edits := got[1].Capabilities["edits"]; edits != want {
+			t.Errorf("%s: Codex may edit %v, want %v", tc.name, edits, want)
 		}
 	}
+}
+
+// Without this the Hub takes the device for an old one that cannot do auto.
+func TestDeviceTellsWhichTierTheProgramWorksIn(t *testing.T) {
+	_, h := connectStandIn(t, t.Context(), `echo '{"type":"system","subtype":"init","session_id":"native","permissionMode":"auto"}'; echo '{"type":"result","result":"完成"}'`)
+	h.send(protocol.MethodDispatchCommand, protocol.DispatchCommandParams{CommandID: "cmd", SessionID: "ses", Harness: domain.HarnessCC, UserPrompt: "干活", CWD: t.TempDir(), PermissionMode: domain.PermAuto})
+	h.wait("the tier it works in", func(m protocol.WireMessage) bool {
+		return strings.Contains(string(m.Params), protocol.EventSessionStarted) && strings.Contains(string(m.Params), `"permission_mode":"auto"`)
+	})
 }
 
 func TestLimitedDeviceSaysWhyItTurnsAJobDown(t *testing.T) {
@@ -210,8 +225,10 @@ func TestLimitedDeviceSaysWhyItTurnsAJobDown(t *testing.T) {
 func TestChatNetworkBoundaries(t *testing.T) {
 	p := protocol.DispatchCommandParams{ChatNetwork: true, Harness: domain.HarnessCodex, CWD: ".", ScopeRoots: []string{"."}, PermissionMode: domain.PermDefault}
 	d := &Daemon{}
-	if !d.chatNetwork(p) {
-		t.Fatal("ordinary chat offline")
+	for _, p.PermissionMode = range []domain.PermissionMode{domain.PermAuto, domain.PermDefault} {
+		if !d.chatNetwork(p) {
+			t.Fatalf("ordinary chat in %s offline", p.PermissionMode)
+		}
 	}
 	d.grant = &protocol.WorkspaceGrant{Loopback: true}
 	if d.chatNetwork(p) {

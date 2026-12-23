@@ -122,7 +122,12 @@ func (d *Daemon) availableHarnesses(list []domain.NodeHarness) []domain.NodeHarn
 			maps.Copy(caps, candidate.Capabilities)
 			candidate.Capabilities = caps
 		case domain.HarnessCodex: // under PermDefault, see adapter.TranslatePermission
+			// Under a grant it asks for what is outside, and changes files inside
+			// without a word.
 			caps := map[string]any{"asks": true}
+			if d.grant != nil {
+				caps["edits"] = d.grant.Work
+			}
 			maps.Copy(caps, candidate.Capabilities)
 			candidate.Capabilities = caps
 		}

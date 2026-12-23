@@ -98,9 +98,8 @@ func TestClaudeShowsWhatItsAutoModeStopped(t *testing.T) {
 // codexPeer answers like Codex 0.179.0 and keeps what it was sent.
 func codexPeer(t *testing.T, result, during string) (*CodexAdapter, func(method string) map[string]any) {
 	t.Helper()
-	file := filepath.Join(t.TempDir(), "sent")
 	a := NewCodexAdapter(script(t, `while read -r line; do
-printf '%s\n' "$line" >>"`+file+`"
+printf '%s\n' "$line" >>"$0.sent"
 id=$(expr "$line" : '.*"id":\([0-9]*\)')
 case "$line" in
 *thread/start*|*thread/resume*) echo '{"id":'$id',"result":{"thread":{"id":"native"}`+result+`}}' ;;
@@ -112,22 +111,31 @@ case "$line" in
 esac; done`), "")
 	return a, func(method string) map[string]any {
 		t.Helper()
-		raw, err := os.ReadFile(file)
-		if err != nil {
-			t.Fatal(err)
+		all := asked(t, a, method)
+		if len(all) == 0 {
+			t.Fatalf("no %s", method)
 		}
-		for line := range strings.Lines(string(raw)) {
-			var msg struct {
-				Method string
-				Params map[string]any
-			}
-			if json.Unmarshal([]byte(line), &msg) == nil && msg.Method == method {
-				return msg.Params
-			}
-		}
-		t.Fatalf("no %s", method)
-		return nil
+		return all[0]
 	}
+}
+
+// asked is everything a codexPeer was sent by that name.
+func asked(t *testing.T, a *CodexAdapter, method string) (all []map[string]any) {
+	t.Helper()
+	raw, err := os.ReadFile(a.BinaryPath + ".sent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for line := range strings.Lines(string(raw)) {
+		var msg struct {
+			Method string
+			Params map[string]any
+		}
+		if json.Unmarshal([]byte(line), &msg) == nil && msg.Method == method {
+			all = append(all, msg.Params)
+		}
+	}
+	return all
 }
 
 const codexAsAsked = `,"approvalsReviewer":"auto_review","approvalPolicy":"on-request","sandbox":{"type":"workspaceWrite"}`
@@ -176,6 +184,41 @@ func TestCodexStartsInTheTierItWasGiven(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// Codex stays up between the turns of a conversation. What it said when that
+// began holds for every one of them, not what the Hub goes on asking for.
+func TestCodexStaysInTheTierItSaid(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		says     string
+		works    domain.PermissionMode
+		sandbox  string
+		reviewer any
+	}{
+		"auto": {codexAsAsked, domain.PermAuto, "workspaceWrite", nil},
+		"asks": {`,"approvalsReviewer":"user","approvalPolicy":"on-request","sandbox":{"type":"workspaceWrite"}`, domain.PermDefault, "readOnly", "user"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			a, _ := codexPeer(t, tc.says, "")
+			req := protocol.AdapterStartRequest{PermissionMode: domain.PermAuto, ScopeRoots: []string{"/work"}, ChatNetwork: true, CWD: t.TempDir()}
+			for n := 1; n <= 3; n++ {
+				if got := find(turn(t, a, req), "started", "").PermissionMode; got != tc.works {
+					t.Errorf("turn %d reports %q, want %q", n, got, tc.works)
+				}
+			}
+			begun := asked(t, a, "turn/start")
+			if len(begun) != 3 || len(asked(t, a, "thread/start")) != 1 {
+				t.Fatalf("%d turns, and the conversation was opened %d times", len(begun), len(asked(t, a, "thread/start")))
+			}
+			for n, params := range begun {
+				if policy, _ := params["sandboxPolicy"].(map[string]any); policy["type"] != tc.sandbox || params["approvalsReviewer"] != tc.reviewer {
+					t.Errorf("turn %d began with %v", n+1, params)
+				}
+			}
+		})
 	}
 }
 

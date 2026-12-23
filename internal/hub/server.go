@@ -1114,6 +1114,7 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 			if err := noteTier(ctx, h, sess, p.PermissionMode); err != nil {
 				return err
 			}
+			h.feishuLive.OnTier(ctx, sess.ID)
 		}
 		if p.Checkpoint && p.CLISessionRef != "" && meta.Command != "" {
 			if err := h.store.EnableContinuation(ctx, meta.Command, sess.ID); err != nil {

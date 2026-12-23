@@ -187,6 +187,7 @@ func (m *feishuLiveManager) newTurn(ctx context.Context, client FeishuRichClient
 			State:      FeishuTurnStateRunning,
 			Phase:      say.T("正在处理…"),
 			Notice:     res.Notice,
+			Tier:       tierNote(ctx, m.hub, res.SessionID),
 			WebURL:     webURL,
 			Restricted: target.Restricted,
 		},
@@ -209,7 +210,7 @@ func (t *feishuLiveTurn) handOn(next *feishuLiveTurn) {
 	shown := cloneTurnSnapshot(t.snap)
 	shown.Notice = strings.TrimSpace(shown.Notice + "\n\n" + next.snap.Notice)
 	next.snap, next.finalText, next.receipts, next.startedAt = shown, t.finalText, t.receipts, t.startedAt
-	t.snap.State, t.snap.Notice, t.snap.Tools, t.snap.Thinking = FeishuTurnStateMerged, "", nil, nil
+	t.snap.State, t.snap.Notice, t.snap.Tier, t.snap.Tools, t.snap.Thinking = FeishuTurnStateMerged, "", "", nil, nil
 	t.finalText, t.finished = say.T(feishuMerged), true
 	t.mu.Unlock()
 	t.wake(true)
@@ -270,6 +271,7 @@ func (m *feishuLiveManager) carryOn(from domain.SessionID, res SendResult) {
 // was somebody else's before. Words said into that turn may have a card with
 // that session already, and the later ones get the answer.
 func (m *feishuLiveManager) move(t *feishuLiveTurn, res SendResult) bool {
+	tier := tierNote(t.ctx, m.hub, res.SessionID)
 	m.mu.Lock()
 	first := m.open(res.SessionID)
 	t.mu.Lock()
@@ -278,7 +280,7 @@ func (m *feishuLiveManager) move(t *feishuLiveTurn, res SendResult) bool {
 		t.sessionID, t.moved = res.SessionID, true
 		t.snap.SessionID, t.snap.NodeName, t.snap.Harness, t.snap.Model = string(res.SessionID), res.NodeName, string(res.Harness), res.Model
 		t.snap.Notice, t.snap.Markdown, t.finalText = strings.TrimSpace(res.Notice+"\n\n"+strings.Join(t.receipts, "\n\n")), "", ""
-		t.snap.Waits = ""
+		t.snap.Waits, t.snap.Tier = "", tier
 		if first != nil {
 			t.snap.Notice = "" // it is on the other one
 			first.handOn(t)
@@ -567,8 +569,8 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 		if finalText == "" && snap.State == FeishuTurnStateFailed {
 			finalText = snap.ErrorMessage
 		}
-		if snap.Notice != "" && !target.Restricted {
-			finalText = strings.TrimSpace(finalText + "\n\n> " + strings.ReplaceAll(snap.Notice, "\n", "\n> ")) // the phone previews the beginning
+		if aside := strings.TrimSpace(snap.Notice + "\n\n" + snap.Tier); aside != "" && !target.Restricted {
+			finalText = strings.TrimSpace(finalText + "\n\n> " + strings.ReplaceAll(aside, "\n", "\n> ")) // the phone previews the beginning
 		}
 		replyWebURL := snap.WebURL
 		if snap.State == FeishuTurnStateCompleted && utf8.RuneCountInString(finalText) <= replyFlatThresholdRunes {
@@ -717,6 +719,26 @@ func (m *feishuLiveManager) OnToolCompleted(_ domain.ThreadID, sessionID domain.
 	}
 	t.mu.Unlock()
 	t.wake(true)
+}
+
+// OnTier shows what a session works with where that is not what was chosen, or
+// takes it back.
+func (m *feishuLiveManager) OnTier(ctx context.Context, id domain.SessionID) {
+	if m == nil {
+		return
+	}
+	t := m.running(id)
+	if t == nil {
+		return
+	}
+	note := tierNote(ctx, m.hub, id)
+	t.mu.Lock()
+	changed := t.snap.Tier != note
+	t.snap.Tier = note
+	t.mu.Unlock()
+	if changed {
+		t.wake(true)
+	}
 }
 
 // OnActivityNote records a short status/thinking note and nudges an immediate refresh.

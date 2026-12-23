@@ -44,11 +44,16 @@ func (m *mockFeishuOpenAPI) mark(id string) string {
 	return strings.Join(on, "+")
 }
 
-// shows is what a card with the process says after its last update, which may
-// replace only its text. The mock gives every card its own number.
+// shows is what a card with the process says now. Its last update may have
+// replaced only its text. The mock numbers the cards as they are made.
 func (m *mockFeishuOpenAPI) shows(card string) string {
-	last := ""
+	last, made := "", 0
 	for _, c := range m.snapshotCalls() {
+		if c.Method == http.MethodPost && c.Path == "/open-apis/cardkit/v1/cards" {
+			if made++; card == fmt.Sprint("card_ck_", made) {
+				last = cardWords(c.Body)
+			}
+		}
 		if c.Method == http.MethodPut && (strings.HasSuffix(c.Path, "/cards/"+card) || strings.Contains(c.Path, "/cards/"+card+"/")) {
 			last = cardWords(c.Body)
 		}

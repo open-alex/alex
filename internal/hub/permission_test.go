@@ -550,11 +550,13 @@ func TestShownTierIsTheOneInEffect(t *testing.T) {
 		"ask":                      {"default", "cc", says("default"), "", ""},
 		"full access":              {"bypass", "cc", says("bypass"), "", ""},
 		"auto it does not have":    {"auto", "cc", says("default"), "default", "Claude 这次没能进入「自动」"},
-		"full access it drops":     {"bypass", "agy", says("default"), "default", "没有按这一档启动"},
+		"auto, but it only reads":  {"auto", "cc", says("plan"), "plan", "Claude 这次没能进入「自动」，现在按「只读」执行"},
+		"full access it drops":     {"bypass", "agy", says("default"), "default", "没有按这一档启动，现在按「询问」执行"},
+		"full access, to auto":     {"bypass", "agy", says("auto"), "auto", "没有按这一档启动，现在按「自动」执行"},
 		"an old device in auto":    {"auto", "cc", map[string]any{}, "default", "更新"},
 		"an old device in ask":     {"default", "cc", map[string]any{}, "", ""},
 		"a device under a grant":   {"auto", "cc", says(""), "", "限定了目录"},
-		"a grant, asking":          {"default", "cc", says(""), "", ""},
+		"a grant, asking":          {"default", "cc", says(""), "", "目录里的文件会直接改，不会先问"},
 		"a program that only chat": {"auto", "pi", says(""), "", ""},
 	} {
 		t.Run(name, func(t *testing.T) {

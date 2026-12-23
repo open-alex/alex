@@ -69,6 +69,7 @@ type FeishuTurnCardSnapshot struct {
 	State        FeishuTurnState
 	Phase        string
 	Notice       string // why this turn runs in a new session
+	Tier         string // what it works with instead of the chosen permission, see tierInEffect
 	Waits        string // why a turn that has come to its end is still running
 	Markdown     string
 	ErrorMessage string
@@ -592,6 +593,11 @@ func BuildFeishuTurnBodyMarkdown(snap FeishuTurnCardSnapshot, opts FeishuTurnCar
 	if snap.Notice != "" && !snap.Restricted {
 		line := feishuFormatFontLines(snap.Notice, "grey")
 		snap.Notice = ""
+		return line + "\n\n" + BuildFeishuTurnBodyMarkdown(snap, opts)
+	}
+	if snap.Tier != "" && !snap.Restricted {
+		line := feishuFormatFontLines(snap.Tier, "orange")
+		snap.Tier = ""
 		return line + "\n\n" + BuildFeishuTurnBodyMarkdown(snap, opts)
 	}
 	if lines := blockedSteps(snap); lines != "" {
