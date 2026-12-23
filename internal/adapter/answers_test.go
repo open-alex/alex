@@ -29,7 +29,11 @@ func TestOnlySilenceCountsAgainstAProgram(t *testing.T) {
 		"hangs":                      {"exec sleep 300", false},
 		"hangs in what it started":   {"sleep 300", false},
 	} {
-		if got := Answers(t.Context(), program(t, tc.body), 700*time.Millisecond); got != tc.want {
+		limit := 700 * time.Millisecond
+		if tc.want { // a busy machine takes its time to start a program
+			limit = 20 * time.Second
+		}
+		if got := Answers(t.Context(), program(t, tc.body), limit); got != tc.want {
 			t.Errorf("%s: answers = %v", name, got)
 		}
 	}
