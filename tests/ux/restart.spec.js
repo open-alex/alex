@@ -418,8 +418,8 @@ test("在设置里选的权限重启后还在，网页和飞书私聊新开的�
           await page.goto(url + "/settings?section=permission");
           await page.locator("label", { hasText: next }).click();
           if (next === "完全放开") await page.getByRole("alertdialog").getByRole("button", { name: "换到「完全放开」" }).click();
-          await expect(page.getByRole("radio", { name: new RegExp("^" + next) })).toBeChecked();
-          await expect(page.locator("fieldset[data-permission]")).toBeEnabled();
+          // The dot moves before Alex has answered; this is the level that it has saved.
+          await expect(page.locator(`[data-permission="${{ 询问: "default", 自动: "auto", 完全放开: "bypass" }[next]}"]`)).toBeVisible();
         }
         await page.goto("about:blank");
       } finally {

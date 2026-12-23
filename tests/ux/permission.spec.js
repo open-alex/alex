@@ -69,12 +69,19 @@ for (const width of [390, 1440]) {
     await expect(heard(page, "auto")).toHaveCount(2);
   });
 
-  test(width + "px 完全放开要先看过风险再确认，取消就不变，群聊还是只读", async ({ page, request }) => {
+  test(width + "px 完全放开要先看过风险再确认，取消就不变，群聊还是只读", async ({ page, request, site }) => {
     await page.setViewportSize({ width, height: 880 });
-    const bare = await request.patch("/api/v1/config", { data: { default_permission: "bypass" } });
-    expect([bare.status(), await bare.text()]).toEqual([409, expect.stringContaining("先确认")]);
-
     await page.goto("/settings?section=permission");
+    const body = (more) => JSON.stringify({ default_permission: "bypass", ...more });
+    const unread = await page.evaluate(async (body) => {
+      const r = await fetch("/api/v1/config", { method: "PATCH", headers: { "Content-Type": "application/json", "X-Alex-Web": "1" }, body });
+      return [r.status, await r.text()];
+    }, body());
+    expect(unread).toEqual([409, expect.stringContaining("先确认")]);
+    // A program on the same machine, as the command line is one.
+    const program = await fetch(site.hub + "/api/v1/config", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: body({ confirmed: true }) });
+    expect([program.status, await program.text()]).toEqual([403, expect.stringContaining("请在网页的设置里改")]);
+
     const dialog = page.getByRole("alertdialog");
     await page.locator('[data-tier="bypass"]').click();
     await expect(dialog).toContainText("推送代码，都不再问你");
