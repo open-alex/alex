@@ -1122,6 +1122,7 @@ func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEven
 		bounded, truncated, _ := domain.BoundTaskReport(ev.Text, ref)
 		d.recordAndSend(ctx, ev.SessionID, protocol.EventAssistantMessage, map[string]any{
 			"text":           bounded,
+			"last_answer":    ev.LastAnswer,
 			"truncated":      truncated,
 			"transcript_ref": ref,
 		})

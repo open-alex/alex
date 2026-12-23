@@ -37,6 +37,13 @@ func startAdvanceTest(t *testing.T, steps int) (*Store, domain.MissionID) {
 
 func finishAdvanceTest(t *testing.T, s *Store, mid domain.MissionID, text string, intervene func(string)) MissionMailboxItem {
 	t.Helper()
+	return finishAdvanceAnswers(t, s, mid, []string{text}, intervene)
+}
+
+// finishAdvanceAnswers gives all the answers of a turn in one message, as Claude does.
+func finishAdvanceAnswers(t *testing.T, s *Store, mid domain.MissionID, answers []string, intervene func(string)) MissionMailboxItem {
+	t.Helper()
+	text := strings.Join(answers, "\n\n")
 	ctx := t.Context()
 	item, err := s.ClaimNextMissionMailboxItem(ctx, mid)
 	if err != nil || item == nil {
@@ -53,7 +60,7 @@ func finishAdvanceTest(t *testing.T, s *Store, mid domain.MissionID, text string
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := s.LinkMissionReply(ctx, mid, item.ID, "ses", msg.ID); err != nil {
+		if err := s.LinkMissionReply(ctx, mid, item.ID, "ses", msg.ID, len(text)-len(answers[len(answers)-1])); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -204,27 +211,34 @@ func TestAdvanceRequiresEvidence(t *testing.T) {
 	}
 }
 
-// Claude speaks again once a command in the background is done, and all it said
-// is one reply. What it said last is what it decided.
+// Claude may have answered before, while a command was running. The step ends with
+// its last answer. A decision within other words may be quoted, so it is not one.
 func TestAdvanceReadsTheLastAnswer(t *testing.T) {
 	const words = "测试在后台跑，跑完告诉你结果。"
+	const quote = "没有通过，第 3 个用例还在失败。上一次的记录 last-run.json 里写的是：\n\n" + passOne
 	for _, c := range []struct {
-		name, reply string
-		status      domain.TaskStatus
+		name    string
+		answers []string
+		status  domain.TaskStatus
 	}{
-		{"words, then the decision", words + "\n\n" + passOne, domain.TaskDone},
-		{"long words, then the decision", strings.Repeat(words, 200) + "\n\n" + passOne, domain.TaskDone},
-		{"another decision before it", failOne + "\n\n" + passOne, domain.TaskDone},
-		{"the decision over several lines", words + "\n\n{\n  \"action\": \"passed\",\n  \"summary\": \"已核对\",\n  \"evidence\": \"go test PASS\"\n}\n", domain.TaskDone},
-		{"words after the decision", passOne + "\n\n" + words, domain.TaskBlocked},
-		{"more on the line of the decision", words + "\n\n" + passOne + " 应该没问题", domain.TaskBlocked},
-		{"a decision within the words", words + passOne, domain.TaskBlocked},
-		{"a decision that is not one", words + "\n\n" + `{"action":"passed","summary":"已核对","evidence":"go test PASS","node":"other"}`, domain.TaskBlocked},
+		{"words, then the decision", []string{words, passOne}, domain.TaskDone},
+		{"long words, then the decision", []string{strings.Repeat(words, 200), passOne}, domain.TaskDone},
+		{"another decision before it", []string{passOne, failOne}, domain.TaskFailed},
+		{"a quote before it", []string{quote, failOne}, domain.TaskFailed},
+		{"the decision over several lines", []string{words, "{\n  \"action\": \"passed\",\n  \"summary\": \"已核对\",\n  \"evidence\": \"go test PASS\"\n}\n"}, domain.TaskDone},
+		{"words after the decision", []string{passOne, words}, domain.TaskBlocked},
+		{"more on the line of the decision", []string{words, passOne + " 应该没问题"}, domain.TaskBlocked},
+		{"what a file says", []string{quote}, domain.TaskBlocked},
+		{"what a file says, after other words", []string{words, quote}, domain.TaskBlocked},
+		{"what a file says, after its own decision", []string{failOne, quote}, domain.TaskBlocked},
+		{"what it would say", []string{"测试还没跑完，现在不能下结论。全部通过的话我会这样回：\n\n" + passOne}, domain.TaskBlocked},
+		{"what it would say, in a fence", []string{"测试还没跑完。通过的话会是：\n\n```json\n" + passOne + "\n```"}, domain.TaskBlocked},
+		{"a decision that is not one", []string{words, `{"action":"passed","summary":"已核对","evidence":"go test PASS","node":"other"}`}, domain.TaskBlocked},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			s, mid := startAdvanceTest(t, 5)
 			finishAdvanceTest(t, s, mid, planOne, nil)
-			finishAdvanceTest(t, s, mid, c.reply, nil)
+			finishAdvanceAnswers(t, s, mid, c.answers, nil)
 			tasks, err := s.ListTasksByMission(t.Context(), mid)
 			if err != nil || len(tasks) != 1 || tasks[0].Status != c.status {
 				t.Fatalf("%+v %v", tasks, err)

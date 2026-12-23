@@ -208,18 +208,37 @@ func TestRecognitionOwnerScope(t *testing.T) {
 	}
 }
 
-// Claude may have said something while a command was running in the background.
+// Claude may have answered before, while a command was running. Its last answer
+// is the suggestion. One within other words may be quoted.
 func TestProjectAnswerIsTheLastOne(t *testing.T) {
-	h := newTestHub(t)
+	const words = "我先看一遍清单。"
+	h, mac := ownerDesk(t)
 	inv := repositoryState{Nodes: []repositoryNode{{Node: "a", Data: protocol.RepositoryInventory{Copies: []protocol.RepositoryIdentity{{Path: "/demo/first", Main: "/demo/first", Remote: "example.invalid/org/first", DiscoveryOnly: true}}}}}}
 	if err := h.saveRepoState(t.Context(), &inv); err != nil {
 		t.Fatal(err)
 	}
 	id := inv.groups()[0].ID
 	object := `{"primary_id":"` + id + `","reasons":{"` + id + `":"名称相同"}}`
-	for _, text := range []string{object, "```json\n" + object + "\n```", "我先看一遍清单。\n\n" + object, "我先看一遍清单。\n\n```json\n" + object + "\n```"} {
-		if got := h.collectProjectAnswer(t.Context(), "th", "ses", projectRecognition{Name: "First", Revision: inv.Revision}, text); !strings.Contains(got, "名称相同") {
-			t.Errorf("%s\nwas read as %s", text, got)
+	fenced := "```json\n" + object + "\n```"
+	for i, c := range []struct {
+		answers []string
+		read    bool
+	}{
+		{[]string{object}, true}, {[]string{fenced}, true}, {[]string{words, object}, true}, {[]string{words, fenced}, true},
+		{[]string{words + "\n\n" + object}, false}, {[]string{object, words}, false},
+	} {
+		res := chat(t, h, "认一下仓库", map[string]string{"harness": "cc"})
+		run := mac.dispatched(i + 1)
+		h.mu.Lock()
+		in := h.turnPrompt[run.SessionID]
+		in.extensionOwner, in.recognition = true, &projectRecognition{Name: "First", Revision: inv.Revision}
+		h.turnPrompt[run.SessionID] = in
+		h.mu.Unlock()
+		text := strings.Join(c.answers, "\n\n")
+		mac.event(run.SessionID, protocol.EventAssistantMessage, ending(run, map[string]any{"text": text, "last_answer": len(text) - len(c.answers[len(c.answers)-1])}))
+		if got := openThread(t, h, res.ThreadID).said(); strings.Contains(got, "名称相同") != c.read || strings.Contains(got, "没有收到可核对的仓库关联依据") == c.read {
+			t.Errorf("%q\nwas read as %s", c.answers, got)
 		}
+		mac.done(run)
 	}
 }

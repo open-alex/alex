@@ -54,6 +54,7 @@ type AdapterEvent struct {
 	SessionID      domain.SessionID
 	Kind           string // "started", "delta", "message", "tool_started", "tool_completed", "activity", "approval", "usage", "compacted", "completed", "error"
 	Text           string
+	LastAnswer     int // of "message": where the last of several answers in Text begins
 	CLISessionID   string
 	CLIResumeCmd   string
 	ToolCallID     string

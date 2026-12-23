@@ -368,7 +368,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 	}
 	answer := strings.Join(answers, "\n\n")
 	if answer != "" { // Claude may take a while to leave
-		c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "message", Text: answer})
+		c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "message", Text: answer, LastAnswer: len(answer) - len(answers[len(answers)-1])})
 	}
 	err = cmd.Wait()
 	report(used.unfinished())

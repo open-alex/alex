@@ -60,12 +60,12 @@ func (s *Store) editRun(ctx context.Context, mid domain.MissionID, id string, ed
 
 // A completed CLI session can have many turns. Do not infer the reply from
 // timestamps or from the last message on a thread.
-func (s *Store) LinkMissionReply(ctx context.Context, mid domain.MissionID, id string, sid domain.SessionID, msg domain.MessageID) error {
+func (s *Store) LinkMissionReply(ctx context.Context, mid domain.MissionID, id string, sid domain.SessionID, msg domain.MessageID, last int) error {
 	return s.editRun(ctx, mid, id, func(it *MissionMailboxItem) error {
 		if it.SessionID != sid || it.CommandID != id {
 			return say.Errorf("执行记录与会话不匹配")
 		}
-		it.ReplyID = msg
+		it.ReplyID, it.LastAnswer = msg, last
 		return nil
 	})
 }
