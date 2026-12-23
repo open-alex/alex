@@ -30,8 +30,6 @@ jobs:
       - uses: golangci/golangci-lint-action@v7
         with:
           version: v2.15.0
-      - name: Tests with race detector
-        run: go test -race -count=1 ./...
       - name: Check release binary and offline evaluation
         run: |
           go build -ldflags "-X github.com/open-alex/alex/internal/version.Commit=$GITHUB_SHA" -o bin/alex ./cmd/alex
@@ -45,3 +43,46 @@ jobs:
           trap 'kill "$hub"' EXIT
           curl --retry 8 --retry-connrefused --fail http://127.0.0.1:19740/healthz
           curl -fsS http://127.0.0.1:19740/ | grep -F '<title>Alex</title>'
+
+  # internal/hub takes about as long as all other packages together, so each half
+  # has a machine of its own. The regression runs the same script.
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [hub, rest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          # A cache apart from the other job, which compiles nothing with the race detector.
+          cache-dependency-path: |
+            go.sum
+            tests/ux/go-tests.sh
+      - name: Tests with race detector
+        shell: bash
+        # Pi is not installed here. Its protocol is replayed all the same.
+        run: bash tests/ux/go-tests.sh ${{ matrix.part }} | tee "$RUNNER_TEMP/events.jsonl" | python3 tests/ux/gates.py "$RUNNER_TEMP" --part --without TestPiNativeLoopback
+      - uses: actions/upload-artifact@v4
+        with:
+          name: events-${{ matrix.part }}
+          path: ${{ runner.temp }}/events.jsonl
+          retention-days: 1
+
+  # One of them may lose a test, or both may leave out the same. Together they
+  # have to have run every test there is, and every gate of a release.
+  gates:
+    needs: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: parts
+      - name: Every test and every gate
+        shell: bash
+        run: cat parts/*/events.jsonl | python3 tests/ux/gates.py "$RUNNER_TEMP" --without TestPiNativeLoopback

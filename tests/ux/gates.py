@@ -1,10 +1,20 @@
-"""Translate go test -json into a release-gate receipt. A skip never counts as a pass."""
+"""Translate go test -json into a release-gate receipt. A skip never counts as a pass.
+
+  --part            the events of one part of go-tests.sh, which cannot have every gate
+  --without NAMES   tests that may be skipped here because what they need is not installed
+"""
+import argparse
 import json
 import re
 import sys
 from pathlib import Path
 
-out = Path(sys.argv[1])
+parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+parser.add_argument("out", type=Path)
+parser.add_argument("--part", action="store_true")
+parser.add_argument("--without", nargs="+", default=[])
+args = parser.parse_args()
+out = args.out
 milestones = {
     "v0.1": [f"G{i:02d}" for i in range(1, 13)],
     "v0.2": ["G21", *[f"G{i}" for i in range(23, 29)]],
@@ -182,11 +192,14 @@ milestones["v0.5"] = [key for key in extra.values() if key.startswith("V05_")]
 milestones["v3.0"] = [key for key in extra.values() if key.startswith("Alex3_")]
 skipped = []
 failed = []
+listed, ended = set(), set()
 with (out / "go-events.jsonl").open("w") as events:
     for line in sys.stdin:
         record = json.loads(line)
         action = record.get("Action")
         name = record.get("Test", "")
+        if action == "listed":
+            listed.add((record["Package"], name))
         if action == "output":
             if not name or record.get("Output","").startswith(("--- FAIL", "    ", "panic:", "WARNING:")):
                 print(record["Output"], end="")
@@ -194,6 +207,8 @@ with (out / "go-events.jsonl").open("w") as events:
         if action not in {"pass", "skip", "fail"}:
             continue
         events.write(line)
+        if name and "/" not in name:
+            ended.add((record["Package"], name))
         if action == "skip" and name:
             skipped.append(name)
         if action == "fail":
@@ -218,11 +233,18 @@ if not any("three_failure" in n for n in required["G06"]):
     missing.append("G06_auto_pause")
 if not any(n.startswith("TestScenariosS/") for n in required["G06"]):
     missing.append("G06_watchdog")
+if args.part:
+    missing = []
+else:
+    failed += [f"{name} was not run" for _, name in sorted(listed - ended)]
+if not listed:
+    failed.append("the tests were not listed")
 # These need a real model or executor; tests/live runs them on purpose.
 live = {"TestScenariosLive", "TestLive", "TestLivePlaces", "TestLiveOpenConversation", "TestAskOnceLive"}
-unexpected = sorted(n for n in set(skipped) if n.split("/")[0] not in live)
-report = dict(scope="offline", milestones=milestones, passed=required, skipped=skipped, unexpected=unexpected, missing=missing, failed=failed)
+unexpected = sorted(n for n in set(skipped) if n.split("/")[0] not in live and n not in args.without)
+report = dict(scope="offline", tests=len(listed), ended=len(ended), milestones=milestones, passed=required, skipped=skipped, unexpected=unexpected, missing=missing, failed=failed)
 (out / "gates.json").write_text(json.dumps(report, ensure_ascii=False, indent=2))
+print(len(listed), "Go tests,", len(ended), "came to an end" + (" in this part" if args.part else ""))
 print("Gate receipt", out / "gates.json", "missing", missing, "failed", failed, "skipped", skipped, "unexpected", unexpected)
 if missing or failed or unexpected:
     sys.exit(1)
