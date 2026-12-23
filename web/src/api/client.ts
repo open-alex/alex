@@ -771,6 +771,8 @@ export interface MissionDetail {
     steps: number;
     open_tasks?: number;
     unchecked?: number;
+    /** Why it cannot be called done right now. The Hub refuses it until then. */
+    unfinished?: string;
     checklist?: DeliveryCheck[];
   };
   mission: MissionInfo;
@@ -1246,10 +1248,10 @@ export const api = {
     reqJSON<{ approval_id: string; approved: boolean; saved: string }>(`/api/v1/approvals/${encodeURIComponent(id)}/resolve`, {
       method: "POST",
       body: JSON.stringify({ approved, resolver: "owner-web" }),
-    }),
-  telemetry: () => reqJSON<TelemetrySummary>("/api/v1/telemetry"),
     }).catch((e: Error) => {
       throw noReply(e) ? new HubError(t`没收到回音，请看它还在不在等批准`, 0) : e;
+    }),
+  telemetry: () => reqJSON<TelemetrySummary>("/api/v1/telemetry"),
   telemetryUsage: (range: "24h" | "7d" | "30d" | "90d" = "7d") =>
     reqJSON<TelemetryUsageReport>(`/api/v1/telemetry/usage?range=${encodeURIComponent(range)}`),
   capabilities: () =>

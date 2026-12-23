@@ -482,6 +482,7 @@ function Work({
       ? wait.title
       : t.Title;
   const last = history[0];
+  const unfinished = data.delivery?.unfinished;
 
   const [section, setSection] = useState(0);
   const [full, setFull] = useState(false);
@@ -927,13 +928,15 @@ function Work({
                     <p className={small}>{t`未单列验收条件，请根据目标核对结果。可在「调整目标」中补充。`}</p>
                   )}
                   {m.Status === "active" && (
-                    <div className="flex justify-end">
+                    <div className="flex flex-wrap items-center justify-end gap-3">
+                      {unfinished && <span className={small}>{unfinished}</span>}
                       <Button
                         size="sm"
                         variant="secondary"
                         icon={<CheckCircle2 size={15} />}
                         disabled={
                           disabled ||
+                          !!unfinished ||
                           change.isPending ||
                           checked.length !== criteria.length
                         }

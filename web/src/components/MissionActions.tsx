@@ -119,11 +119,7 @@ export function NewMission({
         />
         <TextArea
           label={t`验收条件（每行一条，可选）`}
-          placeholder={
-            project
-              ? t`若项目已托管，留空将采用项目的验收条件`
-              : t`例如，换设备后能接着上轮回答`
-          }
+          placeholder={t`例如，换设备后能接着上轮回答`}
           value={checks}
           onChange={(e) => setChecks(e.target.value)}
           minRows={2}
