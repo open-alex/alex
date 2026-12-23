@@ -22,22 +22,22 @@ import (
 )
 
 // The owner with a phone browser, a Feishu chat with Alex, and one device at
-// home. The test moves the clock by hand.
+// home. The test moves the clock on by hand. It also runs by itself, because the
+// store writes the real time down, and a slow machine takes some.
 type awayRig struct {
 	*testing.T
 	h      *Hub
 	mock   *mockFeishuOpenAPI
 	n      *ownerNotices
-	start  time.Time
 	passed atomic.Int64
 }
 
-func (r *awayRig) now() time.Time          { return r.start.Add(time.Duration(r.passed.Load())) }
+func (r *awayRig) now() time.Time          { return time.Now().UTC().Add(time.Duration(r.passed.Load())) }
 func (r *awayRig) forward(d time.Duration) { r.passed.Add(int64(d)) }
 
 func newAwayRig(t *testing.T) *awayRig {
 	t.Helper()
-	r := &awayRig{T: t, mock: newMockFeishuOpenAPI(t), start: time.Now().UTC()}
+	r := &awayRig{T: t, mock: newMockFeishuOpenAPI(t)}
 	h, cli := setupFeishuLiveHub(t, r.mock, true)
 	t.Cleanup(func() { h.StopFeishu(t.Context()) })
 	h.publicHubURL = "" // only the domain the owner logs in at is known
