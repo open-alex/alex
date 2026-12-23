@@ -303,22 +303,51 @@ func TestTrialThatGivesWayIsNotMissed(t *testing.T) {
 // The owner gives a daily task another time while today's run waits to begin. He has not
 // turned it off: that run goes on waiting, also if the device has no room once more.
 func TestAnotherTimeForADailyTaskKeepsWhatWaits(t *testing.T) {
-	h, mac, id, thread := keptWaiting(t, "cron")
-	changeTask(t, h, "PATCH", id, map[string]any{"schedule_expr": "0 21 * * *"})
-	sendWaiting(t.Context(), h)
-	busy(t, h, mac.dispatched(2))
-	if list := waitingIn(t, h, thread); len(list) != 1 {
-		t.Fatalf("waits: %+v\n%s", list, openThread(t, h, thread).said())
+	for name, fields := range map[string]map[string]any{
+		"daily":      {"schedule_expr": "0 21 * * *"},
+		"every hour": {"kind": "interval", "schedule_expr": "1h"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, mac, id, thread := keptWaiting(t, "cron")
+			changeTask(t, h, "PATCH", id, fields)
+			sendWaiting(t.Context(), h)
+			busy(t, h, mac.dispatched(2))
+			if list := waitingIn(t, h, thread); len(list) != 1 {
+				t.Fatalf("waits: %+v\n%s", list, openThread(t, h, thread).said())
+			}
+			sendWaiting(t.Context(), h)
+			cmd := mac.dispatched(3)
+			if cmd.ThreadID != thread {
+				t.Fatal("it runs somewhere else")
+			}
+			mac.done(cmd)
+			settled(t, h, thread)
+			if n := clocked(t, h, evening(60)); n != 1 {
+				t.Errorf("%d runs at the new time", n)
+			}
+		})
 	}
-	sendWaiting(t.Context(), h)
-	cmd := mac.dispatched(3)
-	if cmd.ThreadID != thread {
-		t.Fatal("it runs somewhere else")
+}
+
+// Alex has moved to another computer, and the owner turns his reminder on there. That is
+// not another time: the run he began by hand goes on waiting.
+func TestTurningAReminderOnKeepsWhatWaits(t *testing.T) {
+	h, mac := ownerDesk(t)
+	setTestNow(h, evening(-30))
+	id := newTask(t, h, map[string]any{"kind": "once", "schedule_expr": "2026-12-23 21:00"})
+	pressed(t, h, id)
+	cmd := mac.dispatched(1)
+	busy(t, h, cmd)
+	tr := must(h.store.GetTrigger(t.Context(), id))
+	tr.Enabled, tr.PausedByRestore = false, true
+	if err := h.store.UpdateTrigger(t.Context(), tr); err != nil {
+		t.Fatal(err)
 	}
-	mac.done(cmd)
-	settled(t, h, thread)
-	if n := clocked(t, h, evening(60)); n != 1 {
-		t.Errorf("%d runs at the new time", n)
+	if _, code, said := schedule(t, h, "POST", "/"+string(id)+"/resume", nil); code != http.StatusOK {
+		t.Fatalf("%d %s", code, said)
+	}
+	if list := waitingIn(t, h, cmd.ThreadID); len(list) != 1 || !listed(t, h, id).Enabled {
+		t.Errorf("waits: %+v\n%s", list, openThread(t, h, cmd.ThreadID).said())
 	}
 }
 
