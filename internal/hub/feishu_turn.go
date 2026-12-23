@@ -330,6 +330,9 @@ func fillFeishuReply(ctx context.Context, h *Hub, threadID domain.ThreadID, sess
 		return
 	}
 	if author == "condition" {
+		if state != "" { // it may have answered before that
+			id += "-end"
+		}
 		followUpInFeishu(ctx, h, threadID, "wake-"+id, text)
 		return
 	}

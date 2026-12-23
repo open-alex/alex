@@ -9,6 +9,7 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/store"
 )
 
 // Claude had answered before its account ran out. The page and Feishu keep the
@@ -221,6 +222,77 @@ func TestTheAnswerOutlivesTheDeviceProgram(t *testing.T) {
 			}
 			if said := s.ends(first.ThreadID, want).said(); strings.Count(said, answer) != 1 || !strings.Contains(said, told) {
 				t.Errorf("the page says\n%s", said)
+			}
+		})
+	}
+}
+
+// A wait that came true woke a conversation of Feishu, where no message is
+// waiting. Claude answered, and then its account ran out. The owner hears both,
+// each of them once.
+func TestAWokenConversationHearsTheAnswerAndTheEnd(t *testing.T) {
+	const answer = "手册改好了，测试在后台跑。"
+	for _, tc := range []struct {
+		name  string
+		words []string
+	}{
+		{"an answer, then the limit", []string{answer, "没做完：模型限流"}},
+		{"the limit at once", []string{"没做完：模型限流"}},
+		{"an answer", []string{answer}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, mac, _ := feishuDesk(t)
+			ctx := t.Context()
+			res := tellFeishu(t, h, "om_a", "整理值班手册")
+			mac.answers(mac.dispatched(1), "好")
+			ag, _, err := h.EnsureDefaults(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			m, _, err := h.store.CreateMission(ctx, domain.Mission{Title: "值班手册", AgentID: ag.ID}, "测试全部通过", nil, nil, "owner")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := h.store.Writer().ExecContext(ctx, "UPDATE threads SET mission_id=? WHERE id=?", m.ID, res.ThreadID); err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := h.store.EnqueueMissionMailbox(ctx, m.ID, store.MissionMailboxItem{Instruction: "接着做", AuthorID: "condition", ThreadID: res.ThreadID, NodeName: "mac", Harness: "cc"}); err != nil {
+				t.Fatal(err)
+			}
+			if _, sent, err := h.DispatchNextMissionItem(ctx, m.ID); err != nil || sent == nil {
+				t.Fatal(sent, err)
+			}
+			cmd := mac.dispatched(2)
+			if tc.words[0] == answer {
+				mac.event(cmd.SessionID, protocol.EventAssistantMessage, ending(cmd, map[string]any{"text": answer}))
+				h.attachPendingFeishuReply(ctx, res.ThreadID, cmd.SessionID, cmd.CommandID, answer) // the Hub went down before it had told the device
+			}
+			if last := tc.words[len(tc.words)-1]; last != answer {
+				mac.event(cmd.SessionID, protocol.EventSessionError, ending(cmd, map[string]any{"error_class": domain.ErrRateLimit, "message": "429"}))
+				closeFeishuTurn(ctx, h, res.ThreadID, cmd.SessionID, cmd.CommandID, last, last)
+			} else {
+				mac.event(cmd.SessionID, protocol.EventSessionCompleted, ending(cmd, map[string]any{}))
+			}
+			var got []string
+			rows, err := h.store.Reader().QueryContext(ctx, "SELECT json_extract(payload_json,'$.text') FROM outbox WHERE idempotency_key LIKE 'feishu-wake-%' ORDER BY rowid")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = rows.Close() }()
+			for rows.Next() {
+				var text string
+				if err := rows.Scan(&text); err != nil {
+					t.Fatal(err)
+				}
+				got = append(got, text)
+			}
+			if err := rows.Err(); err != nil || len(got) != len(tc.words) {
+				t.Fatalf("Feishu gets %q %v", got, err)
+			}
+			for i, want := range tc.words {
+				if !strings.HasPrefix(got[i], want) {
+					t.Errorf("message %d is %q, want %q", i+1, got[i], want)
+				}
 			}
 		})
 	}
