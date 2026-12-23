@@ -51,7 +51,7 @@ echo '{"type":"result","result":"完成"}'`), "/opt/alex")
 				t.Fatal(err)
 			}
 			args, config, _ := strings.Cut(string(b), "\n")
-			if got := strings.Contains(args, "--permission-prompt-tool mcp__owner__approve"); got != tc.asks {
+			if got := strings.Contains(args, "--permission-prompt-tool mcp__owner__approve --disallowedTools AskUserQuestion,EnterPlanMode,ExitPlanMode"); got != tc.asks {
 				t.Errorf("asks = %v: %s", got, args)
 			}
 			var cfg struct {
@@ -124,12 +124,6 @@ func TestWhatClaudeAsksForAndWhatItIsTold(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got := answer(); !strings.HasPrefix(got, `{"behavior":"deny","message":"本人没有同意`) {
-		t.Fatal(got)
-	}
-
-	// Its own question tool has nowhere to show choices.
-	ask(`{"tool_name":"AskUserQuestion","input":{"questions":[]}}`)
-	if got := answer(); !strings.Contains(got, "请直接在回答里问") {
 		t.Fatal(got)
 	}
 

@@ -111,7 +111,10 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 					}
 					args = append(args, "--mcp-config", f.Name(), "--allowedTools", "mcp__alex__*")
 					if asks {
-						args = append(args, "--permission-prompt-tool", ownerTools+protocol.AskOwnerTool)
+						// With someone to ask, Claude also gets tools that ask by showing
+						// choices or a plan. There is nowhere to show those.
+						args = append(args, "--permission-prompt-tool", "mcp__"+protocol.OwnerServer+"__"+protocol.AskOwnerTool,
+							"--disallowedTools", "AskUserQuestion,EnterPlanMode,ExitPlanMode")
 					}
 				}
 			}
@@ -194,7 +197,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 						id, _ := cb["id"].(string)
 						name, _ := cb["name"].(string)
 						tools[id] = name
-						if builtIn(name) {
+						if strings.HasPrefix(name, "mcp__alex__") {
 							continue
 						}
 						c.emit(protocol.AdapterEvent{
@@ -257,7 +260,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 							id, _ := m["id"].(string)
 							name, _ := m["name"].(string)
 							tools[id] = name
-							if builtIn(name) {
+							if strings.HasPrefix(name, "mcp__alex__") {
 								continue
 							}
 							inBytes, _ := json.Marshal(m["input"])
@@ -286,7 +289,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 						id, _ := m["tool_use_id"].(string)
 						name := tools[id]
 						delete(tools, id)
-						if builtIn(name) {
+						if strings.HasPrefix(name, "mcp__alex__") {
 							continue
 						}
 						isErr, _ := m["is_error"].(bool)

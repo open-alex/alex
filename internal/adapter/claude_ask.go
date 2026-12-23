@@ -4,19 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
 )
 
-const (
-	ownerTools = "mcp__" + protocol.OwnerServer + "__"
-	// Claude gives up on a silent tool after half an hour. The Hub settles every
-	// request within twelve hours, which this only has to outlast.
-	askTimeout = 24 * time.Hour
-)
+// Claude gives up on a silent tool after half an hour. The Hub settles every
+// request within twelve hours, which this only has to outlast.
+const askTimeout = 24 * time.Hour
 
 // question is one step Claude is holding back until the owner decides.
 type question struct {
@@ -31,11 +27,6 @@ func claudeAsks(req protocol.AdapterStartRequest) bool {
 	return req.Grant == nil && !req.OneShot && (mode == domain.PermDefault || mode == domain.PermAcceptEdits)
 }
 
-// builtIn is true for Alex's own tools, which the owner does not follow step by step.
-func builtIn(tool string) bool {
-	return strings.HasPrefix(tool, "mcp__alex__") || strings.HasPrefix(tool, ownerTools)
-}
-
 // Ask holds Claude's request until the owner decides or the turn is over, and
 // returns what --permission-prompt-tool expects.
 func (c *ClaudeAdapter) Ask(ctx context.Context, sid domain.SessionID, cwd string, request json.RawMessage) json.RawMessage {
@@ -45,9 +36,6 @@ func (c *ClaudeAdapter) Ask(ctx context.Context, sid domain.SessionID, cwd strin
 	}
 	if json.Unmarshal(request, &p) != nil || p.Tool == "" {
 		return refuse("没有说明要做什么，这一步没有执行。")
-	}
-	if p.Tool == "AskUserQuestion" {
-		return refuse("这里弹不出选项，请直接在回答里问。")
 	}
 	shown := map[string]any{"tool": p.Tool, "args": p.Input}
 	if command, _ := p.Input["command"].(string); command != "" {
