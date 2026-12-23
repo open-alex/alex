@@ -29,6 +29,8 @@ type decider struct {
 	asked []map[string]string // the options of each question
 	state []string
 	keys  []string
+	where map[string]string   // a sentence and what the device or project it names is called
+	wards []map[string]string // the devices and projects it was asked about
 }
 
 func newDecider(t *testing.T) *decider {
@@ -48,6 +50,25 @@ func newDecider(t *testing.T) *decider {
 		}
 		if err := json.NewDecoder(r.Body).Decode(&q); err != nil {
 			t.Error(err)
+		}
+		if _, ok := q.Questions["act"]; !ok {
+			answers := map[string]any{}
+			d.mu.Lock()
+			defer d.mu.Unlock()
+			for name, one := range q.Questions {
+				d.wards = append(d.wards, one.Criteria)
+				choice := "unsaid"
+				for id, means := range one.Criteria {
+					for said, called := range d.where {
+						if strings.Contains(q.State, said) && strings.Contains(means, called) {
+							choice = id
+						}
+					}
+				}
+				answers[name] = map[string]any{"choice": choice, "confidence": 0.9, "probabilities": map[string]float64{choice: 0.9}}
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"answers": answers})
+			return
 		}
 		means := q.Questions["act"].Criteria
 		d.mu.Lock()

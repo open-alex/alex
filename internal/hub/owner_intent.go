@@ -74,6 +74,9 @@ func (h *Hub) submitWeb(r *http.Request, req SendRequest, route bool) (SendResul
 		if result, handled, err := answerAsked(r.Context(), h, req); handled || err != nil {
 			return result, err
 		}
+		if !route {
+			hearPlace(r.Context(), h, &req, req.ThreadID)
+		}
 	}
 	if route {
 		return h.IntakeSend(r.Context(), req)
@@ -90,7 +93,7 @@ func inDefaultProject(ctx context.Context, h *Hub, req *SendRequest) error {
 	if req.ThreadID != "" || req.ownerBinding != webOwner || !h.verifiedOwner(ctx, req.ownerBinding) || req.missionItemID != "" || req.AgentName != "" || req.PersonaName != "" {
 		return nil
 	}
-	if req.PermissionMode == domain.PermPlan || req.PermissionMode == domain.PermBypass || req.CWD != "" && req.CWD != "." {
+	if req.PermissionMode == domain.PermPlan || req.PermissionMode == domain.PermBypass || req.CWD != "" && req.CWD != "." || req.ProjectID != "" {
 		return nil
 	}
 	// The private site does not drop a plain sentence into the default checkout
@@ -109,8 +112,12 @@ func inDefaultProject(ctx context.Context, h *Hub, req *SendRequest) error {
 			selected = n.ID
 		}
 	}
-	if project, ok := store.MatchProject(projects, selected, req.ScopeRoots); ok {
+	if project, ok := store.MatchProject(projects, selected, req.ScopeRoots); !ok {
+		return nil
+	} else if anyOf(req.Nodes).has(project.NodeID) {
 		req.NodeName, req.CWD = string(project.NodeID), project.Repository
+	} else if holds(ctx, h, project.ID, req.Nodes) { // the device they named has it too
+		req.ProjectID = project.ID
 	}
 	return nil
 }

@@ -270,7 +270,20 @@
    {"world": "四台", "say": "去 nas 找一下上个月的备份", "device": ["D4"], "project": ["unsaid"]},
    {"world": "四台", "say": "让 gpu-box 把这批图放大", "device": ["D3"], "project": ["unsaid"]},
    {"world": "四台", "say": "买个新笔记本预算多少合适", "device": ["unsaid"], "project": ["unsaid"]},
-   {"world": "四台", "say": "官网项目里搜一下还有没有旧电话", "device": ["unsaid"], "project": ["P1"]}
+   {"world": "四台", "say": "官网项目里搜一下还有没有旧电话", "device": ["unsaid"], "project": ["P1"]},
+   {"world": "两台", "say": "mbp 怎么又离线了", "device": ["unsaid"], "project": ["unsaid"]},
+   {"world": "两台", "say": "mbp 掉线了，帮我查查原因", "device": ["unsaid"], "project": ["unsaid"]},
+   {"world": "两台", "say": "mbp 还在线吗", "device": ["unsaid"], "project": ["unsaid"]},
+   {"world": "两台", "say": "mbp 什么时候能修好", "device": ["unsaid"], "project": ["unsaid"]},
+   {"world": "两台", "say": "mbp 上装了哪些执行器", "device": ["D2", "unsaid"], "project": ["unsaid"]},
+   {"world": "四台", "say": "gpu-box 连不上了，是不是网络的问题", "device": ["unsaid"], "project": ["unsaid"]},
+   {"world": "四台", "say": "笔记本合上盖子以后还会继续跑吗", "device": ["unsaid"], "project": ["unsaid"]},
+   {"world": "四台", "say": "重启一下 nas", "device": ["D4"], "project": ["unsaid"]},
+   {"world": "四台", "say": "交给笔记本", "device": ["D2"], "project": ["unsaid"]},
+   {"world": "四台", "say": "放到 mac 上跑", "device": ["D1 D2"], "project": ["unsaid"]},
+   {"world": "公司", "say": "studio 不在线的话就放小黑上", "device": ["D2"], "project": ["unsaid"]},
+   {"world": "两台", "say": "别用 mbp，它没电了", "device": ["unsaid", "D1"], "project": ["unsaid"]},
+   {"world": "两台", "say": "不要在本机跑", "device": ["D2"], "project": ["unsaid"]}
   ]
  }
 }

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"slices"
 	"strings"
@@ -220,6 +221,128 @@ func choose(ctx context.Context, h *Hub, c Classifier, ask func(stops bool) deci
 		}
 	}
 	return verdict{skipped: strings.Join(skipped, say.T("；")), took: h.now().Sub(from)}, errors.New(strings.Join(skipped, say.T("；")))
+}
+
+// nameable are the devices and projects the owner may name in a sentence.
+type nameable struct {
+	asked    []decide.Question
+	devices  map[string]domain.NodeID
+	projects map[string]string
+}
+
+// placesToName leaves out what is certain already, and a question with nothing
+// to choose from: it would only cost time. tid is the conversation the sentence
+// goes to, if that is known.
+func placesToName(ctx context.Context, h *Hub, req SendRequest, tid domain.ThreadID) (p nameable) {
+	open := nodeNamed(ctx, h, req.NodeName) == "" && len(req.Labels) == 0
+	begins := given(req.CWD) == "" && req.MissionID == "" && req.ProjectID == ""
+	if tid != "" {
+		last, err := h.store.GetLatestSessionByThread(ctx, tid)
+		if err == nil {
+			// The page sends along where the conversation is. That is no choice.
+			open = open || nodeNamed(ctx, h, req.NodeName) == last.NodeID
+			open, begins = open && atRest(h, last), false
+		}
+	}
+	const most = 40
+	var devices, projects []decide.Spot
+	p.devices, p.projects = map[string]domain.NodeID{}, map[string]string{}
+	if nodes, err := h.store.ListNodes(ctx); err == nil && open && len(nodes) > 1 && len(nodes) <= most {
+		for i, n := range nodes {
+			d := decide.Spot{ID: fmt.Sprintf("D%d", i+1), Name: n.Name, Known: aliases(n)}
+			if h.isLocalNode(ctx, n.ID) {
+				d.Known = append(d.Known, "本机", "the machine Alex runs on")
+			}
+			for k, v := range n.Labels {
+				switch {
+				case k == "host" && v != n.Name:
+					d.Known = append(d.Known, v)
+				case k != aliasLabel && k != "host" && k != "local" && v != "":
+					d.Has = append(d.Has, k+"="+v)
+				}
+			}
+			slices.Sort(d.Has)
+			devices, p.devices[d.ID] = append(devices, d), n.ID
+		}
+	}
+	if all, err := h.store.ListProjects(ctx); err == nil && begins && len(all) <= most {
+		for i, one := range all {
+			if len(one.Folders) == 0 {
+				continue
+			}
+			s := decide.Spot{ID: fmt.Sprintf("P%d", i+1), Name: one.Name}
+			for _, r := range one.Repositories {
+				for _, name := range []string{r.Alias, r.Name} {
+					if name != "" && name != one.Name && !slices.Contains(s.Known, name) {
+						s.Known = append(s.Known, name)
+					}
+				}
+			}
+			projects, p.projects[s.ID] = append(projects, s), one.ID
+		}
+	}
+	p.asked = decide.Where(devices, projects, bothEnds(req.Prompt, 600))
+	return p
+}
+
+// aliasLabel holds what else the owner calls a device.
+const aliasLabel = "alias"
+
+func aliases(n domain.Node) (names []string) {
+	for name := range strings.FieldsFuncSeq(n.Labels[aliasLabel], func(r rune) bool { return strings.ContainsRune("、,，;；", r) }) {
+		if name = strings.TrimSpace(name); name != "" {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+// bothEnds cuts the middle out of a long message. Where to do the work is said
+// first or last, and reading all of it would take the classifier too long.
+func bothEnds(text string, n int) string {
+	if r := []rune(text); len(r) > 2*n {
+		return string(r[:n]) + "\n…\n" + string(r[len(r)-n:])
+	}
+	return text
+}
+
+// heed takes over what the owner named. Several devices that fit are all kept.
+func (p nameable) heed(req *SendRequest, a map[string]decide.Answer) {
+	for _, id := range decide.Named(a[decide.Device]) {
+		req.Nodes = append(req.Nodes, p.devices[id])
+	}
+	if ids := decide.Named(a[decide.Project]); len(ids) == 1 {
+		req.ProjectID = p.projects[ids[0]]
+	}
+}
+
+// hearPlace is for a sentence whose conversation is certain: only the place is
+// left to ask about. It asks addresses only. An executor takes seconds and
+// costs quota, too much for every sentence of a conversation.
+func hearPlace(ctx context.Context, h *Hub, req *SendRequest, tid domain.ThreadID) {
+	c := readClassifier(ctx, h)
+	c.Candidates = slices.DeleteFunc(c.Candidates, func(c ClassifierCandidate) bool { return c.Endpoint == "" })
+	if !c.On || len(c.Candidates) == 0 || !ownWords(ctx, h, *req) {
+		return
+	}
+	p := placesToName(ctx, h, *req, tid)
+	if len(p.asked) == 0 {
+		return
+	}
+	q := p.asked[0]
+	q.Also = p.asked[1:]
+	if v, err := choose(ctx, h, c, func(bool) decide.Question { return q }); err == nil {
+		all := map[string]decide.Answer{q.Name: v.Answer}
+		maps.Copy(all, v.Also)
+		p.heed(req, all)
+	}
+}
+
+// ownWords tells whether the owner said it, and not to others. Only that is
+// sorted: what others say in a group is neither theirs to send elsewhere nor a
+// reason to stop the owner's work.
+func ownWords(ctx context.Context, h *Hub, req SendRequest) bool {
+	return h.verifiedOwner(ctx, req.ownerBinding) && (req.feishuRoute == nil || req.feishuRoute.ChatType == "p2p")
 }
 
 func askCandidate(ctx context.Context, h *Hub, c ClassifierCandidate, q decide.Question) (decide.Answer, error) {

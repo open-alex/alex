@@ -95,8 +95,8 @@ func Named(a Answer) (ids []string) {
 	return nil
 }
 
-// PlaceCase is a sentence with the places that count as right, "unsaid" if it
-// names none.
+// PlaceCase is a sentence with the places that count as right: "unsaid" if it
+// names none, "D1 D2" if either fits.
 type PlaceCase struct {
 	World   string   `json:"world"`
 	Say     string   `json:"say"`

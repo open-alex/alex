@@ -173,7 +173,7 @@ func TestPlacesAreSound(t *testing.T) {
 			t.Fatalf("%s in %s: no devices or no projects", c.Say, c.World)
 		}
 		for i, want := range [][]string{c.Device, c.Project} {
-			for _, id := range want {
+			for _, id := range strings.Fields(strings.Join(want, " ")) {
 				if !slices.ContainsFunc(c.Asked[i].Options, func(o Option) bool { return o.ID == id }) {
 					t.Errorf("%s in %s: %s is not offered", c.Say, c.World, id)
 				}
@@ -383,7 +383,9 @@ func TestLivePlaces(t *testing.T) {
 			Answer
 			want []string
 		}{Device: {a, c.Device}, Project: {a.Also[Project], c.Project}} {
-			choice := cmp.Or(strings.Join(Named(got.Answer), " "), unsaid)
+			ids := Named(got.Answer)
+			slices.Sort(ids)
+			choice := cmp.Or(strings.Join(ids, " "), unsaid)
 			switch {
 			case slices.Contains(got.want, choice):
 				right[name]++
