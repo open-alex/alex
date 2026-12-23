@@ -9,7 +9,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/open-alex/alex/internal/adapter"
 	"github.com/open-alex/alex/internal/domain"
@@ -24,6 +26,7 @@ func TestBuildAdaptersAndHarnessesUsesResolvedFullPaths(t *testing.T) {
 		"codex":  "/usr/local/bin/codex",
 		"agy":    "/Users/test/.local/bin/agy",
 	}
+	var mu sync.Mutex // the three are probed at once
 	probed := make(map[domain.HarnessKind]string)
 	adapters, nhs := buildAdaptersAndHarnessesWithResolver(
 		ctx,
@@ -31,6 +34,8 @@ func TestBuildAdaptersAndHarnessesUsesResolvedFullPaths(t *testing.T) {
 		"/bin/alex-shim",
 		func(name string) string { return resolved[name] },
 		func(_ context.Context, kind domain.HarnessKind, binPath string) domain.HarnessCatalog {
+			mu.Lock()
+			defer mu.Unlock()
 			probed[kind] = binPath
 			return domain.HarnessCatalog{SupportedEfforts: []string{"low", "high"}, Source: "test"}
 		},
@@ -58,6 +63,25 @@ func TestBuildAdaptersAndHarnessesUsesResolvedFullPaths(t *testing.T) {
 	agyAd, ok := adapters[domain.HarnessAgy].(*adapter.AgyAdapter)
 	if !ok || agyAd.BinaryPath != resolved["agy"] {
 		t.Fatalf("AgyAdapter BinaryPath mismatch: %+v", adapters[domain.HarnessAgy])
+	}
+}
+
+// The device program starts with whatever is installed, and may not wait for each in turn.
+func TestHangingExecutorsAreFoundAtTheStart(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	cli := filepath.Join(t.TempDir(), "cli")
+	if err := os.WriteFile(cli, []byte("#!/bin/sh\nsleep 300\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	began := time.Now()
+	_, found := buildAdaptersAndHarnessesWithResolver(t.Context(), []string{"cc", "codex", "agy", "fake"}, "", func(string) string { return cli }, adapter.ProbeHarnessCatalog)
+	if took := time.Since(began); took > adapter.StartLimit+4*time.Second {
+		t.Fatalf("the device came up after %s", took)
+	}
+	for _, h := range found {
+		if want := map[bool]string{true: "ready", false: adapter.Stuck}[h.Harness == domain.HarnessFake]; h.Status != want {
+			t.Errorf("%s is %q, want %q", h.Harness, h.Status, want)
+		}
 	}
 }
 

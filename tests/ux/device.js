@@ -29,6 +29,7 @@ export async function connect(hub, name, token, { answers = {}, seq = 0, ...prog
     turn: () => (turns.length ? Promise.resolve(turns.shift()) : new Promise((resolve) => waiting.push(resolve))),
     report: (turn, event_type, payload) =>
       send({ method: "node.event", params: { seq: ++seq, session_id: turn.session_id, event_type, payload: { command_id: turn.command_id, ...payload } } }),
+    tell: (method, params) => send({ method, params }),
     seq: () => seq,
     leave: () => socket.close(),
   };

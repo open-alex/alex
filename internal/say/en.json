@@ -529,6 +529,7 @@
   "执行中": "Running",
   "执行中断，请核对结果后再继续": "The run was interrupted. Check the result before going on",
   "执行器从 %s 换成了 %s": "the executor changed from %s to %s",
+  "执行器启动没反应，这一轮没有开始。这台设备先不再派给它，它恢复后会自动用回来": "The executor hangs when started, so this turn never began. This device gives it no more work until it answers again",
   "执行器报错：%.200s": "The executor reported an error: %.200s",
   "执行器的说明：": "The agent says: ",
   "执行失败": "Run failed",

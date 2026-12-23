@@ -374,6 +374,12 @@ func (nh *NodeHub) handleMessage(ctx context.Context, nc *nodeConn, nodeID domai
 			_ = nc.send(ctx, protocol.WireMessage{ID: msg.ID, Result: json.RawMessage(`{"ok":true}`)})
 		}
 
+	case protocol.MethodNodeHarnesses:
+		var p protocol.RefreshCatalogResult
+		if json.Unmarshal(msg.Params, &p) == nil {
+			_ = nh.setHarnesses(ctx, nodeID, p.Harnesses)
+		}
+
 	case protocol.MethodNodeEvent:
 		var ev protocol.NodeEventParams
 		if err := json.Unmarshal(msg.Params, &ev); err != nil {
@@ -466,19 +472,23 @@ func (nh *NodeHub) RequestRefreshCatalog(ctx context.Context, nodeID domain.Node
 	if err := json.Unmarshal(raw, &parsed); err != nil {
 		return nil, fmt.Errorf("invalid refresh catalog response: %w", err)
 	}
-	for i := range parsed.Harnesses {
-		parsed.Harnesses[i].NodeID = nodeID
+	return parsed.Harnesses, nh.setHarnesses(ctx, nodeID, parsed.Harnesses)
+}
+
+func (nh *NodeHub) setHarnesses(ctx context.Context, nodeID domain.NodeID, hs []domain.NodeHarness) error {
+	for i := range hs {
+		hs[i].NodeID = nodeID
 	}
 	if cur, err := nh.store.GetNode(ctx, nodeID); err == nil {
-		cur.Harnesses = parsed.Harnesses
+		cur.Harnesses = hs
 		cur.Status = domain.NodeOnline
 		cur.LastSeenAt = time.Now().UTC()
-		if uErr := nh.store.UpsertNode(ctx, cur); uErr != nil {
-			return nil, uErr
+		if err := nh.store.UpsertNode(ctx, cur); err != nil {
+			return err
 		}
 	}
 	nh.notifyNodeChange(ctx, nodeID, true)
-	return parsed.Harnesses, nil
+	return nil
 }
 
 // ReadFile executes a scoped filesystem read RPC on the target Node.

@@ -18,7 +18,7 @@ import { TextField } from "@/components/affect/text-field-clean";
 import { ExecutorLogo, HARNESS_DISPLAY, stripAlexDelta } from "@/components/brand/ProductLogo";
 import { CatalogDialog } from "@/components/models/CatalogDialog";
 import { ExecSheet } from "@/components/models/ExecSheet";
-import { cannotAsk, formatRelativeTime, healthBadgeMeta } from "@/components/models/modelUtils";
+import { cannotAsk, formatRelativeTime, healthBadgeMeta, healthNote } from "@/components/models/modelUtils";
 import { DeleteNodeDialog } from "@/components/nodes/DeleteNodeDialog";
 import { NodeState, NodeVersion } from "@/components/nodes/NodeVersion";
 
@@ -340,7 +340,7 @@ export function NodeDetailPage() {
                         const meta = healthBadgeMeta(h.Health, online, h.Status);
                         const cat = h.Capabilities?.catalog;
                         const disp = HARNESS_DISPLAY[h.Harness]?.label ?? h.Harness;
-                        const showNote = Boolean(h.Health?.note) && meta.tone !== "success";
+                        const note = meta.tone === "success" ? "" : healthNote(h);
                         return (
                           <button
                             key={h.Harness}
@@ -373,13 +373,13 @@ export function NodeDetailPage() {
                                 {cat?.default_model || t`默认模型`}
                               </span>
                             </div>
-                            {showNote && (
+                            {note && (
                               <div
                                 className={`text-[11.5px] ${
                                   meta.tone === "danger" ? "text-[var(--danger-fg)]" : "text-[var(--attention-fg)]"
                                 }`}
                               >
-                                {h.Health?.note}
+                                {note}
                               </div>
                             )}
                             {cannotAsk(h) && <div className="text-[11.5px] text-[var(--ink-3)]">{cannotAsk(h)}</div>}

@@ -2761,6 +2761,11 @@ msgstr "听出一句话是接着哪件事、要停哪件，还是一件新事。
 msgid "启动并检查工具"
 msgstr "启动并检查工具"
 
+#: src/components/models/modelUtils.ts
+#: src/components/nodes/TopologyStage.tsx
+msgid "启动没反应"
+msgstr "启动没反应"
+
 #: src/pages/AutomationsPage.tsx
 #: src/pages/ChannelsPage.tsx
 msgid "启动监听"
@@ -7601,6 +7606,10 @@ msgstr "补读缺失来源"
 #: src/pages/ChannelsPage.tsx
 msgid "表情状态反馈 + 最终 Schema 2.0 卡片"
 msgstr "表情状态反馈 + 最终 Schema 2.0 卡片"
+
+#: src/components/models/modelUtils.ts
+msgid "装了，但启动后没有反应，先不派任务给它。在这台设备上修好后，一分钟左右自动变回可用。"
+msgstr "装了，但启动后没有反应，先不派任务给它。在这台设备上修好后，一分钟左右自动变回可用。"
 
 #: src/components/TierComposerBar.tsx
 msgid "覆盖"

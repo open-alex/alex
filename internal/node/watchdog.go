@@ -20,10 +20,12 @@ type watchedSession struct {
 	lastActive  time.Time
 	idleTimeout time.Duration
 	paused      bool
+	heard       bool
 }
 
-// Watchdog tracks active sessions and raises timeouts ONLY for actively running turns;
-// sessions in `waiting_approval` or `paused_quota` are explicitly paused.
+// Watchdog finds the running turns whose CLI has not said a word since it was
+// started. One that spoke may stay silent for as long as its commands take, and
+// one that waits for the owner or for its quota is paused.
 type Watchdog struct {
 	mu       sync.Mutex
 	clock    Clock
@@ -54,7 +56,7 @@ func (w *Watchdog) Heartbeat(id domain.SessionID) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if ws, ok := w.sessions[id]; ok {
-		ws.lastActive = w.clock.Now()
+		ws.heard = true
 	}
 }
 
@@ -83,14 +85,14 @@ func (w *Watchdog) Untrack(id domain.SessionID) {
 	delete(w.sessions, id)
 }
 
-// PollExpired returns any active (non-paused) sessions whose idleTimeout elapsed.
+// PollExpired returns the turns that have been silent for their idleTimeout.
 func (w *Watchdog) PollExpired() []domain.SessionID {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	now := w.clock.Now()
 	var expired []domain.SessionID
 	for id, ws := range w.sessions {
-		if ws.paused || ws.idleTimeout <= 0 {
+		if ws.paused || ws.heard || ws.idleTimeout <= 0 {
 			continue
 		}
 		if now.Sub(ws.lastActive) >= ws.idleTimeout {

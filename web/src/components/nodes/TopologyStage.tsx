@@ -316,7 +316,7 @@ export function TopologyStage({
                         ) : (
                           (n.Harnesses ?? []).map((h) => {
                             const hState = h.Health?.state ?? "healthy";
-                            const isErr = isOnline && (h.Status === "unavailable" || hState === "unavailable");
+                            const isErr = isOnline && (h.Status === "stuck" || h.Status === "unavailable" || hState === "unavailable");
                             const isWarn =
                               isOnline &&
                               !isErr &&
@@ -329,7 +329,7 @@ export function TopologyStage({
                             const label = HARNESS_DISPLAY[h.Harness]?.label ?? h.Harness;
                             const suffix =
                               isErr
-                                ? t`不可用`
+                                ? h.Status === "stuck" ? t`启动没反应` : t`不可用`
                                 : h.Status === "needs_auth" || hState === "needs_auth"
                                   ? t`待认证`
                                   : hState === "rate_limited"

@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -707,6 +708,9 @@ func classifyHarnessStatus(cat domain.HarnessCatalog) (status string, health *do
 			UpdatedAt: now,
 		}
 	}
+	if cat.Source == adapter.Stuck {
+		return adapter.Stuck, &domain.HarnessHealth{State: domain.HealthUnavailable, UpdatedAt: now}
+	}
 	if strings.HasSuffix(cat.Source, "_fallback") && len(cat.Models) == 0 {
 		return "degraded", &domain.HarnessHealth{
 			State:     domain.HealthDegraded,
@@ -729,13 +733,18 @@ func buildAdaptersAndHarnessesWithResolver(
 ) (map[domain.HarnessKind]protocol.HarnessAdapter, []domain.NodeHarness) {
 	adapters := make(map[domain.HarnessKind]protocol.HarnessAdapter)
 	var nhs []domain.NodeHarness
-	for _, name := range names {
+	paths, catalogs := make([]string, len(names)), make([]domain.HarnessCatalog, len(names))
+	var probes sync.WaitGroup
+	for i, name := range names {
 		hk := domain.HarnessKind(name)
-		binPath := ""
 		if binName := harnessBinaryName(hk); binName != "" && resolve != nil {
-			binPath = resolve(binName)
+			paths[i] = resolve(binName)
 		}
-		cat := probe(ctx, hk, binPath)
+		probes.Go(func() { catalogs[i] = probe(ctx, hk, paths[i]) })
+	}
+	probes.Wait()
+	for i, name := range names {
+		hk, binPath, cat := domain.HarnessKind(name), paths[i], catalogs[i]
 		caps := adapter.CatalogToCapabilities(cat)
 		st, health := classifyHarnessStatus(cat)
 		switch hk {

@@ -20,7 +20,7 @@ import { TextArea } from "@/components/affect/text-area-clean";
 import { BypassRiskBanner, PermissionModePicker } from "@/components/chat/PermissionModePicker";
 import { ApprovalContent, ApprovalFlags, approvalDeadline } from "@/components/approvals/ApprovalContent";
 import { ChannelLogo, ExecutorLogo, HARNESS_DISPLAY } from "@/components/brand/ProductLogo";
-import { harnessDisplayName, healthBadgeMeta } from "@/components/models/modelUtils";
+import { harnessDisplayName, healthBadgeMeta, healthNote } from "@/components/models/modelUtils";
 import { BudgetNotice } from "@/components/BudgetNotice";
 import { RouteQuestions } from "@/components/RouteQuestions";
 import { routedBy } from "@/lib/routes";
@@ -449,7 +449,7 @@ export function OverviewPage() {
                                           ? "border-[var(--danger)]/40 bg-[var(--danger-soft)] text-[var(--danger-fg)]"
                                           : "border-[var(--border)] bg-[var(--surface)] text-[var(--ink-2)]"
                                     }`}
-                                    title={`${disp}: ${meta.label}${h.Health?.note ? ` · ${h.Health.note}` : ""}`}
+                                    title={`${disp}: ${meta.label}${healthNote(h) ? ` · ${healthNote(h)}` : ""}`}
                                   >
                                     <ExecutorLogo
                                       executor={h.Harness}

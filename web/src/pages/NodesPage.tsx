@@ -13,7 +13,7 @@ import { IconButton } from "@/components/affect/icon-button-clean";
 import { SegmentedControl } from "@/components/affect/segmented-control-clean";
 import { Spinner } from "@/components/affect/spinner-clean";
 import { ExecutorLogo, HARNESS_DISPLAY } from "@/components/brand/ProductLogo";
-import { formatRelativeTime, healthBadgeMeta } from "@/components/models/modelUtils";
+import { formatRelativeTime, healthBadgeMeta, healthNote } from "@/components/models/modelUtils";
 import { DeleteNodeDialog } from "@/components/nodes/DeleteNodeDialog";
 import { NodeState, NodeVersion, buildLabel } from "@/components/nodes/NodeVersion";
 import { PairNodeDialog } from "@/components/nodes/PairNodeDialog";
@@ -231,7 +231,7 @@ export function NodesPage() {
                                       return (
                                         <span
                                           key={h.Harness}
-                                          title={`${disp}: ${meta.label}${count ? t` · ${count} 模型` : ""}${h.Health?.note ? ` · ${h.Health.note}` : ""}`}
+                                          title={`${disp}: ${meta.label}${count ? t` · ${count} 模型` : ""}${healthNote(h) ? ` · ${healthNote(h)}` : ""}`}
                                           className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] ${
                                             warnTone
                                               ? "border-[var(--attention)]/40 bg-[var(--attention-soft)] text-[var(--attention-fg)]"

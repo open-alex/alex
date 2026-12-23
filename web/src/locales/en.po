@@ -2761,6 +2761,11 @@ msgstr "Works out whether a message continues a mission, stops one, or is someth
 msgid "启动并检查工具"
 msgstr "Start and check tools"
 
+#: src/components/models/modelUtils.ts
+#: src/components/nodes/TopologyStage.tsx
+msgid "启动没反应"
+msgstr "Hangs at start"
+
 #: src/pages/AutomationsPage.tsx
 #: src/pages/ChannelsPage.tsx
 msgid "启动监听"
@@ -7601,6 +7606,10 @@ msgstr "Read missing sources"
 #: src/pages/ChannelsPage.tsx
 msgid "表情状态反馈 + 最终 Schema 2.0 卡片"
 msgstr "Shows progress as emoji reactions, then one final Schema 2.0 card"
+
+#: src/components/models/modelUtils.ts
+msgid "装了，但启动后没有反应，先不派任务给它。在这台设备上修好后，一分钟左右自动变回可用。"
+msgstr "Installed, but it hangs when started, so it gets no work. Once it is fixed on this device it is used again in about a minute."
 
 #: src/components/TierComposerBar.tsx
 msgid "覆盖"
