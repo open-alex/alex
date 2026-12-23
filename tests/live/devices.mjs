@@ -12,7 +12,7 @@ const here = import.meta.dirname, root = resolve(here, "../..");
 const store = resolve(process.env.UX_RESULTS || join(root, ".alex-test/devices"));
 const FAR = "macbook-pro", host = process.env.ALEX_MBP_HOST || "macbook";
 const PATH = "$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin";
-const GONE = /离线|断开|断线|掉线|失去联系|联系不上|连不上|没有响应|休眠/;
+const GONE = /不在线|离线|断开|断线|掉线|失去联系|联系不上|连不上|没有响应|休眠/;
 
 // 每条是 [对不对, 看到了什么]，有一条不对就是没过。
 const judge = seen => pass(seen.every(([ok]) => ok), seen.map(([ok, text]) => (ok ? "" : "【不对】") + text).join("；"));
@@ -157,6 +157,11 @@ const outage = (id, hit, back) => async t => {
   await back(t.far);
   const online = await offline(t, true), power = id === "power";
   await wait(45, async () => !running(await thread(t, half)) && (!power || !running(await thread(t, long))));
+  // 飞书的回复在对话写完之后才发出去，等到了再多看两秒有没有重复的。
+  const written = Date.now();
+  await wait(10, async () => t.replies.length);
+  const lag = ((Date.now() - written) / 1000).toFixed(1);
+  await sleep(2000);
   const runs = await t.look(), count = job => runs.filter(r => r.job === job).length;
   const d = await thread(t, half), l = await thread(t, long), answers = d.messages.filter(m => m.SenderType === "assistant").length, dm = t.replies.length;
   const end = short(l.messages.findLast(m => m.SenderType === "system")?.Content) || l.thread.Status;
@@ -167,8 +172,8 @@ const outage = (id, hit, back) => async t => {
     [online, online ? "设备回来了" : "设备 20 秒没连回来"],
     [count("long-1") === 1 && count("half-1") === 1, `两件各执行了 ${count("long-1")} 次和 ${count("half-1")} 次`],
     ...(power
-      ? [[!running(l) && !running(d), running(l) || running(d) ? "回来后还写着在跑，其实早没了" : "回来后写明：" + end], [dm, dm ? "飞书说了结果" : "飞书那件没有任何回音"]]
-      : [[answers === 1 && d.session.Status === "completed", `短的那件回来后收到 ${answers} 次结果，状态 ${d.session.Status}`], [dm === 1, `飞书收到 ${dm} 次`], [running(l) && runs.some(r => r.job === "long-1" && r.alive), running(l) ? "长的那件接着跑" : "长的那件没有接上：" + end]]),
+      ? [[!running(l) && !running(d), running(l) || running(d) ? "回来后还写着在跑，其实早没了" : "回来后写明：" + end], [dm, dm ? `飞书 ${lag} 秒后说了结果` : "飞书那件 10 秒没有任何回音"]]
+      : [[answers === 1 && d.session.Status === "completed", `短的那件回来后收到 ${answers} 次结果，状态 ${d.session.Status}`], [dm === 1, `飞书 ${lag} 秒后收到，一共 ${dm} 次`], [running(l) && runs.some(r => r.job === "long-1" && r.alive), running(l) ? "长的那件接着跑" : "长的那件没有接上：" + end]]),
   ]) };
 };
 
@@ -227,8 +232,8 @@ async function versions(t) {
     ws.onmessage = e => done(JSON.parse(e.data).error?.message ?? "收下了");
     ws.onerror = ws.onclose = () => done("连接被关了，没有说原因");
   });
-  const node = await t.node("old-laptop"), shown = JSON.stringify(node);
-  const out = { mismatch: judge([[true, "Hub 拒绝时说：" + short(said)], [/版本|protocol|version/i.test(shown.replace(/"Version"/g, "")), "设备页只有：" + node.Status]]) };
+  const node = await t.node("old-laptop");
+  const out = { mismatch: judge([[true, "Hub 拒绝时说：" + short(said)], [/版本/.test(node.Refused), "设备页写：" + (node.Refused || node.Status)]]) };
   if (!process.env.UX_PEER_BIN) return { ...out, peer: { state: "没跑", detail: "要用 UX_PEER_BIN 给另一个版本的程序" } };
   const { thread_id } = await say(t, { prompt: "端口定为 47312，运行 sh try-1.sh", node: FAR });
   const run = await t.ran("try-1", 20), { answer, detail } = outcome(await settled(t, thread_id));
@@ -283,7 +288,8 @@ const living = ["codex", "claude"].map(cli => ({ run: real(cli), name: cli, cli,
 
 const args = process.argv.slice(2), mbp = args.includes("mbp"), live = args.includes("real");
 const steps = live ? living : plan, picked = args.filter(a => !["mbp", "real"].includes(a));
-const wrong = picked.filter(a => !steps.some(s => s.name === a)), cap = Number(process.env.LIVE_TURNS);
+const named = (step, word) => step.name === word || word in step.items;
+const wrong = picked.filter(a => !steps.some(s => named(s, a))), cap = Number(process.env.LIVE_TURNS);
 if (wrong.length || (live && !mbp)) {
   console.log(`${wrong.length ? "不认识 " + wrong.join(" ") : "real 要和 mbp 一起写"}，什么都没有启动。能写 mbp、real 和 ${steps.map(s => s.name).join("、")}`);
   process.exit(2);
@@ -419,7 +425,7 @@ try {
   await bring(binary, "alex");
   if (process.env.UX_PEER_BIN) await bring(resolve(process.env.UX_PEER_BIN), "peer");
   for (const file of ["guard.mjs", "standin.mjs"]) await bring(join(here, file), file);
-  for (const step of steps.filter(s => !picked.length || picked.includes(s.name))) {
+  for (const step of steps.filter(s => !picked.length || picked.some(word => named(s, word)))) {
     let got = {}, why = "没有考到";
     if (quit) why = "手动停了";
     else try { got = await step.run(await rig(step, binary, dir)); } catch (e) { why = "中途断了：" + short(e.message); } finally { await now?.close(); now = undefined; }

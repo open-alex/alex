@@ -165,16 +165,17 @@ export function WorktreeDrawer({
     if (!initialFilePath) setSelectedFileIdx(0);
   }, [open, initialTab, initialConfirm, initialFilePath, session?.ID]);
 
+  const bound = !!worktree || (!!session?.CWD && session.CWD !== ".");
   const diffQ = useQuery({
     queryKey: ["worktree-diff", session?.ID],
     queryFn: () => api.worktreeDiff(session!.ID),
-    enabled: open && !!worktree && !!session?.ID && (tab === "diff" || tab === "outputs"),
+    enabled: open && bound && (tab === "diff" || tab === "outputs"),
     retry: false,
   });
 
   // The session retains its historical path after removal. Only a current
   // worktree returned by the Hub can be merged or cleaned.
-  const diff = worktree && !diffQ.isError ? diffQ.data : undefined;
+  const diff = diffQ.isError ? undefined : diffQ.data;
   const files = diff?.files ?? [];
 
   // Select clicked file when jumping from conversation "已编辑 <file>" row
@@ -245,13 +246,8 @@ export function WorktreeDrawer({
   );
   const activeFile = files[selectedFileIdx] ?? files[0];
   const activeDiff = useMemo(() => {
-    if (!parsedDiffs.length) return null;
-    if (activeFile) {
-      const hit = parsedDiffs.find((p) => p.path === activeFile.path || p.path.endsWith(activeFile.path));
-      if (hit) return hit;
-    }
-    return parsedDiffs[selectedFileIdx] ?? parsedDiffs[0];
-  }, [parsedDiffs, activeFile, selectedFileIdx]);
+    return parsedDiffs.find((p) => p.path === activeFile?.path);
+  }, [parsedDiffs, activeFile]);
 
   const allAttachments = useMemo(
     () => messages.flatMap((m) => (m.Attachments ?? [])),
@@ -281,6 +277,7 @@ export function WorktreeDrawer({
   const branchLabel = diff?.branch || worktree?.branch || t`更改`;
   const pathSubtitle = diff?.worktree_path || worktree?.worktree_path || session?.CWD || t`未绑定目录`;
   const hasWorktree = Boolean(worktree && !diffQ.isError);
+  const against = hasWorktree || diff?.isolated ? `→ ${diff?.base_ref || t`目标仓库`}` : diff ? t`和这次动手之前比` : "";
   const canonicalPerm = normalizePermissionMode(session?.PermissionMode);
   const totalAdded = files.reduce((s, f) => s + f.added, 0);
   const totalRemoved = files.reduce((s, f) => s + f.removed, 0);
@@ -298,7 +295,7 @@ export function WorktreeDrawer({
           <div className="flex min-w-0 items-center gap-2 text-[12px]">
             <GitBranch className="size-3.5 shrink-0 text-[var(--ink-3)]" strokeWidth={1.75} />
             <span className="truncate font-mono text-[12px] text-[var(--ink)]">{branchLabel}</span>
-            {hasWorktree && <span className="truncate text-[var(--ink-3)]">→ {diff?.base_ref || t`目标仓库`}</span>}
+            <span className="truncate text-[var(--ink-3)]">{against}</span>
             {files.length > 0 && (
               <span className="flex shrink-0 items-center gap-1 font-mono text-[11px] tabular-nums">
                 <span className="text-[var(--success-fg)]">+{totalAdded}</span>
@@ -406,20 +403,18 @@ export function WorktreeDrawer({
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
           {!session ? (
             <div className="p-5 text-[12.5px] text-[var(--ink-3)]">{t`暂无关联会话。`}</div>
-          ) : !worktree ? (
-            <div className="p-4 text-[12.5px] text-[var(--ink-3)]">{t`当前会话未绑定隔离工作树。`}</div>
+          ) : !bound ? (
+            <div className="p-4 text-[12.5px] text-[var(--ink-3)]">{t`这个对话没有绑定目录。`}</div>
           ) : diffQ.isLoading ? (
             <div className="flex items-center gap-2 p-5 text-[12.5px] text-[var(--ink-3)]">
               <Spinner size={14} />{" "}{t`正在加载改动 Diff…`}</div>
           ) : diffQ.isError ? (
             <div className="m-4 rounded-lg border border-[var(--border)] bg-[var(--sunken)] p-4 text-[12px] text-[var(--ink-2)]">
-              <div className="font-medium text-[var(--ink)]">{t`当前会话暂无隔离工作树改动`}</div>
-              <div className="mt-1 font-mono text-[11px] text-[var(--ink-3)]">
-                {diffQ.error instanceof Error ? diffQ.error.message : t`未绑定 Worktree 或仓库尚无 diff`}
-              </div>
+              <div className="font-medium text-[var(--ink)]">{t`现在看不到改动`}</div>
+              <div className="mt-1 text-[var(--ink-2)]">{diffQ.error.message}</div>
             </div>
           ) : files.length === 0 && !activeDiff ? (
-            <div className="m-4 rounded-lg border border-[var(--border)] bg-[var(--card)] p-5 text-[12.5px] text-[var(--ink-3)]">{t`当前工作树暂无文件改动。`}</div>
+            <div className="m-4 rounded-lg border border-[var(--border)] bg-[var(--card)] p-5 text-[12.5px] text-[var(--ink-3)]">{t`没有改动文件。`}</div>
           ) : (
             <>
               <div className="flex max-h-[180px] w-full shrink-0 flex-col gap-1 overflow-y-auto border-b border-[var(--border)] bg-[var(--surface-l2)] p-2.5 lg:max-h-none lg:w-[260px] lg:border-r lg:border-b-0">
@@ -446,6 +441,7 @@ export function WorktreeDrawer({
                     </span>
                   </button>
                 ))}
+                {diff?.clipped && <div className="px-2.5 py-1.5 text-[11.5px] text-[var(--attention-fg)]">{t`改动太多，这里只列出一部分。`}</div>}
               </div>
 
               <div className="min-h-0 min-w-0 flex-1 overflow-auto bg-[var(--surface)] p-3.5">
@@ -482,7 +478,7 @@ export function WorktreeDrawer({
                     </div>
                   </div>
                 ) : (
-                  <div className="rounded-lg border border-[var(--border)] bg-[var(--card)] p-4 text-[12.5px] text-[var(--ink-3)]">{t`请选择左侧文件查看 Diff。`}</div>
+                  <div className="rounded-lg border border-[var(--border)] bg-[var(--card)] p-4 text-[12.5px] text-[var(--ink-3)]">{t`这个文件改了什么没有列出来。`}</div>
                 )}
               </div>
             </>
@@ -545,25 +541,23 @@ export function WorktreeDrawer({
         {tab === "diff" ? (
           !session ? (
             <div className="text-[12.5px] text-[var(--ink-3)]">{t`暂无关联会话。`}</div>
-          ) : !worktree ? (
-            <div className="p-4 text-[12.5px] text-[var(--ink-3)]">{t`当前会话未绑定隔离工作树。`}</div>
+          ) : !bound ? (
+            <div className="p-4 text-[12.5px] text-[var(--ink-3)]">{t`这个对话没有绑定目录。`}</div>
           ) : diffQ.isLoading ? (
             <div className="flex items-center gap-2 py-4 text-[12.5px] text-[var(--ink-3)]">
               <Spinner size={14} />{" "}{t`正在加载改动 Diff…`}</div>
           ) : diffQ.isError ? (
             <div className="shrink-0 rounded-lg border border-[var(--border)] bg-[var(--sunken)] p-3 text-[12px] text-[var(--ink-2)]">
-              <div className="font-medium text-[var(--ink)]">{t`当前会话暂无隔离工作树改动`}</div>
-              <div className="mt-1 font-mono text-[11px] text-[var(--ink-3)]">
-                {diffQ.error instanceof Error ? diffQ.error.message : t`未绑定 Worktree 或仓库尚无 diff`}
-              </div>
+              <div className="font-medium text-[var(--ink)]">{t`现在看不到改动`}</div>
+              <div className="mt-1 text-[var(--ink-2)]">{diffQ.error.message}</div>
             </div>
           ) : files.length === 0 && !activeDiff ? (
-            <div className="shrink-0 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-4 text-[12.5px] text-[var(--ink-3)]">{t`当前工作树暂无文件改动。`}</div>
+            <div className="shrink-0 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-4 text-[12.5px] text-[var(--ink-3)]">{t`没有改动文件。`}</div>
           ) : (
             <>
               <div className="flex shrink-0 items-center justify-between gap-2 text-[12px]">
                 <span className="truncate font-mono text-[11.5px] text-[var(--ink-2)]">
-                  {branchLabel} → {diff?.base_ref || t`目标仓库`}
+                  {branchLabel} {against}
                 </span>
                 <span className="flex shrink-0 items-center gap-1.5 font-mono text-[11.5px] tabular-nums">
                   <span className="text-[var(--success-fg)]">+{totalAdded}</span>
@@ -597,6 +591,7 @@ export function WorktreeDrawer({
                 </div>
               )}
 
+              {diff?.clipped && <div className="text-[11.5px] text-[var(--attention-fg)]">{t`改动太多，这里只列出一部分。`}</div>}
               {activeDiff && (
                 <div className="shrink-0 overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--card)]">
                   <div className="flex items-center justify-between gap-2 border-b border-[var(--hairline)] bg-[var(--surface)] px-2.5 py-1.5 font-mono text-[11px] text-[var(--ink-2)]">

@@ -378,6 +378,7 @@ func TestDeleteNodeOnlineRequiresForce(t *testing.T) {
 		t.Fatalf("ws dial: %v", err)
 	}
 	defer func() { _ = conn.Close(websocket.StatusNormalClosure, "done") }()
+	register(t, conn, `{"protocol_version":1}`)
 
 	// Wait briefly until Hub marks it online.
 	deadline := time.Now().Add(2 * time.Second)

@@ -158,8 +158,10 @@ func New(st *store.Store, vault *store.Vault, cfg Config) *Hub {
 		h.reconcileDeliveries(ctx, nodeID, activeIDs)
 		_, _ = h.ReconcileOrphanSessions(ctx, nodeID, activeIDs, defaultOrphanGraceAge)
 		resendDecisions(ctx, h, nodeID, activeIDs)
+		startQueued(ctx, h, nodeID)
 		go sendWaiting(context.WithoutCancel(ctx), h)
 	})
+	h.nodes.onLeftOut = func(ctx context.Context, ev protocol.NodeEventParams) { tellLeftOut(ctx, h, ev) }
 	h.gateway.hub = h
 	h.gateway.SetSessionSender(func(ctx context.Context, _ domain.Session, targetID domain.SessionID, message string) (map[string]any, error) {
 		target, err := h.store.GetSession(ctx, targetID)
@@ -1259,7 +1261,7 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 		h.draftMu.Unlock()
 		var replyID domain.MessageID
 		if id := commandID(meta.ID, meta.Command); id != "" {
-			replyID = domain.MessageID("msg_" + domain.ComputeHash(id, fmt.Sprint(ev.Seq))[:26])
+			replyID = domain.MessageID(recordID("msg_", id, ev))
 		}
 		msg, writeErr := h.store.AppendMessage(ctx, domain.Message{ID: replyID,
 			ChatID:        th.ChatID,
@@ -1325,7 +1327,10 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 			Payload:   protocol.MaskApproval(p.Payload),
 		})
 		if aprErr != nil {
-			return nil
+			if _, err := h.lookupApproval(ctx, p.ApprovalID); err == nil {
+				return nil // sent again
+			}
+			return aprErr
 		}
 		if errors.Is(stoppedBefore(ctx, h, sess.ID), store.ErrStopped) {
 			// Asked before the stop arrived there. The owner is done with it.
@@ -1342,41 +1347,8 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 		}
 
 	case protocol.EventUsageReported:
-		var p struct {
-			Model        string  `json:"model"`
-			InputTokens  int64   `json:"input_tokens"`
-			CachedTokens int64   `json:"cached_tokens"`
-			CacheWrite   int64   `json:"cache_write"`
-			OutputTokens int64   `json:"output_tokens"`
-			CostUSD      float64 `json:"cost_usd"`
-			PrefixReused bool    `json:"prefix_reused"`
-		}
-		_ = json.Unmarshal(ev.Payload, &p)
-		m := p.Model
-		if m == "" {
-			m = sess.Model
-		}
-		_ = h.store.RecordUsage(ctx, domain.UsageEvent{
-			SessionID:         sess.ID,
-			ThreadID:          th.ID,
-			MissionID:         th.MissionID,
-			NodeID:            sess.NodeID,
-			Harness:           sess.Harness,
-			Model:             m,
-			InputTokens:       p.InputTokens,
-			CachedInputTokens: p.CachedTokens,
-			CacheWriteTokens:  p.CacheWrite,
-			OutputTokens:      p.OutputTokens,
-			CostUSD:           p.CostUSD,
-			PrefixReused:      p.PrefixReused,
-		})
-		h.noteTurnUsage(string(sess.ID), p.CostUSD)
-		if h.feishuLive != nil {
-			input := p.InputTokens
-			if sess.Harness == domain.HarnessCC {
-				input += p.CachedTokens + p.CacheWrite
-			}
-			h.feishuLive.OnUsageReported(th.ID, sess.ID, m, input, p.OutputTokens, p.CostUSD)
+		if err := takeUsage(ctx, h, ev, th, sess, meta); err != nil {
+			return err
 		}
 
 	case protocol.EventSessionCompleted, protocol.EventSessionError:
@@ -1850,6 +1822,7 @@ func (h *Hub) Handler() http.Handler {
 				"live_draft_id":       draft.ID,
 				"live_draft_revision": draft.Revision,
 				"stop_note":           stopNote(r.Context(), h, tid),
+				"where":               placeOf(r.Context(), h, th),
 				"routes":              routesIn(r.Context(), h, tid),
 				"followups":           followupsIn(r.Context(), h, tid),
 			}

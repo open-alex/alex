@@ -231,19 +231,27 @@ export function ChatPage() {
   const diffSummaryQ = useQuery({
     queryKey: ["worktree-diff", sess?.ID],
     queryFn: () => api.worktreeDiff(sess!.ID),
-    enabled: !!sess?.ID && !!worktree?.branch,
+    enabled: !!sess && (!!worktree?.branch || (!!sess.CWD && sess.CWD !== ".")),
     retry: false,
   });
+  const showsChanges = !!worktree?.branch || (diffSummaryQ.data?.files.length ?? 0) > 0;
+  // What a turn changed is settled when it ends.
+  const turnKey = `${sess?.ID}/${sess?.Status}`;
+  const seenTurn = useRef(turnKey);
+  useEffect(() => {
+    const [id] = turnKey.split("/");
+    if (seenTurn.current.startsWith(id + "/") && seenTurn.current !== turnKey) void qc.invalidateQueries({ queryKey: ["worktree-diff", id] });
+    seenTurn.current = turnKey;
+  }, [turnKey, qc]);
 
   const diffTotals = useMemo(() => {
-    if (!worktree) return null;
     const files = diffSummaryQ.data?.files ?? [];
     if (files.length === 0) return null;
     return files.reduce(
       (acc, f) => ({ added: acc.added + f.added, removed: acc.removed + f.removed }),
       { added: 0, removed: 0 },
     );
-  }, [worktree, diffSummaryQ.data?.files]);
+  }, [diffSummaryQ.data?.files]);
 
   useEffect(() => {
     if (selectedTierId || tiers.length === 0) return;
@@ -288,12 +296,12 @@ export function ChatPage() {
     if (permissionMode !== "bypass") setBypassDismissed(false);
   }, [permissionMode]);
 
-  // Auto-surface on-demand diff tab when session has a worktree (unless user closed it)
+  // Auto-surface on-demand diff tab when there is something to see (unless user closed it)
   useEffect(() => {
-    if (worktree?.branch && !diffTabDismissed) {
+    if (showsChanges && !diffTabDismissed) {
       setDiffTabOpen(true);
     }
-  }, [worktree?.branch, diffTabDismissed]);
+  }, [showsChanges, diffTabDismissed]);
 
   // Track scroll position for floating scroll-to-bottom pill
   const handleStreamScroll = useCallback(() => {
@@ -506,6 +514,8 @@ export function ChatPage() {
     interruptMut.isPending && interruptMut.variables === activeId
       ? t`正在停止。`
       : detailQ.data?.stop_note;
+  const where = detailQ.data?.where;
+  const held = where && where.state !== "running" ? where.text : "";
 
   const resolveMut = useMutation({
     mutationFn: ({ id, approved }: { id: string; approved: boolean }) =>
@@ -698,7 +708,7 @@ export function ChatPage() {
             className="flex items-center gap-3 py-1 text-[11.5px] text-[var(--ink-3)]"
           >
             <span className="h-px flex-1 bg-[var(--hairline)]" />
-            <span>{t`上一轮执行因服务重启或断连中断`}</span>
+            <span>{t`上一轮没做完就断了`}</span>
             <span className="h-px flex-1 bg-[var(--hairline)]" />
           </div>
         );
@@ -870,7 +880,7 @@ export function ChatPage() {
             <h1 className="m-0 min-w-0 truncate text-[13px] font-semibold tracking-tight text-[var(--ink)]">
               {headerTitle}
             </h1>
-            {worktree && sess && !diffTabOpen && (
+            {showsChanges && sess && !diffTabOpen && (
               <button
                 type="button"
                 onClick={() => handleOpenDiff()}
@@ -932,7 +942,7 @@ export function ChatPage() {
           <button className="text-[var(--working-fg)]" onClick={()=>navigate("/c/"+activeId)}>{t`返回最新对话`}</button>
         </div>}
         {/* On-demand Main Area Tab Bar (only Chat + optional Diff, zero telemetry report tab) */}
-        {(diffTabOpen || worktree?.branch) && (
+        {(diffTabOpen || showsChanges) && (
           <div
             role="tablist"
             aria-label={t`主区视图标签`}
@@ -1060,8 +1070,8 @@ export function ChatPage() {
                             strokeWidth={1.75}
                           />
                           <div className="min-w-0">
-                            <div className="text-[13px] font-semibold text-[var(--ink)]">{t`会话因重启中断 · 已自动释放槽位`}</div>
-                            <div className="mt-0.5 text-[12.5px] text-[var(--ink-2)]">{t`历史记录已完整保留，可直接继续追问或开启新对话。`}</div>
+                            <div className="text-[13px] font-semibold text-[var(--ink)]">{t`这一轮没做完就断了`}</div>
+                            <div className="mt-0.5 text-[12.5px] text-[var(--ink-2)]">{msgs.filter((m) => m.SenderID === "hub-interrupted").at(-1)?.Content || t`历史记录已完整保留，可直接继续追问或开启新对话。`}</div>
                           </div>
                         </div>
                         <Button variant="secondary" size="sm" onClick={handleNewChat}>{t`新建会话`}</Button>
@@ -1108,10 +1118,10 @@ export function ChatPage() {
                   {past && (
                     <button type="button" className="self-center py-2 text-[12px] text-[var(--working-fg)]" onClick={() => navigate("/c/" + activeId)}>{t`后面还有更新的消息，返回最新对话`}</button>
                   )}
-                  {!past && (isRunning || liveDraft || activeLiveSteps.length > 0) && (
+                  {!past && (isRunning || held || liveDraft || activeLiveSteps.length > 0) && (
                     <TurnTimeline steps={activeLiveSteps} answer={liveDraft} expanded={expandedGroups}
-                      onToggle={toggleGroup} active={isRunning || sess?.Status === "waiting_approval"}
-                      note={activityNote} onOpenDiff={handleOpenDiff} />
+                      onToggle={toggleGroup} active={isRunning || !!held || sess?.Status === "waiting_approval"}
+                      note={activityNote} held={held} onOpenDiff={handleOpenDiff} />
                   )}
 
                   {!past && coverage && !coverageInReply && (

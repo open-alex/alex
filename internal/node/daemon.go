@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -29,20 +30,19 @@ import (
 )
 
 type DaemonConfig struct {
-	NodeID           string
-	NodeName         string
-	NodeDir          string
-	HubWSURL         string
-	BearerToken      string
-	Labels           map[string]string
-	Harnesses        []domain.NodeHarness
-	Adapters         map[domain.HarnessKind]protocol.HarnessAdapter
-	RefreshHarnesses func(ctx context.Context) []domain.NodeHarness
-	RefreshAdapters  func(ctx context.Context) (map[domain.HarnessKind]protocol.HarnessAdapter, []domain.NodeHarness)
-	Clock            Clock
-	WatchdogIdle     time.Duration
-	ShimSocketSeed   string
-	InHub            bool // runs inside the Hub's process and speaks its language already
+	NodeID          string
+	NodeName        string
+	NodeDir         string
+	HubWSURL        string
+	BearerToken     string
+	Labels          map[string]string
+	Harnesses       []domain.NodeHarness
+	Adapters        map[domain.HarnessKind]protocol.HarnessAdapter
+	RefreshAdapters func(ctx context.Context) (map[domain.HarnessKind]protocol.HarnessAdapter, []domain.NodeHarness)
+	Clock           Clock
+	WatchdogIdle    time.Duration // how long a CLI may say nothing after it was started
+	ShimSocketSeed  string
+	InHub           bool // runs inside the Hub's process and speaks its language already
 }
 
 // Daemon runs on a compute Node, connects outbound over WSS to the Hub,
@@ -59,6 +59,9 @@ type Daemon struct {
 	journal        *Journal
 	closed         bool
 	watchdog       *Watchdog
+	beat, silence  time.Duration
+	startLimit     time.Duration
+	recheck        time.Duration
 
 	mu         sync.Mutex
 	runCtx     context.Context
@@ -92,12 +95,16 @@ func NewDaemon(ctx context.Context, cfg DaemonConfig) (*Daemon, error) {
 	// exited without unlinking its sockets.
 	cfg.ShimSocketSeed += "|" + domain.NewID("daemon")
 	if cfg.WatchdogIdle <= 0 {
-		cfg.WatchdogIdle = 5 * time.Minute
+		cfg.WatchdogIdle = time.Minute
 	}
 	d := &Daemon{grant: grant,
 		activeCommands: make(map[domain.SessionID]string),
 		dirSlots:       make(chan struct{}, 4),
 		cfg:            cfg,
+		beat:           30 * time.Second,
+		silence:        90 * time.Second,
+		startLimit:     adapter.StartLimit,
+		recheck:        time.Minute,
 		journal:        j,
 		watchdog:       NewWatchdog(cfg.Clock),
 		access:         make(map[domain.SessionID]sessionAccess),
@@ -126,6 +133,7 @@ type sessionAccess struct {
 	roots      []string
 	readOnly   bool
 	stopped    bool // the owner asked for this turn to end
+	stuck      bool // its CLI never got going and is being ended
 	checkpoint bool
 	change     *protocol.ProjectChange
 }
@@ -188,6 +196,9 @@ const (
 	protoMismatchMaxDelay = 30 * time.Second
 )
 
+// Log is where a device writes down what happened to it.
+var Log = log.New(os.Stderr, "alex node ", log.LstdFlags|log.Lmsgprefix)
+
 // ErrProtocolMismatch indicates the Hub rejected node.register because the
 // Node and Hub run incompatible protocol_version values.
 var ErrProtocolMismatch = errors.New("protocol_version mismatch")
@@ -241,6 +252,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 	for _, ad := range ads {
 		go d.pumpAdapterEvents(ctx, ad)
 	}
+	go d.watchStarts(ctx)
 
 	protoDelay := time.Duration(0)
 	connDelay := defaultReconnectDelay
@@ -257,7 +269,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 			delay = protoDelay
 			connDelay = defaultReconnectDelay
 			lastErrStr = ""
-			fmt.Fprintf(os.Stderr, "alex node error: %v (retrying in %s)\n", err, delay)
+			Log.Printf("%q cannot talk to this Hub: %v (retrying in %s)", d.cfg.NodeName, err, delay)
 		} else {
 			protoDelay = 0
 			if time.Since(started) >= stableConnThreshold {
@@ -269,7 +281,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 				connDelay = nextReconnectBackoff(connDelay)
 			}
 			if err != nil && err.Error() != lastErrStr && ctx.Err() == nil {
-				fmt.Fprintf(os.Stderr, "alex node %q disconnected: %v (retrying in %s)\n", d.cfg.NodeName, err, delay)
+				Log.Printf("%q disconnected: %v (retrying in %s)", d.cfg.NodeName, err, delay)
 				lastErrStr = err.Error()
 			}
 		}
@@ -333,6 +345,9 @@ func (d *Daemon) connectOnce(ctx context.Context) error {
 	d.eventMu.Lock()
 	lastSeq, _ := d.journal.LastSeq(ctx)
 	activeAtRegister := d.snapshotActiveSessions()
+	d.mu.Lock()
+	harnesses := d.cfg.Harnesses
+	d.mu.Unlock()
 	d.eventMu.Unlock()
 	regID := domain.NewID("reg")
 	regParams, _ := json.Marshal(protocol.NodeRegisterParams{
@@ -344,7 +359,7 @@ func (d *Daemon) connectOnce(ctx context.Context) error {
 		Commit:           version.Commit,
 		NodeName:         d.cfg.NodeName,
 		Labels:           d.cfg.Labels,
-		Harnesses:        d.availableHarnesses(d.cfg.Harnesses),
+		Harnesses:        d.availableHarnesses(harnesses),
 		LastNodeEventSeq: lastSeq,
 		ActiveSessionIDs: activeAtRegister,
 	})
@@ -359,7 +374,7 @@ func (d *Daemon) connectOnce(ctx context.Context) error {
 	hbCtx, hbCancel := context.WithCancel(ctx)
 	defer hbCancel()
 	go func() {
-		ticker := time.NewTicker(30 * time.Second)
+		ticker := time.NewTicker(d.beat)
 		defer ticker.Stop()
 		for {
 			select {
@@ -381,7 +396,9 @@ func (d *Daemon) connectOnce(ctx context.Context) error {
 					ActiveSessions:   len(activeIDs),
 					ActiveSessionIDs: activeIDs,
 				})
+				// The Hub answers whatever has an ID, and so shows that it is still there.
 				_ = d.writeWire(hbCtx, c, protocol.WireMessage{
+					ID:     "beat",
 					Method: protocol.MethodNodeHeartbeat,
 					Params: hp,
 				})
@@ -390,7 +407,9 @@ func (d *Daemon) connectOnce(ctx context.Context) error {
 	}()
 
 	for {
-		_, data, err := c.Read(ctx)
+		silent, cancel := context.WithTimeout(ctx, d.silence)
+		_, data, err := c.Read(silent)
+		cancel()
 		if err != nil {
 			return err
 		}
@@ -434,7 +453,7 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 			d.lastRegErr = regErr
 			d.mu.Unlock()
 			if !errors.Is(regErr, ErrProtocolMismatch) {
-				fmt.Fprintf(os.Stderr, "alex node error: %v\n", regErr)
+				Log.Printf("%q was refused: %v", d.cfg.NodeName, regErr)
 			}
 			return regErr
 		}
@@ -459,6 +478,7 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 			d.nodeID = regRes.NodeID
 			d.lastRegErr = nil
 			d.mu.Unlock()
+			Log.Printf("%q connected", d.cfg.NodeName)
 		}
 		return nil
 	}
@@ -541,6 +561,8 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 
 	case extension.Method:
 		go d.serveExtension(ctx, c, msg)
+	case protocol.MethodTurnChanges:
+		go d.serveTurnChanges(ctx, c, msg)
 	case capability.Method:
 		go func() {
 			var q capability.Query
@@ -734,46 +756,14 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 		_ = d.writeWire(ctx, c, protocol.WireMessage{ID: msg.ID, Result: resBytes})
 
 	case protocol.MethodNodeRefreshCatalog:
-		d.mu.Lock()
-		hs := d.cfg.Harnesses
-		runCtx := d.runCtx
-		d.mu.Unlock()
-		if d.cfg.RefreshAdapters != nil {
-			newAds, refreshed := d.cfg.RefreshAdapters(ctx)
-			var toPump []protocol.HarnessAdapter
+		go func() { // a CLI that does not answer takes its time
+			d.refreshHarnesses(ctx)
 			d.mu.Lock()
-			if d.cfg.Adapters == nil {
-				d.cfg.Adapters = make(map[domain.HarnessKind]protocol.HarnessAdapter)
-			}
-			for hk, ad := range newAds {
-				if _, exists := d.cfg.Adapters[hk]; !exists {
-					d.cfg.Adapters[hk] = ad
-					toPump = append(toPump, ad)
-				}
-			}
-			if len(refreshed) > 0 || len(d.cfg.Adapters) == 0 {
-				hs = refreshed
-				d.cfg.Harnesses = refreshed
-			}
+			hs := d.cfg.Harnesses
 			d.mu.Unlock()
-			if runCtx != nil {
-				for _, ad := range toPump {
-					go d.pumpAdapterEvents(runCtx, ad) //nolint:contextcheck // runCtx is the daemon lifecycle context captured in Run
-				}
-			}
-		} else if d.cfg.RefreshHarnesses != nil {
-			if refreshed := d.cfg.RefreshHarnesses(ctx); len(refreshed) > 0 {
-				hs = refreshed
-				d.mu.Lock()
-				d.cfg.Harnesses = refreshed
-				d.mu.Unlock()
-			}
-		}
-		resBytes, _ := json.Marshal(protocol.RefreshCatalogResult{Harnesses: d.availableHarnesses(hs)})
-		_ = d.writeWire(ctx, c, protocol.WireMessage{
-			ID:     msg.ID,
-			Result: resBytes,
-		})
+			resBytes, _ := json.Marshal(protocol.RefreshCatalogResult{Harnesses: d.availableHarnesses(hs)})
+			_ = d.writeWire(ctx, c, protocol.WireMessage{ID: msg.ID, Result: resBytes})
+		}()
 
 	default:
 		// Without an answer the Hub waits until its timeout.
@@ -933,10 +923,23 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 			d.recordAndSend(ctx, p.SessionID, protocol.EventSessionStarted, map[string]any{"worktree_path": worktreePath})
 		}
 		if isGit || worktreePath != "" {
-			_, snapshot, err := SnapshotTurnRef(ctx, cwd, string(p.SessionID), 0)
+			index := ""
+			if worktreePath == "" { // the changes of a directory of its own are all there to see
+				index = d.turnIndex(p.SessionID)
+				if err := d.changesEnd(ctx, p.SessionID); err != nil {
+					Log.Printf("%q lost sight of what the last turn of %s changed: %v", d.cfg.NodeName, p.SessionID, err)
+				}
+			}
+			_, snapshot, err := snapshotTurn(ctx, cwd, string(p.SessionID), 0, index)
 			if err != nil {
 				fail(fmt.Errorf("snapshot before dispatch: %w", err))
 				return
+			}
+			if worktreePath == "" {
+				if err := d.changesBegin(ctx, p.SessionID, root, snapshot); err != nil {
+					fail(err)
+					return
+				}
 			}
 			if worktreePath == "" && root == p.ObserveRepo && d.observedCheckout(p) {
 				observed, err = beginChange(ctx, root, snapshot)
@@ -1061,6 +1064,14 @@ func (d *Daemon) pumpAdapterEvents(ctx context.Context, ad protocol.HarnessAdapt
 
 func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEvent) {
 	d.watchdog.Heartbeat(ev.SessionID)
+	ev = d.ending(ev)
+	if ev.Kind == "completed" || ev.Kind == "error" {
+		look, cancel := context.WithTimeout(ctx, settleTime)
+		if err := d.changesEnd(look, ev.SessionID); err != nil { // the first look at the changes tries again
+			Log.Printf("%q has not kept what %s changed: %v", d.cfg.NodeName, ev.SessionID, err)
+		}
+		cancel()
+	}
 	switch ev.Kind {
 	case "started":
 		d.recordAndSend(ctx, ev.SessionID, protocol.EventSessionStarted, map[string]any{
@@ -1187,6 +1198,7 @@ func (d *Daemon) recordAndSend(ctx context.Context, sessionID domain.SessionID, 
 	b, _ := json.Marshal(payload)
 	seq, err := d.journal.AppendOutboundEvent(ctx, string(sessionID), eventType, string(b))
 	if err != nil {
+		Log.Printf("%q lost %s of %s, its journal took no more: %v", d.cfg.NodeName, eventType, sessionID, err)
 		return
 	}
 	d.mu.Lock()

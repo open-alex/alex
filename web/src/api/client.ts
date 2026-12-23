@@ -457,6 +457,8 @@ export interface WorktreeDiffResponse {
   diff: string;
   worktree_path: string;
   repo_root: string;
+  isolated?: boolean;
+  clipped?: boolean;
 }
 
 export interface WorktreeMergeResponse {
@@ -519,6 +521,7 @@ export interface NodeInfo {
   Commit?: string;
   Labels: Record<string, string> | null;
   Status: string;
+  Refused?: string;
   LastSeenAt: string;
   LastHubEventSeq: number;
   Harnesses: NodeHarness[] | null;
@@ -1063,6 +1066,8 @@ export const api = {
       live_draft_revision?: number;
       coverage?: string;
       stop_note?: string;
+      /** Where the turn that has not ended is, as in ProgressItem. */
+      where?: { state: string; text: string } | null;
       routes?: Record<string, RouteRecord>;
       tool_runs?: ToolRunSummary[] | null;
       worktree?: WorktreeStatus | null;

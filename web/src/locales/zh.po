@@ -939,8 +939,8 @@ msgid "上一级"
 msgstr "上一级"
 
 #: src/pages/ChatPage.tsx
-msgid "上一轮执行因服务重启或断连中断"
-msgstr "上一轮执行因服务重启或断连中断"
+msgid "上一轮没做完就断了"
+msgstr "上一轮没做完就断了"
 
 #: src/components/ProjectDirectoryBrowser.tsx
 msgid "上一页"
@@ -1422,10 +1422,6 @@ msgstr "会话 {0} · {1} 条有效输入"
 #: src/pages/ExtensionCard.tsx
 msgid "会话启动 · 可拦截"
 msgstr "会话启动 · 可拦截"
-
-#: src/pages/ChatPage.tsx
-msgid "会话因重启中断 · 已自动释放槽位"
-msgstr "会话因重启中断 · 已自动释放槽位"
 
 #: src/pages/CapabilityList.tsx
 msgid "会话工具桥接"
@@ -2784,6 +2780,11 @@ msgstr "听出一句话是接着哪件事、要停哪件，还是一件新事，
 msgid "启动并检查工具"
 msgstr "启动并检查工具"
 
+#: src/components/models/modelUtils.ts
+#: src/components/nodes/TopologyStage.tsx
+msgid "启动没反应"
+msgstr "启动没反应"
+
 #: src/pages/AutomationsPage.tsx
 #: src/pages/ChannelsPage.tsx
 msgid "启动监听"
@@ -2840,6 +2841,10 @@ msgstr "命令执行失败{0}"
 #: src/components/nodes/NodeVersion.tsx
 msgid "和 Alex 不是同一版"
 msgstr "和 Alex 不是同一版"
+
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "和这次动手之前比"
+msgstr "和这次动手之前比"
 
 #: src/pages/MissionsPage.tsx
 msgid "回到对话"
@@ -2950,10 +2955,9 @@ msgid "在等你选"
 msgstr "在等你选"
 
 #: src/components/models/TierSheet.tsx
+#: src/components/nodes/NodeVersion.tsx
 #: src/pages/ConnectorCard.tsx
-#: src/pages/NodeDetailPage.tsx
 #: src/pages/NodesPage.tsx
-#: src/pages/OverviewPage.tsx
 #: src/pages/ProjectRepositories.tsx
 #: src/pages/RepositoryScanDialog.tsx
 #: src/pages/RepositoryTreeView.tsx
@@ -4026,14 +4030,6 @@ msgstr "当前任务　{0}"
 msgid "当前会话已脱离接管，请先点击上方「强制开启新会话」…"
 msgstr "当前会话已脱离接管，请先点击上方「强制开启新会话」…"
 
-#: src/components/chat/WorktreeDrawer.tsx
-msgid "当前会话暂无隔离工作树改动"
-msgstr "当前会话暂无隔离工作树改动"
-
-#: src/components/chat/WorktreeDrawer.tsx
-msgid "当前会话未绑定隔离工作树。"
-msgstr "当前会话未绑定隔离工作树。"
-
 #: src/shell/RemoteAccess.tsx
 msgid "当前使用 HTTP，请确认连接已通过可信的加密组网保护。"
 msgstr "当前使用 HTTP，请确认连接已通过可信的加密组网保护。"
@@ -4054,10 +4050,6 @@ msgstr "当前区间未上报费用"
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "当前命令地址仅本机可达（Loopback）"
 msgstr "当前命令地址仅本机可达（Loopback）"
-
-#: src/components/chat/WorktreeDrawer.tsx
-msgid "当前工作树暂无文件改动。"
-msgstr "当前工作树暂无文件改动。"
 
 #: src/components/chat/WorkdirPicker.tsx
 msgid "当前工作目录: {displayLabel}"
@@ -5136,6 +5128,10 @@ msgstr "改到别的对话"
 msgid "改动名称（可选）"
 msgstr "改动名称（可选）"
 
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "改动太多，这里只列出一部分。"
+msgstr "改动太多，这里只列出一部分。"
+
 #: src/pages/ChannelsPage.tsx
 msgid "改用手动填写"
 msgstr "改用手动填写"
@@ -5658,10 +5654,6 @@ msgstr "未知设备"
 #: src/pages/FeishuAccess.tsx
 msgid "未绑定"
 msgstr "未绑定"
-
-#: src/components/chat/WorktreeDrawer.tsx
-msgid "未绑定 Worktree 或仓库尚无 diff"
-msgstr "未绑定 Worktree 或仓库尚无 diff"
 
 #: src/pages/SettingsPage.tsx
 msgid "未绑定档案"
@@ -6533,6 +6525,10 @@ msgstr "没有找到这条消息"
 msgid "没有提交号，看不出和 Alex 是不是同一版"
 msgstr "没有提交号，看不出和 Alex 是不是同一版"
 
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "没有改动文件。"
+msgstr "没有改动文件。"
+
 #: src/pages/ProgressPage.tsx
 msgid "没有新进展 · 请决定再等多久或直接干预"
 msgstr "没有新进展 · 请决定再等多久或直接干预"
@@ -6800,6 +6796,11 @@ msgid "版本历史 · {0}"
 msgstr "版本历史 · {0}"
 
 #: src/components/nodes/NodeVersion.tsx
+#: src/components/nodes/TopologyStage.tsx
+msgid "版本对不上"
+msgstr "版本对不上"
+
+#: src/components/nodes/NodeVersion.tsx
 msgid "版本未知"
 msgstr "版本未知"
 
@@ -6825,6 +6826,10 @@ msgstr "独立把关"
 #: src/pages/OverviewPage.tsx
 msgid "现在的进度"
 msgstr "现在的进度"
+
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "现在看不到改动"
+msgstr "现在看不到改动"
 
 #: src/pages/ChannelsPage.tsx
 msgid "生成扫码与确认链接"
@@ -7123,12 +7128,11 @@ msgstr "确认链接已过期"
 #: src/components/models/ExecSheet.tsx
 #: src/components/models/modelUtils.ts
 #: src/components/models/TierSheet.tsx
+#: src/components/nodes/NodeVersion.tsx
 #: src/components/nodes/TopologyStage.tsx
 #: src/pages/ConnectorCard.tsx
 #: src/pages/ModelsPage.tsx
-#: src/pages/NodeDetailPage.tsx
 #: src/pages/NodesPage.tsx
-#: src/pages/OverviewPage.tsx
 #: src/pages/ProjectRepositories.tsx
 #: src/pages/RepositoryScanDialog.tsx
 #: src/pages/RepositoryTreeView.tsx
@@ -7644,6 +7648,10 @@ msgstr "补读缺失来源"
 msgid "表情状态反馈 + 最终 Schema 2.0 卡片"
 msgstr "表情状态反馈 + 最终 Schema 2.0 卡片"
 
+#: src/components/models/modelUtils.ts
+msgid "装了，但启动后没有反应，先不派任务给它。在这台设备上修好后，一分钟左右自动变回可用。"
+msgstr "装了，但启动后没有反应，先不派任务给它。在这台设备上修好后，一分钟左右自动变回可用。"
+
 #: src/components/TierComposerBar.tsx
 msgid "覆盖"
 msgstr "覆盖"
@@ -7985,10 +7993,6 @@ msgstr "请选择 16 KiB 以内的 Markdown 文件。"
 msgid "请选择仅含技能说明和受支持文本资源的目录。"
 msgstr "请选择仅含技能说明和受支持文本资源的目录。"
 
-#: src/components/chat/WorktreeDrawer.tsx
-msgid "请选择左侧文件查看 Diff。"
-msgstr "请选择左侧文件查看 Diff。"
-
 #: src/components/chat/MarkdownMessage.tsx
 msgid "请选择路径复制"
 msgstr "请选择路径复制"
@@ -8287,6 +8291,10 @@ msgstr "返回清单"
 msgid "返回设备列表"
 msgstr "返回设备列表"
 
+#: src/pages/NodeDetailPage.tsx
+msgid "还不知道做到哪了"
+msgstr "还不知道做到哪了"
+
 #. placeholder {0}: part.hidden
 #: src/components/approvals/ApprovalContent.tsx
 msgid "还有 {0} 字没显示。内容太长，Alex 只留了前面这些。"
@@ -8323,6 +8331,18 @@ msgstr "还没有发现仓库"
 #: src/components/models/ClassifierPanel.tsx
 msgid "还没试过，先不让它停任务"
 msgstr "还没试过，先不让它停任务"
+
+#: src/pages/ChatPage.tsx
+msgid "这一轮没做完就断了"
+msgstr "这一轮没做完就断了"
+
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "这个对话没有绑定目录。"
+msgstr "这个对话没有绑定目录。"
+
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "这个文件改了什么没有列出来。"
+msgstr "这个文件改了什么没有列出来。"
 
 #: src/api/webAccess.ts
 msgid "这个身份只有查看权限。请使用可操作的身份登录。"

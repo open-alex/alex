@@ -25,6 +25,7 @@ const ask = async (page, text) => {
 // Answers a turn once the file "go" exists, and is deaf until then like the real
 // one. It ends with the case that wrote it, even when its device was killed.
 const claude = `#!${process.execPath}
+if (process.argv.includes("--version")) process.exit(0);
 const fs = require("node:fs");
 const line = (v) => console.log(JSON.stringify(v));
 line({ type: "system", subtype: "init", session_id: "native" });

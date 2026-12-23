@@ -49,6 +49,7 @@ type SlotManager struct {
 	cap     int
 	caps    map[domain.NodeID]int // devices the owner gave another number
 	devices map[domain.NodeID]*deviceSlots
+	away    func(domain.NodeID) bool // its queue waits until it is back
 }
 
 func NewSlotManager(perDevice int) *SlotManager {
@@ -210,6 +211,9 @@ func (m *SlotManager) canStart(turn QueuedTurn) bool {
 }
 
 func (m *SlotManager) startable(node domain.NodeID) (ready []QueuedTurn) {
+	if m.away != nil && m.away(node) {
+		return nil
+	}
 	d := m.on(node)
 	d.queue = slices.DeleteFunc(d.queue, func(turn QueuedTurn) bool {
 		if !m.canStart(turn) {

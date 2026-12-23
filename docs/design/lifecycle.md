@@ -315,6 +315,10 @@ stateDiagram-v2
 ```
 
 - **断连不断活与落库后 ACK**：`Hub` 统一采用 SQLite WAL（`synchronous=NORMAL`）并**在事务落库后向 Node 返回 ACK**；`Node` 本地保留有限窗口已 ACK 事件；心跳超时后 `Node` 标 `offline` 但不杀活跃 `Session`，重连后按 `node_event_seq` 补传缺失事件。
+- **多久算离线**：设备每 30 秒报一次。Hub 连着 90 秒什么都没收到就断开这条连接，标 `offline`，合盖、断电、断网都在 100 秒内看得出来。设备那头也按 90 秒算，听不到 Hub 就重新连。
+- **离线时它上面的任务**：首页、进度页和对话都写「设备离线，还不知道做到哪了」，用同一份 `whereAt`。不收尾，也不换一台重做，因为那边可能还在跑。它占的位置不影响别的设备，它回来后补传结果，再接着派排队的任务。
+- **24 小时没回来才收尾**（`ReconcileOfflineOrphans`）：Hub 每分钟看一次。它自己刚启动、刚睡醒或时钟跳变后先等满 10 分钟，给设备时间连回来，免得把睡着的时间算成设备失联。
+- **一条记录存不下**：Alex 暂时存不了（库忙、磁盘满）时连接留着，隔一会儿请设备从这条重新送，从 1 秒逐步拉到 30 秒。记录本身有问题，或者库能写而它连着几次都存不进时，跳过这条，在对话里写明少了什么。前一条没有落定之前不存后面的，所以不丢也不重复。
 - **防盲目重试红线**：若 `Node` 长期失联或恢复后上报 Hub 不认识的会话，一律标为 **`outcome_unknown`** 并通知人工确认，**严禁传输层自动重放可能产生副作用的命令**。
 - **吊销即断**：永久摘除时立刻作废 `NodeCredential`、踢断连接、将未派发任务取消或转等待，历史 `Session / Message` 归档保留只读可查。
 
@@ -338,8 +342,9 @@ stateDiagram-v2
 ### 系统触发流转
 - **`Hub` 升级**：先自动生成逻辑真源快照（DB + `Memory` + 加密 `Vault`）→ 优雅停机并启动新二进制 → 自动执行显式版本化 `SchemaMigration` → 各 `Node` 保持原 `Session` 运行，自动重连新 `Hub` 完成对账；
 - **`Node` 升级**：先自动进入 `draining` 排空（等待当前活跃 `Session` 收尾或由用户确认强制中止）→ 替换二进制并重启 → 重连 `Hub` 重新上报版本号和最新探测到的 `Harness × Model`；
-- **混版本兼容**：`Hub` 与 `Node` 握手必须校验 `protocol_version`（不兼容直接拒连并提示升级），通过后协商 `capability_flags`；
+- **混版本兼容**：`Hub` 与 `Node` 握手必须校验 `protocol_version`（不兼容直接拒连）。设备页写「版本对不上」，并说明是哪一边旧、该更新哪一台，更新后设备自己连回来。拒连的设备不顶掉同名的在线连接。通过后协商 `capability_flags`；
 - **外部 CLI 升级**：`Node` 检测到外部 CLI 二进制版本变化时自动重新探测能力与支持的 `Model`，更新上报给 `Hub`；
+- **执行器装了但起不来**：设备启动和刷新目录时都真的跑一次 `--version`，6 秒没反应就记 `stuck`，页面写「启动没反应」，不派任务过去。之后每分钟再试一次，恢复了用 `node.harnesses` 报给 Hub，自动用回来；
 - **极简换机与简化恢复**：全部逻辑真源位于 `Hub`（`Node` 无长期核心状态，且 `cache/sag2.db` 可重建）；`v0.1` 起提供加密 `BackupSnapshot` + 首次启动导出的**恢复密钥文件**，`v0.4` 补充 **Litestream** 增量 WAL 同步。执行 **`alex hub restore`** 恢复旧快照后只做两件事：**全局暂停 `Trigger`、未发出的 `Outbox` 标为 `needs_review` 等 Owner 确认后再发**；Node 上报 Hub 不认识的会话一律标 `outcome_unknown`，Client 重新拉全量快照（详见 [storage-and-knowledge.md](storage-and-knowledge.md)）。
 
 ### 涉及与衍生对象

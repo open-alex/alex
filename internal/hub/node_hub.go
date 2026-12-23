@@ -2,11 +2,11 @@ package hub
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -23,7 +23,9 @@ import (
 )
 
 type nodeConn struct {
-	replayThrough  int64 // read loop only
+	replayThrough  int64 // read loop only, as are the next two
+	stuck          stuck
+	outdated       bool // reportedActive is from before the trouble; the next report brings a new one
 	reportedActive []domain.SessionID
 	registered     bool
 	managedVersion int
@@ -32,6 +34,7 @@ type nodeConn struct {
 	workdirProbe   bool // protected by NodeHub.mu
 	version        string
 	nodeID         domain.NodeID
+	key            string // hash of the credentials it was let in with
 	conn           *websocket.Conn
 	wmu            sync.Mutex
 }
@@ -76,8 +79,13 @@ type NodeHub struct {
 	onReconcile  func(ctx context.Context, nodeID domain.NodeID, activeIDs []domain.SessionID)
 	onAnswer     func(ctx context.Context, conn *nodeConn, id string, refused *protocol.WireError) // to a request nobody waits on
 
+	onLeftOut func(ctx context.Context, ev protocol.NodeEventParams)
+	silence   time.Duration
+	retry     time.Duration // first pause before a record that could not be stored is asked for again
+
 	mu         sync.RWMutex
 	conns      map[domain.NodeID]*nodeConn
+	refused    map[domain.NodeID]int // the protocol each device spoke when it was turned away
 	pendingRPC map[string]rpcWaiter
 }
 
@@ -117,9 +125,13 @@ func NewNodeHub(st *store.Store, gw *MCPGateway, slots *SlotManager, onEvent Eve
 		slots:      slots,
 		gateway:    gw,
 		onEvent:    onEvent,
+		silence:    deviceSilence,
+		retry:      time.Second,
 		conns:      make(map[domain.NodeID]*nodeConn),
+		refused:    make(map[domain.NodeID]int),
 		pendingRPC: make(map[string]rpcWaiter),
 	}
+	slots.away = func(id domain.NodeID) bool { return !nh.IsOnline(id) }
 	if gw != nil {
 		gw.SetNodeFS(nh)
 	}
@@ -157,17 +169,7 @@ func (nh *NodeHub) ServeWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c.SetReadLimit(protocol.MaxWSFrameBytes)
-	nc := &nodeConn{nodeID: node.ID, conn: c}
-	// A computer that lost power can be back long before its old connection
-	// times out. End that one first, so that work it no longer runs is settled.
-	if old := nh.conn(node.ID); old != nil && nh.detachConn(node.ID, old) {
-		_ = old.conn.CloseNow()
-		nh.notifyNodeChange(r.Context(), node.ID, false)
-	}
-	nh.attachConn(node.ID, nc)
-	_ = nh.store.SetNodeStatus(r.Context(), node.ID, domain.NodeOnline)
-	nh.notifyNodeChange(r.Context(), node.ID, true)
-
+	nc := &nodeConn{nodeID: node.ID, key: node.AuthTokenHash, conn: c}
 	defer func(offCtx context.Context) {
 		detached := nh.detachConn(node.ID, nc)
 		if detached {
@@ -178,11 +180,13 @@ func (nh *NodeHub) ServeWS(w http.ResponseWriter, r *http.Request) {
 	}(context.WithoutCancel(r.Context()))
 
 	for {
-		_, data, err := c.Read(r.Context())
+		silent, cancel := context.WithTimeout(r.Context(), nh.silence)
+		_, data, err := c.Read(silent)
+		cancel()
 		if err != nil {
 			cs := websocket.CloseStatus(err)
 			if cs != websocket.StatusNormalClosure && cs != websocket.StatusGoingAway && r.Context().Err() == nil {
-				fmt.Fprintf(os.Stderr, "alex hub: node %q ws closed: %v\n", node.ID, err)
+				deviceLog.Printf("node %q ws closed: %v", node.ID, err)
 			}
 			return
 		}
@@ -270,6 +274,9 @@ func (nh *NodeHub) handleMessage(ctx context.Context, nc *nodeConn, nodeID domai
 		}
 		return
 	}
+	if !nc.registered && msg.Method != protocol.MethodNodeRegister {
+		return
+	}
 	switch msg.Method {
 	case protocol.MethodNodeRegister:
 		var p protocol.NodeRegisterParams
@@ -281,7 +288,13 @@ func (nh *NodeHub) handleMessage(ctx context.Context, nc *nodeConn, nodeID domai
 			_ = nc.conn.Close(websocket.StatusPolicyViolation, "invalid register params")
 			return
 		}
+		// The device may have been removed or paired anew since this connection was let in.
+		if n, err := nh.store.GetNode(ctx, nodeID); errors.Is(err, sql.ErrNoRows) || err == nil && n.AuthTokenHash != nc.key {
+			_ = nc.conn.CloseNow()
+			return
+		}
 		if p.ProtocolVersion != version.ProtocolVersion {
+			nh.refuse(ctx, nodeID, p)
 			_ = nc.send(ctx, protocol.WireMessage{
 				ID: msg.ID,
 				Error: &protocol.WireError{
@@ -295,6 +308,12 @@ func (nh *NodeHub) handleMessage(ctx context.Context, nc *nodeConn, nodeID domai
 			_ = nc.conn.Close(websocket.StatusPolicyViolation, "protocol_version mismatch")
 			return
 		}
+		// A computer that lost power can be back long before its old connection
+		// times out. End that one first, so that work it no longer runs is settled.
+		if old := nh.conn(nodeID); old != nil && old != nc && nh.detachConn(nodeID, old) {
+			_ = old.conn.CloseNow()
+			nh.notifyNodeChange(ctx, nodeID, false)
+		}
 		nh.mu.Lock()
 		nc.managedVersion = p.ManagedVersion
 		nc.managedCodex = p.ManagedCodex
@@ -303,7 +322,9 @@ func (nh *NodeHub) handleMessage(ctx context.Context, nc *nodeConn, nodeID domai
 		nc.version = p.Version
 		nc.registered = true
 		nc.reportedActive = p.ActiveSessionIDs
+		delete(nh.refused, nodeID)
 		nh.mu.Unlock()
+		nh.attachConn(nodeID, nc)
 		cur, err := nh.store.GetNode(ctx, nodeID)
 		if err == nil {
 			if len(p.Labels) > 0 {
@@ -360,36 +381,19 @@ func (nh *NodeHub) handleMessage(ctx context.Context, nc *nodeConn, nodeID domai
 			_ = nc.send(ctx, protocol.WireMessage{ID: msg.ID, Result: json.RawMessage(`{"ok":true}`)})
 		}
 
+	case protocol.MethodNodeHarnesses:
+		var p protocol.RefreshCatalogResult
+		if json.Unmarshal(msg.Params, &p) == nil {
+			_ = nh.setHarnesses(ctx, nodeID, p.Harnesses)
+		}
+
 	case protocol.MethodNodeEvent:
 		var ev protocol.NodeEventParams
 		if err := json.Unmarshal(msg.Params, &ev); err != nil {
 			return
 		}
 		ev.NodeID = nodeID
-		cur, err := nh.store.GetNode(ctx, nodeID)
-		if err != nil {
-			_ = nc.conn.CloseNow()
-			return
-		}
-		// Idempotent strict replay protection: only process strictly newer seqs, still ack cleanly.
-		if ev.Seq > cur.LastHubEventSeq {
-			if nh.onEvent != nil {
-				if err := nh.onEvent(context.WithValue(ctx, nodeReadLoopKey{}, nodeID), ev); err != nil {
-					_ = nc.conn.CloseNow()
-					return
-				}
-			}
-			if err := nh.store.UpdateNodeAckSeq(ctx, nodeID, ev.Seq); err != nil {
-				_ = nc.conn.CloseNow()
-				return
-			}
-		}
-		if nc.replayThrough != 0 && ev.Seq >= nc.replayThrough {
-			nc.replayThrough = 0
-			nh.notifyReconcile(ctx, nodeID, nc.reportedActive)
-		}
-		ackBytes, _ := json.Marshal(protocol.AckEventsParams{UpToSeq: ev.Seq})
-		_ = nc.send(ctx, protocol.WireMessage{Method: protocol.MethodAckEvents, Params: ackBytes})
+		nh.take(ctx, nc, ev)
 
 	case protocol.MethodNodeMCPProxy:
 		var req protocol.MCPProxyRequest
@@ -477,19 +481,23 @@ func (nh *NodeHub) RequestRefreshCatalog(ctx context.Context, nodeID domain.Node
 	if err := json.Unmarshal(raw, &parsed); err != nil {
 		return nil, fmt.Errorf("invalid refresh catalog response: %w", err)
 	}
-	for i := range parsed.Harnesses {
-		parsed.Harnesses[i].NodeID = nodeID
+	return parsed.Harnesses, nh.setHarnesses(ctx, nodeID, parsed.Harnesses)
+}
+
+func (nh *NodeHub) setHarnesses(ctx context.Context, nodeID domain.NodeID, hs []domain.NodeHarness) error {
+	for i := range hs {
+		hs[i].NodeID = nodeID
 	}
 	if cur, err := nh.store.GetNode(ctx, nodeID); err == nil {
-		cur.Harnesses = parsed.Harnesses
+		cur.Harnesses = hs
 		cur.Status = domain.NodeOnline
 		cur.LastSeenAt = time.Now().UTC()
-		if uErr := nh.store.UpsertNode(ctx, cur); uErr != nil {
-			return nil, uErr
+		if err := nh.store.UpsertNode(ctx, cur); err != nil {
+			return err
 		}
 	}
 	nh.notifyNodeChange(ctx, nodeID, true)
-	return parsed.Harnesses, nil
+	return nil
 }
 
 // ReadFile executes a scoped filesystem read RPC on the target Node.

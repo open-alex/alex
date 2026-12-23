@@ -7,6 +7,7 @@ import { test, expect, capture } from "./fixture.js";
 // it stands, and is done once. The executor cannot hear anything mid-turn. It
 // writes down each turn it is given and answers once the file "go" exists.
 const claude = `#!${process.execPath}
+if (process.argv.includes("--version")) process.exit(0);
 const fs = require("node:fs");
 const line = (v) => console.log(JSON.stringify(v));
 line({ type: "system", subtype: "init", session_id: "native" });

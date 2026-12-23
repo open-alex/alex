@@ -107,6 +107,7 @@ export function healthBadgeMeta(
   if (!nodeOnline) return { label: t`离线`, tone: "neutral" };
   const status = (harnessStatus ?? "").toLowerCase();
   const st = (health?.state ?? "healthy").toLowerCase();
+  if (status === "stuck") return { label: t`启动没反应`, tone: "danger" };
   if (st === "needs_auth" || status === "needs_auth") return { label: t`待认证`, tone: "warning" };
   if (st === "degraded" || status === "degraded") return { label: t`降级`, tone: "warning" };
   if (st === "unavailable" || status === "unavailable" || status === "missing") return { label: t`不可用`, tone: "danger" };
@@ -114,6 +115,11 @@ export function healthBadgeMeta(
   if (st === "rate_limited") return { label: t`限流冷却`, tone: "warning" };
   if (st === "healthy") return { label: t`就绪`, tone: "success" };
   return { label: t`不可用`, tone: "danger" };
+}
+
+/** 不能用的执行器，原因和怎么变回可用。 */
+export function healthNote(h: NodeHarness): string {
+  return h.Status === "stuck" ? t`装了，但启动后没有反应，先不派任务给它。在这台设备上修好后，一分钟左右自动变回可用。` : (h.Health?.note ?? "");
 }
 
 /** 干活途中碰到要批准的步骤却没法来问你的执行器，说明原因；能问的返回空。asks 只有新版设备的 Claude 会报。 */

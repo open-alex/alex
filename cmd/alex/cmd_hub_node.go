@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -472,7 +473,7 @@ func runNodeCmd(ctx context.Context, cfg appConfig, args []string) error {
 			_ = os.WriteFile(filepath.Join(nodeDir, "token"), []byte(tok+"\n"), 0o600)
 			_ = os.WriteFile(filepath.Join(nodeDir, "hub_url"), []byte(hubBaseURL+"\n"), 0o600)
 			_ = os.WriteFile(filepath.Join(nodeDir, "node_name"), []byte(nodeName+"\n"), 0o600)
-			fmt.Fprintf(os.Stderr, "alex node paired successfully (id=%s name=%s)\n", nodeID, nodeName)
+			node.Log.Printf("%q paired (id=%s)", nodeName, nodeID)
 		} else if tok != "" {
 			_ = os.WriteFile(filepath.Join(nodeDir, "token"), []byte(tok+"\n"), 0o600)
 			if hubBaseURL != "" {
@@ -499,7 +500,7 @@ func runNodeCmd(ctx context.Context, cfg appConfig, args []string) error {
 		hsNames := detectLocalHarnesses(*harnesses)
 		adapters, nhs := buildAdaptersAndHarnesses(ctx, hsNames, exe)
 		if len(adapters) == 0 {
-			fmt.Fprintf(os.Stderr, "alex node warning: no supported CLI harnesses detected (codex/claude/agy); connecting online with 0 harnesses. Install a CLI and click '刷新目录' later.\n")
+			node.Log.Print("found no supported CLI (codex/claude/agy) and connects without one. Install a CLI and click '刷新目录' later.")
 		}
 
 		labels := map[string]string{
@@ -533,7 +534,7 @@ func runNodeCmd(ctx context.Context, cfg appConfig, args []string) error {
 			return err
 		}
 		defer func(closeCtx context.Context) { _ = d.Close(closeCtx) }(context.WithoutCancel(ctx))
-		fmt.Fprintf(os.Stderr, "alex node %q starting (id=%s uds=per-session hub=%s harnesses=%s)\n", nodeName, nodeID, hubWS, strings.Join(hsNames, ","))
+		node.Log.Printf("%q starting (id=%s uds=per-session hub=%s harnesses=%s)", nodeName, nodeID, hubWS, strings.Join(hsNames, ","))
 		err = d.Run(sigCtx)
 		if errors.Is(err, context.Canceled) {
 			return nil
@@ -707,6 +708,9 @@ func classifyHarnessStatus(cat domain.HarnessCatalog) (status string, health *do
 			UpdatedAt: now,
 		}
 	}
+	if cat.Source == adapter.Stuck {
+		return adapter.Stuck, &domain.HarnessHealth{State: domain.HealthUnavailable, UpdatedAt: now}
+	}
 	if strings.HasSuffix(cat.Source, "_fallback") && len(cat.Models) == 0 {
 		return "degraded", &domain.HarnessHealth{
 			State:     domain.HealthDegraded,
@@ -729,13 +733,18 @@ func buildAdaptersAndHarnessesWithResolver(
 ) (map[domain.HarnessKind]protocol.HarnessAdapter, []domain.NodeHarness) {
 	adapters := make(map[domain.HarnessKind]protocol.HarnessAdapter)
 	var nhs []domain.NodeHarness
-	for _, name := range names {
+	paths, catalogs := make([]string, len(names)), make([]domain.HarnessCatalog, len(names))
+	var probes sync.WaitGroup
+	for i, name := range names {
 		hk := domain.HarnessKind(name)
-		binPath := ""
 		if binName := harnessBinaryName(hk); binName != "" && resolve != nil {
-			binPath = resolve(binName)
+			paths[i] = resolve(binName)
 		}
-		cat := probe(ctx, hk, binPath)
+		probes.Go(func() { catalogs[i] = probe(ctx, hk, paths[i]) })
+	}
+	probes.Wait()
+	for i, name := range names {
+		hk, binPath, cat := domain.HarnessKind(name), paths[i], catalogs[i]
 		caps := adapter.CatalogToCapabilities(cat)
 		st, health := classifyHarnessStatus(cat)
 		switch hk {

@@ -480,15 +480,17 @@ interface TurnProps {
   answer?: string;
   active?: boolean;
   note?: string;
+  /** Why an active turn is not going on, or not known to. */
+  held?: string;
   expanded: Record<string, boolean>;
   onToggle: (id: string) => void;
   onOpenDiff?: (path?: string) => void;
 }
 
-function ActionGroup({ group, active, expanded, onToggle, onOpenDiff }: Omit<TurnProps, "steps"> & { group: Group }) {
+function ActionGroup({ group, active, held, expanded, onToggle, onOpenDiff }: Omit<TurnProps, "steps"> & { group: Group }) {
   const { id, text, steps } = group;
   const open = expanded[id] ?? false;
-  const running = active && steps.some((s) => isRunningStatus(s.status));
+  const running = active && !held && steps.some((s) => isRunningStatus(s.status));
   const commands = steps.every((s) => humanizeToolRun(s).isCommand);
   const failed = steps.filter((s) => isFailedStatus(s.status)).length;
   const incomplete = steps.some(s => isInterruptedStatus(s.status) || (!active && isRunningStatus(s.status)));
@@ -521,7 +523,7 @@ function ActionGroup({ group, active, expanded, onToggle, onOpenDiff }: Omit<Tur
   );
 }
 
-export function TurnTimeline({ steps, answer, active, note, ...props }: TurnProps) {
+export function TurnTimeline({ steps, answer, active, note, held, ...props }: TurnProps) {
   const groups = consecutiveCalls(steps);
   // Some adapters return the entire transcript at completion, others only
   // return the final answer. Only strip a complete, exact repeated prefix.
@@ -540,9 +542,10 @@ export function TurnTimeline({ steps, answer, active, note, ...props }: TurnProp
   if (!active && !groups.length && !final) return null;
   return (
     <div className="flex min-w-0 flex-col gap-2.5" data-live-activity={active || undefined}>
-      {groups.map(group => <ActionGroup key={group.id} group={group} active={active} {...props} />)}
+      {groups.map(group => <ActionGroup key={group.id} group={group} active={active} held={held} {...props} />)}
       {final && <div data-turn-answer className="min-w-0"><MarkdownMessage content={final} /></div>}
-      {active && !running && !final && (
+      {active && held && <div role="status" className="text-[12.5px] text-[var(--ink-2)]">{held}</div>}
+      {active && !held && !running && !final && (
         <div data-live-activity-header className="flex min-w-0 items-center gap-2 text-[12.5px] text-[var(--ink-3)]">
           <Spinner size={12} />
           <span className="min-w-0 truncate">{sanitizeDisplayText(note || t`思考中`)}</span>

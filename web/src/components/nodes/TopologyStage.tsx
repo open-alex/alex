@@ -307,7 +307,7 @@ export function TopologyStage({
                           <span className="truncate text-[12.5px] font-semibold text-[var(--ink)]">{n.Name}</span>
                         </div>
                         <span className="shrink-0 font-mono text-[10.5px] tabular-nums text-[var(--ink-3)]">
-                          {isOnline ? `${n.ActiveSlots ?? 0}/${n.SlotCap ?? slotCap}` : t`离线`}
+                          {isOnline ? `${n.ActiveSlots ?? 0}/${n.SlotCap ?? slotCap}` : n.Refused ? t`版本对不上` : t`离线`}
                         </span>
                       </div>
                       <div className="flex flex-wrap items-center gap-1.5">
@@ -316,7 +316,7 @@ export function TopologyStage({
                         ) : (
                           (n.Harnesses ?? []).map((h) => {
                             const hState = h.Health?.state ?? "healthy";
-                            const isErr = isOnline && (h.Status === "unavailable" || hState === "unavailable");
+                            const isErr = isOnline && (h.Status === "stuck" || h.Status === "unavailable" || hState === "unavailable");
                             const isWarn =
                               isOnline &&
                               !isErr &&
@@ -329,7 +329,7 @@ export function TopologyStage({
                             const label = HARNESS_DISPLAY[h.Harness]?.label ?? h.Harness;
                             const suffix =
                               isErr
-                                ? t`不可用`
+                                ? h.Status === "stuck" ? t`启动没反应` : t`不可用`
                                 : h.Status === "needs_auth" || hState === "needs_auth"
                                   ? t`待认证`
                                   : hState === "rate_limited"

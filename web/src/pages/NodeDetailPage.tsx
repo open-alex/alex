@@ -18,9 +18,9 @@ import { TextField } from "@/components/affect/text-field-clean";
 import { ExecutorLogo, HARNESS_DISPLAY, stripAlexDelta } from "@/components/brand/ProductLogo";
 import { CatalogDialog } from "@/components/models/CatalogDialog";
 import { ExecSheet } from "@/components/models/ExecSheet";
-import { cannotAsk, formatRelativeTime, healthBadgeMeta } from "@/components/models/modelUtils";
+import { cannotAsk, formatRelativeTime, healthBadgeMeta, healthNote } from "@/components/models/modelUtils";
 import { DeleteNodeDialog } from "@/components/nodes/DeleteNodeDialog";
-import { NodeVersion } from "@/components/nodes/NodeVersion";
+import { NodeState, NodeVersion } from "@/components/nodes/NodeVersion";
 
 function labelsToText(labels: Record<string, string> | null): string {
   return Object.entries(labels ?? {})
@@ -47,13 +47,13 @@ function withAlias(labels: Record<string, string> | null, alias: string): Record
   return names.length ? { ...rest, alias: names.join("、") } : rest;
 }
 
-function sessionStatusMeta(status?: string): {
+function sessionStatusMeta(status: string | undefined, online: boolean): {
   label: string;
   tone: "info" | "warning" | "success" | "danger" | "neutral";
 } {
   switch (status) {
     case "running":
-      return { label: t`运行中`, tone: "info" };
+      return online ? { label: t`运行中`, tone: "info" } : { label: t`还不知道做到哪了`, tone: "warning" };
     case "waiting_approval":
       return { label: t`待审批`, tone: "warning" };
     case "paused_quota":
@@ -198,9 +198,7 @@ export function NodeDetailPage() {
             ]}
           />
           <h1 className="sr-only">{node.Name}</h1>
-          <Badge size="sm" tone={online ? "success" : "neutral"} dot className="hidden shrink-0 sm:inline-flex">
-            {online ? t`在线` : t`离线`}
-          </Badge>
+          <NodeState node={node} className="hidden shrink-0 sm:inline-flex" />
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
           <Button
@@ -262,7 +260,7 @@ export function NodeDetailPage() {
               <CardContent>
                 <div className="text-[11.5px] text-[var(--ink-3)]">{t`连接状态`}</div>
                 <div className="mt-1 flex items-center gap-2">
-                  <Badge size="sm" tone={online ? "success" : "neutral"} dot>{online ? t`在线` : t`离线`}</Badge>
+                  <NodeState node={node} />
                 </div>
                 <div className="mt-1 text-[11px] text-[var(--ink-3)]">{t`心跳 ${formatRelativeTime(node.LastSeenAt)}`}</div>
                 <NodeVersion node={node} alex={statusQ.data?.version} />
@@ -349,7 +347,7 @@ export function NodeDetailPage() {
                         const meta = healthBadgeMeta(h.Health, online, h.Status);
                         const cat = h.Capabilities?.catalog;
                         const disp = HARNESS_DISPLAY[h.Harness]?.label ?? h.Harness;
-                        const showNote = Boolean(h.Health?.note) && meta.tone !== "success";
+                        const note = meta.tone === "success" ? "" : healthNote(h);
                         return (
                           <button
                             key={h.Harness}
@@ -382,13 +380,13 @@ export function NodeDetailPage() {
                                 {cat?.default_model || t`默认模型`}
                               </span>
                             </div>
-                            {showNote && (
+                            {note && (
                               <div
                                 className={`text-[11.5px] ${
                                   meta.tone === "danger" ? "text-[var(--danger-fg)]" : "text-[var(--attention-fg)]"
                                 }`}
                               >
-                                {h.Health?.note}
+                                {note}
                               </div>
                             )}
                             {cannotAsk(h) && <div className="text-[11.5px] text-[var(--ink-3)]">{cannotAsk(h)}</div>}
@@ -409,7 +407,7 @@ export function NodeDetailPage() {
                   ) : (
                     <div className="divide-y divide-[var(--hairline)]">
                       {sessions.map((s) => {
-                        const sm = sessionStatusMeta(s.Status);
+                        const sm = sessionStatusMeta(s.Status, online);
                         const humanTitle = stripAlexDelta(s.thread_title || s.title);
                         const dirLabel = !s.CWD || s.CWD === "." ? t`默认工作区` : s.CWD;
                         const disp = HARNESS_DISPLAY[s.Harness]?.label ?? s.Harness;
@@ -435,7 +433,7 @@ export function NodeDetailPage() {
                               </div>
                             </div>
                             <div className="flex shrink-0 items-center gap-2">
-                              <Badge size="sm" tone={sm.tone} dot live={s.Status === "running"}>
+                              <Badge size="sm" tone={sm.tone} dot live={online && s.Status === "running"}>
                                 {sm.label}
                               </Badge>
                               <span className="hidden text-[11px] text-[var(--ink-3)] sm:inline">{formatRelativeTime(s.UpdatedAt)}</span>

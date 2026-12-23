@@ -55,8 +55,19 @@ func NormalizeAgyEffort(effort string) string {
 }
 
 // ProbeHarnessCatalog discovers models and reasoning effort levels supported by a harness on this Node.
-// Never reads or returns API keys, tokens, or secret env vars.
+// Never reads or returns API keys, tokens, or secret env vars. A CLI that does
+// not answer is reported with Stuck for its source.
 func ProbeHarnessCatalog(ctx context.Context, kind domain.HarnessKind, binPath string) domain.HarnessCatalog {
+	answers := make(chan bool, 1)
+	go func() { answers <- binPath == "" || Answers(ctx, binPath, StartLimit) }()
+	cat := probeCatalog(ctx, kind, binPath)
+	if !<-answers {
+		cat.Source = Stuck
+	}
+	return cat
+}
+
+func probeCatalog(ctx context.Context, kind domain.HarnessKind, binPath string) domain.HarnessCatalog {
 	now := time.Now().UTC().Format(time.RFC3339)
 	switch kind {
 	case domain.HarnessCodex:
@@ -232,6 +243,7 @@ func probeCodexCatalog(ctx context.Context, binPath string) domain.HarnessCatalo
 	defer cancel()
 
 	cmd := exec.CommandContext(probeCtx, binPath, "app-server", "--stdio")
+	StopWithTree(probeCtx, cmd) // the npm package starts the real program and leaves it the pipe
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return finishCodexFallback(cat)
@@ -451,6 +463,7 @@ func probeAgyCatalog(ctx context.Context, binPath string) domain.HarnessCatalog 
 	probeCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(probeCtx, binPath, "models")
+	StopWithTree(probeCtx, cmd)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		src := "agy_fallback"

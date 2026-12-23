@@ -243,11 +243,7 @@ func recoverTurn(ctx context.Context, h *Hub, d store.Delivery) {
 		_ = endStopped(ctx, h, d, false)
 		return
 	}
-	if d.Source == "mission" {
-		_ = h.store.MarkMissionUnknown(ctx, it.MissionID, it.ID)
-	}
-	h.reconcileSingleOrphan(ctx, sess, "node reconnected without this active session")
-	_ = h.store.SettleDelivery(ctx, it.ID, it.SessionID, "needs_review")
+	giveUp(ctx, h, sess, d, orphanOnReturn)
 }
 
 func (h *Hub) finishDelivery(ctx context.Context, sid domain.SessionID, id, status string) error {

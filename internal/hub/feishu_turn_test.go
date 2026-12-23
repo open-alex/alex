@@ -171,13 +171,15 @@ func TestFeishuCardTakesOnlyItsOwnTurn(t *testing.T) {
 	a := tellFeishu(t, h, "om_a", "整理值班手册")
 	mine := mac.dispatched(1)
 	chat(t, h, "换个模型看第二章", map[string]string{"harness": "agy", "thread_id": string(a.ThreadID)})
-	page := mac.dispatched(2)
+	mac.answers(mine, "手册分三章")
+	page := mac.dispatched(2) // it waited its turn
 	if page.SessionID == mine.SessionID {
 		t.Fatal("wrong fixture: the same session")
 	}
 	mac.answers(page, "第二章是值班表")
-	mac.answers(mine, "手册分三章")
-	waitForCondition(t, 5*time.Second, func() bool { return mock.mark("om_a") == "DONE" }, "the answer")
+	waitForCondition(t, 5*time.Second, func() bool {
+		return mock.mark("om_a") == "DONE" && slices.ContainsFunc(messagesIn(t, h, a.ThreadID), func(m domain.Message) bool { return m.Content == "第二章是值班表" })
+	}, "both answers")
 	if timesTold(mock, "第二章是值班表") != 0 || timesTold(mock, "手册分三章") == 0 {
 		t.Fatalf("under the message: %s", mock.under("om_a"))
 	}

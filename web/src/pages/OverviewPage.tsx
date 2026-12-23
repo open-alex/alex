@@ -20,11 +20,12 @@ import { TextArea } from "@/components/affect/text-area-clean";
 import { BypassRiskBanner, PermissionModePicker } from "@/components/chat/PermissionModePicker";
 import { ApprovalContent, ApprovalFlags, approvalDeadline } from "@/components/approvals/ApprovalContent";
 import { ChannelLogo, ExecutorLogo, HARNESS_DISPLAY } from "@/components/brand/ProductLogo";
-import { harnessDisplayName, healthBadgeMeta } from "@/components/models/modelUtils";
+import { harnessDisplayName, healthBadgeMeta, healthNote } from "@/components/models/modelUtils";
 import { BudgetNotice } from "@/components/BudgetNotice";
 import { RouteQuestions } from "@/components/RouteQuestions";
 import { routedBy } from "@/lib/routes";
 import { SendHint, sendDraft, sendOnEnter, useTextDraft } from "@/lib/composer";
+import { NodeState } from "@/components/nodes/NodeVersion";
 import { EMPTY_OVERRIDE, hasComposerOverride, TierComposerBar, type ComposerOverride } from "@/components/TierComposerBar";
 
 function threadStatusMeta(activity: Activity): {
@@ -358,7 +359,7 @@ export function OverviewPage() {
                                   {activity.title}
                                 </div>
                                 <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11.5px] text-[var(--ink-3)]">
-                                  {(activity.state === "waiting" || activity.state === "owner") && <span className="truncate">{activity.note} · </span>}
+                                  {(activity.state === "waiting" || activity.state === "owner" || activity.held) && <span className="truncate">{activity.note} · </span>}
                                   <span>{harnessLabel}</span>
                                   <span>·</span>
                                   <span className="max-w-[180px] truncate font-mono text-[11px] text-[var(--ink-2)]">{modelLabel}</span>
@@ -367,7 +368,7 @@ export function OverviewPage() {
                                 </div>
                               </div>
                             </div>
-                            <Badge size="sm" tone={sm.tone} dot live={th.Status === "running"} className="shrink-0">
+                            <Badge size="sm" tone={sm.tone} dot live={th.Status === "running" && !activity.held} className="shrink-0">
                               {sm.label}
                             </Badge>
                           </Link>
@@ -431,9 +432,7 @@ export function OverviewPage() {
                               <Monitor className="size-3.5 shrink-0 text-[var(--ink-3)]" strokeWidth={1.75} />
                               <span className="truncate font-medium">{n.Name}</span>
                             </Link>
-                            <Badge size="sm" tone={n.Status === "online" ? "success" : "neutral"} dot>
-                              {n.Status === "online" ? t`在线` : t`离线`}
-                            </Badge>
+                            <NodeState node={n} />
                           </div>
                           {(n.Harnesses ?? []).length > 0 && (
                             <div className="flex flex-wrap gap-1.5 pl-5">
@@ -450,7 +449,7 @@ export function OverviewPage() {
                                           ? "border-[var(--danger)]/40 bg-[var(--danger-soft)] text-[var(--danger-fg)]"
                                           : "border-[var(--border)] bg-[var(--surface)] text-[var(--ink-2)]"
                                     }`}
-                                    title={`${disp}: ${meta.label}${h.Health?.note ? ` · ${h.Health.note}` : ""}`}
+                                    title={`${disp}: ${meta.label}${healthNote(h) ? ` · ${healthNote(h)}` : ""}`}
                                   >
                                     <ExecutorLogo
                                       executor={h.Harness}

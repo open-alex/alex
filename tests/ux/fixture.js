@@ -68,6 +68,7 @@ export const test = base.extend({
   // The Hub's own time zone, for specs where it differs from the browser's.
   hubZone: [undefined, { option: true }],
   // A stand-in for the claude program. With it the local device offers cc as well.
+  // One that does not come back from --version counts as stuck and gets no work.
   claude: [undefined, { option: true }],
   // Two months of made-up conversations and four devices, instead of an empty library.
   volume: [false, { option: true }],
@@ -105,7 +106,7 @@ export const test = base.extend({
       });
       expect(setup.ok).toBeTruthy();
       if (hop) hop.hub = url;
-      await use({ url: hop?.origin ?? url, token: hop?.token });
+      await use({ url: hop?.origin ?? url, token: hop?.token, hub: url }); // devices connect to hub
     } finally {
       hop?.close();
       await Promise.all([...others, child].map(stop));

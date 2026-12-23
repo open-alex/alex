@@ -28,16 +28,16 @@ type stopHub struct {
 }
 
 // connectStandIn starts a device program whose Claude is the given script.
-func connectStandIn(t *testing.T, ctx context.Context, body string) (*Daemon, *stopHub) {
+func connectStandIn(t *testing.T, ctx context.Context, body string, tune ...func(*Daemon)) (*Daemon, *stopHub) {
 	t.Helper()
 	cli := filepath.Join(t.TempDir(), "claude.sh")
 	if err := os.WriteFile(cli, []byte("#!/bin/sh\n"+body+"\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	return connectClaude(t, ctx, cli, "")
+	return connectClaude(t, ctx, cli, "", tune...)
 }
 
-func connectClaude(t *testing.T, ctx context.Context, cli, shim string) (*Daemon, *stopHub) {
+func connectClaude(t *testing.T, ctx context.Context, cli, shim string, tune ...func(*Daemon)) (*Daemon, *stopHub) {
 	t.Helper()
 	ready := make(chan *stopHub, 1)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -45,6 +45,7 @@ func connectClaude(t *testing.T, ctx context.Context, cli, shim string) (*Daemon
 		if err != nil {
 			return
 		}
+		conn.SetReadLimit(protocol.MaxWSFrameBytes)
 		h := &stopHub{t: t, conn: conn, in: make(chan protocol.WireMessage, 256)}
 		for {
 			var msg protocol.WireMessage
@@ -69,6 +70,9 @@ func connectClaude(t *testing.T, ctx context.Context, cli, shim string) (*Daemon
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = d.Close(context.WithoutCancel(ctx)) })
+	for _, set := range tune {
+		set(d)
+	}
 	go func() { _ = d.Run(ctx) }()
 	select {
 	case h := <-ready:

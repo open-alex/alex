@@ -414,7 +414,8 @@ func TestFeishuSaysWhenTheResultIsUnknown(t *testing.T) {
 	}
 }
 
-// Work that waited its turn may find the device gone when the turn comes.
+// Work that waited its turn may find the device gone when the turn comes. If the
+// Hub knows by then, it waits on; here it finds out as it sends.
 func TestFeishuSaysWhenQueuedWorkCouldNotStart(t *testing.T) {
 	for _, entry := range feishuEntries {
 		t.Run(entry.name, func(t *testing.T) {
@@ -433,6 +434,7 @@ func TestFeishuSaysWhenQueuedWorkCouldNotStart(t *testing.T) {
 				h.feishuLive = newFeishuLiveManager(h)
 			}
 			turnOffDevices(h)
+			h.slots.away = nil
 			finishReply(t, h, first)
 			got := oneAnswer(t, h, under, "om_queued")
 			if entry.kind == "group" {

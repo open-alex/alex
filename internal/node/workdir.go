@@ -41,10 +41,10 @@ type WorktreeFileStat struct {
 	Path    string `json:"path"`
 	Added   int    `json:"added"`
 	Removed int    `json:"removed"`
-	Status  string `json:"status"` // "modified" | "added" | "deleted" | "untracked"
+	Status  string `json:"status"` // "modified" | "added" | "deleted"
 }
 
-// WorktreeDiff holds git diff and untracked file status for a session worktree.
+// WorktreeDiff is what a session's work changed in the files of a device.
 type WorktreeDiff struct {
 	SessionID    string             `json:"session_id"`
 	WorktreePath string             `json:"worktree_path"`
@@ -56,6 +56,8 @@ type WorktreeDiff struct {
 	Untracked    []string           `json:"untracked,omitempty"`
 	Dirty        bool               `json:"dirty"`
 	AheadCommits int                `json:"ahead_commits"`
+	Isolated     bool               `json:"isolated,omitempty"` // the session has a directory of its own
+	Clipped      bool               `json:"clipped,omitempty"`  // there is more than is listed here
 }
 
 // WorktreeMergeResult summarizes a merge from a session worktree into its repo_root.
@@ -376,68 +378,59 @@ func DeleteJournalWorktree(ctx context.Context, journalPath, worktreePath string
 	return err
 }
 
-// DiffWorktree computes the unified diff plus structured per-file stats and untracked files.
-// When the worktree has ahead commits relative to repo_root HEAD, the diff includes those
-// committed changes against repo_root HEAD (so clean committed worktrees still show their diff).
+// DiffWorktree shows what a session's own directory would bring to the
+// repository: its commits, its edits and its new files.
 func DiffWorktree(ctx context.Context, rec WorktreeRecord) (WorktreeDiff, error) {
+	out := WorktreeDiff{SessionID: rec.SessionID, WorktreePath: rec.WorktreePath, RepoRoot: rec.RepoRoot, BaseRef: "HEAD", Isolated: true}
 	if _, err := os.Stat(rec.WorktreePath); err != nil {
 		return WorktreeDiff{}, fmt.Errorf("worktree %q missing: %w", rec.WorktreePath, err)
 	}
-	branchOut, _ := gitRun(ctx, rec.WorktreePath, "rev-parse", "--abbrev-ref", "HEAD")
-	branch := strings.TrimSpace(branchOut)
-	if branch == "HEAD" {
-		shortHead, _ := gitRun(ctx, rec.WorktreePath, "rev-parse", "--short", "HEAD")
-		branch = "detached@" + strings.TrimSpace(shortHead)
-	}
-	baseRef := "HEAD"
-	ahead, _ := countAheadCommits(ctx, rec.RepoRoot, rec.WorktreePath)
-	if ahead > 0 {
-		if repoHead, hErr := gitRun(ctx, rec.RepoRoot, "rev-parse", "HEAD"); hErr == nil {
-			if trimmed := strings.TrimSpace(repoHead); trimmed != "" {
-				baseRef = trimmed
-			}
-		}
-	}
-
-	dirtyOut, err := gitRun(ctx, rec.WorktreePath, "diff", "HEAD")
+	g := gitDir{root: rec.WorktreePath}
+	head, err := g.run(ctx, "rev-parse", "HEAD")
 	if err != nil {
 		return WorktreeDiff{}, err
 	}
-	diffOut := dirtyOut
-	numstatBase := "HEAD"
-	if ahead > 0 && baseRef != "HEAD" {
-		if combined, cErr := gitRun(ctx, rec.WorktreePath, "diff", baseRef); cErr == nil {
-			diffOut = combined
-			numstatBase = baseRef
+	if out.Branch = currentBranch(ctx, rec.WorktreePath); out.Branch == "" {
+		short, _ := g.run(ctx, "rev-parse", "--short", "HEAD")
+		out.Branch = "detached@" + short
+	}
+	base := head
+	if out.AheadCommits, _ = countAheadCommits(ctx, rec.RepoRoot, rec.WorktreePath); out.AheadCommits > 0 {
+		theirs, _ := gitRun(ctx, rec.RepoRoot, "rev-parse", "HEAD")
+		// The repository may have gone on since. That is not this session's doing.
+		if base, err = g.run(ctx, "merge-base", strings.TrimSpace(theirs), head); err != nil {
+			return WorktreeDiff{}, err
 		}
+		out.BaseRef = base
 	}
 
-	numstatRaw, _ := gitRun(ctx, rec.WorktreePath, "diff", "--numstat", numstatBase)
-	files := parseNumstat(numstatRaw)
-
-	untrackedRaw, err := gitRun(ctx, rec.WorktreePath, "ls-files", "--others", "--exclude-standard")
+	index, err := g.run(ctx, "rev-parse", "--path-format=absolute", "--git-path", "index")
 	if err != nil {
 		return WorktreeDiff{}, err
 	}
-	var untracked []string
-	for _, line := range strings.Split(strings.TrimSpace(untrackedRaw), "\n") {
-		if l := strings.TrimSpace(line); l != "" {
-			untracked = append(untracked, l)
-			files = append(files, WorktreeFileStat{Path: l, Status: "untracked"})
-		}
+	live, done, err := liveDir(ctx, rec.WorktreePath, index, head)
+	if err != nil {
+		return WorktreeDiff{}, err
 	}
-	return WorktreeDiff{
-		SessionID:    rec.SessionID,
-		WorktreePath: rec.WorktreePath,
-		RepoRoot:     rec.RepoRoot,
-		Branch:       branch,
-		BaseRef:      baseRef,
-		Diff:         diffOut,
-		Files:        files,
-		Untracked:    untracked,
-		Dirty:        strings.TrimSpace(dirtyOut) != "" || len(untracked) > 0,
-		AheadCommits: ahead,
-	}, nil
+	defer done()
+	untracked, err := g.run(ctx, "ls-files", "--others", "--exclude-standard")
+	if err != nil {
+		return WorktreeDiff{}, err
+	}
+	if untracked != "" {
+		out.Untracked = strings.Split(untracked, "\n")
+	}
+	tree, err := live.now(ctx)
+	if err != nil {
+		return WorktreeDiff{}, err
+	}
+	committed, err := g.run(ctx, "rev-parse", "HEAD^{tree}")
+	if err != nil {
+		return WorktreeDiff{}, err
+	}
+	out.Dirty = tree != committed
+	out.Files, out.Diff, out.Clipped, err = live.between(ctx, base, tree)
+	return out, err
 }
 
 func parseNumstat(raw string) []WorktreeFileStat {

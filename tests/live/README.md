@@ -155,14 +155,14 @@ ALEX_LIVE_CLI=1 LIVE_TURNS=16 node tests/live/words.mjs    # 每家 8 轮，花�
 ```
 node tests/live/devices.mjs                      # 两台都在本机，用替身，约 12 分钟
 node tests/live/devices.mjs mbp                  # 第二台换成 MacBook Pro
-node tests/live/devices.mjs mbp stop power       # 只跑几步，名字写错会列出全部
+node tests/live/devices.mjs mbp stop power       # 只跑几步，写步骤名或里面某一项的名字，写错会列出全部
 ALEX_LIVE_CLI=1 LIVE_TURNS=4 node tests/live/devices.mjs mbp real
 ```
 
 - 第二台用 `ssh macbook` 连，换名字加 `ALEX_MBP_HOST=<名字>`。那边要有 node。程序放在它的 `/tmp/alex-devices.*`，经 SSH 隧道连回来，跑完就删，不碰它正在用的 Alex。
 - `real` 是真实的 Codex 和 Claude 在两台各跑 1 轮，共 4 轮，花你本人的订阅额度。
 - `UX_BIN` 换要考的程序，`UX_PEER_BIN` 给第二台另一个版本，用来考 `versions`。
-- 断电是强杀第二台上的设备程序和它跑的活，断网是掐掉连接，合盖是把进程冻住。前两种 Hub 当场就知道连接没了。真的断电、拔网线和合盖时对面只是没声音，发现得更晚，这里试不出来，看「合盖睡眠」那一项最接近。
+- 断电是强杀第二台上的设备程序和它跑的活，断网是掐掉连接，合盖是把进程冻住。前两种 Hub 当场就知道连接没了。真的断电、拔网线和合盖时对面只是没声音，Hub 要 90 秒没收到东西才算它离线，这条路由「合盖睡眠」那一项考。
 - 飞书模拟端只收得到最后的文字，收不到卡片，审批卡片这里不考。它也证明不了说话的是你本人，所以在飞书里点名设备这一项记没跑。
 - 第二台叫 `macbook-pro`，别名是 `mbp`，带标签 `display=yes`。说话点名设备和项目要靠分类器听懂，用法和上面的 `LIVE_CLASSIFIER` 一样。
 

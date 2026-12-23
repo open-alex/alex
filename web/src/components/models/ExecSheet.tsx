@@ -11,6 +11,7 @@ import {
   formatTokens,
   harnessDisplayName,
   healthBadgeMeta,
+  healthNote,
   resolveCatalog,
 } from "./modelUtils";
 
@@ -103,7 +104,7 @@ export function ExecSheet({
               ) : (
                 nodeRows.map(({ node, harness: nh }) => {
                   const online = node.Status === "online";
-                  const meta = nh ? healthBadgeMeta(nh.Health, online) : { label: online ? t`未安装` : t`离线`, tone: "neutral" as const };
+                  const meta = nh ? healthBadgeMeta(nh.Health, online, nh.Status) : { label: online ? t`未安装` : t`离线`, tone: "neutral" as const };
                   const catCount = nh?.Capabilities?.catalog?.models?.length ?? 0;
                   return (
                     <div key={node.ID} className="flex items-center justify-between gap-2 px-3 py-2.5 text-[12.5px]">
@@ -113,7 +114,7 @@ export function ExecSheet({
                           <div className="truncate font-medium">{node.Name}</div>
                           <div className="truncate font-mono text-[11px] text-[var(--ink-3)]">
                             {nh ? t`${nh.Version || "ready"} · ${catCount} 模型` : t`未探测到此 CLI`}
-                            {nh?.Health?.note ? ` · ${nh.Health.note}` : ""}
+                            {nh && healthNote(nh) ? ` · ${healthNote(nh)}` : ""}
                           </div>
                         </div>
                       </div>

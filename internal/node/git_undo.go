@@ -63,6 +63,11 @@ func isValidTurnRef(ref string) bool {
 // `refs/alex/turns/<session_id>/<turn_no>` using a temporary GIT_INDEX_FILE.
 // It NEVER touches `git stash`, HEAD, or the user's real git index.
 func SnapshotTurnRef(ctx context.Context, dir, sessionID string, turnNo int) (ref string, commit string, err error) {
+	return snapshotTurn(ctx, dir, sessionID, turnNo, "")
+}
+
+// snapshotTurn leaves the index it used in keep, for a cheap second look.
+func snapshotTurn(ctx context.Context, dir, sessionID string, turnNo int, keep string) (ref string, commit string, err error) {
 	root, isGit := ProbeGitRoot(ctx, dir)
 	if !isGit {
 		return "", "", fmt.Errorf("directory %q is not a git repository", dir)
@@ -89,6 +94,13 @@ func SnapshotTurnRef(ctx context.Context, dir, sessionID string, turnNo int) (re
 	_ = tmpIdxFile.Close()
 	_ = os.Remove(tmpIdxPath) // git expects non-existent or valid index file
 	defer func() { _ = os.Remove(tmpIdxPath) }()
+	if keep != "" {
+		if err := os.MkdirAll(filepath.Dir(keep), 0o700); err != nil {
+			return "", "", err
+		}
+		_ = os.Remove(keep)
+		tmpIdxPath = keep
+	}
 
 	idxEnv := append(os.Environ(),
 		"GIT_INDEX_FILE="+tmpIdxPath,

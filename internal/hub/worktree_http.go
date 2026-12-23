@@ -63,6 +63,8 @@ type worktreeDiffResp struct {
 	Diff         string                  `json:"diff"`
 	WorktreePath string                  `json:"worktree_path"`
 	RepoRoot     string                  `json:"repo_root"`
+	Isolated     bool                    `json:"isolated"`
+	Clipped      bool                    `json:"clipped"`
 }
 
 var (
@@ -99,8 +101,12 @@ func listToolRuns(sessionID domain.SessionID) []ToolRunSummary {
 }
 
 // findWorktreeForSession locates a session's WorktreeRecord across local journal.db files
-// or falls back to git root probing directly on sess.WorktreePath.
+// or falls back to git root probing directly on sess.WorktreePath. The disk of
+// another device is not this one, even where its paths look the same.
 func (h *Hub) findWorktreeForSession(ctx context.Context, sess domain.Session) (node.WorktreeRecord, error) {
+	if !h.isLocalNode(ctx, sess.NodeID) {
+		return node.WorktreeRecord{}, os.ErrNotExist
+	}
 	if h.cfg.HomeDir != "" {
 		nodesDir := filepath.Join(h.cfg.HomeDir, "nodes")
 		if entries, err := os.ReadDir(nodesDir); err == nil {
@@ -248,14 +254,9 @@ func (h *Hub) HandleSessionWorktreeDiff(w http.ResponseWriter, r *http.Request, 
 		http.Error(w, "session not found", http.StatusNotFound)
 		return
 	}
-	rec, err := h.findWorktreeForSession(r.Context(), sess)
+	diff, err := changesOf(r.Context(), h, sess)
 	if err != nil {
-		http.Error(w, "worktree not found for session", http.StatusNotFound)
-		return
-	}
-	diff, err := node.DiffWorktree(r.Context(), rec)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	}
 	files := diff.Files
@@ -271,6 +272,8 @@ func (h *Hub) HandleSessionWorktreeDiff(w http.ResponseWriter, r *http.Request, 
 		Diff:         diff.Diff,
 		WorktreePath: diff.WorktreePath,
 		RepoRoot:     diff.RepoRoot,
+		Isolated:     diff.Isolated,
+		Clipped:      diff.Clipped,
 	})
 }
 
