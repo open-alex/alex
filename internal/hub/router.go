@@ -147,7 +147,7 @@ func saidHere(ctx context.Context, h *Hub, route *OutboxPayload, limit int) ([]d
 // and what he points at.
 func andElsewhere(ctx context.Context, h *Hub, req SendRequest, here []domain.Thread, live []store.Delivery) ([]domain.Thread, error) {
 	threads := slices.Clone(here)
-	pointed := []domain.ThreadID{domain.ThreadID(threadIDRe.FindString(req.Prompt))}
+	pointed := []domain.ThreadID{domain.ThreadID(threadIDRe.FindString(req.Prompt)), req.quoted.thread()}
 	more := slices.Clone(pointed)
 	if req.feishuRoute.ChatType == "p2p" && h.verifiedOwner(ctx, req.ownerBinding) {
 		page, err := h.store.ListPageThreads(ctx, 20)
@@ -183,7 +183,7 @@ func andElsewhere(ctx context.Context, h *Hub, req SendRequest, here []domain.Th
 }
 
 // pointed is where the owner put a sentence without leaving anything to guess.
-func pointed(ctx context.Context, h *Hub, req SendRequest, places []place) (choice, why string) {
+func pointed(req SendRequest, places []place) (choice, why string) {
 	at := func(id domain.ThreadID) bool {
 		return id != "" && slices.ContainsFunc(places, func(p place) bool { return p.ID == id })
 	}
@@ -195,10 +195,8 @@ func pointed(ctx context.Context, h *Hub, req SendRequest, places []place) (choi
 	case at(id):
 		return decide.Say + "_" + string(id), say.T("你写了这条对话的编号")
 	}
-	for _, key := range req.quoted {
-		if m, err := h.store.GetMessageByExternalID(ctx, key); err == nil && at(m.ThreadID) {
-			return decide.Say + "_" + string(m.ThreadID), say.T("你引用的消息在这条对话里")
-		}
+	if id := req.quoted.thread(); at(id) {
+		return decide.Say + "_" + string(id), say.T("你引用的消息在这条对话里")
 	}
 	return "", ""
 }
@@ -237,16 +235,23 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 	req.ExternalMsgID = cmp.Or(req.ExternalMsgID, log.ID)
 	log.Message = req.ExternalMsgID
 
-	choice, why := pointed(ctx, h, req, places)
+	choice, why := pointed(req, places)
 	// Only the owner's own words are sorted. What others say in a group is
 	// neither theirs to send elsewhere nor a reason to stop the owner's work.
 	mine := h.verifiedOwner(ctx, req.ownerBinding) && (req.feishuRoute == nil || req.feishuRoute.ChatType == "p2p")
+	if q := req.quoted; q != nil && (mine || choice != "") {
+		req.modelPrompt = cmp.Or(req.modelPrompt, req.Prompt) + quoteForModel(ctx, h, q.Message)
+	}
 	if choice == "" {
 		c := readClassifier(ctx, h)
 		// What others can read is no place for a guess, and what they wrote
 		// there is not for the classifier to go by.
 		near := slices.DeleteFunc(slices.Clone(places), func(p place) bool { return p.shared || p.aside && !p.running })
 		near = near[:min(len(near), 8)]
+		if ask := whichQuoted(req, near); ask != nil && mine {
+			log.By, log.Choice, log.Sure = byRule, "quote", 0
+			return askWhere(ctx, h, req, log, places, *ask)
+		}
 		if c.On && mine {
 			said := talks(ctx, h, near)
 			v, err := choose(ctx, h, c, func(stops bool) decide.Question {
@@ -401,7 +406,7 @@ type waiting struct {
 	Request     SendRequest    `json:"request"`
 	ModelPrompt string         `json:"model_prompt,omitempty"`
 	Feishu      *OutboxPayload `json:"feishu,omitempty"`
-	Quoted      []string       `json:"quoted,omitempty"`
+	Quoted      *quote         `json:"quote,omitempty"`
 	Question    RouteQuestion  `json:"question"`
 	Turns       []string       `json:"turns,omitempty"` // what was running, and all a stop is about
 }

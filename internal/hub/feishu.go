@@ -38,6 +38,7 @@ type FeishuMessage struct {
 	MessageID string `json:"message_id"`
 	ChatID    string `json:"chat_id"`
 	ParentID  string `json:"parent_id,omitempty"`
+	RootID    string `json:"root_id,omitempty"`
 	SenderID  string `json:"sender_id"`
 	MsgType   string `json:"msg_type"` // "text" | "audio" | ...
 	Content   string `json:"content"`
@@ -51,6 +52,7 @@ type FeishuInboundEvent struct {
 	MessageID    string `json:"message_id"`
 	ChatID       string `json:"chat_id"`
 	ParentID     string `json:"parent_id,omitempty"`
+	RootID       string `json:"root_id,omitempty"` // where the chain of replies began
 	ChatType     string `json:"chat_type,omitempty"`
 	ThreadID     string `json:"thread_id,omitempty"`
 	SenderID     string `json:"sender_id"`
@@ -892,6 +894,7 @@ func ParseFeishuInboundLine(line string) (FeishuInboundEvent, bool) {
 			MessageID: m.MessageID,
 			ChatID:    m.ChatID,
 			ParentID:  parentID,
+			RootID:    m.RootID,
 			ChatType:  strings.ToLower(strings.TrimSpace(m.ChatType)),
 			ThreadID:  strings.TrimSpace(m.ThreadID),
 			SenderID:  senderID,
@@ -929,6 +932,7 @@ func ParseFeishuInboundLine(line string) (FeishuInboundEvent, bool) {
 		MessageID: msgID,
 		ChatID:    raw.ChatID,
 		ParentID:  parentID,
+		RootID:    raw.RootID,
 		ChatType:  strings.ToLower(strings.TrimSpace(raw.ChatType)),
 		ThreadID:  strings.TrimSpace(raw.ThreadID),
 		SenderID:  raw.SenderID,
@@ -1261,14 +1265,16 @@ func (h *Hub) startFromFeishu(ctx context.Context, cfg domain.FeishuConfig, ev F
 		seen[m.MessageID] = true
 		extParts = append(extParts, fmt.Sprintf("[%s%s by %s]: %s", prefix, m.MessageID, m.SenderID, text))
 	}
-	quoted := quotedKeys(ev, FeishuMessage{})
+	var quoted *quote
 	if ev.ParentID != "" {
-		if parent, err := client.GetMessage(ctx, ev.ParentID); err == nil {
-			quoted = quotedKeys(ev, parent)
+		parent, _ := client.GetMessage(ctx, ev.ParentID)
+		quoted = findQuote(ctx, h, ev, parent)
+		// Alex keeps its own answers, and what the owner said to it.
+		if binding == "" || quoted.Message == "" {
 			addHistory(parent, "quoted ")
-			if len(extParts) > 0 {
-				coverage = "quoted_parent"
-			}
+		}
+		if len(extParts) > 0 {
+			coverage, quoted.Message = "quoted_parent", ""
 		}
 	}
 	// The authenticated owner's DM already has a native transcript. Replaying

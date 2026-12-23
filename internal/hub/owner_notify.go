@@ -50,6 +50,8 @@ type noticeState struct {
 	Why   string    `json:"why,omitempty"`  // tells the page what kept the card back
 	Card  string    `json:"card,omitempty"` // the card it went out on, while nobody knows whether that arrived
 	Retry time.Time `json:"retry,omitzero"` // Feishu turned it down and gets it again then
+
+	Message string `json:"message_id,omitempty"` // the card in Feishu, for an owner who replies to it
 }
 
 func (s noticeState) String() string {
@@ -197,7 +199,7 @@ func (n *ownerNotices) send(ctx context.Context, client *OpenLarkFeishuClient, o
 			c.state.Card = card.id
 			c.save(ctx, h)
 		}
-		err := sendNotice(ctx, h, client, target, card)
+		sent, err := sendNotice(ctx, h, client, target, card)
 		ctx := context.WithoutCancel(ctx)
 		refused := turnedDown(err)
 		if err == nil || refused {
@@ -205,6 +207,8 @@ func (n *ownerNotices) send(ctx context.Context, client *OpenLarkFeishuClient, o
 		}
 		if err == nil {
 			for _, c := range card.cases {
+				c.state.Message = sent
+				c.save(ctx, h)
 				_, _ = h.store.UpdateOutboxStatus(ctx, c.row.ID, "sent", c.row.RetryCount)
 			}
 			continue
@@ -265,7 +269,7 @@ func groupNotices(due []notice) (out []noticeGroup) {
 	return append(fresh, held...)
 }
 
-func sendNotice(ctx context.Context, h *Hub, client *OpenLarkFeishuClient, target FeishuReplyTarget, card noticeGroup) error {
+func sendNotice(ctx context.Context, h *Hub, client *OpenLarkFeishuClient, target FeishuReplyTarget, card noticeGroup) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	if c := card.cases[0]; card.id == c.id && c.approval != nil {
@@ -278,8 +282,7 @@ func sendNotice(ctx context.Context, h *Hub, client *OpenLarkFeishuClient, targe
 		url := strings.TrimRight(target.WebBaseURL, "/") + "/c/" + string(c.thread)
 		return fmt.Sprintf("[%s](%s)", label, wrapFeishuAppLink(url, target.WebBaseURL, client.Brand(), target.LinkOpenMode))
 	}
-	_, err := client.SendInteractiveCard(ctx, target, noticeCard(card, link), noticePrefix+card.id)
-	return err
+	return client.SendInteractiveCard(ctx, target, noticeCard(card, link), noticePrefix+card.id)
 }
 
 func noticeCard(card noticeGroup, link func(c notice, label string) string) map[string]any {

@@ -321,7 +321,7 @@ type SendRequest struct {
 	coordinator          bool
 	observedProject      store.HostedProject
 	coalesceKey          string
-	quoted               []string              // messages the owner replied to, nearest first, by external id
+	quoted               *quote                // what the owner replied to in Feishu
 	newTopic             bool                  // "/new"
 	missionItemID        string                // only assigned by the serialized mission dispatcher
 	Isolation            string                `json:"isolation,omitempty"`

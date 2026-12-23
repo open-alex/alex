@@ -6532,6 +6532,10 @@ msgstr "没有连上 Alex，请检查网络后再试"
 msgid "没有需要你决定的事"
 msgstr "没有需要你决定的事"
 
+#: src/components/models/ClassifierPanel.tsx
+msgid "没认出引用的是哪件"
+msgstr "没认出引用的是哪件"
+
 #. placeholder {0}: trial.problem
 #: src/components/models/ClassifierPanel.tsx
 msgid "没试成：{0}"

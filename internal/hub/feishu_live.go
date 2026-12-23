@@ -722,7 +722,7 @@ func (m *feishuLiveManager) OnApprovalRequested(ctx context.Context, apr domain.
 		defer cancel()
 
 		m.reactions.SetState(bgCtx, client, target.OriginMessageID, FeishuReactionWaitingHuman)
-		if m.sendApprovalCard(bgCtx, ref, th.Title) == nil {
+		if _, err := m.sendApprovalCard(bgCtx, ref, th.Title); err == nil {
 			recordNotice(bgCtx, m.hub, string(apr.ID), "sent", "")
 		}
 	}()
@@ -743,7 +743,7 @@ func (m *feishuLiveManager) trackApproval(apr domain.Approval, client FeishuRich
 	return ref
 }
 
-func (m *feishuLiveManager) sendApprovalCard(ctx context.Context, ref *feishuApprovalCardRef, title string) error {
+func (m *feishuLiveManager) sendApprovalCard(ctx context.Context, ref *feishuApprovalCardRef, title string) (string, error) {
 	apr, client, target := ref.approval, ref.client, ref.target
 	webURL := ""
 	if !target.Restricted && target.WebBaseURL != "" {
@@ -767,7 +767,7 @@ func (m *feishuLiveManager) sendApprovalCard(ctx context.Context, ref *feishuApp
 	ref.messageID = msgID
 	ref.mu.Unlock()
 	ref.showNext(ctx) // it may have been answered while it was on its way
-	return err
+	return msgID, err
 }
 
 // showNext updates a card until it shows the newest state. The caller has set busy.

@@ -6532,6 +6532,10 @@ msgstr "Can’t reach Alex. Check your network and try again"
 msgid "没有需要你决定的事"
 msgstr "Nothing needs your decision"
 
+#: src/components/models/ClassifierPanel.tsx
+msgid "没认出引用的是哪件"
+msgstr "Couldn’t tell what was quoted"
+
 #. placeholder {0}: trial.problem
 #: src/components/models/ClassifierPanel.tsx
 msgid "没试成：{0}"
