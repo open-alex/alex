@@ -642,7 +642,7 @@ msgid "{what}，会发给 {0} 的模型服务，占用你的订阅额度。每�
 msgstr "{what}, sent to {0}’s model service and counted against your subscription quota. About 2 to 5 seconds per sentence."
 
 #. placeholder {0}: p.name
-#: src/pages/ProfileEditor.tsx
+#: src/pages/ProfilesPage.tsx
 msgid "「{0}」"
 msgstr "“{0}”"
 
@@ -1049,6 +1049,10 @@ msgstr "Download original"
 #: src/pages/AutomationsPage.tsx
 msgid "不会自动运行"
 msgstr "Never runs by itself"
+
+#: src/pages/ProfileEditor.tsx
+msgid "不保存，离开"
+msgstr "Leave without saving"
 
 #: src/components/RouteQuestions.tsx
 msgid "不发了"
@@ -1548,8 +1552,8 @@ msgid "你的飞书账号（OpenID）"
 msgstr "Your Feishu account (OpenID)"
 
 #: src/pages/ProfileBot.tsx
-msgid "你私聊它，它会照这份 profile 的说话方式回答，但还不认识你，也看不到你的其他对话。"
-msgstr "Write to it privately and it answers in the way this profile talks, but it does not know you yet and cannot see your other conversations."
+msgid "你私聊它，它会照这份 profile 的说话方式回答，但还不认识你。"
+msgstr "Message it in private and it answers the way this profile talks, but it does not know you yet."
 
 #: src/components/models/ClassifierPanel.tsx
 msgid "你说的这句，设备的名字和标签、项目的名字，加上最近 8 条对话的标题和最后一问一答（各取开头 160 字）"
@@ -1873,8 +1877,8 @@ msgid "停用"
 msgstr "Turn off"
 
 #: src/pages/ProfileBot.tsx
-msgid "停用后它断开，不再回话，内容都留着。"
-msgstr "When off, it disconnects and stops answering. Everything here is kept."
+msgid "停用后它断开，不再回话，正在答的也停掉。内容都留着。"
+msgstr "Switched off, it disconnects, says nothing more and stops the answer it is working on. The content stays."
 
 #: src/pages/ExtensionCard.tsx
 msgid "停用扩展"
@@ -1982,10 +1986,6 @@ msgstr "Shared"
 #: src/pages/ProfileSources.tsx
 msgid "关注"
 msgstr "Interest"
-
-#: src/pages/ProfileEditor.tsx
-msgid "关着的时候，它不说代码、文件名和内部实现。"
-msgstr "When off, it does not mention code, file names or how things work inside."
 
 #. placeholder {0}: match.title
 #: src/pages/KnowledgePage.tsx
@@ -2761,10 +2761,6 @@ msgstr "You can link several repositories at once, and keep a separate documents
 msgid "可从已授权的 Codex 和 Claude Code 会话整理偏好、关注方向与工具。"
 msgstr "Preferences, areas of focus and tools can be gathered from authorized Codex and Claude Code sessions."
 
-#: src/pages/ProfileEditor.tsx
-msgid "可以不选，由 Alex 自己挑。选了就只用选中的，都用不了时它停下来告诉你。"
-msgstr "Leave this empty and Alex decides. If you choose, only those are used, and it stops and tells you when none is available."
-
 #: src/pages/TransitionCard.tsx
 msgid "可以托管，还没有准备"
 msgstr "Can be managed, not prepared yet"
@@ -3000,10 +2996,24 @@ msgstr "Shared with {0}"
 msgid "和{0}共用，这里一改，对方也变。"
 msgstr "Shared with {0}. A change here changes it there too."
 
+#. placeholder {0}: quote(p.sources_with)
+#. placeholder {0}: quote(v.sources_with)
+#: src/pages/ProfileEditor.tsx
+#: src/pages/ProfilesPage.tsx
+msgid "和{0}共用工具和资料"
+msgstr "Shares tools and material with {0}"
+
 #. placeholder {0}: quote(sharers)
 #: src/pages/ProfileEditor.tsx
 msgid "和{0}共用的部分留给对方。"
 msgstr "What it shares with {0} stays with them."
+
+#. placeholder {0}: quote(p.style_with)
+#. placeholder {0}: quote(v.style_with)
+#: src/pages/ProfileEditor.tsx
+#: src/pages/ProfilesPage.tsx
+msgid "和{0}共用说话方式"
+msgstr "Shares how it talks with {0}"
 
 #: src/pages/ChannelsPage.tsx
 msgid "和其他系统互发消息"
@@ -3630,6 +3640,10 @@ msgstr "Tool"
 msgctxt "几个"
 msgid "工具"
 msgstr "Tools"
+
+#: src/pages/ProfileEditor.tsx
+msgid "工具和资料不再共用"
+msgstr "No longer shares tools and material"
 
 #: src/pages/ProfileEditor.tsx
 msgid "工具和资料用谁的"
@@ -4873,8 +4887,8 @@ msgid "扫码就能建好机器人，权限一起配好 · 不用装 <0>lark-cli
 msgstr "Scan once to create the bot with its permissions · No <0>lark-cli</0> to install · Keys are stored encrypted on the computer Alex runs on"
 
 #: src/pages/ProfileBot.tsx
-msgid "扫码建好新的以后，现在这个就断开，它的密钥也会删掉。飞书里的旧应用要你自己到开发者后台删。"
-msgstr "Once the new one is made, this one disconnects and its key is deleted. The old app stays in Feishu until you delete it in the developer console."
+msgid "扫码建好新的以后，现在这个就断开，正在答的也停掉，它的密钥也会删掉。飞书里的旧应用要你自己到开发者后台删。"
+msgstr "Once the new one is made, this one disconnects, stops the answer it is working on, and its key is deleted. The old app in Feishu is yours to delete in the developer console."
 
 #: src/pages/ProfileBot.tsx
 msgid "扫码建机器人"
@@ -5434,6 +5448,10 @@ msgstr "Too many changes. Only some are listed here."
 #: src/pages/ProfileEditor.tsx
 msgid "改动记录"
 msgstr "Changes"
+
+#: src/pages/ProfileEditor.tsx
+msgid "改动还没保存"
+msgstr "Changes are not saved"
 
 #: src/pages/AppearanceCard.tsx
 msgid "改好了，验证码能收到，输错五次会锁住。先看 `登录` 这一组检查的结果。"
@@ -6156,12 +6174,16 @@ msgid "机器人显示名称"
 msgstr "Bot display name"
 
 #: src/pages/ProfilesPage.tsx
+msgid "机器人进群后不会说话。现在私聊它，只有说话方式起作用，其他各项先存着。"
+msgstr "In a group the bot says nothing. In a private chat only the way it talks counts for now. Everything else is kept for later."
+
+#: src/pages/ProfilesPage.tsx
 msgid "机器人连不上"
 msgstr "Bot cannot connect"
 
 #: src/pages/ProfileEditor.tsx
-msgid "机器人马上断开，不再回话，它的密钥也删掉。"
-msgstr "The bot disconnects at once and stops answering. Its key is deleted too."
+msgid "机器人马上断开，不再回话，正在答的也停掉，它的密钥也删掉。"
+msgstr "The bot disconnects at once, says nothing more and stops the answer it is working on. Its key is deleted too."
 
 #: src/components/models/CapabilitiesMatrixCard.tsx
 msgid "权限"
@@ -7200,10 +7222,6 @@ msgstr "Standalone mission"
 msgid "独立把关"
 msgstr "Second opinion"
 
-#: src/pages/ProfilesPage.tsx
-msgid "现在可以先写好 profile、连上机器人。机器人进群后不会说话，工具和资料也先存着，等开了再用。"
-msgstr "For now you can write profiles and connect bots. A bot says nothing in a group yet, and the tools and material are only kept for later."
-
 #: src/pages/OverviewPage.tsx
 msgid "现在的进度"
 msgstr "Progress right now"
@@ -7211,6 +7229,10 @@ msgstr "Progress right now"
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "现在看不到改动"
 msgstr "The changes cannot be shown now"
+
+#: src/pages/ProfileEditor.tsx
+msgid "现在离开，这些改动就没了。"
+msgstr "If you leave now, these changes are gone."
 
 #: src/pages/ProfileEditor.tsx
 msgid "现在这版"
@@ -7263,6 +7285,10 @@ msgstr "Usage records"
 #: src/pages/KnowledgePatrol.tsx
 msgid "画像候选"
 msgstr "Profile candidates"
+
+#: src/pages/ProfileEditor.tsx
+msgid "留下"
+msgstr "Stay"
 
 #: src/pages/RepositoryImport.tsx
 msgid "留空使用设备首个授权目录"
@@ -7943,8 +7969,16 @@ msgid "群里 @ 它时带上最近几条消息"
 msgstr "Recent messages to include when it is @-mentioned in a group"
 
 #: src/pages/ProfileEditor.tsx
-msgid "群里有人问、没人理的时候用。"
-msgstr "Used when somebody asks in a group and nobody replies."
+msgid "群里答疑开了才管用，有人问、没人理的时候它接。"
+msgstr "Counts once answering in groups is on: it steps in when somebody asks and nobody answers."
+
+#: src/pages/ProfileEditor.tsx
+msgid "群里答疑开了才管用。关着的时候，它不说代码、文件名和内部实现。"
+msgstr "Counts once answering in groups is on. While this is off, it leaves out code, file names and how things work inside."
+
+#: src/pages/ProfileEditor.tsx
+msgid "群里答疑开了才管用。可以不选，由 Alex 自己挑；选了就只用选中的。"
+msgstr "Counts once answering in groups is on. Leave it empty and Alex picks. Otherwise only what you select is used."
 
 #: src/pages/ProfilesPage.tsx
 msgid "群里答疑还没开。"
@@ -8330,6 +8364,10 @@ msgstr "Details"
 #: src/components/models/TierSheet.tsx
 msgid "说明适合哪类任务"
 msgstr "Say what kind of tasks it suits"
+
+#: src/pages/ProfileEditor.tsx
+msgid "说话方式不再共用"
+msgstr "No longer shares how it talks"
 
 #: src/pages/ProfileEditor.tsx
 msgid "说话方式和规矩"
@@ -9003,6 +9041,26 @@ msgstr "Sign out"
 #: src/pages/ProfileEditor.tsx
 msgid "退回"
 msgstr "Go back"
+
+#. placeholder {0}: called(sources.lost)
+#: src/pages/ProfileEditor.tsx
+msgid "退回后工具和资料不再和{0}共用。"
+msgstr "After going back, tools and material are no longer shared with {0}."
+
+#. placeholder {0}: called(sources.again)
+#: src/pages/ProfileEditor.tsx
+msgid "退回后工具和资料又和{0}共用，改哪边两边都变。"
+msgstr "After going back, tools and material are shared with {0} again. A change on either side counts for both."
+
+#. placeholder {0}: called(style.lost)
+#: src/pages/ProfileEditor.tsx
+msgid "退回后说话方式不再和{0}共用。"
+msgstr "After going back, the way it talks is no longer shared with {0}."
+
+#. placeholder {0}: called(style.again)
+#: src/pages/ProfileEditor.tsx
+msgid "退回后说话方式又和{0}共用，改哪边两边都变。"
+msgstr "After going back, the way it talks is shared with {0} again. A change on either side counts for both."
 
 #. placeholder {0}: v.revision
 #: src/pages/ProfileEditor.tsx

@@ -1,9 +1,8 @@
-import { language } from "@/i18n";
 import { t } from "@lingui/core/macro";
 import { Trans } from "@lingui/react/macro";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link, useLocation, useParams } from "wouter";
 import { api, type KnowledgeEntry } from "@/api/client";
 import { blankProfile, profilesApi, type ProfileContent, type ProfileDraft, type ProfileInfo, type ProfileItem, type ProfileModel, type ProfileTool, type ProfileVersion } from "@/api/profiles";
@@ -17,12 +16,11 @@ import { Switch } from "@/components/affect/switch-clean";
 import { TextArea } from "@/components/affect/text-area-clean";
 import { TextField } from "@/components/affect/text-field-clean";
 import { formatRelativeTime, harnessDisplayName } from "@/components/models/modelUtils";
+import { useAskBeforeLeaving } from "@/lib/leaving";
 import { ProfileBot } from "./ProfileBot";
 import { Picks, type Choice } from "./ProfilePicks";
-import { GroupsNotOpen, useProfiles } from "./ProfilesPage";
+import { GroupsNotOpen, join, quote, useProfiles } from "./ProfilesPage";
 
-const join = (list: string[]) => list.join(language === "en" ? ", " : "、");
-const quote = (list: ProfileItem[]) => join(list.map((p) => t`「${p.name}」`));
 const byId = (one: ProfileItem) => one.id;
 const byName = (one: ProfileItem) => one.name;
 const toolKey = (one: ProfileTool) => `${one.service}\n${one.tool}`;
@@ -50,6 +48,31 @@ function inWords(c: ProfileContent): [string, string][] {
     [t({ message: "设备", context: "导航" }), join(c.devices.map(byName))],
     [t({ message: "模型", context: "导航" }), join(c.models.map(modelName))],
   ];
+}
+
+const without = (list: ProfileItem[], others: ProfileItem[]) => list.filter((p) => !others.some((o) => o.id === p.id));
+
+/** 这一版改了和谁共用的话，写成一句。 */
+function sharingChanged(v: ProfileVersion, before: ProfileVersion): string[] {
+  const same = (a: ProfileItem[], b: ProfileItem[]) => without(a, b).length + without(b, a).length === 0;
+  return [
+    same(v.style_with, before.style_with) ? "" : v.style_with.length ? t`和${quote(v.style_with)}共用说话方式` : t`说话方式不再共用`,
+    same(v.sources_with, before.sources_with) ? "" : v.sources_with.length ? t`和${quote(v.sources_with)}共用工具和资料` : t`工具和资料不再共用`,
+  ].filter(Boolean);
+}
+
+/** 退回去以后，和谁不再共用、又和谁共用。当时共用、后来对方改过的，也算不再共用。 */
+function sharingAfter(v: ProfileVersion, now: ProfileInfo, others: ProfileInfo[]): string[] {
+  const called = (list: ProfileItem[]) => quote(list.map((p) => others.find((o) => o.id === p.id) ?? p));
+  const half = (was: ProfileItem[], is: ProfileItem[], back: ProfileItem[]) => ({ lost: without([...is, ...without(was, is)], back), again: without(back, is) });
+  const style = half(v.style_with, now.style_with, v.back_style_with);
+  const sources = half(v.sources_with, now.sources_with, v.back_sources_with);
+  return [
+    style.lost.length ? t`退回后说话方式不再和${called(style.lost)}共用。` : "",
+    style.again.length ? t`退回后说话方式又和${called(style.again)}共用，改哪边两边都变。` : "",
+    sources.lost.length ? t`退回后工具和资料不再和${called(sources.lost)}共用。` : "",
+    sources.again.length ? t`退回后工具和资料又和${called(sources.again)}共用，改哪边两边都变。` : "",
+  ].filter(Boolean);
 }
 
 /** 纠正过的资料换了编号，跟到现在的那一条。 */
@@ -124,7 +147,7 @@ function Sharing({ label, value, shared, others, onChange }: { label: string; va
 
 const quiet = "m-0 text-[12px] leading-relaxed text-[var(--ink-3)]";
 
-function Versions({ profile, locked }: { profile: ProfileInfo; locked: boolean }) {
+function Versions({ profile, others, locked }: { profile: ProfileInfo; others: ProfileInfo[]; locked: boolean }) {
   const qc = useQueryClient();
   const [picked, setPicked] = useState<ProfileVersion>();
   const [open, setOpen] = useState(false);
@@ -142,12 +165,12 @@ function Versions({ profile, locked }: { profile: ProfileInfo; locked: boolean }
         {versions.error && <p role="alert" className="m-0 text-[12.5px] text-[var(--danger-fg)]">{versions.error.message}</p>}
         <ol className="m-0 flex max-h-[340px] list-none flex-col divide-y divide-[var(--hairline)] overflow-y-auto p-0">
           {list.map((v, i) => {
-            const changed = list[i + 1] ? join(differs(v, list[i + 1]).map((x) => x.name)) : t`新建`;
+            const changed = list[i + 1] ? join([...differs(v, list[i + 1]).map((x) => x.name), ...sharingChanged(v, list[i + 1])]) : t`新建`;
             return (
               <li key={v.revision} className="flex items-center gap-2 py-2 text-[12.5px]">
                 <div className="min-w-0 flex-1">
                   <div className="font-medium">{t`第 ${v.revision} 版`}<span className="ml-2 font-normal text-[var(--ink-3)]">{formatRelativeTime(v.at)}</span></div>
-                  <div className="truncate text-[12px] text-[var(--ink-3)]" title={changed}>{changed || t`内容没变`}</div>
+                  <div className="text-[12px] leading-relaxed text-[var(--ink-3)]">{changed || t`内容没变`}</div>
                 </div>
                 {i === 0 ? (
                   <span className="shrink-0 text-[12px] text-[var(--ink-3)]">{t`现在这版`}</span>
@@ -169,6 +192,7 @@ function Versions({ profile, locked }: { profile: ProfileInfo; locked: boolean }
         cancelLabel={t`取消`}
         onConfirm={() => back.mutateAsync(picked!)}
       >
+        {picked && sharingAfter(picked, profile, others).map((line) => <p key={line} className="m-0 mb-3 text-[12.5px] font-medium">{line}</p>)}
         <dl className="m-0 flex flex-col gap-3 text-[12.5px]">
           {picked && differs(picked, profile).map((x) => (
             <div key={x.name} className="flex flex-col gap-0.5">
@@ -210,7 +234,7 @@ function Remove({ profile }: { profile: ProfileInfo }) {
       >
         <ul className="m-0 flex list-disc flex-col gap-1.5 pl-5 text-[12.5px] leading-relaxed text-[var(--ink-2)]">
           <li>{t`内容和 ${profile.revision} 版改动记录一起删掉。`}</li>
-          {profile.bot && <li>{t`机器人马上断开，不再回话，它的密钥也删掉。`}</li>}
+          {profile.bot && <li>{t`机器人马上断开，不再回话，正在答的也停掉，它的密钥也删掉。`}</li>}
           {profile.bot && <li>{t`飞书里的应用还在，要你自己到开发者后台删。`}</li>}
           {sharers.length > 0 && <li>{t`和${quote(sharers)}共用的部分留给对方。`}</li>}
           <li>{t`已经有的对话还在。`}</li>
@@ -237,11 +261,16 @@ export function ProfileEditor() {
   return <Editor key={profileId} profile={profile} others={profiles.data.filter((p) => p.id !== profileId)} />;
 }
 
+/** 浏览器自己的后退拦不住，没保存的改动留在这里，回来还能接着改。 */
+const unsaved = new Map<string, ProfileDraft>();
+
 function Editor({ profile, others }: { profile?: ProfileInfo; others: ProfileInfo[] }) {
   const qc = useQueryClient();
   const [, navigate] = useLocation();
   const there = useChoices();
-  const [edit, setEdit] = useState<ProfileDraft>();
+  const id = profile?.id ?? "new";
+  const [edit, putEdit] = useState(() => unsaved.get(id));
+  const setEdit = (next?: ProfileDraft) => { if (next) unsaved.set(id, next); else unsaved.delete(id); putEdit(next); };
   const saved: ProfileDraft = { ...contentOf(profile ?? blankProfile), base: profile?.revision ?? 0, style_of: "", sources_of: "" };
   const v = edit ?? saved;
   const set = (patch: Partial<ProfileDraft>) => { save.reset(); setEdit({ ...v, ...patch }); };
@@ -256,6 +285,9 @@ function Editor({ profile, others }: { profile?: ProfileInfo; others: ProfileInf
     },
     onSuccess: () => setEdit(undefined),
   });
+  const [leaving, setLeaving] = useState(false);
+  const go = useRef(() => {});
+  useAskBeforeLeaving(!!edit && !save.isPending, (next) => { go.current = next; setLeaving(true); });
   const styleFrom = others.find((p) => p.id === v.style_of);
   const sourcesFrom = others.find((p) => p.id === v.sources_of);
   const style = styleFrom ?? v;
@@ -272,7 +304,7 @@ function Editor({ profile, others }: { profile?: ProfileInfo; others: ProfileInf
         <IconButton label={t`回到列表`} icon={<ArrowLeft className="size-4" strokeWidth={1.75} />} onClick={() => navigate("/profiles")} />
         <h1 className="m-0 min-w-0 flex-1 truncate text-[13.5px] font-semibold">{profile?.name ?? t`新建 profile`}</h1>
         {edit && <span className="shrink-0 text-[12px] text-[var(--ink-3)] max-md:hidden">{t`有改动没保存`}</span>}
-        {edit && profile && <Button size="sm" variant="ghost" disabled={save.isPending} onClick={() => { save.reset(); setEdit(undefined); }}>{t`放弃`}</Button>}
+        {edit && <Button size="sm" variant="ghost" disabled={save.isPending} onClick={() => { save.reset(); setEdit(undefined); }}>{t`放弃`}</Button>}
         <Button size="sm" variant="primary" disabled={!edit || !v.name.trim() || !wait} loading={save.isPending} onClick={() => save.mutate()}>{t`保存`}</Button>
       </header>
       <div inert={save.isPending} className="flex-1 overflow-y-auto px-6 py-5 max-md:px-4">
@@ -341,15 +373,15 @@ function Editor({ profile, others }: { profile?: ProfileInfo; others: ProfileInf
               <Card as="section" aria-label={t`回答的时候`}>
                 <CardHeader titleAs="h2" title={t`回答的时候`} />
                 <CardContent className="flex flex-col gap-5">
-                  <Switch placement="end" size="sm" label={t`可以讲代码细节`} description={t`关着的时候，它不说代码、文件名和内部实现。`} checked={v.code_details} onChange={(e) => set({ code_details: e.target.checked })} />
+                  <Switch placement="end" size="sm" label={t`可以讲代码细节`} description={t`群里答疑开了才管用。关着的时候，它不说代码、文件名和内部实现。`} checked={v.code_details} onChange={(e) => set({ code_details: e.target.checked })} />
                   <TextField
-                    label={t`多久没人回答就接`} hint={t`群里有人问、没人理的时候用。`} suffix={t`分钟`} type="number" inputMode="numeric" min={1} max={1440} fieldStyle={{ maxWidth: 220 }}
+                    label={t`多久没人回答就接`} hint={t`群里答疑开了才管用，有人问、没人理的时候它接。`} suffix={t`分钟`} type="number" inputMode="numeric" min={1} max={1440} fieldStyle={{ maxWidth: 220 }}
                     error={wait ? undefined : t`填 1 到 1440`} value={Number.isNaN(v.wait_minutes) ? "" : v.wait_minutes} onChange={(e) => set({ wait_minutes: e.target.valueAsNumber })}
                   />
                 </CardContent>
               </Card>
               <Card as="section" aria-label={t`用谁来跑`}>
-                <CardHeader titleAs="h2" title={t`用谁来跑`} description={t`可以不选，由 Alex 自己挑。选了就只用选中的，都用不了时它停下来告诉你。`} />
+                <CardHeader titleAs="h2" title={t`用谁来跑`} description={t`群里答疑开了才管用。可以不选，由 Alex 自己挑；选了就只用选中的。`} />
                 <CardContent className="flex flex-col gap-5">
                   <Picks {...there.devices} title={t({ message: "设备", context: "导航" })} picked={v.devices} keyOf={byId} nameOf={byName} nothing={t`还没有设备。`} onChange={(devices) => set({ devices })} />
                   <Picks {...there.models} title={t({ message: "模型", context: "导航" })} picked={v.models} keyOf={modelKey} nameOf={modelName} nothing={t`还没有设备报来模型。`} onChange={(models) => set({ models })} />
@@ -366,13 +398,23 @@ function Editor({ profile, others }: { profile?: ProfileInfo; others: ProfileInf
             </div>
             {profile && (
               <div className="flex min-w-0 flex-col gap-4">
-                <Versions profile={profile} locked={!!edit} />
+                <Versions profile={profile} others={others} locked={!!edit} />
                 <Remove profile={profile} />
               </div>
             )}
           </div>
         </div>
       </div>
+      <AlertDialog
+        open={leaving}
+        onOpenChange={setLeaving}
+        danger
+        title={t`改动还没保存`}
+        description={t`现在离开，这些改动就没了。`}
+        confirmLabel={t`不保存，离开`}
+        cancelLabel={t`留下`}
+        onConfirm={() => { setEdit(undefined); go.current(); }}
+      />
     </div>
   );
 }

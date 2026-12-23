@@ -97,6 +97,7 @@ export function ProfileBot({ profile }: { profile: ProfileInfo }) {
   const enable = useMutation({
     mutationFn: (on: boolean) => profilesApi.enable(profile.id, on),
     onSuccess: (list) => qc.setQueryData(["profiles"], list),
+    onError: () => qc.invalidateQueries({ queryKey: ["profiles"] }), // 开关可能已经拨过去了，只是正在答的那一轮没停下来
   });
   const bot = profile.bot;
   return (
@@ -116,14 +117,14 @@ export function ProfileBot({ profile }: { profile: ProfileInfo }) {
               size="sm"
               placement="end"
               label={t`启用`}
-              description={t`停用后它断开，不再回话，内容都留着。`}
+              description={t`停用后它断开，不再回话，正在答的也停掉。内容都留着。`}
               checked={profile.enabled}
               disabled={enable.isPending}
               onChange={(e) => enable.mutate(e.target.checked)}
             />
             {bot.problem && <p role="alert" className={bot.state === "failed" ? alarm : quiet}>{t`连不上飞书：${bot.problem}`}</p>}
             {bot.state === "waiting" && <p className={quiet}>{t`「渠道」页的主机器人没有连着。它连上以后，这个会跟着连上。`}</p>}
-            {bot.state === "connected" && <p className={quiet}>{t`你私聊它，它会照这份 profile 的说话方式回答，但还不认识你，也看不到你的其他对话。`}</p>}
+            {bot.state === "connected" && <p className={quiet}>{t`你私聊它，它会照这份 profile 的说话方式回答，但还不认识你。`}</p>}
             <div className="flex flex-wrap items-center gap-2">
               {bot.state === "failed" && <Button size="sm" loading={enable.isPending} onClick={() => enable.mutate(true)}>{t`重新连接`}</Button>}
               <Button size="sm" variant="secondary" onClick={() => setReplacing(true)}>{t`换一个机器人`}</Button>
@@ -137,7 +138,7 @@ export function ProfileBot({ profile }: { profile: ProfileInfo }) {
         open={replacing}
         onOpenChange={setReplacing}
         title={t`换一个机器人？`}
-        description={t`扫码建好新的以后，现在这个就断开，它的密钥也会删掉。飞书里的旧应用要你自己到开发者后台删。`}
+        description={t`扫码建好新的以后，现在这个就断开，正在答的也停掉，它的密钥也会删掉。飞书里的旧应用要你自己到开发者后台删。`}
         confirmLabel={t`去扫码`}
         cancelLabel={t`取消`}
         onConfirm={() => setScanning(true)}

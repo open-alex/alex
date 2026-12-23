@@ -42,7 +42,15 @@ export interface ProfileInfo extends ProfileContent {
   bot?: ProfileBotState;
 }
 
-export interface ProfileVersion extends ProfileContent { revision: number; at: string }
+/** style_with 和 sources_with 是当时和谁共用，back_ 开头的是现在退回去会和谁共用。 */
+export interface ProfileVersion extends ProfileContent {
+  revision: number;
+  at: string;
+  style_with: ProfileItem[];
+  sources_with: ProfileItem[];
+  back_style_with: ProfileItem[];
+  back_sources_with: ProfileItem[];
+}
 
 /** 上一个版本手写在文件里、升级后没有接上的机器人。 */
 export interface OldBot { name: string; app_id: string }

@@ -642,7 +642,7 @@ msgid "{what}，会发给 {0} 的模型服务，占用你的订阅额度。每�
 msgstr "{what}，会发给 {0} 的模型服务，占用你的订阅额度。每句约 2 到 5 秒。"
 
 #. placeholder {0}: p.name
-#: src/pages/ProfileEditor.tsx
+#: src/pages/ProfilesPage.tsx
 msgid "「{0}」"
 msgstr "「{0}」"
 
@@ -1049,6 +1049,10 @@ msgstr "下载原图"
 #: src/pages/AutomationsPage.tsx
 msgid "不会自动运行"
 msgstr "不会自动运行"
+
+#: src/pages/ProfileEditor.tsx
+msgid "不保存，离开"
+msgstr "不保存，离开"
 
 #: src/components/RouteQuestions.tsx
 msgid "不发了"
@@ -1548,8 +1552,8 @@ msgid "你的飞书账号（OpenID）"
 msgstr "你的飞书账号（OpenID）"
 
 #: src/pages/ProfileBot.tsx
-msgid "你私聊它，它会照这份 profile 的说话方式回答，但还不认识你，也看不到你的其他对话。"
-msgstr "你私聊它，它会照这份 profile 的说话方式回答，但还不认识你，也看不到你的其他对话。"
+msgid "你私聊它，它会照这份 profile 的说话方式回答，但还不认识你。"
+msgstr "你私聊它，它会照这份 profile 的说话方式回答，但还不认识你。"
 
 #: src/components/models/ClassifierPanel.tsx
 msgid "你说的这句，设备的名字和标签、项目的名字，加上最近 8 条对话的标题和最后一问一答（各取开头 160 字）"
@@ -1873,8 +1877,8 @@ msgid "停用"
 msgstr "停用"
 
 #: src/pages/ProfileBot.tsx
-msgid "停用后它断开，不再回话，内容都留着。"
-msgstr "停用后它断开，不再回话，内容都留着。"
+msgid "停用后它断开，不再回话，正在答的也停掉。内容都留着。"
+msgstr "停用后它断开，不再回话，正在答的也停掉。内容都留着。"
 
 #: src/pages/ExtensionCard.tsx
 msgid "停用扩展"
@@ -1982,10 +1986,6 @@ msgstr "共享"
 #: src/pages/ProfileSources.tsx
 msgid "关注"
 msgstr "关注"
-
-#: src/pages/ProfileEditor.tsx
-msgid "关着的时候，它不说代码、文件名和内部实现。"
-msgstr "关着的时候，它不说代码、文件名和内部实现。"
 
 #. placeholder {0}: match.title
 #: src/pages/KnowledgePage.tsx
@@ -2761,10 +2761,6 @@ msgstr "可一次关联多个仓库，也可保留独立的文档目录。"
 msgid "可从已授权的 Codex 和 Claude Code 会话整理偏好、关注方向与工具。"
 msgstr "可从已授权的 Codex 和 Claude Code 会话整理偏好、关注方向与工具。"
 
-#: src/pages/ProfileEditor.tsx
-msgid "可以不选，由 Alex 自己挑。选了就只用选中的，都用不了时它停下来告诉你。"
-msgstr "可以不选，由 Alex 自己挑。选了就只用选中的，都用不了时它停下来告诉你。"
-
 #: src/pages/TransitionCard.tsx
 msgid "可以托管，还没有准备"
 msgstr "可以托管，还没有准备"
@@ -3000,10 +2996,24 @@ msgstr "和{0}共用"
 msgid "和{0}共用，这里一改，对方也变。"
 msgstr "和{0}共用，这里一改，对方也变。"
 
+#. placeholder {0}: quote(p.sources_with)
+#. placeholder {0}: quote(v.sources_with)
+#: src/pages/ProfileEditor.tsx
+#: src/pages/ProfilesPage.tsx
+msgid "和{0}共用工具和资料"
+msgstr "和{0}共用工具和资料"
+
 #. placeholder {0}: quote(sharers)
 #: src/pages/ProfileEditor.tsx
 msgid "和{0}共用的部分留给对方。"
 msgstr "和{0}共用的部分留给对方。"
+
+#. placeholder {0}: quote(p.style_with)
+#. placeholder {0}: quote(v.style_with)
+#: src/pages/ProfileEditor.tsx
+#: src/pages/ProfilesPage.tsx
+msgid "和{0}共用说话方式"
+msgstr "和{0}共用说话方式"
 
 #: src/pages/ChannelsPage.tsx
 msgid "和其他系统互发消息"
@@ -3630,6 +3640,10 @@ msgstr "工具"
 msgctxt "几个"
 msgid "工具"
 msgstr "工具"
+
+#: src/pages/ProfileEditor.tsx
+msgid "工具和资料不再共用"
+msgstr "工具和资料不再共用"
 
 #: src/pages/ProfileEditor.tsx
 msgid "工具和资料用谁的"
@@ -4873,8 +4887,8 @@ msgid "扫码就能建好机器人，权限一起配好 · 不用装 <0>lark-cli
 msgstr "扫码就能建好机器人，权限一起配好 · 不用装 <0>lark-cli</0> · 密钥加密保存在 Alex 所在的电脑上"
 
 #: src/pages/ProfileBot.tsx
-msgid "扫码建好新的以后，现在这个就断开，它的密钥也会删掉。飞书里的旧应用要你自己到开发者后台删。"
-msgstr "扫码建好新的以后，现在这个就断开，它的密钥也会删掉。飞书里的旧应用要你自己到开发者后台删。"
+msgid "扫码建好新的以后，现在这个就断开，正在答的也停掉，它的密钥也会删掉。飞书里的旧应用要你自己到开发者后台删。"
+msgstr "扫码建好新的以后，现在这个就断开，正在答的也停掉，它的密钥也会删掉。飞书里的旧应用要你自己到开发者后台删。"
 
 #: src/pages/ProfileBot.tsx
 msgid "扫码建机器人"
@@ -5434,6 +5448,10 @@ msgstr "改动太多，这里只列出一部分。"
 #: src/pages/ProfileEditor.tsx
 msgid "改动记录"
 msgstr "改动记录"
+
+#: src/pages/ProfileEditor.tsx
+msgid "改动还没保存"
+msgstr "改动还没保存"
 
 #: src/pages/AppearanceCard.tsx
 msgid "改好了，验证码能收到，输错五次会锁住。先看 `登录` 这一组检查的结果。"
@@ -6156,12 +6174,16 @@ msgid "机器人显示名称"
 msgstr "机器人显示名称"
 
 #: src/pages/ProfilesPage.tsx
+msgid "机器人进群后不会说话。现在私聊它，只有说话方式起作用，其他各项先存着。"
+msgstr "机器人进群后不会说话。现在私聊它，只有说话方式起作用，其他各项先存着。"
+
+#: src/pages/ProfilesPage.tsx
 msgid "机器人连不上"
 msgstr "机器人连不上"
 
 #: src/pages/ProfileEditor.tsx
-msgid "机器人马上断开，不再回话，它的密钥也删掉。"
-msgstr "机器人马上断开，不再回话，它的密钥也删掉。"
+msgid "机器人马上断开，不再回话，正在答的也停掉，它的密钥也删掉。"
+msgstr "机器人马上断开，不再回话，正在答的也停掉，它的密钥也删掉。"
 
 #: src/components/models/CapabilitiesMatrixCard.tsx
 msgid "权限"
@@ -7200,10 +7222,6 @@ msgstr "独立事项"
 msgid "独立把关"
 msgstr "独立把关"
 
-#: src/pages/ProfilesPage.tsx
-msgid "现在可以先写好 profile、连上机器人。机器人进群后不会说话，工具和资料也先存着，等开了再用。"
-msgstr "现在可以先写好 profile、连上机器人。机器人进群后不会说话，工具和资料也先存着，等开了再用。"
-
 #: src/pages/OverviewPage.tsx
 msgid "现在的进度"
 msgstr "现在的进度"
@@ -7211,6 +7229,10 @@ msgstr "现在的进度"
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "现在看不到改动"
 msgstr "现在看不到改动"
+
+#: src/pages/ProfileEditor.tsx
+msgid "现在离开，这些改动就没了。"
+msgstr "现在离开，这些改动就没了。"
 
 #: src/pages/ProfileEditor.tsx
 msgid "现在这版"
@@ -7263,6 +7285,10 @@ msgstr "用量记录"
 #: src/pages/KnowledgePatrol.tsx
 msgid "画像候选"
 msgstr "画像候选"
+
+#: src/pages/ProfileEditor.tsx
+msgid "留下"
+msgstr "留下"
 
 #: src/pages/RepositoryImport.tsx
 msgid "留空使用设备首个授权目录"
@@ -7943,8 +7969,16 @@ msgid "群里 @ 它时带上最近几条消息"
 msgstr "群里 @ 它时带上最近几条消息"
 
 #: src/pages/ProfileEditor.tsx
-msgid "群里有人问、没人理的时候用。"
-msgstr "群里有人问、没人理的时候用。"
+msgid "群里答疑开了才管用，有人问、没人理的时候它接。"
+msgstr "群里答疑开了才管用，有人问、没人理的时候它接。"
+
+#: src/pages/ProfileEditor.tsx
+msgid "群里答疑开了才管用。关着的时候，它不说代码、文件名和内部实现。"
+msgstr "群里答疑开了才管用。关着的时候，它不说代码、文件名和内部实现。"
+
+#: src/pages/ProfileEditor.tsx
+msgid "群里答疑开了才管用。可以不选，由 Alex 自己挑；选了就只用选中的。"
+msgstr "群里答疑开了才管用。可以不选，由 Alex 自己挑；选了就只用选中的。"
 
 #: src/pages/ProfilesPage.tsx
 msgid "群里答疑还没开。"
@@ -8330,6 +8364,10 @@ msgstr "详情"
 #: src/components/models/TierSheet.tsx
 msgid "说明适合哪类任务"
 msgstr "说明适合哪类任务"
+
+#: src/pages/ProfileEditor.tsx
+msgid "说话方式不再共用"
+msgstr "说话方式不再共用"
 
 #: src/pages/ProfileEditor.tsx
 msgid "说话方式和规矩"
@@ -9003,6 +9041,26 @@ msgstr "退出登录"
 #: src/pages/ProfileEditor.tsx
 msgid "退回"
 msgstr "退回"
+
+#. placeholder {0}: called(sources.lost)
+#: src/pages/ProfileEditor.tsx
+msgid "退回后工具和资料不再和{0}共用。"
+msgstr "退回后工具和资料不再和{0}共用。"
+
+#. placeholder {0}: called(sources.again)
+#: src/pages/ProfileEditor.tsx
+msgid "退回后工具和资料又和{0}共用，改哪边两边都变。"
+msgstr "退回后工具和资料又和{0}共用，改哪边两边都变。"
+
+#. placeholder {0}: called(style.lost)
+#: src/pages/ProfileEditor.tsx
+msgid "退回后说话方式不再和{0}共用。"
+msgstr "退回后说话方式不再和{0}共用。"
+
+#. placeholder {0}: called(style.again)
+#: src/pages/ProfileEditor.tsx
+msgid "退回后说话方式又和{0}共用，改哪边两边都变。"
+msgstr "退回后说话方式又和{0}共用，改哪边两边都变。"
 
 #. placeholder {0}: v.revision
 #: src/pages/ProfileEditor.tsx

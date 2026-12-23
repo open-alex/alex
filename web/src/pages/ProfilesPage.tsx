@@ -1,8 +1,9 @@
+import { language } from "@/i18n";
 import { t } from "@lingui/core/macro";
 import { useQuery } from "@tanstack/react-query";
 import { Bot, ChevronRight, Plus } from "lucide-react";
 import { useLocation } from "wouter";
-import { profilesApi, type ProfileInfo } from "@/api/profiles";
+import { profilesApi, type ProfileInfo, type ProfileItem } from "@/api/profiles";
 import { Badge, type BadgeTone } from "@/components/affect/badge-clean";
 import { Button } from "@/components/affect/button-clean";
 import { EmptyState } from "@/components/affect/empty-state-clean";
@@ -11,6 +12,9 @@ import { formatRelativeTime } from "@/components/models/modelUtils";
 import { OldBots } from "./OldBots";
 
 export const useProfiles = () => useQuery({ queryKey: ["profiles"], queryFn: profilesApi.list, retry: false });
+
+export const join = (list: string[]) => list.join(language === "en" ? ", " : "、");
+export const quote = (list: ProfileItem[]) => join(list.map((p) => t`「${p.name}」`));
 
 export function ProfileState({ profile }: { profile: ProfileInfo }) {
   const bot = profile.bot;
@@ -33,7 +37,7 @@ export function GroupsNotOpen() {
   return (
     <p className="m-0 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-2.5 text-[12.5px] leading-relaxed text-[var(--ink-2)]">
       <strong className="font-semibold text-[var(--ink)]">{t`群里答疑还没开。`}</strong>
-      {t`现在可以先写好 profile、连上机器人。机器人进群后不会说话，工具和资料也先存着，等开了再用。`}
+      {t`机器人进群后不会说话。现在私聊它，只有说话方式起作用，其他各项先存着。`}
     </p>
   );
 }
@@ -84,6 +88,8 @@ export function ProfilesPage() {
                         <ProfileState profile={p} />
                       </div>
                       <div className="mt-0.5 truncate text-[12px] text-[var(--ink-3)]">{p.solves || t`还没写解决什么`}</div>
+                      {p.style_with.length > 0 && <div className="mt-0.5 truncate text-[12px] text-[var(--ink-3)]">{t`和${quote(p.style_with)}共用说话方式`}</div>}
+                      {p.sources_with.length > 0 && <div className="mt-0.5 truncate text-[12px] text-[var(--ink-3)]">{t`和${quote(p.sources_with)}共用工具和资料`}</div>}
                     </div>
                     <span className="shrink-0 text-[12px] text-[var(--ink-3)] max-md:hidden">{t`${formatRelativeTime(p.updated_at)}改过`}</span>
                     <ChevronRight className="size-4 shrink-0 text-[var(--ink-3)]" strokeWidth={1.75} />
