@@ -259,6 +259,10 @@ var dangers = map[string]danger{
 	"the owner has begun a merge since": {
 		first: conflict, script: "echo x > new.txt", since: "git merge theirs >/dev/null 2>&1 || true", says: "合并",
 	},
+	"a directory of the turn's with more in it than Git sees": {
+		first:  "echo '*.o' > .gitignore; git add -A; git -c user.name=t -c user.email=t@t commit -qm ignore",
+		script: "mkdir -p fresh/deep; echo m > fresh/m; echo n > fresh/deep/n; echo built > fresh/m.o", names: []string{"fresh/deep/n", "fresh/m"},
+	},
 	"a directory became a link to where it is now": {
 		first:  "mkdir d; echo 1 > d/1; git add -A; git -c user.name=t -c user.email=t@t commit -qm more",
 		script: "echo 2 > d/1; echo n > d/n", since: "mv d real; ln -s real d", says: "所在的目录",
@@ -646,13 +650,63 @@ func TestUndoThatCannotGoBack(t *testing.T) {
 	if got, err := os.ReadFile(filepath.Join(stuck.Aside, "mine.txt")); err != nil || string(got) != "one more\n" {
 		t.Fatalf("kept %q %v", got, err)
 	}
-	// Once he has moved his own out of the way, the old one gets its place again.
+	// Once he has moved his own out of the way, the old one gets its place again,
+	// unless he has fetched it himself.
 	r.d.onUndo = nil
 	if err := os.Remove(filepath.Join(r.repo, "mine.txt")); err != nil {
 		t.Fatal(err)
 	}
+	sh(t, r.repo, "cp -p '"+stuck.Aside+"/mine.txt' mine.txt")
+	if again, refused := r.askUndo(""); refused != "" || len(again.Stuck) > 0 {
+		t.Fatalf("still stuck: %+v %s", again, refused)
+	}
 	r.wantUndone("mine.txt", "账单.md")
 	r.wantText("mine.txt", "one\n")
+}
+
+func TestUndoThatIsStuckGoesOnOnceThereIsRoom(t *testing.T) {
+	t.Parallel()
+	r, _ := newChangesRig(t)
+	r.turn("echo one more > mine.txt; echo 口径二 > 账单.md", auto)
+	own := filepath.Join(r.d.cfg.NodeDir, "worktrees", "ses")
+	plan, _ := r.askUndo("")
+	r.d.onUndo = func(at string, i int) error {
+		if at == "move" && i == 1 {
+			put(t, own, "mine.txt", "saved over it\n")
+			return errors.New("no more")
+		}
+		return nil
+	}
+	if _, refused := r.askUndo(plan.Turn); !strings.Contains(refused, "mine.txt") {
+		t.Fatalf("says %q", refused)
+	}
+	r.d.onUndo = nil
+	if err := r.d.settleUndos(t.Context()); err == nil || !strings.Contains(err.Error(), "撤到一半停下了") {
+		t.Fatalf("says %v", err)
+	}
+	sh(t, own, "mv mine.txt saved.txt")
+	if again, refused := r.askUndo(""); refused != "" || len(again.Stuck) > 0 || !slices.Equal(undone(again), []string{"mine.txt", "账单.md"}) {
+		t.Fatalf("still stuck: %+v %s", again, refused)
+	}
+	if got, err := os.ReadFile(filepath.Join(own, "mine.txt")); err != nil || string(got) != "one more\n" {
+		t.Fatalf("%q %v", got, err)
+	}
+
+	// Nor is there anything to do about it once the directory is gone.
+	r.d.onUndo = func(string, int) error { panic("the device is gone") }
+	func() {
+		defer func() { _ = recover() }()
+		_, _ = r.d.undoTurn(t.Context(), protocol.TurnUndoRequest{SessionID: "ses", Turn: plan.Turn})
+	}()
+	if err := os.RemoveAll(own); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.d.settleUndos(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(own); !os.IsNotExist(err) {
+		t.Fatalf("is there again: %v", err)
+	}
 }
 
 // Git goes away in the middle of it.
@@ -940,9 +994,14 @@ func TestUndoAndMergeKeepOutOfEachOthersWay(t *testing.T) {
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
 		t.Fatal(err)
 	}
+	half := look(t, rec.WorktreePath)
 	if out, refused := r.askUndo(plan.Turn); !strings.Contains(refused, "合并") {
 		t.Fatalf("%+v %s", out, refused)
 	}
+	if err := r.d.settleUndos(t.Context()); err == nil || !strings.Contains(err.Error(), "合并") {
+		t.Fatalf("cleaned up in the middle of it: %v", err)
+	}
+	wantOnly(t, nil, half, look(t, rec.WorktreePath), nil)
 	_ = f.Close()
 	r.wantUndone("new.txt", "账单.md")
 	if err := merge(); err != nil || isDir(rec.WorktreePath) {

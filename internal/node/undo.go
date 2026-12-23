@@ -1009,7 +1009,7 @@ func (d *Daemon) settleUndos(ctx context.Context) error {
 	}
 	broken, err := brokenOff(ctx, d.journal.db)
 	for _, u := range broken {
-		if !isDir(u.c.root) { // nor must it come to be there again
+		if !isDir(u.c.root) {
 			continue
 		}
 		release, e := gitDir{root: u.c.root}.hold(ctx, syscall.LOCK_EX)
