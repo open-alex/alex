@@ -9,6 +9,8 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+
+	"github.com/pelletier/go-toml/v2"
 )
 
 func TestManagedCodexHome(t *testing.T) {
@@ -50,6 +52,15 @@ enabled=true
 		data, e := os.ReadFile(filepath.Join(filepath.Dir(g.ReadOnly[0]), "../../config.toml"))
 		if e != nil || strings.Contains(string(data), "canary") || !strings.Contains(string(data), "loopback") {
 			t.Fatal("wrong connection scope", e)
+		}
+		// What Codex would add on its own: tools of the ChatGPT account, among them
+		// a scheduler, and a cache that kept the second turn from starting.
+		var got struct{ Features map[string]bool }
+		if e = toml.Unmarshal(data, &got); e != nil || got.Features["apps"] || got.Features["plugins"] || got.Features["remote_plugin"] || len(got.Features) != 3 {
+			t.Fatal("the account's own tools stay on", e, got)
+		}
+		if e = os.MkdirAll(filepath.Join(filepath.Dir(g.ReadOnly[0]), "../../plugins/cache"), 0700); e != nil {
+			t.Fatal(e)
 		}
 	}
 	p.Skills[0].Content = "altered"
