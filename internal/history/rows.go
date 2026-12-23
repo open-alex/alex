@@ -1,0 +1,124 @@
+package history
+
+import (
+	"bytes"
+	"encoding/json"
+	"strings"
+	"time"
+)
+
+// Who wrote a row is taken from its fields. What the text says decides nothing.
+// Claude Code marks what a person typed with promptSource and origin, and a
+// program that runs it with "sdk".
+func claudeRow(row []byte, all bool) (record, bool) {
+	user := bytes.Contains(row, []byte(`"type":"user"`))
+	if !user && (!all || !bytes.Contains(row, []byte(`"type":"assistant"`))) {
+		return record{}, false
+	}
+	typed := bytes.Contains(row, []byte(`"promptSource":"typed"`))
+	if user && !typed && bytes.Contains(row, []byte(`"tool_use_id"`)) {
+		return record{}, false
+	}
+	var m struct {
+		Type, PromptSource, Entrypoint, SessionID, UUID, CWD string
+		Timestamp                                            time.Time
+		IsSidechain, IsMeta, IsCompactSummary                bool
+		Origin                                               json.RawMessage
+		Message                                              struct{ Content json.RawMessage }
+	}
+	if json.Unmarshal(row, &m) != nil || m.IsSidechain || m.IsMeta || m.IsCompactSummary {
+		return record{}, false
+	}
+	r := record{id: m.UUID, talk: m.SessionID, dir: m.CWD, at: m.Timestamp, text: words(m.Message.Content)}
+	if m.Type == "assistant" {
+		r.model = true
+		return r, true
+	}
+	var origin struct{ Kind string }
+	_ = json.Unmarshal(m.Origin, &origin)
+	byProgram := strings.HasPrefix(m.Entrypoint, "sdk") || wrapped(r.text)
+	r.owner = m.PromptSource == "typed" && origin.Kind == "human" && !byProgram
+	r.unsure = m.PromptSource == "" && !byProgram && r.text != ""
+	return r, r.owner || r.unsure || all
+}
+
+// Codex says in the first row who started the conversation, and since 0.17 with
+// every part of a message whether the person or the program wrote it.
+func codexRow(row []byte, all bool) (record, bool) {
+	has := func(s string) bool { return bytes.Contains(row, []byte(s)) }
+	if !has(`"role":"user"`) && !has(`"user_message"`) && !has(`"session_meta"`) && !has(`"turn_context"`) && (!all || !has(`"role":"assistant"`)) {
+		return record{}, false
+	}
+	var m struct {
+		Type      string
+		Timestamp time.Time
+		Payload   struct {
+			Type, Role, ID, CWD, Originator, Message string
+			SessionID                                string          `json:"session_id"`
+			ThreadSource                             string          `json:"thread_source"`
+			Source                                   json.RawMessage // text, or an object for a helper
+			Content                                  []struct{ Text string }
+			Parts                                    struct {
+				Meta []struct{ Provenance struct{ Type string } } `json:"content_item_metadata"`
+			} `json:"internal_chat_message_metadata_passthrough"`
+		}
+	}
+	if json.Unmarshal(row, &m) != nil {
+		return record{}, false
+	}
+	p := m.Payload
+	r := record{at: m.Timestamp, dir: p.CWD}
+	switch {
+	case m.Type == "session_meta":
+		r.talk = p.ID
+		if r.talk == "" {
+			r.talk = p.SessionID
+		}
+		r.skip = p.Originator == "alex" || p.Originator == "codex_exec" || p.ThreadSource == "subagent" || bytes.HasPrefix(p.Source, []byte("{")) || string(p.Source) == `"exec"`
+		return r, true
+	case m.Type == "turn_context":
+		return r, p.CWD != ""
+	case m.Type == "event_msg" && p.Type == "user_message":
+		r.text = strings.TrimSpace(p.Message)
+		r.owner = !wrapped(r.text)
+		return r, true
+	case m.Type != "response_item" || p.Type != "message":
+		return record{}, false
+	}
+	r.id, r.model = p.ID, p.Role != "user"
+	var parts []string
+	for i, c := range p.Content {
+		if len(p.Parts.Meta) == len(p.Content) && !r.model && p.Parts.Meta[i].Provenance.Type != "user" || wrapped(c.Text) {
+			continue
+		}
+		parts = append(parts, c.Text)
+	}
+	r.text = strings.TrimSpace(strings.Join(parts, "\n"))
+	r.owner = !r.model
+	return r, r.text != ""
+}
+
+// wrapped tells text that a program put in the place of what a person says. It
+// always comes in one pair of tags or, from Codex, under one fixed heading.
+func wrapped(text string) bool {
+	text = strings.TrimSpace(text)
+	return strings.HasPrefix(text, "<") && strings.HasSuffix(text, ">") && strings.Contains(text, "</") ||
+		strings.HasPrefix(text, "# AGENTS.md instructions")
+}
+
+// words are the text parts of a message. Pictures and tool results are left out.
+func words(content json.RawMessage) string {
+	var text string
+	if json.Unmarshal(content, &text) == nil {
+		return strings.TrimSpace(text)
+	}
+	var blocks []struct{ Type, Text string }
+	_ = json.Unmarshal(content, &blocks)
+	var parts []string
+	for _, b := range blocks {
+		if b.Type == "text" {
+			parts = append(parts, b.Text)
+		}
+	}
+	return strings.TrimSpace(strings.Join(parts, "\n"))
+}
