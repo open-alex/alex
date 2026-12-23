@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -170,12 +169,7 @@ func newStation(t *testing.T) *station {
 	if err != nil {
 		t.Fatal(err)
 	}
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	address := listener.Addr().String()
-	_ = listener.Close()
+	address := testprog.Address(t) // stays its own while its Hub is down
 	s := &station{T: t, python: "python3", dir: dir, home: filepath.Join(dir, "home"), program: filepath.Join(dir, "bin", "alex"),
 		records: filepath.Join(dir, "records"), services: filepath.Join(dir, "services"), url: "http://" + address}
 	for _, sub := range []string{"bin", "fake", "services", "agents", "user"} {

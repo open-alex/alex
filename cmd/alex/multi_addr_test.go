@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/open-alex/alex/internal/testprog"
 )
 
 func TestAddrListFlagRepeatAndCommaReplaceDefault(t *testing.T) {
@@ -161,13 +163,7 @@ func TestHubServeListensOnEveryAddr(t *testing.T) {
 
 func freeLoopbackAddr(t *testing.T) string {
 	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := ln.Addr().String()
-	_ = ln.Close()
-	return addr
+	return testprog.Address(t)
 }
 
 // An open page keeps its event stream forever. Stopping must not wait for it.
