@@ -432,8 +432,8 @@ msgid "{0}（默认）"
 msgstr "{0} (default)"
 
 #. placeholder {0}: job.Summaries?.some((m) => m.Key === f.Key) ? t`模型摘要 · ` : ""
-#. placeholder {1}: f.Kind
-#. placeholder {2}: f.Grade
+#. placeholder {1}: topicWords[f.Kind] ?? f.Kind
+#. placeholder {2}: topicWords[f.Grade] ?? f.Grade
 #. placeholder {3}: f.Sessions
 #. placeholder {4}: f.Support
 #. placeholder {5}: f.Against
@@ -1786,6 +1786,7 @@ msgstr "Candidate #{n} uses"
 msgid "候选链（主选 → 备用）"
 msgstr "Candidate chain (first choice → fallback)"
 
+#: src/pages/ProfileSources.tsx
 #: src/shell/CommandPalette.tsx
 msgid "偏好"
 msgstr "Preferences"
@@ -1914,6 +1915,10 @@ msgstr "{totalModels, plural, one {{totalModels} model} other {{totalModels} mod
 #: src/pages/KnowledgePage.tsx
 msgid "共享"
 msgstr "Shared"
+
+#: src/pages/ProfileSources.tsx
+msgid "关注"
+msgstr "Interest"
 
 #. placeholder {0}: match.title
 #: src/pages/KnowledgePage.tsx
@@ -2114,6 +2119,10 @@ msgstr "Write to knowledge base"
 msgid "写到接口为止，以 /v1/systemone 或 /v1/chat/completions 结尾。Jev 是 {JEV}"
 msgstr "Enter the address up to the endpoint, ending in /v1/systemone or /v1/chat/completions. Jev is {JEV}"
 
+#: src/components/chat/chatUtils.ts
+msgid "准备项目关联建议"
+msgstr "Prepare project link suggestions"
+
 #: src/pages/ChannelsPage.tsx
 msgid "凭证已加密写入 Hub Vault，已发起 WebSocket 长连接。"
 msgstr "Credentials were encrypted into the Hub Vault and the WebSocket connection was started."
@@ -2178,6 +2187,10 @@ msgstr "Change the filter to see devices in other states."
 #: src/pages/ProfileSources.tsx
 msgid "列出 {0} 个会话 · {1} 个有主题记录。只显示摘要和位置，原文留在设备上。"
 msgstr "Listed {0, plural, one {{0} session} other {{0} sessions}} · {1, plural, one {{1} with topic record} other {{1} with topic records}}. Only summaries and locations are shown; the original text stays on the device."
+
+#: src/components/chat/chatUtils.ts
+msgid "列出项目"
+msgstr "List projects"
 
 #: src/components/chat/chatUtils.ts
 #: src/components/models/modelUtils.ts
@@ -2358,6 +2371,10 @@ msgstr "Includes: {0}"
 #: src/components/models/modelUtils.ts
 msgid "北京时间"
 msgstr "Beijing time"
+
+#: src/pages/ProfileSources.tsx
+msgid "协作"
+msgstr "Working style"
 
 #: src/pages/ProgressPage.tsx
 msgid "单位"
@@ -3341,6 +3358,10 @@ msgstr "Working directory"
 msgid "工作目录（可选）"
 msgstr "Working directory (optional)"
 
+#: src/pages/ProfileSources.tsx
+msgid "工具"
+msgstr "Tool"
+
 #: src/components/approvals/approvalPresenter.ts
 msgid "工具权限"
 msgstr "Tool permission"
@@ -4131,6 +4152,7 @@ msgstr "To verify"
 #: src/lib/workStatus.ts
 #: src/pages/KnowledgePage.tsx
 #: src/pages/MissionsPage.tsx
+#: src/pages/ProfileSources.tsx
 msgid "待核对"
 msgstr "To verify"
 
@@ -4330,6 +4352,7 @@ msgid "打开开放平台控制台创建应用，在「添加应用能力」里�
 msgstr "Open the developer console, create an app, and turn on “Bot” under “Add app capabilities”."
 
 #: src/components/approvals/approvalPresenter.ts
+#: src/components/chat/chatUtils.ts
 msgid "打开网页"
 msgstr "Open a web page"
 
@@ -4465,6 +4488,10 @@ msgstr "Scanning does not run native commands. Only restricted Starlark hooks ca
 #: src/pages/CapabilityList.tsx
 msgid "扫描发现"
 msgstr "Found by scan"
+
+#: src/components/chat/chatUtils.ts
+msgid "扫描已授权仓库"
+msgstr "Scan authorized repositories"
 
 #: src/pages/SkillCard.tsx
 msgid "扫描已授权目录"
@@ -5426,6 +5453,10 @@ msgstr "One item needs your decision"
 msgid "有人私聊机器人，它没有回答"
 msgstr "Someone sent the bot a direct message and it didn’t answer"
 
+#: src/pages/ProfileSources.tsx
+msgid "有分歧"
+msgstr "Contradictory"
+
 #: src/pages/PrivateNoticesSwitch.tsx
 msgid "有操作等你批准，或者交代的事中途停下，45 秒没处理就在飞书私聊你一次。其他等你的事只在网页提醒。"
 msgstr "If an action is waiting for your approval, or a task you handed over stops midway, and 45 seconds pass without a response, Alex sends you one direct message on Feishu. Everything else waiting for you shows only as a notice on the web."
@@ -5832,6 +5863,10 @@ msgstr "View mission"
 msgid "查看事项状态"
 msgstr "View mission status"
 
+#: src/components/chat/chatUtils.ts
+msgid "查看仓库清单"
+msgstr "View repository list"
+
 #: src/pages/ProjectsPage.tsx
 msgid "查看仓库详情"
 msgstr "View repository details"
@@ -5950,6 +5985,10 @@ msgstr "View configuration differences"
 #: src/pages/RepositoryTreeView.tsx
 msgid "查看项目"
 msgstr "View project"
+
+#: src/components/chat/chatUtils.ts
+msgid "查看项目仓库关系"
+msgstr "View the project’s repositories"
 
 #: src/pages/NodeDetailPage.tsx
 #: src/pages/NodesPage.tsx
@@ -7396,7 +7435,6 @@ msgid "编辑关联"
 msgstr "Edit links"
 
 #: src/components/approvals/approvalPresenter.ts
-#: src/components/chat/chatUtils.ts
 msgid "编辑文件"
 msgstr "Edit file"
 
@@ -7773,6 +7811,7 @@ msgstr "Set working directory"
 msgid "访问令牌"
 msgstr "Access token"
 
+#: src/components/chat/chatUtils.ts
 #: src/pages/ProjectRepositories.tsx
 msgid "识别相关仓库"
 msgstr "Identify related repositories"
@@ -8204,6 +8243,7 @@ msgstr "Last 90 days"
 msgid "近期会话"
 msgstr "Recent sessions"
 
+#: src/pages/ProfileSources.tsx
 #: src/pages/SettingsPage.tsx
 msgid "近期关注"
 msgstr "Recent interests"
@@ -8647,6 +8687,10 @@ msgstr "Reset to tier default"
 #: src/pages/TelemetryPage.tsx
 msgid "重试"
 msgstr "Retry"
+
+#: src/pages/ProfileSources.tsx
+msgid "长期偏好"
+msgstr "Long-term preference"
 
 #: src/pages/SettingsPage.tsx
 #: src/shell/CommandPalette.tsx

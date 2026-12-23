@@ -40,7 +40,7 @@ function threadStatusMeta(activity: Activity): {
     case "interrupted":
       return { label: t`已中断`, tone: "danger" };
     case "ended":
-      return activity.note === "已核验交付"
+      return activity.verified
         ? { label: t`已交付`, tone: "success" }
         : { label: t`已结束`, tone: "neutral" };
   }

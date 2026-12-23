@@ -432,8 +432,8 @@ msgid "{0}（默认）"
 msgstr "{0}（默认）"
 
 #. placeholder {0}: job.Summaries?.some((m) => m.Key === f.Key) ? t`模型摘要 · ` : ""
-#. placeholder {1}: f.Kind
-#. placeholder {2}: f.Grade
+#. placeholder {1}: topicWords[f.Kind] ?? f.Kind
+#. placeholder {2}: topicWords[f.Grade] ?? f.Grade
 #. placeholder {3}: f.Sessions
 #. placeholder {4}: f.Support
 #. placeholder {5}: f.Against
@@ -1786,6 +1786,7 @@ msgstr "候选 #{n} 用什么"
 msgid "候选链（主选 → 备用）"
 msgstr "候选链（主选 → 备用）"
 
+#: src/pages/ProfileSources.tsx
 #: src/shell/CommandPalette.tsx
 msgid "偏好"
 msgstr "偏好"
@@ -1914,6 +1915,10 @@ msgstr "共 {totalModels} 个模型"
 #: src/pages/KnowledgePage.tsx
 msgid "共享"
 msgstr "共享"
+
+#: src/pages/ProfileSources.tsx
+msgid "关注"
+msgstr "关注"
 
 #. placeholder {0}: match.title
 #: src/pages/KnowledgePage.tsx
@@ -2114,6 +2119,10 @@ msgstr "写入知识库"
 msgid "写到接口为止，以 /v1/systemone 或 /v1/chat/completions 结尾。Jev 是 {JEV}"
 msgstr "写到接口为止，以 /v1/systemone 或 /v1/chat/completions 结尾。Jev 是 {JEV}"
 
+#: src/components/chat/chatUtils.ts
+msgid "准备项目关联建议"
+msgstr "准备项目关联建议"
+
 #: src/pages/ChannelsPage.tsx
 msgid "凭证已加密写入 Hub Vault，已发起 WebSocket 长连接。"
 msgstr "凭证已加密写入 Hub Vault，已发起 WebSocket 长连接。"
@@ -2178,6 +2187,10 @@ msgstr "切换筛选条件查看其他状态的设备。"
 #: src/pages/ProfileSources.tsx
 msgid "列出 {0} 个会话 · {1} 个有主题记录。只显示摘要和位置，原文留在设备上。"
 msgstr "列出 {0} 个会话 · {1} 个有主题记录。只显示摘要和位置，原文留在设备上。"
+
+#: src/components/chat/chatUtils.ts
+msgid "列出项目"
+msgstr "列出项目"
 
 #: src/components/chat/chatUtils.ts
 #: src/components/models/modelUtils.ts
@@ -2358,6 +2371,10 @@ msgstr "包含：{0}"
 #: src/components/models/modelUtils.ts
 msgid "北京时间"
 msgstr "北京时间"
+
+#: src/pages/ProfileSources.tsx
+msgid "协作"
+msgstr "协作"
 
 #: src/pages/ProgressPage.tsx
 msgid "单位"
@@ -3341,6 +3358,10 @@ msgstr "工作目录"
 msgid "工作目录（可选）"
 msgstr "工作目录（可选）"
 
+#: src/pages/ProfileSources.tsx
+msgid "工具"
+msgstr "工具"
+
 #: src/components/approvals/approvalPresenter.ts
 msgid "工具权限"
 msgstr "工具权限"
@@ -4131,6 +4152,7 @@ msgstr "待核实"
 #: src/lib/workStatus.ts
 #: src/pages/KnowledgePage.tsx
 #: src/pages/MissionsPage.tsx
+#: src/pages/ProfileSources.tsx
 msgid "待核对"
 msgstr "待核对"
 
@@ -4330,6 +4352,7 @@ msgid "打开开放平台控制台创建应用，在「添加应用能力」里�
 msgstr "打开开放平台控制台创建应用，在「添加应用能力」里启用「机器人」。"
 
 #: src/components/approvals/approvalPresenter.ts
+#: src/components/chat/chatUtils.ts
 msgid "打开网页"
 msgstr "打开网页"
 
@@ -4465,6 +4488,10 @@ msgstr "扫描不执行原生命令。仅支持导入受限的 Starlark Hook，�
 #: src/pages/CapabilityList.tsx
 msgid "扫描发现"
 msgstr "扫描发现"
+
+#: src/components/chat/chatUtils.ts
+msgid "扫描已授权仓库"
+msgstr "扫描已授权仓库"
 
 #: src/pages/SkillCard.tsx
 msgid "扫描已授权目录"
@@ -5426,6 +5453,10 @@ msgstr "有一项需要你决定"
 msgid "有人私聊机器人，它没有回答"
 msgstr "有人私聊机器人，它没有回答"
 
+#: src/pages/ProfileSources.tsx
+msgid "有分歧"
+msgstr "有分歧"
+
 #: src/pages/PrivateNoticesSwitch.tsx
 msgid "有操作等你批准，或者交代的事中途停下，45 秒没处理就在飞书私聊你一次。其他等你的事只在网页提醒。"
 msgstr "有操作等你批准，或者交代的事中途停下，45 秒没处理就在飞书私聊你一次。其他等你的事只在网页提醒。"
@@ -5832,6 +5863,10 @@ msgstr "查看事项"
 msgid "查看事项状态"
 msgstr "查看事项状态"
 
+#: src/components/chat/chatUtils.ts
+msgid "查看仓库清单"
+msgstr "查看仓库清单"
+
 #: src/pages/ProjectsPage.tsx
 msgid "查看仓库详情"
 msgstr "查看仓库详情"
@@ -5950,6 +5985,10 @@ msgstr "查看配置差异"
 #: src/pages/RepositoryTreeView.tsx
 msgid "查看项目"
 msgstr "查看项目"
+
+#: src/components/chat/chatUtils.ts
+msgid "查看项目仓库关系"
+msgstr "查看项目仓库关系"
 
 #: src/pages/NodeDetailPage.tsx
 #: src/pages/NodesPage.tsx
@@ -7396,7 +7435,6 @@ msgid "编辑关联"
 msgstr "编辑关联"
 
 #: src/components/approvals/approvalPresenter.ts
-#: src/components/chat/chatUtils.ts
 msgid "编辑文件"
 msgstr "编辑文件"
 
@@ -7773,6 +7811,7 @@ msgstr "设置工作目录"
 msgid "访问令牌"
 msgstr "访问令牌"
 
+#: src/components/chat/chatUtils.ts
 #: src/pages/ProjectRepositories.tsx
 msgid "识别相关仓库"
 msgstr "识别相关仓库"
@@ -8204,6 +8243,7 @@ msgstr "近 90 天"
 msgid "近期会话"
 msgstr "近期会话"
 
+#: src/pages/ProfileSources.tsx
 #: src/pages/SettingsPage.tsx
 msgid "近期关注"
 msgstr "近期关注"
@@ -8647,6 +8687,10 @@ msgstr "重置为档位默认"
 #: src/pages/TelemetryPage.tsx
 msgid "重试"
 msgstr "重试"
+
+#: src/pages/ProfileSources.tsx
+msgid "长期偏好"
+msgstr "长期偏好"
 
 #: src/pages/SettingsPage.tsx
 #: src/shell/CommandPalette.tsx

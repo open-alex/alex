@@ -1,7 +1,7 @@
 import { t } from "@lingui/core/macro";
 import type { ProgressSnapshot, ThreadInfo } from "@/api/client";
 import { stripTitleMarkdown } from "./chatUtils";
-import { waitTime } from "@/lib/workStatus";
+import { isWakePrompt, waitTime } from "@/lib/workStatus";
 
 export const threadGroups = [
   ["doing", t`正在做`, "var(--working-fg)"],
@@ -17,6 +17,7 @@ export type Activity = {
   title: string;
   note: string;
   search: string;
+  verified?: boolean;
 };
 
 export function threadActivity(th: ThreadInfo, p?: ProgressSnapshot): Activity {
@@ -35,7 +36,7 @@ export function threadActivity(th: ThreadInfo, p?: ProgressSnapshot): Activity {
   const title =
     wait?.title &&
     ((wait.commit && th.Title.includes(wait.commit)) ||
-      th.Title.startsWith("登记的等待条件已满足。"))
+      isWakePrompt(th.Title))
       ? wait.title
       : original;
   const replied = get(p?.replied);
@@ -83,10 +84,10 @@ export function threadActivity(th: ThreadInfo, p?: ProgressSnapshot): Activity {
     );
   if (th.Status === "detached_external") return status("ended", t`已转交终端`);
   if (done)
-    return status(
-      "ended",
-      done.detail.startsWith("已核验完结") ? t`已核验交付` : t`已标记完成`,
-    );
+    return {
+      ...status("ended", done.verified ? t`已核验交付` : t`已标记完成`),
+      verified: done.verified,
+    };
   if (wait?.state === "met" && replied?.wait_id === wait.id)
     return status("ended", t`${waitTime(wait.last_at)} 已唤醒 · 已回复`);
   if (wait?.state === "intervened" && replied?.wait_id === wait.id)

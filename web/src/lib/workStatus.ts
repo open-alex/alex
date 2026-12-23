@@ -1,7 +1,7 @@
 import { locale } from "@/i18n";
 import { t } from "@lingui/core/macro";
 import { useQuery } from "@tanstack/react-query";
-import { api, type MissionInfo, type ProgressSnapshot } from "@/api/client";
+import { api, type MissionDetail, type MissionInfo, type ProgressSnapshot } from "@/api/client";
 
 export const stateName = (status: string) =>
   (
@@ -62,6 +62,10 @@ export function missionDisplay(m: MissionInfo, status?: ProgressSnapshot) {
   return { title, label, wait };
 }
 
+// The Hub hands a met condition to the assistant with these fixed words, whatever
+// language the page is in. Older versions also made titles from them.
+export const isWakePrompt = (text: string) => text.startsWith("登记的等待条件已满足。");
+
 export function originalInstruction(raw: string) {
   return raw.replace(
     /^登记的等待条件已满足。按原要求继续未完成的工作，不再重复登记同一个等待。原要求为「([\s\S]+)」。$/,
@@ -85,11 +89,13 @@ export const clockTime = (v: string) =>
     : waitTime(v);
 
 export const workCode = (id: string) => "#" + id.slice(-7).toUpperCase();
-export const workSummary = (detail: string) => {
-  if (
-    detail.includes("同一事项的独立检查") ||
-    detail.includes("根据失败证据修复原因")
-  )
-    return t`上次独立检查未通过。请核对修复结果和最新验收记录。`;
-  return originalInstruction(detail);
-};
+type MailboxItem = NonNullable<MissionDetail["mailbox"]>[number];
+
+/** Sent back by the Hub because the independent check did not pass. */
+export const isRepair = (item?: MailboxItem) =>
+  item?.author_id === "coordinator" && !item.advance;
+
+export const instructionSummary = (item: MailboxItem) =>
+  isRepair(item)
+    ? t`上次独立检查未通过。请核对修复结果和最新验收记录。`
+    : originalInstruction(item.instruction);

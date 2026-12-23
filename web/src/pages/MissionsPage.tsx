@@ -2,13 +2,14 @@ import { locale } from "@/i18n";
 import { t } from "@lingui/core/macro";
 import { Trans } from "@lingui/react/macro";
 import { WorkHeader } from "./WorkHeader";
-import { workCode, workSummary } from "@/lib/workStatus";
+import { instructionSummary, isRepair, workCode } from "@/lib/workStatus";
 import { ChevronRight, Search } from "lucide-react";
 import { WaitContext } from "@/components/WaitContext";
 import {
   useWorkStatus,
   waitTime,
   missionDisplay,
+  isWakePrompt,
   originalInstruction,
 } from "@/lib/workStatus";
 import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
@@ -85,7 +86,7 @@ export function MissionsPage() {
       summary:
         display.wait?.state === "waiting"
           ? display.wait.target
-          : workSummary(r?.detail || m.Ledger?.objective || ""),
+          : r?.detail || originalInstruction(m.Ledger?.objective || ""),
     };
   });
   const visible = entries.filter(
@@ -449,9 +450,7 @@ function Work({
 
   const [section, setSection] = useState(0);
   const [full, setFull] = useState(false);
-  const repair =
-    last?.instruction.includes("同一事项的独立检查") ||
-    last?.instruction.includes("根据失败证据修复原因");
+  const repair = isRepair(last);
   const uncertain = history.find((it) => it.status === "needs_review");
   const review = useMutation({
     mutationFn: (item: string) => api.reviewMissionRun(m.ID, item),
@@ -592,7 +591,7 @@ function Work({
       </div>
       {repair && !closed && (
         <div className="rounded-xl bg-[var(--attention-soft)] px-4 py-3 text-[14px] leading-relaxed">
-          {workSummary(last.instruction)}
+          {instructionSummary(last)}
           {!busy && !uncertain && (
             <button
               className={action + " mt-2"}
@@ -693,9 +692,7 @@ function Work({
                       </small>
                       {!repair &&
                         last.author_id !== "condition" &&
-                        !last.instruction.startsWith(
-                          "登记的等待条件已满足。",
-                        ) && (
+                        !isWakePrompt(last.instruction) && (
                           <p className={small + " my-1 break-words"}>
                             {last.instruction}
                           </p>
@@ -954,7 +951,7 @@ function Work({
                         )}
                       </div>
                       <p className="break-words">
-                        {workSummary(it.instruction)}
+                        {instructionSummary(it)}
                       </p>
                       {it.result && (
                         <div

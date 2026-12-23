@@ -138,6 +138,7 @@
   "上一轮还没停下，停好后再发。%s%s": "The last turn has not stopped yet. Send this once it has. %s %s",
   "上一轮还没有结束": "the last turn has not finished",
   "上次切换没有完整回执": "The last switch has no complete receipt",
+  "上次独立检查未通过。请核对修复结果和最新验收记录。": "The last independent check failed. Review the fix and the latest acceptance record.",
   "上面这条回答来自之前在 %s 上的那一轮，它已经做完。": "The answer above is from the earlier turn on %s, which has finished.",
   "下发事项指令": "Send mission instructions",
   "不安全的归档路径": "The archive contains an unsafe path",

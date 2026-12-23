@@ -681,8 +681,9 @@ export function ChatPage() {
 
     if (m.SenderType === "system") {
       const isOrphanMsg =
-        m.SenderID === "hub" &&
-        /会话因.*中断|outcome_unknown|槽位已释放/.test(m.Content);
+        m.SenderID === "hub-interrupted" ||
+        // Before 2026-12-23 only the words told, and they were always Chinese.
+        (m.SenderID === "hub" && /会话因.*中断|outcome_unknown|槽位已释放/.test(m.Content));
       if (isOrphanMsg) {
         if (isOrphan) return null;
         return (

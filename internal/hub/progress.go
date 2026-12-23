@@ -169,7 +169,7 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 				r.Thread = current.ThreadID
 			}
 			if r.Detail == "" {
-				r.Detail = shorten(current.Instruction, 100)
+				r.Detail = shorten(instructionSummary(*current), 100)
 			}
 		}
 		if strings.HasPrefix(r.Title, legacyWakeLead) {

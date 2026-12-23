@@ -1,7 +1,7 @@
 import { locale } from "@/i18n";
 import { t } from "@lingui/core/macro";
 import { WorkHeader } from "./WorkHeader";
-import { workCode, workSummary } from "@/lib/workStatus";
+import { workCode } from "@/lib/workStatus";
 import { OwnerNotice } from "@/components/OwnerNotice";
 import { WaitContext } from "@/components/WaitContext";
 import {
@@ -127,7 +127,6 @@ export function ProgressPage() {
     title: item.mission_id
       ? (titles.get(item.mission_id) ?? item.title)
       : item.title,
-    detail: workSummary(item.detail),
   });
   const [notice, setNotice] = useState("");
   const param = new URLSearchParams(useSearch()).get("show");
@@ -289,7 +288,7 @@ export function ProgressPage() {
                             <p className={small}>
                               {key === "replied" && wait?.state === "met"
                                 ? t`已收到回复，未核实独立交付。`
-                                : workSummary(item.detail)}
+                                : item.detail}
                             </p>
                             <div className="flex gap-4">
                               {item.mission_id && (

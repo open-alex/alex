@@ -18,6 +18,17 @@ const status: Record<string, string> = {
   interrupted: t`中断待续`,
   stopped: t`已停止`,
 };
+// The Hub keeps the kind and the grade of a finding as these words.
+const topicWords: Record<string, string> = {
+  偏好: t`偏好`,
+  协作: t`协作`,
+  关注: t`关注`,
+  工具: t`工具`,
+  长期偏好: t`长期偏好`,
+  近期关注: t`近期关注`,
+  待核对: t`待核对`,
+  有分歧: t`有分歧`,
+};
 const hint = "text-[12px] text-[var(--ink-3)] leading-relaxed";
 export function ProfileSources({ dirty }: { dirty: boolean }) {
   const qc = useQueryClient();
@@ -635,7 +646,7 @@ export function ProfileSources({ dirty }: { dirty: boolean }) {
                       <p className={hint}>
                         {t`${job.Summaries?.some((m) => m.Key === f.Key)
                           ? t`模型摘要 · `
-                          : ""}${f.Kind} · ${f.Grade} · ${f.Sessions} 个独立会话 · 支持 ${f.Support} / 反对 ${f.Against}${job.Reviewed
+                          : ""}${topicWords[f.Kind] ?? f.Kind} · ${topicWords[f.Grade] ?? f.Grade} · ${f.Sessions} 个独立会话 · 支持 ${f.Support} / 反对 ${f.Against}${job.Reviewed
                           ? verdicts.every((v) =>
                               v.Result.Accepted?.includes(f.Key),
                             )

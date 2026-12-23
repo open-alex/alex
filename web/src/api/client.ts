@@ -695,6 +695,8 @@ export interface ProgressItem {
   next_check?: string;
   evidence?: DeliveryCheck[];
   unassigned?: boolean;
+  /** Done, and the receipts prove it. */
+  verified?: boolean;
   /** Whether Feishu has it too. Only for what waits for the owner, and only with Feishu set up. */
   notice?: { text: string; at?: string; failed?: boolean };
 }
@@ -745,7 +747,7 @@ export interface MissionDetail {
   revisions: MissionRevision[] | null;
   tasks: TaskInfo[] | null;
   threads: ThreadInfo[];
-  mailbox: { id: string; author_id?: string; session_id?:string; reply_message_id?:string; result?:string; node_id?:string; instruction: string; thread_id?: string; status: string; error?: string; enqueued_at: string }[] | null;
+  mailbox: { id: string; author_id?: string; advance?: object; session_id?:string; reply_message_id?:string; result?:string; node_id?:string; instruction: string; thread_id?: string; status: string; error?: string; enqueued_at: string }[] | null;
   workspace: { project_id: string; checked: number[] };
   latest_result: string;
 }

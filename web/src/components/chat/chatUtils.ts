@@ -142,6 +142,12 @@ interface LocalToolMeta {
 
 const HUMAN_TOOL_MAP: Record<string, LocalToolMeta> = {
   // Internal tools (mirrors internal/protocol/tool_labels.go)
+  alex_scan_repositories: { displayName: t`扫描已授权仓库`, category: "file", isInternal: true },
+  alex_list_projects: { displayName: t`列出项目`, category: "file", isInternal: true },
+  alex_list_repositories: { displayName: t`查看仓库清单`, category: "file", isInternal: true },
+  alex_get_project_meta: { displayName: t`查看项目仓库关系`, category: "file", isInternal: true },
+  alex_suggest_project_repositories: { displayName: t`识别相关仓库`, category: "file", isInternal: true },
+  alex_prepare_project: { displayName: t`准备项目关联建议`, category: "file", isInternal: true },
   alex_read_file_scoped: { displayName: t`读取文件`, category: "file", isInternal: true },
   alex_write_file_scoped: { displayName: t`写入文件`, category: "file_edit", isInternal: true },
   alex_worktree_info: { displayName: t`查看工作区`, category: "file", isInternal: true },
@@ -182,6 +188,7 @@ const HUMAN_TOOL_MAP: Record<string, LocalToolMeta> = {
   grep: { displayName: t`搜索代码`, category: "search" },
   websearch: { displayName: t`网络检索`, category: "search" },
   web_search: { displayName: t`网络检索`, category: "search" },
+  webfetch: { displayName: t`打开网页`, category: "search" },
   reasoning: { displayName: t`思考过程`, category: "thinking" },
 };
 
@@ -256,21 +263,15 @@ export function humanizeToolRun(step: ToolRunSummary): HumanizedTool {
     else displayName = strippedName && !hasLeakedToolPrefix(strippedName) ? strippedName : t`执行工具`;
   }
 
-  // Upgrade file edit verbs for natural Codex reading cadence
   let category: ToolCategory = meta?.category ?? "tool";
-  if (rawKind === "command" || category === "command" || displayName.includes("命令")) {
+  if (rawKind === "command" || category === "command") {
     category = "command";
-  } else if (
-    displayName === "编辑文件" ||
-    displayName === "已编辑" ||
-    displayName === "写入文件" ||
-    category === "file_edit"
-  ) {
-    category = "file_edit";
-    if (displayName === "编辑文件" || displayName === t`编辑文件`) displayName = t`已编辑`;
-  } else if (rawKind === "file" || displayName.includes("读取文件") || displayName.includes("查看工作区")) {
+  } else if (category === "file_edit") {
+    // The Hub names the tool, the conversation reads better with what was done.
+    displayName = meta!.displayName;
+  } else if (rawKind === "file") {
     category = "file";
-  } else if (rawKind === "search" || displayName.includes("搜索") || displayName.includes("检索")) {
+  } else if (rawKind === "search") {
     category = category === "knowledge" || category === "history" || category === "comms" ? category : "search";
   } else if (rawKind === "thinking") {
     category = "thinking";
