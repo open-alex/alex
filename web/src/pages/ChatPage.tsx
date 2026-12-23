@@ -191,6 +191,7 @@ export function ChatPage() {
   const [pendingFiles, setPendingFiles] = useDraftById<PendingAttachment[]>(threadId, []);
   const previews = useRef(new Set<string>());
   const [dragActive, setDragActive] = useState(false);
+  const [seenWhole, setSeenWhole] = useState<string[]>([]);
   const dragDepthRef = useRef(0);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const streamRef = useRef<HTMLDivElement | null>(null);
@@ -1149,7 +1150,7 @@ export function ChatPage() {
                           <div className="text-[13.5px] font-medium leading-snug text-[var(--ink)] [overflow-wrap:anywhere]">
                             {a.Shown.title}
                           </div>
-                          <ApprovalContent shown={a.Shown} fold={280} />
+                          <ApprovalContent shown={a.Shown} fold={280} onWhole={() => setSeenWhole((ids) => [...ids, a.ID])} />
                           <details className="text-[12px] text-[var(--ink-3)]">
                             <summary className="cursor-pointer select-none hover:text-[var(--ink-2)]">{t`查看原始请求数据`}</summary>
                             <div className="mt-2">
@@ -1178,6 +1179,7 @@ export function ChatPage() {
                                 variant="primary"
                                 size="sm"
                                 onClick={() => resolveMut.mutate({ id: a.ID, approved: true })}
+                                disabled={!seenWhole.includes(a.ID)}
                               >{t`批准`}</Button>
                             </div>
                           </div>
