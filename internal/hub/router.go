@@ -228,9 +228,6 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 		return SendResult{}, err
 	}
 	log := store.Route{ID: domain.NewID("rte"), At: h.now(), Channel: cmp.Or(req.Channel, "cli"), By: byOwner, Sure: 1}
-	if req.remoteWebOwner {
-		log.Channel = entryRemote
-	}
 	// The page gives its messages no id of their own.
 	req.ExternalMsgID = cmp.Or(req.ExternalMsgID, log.ID)
 	log.Message = req.ExternalMsgID
@@ -355,6 +352,9 @@ func carryOut(ctx context.Context, h *Hub, req SendRequest, log store.Route, pla
 			}
 		}
 		res, err = h.Send(ctx, req)
+		if res.RouteAction == "receipt" { // Alex answered it by itself
+			action = "status_reply"
+		}
 		if res.RouteAction = action; res.Held {
 			res.RouteAction = "held"
 		}
@@ -540,15 +540,8 @@ func askWhere(ctx context.Context, h *Hub, req SendRequest, log store.Route, pla
 	return SendResult{RouteAction: "ask", RouteBackend: log.By, RouteConfidence: log.Sure, StatusText: q.Text, Asking: &q}, nil
 }
 
-// saidAway tells whether a sentence, or the owner's tap on it, came from
-// elsewhere. Work begun there may do less, see SendRequest.remoteWebOwner.
-func saidAway(log store.Route, who SendRequest) bool {
-	return who.ownerBinding == webOwner && (who.remoteWebOwner || log.Channel == entryRemote || log.Channel == entryFeishu)
-}
-
 // pickRoute carries out what the owner chose. who proves who that is and comes
-// from the tap, not from the stored sentence. A sentence said elsewhere gains
-// nothing by being picked on this machine. An empty choice drops it.
+// from the tap, not from the stored sentence. An empty choice drops it.
 func pickRoute(ctx context.Context, h *Hub, id, choice string, who SendRequest) (SendResult, SendRequest, error) {
 	if !h.verifiedOwner(ctx, who.ownerBinding) {
 		return SendResult{}, SendRequest{}, refusal(say.T("只有本人能选"))
@@ -567,16 +560,15 @@ func pickRoute(ctx context.Context, h *Hub, id, choice string, who SendRequest) 
 	}
 	req := w.Request
 	req.modelPrompt, req.feishuRoute, req.quoted, req.ownerBinding = w.ModelPrompt, w.Feishu, w.Quoted, who.ownerBinding
-	req.remoteWebOwner = saidAway(log, who)
+	if former(ctx, h, req.feishuRoute) { // asked in a chat that is not the owner's any more
+		req.Channel, req.feishuRoute = "web", nil
+	}
 	places, err := reachable(ctx, h, &req)
 	if err != nil {
 		return SendResult{}, req, err
 	}
 	kept, began := log.Waiting, log.Picked != ""
 	log.Picked = cmp.Or(choice, "dropped")
-	if req.remoteWebOwner && req.feishuRoute == nil {
-		log.Channel = entryRemote
-	}
 	if choice == "" {
 		log.Waiting = ""
 		return SendResult{RouteAction: "dropped"}, req, h.store.SaveRoute(ctx, log)

@@ -394,6 +394,7 @@ func (h *Hub) StartBackground(ctx context.Context) {
 		}()
 	}
 	go func() {
+		failuresSince(ctx, h) // counts from the first start, not from the first look at the page
 		tick := time.NewTicker(10 * time.Second)
 		defer tick.Stop()
 		for {
@@ -406,9 +407,6 @@ func (h *Hub) StartBackground(ctx context.Context) {
 				h.drainReadyTriggers(ctx)
 				h.drainPendingMissions(ctx)
 				h.expireApprovals(ctx)
-				if err := h.tickRSI(ctx); err != nil && ctx.Err() == nil {
-					h.bus.Publish("rsi.patrol.failed", map[string]any{"error": err.Error()})
-				}
 			}
 		}
 	}()

@@ -183,7 +183,8 @@ func (s *Store) QueueDelivery(ctx context.Context, d Delivery) error {
 // Claim before send. After this transition the original command must never
 // be sent again on the basis of missing acknowledgement alone.
 func (s *Store) ClaimDelivery(ctx context.Context, id string) error {
-	r, err := s.writer.ExecContext(ctx, `UPDATE instructions SET delivery='sent',queue_json='',updated_at=? WHERE id=? AND delivery='queued' AND status='in_flight'`, nowRFC3339(), id)
+	r, err := s.writer.ExecContext(ctx, `UPDATE instructions SET delivery='sent',queue_json='',updated_at=?1,
+ item=CASE source WHEN 'chat' THEN json_set(item,'$.started_at',?1) ELSE item END WHERE id=?2 AND delivery='queued' AND status='in_flight'`, nowRFC3339(), id)
 	if err != nil {
 		return err
 	}
@@ -417,7 +418,7 @@ func (s *Store) MoveFollowup(ctx context.Context, f Followup, from ...string) (b
 		return false, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	res, err := tx.ExecContext(ctx, `UPDATE instructions SET item=?,updated_at=? WHERE id=? AND source='followup' AND status IN (SELECT value FROM json_each(?))`, string(raw), nowRFC3339(), f.ID, string(states))
+	res, err := tx.ExecContext(ctx, `UPDATE instructions SET item=?,queue_json=?,updated_at=? WHERE id=? AND source='followup' AND status IN (SELECT value FROM json_each(?))`, string(raw), f.Request, nowRFC3339(), f.ID, string(states))
 	if err != nil {
 		return false, err
 	}

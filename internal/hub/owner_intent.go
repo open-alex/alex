@@ -80,9 +80,6 @@ func (h *Hub) submitWeb(r *http.Request, req SendRequest, route bool) (SendResul
 		if result, handled, err := stopCommand(r.Context(), h, req); handled {
 			return result, err
 		}
-		if result, handled, err := answerAsked(r.Context(), h, req); handled || err != nil {
-			return result, err
-		}
 		if !route {
 			hearPlace(r.Context(), h, &req, req.ThreadID)
 		}
@@ -98,17 +95,18 @@ func (h *Hub) submitWeb(r *http.Request, req SendRequest, route bool) (SendResul
 
 // inDefaultProject opens a new conversation of the owner's in the default
 // project, unless they said where. A conversation that goes on stays where it is.
+// See placing for when the project's device cannot take it.
 func inDefaultProject(ctx context.Context, h *Hub, req *SendRequest) error {
-	if req.ThreadID != "" || req.ownerBinding != webOwner || !h.verifiedOwner(ctx, req.ownerBinding) || req.missionItemID != "" || req.AgentName != "" || req.PersonaName != "" {
+	if req.ThreadID != "" || !ownWords(ctx, h, *req) || req.missionItemID != "" || req.AgentName != "" || req.PersonaName != "" {
 		return nil
 	}
 	if req.PermissionMode == domain.PermPlan || req.PermissionMode == domain.PermBypass || req.CWD != "" && req.CWD != "." || req.ProjectID != "" {
 		return nil
 	}
-	// The private site does not drop a plain sentence into the default checkout
-	// yet. See observeProject.
-	if req.remoteWebOwner {
-		return nil
+	if req.MissionID != "" {
+		if w, err := h.store.MissionWorkspace(ctx, req.MissionID, 0); err != nil || w.ProjectID != "" {
+			return err // placeTurn goes by that
+		}
 	}
 	projects, err := h.store.HostedProjects(ctx)
 	if err != nil {
@@ -124,39 +122,11 @@ func inDefaultProject(ctx context.Context, h *Hub, req *SendRequest) error {
 	if project, ok := store.MatchProject(projects, selected, req.ScopeRoots); !ok {
 		return nil
 	} else if anyOf(req.Nodes).has(project.NodeID) {
-		req.NodeName, req.CWD = string(project.NodeID), project.Repository
+		req.home = &placing{project: project, named: len(req.ScopeRoots) > 0}
 	} else if holds(ctx, h, project.ID, req.Nodes) { // the device they named has it too
 		req.ProjectID = project.ID
 	}
 	return nil
-}
-
-func projectMilestones(p store.ProjectPolicy) []string {
-	steps := policyMilestones(p)
-	for i, step := range steps {
-		steps[i] = say.T(step)
-	}
-	return steps
-}
-
-func policyMilestones(p store.ProjectPolicy) []string {
-	steps := []string{say.Later("独立检查通过")}
-	if p.Finish == "commit" || p.Finish == "staging" {
-		steps = append(steps, say.Later("提交已进入目标分支"))
-	}
-	if p.Finish == "staging" {
-		steps = append(steps, say.Later("构建完成"), say.Later("演练站已切换"), say.Later("版本和设备已回读"))
-	}
-	return steps
-}
-
-func (h *Hub) soleActiveGoal(ctx context.Context, id string) domain.MissionID {
-	var mid string
-	err := h.store.Reader().QueryRowContext(ctx, `SELECT min(m.id) FROM missions m JOIN mission_workspace w ON m.id=w.mission_id WHERE w.project_id=? AND m.status='active' HAVING count(*)=1`, id).Scan(&mid)
-	if err != nil {
-		return ""
-	}
-	return domain.MissionID(mid)
 }
 
 func (h *Hub) boundProject(ctx context.Context, mid domain.MissionID, all []store.HostedProject) (store.HostedProject, bool) {
@@ -190,10 +160,11 @@ func (h *Hub) receipt(ctx context.Context, req SendRequest, mid domain.MissionID
 	if err != nil {
 		return out, err
 	}
-	question := domain.Message{ThreadID: th.ID, ChatID: th.ChatID, SenderID: cmp.Or(req.Channel, "web"), Content: req.Prompt, ExternalMsgID: req.ExternalMsgID}
+	question := domain.Message{ID: domain.MessageID(domain.NewID("msg")), ThreadID: th.ID, ChatID: th.ChatID, SenderID: cmp.Or(req.Channel, "web"), Content: req.Prompt, ExternalMsgID: req.ExternalMsgID}
 	if err = h.store.AppendReceipt(ctx, question, text); err != nil {
 		return out, err
 	}
+	markOwnerWord(ctx, h, req, question.ID, ownWords(ctx, h, req), saidAt(req))
 	h.bus.Publish("mission.updated", map[string]any{"mission_id": mid, "thread_id": th.ID})
 	return SendResult{ChatID: th.ChatID, ThreadID: th.ID, RouteAction: "receipt", StatusText: text}, nil
 }

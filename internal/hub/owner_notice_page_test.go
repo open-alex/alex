@@ -10,6 +10,7 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/store"
 )
 
 type told struct {
@@ -113,6 +114,10 @@ func TestFeishuPageSaysWhetherTheCardArrived(t *testing.T) {
 	r.wait(noticeMaxRetry)
 	r.sees("整理这周的账单", "已发到飞书", false)
 	r.sees("把发布分支推上去", "已发到飞书", false)
+
+	r.fail(r.say("", "核对报表"), domain.ErrAPI5xx, "503")
+	r.wait(50 * time.Second)
+	r.sees("核对报表", "已发到飞书", false)
 }
 
 // Feishu has refused for a while, so the next attempt is minutes away when something new comes up.
@@ -199,8 +204,12 @@ func TestFeishuPageSaysWhyThereIsNoCard(t *testing.T) {
 	args, _ := json.Marshal(map[string]string{"kind": "plan_confirm", "summary": "要不要现在合并"})
 	r.h.gateway.Handle(t.Context(), protocol.MCPProxyRequest{SessionID: res.SessionID, NodeID: "nod_test", ToolName: "alex_approval_request", Arguments: args})
 	r.finish(res)
-	if w := r.web("POST", "/api/v1/missions", map[string]any{"title": "写季度总结", "goal": "写季度总结"}); w.Code != http.StatusOK && w.Code != http.StatusCreated {
+	var made struct{ Mission struct{ ID domain.MissionID } }
+	if w := r.web("POST", "/api/v1/missions", map[string]any{"title": "写季度总结", "goal": "写季度总结"}); json.Unmarshal(w.Body.Bytes(), &made) != nil || made.Mission.ID == "" {
 		t.Fatalf("mission: %d %s", w.Code, w.Body.String())
+	}
+	if _, err := r.h.store.ChangeControl(t.Context(), made.Mission.ID, store.ControlChange{Now: r.now(), State: store.MissionControl{Revision: 1, Phase: "working", Asked: true, Since: r.now()}}); err != nil {
+		t.Fatal(err)
 	}
 
 	shown := r.dm("om_quota", "整理这周的账单")

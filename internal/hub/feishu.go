@@ -1240,7 +1240,7 @@ func (h *Hub) startFromFeishu(ctx context.Context, cfg domain.FeishuConfig, ev F
 	var assets []string
 	if len(ev.resources) > 0 || ev.MsgType == "image" || ev.MsgType == "file" {
 		var err error
-		if assets, err = readFeishuAttachments(ctx, h, client, cfg, ev); err != nil {
+		if assets, err = readFeishuAttachments(ctx, h, client, ev); err != nil {
 			return SendResult{}, err
 		}
 		if userText == "" || ev.MsgType == "image" || ev.MsgType == "file" {

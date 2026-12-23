@@ -70,12 +70,18 @@ func given(cwd string) string {
 func placeTurn(ctx context.Context, h *Hub, req *SendRequest) (spots, error) {
 	if req.ThreadID != "" {
 		if last, err := h.store.GetLatestSessionByThread(ctx, req.ThreadID); err == nil {
-			return nil, moveAlong(ctx, h, req, last)
+			if err = moveAlong(ctx, h, req, last); err != nil {
+				return nil, err
+			}
+			return goesOn(ctx, h, req, last)
 		}
 	}
 	may := anyOf(req.Nodes)
 	if to := nodeNamed(ctx, h, req.NodeName); to != "" {
 		may = anyOf([]domain.NodeID{to})
+	}
+	if p := req.home; p != nil && p.project.ID != "" {
+		return p.inHosted(ctx, h, may)
 	}
 	if dir := given(req.CWD); dir != "" {
 		return whoHas(ctx, h, may, dir)
@@ -88,10 +94,20 @@ func placeTurn(ctx context.Context, h *Hub, req *SendRequest) (spots, error) {
 		}
 		id = w.ProjectID
 	}
-	if id != "" {
+	if id == "" {
+		return may, nil
+	}
+	hosted, err := h.store.HostedProjects(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// Alex commits what it does in a hosted project, and only on that device.
+	k := slices.IndexFunc(hosted, func(p store.HostedProject) bool { return p.ID == id && may.has(p.NodeID) })
+	if k < 0 || req.home == nil {
 		return inProject(ctx, h, may, id)
 	}
-	return may, nil
+	req.home.project, req.home.named = hosted[k], true
+	return req.home.inHosted(ctx, h, may)
 }
 
 // moveAlong is for a conversation that goes on. Told to go on elsewhere, it
@@ -230,16 +246,6 @@ func inProject(ctx context.Context, h *Hub, may spots, id string) (spots, error)
 	folders := p.Folders
 	if len(folders) == 0 {
 		return may, nil
-	}
-	// Alex commits what it does in a hosted project, and only on that device.
-	hosted, err := h.store.HostedProjects(ctx)
-	if err != nil {
-		return nil, err
-	}
-	for _, o := range hosted {
-		if o.ID == id && may.has(o.NodeID) {
-			folders = []store.ProjectFolder{{NodeID: o.NodeID, Path: o.Repository}}
-		}
 	}
 	for _, r := range p.Repositories {
 		main := func(f store.ProjectFolder) bool { return f.RepositoryID == r.ID && may.has(f.NodeID) }

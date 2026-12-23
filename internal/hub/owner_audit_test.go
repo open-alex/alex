@@ -15,9 +15,10 @@ import (
 )
 
 func TestDeliveryChecklistUsesFullPolicy(t *testing.T) {
-	h, _, mid, now := controlPair(t)
+	h, _, _, now := controlPair(t)
+	mid := alexsOwn(t, h)
 	ctx := t.Context()
-	c, err := h.store.ChangeControl(ctx, mid, store.ControlChange{State: store.MissionControl{Revision: 1, AutoClose: true, Phase: "checking", Job: &protocol.ProjectJob{ID: "job", Step: "check", Finish: "staging", Check: "regression"}}, Now: *now})
+	c, err := h.store.ChangeControl(ctx, mid, store.ControlChange{State: store.MissionControl{Revision: 1, Phase: "checking", Job: &protocol.ProjectJob{ID: "job", Step: "check", Finish: "staging", Check: "regression"}}, Now: *now})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,7 +34,7 @@ func TestDeliveryChecklistUsesFullPolicy(t *testing.T) {
 			}
 		}
 		report, e := h.auditAnswer(ctx, mid)
-		if e != nil || strings.Contains(report, "已核验完结") != (n == 5) || strings.Count(report, "无法判断") != 5-n {
+		if e != nil || strings.Contains(report, "演练站已更新到这个版本，没有推送") != (n == 5) || strings.Contains(report, "已核验") || strings.Count(report, "无法判断") != 5-n {
 			t.Fatalf("%d: %q %v", n, report, e)
 		}
 		if n != 5 {
@@ -53,7 +54,8 @@ func TestDeliveryChecklistUsesFullPolicy(t *testing.T) {
 // The CLI reads the mission detail. A completed status or a reply must not
 // read as delivered there while the audit answer says otherwise.
 func TestMissionDetailCarriesDeliveryVerdict(t *testing.T) {
-	h, dep, mid, now := controlPair(t)
+	h, dep, _, now := controlPair(t)
+	mid := alexsOwn(t, h)
 	ctx := t.Context()
 	get := func(id domain.MissionID, owner bool) MissionDelivery {
 		t.Helper()
@@ -79,7 +81,7 @@ func TestMissionDetailCarriesDeliveryVerdict(t *testing.T) {
 	if d := get(dep, true); d.Verified || d.Steps != 0 || d.Passed != 0 {
 		t.Fatalf("completed status taken as delivery: %+v", d)
 	}
-	c, err := h.store.ChangeControl(ctx, mid, store.ControlChange{State: store.MissionControl{Revision: 1, AutoClose: true, Phase: "checking", Job: &protocol.ProjectJob{ID: "job", Step: "check", Finish: "staging", Check: "regression"}}, Now: *now})
+	c, err := h.store.ChangeControl(ctx, mid, store.ControlChange{State: store.MissionControl{Revision: 1, Phase: "checking", Job: &protocol.ProjectJob{ID: "job", Step: "check", Finish: "staging", Check: "regression"}}, Now: *now})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +110,8 @@ func TestMissionDetailCarriesDeliveryVerdict(t *testing.T) {
 	}
 }
 func TestDeliveryVerdictFollowsTaskUpdates(t *testing.T) {
-	h, _, mid, now := controlPair(t)
+	h, _, _, now := controlPair(t)
+	mid := alexsOwn(t, h)
 	ctx := t.Context()
 	cover := handsOver(t, h)
 	task, err := h.store.CreateTask(ctx, domain.Task{MissionID: mid, Title: "复核结果", Status: domain.TaskDone})
@@ -116,7 +119,7 @@ func TestDeliveryVerdictFollowsTaskUpdates(t *testing.T) {
 		t.Fatal(err)
 	}
 	c, err := h.store.ChangeControl(ctx, mid, store.ControlChange{Now: *now, State: store.MissionControl{
-		Revision: 1, AutoClose: true, Phase: "checking",
+		Revision: 1, Phase: "checking",
 		Job: &protocol.ProjectJob{ID: "job", Step: "check", Check: "go-test", Finish: "verify"},
 	}})
 	if err != nil {
@@ -137,8 +140,8 @@ func TestDeliveryVerdictFollowsTaskUpdates(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for name, body := range map[string]string{"progress": p.summaryText(false), "handover": report, "audit": audit} {
-			if strings.Contains(body, "已核验完结") != verified || (!verified && !strings.Contains(body, "1 个子任务未完成")) {
+		for name, body := range map[string]string{"progress": p.summaryText(nil), "handover": report, "audit": audit} {
+			if strings.Contains(body, "检查通过，改动还没有提交") != verified || (!verified && !strings.Contains(body, "1 个子任务未完成")) {
 				t.Errorf("%s verified=%v: %s", name, verified, body)
 			}
 		}
@@ -155,11 +158,11 @@ func TestDeliveryVerdictFollowsTaskUpdates(t *testing.T) {
 func TestDeliveryRequiresCurrentDistinctChecks(t *testing.T) {
 	h, _, mid, now := controlPair(t)
 	ctx := t.Context()
-	if _, _, err := h.store.ReviseMission(ctx, mid, "核对提交", nil, []string{"检查", "复核"}, "owner", "追加复核"); err != nil {
+	if _, _, err := h.store.ReviseMission(ctx, mid, "核对提交", nil, []string{"检查", "复核"}, alexAuthor, "追加复核"); err != nil {
 		t.Fatal(err)
 	}
 	c, err := h.store.ChangeControl(ctx, mid, store.ControlChange{Now: *now, State: store.MissionControl{
-		Revision: 2, AutoClose: true, Phase: "checking",
+		Revision: 2, Phase: "checking",
 		Job: &protocol.ProjectJob{ID: "job", Step: "check", Check: "go-test", Finish: "verify"},
 	}})
 	if err != nil {
@@ -187,6 +190,60 @@ func TestDeliveryRequiresCurrentDistinctChecks(t *testing.T) {
 		if tc.missing > 0 && !strings.Contains(h.progressSummary(ctx, true), "条验收条件未勾选") {
 			t.Errorf("missing acceptance gap for %+v", tc)
 		}
+	}
+}
+
+// Every end says how far it got. None of them pushes, and "做完了吗" must not
+// be answered as if the owner's goal were finished by a passing check.
+func TestDoneSaysHowFarItGot(t *testing.T) {
+	for finish, want := range map[string]string{
+		"verify":  "检查通过，改动还没有提交",
+		"commit":  "检查通过，已提交到 笔记本 的 main，没有推送",
+		"staging": "演练站已更新到这个版本，没有推送",
+	} {
+		t.Run(finish, func(t *testing.T) {
+			for _, own := range []bool{true, false} {
+				h, _, mid, now := controlPair(t)
+				ctx := t.Context()
+				if err := h.store.UpsertNode(ctx, domain.Node{ID: "nod_laptop", Name: "笔记本"}); err != nil {
+					t.Fatal(err)
+				}
+				if own {
+					mid = alexsOwn(t, h)
+				}
+				job := &protocol.ProjectJob{ID: "job", Step: "check", Check: "regression", Finish: finish, Change: protocol.ProjectChange{Branch: "main"}}
+				if _, err := h.store.ChangeControl(ctx, mid, store.ControlChange{State: store.MissionControl{Revision: 1, Phase: "checking", Node: "nod_laptop", Job: job}, Now: *now}); err != nil {
+					t.Fatal(err)
+				}
+				passes(t, h, mid)
+				says := func(when string, parts ...string) {
+					t.Helper()
+					audit, err := h.auditAnswer(ctx, mid)
+					if err != nil {
+						t.Fatal(err)
+					}
+					for name, text := range map[string]string{"audit": audit, "progress": h.progressSummary(ctx, false)} {
+						for _, part := range append(parts, want) {
+							if !strings.Contains(text, part) {
+								t.Errorf("%s %s lacks %q: %s", when, name, part, text)
+							}
+						}
+						if strings.Contains(text, "核验完结") || strings.Contains(text, "已交付") {
+							t.Errorf("%s %s claims too much: %s", when, name, text)
+						}
+					}
+				}
+				if own {
+					says("closed by its check")
+					continue
+				}
+				says("checked", "等你确认是否做完")
+				if err := h.store.ChangeMission(ctx, mid, store.MissionChange{Action: "complete", Checked: &[]int{}, Revision: 1}); err != nil {
+					t.Fatal(err)
+				}
+				says("confirmed", "你已确认做完")
+			}
+		})
 	}
 }
 
@@ -235,7 +292,7 @@ func TestManualInstructionReplacesWaitExactlyOnce(t *testing.T) {
 		}
 		return SendResult{ThreadID: "thr_owner", SessionID: "ses_owner"}, nil
 	}
-	req := MissionInstructRequest{Instruction: "改为检查本机构建", RequestID: "owner-action", ownerEntry: entryWeb}
+	req := MissionInstructRequest{Instruction: "改为检查本机构建", RequestID: "owner-action", ownerEntry: "web"}
 	res, err := h.InstructMission(ctx, mid, req)
 	if err != nil || !res.Dispatched || res.Item.ID == "" {
 		t.Fatalf("manual instruction stuck %+v %v", res, err)
@@ -402,7 +459,7 @@ func TestVerifiedDMProgressMatchesWebWithoutModel(t *testing.T) {
 	if _, _, err = h.store.CreateMission(ctx, domain.Mission{Title: marker, AgentID: ag.ID}, "核对进度", nil, nil, "owner"); err != nil {
 		t.Fatal(err)
 	}
-	expect := h.progressSummary(ctx, true)
+	expect := h.progressSummary(ctx, false)
 	if !strings.Contains(expect, marker) {
 		t.Fatalf("web missing goal: %s", expect)
 	}

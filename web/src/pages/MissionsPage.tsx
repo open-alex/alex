@@ -319,7 +319,7 @@ export function MissionsPage() {
                         className="border-b border-[var(--hairline)] py-3 first:pt-0 last:border-0"
                       >
                         <div className={line}>
-                          <span className={small}>{t`第 ${r.RevisionNo} 版 · ${new Date(r.CreatedAt).toLocaleDateString(locale)} · ${r.AuthorID === "owner-web" ? t`本人` : r.AuthorID}`}
+                          <span className={small}>{t`第 ${r.RevisionNo} 版 · ${new Date(r.CreatedAt).toLocaleDateString(locale)} · ${r.AuthorID.startsWith("owner") ? t`本人` : r.AuthorID}`}
                           </span>
                           <span className={small}>
                             {r.Reason === "initial mission creation"

@@ -361,7 +361,6 @@ func (h *Hub) identifyWebRequest(r *http.Request, req *SendRequest) {
 		req.Channel = "web"
 		if h.ownerBrowserRequest(r) {
 			req.ownerBinding = webOwner
-			req.remoteWebOwner = isWebOwner(r)
 		}
 	}
 }

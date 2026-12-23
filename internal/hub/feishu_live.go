@@ -970,7 +970,8 @@ func (m *feishuLiveManager) lookupThreadTarget(ctx context.Context, tid domain.T
 	}, true
 }
 
-// feishuRoute finds where the latest reply in a conversation went.
+// feishuRoute finds where the latest reply in a conversation went, unless that
+// is not for the owner any more.
 func feishuRoute(ctx context.Context, h *Hub, tid domain.ThreadID) (OutboxPayload, bool) {
 	for _, status := range []string{"pending", "sent"} {
 		entries, err := h.store.ListOutbox(ctx, status)
@@ -984,7 +985,7 @@ func feishuRoute(ctx context.Context, h *Hub, tid domain.ThreadID) (OutboxPayloa
 			}
 			var p OutboxPayload
 			if json.Unmarshal([]byte(e.PayloadJSON), &p) == nil && (p.ChatID != "" || p.ReplyTo != "" || p.ChatType != "") {
-				return p, true
+				return p, !former(ctx, h, &p)
 			}
 		}
 	}

@@ -34,7 +34,6 @@ type waitRequest struct {
 	Deadline    time.Time        `json:"deadline,omitempty"`
 	Thread      domain.ThreadID  `json:"thread_id,omitempty"`
 	AnswerOnly  bool             `json:"answer_only,omitempty"` // the instruction is a question, so the wake may not change anything
-	remote      bool
 	replaces    domain.TriggerID // the wait this one takes over from
 	extended    bool             // the same condition with more time
 }
@@ -42,7 +41,6 @@ type ownerAnswer struct {
 	Generation  string `json:"generation"`
 	WaitSeconds int64  `json:"wait_seconds,omitempty"`
 	Instruction string `json:"instruction,omitempty"`
-	entry       string // where the verified owner said it
 }
 
 func (h *Hub) controlMission(w http.ResponseWriter, r *http.Request, mid domain.MissionID, action string) {
@@ -70,10 +68,6 @@ func (h *Hub) controlMission(w http.ResponseWriter, r *http.Request, mid domain.
 		if dec.Decode(&q) != nil {
 			http.Error(w, say.T("请检查答复"), http.StatusBadRequest)
 			return
-		}
-		q.entry = entryWeb
-		if isWebOwner(r) {
-			q.entry = entryRemote
 		}
 		receipt, err = h.answerControl(r.Context(), mid, q, action == "cancel-wait")
 	}
@@ -108,8 +102,8 @@ func (h *Hub) registerWait(ctx context.Context, mid domain.MissionID, q waitRequ
 	if c.Phase == "checking" || c.Phase == "closing" || c.Phase == "repairing" {
 		return "", say.Errorf("正在核对本次交付，暂时不能替换为等待条件")
 	}
-	c.Job, c.Evidence, c.Command = nil, nil, ""
-	c.RemoteWait = q.remote
+	job := workUnderCheck(c)
+	c.SetAside()
 	if q.Thread != "" {
 		th, e := h.store.GetThread(ctx, q.Thread)
 		if e != nil || th.MissionID != mid || !h.localProfileAllowed(ctx, th) {
@@ -146,6 +140,11 @@ func (h *Hub) registerWait(ctx context.Context, mid domain.MissionID, q waitRequ
 		return "", err
 	}
 	h.publishControl(mid)
+	if job != nil {
+		if err = setApart(ctx, h, m, project.ID, c, *job); err != nil {
+			return "", err
+		}
+	}
 	when := say.T("每 60 秒检查一次")
 	if q.Kind == "time" {
 		when = say.T("到点自动继续")
@@ -326,7 +325,9 @@ func (h *Hub) tickControls(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		if other := next[c.Node]; c.WaitID != "" && other != "" && all[other].Phase == "closing" {
+		// Neither does a goal go on over a change from its conversation that is
+		// still being checked.
+		if other := next[c.Node]; c.WaitID != "" && other != "" && (all[other].Phase == "closing" || all[other].Apart && all[other].Thread == c.Thread) {
 			continue
 		}
 		h.tickControl(ctx, mid, c)
@@ -355,6 +356,9 @@ func firstProjectJobs(all map[domain.MissionID]store.MissionControl, now time.Ti
 // clock. A satisfied condition wins even while its question is open.
 func (h *Hub) tickControl(ctx context.Context, mid domain.MissionID, c store.MissionControl) {
 	if h.settleIdleTurn(ctx, mid, c) {
+		return
+	}
+	if answerKept(ctx, h, c) != "" { // or it would be done with the answer and without it
 		return
 	}
 	now := h.now()
@@ -417,7 +421,11 @@ func midTurn(ctx context.Context, h *Hub, tid domain.ThreadID) bool {
 }
 
 func controlItem(c store.MissionControl, body string) store.MissionMailboxItem {
-	return store.MissionMailboxItem{Instruction: body, NodeName: string(c.Node), Harness: string(c.Harness), CWD: c.CWD, ThreadID: c.Thread, AuthorID: "owner"}
+	it := store.MissionMailboxItem{Instruction: body, NodeName: string(c.Node), Harness: string(c.Harness), CWD: c.CWD, ThreadID: c.Thread, AuthorID: "owner"}
+	if c.Apart {
+		it.ThreadID = "" // a conversation of its own
+	}
+	return it
 }
 
 // The checkout left by a failed check belongs to the original instruction.
@@ -430,16 +438,16 @@ func resumeState(c *store.MissionControl, thread domain.ThreadID, now time.Time,
 		job.Change.Repository == c.CWD && job.Change.After != "" && job.Change.Conflict == "" &&
 		!job.Change.DirtyStart && c.Attempt > 0
 	c.Thread = thread
-	c.Attempt = 0
 	c.Since = now
 	c.AskAt = now.Add(stallInterval)
 	c.Asked = false
 	if repair {
+		c.Attempt = 0
 		c.Phase = "repairing"
 		c.Detail = say.T("已收到你的处理意见，继续核对上次未通过的改动")
 		return
 	}
-	c.Command, c.Job, c.Evidence = "", nil, nil
+	c.SetAside()
 	c.Phase = "queued"
 	c.Detail = say.T("已收到你的处理意见")
 	if met {
@@ -450,8 +458,9 @@ func resumeState(c *store.MissionControl, thread domain.ThreadID, now time.Time,
 func (h *Hub) resumeControlled(ctx context.Context, mid domain.MissionID, c store.MissionControl, q ownerAnswer, met bool, evidence string) error {
 	now := h.now()
 	next := controlItem(c, q.Instruction)
-	next.OwnerEntry = q.entry
-	if met {
+	if !met {
+		next.OwnerEntry = "web"
+	} else {
 		next.AuthorID = "condition"
 		if evidence == "" {
 			evidence = c.Detail
@@ -482,17 +491,18 @@ func (h *Hub) answerControl(ctx context.Context, mid domain.MissionID, q ownerAn
 		if c.WaitID == "" {
 			return "", store.ErrStaleControl
 		}
-		c.Phase = "review"
-		c.Detail = say.T("等待已取消。可以直接交代下一步。")
-		c.Asked = true
-		c.AskAt = time.Time{}
+		receipt := say.T("等待已取消。可以直接交代下一步。")
+		if !c.Return() {
+			c.Phase, c.Detail, c.Asked, c.AskAt = "review", receipt, true, time.Time{}
+		}
 		_, err = h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, FinishWait: c.WaitID, Now: now})
 		if err == nil {
 			h.publishControl(mid)
 		}
-		return c.Detail, err
+		return receipt, err
 	}
-	if !c.Asked && (c.AskAt.IsZero() || now.Before(c.AskAt)) {
+	ended := c.Phase == "review" && c.WaitID == "" // nothing runs that an instruction could cut short
+	if !c.Asked && !ended && (c.AskAt.IsZero() || now.Before(c.AskAt)) {
 		return "", store.ErrStaleControl
 	}
 	if q.WaitSeconds != 0 {
@@ -569,8 +579,10 @@ func (h *Hub) trackMissionTurn(ctx context.Context, th domain.Thread, sess domai
 	c.Node = sess.NodeID
 	c.CWD = sess.CWD
 	c.Harness = sess.Harness
+	c.Apart = false
 	if c.Phase != "repairing" {
-		c.Command, c.Job, c.Evidence, c.Attempt = "", job, nil, 0
+		c.SetAside()
+		c.Job = job
 		c.Phase = "working"
 		c.Detail = say.T("正在执行当前指令")
 	}
@@ -603,12 +615,11 @@ func tellRunning(ctx context.Context, h *Hub, mid domain.MissionID, c store.Miss
 		return "", say.Errorf("原对话目前无法接收干预")
 	}
 	was, now := c, h.now()
-	c.Asked, c.Since, c.AskAt = false, now, now.Add(stallInterval)
-	c.Detail = say.T("正在按你的新指令继续")
+	hearsOwner(&c, now)
 	if c, err = h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Now: now}); err != nil {
 		return "", err
 	}
-	res, err := h.Send(ctx, SendRequest{ThreadID: th.ID, Channel: "web", Prompt: q.Instruction, ownerBinding: webOwner, remoteWebOwner: q.entry == entryRemote})
+	res, err := h.Send(ctx, SendRequest{ThreadID: th.ID, Channel: "web", Prompt: q.Instruction, ownerBinding: webOwner})
 	if err != nil {
 		c.Asked, c.Detail = true, was.Detail
 		_, _ = h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Now: now})
@@ -648,6 +659,13 @@ func (h *Hub) settleIdleTurn(ctx context.Context, mid domain.MissionID, c store.
 		}
 		return err == nil
 	}
+	if c.Return() { // nothing was changed since
+		c.Loose = c.Loose || status != "done" || delivery == "failed"
+		if _, err = h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Now: h.now()}); err == nil {
+			h.publishControl(mid)
+		}
+		return err == nil
+	}
 	// A settled turn may require review, but that alone must not lock
 	// the FIFO. Explicit holds and the three-failure pause are separate.
 	c.AskAt = time.Time{}
@@ -657,7 +675,7 @@ func (h *Hub) settleIdleTurn(ctx context.Context, mid domain.MissionID, c store.
 	case status == "interrupted":
 		c.Detail = say.T("你停止了这一轮。想接着做，在原对话里说一声。")
 	case status == "failed" || delivery == "failed":
-		c.Detail = say.T("本轮执行失败，请查看原对话后给出处理意见。")
+		c.Detail = say.T("这一轮没做完，原因在原对话里。看过以后可以说下一步。")
 	case reply == "":
 		c.Detail = say.T("本轮已结束，缺少回复回执，请核对原对话。")
 	case author == "condition":

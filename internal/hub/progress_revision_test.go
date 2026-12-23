@@ -8,14 +8,16 @@ import (
 	"github.com/open-alex/alex/internal/store"
 )
 
+func onPage(path string) string { return path }
+
 func TestProgressSummaryAccountsForEveryLane(t *testing.T) {
 	rows := []ProgressItem{
 		{Title: "首项", Detail: "逐步核对"},
 		{Title: "第二项"},
 		{Title: "第三项"},
 	}
-	p := Progress{Doing: rows, Owner: rows, Waiting: rows, Done: rows, Recent: rows}
-	web, dm := p.summaryText(true), p.summaryText(false)
+	p := Progress{Doing: rows, Owner: rows, Waiting: rows, Done: rows}
+	web, dm := p.summaryText(onPage), p.summaryText(nil)
 	for _, lane := range []string{"doing", "owner", "waiting", "done"} {
 		if strings.Count(web, "(/progress?show="+lane+")") != 1 {
 			t.Errorf("missing full list for %s: %s", lane, web)
@@ -23,11 +25,11 @@ func TestProgressSummaryAccountsForEveryLane(t *testing.T) {
 	}
 	for _, result := range []string{web, dm} {
 		if strings.Count(result, "另有 2 项") != 4 || strings.Count(result, "首项") != 4 ||
-			strings.Contains(result, "第二项") || strings.Contains(result, "最近结束的对话") {
+			strings.Contains(result, "第二项") {
 			t.Errorf("wrong summary budget: %s", result)
 		}
 	}
-	if strings.Contains(dm, "](/") || strings.Contains((Progress{Doing: rows}).summaryText(true), "另有") {
+	if strings.Contains(dm, "](/") || strings.Contains((Progress{Doing: rows}).summaryText(onPage), "另有") {
 		t.Fatal("invalid destination or false overflow notice")
 	}
 }
@@ -37,7 +39,7 @@ func TestProgressSummaryKeepsDuplicateChatsDistinct(t *testing.T) {
 		{Title: "[旧入口](/unrelated)", Thread: "thr_a"},
 		{Title: "[旧入口](/unrelated)", Thread: "thr_b"},
 	}}
-	web, dm := p.summaryText(true), p.summaryText(false)
+	web, dm := p.summaryText(onPage), p.summaryText(nil)
 	for _, label := range []string{"第 1 项", "第 2 项"} {
 		if !strings.Contains(web, label) || !strings.Contains(dm, label) {
 			t.Fatal("duplicate label not distinguished", web, dm)
@@ -64,6 +66,9 @@ func TestProgressAfterGoalRevision(t *testing.T) {
 			h, _, mid, _ := controlPair(t)
 			item := store.MissionMailboxItem{ThreadID: "old", Status: tc.status, Instruction: "核查旧站点"}
 			want := item.Instruction
+			if tc.status == "failed" {
+				want = "没能交给设备执行"
+			}
 			if tc.state != "" {
 				want = "旧站点验收结论"
 				item.Advance = &store.MissionAdvance{Revision: 1, State: tc.state, Summary: want}
@@ -82,10 +87,10 @@ func TestProgressAfterGoalRevision(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !hasCard(p.Owner, mid) || hasCard(p.Doing, mid) || hasCard(p.Done, mid) {
-				t.Fatal("new goal should need instructions", p)
+			if !hasCard(p.Idle, mid) || hasCard(p.Owner, mid) || hasCard(p.Doing, mid) || hasCard(p.Done, mid) {
+				t.Fatal("nothing is planned for the new goal yet", p)
 			}
-			for _, row := range p.Owner {
+			for _, row := range p.Idle {
 				if row.Mission == mid && row.Thread != "" {
 					t.Errorf("offered old execution as current: %s", row.Thread)
 				}
@@ -98,7 +103,10 @@ func TestProgressAfterGoalRevision(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for name, text := range map[string]string{"progress": p.summaryText(true), "audit": audit, "handover": report} {
+			if text := p.summaryText(onPage); strings.Contains(text, want) || !strings.Contains(text, "待开始") {
+				t.Errorf("progress misreported current work: %s", text)
+			}
+			for name, text := range map[string]string{"audit": audit, "handover": report} {
 				if strings.Contains(text, want) || !strings.Contains(text, "第 2 版暂无执行指令") {
 					t.Errorf("%s misreported current work: %s", name, text)
 				}

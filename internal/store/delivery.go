@@ -3,6 +3,7 @@ package store
 import (
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
@@ -109,9 +110,10 @@ func (c MissionControl) ReceiptProblem(r protocol.ProjectResult) string {
 	return ""
 }
 
-// VerifiedJob is the common gate for automatic completion and later audits.
+// VerifiedJob says that the receipts of the current job prove every step its
+// project asks for. Whether that is all the goal asked for is not in them.
 func (c MissionControl) VerifiedJob() bool {
-	if c.Job == nil || c.Phase != "done" || !c.AutoClose || c.WaitID != "" {
+	if c.Job == nil || c.WaitID != "" {
 		return false
 	}
 	if map[string]string{"verify": "check", "commit": "integrate", "staging": "release"}[c.Job.Finish] != c.Job.Step {
@@ -138,4 +140,40 @@ func (c MissionControl) VerifiedJob() bool {
 		}
 	}
 	return c.ReceiptProblem(protocol.ProjectResult{Summary: last.Detail, Commit: last.Commit, BinaryHash: last.BinaryHash}) == ""
+}
+
+// SetAside makes room for what comes next. How far the goal had got stays on
+// record until another change is made.
+func (c *MissionControl) SetAside() {
+	if c.Phase == "review" && c.VerifiedJob() {
+		c.Reached = &Reached{c.Generation, c.Detail, c.Job, c.Evidence}
+	}
+	c.Command, c.Job, c.Evidence, c.Attempt = "", nil, nil, 0
+}
+
+// Return puts a goal back to where it waited for its owner's word. It reports
+// whether there was such a point.
+func (c *MissionControl) Return() bool {
+	r := c.Reached
+	if r == nil {
+		return false
+	}
+	c.Phase, c.Detail, c.Asked, c.AskAt = "review", r.Detail, true, time.Time{}
+	c.Job, c.Evidence, c.Reached = r.Job, r.Evidence, nil
+	return true
+}
+
+// Unfinished says why nobody can call a goal done yet, or nothing.
+func (c MissionControl) Unfinished() string {
+	switch {
+	case c.Phase == "queued":
+		return say.T("刚交代的事还没开始做")
+	case c.Phase == "checking" || c.Phase == "working" && c.Job != nil:
+		return say.T("有改动正在检查，还没有提交")
+	case c.Phase == "repairing":
+		return say.T("有改动没通过检查，正在返修，还没有提交")
+	case c.Phase == "closing":
+		return say.T("有改动正在提交")
+	}
+	return ""
 }

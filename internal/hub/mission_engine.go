@@ -33,7 +33,7 @@ type MissionInstructRequest struct {
 	Goal        string             `json:"goal,omitempty"`
 	Constraints []string           `json:"constraints,omitempty"`
 	Milestones  []string           `json:"milestones,omitempty"`
-	AuthorID    string             `json:"author_id,omitempty"`
+	AuthorID    string             `json:"-"`
 	Reason      string             `json:"reason,omitempty"`
 	ThreadID    domain.ThreadID    `json:"thread_id,omitempty"`
 	NodeName    string             `json:"node,omitempty"`
@@ -182,12 +182,14 @@ func (h *Hub) InstructMission(ctx context.Context, missionID domain.MissionID, r
 			h.missionMu.Unlock()
 			return MissionInstructResult{}, store.ErrStaleControl
 		}
+		thread := item.ThreadID
 		if item.ThreadID == "" && item.NodeName == "" && item.CWD == "" {
-			item.ThreadID, item.NodeName, item.CWD = c.Thread, string(c.Node), c.CWD
+			own := controlItem(c, "")
+			thread, item.ThreadID, item.NodeName, item.CWD = c.Thread, own.ThreadID, own.NodeName, own.CWD
 		}
 		item.AuthorID = "owner"
 		now := h.now()
-		resumeState(&c, item.ThreadID, now, false)
+		resumeState(&c, thread, now, false)
 		_, err = h.store.ChangeControl(ctx, missionID, store.ControlChange{State: c, FinishWait: c.WaitID, Enqueue: &item, Override: true, Now: now})
 		if err == nil {
 			h.publishControl(missionID)
@@ -336,14 +338,13 @@ func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domai
 	}
 
 	if claimed.ThreadID != "" {
-		if previous, e := h.store.GetLatestSessionByThread(ctx, claimed.ThreadID); e == nil && previous.PermissionMode == domain.PermPlan {
+		if previous, e := h.store.GetLatestSessionByThread(ctx, claimed.ThreadID); e == nil && asLeft(ctx, h, previous) == domain.PermPlan {
 			sendReq.PermissionMode = domain.PermPlan
 		}
 	}
-	if c, e := h.store.Control(ctx, missionID); e == nil && c.Thread == claimed.ThreadID && c.Revision == m.CurrentRevisionNo && (c.Phase == "repairing" || c.Phase == "queued") {
-		// A wait asked for on the private site resumes the conversation, but
-		// its changes stay out of delivery like the rest of that chat.
-		sendReq.coordinator = claimed.AuthorID != "condition" || !c.RemoteWait
+	sendReq.others = claimed.OwnerEntry == "" && claimed.Advance == nil && claimed.ControlRevision == 0
+	if c, e := h.store.Control(ctx, missionID); e == nil && !sendReq.others && controlItem(c, "").ThreadID == claimed.ThreadID && c.Revision == m.CurrentRevisionNo && (c.Phase == "repairing" || c.Phase == "queued") {
+		sendReq.coordinator = true
 		sendReq.controlNotice = controlNotice(*claimed)
 	}
 	sendReq.ownerEntry = claimed.OwnerEntry
@@ -498,6 +499,9 @@ func (h *Hub) RecoverMissionMailboxes(ctx context.Context) (int, error) {
 	if err := returnWords(ctx, h); err != nil {
 		return 0, err
 	}
+	if err := dropProposals(ctx, h); err != nil {
+		return 0, err
+	}
 	known, err := h.prepareDeliveries(ctx)
 	if err != nil {
 		return 0, err
@@ -544,15 +548,18 @@ func (h *Hub) drainPendingMissions(ctx context.Context) {
 			if it.Status != "pending" {
 				continue
 			}
-			among, err := placeTurn(ctx, h, &SendRequest{MissionID: mid, ThreadID: it.ThreadID, NodeName: it.NodeName, CWD: it.CWD})
-			if errors.Is(err, ErrNoCapable) {
-				break
-			}
-			if it.Tier != "" {
-				if _, _, _, err := h.resolveTierCandidate(ctx, it.Tier, it.NodeName, domain.HarnessKind(it.Harness), nil, domain.Session{}, among); err != nil {
-					break
+			req := SendRequest{MissionID: mid, ThreadID: it.ThreadID, NodeName: it.NodeName, Tier: it.Tier, Harness: domain.HarnessKind(it.Harness), CWD: it.CWD}
+			if err := firstFit(ctx, h, &req, func() error {
+				among, err := placeTurn(ctx, h, &req)
+				switch {
+				case errors.Is(err, ErrNoCapable):
+				case it.Tier != "":
+					_, _, _, err = h.resolveTierCandidate(ctx, it.Tier, req.NodeName, req.Harness, nil, domain.Session{}, among)
+				default:
+					_, err = h.nodes.SelectNode(ctx, domain.NodeID(req.NodeName), req.Harness, nil, among)
 				}
-			} else if _, err := h.nodes.SelectNode(ctx, domain.NodeID(it.NodeName), domain.HarnessKind(it.Harness), nil, among); err != nil {
+				return err
+			}); err != nil {
 				break
 			}
 			_, _, _ = h.DispatchNextMissionItem(ctx, mid)

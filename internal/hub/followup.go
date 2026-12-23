@@ -30,12 +30,11 @@ type keptWords struct {
 	ModelPrompt string         `json:"model_prompt,omitempty"`
 	Feishu      *OutboxPayload `json:"feishu,omitempty"`
 	Owner       string         `json:"owner,omitempty"`
-	Remote      bool           `json:"remote,omitempty"`
 	Coalesce    string         `json:"coalesce,omitempty"`
 }
 
 func pack(req SendRequest) string {
-	raw, _ := json.Marshal(keptWords{req, req.modelPrompt, req.feishuRoute, req.ownerBinding, req.remoteWebOwner, req.coalesceKey})
+	raw, _ := json.Marshal(keptWords{req, req.modelPrompt, req.feishuRoute, req.ownerBinding, req.coalesceKey})
 	return string(raw)
 }
 
@@ -43,7 +42,7 @@ func unpack(f store.Followup) SendRequest {
 	var k keptWords
 	_ = json.Unmarshal([]byte(f.Request), &k)
 	req := k.Request
-	req.modelPrompt, req.feishuRoute, req.ownerBinding, req.remoteWebOwner, req.coalesceKey = k.ModelPrompt, k.Feishu, k.Owner, k.Remote, k.Coalesce
+	req.modelPrompt, req.feishuRoute, req.ownerBinding, req.coalesceKey = k.ModelPrompt, k.Feishu, k.Owner, k.Coalesce
 	req.followup, req.message = f.ID, f.Message
 	return req
 }
@@ -111,13 +110,13 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 		}
 	}
 	if req.ThreadID == "" {
-		return h.startTurn(ctx, req)
+		return start(ctx, h, req)
 	}
 	ctx, release := hold(ctx, h, req.ThreadID)
 	defer release()
 	last, err := h.store.GetLatestSessionByThread(ctx, req.ThreadID)
 	if errors.Is(err, sql.ErrNoRows) || err == nil && leavesBehind(ctx, h, last, req.NodeName) {
-		return h.startTurn(ctx, req)
+		return start(ctx, h, req)
 	}
 	turns, busy, e := underWay(ctx, h, req.ThreadID)
 	waiting, e2 := h.store.Followups(ctx, req.ThreadID)
@@ -125,9 +124,12 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 		return SendResult{}, err
 	}
 	waiting = slices.DeleteFunc(waiting, func(f store.Followup) bool { return f.Status == store.FollowupUnsent })
+	if res, done, err := answerAsked(ctx, h, &req, last, busy); done || err != nil {
+		return res, err
+	}
 	switch {
 	case !busy && len(waiting) == 0:
-		return h.startTurn(ctx, req)
+		return start(ctx, h, req)
 	case req.missionItemID != "":
 		return SendResult{}, say.Errorf("关联对话仍在执行")
 	}
@@ -168,7 +170,7 @@ func keepWords(ctx context.Context, h *Hub, req SendRequest, last domain.Session
 		return SendResult{}, err
 	}
 	req.modelPrompt = cmp.Or(req.modelPrompt, req.Prompt)
-	req.PermissionMode = cmp.Or(req.PermissionMode, last.PermissionMode)
+	req.PermissionMode = cmp.Or(req.PermissionMode, asLeft(ctx, h, last))
 	res := SendResult{ChatID: th.ChatID, ThreadID: th.ID, Held: true}
 	if req.Channel == "trigger" && slices.ContainsFunc(waiting, func(f store.Followup) bool { return alike(unpack(f), req) && f.Text == req.Prompt }) {
 		return res, nil // a schedule that comes round faster than its work gets done
@@ -182,9 +184,8 @@ func keepWords(ctx context.Context, h *Hub, req SendRequest, last domain.Session
 		if f.Narrower || cur.StopAt != nil || cutOff(h, cur) {
 			f.Past = cur.ID // said knowing that this turn is as good as over
 		}
-	} else if !busy {
-		over, _, _ := h.store.LastTurn(ctx, th.ID)
-		f.Past = over.Item.ID
+	} else if over, _, _ := h.store.LastTurn(ctx, th.ID); !busy || over.Item.StopAt != nil {
+		f.Past = over.Item.ID // also while the stop is still being put on record
 	}
 	if err = h.store.AddFollowup(ctx, f); err != nil {
 		return SendResult{}, err
@@ -344,10 +345,15 @@ func sendHeld(ctx context.Context, h *Hub, tid domain.ThreadID) (SendResult, []s
 		return SendResult{}, nil
 	}
 	for i, f := range list {
+		gone := formerly(ctx, h, unpack(f).ownerBinding)
+		if gone && f.Status == store.FollowupHeld {
+			giveBack(ctx, h, f, accountGone)
+			list[i].Status = store.FollowupUnsent
+		}
 		if f.Status != store.FollowupSending {
 			continue
 		}
-		if f.Turn == last.Item.ID && h.nodes.IsOnline(last.Item.NodeID) {
+		if f.Turn == last.Item.ID && h.nodes.IsOnline(last.Item.NodeID) && !gone {
 			list[i] = handOverWords(ctx, h, f, last.Item.SessionID, last.Item.NodeID, unpack(f).modelPrompt)
 		}
 		if list[i].Status == store.FollowupSending && !slices.ContainsFunc(turns, func(d store.Delivery) bool { return d.Item.ID == f.Turn }) {
@@ -403,7 +409,7 @@ func sendTogether(ctx context.Context, h *Hub, list []store.Followup) (SendResul
 	}
 	req.together = list
 	req.Prompt, req.modelPrompt, req.AssetIDs = strings.Join(words, "\n\n"), strings.Join(prompts, "\n\n"), assets
-	res, err := h.startTurn(ctx, req)
+	res, err := start(ctx, h, req)
 	switch {
 	case errors.Is(err, store.ErrStopped): // it stands in the conversation as any other turn that was stopped
 		res = SendResult{ThreadID: req.ThreadID, RouteAction: "status_reply", StatusText: err.Error()}
@@ -433,7 +439,7 @@ func giveBack(ctx context.Context, h *Hub, f store.Followup, why string) {
 
 // answerLater goes on answering a Feishu message that was first told to wait.
 func answerLater(ctx context.Context, h *Hub, req SendRequest, res SendResult) {
-	if req.feishuRoute == nil || ctx.Value(answering{}) == req.followup {
+	if req.feishuRoute == nil || former(ctx, h, req.feishuRoute) || ctx.Value(answering{}) == req.followup {
 		return
 	}
 	key := "feishu-reply-" + req.ExternalMsgID
@@ -477,7 +483,7 @@ func awaits(ctx context.Context, h *Hub, f store.Followup) string {
 		return offline(ctx, h, deviceCalled(ctx, h, name))
 	}
 	last, err := h.store.GetLatestSessionByThread(ctx, f.ThreadID)
-	if err != nil {
+	if err != nil || len(req.Nodes) == 0 && movesOn(ctx, h, last) {
 		return ""
 	}
 	return offline(ctx, h, last.NodeID)
@@ -613,7 +619,7 @@ func asFollowup(ctx context.Context, h *Hub, it store.MissionMailboxItem) (store
 	m := msgs[i]
 	req := SendRequest{Channel: m.SenderID, ThreadID: it.ThreadID, NodeName: string(sess.NodeID), Tier: sess.Tier, Harness: sess.Harness, Model: cmp.Or(sess.Model, "default"),
 		Effort: cmp.Or(sess.Effort, "default"), PermissionMode: sess.PermissionMode, CWD: sess.CWD, Labels: turn.labels, Prompt: turn.text, ExternalMsgID: m.ExternalMsgID,
-		modelPrompt: turn.modelPrompt, ownerBinding: turn.ownerBinding, remoteWebOwner: turn.remoteWebOwner}
+		modelPrompt: turn.modelPrompt, ownerBinding: turn.ownerBinding}
 	if !slices.Equal(sess.ScopeRoots, []string{sess.CWD}) {
 		req.ScopeRoots = sess.ScopeRoots
 	}
@@ -648,7 +654,7 @@ func saidBefore(ctx context.Context, h *Hub, req *SendRequest) (SendResult, bool
 	f, err := h.store.FollowupBy(ctx, "", req.ExternalMsgID)
 	if err == nil && same(f.ThreadID, f.Text) && f.Status != store.FollowupDropped {
 		if f.Status == store.FollowupUnsent {
-			if err = resend(ctx, h, f.ID); err == nil {
+			if err = resend(ctx, h, f.ID, req.ownerBinding); err == nil {
 				f, err = h.store.FollowupBy(ctx, f.ID, "")
 			}
 		}
@@ -789,7 +795,9 @@ func changeFollowup(ctx context.Context, h *Hub, id string, from []string, chang
 }
 
 // resend sends what was given back. How the last turn ended does not matter now.
-func resend(ctx context.Context, h *Hub, id string) error {
+// The owner may do so on the page with what an account said that he had before.
+// That makes it his word, for the page alone to answer.
+func resend(ctx context.Context, h *Hub, id, by string) error {
 	f, err := h.store.FollowupBy(ctx, id, "")
 	if errors.Is(err, sql.ErrNoRows) {
 		return errFollowupGone
@@ -809,6 +817,11 @@ func resend(ctx context.Context, h *Hub, id string) error {
 	}
 	if _, err = changeFollowup(ctx, h, id, []string{store.FollowupUnsent}, func(f *store.Followup) {
 		f.Status, f.Why, f.Past, f.Narrower = store.FollowupHeld, "", "", false
+		if req := unpack(*f); by == webOwner && formerly(ctx, h, req.ownerBinding) {
+			req.Channel, req.ownerBinding, req.feishuRoute = "web", by, nil
+			f.Request = pack(req)
+			_ = h.store.MarkOwnerWord(ctx, f.Message, "", "") // a turn it began before may have left that account's
+		}
 		if !busy {
 			f.Past = last.Item.ID
 		}
@@ -819,7 +832,7 @@ func resend(ctx context.Context, h *Hub, id string) error {
 }
 
 // drop takes a sentence back that has not gone out.
-func drop(ctx context.Context, h *Hub, id string) error {
+func drop(ctx context.Context, h *Hub, id, _ string) error {
 	f, err := h.store.FollowupBy(ctx, id, "")
 	if err == nil {
 		var release func()
@@ -831,9 +844,11 @@ func drop(ctx context.Context, h *Hub, id string) error {
 }
 
 func followupHandlers(h *Hub, mux *http.ServeMux) {
-	answer := func(do func(context.Context, *Hub, string) error) http.HandlerFunc {
+	answer := func(do func(ctx context.Context, h *Hub, id, by string) error) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
-			if err := do(r.Context(), h, r.PathValue("id")); err != nil {
+			var who SendRequest
+			h.identifyWebRequest(r, &who)
+			if err := do(r.Context(), h, r.PathValue("id"), who.ownerBinding); err != nil {
 				http.Error(w, failureReason(r.Context(), h, err), http.StatusConflict)
 				return
 			}

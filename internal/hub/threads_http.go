@@ -51,7 +51,7 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 					Harness:        sess.Harness,
 					Model:          sess.Model,
 					Effort:         sess.Effort,
-					PermissionMode: sess.PermissionMode,
+					PermissionMode: asLeft(r.Context(), h, sess),
 					CWD:            sess.CWD,
 					WorktreePath:   sess.WorktreePath,
 					Status:         sess.Status,
@@ -110,6 +110,9 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 				}
 			}
 			if latestSess != nil {
+				shown := *latestSess
+				shown.PermissionMode = asLeft(r.Context(), h, shown)
+				payload["session"] = shown
 				extras := h.BuildThreadExtras(r.Context(), *latestSess)
 				payload["tool_runs"] = extras.ToolRuns
 				payload["worktree"] = extras.Worktree

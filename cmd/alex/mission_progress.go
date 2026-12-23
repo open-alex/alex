@@ -60,7 +60,7 @@ func currentMissionProgress(m domain.Mission, items []store.MissionMailboxItem, 
 		return progress("archived", "已归档", "无需操作，系统不会继续派发。", "")
 	case domain.MissionCompleted:
 		if verified {
-			return progress("completed", "已核验完结", "无需操作，约定的交付步骤均有回执。", "")
+			return progress("completed", "已做完，每一步检查都通过", "无需操作。改动没有推送到远端。", "")
 		}
 		return progress("completed", "已标记完成，未核实独立交付", "如需确认交付，请本人核对交付证据；需要补做时重新打开事项。", deliveryGap(delivery))
 	case hub.MissionPausedStatus:

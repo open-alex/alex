@@ -125,6 +125,9 @@ func (g *MCPGateway) Handle(ctx context.Context, req protocol.MCPProxyRequest) p
 			return protocol.MCPProxyResponse{Reason: "session chat unavailable"}
 		}
 	}
+	if trustDomain == domain.TrustDomainOwner && g.hub != nil && lostOwner(ctx, g.hub, sess.ID) {
+		trustDomain = domain.ExternalTrustDomain("former-account")
+	}
 	if th.PersonaID != "" {
 		if per, err := g.store.GetPersona(ctx, th.PersonaID); err == nil {
 			allow = per.ToolAllow

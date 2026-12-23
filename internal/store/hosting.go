@@ -160,7 +160,6 @@ func MatchProject(list []HostedProject, node domain.NodeID, paths []string) (Hos
 type MissionControl struct {
 	Command    string               `json:"command,omitempty"`
 	Job        *protocol.ProjectJob `json:"job,omitempty"`
-	AutoClose  bool                 `json:"auto_close,omitempty"`
 	Generation string               `json:"generation"`
 	Revision   int                  `json:"revision"`
 	Phase      string               `json:"phase"`
@@ -173,10 +172,22 @@ type MissionControl struct {
 	AskAt      time.Time            `json:"ask_at"`
 	Asked      bool                 `json:"asked,omitempty"`
 	WaitID     domain.TriggerID     `json:"wait_id,omitempty"`
-	RemoteWait bool                 `json:"remote_wait,omitempty"` // latest wait was asked for in chat on the private site
 	Attempt    int                  `json:"attempt,omitempty"`
 	Rechecks   int                  `json:"rechecks,omitempty"`
 	Evidence   []CheckResult        `json:"evidence,omitempty"`
+	Reached    *Reached             `json:"reached,omitempty"`
+	Loose      bool                 `json:"loose,omitempty"` // a turn broke off since the checks and may have left files that nobody looked at
+	Apart      bool                 `json:"apart,omitempty"` // made in a conversation that goes on with another goal
+	Word       domain.MessageID     `json:"word,omitempty"`  // the owner's sentence that closed it
+}
+
+// Reached is how far a goal had got by its checks before what goes on now. Only
+// another change undoes it, not what is said or looked at in between.
+type Reached struct {
+	Generation string               `json:"generation"` // of the state that waited for the owner's word
+	Detail     string               `json:"detail"`
+	Job        *protocol.ProjectJob `json:"job"`
+	Evidence   []CheckResult        `json:"evidence"`
 }
 type CheckResult struct {
 	Missing    bool      `json:"missing,omitempty"` // projected only, never counts as a receipt
@@ -236,6 +247,7 @@ type ControlChange struct {
 	Wait       *domain.Trigger
 	FinishWait domain.TriggerID
 	Enqueue    *MissionMailboxItem
+	Tell       string // said in the conversation it works in
 	Now        time.Time
 }
 
@@ -369,11 +381,11 @@ func (s *Store) ChangeControl(ctx context.Context, mid domain.MissionID, op Cont
 			WHERE r.mission_id=? AND r.revision_no=? AND v.key IS NOT NULL) WHERE mission_id=?`, rev, mid, rev, mid); err != nil {
 			return c, err
 		}
-		if c.Thread != "" {
-			if _, err = tx.ExecContext(ctx, `INSERT INTO messages(id,chat_id,thread_id,session_id,sender_type,sender_id,direction,content,created_at)
-			 SELECT ?,chat_id,id,'','system','hub','internal',?,? FROM threads WHERE id=? AND mission_id=?`, domain.NewID("msg"), c.Detail, now, c.Thread, mid); err != nil {
-				return c, err
-			}
+	}
+	if op.Tell != "" && c.Thread != "" {
+		if _, err = tx.ExecContext(ctx, `INSERT INTO messages(id,chat_id,thread_id,session_id,sender_type,sender_id,direction,content,created_at)
+		 SELECT ?,chat_id,id,'','system','hub-result','internal',?,? FROM threads WHERE id=?`, domain.NewID("msg"), op.Tell, now, c.Thread); err != nil {
+			return c, err
 		}
 	}
 	c.Generation = domain.NewID("gen")

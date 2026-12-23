@@ -156,6 +156,9 @@ func (r *feishuReply) ask(ctx context.Context, q *RouteQuestion) {
 // followPicked goes on answering a Feishu message once the owner has chosen
 // what it was about, on the card or on the page.
 func followPicked(ctx context.Context, h *Hub, req SendRequest, res SendResult) {
+	if req.feishuRoute == nil {
+		return
+	}
 	cfg, err := readFeishuConfig(ctx, h)
 	key := "feishu-reply-" + req.ExternalMsgID
 	row, e := h.store.OutboxByKey(ctx, key)
