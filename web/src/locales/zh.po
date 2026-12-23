@@ -3264,8 +3264,8 @@ msgid "将对话转为事项"
 msgstr "将对话转为事项"
 
 #: src/components/chat/WorktreeDrawer.tsx
-msgid "将移除目录 <0>{pathSubtitle}</0>，未提交改动可能丢失。"
-msgstr "将移除目录 <0>{pathSubtitle}</0>，未提交改动可能丢失。"
+msgid "将移除目录 <0>{pathSubtitle}</0>。里面还有没提交的改动或没合并的提交时不会清理，除非勾选下面这一项。"
+msgstr "将移除目录 <0>{pathSubtitle}</0>。里面还有没提交的改动或没合并的提交时不会清理，除非勾选下面这一项。"
 
 #: src/pages/NodeDetailPage.tsx
 msgid "将立即断开该设备 WSS 连接、吊销凭证并移除记录。"
@@ -3978,8 +3978,8 @@ msgid "强制开启新会话"
 msgstr "强制开启新会话"
 
 #: src/components/chat/WorktreeDrawer.tsx
-msgid "强制清理未提交改动 (force)"
-msgstr "强制清理未提交改动 (force)"
+msgid "强制清理未提交、未合并的改动"
+msgstr "强制清理未提交、未合并的改动"
 
 #: src/pages/KnowledgePage.tsx
 #: src/shell/CommandPalette.tsx
