@@ -366,13 +366,13 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 	if readErr != nil {
 		r.stop()
 	}
+	answer := strings.Join(answers, "\n\n")
+	if answer != "" { // Claude may take a while to leave
+		c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "message", Text: answer})
+	}
 	err = cmd.Wait()
 	report(used.unfinished())
-	answer := strings.Join(answers, "\n\n")
 	if failed != nil {
-		if answer != "" {
-			c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "message", Text: answer})
-		}
 		c.emit(*failed)
 		return
 	}
@@ -389,16 +389,15 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 		return
 	}
 	if answer == "" {
-		answer = streamedText.String()
-	}
-	if !gotResult || answer == "" {
-		c.emitError(req.SessionID, domain.ErrProtocol, "Claude stream ended without a complete response")
-		return
+		if answer = streamedText.String(); !gotResult || answer == "" {
+			c.emitError(req.SessionID, domain.ErrProtocol, "Claude stream ended without a complete response")
+			return
+		}
+		c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "message", Text: answer})
 	}
 	for id, name := range tasks.away { // Claude ends them together with itself
 		c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "tool_completed", ToolKind: claudeToolKind(name), ToolName: name, ToolCallID: id, ToolStatus: unclear})
 	}
-	c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "message", Text: answer})
 	c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "completed"})
 }
 

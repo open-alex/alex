@@ -1,8 +1,11 @@
 package adapter
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/open-alex/alex/internal/protocol"
 )
@@ -50,6 +53,44 @@ echo '{"type":"result","subtype":"success","is_error":true,"result":"` + limit +
 			}
 			if c.end == "error" && end.ErrorMessage != limit {
 				t.Errorf("the reason is %q", end.ErrorMessage)
+			}
+		})
+	}
+}
+
+// Claude has said its last word, but takes its time to leave. The answer is
+// there by then, and the turn is over once Claude is gone.
+func TestClaudeAnswersBeforeItIsGone(t *testing.T) {
+	const answer = "手册改好了"
+	for end, last := range map[string]string{
+		"completed": "",
+		"error":     `echo '{"type":"result","subtype":"success","is_error":true,"result":"You have hit your limit"}'`,
+	} {
+		t.Run(end, func(t *testing.T) {
+			t.Parallel()
+			gone := filepath.Join(t.TempDir(), "gone")
+			a := NewClaudeAdapter(script(t, `echo '{"type":"system","subtype":"init","session_id":"s"}'
+echo '{"type":"result","subtype":"success","is_error":false,"result":"`+answer+`"}'
+`+last+`
+exec >&-
+until [ -e "`+gone+`" ]; do sleep 0.05; done`), "")
+			startTurn(t, t.Context(), a, "")
+			for out := false; !out; {
+				select {
+				case ev := <-a.Events():
+					if ev.Kind == "completed" || ev.Kind == "error" {
+						t.Fatalf("%s came first", ev.Kind)
+					}
+					out = ev.Kind == "message" && ev.Text == answer
+				case <-time.After(5 * time.Second):
+					t.Fatal("the answer waits until Claude is gone")
+				}
+			}
+			if err := os.WriteFile(gone, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if text, ev := turnEnd(t, a); ev.Kind != end || text != "" {
+				t.Errorf("the turn ended with %q and %+v", text, ev)
 			}
 		})
 	}
