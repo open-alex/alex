@@ -165,7 +165,7 @@ func TestNobodyTakesOverHalfAStep(t *testing.T) {
 // What was pushed, what may have been pushed and what was not pushed are three
 // things to whoever goes on, here because the owner says so.
 func TestTheNoteTellsDoneFromMaybeDone(t *testing.T) {
-	for status, reads := range map[string]string{"ok": "成功", "running": "不知道做没做成，先核对", "error": "失败"} {
+	for status, reads := range map[string]string{"ok": "成功", "running": "不知道做没做成，先核对", "error": "没有成功，可能做了一部分，先核对"} {
 		t.Run(status, func(t *testing.T) {
 			r := newRelay(t)
 			r.begin(nil)
