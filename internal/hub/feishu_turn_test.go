@@ -490,7 +490,7 @@ func TestFeishuCardOutlivesTheHub(t *testing.T) {
 				showProcess(t, h, shows)
 				tellFeishu(t, h, "om_a", "整理值班手册")
 				cmd := mac.dispatched(1)
-				waitForCondition(t, 3*time.Second, func() bool { return mock.mark("om_a") == "OnIt" && (!shows || keepsCard(t, h, "om_a")) }, "the work to show")
+				waitForCondition(t, 3*time.Second, func() bool { return keepsMark(t, h, "om_a") && (!shows || keepsCard(t, h, "om_a")) }, "the work to show")
 				h = tc.then(t, h, mac, cmd)
 				waitForCondition(t, 5*time.Second, func() bool { return len(pendingRows(t, h)) == 0 && mock.mark("om_a") == tc.mark }, "the message to be settled, it has "+mock.mark("om_a"))
 				if n := timesTold(mock, tc.want); n != 1 {
@@ -643,15 +643,18 @@ func TestFeishuGoesOnAfterAnApprovalAcrossARestart(t *testing.T) {
 	waitForCondition(t, 5*time.Second, func() bool { return mock.mark("om_a") == "DONE" }, "the answer")
 }
 
-// keepsCard tells whether the Hub has noted which card shows the work.
-func keepsCard(t *testing.T, h *Hub, id string) bool {
+// keepsCard tells whether the Hub has noted which card shows the work, and
+// keepsMark which reaction does. Only then can another Hub take them away.
+func keepsCard(t *testing.T, h *Hub, id string) bool { return noted(t, h, id).Message != "" }
+func keepsMark(t *testing.T, h *Hub, id string) bool { return noted(t, h, id).Reaction != "" }
+func noted(t *testing.T, h *Hub, id string) feishuShown {
 	t.Helper()
 	var p OutboxPayload
 	row, err := h.store.OutboxByKey(t.Context(), "feishu-reply-"+id)
 	if err != nil || json.Unmarshal([]byte(row.PayloadJSON), &p) != nil {
 		t.Fatal(row, err)
 	}
-	return p.Shown.Message != ""
+	return p.Shown
 }
 
 func cardsUnder(m *mockFeishuOpenAPI, id string) int {
