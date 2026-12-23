@@ -3,7 +3,7 @@ import { Trans } from "@lingui/react/macro";
 import { missionDisplay, useWorkStatus, useWorkTitle } from "@/lib/workStatus";
 import { threadActivity, type Activity } from "@/components/chat/threadActivity";
 import { ProgressStrip } from "./ProgressPage";
-import { linkClass, OwnerList, OwnerReceipt, ownerPhase, pace } from "@/components/OwnerList";
+import { linkClass, OwnerAsk, OwnerList, OwnerReceipt, ownerPhase, pace } from "@/components/OwnerList";
 import { isUnread, Reading, Unread } from "@/components/Unread";
 import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -197,6 +197,7 @@ export function OverviewPage() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
+      {progress && <OwnerAsk owner={owner} data={progress} />}
       <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[var(--hairline)] px-5 max-md:px-4">
         <div className="flex min-w-0 items-center gap-2">
           <span className="text-[13.5px] font-semibold">{t`总台`}</span>

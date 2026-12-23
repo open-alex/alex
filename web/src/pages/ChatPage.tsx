@@ -23,7 +23,6 @@ import {
   PanelRight,
   Plus,
   Square,
-  Stamp,
   Terminal,
   Upload,
   X,
@@ -54,7 +53,6 @@ import { Badge } from "@/components/affect/badge-clean";
 import { Button } from "@/components/affect/button-clean";
 import { Card } from "@/components/affect/card-clean";
 import { IconButton } from "@/components/affect/icon-button-clean";
-import { Kbd } from "@/components/affect/kbd-clean";
 import { Spinner } from "@/components/affect/spinner-clean";
 import { TextArea } from "@/components/affect/text-area-clean";
 import { Tooltip } from "@/components/affect/tooltip-clean";
@@ -82,7 +80,7 @@ import { ContextUsageRing } from "@/components/chat/ContextUsageRing";
 import { ModelNodePopover } from "@/components/chat/ModelNodePopover";
 import { BypassRiskBanner, PermissionModePicker } from "@/components/chat/PermissionModePicker";
 import { ThreadListRail } from "@/components/chat/ThreadListRail";
-import { ApprovalContent, ApprovalFlags, approvalDeadline, rawRequest } from "@/components/approvals/ApprovalContent";
+import { ThreadApprovals } from "@/components/approvals/ThreadApprovals";
 import { WorkdirPicker } from "@/components/chat/WorkdirPicker";
 import { WorktreeDrawer, type PaneTab } from "@/components/chat/WorktreeDrawer";
 import { computeTierAvailability, formatTokens } from "@/components/models/modelUtils";
@@ -191,7 +189,6 @@ export function ChatPage() {
   const [pendingFiles, setPendingFiles] = useDraftById<PendingAttachment[]>(threadId, []);
   const previews = useRef(new Set<string>());
   const [dragActive, setDragActive] = useState(false);
-  const [seenWhole, setSeenWhole] = useState<string[]>([]);
   const dragDepthRef = useRef(0);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const streamRef = useRef<HTMLDivElement | null>(null);
@@ -518,17 +515,6 @@ export function ChatPage() {
   const where = detailQ.data?.where;
   const held = where && where.state !== "running" ? where.text : "";
 
-  const resolveMut = useMutation({
-    mutationFn: ({ id, approved }: { id: string; approved: boolean }) =>
-      api.resolveApproval(id, approved),
-    onSettled: () => { // a refusal means that the card is out of date
-      void qc.invalidateQueries({ queryKey: ["thread", activeId] });
-      void qc.invalidateQueries({ queryKey: ["approvals"] });
-      void qc.invalidateQueries({ queryKey: ["status"] });
-    },
-    onError: (e: Error) => setErrMsg(e.message),
-  });
-
   const msgs = detailQ.data?.messages ?? [];
   const coverage = detailQ.data?.coverage;
   const lastMessage = msgs.at(-1);
@@ -551,7 +537,6 @@ export function ChatPage() {
   // The page stops before the latest message, so what is going on now has no place at its end.
   const past = detailQ.data?.newer_messages;
   const waiting = past ? [] : (detailQ.data?.followups ?? []);
-  const aprs = past ? [] : (detailQ.data?.approvals ?? []).filter((a) => a.Status === "pending");
   const isRunning = sess?.Status === "running" || detailQ.data?.thread.Status === "running";
   const isOrphan =
     sess?.Status === "outcome_unknown" || detailQ.data?.thread.Status === "outcome_unknown";
@@ -1132,61 +1117,14 @@ export function ChatPage() {
                     </Card>
                   )}
                   {!past && <ThreadProgress key={activeId} id={detailQ.data?.thread.MissionID} thread={activeId} />}
-                  {aprs.map((a) => {
-                    return (
-                      <Card key={a.ID} className="p-4" data-approval-card>
-                        <div className="flex flex-col gap-3">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex flex-wrap items-center gap-2 text-[13.5px] font-semibold">
-                              <Stamp className="size-3.5 text-[var(--ink-2)]" strokeWidth={1.75} />
-                              <span>{t`等待审批`}</span>
-                              <Badge size="sm" tone="warning" dot>
-                                {a.Shown.kind}
-                              </Badge>
-                              <ApprovalFlags shown={a.Shown} />
-                            </div>
-                            {(sessNodeName || a.NodeID) && <Badge size="sm">{sessNodeName || a.NodeID}</Badge>}
-                          </div>
-                          <div className="text-[13.5px] font-medium leading-snug text-[var(--ink)] [overflow-wrap:anywhere]">
-                            {a.Shown.title}
-                          </div>
-                          <ApprovalContent shown={a.Shown} fold={280} onWhole={() => setSeenWhole((ids) => [...ids, a.ID])} />
-                          <details className="text-[12px] text-[var(--ink-3)]">
-                            <summary className="cursor-pointer select-none hover:text-[var(--ink-2)]">{t`查看原始请求数据`}</summary>
-                            <div className="mt-2">
-                              <WrappableCodeBlock
-                                code={rawRequest(a.Payload)}
-                                language="json"
-                                filename="approval.json"
-                                defaultWrap
-                                maxHeight={200}
-                              />
-                            </div>
-                          </details>
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] text-[var(--ink-3)]">
-                              <span data-approval-deadline>{approvalDeadline(a)}</span>
-                              <span className="inline-flex items-center gap-1.5">{t`快捷键`}{" "}<Kbd keys={["mod", "enter"]} />
-                              </span>
-                            </span>
-                            <div className="flex gap-2">
-                              <Button
-                                variant="secondary"
-                                size="sm"
-                                onClick={() => resolveMut.mutate({ id: a.ID, approved: false })}
-                              >{t`拒绝`}</Button>
-                              <Button
-                                variant="primary"
-                                size="sm"
-                                onClick={() => resolveMut.mutate({ id: a.ID, approved: true })}
-                                disabled={!seenWhole.includes(a.ID)}
-                              >{t`批准`}</Button>
-                            </div>
-                          </div>
-                        </div>
-                      </Card>
-                    );
-                  })}
+                  {!past && (
+                    <ThreadApprovals
+                      key={"approvals " + activeId}
+                      approvals={(detailQ.data?.approvals ?? []).filter((a) => a.Status === "pending")}
+                      readAt={detailQ.dataUpdatedAt}
+                      nodeName={(id) => sessNodeName || id}
+                    />
+                  )}
                   {waiting.map((w) => (
                     <WaitingMessage key={w.id} words={w}>
                       <UserMessageBubble content={w.text} jumpedTo={false} />

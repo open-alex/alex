@@ -16,7 +16,8 @@ import { Issue, small, stack, useRefreshWork } from "@/components/MissionActions
 import { OwnerNotice } from "@/components/OwnerNotice";
 import { isUnread, Unread } from "@/components/Unread";
 import { WaitContext } from "@/components/WaitContext";
-import { useStill, type OwnerRow, type OwnerRows } from "@/lib/useOwnerRows";
+import { useTextDraft } from "@/lib/composer";
+import { useStill, type Ask, type KeptRow, type KeptRows, type OwnerRows } from "@/lib/useOwnerRows";
 import { elapsed, waitTime, workCode } from "@/lib/workStatus";
 
 export const linkClass =
@@ -40,21 +41,10 @@ const waited = (item: ProgressItem, now: number) =>
 export const ownerPhase = (item: ProgressItem) =>
   item.phase === "failed" ? t`没做完` : item.phase === "confirm" ? t`等你确认` : undefined;
 
-/** 首页、进度页和对话页共用。没办成的写在上面，办好的由页面放在下面，见 OwnerReceipt。 */
-export function OwnerList({ owner, data, now, className }: { owner: OwnerRows; data: ProgressSnapshot; now: number; className?: string }) {
-  const { rows, box, note } = owner;
+/** 几行一按就生效的东西。没办成的写在上面，刚动过的先不收点击，收走一行时焦点到下一行。 */
+export function Rows<T>({ rows: list, className, children }: { rows: KeptRows<T>; className?: string; children: (own: RowProps<T>) => ReactNode }) {
+  const { rows, box, note } = list;
   const { moving, guard } = useStill(box);
-  const asked = rows.some(({ item }) => item.approval_id);
-  const approvals = useQuery({
-    queryKey: ["approvals", "pending"],
-    queryFn: () => api.approvals("pending"),
-    enabled: asked,
-    refetchInterval: 10_000,
-  });
-  // 批完就从清单里没了，那一行还要留一会儿。
-  const seen = useRef(new Map<string, ApprovalInfo>());
-  for (const a of approvals.data ?? []) seen.current.set(a.ID, a);
-  const nodes = useQuery({ queryKey: ["nodes"], queryFn: api.nodes, enabled: asked }).data;
 
   // 焦点所在的那一行收走了，就近放到下一行，不掉回页面开头。
   const focused = useRef(-1);
@@ -66,54 +56,82 @@ export function OwnerList({ owner, data, now, className }: { owner: OwnerRows; d
 
   return (
     <>
-      {owner.problem && <div role="alert" className="alex-fade-in pb-2 text-[13px] text-[var(--danger-fg)]">{owner.problem}</div>}
+      {list.problem && <div role="alert" className="alex-fade-in pb-2 text-[13px] text-[var(--danger-fg)]">{list.problem}</div>}
       <div
         ref={box}
         className={className}
         onClickCapture={guard}
-        onPointerMove={owner.touch}
-        onPointerLeave={(e) => e.pointerType === "mouse" && owner.leave()}
-        onKeyDown={owner.touch}
+        onPointerMove={list.touch}
+        onPointerLeave={(e) => e.pointerType === "mouse" && list.leave()}
+        onKeyDown={list.touch}
         onFocus={(e) => { focused.current = rows.findIndex((r) => r.key === e.target.closest<HTMLElement>("[data-row]")?.dataset.row); }}
         onBlur={(e) => { if (e.target.isConnected) focused.current = -1; }}
       >
-        {rows.map((r) => {
-          const { item } = r;
-          const shared = { item, now, own: { row: r, still: !moving.has(r.key), run: owner.run } };
-          return item.approval_id ? (
-            <ApprovalRow
-              key={r.key}
-              {...shared}
-              info={seen.current.get(item.approval_id)}
-              unread={isUnread(approvals) && <Unread of={approvals} />}
-              nodeName={(id) => nodes?.find((n) => n.ID === id)?.Name ?? id}
-            />
-          ) : (
-            <ProgressCard
-              key={r.key}
-              {...shared}
-              condition={data.conditions?.find((w) => w.id === item.wait_id)}
-              lane="owner"
-              canAnswer={data.can_answer}
-            />
-          );
-        })}
+        {rows.map((row) => children({ row, still: !moving.has(row.key), run: list.run }))}
       </div>
     </>
   );
 }
 
+/** 首页、进度页和对话页共用。办好的由页面放在下面，见 OwnerReceipt；要写点什么的见 OwnerAsk。 */
+export function OwnerList({ owner, data, now, className }: { owner: OwnerRows; data: ProgressSnapshot; now: number; className?: string }) {
+  const asked = owner.rows.some(({ item }) => item.approval_id);
+  const approvals = useQuery({
+    queryKey: ["approvals", "pending"],
+    queryFn: () => api.approvals("pending"),
+    enabled: asked,
+    refetchInterval: 10_000,
+  });
+  // 批完就从清单里没了，那一行还要留一会儿。
+  const seen = useRef(new Map<string, ApprovalInfo>());
+  for (const a of approvals.data ?? []) seen.current.set(a.ID, a);
+  const nodes = useQuery({ queryKey: ["nodes"], queryFn: api.nodes, enabled: asked }).data;
+
+  return (
+    <Rows rows={owner} className={className}>
+      {(own) => {
+        const { key, item } = own.row;
+        return item.approval_id ? (
+          <ApprovalRow
+            key={key}
+            item={item}
+            now={now}
+            own={own}
+            info={seen.current.get(item.approval_id)}
+            unread={isUnread(approvals) && <Unread of={approvals} />}
+            nodeName={(id) => nodes?.find((n) => n.ID === id)?.Name ?? id}
+          />
+        ) : (
+          <ProgressCard
+            key={key}
+            item={item}
+            now={now}
+            own={own}
+            condition={data.conditions?.find((w) => w.id === item.wait_id)}
+            lane="owner"
+            canAnswer={data.can_answer}
+            ask={owner.ask}
+          />
+        );
+      }}
+    </Rows>
+  );
+}
+
 /** 刚办好的是哪一件。放在清单下面，出来时不把清单往下推。 */
-export function OwnerReceipt({ owner, className = "pt-2" }: { owner: OwnerRows; className?: string }) {
+export function OwnerReceipt({ owner, className = "pt-2" }: { owner: Pick<OwnerRows, "receipt" | "note">; className?: string }) {
   return owner.receipt && (
     <div ref={owner.note} tabIndex={-1} role="status" className={"alex-fade-in text-[13px] text-[var(--ink)] outline-none " + className}>{owner.receipt}</div>
   );
 }
 
-type RowProps = { row: OwnerRow; still: boolean; run: OwnerRows["run"] };
+export type RowProps<T> = { row: KeptRow<T>; still: boolean; run: KeptRows<T>["run"] };
+type RowState = Pick<RowProps<unknown>, "row" | "still">;
+/** 挂在每一行最外面，useStill 靠它们认行。 */
+export const rowProps = ({ row }: RowState) => ({ "data-row": row.key, "data-said": row.said, tabIndex: -1 });
 
 /** 一行的按钮。办好以后按钮还占着地方，只写结果，上下的行都不动。 */
-function Choices({ said, children }: { said?: string; children: ReactNode }) {
+export function Choices({ said, children }: { said?: string; children: ReactNode }) {
   const result = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
     if (said && result.current?.parentElement?.contains(document.activeElement)) result.current.focus({ preventScroll: true });
@@ -130,12 +148,12 @@ function Choices({ said, children }: { said?: string; children: ReactNode }) {
   );
 }
 
-/** 刚动过的那一会儿和正在办的时候都不收点击，焦点留在按钮上。 */
-const act = ({ row, still }: RowProps, said?: string) => ({
+/** 刚动过的那一会儿、正在办和办好以后都不收点击，焦点留在按钮上。正在办的那一个不变淡，和别的分得开。 */
+export const act = ({ row, still }: RowState, said = "") => ({
   size: "lg" as const,
-  className: choice + " aria-disabled:opacity-40 aria-disabled:cursor-default",
-  loading: !!said && row.doing === said,
-  "aria-disabled": !still || !!row.doing || undefined,
+  className: choice + " aria-disabled:cursor-default" + (row.doing && row.doing === said ? "" : " aria-disabled:opacity-40"),
+  loading: !!row.doing && row.doing === said,
+  "aria-disabled": !still || !!row.doing || !!row.said || undefined,
 });
 
 function ApprovalRow({
@@ -146,7 +164,7 @@ function ApprovalRow({
   nodeName,
   own,
 }: {
-  own: RowProps;
+  own: RowProps<ProgressItem>;
   item: ProgressItem;
   info?: ApprovalInfo;
   unread: ReactNode;
@@ -171,7 +189,7 @@ function ApprovalRow({
     );
   };
   return (
-    <article data-progress-card data-approval-row data-row={own.row.key} tabIndex={-1} className={row}>
+    <article data-progress-card data-approval-row {...rowProps(own)} className={row}>
       <div className="flex min-w-0 flex-[1_1_335px] flex-col gap-1.5">
         <div className="flex flex-wrap items-center gap-2">
           <Badge size="sm" tone="warning" icon={<Stamp strokeWidth={1.75} />}>
@@ -208,7 +226,8 @@ function ApprovalRow({
   );
 }
 
-type Ask = "extend" | "instruction" | "cancel-wait";
+const askTitle = (mode: Ask, item: ProgressItem) =>
+  mode === "extend" ? t`再等多久` : mode === "cancel-wait" ? t`取消等待` : item.phase === "confirm" ? t`说下一步` : t`直接干预`;
 
 export function ProgressCard({
   item,
@@ -216,7 +235,7 @@ export function ProgressCard({
   lane,
   canAnswer,
   now,
-  onSaid,
+  ask,
   own,
 }: {
   item: ProgressItem;
@@ -224,34 +243,12 @@ export function ProgressCard({
   lane: "doing" | "owner" | "waiting" | "done";
   canAnswer: boolean;
   now: number;
-  onSaid?: (text: string) => void;
+  ask: OwnerRows["ask"];
   /** 只有“等你”里的才有。 */
-  own?: RowProps;
+  own?: RowProps<ProgressItem>;
 }) {
-  const [mode, setMode] = useState<Ask | null>(null);
-  const [count, setCount] = useState("2");
-  const [unit, setUnit] = useState("3600");
-  const [instruction, setInstruction] = useState("");
-  const refresh = useRefreshWork();
   const failed = item.phase === "failed";
   const confirm = item.phase === "confirm";
-  const mutate = useMutation({
-    mutationFn: () =>
-      api.controlMission(item.mission_id!, mode === "cancel-wait" ? "cancel-wait" : "answer", {
-        generation: item.generation,
-        ...(mode === "extend"
-          ? { wait_seconds: Number(count) * Number(unit) }
-          : mode === "instruction"
-            ? { instruction }
-            : {}),
-      }),
-    onSuccess: (res) => {
-      setMode(null);
-      own?.run(own.row, mode === "extend" ? t`已延长等待` : t`已交给原事项`, async () => res.receipt);
-      onSaid?.(res.receipt);
-    },
-    onSettled: () => refresh(),
-  });
   const criteria = item.criteria ?? [];
   const seen = () => api.seen(item.message_id!).then(() => t`「${item.title}」不再列在这里`);
   const complete = () =>
@@ -261,13 +258,8 @@ export function ProgressCard({
   const going = lane === "doing" ? pace(item, now) : "";
   const phase = lane === "owner" && ownerPhase(item);
   const chat = item.path?.startsWith("/c/") || (!item.path && item.thread_id);
-  const titles: Record<Ask, string> = {
-    extend: t`再等多久`,
-    instruction: confirm ? t`说下一步` : t`直接干预`,
-    "cancel-wait": t`取消等待`,
-  };
   return (
-    <article data-progress-card data-row={own?.row.key} tabIndex={own && -1} className={row}>
+    <article data-progress-card {...(own && rowProps(own))} className={row}>
       <div className="min-w-0 flex-[1_1_335px]">
         <div className={"mb-1 flex flex-wrap items-center gap-1.5 " + small}>
           {phase && !item.detail.includes(phase) && <Badge size="sm" tone={failed ? "danger" : "warning"}>{phase}</Badge>}
@@ -324,10 +316,10 @@ export function ProgressCard({
               <Button {...act(own, t`已收起`)} variant="secondary" onClick={() => own.run(own.row, t`已收起`, seen)}>{t`知道了`}</Button>
             )}
             {allow && !confirm && item.ask_at && (
-              <Button {...act(own)} variant="secondary" onClick={() => setMode("extend")}>{titles.extend}</Button>
+              <Button {...act(own)} variant="secondary" onClick={() => ask(item, "extend")}>{askTitle("extend", item)}</Button>
             )}
             {allow && (
-              <Button {...act(own)} variant={confirm ? "secondary" : "primary"} onClick={() => setMode("instruction")}>{titles.instruction}</Button>
+              <Button {...act(own)} variant={confirm ? "secondary" : "primary"} onClick={() => ask(item, "instruction")}>{askTitle("instruction", item)}</Button>
             )}
             {confirm && item.revision && (
               <Button {...act(own, t`已确认做完`)} onClick={() => own.run(own.row, t`已确认做完`, complete)}>{t`确认做完`}</Button>
@@ -335,7 +327,7 @@ export function ProgressCard({
           </Choices>
         )}
         {lane === "waiting" && allow && (
-          <button className={linkClass + " self-start"} onClick={() => setMode("cancel-wait")}>{titles["cancel-wait"]}</button>
+          <button className={linkClass + " self-start"} onClick={() => ask(item, "cancel-wait")}>{askTitle("cancel-wait", item)}</button>
         )}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           {item.mission_id && (
@@ -348,65 +340,108 @@ export function ProgressCard({
           )}
         </div>
       </div>
-      <Dialog
-        open={mode !== null}
-        onOpenChange={(v) => {
-          if (!v) setMode(null);
-        }}
-        title={mode ? titles[mode] : ""}
-        description={item.title}
-        footer={
-          <div className="flex gap-2">
-            <Button variant="secondary" onClick={() => setMode(null)}>{t`返回`}</Button>
-            <Button
-              loading={mutate.isPending}
-              disabled={
-                mode === "extend"
-                  ? !(Number.isSafeInteger(Number(count)) && Number(count) > 0)
-                  : mode === "instruction" && !instruction.trim()
-              }
-              onClick={() => mutate.mutate()}
-            >
-              {mode === "extend" ? t`确认延长` : mode === "instruction" ? t`交给原事项` : t`确认取消等待`}
-            </Button>
-          </div>
-        }
-      >
-        <div className={stack}>
-          {mode === "extend" ? (
-            <>
-              <div className="grid grid-cols-2 gap-3">
-                <TextField label={t`时长`} type="number" min="1" value={count} onChange={(e) => setCount(e.target.value)} />
-                <Select
-                  label={t`单位`}
-                  options={[
-                    { value: "60", label: t`分钟` },
-                    { value: "3600", label: t`小时` },
-                    { value: "86400", label: t`天` },
-                  ]}
-                  value={unit}
-                  onChange={setUnit}
-                />
-              </div>
-              <p className={small}>{t`从现在开始计算。期间如果条件满足，会自动继续。`}</p>
-            </>
-          ) : mode === "instruction" ? (
-            <>
-              <TextArea
-                label={t`你希望怎么做`}
-                value={instruction}
-                onChange={(e) => setInstruction(e.target.value)}
-                placeholder={t`例如，改用已发布的版本核对，先把差异告诉我。`}
-              />
-              {activeWait && <p className={small}>{t`将原样交给这个事项，替代未触发的等待。`}</p>}
-            </>
-          ) : (
-            <p>{t`取消后不会在条件满足时自动开始，已有工作和记录会保留。`}</p>
-          )}
-          <Issue error={mutate.error} />
-        </div>
-      </Dialog>
     </article>
+  );
+}
+
+/** 从一行里打开的对话框。放在清单外面，写到一半时那一行被挤下去、换了样子或者没了，写的都还在。 */
+export function OwnerAsk({ owner, data }: { owner: OwnerRows; data: ProgressSnapshot }) {
+  const { asking } = owner;
+  return asking && <AskDialog key={asking.item.mission_id + asking.mode} {...asking} owner={owner} data={data} />;
+}
+
+function AskDialog({ item, mode, open, owner, data }: NonNullable<OwnerRows["asking"]> & { owner: OwnerRows; data: ProgressSnapshot }) {
+  const [count, setCount] = useState("2");
+  const [unit, setUnit] = useState("3600");
+  const [instruction, setInstruction] = useTextDraft("mission:" + item.mission_id);
+  const refresh = useRefreshWork();
+  // 写着的时候它又往前走了，话是对这件事说的，照样交给它；延长和取消只对打开时那一问。
+  const live = [...data.owner, ...data.waiting, ...data.doing].find((i) => i.mission_id === item.mission_id);
+  const wait = data.conditions?.find((w) => w.id === (live ?? item).wait_id);
+  const title = askTitle(mode, item);
+  const mutate = useMutation({
+    mutationFn: () =>
+      api.controlMission(item.mission_id!, mode === "cancel-wait" ? "cancel-wait" : "answer", {
+        generation: (mode === "instruction" && live?.generation) || item.generation,
+        ...(mode === "extend"
+          ? { wait_seconds: Number(count) * Number(unit) }
+          : mode === "instruction"
+            ? { instruction }
+            : {}),
+      }),
+    onSuccess: ({ receipt }) => {
+      owner.asked();
+      if (mode === "instruction") setInstruction("");
+      const row = owner.rows.find((r) => r.item.mission_id === item.mission_id);
+      if (row) owner.run(row, mode === "extend" ? t`已延长等待` : t`已交给原事项`, async () => receipt);
+      else owner.setReceipt(receipt);
+    },
+    onSettled: () => refresh(),
+  });
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(v) => {
+        if (!v) owner.asked();
+      }}
+      title={title}
+      description={item.title}
+      footer={
+        <div className="flex gap-2">
+          <Button variant="secondary" onClick={owner.asked}>{t`返回`}</Button>
+          <Button
+            loading={mutate.isPending}
+            disabled={
+              mode === "extend"
+                ? !(Number.isSafeInteger(Number(count)) && Number(count) > 0)
+                : mode === "instruction" && !instruction.trim()
+            }
+            onClick={() => mutate.mutate()}
+          >
+            {mode === "extend" ? t`确认延长` : mode === "instruction" ? t`交给原事项` : t`确认取消等待`}
+          </Button>
+        </div>
+      }
+    >
+      <div className={stack}>
+        {mode === "instruction" && open && !mutate.isPending && live?.generation !== item.generation && (
+          <p role="status" className="text-[12.5px] text-[var(--attention-fg)]">
+            {live ? t`你写的时候这件事有了变化：${live.detail}` : t`你写的时候这件事已经不在等你了。`}
+          </p>
+        )}
+        {mode === "extend" ? (
+          <>
+            <div className="grid grid-cols-2 gap-3">
+              <TextField label={t`时长`} type="number" min="1" value={count} onChange={(e) => setCount(e.target.value)} />
+              <Select
+                label={t`单位`}
+                options={[
+                  { value: "60", label: t`分钟` },
+                  { value: "3600", label: t`小时` },
+                  { value: "86400", label: t`天` },
+                ]}
+                value={unit}
+                onChange={setUnit}
+              />
+            </div>
+            <p className={small}>{t`从现在开始计算。期间如果条件满足，会自动继续。`}</p>
+          </>
+        ) : mode === "instruction" ? (
+          <>
+            <TextArea
+              label={t`你希望怎么做`}
+              value={instruction}
+              onChange={(e) => setInstruction(e.target.value)}
+              placeholder={t`例如，改用已发布的版本核对，先把差异告诉我。`}
+            />
+            {wait?.state === "waiting" && <p className={small}>{t`将原样交给这个事项，替代未触发的等待。`}</p>}
+          </>
+        ) : (
+          <p>{t`取消后不会在条件满足时自动开始，已有工作和记录会保留。`}</p>
+        )}
+        <Issue error={mutate.error} />
+      </div>
+    </Dialog>
   );
 }
 

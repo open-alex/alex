@@ -1,10 +1,10 @@
 import { locale } from "@/i18n";
 import { t } from "@lingui/core/macro";
 import { WorkHeader } from "./WorkHeader";
-import { linkClass, OwnerList, OwnerReceipt, ProgressCard } from "@/components/OwnerList";
+import { linkClass, OwnerAsk, OwnerList, OwnerReceipt, ProgressCard } from "@/components/OwnerList";
 import { isUnread, Unread } from "@/components/Unread";
 import { WaitContext } from "@/components/WaitContext";
-import { useOwnerRows } from "@/lib/useOwnerRows";
+import { useOwnerRows, type OwnerRows } from "@/lib/useOwnerRows";
 import {
   missionDisplay,
   useWorkStatus as useProgress,
@@ -26,7 +26,7 @@ import {
 } from "lucide-react";
 import { Fragment, useLayoutEffect, useRef, useState } from "react";
 import { Link, useSearch } from "wouter";
-import { api } from "@/api/client";
+import { api, type ProgressSnapshot } from "@/api/client";
 import { Button } from "@/components/affect/button-clean";
 import { Dialog } from "@/components/affect/dialog-clean";
 import { Select } from "@/components/affect/select-clean";
@@ -117,7 +117,7 @@ export function ProgressPage() {
     return param === id || opened.includes(id) ? all : all.slice(0, SHORT);
   };
   const owner = useOwnerRows(inLane("owner"), query.dataUpdatedAt);
-  const { rows, setReceipt } = owner;
+  const { rows } = owner;
   useLayoutEffect(() => {
     target.current?.scrollIntoView({ block: "start" });
   }, [param, loaded]);
@@ -145,6 +145,7 @@ export function ProgressPage() {
           )}
           {data && (
             <>
+              <OwnerAsk owner={owner} data={data} />
               <div className="min-w-0" data-progress-board>
                 {!rows.length && !lanes.some((l) => data[l.id].length > 0) && (
                   <p className="my-6 text-sm text-[var(--ink-2)]">{t`暂时没有进行中或需要处理的任务。`}</p>
@@ -198,7 +199,7 @@ export function ProgressPage() {
                               lane={id}
                               canAnswer={data.can_answer}
                               now={query.dataUpdatedAt}
-                              onSaid={setReceipt}
+                              ask={owner.ask}
                             />
                           ))
                         )}
@@ -522,13 +523,22 @@ export function ThreadProgress({
     dataUpdatedAt,
   );
   if (!data || !id) return null;
+  return (
+    <>
+      <ThreadState id={id} thread={thread} owner={owner} data={data} now={dataUpdatedAt} />
+      <OwnerAsk owner={owner} data={data} />
+    </>
+  );
+}
+
+function ThreadState({ id, thread, owner, data, now }: { id: string; thread?: string; owner: OwnerRows; data: ProgressSnapshot; now: number }) {
   const active = [...data.doing, ...data.waiting].find(
     (item) => item.mission_id === id,
   );
   if (owner.rows.length || (owner.receipt && !active)) {
     return (
       <div role="region" aria-label={t`这件事等你决定`}>
-        <OwnerList owner={owner} data={data} now={dataUpdatedAt} />
+        <OwnerList owner={owner} data={data} now={now} />
         <OwnerReceipt owner={owner} />
       </div>
     );

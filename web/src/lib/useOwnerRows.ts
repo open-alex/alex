@@ -1,6 +1,7 @@
 import { t } from "@lingui/core/macro";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type RefObject } from "react";
+import { flushSync } from "react-dom";
 import type { ProgressItem } from "@/api/client";
 import { noReply } from "@/api/webAccess";
 import { useRefreshWork } from "@/components/MissionActions";
@@ -10,45 +11,61 @@ const SHOWN_MS = 2500;
 const STILL_MS = 700;
 const NOTE_MS = 4000;
 
-type Kept = { key: string; item: ProgressItem; index: number; said: string; at?: number };
-export type OwnerRow = {
+type Kept<T> = { key: string; item: T; index: number; said: string; at?: number };
+export type KeptRow<T> = {
   key: string;
-  item: ProgressItem;
+  item: T;
   /** 正在办的是哪一样。 */
   doing?: string;
   /** 办好了，写在按钮的位置上。 */
   said?: string;
 };
+export type KeptRows<T> = ReturnType<typeof useKeptRows<T>>;
+/** 再等多久、说下一步、取消等待，都要先写点什么或者再确认一次。 */
+export type Ask = "extend" | "instruction" | "cancel-wait";
 export type OwnerRows = ReturnType<typeof useOwnerRows>;
 
 /** 同一件事换了版本，或者又失败了一次，要看的就不是刚才那一条了。 */
 const keyOf = (i: ProgressItem) =>
   i.approval_id ?? [i.trigger_id ?? i.mission_id ?? i.thread_id, i.phase, i.message_id, i.revision].join(" ");
 
+/** “等你”的各行，和从一行里打开的那个对话框，见 OwnerAsk。 */
+export function useOwnerRows(items: ProgressItem[], readAt: number) {
+  const [asking, setAsking] = useState<{ item: ProgressItem; mode: Ask; open: boolean }>();
+  return {
+    ...useKeptRows(items, keyOf, readAt),
+    asking,
+    ask: (item: ProgressItem, mode: Ask) => setAsking({ item, mode, open: true }),
+    // 关上的那一会儿还要写着原来的字。
+    asked: () => setAsking((was) => was && { ...was, open: false }),
+  };
+}
+
 /**
- * “等你”的各行。这里一按就生效，所以处理完的那一行先原地留着写明结果，不让下一行顶到鼠标底下。
+ * 一按就生效的几行。处理完的那一行先原地留着写明结果，不让下一行顶到鼠标底下。
  * readAt 是这份清单什么时候读到的。
  */
-export function useOwnerRows(items: ProgressItem[], readAt: number) {
+export function useKeptRows<T>(items: T[], keyOf: (item: T) => string, readAt: number) {
   const qc = useQueryClient();
   const refresh = useRefreshWork();
-  const [kept, setKept] = useState<Kept[]>([]);
+  const [kept, setKept] = useState<Kept<T>[]>([]);
   const [receipt, setReceipt] = useState("");
   const [problem, setProblem] = useState<{ key: string; text: string; at: number }>();
   const box = useRef<HTMLDivElement>(null);
   const note = useRef<HTMLDivElement>(null);
   const touched = useRef(0);
 
-  const row = ({ key, item }: Pick<Kept, "key" | "item">): OwnerRow => {
+  const row = ({ key, item }: Pick<Kept<T>, "key" | "item">): KeptRow<T> => {
     const mine = kept.find((k) => k.key === key);
     return { key, item, doing: mine && !mine.at ? mine.said : undefined, said: mine?.at ? mine.said : undefined };
   };
   const rows = items.map((item) => row({ key: keyOf(item), item }));
+  const listed = useRef(new Set<string>());
+  listed.current = new Set(rows.map((r) => r.key));
   for (const k of [...kept].sort((a, b) => a.index - b.index)) if (!rows.some((r) => r.key === k.key)) rows.splice(k.index, 0, row(k));
 
   /** said 写在这一行上，work 返回的那句写在清单下面。 */
-  const run = ({ key, item }: OwnerRow, said: string, work: () => Promise<string>) => {
-    if (kept.some((k) => k.key === key)) return;
+  const run = ({ key, item }: KeptRow<T>, said: string, work: () => Promise<string>) => {
     setKept((all) => [...all, { key, item, said, index: rows.findIndex((r) => r.key === key) }]);
     void work()
       .then(
@@ -70,18 +87,23 @@ export function useOwnerRows(items: ProgressItem[], readAt: number) {
       });
   };
 
-  // 清单重读过、手也停下来了才收走，还在动鼠标就再等等。
+  // 清单重读过、手也停下来了才收走，还在动鼠标就再等等。又回到清单里的不收，把按钮还给它。
   useEffect(() => {
     const over = kept.filter((k) => k.at && k.at < readAt);
     if (!over.length) return;
     const id = window.setInterval(() => {
       if (Date.now() - touched.current < SHOWN_MS) return;
       window.clearInterval(id);
-      const gone = [...(box.current?.querySelectorAll<HTMLElement>("[data-row]") ?? [])].filter((el) => over.some((k) => k.key === el.dataset.row));
-      // 上面少了几行，还留着的就往上数几行。
-      void Promise.all(gone.map(fold)).then(() =>
-        setKept((all) => all.filter((k) => !over.includes(k)).map((k) => ({ ...k, index: k.index - over.filter((o) => o.index < k.index).length }))),
-      );
+      const gone = over.filter((k) => !listed.current.has(k.key));
+      const folded = [...(box.current?.querySelectorAll<HTMLElement>("[data-row]") ?? [])].filter((el) => gone.some((k) => k.key === el.dataset.row)).map(fold);
+      void Promise.all(folded.map((f) => f.done)).then(() => {
+        // 上面少了几行，还留着的就往上数几行。
+        flushSync(() =>
+          setKept((all) => all.filter((k) => !over.includes(k)).map((k) => ({ ...k, index: k.index - gone.filter((o) => o.index < k.index).length }))),
+        );
+        // 正收着又回到清单里的，还是原来那一行，不能一直收着。
+        for (const f of folded) f.undo();
+      });
     }, 100);
     return () => window.clearInterval(id);
   }, [kept, readAt]);
@@ -101,34 +123,50 @@ export function useOwnerRows(items: ProgressItem[], readAt: number) {
   };
 }
 
-async function fold(row: HTMLElement) {
-  if (reducedMotion()) return;
+function fold(row: HTMLElement) {
+  if (reducedMotion()) return { done: undefined, undo: () => {} };
   row.style.overflow = "hidden";
-  await row.animate(
+  const folding = row.animate(
     [{ height: row.offsetHeight + "px" }, { height: 0, paddingBlock: 0, marginBlock: 0, borderWidth: 0, opacity: 0 }],
     { duration: 200, easing: "cubic-bezier(0.22, 1, 0.36, 1)", fill: "forwards" },
-  ).finished.catch(() => {});
+  );
+  return {
+    done: folding.finished.catch(() => {}),
+    undo: () => {
+      folding.cancel();
+      row.style.overflow = "";
+    },
+  };
 }
 
+type Place = { top: number; said: boolean };
+
 /**
- * 哪一行刚动过或者刚出来，它的按钮就先不收点击，免得按到的不是看着的那一行。
- * 有一行挪了位置，整份清单都先不收。
+ * 哪一行刚动过、刚出来或者刚拿回按钮，它的按钮就先不收点击，免得按到的不是看着的那一样。
+ * 有一行挪了位置，整份清单都先不收。看的是屏幕上的位置：滚到底时页面变短，浏览器会自己往回滚，
+ * 行在内容里没动，在手指底下却换了一条。本人自己滚的不算。
  */
 export function useStill(box: RefObject<HTMLDivElement | null>) {
   const [moving, setMoving] = useState<ReadonlySet<string>>(new Set());
-  const tops = useRef(new Map<string, number>());
+  const places = useRef(new Map<string, Place>());
+  const layout = useRef<number[]>([]);
+  const settling = useRef(0);
   const lock = useRef<{ keys: ReadonlySet<string>; till: number }>({ keys: new Set(), till: 0 });
   const timer = useRef(0);
 
   const look = () => {
     const pane = box.current?.closest(".overflow-y-auto");
     if (!box.current || !pane) return;
-    const from = pane.getBoundingClientRect().top - pane.scrollTop;
-    const now = new Map([...box.current.querySelectorAll<HTMLElement>("[data-row]")].map((el) => [el.dataset.row!, el.getBoundingClientRect().top - from]));
-    const was = tops.current;
-    tops.current = now;
-    const moved = [...now].some(([key, top]) => Math.abs(top - (was.get(key) ?? top)) > 2);
-    const fresh = [...now.keys()].filter((key) => moved || !was.has(key));
+    const now = new Map([...box.current.querySelectorAll<HTMLElement>("[data-row]")].map((el) => [el.dataset.row!, { top: el.getBoundingClientRect().top, said: el.dataset.said !== undefined }]));
+    const from = pane.getBoundingClientRect().top;
+    const shape = [from, pane.clientHeight, pane.scrollHeight, ...[...now.values()].map((p) => p.top - from + pane.scrollTop)];
+    const was = places.current;
+    // 排版没变只是滚了，那是本人在滚。排版刚变过的一两帧不算，浏览器自己改滚动位置要晚一拍才报。
+    if (shape.length !== layout.current.length || shape.some((n, i) => Math.abs(n - layout.current[i]) > 1)) settle();
+    const moved = !!settling.current && [...now].some(([key, { top }]) => Math.abs(top - (was.get(key)?.top ?? top)) > 2);
+    places.current = now;
+    layout.current = shape;
+    const fresh = [...now].filter(([key, { said }]) => moved || !was.has(key) || (was.get(key)!.said && !said)).map(([key]) => key);
     if (!fresh.length) return;
     const at = performance.now();
     lock.current = { keys: new Set([...(at < lock.current.till ? lock.current.keys : []), ...fresh]), till: at + STILL_MS };
@@ -136,13 +174,27 @@ export function useStill(box: RefObject<HTMLDivElement | null>) {
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => setMoving(new Set()), STILL_MS);
   };
+  const settle = () => {
+    cancelAnimationFrame(settling.current);
+    settling.current = requestAnimationFrame(() => {
+      const last = (settling.current = requestAnimationFrame(() => {
+        look();
+        if (settling.current === last) settling.current = 0;
+      }));
+    });
+  };
   useLayoutEffect(look);
-  // 不只是清单自己：上面多出一条提示，也会把各行往下推。
+  // 不只是清单自己：上面多出一条提示，也会把各行往下推；页面变短，会让浏览器往回滚。
   useEffect(() => {
     const seen = new ResizeObserver(look);
-    for (let el: HTMLElement | null = box.current; el && !el.matches(".overflow-y-auto"); el = el.parentElement) seen.observe(el);
+    let el: HTMLElement | null = box.current;
+    for (; el && !el.matches(".overflow-y-auto"); el = el.parentElement) seen.observe(el);
+    if (el) seen.observe(el);
+    el?.addEventListener("scroll", look, { passive: true });
     return () => {
       seen.disconnect();
+      el?.removeEventListener("scroll", look);
+      cancelAnimationFrame(settling.current);
       window.clearTimeout(timer.current);
     };
   }, [box]);
