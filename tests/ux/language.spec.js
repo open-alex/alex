@@ -60,6 +60,7 @@ for (const width of [390, 1440]) {
     const config = await (await request.get("/api/v1/config")).json();
     expect((await request.patch("/api/v1/config", { data: { ...config, language: "en" } })).ok()).toBeTruthy();
     await page.goto("/c");
+    await expect(page.locator("html")).toHaveAttribute("lang", "en-GB"); // it loads twice to get there
     await page.locator("main textarea:visible").fill("Say hello");
     await page.keyboard.press("Enter");
     await expect(page.getByText("ack: Say hello")).toBeVisible();
@@ -90,8 +91,11 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       test.setTimeout(60000);
       await page.setViewportSize({ width, height: 860 });
       const button = (name) => page.getByRole("button", { name, exact: true });
+      let lang = "en-GB";
       const ask = async (text) => {
         await page.goto("/c");
+        // The page loads once more when it learns of another language, and what is sent before that is not sent.
+        await expect(page.locator("html")).toHaveAttribute("lang", lang);
         await page.locator("main textarea:visible").fill(text);
         await page.keyboard.press("Enter");
       };
@@ -130,6 +134,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       await capture(page, "not-sent");
 
       await switchTo(request, "");
+      lang = "zh-CN";
       await ask("看一下告警");
       await expect(page.getByText(/^local 上没有装 Codex/).first()).toBeVisible();
       expect((await tier("fake")).ok()).toBeTruthy();
