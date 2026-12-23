@@ -1419,7 +1419,7 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 			ThreadID:  th.ID,
 			NodeID:    sess.NodeID,
 			Kind:      p.Kind,
-			Payload:   p.Payload,
+			Payload:   protocol.MaskApproval(p.Payload),
 		})
 		if aprErr != nil {
 			return nil

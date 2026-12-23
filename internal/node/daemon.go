@@ -1048,8 +1048,8 @@ func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEven
 			"id":            ev.ToolCallID,
 			"kind":          ev.ToolKind,
 			"tool":          ev.ToolName,
-			"target":        boundNodeField(ev.ToolTarget, 512),
-			"input_preview": boundNodeField(ev.ToolInput, protocol.MaxToolEventFieldBytes),
+			"target":        protocol.MaskText(ev.ToolTarget, 512),
+			"input_preview": protocol.MaskText(ev.ToolInput, protocol.MaxToolEventFieldBytes),
 			"status":        "running",
 		})
 	case "tool_completed":
@@ -1061,9 +1061,9 @@ func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEven
 			"id":             ev.ToolCallID,
 			"kind":           ev.ToolKind,
 			"tool":           ev.ToolName,
-			"target":         boundNodeField(ev.ToolTarget, 512),
-			"input_preview":  boundNodeField(ev.ToolInput, protocol.MaxToolEventFieldBytes),
-			"output_preview": boundNodeField(ev.ToolOutput, protocol.MaxToolEventFieldBytes),
+			"target":         protocol.MaskText(ev.ToolTarget, 512),
+			"input_preview":  protocol.MaskText(ev.ToolInput, protocol.MaxToolEventFieldBytes),
+			"output_preview": protocol.MaskText(ev.ToolOutput, protocol.MaxToolEventFieldBytes),
 			"status":         status,
 			"duration_ms":    ev.DurationMS,
 		})
@@ -1071,7 +1071,7 @@ func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEven
 		d.recordAndSend(ctx, ev.SessionID, protocol.EventActivityNote, map[string]any{
 			"id":   ev.ToolCallID,
 			"kind": ev.ToolKind,
-			"text": boundNodeField(ev.Text, protocol.MaxToolEventFieldBytes),
+			"text": protocol.MaskText(ev.Text, protocol.MaxToolEventFieldBytes),
 		})
 	case "message":
 		ref := ""
@@ -1095,7 +1095,7 @@ func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEven
 		d.recordAndSend(ctx, ev.SessionID, protocol.EventApprovalRequested, map[string]any{
 			"approval_id": ev.ApprovalID,
 			"kind":        ev.ApprovalKind,
-			"payload":     ev.ApprovalBody,
+			"payload":     protocol.MaskApproval(ev.ApprovalBody),
 		})
 	case "usage":
 		d.recordAndSend(ctx, ev.SessionID, protocol.EventUsageReported, map[string]any{

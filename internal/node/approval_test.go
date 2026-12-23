@@ -259,6 +259,32 @@ func TestStopOutranksApproval(t *testing.T) {
 	}
 }
 
+// The request and the record of the step leave the device with their keys
+// covered, and the device keeps no other copy. Claude goes on with its own, untouched input.
+func TestRequestLeavesTheDeviceMasked(t *testing.T) {
+	t.Parallel()
+	const key = "sk-ant-api03-0123456789abcdef"
+	d, hub := connectStandIn(t, t.Context(), `echo '{"type":"system","subtype":"init","session_id":"native"}'; sleep 60`)
+	hub.say("cmd_key")
+	hub.event(protocol.EventSessionStarted)
+	const command = "curl -H 'x-api-key: " + key + "' https://example.com"
+	d.handleAdapterEvent(t.Context(), protocol.AdapterEvent{SessionID: "ses", Kind: "tool_started", ToolCallID: "toolu", ToolKind: "command", ToolName: "Bash", ToolTarget: command, ToolInput: command})
+	d.handleAdapterEvent(t.Context(), protocol.AdapterEvent{SessionID: "ses", Kind: "approval", ApprovalID: "apr_key", ApprovalBody: `{"tool":"Bash","args":{"command":"` + command + `"}}`})
+	_, shown := hub.waitAsked()
+	if got := shown["args"].(map[string]any)["command"]; got != "curl -H 'x-api-key: [REDACTED]' https://example.com" {
+		t.Fatalf("shown: %v", got)
+	}
+	kept, err := d.journal.ListUnackedEvents(t.Context(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ev := range kept {
+		if strings.Contains(ev.Payload, key) {
+			t.Fatalf("the device keeps the key: %s", ev.Payload)
+		}
+	}
+}
+
 func paused(d *Daemon) bool {
 	d.watchdog.mu.Lock()
 	defer d.watchdog.mu.Unlock()

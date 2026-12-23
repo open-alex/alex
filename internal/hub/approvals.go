@@ -368,6 +368,7 @@ func approvalViews(h *Hub, list []domain.Approval, tid domain.ThreadID) (out []a
 		if tid != "" && a.ThreadID != tid {
 			continue
 		}
+		a.Payload = protocol.MaskApproval(a.Payload)
 		v := approvalView{Approval: a}
 		if a.Status == domain.ApprovalPending {
 			v.Behind = h.slots.behind(a.SessionID)
