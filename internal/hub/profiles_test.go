@@ -37,6 +37,7 @@ type feishuTown struct {
 	refused map[string]bool
 	open    map[string]*websocket.Conn
 	again   string // what he chooses instead of a new application
+	unnamed bool   // does not say who scanned
 }
 
 func newFeishuTown(t *testing.T, mock *mockFeishuOpenAPI) *feishuTown {
@@ -63,7 +64,11 @@ func newFeishuTown(t *testing.T, mock *mockFeishuOpenAPI) *feishuTown {
 				return
 			}
 			code = cmp.Or(town.again, code)
-			_ = json.NewEncoder(w).Encode(map[string]any{"client_id": "cli_" + code, "client_secret": "never-shown-" + code, "user_info": map[string]any{"open_id": "ou_me_" + code, "tenant_brand": "feishu"}})
+			who := "ou_me_" + code
+			if town.unnamed {
+				who = ""
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"client_id": "cli_" + code, "client_secret": "never-shown-" + code, "user_info": map[string]any{"open_id": who, "tenant_brand": "feishu"}})
 		case ws.GenEndpointUri:
 			var in ws.BootstrapRequest
 			_ = json.NewDecoder(r.Body).Decode(&in)
@@ -505,10 +510,16 @@ func TestABotBelongsToOneAlone(t *testing.T) {
 	}
 	cfg := p.h.GetFeishuConfig(t.Context())
 	refused(first, strings.TrimPrefix(cfg.AppID, "cli_"), "渠道")
-	p.town.again = ""
+	// A bot that knows no owner would have nobody to listen to.
+	p.town.unnamed = true
+	refused(first, "", "谁扫的码")
+	if b := p.list()["支付答疑"].Bot; b != nil {
+		t.Fatalf("%+v", b)
+	}
+	p.town.unnamed = false
 	p.scan(first)
 	p.waits("支付答疑", botConnected)
-	refused(second, "dev2", "另一份 profile")
+	refused(second, "dev3", "另一份 profile")
 	if b := p.list()["退款答疑"].Bot; b != nil {
 		t.Fatalf("%+v", b)
 	}
