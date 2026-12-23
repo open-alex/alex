@@ -98,7 +98,7 @@ function reads(entry, width) {
     const cut = (where) => where.locator("pre").evaluateAll((all) => all.some((p) => p.scrollHeight > p.clientHeight + 1));
     const decide = async (verdict) => {
       await row.getByRole("button", { name: verdict }).click();
-      await expect(row).toHaveCount(0);
+      await expect(row).toContainText("已" + verdict);
     };
 
     const after = Array.from({ length: 30 }, (_, i) => "新的第 " + (i + 1) + " 行").join("\n");
@@ -178,7 +178,7 @@ test("还没点就按停止，任务结束，旧的询问作废，再点批准�
   await expect(card).toHaveCount(0);
   await expect(page.locator("[data-system-notice]").filter({ hasText: "已叫停，等你批准的「touch " })).toBeVisible();
   await old.getByRole("button", { name: "批准" }).click();
-  await expect(stale.getByRole("status").filter({ hasText: "这一轮已经停止，这一步没有执行" })).toBeVisible();
+  await expect(stale.getByRole("alert").filter({ hasText: "这一轮已经停止，这一步没有执行" })).toBeVisible();
   await capture(stale, "stale-approve");
   await stale.close();
   await expect.poll(async () => (await read(request, "threads/" + id)).session.Status, { timeout: 15000 }).toBe("interrupted");
