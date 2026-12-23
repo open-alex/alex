@@ -74,9 +74,12 @@ func TestReminderAndOwnerInAnyOrder(t *testing.T) {
 					if _, busy := h.placing.Load(holding{}); busy {
 						return false
 					}
-					var sent int
-					err := h.store.Reader().QueryRow(`SELECT COUNT(*) FROM instructions WHERE source='chat' AND delivery NOT IN ('','queued')`).Scan(&sent)
-					return err == nil && mac.count(protocol.MethodDispatchCommand) >= sent
+					got := map[string]bool{}
+					for n := range mac.count(protocol.MethodDispatchCommand) {
+						got[mac.dispatched(n+1).CommandID] = true
+					}
+					turns, err := h.store.LiveTurns(t.Context(), "")
+					return err == nil && !slices.ContainsFunc(turns, func(d store.Delivery) bool { return d.State == "sent" && !got[d.Item.ID] })
 				}, "the device to get what was sent")
 				for ; seen < mac.count(protocol.MethodDispatchCommand); seen++ {
 					cmd := mac.dispatched(seen + 1)
@@ -194,6 +197,12 @@ func TestReminderAndOwnerInAnyOrder(t *testing.T) {
 						t.Fatalf("%d %s", code, words)
 					}
 				case op == 17 && len(live) == 0:
+					if !kept { // what he said goes first, see TestOwnersWordsOutliveADeviceThatLeaves
+						sendWaiting(t.Context(), h)
+						if look(); len(live) > 0 {
+							break
+						}
+					}
 					note("the device is away for a while")
 					mac.away()
 					tick(time.Duration(10+rnd.Intn(300)) * time.Minute)

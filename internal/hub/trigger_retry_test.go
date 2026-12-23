@@ -84,11 +84,16 @@ func (r *reminder) tell(words string) {
 	tell(r.T, r.h, r.first.ThreadID, words, nil)
 }
 
-// pass lets time go by. Every run the task begins meanwhile meets the limit again.
+// pass lets time go by. Every run the task begins meanwhile meets the limit again. A
+// limit is left alone for half an hour at most, so later on a look now and then will do.
 func (r *reminder) pass(d time.Duration) (runs int) {
 	r.Helper()
-	for end := r.at.Add(d); r.at.Before(end); {
-		r.at = r.at.Add(10 * time.Minute)
+	step := 10 * time.Minute
+	for from, end := r.at, r.at.Add(d); r.at.Before(end); {
+		if r.at.Sub(from) >= 2*time.Hour {
+			step = 3 * time.Hour
+		}
+		r.at = r.at.Add(step)
 		if n := clocked(r.T, r.h, r.at); n > 0 {
 			runs += n
 			cmd := r.next()
@@ -201,6 +206,8 @@ func TestReminderIsTriedAgainOnlyWhileNothingElseHappens(t *testing.T) {
 			r.limit(r.first)
 		}},
 		"he spoke during the run, which heard it": {do: func(r *reminder) {
+			turn := must(r.h.store.LiveTurns(r.Context(), r.first.ThreadID))[0].Item
+			waitForCondition(r.T, 5*time.Second, func() bool { return !cutOff(r.h, turn) }, "Alex to know after its restart that the run goes on")
 			r.tell("算了，不用提醒了")
 			var heard protocol.SteerTurnParams
 			if r.mac.wait(protocol.MethodSteerTurn, 1, &heard); heard.SessionID != r.first.SessionID {
@@ -335,6 +342,28 @@ func TestReminderIsNotTriedAgainPastWordsOnTheirWay(t *testing.T) {
 	}
 	if got := listed(t, r.h, r.id); got.Enabled || got.LastError != "" {
 		t.Errorf("enabled=%v %q", got.Enabled, got.LastError)
+	}
+}
+
+// The run is over and what he said meanwhile goes out, and in that very moment the device
+// leaves. Either it has his words, or they are still there for him to send again.
+func TestOwnersWordsOutliveADeviceThatLeaves(t *testing.T) {
+	for i := range 12 {
+		t.Run(fmt.Sprint(i), func(t *testing.T) {
+			t.Parallel()
+			r := remind(t, false, "")
+			r.tell("再润色一下")
+			r.mac.done(r.first)
+			time.Sleep(time.Duration(i) * time.Millisecond)
+			r.mac.drop()
+			r.mac.connect()
+			waitForCondition(t, 5*time.Second, func() bool {
+				sendWaiting(t.Context(), r.h)
+				list := must(r.h.store.Followups(t.Context(), r.first.ThreadID))
+				return len(list) == 1 && list[0].Status == store.FollowupUnsent && list[0].Text == "再润色一下" ||
+					strings.Contains(openThread(t, r.h, r.first.ThreadID).said(), "再润色一下")
+			}, "his words to be sent or handed back")
+		})
 	}
 }
 
