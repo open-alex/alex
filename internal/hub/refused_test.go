@@ -14,8 +14,7 @@ import (
 	"github.com/open-alex/alex/internal/version"
 )
 
-// signIn registers with the given parameters and returns the reply.
-func signIn(t *testing.T, url, id, token, params string) (*websocket.Conn, protocol.WireMessage) {
+func dial(t *testing.T, url, id, token string) *websocket.Conn {
 	t.Helper()
 	c, resp, err := websocket.Dial(t.Context(), url, &websocket.DialOptions{HTTPHeader: http.Header{
 		"Authorization": {"Bearer " + token}, "X-Alex-Node-ID": {id},
@@ -27,6 +26,13 @@ func signIn(t *testing.T, url, id, token, params string) (*websocket.Conn, proto
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = c.CloseNow() })
+	return c
+}
+
+// signIn registers with the given parameters and returns the reply.
+func signIn(t *testing.T, url, id, token, params string) (*websocket.Conn, protocol.WireMessage) {
+	t.Helper()
+	c := dial(t, url, id, token)
 	return c, register(t, c, params)
 }
 
@@ -105,4 +111,28 @@ func TestDevicePageSaysWhyVersionsCannotTalk(t *testing.T) {
 		t.Fatalf("an outdated copy took the place of the device: %s %q", status, refused)
 	}
 	_ = c.Close(websocket.StatusNormalClosure, "stop")
+}
+
+// A connection that was let in and has not registered yet is not cut off when
+// the device is removed or paired anew, so it is asked again when it registers.
+func TestOpenConnectionOfARemovedDeviceIsNotTaken(t *testing.T) {
+	h := newTestHub(t)
+	for _, removed := range []bool{true, false} {
+		id := domain.NodeID(fmt.Sprint("studio-", removed))
+		url, token := addDevice(t, h, id)
+		c := dial(t, url, string(id), token)
+		err := h.store.UpdateNodeAuthTokenHash(t.Context(), id, "another")
+		if removed {
+			err = h.store.DeleteNode(t.Context(), id)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := c.Write(t.Context(), websocket.MessageText, []byte(fmt.Sprintf(`{"jsonrpc":"2.0","id":"reg","method":"node.register","params":{"protocol_version":%d}}`, version.ProtocolVersion))); err != nil {
+			t.Fatal(err)
+		}
+		if _, data, err := c.Read(t.Context()); err == nil || h.nodes.IsOnline(id) {
+			t.Fatalf("removed=%v: taken with credentials that no longer count: %s", removed, data)
+		}
+	}
 }

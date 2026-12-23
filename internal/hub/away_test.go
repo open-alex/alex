@@ -31,22 +31,25 @@ func whereOnPage(t *testing.T, h *Hub, tid domain.ThreadID) (state, text string)
 // and its connection stays open for minutes or for good.
 func TestSilentDeviceIsAway(t *testing.T) {
 	h := newTestHub(t)
-	h.nodes.silence = 400 * time.Millisecond
+	h.nodes.silence = time.Second
+	inTouch := func(d *stopDevice, active ...domain.SessionID) {
+		for t.Context().Err() == nil {
+			d.heartbeat(active...)
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
 	quiet, steady := newStopDevice(t, h, "quiet"), newStopDevice(t, h, "steady")
+	go inTouch(steady)
 	job := chat(t, h, "生成压测报表", map[string]string{"node": "quiet"})
 	cmd := quiet.dispatched(1)
 	began := time.Now()
 	for h.nodes.IsOnline(quiet.id) && time.Since(began) < 5*time.Second {
-		steady.heartbeat()
 		time.Sleep(50 * time.Millisecond)
 	}
 	if h.nodes.IsOnline(quiet.id) {
 		t.Fatal("nothing heard from the device, yet it is still shown online")
 	}
-	for range 12 {
-		steady.heartbeat()
-		time.Sleep(50 * time.Millisecond)
-	}
+	time.Sleep(600 * time.Millisecond)
 	if !h.nodes.IsOnline(steady.id) {
 		t.Fatal("a device that keeps in touch was dropped")
 	}
@@ -54,7 +57,6 @@ func TestSilentDeviceIsAway(t *testing.T) {
 	if state, text := whereOnPage(t, h, job.ThreadID); state != "offline" || !strings.Contains(text, "不在线，还不知道做到哪了") {
 		t.Fatalf("the conversation says %q %q", state, text)
 	}
-	h.nodes.silence = deviceSilence
 	other := chat(t, h, "整理会议纪要", nil)
 	if got := steady.dispatched(1); got.SessionID != other.SessionID {
 		t.Fatalf("new work went to %s, want %s", got.SessionID, other.SessionID)
@@ -64,6 +66,7 @@ func TestSilentDeviceIsAway(t *testing.T) {
 	}
 
 	quiet.connect(cmd.SessionID)
+	go inTouch(quiet, cmd.SessionID)
 	quiet.event(cmd.SessionID, protocol.EventAssistantMessage, ending(cmd, map[string]any{"text": "报表做好了"}))
 	quiet.event(cmd.SessionID, protocol.EventSessionCompleted, ending(cmd, map[string]any{}))
 	v := openThread(t, h, job.ThreadID)

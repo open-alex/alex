@@ -97,6 +97,9 @@ func verifyPairAndRevoke(t *testing.T) {
 	}
 	conn := open(101)
 	defer func() { _ = conn.CloseNow() }()
+	if err := conn.Write(sb.Ctx, websocket.MessageText, []byte(`{"jsonrpc":"2.0","id":"reg","method":"node.register","params":{"protocol_version":1}}`)); err != nil {
+		t.Fatal(err)
+	}
 	for until := time.Now().Add(time.Second); time.Now().Before(until) && !sb.Hub.Nodes().IsOnline("gate"); {
 		time.Sleep(time.Millisecond)
 	}

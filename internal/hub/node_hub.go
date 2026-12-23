@@ -2,6 +2,7 @@ package hub
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -33,6 +34,7 @@ type nodeConn struct {
 	workdirProbe   bool // protected by NodeHub.mu
 	version        string
 	nodeID         domain.NodeID
+	key            string // hash of the credentials it was let in with
 	conn           *websocket.Conn
 	wmu            sync.Mutex
 }
@@ -167,7 +169,7 @@ func (nh *NodeHub) ServeWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c.SetReadLimit(protocol.MaxWSFrameBytes)
-	nc := &nodeConn{nodeID: node.ID, conn: c}
+	nc := &nodeConn{nodeID: node.ID, key: node.AuthTokenHash, conn: c}
 	defer func(offCtx context.Context) {
 		detached := nh.detachConn(node.ID, nc)
 		if detached {
@@ -284,6 +286,11 @@ func (nh *NodeHub) handleMessage(ctx context.Context, nc *nodeConn, nodeID domai
 				Error: &protocol.WireError{Code: -32602, Message: "invalid node.register params: " + err.Error()},
 			})
 			_ = nc.conn.Close(websocket.StatusPolicyViolation, "invalid register params")
+			return
+		}
+		// The device may have been removed or paired anew since this connection was let in.
+		if n, err := nh.store.GetNode(ctx, nodeID); errors.Is(err, sql.ErrNoRows) || err == nil && n.AuthTokenHash != nc.key {
+			_ = nc.conn.CloseNow()
 			return
 		}
 		if p.ProtocolVersion != version.ProtocolVersion {
