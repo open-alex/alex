@@ -116,25 +116,29 @@ func TestTheAnswerIsThereBeforeTheHelpersAreDone(t *testing.T) {
 	for _, shows := range []bool{true, false} {
 		for _, tc := range []struct {
 			name, told, mark string
+			restart          bool // of the Hub, while the helper is at work
 			end              func(t *testing.T, h *Hub, mac *stopDevice, cmd protocol.DispatchCommandParams, tid domain.ThreadID)
 		}{
-			{"the helper is done", "", "DONE", func(t *testing.T, h *Hub, mac *stopDevice, cmd protocol.DispatchCommandParams, _ domain.ThreadID) {
+			{"the helper is done", "", "DONE", false, func(t *testing.T, h *Hub, mac *stopDevice, cmd protocol.DispatchCommandParams, _ domain.ThreadID) {
 				mac.event(cmd.SessionID, protocol.EventSessionCompleted, ending(cmd, map[string]any{}))
 			}},
-			{"the helper fails", "助手没做完：额度用完了，约 ", "DONE", func(t *testing.T, h *Hub, mac *stopDevice, cmd protocol.DispatchCommandParams, _ domain.ThreadID) {
+			{"the Hub restarts, and then the helper is done", "", "DONE", true, func(t *testing.T, h *Hub, mac *stopDevice, cmd protocol.DispatchCommandParams, _ domain.ThreadID) {
+				mac.event(cmd.SessionID, protocol.EventSessionCompleted, ending(cmd, map[string]any{}))
+			}},
+			{"the helper fails", "助手没做完：额度用完了，约 ", "DONE", false, func(t *testing.T, h *Hub, mac *stopDevice, cmd protocol.DispatchCommandParams, _ domain.ThreadID) {
 				mac.event(cmd.SessionID, protocol.EventActivityNote, ending(cmd, map[string]any{"kind": protocol.ActivityHelperFailed, "error_class": domain.ErrQuotaExhaust, "text": "You have hit your usage limit.", "resets_at": time.Now().Add(2 * time.Hour).Unix()}))
 				mac.event(cmd.SessionID, protocol.EventSessionCompleted, ending(cmd, map[string]any{}))
 			}},
-			{"the helper fails, and only the report says why", "助手没做完：执行器报了错。\n\nstream closed", "DONE", func(t *testing.T, h *Hub, mac *stopDevice, cmd protocol.DispatchCommandParams, _ domain.ThreadID) {
+			{"the helper fails, and only the report says why", "助手没做完：执行器报了错。\n\nstream closed", "DONE", false, func(t *testing.T, h *Hub, mac *stopDevice, cmd protocol.DispatchCommandParams, _ domain.ThreadID) {
 				mac.event(cmd.SessionID, protocol.EventActivityNote, ending(cmd, map[string]any{"kind": protocol.ActivityHelperFailed, "error_class": domain.ErrProtocol, "text": "stream closed"}))
 				mac.event(cmd.SessionID, protocol.EventSessionCompleted, ending(cmd, map[string]any{}))
 			}},
-			{"the device restarts", "已经中断", "ERROR", func(t *testing.T, h *Hub, mac *stopDevice, cmd protocol.DispatchCommandParams, _ domain.ThreadID) {
+			{"the device restarts", "已经中断", "ERROR", false, func(t *testing.T, h *Hub, mac *stopDevice, cmd protocol.DispatchCommandParams, _ domain.ThreadID) {
 				mac.drop()
 				mac.connect()
 				mac.heartbeat()
 			}},
-			{"the owner stops it", "system: 已停止。", "", func(t *testing.T, h *Hub, mac *stopDevice, cmd protocol.DispatchCommandParams, tid domain.ThreadID) {
+			{"the owner stops it", "system: 已停止。", "", false, func(t *testing.T, h *Hub, mac *stopDevice, cmd protocol.DispatchCommandParams, tid domain.ThreadID) {
 				mustStop(t, h, tid, "")
 				mac.stopped(1)
 				mac.killed(cmd)
@@ -162,6 +166,11 @@ func TestTheAnswerIsThereBeforeTheHelpersAreDone(t *testing.T) {
 				}
 				if shows {
 					waitForCondition(t, 3*time.Second, func() bool { return strings.Contains(mock.shows("card_ck_1"), last) }, "the card to show the answer")
+				}
+				if tc.restart {
+					h = rebootHub(t, h, mac, cmd.SessionID)
+					h.StartOutboxWorker(t.Context())
+					t.Cleanup(h.StopOutboxWorker)
 				}
 				tc.end(t, h, mac, cmd, res.ThreadID)
 				waitForCondition(t, 5*time.Second, func() bool { return len(pendingRows(t, h)) == 0 && mock.mark("om_a") == tc.mark }, "the end of the turn")
