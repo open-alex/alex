@@ -787,6 +787,52 @@ func (r *awayRig) ends(tid domain.ThreadID) {
 	r.device(SendResult{SessionID: live[0].Item.SessionID}, protocol.EventSessionCompleted, map[string]any{"mission_item_id": live[0].Item.ID})
 }
 
+// The receipt reaches him in private as one card, and says the same as the one
+// in the conversation. Nothing rings while the work goes on.
+func TestFeishuBringsOneReceiptForEverythingHandedOver(t *testing.T) {
+	r := started(t)
+	a, b := r.say("", "整理值班手册"), r.say("", "核对发布清单")
+	r.fail(a, domain.ErrProtocol, "exit 1")
+	r.fail(b, domain.ErrProtocol, "exit 1")
+	r.wait(time.Minute)
+	r.want(2)
+	id := r.handsOverAll()
+	r.ends(a.ThreadID)
+	carryOn(t.Context(), r.h)
+	r.wait(time.Minute)
+	r.want(2)
+	r.ends(b.ThreadID)
+	carryOn(t.Context(), r.h)
+	r.wait(0)
+	r.want(3, "回执", "交给我的 2 件过了一遍", "整理值班手册", "核对发布清单", linkTo(a), linkTo(b), linkTo(SendResult{ThreadID: id}))
+	if card := r.cards()[2]; strings.Contains(card, "](/") {
+		t.Fatalf("a link that leads nowhere from Feishu: %s", card)
+	}
+	r.restart()
+	r.wait(time.Hour)
+	r.want(3)
+}
+
+// Where nobody goes on with anything there is no receipt, and an old one does
+// not come up when he switches the cards on later.
+func TestFeishuBringsNoReceiptForNothing(t *testing.T) {
+	r := started(t)
+	r.handsOverAll()
+	r.wait(time.Hour)
+	r.want(0)
+
+	r = newAwayRig(t)
+	a := r.say("", "整理值班手册")
+	r.fail(a, domain.ErrProtocol, "exit 1")
+	r.handsOverAll()
+	r.ends(a.ThreadID)
+	carryOn(t.Context(), r.h)
+	r.forward(time.Hour)
+	r.wait(0)
+	r.wait(time.Hour)
+	r.want(0)
+}
+
 // A backup taken in the middle of it does not go on with anything on the new
 // computer. It says so once.
 func TestAHandoverFromABackupBeginsNothing(t *testing.T) {

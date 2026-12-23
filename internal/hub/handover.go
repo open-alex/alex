@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -27,6 +28,8 @@ const (
 	handoverAuthor = "handover" // whose instruction a step is, in the mailbox of its goal
 	handoverTurns  = 2          // at a time
 )
+
+var linkInText = regexp.MustCompile(`\[([^\]\n]+)\]\([^)\s]+\)`)
 
 type handoverLine struct{} // key in Hub.lines for changing the list, in Hub.placing for going through it
 
@@ -556,6 +559,39 @@ func endHandover(ctx context.Context, h *Hub, tid domain.ThreadID, id string) {
 		}
 	}
 	_, _ = editRun(ctx, h, id, func(r *coverageRun) bool { r.Ended = now; return true })
+}
+
+// handoverReceipts are the receipts that go to the owner's private chat as well.
+// It is one card for all of it, and he gets it wherever he handed the work over.
+func handoverReceipts(ctx context.Context, h *Hub, since time.Time) (out []notice, err error) {
+	all, err := h.store.Handovers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	base := strings.TrimRight(webBase(h), "/")
+	for tid, raw := range all {
+		var c ownerCoverage
+		if json.Unmarshal(raw, &c) != nil || c.Run == nil || c.Run.Ended.IsZero() || c.Run.Ended.Before(since) {
+			continue
+		}
+		n := notice{id: "handover-" + c.Run.ID, label: say.T("回执"), thread: tid}
+		err := h.store.Reader().QueryRowContext(ctx, `SELECT m.content, t.title FROM messages m JOIN threads t ON t.id=m.thread_id WHERE m.id=?`, receiptID(c.Run.ID)).Scan(&n.text, &n.title)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue // there was nothing to go through
+		}
+		if err != nil {
+			return nil, err
+		}
+		n.title = cleanThreadTitle(n.title)
+		n.why, _, _ = strings.Cut(n.text, "\n")
+		if base == "" {
+			n.text = linkInText.ReplaceAllString(n.text, "$1")
+		} else {
+			n.text = strings.ReplaceAll(n.text, "](/", "]("+base+"/")
+		}
+		out = append(out, n)
+	}
+	return out, nil
 }
 
 // alreadyDone returns the last receipt if a sentence is older than it. He had not

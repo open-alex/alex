@@ -74,6 +74,7 @@ type notice struct {
 	why      string
 	next     string
 	detail   string
+	text     string // the whole message, for news that is more than a stop
 	approval *domain.Approval
 	old      bool   // was already waiting when notices were first switched on
 	known    string // why the owner needs no card
@@ -134,8 +135,12 @@ func (n *ownerNotices) tick(ctx context.Context) {
 	if err != nil {
 		return
 	}
+	receipts, err := handoverReceipts(ctx, h, since)
+	if err != nil {
+		return
+	}
 	cases := make(map[string]notice)
-	for _, c := range slices.Concat(waiting, stopped, voided) {
+	for _, c := range slices.Concat(waiting, stopped, voided, receipts) {
 		cases[c.id] = c
 		if c.recorded {
 			continue
@@ -282,6 +287,9 @@ func sendNotice(ctx context.Context, h *Hub, client *OpenLarkFeishuClient, targe
 		url := strings.TrimRight(target.WebBaseURL, "/") + "/c/" + string(c.thread)
 		return fmt.Sprintf("[%s](%s)", label, wrapFeishuAppLink(url, target.WebBaseURL, client.Brand(), target.LinkOpenMode))
 	}
+	for i := range card.cases {
+		card.cases[i].text = rewriteFeishuMarkdownAppLinks(card.cases[i].text, target.WebBaseURL, client.Brand(), target.LinkOpenMode)
+	}
 	return client.SendInteractiveCard(ctx, target, noticeCard(card, link), noticePrefix+card.id)
 }
 
@@ -292,7 +300,13 @@ func noticeCard(card noticeGroup, link func(c notice, label string) string) map[
 		elements = append(elements, map[string]any{"tag": "markdown", "content": text, "text_size": size, "margin": "2px 0px 2px 0px"})
 	}
 	summary := say.T("%s：%s", cases[0].label, feishuTruncatePlain(cases[0].title, 64))
-	if c := cases[0]; card.id == c.id {
+	if c := cases[0]; card.id == c.id && c.text != "" {
+		add("normal_v2", fmt.Sprintf("**%s**  <text_tag color='neutral'>%s</text_tag>", feishuEscapeInlineMD(feishuTruncatePlain(c.title, 72)), c.label))
+		add("normal_v2", c.text)
+		if to := link(c, say.T("打开对话")); to != "" {
+			add("normal_v2", to)
+		}
+	} else if card.id == c.id {
 		next := strings.Replace(c.next, "%s", cmp.Or(link(c, say.T("打开对话")), say.T("在 Alex 里打开这条对话")), 1)
 		add("normal_v2", fmt.Sprintf("**%s**  <text_tag color='neutral'>%s</text_tag>", feishuEscapeInlineMD(feishuTruncatePlain(c.title, 72)), c.label))
 		add("normal_v2", say.T("原因：%s\n下一步：%s", c.why, next))
@@ -309,7 +323,7 @@ func noticeCard(card noticeGroup, link func(c notice, label string) string) map[
 				add("normal_v2", say.T("还有 %d 件，在 Alex 里看。", len(cases)-i))
 				break
 			}
-			title, about := c.title, c.node+" · "+c.why
+			title, about := c.title, strings.TrimPrefix(c.node+" · "+c.why, " · ")
 			if c.approval != nil {
 				title, about = approvalStep(*c.approval), about+" · "+feishuTruncatePlain(c.title, 40)
 			}
