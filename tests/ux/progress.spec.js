@@ -502,6 +502,58 @@ for (const width of [1440, 390])
       await expect(page.getByText("ack: 顺便写个说明")).toBeVisible();
     });
 
+    test(width + "px 接着说完的那条说，读到新的样子以前不写已回复；没做完就写没做完", async ({ page, request }) => {
+      test.setTimeout(60_000);
+      const id = await send(request, "珠峰有多高");
+      await expect.poll(async () => (await (await request.get("/api/v1/threads/" + id)).json()).thread.Status).toBe("completed");
+      await page.route("**/api/v1/intake/send", async (r) => {
+        const url = r.request().url().replace("intake/send", "chat/send");
+        await r.fulfill({ response: await r.fetch({ url, postData: JSON.stringify({ ...r.request().postDataJSON(), thread_id: id }) }) });
+      });
+      await page.goto("/");
+      await expect(page.locator('main a[href="/c/' + id + '"]')).toContainText("已结束");
+      // 发出去以后，新的一次读取先都压着。
+      let go;
+      const held = new Promise((done) => (go = done));
+      for (const url of ["**/api/v1/threads", "**/api/v1/progress"]) await page.route(url, async (r) => { await held; await r.fallback().catch(() => {}); });
+      await box(page).fill("那第二高呢 [FAKE:503]");
+      await button(page, "发送").click();
+      await expect(banner(page)).toContainText("那第二高呢");
+      for (let i = 0; i < 5; i++) {
+        await expect(banner(page)).toContainText("已交代，正在做", { timeout: 1 });
+        await page.waitForTimeout(100);
+      }
+      go();
+      await expect(banner(page)).toContainText("已交代，没做完");
+      await expect(banner(page)).not.toContainText("等你");
+      await fits(page);
+      await capture(page, "not-done");
+    });
+
+    test(width + "px 先存着的那句在另一个窗口删掉了，首页单独写明，不写成回复", async ({ page, request }) => {
+      test.setTimeout(60_000);
+      const id = await send(request, "推送发布分支 [FAKE:APPROVAL]");
+      await page.route("**/api/v1/intake/send", async (r) => {
+        const url = r.request().url().replace("intake/send", "chat/send");
+        await r.fulfill({ response: await r.fetch({ url, postData: JSON.stringify({ ...r.request().postDataJSON(), thread_id: id }) }) });
+      });
+      await page.goto("/");
+      await box(page).fill("顺便写个说明");
+      await button(page, "发送").click();
+      await expect(banner(page)).toContainText("已存着，还没发出");
+      const { followups } = await (await request.get("/api/v1/threads/" + id, { headers })).json();
+      expect((await request.delete("/api/v1/followups/" + followups[0].id, { headers })).ok()).toBeTruthy();
+      await expect(banner(page)).toContainText("已删掉，没有发出");
+      await expect(banner(page)).toContainText("「顺便写个说明」");
+      await capture(page, "dropped");
+      // 前一轮后来答完了，跟这一句没关系。
+      const { approvals } = await (await request.get("/api/v1/approvals?status=pending", { headers })).json();
+      expect((await request.post("/api/v1/approvals/" + approvals[0].ID + "/resolve", { headers, data: { approved: true } })).ok()).toBeTruthy();
+      await expect(page.locator('main a[href="/c/' + id + '"]').last()).toContainText("已结束");
+      await expect(banner(page)).toContainText("已删掉，没有发出");
+      await expect(banner(page)).not.toContainText("回复");
+    });
+
     test(width + "px 停在设置页时来了一个批准，标题和导航上的数字跟着变，点一下就到等你", async ({ page, request }) => {
       await page.goto("/settings");
       const work = page.locator("nav:visible, aside:visible").getByRole("link", { name: "事项", exact: true });

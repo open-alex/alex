@@ -50,12 +50,13 @@ function threadStatusMeta(th: ThreadInfo, activity: Activity, item?: ProgressIte
 }
 
 /** 这句话交代给了谁，按它现在的样子写，不停在刚发出去那一刻。 */
-function handedOver(res: SendChatResult, status?: string, activity?: Activity, words?: WaitingWords): string {
+function handedOver(res: SendChatResult, status?: string, activity?: Activity, item?: ProgressItem, words?: WaitingWords | "dropped"): string {
+  if (words === "dropped") return t`已删掉，没有发出`;
   if (words) return words.status === "unsent" ? t`没发出` : t`已存着，还没发出`;
   if (activity?.held) return t`已交代，${activity.note}`;
   switch (activity?.state) {
     case "owner":
-      return t`已交代，现在等你`;
+      return t`已交代，${(item && ownerPhase(item)) ?? t`现在等你`}`;
     case "waiting":
       return t`已交代，正在等条件`;
     case "interrupted":
@@ -139,6 +140,7 @@ export function OverviewPage() {
       setPrompt((current) => (current === sent ? "" : current));
       setSendErr(null);
       setOverride(EMPTY_OVERRIDE);
+      since.current = "";
       setLastRoute(res.asking ? null : { res, said: sent, at: Date.now() });
       void qc.invalidateQueries({ queryKey: ["routeQuestions"] });
       void qc.invalidateQueries({ queryKey: ["threads"] });
@@ -183,7 +185,13 @@ export function OverviewPage() {
   // 前一轮没说完，这句先存着。它自己发没发出，跟那一轮的结果是两回事。
   const kept = !!sent && !!lastRoute.res.held;
   const keptQ = useQuery({ queryKey: ["thread", sent], queryFn: ({ signal }) => api.threadDetail(sent as string, "", signal), enabled: kept });
-  const words = kept && keptQ.dataUpdatedAt > lastRoute.at ? keptQ.data?.followups?.filter((w) => w.text === lastRoute.said.trim()).at(-1) : undefined;
+  const said = lastRoute?.said.trim();
+  const keptIn = kept && keptQ.dataUpdatedAt > lastRoute.at ? keptQ.data : undefined;
+  const words = keptIn?.followups?.filter((w) => w.text === said).at(-1);
+  // 不在等着的里面，从存下那时起对话里也没有这一句，就是在别处删掉了。
+  const since = useRef("");
+  if (words) since.current = words.at;
+  const dropped = keptIn && !words && !keptIn.messages?.some((m) => m.SenderType === "user" && m.Content === said && Date.parse(m.CreatedAt) >= Date.parse(since.current || m.CreatedAt));
   const resend = useMutation({ mutationFn: api.resendWords, onSettled: () => qc.invalidateQueries({ queryKey: ["thread", sent] }) });
   const classifier = !classifierQ.data ? "—" : classifierQ.data.on ? classifierQ.data.candidates[0]?.model || t`已开启` : t`未开启`;
 
@@ -223,7 +231,7 @@ export function OverviewPage() {
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-semibold text-[var(--working-fg)]">
-                    {sent ? handedOver(lastRoute.res, sentTo?.Status, fresh ? sentNow : undefined, words) : t`Alex 的回答`}
+                    {sent ? handedOver(lastRoute.res, sentTo?.Status, fresh ? sentNow : undefined, itemOf(sent), dropped ? "dropped" : words) : t`Alex 的回答`}
                   </span>
                   {lastRoute.res.route_backend && (
                     <Badge size="sm" tone="info">
