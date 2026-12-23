@@ -97,7 +97,7 @@ func TestRunStaysARunOnItsWay(t *testing.T) {
 		Request: pack(SendRequest{Channel: "trigger", ThreadID: first.ThreadID, Prompt: "巡检服务", firing: &store.Firing{Trigger: id, Saved: true}})}); err != nil {
 		t.Fatal(err)
 	}
-	if waits, err := h.store.TriggerWaits(t.Context(), id); err != nil || !waits {
+	if kept, err := h.store.KeptRuns(t.Context(), id); err != nil || len(kept) != 1 {
 		t.Fatalf("not known to wait: %v", err)
 	}
 	if n := clocked(t, h, evening(30)); n != 0 {

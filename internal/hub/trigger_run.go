@@ -51,7 +51,7 @@ func (h *Hub) TickTriggers(ctx context.Context) int {
 	}
 	began := 0
 	for _, tr := range list {
-		if (goesByClock(tr) || gaveUpTooSoon(tr, h.now()) || justRan(tr, h.now())) && tendTrigger(ctx, h, tr.ID) {
+		if (goesByClock(tr) || gaveUpTooSoon(tr, h.now()) || justRan(tr, h.now()) || tr.State.Left != domain.TriggerTraces{}) && tendTrigger(ctx, h, tr.ID) {
 			began++
 		}
 	}
@@ -68,23 +68,9 @@ func gaveUpTooSoon(tr domain.Trigger, now time.Time) bool {
 	return tr.Kind == "once" && !tr.Enabled && f != nil && f.Kind == "missed" && f.First.Equal(tr.NextRunAt) && tr.NextRunAt.After(now)
 }
 
-// justRan tells a reminder that may have to try again.
+// justRan tells a reminder whose run may wait to begin, or have to be tried again.
 func justRan(tr domain.Trigger, now time.Time) bool {
 	return tr.Kind == "once" && !tr.Enabled && !tr.PausedByRestore && tr.State.Fault == nil && tr.LastRunAt != nil && now.Sub(*tr.LastRunAt) < missedShown
-}
-
-// metLimit tells a reminder whose run met a limit everywhere. It has no next time, so
-// it stays due for that one, unless the owner goes on with the conversation himself.
-func metLimit(tr domain.Trigger, runs []store.TriggerRun) (met, his bool) {
-	if tr.Kind != "once" || tr.State.Fault != nil || tr.LastRunAt == nil || len(runs) == 0 || runs[0].Trial || !atLimit(runs[0]) || runs[0].Row <= tr.State.Counted {
-		return false, false
-	}
-	return true, runs[0].ThreadAt != string(domain.SessionPausedQuota)
-}
-
-// limitPause is how long it leaves a limit alone: half as long as it has been at it.
-func limitPause(tr domain.Trigger, last time.Time) time.Duration {
-	return min(max(last.Sub(tr.NextRunAt)/2, time.Minute), 30*time.Minute)
 }
 
 // tendTrigger begins a run if it is time. A time that has come stays due until a
@@ -101,25 +87,28 @@ func tendTrigger(ctx context.Context, h *Hub, id domain.TriggerID) (began bool) 
 		tr.Enabled, tr.State.Fault, tr.LastError = true, nil, ""
 		saveTrigger(ctx, h, tr)
 	}
-	if err != nil || !goesByClock(tr) && !justRan(tr, now) {
+	if err != nil || putAway(ctx, h, &tr) != nil || !goesByClock(tr) && !justRan(tr, now) {
 		return false
 	}
 	runs, err := h.store.TriggerRuns(ctx, id)
 	if err != nil {
 		return false
 	}
-	if met, his := metLimit(tr, runs); met {
-		if tr.Enabled == his {
-			if tr.Enabled, tr.State.Waits = !his, ""; !his {
-				tr.State.Waits, _, _ = stopWords(runs[0].Status, runs[0].Failure)
-			}
-			saveTrigger(ctx, h, tr)
-		}
-		if now.Sub(tr.NextRunAt) <= triggerPatience && now.Sub(*tr.LastRunAt) < limitPause(tr, *tr.LastRunAt) {
+	if w, err := waitsToBegin(ctx, h, tr, runs); err != nil {
+		return false
+	} else if w != nil && !w.trial && now.Sub(w.At) > triggerPatience {
+		if tr, runs, err = stopWaiting(ctx, h, tr, w, now); err != nil {
 			return false
 		}
 	}
-	if !tr.Enabled {
+	was := tr
+	if tr, err = triedAgain(ctx, h, tr, runs); err != nil {
+		return false
+	}
+	if tr.Enabled != was.Enabled || tr.State.Retry != was.State.Retry {
+		saveTrigger(ctx, h, tr)
+	}
+	if !tr.Enabled || isTriedAgain(tr) && now.Sub(tr.NextRunAt) <= triggerPatience && now.Sub(*tr.LastRunAt) < limitPause(tr) {
 		return false
 	}
 	if n, why := failedInARow(tr, runs); n >= triggerFailures && tr.Kind != "once" {
@@ -149,7 +138,7 @@ func tendTrigger(ctx context.Context, h *Hub, id domain.TriggerID) (began bool) 
 	if paused {
 		err = waitError{why}
 	} else {
-		began, err = beginRun(ctx, h, tr, runs)
+		began, err = beginRun(ctx, h, &tr, runs)
 	}
 	var wait waitError
 	switch {
@@ -166,24 +155,52 @@ func tendTrigger(ctx context.Context, h *Hub, id domain.TriggerID) (began bool) 
 	return began
 }
 
+// stopWaiting gives up a run that has waited to begin for a day.
+func stopWaiting(ctx context.Context, h *Hub, tr domain.Trigger, w *waitingRun, now time.Time) (domain.Trigger, []store.TriggerRun, error) {
+	n, err := callOff(ctx, h, tr.ID, say.T("%s，等了一天", w.why))
+	if err == nil && n > 0 { // or it has just begun after all
+		next := tr.NextRunAt
+		tr.NextRunAt = w.At
+		tr = didNotRun(tr, "missed", w.why, now)
+		tr.NextRunAt = next
+		saveTrigger(ctx, h, tr)
+	}
+	runs, e := h.store.TriggerRuns(ctx, tr.ID)
+	return tr, runs, cmp.Or(err, e)
+}
+
 // beginRun sends what a task says. The run is on record together with the turn
 // it begins, so began holds even if something goes wrong after that. A task that
-// is due is no longer, whoever sets it off. The caller owns the task.
-func beginRun(ctx context.Context, h *Hub, tr domain.Trigger, runs []store.TriggerRun) (began bool, err error) {
-	if err := canRun(ctx, h, tr); err != nil {
+// is due is no longer, whoever sets it off. The caller owns the task, and nobody else
+// gets into the conversation from before it is looked at until the run is there.
+func beginRun(ctx context.Context, h *Hub, tr *domain.Trigger, runs []store.TriggerRun) (began bool, err error) {
+	if err = cmp.Or(putAway(ctx, h, tr), canRun(ctx, h, *tr)); err != nil {
 		return false, err
 	}
 	now := h.now()
 	key := strings.TrimSpace(tr.CoalesceKey)
-	due := goesByClock(tr) && !tr.NextRunAt.After(now)
-	if err := lastRunOver(ctx, h, tr, runs, !due); err != nil {
+	due := goesByClock(*tr) && !tr.NextRunAt.After(now)
+	if err = lastRunOver(ctx, h, *tr, runs, !due); err != nil {
 		return false, err
 	}
-	into, err := goesOnIn(ctx, h, tr, runs)
+	if due && isTriedAgain(*tr) {
+		held, release := hold(ctx, h, runs[0].Thread)
+		defer release()
+		ctx = held
+		if *tr, err = triedAgain(ctx, h, *tr, runs); err != nil {
+			return false, err
+		}
+		if !tr.Enabled { // the owner's words were on their way
+			saveTrigger(ctx, h, *tr)
+			return false, store.ErrNotDue
+		}
+	}
+	ctx, traces, release, err := occupy(ctx, h, *tr, runs)
 	if err != nil {
 		return false, err
 	}
-	f := store.Firing{Trigger: tr.ID, Key: key, At: now, Trial: true}
+	defer release()
+	f := store.Firing{Trigger: tr.ID, Key: key, Traces: traces, At: now, Trial: true}
 	if due {
 		f.Trial, f.Due, f.Last = false, tr.NextRunAt, tr.Kind == "once"
 		if !f.Last {
@@ -212,7 +229,7 @@ func beginRun(ctx context.Context, h *Hub, tr domain.Trigger, runs []store.Trigg
 	}
 	req := SendRequest{
 		firing:         &f,
-		ThreadID:       into,
+		message:        traces.Message,
 		title:          fmt.Sprintf("%s · %s", tr.Name, now.Local().Format("01-02 15:04")),
 		Channel:        "trigger",
 		ExternalChatID: "trigger:" + string(tr.ID),
@@ -222,28 +239,54 @@ func beginRun(ctx context.Context, h *Hub, tr domain.Trigger, runs []store.Trigg
 		Tier:           cmp.Or(tr.Tier, defaultTaskTier),
 		Prompt:         cmp.Or(strings.TrimSpace(tr.Prompt), tr.Name),
 	}
-	undo, err := h.store.BeforeRun(ctx, tr.ID, into)
-	if err != nil {
+	if tr.State.Left = traces; !traces.New {
+		req.ThreadID = traces.Thread
+	}
+	if err = h.store.UpdateTrigger(ctx, *tr); err != nil {
 		return false, err
 	}
-	res, err := h.Send(ctx, req)
-	if err != nil && !f.Saved {
-		_ = undo(context.WithoutCancel(ctx))
+	_, err = h.startTurn(ctx, req)
+	if !f.Saved {
+		_ = putAway(ctx, h, tr) // or later
+		return false, err
 	}
-	if err == nil && !f.Saved { // the same words wait in that conversation already
-		err = errStillRunning
+	tr.State.Left = domain.TriggerTraces{}
+	_ = h.store.LeaveLine(context.WithoutCancel(ctx), tr.ID) // this is the run it stood in line for
+	h.bus.Publish("trigger.fired", map[string]any{"trigger_id": tr.ID, "thread_id": traces.Thread})
+	return true, err
+}
+
+// occupy picks the conversation a run goes on in, or names a new one, and keeps
+// everybody else out of it until release.
+func occupy(ctx context.Context, h *Hub, tr domain.Trigger, runs []store.TriggerRun) (context.Context, domain.TriggerTraces, func(), error) {
+	at := domain.TriggerTraces{Session: domain.SessionID(domain.NewID("ses")), Message: domain.MessageID(domain.NewID("msg"))}
+	for {
+		into, err := goesOnIn(ctx, h, tr, runs)
+		if err != nil {
+			return ctx, at, nil, err
+		}
+		if at.New = into == ""; at.New {
+			into = domain.ThreadID(domain.NewID("thr"))
+		}
+		if at.Thread = into; ctx.Value(holding{}) == into {
+			return ctx, at, func() {}, nil
+		}
+		held, release := hold(ctx, h, into)
+		if at.New {
+			return held, at, release, nil
+		}
+		if still, err := goesOnIn(held, h, tr, runs); err == nil && still == into {
+			return held, at, release, nil
+		}
+		release() // somebody was faster
 	}
-	if f.Saved {
-		_ = h.store.LeaveLine(context.WithoutCancel(ctx), tr.ID) // this is the run it stood in line for
-		h.bus.Publish("trigger.fired", map[string]any{"trigger_id": tr.ID, "thread_id": res.ThreadID})
-	}
-	return f.Saved, err
 }
 
 // lastRunOver makes a task wait for its own last run, whatever key it has been given
 // since. A press of the button gets in line behind that if the run has a key.
 func lastRunOver(ctx context.Context, h *Hub, tr domain.Trigger, runs []store.TriggerRun, pressed bool) error {
-	busy, err := h.store.TriggerWaits(ctx, tr.ID)
+	kept, err := h.store.KeptRuns(ctx, tr.ID)
+	busy := len(kept) > 0
 	for _, r := range runs {
 		if busy = busy || r.Live; err == nil && r.Live && r.Key != "" && pressed {
 			err = h.store.GetInLine(ctx, r.Key, tr.ID)
@@ -258,12 +301,21 @@ func lastRunOver(ctx context.Context, h *Hub, tr domain.Trigger, runs []store.Tr
 
 // goesOnIn is the conversation a task runs in, or none for a new one.
 func goesOnIn(ctx context.Context, h *Hub, tr domain.Trigger, runs []store.TriggerRun) (tid domain.ThreadID, err error) {
-	if tr.Mode != "enqueue" {
+	if len(runs) > 0 && atLimit(runs[0]) && runs[0].Row > tr.State.Anew {
 		// One that stopped at a limit is not begun over and over beside itself.
-		if len(runs) > 0 && runs[0].ThreadAt == string(domain.SessionPausedQuota) && atLimit(runs[0]) && runs[0].Row > tr.State.Anew {
-			tid = runs[0].Thread
+		more, err := h.store.SaidSince(ctx, runs[0])
+		if err != nil {
+			return "", err
 		}
-		return tid, nil
+		if !more {
+			if !h.AtRest(ctx, runs[0].Thread) {
+				return "", errStillRunning
+			}
+			return runs[0].Thread, nil
+		}
+	}
+	if tr.Mode != "enqueue" {
+		return "", nil
 	}
 	if tid, err = h.store.TriggerThread(ctx, tr); err != nil || tid == "" {
 		return "", err
@@ -329,6 +381,11 @@ func waitTrigger(ctx context.Context, h *Hub, tr domain.Trigger, why string) {
 func heldUp(ctx context.Context, h *Hub, tr domain.Trigger, runs []store.TriggerRun, now time.Time) {
 	due, waits := tr.NextRunAt, tr.State.Waits
 	why, held := say.T("上一轮还没跑完"), time.Duration(0)
+	if w, err := waitsToBegin(ctx, h, tr, runs); err != nil {
+		return
+	} else if w != nil {
+		why = say.T("上一轮还没开始，%s", w.why)
+	}
 	if tr.LastRunAt != nil {
 		held = now.Sub(*tr.LastRunAt)
 	}
@@ -433,7 +490,7 @@ func didNotRun(tr domain.Trigger, kind, why string, now time.Time) domain.Trigge
 	if was := tr.State.Fault; was != nil && was.Kind == kind {
 		fault.First, fault.Times = was.First, was.Times+1
 	}
-	tr.State.Fault, tr.State.Waits = &fault, ""
+	tr.State.Fault, tr.State.Waits, tr.State.Retry.Over = &fault, "", tr.State.Retry.Run != ""
 	tr.LastError = say.T("%s 那次没跑成：%s", tr.NextRunAt.Local().Format("01-02 15:04"), why)
 	return tr
 }
@@ -506,7 +563,10 @@ func (h *Hub) FireTriggerByID(ctx context.Context, id domain.TriggerID) (tr doma
 	}
 	runs, err := h.store.TriggerRuns(ctx, id)
 	if err == nil {
-		_, err = beginRun(ctx, h, tr, runs)
+		tr, err = triedAgain(ctx, h, tr, runs)
+	}
+	if err == nil {
+		_, err = beginRun(ctx, h, &tr, runs)
 	}
 	if skipped = errors.Is(err, errStillRunning); skipped {
 		err = nil
@@ -515,33 +575,6 @@ func (h *Hub) FireTriggerByID(ctx context.Context, id domain.TriggerID) (tr doma
 		tr = now
 	}
 	return tr, skipped, err
-}
-
-// callOff is for a task the owner turns off or deletes. The button may have been
-// pressed once more during a run, and a run may still wait for its device to have
-// room. Neither begins after that. One that is at work goes on.
-func callOff(ctx context.Context, h *Hub, id domain.TriggerID) error {
-	if err := h.store.LeaveLine(ctx, id); err != nil {
-		return err
-	}
-	runs, err := h.store.TriggerRuns(ctx, id)
-	for _, r := range runs {
-		if !r.Live {
-			continue
-		}
-		turns, err := h.store.LiveTurns(ctx, r.Thread)
-		if err != nil {
-			return err
-		}
-		for _, d := range turns {
-			if d.State == "queued" && d.Item.InputID == r.Message {
-				if _, err := stopTurn(ctx, h, d, "task turned off"); err != nil {
-					return err
-				}
-			}
-		}
-	}
-	return err
 }
 
 // runsAgain tells whether a task goes off by itself once what is in its way is over.
@@ -573,7 +606,10 @@ func takeTurn(ctx context.Context, h *Hub, p store.TriggerPlace) {
 	}
 	runs, err := h.store.TriggerRuns(ctx, p.Trigger)
 	if err == nil {
-		_, err = beginRun(ctx, h, tr, runs)
+		tr, err = triedAgain(ctx, h, tr, runs)
+	}
+	if err == nil {
+		_, err = beginRun(ctx, h, &tr, runs)
 	}
 	var wait waitError
 	switch {

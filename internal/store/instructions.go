@@ -194,13 +194,7 @@ func (s *Store) QueueDelivery(ctx context.Context, d Delivery) error {
 		return fmt.Errorf("instruction already dispatched or not bound")
 	}
 	if d.CoalesceKey != "" && d.From == "" {
-		waited := len(d.Followups) > 0 // and gave the key back meanwhile
-		if waited {
-			if _, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO trigger_runs(key,trigger_id,state) VALUES(?,?,'reserved')`, d.CoalesceKey, it.Firing.Trigger); err != nil {
-				return err
-			}
-		}
-		if err = bindTrigger(ctx, tx, d.CoalesceKey, it.SessionID); err != nil && !waited {
+		if err = bindTrigger(ctx, tx, d.CoalesceKey, it.SessionID); err != nil {
 			return err
 		}
 	}
@@ -448,7 +442,6 @@ type Followup struct {
 	Past     string           `json:"past,omitempty"`     // the turn whose bad end does not hold it back
 	Narrower bool             `json:"narrower,omitempty"` // Past is being stopped because this takes rights away
 	Request  string           `json:"-"`                  // all it takes to send it
-	Firing   *Firing          `json:"-"`                  // of the scheduled task that said it
 }
 
 const (
@@ -461,22 +454,8 @@ const (
 
 func (s *Store) AddFollowup(ctx context.Context, f Followup) error {
 	raw, err := json.Marshal(f)
-	if err != nil {
-		return err
-	}
-	tx, err := s.writer.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-	if _, err = tx.ExecContext(ctx, `INSERT INTO instructions(id,source,item,queue_json,updated_at) VALUES(?,'followup',?,?,?)`, f.ID, string(raw), f.Request, nowRFC3339()); err != nil {
-		return err
-	}
-	if err = f.Firing.save(ctx, tx); err != nil {
-		return err
-	}
-	if err = tx.Commit(); err == nil && f.Firing != nil {
-		f.Firing.Saved = true
+	if err == nil {
+		_, err = s.writer.ExecContext(ctx, `INSERT INTO instructions(id,source,item,queue_json,updated_at) VALUES(?,'followup',?,?,?)`, f.ID, string(raw), f.Request, nowRFC3339())
 	}
 	return err
 }

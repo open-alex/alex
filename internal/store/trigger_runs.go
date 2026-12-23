@@ -292,51 +292,28 @@ func (s *Store) DeleteTrigger(ctx context.Context, id domain.TriggerID) error {
 	return err
 }
 
-// BeforeRun notes how the conversations of a task are. If its run then does not get
-// as far as being on record, undo leaves nothing of it there: whatever was in the way
-// may be there the next time as well.
-func (s *Store) BeforeRun(ctx context.Context, id domain.TriggerID, into domain.ThreadID) (undo func(context.Context) error, err error) {
-	var threads, sessions, messages int64
-	var status, slot, last, was string
-	if err = s.reader.QueryRowContext(ctx, `SELECT (SELECT COALESCE(MAX(rowid),0) FROM threads),(SELECT COALESCE(MAX(rowid),0) FROM sessions),(SELECT COALESCE(MAX(rowid),0) FROM messages)`).Scan(&threads, &sessions, &messages); err != nil {
-		return nil, err
+// PutAway takes out of a conversation what a run of a task left there without getting
+// on record, by its own numbers, and forgets about it.
+func (s *Store) PutAway(ctx context.Context, id domain.TriggerID, left domain.TriggerTraces) error {
+	tx, err := s.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return err
 	}
-	if into != "" {
-		if err = s.reader.QueryRowContext(ctx, `SELECT t.status,t.slot_state,s.id,s.status FROM threads t JOIN sessions s ON s.thread_id=t.id WHERE t.id=? ORDER BY rtrim(s.created_at,'Z') DESC,s.rowid DESC LIMIT 1`, into).Scan(&status, &slot, &last, &was); err != nil {
-			return nil, err
-		}
-	}
-	return func(ctx context.Context) error {
-		tx, err := s.writer.BeginTx(ctx, nil)
-		if err != nil {
+	defer func() { _ = tx.Rollback() }()
+	const lost = ` AND NOT EXISTS(SELECT 1 FROM instructions WHERE session_id=?2 OR json_extract(item,'$.firing.message')=?3)`
+	for _, q := range []string{
+		`DELETE FROM messages WHERE thread_id=?1 AND (id=?3 OR session_id=?2)` + lost,
+		`DELETE FROM sessions WHERE thread_id=?1 AND id=?2` + lost,
+		`DELETE FROM threads WHERE id=?1 AND ?4 AND NOT EXISTS(SELECT 1 FROM messages WHERE thread_id=?1) AND NOT EXISTS(SELECT 1 FROM sessions WHERE thread_id=?1)`,
+	} {
+		if _, err = tx.ExecContext(ctx, q, left.Thread, left.Session, left.Message, left.New); err != nil {
 			return err
 		}
-		defer func() { _ = tx.Rollback() }()
-		const own = ` IN (SELECT t.id FROM ` + triggerThreads + `?1)`
-		found := int64(0)
-		for i, q := range []struct {
-			sql  string
-			args []any
-		}{
-			{`DELETE FROM sessions WHERE rowid>?2 AND thread_id` + own + ` AND NOT EXISTS(SELECT 1 FROM instructions i WHERE i.session_id=sessions.id)`, []any{id, sessions}},
-			{`DELETE FROM messages WHERE rowid>?2 AND thread_id` + own + ` AND (sender_id='trigger' OR session_id<>'' AND NOT EXISTS(SELECT 1 FROM sessions s WHERE s.id=messages.session_id))
- AND NOT EXISTS(SELECT 1 FROM instructions i WHERE json_extract(i.item,'$.input_message_id')=messages.id)`, []any{id, messages}},
-			{`DELETE FROM threads WHERE rowid>?2 AND id` + own + ` AND NOT EXISTS(SELECT 1 FROM messages m WHERE m.thread_id=threads.id)`, []any{id, threads}},
-			{`UPDATE sessions SET status=?2 WHERE id=?1`, []any{last, was}},
-			{`UPDATE threads SET status=?2,slot_state=?3 WHERE id=?1`, []any{into, status, slot}},
-		} {
-			if i == 3 && found == 0 {
-				return nil // it did not even get that far
-			}
-			res, err := tx.ExecContext(ctx, q.sql, q.args...)
-			if err != nil {
-				return err
-			}
-			n, _ := res.RowsAffected()
-			found += n
-		}
-		return tx.Commit()
-	}, nil
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE triggers SET state_json=json_remove(state_json,'$.left') WHERE id=? AND state_json<>''`, id); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // Firing is a scheduled task going off once. It is saved together with the turn
@@ -348,6 +325,8 @@ type Firing struct {
 	Message domain.MessageID `json:"message,omitempty"` // what the task said
 	Key     string           `json:"key,omitempty"`     // no two tasks with the same one run at a time
 	Trial   bool             `json:"trial,omitempty"`   // the owner just tries it out
+
+	Traces domain.TriggerTraces `json:"-"` // what it is called until it is on record
 
 	At    time.Time `json:"-"` // now
 	Due   time.Time `json:"-"` // the time that is used up, unless it is a trial
@@ -363,13 +342,29 @@ func (f *Firing) Holds() string {
 	return f.Key
 }
 
+// NewThread is what the conversation is called that a turn begins, or empty for any name.
+func (f *Firing) NewThread() domain.ThreadID {
+	if f == nil {
+		return ""
+	}
+	return f.Traces.Thread
+}
+
+// NewSession does the same for the session, which always needs one.
+func (f *Firing) NewSession() domain.SessionID {
+	if f == nil {
+		return domain.SessionID(domain.NewID("ses"))
+	}
+	return cmp.Or(f.Traces.Session, domain.SessionID(domain.NewID("ses")))
+}
+
 func (f *Firing) save(ctx context.Context, tx *sql.Tx) error {
 	if f == nil || f.Saved {
 		return nil
 	}
 	const off = `json_extract(NULLIF(state_json,''),'$.fault.kind')='stopped'` // and still is, for the same reason
 	res, err := tx.ExecContext(ctx, `UPDATE triggers SET run_count=run_count+1,last_run_at=?1,last_error=CASE WHEN `+off+` THEN last_error ELSE '' END,
- state_json=COALESCE(json_remove(NULLIF(state_json,''),'$.waits','$.skipped','$.held',CASE WHEN `+off+` THEN '$.waits' ELSE '$.fault' END),''),
+ state_json=COALESCE(json_remove(NULLIF(state_json,''),'$.waits','$.skipped','$.held','$.left',CASE WHEN `+off+` THEN '$.waits' ELSE '$.fault' END),''),
  next_run_at=CASE WHEN ?2='' OR ?4 THEN next_run_at ELSE ?3 END,enabled=CASE WHEN ?2<>'' AND ?4 THEN 0 ELSE enabled END
  WHERE id=?5 AND (?2='' OR next_run_at=?2 AND enabled=1 AND paused_by_restore=0)`, dueTime(f.At), f.due(), dueTime(f.Next), f.Last, f.Trigger)
 	if err != nil {
@@ -393,17 +388,17 @@ var ErrNotDue = say.Errorf("这个任务刚刚改过或者已经跑过了，看�
 
 // TriggerRun is one run of a scheduled task, whoever carried it out in the end.
 type TriggerRun struct {
-	Message  domain.MessageID // what the task said to begin it
-	Row      int64            // of that message, see TriggerState
-	Thread   domain.ThreadID
-	ThreadAt string // how the conversation stands
-	Status   string // of its instruction: in_flight, done, failed, interrupted, needs_review
-	Live     bool
-	Key      string // it holds
-	Trial    bool   // begun by hand, ahead of its time
-	Reply    domain.MessageID
-	Failure  string // what the executor said when it broke off
-	At       time.Time
+	Message domain.MessageID // what the task said to begin it
+	Row     int64            // of that message, see TriggerState
+	Thread  domain.ThreadID
+	Status  string // of its instruction: in_flight, done, failed, interrupted, needs_review
+	Live    bool
+	Queued  bool   // it has not left for its device yet
+	Key     string // it holds
+	Trial   bool   // begun by hand, ahead of its time
+	Reply   domain.MessageID
+	Failure string // what the executor said when it broke off
+	At      time.Time
 }
 
 const triggerThreads = `chats c JOIN threads t ON t.chat_id=c.id WHERE c.channel='trigger' AND c.external_chat_id='trigger:'||`
@@ -411,9 +406,9 @@ const triggerThreads = `chats c JOIN threads t ON t.chat_id=c.id WHERE c.channel
 // TriggerRuns lists the latest runs of a task, the last one first. Of a run that
 // another executor took over, what that one made of it counts.
 func (s *Store) TriggerRuns(ctx context.Context, id domain.TriggerID) ([]TriggerRun, error) {
-	rows, err := s.reader.QueryContext(ctx, `WITH talk AS (SELECT t.id,t.status FROM `+triggerThreads+`?1 ORDER BY t.rowid DESC LIMIT 50),
+	rows, err := s.reader.QueryContext(ctx, `WITH talk AS (SELECT t.id FROM `+triggerThreads+`?1 ORDER BY t.rowid DESC LIMIT 50),
 latest AS (SELECT i.rowid AS n FROM talk JOIN sessions s ON s.thread_id=talk.id JOIN instructions i ON i.session_id=s.id WHERE json_extract(i.item,'$.firing.trigger')=?1 ORDER BY i.rowid DESC LIMIT 100)
-SELECT m.id,m.rowid,talk.id,talk.status,i.status,i.status='in_flight' AND (`+turnIsLive+`),i.coalesce_key,COALESCE(json_extract(i.item,'$.firing.trial'),0),COALESCE(json_extract(i.item,'$.reply_message_id'),''),
+SELECT m.id,m.rowid,talk.id,i.status,i.status='in_flight' AND (`+turnIsLive+`),i.status='in_flight' AND i.delivery='queued',i.coalesce_key,COALESCE(json_extract(i.item,'$.firing.trial'),0),COALESCE(json_extract(i.item,'$.reply_message_id'),''),
  CASE WHEN i.status='failed' THEN COALESCE((SELECT e.content FROM messages e WHERE e.thread_id=talk.id AND e.session_id=s.id AND e.rowid>m.rowid AND e.sender_type='system' AND e.content LIKE '[error%' ORDER BY e.rowid LIMIT 1),'') ELSE '' END,
  COALESCE(json_extract(i.item,'$.processed_at'),json_extract(i.item,'$.enqueued_at'),m.created_at)
 FROM latest JOIN instructions i ON i.rowid=latest.n JOIN sessions s ON s.id=i.session_id JOIN talk ON talk.id=s.thread_id
@@ -428,7 +423,7 @@ ORDER BY i.rowid DESC`, id)
 	for rows.Next() {
 		var r TriggerRun
 		var at string
-		if err := rows.Scan(&r.Message, &r.Row, &r.Thread, &r.ThreadAt, &r.Status, &r.Live, &r.Key, &r.Trial, &r.Reply, &r.Failure, &at); err != nil {
+		if err := rows.Scan(&r.Message, &r.Row, &r.Thread, &r.Status, &r.Live, &r.Queued, &r.Key, &r.Trial, &r.Reply, &r.Failure, &at); err != nil {
 			return nil, err
 		}
 		if r.At = parseTime(at); !seen[r.Message] {
@@ -439,11 +434,22 @@ ORDER BY i.rowid DESC`, id)
 	return out, rows.Err()
 }
 
-// TriggerWaits tells whether what a task said lies in one of its conversations
-// and goes out by itself.
-func (s *Store) TriggerWaits(ctx context.Context, id domain.TriggerID) (waits bool, err error) {
-	err = s.reader.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM instructions WHERE source='followup' AND status IN ('held','sending') AND json_extract(queue_json,'$.firing.trigger')=?)`, id).Scan(&waits)
-	return waits, err
+// SaidSince tells whether anything was said in the conversation of a run after it
+// began, whoever said it and whatever came of it, or waits to be said. Another executor
+// that takes the run over only repeats its words. A conversation that goes on in a
+// terminal is not Alex's to say.
+func (s *Store) SaidSince(ctx context.Context, r TriggerRun) (said bool, err error) {
+	err = s.reader.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM messages WHERE thread_id=?1 AND rowid>?2 AND sender_type='user' AND sender_id<>'handoff')
+ OR EXISTS(SELECT 1 FROM instructions WHERE source='followup' AND status IN ('held','sending','unsent') AND json_extract(item,'$.thread_id')=?1 AND json_extract(item,'$.message')<>?3
+  AND rowid>(SELECT MIN(rowid) FROM instructions WHERE json_extract(item,'$.firing.message')=?3))
+ OR EXISTS(SELECT 1 FROM threads WHERE id=?1 AND status=?4)`, r.Thread, r.Row, r.Message, domain.SessionDetachedExternal).Scan(&said)
+	return said, err
+}
+
+// KeptRuns lists what a task has said that lies in one of its conversations and goes out
+// by itself.
+func (s *Store) KeptRuns(ctx context.Context, id domain.TriggerID) ([]Followup, error) {
+	return s.followups(ctx, `status IN ('held','sending') AND json_extract(queue_json,'$.firing.trigger')=? ORDER BY rowid`, id)
 }
 
 func (s *Store) RecordTriggerExecution(ctx context.Context, id domain.TriggerID, nextRunAt time.Time, lastErr string, incRun, incCoalesced int) error {

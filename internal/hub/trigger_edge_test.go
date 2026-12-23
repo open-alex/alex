@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -682,6 +683,36 @@ func TestChangingTheKeyDoesNotLetATaskRunBesideItself(t *testing.T) {
 				mac.noMore(runs)
 			})
 		}
+	}
+}
+
+// The key is changed while a run goes on. That run has the one it began with until it is
+// over: others with that one wait for it, and those with the new one do not.
+func TestRunHasTheKeyItBeganWith(t *testing.T) {
+	h, mac := ownerDesk(t)
+	setTestNow(h, evening(0))
+	ids := []domain.TriggerID{}
+	for i, c := range []struct{ key, at string }{{"nightly", "5 20 * * *"}, {"nightly", "10 20 * * *"}, {"weekly", "15 20 * * *"}} {
+		ids = append(ids, newTask(t, h, map[string]any{"name": fmt.Sprintf("任务 %d", i+1), "kind": "cron", "schedule_expr": c.at, "coalesce_key": c.key, "prompt": fmt.Sprintf("做第 %d 件", i+1)}))
+	}
+	clocked(t, h, evening(5))
+	first := mac.dispatched(1)
+	if _, code, said := schedule(t, h, "PATCH", "/"+string(ids[0]), map[string]any{"coalesce_key": "weekly"}); code != http.StatusOK {
+		t.Fatalf("%d %s", code, said)
+	}
+	if n := clocked(t, h, evening(10)); n != 0 {
+		t.Fatalf("%d runs beside the one that has its key", n)
+	}
+	if v := listed(t, h, ids[1]); !strings.Contains(v.Waiting, "任务 1") {
+		t.Errorf("the one that waits says %q", v.Waiting)
+	}
+	if n := clocked(t, h, evening(15)); n != 1 || mac.dispatched(2).UserPrompt != "做第 3 件" {
+		t.Fatalf("%d runs with the other key", n)
+	}
+	mac.done(first)
+	settled(t, h, first.ThreadID)
+	if n := clocked(t, h, evening(16)); n != 1 || mac.dispatched(3).UserPrompt != "做第 2 件" {
+		t.Fatalf("%d runs after it", n)
 	}
 }
 

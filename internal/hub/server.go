@@ -397,15 +397,7 @@ type SendResult struct {
 // startTurn begins the next turn of a conversation that is at rest, or adds to
 // the one under way. Send decides which.
 func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error) {
-	if req.modelPrompt == "" {
-		req.modelPrompt = req.Prompt
-	}
-	if req.Channel == "" {
-		req.Channel = "cli"
-	}
-	if req.ExternalChatID == "" {
-		req.ExternalChatID = "main"
-	}
+	req.modelPrompt, req.Channel, req.ExternalChatID = cmp.Or(req.modelPrompt, req.Prompt), cmp.Or(req.Channel, "cli"), cmp.Or(req.ExternalChatID, "main")
 	rtCfg := h.GetRuntimeConfig(ctx)
 	if req.PermissionMode == "" {
 		if rtCfg.DefaultPermission != "" {
@@ -646,6 +638,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 			title = string([]rune(title)[:48]) + "..."
 		}
 		th, err = h.store.CreateThread(ctx, domain.Thread{
+			ID:           req.firing.NewThread(),
 			ChatID:       chat.ID,
 			AgentID:      ag.ID,
 			PersonaID:    per.ID,
@@ -821,7 +814,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 		sess = *priorSess
 		snap = FreezePrefix(sess.ID, ag.SystemPrompt, personaStyle(per))
 	} else {
-		snap = FreezePrefix(domain.SessionID(domain.NewID("ses")), ag.SystemPrompt, personaStyle(per))
+		snap = FreezePrefix(req.firing.NewSession(), ag.SystemPrompt, personaStyle(per))
 	}
 
 	wdKey := WorkdirLockKey(node.ID, workdir)
@@ -947,7 +940,9 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 		Dispatch:     dispatch,
 	}
 	if err := h.queueTurn(ctx, turn, th.MissionID, inputMsg, req, external || privateContext != "" || note != "" || rules != "" || len(skills) > 0); err != nil {
-		closeUnsent(ctx, h, turn, err)
+		if h.releaseWorkdir(sess.ID); req.firing == nil || req.firing.Saved { // or whoever began it takes out what is there
+			closeUnsent(ctx, h, turn, err)
+		}
 		return SendResult{}, err
 	}
 	letGo(ctx, h, priorSess, sess.ID)

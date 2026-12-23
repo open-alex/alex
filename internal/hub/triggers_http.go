@@ -34,6 +34,17 @@ type taskPast struct {
 }
 
 func showTrigger(ctx context.Context, h *Hub, tr domain.Trigger) (v taskView, err error) {
+	runs, err := h.store.TriggerRuns(ctx, tr.ID)
+	if err != nil {
+		return v, err
+	}
+	waits, err := waitsToBegin(ctx, h, tr, runs)
+	if err != nil {
+		return v, err
+	}
+	if tr, err = triedAgain(ctx, h, tr, runs); err != nil {
+		return v, err
+	}
 	now := h.now()
 	if goesByClock(tr) && !tr.NextRunAt.After(now) && tr.State.Waits != "" {
 		at := tr.NextRunAt.Local().Format("15:04")
@@ -45,10 +56,17 @@ func showTrigger(ctx context.Context, h *Hub, tr domain.Trigger) (v taskView, er
 	// Carry the Hub's UTC offset: the page shows this clock time whatever the browser's zone is.
 	tr.NextRunAt = tr.NextRunAt.Local()
 	tr.Enabled = tr.Enabled && (byClock(tr.Kind) || tr.Kind == "condition")
+	if tr.Kind == "once" { // its time is used up, but there may still be something to turn off
+		on := func(run domain.MessageID) bool { return tr.State.Retry != domain.TriggerRetry{Run: run, Over: true} }
+		tr.Enabled = tr.Enabled || waits != nil && on(waits.run) || len(runs) > 0 && runs[0].Live && on(runs[0].Message)
+	}
 	v.Trigger = tr
-	runs, err := h.store.TriggerRuns(ctx, tr.ID)
-	if err != nil || len(runs) == 0 {
-		return v, err
+	if waits != nil {
+		v.LastRun = &waits.taskPast
+		return v, nil
+	}
+	if len(runs) == 0 {
+		return v, nil
 	}
 	r := runs[0]
 	v.LastRun = &taskPast{Thread: r.Thread, Status: r.Status, At: r.At.Local()}
@@ -74,18 +92,23 @@ func showTrigger(ctx context.Context, h *Hub, tr domain.Trigger) (v taskView, er
 
 // readTrigger overlays what the caller sent on tr, as far as it is his to change.
 // The rest he may send along as he got it. A field that is misspelt must not pass
-// for one that was saved.
-func readTrigger(body io.Reader, tr *domain.Trigger) error {
+// for one that was saved. Whether the task is to be on is left to the caller, and nil
+// if nothing is said about that.
+func readTrigger(body io.Reader, tr *domain.Trigger) (on *bool, err error) {
 	d := json.NewDecoder(body)
 	d.DisallowUnknownFields()
-	sent := taskView{Trigger: *tr}
+	var sent struct {
+		taskView
+		Enabled *bool `json:"enabled"`
+	}
+	sent.Trigger = *tr
 	sent.LastRunAt = nil // or it would be written over in place
 	if err := d.Decode(&sent); err != nil {
-		return say.Errorf("这个请求读不懂：%w", err)
+		return nil, say.Errorf("这个请求读不懂：%w", err)
 	}
 	tr.Name, tr.Kind, tr.ScheduleExpr, tr.Prompt, tr.Tier, tr.TargetNode = sent.Name, sent.Kind, sent.ScheduleExpr, sent.Prompt, sent.Tier, sent.TargetNode
-	tr.Mode, tr.CoalesceKey, tr.ProjectID, tr.Report, tr.Enabled = sent.Mode, sent.CoalesceKey, sent.ProjectID, sent.Report, sent.Enabled
-	return nil
+	tr.Mode, tr.CoalesceKey, tr.ProjectID, tr.Report = sent.Mode, sent.CoalesceKey, sent.ProjectID, sent.Report
+	return sent.Enabled, nil
 }
 
 // canRun refuses a task that no waiting can mend. A device may be away now and
@@ -121,11 +144,37 @@ func checkTrigger(ctx context.Context, h *Hub, tr domain.Trigger) error {
 	return nil
 }
 
-// startOver is for a task the owner has changed or turned on. What went wrong
-// before was with the one it used to be. Where an answer goes is settled when
-// there is one, so a run that goes on is not counted with those before.
-func startOver(ctx context.Context, h *Hub, was, tr domain.Trigger) (domain.Trigger, error) {
+// changeTrigger works out what the owner makes of a task, and what it was. He goes by
+// what the page shows: a reminder is on as long as anything may still come of it.
+func changeTrigger(ctx context.Context, h *Hub, tr domain.Trigger, body io.Reader) (was, now domain.Trigger, off bool, err error) {
+	shown, err := showTrigger(ctx, h, tr)
+	runs, e := h.store.TriggerRuns(ctx, tr.ID)
+	if err = cmp.Or(err, e); err != nil {
+		return tr, tr, false, err
+	}
+	if was, err = triedAgain(ctx, h, tr, runs); err != nil {
+		return tr, tr, false, err
+	}
+	now = was
+	on, err := readTrigger(body, &now)
+	if off = on != nil && !*on; off {
+		now.Enabled = false
+	} else if on != nil && !shown.Enabled || shown.Enabled && (now.Kind != was.Kind || now.ScheduleExpr != was.ScheduleExpr) {
+		now.Enabled = true
+	}
+	return was, now, off, err
+}
+
+// startOver is for a task the owner has changed. What went wrong before was with the one
+// it used to be. Where an answer goes is settled when there is one, so a run that goes
+// on is not counted with those before. anew means that he turned it on or off or gave it
+// another time: then a run that met a limit is not tried again either.
+func startOver(ctx context.Context, h *Hub, was, tr domain.Trigger, anew bool) (domain.Trigger, error) {
 	runs, err := h.store.TriggerRuns(ctx, was.ID)
+	kept, e := h.store.KeptRuns(ctx, was.ID)
+	if err = cmp.Or(err, e); err != nil {
+		return tr, err
+	}
 	var last, answered int64
 	if len(runs) > 0 {
 		last = runs[0].Row
@@ -133,8 +182,16 @@ func startOver(ctx context.Context, h *Hub, was, tr domain.Trigger) (domain.Trig
 	if i := slices.IndexFunc(runs, func(r store.TriggerRun) bool { return !r.Live }); i >= 0 {
 		answered = runs[i].Row
 	}
-	if tr.Enabled || was.Enabled {
+	if (tr.Enabled || was.Enabled) && (anew || !isTriedAgain(tr)) {
 		tr.State.Counted, tr.State.Fault, tr.State.Waits, tr.State.Skipped, tr.State.Held, tr.LastError = last, nil, "", 0, time.Time{}, ""
+	}
+	if anew {
+		tr.State.Counted = last // a run that is taken back does not bring up the one before
+		if len(kept) > 0 {
+			tr.State.Retry = domain.TriggerRetry{Run: kept[0].Message, Over: true}
+		} else if len(runs) > 0 {
+			tr.State.Retry = domain.TriggerRetry{Run: runs[0].Message, Over: true}
+		}
 	}
 	if tr.ProjectID != was.ProjectID {
 		tr.State.Anew = last
@@ -142,7 +199,7 @@ func startOver(ctx context.Context, h *Hub, was, tr domain.Trigger) (domain.Trig
 	if tr.Report != was.Report {
 		tr.State.Told = answered
 	}
-	return tr, err
+	return tr, nil
 }
 
 // onlyOwner keeps tasks to the owner: they write to his private chat and work with
@@ -150,7 +207,7 @@ func startOver(ctx context.Context, h *Hub, was, tr domain.Trigger) (domain.Trig
 func onlyOwner(h *Hub, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && !h.ownerWorkspace(r) {
-			http.Error(w, say.T("定时任务只有本人能管理。请用本人网页，或在运行 Hub 的设备上用 alex trigger"), http.StatusForbidden)
+			http.Error(w, say.T("定时任务只有本人能管理。请用本人网页，或在装着 Alex 的那台设备上用 alex trigger"), http.StatusForbidden)
 			return
 		}
 		next(w, r)
@@ -174,13 +231,13 @@ func triggerRoutes(h *Hub, mux *http.ServeMux) {
 		}
 		writeJSON(w, http.StatusOK, v)
 	}
-	save := func(w http.ResponseWriter, r *http.Request, was, tr domain.Trigger) {
-		tr, err := startOver(r.Context(), h, was, tr)
+	save := func(w http.ResponseWriter, r *http.Request, was, tr domain.Trigger, anew bool, off string) {
+		tr, err := startOver(r.Context(), h, was, tr, anew)
 		if err == nil {
 			err = h.store.UpdateTrigger(r.Context(), tr)
 		}
-		if err == nil && was.Enabled && !tr.Enabled { // one that is off because its time is used up may still wait to run by hand
-			err = callOff(context.WithoutCancel(r.Context()), h, tr.ID)
+		if err == nil && off != "" {
+			_, err = callOff(context.WithoutCancel(r.Context()), h, tr.ID, off)
 		}
 		if err != nil {
 			notDone(w, err, http.StatusInternalServerError)
@@ -205,8 +262,9 @@ func triggerRoutes(h *Hub, mux *http.ServeMux) {
 			writeJSON(w, http.StatusOK, map[string]any{"triggers": views})
 		case http.MethodPost:
 			var req domain.Trigger
-			err := readTrigger(r.Body, &req)
+			on, err := readTrigger(r.Body, &req)
 			if err == nil {
+				req.Enabled = on != nil && *on
 				err = checkTrigger(r.Context(), h, req)
 			}
 			if err == nil {
@@ -294,24 +352,41 @@ func triggerRoutes(h *Hub, mux *http.ServeMux) {
 				notDone(w, err, http.StatusBadRequest)
 				return
 			}
-			save(w, r, was, tr)
+			save(w, r, was, tr, true, "")
 		case r.Method == http.MethodGet:
 			show(w, r, tr)
 		case r.Method == http.MethodPatch || r.Method == http.MethodPut:
-			err := readTrigger(r.Body, &tr)
+			was, tr, off, err := changeTrigger(r.Context(), h, tr, r.Body)
+			moved := tr.Kind != was.Kind || tr.ScheduleExpr != was.ScheduleExpr || tr.Enabled && !was.Enabled
 			if err == nil && (tr.Enabled || tr.Tier != was.Tier || tr.TargetNode != was.TargetNode || tr.ProjectID != was.ProjectID || tr.Report != was.Report) {
 				err = checkTrigger(r.Context(), h, tr)
 			}
-			if err == nil && (tr.Kind != was.Kind || tr.ScheduleExpr != was.ScheduleExpr || tr.Enabled && !was.Enabled) {
+			if err == nil && moved {
 				tr.NextRunAt, err = computeInitialNextRun(tr.Kind, tr.ScheduleExpr, h.now())
 			}
 			if err != nil {
 				notDone(w, err, http.StatusBadRequest)
 				return
 			}
-			save(w, r, was, tr)
+			why := ""
+			if off {
+				why = say.T("你停用了这个任务")
+			} else if moved && was.Kind == "once" { // it is not wanted for the time before
+				why = say.T("你给这个任务换了时间")
+			}
+			save(w, r, was, tr, moved || off, why)
 		case r.Method == http.MethodDelete:
-			err := callOff(context.WithoutCancel(r.Context()), h, tid)
+			tr.Enabled = false
+			err := putAway(r.Context(), h, &tr)
+			if err == nil {
+				tr, err = startOver(r.Context(), h, was, tr, true)
+			}
+			if err == nil { // from here on nothing of it begins any more
+				err = h.store.UpdateTrigger(r.Context(), tr)
+			}
+			if err == nil {
+				_, err = callOff(context.WithoutCancel(r.Context()), h, tid, say.T("你删掉了这个任务"))
+			}
 			if err == nil {
 				err = h.store.DeleteTrigger(r.Context(), tid)
 			}

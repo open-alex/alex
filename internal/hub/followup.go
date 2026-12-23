@@ -173,11 +173,8 @@ func keepWords(ctx context.Context, h *Hub, req SendRequest, last domain.Session
 	req.modelPrompt = cmp.Or(req.modelPrompt, req.Prompt)
 	req.PermissionMode = cmp.Or(req.PermissionMode, last.PermissionMode)
 	res := SendResult{ChatID: th.ChatID, ThreadID: th.ID, Held: true}
-	if req.firing != nil && slices.ContainsFunc(waiting, func(f store.Followup) bool { return alike(unpack(f), req) && f.Text == req.Prompt }) {
-		return res, nil // a schedule that comes round faster than its work gets done
-	}
 	f := store.Followup{ID: domain.NewID("flw"), ThreadID: th.ID, Key: req.ExternalMsgID, Text: req.Prompt, Status: store.FollowupHeld,
-		At: h.now(), Message: domain.MessageID(domain.NewID("msg")), Request: pack(asBefore(ctx, h, req, last)), Firing: req.firing}
+		At: h.now(), Message: domain.MessageID(domain.NewID("msg")), Request: pack(asBefore(ctx, h, req, last))}
 	var cur store.MissionMailboxItem
 	if len(turns) > 0 {
 		cur = turns[len(turns)-1].Item
@@ -203,7 +200,7 @@ func keepWords(ctx context.Context, h *Hub, req SendRequest, last domain.Session
 			return res, nil
 		}
 	}
-	if len(waiting) == 0 && f.Past == "" && cur.ID != "" && last.Status == domain.SessionRunning && hearsMidTurn(last.Harness) && len(req.AssetIDs) == 0 && !req.ForceNewSession && req.firing == nil {
+	if len(waiting) == 0 && f.Past == "" && cur.ID != "" && last.Status == domain.SessionRunning && hearsMidTurn(last.Harness) && len(req.AssetIDs) == 0 && !req.ForceNewSession {
 		f.Turn = cur.ID
 		req.adding, req.followup, req.message = &f, f.ID, f.Message
 		if into, err := h.startTurn(ctx, req); err == nil {
@@ -369,7 +366,7 @@ func sendHeld(ctx context.Context, h *Hub, tid domain.ThreadID) (SendResult, []s
 	}
 	if !never && last.State != "done" && status != string(domain.SessionCompleted) {
 		held = slices.DeleteFunc(held, func(f store.Followup) bool {
-			if f.Past == last.Item.ID {
+			if f.Past == last.Item.ID || unpack(f).firing != nil { // a task does not go by what came before it
 				return false
 			}
 			giveBack(ctx, h, f, badEnd(last, domain.SessionStatus(status)))
@@ -382,9 +379,11 @@ func sendHeld(ctx context.Context, h *Hub, tid domain.ThreadID) (SendResult, []s
 			n++
 		}
 		if awaits(ctx, h, held[0]) == "" {
-			if paused, _ := h.IsBudgetPaused(ctx); !paused || unpack(held[0]).firing == nil {
+			if release, ok := itsTurn(ctx, h, unpack(held[0]).firing); ok {
 				res, ids, err := sendTogether(ctx, h, held[:n])
-				if err != nil {
+				if release(); err != nil && unpack(held[0]).firing != nil {
+					return SendResult{}, nil // see giveBack
+				} else if err != nil {
 					return sendHeld(ctx, h, tid)
 				}
 				return res, ids
@@ -411,8 +410,12 @@ func sendTogether(ctx context.Context, h *Hub, list []store.Followup) (SendResul
 	case errors.Is(err, store.ErrStopped): // it stands in the conversation as any other turn that was stopped
 		res = SendResult{ThreadID: req.ThreadID, RouteAction: "status_reply", StatusText: err.Error()}
 	case err != nil:
+		why := failureReason(ctx, h, err)
+		if req.firing != nil {
+			why = whyNot(domain.Trigger{ID: req.firing.Trigger, LastError: list[0].Why}, err)
+		}
 		for _, f := range list {
-			giveBack(ctx, h, f, failureReason(ctx, h, err))
+			giveBack(ctx, h, f, why)
 		}
 		return res, nil, err
 	default:
@@ -425,6 +428,13 @@ func sendTogether(ctx context.Context, h *Hub, list []store.Followup) (SendResul
 
 // giveBack leaves it to whoever said it whether it is sent after all.
 func giveBack(ctx context.Context, h *Hub, f store.Followup, why string) {
+	if unpack(f).firing != nil { // nobody is there to say it again
+		if f.Status == store.FollowupHeld { // or its turn is on record and tells how that went
+			f.Why = why
+			_, _ = h.store.MoveFollowup(ctx, f, store.FollowupHeld) // tried again until stopWaiting
+		}
+		return
+	}
 	f.Status, f.Why, f.Turn = store.FollowupUnsent, why, ""
 	if ok, err := h.store.MoveFollowup(ctx, f, store.FollowupHeld, store.FollowupSending, store.FollowupSent); err != nil || !ok {
 		return
@@ -509,6 +519,9 @@ func followupNote(ctx context.Context, h *Hub, f store.Followup, turns []store.D
 		return say.T("正在停下这一轮，停好后按新的权限继续")
 	case cur.StopAt != nil && f.Past == cur.ID:
 		return say.T("等它停下就发")
+	case cur.ID == "" && unpack(f).firing != nil:
+		_, _, words := whatFor(ctx, h, f)
+		return words
 	}
 	return say.T("等它做完就发")
 }
@@ -576,6 +589,10 @@ func turnedAway(ctx context.Context, h *Hub, id string, refused *protocol.WireEr
 	it := turns[i].Item
 	ctx, release := hold(ctx, h, it.ThreadID)
 	defer release()
+	if calledOff(ctx, h, it.Firing) {
+		_ = endStopped(ctx, h, turns[i], true)
+		return
+	}
 	words, _ := h.store.FollowupsOf(ctx, id)
 	if len(words) == 0 {
 		f, err := asFollowup(ctx, h, it)
@@ -589,7 +606,7 @@ func turnedAway(ctx context.Context, h *Hub, id string, refused *protocol.WireEr
 	behind, _ := h.store.Followups(ctx, it.ThreadID)
 	for _, f := range append(words, behind...) {
 		if f.Status != store.FollowupUnsent {
-			f.Status, f.Turn, f.Past = store.FollowupHeld, "", id
+			f.Status, f.Turn, f.Past, f.Why = store.FollowupHeld, "", id, ""
 			_, _ = h.store.MoveFollowup(ctx, f, store.FollowupHeld, store.FollowupSent)
 		}
 	}

@@ -431,7 +431,7 @@ WHERE o.status='pending'`, voidPrefix)
 // has deleted and every turn already dealt with.
 func stoppedTurns(ctx context.Context, h *Hub, since time.Time) (out []notice, err error) {
 	rows, err := h.store.Reader().QueryContext(ctx, `
-SELECT m.id, t.id, t.status, t.updated_at, t.title, COALESCE(n.name, i.node_id), COALESCE(j.name, ''), COALESCE(j.kind, ''), COALESCE(json_extract(i.item, '$.firing.trial'), 0), o.id IS NOT NULL,
+SELECT m.id, m.rowid, t.id, t.status, t.updated_at, t.title, COALESCE(n.name, i.node_id), COALESCE(j.name, ''), COALESCE(j.kind, ''), COALESCE(json_extract(i.item, '$.firing.trial'), 0), o.id IS NOT NULL,
   COALESCE((SELECT e.content FROM messages e WHERE e.thread_id=t.id AND e.rowid>m.rowid AND e.sender_type='system' AND e.content LIKE '[error%' ORDER BY e.rowid DESC LIMIT 1), ''),
   COALESCE((SELECT CASE WHEN json_extract(r.payload_json, '$.text')<>'' THEN 'text ' ELSE '' END || r.status FROM outbox r
     WHERE r.idempotency_key=`+feishuReplyKey+` OR r.thread_id=t.id AND r.channel='feishu' AND json_extract(r.payload_json, '$.shown.turn')=m.id ORDER BY r.created_at DESC LIMIT 1), '')
@@ -452,11 +452,18 @@ ORDER BY t.updated_at`, strings.TrimSuffix(since.Format(time.RFC3339Nano), "Z"))
 		c := notice{label: say.T("已停下")}
 		var status, at, job, kind, message, shown string
 		var trial bool
-		if err := rows.Scan(&c.id, &c.thread, &status, &at, &c.title, &c.node, &job, &kind, &trial, &c.recorded, &message, &shown); err != nil {
+		var row int64
+		if err := rows.Scan(&c.id, &row, &c.thread, &status, &at, &c.title, &c.node, &job, &kind, &trial, &c.recorded, &message, &shown); err != nil {
 			return nil, err
 		}
-		if kind == "once" && !trial && atLimit(store.TriggerRun{Status: "failed", Failure: message}) {
-			continue // it tries again, see metLimit, and missedRuns says so if that takes too long
+		if run := (store.TriggerRun{Message: domain.MessageID(c.id), Row: row, Thread: c.thread, Status: "failed", Failure: message}); kind == "once" && !trial && atLimit(run) {
+			// It is tried again, see triedAgain, and missedRuns says so if that takes too
+			// long. Unless the owner said something it did not get to.
+			if more, err := h.store.SaidSince(ctx, run); err != nil {
+				return nil, err
+			} else if !more {
+				continue
+			}
 		}
 		stopped, _ := time.Parse(time.RFC3339Nano, at)
 		if h.now().Sub(stopped) < noticeDelay || shown == "text pending" {

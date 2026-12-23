@@ -575,6 +575,26 @@ type TriggerState struct {
 	Skipped int           `json:"skipped,omitempty"` // times in a row that it was due while a run was in its way
 	Held    time.Time     `json:"held,omitzero"`     // since when another task has been in its way
 	Fault   *TriggerFault `json:"fault,omitempty"`
+
+	Retry TriggerRetry  `json:"retry,omitzero"`
+	Left  TriggerTraces `json:"left,omitzero"`
+}
+
+// TriggerRetry is what was settled about trying one run again. A reminder whose run met
+// a limit is on again for that run and nothing else. Once that is over it stays so,
+// whatever becomes of the conversation.
+type TriggerRetry struct {
+	Run  MessageID `json:"run,omitempty"` // the message it began with
+	Over bool      `json:"over,omitempty"`
+}
+
+// TriggerTraces is what a run puts into a conversation until it is on record there. If
+// it does not get that far, this is taken out again, and nothing else is.
+type TriggerTraces struct {
+	Thread  ThreadID  `json:"thread"`
+	New     bool      `json:"new,omitempty"`
+	Session SessionID `json:"session"` // if it does not go on in the last one
+	Message MessageID `json:"message"`
 }
 
 // TriggerFault is a time a task came due for and did not run. There is no
