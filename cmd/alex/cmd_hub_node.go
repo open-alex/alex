@@ -467,7 +467,7 @@ func runNodeCmd(ctx context.Context, cfg appConfig, args []string) error {
 			return err
 		}
 		if err := tellTakenOver(ctx, cfg.Home, t.Device, ids[0]); err == nil {
-			fmt.Fprintln(os.Stderr, say.T("网页、飞书和定时任务不会再往这段对话里写。"))
+			fmt.Fprintln(os.Stderr, say.T("网页、飞书和定时任务不会再往这段对话里写。要回去说，先退出这里，再到网页上点「交还给 Alex」。"))
 		} else if err = say.Errorf("没能告诉 Hub 这段对话改在终端里进行，网页、飞书和定时任务可能还会往里写：%v", err); *now {
 			fmt.Fprintln(os.Stderr, err)
 		} else {

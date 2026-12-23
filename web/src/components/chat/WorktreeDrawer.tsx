@@ -686,7 +686,7 @@ export function WorktreeDrawer({
                   defaultWrap
                 />
                 {session.CLIResumeCmd.includes(" node resume ") && (
-                  <div className="text-[11.5px] text-[var(--ink-3)]">{t`在「${nodeName || session.NodeID}」那台设备的终端里运行，会回到原来的目录接上这段对话，网页、飞书和定时任务从那时起不再往里写。终端里不受 Alex 的目录授权限制。`}</div>
+                  <div className="text-[11.5px] text-[var(--ink-3)]">{t`在「${nodeName || session.NodeID}」那台设备的终端里运行，会回到原来的目录接上这段对话，网页、飞书和定时任务从那时起不再往里写，直到你在这里点「交还给 Alex」。终端里不受 Alex 的目录授权限制。`}</div>
                 )}
               </div>
             )}
