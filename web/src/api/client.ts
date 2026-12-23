@@ -879,6 +879,9 @@ export interface SendChatResult {
   asking?: RouteQuestion;
 }
 
+/** 点一下就办的几样。等到这时候还没有回音，就写没收到，让本人去看清单，不一直转着。 */
+const soon = () => ({ signal: AbortSignal.timeout(25_000) });
+
 async function reqJSON<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await hubRequest(path, {
     headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
@@ -1201,10 +1204,12 @@ export const api = {
   controlMission: (id:string,action:"wait"|"answer"|"cancel-wait",body: Record<string, unknown>) =>
     reqJSON<{mission_id:string;receipt:string}>(`/api/v1/missions/${encodeURIComponent(id)}/${action}`, {
       method:"POST",headers:webHeaders,body:JSON.stringify(body),
+      // 登记等待要先到设备上核对，可以慢一些。
+      ...(action !== "wait" && soon()),
     }),
   /** 没做完的那一轮已经看过了，不再列在“等你”里。之后再失败会重新出现。 */
   seen: (message_id: string) =>
-    reqJSON<unknown>("/api/v1/progress/seen", { method: "POST", headers: webHeaders, body: JSON.stringify({ message_id }) }),
+    reqJSON<unknown>("/api/v1/progress/seen", { method: "POST", headers: webHeaders, body: JSON.stringify({ message_id }), ...soon() }),
   missions: () => api.missionPage("", "").then((r) => r.missions ?? []),
   /** q is looked for in titles, goals and numbers. */
   missionPage: (q: string, before: string, signal?: AbortSignal) =>
@@ -1228,7 +1233,7 @@ export const api = {
     }),
   changeMission: (id:string, revision:number, data:{project_id?:string; checked?:number[]; action?:string}) =>
     reqJSON<{mission_id:string}>(`/api/v1/missions/${encodeURIComponent(id)}/workspace`, {
-      method:"POST", headers:webHeaders, body:JSON.stringify({revision,...data}),
+      method:"POST", headers:webHeaders, body:JSON.stringify({revision,...data}), ...soon(),
     }),
   reviewMissionRun: (id:string,item:string) =>
     reqJSON<{item_id:string}>(`/api/v1/missions/${encodeURIComponent(id)}/review/${encodeURIComponent(item)}`, {
@@ -1248,6 +1253,7 @@ export const api = {
     reqJSON<{ approval_id: string; approved: boolean; saved: string }>(`/api/v1/approvals/${encodeURIComponent(id)}/resolve`, {
       method: "POST",
       body: JSON.stringify({ approved, resolver: "owner-web" }),
+      ...soon(),
     }).catch((e: Error) => {
       throw noReply(e) ? new HubError(t`没收到回音，请看它还在不在等批准`, 0) : e;
     }),

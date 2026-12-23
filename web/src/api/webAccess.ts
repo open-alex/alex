@@ -174,7 +174,9 @@ export async function hubRequest(path: string, init: RequestInit = {}) {
     }),
   }).catch((error: unknown) => {
     // 主动取消的照原样抛出；连不上时浏览器只给一句英文。
-    if (error instanceof TypeError || (!init.signal && (error as Error).name === "TimeoutError")) throw new HubError(t`没有连上 Alex，请检查网络后再试`, navigator.onLine ? 0 : -1);
+    const late = (error as Error).name === "TimeoutError";
+    if (late && write) throw new HubError(t`没收到回音，不知道办成没有。先看一眼现在的样子，再决定要不要重来`, 0);
+    if (error instanceof TypeError || (late && !init.signal)) throw new HubError(t`没有连上 Alex，请检查网络后再试`, navigator.onLine ? 0 : -1);
     throw error;
   });
   if (
