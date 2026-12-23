@@ -85,7 +85,7 @@ import { ThreadListRail } from "@/components/chat/ThreadListRail";
 import { ApprovalContent, ApprovalFlags, approvalDeadline, rawRequest } from "@/components/approvals/ApprovalContent";
 import { WorkdirPicker } from "@/components/chat/WorkdirPicker";
 import { WorktreeDrawer, type PaneTab } from "@/components/chat/WorktreeDrawer";
-import { computeTierAvailability, formatTokens } from "@/components/models/modelUtils";
+import { formatTokens, whoRuns } from "@/components/models/modelUtils";
 import {
   EMPTY_OVERRIDE,
   hasComposerOverride,
@@ -193,7 +193,6 @@ export function ChatPage() {
   const [dragActive, setDragActive] = useState(false);
   const dragDepthRef = useRef(0);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const streamRef = useRef<HTMLDivElement | null>(null);
 
   const followTail = useRef(true);
@@ -204,12 +203,10 @@ export function ChatPage() {
   const nodesQ = useQuery({ queryKey: ["nodes"], queryFn: api.nodes });
   const statusQ = useQuery({ queryKey: ["status"], queryFn: api.status });
   const tiersQ = useQuery({ queryKey: ["tiers"], queryFn: api.tiers });
-  const capsQ = useQuery({ queryKey: ["capabilities"], queryFn: api.capabilities, staleTime: 60_000 });
 
   const threads = threadsQ.data ?? [];
   const nodes = nodesQ.data ?? [];
   const tiers = tiersQ.data?.tiers ?? [];
-  const capabilities = capsQ.data ?? [];
   const noOnlineNodes = !!statusQ.data && statusQ.data.nodes_online === 0;
 
   // True empty new-chat view when visiting /c without a threadId
@@ -385,7 +382,7 @@ export function ChatPage() {
     setDraft((typed) => [typed.trimEnd(), ...said.map((m) => m.Content)].filter(Boolean).join("\n"));
     setPendingFiles((prev) => [...prev, ...said.flatMap((m) => m.Attachments ?? []).filter((a) => !prev.some((p) => p.assetId === a.id))
       .map((a) => ({ localId: a.id, assetId: a.id, previewUrl: a.url, uploading: false, file: { name: a.name, type: a.content_type, size: a.size_bytes } }))]);
-    inputRef.current?.focus();
+    composerRef.current?.focus();
   };
 
   const handlePaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
@@ -573,17 +570,11 @@ export function ChatPage() {
     ? (nodes.find((n) => n.ID === sess.NodeID)?.Name ?? sess.NodeID)
     : "";
 
-  const activeTier = useMemo(
-    () => tiers.find((t) => t.id === selectedTierId) ?? tiers.find((t) => t.is_default) ?? tiers[0],
-    [tiers, selectedTierId],
-  );
-  const activeTierAvail = useMemo(
-    () => (activeTier ? computeTierAvailability(activeTier, nodes) : undefined),
-    [activeTier, nodes],
-  );
-  const activeHarness =
-    override.harness ||
-    (!tierDirty && sess?.Harness ? sess.Harness : activeTierAvail?.activeCandidate?.harness);
+  const stays = !tierDirty && sess;
+  const runs = whoRuns(nodes, tiers, selectedTierId, {
+    harness: override.harness || (stays && sess.Harness) || "",
+    node: override.node || (stays && sess.NodeID) || "",
+  });
 
   const { toolRunsByMsgId, unattachedPersistedRuns } = useMemo(() => {
     const byMsg = new Map<string, ToolRunSummary[]>();
@@ -669,6 +660,7 @@ export function ChatPage() {
     setMainTab("diff");
   }, []);
 
+  const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const handleNewChat = useCallback(() => {
     setErrMsg(null);
     setMobileRailOpen(false);
@@ -1245,7 +1237,7 @@ export function ChatPage() {
               <div className="flex items-start gap-1.5">
                 <div className="min-w-0 flex-1">
                   <TextArea
-                    ref={inputRef}
+                    ref={composerRef}
                     value={draft}
                     onChange={(e) => setDraft(e.target.value)}
                     onPaste={handlePaste}
@@ -1342,8 +1334,7 @@ export function ChatPage() {
                       setPermissionMode(next);
                       setPermDirty(true);
                     }}
-                    capabilities={capabilities}
-                    activeHarness={activeHarness}
+                    runs={runs}
                     disabled={noOnlineNodes}
                     popoverSide="top"
                     onOpenChange={trackPopOpen}

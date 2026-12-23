@@ -110,14 +110,25 @@ func TestNoDeviceHasTheDirectory(t *testing.T) {
 	far.none(t)
 }
 
-// A directory that is not there says nothing about the executor.
+// A directory that is not there or out of bounds says nothing about the executor.
 func TestMissingDirectoryIsNoFaultOfTheExecutor(t *testing.T) {
-	h, mac := ownerDesk(t) // a device that cannot tell beforehand
-	chat(t, h, "跑测试", map[string]string{"cwd": "/work/none"})
-	cmd := mac.dispatched(1)
-	mac.event(cmd.SessionID, protocol.EventSessionError, ending(cmd, map[string]any{"error_class": "no_workdir", "message": "没有这个目录：/work/none"}))
-	if h.circuit.IsBlocked(mac.id, domain.HarnessFake) {
-		t.Fatal("the device rests although nothing is wrong with it")
+	for class, said := range map[string]string{"no_workdir": "没有这个目录：/work/none", "policy_blocked": "这个目录不在这台设备限定的范围里：/work/none"} {
+		h, mac := ownerDesk(t) // a device that cannot tell beforehand
+		res := chat(t, h, "跑测试", map[string]string{"cwd": "/work/none"})
+		cmd := mac.dispatched(1)
+		mac.event(cmd.SessionID, protocol.EventSessionError, ending(cmd, map[string]any{"error_class": class, "message": said}))
+		if h.circuit.IsBlocked(mac.id, domain.HarnessFake) {
+			t.Errorf("%s: the device rests although nothing is wrong with it", class)
+		}
+		v := openThread(t, h, res.ThreadID)
+		for _, stop := range explainStops(v.Messages, false) {
+			if stop.Detail != said || class == "policy_blocked" && !stop.Open {
+				t.Errorf("%s: the page is told %+v", class, stop)
+			}
+		}
+		if len(explainStops(v.Messages, false)) != 1 {
+			t.Errorf("%s: %s", class, v.said())
+		}
 	}
 }
 

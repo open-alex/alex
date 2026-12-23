@@ -89,13 +89,13 @@ func readTrouble(message string) (t trouble, ok bool) {
 }
 
 // stopping tells the owner why work ended early and what to do next, in which
-// there is a blank for how to open the conversation. Alex has no words of its
-// own for an unknown trouble, so its detail has to be shown as it is.
+// there is a blank for how to open the conversation. Open says that only the
+// detail tells what happened, so it must not be folded away.
 type stopping struct {
-	Why     string `json:"why"`
-	Next    string `json:"next"`
-	Detail  string `json:"detail"`
-	Unknown bool   `json:"unknown,omitempty"`
+	Why    string `json:"why"`
+	Next   string `json:"next"`
+	Detail string `json:"detail"`
+	Open   bool   `json:"open,omitempty"`
 }
 
 func whyStopped(status, message string, now time.Time) stopping {
@@ -130,9 +130,9 @@ func whyStopped(status, message string, now time.Time) stopping {
 	case domain.ErrTimeout:
 		s.Why = say.T("太久没有回应，已经停下")
 	case domain.ErrPolicyBlocked:
-		s.Why, s.Next = say.T("这一步没有得到允许"), say.T("%s看看要不要换个做法")
+		s.Why, s.Next, s.Open = say.T("这一步没有得到允许"), say.T("%s看看要不要换个做法"), true
 	default:
-		s.Why, s.Unknown = say.T("执行器报了错"), true
+		s.Why, s.Open = say.T("执行器报了错"), true
 	}
 	return s
 }
@@ -156,7 +156,7 @@ func stopWords(status, message string) (why, next, detail string) {
 func stopLine(status, message string) string {
 	s := whyStopped(status, message, time.Now())
 	text := say.T("没做完：%s。%s。", s.Why, fmt.Sprintf(s.Next, say.T("打开对话")))
-	if s.Unknown && s.Detail != "" {
+	if s.Open && s.Detail != "" {
 		text += "\n\n" + s.Detail
 	}
 	return text

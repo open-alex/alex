@@ -876,7 +876,7 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 		d.recordAndSend(ctx, p.SessionID, protocol.EventSessionError, map[string]any{"error_class": domain.ErrNotRun, "message": err.Error()})
 	}
 	if err := checkWorkspace(d.grant, cwd, scopes, p.PermissionMode); err != nil {
-		fail(err)
+		d.recordAndSend(ctx, p.SessionID, protocol.EventSessionError, map[string]any{"error_class": domain.ErrPolicyBlocked, "message": err.Error()})
 		return
 	}
 	if !isDir(cwd) {

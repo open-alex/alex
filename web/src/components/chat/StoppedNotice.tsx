@@ -13,7 +13,7 @@ export function StoppedNotice({ stop, onPutBack }: { stop: Stopping; onPutBack?:
         <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
           <div>{stop.next ? t`没做完：${stop.why}。${stop.next}。` : t`没做完：${stop.why}。`}</div>
           <div className="mt-1 flex flex-wrap items-start justify-between gap-x-3 text-[11.5px] text-[var(--ink-3)]">
-            {stop.unknown ? <div>{stop.detail}</div> : stop.detail && (
+            {stop.open ? <div>{stop.detail}</div> : stop.detail && (
               <details className="min-w-0">
                 <summary className="cursor-pointer select-none rounded py-0.5 hover:text-[var(--ink-2)] pointer-coarse:py-2">{t`原始报错`}</summary>
                 <div className="font-mono text-[11px]">{stop.detail}</div>

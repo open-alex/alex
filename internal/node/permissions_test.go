@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/open-alex/alex/internal/domain"
@@ -150,6 +151,56 @@ func TestGrantedNodeAdvertisesOnlyContainedTools(t *testing.T) {
 	}
 	if got[0].Capabilities["asks"] != false {
 		t.Fatal("this device pretends Claude can ask")
+	}
+}
+
+// What a device says about Claude is what claudePermissionArgs then lets it do.
+func TestLimitedDeviceTellsWhereClaudeMayEdit(t *testing.T) {
+	list := []domain.NodeHarness{{Harness: domain.HarnessCC}, {Harness: domain.HarnessCodex}}
+	for _, tc := range []struct {
+		name  string
+		grant *protocol.WorkspaceGrant
+		want  any
+	}{
+		{"no limit", nil, nil},
+		{"only reads", &protocol.WorkspaceGrant{Work: "/w"}, ""},
+		{"a checkout nothing checks", &protocol.WorkspaceGrant{Work: "/w", Checkout: "/w/repo"}, ""},
+		{"one checkout", &protocol.WorkspaceGrant{Work: "/w", Checkout: "/w/repo", Verification: "make check"}, "/w/repo"},
+	} {
+		got := (&Daemon{grant: tc.grant}).availableHarnesses(list)
+		if edits := got[0].Capabilities["edits"]; edits != tc.want {
+			t.Errorf("%s: Claude may edit %v, want %v", tc.name, edits, tc.want)
+		}
+		if got[1].Capabilities["edits"] != nil {
+			t.Errorf("%s: Codex keeps to the directories itself, and yet %v", tc.name, got[1].Capabilities)
+		}
+	}
+}
+
+func TestLimitedDeviceSaysWhyItTurnsAJobDown(t *testing.T) {
+	work, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := &protocol.WorkspaceGrant{Work: work}
+	for want, got := range map[string]error{
+		"这台设备限定了目录，不能用「完全放行」":   checkWorkspace(g, work, nil, domain.PermBypass),
+		"这个目录不在这台设备限定的范围里：/":    checkWorkspace(g, "/", nil, domain.PermDefault),
+		"这个目录不在这台设备限定的范围里：repo": checkWorkspace(g, "repo", nil, domain.PermDefault),
+	} {
+		if got == nil || got.Error() != want {
+			t.Errorf("the device says %v, want %s", got, want)
+		}
+	}
+
+	// Nothing is wrong with the executor.
+	_, h := connectStandIn(t, t.Context(), "exit 0", func(d *Daemon) { d.grant = g })
+	h.send(protocol.MethodDispatchCommand, protocol.DispatchCommandParams{CommandID: "cmd_out", SessionID: "ses", Harness: domain.HarnessCC, UserPrompt: "干活", CWD: "/"})
+	end := h.wait("the end of the turn", func(m protocol.WireMessage) bool {
+		return strings.Contains(string(m.Params), protocol.EventSessionError)
+	})
+	if got := string(end.Params); !strings.Contains(got, `"policy_blocked"`) || !strings.Contains(got, "这个目录不在这台设备限定的范围里：/") {
+		t.Error(got)
 	}
 }
 

@@ -408,6 +408,11 @@ msgstr "{0} 输入 / {1} 输出 token"
 msgid "{0}: {1} tokens, {2} 次"
 msgstr "{0}: {1} tokens, {2} 次"
 
+#. placeholder {0}: node.Name
+#: src/components/models/modelUtils.ts
+msgid "{0}：{text}"
+msgstr "{0}：{text}"
+
 #. placeholder {0}: failedModel ? (names.get(failedModel.Node) || failedModel.Node) + " · " + title(failedModel.Harness) + " · " + failedModel.Result.Problem : t`未取得两种不同模型认可且证据充分的摘要`
 #. placeholder {0}: failedModel ? (names.get(failedModel.Node) || failedModel.Node) + " · " + title(failedModel.Harness) + " · " + failedModel.Result.Problem : t`未取得两种不同模型认可且证据充分的摘要`
 #: src/pages/ProfileSources.tsx
@@ -8392,8 +8397,12 @@ msgid "这台设备还没安装 Alex？去安装"
 msgstr "这台设备还没安装 Alex？去安装"
 
 #: src/components/models/modelUtils.ts
-msgid "这台设备限定了目录，它在这里不能运行命令，也不能中途问你。"
-msgstr "这台设备限定了目录，它在这里不能运行命令，也不能中途问你。"
+msgid "这台设备限定了目录，Claude 在 {edits} 里能改文件，在别处只能读；不能运行命令。"
+msgstr "这台设备限定了目录，Claude 在 {edits} 里能改文件，在别处只能读；不能运行命令。"
+
+#: src/components/models/modelUtils.ts
+msgid "这台设备限定了目录，Claude 在这里只能读，不能改文件、不能运行命令。"
+msgstr "这台设备限定了目录，Claude 在这里只能读，不能改文件、不能运行命令。"
 
 #: src/pages/ProjectRepositories.tsx
 msgid "这是助理的关联建议。请核对依据、主仓和工作目录，保存后才生效。"

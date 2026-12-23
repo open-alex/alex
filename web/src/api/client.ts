@@ -619,8 +619,8 @@ export interface Stopping {
   next: string;
   /** What the executor reported. */
   detail: string;
-  /** Alex has no words for this one, so the report has to be seen. */
-  unknown?: boolean;
+  /** Only the report tells what happened, so it is not folded. */
+  open?: boolean;
 }
 
 export interface MessageInfo {

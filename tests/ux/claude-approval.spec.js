@@ -189,9 +189,9 @@ test("还没点就按停止，任务结束，旧的询问作废，再点批准�
 });
 
 // Speaks just enough of the device protocol to be online with these executors.
-async function device(request, baseURL, name, harnesses) {
+async function device(request, hub, name, harnesses) {
   const { token } = await (await request.post("/api/v1/nodes/pair", { data: { name } })).json();
-  const socket = new WebSocket(baseURL.replace("http", "ws") + "/ws/node", { headers: { Authorization: "Bearer " + token, "X-Alex-Node-Name": name } });
+  const socket = new WebSocket(hub.replace("http", "ws") + "/ws/node", { headers: { Authorization: "Bearer " + token, "X-Alex-Node-Name": name } });
   await new Promise((resolve, reject) => {
     socket.onerror = () => reject(new Error(name + " could not connect"));
     socket.onmessage = resolve;
@@ -200,13 +200,14 @@ async function device(request, baseURL, name, harnesses) {
   return () => socket.close();
 }
 
-for (const width of [390, 1440]) {
-  test(width + "px 不能中途问你的，设备页和选权限的地方都写明", async ({ page, request, baseURL }) => {
+function limits(entry, width) {
+  test(`不能中途问你的，设备页和选权限的地方都写明 ${entry} ${width}`, async ({ page, request, site }) => {
     await page.setViewportSize({ width, height: 880 });
     const ready = (Harness, Capabilities) => ({ Harness, Capabilities, Status: "ready" });
     const close = [
-      await device(request, baseURL, "granted", [ready("cc", { asks: false }), ready("codex")]),
-      await device(request, baseURL, "older", [ready("cc"), ready("agy")]),
+      await device(request, site.hub, "granted", [ready("cc", { asks: false, edits: "" }), ready("codex")]),
+      await device(request, site.hub, "checkout", [ready("cc", { asks: false, edits: "/work/site" })]),
+      await device(request, site.hub, "older", [ready("cc"), ready("agy")]),
     ];
     try {
       const card = async (name, executor) => {
@@ -217,24 +218,47 @@ for (const width of [390, 1440]) {
         return each;
       };
       await expect(await card("granted", /Codex/)).not.toContainText("中途问你");
-      await expect(await card("granted", /Claude/)).toContainText("这台设备限定了目录，它在这里不能运行命令，也不能中途问你。");
+      const onlyReads = "这台设备限定了目录，Claude 在这里只能读，不能改文件、不能运行命令。";
+      const oneDirectory = "这台设备限定了目录，Claude 在 /work/site 里能改文件，在别处只能读；不能运行命令。";
+      await expect(await card("granted", /Claude/)).toContainText(onlyReads);
       await capture(page, "granted");
+      await expect(await card("checkout", /Claude/)).toContainText(oneDirectory);
       await expect(await card("older", /Claude/)).toContainText("这台设备的 Alex 版本较旧，它在这里不能中途问你");
       await expect(await card("older", /Antigravity|AGY/i)).toContainText("不能中途问你，碰到要批准的步骤按它自己的规则处理。");
       await capture(page, "old");
       await expect(await card("local", /Claude/)).not.toContainText("中途问你");
 
-      const tier = await request.put("/api/v1/tiers/workhorse", { data: { candidates: [{ harness: "agy" }], is_default: true } });
-      expect(tier.ok()).toBeTruthy();
-      await page.goto("/c");
-      await page.locator("[data-perm-trigger]:visible").click();
-      const option = page.locator('[data-perm-option="default"]');
-      await expect(option).toContainText("它不能中途问你");
-      await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {}))));
-      await expect(option).toBeInViewport({ ratio: 1 });
-      await capture(page, "picker");
+      const menu = page.locator("[data-perm-popover]");
+      const open = async (path, harness) => {
+        const tier = await request.put("/api/v1/tiers/workhorse", { data: { candidates: [{ harness }], is_default: true } });
+        expect(tier.ok()).toBeTruthy();
+        await page.goto(path);
+        await page.locator("[data-perm-trigger]:visible").click();
+        await expect(menu).toBeVisible();
+        await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {}))));
+      };
+      for (const [path, name] of [["/c", "chat"], ["/", "home"]]) {
+        // Any of these devices may get the work, so each says what holds there.
+        await open(path, "cc");
+        await expect(menu).toContainText("granted：" + onlyReads);
+        await expect(menu).toContainText("checkout：" + oneDirectory);
+        await expect(menu).not.toContainText("local：");
+        await capture(page, "picker-claude-" + name);
+        await open(path, "agy");
+        const option = page.locator('[data-perm-option="default"]');
+        await expect(option).toContainText("它不能中途问你");
+        await expect(option).toBeInViewport({ ratio: 1 });
+        await capture(page, "picker-" + name);
+      }
     } finally {
       for (const each of close) each();
     }
   });
 }
+
+limits("本机", 390);
+limits("本机", 1440);
+test.describe(() => {
+  test.use({ entry: "domain" });
+  limits("域名", 1066);
+});

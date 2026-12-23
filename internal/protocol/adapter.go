@@ -21,6 +21,15 @@ type WorkspaceGrant struct {
 	Loopback        bool                `json:"loopback,omitempty"`
 }
 
+// ClaudeEdits is the one directory in which Claude may change files under this
+// grant, and empty if it may only read. Someone has to check what it changed.
+func (g *WorkspaceGrant) ClaudeEdits() string {
+	if g.Verification == "" {
+		return ""
+	}
+	return g.Checkout
+}
+
 type AdapterStartRequest struct {
 	OneShot        bool // answers once from the prompt alone: no tools, nothing kept
 	ChatNetwork    bool
