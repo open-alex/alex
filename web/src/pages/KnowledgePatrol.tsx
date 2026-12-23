@@ -88,7 +88,7 @@ export function KnowledgePatrol({
       {data && (
         <div className="mt-4 grid min-w-0 gap-4 md:grid-cols-2">
           <div className="min-w-0">
-            <p>{t`每天检查知识变化，每周复核冲突，每月在临时库重建并比较索引。默认仅使用本机规则。`}</p>
+            <p>{t`每天检查有没有变化，每周核对同名不同内容的记忆，每月重建一次索引来核对。这些都不用模型。`}</p>
             <Switch
               label={t`归档新完成事项`}
               checked={!data.since.startsWith("0001-")}
@@ -102,15 +102,15 @@ export function KnowledgePatrol({
                 variant="secondary"
                 disabled={busy}
                 onClick={() => action.mutate(null)}
-              >{t`立即巡检`}</Button>
+              >{t`立即检查`}</Button>
               <span>{t`模型用量 ${data.meter.input + data.meter.output} token`}</span>
             </div>
             <details className="mt-3 min-w-0 space-y-2">
-              <summary className="cursor-pointer">{t`偏好识别预算 · ${data.meter.limit
-                  ? t`每日 ${data.meter.limit} 次`
+              <summary className="cursor-pointer">{t`偏好识别 · ${data.meter.limit
+                  ? t`每天最多 ${data.meter.limit} 次`
                   : t`已关闭`}`}
               </summary>
-              <p>{t`开启后，将本人录入、未分类的短记忆（含历史记录）逐条交给本机小模型判断是否为长期偏好。仅生成候选，不写入档案。全局预算暂停、达到次数上限或调用失败时，继续执行本地规则。`}</p>
+              <p>{t`开启后，由本机模型逐条看你录入的短记忆，像是长期偏好的列为候选，放不放进画像由你定。预算暂停、次数用完或模型没答上来时，剩下的下次再看。不开也行：打开一条记忆，自己点「放进我的画像」。`}</p>
               {data.classifier ? (
                 <p className="break-all">{t`本机模型 · ${data.classifier.model} · ${data.classifier.endpoint}`}
                 </p>
@@ -118,7 +118,7 @@ export function KnowledgePatrol({
                 <p>{t`请先在「模型」页的分类器里加一个本机地址并开启，它要能返回用量。`}</p>
               )}
               <p>
-                {t`${data.meter.day || t`尚未巡检`} · 按 UTC 日结算 · 已用 ${data.meter.used} 次 · 待处理 ${data.meter.pending} 条`}</p>
+                {t`${data.meter.day || t`还没检查过`} · 已用 ${data.meter.used} 次 · 待处理 ${data.meter.pending} 条`}</p>
               <p>{t`输入 ${data.meter.input}，其中未缓存 ${data.meter.input - data.meter.cached}，输出 ${data.meter.output} token。费用由模型提供方计量。`}</p>
               <div className="flex flex-wrap gap-2">
                 {data.classifier &&
@@ -138,7 +138,7 @@ export function KnowledgePatrol({
                           pin: data.classifier!.pin,
                         })
                       }
-                    >{t`授权每天 ${n} 次`}</Button>
+                    >{t`每天最多 ${n} 次`}</Button>
                   ))}
                 {!!data.meter.limit && (
                   <Button
@@ -146,7 +146,7 @@ export function KnowledgePatrol({
                     variant="secondary"
                     disabled={busy}
                     onClick={() => budget.mutate({ daily_calls: 0, pin: "" })}
-                  >{t`停止模型维护`}</Button>
+                  >{t`停止识别`}</Button>
                 )}
               </div>
               {budget.error && <p role="alert">{budget.error.message}</p>}
@@ -161,7 +161,7 @@ export function KnowledgePatrol({
             {proposals.length > 0 && (
               <section aria-label={t`画像候选`} className="mt-4 space-y-3">
                 <strong>{t`画像候选`}</strong>
-                <p className="text-[var(--ink-3)]">{t`确认后按个人档案的共用范围引用。手填档案优先，改写后请重新巡检并确认。驳回只取消候选，原文仍可检索。`}</p>
+                <p className="text-[var(--ink-3)]">{t`确认后，凡是共用了个人档案的地方都会带上它。手填的档案优先。改写以后要重新确认。驳回只是不放进画像，记忆本身还在。`}</p>
                 {proposals.map((d) => {
                   const saved = data.reviews?.[d.id];
                   const decision =
@@ -255,7 +255,7 @@ export function KnowledgePatrol({
             )}
             {conflicts.length > 0 && (
               <div className="mt-4">
-                <p>{t`下列同名记忆内容不同，已暂停自动引用。请核对后纠正或忘记旧记录，再次巡检。`}</p>
+                <p>{t`下列同名记忆内容不同，已暂停自动引用。请核对后纠正或忘记旧记录，再检查一次。`}</p>
                 {conflicts.map((name) => (
                   <Button
                     key={name}
@@ -268,7 +268,7 @@ export function KnowledgePatrol({
             )}
           </div>
           <div className="max-h-64 overflow-auto">
-            {reports.length === 0 && <p>{t`暂无巡检记录。`}</p>}
+            {reports.length === 0 && <p>{t`还没有检查记录。`}</p>}
             {reports.map((r) => (
               <div
                 key={r.at}

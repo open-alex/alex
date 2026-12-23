@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -32,8 +33,8 @@ type preferenceMeter struct {
 var (
 	issueBudget  = say.Later("全局预算已暂停")
 	issueModel   = say.Later("模型配置已变化，需重新授权")
-	issueUnknown = say.Later("调用结果未知，今日仅运行本地规则")
-	issueFailed  = say.Later("模型调用或计量失败，今日仅运行本地规则")
+	issueUnknown = say.Later("有一次没等到本机模型的回答，今天不再问，剩下的明天接着看")
+	issueFailed  = say.Later("本机模型没答上来，今天不再问，剩下的明天接着看")
 )
 
 func (p knowledgePatrol) shown() knowledgePatrol {
@@ -116,7 +117,7 @@ func (h *Hub) classifyPreferences(ctx context.Context, id domain.AgentID, s *pat
 		}
 	}
 	for _, d := range entries {
-		if !personalMemory(d) || candidate(d) || conflict[strings.ToLower(strings.TrimSpace(d.Title))] {
+		if !personalMemory(d) || slices.Contains(s.Suggestions, d.ID) || conflict[strings.ToLower(strings.TrimSpace(d.Title))] {
 			continue
 		}
 		if prior, ok := s.Classified[d.ID]; ok && prior.Revision == d.Version {

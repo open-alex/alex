@@ -189,10 +189,8 @@ test("从设置启用本机档案，重启后切换到 Claude Code 追问，关�
           await page.getByRole("textbox",{name:"知识内容"}).fill("表格列出风险");
           await button("保存记忆").click();
           await expect(page.getByRole("dialog")).toHaveCount(0);
-          await page.getByText("维护记录",{exact:true}).click();
-          await button("立即巡检").click();
-          await button("确认加入画像").click();
-          await expect(button("撤销画像引用")).toBeVisible();
+          await button("放进我的画像").click();
+          await expect(button("移出我的画像")).toBeVisible();
           await page.goto(url + "/c");
           await send("整理今天的工作记录");
           await expect(page.getByText("回归任务完成", { exact: true })).toBeVisible();
@@ -218,6 +216,8 @@ test("从设置启用本机档案，重启后切换到 Claude Code 追问，关�
           await expect(page.getByRole("textbox",{name:"Markdown 指令"})).toHaveValue("交付时附核验记录")
           await page.goto(url+"/knowledge")
           await expect(page.getByRole("button",{name:/蓝鸟项目/})).toBeVisible()
+          await page.getByRole("button",{name:/回答风格/}).click()
+          await expect(button("移出我的画像")).toBeVisible()
         }
         if(round){
           await page.goto(url + thread);

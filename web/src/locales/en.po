@@ -197,12 +197,12 @@ msgstr "{0} · rejected"
 msgid "{0} · 已按新指令接手，原条件没有触发"
 msgstr "{0} · taken over with new instructions; the original condition never fired"
 
-#. placeholder {0}: data.meter.day || t`尚未巡检`
+#. placeholder {0}: data.meter.day || t`还没检查过`
 #. placeholder {1}: data.meter.used
 #. placeholder {2}: data.meter.pending
 #: src/pages/KnowledgePatrol.tsx
-msgid "{0} · 按 UTC 日结算 · 已用 {1} 次 · 待处理 {2} 条"
-msgstr "{0} · counted per UTC day · {1} used · {2} pending"
+msgid "{0} · 已用 {1} 次 · 待处理 {2} 条"
+msgstr "{0} · {1} calls used · {2} waiting"
 
 #. placeholder {0}: d.title
 #: src/pages/KnowledgePatrol.tsx
@@ -1012,8 +1012,8 @@ msgid "下一页"
 msgstr "Next page"
 
 #: src/pages/KnowledgePatrol.tsx
-msgid "下列同名记忆内容不同，已暂停自动引用。请核对后纠正或忘记旧记录，再次巡检。"
-msgstr "These memories share a name but differ in content, so they are no longer used automatically. Check them, correct or forget the old record, then run the checkup again."
+msgid "下列同名记忆内容不同，已暂停自动引用。请核对后纠正或忘记旧记录，再检查一次。"
+msgstr "These notes share a title but say different things, so they are not used for now. Correct or forget the old ones, then check again."
 
 #: src/components/chat/chatUtils.ts
 msgid "下发事项指令"
@@ -1787,10 +1787,10 @@ msgstr "Candidate chain (first choice → fallback)"
 msgid "偏好"
 msgstr "Preferences"
 
-#. placeholder {0}: data.meter.limit ? t`每日 ${data.meter.limit} 次` : t`已关闭`
+#. placeholder {0}: data.meter.limit ? t`每天最多 ${data.meter.limit} 次` : t`已关闭`
 #: src/pages/KnowledgePatrol.tsx
-msgid "偏好识别预算 · {0}"
-msgstr "Preference detection budget · {0}"
+msgid "偏好识别 · {0}"
+msgstr "Spotting preferences · {0}"
 
 #: src/components/models/ClassifierPanel.tsx
 msgid "停掉"
@@ -1800,14 +1800,14 @@ msgstr "Stop it"
 msgid "停止执行"
 msgstr "Stop run"
 
-#: src/pages/KnowledgePatrol.tsx
-msgid "停止模型维护"
-msgstr "Stop model maintenance"
-
 #: src/pages/AutomationsPage.tsx
 #: src/pages/ChannelsPage.tsx
 msgid "停止监听"
 msgstr "Stop listening"
+
+#: src/pages/KnowledgePatrol.tsx
+msgid "停止识别"
+msgstr "Stop"
 
 #: src/pages/AutomationsPage.tsx
 msgctxt "按钮"
@@ -3324,10 +3324,6 @@ msgstr "No CLI executor detected yet."
 msgid "尚未核实交付"
 msgstr "Delivery not verified yet"
 
-#: src/pages/KnowledgePatrol.tsx
-msgid "尚未巡检"
-msgstr "No checkup yet"
-
 #: src/pages/NodesPage.tsx
 msgid "尚未配对任何设备"
 msgstr "No device is paired yet"
@@ -3711,6 +3707,18 @@ msgstr "A reply was received, but independent delivery was not verified."
 msgid "已改到另一条对话"
 msgstr "Moved to another chat"
 
+#: src/pages/KnowledgePage.tsx
+msgid "已放进我的画像，本人对话会带上它。"
+msgstr "In your profile. Your own chats carry it along."
+
+#: src/pages/KnowledgePage.tsx
+msgid "已放进我的画像，飞书私聊会带上它。本人网页还没有共用档案。"
+msgstr "In your profile. Feishu direct messages carry it along. The profile is not shared with your web page yet."
+
+#: src/pages/KnowledgePage.tsx
+msgid "已放进我的画像。本人网页还没有共用档案，打开后才用得上。"
+msgstr "In your profile. It takes effect once the profile is shared with your web page."
+
 #: src/components/WaitContext.tsx
 #: src/lib/workStatus.ts
 #: src/pages/AutomationsPage.tsx
@@ -3952,8 +3960,8 @@ msgid "开启后，你在对话里说到称呼或长期偏好，Alex 会照你�
 msgstr "When on, if you say in a chat how to address you or a long-term preference, Alex records it in the profile in your own words and tells you on the spot. Turning it off removes what was recorded this way and keeps manual edits."
 
 #: src/pages/KnowledgePatrol.tsx
-msgid "开启后，将本人录入、未分类的短记忆（含历史记录）逐条交给本机小模型判断是否为长期偏好。仅生成候选，不写入档案。全局预算暂停、达到次数上限或调用失败时，继续执行本地规则。"
-msgstr "When on, each short memory you entered that has no category (including past ones) is given to a small model on this machine to judge whether it is a long-term preference. It only produces candidates and writes nothing to your profile. If the global budget is paused, the daily limit is reached or a call fails, local rules keep running."
+msgid "开启后，由本机模型逐条看你录入的短记忆，像是长期偏好的列为候选，放不放进画像由你定。预算暂停、次数用完或模型没答上来时，剩下的下次再看。不开也行：打开一条记忆，自己点「放进我的画像」。"
+msgstr "When on, the local model reads the short notes you wrote and suggests those that look like lasting preferences. What goes into your profile is up to you. When the budget is paused, the calls are used up or the model gives no answer, the rest waits for the next check. It also works without this: open a note and choose “Add to my profile”."
 
 #: src/pages/OverviewPage.tsx
 msgid "开启时由 Alex 判断这句是接着哪件事，还是一件新事；关闭时每次都新开一条"
@@ -4378,6 +4386,10 @@ msgstr "Open the code changes tab"
 msgid "打开会话列表"
 msgstr "Open session list"
 
+#: src/pages/KnowledgePage.tsx
+msgid "打开共用"
+msgstr "Share it"
+
 #: src/pages/FeishuAccess.tsx
 msgid "打开后，群里别人的提问会在你本人的命令行环境里跑，隔离还没做好，先别给有外人的群打开。"
 msgstr "When it’s on, other people’s questions in the group run in your own command-line environment. Isolation isn’t done yet, so don’t turn it on for groups with outsiders."
@@ -4790,10 +4802,6 @@ msgstr "Authorized for"
 msgid "授权此工具"
 msgstr "Authorize this tool"
 
-#: src/pages/KnowledgePatrol.tsx
-msgid "授权每天 {n} 次"
-msgstr "Allow {n} per day"
-
 #: src/components/chat/threadActivity.ts
 #: src/lib/workStatus.ts
 msgid "排队中"
@@ -5149,6 +5157,10 @@ msgstr "Enter manually instead"
 msgid "放弃修改"
 msgstr "Discard changes"
 
+#: src/pages/KnowledgePage.tsx
+msgid "放进我的画像"
+msgstr "Add to my profile"
+
 #: src/components/models/ClassifierPanel.tsx
 msgid "放进闲聊"
 msgstr "Small talk"
@@ -5401,10 +5413,6 @@ msgstr "No triggers yet"
 #: src/components/telemetry/UsageKpis.tsx
 msgid "暂无记录"
 msgstr "No records"
-
-#: src/pages/KnowledgePatrol.tsx
-msgid "暂无巡检记录。"
-msgstr "No checkup records yet."
 
 #: src/api/webAccess.ts
 msgid "暂时无法核对身份，请稍后重试。"
@@ -6374,13 +6382,22 @@ msgstr "Checked every 60 seconds. If the condition is still unmet after an hour,
 msgid "每周复查"
 msgstr "Weekly review"
 
+#. placeholder {0}: data.meter.limit
+#: src/pages/KnowledgePatrol.tsx
+msgid "每天最多 {0} 次"
+msgstr "up to {0} a day"
+
+#: src/pages/KnowledgePatrol.tsx
+msgid "每天最多 {n} 次"
+msgstr "Up to {n} a day"
+
 #: src/pages/ProfileSources.tsx
 msgid "每天更新个人档案"
 msgstr "Update the profile daily"
 
 #: src/pages/KnowledgePatrol.tsx
-msgid "每天检查知识变化，每周复核冲突，每月在临时库重建并比较索引。默认仅使用本机规则。"
-msgstr "Checks knowledge changes daily, reviews conflicts weekly, and rebuilds and compares the index in a temporary database monthly. Only local rules are used by default."
+msgid "每天检查有没有变化，每周核对同名不同内容的记忆，每月重建一次索引来核对。这些都不用模型。"
+msgstr "Looks for changes every day, compares notes with the same title every week and rebuilds the index as a check every month. None of this uses a model."
 
 #: src/pages/RepositoriesPage.tsx
 msgid "每小时更新"
@@ -6393,11 +6410,6 @@ msgstr "Update the list hourly"
 #: src/pages/RepositoryImport.tsx
 msgid "每小时检查一次。仅导入开启后新增的仓库，现有仓库请手动勾选。同名项目会加编号。"
 msgstr "Checked hourly. Only repositories added after you turn it on are imported; tick existing ones by hand. Projects with the same name get a number."
-
-#. placeholder {0}: data.meter.limit
-#: src/pages/KnowledgePatrol.tsx
-msgid "每日 {0} 次"
-msgstr "{0} per day"
 
 #: src/pages/ProfileSources.tsx
 msgid "每日增量"
@@ -7065,8 +7077,8 @@ msgid "确认合并 {branchLabel} 到 {0}？"
 msgstr "Merge {branchLabel} into {0}?"
 
 #: src/pages/KnowledgePatrol.tsx
-msgid "确认后按个人档案的共用范围引用。手填档案优先，改写后请重新巡检并确认。驳回只取消候选，原文仍可检索。"
-msgstr "Once confirmed, it is used within the sharing scope of your profile. Entries you typed yourself take priority; after a rewrite, run the checkup again and confirm. Dismissing only drops the candidate, and the original text can still be searched."
+msgid "确认后，凡是共用了个人档案的地方都会带上它。手填的档案优先。改写以后要重新确认。驳回只是不放进画像，记忆本身还在。"
+msgstr "Once confirmed, it goes along wherever your profile is shared. What you wrote in the profile yourself comes first. After a rewrite, confirm it again. Rejecting only keeps it out of the profile, the note stays."
 
 #: src/pages/ChannelsPage.tsx
 msgid "确认后自动回填 App ID / App Secret / Owner OpenID 并启动长连接。"
@@ -7163,6 +7175,10 @@ msgstr "Private"
 msgid "称呼"
 msgstr "Name"
 
+#: src/pages/KnowledgePage.tsx
+msgid "移出我的画像"
+msgstr "Remove from my profile"
+
 #. placeholder {0}: it.file.name
 #: src/components/chat/MediaAttachments.tsx
 msgid "移除 {0}"
@@ -7197,8 +7213,11 @@ msgstr "Idle"
 msgid "立即停止检索。原对话记录保留，下一轮切换新的执行器上下文。24 小时内可以撤销。"
 msgstr "Stops retrieval right away. The original chat is kept, and the next turn switches to a new executor context. You can undo this within 24 hours."
 
-#: src/components/telemetry/OpsCards.tsx
 #: src/pages/KnowledgePatrol.tsx
+msgid "立即检查"
+msgstr "Check now"
+
+#: src/components/telemetry/OpsCards.tsx
 msgid "立即巡检"
 msgstr "Check now"
 
@@ -8337,6 +8356,14 @@ msgstr "No linked chats yet. Link one of your existing discussions, or start a n
 #: src/pages/RepositoriesPage.tsx
 msgid "还没有发现仓库"
 msgstr "No repositories found yet"
+
+#: src/pages/KnowledgePatrol.tsx
+msgid "还没有检查记录。"
+msgstr "No checks yet."
+
+#: src/pages/KnowledgePatrol.tsx
+msgid "还没检查过"
+msgstr "Not checked yet"
 
 #: src/components/models/ClassifierPanel.tsx
 msgid "还没试过，先不让它停任务"

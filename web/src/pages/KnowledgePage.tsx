@@ -6,6 +6,7 @@ import "./library.css";
 import { KnowledgePatrol } from "./KnowledgePatrol";
 import { useState, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { Link } from "wouter";
 import { BookOpen, ChevronRight, FileText, Plus, Search } from "lucide-react";
 import { api, type KnowledgeEntry } from "@/api/client";
 import { Button } from "@/components/affect/button-clean";
@@ -88,6 +89,16 @@ export function KnowledgePage() {
     return () => clearTimeout(t);
   }, [notice]);
   const data = query.data ?? [];
+  const patrol = useQuery({
+    queryKey: ["knowledgePatrol"],
+    queryFn: api.knowledgePatrol,
+    gcTime: 0,
+    retry: false,
+  });
+  const inProfile = (d: KnowledgeEntry) => {
+    const last = patrol.data?.reviews?.[d.id];
+    return last?.action === "accept" && last.revision === d.revision;
+  };
   const list = data.filter(
     (d) =>
       d.status !== "superseded" &&
@@ -103,6 +114,25 @@ export function KnowledgePage() {
   );
   const row = list.find((d) => d.id === chosen) ?? list[0];
   const mobileDetail = !!row && !directory;
+  const used = !!row && inProfile(row);
+  const settings = useQuery({
+    queryKey: ["personalSettings"],
+    queryFn: api.settings,
+    retry: false,
+    gcTime: 0,
+    enabled: used,
+  });
+  const profile = useMutation({
+    mutationFn: (d: KnowledgeEntry) =>
+      api.reviewPreference({
+        id: d.id,
+        revision: d.revision,
+        expected: patrol.data?.review_version ?? 0,
+        action: inProfile(d) ? "revoke" : "accept",
+      }),
+    onSuccess: (state) => qc.setQueryData(["knowledgePatrol"], state),
+    onError: () => void patrol.refetch(),
+  });
   function reset(category = t`全部`) {
     choose("");
     setDirectory(false);
@@ -406,13 +436,49 @@ export function KnowledgePage() {
                           {row.content}
                         </ReactMarkdown>
                       </div>
+                      {used && settings.data && (
+                        <p className={muted + " mb-3"}>
+                          {settings.data.web_enabled ? (
+                            t`已放进我的画像，本人对话会带上它。`
+                          ) : (
+                            <>
+                              {settings.data.feishu_bound
+                                ? t`已放进我的画像，飞书私聊会带上它。本人网页还没有共用档案。`
+                                : t`已放进我的画像。本人网页还没有共用档案，打开后才用得上。`}{" "}
+                              <Link
+                                className="underline underline-offset-4"
+                                href="/settings?section=scope"
+                              >{t`打开共用`}</Link>
+                            </>
+                          )}
+                        </p>
+                      )}
+                      {profile.isError && profile.variables.id === row.id && (
+                        <p role="alert" className="text-[13px] text-[var(--danger-fg)]">
+                          {profile.error.message}
+                        </p>
+                      )}
                       {row.editable && (
-                        <div className="flex gap-2">
+                        <div className="flex flex-wrap gap-2">
                           <Button
                             size="sm"
                             variant="secondary"
                             onClick={() => start("correct")}
                           >{t`纠正`}</Button>
+                          {row.source === "local-settings" &&
+                            row.kind === "memory" &&
+                            row.status === "active" &&
+                            row.visibility === 2 &&
+                            patrol.data && (
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                disabled={profile.isPending}
+                                onClick={() => profile.mutate(row)}
+                              >
+                                {used ? t`移出我的画像` : t`放进我的画像`}
+                              </Button>
+                            )}
                           <Button
                             size="sm"
                             variant="ghost"

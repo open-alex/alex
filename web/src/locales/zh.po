@@ -197,12 +197,12 @@ msgstr "{0} · 已拒绝"
 msgid "{0} · 已按新指令接手，原条件没有触发"
 msgstr "{0} · 已按新指令接手，原条件没有触发"
 
-#. placeholder {0}: data.meter.day || t`尚未巡检`
+#. placeholder {0}: data.meter.day || t`还没检查过`
 #. placeholder {1}: data.meter.used
 #. placeholder {2}: data.meter.pending
 #: src/pages/KnowledgePatrol.tsx
-msgid "{0} · 按 UTC 日结算 · 已用 {1} 次 · 待处理 {2} 条"
-msgstr "{0} · 按 UTC 日结算 · 已用 {1} 次 · 待处理 {2} 条"
+msgid "{0} · 已用 {1} 次 · 待处理 {2} 条"
+msgstr "{0} · 已用 {1} 次 · 待处理 {2} 条"
 
 #. placeholder {0}: d.title
 #: src/pages/KnowledgePatrol.tsx
@@ -1012,8 +1012,8 @@ msgid "下一页"
 msgstr "下一页"
 
 #: src/pages/KnowledgePatrol.tsx
-msgid "下列同名记忆内容不同，已暂停自动引用。请核对后纠正或忘记旧记录，再次巡检。"
-msgstr "下列同名记忆内容不同，已暂停自动引用。请核对后纠正或忘记旧记录，再次巡检。"
+msgid "下列同名记忆内容不同，已暂停自动引用。请核对后纠正或忘记旧记录，再检查一次。"
+msgstr "下列同名记忆内容不同，已暂停自动引用。请核对后纠正或忘记旧记录，再检查一次。"
 
 #: src/components/chat/chatUtils.ts
 msgid "下发事项指令"
@@ -1787,10 +1787,10 @@ msgstr "候选链（主选 → 备用）"
 msgid "偏好"
 msgstr "偏好"
 
-#. placeholder {0}: data.meter.limit ? t`每日 ${data.meter.limit} 次` : t`已关闭`
+#. placeholder {0}: data.meter.limit ? t`每天最多 ${data.meter.limit} 次` : t`已关闭`
 #: src/pages/KnowledgePatrol.tsx
-msgid "偏好识别预算 · {0}"
-msgstr "偏好识别预算 · {0}"
+msgid "偏好识别 · {0}"
+msgstr "偏好识别 · {0}"
 
 #: src/components/models/ClassifierPanel.tsx
 msgid "停掉"
@@ -1800,14 +1800,14 @@ msgstr "停掉"
 msgid "停止执行"
 msgstr "停止执行"
 
-#: src/pages/KnowledgePatrol.tsx
-msgid "停止模型维护"
-msgstr "停止模型维护"
-
 #: src/pages/AutomationsPage.tsx
 #: src/pages/ChannelsPage.tsx
 msgid "停止监听"
 msgstr "停止监听"
+
+#: src/pages/KnowledgePatrol.tsx
+msgid "停止识别"
+msgstr "停止识别"
 
 #: src/pages/AutomationsPage.tsx
 msgctxt "按钮"
@@ -3324,10 +3324,6 @@ msgstr "尚未探测到任何 CLI 执行器。"
 msgid "尚未核实交付"
 msgstr "尚未核实交付"
 
-#: src/pages/KnowledgePatrol.tsx
-msgid "尚未巡检"
-msgstr "尚未巡检"
-
 #: src/pages/NodesPage.tsx
 msgid "尚未配对任何设备"
 msgstr "尚未配对任何设备"
@@ -3711,6 +3707,18 @@ msgstr "已收到回复，未核实独立交付。"
 msgid "已改到另一条对话"
 msgstr "已改到另一条对话"
 
+#: src/pages/KnowledgePage.tsx
+msgid "已放进我的画像，本人对话会带上它。"
+msgstr "已放进我的画像，本人对话会带上它。"
+
+#: src/pages/KnowledgePage.tsx
+msgid "已放进我的画像，飞书私聊会带上它。本人网页还没有共用档案。"
+msgstr "已放进我的画像，飞书私聊会带上它。本人网页还没有共用档案。"
+
+#: src/pages/KnowledgePage.tsx
+msgid "已放进我的画像。本人网页还没有共用档案，打开后才用得上。"
+msgstr "已放进我的画像。本人网页还没有共用档案，打开后才用得上。"
+
 #: src/components/WaitContext.tsx
 #: src/lib/workStatus.ts
 #: src/pages/AutomationsPage.tsx
@@ -3952,8 +3960,8 @@ msgid "开启后，你在对话里说到称呼或长期偏好，Alex 会照你�
 msgstr "开启后，你在对话里说到称呼或长期偏好，Alex 会照你的原话记进档案，并当场告诉你。关闭后移除这样记下的内容，保留手动修改。"
 
 #: src/pages/KnowledgePatrol.tsx
-msgid "开启后，将本人录入、未分类的短记忆（含历史记录）逐条交给本机小模型判断是否为长期偏好。仅生成候选，不写入档案。全局预算暂停、达到次数上限或调用失败时，继续执行本地规则。"
-msgstr "开启后，将本人录入、未分类的短记忆（含历史记录）逐条交给本机小模型判断是否为长期偏好。仅生成候选，不写入档案。全局预算暂停、达到次数上限或调用失败时，继续执行本地规则。"
+msgid "开启后，由本机模型逐条看你录入的短记忆，像是长期偏好的列为候选，放不放进画像由你定。预算暂停、次数用完或模型没答上来时，剩下的下次再看。不开也行：打开一条记忆，自己点「放进我的画像」。"
+msgstr "开启后，由本机模型逐条看你录入的短记忆，像是长期偏好的列为候选，放不放进画像由你定。预算暂停、次数用完或模型没答上来时，剩下的下次再看。不开也行：打开一条记忆，自己点「放进我的画像」。"
 
 #: src/pages/OverviewPage.tsx
 msgid "开启时由 Alex 判断这句是接着哪件事，还是一件新事；关闭时每次都新开一条"
@@ -4378,6 +4386,10 @@ msgstr "打开代码改动标签页"
 msgid "打开会话列表"
 msgstr "打开会话列表"
 
+#: src/pages/KnowledgePage.tsx
+msgid "打开共用"
+msgstr "打开共用"
+
 #: src/pages/FeishuAccess.tsx
 msgid "打开后，群里别人的提问会在你本人的命令行环境里跑，隔离还没做好，先别给有外人的群打开。"
 msgstr "打开后，群里别人的提问会在你本人的命令行环境里跑，隔离还没做好，先别给有外人的群打开。"
@@ -4790,10 +4802,6 @@ msgstr "授权来源"
 msgid "授权此工具"
 msgstr "授权此工具"
 
-#: src/pages/KnowledgePatrol.tsx
-msgid "授权每天 {n} 次"
-msgstr "授权每天 {n} 次"
-
 #: src/components/chat/threadActivity.ts
 #: src/lib/workStatus.ts
 msgid "排队中"
@@ -5149,6 +5157,10 @@ msgstr "改用手动填写"
 msgid "放弃修改"
 msgstr "放弃修改"
 
+#: src/pages/KnowledgePage.tsx
+msgid "放进我的画像"
+msgstr "放进我的画像"
+
 #: src/components/models/ClassifierPanel.tsx
 msgid "放进闲聊"
 msgstr "放进闲聊"
@@ -5401,10 +5413,6 @@ msgstr "暂无触发器"
 #: src/components/telemetry/UsageKpis.tsx
 msgid "暂无记录"
 msgstr "暂无记录"
-
-#: src/pages/KnowledgePatrol.tsx
-msgid "暂无巡检记录。"
-msgstr "暂无巡检记录。"
 
 #: src/api/webAccess.ts
 msgid "暂时无法核对身份，请稍后重试。"
@@ -6374,13 +6382,22 @@ msgstr "每 60 秒检查一次。一小时仍未满足时询问你，条件先�
 msgid "每周复查"
 msgstr "每周复查"
 
+#. placeholder {0}: data.meter.limit
+#: src/pages/KnowledgePatrol.tsx
+msgid "每天最多 {0} 次"
+msgstr "每天最多 {0} 次"
+
+#: src/pages/KnowledgePatrol.tsx
+msgid "每天最多 {n} 次"
+msgstr "每天最多 {n} 次"
+
 #: src/pages/ProfileSources.tsx
 msgid "每天更新个人档案"
 msgstr "每天更新个人档案"
 
 #: src/pages/KnowledgePatrol.tsx
-msgid "每天检查知识变化，每周复核冲突，每月在临时库重建并比较索引。默认仅使用本机规则。"
-msgstr "每天检查知识变化，每周复核冲突，每月在临时库重建并比较索引。默认仅使用本机规则。"
+msgid "每天检查有没有变化，每周核对同名不同内容的记忆，每月重建一次索引来核对。这些都不用模型。"
+msgstr "每天检查有没有变化，每周核对同名不同内容的记忆，每月重建一次索引来核对。这些都不用模型。"
 
 #: src/pages/RepositoriesPage.tsx
 msgid "每小时更新"
@@ -6393,11 +6410,6 @@ msgstr "每小时更新清单"
 #: src/pages/RepositoryImport.tsx
 msgid "每小时检查一次。仅导入开启后新增的仓库，现有仓库请手动勾选。同名项目会加编号。"
 msgstr "每小时检查一次。仅导入开启后新增的仓库，现有仓库请手动勾选。同名项目会加编号。"
-
-#. placeholder {0}: data.meter.limit
-#: src/pages/KnowledgePatrol.tsx
-msgid "每日 {0} 次"
-msgstr "每日 {0} 次"
 
 #: src/pages/ProfileSources.tsx
 msgid "每日增量"
@@ -7065,8 +7077,8 @@ msgid "确认合并 {branchLabel} 到 {0}？"
 msgstr "确认合并 {branchLabel} 到 {0}？"
 
 #: src/pages/KnowledgePatrol.tsx
-msgid "确认后按个人档案的共用范围引用。手填档案优先，改写后请重新巡检并确认。驳回只取消候选，原文仍可检索。"
-msgstr "确认后按个人档案的共用范围引用。手填档案优先，改写后请重新巡检并确认。驳回只取消候选，原文仍可检索。"
+msgid "确认后，凡是共用了个人档案的地方都会带上它。手填的档案优先。改写以后要重新确认。驳回只是不放进画像，记忆本身还在。"
+msgstr "确认后，凡是共用了个人档案的地方都会带上它。手填的档案优先。改写以后要重新确认。驳回只是不放进画像，记忆本身还在。"
 
 #: src/pages/ChannelsPage.tsx
 msgid "确认后自动回填 App ID / App Secret / Owner OpenID 并启动长连接。"
@@ -7163,6 +7175,10 @@ msgstr "私密"
 msgid "称呼"
 msgstr "称呼"
 
+#: src/pages/KnowledgePage.tsx
+msgid "移出我的画像"
+msgstr "移出我的画像"
+
 #. placeholder {0}: it.file.name
 #: src/components/chat/MediaAttachments.tsx
 msgid "移除 {0}"
@@ -7197,8 +7213,11 @@ msgstr "空闲"
 msgid "立即停止检索。原对话记录保留，下一轮切换新的执行器上下文。24 小时内可以撤销。"
 msgstr "立即停止检索。原对话记录保留，下一轮切换新的执行器上下文。24 小时内可以撤销。"
 
-#: src/components/telemetry/OpsCards.tsx
 #: src/pages/KnowledgePatrol.tsx
+msgid "立即检查"
+msgstr "立即检查"
+
+#: src/components/telemetry/OpsCards.tsx
 msgid "立即巡检"
 msgstr "立即巡检"
 
@@ -8337,6 +8356,14 @@ msgstr "还没有关联对话。可关联本人已有讨论，也可在推进时
 #: src/pages/RepositoriesPage.tsx
 msgid "还没有发现仓库"
 msgstr "还没有发现仓库"
+
+#: src/pages/KnowledgePatrol.tsx
+msgid "还没有检查记录。"
+msgstr "还没有检查记录。"
+
+#: src/pages/KnowledgePatrol.tsx
+msgid "还没检查过"
+msgstr "还没检查过"
 
 #: src/components/models/ClassifierPanel.tsx
 msgid "还没试过，先不让它停任务"
