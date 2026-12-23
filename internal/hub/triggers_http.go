@@ -6,8 +6,10 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -155,11 +157,19 @@ func onlyOwner(h *Hub, next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
+func notDone(w http.ResponseWriter, err error, code int) {
+	why, known := plainly(err)
+	if !known {
+		fmt.Fprintf(os.Stderr, "alex triggers: %v\n", err)
+	}
+	http.Error(w, why, code)
+}
+
 func triggerRoutes(h *Hub, mux *http.ServeMux) {
 	show := func(w http.ResponseWriter, r *http.Request, tr domain.Trigger) {
 		v, err := showTrigger(r.Context(), h, tr)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			notDone(w, err, http.StatusInternalServerError)
 			return
 		}
 		writeJSON(w, http.StatusOK, v)
@@ -173,7 +183,7 @@ func triggerRoutes(h *Hub, mux *http.ServeMux) {
 			err = callOff(context.WithoutCancel(r.Context()), h, tr.ID)
 		}
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			notDone(w, err, http.StatusInternalServerError)
 			return
 		}
 		h.bus.Publish("trigger.updated", map[string]any{"trigger_id": tr.ID})
@@ -189,16 +199,13 @@ func triggerRoutes(h *Hub, mux *http.ServeMux) {
 				views[i], err = showTrigger(r.Context(), h, list[i])
 			}
 			if err != nil {
-				http.Error(w, err.Error(), http.StatusInternalServerError)
+				notDone(w, err, http.StatusInternalServerError)
 				return
 			}
 			writeJSON(w, http.StatusOK, map[string]any{"triggers": views})
 		case http.MethodPost:
 			var req domain.Trigger
 			err := readTrigger(r.Body, &req)
-			if err == nil && strings.TrimSpace(req.Kind) == "" {
-				err = errors.New("kind required")
-			}
 			if err == nil {
 				err = checkTrigger(r.Context(), h, req)
 			}
@@ -206,7 +213,7 @@ func triggerRoutes(h *Hub, mux *http.ServeMux) {
 				req.NextRunAt, err = computeInitialNextRun(req.Kind, req.ScheduleExpr, h.now())
 			}
 			if err != nil {
-				http.Error(w, err.Error(), http.StatusBadRequest)
+				notDone(w, err, http.StatusBadRequest)
 				return
 			}
 			if req.Report == "" {
@@ -217,7 +224,7 @@ func triggerRoutes(h *Hub, mux *http.ServeMux) {
 			}
 			ag, _, err := h.EnsureDefaults(r.Context())
 			if err != nil {
-				http.Error(w, err.Error(), http.StatusInternalServerError)
+				notDone(w, err, http.StatusInternalServerError)
 				return
 			}
 			req.AgentID = ag.ID
@@ -226,7 +233,7 @@ func triggerRoutes(h *Hub, mux *http.ServeMux) {
 			}
 			created, err := h.store.CreateTrigger(r.Context(), req)
 			if err != nil {
-				http.Error(w, err.Error(), http.StatusInternalServerError)
+				notDone(w, err, http.StatusInternalServerError)
 				return
 			}
 			h.bus.Publish("trigger.updated", map[string]any{"trigger_id": created.ID})
@@ -240,7 +247,7 @@ func triggerRoutes(h *Hub, mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/triggers/next", func(w http.ResponseWriter, r *http.Request) {
 		next, err := computeInitialNextRun(r.FormValue("kind"), r.FormValue("expr"), h.now())
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
+			notDone(w, err, http.StatusBadRequest)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"next_run_at": next.Local()})
@@ -272,7 +279,7 @@ func triggerRoutes(h *Hub, mux *http.ServeMux) {
 		case action == "fire":
 			tr, skipped, err := h.FireTriggerByID(r.Context(), tid)
 			if err != nil {
-				http.Error(w, err.Error(), http.StatusBadRequest)
+				notDone(w, err, http.StatusBadRequest)
 				return
 			}
 			v, _ := showTrigger(r.Context(), h, tr)
@@ -280,11 +287,11 @@ func triggerRoutes(h *Hub, mux *http.ServeMux) {
 		case action == "resume":
 			tr.Enabled, tr.PausedByRestore = true, false
 			if tr.NextRunAt, err = computeInitialNextRun(tr.Kind, tr.ScheduleExpr, h.now()); err != nil {
-				http.Error(w, err.Error(), http.StatusBadRequest)
+				notDone(w, err, http.StatusBadRequest)
 				return
 			}
 			if err = checkTrigger(r.Context(), h, tr); err != nil {
-				http.Error(w, err.Error(), http.StatusBadRequest)
+				notDone(w, err, http.StatusBadRequest)
 				return
 			}
 			save(w, r, was, tr)
@@ -299,7 +306,7 @@ func triggerRoutes(h *Hub, mux *http.ServeMux) {
 				tr.NextRunAt, err = computeInitialNextRun(tr.Kind, tr.ScheduleExpr, h.now())
 			}
 			if err != nil {
-				http.Error(w, err.Error(), http.StatusBadRequest)
+				notDone(w, err, http.StatusBadRequest)
 				return
 			}
 			save(w, r, was, tr)
@@ -309,7 +316,7 @@ func triggerRoutes(h *Hub, mux *http.ServeMux) {
 				err = h.store.DeleteTrigger(r.Context(), tid)
 			}
 			if err != nil {
-				http.Error(w, err.Error(), http.StatusInternalServerError)
+				notDone(w, err, http.StatusInternalServerError)
 				return
 			}
 			h.bus.Publish("trigger.updated", map[string]any{"trigger_id": tid, "deleted": true})

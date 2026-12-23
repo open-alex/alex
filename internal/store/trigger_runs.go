@@ -292,6 +292,53 @@ func (s *Store) DeleteTrigger(ctx context.Context, id domain.TriggerID) error {
 	return err
 }
 
+// BeforeRun notes how the conversations of a task are. If its run then does not get
+// as far as being on record, undo leaves nothing of it there: whatever was in the way
+// may be there the next time as well.
+func (s *Store) BeforeRun(ctx context.Context, id domain.TriggerID, into domain.ThreadID) (undo func(context.Context) error, err error) {
+	var threads, sessions, messages int64
+	var status, slot, last, was string
+	if err = s.reader.QueryRowContext(ctx, `SELECT (SELECT COALESCE(MAX(rowid),0) FROM threads),(SELECT COALESCE(MAX(rowid),0) FROM sessions),(SELECT COALESCE(MAX(rowid),0) FROM messages)`).Scan(&threads, &sessions, &messages); err != nil {
+		return nil, err
+	}
+	if into != "" {
+		if err = s.reader.QueryRowContext(ctx, `SELECT t.status,t.slot_state,s.id,s.status FROM threads t JOIN sessions s ON s.thread_id=t.id WHERE t.id=? ORDER BY rtrim(s.created_at,'Z') DESC,s.rowid DESC LIMIT 1`, into).Scan(&status, &slot, &last, &was); err != nil {
+			return nil, err
+		}
+	}
+	return func(ctx context.Context) error {
+		tx, err := s.writer.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = tx.Rollback() }()
+		const own = ` IN (SELECT t.id FROM ` + triggerThreads + `?1)`
+		found := int64(0)
+		for i, q := range []struct {
+			sql  string
+			args []any
+		}{
+			{`DELETE FROM sessions WHERE rowid>?2 AND thread_id` + own + ` AND NOT EXISTS(SELECT 1 FROM instructions i WHERE i.session_id=sessions.id)`, []any{id, sessions}},
+			{`DELETE FROM messages WHERE rowid>?2 AND thread_id` + own + ` AND (sender_id='trigger' OR session_id<>'' AND NOT EXISTS(SELECT 1 FROM sessions s WHERE s.id=messages.session_id))
+ AND NOT EXISTS(SELECT 1 FROM instructions i WHERE json_extract(i.item,'$.input_message_id')=messages.id)`, []any{id, messages}},
+			{`DELETE FROM threads WHERE rowid>?2 AND id` + own + ` AND NOT EXISTS(SELECT 1 FROM messages m WHERE m.thread_id=threads.id)`, []any{id, threads}},
+			{`UPDATE sessions SET status=?2 WHERE id=?1`, []any{last, was}},
+			{`UPDATE threads SET status=?2,slot_state=?3 WHERE id=?1`, []any{into, status, slot}},
+		} {
+			if i == 3 && found == 0 {
+				return nil // it did not even get that far
+			}
+			res, err := tx.ExecContext(ctx, q.sql, q.args...)
+			if err != nil {
+				return err
+			}
+			n, _ := res.RowsAffected()
+			found += n
+		}
+		return tx.Commit()
+	}, nil
+}
+
 // Firing is a scheduled task going off once. It is saved together with the turn
 // it begins: what the task was due for is used up then, not before and not after,
 // whenever the Hub goes away in between. Every turn of that run carries it, and

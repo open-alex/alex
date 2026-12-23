@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -125,9 +126,9 @@ func tendTrigger(ctx context.Context, h *Hub, id domain.TriggerID) (began bool) 
 	case errors.As(err, &wait):
 		waitTrigger(ctx, h, tr, wait.why)
 	case say.Ours(err) && !errors.Is(err, ErrNoCapable):
-		refuseTrigger(ctx, h, tr, firstSentence(failureReason(ctx, h, err)), now)
+		refuseTrigger(ctx, h, tr, whyNot(tr, err), now)
 	default: // a device that is away or slow, or trouble of our own: it may well work in a while
-		waitTrigger(ctx, h, tr, firstSentence(failureReason(ctx, h, err)))
+		waitTrigger(ctx, h, tr, whyNot(tr, err))
 	}
 	return began
 }
@@ -188,7 +189,14 @@ func beginRun(ctx context.Context, h *Hub, tr domain.Trigger, runs []store.Trigg
 		Tier:           cmp.Or(tr.Tier, defaultTaskTier),
 		Prompt:         cmp.Or(strings.TrimSpace(tr.Prompt), tr.Name),
 	}
+	undo, err := h.store.BeforeRun(ctx, tr.ID, into)
+	if err != nil {
+		return false, err
+	}
 	res, err := h.Send(ctx, req)
+	if err != nil && !f.Saved {
+		_ = undo(context.WithoutCancel(ctx))
+	}
 	if err == nil && !f.Saved { // the same words wait in that conversation already
 		err = errStillRunning
 	}
@@ -542,15 +550,28 @@ func takeTurn(ctx context.Context, h *Hub, p store.TriggerPlace) {
 	default:
 		_ = h.store.LeaveLine(ctx, p.Trigger)
 		if !goesByClock(tr) || tr.NextRunAt.After(h.now()) { // or it is tried again for that
-			tr.LastError = say.T("排在后面的那次没跑成：%s", firstSentence(failureReason(ctx, h, err)))
+			tr.LastError = say.T("排在后面的那次没跑成：%s", whyNot(tr, err))
 			saveTrigger(ctx, h, tr)
 		}
 	}
 }
 
-// firstSentence leaves out what to do next where Alex does that itself.
-func firstSentence(s string) string {
-	s, _, _ = strings.Cut(s, "。")
-	s, _, _ = strings.Cut(s, ". ")
-	return strings.TrimSuffix(s, ".")
+// whyNot is why a run did not begin, without what to do next: Alex does that itself.
+func whyNot(tr domain.Trigger, err error) string {
+	why, known := plainly(err)
+	if !known && !strings.Contains(tr.State.Waits+tr.LastError, why) { // it is tried every few seconds
+		fmt.Fprintf(os.Stderr, "alex triggers: %s did not begin: %v\n", tr.ID, err)
+	}
+	why, _, _ = strings.Cut(why, "。")
+	why, _, _ = strings.Cut(why, ". ")
+	return strings.TrimSuffix(why, ".")
+}
+
+// plainly keeps the words of a program from the owner.
+func plainly(err error) (string, bool) {
+	why, known := knownReason(err)
+	if !known {
+		why = say.T("Alex 内部出错了")
+	}
+	return why, known
 }

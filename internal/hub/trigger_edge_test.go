@@ -685,6 +685,71 @@ func TestChangingTheKeyDoesNotLetATaskRunBesideItself(t *testing.T) {
 	}
 }
 
+// Something of Alex's own is broken, over and over. That leaves nothing behind, no
+// conversation in which nothing happened and no words nobody heard, and the owner does
+// not read what a program says about it.
+func TestRunThatCouldNotBeginLeavesNothingBehind(t *testing.T) {
+	for name, c := range map[string]struct{ table, mode string }{
+		"no session": {"sessions", ""}, "no turn": {"instructions", ""}, "not even a sentence": {"messages", ""},
+		"no turn in its conversation": {"instructions", "enqueue"}, "no sentence in its conversation": {"messages", "enqueue"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, mac := ownerDesk(t)
+			setTestNow(h, evening(0))
+			id := newTask(t, h, map[string]any{"mode": c.mode})
+			runs := 1
+			if c.mode != "" {
+				clocked(t, h, evening(15))
+				first := mac.dispatched(runs)
+				mac.done(first)
+				settled(t, h, first.ThreadID)
+				runs++
+			}
+			was := func() (out [5]any) {
+				t.Helper()
+				for i, what := range []string{"threads", "sessions", "messages", "messages_fts"} {
+					out[i] = count(t, h, what)
+				}
+				var how string
+				if err := h.store.Reader().QueryRow(`SELECT COALESCE((SELECT t.status||' '||t.slot_state||' '||s.status FROM threads t JOIN sessions s ON s.thread_id=t.id),'')`).Scan(&how); err != nil {
+					t.Fatal(err)
+				}
+				out[4] = how
+				return out
+			}
+			before := was()
+			if _, err := h.store.Writer().Exec(`CREATE TRIGGER broken BEFORE INSERT ON ` + c.table + ` BEGIN SELECT RAISE(ABORT,'no rows in result set'); END`); err != nil {
+				t.Fatal(err)
+			}
+			for second := range 6 {
+				if n := clocked(t, h, evening(30).Add(time.Duration(10*second)*time.Second)); n != 0 {
+					t.Fatalf("%d runs", n)
+				}
+			}
+			byHand := webCall(t, h, "POST", "/api/v1/triggers/"+string(id)+"/fire", nil, nil)
+			if byHand.Code == http.StatusOK {
+				t.Fatal("it ran after all")
+			}
+			got := listed(t, h, id)
+			for _, said := range []string{got.Waiting, byHand.Body.String()} {
+				if !strings.Contains(said, "出错") || strings.Contains(said, "rows") || strings.Contains(strings.ToLower(said), "sql") {
+					t.Errorf("the owner reads %q", said)
+				}
+			}
+			if after := was(); after != before {
+				t.Errorf("before %v, after %v", before, after)
+			}
+			if _, err := h.store.Writer().Exec(`DROP TRIGGER broken`); err != nil {
+				t.Fatal(err)
+			}
+			if n := clocked(t, h, evening(32)); n != 1 {
+				t.Fatalf("%d runs once that is mended", n)
+			}
+			mac.dispatched(runs)
+		})
+	}
+}
+
 // The button was pressed twice. When it is the second one's turn the owner talks in
 // the conversation the task goes on in.
 func TestSecondPressWaitsForTheConversation(t *testing.T) {
