@@ -484,6 +484,8 @@ async function exercise(page, info, { needOwner = false, missingTool = false, st
     await expect(page.locator("[data-turn-answer]")).toHaveCount(5);
     expect(await session()).not.toBe(hisSession);
     expect(await last("resumed")).toBe("none");
+    const moved = page.locator("[data-system-notice]").filter({ hasText: "已换新会话" });
+    await expect(moved).toHaveCount(1); // theirs
     await info.attach("only-reads.png", { body: await page.screenshot(), contentType: "image/png" });
     // The conversation is still the owner's, with the permission he left it with,
     // and he goes on in his own session as if nobody had been there.
@@ -495,7 +497,7 @@ async function exercise(page, info, { needOwner = false, missingTool = false, st
     await expect.poll(mode).toBe(his);
     expect(await session()).toBe(hisSession);
     expect(await last("resumed")).toBe("native-qa");
-    await expect(page.locator("[data-system-notice]").filter({ hasText: "已换新会话" })).toHaveCount(0);
+    await expect(moved).toHaveCount(1);
     // What was asked in between is not on record there, so it hears of it.
     expect(await readFile(join(root, "heard"), "utf8")).toContain('"别人":"这个事项是完结了吗？"');
     await info.attach("goes-back.png", { body: await page.screenshot(), contentType: "image/png" });
