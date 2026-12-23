@@ -41,13 +41,6 @@ func noteOwnerWord(ctx context.Context, h *Hub, req SendRequest, th domain.Threa
 	if msg.SenderType != "user" {
 		return ""
 	}
-	if owner && said != "" && req.missionItemID == "" && req.executorSwitchReason == "" && !req.feishuQuoted {
-		proof := "web"
-		if said == "feishu" {
-			proof = req.ownerBinding
-		}
-		_ = h.store.SetSystemState(ctx, profileSourceKey+string(msg.ID), proof)
-	}
 	entry := req.ownerEntry
 	if entry == "" && owner {
 		switch {
@@ -114,19 +107,20 @@ func answerAsked(ctx context.Context, h *Hub, req SendRequest, th domain.Thread)
 }
 
 type ownerRequestArgs struct {
-	Action     string           `json:"action"`
-	Goal       string           `json:"goal"`
-	Milestones []string         `json:"milestones"`
-	Name       string           `json:"name"`
-	Until      string           `json:"until"`
-	Seconds    int64            `json:"seconds"`
-	At         string           `json:"at"`
-	Commit     string           `json:"commit"`
-	Branch     string           `json:"branch"`
-	Mission    domain.MissionID `json:"mission_id"`
-	Released   bool             `json:"released"`
-	Then       string           `json:"then"`
-	AnswerOnly bool             `json:"answer_only"`
+	Action      string           `json:"action"`
+	Goal        string           `json:"goal"`
+	Milestones  []string         `json:"milestones"`
+	Name        string           `json:"name"`
+	Preferences []string         `json:"preferences"`
+	Until       string           `json:"until"`
+	Seconds     int64            `json:"seconds"`
+	At          string           `json:"at"`
+	Commit      string           `json:"commit"`
+	Branch      string           `json:"branch"`
+	Mission     domain.MissionID `json:"mission_id"`
+	Released    bool             `json:"released"`
+	Then        string           `json:"then"`
+	AnswerOnly  bool             `json:"answer_only"`
 }
 
 type ownerCall struct {
@@ -148,7 +142,7 @@ func ownerRequest(ctx context.Context, h *Hub, sess domain.Session, th domain.Th
 	}
 	act := map[string]func(context.Context) (store.OwnerRequest, error){
 		"goal": c.goal, "wait": c.wait, "extend_wait": c.extendWait, "cancel_wait": c.cancelWait,
-		"take_over": c.takeOver, "create_project": c.createProject,
+		"take_over": c.takeOver, "create_project": c.createProject, updateProfile: c.updateProfile, "refresh_profile": c.refreshProfile,
 	}[c.q.Action]
 	if act == nil {
 		return nil, fmt.Errorf("没有「%s」这个动作", plainLabel(c.q.Action, 40))
@@ -614,6 +608,9 @@ func missionReport(ctx context.Context, h *Hub, th domain.Thread, mid domain.Mis
 	chat, err := h.store.GetChat(ctx, th.ChatID)
 	out["report"] = p.summaryText(err == nil && chat.Channel != "feishu")
 	out["list"] = p.rows(40)
+	if state := profileAnalysis(ctx, h); state != "" && err == nil && chat.Channel != "feishu" {
+		out["profile_analysis"] = state
+	}
 	covered, err := h.coverageReport(ctx, th.ID)
 	if err != nil {
 		return nil, err

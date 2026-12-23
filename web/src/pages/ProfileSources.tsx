@@ -380,7 +380,7 @@ export function ProfileSources({ dirty }: { dirty: boolean }) {
                 label="同时整理 Alex 本人对话"
                 checked={!!statements.data?.enabled}
                 disabled={!statements.data || pending || running}
-                description="从开启后的本人网页和已验证私聊中补充明确自述。关闭后移除这部分自动内容，保留手动修改。"
+                description="开启后，你在对话里说到称呼或长期偏好，Alex 会照你的原话记进档案，并当场告诉你。关闭后移除这样记下的内容，保留手动修改。"
                 onChange={(e) => include.mutate(e.target.checked)}
               />
               {statements.data?.enabled && !!statements.data.facts.length && (

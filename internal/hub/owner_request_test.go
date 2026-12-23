@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/open-alex/alex/internal/collab"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/store"
@@ -71,6 +72,20 @@ func everyRequest(h *Hub, t *testing.T) []map[string]any {
 		{"action": "cancel_wait"},
 		{"action": "take_over"},
 		{"action": "create_project", "name": "蓝鲸"},
+		{"action": "update_profile", "name": "登录页"},
+		{"action": "refresh_profile"},
+	}
+}
+
+// learnsAboutOwner switches on what the two profile actions need.
+func learnsAboutOwner(t *testing.T, h *Hub) {
+	t.Helper()
+	if w := webCall(t, h, "PUT", "/api/v1/settings/session-profile", map[string]bool{"enabled": true}, nil); w.Code != 200 {
+		t.Fatal(w.Code, w.Body)
+	}
+	job := nativeJob{ID: "done", Status: "done", Days: 90, Sources: []nativeSource{{Node: "nod_test", Query: collab.Query{Source: "cc"}, Inventory: collab.Inventory{Revision: "1"}}}}
+	if err := h.saveNative(t.Context(), job); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -84,7 +99,9 @@ func hubTrace(t *testing.T, h *Hub) string {
 	if err := h.store.Reader().QueryRowContext(t.Context(), `SELECT count(*) FROM system_state WHERE key LIKE 'owner_coverage:%' OR key LIKE 'owner-request:%'`).Scan(&coverage); err != nil {
 		t.Fatal(err)
 	}
-	raw, _ := json.Marshal([]any{ownerTrace(t, h), len(triggers), coverage})
+	profile, _ := h.readSettings()
+	job, _ := h.nativeState(t.Context())
+	raw, _ := json.Marshal([]any{ownerTrace(t, h), len(triggers), coverage, profile, job.Revision})
 	return string(raw)
 }
 
@@ -280,11 +297,16 @@ func TestNobodyElseCanUseTheOwnersRequests(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h, cmds := ownerSite(t)
+			learnsAboutOwner(t, h)
 			cmd := tc.begin(t, h, cmds)
 			before := hubTrace(t, h)
 			for _, args := range everyRequest(h, t) {
-				if out, refused := calls(t, h, cmd, "alex_owner_request", args); refused == "" {
+				out, refused := calls(t, h, cmd, "alex_owner_request", args)
+				if refused == "" {
 					t.Errorf("%v was carried out: %v", args, out)
+				}
+				if refused != errNotOwner.Error() && !strings.Contains(refused, "external chat") && !strings.Contains(refused, "plan mode") && !strings.Contains(refused, "persona policy") {
+					t.Errorf("%v was refused for another reason: %s", args, refused)
 				}
 			}
 			if after := hubTrace(t, h); after != before {

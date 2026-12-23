@@ -2,7 +2,6 @@ package hub
 
 import (
 	"context"
-	"database/sql"
 	"slices"
 	"strings"
 	"time"
@@ -80,12 +79,15 @@ func (s nativeJob) included(f collab.Finding, now time.Time) (string, bool) {
 	return f.Label, true
 }
 func (p *personalSettings) mergeFindings(job nativeJob, chat sessionDraft, now time.Time) bool {
-	if job.Status == "running" || job.Status == "interrupted" || job.Status == "partial" && len(job.Reviewers) > 0 && !job.Reviewed {
-		return false
-	}
+	// An analysis under way says nothing yet. What the owner said does not wait
+	// for it.
+	settled := job.Status != "running" && job.Status != "interrupted" && (job.Status != "partial" || len(job.Reviewers) == 0 || job.Reviewed)
 	desired := map[string]string{}
 	var focus []collab.Finding
 	for _, f := range job.Findings {
+		if !settled {
+			break
+		}
 		if f.Kind == "关注" && job.Decisions[f.Key] != "pin" {
 			if _, ok := job.included(f, now); ok {
 				focus = append(focus, f)
@@ -109,27 +111,23 @@ func (p *personalSettings) mergeFindings(job nativeJob, chat sessionDraft, now t
 	for _, t := range collab.Topics {
 		keys = append(keys, t.Key)
 	}
-	// Only explicit first-person statements from authenticated owner turns.
-	// Older unverified web messages never enter this path.
-	names := 0
-	for _, f := range chat.Facts {
-		if f.Field == "name" {
-			names++
-		}
-	}
+	// The latest name counts.
 	for _, f := range chat.Facts {
 		key := "chat-" + f.Field + "-" + lineID(f.Text)
 		if f.Field == "name" {
-			if names != 1 {
-				continue
-			}
 			key = "chat-name"
 		}
-		desired[key] = f.Text
-		keys = append(keys, key)
+		if desired[key] == "" {
+			desired[key] = f.Text
+			keys = append(keys, key)
+		}
 	}
 	changed := false
 	for key, hash := range p.Generated {
+		fromChat := strings.HasPrefix(key, "chat-")
+		if !settled && !fromChat {
+			continue
+		}
 		value, _ := p.fieldFor(key)
 		lines := strings.Split(*value, "\n")
 		i := findLine(lines, hash)
@@ -139,6 +137,12 @@ func (p *personalSettings) mergeFindings(job nativeJob, chat sessionDraft, now t
 			}
 		} else {
 			if desired[key] != "" && lineID(desired[key]) == hash {
+				continue
+			}
+			// The line stays and is the owner's from now on.
+			if fromChat && desired[key] == "" && !chat.known[hash] {
+				delete(p.Generated, key)
+				changed = true
 				continue
 			}
 			*value = strings.TrimSpace(strings.Join(slices.Delete(lines, i, i+1), "\n"))
@@ -193,14 +197,9 @@ func (h *Hub) syncProfileLocked(ctx context.Context) (personalSettings, error) {
 	if e != nil {
 		return current, e
 	}
-	var chat sessionDraft
-	if enabled, err := h.store.GetSystemState(ctx, profileAutoKey); err != nil && err != sql.ErrNoRows {
-		return current, err
-	} else if enabled != "" {
-		chat, e = h.profileDraft(ctx, false)
-		if e != nil {
-			return current, e
-		}
+	chat, e := h.profileDraft(ctx, false)
+	if e != nil {
+		return current, e
 	}
 	if job.ID == "" && len(current.Generated) == 0 && len(chat.Facts) == 0 {
 		return current, nil

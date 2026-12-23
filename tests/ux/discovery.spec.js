@@ -18,9 +18,14 @@ for (const width of [390, 1440]) {
       await page.goto("/c");
       await page
         .getByPlaceholder(/描述任务/)
-        .fill("以后叫我小林。我负责客户端开发。我习惯先听结论再看数据。");
+        .fill(
+          "以后叫我小林。我负责客户端开发。我习惯先听结论再看数据。" +
+            '[FAKE:TOOL:alex_owner_request:{"action":"update_profile","name":"小林","preferences":["我负责客户端开发","我习惯先听结论再看数据"]}]',
+        );
       await btn(page, "发送消息").click();
-      await expect(page.getByText(/ack: 以后叫我小林/)).toBeVisible();
+      await expect(page.locator("[data-owner-receipt]")).toContainText(
+        "已照你的原话记进个人档案：称呼「小林」",
+      );
       const origin = page.url();
       await page.goto("/settings");
       await expect(page.getByLabel("我的称呼")).toHaveValue("小林");

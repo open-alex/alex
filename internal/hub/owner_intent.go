@@ -65,9 +65,6 @@ func (h *Hub) submitWeb(r *http.Request, req SendRequest, route bool) (SendResul
 	if err := h.authorizeRecognition(r, &req); err != nil {
 		return SendResult{}, err
 	}
-	if answer, ok := h.nativeShortcut(r.Context(), req); ok {
-		return h.receipt(r.Context(), req, "", answer)
-	}
 	if h.verifiedOwner(r.Context(), req.ownerBinding) && req.missionItemID == "" && req.AgentName == "" && req.PersonaName == "" {
 		if result, handled, err := stopCommand(r.Context(), h, req); handled {
 			return result, err
