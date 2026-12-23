@@ -3117,6 +3117,10 @@ msgstr "Failed"
 msgid "存下并试一下"
 msgstr "Save and try"
 
+#: src/pages/ChatPage.tsx
+msgid "它在等你批准，现在说的要等你点过以后才送到…"
+msgstr "It is waiting for your approval. What you say now reaches it after you have answered…"
+
 #: src/pages/FeishuAccess.tsx
 msgid "它答了你，这条提示就会消失。"
 msgstr "Once it answers you, this notice goes away."
@@ -4254,10 +4258,6 @@ msgstr "Forget"
 msgid "忘记这条记录？"
 msgstr "Forget this record?"
 
-#: src/pages/ChatPage.tsx
-msgid "快捷键"
-msgstr "Shortcuts"
-
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "快照回退"
 msgstr "Snapshot rollback"
@@ -4840,8 +4840,12 @@ msgid "接着说"
 msgstr "Continue in chat"
 
 #: src/pages/ChatPage.tsx
-msgid "接着说，Alex 会记下来交给它…"
-msgstr "Go on, Alex keeps it and hands it over…"
+msgid "接着说，它马上就能听到…"
+msgstr "Go on, it hears you right away…"
+
+#: src/pages/ChatPage.tsx
+msgid "接着说，等它做完这一轮就交给它…"
+msgstr "Go on, it gets this once the turn is done…"
 
 #: src/pages/OverviewPage.tsx
 msgid "接续热会话"
@@ -5490,6 +5494,11 @@ msgstr "Replace skill"
 #: src/pages/SkillCard.tsx
 msgid "替换版本"
 msgstr "Replace version"
+
+#. placeholder {0}: asked.length
+#: src/pages/ChatPage.tsx
+msgid "有 {0} 件等你批准"
+msgstr "{0} waiting for your approval"
 
 #. placeholder {0}: data.missing_sources
 #: src/pages/KnowledgePatrol.tsx
@@ -7243,6 +7252,7 @@ msgid "等你"
 msgstr "Waiting for you"
 
 #: src/components/chat/LiveExecutionTimeline.tsx
+#: src/pages/ChatPage.tsx
 msgid "等你批准"
 msgstr "Waiting for you"
 

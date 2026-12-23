@@ -194,6 +194,7 @@ export function ChatPage() {
   const [dragActive, setDragActive] = useState(false);
   const dragDepthRef = useRef(0);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const streamRef = useRef<HTMLDivElement | null>(null);
 
   const followTail = useRef(true);
@@ -612,6 +613,33 @@ export function ChatPage() {
     if (el && followTail.current && !replyID) el.scrollTop = el.scrollHeight;
   }, [activeId, replyID, msgs.length, waiting.length, liveDraft, looseRuns.tail.length, aprs.length, mainTab]);
 
+  const toApproval = () => {
+    if (past) navigate("/c/" + activeId);
+    else streamRef.current?.querySelector("[data-approval-card]")?.scrollIntoView({ behavior: "smooth", block: "end" });
+  };
+  // ⌘↵ says yes to the first request. One that is out of sight is only brought into it.
+  const firstAsked = mainTab === "chat" ? aprs[0]?.ID : undefined;
+  const hasWords = !!draft.trim() || pendingFiles.length > 0;
+  const [yesInSight, setYesInSight] = useState(true);
+  useEffect(() => {
+    const yes = streamRef.current?.querySelector("[data-approve]");
+    if (!firstAsked || !yes) return setYesInSight(true);
+    const seen = new IntersectionObserver((all) => setYesInSight(all.at(-1)!.isIntersecting), { root: streamRef.current, threshold: 0.9 });
+    seen.observe(yes);
+    return () => seen.disconnect();
+  }, [firstAsked]);
+  useEffect(() => {
+    if (!firstAsked) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Enter" || !(e.metaKey || e.ctrlKey) || e.isComposing || e.repeat || resolveMut.isPending) return;
+      const at = e.target as HTMLElement;
+      if (at.closest("[role=dialog]") || (at.matches("input,textarea,select") && (at !== inputRef.current || hasWords))) return;
+      if (!yesInSight) return toApproval();
+      resolveMut.mutate({ id: firstAsked, approved: true });
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
 
   const willHandoff =
     !!sess &&
@@ -955,6 +983,7 @@ export function ChatPage() {
             >
               <MessagesSquare className="size-3.5 shrink-0" strokeWidth={1.75} />
               <span>{t`对话`}</span>
+              {mainTab === "diff" && asked.length > 0 && <Badge size="sm" tone="warning">{t`等你批准`}</Badge>}
             </button>
 
             {diffTabOpen && (
@@ -1125,7 +1154,7 @@ export function ChatPage() {
                     </Card>
                   )}
                   {!past && <ThreadProgress key={activeId} id={detailQ.data?.thread.MissionID} thread={activeId} />}
-                  {aprs.map((a) => {
+                  {aprs.map((a, i) => {
                     return (
                       <Card key={a.ID} className="p-4" data-approval-card>
                         <div className="flex flex-col gap-3">
@@ -1159,8 +1188,10 @@ export function ChatPage() {
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] text-[var(--ink-3)]">
                               <span data-approval-deadline>{approvalDeadline(a)}</span>
-                              <span className="inline-flex items-center gap-1.5">{t`快捷键`}{" "}<Kbd keys={["mod", "enter"]} />
-                              </span>
+                              {i === 0 && (
+                                <span className="inline-flex items-center gap-1.5 pointer-coarse:hidden">{t`批准`}{" "}<Kbd keys={["mod", "enter"]} />
+                                </span>
+                              )}
                             </span>
                             <div className="flex gap-2">
                               <Button
@@ -1171,6 +1202,7 @@ export function ChatPage() {
                               <Button
                                 variant="primary"
                                 size="sm"
+                                data-approve
                                 onClick={() => resolveMut.mutate({ id: a.ID, approved: true })}
                               >{t`批准`}</Button>
                             </div>
@@ -1189,7 +1221,18 @@ export function ChatPage() {
             </div>
           </div>
 
-          {showScrollDown && (
+          {asked.length > 0 && (past || !yesInSight) ? (
+            <button
+              type="button"
+              onClick={toApproval}
+              data-to-approval
+              className="alex-float-down absolute bottom-3 left-1/2 z-10 inline-flex h-8 -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-full bg-[var(--card)] pl-3 pr-2.5 text-[12.5px] font-medium text-[var(--ink)] pointer-coarse:h-10"
+            >
+              <Stamp className="size-3.5 text-[var(--attention-fg)]" strokeWidth={1.75} />
+              {t`有 ${asked.length} 件等你批准`}
+              <ArrowDown className="size-3.5 text-[var(--ink-3)]" strokeWidth={1.75} />
+            </button>
+          ) : showScrollDown && (
             <button
               type="button"
               onClick={scrollToBottom}
@@ -1228,6 +1271,7 @@ export function ChatPage() {
               <div className="flex items-start gap-1.5">
                 <div className="min-w-0 flex-1">
                   <TextArea
+                    ref={inputRef}
                     value={draft}
                     onChange={(e) => setDraft(e.target.value)}
                     onPaste={handlePaste}
@@ -1238,7 +1282,11 @@ export function ChatPage() {
                         : composerBlockedByDetach
                           ? t`当前会话已脱离接管，请先点击上方「强制开启新会话」…`
                           : canStop
-                            ? t`接着说，Alex 会记下来交给它…`
+                            ? asked.length > 0
+                              ? t`它在等你批准，现在说的要等你点过以后才送到…`
+                              : detailQ.data?.hears_now
+                                ? t`接着说，它马上就能听到…`
+                                : t`接着说，等它做完这一轮就交给它…`
                             : activeId
                               ? t`继续对话，或拖入/粘贴图片与文件…`
                               : t`描述任务，或拖入/粘贴图片与文件…`

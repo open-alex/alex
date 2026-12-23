@@ -3117,6 +3117,10 @@ msgstr "失败"
 msgid "存下并试一下"
 msgstr "存下并试一下"
 
+#: src/pages/ChatPage.tsx
+msgid "它在等你批准，现在说的要等你点过以后才送到…"
+msgstr "它在等你批准，现在说的要等你点过以后才送到…"
+
 #: src/pages/FeishuAccess.tsx
 msgid "它答了你，这条提示就会消失。"
 msgstr "它答了你，这条提示就会消失。"
@@ -4254,10 +4258,6 @@ msgstr "忘记"
 msgid "忘记这条记录？"
 msgstr "忘记这条记录？"
 
-#: src/pages/ChatPage.tsx
-msgid "快捷键"
-msgstr "快捷键"
-
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "快照回退"
 msgstr "快照回退"
@@ -4840,8 +4840,12 @@ msgid "接着说"
 msgstr "接着说"
 
 #: src/pages/ChatPage.tsx
-msgid "接着说，Alex 会记下来交给它…"
-msgstr "接着说，Alex 会记下来交给它…"
+msgid "接着说，它马上就能听到…"
+msgstr "接着说，它马上就能听到…"
+
+#: src/pages/ChatPage.tsx
+msgid "接着说，等它做完这一轮就交给它…"
+msgstr "接着说，等它做完这一轮就交给它…"
 
 #: src/pages/OverviewPage.tsx
 msgid "接续热会话"
@@ -5490,6 +5494,11 @@ msgstr "替换技能"
 #: src/pages/SkillCard.tsx
 msgid "替换版本"
 msgstr "替换版本"
+
+#. placeholder {0}: asked.length
+#: src/pages/ChatPage.tsx
+msgid "有 {0} 件等你批准"
+msgstr "有 {0} 件等你批准"
 
 #. placeholder {0}: data.missing_sources
 #: src/pages/KnowledgePatrol.tsx
@@ -7243,6 +7252,7 @@ msgid "等你"
 msgstr "等你"
 
 #: src/components/chat/LiveExecutionTimeline.tsx
+#: src/pages/ChatPage.tsx
 msgid "等你批准"
 msgstr "等你批准"
 
