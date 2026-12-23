@@ -1259,7 +1259,7 @@ func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, event *callb
 				Toast: &callback.Toast{Type: "warning", Content: say.T("缺少会话标识")},
 			}, nil
 		}
-		return stopFromCard(ctx, h, tid), nil
+		return stopRecalled(ctx, h, event, tid), nil
 
 	case "route":
 		return routeFromCard(ctx, h, event, cfg, syncBudget), nil
