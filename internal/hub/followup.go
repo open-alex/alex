@@ -331,8 +331,9 @@ func handOverWords(ctx context.Context, h *Hub, f store.Followup, sid domain.Ses
 }
 
 // sendHeld makes the next turn of what waits in a conversation, once its last
-// one is over. It returns whose words went out. The caller holds the conversation.
-func sendHeld(ctx context.Context, h *Hub, tid domain.ThreadID) (SendResult, []string) {
+// one is over. It returns whose words went out. tried are those that could not be sent
+// just now and hold up nobody. The caller holds the conversation.
+func sendHeld(ctx context.Context, h *Hub, tid domain.ThreadID, tried ...string) (SendResult, []string) {
 	list, err := h.store.Followups(ctx, tid)
 	turns, busy, e := underWay(ctx, h, tid)
 	last, status, e2 := h.store.LastTurn(ctx, tid)
@@ -354,7 +355,9 @@ func sendHeld(ctx context.Context, h *Hub, tid domain.ThreadID) (SendResult, []s
 			giveBack(ctx, h, f, say.Later("不确定设备有没有收到"))
 		}
 	}
-	held := slices.DeleteFunc(list, func(f store.Followup) bool { return f.Status != store.FollowupHeld })
+	held := slices.DeleteFunc(list, func(f store.Followup) bool {
+		return f.Status != store.FollowupHeld || slices.Contains(tried, f.ID)
+	})
 	if busy {
 		for _, f := range held {
 			if f.Past == last.Item.ID && last.Item.StopAt == nil && !cutOff(h, last.Item) {
@@ -381,10 +384,8 @@ func sendHeld(ctx context.Context, h *Hub, tid domain.ThreadID) (SendResult, []s
 		if awaits(ctx, h, held[0]) == "" {
 			if release, ok := itsTurn(ctx, h, held[0]); ok {
 				res, ids, err := sendTogether(ctx, h, held[:n])
-				if release(); err != nil && unpack(held[0]).firing != nil {
-					return SendResult{}, nil // see giveBack
-				} else if err != nil {
-					return sendHeld(ctx, h, tid)
+				if release(); err != nil {
+					return sendHeld(ctx, h, tid, append(tried, held[0].ID)...)
 				}
 				return res, ids
 			}
