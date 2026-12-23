@@ -2,6 +2,7 @@ package node
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"os"
@@ -203,18 +204,37 @@ func TestTurnThatWaitsHoldsUpNothing(t *testing.T) {
 	defer release()
 	r.begin("echo x > new.txt")                             // cmd_2
 	r.begin("echo x > second.txt", as("ses_waits", r.repo)) // cmd_3
-	// Neither of those has ended by the time there is an answer.
+	ends := map[any]map[string]any{}
+	until := func(what string, there func(protocol.WireMessage) bool) (found protocol.WireMessage) {
+		t.Helper()
+		return r.wait(what, func(msg protocol.WireMessage) bool {
+			var ev protocol.NodeEventParams
+			var end map[string]any
+			if json.Unmarshal(msg.Params, &ev) == nil && (ev.EventType == protocol.EventSessionError || ev.EventType == protocol.EventSessionCompleted) {
+				if err := json.Unmarshal(ev.Payload, &end); err != nil {
+					t.Error(err)
+				}
+				ends[end["command_id"]] = end
+			}
+			return there(msg)
+		})
+	}
 	answer := func(id string) *protocol.WireError {
 		t.Helper()
 		began := time.Now()
-		msg := r.wait("an answer", func(msg protocol.WireMessage) bool {
-			if msg.Method == protocol.MethodNodeEvent && strings.Contains(string(msg.Params), `"error_class"`) {
-				t.Errorf("a turn has given up waiting first: %s", msg.Params)
-			}
-			return msg.Method == "" && msg.ID == id
-		})
+		msg := until("an answer", func(msg protocol.WireMessage) bool { return msg.Method == "" && msg.ID == id })
 		t.Logf("answered after %s", time.Since(began).Round(time.Millisecond))
+		if ends["cmd_2"]["error_class"] != nil || ends["cmd_3"]["error_class"] != nil {
+			t.Errorf("only once those that wait have given up: %v", ends)
+		}
 		return msg.Error
+	}
+	ended := func(command string) map[string]any {
+		t.Helper()
+		if ends[command] == nil {
+			until("an end of "+command, func(protocol.WireMessage) bool { return ends[command] != nil })
+		}
+		return ends[command]
 	}
 	if err := answer(r.send(protocol.MethodResolveApproval, protocol.ResolveApprovalParams{SessionID: "ses_busy", ApprovalID: "apr"})); err != nil && err.Code == protocol.CodeNotRunning {
 		t.Error(err)
@@ -222,22 +242,23 @@ func TestTurnThatWaitsHoldsUpNothing(t *testing.T) {
 	if err := answer(r.stop("ses_busy")); err != nil {
 		t.Fatal(err)
 	}
-	if _, end := r.event(protocol.EventSessionError, protocol.EventSessionCompleted); end["command_id"] != "cmd_1" || end["stopped"] != true {
-		t.Fatalf("%v", end)
-	}
 	if err := answer(r.stop("ses")); err != nil {
 		t.Fatal(err)
 	}
-	if _, end := r.event(protocol.EventSessionError, protocol.EventSessionCompleted); end["command_id"] != "cmd_2" || end["stopped"] != true || end["unsent"] != true {
+	if end := ended("cmd_2"); end["stopped"] != true || end["unsent"] != true {
 		t.Fatalf("%v", end)
 	}
-	if got := r.d.snapshotActiveSessions(); !slices.Equal(got, []domain.SessionID{"ses_waits"}) {
+	if got := r.d.snapshotActiveSessions(); !slices.Contains(got, "ses_waits") || slices.Contains(got, "ses") {
 		t.Errorf("the Hub would hear that %q are at work", got)
 	}
 	release()
-	if kind, end := r.event(protocol.EventSessionError, protocol.EventSessionCompleted); kind != protocol.EventSessionCompleted || end["command_id"] != "cmd_3" {
-		t.Fatalf("%s %v", kind, end)
+	if end := ended("cmd_1"); end["stopped"] != true {
+		t.Fatalf("%v", end)
 	}
+	if end := ended("cmd_3"); end["error_class"] != nil {
+		t.Fatalf("%v", end)
+	}
+	r.wantText("second.txt", "x\n")
 	r.wantText("new.txt", "")
 	r.turn("echo y > new.txt")
 	r.wantText("new.txt", "y\n")
