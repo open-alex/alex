@@ -116,6 +116,8 @@ interface Props {
   onClose: () => void;
   session: SessionInfo | null;
   nodeName?: string;
+  /** Set while the turn that ran at the takeover has not stopped yet. */
+  stopping?: string;
   threadId?: string;
   worktree?: WorktreeStatus | null;
   toolRuns?: ToolRunSummary[];
@@ -139,6 +141,7 @@ export function WorktreeDrawer({
   onClose,
   session,
   nodeName,
+  stopping,
   threadId,
   worktree,
   toolRuns = [],
@@ -676,7 +679,14 @@ export function WorktreeDrawer({
               </div>
             )}
 
-            {session?.CLIResumeCmd && (
+            {session?.CLIResumeCmd && stopping && (
+              <div className="flex flex-col gap-1">
+                <div className="text-[11.5px] font-medium text-[var(--ink-3)]">{t`终端接管命令`}</div>
+                <div className="text-[11.5px] text-[var(--ink-2)]">{t`${stopping}停下以后，这里给出终端命令。`}</div>
+              </div>
+            )}
+
+            {session?.CLIResumeCmd && !stopping && (
               <div className="flex flex-col gap-1">
                 <div className="text-[11.5px] font-medium text-[var(--ink-3)]">{t`终端接管命令`}</div>
                 <WrappableCodeBlock

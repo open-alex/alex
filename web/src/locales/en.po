@@ -606,6 +606,11 @@ msgstr "{score}, so it can’t stop tasks"
 msgid "{sec} 秒"
 msgstr "{sec} s"
 
+#: src/components/chat/WorktreeDrawer.tsx
+#: src/pages/ChatPage.tsx
+msgid "{stopping}停下以后，这里给出终端命令。"
+msgstr "{stopping} The terminal command appears here once it has stopped."
+
 #: src/components/models/ClassifierPanel.tsx
 msgid "{what}，会发到你内网里的另一台机器。{chats}"
 msgstr "{what}, sent to another machine on your home network. {chats}"

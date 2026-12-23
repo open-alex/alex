@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test as base, expect, capture } from "./fixture.js";
 
@@ -31,6 +31,12 @@ if [ "$knows" ]; then
 fi
 printf '{"type":"user","cwd":"%s","sessionId":"%s"}\\n' "$(pwd)" "$id" > "$records/$id.jsonl"
 printf '{"type":"system","subtype":"init","session_id":"%s"}\\n' "$id"
+case "$*" in *写很久*)
+  # Told to stop, it writes on until the file "let-go" exists, as a program that saves its work does.
+  trap 'stop=1' INT TERM
+  until [ "$stop" ] && [ -f let-go ] || [ ! -f "$0" ]; do echo . >> writes; sleep 0.1; done
+  exit 130
+esac
 echo '{"type":"assistant","message":{"content":[{"type":"text","text":"写好了"}]}}'
 echo '{"type":"result","result":"写好了"}'
 `;
@@ -46,12 +52,17 @@ const test = base.extend({
 });
 test.use({ entry: "domain", claude });
 
-async function written(page, request, hubHome) {
+async function begun(page, request, hubHome, prompt) {
   expect((await request.put("/api/v1/tiers/workhorse", { data: { candidates: [{ harness: "cc" }], is_default: true } })).ok()).toBeTruthy();
-  const sent = await request.post("/api/v1/chat/send", { data: { prompt: "写一份说明", cwd: join(hubHome, "work"), tier: "workhorse" } });
+  const sent = await request.post("/api/v1/chat/send", { data: { prompt, cwd: join(hubHome, "work"), tier: "workhorse" } });
   expect(sent.ok(), await sent.text()).toBeTruthy();
   const thread = (await sent.json()).thread_id;
   await page.goto("/c/" + thread);
+  return thread;
+}
+
+async function written(page, request, hubHome) {
+  const thread = await begun(page, request, hubHome, "写一份说明");
   await expect(page.getByText("写好了")).toBeVisible();
   return thread;
 }
@@ -132,3 +143,52 @@ for (const width of [390, 1440]) {
     await capture(page, "handed-back");
   });
 }
+
+for (const width of [390, 1440]) {
+  test(width + "px 正在写的时候点终端接管，先把这一轮停下，停好了才给出命令", async ({ page, request, hubHome }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await begun(page, request, hubHome, "写很久");
+    const writes = async () => (await readFile(join(hubHome, "work", "writes"), "utf8").catch(() => "")).length;
+    await expect.poll(writes).toBeGreaterThan(0);
+    await page.getByRole("button", { name: "终端接管" }).click();
+
+    const card = page.locator("[data-in-terminal]");
+    await expect(card.getByRole("status")).toHaveText("正在停止。停下以后，这里给出终端命令。");
+    await expect(card).not.toContainText("node resume");
+    await capture(page, "stopping");
+    await page.getByRole("button", { name: "辅助信息与工程详情" }).click();
+    await expect(page.getByText("停下以后，这里给出终端命令。")).toHaveCount(2);
+    await expect(page.locator("pre").filter({ hasText: "node resume" })).toHaveCount(0);
+    await writeFile(join(hubHome, "work", "let-go"), "");
+
+    await expect(page.getByText("这一轮已停下。这条对话转到终端里继续了，Alex 不再往里写。")).toBeAttached();
+    await expect(card.getByRole("status")).toHaveCount(0);
+    await expect(card).toContainText("node resume");
+    const before = await writes();
+    expect(terminal((await page.locator("pre").filter({ hasText: "node resume" }).innerText()).trim(), hubHome)).toContain("接上了 " + id);
+    expect(await writes()).toBe(before);
+    await page.reload();
+    await expect(card).toContainText("node resume");
+    await capture(page, "stopped");
+  });
+}
+
+base("还没轮到的那句话在终端接管时留着，交还给 Alex 后接着处理", async ({ page, request }) => {
+  const ask = async (prompt) => (await (await request.post("/api/v1/chat/send", { data: { prompt, harness: "fake" } })).json()).thread_id;
+  const busy = [];
+  for (const n of ["一", "二", "三", "四"]) busy.push(await ask("占位" + n + " [FAKE:SLOW]"));
+  await page.goto("/c/" + (await ask("排在后面的事")));
+  await page.getByRole("button", { name: "终端接管" }).click();
+
+  const words = page.locator("[data-waiting]").filter({ hasText: "排在后面的事" });
+  await expect(words.getByRole("status")).toHaveText("对话转到终端里了，交还给 Alex 后就发");
+  await capture(page, "kept");
+  for (const thread of busy) await request.post("/api/v1/threads/" + thread + "/interrupt", { data: {} });
+  await expect.poll(async () => (await (await request.get("/api/v1/status")).json()).slot_status.active).toBe(0);
+  await expect(words).toBeVisible();
+
+  await page.locator("[data-in-terminal]").getByRole("button", { name: "交还给 Alex" }).click();
+  await expect(page.getByText("ack: 排在后面的事")).toBeVisible();
+  await expect(words).toHaveCount(0);
+  await expect(page.locator("[data-user-message]")).toHaveCount(1);
+});

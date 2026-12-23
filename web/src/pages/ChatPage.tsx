@@ -420,6 +420,7 @@ export function ChatPage() {
   const detachMut = useMutation({
     mutationFn: (targetThreadId: string) =>
       api.detachThread(targetThreadId, "owner took over CLI from Web ADE"),
+    onMutate: () => setErrMsg(null),
     onSuccess: (_res, targetThreadId) => {
       if (targetThreadId === activeId) {
         void qc.invalidateQueries({ queryKey: ["thread", activeId] });
@@ -565,6 +566,7 @@ export function ChatPage() {
   const isOrphan =
     sess?.Status === "outcome_unknown" || detailQ.data?.thread.Status === "outcome_unknown";
   const isDetached = sess?.Status === "detached_external";
+  const stopping = isDetached ? stopNote : undefined;
   const composerBlockedByDetach = isDetached && !forceNewOnDetached;
   const sessNodeName = sess
     ? (nodes.find((n) => n.ID === sess.NodeID)?.Name ?? sess.NodeID)
@@ -1185,7 +1187,9 @@ export function ChatPage() {
                             <Terminal className="size-3.5 text-[var(--ink-3)]" strokeWidth={1.75} />
                             <span>{t`这条对话在终端里继续`}</span>
                           </div>
-                          {sess?.CLIResumeCmd && (
+                          {stopping ? (
+                            <div role="status" className="mt-1 text-[12px] text-[var(--ink)]">{t`${stopping}停下以后，这里给出终端命令。`}</div>
+                          ) : sess?.CLIResumeCmd && (
                             <div className="mt-0.5 truncate font-mono text-[11px] text-[var(--ink-3)]">{sess.CLIResumeCmd}</div>
                           )}
                           <div className="mt-1 text-[12px] text-[var(--ink-2)]">{t`终端里说的不会显示在这里。要回来说，先退出终端里的程序，再交还给 Alex：它从同一份记录往下接，终端里说过的它也知道。`}</div>
@@ -1380,7 +1384,7 @@ export function ChatPage() {
                 </div>
               </div>
 
-              {stopNote && <div role="status" className="text-[12px] text-[var(--ink-2)]">{stopNote}</div>}
+              {stopNote && !stopping && <div role="status" className="text-[12px] text-[var(--ink-2)]">{stopNote}</div>}
               {errMsg && <div className="text-[12px] text-[var(--danger-fg)]">{errMsg}</div>}
             </div>
 
@@ -1467,6 +1471,7 @@ export function ChatPage() {
           setPaneFilePath(undefined);
         }}
         session={sess}
+        stopping={stopping}
         nodeName={sessNodeName}
         threadId={activeId}
         worktree={worktree}

@@ -62,7 +62,7 @@ export default class RequiredFlows {
       "node-version.spec.js": 4,
       "moved.spec.js": 3,
       "packages.spec.js": 2,
-      "takeover.spec.js": 5,
+      "takeover.spec.js": 8,
       "away.spec.js": 4,
       "stuck.spec.js": 2,
       "changes.spec.js": 4,

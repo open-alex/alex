@@ -606,6 +606,11 @@ msgstr "{score}，不让它停任务"
 msgid "{sec} 秒"
 msgstr "{sec} 秒"
 
+#: src/components/chat/WorktreeDrawer.tsx
+#: src/pages/ChatPage.tsx
+msgid "{stopping}停下以后，这里给出终端命令。"
+msgstr "{stopping}停下以后，这里给出终端命令。"
+
 #: src/components/models/ClassifierPanel.tsx
 msgid "{what}，会发到你内网里的另一台机器。{chats}"
 msgstr "{what}，会发到你内网里的另一台机器。{chats}"
