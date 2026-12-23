@@ -57,9 +57,10 @@ type WorktreeDiff struct {
 	Untracked    []string           `json:"untracked,omitempty"`
 	Dirty        bool               `json:"dirty"`
 	AheadCommits int                `json:"ahead_commits"`
-	Isolated     bool               `json:"isolated,omitempty"` // the session has a directory of its own
-	Clipped      bool               `json:"clipped,omitempty"`  // there is more than is listed here
-	CanUndo      bool               `json:"can_undo,omitempty"` // the last turn's changes can be taken out again
+	Isolated     bool               `json:"isolated,omitempty"`  // the session has a directory of its own
+	Clipped      bool               `json:"clipped,omitempty"`   // there is more than is listed here
+	CanUndo      bool               `json:"can_undo,omitempty"`  // the last turn's changes can be taken out again
+	UndoNote     string             `json:"undo_note,omitempty"` // or why not
 }
 
 // WorktreeMergeResult summarizes a merge from a session worktree into its repo_root.
@@ -412,7 +413,7 @@ func DiffWorktree(ctx context.Context, rec WorktreeRecord) (WorktreeDiff, error)
 	if err != nil {
 		return WorktreeDiff{}, err
 	}
-	live, done, err := liveDir(ctx, rec.WorktreePath, index, head)
+	live, done, err := g.live(ctx, index, head)
 	if err != nil {
 		return WorktreeDiff{}, err
 	}

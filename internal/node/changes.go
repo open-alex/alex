@@ -58,11 +58,35 @@ func (j *Journal) worktree(ctx context.Context, sid domain.SessionID) (rec Workt
 }
 
 // changesBegin remembers what the checkout looked like before a turn.
-func (d *Daemon) changesBegin(ctx context.Context, sid domain.SessionID, root, commit string) error {
-	_, err := d.journal.db.ExecContext(ctx, `INSERT INTO turn_changes(session_id, root, running) VALUES(?, ?, ?)
-		ON CONFLICT(session_id) DO UPDATE SET running=excluded.running, root=excluded.root,
-		 before_commit=CASE WHEN root=excluded.root THEN before_commit ELSE '' END`, string(sid), root, commit)
-	return err
+func (d *Daemon) changesBegin(ctx context.Context, sid domain.SessionID, root string) error {
+	lock := d.checkout(root)
+	lock.RLock() // half undone it is nothing to begin with
+	defer lock.RUnlock()
+	d.places.Store(sid, root) // before the look at who else is there, as they do
+	g, n := asTheyAre(ctx, root)
+	n.Why = cmp.Or(n.Why, g.unfinished(ctx))
+	g.index = d.turnIndex(sid)
+	if err := os.MkdirAll(filepath.Dir(g.index), 0o700); err != nil {
+		return err
+	}
+	_ = os.Remove(g.index)
+	onto, err := g.staged(ctx)
+	if err != nil {
+		onto, n.Why = g.head(ctx), cmp.Or(n.Why, whyUnmerged)
+	}
+	if _, n.Of, err = g.snapshot(ctx, string(sid), 0, onto); err != nil {
+		return err
+	}
+	if n.Why == "" {
+		if err := n.look(ctx, g); err != nil {
+			Log.Printf("%q cannot offer to undo this turn of %s: %v", d.cfg.NodeName, sid, err)
+			n.Why = whyUnknown
+		}
+	}
+	if err := d.journal.began(ctx, sid, root, n); err != nil {
+		return err
+	}
+	return d.share(ctx, sid, root)
 }
 
 func (d *Daemon) turnIndex(sid domain.SessionID) string {
@@ -71,8 +95,9 @@ func (d *Daemon) turnIndex(sid domain.SessionID) string {
 
 // changesEnd keeps what a turn left behind, so that later work in the same
 // checkout is not taken for its own. A turn that changed nothing leaves the
-// changes of the one before it in view.
-func (d *Daemon) changesEnd(ctx context.Context, sid domain.SessionID) error {
+// changes of the one before it in view. When it is only made up for later,
+// nobody knows who did the rest since.
+func (d *Daemon) changesEnd(ctx context.Context, sid domain.SessionID, late bool) error {
 	c, err := d.journal.changes(ctx, sid)
 	if err != nil || c.running == "" {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -80,7 +105,12 @@ func (d *Daemon) changesEnd(ctx context.Context, sid domain.SessionID) error {
 		}
 		return err
 	}
-	g := gitDir{root: c.root, index: d.turnIndex(sid)}
+	n, err := d.journal.note(ctx, sid, c.running)
+	if err != nil {
+		return err
+	}
+	g := n.dir(c.root)
+	g.index = d.turnIndex(sid)
 	if _, err := os.Stat(g.index); err != nil {
 		if _, err := g.run(ctx, "read-tree", c.running); err != nil {
 			return err
@@ -90,23 +120,39 @@ func (d *Daemon) changesEnd(ctx context.Context, sid domain.SessionID) error {
 	if err != nil {
 		return err
 	}
-	before, after := c.before, c.after
-	if was, err := g.run(ctx, "rev-parse", c.running+"^{tree}"); err != nil {
+	was, err := g.run(ctx, "rev-parse", c.running+"^{tree}")
+	if err != nil {
 		return err
-	} else if was != tree {
-		before = c.running
-		if after, err = g.run(ctx, "commit-tree", tree, "-p", before, "-m", "alex changes session="+string(sid)); err != nil {
+	}
+	ended := c
+	if ended.running = ""; was != tree {
+		staged, err := g.staged(ctx)
+		if err != nil {
+			n.Why = cmp.Or(n.Why, whyUnmerged)
+		}
+		ended.before = c.running
+		if ended.after, err = g.commit(ctx, tree, "alex changes session="+string(sid), c.running, staged); err != nil {
 			return err
 		}
 		// Without a ref Git would throw the snapshot away some day.
-		if _, err = g.run(ctx, "update-ref", changesRef+sanitizeRefSegment(string(sid)), after); err != nil {
+		if _, err = g.run(ctx, "update-ref", changesRef+sanitizeRefSegment(string(sid)), ended.after); err != nil {
 			return err
 		}
+		if late {
+			n.Why = cmp.Or(n.Why, whyLate)
+		}
+		if n.Why = cmp.Or(n.Why, g.unfinished(ctx)); n.Why == "" {
+			if err := n.leave(ctx, g, ended); err != nil {
+				Log.Printf("%q cannot offer to undo this turn of %s: %v", d.cfg.NodeName, sid, err)
+				n.Why = whyUnknown
+			}
+		}
+		n.Of = ended.after
 	}
-	// The next turn may have begun meanwhile, and what it noted stays.
-	_, err = d.journal.db.ExecContext(ctx, `UPDATE turn_changes SET before_commit=?, after_commit=?, running='' WHERE session_id=? AND running=?`, before, after, string(sid), c.running)
-	_ = os.Remove(g.index)
-	return err
+	if err := d.journal.ended(ctx, sid, c, ended, n); err != nil {
+		return err
+	}
+	return os.Remove(g.index)
 }
 
 // lastTurn finds what is noted of a conversation's work on this device, and the
@@ -133,7 +179,7 @@ func (d *Daemon) lastTurn(ctx context.Context, sid domain.SessionID) (c turnChan
 		return c, own, running, err
 	}
 	if !running && c.running != "" { // the device lost power, or the turn left too much to look through
-		if err := d.changesEnd(ctx, sid); err != nil {
+		if err := d.changesEnd(ctx, sid, true); err != nil {
 			return c, own, running, err
 		}
 		c, err = d.journal.changes(ctx, sid)
@@ -143,23 +189,37 @@ func (d *Daemon) lastTurn(ctx context.Context, sid domain.SessionID) (c turnChan
 }
 
 // turnChanges is what the owner sees of a conversation's work on this device.
-func (d *Daemon) turnChanges(ctx context.Context, sid domain.SessionID) (WorktreeDiff, error) {
+func (d *Daemon) turnChanges(ctx context.Context, sid domain.SessionID) (out WorktreeDiff, err error) {
 	c, own, running, err := d.lastTurn(ctx, sid)
 	if err != nil {
-		return WorktreeDiff{}, err
-	}
-	canUndo := !running && c.before != ""
-	if own.WorktreePath != "" {
-		out, err := DiffWorktree(ctx, own)
-		out.CanUndo = canUndo
 		return out, err
 	}
-	if c.root == "" {
-		return WorktreeDiff{SessionID: string(sid)}, nil
+	if !running && c.before != "" {
+		n, err := d.journal.note(ctx, sid, c.after)
+		if err != nil {
+			return out, err
+		}
+		defer func() {
+			if why := n.refusal(); why != nil {
+				out.UndoNote = why.Error()
+			} else {
+				out.CanUndo = true
+			}
+		}()
 	}
-	out := WorktreeDiff{SessionID: string(sid), WorktreePath: c.root, RepoRoot: c.root, Branch: currentBranch(ctx, c.root), CanUndo: canUndo}
+	if own.WorktreePath != "" {
+		return DiffWorktree(ctx, own)
+	}
+	if out.SessionID = string(sid); c.root == "" {
+		return out, nil
+	}
+	out.WorktreePath, out.RepoRoot, out.Branch = c.root, c.root, currentBranch(ctx, c.root)
 	if c.running != "" {
-		live, done, err := liveDir(ctx, c.root, d.turnIndex(sid), c.running)
+		n, err := d.journal.note(ctx, sid, c.running)
+		if err != nil {
+			return out, err
+		}
+		live, done, err := n.dir(c.root).live(ctx, d.turnIndex(sid), c.running)
 		if err != nil {
 			return out, err
 		}
@@ -204,14 +264,14 @@ func (d *Daemon) mayShow(root string) error {
 func (d *Daemon) serveChanges(ctx context.Context, c *websocket.Conn, msg protocol.WireMessage) {
 	ctx, cancel := context.WithTimeout(ctx, changesTime)
 	defer cancel()
-	var q protocol.TurnChangesRequest
+	var q protocol.TurnUndoRequest
 	var result any
 	err := json.Unmarshal(msg.Params, &q)
 	switch {
 	case err != nil || q.SessionID == "":
 		err = errors.New("invalid params")
 	case msg.Method == protocol.MethodTurnUndo:
-		result, err = d.undoTurn(ctx, q.SessionID)
+		result, err = d.undoTurn(ctx, q)
 	default:
 		result, err = d.turnChanges(ctx, q.SessionID)
 	}
@@ -231,11 +291,11 @@ func (d *Daemon) serveChanges(ctx context.Context, c *websocket.Conn, msg protoc
 // its own, or programs to show its files with; neither is followed here.
 type gitDir struct {
 	root, index string
-	env         []string
+	flags, env  []string
 }
 
 func (g gitDir) command(ctx context.Context, args ...string) *exec.Cmd {
-	full := SafeGitArgs(append([]string{"-c", "core.quotepath=off", "-C", g.root, "--work-tree=" + g.root}, args...)...)
+	full := SafeGitArgs(slices.Concat([]string{"-c", "core.quotepath=off", "-C", g.root, "--work-tree=" + g.root}, g.flags, args)...)
 	cmd := exec.CommandContext(ctx, "git", full...)
 	cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=Alex", "GIT_AUTHOR_EMAIL=alex@local", "GIT_COMMITTER_NAME=Alex", "GIT_COMMITTER_EMAIL=alex@local")
 	if g.index != "" {
@@ -248,6 +308,33 @@ func (g gitDir) command(ctx context.Context, args ...string) *exec.Cmd {
 func (g gitDir) run(ctx context.Context, args ...string) (string, error) {
 	out, _, err := g.read(ctx, 1<<20, args...)
 	return strings.TrimSpace(string(out)), err
+}
+
+// list asks for all of something that ends with a zero each, and takes no part for the whole.
+func (g gitDir) list(ctx context.Context, args ...string) ([]string, error) {
+	out, clipped, err := g.read(ctx, 256<<20, args...)
+	if err == nil && clipped {
+		err = say.Errorf("这个目录里的文件太多")
+	}
+	if err != nil || len(out) == 0 {
+		return nil, err
+	}
+	return strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00"), nil
+}
+
+func (g gitDir) head(ctx context.Context) string {
+	commit, _ := g.run(ctx, "rev-parse", "--verify", "-q", "HEAD")
+	return commit
+}
+
+func (g gitDir) commit(ctx context.Context, tree, message string, onto ...string) (string, error) {
+	args := []string{"commit-tree", tree, "-m", message}
+	for _, parent := range onto {
+		if parent != "" {
+			args = append(args, "-p", parent)
+		}
+	}
+	return g.run(ctx, args...)
 }
 
 // read stops Git once it has said more than limit.
@@ -284,10 +371,9 @@ func (g gitDir) now(ctx context.Context) (string, error) {
 	return g.run(ctx, "write-tree")
 }
 
-// liveDir looks at a checkout without leaving anything in its repository. An
+// live looks at a checkout without leaving anything in its repository. An
 // index knows which files are unchanged, which spares reading them all.
-func liveDir(ctx context.Context, root, index, commit string) (g gitDir, done func(), err error) {
-	g.root = root
+func (g gitDir) live(ctx context.Context, index, commit string) (_ gitDir, done func(), err error) {
 	objects, err := g.run(ctx, "rev-parse", "--path-format=absolute", "--git-path", "objects")
 	if err != nil {
 		return g, nil, err
@@ -298,12 +384,12 @@ func liveDir(ctx context.Context, root, index, commit string) (g gitDir, done fu
 	}
 	done = func() { _ = os.RemoveAll(tmp) }
 	g.index = filepath.Join(tmp, "index")
-	g.env = []string{"GIT_OBJECT_DIRECTORY=" + filepath.Join(tmp, "objects"), "GIT_ALTERNATE_OBJECT_DIRECTORIES=" + objects}
+	g.env = append(slices.Clip(g.env), "GIT_OBJECT_DIRECTORY="+filepath.Join(tmp, "objects"), "GIT_ALTERNATE_OBJECT_DIRECTORIES="+objects)
 	if err = os.Mkdir(filepath.Join(tmp, "objects"), 0o700); err == nil {
-		if b, e := os.ReadFile(index); e == nil {
-			err = os.WriteFile(g.index, b, 0o600)
-		} else {
-			_, err = g.run(ctx, "read-tree", commit)
+		if err = copyIndex(index, g.index); errors.Is(err, os.ErrNotExist) {
+			if err = nil; commit != "" {
+				_, err = g.run(ctx, "read-tree", commit)
+			}
 		}
 	}
 	if err != nil {
@@ -312,37 +398,30 @@ func liveDir(ctx context.Context, root, index, commit string) (g gitDir, done fu
 	return g, done, err
 }
 
-var plainDiff = []string{"diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--no-color"}
-
-// names lists the files that differ, of the given ones or of all. A tree can
-// also be compared with the index: "--cached" goes first then.
-func (g gitDir) names(ctx context.Context, from, to string, files ...string) ([]string, error) {
-	out, _, err := g.read(ctx, 4<<20, diffOf(files, from, to, "--name-only", "-z")...)
-	if err != nil || len(out) == 0 {
-		return nil, err
-	}
-	return strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00"), nil
-}
-
-// patch leads from one tree to another, whatever the files hold.
-func (g gitDir) patch(ctx context.Context, from, to string, files ...string) ([]byte, bool, error) {
-	return g.read(ctx, maxUndoBytes, diffOf(files, from, to, "--binary", "--full-index")...)
-}
-
-func diffOf(files []string, from, to string, flags ...string) []string {
-	return slices.Concat([]string{"--literal-pathspecs"}, plainDiff, flags, []string{from, to, "--"}, files)
-}
-
-// apply changes all the files a patch names, or none.
-func (g gitDir) apply(ctx context.Context, patch []byte, flags ...string) error {
-	cmd := g.command(ctx, append([]string{"-c", "apply.whitespace=nowarn", "-c", "apply.ignoreWhitespace=no", "apply"}, flags...)...)
-	cmd.Stdin = bytes.NewReader(patch)
-	out, err := cmd.CombinedOutput()
+// copyIndex keeps the time of the original. Git trusts an index only about
+// files that are older than itself.
+func copyIndex(from, to string) error {
+	f, err := os.Open(from)
 	if err != nil {
-		return fmt.Errorf("git apply: %w: %s", err, strings.TrimSpace(string(out)))
+		return err
 	}
-	return nil
+	defer func() { _ = f.Close() }()
+	info, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	b, err := io.ReadAll(f)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(to, b, 0o600); err != nil {
+		return err
+	}
+	return os.Chtimes(to, info.ModTime(), info.ModTime())
 }
+
+// plainDiff shows a change the same way whatever the owner prefers to see.
+var plainDiff = []string{"diff-tree", "-r", "--no-ext-diff", "--no-textconv", "--no-renames", "--no-color"}
 
 // between lists what differs from one tree to another.
 func (g gitDir) between(ctx context.Context, from, to string) (files []WorktreeFileStat, diff string, clipped bool, err error) {
@@ -370,7 +449,7 @@ func (g gitDir) between(ctx context.Context, from, to string) (files []WorktreeF
 	if clipped = len(files) > maxChangedFiles; clipped {
 		files = files[:maxChangedFiles]
 	}
-	text, cut, err := g.read(ctx, maxDiffBytes, append(flags, from, to)...)
+	text, cut, err := g.read(ctx, maxDiffBytes, append(flags, "-p", from, to)...)
 	if cut {
 		text = text[:bytes.LastIndexByte(text, '\n')+1]
 	}
