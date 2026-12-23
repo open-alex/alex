@@ -96,10 +96,15 @@ type undoState struct {
 // still as it left them. Asked about no turn, it only tells what it would do.
 func (d *Daemon) undoTurn(ctx context.Context, q protocol.TurnUndoRequest) (out protocol.TurnUndone, err error) {
 	sid := q.SessionID
-	if c, err := d.journal.changes(ctx, sid); err == nil {
+	if c, err := d.journal.changes(ctx, sid); err == nil && isDir(c.root) {
 		lock := d.checkout(c.root)
 		lock.Lock()
 		defer lock.Unlock()
+		release, err := gitDir{root: c.root}.hold(ctx)
+		if err != nil {
+			return out, err
+		}
+		defer release()
 	}
 	c, _, running, err := d.lastTurn(ctx, sid)
 	switch {
