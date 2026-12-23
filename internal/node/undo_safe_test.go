@@ -983,17 +983,7 @@ func TestUndoAndMergeKeepOutOfEachOthersWay(t *testing.T) {
 	stays("clean of half of it", "撤销", clean(false))
 
 	// The other way round.
-	dir, err := gitRun(t.Context(), rec.WorktreePath, "rev-parse", "--absolute-git-dir")
-	if err != nil {
-		t.Fatal(err)
-	}
-	f, err := os.Open(strings.TrimSpace(dir))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
-		t.Fatal(err)
-	}
+	release := taken(t, rec.WorktreePath, syscall.LOCK_EX)
 	half := look(t, rec.WorktreePath)
 	if out, refused := r.askUndo(plan.Turn); !strings.Contains(refused, "合并") {
 		t.Fatalf("%+v %s", out, refused)
@@ -1002,7 +992,7 @@ func TestUndoAndMergeKeepOutOfEachOthersWay(t *testing.T) {
 		t.Fatalf("cleaned up in the middle of it: %v", err)
 	}
 	wantOnly(t, nil, half, look(t, rec.WorktreePath), nil)
-	_ = f.Close()
+	release()
 	r.wantUndone("new.txt", "账单.md")
 	if err := merge(); err != nil || isDir(rec.WorktreePath) {
 		t.Fatal(err)

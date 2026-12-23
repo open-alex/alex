@@ -30,7 +30,10 @@ func taken(t *testing.T, dir string, how int) (release func()) {
 	if err := syscall.Flock(int(f.Fd()), how); err != nil {
 		t.Fatal(err)
 	}
-	return func() { _ = f.Close() }
+	return func() { // a program just being started may still have the file as well
+		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+		_ = f.Close()
+	}
 }
 
 // Whatever is at work in either directory, a merge is not for then. That goes
