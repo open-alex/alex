@@ -433,7 +433,7 @@ export function statusLabelZh(status?: string): string {
     case "completed":
       return t`已完成`;
     case "failed":
-      return t`失败`;
+      return t`没做完`;
     case "interrupted":
       return t`已停止`;
     case "outcome_unknown":

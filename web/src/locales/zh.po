@@ -3085,7 +3085,6 @@ msgstr "多层模型档位"
 msgid "天"
 msgstr "天"
 
-#: src/components/chat/chatUtils.ts
 #: src/components/chat/LiveExecutionTimeline.tsx
 #: src/lib/workStatus.ts
 #: src/pages/NodeDetailPage.tsx
@@ -3753,10 +3752,6 @@ msgstr "已核对"
 #: src/pages/MissionsPage.tsx
 msgid "已核对，不重发"
 msgstr "已核对，不重发"
-
-#: src/components/chat/threadActivity.ts
-msgid "已核验交付"
-msgstr "已核验交付"
 
 #: src/pages/MissionsPage.tsx
 msgid "已核验完结"
@@ -4432,10 +4427,6 @@ msgstr "执行器 (Harness)"
 #: src/pages/ModelsPage.tsx
 msgid "执行器概览"
 msgstr "执行器概览"
-
-#: src/components/chat/threadActivity.ts
-msgid "执行失败"
-msgstr "执行失败"
 
 #: src/pages/MissionsPage.tsx
 msgid "执行对话"
@@ -6430,6 +6421,11 @@ msgstr "沟通偏好"
 #: src/pages/PrivateNoticesSwitch.tsx
 msgid "没保存成功：{0}"
 msgstr "没保存成功：{0}"
+
+#: src/components/chat/chatUtils.ts
+#: src/components/chat/threadActivity.ts
+msgid "没做完"
+msgstr "没做完"
 
 #: src/pages/FeishuAccess.tsx
 msgid "没取到群名"

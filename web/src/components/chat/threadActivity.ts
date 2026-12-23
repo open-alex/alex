@@ -58,40 +58,28 @@ export function threadActivity(th: ThreadInfo, p?: ProgressSnapshot): Activity {
       .join(" ")
       .toLowerCase(),
   });
-  if (th.Status === "waiting_approval" || owner?.approval_id)
-    return status("owner", t`需要审批`);
-  if (th.Status === "paused_quota") return status("owner", t`额度不足，等待处理`);
-  if (owner) return status("owner", owner.detail);
+  // 进度说它在哪一组，就在哪一组。下面按对话自己的状态分的，只用在进度里没有它的时候：
+  // 还没读到，或者它刚动起来、进度还没跟上。
+  if (owner) return status("owner", owner.approval_id ? t`需要审批` : owner.detail);
   if (doing && ["offline", "queued"].includes(doing.phase))
     return { ...status("doing", doing.detail), held: true };
-  if (["starting", "queued", "running"].includes(th.Status))
-    return status(
-      "doing",
-      (
-        { starting: t`正在启动`, queued: t`排队中`, running: t`执行中` } as Record<
-          string,
-          string
-        >
-      )[th.Status],
-    );
+  if (th.Status === "starting") return status("doing", t`正在启动`);
+  if (th.Status === "queued") return status("doing", t`排队中`);
+  if (th.Status === "running") return status("doing", t`执行中`);
   if (doing) return status("doing", doing.detail);
   if (waiting)
     return status(
       "waiting",
       wait?.state === "waiting" ? t`等${wait.target}` : waiting.detail,
     );
-  if (th.Status === "interrupted") return status("ended", t`已停止`);
-  if (th.Status === "outcome_unknown" || th.Status === "failed")
-    return status(
-      "interrupted",
-      th.Status === "failed" ? t`执行失败` : t`结果未确认`,
-    );
-  if (th.Status === "detached_external") return status("ended", t`已转交终端`);
   if (done)
-    return {
-      ...status("ended", done.verified ? t`已核验交付` : t`已标记完成`),
-      verified: done.verified,
-    };
+    return { ...status("ended", done.detail || t`已标记完成`), verified: done.verified };
+  if (th.Status === "waiting_approval") return status("owner", t`需要审批`);
+  if (th.Status === "paused_quota" && !p) return status("owner", t`额度不足，等待处理`);
+  if (th.Status === "outcome_unknown") return status("interrupted", t`结果未确认`);
+  if (th.Status === "failed" || th.Status === "paused_quota") return status("ended", t`没做完`);
+  if (th.Status === "interrupted") return status("ended", t`已停止`);
+  if (th.Status === "detached_external") return status("ended", t`已转交终端`);
   if (wait?.state === "met" && replied?.wait_id === wait.id)
     return status("ended", t`${waitTime(wait.last_at)} 已唤醒 · 已回复`);
   if (wait?.state === "intervened" && replied?.wait_id === wait.id)

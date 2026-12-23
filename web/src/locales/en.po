@@ -3085,7 +3085,6 @@ msgstr "Model tiers"
 msgid "天"
 msgstr "days"
 
-#: src/components/chat/chatUtils.ts
 #: src/components/chat/LiveExecutionTimeline.tsx
 #: src/lib/workStatus.ts
 #: src/pages/NodeDetailPage.tsx
@@ -3753,10 +3752,6 @@ msgstr "Verified"
 #: src/pages/MissionsPage.tsx
 msgid "已核对，不重发"
 msgstr "Verified; not sent again"
-
-#: src/components/chat/threadActivity.ts
-msgid "已核验交付"
-msgstr "Delivery verified"
 
 #: src/pages/MissionsPage.tsx
 msgid "已核验完结"
@@ -4432,10 +4427,6 @@ msgstr "Executor (Harness)"
 #: src/pages/ModelsPage.tsx
 msgid "执行器概览"
 msgstr "Executors"
-
-#: src/components/chat/threadActivity.ts
-msgid "执行失败"
-msgstr "Run failed"
 
 #: src/pages/MissionsPage.tsx
 msgid "执行对话"
@@ -6430,6 +6421,11 @@ msgstr "Communication preferences"
 #: src/pages/PrivateNoticesSwitch.tsx
 msgid "没保存成功：{0}"
 msgstr "Could not save: {0}"
+
+#: src/components/chat/chatUtils.ts
+#: src/components/chat/threadActivity.ts
+msgid "没做完"
+msgstr "Not finished"
 
 #: src/pages/FeishuAccess.tsx
 msgid "没取到群名"
