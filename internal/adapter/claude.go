@@ -180,6 +180,12 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 	var gotResult bool
 	var trouble claudeTrouble
 	resolvedModel := req.Model
+	var used claudeUsage
+	report := func(ev protocol.AdapterEvent, ok bool) {
+		if ev.SessionID, ev.Model = req.SessionID, resolvedModel; ok {
+			c.emit(ev)
+		}
+	}
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
 		if line == "" {
@@ -191,6 +197,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 		}
 		typ, _ := raw["type"].(string)
 		trouble.hear(raw)
+		used.hear(raw)
 		switch typ {
 		case "stream_event":
 			if ev, ok := raw["event"].(map[string]any); ok {
@@ -327,24 +334,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 			if resText != "" {
 				lastText = resText
 			}
-			if usage, ok := raw["usage"].(map[string]any); ok {
-				inTok := int64FromAny(usage["input_tokens"])
-				ccTok := int64FromAny(usage["cache_creation_input_tokens"])
-				crTok := int64FromAny(usage["cache_read_input_tokens"])
-				outTok := int64FromAny(usage["output_tokens"])
-				cost, _ := raw["total_cost_usd"].(float64)
-				c.emit(protocol.AdapterEvent{
-					SessionID:    req.SessionID,
-					Kind:         "usage",
-					Model:        resolvedModel,
-					InputTokens:  inTok,
-					CachedTokens: crTok,
-					CacheWrite:   ccTok,
-					OutputTokens: outTok,
-					CostUSD:      cost,
-					PrefixReused: crTok > 0,
-				})
-			}
+			report(used.result(raw))
 			if isErr {
 				class, message, resetsAt := trouble.ended(raw, lastText)
 				_ = cmd.Wait()
@@ -359,6 +349,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 		r.stop()
 	}
 	err = cmd.Wait()
+	report(used.unfinished())
 	if readErr != nil && !gotResult {
 		c.emitError(req.SessionID, domain.ErrProtocol, "read claude stream: "+readErr.Error())
 		return
