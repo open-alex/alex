@@ -312,6 +312,7 @@ export interface UsageBreakdownRow {
   output_tokens: number;
   total_tokens: number;
   cost_usd: number;
+  restarts?: number;
 }
 
 export interface SessionUsageSummary {

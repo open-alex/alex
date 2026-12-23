@@ -338,6 +338,12 @@ msgstr "{0} executor details"
 msgid "{0} 扫描不完整，查看详情"
 msgstr "{0} scan incomplete, view details"
 
+#. placeholder {0}: HARNESS_DISPLAY[r.key]?.label ?? r.label
+#. placeholder {1}: r.restarts
+#: src/components/telemetry/Breakdown.tsx
+msgid "{0} 报的累计用量变小过 {1} 次，已从那里重新算起。经常出现时，这里的数可能不准。"
+msgstr "Running totals from {0} dropped {1} time(s) and were counted afresh from there. If this keeps happening, these numbers may be off."
+
 #. placeholder {0}: new Date(job!.At).toLocaleString(locale)
 #: src/pages/ProfileSources.tsx
 msgid "{0} 更新"
@@ -946,21 +952,17 @@ msgstr "The previous turn was cut off"
 msgid "上一页"
 msgstr "Previous page"
 
+#: src/components/chat/ContextUsageRing.tsx
+msgid "上下文"
+msgstr "Context"
+
+#: src/components/chat/ContextUsageRing.tsx
+msgid "上下文：{filled}"
+msgstr "Context: {filled}"
+
 #: src/pages/ChannelsPage.tsx
 msgid "上下文拉取窗口"
 msgstr "Context fetch window"
-
-#: src/components/chat/ContextUsageRing.tsx
-msgid "上下文窗口占用"
-msgstr "Context window usage"
-
-#: src/components/chat/ContextUsageRing.tsx
-msgid "上下文窗口占用 {pct}%"
-msgstr "Context window usage {pct}%"
-
-#: src/components/chat/ContextUsageRing.tsx
-msgid "上下文窗口占用 {pct}%（点击查看详情）"
-msgstr "Context window usage {pct}% (click for details)"
 
 #: src/pages/ChannelsPage.tsx
 msgid "上下文窗口必须为正整数"
@@ -1446,8 +1448,8 @@ msgstr "Session updates save automatically; save the settings after editing by h
 msgid "会话首条　{0}"
 msgstr "First in session: {0}"
 
-#. placeholder {0}: costUsd.toFixed(2)
 #. placeholder {0}: sessionUsage.cost_usd.toFixed(2)
+#. placeholder {0}: usage.cost_usd.toFixed(2)
 #: src/components/chat/ContextUsageRing.tsx
 #: src/pages/ChatPage.tsx
 msgid "估 ${0}"
@@ -2426,10 +2428,6 @@ msgstr "Expires soon"
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "即将失效（剩余 {left}）"
 msgstr "Expires soon ({left} left)"
-
-#: src/components/chat/ContextUsageRing.tsx
-msgid "即将触发自动压缩阈值（80%），长工具输出可能会被折叠。"
-msgstr "Close to the auto-compaction threshold (80%); long tool output may be folded."
 
 #: src/pages/MissionsPage.tsx
 msgid "历史对话与执行记录会保留。"
@@ -3789,6 +3787,12 @@ msgstr "Cleared the list. Existing projects are unchanged."
 msgid "已满足"
 msgstr "Met"
 
+#. placeholder {0}: formatTokens(usage.latest_input_tokens)
+#. placeholder {1}: formatTokens(usage.context_window)
+#: src/components/chat/ContextUsageRing.tsx
+msgid "已用 {0}，上限 {1}（{pct}%）"
+msgstr "{0} used of {1} ({pct}%)"
+
 #. placeholder {0}: access.id ?? ""
 #: src/shell/RemoteAccess.tsx
 msgid "已登录 · {0} · 可操作"
@@ -3902,10 +3906,6 @@ msgstr "Configured"
 msgid "已驳回，原记忆保留"
 msgstr "Dismissed; the original memory is kept"
 
-#: src/components/chat/ContextUsageRing.tsx
-msgid "已高于自动压缩阈值（80%），建议尽快精简上下文或开启新会话。"
-msgstr "Above the auto-compaction threshold (80%). Trim the context soon or start a new session."
-
 #: src/components/MissionActions.tsx
 msgid "希望完成什么？"
 msgstr "What do you want done?"
@@ -4010,12 +4010,6 @@ msgstr "This Hub found no usable prebuilt release packages ({0}). You can instal
 #: src/components/TierComposerBar.tsx
 msgid "当前: {effectiveNode}"
 msgstr "Current: {effectiveNode}"
-
-#. placeholder {0}: formatTokens(latestIn)
-#. placeholder {1}: formatTokens(windowMax)
-#: src/components/chat/ContextUsageRing.tsx
-msgid "当前上下文：{0} / {1} ({pct}%)"
-msgstr "Current context: {0} / {1} ({pct}%)"
 
 #: src/api/webAccess.ts
 msgid "当前为远端只读，登录后请重新操作。"
@@ -7720,10 +7714,6 @@ msgstr "Trigger type"
 msgid "触发失败: {0}"
 msgstr "Could not run trigger: {0}"
 
-#: src/components/chat/ContextUsageRing.tsx
-msgid "订阅（无额外计费）"
-msgstr "Subscription (no extra charge)"
-
 #: src/pages/ProjectRepositories.tsx
 msgid "让 Agent 归纳"
 msgstr "Let an agent summarize"
@@ -8081,10 +8071,6 @@ msgstr "Ultra"
 #: src/components/models/modelUtils.ts
 msgid "超高 (ultra)"
 msgstr "Ultra (ultra)"
-
-#: src/components/chat/ContextUsageRing.tsx
-msgid "距离自动压缩阈值（{compactThresholdPct}%）仍有充足余量。"
-msgstr "Plenty of room before the auto-compaction threshold ({compactThresholdPct}%)."
 
 #: src/components/models/ExecSheet.tsx
 #: src/components/models/TierSheet.tsx

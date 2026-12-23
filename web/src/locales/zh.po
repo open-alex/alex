@@ -338,6 +338,12 @@ msgstr "{0} 执行器详情"
 msgid "{0} 扫描不完整，查看详情"
 msgstr "{0} 扫描不完整，查看详情"
 
+#. placeholder {0}: HARNESS_DISPLAY[r.key]?.label ?? r.label
+#. placeholder {1}: r.restarts
+#: src/components/telemetry/Breakdown.tsx
+msgid "{0} 报的累计用量变小过 {1} 次，已从那里重新算起。经常出现时，这里的数可能不准。"
+msgstr "{0} 报的累计用量变小过 {1} 次，已从那里重新算起。经常出现时，这里的数可能不准。"
+
 #. placeholder {0}: new Date(job!.At).toLocaleString(locale)
 #: src/pages/ProfileSources.tsx
 msgid "{0} 更新"
@@ -946,21 +952,17 @@ msgstr "上一轮没做完就断了"
 msgid "上一页"
 msgstr "上一页"
 
+#: src/components/chat/ContextUsageRing.tsx
+msgid "上下文"
+msgstr "上下文"
+
+#: src/components/chat/ContextUsageRing.tsx
+msgid "上下文：{filled}"
+msgstr "上下文：{filled}"
+
 #: src/pages/ChannelsPage.tsx
 msgid "上下文拉取窗口"
 msgstr "上下文拉取窗口"
-
-#: src/components/chat/ContextUsageRing.tsx
-msgid "上下文窗口占用"
-msgstr "上下文窗口占用"
-
-#: src/components/chat/ContextUsageRing.tsx
-msgid "上下文窗口占用 {pct}%"
-msgstr "上下文窗口占用 {pct}%"
-
-#: src/components/chat/ContextUsageRing.tsx
-msgid "上下文窗口占用 {pct}%（点击查看详情）"
-msgstr "上下文窗口占用 {pct}%（点击查看详情）"
 
 #: src/pages/ChannelsPage.tsx
 msgid "上下文窗口必须为正整数"
@@ -1446,8 +1448,8 @@ msgstr "会话更新自动保存，手动编辑后请保存设置"
 msgid "会话首条　{0}"
 msgstr "会话首条　{0}"
 
-#. placeholder {0}: costUsd.toFixed(2)
 #. placeholder {0}: sessionUsage.cost_usd.toFixed(2)
+#. placeholder {0}: usage.cost_usd.toFixed(2)
 #: src/components/chat/ContextUsageRing.tsx
 #: src/pages/ChatPage.tsx
 msgid "估 ${0}"
@@ -2426,10 +2428,6 @@ msgstr "即将失效"
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "即将失效（剩余 {left}）"
 msgstr "即将失效（剩余 {left}）"
-
-#: src/components/chat/ContextUsageRing.tsx
-msgid "即将触发自动压缩阈值（80%），长工具输出可能会被折叠。"
-msgstr "即将触发自动压缩阈值（80%），长工具输出可能会被折叠。"
 
 #: src/pages/MissionsPage.tsx
 msgid "历史对话与执行记录会保留。"
@@ -3789,6 +3787,12 @@ msgstr "已清除清单，现有项目保持不变。"
 msgid "已满足"
 msgstr "已满足"
 
+#. placeholder {0}: formatTokens(usage.latest_input_tokens)
+#. placeholder {1}: formatTokens(usage.context_window)
+#: src/components/chat/ContextUsageRing.tsx
+msgid "已用 {0}，上限 {1}（{pct}%）"
+msgstr "已用 {0}，上限 {1}（{pct}%）"
+
 #. placeholder {0}: access.id ?? ""
 #: src/shell/RemoteAccess.tsx
 msgid "已登录 · {0} · 可操作"
@@ -3902,10 +3906,6 @@ msgstr "已配置"
 msgid "已驳回，原记忆保留"
 msgstr "已驳回，原记忆保留"
 
-#: src/components/chat/ContextUsageRing.tsx
-msgid "已高于自动压缩阈值（80%），建议尽快精简上下文或开启新会话。"
-msgstr "已高于自动压缩阈值（80%），建议尽快精简上下文或开启新会话。"
-
 #: src/components/MissionActions.tsx
 msgid "希望完成什么？"
 msgstr "希望完成什么？"
@@ -4010,12 +4010,6 @@ msgstr "当前 Hub 未检测到可用的预编译发布包（{0}），可按以�
 #: src/components/TierComposerBar.tsx
 msgid "当前: {effectiveNode}"
 msgstr "当前: {effectiveNode}"
-
-#. placeholder {0}: formatTokens(latestIn)
-#. placeholder {1}: formatTokens(windowMax)
-#: src/components/chat/ContextUsageRing.tsx
-msgid "当前上下文：{0} / {1} ({pct}%)"
-msgstr "当前上下文：{0} / {1} ({pct}%)"
 
 #: src/api/webAccess.ts
 msgid "当前为远端只读，登录后请重新操作。"
@@ -7720,10 +7714,6 @@ msgstr "触发器类型"
 msgid "触发失败: {0}"
 msgstr "触发失败: {0}"
 
-#: src/components/chat/ContextUsageRing.tsx
-msgid "订阅（无额外计费）"
-msgstr "订阅（无额外计费）"
-
 #: src/pages/ProjectRepositories.tsx
 msgid "让 Agent 归纳"
 msgstr "让 Agent 归纳"
@@ -8081,10 +8071,6 @@ msgstr "超高"
 #: src/components/models/modelUtils.ts
 msgid "超高 (ultra)"
 msgstr "超高 (ultra)"
-
-#: src/components/chat/ContextUsageRing.tsx
-msgid "距离自动压缩阈值（{compactThresholdPct}%）仍有充足余量。"
-msgstr "距离自动压缩阈值（{compactThresholdPct}%）仍有充足余量。"
 
 #: src/components/models/ExecSheet.tsx
 #: src/components/models/TierSheet.tsx
