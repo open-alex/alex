@@ -125,7 +125,7 @@ for (const entry of ["local", "domain"]) {
       await expect(page).toHaveURL(new RegExp("/c/" + thread_id));
       await expect(reply(page, "再加一节交接")).toBeVisible();
       const { session } = await (await request.get("/api/v1/threads/" + thread_id)).json();
-      expect([session.session_id ?? session.id, session.permission_mode]).toEqual([session_id, "plan"]);
+      expect([session.ID, session.PermissionMode]).toEqual([session_id, "plan"]);
       await capture(page, "goes-on");
     });
 
