@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"context"
 	"net/http"
 	"strings"
 	"sync"
@@ -370,10 +371,12 @@ func TestThatASentenceIsNotSentIsToldOnceFeishuListens(t *testing.T) {
 		row, err := d.h.store.OutboxByKey(t.Context(), "feishu-reply-om_b")
 		return err == nil && row.Status == "pending" && strings.Contains(row.PayloadJSON, "没有送到")
 	}, "the words to be kept")
+	d.reads("om_a", "DONE", "手册分三章")
 	refuse(0)
 	refused := cardsUnder(d.mock, "om_b")
-	if rows := pendingRows(t, d.h); len(rows) != 0 || cardsUnder(d.mock, "om_b") != refused+1 {
-		t.Fatalf("%+v, and under the message:\n%s", rows, d.mock.under("om_b"))
+	waitForCondition(t, 3*time.Second, func() bool { return len(pendingRows(t, d.h)) == 0 }, "every message to be settled")
+	if cardsUnder(d.mock, "om_b") != refused+1 {
+		t.Fatalf("under the message:\n%s", d.mock.under("om_b"))
 	}
 }
 
@@ -409,6 +412,41 @@ func TestAMessageThatIsNotAnsweredLosesItsMark(t *testing.T) {
 		}
 	}
 	t.Fatal("it is still there")
+}
+
+// Sent again and turned away again, a sentence is under way all the time. Taken
+// for one that broke off, its message would be told so.
+func TestASentenceThatIsSentAgainAndAgainIsAlwaysUnderWay(t *testing.T) {
+	d := newRefusedDesk(t, false, true)
+	d.mac.dispatched(1)
+	d.waits("om_a")
+	held, err := d.h.store.Followups(t.Context(), d.thread)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var seen, lost atomic.Int32
+	var looking sync.WaitGroup
+	ctx, stop := context.WithCancel(t.Context())
+	for range 4 {
+		looking.Go(func() {
+			for ctx.Err() == nil {
+				if _, open, err := openTurn(ctx, d.h, d.thread, held[0].Message); err == nil && !open {
+					lost.Add(1)
+				}
+				seen.Add(1)
+			}
+		})
+	}
+	for n := 2; n < 17; n++ {
+		flushAll(t, d.h)
+		d.mac.dispatched(n)
+		d.waits("om_a")
+	}
+	stop()
+	looking.Wait()
+	if seen.Load() < 60 || lost.Load() > 0 {
+		t.Fatalf("looked %d times, and %d times it was not there", seen.Load(), lost.Load())
+	}
 }
 
 // Whoever shows a message a second time goes on with the card it has.
