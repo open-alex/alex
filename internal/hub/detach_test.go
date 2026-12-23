@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -579,6 +580,15 @@ func TestADeviceThatComesBackHearsThatNobodyAnswersItsQuestion(t *testing.T) {
 // Whoever said it in Feishu hears that it waits, and gets the answer there in the end.
 func TestASentenceFromFeishuThatMeetsTheTakeoverIsAnsweredThere(t *testing.T) {
 	const waits = "交还给 Alex 后就发"
+	inTheQueue := func(t *testing.T, h *Hub, mac *stopDevice, cmd protocol.DispatchCommandParams) int {
+		oneAtATime(t, h)
+		chat(t, h, "别的事占着", map[string]string{"harness": "cc"})
+		busy := mac.dispatched(2)
+		tellFeishu(t, h, "om_b", "再把标题改短 #"+string(cmd.ThreadID))
+		inTerminal(t, h, cmd, mac)
+		mac.answers(busy, "占完了")
+		return 2
+	}
 	for name, meets := range map[string]func(*testing.T, *Hub, *stopDevice, protocol.DispatchCommandParams) (turns int){
 		"on its way": func(t *testing.T, h *Hub, _ *stopDevice, cmd protocol.DispatchCommandParams) int {
 			over := atThatMoment(t, h, `delivery ON instructions WHEN NEW.delivery='queued'
@@ -587,15 +597,8 @@ func TestASentenceFromFeishuThatMeetsTheTakeoverIsAnsweredThere(t *testing.T) {
 			over()
 			return 1
 		},
-		"in the queue": func(t *testing.T, h *Hub, mac *stopDevice, cmd protocol.DispatchCommandParams) int {
-			oneAtATime(t, h)
-			chat(t, h, "别的事占着", map[string]string{"harness": "cc"})
-			busy := mac.dispatched(2)
-			tellFeishu(t, h, "om_b", "再把标题改短 #"+string(cmd.ThreadID))
-			inTerminal(t, h, cmd, mac)
-			mac.answers(busy, "占完了")
-			return 2
-		},
+		"in the queue":                  inTheQueue,
+		"in the queue across a restart": inTheQueue,
 	} {
 		t.Run(name, func(t *testing.T) {
 			h, mac, mock, _ := ownerPhone(t)
@@ -608,8 +611,26 @@ func TestASentenceFromFeishuThatMeetsTheTakeoverIsAnsweredThere(t *testing.T) {
 			mac.answers(cmd, "手册分三章")
 			waitForCondition(t, 5*time.Second, func() bool { return mock.mark("om_a") == "DONE" }, "the first answer")
 			turns := meets(t, h, mac, cmd)
-			waitForCondition(t, 8*time.Second, func() bool { return strings.Contains(mock.under("om_b"), waits) }, "Feishu to say that it waits")
+			if strings.HasSuffix(name, "restart") {
+				waitForCondition(t, 5*time.Second, func() bool { return keepsCard(t, h, "om_b") }, "the card")
+				h = rebootHub(t, h, mac)
+				h.StartOutboxWorker(t.Context())
+				t.Cleanup(h.StopOutboxWorker)
+			}
+			waitForCondition(t, 12*time.Second, func() bool {
+				return strings.Contains(mock.under("om_b"), waits) || slices.ContainsFunc(mock.snapshotCalls(), func(c mockFeishuCall) bool {
+					return c.Path == "/open-apis/cardkit/v1/cards" && strings.Contains(cardWords(c.Body), waits) // the card opened with it
+				})
+			}, "Feishu to say that it waits")
 			mac.noMore(turns)
+			// A card that opens only now would show the answer to the sentence before.
+			kept, err := h.store.Followups(t.Context(), cmd.ThreadID)
+			if err != nil || len(kept) != 1 {
+				t.Fatalf("%+v %v", kept, err)
+			}
+			if turn, _, err := turnOf(t.Context(), h, cmd.SessionID, true); err != nil || turn.ID != kept[0].Message {
+				t.Fatalf("answers %q, not %q: %v", turn.ID, kept[0].Message, err)
+			}
 			pressHandBack(t, h, cmd.SessionID)
 			next := mac.dispatched(turns + 1)
 			if !strings.HasPrefix(next.UserPrompt, "再把标题改短") || next.SessionID != cmd.SessionID {

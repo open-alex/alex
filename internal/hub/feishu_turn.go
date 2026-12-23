@@ -38,8 +38,9 @@ const feishuReplyKey = `'feishu-reply-'||(SELECT CASE WHEN f.sender_id='feishu' 
 // turnOf finds the turn a session is in, or was in last, and the key of the row
 // that answers it.
 func turnOf(ctx context.Context, h *Hub, session domain.SessionID, queued bool) (turn domain.Message, key string, err error) {
-	err = h.store.Reader().QueryRowContext(ctx, `SELECT m.id, m.thread_id, coalesce(`+feishuReplyKey+`,'') FROM instructions i JOIN messages m ON m.id=json_extract(i.item,'$.input_message_id')
- WHERE i.session_id=? AND (i.delivery<>'queued' OR ?) ORDER BY i.rowid DESC LIMIT 1`, session, queued).Scan(&turn.ID, &turn.ThreadID, &key)
+	// The message is not in the conversation while it waits again.
+	err = h.store.Reader().QueryRowContext(ctx, `SELECT json_extract(i.item,'$.input_message_id') turn, json_extract(i.item,'$.thread_id'), coalesce(`+feishuReplyKey+`,'') FROM instructions i LEFT JOIN messages m ON m.id=turn
+ WHERE i.session_id=? AND turn<>'' AND (i.delivery<>'queued' OR ?) ORDER BY i.rowid DESC LIMIT 1`, session, queued).Scan(&turn.ID, &turn.ThreadID, &key)
 	return turn, key, err
 }
 
@@ -106,7 +107,10 @@ func openTurn(ctx context.Context, h *Hub, thread domain.ThreadID, turn domain.M
 			return d, true, nil
 		}
 	}
-	return d, false, err
+	if err == nil {
+		d.Item.SessionID, err = waitsAgain(ctx, h, thread, turn)
+	}
+	return d, d.Item.SessionID != "", err
 }
 
 // endedUnseen tells whether a turn ended before its card was there to hear of

@@ -631,6 +631,17 @@ func waitAgain(ctx context.Context, h *Hub, it store.MissionMailboxItem, words [
 	}
 }
 
+// waitsAgain tells whether the message that began a turn waits because the turn did
+// not get to a device. It returns the session the message is for.
+func waitsAgain(ctx context.Context, h *Hub, tid domain.ThreadID, m domain.MessageID) (domain.SessionID, error) {
+	list, err := h.store.Followups(ctx, tid)
+	if !slices.ContainsFunc(list, func(f store.Followup) bool { return f.Message == m && f.Status != store.FollowupUnsent }) {
+		return "", err
+	}
+	last, err := h.store.GetLatestSessionByThread(ctx, tid)
+	return last.ID, err
+}
+
 // asFollowup stores the sentence a turn was begun with as one that waits.
 func asFollowup(ctx context.Context, h *Hub, it store.MissionMailboxItem) (store.Followup, error) {
 	sess, err := h.store.GetSession(ctx, it.SessionID)

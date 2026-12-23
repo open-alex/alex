@@ -143,7 +143,7 @@ func keptAside(ctx context.Context, h *Hub, req SendRequest, res SendResult, id 
 	if !errors.Is(err, store.ErrTakenOver) {
 		return SendResult{}, err
 	}
-	res.Held, res.StatusText = true, say.T(untilHandedBack)
+	res.Held, res.RouteAction, res.StatusText = true, "status_reply", say.T(untilHandedBack)
 	return res, nil
 }
 
