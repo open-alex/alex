@@ -541,3 +541,35 @@ func TestPairingAKnownDeviceKeepsWhatTheOwnerSetOnIt(t *testing.T) {
 		t.Fatalf("%+v %v", n, err)
 	}
 }
+
+// owner_bindings was made for several people sharing one Alex and never filled.
+func TestAnUnusedTableGoesUnlessItHoldsSomething(t *testing.T) {
+	ctx, path := t.Context(), filepath.Join(t.TempDir(), "alex.db")
+	reopen := func(change string) (left int) {
+		t.Helper()
+		st, err := Open(ctx, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = st.Close() }()
+		if err := st.writer.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE name='owner_bindings'`).Scan(&left); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.writer.ExecContext(ctx, change); err != nil {
+			t.Fatal(err)
+		}
+		return left
+	}
+	const table = `CREATE TABLE owner_bindings (id TEXT PRIMARY KEY, owner_id TEXT NOT NULL);`
+	if reopen(table) != 0 {
+		t.Fatal("a new database still gets the table")
+	}
+	if reopen(table+`INSERT INTO owner_bindings VALUES('own_1','me')`) != 0 {
+		t.Fatal("the empty table of an older database is still there")
+	}
+	for range 2 {
+		if reopen(`UPDATE owner_bindings SET owner_id='still me' WHERE id='own_1'`) != 1 {
+			t.Fatal("a table with rows in it was dropped")
+		}
+	}
+}

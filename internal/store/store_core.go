@@ -131,26 +131,6 @@ func (s *Store) GetPersonaByName(ctx context.Context, agentID domain.AgentID, na
 	return p, nil
 }
 
-func (s *Store) UpsertOwnerBinding(ctx context.Context, ob domain.OwnerBinding) error {
-	if ob.ID == "" {
-		ob.ID = domain.NewID("own")
-	}
-	if ob.CreatedAt.IsZero() {
-		ob.CreatedAt = time.Now().UTC()
-	}
-	verified := 0
-	if ob.IsVerified {
-		verified = 1
-	}
-	_, err := s.writer.ExecContext(ctx,
-		`INSERT INTO owner_bindings(id, owner_id, channel, account_ref, is_verified, created_at)
-		 VALUES(?, ?, ?, ?, ?, ?)
-		 ON CONFLICT(channel, account_ref) DO UPDATE SET owner_id=excluded.owner_id, is_verified=excluded.is_verified`,
-		ob.ID, string(ob.OwnerID), ob.Channel, ob.AccountRef, verified, ob.CreatedAt.UTC().Format(time.RFC3339Nano),
-	)
-	return err
-}
-
 func (s *Store) UpsertNode(ctx context.Context, n domain.Node) error {
 	if n.ID == "" {
 		n.ID = domain.NodeID(domain.NewID("nod"))

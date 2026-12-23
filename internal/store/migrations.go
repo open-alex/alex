@@ -38,16 +38,6 @@ CREATE TABLE IF NOT EXISTS personas (
 	UNIQUE(agent_id, name)
 );
 
-CREATE TABLE IF NOT EXISTS owner_bindings (
-	id TEXT PRIMARY KEY,
-	owner_id TEXT NOT NULL,
-	channel TEXT NOT NULL,
-	account_ref TEXT NOT NULL,
-	is_verified INTEGER NOT NULL DEFAULT 0,
-	created_at TEXT NOT NULL,
-	UNIQUE(channel, account_ref)
-);
-
 CREATE TABLE IF NOT EXISTS nodes (
 	id TEXT PRIMARY KEY,
 	name TEXT NOT NULL UNIQUE,
@@ -440,6 +430,9 @@ UPDATE approvals SET heard_at=resolved_at WHERE resolved_at IS NOT NULL AND NOT 
 	if err := s.migrateV6(ctx); err != nil {
 		return err
 	}
+	if err := s.dropIfEmpty(ctx, "owner_bindings"); err != nil {
+		return fmt.Errorf("drop owner_bindings: %w", err)
+	}
 	// Bound manual profile previews to web messages in this workspace.
 	// New messages require an explicit marker from the verified owner connector.
 	if _, err := s.writer.ExecContext(ctx, `INSERT OR IGNORE INTO system_state(key,value) SELECT 'profile-message-boundary',coalesce(max(rowid),0) FROM messages`); err != nil {
@@ -460,6 +453,26 @@ func (s *Store) migrateV6(ctx context.Context) error {
 		return fmt.Errorf("bump schema_version v6: %w", err)
 	}
 	return nil
+}
+
+// dropIfEmpty removes a table no code uses any more. One with rows in it stays.
+func (s *Store) dropIfEmpty(ctx context.Context, table string) error {
+	tx, err := s.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	var stays bool
+	if err := tx.QueryRowContext(ctx, `SELECT count(*)=0 FROM sqlite_master WHERE type='table' AND name=?`, table).Scan(&stays); err != nil || stays {
+		return err
+	}
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM `+table+`)`).Scan(&stays); err != nil || stays {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DROP TABLE `+table); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *Store) ensureColumn(ctx context.Context, table, col, ddl string) error {

@@ -28,7 +28,6 @@ func NewID(prefix string) string {
 type (
 	AgentID    string
 	PersonaID  string
-	OwnerID    string
 	NodeID     string
 	WorkdirID  string
 	ChatID     string
@@ -230,15 +229,6 @@ type Persona struct {
 	ToolAllow            []string
 	ResponseBudgetTokens int
 	CreatedAt            time.Time
-}
-
-type OwnerBinding struct {
-	ID         string
-	OwnerID    OwnerID
-	Channel    string
-	AccountRef string
-	IsVerified bool
-	CreatedAt  time.Time
 }
 
 type Node struct {
