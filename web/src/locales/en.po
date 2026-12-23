@@ -3264,8 +3264,8 @@ msgid "将对话转为事项"
 msgstr "Turn chat into a mission"
 
 #: src/components/chat/WorktreeDrawer.tsx
-msgid "将移除目录 <0>{pathSubtitle}</0>，未提交改动可能丢失。"
-msgstr "This removes the directory <0>{pathSubtitle}</0>. Uncommitted changes may be lost."
+msgid "将移除目录 <0>{pathSubtitle}</0>。里面还有没提交的改动或没合并的提交时不会清理，除非勾选下面这一项。"
+msgstr "This removes the directory <0>{pathSubtitle}</0>. With uncommitted changes or unmerged commits in it, it is only removed if you tick the box below."
 
 #: src/pages/NodeDetailPage.tsx
 msgid "将立即断开该设备 WSS 连接、吊销凭证并移除记录。"
@@ -3978,8 +3978,8 @@ msgid "强制开启新会话"
 msgstr "Force a new session"
 
 #: src/components/chat/WorktreeDrawer.tsx
-msgid "强制清理未提交改动 (force)"
-msgstr "Force-remove uncommitted changes (force)"
+msgid "强制清理未提交、未合并的改动"
+msgstr "Remove uncommitted and unmerged changes too"
 
 #: src/pages/KnowledgePage.tsx
 #: src/shell/CommandPalette.tsx

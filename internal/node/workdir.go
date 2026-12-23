@@ -15,6 +15,7 @@ import (
 	_ "modernc.org/sqlite"
 
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/say"
 )
 
 const (
@@ -70,6 +71,7 @@ type WorktreeMergeResult struct {
 	AppliedPatch bool     `json:"applied_patch"`
 	CopiedFiles  []string `json:"copied_files,omitempty"`
 	Cleaned      bool     `json:"cleaned"`
+	Problem      string   `json:"problem,omitempty"` // why the directory is still there
 }
 
 // SafeGitArgs returns mandatory git global flags ensuring untrusted repositories
@@ -414,12 +416,8 @@ func DiffWorktree(ctx context.Context, rec WorktreeRecord) (WorktreeDiff, error)
 		return WorktreeDiff{}, err
 	}
 	defer done()
-	untracked, err := g.run(ctx, "ls-files", "--others", "--exclude-standard")
-	if err != nil {
+	if out.Untracked, err = untrackedFiles(ctx, rec.WorktreePath); err != nil {
 		return WorktreeDiff{}, err
-	}
-	if untracked != "" {
-		out.Untracked = strings.Split(untracked, "\n")
 	}
 	tree, err := live.now(ctx)
 	if err != nil {
@@ -476,26 +474,22 @@ func MergeWorktree(ctx context.Context, rec WorktreeRecord, keep bool) (Worktree
 	}
 
 	// Pre-check untracked file collisions before modifying repo_root.
-	untrackedRaw, err := gitRun(ctx, rec.WorktreePath, "ls-files", "--others", "--exclude-standard")
+	untracked, err := untrackedFiles(ctx, rec.WorktreePath)
 	if err != nil {
 		return res, err
 	}
-	var untracked []string
-	for _, line := range strings.Split(strings.TrimSpace(untrackedRaw), "\n") {
-		rel := strings.TrimSpace(line)
-		if rel == "" {
-			continue
-		}
-		dst := filepath.Join(rec.RepoRoot, rel)
-		if _, statErr := os.Stat(dst); statErr == nil {
+	for _, rel := range untracked {
+		if _, statErr := os.Stat(filepath.Join(rec.RepoRoot, rel)); statErr == nil {
 			return res, fmt.Errorf("untracked file %q already exists in target repo %q", rel, rec.RepoRoot)
 		}
-		untracked = append(untracked, rel)
 	}
 
 	// 1. Merge commits if worktree HEAD is ahead of repo_root HEAD.
 	ahead, err := countAheadCommits(ctx, rec.RepoRoot, rec.WorktreePath)
-	if err == nil && ahead > 0 {
+	if err != nil {
+		return res, err
+	}
+	if ahead > 0 {
 		wtHead, hErr := gitRun(ctx, rec.WorktreePath, "rev-parse", "HEAD")
 		if hErr != nil {
 			return res, hErr
@@ -503,7 +497,9 @@ func MergeWorktree(ctx context.Context, rec WorktreeRecord, keep bool) (Worktree
 		wtHead = strings.TrimSpace(wtHead)
 		if _, ffErr := gitRun(ctx, rec.RepoRoot, "merge", "--ff-only", wtHead); ffErr != nil {
 			if _, mErr := gitRun(ctx, rec.RepoRoot, "merge", "--no-edit", wtHead); mErr != nil {
-				_, _ = gitRun(ctx, rec.RepoRoot, "merge", "--abort")
+				if _, err := gitRun(ctx, rec.RepoRoot, "merge", "--abort"); err != nil {
+					return res, say.Errorf("提交有冲突，目标仓库停在合并到一半的地方，请到那里处理：%w", err)
+				}
 				return res, fmt.Errorf("git merge conflict for worktree %s (aborted cleanly): %w", rec.SessionID, mErr)
 			}
 		}
@@ -516,7 +512,9 @@ func MergeWorktree(ctx context.Context, rec WorktreeRecord, keep bool) (Worktree
 		return res, err
 	}
 	if len(bytes.TrimSpace(patch)) > 0 {
-		if err := gitApplyPatch(ctx, rec.RepoRoot, patch, true); err != nil {
+		if err := gitApplyPatch(ctx, rec.RepoRoot, patch, true); err != nil && res.MergedCommit {
+			return res, say.Errorf("提交已经合入目标仓库，但还没提交的改动套不上，留在原来的目录里：%w", err)
+		} else if err != nil {
 			return res, fmt.Errorf("worktree patch check failed (repo unchanged): %w", err)
 		}
 		if err := gitApplyPatch(ctx, rec.RepoRoot, patch, false); err != nil {
@@ -548,21 +546,26 @@ func MergeWorktree(ctx context.Context, rec WorktreeRecord, keep bool) (Worktree
 	}
 
 	if !keep {
-		if err := RemoveWorktree(ctx, rec.RepoRoot, rec.WorktreePath); err != nil {
-			return res, err
+		// The work is in by now, whatever becomes of the directory.
+		if err := dropWorktree(ctx, rec); err != nil {
+			res.Problem = err.Error()
+		} else {
+			res.Cleaned = true
 		}
-		if rec.JournalPath != "" {
-			if err := DeleteJournalWorktree(ctx, rec.JournalPath, rec.WorktreePath); err != nil {
-				return res, err
-			}
-		}
-		res.Cleaned = true
 	}
 	return res, nil
 }
 
-// CleanWorktree removes a session worktree and deletes its journal row.
-// Refuses to remove a dirty worktree unless force is true.
+func untrackedFiles(ctx context.Context, dir string) ([]string, error) {
+	out, err := gitRun(ctx, dir, "ls-files", "--others", "--exclude-standard", "-z")
+	if err != nil || out == "" {
+		return nil, err
+	}
+	return strings.Split(strings.TrimSuffix(out, "\x00"), "\x00"), nil
+}
+
+// CleanWorktree removes a session worktree and deletes its journal row. Unless
+// force is true it refuses to lose changes, or commits that no branch holds.
 func CleanWorktree(ctx context.Context, rec WorktreeRecord, force bool) error {
 	if _, err := os.Stat(rec.WorktreePath); err == nil {
 		dirty, err := isGitDirty(ctx, rec.WorktreePath)
@@ -572,7 +575,18 @@ func CleanWorktree(ctx context.Context, rec WorktreeRecord, force bool) error {
 		if dirty && !force {
 			return fmt.Errorf("worktree %s (%s) has uncommitted changes; pass --force to discard", rec.SessionID, rec.WorktreePath)
 		}
+		alone, err := gitRun(ctx, rec.WorktreePath, "rev-list", "--count", "HEAD", "--not", "--branches", "--tags", "--remotes")
+		if err != nil {
+			return err
+		}
+		if n := strings.TrimSpace(alone); n != "0" && !force {
+			return say.Errorf("还有 %s 个提交没有合并，清理后就找不回来了", n)
+		}
 	}
+	return dropWorktree(ctx, rec)
+}
+
+func dropWorktree(ctx context.Context, rec WorktreeRecord) error {
 	if err := RemoveWorktree(ctx, rec.RepoRoot, rec.WorktreePath); err != nil {
 		return err
 	}

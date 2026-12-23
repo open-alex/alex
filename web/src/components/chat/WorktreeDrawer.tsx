@@ -371,7 +371,7 @@ export function WorktreeDrawer({
               <div className="flex flex-col gap-2 rounded-lg border border-[var(--danger)]/35 bg-[var(--danger-soft)] p-3 text-[12px]">
                 <div className="font-semibold text-[var(--danger-fg)]">{t`确认清理隔离工作树？`}</div>
                 <div className="text-[var(--ink-2)]"><Trans>
-                  将移除目录 <code className="font-mono text-[11px]">{pathSubtitle}</code>，未提交改动可能丢失。
+                  将移除目录 <code className="font-mono text-[11px]">{pathSubtitle}</code>。里面还有没提交的改动或没合并的提交时不会清理，除非勾选下面这一项。
                 </Trans></div>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <label className="flex cursor-pointer items-center gap-2 text-[11.5px] text-[var(--ink-2)]">
@@ -381,7 +381,7 @@ export function WorktreeDrawer({
                       onChange={(e) => setForceClean(e.target.checked)}
                       className="size-3.5 accent-[var(--danger-fg)]"
                     />
-                    <span>{t`强制清理未提交改动 (force)`}</span>
+                    <span>{t`强制清理未提交、未合并的改动`}</span>
                   </label>
                   <div className="flex gap-2">
                     <Button variant="secondary" size="sm" onClick={() => setConfirmAction(null)}>{t`取消`}</Button>
@@ -778,7 +778,7 @@ export function WorktreeDrawer({
           <div className="flex flex-col gap-2 rounded-lg border border-[var(--danger)]/35 bg-[var(--danger-soft)] p-3 text-[12px]">
             <div className="font-semibold text-[var(--danger-fg)]">{t`确认清理隔离工作树？`}</div>
             <div className="text-[var(--ink-2)]"><Trans>
-              将移除目录 <code className="font-mono text-[11px]">{pathSubtitle}</code>，未提交改动可能丢失。
+              将移除目录 <code className="font-mono text-[11px]">{pathSubtitle}</code>。里面还有没提交的改动或没合并的提交时不会清理，除非勾选下面这一项。
             </Trans></div>
             <label className="flex cursor-pointer items-center gap-2 text-[11.5px] text-[var(--ink-2)]">
               <input
@@ -787,7 +787,7 @@ export function WorktreeDrawer({
                 onChange={(e) => setForceClean(e.target.checked)}
                 className="size-3.5 accent-[var(--danger-fg)]"
               />
-              <span>{t`强制清理未提交改动 (force)`}</span>
+              <span>{t`强制清理未提交、未合并的改动`}</span>
             </label>
             <div className="flex justify-end gap-2">
               <Button variant="secondary" size="sm" onClick={() => setConfirmAction(null)}>{t`取消`}</Button>

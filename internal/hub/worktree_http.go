@@ -6,12 +6,12 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/node"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/say"
 )
 
 // ToolRunSummary matches the Web ADE ToolRunSummaryBar REST contract.
@@ -277,15 +277,19 @@ func (h *Hub) HandleSessionWorktreeMerge(w http.ResponseWriter, r *http.Request,
 	diffBefore, _ := node.DiffWorktree(r.Context(), rec)
 	res, err := node.MergeWorktree(r.Context(), rec, body.Keep)
 	if err != nil {
-		writeJSON(w, http.StatusConflict, map[string]any{
-			"merged":  false,
-			"branch":  diffBefore.Branch,
-			"message": err.Error(),
-		})
+		http.Error(w, err.Error(), http.StatusConflict)
 		return
+	}
+	message := ""
+	switch {
+	case res.Problem != "":
+		message = say.T("改动已经合进去了，但原来的目录没能清理：%s", res.Problem)
+	case !res.MergedCommit && !res.AppliedPatch && len(res.CopiedFiles) == 0:
+		message = say.T("没有需要合并的改动")
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"merged":        true,
+		"message":       message,
 		"branch":        diffBefore.Branch,
 		"merged_commit": res.MergedCommit,
 		"cleaned":       res.Cleaned,
@@ -314,15 +318,7 @@ func (h *Hub) HandleSessionWorktreeClean(w http.ResponseWriter, r *http.Request,
 	}
 	diffBefore, _ := node.DiffWorktree(r.Context(), rec)
 	if err := node.CleanWorktree(r.Context(), rec, body.Force); err != nil {
-		status := http.StatusInternalServerError
-		if strings.Contains(err.Error(), "uncommitted changes") {
-			status = http.StatusConflict
-		}
-		writeJSON(w, status, map[string]any{
-			"cleaned": false,
-			"branch":  diffBefore.Branch,
-			"message": err.Error(),
-		})
+		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
