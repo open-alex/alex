@@ -11,9 +11,9 @@ mkdirSync(memory, { recursive: true });
 const file = ref => `${memory}/${ref}.json`;
 const known = ref => existsSync(file(ref));
 const out = msg => console.log(JSON.stringify(msg));
-// 测试给的岔子，键是话里的字：值是字符串就照着答，{ error } 是这一轮报错，{ signal } 是半路被杀。
+// 测试给的岔子，键是话里的字：值是字符串就照着答，{ error } 是这一轮报错，{ signal } 是半路被杀，{ tool, args, say } 是先调一次 Alex 的工具再照着答。
 const mishaps = Object.entries(JSON.parse(process.env.STANDIN_MISHAPS ?? "{}"));
-const mishap = prompt => mishaps.find(([word]) => prompt.includes(word))?.[1];
+const mishap = prompt => mishaps.find(([word]) => prompt.split("<alex_delta>")[0].includes(word))?.[1]; // 只认这次说的话，不认附带的旧记录
 let working;
 
 const run = command => new Promise(done => {
@@ -31,12 +31,14 @@ const call = ({ command, args }, name, input) => new Promise(done => {
   server.stdin.write([{ id: 1, method: "initialize" }, { id: 2, method: "tools/call", params: { name, arguments: input } }].map(m => JSON.stringify(m) + "\n").join(""));
 });
 // 返回 undefined 表示这一轮被打断了。
-async function think(ref, prompt, server, ask) {
+async function think(ref, prompt, server, ask, alex) {
   const heard = [...(known(ref) ? JSON.parse(readFileSync(file(ref), "utf8")) : []), prompt];
   writeFileSync(file(ref), JSON.stringify(heard));
   const set = mishap(prompt);
   if (set?.signal) process.kill(process.pid, set.signal);
   if (set?.error) throw Error(set.error);
+  if (set?.tool) await call(alex, set.tool, set.args);
+  if (set?.tool) return set.say;
   if (set) return set;
   const command = prompt.match(/运行 ((?:sh|touch) [\w./-]+)/)?.[1] ?? prompt.match(/新建文件 [\w./-]+/)?.[0].replace("新建文件", "touch");
   if (command && (command.startsWith("sh") || (await ask(command))) && !(await run(command))) return undefined;
@@ -62,22 +64,24 @@ if (cli === "claude") {
     return JSON.parse(await call(servers[server], tool, { tool_name: "Bash", input: { command } })).behavior === "allow";
   };
   let failed = false;
-  const text = await think(ref, args.at(-1), servers.live, ask).catch(e => ((failed = true), e.message));
+  const text = await think(ref, args.at(-1), servers.live, ask, servers.alex).catch(e => ((failed = true), e.message));
   out({ type: "assistant", message: { content: [{ type: "text", text }] } });
   out({ type: "result", subtype: "success", is_error: failed, session_id: ref, result: text, usage: failed ? { input_tokens: 0, output_tokens: 0 } : { input_tokens: 10, output_tokens: 5 } });
   if (failed) process.exitCode = 1;
 } else {
   let ref, turn, waiting;
-  const config = key => args.find(a => a.startsWith(`mcp_servers.live.${key}=`))?.replace(/^[^=]+=/, "");
+  const served = name => {
+    const config = key => args.find(a => a.startsWith(`mcp_servers.${name}.${key}=`))?.replace(/^[^=]+=/, "");
+    return config("command") && { command: JSON.parse(config("command")), args: JSON.parse(config("args")) };
+  };
   const ask = command => {
     out({ id: "ask", method: "item/commandExecution/requestApproval", params: { threadId: ref, turnId: turn, command } });
     return new Promise(done => (waiting = done));
   };
   const work = async text => {
     out({ method: "turn/started", params: { threadId: ref, turn: { id: turn } } });
-    const server = config("command") && { command: JSON.parse(config("command")), args: JSON.parse(config("args")) };
     let error;
-    const reply = await think(ref, text, server, ask).catch(e => void (error = { message: e.message }));
+    const reply = await think(ref, text, served("live"), ask, served("alex")).catch(e => void (error = { message: e.message }));
     if (reply) {
       out({ method: "item/completed", params: { item: { type: "agentMessage", text: reply } } });
       out({ method: "thread/tokenUsage/updated", params: { threadId: ref, tokenUsage: { last: { inputTokens: 10, outputTokens: 5 } } } });
