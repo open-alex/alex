@@ -511,9 +511,9 @@ func TestTaskKeepsItsGoal(t *testing.T) {
 	goal := dutyGoal(t, h)
 	id := newTask(t, h, map[string]any{"mission_id": goal})
 	for _, method := range []string{"PATCH", "PUT"} {
-		changeTask(t, h, method, id, map[string]any{"mission_id": dutyGoal(t, h), "name": method})
-		if tr := must(h.store.GetTrigger(t.Context(), id)); tr.MissionID != goal || tr.Name != method {
-			t.Errorf("%s: %q works for %s", method, tr.Name, tr.MissionID)
+		said, _, _ := schedule(t, h, method, "/"+string(id), map[string]any{"mission_id": dutyGoal(t, h), "name": method})
+		if tr := must(h.store.GetTrigger(t.Context(), id)); tr.MissionID != goal || said.MissionID != goal || tr.Name != method {
+			t.Errorf("%s: %q works for %s, and the page is told %s", method, tr.Name, tr.MissionID, said.MissionID)
 		}
 	}
 }
