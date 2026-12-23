@@ -100,8 +100,8 @@ WHERE t.chat_id=? ORDER BY i.rowid DESC LIMIT 500`, c.jobChat)
 		reached = reached || ask == c.ask
 		switch {
 		case counted[ask]: // an earlier try at the same run
-		case !reached:
-			over = over || status != "in_flight"
+		case !reached: // a later one that he stopped shows nothing
+			over = over || status != "in_flight" && status != "interrupted"
 		case status == "done":
 			return over, failed, rows.Err()
 		case ask == c.ask || status != "interrupted": // stopping one does not make it work
@@ -119,7 +119,8 @@ const (
 )
 
 // failuresSince is how far back failures are shown. When this came to a Hub that
-// had been running for months, they would all have come up at once.
+// had been running for months, they would all have come up at once. What stopped
+// at a limit was on the page before, and can go on, so it stays until he saw it.
 func failuresSince(ctx context.Context, h *Hub) time.Time {
 	now := h.now().UTC()
 	saved, _ := h.store.GetSystemState(ctx, failuresSinceKey)
@@ -167,7 +168,7 @@ type failedTurn struct {
 // often it failed.
 func failedTurns(ctx context.Context, h *Hub) (out []failedTurn, err error) {
 	since := failuresSince(ctx, h)
-	turns, err := lastTurns(ctx, h, `t.status IN ('failed', 'paused_quota') AND (t.mission_id<>'' OR rtrim(t.updated_at, 'Z')>=?)`, sqlTime(since))
+	turns, err := lastTurns(ctx, h, `t.status='paused_quota' OR t.status='failed' AND (t.mission_id<>'' OR rtrim(t.updated_at, 'Z')>=?)`, sqlTime(since))
 	if err != nil {
 		return nil, err
 	}
@@ -187,7 +188,7 @@ func failedTurns(ctx context.Context, h *Hub) (out []failedTurn, err error) {
 			}
 			times = n
 		}
-		out = append(out, failedTurn{failedItem(c, times), !c.seen && !c.ended.Before(since)})
+		out = append(out, failedTurn{failedItem(c, times), !c.seen && (c.status == string(domain.SessionPausedQuota) || !c.ended.Before(since))})
 	}
 	return out, nil
 }

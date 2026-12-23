@@ -106,7 +106,7 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 	waiting := map[domain.ThreadID]bool{}
 	needs := map[domain.MissionID]bool{}
 	uncertain := map[domain.MissionID]domain.Thread{}
-	broken := map[domain.ThreadID]failedTurn{}
+	broken := map[domain.MissionID][]failedTurn{}
 	for i, t := range threads {
 		if !open[t.MissionID] { // what is said after a mission is closed is not for it any more
 			t.MissionID, threads[i].MissionID = "", ""
@@ -120,7 +120,7 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 		}
 	}
 	for _, f := range failed {
-		broken[f.Thread] = f
+		broken[f.Mission] = append(broken[f.Mission], f)
 	}
 	for _, a := range approvals {
 		t := tm[a.ThreadID]
@@ -209,9 +209,18 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 		if t, ok := running[m.ID]; ok && r.Thread == "" {
 			r.Thread = t.ID
 		}
-		// The last turn is in the conversation it works in. A step that never got
-		// that far left its own record.
-		last, stuck := broken[r.Thread]
+		// A goal may be worked on in several conversations, and an answer in one
+		// does not undo what broke off in another. A step that never got as far as
+		// a conversation left its own record.
+		ended := slices.IndexFunc(broken[m.ID], func(f failedTurn) bool { return f.waits })
+		if ended < 0 {
+			ended = slices.IndexFunc(broken[m.ID], func(f failedTurn) bool { return f.Thread == r.Thread })
+		}
+		var last failedTurn
+		stuck := ended >= 0
+		if stuck {
+			last = broken[m.ID][ended]
+		}
 		if it := box.Latest; !stuck && it != nil && it.Status == "failed" && it.SessionID == "" && !c.Since.After(settledAt(*it)) {
 			last, stuck = neverSent(ctx, h, *it), true
 		}
@@ -245,6 +254,9 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 			r.Phase, r.Generation, r.AskAt = "offline", "", nil
 			r.Detail = say.T("已收到你的答复。%s，等它回来就做", kept)
 			p.Doing = append(p.Doing, r)
+		case stuck && last.waits && !active && m.Status == domain.MissionActive:
+			r.Thread, r.Phase, r.Detail, r.Since, r.Message = last.Thread, last.Phase, last.Detail, last.Since, last.Message
+			p.Owner = append(p.Owner, r)
 		case awaitsWord(ctx, h, m, c):
 			p.Owner = append(p.Owner, askWhetherDone(ctx, h, m, r, reached(ctx, h, c)))
 		case calledOff && !active: // there was a wait, and the owner no longer wants it
@@ -270,9 +282,6 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 				r.Detail = say.T("正在推进")
 			}
 			p.Doing = append(p.Doing, r)
-		case stuck && last.waits:
-			r.Thread, r.Phase, r.Detail, r.Since, r.Message = last.Thread, last.Phase, last.Detail, last.Since, last.Message
-			p.Owner = append(p.Owner, r)
 		case stuck:
 			r.Phase, r.Detail = "idle", say.T("上一轮没做完，还没有安排下一步。")
 			p.Idle = append(p.Idle, r)
@@ -340,8 +349,12 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 	if e != nil {
 		return p, e
 	}
+	closed := map[string]bool{}
+	for _, it := range p.Done {
+		closed[string(it.Thread)+it.Title] = true
+	}
 	for _, it := range answered {
-		if !waiting[it.Thread] {
+		if !waiting[it.Thread] && !closed[string(it.Thread)+it.Title] { // it stands there already, by what was done in it
 			p.Done = append(p.Done, it)
 		}
 	}

@@ -215,8 +215,147 @@ func TestScheduledTaskFailsInOneRow(t *testing.T) {
 	}
 }
 
+// Stopping a run says nothing about the ones that failed before it.
+func TestAStoppedRunDoesNotHideTheFailures(t *testing.T) {
+	h, cmds := ownerSite(t)
+	w := webCall(t, h, "POST", "/api/v1/triggers", map[string]any{"name": "巡检", "kind": "interval", "schedule_expr": "15m", "prompt": "看看告警", "tier": "workhorse", "enabled": true}, nil)
+	var tr struct{ ID domain.TriggerID }
+	if err := json.Unmarshal(w.Body.Bytes(), &tr); err != nil || tr.ID == "" {
+		t.Fatal(err, w.Code, w.Body)
+	}
+	run := func() protocol.DispatchCommandParams {
+		t.Helper()
+		if _, _, err := h.FireTriggerByID(t.Context(), tr.ID); err != nil {
+			t.Fatal(err)
+		}
+		return nextDispatch(t, cmds)
+	}
+	want := func(when, detail string) {
+		t.Helper()
+		lanes, it := placed(t, h, func(it ProgressItem) bool { return it.Title == "定时任务「巡检」" && it.Phase == "failed" })
+		if detail == "" && len(lanes) != 0 || detail != "" && (!slices.Equal(lanes, []string{"等你"}) || !strings.Contains(it.Detail, detail)) {
+			t.Fatalf("%s: %v %+v", when, lanes, it)
+		}
+	}
+	for range 3 {
+		fails(t, h, run(), domain.ErrAPI5xx, "503")
+	}
+	want("three failed", "连续 3 次没做完")
+	for range 2 {
+		cmd := run()
+		sess, err := h.store.GetSession(t.Context(), cmd.SessionID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want("the next one runs", "连续 3 次没做完")
+		mustStop(t, h, sess.ThreadID, "")
+		fails(t, h, cmd, domain.ErrProtocol, "signal: killed")
+		want("he stopped it", "连续 3 次没做完")
+	}
+	fails(t, h, run(), domain.ErrAPI5xx, "503")
+	want("it fails again", "连续 4 次没做完")
+	finishReply(t, h, run())
+	want("it works again", "")
+}
+
+// Two conversations work for one goal. That one of them broke off is not undone
+// by an answer in the other.
+func TestAnAnswerElsewhereDoesNotHideAFailure(t *testing.T) {
+	for _, first := range []string{"失败之后另一个才答", "另一个还在跑时失败"} {
+		t.Run(first, func(t *testing.T) {
+			h, cmds := ownerSite(t)
+			tid := speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "登录页你盯到上线"}, viaLocal).ThreadID
+			cmd := nextDispatch(t, cmds)
+			mid := domain.MissionID(asks(t, h, cmd, map[string]any{"action": "goal", "goal": "登录页上线"})["mission_id"].(string))
+			finishReply(t, h, cmd)
+			h.tickControls(t.Context())
+			other := mustSend(t, h, map[string]any{"prompt": "另外看一下日志", "mission_id": mid, "external_chat_id": "second"}).ThreadID
+			second := nextDispatch(t, cmds)
+			if other == tid {
+				t.Fatal("not another conversation")
+			}
+			answer := func() protocol.DispatchCommandParams {
+				tell(t, h, tid, "接口怎么样了", map[string]any{"permission_mode": "plan"}) // so it need not wait for the directory
+				return nextDispatch(t, cmds)
+			}
+			if first == "失败之后另一个才答" {
+				fails(t, h, second, domain.ErrAPI5xx, "503")
+				finishReply(t, h, answer())
+			} else {
+				cmd := answer()
+				fails(t, h, second, domain.ErrAPI5xx, "503")
+				finishReply(t, h, cmd)
+			}
+			h.tickControls(t.Context())
+			lanes, it := placed(t, h, ofMission(mid))
+			if !slices.Equal(lanes, []string{"等你"}) || it.Phase != "failed" || it.Thread != other {
+				t.Fatalf("%v %+v", lanes, it)
+			}
+			if w := webCall(t, h, "POST", "/api/v1/progress/seen", map[string]string{"message_id": it.Message}, nil); w.Code != 200 {
+				t.Fatal(w.Body)
+			}
+			if lanes, _ = placed(t, h, ofMission(mid)); !slices.Equal(lanes, []string{"已回复"}) {
+				t.Fatalf("after he has seen it: %v", lanes)
+			}
+		})
+	}
+}
+
+// What he says to a goal that waits for something can fail like anything else.
+func TestAFailureWhileTheGoalWaits(t *testing.T) {
+	h, cmds := ownerSite(t)
+	tid := speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "一小时后再看日志"}, viaDomain).ThreadID
+	cmd := nextDispatch(t, cmds)
+	asks(t, h, cmd, map[string]any{"action": "wait", "until": "time", "seconds": 3000, "then": "再看日志"})
+	finishReply(t, h, cmd)
+	h.tickControls(t.Context())
+	mid := mustThread(t, h, tid).MissionID
+	tell(t, h, tid, "顺便查一下磁盘", nil)
+	fails(t, h, nextDispatch(t, cmds), domain.ErrAPI5xx, "503")
+	h.tickControls(t.Context())
+	lanes, it := placed(t, h, ofMission(mid))
+	if !slices.Equal(lanes, []string{"等你"}) || it.Phase != "failed" || !strings.Contains(it.Detail, "没做完") {
+		t.Fatalf("%v %+v", lanes, it)
+	}
+	if w := webCall(t, h, "POST", "/api/v1/progress/seen", map[string]string{"message_id": it.Message}, nil); w.Code != 200 {
+		t.Fatal(w.Body)
+	}
+	if lanes, _ = placed(t, h, ofMission(mid)); !slices.Equal(lanes, []string{"等条件"}) {
+		t.Fatalf("after he has seen it: %v", lanes)
+	}
+	setTestNow(h, h.now().Add(51*time.Minute))
+	h.tickControls(t.Context())
+	if next := nextDispatch(t, cmds); !strings.Contains(next.UserPrompt, "再看日志") {
+		t.Fatalf("%+v", next)
+	}
+}
+
+// What the owner says after a thing is done does not list it a second time.
+func TestDoneOnceUnderOneName(t *testing.T) {
+	h, cmds := ownerSite(t)
+	h.SetClock(func() time.Time { return time.Now().UTC() })
+	tid := speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "把标题改短"}, viaLocal).ThreadID
+	changed(t, h, nextDispatch(t, cmds))
+	passes(t, h, mustThread(t, h, tid).MissionID)
+	time.Sleep(2 * time.Millisecond)
+	tell(t, h, tid, "刚才改了哪几处？", nil)
+	finishReply(t, h, nextDispatch(t, cmds))
+	h.tickControls(t.Context())
+	if done := board(t, h).Done; len(done) != 1 || done[0].Title != "把标题改短" || !done[0].Verified {
+		t.Fatalf("%+v", done)
+	}
+	// Another thing done there has its own name, and its own row.
+	tell(t, h, tid, "再加一个日期", nil)
+	changed(t, h, nextDispatch(t, cmds))
+	passes(t, h, mustThread(t, h, tid).MissionID)
+	if done := board(t, h).Done; len(done) != 2 || done[0].Title != "再加一个日期" {
+		t.Fatalf("%+v", done)
+	}
+}
+
 // What failed long ago is history. On the day Alex learns to show failures, the
-// months before must not come up all at once.
+// months before must not come up all at once. What stopped at a limit is not
+// over: it was on the page before, and can go on.
 func TestOldFailuresDoNotComeUp(t *testing.T) {
 	h, cmds := ownerSite(t)
 	ctx := t.Context()
@@ -241,13 +380,11 @@ func TestOldFailuresDoNotComeUp(t *testing.T) {
 	goal := mustThread(t, h, say("两个月前的目标", 60*24*time.Hour, func(cmd protocol.DispatchCommandParams) { goalBreaksOff(t, h, cmd) })).MissionID
 	last = say("昨晚的", 10*time.Hour, broke)
 
-	if p := board(t, h); len(p.Owner) != 1 || p.Owner[0].Thread != last {
+	if p := board(t, h); len(p.Owner) != 2 || p.Owner[0].Thread != last || p.Owner[1].Thread != limit || !strings.Contains(p.Owner[1].Detail, "额度") {
 		t.Fatalf("on the first day %d wait for the owner: %+v", len(p.Owner), p.Owner)
 	}
-	for _, id := range []domain.ThreadID{first, limit} {
-		if lanes, _ := placed(t, h, inThread(id)); len(lanes) != 0 {
-			t.Errorf("old news in %v", lanes)
-		}
+	if lanes, _ := placed(t, h, inThread(first)); len(lanes) != 0 {
+		t.Errorf("old news in %v", lanes)
 	}
 	// An open goal does not drop out of sight with it.
 	if lanes, it := placed(t, h, ofMission(goal)); !slices.Equal(lanes, []string{"待开始"}) || !strings.Contains(it.Detail, "上一轮没做完") {
@@ -260,6 +397,13 @@ func TestOldFailuresDoNotComeUp(t *testing.T) {
 	setTestNow(h, start.Add(8*24*time.Hour))
 	if lanes, _ := placed(t, h, inThread(last)); len(lanes) != 0 {
 		t.Errorf("after eight days still in %v", lanes)
+	}
+	_, it := placed(t, h, inThread(limit))
+	if w := webCall(t, h, "POST", "/api/v1/progress/seen", map[string]string{"message_id": it.Message}, nil); w.Code != 200 {
+		t.Fatal(w.Body)
+	}
+	if p := board(t, h); len(p.Owner) != 0 {
+		t.Errorf("he has seen it: %+v", p.Owner)
 	}
 }
 
