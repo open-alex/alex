@@ -1,6 +1,7 @@
 package node
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -110,6 +111,44 @@ func newChangesRig(t *testing.T, tune ...func(*Daemon)) (*changesRig, func(args 
 	repo, git := repository(t)
 	d, hub := connectStandIn(t, t.Context(), obedient, tune...)
 	return &changesRig{stopHub: hub, d: d, repo: repo}, git
+}
+
+// Git is stopped when it takes too long, or goes with the device. What it had
+// locked then must not keep the conversation from ever working again.
+func TestChangesAfterGitWasStopped(t *testing.T) {
+	t.Parallel()
+	r, git := newChangesRig(t)
+	git("config", "filter.slow.clean", "touch .git/adding; sleep 3")
+	put(t, r.repo, ".gitattributes", "*.slow filter=slow\n")
+	put(t, r.repo, "a.slow", "x\n")
+	g := gitDir{root: r.repo, index: filepath.Join(t.TempDir(), "index")}
+	ctx, stop := context.WithCancel(t.Context())
+	go func() {
+		for git("rev-parse", "--git-path", "adding") != "" && t.Context().Err() == nil {
+			if _, err := os.Stat(filepath.Join(r.repo, ".git", "adding")); err == nil {
+				stop()
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}()
+	if _, err := g.now(ctx); err == nil {
+		t.Fatal("it was not stopped")
+	}
+	if _, err := os.Stat(g.index + ".lock"); !os.IsNotExist(err) {
+		t.Errorf("still locked: %v", err)
+	}
+
+	sh(t, r.repo, "rm .gitattributes a.slow")
+	r.cutOff("echo half > half.txt")
+	put(t, filepath.Join(r.d.cfg.NodeDir, "turn-index"), "ses.lock", "")
+	if err := r.d.settleUndos(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	r.wantFiles("added half.txt +1 -0")
+	put(t, filepath.Join(r.d.cfg.NodeDir, "turn-index"), "ses.lock", "")
+	r.turn("echo x > new.txt")
+	r.wantFiles("added new.txt +1 -0")
 }
 
 func TestChangesOfWorkDoneInTheRepositoryItself(t *testing.T) {

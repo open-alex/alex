@@ -847,6 +847,10 @@ func (u *undo) settle(ctx context.Context) error {
 // settleUndos cleans up after a device that stopped in the middle of an undo,
 // before anything new begins.
 func (d *Daemon) settleUndos(ctx context.Context) error {
+	locks, _ := filepath.Glob(filepath.Join(filepath.Dir(d.turnIndex("")), "*.lock"))
+	for _, name := range locks { // Git had no time to
+		_ = os.Remove(name)
+	}
 	var sessions string
 	if err := d.journal.db.QueryRowContext(ctx, `SELECT json_group_array(session_id) FROM turn_notes WHERE undoing`).Scan(&sessions); err != nil {
 		return err

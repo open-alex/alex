@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/coder/websocket"
@@ -69,7 +70,7 @@ func (d *Daemon) changesBegin(ctx context.Context, sid domain.SessionID, root st
 	if err := os.MkdirAll(filepath.Dir(g.index), 0o700); err != nil {
 		return err
 	}
-	_ = os.Remove(g.index)
+	_, _ = os.Remove(g.index), os.Remove(g.index+".lock")
 	onto, err := g.staged(ctx)
 	if err != nil {
 		onto, n.Why = g.head(ctx), cmp.Or(n.Why, whyUnmerged)
@@ -297,6 +298,7 @@ type gitDir struct {
 func (g gitDir) command(ctx context.Context, args ...string) *exec.Cmd {
 	full := SafeGitArgs(slices.Concat([]string{"-c", "core.quotepath=off", "-C", g.root, "--work-tree=" + g.root}, g.flags, args)...)
 	cmd := exec.CommandContext(ctx, "git", full...)
+	cmd.Cancel, cmd.WaitDelay = func() error { return cmd.Process.Signal(syscall.SIGTERM) }, 2*time.Second // it takes its locks along
 	cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=Alex", "GIT_AUTHOR_EMAIL=alex@local", "GIT_COMMITTER_NAME=Alex", "GIT_COMMITTER_EMAIL=alex@local")
 	if g.index != "" {
 		cmd.Env = append(cmd.Env, "GIT_INDEX_FILE="+g.index)
