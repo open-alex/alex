@@ -68,6 +68,7 @@ type Daemon struct {
 	conn       *websocket.Conn
 	nodeID     domain.NodeID
 	access     map[domain.SessionID]sessionAccess
+	checks     map[string]context.CancelFunc // of projects, by job
 	pendingMCP map[string]chan protocol.MCPProxyResponse
 	lastRegErr error
 }
@@ -108,6 +109,7 @@ func NewDaemon(ctx context.Context, cfg DaemonConfig) (*Daemon, error) {
 		journal:        j,
 		watchdog:       NewWatchdog(cfg.Clock),
 		access:         make(map[domain.SessionID]sessionAccess),
+		checks:         map[string]context.CancelFunc{},
 		pendingMCP:     make(map[string]chan protocol.MCPProxyResponse),
 	}
 	return d, nil
@@ -135,7 +137,7 @@ type sessionAccess struct {
 	stopped    bool // the owner asked for this turn to end
 	stuck      bool // its CLI never got going and is being ended
 	checkpoint bool
-	change     *protocol.ProjectChange
+	change     *observation
 }
 
 func (d *Daemon) checkFileAccess(sid domain.SessionID, path string, roots []string, write bool) error {
@@ -871,7 +873,7 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 		}
 	}
 	var worktreePath string
-	var observed *protocol.ProjectChange
+	var observed *observation
 	fail := func(err error) {
 		d.recordAndSend(ctx, p.SessionID, protocol.EventSessionError, map[string]any{"error_class": domain.ErrNotRun, "message": err.Error()})
 	}
@@ -923,9 +925,12 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 			d.recordAndSend(ctx, p.SessionID, protocol.EventSessionStarted, map[string]any{"worktree_path": worktreePath})
 		}
 		if isGit || worktreePath != "" {
-			index := ""
+			index, cut := "", ""
 			if worktreePath == "" { // the changes of a directory of its own are all there to see
 				index = d.turnIndex(p.SessionID)
+				if was, _ := d.journal.changes(ctx, p.SessionID); was.root == root {
+					cut = was.running
+				}
 				if err := d.changesEnd(ctx, p.SessionID); err != nil {
 					Log.Printf("%q lost sight of what the last turn of %s changed: %v", d.cfg.NodeName, p.SessionID, err)
 				}
@@ -942,7 +947,7 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 				}
 			}
 			if worktreePath == "" && root == p.ObserveRepo && d.observedCheckout(p) {
-				observed, err = beginChange(ctx, root, snapshot)
+				observed, err = observe(ctx, root, snapshot, cut)
 				if err != nil {
 					fail(fmt.Errorf("project baseline: %w", err))
 					return
@@ -1148,21 +1153,24 @@ func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEven
 		d.recordAndSend(ctx, ev.SessionID, protocol.EventContextCompacted, map[string]any{})
 	case "completed":
 		d.watchdog.Untrack(ev.SessionID)
-		d.mu.Lock()
-		change := d.access[ev.SessionID].change
-		d.mu.Unlock()
-		d.recordAndSend(ctx, ev.SessionID, protocol.EventSessionCompleted, d.completePayload(ctx, string(ev.SessionID), change))
+		d.recordAndSend(ctx, ev.SessionID, protocol.EventSessionCompleted, endPayload(ctx, string(ev.SessionID), d.observed(ev.SessionID), map[string]any{}))
 	case "error":
 		if ev.ErrorClass == domain.ErrRateLimit || ev.ErrorClass == domain.ErrQuotaExhaust {
 			d.watchdog.SetStatus(ev.SessionID, domain.SessionPausedQuota)
 		} else {
 			d.watchdog.Untrack(ev.SessionID)
 		}
-		d.recordAndSend(ctx, ev.SessionID, protocol.EventSessionError, map[string]any{
+		d.recordAndSend(ctx, ev.SessionID, protocol.EventSessionError, endPayload(ctx, string(ev.SessionID), d.observed(ev.SessionID), map[string]any{
 			"error_class": ev.ErrorClass,
 			"message":     ev.ErrorMessage,
-		})
+		}))
 	}
+}
+
+func (d *Daemon) observed(sid domain.SessionID) *observation {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.access[sid].change
 }
 
 func (d *Daemon) recordAndSend(ctx context.Context, sessionID domain.SessionID, eventType string, payload any) {

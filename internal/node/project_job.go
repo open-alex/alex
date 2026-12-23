@@ -79,6 +79,8 @@ func (d *Daemon) serveJob(ctx context.Context, c *websocket.Conn, msg protocol.W
 	var result protocol.ProjectResult
 	if err := json.Unmarshal(msg.Params, &q); err != nil {
 		result = reviewJob(say.T("交付参数无效"))
+	} else if q.Step == "stop" {
+		result = d.stopCheck(q.ID)
 	} else if err = d.validateJob(q); err != nil {
 		result = reviewJob(err.Error())
 	} else {
@@ -133,8 +135,19 @@ func (d *Daemon) startOrPollJob(ctx context.Context, q protocol.ProjectJob) prot
 	if d.closed {
 		return protocol.ProjectResult{Status: "running"}
 	}
+	job, stop := context.WithCancel(ctx)
+	if q.Step == "check" { // a commit is not cut short
+		d.checks[q.ID] = stop
+	}
 	d.jobs.Go(func() {
-		report := d.executeProjectJob(ctx, q)
+		report := d.executeProjectJob(job, q)
+		if q.Step == "check" && job.Err() != nil && report.Status != "passed" {
+			report = protocol.ProjectResult{Status: "interrupted", Summary: say.T("独立检查进程已停止")}
+		}
+		stop()
+		d.mu.Lock()
+		delete(d.checks, q.ID)
+		d.mu.Unlock()
 		if ctx.Err() != nil && report.Status != "passed" && report.Status != "switching" {
 			return // cut short by the exit, the next start reports it as interrupted
 		}
@@ -142,6 +155,17 @@ func (d *Daemon) startOrPollJob(ctx context.Context, q protocol.ProjectJob) prot
 		_, _ = d.journal.db.ExecContext(context.WithoutCancel(ctx), `UPDATE inbound_commands SET status='done',result_json=? WHERE command_id=?`, string(b), id)
 	})
 	return protocol.ProjectResult{Status: "running"}
+}
+
+// stopCheck ends a check that is running. What it checks stays as it is.
+func (d *Daemon) stopCheck(id string) protocol.ProjectResult {
+	d.mu.Lock()
+	stop := d.checks[id]
+	d.mu.Unlock()
+	if stop != nil {
+		stop()
+	}
+	return protocol.ProjectResult{Status: "interrupted", Summary: say.T("独立检查进程已停止")}
 }
 
 func (d *Daemon) jobDir(id string) string { return filepath.Join(d.cfg.NodeDir, "checks", id) }
@@ -174,22 +198,18 @@ func (d *Daemon) executeProjectJob(ctx context.Context, q protocol.ProjectJob) p
 
 func (d *Daemon) runCheck(ctx context.Context, q protocol.ProjectJob) protocol.ProjectResult {
 	c := q.Change
-	if err := cleanIndex(ctx, c); err != nil {
-		return reviewJob(err.Error())
+	if err := unmoved(ctx, q); err != nil {
+		return protocol.ProjectResult{Status: "moved", Summary: err.Error()}
 	}
-	if err := reviewPaths(ctx, c); err != nil {
-		return reviewJob(err.Error())
-	}
-	actual, err := captureTree(ctx, c.Repository, q.ID)
-	if err != nil || actual != c.After {
-		return reviewJob(say.T("提交检查前发现工作区已变化，保留现有改动"))
+	if r := needsWord(ctx, q); r != nil {
+		return *r
 	}
 	dir := d.jobDir(q.ID)
-	if err = os.MkdirAll(dir, 0700); err != nil {
+	if err := os.MkdirAll(dir, 0700); err != nil {
 		return reviewJob(say.T("无法建立独立检查目录"))
 	}
 	home := filepath.Join(dir, "home")
-	if err = os.Mkdir(home, 0700); err != nil {
+	if err := os.Mkdir(home, 0700); err != nil {
 		return reviewJob(say.T("无法建立隔离的检查环境"))
 	}
 	// A detached candidate is tested before the target branch is touched.

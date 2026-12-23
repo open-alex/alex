@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/open-alex/alex/internal/protocol"
@@ -41,11 +42,11 @@ func beginChange(ctx context.Context, repo, commit string) (*protocol.ProjectCha
 	if err != nil {
 		return nil, err
 	}
-	index, err := gitRun(ctx, repo, "write-tree")
+	index, err := indexTree(ctx, gitDir{root: repo})
 	if err != nil {
 		return nil, err
 	}
-	return &protocol.ProjectChange{Repository: repo, Base: head, Before: before, Branch: currentBranch(ctx, repo), DirtyStart: before != base || strings.TrimSpace(index) != base}, nil
+	return &protocol.ProjectChange{Repository: repo, Base: head, Before: before, Branch: currentBranch(ctx, repo), DirtyStart: before != base || index != base}, nil
 }
 
 // git refs point at temporary tree snapshots. This never stages or resets
@@ -58,58 +59,92 @@ func captureTree(ctx context.Context, repo, sid string) (string, error) {
 	return rev(ctx, repo, commit+"^{tree}")
 }
 
-func (d *Daemon) completePayload(ctx context.Context, sid string, change *protocol.ProjectChange) map[string]any {
-	out := map[string]any{}
-	if change == nil {
+// endPayload adds to the news of an ending what the turn did to the checkout,
+// however it ended. If it cannot tell, the Hub asks later.
+func endPayload(ctx context.Context, sid string, o *observation, out map[string]any) map[string]any {
+	if o == nil {
 		return out
 	}
-	updated := *change
-	after, err := captureTree(ctx, change.Repository, sid)
-	updated.After = after
-	head, e := rev(ctx, change.Repository, "HEAD")
-	if err != nil || e != nil || head != change.Base || currentBranch(ctx, change.Repository) != change.Branch {
-		updated.Conflict = say.T("执行期间分支或提交已变化，请先核对实际产出")
+	ctx, cancel := context.WithTimeout(ctx, changesTime)
+	defer cancel()
+	r, err := o.report(ctx, sid)
+	if err != nil {
+		Log.Printf("cannot tell what %s changed: %v", sid, err)
+		return out
 	}
-	out["project_change"] = updated
+	if head, e := rev(ctx, o.Repository, "HEAD"); e != nil || head != o.Base || currentBranch(ctx, o.Repository) != o.Branch {
+		r.Change.Conflict = say.T("执行期间分支或提交已变化，请先核对实际产出")
+	}
+	out["project_change"] = r.Change
+	if r.Files != nil {
+		out["project_files"] = r.Files
+	}
 	return out
 }
 
-func cleanIndex(ctx context.Context, c protocol.ProjectChange) error {
-	current, err := rev(ctx, c.Repository, "HEAD")
-	if err != nil || current != c.Base || currentBranch(ctx, c.Repository) != c.Branch {
+// unmoved tells whether the checkout still is what the Hub was told of. If not,
+// it has to look again before anything is checked or committed.
+func unmoved(ctx context.Context, q protocol.ProjectJob) error {
+	c := q.Change
+	head, err := rev(ctx, c.Repository, "HEAD")
+	if err != nil || head != c.Base || currentBranch(ctx, c.Repository) != c.Branch {
 		return say.Errorf("项目分支或 HEAD 已变化")
 	}
-	base, err := rev(ctx, c.Repository, c.Base+"^{tree}")
-	if err != nil {
-		return err
-	}
-	tree, err := gitRun(ctx, c.Repository, "write-tree")
-	if err != nil || strings.TrimSpace(tree) != base {
-		return say.Errorf("暂存区已有改动，不自动纳入")
+	if now, err := captureTree(ctx, c.Repository, q.ID); err != nil || now != c.After {
+		return say.Errorf("提交检查前发现工作区已变化，保留现有改动")
 	}
 	return nil
 }
 
-// A model cannot turn an automatic fix into an unreviewed deletion or
+// needsWord holds a job back until the owner has agreed to what it would do to
+// his files. A model cannot turn an automatic fix into an unreviewed deletion or
 // silently add credential material, submodules or a new symlink.
-func reviewPaths(ctx context.Context, change protocol.ProjectChange) error {
-	out, err := gitRun(ctx, change.Repository, "diff-tree", "--no-ext-diff", "--no-renames", "-r", "--raw", "-z", change.Base+"^{tree}", change.After)
-	if err != nil {
-		return err
+func needsWord(ctx context.Context, q protocol.ProjectJob) *protocol.ProjectResult {
+	c, g := q.Change, gitDir{root: q.Change.Repository}
+	refuse := func(why string, ask ...string) *protocol.ProjectResult {
+		r := reviewJob(why)
+		r.Ask = ask
+		return &r
 	}
-	fields := strings.Split(out, "\x00")
-	for i := 0; i+1 < len(fields); i += 2 {
-		meta, path := strings.Fields(fields[i]), fields[i+1]
-		if len(meta) < 5 {
-			return say.Errorf("无法核对改动类型")
+	out, _, err := g.read(ctx, 16<<20, "diff-tree", "--no-ext-diff", "--no-renames", "-r", "--raw", "-z", c.Base+"^{tree}", c.After)
+	if err != nil {
+		return refuse(say.T("无法核对改动类型"))
+	}
+	var secret, foreign, special []string
+	for pair := range slices.Chunk(strings.Split(string(out), "\x00"), 2) {
+		if len(pair) < 2 {
+			break
 		}
-		if meta[4] == "D" || meta[4] == "T" || meta[1] == "120000" || meta[1] == "160000" {
-			return say.Errorf("删除或特殊文件改动需先确认")
+		meta, path := strings.Fields(pair[0]), pair[1]
+		if len(meta) < 5 {
+			return refuse(say.T("无法核对改动类型"))
 		}
 		file := strings.ToLower(filepath.Base(path))
-		if strings.HasPrefix(file, ".env") || strings.HasSuffix(file, ".pem") || strings.HasSuffix(file, ".key") || file == "credentials" || file == "id_rsa" || file == "id_ed25519" || file == ".gitmodules" || strings.HasPrefix(path, ".codex/") || strings.HasPrefix(path, ".claude/") {
-			return say.Errorf("改动涉及敏感文件，请人工核对")
+		switch {
+		case strings.HasPrefix(file, ".env") || strings.HasSuffix(file, ".pem") || strings.HasSuffix(file, ".key") || file == "credentials" || file == "id_rsa" || file == "id_ed25519" || file == ".gitmodules" || strings.HasPrefix(path, ".codex/") || strings.HasPrefix(path, ".claude/"):
+			secret = append(secret, path)
+		case len(q.Paths) > 0 && !slices.Contains(q.Paths, path) && !slices.Contains(q.Agreed, path):
+			foreign = append(foreign, path)
+		case !slices.Contains(q.Agreed, path) && (meta[4] == "D" || meta[4] == "T" || meta[1] == "120000" || meta[1] == "160000"):
+			special = append(special, path)
 		}
+	}
+	if len(secret) > 0 {
+		return refuse(say.T("%s 可能是凭据或执行器自己的设置，不会自动提交。把它移走、加进 .gitignore 或者改回去，再重新检查", strings.Join(secret[:min(5, len(secret))], say.T("、"))))
+	}
+	if len(foreign) > 0 {
+		return refuse(say.T("目录里还有不是这件事改的文件没提交"), foreign...)
+	}
+	if len(special) > 0 {
+		return refuse(say.T("删除或特殊文件改动需先确认"), special...)
+	}
+	index, err := indexTree(ctx, g)
+	if err != nil {
+		return refuse(say.T("无法核对暂存区"))
+	}
+	half, err := halfStaged(ctx, g, c.Base, index, c.After)
+	if half = slices.DeleteFunc(half, func(p string) bool { return slices.Contains(q.Agreed, p) }); err != nil || len(half) > 0 {
+		return refuse(say.T("有文件只暂存了一部分"), half...)
 	}
 	return nil
 }

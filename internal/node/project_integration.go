@@ -17,27 +17,26 @@ import (
 // with the verified snapshot. Never check out, force push, or run git hooks.
 func (d *Daemon) integrate(ctx context.Context, q protocol.ProjectJob, r protocol.ProjectResult) protocol.ProjectResult {
 	c := q.Change
-	if err := cleanIndex(ctx, c); err != nil {
-		return reviewJob(err.Error())
-	}
 	if c.DirtyStart {
 		return reviewJob(say.T("开始前工作区已有改动，暂不提交"))
 	}
-	tree, err := captureTree(ctx, c.Repository, q.ID)
-	if err != nil || tree != c.After {
-		return reviewJob(say.T("检查结束时工作区已改变，不自动集成"))
+	if err := unmoved(ctx, q); err != nil {
+		return protocol.ProjectResult{Status: "moved", Summary: say.T("检查结束时工作区已改变，不自动集成")}
 	}
-	if got, err := rev(ctx, c.Repository, r.Commit+"^{tree}"); err != nil || got != tree {
+	if r := needsWord(ctx, q); r != nil {
+		return *r
+	}
+	if got, err := rev(ctx, c.Repository, r.Commit+"^{tree}"); err != nil || got != c.After {
 		return reviewJob(say.T("工作区与受检提交不一致"))
 	}
 	if parent, err := rev(ctx, c.Repository, r.Commit+"^"); err != nil || parent != c.Base {
 		return reviewJob(say.T("候选版本的上游提交不一致"))
 	}
-	if _, err = gitRun(ctx, c.Repository, "update-ref", "refs/heads/"+c.Branch, r.Commit, c.Base); err != nil {
+	if _, err := gitRun(ctx, c.Repository, "update-ref", "refs/heads/"+c.Branch, r.Commit, c.Base); err != nil {
 		return reviewJob(say.T("无法快进目标分支，未覆盖其他提交"))
 	}
 	// Refresh the index only; read-tree without -u never changes files.
-	if _, err = gitRun(ctx, c.Repository, "read-tree", r.Commit); err != nil {
+	if _, err := gitRun(ctx, c.Repository, "read-tree", r.Commit); err != nil {
 		return reviewJob(say.T("已更新分支，暂存区需人工核对"))
 	}
 	if st, e := gitRun(ctx, c.Repository, "status", "--porcelain"); e != nil || strings.TrimSpace(st) != "" {
@@ -53,7 +52,7 @@ func (d *Daemon) integrate(ctx context.Context, q protocol.ProjectJob, r protoco
 		ref := "refs/heads/" + c.Branch
 		cmd := exec.CommandContext(ctx, "git", SafeGitArgs("-C", c.Repository, "push", "--porcelain", "--", target, r.Commit+":"+ref)...)
 		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + d.grant.Scratch, "GIT_CONFIG_NOSYSTEM=1", "GIT_ALLOW_PROTOCOL=file", "GIT_TERMINAL_PROMPT=0"}
-		if err = cmd.Run(); err != nil {
+		if err := cmd.Run(); err != nil {
 			return reviewJob(say.T("本地已提交，演练分支无法快进"))
 		}
 		if got, e := rev(ctx, target, ref); e != nil || got != r.Commit {

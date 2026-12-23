@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -102,7 +103,7 @@ func TestPositive(t *testing.T){if result(9)!=9{t.Fatal("positive case")}}
 		if tc.fail == "" && result.Status != "passed" || tc.fail != "" && (result.Status != "failed" || !strings.Contains(result.Summary, tc.fail)) {
 			t.Fatalf("expected %q, got %+v", tc.fail, result)
 		}
-		if run(q) != result {
+		if !reflect.DeepEqual(run(q), result) {
 			t.Fatal("duplicate check returned another result")
 		}
 		if _, err = os.Stat(filepath.Join(repo, "private_test.go")); !os.IsNotExist(err) {
@@ -113,7 +114,7 @@ func TestPositive(t *testing.T){if result(9)!=9{t.Fatal("positive case")}}
 	if err = os.WriteFile(filepath.Join(repo, "late.txt"), []byte("owner"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if r := run(q); r.Status != "review" {
+	if r := run(q); r.Status != "moved" {
 		t.Fatalf("unreviewed change committed: %+v", r)
 	}
 	if got, _ := rev(ctx, repo, "HEAD"); got != change.Base {
