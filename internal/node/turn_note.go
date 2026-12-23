@@ -17,7 +17,6 @@ import (
 	"slices"
 	"strings"
 	"syscall"
-	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/say"
@@ -42,7 +41,6 @@ CREATE TABLE IF NOT EXISTS turn_places (
 type turnNote struct {
 	Of      string                 // the snapshot it goes with
 	Why     why                    // the turn cannot be undone
-	Began   time.Time              // by then all was taken down, and the turn had not done anything
 	Exact   string                 // an empty tree, if the snapshots hold the files byte for byte
 	Names   []string               // how names work on this disk, as settings for Git
 	Modes   map[string]fs.FileMode // before the turn, where they are not 0644 and, for directories, 0755
@@ -51,7 +49,6 @@ type turnNote struct {
 	Rules   []byte                 // what the owner has Git ignore besides the .gitignore files
 	Inside  map[string]string      // repositories within this one
 	Left    map[string]fs.FileMode // as Modes, of the changed files after the turn
-	Known   []string               // new names of files that were in the snapshot before the turn
 	Undo    *undoState             // under way, or only the index is left to do
 }
 
@@ -278,14 +275,12 @@ func (g gitDir) staged(ctx context.Context) (string, error) {
 	return g.commit(ctx, tree, "alex index", g.head(ctx))
 }
 
-// look takes down what the snapshot in the index of g leaves out. known are the
-// numbers of the files in it.
-func (n *turnNote) look(ctx context.Context, g gitDir) (known map[uint64]bool, err error) {
+// look takes down what the snapshot in the index of g leaves out.
+func (n *turnNote) look(ctx context.Context, g gitDir) error {
 	files, err := g.list(ctx, "ls-files", "-s", "-z")
 	if err != nil {
-		return nil, err
+		return err
 	}
-	known = map[uint64]bool{}
 	n.Modes = map[string]fs.FileMode{}
 	seen := map[string]bool{".": true}
 	var repos []string
@@ -294,29 +289,27 @@ func (n *turnNote) look(ctx context.Context, g gitDir) (known map[uint64]bool, e
 		mode, _, _ := strings.Cut(about, " ")
 		if mode == gitlink {
 			repos = append(repos, name)
-		} else if file, err := n.mode(n.Modes, g.root, name, defaultModes[mode]); err != nil {
-			return nil, err
-		} else if file != nil {
-			known[markOf(file).Ino] = true
+		} else if err := n.mode(n.Modes, g.root, name, defaultModes[mode]); err != nil {
+			return err
 		}
 		for dir := path.Dir(name); !seen[dir]; dir = path.Dir(dir) {
 			seen[dir] = true
-			if _, err := n.mode(n.Modes, g.root, dir+"/", 0o755); err != nil {
-				return nil, err
+			if err := n.mode(n.Modes, g.root, dir+"/", 0o755); err != nil {
+				return err
 			}
 		}
 	}
 	if n.Inside, err = inside(ctx, g.root, repos); err != nil {
-		return nil, err
+		return err
 	}
 	if n.Dirs, err = g.list(ctx, "ls-files", "-o", "--exclude-standard", "--directory", "-z"); err != nil {
-		return nil, err
+		return err
 	}
 	if n.Ignored, err = g.ignored(ctx); err != nil {
-		return nil, err
+		return err
 	}
 	n.Rules, err = g.rules(ctx)
-	return known, err
+	return err
 }
 
 // ignored lists the files Git does not look at. One that is a directory ends
@@ -331,15 +324,15 @@ func (g gitDir) ignored(ctx context.Context) (names []string, err error) {
 	return names, err
 }
 
-func (*turnNote) mode(into map[string]fs.FileMode, root, name string, plain fs.FileMode) (fs.FileInfo, error) {
+func (*turnNote) mode(into map[string]fs.FileMode, root, name string, plain fs.FileMode) error {
 	info, err := os.Lstat(filepath.Join(root, name))
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
+		return nil
 	}
 	if err == nil && info.Mode()&fs.ModeSymlink == 0 && permissions(info) != plain {
 		into[name] = permissions(info)
 	}
-	return info, err
+	return err
 }
 
 func permissions(info fs.FileInfo) fs.FileMode {
@@ -419,7 +412,7 @@ func (g gitDir) links(ctx context.Context) (names []string, err error) {
 }
 
 // leave completes the note once the turn is over.
-func (n *turnNote) leave(ctx context.Context, g gitDir, c turnChanges, known map[uint64]bool) error {
+func (n *turnNote) leave(ctx context.Context, g gitDir, c turnChanges) error {
 	links, err := g.links(ctx)
 	if err != nil {
 		return err
@@ -438,17 +431,10 @@ func (n *turnNote) leave(ctx context.Context, g gitDir, c turnChanges, known map
 	}
 	n.Left = map[string]fs.FileMode{}
 	for _, f := range changed {
-		if f.Is.Blob == "" {
-			continue
-		}
-		file, err := n.mode(n.Left, g.root, f.Path, defaultModes[f.Is.Mode])
-		if err != nil {
-			return err
-		} else if file == nil {
-			continue
-		}
-		if st, ok := file.Sys().(*syscall.Stat_t); ok && known[st.Ino] && st.Nlink == 1 {
-			n.Known = append(n.Known, f.Path)
+		if f.Is.Blob != "" {
+			if err := n.mode(n.Left, g.root, f.Path, defaultModes[f.Is.Mode]); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

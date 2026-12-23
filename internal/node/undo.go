@@ -221,7 +221,6 @@ const (
 	submodule  = "submodule"
 	restaged   = "restaged"
 	renamed    = "renamed"
-	older      = "older"
 	apart      = "apart"
 )
 
@@ -246,7 +245,6 @@ func (r refusals) err(all int) error {
 		{submodule, say.Later("%s 是子模块")},
 		{restaged, say.Later("%s 的暂存内容和这一轮留下的不同")},
 		{renamed, say.Later("%s 在磁盘上的名字和记下的写法不同（大小写或重音符号）")},
-		{older, say.Later("%s 早在这一轮之前就有了，是从别处挪过来的，不是新写的")},
 		{apart, say.Later("%s 在另一块盘上，挪不进撤销用来留存文件的目录")},
 	} {
 		if files := r[why.key]; len(files) > 0 {
@@ -322,8 +320,6 @@ func (u *undo) plan(ctx context.Context) (kept []string, err error) {
 		case why != "":
 		case !named.fits(u.c.root, c.Path):
 			why = renamed
-		case c.Was.Blob == "" && !slices.Contains(u.n.Known, c.Path) && predates(filepath.Join(u.c.root, c.Path), u.n.Began):
-			why = older
 		case disk(filepath.Join(u.c.root, c.Path)) != here:
 			why = apart
 		}
@@ -375,17 +371,6 @@ func (s spelling) fits(root, name string) bool {
 		}
 	}
 	return true
-}
-
-// predates tells whether a file was made before a turn, wherever it was then. It
-// keeps that time when it is moved. If Git did not have it under another name, it
-// is not the turn's to take away.
-func predates(name string, turn time.Time) bool {
-	made, late := born(name), 10*time.Millisecond // Linux may be that much behind when it writes it down
-	if made.Nanosecond() == 0 {                   // some disks keep whole seconds
-		late = time.Second
-	}
-	return !made.IsZero() && made.Add(late).Before(turn)
 }
 
 // disk is the number of the one a file is on, or would come to be on.

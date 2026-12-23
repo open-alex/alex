@@ -254,7 +254,7 @@ var dangers = map[string]danger{
 		script: "mv Docs docs; echo 第二条 >> docs/a; rm docs/b", says: "Docs/a", only: "darwin",
 	},
 	"a second name the turn made for a file of the owner's": {
-		script: "ln mine.txt also.txt; echo x > new.txt", says: "also.txt",
+		script: "ln mine.txt also.txt; echo x > new.txt", names: []string{"also.txt", "new.txt"},
 	},
 	"the owner has begun a merge since": {
 		first: conflict, script: "echo x > new.txt", since: "git merge theirs >/dev/null 2>&1 || true", says: "合并",

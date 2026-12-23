@@ -161,20 +161,6 @@ func TestUndoLosesNothing(t *testing.T) {
 				t.Fatal(err)
 			}
 			d.leaves(t.Context(), "ses")
-			if c.IntN(2) == 0 { // on many disks nobody knows when a file was made
-				change, err := d.journal.changes(t.Context(), "ses")
-				if err != nil {
-					t.Fatal(err)
-				}
-				n, err := d.journal.note(t.Context(), "ses", change.after)
-				if err == nil && n.Of != "" {
-					n.Began = time.Time{}
-					err = d.journal.keep(t.Context(), "ses", n)
-				}
-				if err != nil {
-					t.Fatal(err)
-				}
-			}
 			if c.IntN(3) == 0 {
 				acts("the owner", 1)
 			}

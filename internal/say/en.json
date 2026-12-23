@@ -54,7 +54,6 @@
   "%s 所在的目录换成了别的": "The directory of %s was replaced by something else",
   "%s 改不了（%s）": "%s could not be changed (%s)",
   "%s 改过，但 Git 被设成不看它们的改动（assume-unchanged 或 skip-worktree），这些改动会丢。先取消这个设置并提交，或把改动挪走": "%s changed, but Git was told to take no notice (assume-unchanged or skip-worktree), and those changes would be lost. Take that setting back and commit them, or move them elsewhere",
-  "%s 早在这一轮之前就有了，是从别处挪过来的，不是新写的": "%s existed long before this turn and was moved here from somewhere else, not newly written",
   "%s 是子模块": "%s is a submodule",
   "%s 是目录里的另一个仓库，它的改动没法一起合并，先在对话的目录里提交或挪走": "%s is another repository inside the directory, and its changes cannot be merged along. Commit them there or move them away first",
   "%s 未完成，%s。请在个人档案中选择其他在线设备后重新生成。": "%s did not finish: %s. Choose other online devices in your profile and generate it again.",
