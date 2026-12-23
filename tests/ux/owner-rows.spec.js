@@ -656,12 +656,14 @@ test.describe("域名入口", () => {
     });
     let there = [made(1), made(2)];
     await amend(page, "**/api/v1/progress", (json) => ({ ...json, can_answer: true, owner: there }));
-    await page.route("**/api/v1/progress/seen", (r) => r.fulfill({ json: {} }));
+    await page.route("**/api/v1/progress/seen", (r) => {
+      there = [made(2)];
+      return r.fulfill({ json: {} });
+    });
     await page.goto("/progress");
     const rows = page.locator("[data-row]");
     await expect(rows).toHaveCount(2);
     await button(rows.first(), "知道了").click();
-    there = [made(2)];
     await expect(rows.first()).toContainText("已收起");
     await page.waitForFunction(() => window.folding);
     there = [made(1), made(2)];
