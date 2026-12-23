@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -32,12 +33,15 @@ type waitRequest struct {
 	Instruction string           `json:"instruction"`
 	Deadline    time.Time        `json:"deadline,omitempty"`
 	Thread      domain.ThreadID  `json:"thread_id,omitempty"`
+	AnswerOnly  bool             `json:"answer_only,omitempty"` // the instruction is a question, so the wake may not change anything
 	remote      bool
+	replaces    domain.TriggerID // the wait this one takes over from
 }
 type ownerAnswer struct {
 	Generation  string `json:"generation"`
 	WaitSeconds int64  `json:"wait_seconds,omitempty"`
 	Instruction string `json:"instruction,omitempty"`
+	entry       string // where the verified owner said it
 }
 
 func (h *Hub) controlMission(w http.ResponseWriter, r *http.Request, mid domain.MissionID, action string) {
@@ -66,6 +70,10 @@ func (h *Hub) controlMission(w http.ResponseWriter, r *http.Request, mid domain.
 			http.Error(w, "请检查答复", http.StatusBadRequest)
 			return
 		}
+		q.entry = entryWeb
+		if isWebOwner(r) {
+			q.entry = entryRemote
+		}
 		receipt, err = h.answerControl(r.Context(), mid, q, action == "cancel-wait")
 	}
 	if err != nil {
@@ -89,15 +97,11 @@ func (h *Hub) registerWait(ctx context.Context, mid domain.MissionID, q waitRequ
 		return "", fmt.Errorf("只能给进行中的事项登记等待")
 	}
 	now := h.now()
-	q.Instruction = strings.TrimSpace(q.Instruction)
-	if q.Instruction == "" || len(q.Instruction) > 6000 || (!q.Deadline.IsZero() && !q.Deadline.After(now)) {
-		return "", fmt.Errorf("请给出条件满足后要做的事和有效的时间")
-	}
 	c, err := h.store.Control(ctx, mid)
 	if err != nil {
 		return "", err
 	}
-	if c.WaitID != "" {
+	if c.WaitID != q.replaces {
 		return "", fmt.Errorf("已有等待，请先取消或调整原等待")
 	}
 	if c.Phase == "checking" || c.Phase == "closing" || c.Phase == "repairing" {
@@ -112,8 +116,6 @@ func (h *Hub) registerWait(ctx context.Context, mid domain.MissionID, q waitRequ
 		}
 		c.Thread = q.Thread
 	}
-	due := now.Add(conditionInterval)
-	desc := ""
 	all, err := h.store.HostedProjects(ctx)
 	if err != nil {
 		return "", err
@@ -122,85 +124,9 @@ func (h *Hub) registerWait(ctx context.Context, mid domain.MissionID, q waitRequ
 	if bound {
 		c.Node, c.CWD = project.NodeID, project.Repository
 	}
-	switch q.Kind {
-	case "time":
-		if !q.At.After(now) {
-			return "", fmt.Errorf("请指定未来的时间")
-		}
-		desc = q.At.Local().Format("2006-01-02 15:04:05")
-		due = q.At
-	case "mission":
-		target, _, e := h.store.GetMission(ctx, q.Mission)
-		if e != nil || q.Mission == mid || target.AgentID != m.AgentID {
-			return "", fmt.Errorf("请选择另一个事项")
-		}
-		desc = "「" + target.Title + "」完成"
-		if q.Released {
-			desc = "「" + target.Title + "」部署并通过健康回读"
-		}
-		// Refuse a dependency cycle rather than wait for a condition that cannot occur.
-		for seen := map[domain.MissionID]bool{mid: true}; ; {
-			if seen[target.ID] {
-				return "", fmt.Errorf("这会让事项互相等待")
-			}
-			seen[target.ID] = true
-			next, e := h.store.Control(ctx, target.ID)
-			if e != nil {
-				return "", e
-			}
-			if next.WaitID == "" {
-				break
-			}
-			tr, e := h.store.GetTrigger(ctx, next.WaitID)
-			if e != nil {
-				return "", e
-			}
-			var spec waitRequest
-			if json.Unmarshal([]byte(tr.ScheduleExpr), &spec) != nil || spec.Kind != "mission" {
-				break
-			}
-			target, _, e = h.store.GetMission(ctx, spec.Mission)
-			if e != nil {
-				return "", e
-			}
-		}
-	case "git", "check":
-		if !bound {
-			return "", fmt.Errorf("该事项还没有登记可检查的仓库")
-		}
-		if q.Kind == "git" {
-			if !gitObject.MatchString(q.Commit) || !branchText.MatchString(q.Branch) || strings.Contains(q.Branch, "..") {
-				return "", fmt.Errorf("请指定提交和完整分支引用")
-			}
-			q.Subject = plainLabel(q.Subject, 95)
-			if q.Subject == "" && h.nodes.IsOnline(c.Node) {
-				timed, stop := context.WithTimeout(ctx, 1200*time.Millisecond)
-				result, e := h.nodes.callRPC(timed, c.Node, protocol.MethodProjectProbe, protocol.ProjectProbe{Kind: "git", Repository: c.CWD, Commit: q.Commit, Branch: q.Branch}, time.Second)
-				stop()
-				var info protocol.ProbeResult
-				if e == nil && json.Unmarshal(result, &info) == nil {
-					q.Subject = plainLabel(info.Subject, 95)
-				}
-			}
-			subject := q.Subject
-			if subject == "" {
-				subject = "目标代码变更"
-			}
-			desc = "「" + subject + "」进入 " + branchLabel(q.Branch)
-		} else {
-			if !checkName.MatchString(q.Check) {
-				return "", fmt.Errorf("请指定节点上已登记的检查名")
-			}
-			desc = "检查「" + q.Check + "」通过"
-			if q.Check == "regression" {
-				if project.CIProbe != "regression" || project.Check != "regression" {
-					return "", fmt.Errorf("该项目未使用完整回归作为 CI 来源")
-				}
-				desc = "当前提交的本机完整回归通过"
-			}
-		}
-	default:
-		return "", fmt.Errorf("请选择等待时间、事项、提交或登记的检查")
+	desc, due, err := waitTerms(ctx, h, m, &q, project, bound)
+	if err != nil {
+		return "", err
 	}
 	c.Revision = m.CurrentRevisionNo
 	c.Since = now
@@ -215,7 +141,7 @@ func (h *Hub) registerWait(ctx context.Context, mid domain.MissionID, q waitRequ
 	q.Instruction = ""
 	raw, _ := json.Marshal(q)
 	tr := &domain.Trigger{ID: domain.TriggerID(domain.NewID("trg")), AgentID: m.AgentID, MissionID: mid, Kind: "condition", Name: desc, ScheduleExpr: string(raw), Prompt: text, Enabled: true, TargetNode: string(c.Node), NextRunAt: due}
-	if _, err = h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Wait: tr, Now: now}); err != nil {
+	if _, err = h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Wait: tr, FinishWait: q.replaces, Now: now}); err != nil {
 		return "", err
 	}
 	h.publishControl(mid)
@@ -224,6 +150,94 @@ func (h *Hub) registerWait(ctx context.Context, mid domain.MissionID, q waitRequ
 		when = "到点自动继续"
 	}
 	return fmt.Sprintf("已登记等待，条件是%s。%s，不调用模型。到 %s 仍没有进展会问你，可以指定再等多久或直接发指令。", desc, when, c.AskAt.Local().Format("01-02 15:04:05")), nil
+}
+
+// waitTerms refuses a condition that cannot come true and says what the others
+// mean and when to look first. m may still be without an ID.
+func waitTerms(ctx context.Context, h *Hub, m domain.Mission, q *waitRequest, project store.HostedProject, bound bool) (desc string, due time.Time, err error) {
+	now := h.now()
+	fail := func(format string, args ...any) (string, time.Time, error) {
+		return "", due, fmt.Errorf(format, args...)
+	}
+	q.Instruction = strings.TrimSpace(q.Instruction)
+	if q.Instruction == "" || len(q.Instruction) > 6000 || (!q.Deadline.IsZero() && !q.Deadline.After(now)) {
+		return fail("请给出条件满足后要做的事和有效的时间")
+	}
+	due = now.Add(conditionInterval)
+	switch q.Kind {
+	case "time":
+		if !q.At.After(now) {
+			return fail("请指定未来的时间")
+		}
+		return q.At.Local().Format("2006-01-02 15:04:05"), q.At, nil
+	case "mission":
+		target, _, e := h.store.GetMission(ctx, q.Mission)
+		if e != nil || q.Mission == m.ID || target.AgentID != m.AgentID {
+			return fail("请选择另一个事项")
+		}
+		desc = "「" + target.Title + "」完成"
+		if q.Released {
+			desc = "「" + target.Title + "」部署并通过健康回读"
+		}
+		// Refuse a dependency cycle rather than wait for a condition that cannot occur.
+		for seen := map[domain.MissionID]bool{m.ID: true}; ; {
+			if seen[target.ID] {
+				return fail("这会让事项互相等待")
+			}
+			seen[target.ID] = true
+			next, e := h.store.Control(ctx, target.ID)
+			if e != nil {
+				return "", due, e
+			}
+			if next.WaitID == "" {
+				break
+			}
+			tr, e := h.store.GetTrigger(ctx, next.WaitID)
+			if e != nil {
+				return "", due, e
+			}
+			var spec waitRequest
+			if json.Unmarshal([]byte(tr.ScheduleExpr), &spec) != nil || spec.Kind != "mission" {
+				break
+			}
+			target, _, e = h.store.GetMission(ctx, spec.Mission)
+			if e != nil {
+				return "", due, e
+			}
+		}
+		return desc, due, nil
+	case "git", "check":
+		if !bound {
+			return fail("该事项还没有登记可检查的仓库")
+		}
+		if q.Kind == "git" {
+			if !gitObject.MatchString(q.Commit) || !branchText.MatchString(q.Branch) || strings.Contains(q.Branch, "..") {
+				return fail("请指定提交和完整分支引用")
+			}
+			q.Subject = plainLabel(q.Subject, 95)
+			if q.Subject == "" && h.nodes.IsOnline(project.NodeID) {
+				timed, stop := context.WithTimeout(ctx, 1200*time.Millisecond)
+				result, e := h.nodes.callRPC(timed, project.NodeID, protocol.MethodProjectProbe, protocol.ProjectProbe{Kind: "git", Repository: project.Repository, Commit: q.Commit, Branch: q.Branch}, time.Second)
+				stop()
+				var info protocol.ProbeResult
+				if e == nil && json.Unmarshal(result, &info) == nil {
+					q.Subject = plainLabel(info.Subject, 95)
+				}
+			}
+			return "「" + cmp.Or(q.Subject, "目标代码变更") + "」进入 " + branchLabel(q.Branch), due, nil
+		}
+		if !checkName.MatchString(q.Check) {
+			return fail("请指定节点上已登记的检查名")
+		}
+		if q.Check == "regression" {
+			if project.CIProbe != "regression" || project.Check != "regression" {
+				return fail("该项目未使用完整回归作为 CI 来源")
+			}
+			return "当前提交的本机完整回归通过", due, nil
+		}
+		return "检查「" + q.Check + "」通过", due, nil
+	}
+	return fail("请选择等待时间、事项、提交或登记的检查")
 }
 
 func (h *Hub) publishControl(mid domain.MissionID) {
@@ -353,7 +367,10 @@ func (h *Hub) tickControl(ctx context.Context, mid domain.MissionID, c store.Mis
 			}
 			status := h.checkCondition(ctx, mid, c, q)
 			if status.ready {
-				if err = h.resumeControlled(ctx, mid, c, tr.Prompt, true, status.note); err == nil {
+				if midTurn(ctx, h, c.Thread) {
+					return // its conversation cannot take the wake yet, look again next time
+				}
+				if err = h.resumeControlled(ctx, mid, c, ownerAnswer{Instruction: tr.Prompt}, true, status.note); err == nil {
 					h.publishControl(mid)
 				}
 				return
@@ -362,20 +379,38 @@ func (h *Hub) tickControl(ctx context.Context, mid domain.MissionID, c store.Mis
 			// resumes, but ask the owner once per new reason instead of
 			// waiting out the stall clock. An owner extension is respected.
 			if h.store.RecordTriggerExecution(ctx, tr.ID, now.Add(conditionInterval), status.note, 0, 0) == nil && status.ask && status.note != tr.LastError && !c.Asked {
-				c.Asked = true
-				if _, e := h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Now: now}); e == nil {
-					h.publishControl(mid)
-				}
+				askOwner(ctx, h, mid, c, status.note)
 				return
 			}
 		}
 	}
 	if !c.Asked && !c.AskAt.IsZero() && !now.Before(c.AskAt) {
-		c.Asked = true
-		if _, e := h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Now: now}); e == nil {
-			h.publishControl(mid)
-		}
+		askOwner(ctx, h, mid, c, "")
 	}
+}
+
+// askOwner makes work wait for the owner's answer. The page shows the question.
+// Who registered the wait in Feishu is asked there.
+func askOwner(ctx context.Context, h *Hub, mid domain.MissionID, c store.MissionControl, why string) {
+	c.Asked = true
+	c, err := h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Now: h.now()})
+	if err != nil {
+		return
+	}
+	h.publishControl(mid)
+	if c.WaitID != "" {
+		followUpInFeishu(ctx, h, c.Thread, "ask-"+c.Generation, "一直在等的条件还没满足："+cmp.Or(why, c.Detail)+"。\n\n要再等多久、改做什么或者不等了，直接在这里说。")
+	}
+}
+
+// midTurn reports whether something runs or is lined up in a conversation. A
+// wait can come true while the turn that registered it is still finishing.
+func midTurn(ctx context.Context, h *Hub, tid domain.ThreadID) bool {
+	if tid == "" {
+		return false
+	}
+	th, err := h.store.GetThread(ctx, tid)
+	return err == nil && slices.Contains([]string{"starting", "running", "queued", "waiting_approval"}, th.Status)
 }
 
 func controlItem(c store.MissionControl, body string) store.MissionMailboxItem {
@@ -409,9 +444,10 @@ func resumeState(c *store.MissionControl, thread domain.ThreadID, now time.Time,
 	}
 }
 
-func (h *Hub) resumeControlled(ctx context.Context, mid domain.MissionID, c store.MissionControl, text string, met bool, evidence string) error {
+func (h *Hub) resumeControlled(ctx context.Context, mid domain.MissionID, c store.MissionControl, q ownerAnswer, met bool, evidence string) error {
 	now := h.now()
-	next := controlItem(c, text)
+	next := controlItem(c, q.Instruction)
+	next.OwnerEntry = q.entry
 	if met {
 		next.AuthorID = "condition"
 		if evidence == "" {
@@ -486,10 +522,10 @@ func (h *Hub) answerControl(ctx context.Context, mid domain.MissionID, q ownerAn
 		h.publishControl(mid)
 		return "已安排重新检查原快照，不重复执行之前的对话。工作区如有变化会停止。", nil
 	}
-	if handled, e := h.interveneRunning(ctx, mid, c, q.Instruction); handled {
+	if handled, e := h.interveneRunning(ctx, mid, c, q); handled {
 		return "已将这条指令发往正在执行的原会话。", e
 	}
-	if err = h.resumeControlled(ctx, mid, c, q.Instruction, false, ""); err != nil {
+	if err = h.resumeControlled(ctx, mid, c, q, false, ""); err != nil {
 		return "", err
 	}
 	return "已把这条指令交给原事项。", nil
@@ -834,7 +870,7 @@ func controlHeld(c store.MissionControl, now time.Time) bool {
 // A running native Codex turn can receive an owner correction immediately.
 // Other executors retain the instruction in the durable FIFO and consume it
 // at their next safe turn boundary.
-func (h *Hub) interveneRunning(ctx context.Context, mid domain.MissionID, c store.MissionControl, text string) (bool, error) {
+func (h *Hub) interveneRunning(ctx context.Context, mid domain.MissionID, c store.MissionControl, q ownerAnswer) (bool, error) {
 	if c.Thread == "" || c.WaitID != "" || (c.Phase != "working" && c.Phase != "repairing") {
 		return false, nil
 	}
@@ -858,9 +894,12 @@ func (h *Hub) interveneRunning(ctx context.Context, mid domain.MissionID, c stor
 	if err != nil {
 		return true, err
 	}
-	msg, err := h.store.AppendMessage(ctx, domain.Message{ThreadID: th.ID, ChatID: th.ChatID, SessionID: sess.ID, SenderID: "web", SenderType: "user", Direction: "inbound", Content: text})
+	msg, err := h.store.AppendMessage(ctx, domain.Message{ThreadID: th.ID, ChatID: th.ChatID, SessionID: sess.ID, SenderID: "web", SenderType: "user", Direction: "inbound", Content: q.Instruction})
 	if err == nil {
-		err = h.nodes.SendSteer(ctx, sess.NodeID, protocol.SteerTurnParams{CommandID: "intervene_" + string(msg.ID), SessionID: sess.ID, Prompt: text})
+		if q.entry != "" {
+			_ = h.store.MarkOwnerWord(ctx, msg.ID, q.entry)
+		}
+		err = h.nodes.SendSteer(ctx, sess.NodeID, protocol.SteerTurnParams{CommandID: "intervene_" + string(msg.ID), SessionID: sess.ID, Prompt: q.Instruction})
 	}
 	if err != nil {
 		c.Asked = true

@@ -344,6 +344,7 @@ type SendRequest struct {
 	missionItemID        string                // only assigned by the serialized mission dispatcher
 	Isolation            string                `json:"isolation,omitempty"`
 	ownerBinding         string                // trusted connector metadata, not a request field
+	ownerEntry           string                // the owner said this earlier, at this entry; grants no access to the profile
 	feishuRoute          *OutboxPayload        // set by HandleFeishuInbound, never decoded from HTTP
 	modelPrompt          string                // internal only, never accepted from the HTTP API
 	Channel              string                `json:"channel"`
@@ -839,16 +840,8 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 		return SendResult{}, err
 	}
 
-	if inputMsg.SenderType == "user" && mainAssistant && req.missionItemID == "" && req.executorSwitchReason == "" && !req.feishuQuoted {
-		proof := ""
-		if extensionOwner {
-			proof = "web"
-		} else if ownerDM {
-			proof = req.ownerBinding
-		}
-		if proof != "" {
-			_ = h.store.SetSystemState(ctx, profileSourceKey+string(inputMsg.ID), proof)
-		}
+	if mainAssistant {
+		req.modelPrompt += noteOwnerWord(ctx, h, req, th, inputMsg, owner, said)
 	}
 	if steer {
 		steerPrompt := req.modelPrompt

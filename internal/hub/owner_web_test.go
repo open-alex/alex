@@ -442,8 +442,8 @@ func finishReply(t *testing.T, h *Hub, cmd protocol.DispatchCommandParams) {
 	t.Helper()
 	for _, ev := range []protocol.NodeEventParams{
 		{EventType: protocol.EventSessionStarted, Payload: json.RawMessage(`{"cli_session_ref":"native-` + string(cmd.SessionID) + `"}`)},
-		{EventType: protocol.EventAssistantMessage, Payload: json.RawMessage(`{"text":"好的"}`)},
-		{EventType: protocol.EventSessionCompleted, Payload: json.RawMessage("{}")},
+		{EventType: protocol.EventAssistantMessage, Payload: json.RawMessage(`{"text":"好的","command_id":"` + cmd.CommandID + `"}`)},
+		{EventType: protocol.EventSessionCompleted, Payload: json.RawMessage(`{"command_id":"` + cmd.CommandID + `"}`)},
 	} {
 		ev.SessionID = cmd.SessionID
 		h.handleNodeEvent(t.Context(), ev)
@@ -459,15 +459,17 @@ func messagesIn(t *testing.T, h *Hub, id domain.ThreadID) []domain.Message {
 	return msgs
 }
 
-func addMission(t *testing.T, h *Hub, title string) {
+func addMission(t *testing.T, h *Hub, title string) domain.MissionID {
 	t.Helper()
 	ag, _, err := h.EnsureDefaults(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err = h.store.CreateMission(t.Context(), domain.Mission{Title: title, AgentID: ag.ID}, title, nil, nil, "owner"); err != nil {
+	m, _, err := h.store.CreateMission(t.Context(), domain.Mission{Title: title, AgentID: ag.ID}, title, nil, nil, "owner")
+	if err != nil {
 		t.Fatal(err)
 	}
+	return m.ID
 }
 
 // Work that happens to mention progress, waiting or being done is still work.

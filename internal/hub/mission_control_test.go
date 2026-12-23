@@ -82,10 +82,10 @@ func TestCIWaitResumesOriginalThreadOnce(t *testing.T) {
 
 	// Simulate a positive probe and a duplicate callback with the same snapshot.
 	now = now.Add(conditionInterval)
-	if err = h.resumeControlled(ctx, mid, c, tr.Prompt, true, "本机完整回归通过 · abc123def"); err != nil {
+	if err = h.resumeControlled(ctx, mid, c, ownerAnswer{Instruction: tr.Prompt}, true, "本机完整回归通过 · abc123def"); err != nil {
 		t.Fatal(err)
 	}
-	if err = h.resumeControlled(ctx, mid, c, tr.Prompt, true, "本机完整回归通过 · abc123def"); !errors.Is(err, store.ErrStaleControl) {
+	if err = h.resumeControlled(ctx, mid, c, ownerAnswer{Instruction: tr.Prompt}, true, "本机完整回归通过 · abc123def"); !errors.Is(err, store.ErrStaleControl) {
 		t.Fatalf("duplicate result: %v", err)
 	}
 	after := New(h.store, nil, Config{})

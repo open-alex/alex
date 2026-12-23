@@ -357,15 +357,45 @@ func (h *Hub) attachPendingFeishuReply(ctx context.Context, threadID domain.Thre
 		return
 	}
 	var key sql.NullString
-	err := h.store.Reader().QueryRowContext(ctx, `SELECT `+feishuReplyKey+` FROM instructions i JOIN messages m ON m.id=json_extract(i.item,'$.input_message_id')
-  WHERE i.id=?1 OR ?1='' AND i.session_id=?2 AND i.delivery<>'queued' ORDER BY i.rowid DESC LIMIT 1`, command, session).Scan(&key)
+	var id, author, done string
+	err := h.store.Reader().QueryRowContext(ctx, `SELECT `+feishuReplyKey+`, i.id, coalesce(json_extract(i.item,'$.author_id'),''),
+  coalesce((SELECT group_concat(r.content, char(10)||char(10)) FROM messages r WHERE r.thread_id=m.thread_id AND r.sender_id='`+receiptSender+`' AND r.rowid>(
+    SELECT MAX(f.rowid) FROM messages f WHERE f.thread_id=m.thread_id AND f.sender_type='user' AND f.sender_id<>'handoff' AND f.rowid<=m.rowid)),'')
+  FROM instructions i JOIN messages m ON m.id=json_extract(i.item,'$.input_message_id')
+  WHERE i.id=?1 OR ?1='' AND i.session_id=?2 AND i.delivery<>'queued' ORDER BY i.rowid DESC LIMIT 1`, command, session).Scan(&key, &id, &author, &done)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		feishuLog("没查到对话 %s 的回答属于哪条消息: %v", threadID, err)
 		return
 	}
+	if author == "condition" {
+		followUpInFeishu(ctx, h, threadID, "wake-"+id, text)
+		return
+	}
+	if done != "" {
+		text += "\n\n" + done
+	}
 	fillFeishuReply(ctx, h, text, func(row domain.OutboxEntry) bool {
 		return row.ThreadID == threadID && (err != nil || row.IdempotencyKey == key.String)
 	})
+}
+
+// followUpInFeishu says something in the owner's private conversation that no
+// message of his is waiting for, like what came of a condition. id keeps it from
+// being said twice.
+func followUpInFeishu(ctx context.Context, h *Hub, threadID domain.ThreadID, id, text string) {
+	th, err := h.store.GetThread(ctx, threadID)
+	if err != nil || strings.TrimSpace(text) == "" || !h.localProfileAllowed(ctx, th) {
+		return
+	}
+	route, ok := feishuRoute(ctx, h, threadID)
+	if !ok || route.ChatType != "p2p" {
+		return
+	}
+	route.Inbound, route.Text = false, text
+	payload, _ := json.Marshal(route)
+	if _, err = h.store.CreateOutbox(ctx, domain.OutboxEntry{Channel: "feishu", ChatID: th.ChatID, ThreadID: th.ID, IdempotencyKey: "feishu-" + id, PayloadJSON: string(payload)}); err != nil && !errors.Is(err, store.ErrOutboxTaken) {
+		feishuLog("对话 %s 有后续，没能记下要发的话: %v", threadID, err)
+	}
 }
 
 // fillFeishuReply leaves words for the worker in the first row that matches and

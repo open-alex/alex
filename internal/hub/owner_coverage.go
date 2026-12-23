@@ -21,14 +21,31 @@ type ownerCoverage struct {
 	Threads  []domain.ThreadID  `json:"threads"`
 }
 
+// cover answers a handover that was asked for without a model.
 func (h *Hub) cover(ctx context.Context, req SendRequest, mid domain.MissionID) (SendResult, error) {
-	p, err := h.progress(ctx)
+	msg, raw, err := handover(ctx, h, "")
 	if err != nil {
 		return SendResult{}, err
 	}
+	res, err := h.receiptWithCoverage(ctx, req, mid, msg, raw)
+	if err != nil {
+		return res, err
+	}
+	h.bus.Publish("thread.updated", map[string]any{"thread_id": res.ThreadID})
+	h.drainPendingMissions(ctx)
+	return res, nil
+}
+
+// handover lists everything that is still open, except the conversation the
+// owner hands it over in.
+func handover(ctx context.Context, h *Hub, self domain.ThreadID) (string, json.RawMessage, error) {
+	p, err := h.progress(ctx)
+	if err != nil {
+		return "", nil, err
+	}
 	scope := ownerCoverage{At: h.now()}
 	seen := map[domain.MissionID]bool{}
-	threads := map[domain.ThreadID]bool{}
+	threads := map[domain.ThreadID]bool{self: true}
 	for _, lane := range [][]ProgressItem{p.Doing, p.Waiting, p.Owner, p.Replied, p.Idle, p.Interrupted} {
 		for _, item := range lane {
 			if item.Mission != "" {
@@ -47,16 +64,7 @@ func (h *Hub) cover(ctx context.Context, req SendRequest, mid domain.MissionID) 
 		msg = "目前没有未完成事项、在途对话或待处理审批。可以从[进度页](/progress)核对最近结果。"
 	}
 	raw, err := json.Marshal(scope)
-	if err != nil {
-		return SendResult{}, err
-	}
-	res, err := h.receiptWithCoverage(ctx, req, mid, msg, raw)
-	if err != nil {
-		return res, err
-	}
-	h.bus.Publish("thread.updated", map[string]any{"thread_id": res.ThreadID})
-	h.drainPendingMissions(ctx)
-	return res, nil
+	return msg, raw, err
 }
 
 func (h *Hub) coverageReport(ctx context.Context, id domain.ThreadID) (string, error) {

@@ -694,6 +694,22 @@ export function ChatPage() {
           </div>
         );
       }
+      if (m.SenderID === "hub-receipt") {
+        // What Alex did because the owner asked for it in this turn.
+        return (
+          <Card key={m.ID} className="p-3" data-owner-receipt>
+            <div className="flex items-start gap-2.5">
+              <Check
+                className="mt-0.5 size-4 shrink-0 text-[var(--ink-3)]"
+                strokeWidth={1.75}
+              />
+              <div className="min-w-0 flex-1 break-words text-[12.5px] text-[var(--ink-2)]">
+                <MarkdownMessage evidence content={m.Content} />
+              </div>
+            </div>
+          </Card>
+        );
+      }
       return (
         <Card key={m.ID} className="p-3" data-system-notice>
           <div className="flex items-start gap-2.5 text-[13px]">

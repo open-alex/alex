@@ -187,6 +187,9 @@ func (h *Hub) ownerIntent(ctx context.Context, req *SendRequest) (SendResult, bo
 	if existing.MissionID != "" {
 		project, hasProject = h.boundProject(ctx, existing.MissionID, projects)
 	}
+	if res, handled, e := answerAsked(ctx, h, *req, existing); handled {
+		return res, true, e
+	}
 	if len(req.AssetIDs) == 0 {
 		if res, handled, e := h.waitIntent(ctx, *req, existing, project); handled || e != nil {
 			return res, handled, e

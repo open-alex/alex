@@ -18,6 +18,29 @@ func (s *Store) CreateMission(ctx context.Context, m domain.Mission, initialGoal
 // The source conversation and optional project must be linked in the same
 // transaction as the non-deletable mission, even if another tab wins a race.
 func (s *Store) CreateLinkedMission(ctx context.Context, m domain.Mission, initialGoal string, constraints, milestones []string, authorID, projectID string, threadID domain.ThreadID) (domain.Mission, domain.MissionRevision, error) {
+	return s.createMission(ctx, m, initialGoal, constraints, milestones, authorID, projectID, func(tx *sql.Tx, mid domain.MissionID) error {
+		if threadID == "" {
+			return nil
+		}
+		if ok, err := linkMissionThread(ctx, tx, mid, threadID); err != nil {
+			return err
+		} else if !ok {
+			return fmt.Errorf("对话忙碌或已有归属，未创建事项")
+		}
+		return nil
+	})
+}
+
+// CreateRunningMission is CreateLinkedMission for what the owner says in the
+// turn that is running in the conversation.
+func (s *Store) CreateRunningMission(ctx context.Context, m domain.Mission, goal string, milestones []string, projectID string, threadID domain.ThreadID) (domain.Mission, error) {
+	m, _, err := s.createMission(ctx, m, goal, nil, milestones, "owner", projectID, func(tx *sql.Tx, mid domain.MissionID) error {
+		return linkRunningTurn(ctx, tx, mid, threadID, "", "")
+	})
+	return m, err
+}
+
+func (s *Store) createMission(ctx context.Context, m domain.Mission, initialGoal string, constraints, milestones []string, authorID, projectID string, link func(*sql.Tx, domain.MissionID) error) (domain.Mission, domain.MissionRevision, error) {
 	if m.ID == "" {
 		m.ID = domain.MissionID(domain.NewID("mis"))
 	}
@@ -79,14 +102,8 @@ func (s *Store) CreateLinkedMission(ctx context.Context, m domain.Mission, initi
 			return m, rev, fmt.Errorf("项目不存在，未创建事项")
 		}
 	}
-	if threadID != "" {
-		ok, err := linkMissionThread(ctx, tx, m.ID, threadID)
-		if err != nil {
-			return m, rev, err
-		}
-		if !ok {
-			return m, rev, fmt.Errorf("对话忙碌或已有归属，未创建事项")
-		}
+	if err := link(tx, m.ID); err != nil {
+		return m, rev, err
 	}
 	if err := tx.Commit(); err != nil {
 		return m, rev, err
@@ -330,6 +347,7 @@ type MissionMailboxItem struct {
 	Constraints []string         `json:"constraints,omitempty"`
 	Milestones  []string         `json:"milestones,omitempty"`
 	AuthorID    string           `json:"author_id,omitempty"`
+	OwnerEntry  string           `json:"owner_entry,omitempty"` // where the verified owner said it; AuthorID alone proves nothing
 	Reason      string           `json:"reason,omitempty"`
 	NodeName    string           `json:"node,omitempty"`
 	Tier        string           `json:"tier,omitempty"`
