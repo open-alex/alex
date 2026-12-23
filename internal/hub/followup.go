@@ -184,9 +184,8 @@ func keepWords(ctx context.Context, h *Hub, req SendRequest, last domain.Session
 		if f.Narrower || cur.StopAt != nil || cutOff(h, cur) {
 			f.Past = cur.ID // said knowing that this turn is as good as over
 		}
-	} else if !busy {
-		over, _, _ := h.store.LastTurn(ctx, th.ID)
-		f.Past = over.Item.ID
+	} else if over, _, _ := h.store.LastTurn(ctx, th.ID); !busy || over.Item.StopAt != nil {
+		f.Past = over.Item.ID // also while the stop is still being put on record
 	}
 	if err = h.store.AddFollowup(ctx, f); err != nil {
 		return SendResult{}, err
