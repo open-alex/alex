@@ -224,7 +224,7 @@ classDiagram
 > 解决的核心矛盾：
 > 1. **去掉 Web/CLI 空闲时的 `1.5s` 防抖税**：仅对 IM（飞书 `[v0.2]`）连发碎片做自适应防抖；
 > 2. **消灭跨 Session 失忆**：当另一端续问路由到新 `Session` 时，经 `/mcp` 调用热表 **`alex_history_recent` / `alex_history_search`**（`[v0.1]`）拉回讨论摘要，与 `[v0.4]` SAG2 解耦；
-> 3. **资源选型分层**：`v0.1` 按规则路由（显式指定 → 目录所在 Node → 标签 → 空闲度），小模型打分 `v0.2` 接入。
+> 3. **资源选型分层**：按规则路由（显式指定 → 有目录或项目的 Node → 标签 → 空闲度）；话里点名的设备和项目由分类器听，把握低于 0.85 当没有指定。
 
 ```mermaid
 sequenceDiagram
@@ -247,6 +247,7 @@ sequenceDiagram
     else IM 裸发消息
         Hub->>Hub: 自适应防抖（Web 空闲 0ms；仅 IM 短窗合批；按钮和 /stop 立即清空缓冲）
         Hub->>Route: 分类器在“接着哪条说、停哪件、停全部、看全部进度、新事”里选一个（材料是最近 8 条对话的标题、状态、最近一问一答）
+        Hub->>Route: 有两台以上设备或有项目时，同时问“派到哪台、在哪个项目”（材料只有这句话）
     end
 
     alt 把握不够（停止低于 0.95，其他低于 0.7）
@@ -254,7 +255,7 @@ sequenceDiagram
     else 命中已有 Session #1
         Route->>Slot: 入队 Session #1 Mailbox（Turn 2..N 常态 0 字节注入）
     else 新开或路由至 Session #2（例如 Session #1 所在笔记本已休眠）
-        Route->>Route: 规则路由：① 目录所在 Node / 标签硬过滤 → ② 空闲度与 Harness×Model
+        Route->>Route: 规则路由：① 有目录或项目的 Node / 点名的设备 / 标签硬过滤 → ② 空闲度与 Harness×Model
         Route->>Slot: 移槽并派发 Session #2（启动静态提示含按需查历史指引）
         Slot->>Node: 下发用户原话（不拼全量历史，保护 Cache）
         Node->>MCP: 经本地 UDS 代理调 alex_history_recent / alex_history_search("接口方案")

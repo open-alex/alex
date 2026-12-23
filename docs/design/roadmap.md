@@ -121,7 +121,7 @@ flowchart LR
 | Hub 控制面（SQLite WAL `NORMAL`） | 单 Hub 骨架 | + `Trigger` 引擎 | 多 `Principal` | + `Litestream` | 契约冻结 |
 | 多 `Node` 数据面 | **同机 + 远程配对 + 补传对账** | 同 `v0.1` | + `isolation` `L0/L1` + 插件 | 同左 | 协议冻结 |
 | 主力与兜底 Harness | `cc` + `codex` | + `agy` + `paused_quota` | + `pi` 和 `Provider` | 同左 | 兼容性认证 |
-| Selector / 调度 | 规则路由（会话 + Node） | + 分类器档 | + `L1` 硬过滤 | + `EvidenceSelector` | 规则+打分稳定 |
+| Selector / 调度 | 规则路由（会话 + Node） | + 分类器档（会话、停止、点名的设备与项目） | + `L1` 硬过滤 | + `EvidenceSelector` | 规则+打分稳定 |
 | `Project` / `Workdir` / `worktree` | 探测（禁 hooks）+ `git worktree` 并发保护 | 同 `v0.1` | + 回合 Git Undo (`P1`) | 同左 | 稳定支持 |
 | 交互渠道 (Surface) | Web ADE 基础对话（先原型） | + 飞书 IM + `@bot` + nonce 包裹 | + 外部群隔离 | + 多胶囊 ADE（先原型） | 稳定支持 |
 | 历史与记忆 | `alex_history_*` + 基础 FTS | + `im_history` / `im_search` | + `visibility_rank` + 禁写 | + SAG2 完整管道 | 迁移兼容 |
