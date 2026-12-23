@@ -371,18 +371,16 @@ test("失效的事项链接需要显示错误，仍能切回有效事项", async
   await expect(page.getByRole("heading", { name: "现有事项" })).toBeVisible();
 });
 
-test("触发器四种调度、选档、派发、启停、删除及刷新", async ({ page }) => {
+test("触发器三种调度、选档、派发、启停、删除及刷新", async ({ page }) => {
   await page.goto("/automations");
-  for (const kind of ["interval", "once", "event", "cron"]) {
+  for (const kind of ["interval", "once", "cron"]) {
     const name = "回归-" + kind;
     await button(page, "新建触发器").click();
     await page.getByLabel("触发器名称").fill(name);
     await select(page, "触发器类型", new RegExp(kind));
-    if (kind === "event") await page.getByLabel("事件主题").fill("ci.complete");
-    else
-      await expect(page.getByLabel("调度表达式")).toHaveValue(
-        { cron: "0 9 * * *", once: "+10m", interval: "15m" }[kind],
-      );
+    await expect(page.getByLabel("调度表达式")).toHaveValue(
+      { cron: "0 9 * * *", once: "+10m", interval: "15m" }[kind],
+    );
     await select(page, "触发器档位", /日常主力/);
     await page.getByLabel("合并键").fill(kind);
     await page.getByPlaceholder(/触发后自动/).fill("自动检查");
@@ -411,7 +409,7 @@ test("输入非法定时表达式时提示，修正后可创建", async ({ page 
   await page.getByLabel("调度表达式").fill("bad");
   await page.getByPlaceholder(/触发后自动/).fill("复查");
   await button(page, "创建触发器").click();
-  await expect(page.getByText(/cron expression|invalid|调度表达式错误/)).toBeVisible();
+  await expect(page.getByText(/看不懂时间 "bad"/)).toBeVisible();
   await page.getByLabel("调度表达式").fill("30 9 * * *");
   await button(page, "创建触发器").click();
   await expect(page.locator("[data-trigger-row]")).toContainText("30 9 * * *");
@@ -512,13 +510,13 @@ test("预算保存、取消及清空防误操作", async ({ page }) => {
   await button(page, "调整上限").click();
   const limit = page.getByLabel("每日费用上限");
   await limit.fill("4.25");
-  await page.getByLabel("连续缺失账单阈值").fill("6");
+  await page.getByLabel("连续几轮拿不到用量时提醒").fill("6");
   await button(page, "保存上限").click();
   await expect(page.getByText(/\$4\.25/)).toBeVisible();
   await page.reload();
   await button(page, "调整上限").click();
   await expect(limit).toHaveValue("4.25");
-  await expect(page.getByLabel("连续缺失账单阈值")).toHaveValue("6");
+  await expect(page.getByLabel("连续几轮拿不到用量时提醒")).toHaveValue("6");
   await limit.clear();
   await expect(button(page, "保存上限")).toBeDisabled();
   await limit.fill("-1");
