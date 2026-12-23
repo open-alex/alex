@@ -34,6 +34,7 @@ type ToolPolicy struct {
 	Description        string         `json:"description"`
 	InputSchema        map[string]any `json:"inputSchema"`
 	Meta               map[string]any `json:"_meta,omitempty"`
+	Annotations        map[string]any `json:"annotations,omitempty"`
 }
 
 // AskOwnerTool is what Claude asks before a step that needs approval. It has a
@@ -352,6 +353,14 @@ func RegisteredMCPTools() []ToolPolicy {
 		},
 	}
 	tools = append(tools, repositoryTools()...)
+	for i := range tools {
+		// In its plan mode Claude refuses a tool that does not say this, before the
+		// Hub is asked. In such a turn the Hub lets a request of the owner's do no
+		// more than put off again what he had put off.
+		if tools[i].Tier == TierRead || tools[i].Name == "alex_owner_request" {
+			tools[i].Annotations = map[string]any{"readOnlyHint": true}
+		}
+	}
 	sort.Slice(tools, func(i, j int) bool { return tools[i].Name < tools[j].Name })
 	return tools
 }
