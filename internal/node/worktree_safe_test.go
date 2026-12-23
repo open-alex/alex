@@ -6,6 +6,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -251,8 +252,8 @@ func TestIgnoredFilesThatAreNotTheOnesHeSaw(t *testing.T) {
 			for _, merge := range []bool{true, false} {
 				o := newOwnDir(t, "echo .env2 >> .gitignore")
 				o.own("mkdir -p out/deep; echo report > out/deep/report.html; echo K=1 > .env")
-				diff := WorktreeDiff{WorktreePath: o.WorktreePath}
-				if err := diff.AddIgnored(t.Context()); err != nil {
+				diff := WorktreeDiff{WorktreePath: o.WorktreePath, RepoRoot: o.RepoRoot}
+				if err := diff.AddLosses(t.Context()); err != nil {
 					t.Fatal(err)
 				}
 				o.own(since)
@@ -284,8 +285,8 @@ func TestIgnoredFilesGoOnlyWhenAgreed(t *testing.T) {
 		if err := drop(""); err == nil || !strings.Contains(err.Error(), "out/") || !strings.Contains(err.Error(), ".env") {
 			t.Fatalf("merge %v: %v", merge, err)
 		}
-		diff := WorktreeDiff{WorktreePath: o.WorktreePath}
-		if err := diff.AddIgnored(t.Context()); err != nil || !slices.Equal(diff.Ignored, []string{".env", "out/"}) || diff.IgnoredKey == "" {
+		diff := WorktreeDiff{WorktreePath: o.WorktreePath, RepoRoot: o.RepoRoot}
+		if err := diff.AddLosses(t.Context()); err != nil || !slices.Equal(diff.Ignored, []string{".env", "out/"}) || diff.IgnoredKey == "" {
 			t.Fatalf("lists %q %q %v", diff.Ignored, diff.IgnoredKey, err)
 		}
 		o.own("mkdir out2; echo /out2 >> $(git rev-parse --git-path info/exclude); echo x > out2/x")
@@ -297,7 +298,7 @@ func TestIgnoredFilesGoOnlyWhenAgreed(t *testing.T) {
 				t.Fatalf("%+v %v", res, err)
 			}
 		}
-		if err := diff.AddIgnored(t.Context()); err != nil {
+		if err := diff.AddLosses(t.Context()); err != nil {
 			t.Fatal(err)
 		}
 		if err := drop(diff.IgnoredKey); err != nil || isDir(o.WorktreePath) {
@@ -322,7 +323,7 @@ func TestCleanRefusesWhatWouldBeLost(t *testing.T) {
 			if err := CleanWorktree(t.Context(), o.WorktreeRecord, false, ""); err == nil || !strings.Contains(err.Error(), c.says) || !isDir(o.WorktreePath) {
 				t.Fatalf("says %q, want %q", said(err), c.says)
 			}
-			if err := CleanWorktree(t.Context(), o.WorktreeRecord, true, ""); err != nil {
+			if err := CleanWorktree(t.Context(), o.WorktreeRecord, true, AnyIgnored); err != nil {
 				t.Fatal(err)
 			}
 		})
@@ -336,4 +337,45 @@ func TestCleanRefusesWhatWouldBeLost(t *testing.T) {
 	if _, err := os.Stat(o.WorktreePath); !os.IsNotExist(err) {
 		t.Fatal(err)
 	}
+}
+
+// A program about to start has, for a moment, all that is open here open too.
+// What was locked must not stay so because of that.
+func TestWhatIsLetGoCanBeTakenAtOnce(t *testing.T) {
+	t.Parallel()
+	repo, _ := repository(t)
+	g := gitDir{root: repo}
+	release, err := g.hold(t.Context(), syscall.LOCK_EX)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, err := os.Stat(filepath.Join(repo, ".git"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for fd := range 1024 {
+		var st syscall.Stat_t
+		if syscall.Fstat(fd, &st) != nil || st.Ino != dir.Sys().(*syscall.Stat_t).Ino || st.Dev != dir.Sys().(*syscall.Stat_t).Dev {
+			continue
+		}
+		if flags, _, _ := syscall.Syscall(syscall.SYS_FCNTL, uintptr(fd), syscall.F_GETFD, 0); flags&syscall.FD_CLOEXEC == 0 {
+			t.Error("programs keep it open once they have started")
+		}
+		again, err := syscall.Dup(fd)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = syscall.Close(again) }()
+		found = true
+		break
+	}
+	if !found {
+		t.Fatal("nothing is locked")
+	}
+	release()
+	if release, err = g.hold(t.Context(), syscall.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+	release()
 }

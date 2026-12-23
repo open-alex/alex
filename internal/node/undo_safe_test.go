@@ -256,6 +256,13 @@ var dangers = map[string]danger{
 	"a second name the turn made for a file of the owner's": {
 		script: "ln mine.txt also.txt; echo x > new.txt", says: "also.txt",
 	},
+	"the owner has begun a merge since": {
+		first: conflict, script: "echo x > new.txt", since: "git merge theirs >/dev/null 2>&1 || true", says: "合并",
+	},
+	"a directory became a link to where it is now": {
+		first:  "mkdir d; echo 1 > d/1; git add -A; git -c user.name=t -c user.email=t@t commit -qm more",
+		script: "echo 2 > d/1; echo n > d/n", since: "mv d real; ln -s real d", says: "所在的目录",
+	},
 	"committed by the turn, and staged anew": {
 		script: "echo 口径二 > 账单.md; echo x > new.txt; git add -A; git -c user.name=t -c user.email=t@t commit -qm done; echo 口径三 > 账单.md; git add 账单.md",
 		names:  []string{"new.txt", "账单.md"},
@@ -381,22 +388,31 @@ func TestUndoIsNotOfferedWhenOneWorkedAroundIt(t *testing.T) {
 	}
 }
 
-// onDisk moves the repository to a disk of its own.
-func (r *changesRig) onDisk(size, kind, script string) {
-	t := r.t
+// newDiskAt makes a disk of its own, and has it at a place in the directory tree.
+func newDiskAt(t *testing.T, place, size, kind string) string {
 	t.Helper()
-	disk := filepath.Join(t.TempDir(), "disk")
+	image := filepath.Join(t.TempDir(), "disk.dmg")
 	run := func(name string, args ...string) {
 		t.Helper()
 		if out, err := exec.CommandContext(t.Context(), name, args...).CombinedOutput(); err != nil {
 			t.Fatalf("%s %v: %v: %s", name, args, err, out)
 		}
 	}
-	run("hdiutil", "create", "-quiet", "-size", size, "-fs", kind, "-volname", "alex-undo-test", disk+".dmg")
-	run("hdiutil", "attach", "-quiet", "-nobrowse", "-mountpoint", disk, disk+".dmg")
-	t.Cleanup(func() { _ = exec.Command("hdiutil", "detach", "-quiet", "-force", disk).Run() })
-	r.repo, _ = filepath.EvalSymlinks(disk)
-	sh(t, r.repo, "git init -q; "+script+"; git add -A; git -c user.name=t -c user.email=t@t commit -qm start")
+	run("hdiutil", "create", "-quiet", "-size", size, "-fs", kind, "-volname", "alex-test", image)
+	run("hdiutil", "attach", "-quiet", "-nobrowse", "-mountpoint", place, image)
+	t.Cleanup(func() { _ = exec.Command("hdiutil", "detach", "-quiet", "-force", place).Run() })
+	real, err := filepath.EvalSymlinks(place)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return real
+}
+
+// onDisk moves the repository to a disk of its own.
+func (r *changesRig) onDisk(size, kind, script string) {
+	r.t.Helper()
+	r.repo = newDisk(r.t, size, kind)
+	sh(r.t, r.repo, "git init -q; "+script+"; git add -A; git -c user.name=t -c user.email=t@t commit -qm start")
 }
 
 // On this one two names that differ by case are two files, though the settings
@@ -561,26 +577,40 @@ func TestUndoThatFinishesTheIndexLater(t *testing.T) {
 // Somebody saves the file at the very moment.
 func TestUndoWhileTheFileIsSaved(t *testing.T) {
 	t.Parallel()
-	for _, step := range []string{"move 0", "move 1"} {
-		t.Run(step, func(t *testing.T) {
+	for step, c := range map[string]struct {
+		does, holds string
+		stuck       bool // both are kept, his where the file was and the old one aside
+	}{
+		"move 0":  {"echo 手写的 > 账单.md", "手写的\n", false},
+		"move 1":  {"echo 手写的 > 账单.md", "手写的\n", false},
+		"move 1 ": {"rm 账单.md", "", false},
+		"place 1": {"echo 手写的 > 账单.md", "手写的\n", true},
+		"verify":  {"echo 手写的 > 账单.md", "手写的\n", true},
+	} {
+		t.Run(step+" "+c.does, func(t *testing.T) {
 			t.Parallel()
 			r, _ := newChangesRig(t)
-			r.turn("echo two > mine.txt; echo 口径二 > 账单.md")
-			put(t, r.repo, "untouched.txt", "")
+			r.turn("echo two > mine.txt; echo 口径二 > 账单.md; echo n > z.txt")
 			plan, _ := r.askUndo("")
 			r.d.onUndo = func(at string, i int) error {
-				if fmt.Sprint(at, " ", i) == step {
-					put(t, r.repo, "账单.md", "手写的\n")
+				if at = fmt.Sprint(at, " ", i); at == strings.TrimSpace(step) || at == "move 2" && step == "verify" {
+					sh(t, r.repo, c.does)
 				}
 				return nil
 			}
 			_, err := r.d.undoTurn(t.Context(), protocol.TurnUndoRequest{SessionID: "ses", Turn: plan.Turn})
-			if err == nil || !strings.Contains(err.Error(), "账单.md 刚刚又变了。一个文件都没有动") {
+			says := "账单.md 刚刚又变了。一个文件都没有动"
+			if c.stuck {
+				says = "账单.md 刚刚又变了。撤到一半停下了，这些文件没能恢复成撤销前的样子：账单.md。"
+			}
+			if err == nil || !strings.Contains(err.Error(), says) {
 				t.Fatalf("says %v", err)
 			}
-			r.wantText("账单.md", "手写的\n")
-			if left, _ := filepath.Glob(filepath.Join(r.repo, ".alex-undo*")); len(left) > 0 {
-				t.Fatalf("leaves %q", left)
+			r.wantText("账单.md", c.holds)
+			r.wantText("mine.txt", "two\n")
+			r.wantText("z.txt", "n\n")
+			if _, kept := held(t, r.repo)["口径二\n"]; kept != c.stuck {
+				t.Fatalf("the one the turn left is kept: %v", kept)
 			}
 		})
 	}
@@ -601,18 +631,20 @@ func TestUndoThatCannotGoBack(t *testing.T) {
 	}
 	ask := protocol.TurnUndoRequest{SessionID: "ses", Turn: plan.Turn}
 	_, err := r.d.undoTurn(t.Context(), ask)
-	const ref = "refs/alex/undone/ses"
-	if err == nil || !strings.Contains(err.Error(), "撤销前的样子：mine.txt。") || !strings.Contains(err.Error(), "git -C '"+r.repo+"' cat-file blob '"+ref+":") || strings.Contains(err.Error(), "没有动") {
+	stuck, refused := r.askUndo("")
+	if err == nil || refused != "" || !slices.Equal(stuck.Stuck, []string{"mine.txt"}) || !strings.HasPrefix(stuck.Aside, filepath.Join(r.repo, ".git", "alex", "undone")+"/") {
+		t.Fatalf("offers %+v %s, says %v", stuck, refused, err)
+	}
+	if !strings.Contains(err.Error(), "撤销前的样子：mine.txt。") || !strings.Contains(err.Error(), stuck.Aside+" ") || strings.Contains(err.Error(), "没有动") {
 		t.Fatalf("says %v", err)
 	}
-	// It is not for the next commit.
 	if got := git("status", "--porcelain"); got != "M mine.txt\n M 账单.md" && got != "M mine.txt\n M \"\\350\\264\\246\\345\\215\\225.md\"" {
 		t.Fatalf("Git sees %q", got)
 	}
 	r.wantText("mine.txt", "saved over it\n")
 	r.wantText("账单.md", "口径二\n")
-	if got := git("cat-file", "blob", ref+":mine.txt"); got != "one more" {
-		t.Fatalf("%s holds %q", ref, got)
+	if got, err := os.ReadFile(filepath.Join(stuck.Aside, "mine.txt")); err != nil || string(got) != "one more\n" {
+		t.Fatalf("kept %q %v", got, err)
 	}
 	// Once he has moved his own out of the way, the old one gets its place again.
 	r.d.onUndo = nil
@@ -710,9 +742,6 @@ func TestUndoLeavesWhatTheOwnerBroughtBackHimself(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if left, _ := filepath.Glob(filepath.Join(r.repo, ".alex-undo*")); len(left) > 0 {
-				t.Fatalf("leaves %q", left)
-			}
 			r.wantRefused("这些文件已经是这一轮之前的样子")
 			if got := git("status", "--porcelain"); got != "" {
 				t.Fatalf("leaves %q", got)
@@ -752,15 +781,15 @@ func TestUndoThatRanOutOfTime(t *testing.T) {
 	}
 	r.d.onUndo = nil
 	wantOnly(t, nil, since, look(t, r.repo), nil)
+	var undoing int
+	if err := r.d.journal.db.QueryRowContext(t.Context(), `SELECT count(*) FROM turn_notes WHERE undoing`).Scan(&undoing); err != nil || undoing != 0 {
+		t.Fatalf("still under way: %d %v", undoing, err)
+	}
 	sh(t, r.repo, "git checkout -- mine.txt")
 	if err := r.d.settleUndos(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	r.wantText("mine.txt", "one\n")
-	var undoing int
-	if err := r.d.journal.db.QueryRowContext(t.Context(), `SELECT count(*) FROM turn_notes WHERE undoing`).Scan(&undoing); err != nil || undoing != 0 {
-		t.Fatalf("still under way: %d %v", undoing, err)
-	}
 }
 
 // Nobody waits for the answer any longer, but what went wrong is still what is said.
@@ -784,7 +813,7 @@ func TestUndoSaysWhatWentWrongHoweverLongItTook(t *testing.T) {
 	conn := r.d.conn
 	r.d.mu.Unlock()
 	r.d.serveChanges(ctx, conn, protocol.WireMessage{ID: "late", Method: protocol.MethodTurnUndo, Params: params})
-	if msg := r.reply("late"); msg.Error == nil || !strings.Contains(msg.Error.Message, "mine.txt") || !strings.Contains(msg.Error.Message, "cat-file") {
+	if msg := r.reply("late"); msg.Error == nil || !strings.Contains(msg.Error.Message, "mine.txt") || !strings.Contains(msg.Error.Message, "/.git/alex/undone/") {
 		t.Fatalf("says %+v", msg.Error)
 	}
 }
@@ -869,7 +898,7 @@ func TestUndoAndMergeKeepOutOfEachOthersWay(t *testing.T) {
 	git("config", "user.email", "t@t")
 	git("add", "-A")
 	r.turn("echo 口径二 > 账单.md; echo x > new.txt", auto)
-	rec := WorktreeRecord{SessionID: "ses", RepoRoot: r.repo, WorktreePath: filepath.Join(r.d.cfg.NodeDir, "worktrees", "ses"), JournalPath: filepath.Join(r.d.cfg.NodeDir, "journal.db")}
+	rec := WorktreeRecord{SessionID: "ses", RepoRoot: r.repo, WorktreePath: filepath.Join(r.d.cfg.NodeDir, "worktrees", "ses"), JournalPath: r.journalPath()}
 	merge := func() error { _, err := MergeWorktree(t.Context(), rec, false, ""); return err }
 	clean := func(force bool) error { return CleanWorktree(t.Context(), rec, force, "") }
 	stays := func(what, why string, err error) {
@@ -933,26 +962,43 @@ func TestNothingIsMergedIntoWhatIsBeingUndone(t *testing.T) {
 		t.Fatal(err)
 	}
 	put(t, own, "theirs.txt", "x\n")
-	rec := WorktreeRecord{SessionID: "ses_other", RepoRoot: r.repo, WorktreePath: own, JournalPath: filepath.Join(r.d.cfg.NodeDir, "journal.db")}
+	rec := WorktreeRecord{SessionID: "ses_other", RepoRoot: r.repo, WorktreePath: own, JournalPath: r.journalPath()}
 	r.turn("echo 口径二 > 账单.md; git -c user.name=t -c user.email=t@t commit -qam done")
 	plan, _ := r.askUndo("")
-	r.d.onUndo = func(at string, _ int) error {
-		if at == "write" { // the repository is still clean
-			if res, err := MergeWorktree(t.Context(), rec, true, ""); err == nil || !strings.Contains(err.Error(), "撤销") {
-				t.Errorf("%+v %v", res, err)
+	for _, dies := range []string{"place", "write"} {
+		r.d.onUndo = func(at string, _ int) error {
+			if at == "write" { // the repository is still clean
+				if res, err := MergeWorktree(t.Context(), rec, true, ""); err == nil || !strings.Contains(err.Error(), "撤销") {
+					t.Errorf("%+v %v", res, err)
+				}
 			}
-			panic("the device is gone")
+			if at == dies {
+				panic("the device is gone")
+			}
+			return nil
 		}
-		return nil
+		func() {
+			defer func() { _ = recover() }()
+			_, _ = r.d.undoTurn(t.Context(), protocol.TurnUndoRequest{SessionID: "ses", Turn: plan.Turn})
+		}()
+		if dies == "write" {
+			break
+		}
+		if res, err := MergeWorktree(t.Context(), rec, true, ""); err == nil || !strings.Contains(err.Error(), "停在一半") {
+			t.Errorf("%+v %v", res, err)
+		}
+		if got := git("ls-files", "--others", "theirs.txt"); got != "" {
+			t.Fatalf("brought over %q", got)
+		}
+		if err := r.d.settleUndos(t.Context()); err != nil {
+			t.Fatal(err)
+		}
 	}
-	func() {
-		defer func() { _ = recover() }()
-		_, _ = r.d.undoTurn(t.Context(), protocol.TurnUndoRequest{SessionID: "ses", Turn: plan.Turn})
-	}()
-	if res, err := MergeWorktree(t.Context(), rec, true, ""); err == nil || !strings.Contains(err.Error(), "撤销") {
+	// One that broke off before it had touched anything is in nobody's way.
+	if res, err := MergeWorktree(t.Context(), rec, true, ""); err != nil || !res.AppliedPatch {
 		t.Errorf("%+v %v", res, err)
 	}
-	if got := git("ls-files", "--others", "theirs.txt"); got != "" {
-		t.Fatalf("brought over %q", got)
-	}
+	r.d.onUndo = nil
+	r.wantUndone("账单.md")
+	r.wantText("theirs.txt", "x\n")
 }

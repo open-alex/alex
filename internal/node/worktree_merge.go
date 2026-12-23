@@ -16,15 +16,17 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/say"
 )
 
 // AnyIgnored agrees to lose what Git ignores without having seen the list.
 const AnyIgnored = "*"
 
-// hold keeps an undo, a merge and a clean-up out of each other's way. They may
-// be at work in different programs; the lock goes with the one that has it.
-func (g gitDir) hold(ctx context.Context) (release func(), err error) {
+// hold keeps an undo, a merge, a clean-up and the beginning of a turn out of
+// each other's way; only turns may begin together. They may be at work in
+// different programs; the lock goes with the one that has it.
+func (g gitDir) hold(ctx context.Context, how int) (release func(), err error) {
 	dir, err := g.run(ctx, "rev-parse", "--absolute-git-dir")
 	if err != nil {
 		return nil, err
@@ -33,49 +35,80 @@ func (g gitDir) hold(ctx context.Context) (release func(), err error) {
 	if err != nil {
 		return nil, err
 	}
-	release = func() { _ = f.Close() }
-	if err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil { // #nosec G115 -- a small number
+	release = func() { // a program that is just starting may still have it open
+		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN) // #nosec G115 -- a small number
+		_ = f.Close()
+	}
+	if err = syscall.Flock(int(f.Fd()), how|syscall.LOCK_NB); err != nil { // #nosec G115 -- a small number
 		release()
 		if errors.Is(err, syscall.EWOULDBLOCK) {
-			err = say.Errorf("%s 里正在撤销、合并或清理，等它做完再来", g.root)
+			err = say.Errorf("%s 里正在撤销、合并、清理或开始新的一轮，等它做完再来", g.root)
 		}
 		return nil, err
 	}
 	return release, nil
 }
 
-// settled refuses while an undo in one of these directories is half done, be it
-// that its device went away or that it could not go back.
-func settled(ctx context.Context, journalPath string, dirs ...string) error {
-	if journalPath == "" {
+// quiet refuses while a conversation is at work in a directory, around it or
+// further down in it, or if it has to be whole and an undo there is half done.
+// Any device program of this machine may be at it, so all their journals are asked.
+func (rec WorktreeRecord) quiet(ctx context.Context, dir string, whole bool) error {
+	if rec.JournalPath == "" {
 		return nil
 	}
-	db, err := sql.Open("sqlite", fmt.Sprintf("file:%s?mode=ro&_pragma=busy_timeout(3000)", journalPath))
+	journals := []string{rec.JournalPath}
+	home := filepath.Dir(filepath.Dir(rec.JournalPath))
+	devices, _ := os.ReadDir(home)
+	for _, e := range devices {
+		name := filepath.Join(home, e.Name(), filepath.Base(rec.JournalPath))
+		if _, err := os.Stat(name); err == nil && name != rec.JournalPath {
+			journals = append(journals, name)
+		}
+	}
+	for _, name := range journals {
+		if err := rec.quietIn(ctx, name, dir, whole); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (rec WorktreeRecord) quietIn(ctx context.Context, journal, dir string, whole bool) error {
+	db, err := sql.Open("sqlite", fmt.Sprintf("file:%s?mode=ro&_pragma=busy_timeout(3000)", journal))
 	if err != nil {
 		return err
 	}
 	defer func() { _ = db.Close() }()
 	var known bool // a device that never ran this version keeps no such record
-	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE name='turn_notes'`).Scan(&known); err != nil || !known {
+	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE name='turn_places'`).Scan(&known); err != nil || !known {
 		return err
 	}
-	rows, err := db.QueryContext(ctx, `SELECT root FROM turn_notes JOIN turn_changes USING(session_id) WHERE undoing AND after_commit<>''`)
-	if err != nil {
+	busy, err := atWork(ctx, db, dir)
+	switch {
+	case err != nil:
 		return err
+	case slices.Contains(busy, domain.SessionID(rec.SessionID)):
+		return say.Errorf("这条对话还在做，先停下它")
+	case len(busy) > 0 && dir == rec.RepoRoot:
+		return say.Errorf("主目录里另一条对话正在做，等它做完再合并")
+	case len(busy) > 0:
+		return say.Errorf("另一条对话正在这条对话的目录里做，等它做完再来")
 	}
-	defer func() { _ = rows.Close() }()
-	for rows.Next() {
-		var root string
-		if err := rows.Scan(&root); err != nil {
-			return err
+	if !whole {
+		return nil
+	}
+	broken, err := brokenOff(ctx, db)
+	for _, u := range broken {
+		if same, err := oneFile(u.c.root, dir); err != nil || !same || u.Done {
+			continue
 		}
-		for _, dir := range dirs {
-			if same, err := oneFile(root, dir); err == nil && same {
-				return say.Errorf("%s 里有一次撤销还没做完，先回到那条对话再点一次撤销", dir)
+		for i := range u.Files {
+			if u.half(i) {
+				return say.Errorf("%s 里有一次撤销停在一半，先回到那条对话再点一次撤销", dir)
 			}
 		}
 	}
-	return rows.Err()
+	return err
 }
 
 // hidden finds files that have changed, where Git was told to take no notice.
@@ -129,12 +162,54 @@ func (g gitDir) noticed(ctx context.Context) error {
 	return nil
 }
 
-// AddIgnored lists what goes with the directory of a session and is in no diff.
-func (out *WorktreeDiff) AddIgnored(ctx context.Context) error {
+// AddLosses lists what goes with the directory of a session: what Git ignores,
+// which is in no diff, and what only a clean-up by force takes along.
+func (out *WorktreeDiff) AddLosses(ctx context.Context) error {
 	own := gitDir{root: out.WorktreePath}
 	names, err := own.ignoredWithin(ctx)
 	out.Ignored, out.IgnoredKey = names, own.keyOf(names)
+	out.Losses, out.LossesKey = own.losses(ctx, out.RepoRoot, names)
 	return err
+}
+
+// losses tells what is in the directory of a session and nowhere else. key
+// stands for all that, and for the files Git ignores there, as it is now.
+func (g gitDir) losses(ctx context.Context, elsewhere string, ignored []string) (said []string, key string) {
+	blind := func(err error) {
+		if err != nil {
+			said = append(said, say.T("可能还有别的，没能看全（%s）", err))
+		}
+	}
+	now, err := g.midway(ctx)
+	if blind(err); now != "" {
+		said = append(said, say.T("正%s到一半", now))
+	}
+	files, err := g.uncommitted(ctx)
+	if blind(err); len(files) > 0 {
+		said = append(said, say.T("没提交的改动：%s", someFiles(files)))
+	}
+	hidden, err := g.hidden(ctx)
+	if blind(err); len(hidden) > 0 {
+		said = append(said, say.T("改过，但 Git 被设成不看的：%s", someFiles(hidden)))
+	}
+	alone, err := g.run(ctx, "rev-list", "--count", "HEAD", "--not", "--branches", "--tags", "--remotes")
+	if blind(err); err == nil && alone != "0" {
+		said = append(said, say.T("%s 个提交还没有合并", alone))
+	}
+	inside, err := stranded(ctx, g, elsewhere)
+	blind(err)
+	said = append(said, inside...)
+	sum := sha256.Sum256([]byte(strings.Join(append(said, g.head(ctx), g.keyOf(slices.Concat(files, hidden, ignored))), "\x00")))
+	return said, hex.EncodeToString(sum[:8])
+}
+
+// uncommitted does not go by what the owner likes to be shown.
+func (g gitDir) uncommitted(ctx context.Context) ([]string, error) {
+	states, err := g.list(ctx, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all", "--ignore-submodules=none")
+	for i, s := range states {
+		states[i] = s[3:]
+	}
+	return states, err
 }
 
 // keyOf stands for some files, and directories with all that is in them, just
@@ -188,52 +263,57 @@ func (g gitDir) repositories(ctx context.Context) ([]string, error) {
 	}), err
 }
 
-func notAgreed(ctx context.Context, own gitDir, agreed string) error {
-	names, err := own.ignoredWithin(ctx)
-	if err != nil || len(names) == 0 || agreed == AnyIgnored || agreed == own.keyOf(names) {
-		return err
-	}
-	return say.Errorf("目录里还有 Git 忽略的 %s，会跟着目录一起删掉。请重新看过再确认，或者保留目录", someFiles(names))
+func notAgreed(ignored []string) error {
+	return say.Errorf("目录里还有 Git 忽略的 %s，会跟着目录一起删掉。请重新看过再确认，或者保留目录", someFiles(ignored))
 }
 
-// stranded refuses to let go of what only a repository within this one has.
-// elsewhere is where the same one is in the owner's checkout.
-func stranded(ctx context.Context, own gitDir, elsewhere string) error {
+// stranded tells what only a repository within this one has. elsewhere is where
+// the same one is in the owner's checkout.
+func stranded(ctx context.Context, own gitDir, elsewhere string) (said []string, err error) {
 	repos, err := own.repositories(ctx)
 	for _, name := range repos {
-		sub, theirs := gitDir{root: filepath.Join(own.root, name)}, filepath.Join(elsewhere, name)
-		if dirty, err := isGitDirty(ctx, sub.root); err != nil {
-			return err
-		} else if dirty {
-			return say.Errorf("子模块 %s 里还有没提交的改动，目录一删就没有了", name)
+		sub, theirs := gitDir{root: filepath.Join(own.root, name)}, gitDir{root: filepath.Join(elsewhere, name)}
+		files, err := sub.uncommitted(ctx)
+		if err != nil {
+			return nil, err
+		} else if len(files) > 0 {
+			said = append(said, say.T("子模块 %s 里没提交的改动：%s", name, someFiles(files)))
 		}
-		if err := sub.noticed(ctx); err != nil {
-			return say.Errorf("子模块 %s：%w", name, err)
+		hidden, err := sub.hidden(ctx)
+		if err != nil {
+			return nil, err
+		} else if len(hidden) > 0 {
+			said = append(said, say.T("子模块 %s 里 Git 被设成不看的改动：%s", name, someFiles(hidden)))
 		}
 		tips, err := sub.run(ctx, "for-each-ref", "--format=%(objectname)", "refs/heads", "refs/stash")
 		if err != nil {
-			return err
+			return nil, err
 		}
-		for _, tip := range append(strings.Fields(tips), sub.head(ctx)) {
-			alone, err := sub.run(ctx, "rev-list", "--count", tip, "--not", "--remotes")
-			if err != nil {
-				return err
-			}
-			if alone == "0" {
-				continue
-			}
-			if _, err := os.Lstat(filepath.Join(theirs, ".git")); err == nil {
-				alone, _ = gitDir{root: theirs}.run(ctx, "rev-list", "--count", tip, "--not", "--all", "HEAD")
-			}
-			if alone != "0" {
-				return say.Errorf("子模块 %s 里有别处都没有的提交，先把它推送出去", name)
-			}
+		alone, err := sub.run(ctx, slices.Concat([]string{"rev-list"}, strings.Fields(tips), []string{sub.head(ctx), "--not", "--remotes"})...)
+		if err != nil {
+			return nil, err
 		}
-		if err := stranded(ctx, sub, theirs); err != nil {
-			return err
+		commits := strings.Fields(alone)
+		if _, err := os.Lstat(filepath.Join(theirs.root, ".git")); err == nil && len(commits) > 0 {
+			have, _, _ := theirs.read(ctx, 256<<20, "rev-list", "--all", "HEAD")
+			commits = slices.DeleteFunc(commits, func(commit string) bool { return bytes.Contains(have, []byte(commit)) })
 		}
+		if len(commits) > 0 {
+			said = append(said, say.T("子模块 %s 里 %d 个别处都没有的提交", name, len(commits)))
+		}
+		deeper, err := stranded(ctx, sub, theirs.root)
+		if err != nil {
+			return nil, err
+		}
+		said = append(said, deeper...)
 	}
-	return err
+	return said, err
+}
+
+// asSeen stands for all there is in a directory, and in what is its own of the
+// repository.
+func (g gitDir) asSeen(itsGit string) string {
+	return g.keyOf([]string{"."}) + gitDir{root: itsGit}.keyOf([]string{"."})
 }
 
 // MergeWorktree brings the commits of a session's own directory, and what is
@@ -247,15 +327,20 @@ func MergeWorktree(ctx context.Context, rec WorktreeRecord, keep bool, agreed st
 		return res, say.Errorf("这条对话自己的目录已经不在了")
 	}
 	for _, g := range []gitDir{repo, own} {
-		release, err := g.hold(ctx)
+		release, err := g.hold(ctx, syscall.LOCK_EX)
 		if err != nil {
 			return res, err
 		}
 		defer release()
+		if err := rec.quiet(ctx, g.root, true); err != nil {
+			return res, err
+		}
 	}
-	if err := settled(ctx, rec.JournalPath, repo.root, own.root); err != nil {
+	itsGit, err := own.run(ctx, "rev-parse", "--absolute-git-dir")
+	if err != nil {
 		return res, err
 	}
+	seen := own.asSeen(itsGit)
 	if now, err := repo.midway(ctx); err != nil {
 		return res, err
 	} else if now != "" {
@@ -278,11 +363,15 @@ func MergeWorktree(ctx context.Context, rec WorktreeRecord, keep bool, agreed st
 		return res, err
 	}
 	if !keep {
-		if err := stranded(ctx, own, repo.root); err != nil {
+		if alone, err := stranded(ctx, own, repo.root); err != nil {
 			return res, err
+		} else if len(alone) > 0 {
+			return res, say.Errorf("%s。目录一删就没有了，先提交并推送出去，或者保留目录", strings.Join(alone, say.T("；")))
 		}
-		if err := notAgreed(ctx, own, agreed); err != nil {
+		if ignored, err := own.ignoredWithin(ctx); err != nil {
 			return res, err
+		} else if len(ignored) > 0 && agreed != AnyIgnored && agreed != own.keyOf(ignored) {
+			return res, notAgreed(ignored)
 		}
 	}
 	ahead, err := countAheadCommits(ctx, rec.RepoRoot, rec.WorktreePath)
@@ -377,16 +466,7 @@ func MergeWorktree(ctx context.Context, rec WorktreeRecord, keep bool, agreed st
 		return res, nil
 	}
 	// The work is in by now, whatever becomes of the directory.
-	if err = own.noticed(ctx); err == nil {
-		err = notAgreed(ctx, own, agreed)
-	}
-	if again, e := live.now(ctx); err == nil && (e != nil || again != tree || own.head(ctx) != head) {
-		err = say.Errorf("目录里刚刚又有了新的改动")
-	}
-	if err == nil {
-		err = dropWorktree(ctx, rec)
-	}
-	if err != nil {
+	if err = dropWorktree(ctx, rec, itsGit, seen); err != nil {
 		res.Problem = err.Error()
 	}
 	res.Cleaned = err == nil
@@ -398,16 +478,13 @@ func MergeWorktree(ctx context.Context, rec WorktreeRecord, keep bool, agreed st
 func (g gitDir) leftBy(ctx context.Context) string {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
-	states, err := g.list(ctx, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all", "--ignore-submodules=none")
+	files, err := g.uncommitted(ctx)
 	if err != nil {
 		return say.T("看不出主仓库现在是什么样子，请到那里看一下")
-	} else if len(states) == 0 {
+	} else if len(files) == 0 {
 		return say.T("主仓库没有动")
 	}
-	for i, s := range states {
-		states[i] = s[3:]
-	}
-	return say.T("主仓库里已经写进去 %s，用 git -C %s stash -u 可以把它们收起来", someFiles(states), ShellQuote(g.root))
+	return say.T("主仓库里已经写进去 %s，用 git -C %s stash -u 可以把它们收起来", someFiles(files), ShellQuote(g.root))
 }
 
 // inTheWay finds the owner's files that Git knows nothing of, and would write
@@ -494,52 +571,72 @@ func applyPatch(ctx context.Context, repo gitDir, patch []byte, flags ...string)
 }
 
 // CleanWorktree removes the directory of a session. Unless forced to, it keeps
-// what is nowhere else; what Git ignores goes only if agreed says so.
+// what is nowhere else, and forced it goes by the list that was agreed to; so do
+// the files Git ignores.
 func CleanWorktree(ctx context.Context, rec WorktreeRecord, force bool, agreed string) error {
 	if !isDir(rec.WorktreePath) {
-		return dropWorktree(ctx, rec)
+		return forget(ctx, rec)
 	}
 	own := gitDir{root: rec.WorktreePath}
-	release, err := own.hold(ctx)
+	release, err := own.hold(ctx, syscall.LOCK_EX)
 	if err != nil {
 		return err
 	}
 	defer release()
-	if !force {
-		if err := settled(ctx, rec.JournalPath, own.root); err != nil {
-			return err
-		}
-		if now, err := own.midway(ctx); err != nil {
-			return err
-		} else if now != "" {
-			return say.Errorf("这条对话的目录正%s到一半，先做完或放弃它再清理", now)
-		}
-		if dirty, err := isGitDirty(ctx, own.root); err != nil {
-			return err
-		} else if dirty {
-			return say.Errorf("目录里还有没提交的改动，清理后就找不回来了")
-		}
-		if err := own.noticed(ctx); err != nil {
-			return err
-		}
-		alone, err := own.run(ctx, "rev-list", "--count", "HEAD", "--not", "--branches", "--tags", "--remotes")
-		if err != nil {
-			return err
-		}
-		if alone != "0" {
-			return say.Errorf("还有 %s 个提交没有合并，清理后就找不回来了", alone)
-		}
-		if err := stranded(ctx, own, rec.RepoRoot); err != nil {
-			return err
-		}
-	}
-	if err := notAgreed(ctx, own, agreed); err != nil {
+	if err := rec.quiet(ctx, own.root, !force); err != nil {
 		return err
 	}
-	return dropWorktree(ctx, rec)
+	itsGit, err := own.run(ctx, "rev-parse", "--absolute-git-dir")
+	if err != nil {
+		return err
+	}
+	seen := own.asSeen(itsGit)
+	ignored, err := own.ignoredWithin(ctx)
+	if err != nil {
+		return err
+	}
+	said, key := own.losses(ctx, rec.RepoRoot, ignored)
+	if force && agreed != AnyIgnored && agreed != key {
+		if len(ignored) > 0 {
+			said = append(said, say.T("Git 忽略的：%s", someFiles(ignored)))
+		}
+		return say.Errorf("会一起丢掉的和刚才列出的不一样了，现在是 %s。请重新看过再确认", strings.Join(said, say.T("；")))
+	} else if !force && len(said) > 0 {
+		return say.Errorf("%s。清理后就找不回来了", strings.Join(said, say.T("；")))
+	} else if !force && len(ignored) > 0 && agreed != AnyIgnored && agreed != own.keyOf(ignored) {
+		return notAgreed(ignored)
+	}
+	return dropWorktree(ctx, rec, itsGit, seen)
 }
 
-func dropWorktree(ctx context.Context, rec WorktreeRecord) error {
+// dropWorktree lets go of a directory, if it still is as it was seen. It gets
+// another name before the last look: what is written there by the old one from
+// then on fails, and does not end up in what is about to go.
+func dropWorktree(ctx context.Context, rec WorktreeRecord, itsGit, seen string) error {
+	if _, err := os.Lstat(filepath.Join(itsGit, "locked")); err == nil {
+		return say.Errorf("这个目录被 git worktree lock 锁住了，先解锁再来")
+	}
+	gone := gitDir{root: fmt.Sprintf("%s-gone-%d", rec.WorktreePath, time.Now().UnixNano())}
+	if err := os.Rename(rec.WorktreePath, gone.root); err != nil {
+		return err
+	}
+	if gone.asSeen(itsGit) != seen {
+		if err := os.Rename(gone.root, rec.WorktreePath); err != nil {
+			return say.Errorf("目录里刚刚又有了新的改动，它现在在 %s：%w", gone.root, err)
+		}
+		return say.Errorf("目录里刚刚又有了新的改动")
+	}
+	left := os.RemoveAll(gone.root)
+	if err := forget(ctx, rec); err != nil {
+		return err
+	} else if left != nil {
+		return say.Errorf("目录没能删干净，剩下的在 %s：%w", gone.root, left)
+	}
+	return nil
+}
+
+// forget is for a directory that is not there any more.
+func forget(ctx context.Context, rec WorktreeRecord) error {
 	ctx = context.WithoutCancel(ctx) // half of it gone is worse than either
 	if err := RemoveWorktree(ctx, rec.RepoRoot, rec.WorktreePath); err != nil {
 		return err

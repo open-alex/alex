@@ -67,6 +67,8 @@ type worktreeDiffResp struct {
 	UndoNote     string                  `json:"undo_note,omitempty"`
 	Ignored      []string                `json:"ignored,omitempty"`
 	IgnoredKey   string                  `json:"ignored_key,omitempty"`
+	Losses       []string                `json:"losses,omitempty"`
+	LossesKey    string                  `json:"losses_key,omitempty"`
 }
 
 var (
@@ -109,6 +111,7 @@ func (h *Hub) findWorktreeForSession(ctx context.Context, sess domain.Session) (
 	if !h.isLocalNode(ctx, sess.NodeID) {
 		return node.WorktreeRecord{}, os.ErrNotExist
 	}
+	journal := "" // any of them leads to all the turns on this machine
 	if h.cfg.HomeDir != "" {
 		nodesDir := filepath.Join(h.cfg.HomeDir, "nodes")
 		if entries, err := os.ReadDir(nodesDir); err == nil {
@@ -120,6 +123,7 @@ func (h *Hub) findWorktreeForSession(ctx context.Context, sess domain.Session) (
 				if _, sErr := os.Stat(jp); sErr != nil {
 					continue
 				}
+				journal = jp
 				recs, lErr := node.ListJournalWorktrees(ctx, jp, e.Name())
 				if lErr != nil {
 					continue
@@ -144,6 +148,7 @@ func (h *Hub) findWorktreeForSession(ctx context.Context, sess domain.Session) (
 				SessionID:    string(sess.ID),
 				WorktreePath: sess.WorktreePath,
 				RepoRoot:     repoRoot,
+				JournalPath:  journal,
 				Exists:       true,
 			}, nil
 		}
@@ -257,6 +262,8 @@ func (h *Hub) HandleSessionWorktreeDiff(w http.ResponseWriter, r *http.Request, 
 		UndoNote:     diff.UndoNote,
 		Ignored:      diff.Ignored,
 		IgnoredKey:   diff.IgnoredKey,
+		Losses:       diff.Losses,
+		LossesKey:    diff.LossesKey,
 	})
 }
 
@@ -315,7 +322,7 @@ func (h *Hub) HandleSessionWorktreeClean(w http.ResponseWriter, r *http.Request,
 	}
 	var body struct {
 		Force  bool   `json:"force"`
-		Agreed string `json:"agreed"`
+		Agreed string `json:"agreed"` // by force the losses_key, otherwise the ignored_key
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
 	sess, err := h.store.GetSession(r.Context(), sessionID)
@@ -344,10 +351,12 @@ func (h *Hub) HandleSessionWorktreeClean(w http.ResponseWriter, r *http.Request,
 }
 
 // HandleSessionUndo serves /api/v1/sessions/{id}/undo: GET says what it would
-// come to, POST does it for the turn named there.
+// come to, POST does it for the turn named there, or leaves one that got stuck
+// where it is.
 func (h *Hub) HandleSessionUndo(w http.ResponseWriter, r *http.Request, sessionID domain.SessionID) {
 	var body struct {
-		Turn string `json:"turn"`
+		Turn  string `json:"turn"`
+		Leave bool   `json:"leave"`
 	}
 	switch r.Method {
 	case http.MethodGet:
@@ -365,7 +374,7 @@ func (h *Hub) HandleSessionUndo(w http.ResponseWriter, r *http.Request, sessionI
 		http.Error(w, "session not found", http.StatusNotFound)
 		return
 	}
-	done, err := undoTurn(r.Context(), h, sess, body.Turn)
+	done, err := undoTurn(r.Context(), h, sess, body.Turn, body.Leave)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusConflict)
 		return

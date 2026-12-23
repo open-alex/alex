@@ -14,14 +14,14 @@ import (
 
 // changesOf is what the work of a session changed in the files of its device.
 func changesOf(ctx context.Context, h *Hub, sess domain.Session) (out node.WorktreeDiff, err error) {
-	err = askChanges(ctx, h, sess, protocol.MethodTurnChanges, "", &out)
+	err = askChanges(ctx, h, sess, protocol.MethodTurnChanges, protocol.TurnUndoRequest{SessionID: sess.ID}, &out)
 	// A directory of its own on this very machine can be read without the device.
 	if rec, e := h.findWorktreeForSession(ctx, sess); e == nil {
 		if err != nil {
 			out, err = node.DiffWorktree(ctx, rec)
 		}
 		if err == nil {
-			err = out.AddIgnored(ctx)
+			err = out.AddLosses(ctx)
 		}
 		return out, err
 	}
@@ -38,8 +38,8 @@ func changesOf(ctx context.Context, h *Hub, sess domain.Session) (out node.Workt
 
 // undoTurn has the device put back what the last turn changed. Without a turn
 // it only says what that would be. It worked only if the device says so.
-func undoTurn(ctx context.Context, h *Hub, sess domain.Session, turn string) (out protocol.TurnUndone, err error) {
-	err = askChanges(ctx, h, sess, protocol.MethodTurnUndo, turn, &out)
+func undoTurn(ctx context.Context, h *Hub, sess domain.Session, turn string, leave bool) (out protocol.TurnUndone, err error) {
+	err = askChanges(ctx, h, sess, protocol.MethodTurnUndo, protocol.TurnUndoRequest{SessionID: sess.ID, Turn: turn, Leave: leave}, &out)
 	switch {
 	case errors.Is(err, errNodeOffline):
 		err = say.Errorf("设备 %s 不在线，等它连上再撤销", nameOfDevice(ctx, h, sess.NodeID))
@@ -55,12 +55,12 @@ func undoTurn(ctx context.Context, h *Hub, sess domain.Session, turn string) (ou
 	return out, err
 }
 
-func askChanges(ctx context.Context, h *Hub, sess domain.Session, method, turn string, out any) error {
+func askChanges(ctx context.Context, h *Hub, sess domain.Session, method string, q protocol.TurnUndoRequest, out any) error {
 	wait := 25 * time.Second // the device gives up after 20 and says so itself
-	if turn != "" {
+	if q.Turn != "" {
 		wait = 2*time.Minute + wait // but not on what it has begun
 	}
-	raw, err := h.nodes.callRPC(ctx, sess.NodeID, method, protocol.TurnUndoRequest{SessionID: sess.ID, Turn: turn}, wait)
+	raw, err := h.nodes.callRPC(ctx, sess.NodeID, method, q, wait)
 	var said *protocol.WireError
 	if errors.As(err, &said) { // without the name of the request in front
 		return said

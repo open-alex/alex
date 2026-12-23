@@ -19,8 +19,11 @@ type TurnChangesRequest struct {
 type TurnUndoRequest struct {
 	SessionID domain.SessionID `json:"session_id"`
 	Turn      string           `json:"turn,omitempty"`
+	Leave     bool             `json:"leave,omitempty"` // an undo that broke off, where it got stuck
 }
 
+// Nothing is removed from the disk: what an undo takes out of the way goes to
+// Aside, or to a new directory in there as long as it is only asked about.
 type TurnUndone struct {
 	Turn      string   `json:"turn"`
 	Back      []string `json:"back,omitempty"`      // get what they held before the turn
@@ -29,4 +32,9 @@ type TurnUndone struct {
 	Index     bool     `json:"index,omitempty"`     // the files are done, what is staged of them is left
 	Committed bool     `json:"committed,omitempty"` // the changes are in a commit, which stays
 	Done      bool     `json:"done,omitempty"`
+
+	Aside      string   `json:"aside,omitempty"`
+	AsideFiles int      `json:"aside_files,omitempty"`
+	AsideBytes int64    `json:"aside_bytes,omitempty"`
+	Stuck      []string `json:"stuck,omitempty"` // an undo before this one could not give these back; they are aside
 }

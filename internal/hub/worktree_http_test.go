@@ -3,11 +3,13 @@ package hub
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -125,10 +127,26 @@ func TestWorktreeHTTPContract(t *testing.T) {
 	if cRec.Code != http.StatusConflict {
 		t.Fatalf("expected 409 cleaning dirty worktree, got %d %s", cRec.Code, cRec.Body.String())
 	}
-	cfReq := httptest.NewRequest(http.MethodPost, "/api/v1/sessions/ses_wthttp/worktree/clean", bytes.NewReader([]byte(`{"force":true}`)))
-	cfRec := httptest.NewRecorder()
-	h.HandleSessionWorktreeClean(cfRec, cfReq, sess.ID)
-	if cfRec.Code != http.StatusOK {
-		t.Fatalf("expected 200 cleaning with force, got %d %s", cfRec.Code, cfRec.Body.String())
+	force := func(agreed string) *httptest.ResponseRecorder {
+		body, _ := json.Marshal(map[string]any{"force": true, "agreed": agreed})
+		rec := httptest.NewRecorder()
+		h.HandleSessionWorktreeClean(rec, httptest.NewRequest(http.MethodPost, "/api/v1/sessions/ses_wthttp/worktree/clean", bytes.NewReader(body)), sess.ID)
+		return rec
+	}
+	// Even so only what is on the page goes.
+	if rec := force(""); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "没提交的改动：f.txt；1 个提交还没有合并") {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	lRec := httptest.NewRecorder()
+	h.HandleSessionWorktreeDiff(lRec, dReq, sess.ID)
+	var shown struct {
+		Losses []string `json:"losses"`
+		Key    string   `json:"losses_key"`
+	}
+	if err := json.Unmarshal(lRec.Body.Bytes(), &shown); err != nil || !slices.Equal(shown.Losses, []string{"没提交的改动：f.txt", "1 个提交还没有合并"}) {
+		t.Fatalf("%s %v", lRec.Body, err)
+	}
+	if rec := force(shown.Key); rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 cleaning with force, got %d %s", rec.Code, rec.Body)
 	}
 }

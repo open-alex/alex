@@ -254,24 +254,31 @@ func TestWorktreeCLILifecycle(t *testing.T) {
 		t.Fatalf("worktree diff: %v", err)
 	}
 	// Not while a turn writes there, not even by force.
-	mark := func(running string) {
+	note := func(query string, args ...any) {
 		t.Helper()
 		db, err := sql.Open("sqlite", filepath.Join(nodeDir, "journal.db"))
 		if err == nil {
-			_, err = db.ExecContext(ctx, `INSERT INTO turn_changes(session_id,root,running) VALUES('ses_wt1','',?) ON CONFLICT DO UPDATE SET running=excluded.running`, running)
+			_, err = db.ExecContext(ctx, query, args...)
 			_ = db.Close()
 		}
 		if err != nil {
 			t.Fatal(err)
 		}
 	}
-	mark("abc")
+	const mark = `INSERT INTO turn_changes(session_id,root,running) VALUES('ses_wt1','',?) ON CONFLICT DO UPDATE SET running=excluded.running`
+	note(mark, "abc")
 	for _, args := range [][]string{{"merge", "ses_wt1"}, {"clean", "--force", "ses_wt1"}} {
 		if err := runWorktreeCmd(ctx, cfg, args); err == nil || !strings.Contains(err.Error(), "这条对话还在做") {
 			t.Fatalf("%v: %v", args, err)
 		}
 	}
-	mark("")
+	note(mark, "")
+	// Nor into the repository, while another conversation is at work there.
+	note(`INSERT INTO turn_places(session_id,dir,pid) VALUES('ses_other',?,?)`, repo, os.Getpid())
+	if err := runWorktreeCmd(ctx, cfg, []string{"merge", "--keep", "ses_wt1"}); err == nil || err.Error() != "主目录里另一条对话正在做，等它做完再合并" {
+		t.Fatalf("merge into a busy repository: %v", err)
+	}
+	note(`DELETE FROM turn_places`)
 	if err := runWorktreeCmd(ctx, cfg, []string{"merge", "--keep", "ses_wt1"}); err != nil {
 		t.Fatalf("worktree merge --keep: %v", err)
 	}

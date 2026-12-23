@@ -30,6 +30,7 @@ const (
 	maxDiffBytes    = 400 << 10
 	changesTime     = 20 * time.Second
 	settleTime      = 10 * time.Second
+	enterTime       = 10 * time.Second
 	changesRef      = "refs/alex/changes/"
 )
 
@@ -58,18 +59,32 @@ func (j *Journal) worktree(ctx context.Context, sid domain.SessionID) (rec Workt
 	return rec, err
 }
 
+// enter finds the first of some directories that is there, and keeps it from
+// being undone, merged or cleaned up while a turn takes down what it begins
+// with. Whoever is at that already is waited for, but the device does nothing
+// else meanwhile, so not for long.
+func enter(ctx context.Context, dirs ...string) (string, func(), error) {
+	for _, dir := range dirs {
+		for until := time.Now().Add(enterTime); isDir(dir); time.Sleep(50 * time.Millisecond) {
+			release, err := gitDir{root: dir}.hold(ctx, syscall.LOCK_SH)
+			switch {
+			case err == nil && isDir(dir):
+				return dir, release, nil
+			case err == nil: // it went just now
+				release()
+			case !say.Ours(err): // nobody else can lock it either
+				return dir, func() {}, nil
+			case time.Now().After(until):
+				return "", nil, err
+			}
+		}
+	}
+	return "", func() {}, nil
+}
+
 // changesBegin remembers what the checkout looked like before a turn.
 func (d *Daemon) changesBegin(ctx context.Context, sid domain.SessionID, root string) error {
-	lock := d.checkout(root)
-	lock.RLock() // half undone it is nothing to begin with
-	defer lock.RUnlock()
-	if err := d.journal.alone(ctx, sid); err != nil {
-		return err
-	}
-	// This goes before the look at who else is there, as with them. One look is
-	// before the snapshot, since some may be done by the end of it.
-	d.places.Store(sid, root)
-	if err := d.share(ctx, sid, root); err != nil {
+	if err := d.arrive(ctx, sid, root); err != nil {
 		return err
 	}
 	g, n := asTheyAre(ctx, root)
@@ -87,15 +102,15 @@ func (d *Daemon) changesBegin(ctx context.Context, sid domain.SessionID, root st
 		return err
 	}
 	if n.Why == "" {
-		if err := n.look(ctx, g); err != nil {
+		known, err := n.look(ctx, g)
+		if err != nil {
 			Log.Printf("%q cannot offer to undo this turn of %s: %v", d.cfg.NodeName, sid, err)
 			n.Why = whyUnknown
 		}
+		d.known.Store(sid, known)
 	}
-	if err := d.journal.began(ctx, sid, root, n); err != nil {
-		return err
-	}
-	return d.share(ctx, sid, root)
+	n.Began = time.Now()
+	return d.journal.began(ctx, sid, root, n)
 }
 
 func (d *Daemon) turnIndex(sid domain.SessionID) string {
@@ -118,6 +133,8 @@ func (d *Daemon) changesEnd(ctx context.Context, sid domain.SessionID, late bool
 	if err != nil {
 		return err
 	}
+	found, _ := d.known.LoadAndDelete(sid)
+	known, _ := found.(map[uint64]bool)
 	g := n.dir(c.root)
 	g.index = d.turnIndex(sid)
 	if _, err := os.Stat(g.index); err != nil {
@@ -151,7 +168,7 @@ func (d *Daemon) changesEnd(ctx context.Context, sid domain.SessionID, late bool
 			n.Why = cmp.Or(n.Why, whyLate)
 		}
 		if n.Why = cmp.Or(n.Why, g.unfinished(ctx)); n.Why == "" {
-			if err := n.leave(ctx, g, ended); err != nil {
+			if err := n.leave(ctx, g, ended, known); err != nil {
 				Log.Printf("%q cannot offer to undo this turn of %s: %v", d.cfg.NodeName, sid, err)
 				n.Why = whyUnknown
 			}
