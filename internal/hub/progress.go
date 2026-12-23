@@ -75,7 +75,7 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 		return p, e
 	}
 	p.Owner = append(p.Owner, missed...)
-	waits, e := runsThatWait(ctx, h)
+	waits, waiting, e := runsThatWait(ctx, h)
 	if e != nil {
 		return p, e
 	}
@@ -93,9 +93,8 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 	}
 	tm := map[domain.ThreadID]domain.Thread{}
 	running := map[domain.MissionID]domain.Thread{}
-	waiting := map[domain.ThreadID]bool{}
 	for _, r := range waits {
-		if waiting[r.Thread] = true; r.Mission == "" { // or the card of the goal says how that goes
+		if r.Mission == "" { // or the card of the goal says how that goes
 			p.Waiting = append(p.Waiting, r)
 		}
 	}

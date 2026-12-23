@@ -640,7 +640,7 @@ func asFollowup(ctx context.Context, h *Hub, it store.MissionMailboxItem) (store
 	for _, a := range m.Attachments {
 		req.AssetIDs = append(req.AssetIDs, a.ID)
 	}
-	f := store.Followup{ID: domain.NewID("flw"), ThreadID: it.ThreadID, Key: m.ExternalMsgID, Text: turn.text, Status: store.FollowupHeld, At: m.CreatedAt, Message: m.ID, Request: pack(req)}
+	f := store.Followup{ID: domain.NewID("flw"), ThreadID: it.ThreadID, Key: m.ExternalMsgID, Text: turn.text, Status: store.FollowupHeld, At: turn.asked, Message: m.ID, Request: pack(req)}
 	return f, h.store.AddFollowup(ctx, f)
 }
 
