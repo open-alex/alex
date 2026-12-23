@@ -52,7 +52,7 @@ func copyRepo(ctx context.Context, repo, rev, dest string, within []string) (out
 	} else if top, err := os.Stat(facts[0]); err != nil || !os.SameFile(named, top) {
 		return out, say.Errorf("profile 里写的目录不是一个仓库的最上层")
 	}
-	if !allWithin(within, common, objects) {
+	if !allWithin(within, common) {
 		return out, errOutsideGrant()
 	}
 	if text, err = gitRun(ctx, repo, "rev-parse", "--verify", "--end-of-options", rev+"^{commit}"); err != nil {
@@ -90,7 +90,8 @@ func copyRepo(ctx context.Context, repo, rev, dest string, within []string) (out
 	if err = os.WriteFile(filepath.Join(tmp, "objects", "info", "alternates"), []byte(objects+"\n"), 0600); err != nil {
 		return out, err
 	}
-	// It can borrow in turn, from repositories that were never named.
+	// They need not be where the repository is, and it can borrow in turn, from
+	// others that were never named.
 	lent, err := git("count-objects", "-v")
 	if err != nil {
 		return out, err

@@ -239,13 +239,15 @@ func TestRepoCopyStaysWithin(t *testing.T) {
 	link(filepath.Join(private, ".git"), in("linked away/.git"))
 	git("init", "--quiet", in("other tree"))
 	git("-C", in("other tree"), "config", "core.worktree", private)
-	git("init", "--quiet", in("other files"))
-	if err := os.RemoveAll(in("other files/.git/objects")); err != nil {
-		t.Fatal(err)
+	for repo, files := range map[string]string{in("other files"): private, filepath.Join(root, "outside"): app} {
+		git("init", "--quiet", repo)
+		if err := os.RemoveAll(filepath.Join(repo, ".git/objects")); err != nil {
+			t.Fatal(err)
+		}
+		link(filepath.Join(files, ".git/objects"), filepath.Join(repo, ".git/objects"))
+		write(filepath.Join(repo, ".git/HEAD"), revision(t, files)+"\n")
 	}
-	link(filepath.Join(private, ".git/objects"), in("other files/.git/objects"))
-	write(in("other files/.git/refs/heads/main"), revision(t, private)+"\n")
-	write(in("other files/.git/HEAD"), "ref: refs/heads/main\n")
+	write(in("only files/.git"), "gitdir: "+filepath.Join(root, "outside/.git")+"\n")
 	link(app, filepath.Join(root, "by another name"))
 
 	for _, c := range []struct {
@@ -266,6 +268,7 @@ func TestRepoCopyStaysWithin(t *testing.T) {
 		{in("leads away"), true, false}, // there the owner can only have meant it
 		{in("linked away"), true, false},
 		{in("other files"), true, false},
+		{in("only files"), true, false},
 		{filepath.Join(app, "part"), false, false},
 		{filepath.Join(app, ".git"), false, false},
 		{in("other tree"), false, false},

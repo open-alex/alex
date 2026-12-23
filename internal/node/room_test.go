@@ -156,7 +156,7 @@ func TestRoom(t *testing.T) {
 		for _, pair := range env {
 			name, value, _ := strings.Cut(pair, "=")
 			names = append(names, name)
-			if strings.Contains(value, "MARK-") {
+			if strings.Contains(value, "MARK-") || strings.Contains(value, l.home) {
 				t.Errorf("%s: %s", c.harness, pair)
 			}
 		}
