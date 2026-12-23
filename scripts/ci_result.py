@@ -31,7 +31,8 @@ def gh(*command):
 
 
 def latest(commit):
-    found = json.loads(gh("run", "list", "--workflow", "ci.yml", "--commit", commit, "--limit", "1", "--json", "databaseId,status,conclusion,url"))
+    # 只看推送后的检查。合并请求的检查也挂在这个提交名下，跑的却是它和目标分支合起来的样子。
+    found = json.loads(gh("run", "list", "--workflow", "ci.yml", "--event", "push", "--commit", commit, "--limit", "1", "--json", "databaseId,status,conclusion,url"))
     return found[0] if found else None
 
 

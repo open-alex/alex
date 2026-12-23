@@ -252,35 +252,39 @@ def free_to_switch(site, now, broken, interrupt):
 # 回归跑在 macOS 上。两边不一样时，只看回归发现不了。Linux 那一份在本机的容器里或 GitHub 上跑。
 
 
-def on_linux(evidence, commit):
-    """这个提交在 Linux 上通过没有，和一句说明。只认本机通过，或者本机没跑而 GitHub 上通过；跑挂了直接停下。"""
-    folder = evidence / "linux"
+def in_container(evidence, commit):
+    """这个提交在本机的 Linux 容器里怎么样：passed、failed 或 not_run，和原因。"""
     try:
-        here = json.loads((folder / "result.json").read_text())
+        here = json.loads((evidence / "linux/result.json").read_text())
         result, reason, tested = here["result"], here["reason"], here["commit"]
-        require(result in ("passed", "failed", "not_run"), "")
-    except (OSError, ValueError, KeyError, TypeError, Stop):
-        result, reason, tested = "not_run", "没有留下结果", commit
-    if tested != commit:
-        result, reason = "not_run", f"跑的是另一个提交 {tested[:8]}"
-    require(result != "failed", f"候选提交在本机的 Linux 容器里没有通过：{reason}。详情在证据目录的 linux.log，重跑用 bash tests/linux.sh {folder}。正式站没有动")
+    except (OSError, ValueError, KeyError, TypeError):
+        result = None
+    if result not in ("passed", "failed", "not_run"):
+        return "not_run", "没有留下结果"
+    return (result, reason) if tested == commit else ("not_run", f"跑的是另一个提交 {tested[:8]}")
+
+
+def on_github(evidence, commit):
+    """GitHub 上跑完并通过没有，和一句说明。明确没通过就停下：正式站停着也一样，没有开关能放行。"""
+    try:
+        found = ci_result.latest(commit)
+    except ci_result.Unknown as error:
+        return False, f"GitHub 上查不到：{error}"
+    both = "本机的 Linux 容器里却通过了，两边不一致，先查清原因。" if in_container(evidence, commit)[0] == "passed" else ""
+    require(not ci_result.failed(found), found and f"{ci_result.verdict(commit, found)}\n{both}正式站没有动。这个提交不能换，加什么开关都一样。修好后换新的提交；确认是 GitHub 那边出了岔子，就在 GitHub 上重跑到通过。")
+    if found and found["status"] == "completed":
+        return True, f"GitHub 上通过了：{found['url']}"
+    return False, "GitHub 上还没跑完" if found else "GitHub 上还没有这个提交"
+
+
+def on_linux(evidence, commit):
+    """这个提交在 Linux 上通过没有，和一句说明。只认本机通过，或者本机没跑而 GitHub 上通过。哪一边跑挂了都直接停下。"""
+    result, reason = in_container(evidence, commit)
+    require(result != "failed", f"候选提交在本机的 Linux 容器里没有通过：{reason}。详情在证据目录的 linux.log，重跑用 bash tests/linux.sh {evidence / 'linux'}。正式站没有动")
+    passed, there = on_github(evidence, commit)
     if result == "passed":
         return True, "Linux：本机跑过，通过。"
-    try:
-        found = ci_result.latest(commit)
-        there = "GitHub 上还没有这个提交" if not found else "GitHub 上还没跑完" if found["status"] != "completed" else "GitHub 上没有通过" if ci_result.failed(found) else ""
-    except ci_result.Unknown as error:
-        there = f"GitHub 上查不到：{error}"
-    return not there, f"Linux：本机没有跑（{reason}），" + (there or f"GitHub 上通过了：{found['url']}") + "。"
-
-
-def not_known_to_fail(commit):
-    """换之前：已经知道 GitHub 上没过就不换，哪怕本机的 Linux 容器里过了。"""
-    try:
-        found = ci_result.latest(commit)
-    except ci_result.Unknown:
-        found = None
-    require(not ci_result.failed(found), found and ci_result.verdict(commit, found) + "\n正式站没有动。")
+    return passed, f"Linux：本机没有跑（{reason}），{there}。"
 
 
 def seen_on_github(commit):
@@ -408,8 +412,6 @@ def check(site, evidence, last, keep, interrupt, without_linux):
         return None
     ancestor = subprocess.run(["git", "-C", str(REPO), "merge-base", "--is-ancestor", installed, commit], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     require(ancestor.returncode == 0, f"候选提交 {commit[:8]} 不包含正式站现在的提交 {installed[:8]}，换过去会丢掉已经上线的改动")
-    if not broken:
-        not_known_to_fail(commit)
     proven, linux = on_linux(evidence, commit)
     if not proven and without_linux:
         linux += "没有 Linux 的结果，加了 --without-linux，照样换。"
@@ -429,11 +431,12 @@ def check(site, evidence, last, keep, interrupt, without_linux):
         shutil.copy2(program, new)
         found = record["trial"] = rehearse(site, new, commit, trial)
         if keep:
+            on_github(evidence, commit)  # 刚才没查到、没跑完的，试装这一会儿可能有了结果
             os.replace(trial / "before.zip", folder / "before.zip")
         passed = True
     except Exception as error:
         record["reason"] = str(error)
-        raise Stop(f"试装没有通过，正式站没有动：{error}")
+        raise Stop(f"试装{'通过了，但不能换' if 'trial' in record else '没有通过，正式站没有动'}：{error}")
     finally:
         shutil.rmtree(trial, ignore_errors=True)
         if not (keep and passed):
@@ -542,6 +545,9 @@ def update_device(site, device, program, commit, interrupt):
 
 
 def update_devices(site, program, commit, interrupt):
+    if site.remotes:
+        with contextlib.suppress(ci_result.Unknown):
+            require(not ci_result.failed(ci_result.latest(commit)), "这个提交在 GitHub 上没有通过，其他设备不更新。")
     left = []
     for device in site.remotes:
         try:
@@ -557,7 +563,7 @@ def main():
     parser.add_argument("--site", required=True, help="本机登记文件，放在仓库外；格式见 scripts/release.example.json")
     parser.add_argument("--evidence", type=Path, required=True, help="make regression 的证据目录")
     parser.add_argument("--interrupt", action="store_true", help="打断还在跑、排队或等审批的事")
-    parser.add_argument("--without-linux", action="store_true", help="没有 Linux 上的结果也换，只用于急修")
+    parser.add_argument("--without-linux", action="store_true", help="没有 Linux 上的结果也换，只用于急修。明确没通过的不放行")
     parser.add_argument("action", nargs="?", choices=("check", "apply"), default="check")
     args = parser.parse_args()
     os.umask(0o077)

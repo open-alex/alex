@@ -188,7 +188,7 @@ func newStation(t *testing.T) *station {
 	s.write("fake/ssh", "#!/bin/sh\nwhile [ $# -gt 1 ]; do shift; done\nexec sh -c \"$1\"\n")
 	s.write("fake/scp", "#!/bin/sh\nwhile [ $# -gt 2 ]; do shift; done\nexec cp \"$1\" \"${2#*:}\"\n")
 	s.write("fake/launch", fakeLaunch)
-	s.write("fake/gh", "#!/bin/sh\ncat \"$FAKE_SERVICES/../github-$2\"\n")
+	s.write("fake/gh", fakeGitHub)
 	s.onGitHub("completed", "success")
 	s.agent("hub", s.home, s.program, "hub", "serve", "--addr", address, "--local-node=false")
 	s.agent("node", s.home, s.program, "node", "up", "--name", "workstation", "--harnesses", "fake", "--hub-url", s.url)
@@ -291,6 +291,26 @@ if [ -n "$call" ] && [ "$call" = "$KILL_AT" ]; then
 fi
 exit 0
 `
+
+// The checks of a pull request ran on another state than its commit, and here they
+// failed. The first look may get another answer than the ones after it.
+const fakeGitHub = `#!/bin/sh
+cd "$FAKE_SERVICES/.." || exit 1
+if [ "$2" = list ]; then
+	case " $* " in *" --event push "*) ;; *) echo '[{"databaseId":8,"status":"completed","conclusion":"failure","url":"https://example.invalid/pull/8"}]'; exit ;; esac
+	if [ -e github-first ]; then
+		first=$(cat github-first)
+		rm github-first
+		[ -n "$first" ] || { echo 'error connecting to api.github.com' >&2; exit 1; }
+		echo "$first"
+		exit
+	fi
+fi
+[ -s "github-$2" ] || { echo 'error connecting to api.github.com' >&2; exit 1; }
+cat "github-$2"
+`
+
+const githubPending = `[{"databaseId":7,"status":"in_progress","conclusion":"","url":"https://example.invalid/runs/7"}]`
 
 // What launchd reads from a plist: which program, with which environment.
 const fakeLaunch = `#!/usr/bin/env python3
@@ -844,13 +864,19 @@ func TestReleaseUpdatesTheOtherDevice(t *testing.T) {
 	// One that went to sleep keeps the connection and never answers. It does not
 	// keep the outcome on GitHub from being looked at either.
 	s.write("fake/ssh", "#!/bin/sh\nexec sleep 60\n")
+	s.write("github-first", githubPending)
 	s.onGitHub("completed", "failure")
 	if out, err = s.release("", 30, "--evidence", evidence, "apply"); err == nil {
 		t.Error("a sleeping device is reported as done")
 	}
 	s.expect(out, "laptop 没有更新", "没有回音", "GitHub 上的检查没有通过", "TestOnLinux")
-	s.onGitHub("completed", "success")
 	s.write("fake/ssh", online)
+	// The station has it already. It goes no further.
+	if out, err = s.release("", 30, "--evidence", evidence, "apply"); err == nil || s.programs()["laptop"] != built.old {
+		t.Error("the laptop got what is known to fail on GitHub")
+	}
+	s.expect(out, "其他设备不更新", "GitHub 上的检查没有通过")
+	s.onGitHub("completed", "success")
 	// Without this line the new program would not find who this device is.
 	agent := s.read("agents/" + service + ".plist")
 	s.agent("laptop", "", program)
@@ -1065,5 +1091,57 @@ func TestReleaseNeedsAWordFromLinux(t *testing.T) {
 	s.expectLive(built.next)
 	if _, record := s.record(); !strings.Contains(fmt.Sprint(record["linux"]), "容器服务没有开") {
 		t.Errorf("not in the record: %v", record)
+	}
+}
+
+// What is known to fail on GitHub goes nowhere, whatever state the station is in
+// and whatever the owner is told to add to the command.
+func TestReleaseNeverTakesWhatFailedOnGitHub(t *testing.T) {
+	for _, tc := range []struct {
+		name             string
+		down, unfinished bool
+		here, first      string
+		more             []string
+	}{
+		{"the station is down", true, false, "not_run", "", []string{"--without-linux"}},
+		{"the station is down and it passed here", true, false, "passed", "", nil},
+		{"the last release did not finish", false, true, "not_run", "", []string{"--without-linux"}},
+		{"the last release did not finish and it passed here", false, true, "passed", "", nil},
+		{"the first look got no answer", false, false, "not_run", "offline", []string{"--without-linux"}},
+		{"it failed during the trial", false, false, "passed", githubPending, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newStation(t)
+			evidence := s.evidence(built.update, built.next)
+			s.write(filepath.Join(filepath.Base(evidence), "linux/result.json"), fmt.Sprintf(`{"result":%q,"reason":"容器服务没有开","commit":%q}`, tc.here, built.next))
+			s.onGitHub("completed", "failure")
+			if tc.first == "offline" { // the answer after it is the one that counts
+				s.write("github-first", "")
+			} else if tc.first != "" {
+				s.write("github-first", tc.first)
+			}
+			if tc.unfinished {
+				s.write("records/20260101-000000-before/record.json", `{"phase":"failed"}`)
+			}
+			if tc.down {
+				s.must("launchctl", "bootout", "gui/0/"+label+"hub")
+				s.eventually("the Hub is down", func() bool { _, err := os.Stat(filepath.Join(s.services, label+"hub.pid")); return err != nil })
+			}
+			calls := s.calls()
+			out, err := s.release("", 30, append([]string{"--evidence", evidence, "apply"}, tc.more...)...)
+			if err == nil {
+				t.Error("released what is known to fail on GitHub")
+			}
+			s.expect(out, "GitHub 上的检查没有通过", "TestOnLinux", "正式站没有动")
+			if both := strings.Contains(out, "两边不一致"); both != (tc.here == "passed") {
+				t.Errorf("says that the two disagree: %v", both)
+			}
+			if left, _ := exec.Command("cmp", s.program, built.hub).CombinedOutput(); len(left) != 0 || s.calls() != calls {
+				t.Errorf("the station was touched: %s\n%s", left, s.calls())
+			}
+			if left := s.copies(); len(left) != 0 {
+				t.Errorf("private copies left behind: %v", left)
+			}
+		})
 	}
 }
