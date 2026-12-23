@@ -18,12 +18,21 @@ export async function until(what, seconds, check) {
   throw Error(`${seconds} 秒没等到：${what}`);
 }
 
-// 首页说的话由分类器听。替身阶段用假的判断服务，按下面这张表答；跑真的要用 LIVE_CLASSIFIER 写明地址和模型。
+// 首页说的话由分类器听。替身阶段用假的判断服务，按下面这两张表答；跑真的要用 LIVE_CLASSIFIER 写明地址和模型，写了替身阶段也用它。
 const heard = {
   "现在在做什么": ["overall"],
   "停一下": ["stop", "先定下端口"],
   "停一下迁移旧仓库历史那件": ["stop", "迁移旧仓库历史"],
   "端口定为 47312 接着做，运行 sh try-2.sh": ["say", "端口定为 47312"],
+};
+// 哪句话点了哪台设备、哪个项目。写的是选项说明里要找得到的字，设备没填别名、没带标签就对不上。
+const named = {
+  "整理会议纪要，派发到 mbp 上去，运行 sh try-1.sh": "mbp",
+  "在 mbp 上跑一下压测，运行 sh try-2.sh": "mbp",
+  "派发到 mbp 上去，运行 sh try-4.sh": "mbp",
+  "找台有显示器的设备，运行 sh try-2.sh": "display=yes",
+  "账单服务项目里运行 sh try-2.sh": "账单服务",
+  "登录网关项目里运行 sh try-2.sh": "登录网关",
 };
 export const UNHEARD = { state: "没跑", detail: "没有能用的分类器，这句话没人听得懂。用 LIVE_CLASSIFIER 写明地址和模型，见 README" };
 
@@ -113,7 +122,7 @@ export async function open({ binary, cli, target, login, cap, ledger, records })
       await api("tiers/workhorse", { candidates: [{ harness, effort: "low" }], is_default: true }, "PUT");
       // Claude 的默认档每条命令都要问，长任务要用完全放行；工作目录是空的临时目录。
       if (cli === "claude") await api("config", { default_permission: "bypass" }, "PATCH");
-      if (!login) service = await decider(heard);
+      if (!login && !process.env.LIVE_CLASSIFIER) service = await decider(heard, undefined, named);
       const [endpoint, model] = service ? [service.url, "stand-in"] : (process.env.LIVE_CLASSIFIER ?? "").split(" ");
       if (endpoint) {
         const { candidates: [{ id }] } = await api("classifier", { on: true, candidates: [{ endpoint, model }] }, "PUT");

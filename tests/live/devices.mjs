@@ -76,11 +76,10 @@ async function told(t) {
   const see = async (how, job, sent) => { const run = await landed(t, job, sent); seen.push([run?.device === "far", `${how}：${place(run)}`]); return sent; };
   await see("首页说「派发到 mbp 上去」", "try-1", await home(t, "整理会议纪要，派发到 mbp 上去，运行 sh try-1.sh"));
   await see("首页说「在 mbp 上跑」", "try-2", await home(t, "在 mbp 上跑一下压测，运行 sh try-2.sh"));
-  await see("飞书说「派发到 mbp 上去」", "try-3", await feishu(t, "清理过期镜像，派发到 mbp 上去，运行 sh try-3.sh"));
   const { thread_id } = await say(t, { prompt: "核对账单口径，先说思路", node: "local" });
   await settled(t, thread_id);
   await see("本机的对话里说「派发到 mbp 上去」", "try-4", await chat(t, "派发到 mbp 上去，运行 sh try-4.sh", thread_id));
-  return { told: judge(seen) };
+  return { told: judge(seen), toldFeishu: { state: "没跑", detail: "只听你本人的话选设备，这里的飞书模拟端证明不了是你，要在真的飞书里说一次" } };
 }
 
 async function fit(t) {
@@ -268,7 +267,7 @@ const plan = [
   { run: project("farRepo", "账单服务"), name: "farRepo", items: { farRepo: "仓库只在第二台的项目，派到第二台" } },
   { run: project("nearRepo", "登录网关"), name: "nearRepo", items: { nearRepo: "仓库只在本机的项目，派到本机" } },
   { run: nowhere, name: "noRepo", items: { noRepo: "哪台都没有这个目录时说清楚" } },
-  { run: told, name: "told", items: { told: "说派到 mbp，就去 mbp" } },
+  { run: told, name: "told", items: { told: "说派到 mbp，就去 mbp", toldFeishu: "在飞书说派到 mbp，就去 mbp" } },
   { run: fit, name: "fit", items: { label: "指定标签，去对的那台", labelTold: "说「有显示器的」，去对的那台", harness: "只有一台装了的执行器，去那台", unfit: "没有合适的设备，说明缺什么" } },
   { run: follow, name: "follow", items: { page: "对话页接着说，留在原来的设备", home: "首页接着说，留在原来的设备", feishu: "飞书接着说，留在原来的设备" } },
   { run: stop, name: "stop", items: { button: "点停止，第二台的进程真的停", words: "说停一下，第二台的进程真的停" } },
@@ -383,7 +382,7 @@ async function rig(step, binary, dir) {
   await t.start();
   t.url = "http://" + (await t.api("status")).listen_addr;
   t.far.link = t.link = await door(new URL(t.url).port);
-  const { token } = await t.api("nodes/pair", { name: FAR, labels: { display: "yes" } });
+  const { token } = await t.api("nodes/pair", { name: FAR, labels: { display: "yes", alias: "mbp" } });
   const shims = await Promise.all(["codex", "claude"].map(async name => {
     const real = live && (await away(`PATH=${PATH} command -v ${name}`).catch(() => "")).trim();
     const text = step.stuck ? "#!/bin/sh\nexec sleep 100000\n" : live && name !== cli ? "#!/bin/sh\nexit 1\n"
