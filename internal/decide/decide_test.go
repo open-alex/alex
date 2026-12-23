@@ -137,7 +137,7 @@ func TestClean(t *testing.T) {
 func TestCasesAreSound(t *testing.T) {
 	try, stops := 0, 0
 	for _, c := range Cases() {
-		if len(c.Options) < 4 {
+		if len(c.Options) < 3 {
 			t.Errorf("%s: no options", c.Say)
 		}
 		if !slices.ContainsFunc(c.Options, func(o Option) bool { return slices.Contains(c.Want, o.ID) }) {
@@ -150,7 +150,7 @@ func TestCasesAreSound(t *testing.T) {
 			}
 		}
 	}
-	if len(Cases()) < 181 || try != 20 || stops < 5 || stops > 10 {
+	if len(Cases()) < 270 || try != 20 || stops < 5 || stops > 10 {
 		t.Fatalf("%d cases, %d to try, %d of them stop", len(Cases()), try, stops)
 	}
 }
@@ -159,9 +159,10 @@ func TestSettled(t *testing.T) {
 	for _, tc := range []struct {
 		choice string
 		sure   float64
+		busy   bool
 		want   bool
-	}{{"say_T1", .7, true}, {"say_T1", .69, false}, {"stop_T1", .94, false}, {"stop_T1", .95, true}, {StopAll, .94, false}, {New, .7, true}, {Overall, .7, true}, {Unclear, 1, false}, {Which, 1, false}, {Chat, .7, true}} {
-		if got := Settled(Answer{Choice: tc.choice, Sure: tc.sure}); got != tc.want {
+	}{{"say_T1", .51, false, true}, {"say_T1", .5, false, false}, {"say_T1", .7, true, true}, {"say_T1", .69, true, false}, {"stop_T1", .94, true, false}, {"stop_T1", .95, true, true}, {StopAll, .94, false, false}, {New, .51, false, true}, {Overall, .51, false, true}, {Unclear, 1, false, false}, {Which, 1, false, false}, {Chat, .51, false, true}} {
+		if got := Settled(Answer{Choice: tc.choice, Sure: tc.sure}, tc.busy); got != tc.want {
 			t.Errorf("%+v: got %v", tc, got)
 		}
 	}
@@ -169,16 +170,16 @@ func TestSettled(t *testing.T) {
 
 // Torn only between small talk and something new, Alex goes ahead.
 func TestSmallTalkOrNewIsNoReasonToAsk(t *testing.T) {
-	if !Settled(Answer{Choice: Chat, Sure: .5, Odds: map[string]float64{Chat: .5, New: .45}}) || Settled(Answer{Choice: New, Sure: .5, Odds: map[string]float64{New: .5, "say_T1": .5}}) {
+	if !Settled(Answer{Choice: Chat, Sure: .4, Odds: map[string]float64{Chat: .4, New: .35, "say_T1": .25}}, false) || Settled(Answer{Choice: New, Sure: .5, Odds: map[string]float64{New: .5, "say_T1": .5}}, false) {
 		t.Fatal("asks at the wrong time")
 	}
 }
 
 // Which of two running tasks is to stop gets asked once more, and only then.
 func TestAskAgainWhichToStop(t *testing.T) {
-	two := Route([]Talk{{ID: "T1", Title: "迁移", Running: true}, {ID: "T2", Title: "迁移"}, {ID: "T3", Title: "报表", Running: true}}, "停一下迁移那件")
+	two := Route([]Talk{{ID: "T1", Title: "迁移", Running: true}, {ID: "T2", Title: "迁移"}, {ID: "T3", Title: "报表", Running: true}}, Just{}, "停一下迁移那件")
 	two.Also = Where([]Spot{{ID: "D1"}}, nil, "")
-	one := Route([]Talk{{ID: "T1", Title: "迁移", Running: true}, {ID: "T2", Title: "迁移"}}, "停一下迁移那件")
+	one := Route([]Talk{{ID: "T1", Title: "迁移", Running: true}, {ID: "T2", Title: "迁移"}}, Just{}, "停一下迁移那件")
 	split := Answer{Choice: "stop_T1", Sure: 0.8, Odds: map[string]float64{"stop_T1": 0.8, Unclear: 0.17, "say_T2": 0.03}, Input: 10, Also: map[string]Answer{Device: {Choice: "D1"}}}
 	for name, c := range map[string]struct {
 		q             Question
@@ -363,7 +364,8 @@ func TestReadSeveral(t *testing.T) {
 
 // Asks a real model all the invented sentences, in the exact words Alex uses.
 // ALEX_DECIDE_URL and ALEX_DECIDE_MODEL name it, ALEX_DECIDE_KEY_FILE holds its
-// key if it needs one.
+// key if it needs one. ALEX_DECIDE_ONLY picks the sentences or worlds that
+// contain it: the whole set takes minutes on a model that is also in use.
 func live(t *testing.T) Endpoint {
 	e := Endpoint{URL: os.Getenv("ALEX_DECIDE_URL"), Model: os.Getenv("ALEX_DECIDE_MODEL")}
 	if e.URL == "" {
@@ -396,6 +398,9 @@ func liveRoutes(t *testing.T, along bool) {
 	var took []time.Duration
 	var off []string
 	for _, c := range Cases() {
+		if !strings.Contains(c.World+" "+c.Say, os.Getenv("ALEX_DECIDE_ONLY")) {
+			continue
+		}
 		if along {
 			c.Also = Where(w.Devices, w.Projects, c.Say)
 		}
@@ -408,9 +413,9 @@ func liveRoutes(t *testing.T, along bool) {
 		if c.Right(a) {
 			right++
 		} else {
-			off = append(off, fmt.Sprintf("%s → %s %.2f，应为 %v", c.Say, a.Choice, a.Sure, c.Want))
+			off = append(off, fmt.Sprintf("[%s] %s → %s %.2f，应为 %v %v", c.World, c.Say, a.Choice, a.Sure, c.Want, a.Odds))
 		}
-		if Settled(a) {
+		if c.Settled(a) {
 			did++
 			if !c.Right(a) {
 				wrong++
@@ -494,7 +499,7 @@ func TestQuestionShape(t *testing.T) {
 	if err != nil || string(b) != "{}" {
 		t.Fatalf("%s %v", b, err)
 	}
-	q := Route([]Talk{{ID: "T1", Title: "一", Running: true}, {ID: "T2", Title: "二"}}, "停")
+	q := Route([]Talk{{ID: "T1", Title: "一", Running: true}, {ID: "T2", Title: "二"}}, Just{}, "停")
 	var ids []string
 	for _, o := range q.Options {
 		ids = append(ids, o.ID)

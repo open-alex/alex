@@ -255,13 +255,14 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 			return askWhere(ctx, h, req, log, places, *ask)
 		}
 		if c.On && mine {
-			said, where := talks(ctx, h, near), placesToName(ctx, h, req, "")
+			said, just := talks(ctx, h, near)
+			where := placesToName(ctx, h, req, "")
 			v, err := choose(ctx, h, c, func(stops bool) decide.Question {
 				list := slices.Clone(said)
 				for i := range list {
 					list[i].Running = list[i].Running && stops
 				}
-				q := decide.Route(list, req.Prompt)
+				q := decide.Route(list, just, req.Prompt)
 				q.Also = where.asked
 				q.Options = slices.DeleteFunc(q.Options, func(o decide.Option) bool {
 					verb, talk := decide.Target(o.ID)
@@ -276,16 +277,18 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 			log.Skipped, log.MS = v.skipped, v.took.Milliseconds()
 			if err == nil {
 				where.heed(&req, v.Also)
+				at := func(talk string) int { return slices.IndexFunc(said, func(t decide.Talk) bool { return t.ID == talk }) }
 				real := func(choice string) string {
 					verb, talk := decide.Target(choice)
-					if k := slices.IndexFunc(said, func(t decide.Talk) bool { return t.ID == talk }); k >= 0 {
+					if k := at(talk); k >= 0 {
 						return verb + "_" + string(near[k].ID)
 					}
 					return choice
 				}
 				log.By, log.Choice, log.Sure = v.by.label(), real(v.Choice), v.Sure
-				if !decide.Settled(v.Answer) {
-					return askWhere(ctx, h, req, log, places, asking(v.Answer, real, places, near))
+				_, talk := decide.Target(v.Choice)
+				if k := at(talk); !decide.Settled(v.Answer, k >= 0 && near[k].running) {
+					return askWhere(ctx, h, req, log, places, asking(v.Answer, real, places, near, at(just.In)))
 				}
 				choice, why = log.Choice, say.T("按意思判断")
 			}
@@ -442,8 +445,9 @@ type waiting struct {
 	Turns       []string       `json:"turns,omitempty"` // what was running, and all a stop is about
 }
 
-// asking turns an unsure answer into the few options worth showing.
-func asking(a decide.Answer, real func(string) string, places, near []place) RouteQuestion {
+// asking turns an unsure answer into the few options worth showing. The
+// conversation the owner was just in is one of them: last is its place in near.
+func asking(a decide.Answer, real func(string) string, places, near []place, last int) RouteQuestion {
 	var running []string
 	title := map[string]string{}
 	aside := map[string]bool{}
@@ -482,7 +486,9 @@ func asking(a decide.Answer, real func(string) string, places, near []place) Rou
 		}
 	}
 	verb, id := decide.Target(real(a.Choice))
+	most := 5
 	if verb == decide.Stop || verb == decide.StopAll || verb == decide.Unclear {
+		last = -1
 		q.Text = say.T("你是要停下在跑的事吗？现在都没有停，点一下：")
 		if verb != decide.Unclear {
 			add(real(a.Choice))
@@ -512,10 +518,16 @@ func asking(a decide.Answer, real func(string) string, places, near []place) Rou
 			}
 		}
 	}
+	if last >= 0 {
+		most = 4
+	}
 	for _, choice := range likely {
-		if len(q.Options) < 5 {
+		if len(q.Options) < most {
 			add(real(choice))
 		}
+	}
+	if last >= 0 {
+		add(decide.Say + "_" + string(near[last].ID))
 	}
 	add(decide.New)
 	return q

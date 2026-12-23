@@ -515,27 +515,45 @@ func tryClassifier(ctx context.Context, h *Hub, id string) (Classifier, error) {
 	return c, say.Errorf("这个候选刚才被改掉了，结果没有保存")
 }
 
-// talks puts conversations into the words the sentences were measured with.
-func talks(ctx context.Context, h *Hub, places []place) []decide.Talk {
-	out := make([]decide.Talk, 0, len(places))
+// talks puts conversations into the words the sentences were measured with, and
+// finds the one the owner just said something in.
+func talks(ctx context.Context, h *Hub, places []place) (out []decide.Talk, just decide.Just) {
+	last := h.now().Add(-time.Hour) // what was said longer ago is not what a "go on" is about
 	for i, p := range places {
 		t := decide.Talk{ID: fmt.Sprintf("T%d", i+1), Title: plainLabel(cleanThreadTitle(p.Title), 60), Status: standing(h.now(), p), Running: p.running}
 		msgs, _ := h.store.ListMessages(ctx, p.ID, 12)
 		for _, m := range slices.Backward(msgs) {
-			text := func() string {
-				return shorten(strings.Join(strings.Fields(store.RedactAndBoundPreview(cleanThreadTitle(m.Content), 1200)), " "), 160)
-			}
+			text := func() string { return forClassifier(cleanThreadTitle(m.Content)) }
 			switch {
 			case m.Recalled:
 			case m.SenderType == "user" && t.LastUser == "":
 				t.LastUser = text()
+				if m.CreatedAt.After(last) && slices.Contains([]string{"web", entryFeishu, "cli"}, m.SenderID) {
+					last, just.In = m.CreatedAt, t.ID
+				}
 			case m.SenderType == "assistant" && t.LastAssistant == "":
 				t.LastAssistant = text()
 			}
 		}
 		out = append(out, t)
 	}
-	return out
+	// A look at the progress is in none of them. Only the owner gets one.
+	routes, _ := h.store.RecentRoutes(ctx, 10)
+	for _, r := range routes {
+		if cmp.Or(r.Picked, r.Choice) != decide.Overall || !r.At.After(last) {
+			continue
+		}
+		msgs, _ := h.store.ListMessages(ctx, r.ThreadID, 12)
+		if k := slices.IndexFunc(msgs, func(m domain.Message) bool { return m.ExternalMsgID == r.Message && !m.Recalled }); k >= 0 {
+			just = decide.Just{In: decide.Overall, User: forClassifier(msgs[k].Content)}
+			break
+		}
+	}
+	return out, just
+}
+
+func forClassifier(text string) string {
+	return shorten(strings.Join(strings.Fields(store.RedactAndBoundPreview(text, 1200)), " "), 160)
 }
 
 func standing(now time.Time, p place) string {

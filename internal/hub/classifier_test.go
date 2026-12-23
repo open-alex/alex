@@ -2,6 +2,7 @@ package hub
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -121,7 +122,7 @@ func (d *decider) says(verb, about string, sure float64) {
 
 func option(means map[string]string, verb, about string) string {
 	for id, m := range means {
-		if about != "" && strings.HasPrefix(id, verb+"_T") && strings.HasSuffix(m, about) {
+		if about != "" && strings.HasPrefix(id, verb+"_T") && strings.Contains(m, about) {
 			return id
 		}
 	}
@@ -374,6 +375,95 @@ func TestAsksWhichMatterIsMeant(t *testing.T) {
 			if n := mac.count(protocol.MethodDispatchCommand); n != 3 {
 				t.Fatalf("answered before it was clear: %d", n)
 			}
+		})
+	}
+}
+
+// The sentences are measured with conversations made up for them. Those must read
+// like real ones, or the measurement says nothing about real use.
+func TestInventedConversationsReadLikeRealOnes(t *testing.T) {
+	now := time.Now()
+	real := map[string]bool{}
+	for _, status := range []string{"running", "waiting_approval", "failed", "interrupted", "completed"} {
+		for ago := time.Duration(0); ago < 72*time.Hour; ago += time.Minute {
+			real[standing(now, place{Thread: domain.Thread{Status: status, UpdatedAt: now.Add(-ago)}, running: status == "running"})] = true
+		}
+	}
+	for _, c := range decide.Cases() {
+		raw, _ := json.Marshal(c.State)
+		var state struct {
+			Talks []decide.Talk `json:"conversations"`
+		}
+		if err := json.Unmarshal(raw, &state); err != nil {
+			t.Fatal(err)
+		}
+		for _, talk := range state.Talks {
+			if !real[talk.Status] {
+				t.Errorf("%s: Alex never says %q", c.World, talk.Status)
+			}
+		}
+	}
+}
+
+// "No, the other one" means nothing without what came before it, whether that
+// was a conversation or a look at the progress.
+func TestClassifierHearsWhatWasJustSaid(t *testing.T) {
+	for name, tell := range ownerEntries {
+		t.Run(name, func(t *testing.T) {
+			h, mac := ownerDesk(t)
+			d := sorted(t, h)
+			first := chat(t, h, "整理值班手册", map[string]string{"harness": "cc"})
+			mac.rest(1)
+			chat(t, h, "核对发布清单", map[string]string{"harness": "cc"})
+			mac.rest(2)
+			heard := func(want string) {
+				t.Helper()
+				d.says(decide.Which, "", 0.99)
+				res := tell(t, h, "", "不对，我说的是另一个")
+				d.mu.Lock()
+				defer d.mu.Unlock()
+				var state struct {
+					Talks []decide.Talk `json:"conversations"`
+					Just  any           `json:"just_before"`
+				}
+				if err := json.Unmarshal([]byte(d.state[len(d.state)-1]), &state); err != nil {
+					t.Fatal(err)
+				}
+				got := fmt.Sprint(state.Just)
+				if just, ok := state.Just.(map[string]any); ok {
+					got = fmt.Sprint(just["user"], " in ", just["conversation"])
+				}
+				marked := 0
+				for i, talk := range state.Talks {
+					means := d.asked[len(d.asked)-1][decide.Say+"_"+talk.ID]
+					got = strings.ReplaceAll(got, talk.ID, talk.Title)
+					if in := strings.Contains(means, "here just now"); in != strings.HasSuffix(got, " in "+talk.Title) {
+						t.Errorf("%s: %s", got, means)
+					}
+					if strings.Contains(means, "before looking at the overall progress") {
+						if marked++; i > 0 {
+							t.Errorf("not the latest: %s", means)
+						}
+					}
+				}
+				if got != want || (marked == 1) != strings.HasSuffix(want, " in none") {
+					t.Fatalf("got %q, want %q", got, want)
+				}
+				if !strings.Contains(fmt.Sprint(res.Asking.Options), "核对发布清单") || !strings.Contains(fmt.Sprint(res.Asking.Options), "整理值班手册") {
+					t.Fatalf("%+v", res.Asking)
+				}
+			}
+			heard("核对发布清单 in 核对发布清单")
+			d.says(decide.Overall, "", 0.99)
+			if res := tell(t, h, "", "现在在做什么"); res.RouteAction != "status_reply" {
+				t.Fatalf("%+v", res)
+			}
+			heard("现在在做什么 in none")
+			chat(t, h, "值班电话换了", map[string]string{"thread_id": string(first.ThreadID)})
+			mac.rest(3)
+			heard("值班电话换了 in 整理值班手册")
+			h.nowFn = func() time.Time { return time.Now().Add(61 * time.Minute) }
+			heard("nothing in the last hour")
 		})
 	}
 }
