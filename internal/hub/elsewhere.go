@@ -49,6 +49,9 @@ func firstFit(ctx context.Context, h *Hub, req *SendRequest, try func() error) e
 
 // start begins a turn on the first device that fits.
 func start(ctx context.Context, h *Hub, req SendRequest) (res SendResult, err error) {
+	if err = goesBack(ctx, h, &req); err != nil {
+		return res, err
+	}
 	err = firstFit(ctx, h, &req, func() error {
 		res, err = h.startTurn(ctx, req)
 		return err

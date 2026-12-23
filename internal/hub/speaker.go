@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/say"
 )
 
 // speaker is who says something to Alex. Whoever lets it in fills this in once,
@@ -16,6 +17,9 @@ import (
 type speaker struct {
 	Name  string `json:"name,omitempty"`  // theOwner, itself, or somebody else: "cli", "principal:ops", "feishu", "model"
 	Helps bool   `json:"helps,omitempty"` // a model that is carrying out what the owner said
+	Token bool   `json:"token,omitempty"` // showed a token of his own, which no model has
+
+	unsure string // what to tell the owner where it could be him and nobody can say
 }
 
 const (
@@ -58,10 +62,15 @@ func whoSends(h *Hub, r *http.Request) speaker {
 		return speaker{Name: theOwner}
 	}
 	if p, err := h.ResolveRequestPrincipal(r.Context(), r); err == nil && p.Role != RoleOwner {
-		return speaker{Name: "principal:" + p.ID} // apart from the names Alex itself signs with
+		return speaker{Name: "principal:" + p.ID, Token: p.TokenHash != ""} // apart from the names Alex itself signs with
 	}
 	return speaker{Name: "cli"}
 }
+
+var (
+	accountChanged = say.Later("说这句话的飞书账号已经不是本人绑定的了。要办这件事，请本人在网页或现在的飞书账号里再说一遍")
+	wordsAreMixed  = say.Later("这一轮里不只本人说过话，分不清这是谁的意思。要改的话，请本人单独再说一遍")
+)
 
 // worksFor is who a session's running turn works for. It is the owner only while
 // he began the turn and said the last word in it.
@@ -82,6 +91,9 @@ func worksFor(ctx context.Context, h *Hub, sess domain.Session) speaker {
 	}
 	if len(names) == 1 {
 		return speaker{Name: names[0]}
+	}
+	if slices.Contains(names, theOwner) {
+		return speaker{unsure: wordsAreMixed}
 	}
 	return speaker{}
 }

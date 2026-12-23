@@ -431,17 +431,3 @@ func TestWhatOthersHaveWrittenDownIsNotTheOwners(t *testing.T) {
 		}
 	}
 }
-
-// After somebody else only read there, the owner goes on in a session that may
-// write. He changed no permission and is not told that he did.
-func TestTheOwnerIsToldWhoAskedInBetween(t *testing.T) {
-	h, cmds := ownerSite(t)
-	tid := speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "登录页用蓝色按钮"}, viaLocal).ThreadID
-	finishReply(t, h, nextDispatch(t, cmds))
-	speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "看看做到哪了", "thread_id": string(tid)}, noOwner)
-	finishReply(t, h, nextDispatch(t, cmds))
-	res := speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "再把边框去掉", "thread_id": string(tid)}, viaLocal)
-	if cmd := nextDispatch(t, cmds); cmd.PermissionMode != domain.PermDefault || !strings.Contains(res.Notice, "原因是上一轮是别人来问的") || !strings.Contains(cmd.LedgerBlock+cmd.PrefixBlock+cmd.UserPrompt, "登录页用蓝色按钮") {
-		t.Fatalf("mode=%s %q\n%s", cmd.PermissionMode, res.Notice, cmd.LedgerBlock)
-	}
-}

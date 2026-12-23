@@ -1296,6 +1296,8 @@
   "这一轮没做完，原因在原对话里。看过以后可以说下一步。": "This turn did not get done. The reason is in the original chat. Once you have seen it, say what is next.",
   "这个事项的目标只有本人能改，请在本人网页或本机终端里改": "Only the owner can change the goal of this mission, on the owner's web page or in a terminal on this machine",
   "这件事停着，只有本人能让它重新开始，请在网页的事项页上点「恢复并执行」": "This work stands still, and only the owner can start it again. On the page of the mission, press “Resume and run”",
+  "说这句话的飞书账号已经不是本人绑定的了。要办这件事，请本人在网页或现在的飞书账号里再说一遍": "The Feishu account that said this is not the owner's any more. To have this done, the owner needs to say it again on the web page or from the account that is linked now",
+  "这一轮里不只本人说过话，分不清这是谁的意思。要改的话，请本人单独再说一遍": "The owner is not the only one who said something in this turn, so it is not clear whose wish this is. To change it, the owner needs to say it once more, on its own",
   "这个候选刚才被改掉了，结果没有保存": "This candidate was changed just now, so the result was not saved",
   "这个候选还没保存": "This candidate has not been saved yet",
   "这个机器人用的角色改过或不在了，请到网页核对后再发一次": "The persona this bot used was changed or is gone. Check on the web page, then send it again",

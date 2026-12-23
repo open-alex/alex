@@ -125,7 +125,8 @@ func (g *MCPGateway) Handle(ctx context.Context, req protocol.MCPProxyRequest) p
 			return protocol.MCPProxyResponse{Reason: "session chat unavailable"}
 		}
 	}
-	if trustDomain == domain.TrustDomainOwner && g.hub != nil && lostOwner(ctx, g.hub, sess.ID) {
+	lost := trustDomain == domain.TrustDomainOwner && g.hub != nil && lostOwner(ctx, g.hub, sess.ID)
+	if lost {
 		trustDomain = domain.ExternalTrustDomain("former-account")
 	}
 	if th.PersonaID != "" {
@@ -184,6 +185,9 @@ func (g *MCPGateway) Handle(ctx context.Context, req protocol.MCPProxyRequest) p
 			ChatPersonaAllow: chatPersonaAllow,
 		},
 	)
+	if lost && decision.Action == protocol.ActionDeny {
+		decision.Reason = say.T(accountChanged)
+	}
 	if (isProjectTool(req.ToolName) || strings.HasPrefix(req.ToolName, "alex_extension_")) && (!g.hub.extensionOwner(sess) || len(req.Arguments) > 32768 || store.RedactAndBoundPreview(string(req.Arguments), 32768) != string(req.Arguments)) {
 		decision.Action = protocol.ActionDeny
 		decision.Reason = say.T("仅限本人网页主助理，禁止传入凭据")

@@ -172,7 +172,7 @@ func New(st *store.Store, vault *store.Vault, cfg Config) *Hub {
 			by:       aModel(ctx, h, from),
 			ThreadID: target.ThreadID,
 			Prompt:   message,
-			Channel:  "session_send",
+			Channel:  "session_send", PermissionMode: noWider(ctx, h, from, target.ThreadID),
 		})
 		if err != nil {
 			return nil, err
@@ -402,14 +402,7 @@ type SendResult struct {
 func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error) {
 	req.modelPrompt, req.Channel, req.ExternalChatID = cmp.Or(req.modelPrompt, req.Prompt), cmp.Or(req.Channel, "cli"), cmp.Or(req.ExternalChatID, "main")
 	rtCfg := h.GetRuntimeConfig(ctx)
-	if req.PermissionMode == "" {
-		if rtCfg.DefaultPermission != "" {
-			req.PermissionMode = domain.PermissionMode(rtCfg.DefaultPermission)
-		} else {
-			req.PermissionMode = domain.PermDefault
-		}
-	}
-	req.PermissionMode = domain.NormalizePermissionMode(req.PermissionMode)
+	req.PermissionMode = tierOf(ctx, h, req)
 	among, err := placeTurn(ctx, h, &req)
 	if err != nil {
 		return SendResult{}, err
@@ -874,6 +867,8 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 			h.releaseWorkdir(sess.ID)
 			return SendResult{}, err
 		}
+	} else if reuseExisting && owner {
+		note = meanwhile(ctx, h, handoff{thread: th, to: sess, said: words[0].ID, private: privateContext})
 	}
 	notice = cmp.Or(notice, sayAway(ctx, h, req, th, sess.ID, node.Name), req.reading.note(ctx, h, th, sess.ID, priorSess))
 	// A resumed CLI already has the transcript. Queue state, global alerts,

@@ -140,7 +140,7 @@ var doors = map[string]door{
 	// what anybody may say to Alex
 	"POST /api/v1/chat/send":                {who: whoeverSpeaks},
 	"POST /api/v1/intake/send":              {who: whoeverSpeaks},
-	"POST /api/v1/missions/{goal}/instruct": {who: whoeverSpeaks}, // naming another goal in it takes what revise takes
+	"POST /api/v1/missions/{goal}/instruct": {who: whoeverSpeaks}, // naming another goal in it, or starting the goal again, takes what revise takes
 
 	"POST /api/v1/missions":            {who: anybody, why: "a new goal, signed with the name of whoever sets it; only the owner ties it to a project or conversation"},
 	"POST /api/v1/assets":              {who: anybody, why: "a new file under a number of its own; it replaces nothing and starts nothing"},
@@ -209,17 +209,17 @@ func may(ctx context.Context, h *Hub, by speaker, it thing) reach {
 	case "words":
 		f, e := h.store.FollowupBy(ctx, it.id, "")
 		if err = e; err == nil {
-			whose = whoSays(ctx, h, unpack(f)).Name
+			whose = unpack(f).by.Name
 		}
 	case "plugin": // only somebody with a name has a list of what he may use
 		if strings.HasPrefix(by.Name, "principal:") {
 			return changes
 		}
 	case "approval":
-		// Alex's own tools ask for what is the owner's. And whoever has no token
+		// Alex's own tools ask for what is the owner's. And whoever shows no token
 		// could be the very model that asks.
 		tid, e := h.store.ApprovalThread(ctx, domain.ApprovalID(it.id))
-		if err = e; isToolAsk(domain.ApprovalID(it.id)) || !strings.HasPrefix(by.Name, "principal:") {
+		if err = e; isToolAsk(domain.ApprovalID(it.id)) || !by.Token {
 			return looks
 		} else if err == nil {
 			return may(ctx, h, by, thing{"thread", string(tid)})
@@ -244,6 +244,12 @@ var doorways = sync.OnceValue(func() *http.ServeMux {
 	return mux
 })
 
+func doorFor(method, path string) (pattern string, d door, listed bool) {
+	_, pattern = doorways().Handler(&http.Request{Method: method, URL: &url.URL{Path: path}})
+	d, listed = doors[pattern]
+	return pattern, d, listed
+}
+
 // thingIn is the thing a request is about, by the first {…} of its door.
 func thingIn(pattern, path string) thing {
 	_, pattern, _ = strings.Cut(pattern, " ")
@@ -261,13 +267,12 @@ func (h *Hub) Handler() http.Handler { return h.securityMiddleware(routes(h)) }
 
 // atTheDoor refuses a request that whoever sends it may not make.
 func atTheDoor(h *Hub, w http.ResponseWriter, r *http.Request) bool {
-	// Handlers take their paths apart after decoding, and some skip a slash too
-	// many. So this decodes first as well, and takes no such paths.
-	_, pattern := doorways().Handler(&http.Request{Method: r.Method, URL: &url.URL{Path: r.URL.Path}})
-	d, listed := doors[pattern]
-	if !listed && isRemoteReadRequest(r) {
+	if isRemoteReadRequest(r) {
 		return true
 	}
+	// Handlers take their paths apart after decoding, and some skip a slash too
+	// many. So this decodes first as well, and takes no such paths.
+	pattern, d, listed := doorFor(r.Method, r.URL.Path)
 	if !listed || strings.TrimSuffix(r.URL.Path, "/") != path.Clean(r.URL.Path) {
 		deviceLog.Printf("refused %s %q: nobody has said who may do that, see doors.go", r.Method, r.URL.Path)
 		http.Error(w, say.T("%s %s 没有执行：Alex 没有这个接口，或者还没有登记谁能用它（internal/hub/doors.go）", r.Method, r.URL.Path), http.StatusMethodNotAllowed)
@@ -299,10 +304,10 @@ func (d door) lets(ctx context.Context, h *Hub, r *http.Request, it thing) bool 
 
 // ownersToken tells whether a request carries the token of a registered owner. No
 // model can have that. Without one, being on this machine proves nothing: every
-// executor is.
+// executor is. Where one is registered, only the request that shows it gets here.
 func ownersToken(h *Hub, r *http.Request) bool {
 	p, err := h.ResolveRequestPrincipal(r.Context(), r)
-	return err == nil && p.Role == RoleOwner && p.TokenHash != "" && extractBearerToken(r) != ""
+	return err == nil && p.Role == RoleOwner && p.TokenHash != ""
 }
 
 // fromTheCommandLine is what the alex command says about itself.
@@ -365,8 +370,8 @@ func letsTool(ctx context.Context, h *Hub, sess domain.Session, th domain.Thread
 	if d.about == "task" {
 		it = thing{"task", in.Task}
 	}
-	if may(ctx, h, worksFor(ctx, h, sess), it) != changes {
-		return say.Errorf(d.say)
+	if by := worksFor(ctx, h, sess); may(ctx, h, by, it) != changes {
+		return say.Errorf(cmp.Or(by.unsure, d.say))
 	}
 	return nil
 }

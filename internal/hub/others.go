@@ -3,6 +3,8 @@ package hub
 import (
 	"cmp"
 	"context"
+	"database/sql"
+	"errors"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/say"
@@ -13,11 +15,12 @@ import (
 // goals. In a project that Alex looks after they only read, as nothing they made
 // it change there would be checked or committed.
 
-// reading is why a turn may only read there, and what the conversation has when
-// the owner goes on with it.
+// reading is what a turn of theirs leaves the owner's conversation with when he
+// goes on, and why it may only read, where it may not do more.
 type reading struct {
 	why  string
-	left domain.PermissionMode
+	left domain.PermissionMode // what he left it with
+	his  domain.SessionID      // the session he goes on in
 }
 
 // byOthers tells whether somebody goes on with work of the owner's who is not
@@ -39,14 +42,31 @@ func byOthers(ctx context.Context, h *Hub, req SendRequest) bool {
 }
 
 // follow has a goal go on in the conversation that works for it now. What others
-// begin under a goal of the owner's does not take the place of his.
+// say under a goal of the owner's changes nothing about it: neither where it goes
+// on, nor how far it is, nor what it asks him.
 func follow(ctx context.Context, h *Hub, req SendRequest, th domain.Thread, sess domain.Session) {
-	if th.MissionID != "" && byOthers(ctx, h, req) {
-		if c, err := h.store.Control(ctx, th.MissionID); err != nil || c.Thread != "" && c.Thread != th.ID {
-			return
-		}
+	if th.MissionID != "" && !byOthers(ctx, h, req) {
+		h.trackMissionTurn(ctx, th, sess)
 	}
-	h.trackMissionTurn(ctx, th, sess)
+}
+
+// goesBack has the owner go on in his own session after others asked something in
+// his conversation, also where nobody knows yet how theirs ended. What they set for
+// it, which the page repeats, goes with it.
+func goesBack(ctx context.Context, h *Hub, req *SendRequest) error {
+	last, err := h.store.GetLatestSessionByThread(ctx, req.ThreadID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	his, err := h.store.AsideFrom(ctx, last.ID)
+	if err != nil || his == "" || byOthers(ctx, h, *req) {
+		return err
+	}
+	*req = asBefore(ctx, h, *req, last)
+	return h.store.TakeUp(ctx, his)
 }
 
 // aModel is one that says something in another conversation. While it carries out
@@ -70,11 +90,19 @@ func workplaceFor(ctx context.Context, h *Hub, req *SendRequest, th domain.Threa
 	if req.ownerBinding == webOwner && !private {
 		req.by, req.ownerBinding = speaker{}, ""
 	}
-	start, workdir, lock, err = workplace(ctx, h, *req, node, cwd, known)
-	if err != nil || !byOthers(ctx, h, *req) {
-		if req.switchedFrom != "" && prior != nil && asLeft(ctx, h, *prior) != prior.PermissionMode {
-			req.reading = &reading{left: asLeft(ctx, h, *prior)} // another executor goes on with what somebody else asked for
+	others := byOthers(ctx, h, *req)
+	if others && private && prior != nil {
+		his, err := h.store.AsideFrom(ctx, prior.ID)
+		if err != nil {
+			return "", "", "", err
 		}
+		req.reading = &reading{left: asLeft(ctx, h, *prior), his: cmp.Or(his, prior.ID)}
+		if narrower(req.reading.left, req.PermissionMode) { // he took room away while the words waited
+			req.PermissionMode = req.reading.left
+		}
+	}
+	start, workdir, lock, err = workplace(ctx, h, *req, node, cwd, known)
+	if err != nil || !others {
 		return start, workdir, lock, err
 	}
 	projects, err := h.store.HostedProjects(ctx)
@@ -84,10 +112,7 @@ func workplaceFor(ctx context.Context, h *Hub, req *SendRequest, th domain.Threa
 	if _, hosted := store.MatchProject(projects, node.ID, append([]string{start}, req.ScopeRoots...)); !hosted {
 		return start, workdir, lock, nil
 	}
-	r := &reading{left: req.PermissionMode}
-	if prior != nil {
-		r.left = asLeft(ctx, h, *prior)
-	}
+	r := cmp.Or(req.reading, &reading{left: req.PermissionMode})
 	if req.PermissionMode != domain.PermPlan {
 		r.why = say.T("这一句不能确认是你本人说的，在 Alex 托管的项目目录里只能看，不能改")
 	}
@@ -127,6 +152,9 @@ func (r *reading) note(ctx context.Context, h *Hub, th domain.Thread, sid domain
 	}
 	if left != was {
 		_ = h.store.SetSystemState(ctx, leftKey(sid), left)
+	}
+	if r != nil && r.his != "" && sid != prior.ID {
+		_ = h.store.SetAside(ctx, sid, r.his)
 	}
 	if r == nil || prior != nil || r.why == "" {
 		return ""

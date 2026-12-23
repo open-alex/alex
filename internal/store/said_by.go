@@ -39,6 +39,26 @@ func (s *Store) TurnSaidBy(ctx context.Context, turn string) ([]string, error) {
 	return out, rows.Err()
 }
 
+// SaidByOthers lists what somebody other than the ones named here said in a
+// conversation. What is not on record is left out.
+func (s *Store) SaidByOthers(ctx context.Context, id domain.ThreadID, owner, alex string) (map[domain.MessageID]bool, error) {
+	rows, err := s.reader.QueryContext(ctx, `SELECT m.id FROM messages m JOIN system_state k ON k.key='said-by:'||m.id
+ WHERE m.thread_id=? AND k.value NOT IN ('',?,?)`, string(id), owner, alex)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[domain.MessageID]bool{}
+	for rows.Next() {
+		var mid domain.MessageID
+		if err := rows.Scan(&mid); err != nil {
+			return nil, err
+		}
+		out[mid] = true
+	}
+	return out, rows.Err()
+}
+
 // ThreadBegunBy is who began a conversation that only others ever spoke in. It is
 // empty for the owner's: he or Alex said something there, or it is not known who
 // did.

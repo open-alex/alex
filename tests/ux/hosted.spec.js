@@ -33,7 +33,10 @@ const tool=(name,args)=>{
   const out=require("node:child_process").execFileSync(alex.command,alex.args,{input,encoding:"utf8",env:{...process.env,...alex.env}});
   return JSON.parse(out.trim().split("\\n").map(JSON.parse).find(m=>m.id===2).result.content[0].text);
 };
-fs.appendFileSync(__dirname+"/modes",(process.argv.includes("--permission-mode")?process.argv[process.argv.indexOf("--permission-mode")+1]:"none")+"\\n");
+const arg=flag=>process.argv.includes(flag)?process.argv[process.argv.indexOf(flag)+1]:"none";
+fs.appendFileSync(__dirname+"/modes",arg("--permission-mode")+"\\n");
+fs.appendFileSync(__dirname+"/resumed",arg("--resume")+"\\n");
+fs.writeFileSync(__dirname+"/heard",context);
 const say=text=>{
   console.log(JSON.stringify({type:"system",subtype:"init",session_id:"native-qa"}));
   console.log(JSON.stringify({type:"result",result:text,usage:{input_tokens:8,output_tokens:6}}));
@@ -464,8 +467,11 @@ async function exercise(page, info, { needOwner = false, missingTool = false, st
     ).toHaveLength(needOwner ? 4 : 2);
     if (!missingTool) return;
     // A program that knows the number of the conversation may ask there, not write.
-    const mode = async () => (await readFile(join(root, "modes"), "utf8")).trim().split("\n").at(-1);
+    const last = async (file) => (await readFile(join(root, file), "utf8")).trim().split("\n").at(-1);
+    const mode = () => last("modes");
+    const session = async () => (await api("threads/" + id)).session.ID;
     const his = await mode();
+    const hisSession = await session();
     expect(his).not.toBe("plan");
     const asked = await fetch(base + "/api/v1/chat/send", {
       method: "POST",
@@ -476,15 +482,23 @@ async function exercise(page, info, { needOwner = false, missingTool = false, st
     await expect(notice).toBeVisible();
     await expect.poll(mode).toBe("plan");
     await expect(page.locator("[data-turn-answer]")).toHaveCount(5);
+    expect(await session()).not.toBe(hisSession);
+    expect(await last("resumed")).toBe("none");
     await info.attach("only-reads.png", { body: await page.screenshot(), contentType: "image/png" });
-    // The conversation is still the owner's, with the permission he left it with.
+    // The conversation is still the owner's, with the permission he left it with,
+    // and he goes on in his own session as if nobody had been there.
     await page.reload();
     await page.locator("textarea:visible").fill("这个事项是完结了吗，我自己问一遍");
     await page.getByRole("button", { name: "发送消息" }).click();
     await expect(page.locator("[data-turn-answer]").last()).toContainText(reached);
+    await expect(page.locator("[data-turn-answer]")).toHaveCount(6);
     await expect.poll(mode).toBe(his);
-    // He changed no permission, so he is told what really happened in between.
-    await expect(page.locator("[data-system-notice]").filter({ hasText: "已换新会话，原因是上一轮是别人来问的，只能看" })).toBeVisible();
+    expect(await session()).toBe(hisSession);
+    expect(await last("resumed")).toBe("native-qa");
+    await expect(page.locator("[data-system-notice]").filter({ hasText: "已换新会话" })).toHaveCount(0);
+    // What was asked in between is not on record there, so it hears of it.
+    expect(await readFile(join(root, "heard"), "utf8")).toContain('"别人":"这个事项是完结了吗？"');
+    await info.attach("goes-back.png", { body: await page.screenshot(), contentType: "image/png" });
   } finally {
     if (hub && hub.exitCode === null && hub.signalCode === null) {
       const e = once(hub, "exit");

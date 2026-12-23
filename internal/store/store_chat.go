@@ -241,12 +241,13 @@ func (s *Store) queryThreads(ctx context.Context, query string, args ...any) ([]
 
 // All stored times are UTC. Drop the trailing Z for ordering only: with
 // RFC3339Nano's variable precision, .12Z otherwise sorts after .123Z.
-// Preserve the exact nanoseconds and break ties by insertion order.
-const lastBegun = ` ORDER BY rtrim(created_at,'Z') DESC, rowid DESC LIMIT 1`
+// Preserve the exact nanoseconds and break ties by insertion order. A session
+// that was taken up again counts from then on, see TakeUp.
+const lastBegun = ` ORDER BY MAX(rtrim(created_at,'Z'),COALESCE((SELECT value FROM system_state WHERE key='taken-up:'||sessions.id),'')) DESC, rowid DESC LIMIT 1`
 
 // GetLatestSessionByThread returns the session a conversation goes on in, which
-// is the one begun last. An older one may still report from a device that was
-// away, so when it was last updated says nothing.
+// is the one begun or taken up last. An older one may still report from a device
+// that was away, so when it was last updated says nothing.
 func (s *Store) GetLatestSessionByThread(ctx context.Context, threadID domain.ThreadID) (domain.Session, error) {
 	var id string
 	err := s.reader.QueryRowContext(ctx,
