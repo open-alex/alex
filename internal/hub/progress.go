@@ -123,9 +123,6 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 		broken[f.Thread] = f
 	}
 	for _, a := range approvals {
-		if a.Kind == ApprovalKindRSIProposal { // advice; nothing waits for it
-			continue
-		}
 		t := tm[a.ThreadID]
 		waiting[a.ThreadID] = true
 		if t.MissionID != "" {

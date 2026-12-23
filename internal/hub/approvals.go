@@ -3,7 +3,6 @@ package hub
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -43,14 +42,6 @@ func (h *Hub) ResolveApproval(ctx context.Context, id domain.ApprovalID, approve
 func (h *Hub) resolveApprovalWithSource(ctx context.Context, id domain.ApprovalID, approved bool, resolver, via, note string, skipFeishuPatch bool) (saved string, err error) {
 	target, err := h.lookupApproval(ctx, id)
 	if err != nil {
-		return "", err
-	}
-	if target.Kind == ApprovalKindRSIProposal {
-		var proposal RSIProposal
-		if err := json.Unmarshal([]byte(target.Payload), &proposal); err != nil {
-			return "", err
-		}
-		_, err := h.ResolveRSIProposal(ctx, proposal.ID, approved, resolver, note)
 		return "", err
 	}
 	if target.Status == domain.ApprovalExpired {
@@ -272,6 +263,8 @@ func (h *Hub) expireApprovals(ctx context.Context) {
 	for _, a := range pending {
 		sess, err := h.store.GetSession(ctx, a.SessionID)
 		switch {
+		case a.Kind == ApprovalKindRSIProposal:
+			_, _ = h.store.ExpireApproval(ctx, a.ID, a.Status, "timeout", now)
 		case err == nil && errors.Is(stoppedBefore(ctx, h, sess.ID), store.ErrStopped):
 			retireApprovals(ctx, h, sess.ID, domain.SessionInterrupted)
 		case !now.Before(a.ExpiresAt):

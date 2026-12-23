@@ -328,7 +328,7 @@ func noticeCard(card noticeGroup, link func(c notice, label string) string) map[
 
 // waitingApprovals lists requests that hold up a turn on a device. The turn may
 // be running again when it asked for several things and got one answer. Nothing
-// happens yet after answering Alex's own tools or a patrol suggestion.
+// happens yet after answering Alex's own tools.
 func waitingApprovals(ctx context.Context, h *Hub, since time.Time) (out []notice, err error) {
 	rows, err := h.store.Reader().QueryContext(ctx, `
 SELECT a.id, a.session_id, a.thread_id, a.node_id, a.kind, a.payload_json, a.created_at, a.expires_at, t.title, COALESCE(n.name, a.node_id), o.id IS NOT NULL
@@ -338,8 +338,8 @@ JOIN threads t ON t.id=a.thread_id
 JOIN chats c ON c.id=t.chat_id AND c.trust_domain NOT LIKE 'ext:%'
 LEFT JOIN nodes n ON n.id=a.node_id
 LEFT JOIN outbox o ON o.idempotency_key='notice-'||a.id
-WHERE a.status='pending' AND a.kind<>? AND COALESCE(o.status,'pending')='pending'
-ORDER BY a.created_at`, ApprovalKindRSIProposal)
+WHERE a.status='pending' AND COALESCE(o.status,'pending')='pending'
+ORDER BY a.created_at`)
 	if err != nil {
 		return nil, err
 	}

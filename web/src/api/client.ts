@@ -411,13 +411,10 @@ export interface BudgetStatus {
 }
 
 export interface RSIProposal {
-  id: string;
   kind: string;
   title: string;
-  evidence?: string;
-  recommendation?: string;
-  status: string;
-  approval_id?: string;
+  evidence: string;
+  recommendation: string;
   created_at: string;
 }
 
@@ -1221,14 +1218,9 @@ export const api = {
     reqJSON<BudgetStatus>("/api/v1/budget", { method: "PATCH", body: JSON.stringify(body) }),
   resumeBudget: () => reqJSON<BudgetStatus>("/api/v1/budget/resume", { method: "POST" }),
   rsiProposals: () =>
-    reqJSON<{ proposals: RSIProposal[] | null }>("/api/v1/rsi/proposals").then((r) => r.proposals ?? []),
+    reqJSON<{ proposals: RSIProposal[] }>("/api/v1/rsi/proposals").then((r) => r.proposals),
   runRSIPatrol: () =>
-    reqJSON<{ created: RSIProposal[] | null }>("/api/v1/rsi/patrol", { method: "POST" }),
-  resolveRSIProposal: (id: string, approved: boolean, note = "") =>
-    reqJSON<RSIProposal>(`/api/v1/rsi/proposals/${encodeURIComponent(id)}/resolve`, {
-      method: "POST",
-      body: JSON.stringify({ approved, resolver: "owner-web", note }),
-    }),
+    reqJSON<{ created: RSIProposal[] }>("/api/v1/rsi/patrol", { method: "POST" }).then((r) => r.created),
   litestreamStatus: () => reqJSON<LitestreamStatus>("/api/v1/backup/litestream/status"),
   saveLitestreamConfig: (body: Record<string, unknown>) =>
     reqJSON<LitestreamStatus>("/api/v1/backup/litestream/config", {

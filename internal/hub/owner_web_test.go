@@ -690,7 +690,9 @@ func TestProgressAnswerWhenNothingRuns(t *testing.T) {
 			t.Cleanup(func() { h.StopFeishu(context.Background()) })
 			h.cfg.PrivateWeb = privateTestHub(t).cfg.PrivateWeb
 			progressAsked(t, h, "现在在做什么")
-			h.alerts = append(h.alerts, "node gone") // gives the patrol something to suggest
+			for range 3 { // gives the patrol something to say
+				h.circuit.RecordFailure("nod_away", domain.HarnessCC, domain.ErrRateLimit, "429")
+			}
 			if made, err := h.RunRSIPatrol(t.Context()); err != nil || len(made) == 0 {
 				t.Fatal(made, err)
 			}
