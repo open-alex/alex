@@ -835,12 +835,10 @@ export function ChannelsPage() {
                           { value: "false", label: t`简洁结果卡片` },
                         ]}
                       />
-                      <span className="text-[11.5px] text-[var(--ink-3)]"><Trans>
-                        {manualShowProcess
-                          ? "CardKit 实时打字机流式 + 可折叠步骤 + 中断按钮"
-                          : "表情状态反馈 + 最终 Schema 2.0 卡片"}
-                        {" · "}也可在飞书私聊发送 <code className="font-mono">/process on</code> 或 <code className="font-mono">/process off</code> 随时切换
-                      </Trans></span>
+                      <span className="text-[11.5px] text-[var(--ink-3)]">
+                        {manualShowProcess ? t`CardKit 实时打字机流式 + 可折叠步骤 + 中断按钮` : t`表情状态反馈 + 最终 Schema 2.0 卡片`}{" · "}
+                        <Trans>也可在飞书私聊发送 <code className="font-mono">/process on</code> 或 <code className="font-mono">/process off</code> 随时切换</Trans>
+                      </span>
                     </div>
 
                     <details className="rounded-lg border border-[var(--hairline)] bg-[var(--card)] px-3 py-2 text-[12px]">
@@ -1050,12 +1048,10 @@ export function ChannelsPage() {
                             ]}
                           />
                         </div>
-                        <span className="text-[11.5px] text-[var(--ink-3)]"><Trans>
-                          {quickShowProcess
-                            ? "CardKit 实时打字机流式 + 可折叠步骤 + 中断按钮"
-                            : "表情状态反馈 + 最终 Schema 2.0 卡片"}
-                          {" · "}也可在飞书私聊发送 <code className="font-mono">/process on</code> 或 <code className="font-mono">/process off</code> 随时切换
-                        </Trans></span>
+                        <span className="text-[11.5px] text-[var(--ink-3)]">
+                          {quickShowProcess ? t`CardKit 实时打字机流式 + 可折叠步骤 + 中断按钮` : t`表情状态反馈 + 最终 Schema 2.0 卡片`}{" · "}
+                          <Trans>也可在飞书私聊发送 <code className="font-mono">/process on</code> 或 <code className="font-mono">/process off</code> 随时切换</Trans>
+                        </span>
                       </div>
                     </div>
                   </div>

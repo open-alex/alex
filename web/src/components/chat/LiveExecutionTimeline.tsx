@@ -251,10 +251,10 @@ export function StepTimelineList({
           const headline = failed
             ? t`命令执行失败${cmd ? ` (${cmd})` : ""}`
             : interrupted
-              ? t`已中断 ${cmd || "命令"}`
+              ? t`已中断 ${cmd || t`命令`}`
               : running
-                ? t`正在运行 ${cmd || "命令"}`
-                : t`已运行 ${cmd || "命令"}`;
+                ? t`正在运行 ${cmd || t`命令`}`
+                : t`已运行 ${cmd || t`命令`}`;
 
           return (
             <div key={key} className="flex min-w-0 flex-col gap-1.5">

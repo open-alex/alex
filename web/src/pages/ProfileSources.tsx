@@ -239,15 +239,13 @@ export function ProfileSources({ dirty }: { dirty: boolean }) {
             ? t`正在读取会话或提炼摘要，完成后自动更新此档案。`
             : hasSources
               ? (job?.Status === "partial" ? t`部分完成 · ` : "") +
-                count +
-                t` 个会话 · ` +
+                t`${count} 个会话 · ` +
                 (job?.Reviewed
                   ? t`双模型提炼 · `
                   : job?.MaterialCount
                     ? t`复核未完成 · `
                     : t`本地规则 · `) +
-                new Date(job!.At).toLocaleString(locale) +
-                t` 更新`
+                t`${new Date(job!.At).toLocaleString(locale)} 更新`
               : t`可从已授权的 Codex 和 Claude Code 会话整理偏好、关注方向与工具。`}
       </p>
       {job?.Status === "partial" &&
@@ -349,7 +347,7 @@ export function ProfileSources({ dirty }: { dirty: boolean }) {
       {(expanded || regenerate) && (
         <div className="min-w-0 space-y-3 rounded-lg bg-[var(--fill)] p-3">
           {regenerate ? (
-            <p className="m-0">{t`重新读取已授权的`}{" "}{job?.Sources?.length}{" "}{t`个来源，最近`}{" "}{job?.Days}{" "}{t`天。跳过缓存，保留手填、固定和已排除的内容。`}</p>
+            <p className="m-0">{t`重新读取已授权的 ${job?.Sources?.length ?? 0} 个来源，最近 ${job?.Days ?? 0} 天。跳过缓存，保留手填、固定和已排除的内容。`}</p>
           ) : (
             <>
               <Link

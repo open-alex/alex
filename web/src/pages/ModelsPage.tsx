@@ -127,7 +127,7 @@ export function ModelsPage() {
             }}
           >
             <span className="hidden sm:inline">{t`完整模型目录`}</span>
-            <span className="sm:hidden">{t`目录`}</span>
+            <span className="sm:hidden">{t({ message: "目录", context: "模型" })}</span>
           </Button>
           <Button
             variant="secondary"

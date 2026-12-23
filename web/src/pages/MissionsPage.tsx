@@ -605,7 +605,7 @@ function Work({
                 requestAnimationFrame(() =>
                   document
                     .querySelector<HTMLTextAreaElement>(
-                      t`[aria-label="下一步指令"]`,
+                      `[aria-label="${t`下一步指令`}"]`,
                     )
                     ?.focus(),
                 );

@@ -250,7 +250,7 @@ export function humanizeToolRun(step: ToolRunSummary): HumanizedTool {
   if (!displayName) {
     if (rawKind === "command") displayName = t`运行命令`;
     else if (rawKind === "file") displayName = t`操作文件`;
-    else if (rawKind === "search") displayName = "检索";
+    else if (rawKind === "search") displayName = t`检索`;
     else if (rawKind === "thinking") displayName = t`思考过程`;
     else if (hasLeakedToolPrefix(step.tool) || step.is_internal) displayName = t`内部操作`;
     else displayName = strippedName && !hasLeakedToolPrefix(strippedName) ? strippedName : t`执行工具`;

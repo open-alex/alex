@@ -1,6 +1,5 @@
 import { t } from "@lingui/core/macro";
 import { useMutation } from "@tanstack/react-query";
-import { Languages } from "lucide-react";
 import { api } from "@/api/client";
 import { Card, CardContent, CardHeader } from "@/components/affect/card-clean";
 import { SegmentedControl } from "@/components/affect/segmented-control-clean";
@@ -18,7 +17,6 @@ export function LanguageCard() {
   return (
     <Card>
       <CardHeader
-        icon={<Languages className="size-4" strokeWidth={1.75} />}
         title="语言 / Language"
         description={t`网页、提示和飞书卡片用这种语言。你和 Alex 说什么语言不受影响。`}
       />

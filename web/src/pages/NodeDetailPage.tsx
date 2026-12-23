@@ -179,7 +179,7 @@ export function NodeDetailPage() {
           <Breadcrumb
             separator="chevron"
             items={[
-              { label: t`设备`, onClick: () => navigate("/nodes") },
+              { label: t({ message: "设备", context: "导航" }), onClick: () => navigate("/nodes") },
               { label: node.Name },
             ]}
           />

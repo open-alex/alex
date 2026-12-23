@@ -107,10 +107,10 @@ function NetworkNotice({
           {pending.loopback ? (
             <>
               <div className="font-semibold">{t`当前命令地址仅本机可达（Loopback）`}</div>
-              <div className="text-[var(--ink-2)]"><Trans>
-                其他机器无法连接 <code className="font-mono text-[11px]">{pending.hubUrl}</code>。
-                {candidates.length > 0 ? "可直接在下方点选探测到的可达地址（命令将实时更新）：" : "请填写其他机器可访问的 Hub 地址："}
-              </Trans></div>
+              <div className="text-[var(--ink-2)]">
+                <Trans>其他机器无法连接 <code className="font-mono text-[11px]">{pending.hubUrl}</code>。</Trans>{" "}
+                {candidates.length > 0 ? t`可直接在下方点选探测到的可达地址（命令将实时更新）：` : t`请填写其他机器可访问的 Hub 地址：`}
+              </div>
               {pending.isLoopbackListen && (
                 <div className="mt-1 text-[11.5px] text-[var(--ink-2)]"><Trans>
                   提示：当前 Hub 仅监听本机回环地址，远端设备连接前请以 <code className="rounded bg-[var(--card)]/70 px-1 font-mono text-[11px]">--addr 0.0.0.0:9740</code> 重启 Hub。

@@ -10,7 +10,7 @@ cp -R cmd internal scripts go.mod go.sum .golangci.yml "$dest/"
 mkdir -p "$dest/tests"
 cp -R tests/e2e tests/scenarios tests/fixtures "$dest/tests/"
 cp -R evals "$dest/"
-cp -R web/{src,index.html,package.json,package-lock.json,tsconfig.json,vite.config.ts} "$dest/web/"
+cp -R web/{src,index.html,package.json,package-lock.json,tsconfig.json,vite.config.ts,lingui.config.ts,words.mjs} "$dest/web/"
 cd "$dest"
 npm --prefix web ci --prefer-offline --no-fund --no-audit
 npm --prefix web run build

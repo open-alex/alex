@@ -206,7 +206,7 @@ export function PermissionModePicker({
                         </span>
                       )}
                       {currentTrans?.degraded && (
-                        <span className="rounded bg-[var(--attention-soft)] px-1.5 py-[1px] text-[10.5px] font-medium text-[var(--attention-fg)]">{t`降级`}</span>
+                        <span className="rounded bg-[var(--attention-soft)] px-1.5 py-[1px] text-[10.5px] font-medium text-[var(--attention-fg)]">{t({ message: "降级", context: "权限" })}</span>
                       )}
                     </div>
                     <div className="mt-0.5 text-[11px] leading-snug text-[var(--ink-3)]">{opt.desc}</div>

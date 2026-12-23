@@ -70,7 +70,7 @@ export function NodesPage() {
       <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[var(--hairline)] px-5 max-md:px-4">
         <div className="flex min-w-0 items-center gap-2">
           <Monitor className="size-4 shrink-0 text-[var(--ink-2)]" strokeWidth={1.75} />
-          <h1 className="m-0 truncate text-[13.5px] font-semibold">{t`设备`}</h1>
+          <h1 className="m-0 truncate text-[13.5px] font-semibold">{t({ message: "设备", context: "导航" })}</h1>
           <Badge size="sm" tone={onlineCount > 0 ? "success" : "neutral"} dot>
             {t`${onlineCount}/${nodes.length} 在线`}</Badge>
         </div>

@@ -44,8 +44,8 @@ const NAV_WORK = [
 const NAV_RES = [
   { href: "/repositories", label: t`仓库`, icon: BookMarked },
   { href: "/channels", label: t`渠道`, icon: Link2 },
-  { href: "/nodes", label: t`设备`, icon: Monitor },
-  { href: "/models", label: t`模型`, icon: Layers },
+  { href: "/nodes", label: t({ message: "设备", context: "导航" }), icon: Monitor },
+  { href: "/models", label: t({ message: "模型", context: "导航" }), icon: Layers },
   { href: "/telemetry", label: t`可观测`, icon: BarChart3 },
   { href: "/knowledge", label: t`知识库`, icon: BookOpen },
   { href: "/settings", label: t`设置`, icon: Settings },
@@ -55,8 +55,8 @@ const MOBILE_NAV = [
   { href: "/", label: t`总台`, icon: LayoutGrid },
   { href: "/c", label: t`对话`, icon: MessagesSquare },
   { href: "/automations", label: t`自动化`, icon: Clock },
-  { href: "/nodes", label: t`设备`, icon: Monitor },
-  { href: "/models", label: t`模型`, icon: Layers },
+  { href: "/nodes", label: t({ message: "设备", context: "导航" }), icon: Monitor },
+  { href: "/models", label: t({ message: "模型", context: "导航" }), icon: Layers },
 ] as const;
 
 function isRouteActive(pathname: string, href: string): boolean {

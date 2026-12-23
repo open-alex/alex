@@ -13,10 +13,13 @@ export function sendOnEnter(send: () => void) {
   };
 }
 
-/** 只占按钮行剩下的宽度，不把按钮挤到下一行；触屏上回车是换行，不显示。 */
+/** 只占按钮行剩下的宽度，不把按钮挤到下一行；放不下就折到看不见的第二行。触屏上回车是换行，不显示。 */
 export function SendHint() {
   return (
-    <span className="pointer-coarse:hidden max-md:hidden min-w-0 flex-1 truncate text-right text-[11px] text-[var(--ink-3)]">{t`回车发送，Shift+回车换行`}</span>
+    <span className="pointer-coarse:hidden max-md:hidden flex h-4 min-w-0 flex-1 flex-wrap justify-end overflow-hidden text-[11px] leading-4 text-[var(--ink-3)]">
+      <i className="h-4 w-px" />
+      <span className="whitespace-nowrap">{t`回车发送，Shift+回车换行`}</span>
+    </span>
   );
 }
 

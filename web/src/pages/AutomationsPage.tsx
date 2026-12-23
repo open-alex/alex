@@ -341,7 +341,7 @@ export function AutomationsPage() {
                                   disabled={toggleMut.isPending}
                                   onClick={() => toggleMut.mutate({ id: tr.id, enabled: !tr.enabled })}
                                 >
-                                  {tr.enabled ? t`停用` : t`启用`}
+                                  {tr.enabled ? t({ message: "停用", context: "按钮" }) : t({ message: "启用", context: "按钮" })}
                                 </Button>
                               </>
                             )}

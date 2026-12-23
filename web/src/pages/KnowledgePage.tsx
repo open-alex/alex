@@ -192,7 +192,7 @@ export function KnowledgePage() {
                       variant="secondary"
                       onClick={() => setDirectory(!directory)}
                     >
-                      {directory ? t`返回正文` : t`目录`}
+                      {directory ? t`返回正文` : t({ message: "目录", context: "文章" })}
                     </Button>
                   </span>
                 )}
