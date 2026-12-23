@@ -111,7 +111,7 @@ export async function open({ binary, cli, target, login, cap, ledger, records })
       url = await up("Hub 启动", () => log.match(/hub listening on (http:\/\/127\.0\.0\.1:\d+)/)?.[1]);
       await up("本机设备上线", async () => (await api("status")).nodes_online === 1);
       await api("tiers/workhorse", { candidates: [{ harness, effort: "low" }], is_default: true }, "PUT");
-      // Claude 的默认档不能运行命令，长任务要用完全放行；工作目录是空的临时目录。
+      // Claude 的默认档每条命令都要问，长任务要用完全放行；工作目录是空的临时目录。
       if (cli === "claude") await api("config", { default_permission: "bypass" }, "PATCH");
       if (!login) service = await decider(heard);
       const [endpoint, model] = service ? [service.url, "stand-in"] : (process.env.LIVE_CLASSIFIER ?? "").split(" ");
