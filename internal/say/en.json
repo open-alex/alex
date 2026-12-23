@@ -332,6 +332,7 @@
   "只在网页提醒": "Shown on the web page only",
   "只导入选中的一项 Claude JSON 或 Codex TOML。密钥请改为环境变量引用": "Only the selected Claude JSON or Codex TOML entry is imported. Turn secrets into environment variable references",
   "只支持主动扫描": "Only scans started by hand are supported",
+  "只是随口一问": "Just a passing question",
   "只有本人当面说的话才能让 Alex 做这件事。这一轮不是由本人的话开启的，请如实说明没有执行。": "Alex does this only when the owner says so directly. This turn was not started by the owner’s words. Say honestly that it was not done.",
   "只有本人能改": "Only you can change this",
   "只有本人能选": "Only you can choose",
