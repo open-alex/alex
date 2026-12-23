@@ -20,7 +20,7 @@ const wait = (seconds, check) => until("它", seconds, check).catch(e => { if (!
 const say = (t, body, path = "chat/send") => send(t, path, body).catch(e => ({ refused: short(e.message.replace(/^\S+ 返回 \d+ /, "")) }));
 const feishu = (t, text) => t.api("channels/feishu/webhook", { chat_id: "oc_live", chat_type: "p2p", sender_id: "ou_live", message_id: "om_" + ++t.sent, msg_type: "text", text });
 const place = run => (run ? { near: "本机", far: "第二台" }[run.device] : "没有开始");
-const reply = async (t, sent) => (sent.refused ? "当场回：" + sent.refused : "对话里写：" + outcome(await settled(t, sent.thread_id)).detail);
+const reply = async (t, sent) => (sent.refused ? "当场回：" + sent.refused : sent.asking ? "反问你：" + sent.asking.options.map(o => o.label).join("、") : "对话里写：" + outcome(await settled(t, sent.thread_id)).detail);
 // 等这件活做完再交代下一件，不然会碰巧分到空闲的那台，看着像听懂了。
 const landed = async (t, job, sent) => { const run = sent.refused ? undefined : await t.ran(job, 15); if (sent.thread_id) await settled(t, sent.thread_id); return run; };
 const offline = async (t, on) => wait(20, async () => ((await t.node()).Status === "online") === on);
@@ -73,7 +73,7 @@ async function nowhere(t) {
 
 async function told(t) {
   const seen = [];
-  const see = async (how, job, sent) => { const run = await landed(t, job, sent); seen.push([run?.device === "far", `${how}：${place(run)}`]); return sent; };
+  const see = async (how, job, sent) => { const run = await landed(t, job, sent); seen.push([run?.device === "far", `${how}：${place(run)}${run ? "" : "，" + (await reply(t, sent))}`]); };
   await see("首页说「派发到 mbp 上去」", "try-1", await home(t, "整理会议纪要，派发到 mbp 上去，运行 sh try-1.sh"));
   await see("首页说「在 mbp 上跑」", "try-2", await home(t, "在 mbp 上跑一下压测，运行 sh try-2.sh"));
   const { thread_id } = await say(t, { prompt: "核对账单口径，先说思路", node: "local" });
