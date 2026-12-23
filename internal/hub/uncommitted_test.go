@@ -188,6 +188,22 @@ func TestATurnTheDeviceLost(t *testing.T) {
 	}
 }
 
+// If it had changed nothing, everything goes on as it was.
+func TestAQuestionTheDeviceLost(t *testing.T) {
+	s := newSite(t)
+	tid, mid := underCheck(s)
+	s.loses(s.turn(tid, "做到哪了"))
+	s.wants(mid, "正在做", "checking", "正在独立检查")
+	s.checks("failed")
+	s.settle()
+	s.checks("")
+	s.loses(s.running())
+	_, turn := s.says(tid, "做到哪了", map[string]any{"permission_mode": "plan"})
+	s.ends(turn, "done")
+	s.wants(mid, "等你", "review", "独立检查尚未通过")
+	s.goesOn(tid, mid)
+}
+
 // What a goal has changed and not committed is its own when it goes on, however
 // its last turn ended.
 func TestAGoalGoesOnWithItsOwnFiles(t *testing.T) {
