@@ -1825,6 +1825,7 @@ func (h *Hub) Handler() http.Handler {
 				"where":               placeOf(r.Context(), h, th),
 				"routes":              routesIn(r.Context(), h, tid),
 				"followups":           followupsIn(r.Context(), h, tid),
+				"hears_now":           latestSess != nil && latestSess.Status == domain.SessionRunning && hearsMidTurn(latestSess.Harness),
 			}
 			if h.ownerWorkspace(r) && h.localProfileAllowed(r.Context(), th) {
 				if report, err := h.coverageReport(r.Context(), tid); err == nil && report != "" {

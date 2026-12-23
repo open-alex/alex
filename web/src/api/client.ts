@@ -1056,6 +1056,8 @@ export const api = {
       thread: ThreadInfo;
       messages: MessageInfo[] | null;
       followups?: WaitingWords[];
+      /** What is said now reaches it at once. Otherwise it waits for the end of the turn. */
+      hears_now?: boolean;
       /** Messages left out before and after the ones above. */
       older_messages?: boolean;
       newer_messages?: boolean;

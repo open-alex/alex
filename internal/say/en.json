@@ -381,6 +381,7 @@
   "如需继续核验，请重新打开事项。": "To verify further, reopen the mission.",
   "它不是图片": "it is not an image",
   "它不能中途问你，碰到要批准的步骤按它自己的规则处理": "It cannot ask you midway. Steps that need approval follow its own rules",
+  "它在等你批准，请先点那张批准卡片，这句随后送到": "It is waiting for your approval. Please answer the approval card first. This goes out right after",
   "它就在这条对话里": "It is already in this chat",
   "它有自己的事项，这条对话仍留在原来的事项里。": "it has a mission of its own, and this chat stays with its earlier mission.",
   "它的编号不对": "its ID is not valid",
