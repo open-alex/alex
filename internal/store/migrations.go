@@ -411,6 +411,9 @@ UPDATE approvals SET heard_at=resolved_at WHERE resolved_at IS NOT NULL AND NOT 
 	); err != nil {
 		return fmt.Errorf("create pairing_tokens: %w", err)
 	}
+	if err := s.ensureColumn(ctx, "pairing_tokens", "replaces", `ALTER TABLE pairing_tokens ADD COLUMN replaces TEXT NOT NULL DEFAULT ''`); err != nil {
+		return fmt.Errorf("migrate pairing_tokens.replaces: %w", err)
+	}
 	if _, err := s.writer.ExecContext(ctx,
 		`CREATE INDEX IF NOT EXISTS idx_messages_ext_id ON messages(external_msg_id) WHERE external_msg_id != ''`,
 	); err != nil {
