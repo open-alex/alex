@@ -51,7 +51,7 @@ func (h *Hub) TickTriggers(ctx context.Context) int {
 	}
 	began := 0
 	for _, tr := range list {
-		if (goesByClock(tr) || gaveUpTooSoon(tr, h.now())) && tendTrigger(ctx, h, tr.ID) {
+		if (goesByClock(tr) || gaveUpTooSoon(tr, h.now()) || justRan(tr, h.now())) && tendTrigger(ctx, h, tr.ID) {
 			began++
 		}
 	}
@@ -68,6 +68,25 @@ func gaveUpTooSoon(tr domain.Trigger, now time.Time) bool {
 	return tr.Kind == "once" && !tr.Enabled && f != nil && f.Kind == "missed" && f.First.Equal(tr.NextRunAt) && tr.NextRunAt.After(now)
 }
 
+// justRan tells a reminder that may have to try again.
+func justRan(tr domain.Trigger, now time.Time) bool {
+	return tr.Kind == "once" && !tr.Enabled && !tr.PausedByRestore && tr.State.Fault == nil && tr.LastRunAt != nil && now.Sub(*tr.LastRunAt) < missedShown
+}
+
+// metLimit tells a reminder whose run met a limit everywhere. It has no next time, so
+// it stays due for that one, unless the owner goes on with the conversation himself.
+func metLimit(tr domain.Trigger, runs []store.TriggerRun) (met, his bool) {
+	if tr.Kind != "once" || tr.State.Fault != nil || tr.LastRunAt == nil || len(runs) == 0 || runs[0].Trial || !atLimit(runs[0]) || runs[0].Row <= tr.State.Counted {
+		return false, false
+	}
+	return true, runs[0].ThreadAt != string(domain.SessionPausedQuota)
+}
+
+// limitPause is how long it leaves a limit alone: half as long as it has been at it.
+func limitPause(tr domain.Trigger, last time.Time) time.Duration {
+	return min(max(last.Sub(tr.NextRunAt)/2, time.Minute), 30*time.Minute)
+}
+
 // tendTrigger begins a run if it is time. A time that has come stays due until a
 // run is on record for it, or for a day at most.
 func tendTrigger(ctx context.Context, h *Hub, id domain.TriggerID) (began bool) {
@@ -82,11 +101,25 @@ func tendTrigger(ctx context.Context, h *Hub, id domain.TriggerID) (began bool) 
 		tr.Enabled, tr.State.Fault, tr.LastError = true, nil, ""
 		saveTrigger(ctx, h, tr)
 	}
-	if err != nil || !goesByClock(tr) {
+	if err != nil || !goesByClock(tr) && !justRan(tr, now) {
 		return false
 	}
 	runs, err := h.store.TriggerRuns(ctx, id)
 	if err != nil {
+		return false
+	}
+	if met, his := metLimit(tr, runs); met {
+		if tr.Enabled == his {
+			if tr.Enabled, tr.State.Waits = !his, ""; !his {
+				tr.State.Waits = say.T("模型限流，或额度用完了")
+			}
+			saveTrigger(ctx, h, tr)
+		}
+		if now.Sub(tr.NextRunAt) <= triggerPatience && now.Sub(*tr.LastRunAt) < limitPause(tr, *tr.LastRunAt) {
+			return false
+		}
+	}
+	if !tr.Enabled {
 		return false
 	}
 	if n, why := failedInARow(tr, runs); n >= triggerFailures && tr.Kind != "once" {

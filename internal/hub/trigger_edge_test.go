@@ -835,3 +835,142 @@ func TestPressThatWaitsIsNotCountedAsSkipped(t *testing.T) {
 	clocked(t, h, evening(1))
 	mac.dispatched(2)
 }
+
+// A reminder has one chance only. At a limit of every executor it tries again, in
+// the same conversation, and the owner hears of it if that takes more than a day.
+func TestReminderAtALimitTriesAgain(t *testing.T) {
+	limited := func(t *testing.T) (*awayRig, domain.TriggerID, domain.ThreadID) {
+		r := started(t)
+		r.h.circuit.nowFn = r.now
+		id := r.task(map[string]any{"name": "交周报", "kind": "once", "schedule_expr": "+1h"})
+		first := r.run()
+		r.fail(first, domain.ErrRateLimit, "limit reached")
+		settled(t, r.h, first.ThreadID)
+		return r, id, first.ThreadID
+	}
+	// tick goes on for a while and lets every run it begins hit the limit again.
+	tick := func(r *awayRig, thread domain.ThreadID, d time.Duration) (runs int) {
+		r.Helper()
+		for end := r.now().Add(d); r.now().Before(end); {
+			r.forward(10 * time.Minute)
+			if r.h.TickTriggers(r.Context()) == 1 {
+				runs++
+				list, err := r.h.store.ListSessionsByStatus(r.Context(), domain.SessionRunning)
+				if err != nil || len(list) != 1 || list[0].ThreadID != thread {
+					r.Fatalf("goes on in %+v %v, not in %s", list, err, thread)
+				}
+				r.fail(SendResult{SessionID: list[0].ID, ThreadID: thread}, domain.ErrRateLimit, "limit reached")
+				settled(r.T, r.h, thread)
+			}
+			r.wait(time.Minute)
+		}
+		return runs
+	}
+	t.Run("and it works", func(t *testing.T) {
+		r, id, thread := limited(t)
+		if n := tick(r, thread, 3*time.Hour); n < 3 || n > 12 {
+			t.Fatalf("tried %d more times in three hours", n)
+		}
+		for tick(r, thread, 10*time.Minute) == 0 {
+			r.want(0)
+		}
+		if n := r.h.TickTriggers(t.Context()); n != 0 {
+			t.Fatal("tried again at once")
+		}
+		if got := listed(t, r.h, id); !got.Enabled || !strings.Contains(got.Waiting, "额度") {
+			t.Errorf("enabled=%v, waits for %q", got.Enabled, got.Waiting)
+		}
+		r.forward(30 * time.Minute)
+		if n := r.h.TickTriggers(t.Context()); n != 1 {
+			t.Fatalf("%d runs", n)
+		}
+		list := must(r.h.store.ListSessionsByStatus(t.Context(), domain.SessionRunning))
+		r.answers(SendResult{SessionID: list[0].ID, ThreadID: thread}, "该交周报了")
+		if got := listed(t, r.h, id); got.Enabled || got.LastError != "" || got.LastRun.Status != "done" {
+			t.Errorf("%+v", got)
+		}
+		tick(r, thread, 2*time.Hour)
+		r.want(1, "该交周报了")
+	})
+	t.Run("and it does not", func(t *testing.T) {
+		r, id, thread := limited(t)
+		tick(r, thread, 23*time.Hour)
+		r.want(0)
+		tick(r, thread, 3*time.Hour)
+		r.want(1, "交周报", "额度", "重新定个时间")
+		if card := r.cards()[0]; strings.Contains(card, "跑成功之前") || strings.Contains(card, "下一次") {
+			t.Errorf("speaks of a next time: %s", card)
+		}
+		if got := listed(t, r.h, id); got.Enabled || got.LastError == "" {
+			t.Errorf("%+v", got)
+		}
+		if n := tick(r, thread, 6*time.Hour); n != 0 {
+			t.Errorf("tried %d more times", n)
+		}
+		r.want(1)
+	})
+	t.Run("the owner goes on with it himself", func(t *testing.T) {
+		r, id, thread := limited(t)
+		if n := tick(r, thread, 20*time.Minute); n == 0 {
+			t.Fatal("not tried again")
+		}
+		r.h.TickTriggers(t.Context())
+		if got := listed(t, r.h, id); !got.Enabled {
+			t.Fatal("has given up")
+		}
+		r.forward(2 * time.Minute)
+		chat(t, r.h, "继续", map[string]string{"thread_id": string(thread), "harness": ""})
+		r.forward(time.Hour)
+		if n := r.h.TickTriggers(t.Context()); n != 0 {
+			t.Error("began beside him")
+		}
+		list := must(r.h.store.ListSessionsByStatus(t.Context(), domain.SessionRunning))
+		r.answers(SendResult{SessionID: list[0].ID, ThreadID: thread}, "该交周报了")
+		if n := tick(r, thread, 26*time.Hour); n != 0 {
+			t.Errorf("tried %d times", n)
+		}
+		if got := listed(t, r.h, id); got.Enabled || got.Waiting != "" || got.LastError != "" {
+			t.Errorf("%+v", got)
+		}
+		r.want(0)
+	})
+	t.Run("the owner deletes it", func(t *testing.T) {
+		r, id, thread := limited(t)
+		if w := r.web("DELETE", "/api/v1/triggers/"+string(id), nil); w.Code != http.StatusOK {
+			t.Fatal(w.Body.String())
+		}
+		if n := tick(r, thread, 26*time.Hour); n != 0 {
+			t.Errorf("tried %d times", n)
+		}
+		r.want(0)
+	})
+	t.Run("the owner turns it off", func(t *testing.T) {
+		r, id, thread := limited(t)
+		r.h.TickTriggers(t.Context())
+		if w := r.web("PATCH", "/api/v1/triggers/"+string(id), map[string]any{"enabled": false}); w.Code != http.StatusOK {
+			t.Fatal(w.Body.String())
+		}
+		if n := tick(r, thread, 26*time.Hour); n != 0 {
+			t.Errorf("tried %d times", n)
+		}
+		r.want(0)
+	})
+	t.Run("it was only tried by hand", func(t *testing.T) {
+		r := started(t)
+		r.h.circuit.nowFn = r.now
+		id := r.task(map[string]any{"name": "交周报", "kind": "once", "schedule_expr": "+100h"})
+		if _, _, err := r.h.FireTriggerByID(t.Context(), id); err != nil {
+			t.Fatal(err)
+		}
+		list := must(r.h.store.ListSessionsByStatus(t.Context(), domain.SessionRunning))
+		r.fail(SendResult{SessionID: list[0].ID, ThreadID: list[0].ThreadID}, domain.ErrRateLimit, "limit reached")
+		settled(t, r.h, list[0].ThreadID)
+		if n := tick(r, list[0].ThreadID, 2*time.Hour); n != 0 {
+			t.Errorf("tried %d times ahead of its time", n)
+		}
+		r.want(1, "交周报", "额度")
+		if card := r.cards()[0]; strings.Contains(card, "跑成功之前") {
+			t.Errorf("speaks of the next times: %s", card)
+		}
+	})
+}

@@ -427,10 +427,11 @@ WHERE o.status='pending'`, voidPrefix)
 }
 
 // stoppedTurns lists conversations whose last request ended without a result.
-// Steps a mission runs on its own are left out; so is every turn already dealt with.
+// Steps a mission runs on its own are left out, and so are runs of a task the owner
+// has deleted and every turn already dealt with.
 func stoppedTurns(ctx context.Context, h *Hub, since time.Time) (out []notice, err error) {
 	rows, err := h.store.Reader().QueryContext(ctx, `
-SELECT m.id, t.id, t.status, t.updated_at, t.title, COALESCE(n.name, i.node_id), COALESCE(j.name, ''), o.id IS NOT NULL,
+SELECT m.id, t.id, t.status, t.updated_at, t.title, COALESCE(n.name, i.node_id), COALESCE(j.name, ''), COALESCE(j.kind, ''), COALESCE(json_extract(i.item, '$.firing.trial'), 0), o.id IS NOT NULL,
   COALESCE((SELECT e.content FROM messages e WHERE e.thread_id=t.id AND e.rowid>m.rowid AND e.sender_type='system' AND e.content LIKE '[error%' ORDER BY e.rowid DESC LIMIT 1), ''),
   COALESCE((SELECT CASE WHEN json_extract(r.payload_json, '$.text')<>'' THEN 'text ' ELSE '' END || r.status FROM outbox r
     WHERE r.idempotency_key=`+feishuReplyKey+` OR r.thread_id=t.id AND r.channel='feishu' AND json_extract(r.payload_json, '$.shown.turn')=m.id ORDER BY r.created_at DESC LIMIT 1), '')
@@ -441,7 +442,7 @@ JOIN messages m ON m.id=json_extract(i.item, '$.input_message_id')
 LEFT JOIN triggers j ON j.id=json_extract(i.item, '$.firing.trigger')
 LEFT JOIN nodes n ON n.id=i.node_id
 LEFT JOIN outbox o ON o.idempotency_key='notice-'||m.id
-WHERE t.status IN ('failed', 'paused_quota', 'outcome_unknown') AND rtrim(t.updated_at, 'Z')>=? AND COALESCE(o.status, 'pending')='pending'
+WHERE t.status IN ('failed', 'paused_quota', 'outcome_unknown') AND (j.id IS NOT NULL OR json_extract(i.item, '$.firing') IS NULL) AND rtrim(t.updated_at, 'Z')>=? AND COALESCE(o.status, 'pending')='pending'
 ORDER BY t.updated_at`, strings.TrimSuffix(since.Format(time.RFC3339Nano), "Z"))
 	if err != nil {
 		return nil, err
@@ -449,9 +450,13 @@ ORDER BY t.updated_at`, strings.TrimSuffix(since.Format(time.RFC3339Nano), "Z"))
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		c := notice{label: say.T("已停下")}
-		var status, at, job, message, shown string
-		if err := rows.Scan(&c.id, &c.thread, &status, &at, &c.title, &c.node, &job, &c.recorded, &message, &shown); err != nil {
+		var status, at, job, kind, message, shown string
+		var trial bool
+		if err := rows.Scan(&c.id, &c.thread, &status, &at, &c.title, &c.node, &job, &kind, &trial, &c.recorded, &message, &shown); err != nil {
 			return nil, err
+		}
+		if kind == "once" && !trial && atLimit(store.TriggerRun{Status: "failed", Failure: message}) {
+			continue // it tries again, see metLimit, and missedRuns says so if that takes too long
 		}
 		stopped, _ := time.Parse(time.RFC3339Nano, at)
 		if h.now().Sub(stopped) < noticeDelay || shown == "text pending" {
@@ -468,6 +473,8 @@ ORDER BY t.updated_at`, strings.TrimSuffix(since.Format(time.RFC3339Nano), "Z"))
 		c.why, c.next, c.detail = stopWords(status, message)
 		if job != "" {
 			c.title = say.T("定时任务「%s」", job)
+		}
+		if job != "" && kind != "once" {
 			c.next += say.T("。这个任务跑成功之前，再失败不再重复提醒")
 		}
 		out = append(out, c)
