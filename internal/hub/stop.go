@@ -84,7 +84,11 @@ func stopTurn(ctx context.Context, h *Hub, d store.Delivery, reason string) (boo
 	}
 	// Offline, silent or just ended. The request stays on the turn, and
 	// reconcileStops repeats it at the device's next report.
-	retireApprovals(ctx, h, it.SessionID, domain.SessionInterrupted)
+	ended := domain.SessionInterrupted
+	if sess, err := h.store.GetSession(ctx, it.SessionID); err == nil && sess.Status == domain.SessionDetachedExternal {
+		ended = sess.Status
+	}
+	retireApprovals(ctx, h, it.SessionID, ended)
 	return true, nil
 }
 
@@ -313,6 +317,7 @@ func askWhichToStop(ctx context.Context, h *Hub, threads []domain.ThreadID) (str
 func settleStop(ctx context.Context, h *Hub, sess domain.Session, meta turnMeta, ev protocol.NodeEventParams) (notice string, settled bool, err error) {
 	var p struct {
 		Stopped bool `json:"stopped"`
+		Unsent  bool `json:"unsent"`
 	}
 	_ = json.Unmarshal(ev.Payload, &p)
 	requested, settled, err := h.store.StopState(ctx, sess.ID, commandID(meta.ID, meta.Command))
@@ -323,6 +328,9 @@ func settleStop(ctx context.Context, h *Hub, sess domain.Session, meta turnMeta,
 		notice = howItStopped(ev)
 	}
 	if last, err := h.store.GetLatestSessionByThread(ctx, sess.ThreadID); err != nil || last.ID == sess.ID {
+		if last.Status == domain.SessionDetachedExternal && !p.Unsent {
+			notice = terminalMayBegin(ev)
+		}
 		return notice, false, err
 	}
 	// The conversation is at something else by now.

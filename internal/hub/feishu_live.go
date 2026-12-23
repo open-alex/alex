@@ -445,7 +445,7 @@ func (m *feishuLiveManager) showPlace(t *feishuLiveTurn) {
 		if last.Status == domain.SessionWaitingApproval {
 			return // the approval card and its mark say more
 		}
-		if state, text = whereAt(t.ctx, m.hub, th); state != "running" && th.Status == "queued" {
+		if state, text = whereAt(t.ctx, m.hub, th); state != "running" && (th.Status == "queued" || state == "in_terminal") {
 			mark = FeishuReactionQueued
 		}
 	}

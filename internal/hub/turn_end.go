@@ -3,6 +3,7 @@ package hub
 import (
 	"cmp"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -230,9 +231,11 @@ func (h *Hub) attemptQuotaHandoff(ctx context.Context, th domain.Thread, oldSess
 	return true
 }
 
-// DetachSession marks a session as detached_external (owner took over CLI locally)
-// so Hub refuses further steering or --resume writes against that CLI session ref (G28).
+// DetachSession leaves a conversation to a terminal. A turn that runs is stopped,
+// and what is said about it tells the owner when the terminal can begin. If its
+// device cannot stop it, the conversation stays with Alex.
 func (h *Hub) DetachSession(ctx context.Context, sessionID domain.SessionID, reason string) (domain.Session, error) {
+	ctx = context.WithoutCancel(ctx) // a page that closes right after the button
 	sess, err := h.store.GetSession(ctx, sessionID)
 	if err != nil {
 		return domain.Session{}, err
@@ -241,30 +244,43 @@ func (h *Hub) DetachSession(ctx context.Context, sessionID domain.SessionID, rea
 	if err != nil {
 		return domain.Session{}, err
 	}
-	if err := h.store.UpdateSessionStatusOnly(ctx, sess.ID, domain.SessionDetachedExternal); err != nil {
+	turns, err := h.store.TakeOver(ctx, sess)
+	if errors.Is(err, sql.ErrNoRows) {
+		return h.store.GetSession(ctx, sess.ID)
+	}
+	if err != nil {
 		return domain.Session{}, err
 	}
 	_ = h.store.UpdateThreadState(ctx, sess.ID, domain.SlotReleased, "detached_external")
-	h.releaseWorkdir(sess.ID)
-	for _, next := range h.slots.Complete(sess.NodeID, sess.ID) {
-		h.dispatchPromoted(ctx, next)
-	}
-	turns, _ := h.store.LiveTurns(ctx, th.ID)
+	runs := false
 	for _, d := range turns {
-		if d.State == "queued" && d.Item.SessionID == sess.ID {
-			_, _ = stopTurn(ctx, h, d, "taken over")
+		if d.State != "sent" {
+			continue
+		}
+		if runs, err = stopTurn(ctx, h, d, "taken over"); err != nil {
+			return sess, cmp.Or(putBack(ctx, h, sess, sess.Status, th.SlotState, th.Status), say.Errorf("%w。没有转到终端，等这一轮结束再试", err))
 		}
 	}
-	_, _ = h.store.AppendMessage(ctx, domain.Message{
-		ChatID:     th.ChatID,
-		ThreadID:   th.ID,
-		SessionID:  sess.ID,
-		SenderType: "system",
-		SenderID:   "hub",
-		Direction:  "outbound",
-		Content:    say.T("这条对话转到终端里继续了，Alex 不再往里写。"),
-	})
+	for _, turn := range h.slots.withdraw(sess.NodeID, sess.ID) {
+		notBegun(ctx, h, turn, store.ErrTakenOver)
+	}
+	if !runs { // else its end does all this
+		h.releaseWorkdir(sess.ID)
+		for _, next := range h.slots.Complete(sess.NodeID, sess.ID) {
+			h.dispatchPromoted(ctx, next)
+		}
+		_, _ = h.store.AppendMessage(ctx, domain.Message{
+			ChatID:     th.ChatID,
+			ThreadID:   th.ID,
+			SessionID:  sess.ID,
+			SenderType: "system",
+			SenderID:   "hub",
+			Direction:  "outbound",
+			Content:    say.T("这条对话转到终端里继续了，Alex 不再往里写。"),
+		})
+	}
 	retireApprovals(ctx, h, sess.ID, domain.SessionDetachedExternal)
+	goOn(ctx, h, th.ID, "")
 	sess.Status = domain.SessionDetachedExternal
 	h.bus.Publish("session.detached", map[string]any{
 		"session_id": sess.ID,
@@ -282,11 +298,19 @@ func (h *Hub) dispatchPromoted(ctx context.Context, next QueuedTurn) {
 	_ = h.store.UpdateThreadState(ctx, next.SessionID, domain.SlotActive, "running")
 	_ = h.store.UpdateSessionStatus(ctx, next.SessionID, domain.SessionRunning, "", "", "")
 	if err := h.sendQueued(ctx, next.NodeID, next.Dispatch); err != nil {
-		if !errors.Is(err, store.ErrStopped) {
-			closeFeishuTurn(ctx, h, next.ThreadID, next.SessionID, next.Dispatch.CommandID, say.T("没发出去：%s", failureReason(ctx, h, err)), say.T("这条没有处理成功，请稍后再试。"))
-		}
-		closeUnsent(ctx, h, next, err)
+		notBegun(ctx, h, next, err)
 	}
+}
+
+// notBegun is for a turn that waited for its place and does not get to a device.
+func notBegun(ctx context.Context, h *Hub, turn QueuedTurn, why error) {
+	if errors.Is(why, store.ErrTakenOver) {
+		why = setAside(ctx, h, turn.ThreadID, turn.Dispatch.CommandID, nil)
+	}
+	if !errors.Is(why, store.ErrStopped) {
+		closeFeishuTurn(ctx, h, turn.ThreadID, turn.SessionID, turn.Dispatch.CommandID, say.T("没发出去：%s", failureReason(ctx, h, why)), say.T("这条没有处理成功，请稍后再试。"))
+	}
+	closeUnsent(ctx, h, turn, why)
 }
 
 // closeUnsent releases what a turn held after its dispatch did not go out.

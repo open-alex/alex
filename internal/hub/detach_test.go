@@ -211,7 +211,8 @@ func TestAnEndHeardLateLeavesTheConversationToTheTerminal(t *testing.T) {
 }
 
 // A turn that waits for a slot has not reached its executor when the owner goes
-// on in a terminal. It must neither start there later nor hold anything up.
+// on in a terminal. It must neither start there later nor hold anything up, and
+// goes on once the conversation is back.
 func TestATurnInTheQueueDoesNotStartInTheTerminal(t *testing.T) {
 	h := newTestHub(t)
 	oneAtATime(t, h)
@@ -225,13 +226,18 @@ func TestATurnInTheQueueDoesNotStartInTheTerminal(t *testing.T) {
 		t.Fatalf("not queued: %+v", next)
 	}
 	inTerminal(t, h, first, mac)
+	wantWaiting(t, h, res.ThreadID, "held", "交还给 Alex", "接着删掉旧的")
 	mac.done(busy)
 	waitForCondition(t, 3*time.Second, func() bool { return h.AtRest(t.Context(), other.ThreadID) }, "the other one to end")
-	if v := mustBeInTerminal(t, h, res.ThreadID, "the slot was free"); !h.AtRest(t.Context(), res.ThreadID) || !strings.Contains(v.said(), "还没开始") {
-		t.Fatalf("still in the queue:\n%s", v.said())
+	if v := mustBeInTerminal(t, h, res.ThreadID, "the slot was free"); !h.AtRest(t.Context(), res.ThreadID) || strings.Contains(v.said(), "已停止") {
+		t.Fatalf("still in the queue, or called stopped:\n%s", v.said())
 	}
 	if n := mac.count(protocol.MethodDispatchCommand); n != 2 {
 		t.Fatalf("started in the terminal: %q", mac.dispatched(n).UserPrompt)
+	}
+	pressHandBack(t, h, first.SessionID)
+	if next := mac.dispatched(3); next.UserPrompt != "接着删掉旧的" || next.SessionID != first.SessionID {
+		t.Fatalf("%+v", next)
 	}
 }
 
@@ -284,6 +290,265 @@ func TestAConversationHandedBackInTheMiddleOfATurnWaitsForIt(t *testing.T) {
 	}
 }
 
+const nowInTerminal = "转到终端里继续了，Alex 不再往里写"
+
+// Two programs must not write one conversation. Whoever takes it over stops the
+// turn that runs, and learns that the terminal can begin only once it has ended.
+func TestTakingOverStopsTheTurnThatRuns(t *testing.T) {
+	for name, at := range map[string]struct {
+		page, asks bool
+		end        func(*stopDevice, protocol.DispatchCommandParams)
+		want       string
+	}{
+		"page":              {true, false, (*stopDevice).killed, "已停下"},
+		"device":            {false, false, (*stopDevice).killed, "已停下"},
+		"asks for approval": {true, true, (*stopDevice).killed, "已停下"},
+		"was done anyway":   {true, false, (*stopDevice).done, "刚好做完"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newTestHub(t)
+			oneAtATime(t, h)
+			mac := newStopDevice(t, h, "mac")
+			res := chat(t, h, "整理目录", map[string]string{"harness": "cc"})
+			cmd := mac.dispatched(1)
+			mac.event(cmd.SessionID, protocol.EventSessionStarted, ending(cmd, map[string]any{"cli_session_ref": "ref-1"}))
+			if at.asks {
+				mac.event(cmd.SessionID, protocol.EventApprovalRequested, ending(cmd, map[string]any{"approval_id": "apr_1", "kind": "tool_perm", "payload": `{"command":"rm old"}`}))
+			}
+			from := mac
+			if at.page {
+				from = nil
+			}
+			inTerminal(t, h, cmd, from)
+			var stop protocol.InterruptTurnParams
+			if mac.wait(protocol.MethodInterruptTurn, 1, &stop); stop.SessionID != cmd.SessionID {
+				t.Fatalf("stopped another one: %+v", stop)
+			}
+			if v := mustBeInTerminal(t, h, res.ThreadID, "the takeover"); v.Stop != "正在停止。" || strings.Contains(v.said(), nowInTerminal) {
+				t.Fatalf("called stopped before it was: %q\n%s", v.Stop, v.said())
+			}
+			mustStop(t, h, res.ThreadID, "正在停止") // the owner may ask again
+			if at.asks {
+				at.end(mac, cmd)
+				return
+			}
+			other := chat(t, h, "别的事", nil)
+			if !other.Queued {
+				t.Fatal("the device does two things at once: the turn there has not ended")
+			}
+			at.end(mac, cmd)
+			waitForCondition(t, 3*time.Second, func() bool { return h.AtRest(t.Context(), res.ThreadID) }, "the end to be recorded")
+			v := mustBeInTerminal(t, h, res.ThreadID, "its end")
+			if last := v.Messages[len(v.Messages)-1].Content; v.Stop != "" || !strings.Contains(last, at.want) || !strings.Contains(last, nowInTerminal) {
+				t.Fatalf("does not say that the terminal can begin: %q\n%s", v.Stop, v.said())
+			}
+			mac.dispatched(2)
+		})
+	}
+}
+
+func TestTakingOverWhileTheDeviceIsAwayStopsTheTurnOnceItIsBack(t *testing.T) {
+	h := newTestHub(t)
+	mac := newStopDevice(t, h, "mac")
+	res := chat(t, h, "整理目录", map[string]string{"harness": "cc"})
+	cmd := mac.dispatched(1)
+	mac.event(cmd.SessionID, protocol.EventSessionStarted, ending(cmd, map[string]any{"cli_session_ref": "ref-1"}))
+	mac.drop()
+	inTerminal(t, h, cmd, nil)
+	if v := mustBeInTerminal(t, h, res.ThreadID, "the takeover"); v.Stop != "设备 mac 不在线，等设备回来再停。" || strings.Contains(v.said(), nowInTerminal) {
+		t.Fatalf("%q\n%s", v.Stop, v.said())
+	}
+	mac.connect(cmd.SessionID)
+	mac.wait(protocol.MethodInterruptTurn, 1, new(protocol.InterruptTurnParams))
+	mac.killed(cmd)
+	waitForCondition(t, 3*time.Second, func() bool { return h.AtRest(t.Context(), res.ThreadID) }, "the end to be recorded")
+	if v := mustBeInTerminal(t, h, res.ThreadID, "its end"); v.Stop != "" || !strings.Contains(v.said(), nowInTerminal) {
+		t.Fatalf("%q\n%s", v.Stop, v.said())
+	}
+}
+
+// A turn that does not stop is still Alex's, with all it asks.
+func TestATurnThatDoesNotStopIsNotTakenOver(t *testing.T) {
+	h := newTestHub(t)
+	mac := newStopDevice(t, h, "mac", func(d *stopDevice, _ *domain.Node) { d.refuse = "结束不了这个程序" })
+	res := chat(t, h, "整理目录", map[string]string{"harness": "cc"})
+	cmd := mac.dispatched(1)
+	mac.event(cmd.SessionID, protocol.EventSessionStarted, ending(cmd, map[string]any{"cli_session_ref": "ref-1"}))
+	mac.event(cmd.SessionID, protocol.EventApprovalRequested, ending(cmd, map[string]any{"approval_id": "apr_1", "kind": "tool_perm", "payload": `{"command":"rm old"}`}))
+	before := openThread(t, h, res.ThreadID)
+	w := webCall(t, h, "POST", "/api/v1/threads/"+string(res.ThreadID)+"/detach", map[string]string{}, nil)
+	if w.Code == http.StatusOK || !strings.Contains(w.Body.String(), "结束不了这个程序") {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	after := openThread(t, h, res.ThreadID)
+	if after.Session.Status != before.Session.Status || after.Thread.Status != before.Thread.Status || after.Thread.SlotState != before.Thread.SlotState || strings.Contains(after.said(), "终端") {
+		t.Fatalf("session %s, conversation %s, slot %s\n%s", after.Session.Status, after.Thread.Status, after.Thread.SlotState, after.said())
+	}
+	if w := webCall(t, h, "POST", "/api/v1/approvals/apr_1/resolve", map[string]any{"approved": true}, nil); w.Code != http.StatusOK {
+		t.Fatalf("the question got lost: %d %s", w.Code, w.Body)
+	}
+	mac.done(cmd)
+	waitForCondition(t, 3*time.Second, func() bool { return h.AtRest(t.Context(), res.ThreadID) }, "the end to be recorded")
+	if v := openThread(t, h, res.ThreadID); v.Session.Status != domain.SessionCompleted {
+		t.Fatalf("%s\n%s", v.Session.Status, v.said())
+	}
+}
+
+// atThatMoment changes the records right after something else is written there.
+func atThatMoment(t *testing.T, h *Hub, sql string) (over func()) {
+	t.Helper()
+	write := func(sql string) {
+		if _, err := h.store.Writer().ExecContext(t.Context(), sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("CREATE TRIGGER that_moment AFTER UPDATE OF " + sql)
+	return func() { write("DROP TRIGGER that_moment") }
+}
+
+// The terminal takes over after Alex has looked and before the sentence leaves.
+func TestASentenceThatMeetsTheTakeoverWaitsUntilItIsHandedBack(t *testing.T) {
+	h := newTestHub(t)
+	mac := newStopDevice(t, h, "mac")
+	res := chat(t, h, "整理目录", map[string]string{"harness": "cc"})
+	cmd := mac.dispatched(1)
+	mac.done(cmd)
+	waitForCondition(t, 3*time.Second, func() bool { return h.AtRest(t.Context(), res.ThreadID) }, "the first turn to end")
+	over := atThatMoment(t, h, `delivery ON instructions WHEN NEW.delivery='queued'
+ BEGIN UPDATE sessions SET status='detached_external' WHERE id=NEW.session_id; END`)
+
+	const words = "再把标题改短"
+	next := chat(t, h, words, map[string]string{"harness": "", "thread_id": string(res.ThreadID), "external_msg_id": "web_2"})
+	over()
+	if !next.Held || !strings.Contains(next.StatusText, "交还给 Alex") {
+		t.Fatalf("not told that it waits: %+v", next)
+	}
+	mac.noMore(1)
+	wantWaiting(t, h, res.ThreadID, "held", "交还给 Alex", words)
+	if v := openThread(t, h, res.ThreadID); strings.Contains(v.said(), words) {
+		t.Fatalf("stands there twice:\n%s", v.said())
+	}
+	if turns, _ := h.store.OpenDeliveries(t.Context()); len(turns) != 0 || !h.AtRest(t.Context(), res.ThreadID) || h.slots.Status(mac.id).Active != 0 {
+		t.Fatalf("holds something up: %+v %+v", turns, h.slots.Status(mac.id))
+	}
+	sendWaiting(t.Context(), h) // a look at what waits, while the terminal still has it
+	if again := chat(t, h, words, map[string]string{"harness": "", "thread_id": string(res.ThreadID), "external_msg_id": "web_2"}); !again.Held {
+		t.Fatalf("the page asks again and hears something else: %+v", again)
+	}
+	wantWaiting(t, h, res.ThreadID, "held", "交还给 Alex", words)
+	pressHandBack(t, h, cmd.SessionID)
+	if last := mac.dispatched(2); last.UserPrompt != words || last.SessionID != cmd.SessionID {
+		t.Fatalf("%+v", last)
+	}
+	mac.noMore(2)
+}
+
+// The same without a fixed moment. A sentence is refused, or it was on its way
+// before the takeover and gets stopped, or it waits. None gets lost.
+func TestSentencesAndTakeoversAtTheSameTime(t *testing.T) {
+	h := newTestHub(t)
+	mac := newStopDevice(t, h, "mac")
+	turns, stops, kept := 0, 0, 0
+	for round := range 40 {
+		res := chat(t, h, "整理目录", map[string]string{"harness": "cc"})
+		turns++
+		mac.done(mac.dispatched(turns))
+		waitForCondition(t, 5*time.Second, func() bool { return h.AtRest(t.Context(), res.ThreadID) }, "the first turn to end")
+		said := make(chan *httptest.ResponseRecorder)
+		go func() {
+			said <- webCall(t, h, "POST", "/api/v1/chat/send", map[string]string{"prompt": "再来一句", "thread_id": string(res.ThreadID)}, nil)
+		}()
+		time.Sleep(time.Duration(round%20) * 400 * time.Microsecond)
+		inTerminal(t, h, protocol.DispatchCommandParams{SessionID: res.SessionID}, mac)
+		w := <-said
+		time.Sleep(15 * time.Millisecond)
+		mustBeInTerminal(t, h, res.ThreadID, "the sentence")
+		if now := mac.count(protocol.MethodDispatchCommand); now > turns {
+			turns++
+			if stops++; mac.count(protocol.MethodInterruptTurn) != stops {
+				t.Fatalf("round %d: runs on in the terminal's conversation", round)
+			}
+			mac.killed(mac.dispatched(turns))
+			continue
+		}
+		if w.Code != http.StatusOK {
+			continue // whoever said it still has it
+		}
+		kept++
+		wantWaiting(t, h, res.ThreadID, "held", "交还给 Alex", "再来一句")
+		pressHandBack(t, h, res.SessionID)
+		turns++
+		mac.done(mac.dispatched(turns))
+	}
+	t.Logf("of 40 sentences %d were stopped and %d waited", stops, kept)
+}
+
+// Handed back while the turn it was taken over from ends.
+func TestHandingBackMeetsTheEndOfTheTurn(t *testing.T) {
+	for name, meets := range map[string]func(*testing.T, *Hub, domain.ThreadID, func()){
+		// Its end is being recorded, and the turn is still on the books.
+		"being recorded": func(_ *testing.T, h *Hub, tid domain.ThreadID, press func()) {
+			ending := func(n int) {
+				h.mu.Lock()
+				defer h.mu.Unlock()
+				h.ending[tid] += n
+			}
+			ending(1)
+			press()
+			ending(-1)
+		},
+		// It is over between the look and what is written after it.
+		"right after the look": func(t *testing.T, h *Hub, _ domain.ThreadID, press func()) {
+			atThatMoment(t, h, `status ON sessions WHEN OLD.status='detached_external' AND NEW.status='running'
+ BEGIN UPDATE instructions SET delivery='interrupted' WHERE session_id=NEW.id; END`)
+			press()
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newTestHub(t)
+			mac := newStopDevice(t, h, "mac")
+			res := chat(t, h, "整理目录", map[string]string{"harness": "cc"})
+			cmd := mac.dispatched(1)
+			mac.event(cmd.SessionID, protocol.EventSessionStarted, ending(cmd, map[string]any{"cli_session_ref": "ref-1"}))
+			inTerminal(t, h, cmd, mac)
+			meets(t, h, res.ThreadID, func() { pressHandBack(t, h, cmd.SessionID) })
+			if v := openThread(t, h, res.ThreadID); v.Session.Status != domain.SessionCompleted || v.Thread.Status != "completed" || v.Thread.SlotState != domain.SlotReleased {
+				t.Fatalf("runs for ever: session %s, conversation %s, slot %s", v.Session.Status, v.Thread.Status, v.Thread.SlotState)
+			}
+		})
+	}
+}
+
+// Until its end the turn takes its place on the device, whoever has the conversation.
+func TestATurnTakenOverKeepsItsPlaceOnTheDeviceUntilItsEnd(t *testing.T) {
+	for _, back := range []bool{false, true} {
+		h := newTestHub(t)
+		oneAtATime(t, h)
+		mac := newStopDevice(t, h, "mac")
+		res := chat(t, h, "整理目录", map[string]string{"harness": "cc"})
+		cmd := mac.dispatched(1)
+		mac.event(cmd.SessionID, protocol.EventSessionStarted, ending(cmd, map[string]any{"cli_session_ref": "ref-1"}))
+		inTerminal(t, h, cmd, mac)
+		if back {
+			pressHandBack(t, h, cmd.SessionID)
+			if v := openThread(t, h, res.ThreadID); v.Session.Status != domain.SessionRunning || v.Thread.Status != "running" || v.Stop != "正在停止。" {
+				t.Fatalf("handed back: session %s, conversation %s, %q", v.Session.Status, v.Thread.Status, v.Stop)
+			}
+		}
+		if other := chat(t, h, "别的事", nil); !other.Queued {
+			t.Fatalf("handed back %v: a second turn where there is room for one", back)
+		}
+		mac.killed(cmd)
+		if next := mac.dispatched(2); next.UserPrompt != "别的事" {
+			t.Fatalf("%q", next.UserPrompt)
+		}
+		waitForCondition(t, 3*time.Second, func() bool { return h.AtRest(t.Context(), res.ThreadID) }, "the end to be recorded")
+		if s := h.slots.Status(mac.id); s.Active != 1 || s.WaitingApproval != 0 || s.Queued != 0 {
+			t.Fatalf("handed back %v: its place is not free: %+v", back, s)
+		}
+	}
+}
+
 // It asked, the device dropped off, and the owner went on in a terminal.
 func TestADeviceThatComesBackHearsThatNobodyAnswersItsQuestion(t *testing.T) {
 	h := newTestHub(t)
@@ -309,4 +574,77 @@ func TestADeviceThatComesBackHearsThatNobodyAnswersItsQuestion(t *testing.T) {
 		t.Fatalf("told %d times", n)
 	}
 	mustBeInTerminal(t, h, res.ThreadID, "its end")
+}
+
+// Whoever said it in Feishu hears that it waits, and gets the answer there in the end.
+func TestASentenceFromFeishuThatMeetsTheTakeoverIsAnsweredThere(t *testing.T) {
+	const waits = "交还给 Alex 后就发"
+	for name, meets := range map[string]func(*testing.T, *Hub, *stopDevice, protocol.DispatchCommandParams) (turns int){
+		"on its way": func(t *testing.T, h *Hub, _ *stopDevice, cmd protocol.DispatchCommandParams) int {
+			over := atThatMoment(t, h, `delivery ON instructions WHEN NEW.delivery='queued'
+ BEGIN UPDATE sessions SET status='detached_external' WHERE id=NEW.session_id; END`)
+			tellFeishu(t, h, "om_b", "再把标题改短 #"+string(cmd.ThreadID))
+			over()
+			return 1
+		},
+		"in the queue": func(t *testing.T, h *Hub, mac *stopDevice, cmd protocol.DispatchCommandParams) int {
+			oneAtATime(t, h)
+			chat(t, h, "别的事占着", map[string]string{"harness": "cc"})
+			busy := mac.dispatched(2)
+			tellFeishu(t, h, "om_b", "再把标题改短 #"+string(cmd.ThreadID))
+			inTerminal(t, h, cmd, mac)
+			mac.answers(busy, "占完了")
+			return 2
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, mac, mock, _ := ownerPhone(t)
+			// Said anywhere else it would have to begin a new session.
+			if w := webCall(t, h, "PUT", "/api/v1/settings/instructions", map[string]any{"revision": 0, "markdown": "回答尽量短", "feishu": true}, nil); w.Code != http.StatusOK {
+				t.Fatalf("%d %s", w.Code, w.Body)
+			}
+			tellFeishu(t, h, "om_a", "整理值班手册")
+			cmd := mac.dispatched(1)
+			mac.answers(cmd, "手册分三章")
+			waitForCondition(t, 5*time.Second, func() bool { return mock.mark("om_a") == "DONE" }, "the first answer")
+			turns := meets(t, h, mac, cmd)
+			waitForCondition(t, 8*time.Second, func() bool { return strings.Contains(mock.under("om_b"), waits) }, "Feishu to say that it waits")
+			mac.noMore(turns)
+			pressHandBack(t, h, cmd.SessionID)
+			next := mac.dispatched(turns + 1)
+			if !strings.HasPrefix(next.UserPrompt, "再把标题改短") || next.SessionID != cmd.SessionID {
+				t.Fatalf("%s %s", next.UserPrompt, next.SessionID)
+			}
+			mac.answers(next, "标题改成了值班手册")
+			waitForCondition(t, 5*time.Second, func() bool {
+				return mock.mark("om_b") == "DONE" && strings.Contains(mock.under("om_b"), "标题改成了值班手册")
+			}, "the answer")
+		})
+	}
+}
+
+// Alex's own step has nobody who could say it again. It ends as if it was stopped.
+func TestAStepOfAGoalThatMeetsTheTakeoverIsStopped(t *testing.T) {
+	h := newTestHub(t)
+	mac := newStopDevice(t, h, "mac")
+	ag, _, err := h.EnsureDefaults(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, _, err := h.store.CreateMission(t.Context(), domain.Mission{Title: "整理手册", AgentID: ag.ID}, "整理手册", nil, nil, "owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	over := atThatMoment(t, h, `delivery ON instructions WHEN NEW.delivery='queued'
+ BEGIN UPDATE sessions SET status='detached_external' WHERE id=NEW.session_id; END`)
+	_, err = h.InstructMission(t.Context(), m.ID, MissionInstructRequest{Instruction: "先写目录", Harness: domain.HarnessFake})
+	over()
+	box, e := h.store.ListMissionMailbox(t.Context(), m.ID)
+	if e != nil || len(box) != 1 || box[0].Status != "interrupted" {
+		t.Fatalf("%v %v %+v", err, e, box)
+	}
+	mac.noMore(0)
+	if open, _ := h.store.OpenDeliveries(t.Context()); len(open) != 0 || h.slots.Status(mac.id).Active != 0 {
+		t.Fatalf("holds something up: %+v", open)
+	}
 }

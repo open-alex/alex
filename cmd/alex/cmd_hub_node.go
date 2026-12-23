@@ -451,7 +451,7 @@ func runNodeCmd(ctx context.Context, cfg appConfig, args []string) error {
 			return nil
 		}
 		if t.Running && !*now {
-			return say.Errorf("这段对话的上一轮还没结束。先在网页上停下它，或等它说完再运行这条命令。确定它已经停了，就加上 --now")
+			return say.Errorf("这段对话的上一轮还没结束。先在网页上点「终端接管」停下它，或等它说完，再运行这条命令。确定它已经停了，就加上 --now")
 		}
 		name := harnessBinaryName(t.Harness)
 		program := findBinaryCommon(name)

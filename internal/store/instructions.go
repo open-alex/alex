@@ -183,14 +183,18 @@ func (s *Store) QueueDelivery(ctx context.Context, d Delivery) error {
 // Claim before send. After this transition the original command must never
 // be sent again on the basis of missing acknowledgement alone.
 func (s *Store) ClaimDelivery(ctx context.Context, id string) error {
-	r, err := s.writer.ExecContext(ctx, `UPDATE instructions SET delivery='sent',queue_json='',updated_at=? WHERE id=? AND delivery='queued' AND status='in_flight'`, nowRFC3339(), id)
+	r, err := s.writer.ExecContext(ctx, `UPDATE instructions SET delivery='sent',queue_json='',updated_at=? WHERE id=? AND delivery='queued' AND status='in_flight'
+ AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id=session_id AND s.status='detached_external')`, nowRFC3339(), id)
 	if err != nil {
 		return err
 	}
 	if n, _ := r.RowsAffected(); n != 1 {
-		var stopped bool
-		if err = s.reader.QueryRowContext(ctx, `SELECT json_extract(item,'$.stop_requested_at') IS NOT NULL FROM instructions WHERE id=?`, id).Scan(&stopped); err == nil && stopped {
+		var stopped, waits bool
+		if err = s.reader.QueryRowContext(ctx, `SELECT json_extract(item,'$.stop_requested_at') IS NOT NULL,delivery='queued' FROM instructions WHERE id=?`, id).Scan(&stopped, &waits); err == nil && stopped {
 			return ErrStopped
+		}
+		if waits {
+			return ErrTakenOver
 		}
 		return fmt.Errorf("delivery %s is no longer queued", id)
 	}
@@ -199,6 +203,32 @@ func (s *Store) ClaimDelivery(ctx context.Context, id string) error {
 
 // ErrStopped means the owner's stop reached a queued turn before its dispatch.
 var ErrStopped = say.Errorf("已停止，这一轮没有开始")
+
+// ErrTakenOver means the same of a terminal that has the conversation now.
+var ErrTakenOver = fmt.Errorf("%w: taken over", ErrStopped)
+
+// TakeOver gives a session to a terminal and returns its turns that are not over.
+// None of them leaves for a device from here on. It returns sql.ErrNoRows if a
+// terminal has the session already.
+func (s *Store) TakeOver(ctx context.Context, sess domain.Session) ([]Delivery, error) {
+	tx, err := s.writer.BeginTx(ctx, nil) // nothing else is written until it is over
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	turns, err := s.LiveTurns(ctx, sess.ThreadID)
+	if err != nil {
+		return nil, err
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE sessions SET status='detached_external',updated_at=? WHERE id=? AND status<>'detached_external'`, nowRFC3339(), sess.ID)
+	if err != nil {
+		return nil, err
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return nil, sql.ErrNoRows
+	}
+	return slices.DeleteFunc(turns, func(d Delivery) bool { return d.Item.SessionID != sess.ID }), tx.Commit()
+}
 
 // RequestStop leaves the owner's stop on a turn until that turn ends, across
 // restarts. The same write claims a queued turn, so it can no longer be sent.

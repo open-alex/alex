@@ -32,10 +32,11 @@ type keptWords struct {
 	Owner       string         `json:"owner,omitempty"`
 	Remote      bool           `json:"remote,omitempty"`
 	Coalesce    string         `json:"coalesce,omitempty"`
+	Said        string         `json:"said,omitempty"`
 }
 
 func pack(req SendRequest) string {
-	raw, _ := json.Marshal(keptWords{req, req.modelPrompt, req.feishuRoute, req.ownerBinding, req.remoteWebOwner, req.coalesceKey})
+	raw, _ := json.Marshal(keptWords{req, req.modelPrompt, req.feishuRoute, req.ownerBinding, req.remoteWebOwner, req.coalesceKey, req.saidAt})
 	return string(raw)
 }
 
@@ -44,7 +45,7 @@ func unpack(f store.Followup) SendRequest {
 	_ = json.Unmarshal([]byte(f.Request), &k)
 	req := k.Request
 	req.modelPrompt, req.feishuRoute, req.ownerBinding, req.remoteWebOwner, req.coalesceKey = k.ModelPrompt, k.Feishu, k.Owner, k.Remote, k.Coalesce
-	req.followup, req.message = f.ID, f.Message
+	req.saidAt, req.followup, req.message = k.Said, f.ID, f.Message
 	return req
 }
 
@@ -126,6 +127,8 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 	}
 	waiting = slices.DeleteFunc(waiting, func(f store.Followup) bool { return f.Status == store.FollowupUnsent })
 	switch {
+	case last.Status == domain.SessionDetachedExternal && !req.ForceNewSession:
+		return SendResult{}, errInTerminal
 	case !busy && len(waiting) == 0:
 		return h.startTurn(ctx, req)
 	case req.missionItemID != "":
@@ -354,6 +357,15 @@ func sendHeld(ctx context.Context, h *Hub, tid domain.ThreadID) (SendResult, []s
 		}
 	}
 	held := slices.DeleteFunc(list, func(f store.Followup) bool { return f.Status != store.FollowupHeld })
+	if domain.SessionStatus(status) == domain.SessionDetachedExternal {
+		held = slices.DeleteFunc(held, func(f store.Followup) bool {
+			anew := unpack(f).ForceNewSession
+			if !anew && f.Past != last.Item.ID { // what it was to follow is not coming
+				giveBack(ctx, h, f, badEnd(last, domain.SessionDetachedExternal))
+			}
+			return !anew
+		})
+	}
 	if busy {
 		for _, f := range held {
 			if f.Past == last.Item.ID && last.Item.StopAt == nil && !cutOff(h, last.Item) {
@@ -487,6 +499,9 @@ func followupNote(ctx context.Context, h *Hub, f store.Followup, turns []store.D
 	if f.Status == store.FollowupUnsent {
 		return say.T("没有送到：%s。", strings.TrimRight(say.T(f.Why), "。."))
 	}
+	if last, err := h.store.GetLatestSessionByThread(ctx, f.ThreadID); err == nil && last.Status == domain.SessionDetachedExternal && !unpack(f).ForceNewSession {
+		return say.T(untilHandedBack)
+	}
 	var cur store.MissionMailboxItem
 	if len(turns) > 0 {
 		cur = turns[len(turns)-1].Item
@@ -572,25 +587,48 @@ func turnedAway(ctx context.Context, h *Hub, id string, refused *protocol.WireEr
 	it := turns[i].Item
 	ctx, release := hold(ctx, h, it.ThreadID)
 	defer release()
-	words, _ := h.store.FollowupsOf(ctx, id)
-	if len(words) == 0 {
-		f, err := asFollowup(ctx, h, it)
-		if err != nil { // Alex's own step, or it cannot be put together again
-			_ = endHere(ctx, h, turns[i], map[string]any{"message": refused.Message})
-			return
-		}
-		words = append(words, f)
+	words, err := begunWith(ctx, h, it, nil)
+	if err != nil {
+		_ = endHere(ctx, h, turns[i], map[string]any{"message": refused.Message})
+		return
 	}
-	// A turn that never began failed nobody, the words behind it included.
+	waitAgain(ctx, h, it, words)
+	closeUnsent(ctx, h, QueuedTurn{ThreadID: it.ThreadID, SessionID: it.SessionID, NodeID: it.NodeID, Dispatch: protocol.DispatchCommandParams{CommandID: id}}, refused)
+	h.bus.Publish("thread.updated", map[string]any{"thread_id": it.ThreadID})
+}
+
+// begunWith lists the sentences a turn was begun with. There are none if it is
+// Alex's own step or cannot be put together again. req is what asked for it, if
+// the caller still has that.
+func begunWith(ctx context.Context, h *Hub, it store.MissionMailboxItem, req *SendRequest) ([]store.Followup, error) {
+	if words, err := h.store.FollowupsOf(ctx, it.ID); err != nil || len(words) > 0 {
+		return words, err
+	}
+	if req == nil {
+		f, err := asFollowup(ctx, h, it)
+		return []store.Followup{f}, err
+	}
+	sess, err := h.store.GetSession(ctx, it.SessionID)
+	if req.switchedFrom != "" || req.missionItemID != "" {
+		err = errFollowupGone
+	}
+	if err != nil {
+		return nil, err
+	}
+	f := store.Followup{ID: domain.NewID("flw"), ThreadID: it.ThreadID, Key: req.ExternalMsgID, Text: req.Prompt, Status: store.FollowupHeld, At: h.now(), Message: it.InputID, Request: pack(asBefore(ctx, h, *req, sess))}
+	return []store.Followup{f}, h.store.AddFollowup(ctx, f)
+}
+
+// waitAgain puts the words of a turn that never began back among those that wait.
+// It failed nobody, the words behind it included.
+func waitAgain(ctx context.Context, h *Hub, it store.MissionMailboxItem, words []store.Followup) {
 	behind, _ := h.store.Followups(ctx, it.ThreadID)
 	for _, f := range append(words, behind...) {
 		if f.Status != store.FollowupUnsent {
-			f.Status, f.Turn, f.Past = store.FollowupHeld, "", id
+			f.Status, f.Turn, f.Past = store.FollowupHeld, "", it.ID
 			_, _ = h.store.MoveFollowup(ctx, f, store.FollowupHeld, store.FollowupSent)
 		}
 	}
-	closeUnsent(ctx, h, QueuedTurn{ThreadID: it.ThreadID, SessionID: it.SessionID, NodeID: it.NodeID, Dispatch: protocol.DispatchCommandParams{CommandID: id}}, refused)
-	h.bus.Publish("thread.updated", map[string]any{"thread_id": it.ThreadID})
 }
 
 // asFollowup stores the sentence a turn was begun with as one that waits.
@@ -612,7 +650,7 @@ func asFollowup(ctx context.Context, h *Hub, it store.MissionMailboxItem) (store
 	m := msgs[i]
 	req := SendRequest{Channel: m.SenderID, ThreadID: it.ThreadID, NodeName: string(sess.NodeID), Tier: sess.Tier, Harness: sess.Harness, Model: cmp.Or(sess.Model, "default"),
 		Effort: cmp.Or(sess.Effort, "default"), PermissionMode: sess.PermissionMode, CWD: sess.CWD, Labels: turn.labels, Prompt: turn.text, ExternalMsgID: m.ExternalMsgID,
-		modelPrompt: turn.modelPrompt, ownerBinding: turn.ownerBinding, remoteWebOwner: turn.remoteWebOwner}
+		modelPrompt: turn.modelPrompt, ownerBinding: turn.ownerBinding, remoteWebOwner: turn.remoteWebOwner, saidAt: turn.saidAt}
 	if !slices.Equal(sess.ScopeRoots, []string{sess.CWD}) {
 		req.ScopeRoots = sess.ScopeRoots
 	}

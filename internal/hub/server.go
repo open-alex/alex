@@ -988,7 +988,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 		if req.missionItemID != "" && !errors.Is(err, store.ErrStopped) {
 			return SendResult{}, errMissionSendUncertain
 		}
-		return SendResult{}, err
+		return keptAside(ctx, h, req, res, dispatch.CommandID, err)
 	}
 	if paused, reason := h.IsBudgetPaused(ctx); paused {
 		res.StatusText = "budget warning (manual turn allowed): " + reason
