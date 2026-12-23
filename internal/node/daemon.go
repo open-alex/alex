@@ -56,6 +56,8 @@ type Daemon struct {
 	dirSlots       chan struct{}
 	jobs           sync.WaitGroup
 	steering       sync.Map // a lock per session
+	checkouts      sync.Map // a lock per directory
+	places         sync.Map // where a session's turn may change files
 	cfg            DaemonConfig
 	journal        *Journal
 	closed         bool
@@ -71,6 +73,7 @@ type Daemon struct {
 	access     map[domain.SessionID]sessionAccess
 	pendingMCP map[string]chan protocol.MCPProxyResponse
 	lastRegErr error
+	onUndo     func(step string, i int) error // a test stops an undo half way
 }
 
 func NewDaemon(ctx context.Context, cfg DaemonConfig) (*Daemon, error) {
@@ -249,6 +252,9 @@ func (d *Daemon) Run(ctx context.Context) error {
 		ads = append(ads, ad)
 	}
 	d.mu.Unlock()
+	if err := d.settleUndos(ctx); err != nil {
+		Log.Printf("%q could not clean up after an undo that broke off: %v", d.cfg.NodeName, err)
+	}
 	// Start event pumps for each adapter once.
 	for _, ad := range ads {
 		go d.pumpAdapterEvents(ctx, ad)
@@ -824,6 +830,7 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 	if checkpoint != "" && d.journal.recordCheckpoint(ctx, p, checkpoint) != nil {
 		checkpoint = ""
 	}
+	d.places.Delete(p.SessionID)
 	// The Node owns the filesystem. Snapshot the actual checkout, never the
 	// daemon's implicit working directory for an unbound chat.
 	if p.CWD != "" && p.CWD != "." && p.PermissionMode != domain.PermPlan {
@@ -856,24 +863,27 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 			d.recordAndSend(ctx, p.SessionID, protocol.EventSessionStarted, map[string]any{"worktree_path": worktreePath})
 		}
 		if isGit || worktreePath != "" {
-			if err := d.changesEnd(ctx, p.SessionID); err != nil {
+			if err := d.changesEnd(ctx, p.SessionID, true); err != nil {
 				Log.Printf("%q lost sight of what the last turn of %s changed: %v", d.cfg.NodeName, p.SessionID, err)
 			}
-			_, snapshot, err := snapshotTurn(ctx, cwd, string(p.SessionID), 0, d.turnIndex(p.SessionID))
-			if err != nil {
+			if err := d.changesBegin(ctx, p.SessionID, cmp.Or(worktreePath, root)); err != nil {
 				fail(fmt.Errorf("snapshot before dispatch: %w", err))
 				return
 			}
-			if err := d.changesBegin(ctx, p.SessionID, cmp.Or(worktreePath, root), snapshot); err != nil {
-				fail(err)
-				return
-			}
 			if worktreePath == "" && root == p.ObserveRepo && d.observedCheckout(p) {
-				observed, err = beginChange(ctx, root, snapshot)
+				snapshot, err := captureTree(ctx, root, string(p.SessionID))
+				if err == nil {
+					observed, err = beginChange(ctx, root, snapshot)
+				}
 				if err != nil {
 					fail(fmt.Errorf("project baseline: %w", err))
 					return
 				}
+			}
+		} else {
+			d.places.Store(p.SessionID, cwd)
+			if err := d.share(ctx, p.SessionID, cwd); err != nil {
+				Log.Printf("%q may offer to undo what %s did: %v", d.cfg.NodeName, p.SessionID, err)
 			}
 		}
 	}
@@ -994,7 +1004,7 @@ func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEven
 	ev = d.ending(ev)
 	if ev.Kind == "completed" || ev.Kind == "error" {
 		look, cancel := context.WithTimeout(ctx, settleTime)
-		if err := d.changesEnd(look, ev.SessionID); err != nil { // the first look at the changes tries again
+		if err := d.changesEnd(look, ev.SessionID, false); err != nil { // the first look at the changes tries again
 			Log.Printf("%q has not kept what %s changed: %v", d.cfg.NodeName, ev.SessionID, err)
 		}
 		cancel()

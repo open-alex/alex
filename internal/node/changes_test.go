@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
@@ -155,7 +156,7 @@ func TestChangesOfATurnThatWasCutOff(t *testing.T) {
 	t.Parallel()
 	r, _ := newChangesRig(t)
 	r.turn("true")
-	if err := r.d.changesBegin(t.Context(), "ses", r.repo, "HEAD"); err != nil {
+	if err := r.d.changesBegin(t.Context(), "ses", r.repo); err != nil {
 		t.Fatal(err)
 	}
 	put(t, r.repo, "half.txt", "half\n")
@@ -175,6 +176,38 @@ func TestChangesOfADirectoryOfItsOwn(t *testing.T) {
 	diff := r.wantFiles("added report.html +1 -0", "modified 账单.md +1 -1")
 	if !diff.Isolated || diff.AheadCommits != 1 || !strings.Contains(diff.Diff, "+<p>") {
 		t.Fatalf("unexpected diff: %+v", diff)
+	}
+}
+
+// Same length, same moment: only the age of the index tells Git to look again.
+func TestChangesRightAfterACommit(t *testing.T) {
+	t.Parallel()
+	r, _ := newChangesRig(t)
+	r.turn("echo version 1 > v; git add v; git -c user.name=t -c user.email=t@t commit -qm v; echo version 2 > v", auto)
+	time.Sleep(1100 * time.Millisecond) // the copy of the index is younger than the file
+	if diff, refused := r.ask(); refused != nil || !strings.Contains(diff.Diff, "+version 2") || !diff.Dirty {
+		t.Fatalf("shows %+v %v", diff, refused)
+	}
+}
+
+func TestChangesWhateverTheOwnerPrefersToSee(t *testing.T) {
+	t.Parallel()
+	for _, own := range []string{"", "auto"} {
+		t.Run("mode "+own, func(t *testing.T) {
+			t.Parallel()
+			r, git := newChangesRig(t)
+			for _, set := range []string{"diff.noprefix true", "diff.context 0", "diff.mnemonicPrefix true", "color.ui always", "status.showUntrackedFiles no"} {
+				git(append([]string{"config"}, strings.Fields(set)...)...)
+			}
+			put(t, r.repo, "long.txt", "1\n2\n3\n4\n5\n")
+			git("add", "-A")
+			git("commit", "-qm", "long")
+			r.turn("printf '1\\n2\\nthree\\n4\\n5\\n' > long.txt; echo x > new.txt", func(p *protocol.DispatchCommandParams) { p.WorktreeMode = own })
+			diff := r.wantFiles("added new.txt +1 -0", "modified long.txt +1 -1")
+			if !strings.Contains(diff.Diff, "--- a/long.txt\n+++ b/long.txt\n@@ -1,5 +1,5 @@\n 1\n 2\n-3\n+three\n") {
+				t.Fatalf("shows %s", diff.Diff)
+			}
+		})
 	}
 }
 

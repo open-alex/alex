@@ -64,6 +64,7 @@ type worktreeDiffResp struct {
 	Isolated     bool                    `json:"isolated"`
 	Clipped      bool                    `json:"clipped"`
 	CanUndo      bool                    `json:"can_undo"`
+	UndoNote     string                  `json:"undo_note,omitempty"`
 }
 
 var (
@@ -251,6 +252,7 @@ func (h *Hub) HandleSessionWorktreeDiff(w http.ResponseWriter, r *http.Request, 
 		Isolated:     diff.Isolated,
 		Clipped:      diff.Clipped,
 		CanUndo:      diff.CanUndo,
+		UndoNote:     diff.UndoNote,
 	})
 }
 
@@ -327,9 +329,20 @@ func (h *Hub) HandleSessionWorktreeClean(w http.ResponseWriter, r *http.Request,
 	})
 }
 
-// HandleSessionUndo serves POST /api/v1/sessions/{id}/undo.
+// HandleSessionUndo serves /api/v1/sessions/{id}/undo: GET says what it would
+// come to, POST does it for the turn named there.
 func (h *Hub) HandleSessionUndo(w http.ResponseWriter, r *http.Request, sessionID domain.SessionID) {
-	if r.Method != http.MethodPost {
+	var body struct {
+		Turn string `json:"turn"`
+	}
+	switch r.Method {
+	case http.MethodGet:
+	case http.MethodPost:
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Turn == "" {
+			http.Error(w, say.T("请先看过要改回哪些文件，再确认撤销"), http.StatusBadRequest)
+			return
+		}
+	default:
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
@@ -338,7 +351,7 @@ func (h *Hub) HandleSessionUndo(w http.ResponseWriter, r *http.Request, sessionI
 		http.Error(w, "session not found", http.StatusNotFound)
 		return
 	}
-	done, err := undoTurn(r.Context(), h, sess)
+	done, err := undoTurn(r.Context(), h, sess, body.Turn)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusConflict)
 		return

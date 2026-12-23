@@ -13,20 +13,43 @@ import (
 	"github.com/open-alex/alex/internal/protocol"
 )
 
-func (r *changesRig) undo() (protocol.TurnUndone, string) {
+func (r *changesRig) askUndo(turn string) (protocol.TurnUndone, string) {
 	r.t.Helper()
-	msg := r.reply(r.send(protocol.MethodTurnUndo, protocol.TurnChangesRequest{SessionID: "ses"}))
-	var done protocol.TurnUndone
+	msg := r.reply(r.send(protocol.MethodTurnUndo, protocol.TurnUndoRequest{SessionID: "ses", Turn: turn}))
+	var out protocol.TurnUndone
 	if msg.Error != nil {
 		if !msg.Error.Ours {
 			r.t.Fatalf("not written for the owner: %v", msg.Error)
 		}
-		return done, msg.Error.Message
+		return out, msg.Error.Message
 	}
-	if err := json.Unmarshal(msg.Result, &done); err != nil {
+	if err := json.Unmarshal(msg.Result, &out); err != nil {
 		r.t.Fatal(err)
 	}
-	return done, ""
+	return out, ""
+}
+
+// undo looks at what it would come to, and goes ahead with that.
+func (r *changesRig) undo() (protocol.TurnUndone, string) {
+	r.t.Helper()
+	plan, refused := r.askUndo("")
+	if refused != "" {
+		return plan, refused
+	}
+	if plan.Turn == "" || plan.Done {
+		r.t.Fatalf("asked only what it would do: %+v", plan)
+	}
+	done, refused := r.askUndo(plan.Turn)
+	if refused == "" && (!done.Done || !slices.Equal(done.Back, plan.Back) || !slices.Equal(done.Removed, plan.Removed)) {
+		r.t.Fatalf("did %+v after it had announced %+v", done, plan)
+	}
+	return done, refused
+}
+
+func undone(d protocol.TurnUndone) []string {
+	files := slices.Concat(d.Back, d.Removed)
+	slices.Sort(files)
+	return files
 }
 
 func (r *changesRig) wantUndone(files ...string) protocol.TurnUndone {
@@ -35,9 +58,8 @@ func (r *changesRig) wantUndone(files ...string) protocol.TurnUndone {
 		r.t.Fatal("does not offer to undo")
 	}
 	done, refused := r.undo()
-	slices.Sort(done.Files)
-	if refused != "" || !slices.Equal(done.Files, files) {
-		r.t.Fatalf("undid %q %s, want %q", done.Files, refused, files)
+	if refused != "" || !slices.Equal(undone(done), files) {
+		r.t.Fatalf("undid %q %s, want %q", undone(done), refused, files)
 	}
 	if diff, _ := r.ask(); diff.CanUndo {
 		r.t.Fatal("still offers to undo")
@@ -48,7 +70,7 @@ func (r *changesRig) wantUndone(files ...string) protocol.TurnUndone {
 func (r *changesRig) wantRefused(why string) {
 	r.t.Helper()
 	if done, refused := r.undo(); !strings.Contains(refused, why) {
-		r.t.Fatalf("undid %q, refused with %q, want %q", done.Files, refused, why)
+		r.t.Fatalf("undid %q, refused with %q, want %q", undone(done), refused, why)
 	}
 }
 
@@ -79,26 +101,6 @@ func TestUndoPutsTheFilesBack(t *testing.T) {
 			script: "echo 口径二 > 账单.md; echo '<p>' > report.html; rm mine.txt",
 			files:  []string{"mine.txt", "report.html", "账单.md"},
 			left:   map[string]string{"账单.md": "口径一\n", "report.html": "", "mine.txt": "one\n"},
-		},
-		"further down in the same file by hand": {
-			script: "sed s/2/two/ long.txt > x && mv x long.txt",
-			since:  "sed s/8/eight/ long.txt > x && mv x long.txt; echo two >> mine.txt",
-			files:  []string{"long.txt"},
-			left:   map[string]string{"long.txt": "1\n2\n3\n4\n5\n6\n7\neight\n", "mine.txt": "one\ntwo\n"},
-			status: "M long.txt\n M mine.txt",
-		},
-		"two lines further down by hand": {
-			script: "sed s/2/two/ long.txt > x && mv x long.txt",
-			since:  "sed s/4/four/ long.txt > x && mv x long.txt",
-			files:  []string{"long.txt"},
-			left:   map[string]string{"long.txt": "1\n2\n3\nfour\n5\n6\n7\n8\n"},
-			status: "M long.txt",
-		},
-		"one of them already put back by hand": {
-			script: "echo x > new.txt; sed s/2/two/ long.txt > x && mv x long.txt",
-			since:  "rm new.txt",
-			files:  []string{"long.txt"},
-			left:   map[string]string{"new.txt": "", "long.txt": long},
 		},
 		"staged by the turn, while the owner has staged another": {
 			script: "sed s/2/two/ long.txt > x && mv x long.txt; echo x > new.txt; git add -A",
@@ -167,7 +169,7 @@ func TestUndoTouchesNothingWhenItCannot(t *testing.T) {
 	r.wantRefused("没有可以撤销的改动")
 	r.turn("echo 口径二 > 账单.md; echo x > new.txt")
 	put(t, r.repo, "账单.md", "口径三\n")
-	r.wantRefused("账单.md 在这一轮之后又改过，和这一轮改在了同一处。一个文件都没有动")
+	r.wantRefused("账单.md 在这一轮之后又改过。一个文件都没有动")
 	r.wantText("账单.md", "口径三\n")
 	r.wantText("new.txt", "x\n")
 	if got := git("status", "--porcelain", "new.txt"); got != "?? new.txt" {
@@ -185,7 +187,7 @@ func TestUndoTouchesNothingWhenItCannot(t *testing.T) {
 	put(t, r.repo, "new.txt", "x\n")
 	hold := "touch written; while [ ! -e go ]; do sleep .05; done; rm go written"
 	other := func(p *protocol.DispatchCommandParams) { p.SessionID = "ses_other" }
-	for why, set := range map[string]func(*protocol.DispatchCommandParams){"另一条对话正在这个目录里做事": other, "这条对话还在做": func(*protocol.DispatchCommandParams) {}} {
+	for why, set := range map[string]func(*protocol.DispatchCommandParams){"别的对话正在这个目录里做事": other, "这条对话还在做": func(*protocol.DispatchCommandParams) {}} {
 		r.begin(hold, set)
 		for git("ls-files", "--others", "written") == "" {
 			if t.Context().Err() != nil {
@@ -237,7 +239,7 @@ func TestUndoInTheRepositoryOfAProject(t *testing.T) {
 	r.turn("echo 口径二 > 账单.md", func(p *protocol.DispatchCommandParams) {
 		p.ObserveRepo, p.PermissionMode = r.repo, domain.PermAcceptEdits
 	})
-	if refs, err := ListTurnRefs(t.Context(), r.repo, "ses"); err != nil || len(refs) != 2 {
+	if refs, err := ListTurnRefs(t.Context(), r.repo, "ses"); err != nil || len(refs) != 3 {
 		t.Fatalf("not observed: %v %v", refs, err)
 	}
 	r.wantUndone("账单.md")
