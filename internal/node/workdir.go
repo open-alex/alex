@@ -85,6 +85,11 @@ func SafeGitArgs(args ...string) []string {
 	return append(base, args...)
 }
 
+// ShellQuote makes one word of a text the owner is to paste into a shell.
+func ShellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
 // inHome spells out a path the owner wrote with a ~. Whose home that is only
 // the device knows.
 func inHome(path string) string {

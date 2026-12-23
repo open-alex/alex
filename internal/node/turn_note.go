@@ -7,11 +7,13 @@ import (
 	"encoding/gob"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"maps"
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -35,6 +37,7 @@ type turnNote struct {
 	Of      string                 // the snapshot it goes with
 	Why     why                    // the turn cannot be undone
 	Exact   string                 // an empty tree, if the snapshots hold the files byte for byte
+	Names   []string               // how names work on this disk, as settings for Git
 	Modes   map[string]fs.FileMode // before the turn, where they are not 0644 and, for directories, 0755
 	Ignored []string               // files, and directories with all that is in them, Git did not look at
 	Dirs    []string               // directories with no file Git would keep
@@ -146,8 +149,57 @@ func asTheyAre(ctx context.Context, root string) (gitDir, turnNote) {
 	if err != nil || e != nil || clipped || len(filtered) > 0 || len(bytes.TrimSpace(own)) > 0 {
 		return g, turnNote{Why: whyRewrites}
 	}
-	n := turnNote{Exact: empty}
+	names, err := g.names(ctx)
+	if err != nil {
+		Log.Printf("cannot tell how names work in %s: %v", root, err)
+		return g, turnNote{Why: whyUnknown}
+	}
+	n := turnNote{Exact: empty, Names: names}
 	return n.dir(root), n
+}
+
+// names finds out when two names are one file on this disk. What the repository
+// says of it may come from another one, and then Git takes one file for two.
+func (g gitDir) names(ctx context.Context) ([]string, error) {
+	fold, err := oneFile(filepath.Join(g.root, ".git"), filepath.Join(g.root, ".GIT"))
+	if err != nil {
+		return nil, err
+	}
+	set := []string{"-c", fmt.Sprint("core.ignoreCase=", fold)}
+	if runtime.GOOS != "darwin" {
+		return set, nil
+	}
+	dir, err := g.run(ctx, "rev-parse", "--absolute-git-dir")
+	if err != nil {
+		return nil, err
+	}
+	here, err := os.Stat(g.root)
+	there, e := os.Stat(dir)
+	if err := errors.Join(err, e); err != nil {
+		return nil, err
+	} else if markOf(here).Dev != markOf(there).Dev {
+		return nil, errors.New("the repository is on another disk")
+	}
+	try, err := os.CreateTemp(dir, "alex-\u00e9-*")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = os.Remove(try.Name()) }()
+	compose, err := oneFile(try.Name(), filepath.Join(dir, strings.Replace(filepath.Base(try.Name()), "\u00e9", "e\u0301", 1)))
+	return append(set, "-c", fmt.Sprint("core.precomposeUnicode=", compose)), errors.Join(err, try.Close())
+}
+
+// oneFile tells whether a second name leads to the file of the first.
+func oneFile(name, other string) (bool, error) {
+	a, err := os.Stat(name)
+	if err != nil {
+		return false, err
+	}
+	b, err := os.Stat(other)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	return err == nil && os.SameFile(a, b), err
 }
 
 // dir looks at the files the way the snapshots of the turn did.
@@ -157,6 +209,7 @@ func (n turnNote) dir(root string) gitDir {
 		for _, set := range []string{"core.autocrlf=false", "core.safecrlf=false", "core.attributesFile=/dev/null", "core.fileMode=true", "core.symlinks=true", "core.checkStat=default", "core.trustctime=true", "core.splitIndex=false"} {
 			g.flags = append(g.flags, "-c", set)
 		}
+		g.flags = append(g.flags, n.Names...)
 		g.env = []string{"GIT_ATTR_SOURCE=" + n.Exact, "GIT_ATTR_NOSYSTEM=1", "GIT_NO_REPLACE_OBJECTS=1"}
 	}
 	return g
