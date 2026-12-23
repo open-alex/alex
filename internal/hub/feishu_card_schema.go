@@ -1124,6 +1124,7 @@ func presentApproval(approval domain.Approval, nodeName, threadTitle string) pre
 						p.Dir = say.T("起始目录：%s（命令里或之前切换过目录的话，以实际为准）", dir)
 					}
 				}
+				p.Says = cmp.Or(p.Says, labeled(say.T("执行器的说明："), feishuPickString(parsed, "reason")))
 				p.NodeLabel, p.ThreadTitle = nodeLabel, cleanTitle
 				return p
 			}
@@ -1200,7 +1201,7 @@ func presentApproval(approval domain.Approval, nodeName, threadTitle string) pre
 var toolParts = []struct{ key, label, form string }{
 	{"file_path", say.Later("文件"), "line"}, {"notebook_path", say.Later("文件"), "line"}, {"path", say.Later("路径"), "line"}, {"target", say.Later("目标"), "line"},
 	{"url", say.Later("网址"), "line"}, {"query", say.Later("搜索"), "line"}, {"command", say.Later("命令"), "bash"},
-	{"old_string", say.Later("改动前"), "code"}, {"new_string", say.Later("改动后"), "code"}, {"content", say.Later("写入内容"), "code"}, {"new_source", say.Later("新内容"), "code"},
+	{"old_string", say.Later("改动前"), "code"}, {"new_string", say.Later("改动后"), "code"}, {"content", say.Later("写入内容"), "code"}, {"new_source", say.Later("新内容"), "code"}, {"diff", say.Later("改动"), "code"},
 }
 
 // presentTool puts a tool request into words. Whatever has no name of its own is

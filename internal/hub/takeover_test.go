@@ -2,6 +2,7 @@ package hub
 
 import (
 	"cmp"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -441,5 +442,121 @@ func TestAFailureShowsNoSecrets(t *testing.T) {
 	}
 	if !strings.Contains(page, "cannot read ~/work/key.txt") {
 		t.Errorf("what went wrong is gone: %s", page)
+	}
+}
+
+// Claude asks before it writes or runs anything. Codex would do both in its
+// directory without a word, which nobody chose if Alex switched to it.
+func TestCodexTakesOverAskingFirst(t *testing.T) {
+	type sent struct {
+		protocol.DispatchCommandParams
+		AskFirst bool `json:"ask_first"`
+	}
+	begin := func(t *testing.T, mode string, with ...func(*stopDevice, *domain.Node)) (*Hub, *stopDevice, SendResult, func(n int) sent) {
+		h := newTestHub(t)
+		mac := newStopDevice(t, h, "mac", append([]func(*stopDevice, *domain.Node){runs(domain.HarnessCodex, domain.HarnessCC)}, with...)...)
+		if w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]string{{"harness": "cc"}, {"harness": "codex"}}, "is_default": true}, nil); w.Code != 200 {
+			t.Fatalf("%d %s", w.Code, w.Body)
+		}
+		res := mustSend(t, h, map[string]any{"prompt": "整理值班手册", "tier": "workhorse", "permission_mode": mode})
+		nth := func(n int) (cmd sent) {
+			mac.wait(protocol.MethodDispatchCommand, n, &cmd)
+			return cmd
+		}
+		return h, mac, res, nth
+	}
+	hit := func(mac *stopDevice, cmd protocol.DispatchCommandParams) {
+		mac.event(cmd.SessionID, protocol.EventSessionError, ending(cmd, map[string]any{"error_class": domain.ErrQuotaExhaust, "message": "limit", "resets_at": time.Now().Add(time.Hour).Unix()}))
+	}
+	for mode, asks := range map[string]bool{"default": true, "accept_edits": true, "plan": false, "bypass": false} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			h, mac, res, nth := begin(t, mode)
+			tell(t, h, res.ThreadID, "顺便把标题改短", nil)
+			hit(mac, nth(1).DispatchCommandParams)
+			took := nth(2)
+			if took.Harness != domain.HarnessCodex || took.AskFirst != asks || asks && took.ChatNetwork || string(took.PermissionMode) != mode {
+				t.Fatalf("%s took over, asks first: %v, online: %v, under %s", took.Harness, took.AskFirst, took.ChatNetwork, took.PermissionMode)
+			}
+			// What was said before the switch goes out by itself, and so does the
+			// next sentence of someone who knows the permission by its name.
+			mac.done(took.DispatchCommandParams)
+			next := nth(3)
+			if next.UserPrompt != "顺便把标题改短" || next.SessionID != took.SessionID || next.AskFirst != asks {
+				t.Fatalf("%q asks first: %v, in the same session: %v", next.UserPrompt, next.AskFirst, next.SessionID == took.SessionID)
+			}
+			mac.done(next.DispatchCommandParams)
+			other := map[string]string{"default": "accept_edits"}[mode]
+			tell(t, h, res.ThreadID, "改完了直接存", map[string]any{"permission_mode": cmp.Or(other, "default")})
+			if set := nth(4); set.Harness != domain.HarnessCodex || set.AskFirst {
+				t.Fatalf("the owner set another permission, and %s still asks first: %v", set.Harness, set.AskFirst)
+			}
+		})
+	}
+	t.Run("下一句轮到它", func(t *testing.T) {
+		t.Parallel()
+		h, mac, res, nth := begin(t, "default")
+		first := nth(1).DispatchCommandParams
+		mac.event(first.SessionID, protocol.EventToolStarted, ending(first, map[string]any{"id": "trn_1", "kind": "command", "tool": "Bash", "target": "make deploy", "status": "running"}))
+		hit(mac, first)
+		waitForCondition(t, 3*time.Second, func() bool { return h.AtRest(t.Context(), res.ThreadID) }, "the turn to end")
+		mac.noMore(1)
+		tell(t, h, res.ThreadID, "继续", map[string]any{"tier": "workhorse"})
+		if next := nth(2); next.Harness != domain.HarnessCodex || !next.AskFirst {
+			t.Fatalf("%s goes on, asks first: %v", next.Harness, next.AskFirst)
+		}
+	})
+	t.Run("本人直接选它", func(t *testing.T) {
+		t.Parallel()
+		h, mac, res, nth := begin(t, "default")
+		mac.done(nth(1).DispatchCommandParams)
+		tell(t, h, res.ThreadID, "换你来", map[string]any{"harness": "codex"})
+		next := nth(2)
+		if next.Harness != domain.HarnessCodex || next.AskFirst {
+			t.Fatalf("%s goes on, asks first: %v", next.Harness, next.AskFirst)
+		}
+		mac.done(next.DispatchCommandParams)
+		mustSend(t, h, map[string]any{"prompt": "另开一段", "harness": "codex"})
+		if own := nth(3); own.Harness != domain.HarnessCodex || own.AskFirst {
+			t.Fatalf("a conversation of its own asks first: %v", own.AskFirst)
+		}
+	})
+	t.Run("设备上的版本旧", func(t *testing.T) {
+		t.Parallel()
+		h, mac, res, nth := begin(t, "default", func(d *stopDevice, _ *domain.Node) { d.old = true })
+		hit(mac, nth(1).DispatchCommandParams)
+		waitForCondition(t, 3*time.Second, func() bool { return h.AtRest(t.Context(), res.ThreadID) }, "the turn to end")
+		mac.noMore(1)
+		if said := openThread(t, h, res.ThreadID).said(); !strings.Contains(said, "没有自动换执行器：能接手的只有 Codex，mac 上的 Alex 版本旧，还不能让它先问你再动手") {
+			t.Fatal(said)
+		}
+		w := webCall(t, h, "POST", "/api/v1/chat/send", map[string]any{"thread_id": res.ThreadID, "prompt": "继续", "tier": "workhorse"}, viaLocal)
+		if w.Code == 200 || !strings.Contains(w.Body.String(), "先更新那台设备，或者在输入框里直接选 Codex") {
+			t.Fatalf("%d %s", w.Code, w.Body)
+		}
+		mac.noMore(1)
+		tell(t, h, res.ThreadID, "继续", map[string]any{"harness": "codex"})
+		if own := nth(2); own.Harness != domain.HarnessCodex || own.AskFirst {
+			t.Fatalf("%s asks first: %v", own.Harness, own.AskFirst)
+		}
+	})
+}
+
+// Codex only names the step it asks for. The device adds what that step writes.
+func TestTheOwnerSeesWhatCodexWantsToWrite(t *testing.T) {
+	r := newRelay(t)
+	r.begin(nil)
+	r.mac.event(r.cmd.SessionID, protocol.EventApprovalRequested, map[string]any{"approval_id": "apr_1", "kind": domain.ApprovalToolPerm,
+		"payload": `{"itemId":"i1","reason":"要写配置","tool":"file_change","args":{"path":"/work/a.txt\n/work/b.txt","diff":"update /work/a.txt\n-old\n+new\n\ndelete /work/b.txt"}}`})
+	list, err := r.h.store.ListApprovals(t.Context(), "")
+	if err != nil || len(list) != 1 {
+		t.Fatal(list, err)
+	}
+	raw, _ := json.Marshal(presentApproval(list[0], "mac", ""))
+	page := string(raw)
+	for _, want := range []string{"请求编辑文件：", `/work/a.txt\n/work/b.txt`, "改动", `-old\n+new`, `delete /work/b.txt`, "执行器的说明：要写配置"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the page lacks %q: %s", want, page)
+		}
 	}
 }

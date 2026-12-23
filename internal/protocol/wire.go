@@ -163,6 +163,7 @@ type DispatchCommandParams struct {
 	SkillScope     string                `json:"skill_scope,omitempty"`
 	SkillDigest    string                `json:"skill_digest,omitempty"`
 	ChatNetwork    bool                  `json:"chat_network,omitempty"`
+	AskFirst       bool                  `json:"ask_first,omitempty"` // see AdapterStartRequest
 	ObserveRepo    string                `json:"observe_repo,omitempty"`
 	PriorCommandID string                `json:"prior_command_id,omitempty"`
 	CommandID      string                `json:"command_id"`

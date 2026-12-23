@@ -2,6 +2,8 @@ package hub
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"slices"
 	"strings"
 
@@ -144,12 +146,39 @@ func cannotTakeOver(kind domain.HarnessKind, n domain.Node, mode domain.Permissi
 	if mode == domain.PermPlan || mode == domain.PermBypass {
 		return ""
 	}
-	i := slices.IndexFunc(n.Harnesses, func(on domain.NodeHarness) bool { return on.Harness == kind })
-	if kind == domain.HarnessAgy || kind == domain.HarnessCC && (i < 0 || n.Harnesses[i].Capabilities["asks"] != true) {
+	switch {
+	case kind == domain.HarnessCodex && !canAsk(n, kind):
+		return say.T("%s 上的 Alex 版本旧，还不能让它先问你再动手", n.Name)
+	case kind == domain.HarnessAgy, kind == domain.HarnessCC && !canAsk(n, kind):
 		return say.T("它碰到要你批准的步骤不会停下来问")
 	}
 	return ""
 }
+
+func canAsk(n domain.Node, kind domain.HarnessKind) bool {
+	return slices.ContainsFunc(n.Harnesses, func(on domain.NodeHarness) bool { return on.Harness == kind && on.Capabilities["asks"] == true })
+}
+
+// asksFirst tells whether Codex has to ask before it changes anything. Left to
+// itself it writes and runs commands in its directory under permissions where
+// others ask, and the owner did not choose that if Alex moved the conversation
+// to it. That holds until the owner sets another permission or executor.
+func asksFirst(ctx context.Context, h *Hub, req SendRequest, prior *domain.Session, to domain.Session) (bool, error) {
+	if to.Harness != domain.HarnessCodex || prior == nil || prior.PermissionMode != to.PermissionMode || to.PermissionMode == domain.PermPlan || to.PermissionMode == domain.PermBypass {
+		return false, nil
+	}
+	if prior.Harness != domain.HarnessCodex {
+		chosen := strings.TrimSpace(string(req.Harness))
+		return req.taken != nil || to.Tier != "" && to.Tier == prior.Tier && (chosen == "" || strings.EqualFold(chosen, "auto")), nil
+	}
+	mark, err := h.store.GetSystemState(ctx, askFirstKey+string(prior.ID))
+	if errors.Is(err, sql.ErrNoRows) {
+		err = nil
+	}
+	return mark == "1", err
+}
+
+const askFirstKey = "ask-first:"
 
 // aside is what Alex adds below a failure.
 func aside(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session, text string) string {

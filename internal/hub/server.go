@@ -678,7 +678,14 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	said := saidAt(req)
 	ownerDM := owner && said == "feishu"
 	ownerBrowser := owner && said == "web"
-	chatNetwork := (ownerBrowser || ownerDM) && harness == domain.HarnessCodex &&
+	askFirst, err := asksFirst(ctx, h, req, priorSess, domain.Session{Harness: harness, Tier: tierUsed, PermissionMode: req.PermissionMode})
+	if err != nil {
+		return SendResult{}, err
+	}
+	if askFirst && !canAsk(node, harness) {
+		return SendResult{}, refusal(say.T("这次轮到 Codex 来做，但 %s 上的 Alex 版本旧，还不能让它先问你再动手。先更新那台设备，或者在输入框里直接选 Codex", node.Name))
+	}
+	chatNetwork := !askFirst && (ownerBrowser || ownerDM) && harness == domain.HarnessCodex &&
 		(req.PermissionMode == domain.PermDefault || req.PermissionMode == domain.PermAcceptEdits) &&
 		th.MissionID == "" && req.missionItemID == "" && !req.coordinator && cwd == "." && len(req.ScopeRoots) == 0
 	// Native processes retain their startup profile across turns and steering.
@@ -905,6 +912,9 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	if chatNetwork && !reuseExisting {
 		marks["chat-network:"] = "1"
 	}
+	if askFirst && !reuseExisting {
+		marks[askFirstKey] = "1"
+	}
 	for key, value := range marks {
 		if err := h.store.SetSystemState(ctx, key+string(sess.ID), value); err != nil {
 			h.releaseWorkdir(sess.ID)
@@ -914,6 +924,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	dispatch := protocol.DispatchCommandParams{
 		Skills: skills, SkillDigest: digest, SkillScope: said,
 		ChatNetwork:    chatNetwork,
+		AskFirst:       askFirst,
 		CommandID:      domain.NewID("cmd"),
 		SessionID:      sess.ID,
 		ThreadID:       th.ID,

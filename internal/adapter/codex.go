@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os/exec"
 	"runtime"
 	"strings"
@@ -29,13 +30,61 @@ type codexSession struct {
 	requested           int64 // turn/start that Codex has not picked up yet
 	stopping            bool
 	resolvedModel       string
-	pendingReq          map[domain.ApprovalID]json.RawMessage // request ID awaiting decision
-	steers              map[int64]chan error                  // added words Codex has not answered yet
+	asked               map[domain.ApprovalID]codexAsk // what awaits a decision
+	steers              map[int64]chan error           // added words Codex has not answered yet
 	hasTotalUsage       bool
 	prevTotalIn         int64
 	prevTotalCached     int64
 	prevTotalCacheWrite int64
 	prevTotalOut        int64
+}
+
+type codexAsk struct {
+	id     any
+	method string
+	params map[string]any
+}
+
+// answer puts the decision the way Codex expects it for this kind of request.
+func (a codexAsk) answer(approved bool) map[string]any {
+	word, content := "decline", any(nil)
+	if approved {
+		word, content = "accept", map[string]any{}
+	}
+	switch a.method {
+	case "mcpServer/elicitation/request":
+		return map[string]any{"action": word, "content": content}
+	case "item/permissions/requestApproval":
+		granted := map[string]any{}
+		if wanted, _ := a.params["permissions"].(map[string]any); approved {
+			maps.Copy(granted, wanted)
+			maps.DeleteFunc(granted, func(_ string, v any) bool { return v == nil })
+		}
+		return map[string]any{"permissions": granted, "scope": "turn"}
+	}
+	return map[string]any{"decision": word}
+}
+
+// codexEdit tells the owner what is to be written. The request itself only
+// names the step, and that one came before it.
+func codexEdit(changes any) map[string]any {
+	var paths, diffs []string
+	list, _ := changes.([]any)
+	for _, c := range list {
+		change, _ := c.(map[string]any)
+		path, _ := change["path"].(string)
+		diff, _ := change["diff"].(string)
+		kind, _ := change["kind"].(map[string]any)
+		what, _ := kind["type"].(string)
+		if to, _ := kind["move_path"].(string); to != "" {
+			path += " -> " + to
+		}
+		paths, diffs = append(paths, path), append(diffs, strings.TrimSpace(what+" "+path+"\n"+diff))
+	}
+	if len(list) == 0 {
+		return nil
+	}
+	return map[string]any{"path": strings.Join(paths, "\n"), "diff": strings.Join(diffs, "\n\n")}
 }
 
 func (cs *codexSession) sendRPC(msg map[string]any) error {
@@ -138,7 +187,7 @@ func (c *CodexAdapter) StartOrResume(ctx context.Context, req protocol.AdapterSt
 		cmd:           cmd,
 		stdin:         stdin,
 		resolvedModel: req.Model,
-		pendingReq:    make(map[domain.ApprovalID]json.RawMessage),
+		asked:         make(map[domain.ApprovalID]codexAsk),
 		steers:        make(map[int64]chan error),
 	}
 	c.mu.Lock()
@@ -175,6 +224,9 @@ func (c *CodexAdapter) openThread(cs *codexSession, req protocol.AdapterStartReq
 	if permTr.Canonical == domain.PermBypass {
 		approvalPolicy = "never"
 	}
+	if req.AskFirst {
+		sandbox = "read-only"
+	}
 
 	if req.ResumeRef != "" {
 		resParams := map[string]any{"threadId": req.ResumeRef, "approvalPolicy": approvalPolicy, "sandbox": sandbox}
@@ -184,6 +236,9 @@ func (c *CodexAdapter) openThread(cs *codexSession, req protocol.AdapterStartReq
 			resParams["approvalPolicy"] = "on-request"
 			resParams["approvalsReviewer"] = "user"
 			resParams["cwd"] = req.CWD
+		}
+		if req.AskFirst {
+			resParams["approvalsReviewer"] = "user"
 		}
 		if req.PrefixBlock != "" {
 			resParams["developerInstructions"] = req.PrefixBlock
@@ -208,6 +263,9 @@ func (c *CodexAdapter) openThread(cs *codexSession, req protocol.AdapterStartReq
 		delete(params, "sandbox")
 		params["permissions"] = codexWorkspace
 		params["approvalPolicy"] = "on-request"
+		params["approvalsReviewer"] = "user"
+	}
+	if req.AskFirst {
 		params["approvalsReviewer"] = "user"
 	}
 	if req.Model != "" && req.Model != "default" {
@@ -271,6 +329,11 @@ func (c *CodexAdapter) startTurn(cs *codexSession, req protocol.AdapterStartRequ
 	if req.Grant != nil {
 		params["permissions"] = codexWorkspace
 		params["approvalPolicy"] = "on-request"
+	} else if req.AskFirst {
+		// In a read-only sandbox it has to ask for whatever writes or goes online.
+		// The answer counts for that one step, and after a refusal it goes on.
+		params["sandboxPolicy"] = map[string]any{"type": "readOnly", "networkAccess": false}
+		params["approvalPolicy"], params["approvalsReviewer"] = "on-request", "user"
 	} else if len(req.ScopeRoots) > 0 && NormalizePermissionMode(req.PermissionMode) != domain.PermBypass && NormalizePermissionMode(req.PermissionMode) != domain.PermPlan {
 		params["sandboxPolicy"] = map[string]any{
 			"type":          "workspaceWrite",
@@ -296,6 +359,7 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 	var resetsAt int64
 	var writeErr error
 	var end []protocol.AdapterEvent
+	edits := map[string]any{} // what each running step is about to write
 	finish := func(events ...protocol.AdapterEvent) {
 		if terminal {
 			return
@@ -401,10 +465,13 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 				}
 			}
 			aprID := domain.ApprovalID(domain.NewID("apr"))
-			idBytes, _ := json.Marshal(rawID)
 			c.mu.Lock()
-			cs.pendingReq[aprID] = idBytes
+			cs.asked[aprID] = codexAsk{rawID, method, maps.Clone(params)}
 			c.mu.Unlock()
+			if method == "item/fileChange/requestApproval" && params != nil {
+				step, _ := params["itemId"].(string)
+				params["tool"], params["args"] = "file_change", codexEdit(edits[step])
+			}
 			pBytes, _ := json.Marshal(params)
 			c.emit(protocol.AdapterEvent{
 				SessionID:      req.SessionID,
@@ -430,6 +497,9 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 			}
 		case "item/started":
 			if item, ok := params["item"].(map[string]any); ok {
+				if id, _ := item["id"].(string); item["type"] == "fileChange" {
+					edits[id] = item["changes"]
+				}
 				if ev := codexItemEvent(req.SessionID, item, true); ev != nil {
 					c.emit(*ev)
 				}
@@ -635,25 +705,19 @@ func (c *CodexAdapter) Interrupt(ctx context.Context, sessionID domain.SessionID
 func (c *CodexAdapter) ResolveApproval(_ context.Context, sessionID domain.SessionID, approvalID domain.ApprovalID, approved bool) error {
 	c.mu.Lock()
 	cs, ok := c.sessions[sessionID]
-	var rawID json.RawMessage
+	var ask codexAsk
 	if ok {
-		rawID = cs.pendingReq[approvalID]
-		delete(cs.pendingReq, approvalID)
+		ask = cs.asked[approvalID]
+		delete(cs.asked, approvalID)
 	}
 	c.mu.Unlock()
-	if !ok || len(rawID) == 0 {
+	if ask.id == nil {
 		return fmt.Errorf("pending codex approval %s not found", approvalID)
-	}
-	var idVal any
-	_ = json.Unmarshal(rawID, &idVal)
-	dec := "decline"
-	if approved {
-		dec = "accept"
 	}
 	return cs.sendRPC(map[string]any{
 		"jsonrpc": "2.0",
-		"id":      idVal,
-		"result":  map[string]any{"decision": dec},
+		"id":      ask.id,
+		"result":  ask.answer(approved),
 	})
 }
 

@@ -35,6 +35,7 @@ type stopDevice struct {
 	mute    bool                // it says nothing to such words, as when the connection breaks
 	slow    chan struct{}       // holds back that it took such words
 	full    *protocol.WireError // what it says to a turn it cannot begin
+	old     bool                // it cannot have Codex ask first
 	looksUp chan struct{}       // holds back what it finds in a directory
 	dirs    []string            // the directories it has, if it can tell
 	runs    []domain.HarnessKind
@@ -86,7 +87,7 @@ func (d *stopDevice) connect(active ...domain.SessionID) {
 	go d.read(c, ready)
 	var harnesses []domain.NodeHarness
 	for _, kind := range d.runs {
-		harnesses = append(harnesses, domain.NodeHarness{Harness: kind, Status: "ready", Capabilities: map[string]any{"asks": kind == domain.HarnessCC}})
+		harnesses = append(harnesses, domain.NodeHarness{Harness: kind, Status: "ready", Capabilities: map[string]any{"asks": kind == domain.HarnessCC || kind == domain.HarnessCodex && !d.old}})
 	}
 	d.send(protocol.WireMessage{ID: "register", Method: protocol.MethodNodeRegister}, protocol.NodeRegisterParams{
 		ProtocolVersion: version.ProtocolVersion, NodeName: deviceName(d.id), LastNodeEventSeq: d.seq, ActiveSessionIDs: active, WorkdirProbe: d.looksUp != nil || d.dirs != nil,

@@ -121,6 +121,10 @@ func (d *Daemon) availableHarnesses(list []domain.NodeHarness) []domain.NodeHarn
 			}
 			maps.Copy(caps, candidate.Capabilities)
 			candidate.Capabilities = caps
+		case domain.HarnessCodex: // see protocol.AdapterStartRequest.AskFirst
+			caps := map[string]any{"asks": true}
+			maps.Copy(caps, candidate.Capabilities)
+			candidate.Capabilities = caps
 		}
 		out = append(out, candidate)
 	}
