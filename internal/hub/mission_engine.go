@@ -182,12 +182,14 @@ func (h *Hub) InstructMission(ctx context.Context, missionID domain.MissionID, r
 			h.missionMu.Unlock()
 			return MissionInstructResult{}, store.ErrStaleControl
 		}
+		thread := item.ThreadID
 		if item.ThreadID == "" && item.NodeName == "" && item.CWD == "" {
-			item.ThreadID, item.NodeName, item.CWD = c.Thread, string(c.Node), c.CWD
+			own := controlItem(c, "")
+			thread, item.ThreadID, item.NodeName, item.CWD = c.Thread, own.ThreadID, own.NodeName, own.CWD
 		}
 		item.AuthorID = "owner"
 		now := h.now()
-		resumeState(&c, item.ThreadID, now, false)
+		resumeState(&c, thread, now, false)
 		_, err = h.store.ChangeControl(ctx, missionID, store.ControlChange{State: c, FinishWait: c.WaitID, Enqueue: &item, Override: true, Now: now})
 		if err == nil {
 			h.publishControl(missionID)
@@ -340,7 +342,7 @@ func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domai
 			sendReq.PermissionMode = domain.PermPlan
 		}
 	}
-	if c, e := h.store.Control(ctx, missionID); e == nil && c.Thread == claimed.ThreadID && c.Revision == m.CurrentRevisionNo && (c.Phase == "repairing" || c.Phase == "queued") {
+	if c, e := h.store.Control(ctx, missionID); e == nil && controlItem(c, "").ThreadID == claimed.ThreadID && c.Revision == m.CurrentRevisionNo && (c.Phase == "repairing" || c.Phase == "queued") {
 		sendReq.coordinator = true
 		sendReq.controlNotice = controlNotice(*claimed)
 	}

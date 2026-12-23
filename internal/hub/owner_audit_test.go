@@ -198,18 +198,21 @@ func TestDeliveryRequiresCurrentDistinctChecks(t *testing.T) {
 func TestDoneSaysHowFarItGot(t *testing.T) {
 	for finish, want := range map[string]string{
 		"verify":  "检查通过，改动还没有提交",
-		"commit":  "检查通过，已提交到本机的 main，没有推送",
+		"commit":  "检查通过，已提交到 笔记本 的 main，没有推送",
 		"staging": "演练站已更新到这个版本，没有推送",
 	} {
 		t.Run(finish, func(t *testing.T) {
 			for _, own := range []bool{true, false} {
 				h, _, mid, now := controlPair(t)
 				ctx := t.Context()
+				if err := h.store.UpsertNode(ctx, domain.Node{ID: "nod_laptop", Name: "笔记本"}); err != nil {
+					t.Fatal(err)
+				}
 				if own {
 					mid = alexsOwn(t, h)
 				}
 				job := &protocol.ProjectJob{ID: "job", Step: "check", Check: "regression", Finish: finish, Change: protocol.ProjectChange{Branch: "main"}}
-				if _, err := h.store.ChangeControl(ctx, mid, store.ControlChange{State: store.MissionControl{Revision: 1, Phase: "checking", Job: job}, Now: *now}); err != nil {
+				if _, err := h.store.ChangeControl(ctx, mid, store.ControlChange{State: store.MissionControl{Revision: 1, Phase: "checking", Node: "nod_laptop", Job: job}, Now: *now}); err != nil {
 					t.Fatal(err)
 				}
 				passes(t, h, mid)

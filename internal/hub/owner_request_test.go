@@ -66,6 +66,7 @@ func everyRequest(h *Hub, t *testing.T) []map[string]any {
 	}
 	return []map[string]any{
 		{"action": "goal", "goal": "把登录页交付上线"},
+		{"action": "confirm_done", "generation": "gen_1"},
 		{"action": "wait", "until": "time", "seconds": 120, "then": "继续整理日志"},
 		{"action": "wait", "until": "mission", "mission_id": missions[0].ID, "then": "继续整理日志"},
 		{"action": "extend_wait", "seconds": 60},

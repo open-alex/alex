@@ -102,7 +102,8 @@ func (h *Hub) registerWait(ctx context.Context, mid domain.MissionID, q waitRequ
 	if c.Phase == "checking" || c.Phase == "closing" || c.Phase == "repairing" {
 		return "", say.Errorf("正在核对本次交付，暂时不能替换为等待条件")
 	}
-	c.Job, c.Evidence, c.Command = nil, nil, ""
+	job := workUnderCheck(c)
+	c.SetAside()
 	if q.Thread != "" {
 		th, e := h.store.GetThread(ctx, q.Thread)
 		if e != nil || th.MissionID != mid || !h.localProfileAllowed(ctx, th) {
@@ -139,6 +140,11 @@ func (h *Hub) registerWait(ctx context.Context, mid domain.MissionID, q waitRequ
 		return "", err
 	}
 	h.publishControl(mid)
+	if job != nil {
+		if err = setApart(ctx, h, m, project.ID, c, *job); err != nil {
+			return "", err
+		}
+	}
 	when := say.T("每 60 秒检查一次")
 	if q.Kind == "time" {
 		when = say.T("到点自动继续")
@@ -319,7 +325,9 @@ func (h *Hub) tickControls(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		if other := next[c.Node]; c.WaitID != "" && other != "" && all[other].Phase == "closing" {
+		// Neither does a goal go on over a change from its conversation that is
+		// still being checked.
+		if other := next[c.Node]; c.WaitID != "" && other != "" && (all[other].Phase == "closing" || all[other].Apart && all[other].Thread == c.Thread) {
 			continue
 		}
 		h.tickControl(ctx, mid, c)
@@ -410,7 +418,11 @@ func midTurn(ctx context.Context, h *Hub, tid domain.ThreadID) bool {
 }
 
 func controlItem(c store.MissionControl, body string) store.MissionMailboxItem {
-	return store.MissionMailboxItem{Instruction: body, NodeName: string(c.Node), Harness: string(c.Harness), CWD: c.CWD, ThreadID: c.Thread, AuthorID: "owner"}
+	it := store.MissionMailboxItem{Instruction: body, NodeName: string(c.Node), Harness: string(c.Harness), CWD: c.CWD, ThreadID: c.Thread, AuthorID: "owner"}
+	if c.Apart {
+		it.ThreadID = "" // a conversation of its own
+	}
+	return it
 }
 
 // The checkout left by a failed check belongs to the original instruction.
@@ -423,16 +435,16 @@ func resumeState(c *store.MissionControl, thread domain.ThreadID, now time.Time,
 		job.Change.Repository == c.CWD && job.Change.After != "" && job.Change.Conflict == "" &&
 		!job.Change.DirtyStart && c.Attempt > 0
 	c.Thread = thread
-	c.Attempt = 0
 	c.Since = now
 	c.AskAt = now.Add(stallInterval)
 	c.Asked = false
 	if repair {
+		c.Attempt = 0
 		c.Phase = "repairing"
 		c.Detail = say.T("已收到你的处理意见，继续核对上次未通过的改动")
 		return
 	}
-	c.Command, c.Job, c.Evidence = "", nil, nil
+	c.SetAside()
 	c.Phase = "queued"
 	c.Detail = say.T("已收到你的处理意见")
 	if met {
@@ -476,15 +488,15 @@ func (h *Hub) answerControl(ctx context.Context, mid domain.MissionID, q ownerAn
 		if c.WaitID == "" {
 			return "", store.ErrStaleControl
 		}
-		c.Phase = "review"
-		c.Detail = say.T("等待已取消。可以直接交代下一步。")
-		c.Asked = true
-		c.AskAt = time.Time{}
+		receipt := say.T("等待已取消。可以直接交代下一步。")
+		if !c.Return() {
+			c.Phase, c.Detail, c.Asked, c.AskAt = "review", receipt, true, time.Time{}
+		}
 		_, err = h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, FinishWait: c.WaitID, Now: now})
 		if err == nil {
 			h.publishControl(mid)
 		}
-		return c.Detail, err
+		return receipt, err
 	}
 	ended := c.Phase == "review" && c.WaitID == "" // nothing runs that an instruction could cut short
 	if !c.Asked && !ended && (c.AskAt.IsZero() || now.Before(c.AskAt)) {
@@ -564,8 +576,10 @@ func (h *Hub) trackMissionTurn(ctx context.Context, th domain.Thread, sess domai
 	c.Node = sess.NodeID
 	c.CWD = sess.CWD
 	c.Harness = sess.Harness
+	c.Apart = false
 	if c.Phase != "repairing" {
-		c.Command, c.Job, c.Evidence, c.Attempt = "", job, nil, 0
+		c.SetAside()
+		c.Job = job
 		c.Phase = "working"
 		c.Detail = say.T("正在执行当前指令")
 	}
@@ -638,6 +652,13 @@ func (h *Hub) settleIdleTurn(ctx context.Context, mid domain.MissionID, c store.
 		c.Phase, c.CWD, c.Asked, c.Since, c.AskAt = "checking", job.Change.Repository, false, now, now.Add(stallInterval)
 		c.Detail = say.T("正在独立检查候选改动")
 		if _, err = h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Now: now}); err == nil {
+			h.publishControl(mid)
+		}
+		return err == nil
+	}
+	if c.Return() { // nothing was changed since
+		c.Loose = c.Loose || status != "done" || delivery == "failed"
+		if _, err = h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Now: h.now()}); err == nil {
 			h.publishControl(mid)
 		}
 		return err == nil

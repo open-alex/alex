@@ -241,7 +241,7 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 			}
 			p.Doing = append(p.Doing, r)
 		case awaitsWord(ctx, h, m, c):
-			p.Owner = append(p.Owner, askWhetherDone(ctx, h, m, r, reached(c)))
+			p.Owner = append(p.Owner, askWhetherDone(ctx, h, m, r, reached(ctx, h, c)))
 		case calledOff && !active: // there was a wait, and the owner no longer wants it
 			r.Phase = "idle"
 			p.Idle = append(p.Idle, r)

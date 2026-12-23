@@ -146,6 +146,7 @@ type ownerRequestArgs struct {
 	Commit      string           `json:"commit"`
 	Branch      string           `json:"branch"`
 	Mission     domain.MissionID `json:"mission_id"`
+	Generation  string           `json:"generation"`
 	Released    bool             `json:"released"`
 	Then        string           `json:"then"`
 	AnswerOnly  bool             `json:"answer_only"`
@@ -169,7 +170,7 @@ func ownerRequest(ctx context.Context, h *Hub, sess domain.Session, th domain.Th
 		return nil, say.Errorf("参数不对：%w", err)
 	}
 	act := map[string]func(context.Context) (store.OwnerRequest, error){
-		"goal": c.goal, "wait": c.wait, "extend_wait": c.extendWait, "cancel_wait": c.cancelWait,
+		"goal": c.goal, "confirm_done": c.confirmDone, "wait": c.wait, "extend_wait": c.extendWait, "cancel_wait": c.cancelWait,
 		"take_over": c.takeOver, "create_project": c.createProject, updateProfile: c.updateProfile, "refresh_profile": c.refreshProfile,
 	}[c.q.Action]
 	if act == nil {
@@ -638,6 +639,9 @@ func missionReport(ctx context.Context, h *Hub, th domain.Thread, mid domain.Mis
 		ledger, tokens := m.Ledger.RenderBounded()
 		out["mission_id"], out["title"], out["status"], out["revision_no"], out["revisions"] = m.ID, m.Title, m.Status, m.CurrentRevisionNo, len(revs)
 		out["ledger"], out["ledger_tok"], out["report"] = ledger, tokens, report
+		if state := goalState(ctx, h, mid); state != "" && mid == th.MissionID {
+			out["state"] = state
+		}
 		return out, nil
 	}
 	// Where the owner handed work over, that work is meant first.

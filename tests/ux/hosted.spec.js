@@ -18,7 +18,8 @@ import { DatabaseSync } from "node:sqlite";
 // A native CLI-shaped peer deliberately lies about its first result. The
 // outcome must come from the independently executed test, even after restart.
 // Given several steps, it sets them as the goal, does the first one right and
-// says the rest is open. Asked how it stands, it only looks.
+// says the rest is open. Asked how it stands, it only looks. Told that it is
+// enough, it says that the goal is done.
 const peer = (needOwner, steps, given) => `#!${process.execPath}
 if(!process.argv.includes("-p")) {console.log('qa');process.exit(0);}
 const fs=require("node:fs"),file=__dirname+"/attempts";
@@ -35,6 +36,7 @@ const say=text=>{
   console.log(JSON.stringify({type:"result",result:text,usage:{input_tokens:8,output_tokens:6}}));
 };
 if(prompt.startsWith("这个事项是完结了吗")) {say(tool("alex_mission_status",{}).report);process.exit(0);}
+if(prompt.includes("${enough}")) {const [,generation]=prompt.match(/confirm_done，generation 填 (gen_\\w+)/);tool("alex_owner_request",{action:"confirm_done",generation});say("好");process.exit(0);}
 if(${steps}) tool("alex_owner_request",{action:"goal",goal:"交付计算库"${given ? ",milestones:" + JSON.stringify(given) : ""}});
 const repair=prompt.includes("独立检查 go-test 未通过");
 const attempt=fs.existsSync(file)?fs.readFileSync(file,"utf8").trim().split("\\n").length:0;
@@ -46,6 +48,7 @@ say("${steps ? firstStep : "声称全部通过"}");`;
 const goal = "负责到底：先修复计算结果，再给 README 写安装说明，然后写启动脚本，最后部署到演练机";
 const milestones = ["计算结果正确", "README 有安装说明", "有启动脚本", "已部署到演练机"];
 const firstStep = "计算结果已修好，README 和启动脚本还没写，部署也还没做";
+const enough = "剩下几步我自己来，这个目标算做完了";
 
 test("托管项目自动挂事项，真实检查识别假成功，返修后提交并回读", async ({
   page,
@@ -59,7 +62,7 @@ test("从域名说也一样进托管：检查工具缺失时说明原因，不�
 test("一口气交代四步，只做完第一步，事项仍在进行", async ({
   page,
 }, info) => exercise(page, info, { steps: true, given: milestones }));
-test("四步没写完成标准，从域名看也只说做到哪一步，本人确认做完后才进刚完成", async ({
+test("四步没写完成标准，从域名看也只说做到哪一步，本人在对话里说做完了才进刚完成", async ({
   page, browser,
 }, info) => exercise(page, info, { steps: true, browser }));
 
@@ -190,7 +193,8 @@ async function exercise(page, info, { needOwner = false, missingTool = false, st
       [page, site] = [await context.newPage(), hop.origin];
     };
     await expect.poll(async () => (await api("status")).nodes_online).toBe(1);
-    const node = (await api("nodes")).nodes[0].ID;
+    const { ID: node, Name: device } = (await api("nodes")).nodes[0];
+    const reached = `检查通过，已提交到 ${device} 的 main，没有推送`;
     const project = await api("projects", {
       name: "计算库",
       folders: [{ node_id: node, path: repo }],
@@ -273,15 +277,21 @@ async function exercise(page, info, { needOwner = false, missingTool = false, st
       if (browser) await viaDomain();
       const lane = (name) => page.locator(`[data-progress-lane=${name}]`).filter({ hasText: "交付计算库" });
       await page.goto(site + "/progress");
-      await expect(lane("owner")).toContainText("检查通过，已提交到本机的 main，没有推送");
+      await expect(lane("owner")).toContainText(reached);
       await info.attach("first-step.png", { body: await page.screenshot(), contentType: "image/png" });
       await expect(lane("done")).toHaveCount(0);
       const { mission, revisions } = await detail();
       expect(mission.Status).toBe("active");
       expect(revisions[0].Milestones ?? []).toEqual(given ?? []);
+      await page.goto(site + "/c/" + id);
+      await expect(page.getByText("是否做完由你确认")).toContainText(reached);
       if (given) return;
-      await confirm();
-      await expect(lane("done")).toContainText("你已确认做完");
+      await page.locator("textarea:visible").fill(enough);
+      await page.getByRole("button", { name: "发送消息" }).click();
+      await expect(page.getByText("已算做完")).toContainText(enough);
+      await info.attach("said-done.png", { body: await page.screenshot(), contentType: "image/png" });
+      await page.goto(site + "/progress");
+      await expect(lane("done")).toContainText("你说「" + enough + "」，确认做完");
       await expect(lane("done")).toContainText("没有推送");
       await info.attach("confirmed.png", { body: await page.screenshot(), contentType: "image/png" });
       return;
@@ -356,7 +366,6 @@ async function exercise(page, info, { needOwner = false, missingTool = false, st
         { timeout: 105000, intervals: [1000] },
       )
       .toBeTruthy();
-    const reached = "检查通过，已提交到本机的 main，没有推送";
     if (needOwner) {
       await page.reload();
       await expect(page.locator("[data-progress-lane=owner]")).toContainText(reached);
@@ -436,6 +445,7 @@ async function exercise(page, info, { needOwner = false, missingTool = false, st
     await expect(delivery.getByText("分支集成 · 已满足")).toBeVisible();
     await expect(delivery).toContainText(git("rev-parse", "HEAD").slice(0, 9));
     await page.goto(site + "/c/" + id);
+    await expect(page.getByText("没有推送").last()).toContainText(needOwner ? "是否做完由你确认" : "这一处改动" + reached);
     await page.locator("textarea:visible").fill("这个事项是完结了吗");
     await page.getByRole("button", { name: "发送消息" }).click();
     const reply = page.locator("[data-turn-answer]").last();
