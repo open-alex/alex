@@ -101,20 +101,22 @@ type resumeSite struct {
 	entry   string
 	harness domain.HarnessKind
 	feishu  FeishuClient
+	mock    *mockFeishuOpenAPI
+	claude  *adapter.ClaudeAdapter
 	leave   func()
 	sent    int
 }
 
 func newResumeSite(t *testing.T, entry string, harness domain.HarnessKind) *resumeSite {
 	t.Helper()
-	s := &resumeSite{T: t, dir: t.TempDir(), entry: entry, harness: harness}
+	s := &resumeSite{T: t, dir: t.TempDir(), entry: entry, harness: harness, mock: newMockFeishuOpenAPI(t)}
 	for _, name := range []string{"claude", "codex", "agy", "pi"} {
 		if err := os.WriteFile(filepath.Join(s.dir, name), []byte(strings.Replace(standInCLI, "DIR", s.dir, 1)), 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
 	s.mood("fine")
-	h, cli := setupFeishuLiveHub(t, newMockFeishuOpenAPI(t), false)
+	h, cli := setupFeishuLiveHub(t, s.mock, false)
 	h.nodes.DisconnectNode("nod_test")
 	h.cfg.PrivateWeb = privateTestHub(t).cfg.PrivateWeb
 	s.feishu = cli
@@ -153,8 +155,9 @@ func (s *resumeSite) arrive() {
 func (s *resumeSite) launch() *node.Daemon {
 	s.Helper()
 	bin := func(name string) string { return filepath.Join(s.dir, name) }
+	s.claude = adapter.NewClaudeAdapter(bin("claude"), "")
 	ads := map[domain.HarnessKind]protocol.HarnessAdapter{
-		domain.HarnessCC:    adapter.NewClaudeAdapter(bin("claude"), ""),
+		domain.HarnessCC:    s.claude,
 		domain.HarnessCodex: adapter.NewCodexAdapter(bin("codex"), ""),
 		domain.HarnessAgy:   adapter.NewAgyAdapter(bin("agy"), ""),
 		domain.HarnessPi:    adapter.NewPiAdapter(bin("pi"), "", adapter.PiProviderConfig{}, nil),

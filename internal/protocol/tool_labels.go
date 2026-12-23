@@ -59,6 +59,7 @@ var nativeToolLabels = map[string]ToolLabel{
 	"grep":             {DisplayName: "搜索代码", Category: "search"},
 	"websearch":        {DisplayName: "网络检索", Category: "search"},
 	"web_search":       {DisplayName: "网络检索", Category: "search"},
+	"webfetch":         {DisplayName: "打开网页", Category: "search"},
 	"reasoning":        {DisplayName: "思考过程", Category: "thinking"},
 }
 
