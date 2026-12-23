@@ -358,6 +358,24 @@ tell '{"method":"turn/completed","params":{"threadId":"helper","turn":{"id":"sub
 	if text, end := turnEnd(t, a); end.Kind != "completed" || text != "" {
 		t.Fatalf("the turn ended with %q and %+v", text, end)
 	}
+
+	// Two that hit the same limit are told of once below an answer. One that hits it
+	// later is told of below the next answer.
+	starts := func(id string) string {
+		return `tell '{"method":"turn/started","params":{"threadId":"` + id + `","turn":{"id":"tu2"}}}'; `
+	}
+	fails := func(id string) string {
+		return `tell '{"method":"turn/completed","params":{"threadId":"` + id + `","turn":{"id":"sub","status":"failed",` + limit + `}}}'; `
+	}
+	a, _ = leading(t, `"status":"completed"`, `helper; `+starts("second")+starts("third")+`over; `+fails("helper")+fails("second")+starts("main")+`
+tell '{"method":"item/completed","params":{"threadId":"main","item":{"type":"agentMessage","text":"附录也核对过了"}}}'
+tell '{"method":"turn/completed","params":{"threadId":"main","turn":{"id":"tu2","status":"completed"}}}'; `+fails("third")+`read -r end`)
+	answered(t, a)
+	for _, want := range []string{"activity", "message", "activity", "completed"} {
+		if ev := nextOf(t, a, "message", "activity", "completed", "error"); ev.Kind != want {
+			t.Fatalf("%+v instead of %s", ev, want)
+		}
+	}
 }
 
 // After a limit somebody else goes on with the work. A helper must not be at it too.

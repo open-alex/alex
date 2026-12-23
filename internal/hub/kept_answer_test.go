@@ -185,6 +185,14 @@ func TestTheAnswerIsThereBeforeTheHelpersAreDone(t *testing.T) {
 					h = rebootHub(t, h, mac, cmd.SessionID)
 					h.StartOutboxWorker(t.Context())
 					t.Cleanup(h.StopOutboxWorker)
+					if shows {
+						shown := mock.shows("card_ck_1")
+						mac.event(cmd.SessionID, protocol.EventActivityNote, ending(cmd, map[string]any{"kind": "thinking", "text": "核对附录"}))
+						waitForCondition(t, 5*time.Second, func() bool { return mock.shows("card_ck_1") != shown }, "the card to go on")
+						if got := mock.shows("card_ck_1"); !strings.Contains(got, last) {
+							t.Errorf("while the helper is at work the card says %s", got)
+						}
+					}
 				}
 				tc.end(t, h, mac, cmd, res.ThreadID)
 				waitForCondition(t, 5*time.Second, func() bool { return len(pendingRows(t, h)) == 0 && mock.mark("om_a") == tc.mark }, "the end of the turn")
