@@ -24,11 +24,16 @@ const ready = async (request, title) => {
   await expect.poll(async () => (await progress(request)).owner.find((i) => i.mission_id === mission.ID)?.phase).toBe("confirm");
   return mission.ID;
 };
-const long = async (page) =>
-  page.route(/\/api\/v1\/(approvals\?|threads\/thr_)/, async (r) => {
-    const json = await (await r.fetch()).json();
+/** 改一改接口的回答。换页时还没答完的那次就不管了。 */
+const amend = (page, url, change) =>
+  page.route(url, async (r) => {
+    const json = await r.fetch().then((res) => res.json()).catch(() => null);
+    await (json ? r.fulfill({ json: change(json) }) : r.abort()).catch(() => {});
+  });
+const long = (page) =>
+  amend(page, /\/api\/v1\/(approvals\?|threads\/thr_)/, (json) => {
     for (const a of json.approvals ?? []) if (a.Shown) a.Shown.parts = [{ form: "bash", text: Array.from({ length: 24 }, (_, i) => "echo 第 " + (i + 1) + " 步").join("\n") + "\nrm -rf /data/releases" }];
-    await r.fulfill({ json });
+    return json;
   });
 
 for (const [path, width] of [["/", 1440], ["/progress", 1440], ["/", 390], ["/progress", 390]])
@@ -249,10 +254,10 @@ test.describe("域名入口", () => {
   test("定时任务的一条写明类别，点名字到它那一页；说明里写了没做完就不再标一遍（约定的数据）", async ({ page }) => {
     const since = new Date(Date.now() - 3_600_000).toISOString();
     const missed = (n, path) => ({ trigger_id: "trg_" + n, trigger_name: "晨报", path, title: "第 " + n + " 个晨报", phase: "failed", detail: "「第 " + n + " 个晨报」没有按时运行。", since });
-    await page.route("**/api/v1/progress", async (r) => r.fulfill({ json: { ...(await (await r.fetch()).json()), can_answer: true, owner: [
+    await amend(page, "**/api/v1/progress", (json) => ({ ...json, can_answer: true, owner: [
       missed(1, "/automations"), { ...missed(2, "/c/thr_x"), thread_id: "thr_x" },
       { thread_id: "thr_y", message_id: "msg_y", title: "同步账单", phase: "failed", detail: "没做完：模型服务暂时不可用。稍后再说一次就会接着做。", since, unassigned: true },
-    ] } }));
+    ] }));
     for (const path of ["/", "/progress"]) {
       await page.goto(path);
       const rows = page.locator(path === "/" ? "[data-owner-card] [data-progress-card]" : "[data-progress-lane=owner] [data-progress-card]");
@@ -270,10 +275,7 @@ test.describe("域名入口", () => {
   test("还在检查的事项，验收并完成先不能按，写明为什么（约定的数据）", async ({ page, request }) => {
     const { mission } = await post(request, "missions", { title: "整理接口文档", goal: "整理接口文档" });
     const path = "/missions/" + mission.ID;
-    await page.route("**/api/v1" + path, async (r) => {
-      const json = await (await r.fetch()).json();
-      await r.fulfill({ json: { ...json, delivery: { ...json.delivery, unfinished: "有改动正在检查，还没有提交" } } });
-    });
+    await amend(page, "**/api/v1" + path, (json) => ({ ...json, delivery: { ...json.delivery, unfinished: "有改动正在检查，还没有提交" } }));
     await page.goto(path);
     await expect(page.locator("main")).toContainText("有改动正在检查，还没有提交");
     await expect(button(page, "验收并完成")).toBeDisabled();
