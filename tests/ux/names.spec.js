@@ -23,6 +23,20 @@ test("第一轮答完，对话列表里写的是哪件事，不是照抄第一�
   await expect(page.getByText(/ack: 那怎么改/)).toBeVisible();
   await page.reload();
   await expect(named).toBeVisible();
+  // 名字换了，按自己说过的原话也还找得到它。
+  await button(page, "新建对话").click();
+  await draft(page).fill("另一件事");
+  await button(page, "发送消息").click();
+  await expect(page.getByText(/ack: 另一件事/)).toBeVisible();
+  const other = page.getByRole("link", { name: /^另一件事/ });
+  const search = page.getByLabel("搜索对话").filter({ visible: true });
+  await search.fill("这啥意思");
+  await expect(named).toBeVisible();
+  await expect(other).toBeHidden();
+  await capture(page, "found-by-first-words");
+  // 只沾上一个词的不算。
+  await search.fill("这啥意思 谁也没说过");
+  await expect(page.getByText("没有匹配的对话")).toBeVisible();
 });
 
 test("便宜档写明会用它给新对话起标题", async ({ page }) => {

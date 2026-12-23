@@ -4911,6 +4911,7 @@ msgstr "Search"
 msgid "搜索 (⌘K)"
 msgstr "Search (⌘K)"
 
+#: src/components/chat/ThreadListRail.tsx
 #: src/shell/CommandPalette.tsx
 msgid "搜索中…"
 msgstr "Searching…"
@@ -6643,6 +6644,7 @@ msgstr "Browse, or paste an absolute path or ~/ path"
 msgid "消息展示模式"
 msgstr "Message display mode"
 
+#: src/components/chat/ThreadListRail.tsx
 #: src/shell/CommandPalette.tsx
 msgid "消息搜索失败，请稍后重试"
 msgstr "Message search failed. Try again later"
