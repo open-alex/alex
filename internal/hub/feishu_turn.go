@@ -166,6 +166,16 @@ func closeUntold(ctx context.Context, h *Hub, session domain.SessionID) {
 	}
 }
 
+// saidUnseen is the answer of a turn that gave it before its card was there to
+// hear of it and ended after. The outbox worker may have it already.
+func saidUnseen(ctx context.Context, h *Hub, t *feishuLiveTurn) (told bool, words string) {
+	turn := domain.Message{ThreadID: t.threadID}
+	if err := h.store.Reader().QueryRowContext(ctx, `SELECT coalesce(json_extract(payload_json,'$.text'),'')<>'', coalesce(json_extract(payload_json,'$.shown.turn'),'') FROM outbox WHERE id=?`, t.outboxID).Scan(&told, &turn.ID); err == nil && !told {
+		_, words, _ = answerTo(ctx, h, turn)
+	}
+	return told, words
+}
+
 // takeUpReplies goes on with what the last run left unanswered. Feishu takes
 // those messages for delivered.
 func takeUpReplies(ctx context.Context, h *Hub) {

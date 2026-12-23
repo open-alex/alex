@@ -166,6 +166,36 @@ func TestPageAnswerNeverFillsAnOldFeishuRow(t *testing.T) {
 	}
 }
 
+// An executor may answer while the card of its turn is still being set up.
+func TestFeishuShowsAnAnswerThatCameBeforeItsCard(t *testing.T) {
+	for _, card := range []bool{false, true} {
+		t.Run(fmt.Sprint("process shown: ", card), func(t *testing.T) {
+			h, mac, mock, _ := ownerPhone(t)
+			showProcess(t, h, card)
+			ctx, cfg := t.Context(), h.GetFeishuConfig(t.Context())
+			ev := FeishuInboundEvent{MessageID: "om_a", ChatID: "oc_dm", ChatType: "p2p", SenderID: "ou_owner", MsgType: "text", Text: "整理值班手册", ownerBinding: feishuOwnerBinding(cfg)}
+			reply, err := takeFeishuReply(ctx, h, cfg, ev)
+			if err != nil {
+				t.Fatal(err)
+			}
+			res, err := h.startFromFeishu(ctx, cfg, ev, reply)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cmd := mac.dispatched(1)
+			if _, err := h.store.AppendMessage(ctx, domain.Message{ThreadID: res.ThreadID, SessionID: res.SessionID, SenderType: "assistant", Content: "手册分三章"}); err != nil {
+				t.Fatal(err)
+			}
+			reply.answer(ctx, cfg, res)
+			mac.event(cmd.SessionID, protocol.EventSessionCompleted, ending(cmd, map[string]any{}))
+			waitForCondition(t, 5*time.Second, func() bool { return len(pendingRows(t, h)) == 0 }, "the end of the turn")
+			if got := mock.under("om_a"); !strings.Contains(got, "手册分三章") || mock.mark("om_a") != "DONE" {
+				t.Fatalf("under the message: %s", got)
+			}
+		})
+	}
+}
+
 // Another session of the same conversation may end while a Feishu card is open.
 func TestFeishuCardTakesOnlyItsOwnTurn(t *testing.T) {
 	h, mac, mock, _ := ownerPhone(t)
