@@ -178,6 +178,13 @@ func (f *FakeAdapter) runTurn(ctx context.Context, st *fakeSessionState, req pro
 	case strings.Contains(p, "[FAKE:TOOL:"):
 		outText = f.useTools(ctx, req, p)
 
+	case req.OnlyTool != "":
+		outText = f.meet(ctx, req, heard)
+		if ctx.Err() != nil {
+			f.fail(req.SessionID, domain.ErrProtocol, "interrupted")
+			return
+		}
+
 	default:
 		outText = fmt.Sprintf("[fake turn=%d cwd=%s] ack: %s", turnNum, req.CWD, p)
 	}
@@ -219,30 +226,13 @@ func (f *FakeAdapter) useTools(ctx context.Context, req protocol.AdapterStartReq
 			said = append(said, "参数写错了："+err.Error())
 			continue
 		}
-		raw := f.callTool(ctx, req, tool, string(args))
-		var reply struct {
-			ID     int `json:"id"`
-			Result struct {
-				Content []struct {
-					Text string `json:"text"`
-				} `json:"content"`
-			} `json:"result"`
-		}
-		for _, line := range strings.Split(raw, "\n") {
-			if json.Unmarshal([]byte(strings.TrimPrefix(line, "MCP_SHIM_OUT: ")), &reply) == nil && reply.ID == 2 {
-				break
-			}
-		}
-		if len(reply.Result.Content) == 0 {
-			said = append(said, "没用上工具："+raw)
-			continue
-		}
+		text := f.toolText(ctx, req, tool, string(args))
 		var out struct {
 			Receipt, Report, Handover, Reason string
 			Analysis                          string `json:"profile_analysis"`
 		}
-		if err := json.Unmarshal([]byte(reply.Result.Content[0].Text), &out); err != nil {
-			said = append(said, reply.Result.Content[0].Text)
+		if err := json.Unmarshal([]byte(text), &out); err != nil {
+			said = append(said, text)
 			continue
 		}
 		switch {
@@ -253,10 +243,32 @@ func (f *FakeAdapter) useTools(ctx context.Context, req protocol.AdapterStartReq
 		case out.Receipt != "":
 			said = append(said, "已经照办。")
 		default:
-			said = append(said, reply.Result.Content[0].Text)
+			said = append(said, text)
 		}
 	}
 	return strings.Join(said, "\n\n")
+}
+
+// toolText is what a model would read of a tool's answer.
+func (f *FakeAdapter) toolText(ctx context.Context, req protocol.AdapterStartRequest, tool, args string) string {
+	raw := f.callTool(ctx, req, tool, args)
+	var reply struct {
+		ID     int `json:"id"`
+		Result struct {
+			Content []struct {
+				Text string `json:"text"`
+			} `json:"content"`
+		} `json:"result"`
+	}
+	for _, line := range strings.Split(raw, "\n") {
+		if json.Unmarshal([]byte(strings.TrimPrefix(line, "MCP_SHIM_OUT: ")), &reply) == nil && reply.ID == 2 {
+			break
+		}
+	}
+	if len(reply.Result.Content) == 0 {
+		return "没用上工具：" + raw
+	}
+	return reply.Result.Content[0].Text
 }
 
 func (f *FakeAdapter) invokeMCPDirective(ctx context.Context, req protocol.AdapterStartRequest, prompt string) string {

@@ -29,6 +29,7 @@ type codexSession struct {
 	requested     int64 // turn/start that Codex has not picked up yet
 	stopping      bool
 	resolvedModel string
+	onlyTool      string
 	pendingReq    map[domain.ApprovalID]json.RawMessage // request ID awaiting decision
 	steers        map[int64]chan error                  // added words Codex has not answered yet
 }
@@ -72,9 +73,13 @@ func NewCodexAdapter(binPath, shimBinPath string) *CodexAdapter {
 func (c *CodexAdapter) Kind() domain.HarnessKind { return domain.HarnessCodex }
 
 func (c *CodexAdapter) StartOrResume(ctx context.Context, req protocol.AdapterStartRequest) error {
+	if req.OnlyTool != "" {
+		req.PermissionMode = domain.PermPlan
+	}
 	c.mu.Lock()
 	cs := c.sessions[req.SessionID]
-	ready := cs != nil && cs.threadID != "" && !cs.stopping
+	// Which tools there are is settled when the program starts.
+	ready := cs != nil && cs.threadID != "" && !cs.stopping && cs.onlyTool == req.OnlyTool
 	if ready {
 		c.request(cs)
 	}
@@ -96,11 +101,20 @@ func (c *CodexAdapter) StartOrResume(ctx context.Context, req protocol.AdapterSt
 	if err != nil {
 		return fmt.Errorf("prepare Codex profile: %w", err)
 	}
-	if req.OneShot {
+	if req.OneShot || req.OnlyTool != "" {
 		args = append(args, "-c", "features.shell_tool=false", "-c", "web_search=\"disabled\"")
 	}
+	if req.OnlyTool != "" {
+		for _, name := range []string{"apps", "goals", "hooks", "image_generation", "multi_agent"} {
+			args = append(args, "-c", "features."+name+"=false")
+		}
+	}
 	if c.ShimBinPath != "" && req.MCPSocketPath != "" {
-		argsJSON, _ := json.Marshal([]string{"mcp-shim", "--socket", req.MCPSocketPath, "--session", string(req.SessionID)})
+		shim := []string{"mcp-shim", "--socket", req.MCPSocketPath, "--session", string(req.SessionID)}
+		if req.OnlyTool != "" {
+			shim = append(shim, "--only", req.OnlyTool)
+		}
+		argsJSON, _ := json.Marshal(shim)
 		args = append(args,
 			"-c", fmt.Sprintf("mcp_servers.alex.command=%q", c.ShimBinPath),
 			"-c", fmt.Sprintf("mcp_servers.alex.args=%s", string(argsJSON)),
@@ -136,6 +150,7 @@ func (c *CodexAdapter) StartOrResume(ctx context.Context, req protocol.AdapterSt
 		cmd:           cmd,
 		stdin:         stdin,
 		resolvedModel: req.Model,
+		onlyTool:      req.OnlyTool,
 		pendingReq:    make(map[domain.ApprovalID]json.RawMessage),
 		steers:        make(map[int64]chan error),
 	}
@@ -154,6 +169,13 @@ func (c *CodexAdapter) emitStarted(sid domain.SessionID, thread string) {
 	c.emit(protocol.AdapterEvent{SessionID: sid, Kind: "started", CLISessionID: thread, CLIResumeCmd: "codex resume " + thread})
 }
 
+func codexApproval(req protocol.AdapterStartRequest) string {
+	if req.OnlyTool != "" || req.Grant == nil && NormalizePermissionMode(req.PermissionMode) == domain.PermBypass {
+		return "never"
+	}
+	return "on-request"
+}
+
 func (c *CodexAdapter) openThread(cs *codexSession, req protocol.AdapterStartRequest) error {
 	if err := cs.sendRPC(map[string]any{
 		"jsonrpc": "2.0",
@@ -169,17 +191,13 @@ func (c *CodexAdapter) openThread(cs *codexSession, req protocol.AdapterStartReq
 
 	permTr := TranslatePermission(domain.HarnessCodex, req.PermissionMode)
 	sandbox := permTr.NativeMode
-	approvalPolicy := "on-request"
-	if permTr.Canonical == domain.PermBypass {
-		approvalPolicy = "never"
-	}
+	approvalPolicy := codexApproval(req)
 
 	if req.ResumeRef != "" {
 		resParams := map[string]any{"threadId": req.ResumeRef, "approvalPolicy": approvalPolicy, "sandbox": sandbox}
 		if req.Grant != nil {
 			delete(resParams, "sandbox")
 			resParams["permissions"] = codexWorkspace
-			resParams["approvalPolicy"] = "on-request"
 			resParams["approvalsReviewer"] = "user"
 			resParams["cwd"] = req.CWD
 		}
@@ -205,7 +223,6 @@ func (c *CodexAdapter) openThread(cs *codexSession, req protocol.AdapterStartReq
 	if req.Grant != nil {
 		delete(params, "sandbox")
 		params["permissions"] = codexWorkspace
-		params["approvalPolicy"] = "on-request"
 		params["approvalsReviewer"] = "user"
 	}
 	if req.Model != "" && req.Model != "default" {
@@ -268,7 +285,7 @@ func (c *CodexAdapter) startTurn(cs *codexSession, req protocol.AdapterStartRequ
 	}
 	if req.Grant != nil {
 		params["permissions"] = codexWorkspace
-		params["approvalPolicy"] = "on-request"
+		params["approvalPolicy"] = codexApproval(req)
 	} else if len(req.ScopeRoots) > 0 && NormalizePermissionMode(req.PermissionMode) != domain.PermBypass && NormalizePermissionMode(req.PermissionMode) != domain.PermPlan {
 		params["sandboxPolicy"] = map[string]any{
 			"type":          "workspaceWrite",

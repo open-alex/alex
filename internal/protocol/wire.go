@@ -119,6 +119,7 @@ type NodeRegisterParams struct {
 	ManagedCodex     bool                 `json:"managed_codex,omitempty"`
 	ProjectDirs      bool                 `json:"project_dirs,omitempty"`
 	WorkdirProbe     bool                 `json:"workdir_probe,omitempty"`
+	OneTool          bool                 `json:"one_tool,omitempty"` // keeps to DispatchCommandParams.OnlyTool
 	ProtocolVersion  int                  `json:"protocol_version"`
 	NodeName         string               `json:"node_name"`
 	Labels           map[string]string    `json:"labels"`
@@ -182,6 +183,8 @@ type DispatchCommandParams struct {
 	Attachments    []AttachmentRef       `json:"attachments,omitempty"`
 	ToolsHash      string                `json:"tools_hash"`
 	PrefixHash     string                `json:"prefix_hash"`
+	OnlyTool       string                `json:"only_tool,omitempty"`    // this turn has no other tool, not even files or commands
+	HistoryDays    int                   `json:"history_days,omitempty"` // how far back HistoryTool may look
 }
 
 type SteerTurnParams struct {

@@ -42,13 +42,17 @@ func (c *ClaudeAdapter) StartOrResume(ctx context.Context, req protocol.AdapterS
 }
 
 func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.AdapterStartRequest) {
+	if req.OnlyTool != "" {
+		req.PermissionMode = domain.PermPlan
+	}
 	args := []string{
 		"-p",
 		"--output-format=stream-json",
 		"--verbose",
 		"--include-partial-messages",
 	}
-	if req.Grant != nil {
+	apart := req.Grant != nil || req.OnlyTool != ""
+	if apart {
 		managed, cleanup, err := claudeWorkspaceContext(req)
 		if err != nil {
 			c.emitError(req.SessionID, domain.ErrNotRun, "cannot stage Claude workspace context")
@@ -93,6 +97,9 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 
 	if c.ShimBinPath != "" && req.MCPSocketPath != "" {
 		shim := []string{"mcp-shim", "--socket", req.MCPSocketPath, "--session", string(req.SessionID)}
+		if req.OnlyTool != "" {
+			shim = append(shim, "--only", req.OnlyTool)
+		}
 		servers := map[string]any{"alex": map[string]any{"command": c.ShimBinPath, "args": shim}}
 		asks := claudeAsks(req)
 		if asks {
@@ -106,7 +113,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 				defer func() { _ = os.Remove(f.Name()) }()
 				_, err = f.Write(b)
 				if closeErr := f.Close(); err == nil && closeErr == nil {
-					if req.Grant == nil {
+					if !apart {
 						args = append(args, "--strict-mcp-config")
 					}
 					args = append(args, "--mcp-config", f.Name(), "--allowedTools", "mcp__alex__*")
@@ -129,7 +136,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 		}
 		prompt = prompt + "\n\n" + strings.Join(notes, "\n")
 	}
-	if req.LedgerBlock != "" && req.Grant == nil {
+	if req.LedgerBlock != "" && !apart {
 		// UserPromptSubmit keeps private deltas out of the user's transcript
 		// text and argv. The settings override exists only for this invocation.
 		settings, cleanup, err := claudeTurnContext(req.LedgerBlock)

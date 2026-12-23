@@ -465,13 +465,18 @@ func runMCPShimCmd(ctx context.Context, args []string) error {
 	sock := fs.String("socket", "", "Node UDS socket path")
 	sid := fs.String("session", "", "session id")
 	ask := fs.Bool("ask", false, "offer only the tool that asks the owner")
+	only := fs.String("only", "", "offer only this tool")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if *sock == "" || *sid == "" {
 		return fmt.Errorf("--socket and --session required")
 	}
-	return mcpshim.ServeStdio(ctx, os.Stdin, os.Stdout, *sock, domain.SessionID(*sid), *ask)
+	var named []string
+	if *only != "" {
+		named = append(named, *only)
+	}
+	return mcpshim.ServeStdio(ctx, os.Stdin, os.Stdout, *sock, domain.SessionID(*sid), *ask, named...)
 }
 
 func runConfigCmd(ctx context.Context, cfg appConfig, args []string) error {

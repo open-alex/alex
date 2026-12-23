@@ -1,0 +1,66 @@
+package adapter
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
+)
+
+// A turn that is held to one tool of Alex starts without any of the executor's
+// own, and reads nothing the owner set up for himself. The next one is as usual.
+func TestATurnWithOneToolHasNoOther(t *testing.T) {
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+	run := func(a protocol.HarnessAdapter, only, resume, log string) string {
+		t.Helper()
+		_ = os.Remove(log)
+		if err := a.StartOrResume(t.Context(), protocol.AdapterStartRequest{SessionID: "ses", CWD: t.TempDir(), UserPrompt: "看看", ResumeRef: resume, CleanEnv: os.Environ(),
+			PermissionMode: domain.PermBypass, MCPSocketPath: "/tmp/none.sock", OnlyTool: only}); err != nil {
+			t.Fatal(err)
+		}
+		turnEnd(t, a)
+		b, err := os.ReadFile(log)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	log := filepath.Join(t.TempDir(), "log")
+	claude := NewClaudeAdapter(script(t, `for arg; do echo "[$arg]" >>"`+log+`"; [ "$last" = --mcp-config ] && cat "$arg" >>"`+log+`"; last=$arg; done
+echo '{"type":"system","subtype":"init","session_id":"native"}'; echo '{"type":"result","result":"好"}'`), "alex")
+	t.Cleanup(func() { _ = claude.Close(context.Background()) })
+	got := run(claude, protocol.HistoryTool, "", log)
+	for _, want := range []string{"[--tools]\n[]", "[--restricted]", "[--strict-mcp-config]", "[--permission-mode]\n[plan]", `"--only","alex_history"`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("Claude starts without %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "safe-mode") { // it would take the one tool away as well
+		t.Errorf("Claude starts without any tool:\n%s", got)
+	}
+	if got = run(claude, "", "native", log); strings.Contains(got, "--only") || strings.Contains(got, "[--restricted]") {
+		t.Errorf("the next turn of Claude is held to it too:\n%s", got)
+	}
+
+	codex := NewCodexAdapter(script(t, `echo "$*" >>"`+log+`"
+while read -r line; do echo "$line" >>"`+log+`"; case "$line" in
+*thread/start*|*thread/resume*) echo '{"id":2,"result":{"thread":{"id":"native"}}}' ;;
+*turn/start*) echo '{"method":"turn/started","params":{"turn":{"id":"tu"}}}'
+	echo '{"method":"item/completed","params":{"item":{"type":"agentMessage","text":"好"}}}'
+	echo '{"method":"turn/completed","params":{"turn":{"id":"tu","status":"completed"}}}' ;;
+esac; done`), "alex")
+	t.Cleanup(func() { _ = codex.Close(context.Background()) })
+	got = run(codex, protocol.HistoryTool, "", log)
+	for _, want := range []string{"features.shell_tool=false", `web_search="disabled"`, "features.multi_agent=false", `"--only","alex_history"`, `"approvalPolicy":"never"`, `"sandbox":"read-only"`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("Codex starts without %q:\n%s", want, got)
+		}
+	}
+	if got = run(codex, "", "native", log); strings.Contains(got, "--only") || strings.Contains(got, "shell_tool") || !strings.Contains(got, "thread/resume") {
+		t.Errorf("the next turn of Codex is held to it too:\n%s", got)
+	}
+}

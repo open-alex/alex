@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"net"
+	"slices"
 	"sync"
 
 	"github.com/open-alex/alex/internal/domain"
@@ -32,13 +33,20 @@ type rpcError struct {
 	Message string `json:"message"`
 }
 
+// Claude Code lets a tool run in its read-only mode only if the tool says that it
+// changes nothing.
+type listedTool struct {
+	protocol.ToolPolicy
+	Annotations map[string]bool `json:"annotations"`
+}
+
 // ServeStdio runs the lightweight stateless MCP stdio <-> Node UDS bridge.
 // Verified against Claude Code 2.1.346 & Codex 0.178.0:
 // - Ignores JSON-RPC notifications without an "id" (e.g., notifications/initialized).
 // - Handles "server/discover" with {} result before "initialize".
-// - Serves deterministic sorted RegisteredMCPTools on "tools/list", or with ask
-// only the one that asks the owner.
-func ServeStdio(ctx context.Context, r io.Reader, w io.Writer, sockPath string, sessionID domain.SessionID, ask bool) error {
+//   - Serves deterministic sorted RegisteredMCPTools on "tools/list", or with ask
+//     only the one that asks the owner, or only those named.
+func ServeStdio(ctx context.Context, r io.Reader, w io.Writer, sockPath string, sessionID domain.SessionID, ask bool, only ...string) error {
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
 	var wmu sync.Mutex
@@ -57,6 +65,12 @@ func ServeStdio(ctx context.Context, r io.Reader, w io.Writer, sockPath string, 
 	tools := protocol.RegisteredMCPTools()
 	if ask {
 		tools = protocol.AskOwnerTools()
+	} else if len(only) > 0 {
+		tools = slices.DeleteFunc(append(tools, protocol.HistoryTools()...), func(t protocol.ToolPolicy) bool { return !slices.Contains(only, t.Name) })
+	}
+	listed := make([]listedTool, len(tools))
+	for i, t := range tools {
+		listed[i] = listedTool{t, map[string]bool{"readOnlyHint": t.Tier == protocol.TierRead}}
 	}
 	for sc.Scan() {
 		if ctx.Err() != nil {
@@ -94,7 +108,7 @@ func ServeStdio(ctx context.Context, r io.Reader, w io.Writer, sockPath string, 
 		case "tools/list":
 			if err := writeResp(rpcResponse{
 				ID:     req.ID,
-				Result: map[string]any{"tools": tools},
+				Result: map[string]any{"tools": listed},
 			}); err != nil {
 				return err
 			}
@@ -148,6 +162,10 @@ func callTool(sockPath string, req protocol.MCPProxyRequest) map[string]any {
 		}
 		b, _ := json.Marshal(denyPayload)
 		return mcpTextResult(true, string(b))
+	}
+	var text string // as it is, not as a line of JSON
+	if json.Unmarshal(proxyResp.Result, &text) == nil {
+		return mcpTextResult(false, text)
 	}
 	return mcpTextResult(false, string(proxyResp.Result))
 }

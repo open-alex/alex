@@ -124,6 +124,9 @@ func buildEnvironment(g *protocol.WorkspaceGrant) []string {
 // arbitrary command tools are omitted; checks are run by the node separately.
 func claudePermissionArgs(req protocol.AdapterStartRequest) []string {
 	mode := NormalizePermissionMode(req.PermissionMode)
+	if req.OnlyTool != "" {
+		return append([]string{"--restricted", "--tools", ""}, TranslatePermission(domain.HarnessCC, mode).NativeArgs...)
+	}
 	if req.Grant == nil {
 		return TranslatePermission(domain.HarnessCC, mode).NativeArgs
 	}

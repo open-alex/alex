@@ -92,7 +92,10 @@ func claudeProviderConfig(req protocol.AdapterStartRequest) ([]byte, error) {
 // With hooks disabled, pass this turn's context through a private file
 // and never reuse a stale snapshot on native resume.
 func claudeWorkspaceContext(req protocol.AdapterStartRequest) ([]string, func(), error) {
-	args := []string{"--safe-mode", "--strict-mcp-config", "--system-prompt-snapshot=off"}
+	args := []string{"--strict-mcp-config", "--system-prompt-snapshot=off"}
+	if req.OnlyTool == "" { // it would switch that tool off too
+		args = append(args, "--safe-mode")
+	}
 	config, err := claudeProviderConfig(req)
 	if err != nil {
 		return nil, nil, err
