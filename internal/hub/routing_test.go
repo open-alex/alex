@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -295,6 +296,7 @@ func TestAskingWhichOfManyToStop(t *testing.T) {
 // Both questions together take no longer than one may.
 func TestTwoSlowQuestionsShareTheirTime(t *testing.T) {
 	h, mac := ownerDesk(t)
+	var rounds atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var q struct {
 			Questions map[string]any `json:"questions"`
@@ -306,6 +308,7 @@ func TestTwoSlowQuestionsShareTheirTime(t *testing.T) {
 			if name != "act" {
 				choice = decide.Stop
 			} else {
+				rounds.Add(1)
 				time.Sleep(addressPatience * 7 / 10)
 			}
 			out[name] = map[string]any{"choice": choice, "confidence": 0.94, "probabilities": map[string]float64{choice: 0.99}}
@@ -314,11 +317,18 @@ func TestTwoSlowQuestionsShareTheirTime(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	setClassifier(t, h, true, nil, map[string]any{"endpoint": srv.URL + "/v1/systemone", "model": "m"})
+	c := readClassifier(t.Context(), h)
+	c.Candidates[0].Trial = &ClassifierTrial{At: time.Now(), Right: 20, Of: 20}
+	if err := writeClassifier(t.Context(), h, c); err != nil {
+		t.Fatal(err)
+	}
 	chat(t, h, "跑全量备份", map[string]string{"harness": "cc"})
 	mac.dispatched(1)
 	from := time.Now()
 	res := atHome(t, h, "停一下", nil)
-	if took := time.Since(from); took > addressPatience+time.Second {
+	if took := time.Since(from); rounds.Load() != 2 {
+		t.Fatalf("asked %d times: %+v", rounds.Load(), res)
+	} else if took > addressPatience+time.Second {
 		t.Fatalf("it took %s: %+v", took, res)
 	}
 }
