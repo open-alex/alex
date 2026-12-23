@@ -1902,12 +1902,14 @@ func (h *Hub) Handler() http.Handler {
 				return
 			}
 			th.Title = cleanThreadTitle(th.Title)
-			msgs, older, newer, _ := h.store.MessageWindow(r.Context(), tid, 100, r.URL.Query().Get("reply"))
-			h.labelPriorControlMessages(r.Context(), th, msgs)
+			// The status before the messages: an answer is saved first and its
+			// turn marked finished after, so finished always comes with it.
 			var latestSess *domain.Session
 			if s, sErr := h.store.GetLatestSessionByThread(r.Context(), tid); sErr == nil {
 				latestSess = &s
 			}
+			msgs, older, newer, _ := h.store.MessageWindow(r.Context(), tid, 100, r.URL.Query().Get("reply"))
+			h.labelPriorControlMessages(r.Context(), th, msgs)
 			allAprs, _ := h.store.ListApprovals(r.Context(), "")
 			h.draftMu.Lock()
 			draft := h.liveDraft[tid]
