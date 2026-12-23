@@ -362,6 +362,21 @@ func TestUndoTouchesNoFileOfAnotherUser(t *testing.T) {
 	}
 }
 
+// Not every disk takes down what it is told. That is found out before anything moves.
+func TestUndoChecksWhatItHasWritten(t *testing.T) {
+	t.Parallel()
+	repo, git := repository(t)
+	contents, err := gitDir{root: repo}.blobs(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer contents.close()
+	f := undoFile{Change: Change{Was: entry{"100755", git("rev-parse", "HEAD:mine.txt")}}, WasMode: 0o644}
+	if err := f.write(contents, filepath.Join(t.TempDir(), "0"), repo); err == nil || err.Error() != "写出来的和记下的不一样" {
+		t.Fatalf("says %v", err)
+	}
+}
+
 // A turn that would begin in the middle of an undo waits, or else it takes for
 // its own what the undo does.
 func TestTurnWaitsForAnUndo(t *testing.T) {
