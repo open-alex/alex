@@ -179,6 +179,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 	tasks := newClaudeTasks()
 	var partial bool
 	var gotResult bool
+	var answers []string // Claude speaks again once a command in the background is done
 	var failed *protocol.AdapterEvent
 	var trouble claudeTrouble
 	resolvedModel := req.Model
@@ -349,9 +350,15 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 				// Commands in the background go on, and it leaves once they are done.
 				// What became of them is still to come.
 				failed = &protocol.AdapterEvent{SessionID: req.SessionID, Kind: "error", ErrorClass: class, ErrorMessage: message, ResetsAt: resetsAt}
+				lastText = "" // not an answer
 				continue
 			}
 			failed = nil
+			if n := len(answers); n > 0 && strings.HasPrefix(lastText, answers[n-1]) {
+				answers[n-1] = lastText // the same again, or with more to it
+			} else if lastText != "" {
+				answers = append(answers, lastText)
+			}
 		}
 	}
 
@@ -361,7 +368,11 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 	}
 	err = cmd.Wait()
 	report(used.unfinished())
+	answer := strings.Join(answers, "\n\n")
 	if failed != nil {
+		if answer != "" {
+			c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "message", Text: answer})
+		}
 		c.emit(*failed)
 		return
 	}
@@ -377,17 +388,17 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 		c.emitError(req.SessionID, domain.ErrProtocol, errMsg)
 		return
 	}
-	if lastText == "" {
-		lastText = streamedText.String()
+	if answer == "" {
+		answer = streamedText.String()
 	}
-	if !gotResult || lastText == "" {
+	if !gotResult || answer == "" {
 		c.emitError(req.SessionID, domain.ErrProtocol, "Claude stream ended without a complete response")
 		return
 	}
 	for id, name := range tasks.away { // Claude ends them together with itself
 		c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "tool_completed", ToolKind: claudeToolKind(name), ToolName: name, ToolCallID: id, ToolStatus: unclear})
 	}
-	c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "message", Text: lastText})
+	c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "message", Text: answer})
 	c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "completed"})
 }
 

@@ -1,0 +1,56 @@
+package adapter
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/open-alex/alex/internal/protocol"
+)
+
+// Claude answers while a command runs in the background, and speaks again once
+// that is done. What it said first is an answer too.
+func TestClaudeKeepsEveryAnswerOfATurn(t *testing.T) {
+	const first, limit = "手册改好了：第一章重写，第二章补了表。测试在后台跑。", "You have hit your limit"
+	says := func(text string) string {
+		return `echo '{"type":"assistant","message":{"content":[{"type":"text","text":"` + text + `"}]}}'
+echo '{"type":"result","subtype":"success","is_error":false,"result":"` + text + `"}'
+`
+	}
+	limited := `echo '{"type":"assistant","message":{"content":[{"type":"text","text":"` + limit + `"}]}}'
+echo '{"type":"result","subtype":"success","is_error":true,"result":"` + limit + `"}'
+`
+	fails := limited + "exit 1\n"
+	for _, c := range []struct{ name, script, answer, end string }{
+		{"one answer", says(first), first, "completed"},
+		{"a line about the tests follows", says(first) + says("测试过了。"), first + "\n\n测试过了。", "completed"},
+		{"the same again", says(first) + says(first), first, "completed"},
+		{"the whole again, with more", says(first) + says(first+"都过了。"), first + "都过了。", "completed"},
+		{"an end without the words", says(first) + strings.Replace(says("测试过了。"), `"result":"测试过了。"`, `"result":""`, 1), first + "\n\n测试过了。", "completed"},
+		{"the limit is reached afterwards", says(first) + fails, first, "error"},
+		{"the limit is reached at once", fails, "", "error"},
+		{"it goes on after the limit", says(first) + limited + says("测试过了。"), first + "\n\n测试过了。", "completed"},
+		{"the limit, and then no words", says(first) + limited + says(""), first, "completed"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			a := NewClaudeAdapter(script(t, `echo '{"type":"system","subtype":"init","session_id":"s"}'
+`+c.script), "")
+			startTurn(t, t.Context(), a, "")
+			var answers []string
+			var end protocol.AdapterEvent
+			for end.Kind == "" {
+				switch ev := <-a.Events(); ev.Kind {
+				case "message":
+					answers = append(answers, ev.Text)
+				case "completed", "error":
+					end = ev
+				}
+			}
+			if got := strings.Join(answers, "|"); got != c.answer || end.Kind != c.end {
+				t.Errorf("answered %q and ended with %s, want %q and %s", got, end.Kind, c.answer, c.end)
+			}
+			if c.end == "error" && end.ErrorMessage != limit {
+				t.Errorf("the reason is %q", end.ErrorMessage)
+			}
+		})
+	}
+}
