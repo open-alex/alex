@@ -76,6 +76,13 @@ func SafeGitArgs(args ...string) []string {
 	return append(base, args...)
 }
 
+// isDir tells whether work can start there. A directory the device may not even
+// look at is as good as none.
+func isDir(path string) bool {
+	st, err := os.Stat(path)
+	return err == nil && st.IsDir()
+}
+
 func ProbeGitRoot(ctx context.Context, dir string) (string, bool) {
 	args := SafeGitArgs("-C", dir, "rev-parse", "--show-toplevel")
 	cmd := exec.CommandContext(ctx, "git", args...)

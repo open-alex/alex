@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -173,7 +174,11 @@ func (h *Hub) attemptQuotaHandoff(ctx context.Context, th domain.Thread, oldSess
 	if input.text == "" {
 		return false // the Hub restarted since, and nobody can say what to ask the other one
 	}
-	node, cand, _, err := h.resolveTierCandidateExcluding(ctx, oldSess.Tier, "", "", input.labels, oldSess.NodeID, oldSess.Harness, domain.Session{})
+	among, err := successors(ctx, h, oldSess)
+	if err != nil {
+		return false
+	}
+	node, cand, _, err := h.resolveTierCandidateExcluding(ctx, oldSess.Tier, "", "", input.labels, oldSess.NodeID, oldSess.Harness, domain.Session{}, among)
 	if err != nil {
 		return false
 	}
@@ -192,7 +197,7 @@ func (h *Hub) attemptQuotaHandoff(ctx context.Context, th domain.Thread, oldSess
 		Model:                cand.Model,
 		Effort:               cand.Effort,
 		PermissionMode:       oldSess.PermissionMode,
-		CWD:                  oldSess.CWD,
+		CWD:                  cmp.Or(among[node.ID].dir, oldSess.CWD),
 		ScopeRoots:           scopes,
 		Prompt:               input.text,
 		Labels:               input.labels,

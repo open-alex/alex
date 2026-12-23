@@ -213,14 +213,14 @@ func (h *Hub) UpdateModelTier(ctx context.Context, tierID string, patch domain.M
 
 func (h *Hub) resolveTierCandidate(
 	ctx context.Context, tierID, overrideNode string, overrideHarness domain.HarnessKind,
-	reqLabels map[string]string, stay domain.Session,
+	reqLabels map[string]string, stay domain.Session, among spots,
 ) (domain.Node, domain.ModelCandidate, bool, error) {
 	// A tier selects a model, not a different default workstation. Give
 	// an existing session, explicit target and placement labels priority.
 	if stay.NodeID == "" && overrideNode == "" && len(reqLabels) == 0 {
-		stay.NodeID = defaultNode(ctx, h, stay.CWD)
+		stay.NodeID = defaultNode(ctx, h, stay.CWD, "", among)
 	}
-	return h.resolveTierCandidateExcluding(ctx, tierID, overrideNode, overrideHarness, reqLabels, "", "", stay)
+	return h.resolveTierCandidateExcluding(ctx, tierID, overrideNode, overrideHarness, reqLabels, "", "", stay, among)
 }
 
 func (h *Hub) resolveTierCandidateExcluding(
@@ -232,6 +232,7 @@ func (h *Hub) resolveTierCandidateExcluding(
 	excludeNode domain.NodeID,
 	excludeHarness domain.HarnessKind,
 	stay domain.Session,
+	among spots,
 ) (domain.Node, domain.ModelCandidate, bool, error) {
 	tiers := h.GetModelTiers(ctx)
 	var tier *domain.ModelTier
@@ -292,7 +293,7 @@ func (h *Hub) resolveTierCandidateExcluding(
 			}
 			eligible := make([]domain.Node, 0, len(nodes))
 			for _, n := range nodes {
-				if len(cand.AllowedNodeIDs) > 0 && !slices.Contains(cand.AllowedNodeIDs, n.ID) && !slices.Contains(cand.AllowedNodeIDs, domain.NodeID(n.Name)) {
+				if !allowed(cand, n) {
 					continue
 				}
 				if excludeNode != "" && n.ID == excludeNode && wantHarness == excludeHarness {
@@ -306,13 +307,28 @@ func (h *Hub) resolveTierCandidateExcluding(
 				}
 				eligible = append(eligible, n)
 			}
-			n, err := SelectNodeForTask(eligible, h.nodes.IsOnline, SelectionRequest{PreferredNode: domain.NodeID(overrideNode), Harness: wantHarness, Labels: reqLabels})
+			n, err := SelectNodeForTask(eligible, h.nodes.IsOnline, SelectionRequest{PreferredNode: domain.NodeID(overrideNode), Harness: wantHarness, Labels: reqLabels, Among: among})
 			if err == nil {
 				return n, cand, idx > 0, nil
 			}
 		}
 	}
-	return domain.Node{}, domain.ModelCandidate{}, false, fmt.Errorf("%w no online node available for tier %q", ErrNoCapable, tier.ID)
+	var runs []domain.HarnessKind
+	may := spots{}
+	for _, c := range candidates {
+		runs = append(runs, c.Harness)
+		for _, n := range nodes {
+			if among.has(n.ID) && allowed(c, n) {
+				may[n.ID] = spot{}
+			}
+		}
+	}
+	return domain.Node{}, domain.ModelCandidate{}, false, unfit{whatIsMissing(nodes, h.nodes.IsOnline, SelectionRequest{
+		PreferredNode: domain.NodeID(overrideNode), Labels: reqLabels, Isolation: reqLabels["isolation"], Among: may}, runs...)}
+}
+
+func allowed(c domain.ModelCandidate, n domain.Node) bool {
+	return len(c.AllowedNodeIDs) == 0 || slices.Contains(c.AllowedNodeIDs, n.ID) || slices.Contains(c.AllowedNodeIDs, domain.NodeID(n.Name))
 }
 
 func canonicalEffort(raw string) string {

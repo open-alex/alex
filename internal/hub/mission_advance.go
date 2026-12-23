@@ -81,13 +81,13 @@ func (h *Hub) advanceMission(w http.ResponseWriter, r *http.Request, mid domain.
 		http.Error(w, errBudgetPaused(reason).Error(), http.StatusConflict)
 		return
 	}
-	node, err := h.nodes.SelectNode(ctx, domain.NodeID(req.Node), req.Harness, nil)
+	node, err := h.nodes.SelectNode(ctx, domain.NodeID(req.Node), req.Harness, nil, nil)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	}
 	info, err := h.nodes.workdirInfo(ctx, node.ID, req.CWD)
-	if err != nil || info.Dir == "" {
+	if err != nil || info.Dir == "" || info.Missing() {
 		http.Error(w, say.T("执行目录不可用"), http.StatusConflict)
 		return
 	}

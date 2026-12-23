@@ -33,6 +33,8 @@ type stopDevice struct {
 	ignores bool                // an older device program never answers a stop
 	deaf    *protocol.WireError // what it says to words for a running turn, if it does not take them
 	looksUp chan struct{}       // holds back what it finds in a directory
+	dirs    []string            // the directories it has, if it can tell
+	runs    []domain.HarnessKind
 
 	mu   sync.Mutex
 	conn *websocket.Conn
@@ -42,11 +44,14 @@ type stopDevice struct {
 
 func deviceName(id domain.NodeID) string { return strings.TrimPrefix(string(id), "nod_") }
 
-func newStopDevice(t *testing.T, h *Hub, name string) *stopDevice {
+func newStopDevice(t *testing.T, h *Hub, name string, with ...func(*stopDevice, *domain.Node)) *stopDevice {
 	t.Helper()
-	d := &stopDevice{t: t, h: h, id: domain.NodeID("nod_" + name)}
-	err := h.store.UpsertNode(t.Context(), domain.Node{ID: d.id, Name: name, AuthTokenHash: store.HashToken("token-" + name), Status: domain.NodeOffline})
-	if err != nil {
+	d := &stopDevice{t: t, h: h, id: domain.NodeID("nod_" + name), runs: []domain.HarnessKind{domain.HarnessFake, domain.HarnessCC, domain.HarnessAgy, domain.HarnessPi}}
+	n := domain.Node{ID: d.id, Name: name, AuthTokenHash: store.HashToken("token-" + name), Status: domain.NodeOffline}
+	for _, f := range with {
+		f(d, &n)
+	}
+	if err := h.store.UpsertNode(t.Context(), n); err != nil {
 		t.Fatal(err)
 	}
 	d.serve(h)
@@ -76,10 +81,13 @@ func (d *stopDevice) connect(active ...domain.SessionID) {
 	d.mu.Unlock()
 	ready := make(chan struct{})
 	go d.read(c, ready)
+	var harnesses []domain.NodeHarness
+	for _, kind := range d.runs {
+		harnesses = append(harnesses, domain.NodeHarness{Harness: kind, Status: "ready"})
+	}
 	d.send(protocol.WireMessage{ID: "register", Method: protocol.MethodNodeRegister}, protocol.NodeRegisterParams{
-		ProtocolVersion: version.ProtocolVersion, NodeName: deviceName(d.id), LastNodeEventSeq: d.seq, ActiveSessionIDs: active, WorkdirProbe: d.looksUp != nil,
-		Harnesses: []domain.NodeHarness{{Harness: domain.HarnessFake, Status: "ready"}, {Harness: domain.HarnessCC, Status: "ready"},
-			{Harness: domain.HarnessAgy, Status: "ready"}, {Harness: domain.HarnessPi, Status: "ready"}},
+		ProtocolVersion: version.ProtocolVersion, NodeName: deviceName(d.id), LastNodeEventSeq: d.seq, ActiveSessionIDs: active, WorkdirProbe: d.looksUp != nil || d.dirs != nil,
+		Harnesses: harnesses,
 	})
 	<-ready
 }
@@ -103,6 +111,12 @@ func (d *stopDevice) read(c *websocket.Conn, ready chan struct{}) {
 		d.mu.Unlock()
 		reply := protocol.WireMessage{ID: msg.ID, Result: json.RawMessage(`{"ok":true}`)}
 		switch {
+		case msg.Method == protocol.MethodNodeWorkdirInfo && d.dirs != nil:
+			var asked struct {
+				Dir string `json:"dir"`
+			}
+			_ = json.Unmarshal(msg.Params, &asked)
+			reply.Result = json.RawMessage(fmt.Sprintf(`{"dir":%q,"exists":%t}`, asked.Dir, slices.Contains(d.dirs, asked.Dir)))
 		case msg.Method == protocol.MethodNodeWorkdirInfo:
 			go func() {
 				<-d.looksUp

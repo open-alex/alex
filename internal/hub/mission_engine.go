@@ -378,13 +378,13 @@ func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domai
 			return claimed, nil, sendErr
 		}
 		claimed.Status = "failed"
-		claimed.Error = sendErr.Error()
-		consecutive, paused, settleErr := h.store.SettleMissionRun(ctx, missionID, claimed.ID, "failed", sendErr.Error(), MissionMaxConsecutiveFailures)
+		claimed.Error = inWords(sendErr)
+		consecutive, paused, settleErr := h.store.SettleMissionRun(ctx, missionID, claimed.ID, "failed", claimed.Error, MissionMaxConsecutiveFailures)
 		h.missionMu.Unlock()
 		if settleErr != nil {
 			return claimed, nil, settleErr
 		}
-		h.publishMissionOutcome(missionID, claimed.ID, true, consecutive, paused, sendErr.Error())
+		h.publishMissionOutcome(missionID, claimed.ID, true, consecutive, paused, claimed.Error)
 		return claimed, nil, sendErr
 	}
 
@@ -527,11 +527,15 @@ func (h *Hub) drainPendingMissions(ctx context.Context) {
 			if it.Status != "pending" {
 				continue
 			}
+			among, err := placeTurn(ctx, h, &SendRequest{MissionID: mid, ThreadID: it.ThreadID, NodeName: it.NodeName, CWD: it.CWD})
+			if errors.Is(err, ErrNoCapable) {
+				break
+			}
 			if it.Tier != "" {
-				if _, _, _, err := h.resolveTierCandidate(ctx, it.Tier, it.NodeName, domain.HarnessKind(it.Harness), nil, domain.Session{}); err != nil {
+				if _, _, _, err := h.resolveTierCandidate(ctx, it.Tier, it.NodeName, domain.HarnessKind(it.Harness), nil, domain.Session{}, among); err != nil {
 					break
 				}
-			} else if _, err := h.nodes.SelectNode(ctx, domain.NodeID(it.NodeName), domain.HarnessKind(it.Harness), nil); err != nil {
+			} else if _, err := h.nodes.SelectNode(ctx, domain.NodeID(it.NodeName), domain.HarnessKind(it.Harness), nil, among); err != nil {
 				break
 			}
 			_, _, _ = h.DispatchNextMissionItem(ctx, mid)

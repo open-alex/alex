@@ -3,15 +3,24 @@ package hub
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/say"
 )
 
 // ErrNoCapable is returned when no online Node satisfies the task's hard constraints
 // (such as isolation=L1, required ready harness, or labels).
 var ErrNoCapable = errors.New("[NO_CAPABLE]")
+
+// unfit is ErrNoCapable with what is missing, in words for the owner. Programs
+// go by the code in front of them.
+type unfit struct{ why string }
+
+func (u unfit) Error() string { return ErrNoCapable.Error() + " " + u.why }
+func (u unfit) Unwrap() error { return ErrNoCapable }
 
 // SelectionRequest defines hard filtering rules for choosing an execution Node.
 type SelectionRequest struct {
@@ -19,6 +28,7 @@ type SelectionRequest struct {
 	Harness       domain.HarnessKind
 	Labels        map[string]string
 	Isolation     string // "" (any) | "L0" | "L1" (Fail-Closed: never falls back to L0)
+	Among         spots  // the devices it may be, if not every one
 }
 
 // EffectiveNodeIsolation returns a node's effective isolation level ("L0" or "L1").
@@ -65,15 +75,13 @@ func SelectNodeForTask(nodes []domain.Node, isOnline func(domain.NodeID) bool, r
 	if wantIso != "" && wantIso != domain.IsolationL0 && wantIso != domain.IsolationL1 {
 		return domain.Node{}, fmt.Errorf("%w unknown isolation %q", ErrNoCapable, wantIso)
 	}
-	requireL1 := wantIso == domain.IsolationL1
+	req.Isolation = wantIso
 
 	var candidates []domain.Node
-	onlineCount := 0
 	for _, n := range nodes {
-		if isOnline != nil && !isOnline(n.ID) {
+		if isOnline != nil && !isOnline(n.ID) || !req.Among.has(n.ID) {
 			continue
 		}
-		onlineCount++
 		if req.PreferredNode != "" && n.ID != req.PreferredNode && domain.NodeID(n.Name) != req.PreferredNode {
 			continue
 		}
@@ -90,13 +98,7 @@ func SelectNodeForTask(nodes []domain.Node, isOnline func(domain.NodeID) bool, r
 	}
 
 	if len(candidates) == 0 {
-		if onlineCount == 0 {
-			return domain.Node{}, fmt.Errorf("%w no online nodes available", ErrNoCapable)
-		}
-		if requireL1 {
-			return domain.Node{}, fmt.Errorf("%w no online isolation=L1 node matches harness=%q labels=%v", ErrNoCapable, req.Harness, req.Labels)
-		}
-		return domain.Node{}, fmt.Errorf("%w no online node matches preferred=%q harness=%q labels=%v", ErrNoCapable, req.PreferredNode, req.Harness, req.Labels)
+		return domain.Node{}, unfit{whatIsMissing(nodes, isOnline, req, req.Harness)}
 	}
 
 	sort.Slice(candidates, func(i, j int) bool {
@@ -106,4 +108,109 @@ func SelectNodeForTask(nodes []domain.Node, isOnline func(domain.NodeID) bool, r
 		return candidates[i].Name < candidates[j].Name
 	})
 	return candidates[0], nil
+}
+
+// whatIsMissing says why no device can do it. It drops the devices that fall
+// short of one demand after the other, and names the demand that leaves none.
+func whatIsMissing(nodes []domain.Node, isOnline func(domain.NodeID) bool, req SelectionRequest, runs ...domain.HarnessKind) string {
+	left := nodes
+	keep := func(fits func(domain.Node) bool) bool {
+		var next []domain.Node
+		for _, n := range left {
+			if fits(n) {
+				next = append(next, n)
+			}
+		}
+		if len(next) == 0 {
+			return false
+		}
+		left = next
+		return true
+	}
+	names := func() string {
+		var out []string
+		for _, n := range left {
+			out = append(out, n.Name)
+		}
+		return strings.Join(out, say.T("、"))
+	}
+	if len(nodes) == 0 {
+		return say.T("还没有设备。先接入一台，再发一次")
+	}
+	if req.PreferredNode != "" && !keep(func(n domain.Node) bool {
+		return n.ID == req.PreferredNode || domain.NodeID(n.Name) == req.PreferredNode
+	}) {
+		return say.T("没有叫「%s」的设备。检查一下名字，再发一次", req.PreferredNode)
+	}
+	if !keep(func(n domain.Node) bool { return req.Among.has(n.ID) }) { // a tier may be for some devices only
+		return say.T("这个档位没有让 %s 用。到模型页改一下，或者换一台设备再发一次", names())
+	}
+	narrowed := len(left) < len(nodes)
+	var tags []string
+	for k, v := range req.Labels {
+		if k != "isolation" {
+			tags = append(tags, k+"="+v)
+		}
+	}
+	slices.Sort(tags)
+	label := strings.Join(tags, say.T("、"))
+	switch {
+	case keep(func(n domain.Node) bool { return labelsMatch(n.Labels, req.Labels) }):
+	case narrowed && label != "":
+		return say.T("%s 没有带「%s」标签。到设备页给它加上，或者换个条件再发一次", names(), label)
+	case label != "":
+		return say.T("没有带「%s」标签的设备。到设备页给设备加上这个标签，或者换个条件再发一次", label)
+	}
+	if req.Isolation != "" && !keep(func(n domain.Node) bool { return EffectiveNodeIsolation(n) == req.Isolation }) {
+		return say.T("没有隔离等级是 %s 的设备。换个条件再发一次", req.Isolation)
+	}
+	if isOnline != nil && !keep(func(n domain.Node) bool { return isOnline(n.ID) }) {
+		switch {
+		case label != "":
+			return say.T("带「%s」标签的 %s 不在线。等它连上后再发一次", label, names())
+		case !narrowed && len(left) > 1:
+			return say.T("设备都不在线。打开一台，等它连上后再发一次")
+		}
+		return say.T("%s 不在线。等它连上后再发一次", names())
+	}
+	var signIn, broken, missing, seen []string
+	idle := false
+	for _, r := range runs {
+		name := feishuFriendlyHarnessName(string(r))
+		if slices.Contains(seen, name) {
+			continue
+		}
+		seen = append(seen, name)
+		there := false
+		for _, n := range left {
+			k := slices.IndexFunc(n.Harnesses, func(h domain.NodeHarness) bool { return h.Harness == r })
+			if k < 0 {
+				continue
+			}
+			there = true
+			switch at := say.T("%s 上的 %s", n.Name, name); {
+			case IsHarnessReady(n, r): // the tier keeps it for another device
+				idle = true
+			case strings.Contains(n.Harnesses[k].Status, "auth"):
+				signIn = append(signIn, at)
+			default:
+				broken = append(broken, at)
+			}
+		}
+		if !there {
+			missing = append(missing, name)
+		}
+	}
+	program := strings.Join(missing, say.T("、"))
+	switch {
+	case len(signIn) > 0:
+		return say.T("%s 还没有登录。登录后再发一次", strings.Join(signIn, say.T("、")))
+	case len(broken) > 0:
+		return say.T("%s 现在用不了。到设备页看看，弄好后再发一次", strings.Join(broken, say.T("、")))
+	case idle:
+		return say.T("这个档位的执行器都用不上。到模型页改一下，或者换一个再发一次")
+	case !narrowed && label == "" && len(left) > 1:
+		return say.T("在线的设备都没有装 %s。装好后再发一次，或者换一个执行器", program)
+	}
+	return say.T("%s 上没有装 %s。装好后再发一次，或者换一个执行器", names(), program)
 }

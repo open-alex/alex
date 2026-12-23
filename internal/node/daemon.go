@@ -700,6 +700,8 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 		}
 		info.Dir = dir
 		info.GitRoot, _ = ProbeGitRoot(ctx, dir)
+		there := isDir(dir)
+		info.Exists = &there
 		result, _ := json.Marshal(info)
 		return d.writeWire(ctx, c, protocol.WireMessage{ID: msg.ID, Result: result})
 
@@ -877,6 +879,10 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 	}
 	if err := checkWorkspace(d.grant, cwd, scopes, p.PermissionMode); err != nil {
 		fail(err)
+		return
+	}
+	if !isDir(cwd) {
+		d.recordAndSend(ctx, p.SessionID, protocol.EventSessionError, map[string]any{"error_class": domain.ErrNoWorkdir, "message": say.T("没有这个目录：%s", cwd)})
 		return
 	}
 	checkpoint := d.checkpoint(ctx, p, cwd)

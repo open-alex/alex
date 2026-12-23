@@ -102,7 +102,11 @@ type ProjectDirResult struct {
 type WorkdirInfo struct {
 	Dir     string `json:"dir"`
 	GitRoot string `json:"git_root,omitempty"`
+	Exists  *bool  `json:"exists,omitempty"` // left out by a device that does not look
 }
+
+// Missing tells whether the device looked for the directory and it is not there.
+func (w WorkdirInfo) Missing() bool { return w.Exists != nil && !*w.Exists }
 
 type NodeRegisterParams struct {
 	Version          string               `json:"version,omitempty"`

@@ -129,7 +129,7 @@ func TestFeishuSpeaksTheChosenLanguage(t *testing.T) {
 		Text: "/new Look at the alerts", ownerBinding: feishuOwnerBinding(h.GetFeishuConfig(t.Context()))}); err != nil {
 		t.Logf("not started: %v", err)
 	}
-	english("Not sent", "No device online")
+	english("Not sent", "No device is online")
 
 	mac.connect()
 	setLanguage(t, h, "")

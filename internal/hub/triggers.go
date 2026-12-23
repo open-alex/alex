@@ -294,7 +294,7 @@ func (h *Hub) fireTrigger(ctx context.Context, tr domain.Trigger, reason string)
 	}
 	errStr := ""
 	if err != nil {
-		errStr = err.Error()
+		errStr = inWords(err)
 	}
 	if key != "" && (err != nil || res.Steered || res.SessionID == "") {
 		_ = h.store.ReleaseUnsentTrigger(ctx, key)

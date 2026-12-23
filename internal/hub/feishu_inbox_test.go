@@ -79,13 +79,13 @@ func TestFeishuSaysWhyNothingWasDone(t *testing.T) {
 		want []string
 	}{
 		{"设备全关着", func(_ *testing.T, h *Hub, _ *mockFeishuOpenAPI) { turnOffDevices(h) }, task,
-			[]string{"没发出去", "没有在线的设备能做这件事", "打开一台设备"}},
+			[]string{"没发出去", "TestNode 不在线", "等它连上后再发一次"}},
 		{"设备在线但助手没登录", func(t *testing.T, h *Hub, _ *mockFeishuOpenAPI) {
 			if err := h.store.UpsertNode(t.Context(), domain.Node{ID: "nod_test", Name: "TestNode", Status: domain.NodeOnline,
 				Harnesses: []domain.NodeHarness{{Harness: domain.HarnessCodex, Status: "unauthenticated"}}}); err != nil {
 				t.Fatal(err)
 			}
-		}, task, []string{"没发出去", "没有在线的设备能做这件事", "登录"}},
+		}, task, []string{"没发出去", "TestNode 上的 Codex 还没有登录", "登录后再发一次"}},
 		{"设备刚好断开", func(_ *testing.T, h *Hub, _ *mockFeishuOpenAPI) {
 			h.nodes.mu.Lock()
 			defer h.nodes.mu.Unlock()
@@ -174,7 +174,7 @@ func TestFeishuGroupFailureStaysNeutral(t *testing.T) {
 		}
 	}
 	told := mock.toldOwner()
-	if len(told) != 2 || !strings.Contains(told[0], "发布值班") || !strings.Contains(told[0], "发布到哪一步了") || !strings.Contains(told[0], "没有在线的设备能做这件事") || !strings.Contains(told[1], "附件") {
+	if len(told) != 2 || !strings.Contains(told[0], "发布值班") || !strings.Contains(told[0], "发布到哪一步了") || !strings.Contains(told[0], "TestNode 不在线") || !strings.Contains(told[1], "附件") {
 		t.Fatalf("the owner was told %q", told)
 	}
 
@@ -287,9 +287,9 @@ func TestFeishuAnswerThatDidNotArriveIsSentAgain(t *testing.T) {
 	h, mock, conn, _ := feishuInbox(t)
 	turnOffDevices(h)
 	for text, want := range map[string]string{
-		"帮我看下线上告警": "没有在线的设备能做这件事",
+		"帮我看下线上告警": "TestNode 不在线",
 		"/help":    "可用指令",
-		"我是谁":      "没有在线的设备能做这件事",
+		"我是谁":      "TestNode 不在线",
 	} {
 		id := "om_" + domain.NewID("x")
 		mock.mu.Lock()
