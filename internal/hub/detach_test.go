@@ -283,3 +283,30 @@ func TestAConversationHandedBackInTheMiddleOfATurnWaitsForIt(t *testing.T) {
 		t.Fatalf("%+v", next)
 	}
 }
+
+// It asked, the device dropped off, and the owner went on in a terminal.
+func TestADeviceThatComesBackHearsThatNobodyAnswersItsQuestion(t *testing.T) {
+	h := newTestHub(t)
+	mac := newStopDevice(t, h, "mac")
+	res := chat(t, h, "整理目录", map[string]string{"harness": "cc"})
+	cmd := mac.dispatched(1)
+	mac.event(cmd.SessionID, protocol.EventSessionStarted, ending(cmd, map[string]any{"cli_session_ref": "ref-1"}))
+	mac.event(cmd.SessionID, protocol.EventApprovalRequested, ending(cmd, map[string]any{"approval_id": "apr_1", "kind": "tool_perm", "payload": `{"command":"rm old"}`}))
+	mac.drop()
+	inTerminal(t, h, cmd, nil)
+	mac.connect(cmd.SessionID)
+	var answer protocol.ResolveApprovalParams
+	if mac.wait(protocol.MethodResolveApproval, 1, &answer); answer.ApprovalID != "apr_1" || answer.Approved {
+		t.Fatalf("%+v", answer)
+	}
+	mac.killed(cmd)
+	waitForCondition(t, 3*time.Second, func() bool { return h.AtRest(t.Context(), res.ThreadID) }, "the end to be recorded")
+	mac.drop()
+	mac.connect()
+	mac.heartbeat()
+	time.Sleep(150 * time.Millisecond)
+	if n := mac.count(protocol.MethodResolveApproval); n != 1 {
+		t.Fatalf("told %d times", n)
+	}
+	mustBeInTerminal(t, h, res.ThreadID, "its end")
+}

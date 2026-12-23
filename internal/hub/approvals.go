@@ -228,7 +228,7 @@ func resendDecisions(ctx context.Context, h *Hub, node domain.NodeID, active []d
 		sess, err := h.store.GetSession(ctx, a.SessionID)
 		switch {
 		case err != nil:
-		case sess.Status == domain.SessionCompleted:
+		case sess.Status == domain.SessionCompleted || sess.Status == domain.SessionDetachedExternal:
 			sendAnswer(ctx, h, node, a)
 		case slices.Contains(active, sess.ID) && deliverDecision(ctx, h, a):
 			h.bus.Publish("thread.updated", map[string]any{"thread_id": sess.ThreadID})
@@ -318,12 +318,14 @@ func retireApprovals(ctx context.Context, h *Hub, sid domain.SessionID, ended do
 		if ok, err := h.store.ExpireApproval(ctx, a.ID, a.Status, resolver, h.now()); err == nil && ok {
 			a.Status, a.Resolver = domain.ApprovalExpired, resolver
 			if ended == domain.SessionDetachedExternal && !isToolAsk(a.ID) {
-				sendAnswer(ctx, h, a.NodeID, a) // its turn still runs and would wait for ever
+				sendAnswer(ctx, h, a.NodeID, a) // resendDecisions repeats it to a device that is away
 			}
 			announceRetired(ctx, h, a, text, note)
 		}
 	}
-	_ = h.store.DropRefusals(ctx, sid, h.now())
+	if ended != domain.SessionDetachedExternal {
+		_ = h.store.DropRefusals(ctx, sid, h.now())
+	}
 }
 
 // announceRetired tells every place that showed the request that it is void.
