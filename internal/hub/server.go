@@ -329,6 +329,7 @@ type SendRequest struct {
 	coalesceKey          string
 	quoted               *quote                // what the owner replied to in Feishu
 	newTopic             bool                  // "/new"
+	wordless             bool                  // Prompt is Alex's own, for files that came without a word
 	missionItemID        string                // only assigned by the serialized mission dispatcher
 	Isolation            string                `json:"isolation,omitempty"`
 	ownerBinding         string                // trusted connector metadata, not a request field

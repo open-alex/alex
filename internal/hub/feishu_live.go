@@ -86,7 +86,7 @@ type feishuLiveManager struct {
 	mu        sync.Mutex
 	turns     []*feishuLiveTurn // in the order they were asked for, which is the order a session goes through its own
 	approvals map[domain.ApprovalID]*feishuApprovalCardRef
-	wg        sync.WaitGroup
+	wg        *sync.WaitGroup // what Stop waits for, added to under mu
 }
 
 func newFeishuLiveManager(h *Hub) *feishuLiveManager {
@@ -96,6 +96,7 @@ func newFeishuLiveManager(h *Hub) *feishuLiveManager {
 			_, _ = h.store.PatchOutbox(context.WithoutCancel(ctx), row, map[string]any{"shown": map[string]string{"reaction": id}})
 		}),
 		approvals: make(map[domain.ApprovalID]*feishuApprovalCardRef),
+		wg:        new(sync.WaitGroup),
 	}
 }
 
@@ -105,8 +106,18 @@ func (m *feishuLiveManager) Stop() {
 	for _, t := range m.turns {
 		t.cancel()
 	}
+	// What begins from here on is for the next Stop. Added to the ones that are
+	// waited for, it could bring the Hub down.
+	begun := m.wg
+	m.wg = new(sync.WaitGroup)
 	m.mu.Unlock()
-	m.wg.Wait()
+	begun.Wait()
+}
+
+func (m *feishuLiveManager) background(work func()) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.wg.Go(work)
 }
 
 // DeliverInstantReply sends a static Schema 2.0 reply card immediately (e.g. status_reply)
@@ -149,9 +160,8 @@ func (m *feishuLiveManager) StartTurn(ctx context.Context, client FeishuRichClie
 		prev.handOn(t)
 	}
 	m.turns = append(m.turns, t)
-	m.mu.Unlock()
-
 	m.wg.Go(func() { m.runTurn(t) })
+	m.mu.Unlock()
 }
 
 func (m *feishuLiveManager) newTurn(ctx context.Context, client FeishuRichClient, res SendResult, target FeishuReplyTarget, showProcess bool, outboxID domain.OutboxID) *feishuLiveTurn {
@@ -293,6 +303,19 @@ func (m *feishuLiveManager) addReceipt(session domain.SessionID, text string) {
 	t.wake(true)
 }
 
+func (m *feishuLiveManager) openCard(ctx context.Context, t *feishuLiveTurn, snap FeishuTurnCardSnapshot, opts FeishuTurnCardOptions) (FeishuTurnCardSession, error) {
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	ctx, done := toItsEnd(ctx)
+	defer done()
+	sess, err := t.client.OpenTurnCard(ctx, t.target, snap, opts)
+	if err == nil && sess != nil {
+		keepCard(ctx, m.hub, t.outboxID, sess)
+	}
+	return sess, err
+}
+
 func (m *feishuLiveManager) runTurn(t *feishuLiveTurn) {
 	defer t.cancel()
 	defer m.removeTurn(t)
@@ -320,9 +343,7 @@ func (m *feishuLiveManager) runTurn(t *feishuLiveTurn) {
 
 		var openErr error
 		if sess == nil {
-			if sess, openErr = t.client.OpenTurnCard(t.ctx, t.target, initSnap, initOpts); openErr == nil && sess != nil {
-				keepCard(t.ctx, m.hub, t.outboxID, sess)
-			}
+			sess, openErr = m.openCard(t.ctx, t, initSnap, initOpts)
 		}
 
 		t.mu.Lock()
@@ -461,8 +482,16 @@ func (m *feishuLiveManager) showPlace(t *feishuLiveTurn) {
 		t.snap.Phase = say.T("正在处理…")
 	}
 	t.mu.Unlock()
-	if was != text {
-		m.reactions.SetState(t.ctx, t.client, t.target.OriginMessageID, mark)
+	if was == text {
+		return
+	}
+	if !m.reactions.setWhile(t.ctx, t.client, t.target.OriginMessageID, mark, func() bool {
+		sess, err := m.hub.store.GetSession(t.ctx, session)
+		return err == nil && sess.Status != domain.SessionWaitingApproval
+	}) {
+		t.mu.Lock()
+		t.where = was // the next look shows it, once the owner has answered
+		t.mu.Unlock()
 	}
 }
 
@@ -786,9 +815,7 @@ func (m *feishuLiveManager) OnApprovalRequested(ctx context.Context, apr domain.
 	t.mu.Unlock()
 	ref := m.trackApproval(apr, client, target)
 	reqBase := context.WithoutCancel(ctx)
-	m.wg.Add(1)
-	go func() {
-		defer m.wg.Done()
+	m.background(func() {
 		bgCtx, cancel := context.WithTimeout(reqBase, 15*time.Second)
 		defer cancel()
 
@@ -796,7 +823,7 @@ func (m *feishuLiveManager) OnApprovalRequested(ctx context.Context, apr domain.
 		if _, err := m.sendApprovalCard(bgCtx, ref, th.Title); err == nil {
 			recordNotice(bgCtx, m.hub, string(apr.ID), "sent", "")
 		}
-	}()
+	})
 }
 
 // trackApproval must run before the card is sent, so an answer given meanwhile still reaches it.
@@ -913,7 +940,7 @@ func (m *feishuLiveManager) OnApprovalResolved(ctx context.Context, apr domain.A
 		return
 	}
 	resBase := context.WithoutCancel(ctx)
-	m.wg.Go(func() {
+	m.background(func() {
 		bgCtx, cancel := context.WithTimeout(resBase, 10*time.Second)
 		defer cancel()
 		if patch {

@@ -680,6 +680,10 @@ func saidBefore(ctx context.Context, h *Hub, req *SendRequest) (SendResult, bool
 	if err != nil {
 		return SendResult{}, false, err
 	}
+	if _, err = h.store.GetSystemState(ctx, saidToStop+req.ExternalMsgID); err == nil { // by now it might stop something else
+		turns, err := h.store.LiveTurns(ctx, m.ThreadID)
+		return SendResult{ChatID: m.ChatID, ThreadID: m.ThreadID, RouteAction: "stopped", StatusText: cmp.Or(stopStands(ctx, h, turns), say.T("已停止。"))}, true, err
+	}
 	d, status, err := h.store.TurnFor(ctx, m.ID)
 	if err == nil && (d.State != "needs_review" || status != string(domain.SessionFailed)) {
 		return SendResult{ChatID: m.ChatID, ThreadID: m.ThreadID, SessionID: d.Item.SessionID, NodeID: d.Item.NodeID, Queued: d.State == "queued"}, true, nil

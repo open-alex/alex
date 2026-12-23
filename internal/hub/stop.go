@@ -271,6 +271,10 @@ func stopCommand(ctx context.Context, h *Hub, req SendRequest) (res SendResult, 
 	return res, true, err
 }
 
+// saidToStop marks the number of a sentence that has stopped something. Its
+// sender may not have heard so and send it again.
+const saidToStop = "stop:"
+
 // stopNamed keeps the command in the conversation it stops.
 func stopNamed(ctx context.Context, h *Hub, req SendRequest, tid domain.ThreadID, others int) (SendResult, error) {
 	th, err := h.store.GetThread(ctx, tid)
@@ -285,6 +289,11 @@ func stopNamed(ctx context.Context, h *Hub, req SendRequest, tid domain.ThreadID
 	if err != nil {
 		res.StatusText = ""
 		return res, err
+	}
+	if req.ExternalMsgID != "" {
+		if err = h.store.SetSystemState(ctx, saidToStop+req.ExternalMsgID, "1"); err != nil {
+			return res, err
+		}
 	}
 	if req.ThreadID == "" {
 		res.StatusText = say.T("停的是「%s」。%s", plainLabel(cleanThreadTitle(th.Title), 48), res.StatusText)

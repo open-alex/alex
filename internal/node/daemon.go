@@ -999,7 +999,7 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 	d.mu.Unlock()
 	d.watchdog.Track(p.SessionID, d.cfg.WatchdogIdle)
 
-	cleanEnv := BuildCleanEnv(os.Environ(), nil)
+	cleanEnv := d.executorEnv(os.Environ())
 	grant := d.grant
 	if p.SkillDigest != "" || len(p.Skills) > 0 {
 		var setupErr error

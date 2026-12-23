@@ -251,8 +251,8 @@ func (m *feishuLiveManager) resume(ctx context.Context, client FeishuRichClient,
 	t.draft, t.snap.Markdown = saying.ID, strings.TrimSpace(t.finalText+"\n\n"+saying.Text)
 	m.mu.Lock()
 	m.turns = append(m.turns, t)
-	m.mu.Unlock()
 	m.wg.Go(func() { m.runTurn(t) })
+	m.mu.Unlock()
 }
 
 // settle writes the last words of a turn where the owner saw it going on. When

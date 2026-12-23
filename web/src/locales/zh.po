@@ -599,8 +599,8 @@ msgid "{readyOnline}/{0} 就绪"
 msgstr "{readyOnline}/{0} 就绪"
 
 #: src/components/models/ClassifierPanel.tsx
-msgid "{score}，不让它停任务"
-msgstr "{score}，不让它停任务"
+msgid "{score}，停任务前先问你"
+msgstr "{score}，停任务前先问你"
 
 #: src/components/nodes/pairing.ts
 msgid "{sec} 秒"
@@ -8324,8 +8324,8 @@ msgid "还没有发现仓库"
 msgstr "还没有发现仓库"
 
 #: src/components/models/ClassifierPanel.tsx
-msgid "还没试过，先不让它停任务"
-msgstr "还没试过，先不让它停任务"
+msgid "还没试过，停任务前先问你"
+msgstr "还没试过，停任务前先问你"
 
 #: src/pages/ChatPage.tsx
 msgid "这一轮没做完就断了"
