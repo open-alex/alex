@@ -54,7 +54,7 @@
 1. **Hub <-> Node WSS 控制面协议（JSON-RPC 帧）**：
    - `node.register` / `node.heartbeat`（携带 `labels`、`harnesses`、`last_node_event_seq`）
    - `hub.dispatch_command`（`command_id`、`session_id`、`harness`、`model`、`cwd`、`scope_roots`、`worktree_mode`、`prefix_block`、`ledger_block`、`user_prompt`、`approval_mode`）
-   - `hub.steer_turn` / `hub.interrupt_turn` / `hub.resolve_approval`
+   - `hub.steer_turn` / `hub.interrupt_turn` / `hub.resolve_approval`。`hub.steer_turn` 等执行器说收下才回成功，同一 `command_id` 只加一次；`hub.dispatch_command` 回 `-32003` 表示设备正忙或正在退出，Hub 把话留着再派
    - `node.event`（附带单调 `node_event_seq`：`session.started`、`assistant.delta`、`assistant.message`、`approval.requested`、`usage.reported`、`session.completed`、`session.error`）
    - `hub.ack_events`（批量确认 `up_to_seq`）
 2. **Node <-> CLI `alex mcp-shim`（Stdio MCP <-> UDS）**：
