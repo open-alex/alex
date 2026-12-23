@@ -60,9 +60,18 @@ func StartUDSServer(ctx context.Context, sockPath string, proxyFn ProxyFunc) (*U
 	return s, nil
 }
 
-func (s *UDSServer) Path() string { return s.sockPath }
+// Path is empty, and Close does nothing, while a turn has no socket yet.
+func (s *UDSServer) Path() string {
+	if s == nil {
+		return ""
+	}
+	return s.sockPath
+}
 
 func (s *UDSServer) Close() error {
+	if s == nil {
+		return nil
+	}
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()

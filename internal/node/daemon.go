@@ -56,6 +56,7 @@ type Daemon struct {
 	dirSlots       chan struct{}
 	jobs           sync.WaitGroup
 	steering       sync.Map // a lock per session
+	starting       sync.Mutex
 	cfg            DaemonConfig
 	journal        *Journal
 	closed         bool
@@ -134,6 +135,7 @@ type sessionAccess struct {
 	socket     *UDSServer
 	roots      []string
 	readOnly   bool
+	waiting    bool // its executor has not begun
 	stopped    bool // the owner asked for this turn to end
 	stuck      bool // its CLI never got going and is being ended
 	checkpoint bool
@@ -519,7 +521,7 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 		d.mu.Lock()
 		d.activeCommands[p.SessionID] = p.CommandID
 		d.mu.Unlock()
-		d.execDispatch(ctx, p)
+		d.execDispatch(ctx, p, time.Now().Add(enterTime))
 
 	case protocol.MethodSteerTurn:
 		var p protocol.SteerTurnParams
@@ -745,6 +747,8 @@ func (d *Daemon) interrupt(ctx context.Context, sid domain.SessionID) error {
 	d.mu.Unlock()
 	if !running || ad == nil {
 		return errNotRunning
+	} else if a.waiting {
+		return nil
 	}
 	return ad.Interrupt(ctx, sid)
 }
@@ -770,7 +774,40 @@ func (d *Daemon) resolveApproval(ctx context.Context, p protocol.ResolveApproval
 	return nil
 }
 
-func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandParams) {
+// wait has a turn begin a little later. The device goes on with the rest, and
+// hears of a stop, meanwhile.
+func (d *Daemon) wait(ctx context.Context, p protocol.DispatchCommandParams, until time.Time, a sessionAccess) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.closed {
+		return
+	}
+	a.waiting, a.stopped = true, d.access[p.SessionID].stopped
+	d.access[p.SessionID] = a
+	time.AfterFunc(enterPause, func() { d.execDispatch(ctx, p, until) })
+}
+
+// calledOff ends a turn that was stopped before its executor had it.
+func (d *Daemon) calledOff(ctx context.Context, sid domain.SessionID, looked bool) bool {
+	d.mu.Lock()
+	closed, stopped := d.closed, d.access[sid].stopped
+	d.mu.Unlock()
+	if stopped && !closed {
+		if looked {
+			d.settle(ctx, sid)
+		}
+		d.recordAndSend(ctx, sid, protocol.EventSessionError, map[string]any{"unsent": true})
+	}
+	return closed || stopped
+}
+
+// execDispatch begins one turn at a time. until is how long it may be put off.
+func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandParams, until time.Time) {
+	d.starting.Lock()
+	defer d.starting.Unlock()
+	if d.calledOff(ctx, p.SessionID, false) {
+		return
+	}
 	if d.grant != nil && p.Harness == domain.HarnessAgy {
 		d.recordAndSend(ctx, p.SessionID, protocol.EventSessionError, map[string]any{
 			"error_class": domain.ErrPolicyBlocked, "message": say.T("当前 agy 不支持设备要求的目录隔离，请使用可限制工作区的执行器。"),
@@ -842,7 +879,10 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 			places = append(places, root)
 		}
 		place, release, err := enter(ctx, places...)
-		if err != nil {
+		if err != nil && time.Now().Before(until) {
+			d.wait(ctx, p, until, sessionAccess{harness: p.Harness, roots: scopes})
+			return
+		} else if err != nil {
 			fail(err)
 			return
 		}
@@ -938,10 +978,13 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 		return
 	}
 	d.access[p.SessionID] = sessionAccess{
-		harness: p.Harness, socket: socket, checkpoint: checkpoint != "", change: observed,
+		waiting: true, stopped: d.access[p.SessionID].stopped, harness: p.Harness, socket: socket, checkpoint: checkpoint != "", change: observed,
 		roots: append([]string(nil), scopes...), readOnly: p.PermissionMode == domain.PermPlan,
 	}
 	d.mu.Unlock()
+	if d.calledOff(ctx, p.SessionID, true) {
+		return
+	}
 	d.watchdog.Track(p.SessionID, d.cfg.WatchdogIdle)
 
 	cleanEnv := d.executorEnv(os.Environ())
@@ -989,6 +1032,17 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 			"error_class": domain.ErrNotRun,
 			"message":     err.Error(),
 		})
+		return
+	}
+	d.mu.Lock()
+	a, running := d.access[p.SessionID]
+	if running {
+		a.waiting = false
+		d.access[p.SessionID] = a
+	}
+	d.mu.Unlock()
+	if a.stopped { // while it was being started
+		_ = ad.Interrupt(ctx, p.SessionID)
 	}
 }
 
@@ -1007,15 +1061,21 @@ func (d *Daemon) pumpAdapterEvents(ctx context.Context, ad protocol.HarnessAdapt
 	}
 }
 
+// settle keeps what a turn has changed. If it cannot, the first look at the
+// changes tries again.
+func (d *Daemon) settle(ctx context.Context, sid domain.SessionID) {
+	ctx, cancel := context.WithTimeout(ctx, settleTime)
+	defer cancel()
+	if err := d.changesEnd(ctx, sid, false); err != nil {
+		Log.Printf("%q has not kept what %s changed: %v", d.cfg.NodeName, sid, err)
+	}
+}
+
 func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEvent) {
 	d.watchdog.Heartbeat(ev.SessionID)
 	ev = d.ending(ev)
 	if ev.Kind == "completed" || ev.Kind == "error" {
-		look, cancel := context.WithTimeout(ctx, settleTime)
-		if err := d.changesEnd(look, ev.SessionID, false); err != nil { // the first look at the changes tries again
-			Log.Printf("%q has not kept what %s changed: %v", d.cfg.NodeName, ev.SessionID, err)
-		}
-		cancel()
+		d.settle(ctx, ev.SessionID)
 	}
 	switch ev.Kind {
 	case "started":

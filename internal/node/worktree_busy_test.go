@@ -1,6 +1,7 @@
 package node
 
 import (
+	"context"
 	"fmt"
 	"io/fs"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
 )
 
@@ -183,6 +185,122 @@ func TestTurnDoesNotBeginInTheMiddleOfAMerge(t *testing.T) {
 	}
 	r.wantText("newer.txt", "")
 	r.turn("echo z > last.txt")
+}
+
+// A turn that waits for its checkout keeps nobody else waiting, and can be stopped.
+func TestTurnThatWaitsHoldsUpNothing(t *testing.T) {
+	t.Parallel()
+	r, _ := newChangesRig(t)
+	elsewhere, _ := repository(t)
+	as := func(sid domain.SessionID, dir string) func(*protocol.DispatchCommandParams) {
+		return func(p *protocol.DispatchCommandParams) { p.SessionID, p.CWD = sid, dir }
+	}
+	r.begin("while :; do echo x >> out; sleep .05; done", as("ses_busy", elsewhere)) // cmd_1
+	for fileSize(filepath.Join(elsewhere, "out")) == 0 {
+		time.Sleep(10 * time.Millisecond)
+	}
+	release := taken(t, r.repo, syscall.LOCK_EX)
+	defer release()
+	r.begin("echo x > new.txt")                             // cmd_2
+	r.begin("echo x > second.txt", as("ses_waits", r.repo)) // cmd_3
+	// Neither of those has ended by the time there is an answer.
+	answer := func(id string) *protocol.WireError {
+		t.Helper()
+		began := time.Now()
+		msg := r.wait("an answer", func(msg protocol.WireMessage) bool {
+			if msg.Method == protocol.MethodNodeEvent && strings.Contains(string(msg.Params), `"error_class"`) {
+				t.Errorf("a turn has given up waiting first: %s", msg.Params)
+			}
+			return msg.Method == "" && msg.ID == id
+		})
+		t.Logf("answered after %s", time.Since(began).Round(time.Millisecond))
+		return msg.Error
+	}
+	if err := answer(r.send(protocol.MethodResolveApproval, protocol.ResolveApprovalParams{SessionID: "ses_busy", ApprovalID: "apr"})); err != nil && err.Code == protocol.CodeNotRunning {
+		t.Error(err)
+	}
+	if err := answer(r.stop("ses_busy")); err != nil {
+		t.Fatal(err)
+	}
+	if _, end := r.event(protocol.EventSessionError, protocol.EventSessionCompleted); end["command_id"] != "cmd_1" || end["stopped"] != true {
+		t.Fatalf("%v", end)
+	}
+	if err := answer(r.stop("ses")); err != nil {
+		t.Fatal(err)
+	}
+	if _, end := r.event(protocol.EventSessionError, protocol.EventSessionCompleted); end["command_id"] != "cmd_2" || end["stopped"] != true || end["unsent"] != true {
+		t.Fatalf("%v", end)
+	}
+	if got := r.d.snapshotActiveSessions(); !slices.Equal(got, []domain.SessionID{"ses_waits"}) {
+		t.Errorf("the Hub would hear that %q are at work", got)
+	}
+	release()
+	if kind, end := r.event(protocol.EventSessionError, protocol.EventSessionCompleted); kind != protocol.EventSessionCompleted || end["command_id"] != "cmd_3" {
+		t.Fatalf("%s %v", kind, end)
+	}
+	r.wantText("new.txt", "")
+	r.turn("echo y > new.txt")
+	r.wantText("new.txt", "y\n")
+}
+
+// startsSlowly lets a test in while an executor is being started.
+type startsSlowly struct {
+	protocol.HarnessAdapter
+	started, on chan struct{}
+}
+
+func (s startsSlowly) StartOrResume(ctx context.Context, p protocol.AdapterStartRequest) error {
+	err := s.HarnessAdapter.StartOrResume(ctx, p)
+	s.started <- struct{}{}
+	<-s.on
+	return err
+}
+
+// The wait is over, and the turn is just about to begin when the stop comes.
+func TestStopReachesATurnThatHasJustStoppedWaiting(t *testing.T) {
+	t.Parallel()
+	slow := startsSlowly{started: make(chan struct{}, 9), on: make(chan struct{})}
+	r, git := newChangesRig(t, func(d *Daemon) {
+		slow.HarnessAdapter = d.cfg.Adapters[domain.HarnessCC]
+		d.cfg.Adapters[domain.HarnessCC] = slow
+	})
+	stopped := func(unsent any, when func()) {
+		t.Helper()
+		release := taken(t, r.repo, syscall.LOCK_EX)
+		r.begin("echo x > new.txt; sleep 30; echo x > late.txt")
+		time.Sleep(500 * time.Millisecond)
+		release()
+		when()
+		if msg := r.reply(r.stop("ses")); msg.Error != nil {
+			t.Fatal(msg.Error)
+		}
+		if unsent == nil {
+			slow.on <- struct{}{}
+		}
+		if _, end := r.event(protocol.EventSessionError, protocol.EventSessionCompleted); end["stopped"] != true || end["unsent"] != unsent {
+			t.Fatalf("%v", end)
+		}
+		r.wantText("late.txt", "")
+	}
+	stopped(nil, func() { <-slow.started })
+
+	git("config", "filter.slow.clean", "touch .git/adding; sleep 3")
+	put(t, r.repo, ".gitattributes", "*.slow filter=slow\n")
+	put(t, r.repo, "a.slow", "x\n")
+	sh(t, r.repo, "rm -f new.txt .git/adding")
+	stopped(true, func() {
+		for limit := time.Now().Add(time.Minute); fileSize(filepath.Join(r.repo, ".git", "adding")) == 0; time.Sleep(10 * time.Millisecond) {
+			if _, err := os.Stat(filepath.Join(r.repo, ".git", "adding")); err == nil {
+				return
+			} else if time.Now().After(limit) {
+				t.Fatal("the turn never began")
+			}
+		}
+	})
+	r.wantText("new.txt", "")
+	if c, err := r.d.journal.changes(t.Context(), "ses"); err != nil || c.running != "" {
+		t.Fatalf("what comes next is taken for its work: %+v %v", c, err)
+	}
 }
 
 // meddle has something happen as soon as Git is told to do a certain thing.

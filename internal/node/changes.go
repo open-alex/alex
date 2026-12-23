@@ -31,6 +31,7 @@ const (
 	changesTime     = 20 * time.Second
 	settleTime      = 10 * time.Second
 	enterTime       = 10 * time.Second
+	enterPause      = 200 * time.Millisecond
 	changesRef      = "refs/alex/changes/"
 )
 
@@ -61,22 +62,22 @@ func (j *Journal) worktree(ctx context.Context, sid domain.SessionID) (rec Workt
 
 // enter finds the first of some directories that is there, and keeps it from
 // being undone, merged or cleaned up while a turn takes down what it begins
-// with. Whoever is at that already is waited for, but the device does nothing
-// else meanwhile, so not for long.
+// with. It fails if somebody is at that already.
 func enter(ctx context.Context, dirs ...string) (string, func(), error) {
 	for _, dir := range dirs {
-		for until := time.Now().Add(enterTime); isDir(dir); time.Sleep(50 * time.Millisecond) {
-			release, err := gitDir{root: dir}.hold(ctx, syscall.LOCK_SH)
-			switch {
-			case err == nil && isDir(dir):
-				return dir, release, nil
-			case err == nil: // it went just now
-				release()
-			case !say.Ours(err): // nobody else can lock it either
-				return dir, func() {}, nil
-			case time.Now().After(until):
-				return "", nil, err
-			}
+		if !isDir(dir) {
+			continue
+		}
+		release, err := gitDir{root: dir}.hold(ctx, syscall.LOCK_SH)
+		switch {
+		case err == nil && isDir(dir):
+			return dir, release, nil
+		case err == nil: // it went just now
+			release()
+		case say.Ours(err):
+			return "", nil, err
+		default: // nobody else can lock it either
+			return dir, func() {}, nil
 		}
 	}
 	return "", func() {}, nil
