@@ -35,7 +35,7 @@
 - `approvals(id TEXT PRIMARY KEY, session_id TEXT, thread_id TEXT, node_id TEXT, kind TEXT, payload_json TEXT, status TEXT, resolver TEXT, expires_at TEXT, created_at TEXT, resolved_at TEXT)`
 - `triggers(id TEXT PRIMARY KEY, agent_id TEXT, mission_id TEXT, kind TEXT, schedule_expr TEXT, coalesce_key TEXT, enabled INTEGER, paused_by_restore INTEGER, next_run_at TEXT, last_run_at TEXT, project_id TEXT, report TEXT, state_json TEXT)`。`schedule_expr` 的钟点按 Hub 本机时区理解，两个时间存 UTC
   - `project_id`：在哪个项目里跑，空为不指定。`report`：做完后发到哪，`feishu` 是飞书私聊，`web` 或空是只在网页看
-  - `state_json`：两次运行之间要记住的事（`domain.TriggerState`）。`fault` 是到点没跑成的那一次，`waits` 是到点了还在等什么，`skipped` 是因为上一轮没做完连着跳过了几次，`held` 是从什么时候起被合并键相同的另一个任务占着；`counted`、`anew`、`told` 用当时最近一次运行开头那条消息的 `rowid` 记一个时刻，系统时钟改了也不受影响
+  - `state_json`：两次运行之间要记住的事（`domain.TriggerState`）。`fault` 是到点没跑成的那一次，`waits` 是到点了还在等什么，`skipped` 是因为上一轮没做完连着跳过了几次，`held` 是从什么时候起被合并键相同的另一个任务占着，`retry` 是碰到限流的哪一次要再试、是否已经作罢，`left` 是正在写下、还没登记成一次运行的对话、会话和消息的编号；`counted`、`anew`、`told` 用当时最近一次运行开头那条消息的 `rowid` 记一个时刻，系统时钟改了也不受影响
   - 到点的那次和它开的那一轮在同一个事务里落库，`next_run_at` 对不上就不落，所以同一个到点时间只会真正跑一遍。从没有这一列的版本升级时，`counted` 记到当时最后一次运行，以前的失败不算进连败
   - 哪一轮属于哪个任务，只看那一轮 `instructions.item` 里的 `firing`（`store.Firing`：任务、开头那条消息、合并键、是不是手动试跑），它和到点那次一起落库，换执行器接手时照抄；`messages.sender_id` 不作数。升级时按旧规则补一次，记在 `system_state` 的 `task_runs_marked`。`/api/v1/chat/send` 和 `/api/v1/intake/send` 的 `channel` 只收空、`web` 和 `cli`
 - `outbox(id TEXT PRIMARY KEY, channel TEXT, chat_id TEXT, thread_id TEXT, idempotency_key TEXT UNIQUE, payload_json TEXT, status TEXT, retry_count INTEGER, created_at TEXT, updated_at TEXT)`
