@@ -30,15 +30,17 @@ func TestStopFollowsTheConversationToItsDevice(t *testing.T) {
 	if err != nil || !strings.Contains(note, "停止") {
 		t.Fatalf("%q %v", note, err)
 	}
-	// Words said while it is still stopping open the next turn.
+	// Words said while it is still stopping are kept, and open the next turn
+	// once it has stopped.
 	next := send("devbox", "换个做法", first.ThreadID)
 	if took := time.Since(began); took > 5*time.Second || next.Steered {
 		t.Fatalf("after %s: %+v", took, next)
 	}
-	if next.SessionID != long.SessionID {
-		t.Errorf("a new session took over: %s, want %s", next.SessionID, long.SessionID)
-	}
 	sb.WaitThreadStatus(first.ThreadID, "completed")
+	last, err := sb.Store.GetLatestSessionByThread(sb.Ctx, first.ThreadID)
+	if err != nil || last.ID != long.SessionID {
+		t.Errorf("a new session took over: %+v, want %s (%v)", last, long.SessionID, err)
+	}
 	msgs, err := sb.Store.ListMessages(sb.Ctx, first.ThreadID, 20)
 	if err != nil || len(msgs) != 7 || !strings.HasPrefix(msgs[3].Content, "已换新会话，原因是换了设备。") || msgs[4].Content != "已停止。" || !strings.Contains(msgs[6].Content, "换个做法") {
 		t.Fatalf("%+v %v", msgs, err)
