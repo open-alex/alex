@@ -11,6 +11,7 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/store"
 )
 
 // reminder is one whose run may meet a limit everywhere, and the conversation it is in.
@@ -714,6 +715,53 @@ func TestRunThatWaitsForTheDeviceSaysSo(t *testing.T) {
 				mac.noMore(1)
 			} else if cmd := mac.dispatched(2); cmd.ThreadID == thread { // for the next day
 				t.Error("goes on where it was let go")
+			}
+		})
+	}
+}
+
+// What a task said and could not be sent is the owner's to send again: it would count
+// as a run.
+func TestOnlyTheOwnerSendsWhatATaskSaid(t *testing.T) {
+	h, mac, _, thread := keptWaiting(t, "once")
+	kept := must(h.store.Followups(t.Context(), thread))
+	kept[0].Status, kept[0].Why = store.FollowupUnsent, "没送到" // Alex used to give it back
+	if ok, err := h.store.MoveFollowup(t.Context(), kept[0], store.FollowupHeld); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	guest := func(r *http.Request) { r.Header.Del("X-Alex-Web") }
+	for method, path := range map[string]string{"POST": "/resend", "DELETE": ""} {
+		if w := webCall(t, h, method, "/api/v1/followups/"+kept[0].ID+path, nil, guest); w.Code != http.StatusForbidden {
+			t.Errorf("%s by somebody else: %d %s", method, w.Code, w.Body)
+		}
+	}
+	mac.noMore(1)
+	if w := webCall(t, h, "POST", "/api/v1/followups/"+kept[0].ID+"/resend", nil, nil); w.Code != http.StatusOK {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	mac.dispatched(2)
+}
+
+// The same goes for what the owner said himself. What others said they may send again.
+func TestOnlyTheOwnerSendsWhatHeSaid(t *testing.T) {
+	guest := func(r *http.Request) { r.Header.Del("X-Alex-Web") }
+	for who, c := range map[string]struct {
+		edit func(*http.Request)
+		code int
+	}{"the owner": {nil, http.StatusForbidden}, "somebody else": {guest, http.StatusOK}} {
+		t.Run(who, func(t *testing.T) {
+			r := remind(t, false, "")
+			if w := webCall(t, r.h, "POST", "/api/v1/chat/send", map[string]any{"prompt": "再列一下这周做了什么", "thread_id": r.first.ThreadID}, c.edit); w.Code != http.StatusOK {
+				t.Fatalf("%d %s", w.Code, w.Body)
+			}
+			r.limit(r.first)
+			waitForCondition(t, 5*time.Second, func() bool {
+				list := must(r.h.store.Followups(t.Context(), r.first.ThreadID))
+				return len(list) == 1 && list[0].Status == store.FollowupUnsent
+			}, "the words to come back")
+			id := must(r.h.store.Followups(t.Context(), r.first.ThreadID))[0].ID
+			if w := webCall(t, r.h, "POST", "/api/v1/followups/"+id+"/resend", nil, guest); w.Code != c.code {
+				t.Errorf("sent again by somebody else: %d %s", w.Code, w.Body)
 			}
 		})
 	}

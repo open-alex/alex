@@ -853,6 +853,13 @@ func drop(ctx context.Context, h *Hub, id string) error {
 func followupHandlers(h *Hub, mux *http.ServeMux) {
 	answer := func(do func(context.Context, *Hub, string) error) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
+			// What a task or the owner said goes out in his name.
+			if f, err := h.store.FollowupBy(r.Context(), r.PathValue("id"), ""); err == nil && !h.ownerWorkspace(r) {
+				if req := unpack(f); req.firing != nil || h.verifiedOwner(r.Context(), req.ownerBinding) {
+					http.Error(w, say.T("这句话只有本人能重发或删掉"), http.StatusForbidden)
+					return
+				}
+			}
 			if err := do(r.Context(), h, r.PathValue("id")); err != nil {
 				http.Error(w, failureReason(r.Context(), h, err), http.StatusConflict)
 				return
