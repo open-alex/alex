@@ -241,8 +241,8 @@ func openWork(ctx context.Context, h *Hub, self domain.ThreadID, since time.Time
 }
 
 // whatIsOpen says what is open about a piece of work that nobody has in hand and
-// nothing stands in the way of. No other place here judges whether something is
-// done. An answer never is: that it was all is for the owner to say.
+// nothing stands in the way of. Only this judges it: whatever else is said of a
+// piece is what the progress page says. An answer alone never means it is done.
 func whatIsOpen(ctx context.Context, h *Hub, it ProgressItem) (string, error) {
 	switch it.Phase {
 	case "failed":
