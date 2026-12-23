@@ -13,6 +13,11 @@ const SEND = /\/api\/v1\/(chat|intake)\/send$/;
 const box = (page) => page.locator("main textarea:visible");
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const answer = (page, text) => page.locator("[data-turn-answer]").filter({ hasText: "ack: " + text });
+/** 首页发完留在首页，点横幅上的“打开”才看到回答。 */
+async function replied(page, text) {
+  if (new URL(page.url()).pathname === "/") await page.locator("[data-route-banner]").filter({ hasText: text }).getByRole("link", { name: "打开" }).click();
+  await expect(answer(page, text)).toBeVisible();
+}
 
 function sends(page) {
   const prompts = [];
@@ -68,7 +73,7 @@ for (const { name, path, sendName } of boxes) {
     expect(prompts).toEqual([]);
 
     await page.keyboard.press("Enter");
-    await expect(answer(page, "你好")).toBeVisible();
+    await replied(page, "你好");
     expect(prompts).toEqual(["你好\n第二行"]);
     await go(page, path);
     await expect(page.getByText(HINT)).toBeVisible();
@@ -89,7 +94,7 @@ for (const { name, path, sendName } of boxes) {
 
     await box(page).fill("写完了");
     await box(page).press("Enter");
-    await expect(answer(page, "写完了")).toBeVisible();
+    await replied(page, "写完了");
     await expect(box(page)).toHaveValue("");
     await go(page, path);
     await expect(box(page)).toHaveValue("");
@@ -117,7 +122,7 @@ for (const { name, path, sendName } of boxes) {
     await expect(button(page, sendName)).toBeDisabled();
     await box(page).press("Enter");
     await held.continue();
-    await expect(answer(page, "别弄丢我")).toBeVisible();
+    await replied(page, "别弄丢我");
     expect(prompts).toEqual(["别弄丢我", "别弄丢我"]);
   });
 
@@ -130,14 +135,14 @@ for (const { name, path, sendName } of boxes) {
     const enter = () =>
       keys.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
     await Promise.all([enter(), enter()]);
-    await expect(answer(page, "只说一次")).toBeVisible();
+    await replied(page, "只说一次");
     expect(prompts).toEqual(["只说一次"]);
     expect(await titles(request)).toEqual(["只说一次"]);
 
     await go(page, path);
     await box(page).fill("双击也一样");
     await button(page, sendName).dblclick();
-    await expect(answer(page, "双击也一样")).toBeVisible();
+    await replied(page, "双击也一样");
     expect(prompts).toEqual(["只说一次", "双击也一样"]);
   });
 
@@ -185,7 +190,7 @@ for (const { name, path, sendName } of boxes) {
       await capture(page, "composer-390");
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
       await button(page, sendName).tap();
-      await expect(answer(page, "第一行")).toBeVisible();
+      await replied(page, "第一行");
       expect(prompts).toEqual(["第一行\n第二行"]);
     } finally {
       await phone.close();
@@ -257,7 +262,7 @@ test("首页还在挑哪条对话接着做，就刷新了页面，话照样送�
     await expect(box(page)).toBeEnabled();
     await expect(box(page)).toHaveValue("");
     await expect.poll(() => titles(request)).toEqual(["刚发就刷新"]);
-    await page.getByRole("link", { name: /刚发就刷新/ }).first().click();
+    await page.locator('main a[href^="/c/thr_"]').filter({ hasText: "刚发就刷新" }).click();
     await expect(answer(page, "刚发就刷新")).toBeVisible();
   } finally {
     slow.closeAllConnections();

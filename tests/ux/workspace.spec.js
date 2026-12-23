@@ -57,6 +57,7 @@ test("总台查询进度只留一条问答，不开任务也不调用模型，�
   await button(page, "自动分流").click();
   await input(page).fill("验证权限 [FAKE:APPROVAL]");
   await button(page, "发送").click();
+  await page.locator("[data-route-banner]").getByRole("link", { name: "打开" }).click();
   await expect(page.locator("[data-approval-card]")).toBeVisible();
   const url = page.url();
   await page.goto("/");

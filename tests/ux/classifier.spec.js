@@ -15,6 +15,13 @@ async function say(page, text) {
   expect((await sent).ok()).toBeTruthy();
 }
 
+/** 首页发完留在首页，点横幅上的“打开”才进那条对话。 */
+const enter = (page) => page.locator("[data-route-banner]").getByRole("link", { name: "打开" }).click();
+async function hand(page, text) {
+  await say(page, text);
+  await enter(page);
+}
+
 let service;
 test.afterEach(() => { service?.close(); service = undefined; });
 
@@ -83,7 +90,7 @@ for (const entry of ["local", "domain"]) {
 
     test("没听准时先问，刷新后还在问，选了才去做", async ({ page, request }) => {
       service = await decider({ "再加一节交接": ["say", "整理值班手册", 0.4] });
-      await say(page, "整理值班手册");
+      await hand(page, "整理值班手册");
       await expect(reply(page, "整理值班手册")).toBeVisible();
       const work = page.url();
       await useDecider(request, service);
@@ -94,6 +101,7 @@ for (const entry of ["local", "domain"]) {
       await capture(page, "asking");
       await page.reload();
       await ask.getByRole("button", { name: "接着说「整理值班手册」" }).click();
+      await enter(page);
       await expect(page).toHaveURL(work);
       await expect(reply(page, "再加一节交接")).toBeVisible();
       await page.goto("/");
@@ -102,10 +110,10 @@ for (const entry of ["local", "domain"]) {
 
     test("没说清是哪件时先问哪件再答，两句闲聊放进同一条对话", async ({ page, request }) => {
       service = await decider({ "这件事弄完了吗": ["which"], "珠峰有多高": ["chat"], "讲个冷笑话": ["chat"] });
-      await say(page, "整理值班手册");
+      await hand(page, "整理值班手册");
       await expect(reply(page, "整理值班手册")).toBeVisible();
       const work = page.url();
-      await say(page, "核对发布清单");
+      await hand(page, "核对发布清单");
       await expect(reply(page, "核对发布清单")).toBeVisible();
       await useDecider(request, service);
       await say(page, "这件事弄完了吗");
@@ -114,14 +122,15 @@ for (const entry of ["local", "domain"]) {
       await expect(ask.getByRole("button", { name: "接着说「核对发布清单」" })).toBeVisible();
       await capture(page, "which-one");
       await ask.getByRole("button", { name: "接着说「整理值班手册」" }).click();
+      await enter(page);
       await expect(page).toHaveURL(work);
       await expect(reply(page, "这件事弄完了吗")).toBeVisible();
 
-      await say(page, "珠峰有多高");
+      await hand(page, "珠峰有多高");
       await expect(reply(page, "珠峰有多高")).toBeVisible();
       const talk = page.url();
       expect(talk).not.toBe(work);
-      await say(page, "讲个冷笑话");
+      await hand(page, "讲个冷笑话");
       await expect(page).toHaveURL(talk);
       await expect(reply(page, "讲个冷笑话")).toBeVisible();
       await expect(page.locator("main").getByText("闲聊", { exact: true }).first()).toBeVisible();
@@ -131,7 +140,7 @@ for (const entry of ["local", "domain"]) {
     test("听懂“停一下”，停下的是在跑的那件，别的都没动", async ({ page, request }) => {
       service = await decider({ "停一下": ["stop", "整理值班手册"] });
       await useDecider(request, service);
-      await say(page, "整理值班手册 [FAKE:SLOW]");
+      await hand(page, "整理值班手册 [FAKE:SLOW]");
       await expect(button(page, "中断执行")).toBeVisible();
       const work = page.url();
       await say(page, "停一下");
@@ -149,7 +158,7 @@ for (const entry of ["local", "domain"]) {
       const { thread_id, session_id } = await sent.json();
       await page.goto("/c/" + thread_id);
       await expect(reply(page, "整理值班手册")).toBeVisible();
-      await say(page, "再加一节交接");
+      await hand(page, "再加一节交接");
       await expect(page).toHaveURL(new RegExp("/c/" + thread_id));
       await expect(reply(page, "再加一节交接")).toBeVisible();
       const { session } = await (await request.get("/api/v1/threads/" + thread_id)).json();
@@ -159,14 +168,14 @@ for (const entry of ["local", "domain"]) {
 
     test("放错对话的一句，挪到另一条去，原处留下说明", async ({ page, request }) => {
       service = await decider({ "把日期补全": ["say", "整理值班手册"] });
-      await say(page, "核对发布清单");
+      await hand(page, "核对发布清单");
       await expect(reply(page, "核对发布清单")).toBeVisible();
       const right = page.url();
-      await say(page, "整理值班手册");
+      await hand(page, "整理值班手册");
       await expect(reply(page, "整理值班手册")).toBeVisible();
       const wrong = page.url();
       await useDecider(request, service);
-      await say(page, "把日期补全");
+      await hand(page, "把日期补全");
       await expect(page).toHaveURL(wrong);
       await expect(reply(page, "把日期补全")).toBeVisible();
       await expect(page.getByText("test-model 判断放在这里")).toBeVisible();
@@ -211,7 +220,7 @@ test("分类器连不上时，首页照常新开一条，设置里看得到原�
   service = await decider();
   await useDecider(request, service);
   service.close();
-  await say(page, "整理值班手册");
+  await hand(page, "整理值班手册");
   await expect(reply(page, "整理值班手册")).toBeVisible();
   await page.goto("/models");
   await page.locator('[data-tier-row="classifier"]').click();

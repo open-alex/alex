@@ -6,12 +6,12 @@ import { api, type RouteQuestion, type SendChatResult } from "@/api/client";
 import { Button } from "@/components/affect/button-clean";
 
 /** Alex 没听准的话都留在这里，刷新、换设备都还在，选了才办。 */
-export function RouteQuestions({ onPicked }: { onPicked: (res: SendChatResult) => void }) {
+export function RouteQuestions({ onPicked }: { onPicked: (res: SendChatResult, said: string) => void }) {
   const list = useQuery({ queryKey: ["routeQuestions"], queryFn: api.routeQuestions }).data ?? [];
   return list.map((q) => <Question key={q.id} q={q} onPicked={onPicked} />);
 }
 
-function Question({ q, onPicked }: { q: RouteQuestion; onPicked: (res: SendChatResult) => void }) {
+function Question({ q, onPicked }: { q: RouteQuestion; onPicked: (res: SendChatResult, said: string) => void }) {
   const qc = useQueryClient();
   const box = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
@@ -20,7 +20,7 @@ function Question({ q, onPicked }: { q: RouteQuestion; onPicked: (res: SendChatR
   const pick = useMutation({
     mutationFn: (choice: string) => api.pickRoute(q.id, choice),
     onSuccess: (res) => {
-      if (res.route_action !== "dropped") onPicked(res);
+      if (res.route_action !== "dropped") onPicked(res, q.said);
     },
     onSettled: () => {
       for (const key of ["routeQuestions", "threads", "status"]) void qc.invalidateQueries({ queryKey: [key] });

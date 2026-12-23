@@ -138,6 +138,8 @@ test("总台一句话建项目并绑定原会话，查全局进度无需模型",
   const input = page.locator("main textarea:visible");
   await input.fill(asks("开始做一个新任务，先帮我创建一个项目", "create_project"));
   await button(page, "发送").click();
+  const banner = page.locator("[data-route-banner]");
+  await banner.getByRole("link", { name: "打开" }).click();
   await expect(page).toHaveURL(/\/c\/thr_/);
   await expect(page.getByText(/已创建项目/)).toBeVisible();
   const thread = page.url().split("/").at(-1);
@@ -158,8 +160,8 @@ test("总台一句话建项目并绑定原会话，查全局进度无需模型",
   const start = Date.now();
   await input.fill("现在在做什么，哪些做了，哪些还没做");
   await button(page, "发送").click();
-  await expect(page.locator("[data-route-banner]")).toContainText(project.name);
-  const banner = page.locator("[data-route-banner]");
+  await expect(banner).toContainText(project.name);
+  await expect(banner).toContainText(/截至 \d\d-\d\d \d\d:\d\d/);
   await expect(banner).toContainText("等你 · 0");
   await expect(
     banner.getByRole("link", { name: "待开始 · 1" }),
@@ -405,6 +407,11 @@ for (const width of [1440, 390]) {
   );
 }
 
+const banner = (page) => page.locator("[data-route-banner]");
+const box = (page) => page.locator("main textarea:visible");
+const lane = (page, name) => page.locator("[data-progress-strip]").getByRole("link", { name: new RegExp(name) }).locator("strong");
+const fits = async (page) =>
+  expect(await page.locator("main").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
 const send = async (request, prompt, more) => {
   const res = await request.post("/api/v1/chat/send", { data: { prompt, harness: "fake", ...more } });
   expect(res.ok(), await res.text()).toBeTruthy();
@@ -414,6 +421,28 @@ const send = async (request, prompt, more) => {
 for (const width of [1440, 390])
   test.describe("域名入口 " + width, () => {
     test.use({ entry: "domain", viewport: { width, height: 844 } });
+
+    test(width + "px 在首页连着交代三件，一直留在首页，三件都在正在做，点打开才进对话", async ({ page }) => {
+      await page.goto("/");
+      for (const words of ["整理值班手册", "核对发布清单", "清点备用钥匙"]) {
+        await box(page).fill(words + " [FAKE:SLOW]");
+        await box(page).press("Enter");
+        await expect(box(page)).toHaveValue("");
+        await expect(banner(page)).toContainText("已交代");
+        await expect(banner(page)).toContainText(words);
+        await expect(banner(page)).toBeInViewport({ ratio: 1 });
+        await expect(page).toHaveURL("/");
+      }
+      await expect(lane(page, "正在做")).toHaveText("3");
+      await expect(banner(page)).toContainText("已交代，正在做");
+      await fits(page);
+      await capture(page, "three-sent");
+      const recent = page.locator('main a[href^="/c/thr_"]').filter({ hasText: "正在做" });
+      await expect(recent).toHaveText([/清点备用钥匙/, /核对发布清单/, /整理值班手册/]);
+      await banner(page).getByRole("link", { name: "打开" }).click();
+      await expect(page).toHaveURL(/\/c\/thr_/);
+      await expect(page.locator("[data-user-message]")).toContainText("清点备用钥匙");
+    });
 
     test(width + "px 停在设置页时来了一个批准，标题和导航上的数字跟着变，点一下就到等你", async ({ page, request }) => {
       await page.goto("/settings");

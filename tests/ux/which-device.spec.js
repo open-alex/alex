@@ -19,6 +19,7 @@ async function open(page, width, name) {
 async function say(page, text) {
   await box(page).fill(text);
   await box(page).press("Enter");
+  if (new URL(page.url()).pathname === "/") await page.locator("[data-route-banner]").getByRole("link", { name: "打开" }).click();
   await expect(page.getByText("ack: " + text)).toBeVisible();
 }
 

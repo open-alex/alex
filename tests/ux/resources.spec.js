@@ -169,5 +169,6 @@ test("改变默认档位、切换执行器后总台跟随新选择", async ({ pa
   await expect(page.getByRole("combobox", { name: "选择模型档位" })).toContainText("便宜快速");
   await page.locator("main textarea").fill("回归出站检查");
   await page.locator("main textarea").press("Control+Enter");
+  await page.locator("[data-route-banner]").getByRole("link", { name: "打开" }).click();
   await expect(page.getByText(/ack: 回归出站检查/)).toBeVisible();
 });

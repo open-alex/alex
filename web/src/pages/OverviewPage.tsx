@@ -7,9 +7,9 @@ import { linkClass, OwnerList, ownerPhase, pace } from "@/components/OwnerList";
 import { isUnread, Reading, Unread } from "@/components/Unread";
 import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowUp, Compass, Monitor, ServerOff, Target, X } from "lucide-react";
+import { ArrowUp, Compass, Monitor, MoveUpRight, ServerOff, Target, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Link, useLocation } from "wouter";
+import { Link } from "wouter";
 import { api, type PermissionMode, type ProgressItem, type SendChatResult, type ThreadInfo } from "@/api/client";
 import { Badge } from "@/components/affect/badge-clean";
 import { Button } from "@/components/affect/button-clean";
@@ -48,39 +48,49 @@ function threadStatusMeta(th: ThreadInfo, activity: Activity, item?: ProgressIte
   }
 }
 
-function actionLabel(action?: string): string {
-  switch (action) {
-    case "steer_running":
-      return t`追加至运行中会话`;
-    case "append_warm":
-      return t`接续热会话`;
+/** 这句话交代给了谁，按它现在的样子写，不停在刚发出去那一刻。 */
+function handedOver(res: SendChatResult, activity?: Activity): string {
+  if (activity?.held) return t`已交代，${activity.note}`;
+  switch (activity?.state) {
+    case "owner":
+      return t`已交代，现在等你`;
+    case "waiting":
+      return t`已交代，正在等条件`;
+    case "interrupted":
+      return t`已交代，没做完`;
+    case "ended":
+      return t`已交代，已经有回复`;
+    case "doing":
+      return t`已交代，正在做`;
     default:
-      return t`新建会话`;
+      return res.queued || res.held ? t`已交代，排队中` : t`已交代，正在做`;
   }
 }
 
+/** 直接答了的那几种，没有新的事在做。 */
+const ANSWERED = ["status_reply", "stopped", "receipt"];
 const SHORT = 5;
 
 const SENDING = { mutationKey: ["send", "home"] };
 
 export function OverviewPage() {
   const qc = useQueryClient();
-  const [, navigate] = useLocation();
   const [prompt, setPrompt] = useTextDraft("home");
   const [autoRoute, setAutoRoute] = useState(true);
   const [selectedTierId, setSelectedTierId] = useState("");
   const [override, setOverride] = useState<ComposerOverride>(EMPTY_OVERRIDE);
   const [permissionMode, setPermissionMode] = useState<PermissionMode>("default");
   const [bypassDismissed, setBypassDismissed] = useState(false);
-  const [lastRoute, setLastRoute] = useState<SendChatResult | null>(null);
+  const [lastRoute, setLastRoute] = useState<{ res: SendChatResult; said: string; at: number } | null>(null);
   const [said, setSaid] = useState("");
   const [sendErr, setSendErr] = useState<string | null>(null);
   const replyRef = useRef<HTMLDivElement>(null);
 
-  // The composer stays fixed below its own scroll pane. Reveal a new
-  // answer once, without jumping again when the dashboard refreshes.
+  // The composer stays fixed below its own scroll pane. Reveal what came of the last message
+  // once, without jumping again when the dashboard refreshes.
   useLayoutEffect(() => {
-    if (lastRoute?.status_text) replyRef.current?.scrollIntoView({ block: "nearest" });
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    replyRef.current?.scrollIntoView({ block: "nearest", behavior: still ? "auto" : "smooth" });
   }, [lastRoute]);
 
   const handlePermissionChange = (next: PermissionMode) => {
@@ -104,10 +114,6 @@ export function OverviewPage() {
     if (def) setSelectedTierId(def.id);
   }, [tiers, selectedTierId]);
 
-  const follow = (res: SendChatResult) => {
-    if (!["status_reply", "stopped"].includes(res.route_action ?? "") && res.thread_id) navigate(`/c/${res.thread_id}`);
-  };
-
   const sendMut = useMutation({
     ...SENDING,
     onMutate: () => prompt,
@@ -128,12 +134,11 @@ export function OverviewPage() {
       setPrompt((current) => (current === sent ? "" : current));
       setSendErr(null);
       setOverride(EMPTY_OVERRIDE);
-      setLastRoute(res.asking ? null : res);
+      setLastRoute(res.asking ? null : { res, said: sent, at: Date.now() });
       void qc.invalidateQueries({ queryKey: ["routeQuestions"] });
       void qc.invalidateQueries({ queryKey: ["threads"] });
       void qc.invalidateQueries({ queryKey: ["progress"] });
       void qc.invalidateQueries({ queryKey: ["status"] });
-      follow(res);
     },
     onError: (e: Error) => setSendErr(e.message),
   });
@@ -164,6 +169,11 @@ export function OverviewPage() {
   const enabledTriggers = triggers.filter((t) => t.enabled && !t.paused_by_restore).length;
   const pausedRestoreTriggers = triggers.filter((t) => t.paused_by_restore).length;
   const feishuRunning = feishuStQ.data?.running ?? false;
+  const sent = lastRoute && !ANSWERED.includes(lastRoute.res.route_action ?? "") && lastRoute.res.thread_id;
+  const sentTo = threads.find((th) => th.ID === sent);
+  const sentNow = sentTo && threadActivity(sentTo, progress);
+  // 接着一条说完的对话说，刚发出去时读到的还是上一轮的样子。
+  const fresh = lastRoute && Math.min(threadsQ.dataUpdatedAt, now) > lastRoute.at;
   const classifier = !classifierQ.data ? "—" : classifierQ.data.on ? classifierQ.data.candidates[0]?.model || t`已开启` : t`未开启`;
 
   return (
@@ -193,30 +203,35 @@ export function OverviewPage() {
           {lastRoute && (
             <div
               ref={replyRef}
-              className="flex items-start gap-2.5 rounded-xl border border-[var(--working)]/30 bg-[var(--working-soft)] px-4 py-3 text-[13px]"
+              key={lastRoute.at}
+              role="status"
+              className="alex-fade-in flex items-start gap-2.5 rounded-xl border border-[var(--working)]/30 bg-[var(--working-soft)] px-4 py-3 text-[13px]"
               data-route-banner
             >
               <Compass className="mt-0.5 size-4 shrink-0 text-[var(--working-fg)]" strokeWidth={1.75} />
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-semibold text-[var(--working-fg)]">
-                    {lastRoute.status_text ? t`Alex 的回答` : t`最近分流：${actionLabel(lastRoute.route_action)}`}
+                    {sent ? handedOver(lastRoute.res, fresh ? sentNow : undefined) : t`Alex 的回答`}
                   </span>
-                  {lastRoute.route_backend && (
+                  {lastRoute.res.route_backend && (
                     <Badge size="sm" tone="info">
-                      {routedBy(lastRoute.route_backend)}
-                      {lastRoute.route_confidence && lastRoute.route_backend !== "owner" ? ` · ${(lastRoute.route_confidence * 100).toFixed(0)}%` : ""}
+                      {routedBy(lastRoute.res.route_backend)}
+                      {lastRoute.res.route_confidence && lastRoute.res.route_backend !== "owner" ? ` · ${(lastRoute.res.route_confidence * 100).toFixed(0)}%` : ""}
                     </Badge>
                   )}
-                </div>
-                <div className="mt-1 text-[12.5px] text-[var(--ink-2)]">
-                  {lastRoute.status_text ? <MarkdownMessage content={lastRoute.status_text}/> : (
-                    <span className="whitespace-pre-wrap">{lastRoute.route_reason}</span>
+                  {lastRoute.res.thread_id && (
+                    <Link href={`/c/${lastRoute.res.thread_id}`} className={linkClass}>{sent ? t`打开` : t`查看记录`}<MoveUpRight size={12} /></Link>
                   )}
                 </div>
-                {lastRoute.status_text && lastRoute.thread_id && (
-                  <Link href={`/c/${lastRoute.thread_id}`} className="mt-1 inline-block text-[12px] text-[var(--working-fg)] no-underline hover:underline">{t`查看记录`}</Link>
-                )}
+                <div className="mt-1 text-[12.5px] text-[var(--ink-2)] [overflow-wrap:anywhere]">
+                  {sent && (
+                    <div className="line-clamp-3 whitespace-pre-wrap">
+                      「{sentNow?.title ?? lastRoute.said}」{lastRoute.res.route_reason && ` · ${lastRoute.res.route_reason}`}
+                    </div>
+                  )}
+                  {lastRoute.res.status_text && <MarkdownMessage content={lastRoute.res.status_text} />}
+                </div>
               </div>
               <IconButton
                 label={t`关闭分流提示`}
@@ -227,7 +242,7 @@ export function OverviewPage() {
             </div>
           )}
 
-          <RouteQuestions onPicked={(res) => { setLastRoute(res); follow(res); }} />
+          <RouteQuestions onPicked={(res, said) => setLastRoute({ res, said, at: Date.now() })} />
 
           <BudgetNotice />
 

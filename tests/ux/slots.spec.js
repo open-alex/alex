@@ -28,7 +28,6 @@ for (const [entry, width] of [["local", 390], ["local", 1440], ["domain", 1440]]
         expect((await sent.json()).queued ?? false).toBe(what === "五");
       }
       const open = async (name) => {
-        if (width === 390) await page.getByRole("button", { name: "更多页面" }).click();
         await page.getByRole("link", { name: new RegExp("^" + name) }).first().click();
       };
       const doing = page.locator("[data-progress-lane=doing] article");
