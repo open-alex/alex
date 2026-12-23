@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"regexp"
 	"strings"
 
 	"github.com/open-alex/alex/internal/domain"
@@ -207,48 +208,8 @@ func ParseAgyStreamLine(sid domain.SessionID, model, line string) (ev *protocol.
 				Text:      delta,
 			}, false, false, "", ""
 		}
-		if stepType == "tool_call" || stepType == "tool_use" {
-			name, _ := su["tool_name"].(string)
-			if name == "" {
-				name, _ = su["name"].(string)
-			}
-			callID, _ := su["call_id"].(string)
-			if callID == "" {
-				callID, _ = su["id"].(string)
-			}
-			inBytes, _ := json.Marshal(su["input"])
-			return &protocol.AdapterEvent{
-				SessionID:  sid,
-				Kind:       "tool_started",
-				ToolCallID: callID,
-				ToolKind:   claudeToolKind(name),
-				ToolName:   name,
-				ToolTarget: extractToolTarget(su["input"]),
-				ToolInput:  string(inBytes),
-				ToolStatus: "running",
-			}, false, false, "", ""
-		}
-		if stepType == "tool_result" {
-			name, _ := su["tool_name"].(string)
-			callID, _ := su["call_id"].(string)
-			if callID == "" {
-				callID, _ = su["id"].(string)
-			}
-			isErr, _ := su["is_error"].(bool)
-			status := "ok"
-			if isErr {
-				status = "error"
-			}
-			return &protocol.AdapterEvent{
-				SessionID:  sid,
-				Kind:       "tool_completed",
-				ToolCallID: callID,
-				ToolKind:   claudeToolKind(name),
-				ToolName:   name,
-				ToolOutput: extractToolResultContent(su["output"]),
-				ToolStatus: status,
-				DurationMS: int64FromAny(su["duration_ms"]),
-			}, false, false, "", ""
+		if stepType == "tool" {
+			return agyTool(sid, su), false, false, "", ""
 		}
 	case "result":
 		res, ok := raw["result"].(map[string]any)
@@ -299,6 +260,64 @@ func ParseAgyStreamLine(sid domain.SessionID, model, line string) (ev *protocol.
 		return nil, true, false, "", ""
 	}
 	return nil, false, false, "", ""
+}
+
+// What agy 1.6 puts in front of the output of every command.
+var agyExit = regexp.MustCompile(`^Command exited with code (-?\d+)\.\n\n(?:Command output:\n)?`)
+
+// agyTool reads a step agy takes. It is reported once as ACTIVE and once as DONE
+// or ERROR, see tests/fixtures/replay/agy/turn_tools.ndjson. Steps are numbered
+// through the whole conversation, also after --resume.
+func agyTool(sid domain.SessionID, su map[string]any) *protocol.AdapterEvent {
+	info, _ := su["tool_info"].(map[string]any)
+	name, _ := su["tool_name"].(string)
+	conversation, _ := su["conversation_id"].(string)
+	params, _ := info["parameters"].(map[string]any)
+	ev := &protocol.AdapterEvent{
+		SessionID:  sid,
+		ToolCallID: fmt.Sprintf("agy_%s_%d", conversation, int64FromAny(su["step_index"])),
+		ToolKind:   claudeToolKind(name),
+		ToolName:   name,
+	}
+	if ev.ToolKind == "mcp" && (strings.Contains(name, "file") || strings.HasSuffix(name, "_dir")) {
+		ev.ToolKind = "file"
+	}
+	for _, key := range []string{"CommandLine", "Path", "query", "Url", "url"} {
+		if v, _ := params[key].(string); v != "" {
+			ev.ToolTarget = v
+			break
+		}
+	}
+	if ev.ToolKind == "command" {
+		ev.ToolInput = ev.ToolTarget
+	} else if len(params) > 0 {
+		input, _ := json.Marshal(params)
+		ev.ToolInput = string(input)
+	}
+	seconds, _ := su["duration_seconds"].(float64)
+	ev.DurationMS = int64(seconds * 1000)
+	output, _ := info["output"].(string)
+	ev.ToolOutput = strings.ReplaceAll(output, "\r\n", "\n")
+	switch su["state"] {
+	case "ACTIVE":
+		ev.Kind, ev.ToolStatus = "tool_started", "running"
+	case "DONE":
+		ev.Kind, ev.ToolStatus = "tool_completed", "ok"
+		if exit := agyExit.FindStringSubmatch(ev.ToolOutput); ev.ToolKind == "command" && exit != nil {
+			ev.ToolOutput = ev.ToolOutput[len(exit[0]):]
+			if exit[1] != "0" {
+				ev.ToolStatus = "error"
+			}
+		}
+	case "ERROR":
+		ev.Kind, ev.ToolStatus = "tool_completed", "error"
+		if failure, _ := info["error"].(map[string]any); failure != nil {
+			ev.ToolOutput, _ = failure["message"].(string)
+		}
+	default:
+		return nil
+	}
+	return ev
 }
 
 func (a *AgyAdapter) Steer(_ context.Context, sessionID domain.SessionID, prompt string) error {

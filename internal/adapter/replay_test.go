@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -298,6 +299,60 @@ func TestReplayAgySuccessAndRateLimitAndFlagsOrder(t *testing.T) {
 		case <-time.After(3 * time.Second):
 			t.Fatal("timeout waiting for agy 429 replay")
 		}
+	}
+}
+
+// The steps of two real turns of agy 1.6.3 (2026-12-24): commands with exit code
+// 0 and 1, a file written, edited, missing and a picture, and a web search.
+func TestReplayAgyShowsWhatItDid(t *testing.T) {
+	ag := NewAgyAdapter(writeReplayScript(t, replayFixturePath(t, "agy/turn_tools.ndjson")), "")
+	if err := ag.StartOrResume(t.Context(), protocol.AdapterStartRequest{SessionID: "ses_replay_agy_tools", Harness: domain.HarnessAgy, CWD: t.TempDir(), UserPrompt: "replay"}); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	running := map[string]string{}
+	ids := map[string]bool{}
+	for done := false; !done; {
+		select {
+		case ev := <-ag.Events():
+			switch ev.Kind {
+			case "tool_started":
+				running[ev.ToolCallID] = ev.ToolTarget
+			case "tool_completed":
+				if target, ok := running[ev.ToolCallID]; !ok || target != ev.ToolTarget || ids[ev.ToolCallID] {
+					t.Errorf("%s ended without having begun, or twice", ev.ToolTarget)
+				}
+				ids[ev.ToolCallID] = true
+				got = append(got, strings.Join([]string{ev.ToolKind, ev.ToolName, ev.ToolTarget, ev.ToolStatus}, " | "))
+				if ev.DurationMS <= 0 {
+					t.Errorf("%s took no time", ev.ToolTarget)
+				}
+				if ev.ToolTarget == "cat nofile.txt" && (ev.ToolOutput != "cat: nofile.txt: No such file or directory\n" || ev.ToolInput != "cat nofile.txt") {
+					t.Errorf("the command shows as %q → %q", ev.ToolInput, ev.ToolOutput)
+				}
+				if ev.ToolStatus == "error" && ev.ToolName == "read_file" && ev.ToolOutput != "file does not exist" {
+					t.Errorf("the reason got lost: %q", ev.ToolOutput)
+				}
+			case "error":
+				t.Fatalf("%s: %s", ev.ErrorClass, ev.ErrorMessage)
+			case "completed":
+				done = true
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatal("timeout")
+		}
+	}
+	want := []string{
+		"command | run_command | ls -la | ok",
+		"command | run_command | cat nofile.txt | error",
+		"file | write_file | /work/app/out.txt | ok",
+		"file | edit_file | /work/app/out.txt | ok",
+		"file | read_file | /work/app/none.txt | error",
+		"file | read_file | /work/app/pay.png | ok",
+		"search | search_web | Go 1.26 release | ok",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("shown\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
 
