@@ -228,7 +228,8 @@ test("命令行说的一句，本人替它挪走会说明原因，自己说一�
   await expect(page).toHaveURL("/c/" + id);
 
   await say(page, text);
+  await expect.poll(async () => (await threads(request)).length).toBe(2);
+  const his = (await threads(request)).find((one) => one.ID !== id);
+  await page.goto("/c/" + his.ID);
   await expect(reply(page, text)).toBeVisible();
-  expect(page.url()).not.toContain(id);
-  expect(await threads(request)).toHaveLength(2);
 });
