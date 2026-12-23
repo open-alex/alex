@@ -258,10 +258,12 @@ func TestReminderOutlastsATalk(t *testing.T) {
 // conversation is now.
 func TestReminderFollowsTheConversation(t *testing.T) {
 	k := newTimer(t)
-	k.remindMe("两分钟后提醒我给猫喂药", "给猫喂药")
+	k.remindMe("每两分钟提醒我坐直，直到我说停", "坐直")
+	wake := k.due()
+	k.does(wake, "坐直", func() { k.later(wake, nil) })
 	taken := k.send("换 Claude 接着聊", map[string]any{"harness": "cc"}, nil)
 	k.does(taken, "好", nil)
-	if wake := k.due(); wake.Harness != domain.HarnessCC || wake.ResumeRef != k.native {
+	if wake = k.due(); wake.Harness != domain.HarnessCC || wake.ResumeRef != k.native {
 		t.Fatalf("went back to the other one: %+v", wake)
 	}
 }
