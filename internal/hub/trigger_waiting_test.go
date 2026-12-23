@@ -83,6 +83,11 @@ func TestTakingBackARunLeavesTheOwnersTurnAlone(t *testing.T) {
 					if doing != 1 || len(p.Waiting) != waits {
 						t.Errorf("%s: under way %+v, waits %+v", when, p.Doing, p.Waiting)
 					}
+					for _, i := range p.Waiting {
+						if how == "the key is taken" && !strings.Contains(i.Detail, "那条对话还没停下来") {
+							t.Errorf("%s: it waits as %q", when, i.Detail)
+						}
+					}
 				}
 				working("before", 1)
 				switch change {
@@ -128,6 +133,9 @@ func TestTakingBackARunLeavesHowTheOwnersTurnEnded(t *testing.T) {
 	}
 	// With nothing after it, the conversation is the one of a run that never began.
 	h, _, id, thread := keptWaiting(t, "once")
+	if p := must(h.progress(t.Context())); len(p.Waiting) != 1 || len(p.Recent)+len(p.Doing)+len(p.Owner)+len(p.Interrupted) != 0 {
+		t.Errorf("the page has it as %+v and %+v", p.Waiting, p.Recent)
+	}
 	changeTask(t, h, "PATCH", id, map[string]any{"enabled": false})
 	if v := openThread(t, h, thread); v.Session.Status != domain.SessionInterrupted || v.Thread.Status != "interrupted" {
 		t.Errorf("a run that never began stands as %s, %s", v.Session.Status, v.Thread.Status)
@@ -265,6 +273,30 @@ func TestTrialInLineGivesWayOnlyIfItsDeviceIsAway(t *testing.T) {
 				t.Errorf("the one in line stands as %s:\n%s", at.Thread.Status, at.said())
 			}
 		})
+	}
+}
+
+// It gives way and there is no other device either. The task is due and waits for one. That
+// is all there is to say: nothing was missed.
+func TestTrialThatGivesWayIsNotMissed(t *testing.T) {
+	h, mac := ownerDesk(t)
+	setTestNow(h, evening(0))
+	id := newTask(t, h, nil)
+	pressed(t, h, id)
+	busy(t, h, mac.dispatched(1))
+	mac.away()
+	for _, minute := range []int{15, 20} {
+		clocked(t, h, evening(minute))
+	}
+	if got := listed(t, h, id); got.LastError != "" || !strings.Contains(got.Waiting, "20:15") {
+		t.Errorf("waits for %q, %q", got.Waiting, got.LastError)
+	}
+	if list := must(missedRuns(t.Context(), h, time.Time{})); len(list) != 0 {
+		t.Errorf("told %+v", list)
+	}
+	mac.connect()
+	if n := clocked(t, h, evening(21)); n != 1 {
+		t.Errorf("%d runs once it is back", n)
 	}
 }
 
