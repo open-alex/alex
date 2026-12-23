@@ -32,7 +32,7 @@ const call = ({ command, args }, name, input) => new Promise(done => {
 });
 // 返回 undefined 表示这一轮被打断了。
 async function think(ref, prompt, server, ask, alex) {
-  const heard = [...(known(ref) ? JSON.parse(readFileSync(file(ref), "utf8")) : []), prompt];
+  const heard = [...(known(ref) ? JSON.parse(readFileSync(file(ref), "utf8")) : []), prompt.replace(/\s+/g, " ").trim()];
   writeFileSync(file(ref), JSON.stringify(heard));
   const set = mishap(prompt);
   if (set?.signal) process.kill(process.pid, set.signal);
