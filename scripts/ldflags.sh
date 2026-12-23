@@ -5,6 +5,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 commit=$(git rev-parse --verify HEAD 2>/dev/null) || exit 0
+[ -z "$(git rev-parse --show-prefix)" ] || exit 0 # the repository around it is another one
 if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
   echo "This clone holds only part of the history, so its version cannot be counted. Run: git fetch --unshallow" >&2
   exit 1

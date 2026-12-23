@@ -13,7 +13,8 @@ import (
 )
 
 func TestEveryCommitBuildsItsOwnVersion(t *testing.T) {
-	repo := t.TempDir()
+	outer := t.TempDir()
+	repo := filepath.Join(outer, "alex")
 	script, err := os.ReadFile("ldflags.sh")
 	if err != nil {
 		t.Fatal(err)
@@ -71,6 +72,10 @@ func TestEveryCommitBuildsItsOwnVersion(t *testing.T) {
 	}
 	write("internal/version/version.go", string(source))
 	write("internal/webui/dist/index.html", "1")
+	is(built(), 0, "dev")
+	// The source without its history may be unpacked inside some other repository.
+	git("init", "-q", outer)
+	git("commit", "-q", "--allow-empty", "-m", "not ours")
 	is(built(), 0, "dev")
 	git("init", "-q", "-b", "main")
 	git("add", ".")
