@@ -381,10 +381,11 @@ type Followup struct {
 	Status   string           `json:"status"`
 	Why      string           `json:"error,omitempty"` // why it was not sent
 	At       time.Time        `json:"enqueued_at"`
-	Message  domain.MessageID `json:"message"`        // what it is called once it stands in the conversation
-	Turn     string           `json:"turn,omitempty"` // the instruction it became part of
-	Past     string           `json:"past,omitempty"` // the turn whose bad end does not hold it back
-	Request  string           `json:"-"`              // all it takes to send it
+	Message  domain.MessageID `json:"message"`            // what it is called once it stands in the conversation
+	Turn     string           `json:"turn,omitempty"`     // the instruction it became part of
+	Past     string           `json:"past,omitempty"`     // the turn whose bad end does not hold it back
+	Narrower bool             `json:"narrower,omitempty"` // Past is being stopped because this takes rights away
+	Request  string           `json:"-"`                  // all it takes to send it
 }
 
 const (

@@ -135,7 +135,8 @@ func keepWords(ctx context.Context, h *Hub, req SendRequest, last domain.Session
 	var cur store.MissionMailboxItem
 	if len(turns) > 0 {
 		cur = turns[len(turns)-1].Item
-		if cur.StopAt != nil || cutOff(h, cur) {
+		f.Narrower = cur.StopAt == nil && h.verifiedOwner(ctx, req.ownerBinding) && narrower(req.PermissionMode, last.PermissionMode)
+		if f.Narrower || cur.StopAt != nil || cutOff(h, cur) {
 			f.Past = cur.ID // said knowing that this turn is as good as over
 		}
 	} else if !busy {
@@ -148,6 +149,14 @@ func keepWords(ctx context.Context, h *Hub, req SendRequest, last domain.Session
 	// It is kept, so nobody has to wait for the rest.
 	ctx = context.WithValue(context.WithoutCancel(ctx), answering{}, f.ID)
 	defer h.bus.Publish("thread.updated", map[string]any{"thread_id": th.ID})
+	if f.Narrower {
+		if _, err = h.InterruptThread(ctx, th.ID, "narrower"); err != nil {
+			f.Narrower, f.Past = false, ""
+			_, _ = h.store.MoveFollowup(ctx, f, store.FollowupHeld)
+			res.StatusText = err.Error() + "\n" + followupNote(ctx, h, f, turns)
+			return res, nil
+		}
+	}
 	if len(waiting) == 0 && f.Past == "" && cur.ID != "" && last.Status == domain.SessionRunning && hearsMidTurn(last.Harness) && len(req.AssetIDs) == 0 && !req.ForceNewSession && req.Channel != "trigger" {
 		f.Turn = cur.ID
 		req.adding, req.followup, req.message = &f, f.ID, f.Message
@@ -172,6 +181,28 @@ func cutOff(h *Hub, turn store.MissionMailboxItem) bool {
 	_, cut := h.recoveries[turn.ID]
 	h.mu.Unlock()
 	return cut || !h.nodes.IsOnline(turn.NodeID)
+}
+
+// narrower tells whether a permission allows less than another one.
+func narrower(a, b domain.PermissionMode) bool {
+	order := []domain.PermissionMode{domain.PermPlan, domain.PermDefault, domain.PermAcceptEdits, domain.PermBypass}
+	return slices.Index(order, domain.NormalizePermissionMode(a)) < slices.Index(order, domain.NormalizePermissionMode(b))
+}
+
+// stoppedToNarrow is what to say of a turn that ends because of words that take
+// rights away. The owner did not press stop, and it goes on right after.
+func stoppedToNarrow(ctx context.Context, h *Hub, tid domain.ThreadID, turn string, ev protocol.NodeEventParams) string {
+	list, _ := h.store.Followups(ctx, tid)
+	i := slices.IndexFunc(list, func(f store.Followup) bool { return f.Narrower && f.Past == turn })
+	switch {
+	case i < 0:
+		return ""
+	case ev.EventType == protocol.EventSessionCompleted:
+		return say.T("上一轮刚好做完，接下来按新的权限继续。")
+	case unpack(list[i]).PermissionMode == domain.PermPlan:
+		return say.T("已停下，改成只读继续。")
+	}
+	return say.T("已停下，按新的权限继续。")
 }
 
 // errNextTurn is for words the running turn cannot take in. They wait.
@@ -405,6 +436,10 @@ func followupNote(ctx context.Context, h *Hub, f store.Followup, turns []store.D
 	switch {
 	case f.Status == store.FollowupSending:
 		return say.T("正在交给它")
+	case f.Narrower && unpack(f).PermissionMode == domain.PermPlan:
+		return say.T("正在停下这一轮，停好后改成只读继续")
+	case f.Narrower:
+		return say.T("正在停下这一轮，停好后按新的权限继续")
 	case cur.StopAt != nil && f.Past == cur.ID:
 		return say.T("等它停下就发")
 	}
@@ -648,7 +683,7 @@ func resend(ctx context.Context, h *Hub, id string) error {
 		return err
 	}
 	if _, err = changeFollowup(ctx, h, id, []string{store.FollowupUnsent}, func(f *store.Followup) {
-		f.Status, f.Why, f.Past = store.FollowupHeld, "", ""
+		f.Status, f.Why, f.Past, f.Narrower = store.FollowupHeld, "", "", false
 		if !busy {
 			f.Past = last.Item.ID
 		}

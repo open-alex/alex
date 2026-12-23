@@ -314,7 +314,9 @@ func settleStop(ctx context.Context, h *Hub, sess domain.Session, meta turnMeta,
 	if err != nil || settled || !p.Stopped && !requested {
 		return "", settled, err
 	}
-	notice = howItStopped(ev)
+	if notice = stoppedToNarrow(ctx, h, sess.ThreadID, commandID(meta.ID, meta.Command), ev); notice == "" {
+		notice = howItStopped(ev)
+	}
 	if last, err := h.store.GetLatestSessionByThread(ctx, sess.ThreadID); err != nil || last.ID == sess.ID {
 		return notice, false, err
 	}

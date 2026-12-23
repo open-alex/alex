@@ -183,6 +183,31 @@ func TestOtherSettingsWaitForTheNextTurn(t *testing.T) {
 	}
 }
 
+// Taking rights away does not wait: the turn that still has them ends first.
+func TestReadOnlyStopsTheTurnAndGoesOnReading(t *testing.T) {
+	h := newTestHub(t)
+	mac := newStopDevice(t, h, "mac")
+	res := chat(t, h, "整理值班手册", nil)
+	first := mac.dispatched(1)
+	tell(t, h, res.ThreadID, "先别动文件", map[string]any{"permission_mode": "plan"})
+	if p := mac.stopped(1); p.SessionID != first.SessionID {
+		t.Fatalf("stopped %s", p.SessionID)
+	}
+	if n := mac.count(protocol.MethodSteerTurn); n != 0 {
+		t.Fatal("handed to the turn that may still write")
+	}
+	wantWaiting(t, h, res.ThreadID, "held", "只读", "先别动文件")
+	mac.noMore(1)
+	mac.killed(first)
+	next := mac.dispatched(2)
+	if next.PermissionMode != domain.PermPlan || next.UserPrompt != "先别动文件" {
+		t.Fatalf("went on with %s: %q", next.PermissionMode, next.UserPrompt)
+	}
+	if said := openThread(t, h, res.ThreadID).said(); !strings.Contains(said, "已停下，改成只读继续") {
+		t.Fatalf("the conversation does not say so:\n%s", said)
+	}
+}
+
 // Two sentences at the same moment are still one after the other.
 func TestTwoSentencesAtOnceAreBothDone(t *testing.T) {
 	for range 10 {
