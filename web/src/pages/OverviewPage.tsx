@@ -128,7 +128,7 @@ export function OverviewPage() {
         effort: overridden && override.effort ? override.effort : undefined,
         permission_mode: permissionMode,
       };
-      return sendDraft("home", autoRoute ? api.intakeSend(payload) : api.sendChat(payload));
+      return sendDraft("home", [], (external_msg_id) => (autoRoute ? api.intakeSend : api.sendChat)({ ...payload, external_msg_id }));
     },
     onSuccess: (res, _, sent) => {
       setPrompt((current) => (current === sent ? "" : current));
