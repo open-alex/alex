@@ -167,16 +167,8 @@ func pointed(ctx context.Context, h *Hub, req SendRequest, places []place) (choi
 
 // byDefault is where a sentence goes that points nowhere, if nobody can tell
 // what it means. It never looks at the words.
-func byDefault(ctx context.Context, h *Hub, req SendRequest, places []place) (choice, why string) {
-	switch {
-	case req.Channel == "trigger":
-		// Its own conversation from last time, not one that sounds alike.
-		for _, p := range places {
-			if ch, err := h.store.GetChat(ctx, p.ChatID); err == nil && ch.Channel == "trigger" && ch.ExternalChatID == req.ExternalChatID {
-				return decide.Say + "_" + string(p.ID), say.T("接着这个自动任务上次的对话")
-			}
-		}
-	case req.feishuRoute != nil:
+func byDefault(req SendRequest, places []place) (choice, why string) {
+	if req.feishuRoute != nil {
 		if k := slices.IndexFunc(places, func(p place) bool { return p.latest }); k >= 0 {
 			return decide.Say + "_" + string(places[k].ID), say.T("接着最近一条对话")
 		}
@@ -247,7 +239,7 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 		}
 	}
 	if choice == "" {
-		choice, why = byDefault(ctx, h, req, places)
+		choice, why = byDefault(req, places)
 		log.By, log.Sure = byRule, 0
 	}
 	log.Choice = choice

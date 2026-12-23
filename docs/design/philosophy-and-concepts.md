@@ -243,7 +243,7 @@ Session : Client  = 1 : n    # 多端实时同步同一 Session（含后台 Task
 - **`Mission`（纯 DB 不可删除 + 追加版本）** `[v0.1]`：跨天/跨周存活的结构化目标档案，**彻底取消 `mission.md` 文件与 `hub/missions/` 目录**，由 SQLite `missions`、`mission_revisions`（追加写）与 `tasks` 三张表承载；不提供删除 API（只能归档或取消），在 `missions` 和 `mission_revisions` 挂载 `BEFORE DELETE ... RAISE(ABORT)` 触发器防止程序 bug 误删；等待时消耗 **0 Token**。
 - **`Task`** `[v0.1]`：`Mission` 下的轻量动态工作项（`task : session = 1 : n`），**不做静态 DAG 引擎**。
 - **单写者与简化 `Mailbox`（单飞 FIFO）** `[v0.1]`：一切异步修改、子 `Task` 回执或人类对话指令经 **`mission_instruct`** 进入 `Mailbox`（单飞 FIFO + 已处理标记；Reconcile 崩溃时未处理消息下次会被重新取出），由短命 Reconcile 回合追加一条 revision（单写者）；**熔断只保留“连续失败 3 次暂停”，回合结束即视为等待**。
-- **极简 `Trigger`** `[v0.2]`：`[once | cron | 外部 Connector 事件]` → 可选 Node 侧 0-Token 检查脚本 → `new_session` 或 `enqueue(target_id)`；保持不重入、连败 3 次暂停、仅 Owner 可建与 ADE 全局一键暂停开关。
+- **极简 `Trigger`** `[v0.2]`：`[once | cron | 外部 Connector 事件]` → 可选 Node 侧 0-Token 检查脚本 → `new_session` 或 `enqueue(target_id)`；保持不重入、连败 3 次暂停、仅 Owner 可建与 ADE 全局一键暂停开关。外部事件还没有接入，2026-12-23 起界面、接口和命令行都不再提供；`enqueue` 现在只接着这个任务自己上次的对话。
 
 ##### 12. `Telemetry` 与 `RSI`（行动导向可观测与自进化闭环）
 - **定义**：将可观测性从“展示图表”升级为同时服务于**用户减负**与**系统自进化（RSI）**的一等数据底座：

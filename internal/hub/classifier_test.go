@@ -891,25 +891,3 @@ func TestClassifierKeyStaysWithItsAddress(t *testing.T) {
 		t.Fatal(got)
 	}
 }
-
-// A trigger goes on in its own conversation, whatever else sounds like it.
-func TestTriggerGoesOnWithItsOwnConversation(t *testing.T) {
-	h, mac := ownerDesk(t)
-	fire := func(id string) SendResult {
-		t.Helper()
-		res, err := h.IntakeSend(t.Context(), SendRequest{Channel: "trigger", ExternalChatID: id, Prompt: "巡检服务", Tier: "workhorse"})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return res
-	}
-	a := fire("trigger:a")
-	mac.rest(1)
-	b := fire("trigger:b")
-	mac.rest(2)
-	chat(t, h, "巡检服务", map[string]string{"harness": "cc"})
-	mac.dispatched(3)
-	if again := fire("trigger:a"); a.ThreadID == b.ThreadID || again.ThreadID != a.ThreadID {
-		t.Fatalf("%s %s %s", a.ThreadID, b.ThreadID, again.ThreadID)
-	}
-}

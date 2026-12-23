@@ -58,6 +58,20 @@ func (s *Store) ReleaseUnsentTrigger(ctx context.Context, key string) error {
 	return tx.Commit()
 }
 
+// TriggerThread is the conversation a task last ran in, or empty before its first
+// run. One the owner took over in a terminal is no longer the task's.
+func (s *Store) TriggerThread(ctx context.Context, id domain.TriggerID) (domain.ThreadID, error) {
+	var thread domain.ThreadID
+	err := s.reader.QueryRowContext(ctx, `SELECT t.id FROM threads t JOIN chats c ON c.id=t.chat_id
+ WHERE c.channel='trigger' AND c.external_chat_id='trigger:'||?
+ AND COALESCE((SELECT status FROM sessions WHERE thread_id=t.id`+lastBegun+`),'')<>?
+ ORDER BY rtrim(t.updated_at,'Z') DESC, t.rowid DESC LIMIT 1`, id, domain.SessionDetachedExternal).Scan(&thread)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return thread, err
+}
+
 // A process that died before QueueDelivery committed never sent anything.
 func (s *Store) RecoverTriggerSlots(ctx context.Context) error {
 	_, err := s.writer.ExecContext(ctx, "UPDATE trigger_runs SET state='ready' WHERE state='reserved'")

@@ -18,9 +18,10 @@ func triggerRoutes(h *Hub, mux *http.ServeMux) {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return
 			}
-			// Carry the Hub's UTC offset: the page shows this clock time whatever the browser's zone is.
 			for i := range list {
+				// Carry the Hub's UTC offset: the page shows this clock time whatever the browser's zone is.
 				list[i].NextRunAt = list[i].NextRunAt.Local()
+				list[i].Enabled = list[i].Enabled && (byClock(list[i].Kind) || list[i].Kind == "condition")
 			}
 			writeJSON(w, http.StatusOK, map[string]any{"triggers": list})
 		case http.MethodPost:
@@ -85,11 +86,11 @@ func triggerRoutes(h *Hub, mux *http.ServeMux) {
 					http.Error(w, "trigger not found", http.StatusNotFound)
 					return
 				}
+				was := existing
 				var patch struct {
 					Name         *string `json:"name"`
 					Kind         *string `json:"kind"`
 					ScheduleExpr *string `json:"schedule_expr"`
-					EventTopic   *string `json:"event_topic"`
 					Prompt       *string `json:"prompt"`
 					Tier         *string `json:"tier"`
 					TargetNode   *string `json:"target_node"`
@@ -109,12 +110,6 @@ func triggerRoutes(h *Hub, mux *http.ServeMux) {
 				}
 				if patch.ScheduleExpr != nil {
 					existing.ScheduleExpr = *patch.ScheduleExpr
-					if nr, pErr := computeInitialNextRun(existing.Kind, existing.ScheduleExpr, h.now()); pErr == nil {
-						existing.NextRunAt = nr
-					}
-				}
-				if patch.EventTopic != nil {
-					existing.EventTopic = *patch.EventTopic
 				}
 				if patch.Prompt != nil {
 					existing.Prompt = *patch.Prompt
@@ -133,6 +128,12 @@ func triggerRoutes(h *Hub, mux *http.ServeMux) {
 				}
 				if patch.Enabled != nil {
 					existing.Enabled = *patch.Enabled
+				}
+				if existing.Kind != was.Kind || existing.ScheduleExpr != was.ScheduleExpr || existing.Enabled && !was.Enabled {
+					if existing.NextRunAt, err = computeInitialNextRun(existing.Kind, existing.ScheduleExpr, h.now()); err != nil {
+						http.Error(w, err.Error(), http.StatusBadRequest)
+						return
+					}
 				}
 				if err := h.store.UpdateTrigger(r.Context(), existing); err != nil {
 					http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -162,11 +163,20 @@ func triggerRoutes(h *Hub, mux *http.ServeMux) {
 			return
 		}
 		if len(parts) == 2 && parts[1] == "resume" && r.Method == http.MethodPost {
-			if err := h.store.ResumeTrigger(r.Context(), tid); err != nil {
+			tr, err := h.store.GetTrigger(r.Context(), tid)
+			if err != nil {
+				http.Error(w, "trigger not found", http.StatusNotFound)
+				return
+			}
+			tr.Enabled, tr.PausedByRestore = true, false
+			if tr.NextRunAt, err = computeInitialNextRun(tr.Kind, tr.ScheduleExpr, h.now()); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			if err := h.store.UpdateTrigger(r.Context(), tr); err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return
 			}
-			tr, _ := h.store.GetTrigger(r.Context(), tid)
 			h.bus.Publish("trigger.updated", map[string]any{"trigger_id": tid})
 			writeJSON(w, http.StatusOK, tr)
 			return
