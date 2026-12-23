@@ -90,6 +90,35 @@ func TestFeishuHearsBackBeforeAlexThinks(t *testing.T) {
 	}
 }
 
+// The first sentence takes longer to look at than the second.
+func TestFeishuTakesSentencesInTheOrderTheyWereSaid(t *testing.T) {
+	h, _, mock, conn := album(t, 0)
+	mock.mu.Lock()
+	mock.slow = "/messages/om_old"
+	mock.mu.Unlock()
+	conn.send(t, "om_a", "om_old", "text", map[string]string{"text": "整理值班手册"})
+	conn.says(t, "om_b", "/new 顺便查一下机票")
+	var said []string
+	waitForCondition(t, 5*time.Second, func() bool {
+		rows, err := h.store.Reader().QueryContext(t.Context(), `SELECT external_msg_id FROM messages WHERE external_msg_id<>'' ORDER BY rowid`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = rows.Close() }()
+		for said = nil; rows.Next(); {
+			var id string
+			if err = rows.Scan(&id); err != nil {
+				t.Fatal(err)
+			}
+			said = append(said, id)
+		}
+		return len(said) == 2 && rows.Err() == nil
+	}, "both to begin")
+	if said[0] != "om_a" {
+		t.Fatalf("taken in the order %q", said)
+	}
+}
+
 // Feishu has its receipt, so nobody will bring this sentence again.
 func TestFeishuSentenceOutlivesARestart(t *testing.T) {
 	h, mac, mock, conn := album(t, 0)
@@ -143,6 +172,8 @@ func TestFeishuPictureGoesWithTheWordsAfterIt(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			h, mac, mock, conn := album(t, 20*time.Second)
+			h.StartOutboxWorker(t.Context()) // sends what is done before its card is there
+			t.Cleanup(h.StopOutboxWorker)
 			for _, id := range tc.pictures {
 				conn.shows(t, id)
 				waitForCondition(t, 2*time.Second, func() bool { return mock.mark(id) == "OnIt" }, "the mark on the picture")
@@ -242,6 +273,8 @@ func TestFeishuSaysWhatItCannotRead(t *testing.T) {
 // A question under the message means that nothing has been done with it yet.
 func TestFeishuQuestionWaitsForTheOwner(t *testing.T) {
 	h, mac, mock, _ := album(t, 0)
+	h.StartOutboxWorker(t.Context()) // sends what is done before its card is there
+	t.Cleanup(h.StopOutboxWorker)
 	d := sorted(t, h)
 	tellFeishu(t, h, "om_work", "整理值班手册")
 	mac.rest(1)

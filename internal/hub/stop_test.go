@@ -748,6 +748,8 @@ func TestFeishuWordsMidTurnAreAnswered(t *testing.T) {
 	mock := newMockFeishuOpenAPI(t)
 	h, _ := setupFeishuLiveHub(t, mock, false)
 	defer h.StopFeishu(context.Background())
+	h.StartOutboxWorker(t.Context()) // sends what is done before its card is there
+	defer h.StopOutboxWorker()
 	mac := newStopDevice(t, h, "mac")
 	h.nodes.DisconnectNode("nod_test")
 	if w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]string{{"harness": "cc"}}, "is_default": true}, nil); w.Code != 200 {
