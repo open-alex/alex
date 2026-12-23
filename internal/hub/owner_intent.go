@@ -68,19 +68,6 @@ func (h *Hub) submitWeb(r *http.Request, req SendRequest, route bool) (SendResul
 	if answer, ok := h.nativeShortcut(r.Context(), req); ok {
 		return h.receipt(r.Context(), req, "", answer)
 	}
-	if req.Channel == "web" && len(req.AssetIDs) == 0 && asksIdentity(req.Prompt) {
-		answer := h.identityAnswer(req.ownerBinding)
-		if req.ThreadID != "" {
-			th, err := h.store.GetThread(r.Context(), req.ThreadID)
-			if err != nil {
-				return SendResult{}, err
-			}
-			if req.ownerBinding != "" && !h.localProfileAllowed(r.Context(), th) {
-				answer = "此对话未授权使用本人档案。请在本人的新对话中询问。"
-			}
-		}
-		return h.receipt(r.Context(), req, "", answer)
-	}
 	if h.verifiedOwner(r.Context(), req.ownerBinding) && req.missionItemID == "" && req.AgentName == "" && req.PersonaName == "" {
 		if result, handled, err := stopCommand(r.Context(), h, req); handled {
 			return result, err

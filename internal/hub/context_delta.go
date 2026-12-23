@@ -14,6 +14,7 @@ type contextStamp struct {
 	Profile  string `json:"profile,omitempty"`
 	Memories string `json:"memories,omitempty"`
 	Mission  string `json:"mission,omitempty"`
+	Missing  string `json:"missing,omitempty"`
 }
 
 func contextKey(sess domain.Session) string {
@@ -43,6 +44,12 @@ func (h *Hub) turnDelta(ctx context.Context, sess domain.Session, resume bool, o
 		if next.Profile == previous.Profile {
 			owner.Profile = ""
 		}
+	}
+	// Once per session is enough. A turn that was cut off left no stamp, but the
+	// transcript has it.
+	next.Missing = owner.Missing
+	if owner.Missing != "" && owner.Missing != previous.Missing && (!resume || previous.Missing != "") {
+		parts = append(parts, "[本人档案] "+owner.Missing+"问到身份或称呼时照实说，不要猜。")
 	}
 	if len(owner.Memories) > 0 {
 		next.Memories = domain.ComputeHash(owner.Memories...)

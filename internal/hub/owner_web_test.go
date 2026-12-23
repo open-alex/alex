@@ -290,6 +290,7 @@ func ownerSite(t *testing.T) (*Hub, <-chan protocol.DispatchCommandParams) {
 	cmds := make(chan protocol.DispatchCommandParams, 8)
 	h, _ := setupFeishuHubWithDispatch(t, newMockFeishuOpenAPI(t), false, cmds)
 	t.Cleanup(func() { h.StopFeishu(context.Background()) })
+	h.cfg.HomeDir = t.TempDir()
 	h.cfg.PrivateWeb = privateTestHub(t).cfg.PrivateWeb
 	setTestNow(h, time.Date(2026, 12, 22, 1, 0, 0, 0, time.UTC))
 	id, err := h.store.SaveProject(ctx, store.Project{Name: "app", Folders: []store.ProjectFolder{{NodeID: "nod_test", Path: hostedRepo, VCS: "git"}}})

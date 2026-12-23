@@ -322,7 +322,7 @@ func TestFeishuOwnerWithAnOldNumberCanClaimTheNewOne(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				return res.StatusText != ""
+				return res.StatusText != "" || res.SessionID != ""
 			}
 			if say("om_1", "ou_owner", "我是谁") {
 				t.Fatal("answered an account that was never filled in")

@@ -76,6 +76,7 @@ func TestCacheOrdinaryWebInputExact(t *testing.T) {
 	commands := make(chan protocol.DispatchCommandParams, 1)
 	h, _ := setupFeishuHubWithDispatch(t, newMockFeishuOpenAPI(t), false, commands)
 	defer h.StopFeishu(context.Background())
+	h.cfg.HomeDir = t.TempDir()
 	h.alerts = []string{"unrelated failure"}
 	r, err := h.Send(t.Context(), SendRequest{Channel: "web", NodeName: "TestNode", Harness: domain.HarnessCodex, Prompt: "测试空白\n第二行"})
 	if err != nil {
@@ -83,7 +84,7 @@ func TestCacheOrdinaryWebInputExact(t *testing.T) {
 	}
 	select {
 	case cmd := <-commands:
-		if cmd.LedgerBlock != "" || cmd.UserPrompt != "测试空白\n第二行" || cmd.SessionID != r.SessionID {
+		if cmd.LedgerBlock != "<alex_delta>\n[本人档案] 当前来源未验证为本人，不能查看个人档案。问到身份或称呼时照实说，不要猜。\n</alex_delta>" || cmd.UserPrompt != "测试空白\n第二行" || cmd.SessionID != r.SessionID {
 			t.Fatal("plain prompt polluted")
 		}
 	case <-time.After(time.Second):

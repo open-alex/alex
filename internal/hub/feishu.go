@@ -1228,14 +1228,6 @@ func (h *Hub) startFromFeishu(ctx context.Context, cfg domain.FeishuConfig, ev F
 	if ev.MsgType == "audio" || ev.MsgType == "media" {
 		userText = "[飞书语音消息暂未启用 ASR 转写，请发送文字]"
 	}
-	if ev.MsgType == "text" && asksIdentity(userText) {
-		// This answer never enters a conversation, so no model gets to read it.
-		answer := "这是群聊，不会披露个人档案。"
-		if ev.ChatType == "p2p" {
-			answer = h.identityAnswer(binding)
-		}
-		return SendResult{RouteAction: "status_reply", StatusText: answer}, nil
-	}
 	var assets []string
 	if len(ev.resources) > 0 || ev.MsgType == "image" || ev.MsgType == "file" {
 		var err error

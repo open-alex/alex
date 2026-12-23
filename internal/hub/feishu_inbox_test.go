@@ -288,7 +288,7 @@ func TestFeishuAnswerThatDidNotArriveIsSentAgain(t *testing.T) {
 	for text, want := range map[string]string{
 		"帮我看下线上告警": "没有在线的设备能做这件事",
 		"/help":    "可用指令",
-		"我是谁":      "个人档案",
+		"我是谁":      "没有在线的设备能做这件事",
 	} {
 		id := "om_" + domain.NewID("x")
 		mock.mu.Lock()

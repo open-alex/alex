@@ -769,7 +769,7 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 			return SendResult{}, err
 		}
 	}
-	ownerData := h.ownerTurnData(ctx, req.ownerBinding, ag, req.Prompt)
+	ownerData := askedBy(req, h.ownerTurnData(ctx, req.ownerBinding, ag, req.Prompt))
 	privateContext := ownerData.render()
 	// A native session retains its earlier model inputs. A turn without
 	// access must not resume or steer a previously personalized session.
@@ -966,10 +966,10 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 	}
 	// A resumed CLI already has the transcript. Queue state, global alerts,
 	// message echoes and unmodified personal data do not belong in a turn.
-	var deltaBlock, stamp string
-	if !external {
-		deltaBlock, stamp = h.turnDelta(ctx, sess, reuseExisting, ownerData, ledger, note)
+	if external {
+		ledger, note = domain.WorkingStateLedger{}, ""
 	}
+	deltaBlock, stamp := h.turnDelta(ctx, sess, reuseExisting, ownerData, ledger, note)
 	if privateContext != "" {
 		if err := h.store.SetSystemState(ctx, "personalized:"+string(sess.ID), "1"); err != nil {
 			h.releaseWorkdir(sess.ID)

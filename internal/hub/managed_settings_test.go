@@ -7,45 +7,93 @@ import (
 	"testing"
 	"time"
 
+	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
 )
 
-func TestIdentityWithoutExecutor(t *testing.T) {
+// Nobody answers "who am I" for the model. Whatever keeps the profile away, the
+// model is told which case it is, so it can say so instead of guessing.
+func TestWhoAmIReachesTheModelWithTheFacts(t *testing.T) {
 	h, binding, cmds, _ := verifiedDMFixture(t)
 	ctx := t.Context()
 	openFeishuGroup(t, h, "oc_identity")
-	dm := func(id, kind, key, want string) {
+	sent := func(name, words, want string) protocol.DispatchCommandParams {
 		t.Helper()
-		r, err := h.HandleFeishuInbound(ctx, FeishuInboundEvent{ChatID: "oc_identity", MessageID: id, SenderID: "ou_owner", ChatType: kind, ownerBinding: key, MsgType: "text", Text: "我是谁？", IsMention: true})
-		if err != nil || r.SessionID != "" || !strings.Contains(r.StatusText, want) || strings.Contains(r.StatusText, "机密") || (want != "小林" && strings.Contains(r.StatusText, "小林")) {
-			t.Fatalf("identity reply: %+v %v", r, err)
+		select {
+		case cmd := <-cmds:
+			finishReply(t, h, cmd)
+			if !strings.Contains(cmd.UserPrompt, words) || !strings.Contains(cmd.LedgerBlock, want) {
+				t.Errorf("%s: the model got %q with %q", name, cmd.UserPrompt, cmd.LedgerBlock)
+			}
+			if all := cmd.UserPrompt + cmd.PrefixBlock + cmd.LedgerBlock; want != "小林" && (strings.Contains(all, "小林") || want != "没有填写称呼" && strings.Contains(all, "机密")) {
+				t.Errorf("%s: the profile was passed on: %q", name, all)
+			}
+			return cmd
+		case <-time.After(3 * time.Second):
+			t.Fatalf("%s: the question never reached the model", name)
 		}
+		return protocol.DispatchCommandParams{}
 	}
-	dm("missing", "p2p", binding, "尚未设置")
-	if err := h.writeSettings(personalSettings{Name: "小林", Preferences: "机密", binding: binding}); err != nil {
-		t.Fatal(err)
+	dm := func(id, kind, key, want string) protocol.DispatchCommandParams {
+		t.Helper()
+		r, err := h.HandleFeishuInbound(ctx, FeishuInboundEvent{ChatID: "oc_identity", MessageID: id, SenderID: "ou_owner", ChatType: kind, ownerBinding: key, MsgType: "text", Text: "新话题：我是谁？", IsMention: true})
+		if err != nil || r.SessionID == "" {
+			t.Fatalf("%s: %+v %v", id, r, err)
+		}
+		return sent(id, "我是谁？", want)
 	}
-	dm("ok", "p2p", binding, "小林")
-	dm("group", "group", binding, "群聊")
-	dm("bad", "p2p", "other", "未验证")
-	for _, tc := range []struct {
-		web  bool
-		want string
-	}{{false, "已关闭"}, {true, "小林"}} {
-		if err := h.writeSettings(personalSettings{Name: "小林", Web: tc.web}); err != nil {
+	dm("missing", "p2p", binding, "尚未设置个人档案")
+	profile := personalSettings{Name: "小林", Preferences: "机密", binding: binding}
+	save := func() {
+		t.Helper()
+		if err := h.writeSettings(profile); err != nil {
 			t.Fatal(err)
 		}
-		for _, path := range []string{"/api/v1/chat/send", "/api/v1/intake/send"} {
-			w := webCall(t, h, "POST", path, map[string]string{"prompt": "你知道我是谁吗？"}, nil)
-			if w.Code != 200 || !strings.Contains(w.Body.String(), tc.want) {
-				t.Fatal(w.Code, w.Body.String())
-			}
-		}
 	}
-	select {
-	case cmd := <-cmds:
-		t.Fatal("identity dispatched", cmd.SessionID)
-	default:
+	save()
+	dm("ok", "p2p", binding, "小林")
+	dm("group", "group", binding, "这是群聊")
+	dm("someone-else", "p2p", "other", "未验证为本人")
+	profile.Name = ""
+	save()
+	if cmd := dm("nameless", "p2p", binding, "没有填写称呼"); !strings.Contains(cmd.LedgerBlock, "机密") {
+		t.Error("the rest of the profile was lost with the name")
+	}
+	profile.Name, profile.binding = "小林", ""
+	save()
+	dm("unbound", "p2p", binding, "未绑定个人档案")
+}
+
+func TestWhoAmIFromTheWeb(t *testing.T) {
+	for name, via := range map[string]func(*http.Request){"local": viaLocal, "domain": viaDomain} {
+		t.Run(name, func(t *testing.T) {
+			h, cmds := ownerSite(t)
+			ask := func(thread domain.ThreadID, want string) protocol.DispatchCommandParams {
+				t.Helper()
+				say(t, h, "/api/v1/intake/send", map[string]string{"prompt": "你知道我是谁吗？", "thread_id": string(thread)}, via)
+				cmd := nextDispatch(t, cmds)
+				finishReply(t, h, cmd)
+				if cmd.UserPrompt != "你知道我是谁吗？" || !strings.Contains(cmd.LedgerBlock, want) || want != "小林" && strings.Contains(cmd.LedgerBlock, "小林") {
+					t.Errorf("the model got %q with %q, want %q", cmd.UserPrompt, cmd.LedgerBlock, want)
+				}
+				return cmd
+			}
+			ask("", "尚未设置个人档案")
+			for _, web := range []bool{false, true} {
+				if err := h.writeSettings(personalSettings{Name: "小林", Web: web}); err != nil {
+					t.Fatal(err)
+				}
+				want := "已关闭本人网页共用档案"
+				if web {
+					want = "小林"
+				}
+				first := ask("", want)
+				// Said once, a fact stays in the conversation.
+				if again := ask(first.ThreadID, ""); again.SessionID != first.SessionID || strings.Contains(again.LedgerBlock, "<alex_delta>") {
+					t.Errorf("the same fact was sent twice: %q", again.LedgerBlock)
+				}
+			}
+		})
 	}
 }
 
@@ -123,7 +171,7 @@ func TestExplicitProfileBindingAndRevocation(t *testing.T) {
 	}
 	for _, enabled := range []bool{true, false} {
 		s = settings("PUT", map[string]any{"revision": s.Revision, "name": "本人甲", "web_enabled": true, "bind_feishu": enabled})
-		if s.Feishu != enabled || strings.Contains(h.identityAnswer(binding), "本人甲") != enabled || !strings.Contains(h.identityAnswer(webOwner), "本人甲") {
+		if s.Feishu != enabled || strings.Contains(h.ownerProfile(binding), "本人甲") != enabled || !strings.Contains(h.ownerProfile(webOwner), "本人甲") {
 			t.Fatal("scope change lost or crossed sources")
 		}
 	}
