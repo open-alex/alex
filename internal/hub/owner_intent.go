@@ -80,9 +80,6 @@ func (h *Hub) submitWeb(r *http.Request, req SendRequest, route bool) (SendResul
 		if result, handled, err := stopCommand(r.Context(), h, req); handled {
 			return result, err
 		}
-		if result, handled, err := answerAsked(r.Context(), h, req); handled || err != nil {
-			return result, err
-		}
 		if !route {
 			hearPlace(r.Context(), h, &req, req.ThreadID)
 		}
@@ -99,15 +96,10 @@ func (h *Hub) submitWeb(r *http.Request, req SendRequest, route bool) (SendResul
 // inDefaultProject opens a new conversation of the owner's in the default
 // project, unless they said where. A conversation that goes on stays where it is.
 func inDefaultProject(ctx context.Context, h *Hub, req *SendRequest) error {
-	if req.ThreadID != "" || req.ownerBinding != webOwner || !h.verifiedOwner(ctx, req.ownerBinding) || req.missionItemID != "" || req.AgentName != "" || req.PersonaName != "" {
+	if req.ThreadID != "" || !ownWords(ctx, h, *req) || req.missionItemID != "" || req.AgentName != "" || req.PersonaName != "" {
 		return nil
 	}
 	if req.PermissionMode == domain.PermPlan || req.PermissionMode == domain.PermBypass || req.CWD != "" && req.CWD != "." || req.ProjectID != "" {
-		return nil
-	}
-	// The private site does not drop a plain sentence into the default checkout
-	// yet. See observeProject.
-	if req.remoteWebOwner {
 		return nil
 	}
 	projects, err := h.store.HostedProjects(ctx)

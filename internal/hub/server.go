@@ -313,7 +313,6 @@ type turnInput struct {
 	contextStamp   string
 	labels         map[string]string
 	ownerBinding   string
-	remoteWebOwner bool
 	saidAt         string
 	text           string
 	modelPrompt    string
@@ -322,7 +321,6 @@ type turnInput struct {
 
 type SendRequest struct {
 	Recognition          *projectRecognition `json:"project_recognition,omitempty"`
-	remoteWebOwner       bool                // webOwner came through the private site. Only narrows what starts, never proves identity
 	saidAt               string              // where the owner said what is now handed to another executor
 	controlNotice        string
 	coordinator          bool
@@ -958,7 +956,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	if req.missionItemID != "" {
 		h.missionInFlight[sess.ID] = missionFlightRef{MissionID: th.MissionID, ItemID: req.missionItemID}
 	}
-	h.turnPrompt[sess.ID] = turnInput{recognition: req.Recognition, extensionOwner: extensionOwner, contextStamp: stamp, labels: maps.Clone(req.Labels), text: req.Prompt, modelPrompt: req.modelPrompt, ownerBinding: req.ownerBinding, remoteWebOwner: req.remoteWebOwner, saidAt: said, unopened: dispatch.ResumeRef != ""}
+	h.turnPrompt[sess.ID] = turnInput{recognition: req.Recognition, extensionOwner: extensionOwner, contextStamp: stamp, labels: maps.Clone(req.Labels), text: req.Prompt, modelPrompt: req.modelPrompt, ownerBinding: req.ownerBinding, saidAt: said, unopened: dispatch.ResumeRef != ""}
 	if req.executorSwitchReason == "" {
 		delete(h.handoffDepth, sess.ID) // every sentence may switch executors once
 	}

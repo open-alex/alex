@@ -623,9 +623,6 @@ func profileAnalysis(ctx context.Context, h *Hub) string {
 func (c *ownerCall) refreshProfile(ctx context.Context) (store.OwnerRequest, error) {
 	var none store.OwnerRequest
 	link := say.T("[查看个人档案](/settings)")
-	if c.turn.Entry == entryFeishu {
-		return none, say.Errorf("请本人在网页里操作：%s", link)
-	}
 	h := c.h
 	h.native.Lock()
 	defer h.native.Unlock()

@@ -396,7 +396,7 @@ func TestOwnerRequestsGrantNothing(t *testing.T) {
 	finishReply(t, h, cmd)
 	setTestNow(h, h.now().Add(2*time.Minute))
 	h.tickControls(ctx)
-	if wake := nextDispatch(t, cmds); wake.ThreadID != res.ThreadID || wake.PermissionMode != domain.PermDefault || wake.ObserveRepo != "" {
+	if wake := nextDispatch(t, cmds); wake.ThreadID != res.ThreadID || wake.PermissionMode != domain.PermDefault || wake.ObserveRepo != cmd.ObserveRepo {
 		t.Fatalf("woken with %+v", wake)
 	}
 }

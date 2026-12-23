@@ -53,9 +53,9 @@ test("托管项目自动挂事项，真实检查识别假成功，返修后提�
 test("手建的托管事项不替本人填完成标准，两次自动返修仍不通过会停下，重启后按原对话接回，做完由本人确认", async ({
   page,
 }, info) => exercise(page, info, { needOwner: true }));
-test("检查工具缺失时说明原因，不让助手白返修，工具恢复后可重查原快照", async ({
-  page,
-}, info) => exercise(page, info, { missingTool: true }));
+test("从域名说也一样进托管：检查工具缺失时说明原因，不让助手白返修，工具恢复后可重查原快照", async ({
+  page, browser,
+}, info) => exercise(page, info, { missingTool: true, browser }));
 test("一口气交代四步，只做完第一步，事项仍在进行", async ({
   page,
 }, info) => exercise(page, info, { steps: true, given: milestones }));
@@ -89,6 +89,7 @@ async function exercise(page, info, { needOwner = false, missingTool = false, st
   let hub,
     hop,
     base,
+    site,
     logs = "";
   const start = async () => {
     let log = "";
@@ -176,9 +177,18 @@ async function exercise(page, info, { needOwner = false, missingTool = false, st
         target_branch: "main",
       }),
     );
-    if (browser) hop = await ownerHTTPS(root, { ...opts, cwd: root });
+    if (browser) hop = await ownerHTTPS(root, { cwd: root });
     await start();
     if (hop) hop.hub = base;
+    site = base;
+    const viaDomain = async () => {
+      const context = await browser.newContext({ ignoreHTTPSErrors: true, locale: "zh-CN" });
+      const login = await context.request.post(hop.origin + "/api/v1/auth/login", {
+        headers: { Origin: hop.origin }, form: { access_token: hop.token },
+      });
+      expect(login.ok()).toBeTruthy();
+      [page, site] = [await context.newPage(), hop.origin];
+    };
     await expect.poll(async () => (await api("status")).nodes_online).toBe(1);
     const node = (await api("nodes")).nodes[0].ID;
     const project = await api("projects", {
@@ -230,7 +240,8 @@ async function exercise(page, info, { needOwner = false, missingTool = false, st
       id = await first();
       await page.goto(base + "/c/" + id);
     } else {
-      await page.goto(base + "/c");
+      if (browser && !steps) await viaDomain();
+      await page.goto(site + "/c");
       await page.locator("textarea:visible").fill(steps ? goal : "修复计算结果");
       await page.getByRole("button", { name: "发送消息" }).click();
     }
@@ -242,11 +253,11 @@ async function exercise(page, info, { needOwner = false, missingTool = false, st
     const progress = async () => api("progress");
     const detail = () => api("missions/" + mid);
     // The goal is the owner's, so he says that it is done. There is one button for it.
-    const confirm = async (page, base) => {
-      await page.goto(base + "/missions/" + mid);
+    const confirm = async () => {
+      await page.goto(site + "/missions/" + mid);
       await page.getByRole("button", { name: "验收并完成" }).click();
       await expect.poll(async () => (await detail()).mission.Status).toBe("completed");
-      await page.goto(base + "/progress");
+      await page.goto(site + "/progress");
     };
     expect((await detail()).workspace.project_id).toBe(project.id);
     if (steps) {
@@ -259,15 +270,7 @@ async function exercise(page, info, { needOwner = false, missingTool = false, st
         )
         .toBe(true);
       expect(git("rev-parse", "HEAD^")).toBe(before);
-      let site = base;
-      if (browser) {
-        const context = await browser.newContext({ ignoreHTTPSErrors: true, locale: "zh-CN" });
-        const login = await context.request.post(hop.origin + "/api/v1/auth/login", {
-          headers: { Origin: hop.origin }, form: { access_token: hop.token },
-        });
-        expect(login.ok()).toBeTruthy();
-        [page, site] = [await context.newPage(), hop.origin];
-      }
+      if (browser) await viaDomain();
       const lane = (name) => page.locator(`[data-progress-lane=${name}]`).filter({ hasText: "交付计算库" });
       await page.goto(site + "/progress");
       await expect(lane("owner")).toContainText("检查通过，已提交到本机的 main，没有推送");
@@ -277,15 +280,14 @@ async function exercise(page, info, { needOwner = false, missingTool = false, st
       expect(mission.Status).toBe("active");
       expect(revisions[0].Milestones ?? []).toEqual(given ?? []);
       if (given) return;
-      await confirm(page, site);
+      await confirm();
       await expect(lane("done")).toContainText("你已确认做完");
       await expect(lane("done")).toContainText("没有推送");
       await info.attach("confirmed.png", { body: await page.screenshot(), contentType: "image/png" });
-      await page.context().close();
       return;
     }
     expect(git("rev-parse", "HEAD")).toBe(before);
-    await page.goto(base + "/progress");
+    await page.goto(site + "/progress");
     if (missingTool) {
       const owner = page.locator("[data-progress-lane=owner]");
       await expect(owner).toContainText("找不到 go", { timeout: 25000 });
@@ -299,11 +301,11 @@ async function exercise(page, info, { needOwner = false, missingTool = false, st
         contentType: "image/png",
       });
       await expose("go");
-      await page.goto(base + "/c/" + id);
+      await page.goto(site + "/c/" + id);
       await page.locator("textarea:visible").fill("重新检查");
       await page.getByRole("button", { name: "发送消息" }).click();
       await expect.poll(async () => (await progress()).owner).toHaveLength(0);
-      await page.goto(base + "/progress");
+      await page.goto(site + "/progress");
     }
     await expect(page.locator("[data-progress-lane=doing]")).toContainText(
       "修复计算结果",
@@ -359,7 +361,7 @@ async function exercise(page, info, { needOwner = false, missingTool = false, st
       await page.reload();
       await expect(page.locator("[data-progress-lane=owner]")).toContainText(reached);
       await info.attach("to-confirm.png", { body: await page.screenshot(), contentType: "image/png" });
-      await confirm(page, base);
+      await confirm();
     }
     await page.reload();
     await expect(page.locator("[data-progress-lane=done]")).toContainText(
@@ -426,14 +428,14 @@ async function exercise(page, info, { needOwner = false, missingTool = false, st
     const done = page.locator("[data-progress-lane=done]");
     await expect(done).toContainText(reached);
     await done.getByRole("link", { name: "事项详情" }).click();
-    await expect(page).toHaveURL(base + "/missions/" + mid);
+    await expect(page).toHaveURL(site + "/missions/" + mid);
     const delivery = page.getByRole("region", { name: "交付核验" });
     await expect(delivery.locator("summary")).toHaveText("完成清单 · 2/2");
     await delivery.locator("summary").click();
     await expect(delivery.getByText("独立检查 · 已满足")).toBeVisible();
     await expect(delivery.getByText("分支集成 · 已满足")).toBeVisible();
     await expect(delivery).toContainText(git("rev-parse", "HEAD").slice(0, 9));
-    await page.goto(base + "/c/" + id);
+    await page.goto(site + "/c/" + id);
     await page.locator("textarea:visible").fill("这个事项是完结了吗");
     await page.getByRole("button", { name: "发送消息" }).click();
     const reply = page.locator("[data-turn-answer]").last();
@@ -451,6 +453,7 @@ async function exercise(page, info, { needOwner = false, missingTool = false, st
       hub.kill();
       await e;
     }
+    if (site !== base) await page.context().close();
     hop?.close();
     await info.attach("hosted.log", { body: logs, contentType: "text/plain" });
     await rm(root, { recursive: true, force: true });

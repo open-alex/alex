@@ -182,7 +182,7 @@ func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, who S
 		return SendResult{}, err
 	}
 	q := quote{Message: log.Quoted, text: quoteForModel(ctx, h, log.Quoted)}
-	req := SendRequest{Channel: "web", ThreadID: to, Prompt: msg.Content, modelPrompt: msg.Content + q.text, quoted: &q, ownerBinding: who.ownerBinding, remoteWebOwner: saidAway(log, who), Tier: was.Tier, PermissionMode: was.PermissionMode}
+	req := SendRequest{Channel: "web", ThreadID: to, Prompt: msg.Content, modelPrompt: msg.Content + q.text, quoted: &q, ownerBinding: who.ownerBinding, Tier: was.Tier, PermissionMode: was.PermissionMode}
 	title := say.T("新对话")
 	if to != "" {
 		th, err := h.store.GetThread(ctx, to)
@@ -205,9 +205,6 @@ func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, who S
 		req.AssetIDs = append(req.AssetIDs, a.ID)
 	}
 	next := store.Route{ID: domain.NewID("rte"), At: h.now(), Channel: "web", By: byOwner, Choice: decide.New, Sure: 1, Quoted: log.Quoted}
-	if req.remoteWebOwner {
-		next.Channel = entryRemote
-	}
 	next.Message, req.ExternalMsgID = next.ID, next.ID
 	if to != "" {
 		next.Choice = decide.Say + "_" + string(to)

@@ -23,19 +23,12 @@ import (
 // it, does it once, and tells the owner what was done.
 const ownerRequestTool = "alex_owner_request"
 
-// Where the owner said a sentence. Work begun outside the browser on Alex's own
-// machine stays out of delivery, see observeProject.
-const (
-	entryWeb    = "web"
-	entryRemote = "web-remote"
-	entryFeishu = "feishu"
-)
-
 // receiptSender marks what Alex tells the owner about a request it carried out.
 const receiptSender = "hub-receipt"
 
-// noteOwnerWord keeps who said a message. Only Send calls it, with what the
-// connector proved; a prompt, a channel name or a tool can never reach it.
+// noteOwnerWord keeps that the owner said a message, and where, to look it up.
+// Where never decides what he may do. Only Send calls it, with what the connector
+// proved; a prompt, a channel name or a tool can never reach it.
 //
 // What the owner says where work waits for him is the answer. The wait is over
 // then, or the work could run twice, and the model is told what was answered.
@@ -45,14 +38,7 @@ func noteOwnerWord(ctx context.Context, h *Hub, req SendRequest, th domain.Threa
 	}
 	entry := req.ownerEntry
 	if entry == "" && owner {
-		switch {
-		case said == "feishu":
-			entry = entryFeishu
-		case req.remoteWebOwner:
-			entry = entryRemote
-		case said == "web" || req.ownerBinding == webOwner:
-			entry = entryWeb
-		}
+		entry = cmp.Or(said, "web")
 	}
 	if entry == "" {
 		return ""
@@ -61,12 +47,34 @@ func noteOwnerWord(ctx context.Context, h *Hub, req SendRequest, th domain.Threa
 	if req.missionItemID != "" || req.PermissionMode == domain.PermPlan || th.MissionID == "" {
 		return ""
 	}
-	if c, err := h.store.Control(ctx, th.MissionID); err == nil && c.WaitID != "" && asksOwner(h, c, th.ID) {
+	c, err := h.store.Control(ctx, th.MissionID)
+	if err != nil || !asksOwner(h, c, th.ID) {
+		return ""
+	}
+	if c.WaitID != "" {
 		if _, err = h.answerControl(ctx, th.MissionID, ownerAnswer{Generation: c.Generation}, true); err == nil {
 			return answeredWait(ctx, h, c.WaitID)
 		}
+		return ""
+	}
+	if workUnderCheck(c) != nil {
+		hearsOwner(&c, h.now()) // what it made is still to be checked
+	} else {
+		if req.PermissionMode == domain.PermBypass {
+			c.Job = nil // nothing done like that is checked
+		}
+		resumeState(&c, th.ID, h.now(), false)
+	}
+	if _, err = h.store.ChangeControl(ctx, th.MissionID, store.ControlChange{State: c, Now: h.now()}); err == nil {
+		h.publishControl(th.MissionID)
 	}
 	return ""
+}
+
+// hearsOwner lets work go on that asked because it took long.
+func hearsOwner(c *store.MissionControl, now time.Time) {
+	c.Asked, c.Since, c.AskAt = false, now, now.Add(stallInterval)
+	c.Detail = say.T("正在按你的新指令继续")
 }
 
 // asksOwner tells whether work waits for the owner's answer in a conversation.
@@ -83,37 +91,47 @@ func answeredWait(ctx context.Context, h *Hub, id domain.TriggerID) string {
 	return "\n\n[Alex 的记录] 这句话答复的是一直没等到的条件「" + plainLabel(tr.Name, 160) + "」，满足后本来要做：" + plainLabel(tr.Prompt, 300) + "。原等待已结束。要再等，用 " + ownerRequestTool + " 的 extend_wait。"
 }
 
-// answerAsked hands a sentence said on this machine to the work that waits for
-// the owner's answer there. Which work asks is on record. What the sentence
-// means is up to the model.
-func answerAsked(ctx context.Context, h *Hub, req SendRequest) (SendResult, bool, error) {
-	if req.ThreadID == "" || req.PermissionMode == domain.PermPlan || req.PermissionMode == domain.PermBypass || req.remoteWebOwner || len(req.AssetIDs) > 0 {
-		return SendResult{}, false, nil
+// answerAsked looks whether a sentence goes to work that asks the owner in this
+// conversation, before it begins or joins a turn. What it means is up to the
+// model, except for the one command that Alex told him to send. done means that
+// there is nothing left for a model to do.
+func answerAsked(ctx context.Context, h *Hub, req *SendRequest, last domain.Session, busy bool) (res SendResult, done bool, err error) {
+	if req.missionItemID != "" || req.AgentName != "" || req.PersonaName != "" || req.PermissionMode == domain.PermPlan || !ownWords(ctx, h, *req) {
+		return res, false, nil
 	}
 	th, err := h.store.GetThread(ctx, req.ThreadID)
-	if err != nil || th.MissionID == "" || !h.localProfileAllowed(ctx, th) {
-		return SendResult{}, false, nil
+	if err != nil || !h.localProfileAllowed(ctx, th) {
+		return res, false, err
 	}
-	m, _, err := h.store.GetMission(ctx, th.MissionID)
-	if err != nil || m.Status == domain.MissionCompleted || m.Status == domain.MissionArchived {
-		return SendResult{}, false, err
+	goal, err := openGoal(ctx, h, th.MissionID)
+	if err != nil || goal.ID == "" {
+		return res, false, err
 	}
-	c, err := h.store.Control(ctx, th.MissionID)
-	if err != nil {
-		return SendResult{}, true, err
+	c, err := h.store.Control(ctx, goal.ID)
+	if err != nil || !asksOwner(h, c, th.ID) {
+		return res, false, err
 	}
-	if !asksOwner(h, c, th.ID) {
-		return SendResult{}, false, nil
-	}
-	answer, err := h.answerControl(ctx, th.MissionID, ownerAnswer{Generation: c.Generation, Instruction: req.Prompt, entry: entryWeb}, false)
-	if err != nil {
-		return SendResult{}, true, err
-	}
-	if isRecheck(c, req.Prompt) {
-		res, err := h.receipt(ctx, req, th.MissionID, answer)
+	switch {
+	case isRecheck(c, req.Prompt) && len(req.AssetIDs) == 0:
+		answer, err := h.answerControl(ctx, goal.ID, ownerAnswer{Generation: c.Generation, Instruction: req.Prompt}, false)
+		if err != nil {
+			return res, true, err
+		}
+		res, err = h.receipt(ctx, *req, goal.ID, answer)
 		return res, true, err
+	case busy && (c.Phase == "working" || c.Phase == "repairing"):
+		hearsOwner(&c, h.now())
+		if _, err = h.store.ChangeControl(ctx, goal.ID, store.ControlChange{State: c, Now: h.now()}); err == nil {
+			h.publishControl(goal.ID)
+		}
+	case !busy && c.WaitID != "" && c.CWD != "" && (c.Node != last.NodeID || c.CWD != last.CWD):
+		// The wake would have gone on in the project, so the answer does too.
+		if same := asBefore(ctx, h, *req, last); same.NodeName == "" && same.CWD == "" {
+			*req = same
+			req.NodeName, req.CWD = string(c.Node), c.CWD
+		}
 	}
-	return SendResult{ChatID: th.ChatID, ThreadID: th.ID, Queued: true, StatusText: answer}, true, nil
+	return res, false, err
 }
 
 type ownerRequestArgs struct {
@@ -400,7 +418,7 @@ func (c *ownerCall) moment() (time.Time, error) {
 }
 
 func (c *ownerCall) condition(p store.HostedProject, hosted bool) (waitRequest, error) {
-	q := waitRequest{Instruction: strings.TrimSpace(c.q.Then), AnswerOnly: c.q.AnswerOnly, Thread: c.th.ID, remote: c.turn.Entry != entryWeb}
+	q := waitRequest{Instruction: strings.TrimSpace(c.q.Then), AnswerOnly: c.q.AnswerOnly, Thread: c.th.ID}
 	if q.Instruction == "" {
 		return q, say.Errorf("请用 then 写明条件满足后要做的事，要能单独看懂")
 	}
@@ -513,7 +531,7 @@ func (c *ownerCall) lastCondition(ctx context.Context) (control store.MissionCon
 	}
 	if err == nil {
 		err = json.Unmarshal([]byte(tr.ScheduleExpr), &q)
-		q.Instruction, q.Thread, q.remote = tr.Prompt, c.th.ID, c.turn.Entry != entryWeb
+		q.Instruction, q.Thread = tr.Prompt, c.th.ID
 	}
 	return
 }
@@ -643,7 +661,7 @@ func missionReport(ctx context.Context, h *Hub, th domain.Thread, mid domain.Mis
 	chat, err := h.store.GetChat(ctx, th.ChatID)
 	out["report"] = summaryFor(ctx, h, p, err == nil && chat.Channel != "feishu")
 	out["list"] = p.rows(40)
-	if state := profileAnalysis(ctx, h); state != "" && err == nil && chat.Channel != "feishu" {
+	if state := profileAnalysis(ctx, h); state != "" && h.localProfileAllowed(ctx, th) {
 		out["profile_analysis"] = state
 	}
 	return out, nil

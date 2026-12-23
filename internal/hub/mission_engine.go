@@ -341,9 +341,7 @@ func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domai
 		}
 	}
 	if c, e := h.store.Control(ctx, missionID); e == nil && c.Thread == claimed.ThreadID && c.Revision == m.CurrentRevisionNo && (c.Phase == "repairing" || c.Phase == "queued") {
-		// A wait asked for on the private site resumes the conversation, but
-		// its changes stay out of delivery like the rest of that chat.
-		sendReq.coordinator = claimed.AuthorID != "condition" || !c.RemoteWait
+		sendReq.coordinator = true
 		sendReq.controlNotice = controlNotice(*claimed)
 	}
 	sendReq.ownerEntry = claimed.OwnerEntry

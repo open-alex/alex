@@ -30,12 +30,11 @@ type keptWords struct {
 	ModelPrompt string         `json:"model_prompt,omitempty"`
 	Feishu      *OutboxPayload `json:"feishu,omitempty"`
 	Owner       string         `json:"owner,omitempty"`
-	Remote      bool           `json:"remote,omitempty"`
 	Coalesce    string         `json:"coalesce,omitempty"`
 }
 
 func pack(req SendRequest) string {
-	raw, _ := json.Marshal(keptWords{req, req.modelPrompt, req.feishuRoute, req.ownerBinding, req.remoteWebOwner, req.coalesceKey})
+	raw, _ := json.Marshal(keptWords{req, req.modelPrompt, req.feishuRoute, req.ownerBinding, req.coalesceKey})
 	return string(raw)
 }
 
@@ -43,7 +42,7 @@ func unpack(f store.Followup) SendRequest {
 	var k keptWords
 	_ = json.Unmarshal([]byte(f.Request), &k)
 	req := k.Request
-	req.modelPrompt, req.feishuRoute, req.ownerBinding, req.remoteWebOwner, req.coalesceKey = k.ModelPrompt, k.Feishu, k.Owner, k.Remote, k.Coalesce
+	req.modelPrompt, req.feishuRoute, req.ownerBinding, req.coalesceKey = k.ModelPrompt, k.Feishu, k.Owner, k.Coalesce
 	req.followup, req.message = f.ID, f.Message
 	return req
 }
@@ -125,6 +124,9 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 		return SendResult{}, err
 	}
 	waiting = slices.DeleteFunc(waiting, func(f store.Followup) bool { return f.Status == store.FollowupUnsent })
+	if res, done, err := answerAsked(ctx, h, &req, last, busy); done || err != nil {
+		return res, err
+	}
 	switch {
 	case !busy && len(waiting) == 0:
 		return h.startTurn(ctx, req)
@@ -613,7 +615,7 @@ func asFollowup(ctx context.Context, h *Hub, it store.MissionMailboxItem) (store
 	m := msgs[i]
 	req := SendRequest{Channel: m.SenderID, ThreadID: it.ThreadID, NodeName: string(sess.NodeID), Tier: sess.Tier, Harness: sess.Harness, Model: cmp.Or(sess.Model, "default"),
 		Effort: cmp.Or(sess.Effort, "default"), PermissionMode: sess.PermissionMode, CWD: sess.CWD, Labels: turn.labels, Prompt: turn.text, ExternalMsgID: m.ExternalMsgID,
-		modelPrompt: turn.modelPrompt, ownerBinding: turn.ownerBinding, remoteWebOwner: turn.remoteWebOwner}
+		modelPrompt: turn.modelPrompt, ownerBinding: turn.ownerBinding}
 	if !slices.Equal(sess.ScopeRoots, []string{sess.CWD}) {
 		req.ScopeRoots = sess.ScopeRoots
 	}

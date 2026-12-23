@@ -753,9 +753,9 @@ func addTestCollaborator(t *testing.T, h *Hub) {
 	}
 }
 
-// Until a goal stops closing after its first passing step, chat on the private
-// site must not reach the automatic check and commit by any route.
-func TestDomainChatStaysOutOfHostedDelivery(t *testing.T) {
+// The page, the private site and the private Feishu chat are one Alex. The same
+// sentence starts the same work, in the same place and checked the same way.
+func TestOwnerStartsTheSameWorkFromEverywhere(t *testing.T) {
 	const change = "把日志采样率调低"
 	goal := map[string]any{"action": "goal", "goal": change}
 	wait := map[string]any{"action": "wait", "until": "time", "seconds": 3600, "then": change}
@@ -770,8 +770,17 @@ func TestDomainChatStaysOutOfHostedDelivery(t *testing.T) {
 		{name: "wait", prompt: "等一小时后" + change, asks: wait},
 		{name: "wait in the checkout", prompt: "等一小时后" + change, cwd: hostedRepo, asks: wait},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			start := func(via func(*http.Request)) (protocol.DispatchCommandParams, int) {
+		for entry, tell := range ownerEntries {
+			if tc.cwd != "" { // only the page has a field for it
+				via := map[string]func(*http.Request){"本机": viaLocal, "域名": viaDomain}[entry]
+				if via == nil {
+					continue
+				}
+				tell = func(t *testing.T, h *Hub, thread domain.ThreadID, text string) SendResult {
+					return speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": text, "cwd": tc.cwd, "thread_id": string(thread)}, via)
+				}
+			}
+			t.Run(tc.name+"/"+entry, func(t *testing.T) {
 				h, cmds := ownerSite(t)
 				goals := func() int {
 					t.Helper()
@@ -781,13 +790,20 @@ func TestDomainChatStaysOutOfHostedDelivery(t *testing.T) {
 					}
 					return len(missions) - 1
 				}
-				res := speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": tc.prompt, "cwd": tc.cwd}, via)
+				same := func(cmd protocol.DispatchCommandParams) {
+					t.Helper()
+					if cmd.ObserveRepo != hostedRepo || cmd.CWD != hostedRepo || cmd.ChatNetwork || cmd.PermissionMode != domain.PermDefault {
+						t.Fatalf("observe=%q cwd=%q network=%v mode=%s", cmd.ObserveRepo, cmd.CWD, cmd.ChatNetwork, cmd.PermissionMode)
+					}
+				}
+				res := tell(t, h, "", tc.prompt)
 				cmd := nextDispatch(t, cmds)
+				same(cmd)
 				if n := goals(); n != 0 {
 					t.Fatalf("the words alone registered %d goals", n)
 				}
 				if tc.asks == nil {
-					return cmd, 0
+					return
 				}
 				asks(t, h, cmd, tc.asks)
 				finishReply(t, h, cmd)
@@ -795,33 +811,24 @@ func TestDomainChatStaysOutOfHostedDelivery(t *testing.T) {
 					setTestNow(h, h.now().Add(time.Hour+time.Second))
 					h.tickControls(t.Context())
 				} else {
-					speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "接着改", "cwd": tc.cwd, "thread_id": string(res.ThreadID)}, via)
+					tell(t, h, res.ThreadID, "接着改")
 				}
-				return nextDispatch(t, cmds), goals()
-			}
-			local, _ := start(viaLocal)
-			if local.ObserveRepo != hostedRepo || local.CWD != hostedRepo {
-				t.Fatalf("local owner lost delivery: observe=%q cwd=%q", local.ObserveRepo, local.CWD)
-			}
-			domain, goals := start(viaDomain)
-			if domain.ObserveRepo != "" {
-				t.Fatalf("domain chat entered delivery of %s", domain.ObserveRepo)
-			}
-			if (tc.asks != nil) != (goals == 1) {
-				t.Fatalf("domain chat registered %d goals", goals)
-			}
-			if tc.asks["action"] == "wait" && domain.CWD != hostedRepo {
-				t.Fatalf("wait resumed in %q", domain.CWD)
-			}
-			if tc.asks == nil && tc.cwd == "" && (domain.CWD != "." || !domain.ChatNetwork) {
-				t.Fatalf("plain sentence moved to %q, network=%v", domain.CWD, domain.ChatNetwork)
-			}
-		})
+				same(nextDispatch(t, cmds))
+				if n := goals(); n != 1 {
+					t.Fatalf("registered %d goals", n)
+				}
+			})
+		}
 	}
 }
 
-func TestQuotaHandoffKeepsDomainChatOutOfDelivery(t *testing.T) {
-	for name, via := range map[string]func(*http.Request){"local": viaLocal, "domain": viaDomain} {
+func TestQuotaHandoffKeepsDelivery(t *testing.T) {
+	onPage := func(via func(*http.Request)) sayFunc { // which sends the tier along, as Feishu does
+		return func(t *testing.T, h *Hub, _ domain.ThreadID, text string) SendResult {
+			return speak(t, h, "/api/v1/intake/send", map[string]string{"prompt": text, "tier": "workhorse"}, via)
+		}
+	}
+	for name, tell := range map[string]sayFunc{"本机": onPage(viaLocal), "域名": onPage(viaDomain), "飞书": sayInFeishu} {
 		t.Run(name, func(t *testing.T) {
 			h, cmds := ownerSite(t)
 			ctx := t.Context()
@@ -836,59 +843,59 @@ func TestQuotaHandoffKeepsDomainChatOutOfDelivery(t *testing.T) {
 			if _, err = h.UpdateModelTier(ctx, "workhorse", domain.ModelTier{IsDefault: true, Candidates: []domain.ModelCandidate{{Harness: domain.HarnessCodex}, {Harness: domain.HarnessCC}}}); err != nil {
 				t.Fatal(err)
 			}
-			speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "把日志采样率调低", "cwd": hostedRepo, "tier": "workhorse"}, via)
+			tell(t, h, "", "把日志采样率调低")
 			first := nextDispatch(t, cmds)
 			h.handleNodeEvent(ctx, protocol.NodeEventParams{SessionID: first.SessionID, EventType: protocol.EventSessionError, Payload: json.RawMessage(`{"error_class":"rate_limit","message":"quota"}`)})
 			next := nextDispatch(t, cmds)
 			if next.Harness == first.Harness {
 				t.Fatalf("no handoff: %+v", next)
 			}
-			if want := map[string]string{"local": hostedRepo}[name]; first.ObserveRepo != want || next.ObserveRepo != want {
-				t.Fatalf("observe before=%q after=%q, want %q", first.ObserveRepo, next.ObserveRepo, want)
+			if first.ObserveRepo != hostedRepo || next.ObserveRepo != hostedRepo {
+				t.Fatalf("observe before=%q after=%q", first.ObserveRepo, next.ObserveRepo)
 			}
 		})
 	}
 }
 
-// An unanswered wait asks the owner. The phone can extend or cancel it, and any
-// other reply ends it, so the work cannot run now and again when CI passes.
-func TestDomainOwnerAnswersOverdueWait(t *testing.T) {
-	h, cmds := ownerSite(t)
-	ctx := t.Context()
-	reply := func(thread domain.ThreadID, text string) SendResult {
-		t.Helper()
-		return speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": text, "thread_id": string(thread)}, viaDomain)
-	}
-	id := reply("", "等支付改造做完接着做").ThreadID
-	cmd := nextDispatch(t, cmds)
-	asks(t, h, cmd, map[string]any{"action": "wait", "until": "mission", "mission_id": addMission(t, h, "支付改造"), "then": "接着做"})
-	finishReply(t, h, cmd)
-	th := mustThread(t, h, id)
-	overdue := func(after time.Duration) store.MissionControl {
-		t.Helper()
-		setTestNow(h, h.now().Add(after))
-		h.tickControls(ctx)
-		c, e := h.store.Control(ctx, th.MissionID)
-		if e != nil || !c.Asked || c.WaitID == "" {
-			t.Fatalf("expected an open question: %+v %v", c, e)
-		}
-		return c
-	}
-	overdue(time.Hour)
-	reply(id, "再等两小时")
-	cmd = nextDispatch(t, cmds)
-	if out := asks(t, h, cmd, map[string]any{"action": "extend_wait", "seconds": 7200}); !strings.Contains(out["receipt"].(string), "已延长等待") {
-		t.Fatalf("extend: %+v", out)
-	}
-	finishReply(t, h, cmd)
-	wait := overdue(2 * time.Hour).WaitID
-	reply(id, "直接继续")
-	if cmd := nextDispatch(t, cmds); cmd.ThreadID != id || !strings.HasPrefix(cmd.UserPrompt, "直接继续\n\n[Alex 的记录] 这句话答复的是一直没等到的条件「「支付改造」完成」") || cmd.ObserveRepo != "" {
-		t.Fatalf("reply: %+v", cmd)
-	}
-	tr, err := h.store.GetTrigger(ctx, wait)
-	if err != nil || tr.Enabled {
-		t.Fatalf("the replaced wait can still fire: %+v %v", tr, err)
+func TestOwnerAnswersOverdueWait(t *testing.T) {
+	for name, tell := range ownerEntries {
+		t.Run(name, func(t *testing.T) {
+			h, cmds := ownerSite(t)
+			ctx := t.Context()
+			id := tell(t, h, "", "等支付改造做完接着做").ThreadID
+			cmd := nextDispatch(t, cmds)
+			asks(t, h, cmd, map[string]any{"action": "wait", "until": "mission", "mission_id": addMission(t, h, "支付改造"), "then": "接着做"})
+			finishReply(t, h, cmd)
+			th := mustThread(t, h, id)
+			overdue := func(after time.Duration) store.MissionControl {
+				t.Helper()
+				setTestNow(h, h.now().Add(after))
+				h.tickControls(ctx)
+				c, e := h.store.Control(ctx, th.MissionID)
+				if e != nil || !c.Asked || c.WaitID == "" {
+					t.Fatalf("expected an open question: %+v %v", c, e)
+				}
+				return c
+			}
+			overdue(time.Hour)
+			tell(t, h, id, "再等两小时")
+			cmd = nextDispatch(t, cmds)
+			if out := asks(t, h, cmd, map[string]any{"action": "extend_wait", "seconds": 7200}); !strings.Contains(out["receipt"].(string), "已延长等待") {
+				t.Fatalf("extend: %+v", out)
+			}
+			finishReply(t, h, cmd)
+			wait := overdue(2 * time.Hour).WaitID
+			if res := tell(t, h, id, "直接继续"); res.SessionID == "" {
+				t.Fatalf("nothing to answer with: %+v", res)
+			}
+			if cmd := nextDispatch(t, cmds); cmd.ThreadID != id || !strings.HasPrefix(cmd.UserPrompt, "直接继续\n\n[Alex 的记录] 这句话答复的是一直没等到的条件「「支付改造」完成」") || cmd.ObserveRepo != hostedRepo {
+				t.Fatalf("reply: %+v", cmd)
+			}
+			tr, err := h.store.GetTrigger(ctx, wait)
+			if err != nil || tr.Enabled {
+				t.Fatalf("the replaced wait can still fire: %+v %v", tr, err)
+			}
+		})
 	}
 }
 
@@ -991,8 +998,8 @@ func TestVerifiedOwnerBinding(t *testing.T) {
 	}
 }
 
-// Group chats, other people and other bots are not the owner. Neither the
-// owner's own DM nor the private site may enter delivery yet.
+// Group chats, other people and other bots are not the owner. The owner's own DM
+// is, like the page.
 func TestOtherSendersInFeishuAndDeliveryScope(t *testing.T) {
 	h, cmds := ownerSite(t)
 	ctx := t.Context()
@@ -1048,10 +1055,12 @@ func TestOtherSendersInFeishuAndDeliveryScope(t *testing.T) {
 			t.Fatal(tc.name, e)
 		}
 		cmd := finish()
-		if quoted := strings.Contains(cmd.UserPrompt, "<external_data"); quoted == tc.want || cmd.ChatNetwork != tc.want || (cmd.PermissionMode == domain.PermPlan) == tc.want {
-			t.Errorf("%s: network=%v mode=%s prompt=%q", tc.name, cmd.ChatNetwork, cmd.PermissionMode, cmd.UserPrompt)
+		if quoted := strings.Contains(cmd.UserPrompt, "<external_data"); quoted == tc.want || (cmd.CWD == hostedRepo) != tc.want || (cmd.ObserveRepo != "") != tc.want || cmd.ChatNetwork || (cmd.PermissionMode == domain.PermPlan) == tc.want {
+			t.Errorf("%s: cwd=%q observe=%q network=%v mode=%s prompt=%q", tc.name, cmd.CWD, cmd.ObserveRepo, cmd.ChatNetwork, cmd.PermissionMode, cmd.UserPrompt)
 		}
 	}
+	before := cfg
+	before.OwnerOpenID = "ou_before"
 	speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "整理一下日志"}, viaLocal)
 	th, err := h.store.GetThread(ctx, nextDispatch(t, cmds).ThreadID)
 	if err != nil {
@@ -1062,9 +1071,11 @@ func TestOtherSendersInFeishuAndDeliveryScope(t *testing.T) {
 		req  SendRequest
 		want bool
 	}{
-		{"本机", SendRequest{ownerBinding: webOwner}, true},
-		{"域名", SendRequest{ownerBinding: webOwner, remoteWebOwner: true}, false},
-		{"飞书本人私聊", SendRequest{ownerBinding: dm}, false},
+		{"网页", SendRequest{ownerBinding: webOwner}, true},
+		{"飞书本人私聊", SendRequest{ownerBinding: dm}, true},
+		{"换绑以前的私聊", SendRequest{ownerBinding: feishuOwnerBinding(before)}, false},
+		{"别的机器人", SendRequest{ownerBinding: feishuOwnerBinding(botCfg)}, false},
+		{"只写了渠道", SendRequest{Channel: "feishu", ExternalChatID: "main"}, false},
 		{"没有身份", SendRequest{}, false},
 	} {
 		if got := h.observeProject(ctx, tc.req, th, &protocol.DispatchCommandParams{CWD: hostedRepo}, "nod_test"); (got.ID != "") != tc.want {

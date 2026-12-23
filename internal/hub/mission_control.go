@@ -34,7 +34,6 @@ type waitRequest struct {
 	Deadline    time.Time        `json:"deadline,omitempty"`
 	Thread      domain.ThreadID  `json:"thread_id,omitempty"`
 	AnswerOnly  bool             `json:"answer_only,omitempty"` // the instruction is a question, so the wake may not change anything
-	remote      bool
 	replaces    domain.TriggerID // the wait this one takes over from
 	extended    bool             // the same condition with more time
 }
@@ -42,7 +41,6 @@ type ownerAnswer struct {
 	Generation  string `json:"generation"`
 	WaitSeconds int64  `json:"wait_seconds,omitempty"`
 	Instruction string `json:"instruction,omitempty"`
-	entry       string // where the verified owner said it
 }
 
 func (h *Hub) controlMission(w http.ResponseWriter, r *http.Request, mid domain.MissionID, action string) {
@@ -70,10 +68,6 @@ func (h *Hub) controlMission(w http.ResponseWriter, r *http.Request, mid domain.
 		if dec.Decode(&q) != nil {
 			http.Error(w, say.T("请检查答复"), http.StatusBadRequest)
 			return
-		}
-		q.entry = entryWeb
-		if isWebOwner(r) {
-			q.entry = entryRemote
 		}
 		receipt, err = h.answerControl(r.Context(), mid, q, action == "cancel-wait")
 	}
@@ -109,7 +103,6 @@ func (h *Hub) registerWait(ctx context.Context, mid domain.MissionID, q waitRequ
 		return "", say.Errorf("正在核对本次交付，暂时不能替换为等待条件")
 	}
 	c.Job, c.Evidence, c.Command = nil, nil, ""
-	c.RemoteWait = q.remote
 	if q.Thread != "" {
 		th, e := h.store.GetThread(ctx, q.Thread)
 		if e != nil || th.MissionID != mid || !h.localProfileAllowed(ctx, th) {
@@ -450,8 +443,9 @@ func resumeState(c *store.MissionControl, thread domain.ThreadID, now time.Time,
 func (h *Hub) resumeControlled(ctx context.Context, mid domain.MissionID, c store.MissionControl, q ownerAnswer, met bool, evidence string) error {
 	now := h.now()
 	next := controlItem(c, q.Instruction)
-	next.OwnerEntry = q.entry
-	if met {
+	if !met {
+		next.OwnerEntry = "web"
+	} else {
 		next.AuthorID = "condition"
 		if evidence == "" {
 			evidence = c.Detail
@@ -604,12 +598,11 @@ func tellRunning(ctx context.Context, h *Hub, mid domain.MissionID, c store.Miss
 		return "", say.Errorf("原对话目前无法接收干预")
 	}
 	was, now := c, h.now()
-	c.Asked, c.Since, c.AskAt = false, now, now.Add(stallInterval)
-	c.Detail = say.T("正在按你的新指令继续")
+	hearsOwner(&c, now)
 	if c, err = h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Now: now}); err != nil {
 		return "", err
 	}
-	res, err := h.Send(ctx, SendRequest{ThreadID: th.ID, Channel: "web", Prompt: q.Instruction, ownerBinding: webOwner, remoteWebOwner: q.entry == entryRemote})
+	res, err := h.Send(ctx, SendRequest{ThreadID: th.ID, Channel: "web", Prompt: q.Instruction, ownerBinding: webOwner})
 	if err != nil {
 		c.Asked, c.Detail = true, was.Detail
 		_, _ = h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Now: now})
