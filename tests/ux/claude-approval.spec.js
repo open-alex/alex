@@ -173,7 +173,7 @@ test("还没点就按停止，任务结束，旧的询问作废，再点批准�
   await stale.goto("/");
   const old = stale.locator("[data-approval-row]");
   await expect(old).toContainText("touch " + file);
-  await stale.route("**/api/v1/approvals?*", (route) => route.abort());
+  await stale.route(/\/api\/v1\/(approvals\?|progress)/, (route) => route.abort());
   await page.getByRole("button", { name: "停止执行", exact: true }).click();
   await expect(card).toHaveCount(0);
   await expect(page.locator("[data-system-notice]").filter({ hasText: "已叫停，等你批准的「touch " })).toBeVisible();

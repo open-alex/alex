@@ -707,6 +707,9 @@ export interface ProgressItem {
   step?: string;
   /** Titles of what waits for this one. */
   holds?: string[];
+  /** For "confirm": the version of the goal it is about, and what the owner named as proof that it is done. */
+  revision?: number;
+  criteria?: string[];
   ask_at?: string;
   next_check?: string;
   evidence?: DeliveryCheck[];

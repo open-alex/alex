@@ -192,15 +192,16 @@ test("事项只交代一次目标，失败后自行纠偏并将两次结果交�
     expect(revised.summary).not.toContain("版本复验通过");
     expect(show().mailbox).toHaveLength(6);
     await page.goto(base + "/progress");
+    await page.getByText("待开始 · 1").click();
     const card = page
-      .locator("[data-progress-lane=owner] article")
+      .locator("[data-progress-state=idle] article")
       .filter({ hasText: "版本核对" });
     await expect(card).toContainText("第 2 版暂无执行指令");
     await expect(card).not.toContainText(/人工补查|版本复验通过/);
     await expect(card.getByRole("link", { name: "打开对话" })).toHaveCount(0);
     await expect(page.getByRole("button",{name:"飞书摘要"})).toHaveCount(0);
     const digest=(await (await page.request.get(base+"/api/v1/progress",{headers:{"X-Alex-Web":"1"}})).json()).summary;
-    expect(digest).toContain("第 2 版暂无执行指令");
+    expect(digest).toContain("待开始 · 1　版本核对");
     expect(digest).not.toMatch(/人工补查|版本复验通过/);
     await card.getByRole("link", { name: "事项详情" }).click();
     await expect(

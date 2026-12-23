@@ -1,7 +1,7 @@
 import { locale } from "@/i18n";
 import { t } from "@lingui/core/macro";
 import { useQuery } from "@tanstack/react-query";
-import { api, type MissionDetail, type MissionInfo, type ProgressSnapshot } from "@/api/client";
+import { api, type MissionDetail, type MissionInfo, type ProgressItem, type ProgressSnapshot } from "@/api/client";
 
 export const stateName = (status: string) =>
   (
@@ -60,6 +60,16 @@ export function missionDisplay(m: MissionInfo, status?: ProgressSnapshot) {
             ? t`待开始`
             : stateName(m.Status);
   return { title, label, wait };
+}
+
+/** 事项写它本来的目标，每一处都一样。 */
+export function useWorkTitle() {
+  const progress = useWorkStatus().data;
+  const missions = useQuery({ queryKey: ["missions"], queryFn: api.missions }).data;
+  return (item: ProgressItem) => {
+    const m = item.mission_id && missions?.find((m) => m.ID === item.mission_id);
+    return m ? missionDisplay(m, progress).title : item.title;
+  };
 }
 
 // The Hub hands a met condition to the assistant with these fixed words, whatever

@@ -1,25 +1,23 @@
 import { t } from "@lingui/core/macro";
 import { Trans } from "@lingui/react/macro";
-import { missionDisplay, useWorkStatus } from "@/lib/workStatus";
+import { missionDisplay, useWorkStatus, useWorkTitle } from "@/lib/workStatus";
 import { threadActivity, type Activity } from "@/components/chat/threadActivity";
 import { ProgressStrip } from "./ProgressPage";
-import { OwnerNotice } from "@/components/OwnerNotice";
+import { OwnerList, ownerPhase } from "@/components/OwnerList";
 import { isUnread, Reading, Unread } from "@/components/Unread";
 import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowUp, CheckCircle2, Compass, Monitor, ServerOff, Stamp, Target, X } from "lucide-react";
+import { ArrowUp, Compass, Monitor, ServerOff, Target, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useLocation } from "wouter";
-import { api, type PermissionMode, type SendChatResult } from "@/api/client";
+import { api, type PermissionMode, type ProgressItem, type SendChatResult } from "@/api/client";
 import { Badge } from "@/components/affect/badge-clean";
 import { Button } from "@/components/affect/button-clean";
 import { Card, CardContent, CardHeader } from "@/components/affect/card-clean";
 import { EmptyState } from "@/components/affect/empty-state-clean";
 import { IconButton } from "@/components/affect/icon-button-clean";
-import { Spinner } from "@/components/affect/spinner-clean";
 import { TextArea } from "@/components/affect/text-area-clean";
 import { BypassRiskBanner, PermissionModePicker } from "@/components/chat/PermissionModePicker";
-import { ApprovalContent, ApprovalFlags, approvalDeadline } from "@/components/approvals/ApprovalContent";
 import { ChannelLogo, ExecutorLogo, HARNESS_DISPLAY } from "@/components/brand/ProductLogo";
 import { harnessDisplayName, healthBadgeMeta, healthNote } from "@/components/models/modelUtils";
 import { BudgetNotice } from "@/components/BudgetNotice";
@@ -29,7 +27,7 @@ import { SendHint, sendDraft, sendOnEnter, useTextDraft } from "@/lib/composer";
 import { NodeState } from "@/components/nodes/NodeVersion";
 import { EMPTY_OVERRIDE, hasComposerOverride, TierComposerBar, type ComposerOverride } from "@/components/TierComposerBar";
 
-function threadStatusMeta(activity: Activity): {
+function threadStatusMeta(activity: Activity, item?: ProgressItem): {
   label: string;
   tone: "info" | "warning" | "success" | "danger" | "neutral";
 } {
@@ -37,7 +35,7 @@ function threadStatusMeta(activity: Activity): {
     case "doing":
       return { label: t`正在做`, tone: "info" };
     case "owner":
-      return { label: t`等你`, tone: "warning" };
+      return { label: (item && ownerPhase(item)) ?? t`等你`, tone: "warning" };
     case "waiting":
       return { label: t`等条件`, tone: "neutral" };
     case "interrupted":
@@ -72,6 +70,7 @@ export function OverviewPage() {
   const [permissionMode, setPermissionMode] = useState<PermissionMode>("default");
   const [bypassDismissed, setBypassDismissed] = useState(false);
   const [lastRoute, setLastRoute] = useState<SendChatResult | null>(null);
+  const [said, setSaid] = useState("");
   const [sendErr, setSendErr] = useState<string | null>(null);
   const replyRef = useRef<HTMLDivElement>(null);
 
@@ -87,7 +86,6 @@ export function OverviewPage() {
   };
 
   const statusQ = useQuery({ queryKey: ["status"], queryFn: api.status });
-  const approvalsQ = useQuery({ queryKey: ["approvals", "pending"], queryFn: () => api.approvals("pending") });
   const threadsQ = useQuery({ queryKey: ["threads"], queryFn: api.threads });
   const nodesQ = useQuery({ queryKey: ["nodes"], queryFn: api.nodes });
   const missionsQ = useQuery({ queryKey: ["missions"], queryFn: api.missions });
@@ -102,15 +100,6 @@ export function OverviewPage() {
     const def = tiers.find((t) => t.is_default) ?? tiers[0];
     if (def) setSelectedTierId(def.id);
   }, [tiers, selectedTierId]);
-
-  const resolveMut = useMutation({
-    mutationFn: ({ id, approved }: { id: string; approved: boolean }) => api.resolveApproval(id, approved),
-    onSettled: () => { // a refusal means that the list is out of date
-      void qc.invalidateQueries({ queryKey: ["approvals"] });
-      void qc.invalidateQueries({ queryKey: ["status"] });
-      void qc.invalidateQueries({ queryKey: ["threads"] });
-    },
-  });
 
   const follow = (res: SendChatResult) => {
     if (!["status_reply", "stopped"].includes(res.route_action ?? "") && res.thread_id) navigate(`/c/${res.thread_id}`);
@@ -139,15 +128,20 @@ export function OverviewPage() {
       setLastRoute(res.asking ? null : res);
       void qc.invalidateQueries({ queryKey: ["routeQuestions"] });
       void qc.invalidateQueries({ queryKey: ["threads"] });
+      void qc.invalidateQueries({ queryKey: ["progress"] });
       void qc.invalidateQueries({ queryKey: ["status"] });
       follow(res);
     },
     onError: (e: Error) => setSendErr(e.message),
   });
 
-  const pending = approvalsQ.data ?? [];
   const threads = threadsQ.data ?? [];
-  const progress = useWorkStatus().data;
+  const progressQ = useWorkStatus();
+  const progress = progressQ.data;
+  const now = progressQ.dataUpdatedAt;
+  const titleOf = useWorkTitle();
+  const owner = progress?.owner ?? [];
+  const itemOf = (id: string) => progress && [...progress.owner, ...progress.doing].find((i) => i.thread_id === id);
   const nodes = nodesQ.data ?? [];
   const missions = (missionsQ.data ?? []).filter(m => !["completed", "archived"].includes(m.Status));
   const triggers = (triggersQ.data ?? []).filter(t => t.kind !== "condition");
@@ -251,74 +245,23 @@ export function OverviewPage() {
             <div className="flex flex-col gap-4">
               <Card>
                 <CardHeader
-                  title={t`需要你`}
-                  description={t`待拍板的工具审批与敏感操作`}
-                  action={<Badge tone={pending.length > 0 ? "warning" : "success"}>{pending.length}</Badge>}
+                  title={t`等你`}
+                  description={t`要你批准、确认或决定的事`}
+                  action={<Badge tone={owner.length > 0 ? "warning" : "neutral"}>{progress ? owner.length : "—"}</Badge>}
                 />
                 <CardContent>
-                  {(resolveMut.error || resolveMut.data?.saved) && (
-                    <div role="status" className="pb-2 text-[13px] text-[var(--ink)]">
-                      {resolveMut.error?.message ?? resolveMut.data?.saved}
-                    </div>
-                  )}
-                  {approvalsQ.isLoading ? (
-                    <div className="flex items-center gap-2 py-2 text-[var(--ink-3)]"><Spinner size={14} />{" "}{t`加载中…`}</div>
-                  ) : pending.length === 0 ? (
-                    <div className="flex items-center gap-2 py-1 text-[13px] text-[var(--ink-3)]">
-                      <CheckCircle2 className="size-4 text-[var(--success)]" strokeWidth={1.75} />{t`当前没有阻塞等待审批的操作。`}</div>
-                  ) : (
-                    <div className="flex flex-col divide-y divide-[var(--hairline)]">
-                      {pending.map((a) => {
-                        const nodeName = nodes.find((n) => n.ID === a.NodeID)?.Name;
-                        const th = threads.find((t) => t.ID === a.ThreadID);
-                        const thTitle = th && threadActivity(th, progress).title;
-                        const notice = progress?.owner.find((i) => i.approval_id === a.ID)?.notice;
-                        return (
-                          <div
-                            key={a.ID}
-                            data-approval-row
-                            className="flex flex-col gap-3 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-start sm:justify-between"
-                          >
-                            <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <Badge size="sm" tone="warning" icon={<Stamp strokeWidth={1.75} />}>
-                                  {a.Shown.kind}
-                                </Badge>
-                                <ApprovalFlags shown={a.Shown} />
-                                {a.ThreadID ? (
-                                  <Link
-                                    href={`/c/${a.ThreadID}`}
-                                    className="min-w-0 text-[13px] font-medium text-[var(--ink)] no-underline [overflow-wrap:anywhere] hover:underline"
-                                  >
-                                    {a.Shown.title}
-                                  </Link>
-                                ) : (
-                                  <span className="min-w-0 text-[13px] font-medium text-[var(--ink)] [overflow-wrap:anywhere]">
-                                    {a.Shown.title}
-                                  </span>
-                                )}
-                                {(nodeName || a.NodeID) && <Badge size="sm">{nodeName || a.NodeID}</Badge>}
-                              </div>
-                              <ApprovalContent shown={a.Shown} fold={76} />
-                              <div className="flex flex-wrap gap-x-3 text-[11.5px] text-[var(--ink-3)]">
-                                <span data-approval-deadline>{approvalDeadline(a)}</span>
-                                {notice && <OwnerNotice notice={notice} />}
-                              </div>
-                              {thTitle && (
-                                <div className="truncate text-[11.5px] text-[var(--ink-3)]" title={thTitle}>
-                                  {t`所属对话：${thTitle}`}
-                                </div>
-                              )}
-                            </div>
-                            <div className="flex shrink-0 items-center gap-1.5 sm:pt-0.5">
-                              <Button variant="secondary" size="sm" disabled={resolveMut.isPending} onClick={() => resolveMut.mutate({ id: a.ID, approved: false })}>{t`拒绝`}</Button>
-                              <Button variant="primary" size="sm" disabled={resolveMut.isPending} onClick={() => resolveMut.mutate({ id: a.ID, approved: true })}>{t`批准`}</Button>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
+                  <div data-owner-card>
+                    {said && <div role="status" className="alex-fade-in pb-2 text-[13px] text-[var(--ink)]">{said}</div>}
+                    {!progress ? (
+                      <Reading of={progressQ} />
+                    ) : owner.length === 0 ? (
+                      <div className="py-1 text-[13px] text-[var(--ink-3)]">{t`没有需要你决定的事`}</div>
+                    ) : (
+                      <div className="flex flex-col divide-y divide-[var(--hairline)]">
+                        <OwnerList items={owner.map((item) => ({ ...item, title: titleOf(item) }))} data={progress} now={now} onSaid={setSaid} />
+                      </div>
+                    )}
+                  </div>
                 </CardContent>
               </Card>
 
@@ -337,7 +280,8 @@ export function OverviewPage() {
                     <div className="flex flex-col divide-y divide-[var(--hairline)]">
                       {threads.slice(0, 8).map((th) => {
                         const activity = threadActivity(th, progress);
-                        const sm = threadStatusMeta(activity);
+                        const item = itemOf(th.ID);
+                        const sm = threadStatusMeta(activity, item);
                         const ls = th.latest_session;
                         const nodeLabel =
                           ls?.node_name ||
