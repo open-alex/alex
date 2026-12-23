@@ -208,6 +208,22 @@ func Read(ctx context.Context, since time.Time) Found {
 	return out
 }
 
+// Dirs counts the conversations in each directory. What was said in them is not
+// looked at.
+func Dirs(ctx context.Context, since time.Time) map[string]int {
+	out := map[string]int{}
+	list, _ := files(since)
+	for _, f := range list {
+		_ = rows(ctx, f, false, func(_ int, r record) bool {
+			if !r.skip && r.dir != "" {
+				out[r.dir]++
+			}
+			return false
+		})
+	}
+	return out
+}
+
 func cut(s string, n int) string {
 	for n > 0 && n < len(s) && !utf8.RuneStart(s[n]) {
 		n--
