@@ -673,31 +673,16 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	if req.ownerBinding == webOwner && req.ThreadID != "" && !h.localProfileAllowed(ctx, th) {
 		req.ownerBinding = ""
 	}
-	// A channel name, prompt or client-supplied flag cannot opt into networking.
 	owner := !external && h.verifiedOwner(ctx, req.ownerBinding)
 	said := saidAt(req)
 	ownerDM := owner && said == "feishu"
 	ownerBrowser := owner && said == "web"
-	askFirst, err := asksFirst(ctx, h, req, priorSess, domain.Session{Harness: harness, Tier: tierUsed, PermissionMode: req.PermissionMode})
+	codex, changed, err := codexLimits(ctx, h, req, priorSess, node, domain.Session{Harness: harness, Tier: tierUsed, PermissionMode: req.PermissionMode, CWD: cwd}, (ownerDM || ownerBrowser) && th.MissionID == "")
 	if err != nil {
 		return SendResult{}, err
 	}
-	if askFirst && !canAsk(node, harness) {
-		return SendResult{}, refusal(say.T("这次轮到 Codex 来做，但 %s 上的 Alex 版本旧，还不能让它先问你再动手。先更新那台设备，或者在输入框里直接选 Codex", node.Name))
-	}
-	chatNetwork := !askFirst && (ownerBrowser || ownerDM) && harness == domain.HarnessCodex &&
-		(req.PermissionMode == domain.PermDefault || req.PermissionMode == domain.PermAcceptEdits) &&
-		th.MissionID == "" && req.missionItemID == "" && !req.coordinator && cwd == "." && len(req.ScopeRoots) == 0
-	// Native processes retain their startup profile across turns and steering.
-	if priorSess != nil && priorSess.Harness == domain.HarnessCodex && priorSess.Harness == harness && fresh == "" {
-		v, e := h.store.GetSystemState(ctx, "chat-network:"+string(priorSess.ID))
-		if e != nil && !errors.Is(e, sql.ErrNoRows) {
-			return SendResult{}, e
-		}
-		if (v == "1") != chatNetwork {
-			fresh = say.T("联网权限变了")
-		}
-	}
+	fresh = cmp.Or(fresh, changed)
+
 	// The prefix is constructed from trusted connector metadata only. Keeping
 	// this separate from the personal profile allows either scope to be revoked.
 	rules := ""
@@ -757,10 +742,8 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	}
 	ownerData := askedBy(req, h.ownerTurnData(ctx, req.ownerBinding, ag, req.Prompt))
 	privateContext := ownerData.render()
-	if req.taken != nil && priorSess != nil {
-		if why, e := whyNoNote(ctx, h, *priorSess, privateContext); e != nil || why != "" {
-			return SendResult{}, cmp.Or(e, error(refusal(why)))
-		}
+	if err := needsNote(ctx, h, req, priorSess, privateContext); err != nil {
+		return SendResult{}, err
 	}
 	// A native session retains its earlier model inputs. A turn without
 	// access must not resume or steer a previously personalized session.
@@ -909,11 +892,8 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	if knowledgeRevision != "" && !reuseExisting {
 		marks["knowledge-generation:"] = knowledgeRevision
 	}
-	if chatNetwork && !reuseExisting {
-		marks["chat-network:"] = "1"
-	}
-	if askFirst && !reuseExisting {
-		marks[askFirstKey] = "1"
+	if !reuseExisting {
+		codex.mark(marks)
 	}
 	for key, value := range marks {
 		if err := h.store.SetSystemState(ctx, key+string(sess.ID), value); err != nil {
@@ -923,8 +903,8 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	}
 	dispatch := protocol.DispatchCommandParams{
 		Skills: skills, SkillDigest: digest, SkillScope: said,
-		ChatNetwork:    chatNetwork,
-		AskFirst:       askFirst,
+		ChatNetwork:    codex.network,
+		AskFirst:       codex.asks,
 		CommandID:      domain.NewID("cmd"),
 		SessionID:      sess.ID,
 		ThreadID:       th.ID,

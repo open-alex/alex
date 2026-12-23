@@ -326,7 +326,7 @@ func (h *Hub) continueInterrupted(ctx context.Context, d store.Delivery, th doma
 		tag = "mbx"
 	}
 	next := domain.NewID(tag)
-	first, err := markedAskFirst(ctx, h, sess.ID)
+	first, err := marked(ctx, h, askFirstKey, sess.ID)
 	if err != nil {
 		return false
 	}

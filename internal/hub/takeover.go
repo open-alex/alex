@@ -2,8 +2,6 @@ package hub
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 	"slices"
 	"strings"
 
@@ -95,6 +93,18 @@ func whyNoNote(ctx context.Context, h *Hub, from domain.Session, private string)
 	return say.T("做的时候个人档案关掉了，做过哪些步骤不能再转告别的执行器"), nil
 }
 
+// needsNote is the same check at the moment the turn goes out to that one.
+func needsNote(ctx context.Context, h *Hub, req SendRequest, prior *domain.Session, private string) error {
+	if req.taken == nil || prior == nil {
+		return nil
+	}
+	why, err := whyNoNote(ctx, h, *prior, private)
+	if err == nil && why != "" {
+		err = refusal(why)
+	}
+	return err
+}
+
 // successor finds who goes on with a turn that hit its limit. If somebody could
 // but must not, it tells why. All sessions of one executor share an account, so
 // the same one on another device is no way out.
@@ -159,31 +169,6 @@ func cannotTakeOver(kind domain.HarnessKind, n domain.Node, mode domain.Permissi
 
 func canAsk(n domain.Node, kind domain.HarnessKind) bool {
 	return slices.ContainsFunc(n.Harnesses, func(on domain.NodeHarness) bool { return on.Harness == kind && on.Capabilities["asks"] == true })
-}
-
-// asksFirst tells whether Codex has to ask before it changes anything. Left to
-// itself it writes and runs commands in its directory under permissions where
-// others ask, and the owner did not choose that if Alex moved the conversation
-// to it. That holds until the owner sets another permission or executor.
-func asksFirst(ctx context.Context, h *Hub, req SendRequest, prior *domain.Session, to domain.Session) (bool, error) {
-	if to.Harness != domain.HarnessCodex || prior == nil || prior.PermissionMode != to.PermissionMode || to.PermissionMode == domain.PermPlan || to.PermissionMode == domain.PermBypass {
-		return false, nil
-	}
-	if prior.Harness != domain.HarnessCodex {
-		chosen := strings.TrimSpace(string(req.Harness))
-		return req.taken != nil || to.Tier != "" && to.Tier == prior.Tier && (chosen == "" || strings.EqualFold(chosen, "auto")), nil
-	}
-	return markedAskFirst(ctx, h, prior.ID)
-}
-
-const askFirstKey = "ask-first:"
-
-func markedAskFirst(ctx context.Context, h *Hub, id domain.SessionID) (bool, error) {
-	mark, err := h.store.GetSystemState(ctx, askFirstKey+string(id))
-	if errors.Is(err, sql.ErrNoRows) {
-		err = nil
-	}
-	return mark == "1", err
 }
 
 // aside is what Alex adds below a failure.
