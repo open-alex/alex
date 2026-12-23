@@ -393,7 +393,7 @@ func (s *station) evidence(program, commit string) string {
 		"lint.log":                "0 issues.\n",
 		"eval.log":                "Eval Compare: PASS (pass_delta=+0.00%)\n",
 		"candidate.json":          `{"passed_tasks":20,"total_tasks":20,"security_bypass":0}`,
-		"gates.json":              `{"missing":[],"failed":[],"skipped":["TestScenariosLive"]}`,
+		"gates.json":              `{"missing":[],"failed":[],"skipped":["TestScenariosLive"],"unexpected":[]}`,
 		"local/flows.json":        `{"tests":[{"file":"chat.spec.js"}],"failed":[],"missing":[]}`,
 		"local/report/index.html": "<html>",
 	} {
@@ -599,6 +599,14 @@ func TestReleaseChecksWithoutTouchingTheStation(t *testing.T) {
 		t.Error("candidate that is not the tested build accepted")
 	}
 	s.expect(out, "和构建记录对不上")
+
+	untested := s.evidence(built.update, built.next)
+	s.write(filepath.Base(untested)+"/gates.json", `{"missing":[],"failed":[],"skipped":["TestContinue"],"unexpected":["TestContinue"]}`)
+	out, err = s.release("", 30, "--evidence", untested, "apply")
+	if err == nil {
+		t.Error("candidate with a test left out accepted")
+	}
+	s.expect(out, "Go 用例没有全部通过")
 
 	s.write("never-starts", fmt.Sprintf("#!/bin/sh\n[ \"$1 $2\" = 'hub serve' ] && { echo 端口配置损坏 >&2; exit 1; }\nexec '%s' \"$@\"\n", built.update))
 	out, err = s.release("", 30, "--evidence", s.evidence(filepath.Join(s.dir, "never-starts"), built.next), "apply")

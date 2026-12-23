@@ -211,10 +211,11 @@ if not any("three_failure" in n for n in required["G06"]):
     missing.append("G06_auto_pause")
 if not any(n.startswith("TestScenariosS/") for n in required["G06"]):
     missing.append("G06_watchdog")
-report = dict(scope="offline", milestones=milestones, passed=required, skipped=skipped, missing=missing, failed=failed)
-(out / "gates.json").write_text(json.dumps(report, ensure_ascii=False, indent=2))
-print("Gate receipt", out / "gates.json", "missing", missing, "failed", failed, "skipped", skipped)
 # These need a real model or executor; tests/live runs them on purpose.
 live = {"TestScenariosLive", "TestLive", "TestAskOnceLive"}
-if missing or failed or set(skipped) - live:
+unexpected = sorted(set(skipped) - live)
+report = dict(scope="offline", milestones=milestones, passed=required, skipped=skipped, unexpected=unexpected, missing=missing, failed=failed)
+(out / "gates.json").write_text(json.dumps(report, ensure_ascii=False, indent=2))
+print("Gate receipt", out / "gates.json", "missing", missing, "failed", failed, "skipped", skipped, "unexpected", unexpected)
+if missing or failed or unexpected:
     sys.exit(1)
