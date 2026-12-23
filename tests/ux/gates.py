@@ -55,6 +55,8 @@ extra = {
     "TestRestoredKnowledgeUsesCorrectedVersion": "KnowledgeRestore",
     "TestWhoAmIReachesTheModelWithTheFacts": "IdentityFacts",
     "TestWhoAmIFromTheWeb": "IdentityWeb",
+    "TestFeishuContinueSkipsQuestionsAlexAnswered": "FeishuContinue",
+    "TestNobodyElseCanUseTheOwnersRequests": "OwnerRequestScope",
     "TestManagedInstructionsSwitch": "ManagedInstructionVersion",
     "TestInstructionsNotSelectedByClient": "ManagedInstructionScope",
     "TestCodexNamedPermissions": "Alex3_CodexDefault",
