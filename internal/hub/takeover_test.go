@@ -506,6 +506,18 @@ func TestCodexTakesOverAskingFirst(t *testing.T) {
 			t.Fatalf("%s goes on, asks first: %v", next.Harness, next.AskFirst)
 		}
 	})
+	t.Run("设备重启后自己续上", func(t *testing.T) {
+		t.Parallel()
+		_, mac, _, nth := begin(t, "default")
+		hit(mac, nth(1).DispatchCommandParams)
+		took := nth(2)
+		mac.event(took.SessionID, protocol.EventSessionStarted, map[string]any{"command_id": took.CommandID, "cli_session_ref": "cli-2", "checkpoint_ready": true})
+		mac.drop()
+		mac.connect()
+		if again := nth(3); again.PriorCommandID != took.CommandID || !again.AskFirst {
+			t.Fatalf("it goes on with %s, asks first: %v", again.PriorCommandID, again.AskFirst)
+		}
+	})
 	t.Run("本人直接选它", func(t *testing.T) {
 		t.Parallel()
 		h, mac, res, nth := begin(t, "default")
