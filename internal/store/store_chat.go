@@ -142,6 +142,17 @@ func (s *Store) ListThreads(ctx context.Context, limit int) ([]domain.Thread, er
 	return s.queryThreads(ctx, `SELECT `+threadColumns+` FROM threads ORDER BY rtrim(updated_at,'Z') DESC,rowid DESC LIMIT ?`, limit)
 }
 
+// LastSpokenTo picks the conversation the owner said something in last.
+func (s *Store) LastSpokenTo(ctx context.Context, threads []domain.ThreadID) (id domain.ThreadID, err error) {
+	raw, err := json.Marshal(threads)
+	if err != nil {
+		return "", err
+	}
+	err = s.reader.QueryRowContext(ctx, `SELECT id FROM threads WHERE id IN (SELECT value FROM json_each(?))
+		ORDER BY (SELECT max(m.rowid) FROM messages m WHERE m.thread_id=threads.id AND m.sender_id IN ('web','feishu','cli')) DESC, rtrim(updated_at,'Z') DESC, rowid DESC LIMIT 1`, string(raw)).Scan(&id)
+	return id, err
+}
+
 // SidebarThreads keeps long-running work and pending decisions reachable
 // even when the recent conversation window is full of finished chats.
 func (s *Store) SidebarThreads(ctx context.Context) ([]domain.Thread, error) {

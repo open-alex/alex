@@ -95,9 +95,19 @@ func reachable(ctx context.Context, h *Hub, req *SendRequest) ([]place, error) {
 		_, err := h.store.GetLatestSessionByThread(ctx, th.ID)
 		return errors.Is(err, sql.ErrNoRows) && th.Status == "completed" && th.MissionID == ""
 	})
-	var line domain.ThreadID // one chat is one line of talk, and so is a topic in a group
-	if route != nil && len(threads) > 0 && (route.ChatType == "p2p" || route.FeishuThreadID != "") && h.now().Sub(threads[0].UpdatedAt) <= feishuWarmWindow {
-		line = threads[0].ID
+	var line domain.ThreadID // one private chat is one line of talk, and so is a topic in a group
+	if route != nil && (route.ChatType == "p2p" || route.FeishuThreadID != "") {
+		var lately []domain.ThreadID
+		for _, th := range threads {
+			if h.now().Sub(th.UpdatedAt) <= feishuWarmWindow && (route.ChatType == "p2p" || len(lately) == 0) {
+				lately = append(lately, th.ID)
+			}
+		}
+		if len(lately) > 0 {
+			if line, err = h.store.LastSpokenTo(ctx, lately); err != nil {
+				return nil, err
+			}
+		}
 	}
 	if route != nil && route.ChatType == "p2p" {
 		// The owner may speak of what they began on the page as well.
@@ -132,12 +142,8 @@ func reachable(ctx context.Context, h *Hub, req *SendRequest) ([]place, error) {
 			if !pageConversation(ctx, h, *req, th) && (ch.ExternalChatID != req.ExternalChatID || (domain.IsExternalTrustDomain(req.ExternalChatID) && ch.TrustDomain != req.ExternalChatID)) {
 				continue
 			}
-			rest := atRest(h, sess)
-			if !rest && sess.Status != domain.SessionRunning {
-				continue
-			}
 			// Others in a topic must not talk into work that is under way.
-			p.latest = th.ID == line && (rest || route.ChatType == "p2p")
+			p.latest = th.ID == line && (route.ChatType == "p2p" || atRest(h, sess))
 		}
 		out = append(out, p)
 	}
