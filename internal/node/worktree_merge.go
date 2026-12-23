@@ -9,9 +9,11 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -314,10 +316,11 @@ func stranded(ctx context.Context, own gitDir, elsewhere string) (said []string,
 	return said, err
 }
 
-// stripped finds the files with something in them that a filter takes out on the
+// stripped finds the files with something in them that a filter took out on the
 // way to Git, and that a checkout does not give back, such as what a notebook has
-// printed. No status shows it. elsewhere is the owner's checkout, which may have
-// the same files.
+// printed. No status shows it. The filter may be gone by now, and Git still sees
+// no change in a file it has read, so this goes by what Git has. elsewhere is the
+// owner's checkout, which may have the same files.
 func (g gitDir) stripped(ctx context.Context, elsewhere string) (names []string, err error) {
 	repos, err := g.repositories(ctx)
 	if err != nil {
@@ -332,50 +335,118 @@ func (g gitDir) stripped(ctx context.Context, elsewhere string) (names []string,
 			names = append(names, name+"/"+d)
 		}
 	}
-	files, err := g.list(ctx, "ls-files", "-co", "--exclude-standard", "-z")
+	hidden, err := g.hidden(ctx) // these are told of as what they are
 	if err != nil {
 		return nil, err
 	}
-	cmd := g.command(ctx, "check-attr", "-z", "--stdin", "filter") // ls-files does not find those in a new directory by it
-	cmd.Stdin = strings.NewReader(strings.Join(append(files, ""), "\x00"))
-	out, err := cmd.Output()
+	tracked, err := g.list(ctx, "ls-files", "-s", "-z")
 	if err != nil {
-		return nil, fmt.Errorf("git check-attr: %w", err)
+		return nil, err
+	}
+	unread, err := g.list(ctx, "ls-files", "-mo", "--exclude-standard", "-z")
+	if err != nil {
+		return nil, err
+	}
+	var blobs, paths strings.Builder
+	stored := map[string]string{} // nothing for what Git is yet to read
+	for _, line := range tracked {
+		about, name, _ := strings.Cut(line, "\t")
+		stored[name] = strings.Fields(about)[1]
+		blobs.WriteString(stored[name] + "\n")
+	}
+	for _, name := range unread {
+		stored[name] = ""
+	}
+	for _, name := range hidden {
+		delete(stored, name)
+	}
+	sized, err := g.ask(ctx, blobs.String(), "cat-file", "--batch-check=%(objectname) %(objectsize)")
+	if err != nil {
+		return nil, err
+	}
+	sizes := map[string]string{}
+	for line := range strings.Lines(sized) {
+		blob, size, _ := strings.Cut(strings.TrimSpace(line), " ")
+		sizes[blob] = size
+	}
+	ruled, err := g.ask(ctx, strings.Join(append(slices.Sorted(maps.Keys(stored)), ""), "\x00"), "check-attr", "-z", "--stdin", "filter") // ls-files does not find those in a new directory by it
+	if err != nil {
+		return nil, err
+	}
+	type file struct {
+		name, here string
+		size       int64
+		plain      bool // no filter now
+	}
+	var differ []file
+	like := g.head(ctx)
+	for about := range slices.Chunk(strings.Split(strings.TrimSuffix(ruled, "\x00"), "\x00"), 3) {
+		if len(about) < 3 {
+			break
+		}
+		name, blob, plain := about[0], stored[about[0]], about[2] == "unspecified" || about[2] == "unset"
+		info, err := os.Lstat(filepath.Join(g.root, name))
+		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+			continue
+		} else if err != nil {
+			return nil, err
+		} else if !info.Mode().IsRegular() || plain && (blob == "" || sizes[blob] == strconv.FormatInt(info.Size(), 10)) {
+			continue
+		}
+		here, _, _, err := at(filepath.Join(g.root, name), like)
+		if err != nil {
+			return nil, err
+		}
+		if there, _, _, err := at(filepath.Join(elsewhere, name), like); err == nil && there.Blob == here.Blob {
+			continue
+		}
+		differ = append(differ, file{name, here.Blob, info.Size(), plain})
+		paths.WriteString(`"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`).Replace(name) + "\"\n")
+	}
+	if len(differ) == 0 {
+		return names, nil
 	}
 	tmp, err := os.MkdirTemp("", "alex-filter-*")
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = os.RemoveAll(tmp) }()
-	g.env = append(slices.Clip(g.env), "GIT_OBJECT_DIRECTORY="+tmp) // Git touches the objects it has already, which would be a change
-	like := g.head(ctx)
-	for about := range slices.Chunk(strings.Split(string(out), "\x00"), 3) {
-		name := about[0]
-		if len(about) < 3 || about[2] == "unspecified" || about[2] == "unset" {
+	apart := g
+	apart.env = append(slices.Clip(g.env), "GIT_OBJECT_DIRECTORY="+tmp) // Git touches the objects it has already, which would be a change
+	read, err := apart.ask(ctx, paths.String(), "hash-object", "-w", "--stdin-paths")
+	if err != nil {
+		return nil, err
+	}
+	for i, now := range strings.Fields(read) {
+		f, from := differ[i], g
+		blob := stored[f.name]
+		if blob == "" {
+			blob, from = now, apart
+		} else if f.plain && blob == now { // the line ends only
 			continue
 		}
-		here, _, info, err := at(filepath.Join(g.root, name), like)
-		if err != nil {
-			return nil, err
-		} else if here.Mode != "100644" && here.Mode != "100755" {
+		if blob == f.here {
 			continue
 		}
-		if there, _, _, err := at(filepath.Join(elsewhere, name), like); err == nil && there.Blob == here.Blob {
-			continue
-		}
-		blob, err := g.run(ctx, "hash-object", "-w", "--", name)
-		if err != nil {
-			return nil, err
-		} else if blob == here.Blob {
-			continue
-		}
-		back, given := g.command(ctx, "cat-file", "--filters", "--path="+name, blob), naming(like, info.Size())
+		back, given := from.command(ctx, "cat-file", "--filters", "--path="+f.name, blob), naming(like, f.size)
 		back.Stdout = given
-		if err := back.Run(); err != nil || hex.EncodeToString(given.Sum(nil)) != here.Blob {
-			names = append(names, name)
+		if err := back.Run(); err != nil || hex.EncodeToString(given.Sum(nil)) != f.here {
+			names = append(names, f.name)
 		}
 	}
 	return names, nil
+}
+
+// ask has Git answer what it reads from its input.
+func (g gitDir) ask(ctx context.Context, input string, args ...string) (string, error) {
+	cmd := g.command(ctx, args...)
+	var stderr bytes.Buffer
+	cmd.Stdin, cmd.Stderr = strings.NewReader(input), &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		err = fmt.Errorf("git %s: %w: %s", args[0], err, bytes.TrimSpace(stderr.Bytes()))
+	}
+	return string(out), err
 }
 
 // asSeen stands for all there is in a directory, and in what is its own of the
