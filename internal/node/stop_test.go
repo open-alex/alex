@@ -1,6 +1,7 @@
 package node
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -22,9 +23,10 @@ import (
 // stopHub is the far end of one device connection: it accepts the device, sends
 // what the owner asks for, and sees what comes back.
 type stopHub struct {
-	t    *testing.T
-	conn *websocket.Conn
-	in   chan protocol.WireMessage
+	t        *testing.T
+	conn     *websocket.Conn
+	in       chan protocol.WireMessage
+	patience time.Duration
 }
 
 // connectStandIn starts a device program whose Claude is the given script.
@@ -85,6 +87,12 @@ func connectClaude(t *testing.T, ctx context.Context, cli, shim string, tune ...
 
 func (h *stopHub) send(method string, params any) string {
 	h.t.Helper()
+	switch method {
+	case protocol.MethodDispatchCommand: // a busy machine takes its time over a turn full of Git
+		h.patience = time.Minute
+	case protocol.MethodInterruptTurn: // but he who stops one is waiting
+		h.patience = 15 * time.Second
+	}
 	raw, _ := json.Marshal(params)
 	id := domain.NewID("rpc")
 	if err := wsjson.Write(h.t.Context(), h.conn, protocol.WireMessage{ID: id, Method: method, Params: raw}); err != nil {
@@ -105,7 +113,7 @@ func (h *stopHub) stop(sid domain.SessionID) string {
 
 func (h *stopHub) wait(what string, match func(protocol.WireMessage) bool) protocol.WireMessage {
 	h.t.Helper()
-	limit := time.After(time.Minute) // a busy machine takes its time over a turn full of Git
+	limit := time.After(cmp.Or(h.patience, time.Minute))
 	for {
 		select {
 		case msg := <-h.in:
@@ -113,7 +121,7 @@ func (h *stopHub) wait(what string, match func(protocol.WireMessage) bool) proto
 				return msg
 			}
 		case <-limit:
-			h.t.Fatalf("never got %s", what)
+			h.t.Fatalf("no %s within %s", what, cmp.Or(h.patience, time.Minute))
 		}
 	}
 }
