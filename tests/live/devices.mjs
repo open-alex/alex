@@ -158,6 +158,11 @@ const outage = (id, hit, back) => async t => {
   await back(t.far);
   const online = await offline(t, true), power = id === "power";
   await wait(45, async () => !running(await thread(t, half)) && (!power || !running(await thread(t, long))));
+  // 飞书的回复在对话写完之后才发出去，等到了再多看两秒有没有重复的。
+  const written = Date.now();
+  await wait(10, async () => t.replies.length);
+  const lag = ((Date.now() - written) / 1000).toFixed(1);
+  await sleep(2000);
   const runs = await t.look(), count = job => runs.filter(r => r.job === job).length;
   const d = await thread(t, half), l = await thread(t, long), answers = d.messages.filter(m => m.SenderType === "assistant").length, dm = t.replies.length;
   const end = short(l.messages.findLast(m => m.SenderType === "system")?.Content) || l.thread.Status;
@@ -168,8 +173,8 @@ const outage = (id, hit, back) => async t => {
     [online, online ? "设备回来了" : "设备 20 秒没连回来"],
     [count("long-1") === 1 && count("half-1") === 1, `两件各执行了 ${count("long-1")} 次和 ${count("half-1")} 次`],
     ...(power
-      ? [[!running(l) && !running(d), running(l) || running(d) ? "回来后还写着在跑，其实早没了" : "回来后写明：" + end], [dm, dm ? "飞书说了结果" : "飞书那件没有任何回音"]]
-      : [[answers === 1 && d.session.Status === "completed", `短的那件回来后收到 ${answers} 次结果，状态 ${d.session.Status}`], [dm === 1, `飞书收到 ${dm} 次`], [running(l) && runs.some(r => r.job === "long-1" && r.alive), running(l) ? "长的那件接着跑" : "长的那件没有接上：" + end]]),
+      ? [[!running(l) && !running(d), running(l) || running(d) ? "回来后还写着在跑，其实早没了" : "回来后写明：" + end], [dm, dm ? `飞书 ${lag} 秒后说了结果` : "飞书那件 10 秒没有任何回音"]]
+      : [[answers === 1 && d.session.Status === "completed", `短的那件回来后收到 ${answers} 次结果，状态 ${d.session.Status}`], [dm === 1, `飞书 ${lag} 秒后收到，一共 ${dm} 次`], [running(l) && runs.some(r => r.job === "long-1" && r.alive), running(l) ? "长的那件接着跑" : "长的那件没有接上：" + end]]),
   ]) };
 };
 
