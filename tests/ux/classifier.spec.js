@@ -42,7 +42,9 @@ for (const width of [390, 1440]) {
     await expect(sheet.getByText("还没试过，先不让它停任务")).toBeVisible();
     await sheet.getByRole("button", { name: "存下并试一下" }).click();
     await expect(sheet.getByText(/20 句对 \d+ 句 · 误停 0/)).toBeVisible();
-    expect(service.asked).toHaveLength(20);
+    // 说了停、没说停哪件的那句会再问一次，只给在跑的几件。
+    expect(service.asked.filter(({ options }) => !options.none)).toHaveLength(20);
+    expect(service.asked.filter(({ options }) => options.none)).toHaveLength(1);
     expect(service.asked[0].key).toBe("Bearer k-only-once");
     await sheet.getByRole("switch", { name: /开启分类器/ }).click();
     await capture(page, "tried");
