@@ -1116,7 +1116,7 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 			WorktreePath  string `json:"worktree_path"`
 		}
 		_ = json.Unmarshal(ev.Payload, &p)
-		if err := h.store.UpdateSessionStatus(ctx, sess.ID, domain.SessionRunning, p.CLISessionRef, p.CLIResumeCmd, p.WorktreePath); err != nil {
+		if err := h.store.UpdateSessionStatus(ctx, sess.ID, whileWorking(sess.Status), p.CLISessionRef, p.CLIResumeCmd, p.WorktreePath); err != nil {
 			return err
 		}
 		if p.CLISessionRef != "" {

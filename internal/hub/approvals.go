@@ -379,3 +379,12 @@ func approvalViews(h *Hub, list []domain.Approval, tid domain.ThreadID) (out []a
 	}
 	return out
 }
+
+// whileWorking is what a turn is once its device reports the start. The question
+// it asks can arrive before that report and stays open.
+func whileWorking(was domain.SessionStatus) domain.SessionStatus {
+	if was == domain.SessionWaitingApproval {
+		return was
+	}
+	return domain.SessionRunning
+}

@@ -427,3 +427,23 @@ func TestFeishuCardOfDeadApproval(t *testing.T) {
 		t.Fatalf("old card: %s", card)
 	}
 }
+
+// Claude's questions take another way through the device program than what it
+// prints. On a busy device the first one arrives before the turn is reported
+// as started, and must not disappear behind that report.
+func TestQuestionOutlivesALateStart(t *testing.T) {
+	h, mac := ownerDesk(t)
+	res := chat(t, h, "跑一下测试", map[string]string{"harness": "cc"})
+	cmd := mac.dispatched(1)
+	mac.event(cmd.SessionID, protocol.EventApprovalRequested, map[string]any{"approval_id": "apr_1", "command_id": cmd.CommandID, "payload": `{"command":"go test ./..."}`})
+	mac.event(cmd.SessionID, protocol.EventSessionStarted, map[string]any{"command_id": cmd.CommandID, "cli_session_ref": "native"})
+	if s := openThread(t, h, res.ThreadID).Session; s.Status != domain.SessionWaitingApproval || s.CLISessionRef != "native" {
+		t.Fatalf("while the question is open the turn is %s in %q", s.Status, s.CLISessionRef)
+	}
+	if w := webCall(t, h, "POST", "/api/v1/approvals/apr_1/resolve", map[string]any{"decision": "approve"}, nil); w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	if s := openThread(t, h, res.ThreadID).Session; s.Status != domain.SessionRunning {
+		t.Fatalf("answered, and the turn is %s", s.Status)
+	}
+}
