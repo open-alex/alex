@@ -1025,7 +1025,7 @@ func TestFeishuGetsTheAnswerOfWhoeverTookOver(t *testing.T) {
 // report that as the end, because the answer of the next one goes on it.
 func TestFeishuCardWaitsForWhoeverTookOver(t *testing.T) {
 	h, mac, _ := feishuDesk(t)
-	if w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]string{{"harness": "cc"}, {"harness": "agy"}}, "is_default": true}, nil); w.Code != 200 {
+	if w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]string{{"harness": "cc"}, {"harness": "fake"}}, "is_default": true}, nil); w.Code != 200 {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 	res := tellFeishu(t, h, "om_work", "统计支付服务的慢查询")

@@ -120,12 +120,6 @@ func endedUnseen(ctx context.Context, h *Hub, t *feishuLiveTurn) (told bool, wor
 		return false, "", ""
 	}
 	words, state = howItEnded(ctx, h, domain.Message{ID: turn, ThreadID: t.threadID}, t.target.Restricted)
-	// Another executor may take over while the end of the first is being recorded,
-	// and then its turn is the one that answers.
-	var now domain.MessageID
-	if err := h.store.Reader().QueryRowContext(ctx, `SELECT coalesce(json_extract(payload_json,'$.shown.turn'),'') FROM outbox WHERE id=?`, t.outboxID).Scan(&now); err == nil && now != turn {
-		return endedUnseen(ctx, h, t)
-	}
 	return false, words, state
 }
 
