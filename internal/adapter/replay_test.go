@@ -213,6 +213,35 @@ func TestReplayCodexSuccessAndRateLimit(t *testing.T) {
 	}
 }
 
+// What codex-cli 0.179.0 and Claude Code really answer to a model the account
+// cannot use (2026-12-24). It is the choice that is wrong, not the executor.
+func TestReplayAModelTheAccountCannotUse(t *testing.T) {
+	for name, ad := range map[string]protocol.HarnessAdapter{
+		"codex":  NewCodexAdapter(writeCodexReplay(t, replayFixturePath(t, "codex/turn_model_refused.ndjson")), ""),
+		"claude": NewClaudeAdapter(writeReplayScript(t, replayFixturePath(t, "claude/turn_model_refused.ndjson")), ""),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := ad.StartOrResume(t.Context(), protocol.AdapterStartRequest{SessionID: "ses_replay_model", CWD: t.TempDir(), UserPrompt: strings.Repeat("replay", 1<<14)}); err != nil {
+				t.Fatal(err)
+			}
+			for {
+				select {
+				case ev := <-ad.Events():
+					if ev.Kind != "error" {
+						continue
+					}
+					if ev.ErrorClass != domain.ErrModel || !strings.Contains(ev.ErrorMessage, "model") {
+						t.Fatalf("%s: %s", ev.ErrorClass, ev.ErrorMessage)
+					}
+					return
+				case <-time.After(5 * time.Second):
+					t.Fatal("no end")
+				}
+			}
+		})
+	}
+}
+
 func TestReplayAgySuccessAndRateLimitAndFlagsOrder(t *testing.T) {
 	argsLog := filepath.Join(t.TempDir(), "agy-args.txt")
 	fixture := replayFixturePath(t, "agy/turn_success.ndjson")

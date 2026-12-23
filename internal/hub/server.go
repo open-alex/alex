@@ -525,7 +525,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		} else {
 			stay.CWD = req.CWD
 		}
-		node, cand, fallbackUsed, err = h.resolveTierCandidate(ctx, tierUsed, reqNodeName, reqHarness, req.Labels, stay, among)
+		node, cand, fallbackUsed, err = resolveNow(ctx, h, tierUsed, reqNodeName, reqHarness, req.Labels, stay, among)
 		if err != nil {
 			return SendResult{}, err
 		}
@@ -564,7 +564,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 			}
 		}
 
-		node, err = h.nodes.SelectNode(ctx, domain.NodeID(reqNodeName), reqHarness, req.Labels, among)
+		node, err = selectNow(ctx, h, domain.NodeID(reqNodeName), reqHarness, req.Labels, among)
 		if err != nil {
 			return SendResult{}, err
 		}
@@ -1466,7 +1466,7 @@ func (h *Hub) Handler() http.Handler {
 			return
 		}
 		for i := range list {
-			h.enrichNode(&list[i])
+			h.enrichNode(r.Context(), &list[i])
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"nodes": list})
 	})
@@ -1545,7 +1545,7 @@ func (h *Hub) Handler() http.Handler {
 		if len(parts) == 1 {
 			switch r.Method {
 			case http.MethodGet:
-				h.enrichNode(&node)
+				h.enrichNode(r.Context(), &node)
 				sessions, _ := h.store.ListSessionsByNode(r.Context(), node.ID, 25)
 				threadTitles := make(map[domain.ThreadID]string)
 				items := make([]nodeSessionItem, 0, len(sessions))
@@ -1585,7 +1585,7 @@ func (h *Hub) Handler() http.Handler {
 					return
 				}
 				updated, _ := h.store.GetNode(r.Context(), node.ID)
-				h.enrichNode(&updated)
+				h.enrichNode(r.Context(), &updated)
 				h.bus.Publish("node.updated", map[string]any{"node_id": updated.ID})
 				writeJSON(w, http.StatusOK, updated)
 			case http.MethodDelete:
@@ -1616,12 +1616,13 @@ func (h *Hub) Handler() http.Handler {
 				return
 			}
 			h.circuit.ResetNode(node.ID)
+			forgetRefusedModels(r.Context(), h, node)
 			updated, err := h.store.GetNode(r.Context(), node.ID)
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return
 			}
-			h.enrichNode(&updated)
+			h.enrichNode(r.Context(), &updated)
 			writeJSON(w, http.StatusOK, updated)
 			return
 		}

@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -37,6 +38,8 @@ type stopDevice struct {
 	looksUp chan struct{}       // holds back what it finds in a directory
 	dirs    []string            // the directories it has, if it can tell
 	runs    []domain.HarnessKind
+	// what it says about its executors when it connects, and when asked again
+	state, stateNow string
 
 	mu   sync.Mutex
 	conn *websocket.Conn
@@ -85,7 +88,7 @@ func (d *stopDevice) connect(active ...domain.SessionID) {
 	go d.read(c, ready)
 	var harnesses []domain.NodeHarness
 	for _, kind := range d.runs {
-		harnesses = append(harnesses, domain.NodeHarness{Harness: kind, Status: "ready"})
+		harnesses = append(harnesses, domain.NodeHarness{Harness: kind, Status: cmp.Or(d.state, "ready")})
 	}
 	d.send(protocol.WireMessage{ID: "register", Method: protocol.MethodNodeRegister}, protocol.NodeRegisterParams{
 		ProtocolVersion: version.ProtocolVersion, NodeName: deviceName(d.id), LastNodeEventSeq: d.seq, ActiveSessionIDs: active, WorkdirProbe: d.looksUp != nil || d.dirs != nil,
@@ -128,6 +131,8 @@ func (d *stopDevice) read(c *websocket.Conn, ready chan struct{}) {
 				d.send(protocol.WireMessage{ID: msg.ID, Result: msg.Params}, nil)
 			}()
 			continue
+		case msg.Method == protocol.MethodNodeRefreshCatalog && d.stateNow != "":
+			reply.Result = d.catalog(d.stateNow)
 		case msg.Method == protocol.MethodSteerTurn:
 			d.mu.Lock()
 			deaf, mute := d.deaf, d.mute

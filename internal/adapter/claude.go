@@ -176,7 +176,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 	var streamedText strings.Builder
 	tools := map[string]string{}
 	var partial bool
-	var gotResult bool
+	var gotResult, noModel bool
 	var answers []string // Claude speaks again once a command in the background is done
 	resolvedModel := req.Model
 	for sc.Scan() {
@@ -241,6 +241,9 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 				})
 			}
 		case "assistant":
+			if raw["parent_tool_use_id"] == nil {
+				noModel = raw["error"] == "model_not_found"
+			}
 			if msg, ok := raw["message"].(map[string]any); ok {
 				if arr, ok := msg["content"].([]any); ok {
 					for _, item := range arr {
@@ -339,6 +342,9 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 			}
 			if isErr {
 				errClass := classifyClaudeError(reason, lastText)
+				if noModel {
+					errClass = domain.ErrModel
+				}
 				_ = cmd.Wait()
 				if len(answers) > 0 {
 					c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "message", Text: strings.Join(answers, "\n\n")})

@@ -505,7 +505,7 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 			if status, _ := turn["status"].(string); status != "" && status != "completed" {
 				detail, _ := turn["error"].(map[string]any)
 				msg, _ := detail["message"].(string)
-				fail(domain.ErrProtocol, strings.TrimSpace("Codex "+status+" "+msg))
+				fail(codexClass(detail, domain.ErrProtocol), strings.TrimSpace("Codex "+status+" "+msg))
 				continue
 			}
 			txt := lastText.String()
@@ -520,14 +520,15 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 				continue
 			}
 			msgTxt, _ := params["message"].(string)
-			if detail, ok := params["error"].(map[string]any); ok && msgTxt == "" {
+			detail, _ := params["error"].(map[string]any)
+			if msgTxt == "" {
 				msgTxt, _ = detail["message"].(string)
 			}
 			cls := domain.ErrProtocol
 			if strings.Contains(strings.ToLower(msgTxt), "rate") || strings.Contains(msgTxt, "429") {
 				cls = domain.ErrRateLimit
 			}
-			fail(cls, msgTxt)
+			fail(codexClass(detail, cls), msgTxt)
 		}
 	}
 	reason := "Codex stream ended before the turn completed"
@@ -801,4 +802,13 @@ func computeCodexUsageDelta(cs *codexSession, tu map[string]any) (inTok, cached,
 		return 0, 0, 0, 0, false
 	}
 	return inTok, cached, cw, outTok, true
+}
+
+// codexClass goes by the code in a TurnError where Codex gives one that says
+// what to do next.
+func codexClass(report map[string]any, otherwise domain.ErrorClass) domain.ErrorClass {
+	if report["codexErrorInfo"] == "modelNotFound" {
+		return domain.ErrModel
+	}
+	return otherwise
 }

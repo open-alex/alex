@@ -14,6 +14,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/open-alex/alex/internal/adapter"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
@@ -473,7 +474,7 @@ func (nh *NodeHub) SendResolveApproval(ctx context.Context, nodeID domain.NodeID
 
 // RequestRefreshCatalog asks an online Node to re-probe its harness catalogs, updates SQLite, and returns the fresh list.
 func (nh *NodeHub) RequestRefreshCatalog(ctx context.Context, nodeID domain.NodeID) ([]domain.NodeHarness, error) {
-	raw, err := nh.callRPC(ctx, nodeID, protocol.MethodNodeRefreshCatalog, nil, 10*time.Second)
+	raw, err := nh.callRPC(ctx, nodeID, protocol.MethodNodeRefreshCatalog, nil, adapter.ListLimit+10*time.Second)
 	if err != nil {
 		return nil, fmt.Errorf("catalog refresh failed for node %q: %w", nodeID, err)
 	}

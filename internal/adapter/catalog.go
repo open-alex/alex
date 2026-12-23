@@ -21,6 +21,10 @@ var (
 	defaultFakeEfforts   = []string{"low", "medium", "high"}
 )
 
+// ListLimit is how long a CLI may take to list its models. "agy models" asks its
+// servers and takes over four seconds on a busy machine.
+const ListLimit = 12 * time.Second
+
 // CatalogToCapabilities wraps a HarnessCatalog into NodeHarness.Capabilities["catalog"].
 func CatalogToCapabilities(cat domain.HarnessCatalog) map[string]any {
 	return map[string]any{"catalog": cat}
@@ -59,8 +63,16 @@ func NormalizeAgyEffort(effort string) string {
 // not answer is reported with Stuck for its source.
 func ProbeHarnessCatalog(ctx context.Context, kind domain.HarnessKind, binPath string) domain.HarnessCatalog {
 	answers := make(chan bool, 1)
-	go func() { answers <- binPath == "" || Answers(ctx, binPath, StartLimit) }()
-	cat := probeCatalog(ctx, kind, binPath)
+	listing, giveUp := context.WithCancel(ctx)
+	defer giveUp()
+	go func() {
+		well := binPath == "" || Answers(ctx, binPath, StartLimit)
+		if !well {
+			giveUp()
+		}
+		answers <- well
+	}()
+	cat := probeCatalog(listing, kind, binPath)
 	if !<-answers {
 		cat.Source = Stuck
 	}
@@ -239,7 +251,7 @@ func probeCodexCatalog(ctx context.Context, binPath string) domain.HarnessCatalo
 		Source:           "codex_config_fallback",
 	}
 
-	probeCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	probeCtx, cancel := context.WithTimeout(ctx, ListLimit)
 	defer cancel()
 
 	cmd := exec.CommandContext(probeCtx, binPath, "app-server", "--stdio")
@@ -460,7 +472,7 @@ func ParseAgyModelsOutput(raw string) domain.HarnessCatalog {
 }
 
 func probeAgyCatalog(ctx context.Context, binPath string) domain.HarnessCatalog {
-	probeCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	probeCtx, cancel := context.WithTimeout(ctx, ListLimit)
 	defer cancel()
 	cmd := exec.CommandContext(probeCtx, binPath, "models")
 	StopWithTree(probeCtx, cmd)

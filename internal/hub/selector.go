@@ -42,19 +42,19 @@ func EffectiveNodeIsolation(n domain.Node) string {
 	return domain.IsolationL0
 }
 
-// IsHarnessReady reports whether node n exposes harness h in a routable ready state.
-// Unauthenticated ("needs_auth"), degraded ("degraded"), or unavailable harnesses are skipped.
+// IsHarnessReady reports whether node n can be given work for harness h. One that
+// is only "degraded" can: it did not list its models in time, and runs all the same.
 func IsHarnessReady(n domain.Node, h domain.HarnessKind) bool {
 	for _, nh := range n.Harnesses {
 		if nh.Harness != h {
 			continue
 		}
-		if nh.Status != "" && nh.Status != "ready" {
+		if nh.Status != "" && nh.Status != "ready" && nh.Status != domain.HealthDegraded {
 			return false
 		}
 		if nh.Health != nil {
 			switch nh.Health.State {
-			case domain.HealthNeedsAuth, domain.HealthDegraded, domain.HealthUnavailable:
+			case domain.HealthNeedsAuth, domain.HealthUnavailable:
 				return false
 			}
 		}
@@ -101,7 +101,13 @@ func SelectNodeForTask(nodes []domain.Node, isOnline func(domain.NodeID) bool, r
 		return domain.Node{}, unfit{whatIsMissing(nodes, isOnline, req, req.Harness)}
 	}
 
+	unlisted := func(n domain.Node) bool {
+		return slices.ContainsFunc(n.Harnesses, func(h domain.NodeHarness) bool { return h.Harness == req.Harness && h.Status == domain.HealthDegraded })
+	}
 	sort.Slice(candidates, func(i, j int) bool {
+		if a, b := unlisted(candidates[i]), unlisted(candidates[j]); a != b {
+			return b
+		}
 		if candidates[i].ActiveSlots != candidates[j].ActiveSlots {
 			return candidates[i].ActiveSlots < candidates[j].ActiveSlots
 		}

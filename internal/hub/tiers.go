@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -299,7 +300,7 @@ func (h *Hub) resolveTierCandidateExcluding(
 				if excludeNode != "" && n.ID == excludeNode && wantHarness == excludeHarness {
 					continue
 				}
-				if pass == 0 && n.ID != stay.NodeID || pass == 1 && h.circuit != nil && h.circuit.IsBlocked(n.ID, wantHarness) {
+				if pass == 0 && n.ID != stay.NodeID || pass == 1 && h.circuit != nil && (h.circuit.IsBlocked(n.ID, wantHarness) || slices.Contains(refusedModels(ctx, h, n.ID, wantHarness), cand.Model)) {
 					continue
 				}
 				if n.ID == stay.NodeID {
@@ -338,7 +339,7 @@ func canonicalEffort(raw string) string {
 	return ""
 }
 
-func (h *Hub) enrichNode(n *domain.Node) {
+func (h *Hub) enrichNode(ctx context.Context, n *domain.Node) {
 	if h.nodes.IsOnline(n.ID) {
 		n.Status = domain.NodeOnline
 	} else {
@@ -348,6 +349,11 @@ func (h *Hub) enrichNode(n *domain.Node) {
 	slots := h.slots.Status(n.ID)
 	n.ActiveSlots, n.SlotCap = slots.Active, slots.SlotCap
 	for i := range n.Harnesses {
+		if refused := refusedModels(ctx, h, n.ID, n.Harnesses[i].Harness); len(refused) > 0 {
+			more := map[string]any{"refused_models": refused}
+			maps.Copy(more, n.Harnesses[i].Capabilities)
+			n.Harnesses[i].Capabilities = more
+		}
 		switch n.Harnesses[i].Status {
 		case "needs_auth":
 			n.Harnesses[i].Health = &domain.HarnessHealth{

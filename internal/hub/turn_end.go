@@ -57,6 +57,9 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 		_ = json.Unmarshal(ev.Payload, &p)
 		missionErrMsg, class = p.Message, domain.ErrorClass(p.ErrorClass)
 		h.circuit.RecordFailure(sess.NodeID, sess.Harness, class, p.Message)
+		if class == domain.ErrModel {
+			noteModel(ctx, h, sess, true)
+		}
 		h.bus.Publish("node.updated", map[string]any{"node_id": sess.NodeID})
 		if class == domain.ErrRateLimit || class == domain.ErrQuotaExhaust {
 			st = domain.SessionPausedQuota
@@ -86,6 +89,7 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 		}
 		h.mu.Unlock()
 	default:
+		noteModel(ctx, h, sess, false)
 		if h.circuit.RecordSuccess(sess.NodeID, sess.Harness) {
 			h.bus.Publish("node.updated", map[string]any{"node_id": sess.NodeID})
 		}
