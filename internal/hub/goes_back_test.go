@@ -135,6 +135,27 @@ func TestTheOwnerKeepsTheModelHeHad(t *testing.T) {
 	}
 }
 
+// His words do not go into a turn of theirs in a session of their own. They wait
+// for his.
+func TestTheOwnerAddsNothingToASessionOfOthers(t *testing.T) {
+	h, cmds := ownerSite(t)
+	_, his := says(t, h, cmds, viaLocal, "好的", map[string]string{"prompt": "整理值班手册", "cwd": "/work/other", "model": "gpt-mine"})
+	tid := string(his.ThreadID)
+	speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "看看做到哪了", "thread_id": tid, "model": "gpt-theirs"}, noOwner)
+	theirs := nextDispatch(t, cmds)
+	if err := h.store.UpdateSessionStatusOnly(t.Context(), theirs.SessionID, domain.SessionRunning); err != nil {
+		t.Fatal(err)
+	}
+	now := shownIn(t, h, his.ThreadID)
+	if res := speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "目录也重排一下", "thread_id": tid, "model": now.Model, "cwd": now.CWD, "permission_mode": string(now.PermissionMode)}, viaLocal); theirs.SessionID == his.SessionID || !res.Held || res.Steered {
+		t.Fatalf("%+v", res)
+	}
+	answers(t, h, theirs, "做到第三章")
+	if cmd := nextDispatch(t, cmds); cmd.SessionID != his.SessionID || cmd.UserPrompt != "目录也重排一下" || cmd.Model != "gpt-mine" {
+		t.Fatalf("%s, not %s: %q with %s", cmd.SessionID, his.SessionID, cmd.UserPrompt, cmd.Model)
+	}
+}
+
 // What the new session is told says who said what. Somebody else can neither set
 // what it is all about nor have the owner's words left behind.
 func TestAHandoverKeepsOthersApart(t *testing.T) {

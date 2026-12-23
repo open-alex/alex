@@ -69,6 +69,13 @@ func goesBack(ctx context.Context, h *Hub, req *SendRequest) error {
 	return h.store.TakeUp(ctx, his)
 }
 
+// joins tells whether a sentence may go into the turn that a session is at. What
+// the owner says does not go into one of theirs, but to his own session after it.
+func joins(ctx context.Context, h *Hub, req SendRequest, last domain.Session) bool {
+	his, err := h.store.AsideFrom(ctx, last.ID)
+	return err == nil && (his == "" || byOthers(ctx, h, req))
+}
+
 // aModel is one that says something in another conversation. While it carries out
 // what the owner said, it may add to a turn of his that is under way. What comes
 // of it is checked and committed with that turn. For anybody else it speaks in
