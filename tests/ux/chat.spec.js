@@ -47,7 +47,7 @@ for (const decision of ["批准", "拒绝"]) {
 }
 
 for (const width of [1440, 390]) {
-  test("审批写明有效到几点，任务停下后收走并说明没有执行 " + width, async ({ page, request }) => {
+  test("审批写明有效到几点，叫停后收走并说明没有执行 " + width, async ({ page, request }) => {
     await page.setViewportSize({ width, height: 844 });
     await send(page, "推送发布分支 [FAKE:APPROVAL]");
     const thread = page.url().split("/").pop();
@@ -66,12 +66,12 @@ for (const width of [1440, 390]) {
     expect((await request.post("/api/v1/threads/" + thread + "/interrupt", { data: { session_id: session.ID } })).ok()).toBeTruthy();
     await expect(card).toHaveCount(0);
     const notice = page.locator("[data-system-notice]").filter({ hasText: "没有执行" });
-    await expect(notice).toHaveText("任务已停下，等你批准的「git push origin main」没有执行。要继续就直接说。");
+    await expect(notice).toHaveText("已叫停，等你批准的「git push origin main」没有执行。要继续就直接说。");
     await capture(page, "retired");
     await expect.poll(async () => (await (await request.get("/api/v1/status")).json()).pending_approvals).toBe(0);
     const late = await request.post("/api/v1/approvals/" + approval.ID + "/resolve", { data: { approved: true } });
     expect(late.status()).toBe(410);
-    expect(await late.text()).toContain("没有执行");
+    expect(await late.text()).toContain("这一轮已经停止，这一步没有执行");
   });
 }
 

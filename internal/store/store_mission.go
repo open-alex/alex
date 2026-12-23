@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
@@ -655,6 +656,7 @@ func (s *Store) CreateApproval(ctx context.Context, a domain.Approval) (domain.A
 var (
 	ErrApprovalClosed  = errors.New("审批已经处理过了")
 	ErrApprovalExpired = errors.New("审批已失效，没有执行；要继续就在对话里直接说")
+	ErrApprovalStopped = errors.New("这一轮已经停止，这一步没有执行；要继续就在对话里直接说")
 )
 
 func (s *Store) ResolveApproval(ctx context.Context, id domain.ApprovalID, status domain.ApprovalStatus, resolver string) error {
@@ -707,16 +709,40 @@ func (s *Store) ExpireApproval(ctx context.Context, id domain.ApprovalID, seen d
 	return n == 1, err
 }
 
+// MarkHeard notes that the device has confirmed an answer, whatever it did with it.
+func (s *Store) MarkHeard(ctx context.Context, id domain.ApprovalID, now time.Time) error {
+	_, err := s.writer.ExecContext(ctx, `UPDATE approvals SET heard_at=? WHERE id=? AND heard_at=''`, now.UTC().Format(time.RFC3339Nano), id)
+	return err
+}
+
+// DropRefusals is for a turn that is over: nobody waits to be told no any more.
+func (s *Store) DropRefusals(ctx context.Context, sid domain.SessionID, now time.Time) error {
+	_, err := s.writer.ExecContext(ctx, `UPDATE approvals SET heard_at=? WHERE session_id=? AND heard_at='' AND status IN ('denied','expired')`, now.UTC().Format(time.RFC3339Nano), sid)
+	return err
+}
+
 func (s *Store) ListApprovals(ctx context.Context, status string) ([]domain.Approval, error) {
 	return s.approvals(ctx, `?1='' OR status=?1`, status)
 }
 
 func (s *Store) SessionApprovals(ctx context.Context, sid domain.SessionID) ([]domain.Approval, error) {
-	return s.approvals(ctx, `session_id=?`, string(sid))
+	return s.approvals(ctx, `session_id=?`, sid)
 }
 
-func (s *Store) approvals(ctx context.Context, where, arg string) ([]domain.Approval, error) {
-	rows, err := s.reader.QueryContext(ctx, `SELECT id, session_id, thread_id, node_id, kind, payload_json, status, resolver, expires_at, created_at, COALESCE(resolved_at, '')
+// OwedAnswers lists what a device has not confirmed, oldest first, of one session
+// or of all if sid is empty. A turn that has finished may have acted on an
+// approval whose confirmation got lost, so that one is still owed. A turn the
+// owner stopped is owed nothing: the stop outranks every answer.
+func (s *Store) OwedAnswers(ctx context.Context, sid domain.SessionID) ([]domain.Approval, error) {
+	list, err := s.approvals(ctx, `(?1='' OR session_id=?1) AND resolved_at IS NOT NULL AND heard_at='' AND id NOT LIKE 'ask!_%' ESCAPE '!'
+ AND EXISTS (SELECT 1 FROM sessions s WHERE s.id=approvals.session_id AND s.status IN ('starting','running','waiting_approval','completed'))
+ AND NOT EXISTS (SELECT 1 FROM instructions i WHERE i.session_id=approvals.session_id AND i.delivery='sent' AND json_extract(i.item,'$.stop_requested_at') IS NOT NULL)`, sid)
+	slices.Reverse(list)
+	return list, err
+}
+
+func (s *Store) approvals(ctx context.Context, where string, arg any) ([]domain.Approval, error) {
+	rows, err := s.reader.QueryContext(ctx, `SELECT id, session_id, thread_id, node_id, kind, payload_json, status, resolver, expires_at, created_at, COALESCE(resolved_at, ''), heard_at<>''
 		FROM approvals WHERE `+where+` ORDER BY created_at DESC`, arg)
 	if err != nil {
 		return nil, err
@@ -726,7 +752,7 @@ func (s *Store) approvals(ctx context.Context, where, arg string) ([]domain.Appr
 	for rows.Next() {
 		var a domain.Approval
 		var id, sid, tid, nid, kind, st, exp, cAt, rAt string
-		if err := rows.Scan(&id, &sid, &tid, &nid, &kind, &a.Payload, &st, &a.Resolver, &exp, &cAt, &rAt); err != nil {
+		if err := rows.Scan(&id, &sid, &tid, &nid, &kind, &a.Payload, &st, &a.Resolver, &exp, &cAt, &rAt, &a.Heard); err != nil {
 			return nil, err
 		}
 		a.ID = domain.ApprovalID(id)

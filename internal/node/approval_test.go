@@ -183,7 +183,10 @@ func TestClaudeWaitsForTheOwner(t *testing.T) {
 			if _, said := hub.event(protocol.EventAssistantMessage); !strings.HasPrefix(said["text"].(string), tc.want) {
 				t.Fatalf("Claude was told %v, want %s", said["text"], tc.want)
 			}
-			if msg := hub.reply(hub.answer(id, true)); msg.Error == nil {
+			if msg := hub.reply(hub.answer(id, tc.approve)); msg.Error != nil {
+				t.Fatalf("the same answer once more, for its confirmation was lost: %+v", msg.Error)
+			}
+			if msg := hub.reply(hub.answer("apr_unknown", true)); msg.Error == nil {
 				t.Fatal("an answer nobody waits for was reported as delivered")
 			}
 		})
@@ -219,6 +222,43 @@ func TestStopWhileClaudeIsAsking(t *testing.T) {
 	}
 }
 
+// Stopping outranks approving. Whichever comes first, nothing asked in a stopped
+// turn is done, and the Hub is told so.
+func TestStopOutranksApproval(t *testing.T) {
+	t.Parallel()
+	for name, stopFirst := range map[string]bool{"stop, then approve": true, "approve, then stop": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			for range 3 { // the two are on the wire back to back
+				_, hub := connectClaude(t, t.Context(), playing(t, "claude"), playing(t, "shim"))
+				hub.say("cmd_ask")
+				id, _ := hub.waitAsked()
+				var stopped, answered string
+				if stopFirst {
+					stopped, answered = hub.stop("ses"), hub.answer(id, true)
+				} else {
+					answered, stopped = hub.answer(id, true), hub.stop("ses")
+				}
+				replies := map[string]*protocol.WireError{}
+				for range 2 {
+					msg := hub.wait("an answer", func(msg protocol.WireMessage) bool { return msg.Method == "" })
+					replies[msg.ID] = msg.Error
+				}
+				if replies[stopped] != nil {
+					t.Fatalf("stop was refused: %+v", replies[stopped])
+				}
+				if stopFirst != (replies[answered] != nil) {
+					t.Fatalf("the approval was answered with %+v", replies[answered])
+				}
+				kind, end := hub.event(protocol.EventSessionError, protocol.EventSessionCompleted, protocol.EventAssistantMessage)
+				if stopFirst && (kind != protocol.EventSessionError || end["stopped"] != true) {
+					t.Fatalf("it was carried out after the stop: %s %v", kind, end)
+				}
+			}
+		})
+	}
+}
+
 func paused(d *Daemon) bool {
 	d.watchdog.mu.Lock()
 	defer d.watchdog.mu.Unlock()
@@ -241,5 +281,11 @@ func TestAddedWordsAreAnswered(t *testing.T) {
 	hub.event(protocol.EventSessionStarted)
 	if err := add("ses"); err == nil || err.Code == protocol.CodeNotRunning {
 		t.Fatalf("Claude does not hear words added midway, got %+v", err)
+	}
+	for range 2 { // the same request once more is no more true than the first time
+		id := hub.send(protocol.MethodSteerTurn, protocol.SteerTurnParams{CommandID: "cmd_again", SessionID: "ses", Prompt: "顺便把标题改短"})
+		if msg := hub.reply(id); msg.Error == nil {
+			t.Fatal("words that never arrived were reported as taken in")
+		}
 	}
 }

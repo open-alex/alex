@@ -70,6 +70,7 @@ type NodeHub struct {
 	onEvent      EventHandler
 	onNodeChange func(ctx context.Context, nodeID domain.NodeID, online bool)
 	onReconcile  func(ctx context.Context, nodeID domain.NodeID, activeIDs []domain.SessionID)
+	onAnswer     func(ctx context.Context, conn *nodeConn, id string, refused *protocol.WireError) // to a request nobody waits on
 
 	mu         sync.RWMutex
 	conns      map[domain.NodeID]*nodeConn
@@ -259,6 +260,8 @@ func (nh *NodeHub) handleMessage(ctx context.Context, nc *nodeConn, nodeID domai
 		if ok {
 			w.ch <- rpcReply{result: msg.Result, err: msg.Error}
 			close(w.ch)
+		} else if nh.onAnswer != nil {
+			nh.onAnswer(ctx, nc, msg.ID, msg.Error)
 		}
 		return
 	}
@@ -425,19 +428,26 @@ func (nh *NodeHub) managedCodex(id domain.NodeID) bool {
 }
 
 func (nh *NodeHub) SendDispatch(ctx context.Context, nodeID domain.NodeID, p protocol.DispatchCommandParams) error {
-	return nh.sendMethod(ctx, nodeID, protocol.MethodDispatchCommand, p)
+	return nh.sendMethod(ctx, nodeID, domain.NewID("rpc"), protocol.MethodDispatchCommand, p)
 }
 
+// SendSteer returns once the device has said whether the turn took the words in.
 func (nh *NodeHub) SendSteer(ctx context.Context, nodeID domain.NodeID, p protocol.SteerTurnParams) error {
-	return nh.sendMethod(ctx, nodeID, protocol.MethodSteerTurn, p)
+	if ctx.Value(nodeReadLoopKey{}) == nodeID { // the reply arrives on this very loop
+		return nh.sendMethod(ctx, nodeID, domain.NewID("rpc"), protocol.MethodSteerTurn, p)
+	}
+	_, err := nh.callRPC(ctx, nodeID, protocol.MethodSteerTurn, p, steerReply)
+	return err
 }
 
 func (nh *NodeHub) SendInterrupt(ctx context.Context, nodeID domain.NodeID, p protocol.InterruptTurnParams) error {
-	return nh.sendMethod(ctx, nodeID, protocol.MethodInterruptTurn, p)
+	return nh.sendMethod(ctx, nodeID, domain.NewID("rpc"), protocol.MethodInterruptTurn, p)
 }
 
+// SendResolveApproval does not wait. The reply carries the approval's own ID, so
+// it still counts when it arrives late.
 func (nh *NodeHub) SendResolveApproval(ctx context.Context, nodeID domain.NodeID, p protocol.ResolveApprovalParams) error {
-	return nh.sendMethod(ctx, nodeID, protocol.MethodResolveApproval, p)
+	return nh.sendMethod(ctx, nodeID, string(p.ApprovalID), protocol.MethodResolveApproval, p)
 }
 
 // RequestRefreshCatalog asks an online Node to re-probe its harness catalogs, updates SQLite, and returns the fresh list.
@@ -604,7 +614,7 @@ func (nh *NodeHub) dropPendingRPC(rpcID string) {
 	nh.mu.Unlock()
 }
 
-func (nh *NodeHub) sendMethod(ctx context.Context, nodeID domain.NodeID, method string, payload any) error {
+func (nh *NodeHub) sendMethod(ctx context.Context, nodeID domain.NodeID, id, method string, payload any) error {
 	nh.mu.RLock()
 	nc, ok := nh.conns[nodeID]
 	managed := ok && nc.managedCodex
@@ -621,7 +631,7 @@ func (nh *NodeHub) sendMethod(ctx context.Context, nodeID domain.NodeID, method 
 		return err
 	}
 	if err := nc.send(ctx, protocol.WireMessage{
-		ID:     domain.NewID("rpc"),
+		ID:     id,
 		Method: method,
 		Params: b,
 	}); err != nil {

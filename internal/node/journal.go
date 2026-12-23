@@ -3,12 +3,15 @@ package node
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"time"
 
 	_ "modernc.org/sqlite"
+
+	"github.com/open-alex/alex/internal/domain"
 )
 
 const journalSchema = `
@@ -92,6 +95,22 @@ func (j *Journal) TryRecordInboundCommand(ctx context.Context, commandID, sessio
 		return false, err
 	}
 	return n == 0, nil
+}
+
+// once carries a request out the first time its ID arrives. The Hub repeats one
+// whose reply got lost, and a repeat of what worked is answered the same way. One
+// that failed was not carried out, so its ID is free again.
+func (j *Journal) once(ctx context.Context, id string, sid domain.SessionID, kind string, do func() error) error {
+	dup, err := j.TryRecordInboundCommand(ctx, id, string(sid), kind)
+	if err != nil || dup {
+		return err
+	}
+	if err = do(); err != nil {
+		if _, e := j.db.ExecContext(context.WithoutCancel(ctx), `DELETE FROM inbound_commands WHERE command_id=?`, id); e != nil {
+			return errors.Join(err, e)
+		}
+	}
+	return err
 }
 
 func (j *Journal) AppendOutboundEvent(ctx context.Context, sessionID, eventType, payloadJSON string) (int64, error) {

@@ -512,6 +512,7 @@ type Approval struct {
 	ExpiresAt  time.Time
 	CreatedAt  time.Time
 	ResolvedAt *time.Time
+	Heard      bool `json:"-"` // the device has confirmed the answer
 }
 
 // ToolRun persists a bounded, redacted execution trace entry for command, file,

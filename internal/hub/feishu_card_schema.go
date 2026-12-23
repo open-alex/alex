@@ -855,6 +855,9 @@ func assembleFeishuResolvedApprovalCard(res FeishuApprovalResolution, p feishuPr
 	if res.Approval.Status == domain.ApprovalExpired {
 		// Nobody decided this one, so naming a person or a channel would mislead.
 		statusLabel, via, note = "已失效", "", cmp.Or(note, "没有执行，要继续就直接说")
+		if res.Approval.Resolver == "stopped" {
+			statusLabel = "已停止"
+		}
 	} else if res.Approved {
 		statusLabel = "已批准"
 	}

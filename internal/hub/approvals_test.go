@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -29,6 +30,7 @@ type approvalRig struct {
 	sess domain.Session
 	seq  int64
 	late *protocol.NodeEventParams // journaled while cut off, replayed by the next connect
+	deaf *protocol.WireError       // what the next device says to an answer, if it does not take it
 }
 
 func newApprovalRig(t *testing.T) *approvalRig {
@@ -159,10 +161,11 @@ func (r *approvalRig) waiting() int {
 
 // device is a bare connection, so a test counts exactly what the Hub wrote to it.
 type device struct {
-	r    *approvalRig
-	conn *websocket.Conn
-	got  chan protocol.ResolveApprovalParams
-	pong chan struct{}
+	r      *approvalRig
+	conn   *websocket.Conn
+	got    chan protocol.ResolveApprovalParams
+	pong   chan struct{}
+	asleep atomic.Bool // what the Hub writes is lost, and the Hub does not know
 }
 
 func (r *approvalRig) connect(active ...domain.SessionID) *device {
@@ -177,6 +180,7 @@ func (r *approvalRig) connect(active ...domain.SessionID) *device {
 	}
 	d := &device{r: r, conn: c, got: make(chan protocol.ResolveApprovalParams, 16), pong: make(chan struct{}, 16)}
 	r.Cleanup(func() { _ = c.CloseNow() })
+	deaf := r.deaf
 	go func() {
 		for {
 			_, raw, err := c.Read(r.Context())
@@ -192,6 +196,14 @@ func (r *approvalRig) connect(active ...domain.SessionID) *device {
 				if json.Unmarshal(msg.Params, &p) == nil {
 					d.got <- p
 				}
+				if !d.asleep.Load() {
+					reply, _ := json.Marshal(protocol.WireMessage{JSONRPC: "2.0", ID: msg.ID, Result: json.RawMessage(`{"ok":true}`), Error: deaf})
+					_ = c.Write(r.Context(), websocket.MessageText, reply)
+				}
+			}
+			if msg.Method == protocol.MethodInterruptTurn {
+				reply, _ := json.Marshal(protocol.WireMessage{JSONRPC: "2.0", ID: msg.ID, Result: json.RawMessage(`{"ok":true}`)})
+				_ = c.Write(r.Context(), websocket.MessageText, reply)
 			}
 			if msg.Method == "" {
 				d.pong <- struct{}{}
@@ -241,6 +253,7 @@ func (d *device) beat(active ...domain.SessionID) {
 func (d *device) decisions() []protocol.ResolveApprovalParams {
 	d.r.Helper()
 	d.beat(d.r.sess.ID)
+	d.beat(d.r.sess.ID) // the Hub has read the reply to what came with the first one
 	var out []protocol.ResolveApprovalParams
 	for {
 		select {
@@ -336,7 +349,7 @@ func TestStoppedTurnRetiresItsApproval(t *testing.T) {
 // Built-in tools ask and end their turn; the owner answers afterwards.
 func TestFinishedTurnKeepsItsRequest(t *testing.T) {
 	r := newApprovalRig(t)
-	_, err := r.h.store.CreateApproval(t.Context(), domain.Approval{SessionID: r.sess.ID, ThreadID: r.th.ID, NodeID: "nod_laptop", Kind: domain.ApprovalPlanConfirm, Payload: "要不要现在合并", CreatedAt: r.now})
+	_, err := r.h.store.CreateApproval(t.Context(), domain.Approval{ID: "ask_merge", SessionID: r.sess.ID, ThreadID: r.th.ID, NodeID: "nod_laptop", Kind: domain.ApprovalPlanConfirm, Payload: "要不要现在合并", CreatedAt: r.now})
 	if err != nil {
 		t.Fatal(err)
 	}

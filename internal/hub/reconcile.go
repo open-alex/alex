@@ -105,7 +105,7 @@ func (h *Hub) reconcileSingleOrphan(ctx context.Context, sess domain.Session, re
 		})
 		closeFeishuTurn(ctx, h, th.ID, sess.ID, "", feishuResultUnknown, feishuGroupResultUnknown)
 	}
-	retireApprovals(ctx, h, sess, domain.SessionOutcomeUnknown)
+	retireApprovals(ctx, h, sess.ID, domain.SessionOutcomeUnknown)
 	h.bus.Publish("session.reconciled", map[string]any{
 		"session_id": sess.ID,
 		"thread_id":  sess.ThreadID,

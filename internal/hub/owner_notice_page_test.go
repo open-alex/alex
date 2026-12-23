@@ -143,8 +143,11 @@ func TestFeishuPageDropsAnOldSendingError(t *testing.T) {
 		t.Fatalf("setup: %+v", got)
 	}
 	r.finish(res)
+	tries := len(r.cards())
 	r.wait(time.Minute)
-	r.sees("把发布分支推上去", "只在网页提醒", false)
+	if body := r.web("GET", "/api/v1/progress", nil).Body.String(); len(r.cards()) != tries || !strings.Contains(body, `"owner":[]`) {
+		t.Fatalf("%d tries, then %d: %s", tries, len(r.cards()), body)
+	}
 }
 
 func TestFeishuPageSaysFeishuIsOutOfReach(t *testing.T) {

@@ -378,9 +378,14 @@ func setupFeishuHubWithDispatch(t *testing.T, mock *mockFeishuOpenAPI, showProce
 			if err != nil {
 				return
 			}
+			var msg protocol.WireMessage
+			known := json.Unmarshal(raw, &msg) == nil
+			if known && msg.Method == protocol.MethodSteerTurn {
+				reply, _ := json.Marshal(protocol.WireMessage{JSONRPC: "2.0", ID: msg.ID, Result: json.RawMessage(`{"ok":true}`)})
+				_ = c.Write(r.Context(), websocket.MessageText, reply)
+			}
 			if dispatch != nil {
-				var msg protocol.WireMessage
-				if json.Unmarshal(raw, &msg) == nil && msg.Method == protocol.MethodDispatchCommand {
+				if known && msg.Method == protocol.MethodDispatchCommand {
 					var cmd protocol.DispatchCommandParams
 					if json.Unmarshal(msg.Params, &cmd) == nil {
 						select {
@@ -412,7 +417,20 @@ func setupFeishuHubWithDispatch(t *testing.T, mock *mockFeishuOpenAPI, showProce
 	}); err != nil {
 		t.Fatalf("UpsertNode: %v", err)
 	}
-	h.nodes.attachConn("nod_test", &nodeConn{nodeID: "nod_test", conn: wsConn})
+	device := &nodeConn{nodeID: "nod_test", conn: wsConn}
+	h.nodes.attachConn("nod_test", device)
+	go func() {
+		for {
+			_, raw, err := wsConn.Read(ctx)
+			if err != nil {
+				return
+			}
+			var msg protocol.WireMessage
+			if json.Unmarshal(raw, &msg) == nil {
+				h.nodes.handleMessage(ctx, device, "nod_test", msg)
+			}
+		}
+	}()
 
 	sp := showProcess
 	_, err = h.SaveFeishuConfigWithSecret(ctx, domain.FeishuConfig{

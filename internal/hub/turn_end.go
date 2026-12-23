@@ -97,7 +97,7 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 		return err
 	}
 	_ = h.store.UpdateSessionStatus(ctx, sess.ID, st, "", "", "")
-	retireApprovals(ctx, h, sess, st)
+	retireApprovals(ctx, h, sess.ID, st)
 	_, _ = h.store.FinalizeRunningToolRuns(ctx, sess.ID, toolFinal, h.now())
 	_ = h.store.UpdateThreadState(ctx, sess.ID, domain.SlotReleased, thStatus)
 	h.releaseWorkdir(sess.ID)
@@ -253,7 +253,7 @@ func (h *Hub) DetachSession(ctx context.Context, sessionID domain.SessionID, rea
 		Direction:  "outbound",
 		Content:    msg,
 	})
-	retireApprovals(ctx, h, sess, domain.SessionDetachedExternal)
+	retireApprovals(ctx, h, sess.ID, domain.SessionDetachedExternal)
 	sess.Status = domain.SessionDetachedExternal
 	h.bus.Publish("session.detached", map[string]any{
 		"session_id": sess.ID,
