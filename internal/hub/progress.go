@@ -39,6 +39,7 @@ type ProgressItem struct {
 	// of it he saw, and what he named as proof that it is done.
 	Revision int      `json:"revision,omitempty"`
 	Criteria []string `json:"criteria,omitempty"`
+	Holds    []string `json:"holds,omitempty"` // what waits for this one to be done
 }
 type Progress struct {
 	Conditions  []WaitInfo     `json:"conditions"`
@@ -80,10 +81,14 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 	if e != nil {
 		return p, e
 	}
+	awaited := make(map[domain.MissionID]bool)
 	waitByID := make(map[domain.TriggerID]WaitInfo)
 	latestWait := make(map[domain.MissionID]WaitInfo)
 	for _, item := range p.Conditions {
 		waitByID[item.ID] = item
+		if item.State == "waiting" {
+			awaited[item.DependsOn] = true
+		}
 		if _, ok := latestWait[item.Mission]; !ok {
 			latestWait[item.Mission] = item
 		}
@@ -283,6 +288,10 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 			r.Phase, r.Detail = "idle", say.T("你停止了上一轮，还没有安排下一步。")
 			p.Idle = append(p.Idle, r)
 		case c.Job == nil && len(c.Evidence) == 0 && (c.AskAt.IsZero() || c.Phase == "working") && onlyReplied(ctx, h, r.Thread, current):
+			if awaited[m.ID] { // the next one starts from it, and nobody but the owner can tell whether it may
+				p.Owner = append(p.Owner, askWhetherDone(ctx, h, m, r, say.T("已收到回复，没有独立检查过")))
+				continue
+			}
 			// A reply is not an approval request. Preserve the unfinished
 			// mission and its handover without claiming verified delivery.
 			r.Phase, r.Generation = "replied", ""
@@ -340,6 +349,7 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 			p.Owner = append(p.Owner, f.ProgressItem)
 		}
 	}
+	sayWhatHolds(&p, missions)
 	// A request to go ahead holds up a turn right now, so it comes first.
 	slices.SortStableFunc(p.Owner, func(a, b ProgressItem) int {
 		if (a.Approval != "") != (b.Approval != "") {

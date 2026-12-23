@@ -379,3 +379,89 @@ func TestWorkShowsItsStartAndStep(t *testing.T) {
 		t.Errorf("%+v", it)
 	}
 }
+
+// When something waits for a task that waits for the owner, both say so. A
+// reply nobody checked is enough of an end for a task by itself, but not when
+// the next one starts from it.
+func TestWaitSaysWhoHoldsItUp(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		phase string
+		says  string
+		ends  func(*testing.T, *Hub, protocol.DispatchCommandParams, domain.MissionID)
+	}{
+		{"检查通过", "confirm", "「做完接口」在等你确认做完", func(t *testing.T, h *Hub, cmd protocol.DispatchCommandParams, mid domain.MissionID) {
+			changed(t, h, cmd)
+			finishReply(t, h, cmd)
+			passes(t, h, mid)
+		}},
+		{"只有回答", "confirm", "「做完接口」在等你确认做完", func(t *testing.T, h *Hub, cmd protocol.DispatchCommandParams, _ domain.MissionID) {
+			finishReply(t, h, cmd)
+		}},
+		{"没做完", "failed", "「做完接口」没做完，在等你处理", func(t *testing.T, h *Hub, cmd protocol.DispatchCommandParams, _ domain.MissionID) {
+			fails(t, h, cmd, domain.ErrAPI5xx, "503")
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, cmds := ownerSite(t)
+			say := func(prompt string, ask map[string]any) (protocol.DispatchCommandParams, domain.MissionID) {
+				speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": prompt}, viaLocal)
+				cmd := nextDispatch(t, cmds)
+				return cmd, domain.MissionID(asks(t, h, cmd, ask)["mission_id"].(string))
+			}
+			cmd, first := say("接口你来做完", map[string]any{"action": "goal", "goal": "做完接口", "milestones": []string{"接口改完"}})
+			tc.ends(t, h, cmd, first)
+			h.tickControls(t.Context())
+			cmd, second := say("接口做完后部署", map[string]any{"action": "wait", "until": "mission", "mission_id": string(first), "then": "部署到演练站"})
+			finishReply(t, h, cmd)
+			h.tickControls(t.Context())
+
+			lanes, before := placed(t, h, ofMission(first))
+			if strings.Join(lanes, "、") != "等你" || before.Phase != tc.phase || len(before.Holds) != 1 || !strings.Contains(before.Holds[0], "部署") {
+				t.Fatalf("%v %+v", lanes, before)
+			}
+			lanes, after := placed(t, h, ofMission(second))
+			if strings.Join(lanes, "、") != "等条件" || !strings.Contains(after.Detail, tc.says) {
+				t.Fatalf("%v %+v", lanes, after)
+			}
+			if c := board(t, h).Conditions; len(c) != 1 || c[0].Note != tc.says {
+				t.Fatalf("%+v", c)
+			}
+			if tc.phase != "confirm" {
+				return
+			}
+			if before.Revision != 1 || !slices.Equal(before.Criteria, []string{"接口改完"}) || before.Generation == "" {
+				t.Fatalf("nothing to confirm it with: %+v", before)
+			}
+			if w := webCall(t, h, "POST", "/api/v1/missions/"+string(first)+"/workspace", map[string]any{"revision": before.Revision, "action": "complete", "checked": []int{0}}, viaDomain); w.Code != http.StatusOK {
+				t.Fatal(w.Code, w.Body)
+			}
+			setTestNow(h, h.now().Add(2*conditionInterval))
+			h.tickControls(t.Context())
+			if next := nextDispatch(t, cmds); !strings.Contains(next.UserPrompt, "部署到演练站") {
+				t.Fatalf("%+v", next)
+			}
+		})
+	}
+}
+
+// The owner can also say what comes next instead.
+func TestConfirmTakesAnInstructionToo(t *testing.T) {
+	h, cmds := ownerSite(t)
+	speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "接口你来做完"}, viaLocal)
+	cmd := nextDispatch(t, cmds)
+	mid := domain.MissionID(asks(t, h, cmd, map[string]any{"action": "goal", "goal": "做完接口"})["mission_id"].(string))
+	finishReply(t, h, cmd)
+	h.tickControls(t.Context())
+	speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "接口做完后部署"}, viaLocal)
+	next := nextDispatch(t, cmds)
+	asks(t, h, next, map[string]any{"action": "wait", "until": "mission", "mission_id": string(mid), "then": "部署到演练站"})
+	finishReply(t, h, next)
+	_, it := placed(t, h, ofMission(mid))
+	if w := webCall(t, h, "POST", "/api/v1/missions/"+string(mid)+"/answer", map[string]any{"generation": it.Generation, "instruction": "再补上分页"}, nil); w.Code != http.StatusOK {
+		t.Fatal(w.Code, w.Body)
+	}
+	if again := nextDispatch(t, cmds); again.ThreadID != cmd.ThreadID || !strings.Contains(again.UserPrompt, "再补上分页") {
+		t.Fatalf("%+v", again)
+	}
+}

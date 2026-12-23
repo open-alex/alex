@@ -492,7 +492,8 @@ func (h *Hub) answerControl(ctx context.Context, mid domain.MissionID, q ownerAn
 		}
 		return c.Detail, err
 	}
-	if !c.Asked && (c.AskAt.IsZero() || now.Before(c.AskAt)) {
+	ended := c.Phase == "review" && c.WaitID == "" // nothing runs that an instruction could cut short
+	if !c.Asked && !ended && (c.AskAt.IsZero() || now.Before(c.AskAt)) {
 		return "", store.ErrStaleControl
 	}
 	if q.WaitSeconds != 0 {
