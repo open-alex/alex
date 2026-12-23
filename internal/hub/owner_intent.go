@@ -64,7 +64,7 @@ func (h *Hub) projectPolicy(w http.ResponseWriter, r *http.Request) {
 // copied quotes and automation payloads cannot grant control of a project.
 func (h *Hub) submitWeb(r *http.Request, req SendRequest, route bool) (SendResult, error) {
 	h.identifyWebRequest(r, &req)
-	if err := cmp.Or(h.authorizeRecognition(r, &req), widens(r.Context(), h, req)); err != nil {
+	if err := h.authorizeRecognition(r, &req); err != nil {
 		return SendResult{}, err
 	}
 	if req.ExternalMsgID != "" {

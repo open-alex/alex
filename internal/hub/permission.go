@@ -74,27 +74,34 @@ func startedInFeishu(ctx context.Context, h *Hub, id domain.ThreadID) bool {
 
 // widens refuses a sentence that brings a wider tier than it would get without,
 // unless it comes from the owner's page. A program can send one too, in the
-// middle of its own turn.
+// middle of its own turn. It has to be known by then which conversation it is for.
 func widens(ctx context.Context, h *Hub, req SendRequest) error {
 	asked := req.PermissionMode
 	req.PermissionMode = ""
-	if asked == "" || req.ownerBinding == webOwner || !narrower(tierOf(ctx, h, req), asked) {
+	if asked == "" || req.ownerBinding == webOwner || req.missionItemID != "" || !narrower(tierOf(ctx, h, req), asked) {
 		return nil
 	}
 	return refusal(say.T("放宽权限只能在网页上选：新对话看设置，已有的对话看它的输入框旁边"))
 }
 
-// keepTier has a conversation go on with its tier when the settings change.
-// What Alex does by itself in between, only reading or on another program, and
-// what comes from anywhere but the owner's page, leaves it alone.
-func keepTier(ctx context.Context, h *Hub, req SendRequest, id domain.ThreadID) error {
+// keepTier has a conversation go on with its tier when the settings change. Only
+// a tier that the owner picked on his page with this very sentence turns it, and
+// that counts from the moment he says it: a sentence that waited has done so
+// already. picked is what the sentence brought, and req has what it gets.
+func keepTier(ctx context.Context, h *Hub, req SendRequest, picked domain.PermissionMode, id domain.ThreadID) error {
 	if req.missionItemID != "" || req.switchedFrom != "" || req.Channel == "session_send" {
 		return nil
 	}
-	if kept, err := keptTier(ctx, h, id); err == nil && (kept == req.PermissionMode || kept != "" && req.ownerBinding != webOwner) {
-		return nil
+	tier := domain.NormalizePermissionMode(req.PermissionMode)
+	if picked == "" || req.ownerBinding != webOwner || req.followup != "" {
+		if kept, err := keptTier(ctx, h, id); err != nil || kept != "" {
+			return nil
+		}
+		if req.ThreadID != "" { // begun before conversations kept their tier
+			tier = tierOf(ctx, h, SendRequest{ThreadID: id})
+		}
 	}
-	return h.store.SetSystemState(ctx, tierKey(id), string(req.PermissionMode))
+	return h.store.SetSystemState(ctx, tierKey(id), string(tier))
 }
 
 // conversationTier is the one shown on the page.
@@ -115,12 +122,14 @@ func workTier(ctx context.Context, h *Hub, id domain.ThreadID) domain.Permission
 }
 
 // noWider keeps one conversation from doing things through another that it may
-// not do itself.
+// not do itself. The answer is always a tier: should the other one be given more
+// room while the words wait, they do not get it.
 func noWider(ctx context.Context, h *Hub, from domain.Session, to domain.ThreadID) domain.PermissionMode {
-	if narrower(from.PermissionMode, tierOf(ctx, h, SendRequest{ThreadID: to})) {
-		return domain.NormalizePermissionMode(from.PermissionMode)
+	tier := tierOf(ctx, h, SendRequest{ThreadID: to})
+	if narrower(from.PermissionMode, tier) {
+		tier = domain.NormalizePermissionMode(from.PermissionMode)
 	}
-	return ""
+	return tier
 }
 
 // narrower tells whether a permission allows less than another one.

@@ -64,8 +64,17 @@ func newStopDevice(t *testing.T, h *Hub, name string, with ...func(*stopDevice, 
 }
 
 func (d *stopDevice) serve(h *Hub) {
-	srv := httptest.NewServer(http.HandlerFunc(h.nodes.ServeWS))
-	d.t.Cleanup(srv.Close)
+	// The Hub writes down that a device is gone. The database has to be there until then.
+	var open sync.WaitGroup
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		open.Add(1)
+		defer open.Done()
+		h.nodes.ServeWS(w, r)
+	}))
+	d.t.Cleanup(func() {
+		srv.Close()
+		open.Wait()
+	})
 	d.h, d.url = h, "ws"+strings.TrimPrefix(srv.URL, "http")
 }
 

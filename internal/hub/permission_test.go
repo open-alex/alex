@@ -430,6 +430,41 @@ func TestFullAccessStopsWhereReadingIsAllThereIs(t *testing.T) {
 			}
 		}
 	})
+	t.Run("a mission's own conversation", func(t *testing.T) {
+		h := newTestHub(t)
+		settle(t, h, "bypass")
+		mac := newStopDevice(t, h, "mac")
+		ag, _, err := h.EnsureDefaults(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		m, _, err := h.store.CreateMission(t.Context(), domain.Mission{Title: "核对", AgentID: ag.ID}, "修复", nil, []string{"通过"}, "owner")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = h.store.StartAdvance(t.Context(), m.ID, store.MissionMailboxItem{RequestID: "x", Harness: "cc", Advance: &store.MissionAdvance{Revision: 1, Phase: "review", Remaining: 2, State: "queued"}}); err != nil {
+			t.Fatal(err)
+		}
+		// What it only read for is over. The work goes by the settings, and that is
+		// what the conversation shows.
+		for n, want := range []domain.PermissionMode{domain.PermPlan, domain.PermBypass} {
+			h.drainPendingMissions(t.Context())
+			cmd := mac.dispatched(n + 1)
+			if cmd.PermissionMode != want {
+				t.Fatalf("turn %d runs in %q, want %q", n+1, cmd.PermissionMode, want)
+			}
+			if tier, _ := shownTier(t, h, cmd.ThreadID); tier != string(want) {
+				t.Errorf("turn %d is shown as %s", n+1, tier)
+			}
+			mac.event(cmd.SessionID, protocol.EventSessionStarted, ending(cmd, map[string]any{"cli_session_ref": "native", "permission_mode": string(want)}))
+			mac.event(cmd.SessionID, protocol.EventAssistantMessage, ending(cmd, map[string]any{"text": `{"action":"work","task":"核对输出","check":"预期值相同"}`}))
+			mac.event(cmd.SessionID, protocol.EventSessionCompleted, ending(cmd, map[string]any{}))
+			waitForCondition(t, 5*time.Second, func() bool {
+				box, err := h.store.ListMissionMailbox(t.Context(), m.ID)
+				return err == nil && box[n].Status == "done"
+			}, "the turn to be settled")
+		}
+	})
 	t.Run("waits that only answer", func(t *testing.T) {
 		h, cmds := ownerSite(t)
 		settle(t, h, "bypass")
@@ -464,6 +499,25 @@ func TestAnotherConversationLendsNoRights(t *testing.T) {
 		t.Fatalf("runs in %s", cmd.PermissionMode)
 	}
 	if tier, _ := shownTier(t, h, free.ThreadID); tier != "bypass" {
+		t.Errorf("and turned the conversation to %s", tier)
+	}
+	// Not even while the words wait, and the owner gives it more room meanwhile.
+	h, mac = ownerDesk(t)
+	settle(t, h, "default")
+	busy := chat(t, h, "整理值班手册", map[string]string{"harness": "cc"})
+	first := mac.dispatched(1)
+	mac.event(first.SessionID, protocol.EventSessionStarted, map[string]any{"command_id": first.CommandID, "cli_session_ref": "native"})
+	if _, err := h.gateway.sender()(t.Context(), domain.Session{PermissionMode: domain.PermDefault}, first.SessionID, "把旧的都删了"); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.store.SetSystemState(t.Context(), tierKey(busy.ThreadID), "bypass"); err != nil {
+		t.Fatal(err)
+	}
+	mac.done(first)
+	if cmd := mac.dispatched(2); !strings.Contains(cmd.UserPrompt, "把旧的都删了") || cmd.PermissionMode != domain.PermDefault {
+		t.Fatalf("%q runs in %s", cmd.UserPrompt, cmd.PermissionMode)
+	}
+	if tier, _ := shownTier(t, h, busy.ThreadID); tier != "bypass" {
 		t.Errorf("and turned the conversation to %s", tier)
 	}
 }

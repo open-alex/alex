@@ -111,10 +111,16 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 		}
 	}
 	if req.ThreadID == "" {
+		if err := widens(ctx, h, req); err != nil {
+			return SendResult{}, err
+		}
 		return h.startTurn(ctx, req)
 	}
 	ctx, release := hold(ctx, h, req.ThreadID)
 	defer release()
+	if err := widens(ctx, h, req); err != nil {
+		return SendResult{}, err
+	}
 	last, err := h.store.GetLatestSessionByThread(ctx, req.ThreadID)
 	if errors.Is(err, sql.ErrNoRows) || err == nil && leavesBehind(ctx, h, last, req.NodeName) {
 		return h.startTurn(ctx, req)
@@ -168,7 +174,7 @@ func keepWords(ctx context.Context, h *Hub, req SendRequest, last domain.Session
 		return SendResult{}, err
 	}
 	req.modelPrompt = cmp.Or(req.modelPrompt, req.Prompt)
-	req.PermissionMode = tierOf(ctx, h, req)
+	tier := tierOf(ctx, h, req) // as things stand. What it goes out with is decided then
 	res := SendResult{ChatID: th.ChatID, ThreadID: th.ID, Held: true}
 	if req.Channel == "trigger" && slices.ContainsFunc(waiting, func(f store.Followup) bool { return alike(unpack(f), req) && f.Text == req.Prompt }) {
 		return res, nil // a schedule that comes round faster than its work gets done
@@ -178,13 +184,18 @@ func keepWords(ctx context.Context, h *Hub, req SendRequest, last domain.Session
 	var cur store.MissionMailboxItem
 	if len(turns) > 0 {
 		cur = turns[len(turns)-1].Item
-		f.Narrower = cur.StopAt == nil && h.verifiedOwner(ctx, req.ownerBinding) && narrower(req.PermissionMode, last.PermissionMode)
+		f.Narrower = cur.StopAt == nil && h.verifiedOwner(ctx, req.ownerBinding) && narrower(tier, last.PermissionMode)
 		if f.Narrower || cur.StopAt != nil || cutOff(h, cur) {
 			f.Past = cur.ID // said knowing that this turn is as good as over
 		}
 	} else if !busy {
 		over, _, _ := h.store.LastTurn(ctx, th.ID)
 		f.Past = over.Item.ID
+	}
+	if req.PermissionMode != "" && req.ownerBinding == webOwner && h.localProfileAllowed(ctx, th) {
+		if err = keepTier(ctx, h, req, req.PermissionMode, th.ID); err != nil {
+			return SendResult{}, err
+		}
 	}
 	if err = h.store.AddFollowup(ctx, f); err != nil {
 		return SendResult{}, err
@@ -431,6 +442,9 @@ func sendTogether(ctx context.Context, h *Hub, list []store.Followup) (SendResul
 		ids, words, prompts, assets = append(ids, f.ID), append(words, req.Prompt), append(prompts, req.modelPrompt), append(assets, req.AssetIDs...)
 	}
 	req.together = list
+	if narrower(tierOf(ctx, h, SendRequest{ThreadID: req.ThreadID}), req.PermissionMode) {
+		req.PermissionMode = "" // the owner allows less by now than when it was said
+	}
 	req.Prompt, req.modelPrompt, req.AssetIDs = strings.Join(words, "\n\n"), strings.Join(prompts, "\n\n"), assets
 	res, err := h.startTurn(ctx, req)
 	switch {
@@ -643,6 +657,9 @@ func asFollowup(ctx context.Context, h *Hub, it store.MissionMailboxItem) (store
 	req := SendRequest{Channel: m.SenderID, ThreadID: it.ThreadID, NodeName: string(sess.NodeID), Tier: sess.Tier, Harness: sess.Harness, Model: cmp.Or(sess.Model, "default"),
 		Effort: cmp.Or(sess.Effort, "default"), PermissionMode: sess.PermissionMode, CWD: sess.CWD, Labels: turn.labels, Prompt: turn.text, ExternalMsgID: m.ExternalMsgID,
 		modelPrompt: turn.modelPrompt, ownerBinding: turn.ownerBinding, remoteWebOwner: turn.remoteWebOwner}
+	if sess.PermissionMode == tierOf(ctx, h, SendRequest{ThreadID: it.ThreadID}) {
+		req.PermissionMode = "" // the conversation's own, and that may change until it goes out
+	}
 	if !slices.Equal(sess.ScopeRoots, []string{sess.CWD}) {
 		req.ScopeRoots = sess.ScopeRoots
 	}

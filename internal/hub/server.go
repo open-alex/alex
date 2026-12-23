@@ -396,6 +396,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 		req.ExternalChatID = "main"
 	}
 	rtCfg := h.GetRuntimeConfig(ctx)
+	picked := req.PermissionMode
 	req.PermissionMode = tierOf(ctx, h, req)
 	among, err := placeTurn(ctx, h, &req)
 	if err != nil {
@@ -654,7 +655,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 		}
 	}
 	if !external {
-		if err := keepTier(ctx, h, req, th.ID); err != nil {
+		if err := keepTier(ctx, h, req, picked, th.ID); err != nil {
 			return SendResult{}, err
 		}
 	}
