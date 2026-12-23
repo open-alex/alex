@@ -55,8 +55,18 @@ func newDecider(t *testing.T) *decider {
 			answers := map[string]any{}
 			d.mu.Lock()
 			defer d.mu.Unlock()
-			for name, one := range q.Questions {
+			for _, one := range q.Questions {
 				d.wards = append(d.wards, one.Criteria)
+			}
+			if hang := d.hang; hang != nil {
+				d.mu.Unlock()
+				select {
+				case <-hang:
+				case <-r.Context().Done():
+				}
+				d.mu.Lock()
+			}
+			for name, one := range q.Questions {
 				choice := "unsaid"
 				for id, means := range one.Criteria {
 					for said, called := range d.where {

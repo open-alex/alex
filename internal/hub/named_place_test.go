@@ -1,8 +1,10 @@
 package hub
 
 import (
+	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
@@ -110,6 +112,62 @@ func TestOwnerNamesTheProject(t *testing.T) {
 	defer d.mu.Unlock()
 	if len(d.wards) != 0 {
 		t.Fatal("asked while it is off")
+	}
+}
+
+// In a conversation it is certain where a sentence goes. It does not wait for a
+// classifier that hangs, nor for the next one after that, and is sent once.
+func TestConversationDoesNotWaitForThePlace(t *testing.T) {
+	h, mac, far := twoDevices(t)
+	now := time.Now()
+	h.SetClock(func() time.Time { return now })
+	d, next := newDecider(t), newDecider(t)
+	d.where = map[string]string{"mbp": "mbp"}
+	stuck := make(chan struct{})
+	t.Cleanup(func() { close(stuck) })
+	d.hang, next.hang = stuck, stuck
+	setClassifier(t, h, true, nil, d.candidate(), next.candidate())
+	first := chat(t, h, "整理值班手册", map[string]string{"node": "mac"})
+	mac.rest(1)
+	turns := 1
+	tell := func(asked int, atMost time.Duration) {
+		t.Helper()
+		turns++
+		from := time.Now()
+		res := chat(t, h, fmt.Sprintf("在 mbp 上补第 %d 节", turns), map[string]string{"thread_id": string(first.ThreadID), "node": "mac"})
+		if took := time.Since(from); took > atMost {
+			t.Fatalf("waited %s", took)
+		}
+		if cmd := mac.rest(turns); res.ThreadID != first.ThreadID || res.Queued || !strings.Contains(cmd.UserPrompt, fmt.Sprintf("第 %d 节", turns)) {
+			t.Fatalf("%+v %+v", res, cmd)
+		}
+		if n := mac.count(protocol.MethodDispatchCommand); n != turns {
+			t.Fatalf("sent %d times, want %d", n, turns)
+		}
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		if len(d.wards) != asked {
+			t.Fatalf("asked %d times, want %d", len(d.wards), asked)
+		}
+	}
+	const soon = placePatience * 2 / 3
+	tell(1, placePatience+soon)
+	tell(2, placePatience+soon)
+	tell(2, soon) // it is left alone by now
+	next.mu.Lock()
+	if len(next.wards) != 0 {
+		t.Error("went on to the next one after the time was up")
+	}
+	next.mu.Unlock()
+	far.none(t)
+	// Once it answers again, the device they name counts again.
+	now = now.Add(2 * time.Minute)
+	d.mu.Lock()
+	d.hang = nil
+	d.mu.Unlock()
+	res := chat(t, h, "换到 mbp 上再跑一遍", map[string]string{"thread_id": string(first.ThreadID), "node": "mac"})
+	if far.dispatched(1); res.ThreadID != first.ThreadID || res.NodeID != far.id {
+		t.Fatalf("%+v", res)
 	}
 }
 

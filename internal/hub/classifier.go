@@ -53,12 +53,49 @@ type ClassifierTrial struct {
 type classifierState struct {
 	mu   sync.Mutex // guards the setting, which a trial changes too
 	slow map[string]time.Time
+	late int // sentences in a row that hearPlace had no answer for in time
+}
+
+// rests tells whether something that hung is left alone for now.
+func (s *classifierState) rests(what string, now time.Time) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return now.Before(s.slow[what])
+}
+
+// rest leaves it alone for a minute. It would hold up every sentence.
+func (s *classifierState) rest(what string, now time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.slow == nil {
+		s.slow = map[string]time.Time{}
+	}
+	s.slow[what] = now.Add(time.Minute)
+}
+
+// tooLate counts the sentences in a row that got no answer in time, and tells
+// when it is time to stop waiting. A single one may just have woken the model.
+func (s *classifierState) tooLate(late bool) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !late {
+		s.late = 0
+		return false
+	}
+	s.late++
+	return s.late > 1
 }
 
 const (
 	classifierKey    = "classifier"
 	addressPatience  = 5 * time.Second
 	executorPatience = 15 * time.Second
+
+	// placePatience is all that a sentence in a conversation waits for hearPlace,
+	// however many candidates there are. The local 8B model needs 0.3 s with
+	// four devices, a second question beside it included 0.6 s.
+	placePatience = 1500 * time.Millisecond
+	placeKey      = "place" // in classifierState.slow, where the others are candidates
 )
 
 // id names what answers. A trial counts for that and not for its successor.
@@ -194,10 +231,7 @@ func choose(ctx context.Context, h *Hub, c Classifier, ask func(stops bool) deci
 	from := h.now()
 	var skipped []string
 	for _, cand := range c.Candidates {
-		h.classifier.mu.Lock()
-		rests := h.now().Before(h.classifier.slow[cand.id()])
-		h.classifier.mu.Unlock()
-		if rests {
+		if h.classifier.rests(cand.id(), h.now()) {
 			skipped = append(skipped, say.T("%s：刚才太慢，先跳过", cand.label()))
 			continue
 		}
@@ -210,14 +244,9 @@ func choose(ctx context.Context, h *Hub, c Classifier, ask func(stops bool) deci
 			return verdict{}, ctx.Err()
 		}
 		skipped = append(skipped, say.T("%s：%s", cand.label(), err.Error()))
-		// One that is down says so at once. One that hangs would hold up every sentence.
+		// One that is down says so at once.
 		if time.Since(began) > 2*time.Second {
-			h.classifier.mu.Lock()
-			if h.classifier.slow == nil {
-				h.classifier.slow = map[string]time.Time{}
-			}
-			h.classifier.slow[cand.id()] = h.now().Add(time.Minute)
-			h.classifier.mu.Unlock()
+			h.classifier.rest(cand.id(), h.now())
 		}
 	}
 	return verdict{skipped: strings.Join(skipped, say.T("；")), took: h.now().Sub(from)}, errors.New(strings.Join(skipped, say.T("；")))
@@ -281,7 +310,7 @@ func placesToName(ctx context.Context, h *Hub, req SendRequest, tid domain.Threa
 			projects, p.projects[s.ID] = append(projects, s), one.ID
 		}
 	}
-	p.asked = decide.Where(devices, projects, bothEnds(req.Prompt, 600))
+	p.asked = decide.Where(devices, projects, bothEnds(req.Prompt, 200))
 	return p
 }
 
@@ -298,7 +327,8 @@ func aliases(n domain.Node) (names []string) {
 }
 
 // bothEnds cuts the middle out of a long message. Where to do the work is said
-// first or last, and reading all of it would take the classifier too long.
+// first or last. The local 8B model takes 1.4 s to read 1200 characters, which
+// is all the time there is, and 0.6 s for 400.
 func bothEnds(text string, n int) string {
 	if r := []rune(text); len(r) > 2*n {
 		return string(r[:n]) + "\n…\n" + string(r[len(r)-n:])
@@ -318,7 +348,9 @@ func (p nameable) heed(req *SendRequest, a map[string]decide.Answer) {
 
 // hearPlace is for a sentence whose conversation is certain: only the place is
 // left to ask about. It asks addresses only. An executor takes seconds and
-// costs quota, too much for every sentence of a conversation.
+// costs quota, too much for every sentence of a conversation. Without an answer
+// within placePatience the owner named nothing, and the sentence goes where it
+// would have gone. After two such sentences in a row the next ones do not wait.
 func hearPlace(ctx context.Context, h *Hub, req *SendRequest, tid domain.ThreadID) {
 	c := readClassifier(ctx, h)
 	c.Candidates = slices.DeleteFunc(c.Candidates, func(c ClassifierCandidate) bool { return c.Endpoint == "" })
@@ -326,15 +358,21 @@ func hearPlace(ctx context.Context, h *Hub, req *SendRequest, tid domain.ThreadI
 		return
 	}
 	p := placesToName(ctx, h, *req, tid)
-	if len(p.asked) == 0 {
+	if len(p.asked) == 0 || h.classifier.rests(placeKey, h.now()) {
 		return
 	}
 	q := p.asked[0]
 	q.Also = p.asked[1:]
-	if v, err := choose(ctx, h, c, func(bool) decide.Question { return q }); err == nil {
+	within, cancel := context.WithTimeout(ctx, placePatience)
+	defer cancel()
+	v, err := choose(within, h, c, func(bool) decide.Question { return q })
+	if err == nil {
 		all := map[string]decide.Answer{q.Name: v.Answer}
 		maps.Copy(all, v.Also)
 		p.heed(req, all)
+	}
+	if h.classifier.tooLate(err != nil && within.Err() != nil && ctx.Err() == nil) {
+		h.classifier.rest(placeKey, h.now())
 	}
 }
 

@@ -407,6 +407,27 @@ func TestLivePlaces(t *testing.T) {
 	}
 }
 
+// In an open conversation the device is all there is to ask about, and the turn
+// waits for it.
+func TestLiveOpenConversation(t *testing.T) {
+	e := live(t)
+	w := places().Worlds["四台"]
+	for name, more := range map[string]string{"一句话": "", "贴了一大段": strings.Repeat("\n上线前先看一遍错误日志，再核对账单口径。", 60)} {
+		t.Run(name, func(t *testing.T) {
+			var took []time.Duration
+			for _, c := range PlaceCases() {
+				said := []rune(c.Say + more)
+				from := time.Now()
+				if _, err := e.Ask(t.Context(), Where(w.Devices, nil, string(said[:min(len(said), 400)]))[0]); err != nil {
+					t.Fatalf("%s: %v", c.Say, err)
+				}
+				took = append(took, time.Since(from))
+			}
+			t.Logf("%s：%s，最慢 %s", e.Model, middle(took), took[len(took)-1].Round(time.Millisecond))
+		})
+	}
+}
+
 func TestQuestionShape(t *testing.T) {
 	b, err := json.Marshal(criteria(nil))
 	if err != nil || string(b) != "{}" {
