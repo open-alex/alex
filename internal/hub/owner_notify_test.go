@@ -646,7 +646,7 @@ func TestFeishuRetriesDoNotBuzzAgain(t *testing.T) {
 func TestFeishuNoCardWhileAnotherModelTakesOver(t *testing.T) {
 	r := started(t)
 	if err := r.h.store.UpsertNode(t.Context(), domain.Node{ID: "nod_test", Name: "TestNode", Status: domain.NodeOnline, Harnesses: []domain.NodeHarness{
-		{Harness: domain.HarnessCodex, Status: "ready"}, {Harness: domain.HarnessCC, Status: "ready", Capabilities: map[string]any{"asks": true}},
+		{Harness: domain.HarnessCodex, Status: "ready", Capabilities: map[string]any{"asks": true}}, {Harness: domain.HarnessCC, Status: "ready", Capabilities: map[string]any{"asks": true}},
 	}}); err != nil {
 		t.Fatal(err)
 	}

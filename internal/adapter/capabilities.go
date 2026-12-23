@@ -74,7 +74,9 @@ func TranslatePermission(harness domain.HarnessKind, raw domain.PermissionMode) 
 		case domain.PermAcceptEdits:
 			return PermissionTranslation{Canonical: canon, NativeMode: "workspace-write", NativeArgs: []string{"sandbox=workspace-write", "approvalPolicy=on-request"}, Degraded: true, Note: say.T("Codex app-server 使用 workspace-write + on-request（命令执行仍可能弹出审批）")}
 		default:
-			return PermissionTranslation{Canonical: canon, NativeMode: "workspace-write", NativeArgs: []string{"sandbox=workspace-write", "approvalPolicy=on-request"}}
+			// In its directory Codex would write and run commands without a word.
+			// Where it can only read it has to ask, and it is the owner who answers.
+			return PermissionTranslation{Canonical: canon, NativeMode: "read-only", NativeArgs: []string{"sandbox=read-only", "approvalPolicy=on-request", "approvalsReviewer=user"}}
 		}
 	case domain.HarnessCC:
 		switch canon {

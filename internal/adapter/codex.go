@@ -205,6 +205,13 @@ func (c *CodexAdapter) StartOrResume(ctx context.Context, req protocol.AdapterSt
 	return nil
 }
 
+// asksFirst tells whether Codex has to ask the owner before it changes anything.
+// On a device that allows certain directories only, those are the limit instead,
+// and it works freely inside them, as Claude does there.
+func asksFirst(req protocol.AdapterStartRequest) bool {
+	return NormalizePermissionMode(req.PermissionMode) == domain.PermDefault
+}
+
 func (c *CodexAdapter) emitStarted(sid domain.SessionID, thread string) {
 	c.emit(protocol.AdapterEvent{SessionID: sid, Kind: "started", CLISessionID: thread, CLIResumeCmd: "codex resume " + thread})
 }
@@ -228,10 +235,6 @@ func (c *CodexAdapter) openThread(cs *codexSession, req protocol.AdapterStartReq
 	if permTr.Canonical == domain.PermBypass {
 		approvalPolicy = "never"
 	}
-	if req.AskFirst {
-		sandbox = "read-only"
-	}
-
 	if req.ResumeRef != "" {
 		resParams := map[string]any{"threadId": req.ResumeRef, "approvalPolicy": approvalPolicy, "sandbox": sandbox}
 		if req.Grant != nil {
@@ -241,7 +244,7 @@ func (c *CodexAdapter) openThread(cs *codexSession, req protocol.AdapterStartReq
 			resParams["approvalsReviewer"] = "user"
 			resParams["cwd"] = req.CWD
 		}
-		if req.AskFirst {
+		if asksFirst(req) {
 			resParams["approvalsReviewer"] = "user"
 		}
 		if req.PrefixBlock != "" {
@@ -269,7 +272,7 @@ func (c *CodexAdapter) openThread(cs *codexSession, req protocol.AdapterStartReq
 		params["approvalPolicy"] = "on-request"
 		params["approvalsReviewer"] = "user"
 	}
-	if req.AskFirst {
+	if asksFirst(req) {
 		params["approvalsReviewer"] = "user"
 	}
 	if req.Model != "" && req.Model != "default" {
@@ -333,7 +336,7 @@ func (c *CodexAdapter) startTurn(cs *codexSession, req protocol.AdapterStartRequ
 	if req.Grant != nil {
 		params["permissions"] = codexWorkspace
 		params["approvalPolicy"] = "on-request"
-	} else if req.AskFirst {
+	} else if asksFirst(req) {
 		// In a read-only sandbox it has to ask for whatever writes or goes online.
 		// The answer counts for that one step, and after a refusal it goes on.
 		params["sandboxPolicy"] = map[string]any{"type": "readOnly", "networkAccess": false}

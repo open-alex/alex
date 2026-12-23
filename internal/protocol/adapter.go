@@ -33,7 +33,6 @@ func (g *WorkspaceGrant) ClaudeEdits() string {
 type AdapterStartRequest struct {
 	OneShot        bool // answers once from the prompt alone: no tools, nothing kept
 	ChatNetwork    bool
-	AskFirst       bool // Codex asks before it changes anything, instead of working freely in its directory
 	Grant          *WorkspaceGrant
 	SessionID      domain.SessionID
 	Harness        domain.HarnessKind

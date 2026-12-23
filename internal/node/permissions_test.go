@@ -1,7 +1,6 @@
 package node
 
 import (
-	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -155,31 +154,6 @@ func TestGrantedNodeAdvertisesOnlyContainedTools(t *testing.T) {
 	}
 	if got[1].Capabilities["asks"] != true {
 		t.Fatal("the Hub cannot tell that Codex can be made to ask here")
-	}
-}
-
-type startsWith struct {
-	protocol.HarnessAdapter
-	asked chan protocol.AdapterStartRequest
-}
-
-func (s startsWith) StartOrResume(ctx context.Context, req protocol.AdapterStartRequest) error {
-	s.asked <- req
-	return s.HarnessAdapter.StartOrResume(ctx, req)
-}
-
-func TestAskingFirstReachesTheExecutor(t *testing.T) {
-	t.Parallel()
-	asked := make(chan protocol.AdapterStartRequest, 1)
-	_, hub := connectStandIn(t, t.Context(), "exit 0", func(d *Daemon) {
-		d.cfg.Adapters[domain.HarnessCC] = startsWith{d.cfg.Adapters[domain.HarnessCC], asked}
-	})
-	for _, first := range []bool{true, false} {
-		hub.send(protocol.MethodDispatchCommand, protocol.DispatchCommandParams{CommandID: domain.NewID("cmd"), SessionID: "ses", Harness: domain.HarnessCC, UserPrompt: "干活", AskFirst: first})
-		if req := <-asked; req.AskFirst != first {
-			t.Fatalf("the Hub said %v, the executor heard %v", first, req.AskFirst)
-		}
-		hub.event(protocol.EventSessionError, protocol.EventSessionCompleted)
 	}
 }
 

@@ -1020,7 +1020,6 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 	}
 	err = ad.StartOrResume(ctx, protocol.AdapterStartRequest{Grant: grant,
 		ChatNetwork:    d.chatNetwork(p),
-		AskFirst:       p.AskFirst,
 		SessionID:      p.SessionID,
 		Harness:        p.Harness,
 		Model:          p.Model,

@@ -64,16 +64,6 @@ func TestNativeCodexWorkspace(t *testing.T) {
 			t.Fatal(e)
 		}
 	}
-	// Asking first, it can read there and not write, on its own.
-	req.AskFirst = true
-	args = append([]string{"sandbox", "-P", codexWorkspace, "-C", g.Work}, codexGrantArgs(req)...)
-	cmd = exec.CommandContext(t.Context(), "codex", append(args, "--", "/bin/sh", "-c", `cat inside; if echo no >first; then exit 4; fi; if echo no >"$TMPDIR/first"; then exit 5; fi; echo read only`)...)
-	cmd.Env = append(req.CleanEnv, "TMPDIR="+g.Scratch)
-	cmd.Dir = g.Work
-	cmd.Stdin = strings.NewReader("")
-	if data, e := cmd.CombinedOutput(); e != nil || !strings.HasPrefix(string(data), "ok") || !strings.HasSuffix(strings.TrimSpace(string(data)), "read only") {
-		t.Fatalf("asking first, native workspace %v: %s", e, data)
-	}
 }
 
 func TestWorkspaceLoopback(t *testing.T) {

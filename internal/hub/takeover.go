@@ -159,7 +159,7 @@ func cannotTakeOver(kind domain.HarnessKind, n domain.Node, mode domain.Permissi
 		return ""
 	}
 	switch {
-	case kind == domain.HarnessCodex && !canAsk(n, kind):
+	case kind == domain.HarnessCodex && mode == domain.PermDefault && !canAsk(n, kind):
 		return say.T("%s 上的 Alex 版本旧，还不能让它先问你再动手", n.Name)
 	case kind == domain.HarnessAgy, kind == domain.HarnessCC && !canAsk(n, kind):
 		return say.T("它碰到要你批准的步骤不会停下来问")

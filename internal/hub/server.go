@@ -631,6 +631,9 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 			fresh = cmp.Or(fresh, say.T("群聊里只能用只读权限"))
 		}
 	}
+	if err := asksThere(node, harness, req.PermissionMode); err != nil {
+		return SendResult{}, err
+	}
 	cwd := cmp.Or(among[node.ID].dir, req.CWD)
 	if cwd == "" && priorSess != nil {
 		cwd = priorSess.CWD
@@ -674,7 +677,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	said := saidAt(req)
 	ownerDM := owner && said == "feishu"
 	ownerBrowser := owner && said == "web"
-	codex, changed, err := codexLimits(ctx, h, req, priorSess, node, domain.Session{Harness: harness, Tier: tierUsed, PermissionMode: req.PermissionMode, CWD: cwd}, (ownerDM || ownerBrowser) && th.MissionID == "")
+	chatNetwork, changed, err := codexLimits(ctx, h, req, priorSess, domain.Session{Harness: harness, PermissionMode: req.PermissionMode, CWD: cwd}, (ownerDM || ownerBrowser) && th.MissionID == "")
 	if err != nil {
 		return SendResult{}, err
 	}
@@ -889,8 +892,8 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	if knowledgeRevision != "" && !reuseExisting {
 		marks["knowledge-generation:"] = knowledgeRevision
 	}
-	if !reuseExisting {
-		codex.mark(marks)
+	if chatNetwork && !reuseExisting {
+		marks[chatNetworkKey] = "1"
 	}
 	for key, value := range marks {
 		if err := h.store.SetSystemState(ctx, key+string(sess.ID), value); err != nil {
@@ -900,8 +903,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	}
 	dispatch := protocol.DispatchCommandParams{
 		Skills: skills, SkillDigest: digest, SkillScope: said,
-		ChatNetwork:    codex.network,
-		AskFirst:       codex.asks,
+		ChatNetwork:    chatNetwork,
 		CommandID:      domain.NewID("cmd"),
 		SessionID:      sess.ID,
 		ThreadID:       th.ID,

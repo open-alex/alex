@@ -121,7 +121,7 @@ func (d *Daemon) availableHarnesses(list []domain.NodeHarness) []domain.NodeHarn
 			}
 			maps.Copy(caps, candidate.Capabilities)
 			candidate.Capabilities = caps
-		case domain.HarnessCodex: // see protocol.AdapterStartRequest.AskFirst
+		case domain.HarnessCodex: // under PermDefault, see adapter.TranslatePermission
 			caps := map[string]any{"asks": true}
 			maps.Copy(caps, candidate.Capabilities)
 			candidate.Capabilities = caps

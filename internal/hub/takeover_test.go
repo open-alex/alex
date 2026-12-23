@@ -4,6 +4,9 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -491,72 +494,101 @@ func TestAFailureShowsNoSecrets(t *testing.T) {
 	}
 }
 
-// Claude asks before it writes or runs anything. Codex would do both in its
-// directory without a word, which nobody chose if Alex switched to it.
-func TestCodexTakesOverAskingFirst(t *testing.T) {
-	type sent struct {
-		protocol.DispatchCommandParams
-		AskFirst bool `json:"ask_first"`
+// Under the permission where the owner is asked first, Codex may only read by
+// itself, whoever chose it and whatever was allowed in between. Under the other
+// permissions it does what they say, and Alex adds no questions of its own.
+func TestCodexAsksWhereTheOwnerWantsToBeAsked(t *testing.T) {
+	const asks, writes = "readOnly on-request user", "workspaceWrite <nil> <nil>"
+	last := func(s *resumeSite, n int) string {
+		s.Helper()
+		var turns []string
+		waitForCondition(s.T, 15*time.Second, func() bool {
+			raw, _ := os.ReadFile(filepath.Join(s.dir, "told"))
+			turns = slices.DeleteFunc(strings.Split(string(raw), "\n"), func(line string) bool { return !strings.Contains(line, `"turn/start"`) })
+			return len(turns) >= n
+		}, "Codex to be given turn "+fmt.Sprint(n))
+		var msg struct{ Params map[string]any }
+		if err := json.Unmarshal([]byte(turns[n-1]), &msg); err != nil {
+			s.Fatal(err)
+		}
+		box, _ := msg.Params["sandboxPolicy"].(map[string]any)
+		return fmt.Sprint(box["type"], " ", msg.Params["approvalPolicy"], " ", msg.Params["approvalsReviewer"])
 	}
-	begin := func(t *testing.T, mode string, with ...func(*stopDevice, *domain.Node)) (*Hub, *stopDevice, SendResult, func(n int) sent) {
+	send := func(s *resumeSite, more map[string]string) SendResult {
+		s.Helper()
+		body := map[string]string{"prompt": "整理值班手册"}
+		maps.Copy(body, more)
+		return speak(s.T, s.hub.Load(), "/api/v1/chat/send", body, viaLocal)
+	}
+	t.Run("本人选的 Codex", func(t *testing.T) {
+		t.Parallel()
+		s := newResumeSite(t, "本机", domain.HarnessCodex)
+		res := send(s, map[string]string{"harness": "codex", "permission_mode": "default"})
+		for n, step := range []struct{ mode, want string }{{"", asks}, {"plan", ""}, {"default", asks}, {"accept_edits", writes}, {"default", asks}} {
+			if n > 0 {
+				send(s, map[string]string{"thread_id": string(res.ThreadID), "harness": "codex", "permission_mode": step.mode})
+			}
+			if got := last(s, n+1); step.want != "" && got != step.want {
+				t.Errorf("turn %d under %q began with %s, want %s", n+1, step.mode, got, step.want)
+			}
+			s.ends(res.ThreadID, domain.SessionCompleted)
+		}
+	})
+	for mode, want := range map[string]string{"default": asks, "accept_edits": writes} {
+		t.Run("Claude 用完额度/"+mode, func(t *testing.T) {
+			t.Parallel()
+			s := newResumeSite(t, "本机", domain.HarnessCC)
+			s.tier(domain.HarnessCC, domain.HarnessCodex)
+			s.mood("429", "claude")
+			res := send(s, map[string]string{"tier": "workhorse", "permission_mode": mode})
+			if got := last(s, 1); got != want {
+				t.Errorf("it took over with %s, want %s", got, want)
+			}
+			s.ends(res.ThreadID, domain.SessionCompleted)
+			send(s, map[string]string{"thread_id": string(res.ThreadID), "harness": "codex", "permission_mode": mode})
+			if got := last(s, 2); got != want {
+				t.Errorf("it went on with %s, want %s", got, want)
+			}
+		})
+	}
+}
+
+// The permission of a conversation stays what it was when Codex takes over, in
+// the turn itself, in what waited for it and after the device was away.
+func TestCodexTakesOverUnderTheSamePermission(t *testing.T) {
+	begin := func(t *testing.T, mode string, with ...func(*stopDevice, *domain.Node)) (*Hub, *stopDevice, SendResult) {
 		h := newTestHub(t)
 		mac := newStopDevice(t, h, "mac", append([]func(*stopDevice, *domain.Node){runs(domain.HarnessCodex, domain.HarnessCC)}, with...)...)
 		if w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]string{{"harness": "cc"}, {"harness": "codex"}}, "is_default": true}, nil); w.Code != 200 {
 			t.Fatalf("%d %s", w.Code, w.Body)
 		}
-		res := mustSend(t, h, map[string]any{"prompt": "整理值班手册", "tier": "workhorse", "permission_mode": mode})
-		nth := func(n int) (cmd sent) {
-			mac.wait(protocol.MethodDispatchCommand, n, &cmd)
-			return cmd
-		}
-		return h, mac, res, nth
+		return h, mac, mustSend(t, h, map[string]any{"prompt": "整理值班手册", "tier": "workhorse", "permission_mode": mode})
 	}
-	hit := func(mac *stopDevice, cmd protocol.DispatchCommandParams) {
+	hit := func(mac *stopDevice) {
+		cmd := mac.dispatched(1)
 		mac.event(cmd.SessionID, protocol.EventSessionError, ending(cmd, map[string]any{"error_class": domain.ErrQuotaExhaust, "message": "limit", "resets_at": time.Now().Add(time.Hour).Unix()}))
 	}
-	for mode, asks := range map[string]bool{"default": true, "accept_edits": true, "plan": false, "bypass": false} {
+	for _, mode := range []string{"default", "accept_edits", "plan", "bypass"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
-			h, mac, res, nth := begin(t, mode)
+			h, mac, res := begin(t, mode)
 			tell(t, h, res.ThreadID, "顺便把标题改短", nil)
-			hit(mac, nth(1).DispatchCommandParams)
-			took := nth(2)
-			if took.Harness != domain.HarnessCodex || took.AskFirst != asks || asks && took.ChatNetwork || string(took.PermissionMode) != mode {
-				t.Fatalf("%s took over, asks first: %v, online: %v, under %s", took.Harness, took.AskFirst, took.ChatNetwork, took.PermissionMode)
+			hit(mac)
+			took := mac.dispatched(2)
+			if took.Harness != domain.HarnessCodex || string(took.PermissionMode) != mode {
+				t.Fatalf("%s took over under %s", took.Harness, took.PermissionMode)
 			}
-			// What was said before the switch goes out by itself, and so does the
-			// next sentence of someone who knows the permission by its name.
-			mac.done(took.DispatchCommandParams)
-			next := nth(3)
-			if next.UserPrompt != "顺便把标题改短" || next.SessionID != took.SessionID || next.AskFirst != asks {
-				t.Fatalf("%q asks first: %v, in the same session: %v", next.UserPrompt, next.AskFirst, next.SessionID == took.SessionID)
-			}
-			mac.done(next.DispatchCommandParams)
-			other := map[string]string{"default": "accept_edits"}[mode]
-			tell(t, h, res.ThreadID, "改完了直接存", map[string]any{"permission_mode": cmp.Or(other, "default")})
-			if set := nth(4); set.Harness != domain.HarnessCodex || set.AskFirst {
-				t.Fatalf("the owner set another permission, and %s still asks first: %v", set.Harness, set.AskFirst)
+			mac.done(took)
+			if next := mac.dispatched(3); next.UserPrompt != "顺便把标题改短" || next.SessionID != took.SessionID || string(next.PermissionMode) != mode {
+				t.Fatalf("%q under %s, in the same session: %v", next.UserPrompt, next.PermissionMode, next.SessionID == took.SessionID)
 			}
 		})
 	}
-	t.Run("下一句轮到它", func(t *testing.T) {
-		t.Parallel()
-		h, mac, res, nth := begin(t, "default")
-		first := nth(1).DispatchCommandParams
-		mac.event(first.SessionID, protocol.EventToolStarted, ending(first, map[string]any{"id": "trn_1", "kind": "command", "tool": "Bash", "target": "make deploy", "status": "running"}))
-		hit(mac, first)
-		waitForCondition(t, 3*time.Second, func() bool { return h.AtRest(t.Context(), res.ThreadID) }, "the turn to end")
-		mac.noMore(1)
-		tell(t, h, res.ThreadID, "继续", map[string]any{"tier": "workhorse"})
-		if next := nth(2); next.Harness != domain.HarnessCodex || !next.AskFirst {
-			t.Fatalf("%s goes on, asks first: %v", next.Harness, next.AskFirst)
-		}
-	})
 	t.Run("设备重启后自己续上", func(t *testing.T) {
 		t.Parallel()
-		_, mac, _, nth := begin(t, "default")
-		hit(mac, nth(1).DispatchCommandParams)
-		took := nth(2)
+		_, mac, _ := begin(t, "default")
+		hit(mac)
+		took := mac.dispatched(2)
 		mac.event(took.SessionID, protocol.EventSessionStarted, map[string]any{"command_id": took.CommandID, "cli_session_ref": "cli-2", "checkpoint_ready": true})
 		mac.drop()
 		mac.connect()
@@ -566,42 +598,48 @@ func TestCodexTakesOverAskingFirst(t *testing.T) {
 			mac.heartbeat()
 			return mac.count(protocol.MethodDispatchCommand) > 2
 		}, "the turn to go on")
-		if again := nth(3); again.PriorCommandID != took.CommandID || !again.AskFirst {
-			t.Fatalf("it goes on with %s, asks first: %v", again.PriorCommandID, again.AskFirst)
+		if again := mac.dispatched(3); again.PriorCommandID != took.CommandID || again.PermissionMode != domain.PermDefault {
+			t.Fatalf("it goes on with %s under %s", again.PriorCommandID, again.PermissionMode)
 		}
 	})
-	t.Run("本人直接选它", func(t *testing.T) {
-		t.Parallel()
-		h, mac, res, nth := begin(t, "default")
-		mac.done(nth(1).DispatchCommandParams)
-		tell(t, h, res.ThreadID, "换你来", map[string]any{"harness": "codex"})
-		next := nth(2)
-		if next.Harness != domain.HarnessCodex || next.AskFirst {
-			t.Fatalf("%s goes on, asks first: %v", next.Harness, next.AskFirst)
-		}
-		mac.done(next.DispatchCommandParams)
-		mustSend(t, h, map[string]any{"prompt": "另开一段", "harness": "codex"})
-		if own := nth(3); own.Harness != domain.HarnessCodex || own.AskFirst {
-			t.Fatalf("a conversation of its own asks first: %v", own.AskFirst)
-		}
-	})
+	// There Codex would write without a word. It gets no such turn, and what the
+	// owner is told to do instead works.
+	old := func(d *stopDevice, _ *domain.Node) { d.old = true }
 	t.Run("设备上的版本旧", func(t *testing.T) {
 		t.Parallel()
-		h, mac, res, nth := begin(t, "default", func(d *stopDevice, _ *domain.Node) { d.old = true })
-		hit(mac, nth(1).DispatchCommandParams)
+		h, mac, res := begin(t, "default", old)
+		hit(mac)
 		waitForCondition(t, 3*time.Second, func() bool { return h.AtRest(t.Context(), res.ThreadID) }, "the turn to end")
 		mac.noMore(1)
 		if said := openThread(t, h, res.ThreadID).said(); !strings.Contains(said, "没有自动换执行器：能接手的只有 Codex，mac 上的 Alex 版本旧，还不能让它先问你再动手") {
 			t.Fatal(said)
 		}
-		w := webCall(t, h, "POST", "/api/v1/chat/send", map[string]any{"thread_id": res.ThreadID, "prompt": "继续", "tier": "workhorse"}, viaLocal)
-		if w.Code == 200 || !strings.Contains(w.Body.String(), "先更新那台设备，或者在输入框里直接选 Codex") {
-			t.Fatalf("%d %s", w.Code, w.Body)
+		before, err := h.store.ListThreads(t.Context(), 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, body := range []map[string]any{{"thread_id": res.ThreadID, "tier": "workhorse"}, {"thread_id": res.ThreadID, "harness": "codex"}, {"harness": "codex", "permission_mode": "default"}} {
+			body["prompt"] = "继续"
+			w := webCall(t, h, "POST", "/api/v1/chat/send", body, viaLocal)
+			if w.Code == 200 || !strings.Contains(w.Body.String(), "先更新这台设备，或者在网页上换一档权限再发") {
+				t.Errorf("%v: %d %s", body, w.Code, w.Body)
+			}
 		}
 		mac.noMore(1)
-		tell(t, h, res.ThreadID, "继续", map[string]any{"harness": "codex"})
-		if own := nth(2); own.Harness != domain.HarnessCodex || own.AskFirst {
-			t.Fatalf("%s asks first: %v", own.Harness, own.AskFirst)
+		if after, err := h.store.ListThreads(t.Context(), 0); err != nil || len(after) != len(before) {
+			t.Errorf("a refused sentence left a conversation behind: %d, %d before, %v", len(after), len(before), err)
+		}
+		tell(t, h, res.ThreadID, "继续", map[string]any{"harness": "codex", "permission_mode": "accept_edits"})
+		if own := mac.dispatched(2); own.Harness != domain.HarnessCodex || own.PermissionMode != domain.PermAcceptEdits {
+			t.Fatalf("%s under %s", own.Harness, own.PermissionMode)
+		}
+	})
+	t.Run("旧设备上的其他权限", func(t *testing.T) {
+		t.Parallel()
+		_, mac, _ := begin(t, "accept_edits", old)
+		hit(mac)
+		if took := mac.dispatched(2); took.Harness != domain.HarnessCodex || took.PermissionMode != domain.PermAcceptEdits {
+			t.Fatalf("%s took over under %s", took.Harness, took.PermissionMode)
 		}
 	})
 }

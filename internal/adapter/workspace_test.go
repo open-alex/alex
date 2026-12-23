@@ -95,7 +95,7 @@ func TestCodexDarwinLaunchResolvesOnlyTheHelper(t *testing.T) {
 
 func TestCodexChatNetwork(t *testing.T) {
 	for _, enabled := range []bool{true, false} {
-		req := protocol.AdapterStartRequest{ChatNetwork: enabled, PermissionMode: domain.PermDefault, ScopeRoots: []string{"/work"}}
+		req := protocol.AdapterStartRequest{ChatNetwork: enabled, PermissionMode: domain.PermAcceptEdits, ScopeRoots: []string{"/work"}}
 		buf := &turnBuffer{}
 		if err := NewCodexAdapter("", "").startTurn(&codexSession{stdin: buf, threadID: "thread"}, req); err != nil {
 			t.Fatal(err)
@@ -116,7 +116,9 @@ func TestCodexChatNetwork(t *testing.T) {
 		if p.NetworkAccess == nil || *p.NetworkAccess != enabled || p.Type != "workspaceWrite" || len(p.WritableRoots) != 1 || p.WritableRoots[0] != "/work" {
 			t.Fatal(buf.String())
 		}
+		// On a device that allows certain directories only, these are the limit.
 		for _, local := range []bool{true, false} {
+			req.PermissionMode = domain.PermDefault
 			req.Grant = &protocol.WorkspaceGrant{Work: "/work", Scratch: "/scratch", ChatNetwork: local}
 			args := strings.Join(codexGrantArgs(req), " ")
 			if strings.Contains(args, "network = { enabled = true }") != (enabled && local) || !strings.Contains(args, `":minimal" = "read"`) || !strings.Contains(args, `"/work" = "write"`) {
@@ -126,7 +128,6 @@ func TestCodexChatNetwork(t *testing.T) {
 			if args := strings.Join(codexGrantArgs(req), " "); !strings.Contains(args, "enabled = false") || strings.Contains(args, `"write"`) {
 				t.Fatal(args)
 			}
-			req.PermissionMode = domain.PermDefault
 		}
 	}
 }

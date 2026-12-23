@@ -50,7 +50,7 @@ func codexGrantArgs(req protocol.AdapterStartRequest) []string {
 	if g == nil {
 		return nil
 	}
-	plan := req.AskFirst || domain.NormalizePermissionMode(req.PermissionMode) == domain.PermPlan
+	plan := domain.NormalizePermissionMode(req.PermissionMode) == domain.PermPlan
 	access := "write"
 	if plan {
 		access = "read"

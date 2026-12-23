@@ -159,16 +159,16 @@ echo '{"method":"item/completed","params":{"item":{"type":"agentMessage","text":
 	return heard, asked, ended
 }
 
-// A Codex that was handed a turn may change nothing by itself. What the owner
+// Where the owner is asked first, Codex may change nothing by itself. What he
 // refuses is not done, and the rest of the turn goes on.
 func TestCodexAsksFirst(t *testing.T) {
 	t.Parallel()
-	for _, mode := range []domain.PermissionMode{domain.PermDefault, domain.PermAcceptEdits} {
+	for _, mode := range []domain.PermissionMode{domain.PermDefault, ""} {
 		for _, resume := range []string{"", "native"} {
 			for _, approve := range []bool{true, false} {
 				t.Run(fmt.Sprint(mode, resume, approve), func(t *testing.T) {
 					t.Parallel()
-					heard, asked, ended := asking(t, protocol.AdapterStartRequest{AskFirst: true, ChatNetwork: true, PermissionMode: mode, ScopeRoots: []string{"/work"}, ResumeRef: resume}, approve)
+					heard, asked, ended := asking(t, protocol.AdapterStartRequest{ChatNetwork: true, PermissionMode: mode, ScopeRoots: []string{"/work"}, ResumeRef: resume}, approve)
 					thread, _ := heard[1]["params"].(map[string]any)
 					turn, _ := heard[2]["params"].(map[string]any)
 					if thread["sandbox"] != "read-only" || thread["approvalPolicy"] != "on-request" || thread["approvalsReviewer"] != "user" {
@@ -200,17 +200,12 @@ func TestCodexAsksFirst(t *testing.T) {
 			}
 		}
 	}
-	grant := protocol.AdapterStartRequest{AskFirst: true, ChatNetwork: true, ScopeRoots: []string{"/work"}, Grant: &protocol.WorkspaceGrant{Work: "/work", Scratch: "/scratch", Loopback: true, ChatNetwork: true}}
-	if args := strings.Join(codexGrantArgs(grant), " "); strings.Contains(args, `"write"`) || strings.Contains(args, "enabled = true") || !strings.Contains(args, `"/work" = "read"`) {
-		t.Errorf("on a limited device it may write: %s", args)
-	}
 }
 
-// In a conversation the owner began with Codex, or moved there, it works in its
-// directory without asking, as before.
-func TestCodexWorksFreelyInItsDirectoryWhenChosen(t *testing.T) {
+// Under the permission that lets it edit, it works in its directory by itself.
+func TestCodexWorksFreelyInItsDirectoryWhereItMayEdit(t *testing.T) {
 	t.Parallel()
-	heard, _, _ := asking(t, protocol.AdapterStartRequest{PermissionMode: domain.PermDefault, ScopeRoots: []string{"/work"}}, true)
+	heard, _, _ := asking(t, protocol.AdapterStartRequest{PermissionMode: domain.PermAcceptEdits, ScopeRoots: []string{"/work"}}, true)
 	thread, _ := heard[1]["params"].(map[string]any)
 	turn, _ := heard[2]["params"].(map[string]any)
 	if thread["sandbox"] != "workspace-write" || thread["approvalPolicy"] != "on-request" || thread["approvalsReviewer"] != nil ||
