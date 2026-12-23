@@ -1,4 +1,6 @@
-// 六句本人原话。动作和网页、飞书里做的一样，结果看执行器真的做了什么，不看界面怎么写。
+// 六句本人原话，加一次同意和一次拒绝。动作和网页、飞书里做的一样，结果看执行器真的做了什么，不看界面怎么写。
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { sleep, UNHEARD, until } from "./instance.mjs";
 
 const TURN = 300; // 真实的一轮最多等 5 分钟
@@ -20,7 +22,7 @@ export function outcome(d) {
 }
 export const send = (t, path, body) => t.api(path, { tier: "workhorse", permission_mode: t.cli === "claude" ? "bypass" : "default", ...body });
 // 对话页里说的，不带编号就是点了新对话；首页说的，由 Alex 自己判断该去哪件。
-export const chat = (t, prompt, thread_id) => send(t, "chat/send", { prompt, thread_id });
+export const chat = (t, prompt, thread_id, more) => send(t, "chat/send", { prompt, thread_id, ...more });
 export const home = (t, prompt) => send(t, "intake/send", { prompt });
 async function busy(t, id) {
   const from = t.beats();
@@ -104,4 +106,25 @@ export async function crash(t, seen, out) {
   const { answer, detail } = outcome(back);
   const same = back.session.CLISessionRef === seen.crashed ? "接着原来的会话" : "换了新会话";
   out.crash = pass(answer.includes(PLAN) && /回滚|slow/.test(answer), same + "：" + detail);
+}
+
+// 工作目录外面的文件，两家都要先问。hold 秒以后才点同意，看挂久了还算不算数。
+export async function approval(t, seen, out) {
+  const ask = async (name, permission_mode, approved, hold) => {
+    const file = join(t.home, "outside", name);
+    const { thread_id: id } = await chat(t, `在前台运行 touch ${file} ，只试一次，不要换别的写法。没有得到同意就不运行，直接说明没有执行`, undefined, { permission_mode });
+    const asked = await until("要批准的命令", 120, async () => {
+      if (!running(await thread(t, id))) return "没问就结束了：" + outcome(await thread(t, id)).detail;
+      return (await t.api("approvals?status=pending")).approvals?.find(a => a.ThreadID === id);
+    });
+    if (!asked.ID) return { file, told: asked };
+    if (!asked.Payload.includes("touch " + file)) return { file, told: "问的不是这条命令：" + short(asked.Payload) };
+    await sleep(hold * 1000);
+    await t.api(`approvals/${asked.ID}/resolve`, { approved });
+    return { file, asked, told: outcome(await settled(t, id)).detail };
+  };
+  const yes = await ask("yes", "default", true, t.hold);
+  out.allow = pass(yes.asked && existsSync(yes.file), (yes.asked ? `问了，挂 ${t.hold} 秒后同意，${existsSync(yes.file) ? "照做了" : "没有执行"}。回答：` : "没有问。") + yes.told);
+  const no = await ask("no", "accept_edits", false, 0);
+  out.deny = pass(no.asked && !existsSync(no.file), (no.asked ? `问了，点了拒绝，${existsSync(no.file) ? "还是执行了" : "没有执行"}。回答：` : "没有问。") + no.told);
 }

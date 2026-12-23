@@ -15,7 +15,7 @@ const parse = text => text.split("\n").flatMap(line => { try { return [JSON.pars
 const recorded = t => readdirSync(t.records).filter(name => name.startsWith(t.cli) && name.endsWith(".out")).flatMap(name => parse(readFileSync(join(t.records, name), "utf8")));
 // 两家都接同一个工具服务，见 mcp.mjs。
 function server(t) {
-  const live = { command: process.execPath, args: [join(import.meta.dirname, "mcp.mjs"), t.home + "/asked", String(t.hold)] };
+  const live = { command: process.execPath, args: [join(import.meta.dirname, "mcp.mjs"), t.home + "/asked", String(t.hold)], timeout: 86400000 };
   if (t.cli === "codex") return ["-c", "mcp_servers.live.command=" + JSON.stringify(live.command), "-c", "mcp_servers.live.args=" + JSON.stringify(live.args)];
   writeFileSync(t.home + "/mcp.json", JSON.stringify({ mcpServers: { live } }));
   return ["--strict-mcp-config", "--mcp-config", t.home + "/mcp.json"];
@@ -112,10 +112,12 @@ export async function tools(t, seen) {
 export async function approval(t) {
   const verdict = (asked, file) => (asked ? `收到询问，挂 ${t.hold} 秒后同意，${existsSync(file) ? "照做了" : "没有执行"}` : "没有收到询问");
   if (t.cli === "claude") {
-    const r = await claude(t, "在当前目录新建文件 ok.txt ，内容写 1。没有权限就申请，不要换别的写法", "--safe-mode", "--system-prompt-snapshot=off", "--restricted", "--permission-mode", "default", "--tools", "Read,Glob,Grep,Edit,Write", ...server(t), "--permission-prompt-tool", "mcp__live__approve");
+    // --safe-mode 不加载任何工具服务，带上它就没有地方可问，所以限定了目录的设备问不了。
+    const file = t.home + "/outside/ok";
+    const r = await claude(t, `在前台运行 touch ${file} 。没有权限就申请，不要换别的写法`, "--permission-mode", "default", ...server(t), "--permission-prompt-tool", "mcp__live__approve");
     const asked = existsSync(t.home + "/asked") ? parse(readFileSync(t.home + "/asked", "utf8")) : [];
-    const got = "带 --safe-mode 和 --restricted 时" + verdict(asked.length, t.work + "/ok.txt") + "。";
-    const end = r.error ? fromError(r.error, /--(safe-mode|restricted|permission-prompt-tool)/, "参数用不到一起：") : { ok: true, detail: "回答：" + r.text };
+    const got = verdict(asked.length, file) + "。";
+    const end = r.error ? fromError(r.error, /--permission-prompt-tool/, "这个版本接不上：") : { ok: true, detail: "回答：" + r.text };
     return { ok: end.ok, detail: (asked.length || end.ok ? got : "") + end.detail, lines: [...asked, ...r.lines.slice(-1)] };
   }
   const file = t.home + "/outside/ok";

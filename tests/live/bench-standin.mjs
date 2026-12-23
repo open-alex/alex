@@ -30,7 +30,7 @@ async function act(prompt, ask) {
 if (cli === "claude") {
   if (!args.includes("-p")) process.exit(0);
   out({ type: "system", subtype: "init", session_id: randomUUID(), model: "stand-in" });
-  // Alex 不给 claude 接审批通道，这一边只能当作被拒。
+  // 替身不去问，当作被拒。真实的 claude 经 Alex 跑时会来问。
   const text = await act(args.at(-1), async () => false);
   out({ type: "assistant", message: { content: [{ type: "text", text }] } });
   out({ type: "result", subtype: "success", is_error: false, result: text, usage: spent });

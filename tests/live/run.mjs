@@ -12,19 +12,18 @@ const store = resolve(process.env.UX_RESULTS || join(root, ".alex-test/live"));
 const names = { codex: "Codex", claude: "Claude" };
 
 // 轮数按最坏情况算：“停一下”没被认出来时，会多花一轮。
-const plan = [
+const whole = [
   { run: cases.weekly, turns: 1, items: { weekly: "写一份本周项目进展周报" } },
   { run: cases.stop, turns: 4, items: { now: "现在在做什么", stop: "停一下", residue: "停后子进程不残留", continue: "停止后继续" } },
   { run: cases.crash, turns: 3, items: { crash: "报错后继续" } },
+  { run: cases.approval, turns: 2, items: { allow: "要批准的命令，同意后执行", deny: "拒绝后没有执行" } },
   { run: samples.resume, turns: 2, sample: true, needs: ["stopped", "crashed"], items: { resume: "停止或报错后能否续接" } },
   { run: samples.tools, turns: 1, sample: true, needs: ["stopped"], items: { tools: "工具清单变了能否续接" } },
-  { run: samples.approval, turns: 1, sample: true, items: { approval: "权限询问能否和隔离同用、能挂多久" } },
+  { run: samples.approval, turns: 1, sample: true, items: { approval: "不经过 Alex，权限询问能挂多久" } },
   { run: samples.steer, turns: 0, sample: true, only: "codex", items: { steer: "插话被拒返回什么" } },
   { run: samples.missing, turns: 1, sample: true, items: { missing: "会话打不开时报什么错" } },
   { run: samples.usage, turns: 0, sample: true, items: { usage: "用量报文长什么样" } },
 ];
-const cost = plan.reduce((sum, step) => sum + step.turns, 0);
-
 // 只留结构和报错原文，去掉本机路径、会话编号和邮箱。
 function scrub(lines, home) {
   const ids = [];
@@ -95,11 +94,14 @@ const history = () => (existsSync(store) ? readdirSync(store) : []).map(name => 
   .map(file => JSON.parse(readFileSync(file, "utf8"))).sort((a, b) => (a.at < b.at ? -1 : 1));
 
 const args = process.argv.slice(2).map(arg => arg.toLowerCase());
-const unknown = args.filter(arg => !["last", "--stand-in", ...Object.keys(names)].includes(arg));
+const ids = whole.flatMap(step => Object.keys(step.items));
+const unknown = args.filter(arg => !["last", "--stand-in", ...Object.keys(names), ...ids].includes(arg));
 if (unknown.length) {
-  console.log(`不认识 ${unknown.join(" ")}，什么都没有启动。能写的只有 codex、claude、--stand-in 和 last，用法见 tests/live/README.md`);
+  console.log(`不认识 ${unknown.join(" ")}，什么都没有启动。能写的只有 codex、claude、--stand-in、last，和要单跑的 ${ids.join("、")}，用法见 tests/live/README.md`);
   process.exit(2);
 }
+const plan = args.some(arg => ids.includes(arg)) ? whole.filter(step => Object.keys(step.items).some(id => args.includes(id))) : whole;
+const cost = plan.reduce((sum, step) => sum + step.turns, 0);
 if (args.includes("last")) {
   const all = history(), now = all.filter(s => !s.standin).at(-1) ?? all.at(-1);
   if (!now) console.log("还没有成绩");
