@@ -72,6 +72,8 @@ type evalEnv struct {
 	keyPath string
 }
 
+var openStore = store.Open // the tests open copies of an empty database
+
 func setupEvalEnv(parent context.Context, slotCap int) (*evalEnv, error) {
 	ctx, cancel := context.WithTimeout(parent, 25*time.Second)
 	dir, err := os.MkdirTemp("", "alex-eval-*")
@@ -79,7 +81,7 @@ func setupEvalEnv(parent context.Context, slotCap int) (*evalEnv, error) {
 		cancel()
 		return nil, err
 	}
-	st, err := store.Open(ctx, filepath.Join(dir, "alex.db"))
+	st, err := openStore(ctx, filepath.Join(dir, "alex.db"))
 	if err != nil {
 		cancel()
 		return nil, err
