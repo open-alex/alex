@@ -123,3 +123,23 @@ test("深色和字号在页面露面之前就用上，设置里的开关和侧�
   await expect(page.getByRole("radio", { name: "浅色", exact: true })).toBeChecked();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
 });
+
+test("主题默认跟随系统，系统一变就跟着变，自己选过就不再跟，还能选回来", async ({ page }) => {
+  const html = page.locator("html"), pick = (name) => page.getByRole("radio", { name, exact: true });
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.goto("/settings?section=appearance");
+  await expect(pick("跟随系统")).toBeChecked();
+  await expect(html).toHaveAttribute("data-theme", "light");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(html).toHaveAttribute("data-theme", "dark");
+  await pick("浅色").click();
+  await expect(html).toHaveAttribute("data-theme", "light");
+  await page.reload();
+  await expect(html).toHaveAttribute("data-theme", "light");
+  await pick("跟随系统").click();
+  await expect(html).toHaveAttribute("data-theme", "dark");
+  await page.reload();
+  await expect(pick("跟随系统")).toBeChecked();
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect(html).toHaveAttribute("data-theme", "light");
+});

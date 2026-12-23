@@ -30,7 +30,7 @@ import { IconButton } from "@/components/affect/icon-button-clean";
 import { Popover } from "@/components/affect/popover-clean";
 import { Separator } from "@/components/affect/separator-clean";
 import { ExecutorLogo, HARNESS_DISPLAY } from "@/components/brand/ProductLogo";
-import { setDark, useDark } from "@/lib/appearance";
+import { setTheme, useDark } from "@/lib/appearance";
 import { RemoteAccess } from "./RemoteAccess";
 import { CommandPalette } from "./CommandPalette";
 
@@ -314,7 +314,7 @@ export function Shell({ children }: { children: ReactNode }) {
             <IconButton
               label={t`切换主题`}
               size="sm"
-              onClick={() => setDark(!dark)}
+              onClick={() => setTheme(dark ? "light" : "dark")}
               icon={dark ? <Sun className="size-4" strokeWidth={1.75} /> : <Moon className="size-4" strokeWidth={1.75} />}
             />
             <IconButton
@@ -376,7 +376,7 @@ export function Shell({ children }: { children: ReactNode }) {
                 label={t`切换主题`}
                 size="sm"
                 className="size-7 shrink-0"
-                onClick={() => setDark(!dark)}
+                onClick={() => setTheme(dark ? "light" : "dark")}
                 icon={dark ? <Sun className="size-3.5" strokeWidth={1.75} /> : <Moon className="size-3.5" strokeWidth={1.75} />}
               />
               <Popover
@@ -582,7 +582,7 @@ export function Shell({ children }: { children: ReactNode }) {
               <button
                 type="button"
                 onClick={() => {
-                  setDark(!dark);
+                  setTheme(dark ? "light" : "dark");
                   setMoreOpen(false);
                 }}
                 className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] text-[var(--ink-2)] hover:bg-[var(--fill)]"
@@ -598,7 +598,7 @@ export function Shell({ children }: { children: ReactNode }) {
       <CommandPalette
         open={paletteOpen}
         onOpenChange={setPaletteOpen}
-        onToggleTheme={() => setDark(!dark)}
+        onToggleTheme={() => setTheme(dark ? "light" : "dark")}
         onToggleSidebar={() => setCollapsed((v) => !v)}
         dark={dark}
       />

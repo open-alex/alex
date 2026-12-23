@@ -9,21 +9,29 @@ const watch = (changed: () => void) => {
 };
 const tell = () => listeners.forEach((changed) => changed());
 
-let dark = (localStorage.getItem("alex-theme") ?? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")) === "dark";
+/** 没选过就跟着系统走，系统白天黑夜自己变，这里也跟着变。 */
+export type Theme = "system" | "light" | "dark";
+const night = matchMedia("(prefers-color-scheme: dark)");
+const chosen = localStorage.getItem("alex-theme");
+let theme: Theme = chosen === "dark" || chosen === "light" ? chosen : "system";
+const isDark = () => theme === "dark" || (theme === "system" && night.matches);
 
 function paint() {
-  root.dataset.theme = dark ? "dark" : "light";
-  root.classList.toggle("dark", dark);
-}
-paint();
-
-export function setDark(on: boolean) {
-  dark = on;
-  localStorage.setItem("alex-theme", on ? "dark" : "light");
-  paint();
+  root.dataset.theme = isDark() ? "dark" : "light";
+  root.classList.toggle("dark", isDark());
   tell();
 }
-export const useDark = () => useSyncExternalStore(watch, () => dark);
+paint();
+night.addEventListener("change", paint);
+
+export function setTheme(to: Theme) {
+  theme = to;
+  if (to === "system") localStorage.removeItem("alex-theme");
+  else localStorage.setItem("alex-theme", to);
+  paint();
+}
+export const useTheme = () => useSyncExternalStore(watch, () => theme);
+export const useDark = () => useSyncExternalStore(watch, isDark);
 
 /** 两类字各调各的，按原来大小的百分比记。界面其余的字交给浏览器自己的缩放。 */
 export type Lettering = "text" | "code";

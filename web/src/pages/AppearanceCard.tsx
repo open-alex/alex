@@ -3,7 +3,7 @@ import { Button } from "@/components/affect/button-clean";
 import { Card, CardContent, CardHeader } from "@/components/affect/card-clean";
 import { SegmentedControl } from "@/components/affect/segmented-control-clean";
 import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
-import { largest, setDark, setSize, smallest, step, useDark, useSize, type Lettering } from "@/lib/appearance";
+import { largest, setSize, setTheme, smallest, step, useSize, useTheme, type Lettering, type Theme } from "@/lib/appearance";
 
 function Size({ kind, label }: { kind: Lettering; label: string }) {
   const percent = useSize(kind);
@@ -27,7 +27,7 @@ function Size({ kind, label }: { kind: Lettering; label: string }) {
 }
 
 export function AppearanceCard() {
-  const dark = useDark();
+  const theme = useTheme();
   const text = useSize("text"), code = useSize("code");
   return (
     <Card>
@@ -36,9 +36,10 @@ export function AppearanceCard() {
         <SegmentedControl
           size="sm"
           aria-label={t`主题`}
-          value={dark ? "dark" : "light"}
-          onChange={(v) => setDark(v === "dark")}
+          value={theme}
+          onChange={(v) => setTheme(v as Theme)}
           options={[
+            { value: "system", label: t`跟随系统` },
             { value: "light", label: t`浅色` },
             { value: "dark", label: t`深色` },
           ]}
