@@ -56,7 +56,8 @@ func claudeSaid(total float64) map[string]any {
 }
 
 // Claude says after every turn what the whole conversation has cost. A turn the
-// owner stopped has no total, at most the input of its requests; the next total has it.
+// owner stopped has no total, at most the input of its requests. Its cost shows in the
+// next total if Claude kept it.
 func TestCostAfterAStoppedTurn(t *testing.T) {
 	for _, input := range []int64{0, 24_146} {
 		h, mac := ownerDesk(t)

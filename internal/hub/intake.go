@@ -161,6 +161,9 @@ func takeUsage(ctx context.Context, h *Hub, ev protocol.NodeEventParams, th doma
 		p.Model = sess.Model
 	}
 	id := recordID("usg_", commandID(meta.ID, meta.Command), ev)
+	if id == "" {
+		id = domain.NewID("usg")
+	}
 	err := h.store.RecordUsage(ctx, domain.UsageEvent{
 		ID:                id,
 		SessionID:         sess.ID,
