@@ -322,9 +322,18 @@ func TestLongAnswersStayWhole(t *testing.T) {
 	mac.answers(cmd, "再来："+long)
 	wantWords(t, h, res.ThreadID, "过程："+long, "我：写长一点", "答：再来："+long)
 
+	// An older device sends all of it piece by piece, and then only the head and the tail.
+	other := chat(t, h, "再写一篇", nil)
+	old := mac.dispatched(2)
+	mac.says(old, "", long)
+	cut, _, _ := domain.BoundTaskReport(long, "/transcripts/ses.log")
+	mac.event(old.SessionID, protocol.EventAssistantMessage, ending(old, map[string]any{"text": cut, "truncated": true, "transcript_ref": "/transcripts/ses.log"}))
+	wantWords(t, h, other.ThreadID, "我：再写一篇", "答："+long)
+	mac.event(old.SessionID, protocol.EventSessionCompleted, ending(old, map[string]any{}))
+
 	// More than anybody would read on a page: the beginning, and the rest as a file.
 	tell(t, h, res.ThreadID, "没完没了", nil)
-	next := mac.dispatched(2)
+	next := mac.dispatched(3)
 	wild := strings.Repeat("字", domain.MaxMessageBytes/3+1000)
 	mac.answers(next, wild)
 	var last domain.Message
@@ -412,5 +421,36 @@ func TestFeishuTellsHalfAnswerFromTheWayThere(t *testing.T) {
 		if all := mock.under("om_a"); strings.Contains(all, not) || writing && strings.Contains(all[strings.LastIndex(all, "手册分三章"):], "先核对清单") {
 			t.Errorf("%s", all)
 		}
+	}
+}
+
+// Alex starts again while an executor writes. The card in Feishu goes on where it
+// was, and half an answer never passes for a whole one.
+func TestFeishuGoesOnWithTheHalfAfterARestart(t *testing.T) {
+	for _, alive := range []bool{true, false} {
+		h, mac, mock := feishuDesk(t)
+		tellFeishu(t, h, "om_a", "整理值班手册")
+		cmd := mac.dispatched(1)
+		waitForCondition(t, 3*time.Second, func() bool { return keepsCard(t, h, "om_a") }, "the card")
+		mac.says(cmd, "1", "手册分三章，")
+		shows := func(text string) {
+			t.Helper()
+			waitForCondition(t, 10*time.Second, func() bool { return strings.Contains(mock.shows("card_ck_1"), text) }, "the card to show "+text+"\nnot\n"+mock.shows("card_ck_1"))
+		}
+		if alive {
+			h = rebootHub(t, h, mac, cmd.SessionID)
+		} else {
+			h = rebootHub(t, h, mac)
+		}
+		h.StartOutboxWorker(t.Context())
+		t.Cleanup(h.StopOutboxWorker)
+		if alive {
+			shows("手册分三章，")
+			mac.says(cmd, "1", "第二章")
+			shows("手册分三章，第二章")
+			continue
+		}
+		waitForCondition(t, 10*time.Second, func() bool { return mock.mark("om_a") == "ERROR" }, "the mark")
+		shows("手册分三章，\n")
 	}
 }

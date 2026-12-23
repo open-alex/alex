@@ -661,6 +661,44 @@ func stoppedMissionStep(t *testing.T, status string, end func(*stopDevice, proto
 	}
 }
 
+// A change that is made by the end of a turn is tested next, unless the owner has
+// pressed stop.
+func TestStopHoldsTheCheckBack(t *testing.T) {
+	for _, stop := range []bool{false, true} {
+		ctx := t.Context()
+		h := newTestHub(t)
+		mac := newStopDevice(t, h, "mac")
+		ag, _, err := h.EnsureDefaults(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m, _, err := h.store.CreateMission(ctx, domain.Mission{Title: "整理手册", AgentID: ag.ID}, "整理手册", nil, nil, "owner")
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, err := h.InstructMission(ctx, m.ID, MissionInstructRequest{Instruction: "先写目录", Harness: domain.HarnessFake})
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd := mac.dispatched(1)
+		c, err := h.store.Control(ctx, m.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.Phase, c.Thread, c.Job = "working", r.SendResult.ThreadID, &protocol.ProjectJob{ID: "job", Step: "check", Finish: "staging", Check: "regression"}
+		if _, err = h.store.ChangeControl(ctx, m.ID, store.ControlChange{State: c, Now: time.Now()}); err != nil {
+			t.Fatal(err)
+		}
+		if stop {
+			mustStop(t, h, c.Thread, "正在停止")
+		}
+		mac.done(cmd)
+		if c, err = h.store.Control(ctx, m.ID); err != nil || (c.Phase == "checking") == stop {
+			t.Errorf("stopped %v: %q %q %v", stop, c.Phase, c.Detail, err)
+		}
+	}
+}
+
 func TestStopFromFeishu(t *testing.T) {
 	mock := newMockFeishuOpenAPI(t)
 	h, _ := setupFeishuLiveHub(t, mock, true)

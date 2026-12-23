@@ -62,6 +62,7 @@ func TestWhatIsSaidStaysApart(t *testing.T) {
 			line(claudeText, "m1"), line(claudeWords, "帮手去查了，"),
 			`{"type":"assistant","parent_tool_use_id":"tool-1","message":{"id":"h1","content":[{"type":"text","text":"帮手的报告"}]}}`,
 			line(claudeWords, "稍等。"), line(claudeWhole, "m1", "帮手去查了，稍等。"),
+			`{"type":"assistant","parent_tool_use_id":"tool-1","message":{"id":"h2","content":[{"type":"text","text":"帮手又说"}]}}`,
 			`{"type":"result","subtype":"success","result":"帮手去查了，稍等。"}`,
 		}, "帮手去查了，稍等。 message completed"},
 		{"Claude 写到一半被停下", "cc", []string{
@@ -69,7 +70,7 @@ func TestWhatIsSaidStaysApart(t *testing.T) {
 			`{"type":"result","subtype":"error_during_execution","is_error":true,"result":"","terminal_reason":"aborted_streaming","errors":["Request was aborted."]}`,
 		}, "花了 1500 年 error=protocol_error:Request was aborted."},
 		{"Claude 没额度了，程序自己说的话", "cc", []string{
-			line(claudeText, "m1"), line(claudeWords, "南京古称"),
+			line(claudeText, "m1"), line(claudeWords, "南京古称"), line(claudeWhole, "m1", "南京古称"),
 			`{"type":"assistant","message":{"id":"x","model":"<synthetic>","content":[{"type":"text","text":"You have hit your limit"}]}}`,
 			`{"type":"result","subtype":"success","is_error":true,"result":"You have hit your limit","terminal_reason":"rate_limit"}`,
 		}, "南京古称 error=rate_limit:You have hit your limit"},
