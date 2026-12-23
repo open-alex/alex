@@ -52,6 +52,7 @@ type feishuLiveTurn struct {
 	openDone    chan struct{}
 	dirty       bool
 	immediate   bool
+	moved       bool // somebody else has just taken it over, and may be done already
 	finished    bool
 	finalText   string
 	receipts    []string // what Alex did on request in this turn
@@ -255,23 +256,46 @@ func (m *feishuLiveManager) removeTurn(t *feishuLiveTurn) {
 	m.mu.Unlock()
 }
 
-// carryOn keeps the card open for the executor that takes over at a limit.
+// carryOn keeps the card open for the executor that takes over at a limit. Words
+// said into that turn may have a card with it already, and they get the answer.
 func (m *feishuLiveManager) carryOn(from domain.SessionID, res SendResult) {
 	m.mu.Lock()
 	t := m.open(from)
 	if t != nil {
-		t.sessionID = res.SessionID
+		first := m.open(res.SessionID)
+		t.mu.Lock()
+		t.sessionID, t.moved = res.SessionID, true
+		t.snap.SessionID, t.snap.NodeName, t.snap.Harness, t.snap.Model = string(res.SessionID), res.NodeName, string(res.Harness), res.Model
+		t.snap.Notice, t.snap.Markdown, t.finalText = strings.TrimSpace(res.Notice+"\n\n"+strings.Join(t.receipts, "\n\n")), "", ""
+		if first != nil {
+			t.snap.Notice = "" // it is on the other one
+			first.handOn(t)
+		}
+		t.mu.Unlock()
 	}
 	m.mu.Unlock()
 	if t == nil {
 		return
 	}
 	joinTurn(t.ctx, m.hub, t.outboxID, res)
-	t.mu.Lock()
-	t.snap.SessionID, t.snap.NodeName, t.snap.Harness, t.snap.Model = string(res.SessionID), res.NodeName, string(res.Harness), res.Model
-	t.snap.Notice, t.snap.Markdown, t.finalText = strings.TrimSpace(res.Notice+"\n\n"+strings.Join(t.receipts, "\n\n")), "", ""
-	t.mu.Unlock()
 	t.wake(true)
+}
+
+func (m *feishuLiveManager) sessionOf(t *feishuLiveTurn) domain.SessionID {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return t.sessionID
+}
+
+// missed ends a turn that was over before its card could hear of it. It reports
+// whether somebody else answers the message.
+func (m *feishuLiveManager) missed(t *feishuLiveTurn) bool {
+	told, words, state := endedUnseen(t.ctx, m.hub, t)
+	if words != "" {
+		t.end(words, state)
+		t.wake(true)
+	}
+	return told
 }
 
 // addReceipt adds what Alex did on request to the card of the running turn.
@@ -294,12 +318,9 @@ func (m *feishuLiveManager) runTurn(t *feishuLiveTurn) {
 	defer t.cancel()
 	defer m.removeTurn(t)
 
-	if told, words, state := endedUnseen(t.ctx, m.hub, t); told {
+	if m.missed(t) {
 		close(t.openDone)
 		return
-	} else if words != "" {
-		t.end(words, state)
-		t.wake(true)
 	}
 
 	// 1. Show at once that the message is taken in, or what it waits for.
@@ -405,9 +426,13 @@ func (m *feishuLiveManager) runTurn(t *feishuLiveTurn) {
 			return
 		case <-t.wakeCh:
 			t.mu.Lock()
-			fin := t.finished
+			fin, moved := t.finished, t.moved
 			imm := t.immediate
+			t.moved = false
 			t.mu.Unlock()
+			if !fin && moved && m.missed(t) {
+				return
+			}
 			if fin {
 				stopDebounce()
 				_ = m.finalizeTurn(t.ctx, t)

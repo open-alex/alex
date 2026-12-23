@@ -100,7 +100,7 @@ func openTurn(ctx context.Context, h *Hub, thread domain.ThreadID, turn domain.M
 		time.Sleep(20 * time.Millisecond)
 	}
 	list, err := h.store.LiveTurns(ctx, thread)
-	for _, d := range list {
+	for _, d := range slices.Backward(list) { // whoever took it over last has it now
 		if d.Item.InputID == turn {
 			return d, true, nil
 		}
@@ -109,17 +109,33 @@ func openTurn(ctx context.Context, h *Hub, thread domain.ThreadID, turn domain.M
 }
 
 // endedUnseen tells whether a turn ended before its card was there to hear of
-// it. The words are in the row for the outbox worker, or else returned.
+// it. The words are in the row for the outbox worker, or else returned. If
+// somebody else took the turn over by then, the card goes on with that one,
+// which may be over as well by the time it does.
 func endedUnseen(ctx context.Context, h *Hub, t *feishuLiveTurn) (told bool, words string, state FeishuTurnState) {
-	told, turn := noted(ctx, h, t.outboxID)
-	if told || turn == "" {
-		return told, "", ""
+	for {
+		told, turn := noted(ctx, h, t.outboxID)
+		if told || turn == "" {
+			return told, "", ""
+		}
+		d, open, err := openTurn(ctx, h, t.threadID, turn)
+		if err != nil {
+			return false, "", ""
+		}
+		if !open {
+			words, state = howItEnded(ctx, h, domain.Message{ID: turn, ThreadID: t.threadID}, t.target.Restricted)
+			return false, words, state
+		}
+		from := h.feishuLive.sessionOf(t)
+		if d.Item.SessionID == from {
+			return false, "", ""
+		}
+		sess, err := h.store.GetSession(ctx, d.Item.SessionID)
+		if err != nil {
+			return false, "", ""
+		}
+		h.feishuLive.carryOn(from, SendResult{SessionID: sess.ID, ThreadID: t.threadID, NodeName: nodeLabel(ctx, h, sess.NodeID), Harness: sess.Harness, Model: sess.Model, Notice: whyNew(ctx, h, sess.ID)})
 	}
-	if _, open, err := openTurn(ctx, h, t.threadID, turn); err != nil || open {
-		return false, "", ""
-	}
-	words, state = howItEnded(ctx, h, domain.Message{ID: turn, ThreadID: t.threadID}, t.target.Restricted)
-	return false, words, state
 }
 
 // saidUnseen is the answer of a turn that gave it before its card was there to

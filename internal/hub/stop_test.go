@@ -1021,6 +1021,38 @@ func TestFeishuGetsTheAnswerOfWhoeverTookOver(t *testing.T) {
 	}
 }
 
+// An executor at its limit can be done before its card is up. The card must not
+// report that as the end, because the answer of the next one goes on it.
+func TestFeishuCardWaitsForWhoeverTookOver(t *testing.T) {
+	h, mac, _ := feishuDesk(t)
+	if w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]string{{"harness": "cc"}, {"harness": "fake"}}, "is_default": true}, nil); w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	res := tellFeishu(t, h, "om_work", "统计支付服务的慢查询")
+	first := mac.dispatched(1)
+	card := h.feishuLive.findTurn(res.ThreadID, first.SessionID)
+	recording := func(n int) {
+		h.mu.Lock()
+		h.ending[res.ThreadID] += n
+		h.mu.Unlock()
+	}
+	recording(1)
+	ended := make(chan string, 1)
+	go func() {
+		_, words, _ := endedUnseen(t.Context(), h, card)
+		ended <- words
+	}()
+	time.Sleep(50 * time.Millisecond)
+	mac.event(first.SessionID, protocol.EventSessionError, ending(first, map[string]any{"error_class": domain.ErrRateLimit, "message": "429"}))
+	if second := mac.dispatched(2); second.Harness == first.Harness {
+		t.Fatalf("nobody took over: %+v", second)
+	}
+	recording(-1)
+	if words := <-ended; words != "" {
+		t.Fatalf("the card would end with %q", words)
+	}
+}
+
 // Each answer belongs under the message that asked for it, however often the
 // Hub started again in between.
 func TestFeishuAnswersTheRightMessageAfterRestarts(t *testing.T) {
