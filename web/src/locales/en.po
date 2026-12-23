@@ -2065,6 +2065,10 @@ msgstr "Last {n} days"
 msgid "最近 24 小时暂无用量记录。"
 msgstr "No usage recorded in the last 24 hours."
 
+#: src/components/chat/chatUtils.ts
+msgid "最近 7 天"
+msgstr "Last 7 days"
+
 #. placeholder {0}: actionLabel(lastRoute.route_action)
 #: src/pages/OverviewPage.tsx
 msgid "最近分流：{0}"
@@ -2530,6 +2534,10 @@ msgstr "Send test message"
 #: src/pages/ChatPage.tsx
 msgid "发送消息"
 msgstr "Send message"
+
+#: src/components/chat/ThreadRow.tsx
+msgid "取回"
+msgstr "Bring back"
 
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/components/MissionActions.tsx
@@ -3033,10 +3041,6 @@ msgstr "Fallback #{n}"
 msgid "复制"
 msgstr "Copy"
 
-#: src/components/chat/ThreadListRail.tsx
-msgid "复制会话 ID"
-msgstr "Copy session ID"
-
 #: src/components/chat/LiveExecutionTimeline.tsx
 msgid "复制命令与输出"
 msgstr "Copy command and output"
@@ -3044,6 +3048,10 @@ msgstr "Copy command and output"
 #: src/pages/ChatPage.tsx
 msgid "复制回复内容"
 msgstr "Copy reply"
+
+#: src/components/chat/ThreadRow.tsx
+msgid "复制对话 ID"
+msgstr "Copy conversation ID"
 
 #: src/components/models/CatalogDialog.tsx
 msgid "复制模型 ID"
@@ -3201,9 +3209,17 @@ msgstr "Chats"
 msgid "对话加载失败，请检查链接或重试。"
 msgstr "Could not load the chat. Check the link or try again."
 
-#: src/components/chat/ThreadListRail.tsx
+#: src/components/chat/ThreadRow.tsx
+msgid "对话名字"
+msgstr "Conversation name"
+
+#: src/components/chat/ThreadRow.tsx
 msgid "对话操作"
 msgstr "Chat actions"
+
+#: src/components/chat/ThreadListRail.tsx
+msgid "对话没读到"
+msgstr "Could not load conversations"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "对话附件与媒体"
@@ -3371,11 +3387,6 @@ msgstr "Show all {0} characters"
 msgid "展开其余 {0} 个模型"
 msgstr "{0, plural, one {Show {0} more model} other {Show {0} more models}}"
 
-#. placeholder {0}: items.length - visible.length
-#: src/components/chat/ThreadListRail.tsx
-msgid "展开其余 {0} 条"
-msgstr "Show {0} more"
-
 #: src/pages/MissionsPage.tsx
 msgid "展开完整结果"
 msgstr "Show the full result"
@@ -3415,7 +3426,7 @@ msgstr "Technical IDs"
 #: src/components/chat/chatUtils.ts
 #: src/components/chat/LiveExecutionTimeline.tsx
 #: src/components/chat/threadActivity.ts
-#: src/components/chat/ThreadListRail.tsx
+#: src/components/chat/ThreadRow.tsx
 #: src/pages/OverviewPage.tsx
 msgid "已中断"
 msgstr "Interrupted"
@@ -3577,7 +3588,7 @@ msgstr "Replied · delivery not verified"
 msgid "已复制"
 msgstr "Copied"
 
-#: src/components/chat/ThreadListRail.tsx
+#: src/components/chat/ThreadRow.tsx
 msgid "已复制 ID"
 msgstr "ID copied"
 
@@ -3627,6 +3638,7 @@ msgstr "On"
 msgid "已开启自动导入，只添加此后新发现的仓库。"
 msgstr "Automatic import is on. Only repositories found from now on are added."
 
+#: src/components/chat/ThreadListRail.tsx
 #: src/lib/workStatus.ts
 msgid "已归档"
 msgstr "Archived"
@@ -3976,6 +3988,7 @@ msgstr "Force a new session"
 msgid "强制清理未提交、未合并的改动"
 msgstr "Remove uncommitted and unmerged changes too"
 
+#: src/components/chat/ThreadRow.tsx
 #: src/pages/KnowledgePage.tsx
 #: src/shell/CommandPalette.tsx
 msgid "归档"
@@ -4136,7 +4149,7 @@ msgid "待审 {pendingCount}"
 msgstr "{pendingCount} to review"
 
 #: src/components/chat/chatUtils.ts
-#: src/components/chat/ThreadListRail.tsx
+#: src/components/chat/ThreadRow.tsx
 #: src/components/telemetry/OpsCards.tsx
 #: src/pages/NodeDetailPage.tsx
 msgid "待审批"
@@ -5118,6 +5131,10 @@ msgstr "Change name (optional)"
 msgid "改动太多，这里只列出一部分。"
 msgstr "Too many changes. Only some are listed here."
 
+#: src/components/chat/ThreadRow.tsx
+msgid "改名"
+msgstr "Rename"
+
 #: src/pages/ChannelsPage.tsx
 msgid "改用手动填写"
 msgstr "Enter manually instead"
@@ -5186,13 +5203,12 @@ msgstr "New mission"
 msgid "新建企业自建应用并开启「机器人」能力"
 msgstr "Create a custom enterprise app and turn on the “Bot” capability"
 
-#: src/components/chat/ThreadListRail.tsx
-#: src/pages/ChatPage.tsx
 #: src/pages/OverviewPage.tsx
 msgid "新建会话"
 msgstr "New session"
 
 #: src/components/chat/ThreadListRail.tsx
+#: src/components/chat/ThreadRow.tsx
 #: src/pages/ChatPage.tsx
 msgid "新建对话"
 msgstr "New chat"
@@ -5435,9 +5451,9 @@ msgstr "Updates the repository list of the chosen devices. It does not create pr
 msgid "更新扩展"
 msgstr "Update extension"
 
-#: src/components/chat/chatUtils.ts
-msgid "更早"
-msgstr "Earlier"
+#: src/components/chat/ThreadListRail.tsx
+msgid "更早的没读到"
+msgstr "Could not load earlier ones"
 
 #: src/pages/ProfileSources.tsx
 msgid "更正"
@@ -5645,7 +5661,6 @@ msgstr "Not set"
 msgid "未绑定档案"
 msgstr "No profile bound"
 
-#: src/components/chat/ThreadListRail.tsx
 #: src/components/chat/WorkdirPicker.tsx
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "未绑定目录"
@@ -6504,6 +6519,10 @@ msgstr "No device to scan. Connect a device first."
 msgid "没有可见子目录，可选择当前目录。"
 msgstr "No visible subdirectories. You can choose the current directory."
 
+#: src/components/chat/ThreadListRail.tsx
+msgid "没有归档的对话"
+msgstr "No archived conversations"
+
 #: src/pages/KnowledgePage.tsx
 msgid "没有待核实的记录"
 msgstr "No records to verify"
@@ -6993,6 +7012,7 @@ msgid "知识目录"
 msgstr "Knowledge index"
 
 #: src/components/chat/PermissionModePicker.tsx
+#: src/components/chat/ThreadListRail.tsx
 msgid "知道了"
 msgstr "Got it"
 
@@ -7371,7 +7391,7 @@ msgid "累计使用与缓存命中"
 msgstr "Total usage and cache hits"
 
 #: src/components/chat/chatUtils.ts
-#: src/components/chat/ThreadListRail.tsx
+#: src/components/chat/ThreadRow.tsx
 #: src/lib/workStatus.ts
 #: src/pages/ChatPage.tsx
 msgid "终端接管"
@@ -8199,7 +8219,7 @@ msgstr "Runs"
 
 #: src/components/chat/chatUtils.ts
 #: src/components/chat/LiveExecutionTimeline.tsx
-#: src/components/chat/ThreadListRail.tsx
+#: src/components/chat/ThreadRow.tsx
 #: src/pages/AutomationsPage.tsx
 #: src/pages/ChannelsPage.tsx
 #: src/pages/NodeDetailPage.tsx
@@ -8397,7 +8417,7 @@ msgstr "Process returned · {0}"
 msgid "进行与等待"
 msgstr "In progress and waiting"
 
-#: src/components/chat/chatUtils.ts
+#: src/components/chat/ThreadListRail.tsx
 #: src/lib/workStatus.ts
 msgid "进行中"
 msgstr "In progress"
@@ -8698,6 +8718,7 @@ msgstr "Reset"
 msgid "重置为档位默认"
 msgstr "Reset to tier default"
 
+#: src/components/chat/ThreadListRail.tsx
 #: src/components/telemetry/BudgetCard.tsx
 #: src/components/telemetry/OpsCards.tsx
 #: src/pages/ChatPage.tsx
@@ -9049,7 +9070,7 @@ msgstr "Default dispatch policy"
 msgid "默认目录"
 msgstr "Default directory"
 
-#: src/components/chat/ThreadListRail.tsx
+#: src/components/chat/ThreadRow.tsx
 msgid "默认设备"
 msgstr "Default device"
 

@@ -2065,6 +2065,10 @@ msgstr "最近 {n} 天"
 msgid "最近 24 小时暂无用量记录。"
 msgstr "最近 24 小时暂无用量记录。"
 
+#: src/components/chat/chatUtils.ts
+msgid "最近 7 天"
+msgstr "最近 7 天"
+
 #. placeholder {0}: actionLabel(lastRoute.route_action)
 #: src/pages/OverviewPage.tsx
 msgid "最近分流：{0}"
@@ -2530,6 +2534,10 @@ msgstr "发送测试消息"
 #: src/pages/ChatPage.tsx
 msgid "发送消息"
 msgstr "发送消息"
+
+#: src/components/chat/ThreadRow.tsx
+msgid "取回"
+msgstr "取回"
 
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/components/MissionActions.tsx
@@ -3033,10 +3041,6 @@ msgstr "备用 #{n}"
 msgid "复制"
 msgstr "复制"
 
-#: src/components/chat/ThreadListRail.tsx
-msgid "复制会话 ID"
-msgstr "复制会话 ID"
-
 #: src/components/chat/LiveExecutionTimeline.tsx
 msgid "复制命令与输出"
 msgstr "复制命令与输出"
@@ -3044,6 +3048,10 @@ msgstr "复制命令与输出"
 #: src/pages/ChatPage.tsx
 msgid "复制回复内容"
 msgstr "复制回复内容"
+
+#: src/components/chat/ThreadRow.tsx
+msgid "复制对话 ID"
+msgstr "复制对话 ID"
 
 #: src/components/models/CatalogDialog.tsx
 msgid "复制模型 ID"
@@ -3201,9 +3209,17 @@ msgstr "对话"
 msgid "对话加载失败，请检查链接或重试。"
 msgstr "对话加载失败，请检查链接或重试。"
 
-#: src/components/chat/ThreadListRail.tsx
+#: src/components/chat/ThreadRow.tsx
+msgid "对话名字"
+msgstr "对话名字"
+
+#: src/components/chat/ThreadRow.tsx
 msgid "对话操作"
 msgstr "对话操作"
+
+#: src/components/chat/ThreadListRail.tsx
+msgid "对话没读到"
+msgstr "对话没读到"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "对话附件与媒体"
@@ -3371,11 +3387,6 @@ msgstr "展开全文，共 {0} 字"
 msgid "展开其余 {0} 个模型"
 msgstr "展开其余 {0} 个模型"
 
-#. placeholder {0}: items.length - visible.length
-#: src/components/chat/ThreadListRail.tsx
-msgid "展开其余 {0} 条"
-msgstr "展开其余 {0} 条"
-
 #: src/pages/MissionsPage.tsx
 msgid "展开完整结果"
 msgstr "展开完整结果"
@@ -3415,7 +3426,7 @@ msgstr "工程标识"
 #: src/components/chat/chatUtils.ts
 #: src/components/chat/LiveExecutionTimeline.tsx
 #: src/components/chat/threadActivity.ts
-#: src/components/chat/ThreadListRail.tsx
+#: src/components/chat/ThreadRow.tsx
 #: src/pages/OverviewPage.tsx
 msgid "已中断"
 msgstr "已中断"
@@ -3577,7 +3588,7 @@ msgstr "已回复 · 未核实交付"
 msgid "已复制"
 msgstr "已复制"
 
-#: src/components/chat/ThreadListRail.tsx
+#: src/components/chat/ThreadRow.tsx
 msgid "已复制 ID"
 msgstr "已复制 ID"
 
@@ -3627,6 +3638,7 @@ msgstr "已开启"
 msgid "已开启自动导入，只添加此后新发现的仓库。"
 msgstr "已开启自动导入，只添加此后新发现的仓库。"
 
+#: src/components/chat/ThreadListRail.tsx
 #: src/lib/workStatus.ts
 msgid "已归档"
 msgstr "已归档"
@@ -3976,6 +3988,7 @@ msgstr "强制开启新会话"
 msgid "强制清理未提交、未合并的改动"
 msgstr "强制清理未提交、未合并的改动"
 
+#: src/components/chat/ThreadRow.tsx
 #: src/pages/KnowledgePage.tsx
 #: src/shell/CommandPalette.tsx
 msgid "归档"
@@ -4136,7 +4149,7 @@ msgid "待审 {pendingCount}"
 msgstr "待审 {pendingCount}"
 
 #: src/components/chat/chatUtils.ts
-#: src/components/chat/ThreadListRail.tsx
+#: src/components/chat/ThreadRow.tsx
 #: src/components/telemetry/OpsCards.tsx
 #: src/pages/NodeDetailPage.tsx
 msgid "待审批"
@@ -5118,6 +5131,10 @@ msgstr "改动名称（可选）"
 msgid "改动太多，这里只列出一部分。"
 msgstr "改动太多，这里只列出一部分。"
 
+#: src/components/chat/ThreadRow.tsx
+msgid "改名"
+msgstr "改名"
+
 #: src/pages/ChannelsPage.tsx
 msgid "改用手动填写"
 msgstr "改用手动填写"
@@ -5186,13 +5203,12 @@ msgstr "新建事项"
 msgid "新建企业自建应用并开启「机器人」能力"
 msgstr "新建企业自建应用并开启「机器人」能力"
 
-#: src/components/chat/ThreadListRail.tsx
-#: src/pages/ChatPage.tsx
 #: src/pages/OverviewPage.tsx
 msgid "新建会话"
 msgstr "新建会话"
 
 #: src/components/chat/ThreadListRail.tsx
+#: src/components/chat/ThreadRow.tsx
 #: src/pages/ChatPage.tsx
 msgid "新建对话"
 msgstr "新建对话"
@@ -5435,9 +5451,9 @@ msgstr "更新所选设备的仓库清单，不会创建项目或修改权限。
 msgid "更新扩展"
 msgstr "更新扩展"
 
-#: src/components/chat/chatUtils.ts
-msgid "更早"
-msgstr "更早"
+#: src/components/chat/ThreadListRail.tsx
+msgid "更早的没读到"
+msgstr "更早的没读到"
 
 #: src/pages/ProfileSources.tsx
 msgid "更正"
@@ -5645,7 +5661,6 @@ msgstr "未绑定"
 msgid "未绑定档案"
 msgstr "未绑定档案"
 
-#: src/components/chat/ThreadListRail.tsx
 #: src/components/chat/WorkdirPicker.tsx
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "未绑定目录"
@@ -6504,6 +6519,10 @@ msgstr "没有可扫描的设备，请先连接设备。"
 msgid "没有可见子目录，可选择当前目录。"
 msgstr "没有可见子目录，可选择当前目录。"
 
+#: src/components/chat/ThreadListRail.tsx
+msgid "没有归档的对话"
+msgstr "没有归档的对话"
+
 #: src/pages/KnowledgePage.tsx
 msgid "没有待核实的记录"
 msgstr "没有待核实的记录"
@@ -6993,6 +7012,7 @@ msgid "知识目录"
 msgstr "知识目录"
 
 #: src/components/chat/PermissionModePicker.tsx
+#: src/components/chat/ThreadListRail.tsx
 msgid "知道了"
 msgstr "知道了"
 
@@ -7371,7 +7391,7 @@ msgid "累计使用与缓存命中"
 msgstr "累计使用与缓存命中"
 
 #: src/components/chat/chatUtils.ts
-#: src/components/chat/ThreadListRail.tsx
+#: src/components/chat/ThreadRow.tsx
 #: src/lib/workStatus.ts
 #: src/pages/ChatPage.tsx
 msgid "终端接管"
@@ -8199,7 +8219,7 @@ msgstr "运行"
 
 #: src/components/chat/chatUtils.ts
 #: src/components/chat/LiveExecutionTimeline.tsx
-#: src/components/chat/ThreadListRail.tsx
+#: src/components/chat/ThreadRow.tsx
 #: src/pages/AutomationsPage.tsx
 #: src/pages/ChannelsPage.tsx
 #: src/pages/NodeDetailPage.tsx
@@ -8397,7 +8417,7 @@ msgstr "进程返回 · {0}"
 msgid "进行与等待"
 msgstr "进行与等待"
 
-#: src/components/chat/chatUtils.ts
+#: src/components/chat/ThreadListRail.tsx
 #: src/lib/workStatus.ts
 msgid "进行中"
 msgstr "进行中"
@@ -8698,6 +8718,7 @@ msgstr "重置"
 msgid "重置为档位默认"
 msgstr "重置为档位默认"
 
+#: src/components/chat/ThreadListRail.tsx
 #: src/components/telemetry/BudgetCard.tsx
 #: src/components/telemetry/OpsCards.tsx
 #: src/pages/ChatPage.tsx
@@ -9049,7 +9070,7 @@ msgstr "默认派发策略"
 msgid "默认目录"
 msgstr "默认目录"
 
-#: src/components/chat/ThreadListRail.tsx
+#: src/components/chat/ThreadRow.tsx
 msgid "默认设备"
 msgstr "默认设备"
 

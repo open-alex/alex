@@ -56,30 +56,20 @@ export interface ThreadGroup {
   items: ThreadInfo[];
 }
 
+/** 今天、昨天、最近 7 天，再往前按月。传进来的要从新到旧。 */
 export function groupThreadsByRecency(threads: ThreadInfo[]): ThreadGroup[] {
-  const running: ThreadInfo[] = [];
-  const today: ThreadInfo[] = [];
-  const earlier: ThreadInfo[] = [];
   const now = new Date();
-  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-
-  for (const th of threads) {
-    if (th.Status === "running" || th.Status === "waiting_approval") {
-      running.push(th);
-      continue;
-    }
-    const ts = Date.parse(th.UpdatedAt || th.CreatedAt || "");
-    if (!Number.isNaN(ts) && ts >= startOfToday) {
-      today.push(th);
-    } else {
-      earlier.push(th);
-    }
-  }
-
+  const midnight = (daysAgo: number) => new Date(now.getFullYear(), now.getMonth(), now.getDate() - daysAgo).getTime();
+  const near: [number, string][] = [[midnight(0), t`今天`], [midnight(1), t`昨天`], [midnight(6), t`最近 7 天`]];
   const out: ThreadGroup[] = [];
-  if (running.length > 0) out.push({ label: t`进行中`, items: running });
-  if (today.length > 0) out.push({ label: t`今天`, items: today });
-  if (earlier.length > 0) out.push({ label: t`更早`, items: earlier });
+  for (const th of threads) {
+    const at = new Date(th.UpdatedAt || th.CreatedAt);
+    const label =
+      near.find(([from]) => at.getTime() >= from)?.[1] ??
+      at.toLocaleDateString(locale, { month: "long", year: at.getFullYear() === now.getFullYear() ? undefined : "numeric" });
+    if (out.at(-1)?.label === label) out.at(-1)!.items.push(th);
+    else out.push({ label, items: [th] });
+  }
   return out;
 }
 

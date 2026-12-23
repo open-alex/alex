@@ -199,13 +199,11 @@ export function ChatPage() {
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
   const toggleGroup = (id: string) => setExpandedGroups(prev => ({...prev, [id]: !prev[id]}));
 
-  const threadsQ = useQuery({ queryKey: ["threads"], queryFn: api.threads });
   const nodesQ = useQuery({ queryKey: ["nodes"], queryFn: api.nodes });
   const statusQ = useQuery({ queryKey: ["status"], queryFn: api.status });
   const tiersQ = useQuery({ queryKey: ["tiers"], queryFn: api.tiers });
   const capsQ = useQuery({ queryKey: ["capabilities"], queryFn: api.capabilities, staleTime: 60_000 });
 
-  const threads = threadsQ.data ?? [];
   const nodes = nodesQ.data ?? [];
   const tiers = tiersQ.data?.tiers ?? [];
   const capabilities = capsQ.data ?? [];
@@ -827,7 +825,6 @@ export function ChatPage() {
       {/* Level-2 Quiet Codex Thread Rail (260px, desktop >=1024px) */}
       <aside className="hidden w-[260px] shrink-0 flex-col border-r border-[var(--border)] bg-[var(--surface-l2)] lg:flex">
         <ThreadListRail
-          threads={threads}
           activeId={activeId}
           activeDiffTotals={diffTotals}
           onNewChat={handleNewChat}
@@ -845,7 +842,6 @@ export function ChatPage() {
         >
           <aside className="h-full w-[280px] max-w-[85%] border-r border-[var(--border)] bg-[var(--surface-l2)]">
             <ThreadListRail
-              threads={threads}
               activeId={activeId}
               activeDiffTotals={diffTotals}
               onSelectThread={() => setMobileRailOpen(false)}
@@ -1076,7 +1072,7 @@ export function ChatPage() {
                             <div className="mt-0.5 text-[12.5px] text-[var(--ink-2)]">{msgs.filter((m) => m.SenderID === "hub-interrupted").at(-1)?.Content || t`历史记录已完整保留，可直接继续追问或开启新对话。`}</div>
                           </div>
                         </div>
-                        <Button variant="secondary" size="sm" onClick={handleNewChat}>{t`新建会话`}</Button>
+                        <Button variant="secondary" size="sm" onClick={handleNewChat}>{t`新建对话`}</Button>
                       </div>
                     </Card>
                   )}
