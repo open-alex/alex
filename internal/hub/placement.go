@@ -393,6 +393,12 @@ func whereAt(ctx context.Context, h *Hub, th domain.Thread) (state, text string)
 	case n > 0:
 		return "queued", say.T("排队中，第 %d 个", n)
 	}
+	if owed, err := h.store.OwedAnswers(ctx, sess.ID); err == nil && len(owed) > 0 {
+		if owed[0].Status == domain.ApprovalApproved {
+			return "answered", say.T("已批准，等设备确认")
+		}
+		return "answered", say.T("已拒绝，等设备确认")
+	}
 	return "running", say.T("正在执行")
 }
 

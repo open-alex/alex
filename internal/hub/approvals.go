@@ -161,7 +161,11 @@ var notWaiting = say.Later("设备那边已经不在等这一步")
 // turned an approval down did not carry the step out, and the owner believes it
 // did. It runs on the device's read loop.
 func answerHeard(ctx context.Context, h *Hub, conn *nodeConn, id domain.ApprovalID, refused *protocol.WireError) {
-	if !h.decisions.sent.CompareAndDelete(id, conn) || h.store.MarkHeard(ctx, id, h.now()) != nil || refused == nil {
+	if !h.decisions.sent.CompareAndDelete(id, conn) || h.store.MarkHeard(ctx, id, h.now()) != nil {
+		return
+	}
+	h.bus.Publish("approval.resolved", map[string]any{"approval_id": id}) // the page waits for the device no longer
+	if refused == nil {
 		return
 	}
 	a, err := h.lookupApproval(ctx, id)

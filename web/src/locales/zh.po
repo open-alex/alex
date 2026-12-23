@@ -4232,10 +4232,6 @@ msgstr "忘记"
 msgid "忘记这条记录？"
 msgstr "忘记这条记录？"
 
-#: src/pages/ChatPage.tsx
-msgid "快捷键"
-msgstr "快捷键"
-
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "快照回退"
 msgstr "快照回退"

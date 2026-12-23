@@ -65,6 +65,24 @@ for (const decision of ["批准", "拒绝"]) {
   });
 }
 
+for (const width of [1440, 1066, 390]) {
+  test("批准和拒绝够大、隔得开，页面上没有按了没用的快捷键 " + width, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await send(page, "推送发布分支 [FAKE:APPROVAL]");
+    const card = page.locator("[data-approval-card]");
+    const [no, yes, whole] = await Promise.all([card.getByRole("button", { name: "拒绝" }), card.getByRole("button", { name: "批准" }), card].map((l) => l.boundingBox()));
+    const phone = width === 390;
+    for (const button of [no, yes]) {
+      expect(button.height).toBeGreaterThanOrEqual(phone ? 40 : 28);
+      if (phone) expect(button.width).toBeGreaterThan(whole.width * 0.4);
+    }
+    expect(yes.x - (no.x + no.width)).toBeGreaterThanOrEqual(phone ? 12 : 16);
+    await expect(page.locator("main")).not.toContainText(/⌘|快捷键/);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await capture(page, "approval-" + width);
+  });
+}
+
 for (const width of [1440, 390]) {
   test("审批写明有效到几点，叫停后收走并说明没有执行 " + width, async ({ page, request }) => {
     await page.setViewportSize({ width, height: 844 });

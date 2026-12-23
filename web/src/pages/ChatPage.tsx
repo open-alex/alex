@@ -54,7 +54,6 @@ import { Badge } from "@/components/affect/badge-clean";
 import { Button } from "@/components/affect/button-clean";
 import { Card } from "@/components/affect/card-clean";
 import { IconButton } from "@/components/affect/icon-button-clean";
-import { Kbd } from "@/components/affect/kbd-clean";
 import { Spinner } from "@/components/affect/spinner-clean";
 import { TextArea } from "@/components/affect/text-area-clean";
 import { Tooltip } from "@/components/affect/tooltip-clean";
@@ -1178,21 +1177,17 @@ export function ChatPage() {
                               />
                             </div>
                           </details>
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] text-[var(--ink-3)]">
-                              <span data-approval-deadline>{approvalDeadline(a)}</span>
-                              <span className="inline-flex items-center gap-1.5">{t`快捷键`}{" "}<Kbd keys={["mod", "enter"]} />
-                              </span>
-                            </span>
-                            <div className="flex gap-2">
+                          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+                            <span className="text-[11.5px] text-[var(--ink-3)]" data-approval-deadline>{approvalDeadline(a)}</span>
+                            <div className="flex gap-[16px] max-md:w-full">
                               <Button
                                 variant="secondary"
-                                size="sm"
+                                className="max-md:h-[40px] max-md:flex-1"
                                 onClick={() => resolveMut.mutate({ id: a.ID, approved: false })}
                               >{t`拒绝`}</Button>
                               <Button
                                 variant="primary"
-                                size="sm"
+                                className="max-md:h-[40px] max-md:flex-1"
                                 onClick={() => resolveMut.mutate({ id: a.ID, approved: true })}
                               >{t`批准`}</Button>
                             </div>

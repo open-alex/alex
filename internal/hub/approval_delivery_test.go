@@ -198,6 +198,36 @@ func TestEveryAnswerReachesTheDevice(t *testing.T) {
 	})
 }
 
+// Between the click and the device's reply nothing is known to happen yet.
+func TestAnAnswerOnItsWaySaysSo(t *testing.T) {
+	for approve, want := range map[bool]string{true: "已批准，等设备确认", false: "已拒绝，等设备确认"} {
+		r := newApprovalRig(t)
+		d := r.connect(r.sess.ID)
+		d.asleep.Store(true)
+		id := r.ask("apr_on_its_way")
+		r.click(id, approve)
+		if state, text := whereOnPage(t, r.h, r.th.ID); state != "answered" || text != want {
+			t.Errorf("the page says %q %q, want %q", state, text, want)
+		}
+		events, leave := r.h.bus.Subscribe()
+		d.asleep.Store(false)
+		d.leave()
+		d = r.connect(r.sess.ID)
+		d.decisions()
+		if state, _ := whereOnPage(t, r.h, r.th.ID); state != "running" {
+			t.Errorf("the device has confirmed it, and the page says %q", state)
+		}
+		leave()
+		told := false
+		for e := range events {
+			told = told || e.Type == "approval.resolved"
+		}
+		if !told {
+			t.Error("the page is not told to look again")
+		}
+	}
+}
+
 // The device had given up on the step. The owner believes it was done.
 func TestAnswerTheDeviceTurnsDown(t *testing.T) {
 	r := newApprovalRig(t)
