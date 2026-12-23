@@ -355,9 +355,11 @@ func (g gitDir) stripped(ctx context.Context, elsewhere string) (names []string,
 			}
 			continue
 		}
+		if _, err := os.Lstat(filepath.Join(g.root, name)); absent(err) {
+			continue
+		}
 		marked = marked || as[0] != "H"
 		stored[name], like = as[2], as[2]
-		blobs.WriteString(like + "\n")
 	}
 	for _, name := range unread {
 		stored[name] = ""
@@ -371,6 +373,13 @@ func (g gitDir) stripped(ctx context.Context, elsewhere string) (names []string,
 			delete(stored, name)
 		}
 	}
+	for _, blob := range stored {
+		if blob != "" {
+			blobs.WriteString(blob + "\n")
+		}
+	}
+	// What a partial clone has not fetched stays where it is, and nothing is known of it.
+	g.env = append(slices.Clip(g.env), "GIT_NO_LAZY_FETCH=1")
 	sized, err := g.ask(ctx, blobs.String(), "cat-file", "--batch-check=%(objectname) %(objectsize)")
 	if err != nil {
 		return nil, err
@@ -396,7 +405,7 @@ func (g gitDir) stripped(ctx context.Context, elsewhere string) (names []string,
 		}
 		name, blob, plain := about[0], stored[about[0]], about[2] == "unspecified" || about[2] == "unset"
 		info, err := os.Lstat(filepath.Join(g.root, name))
-		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+		if absent(err) {
 			continue
 		} else if err != nil {
 			return nil, err
@@ -453,6 +462,10 @@ func (g gitDir) stripped(ctx context.Context, elsewhere string) (names []string,
 		}
 	}
 	return names, nil
+}
+
+func absent(err error) bool {
+	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR)
 }
 
 // ask has Git answer what it reads from its input.

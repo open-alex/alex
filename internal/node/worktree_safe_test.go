@@ -3,6 +3,7 @@ package node
 import (
 	"cmp"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -216,6 +217,74 @@ func TestMergeKeepsWhatAFilterTookOutBefore(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// In a partial clone Git has only the files that are checked out, and fetches the
+// others one by one as soon as it is asked about them.
+func TestFilesThatWereNeverFetchedStayAway(t *testing.T) {
+	t.Parallel()
+	for _, reachable := range []bool{true, false} {
+		t.Run(fmt.Sprintf("the remote can be reached: %v", reachable), func(t *testing.T) {
+			t.Parallel()
+			dir, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			sh(t, dir, identity+`git init -q -b main origin; cd origin; git config uploadpack.allowFilter true; git config uploadpack.allowAnySHA1InWant true
+echo base > main.txt; mkdir far; for i in 1 2 3 4 5 6; do echo $i > far/$i; done; git add -A; git commit -qm base; cd ..
+git clone -q --filter=blob:none --sparse "file://$PWD/origin" repo; git -C repo config user.name t; git -C repo config user.email t@t`)
+			o := ownDir{t, WorktreeRecord{SessionID: "ses", RepoRoot: filepath.Join(dir, "repo"), WorktreePath: filepath.Join(dir, "own")}}
+			away := func() (names []string) {
+				t.Helper()
+				list, err := gitRun(t.Context(), o.RepoRoot, "rev-list", "--objects", "--all", "--missing=print")
+				if err != nil {
+					t.Fatal(err)
+				}
+				for line := range strings.Lines(list) {
+					if strings.HasPrefix(line, "?") {
+						names = append(names, strings.TrimSpace(line))
+					}
+				}
+				return names
+			}
+			for _, merge := range []bool{true, false} {
+				if err := CreateWorktree(t.Context(), o.RepoRoot, o.WorktreePath); err != nil {
+					t.Fatal(err)
+				}
+				if !reachable {
+					sh(t, dir, "mv origin gone")
+				}
+				diff := WorktreeDiff{WorktreePath: o.WorktreePath, RepoRoot: o.RepoRoot}
+				if err := diff.AddLosses(t.Context()); err != nil || len(diff.Losses) > 0 {
+					t.Errorf("lists %q, %v", diff.Losses, err)
+				}
+				if merge {
+					o.own("echo done > main.txt; git commit -qam done; echo x > new.txt")
+					if res, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, ""); err != nil || !res.Cleaned || res.Problem != "" {
+						t.Errorf("%+v, %v", res, err)
+					}
+				} else if err := CleanWorktree(t.Context(), o.WorktreeRecord, false, ""); err != nil {
+					t.Error(err)
+				}
+				if got := away(); len(got) != 6 {
+					t.Errorf("only %d of 6 are still away", len(got))
+				}
+				if !reachable {
+					sh(t, dir, "mv gone origin")
+				}
+			}
+			// What Git had of a file is not there either, so nobody can tell what is missing from it.
+			if err := CreateWorktree(t.Context(), o.RepoRoot, o.WorktreePath); err != nil {
+				t.Fatal(err)
+			}
+			o.own(strips + `echo '*.ipynb filter=strip' > $(git rev-parse --git-path info/attributes); printf 'code\nout: 1\n' > a.ipynb; git add a.ipynb
+blob=$(git rev-parse :a.ipynb); rm -f "$(git rev-parse --git-path objects)/$(echo $blob | cut -c1-2)/$(echo $blob | cut -c3-)"`)
+			diff := WorktreeDiff{WorktreePath: o.WorktreePath, RepoRoot: o.RepoRoot}
+			if err := diff.AddLosses(t.Context()); err != nil || !slices.Contains(diff.Losses, "被仓库的过滤器去掉、没存进 Git 的内容：a.ipynb") {
+				t.Errorf("lists %q, %v", diff.Losses, err)
+			}
+		})
 	}
 }
 
