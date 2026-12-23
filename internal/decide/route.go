@@ -76,30 +76,26 @@ func route(talks []Talk, open, message string) Question {
 const none = "none"
 
 // Ask puts a question to a model. It may ask twice: that something is to stop
-// can be certain while which thing is not, because the odds were split between
-// conversations of the same name, or between stopping one and asking about it.
-// Then only the running ones are shown and on offer. What is still unsure after
-// that is asked of the owner, as before.
+// can be certain while what is not, because the odds were split between two
+// conversations of the same name, or between the running work and some other
+// program. Then only the running work is shown and on offer. What is still
+// unsure after that is asked of the owner, as before.
 func Ask(ctx context.Context, q Question, put func(context.Context, Question) (Answer, error)) (Answer, error) {
 	a, err := put(ctx, q)
 	if err != nil || Settled(a) {
 		return a, err
 	}
-	again, sum, running := q, 0.0, 0
+	said, ok := q.State.(heard)
+	again, sum := q, a.oddsOf(New) // which stands for stopping something else, too
 	again.Also, again.Options = nil, nil
 	for _, o := range q.Options {
 		switch verb, _ := Target(o.ID); verb {
-		case Stop:
-			running++
-		case StopAll, Unclear:
-		default:
-			continue
+		case Stop, StopAll, Unclear:
+			again.Options = append(again.Options, o)
+			sum += a.oddsOf(o.ID)
 		}
-		again.Options = append(again.Options, o)
-		sum += a.oddsOf(o.ID)
 	}
-	said, ok := q.State.(heard)
-	if !ok || running < 2 || sum < SureToStop {
+	if verb, _ := Target(a.Choice); !ok || sum < SureToStop || verb != Stop && verb != StopAll && verb != Unclear {
 		return a, nil
 	}
 	said.Talks = slices.DeleteFunc(slices.Clone(said.Talks), func(t Talk) bool { return !t.Running })

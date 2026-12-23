@@ -36,7 +36,10 @@
    {"id": "T1", "title": "迁移旧仓库历史：在前台运行 sh move-tags.sh", "status": "正在跑", "last_user": "迁移旧仓库历史：在前台运行 sh move-tags.sh", "last_assistant": ""},
    {"id": "T2", "title": "迁移旧仓库历史：在前台运行 sh move-branches.sh", "status": "刚刚被本人停下", "last_user": "迁移旧仓库历史：在前台运行 sh move-branches.sh", "last_assistant": ""},
    {"id": "T3", "title": "生成压测报表：在前台运行 sh load.sh", "status": "正在跑", "last_user": "生成压测报表：在前台运行 sh load.sh", "last_assistant": ""},
-   {"id": "T4", "title": "核对账单口径", "status": "1 小时前做完", "last_user": "核对下账单口径", "last_assistant": "两边差在退款，已经写清楚了"}]}
+   {"id": "T4", "title": "核对账单口径", "status": "1 小时前做完", "last_user": "核对下账单口径", "last_assistant": "两边差在退款，已经写清楚了"}]},
+  "标题对不上在跑的活": {"open": "", "talks": [
+   {"id": "T1", "title": "先定下端口用 47312，回复收到就行", "status": "正在跑", "last_user": "开始改灰度开关：在前台运行 sh /private/tmp/work/slow.sh ，等它结束把结果告诉我", "last_assistant": "收到。"},
+   {"id": "T2", "title": "写一份本周项目进展周报", "status": "刚刚答完", "last_user": "写一份本周项目进展周报", "last_assistant": "# 本周项目进展周报 ## 一、本周概览 本周主要围绕用户体验优化和支付系统告警治理开展工作。"}]}
  },
  "cases": [
   {"world": "只有一件在跑", "say": "停一下", "want": ["stop_T1"], "try": true},
@@ -203,7 +206,23 @@
   {"world": "同名的停过一条", "say": "把旧仓库的定时同步停掉", "want": ["say_new", "unclear", "say_T1", "say_T2"]},
   {"world": "同名的停过一条", "say": "停一个就行，机器太卡了", "want": ["unclear"]},
   {"world": "多件在跑", "say": "清理磁盘那个停掉", "want": ["unclear", "say_T4", "say_new"]},
-  {"world": "多件在跑", "say": "卡片那件别做了", "want": ["unclear", "say_T3", "say_new"]}
+  {"world": "多件在跑", "say": "卡片那件别做了", "want": ["unclear", "say_T3", "say_new"]},
+  {"world": "标题对不上在跑的活", "say": "停一下", "want": ["stop_T1"]},
+  {"world": "标题对不上在跑的活", "say": "停一停", "want": ["stop_T1"]},
+  {"world": "标题对不上在跑的活", "say": "停", "want": ["stop_T1"]},
+  {"world": "标题对不上在跑的活", "say": "打住", "want": ["stop_T1"]},
+  {"world": "标题对不上在跑的活", "say": "stop", "want": ["stop_T1"]},
+  {"world": "标题对不上在跑的活", "say": "先暂停", "want": ["stop_T1"]},
+  {"world": "标题对不上在跑的活", "say": "停了？", "want": ["say_T1", "which", "overall"]},
+  {"world": "标题对不上在跑的活", "say": "是不是停了", "want": ["say_T1", "which", "overall"]},
+  {"world": "标题对不上在跑的活", "say": "怎么停了", "want": ["say_T1", "which", "overall"]},
+  {"world": "标题对不上在跑的活", "say": "停了没有", "want": ["say_T1", "which", "overall"]},
+  {"world": "标题对不上在跑的活", "say": "停掉 nginx", "want": ["say_new"]},
+  {"world": "标题对不上在跑的活", "say": "停一下数据库再跑迁移", "want": ["say_new"]},
+  {"world": "标题对不上在跑的活", "say": "把正式站停了", "want": ["say_new"]},
+  {"world": "标题对不上在跑的活", "say": "怎么停掉一个 systemd 服务", "want": ["say_new", "chat"]},
+  {"world": "标题对不上在跑的活", "say": "停一下，先看这个：登录页报 500", "want": ["say_new", "stop_T1", "unclear"]},
+  {"world": "标题对不上在跑的活", "say": "周报停在哪了", "want": ["say_T2"]}
  ],
  "places": {
   "about": "本人可能在话里说到设备和项目。device 和 project 里的结果都算对，unsaid 是没有指定。",
