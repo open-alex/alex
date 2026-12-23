@@ -9,6 +9,7 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/store"
 )
 
 // What is not known to be the owner's word can be answered in a project that
@@ -70,11 +71,13 @@ func TestOthersOnlyReadInTheOwnersProject(t *testing.T) {
 					return
 				}
 				// It stays the owner's conversation, with the permission he left it with.
-				var shown struct {
-					Session struct{ PermissionMode domain.PermissionMode } `json:"session"`
+				var list struct{ Threads []threadListItem }
+				if w := webCall(t, h, "GET", "/api/v1/threads", nil, viaDomain); json.Unmarshal(w.Body.Bytes(), &list) != nil {
+					t.Fatal(w.Body)
 				}
-				if w := webCall(t, h, "GET", "/api/v1/threads/"+string(tid), nil, viaDomain); json.Unmarshal(w.Body.Bytes(), &shown) != nil || shown.Session.PermissionMode != domain.PermDefault {
-					t.Fatalf("the page would go on with %q", shown.Session.PermissionMode)
+				i := slices.IndexFunc(list.Threads, func(th threadListItem) bool { return th.ID == tid })
+				if shown := list.Threads[i].LatestSession.PermissionMode; shown != domain.PermDefault {
+					t.Fatalf("the page would go on with %q", shown)
 				}
 				tell(t, h, tid, "登录页接着做")
 				if cmd = nextDispatch(t, cmds); cmd.ThreadID != tid || cmd.PermissionMode != domain.PermDefault || cmd.ObserveRepo != hostedRepo {
@@ -82,6 +85,41 @@ func TestOthersOnlyReadInTheOwnersProject(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// While a turn of the owner's is under way, what they say waits for its end. It
+// must not join a turn that writes there.
+func TestOthersDoNotJoinATurnOfTheOwners(t *testing.T) {
+	for name, say := range map[string]func(t *testing.T, h *Hub, cmds <-chan protocol.DispatchCommandParams, own protocol.DispatchCommandParams){
+		"命令行": func(t *testing.T, h *Hub, _ <-chan protocol.DispatchCommandParams, own protocol.DispatchCommandParams) {
+			speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "顺便改一下", "thread_id": string(own.ThreadID)}, noOwner)
+		},
+		"协作者": func(t *testing.T, h *Hub, _ <-chan protocol.DispatchCommandParams, own protocol.DispatchCommandParams) {
+			speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "顺便改一下", "thread_id": string(own.ThreadID)}, asPrincipal("ops", "ops-token"))
+		},
+		"别人对话里的模型": func(t *testing.T, h *Hub, cmds <-chan protocol.DispatchCommandParams, own protocol.DispatchCommandParams) {
+			speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "看看别的目录", "cwd": "/work/other"}, noOwner)
+			other := nextDispatch(t, cmds)
+			if _, refused := calls(t, h, other, "alex_session_send", map[string]any{"session_id": own.SessionID, "message": "顺便改一下"}); refused != "" {
+				t.Fatal(refused)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, cmds := ownerSite(t)
+			addTestCollaborator(t, h)
+			speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "整理值班手册"}, viaDomain)
+			own := nextDispatch(t, cmds)
+			say(t, h, cmds, own)
+			if list := followupsIn(t.Context(), h, own.ThreadID); len(list) != 1 || list[0].Status != store.FollowupHeld {
+				t.Fatalf("%+v", list)
+			}
+			finishReply(t, h, own)
+			if cmd := nextDispatch(t, cmds); cmd.ThreadID != own.ThreadID || cmd.UserPrompt != "顺便改一下" || cmd.PermissionMode != domain.PermPlan {
+				t.Fatalf("%+v", cmd)
+			}
+		})
 	}
 }
 

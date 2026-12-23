@@ -26,10 +26,23 @@ func byOthers(ctx context.Context, h *Hub, req SendRequest) bool {
 	switch {
 	case req.missionItemID != "":
 		return req.others
+	case req.adding != nil && ctx.Value(helping{}) != nil:
+		return false
 	case req.ThreadID == "" || req.Channel == "trigger" || req.switchedFrom != "" && req.ownerBinding == "":
 		return false
 	}
 	return !h.verifiedOwner(ctx, req.ownerBinding)
+}
+
+type helping struct{} // context key: a model says this while it works for the owner
+
+// forOwner lets a model that carries out what the owner said add to a turn of his
+// that is under way. What comes of it is checked and committed with that turn.
+func forOwner(ctx context.Context, h *Hub, from domain.Session) context.Context {
+	if turn, err := h.store.SpokenTurn(ctx, from.ID); err == nil && turn.Entry != "" && !formerAccounts(ctx, h, turn) {
+		return context.WithValue(ctx, helping{}, true)
+	}
+	return ctx
 }
 
 // workplaceFor is workplace for whoever speaks.

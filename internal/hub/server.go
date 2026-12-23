@@ -163,12 +163,12 @@ func New(st *store.Store, vault *store.Vault, cfg Config) *Hub {
 	})
 	h.nodes.onLeftOut = func(ctx context.Context, ev protocol.NodeEventParams) { tellLeftOut(ctx, h, ev) }
 	h.gateway.hub = h
-	h.gateway.SetSessionSender(func(ctx context.Context, _ domain.Session, targetID domain.SessionID, message string) (map[string]any, error) {
+	h.gateway.SetSessionSender(func(ctx context.Context, from domain.Session, targetID domain.SessionID, message string) (map[string]any, error) {
 		target, err := h.store.GetSession(ctx, targetID)
 		if err != nil {
 			return nil, fmt.Errorf("target session %q not found: %w", targetID, err)
 		}
-		res, err := h.Send(ctx, SendRequest{
+		res, err := h.Send(forOwner(ctx, h, from), SendRequest{
 			ThreadID: target.ThreadID,
 			Prompt:   message,
 			Channel:  "session_send",
