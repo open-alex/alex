@@ -34,6 +34,13 @@ func (h *Hub) InterruptThread(ctx context.Context, tid domain.ThreadID, reason s
 	if _, err := h.store.GetThread(ctx, tid); err != nil {
 		return "", err
 	}
+	off := ""
+	if reason != "narrower" { // he said something else there, and did not stop anything
+		var err error
+		if off, err = callOff(ctx, h, tid); err != nil {
+			return "", err
+		}
+	}
 	stopped, asked := false, map[string]bool{}
 	for {
 		turns, err := h.store.LiveTurns(ctx, tid)
@@ -43,11 +50,11 @@ func (h *Hub) InterruptThread(ctx context.Context, tid domain.ThreadID, reason s
 		// Another executor may have taken the turn over since the last look.
 		next := slices.IndexFunc(turns, func(d store.Delivery) bool { return !asked[d.Item.ID] })
 		if next < 0 && !stopped {
-			return say.T("这条对话现在没有在跑的任务。"), nil
+			return cmp.Or(off, say.T("这条对话现在没有在跑的任务。")), nil
 		}
 		if next < 0 {
 			h.bus.Publish("thread.updated", map[string]any{"thread_id": tid})
-			return cmp.Or(stopStands(ctx, h, turns), say.T("已停止。")), nil
+			return off + cmp.Or(stopStands(ctx, h, turns), say.T("已停止。")), nil
 		}
 		asked[turns[next].Item.ID] = true
 		reached, err := stopTurn(ctx, h, turns[next], reason)
@@ -230,6 +237,9 @@ func stopCommand(ctx context.Context, h *Hub, req SendRequest) (res SendResult, 
 		if !slices.Contains(threads, d.Item.ThreadID) {
 			threads = append(threads, d.Item.ThreadID)
 		}
+	}
+	if at, _, _ := goingOn(ctx, h); req.ThreadID == "" || req.ThreadID == at {
+		threads = inHand(ctx, h, threads)
 	}
 	others := 0
 	if route := req.feishuRoute; route != nil {

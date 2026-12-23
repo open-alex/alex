@@ -138,7 +138,7 @@ func failuresSince(ctx context.Context, h *Hub) time.Time {
 // failedItem is what the owner reads about a turn that did not get done.
 func failedItem(c lastTurn, inARow int) ProgressItem {
 	why, next, _ := stopWords(c.status, c.failure)
-	return ProgressItem{Mission: c.mission, Thread: c.thread, Message: c.ask, Title: c.name(), Detail: didNotGetDone(why, next, inARow), Phase: "failed", Since: c.ended, Unassigned: c.mission == ""}
+	return ProgressItem{Mission: c.mission, Thread: c.thread, Message: c.ask, Title: c.name(), Detail: didNotGetDone(why, next, inARow), Phase: "failed", Since: c.ended, Unassigned: c.mission == "", todo: workBroke}
 }
 
 func (c lastTurn) name() string {

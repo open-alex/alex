@@ -40,6 +40,8 @@ type ProgressItem struct {
 	Revision int      `json:"revision,omitempty"`
 	Criteria []string `json:"criteria,omitempty"`
 	Holds    []string `json:"holds,omitempty"` // what waits for this one to be done
+
+	todo string // what is open about it, if nobody has it in hand and nothing stands in its way
 }
 type Progress struct {
 	Conditions  []WaitInfo     `json:"conditions"`
@@ -255,7 +257,7 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 			r.Detail = say.T("已收到你的答复。%s，等它回来就做", kept)
 			p.Doing = append(p.Doing, r)
 		case stuck && last.waits && !active && m.Status == domain.MissionActive:
-			r.Thread, r.Phase, r.Detail, r.Since, r.Message = last.Thread, last.Phase, last.Detail, last.Since, last.Message
+			r.Thread, r.Phase, r.Detail, r.Since, r.Message, r.todo = last.Thread, last.Phase, last.Detail, last.Since, last.Message, workBroke
 			p.Owner = append(p.Owner, r)
 		case awaitsWord(ctx, h, m, c):
 			p.Owner = append(p.Owner, askWhetherDone(ctx, h, m, r, reached(ctx, h, c)))
@@ -283,14 +285,14 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 			}
 			p.Doing = append(p.Doing, r)
 		case stuck:
-			r.Phase, r.Detail = "idle", say.T("上一轮没做完，还没有安排下一步。")
+			r.Phase, r.Detail, r.todo = "idle", say.T("上一轮没做完，还没有安排下一步。"), workBroke
 			p.Idle = append(p.Idle, r)
 		case !tracked && current == nil && m.CurrentRevisionNo == 1 && say.Is(m.Ledger.Objective, projectSetupGoal):
 			r.Phase = "idle"
 			r.Detail = say.T("项目已创建，尚未安排工作。")
 			p.Idle = append(p.Idle, r)
 		case !tracked && box.Latest == nil:
-			r.Phase, r.Detail = "idle", say.T("目标已记下，还没有安排下一步。")
+			r.Phase, r.Detail, r.todo = "idle", say.T("目标已记下，还没有安排下一步。"), workWaits
 			if m.CurrentRevisionNo > 1 {
 				r.Detail = say.T("第 %d 版暂无执行指令，请在事项详情中安排下一步", m.CurrentRevisionNo)
 			}
@@ -305,7 +307,7 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 			}
 			// A reply is not an approval request. Preserve the unfinished
 			// mission and its handover without claiming verified delivery.
-			r.Phase, r.Generation = "replied", ""
+			r.Phase, r.Generation, r.todo = "replied", "", workAnswered
 			r.Detail = say.T("已收到回复，未核实独立交付。")
 			if w, ok := latestWait[m.ID]; ok && current != nil && w.matches(current) {
 				r.WaitID = w.ID

@@ -398,7 +398,7 @@ func TestDomainOwnerIsAnsweredLikeLocalOwner(t *testing.T) {
 		{"新建项目，名为支付改造", request, map[string]any{"action": "create_project", "name": "支付改造"}, "已创建项目 [支付改造](/projects/", "项目 支付改造"},
 		{"等一小时后再继续整理日志", request, map[string]any{"action": "wait", "until": "time", "seconds": 3600, "then": "继续整理日志"}, "已登记等待，条件是", "事项 继续整理日志@app waiting"},
 		{"等 CI 过了接着做", request, map[string]any{"action": "wait", "until": "ci", "then": "接着做"}, "当前提交的本机完整回归通过", "事项 接着做@app waiting"},
-		{"cover 所有未完成的事项", request, map[string]any{"action": "take_over"}, "共 1 个未完成事项", ""},
+		{"cover 所有未完成的事项", request, map[string]any{"action": "take_over"}, "没完成的有 1 件", ""},
 		{"这个事项做完了吗", status, map[string]any{"mission_id": "唯一的事项"}, privateGoal, ""},
 	} {
 		t.Run(tc.text, func(t *testing.T) {

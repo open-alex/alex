@@ -1,0 +1,657 @@
+package hub
+
+import (
+	"cmp"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/say"
+	"github.com/open-alex/alex/internal/store"
+)
+
+// Alex goes through what the owner handed over: it picks a piece, gives it one
+// turn in its own conversation and goes on with the next. No model decides what
+// comes next, and nothing that runs can begin another piece. What was begun is on
+// record before it goes out, so a restart neither forgets nor repeats it.
+
+const (
+	handoverAuthor = "handover" // whose instruction a step is, in the mailbox of its goal
+	handoverTurns  = 2          // at a time
+)
+
+type handoverLine struct{} // key in Hub.lines for changing the list, in Hub.placing for going through it
+
+func lockHandover(h *Hub) (release func()) {
+	line, _ := h.lines.LoadOrStore(handoverLine{}, &sync.Mutex{})
+	line.(*sync.Mutex).Lock()
+	return line.(*sync.Mutex).Unlock
+}
+
+// editRun changes the handover if it is still under way and change wants to.
+func editRun(ctx context.Context, h *Hub, id string, change func(*coverageRun) bool) (bool, error) {
+	defer lockHandover(h)()
+	tid, c, on := goingOn(ctx, h)
+	if !on || c.Run.ID != id || !change(c.Run) {
+		return false, nil
+	}
+	return true, saveCoverage(ctx, h, tid, c)
+}
+
+// editPiece does so for one piece, which may have moved on the list since.
+func editPiece(ctx context.Context, h *Hub, id, key string, change func(*coverageRun, *coverageItem) bool) (bool, error) {
+	return editRun(ctx, h, id, func(r *coverageRun) bool {
+		i := slices.IndexFunc(r.Items, func(it coverageItem) bool { return it.key() == key })
+		return i >= 0 && change(r, &r.Items[i])
+	})
+}
+
+func watchHandover(ctx context.Context, h *Hub) {
+	for tick := time.NewTicker(5 * time.Second); ; {
+		select {
+		case <-ctx.Done():
+			tick.Stop()
+			return
+		case <-tick.C:
+			carryOn(ctx, h)
+		}
+	}
+}
+
+// carryOn begins what may begin now, and ends the handover when nothing is left.
+func carryOn(ctx context.Context, h *Hub) {
+	if _, busy := h.placing.LoadOrStore(handoverLine{}, true); busy {
+		return
+	}
+	defer h.placing.Delete(handoverLine{})
+	for ctx.Err() == nil {
+		tid, c, on := goingOn(ctx, h)
+		if !on || !carryOnce(ctx, h, tid, *c.Run) {
+			return
+		}
+	}
+}
+
+// carryOnce reports true when it began something, and it is worth another look.
+func carryOnce(ctx context.Context, h *Hub, tid domain.ThreadID, run coverageRun) bool {
+	rows, err := rowsOf(ctx, h, run, run.Items)
+	if err != nil || heardThere(ctx, h, tid) {
+		return false
+	}
+	if why := whyEnough(ctx, h, run); why != "" && run.Why == "" {
+		// What has not gone out never does. What runs comes to its end.
+		ok, _ := editRun(ctx, h, run.ID, func(r *coverageRun) bool { r.Why = why; return true })
+		dropPending(ctx, h, run, why)
+		dropQueued(ctx, h, rows)
+		return ok
+	}
+	doing := 0
+	for _, r := range rows {
+		if r.State == pieceDoing {
+			doing++
+		}
+	}
+	if run.Why == "" && doing < handoverTurns {
+		i, waits, stuck := nextPiece(ctx, h, run, rows)
+		if i >= 0 {
+			it := run.Items[i]
+			it.Todo = cmp.Or(rows[slices.IndexFunc(rows, func(r HandoverRow) bool { return isOf(r, it) })].todo, it.Todo)
+			return begin(ctx, h, run.ID, it)
+		}
+		if len(waits) > 0 {
+			// Nobody else ends what stands in the way, so it is not worth all night.
+			hopeless := doing == 0 && stuck
+			over := hopeless && !run.Idle.IsZero() && h.now().Sub(run.Idle) >= timeToReturn
+			_, _ = editRun(ctx, h, run.ID, func(r *coverageRun) bool {
+				was, _ := json.Marshal(r)
+				for i := range r.Items {
+					if why, ok := waits[r.Items[i].key()]; ok {
+						r.Items[i].Wait = why
+					}
+				}
+				if !hopeless {
+					r.Idle = time.Time{}
+				} else if r.Idle.IsZero() {
+					r.Idle = h.now()
+				}
+				now, _ := json.Marshal(r)
+				return string(was) != string(now)
+			})
+			if !over {
+				return false
+			}
+		}
+	}
+	if doing == 0 {
+		endHandover(ctx, h, tid, run.ID)
+	}
+	return false
+}
+
+// heardThere tells whether the owner is being answered in the conversation he
+// handed the work over in. He may be calling it off.
+func heardThere(ctx context.Context, h *Hub, tid domain.ThreadID) bool {
+	_, busy, err := underWay(ctx, h, tid)
+	if err != nil || !busy {
+		return err != nil
+	}
+	sess, err := h.store.GetLatestSessionByThread(ctx, tid)
+	return err != nil || sess.Status != domain.SessionWaitingApproval && h.nodes.IsOnline(sess.NodeID)
+}
+
+// whyEnough is what ends a handover before all of it was looked at.
+func whyEnough(ctx context.Context, h *Hub, run coverageRun) string {
+	if paused, reason := h.IsBudgetPaused(ctx); paused {
+		return say.T("%s，先停在这里", reason)
+	}
+	if !h.now().Before(run.Until) {
+		return say.T("已经过了 12 小时，先停在这里")
+	}
+	return ""
+}
+
+func dropPending(ctx context.Context, h *Hub, run coverageRun, why string) {
+	for _, it := range run.Items {
+		if it.Step != "" {
+			_ = h.store.CancelStep(ctx, it.Mission, it.Step, why)
+		}
+	}
+}
+
+// dropQueued takes back what waits for a slot on its device.
+func dropQueued(ctx context.Context, h *Hub, rows []HandoverRow) {
+	for _, r := range rows {
+		if !r.live || r.State != pieceDoing {
+			continue
+		}
+		turns, _ := h.store.LiveTurns(ctx, r.Thread)
+		for _, d := range turns {
+			if d.State == "queued" {
+				_, _ = stopTurn(ctx, h, d, "called off")
+			}
+		}
+	}
+}
+
+func isOf(r HandoverRow, it coverageItem) bool {
+	return it.Mission != "" && r.Mission == it.Mission || it.Mission == "" && r.Thread == it.Thread
+}
+
+// nextPiece finds the next piece that can begin right now. Of the others it tells what
+// they wait for, and whether that is only a device or the owner.
+func nextPiece(ctx context.Context, h *Hub, run coverageRun, rows []HandoverRow) (next int, waits map[string]string, stuck bool) {
+	waits, stuck = map[string]string{}, true
+	busy, err := projectsAtWork(ctx, h)
+	for i, it := range run.Items {
+		if !slices.ContainsFunc(rows, func(r HandoverRow) bool { return r.State == pieceQueued && isOf(r, it) }) {
+			continue
+		}
+		given := false // it goes out by itself as soon as its conversation is free
+		if it.Step != "" {
+			_, e := h.store.StepFor(ctx, it.Mission, it.Step)
+			given = !errors.Is(e, sql.ErrNoRows)
+		}
+		holder, e := h.store.DirectoryHolder(ctx, it.Thread)
+		w, e2 := h.store.MissionWorkspace(ctx, it.Mission, 0)
+		switch err := cmp.Or(err, e, e2); {
+		case err != nil:
+			waits[it.key()], stuck = it.Wait, false
+		case holder == domain.SessionWaitingApproval:
+			waits[it.key()] = say.T("同一目录里有一件在等你批准")
+		case holder != "" || w.ProjectID != "" && busy[w.ProjectID]:
+			waits[it.key()], stuck = say.T("等同一目录里的另一件做完"), false
+		default:
+			if err := canTake(ctx, h, store.MissionMailboxItem{MissionID: it.Mission, ThreadID: it.Thread}); err != nil {
+				waits[it.key()] = strings.TrimSuffix(inWords(err), "。")
+			} else if given {
+				waits[it.key()], stuck = say.T("等这条对话里的上一轮结束"), false
+			} else {
+				return i, nil, false
+			}
+		}
+	}
+	return -1, waits, stuck
+}
+
+// projectsAtWork are the hosted projects in which something is being done or
+// checked. Their changes are committed one after the other.
+func projectsAtWork(ctx context.Context, h *Hub) (map[string]bool, error) {
+	hosted, err := h.store.HostedProjects(ctx)
+	if err != nil || len(hosted) == 0 {
+		return nil, err
+	}
+	p, err := h.progress(ctx)
+	busy := map[string]bool{}
+	for _, it := range p.Doing {
+		if it.Mission == "" {
+			continue
+		}
+		w, err := h.store.MissionWorkspace(ctx, it.Mission, 0)
+		if err != nil {
+			return nil, err
+		}
+		if slices.ContainsFunc(hosted, func(p store.HostedProject) bool { return p.ID == w.ProjectID }) {
+			busy[w.ProjectID] = true
+		}
+	}
+	return busy, err
+}
+
+// begin gives a piece its one turn. It reports false if the list could not be
+// changed, or has changed meanwhile.
+func begin(ctx context.Context, h *Hub, run string, it coverageItem) bool {
+	key, was := it.key(), it.Step
+	leave := func(err error) bool {
+		ok, _ := editPiece(ctx, h, run, key, func(_ *coverageRun, it *coverageItem) bool {
+			it.Step, it.Left = "", say.T("没能开始：%s", strings.TrimSuffix(inWords(err), "。"))
+			return true
+		})
+		return ok
+	}
+	if it.Mission == "" {
+		var err error
+		if it.Mission, err = asGoal(ctx, h, it); err != nil {
+			return leave(err)
+		}
+	}
+	m, revs, err := h.store.GetMission(ctx, it.Mission)
+	if err != nil || len(revs) == 0 {
+		return leave(cmp.Or(err, sql.ErrNoRows))
+	}
+	it.Step, it.Wait, it.Halted = domain.NewID("hnd"), "", false
+	ok, err := editPiece(ctx, h, run, key, func(r *coverageRun, now *coverageItem) bool {
+		if r.Why != "" || now.Step != was || now.Left != "" {
+			return false
+		}
+		*now, r.Idle = it, time.Time{}
+		return true
+	})
+	if !ok || err != nil {
+		return false
+	}
+	key = it.key()
+	if _, err = h.InstructMission(ctx, m.ID, MissionInstructRequest{RequestID: it.Step, AuthorID: handoverAuthor, ThreadID: it.Thread, Instruction: oneRound(revs[len(revs)-1], it.Todo)}); err != nil {
+		return leave(err)
+	}
+	return true
+}
+
+// asGoal writes down as a goal what the owner asked for in a conversation that
+// had none, so that it is on record whether he says it is done.
+func asGoal(ctx context.Context, h *Hub, it coverageItem) (domain.MissionID, error) {
+	th, err := h.store.GetThread(ctx, it.Thread)
+	if err != nil {
+		return "", err
+	}
+	if goal, err := openGoal(ctx, h, th.MissionID); err != nil || goal.ID != "" {
+		return goal.ID, err
+	}
+	sess, err := h.store.GetLatestSessionByThread(ctx, th.ID)
+	if err != nil {
+		return "", err
+	}
+	var asked string
+	if err = h.store.Reader().QueryRowContext(ctx, `SELECT content FROM messages WHERE id=?`, lastInput(ctx, h, th.ID)).Scan(&asked); err != nil {
+		return "", err
+	}
+	hosted, err := h.store.HostedProjects(ctx)
+	if err != nil {
+		return "", err
+	}
+	project := ""
+	if dirs := slices.DeleteFunc(append([]string{sess.CWD}, sess.ScopeRoots...), func(dir string) bool { return !strings.HasPrefix(dir, "/") }); len(dirs) > 0 {
+		if p, ok := store.MatchProject(hosted, sess.NodeID, dirs); ok {
+			project = p.ID
+		}
+	}
+	m, _, err := h.store.CreateLinkedMission(ctx, domain.Mission{AgentID: th.AgentID, Title: shorten(cleanThreadTitle(th.Title), 48)}, asked, nil, nil, "owner", project, th.ID)
+	return m.ID, err
+}
+
+// oneRound is what the model is told. It does not ask whether the goal is
+// reached: that question is the owner's.
+func oneRound(rev domain.MissionRevision, todo string) string {
+	var b strings.Builder
+	b.WriteString("本人把没完成的事交给 Alex 接着做，这是其中一件。只做这一轮，做完由本人看。\n\n目标：" + rev.Goal + "\n")
+	for _, part := range []struct {
+		name string
+		list []string
+	}{{"约束", rev.Constraints}, {"完成标准", rev.Milestones}} {
+		if len(part.list) > 0 {
+			b.WriteString(part.name + "：" + strings.Join(part.list, "；") + "\n")
+		}
+	}
+	b.WriteString("现状：" + map[string]string{
+		workBroke:    "上一轮中途断了，没有做完。",
+		workAnswered: "回复过，但没有人确认做完。",
+		workWaits:    "只记下了目标，还没有开始。",
+	}[todo] + "\n\n")
+	b.WriteString(`先看现场和这条对话里已经做过的。做过的不重复，已经做完的只核对，不要重做。剩下的直接动手，不要只给计划。
+发布、推送、部署、删除数据、付费和对外发送，这一轮一律不做。准备到只差这一步，写明要做什么，留给本人。
+需要本人决定的，写清问题和你的建议，然后结束，不要替他决定。
+最后几行写：做成了什么，怎么核对，没做成的和原因。这一轮改不了文件，也照实写。做没做完由本人判断，没有把握的不要说成做成。`)
+	return b.String()
+}
+
+// canTake tells why no device can take a step of a goal right now.
+func canTake(ctx context.Context, h *Hub, it store.MissionMailboxItem) error {
+	req := SendRequest{MissionID: it.MissionID, ThreadID: it.ThreadID, NodeName: it.NodeName, Tier: it.Tier, Harness: domain.HarnessKind(it.Harness), CWD: it.CWD}
+	return firstFit(ctx, h, &req, func() error {
+		among, err := placeTurn(ctx, h, &req)
+		switch {
+		case errors.Is(err, ErrNoCapable):
+		case it.Tier != "":
+			_, _, _, err = h.resolveTierCandidate(ctx, it.Tier, req.NodeName, req.Harness, nil, domain.Session{}, among)
+		default:
+			_, err = h.nodes.SelectNode(ctx, domain.NodeID(req.NodeName), req.Harness, nil, among)
+		}
+		return err
+	})
+}
+
+// dropStep takes the next step of a goal back if it is not to go out any more:
+// the handover was called off, or the owner has gone on with it himself. Called
+// with missionMu held, right before the step is claimed.
+func dropStep(ctx context.Context, h *Hub, mid domain.MissionID) error {
+	items, err := h.store.ListMissionMailbox(ctx, mid)
+	if err != nil {
+		return err
+	}
+	i := slices.IndexFunc(items, func(it store.MissionMailboxItem) bool { return it.Status == "pending" })
+	if i < 0 || items[i].AuthorID != handoverAuthor {
+		return nil
+	}
+	_, c, on := goingOn(ctx, h)
+	why := ""
+	if !on || c.Run.Why != "" {
+		why = say.T("不再接着做")
+	} else if k := slices.IndexFunc(c.Run.Items, func(it coverageItem) bool { return it.Step == items[i].RequestID }); k < 0 {
+		why = say.T("不再接着做")
+	} else if it := c.Run.Items[k]; i < len(items)-1 || it.Thread != "" && spokeSince(ctx, h, it) {
+		why = say.T("你自己接着做了")
+	}
+	if why == "" {
+		return nil
+	}
+	return h.store.CancelStep(ctx, mid, items[i].RequestID, why)
+}
+
+// asLeftThere has a step go on with what he left the conversation with, except
+// that it asks before it does what needs a yes. Where he had switched that off
+// he was there himself. His setting stays as it was.
+func asLeftThere(ctx context.Context, h *Hub, req *SendRequest) {
+	last, err := h.store.GetLatestSessionByThread(ctx, req.ThreadID)
+	if req.ThreadID == "" || err != nil {
+		at, _, _ := goingOn(ctx, h)
+		req.begun = store.Origin{By: store.ByOwner.By, From: at}
+		req.PermissionMode = domain.PermissionMode(h.GetRuntimeConfig(ctx).DefaultPermission)
+	} else {
+		req.PermissionMode = asLeft(ctx, h, last)
+	}
+	if domain.NormalizePermissionMode(req.PermissionMode) != domain.PermBypass {
+		return
+	}
+	if req.ThreadID != "" {
+		req.reading = &reading{left: req.PermissionMode}
+	}
+	req.PermissionMode = domain.PermDefault
+}
+
+// repairsStep tells whether a step mends what such a step made.
+func repairsStep(ctx context.Context, h *Hub, claimed store.MissionMailboxItem) bool {
+	items, _ := h.store.ListMissionMailbox(ctx, claimed.MissionID)
+	for _, it := range slices.Backward(items) {
+		if it.AuthorID != alexAuthor {
+			return claimed.AuthorID == alexAuthor && it.AuthorID == handoverAuthor
+		}
+	}
+	return false
+}
+
+// calledOffMeanwhile stops a step that went out while the owner was stopping
+// everything, too late to be taken back and too early to be found running.
+func calledOffMeanwhile(ctx context.Context, h *Hub, number string, tid domain.ThreadID) {
+	all, _ := h.store.Handovers(ctx)
+	for _, raw := range all {
+		var c ownerCoverage
+		if json.Unmarshal(raw, &c) == nil && c.Run != nil && c.Run.Stopped && slices.ContainsFunc(c.Run.Items, func(it coverageItem) bool { return it.Step == number }) {
+			_, _ = h.InterruptThread(ctx, tid, "called off")
+		}
+	}
+}
+
+// callOff ends the handover of a conversation, or whichever is under way if none
+// is named, and says so. What runs is stopped, and nothing else begins.
+func callOff(ctx context.Context, h *Hub, tid domain.ThreadID) (note string, err error) {
+	at, c, on := goingOn(ctx, h)
+	if !on || tid != "" && at != tid {
+		return "", nil
+	}
+	if c.Run.Stopped {
+		return say.T("已经不再接着做了，正在等在跑的停下。"), nil
+	}
+	ok, err := editRun(ctx, h, c.Run.ID, func(r *coverageRun) bool {
+		r.Why, r.Stopped = say.T("你叫停了"), true
+		return true
+	})
+	if err != nil || !ok {
+		return "", err
+	}
+	_, c, _ = goingOn(ctx, h) // with what began up to that moment
+	dropPending(ctx, h, *c.Run, c.Run.Why)
+	rows, err := rowsOf(ctx, h, *c.Run, c.Run.Items)
+	if err != nil {
+		return "", err
+	}
+	halted := map[string]bool{}
+	for _, r := range rows {
+		if !r.live || r.State != pieceDoing && r.State != pieceOwner {
+			continue
+		}
+		if _, e := h.InterruptThread(ctx, r.Thread, "called off"); e != nil {
+			err = cmp.Or(err, e)
+			continue
+		}
+		halted[string(r.Mission)] = true
+	}
+	if _, e := editRun(ctx, h, c.Run.ID, func(r *coverageRun) bool {
+		for i := range r.Items {
+			r.Items[i].Halted = halted[r.Items[i].key()]
+		}
+		return len(halted) > 0
+	}); e != nil {
+		err = cmp.Or(err, e)
+	}
+	note = say.T("不再接着做了。")
+	if n := len(halted); n > 0 {
+		note = say.T("不再接着做了，在跑的 %d 件正在停下。", n)
+	}
+	return note, err
+}
+
+// leaveOut takes one piece out of the handover. If it runs, it is stopped.
+func leaveOut(ctx context.Context, h *Hub, id string) (note string, err error) {
+	_, c, on := goingOn(ctx, h)
+	i := -1
+	if on {
+		i = slices.IndexFunc(c.Run.Items, func(it coverageItem) bool { return id != "" && (string(it.Mission) == id || string(it.Thread) == id) })
+	}
+	if i < 0 {
+		return "", refusal(say.T("这一件不在正在接着做的名单里"))
+	}
+	title := plainLabel(c.Run.Items[i].Title, 48)
+	begun := false
+	if _, err = editRun(ctx, h, c.Run.ID, func(r *coverageRun) bool {
+		it := &r.Items[i]
+		if it.Step != "" {
+			if step, err := h.store.StepFor(ctx, it.Mission, it.Step); err == nil && step.Status != "pending" {
+				begun = true
+				c.Run.Items[i].Thread = cmp.Or(step.ThreadID, it.Thread)
+				return false
+			}
+			_ = h.store.CancelStep(ctx, it.Mission, it.Step, say.T("你说了不做这件"))
+		}
+		it.Left, it.Step = say.T("你说了不做这件"), ""
+		return true
+	}); err != nil {
+		return "", err
+	}
+	if !begun {
+		return say.T("「%s」不做了，其余的照旧。", title), nil
+	}
+	note, err = h.InterruptThread(ctx, c.Run.Items[i].Thread, "called off")
+	return say.T("「%s」：%s", title, note), err
+}
+
+// inHand puts a handover in place of its steps in a list of what runs, as it is
+// what the owner would stop.
+func inHand(ctx context.Context, h *Hub, running []domain.ThreadID) []domain.ThreadID {
+	at, c, on := goingOn(ctx, h)
+	if !on || c.Run.Stopped {
+		return running
+	}
+	rows, err := rowsOf(ctx, h, *c.Run, c.Run.Items)
+	if err != nil {
+		return running
+	}
+	out := slices.DeleteFunc(slices.Clone(running), func(id domain.ThreadID) bool {
+		return id == at || slices.ContainsFunc(rows, func(r HandoverRow) bool { return r.live && r.Thread == id && r.State != pieceYours })
+	})
+	return append(out, at)
+}
+
+func receiptID(run string) domain.MessageID { return domain.MessageID("msg_" + run) }
+
+// endHandover writes down what came of each piece, in the conversation the work
+// was handed over in. The same receipt is written once.
+func endHandover(ctx context.Context, h *Hub, tid domain.ThreadID, id string) {
+	now := h.now()
+	_, c, on := goingOn(ctx, h)
+	if !on || c.Run.ID != id {
+		return
+	}
+	c.Run.Ended = now
+	v, err := viewOf(ctx, h, c)
+	if err != nil {
+		return
+	}
+	th, err := h.store.GetThread(ctx, tid)
+	if err != nil {
+		return
+	}
+	dropPending(ctx, h, *c.Run, say.T("没轮到"))
+	if there, err := h.store.HasMessage(ctx, receiptID(id)); err != nil {
+		return
+	} else if !there {
+		if _, err = h.store.AppendMessage(ctx, domain.Message{ID: receiptID(id), ChatID: th.ChatID, ThreadID: tid, SenderType: "system", SenderID: receiptSender, Direction: "internal", Content: v.receipt()}); err != nil {
+			return
+		}
+	}
+	_, _ = editRun(ctx, h, id, func(r *coverageRun) bool { r.Ended = now; return true })
+}
+
+// alreadyDone returns the last receipt if a sentence is older than it. He had not
+// read it yet, so he did not ask for another round.
+func alreadyDone(ctx context.Context, h *Hub, said domain.MessageID) (string, error) {
+	all, err := h.store.Handovers(ctx)
+	if err != nil {
+		return "", err
+	}
+	for tid, raw := range all {
+		var c ownerCoverage
+		if json.Unmarshal(raw, &c) != nil || c.Run == nil || c.Run.Ended.IsZero() {
+			continue
+		}
+		if older, err := h.store.SaidBefore(ctx, said, receiptID(c.Run.ID)); err != nil || !older {
+			if err != nil {
+				return "", err
+			}
+			continue
+		}
+		report, err := h.coverageReport(ctx, tid)
+		return say.T("刚刚过完一遍，没有再做第二遍。\n\n%s", report), err
+	}
+	return "", nil
+}
+
+func (v HandoverView) receipt() string {
+	n := 0
+	for _, r := range v.Items {
+		if !slices.Contains([]string{pieceLeft, pieceAsk, pieceMissed}, r.State) {
+			n++
+		}
+	}
+	head := say.T("交给我的 %d 件过了一遍，接着做了 %d 件，每件一轮。", len(v.Items), n)
+	if v.Note != "" {
+		head = say.T("%s。交给我的 %d 件里接着做了 %d 件，每件一轮。", v.Note, len(v.Items), n)
+	}
+	return head + "\n" + strings.TrimRight(v.sorted(func(string) string { return "" }, true), "\n")
+}
+
+// handoverHTTP is for the buttons on the list.
+func handoverHTTP(h *Hub, w http.ResponseWriter, r *http.Request, tid domain.ThreadID) {
+	if !h.ownerBrowserRequest(r) {
+		http.Error(w, say.T("请在本人网页处理"), http.StatusForbidden)
+		return
+	}
+	var q struct {
+		Action  string           `json:"action"` // stop, drop, take
+		Mission domain.MissionID `json:"mission_id"`
+		Thread  domain.ThreadID  `json:"thread_id"`
+		Days    int              `json:"days"` // how far back, for take
+	}
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&q) != nil {
+		http.Error(w, say.T("参数不对"), http.StatusBadRequest)
+		return
+	}
+	var note string
+	var err error
+	switch ctx := context.WithoutCancel(r.Context()); q.Action {
+	case "stop":
+		if note, err = callOff(ctx, h, tid); note == "" && err == nil {
+			note = say.T("现在没有在接着做的。")
+		}
+	case "drop":
+		note, err = leaveOut(ctx, h, cmp.Or(string(q.Mission), string(q.Thread)))
+	case "take":
+		if q.Days <= 0 {
+			http.Error(w, say.T("请写明多久以内的"), http.StatusBadRequest)
+			return
+		}
+		if note, err = takeOver(ctx, h, tid, h.now().AddDate(0, 0, -q.Days)); err == nil {
+			err = tellThere(ctx, h, tid, note)
+		}
+	default:
+		err = refusal(say.T("没有这个动作"))
+	}
+	var no refusal
+	var wire *protocol.WireError
+	switch {
+	case errors.As(err, &no):
+		http.Error(w, err.Error(), http.StatusConflict)
+	case err != nil && errors.As(err, &wire):
+		http.Error(w, err.Error(), http.StatusBadGateway)
+	case err != nil:
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+	default:
+		writeJSON(w, http.StatusOK, map[string]string{"message": note})
+	}
+}
+
+func tellThere(ctx context.Context, h *Hub, tid domain.ThreadID, text string) error {
+	th, err := h.store.GetThread(ctx, tid)
+	if err != nil {
+		return err
+	}
+	_, err = h.store.AppendMessage(ctx, domain.Message{ChatID: th.ChatID, ThreadID: tid, SenderType: "system", SenderID: receiptSender, Direction: "internal", Content: text})
+	h.bus.Publish("thread.updated", map[string]any{"thread_id": tid})
+	return err
+}

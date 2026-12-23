@@ -114,6 +114,9 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 				if report, err := h.coverageReport(r.Context(), tid); err == nil && report != "" {
 					payload["coverage"] = report
 				}
+				if v, err := handoverView(r.Context(), h, tid); err == nil && v.State != "" {
+					payload["handover"] = v
+				}
 			}
 			if latestSess != nil {
 				shown := *latestSess
@@ -146,6 +149,10 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 				return
 			}
 			writeJSON(w, http.StatusOK, sess)
+			return
+		}
+		if len(parts) == 2 && parts[1] == "handover" && r.Method == http.MethodPost {
+			handoverHTTP(h, w, r, tid)
 			return
 		}
 		if len(parts) == 2 && parts[1] == "interrupt" && r.Method == http.MethodPost {

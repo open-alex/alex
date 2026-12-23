@@ -197,6 +197,10 @@ func quarantineRestoredRuns(ctx context.Context, tx *sql.Tx) error {
 	if _, err := tx.ExecContext(ctx, `UPDATE instructions SET item=json_set(item,'$.status','unsent','$.error',?) WHERE source='followup' AND status IN ('held','sending')`, say.Later("这是从备份恢复的，可能已经发过")); err != nil {
 		return err
 	}
+	if _, err := tx.ExecContext(ctx, `UPDATE system_state SET value=json_set(value,'$.run.why',?) WHERE key>=? AND key<?
+		AND json_type(value,'$.run')='object' AND json_extract(value,'$.run.ended') IS NULL AND json_extract(value,'$.run.why') IS NULL`, say.T("这是从备份恢复的，不再接着做"), coverageKey(""), coverageKey("~")); err != nil {
+		return err
+	}
 	rows, err := tx.QueryContext(ctx, `SELECT id FROM missions`)
 	if err != nil {
 		return err

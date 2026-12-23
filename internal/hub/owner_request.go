@@ -239,7 +239,11 @@ func ownerRequest(ctx context.Context, h *Hub, sess domain.Session, th domain.Th
 	if err = tellOwner(ctx, h, sess, th, done); err != nil {
 		return nil, err
 	}
-	return ownerRequestResult{OwnerRequest: done, Note: "Alex 已把这条回执显示给本人，不用照抄。"}, nil
+	note := "Alex 已把这条回执显示给本人，不用照抄。"
+	if c.q.Action == "take_over" {
+		note += "名单里的事由 Alex 一件件派下去，你不用动手，也不要自己去做其中任何一件。本人要停下整批，用 cancel_wait；只去掉一件，用 cancel_wait 加 mission_id。本人答了要算多久以内的，再用 take_over，seconds 写往回多少秒，全部就写 315360000。"
+	}
+	return ownerRequestResult{OwnerRequest: done, Note: note}, nil
 }
 
 type ownerRequestResult struct {
@@ -606,6 +610,17 @@ func (c *ownerCall) extendWait(ctx context.Context) (store.OwnerRequest, error) 
 }
 
 func (c *ownerCall) cancelWait(ctx context.Context) (store.OwnerRequest, error) {
+	if at, _, on := goingOn(ctx, c.h); on {
+		if c.q.Mission != "" && c.q.Mission != c.th.MissionID {
+			note, err := leaveOut(ctx, c.h, string(c.q.Mission))
+			return store.OwnerRequest{Mission: c.q.Mission, Receipt: note}, err
+		}
+		own, err := c.h.store.Control(ctx, c.th.MissionID)
+		if at == c.th.ID && (err != nil || own.WaitID == "") || c.th.MissionID == "" {
+			note, err := callOff(ctx, c.h, "")
+			return store.OwnerRequest{Mission: c.th.MissionID, Receipt: note}, err
+		}
+	}
 	control, tr, _, err := c.lastCondition(ctx)
 	if err != nil {
 		return store.OwnerRequest{}, err
@@ -619,12 +634,35 @@ func (c *ownerCall) cancelWait(ctx context.Context) (store.OwnerRequest, error) 
 }
 
 func (c *ownerCall) takeOver(ctx context.Context) (store.OwnerRequest, error) {
-	msg, err := takeOver(ctx, c.h, c.th.ID)
+	since, err := c.reach()
+	if err != nil {
+		return store.OwnerRequest{}, err
+	}
+	// A sentence from before the last receipt asked for what that one reports.
+	if msg, err := alreadyDone(ctx, c.h, c.turn.Message); err != nil || msg != "" {
+		return store.OwnerRequest{Mission: c.th.MissionID, Receipt: msg}, err
+	}
+	msg, err := takeOver(ctx, c.h, c.th.ID, since)
 	if err != nil {
 		return store.OwnerRequest{}, err
 	}
 	go c.h.drainPendingMissions(context.WithoutCancel(ctx))
 	return store.OwnerRequest{Mission: c.th.MissionID, Receipt: msg}, nil
+}
+
+// reach is how far back the owner wants to go, if he said so.
+func (c *ownerCall) reach() (time.Time, error) {
+	if c.q.At != "" {
+		at, err := time.Parse(time.RFC3339, c.q.At)
+		if err != nil || at.After(c.h.now()) {
+			return at, say.Errorf("at 要写成带时区的过去时刻，现在是 %s", c.h.now().Local().Format(time.RFC3339))
+		}
+		return at, nil
+	}
+	if c.q.Seconds <= 0 {
+		return time.Time{}, nil
+	}
+	return c.h.now().Add(-time.Duration(min(c.q.Seconds, int64(100*365*24*time.Hour/time.Second))) * time.Second), nil
 }
 
 func (c *ownerCall) createProject(ctx context.Context) (store.OwnerRequest, error) {

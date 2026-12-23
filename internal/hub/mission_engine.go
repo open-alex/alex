@@ -272,9 +272,9 @@ func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domai
 		h.missionMu.Unlock()
 		return nil, nil, nil
 	}
-	if occupied(ctx, h, missionID) {
+	if err := dropStep(ctx, h, missionID); err != nil || occupied(ctx, h, missionID) {
 		h.missionMu.Unlock()
-		return nil, nil, nil
+		return nil, nil, err
 	}
 	// Claiming marks the item 'in_flight' atomically in SQLite, preserving single-flight
 	// even after missionMu is released around h.Send.
@@ -342,10 +342,17 @@ func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domai
 			sendReq.PermissionMode = domain.PermPlan
 		}
 	}
-	sendReq.others = claimed.OwnerEntry == "" && claimed.Advance == nil && claimed.ControlRevision == 0
+	taken := claimed.AuthorID == handoverAuthor
+	sendReq.others = claimed.OwnerEntry == "" && claimed.Advance == nil && claimed.ControlRevision == 0 && !taken
 	if c, e := h.store.Control(ctx, missionID); e == nil && !sendReq.others && controlItem(c, "").ThreadID == claimed.ThreadID && c.Revision == m.CurrentRevisionNo && (c.Phase == "repairing" || c.Phase == "queued") {
 		sendReq.coordinator = true
 		sendReq.controlNotice = controlNotice(*claimed)
+	}
+	if taken {
+		sendReq.controlNotice, sendReq.title = say.T("Alex 接着做这一件，只做一轮，做完等你看。"), m.Title
+	}
+	if taken || repairsStep(ctx, h, *claimed) {
+		asLeftThere(ctx, h, &sendReq)
 	}
 	sendReq.ownerEntry = claimed.OwnerEntry
 	if webItem == claimed.ID || !sendReq.others && claimed.Advance == nil {
@@ -419,6 +426,9 @@ func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domai
 		"session_id": sendRes.SessionID,
 		"thread_id":  sendRes.ThreadID,
 	})
+	if taken {
+		calledOffMeanwhile(ctx, h, claimed.RequestID, claimed.ThreadID)
+	}
 	return claimed, &sendRes, nil
 }
 
@@ -548,18 +558,7 @@ func (h *Hub) drainPendingMissions(ctx context.Context) {
 			if it.Status != "pending" {
 				continue
 			}
-			req := SendRequest{MissionID: mid, ThreadID: it.ThreadID, NodeName: it.NodeName, Tier: it.Tier, Harness: domain.HarnessKind(it.Harness), CWD: it.CWD}
-			if err := firstFit(ctx, h, &req, func() error {
-				among, err := placeTurn(ctx, h, &req)
-				switch {
-				case errors.Is(err, ErrNoCapable):
-				case it.Tier != "":
-					_, _, _, err = h.resolveTierCandidate(ctx, it.Tier, req.NodeName, req.Harness, nil, domain.Session{}, among)
-				default:
-					_, err = h.nodes.SelectNode(ctx, domain.NodeID(req.NodeName), req.Harness, nil, among)
-				}
-				return err
-			}); err != nil {
+			if canTake(ctx, h, it) != nil {
 				break
 			}
 			_, _, _ = h.DispatchNextMissionItem(ctx, mid)

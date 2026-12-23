@@ -106,9 +106,9 @@ func TestProgressAfterGoalRevision(t *testing.T) {
 			if text := p.summaryText(onPage); strings.Contains(text, want) || !strings.Contains(text, "待开始") {
 				t.Errorf("progress misreported current work: %s", text)
 			}
-			for name, text := range map[string]string{"audit": audit, "handover": report} {
-				if strings.Contains(text, want) || !strings.Contains(text, "第 2 版暂无执行指令") {
-					t.Errorf("%s misreported current work: %s", name, text)
+			for text, current := range map[string]string{audit: "第 2 版暂无执行指令", report: "还没开始"} {
+				if strings.Contains(text, want) || !strings.Contains(text, current) {
+					t.Errorf("misreported current work, no %q: %s", current, text)
 				}
 			}
 			history, err := h.store.ListMissionMailbox(ctx, mid)
