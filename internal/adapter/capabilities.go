@@ -109,7 +109,7 @@ func TranslatePermission(harness domain.HarnessKind, raw domain.PermissionMode) 
 		case domain.PermAuto:
 			return as("auto", say.T("改文件、跑命令都会直接做。拦不拦由它自己定，它不会告诉 Alex"), "--mode", "auto")
 		}
-		return as("default", say.T("它没法中途问你，改文件、跑命令都会直接做。想先问再做，换 Claude 或 Codex"))
+		return as("default", say.T("它动手之前不会问你，所以选「询问」时不交给它，换别的执行器来做"))
 	case HarnessPi:
 		return PermissionTranslation{Canonical: canon, NativeMode: "no-tools", NativeArgs: []string{"--no-tools", "--no-mcp"}, Degraded: true, Note: say.T("只聊天，不改文件也不跑命令，三档都一样")}
 	default:

@@ -549,7 +549,11 @@ func (h *Hub) drainPendingMissions(ctx context.Context) {
 				break
 			}
 			if it.Tier != "" {
-				if _, _, _, err := h.resolveTierCandidate(ctx, it.Tier, it.NodeName, domain.HarnessKind(it.Harness), nil, domain.Session{}, among); err != nil {
+				mode := domain.PermPlan
+				if it.Advance == nil || it.Advance.Phase == "work" {
+					mode = workTier(ctx, h, it.ThreadID)
+				}
+				if _, _, _, err := h.resolveTierCandidate(ctx, it.Tier, it.NodeName, domain.HarnessKind(it.Harness), nil, domain.Session{PermissionMode: mode}, among); err != nil && !nobodyWouldAsk(ctx, h, it, mode, err) {
 					break
 				}
 			} else if _, err := h.nodes.SelectNode(ctx, domain.NodeID(it.NodeName), domain.HarnessKind(it.Harness), nil, among); err != nil {

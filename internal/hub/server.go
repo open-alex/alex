@@ -452,6 +452,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 		}
 		req.Labels["isolation"] = iso
 	}
+	fresh = cmp.Or(fresh, onToOneThatAsks(ctx, h, &req, priorSess))
 	reqNodeName := strings.TrimSpace(req.NodeName)
 	if strings.EqualFold(reqNodeName, "auto") {
 		reqNodeName = ""
@@ -508,6 +509,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 		} else {
 			stay.CWD = req.CWD
 		}
+		stay.PermissionMode = req.PermissionMode
 		node, cand, fallbackUsed, err = h.resolveTierCandidate(ctx, tierUsed, reqNodeName, reqHarness, req.Labels, stay, among)
 		if err != nil {
 			return SendResult{}, err
@@ -547,13 +549,16 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 			}
 		}
 
+		if reqNodeName == "" && reqHarness == "" {
+			among = whereAsked(ctx, h, among, req.PermissionMode)
+		}
 		node, err = h.nodes.SelectNode(ctx, domain.NodeID(reqNodeName), reqHarness, req.Labels, among)
 		if err != nil {
 			return SendResult{}, err
 		}
 		harness = reqHarness
 		if harness == "" {
-			harness = chooseDefaultHarness(node.Harnesses)
+			harness = cmp.Or(chooseDefaultHarness(willing(node, req.PermissionMode)), chooseDefaultHarness(node.Harnesses))
 		}
 
 		switch {

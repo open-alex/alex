@@ -62,7 +62,7 @@ func TestTranslatePermissionMatrix(t *testing.T) {
 			t.Errorf("%s starts with %q in a tier nobody knows", harness, got.NativeArgs)
 		}
 	}
-	if ask := TranslatePermission(domain.HarnessAgy, domain.PermDefault); !ask.Degraded || !strings.Contains(ask.Note, "没法中途问你") {
+	if ask := TranslatePermission(domain.HarnessAgy, domain.PermDefault); !ask.Degraded || !strings.Contains(ask.Note, "动手之前不会问你") {
 		t.Fatalf("agy pretends it can ask: %+v", ask)
 	}
 	if pi := TranslatePermission(HarnessPi, "readonly"); pi.Canonical != domain.PermPlan || !pi.Degraded {

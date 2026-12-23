@@ -652,7 +652,7 @@ func TestCodexTakesOverUnderTheSamePermission(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, body := range []map[string]any{{"thread_id": res.ThreadID, "tier": "workhorse"}, {"thread_id": res.ThreadID, "harness": "codex"}, {"harness": "codex", "permission_mode": "default"}} {
+		for _, body := range []map[string]any{{"thread_id": res.ThreadID, "harness": "codex"}, {"harness": "codex", "permission_mode": "default"}} {
 			body["prompt"] = "继续"
 			w := webCall(t, h, "POST", "/api/v1/chat/send", body, viaLocal)
 			if w.Code == 200 || !strings.Contains(w.Body.String(), "先更新这台设备，或者在网页上换一档权限再发") {
@@ -663,8 +663,15 @@ func TestCodexTakesOverUnderTheSamePermission(t *testing.T) {
 		if after, err := h.store.ListThreads(t.Context(), 0); err != nil || len(after) != len(before) {
 			t.Errorf("a refused sentence left a conversation behind: %d, %d before, %v", len(after), len(before), err)
 		}
+		// Not named, Codex is passed over there. Claude is tried again although it is at its limit.
+		tell(t, h, res.ThreadID, "继续", map[string]any{"tier": "workhorse"})
+		again := mac.dispatched(2)
+		if again.Harness != domain.HarnessCC || again.PermissionMode != domain.PermDefault {
+			t.Fatalf("%s under %s", again.Harness, again.PermissionMode)
+		}
+		mac.done(again)
 		tell(t, h, res.ThreadID, "继续", map[string]any{"harness": "codex", "permission_mode": "auto"})
-		if own := mac.dispatched(2); own.Harness != domain.HarnessCodex || own.PermissionMode != domain.PermAuto {
+		if own := mac.dispatched(3); own.Harness != domain.HarnessCodex || own.PermissionMode != domain.PermAuto {
 			t.Fatalf("%s under %s", own.Harness, own.PermissionMode)
 		}
 	})
