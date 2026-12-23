@@ -10,7 +10,8 @@ const after = before.replace("return 1 ", "return 42 ");
 const claude = `#!/bin/sh
 [ "$1" = --version ] && exit 0
 echo '{"type":"system","subtype":"init","session_id":"s1"}'
-case "$*" in *改第一行*) sed 's/return 1 /return 42 /' calc.go > calc.tmp && mv calc.tmp calc.go; echo 说明 > 说明.md ;; esac
+case "$*" in *改第一行*) sed 's/return 1 /return 42 /' calc.go > calc.tmp && mv calc.tmp calc.go; echo 说明 > 说明.md ;;
+*出报告*) mkdir -p out && echo 日志 > out/log.txt; echo 报告 > 报告.md ;; esac
 echo '{"type":"result","subtype":"success","result":"改好了"}'
 `;
 
@@ -28,6 +29,7 @@ const test = base.extend({
     await writeFile(join(repo, "go.mod"), "module qa\n\ngo 1.23\n");
     await writeFile(join(repo, "calc.go"), before);
     await writeFile(join(repo, "mine.txt"), "one\n");
+    await writeFile(join(repo, ".gitignore"), "out/\n");
     git("add", "-A");
     git("commit", "-qm", "base");
     if (granted)
@@ -62,39 +64,109 @@ async function changesTab(page, thread) {
   return panel;
 }
 
-for (const width of [390, 1440]) {
-  test(width + "px 普通仓库里撤销上轮，文件真的改回来，之后手改的一处不丢", async ({ page, here, repo }) => {
+const changed = (repo) => repo.git("status", "--porcelain").split("\n").map((l) => l.trim());
+
+for (const width of [390, 1066, 1440]) {
+  test(width + "px 普通仓库里撤销上轮，先列出要改回和要删掉的，确认后真的改回来，别的文件不碰", async ({ page, here, repo }) => {
     await page.setViewportSize({ width, height: 900 });
     const { thread_id } = await here("chat/send", { prompt: "改第一行", harness: "cc", cwd: repo.path });
     const panel = await changesTab(page, thread_id);
     expect(await repo.read("calc.go")).toBe(after);
-    // By hand, afterwards: the same file further down, and another file.
-    await repo.write("calc.go", after.replace("return 8 ", "return 88 "));
-    await repo.write("mine.txt", "one\ntwo\n");
+    await repo.write("mine.txt", "one\ntwo\n"); // by hand, afterwards
     await button(panel, "撤销上轮").click();
+    await expect(panel).toContainText("改回这一轮之前的 1 个文件：calc.go");
+    await expect(panel).toContainText("这一轮新加、会删掉的 1 个文件：说明.md");
+    await expect(panel).toContainText("这一轮进行时你自己改的文件也算在内，请核对");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+    await capture(page, "undo-plan-" + width);
+    await button(panel, "取消").click();
+    await expect(button(panel, "确认撤销")).toHaveCount(0);
+    expect(changed(repo)).toEqual(["M calc.go", "M mine.txt", "?? 说明.md"]);
+    await button(panel, "撤销上轮").click();
+    await button(panel, "确认撤销").click();
     await expect(panel).toContainText("已把 2 个文件改回这一轮之前");
     await expect(panel).toContainText("calc.go");
-    expect(await repo.read("calc.go")).toBe(before.replace("return 8 ", "return 88 "));
+    expect(await repo.read("calc.go")).toBe(before);
     expect(await repo.read("mine.txt")).toBe("one\ntwo\n");
-    expect(repo.git("status", "--porcelain").split("\n").map((l) => l.trim())).toEqual(["M calc.go", "M mine.txt"]);
+    expect(changed(repo)).toEqual(["M mine.txt"]);
     await expect(button(panel, "撤销上轮")).toHaveCount(0);
     await capture(page, "undone-" + width);
   });
 }
 
-test("手改和这一轮改在同一处时不撤销，说清是哪个文件，一个字都不动", async ({ page, here, repo }) => {
+for (const [when, where] of [["点撤销之前", "return 8 "], ["看过清单之后", "return 42 "]])
+  test(when + "又手改过这一轮的文件，不撤销，说清是哪个文件，一个字都不动", async ({ page, here, repo }) => {
+    const { thread_id } = await here("chat/send", { prompt: "改第一行", harness: "cc", cwd: repo.path });
+    const panel = await changesTab(page, thread_id);
+    const mine = after.replace(where, "return 43 ");
+    if (when === "点撤销之前") await repo.write("calc.go", mine);
+    await button(panel, "撤销上轮").click();
+    if (when === "看过清单之后") {
+      await expect(button(panel, "确认撤销")).toBeVisible();
+      await repo.write("calc.go", mine);
+      await button(panel, "确认撤销").click();
+    }
+    await expect(panel).toContainText("撤销失败：calc.go 在这一轮之后又改过。一个文件都没有动");
+    await expect(button(panel, "确认撤销")).toHaveCount(0);
+    expect(await repo.read("calc.go")).toBe(mine);
+    expect(await repo.read("说明.md")).toBe("说明\n");
+    await capture(page, "undo-refused");
+  });
+
+test("仓库正合并到一半时做的一轮，不给撤销，写明原因", async ({ page, here, repo }) => {
+  repo.git("checkout", "-qb", "side");
+  repo.git("commit", "-q", "--allow-empty", "-m", "side");
+  repo.git("checkout", "-q", "main");
+  repo.git("merge", "-q", "--no-ff", "--no-commit", "side");
   const { thread_id } = await here("chat/send", { prompt: "改第一行", harness: "cc", cwd: repo.path });
   const panel = await changesTab(page, thread_id);
-  const mine = after.replace("return 42 ", "return 43 ");
-  await repo.write("calc.go", mine);
-  await button(panel, "撤销上轮").click();
-  await expect(panel).toContainText("撤销失败");
-  await expect(panel).toContainText("一个文件都没有动");
-  await expect(panel).not.toContainText("uncommitted");
-  expect(await repo.read("calc.go")).toBe(mine);
-  expect(await repo.read("说明.md")).toBe("说明\n");
-  await capture(page, "undo-overlap");
+  await expect(panel).toContainText("这一轮开始或结束时，仓库正合并到一半，不能自动撤销");
+  await expect(button(panel, "撤销上轮")).toHaveCount(0);
+  await capture(page, "undo-not-offered");
 });
+
+for (const width of [390, 1066])
+  test(width + "px 对话有自己的目录：只撤最后一轮；合并前列出会一起删掉的被忽略文件", async ({ page, here, repo }) => {
+    await page.setViewportSize({ width, height: 900 });
+    // Somebody else holds the checkout, so this one gets a directory of its own.
+    await here("chat/send", { prompt: "守候 [FAKE:APPROVAL]", cwd: repo.path, tier: "workhorse" });
+    const { thread_id } = await here("chat/send", { prompt: "改第一行", harness: "cc", cwd: repo.path });
+    await changesTab(page, thread_id);
+    await here("chat/send", { thread_id, prompt: "出报告", harness: "cc" });
+    const own = repo.git("worktree", "list", "--porcelain").split("\n").filter((l) => l.startsWith("worktree "))[1].slice(9);
+    await expect.poll(() => readFile(join(own, "报告.md"), "utf8").catch(() => "")).toBe("报告\n");
+    await page.reload();
+    await expect(page.locator("[data-turn-answer]")).toHaveCount(2);
+    const panel = await changesTab(page, thread_id);
+    await expect(panel.getByRole("button", { name: /报告\.md/ })).toBeVisible();
+    await button(panel, "撤销上轮").click();
+    await expect(panel).toContainText("只撤最后一轮。这个目录里更早几轮的改动不动。");
+    await expect(panel).toContainText("这一轮新加、会删掉的 1 个文件：报告.md");
+    await expect(panel).not.toContainText("改回这一轮之前的");
+    await capture(page, "undo-plan-own-" + width);
+    await button(panel, "确认撤销").click();
+    await expect(panel).toContainText("已把 1 个文件改回这一轮之前：报告.md");
+    expect(await readFile(join(own, "calc.go"), "utf8")).toBe(after);
+
+    await panel.getByRole("button", { name: /合并到/ }).click();
+    const going = panel.getByText("Git 忽略的这些不在改动里，会跟着目录一起删掉：").locator("..");
+    await expect(going).toContainText("out/");
+    await panel.getByLabel("合并后留着这个目录").check();
+    await expect(going).toHaveCount(0);
+    await panel.getByLabel("合并后留着这个目录").uncheck();
+    await capture(page, "merge-ignored-" + width);
+    // One more since the list was shown: that was not agreed to.
+    await writeFile(join(own, "out.log"), "new\n");
+    await writeFile(join(repo.path, ".git", "info", "exclude"), "out.log\n");
+    await button(panel, "确认合并").click();
+    await expect(panel).toContainText(/合并失败：.*out\.log/);
+    expect(await repo.read("calc.go")).toBe(before);
+    await panel.getByRole("button", { name: /合并到/ }).click();
+    await expect(going).toContainText("out.log");
+    await button(panel, "确认合并").click();
+    await expect.poll(() => repo.read("calc.go")).toBe(after);
+    await expect.poll(() => repo.git("worktree", "list", "--porcelain").split("worktree ").length).toBe(2);
+  });
 
 test.describe("项目绑定的仓库", () => {
   test.use({ granted: true });
@@ -110,6 +182,7 @@ test.describe("项目绑定的仓库", () => {
     const committed = repo.git("rev-parse", "HEAD");
     const panel = await changesTab(page, thread_id);
     await button(panel, "撤销上轮").click();
+    await button(panel, "确认撤销").click();
     await expect(panel).toContainText("已把 2 个文件改回这一轮之前");
     await capture(page, "undone-hosted");
     expect(await repo.read("calc.go")).toBe(before);

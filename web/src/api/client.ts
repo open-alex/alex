@@ -461,6 +461,12 @@ export interface WorktreeDiffResponse {
   clipped?: boolean;
   /** The last turn changed something, and it can be taken out again. */
   can_undo?: boolean;
+  /** Or why not. */
+  undo_note?: string;
+  /** What Git ignores in a directory of its own, and goes with it. */
+  ignored?: string[];
+  /** Agrees to that list, as it was shown. */
+  ignored_key?: string;
 }
 
 export interface WorktreeMergeResponse {
@@ -476,7 +482,16 @@ export interface WorktreeCleanResponse {
 }
 
 export interface UndoTurnResponse {
-  files: string[];
+  /** Names what is to be undone when going ahead. */
+  turn: string;
+  /** Get what they held before the turn. */
+  back?: string[];
+  /** Were not there before it, and go. */
+  removed?: string[];
+  /** Neither, but Git ignored them then: they stay. */
+  kept?: string[];
+  /** The files are done, what is staged of them is left to do. */
+  index?: boolean;
   /** The changes are in a commit, which stays. */
   committed?: boolean;
 }
@@ -1104,18 +1119,19 @@ export const api = {
   dropWords: (id: string) => reqJSON<unknown>(`/api/v1/followups/${encodeURIComponent(id)}`, { method: "DELETE", headers: webHeaders }),
   worktreeDiff: (sessionId: string) =>
     reqJSON<WorktreeDiffResponse>(`/api/v1/sessions/${encodeURIComponent(sessionId)}/worktree/diff`),
-  worktreeMerge: (sessionId: string, keep = false) =>
+  worktreeMerge: (sessionId: string, keep: boolean, agreed?: string) =>
     reqJSON<WorktreeMergeResponse>(`/api/v1/sessions/${encodeURIComponent(sessionId)}/worktree/merge`, {
       method: "POST",
-      body: JSON.stringify({ keep }),
+      body: JSON.stringify({ keep, agreed }),
     }),
-  worktreeClean: (sessionId: string, force = false) =>
+  worktreeClean: (sessionId: string, force: boolean, agreed?: string) =>
     reqJSON<WorktreeCleanResponse>(`/api/v1/sessions/${encodeURIComponent(sessionId)}/worktree/clean`, {
       method: "POST",
-      body: JSON.stringify({ force }),
+      body: JSON.stringify({ force, agreed }),
     }),
-  undoTurn: (sessionId: string) =>
-    reqJSON<UndoTurnResponse>(`/api/v1/sessions/${encodeURIComponent(sessionId)}/undo`, { method: "POST" }),
+  undoPlan: (sessionId: string) => reqJSON<UndoTurnResponse>(`/api/v1/sessions/${encodeURIComponent(sessionId)}/undo`),
+  undoTurn: (sessionId: string, turn: string) =>
+    reqJSON<UndoTurnResponse>(`/api/v1/sessions/${encodeURIComponent(sessionId)}/undo`, { method: "POST", body: JSON.stringify({ turn }) }),
   sendChat: (body: SendChatPayload) =>
     reqJSON<SendChatResult>("/api/v1/chat/send", { method: "POST", headers: webHeaders, body: JSON.stringify(body) }),
   intakeSend: (body: SendChatPayload) =>

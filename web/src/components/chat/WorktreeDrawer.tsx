@@ -2,13 +2,14 @@ import { t } from "@lingui/core/macro";
 import { Trans } from "@lingui/react/macro";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, GitBranch, Trash2, Undo2, X } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   api,
   normalizePermissionMode,
   type MessageInfo,
   type SessionInfo,
   type ToolRunSummary,
+  type UndoTurnResponse,
   type WorktreeStatus,
 } from "@/api/client";
 import { Badge } from "@/components/affect/badge-clean";
@@ -150,14 +151,16 @@ export function WorktreeDrawer({
   const qc = useQueryClient();
   const [tab, setTab] = useState<PaneTab>(initialTab);
   const [selectedFileIdx, setSelectedFileIdx] = useState(0);
-  const [confirmAction, setConfirmAction] = useState<"merge" | "clean" | null>(initialConfirm);
+  const [confirmAction, setConfirmAction] = useState<"merge" | "clean" | "undo" | null>(initialConfirm);
   const [forceClean, setForceClean] = useState(false);
+  const [keepDir, setKeepDir] = useState(false);
   const [feedback, setFeedback] = useState<{ tone: "success" | "danger"; text: string } | null>(null);
 
   useEffect(() => {
     if (!open) return;
     setTab(initialTab);
     setForceClean(false);
+    setKeepDir(false);
     setConfirmAction(initialConfirm);
     setFeedback(null);
     if (!initialFilePath) setSelectedFileIdx(0);
@@ -193,7 +196,7 @@ export function WorktreeDrawer({
   };
 
   const mergeMut = useMutation({
-    mutationFn: () => api.worktreeMerge(session!.ID, false),
+    mutationFn: () => api.worktreeMerge(session!.ID, keepDir, diff?.ignored_key),
     onSuccess: (res) => {
       setConfirmAction(null);
       setFeedback({
@@ -205,11 +208,12 @@ export function WorktreeDrawer({
     onError: (e: Error) => {
       setConfirmAction(null);
       setFeedback({ tone: "danger", text: t`合并失败：${e.message}` });
+      return invalidateThread(); // what goes with the directory may have changed
     },
   });
 
   const cleanMut = useMutation({
-    mutationFn: () => api.worktreeClean(session!.ID, forceClean),
+    mutationFn: () => api.worktreeClean(session!.ID, forceClean, diff?.ignored_key),
     onSuccess: (res) => {
       setConfirmAction(null);
       setFeedback({
@@ -221,24 +225,40 @@ export function WorktreeDrawer({
     onError: (e: Error) => {
       setConfirmAction(null);
       setFeedback({ tone: "danger", text: t`清理失败：${e.message}` });
+      return invalidateThread();
     },
   });
 
+  const undoFailed = (e: Error) => {
+    setConfirmAction(null);
+    setFeedback({ tone: "danger", text: t`撤销失败：${e.message}` });
+    return invalidateThread();
+  };
+  // First what it would do to which files, then the same again for real.
+  const planMut = useMutation({
+    mutationFn: () => api.undoPlan(session!.ID),
+    onMutate: () => setFeedback(null),
+    onSuccess: () => setConfirmAction("undo"),
+    onError: undoFailed,
+  });
   const undoMut = useMutation({
-    mutationFn: () => api.undoTurn(session!.ID),
-    onSuccess: ({ files, committed }) => {
+    mutationFn: (plan: UndoTurnResponse) => api.undoTurn(session!.ID, plan.turn),
+    onSuccess: ({ back = [], removed = [], index, committed }) => {
+      setConfirmAction(null);
+      const files = [...back, ...removed];
       const names = files.slice(0, 3).join(t`、`);
-      const text = files.length > 3 ? t`已把 ${files.length} 个文件改回这一轮之前：${names} 等` : t`已把 ${files.length} 个文件改回这一轮之前：${names}`;
+      const text = index
+        ? t`暂存区里这一轮的内容也清掉了`
+        : files.length > 3
+          ? t`已把 ${files.length} 个文件改回这一轮之前：${names} 等`
+          : t`已把 ${files.length} 个文件改回这一轮之前：${names}`;
       setFeedback({
         tone: "success",
         text: committed ? t`${text}。这一轮的改动已经提交过，那次提交还在，改回来的内容还没有提交。` : text,
       });
       return invalidateThread(); // the button goes away with the changes
     },
-    onError: (e: Error) => {
-      setFeedback({ tone: "danger", text: t`撤销失败：${e.message}` });
-      return invalidateThread();
-    },
+    onError: undoFailed,
   });
 
   const parsedDiffs = useMemo(
@@ -283,6 +303,56 @@ export function WorktreeDrawer({
   const totalAdded = files.reduce((s, f) => s + f.added, 0);
   const totalRemoved = files.reduce((s, f) => s + f.removed, 0);
 
+  const plan = planMut.data;
+  const cancel = () => setConfirmAction(null);
+  const goesWithIt = !!diff?.ignored?.length && <Names label={t`Git 忽略的这些不在改动里，会跟着目录一起删掉：`} names={diff.ignored} />;
+  const confirmation =
+    confirmAction === "merge" ? (
+      <Confirm
+        tone="working"
+        title={t`确认合并 ${branchLabel} 到 ${diff?.base_ref || t`目标仓库`}？`}
+        act={mergeMut.isPending ? t`合并中…` : t`确认合并`}
+        busy={mergeMut.isPending}
+        onAct={() => mergeMut.mutate()}
+        onCancel={cancel}
+        choice={{ label: t`合并后留着这个目录`, on: keepDir, set: setKeepDir }}
+      >
+        <div>{t`主仓库里的改动要先提交好。这里的提交会合过去，没提交的改动和新加的文件也带过去；都到位以后才删掉这个目录。`}</div>
+        {!keepDir && goesWithIt}
+      </Confirm>
+    ) : confirmAction === "clean" ? (
+      <Confirm
+        tone="danger"
+        title={t`确认清理隔离工作树？`}
+        act={cleanMut.isPending ? t`清理中…` : t`确认清理`}
+        busy={cleanMut.isPending}
+        onAct={() => cleanMut.mutate()}
+        onCancel={cancel}
+        choice={{ label: t`强制清理未提交、未合并的改动`, on: forceClean, set: setForceClean }}
+      >
+        <div><Trans>
+          将移除目录 <code className="font-mono text-[11px]">{pathSubtitle}</code>。里面还有没提交的改动或没合并的提交时不会清理，除非勾选下面这一项。
+        </Trans></div>
+        {goesWithIt}
+      </Confirm>
+    ) : confirmAction === "undo" && plan ? (
+      <Confirm
+        tone="danger"
+        title={plan.index ? t`只剩暂存区，清掉这一轮留下的内容？` : t`撤销最后一轮的改动？`}
+        act={undoMut.isPending ? t`撤销中…` : t`确认撤销`}
+        busy={undoMut.isPending}
+        onAct={() => undoMut.mutate(plan)}
+        onCancel={cancel}
+      >
+        {diff?.isolated && <div>{t`只撤最后一轮。这个目录里更早几轮的改动不动。`}</div>}
+        {!!plan.back?.length && <Names label={plan.index ? t`这些文件的暂存内容回到这一轮之前：` : t`改回这一轮之前的 ${plan.back.length} 个文件：`} names={plan.back} />}
+        {!!plan.removed?.length && <Names label={t`这一轮新加、会删掉的 ${plan.removed.length} 个文件：`} names={plan.removed} />}
+        {!!plan.kept?.length && <Names label={t`这一轮之前 Git 就忽略的 ${plan.kept.length} 个文件，不删：`} names={plan.kept} />}
+        {!plan.index && <div>{t`这一轮进行时你自己改的文件也算在内，请核对。Git 忽略的文件没有记录，不会改回。`}</div>}
+      </Confirm>
+    ) : null;
+  const undoNote = !diff?.can_undo && diff?.undo_note;
+
   if (mode === "tab") {
     return (
       <div
@@ -309,9 +379,9 @@ export function WorktreeDrawer({
               <Button
                 variant="secondary"
                 size="sm"
-                disabled={undoMut.isPending}
+                disabled={planMut.isPending || confirmAction === "undo"}
                 icon={<Undo2 className="size-3" strokeWidth={1.75} />}
-                onClick={() => undoMut.mutate()}
+                onClick={() => planMut.mutate()}
               >{t`撤销上轮`}</Button>
             )}
             {hasWorktree && session && (
@@ -326,7 +396,7 @@ export function WorktreeDrawer({
                   variant="primary"
                   size="sm"
                   icon={<GitBranch className="size-3" strokeWidth={1.75} />}
-                  onClick={() => setConfirmAction("merge")}
+                  onClick={() => { setKeepDir(false); setConfirmAction("merge"); }}
                 >{t`合并到 ${diff?.base_ref || t`目标仓库`}`}
                 </Button>
               </>
@@ -335,7 +405,7 @@ export function WorktreeDrawer({
         </div>
 
         {/* Inline Feedback & Safe 2-Step Confirmations */}
-        {(feedback || confirmAction) && (
+        {(feedback || confirmation) && (
           <div className="flex shrink-0 flex-col gap-2 border-b border-[var(--hairline)] px-4 py-2.5">
             {feedback && (
               <div
@@ -348,57 +418,10 @@ export function WorktreeDrawer({
                 {feedback.text}
               </div>
             )}
-            {confirmAction === "merge" && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--working)]/35 bg-[var(--working-soft)] p-3 text-[12px]">
-                <div className="min-w-0 flex-1">
-                  <div className="font-semibold text-[var(--working-fg)]">{t`确认合并 ${branchLabel} 到 ${diff?.base_ref || t`目标仓库`}？`}</div>
-                  <div className="mt-0.5 text-[var(--ink-2)]">{t`目标仓库需保持干净。将合并提交，应用工作树中的未提交改动，复制未跟踪文件，并在成功后移除工作树。`}</div>
-                </div>
-                <div className="flex shrink-0 gap-2">
-                  <Button variant="secondary" size="sm" onClick={() => setConfirmAction(null)}>{t`取消`}</Button>
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    disabled={mergeMut.isPending}
-                    onClick={() => mergeMut.mutate()}
-                  >
-                    {mergeMut.isPending ? t`合并中…` : t`确认合并`}
-                  </Button>
-                </div>
-              </div>
-            )}
-            {confirmAction === "clean" && (
-              <div className="flex flex-col gap-2 rounded-lg border border-[var(--danger)]/35 bg-[var(--danger-soft)] p-3 text-[12px]">
-                <div className="font-semibold text-[var(--danger-fg)]">{t`确认清理隔离工作树？`}</div>
-                <div className="text-[var(--ink-2)]"><Trans>
-                  将移除目录 <code className="font-mono text-[11px]">{pathSubtitle}</code>。里面还有没提交的改动或没合并的提交时不会清理，除非勾选下面这一项。
-                </Trans></div>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <label className="flex cursor-pointer items-center gap-2 text-[11.5px] text-[var(--ink-2)]">
-                    <input
-                      type="checkbox"
-                      checked={forceClean}
-                      onChange={(e) => setForceClean(e.target.checked)}
-                      className="size-3.5 accent-[var(--danger-fg)]"
-                    />
-                    <span>{t`强制清理未提交、未合并的改动`}</span>
-                  </label>
-                  <div className="flex gap-2">
-                    <Button variant="secondary" size="sm" onClick={() => setConfirmAction(null)}>{t`取消`}</Button>
-                    <Button
-                      variant="destructive"
-                      size="sm"
-                      disabled={cleanMut.isPending}
-                      onClick={() => cleanMut.mutate()}
-                    >
-                      {cleanMut.isPending ? t`清理中…` : t`确认清理`}
-                    </Button>
-                  </div>
-                </div>
-              </div>
-            )}
+            {confirmation}
           </div>
         )}
+        {undoNote && <div className="shrink-0 border-b border-[var(--hairline)] px-4 py-2 text-[11.5px] text-[var(--ink-3)]">{undoNote}</div>}
 
         {/* Full-width Split: Left 260px file list + Right full-width unified diff */}
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
@@ -758,50 +781,8 @@ export function WorktreeDrawer({
 
       {/* Footer with Safe 2-Step Inline Confirmations */}
       <div className="flex shrink-0 flex-col gap-2 border-t border-[var(--hairline)] bg-[var(--surface)] px-4 py-3">
-        {confirmAction === "merge" ? (
-          <div className="flex flex-col gap-2 rounded-lg border border-[var(--working)]/35 bg-[var(--working-soft)] p-3 text-[12px]">
-            <div className="font-semibold text-[var(--working-fg)]">{t`确认合并 ${branchLabel} 到 ${diff?.base_ref || t`目标仓库`}？`}</div>
-            <div className="text-[var(--ink-2)]">{t`目标仓库需保持干净。将合并提交，应用工作树中的未提交改动，复制未跟踪文件，并在成功后移除工作树。`}</div>
-            <div className="flex justify-end gap-2">
-              <Button variant="secondary" size="sm" onClick={() => setConfirmAction(null)}>{t`取消`}</Button>
-              <Button
-                variant="primary"
-                size="sm"
-                disabled={mergeMut.isPending}
-                onClick={() => mergeMut.mutate()}
-              >
-                {mergeMut.isPending ? t`合并中…` : t`确认合并`}
-              </Button>
-            </div>
-          </div>
-        ) : confirmAction === "clean" ? (
-          <div className="flex flex-col gap-2 rounded-lg border border-[var(--danger)]/35 bg-[var(--danger-soft)] p-3 text-[12px]">
-            <div className="font-semibold text-[var(--danger-fg)]">{t`确认清理隔离工作树？`}</div>
-            <div className="text-[var(--ink-2)]"><Trans>
-              将移除目录 <code className="font-mono text-[11px]">{pathSubtitle}</code>。里面还有没提交的改动或没合并的提交时不会清理，除非勾选下面这一项。
-            </Trans></div>
-            <label className="flex cursor-pointer items-center gap-2 text-[11.5px] text-[var(--ink-2)]">
-              <input
-                type="checkbox"
-                checked={forceClean}
-                onChange={(e) => setForceClean(e.target.checked)}
-                className="size-3.5 accent-[var(--danger-fg)]"
-              />
-              <span>{t`强制清理未提交、未合并的改动`}</span>
-            </label>
-            <div className="flex justify-end gap-2">
-              <Button variant="secondary" size="sm" onClick={() => setConfirmAction(null)}>{t`取消`}</Button>
-              <Button
-                variant="destructive"
-                size="sm"
-                disabled={cleanMut.isPending}
-                onClick={() => cleanMut.mutate()}
-              >
-                {cleanMut.isPending ? t`清理中…` : t`确认清理`}
-              </Button>
-            </div>
-          </div>
-        ) : (
+        {undoNote && <div className="text-[11.5px] text-[var(--ink-3)]">{undoNote}</div>}
+        {confirmation || (
           <div className="flex flex-wrap items-center justify-between gap-2">
             {hasWorktree && session ? (
               <Button
@@ -818,9 +799,9 @@ export function WorktreeDrawer({
                 <Button
                   variant="secondary"
                   size="sm"
-                  disabled={undoMut.isPending}
+                  disabled={planMut.isPending}
                   icon={<Undo2 className="size-3" strokeWidth={1.75} />}
-                  onClick={() => undoMut.mutate()}
+                  onClick={() => planMut.mutate()}
                 >{t`撤销上轮`}</Button>
               )}
               <Button variant="secondary" size="sm" onClick={onClose}>{t`关闭`}</Button>
@@ -829,7 +810,7 @@ export function WorktreeDrawer({
                   variant="primary"
                   size="sm"
                   icon={<GitBranch className="size-3" strokeWidth={1.75} />}
-                  onClick={() => setConfirmAction("merge")}
+                  onClick={() => { setKeepDir(false); setConfirmAction("merge"); }}
                 >{t`合并到 ${diff?.base_ref || t`目标仓库`}`}
                 </Button>
               )}
@@ -838,6 +819,53 @@ export function WorktreeDrawer({
         )}
       </div>
     </aside>
+  );
+}
+
+function Confirm({ tone, title, children, choice, act, busy, onAct, onCancel }: {
+  tone: "working" | "danger";
+  title: string;
+  children: ReactNode;
+  choice?: { label: string; on: boolean; set: (on: boolean) => void };
+  act: string;
+  busy: boolean;
+  onAct: () => void;
+  onCancel: () => void;
+}) {
+  const working = tone === "working";
+  return (
+    <div className={`flex flex-col gap-2 rounded-lg border p-3 text-[12px] ${working ? "border-[var(--working)]/35 bg-[var(--working-soft)]" : "border-[var(--danger)]/35 bg-[var(--danger-soft)]"}`}>
+      <div className={`font-semibold ${working ? "text-[var(--working-fg)]" : "text-[var(--danger-fg)]"}`}>{title}</div>
+      <div className="flex flex-col gap-2 text-[var(--ink-2)]">{children}</div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        {choice ? (
+          <label className="flex cursor-pointer items-center gap-2 text-[11.5px] text-[var(--ink-2)]">
+            <input
+              type="checkbox"
+              checked={choice.on}
+              onChange={(e) => choice.set(e.target.checked)}
+              className={`size-3.5 ${working ? "accent-[var(--working-fg)]" : "accent-[var(--danger-fg)]"}`}
+            />
+            <span>{choice.label}</span>
+          </label>
+        ) : <span />}
+        <div className="ml-auto flex gap-2">
+          <Button variant="secondary" size="sm" onClick={onCancel}>{t`取消`}</Button>
+          <Button variant={working ? "primary" : "destructive"} size="sm" disabled={busy} onClick={onAct}>{act}</Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Names({ label, names }: { label: string; names: string[] }) {
+  return (
+    <div>
+      <div>{label}</div>
+      <ul className="mt-1 max-h-[132px] overflow-y-auto font-mono text-[11.5px] text-[var(--ink)]">
+        {names.map((name) => <li key={name} className="break-all">{name}</li>)}
+      </ul>
+    </div>
   );
 }
 
