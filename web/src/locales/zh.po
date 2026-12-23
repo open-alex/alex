@@ -2208,6 +2208,10 @@ msgstr "列出项目"
 msgid "刚刚"
 msgstr "刚刚"
 
+#: src/shell/CommandPalette.tsx
+msgid "刚失败"
+msgstr "刚失败"
+
 #: src/pages/ProgressPage.tsx
 #: src/shell/CommandPalette.tsx
 msgid "刚完成"
@@ -3064,6 +3068,7 @@ msgstr "天"
 #: src/components/chat/LiveExecutionTimeline.tsx
 #: src/lib/workStatus.ts
 #: src/pages/NodeDetailPage.tsx
+#: src/shell/CommandPalette.tsx
 msgid "失败"
 msgstr "失败"
 
@@ -4397,6 +4402,7 @@ msgstr "打开飞书搜索机器人发一句「你好」，它只回答你本人
 
 #: src/components/chat/threadActivity.ts
 #: src/lib/workStatus.ts
+#: src/shell/CommandPalette.tsx
 msgid "执行中"
 msgstr "执行中"
 
@@ -6626,10 +6632,6 @@ msgstr "浏览设备目录"
 msgid "浏览选择，或粘贴绝对路径、~/ 路径"
 msgstr "浏览选择，或粘贴绝对路径、~/ 路径"
 
-#: src/shell/CommandPalette.tsx
-msgid "消息"
-msgstr "消息"
-
 #: src/pages/ChannelsPage.tsx
 msgid "消息展示模式"
 msgstr "消息展示模式"
@@ -7260,6 +7262,10 @@ msgstr "等待连接"
 #: src/pages/KnowledgePatrol.tsx
 msgid "等待首次检查"
 msgstr "等待首次检查"
+
+#: src/shell/CommandPalette.tsx
+msgid "等我"
+msgstr "等我"
 
 #: src/components/chat/threadActivity.ts
 #: src/lib/workStatus.ts

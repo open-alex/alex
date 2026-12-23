@@ -98,7 +98,8 @@ for (const width of [390, 1440]) {
     } else await click("搜索 (⌘K)");
     await page.getByPlaceholder(/搜索历史消息/).fill("回滚");
     const hit = page.getByRole("option").filter({ hasText: "请先回滚再部署", hasNotText: "助手" });
-    await expect(hit).toContainText(/我是谁？.*月.*日 \d\d:\d\d/);
+    await expect(hit).toContainText(/月.*日 \d\d:\d\d/);
+    await expect(page.locator("[data-search-chat]")).toContainText(/^我是谁？/);
     await page.screenshot({ path: info.outputPath("private-search.png") });
     await hit.click();
     await expect(page).toHaveURL(/[?]reply=msg_/);

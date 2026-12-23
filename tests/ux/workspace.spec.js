@@ -100,7 +100,8 @@ test("搜中文和版本号都能跳到那一句，查无结果时不误跳转",
     await search.fill(words);
     const hits = page.getByRole("option").filter({ hasText: text });
     await expect(hits).toHaveCount(2);
-    await expect(hits.first()).toContainText(/请先回滚再部署.*月.*日 \d\d:\d\d/);
+    await expect(hits.first()).toContainText(/月.*日 \d\d:\d\d/);
+    await expect(page.locator("[data-search-chat]")).toContainText(/^请先回滚再部署/);
     await hits.filter({ hasNotText: "助手" }).click();
     await expect(page).toHaveURL(/[?]reply=msg_/);
     expect(page.url().startsWith(url)).toBeTruthy();
@@ -198,7 +199,7 @@ for (const width of [390, 1440])
       ["start-again", "回滚方案", 1, "回滚方案放在最前面说"],
     ]) {
       await searchFor(page, words);
-      await page.getByRole("option").filter({ hasText: "开个长对话" }).click();
+      await page.locator("[data-search-chat]").filter({ hasText: "开个长对话" }).getByRole("option").click();
       await expect(page).toHaveURL("/c/" + thread + "?reply=msg_long" + i);
       // Nothing may cover or clip the middle of that line.
       await expect.poll(() => page.locator("#reply-msg_long" + i).evaluate((found, line) => {

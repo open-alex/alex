@@ -111,6 +111,9 @@ body,
   font-weight: 500;
   color: var(--ink-3);
   padding: 6px 10px 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .alex-cmdk-item {
   display: flex;

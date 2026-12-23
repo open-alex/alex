@@ -2208,6 +2208,10 @@ msgstr "List projects"
 msgid "刚刚"
 msgstr "Just now"
 
+#: src/shell/CommandPalette.tsx
+msgid "刚失败"
+msgstr "Recently failed"
+
 #: src/pages/ProgressPage.tsx
 #: src/shell/CommandPalette.tsx
 msgid "刚完成"
@@ -3064,6 +3068,7 @@ msgstr "days"
 #: src/components/chat/LiveExecutionTimeline.tsx
 #: src/lib/workStatus.ts
 #: src/pages/NodeDetailPage.tsx
+#: src/shell/CommandPalette.tsx
 msgid "失败"
 msgstr "Failed"
 
@@ -4397,6 +4402,7 @@ msgstr "Open Feishu, search for the bot and say “Hello”. It answers only you
 
 #: src/components/chat/threadActivity.ts
 #: src/lib/workStatus.ts
+#: src/shell/CommandPalette.tsx
 msgid "执行中"
 msgstr "Running"
 
@@ -6626,10 +6632,6 @@ msgstr "Browse device directories"
 msgid "浏览选择，或粘贴绝对路径、~/ 路径"
 msgstr "Browse, or paste an absolute path or ~/ path"
 
-#: src/shell/CommandPalette.tsx
-msgid "消息"
-msgstr "Messages"
-
 #: src/pages/ChannelsPage.tsx
 msgid "消息展示模式"
 msgstr "Message display mode"
@@ -7260,6 +7262,10 @@ msgstr "Waiting to connect"
 #: src/pages/KnowledgePatrol.tsx
 msgid "等待首次检查"
 msgstr "Waiting for the first check"
+
+#: src/shell/CommandPalette.tsx
+msgid "等我"
+msgstr "Waiting for me"
 
 #: src/components/chat/threadActivity.ts
 #: src/lib/workStatus.ts
