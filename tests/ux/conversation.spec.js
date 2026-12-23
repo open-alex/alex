@@ -309,8 +309,18 @@ for (const action of ["合并", "清理"]) {
       await button(page, "关闭代码改动标签").click();
       await button(page, "打开代码改动标签").click();
       if (action === "合并") {
-        await page.getByRole("button", { name: /合并到/ }).click();
-        await button(page, "确认合并").click();
+        const merge = async () => {
+          await page.getByRole("button", { name: /合并到/ }).click();
+          await button(page, "确认合并").click();
+        };
+        await merge();
+        await expect(page.getByText("合并失败：主目录里另一条对话正在做，等它做完再合并")).toBeVisible();
+        expect(await readFile(join(repo, "task.txt"), "utf8")).toBe("original\n");
+        const path = "/api/v1/threads/" + guard.thread_id;
+        const { approvals } = await (await request.get(path)).json();
+        await request.post("/api/v1/approvals/" + approvals[0].ID + "/resolve", { data: { approved: true } });
+        await expect.poll(async () => (await (await request.get(path)).json()).session.Status).toBe("completed");
+        await merge();
         await expect.poll(() => readFile(join(repo, "task.txt"), "utf8")).toBe("after-review\n");
       } else {
         await button(page, "清理工作树").click();
@@ -323,6 +333,8 @@ for (const action of ["合并", "清理"]) {
         await button(page, "确认清理").click();
         await expect(page.getByText(/清理失败/)).toBeVisible();
         await button(page, "清理工作树").click();
+        await expect(page.getByText("这些只在这个目录里，强制清理会一起丢掉：").locator("..")).toContainText("没提交的改动：task.txt");
+        await capture(page, "clean-by-force");
         await page.getByLabel(/强制清理未提交/).check();
         await button(page, "确认清理").click();
         // Git can remove .git/worktrees between list's directory lookup

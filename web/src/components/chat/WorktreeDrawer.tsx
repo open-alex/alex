@@ -22,7 +22,7 @@ import { cleanFileBasename, humanizeToolRun, statusLabelZh } from "./chatUtils";
 import { FileTypeIcon } from "./FileTypeIcon";
 import { StepTimelineList } from "./LiveExecutionTimeline";
 import { WrappableCodeBlock } from "./MarkdownMessage";
-import { MessageAttachments } from "./MediaAttachments";
+import { formatBytes, MessageAttachments } from "./MediaAttachments";
 
 interface DiffLine {
   kind: "hunk" | "add" | "del" | "ctx";
@@ -213,7 +213,7 @@ export function WorktreeDrawer({
   });
 
   const cleanMut = useMutation({
-    mutationFn: () => api.worktreeClean(session!.ID, forceClean, diff?.ignored_key),
+    mutationFn: () => api.worktreeClean(session!.ID, forceClean, forceClean ? diff?.losses_key : diff?.ignored_key),
     onSuccess: (res) => {
       setConfirmAction(null);
       setFeedback({
@@ -242,9 +242,14 @@ export function WorktreeDrawer({
     onError: undoFailed,
   });
   const undoMut = useMutation({
-    mutationFn: (plan: UndoTurnResponse) => api.undoTurn(session!.ID, plan.turn),
-    onSuccess: ({ back = [], removed = [], index, committed }) => {
+    mutationFn: (plan: UndoTurnResponse) => api.undoTurn(session!.ID, plan.turn, !!plan.stuck),
+    onSuccess: ({ back = [], removed = [], index, committed, aside = "", aside_files, aside_bytes }, { stuck }) => {
       setConfirmAction(null);
+      if (stuck) {
+        const text = aside ? t`就停在这里了。撤销前的内容留在设备上的 ${aside}，按原来的路径放着。` : t`这些文件刚刚已经恢复成撤销前的样子，没有留下什么。`;
+        setFeedback({ tone: "success", text });
+        return invalidateThread();
+      }
       const files = [...back, ...removed];
       const names = files.slice(0, 3).join(t`、`);
       const text = index
@@ -254,7 +259,11 @@ export function WorktreeDrawer({
           : t`已把 ${files.length} 个文件改回这一轮之前：${names}`;
       setFeedback({
         tone: "success",
-        text: committed ? t`${text}。这一轮的改动已经提交过，那次提交还在，改回来的内容还没有提交。` : text,
+        text: [
+          text,
+          committed && t`这一轮的改动已经提交过，那次提交还在，改回来的内容还没有提交`,
+          aside_files && t`删掉和改掉的 ${aside_files} 个文件没有真的删除，撤销前的样子留在设备上的 ${aside}（${formatBytes(aside_bytes)}），按原来的路径放着，要拿回来就从那里复制`,
+        ].filter(Boolean).join(t`。`),
       });
       return invalidateThread(); // the button goes away with the changes
     },
@@ -304,6 +313,7 @@ export function WorktreeDrawer({
   const totalRemoved = files.reduce((s, f) => s + f.removed, 0);
 
   const plan = planMut.data;
+  const aside = plan?.aside ?? "";
   const cancel = () => setConfirmAction(null);
   const goesWithIt = !!diff?.ignored?.length && <Names label={t`Git 忽略的这些不在改动里，会跟着目录一起删掉：`} names={diff.ignored} />;
   const confirmation =
@@ -333,7 +343,20 @@ export function WorktreeDrawer({
         <div><Trans>
           将移除目录 <code className="font-mono text-[11px]">{pathSubtitle}</code>。里面还有没提交的改动或没合并的提交时不会清理，除非勾选下面这一项。
         </Trans></div>
+        {!!diff?.losses?.length && <Names label={t`这些只在这个目录里，强制清理会一起丢掉：`} names={diff.losses} />}
         {goesWithIt}
+      </Confirm>
+    ) : confirmAction === "undo" && plan?.stuck ? (
+      <Confirm
+        tone="danger"
+        title={t`上次撤销停在一半，就这样算了？`}
+        act={t`就这样算了`}
+        busy={undoMut.isPending}
+        onAct={() => undoMut.mutate(plan)}
+        onCancel={cancel}
+      >
+        <Names label={t`这些文件没能恢复成撤销前的样子，因为那里又有了别的内容：`} names={plan.stuck} />
+        <div>{t`它们撤销前的内容在设备上的 ${aside} 里，按原来的路径放着，不会删。把现在的内容挪开后再点“撤销上轮”，会接着恢复。`}</div>
       </Confirm>
     ) : confirmAction === "undo" && plan ? (
       <Confirm
@@ -348,6 +371,7 @@ export function WorktreeDrawer({
         {!!plan.back?.length && <Names label={plan.index ? t`这些文件的暂存内容回到这一轮之前：` : t`改回这一轮之前的 ${plan.back.length} 个文件：`} names={plan.back} />}
         {!!plan.removed?.length && <Names label={t`这一轮新加、会删掉的 ${plan.removed.length} 个文件：`} names={plan.removed} />}
         {!!plan.kept?.length && <Names label={t`这一轮之前 Git 就忽略的 ${plan.kept.length} 个文件，不删：`} names={plan.kept} />}
+        {!!plan.aside_files && !plan.index && <div>{t`删掉和改掉的 ${plan.aside_files} 个文件不会真的删除，现在的样子会留在设备上的 ${aside} 里，按原来的路径放着。`}</div>}
         {!plan.index && <div>{t`这一轮进行时你自己改的文件也算在内，请核对。Git 忽略的文件没有记录，不会改回。`}</div>}
       </Confirm>
     ) : null;
@@ -409,7 +433,7 @@ export function WorktreeDrawer({
           <div className="flex shrink-0 flex-col gap-2 border-b border-[var(--hairline)] px-4 py-2.5">
             {feedback && (
               <div
-                className={`rounded-lg border px-3 py-2 text-[12px] ${
+                className={`rounded-lg border px-3 py-2 text-[12px] [overflow-wrap:anywhere] ${
                   feedback.tone === "success"
                     ? "border-[var(--success)]/30 bg-[var(--success-soft)] text-[var(--success-fg)]"
                     : "border-[var(--danger)]/35 bg-[var(--danger-soft)] text-[var(--danger-fg)]"
@@ -552,7 +576,7 @@ export function WorktreeDrawer({
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overflow-x-hidden px-3.5 py-3.5">
         {feedback && (
           <div
-            className={`shrink-0 rounded-lg border px-3 py-2 text-[12px] ${
+            className={`shrink-0 rounded-lg border px-3 py-2 text-[12px] [overflow-wrap:anywhere] ${
               feedback.tone === "success"
                 ? "border-[var(--success)]/30 bg-[var(--success-soft)] text-[var(--success-fg)]"
                 : "border-[var(--danger)]/35 bg-[var(--danger-soft)] text-[var(--danger-fg)]"
@@ -836,7 +860,7 @@ function Confirm({ tone, title, children, choice, act, busy, onAct, onCancel }: 
   return (
     <div className={`flex flex-col gap-2 rounded-lg border p-3 text-[12px] ${working ? "border-[var(--working)]/35 bg-[var(--working-soft)]" : "border-[var(--danger)]/35 bg-[var(--danger-soft)]"}`}>
       <div className={`font-semibold ${working ? "text-[var(--working-fg)]" : "text-[var(--danger-fg)]"}`}>{title}</div>
-      <div className="flex flex-col gap-2 text-[var(--ink-2)]">{children}</div>
+      <div className="flex flex-col gap-2 text-[var(--ink-2)] [overflow-wrap:anywhere]">{children}</div>
       <div className="flex flex-wrap items-center justify-between gap-2">
         {choice ? (
           <label className="flex cursor-pointer items-center gap-2 text-[11.5px] text-[var(--ink-2)]">

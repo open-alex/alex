@@ -99,6 +99,10 @@ msgstr "---\n"
 msgid "、"
 msgstr ", "
 
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "。"
+msgstr ". "
+
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "（只读引导下载令牌已同步作废）"
 msgstr "(the read-only bootstrap download token was revoked too)"
@@ -610,10 +614,6 @@ msgstr "{score}, so it can’t stop tasks"
 msgid "{sec} 秒"
 msgstr "{sec} s"
 
-#: src/components/chat/WorktreeDrawer.tsx
-msgid "{text}。这一轮的改动已经提交过，那次提交还在，改回来的内容还没有提交。"
-msgstr "{text}. This turn's changes were already committed; that commit is still there, and what was put back is not committed yet."
-
 #: src/components/models/ClassifierPanel.tsx
 msgid "{what}，会发到你内网里的另一台机器。{chats}"
 msgstr "{what}, sent to another machine on your home network. {chats}"
@@ -973,6 +973,10 @@ msgstr "Uploading…"
 #: src/pages/ChatPage.tsx
 msgid "上传失败"
 msgstr "Upload failed"
+
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "上次撤销停在一半，就这样算了？"
+msgstr "The last undo stopped halfway. Leave it at that?"
 
 #. placeholder {0}: w.note
 #: src/components/WaitContext.tsx
@@ -2254,6 +2258,16 @@ msgstr "First pass"
 msgid "初始目标描述"
 msgstr "Initial goal description"
 
+#. placeholder {0}: plan.aside_files
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "删掉和改掉的 {0} 个文件不会真的删除，现在的样子会留在设备上的 {aside} 里，按原来的路径放着。"
+msgstr "Nothing is really deleted: {0, plural, one {the # file that is removed or changed stays as it is now} other {the # files that are removed or changed stay as they are now}} in {aside} on the device, under the same paths."
+
+#. placeholder {0}: formatBytes(aside_bytes)
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "删掉和改掉的 {aside_files} 个文件没有真的删除，撤销前的样子留在设备上的 {aside}（{0}），按原来的路径放着，要拿回来就从那里复制"
+msgstr "Nothing was really deleted: {aside_files, plural, one {the # file that was removed or changed is} other {the # files that were removed or changed are}} kept as before the undo in {aside} on the device ({0}), under the same paths. Copy from there to get them back"
+
 #: src/components/chat/WaitingMessage.tsx
 msgid "删除"
 msgstr "Delete"
@@ -3124,6 +3138,10 @@ msgstr "Failed"
 msgid "存下并试一下"
 msgstr "Save and try"
 
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "它们撤销前的内容在设备上的 {aside} 里，按原来的路径放着，不会删。把现在的内容挪开后再点“撤销上轮”，会接着恢复。"
+msgstr "What they held before the undo is in {aside} on the device, under the same paths, and will not be deleted. Move away what is there now and choose “Undo last turn” again to go on restoring them."
+
 #: src/pages/FeishuAccess.tsx
 msgid "它答了你，这条提示就会消失。"
 msgstr "Once it answers you, this notice goes away."
@@ -3378,6 +3396,10 @@ msgstr "No devices paired yet"
 msgid "尚未配对设备，请先在「设备」页面配对设备。"
 msgstr "No device is paired yet. Pair one on the Devices page first."
 
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "就停在这里了。撤销前的内容留在设备上的 {aside}，按原来的路径放着。"
+msgstr "Left as it is. What the files held before the undo is in {aside} on the device, under the same paths."
+
 #: src/components/models/modelUtils.ts
 msgid "就绪"
 msgstr "Ready"
@@ -3386,6 +3408,10 @@ msgstr "Ready"
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "就绪 · {0} 模型"
 msgstr "Ready · {0, plural, one {{0} model} other {{0} models}}"
+
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "就这样算了"
+msgstr "Leave it"
 
 #: src/components/approvals/ApprovalContent.tsx
 #: src/components/models/TierSheet.tsx
@@ -8388,6 +8414,10 @@ msgid "这一轮没做完就断了"
 msgstr "This turn was cut off"
 
 #: src/components/chat/WorktreeDrawer.tsx
+msgid "这一轮的改动已经提交过，那次提交还在，改回来的内容还没有提交"
+msgstr "The changes of this turn had been committed. That commit is still there, and what was put back is not committed yet"
+
+#: src/components/chat/WorktreeDrawer.tsx
 msgid "这一轮进行时你自己改的文件也算在内，请核对。Git 忽略的文件没有记录，不会改回。"
 msgstr "Files you changed yourself while this turn ran are included, so please check. Files Git ignores are not recorded and will not be put back."
 
@@ -8402,6 +8432,18 @@ msgstr "What changed in this file is not listed."
 #: src/api/webAccess.ts
 msgid "这个身份只有查看权限。请使用可操作的身份登录。"
 msgstr "This identity can only view. Sign in with one that can make changes."
+
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "这些只在这个目录里，强制清理会一起丢掉："
+msgstr "Only in this directory, and lost if you force the clean-up:"
+
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "这些文件刚刚已经恢复成撤销前的样子，没有留下什么。"
+msgstr "These files have just been returned to how they were before the undo. Nothing is left over."
+
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "这些文件没能恢复成撤销前的样子，因为那里又有了别的内容："
+msgstr "These files could not be returned to how they were before the undo, because something else is there now:"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "这些文件的暂存内容回到这一轮之前："
