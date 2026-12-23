@@ -1,7 +1,7 @@
 import { t } from "@lingui/core/macro";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronRight, MoveUpRight, Stamp } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { Check, ChevronRight, MoveUpRight, Stamp } from "lucide-react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "wouter";
 import { api, type ApprovalInfo, type ProgressItem, type ProgressSnapshot, type WaitInfo } from "@/api/client";
 import { Badge } from "@/components/affect/badge-clean";
@@ -16,6 +16,7 @@ import { Issue, small, stack, useRefreshWork } from "@/components/MissionActions
 import { OwnerNotice } from "@/components/OwnerNotice";
 import { isUnread, Unread } from "@/components/Unread";
 import { WaitContext } from "@/components/WaitContext";
+import { useStill, type OwnerRow, type OwnerRows } from "@/lib/useOwnerRows";
 import { elapsed, waitTime, workCode } from "@/lib/workStatus";
 
 export const linkClass =
@@ -39,63 +40,103 @@ const waited = (item: ProgressItem, now: number) =>
 export const ownerPhase = (item: ProgressItem) =>
   item.phase === "failed" ? t`没做完` : item.phase === "confirm" ? t`等你确认` : undefined;
 
-/** 首页和进度页共用。说了什么由 onSaid 交给页面显示：最后一条处理完，这一栏可能就收起来了。 */
-export function OwnerList({
-  items,
-  data,
-  now,
-  onSaid,
-}: {
-  items: ProgressItem[];
-  data: ProgressSnapshot;
-  now: number;
-  onSaid: (text: string) => void;
-}) {
-  const qc = useQueryClient();
-  const refresh = useRefreshWork();
-  const asked = items.some((item) => item.approval_id);
+/** 首页、进度页和对话页共用。没办成的写在上面，办好的由页面放在下面，见 OwnerReceipt。 */
+export function OwnerList({ owner, data, now, className }: { owner: OwnerRows; data: ProgressSnapshot; now: number; className?: string }) {
+  const { rows, box, note } = owner;
+  const { moving, guard } = useStill(box);
+  const asked = rows.some(({ item }) => item.approval_id);
   const approvals = useQuery({
     queryKey: ["approvals", "pending"],
     queryFn: () => api.approvals("pending"),
     enabled: asked,
     refetchInterval: 10_000,
   });
+  // 批完就从清单里没了，那一行还要留一会儿。
+  const seen = useRef(new Map<string, ApprovalInfo>());
+  for (const a of approvals.data ?? []) seen.current.set(a.ID, a);
   const nodes = useQuery({ queryKey: ["nodes"], queryFn: api.nodes, enabled: asked }).data;
-  const resolve = useMutation({
-    mutationFn: ({ id, approved }: { id: string; approved: boolean; title: string }) => api.resolveApproval(id, approved),
-    onSuccess: ({ saved }, { approved, title }) => onSaid(saved || (approved ? t`已批准「${title}」` : t`已拒绝「${title}」`)),
-    onError: (e) => onSaid(e.message),
-    // 被拒绝说明这份清单已经旧了，一样要重读。
-    onSettled: () => {
-      for (const key of ["approvals", "status"]) void qc.invalidateQueries({ queryKey: [key] });
-      void refresh();
-    },
+
+  // 焦点所在的那一行收走了，就近放到下一行，不掉回页面开头。
+  const focused = useRef(-1);
+  useLayoutEffect(() => {
+    if (focused.current < 0 || document.activeElement !== document.body) return;
+    const left = box.current?.querySelectorAll<HTMLElement>("[data-row]") ?? [];
+    (left[Math.min(focused.current, left.length - 1)] ?? note.current)?.focus({ preventScroll: true });
   });
-  return items.map((item) =>
-    item.approval_id ? (
-      <ApprovalRow
-        key={item.approval_id}
-        item={item}
-        now={now}
-        info={approvals.data?.find((a) => a.ID === item.approval_id)}
-        unread={isUnread(approvals) && <Unread of={approvals} />}
-        nodeName={(id) => nodes?.find((n) => n.ID === id)?.Name ?? id}
-        busy={resolve.isPending}
-        onAnswer={(approved) => resolve.mutate({ id: item.approval_id!, approved, title: item.title })}
-      />
-    ) : (
-      <ProgressCard
-        key={item.mission_id ?? item.thread_id}
-        item={item}
-        now={now}
-        condition={data.conditions?.find((w) => w.id === item.wait_id)}
-        lane="owner"
-        canAnswer={data.can_answer}
-        onSaid={onSaid}
-      />
-    ),
+
+  return (
+    <>
+      {owner.problem && <div role="alert" className="alex-fade-in pb-2 text-[13px] text-[var(--danger-fg)]">{owner.problem}</div>}
+      <div
+        ref={box}
+        className={className}
+        onClickCapture={guard}
+        onPointerMove={owner.touch}
+        onPointerLeave={(e) => e.pointerType === "mouse" && owner.leave()}
+        onKeyDown={owner.touch}
+        onFocus={(e) => { focused.current = rows.findIndex((r) => r.key === e.target.closest<HTMLElement>("[data-row]")?.dataset.row); }}
+        onBlur={(e) => { if (e.target.isConnected) focused.current = -1; }}
+      >
+        {rows.map((r) => {
+          const { item } = r;
+          const shared = { item, now, own: { row: r, still: !moving.has(r.key), run: owner.run } };
+          return item.approval_id ? (
+            <ApprovalRow
+              key={r.key}
+              {...shared}
+              info={seen.current.get(item.approval_id)}
+              unread={isUnread(approvals) && <Unread of={approvals} />}
+              nodeName={(id) => nodes?.find((n) => n.ID === id)?.Name ?? id}
+            />
+          ) : (
+            <ProgressCard
+              key={r.key}
+              {...shared}
+              condition={data.conditions?.find((w) => w.id === item.wait_id)}
+              lane="owner"
+              canAnswer={data.can_answer}
+            />
+          );
+        })}
+      </div>
+    </>
   );
 }
+
+/** 刚办好的是哪一件。放在清单下面，出来时不把清单往下推。 */
+export function OwnerReceipt({ owner, className = "pt-2" }: { owner: OwnerRows; className?: string }) {
+  return owner.receipt && (
+    <div ref={owner.note} tabIndex={-1} role="status" className={"alex-fade-in text-[13px] text-[var(--ink)] outline-none " + className}>{owner.receipt}</div>
+  );
+}
+
+type RowProps = { row: OwnerRow; still: boolean; run: OwnerRows["run"] };
+
+/** 一行的按钮。办好以后按钮还占着地方，只写结果，上下的行都不动。 */
+function Choices({ said, children }: { said?: string; children: ReactNode }) {
+  const result = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    if (said && result.current?.parentElement?.contains(document.activeElement)) result.current.focus({ preventScroll: true });
+  }, [said]);
+  return (
+    <div data-choices className="relative max-sm:w-full">
+      <div className={choices + " flex-wrap" + (said ? " invisible" : "")}>{children}</div>
+      {said && (
+        <span ref={result} tabIndex={-1} className="alex-fade-in absolute inset-0 flex items-center justify-end gap-1.5 whitespace-nowrap text-[13px] font-medium text-[var(--ink-2)] outline-none max-sm:justify-center">
+          <Check size={14} className="text-[var(--ink-3)]" />{said}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** 刚动过的那一会儿和正在办的时候都不收点击，焦点留在按钮上。 */
+const act = ({ row, still }: RowProps, said?: string) => ({
+  size: "lg" as const,
+  className: choice + " aria-disabled:opacity-40 aria-disabled:cursor-default",
+  loading: !!said && row.doing === said,
+  "aria-disabled": !still || !!row.doing || undefined,
+});
 
 function ApprovalRow({
   item,
@@ -103,26 +144,34 @@ function ApprovalRow({
   unread,
   now,
   nodeName,
-  busy,
-  onAnswer,
+  own,
 }: {
+  own: RowProps;
   item: ProgressItem;
   info?: ApprovalInfo;
   unread: ReactNode;
   now: number;
   nodeName: (id: string) => string;
-  busy: boolean;
-  onAnswer: (approved: boolean) => void;
 }) {
+  const [whole, setWhole] = useState(false);
   const title = info?.Shown.title ?? item.detail;
-  const button = (approved: boolean) => (
-    // 看不到要批准什么的时候不让按。
-    <Button variant={approved ? "primary" : "secondary"} size="lg" className={choice} disabled={busy || !info} onClick={() => onAnswer(approved)}>
-      {approved ? t`批准` : t`拒绝`}
-    </Button>
-  );
+  const button = (approved: boolean) => {
+    const said = approved ? t`已批准` : t`已拒绝`;
+    const receipt = approved ? t`已批准「${item.title}」` : t`已拒绝「${item.title}」`;
+    return (
+      <Button
+        {...act(own, said)}
+        variant={approved ? "primary" : "secondary"}
+        // 没看全要批准什么，不让按。
+        disabled={!info || (approved && !whole)}
+        onClick={() => own.run(own.row, said, () => api.resolveApproval(item.approval_id!, approved).then(({ saved }) => saved || receipt))}
+      >
+        {approved ? t`批准` : t`拒绝`}
+      </Button>
+    );
+  };
   return (
-    <article data-progress-card data-approval-row className={row}>
+    <article data-progress-card data-approval-row data-row={own.row.key} tabIndex={-1} className={row}>
       <div className="flex min-w-0 flex-[1_1_335px] flex-col gap-1.5">
         <div className="flex flex-wrap items-center gap-2">
           <Badge size="sm" tone="warning" icon={<Stamp strokeWidth={1.75} />}>
@@ -138,7 +187,7 @@ function ApprovalRow({
           )}
           {info?.NodeID && <Badge size="sm">{nodeName(info.NodeID)}</Badge>}
         </div>
-        {info ? <ApprovalContent shown={info.Shown} fold={76} /> : unread}
+        {info ? <ApprovalContent shown={info.Shown} fold={76} onWhole={() => setWhole(true)} /> : unread}
         <div className="flex flex-wrap gap-x-3 text-[11.5px] text-[var(--ink-3)]">
           <span data-waited title={waitTime(item.since)}>{waited(item, now)}</span>
           {info && <span data-approval-deadline>{approvalDeadline(info)}</span>}
@@ -151,10 +200,10 @@ function ApprovalRow({
           </div>
         )}
       </div>
-      <div className={choices}>
+      <Choices said={own.row.said}>
         {button(false)}
         {button(true)}
-      </div>
+      </Choices>
     </article>
   );
 }
@@ -168,13 +217,16 @@ export function ProgressCard({
   canAnswer,
   now,
   onSaid,
+  own,
 }: {
   item: ProgressItem;
   condition?: WaitInfo;
   lane: "doing" | "owner" | "waiting" | "done";
   canAnswer: boolean;
   now: number;
-  onSaid: (text: string) => void;
+  onSaid?: (text: string) => void;
+  /** 只有“等你”里的才有。 */
+  own?: RowProps;
 }) {
   const [mode, setMode] = useState<Ask | null>(null);
   const [count, setCount] = useState("2");
@@ -195,35 +247,31 @@ export function ProgressCard({
       }),
     onSuccess: (res) => {
       setMode(null);
-      onSaid(res.receipt);
+      own?.run(own.row, mode === "extend" ? t`已延长等待` : t`已交给原事项`, async () => res.receipt);
+      onSaid?.(res.receipt);
     },
     onSettled: () => refresh(),
   });
   const criteria = item.criteria ?? [];
-  const close = useMutation({
-    mutationFn: async () => {
-      if (failed) await api.seen(item.message_id!);
-      else await api.changeMission(item.mission_id!, item.revision!, { action: "complete", checked: criteria.map((_, i) => i) });
-    },
-    onSuccess: () => onSaid(failed ? t`「${item.title}」不再列在这里` : t`已确认做完「${item.title}」`),
-    onError: (e) => onSaid(e.message),
-    onSettled: () => refresh(),
-  });
+  const seen = () => api.seen(item.message_id!).then(() => t`「${item.title}」不再列在这里`);
+  const complete = () =>
+    api.changeMission(item.mission_id!, item.revision!, { action: "complete", checked: criteria.map((_, i) => i) }).then(() => t`已确认做完「${item.title}」`);
   const allow = canAnswer && item.mission_id && item.generation;
   const activeWait = condition?.state === "waiting" && item.phase === "waiting" ? condition : null;
   const going = lane === "doing" ? pace(item, now) : "";
   const phase = lane === "owner" && ownerPhase(item);
+  const chat = item.path?.startsWith("/c/") || (!item.path && item.thread_id);
   const titles: Record<Ask, string> = {
     extend: t`再等多久`,
     instruction: confirm ? t`说下一步` : t`直接干预`,
     "cancel-wait": t`取消等待`,
   };
   return (
-    <article data-progress-card className={row}>
+    <article data-progress-card data-row={own?.row.key} tabIndex={own && -1} className={row}>
       <div className="min-w-0 flex-[1_1_335px]">
         <div className={"mb-1 flex flex-wrap items-center gap-1.5 " + small}>
-          {phase && <Badge size="sm" tone={failed ? "danger" : "warning"}>{phase}</Badge>}
-          <span>{item.unassigned || !item.mission_id ? t`对话` : workCode(item.mission_id)}</span>
+          {phase && !item.detail.includes(phase) && <Badge size="sm" tone={failed ? "danger" : "warning"}>{phase}</Badge>}
+          <span>{item.trigger_id ? t`定时任务` : item.unassigned || !item.mission_id ? t`对话` : workCode(item.mission_id)}</span>
           {lane === "owner" ? (
             <span data-waited className="max-sm:ml-auto" title={waitTime(item.since)}>{waited(item, now)}</span>
           ) : (
@@ -270,21 +318,21 @@ export function ProgressCard({
         </p>
       )}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5 max-sm:w-full">
-        {lane === "owner" && canAnswer && (allow || item.message_id) && (
-          <div className={choices + " flex-wrap"}>
+        {own && canAnswer && (allow || item.message_id) && (
+          <Choices said={own.row.said}>
             {failed && item.message_id && (
-              <Button size="lg" variant="secondary" className={choice} loading={close.isPending} onClick={() => close.mutate()}>{t`知道了`}</Button>
+              <Button {...act(own, t`已收起`)} variant="secondary" onClick={() => own.run(own.row, t`已收起`, seen)}>{t`知道了`}</Button>
             )}
             {allow && !confirm && item.ask_at && (
-              <Button size="lg" variant="secondary" className={choice} onClick={() => setMode("extend")}>{titles.extend}</Button>
+              <Button {...act(own)} variant="secondary" onClick={() => setMode("extend")}>{titles.extend}</Button>
             )}
             {allow && (
-              <Button size="lg" variant={confirm ? "secondary" : "primary"} className={choice} onClick={() => setMode("instruction")}>{titles.instruction}</Button>
+              <Button {...act(own)} variant={confirm ? "secondary" : "primary"} onClick={() => setMode("instruction")}>{titles.instruction}</Button>
             )}
             {confirm && item.revision && (
-              <Button size="lg" className={choice} loading={close.isPending} onClick={() => close.mutate()}>{t`确认做完`}</Button>
+              <Button {...act(own, t`已确认做完`)} onClick={() => own.run(own.row, t`已确认做完`, complete)}>{t`确认做完`}</Button>
             )}
-          </div>
+          </Choices>
         )}
         {lane === "waiting" && allow && (
           <button className={linkClass + " self-start"} onClick={() => setMode("cancel-wait")}>{titles["cancel-wait"]}</button>
@@ -294,8 +342,8 @@ export function ProgressCard({
             <Link className={linkClass} href={"/missions/" + item.mission_id}>{t`事项详情`}<ChevronRight size={13} />
             </Link>
           )}
-          {item.thread_id && (
-            <Link className={linkClass} href={"/c/" + item.thread_id}>{t`打开对话`}<MoveUpRight size={12} />
+          {(item.path || item.thread_id) && (
+            <Link className={linkClass} href={item.path || "/c/" + item.thread_id}>{chat ? t`打开对话` : t`打开自动化`}<MoveUpRight size={12} />
             </Link>
           )}
         </div>

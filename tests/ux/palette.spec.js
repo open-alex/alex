@@ -41,13 +41,16 @@ for (const [width, entry] of [[1440, "domain"], [390, "local"]])
       await page.setViewportSize({ width, height: 844 });
       const { waits, fails, busy } = await work(request);
       // The list of work arrives after the panel is open.
+      let arrive;
+      const opened = new Promise((done) => (arrive = done));
       await page.route("**/api/v1/progress", async (route) => {
-        await new Promise((done) => setTimeout(done, 800));
+        await opened;
         await route.fallback();
       });
       await page.goto("/settings");
       await open(page);
       await expect(firstRow(page)).toContainText("总台");
+      arrive();
       await expect(page.locator("[cmdk-group-heading]").filter({ visible: true })).toHaveText([/^等你.*2$/, /^正在做.*1$/, "导航", "操作"]);
       await expect(group(page, "等你").getByRole("option")).toContainText(["推送发布分支", "同步账单"]);
       await expect(group(page, "正在做").getByRole("option")).toContainText("分析日志");

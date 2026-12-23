@@ -1,4 +1,5 @@
-import { hubRequest } from "./webAccess";
+import { t } from "@lingui/core/macro";
+import { HubError, hubRequest, noReply } from "./webAccess";
 
 export interface SlotStatus {
   slot_cap: number;
@@ -709,6 +710,9 @@ export interface ProgressItem {
   holds?: string[];
   /** Whose failure it is, to say that the owner has seen it. */
   message_id?: string;
+  /** A scheduled task that did not run, and where the owner sees to it. */
+  trigger_id?: string;
+  path?: string;
   /** For "confirm": the version of the goal it is about, and what the owner named as proof that it is done. */
   revision?: number;
   criteria?: string[];
@@ -721,6 +725,12 @@ export interface ProgressItem {
   /** Whether Feishu has it too. Only for what waits for the owner, and only with Feishu set up. */
   notice?: { text: string; at?: string; failed?: boolean };
 }
+
+/** 批准先来的在上，新来的排在后面，不挤到正要按的那一条上面。 */
+const inTurn = (owner: ProgressItem[]) => [
+  ...owner.filter((i) => i.approval_id).sort((a, b) => Date.parse(a.since) - Date.parse(b.since)),
+  ...owner.filter((i) => !i.approval_id),
+];
 
 export interface WaitInfo {
   id: string;
@@ -872,11 +882,19 @@ async function reqJSON<T>(path: string, init?: RequestInit): Promise<T> {
     headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
     ...init,
   });
-  if (!res.ok) {
-    const txt = (await res.text()).trim();
-    throw new Error(txt || `HTTP ${res.status}`);
-  }
-  return (await res.json()) as T;
+  if (!res.ok) throw await refused(res);
+  return res.json().catch((e: unknown) => {
+    throw e instanceof SyntaxError ? unclear(res.status) : e;
+  });
+}
+
+const unclear = (status: number) =>
+  new HubError([502, 503, 504].includes(status) ? t`没有连上 Alex，请稍后再试` : t`Alex 没有正常回应（${status}），请稍后再试`, status);
+
+/** Hub 说的话照写。代理的出错页不是写给本人看的。 */
+async function refused(res: Response) {
+  const text = (await res.text()).trim();
+  return !text || text.startsWith("<") ? unclear(res.status) : new HubError(text, res.status);
 }
 
 export type NativeSource={Node:string; Name:string; Query:{Source:string;Days:number;Account:string;Projects:string[]|null}; Inventory:{Source:string;Account:string;Problem:string;Files:number;Sessions:number;Skipped:number;Unreadable:number;Reused:number;Turns:number;Projects:{ID:string;Name:string;Sessions:number}[]|null}}
@@ -1176,7 +1194,8 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ reason: "web operator interrupt" }),
     }),
-  progress: () => reqJSON<ProgressSnapshot>("/api/v1/progress", {headers:webHeaders, cache:"no-store"}),
+  progress: () =>
+    reqJSON<ProgressSnapshot>("/api/v1/progress", { headers: webHeaders, cache: "no-store" }).then((p) => ({ ...p, owner: inTurn(p.owner) })),
   controlMission: (id:string,action:"wait"|"answer"|"cancel-wait",body: Record<string, unknown>) =>
     reqJSON<{mission_id:string;receipt:string}>(`/api/v1/missions/${encodeURIComponent(id)}/${action}`, {
       method:"POST",headers:webHeaders,body:JSON.stringify(body),
@@ -1229,6 +1248,8 @@ export const api = {
       body: JSON.stringify({ approved, resolver: "owner-web" }),
     }),
   telemetry: () => reqJSON<TelemetrySummary>("/api/v1/telemetry"),
+    }).catch((e: Error) => {
+      throw noReply(e) ? new HubError(t`没收到回音，请看它还在不在等批准`, 0) : e;
   telemetryUsage: (range: "24h" | "7d" | "30d" | "90d" = "7d") =>
     reqJSON<TelemetryUsageReport>(`/api/v1/telemetry/usage?range=${encodeURIComponent(range)}`),
   capabilities: () =>
@@ -1260,10 +1281,7 @@ export const api = {
     const fd = new FormData();
     fd.append("file", file);
     const res = await hubRequest("/api/v1/assets", { method: "POST", body: fd });
-    if (!res.ok) {
-      const txt = (await res.text()).trim();
-      throw new Error(txt || `HTTP ${res.status}`);
-    }
+    if (!res.ok) throw await refused(res);
     return (await res.json()) as AssetMeta;
   },
   search: (q: string, signal?: AbortSignal) =>

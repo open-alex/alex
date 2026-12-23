@@ -10,19 +10,24 @@ export function ApprovalFlags({ shown }: { shown: ApprovalShown }) {
   return shown.flags?.map((flag) => <Badge key={flag} size="sm" tone="warning">{flag}</Badge>);
 }
 
-/** 批准前要看的内容。每段折到 fold 这么高，展开就是全部。 */
-export function ApprovalContent({ shown, fold }: { shown: ApprovalShown; fold: number }) {
+const LINE = 18;
+
+/** 批准前要看的内容。每段折到 fold 这么高，展开就是全部。全部露出来过，就叫一次 onWhole。 */
+export function ApprovalContent({ shown, fold, onWhole }: { shown: ApprovalShown; fold: number; onWhole: () => void }) {
   const box = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
-  const [folded, setFolded] = useState(false);
+  const [left, setLeft] = useState<number>();
   useEffect(() => {
     const el = box.current;
     if (!el) return;
     const observer = new ResizeObserver(() =>
-      setFolded([...el.querySelectorAll("pre")].some((p) => p.scrollHeight > p.clientHeight + 1)));
+      setLeft([...el.querySelectorAll("pre")].reduce((n, p) => n + (p.scrollHeight > p.clientHeight + 1 ? Math.max(1, Math.round((p.scrollHeight - p.clientHeight) / LINE)) : 0), 0)));
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
+  useEffect(() => {
+    if (left === 0) onWhole();
+  }, [left]);
 
   return (
     <div ref={box} data-approval-content className="flex min-w-0 flex-col gap-1.5 text-[11.5px] text-[var(--ink-3)]">
@@ -46,10 +51,13 @@ export function ApprovalContent({ shown, fold }: { shown: ApprovalShown; fold: n
           </div>
         );
       })}
-      {(folded || open) && (
-        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="self-start text-[12px] text-[var(--ink-2)] underline underline-offset-2 hover:text-[var(--ink)]">
-          {open ? t`收起` : t`展开`}
-        </button>
+      {(!!left || open) && (
+        <div className="flex gap-2 text-[12px]">
+          {!!left && <span className="text-[var(--attention-fg)]">{t`还有 ${left} 行没显示`}</span>}
+          <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="text-[var(--ink-2)] underline underline-offset-2 hover:text-[var(--ink)]">
+            {open ? t`收起` : t`展开`}
+          </button>
+        </div>
       )}
       {shown.dir && <div className="[overflow-wrap:anywhere]">{shown.dir}</div>}
       {shown.says && <div className="[overflow-wrap:anywhere]">{shown.says}</div>}

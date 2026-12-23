@@ -3,7 +3,7 @@ import { Trans } from "@lingui/react/macro";
 import { missionDisplay, useWorkStatus, useWorkTitle } from "@/lib/workStatus";
 import { threadActivity, type Activity } from "@/components/chat/threadActivity";
 import { ProgressStrip } from "./ProgressPage";
-import { linkClass, OwnerList, ownerPhase, pace } from "@/components/OwnerList";
+import { linkClass, OwnerList, OwnerReceipt, ownerPhase, pace } from "@/components/OwnerList";
 import { isUnread, Reading, Unread } from "@/components/Unread";
 import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -23,6 +23,7 @@ import { harnessDisplayName, healthBadgeMeta, healthNote } from "@/components/mo
 import { BudgetNotice } from "@/components/BudgetNotice";
 import { RouteQuestions } from "@/components/RouteQuestions";
 import { routedBy } from "@/lib/routes";
+import { useOwnerRows } from "@/lib/useOwnerRows";
 import { SendHint, sendDraft, sendOnEnter, useTextDraft } from "@/lib/composer";
 import { NodeState } from "@/components/nodes/NodeVersion";
 import { EMPTY_OVERRIDE, hasComposerOverride, TierComposerBar, type ComposerOverride } from "@/components/TierComposerBar";
@@ -82,7 +83,6 @@ export function OverviewPage() {
   const [permissionMode, setPermissionMode] = useState<PermissionMode>("default");
   const [bypassDismissed, setBypassDismissed] = useState(false);
   const [lastRoute, setLastRoute] = useState<{ res: SendChatResult; said: string; at: number } | null>(null);
-  const [said, setSaid] = useState("");
   const [sendErr, setSendErr] = useState<string | null>(null);
   const replyRef = useRef<HTMLDivElement>(null);
 
@@ -148,7 +148,8 @@ export function OverviewPage() {
   const progress = progressQ.data;
   const now = progressQ.dataUpdatedAt;
   const titleOf = useWorkTitle();
-  const owner = progress?.owner ?? [];
+  const waits = progress?.owner ?? [];
+  const owner = useOwnerRows(waits.slice(0, SHORT).map((item) => ({ ...item, title: titleOf(item) })), now);
   const itemOf = (id: string) => progress && [...progress.owner, ...progress.doing].find((i) => i.thread_id === id);
   const nodes = nodesQ.data ?? [];
   const missions = (missionsQ.data ?? []).filter(m => !["completed", "archived"].includes(m.Status));
@@ -265,21 +266,18 @@ export function OverviewPage() {
                 <CardHeader
                   title={t`等你`}
                   description={t`要你批准、确认或决定的事`}
-                  action={<Badge tone={owner.length > 0 ? "warning" : "neutral"}>{progress ? owner.length : "—"}</Badge>}
+                  action={<Badge tone={waits.length > 0 ? "warning" : "neutral"}>{progress ? waits.length : "—"}</Badge>}
                 />
                 <CardContent>
                   <div data-owner-card>
-                    {said && <div role="status" className="alex-fade-in pb-2 text-[13px] text-[var(--ink)]">{said}</div>}
-                    {!progress ? (
-                      <Reading of={progressQ} />
-                    ) : owner.length === 0 ? (
-                      <div className="py-1 text-[13px] text-[var(--ink-3)]">{t`没有需要你决定的事`}</div>
+                    {progress ? (
+                      <OwnerList owner={owner} data={progress} now={now} className="flex flex-col divide-y divide-[var(--hairline)]" />
                     ) : (
-                      <div className="flex flex-col divide-y divide-[var(--hairline)]">
-                        <OwnerList items={owner.slice(0, SHORT).map((item) => ({ ...item, title: titleOf(item) }))} data={progress} now={now} onSaid={setSaid} />
-                      </div>
+                      <Reading of={progressQ} />
                     )}
-                    {owner.length > SHORT && <Link href="/progress?show=owner" className={linkClass + " mt-3"}>{t`查看全部 · ${owner.length}`}</Link>}
+                    {progress && !owner.rows.length && <div className="py-1 text-[13px] text-[var(--ink-3)]">{t`没有需要你决定的事`}</div>}
+                    {waits.length > SHORT && <Link href="/progress?show=owner" className={linkClass + " mt-3"}>{t`查看全部 · ${waits.length}`}</Link>}
+                    <OwnerReceipt owner={owner} />
                   </div>
                 </CardContent>
               </Card>

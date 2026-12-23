@@ -82,7 +82,7 @@ for (const mobile of [false, true]) {
       await settle(extend);
       await capture(page, "extend");
       await button(extend, "确认延长").click();
-      await expect(page.getByText(/已延长等待/)).toBeVisible();
+      await expect(page.getByText(/已延长等待，到/)).toBeVisible();
       const delayed = await current(request);
       expect(
         new Date(delayed.waiting[0].ask_at).getTime() - Date.now(),

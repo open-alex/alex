@@ -1,9 +1,10 @@
 import { locale } from "@/i18n";
 import { t } from "@lingui/core/macro";
 import { WorkHeader } from "./WorkHeader";
-import { linkClass, OwnerList, ProgressCard } from "@/components/OwnerList";
+import { linkClass, OwnerList, OwnerReceipt, ProgressCard } from "@/components/OwnerList";
 import { isUnread, Unread } from "@/components/Unread";
 import { WaitContext } from "@/components/WaitContext";
+import { useOwnerRows } from "@/lib/useOwnerRows";
 import {
   missionDisplay,
   useWorkStatus as useProgress,
@@ -23,7 +24,7 @@ import {
   PauseCircle,
   RefreshCw,
 } from "lucide-react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useLayoutEffect, useRef, useState } from "react";
 import { Link, useSearch } from "wouter";
 import { api } from "@/api/client";
 import { Button } from "@/components/affect/button-clean";
@@ -108,10 +109,15 @@ export function ProgressPage() {
   const data = query.data;
   const titleOf = useWorkTitle();
   const [opened, setOpened] = useState<string[]>([]);
-  const [notice, setNotice] = useState("");
   const param = new URLSearchParams(useSearch()).get("show");
   const target = useRef<HTMLElement>(null);
   const loaded = !!data;
+  const inLane = (id: (typeof lanes)[number]["id"]) => {
+    const all = (data?.[id] ?? []).map((item) => ({ ...item, title: titleOf(item) }));
+    return param === id || opened.includes(id) ? all : all.slice(0, SHORT);
+  };
+  const owner = useOwnerRows(inLane("owner"), query.dataUpdatedAt);
+  const { rows, setReceipt } = owner;
   useLayoutEffect(() => {
     target.current?.scrollIntoView({ block: "start" });
   }, [param, loaded]);
@@ -131,14 +137,6 @@ export function ProgressPage() {
               />
             </button>
           </WorkHeader>
-          {notice && (
-            <div
-              role="status"
-              className="rounded-lg bg-[var(--working-soft)] px-3 py-2 text-[13px] text-[var(--working-fg)]"
-            >
-              {notice}
-            </div>
-          )}
           {query.isLoading && <p role="status">{t`正在读取进度…`}</p>}
           {isUnread(query) && <Unread of={query} />}
           {query.isError && data && (
@@ -148,20 +146,19 @@ export function ProgressPage() {
           {data && (
             <>
               <div className="min-w-0" data-progress-board>
-                {!lanes.some((l) => data[l.id].length > 0) && (
+                {!rows.length && !lanes.some((l) => data[l.id].length > 0) && (
                   <p className="my-6 text-sm text-[var(--ink-2)]">{t`暂时没有进行中或需要处理的任务。`}</p>
                 )}
                 {[lanes[1], lanes[0], lanes[2], lanes[3]].map(
                   ({ id, name, icon: Icon, color, empty }) => {
-                    const all = data[id].map((item) => ({ ...item, title: titleOf(item) }));
-                    const items = param === id || opened.includes(id) ? all : all.slice(0, SHORT);
+                    const items = inLane(id);
                     return (
+                    <Fragment key={id}>
                     <section
-                      key={id}
                       aria-label={name}
                       data-progress-lane={id}
                       className="ws-lane min-w-0"
-                      hidden={!data[id].length && param !== id}
+                      hidden={!(id === "owner" ? rows : data[id]).length && param !== id}
                       ref={
                         param === id
                           ? (el) => {
@@ -184,14 +181,14 @@ export function ProgressPage() {
                           {data[id].length}
                         </span>
                       </h2>
-                      {!data[id].length && (
+                      {!(id === "owner" ? rows : data[id]).length && (
                         <p className="px-1 py-5 text-center text-[12.5px] text-[var(--ink-3)]">
                           {empty}
                         </p>
                       )}
                       <div className="min-w-0">
                         {id === "owner" ? (
-                          <OwnerList items={items} data={data} now={query.dataUpdatedAt} onSaid={setNotice} />
+                          <OwnerList owner={owner} data={data} now={query.dataUpdatedAt} />
                         ) : (
                           items.map((item) => (
                             <ProgressCard
@@ -201,15 +198,17 @@ export function ProgressPage() {
                               lane={id}
                               canAnswer={data.can_answer}
                               now={query.dataUpdatedAt}
-                              onSaid={setNotice}
+                              onSaid={setReceipt}
                             />
                           ))
                         )}
                       </div>
-                      {items.length < all.length && (
-                        <button type="button" className={linkClass + " mt-2 px-1"} onClick={() => setOpened([...opened, id])}>{t`查看全部 · ${all.length}`}</button>
+                      {items.length < data[id].length && (
+                        <button type="button" className={linkClass + " mt-2 px-1"} onClick={() => setOpened([...opened, id])}>{t`查看全部 · ${data[id].length}`}</button>
                       )}
                     </section>
+                    {id === "owner" && <OwnerReceipt owner={owner} className={"mb-[22px] px-1" + (rows.length ? " -mt-[14px]" : "")} />}
+                    </Fragment>
                     );
                   },
                 )}
@@ -518,25 +517,19 @@ export function ThreadProgress({
   thread?: string;
 }) {
   const { data, dataUpdatedAt } = useProgress(!!id);
-  const [notice, setNotice] = useState("");
-  if (!data || !id) return null;
-  const pending = data.owner.find(
-    (item) => item.mission_id === id && !!item.generation && !item.approval_id,
+  const owner = useOwnerRows(
+    data?.owner.filter((item) => item.mission_id === id && !!item.generation && !item.approval_id && (!item.thread_id || item.thread_id === thread)).slice(0, 1) ?? [],
+    dataUpdatedAt,
   );
+  if (!data || !id) return null;
   const active = [...data.doing, ...data.waiting].find(
     (item) => item.mission_id === id,
   );
-  if (pending && (!pending.thread_id || pending.thread_id === thread)) {
+  if (owner.rows.length || (owner.receipt && !active)) {
     return (
       <div role="region" aria-label={t`这件事等你决定`}>
-        <ProgressCard
-          item={pending}
-          condition={waitForMission(data, id)}
-          lane="owner"
-          canAnswer={data.can_answer}
-          now={dataUpdatedAt}
-          onSaid={setNotice}
-        />
+        <OwnerList owner={owner} data={data} now={dataUpdatedAt} />
+        <OwnerReceipt owner={owner} />
       </div>
     );
   }
@@ -554,7 +547,7 @@ export function ThreadProgress({
   return (
     <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] px-3 py-2">
       <span className="min-w-0 flex-1 text-[12.5px] text-[var(--ink-2)] [overflow-wrap:anywhere]">
-        {notice || active.detail}
+        {owner.receipt || active.detail}
       </span>
       <Link
         className={linkClass}
