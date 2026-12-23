@@ -18,6 +18,7 @@ import (
 const (
 	triggerPatience = 24 * time.Hour // how long a time that passed is made up for
 	triggerFailures = 3              // in a row, and a task is not tried again
+	defaultTaskTier = "fast"
 )
 
 // errStillRunning is for a task whose last run goes on.
@@ -30,8 +31,13 @@ func (e waitError) Error() string { return e.why }
 
 // ownTrigger keeps a task to its caller, who has to read it again: a run and the
 // page would otherwise save their own picture of it over each other's.
-func ownTrigger(h *Hub, id domain.TriggerID) *sync.Mutex {
-	line, _ := h.lines.LoadOrStore(id, &sync.Mutex{})
+func ownTrigger(h *Hub, id domain.TriggerID) *sync.Mutex { return inLine(h, id) }
+
+// ownKey keeps a key to its caller. Whoever needs a task as well takes that first.
+func ownKey(h *Hub, key string) *sync.Mutex { return inLine(h, "key "+key) }
+
+func inLine(h *Hub, what any) *sync.Mutex {
+	line, _ := h.lines.LoadOrStore(what, &sync.Mutex{})
 	return line.(*sync.Mutex)
 }
 
@@ -43,7 +49,7 @@ func (h *Hub) TickTriggers(ctx context.Context) int {
 	}
 	began := 0
 	for _, tr := range list {
-		if goesByClock(tr) && tendTrigger(ctx, h, tr.ID) {
+		if (goesByClock(tr) || gaveUpTooSoon(tr, h.now())) && tendTrigger(ctx, h, tr.ID) {
 			began++
 		}
 	}
@@ -54,6 +60,12 @@ func goesByClock(tr domain.Trigger) bool {
 	return tr.Enabled && !tr.PausedByRestore && byClock(tr.Kind) && !tr.NextRunAt.IsZero()
 }
 
+// gaveUpTooSoon tells a reminder that was let go while the clock was far ahead.
+func gaveUpTooSoon(tr domain.Trigger, now time.Time) bool {
+	f := tr.State.Fault
+	return tr.Kind == "once" && !tr.Enabled && f != nil && f.Kind == "missed" && f.First.Equal(tr.NextRunAt) && tr.NextRunAt.After(now)
+}
+
 // tendTrigger begins a run if it is time. A time that has come stays due until a
 // run is on record for it, or for a day at most.
 func tendTrigger(ctx context.Context, h *Hub, id domain.TriggerID) (began bool) {
@@ -62,7 +74,12 @@ func tendTrigger(ctx context.Context, h *Hub, id domain.TriggerID) (began bool) 
 		return false // someone is changing it or runs it right now
 	}
 	defer line.Unlock()
+	now := h.now()
 	tr, err := h.store.GetTrigger(ctx, id)
+	if err == nil && gaveUpTooSoon(tr, now) {
+		tr.Enabled, tr.State.Fault, tr.LastError = true, nil, ""
+		saveTrigger(ctx, h, tr)
+	}
 	if err != nil || !goesByClock(tr) {
 		return false
 	}
@@ -72,11 +89,18 @@ func tendTrigger(ctx context.Context, h *Hub, id domain.TriggerID) (began bool) 
 	}
 	if n, why := failedInARow(tr, runs); n >= triggerFailures && tr.Kind != "once" {
 		tr.Enabled, tr.LastError = false, say.T("连着 %d 次没做成，已停用。最后一次：%s", n, why)
-		tr.State.Fault = &domain.TriggerFault{Kind: "stopped", Why: why, First: h.now(), At: h.now(), Times: n}
+		ran := tr.State.Fault == nil || tr.State.Fault.Kind != "refused"
+		tr.State.Fault = &domain.TriggerFault{Kind: "stopped", Why: why, First: now, At: now, Times: n, Ran: ran}
 		saveTrigger(ctx, h, tr)
 		return false
 	}
-	now := h.now()
+	if last := tr.LastRunAt; tr.Kind != "once" && last != nil && !last.After(now) && !tr.NextRunAt.After(*last) {
+		// The clock was far behind meanwhile. The task ran for this time before that.
+		if next, err := computeInitialNextRun(tr.Kind, tr.ScheduleExpr, *last); err == nil {
+			tr.NextRunAt = next
+			saveTrigger(ctx, h, tr)
+		}
+	}
 	if tr.NextRunAt.After(now) {
 		_ = keepToClock(ctx, h, tr, now)
 		return false
@@ -90,19 +114,13 @@ func tendTrigger(ctx context.Context, h *Hub, id domain.TriggerID) (began bool) 
 	if paused {
 		err = waitError{why}
 	} else {
-		began, err = beginRun(ctx, h, tr, runs, false)
+		began, err = beginRun(ctx, h, tr, runs)
 	}
 	var wait waitError
 	switch {
 	case began || errors.Is(err, context.Canceled) || errors.Is(err, store.ErrNotDue):
-	case errors.Is(err, errStillRunning) && tr.Kind != "once":
-		if next, err := computeInitialNextRun(tr.Kind, tr.ScheduleExpr, now); err == nil {
-			tr.NextRunAt, tr.State.Waits = next, ""
-			tr.CoalescedCount++
-			saveTrigger(ctx, h, tr)
-		}
 	case errors.Is(err, errStillRunning):
-		waitTrigger(ctx, h, tr, say.T("上一轮还没跑完"))
+		heldUp(ctx, h, tr, runs, now)
 	case errors.As(err, &wait):
 		waitTrigger(ctx, h, tr, wait.why)
 	case say.Ours(err) && !errors.Is(err, ErrNoCapable):
@@ -116,20 +134,26 @@ func tendTrigger(ctx context.Context, h *Hub, id domain.TriggerID) (began bool) 
 // beginRun sends what a task says. The run is on record together with the turn
 // it begins, so began holds even if something goes wrong after that. A task that
 // is due is no longer, whoever sets it off. The caller owns the task.
-func beginRun(ctx context.Context, h *Hub, tr domain.Trigger, runs []store.TriggerRun, trailing bool) (began bool, err error) {
+func beginRun(ctx context.Context, h *Hub, tr domain.Trigger, runs []store.TriggerRun) (began bool, err error) {
+	if err := canRun(ctx, h, tr); err != nil {
+		return false, err
+	}
 	now := h.now()
 	key := strings.TrimSpace(tr.CoalesceKey)
-	f := store.Firing{Trigger: tr.ID, Key: key, At: now}
+	f := store.Firing{Trigger: tr.ID, Key: key, At: now, Trial: true}
 	if goesByClock(tr) && !tr.NextRunAt.After(now) {
-		f.Due, f.Last = tr.NextRunAt, tr.Kind == "once"
+		f.Trial, f.Due, f.Last = false, tr.NextRunAt, tr.Kind == "once"
 		if !f.Last {
 			if f.Next, err = computeInitialNextRun(tr.Kind, tr.ScheduleExpr, now); err != nil {
 				return false, err
 			}
 		}
 	}
-	if key != "" && !trailing {
-		first, err := h.store.ReserveTrigger(ctx, key, tr.ID)
+	if key != "" {
+		line := ownKey(h, key)
+		line.Lock()
+		defer line.Unlock()
+		first, err := h.store.ReserveTrigger(ctx, key, tr.ID, f.Trial) // a time that has come waits by itself
 		if err != nil {
 			return false, err
 		}
@@ -137,13 +161,12 @@ func beginRun(ctx context.Context, h *Hub, tr domain.Trigger, runs []store.Trigg
 			h.bus.Publish("trigger.coalesced", map[string]any{"trigger_id": tr.ID, "coalesce_key": key})
 			return false, errStillRunning
 		}
-	}
-	defer func() {
-		if key != "" && (err != nil || !began) {
-			_ = h.store.ReleaseUnsentTrigger(ctx, key)
-		}
-	}()
-	if key == "" {
+		defer func() {
+			if err != nil || !began {
+				_ = h.store.ReleaseUnsentTrigger(context.WithoutCancel(ctx), key)
+			}
+		}()
+	} else {
 		for _, r := range runs {
 			if r.Live {
 				return false, errStillRunning
@@ -161,7 +184,7 @@ func beginRun(ctx context.Context, h *Hub, tr domain.Trigger, runs []store.Trigg
 		MissionID:      tr.MissionID,
 		NodeName:       tr.TargetNode,
 		ProjectID:      tr.ProjectID,
-		Tier:           cmp.Or(tr.Tier, "fast"),
+		Tier:           cmp.Or(tr.Tier, defaultTaskTier),
 		Prompt:         cmp.Or(strings.TrimSpace(tr.Prompt), tr.Name),
 	}
 	if req.ThreadID, err = goesOnIn(ctx, h, tr, runs); err != nil {
@@ -211,8 +234,8 @@ func atLimit(r store.TriggerRun) bool {
 }
 
 // failedInARow counts what a task got wrong since it last worked, and says how it
-// failed last. A limit, a run the owner stopped and one that a device lost say
-// nothing about the task.
+// failed last. A limit, a run the owner stopped or began by hand and one that a
+// device lost say nothing about the task.
 func failedInARow(tr domain.Trigger, runs []store.TriggerRun) (n int, why string) {
 	if f := tr.State.Fault; f != nil && f.Kind == "refused" {
 		n, why = f.Times, f.Why
@@ -221,7 +244,7 @@ func failedInARow(tr domain.Trigger, runs []store.TriggerRun) (n int, why string
 		if r.Row <= tr.State.Counted || r.Status == "done" {
 			break
 		}
-		if r.Status == "failed" && !atLimit(r) {
+		if r.Status == "failed" && !r.Trial && !atLimit(r) {
 			if n++; why == "" {
 				why, _, _ = stopWords("failed", r.Failure)
 			}
@@ -239,6 +262,43 @@ func saveTrigger(ctx context.Context, h *Hub, tr domain.Trigger) {
 func waitTrigger(ctx context.Context, h *Hub, tr domain.Trigger, why string) {
 	if tr.State.Waits != why {
 		tr.State.Waits = why
+		saveTrigger(ctx, h, tr)
+	}
+}
+
+// heldUp is for a task that is due while its last run goes on. That time keeps its
+// turn until then, or the latest one if there were several. An interval counts
+// from the last run, so it only begins to count anew. After a few times in a row
+// that run may well hang, and the owner has to hear of it.
+func heldUp(ctx context.Context, h *Hub, tr domain.Trigger, runs []store.TriggerRun, now time.Time) {
+	due, waits, keyed := tr.NextRunAt, tr.State.Waits, strings.TrimSpace(tr.CoalesceKey) != ""
+	why, held := say.T("上一轮还没跑完"), time.Hour
+	if keyed && !slices.ContainsFunc(runs, func(r store.TriggerRun) bool { return r.Live }) {
+		why = say.T("合并键相同的另一个任务还没跑完")
+	} else if tr.LastRunAt != nil {
+		held = now.Sub(*tr.LastRunAt)
+	}
+	skip := func(next time.Time) {
+		tr.CoalescedCount++
+		tr.State.Skipped++
+		if held >= triggerPatience || held >= time.Hour && tr.State.Skipped >= triggerFailures {
+			tr = didNotRun(tr, "missed", why, now)
+		}
+		tr.NextRunAt = next
+	}
+	if tr.Kind == "once" || keyed || followsClock(tr.Kind, tr.ScheduleExpr) {
+		for tr.Kind != "once" {
+			next, err := computeInitialNextRun(tr.Kind, tr.ScheduleExpr, tr.NextRunAt)
+			if err != nil || next.After(now) {
+				break
+			}
+			skip(next)
+		}
+		tr.State.Waits = why
+	} else if next, err := computeInitialNextRun(tr.Kind, tr.ScheduleExpr, now); err == nil {
+		skip(next)
+	}
+	if !tr.NextRunAt.Equal(due) || tr.State.Waits != waits {
 		saveTrigger(ctx, h, tr)
 	}
 }
@@ -335,6 +395,7 @@ func rescheduleCron(ctx context.Context, h *Hub) error {
 // FireTriggerByID runs a task now because the owner wants it. It does nothing
 // while the last run goes on.
 func (h *Hub) FireTriggerByID(ctx context.Context, id domain.TriggerID) (tr domain.Trigger, skipped bool, err error) {
+	ctx = context.WithoutCancel(ctx) // he may close the page right after that
 	line := ownTrigger(h, id)
 	line.Lock()
 	defer line.Unlock()
@@ -352,7 +413,7 @@ func (h *Hub) FireTriggerByID(ctx context.Context, id domain.TriggerID) (tr doma
 	}
 	runs, err := h.store.TriggerRuns(ctx, id)
 	if err == nil {
-		_, err = beginRun(ctx, h, tr, runs, false)
+		_, err = beginRun(ctx, h, tr, runs)
 	}
 	if skipped = errors.Is(err, errStillRunning); skipped {
 		err = nil
@@ -367,6 +428,34 @@ func (h *Hub) FireTriggerByID(ctx context.Context, id domain.TriggerID) (tr doma
 	return tr, skipped, err
 }
 
+// callOff is for a task the owner turns off or deletes. The button may have been
+// pressed once more during a run, and a run may still wait for its device to have
+// room. Neither begins after that. One that is at work goes on.
+func callOff(ctx context.Context, h *Hub, id domain.TriggerID) error {
+	if err := h.store.LeaveLine(ctx, id); err != nil {
+		return err
+	}
+	runs, err := h.store.TriggerRuns(ctx, id)
+	for _, r := range runs {
+		if !r.Live {
+			continue
+		}
+		turns, err := h.store.LiveTurns(ctx, r.Thread)
+		if err != nil {
+			return err
+		}
+		for _, d := range turns {
+			if d.State == "queued" && d.Item.InputID == r.Message {
+				if _, err := stopTurn(ctx, h, d, "task turned off"); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return err
+}
+
+// drainReadyTriggers is for a button that was pressed during a run.
 func (h *Hub) drainReadyTriggers(ctx context.Context) {
 	if paused, _ := h.IsBudgetPaused(ctx); paused {
 		return
@@ -379,11 +468,20 @@ func (h *Hub) drainReadyTriggers(ctx context.Context) {
 	line.Lock()
 	defer line.Unlock()
 	tr, err := h.store.GetTrigger(ctx, id)
-	if err != nil || !tr.Enabled || tr.PausedByRestore || strings.TrimSpace(tr.CoalesceKey) != key {
-		_ = h.store.ReleaseUnsentTrigger(ctx, key)
+	wanted, e := h.store.InLine(ctx, key, id) // or the owner has just turned it off
+	if err != nil || e != nil || !wanted || tr.PausedByRestore || strings.TrimSpace(tr.CoalesceKey) != key {
+		_ = h.store.LeaveLine(ctx, id)
 		return
 	}
-	_, _ = beginRun(ctx, h, tr, nil, true)
+	runs, err := h.store.TriggerRuns(ctx, id)
+	if err == nil {
+		_, err = beginRun(ctx, h, tr, runs)
+	}
+	due := goesByClock(tr) && !tr.NextRunAt.After(h.now()) // and is tried again for that
+	if err != nil && !due && !errors.Is(err, errStillRunning) && !errors.Is(err, context.Canceled) {
+		tr.LastError = say.T("排在后面的那次没跑成：%s", firstSentence(failureReason(ctx, h, err)))
+		saveTrigger(ctx, h, tr)
+	}
 }
 
 // firstSentence leaves out what to do next where Alex does that itself.

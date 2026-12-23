@@ -89,7 +89,10 @@ func missedRuns(ctx context.Context, h *Hub, since time.Time) (out []notice, err
 		if f == nil || f.At.Before(since) || h.now().Sub(f.At) < noticeDelay {
 			continue
 		}
-		c := notice{id: fmt.Sprintf("trigger:%s:%s:%d", tr.ID, f.Kind, f.First.Unix()), label: say.T("没跑成"), title: say.T("定时任务「%s」", tr.Name), why: tr.LastError, next: whatNow(tr)}
+		c := notice{id: missID(tr), label: say.T("没跑成"), title: say.T("定时任务「%s」", tr.Name), why: tr.LastError}
+		if c.thread, c.next, err = whatNow(ctx, h, tr); err != nil {
+			return nil, err
+		}
 		if f.Kind == "stopped" {
 			c.label = say.T("已停用")
 		}
@@ -98,17 +101,32 @@ func missedRuns(ctx context.Context, h *Hub, since time.Time) (out []notice, err
 	return out, nil
 }
 
-// whatNow leaves a blank for how to open the page.
-func whatNow(tr domain.Trigger) string {
-	switch {
-	case tr.State.Fault.Kind == "stopped":
-		return say.T("%s看看原因，改好后再启用")
-	case tr.Kind == "once":
-		return say.T("还要做的话，%s重新定个时间")
-	case tr.State.Fault.Kind == "refused":
-		return say.T("%s改好它，不然下次还是跑不成")
+func missID(tr domain.Trigger) string {
+	return fmt.Sprintf("trigger:%s:%s:%d", tr.ID, tr.State.Fault.Kind, tr.State.Fault.First.Unix())
+}
+
+// whatNow leaves a blank in next for how to open the page, or the conversation if
+// there is one that holds the task up.
+func whatNow(ctx context.Context, h *Hub, tr domain.Trigger) (hung domain.ThreadID, next string, err error) {
+	kind := tr.State.Fault.Kind
+	if kind == "missed" {
+		runs, err := h.store.TriggerRuns(ctx, tr.ID)
+		if err != nil {
+			return "", "", err
+		}
+		if len(runs) > 0 && runs[0].Live {
+			return runs[0].Thread, say.T("%s看看它停在哪，不要了就停掉"), nil
+		}
 	}
-	return say.T("下一次照常。想现在就做，%s点「立即运行」")
+	switch {
+	case kind == "stopped":
+		return "", say.T("%s看看原因，改好后再启用"), nil
+	case tr.Kind == "once":
+		return "", say.T("还要做的话，%s重新定个时间"), nil
+	case kind == "refused":
+		return "", say.T("%s改好它，不然下次还是跑不成"), nil
+	}
+	return "", say.T("下一次照常。想现在就做，%s点「立即运行」"), nil
 }
 
 // missedItems are the same tasks for the page that lists what waits for the
@@ -116,10 +134,20 @@ func whatNow(tr domain.Trigger) string {
 func missedItems(ctx context.Context, h *Hub) (out []ProgressItem, err error) {
 	list, err := h.store.ListTriggers(ctx)
 	for _, tr := range list {
-		if f := tr.State.Fault; f != nil && f.Kind != "stopped" && h.now().Sub(f.At) < missedShown {
-			out = append(out, ProgressItem{Trigger: tr.ID, Title: say.T("定时任务「%s」", tr.Name), Phase: "failed", Since: f.At, Unassigned: true,
-				Detail: say.T("%s。%s。", tr.LastError, strings.ReplaceAll(whatNow(tr), "%s", say.T("在「自动化」页")))})
+		f := tr.State.Fault
+		if f == nil || f.Ran || h.now().Sub(f.At) >= missedShown {
+			continue
 		}
+		thread, next, err := whatNow(ctx, h, tr)
+		if err != nil {
+			return nil, err
+		}
+		where := say.T("在「自动化」页")
+		if thread != "" {
+			where = say.T("打开对话")
+		}
+		out = append(out, ProgressItem{Trigger: tr.ID, Thread: thread,
+			Title: say.T("定时任务「%s」", tr.Name), Phase: "failed", Since: f.At, Unassigned: true, Detail: say.T("%s。%s。", tr.LastError, strings.ReplaceAll(next, "%s", where))})
 	}
 	return out, err
 }

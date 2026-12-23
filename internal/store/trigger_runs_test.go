@@ -99,7 +99,7 @@ func TestKeyOfALostRunIsFree(t *testing.T) {
 			s, _ := openTestStore(t)
 			reserve := func(id domain.TriggerID, want bool) {
 				t.Helper()
-				if ok, err := s.ReserveTrigger(ctx, "ci", id); ok != want || err != nil {
+				if ok, err := s.ReserveTrigger(ctx, "ci", id, true); ok != want || err != nil {
 					t.Fatalf("%s: %v %v", id, ok, err)
 				}
 			}
@@ -120,6 +120,67 @@ func TestKeyOfALostRunIsFree(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Two tasks share a key. Whoever has to wait gets his turn, also if the other one
+// asks first when the key is free, and nobody waits who left.
+func TestTasksTakeTurnsWithAKey(t *testing.T) {
+	ctx := t.Context()
+	s, _ := openTestStore(t)
+	check := func(step string, ok, want bool, err error) {
+		t.Helper()
+		if ok != want || err != nil {
+			t.Fatalf("%s: %v %v", step, ok, err)
+		}
+	}
+	reserve := func(id domain.TriggerID, inLine, want bool) {
+		t.Helper()
+		ok, err := s.ReserveTrigger(ctx, "ci", id, inLine)
+		check(string(id), ok, want, err)
+	}
+	next := func(want domain.TriggerID) {
+		t.Helper()
+		if _, id, err := s.TakeReadyTrigger(ctx); id != want || err != nil {
+			t.Fatalf("next is %q, want %q %v", id, want, err)
+		}
+	}
+	run := func(n string) func() {
+		t.Helper()
+		turn := Delivery{Source: "chat", CoalesceKey: "ci", Payload: "{}", Item: MissionMailboxItem{ID: "cmd_" + n, InputID: "msg_test", SessionID: domain.SessionID("ses_" + n), NodeID: "nod_test", ThreadID: "thr_test"}}
+		if err := s.QueueDelivery(ctx, turn); err != nil {
+			t.Fatal(err)
+		}
+		return func() {
+			if err := s.SettleDelivery(ctx, turn.Item.ID, turn.Item.SessionID, "done"); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	reserve("a", true, true)
+	end := run("1")
+	reserve("c", false, false) // comes back by itself
+	next("")
+	reserve("b", true, false)
+	end()
+	reserve("a", true, false) // it is b's turn
+	next("b")
+	reserve("b", true, true)
+	end = run("2")
+	end()
+	next("a") // which is not through yet when b asks again
+	reserve("b", true, true)
+	end = run("3")
+	in, err := s.InLine(ctx, "ci", "a")
+	check("a in line", in, true, err)
+	if err := s.LeaveLine(ctx, "a"); err != nil {
+		t.Fatal(err)
+	}
+	in, err = s.InLine(ctx, "ci", "a")
+	check("a in line after it left", in, false, err)
+	reserve("a", false, false) // b goes on all the same
+	end()
+	next("")
+	reserve("a", false, true)
 }
 
 // Until somebody else could go on with the same words, he began with a copy of them

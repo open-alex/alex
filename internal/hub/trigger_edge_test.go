@@ -1,0 +1,594 @@
+package hub
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/store"
+)
+
+func ownerSees(t *testing.T, h *Hub, id domain.TriggerID) (out []ProgressItem) {
+	t.Helper()
+	p, err := h.progress(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	showNotices(t.Context(), h, p.Owner)
+	for _, it := range p.Owner {
+		if it.Trigger == id {
+			out = append(out, it)
+		}
+	}
+	return out
+}
+
+// Three times it could not even begin. Turned off for that it needs the owner more
+// than before, and the page says what for and where.
+func TestTaskThatCouldNotBeginStaysWithTheOwner(t *testing.T) {
+	r := started(t)
+	if err := r.h.store.UpsertNode(t.Context(), domain.Node{ID: "nod_mini", Name: "mini"}); err != nil {
+		t.Fatal(err)
+	}
+	pid := project(t, r.h, "值班", store.ProjectFolder{NodeID: "nod_test", Path: "/work/oncall"})
+	id := r.task(map[string]any{"project_id": pid, "target_node": "TestNode"})
+	if _, err := r.h.store.SaveProject(t.Context(), store.Project{ID: pid, Name: "值班", Folders: []store.ProjectFolder{{NodeID: "nod_mini", Path: "/work/oncall"}}}); err != nil {
+		t.Fatal(err)
+	}
+	for i := range triggerFailures {
+		r.forward(time.Hour)
+		r.h.TickTriggers(t.Context())
+		r.h.TickTriggers(t.Context())
+		r.wait(2 * time.Minute)
+		got := ownerSees(t, r.h, id)
+		if len(got) != 1 {
+			t.Fatalf("after %d times: %+v", i+1, got)
+		}
+	}
+	if got := must(r.h.store.GetTrigger(t.Context(), id)); got.Enabled {
+		t.Fatal("still tried")
+	}
+	if got := ownerSees(t, r.h, id)[0]; !strings.Contains(got.Detail, "已停用") || !strings.Contains(got.Detail, "没有「值班」的目录") {
+		t.Errorf("%q", got.Detail)
+	}
+	r.want(2)
+}
+
+// The page is closed while the Hub still looks for a place for the run.
+func TestRunBeginsThoughTheCallerLeft(t *testing.T) {
+	h, _ := ownerDesk(t)
+	slow := newStopDevice(t, h, "slow", func(d *stopDevice, _ *domain.Node) { d.looksUp = make(chan struct{}) })
+	setTestNow(h, evening(0))
+	pid := project(t, h, "值班", store.ProjectFolder{NodeID: slow.id, Path: "/work/oncall"})
+	id := newTask(t, h, map[string]any{"project_id": pid, "coalesce_key": "nightly"})
+	ctx, leave := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() {
+		_, _, err := h.FireTriggerByID(ctx, id)
+		done <- err
+	}()
+	waitForCondition(t, 3*time.Second, func() bool { return slow.count(protocol.MethodNodeWorkdirInfo) > 0 }, "the device to be asked for the directory")
+	leave()
+	time.Sleep(50 * time.Millisecond)
+	close(slow.looksUp)
+	if err := <-done; err != nil {
+		t.Errorf("gave up: %v", err)
+	}
+	slow.done(slow.dispatched(1))
+	if n := clocked(t, h, evening(15)); n != 1 {
+		t.Fatalf("%d runs when it was due", n)
+	}
+}
+
+// Something else went wrong between taking the key and sending the turn.
+func TestKeyThatWasOnlyReservedIsTakenOver(t *testing.T) {
+	h, mac := ownerDesk(t)
+	setTestNow(h, evening(0))
+	newTask(t, h, map[string]any{"coalesce_key": "nightly"})
+	if ok, err := h.store.ReserveTrigger(t.Context(), "nightly", "trg_gone", true); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	if n := clocked(t, h, evening(15)); n != 1 {
+		t.Fatalf("%d runs: nobody but a restart of the Hub frees the key", n)
+	}
+	mac.dispatched(1)
+}
+
+// Wrong by more than a day for a moment, as after an empty battery.
+func TestClockFarBehindDoesNotRepeatARun(t *testing.T) {
+	h, mac := ownerDesk(t)
+	setTestNow(h, evening(-30))
+	id := newTask(t, h, map[string]any{"kind": "cron", "schedule_expr": "0 20 * * *"})
+	if n := clocked(t, h, evening(0)); n != 1 {
+		t.Fatalf("%d runs", n)
+	}
+	mac.done(mac.dispatched(1))
+	clocked(t, h, evening(6).Add(-36*time.Hour))
+	for _, minute := range []int{7, 8} {
+		if n := clocked(t, h, evening(minute)); n != 0 {
+			t.Fatal("again for eight o'clock")
+		}
+	}
+	if got := listed(t, h, id); !got.NextRunAt.Equal(evening(0).AddDate(0, 0, 1)) || got.LastError != "" {
+		t.Fatalf("next %s %q", got.NextRunAt, got.LastError)
+	}
+}
+
+func TestClockFarAheadDoesNotEndAReminder(t *testing.T) {
+	h, mac := ownerDesk(t)
+	setTestNow(h, evening(-30))
+	id := newTask(t, h, map[string]any{"name": "交周报", "kind": "once", "schedule_expr": "2026-12-25 20:00"})
+	clocked(t, h, evening(0).AddDate(1, 0, 0))
+	if got := listed(t, h, id); got.Enabled {
+		t.Fatal("a year late and still on")
+	}
+	clocked(t, h, evening(1))
+	if got := listed(t, h, id); !got.Enabled || got.LastError != "" {
+		t.Fatalf("not on again: %q", got.LastError)
+	}
+	if n := clocked(t, h, evening(0).AddDate(0, 0, 2)); n != 1 {
+		t.Fatalf("%d runs at its time", n)
+	}
+	mac.done(mac.dispatched(1))
+	clocked(t, h, evening(1).AddDate(0, 0, 2))
+	mac.noMore(1)
+	if got := listed(t, h, id); got.Enabled {
+		t.Fatal("on again after it ran")
+	}
+}
+
+// A model tier or a device that is gone does not come back by waiting for it.
+func TestTaskWithoutItsTierOrDeviceIsRefused(t *testing.T) {
+	for name, tc := range map[string]struct {
+		fields map[string]any
+		want   string
+	}{
+		"no such model tier": {map[string]any{"tier": "nope"}, "nope"},
+		"no such device":     {map[string]any{"target_node": "gone"}, "gone"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := started(t)
+			id := r.task(map[string]any{"kind": "cron", "schedule_expr": "0 * * * *"})
+			if w := r.web("PATCH", "/api/v1/triggers/"+string(id), tc.fields); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), tc.want) {
+				t.Errorf("saved: %d %s", w.Code, w.Body)
+			}
+			body := map[string]any{"name": "晨报", "kind": "once", "schedule_expr": "+1h", "prompt": "写一份晨报", "enabled": true}
+			for k, v := range tc.fields {
+				body[k] = v
+			}
+			if w := r.web("POST", "/api/v1/triggers", body); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), tc.want) {
+				t.Errorf("created: %d %s", w.Code, w.Body)
+			}
+			// It was there when the task was saved.
+			tr := must(r.h.store.GetTrigger(t.Context(), id))
+			if tier, ok := tc.fields["tier"].(string); ok {
+				tr.Tier = tier
+			} else {
+				tr.TargetNode = tc.fields["target_node"].(string)
+			}
+			if err := r.h.store.UpdateTrigger(t.Context(), tr); err != nil {
+				t.Fatal(err)
+			}
+			for i := range triggerFailures {
+				r.forward(time.Hour)
+				r.h.TickTriggers(t.Context())
+				got := must(r.h.store.GetTrigger(t.Context(), id))
+				if !strings.Contains(got.LastError, tc.want) || got.State.Waits != "" {
+					t.Fatalf("round %d: %q, waits for %q", i+1, got.LastError, got.State.Waits)
+				}
+			}
+			r.h.TickTriggers(t.Context())
+			if got := must(r.h.store.GetTrigger(t.Context(), id)); got.Enabled {
+				t.Fatal("tried for good")
+			}
+		})
+	}
+}
+
+// Nothing tells a run that hangs from one that is slow. Once it has cost a few
+// times the owner hears of it, and is led to the one that holds things up.
+func TestOwnerHearsOfARunThatHoldsUpItsTask(t *testing.T) {
+	for name, tc := range map[string]struct {
+		fields map[string]any
+		quiet  time.Duration // for so long nobody bothers him
+		within time.Duration
+	}{
+		"every hour": {nil, 2 * time.Hour, 4 * time.Hour},
+		"every day":  {map[string]any{"kind": "cron", "schedule_expr": "0 9 * * *"}, 24 * time.Hour, 49 * time.Hour},
+		"every five minutes, done within the hour": {map[string]any{"schedule_expr": "5m"}, 50 * time.Minute, 90 * time.Minute},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := started(t)
+			id := r.task(tc.fields)
+			for r.h.TickTriggers(t.Context()) == 0 {
+				r.forward(5 * time.Minute)
+			}
+			began := r.now()
+			for r.now().Sub(began) < tc.within && len(r.cards()) == 0 {
+				r.forward(5 * time.Minute)
+				r.h.TickTriggers(t.Context())
+				r.wait(time.Minute)
+				r.forward(-time.Minute)
+			}
+			if got := r.now().Sub(began); got < tc.quiet {
+				t.Errorf("told after %s", got)
+			}
+			r.want(1, "晨报", "没跑成", "上一轮还没跑完", "停掉", "%2Fc%2F")
+			if got := ownerSees(t, r.h, id); len(got) != 1 || !strings.Contains(got[0].Detail, "上一轮还没跑完") || got[0].Thread == "" {
+				t.Errorf("waiting for the owner: %+v", got)
+			}
+			for range 12 { // still the same run
+				r.forward(time.Hour)
+				r.h.TickTriggers(t.Context())
+				r.wait(0)
+			}
+			r.want(1)
+		})
+	}
+}
+
+// A press of the button is still going when eight o'clock comes. The device drops
+// off as that one ends. Eight o'clock is not lost with it.
+func TestTimeThatCameDuringARunIsNotLost(t *testing.T) {
+	for name, tc := range map[string]struct {
+		key  string
+		away bool
+	}{"plain": {}, "with a key": {key: "nightly"}, "plain, device away": {away: true}, "with a key, device away": {"nightly", true}} {
+		t.Run(name, func(t *testing.T) {
+			h, mac := ownerDesk(t)
+			setTestNow(h, evening(-5))
+			id := newTask(t, h, map[string]any{"kind": "cron", "schedule_expr": "0 20 * * *", "coalesce_key": tc.key})
+			if _, _, err := h.FireTriggerByID(t.Context(), id); err != nil {
+				t.Fatal(err)
+			}
+			cmd := mac.dispatched(1)
+			for minute := range 3 {
+				if n := clocked(t, h, evening(minute)); n != 0 {
+					t.Fatalf("%d runs beside it", n)
+				}
+			}
+			if got := listed(t, h, id); !strings.Contains(got.Waiting, "上一轮还没跑完") {
+				t.Errorf("says %q while it waits", got.Waiting)
+			}
+			mac.done(cmd)
+			settled(t, h, cmd.ThreadID)
+			if tc.away {
+				mac.away()
+				if n := clocked(t, h, evening(4)); n != 0 {
+					t.Fatalf("%d runs without a device", n)
+				}
+				if got := listed(t, h, id); !strings.Contains(got.Waiting, "不在线") {
+					t.Errorf("says %q while the device is away", got.Waiting)
+				}
+				mac.connect()
+			}
+			clocked(t, h, evening(5))
+			mac.done(mac.dispatched(2))
+			settled(t, h, mac.dispatched(2).ThreadID)
+			clocked(t, h, evening(6))
+			mac.noMore(2)
+			if got := listed(t, h, id); got.RunCount != 2 || !got.NextRunAt.Equal(evening(0).AddDate(0, 0, 1)) {
+				t.Errorf("runs=%d next=%s", got.RunCount, got.NextRunAt)
+			}
+		})
+	}
+}
+
+// Pressed twice, and the device is away when it is the second one's turn.
+func TestSecondPressThatCouldNotRunSaysSo(t *testing.T) {
+	h, mac := ownerDesk(t)
+	setTestNow(h, evening(0))
+	id := newTask(t, h, map[string]any{"kind": "cron", "schedule_expr": "0 9 * * *", "coalesce_key": "nightly"})
+	for i := range 2 {
+		if _, skipped, err := h.FireTriggerByID(t.Context(), id); err != nil || skipped != (i == 1) {
+			t.Fatalf("press %d: %v %v", i+1, skipped, err)
+		}
+	}
+	cmd := mac.dispatched(1)
+	mac.done(cmd)
+	settled(t, h, cmd.ThreadID)
+	mac.away()
+	clocked(t, h, evening(1))
+	if got := listed(t, h, id); !strings.Contains(got.LastError, "不在线") {
+		t.Fatalf("says %q", got.LastError)
+	}
+}
+
+// Yesterday's run is made up for a moment before today's is due. Both run, one
+// after the other.
+func TestMakingUpDoesNotCostTheNextTime(t *testing.T) {
+	h, mac := ownerDesk(t)
+	setTestNow(h, evening(-30))
+	id := newTask(t, h, map[string]any{"kind": "cron", "schedule_expr": "0 20 * * *"})
+	mac.away()
+	clocked(t, h, evening(0))
+	mac.connect()
+	tomorrow := func(minute int) time.Time { return evening(minute).AddDate(0, 0, 1) }
+	if n := clocked(t, h, tomorrow(-5)); n != 1 {
+		t.Fatalf("%d runs to make up for it", n)
+	}
+	for minute := range 3 {
+		if n := clocked(t, h, tomorrow(minute)); n != 0 {
+			t.Fatalf("%d runs beside it", n)
+		}
+	}
+	mac.done(mac.dispatched(1))
+	settled(t, h, mac.dispatched(1).ThreadID)
+	if n := clocked(t, h, tomorrow(3)); n != 1 {
+		t.Fatalf("%d runs for today", n)
+	}
+	mac.done(mac.dispatched(2))
+	settled(t, h, mac.dispatched(2).ThreadID)
+	if n := clocked(t, h, tomorrow(4)); n != 0 {
+		t.Fatalf("%d more", n)
+	}
+	if got := listed(t, h, id); !got.NextRunAt.Equal(evening(0).AddDate(0, 0, 2)) {
+		t.Errorf("next %s", got.NextRunAt)
+	}
+}
+
+// Trying a task out says nothing about how it does by itself.
+func TestTriesByHandDoNotTurnATaskOff(t *testing.T) {
+	h, mac := ownerDesk(t)
+	setTestNow(h, evening(0))
+	id := newTask(t, h, nil)
+	runs := 0
+	fail := func() {
+		t.Helper()
+		runs++
+		cmd := mac.dispatched(runs)
+		mac.failed(cmd, domain.ErrAPI5xx)
+		settled(t, h, cmd.ThreadID)
+	}
+	for range triggerFailures + 1 {
+		if _, _, err := h.FireTriggerByID(t.Context(), id); err != nil {
+			t.Fatal(err)
+		}
+		fail()
+	}
+	clocked(t, h, evening(1))
+	if got := listed(t, h, id); !got.Enabled {
+		t.Fatalf("turned off: %q", got.LastError)
+	}
+	for i := range triggerFailures {
+		if n := clocked(t, h, evening(15*(i+1))); n != 1 {
+			t.Fatalf("%d runs", n)
+		}
+		fail()
+	}
+	clocked(t, h, evening(15*triggerFailures+1))
+	got := listed(t, h, id)
+	if got.Enabled || !strings.Contains(got.LastError, "3 次") {
+		t.Fatalf("enabled=%v %q", got.Enabled, got.LastError)
+	}
+	// Tried again to see what is wrong: it is still off, and still for that reason.
+	if _, _, err := h.FireTriggerByID(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	runs++
+	mac.done(mac.dispatched(runs))
+	if now := listed(t, h, id); now.Enabled || now.LastError != got.LastError {
+		t.Errorf("enabled=%v %q", now.Enabled, now.LastError)
+	}
+	if _, code, said := schedule(t, h, "PATCH", "/"+string(id), map[string]any{"enabled": true}); code != http.StatusOK {
+		t.Fatalf("%d %s", code, said)
+	}
+	if now := listed(t, h, id); !now.Enabled || now.LastError != "" {
+		t.Errorf("turned on: enabled=%v %q", now.Enabled, now.LastError)
+	}
+}
+
+// What the Hub hands out can be put back as it is.
+func TestTaskCanBePutBackAsItWasRead(t *testing.T) {
+	h, mac := ownerDesk(t)
+	setTestNow(h, evening(0))
+	id := newTask(t, h, map[string]any{"mode": "enqueue", "coalesce_key": "nightly"})
+	clocked(t, h, evening(15))
+	mac.done(mac.dispatched(1))
+	mac.away()
+	clocked(t, h, evening(30))
+	before := listed(t, h, id)
+	if before.Waiting == "" || before.LastRun == nil {
+		t.Fatalf("%+v", before)
+	}
+	read := json.RawMessage(webCall(t, h, "GET", "/api/v1/triggers/"+string(id), nil, nil).Body.Bytes())
+	if _, code, said := schedule(t, h, "PUT", "/"+string(id), read); code != http.StatusOK {
+		t.Fatalf("%d %s", code, said)
+	}
+	if got := listed(t, h, id); got.RunCount != 1 || got.LastRun == nil || got.LastRun.Status != "done" || !got.NextRunAt.Equal(before.NextRunAt) || got.CoalesceKey != "nightly" || !got.Enabled {
+		t.Errorf("%+v", got)
+	}
+	copied, code, said := schedule(t, h, "POST", "", read)
+	if code != http.StatusOK || copied.ID == id || copied.RunCount != 0 || copied.LastRunAt != nil {
+		t.Errorf("a copy: %d %s", code, said)
+	}
+	if _, code, said := schedule(t, h, "PUT", "/"+string(id), map[string]any{"waitng": ""}); code != http.StatusBadRequest || !strings.Contains(said, "waitng") {
+		t.Errorf("a slip of the pen: %d %s", code, said)
+	}
+}
+
+// Where the answer goes is settled when there is one.
+func TestAnswerGoesWhereItIsWantedWhenItIsReady(t *testing.T) {
+	r := started(t)
+	id := r.task(nil)
+	want := func(where string) {
+		t.Helper()
+		if w := r.web("PATCH", "/api/v1/triggers/"+string(id), map[string]any{"report": where}); w.Code != http.StatusOK {
+			t.Fatal(w.Body.String())
+		}
+	}
+	r.answers(r.run(), "第一份")
+	res := r.run()
+	want("feishu")
+	r.answers(res, "第二份")
+	r.wait(time.Minute)
+	r.want(1, "第二份")
+	res = r.run()
+	want("web")
+	r.answers(res, "第三份")
+	r.wait(time.Minute)
+	r.want(1)
+	want("feishu")
+	r.wait(time.Minute)
+	r.want(1)
+}
+
+// The button was pressed twice, so the task goes off once more after this run. Once
+// the owner turns it off or deletes it, it does not, whatever its time says.
+func TestTaskTurnedOffDoesNotRunFromTheQueue(t *testing.T) {
+	off := func(on ...bool) func(*testing.T, *Hub, domain.TriggerID) {
+		return func(t *testing.T, h *Hub, id domain.TriggerID) {
+			for _, enabled := range append([]bool{false}, on...) {
+				if _, code, said := schedule(t, h, "PATCH", "/"+string(id), map[string]any{"enabled": enabled}); code != http.StatusOK {
+					t.Fatalf("%d %s", code, said)
+				}
+			}
+		}
+	}
+	for kind, when := range map[string]map[string]any{
+		"once":     {"kind": "once", "schedule_expr": "2026-12-23 20:00"},
+		"daily":    {"kind": "cron", "schedule_expr": "0 20 * * *"},
+		"interval": {"kind": "interval", "schedule_expr": "30m"},
+	} {
+		for how, tc := range map[string]struct {
+			do   func(*testing.T, *Hub, domain.TriggerID)
+			more int // runs after that
+		}{
+			"turned off":       {off(), 0},
+			"off and on again": {off(true), 1},                                   // at its time, as usual
+			"left alone":       {func(*testing.T, *Hub, domain.TriggerID) {}, 1}, // for its time and the button
+			"deleted": {func(t *testing.T, h *Hub, id domain.TriggerID) {
+				webCall(t, h, "DELETE", "/api/v1/triggers/"+string(id), nil, nil)
+			}, 0},
+			"off, first run ended": {off(), 0},
+		} {
+			t.Run(kind+"/"+how, func(t *testing.T) {
+				h, mac := ownerDesk(t)
+				setTestNow(h, evening(-30))
+				when["coalesce_key"] = "nightly"
+				id := newTask(t, h, when)
+				setTestNow(h, evening(-5))
+				for i := range 2 {
+					if _, skipped, err := h.FireTriggerByID(t.Context(), id); err != nil || skipped != (i == 1) {
+						t.Fatalf("press %d: %v %v", i+1, skipped, err)
+					}
+				}
+				cmd := mac.dispatched(1)
+				if how == "off, first run ended" { // but the next has not begun
+					mac.done(cmd)
+					settled(t, h, cmd.ThreadID)
+				}
+				setTestNow(h, evening(-2))
+				tc.do(t, h, id)
+				if how == "off and on again" && kind == "interval" {
+					tc.more = 0 // it counts from when it was turned on
+				}
+				clocked(t, h, evening(0))
+				if how != "off, first run ended" {
+					mac.done(cmd)
+					settled(t, h, cmd.ThreadID)
+				}
+				for minute := 1; minute < 10; minute++ {
+					clocked(t, h, evening(minute))
+					if n := mac.count(protocol.MethodDispatchCommand); n == 2 && minute < 5 {
+						mac.done(mac.dispatched(2))
+						settled(t, h, mac.dispatched(2).ThreadID)
+					}
+				}
+				mac.noMore(1 + tc.more)
+			})
+		}
+	}
+}
+
+// A reminder whose time is used up is off as well, but nobody turned it off. Pressed
+// twice, it runs twice, as the page says.
+func TestReminderThatIsOverStillRunsByHand(t *testing.T) {
+	h, mac := ownerDesk(t)
+	setTestNow(h, evening(-30))
+	id := newTask(t, h, map[string]any{"kind": "once", "schedule_expr": "2026-12-23 20:00", "coalesce_key": "nightly"})
+	clocked(t, h, evening(0))
+	mac.done(mac.dispatched(1))
+	settled(t, h, mac.dispatched(1).ThreadID)
+	for range 2 {
+		if _, _, err := h.FireTriggerByID(t.Context(), id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mac.done(mac.dispatched(2))
+	settled(t, h, mac.dispatched(2).ThreadID)
+	clocked(t, h, evening(1))
+	mac.done(mac.dispatched(3))
+	settled(t, h, mac.dispatched(3).ThreadID)
+	clocked(t, h, evening(2))
+	mac.noMore(3)
+}
+
+// It came due once more during the run that turned out to be its third failure.
+func TestTaskThatFailedTooOftenDoesNotRunFromTheQueue(t *testing.T) {
+	h, mac := ownerDesk(t)
+	setTestNow(h, evening(0))
+	id := newTask(t, h, map[string]any{"coalesce_key": "nightly"})
+	for i := range triggerFailures {
+		clocked(t, h, evening(15*(i+1)))
+		cmd := mac.dispatched(i + 1)
+		if i == triggerFailures-1 {
+			clocked(t, h, evening(15*(i+2)))
+		}
+		mac.failed(cmd, domain.ErrAPI5xx)
+		settled(t, h, cmd.ThreadID)
+	}
+	for minute := range 3 {
+		clocked(t, h, evening(15*(triggerFailures+1)+minute))
+	}
+	mac.noMore(triggerFailures)
+	if got := listed(t, h, id); got.Enabled {
+		t.Fatal("still on")
+	}
+}
+
+// It came due while the only device had no room. Turned off before that changes it
+// does not begin. One that is at work is not cut off.
+func TestTaskTurnedOffDoesNotBeginOnceThereIsRoom(t *testing.T) {
+	for how, method := range map[string]string{"turned off": "PATCH", "deleted": "DELETE"} {
+		t.Run(how, func(t *testing.T) {
+			h, mac := ownerDesk(t)
+			setTestNow(h, evening(-30))
+			if err := setDeviceTurns(t.Context(), h, mac.id, 1); err != nil {
+				t.Fatal(err)
+			}
+			var ids []domain.TriggerID
+			for range 2 {
+				ids = append(ids, newTask(t, h, map[string]any{"kind": "cron", "schedule_expr": "0 20 * * *"}))
+			}
+			if n := clocked(t, h, evening(0)); n != 2 {
+				t.Fatalf("%d runs", n)
+			}
+			first := mac.dispatched(1)
+			mac.noMore(1)
+			for _, id := range ids {
+				if w := webCall(t, h, method, "/api/v1/triggers/"+string(id), map[string]any{"enabled": false}, nil); w.Code != http.StatusOK {
+					t.Fatalf("%d %s", w.Code, w.Body)
+				}
+			}
+			if n := mac.count(protocol.MethodInterruptTurn); n != 0 {
+				t.Errorf("cut off the one at work")
+			}
+			mac.done(first)
+			settled(t, h, first.ThreadID)
+			clocked(t, h, evening(1))
+			mac.noMore(1)
+			if th := mustThread(t, h, first.ThreadID); th.Status != "completed" {
+				t.Errorf("the one at work ended as %s", th.Status)
+			}
+			if live, err := h.store.LiveTurns(t.Context(), ""); err != nil || len(live) != 0 {
+				t.Errorf("still waits: %+v %v", live, err)
+			}
+		})
+	}
+}

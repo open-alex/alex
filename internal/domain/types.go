@@ -571,18 +571,21 @@ type TriggerState struct {
 	Anew    int64 `json:"anew,omitempty"`    // conversations from before are not gone on with
 	Told    int64 `json:"told,omitempty"`    // answers from before do not go to Feishu
 
-	Waits string        `json:"waits,omitempty"` // why it has not begun yet although it is time
-	Fault *TriggerFault `json:"fault,omitempty"`
+	Waits   string        `json:"waits,omitempty"`   // why it has not begun yet although it is time
+	Skipped int           `json:"skipped,omitempty"` // times in a row that it was due while its last run went on
+	Fault   *TriggerFault `json:"fault,omitempty"`
 }
 
 // TriggerFault is a time a task came due for and did not run. There is no
-// conversation that says so. It lasts until the task runs or is changed.
+// conversation that says so. It lasts until the task runs or is changed; that a
+// task was stopped lasts until it is turned on again.
 type TriggerFault struct {
 	Kind  string    `json:"kind"`  // "missed": nothing could take it for a day; "refused": it cannot run like this; "stopped": it failed too often
 	Why   string    `json:"why"`   // in words
 	First time.Time `json:"first"` // the first such time of several in a row
 	At    time.Time `json:"at"`    // when Alex gave up on the last one
 	Times int       `json:"times"`
+	Ran   bool      `json:"ran,omitempty"` // it did run, and a conversation says how that went
 }
 
 // FeishuConfig configures the Feishu IM Connector.

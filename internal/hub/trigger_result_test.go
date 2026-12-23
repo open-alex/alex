@@ -183,7 +183,8 @@ func TestTaskDoesNotRunBesideItself(t *testing.T) {
 	mac.noMore(2)
 }
 
-// Whatever happens to the Hub or its clock, one time that came due is one run.
+// Whatever happens to the Hub or its clock, one time that came due is one run. The
+// two restarts and the backup went well in 9e87eba0 too; they are here to stay so.
 func TestOneDueTimeIsOneRun(t *testing.T) {
 	daily := map[string]any{"name": "晨报", "kind": "cron", "schedule_expr": "0 20 * * *"}
 	t.Run("the Hub starts again", func(t *testing.T) {
@@ -302,7 +303,8 @@ func TestOneDueTimeIsOneRun(t *testing.T) {
 	})
 }
 
-// A page that was opened before the task ran saves its old picture of it.
+// A page that was opened before the task ran saves its old picture of it. That went
+// well in 9e87eba0 too.
 func TestChangingATaskWhileItRunsDoesNotRunItAgain(t *testing.T) {
 	h, mac := ownerDesk(t)
 	setTestNow(h, evening(-30))

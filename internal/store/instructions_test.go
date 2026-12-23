@@ -58,7 +58,7 @@ func TestTriggerOverlapSurvivesReopenAndSettlesOnce(t *testing.T) {
 	ctx := t.Context()
 	s, dir := openTestStore(t)
 	const key = "ci-development"
-	if ok, e := s.ReserveTrigger(ctx, key, "first"); !ok || e != nil {
+	if ok, e := s.ReserveTrigger(ctx, key, "first", true); !ok || e != nil {
 		t.Fatal(ok, e)
 	}
 	turn := Delivery{Source: "chat", CoalesceKey: key, Payload: "unsent-only", Item: MissionMailboxItem{ID: "cmd_test", InputID: "msg_test", SessionID: "ses_test", NodeID: "nod_test", ThreadID: "thr_test"}}
@@ -72,7 +72,7 @@ func TestTriggerOverlapSurvivesReopenAndSettlesOnce(t *testing.T) {
 		t.Fatal("double dispatch")
 	}
 	for _, tr := range []domain.TriggerID{"second", "third", "last"} {
-		if ok, e := s.ReserveTrigger(ctx, key, tr); ok || e != nil {
+		if ok, e := s.ReserveTrigger(ctx, key, tr, true); ok || e != nil {
 			t.Fatal(ok, e)
 		}
 	}
@@ -108,7 +108,7 @@ func TestTriggerOverlapSurvivesReopenAndSettlesOnce(t *testing.T) {
 	if err = a.ReleaseUnsentTrigger(ctx, key); err != nil {
 		t.Fatal(err)
 	}
-	if ok, e := a.ReserveTrigger(ctx, key, "next"); !ok || e != nil {
+	if ok, e := a.ReserveTrigger(ctx, key, "next", true); !ok || e != nil {
 		t.Fatal(ok, e)
 	}
 }

@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -13,32 +14,82 @@ import (
 	"github.com/open-alex/alex/internal/say"
 )
 
-// An occupied key retains the latest overlapping trigger. Its trailing slot
-// becomes dispatchable in the same transaction as completion of the holder.
-func (s *Store) ReserveTrigger(ctx context.Context, key string, id domain.TriggerID) (bool, error) {
+// ReserveTrigger takes a key for a task that is about to begin. If the key is
+// taken, a task that asks for it stays in line: it is ready to go off in the same
+// transaction as the end of the holder. There is one place, for the latest.
+//
+// Only one caller at a time may deal with a key, until its turn is queued. So one
+// that is no more than reserved was left behind, or will ask again. And a run whose
+// end nobody saw does not hold the key for good.
+func (s *Store) ReserveTrigger(ctx context.Context, key string, id domain.TriggerID, inLine bool) (bool, error) {
 	tx, err := s.writer.BeginTx(ctx, nil)
 	if err != nil {
 		return false, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	// A run whose end nobody saw does not hold the key for good. And one that is
-	// ready to go off now is this one, if the task is the same.
-	if _, err = tx.ExecContext(ctx, `UPDATE trigger_runs SET trigger_id=CASE WHEN trailing='' THEN ?2 ELSE trailing END,trailing='',session_id='',state='ready' WHERE key=?1 AND state='active'
- AND NOT EXISTS (SELECT 1 FROM instructions i WHERE i.session_id=trigger_runs.session_id AND i.coalesce_key=?1 AND i.delivery IN ('queued','sent') AND i.status='in_flight');
-DELETE FROM trigger_runs WHERE key=?1 AND trigger_id=?2 AND state='ready'`, key, id); err != nil {
+	var holder, next domain.TriggerID
+	var state string
+	var live bool
+	err = tx.QueryRowContext(ctx, `SELECT trigger_id,trailing,state,EXISTS(SELECT 1 FROM instructions i WHERE i.session_id=r.session_id AND i.coalesce_key=r.key AND i.delivery IN ('queued','sent') AND i.status='in_flight')
+ FROM trigger_runs r WHERE key=?`, key).Scan(&holder, &next, &state, &live)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return false, err
 	}
-	res, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO trigger_runs(key,trigger_id,state) VALUES(?,?,'reserved')`, key, id)
+	me := domain.TriggerID("")
+	if inLine {
+		me = id
+	}
+	first := false
+	switch {
+	case err != nil:
+		first, next = true, ""
+	case state == "active" && live || state == "ready" && holder != id:
+		next = cmp.Or(me, next)
+	case state == "active" && next != "" && next != id:
+		holder, next, state = next, me, "ready"
+	case state == "reserved" && holder != id:
+		first, next = true, cmp.Or(next, holder)
+	default:
+		first = true
+	}
+	if first {
+		holder, state = id, "reserved"
+	}
+	if state != "active" && next == holder {
+		next = "" // that is its turn now
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO trigger_runs(key,trigger_id,trailing,state) VALUES(?1,?2,?3,?4)
+ ON CONFLICT(key) DO UPDATE SET trigger_id=?2,trailing=?3,state=?4,session_id=CASE WHEN ?4='active' THEN session_id ELSE '' END`, key, holder, next, state)
 	if err != nil {
 		return false, err
 	}
-	n, _ := res.RowsAffected()
-	if n == 0 {
-		if _, err = tx.ExecContext(ctx, `UPDATE trigger_runs SET trailing=? WHERE key=?`, id, key); err != nil {
-			return false, err
+	return first, tx.Commit()
+}
+
+// InLine tells whether a task still has its place for a key.
+func (s *Store) InLine(ctx context.Context, key string, id domain.TriggerID) (in bool, err error) {
+	err = s.reader.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM trigger_runs WHERE key=?1 AND (trailing=?2 OR trigger_id=?2 AND state<>'active'))`, key, id).Scan(&in)
+	return in, err
+}
+
+// LeaveLine gives up the place of a task, whatever key that is for. A run of it
+// that has begun goes on.
+func (s *Store) LeaveLine(ctx context.Context, id domain.TriggerID) error {
+	tx, err := s.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, q := range []string{
+		`UPDATE trigger_runs SET trailing='' WHERE trailing=?`,
+		`DELETE FROM trigger_runs WHERE trigger_id=? AND state<>'active' AND trailing=''`,
+		`UPDATE trigger_runs SET trigger_id=trailing,trailing='',state='ready' WHERE trigger_id=? AND state<>'active'`,
+	} {
+		if _, err := tx.ExecContext(ctx, q, id); err != nil {
+			return err
 		}
 	}
-	return n == 1, tx.Commit()
+	return tx.Commit()
 }
 
 func releaseTriggerTx(ctx context.Context, tx *sql.Tx, key string, sid domain.SessionID) error {
@@ -211,7 +262,8 @@ type Firing struct {
 	Trigger domain.TriggerID
 	Key     string    // no two tasks with the same one run at a time
 	At      time.Time // now
-	Due     time.Time // the time that is used up, or none if the owner just tries it out
+	Trial   bool      // the owner just tries it out
+	Due     time.Time // or else the time that is used up
 	Next    time.Time // when it is due after that
 	Last    bool      // or never again
 	Saved   bool      // that is on record
@@ -228,8 +280,9 @@ func (f *Firing) save(ctx context.Context, tx *sql.Tx) error {
 	if f == nil || f.Saved {
 		return nil
 	}
-	res, err := tx.ExecContext(ctx, `UPDATE triggers SET run_count=run_count+1,last_run_at=?1,last_error='',
- state_json=CASE WHEN state_json='' THEN '' ELSE json_remove(state_json,'$.fault','$.waits') END,
+	const off = `json_extract(NULLIF(state_json,''),'$.fault.kind')='stopped'` // and still is, for the same reason
+	res, err := tx.ExecContext(ctx, `UPDATE triggers SET run_count=run_count+1,last_run_at=?1,last_error=CASE WHEN `+off+` THEN last_error ELSE '' END,
+ state_json=COALESCE(json_remove(NULLIF(state_json,''),'$.waits','$.skipped',CASE WHEN `+off+` THEN '$.waits' ELSE '$.fault' END),''),
  next_run_at=CASE WHEN ?2='' OR ?4 THEN next_run_at ELSE ?3 END,enabled=CASE WHEN ?2<>'' AND ?4 THEN 0 ELSE enabled END
  WHERE id=?5 AND (?2='' OR next_run_at=?2 AND enabled=1 AND paused_by_restore=0)`, dueTime(f.At), f.due(), dueTime(f.Next), f.Last, f.Trigger)
 	if err != nil {
@@ -259,6 +312,7 @@ type TriggerRun struct {
 	ThreadAt string // how the conversation stands
 	Status   string // of its instruction: in_flight, done, failed, interrupted, needs_review
 	Live     bool
+	Trial    bool // begun by hand, ahead of its time
 	Reply    domain.MessageID
 	Failure  string // what the executor said when it broke off
 	At       time.Time
@@ -272,7 +326,7 @@ const triggerThreads = `chats c JOIN threads t ON t.chat_id=c.id WHERE c.channel
 func (s *Store) TriggerRuns(ctx context.Context, id domain.TriggerID) ([]TriggerRun, error) {
 	rows, err := s.reader.QueryContext(ctx, `WITH talk AS (SELECT t.id,t.status FROM `+triggerThreads+`? ORDER BY t.rowid DESC LIMIT 50),
 latest AS (SELECT i.rowid AS n FROM talk JOIN sessions s ON s.thread_id=talk.id JOIN instructions i ON i.session_id=s.id ORDER BY i.rowid DESC LIMIT 100)
-SELECT m.sender_id,m.id,m.rowid,talk.id,talk.status,i.status,i.status='in_flight' AND (`+turnIsLive+`),COALESCE(json_extract(i.item,'$.reply_message_id'),''),
+SELECT m.sender_id,m.id,m.rowid,talk.id,talk.status,i.status,i.status='in_flight' AND (`+turnIsLive+`),COALESCE(json_extract(i.item,'$.trial'),0),COALESCE(json_extract(i.item,'$.reply_message_id'),''),
  CASE WHEN i.status='failed' THEN COALESCE((SELECT e.content FROM messages e WHERE e.thread_id=talk.id AND e.session_id=s.id AND e.rowid>m.rowid AND e.sender_type='system' AND e.content LIKE '[error%' ORDER BY e.rowid LIMIT 1),'') ELSE '' END,
  COALESCE(json_extract(i.item,'$.processed_at'),json_extract(i.item,'$.enqueued_at'),m.created_at)
 FROM latest JOIN instructions i ON i.rowid=latest.n JOIN sessions s ON s.id=i.session_id JOIN talk ON talk.id=s.thread_id
@@ -287,7 +341,7 @@ ORDER BY i.rowid DESC`, id)
 	for rows.Next() {
 		var r TriggerRun
 		var by, at string
-		if err := rows.Scan(&by, &r.Message, &r.Row, &r.Thread, &r.ThreadAt, &r.Status, &r.Live, &r.Reply, &r.Failure, &at); err != nil {
+		if err := rows.Scan(&by, &r.Message, &r.Row, &r.Thread, &r.ThreadAt, &r.Status, &r.Live, &r.Trial, &r.Reply, &r.Failure, &at); err != nil {
 			return nil, err
 		}
 		r.At = parseTime(at)
@@ -295,10 +349,15 @@ ORDER BY i.rowid DESC`, id)
 			delete(tookOver, r.Thread)
 			r.Status, r.Live, r.Reply, r.Failure, r.At = o.Status, o.Live, o.Reply, o.Failure, o.At
 		}
-		if by == "handoff" {
+		same := slices.IndexFunc(out, func(o TriggerRun) bool { return o.Message == r.Message })
+		switch {
+		case by == "handoff":
 			tookOver[r.Thread] = r
-		} else if by == "trigger" && !slices.ContainsFunc(out, func(o TriggerRun) bool { return o.Message == r.Message }) {
+		case by != "trigger":
+		case same < 0:
 			out = append(out, r)
+		default:
+			out[same].Trial = out[same].Trial || r.Trial
 		}
 	}
 	return out, rows.Err()

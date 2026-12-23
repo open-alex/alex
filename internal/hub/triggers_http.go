@@ -1,7 +1,9 @@
 package hub
 
 import (
+	"cmp"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"io"
@@ -12,6 +14,7 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/say"
+	"github.com/open-alex/alex/internal/store"
 )
 
 // taskView is a scheduled task for the page and the command line.
@@ -67,25 +70,44 @@ func showTrigger(ctx context.Context, h *Hub, tr domain.Trigger) (v taskView, er
 	return v, nil
 }
 
-// readTrigger overlays what the caller sent on tr. A field that is misspelt must
-// not pass for one that was saved.
+// readTrigger overlays what the caller sent on tr, as far as it is his to change.
+// The rest he may send along as he got it. A field that is misspelt must not pass
+// for one that was saved.
 func readTrigger(body io.Reader, tr *domain.Trigger) error {
 	d := json.NewDecoder(body)
 	d.DisallowUnknownFields()
-	if err := d.Decode(tr); err != nil {
+	sent := taskView{Trigger: *tr}
+	sent.LastRunAt = nil // or it would be written over in place
+	if err := d.Decode(&sent); err != nil {
 		return say.Errorf("这个请求读不懂：%w", err)
+	}
+	tr.Name, tr.Kind, tr.ScheduleExpr, tr.Prompt, tr.Tier, tr.TargetNode = sent.Name, sent.Kind, sent.ScheduleExpr, sent.Prompt, sent.Tier, sent.TargetNode
+	tr.Mode, tr.CoalesceKey, tr.ProjectID, tr.Report, tr.Enabled = sent.Mode, sent.CoalesceKey, sent.ProjectID, sent.Report, sent.Enabled
+	return nil
+}
+
+// canRun refuses a task that no waiting can mend. A device may be away now and
+// back in time.
+func canRun(ctx context.Context, h *Hub, tr domain.Trigger) error {
+	tier := cmp.Or(tr.Tier, defaultTaskTier)
+	if !slices.ContainsFunc(h.GetModelTiers(ctx), func(t domain.ModelTier) bool { return t.ID == tier || t.IsDefault && tier == "default" }) {
+		return say.Errorf("没有叫「%s」的档位。换一个再保存", tier)
+	}
+	if to := nodeNamed(ctx, h, tr.TargetNode); to != "" {
+		if _, err := h.store.GetNode(ctx, to); errors.Is(err, sql.ErrNoRows) {
+			return say.Errorf("没有叫「%s」的设备。换一台再保存", tr.TargetNode)
+		}
 	}
 	return nil
 }
 
-// checkTrigger refuses what could not work when it is time. was is the task
-// before, or nothing.
-func checkTrigger(ctx context.Context, h *Hub, was, tr domain.Trigger) error {
+// checkTrigger refuses what could not work when it is time.
+func checkTrigger(ctx context.Context, h *Hub, tr domain.Trigger) error {
 	if !slices.Contains([]string{"", "web", "feishu"}, tr.Report) {
 		return say.Errorf("做完后只能选 web（只在网页看）或 feishu（发到飞书私聊），没有 %q", tr.Report)
 	}
-	if tr.ProjectID == "" || tr.ProjectID == was.ProjectID && tr.TargetNode == was.TargetNode {
-		return nil
+	if err := canRun(ctx, h, tr); err != nil || tr.ProjectID == "" {
+		return err
 	}
 	var may spots
 	if to := nodeNamed(ctx, h, tr.TargetNode); to != "" {
@@ -98,21 +120,25 @@ func checkTrigger(ctx context.Context, h *Hub, was, tr domain.Trigger) error {
 }
 
 // startOver is for a task the owner has changed or turned on. What went wrong
-// before was with the one it used to be.
+// before was with the one it used to be. Where an answer goes is settled when
+// there is one, so a run that goes on is not counted with those before.
 func startOver(ctx context.Context, h *Hub, was, tr domain.Trigger) (domain.Trigger, error) {
 	runs, err := h.store.TriggerRuns(ctx, was.ID)
-	var last int64
+	var last, answered int64
 	if len(runs) > 0 {
 		last = runs[0].Row
 	}
+	if i := slices.IndexFunc(runs, func(r store.TriggerRun) bool { return !r.Live }); i >= 0 {
+		answered = runs[i].Row
+	}
 	if tr.Enabled || was.Enabled {
-		tr.State.Counted, tr.State.Fault, tr.State.Waits, tr.LastError = last, nil, "", ""
+		tr.State.Counted, tr.State.Fault, tr.State.Waits, tr.State.Skipped, tr.LastError = last, nil, "", 0, ""
 	}
 	if tr.ProjectID != was.ProjectID {
 		tr.State.Anew = last
 	}
 	if tr.Report != was.Report {
-		tr.State.Told = last
+		tr.State.Told = answered
 	}
 	return tr, err
 }
@@ -130,6 +156,13 @@ func triggerRoutes(h *Hub, mux *http.ServeMux) {
 		tr, err := startOver(r.Context(), h, was, tr)
 		if err == nil {
 			err = h.store.UpdateTrigger(r.Context(), tr)
+		}
+		switch { // one that is off because its time is used up may still wait to run by hand
+		case err != nil:
+		case was.Enabled && !tr.Enabled:
+			err = callOff(context.WithoutCancel(r.Context()), h, tr.ID)
+		case strings.TrimSpace(was.CoalesceKey) != strings.TrimSpace(tr.CoalesceKey):
+			err = h.store.LeaveLine(r.Context(), tr.ID)
 		}
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -159,7 +192,7 @@ func triggerRoutes(h *Hub, mux *http.ServeMux) {
 				err = errors.New("kind required")
 			}
 			if err == nil {
-				err = checkTrigger(r.Context(), h, domain.Trigger{}, req)
+				err = checkTrigger(r.Context(), h, req)
 			}
 			if err == nil {
 				req.NextRunAt, err = computeInitialNextRun(req.Kind, req.ScheduleExpr, h.now())
@@ -168,9 +201,9 @@ func triggerRoutes(h *Hub, mux *http.ServeMux) {
 				http.Error(w, err.Error(), http.StatusBadRequest)
 				return
 			}
-			if req.Report == "" { // a reminder is no good on a page nobody looks at
+			if req.Report == "" {
 				req.Report = "web"
-				if req.Kind == "once" {
+				if req.Kind == "once" { // a reminder is no good on a page nobody looks at
 					req.Report = "feishu"
 				}
 			}
@@ -242,16 +275,17 @@ func triggerRoutes(h *Hub, mux *http.ServeMux) {
 				http.Error(w, err.Error(), http.StatusBadRequest)
 				return
 			}
+			if err = checkTrigger(r.Context(), h, tr); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
 			save(w, r, was, tr)
 		case r.Method == http.MethodGet:
 			show(w, r, tr)
 		case r.Method == http.MethodPatch || r.Method == http.MethodPut:
-			sent := tr
-			err := readTrigger(r.Body, &sent)
-			tr.Name, tr.Kind, tr.ScheduleExpr, tr.Prompt, tr.Tier, tr.TargetNode = sent.Name, sent.Kind, sent.ScheduleExpr, sent.Prompt, sent.Tier, sent.TargetNode
-			tr.Mode, tr.CoalesceKey, tr.ProjectID, tr.Report, tr.Enabled = sent.Mode, sent.CoalesceKey, sent.ProjectID, sent.Report, sent.Enabled
-			if err == nil {
-				err = checkTrigger(r.Context(), h, was, tr)
+			err := readTrigger(r.Body, &tr)
+			if err == nil && (tr.Enabled || tr.Tier != was.Tier || tr.TargetNode != was.TargetNode || tr.ProjectID != was.ProjectID || tr.Report != was.Report) {
+				err = checkTrigger(r.Context(), h, tr)
 			}
 			if err == nil && (tr.Kind != was.Kind || tr.ScheduleExpr != was.ScheduleExpr || tr.Enabled && !was.Enabled) {
 				tr.NextRunAt, err = computeInitialNextRun(tr.Kind, tr.ScheduleExpr, h.now())
@@ -262,7 +296,11 @@ func triggerRoutes(h *Hub, mux *http.ServeMux) {
 			}
 			save(w, r, was, tr)
 		case r.Method == http.MethodDelete:
-			if err := h.store.DeleteTrigger(r.Context(), tid); err != nil {
+			err := callOff(context.WithoutCancel(r.Context()), h, tid)
+			if err == nil {
+				err = h.store.DeleteTrigger(r.Context(), tid)
+			}
+			if err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return
 			}

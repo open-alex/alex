@@ -32,10 +32,11 @@ type keptWords struct {
 	Owner       string         `json:"owner,omitempty"`
 	Remote      bool           `json:"remote,omitempty"`
 	Coalesce    string         `json:"coalesce,omitempty"`
+	Trial       bool           `json:"trial,omitempty"`
 }
 
 func pack(req SendRequest) string {
-	raw, _ := json.Marshal(keptWords{req, req.modelPrompt, req.feishuRoute, req.ownerBinding, req.remoteWebOwner, req.firing.Holds()})
+	raw, _ := json.Marshal(keptWords{req, req.modelPrompt, req.feishuRoute, req.ownerBinding, req.remoteWebOwner, req.firing.Holds(), req.firing != nil && req.firing.Trial})
 	return string(raw)
 }
 
@@ -44,8 +45,8 @@ func unpack(f store.Followup) SendRequest {
 	_ = json.Unmarshal([]byte(f.Request), &k)
 	req := k.Request
 	req.modelPrompt, req.feishuRoute, req.ownerBinding, req.remoteWebOwner = k.ModelPrompt, k.Feishu, k.Owner, k.Remote
-	if k.Coalesce != "" { // the task counted this run when it was kept
-		req.firing = &store.Firing{Key: k.Coalesce, Saved: true}
+	if k.Coalesce != "" || k.Trial { // the task counted this run when it was kept
+		req.firing = &store.Firing{Key: k.Coalesce, Trial: k.Trial, Saved: true}
 	}
 	req.followup, req.message = f.ID, f.Message
 	return req

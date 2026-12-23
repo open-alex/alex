@@ -60,6 +60,9 @@ func TestTaskAnotherExecutorTookOverIsOneRun(t *testing.T) {
 			if err := h.store.Reader().QueryRow(`SELECT COUNT(*) FROM outbox WHERE idempotency_key LIKE 'notice-job-%'`).Scan(&told); err != nil || told != 1 {
 				t.Errorf("%d answers for Feishu %v", told, err)
 			}
+			if n := clocked(t, h, evening(31)); n != 1 {
+				t.Errorf("%d runs for half past eight once it was done", n)
+			}
 		})
 	}
 }
