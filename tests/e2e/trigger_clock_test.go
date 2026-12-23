@@ -133,7 +133,10 @@ func TestTriggersFollowHostClock(t *testing.T) {
 		if _, err := sb.Hub.UpdateBudgetConfig(sb.Ctx, hub.BudgetConfig{DailyCostLimitUSD: 1}); err != nil {
 			t.Fatal(err)
 		}
-		if st, _ := sb.Hub.RecordTurnUsageAccounting(sb.Ctx, true, 2); !st.Paused {
+		if err := sb.Store.RecordUsage(sb.Ctx, domain.UsageEvent{Harness: domain.HarnessPi, CostUSD: 2, CreatedAt: at("2026-12-22 00:10")}); err != nil {
+			t.Fatal(err)
+		}
+		if st := sb.Hub.GetBudgetStatus(sb.Ctx); !st.Paused {
 			t.Fatalf("over the limit but not paused: %+v", st)
 		}
 		setHostClock(sb, at("2026-12-22 23:50"))
