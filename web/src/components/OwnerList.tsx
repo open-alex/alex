@@ -20,7 +20,9 @@ import { waitTime, workCode } from "@/lib/workStatus";
 
 export const linkClass =
   "inline-flex items-center gap-1 text-[12px] font-medium text-[var(--working-fg)] no-underline hover:underline";
-const choices = "flex shrink-0 items-center gap-1.5";
+// 一按就生效的两个按钮：隔开，手机上各占一半，免得按错。
+const choices = "flex shrink-0 items-center gap-[16px] max-sm:w-full";
+const choice = "max-sm:h-[40px] max-sm:flex-1";
 // 进度页的卡片外观由 workspace.css 定，这里只管首页。
 const row = "flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2.5 py-3 [overflow-wrap:anywhere] first:pt-0 last:pb-0";
 /** 等你的每一件都要能看出要你做什么，等确认的先说清楚。 */
@@ -49,8 +51,9 @@ export function OwnerList({
   });
   const nodes = useQuery({ queryKey: ["nodes"], queryFn: api.nodes, enabled: asked }).data;
   const resolve = useMutation({
-    mutationFn: ({ id, approved }: { id: string; approved: boolean }) => api.resolveApproval(id, approved),
-    onSuccess: ({ saved }) => onSaid(saved),
+    mutationFn: ({ id, approved }: { id: string; approved: boolean; title: string }) => api.resolveApproval(id, approved),
+    onSuccess: ({ saved }, { approved, title }) => onSaid(saved || (approved ? t`已批准「${title}」` : t`已拒绝「${title}」`)),
+    onError: (e) => onSaid(e.message),
     // 被拒绝说明这份清单已经旧了，一样要重读。
     onSettled: () => {
       for (const key of ["approvals", "status"]) void qc.invalidateQueries({ queryKey: [key] });
@@ -66,7 +69,7 @@ export function OwnerList({
         unread={isUnread(approvals) && <Unread of={approvals} />}
         nodeName={(id) => nodes?.find((n) => n.ID === id)?.Name ?? id}
         busy={resolve.isPending}
-        onAnswer={(approved) => resolve.mutate({ id: item.approval_id!, approved })}
+        onAnswer={(approved) => resolve.mutate({ id: item.approval_id!, approved, title: item.title })}
       />
     ) : (
       <ProgressCard
@@ -100,7 +103,7 @@ function ApprovalRow({
   const title = info?.Shown.title ?? item.detail;
   const button = (approved: boolean) => (
     // 看不到要批准什么的时候不让按。
-    <Button variant={approved ? "primary" : "secondary"} size="sm" disabled={busy || !info} onClick={() => onAnswer(approved)}>
+    <Button variant={approved ? "primary" : "secondary"} size="lg" className={choice} disabled={busy || !info} onClick={() => onAnswer(approved)}>
       {approved ? t`批准` : t`拒绝`}
     </Button>
   );
@@ -242,13 +245,13 @@ export function ProgressCard({
         {lane === "owner" && canAnswer && allow && (
           <div className={choices + " flex-wrap"}>
             {allow && !confirm && item.ask_at && (
-              <Button size="sm" variant="secondary" onClick={() => setMode("extend")}>{titles.extend}</Button>
+              <Button size="lg" variant="secondary" className={choice} onClick={() => setMode("extend")}>{titles.extend}</Button>
             )}
             {allow && (
-              <Button size="sm" variant={confirm ? "secondary" : "primary"} onClick={() => setMode("instruction")}>{titles.instruction}</Button>
+              <Button size="lg" variant={confirm ? "secondary" : "primary"} className={choice} onClick={() => setMode("instruction")}>{titles.instruction}</Button>
             )}
             {confirm && item.revision && (
-              <Button size="sm" loading={close.isPending} onClick={() => close.mutate()}>{t`确认做完`}</Button>
+              <Button size="lg" className={choice} loading={close.isPending} onClick={() => close.mutate()}>{t`确认做完`}</Button>
             )}
           </div>
         )}
