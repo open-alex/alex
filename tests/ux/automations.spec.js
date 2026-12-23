@@ -252,6 +252,31 @@ test.describe("从页面交代一件定时的事", () => {
     await expect(page.getByText("还没有定时任务")).toBeVisible();
   });
 
+  test("带合并键的任务不和自己并排跑：再点一次等着，停用后等着的那次不再跑", async ({ page, request }) => {
+    test.setTimeout(90_000);
+    await task(request, { name: "巡检", prompt: "巡检服务 [FAKE:SLOW]", coalesce_key: "nightly" });
+    await page.goto("/automations");
+    await button(row(page, "巡检"), "立即运行").click();
+    await expect(page.getByText("开始运行「巡检」")).toBeVisible();
+    await button(row(page, "巡检"), "立即运行").click();
+    await expect(page.getByText("上一轮还没跑完，等它做完再跑一次")).toBeVisible();
+    await capture(page, "in-line");
+    await button(page, "编辑 巡检").click();
+    await drawer(page).getByLabel("任务名称").fill("勤巡检");
+    await button(drawer(page), "保存").click();
+    await expect(row(page, "勤巡检")).toContainText("已运行 1 次");
+    expect((await saved(request, "勤巡检")).coalesce_key).toBe("nightly"); // the page does not show it and must not drop it
+    await expect(row(page, "勤巡检")).toContainText("已运行 2 次", { timeout: 35_000 });
+
+    await button(row(page, "勤巡检"), "立即运行").click();
+    await expect(page.getByText("上一轮还没跑完，等它做完再跑一次")).toBeVisible();
+    await button(row(page, "勤巡检"), "停用").click();
+    await expect(button(row(page, "勤巡检"), "启用")).toBeVisible();
+    await expect(row(page, "勤巡检")).toContainText("做完了", { timeout: 20_000 }); // the one at work was not cut off
+    await page.waitForTimeout(12_000); // the Hub looks every ten seconds
+    await expect(row(page, "勤巡检")).toContainText("已运行 2 次");
+  });
+
   test("到点时设备不在，写明在等什么，不停用", async ({ page, request }) => {
     await post(request, "nodes/pair", { name: "mini" }).catch(() => {});
     await task(request, { name: "交周报", kind: "once", schedule_expr: "+1s", prompt: "提醒我交周报", target_node: "mini" });
