@@ -14,7 +14,7 @@ import (
 // device that does not report it knows none.
 var addedLater = []string{
 	protocol.MethodSkillSource, protocol.MethodRepoScan, collab.Method, collab.ModelMethod, protocol.MethodRepositoryMap, capability.Method,
-	protocol.MethodAskOnce, protocol.MethodTurnChanges,
+	protocol.MethodAskOnce, protocol.MethodTurnChanges, protocol.MethodTurnFile,
 }
 
 // Shown to the owner as it is.

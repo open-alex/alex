@@ -1708,6 +1708,7 @@ func (h *Hub) Handler() http.Handler {
 
 	routeHandlers(h, mux)
 	followupHandlers(h, mux)
+	fileHandlers(h, mux)
 
 	mux.HandleFunc("/api/v1/sessions/", func(w http.ResponseWriter, r *http.Request) {
 		path := strings.TrimPrefix(r.URL.Path, "/api/v1/sessions/")

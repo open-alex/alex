@@ -1,0 +1,127 @@
+package node
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+
+	"github.com/coder/websocket"
+
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/say"
+)
+
+const (
+	fileChunk   = 2 << 20
+	maxTurnFile = 64 << 20
+)
+
+// turn_dirs holds where a session worked, its own directory first. The Hub is
+// not asked for it: what a device hands out is for the device to decide.
+const dirsSchema = `
+CREATE TABLE IF NOT EXISTS turn_dirs (
+	session_id TEXT PRIMARY KEY,
+	dirs TEXT NOT NULL
+);`
+
+func (j *Journal) recordDirs(ctx context.Context, sid domain.SessionID, dirs []string) error {
+	raw, _ := json.Marshal(dirs)
+	_, err := j.db.ExecContext(ctx, `INSERT INTO turn_dirs(session_id, dirs) VALUES(?, ?) ON CONFLICT(session_id) DO UPDATE SET dirs=excluded.dirs`, string(sid), string(raw))
+	return err
+}
+
+func (j *Journal) dirs(ctx context.Context, sid domain.SessionID) (dirs []string) {
+	var raw string
+	if j.db.QueryRowContext(ctx, `SELECT dirs FROM turn_dirs WHERE session_id=?`, string(sid)).Scan(&raw) == nil {
+		_ = json.Unmarshal([]byte(raw), &dirs)
+	}
+	return dirs
+}
+
+func (d *Daemon) serveTurnFile(ctx context.Context, c *websocket.Conn, msg protocol.WireMessage) {
+	var p protocol.TurnFileParams
+	reply := protocol.WireMessage{ID: msg.ID}
+	if err := json.Unmarshal(msg.Params, &p); err != nil || p.Path == "" || p.Offset < 0 {
+		reply.Error = &protocol.WireError{Code: -32602, Message: "path required"}
+	} else if res, err := d.turnFile(ctx, p); err != nil {
+		reply.Error = wireError(-32003, err)
+	} else {
+		reply.Result, _ = json.Marshal(res)
+	}
+	_ = d.writeWire(ctx, c, reply)
+}
+
+func (d *Daemon) turnFile(ctx context.Context, p protocol.TurnFileParams) (protocol.TurnFileResult, error) {
+	var out protocol.TurnFileResult
+	path, err := d.fileForOwner(ctx, p.SessionID, p.Path)
+	if err != nil {
+		return out, err
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return out, directoryError(err)
+	}
+	defer func() { _ = f.Close() }()
+	info, err := f.Stat()
+	switch {
+	case err != nil:
+		return out, directoryError(err)
+	case !info.Mode().IsRegular():
+		return out, say.Errorf("这是一个目录，不是文件")
+	case info.Size() > maxTurnFile:
+		return out, say.Errorf("文件有 %d MB，超过 %d MB 的不能从这里取，请到设备上拿", info.Size()>>20, int64(maxTurnFile>>20))
+	}
+	out = protocol.TurnFileResult{Name: filepath.Base(path), Size: info.Size(), Modified: info.ModTime()}
+	out.Data, err = io.ReadAll(io.NewSectionReader(f, p.Offset, fileChunk))
+	return out, err
+}
+
+// Executors point into a file as report.md:12 or report.md#L12.
+var fileLine = regexp.MustCompile(`(:\d+){1,2}$|#L\d+(-L?\d+)?$`)
+
+// fileForOwner finds a file an answer names. It has to be where that session
+// worked, or in a directory the owner opened on this device. Links that lead out
+// of there and anything hidden stay here: keys and settings live in hidden places.
+func (d *Daemon) fileForOwner(ctx context.Context, sid domain.SessionID, name string) (string, error) {
+	dirs := d.journal.dirs(ctx, sid)
+	name = inHome(name)
+	if !filepath.IsAbs(name) {
+		if len(dirs) == 0 {
+			return "", say.Errorf("这台设备没有记下那一轮在哪个目录里做，请到设备上找这个文件")
+		}
+		name = filepath.Join(dirs[0], name)
+	}
+	path, err := filepath.EvalSymlinks(name)
+	if errors.Is(err, os.ErrNotExist) {
+		path, err = filepath.EvalSymlinks(fileLine.ReplaceAllString(name, ""))
+	}
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return "", directoryError(err)
+	}
+	opened, _ := projectRoots(d.cfg.NodeDir)
+	found := path
+	if err != nil { // what is not there is refused the same way, or it could be asked for
+		dir, _ := filepath.EvalSymlinks(filepath.Dir(name))
+		found = filepath.Join(dir, filepath.Base(name))
+	}
+	for _, root := range append(dirs, opened...) {
+		if real, e := filepath.EvalSymlinks(root); e == nil {
+			root = real
+		}
+		rel, e := filepath.Rel(root, found)
+		if root == "/" || e != nil || !filepath.IsLocal(rel) || strings.Contains("/"+rel, "/.") && rel != "." {
+			continue
+		}
+		if err != nil {
+			return "", say.Errorf("设备上没有这个文件，可能已经改名或删掉了")
+		}
+		return path, nil
+	}
+	return "", say.Errorf("这个文件不在允许取用的目录里，请到设备上拿")
+}

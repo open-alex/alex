@@ -591,6 +591,8 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 		go d.serveJob(ctx, c, msg)
 	case protocol.MethodProjectProbe:
 		go d.serveProbe(ctx, c, msg)
+	case protocol.MethodTurnFile:
+		go d.serveTurnFile(ctx, c, msg)
 	case protocol.MethodNodeFSRead:
 		var p protocol.NodeFSReadParams
 		if err := json.Unmarshal(msg.Params, &p); err != nil {
@@ -967,6 +969,9 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 		}
 	}
 
+	if err := d.journal.recordDirs(ctx, p.SessionID, append([]string{cwd}, scopes...)); err != nil {
+		Log.Printf("%q did not note where %s works: %v", d.cfg.NodeName, p.SessionID, err)
+	}
 	path, err := ShortSocketPath(d.cfg.ShimSocketSeed + "|" + string(p.SessionID))
 	if err != nil {
 		fail(err)
