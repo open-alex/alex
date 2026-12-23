@@ -513,6 +513,9 @@ func runNodeCmd(ctx context.Context, cfg appConfig, args []string) error {
 			}
 		}
 		nodeID = cmp.Or(nodeID, nodeName, hn)
+		if tok == "" && pairTok == "" {
+			nodeID = spelledByHub(cfg.Home, nodeID)
+		}
 		nodeName = cmp.Or(nodeName, nodeID)
 		if nodeID == "" {
 			return fmt.Errorf("--node-id or --name required")
@@ -1210,6 +1213,27 @@ func startedBefore(home string) (ids []string) {
 		}
 	}
 	return ids
+}
+
+// spelledByHub is how the Hub spells the device in this folder. Most disks find the
+// folder by another spelling as well.
+func spelledByHub(home, id string) string {
+	nodes := filepath.Join(home, "nodes")
+	asked, err := os.Stat(filepath.Join(nodes, id))
+	if err != nil {
+		return id
+	}
+	names := []string{readLine(filepath.Join(nodes, id), "node_name")} // as it was paired last
+	devices, _ := os.ReadDir(nodes)
+	for _, d := range devices {
+		names = append(names, d.Name())
+	}
+	for _, name := range names {
+		if found, err := os.Stat(filepath.Join(nodes, name)); err == nil && os.SameFile(asked, found) {
+			return name
+		}
+	}
+	return id
 }
 
 // keepLogin writes down what a device needs to start by itself the next time.

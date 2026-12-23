@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/hub"
@@ -49,6 +50,7 @@ func serveAt(t *testing.T, addr, home string, flags ...string) station {
 	s.stop = start(t, func(ctx context.Context) error {
 		return runHubCmd(ctx, appConfig{Home: home}, append([]string{"serve", "--addr", addr, "--local-harnesses", "fake"}, flags...))
 	})
+	s.until("the Hub to answer", func() bool { return answers(t.Context(), s.url) })
 	return s
 }
 
@@ -437,6 +439,48 @@ func TestADeviceStartedWithoutANameIsTheOneCalledLikeThisComputer(t *testing.T) 
 	if left := readLine(filepath.Dir(token), "token"); left != laptop {
 		t.Error("the credentials of the laptop were overwritten")
 	}
+}
+
+// A computer was renamed, or paired by a name typed in another case. Most disks
+// find the folder all the same, and the Hub does not find the device.
+func TestADeviceWhoseFolderIsSpelledAnotherWayComesBack(t *testing.T) {
+	here, _ := os.Hostname()
+	spelled := strings.Map(func(r rune) rune {
+		if unicode.IsUpper(r) {
+			return unicode.ToLower(r)
+		}
+		return unicode.ToUpper(r)
+	}, here)
+	if spelled == here {
+		t.Skip("the name of this computer has only one spelling")
+	}
+	home, away := t.TempDir(), t.TempDir()
+	command(t, home, "init")
+	s := serve(t, home, "--local-node=false")
+	defer s.stop()
+	if err := keepLogin(filepath.Join(away, "nodes", spelled), map[string]string{"token": s.paired(spelled), "hub_url": s.url}); err != nil {
+		t.Fatal(err)
+	}
+	stop := s.up(away)
+	s.until("the device", func() bool { return s.connected(spelled) })
+	stop()
+
+	// Paired once more by the other spelling, it is a second device in the same folder.
+	other := t.TempDir()
+	for _, name := range []string{spelled + "-2", here + "-2"} {
+		var code struct {
+			Token string `json:"pairing_token"`
+		}
+		if err := httpDoJSON(t.Context(), http.MethodPost, s.url+"/api/v1/nodes/pair/tokens", map[string]string{"node_name": name}, &code); err != nil {
+			t.Fatal(err)
+		}
+		stop := s.up(other, "--name", name, "--pair-token", code.Token)
+		s.until(name, func() bool { return s.connected(name) })
+		stop()
+		s.until(name+" to go", func() bool { return !s.connected(name) })
+	}
+	defer s.up(other, "--name", here+"-2")()
+	s.until("the device paired last", func() bool { return s.connected(here + "-2") })
 }
 
 func TestALostTokenWithTheHubStoppedAsksToStartTheHub(t *testing.T) {
