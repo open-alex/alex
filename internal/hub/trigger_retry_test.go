@@ -708,9 +708,6 @@ func TestOwnerSpeaksBehindARunThatWaits(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			h, mac, id, thread := keptWaiting(t, "once")
 			mac.away()
-			if _, err := h.store.Writer().Exec(`UPDATE instructions SET item=json_set(item,'$.enqueued_at','2026-12-23T11:00:00Z') WHERE source='followup'`); err != nil {
-				t.Fatal(err) // its time is the real one, unlike what the test makes of the clock
-			}
 			tell(t, h, thread, "顺便列一下这周做了什么", nil)
 			if off {
 				if w := webCall(t, h, "PATCH", "/api/v1/triggers/"+string(id), map[string]any{"enabled": false}, nil); w.Code != http.StatusOK {
