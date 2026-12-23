@@ -83,6 +83,28 @@ func TestTheOwnerGetsAFileFromWhereTheTurnWorked(t *testing.T) {
 			t.Errorf("%s: %q, %q", path, why, res.Data)
 		}
 	}
+	// A session that worked in Alex's own directory, or in a hidden one.
+	tree := filepath.Join(d.cfg.NodeDir, "worktrees", "ses_t")
+	hidden := filepath.Join(work, ".ssh")
+	if err := os.MkdirAll(tree, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tree, "报告.md"), []byte("好了"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for sid, dir := range map[string]string{"n": d.cfg.NodeDir, "h": hidden, "t": tree} {
+		if err := d.journal.recordDirs(t.Context(), domain.SessionID("ses_"+sid), []string{dir}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range [][2]string{{"n", "node.txt"}, {"n", "worktrees/ses_t/报告.md"}, {"h", "id"}} {
+		if _, why := get(c[0], c[1], 0); !strings.Contains(why, "不在允许取用的目录里") {
+			t.Errorf("%v: %q", c, why)
+		}
+	}
+	if res, why := get("t", "报告.md", 0); why != "" || string(res.Data) != "好了" {
+		t.Error("from a worktree:", why)
+	}
 	if _, why := get("", "从零装修手册.html", 0); !strings.Contains(why, "没有记下") {
 		t.Error(why)
 	}

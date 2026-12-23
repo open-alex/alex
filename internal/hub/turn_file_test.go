@@ -67,8 +67,8 @@ func TestTheOwnerCanHaveTheFileATurnMade(t *testing.T) {
 	if err != nil || how != "attachment" || with["filename"] != "从零装修手册.html" || w.Header().Get("X-Content-Type-Options") != "nosniff" {
 		t.Fatalf("%v %v", w.Header(), err)
 	}
-	for path, want := range map[string]string{"./没有.html": "没有这个文件", "/etc/hosts": "不在允许取用的目录里"} {
-		if w := getFile(t, h, sid, path, nil); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), want) {
+	for path, want := range map[string]string{"./没有.html": "设备上没有这个文件", "/etc/hosts": "这个文件不在允许取用的目录里"} {
+		if w := getFile(t, h, sid, path, nil); w.Code != http.StatusConflict || !strings.HasPrefix(w.Body.String(), want) {
 			t.Errorf("%s: %d %s", path, w.Code, w.Body)
 		}
 	}

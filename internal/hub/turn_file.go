@@ -69,5 +69,9 @@ func whyNoFile(ctx context.Context, h *Hub, node domain.NodeID, err error) strin
 	if errors.Is(err, errNodeOffline) {
 		return say.T("文件在 %s 上，它现在不在线。等它连上后再取。", nameOfDevice(ctx, h, node))
 	}
+	var remote *protocol.WireError
+	if errors.As(err, &remote) && remote.Ours { // in the device's words, without which call it was
+		err = remote
+	}
 	return failureReason(ctx, h, err)
 }

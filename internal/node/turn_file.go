@@ -87,7 +87,8 @@ var fileLine = regexp.MustCompile(`(:\d+){1,2}$|#L\d+(-L?\d+)?$`)
 
 // fileForOwner finds a file an answer names. It has to be where that session
 // worked, or in a directory the owner opened on this device. Links that lead out
-// of there and anything hidden stay here: keys and settings live in hidden places.
+// of there, anything hidden and Alex's own data stay here: that is where keys
+// and settings live.
 func (d *Daemon) fileForOwner(ctx context.Context, sid domain.SessionID, name string) (string, error) {
 	dirs := d.journal.dirs(ctx, sid)
 	name = inHome(name)
@@ -110,12 +111,18 @@ func (d *Daemon) fileForOwner(ctx context.Context, sid domain.SessionID, name st
 		dir, _ := filepath.EvalSymlinks(filepath.Dir(name))
 		found = filepath.Join(dir, filepath.Base(name))
 	}
+	alex := inside(d.cfg.NodeDir, found)
 	for _, root := range append(dirs, opened...) {
-		if real, e := filepath.EvalSymlinks(root); e == nil {
-			root = real
+		rel := inside(root, found)
+		if root == "/" || rel == "" {
+			continue
 		}
-		rel, e := filepath.Rel(root, found)
-		if root == "/" || e != nil || !filepath.IsLocal(rel) || strings.Contains("/"+rel, "/.") && rel != "." {
+		// Alex's own data is no place to take from, but a worktree it made there is.
+		if at := inside(d.cfg.NodeDir, root); at != "" && at != "." {
+			if strings.Contains("/"+rel, "/.") {
+				continue
+			}
+		} else if alex != "" || strings.Contains(found, "/.") {
 			continue
 		}
 		if err != nil {
@@ -124,4 +131,18 @@ func (d *Daemon) fileForOwner(ctx context.Context, sid domain.SessionID, name st
 		return path, nil
 	}
 	return "", say.Errorf("这个文件不在允许取用的目录里，请到设备上拿")
+}
+
+// inside is the way from a directory to something in it, or "" if it is elsewhere.
+func inside(dir, path string) string {
+	if real, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = real
+	}
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		path = real
+	}
+	if rel, err := filepath.Rel(dir, path); err == nil && filepath.IsLocal(rel) {
+		return rel
+	}
+	return ""
 }
