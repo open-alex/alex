@@ -134,7 +134,7 @@ func TestOldPatrolRequestsAreWithdrawn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.expireApprovals(ctx)
+	h = restarted(t, h)
 	if p := board(t, h); len(p.Owner) != 0 {
 		t.Fatalf("waits for the owner: %+v", p.Owner)
 	}

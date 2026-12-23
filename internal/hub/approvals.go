@@ -252,6 +252,18 @@ func owed(ctx context.Context, h *Hub, sid domain.SessionID) []domain.Approval {
 	return out
 }
 
+// dropProposals withdraws what an older version put up for approval though nothing
+// would have happened after it. Nobody makes these any more.
+func dropProposals(ctx context.Context, h *Hub) error {
+	pending, err := h.store.ListApprovals(ctx, string(domain.ApprovalPending))
+	for _, a := range pending {
+		if a.Kind == ApprovalKindRSIProposal && err == nil {
+			_, err = h.store.ExpireApproval(ctx, a.ID, a.Status, "timeout", h.now())
+		}
+	}
+	return err
+}
+
 // Expiry also releases adapters waiting for a decision when no UI is open.
 // Requests left behind by a turn that stopped elsewhere are swept here too.
 func (h *Hub) expireApprovals(ctx context.Context) {
@@ -263,8 +275,6 @@ func (h *Hub) expireApprovals(ctx context.Context) {
 	for _, a := range pending {
 		sess, err := h.store.GetSession(ctx, a.SessionID)
 		switch {
-		case a.Kind == ApprovalKindRSIProposal:
-			_, _ = h.store.ExpireApproval(ctx, a.ID, a.Status, "timeout", now)
 		case err == nil && errors.Is(stoppedBefore(ctx, h, sess.ID), store.ErrStopped):
 			retireApprovals(ctx, h, sess.ID, domain.SessionInterrupted)
 		case !now.Before(a.ExpiresAt):
