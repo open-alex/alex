@@ -158,7 +158,7 @@ test("飞书里派不出去时，原消息下写明原因和下一步，弄好�
     const task = "帮我看下线上告警";
     expect((await inbound("om_lost", task)).thread_id).toBeFalsy();
     expect(replies("om_lost")).toEqual([
-      "没发出去：现在没有在线的设备能做这件事。请到网页看看设备上的助手装好、登录了没有，弄好后再发一次。",
+      "没发出去：local 上没有装 Codex。装好后再发一次，或者换一个执行器。",
     ]);
     await inbound("om_group", "发布到哪一步了", true);
     expect(replies("om_group")).toEqual(["这条没有处理成功，请稍后再试。"]);
