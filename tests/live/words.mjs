@@ -49,6 +49,11 @@ const steps = [
     await say(t, "chat/send", text, seen.goal);
     const got = await after(t, seen.goal, from);
     if (!got.receipt.includes("已登记等待")) return pass(false, got.note);
+    if (seen.brief) {
+      const item = (await read(t, "progress")).waiting.find(i => i.mission_id === got.d.thread.MissionID);
+      await t.api(`missions/${item.mission_id}/cancel-wait`, { generation: item.generation });
+      return pass(true, got.note + "；登记后就取消了，没有等它到点");
+    }
     const woke = await until("到点自己接着做", 240, async () => {
       const d = await thread(t, seen.goal);
       return d.messages.some(m => m.SenderID === "hub-control") && !["running", "starting", "queued"].includes(d.session?.Status) && d;
@@ -96,7 +101,8 @@ const good = {
 // 额度和登录的提示：看到就停，剩下的都不跑。
 const quota = /usage limit|rate.?limit|quota|额度|限流|too many requests|429|please (log ?in|login)|not logged in|authentication/i;
 
-const args = process.argv.slice(2), standin = args.includes("--stand-in");
+const args = process.argv.slice(2), standin = args.includes("--stand-in"), brief = args.includes("--no-wake");
+const chosen = steps.filter(([id]) => !steps.some(([each]) => args.includes(each)) || args.includes(id));
 const clis = Object.keys(names).filter(cli => !args.some(a => a in names) || args.includes(cli));
 const cap = standin ? 99 : Number(process.env.LIVE_TURNS);
 if (!standin && (process.env.ALEX_LIVE_CLI !== "1" || !(cap > 0))) {
@@ -120,7 +126,7 @@ let live, stopped = "";
 for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => { stopped = "手动停了"; live?.close(); });
 for (const cli of clis) {
   const real = standin ? "" : process.env.PATH.split(":").map(p => join(p, cli)).find(p => existsSync(p) && statSync(p).isFile());
-  const seen = {};
+  const seen = { brief };
   let out = stopped || (!standin && !real ? "这台设备没有安装" : "");
   if (!out) {
     live = await open({ binary, cli, records, ledger, cap, login: standin ? "" : process.env.HOME,
@@ -128,7 +134,7 @@ for (const cli of clis) {
     await live.start().catch(e => (out = `Alex 没起来：${e.message}。${live.tail()}`));
   }
   try {
-    for (const [id, text, run] of steps) {
+    for (const [id, text, run] of chosen) {
       let got = { state: "没跑", detail: out || stopped };
       if (!got.detail && (id === "wait" || id === "done") && !seen.goal) got.detail = "前面那句没有留下对话";
       if (!got.detail) got = await run(live, seen, text).catch(e => ({ state: "没过", detail: "中途断了：" + e.message }));
