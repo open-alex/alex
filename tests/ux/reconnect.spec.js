@@ -674,6 +674,13 @@ test("实时更新悄悄断了，叫停以后，写到一半的那段只有存�
   expect(words.length).toBeGreaterThan(3);
   const [stream] = site.live;
   stream.silence();
+  // The page looks once the stop is answered. By then the turn is over and its last words are stored.
+  await page.route("**/interrupt", async (r) => {
+    const response = await r.fetch();
+    const read = async () => (await (await page.request.get(site.origin + "/api/v1/threads/" + page.url().split("/").at(-1))).json()).messages.at(-1).SenderType;
+    await expect.poll(read).toBe("system");
+    await r.fulfill({ response });
+  });
   await button(page, "停止执行").click();
   await expect(page.locator("[data-system-notice]")).toHaveText("已停止。");
   await expect(page.locator("[data-turn-answer]").filter({ hasText: words })).toHaveCount(1);
