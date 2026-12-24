@@ -288,7 +288,7 @@ func TestWhatCannotBeLookedUpBeginsWithLess(t *testing.T) {
 	const words = "把旧的都删了"
 	for name, tc := range map[string]struct {
 		spoil func(w *tierDesk, id domain.ThreadID)
-		want  []domain.PermissionMode // empty if it does not begin
+		says  string // empty if it begins
 	}{
 		"a lot was said since": {func(w *tierDesk, id domain.ThreadID) {
 			th := mustThread(w.T, w.h, id)
@@ -297,14 +297,14 @@ func TestWhatCannotBeLookedUpBeginsWithLess(t *testing.T) {
 					w.Fatal(err)
 				}
 			}
-		}, []domain.PermissionMode{domain.PermDefault}},
+		}, ""},
 		"the sentence is gone": {func(w *tierDesk, _ domain.ThreadID) {
 			w.change("PRAGMA foreign_keys=OFF")
 			w.change("DELETE FROM messages WHERE content=?", words)
-		}, []domain.PermissionMode{domain.PermDefault, ""}},
+		}, "没能核对你现在允许到哪一档，这一轮没有开始。再说一次就行。"},
 		"what runs there cannot be read": {func(w *tierDesk, _ domain.ThreadID) {
 			w.change("UPDATE instructions SET item=json_set(item,'$.last_answer','?') WHERE delivery='queued'")
-		}, []domain.PermissionMode{domain.PermDefault, ""}},
+		}, "没能核对你现在允许到哪一档，这一轮没有开始。再说一次就行。"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -320,16 +320,12 @@ func TestWhatCannotBeLookedUpBeginsWithLess(t *testing.T) {
 			inSettings(t, w.h, "default")
 			tc.spoil(w, id)
 			w.mac.done(busy)
-			if tc.want[len(tc.want)-1] != "" {
-				wantTurn(t, w.next(), words, tc.want[0])
+			if tc.says == "" {
+				wantTurn(t, w.next(), words, domain.PermDefault)
 				return
 			}
-			time.Sleep(300 * time.Millisecond)
-			for n := w.seen + 1; n <= w.mac.count(protocol.MethodDispatchCommand); n++ {
-				if cmd := w.mac.dispatched(n); cmd.PermissionMode != tc.want[0] {
-					t.Errorf("%q runs in %s", cmd.UserPrompt, cmd.PermissionMode)
-				}
-			}
+			waitForCondition(t, 3*time.Second, func() bool { return strings.Contains(openThread(t, w.h, id).said(), tc.says) }, "the conversation to say why it does not begin")
+			w.mac.noMore(w.seen)
 		})
 	}
 }
