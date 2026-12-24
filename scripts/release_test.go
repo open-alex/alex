@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -42,6 +43,15 @@ func TestMain(m *testing.M) {
 	dir, err := os.MkdirTemp("", "alex-release-")
 	if err == nil {
 		built.dir = dir
+		stopped := make(chan os.Signal, 1)
+		signal.Notify(stopped, syscall.SIGHUP, syscall.SIGINT, syscall.SIGTERM)
+		go func() { // whoever stops the run halfway has nothing to clean up
+			<-stopped
+			for clearAway(dir) != nil {
+				time.Sleep(50 * time.Millisecond)
+			}
+			os.Exit(1)
+		}()
 		err = buildPrograms()
 	}
 	code := 1
@@ -52,6 +62,42 @@ func TestMain(m *testing.M) {
 	}
 	_ = os.RemoveAll(dir)
 	os.Exit(code)
+}
+
+// clearAway ends every program that still runs from a directory and deletes it.
+func clearAway(dir string) error {
+	inside := func(args []string) bool { // the program itself, or the script that a shell runs
+		return slices.ContainsFunc(args[:min(2, len(args))], func(arg string) bool { return strings.HasPrefix(arg, dir+"/") })
+	}
+	for {
+		left, err := processes(inside)
+		if err != nil {
+			return err
+		}
+		if len(left) == 0 {
+			return os.RemoveAll(dir)
+		}
+		for pid := range left {
+			_ = syscall.Kill(pid, syscall.SIGKILL)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// processes is what was started with arguments like these.
+func processes(like func(args []string) bool) (map[int][]string, error) {
+	all, err := exec.Command("ps", "-axww", "-o", "pid=,args=").Output()
+	if err != nil {
+		return nil, err
+	}
+	found := map[int][]string{}
+	for line := range strings.Lines(string(all)) {
+		args := strings.Fields(line)
+		if pid, err := strconv.Atoi(args[0]); err == nil && like(args[1:]) {
+			found[pid] = args[1:]
+		}
+	}
+	return found, nil
 }
 
 func buildPrograms() error {
@@ -175,6 +221,18 @@ func newStation(t *testing.T) *station {
 	address := testprog.Address(t) // stays its own while its Hub is down
 	s := &station{T: t, python: "python3", dir: dir, home: filepath.Join(dir, "home"), program: filepath.Join(dir, "bin", "alex"),
 		records: filepath.Join(dir, "records"), services: filepath.Join(dir, "services"), url: "http://" + address}
+	t.Cleanup(func() {
+		if t.Failed() {
+			for _, name := range []string{"calls", label + "hub.log", label + "node.log"} {
+				raw, _ := os.ReadFile(filepath.Join(s.services, name))
+				t.Logf("%s:\n%s", name, raw)
+			}
+		}
+		// Its programs and copies take up to a few hundred MB, and there are many stations.
+		if err := clearAway(dir); err != nil {
+			t.Error(err)
+		}
+	})
 	for _, sub := range []string{"bin", "fake", "services", "agents", "user"} {
 		if err := os.Mkdir(filepath.Join(dir, sub), 0o700); err != nil {
 			t.Fatal(err)
@@ -219,21 +277,6 @@ func newStation(t *testing.T) *station {
 	}
 	_ = db.Close()
 
-	t.Cleanup(func() {
-		pids, _ := filepath.Glob(filepath.Join(s.services, "*.pid"))
-		for _, file := range pids {
-			raw, _ := os.ReadFile(file)
-			if pid, err := strconv.Atoi(strings.TrimSpace(string(raw))); err == nil && pid > 1 {
-				_ = syscall.Kill(pid, syscall.SIGTERM)
-			}
-		}
-		if t.Failed() {
-			for _, name := range []string{"calls", label + "hub.log", label + "node.log"} {
-				raw, _ := os.ReadFile(filepath.Join(s.services, name))
-				t.Logf("%s:\n%s", name, raw)
-			}
-		}
-	})
 	for _, name := range []string{"hub", "node"} {
 		s.must("launchctl", "bootstrap", "gui/0", filepath.Join(dir, "agents", label+name+".plist"))
 	}
@@ -397,7 +440,9 @@ func (s *station) write(name, body string) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		s.Fatal(err)
 	}
-	if err := testprog.WriteFile(path, []byte(body), 0o700); err != nil {
+	// Not into the file that is there: it may be running, or be another name of a
+	// program that every test uses.
+	if err := errors.Join(testprog.WriteFile(path+".new", []byte(body), 0o700), os.Rename(path+".new", path)); err != nil {
 		s.Fatal(err)
 	}
 }
@@ -468,7 +513,9 @@ func (s *station) run(kill string, command ...string) (string, error) {
 // ends without an answer that time.
 func (s *station) asksInTheMiddle(when string) {
 	s.Helper()
-	s.write("bin/the-program", s.read("bin/alex"))
+	if err := os.Rename(s.program, filepath.Join(s.dir, "bin", "the-program")); err != nil {
+		s.Fatal(err)
+	}
 	s.write("bin/alex", fmt.Sprintf(`#!/bin/sh
 if [ "$1" = version ] && { %s; } 2>/dev/null; then
 	"$FAKE_SIGNALS" $PPID HUP
@@ -487,7 +534,6 @@ func (s *station) evidence(program, commit string) string {
 	}
 	name := "evidence-" + filepath.Base(program) + "-" + commit[:8]
 	for file, content := range map[string]string{
-		"alex":                    string(body),
 		"build.log":               fmt.Sprintf("alex 3.0.1 (protocol=1, commit=%s)\n%x  bin/alex\n", commit, sha256.Sum256(body)),
 		"lint.log":                "0 issues.\n",
 		"eval.log":                "Eval Compare: PASS (pass_delta=+0.00%)\n",
@@ -498,6 +544,11 @@ func (s *station) evidence(program, commit string) string {
 		"local/report/index.html": "<html>",
 	} {
 		s.write(filepath.Join(name, file), content)
+	}
+	copied := filepath.Join(s.dir, name, "alex")
+	_ = os.Remove(copied)
+	if err := os.Link(program, copied); err != nil {
+		s.Fatal(err)
 	}
 	return filepath.Join(s.dir, name)
 }
@@ -1458,7 +1509,6 @@ func TestReleaseCleansUpAKilledTrial(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
 	if copies, _ := filepath.Glob(filepath.Join(s.records, "*", "trial", "home", "alex.db")); len(copies) != 1 || syscall.Kill(pid, 0) != nil {
 		t.Fatalf("nothing was left to clean up: %v", copies)
 	}
@@ -1783,27 +1833,13 @@ func TestReleaseInAWindowThatIsClosed(t *testing.T) {
 // gone waits until no process has this among its arguments.
 func (s *station) gone(argument string) {
 	s.Helper()
-	var left string
-	for end := time.Now().Add(2 * time.Minute); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
-		all, err := exec.Command("ps", "-axww", "-o", "pid=,args=").Output()
-		if err != nil {
-			s.Fatal(err)
-		}
-		left = ""
-		for _, line := range strings.Split(string(all), "\n") {
-			if strings.Contains(line, argument) {
-				left += line + "\n"
-			}
-		}
-		if left == "" {
-			return
-		}
+	with := func(args []string) bool { return slices.Contains(args, argument) }
+	left, err := processes(with)
+	for end := time.Now().Add(2 * time.Minute); len(left) > 0 && time.Now().Before(end); left, err = processes(with) {
+		time.Sleep(100 * time.Millisecond)
 	}
-	s.Errorf("the script did not come to an end by itself:\n%s", left)
-	for _, line := range strings.Split(strings.TrimSpace(left), "\n") {
-		if pid, err := strconv.Atoi(strings.Fields(line)[0]); err == nil && pid > 1 {
-			_ = syscall.Kill(pid, syscall.SIGKILL)
-		}
+	if err != nil || len(left) > 0 {
+		s.Errorf("the script did not come to an end by itself: %v %v", left, err)
 	}
 }
 
