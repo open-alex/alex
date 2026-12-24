@@ -28,6 +28,7 @@ type mockFeishuCall struct {
 	Path   string
 	Query  string
 	Body   string
+	App    string // whose message it is
 }
 
 type mockFeishuOpenAPI struct {
@@ -121,6 +122,7 @@ func newMockFeishuOpenAPI(t *testing.T) *mockFeishuOpenAPI {
 			Path:   r.URL.Path,
 			Query:  r.URL.RawQuery,
 			Body:   bodyStr,
+			App:    strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer t_"),
 		})
 		m.mu.Unlock()
 
@@ -132,7 +134,11 @@ func newMockFeishuOpenAPI(t *testing.T) *mockFeishuOpenAPI {
 		}
 		switch {
 		case r.URL.Path == "/open-apis/auth/v3/tenant_access_token/internal":
-			_, _ = w.Write([]byte(`{"code":0,"msg":"ok","tenant_access_token":"t_mock_tok","expire":7200}`))
+			var in struct {
+				App string `json:"app_id"`
+			}
+			_ = json.Unmarshal(raw, &in)
+			_ = json.NewEncoder(w).Encode(map[string]any{"code": 0, "msg": "ok", "tenant_access_token": "t_" + in.App, "expire": 7200})
 
 		case r.URL.Path == "/open-apis/bot/v3/info" && m.botInfoFail:
 			w.WriteHeader(http.StatusBadGateway)

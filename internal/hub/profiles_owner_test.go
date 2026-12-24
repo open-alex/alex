@@ -2,6 +2,7 @@ package hub
 
 import (
 	"encoding/json"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -222,6 +223,7 @@ func TestTheCardsOfASecondBotTakeHisAnswer(t *testing.T) {
 
 	h.handleNodeEvent(ctx, protocol.NodeEventParams{SessionID: cmd.SessionID, EventType: protocol.EventSessionError, Payload: mustJSON(t, ending(cmd, map[string]any{"message": "构建失败"}))})
 	waitForCondition(t, 5*time.Second, func() bool { return h.feishuLive.running(cmd.SessionID) == nil }, "the turn to end")
+	shown("om_1", `"action":"retry"`)
 	p.town.taps(t, app, "ou_me_dev1", map[string]any{"action": "retry", "thread_id": string(cmd.ThreadID)})
 	again := nextDispatch(t, cmds)
 	if again.ThreadID != cmd.ThreadID || again.UserPrompt != "清理一下目录" || !strings.Contains(again.PrefixBlock, "支付答疑的口气") {
@@ -242,13 +244,9 @@ func TestTheCardsOfASecondBotTakeHisAnswer(t *testing.T) {
 	}
 	finishReply(t, h, next)
 	waitForCondition(t, 5*time.Second, func() bool { cards, _ := p.mock.repliesTo("om_2"); return len(cards) > 1 }, "the answer under his message")
-	rows, err := h.store.ListOutbox(ctx, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, row := range rows {
-		if !strings.Contains(row.PayloadJSON, `"bot_scope":"`+feishuOwnerBinding(domain.FeishuConfig{Mode: "ws", Brand: "feishu", AppID: app, OwnerOpenID: "ou_me_dev1"})) && !strings.HasPrefix(row.IdempotencyKey, noticePrefix) {
-			t.Fatalf("answered by another bot: %+v", row)
+	for _, c := range p.mock.snapshotCalls() {
+		if c.Method != http.MethodGet && c.App != "" && c.App != app {
+			t.Fatalf("%s answered for it: %+v", c.App, c)
 		}
 	}
 }

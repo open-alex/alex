@@ -986,8 +986,9 @@ func TestVerifiedOwnerBinding(t *testing.T) {
 	}
 }
 
-// Group chats, other people and other bots are not the owner. Neither the
-// owner's own DM nor the private site may enter delivery yet.
+// Whichever bot he writes to in private, he is the owner. Group chats and other
+// people are not. Neither the owner's own DM nor the private site may enter
+// delivery yet.
 func TestOtherSendersInFeishuAndDeliveryScope(t *testing.T) {
 	h, cmds := ownerSite(t)
 	ctx := t.Context()
@@ -1012,7 +1013,8 @@ func TestOtherSendersInFeishuAndDeliveryScope(t *testing.T) {
 		{"群聊", FeishuInboundEvent{ChatID: "oc_group", ChatType: "group", SenderID: "ou_owner", ownerBinding: dm, IsMention: true}, false},
 		{"别人的私聊", FeishuInboundEvent{ChatID: "oc_other", ChatType: "p2p", SenderID: "ou_other", ownerBinding: dm}, false},
 		{"没有核验过的私聊", FeishuInboundEvent{ChatID: "oc_dm", ChatType: "p2p", SenderID: "ou_owner"}, false},
-		{"别的机器人的私聊", FeishuInboundEvent{ChatID: "oc_bot", ChatType: "p2p", SenderID: "ou_owner", ownerBinding: feishuOwnerBinding(botCfg), bot: bot}, false},
+		{"别的机器人的私聊", FeishuInboundEvent{ChatID: "oc_bot", ChatType: "p2p", SenderID: "ou_owner", ownerBinding: feishuOwnerBinding(botCfg), bot: bot}, true},
+		{"别的机器人没有核验过的私聊", FeishuInboundEvent{ChatID: "oc_bot", ChatType: "p2p", SenderID: "ou_owner", bot: bot}, false},
 		{"别的机器人的群", FeishuInboundEvent{ChatID: "oc_group", ChatType: "group", SenderID: "ou_owner", ownerBinding: dm, IsMention: true, bot: bot}, false},
 	} {
 		at := ""

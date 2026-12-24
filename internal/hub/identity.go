@@ -25,6 +25,7 @@ func personaStyle(per domain.Persona) string {
 // voiceOf is how a conversation is talked in. It keeps its own wherever the
 // owner goes on with it, or it would have to begin again each time. One that
 // began with a bot takes on what the profile of that bot has become since.
+// Whom he asks for by name on the page is for that one sentence.
 func voiceOf(ctx context.Context, h *Hub, req SendRequest, asked domain.Persona) (domain.Persona, error) {
 	if req.ThreadID == "" {
 		return asked, nil
@@ -33,10 +34,13 @@ func voiceOf(ctx context.Context, h *Hub, req SendRequest, asked domain.Persona)
 	if err != nil || th.PersonaID == "" || th.PersonaID == asked.ID {
 		return asked, err
 	}
-	if req.PersonaName != "" && !pageConversation(ctx, h, req, th) {
+	switch {
+	case req.PersonaName == "" || pageConversation(ctx, h, req, th):
+		return h.store.GetPersona(ctx, th.PersonaID)
+	case req.feishuRoute != nil:
 		return asked, h.store.SetThreadPersona(ctx, th.ID, asked.ID)
 	}
-	return h.store.GetPersona(ctx, th.PersonaID)
+	return asked, nil
 }
 
 // A connector establishes the binding from the SDK sender, never from message
