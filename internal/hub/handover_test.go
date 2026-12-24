@@ -1103,6 +1103,66 @@ func TestStopNamesWhatHeTookBack(t *testing.T) {
 	}
 }
 
+// While a piece works in the directory of the conversation he handed the work over in,
+// what he says there is heard at once. He may want to call something off. That sentence
+// only reads, and nothing else about the conversation changes.
+func TestHeIsHeardWhileAPieceHasTheDirectory(t *testing.T) {
+	repo := map[string]string{"cwd": "/work/site"}
+	for name, tier := range map[string]string{"没有选权限": "", "每次都带着权限": string(domain.PermAuto)} {
+		t.Run(name, func(t *testing.T) {
+			d := newOpenDesk(t)
+			ctx := t.Context()
+			d.broken("改首页文案", repo)
+			no := d.broken("更新 CHANGELOG", nil)
+			d.broken("写一页说明", nil)
+			id, _ := d.handOver("", func(t *testing.T, h *Hub, _ domain.ThreadID, text string) SendResult {
+				return chat(t, h, text, withCC(repo))
+			}, nil)
+			before, err := d.h.store.GetLatestSessionByThread(ctx, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			first, second := d.carries(), d.next()
+			d.mac.works(first, "a")
+			d.mac.works(second, "b")
+			says := func(text string) protocol.DispatchCommandParams {
+				t.Helper()
+				tell(t, d.h, id, text, map[string]any{"permission_mode": tier})
+				return d.next()
+			}
+			for _, text := range []string{"现在到哪了", "CHANGELOG 那件先不做了"} { // the second one no less than the first
+				cmd := says(text)
+				if cmd.PermissionMode != domain.PermPlan || cmd.SessionID != before.ID || !strings.Contains(cmd.UserPrompt, "这一轮只读") {
+					t.Fatalf("%s in %s, not %s\n%s", cmd.PermissionMode, cmd.SessionID, before.ID, cmd.UserPrompt)
+				}
+				d.mac.works(cmd, "his")
+				if strings.HasPrefix(text, "CHANGELOG") {
+					asks(t, d.h, cmd, map[string]any{"action": "cancel_wait", "mission_id": mustThread(t, d.h, no).MissionID})
+				} else if _, refused := calls(t, d.h, cmd, "alex_kb_write", map[string]any{"title": "x", "content": "y"}); refused == "" {
+					t.Fatal("a sentence that only reads may write")
+				}
+				d.finishes(cmd, "好。")
+			}
+			if told := systemSays(t, d.h, id, "hub"); !strings.Contains(strings.Join(told, "\n"), "这一轮不等它，只看不改，这条对话仍是「自动」") {
+				t.Fatalf("%q", told)
+			}
+			for _, cmd := range []protocol.DispatchCommandParams{first, second} {
+				if threadOf(t, d.h, cmd) == no {
+					d.mac.killed(cmd)
+				} else {
+					d.finishes(cmd, "好了。")
+				}
+			}
+			d.finishes(d.carries(), "好了。")
+			d.over(id)
+			// Then it is as he left it.
+			if cmd := says("把标题也改了"); cmd.PermissionMode != domain.PermAuto || cmd.SessionID != before.ID || strings.Contains(cmd.UserPrompt, "这一轮只读") {
+				t.Fatalf("%s in %s\n%s", cmd.PermissionMode, cmd.SessionID, cmd.UserPrompt)
+			}
+		})
+	}
+}
+
 // It ends after half a day, and at the daily limit, and says why.
 func TestAHandoverHasItsLimits(t *testing.T) {
 	for _, why := range []string{"时间", "花费"} {

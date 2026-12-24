@@ -463,6 +463,21 @@ func mends(ctx context.Context, h *Hub, mid domain.MissionID) bool {
 	return i < 0 || !c.Run.Items[i].Off && c.Run.Why == "" && whyEnough(ctx, h, *c.Run) == ""
 }
 
+// readsMeanwhile lets the owner be heard in the conversation he handed the work over in
+// while a piece has the directory of that conversation to itself. He may want to call it
+// off, so this one sentence only gets to read and waits for nobody.
+func readsMeanwhile(ctx context.Context, h *Hub, req *SendRequest, last domain.Session, node domain.NodeID, dir string) bool {
+	if req.reading != nil || req.missionItemID != "" || req.PermissionMode == domain.PermPlan || !h.slots.taken(node, dir, last.ID) {
+		return false
+	}
+	if at, _, on := goingOn(ctx, h); !on || at != last.ThreadID {
+		return false
+	}
+	req.reading, req.PermissionMode = &reading{busy: true, left: req.PermissionMode}, domain.PermPlan
+	req.modelPrompt += "\n\n[Alex] 本人交给 Alex 接着做的还没过完，其中一件正占着这个目录，所以这一轮只读，不用等它。他要停下整批、去掉一件或者点名接着做哪件，照常用 " + ownerRequestTool + "，" + renewAllowed + "。他要改文件的，如实说这一轮改不了：等这批过完再说一次，或者新开一条对话说。"
+	return true
+}
+
 // callOffHandover ends the handover of a conversation, or whichever is under way if none
 // is named, and says so. What runs is stopped, and nothing else begins.
 func callOffHandover(ctx context.Context, h *Hub, tid domain.ThreadID) (note string, err error) {
@@ -708,7 +723,11 @@ func askedToTakeOver(ctx context.Context, c *ownerCall) (string, error) {
 
 // whatFollows tells the model what is not its to do after a request.
 func whatFollows(action string) string {
-	if action != "take_over" {
+	switch action {
+	case "take_over":
+	case "later":
+		return "这件只是记下，现在不要动手做它，也不用再写进长期记忆。"
+	default:
 		return ""
 	}
 	return "名单本人已经看到了，不要再列一遍，一句话收尾。名单里的事由 Alex 一件件派下去，你不用动手，也不要自己去做其中任何一件。本人要停下整批，用 cancel_wait 加 everything；只去掉一件，用 cancel_wait 加 mission_id。他点名要接着做「先不动」里的某一件，再用 take_over 加 mission_id，一次一件。mission_id 写那一行链接末尾的编号，事项或者对话的都行。他答了要算多久以内的，再用 take_over，seconds 写往回多少秒，全部就写 315360000。"

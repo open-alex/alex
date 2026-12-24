@@ -180,7 +180,7 @@ func (g *MCPGateway) Handle(ctx context.Context, req protocol.MCPProxyRequest) p
 		allow,
 		sess.ScopeRoots,
 		protocol.ToolPolicyContext{
-			ReadOnly:         sess.PermissionMode == domain.PermPlan && (req.ToolName != ownerRequestTool || !mayRenew(ctx, g.hub, sess)),
+			ReadOnly:         sess.PermissionMode == domain.PermPlan && (req.ToolName != ownerRequestTool || !mayAsk(ctx, g.hub, sess)),
 			TrustDomain:      trustDomain,
 			ChatPersonaAllow: chatPersonaAllow,
 		},

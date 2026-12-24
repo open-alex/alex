@@ -673,6 +673,9 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		}
 	}
 	owner := !external && h.verifiedOwner(ctx, req.ownerBinding)
+	if owner && priorSess != nil && place == (ownPlace{}) && readsMeanwhile(ctx, h, &req, *priorSess, node.ID, cmp.Or(exclusiveKey, WorkdirLockKey(node.ID, workdir))) {
+		exclusiveKey = ""
+	}
 	said := saidAt(req)
 	ownerDM := owner && said == "feishu"
 	ownerBrowser := owner && said == "web"

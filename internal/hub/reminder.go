@@ -121,15 +121,16 @@ func ownWake(ctx context.Context, h *Hub, turn store.SpokenTurn) (store.SpokenTu
 	return turn, q, err == nil && turn.Entry != ""
 }
 
-// mayRenew tells whether a session is in such a turn. It may only read there, and
-// putting the same thing off again changes nothing.
-func mayRenew(ctx context.Context, h *Hub, sess domain.Session) bool {
+// mayAsk tells whether a session that may only read can still ask Alex for something:
+// to put the same thing off again, which changes nothing, or what the owner says while
+// it only reads because the directory is taken, see readsMeanwhile.
+func mayAsk(ctx context.Context, h *Hub, sess domain.Session) bool {
 	turn, err := h.store.SpokenTurn(ctx, sess.ID)
 	if err != nil {
 		return false
 	}
 	_, _, ok := ownWake(ctx, h, turn)
-	return ok
+	return ok || turn.Entry != "" && asLeft(ctx, h, sess) != domain.PermPlan
 }
 
 // renew puts the thing a wake was for off once more, for "every two minutes until

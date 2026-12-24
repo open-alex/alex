@@ -4448,10 +4448,6 @@ msgstr "已等到"
 msgid "已纠正，旧版仅供追溯"
 msgstr "已纠正，旧版仅供追溯"
 
-#: src/components/chat/HandoverCard.tsx
-msgid "已经收尾"
-msgstr "已经收尾"
-
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "已经有一台叫「{name}」的设备在线，换个名字"
 msgstr "已经有一台叫「{name}」的设备在线，换个名字"
@@ -5459,6 +5455,10 @@ msgid "接着说"
 msgstr "接着说"
 
 #: src/pages/ChatPage.tsx
+msgid "接着说，不用等这些做完…"
+msgstr "接着说，不用等这些做完…"
+
+#: src/pages/ChatPage.tsx
 msgid "接着说，它马上就能听到…"
 msgstr "接着说，它马上就能听到…"
 
@@ -5813,6 +5813,10 @@ msgstr "改用 {other}"
 #: src/pages/ChannelsPage.tsx
 msgid "改用手动填写"
 msgstr "改用手动填写"
+
+#: src/components/chat/HandoverCard.tsx
+msgid "放了很久的这些，还做不做"
+msgstr "放了很久的这些，还做不做"
 
 #: src/components/chat/CopyNotice.tsx
 #: src/components/chat/WorktreeDrawer.tsx
@@ -7318,10 +7322,6 @@ msgstr "没填模型"
 #: src/shell/Shell.tsx
 msgid "没填账号"
 msgstr "没填账号"
-
-#: src/components/chat/HandoverCard.tsx
-msgid "没完成的过了一遍"
-msgstr "没完成的过了一遍"
 
 #: src/pages/FeishuAccess.tsx
 msgid "没打开，@ 它没有反应"

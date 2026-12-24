@@ -294,6 +294,9 @@ func ownTier(ctx context.Context, h *Hub, req SendRequest, id domain.ThreadID) s
 	if req.missionItemID != "" && req.PermissionMode == domain.PermPlan && req.reading == nil || req.switchedFrom != "" || req.PermissionMode == there {
 		return ""
 	}
+	if req.reading != nil && req.reading.busy {
+		return say.T("名单里有一件正在这个目录里做。这一轮不等它，只看不改，这条对话仍是「%s」。", tierName(there))
+	}
 	return say.T("这一轮按「%s」执行，这条对话仍是「%s」。", tierName(req.PermissionMode), tierName(there))
 }
 

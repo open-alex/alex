@@ -37,6 +37,7 @@ for (const width of [1440, 390]) {
     const list = page.locator("[data-handover]");
     const group = (state) => list.locator(`[data-handover-group=${state}]`);
     await expect(list).toContainText("正在接着做没完成的");
+    await expect(page.locator("textarea:visible")).toHaveAttribute("placeholder", /不用等这些做完/); // nothing runs here itself
     await expect(group("queued")).toContainText("清理旧分支");
     await capture(page, "list");
 
@@ -54,8 +55,9 @@ for (const width of [1440, 390]) {
     await capture(page, "under-way");
 
     await list.getByRole("button", { name: "停止", exact: true }).click();
-    await expect(list).toContainText("已经收尾", { timeout: 20_000 });
     const last = receipt.last();
+    await expect(last).toContainText("你叫停了", { timeout: 20_000 });
+    await expect(list).toHaveCount(0); // the receipt has it all
     for (const part of ["你叫停了", "做了一轮，等你看 · 1", "没做成 · 1", "停下了 · 3", "没轮到 · 1", "没动 · 1"]) await expect(last).toContainText(part);
     await last.scrollIntoViewIfNeeded();
     await capture(page, "receipt");
@@ -68,23 +70,22 @@ for (const width of [1440, 390]) {
     await page.reload();
     await expect(receipt).toHaveCount(2);
     expect(await receipt.last().innerText()).toBe(said);
-    await expect(list).toContainText("已经收尾");
+    await expect(list).toHaveCount(0);
     await expect(page.getByRole("button", { name: "停止执行" })).toHaveCount(0);
     await page.waitForTimeout(11_000); // two more looks at what could begin
     expect(await steps()).toEqual(before);
 
-    await list.locator("summary").click();
-    await group("answered").getByRole("link", { name: "核对附件" }).click();
+    await receipt.last().getByRole("link", { name: "核对附件" }).click();
     await expect(page.locator("main")).toContainText("只做一轮，做完等你看");
     await expect(page.locator("[data-came-from]")).toContainText("没完成的都做掉");
     expect(await wide(page)).toBeLessThanOrEqual(1);
     await capture(page, "one-piece");
     await page.locator("[data-came-from]").click();
-    await expect(list).toBeVisible();
+    await expect(receipt.last()).toBeVisible();
   });
 }
 
-test("说完就离开，回来时已经做完，要批准的那件还等着，批准后名单跟着变", async ({ page, request }) => {
+test("说完就离开，回来时已经做完，要批准的那件还等着，批准后接着做完", async ({ page, request }) => {
   for (const title of ["核对附件", "发布新版本 [FAKE:APPROVAL]"])
     expect((await request.post("/api/v1/missions", { data: { title, goal: title } })).ok()).toBeTruthy();
   await page.goto("/c");
@@ -106,9 +107,70 @@ test("说完就离开，回来时已经做完，要批准的那件还等着，�
   await last.getByRole("link", { name: /发布新版本/ }).click();
   await page.locator("[data-approval-card]").getByRole("button", { name: "批准", exact: true }).click();
   await expect(page.locator("[data-approval-card]")).toHaveCount(0);
+  await expect.poll(async () => (await thread()).handover.items.filter((it) => it.state === "answered").length, { timeout: 30_000 }).toBe(2);
   await page.goto(at);
-  const list = page.locator("[data-handover]");
-  await list.locator("summary").click();
-  await expect(list.locator("[data-handover-group=answered]").getByRole("listitem")).toHaveCount(2, { timeout: 30_000 });
+  await expect(last).toContainText("等你 · 1"); // it tells how things stood then
+  await expect(page.locator("[data-handover]")).toHaveCount(0);
   await capture(page, "after-approval");
 });
+
+test("先记着不开工：建成一件待开始的事，说都做掉时才开始", async ({ page }) => {
+  await page.goto("/c");
+  await says(page, asks("记一件事，先别开工：month 加 --json", "later", { goal: "month 加 --json" }));
+  const receipt = page.locator("[data-owner-receipt]");
+  await expect(receipt).toContainText("记下了，还没开工：「month 加 --json」");
+  await capture(page, "noted");
+  await receipt.getByRole("link", { name: "事项页" }).click();
+  await expect(page).toHaveURL(/\/missions\/mis_/);
+  await expect(page.locator("main")).toContainText("month 加 --json");
+  await page.goto("/progress");
+  await expect(page.locator("[data-progress-lane=idle]")).toContainText("month 加 --json");
+  await page.goto("/c");
+  await says(page, asks("把前面没做完的都做掉", "take_over"));
+  await expect(receipt.first()).toContainText("还没开始");
+  await expect(receipt.last()).toContainText("做了一轮，等你看 · 1", { timeout: 30_000 });
+});
+
+for (const width of [1440, 390]) {
+  test(width + "px 叫停过的列出来不动，点名才接着做；它占着目录时在这里说话也马上有回应", async ({ page, request, hubHome }) => {
+    test.setTimeout(90_000);
+    await page.setViewportSize({ width, height: 900 });
+    const send = async (prompt) => {
+      const r = await request.post("/api/v1/chat/send", { data: { prompt, cwd: hubHome } });
+      expect(r.ok(), await r.text()).toBeTruthy();
+      return (await r.json()).thread_id;
+    };
+    const thread = async (id) => (await request.get("/api/v1/threads/" + id)).json();
+    const slow = await send("改首页文案 [FAKE:SLOW]");
+    await page.goto("/c/" + slow);
+    await page.getByRole("button", { name: "停止执行" }).click();
+    await expect.poll(async () => (await thread(slow)).thread.Status).toBe("interrupted");
+    const id = await send("看一眼目录");
+    await expect.poll(async () => (await thread(id)).thread.Status).toBe("completed");
+
+    await page.goto("/c/" + id);
+    await says(page, asks("把前面没做完的都做掉", "take_over"));
+    const receipt = page.locator("[data-owner-receipt]");
+    await expect(receipt).toContainText("你叫停的");
+    await expect(receipt).toContainText("要接着做哪件，说一声");
+    await expect(receipt.getByRole("link", { name: /改首页文案/ })).toHaveAttribute("href", "/c/" + slow);
+    await expect(page.locator("[data-handover]")).toHaveCount(0);
+    expect(await wide(page)).toBeLessThanOrEqual(1);
+    await capture(page, "stopped");
+
+    await says(page, asks("改首页文案那件接着做", "take_over", { mission_id: slow }));
+    const doing = page.locator("[data-handover] [data-handover-group=doing]");
+    await expect(doing).toContainText("改首页文案", { timeout: 20_000 });
+    await expect(page.locator("textarea:visible")).toHaveAttribute("placeholder", /不用等这些做完/);
+    await says(page, "现在到哪了 [FAKE:TIER]");
+    await expect(page.locator("main")).toContainText("收到的档位：plan", { timeout: 5_000 });
+    await expect(page.locator("main")).toContainText("这一轮不等它，只看不改");
+    await expect(doing).toContainText("改首页文案"); // it still has the directory
+    expect(await wide(page)).toBeLessThanOrEqual(1);
+    await capture(page, "heard");
+    await expect(receipt.last()).toContainText("做了一轮，等你看 · 1", { timeout: 30_000 });
+    await expect(page.locator("[data-handover]")).toHaveCount(0);
+    await says(page, "现在呢 [FAKE:TIER]");
+    await expect(page.locator("main")).toContainText("收到的档位：auto", { timeout: 10_000 });
+  });
+}

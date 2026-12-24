@@ -253,7 +253,7 @@ func ownerRequest(ctx context.Context, h *Hub, sess domain.Session, th domain.Th
 		return nil, say.Errorf("参数不对：%w", err)
 	}
 	act := map[string]func(context.Context) (store.OwnerRequest, error){
-		"goal": c.goal, "check": c.check, "confirm_done": c.confirmDone, "wait": c.wait, "extend_wait": c.extendWait, "cancel_wait": c.cancelWait,
+		"goal": c.goal, "later": c.later, "check": c.check, "confirm_done": c.confirmDone, "wait": c.wait, "extend_wait": c.extendWait, "cancel_wait": c.cancelWait,
 		"take_over": c.takeOver, "create_project": c.createProject, updateProfile: c.updateProfile, "refresh_profile": c.refreshProfile,
 		"schedule": c.schedule, "cancel_schedule": c.cancelSchedule, tellWhenDone: c.tellDone,
 	}[c.q.Action]
@@ -274,7 +274,10 @@ func ownerRequest(ctx context.Context, h *Hub, sess domain.Session, th domain.Th
 		c.turn, claim = turn, "wait."+turn.Command
 		act = func(ctx context.Context) (store.OwnerRequest, error) { return c.renew(ctx, due) }
 	}
-	if c.turn.Entry == "" || formerAccounts(ctx, h, c.turn) || !again && sess.PermissionMode == domain.PermPlan {
+	if c.turn.Entry != "" { // it may read only this once, and what he sets up is not for this once
+		c.sess.PermissionMode = asLeft(ctx, h, sess)
+	}
+	if c.turn.Entry == "" || formerAccounts(ctx, h, c.turn) || !again && c.sess.PermissionMode == domain.PermPlan {
 		return nil, errNotOwner
 	}
 	if act == nil {
@@ -508,6 +511,31 @@ func (c *ownerCall) goal(ctx context.Context) (store.OwnerRequest, error) {
 		c.th.MissionID = m.ID
 	}
 	return c.taken(ctx, goal, milestones, current, still)
+}
+
+// later writes down what he wants done another time, as the page does for a goal that he
+// adds there. It is a goal of its own even where this conversation has one, and nobody
+// begins with it until he says so.
+func (c *ownerCall) later(ctx context.Context) (store.OwnerRequest, error) {
+	var none store.OwnerRequest
+	goal := strings.TrimSpace(c.q.Goal)
+	if goal == "" || len(goal) > 6000 {
+		return none, say.Errorf("请用 goal 写明要做到什么")
+	}
+	project, hosted, err := c.project(ctx, true)
+	if err != nil {
+		return none, err
+	}
+	var where []string
+	if dir := c.sess.CWD; !hosted && filepath.IsAbs(dir) { // nothing else tells later which directory he meant
+		where = []string{say.T("在设备 %s 的目录 %s 里做", nameOfDevice(ctx, c.h, c.sess.NodeID), dir)}
+	}
+	m, rev, err := c.h.store.CreateLinkedMission(ctx, domain.Mission{AgentID: c.th.AgentID, Title: shorten(goal, 48)}, goal, where, c.milestones(), "owner", project.ID, "")
+	if err != nil {
+		return none, err
+	}
+	c.h.bus.Publish("mission.updated", map[string]any{"mission_id": m.ID, "revision_no": rev.RevisionNo})
+	return store.OwnerRequest{Mission: m.ID, Receipt: say.T("记下了，还没开工：「%s」。要开始时说一声，或者打开%s。", plainLabel(m.Title, 48), missionLink(m.ID))}, nil
 }
 
 // taken has the running turn work for the goal of its conversation from now on.

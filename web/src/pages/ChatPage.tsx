@@ -455,9 +455,8 @@ export function ChatPage() {
     onSettled: (_res, _err, id) => qc.invalidateQueries({ queryKey: ["thread", id] }),
   });
   const handover = detailQ.data?.handover;
-  const canStop = handover?.state === "going" || ["starting", "queued", "running", "waiting_approval"].includes(
-    detailQ.data?.thread.Status ?? "",
-  );
+  const turnOn = ["starting", "queued", "running", "waiting_approval"].includes(detailQ.data?.thread.Status ?? "");
+  const canStop = handover?.state === "going" || turnOn;
   const stopNote =
     interruptMut.isPending && interruptMut.variables === activeId
       ? t`正在停止。`
@@ -1209,6 +1208,8 @@ export function ChatPage() {
                         ? t`设备没连上，话照样写，连上就发…`
                         : composerBlockedByDetach
                           ? t`先点「交还给 Alex」，再在这里说`
+                          : canStop && !turnOn
+                            ? t`接着说，不用等这些做完…`
                           : canStop
                             ? asked.length > 0
                               ? detailQ.data?.hears_now
