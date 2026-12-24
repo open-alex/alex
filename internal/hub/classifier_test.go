@@ -660,7 +660,7 @@ func TestClassifierMayStopOnlyAfterItsTrial(t *testing.T) {
 	asks := func(why string) {
 		t.Helper()
 		res := stop()
-		if res.Asking == nil || res.Asking.Options[0].Choice != decide.Stop+"_"+string(work) {
+		if res.Asking == nil || res.Asking.Options[0].Choice != decide.Stop+"_"+string(work) || !strings.Contains(res.StatusText, "存下并试一下") {
 			t.Fatalf("%s: %+v", why, res)
 		}
 		if live, _ := h.store.LiveTurns(t.Context(), work); len(live) != 1 {
@@ -856,6 +856,47 @@ func TestUnsureClassifierAsksTheOwner(t *testing.T) {
 			time.Sleep(50 * time.Millisecond)
 			if n := mac.count(protocol.MethodInterruptTurn); n != 1 {
 				t.Fatalf("stopped %d", n)
+			}
+		})
+	}
+}
+
+// A question can wait for hours. It does not go on offering to stop what has
+// ended meanwhile, nor what began since.
+func TestAQuestionOffersOnlyStopsThatAreLeft(t *testing.T) {
+	for name, via := range map[string]func(*http.Request){"本机": viaLocal, "域名": viaDomain} {
+		t.Run(name, func(t *testing.T) {
+			h, mac := ownerDesk(t)
+			d := sorted(t, h)
+			for _, title := range []string{"整理值班手册", "核对发布清单", "写周报"} {
+				chat(t, h, title, map[string]string{"harness": "cc"})
+			}
+			d.says(decide.Stop, "整理值班手册", 0.9)
+			if res := sayOnWeb(via)(t, h, "", "算了 都别弄了"); res.Asking == nil || strings.Contains(res.StatusText, "存下并试一下") {
+				t.Fatalf("%+v", res)
+			}
+			for i, want := range []string{
+				"停掉「整理值班手册」 停掉「写周报」 停掉「核对发布清单」 3 件全部停下 当成一件新的事",
+				"停掉「写周报」 停掉「核对发布清单」 2 件全部停下 当成一件新的事",
+				"停掉「写周报」 当成一件新的事",
+				"当成一件新的事",
+			} {
+				var labels []string
+				q := waitingOnPage(t, h, via)[0]
+				for _, o := range q.Options {
+					labels = append(labels, o.Label)
+				}
+				if got := strings.Join(labels, " "); got != want || strings.Contains(q.Text, "不用停了") != (i == 3) {
+					t.Fatalf("%d ended: %s\n%s", i, got, q.Text)
+				}
+				if i < 3 {
+					mac.answers(mac.dispatched(i+1), "好了")
+				}
+			}
+			chat(t, h, "跑全量备份", map[string]string{"harness": "cc"})
+			mac.dispatched(4)
+			if q := waitingOnPage(t, h, via)[0]; len(q.Options) != 1 {
+				t.Fatalf("%+v", q)
 			}
 		})
 	}

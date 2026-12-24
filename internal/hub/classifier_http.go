@@ -100,10 +100,15 @@ func routeHandlers(h *Hub, mux *http.ServeMux) {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return
 			}
+			live, err := h.store.LiveTurns(r.Context(), "")
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
 			for _, one := range list {
 				var kept waiting
 				if json.Unmarshal([]byte(one.Waiting), &kept) == nil {
-					out = append(out, kept.Question)
+					out = append(out, asOfNow(kept, live))
 				}
 			}
 		}

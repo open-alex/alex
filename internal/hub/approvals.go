@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
@@ -358,7 +359,21 @@ func noteApproval(ctx context.Context, h *Hub, a domain.Approval, text string) {
 		return
 	}
 	_, _ = h.store.AppendMessage(ctx, domain.Message{ChatID: th.ChatID, ThreadID: th.ID, SessionID: a.SessionID, SenderType: "system", SenderID: "hub", Direction: "internal",
-		Content: fmt.Sprintf(text, shorten(approvalStep(a), 80))})
+		Content: fmt.Sprintf(text, stepInWords(a))})
+}
+
+// stepInWords names a step that nobody has to decide on any more. A long command
+// is not read then, so what its executor says it is for will do.
+func stepInWords(a domain.Approval) string {
+	p := presentApproval(a, "", "")
+	command := strings.Join(strings.Fields(p.Command), " ")
+	switch {
+	case command == "" || utf8.RuneCountInString(command) <= 60:
+		return shorten(approvalStep(a), 80)
+	case p.Says != "":
+		return say.T("一条命令（%s）", shorten(p.Says, 80))
+	}
+	return say.T("一条命令：%s", shorten(command, 40))
 }
 
 // whyVoid says why nobody can answer a request any more.

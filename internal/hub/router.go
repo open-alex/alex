@@ -398,7 +398,11 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 					}
 				}
 				if !settled {
-					return askWhere(ctx, h, req, log, places, asking(v.Answer, real, places, near, at(just.In)))
+					ask := asking(v.Answer, real, places, near, at(just.In))
+					if ends && !v.by.mayStop() {
+						ask.Text = say.T("分类器还没通过试用，停任务前都会先问你；在「模型」页点「存下并试一下」，通过后就直接停。") + ask.Text
+					}
+					return askWhere(ctx, h, req, log, places, ask)
 				}
 				choice, why = log.Choice, say.T("按意思判断")
 			}
@@ -666,6 +670,36 @@ func asking(a decide.Answer, real func(string) string, places, near []place, las
 		}
 	}
 	add(decide.New)
+	return q
+}
+
+// asOfNow is a question without the stops that have nothing left to stop.
+func asOfNow(w waiting, live []store.Delivery) RouteQuestion {
+	runs := map[domain.ThreadID]bool{}
+	for _, d := range live {
+		if slices.Contains(w.Turns, d.Item.ID) {
+			runs[d.Item.ThreadID] = true
+		}
+	}
+	q := w.Question
+	q.Options = nil
+	before, after := 0, 0
+	for _, o := range w.Question.Options {
+		verb, id := decide.Target(o.Choice)
+		if verb == decide.StopAll {
+			o.Label = say.T("%d 件全部停下", len(runs))
+		}
+		if verb == decide.Stop || verb == decide.StopAll {
+			if before++; verb == decide.Stop && !runs[domain.ThreadID(id)] || verb == decide.StopAll && len(runs) < 2 {
+				continue
+			}
+			after++
+		}
+		q.Options = append(q.Options, o)
+	}
+	if before > 0 && after == 0 {
+		q.Text = say.T("当时在跑的事都已经结束，不用停了。要是说的不是这个，点一下：")
+	}
 	return q
 }
 
