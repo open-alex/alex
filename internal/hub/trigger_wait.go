@@ -158,7 +158,7 @@ func itsTurn(ctx context.Context, h *Hub, f store.Followup) (release func(), ok 
 }
 
 // keptRun is the run a turn was to begin as words that wait. Its task tells what it says and
-// who may do it, as sayAnew has it, but it gets no more rights than it had.
+// who may do it, as reworded has it, but it gets no more rights than it had.
 func keptRun(ctx context.Context, h *Hub, it store.MissionMailboxItem) (f store.Followup, err error) {
 	tr, err := h.store.GetTrigger(ctx, it.Firing.Trigger)
 	sess, e := h.store.GetSession(ctx, it.SessionID)
@@ -180,8 +180,8 @@ func keptRun(ctx context.Context, h *Hub, it store.MissionMailboxItem) (f store.
 	return store.Followup{ID: domain.NewID("flw"), ThreadID: it.ThreadID, Text: req.Prompt, Status: store.FollowupHeld, At: asked, Message: it.InputID, Request: pack(req)}, nil
 }
 
-// sayAnew has the words of a run that waits say what its task says now.
-func sayAnew(tr domain.Trigger, f store.Followup) store.Followup {
+// reworded has the words of a run that waits say what its task says now.
+func reworded(tr domain.Trigger, f store.Followup) store.Followup {
 	was := unpack(f)
 	req := taskSays(tr, was.firing)
 	req.ThreadID, req.MissionID, req.PermissionMode = f.ThreadID, was.MissionID, was.PermissionMode
@@ -226,7 +226,7 @@ func beginAnew(ctx context.Context, h *Hub, tr domain.Trigger, tid domain.Thread
 	kept, err := h.store.KeptRuns(ctx, tr.ID)
 	for _, f := range kept {
 		if err == nil && f.ThreadID == tid {
-			_, err = h.store.MoveFollowup(ctx, sayAnew(tr, f), store.FollowupHeld)
+			_, err = h.store.MoveFollowup(ctx, reworded(tr, f), store.FollowupHeld)
 		}
 	}
 	h.bus.Publish("thread.updated", map[string]any{"thread_id": tid})
@@ -337,9 +337,9 @@ func letTrialGo(ctx context.Context, h *Hub, r store.TriggerRun) error {
 	return nil
 }
 
-// atWork tells whether a run is under way. One that was told to stop while its device is
+// runGoesOn tells whether a run is at work. One that was told to stop while its device is
 // away ends as soon as that is back, and nothing waits for it.
-func atWork(h *Hub, r store.TriggerRun) bool {
+func runGoesOn(h *Hub, r store.TriggerRun) bool {
 	return r.Live && (!r.Stopped || h.nodes.IsOnline(r.Node))
 }
 

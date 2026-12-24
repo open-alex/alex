@@ -108,7 +108,7 @@ func tendTrigger(ctx context.Context, h *Hub, id domain.TriggerID) (began bool) 
 		_ = beginAnew(ctx, h, tr, w.Thread)
 		return false
 	} else if due && w == nil && len(past.Runs) > 0 {
-		if r := past.Runs[0]; r.Trial && atWork(h, r) && !h.nodes.IsOnline(r.Node) && canBegin(ctx, h, taskSays(tr, nil)) {
+		if r := past.Runs[0]; r.Trial && runGoesOn(h, r) && !h.nodes.IsOnline(r.Node) && canBegin(ctx, h, taskSays(tr, nil)) {
 			if letTrialGo(ctx, h, r) != nil {
 				return false
 			}
@@ -331,7 +331,7 @@ func occupy(ctx context.Context, h *Hub, tr domain.Trigger, runs []store.Trigger
 func lastRunOver(ctx context.Context, h *Hub, tr domain.Trigger, past store.TriggerPast, pressed bool) (err error) {
 	busy := len(past.Kept) > 0
 	for _, r := range past.Runs {
-		live := atWork(h, r)
+		live := runGoesOn(h, r)
 		if busy = busy || live; err == nil && live && r.Key != "" && pressed {
 			err = h.store.GetInLine(ctx, r.Key, tr.ID)
 		}
@@ -473,7 +473,7 @@ func heldUp(ctx context.Context, h *Hub, tr domain.Trigger, past store.TriggerPa
 // one of another task with the same key.
 func inTheWay(ctx context.Context, h *Hub, tr domain.Trigger, runs []store.TriggerRun) (domain.Trigger, domain.ThreadID, error) {
 	for _, r := range runs {
-		if atWork(h, r) {
+		if runGoesOn(h, r) {
 			return tr, r.Thread, nil
 		}
 	}

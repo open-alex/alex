@@ -652,7 +652,7 @@ func turnedAway(ctx context.Context, h *Hub, id string, refused *protocol.WireEr
 	for _, f := range words {
 		if it.Firing != nil {
 			if tr, err := h.store.GetTrigger(ctx, it.Firing.Trigger); err == nil {
-				f = sayAnew(tr, f)
+				f = reworded(tr, f)
 			}
 		}
 		f.Status, f.Turn, f.Past, f.Why = store.FollowupHeld, "", id, ""
