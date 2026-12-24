@@ -31,11 +31,11 @@ const keyOf = (i: ProgressItem) =>
 
 /** “等你”的各行，和从一行里打开的那个对话框，见 OwnerAsk。 */
 export function useOwnerRows(items: ProgressItem[], readAt: number) {
-  const [asking, setAsking] = useState<{ item: ProgressItem; mode: Ask; open: boolean }>();
+  const [asking, setAsking] = useState<{ item: ProgressItem; mode: Ask; open: boolean; at: number }>();
   return {
     ...useKeptRows(items, keyOf, readAt),
     asking,
-    ask: (item: ProgressItem, mode: Ask) => setAsking({ item, mode, open: true }),
+    ask: (item: ProgressItem, mode: Ask) => setAsking({ item, mode, open: true, at: Date.now() }),
     // 关上的那一会儿还要写着原来的字。
     asked: () => setAsking((was) => was && { ...was, open: false }),
   };
@@ -136,6 +136,21 @@ function fold(row: HTMLElement) {
       folding.cancel();
       row.style.overflow = "";
     },
+  };
+}
+
+/** 在本人眼前停满这么久才算数，页面在后台时不算。 */
+export function onceShown(then: () => void) {
+  let id = 0;
+  const start = () => {
+    window.clearTimeout(id);
+    if (!document.hidden) id = window.setTimeout(then, STILL_MS);
+  };
+  start();
+  document.addEventListener("visibilitychange", start);
+  return () => {
+    window.clearTimeout(id);
+    document.removeEventListener("visibilitychange", start);
   };
 }
 

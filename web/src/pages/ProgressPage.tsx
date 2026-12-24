@@ -1,7 +1,8 @@
 import { locale } from "@/i18n";
 import { t } from "@lingui/core/macro";
 import { WorkHeader } from "./WorkHeader";
-import { linkClass, OwnerAsk, OwnerList, OwnerReceipt, ProgressCard } from "@/components/OwnerList";
+import { OwnerAsk } from "@/components/OwnerAsk";
+import { linkClass, OwnerList, OwnerReceipt, ProgressCard } from "@/components/OwnerList";
 import { isUnread, Unread } from "@/components/Unread";
 import { WaitContext } from "@/components/WaitContext";
 import { useOwnerRows, type OwnerRows } from "@/lib/useOwnerRows";

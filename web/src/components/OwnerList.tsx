@@ -1,22 +1,17 @@
 import { t } from "@lingui/core/macro";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Check, ChevronRight, MoveUpRight, Stamp } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "wouter";
 import { api, type ApprovalInfo, type ProgressItem, type ProgressSnapshot, type WaitInfo } from "@/api/client";
 import { Badge } from "@/components/affect/badge-clean";
 import { Button } from "@/components/affect/button-clean";
-import { Dialog } from "@/components/affect/dialog-clean";
-import { Select } from "@/components/affect/select-clean";
-import { TextArea } from "@/components/affect/text-area-clean";
-import { TextField } from "@/components/affect/text-field-clean";
 import { ApprovalContent, ApprovalFlags, approvalDeadline } from "@/components/approvals/ApprovalContent";
 import { DeliveryChecklist } from "@/components/DeliveryChecklist";
-import { Issue, small, stack, useRefreshWork } from "@/components/MissionActions";
+import { small } from "@/components/MissionActions";
 import { OwnerNotice } from "@/components/OwnerNotice";
 import { isUnread, Unread } from "@/components/Unread";
 import { WaitContext } from "@/components/WaitContext";
-import { useTextDraft } from "@/lib/composer";
 import { useStill, type Ask, type KeptRow, type KeptRows, type OwnerRows } from "@/lib/useOwnerRows";
 import { elapsed, waitTime, workCode } from "@/lib/workStatus";
 
@@ -226,7 +221,7 @@ function ApprovalRow({
   );
 }
 
-const askTitle = (mode: Ask, item: ProgressItem) =>
+export const askTitle = (mode: Ask, item: ProgressItem) =>
   mode === "extend" ? t`再等多久` : mode === "cancel-wait" ? t`取消等待` : item.phase === "confirm" ? t`说下一步` : t`直接干预`;
 
 export function ProgressCard({
@@ -341,107 +336,6 @@ export function ProgressCard({
         </div>
       </div>
     </article>
-  );
-}
-
-/** 从一行里打开的对话框。放在清单外面，写到一半时那一行被挤下去、换了样子或者没了，写的都还在。 */
-export function OwnerAsk({ owner, data }: { owner: OwnerRows; data: ProgressSnapshot }) {
-  const { asking } = owner;
-  return asking && <AskDialog key={asking.item.mission_id + asking.mode} {...asking} owner={owner} data={data} />;
-}
-
-function AskDialog({ item, mode, open, owner, data }: NonNullable<OwnerRows["asking"]> & { owner: OwnerRows; data: ProgressSnapshot }) {
-  const [count, setCount] = useState("2");
-  const [unit, setUnit] = useState("3600");
-  const [instruction, setInstruction] = useTextDraft("mission:" + item.mission_id);
-  const refresh = useRefreshWork();
-  // 写着的时候它又往前走了，话是对这件事说的，照样交给它；延长和取消只对打开时那一问。
-  const live = [...data.owner, ...data.waiting, ...data.doing].find((i) => i.mission_id === item.mission_id);
-  const wait = data.conditions?.find((w) => w.id === (live ?? item).wait_id);
-  const title = askTitle(mode, item);
-  const mutate = useMutation({
-    mutationFn: () =>
-      api.controlMission(item.mission_id!, mode === "cancel-wait" ? "cancel-wait" : "answer", {
-        generation: (mode === "instruction" && live?.generation) || item.generation,
-        ...(mode === "extend"
-          ? { wait_seconds: Number(count) * Number(unit) }
-          : mode === "instruction"
-            ? { instruction }
-            : {}),
-      }),
-    onSuccess: ({ receipt }) => {
-      owner.asked();
-      if (mode === "instruction") setInstruction("");
-      const row = owner.rows.find((r) => r.item.mission_id === item.mission_id);
-      if (row) owner.run(row, mode === "extend" ? t`已延长等待` : t`已交给原事项`, async () => receipt);
-      else owner.setReceipt(receipt);
-    },
-    onSettled: () => refresh(),
-  });
-  return (
-    <Dialog
-      open={open}
-      onOpenChange={(v) => {
-        if (!v) owner.asked();
-      }}
-      title={title}
-      description={item.title}
-      footer={
-        <div className="flex gap-2">
-          <Button variant="secondary" onClick={owner.asked}>{t`返回`}</Button>
-          <Button
-            loading={mutate.isPending}
-            disabled={
-              mode === "extend"
-                ? !(Number.isSafeInteger(Number(count)) && Number(count) > 0)
-                : mode === "instruction" && !instruction.trim()
-            }
-            onClick={() => mutate.mutate()}
-          >
-            {mode === "extend" ? t`确认延长` : mode === "instruction" ? t`交给原事项` : t`确认取消等待`}
-          </Button>
-        </div>
-      }
-    >
-      <div className={stack}>
-        {mode === "instruction" && open && !mutate.isPending && live?.generation !== item.generation && (
-          <p role="status" className="text-[12.5px] text-[var(--attention-fg)]">
-            {live ? t`你写的时候这件事有了变化：${live.detail}` : t`你写的时候这件事已经不在等你了。`}
-          </p>
-        )}
-        {mode === "extend" ? (
-          <>
-            <div className="grid grid-cols-2 gap-3">
-              <TextField label={t`时长`} type="number" min="1" value={count} onChange={(e) => setCount(e.target.value)} />
-              <Select
-                label={t`单位`}
-                options={[
-                  { value: "60", label: t`分钟` },
-                  { value: "3600", label: t`小时` },
-                  { value: "86400", label: t`天` },
-                ]}
-                value={unit}
-                onChange={setUnit}
-              />
-            </div>
-            <p className={small}>{t`从现在开始计算。期间如果条件满足，会自动继续。`}</p>
-          </>
-        ) : mode === "instruction" ? (
-          <>
-            <TextArea
-              label={t`你希望怎么做`}
-              value={instruction}
-              onChange={(e) => setInstruction(e.target.value)}
-              placeholder={t`例如，改用已发布的版本核对，先把差异告诉我。`}
-            />
-            {wait?.state === "waiting" && <p className={small}>{t`将原样交给这个事项，替代未触发的等待。`}</p>}
-          </>
-        ) : (
-          <p>{t`取消后不会在条件满足时自动开始，已有工作和记录会保留。`}</p>
-        )}
-        <Issue error={mutate.error} />
-      </div>
-    </Dialog>
   );
 }
 
