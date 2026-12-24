@@ -69,7 +69,7 @@ func TestLookingBackIsAnsweredFromTheRecords(t *testing.T) {
 				t.Fatalf("%+v", asked)
 			}
 			cmd = mac.dispatched(5)
-			if !strings.HasPrefix(cmd.UserPrompt, "这两天忙出了什么") || !strings.Contains(cmd.UserPrompt, recapTool) || !strings.Contains(cmd.UserPrompt, h.now().Local().Format("2006-01-02")) {
+			if !strings.HasPrefix(cmd.UserPrompt, "这两天忙出了什么") || !strings.Contains(cmd.UserPrompt, recapTool) || !strings.Contains(cmd.UserPrompt, "用量在「可观测」页看") || !strings.Contains(cmd.UserPrompt, h.now().Local().Format("2006-01-02")) {
 				t.Fatal(cmd.UserPrompt)
 			}
 			if shown := openThread(t, h, asked.ThreadID).said(); strings.Contains(shown, recapTool) {
@@ -288,6 +288,99 @@ func TestLookingBackLeavesOutWhatWasRecalled(t *testing.T) {
 	if out, rows := looksBack(t, h, mac.dispatched(2), map[string]any{"from": h.now().Local().Format(time.DateOnly)}); len(rows) != 0 {
 		t.Fatalf("%v", out)
 	}
+}
+
+// A sentence that a running turn took in goes alone when it is taken back. What the
+// turn came to is still the answer to the one it began with, for the list, for the
+// course of the conversation and for an executor that takes it over.
+func TestASentenceTakenBackMidTurnLeavesTheAnswer(t *testing.T) {
+	today := map[string]any{"from": time.Now().Local().Format(time.DateOnly)}
+	onCodex := func(mac *stopDevice) {
+		mac.drop()
+		mac.runs = append(mac.runs, domain.HarnessCodex)
+		mac.connect()
+	}
+	still := func(t *testing.T, h *Hub, mac *stopDevice, turn int, tid domain.ThreadID, title, answer, stray string) {
+		t.Helper()
+		cmd := mac.dispatched(turn)
+		_, rows := looksBack(t, h, cmd, today)
+		if r := matter(t, rows, title); r["last_answer"] != answer || r["he_said_last"] != nil {
+			t.Errorf("%v", r)
+		}
+		one, _ := calls(t, h, cmd, recapTool, map[string]any{"thread_id": tid})
+		if raw, _ := json.Marshal(one["said"]); !strings.Contains(string(raw), answer) {
+			t.Errorf("%s", raw)
+		}
+		mac.answers(cmd, "一件。")
+		chat(t, h, "再核一遍", map[string]string{"thread_id": string(tid), "harness": "cc"})
+		if note := mac.dispatched(turn + 1).LedgerBlock; !strings.Contains(note, answer) || !strings.Contains(note, "/w/sums.csv") || strings.Contains(note, stray) {
+			t.Errorf("%s", note)
+		}
+	}
+	edits := func(mac *stopDevice, cmd protocol.DispatchCommandParams) {
+		mac.event(cmd.SessionID, protocol.EventToolCompleted, ending(cmd, map[string]any{"id": "e1", "kind": "file", "tool": "Edit", "target": "/w/sums.csv", "status": "ok"}))
+	}
+	t.Run("moved", func(t *testing.T) {
+		h, mac := ownerDesk(t)
+		onCodex(mac)
+		sorted(t, h).knows(map[string][2]string{"给物业写封信": {decide.Say, "核对八月的账单"}, "今天做了什么": {decide.Recap}})
+		bill := chat(t, h, "核对八月的账单", map[string]string{"harness": "codex"})
+		cmd := mac.dispatched(1)
+		mac.works(cmd, "cli-bill")
+		if res := atHome(t, h, "给物业写封信", nil); !res.Steered || res.ThreadID != bill.ThreadID {
+			t.Fatalf("%+v", res)
+		}
+		if code, _, body := move(t, h, routeOf(t, h, bill.ThreadID, "给物业写封信"), ""); code != 200 {
+			t.Fatal(code, body)
+		}
+		edits(mac, cmd)
+		mac.answers(cmd, "账单核对完了，差 12.5 元。")
+		mac.answers(mac.dispatched(2), "信写好了。")
+		atHome(t, h, "今天做了什么", nil)
+		still(t, h, mac, 3, bill.ThreadID, "核对八月的账单", "账单核对完了，差 12.5 元。", "给物业写封信")
+	})
+	t.Run("waited for a turn of its own", func(t *testing.T) {
+		h, mac := ownerDesk(t)
+		sorted(t, h).knows(map[string][2]string{"给物业写封信": {decide.Say, "核对八月的账单"}, "今天做了什么": {decide.Recap}})
+		bill := chat(t, h, "核对八月的账单", map[string]string{"harness": "cc"})
+		cmd := mac.dispatched(1)
+		mac.works(cmd, "cli-bill")
+		if res := atHome(t, h, "给物业写封信", nil); !res.Held {
+			t.Fatalf("%+v", res)
+		}
+		mac.answers(cmd, "账单核对完了，差 12.5 元。")
+		mac.answers(mac.dispatched(2), "给物业的信写好了。")
+		if code, _, body := move(t, h, routeOf(t, h, bill.ThreadID, "给物业写封信"), ""); code != 200 {
+			t.Fatal(code, body)
+		}
+		mac.answers(mac.dispatched(3), "信写好了。")
+		atHome(t, h, "今天做了什么", nil)
+		_, rows := looksBack(t, h, mac.dispatched(4), today)
+		if r := matter(t, rows, "核对八月的账单"); r["last_answer"] != "账单核对完了，差 12.5 元。" {
+			t.Errorf("%v", r)
+		}
+	})
+	t.Run("withdrawn", func(t *testing.T) {
+		h, mac, _ := feishuDesk(t)
+		onCodex(mac)
+		if w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]string{{"harness": "codex"}}, "is_default": true}, nil); w.Code != 200 {
+			t.Fatal(w.Code, w.Body)
+		}
+		sorted(t, h).knows(map[string][2]string{"顺便查下天气": {decide.Say, "查一下体检报告里的指标"}})
+		report := tellFeishu(t, h, "om_a", "查一下体检报告里的指标")
+		cmd := mac.dispatched(1)
+		mac.works(cmd, "cli-a")
+		if res := tellFeishu(t, h, "om_b", "顺便查下天气"); !res.Steered {
+			t.Fatalf("%+v", res)
+		}
+		if _, err := h.HandleFeishuRecall(t.Context(), "om_b"); err != nil {
+			t.Fatal(err)
+		}
+		edits(mac, cmd)
+		mac.answers(cmd, "三项偏高。")
+		chat(t, h, "随便问问", nil)
+		still(t, h, mac, 2, report.ThreadID, "查一下体检报告里的指标", "三项偏高。", "顺便查下天气")
+	})
 }
 
 func TestDevicesTellSinceWhenTheyAreUp(t *testing.T) {

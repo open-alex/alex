@@ -406,12 +406,16 @@ func knownSessions(ctx context.Context, h *Hub, m handoff) (map[domain.SessionID
 
 // takenBack goes along a conversation, the earliest first, and tells what does not
 // count there any more: a sentence the owner withdrew or took elsewhere, and what
-// came back for it.
+// came back for it. One said into a running turn goes alone: the answer is that of
+// the sentence the turn began with.
 type takenBack bool
 
-func (t *takenBack) covers(said, recalled, moved bool) bool {
+func (t *takenBack) covers(said, midTurn, taken bool) bool {
+	if said && midTurn {
+		return taken
+	}
 	if said {
-		*t = takenBack(recalled || moved)
+		*t = takenBack(taken)
 	}
 	return bool(*t)
 }
@@ -421,7 +425,8 @@ func (t *takenBack) covers(said, recalled, moved bool) bool {
 func knownRounds(ctx context.Context, h *Hub, m handoff, known map[domain.SessionID]bool) ([]noteRound, error) {
 	heardBy, err := inputSessions(ctx, h, m.thread.ID)
 	placed, e := h.store.RoutesInThread(ctx, m.thread.ID)
-	if err = cmp.Or(err, e); err != nil {
+	midTurn, e2 := h.store.SaidMidTurn(ctx, m.thread.ID)
+	if err = cmp.Or(err, e, e2); err != nil {
 		return nil, err
 	}
 	list, err := h.store.ListMessages(ctx, m.thread.ID, math.MaxInt32)
@@ -446,14 +451,18 @@ func knownRounds(ctx context.Context, h *Hub, m handoff, known map[domain.Sessio
 			if msg.Unfinished {
 				text += "……（写到这里断了）"
 			}
-			if n := len(rounds); n > 0 && known[sid] {
+			if n := len(rounds); n > 0 && known[sid] && !gone.covers(false, false, false) {
 				rounds[n-1].Answered = strings.TrimSpace(rounds[n-1].Answered + "\n" + text)
 			}
 		case msg.SenderID != "handoff": // that one only repeats the sentence before it
+			taken := gone.covers(true, midTurn[msg.ID], msg.Recalled || placed[msg.ID].MovedTo != "")
+			if taken && midTurn[msg.ID] {
+				continue // what follows is still about the one before it
+			}
 			for _, a := range msg.Attachments {
 				text += "（附件 " + a.Name + "）"
 			}
-			rounds = append(rounds, noteRound{Asked: text, files: msg.Attachments, from: msg.CreatedAt.UnixNano(), dropped: gone.covers(true, msg.Recalled, placed[msg.ID].MovedTo != "") || !known[sid]})
+			rounds = append(rounds, noteRound{Asked: text, files: msg.Attachments, from: msg.CreatedAt.UnixNano(), dropped: taken || !known[sid]})
 		}
 	}
 	return rounds, nil
