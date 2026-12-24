@@ -268,6 +268,9 @@ test.describe("首页的招呼让得开", () => {
     await page.goto("/");
     await expect(panel(page)).toContainText("我们聊到一半");
     await capture(page, "half-way");
+    await page.setViewportSize({ width: 1440, height: 860 });
+    await expect(button(page, "收起")).toBeInViewport({ ratio: 1 });
+    await capture(page, "half-way-wide");
     await button(page, "收起").click();
     await expect(panel(page)).toHaveCount(0);
     await page.reload();
