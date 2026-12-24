@@ -5,7 +5,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"syscall"
@@ -248,50 +247,6 @@ func TestMergeIsAllOrNothing(t *testing.T) {
 			}
 		})
 	}
-}
-
-// Two names that differ by case only are one file here.
-func TestMergeOfANameInAnotherCase(t *testing.T) {
-	t.Parallel()
-	if runtime.GOOS != "darwin" {
-		t.Skip("names differ by case")
-	}
-	const first = "echo 合同 > Foo.txt; mkdir Docs; echo a > Docs/a; mkdir Docs/deep; echo d > Docs/deep/er; echo same > Same.txt; "
-	const names = "git mv Foo.txt Foo2.txt; git mv Foo2.txt foo.txt; git mv Docs Docs2; git mv Docs2 docs; "
-	for name, c := range map[string]struct{ repo, own string }{
-		"committed":               {own: names + "git commit -qm names; "},
-		"staged":                  {own: names},
-		"Git knows nothing of it": {own: "mv Foo.txt foo.txt; mv Docs docs; "},
-		"Git was told otherwise":  {repo: "git config core.ignoreCase false", own: names + "git commit -qm names; "},
-		"and nothing of it":       {repo: "git config core.ignoreCase false", own: "mv Foo.txt foo.txt; mv Docs docs; "},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			o := newOwnDir(t, first)
-			o.repo(c.repo)
-			o.own(c.own + "mv Same.txt same.txt; echo x > new.txt; echo n > docs/new; echo 第二条 >> foo.txt")
-			want := look(t, o.WorktreePath)
-			res, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, "")
-			if err != nil || !res.Cleaned || len(res.Less) > 0 {
-				t.Fatalf("%+v, %v", res, err)
-			}
-			wantOnly(t, nil, want, look(t, o.RepoRoot), nil)
-		})
-	}
-	// Something else of his is in the directory, or he has given the file another name, or edited it.
-	o := newOwnDir(t, first+"echo '*.log' >> .gitignore; echo one > Edited.txt")
-	o.own("mv Docs docs; mv Foo.txt foo.txt; mv Same.txt same.txt; mv Edited.txt edited.txt; echo a2 > docs/a")
-	o.repo("echo mine > Docs/his.log; mv Same.txt x; mv x same.txt; echo two >> Edited.txt")
-	repo := look(t, o.RepoRoot)
-	res, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, "")
-	if err != nil || res.Cleaned || !slices.Equal(res.Left, []string{"docs/a", "docs/deep/er"}) || !slices.Equal(res.Files, []string{"edited.txt", "foo.txt"}) || !strings.Contains(res.Why["docs/a"], "大小写") {
-		t.Fatalf("%+v, %v", res, err)
-	}
-	for from, to := range map[string]string{"Foo.txt": "foo.txt", "Edited.txt": "edited.txt"} {
-		repo[to] = repo[from]
-		delete(repo, from)
-	}
-	wantOnly(t, nil, repo, look(t, o.RepoRoot), nil)
 }
 
 // What the owner has agreed to is what he has seen, not whatever has the same name.

@@ -214,13 +214,7 @@ func TestUndoKeepsWhatItTakesBack(t *testing.T) {
 
 func (r *changesRig) journalPath() string { return filepath.Join(r.d.cfg.NodeDir, "journal.db") }
 
-// newDisk makes a disk of its own, of the kind asked for.
-func newDisk(t *testing.T, size, kind string) string {
-	t.Helper()
-	return newDiskAt(t, filepath.Join(t.TempDir(), "disk"), size, kind)
-}
-
-// Each undo has a place of its own for what it has taken away, and Git a name for it.
+// Each undo has a place of its own for what it has taken away.
 func TestUndoKeepsWhatEarlierOnesTookAway(t *testing.T) {
 	t.Parallel()
 	r, git := newChangesRig(t)
@@ -242,53 +236,34 @@ func TestUndoKeepsWhatEarlierOnesTookAway(t *testing.T) {
 			t.Errorf("%s holds %q %v", places[i], got, err)
 		}
 	}
-	if refs := strings.Fields(git("for-each-ref", "--format=%(refname)", "refs/alex/undone")); len(refs) != 2 {
-		t.Errorf("Git has %q", refs)
-	}
 	if got := git("status", "--porcelain"); got != "" {
 		t.Errorf("Git sees %q", got)
 	}
 }
 
-// Where a file cannot be moved and still be known for the same, nothing is offered.
-func TestUndoIsNotOfferedOnSomeDisks(t *testing.T) {
+// Where a file cannot just be given another name, nothing is done, and he hears why.
+func TestUndoOnDisksItCannotWorkOn(t *testing.T) {
 	if runtime.GOOS != "darwin" {
 		t.Skip("needs a disk of another kind")
 	}
 	t.Parallel()
-	for _, kind := range []string{"ExFAT", "MS-DOS FAT32"} {
-		t.Run(kind, func(t *testing.T) {
+	for says, lay := range map[string]func(*testing.T, *changesRig){
+		"这块盘的格式不支持，例如 ExFAT": func(_ *testing.T, r *changesRig) { r.onDisk("40m", "ExFAT", "echo a > a.txt") },
+		"它和 .git 不在同一块盘上": func(t *testing.T, r *changesRig) {
+			disk := newDisk(t, "20m", "APFS")
+			sh(t, r.repo, "echo a > a.txt; cp -R .git '"+disk+"/repo.git'; rm -r .git; echo 'gitdir: "+disk+"/repo.git' > .git")
+		},
+	} {
+		t.Run(says, func(t *testing.T) {
 			t.Parallel()
 			r, _ := newChangesRig(t)
-			r.onDisk("40m", kind, "echo a > a.txt")
-			r.turn("echo b > a.txt; : > empty.txt")
+			lay(t, r)
+			r.turn("echo b > a.txt; echo x > new.txt")
 			since := look(t, r.repo)
-			if diff, _ := r.ask(); diff.CanUndo {
-				t.Error("offers to undo")
-			}
-			r.wantRefused("没法放心地给文件改名")
+			r.wantRefused("a.txt 改不了（" + says + "）。一个文件都没有动")
 			wantOnly(t, nil, since, look(t, r.repo), nil)
 		})
 	}
-}
-
-// What is on another disk than the repository cannot be set aside by a new name.
-func TestUndoLeavesWhatIsOnAnotherDisk(t *testing.T) {
-	if runtime.GOOS != "darwin" {
-		t.Skip("needs another disk")
-	}
-	t.Parallel()
-	r, _ := newChangesRig(t)
-	if err := os.Mkdir(filepath.Join(r.repo, "big"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	newDiskAt(t, filepath.Join(r.repo, "big"), "10m", "APFS")
-	sh(t, r.repo, "echo '.*' > big/.gitignore")
-	r.turn("echo x > big/x; echo y > y.txt")
-	since := look(t, filepath.Join(r.repo, "big"))
-	r.wantRefused("big/x 在另一块盘上")
-	wantOnly(t, nil, since, look(t, filepath.Join(r.repo, "big")), nil)
-	r.wantText("y.txt", "y\n")
 }
 
 // A turn that has come to an end since he looked is not what he agreed to.
@@ -306,17 +281,6 @@ func TestUndoOfWhatHeHasNotSeen(t *testing.T) {
 	r.wantUndone("newer.txt")
 }
 
-func TestUndoTouchesNoFileOfAnotherUser(t *testing.T) {
-	t.Parallel()
-	info, err := os.Lstat("/etc/hosts")
-	if err != nil || os.Geteuid() == 0 {
-		t.Skip("needs a file of another user")
-	}
-	if why := (&undoFile{info: info}).owned(); why != foreign {
-		t.Fatalf("says %q", why)
-	}
-}
-
 // Not every disk takes down what it is told. That is found out before anything moves.
 func TestUndoChecksWhatItHasWritten(t *testing.T) {
 	t.Parallel()
@@ -327,7 +291,7 @@ func TestUndoChecksWhatItHasWritten(t *testing.T) {
 	}
 	defer contents.close()
 	f := undoFile{Change: Change{Was: entry{"100755", git("rev-parse", "HEAD:mine.txt")}}, WasMode: 0o644}
-	if err := f.write(contents, filepath.Join(t.TempDir(), "0"), repo); err == nil || err.Error() != "写出来的和记下的不一样" {
+	if err := f.write(contents, filepath.Join(t.TempDir(), "0")); err == nil || err.Error() != "写出来的和记下的不一样" {
 		t.Fatalf("says %v", err)
 	}
 }

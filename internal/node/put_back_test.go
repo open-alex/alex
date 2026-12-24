@@ -130,26 +130,21 @@ func TestPutBackRemovesOnlyWhatHeHasSeen(t *testing.T) {
 	}
 }
 
-// A file becomes a directory, a directory a file, and a link either.
+// Where one side has a file and the other a directory, or he has a link to somewhere
+// else, it is left to him. The others go.
 func TestPutBackOfOneThingInThePlaceOfAnother(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
 		first, turn, repo string
 		left              []string
 	}{
-		"a file becomes a directory":       {turn: "rm draft.txt; mkdir -p draft.txt/deep; echo in > draft.txt/a; echo in > draft.txt/deep/b"},
+		"a file becomes a directory":       {turn: "rm draft.txt; mkdir -p draft.txt/deep; echo in > draft.txt/a; echo in > draft.txt/deep/b", left: []string{"draft.txt", "draft.txt/a", "draft.txt/deep/b"}},
 		"one that he had taken away":       {first: "rm mine.txt", turn: "mkdir mine.txt; echo in > mine.txt/a"},
-		"a directory becomes a file":       {first: "mkdir -p lib/deep; echo a > lib/a; echo b > lib/deep/b; chmod 700 lib", turn: "rm -r lib; echo one > lib"},
-		"a link becomes a directory":       {first: "mkdir real; echo r > real/f; ln -s real linkdir", turn: "rm linkdir; mkdir linkdir; echo q > linkdir/f"},
-		"a link to elsewhere does":         {first: "ln -s \"$OUT\" outside", turn: "rm outside; mkdir outside; echo x > outside/f"},
-		"a directory becomes a link":       {first: "mkdir lib; echo a > lib/a", turn: "rm -r lib; ln -s mine.txt lib"},
+		"a directory becomes a file":       {first: "mkdir -p lib/deep; echo a > lib/a; echo b > lib/deep/b; chmod 700 lib", turn: "rm -r lib; echo one > lib", left: []string{"lib", "lib/a", "lib/deep/b"}},
 		"a link leads elsewhere":           {first: "ln -s mine.txt l", turn: "ln -sf draft.txt l"},
-		"his directory has more in it":     {first: "echo '*.log' > .gitignore; mkdir lib; echo a > lib/a; echo b > lib/b.log", turn: "rm -r lib; echo one > lib; echo 2 > 账单.md", left: []string{"lib", "lib/a"}},
-		"or an empty one":                  {first: "mkdir -p lib/empty; echo a > lib/a", turn: "rm -r lib; echo one > lib", left: []string{"lib", "lib/a"}},
-		"and he has gone on in it":         {first: "mkdir lib; echo a > lib/a", turn: "rm -r lib; echo one > lib; echo 2 > 账单.md", repo: "echo a2 > lib/a", left: []string{"lib", "lib/a"}},
 		"he has gone on with the file":     {turn: "rm draft.txt; mkdir draft.txt; echo in > draft.txt/a", repo: "echo more >> draft.txt", left: []string{"draft.txt", "draft.txt/a"}},
 		"his is a link to elsewhere now":   {first: "mkdir lib; echo a > lib/a", turn: "echo a2 > lib/a", repo: "mv lib \"$OUT/lib\"; ln -s \"$OUT/lib\" lib", left: []string{"lib/a"}},
-		"and what is in it was to be gone": {first: "mkdir lib; echo a > lib/a", turn: "rm lib/a; echo 2 > 账单.md", repo: "mv lib \"$OUT/lib\"; ln -s \"$OUT/lib\" lib"},
+		"and what is in it was to be gone": {first: "mkdir lib; echo a > lib/a", turn: "rm lib/a", repo: "mv lib \"$OUT/lib\"; ln -s \"$OUT/lib\" lib"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -158,15 +153,16 @@ func TestPutBackOfOneThingInThePlaceOfAnother(t *testing.T) {
 			put(t, out, "f", "of somebody else\n")
 			env := "OUT='" + out + "'; "
 			sh(t, r.repo, env+c.first)
-			r.turn(c.turn, auto)
+			r.turn(c.turn+"; echo 2 > 账单.md", auto)
 			sh(t, r.repo, env+c.repo)
 			before, want, outside := look(t, r.repo), r.theirs(), look(t, out)
 			diff, res := r.agrees()
 			if slices.Sort(res.Left); !slices.Equal(res.Left, c.left) || res.Cleaned != (len(c.left) == 0) || res.Problem != "" {
 				t.Fatalf("announces %+v, %+v", diff, res)
 			}
+			r.wantText("账单.md", "2\n")
 			got := look(t, r.repo)
-			for _, name := range c.left { // as it was, whatever else came
+			for _, name := range c.left { // as it was
 				if got[name] != before[name] {
 					t.Errorf("%s: now %q, was %q", name, got[name], before[name])
 				}
@@ -225,19 +221,24 @@ func TestPutBackPastAnotherRepository(t *testing.T) {
 	}
 }
 
-// Two names that differ in big and small letters only are one file here. Neither
-// may take the other along.
+// Two names that differ in big and small letters only are one file here. It is left
+// to him, and he hears why; the others go.
 func TestPutBackOfANameInOtherLetters(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS != "darwin" {
 		t.Skip("names differ by case")
 	}
-	for name, turn := range map[string]string{
-		"moved":              "mv README.md readme.md",
-		"moved in Git":       "git mv README.md readme.md",
-		"and edited":         "git mv README.md readme.md; echo more >> readme.md",
-		"and committed":      "git mv README.md readme.md; echo more >> readme.md; " + identity + "git commit -qam name",
-		"with its directory": "mv Docs docs; mv README.md docs/readme.md; echo n > docs/new",
+	const other, whole = "mv README.md readme.md; ", "mv Docs docs; echo n > docs/new; "
+	for name, c := range map[string]struct {
+		turn, repo string
+		left       []string
+	}{
+		"moved":              {turn: other, left: []string{"README.md"}},
+		"moved in Git":       {turn: "git mv README.md readme.md; ", left: []string{"README.md"}},
+		"and edited":         {turn: other + "echo more >> readme.md; ", left: []string{"README.md"}},
+		"and committed":      {turn: other + "git add -A; " + identity + "git commit -qm name; ", left: []string{"README.md"}},
+		"with its directory": {turn: whole, left: []string{"Docs/new", "Docs/Deep/b", "Docs/a"}},
+		"he has moved it":    {turn: "echo more >> README.md; ", repo: other, left: []string{"README.md"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -245,41 +246,33 @@ func TestPutBackOfANameInOtherLetters(t *testing.T) {
 			sh(t, r.repo, "echo hello, this is what it is about > README.md; mkdir -p Docs/Deep; echo a > Docs/a; echo b > Docs/Deep/b")
 			git("add", "README.md", "Docs")
 			git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "readme")
-			r.turn(turn, auto)
-			want := r.theirs()
+			r.turn(c.turn+"echo 2 > 账单.md", auto)
+			sh(t, r.repo, c.repo)
+			before, own := look(t, r.repo), look(t, r.own())
 			diff, res := r.agrees()
-			if !res.Cleaned || len(diff.Files) == 0 {
+			if !slices.Equal(diff.Clash, c.left) || !slices.Equal(res.Left, c.left) || !slices.Equal(res.Files, []string{"账单.md"}) || len(res.Less) > 0 || res.Cleaned {
 				t.Fatalf("%+v %+v", diff, res)
 			}
-			wantOnly(t, nil, want, look(t, r.repo), nil)
+			for _, name := range c.left {
+				if !strings.Contains(diff.Why[name], "大小写") {
+					t.Errorf("says of %s: %q", name, diff.Why[name])
+				}
+			}
+			r.wantText("账单.md", "2\n")
+			now := look(t, r.repo)
+			now["账单.md"] = before["账单.md"]
+			wantOnly(t, nil, before, now, nil)
+			wantOnly(t, nil, own, look(t, r.own()), nil)
 		})
 	}
-	// He has a file by the new name already, or has given it himself.
-	r, _, _ := newCopyRig(t)
-	sh(t, r.repo, "echo a > A.txt; echo b > B.txt")
-	r.turn("mv A.txt a.txt; echo more >> a.txt; mv B.txt b.txt", auto)
-	sh(t, r.repo, "mv A.txt x; mv x a.txt; echo mine >> B.txt")
-	res := r.wantBack("a.txt", "b.txt")
-	if !res.Cleaned {
-		t.Fatalf("%+v", res)
-	}
-	names := []string{}
-	for name := range look(t, r.repo) {
-		names = append(names, name)
-	}
-	if !slices.Contains(names, "a.txt") || !slices.Contains(names, "b.txt") || len(names) != 5 {
-		t.Fatalf("has %q", names)
-	}
-	r.wantText("a.txt", "a\nmore\n")
-	r.wantText("b.txt", "b\nmine\n")
 }
 
 // Something goes wrong at every step there is. The owner has nothing of it, the copy
 // stays, and the next time it goes through.
 func TestPutBackThatBreaksOff(t *testing.T) {
 	t.Parallel()
-	const first = "mkdir -p lib/deep old; echo a > lib/a; echo b > lib/deep/b; echo o > old/o; chmod 700 lib; printf 'one\\n2\\n3\\n4\\n5\\n6\\nseven\\n' > both.txt; echo x > Big.txt; "
-	const turn = "rm -r lib old; echo one > lib; rm draft.txt; mkdir draft.txt; echo in > draft.txt/a; sed s/one/ONE/ both.txt > x; mv x both.txt; mv Big.txt big.txt; mkdir new; echo n > new/n; echo 2 > 账单.md"
+	const first = "mkdir -p lib old; echo a > lib/a; echo o > old/o; chmod 700 lib; printf 'one\\n2\\n3\\n4\\n5\\n6\\nseven\\n' > both.txt; "
+	const turn = "rm -r old; echo a2 > lib/a; rm draft.txt; sed s/one/ONE/ both.txt > x; mv x both.txt; mkdir -p new/deep; echo n > new/deep/n; echo 2 > 账单.md"
 	const lanes = 4 // each takes every fourth step, all the way
 	for lane := 1; lane <= lanes; lane++ {
 		t.Run(fmt.Sprint("every fourth from ", lane), func(t *testing.T) {
@@ -362,9 +355,10 @@ func TestWhatDiedHalfWayIsSaid(t *testing.T) {
 						if notice, _ := about["notice"].(string); notice != "" {
 							told = append(told, notice)
 						}
-						if kind == protocol.EventSessionError {
+						switch kind {
+						case protocol.EventSessionError:
 							t.Fatalf("it is in the way: %v", about)
-						} else if kind == protocol.EventSessionCompleted {
+						case protocol.EventSessionCompleted:
 							return told
 						}
 					}
@@ -424,37 +418,6 @@ func TestATurnThatOnlyLooksKeepsTheCopy(t *testing.T) {
 	ear.wants(t, own, "你在一份副本里")
 	r.wantFiles("added again.txt +1 -0", "added new.txt +1 -0")
 	r.wantBack("again.txt", "new.txt")
-}
-
-// Where a file cannot be replaced without risk there is no copy in the first
-// place: its work would never come back.
-func TestNoCopyWhereNothingCanBePutBack(t *testing.T) {
-	if runtime.GOOS != "darwin" {
-		t.Skip("needs a disk of another kind")
-	}
-	t.Parallel()
-	for name, elsewhere := range map[string]bool{"a disk that cannot": false, "the repository is on another one": true} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			r, _, _ := newCopyRig(t)
-			if elsewhere {
-				disk := newDisk(t, "20m", "APFS")
-				sh(t, r.repo, "cp -R .git '"+disk+"/repo.git'; rm -r .git; echo 'gitdir: "+disk+"/repo.git' > .git")
-			} else {
-				r.onDisk("40m", "ExFAT", "echo a > a.txt")
-			}
-			before := look(t, r.repo)
-			r.begin("echo x > new.txt", auto)
-			kind, end := r.event(protocol.EventSessionCompleted, protocol.EventSessionError)
-			if said, _ := end["message"].(string); kind != protocol.EventSessionError || !strings.Contains(said, "放不回来，所以没有另开副本") {
-				t.Fatalf("ends with %s %v", kind, end)
-			}
-			if isDir(r.own()) {
-				t.Fatal("there is one all the same")
-			}
-			wantOnly(t, nil, before, look(t, r.repo), nil)
-		})
-	}
 }
 
 // The disk is full before all of it is written. Nothing has moved then, and with
@@ -556,7 +519,6 @@ func TestPutBackOnceMore(t *testing.T) {
 			less: []string{"in/bin（改名为 in/tool）", "new（改名为 newer）"}, want: "test ! -e new; test ! -e in/bin; test -e in/tool; test $(cat newer) = new"},
 		"has Git ignore one": {own: work, then: "echo new > .gitignore; echo /in >> .gitignore; echo more >> new",
 			files: []string{".gitignore", "new"}, want: "grep -q more new; test -e in/bin"},
-		"in the place of one": {own: work, then: "rm new; mkdir new; echo x > new/x", files: []string{"new", "new/x"}, less: []string{"new"}, want: "test -e new/x"},
 		"he has gone on in it": {own: work, meanwhile: "echo mine > price; printf 'e\\0f' > in/bin; echo mine > old; sed s/7/his/ t > x; mv x t",
 			want: "test $(cat price) = mine; test $(cat old) = mine; grep -q one t; grep -q his t"},
 		"and both have": {own: work, then: "sed s/4/four/ t > x; mv x t; echo newer > new", meanwhile: "sed s/7/his/ t > x; mv x t",

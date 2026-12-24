@@ -108,7 +108,7 @@ func TestSpecialRepositories(t *testing.T) {
 }
 
 // Should a change be overlooked for whatever reason, Git still tells of it. It is
-// named, and the copy stays. Here one comes while the others are being worked out.
+// named, and the copy stays. Here one comes once the others have been worked out.
 func TestPutBackNamesWhatGitTellsOfBesides(t *testing.T) {
 	for _, how := range []string{"", "an older version"} {
 		o := newOwnDir(t, "")
@@ -118,13 +118,8 @@ func TestPutBackNamesWhatGitTellsOfBesides(t *testing.T) {
 		o.own("echo x > x")
 		late := filepath.Join(o.WorktreePath, "late.txt")
 		anotherGit(t, `case " $* " in *" -C `+o.WorktreePath+` "*" status --porcelain "*) [ -e '`+late+`' ] || echo late > '`+late+`' ;; esac`)
-		diff, err := DiffWorktree(t.Context(), o.WorktreeRecord)
-		if err != nil || !slices.Equal(diff.Clash, []string{"late.txt"}) || diff.Why["late.txt"] != reasons[unaccounted] {
-			t.Fatalf("%+v, %v", diff, err)
-		}
-		sh(t, o.WorktreePath, "rm late.txt")
 		res, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, "")
-		if err != nil || res.Cleaned || !slices.Equal(res.Left, []string{"late.txt"}) || res.Why["late.txt"] != reasons[unaccounted] || !slices.Equal(res.Files, []string{"x"}) {
+		if err != nil || res.Cleaned || res.Problem != "Git 说副本里还改过 late.txt，没弄清改了什么，所以副本留着" || !slices.Equal(res.Files, []string{"x"}) {
 			t.Fatalf("%+v, %v", res, err)
 		}
 		if res, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, ""); err != nil || !res.Cleaned || !slices.Equal(res.Files, []string{"late.txt"}) {

@@ -263,18 +263,21 @@ func TestTurnThatWaitsHoldsUpNothing(t *testing.T) {
 	r.wantText("new.txt", "y\n")
 }
 
+// slowly has a Git that takes its time over the files of a checkout. It says when it is
+// at it, and goes on once it may.
+func slowly(t *testing.T, repo string) {
+	t.Helper()
+	anotherGit(t, `case " $* " in *" -C `+repo+` "*" add -A "*) touch '`+repo+`/.git/adding'; `+until(repo+"/.git/on")+` ;; esac`)
+}
+
 // To look at a big checkout, or to make a copy of it, takes a while.
 func TestBeginningATurnHoldsUpNothing(t *testing.T) {
-	t.Parallel()
 	for name, set := range map[string]func(*protocol.DispatchCommandParams){"there": func(*protocol.DispatchCommandParams) {}, "in a copy": auto} {
 		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			r, git := newChangesRig(t, func(d *Daemon) {
+			r, _ := newChangesRig(t, func(d *Daemon) {
 				d.cfg.Adapters[domain.HarnessCC] = &listens{HarnessAdapter: d.cfg.Adapters[domain.HarnessCC]}
 			})
-			git("config", "filter.slow.clean", "touch '"+r.repo+"/.git/adding'; "+until(r.repo+"/.git/on")+"; cat")
-			put(t, r.repo, ".gitattributes", "*.slow filter=slow\n")
-			put(t, r.repo, "a.slow", "x\n")
+			slowly(t, r.repo)
 			r.begin("echo x > new.txt", set)
 			for limit := time.Now().Add(time.Minute); ; time.Sleep(10 * time.Millisecond) {
 				if _, err := os.Stat(filepath.Join(r.repo, ".git", "adding")); err == nil {
@@ -303,8 +306,7 @@ func TestBeginningATurnHoldsUpNothing(t *testing.T) {
 // that begins there: words for another one that is at work are taken in meanwhile,
 // and a third one begins.
 func TestBeginningATurnHoldsUpNoOther(t *testing.T) {
-	t.Parallel()
-	r, git := newChangesRig(t, func(d *Daemon) {
+	r, _ := newChangesRig(t, func(d *Daemon) {
 		d.cfg.Adapters[domain.HarnessCC] = &listens{HarnessAdapter: d.cfg.Adapters[domain.HarnessCC]}
 	})
 	in := func(sid domain.SessionID, dir string) func(*protocol.DispatchCommandParams) {
@@ -313,9 +315,7 @@ func TestBeginningATurnHoldsUpNoOther(t *testing.T) {
 	elsewhere := t.TempDir()
 	r.begin(until("go"), in("ses_running", elsewhere))
 	r.event(protocol.EventSessionStarted)
-	git("config", "filter.slow.clean", "touch '"+r.repo+"/.git/adding'; "+until(r.repo+"/.git/on")+"; cat")
-	put(t, r.repo, ".gitattributes", "*.slow filter=slow\n")
-	put(t, r.repo, "a.slow", "x\n")
+	slowly(t, r.repo)
 	r.begin("echo x > new.txt", auto)
 	soon(t, "the turn never began", func() bool { _, err := os.Stat(filepath.Join(r.repo, ".git", "adding")); return err == nil })
 

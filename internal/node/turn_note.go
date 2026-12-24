@@ -7,12 +7,10 @@ import (
 	"encoding/gob"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"syscall"
@@ -41,11 +39,9 @@ type turnNote struct {
 	At      string                 // the commit the owner was at when the turn began
 	Why     why                    // the turn cannot be undone
 	Exact   string                 // an empty tree, if the snapshots hold the files byte for byte
-	Names   []string               // how names work on this disk, as settings for Git
 	Modes   map[string]fs.FileMode // before the turn, where they are not 0644 and, for directories, 0755
 	Ignored []string               // files, and directories with all that is in them, Git did not look at
 	Dirs    []string               // directories with no file Git would keep
-	Rules   []byte                 // what the owner has Git ignore besides the .gitignore files
 	Left    map[string]fs.FileMode // as Modes, of the changed files after the turn
 }
 
@@ -58,7 +54,6 @@ const (
 	whyRewrites why = "rewrites"
 	whyOldGit   why = "old git"
 	whyOldAlex  why = "old alex"
-	whyDisk     why = "disk"
 	whyUnknown  why = "unknown"
 	whyPartly   why = "partly"
 	whyRebase   why = "rebase"
@@ -116,8 +111,6 @@ func (n turnNote) refusal() error {
 		return say.Errorf("这台设备的 Git 太旧，记不下原样的文件，不能自动撤销")
 	case whyOldAlex:
 		return say.Errorf("这一轮没有留下撤销要用的记录，不能自动撤销")
-	case whyDisk:
-		return say.Errorf("这块盘的格式（例如 ExFAT、FAT）没法放心地给文件改名，不能自动撤销")
 	case whyUnknown:
 		return say.Errorf("这一轮前后的样子没有记全，不能自动撤销")
 	}
@@ -171,82 +164,8 @@ func asTheyAre(ctx context.Context, root string) (gitDir, turnNote) {
 	} else if why != "" {
 		return g, turnNote{Why: why}
 	}
-	if err := g.steady(ctx); err != nil {
-		Log.Printf("the disk of %s is not fit to undo anything on: %v", root, err)
-		return g, turnNote{Why: whyDisk}
-	}
 	n := lookAt(ctx, root)
 	return n.dir(root), n
-}
-
-// steady fails on a disk where a file cannot get another name without the risk
-// of taking the place of one, or cannot be told by its number afterwards. On
-// some that is so for empty ones only.
-func (g gitDir) steady(ctx context.Context) error {
-	dir, err := g.run(ctx, "rev-parse", "--absolute-git-dir")
-	if err != nil {
-		return err
-	}
-	try, err := os.CreateTemp(dir, "alex-*")
-	if err != nil {
-		return err
-	}
-	defer func() { _ = os.Remove(try.Name()) }()
-	was, err := os.Stat(try.Name())
-	name := try.Name() + "-"
-	if err = errors.Join(err, try.Close(), rename(try.Name(), name)); err != nil {
-		return err
-	}
-	defer func() { _ = os.Remove(name) }()
-	now, err := os.Stat(name)
-	if err == nil && !os.SameFile(was, now) {
-		err = errors.New("another name makes it another file")
-	}
-	return err
-}
-
-// names finds out when two names are one file on this disk. What the repository
-// says of it may come from another one, and then Git takes one file for two.
-func (g gitDir) names(ctx context.Context) ([]string, error) {
-	fold, err := oneFile(filepath.Join(g.root, ".git"), filepath.Join(g.root, ".GIT"))
-	if err != nil {
-		return nil, err
-	}
-	set := []string{"-c", fmt.Sprint("core.ignoreCase=", fold)}
-	if runtime.GOOS != "darwin" {
-		return set, nil
-	}
-	dir, err := g.run(ctx, "rev-parse", "--absolute-git-dir")
-	if err != nil {
-		return nil, err
-	}
-	here, err := os.Stat(g.root)
-	there, e := os.Stat(dir)
-	if err := errors.Join(err, e); err != nil {
-		return nil, err
-	} else if markOf(here).Dev != markOf(there).Dev {
-		return nil, errors.New("the repository is on another disk")
-	}
-	try, err := os.CreateTemp(dir, "alex-\u00e9-*")
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = os.Remove(try.Name()) }()
-	compose, err := oneFile(try.Name(), filepath.Join(dir, strings.Replace(filepath.Base(try.Name()), "\u00e9", "e\u0301", 1)))
-	return append(set, "-c", fmt.Sprint("core.precomposeUnicode=", compose)), errors.Join(err, try.Close())
-}
-
-// oneFile tells whether a second name leads to the file of the first.
-func oneFile(name, other string) (bool, error) {
-	a, err := os.Stat(name)
-	if err != nil {
-		return false, err
-	}
-	b, err := os.Stat(other)
-	if errors.Is(err, fs.ErrNotExist) {
-		return false, nil
-	}
-	return err == nil && os.SameFile(a, b), err
 }
 
 // dir looks at the files the way the snapshots of the turn did.
@@ -256,7 +175,6 @@ func (n turnNote) dir(root string) gitDir {
 		for _, set := range []string{"core.autocrlf=false", "core.safecrlf=false", "core.attributesFile=/dev/null", "core.fileMode=true", "core.symlinks=true", "core.checkStat=default", "core.trustctime=true", "core.splitIndex=false"} {
 			g.flags = append(g.flags, "-c", set)
 		}
-		g.flags = append(g.flags, n.Names...)
 		g.env = []string{"GIT_ATTR_SOURCE=" + n.Exact, "GIT_ATTR_NOSYSTEM=1", "GIT_NO_REPLACE_OBJECTS=1"}
 	}
 	return g
@@ -316,10 +234,7 @@ func (n *turnNote) look(ctx context.Context, g gitDir) error {
 	if n.Dirs, err = g.list(ctx, "ls-files", "-o", "--exclude-standard", "--directory", "-z"); err != nil {
 		return err
 	}
-	if n.Ignored, err = g.ignored(ctx); err != nil {
-		return err
-	}
-	n.Rules, err = g.rules(ctx)
+	n.Ignored, err = g.ignored(ctx)
 	return err
 }
 
@@ -348,31 +263,6 @@ func (*turnNote) mode(into map[string]fs.FileMode, root, name string, plain fs.F
 
 func permissions(info fs.FileInfo) fs.FileMode {
 	return info.Mode() & (fs.ModePerm | fs.ModeSetuid | fs.ModeSetgid | fs.ModeSticky)
-}
-
-// rules are the files, besides .gitignore, that say what Git is not to see.
-// Of two that fit a file the later one counts.
-func (g gitDir) rules(ctx context.Context) ([]byte, error) {
-	own, err := g.run(ctx, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude")
-	if err != nil {
-		return nil, err
-	}
-	global, _ := g.run(ctx, "config", "--type=path", "--get", "core.excludesFile")
-	if global == "" {
-		home, _ := os.UserHomeDir()
-		if global = filepath.Join(home, ".config", "git", "ignore"); os.Getenv("XDG_CONFIG_HOME") != "" {
-			global = filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "git", "ignore")
-		}
-	}
-	var all []byte
-	for _, name := range []string{global, own} {
-		b, err := os.ReadFile(name)
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return nil, err
-		}
-		all = append(append(all, b...), '\n')
-	}
-	return all, nil
 }
 
 // links lists the repositories in the index.

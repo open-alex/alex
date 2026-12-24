@@ -141,7 +141,7 @@ var dangers = map[string]danger{
 	"a secret the turn wrote where the rules had it ignored": {
 		first:  "echo .env > .gitignore; git add .gitignore; git -c user.name=t -c user.email=t@t commit -qm ignore",
 		script: "echo TOKEN=2 > .env; : > .gitignore",
-		names:  []string{".gitignore"}, kept: []string{".env"},
+		names:  []string{".env", ".gitignore"},
 	},
 	"alike paragraphs, one of them changed again": {
 		first:  "p() { printf \"[$1]\\nhost = a\\nport = 1\\nuser = b\\ntimeout = $2\\nretry = 3\\nlog = x\\nname = y\\n\\n\"; }; { p prod 20; p stage 10; } > app.ini; git add -A; git -c user.name=t -c user.email=t@t commit -qm ini",
@@ -196,9 +196,6 @@ var dangers = map[string]danger{
 		first: "echo k1 > key; chmod 600 key; git add -A; git -c user.name=t -c user.email=t@t commit -qm key", script: "echo k2 > key",
 		since: "chmod 644 key", says: "key",
 	},
-	"a second name for the same file": {
-		script: "echo 口径二 > 账单.md", since: "ln 账单.md also.md", says: "账单.md",
-	},
 	"lines that merge by themselves": {
 		first: "echo '*.log merge=union' > .gitattributes; printf 'a\\nb\\n' > x.log; git add -A; git -c user.name=t -c user.email=t@t commit -qm union", script: "printf 'a\\nc\\n' > x.log",
 		since: "printf 'a\\nd\\n' > x.log", says: "x.log",
@@ -226,27 +223,11 @@ var dangers = map[string]danger{
 		script: "cd sub; echo s2 > s; git -c user.name=t -c user.email=t@t commit -qam s2; cd ..; echo x > new.txt", says: "子模块",
 	},
 	"only the case of a name changed": {
-		first:  "git config core.ignoreCase false; echo 合同 > Foo.txt; git add -A; git -c user.name=t -c user.email=t@t commit -qm more",
+		first:  "echo 合同 > Foo.txt; git add -A; git -c user.name=t -c user.email=t@t commit -qm more",
 		script: "mv Foo.txt foo.txt; echo x > new.txt", names: []string{"new.txt"}, only: "darwin",
-	},
-	"only the case of a name changed, and Git was never told": {
-		first:  "git config --unset core.ignoreCase; echo 合同 > Foo.txt; git add -A; git -c user.name=t -c user.email=t@t commit -qm more",
-		script: "mv Foo.txt foo.txt; echo x > new.txt", names: []string{"new.txt"}, only: "darwin",
-	},
-	"only the case of a directory changed": {
-		first:  "git config core.ignoreCase false; mkdir -p Docs/deep; echo 合同 > Docs/a; echo b > Docs/deep/b; git add -A; git -c user.name=t -c user.email=t@t commit -qm more",
-		script: "mv Docs docs; echo x > new.txt", names: []string{"new.txt"}, only: "darwin",
-	},
-	"only the case of a name changed, that Git ignores": {
-		first:  "git config core.ignoreCase false; echo .env > .gitignore; echo SECRET=1 > .env; git add -A; git -c user.name=t -c user.email=t@t commit -qm more",
-		script: "mv .env .ENV; : > .gitignore", names: []string{".gitignore"}, kept: []string{".ENV"}, only: "darwin",
-	},
-	"only the way an accent is written changed": {
-		first:  `git config core.precomposeUnicode false; echo 合同 > "$(printf 'caf\303\251')"; git add -A; git -c user.name=t -c user.email=t@t commit -qm more`,
-		script: `mv "$(printf 'caf\303\251')" "$(printf 'cafe\314\201')"; echo x > new.txt`, names: []string{"new.txt"}, only: "darwin",
 	},
 	"the case of a name changed, and what it holds": {
-		first:  "git config core.ignoreCase false; echo 合同 > Foo.txt; git add -A; git -c user.name=t -c user.email=t@t commit -qm more",
+		first:  "echo 合同 > Foo.txt; git add -A; git -c user.name=t -c user.email=t@t commit -qm more",
 		script: "mv Foo.txt foo.txt; echo 第二条 >> foo.txt; git add -A", says: "Foo.txt", only: "darwin",
 	},
 	"the case of a directory changed, and what is in it": {
@@ -388,9 +369,10 @@ func TestUndoIsNotOfferedWhenOneWorkedAroundIt(t *testing.T) {
 	}
 }
 
-// newDiskAt makes a disk of its own, and has it at a place in the directory tree.
-func newDiskAt(t *testing.T, place, size, kind string) string {
+// newDisk makes a disk of its own, of the kind asked for.
+func newDisk(t *testing.T, size, kind string) string {
 	t.Helper()
+	place := filepath.Join(t.TempDir(), "disk")
 	image := filepath.Join(t.TempDir(), "disk.dmg")
 	run := func(name string, args ...string) {
 		t.Helper()
@@ -413,25 +395,6 @@ func (r *changesRig) onDisk(size, kind, script string) {
 	r.t.Helper()
 	r.repo = newDisk(r.t, size, kind)
 	sh(r.t, r.repo, "git init -q; "+script+"; git add -A; git -c user.name=t -c user.email=t@t commit -qm start")
-}
-
-// On this one two names that differ by case are two files, though the settings
-// came along from another where they are not.
-func TestUndoWhereCaseMakesAnotherFile(t *testing.T) {
-	if runtime.GOOS != "darwin" {
-		t.Skip("needs a disk of another kind")
-	}
-	t.Parallel()
-	r, _ := newChangesRig(t)
-	r.onDisk("20m", "Case-sensitive APFS", "git config core.ignoreCase true; echo 合同 > Foo.txt; echo b > bar.txt")
-	before := look(t, r.repo)
-	r.turn("echo 草稿 > foo.txt; mv bar.txt Bar.txt; echo b2 >> Bar.txt")
-	since := look(t, r.repo)
-	undone, refused := r.tryUndo()
-	wantOnly(t, before, since, look(t, r.repo), undone)
-	if !slices.Equal(undone, []string{"Bar.txt", "bar.txt", "foo.txt"}) {
-		t.Fatalf("undid %q, refused with %q", undone, refused)
-	}
 }
 
 // The disk has no room left for what is to be written.

@@ -317,10 +317,7 @@ for (const width of [390, 1440])
 
 test("第一轮还没做完，页面就写明是在副本里改；改了几百个文件也说对有几个", async ({ page, api, hubHome, repo }) => {
   // Making the copy takes a while. The page has asked for the changes before there was one, and hears so only after that.
-  await repo.write(".gitattributes", "package.json filter=lfs\n");
-  repo.git("add", ".gitattributes");
-  repo.git("commit", "-qm", "slow to check out");
-  repo.git("config", "filter.lfs.smudge", "sleep 1; cat");
+  await writeFile(join(hubHome, "git"), '#!/bin/sh\ncase " $* " in *" worktree add "*) sleep 1 ;; esac\nPATH=${PATH#*:}; export PATH\nexec git "$@"\n', { mode: 0o755 });
   await page.route("**/worktree/diff*", async (route) => {
     const [{ ID }] = (await api("threads")).threads;
     await expect.poll(async () => (await api("threads/" + ID)).session.WorktreePath).not.toBe("");

@@ -137,7 +137,7 @@ func (s *standing) remains(ctx context.Context) (remains, error) {
 			return r, err
 		}
 		r.files = slices.DeleteFunc(r.files, func(name string) bool { // a commit that stays has it
-			return !slices.Contains(s.inside, name) && !slices.Contains(s.told, name) && !slices.ContainsFunc(loose, func(c Change) bool { return c.Path == name })
+			return !slices.Contains(s.inside, name) && !slices.ContainsFunc(loose, func(c Change) bool { return c.Path == name })
 		})
 	}
 	return r, nil
@@ -321,6 +321,13 @@ func (rec WorktreeRecord) done(ctx context.Context, s *standing, commits int, it
 	}
 	if names, err := s.astray(); err != nil || len(names) > 0 {
 		res.Problem = say.T("放好以后又逐个比了一遍，%s 在你的目录里和副本里不一样，所以副本留着", someFiles(names))
+		if err != nil {
+			res.Problem = say.T("放好以后没能再逐个比一遍（%s），所以副本留着", trouble(err))
+		}
+		return
+	}
+	if names, err := s.overlooked(ctx); err != nil || len(names) > 0 {
+		res.Problem = say.T("Git 说副本里还改过 %s，没弄清改了什么，所以副本留着", someFiles(names))
 		if err != nil {
 			res.Problem = say.T("放好以后没能再逐个比一遍（%s），所以副本留着", trouble(err))
 		}

@@ -56,10 +56,6 @@ func newCopy(ctx context.Context, root, dir string) error {
 	if head == "" {
 		return say.Errorf("%s 还没有提交过，没法另开一份副本来改。先提交一次，或者等这个目录里的另一件做完再说", root)
 	}
-	if err := g.fit(ctx); err != nil {
-		Log.Printf("%s is not fit to put anything back into: %v", root, err)
-		return say.Errorf("%s 所在的盘（例如 ExFAT、FAT，或者 .git 在另一块盘上）没法稳妥地替换文件，副本里的改动会放不回来，所以没有另开副本。不勾「在副本里改」，或者等这个目录里的另一件做完再说", root)
-	}
 	tmp, err := os.MkdirTemp("", "alex-copy-*")
 	if err != nil {
 		return err
@@ -166,19 +162,6 @@ func begun(ctx context.Context, own gitDir, tree, start, message string) error {
 	return err
 }
 
-// fit fails where a file cannot get another name without risk, or has to be
-// copied to where the replaced ones are kept.
-func (g gitDir) fit(ctx context.Context) error {
-	common, err := g.run(ctx, "rev-parse", "--path-format=absolute", "--git-common-dir")
-	if err != nil {
-		return err
-	}
-	if disk(common) != disk(g.root) {
-		return errors.New("the repository is on another disk")
-	}
-	return gitDir{root: g.root}.steady(ctx)
-}
-
 // ruled tells whether the repository has rules for files that are in none of them, or
 // that this cannot be told. Git goes by those whatever else it is told.
 func (g gitDir) ruled(ctx context.Context) bool {
@@ -198,12 +181,7 @@ func lookAt(ctx context.Context, root string) turnNote {
 	if _, err := g.run(ctx, "--attr-source="+empty, "version"); err != nil {
 		return turnNote{Why: whyOldGit}
 	}
-	names, err := g.names(ctx)
-	if err != nil {
-		Log.Printf("cannot tell how names work in %s: %v", root, err)
-		return turnNote{Why: whyUnknown}
-	}
-	return turnNote{Exact: empty, Names: names}
+	return turnNote{Exact: empty}
 }
 
 // filters tells whether Git is told to pass any of the files through a filter.
@@ -270,13 +248,13 @@ func (rec WorktreeRecord) takesBack(ctx context.Context, files []undoFile) (some
 	}
 	repo, undone := gitDir{root: rec.RepoRoot}, map[string]bool{}
 	for _, f := range files {
-		undone[strings.ToLower(f.Path)] = true // he may write it in other letters
+		undone[f.Path] = true
 	}
 	before, err := repo.changed(ctx, b.given, cmp.Or(b.before, b.start))
 	if err != nil {
 		return true, err
 	}
-	tree, err := repo.with(ctx, b.given, slices.DeleteFunc(before, func(c Change) bool { return !undone[strings.ToLower(c.Path)] }), is)
+	tree, err := repo.with(ctx, b.given, slices.DeleteFunc(before, func(c Change) bool { return !undone[c.Path] }), is)
 	if err != nil {
 		return true, err
 	}
@@ -352,14 +330,9 @@ func (s *standing) showCopy(ctx context.Context, out *WorktreeDiff) error {
 // work is what the conversation has made of some files, as Git has them.
 func (s *standing) work(of func(*piece) bool) (work []Change) {
 	for _, p := range s.pieces {
-		c := Change{Path: p.Path, Was: p.Was, Is: p.Is}
-		if !of(p) {
-			continue
-		} else if p.from != "" {
-			work = append(work, Change{Path: p.from, Was: p.Was})
-			c.Was = entry{}
+		if of(p) {
+			work = append(work, p.Change)
 		}
-		work = append(work, c)
 	}
 	return work
 }
