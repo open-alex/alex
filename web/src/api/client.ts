@@ -435,13 +435,8 @@ export interface LitestreamStatus {
 
 export interface WorktreeStatus {
   branch: string;
-  base_ref?: string;
   worktree_path?: string;
   repo_root?: string;
-  node_id?: string;
-  dirty_count: number;
-  ahead_count: number;
-  status?: string;
 }
 
 export interface WorktreeDiffFile {

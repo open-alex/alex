@@ -1422,7 +1422,7 @@ export function ChatPage() {
                 {worktree?.branch && (
                   <span className="inline-flex items-center gap-1 whitespace-nowrap font-mono">
                     <span className="truncate">{worktree.branch}</span>
-                    {worktree.base_ref && <span className="opacity-70">from {worktree.base_ref}</span>}
+                    {diffSummaryQ.data?.base_ref && <span className="opacity-70">from {diffSummaryQ.data.base_ref}</span>}
                   </span>
                 )}
               </div>
