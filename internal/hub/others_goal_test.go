@@ -563,6 +563,60 @@ func TestAGoalIsNotDoneWhileOthersWrite(t *testing.T) {
 		mini.ran(theirs, "写好了")
 		waitForCondition(t, 3*time.Second, func() bool { code, _ := done(t, h, mid); return code == http.StatusOK }, "the goal to be done")
 	})
+	t.Run("那一轮还在设备上排队", func(t *testing.T) {
+		h := newTestHub(t)
+		mac := newStopDevice(t, h, "mac")
+		oneAtATime(t, h)
+		mid := newGoal(t, h, "值班手册", viaLocal)
+		chat(t, h, "别的事占着设备", map[string]string{"node": "mac", "harness": "cc", "cwd": "/work/x"})
+		first := mac.dispatched(1)
+		if res := speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "把第三章重写", "mission_id": string(mid), "node": "mac", "harness": "cc", "cwd": "/work/other"}, noOwner); !res.Queued {
+			t.Fatalf("%+v", res)
+		}
+		if code, body := done(t, h, mid); code == http.StatusOK || !strings.Contains(body, "有对话正在执行或等待审批") {
+			t.Fatalf("%d %s", code, body)
+		}
+		mac.done(first)
+		mac.ran(mac.dispatched(2), "写好了")
+		waitForCondition(t, 3*time.Second, func() bool { code, _ := done(t, h, mid); return code == http.StatusOK }, "the goal to be done")
+	})
+	t.Run("按了停，设备还没回来", func(t *testing.T) {
+		h := newTestHub(t)
+		mac := newStopDevice(t, h, "mac")
+		mid := newGoal(t, h, "值班手册", viaLocal)
+		res := speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "把第三章重写", "mission_id": string(mid), "node": "mac", "harness": "cc", "cwd": "/work/other"}, noOwner)
+		theirs := mac.dispatched(1)
+		mac.drop()
+		pressStop(t, h, res.ThreadID)
+		if code, body := done(t, h, mid); code == http.StatusOK || !strings.Contains(body, "有对话正在执行或等待审批") {
+			t.Fatalf("%d %s", code, body)
+		}
+		mac.connect(theirs.SessionID)
+		mac.heartbeat(theirs.SessionID)
+		mac.stopped(1)
+		mac.killed(theirs)
+		waitForCondition(t, 3*time.Second, func() bool { code, _ := done(t, h, mid); return code == http.StatusOK }, "the goal to be done")
+	})
+	t.Run("设备在，那一轮丢了", func(t *testing.T) {
+		h := newTestHub(t)
+		mac := newStopDevice(t, h, "mac")
+		mid := newGoal(t, h, "值班手册", viaLocal)
+		speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "把第三章重写", "mission_id": string(mid), "node": "mac", "harness": "cc", "cwd": "/work/other"}, noOwner)
+		theirs := mac.dispatched(1)
+		mac.event(theirs.SessionID, protocol.EventSessionStarted, ending(theirs, map[string]any{"cli_session_ref": "native-theirs"}))
+		if code, _ := done(t, h, mid); code == http.StatusOK {
+			t.Fatal("they are still writing")
+		}
+		setTestNow(h, h.now().Add(time.Minute))
+		mac.heartbeat() // without that turn
+		waitForCondition(t, 3*time.Second, func() bool {
+			s, err := h.store.GetSession(t.Context(), theirs.SessionID)
+			return err == nil && s.Status == domain.SessionOutcomeUnknown
+		}, "the turn to be lost")
+		if code, body := done(t, h, mid); code != http.StatusOK || statusOf(t, h, mid) != domain.MissionCompleted {
+			t.Fatalf("%d %s", code, body)
+		}
+	})
 }
 
 // A small job of Alex's own closes once its check has passed, whatever others

@@ -397,10 +397,10 @@ const TheirTurn = `EXISTS(SELECT 1 FROM instructions l WHERE json_extract(l.item
  AND l.rowid=(SELECT MAX(x.rowid) FROM sessions s JOIN instructions x ON x.session_id=s.id WHERE s.thread_id=t.id))`
 
 // TheyWrite is true of a thread t in which something others asked is still under way
-// that may change files. Alex does not look after that directory, or it would only
-// read.
-const TheyWrite = `EXISTS(SELECT 1 FROM sessions s JOIN instructions l ON l.session_id=s.id
- WHERE s.thread_id=t.id AND s.permission_mode<>'plan' AND l.delivery IN ('queued','sent') AND l.status='in_flight' AND json_extract(l.item,'$.others'))`
+// that may change files, as LiveTurns has it. Alex does not look after that directory,
+// or it would only read.
+const TheyWrite = `EXISTS(SELECT 1 FROM sessions s JOIN instructions i ON i.session_id=s.id
+ WHERE s.thread_id=t.id AND s.permission_mode<>'plan' AND json_extract(i.item,'$.others') AND i.status='in_flight' AND (` + turnIsLive + `))`
 
 func missionFailuresKey(missionID domain.MissionID) string {
 	return "mission_failures:" + string(missionID)
