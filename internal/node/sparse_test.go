@@ -2,6 +2,7 @@ package node
 
 import (
 	"maps"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -242,4 +243,97 @@ func TestCopyHasWhatIsOutsideOfASparseCheckout(t *testing.T) {
 	delete(want, "far/two")
 	want["far/plan.md"] += "more\n"
 	wantOnly(t, nil, want, look(t, o.RepoRoot), nil)
+}
+
+// Should a change be overlooked for whatever reason, Git still tells of it. It is
+// named, and the copy stays. Here one comes while the others are being worked out.
+func TestPutBackNamesWhatGitTellsOfBesides(t *testing.T) {
+	for _, how := range []string{"", "an older version"} {
+		o := newOwnDir(t, "")
+		if how == "" {
+			o = o.asGiven()
+		}
+		o.own("echo x > x")
+		late := filepath.Join(o.WorktreePath, "late.txt")
+		anotherGit(t, `case " $* " in *" -C `+o.WorktreePath+` "*" status --porcelain "*) [ -e '`+late+`' ] || echo late > '`+late+`' ;; esac`)
+		res, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, "")
+		if err != nil || res.Cleaned || !slices.Equal(res.Left, []string{"late.txt"}) || res.Why["late.txt"] != reasons[unaccounted] || !slices.Equal(res.Files, []string{"x"}) {
+			t.Fatalf("%+v, %v", res, err)
+		}
+		if res, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, ""); err != nil || !res.Cleaned || !slices.Equal(res.Files, []string{"late.txt"}) {
+			t.Fatalf("the next time: %+v, %v", res, err)
+		}
+	}
+}
+
+// Right before a copy goes, all that was not committed there is compared with what
+// the owner has. Should they differ, for whatever reason, it does not go.
+func TestCopyStaysUnlessTheOwnerHasAllOfIt(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		meanwhile string
+		names     []string
+	}{
+		"another text":        {"echo pointer > new.bin", []string{"new.bin"}},
+		"gone":                {"rm new.bin", []string{"new.bin"}},
+		"not to be run":       {"chmod -x run", []string{"run"}},
+		"another link":        {"ln -sf nowhere link", []string{"link"}},
+		"one is back":         {"echo back > old.txt", []string{"old.txt"}},
+		"both changes":        {"echo other >> both.txt", []string{"both.txt"}},
+		"several":             {"rm link; echo pointer > new.bin", []string{"link", "new.bin"}},
+		"nothing":             {"true", nil},
+		"what was not in it":  {"echo more >> main.txt", nil},
+		"cannot be looked at": {"rm new.bin; mkdir new.bin; echo x > new.bin/x", []string{"new.bin"}},
+	} {
+		for _, how := range []string{"", ", in a copy of an older version"} {
+			t.Run(name+how, func(t *testing.T) {
+				t.Parallel()
+				o := newOwnDir(t, "echo o > old.txt; printf '1\\n2\\n3\\n4\\n5\\n6\\n7\\n' > both.txt; echo r > run; ")
+				if how == "" {
+					o = o.asGiven()
+				}
+				o.own("printf 'big\\0one' > new.bin; ln -s main.txt link; rm old.txt; sed s/1/one/ both.txt > x; mv x both.txt; chmod +x run")
+				o.repo("sed s/7/seven/ both.txt > x; mv x both.txt")
+				own := look(t, o.WorktreePath)
+				diff, err := DiffWorktree(t.Context(), o.WorktreeRecord)
+				if err != nil {
+					t.Fatal(err)
+				}
+				o.hook = func(step string, _ int) error {
+					if step == "compare" {
+						sh(t, o.RepoRoot, c.meanwhile)
+					}
+					return nil
+				}
+				res, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, diff.Key)
+				if err != nil || res.Cleaned != (len(c.names) == 0) {
+					t.Fatalf("%+v, %v", res, err)
+				}
+				if res.Cleaned {
+					return
+				}
+				if want := "放好以后又逐个比了一遍，" + strings.Join(c.names, "、") + " 在你的目录里和副本里不一样"; !strings.Contains(res.Problem, want) {
+					t.Errorf("says %q", res.Problem)
+				}
+				wantOnly(t, nil, own, look(t, o.WorktreePath), nil)
+			})
+		}
+	}
+	// The device is gone at that very moment: he has it all, and the next time the copy goes.
+	o := newOwnDir(t, "").asGiven()
+	o.own("echo x > x")
+	o.hook = func(step string, _ int) error {
+		if step == "compare" {
+			panic("the device is gone")
+		}
+		return nil
+	}
+	func() {
+		defer func() { _ = recover() }()
+		_, _ = MergeWorktree(t.Context(), o.WorktreeRecord, false, "")
+	}()
+	o.hook = nil
+	if res, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, ""); err != nil || !res.Cleaned || len(res.Files) > 0 {
+		t.Errorf("%+v, %v", res, err)
+	}
 }

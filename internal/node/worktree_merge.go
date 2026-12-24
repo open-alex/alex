@@ -670,6 +670,16 @@ func MergeWorktree(ctx context.Context, rec WorktreeRecord, keep bool, seen stri
 		res.Problem = s.stays
 		return res, nil
 	}
+	if rec.hook != nil {
+		_ = rec.hook("compare", 0) // all of it is in by now
+	}
+	if names, err := s.astray(); err != nil || len(names) > 0 {
+		res.Problem = say.T("放好以后又逐个比了一遍，%s 在你的目录里和副本里不一样，所以副本留着", someFiles(names))
+		if err != nil {
+			res.Problem = say.T("放好以后没能再逐个比一遍（%s），所以副本留着", trouble(err))
+		}
+		return res, nil
+	}
 	if commits > 0 {
 		if _, err := own.run(ctx, "update-ref", keptRef+sanitizeRefSegment(filepath.Base(own.root)), "HEAD"); err != nil {
 			res.Problem = err.Error()

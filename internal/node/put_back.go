@@ -68,33 +68,36 @@ type standing struct {
 	stays   string            // the same, as why the copy is kept
 	names   spelling          // in the owner's directory
 	away    map[string]entry  // the owner's files that he has in Git only, not checked out
+	told    []string          // files that Git says are not committed in the copy
 	do      undoState
 	modes   map[string]fs.FileMode
 }
 
 const (
-	together  = "together"
-	leftOut   = "left out"
-	ahead     = "ahead"
-	onlyInGit = "only in git"
+	together    = "together"
+	leftOut     = "left out"
+	ahead       = "ahead"
+	onlyInGit   = "only in git"
+	unaccounted = "unaccounted"
 )
 
 // reasons a file does not go, besides those of an undo.
 var reasons = map[string]string{
-	changed:    say.Later("你也改了同一处，合不到一起"),
-	gone:       say.Later("你那边已经没有这个文件了"),
-	occupied:   say.Later("你那边这个位置上是另外的文件或目录"),
-	elsewhere:  say.Later("它所在的目录，在你那边换成了别的"),
-	linked:     say.Later("你那边的这个文件还有另一个名字（硬链接），换掉后两边就不再是同一份"),
-	foreign:    say.Later("你那边的这个文件属于这台设备的另一个用户"),
-	unreadable: say.Later("你那边的这个文件读不出来"),
-	submodule:  say.Later("它属于目录里的另一个仓库，要在那个仓库里提交并推送"),
-	renamed:    say.Later("只是名字的大小写变了，而你那边这个名字下还有别的东西"),
-	apart:      say.Later("它在另一块盘上，没法稳妥地换掉"),
-	together:   say.Later("它要和 %s 一起放，那一个放不了"),
-	leftOut:    say.Later("副本里删掉了它或者给它改了名，而你的目录没有检出它（稀疏检出），没法在你那边照做。先在你的目录里检出它，再放一次"),
-	ahead:      say.Later("它在你的 Git 里已经是另外的内容了，而你的目录没有检出它（稀疏检出），没法合到一起。先在你的目录里检出它，再放一次"),
-	onlyInGit:  say.Later("副本里改过它，但只在 Git 的暂存或提交里，文件没有检出（稀疏检出）。先在副本里检出它，再放一次"),
+	changed:     say.Later("你也改了同一处，合不到一起"),
+	gone:        say.Later("你那边已经没有这个文件了"),
+	occupied:    say.Later("你那边这个位置上是另外的文件或目录"),
+	elsewhere:   say.Later("它所在的目录，在你那边换成了别的"),
+	linked:      say.Later("你那边的这个文件还有另一个名字（硬链接），换掉后两边就不再是同一份"),
+	foreign:     say.Later("你那边的这个文件属于这台设备的另一个用户"),
+	unreadable:  say.Later("你那边的这个文件读不出来"),
+	submodule:   say.Later("它属于目录里的另一个仓库，要在那个仓库里提交并推送"),
+	renamed:     say.Later("只是名字的大小写变了，而你那边这个名字下还有别的东西"),
+	apart:       say.Later("它在另一块盘上，没法稳妥地换掉"),
+	together:    say.Later("它要和 %s 一起放，那一个放不了"),
+	leftOut:     say.Later("副本里删掉了它或者给它改了名，而你的目录没有检出它（稀疏检出），没法在你那边照做。先在你的目录里检出它，再放一次"),
+	ahead:       say.Later("它在你的 Git 里已经是另外的内容了，而你的目录没有检出它（稀疏检出），没法合到一起。先在你的目录里检出它，再放一次"),
+	onlyInGit:   say.Later("副本里改过它，但只在 Git 的暂存或提交里，文件没有检出（稀疏检出）。先在副本里检出它，再放一次"),
+	unaccounted: say.Later("Git 说副本里改过它，但没弄清改了什么"),
 }
 
 func (p *piece) reason() string {
@@ -209,6 +212,16 @@ func (rec WorktreeRecord) stands(ctx context.Context) (_ *standing, done func(),
 		}
 		s.pieces = append(s.pieces, p)
 	}
+	if s.told, err = copied.uncommitted(ctx); err != nil {
+		return nil, nil, err
+	}
+	missed, err := s.passedOver(ctx, here)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, name := range missed {
+		s.pieces = append(s.pieces, &piece{Change: Change{Path: name}, why: unaccounted})
+	}
 	return s, over, s.fit(ctx)
 }
 
@@ -227,6 +240,70 @@ func (g gitDir) onlyInGit(ctx context.Context, before string) ([]Change, error) 
 		}
 	}
 	return changed, err
+}
+
+// passedOver finds the files Git calls changed that none of what was worked out is
+// about, and that are not just as the copy began either.
+func (s *standing) passedOver(ctx context.Context, here reading) (names []string, err error) {
+	known := map[string]bool{}
+	for _, p := range s.pieces {
+		known[p.Path], known[p.from] = true, true
+	}
+	for _, name := range slices.Concat(s.inside, s.alone.names) {
+		known[strings.TrimSuffix(name, "/")] = true
+	}
+	for is, was := range here.was {
+		known[is], known[was] = true, true
+	}
+	var first map[string]entry
+	for _, name := range s.told {
+		name = strings.TrimSuffix(name, "/")
+		if known[name] || here.twice[name] {
+			continue
+		}
+		if first == nil {
+			if first, err = s.own.entries(ctx, "ls-tree", "-r", "-z", s.start); err != nil {
+				return nil, err
+			}
+		}
+		is, _, _, err := at(filepath.Join(s.own.root, name), s.start)
+		if err != nil && !absent(err) {
+			return nil, err
+		}
+		if was := first[name]; is.Blob != was.Blob && defaultModes[is.Mode] != 0 { // as Git takes it
+			if is.Blob, err = s.own.run(ctx, "hash-object", "--", name); err != nil {
+				return nil, err
+			}
+		}
+		if is != first[name] {
+			names = append(names, name)
+		}
+	}
+	return names, nil
+}
+
+// astray finds what is in the copy and not just so in the owner's directory, once
+// all of it should be there. Nothing but the two disks is asked: the copy is about
+// to go, and whatever was worked out before may have been wrong.
+func (s *standing) astray() (names []string, err error) {
+	for _, p := range s.pieces {
+		is, _, _, err := at(filepath.Join(s.own.root, p.Path), s.start)
+		if err != nil && !absent(err) {
+			return nil, err
+		}
+		his, _, _, err := at(filepath.Join(s.root, p.Path), s.start)
+		if err != nil && !absent(err) {
+			return nil, err
+		}
+		if p.both {
+			is.Blob = p.to.Blob
+		}
+		dir := is.Blob == "" && his.Mode == "other" // of files that came in the place of it
+		if !dir && (his.Blob != is.Blob || his.Mode != is.Mode && his.Mode != p.to.Mode) {
+			names = append(names, p.Path)
+		}
+	}
+	return names, nil
 }
 
 // known is the index of a copy as it began, which goes with the copy.

@@ -299,7 +299,10 @@ func TestPutBackThatBreaksOff(t *testing.T) {
 						key = diff.Key
 					}
 					steps := 0
-					r.d.onUndo = func(string, int) error {
+					r.d.onUndo = func(step string, _ int) error {
+						if step == "compare" { // he has all of it by then
+							return nil
+						}
 						if steps++; steps != at {
 							return nil
 						}

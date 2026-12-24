@@ -1534,5 +1534,8 @@
   "；": "; ",
   "副本里删掉了它或者给它改了名，而你的目录没有检出它（稀疏检出），没法在你那边照做。先在你的目录里检出它，再放一次": "The copy deleted or renamed it, and your directory does not have it checked out (sparse checkout), so the same cannot be done there. Check it out in your directory first, then put back again",
   "它在你的 Git 里已经是另外的内容了，而你的目录没有检出它（稀疏检出），没法合到一起。先在你的目录里检出它，再放一次": "Your Git has other content for it by now, and your directory does not have it checked out (sparse checkout), so the two cannot be merged. Check it out in your directory first, then put back again",
-  "副本里改过它，但只在 Git 的暂存或提交里，文件没有检出（稀疏检出）。先在副本里检出它，再放一次": "The copy changed it, but only in Git's staging area or in a commit; the file is not checked out there (sparse checkout). Check it out in the copy first, then put back again"
+  "副本里改过它，但只在 Git 的暂存或提交里，文件没有检出（稀疏检出）。先在副本里检出它，再放一次": "The copy changed it, but only in Git's staging area or in a commit; the file is not checked out there (sparse checkout). Check it out in the copy first, then put back again",
+  "Git 说副本里改过它，但没弄清改了什么": "Git says the copy changed it, but it is not clear what changed",
+  "放好以后又逐个比了一遍，%s 在你的目录里和副本里不一样，所以副本留着": "Everything was compared once more after putting it back: %s is not the same in your directory as in the copy, so the copy is kept",
+  "放好以后没能再逐个比一遍（%s），所以副本留着": "It could not be compared once more after putting it back (%s), so the copy is kept"
 }
