@@ -310,6 +310,26 @@ test("Alex 有事等你决定，答复时选了询问，就按询问接着做，
   await expect(trigger(page)).toHaveText("询问");
 });
 
+test("从首页派的一句停下来等批准，那条对话第一次读得慢，要批准的卡片照样出现", async ({ page }) => {
+  await page.goto("/");
+  await button(page, "自动分流").click();
+  // What the page reads first is from the moment before it asked, and comes after the news of it.
+  const asked = page.waitForResponse(async (r) => /approvals\?status=pending/.test(r.url()) && (await r.json()).approvals?.length > 0);
+  let first = true;
+  await page.route(/\/api\/v1\/threads\/thr_[^/?]+$/, async (route) => {
+    if (!first || route.request().method() !== "GET") return route.continue();
+    first = false;
+    const response = await route.fetch();
+    const before = { ...(await response.json()), approvals: null };
+    await asked;
+    await route.fulfill({ response, json: before });
+  });
+  await page.locator("main textarea:visible").fill("推送发布分支 [FAKE:APPROVAL]");
+  await button(page, "发送").click();
+  await expect(page.locator("[data-approval-card]")).toBeVisible();
+  expect(first).toBe(false);
+});
+
 const tierOf = async (page, ...kinds) => {
   const set = await page.request.put("/api/v1/tiers/workhorse", { headers: { "X-Alex-Web": "1", Origin: new URL(page.url()).origin }, data: { candidates: kinds.map((harness) => ({ harness })), is_default: true } });
   expect(set.ok(), await set.text()).toBeTruthy();
