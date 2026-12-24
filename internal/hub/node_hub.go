@@ -13,7 +13,9 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"golang.org/x/sync/singleflight"
 
+	"github.com/open-alex/alex/internal/adapter"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
@@ -32,6 +34,7 @@ type nodeConn struct {
 	managedCodex   bool
 	projectDirs    bool
 	workdirProbe   bool // protected by NodeHub.mu
+	turnRights     bool
 	version        string
 	nodeID         domain.NodeID
 	key            string // hash of the credentials it was let in with
@@ -87,6 +90,7 @@ type NodeHub struct {
 	conns      map[domain.NodeID]*nodeConn
 	refused    map[domain.NodeID]int // the protocol each device spoke when it was turned away
 	pendingRPC map[string]rpcWaiter
+	looks      singleflight.Group
 }
 
 func (nh *NodeHub) SetOnNodeChange(fn func(ctx context.Context, nodeID domain.NodeID, online bool)) {
@@ -318,6 +322,7 @@ func (nh *NodeHub) handleMessage(ctx context.Context, nc *nodeConn, nodeID domai
 		nc.managedVersion = p.ManagedVersion
 		nc.managedCodex = p.ManagedCodex
 		nc.workdirProbe = p.WorkdirProbe
+		nc.turnRights = p.TurnRights
 		nc.projectDirs = p.ProjectDirs
 		nc.version = p.Version
 		nc.registered = true
@@ -472,8 +477,19 @@ func (nh *NodeHub) SendResolveApproval(ctx context.Context, nodeID domain.NodeID
 }
 
 // RequestRefreshCatalog asks an online Node to re-probe its harness catalogs, updates SQLite, and returns the fresh list.
+// It starts every executor there, so whoever asks meanwhile gets what the same look finds.
 func (nh *NodeHub) RequestRefreshCatalog(ctx context.Context, nodeID domain.NodeID) ([]domain.NodeHarness, error) {
-	raw, err := nh.callRPC(ctx, nodeID, protocol.MethodNodeRefreshCatalog, nil, 10*time.Second)
+	look := nh.looks.DoChan(string(nodeID), func() (any, error) { return nh.refreshCatalog(context.WithoutCancel(ctx), nodeID) })
+	select {
+	case found := <-look:
+		return found.Val.([]domain.NodeHarness), found.Err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func (nh *NodeHub) refreshCatalog(ctx context.Context, nodeID domain.NodeID) ([]domain.NodeHarness, error) {
+	raw, err := nh.callRPC(ctx, nodeID, protocol.MethodNodeRefreshCatalog, nil, adapter.ListLimit+10*time.Second)
 	if err != nil {
 		return nil, fmt.Errorf("catalog refresh failed for node %q: %w", nodeID, err)
 	}

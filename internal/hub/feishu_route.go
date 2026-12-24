@@ -77,7 +77,7 @@ func findQuote(ctx context.Context, h *Hub, ev FeishuInboundEvent, parent Feishu
 	}
 	for _, id := range roots {
 		if m, err := h.store.GetMessageByExternalID(ctx, ev.bot.key(id)); id != "" && err == nil {
-			answer, _, _ := answerTo(ctx, h, m)
+			answer, _, _, _ := answerTo(ctx, h, m)
 			return &quote{Thread: m.ThreadID, Message: answer}
 		}
 	}
@@ -85,14 +85,37 @@ func findQuote(ctx context.Context, h *Hub, ev FeishuInboundEvent, parent Feishu
 	return &quote{Thread: thread}
 }
 
-// answerTo finds what was answered to a message: the last words before the next
-// message or, if that one joined the same turn, the first ones after it.
-func answerTo(ctx context.Context, h *Hub, m domain.Message) (id domain.MessageID, text string, err error) {
+// answerTo finds what was answered to a message. If it began a turn, these are the
+// last words of its executors, also of one that took it over, before their next turn,
+// whatever others say meanwhile. Else they are the last words before the next message
+// or, if that one joined the same turn, the first ones after it. half tells that the
+// turn ended before it had said everything.
+func answerTo(ctx context.Context, h *Hub, m domain.Message) (id domain.MessageID, text string, half bool, err error) {
 	err = h.store.Reader().QueryRowContext(ctx, `WITH me AS (SELECT rowid AS n FROM messages WHERE id=?1),
- next AS (SELECT min(rowid) AS n FROM messages, me WHERE thread_id=?2 AND sender_type='user' AND sender_id<>'handoff' AND rowid>me.n)
- SELECT r.id, r.content FROM messages r, me, next WHERE r.thread_id=?2 AND r.sender_type='assistant' AND r.recalled=0 AND r.rowid>me.n
- ORDER BY r.rowid<coalesce(next.n, r.rowid+1) DESC, CASE WHEN r.rowid<coalesce(next.n, r.rowid+1) THEN -r.rowid ELSE r.rowid END LIMIT 1`, m.ID, m.ThreadID).Scan(&id, &text)
-	return id, text, err
+ later AS (SELECT m.rowid AS n, m.id, m.sender_id FROM messages m, me WHERE m.thread_id=?2 AND m.rowid>me.n AND m.sender_type='user'),
+ turn AS (SELECT ?1 AS id UNION ALL SELECT id FROM later WHERE sender_id='handoff' AND n<coalesce((SELECT min(n) FROM later WHERE sender_id<>'handoff'), n+1)),
+ by AS (SELECT session_id AS id FROM instructions WHERE json_extract(item,'$.input_message_id') IN (SELECT id FROM turn)
+  AND rowid>=coalesce((SELECT min(rowid) FROM instructions WHERE json_extract(item,'$.input_message_id')=?1), 0)),
+ next AS (SELECT min(m.rowid) AS n FROM messages m, me WHERE m.thread_id=?2 AND m.rowid>me.n AND CASE WHEN EXISTS (SELECT 1 FROM by)
+  THEN m.id NOT IN (SELECT id FROM turn) AND m.id IN (SELECT json_extract(item,'$.input_message_id') FROM instructions WHERE session_id IN (SELECT id FROM by))
+  ELSE m.sender_type='user' AND m.sender_id<>'handoff' END)
+ SELECT r.id, r.content, r.unfinished FROM messages r, me, next WHERE r.thread_id=?2 AND r.sender_type='assistant' AND r.recalled=0 AND r.rowid>me.n
+  AND (NOT EXISTS (SELECT 1 FROM by) OR r.session_id IN (SELECT id FROM by) AND r.rowid<coalesce(next.n, r.rowid+1))
+ ORDER BY r.rowid<coalesce(next.n, r.rowid+1) DESC, CASE WHEN r.rowid<coalesce(next.n, r.rowid+1) THEN -r.rowid ELSE r.rowid END LIMIT 1`, m.ID, m.ThreadID).Scan(&id, &text, &half)
+	return id, wholeAnswer(ctx, h, m.ID, text), half, err
+}
+
+// wholeAnswer puts what a turn had answered before somebody else took it over
+// above its last answer. Each of them was asked with a message of its own.
+func wholeAnswer(ctx context.Context, h *Hub, turn domain.MessageID, last string) string {
+	var all string
+	_ = h.store.Reader().QueryRowContext(ctx, `SELECT group_concat(content, char(10)||char(10)) FROM (SELECT r.content FROM messages t JOIN messages m ON m.thread_id=t.thread_id AND m.rowid<=t.rowid
+  JOIN instructions i ON i.session_id IN (SELECT id FROM sessions WHERE thread_id=t.thread_id) AND json_extract(i.item,'$.input_message_id')=m.id JOIN messages r ON r.id=json_extract(i.item,'$.reply_message_id')
+ WHERE t.id=? AND r.recalled=0 AND m.rowid>=(SELECT max(f.rowid) FROM messages f WHERE f.thread_id=t.thread_id AND f.sender_type='user' AND f.sender_id<>'handoff' AND f.rowid<=t.rowid) ORDER BY m.rowid)`, turn).Scan(&all)
+	if !strings.Contains(all, last) { // it came too late to be linked to its turn
+		return last
+	}
+	return all
 }
 
 // quoteForModel repeats the quoted words. Even the conversation they come from

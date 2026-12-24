@@ -95,7 +95,10 @@ const (
 	// however many candidates there are. The local 8B model needs 0.3 s with
 	// four devices, a second question beside it included 0.6 s.
 	placePatience = 1500 * time.Millisecond
-	placeKey      = "place" // in classifierState.slow, where the others are candidates
+	// A new conversation knows nothing of the one that was meant. That costs the
+	// owner more than this.
+	earlierPatience = 3 * time.Second
+	placeKey        = "place" // in classifierState.slow, where the others are candidates
 )
 
 // id names what answers. A trial counts for that and not for its successor.
@@ -321,6 +324,9 @@ func placesToName(ctx context.Context, h *Hub, req SendRequest, tid domain.Threa
 		p.repositories = repositoriesToName(ctx, h, bothEnds(req.Prompt, 200), here, slices.Collect(maps.Values(p.projects)))
 		p.asked = append(p.asked, p.repositories.asked...)
 	}
+	if last, err := h.store.GetLatestSessionByThread(ctx, tid); err != nil || atRest(h, last) || len(req.AssetIDs) > 0 { // else saysStop asks
+		p.asked = append(p.asked, whoToName(ctx, h, req, tid)...)
+	}
 	return p
 }
 
@@ -372,17 +378,19 @@ func hearPlace(ctx context.Context, h *Hub, req *SendRequest, tid domain.ThreadI
 	}
 	q := p.asked[0]
 	q.Also = p.asked[1:]
-	if v, ok := inPassing(ctx, h, q, func(ClassifierCandidate) bool { return true }); ok {
+	if v, ok := inPassing(ctx, h, q, func(ClassifierCandidate) bool { return true }, placePatience); ok {
 		all := map[string]decide.Answer{q.Name: v.Answer}
 		maps.Copy(all, v.Also)
 		p.heed(req, all)
+		goWith(ctx, h, req, tid, v.by, all[decide.Executor])
 	}
 }
 
-// saysStop tells whether a sentence said to work under way orders it to stop.
+// saysStop tells whether a sentence said to work under way orders it to stop, and
+// nothing more. In the same breath it asks who is to do it if not, or from now on.
 // Without a sure answer in time the sentence goes to that work like any other.
-func saysStop(ctx context.Context, h *Hub, req SendRequest, tid domain.ThreadID) bool {
-	if !ownWords(ctx, h, req) || len(req.AssetIDs) > 0 {
+func saysStop(ctx context.Context, h *Hub, req *SendRequest, tid domain.ThreadID) bool {
+	if !ownWords(ctx, h, *req) || len(req.AssetIDs) > 0 {
 		return false
 	}
 	live, err := h.store.LiveTurns(ctx, tid)
@@ -391,18 +399,27 @@ func saysStop(ctx context.Context, h *Hub, req SendRequest, tid domain.ThreadID)
 		return false
 	}
 	work, _ := talks(ctx, h, []place{{Thread: th, running: true}})
-	v, ok := inPassing(ctx, h, decide.Halt(bothEnds(req.Prompt, 200), work[0]), ClassifierCandidate.mayStop)
-	return ok && v.Choice == decide.Stop && decide.Settled(v.Answer, true)
+	q := decide.Halt(bothEnds(req.Prompt, 200), work[0])
+	q.Also = whoToName(ctx, h, *req, tid)
+	v, ok := inPassing(ctx, h, q, ClassifierCandidate.mayStop, placePatience)
+	named := goWith(ctx, h, req, tid, v.by, v.Also[decide.Executor])
+	if !ok || v.Choice != decide.Stop {
+		return false
+	}
+	if named { // the two answers bear each other out, so the first may be less sure
+		return !passedOn(ctx, h, *req, tid)
+	}
+	return decide.Settled(v.Answer, true)
 }
 
 // inPassing asks something that a sentence can do without.
-func inPassing(ctx context.Context, h *Hub, q decide.Question, whom func(ClassifierCandidate) bool) (verdict, bool) {
+func inPassing(ctx context.Context, h *Hub, q decide.Question, whom func(ClassifierCandidate) bool, patience time.Duration) (verdict, bool) {
 	c := readClassifier(ctx, h)
 	c.Candidates = slices.DeleteFunc(c.Candidates, func(c ClassifierCandidate) bool { return c.Endpoint == "" || !whom(c) })
 	if !c.On || len(c.Candidates) == 0 || h.classifier.rests(placeKey, h.now()) {
 		return verdict{}, false
 	}
-	within, cancel := context.WithTimeout(ctx, placePatience)
+	within, cancel := context.WithTimeout(ctx, patience)
 	defer cancel()
 	v, err := choose(within, h, c, q)
 	if h.classifier.tooLate(err != nil && within.Err() != nil && ctx.Err() == nil) {
@@ -419,15 +436,19 @@ func ownWords(ctx context.Context, h *Hub, req SendRequest) bool {
 }
 
 // askRoute asks what to do with a sentence, and which work to stop once more if
-// that is all that is left open.
+// that is all that is left open. Both together get the time of one.
 func askRoute(ctx context.Context, h *Hub, c ClassifierCandidate, q decide.Question) (decide.Answer, error) {
+	patience := executorPatience
+	if c.Endpoint != "" {
+		patience = addressPatience
+	}
+	ctx, cancel := context.WithTimeout(ctx, patience)
+	defer cancel()
 	return decide.Ask(ctx, q, func(ctx context.Context, q decide.Question) (decide.Answer, error) { return askCandidate(ctx, h, c, q) })
 }
 
 func askCandidate(ctx context.Context, h *Hub, c ClassifierCandidate, q decide.Question) (decide.Answer, error) {
 	if c.Endpoint != "" {
-		ctx, cancel := context.WithTimeout(ctx, addressPatience)
-		defer cancel()
 		e := decide.Endpoint{URL: c.Endpoint, Model: c.Model}
 		if c.HasKey {
 			key, _, err := h.vault.GetSecret(ctx, keyName(c.Endpoint))
@@ -573,21 +594,46 @@ func talks(ctx context.Context, h *Hub, places []place) (out []decide.Talk, just
 	for i, p := range places {
 		t := decide.Talk{ID: fmt.Sprintf("T%d", i+1), Title: plainLabel(cleanThreadTitle(p.Title), 30), Status: standing(h.now(), p), Running: p.running}
 		msgs, _ := h.store.ListMessages(ctx, p.ID, 12)
+		var said time.Time
 		answer := "(still working on it)"
+		if !p.running {
+			answer = "(no answer: " + t.Status + ")"
+		}
 		for _, m := range slices.Backward(msgs) {
 			text := func() string { return forClassifier(cleanThreadTitle(m.Content), i) }
 			switch {
 			case m.Recalled:
 			case m.SenderType == "user" && t.LastUser == "":
-				t.LastUser = text()
+				t.LastUser, said = text(), m.CreatedAt
 				if m.CreatedAt.After(last) && slices.Contains([]string{"web", entryFeishu, "cli"}, m.SenderID) {
 					last, just = m.CreatedAt, decide.Just{In: t.ID, Assistant: answer}
+					if _, err := h.store.GetSystemState(ctx, saidToStop+m.ExternalMsgID); err == nil {
+						just.Stopped = true
+					}
 				}
 			case m.SenderType == "assistant" && t.LastAssistant == "":
 				t.LastAssistant, answer = text(), bothEnds(strings.Join(strings.Fields(store.RedactAndBoundPreview(m.Content, 1<<20)), " "), 200)
 			}
 		}
+		// What still waits for its turn is not among the messages, but was said
+		// last. What could not be sent stays there whatever was said since.
+		waits, _ := h.store.Followups(ctx, p.ID)
+		for _, f := range slices.Backward(waits) {
+			waiting := f.Status != store.FollowupUnsent
+			if channel := unpack(f).Channel; (waiting || f.At.After(said)) && slices.Contains([]string{"web", entryFeishu, "cli"}, channel) {
+				t.LastUser = forClassifier(cleanThreadTitle(f.Text), i)
+				if f.At.After(last) || waiting && just.In == t.ID { // the one before it may have gone out later than this was said
+					if just = (decide.Just{In: t.ID, Assistant: "(has not got to it yet)"}); f.At.After(last) {
+						last = f.At
+					}
+				}
+				break
+			}
+		}
 		out = append(out, t)
+	}
+	if k := slices.IndexFunc(out, func(t decide.Talk) bool { return t.ID == just.In }); just.Stopped {
+		out[k].Running, out[k].Status = false, "刚刚被本人停下" // however long its device takes
 	}
 	// A look at the progress is in none of them. Only the owner gets one.
 	routes, _ := h.store.RecentRoutes(ctx, 10)

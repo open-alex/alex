@@ -28,13 +28,15 @@ export function MoveMessage({ route, threadId }: { route: RouteRecord; threadId:
   if (route.moved_to)
     return <Link href={`/c/${route.moved_to}`} className="text-[11.5px] text-[var(--ink-3)] hover:text-[var(--ink)]">{t`已改到另一条对话`}</Link>;
 
-  // 分类器放的一直看得见；按规则放的，指到这句话时才出现。
-  const guessed = route.by !== "rule" && route.by !== "owner";
+  // 分类器放的一直看得见；按规则放的，指到这句话时才出现。反问时你点过的，就是你定的。
+  const by = route.picked ? "owner" : route.by;
+  const guessed = by !== "rule" && by !== "owner";
   const others = found.filter((th) => th.ID !== threadId).slice(0, query.trim() ? undefined : 8);
   const item = "w-full shrink-0 truncate rounded-md px-2 py-1.5 text-left text-[12.5px] hover:bg-[var(--fill)] disabled:opacity-60";
   return (
-    <div className={`relative flex items-center gap-1.5 text-[11.5px] text-[var(--ink-3)] ${guessed || open ? "" : "opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100"}`}>
-      {guessed && <span>{t`${routedBy(route.by)}放在这里`}</span>}
+    <div className={`relative flex items-center gap-1.5 text-[11.5px] text-[var(--ink-3)] ${guessed || route.picked || open ? "" : "opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100"}`}>
+      {guessed && <span title={routedBy(by)}>{t`Alex 放在这里`}</span>}
+      {route.picked && <span>{routedBy(by)}</span>}
       <button type="button" aria-haspopup="dialog" aria-expanded={open} onClick={() => (setQuery(""), setOpen(true))} className="rounded px-1 py-0.5 underline-offset-2 hover:text-[var(--ink)] hover:underline pointer-coarse:py-2">{t`改到别的对话`}</button>
       <Popover open={open} onClose={() => setOpen(false)} side="bottom" align="end" title={t`这句话该去哪儿`} description={t`会在那边重新说一遍，因它在这里开始的事会停下。`} width={300}>
         <TextField size="sm" clearable placeholder={t`按标题或说过的话找`} value={query} onChange={(e) => setQuery(e.target.value)} labels={{ clear: t`清除搜索` }} className="mb-1.5" />

@@ -3,6 +3,7 @@ package node
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -200,6 +201,23 @@ func TestUDSAndMCPShimProtocolHandshakeAndProxy(t *testing.T) {
 	}
 	if !strings.Contains(lines[2], "alex_mission_revise") || !strings.Contains(lines[3], "OK") {
 		t.Fatalf("unexpected tools/list or tools/call output:\n%s", res)
+	}
+	// Claude goes by this in its plan mode.
+	var list struct {
+		Result struct {
+			Tools []struct {
+				Name        string
+				Annotations struct{ ReadOnlyHint bool }
+			}
+		}
+	}
+	if err := json.Unmarshal([]byte(lines[2]), &list); err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range list.Result.Tools {
+		if tool.Annotations.ReadOnlyHint != (protocol.DefaultToolPolicies()[tool.Name].Tier == protocol.TierRead || tool.Name == "alex_owner_request") {
+			t.Errorf("%s: only reads %v", tool.Name, tool.Annotations.ReadOnlyHint)
+		}
 	}
 	if !strings.Contains(lines[4], `\"error\":\"ALEX_POLICY_DENIED\"`) || !strings.Contains(lines[4], `\"reason\":\"denied in test\"`) {
 		t.Fatalf("expected structured JSON ALEX_POLICY_DENIED denial, got:\n%s", lines[4])

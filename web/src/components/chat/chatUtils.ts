@@ -1,6 +1,6 @@
 import { locale } from "@/i18n";
 import { t } from "@lingui/core/macro";
-import type { ThreadInfo, ToolRunSummary } from "@/api/client";
+import type { ApprovalInfo, ThreadInfo, ToolRunSummary } from "@/api/client";
 import { stripAlexDelta } from "@/components/brand/ProductLogo";
 
 /** Strips <alex_delta> blocks, stray inline markdown backticks & formatting noise from titles. */
@@ -83,6 +83,17 @@ export function groupThreadsByRecency(threads: ThreadInfo[]): ThreadGroup[] {
   return out;
 }
 
+/** Only what reads as JSON is called that. "[ok] done" begins like it, too. */
+export function isJson(text: string): boolean {
+  if (!/^\s*[{[]/.test(text)) return false;
+  try {
+    JSON.parse(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function formatDurationMs(ms?: number): string {
   if (!ms || ms <= 0) return "";
   if (ms < 1000) return `${Math.round(ms)}ms`;
@@ -92,6 +103,59 @@ export function formatDurationMs(ms?: number): string {
   return sec > 0 ? `${min}m${sec}s` : `${min}m`;
 }
 
+/**
+ * What the owner was asked about these steps, and what came of it. A step was open
+ * while the request stood. Of several that were the same, it is the first to end
+ * once that was settled.
+ */
+export function withDecisions(runs: ToolRunSummary[], approvals: ApprovalInfo[]): ToolRunSummary[] {
+  const steps = runs.map((r) => ({ ...r }));
+  for (const a of approvals) {
+    const asked = Date.parse(a.CreatedAt), settled = Date.parse(a.ResolvedAt ?? "") || Date.now();
+    const ended = (r: ToolRunSummary) => Date.parse(r.completed_at ?? "") || Number.MAX_VALUE;
+    const isAbout = askedAbout(a.Payload);
+    const [step] = steps
+      .filter((r) => (r.session_id ?? a.SessionID) === a.SessionID && isAbout(r) && Date.parse(r.started_at ?? "") <= asked && ended(r) >= settled)
+      .sort((x, y) => ended(x) - ended(y));
+    if (!step) continue;
+    step.waited = [...(step.waited ?? []), [asked, settled]];
+    if (a.Status === "pending") step.status = "asking";
+    else if (a.Status === "denied") step.status = "denied";
+    // Void is not a no: nobody answered in time, the turn ended, or the device never took the yes.
+    else if (a.Status !== "approved" && step.status !== "ok") step.status = "interrupted";
+  }
+  return steps;
+}
+
+/** Codex names the step it asks about. Claude says the tool and what goes into it, and a step shows the start of that. */
+function askedAbout(payload: string): (r: ToolRunSummary) => boolean {
+  type Asked = { itemId?: string; tool?: string; args?: Record<string, unknown> } & Record<string, unknown>;
+  let body: Asked;
+  try {
+    body = JSON.parse(payload) as Asked;
+  } catch {
+    return () => false;
+  }
+  const into = body.args ?? body;
+  const target = ["command", "file_path", "path", "pattern", "query", "url"].map((k) => into[k]).find((v) => v && typeof v === "string") ?? "";
+  return (r) => {
+    if (body.itemId) return r.id === body.itemId;
+    const [shown, cut] = (r.target ?? "").split("\n...[clipped]");
+    return (!body.tool || r.tool === body.tool) && (cut === undefined ? target === shown : String(target).startsWith(shown));
+  };
+}
+
+/** How long steps stood waiting for the owner. What stood at the same time counts once. */
+export function computeWaitedMs(steps: ToolRunSummary[]): number {
+  let total = 0, until = 0;
+  for (const [from, to] of steps.flatMap((s) => s.waited ?? []).sort((a, b) => a[0] - b[0])) {
+    total += Math.max(0, to - Math.max(from, until));
+    until = Math.max(until, to);
+  }
+  return total;
+}
+
+/** How long steps took, without the time they waited for the owner. */
 export function computeTurnDurationMs(steps: ToolRunSummary[]): number {
   let minStart = Number.POSITIVE_INFINITY;
   let maxEnd = 0;
@@ -106,7 +170,7 @@ export function computeTurnDurationMs(steps: ToolRunSummary[]): number {
     }
   }
   if (Number.isFinite(minStart) && maxEnd > minStart) {
-    return maxEnd - minStart;
+    return Math.max(1, maxEnd - minStart - computeWaitedMs(steps));
   }
   return steps.reduce((sum, s) => sum + (s.duration_ms ?? 0), 0);
 }
@@ -184,6 +248,9 @@ const HUMAN_TOOL_MAP: Record<string, LocalToolMeta> = {
   write: { displayName: t`写入文件`, category: "file_edit" },
   read: { displayName: t`读取文件`, category: "file" },
   read_file: { displayName: t`读取文件`, category: "file" },
+  write_file: { displayName: t`写入文件`, category: "file_edit" },
+  edit_file: { displayName: t`已编辑`, category: "file_edit" },
+  search_web: { displayName: t`网络检索`, category: "search" },
   glob: { displayName: t`查找文件`, category: "file" },
   grep: { displayName: t`搜索代码`, category: "search" },
   websearch: { displayName: t`网络检索`, category: "search" },
@@ -447,14 +514,13 @@ export function statusLabelZh(status?: string): string {
   }
 }
 
-export function harnessShortFromSender(senderId?: string, fallback?: string): string {
-  const s = `${senderId ?? ""} ${fallback ?? ""}`.toLowerCase();
+export function harnessShortFromSender(senderId = "", fallback = ""): string {
+  const s = senderId.toLowerCase();
   if (s.includes("codex") || s.includes("openai")) return "codex";
-  if (s.includes("claude") || s === "cc" || s.startsWith("cc ")) return "cc";
+  if (s.includes("claude") || s === "cc") return "cc";
   if (s.includes("agy") || s.includes("antigravity")) return "agy";
   if (s.includes("gemini")) return "gemini";
-  if (s.includes("pi")) return "pi";
-  return fallback || "";
+  return s === "pi" || s === "fake" ? s : fallback;
 }
 
 /**

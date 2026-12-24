@@ -112,11 +112,14 @@ test("输入框展开收起、权限切回、模型覆盖、工程详情与用�
   for (const [name, value] of [
     ["覆盖设备", "local"],
     ["覆盖执行器", "Fake"],
-    ["覆盖模型", "fake-fast"],
   ]) {
     await page.getByRole("combobox", { name }).click();
     await page.getByRole("option", { name: value, exact: true }).click();
   }
+  const models = page.locator("[data-model-picker]");
+  await models.getByRole("textbox", { name: "搜索模型" }).fill("FAST");
+  await expect(models.getByRole("option", { name: /^fake/ })).toHaveCount(1);
+  await models.getByRole("option", { name: "fake-fast", exact: true }).click();
   await page.keyboard.press("Escape");
   await chat(page, "查看模型");
   const id = page.url().split("/").pop();
@@ -138,6 +141,8 @@ test("很长的原话整段留在对话里，折起后能展开看全，搜索�
   await page.goto("/c");
   const lines = Array.from({ length: 700 }, (_, i) => "第 " + (i + 1) + " 条要求，按清单逐项核对后再往下做。");
   lines[350] = "中间的暗号是青石板，请记住。";
+  const asked = "上面哪几条是重复的？";
+  lines.push("", asked);
   const words = lines.join("\n");
   await draft(page).fill(words);
   await button(page, "发送消息").click();
@@ -157,6 +162,11 @@ test("很长的原话整段留在对话里，折起后能展开看全，搜索�
     await expect(open).toBeVisible();
     expect((await folded.boundingBox()).height).toBeLessThanOrEqual(320);
     await open.scrollIntoViewIfNeeded();
+    // 折起来也看得到真正问的那句，和开头隔着没露出来的一大段。
+    const end = said.getByText(asked);
+    await expect(end).toBeInViewport({ ratio: 1 });
+    expect((await end.boundingBox()).height).toBeLessThan(200);
+    expect((await said.innerText()).replace(/\s/g, "")).toContain(words.replace(/\s/g, ""));
     await capture(page, "long-words-folded-" + width);
     await open.click();
     await expect(folded).toHaveCount(0);
@@ -177,6 +187,23 @@ test("很长的原话整段留在对话里，折起后能展开看全，搜索�
   await expect(folded).toHaveCount(0);
 });
 
+test("一整段没有换行的长话，折起来也露出开头和结尾", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/c");
+  const words = "昨天部署以后首页打开很慢。" + "日志里全是同一行超时，前后隔了大约三秒。".repeat(60) + "是不是缓存没热起来？";
+  await draft(page).fill(words);
+  await button(page, "发送消息").click();
+  const said = page.locator("[data-user-message]").first();
+  const open = said.getByRole("button", { name: /^展开全文，共 .+ 字$/ });
+  await open.scrollIntoViewIfNeeded();
+  expect((await said.boundingBox()).height).toBeLessThan(520);
+  await expect(said.getByText("昨天部署以后首页打开很慢")).toBeVisible();
+  await expect(said.getByText(/是不是缓存没热起来？$/)).toBeInViewport({ ratio: 1 });
+  await capture(page, "one-paragraph-folded");
+  await open.click();
+  await expect(said.getByText(words, { exact: true })).toBeVisible();
+});
+
 test("终端接管后禁止继续发消息，强制新会话后恢复", async ({ page, request }) => {
   await page.goto("/c");
   await chat(page, "交给终端");
@@ -185,6 +212,8 @@ test("终端接管后禁止继续发消息，强制新会话后恢复", async ({
   const before = await session();
   await button(page, "终端接管").click();
   await expect(draft(page)).toBeDisabled();
+  await expect(page.getByText("这条对话转到终端里继续了")).toBeVisible();
+  await expect(draft(page)).toHaveAttribute("placeholder", /^这条对话在终端里继续着/);
   await button(page, "强制开启新会话").click();
   await chat(page, "恢复网页操作");
   expect(await session()).not.toBe(before);
@@ -327,11 +356,11 @@ for (const action of ["合并", "清理"]) {
         await button(page, "确认清理").click();
         // Git can remove .git/worktrees between list's directory lookup
         // and open. Wait for the Hub receipt before checking the real refs.
-        await expect(button(page, "清理工作树")).toHaveCount(0, { timeout: 2000 });
+        await expect(button(page, "清理工作树")).toHaveCount(0);
         expect(git("worktree", "list", "--porcelain")).not.toContain(worktree);
         expect(await readFile(join(repo, "task.txt"), "utf8")).toBe("original\n");
       }
-      await expect(button(page, "清理工作树")).toHaveCount(0, { timeout: 2000 });
+      await expect(button(page, "清理工作树")).toHaveCount(0);
       await expect(page.getByRole("button", { name: /合并到/ })).toHaveCount(0);
     } finally {
       await rm(repo, { recursive: true, force: true });

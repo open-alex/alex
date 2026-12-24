@@ -18,10 +18,10 @@ func (*turnBuffer) Close() error { return nil }
 
 func TestCodexNamedPermissions(t *testing.T) {
 	g := &protocol.WorkspaceGrant{Work: "/tmp/work.dir", Scratch: "/tmp/cache", ReadOnly: []string{"/tmp/read only"}, Loopback: true}
-	for _, mode := range []domain.PermissionMode{domain.PermDefault, domain.PermPlan} {
+	for mode, profile := range map[domain.PermissionMode]string{domain.PermDefault: "alex-workspace", domain.PermPlan: "alex-reading"} {
 		req := protocol.AdapterStartRequest{Grant: g, PermissionMode: mode, ScopeRoots: []string{g.Work}, CleanEnv: []string{"TMPDIR=/old", "HOME=/user"}}
 		args := strings.Join(codexGrantArgs(req), " ")
-		if !strings.Contains(args, `-c default_permissions="alex-workspace"`) {
+		if !strings.Contains(args, `-c default_permissions="`+profile+`"`) || !strings.Contains(args, "permissions."+profile+"={") {
 			t.Errorf("older app-servers reject the named profile without a default")
 		}
 		if !strings.Contains(args, `"/tmp/read only" = "read"`) {
@@ -50,7 +50,7 @@ func TestCodexNamedPermissions(t *testing.T) {
 				t.Fatal(e)
 			}
 			if granted {
-				if msg.Params["permissions"] != codexWorkspace || msg.Params["sandboxPolicy"] != nil || msg.Params["approvalPolicy"] != "on-request" {
+				if msg.Params["permissions"] != profile || msg.Params["sandboxPolicy"] != nil || msg.Params["approvalPolicy"] != "on-request" {
 					t.Fatalf("bad scope %+v", msg.Params)
 				}
 			} else if len(codexGrantArgs(req)) != 0 || msg.Params["permissions"] != nil {

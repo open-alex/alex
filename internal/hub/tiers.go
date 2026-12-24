@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -285,8 +286,9 @@ func (h *Hub) resolveTierCandidateExcluding(
 
 	// Pass 0: the executor a conversation is on, even in cooldown. No other knows what was said there.
 	// Pass 1: healthy / half_open (skip active cooldown circuit-broken pairs).
-	// Pass 2: allow even blocked pairs as last resort so requests don't silently dead-end.
-	for pass := range 3 {
+	// Pass 2: also one that did not list its models. It may be slow, or broken.
+	// Pass 3: allow even blocked pairs as last resort so requests don't silently dead-end.
+	for pass := range 4 {
 		for idx, cand := range candidates {
 			wantHarness := cand.Harness
 			if pass == 0 && (wantHarness != stay.Harness || cand.Model != stay.Model || canonicalEffort(cand.Effort) != stay.Effort) {
@@ -300,7 +302,12 @@ func (h *Hub) resolveTierCandidateExcluding(
 				if excludeNode != "" && n.ID == excludeNode && wantHarness == excludeHarness {
 					continue
 				}
-				if pass == 0 && n.ID != stay.NodeID || pass == 1 && h.circuit != nil && h.circuit.IsBlocked(n.ID, wantHarness) {
+				refused := pass < 3 && slices.Contains(refusedModels(ctx, h, n.ID, wantHarness), cand.Model)
+				switch {
+				case refused,
+					pass == 0 && (n.ID != stay.NodeID || stay.Status == domain.SessionFailed && unlisted(n, wantHarness)),
+					pass == 1 && unlisted(n, wantHarness),
+					(pass == 1 || pass == 2) && h.circuit != nil && h.circuit.IsBlocked(n.ID, wantHarness):
 					continue
 				}
 				if n.ID == stay.NodeID {
@@ -339,7 +346,7 @@ func canonicalEffort(raw string) string {
 	return ""
 }
 
-func (h *Hub) enrichNode(n *domain.Node) {
+func (h *Hub) enrichNode(ctx context.Context, n *domain.Node) {
 	if h.nodes.IsOnline(n.ID) {
 		n.Status = domain.NodeOnline
 	} else {
@@ -349,6 +356,11 @@ func (h *Hub) enrichNode(n *domain.Node) {
 	slots := h.slots.Status(n.ID)
 	n.ActiveSlots, n.SlotCap = slots.Active, slots.SlotCap
 	for i := range n.Harnesses {
+		if refused := refusedModels(ctx, h, n.ID, n.Harnesses[i].Harness); len(refused) > 0 {
+			more := map[string]any{"refused_models": refused}
+			maps.Copy(more, n.Harnesses[i].Capabilities)
+			n.Harnesses[i].Capabilities = more
+		}
 		switch n.Harnesses[i].Status {
 		case "needs_auth":
 			n.Harnesses[i].Health = &domain.HarnessHealth{

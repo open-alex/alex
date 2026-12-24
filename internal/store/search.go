@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"slices"
 	"strings"
 
@@ -85,4 +86,28 @@ func (s *Store) FindThreads(ctx context.Context, query string, limit int) ([]dom
 	return s.queryThreads(ctx, `SELECT `+threadColumns+` FROM threads WHERE title LIKE ? ESCAPE '\'
 		OR id IN (SELECT thread_id FROM messages WHERE `+searchable+strings.Repeat(` AND content LIKE ? ESCAPE '\'`, len(words))+`)
 		ORDER BY rtrim(updated_at,'Z') DESC,rowid DESC LIMIT ?`, append(args, limit)...)
+}
+
+// ThreadTexts returns the beginning of every message of some conversations, by conversation.
+func (s *Store) ThreadTexts(ctx context.Context, ids []domain.ThreadID) (map[domain.ThreadID]string, error) {
+	raw, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.reader.QueryContext(ctx, `SELECT thread_id,group_concat(substr(content,1,1000),char(10)) FROM messages
+ WHERE sender_type IN ('user','assistant') AND thread_id IN (SELECT value FROM json_each(?)) GROUP BY thread_id`, string(raw))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[domain.ThreadID]string{}
+	for rows.Next() {
+		var id domain.ThreadID
+		var text string
+		if err := rows.Scan(&id, &text); err != nil {
+			return nil, err
+		}
+		out[id] = text
+	}
+	return out, rows.Err()
 }

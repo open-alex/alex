@@ -72,8 +72,6 @@ type Hub struct {
 	nowFn                func() time.Time
 	startedAt            time.Time
 	activeWorkdirs       map[string]map[domain.SessionID]struct{} // key: nodeID + "|" + cwd -> active session IDs
-	draftMu              sync.Mutex
-	liveDraft            map[domain.ThreadID]draftText
 	alerts               []string
 	ending               map[domain.ThreadID]int // turns being settled right now, see underWay
 	turnPrompt           map[domain.SessionID]turnInput
@@ -118,7 +116,6 @@ func New(st *store.Store, vault *store.Vault, cfg Config) *Hub {
 		bus:                 NewEventBus(),
 		cfg:                 cfg,
 		activeWorkdirs:      make(map[string]map[domain.SessionID]struct{}),
-		liveDraft:           make(map[domain.ThreadID]draftText),
 		turnPrompt:          make(map[domain.SessionID]turnInput),
 		handoffDepth:        make(map[domain.SessionID]int),
 		ending:              map[domain.ThreadID]int{},
@@ -157,6 +154,7 @@ func New(st *store.Store, vault *store.Vault, cfg Config) *Hub {
 		reconcileStops(ctx, h, nodeID, activeIDs)
 		h.reconcileDeliveries(ctx, nodeID, activeIDs)
 		_, _ = h.ReconcileOrphanSessions(ctx, nodeID, activeIDs, defaultOrphanGraceAge)
+		keepLeftDrafts(ctx, h, nodeID, activeIDs)
 		resendDecisions(ctx, h, nodeID, activeIDs)
 		startQueued(ctx, h, nodeID)
 		go sendWaiting(context.WithoutCancel(ctx), h)
@@ -332,6 +330,7 @@ type SendRequest struct {
 	coalesceKey          string
 	quoted               *quote                // what the owner replied to in Feishu
 	newTopic             bool                  // "/new"
+	wordless             bool                  // Prompt is Alex's own, for files that came without a word
 	missionItemID        string                // only assigned by the serialized mission dispatcher
 	Isolation            string                `json:"isolation,omitempty"`
 	ownerBinding         string                // trusted connector metadata, not a request field
@@ -368,6 +367,8 @@ type SendRequest struct {
 	followup             string                // the kept sentence this is, see followup.go
 	adding               *store.Followup       // for the running turn or for none
 	together             []store.Followup      // the kept sentences that make up this turn
+	maybe                domain.HarnessKind    // the executor they may have named, see goWith
+	aside                string                // what the one they did name goes without
 }
 
 type SendResult struct {
@@ -391,14 +392,15 @@ type SendResult struct {
 	RouteReason     string             `json:"route_reason,omitempty"`
 	RouteBackend    string             `json:"route_backend,omitempty"`
 	RouteConfidence float64            `json:"route_confidence,omitempty"`
+	OfferHarness    domain.HarnessKind `json:"offer_harness,omitempty"` // the owner may have meant this executor
 	StatusText      string             `json:"status_text,omitempty"`
-	Notice          string             `json:"notice,omitempty"` // why the turn runs in a new session
+	Notice          string             `json:"notice,omitempty"` // why the turn runs in a new session, or without a skill
 	Asking          *RouteQuestion     `json:"asking,omitempty"` // Alex does not know what is meant and has done nothing yet
 }
 
 // startTurn begins the next turn of a conversation that is at rest, or adds to
 // the one under way. Send decides which.
-func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error) {
+func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, failed error) {
 	if req.modelPrompt == "" {
 		req.modelPrompt = req.Prompt
 	}
@@ -510,8 +512,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	var harness domain.HarnessKind
 	var model, effort string
 	var fallbackUsed bool
-	tierUsed := strings.TrimSpace(req.Tier)
-
+	tierUsed := tierFor(ctx, h, req, reqHarness, priorSess)
 	if tierUsed != "" {
 		// Multi-tier candidate chain routing with circuit breaker fallback.
 		var cand domain.ModelCandidate
@@ -527,7 +528,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 		} else {
 			stay.CWD = req.CWD
 		}
-		node, cand, fallbackUsed, err = h.resolveTierCandidate(ctx, tierUsed, reqNodeName, reqHarness, req.Labels, stay, among)
+		node, cand, fallbackUsed, err = resolveNow(ctx, h, tierUsed, reqNodeName, reqHarness, req.Labels, stay, among)
 		if err != nil {
 			return SendResult{}, err
 		}
@@ -566,7 +567,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 			}
 		}
 
-		node, err = h.nodes.SelectNode(ctx, domain.NodeID(reqNodeName), reqHarness, req.Labels, among)
+		node, err = selectNow(ctx, h, domain.NodeID(reqNodeName), reqHarness, req.Labels, among)
 		if err != nil {
 			return SendResult{}, err
 		}
@@ -644,18 +645,13 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	}
 	if req.ThreadID == "" {
 		th, err = h.store.CreateThread(ctx, domain.Thread{
-			ChatID:       chat.ID,
-			AgentID:      ag.ID,
-			PersonaID:    per.ID,
-			MissionID:    req.MissionID,
-			TargetNodeID: node.ID,
-			Title:        titleFrom(cmp.Or(req.title, req.Prompt)),
-			Status:       "open",
-			SlotState:    domain.SlotIdle,
+			ChatID: chat.ID, AgentID: ag.ID, PersonaID: per.ID, MissionID: req.MissionID, TargetNodeID: node.ID,
+			Title: titleFrom(cmp.Or(req.title, req.Prompt)), Status: "open", SlotState: domain.SlotIdle,
 		})
 		if err != nil {
 			return SendResult{}, err
 		}
+		defer dropUnsaid(ctx, h, th.ID, &failed)
 	}
 
 	if req.feishuRoute != nil && th.ChatID != chat.ID && !pageConversation(ctx, h, req, th) {
@@ -676,17 +672,13 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	ownerBrowser := owner && said == "web"
 	chatNetwork := (ownerBrowser || ownerDM) && harness == domain.HarnessCodex &&
 		(req.PermissionMode == domain.PermDefault || req.PermissionMode == domain.PermAcceptEdits) &&
-		th.MissionID == "" && req.missionItemID == "" && !req.coordinator && cwd == "." && len(req.ScopeRoots) == 0
-	// Native processes retain their startup profile across turns and steering.
-	if priorSess != nil && priorSess.Harness == domain.HarnessCodex && priorSess.Harness == harness && fresh == "" {
-		v, e := h.store.GetSystemState(ctx, "chat-network:"+string(priorSess.ID))
-		if e != nil && !errors.Is(e, sql.ErrNoRows) {
-			return SendResult{}, e
-		}
-		if (v == "1") != chatNetwork {
-			fresh = say.T("联网权限变了")
-		}
+		onlyChat(ctx, h, req, th) && cwd == "." && len(req.ScopeRoots) == 0
+	next := domain.Session{NodeID: node.ID, Harness: harness, Model: model, Effort: effort, PermissionMode: req.PermissionMode, CWD: cwd}
+	same, why, err := sameTalk(ctx, h, req, priorSess, next, chatNetwork, owner && th.AgentID == ag.ID && th.PersonaID == per.ID)
+	if err != nil {
+		return SendResult{}, err
 	}
+	fresh = cmp.Or(fresh, why)
 	// The prefix is constructed from trusted connector metadata only. Keeping
 	// this separate from the personal profile allows either scope to be revoked.
 	rules := ""
@@ -703,10 +695,11 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	}
 	mainAssistant := ag.Name == h.cfg.DefaultAgent && per.ID == ag.DefaultPersonaID
 	extensionOwner := mainAssistant && ownerBrowser
-	skills, digest, err := h.selectSkills(ctx, node.ID, harness, mainAssistant && (ownerDM || ownerBrowser), said)
+	skills, err := h.selectSkills(ctx, node.ID, harness, mainAssistant && (ownerDM || ownerBrowser), said)
 	if err != nil {
 		return SendResult{}, err
 	}
+	ag.SystemPrompt += skills.text
 	if extensionOwner {
 		links, e := h.connections(ctx)
 		if e != nil {
@@ -720,8 +713,8 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 			ag.SystemPrompt += fmt.Sprintf("\n[Alex 本人扩展修订] %d/%d", links.Revision, expr.Revision)
 		}
 	}
-	if digest != "" {
-		ag.SystemPrompt += "\n\n[Alex 托管技能版本] " + digest
+	if skills.digest != "" {
+		ag.SystemPrompt += "\n\n[Alex 托管技能版本] " + skills.digest
 	}
 	if priorSess != nil && fresh == "" && priorSess.PrefixHash != "" && !sameInstructions(priorSess.PrefixHash, priorSess.ToolsHash, ag.SystemPrompt, per) {
 		fresh = say.T("全局指令、角色或技能和上一轮不同")
@@ -764,7 +757,6 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	if err != nil {
 		return SendResult{}, err
 	}
-	next := domain.Session{NodeID: node.ID, Harness: harness, Model: model, Effort: effort, PermissionMode: req.PermissionMode, CWD: cwd}
 	if req.adding != nil {
 		if priorSess == nil || fresh != "" || whyOther(*priorSess, next) != "" {
 			return SendResult{}, errNextTurn
@@ -814,7 +806,9 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 		ledger = domain.WorkingStateLedger{Objective: th.Title, ActiveTask: req.Prompt}
 	}
 
-	fresh = cmp.Or(fresh, whyMoved(h, priorSess, next))
+	if !same {
+		fresh = cmp.Or(fresh, whyMoved(h, priorSess, next))
+	}
 	reuseExisting := priorSess != nil && fresh == ""
 	var sess domain.Session
 	var snap domain.PrefixSnapshot
@@ -875,18 +869,26 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	}
 
 	var note, notice string
+	var before []protocol.AttachmentRef
 	if priorSess != nil && sess.CLISessionRef == "" {
-		note, notice, err = handOver(ctx, h, handoff{thread: th, from: *priorSess, to: sess, said: words[0].ID, why: fresh, clean: clean,
+		note, notice, before, err = handOver(ctx, h, handoff{thread: th, from: *priorSess, to: sess, said: words[0].ID, with: req.AssetIDs, why: fresh, clean: clean,
 			allowed: owner && th.AgentID == ag.ID && th.PersonaID == per.ID, private: privateContext})
-		if err != nil {
+	}
+	aside, e := tellAside(ctx, h, th, sess.ID, skills.aside)
+	if err = cmp.Or(err, e); err != nil {
+		h.releaseWorkdir(sess.ID)
+		return SendResult{}, err
+	}
+	// A resumed CLI already has the transcript, but for what it was saying when it
+	// was cut off. Queue state, global alerts, message echoes and unmodified personal
+	// data do not belong in a turn.
+	if external {
+		ledger, note, before = domain.WorkingStateLedger{}, "", nil
+	} else if sess.CLISessionRef != "" {
+		if note, err = sinceThen(ctx, h, sess, words); err != nil {
 			h.releaseWorkdir(sess.ID)
 			return SendResult{}, err
 		}
-	}
-	// A resumed CLI already has the transcript. Queue state, global alerts,
-	// message echoes and unmodified personal data do not belong in a turn.
-	if external {
-		ledger, note = domain.WorkingStateLedger{}, ""
 	}
 	deltaBlock, stamp := h.turnDelta(ctx, sess, reuseExisting, ownerData, ledger, note)
 	if privateContext != "" {
@@ -902,14 +904,12 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 			return SendResult{}, err
 		}
 	}
-	if chatNetwork && !reuseExisting {
-		if err := h.store.SetSystemState(ctx, "chat-network:"+string(sess.ID), "1"); err != nil {
-			h.releaseWorkdir(sess.ID)
-			return SendResult{}, err
-		}
+	if err := noteRights(ctx, h, req, priorSess, sess, chatNetwork); err != nil {
+		h.releaseWorkdir(sess.ID)
+		return SendResult{}, err
 	}
 	dispatch := protocol.DispatchCommandParams{
-		Skills: skills, SkillDigest: digest, SkillScope: said,
+		Skills: skills.list, SkillDigest: skills.digest, SkillScope: said,
 		ChatNetwork:    chatNetwork,
 		CommandID:      domain.NewID("cmd"),
 		SessionID:      sess.ID,
@@ -925,7 +925,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 		PrefixBlock:    snap.SystemText,
 		LedgerBlock:    deltaBlock,
 		UserPrompt:     req.modelPrompt,
-		Attachments:    dispatchAttachments,
+		Attachments:    append(dispatchAttachments, before...),
 		ToolsHash:      snap.ToolsHash,
 		PrefixHash:     snap.PrefixHash,
 	}
@@ -947,7 +947,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 		NodeID:       node.ID,
 		Dispatch:     dispatch,
 	}
-	if err := h.queueTurn(ctx, turn, th.MissionID, inputMsg, req, external || privateContext != "" || note != "" || rules != "" || len(skills) > 0); err != nil {
+	if err := h.queueTurn(ctx, turn, th.MissionID, inputMsg, req, external || privateContext != "" || note != "" || rules != "" || skills.text != "" || len(skills.list) > 0); err != nil {
 		closeUnsent(ctx, h, turn, err)
 		return SendResult{}, err
 	}
@@ -959,7 +959,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	if req.missionItemID != "" {
 		h.missionInFlight[sess.ID] = missionFlightRef{MissionID: th.MissionID, ItemID: req.missionItemID}
 	}
-	h.turnPrompt[sess.ID] = turnInput{recognition: req.Recognition, extensionOwner: extensionOwner, contextStamp: stamp, labels: maps.Clone(req.Labels), text: req.Prompt, modelPrompt: req.modelPrompt, assets: req.AssetIDs, ownerBinding: req.ownerBinding, remoteWebOwner: req.remoteWebOwner, saidAt: said, unopened: dispatch.ResumeRef != ""}
+	h.turnPrompt[sess.ID] = turnInput{recognition: req.Recognition, extensionOwner: extensionOwner && req.controlNotice == "", contextStamp: stamp, labels: maps.Clone(req.Labels), text: req.Prompt, modelPrompt: req.modelPrompt, assets: req.AssetIDs, ownerBinding: req.ownerBinding, remoteWebOwner: req.remoteWebOwner, saidAt: said, unopened: dispatch.ResumeRef != ""}
 	if req.executorSwitchReason == "" {
 		delete(h.handoffDepth, sess.ID) // every sentence may switch executors once
 	}
@@ -977,7 +977,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 		FallbackUsed: fallbackUsed,
 		WorktreeMode: wtMode,
 		PrefixHash:   snap.PrefixHash,
-		Notice:       notice,
+		Notice:       strings.TrimSpace(notice + "\n\n" + aside),
 	}
 	acquired, qPos := h.slots.TryAcquire(turn)
 	if !acquired {
@@ -998,28 +998,6 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 		res.StatusText = "budget warning (manual turn allowed): " + reason
 	}
 	return res, nil
-}
-
-func chooseDefaultHarness(harnesses []domain.NodeHarness) domain.HarnessKind {
-	priority := []domain.HarnessKind{
-		domain.HarnessCodex,
-		domain.HarnessCC,
-		domain.HarnessAgy,
-		domain.HarnessFake,
-	}
-	for _, want := range priority {
-		for _, nh := range harnesses {
-			if nh.Harness == want && (nh.Status == "" || nh.Status == "ready") {
-				return nh.Harness
-			}
-		}
-	}
-	for _, nh := range harnesses {
-		if nh.Status == "" || nh.Status == "ready" {
-			return nh.Harness
-		}
-	}
-	return ""
 }
 
 func (h *Hub) resolveAgentAndPersona(ctx context.Context, agentName, personaName string) (domain.Agent, domain.Persona, error) {
@@ -1117,7 +1095,7 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 			WorktreePath  string `json:"worktree_path"`
 		}
 		_ = json.Unmarshal(ev.Payload, &p)
-		if err := h.store.UpdateSessionStatus(ctx, sess.ID, domain.SessionRunning, p.CLISessionRef, p.CLIResumeCmd, p.WorktreePath); err != nil {
+		if err := h.store.SessionOpened(ctx, sess.ID, p.CLISessionRef, p.CLIResumeCmd, p.WorktreePath); err != nil {
 			return err
 		}
 		if p.CLISessionRef != "" {
@@ -1136,15 +1114,8 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 		if structured {
 			break
 		}
-		var p struct {
-			Text string `json:"text"`
-		}
-		_ = json.Unmarshal(ev.Payload, &p)
-		if p.Text != "" {
-			h.appendDraft(th.ID, sess.ID, p.Text, busPayload)
-			if h.feishuLive != nil {
-				h.feishuLive.OnAssistantDelta(th.ID, sess.ID, p.Text)
-			}
+		if err := hear(ctx, h, ev, sess, busPayload); err != nil {
+			return err
 		}
 
 	case protocol.EventToolStarted:
@@ -1163,7 +1134,7 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 		if p.Status == "" {
 			p.Status = "running"
 		}
-		tr, err := h.startTool(ctx, domain.ToolRun{
+		tr, err := h.store.StartStep(ctx, domain.ToolRun{
 			ID:           p.ID,
 			SessionID:    sess.ID,
 			ThreadID:     th.ID,
@@ -1229,83 +1200,11 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 		}
 
 	case protocol.EventActivityNote:
-		var p struct {
-			ID   string `json:"id"`
-			Kind string `json:"kind"`
-			Text string `json:"text"`
-		}
-		_ = json.Unmarshal(ev.Payload, &p)
-		busPayload["activity_id"] = p.ID
-		busPayload["activity_kind"] = p.Kind
-		busPayload["text"] = p.Text
-		if h.feishuLive != nil {
-			h.feishuLive.OnActivityNote(th.ID, sess.ID, p.Kind, p.Text)
-		}
+		takeNote(ctx, h, ev, th, sess, busPayload)
 
 	case protocol.EventAssistantMessage:
-		var p struct {
-			Text          string `json:"text"`
-			Truncated     bool   `json:"truncated"`
-			TranscriptRef string `json:"transcript_ref"`
-		}
-		_ = json.Unmarshal(ev.Payload, &p)
-		if sess.Harness == domain.HarnessCC {
-			h.mu.Lock()
-			turn := h.turnPrompt[sess.ID]
-			h.mu.Unlock()
-			if turn.extensionOwner && turn.recognition != nil && !p.Truncated {
-				p.Text = h.collectProjectAnswer(ctx, th.ID, sess.ID, *turn.recognition, p.Text)
-			}
-		}
-		h.draftMu.Lock()
-		delete(h.liveDraft, th.ID)
-		h.draftMu.Unlock()
-		var replyID domain.MessageID
-		if id := commandID(meta.ID, meta.Command); id != "" {
-			replyID = domain.MessageID(recordID("msg_", id, ev))
-		}
-		msg, writeErr := h.store.AppendMessage(ctx, domain.Message{ID: replyID,
-			ChatID:        th.ChatID,
-			ThreadID:      th.ID,
-			SessionID:     sess.ID,
-			SenderType:    "assistant",
-			SenderID:      string(sess.Harness),
-			Direction:     "outbound",
-			Content:       p.Text,
-			Truncated:     p.Truncated,
-			TranscriptRef: p.TranscriptRef,
-		})
-		if writeErr != nil {
-			if replyID == "" {
-				return writeErr
-			}
-			// An ACK may have been lost after persisting the reply.
-			var present bool
-			if err := h.store.Reader().QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM messages WHERE id=? AND thread_id=? AND session_id=?)", replyID, th.ID, sess.ID).Scan(&present); err != nil || !present {
-				return writeErr
-			}
-		}
-		if msg.ID == "" {
-			msg.ID = replyID
-		}
-		if meta.ID == "" && meta.Command != "" {
-			if err := h.store.LinkChatReply(ctx, meta.Command, sess.ID, msg.ID); err != nil {
-				return err
-			}
-		}
-		if meta.ID != "" {
-			if err := h.store.LinkMissionReply(ctx, th.MissionID, meta.ID, sess.ID, msg.ID); err != nil {
-				return err
-			}
-		}
-		if writeErr != nil {
-			return nil
-		}
-		if msg.ID != "" {
-			_ = h.store.AttachToolRunsToMessage(ctx, sess.ID, msg.ID)
-		}
-		if h.feishuLive == nil || !h.feishuLive.OnAssistantMessage(th.ID, sess.ID, p.Text) {
-			h.attachPendingFeishuReply(ctx, th.ID, sess.ID, commandID(meta.ID, meta.Command), p.Text)
+		if err := takeAnswer(ctx, h, ev, th, sess, meta); err != nil {
+			return err
 		}
 
 	case protocol.EventApprovalRequested:
@@ -1338,8 +1237,12 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 			_, _ = h.store.ExpireApproval(ctx, createdApr.ID, createdApr.Status, "stopped", h.now())
 			return nil
 		}
-		_ = h.store.UpdateSessionStatus(ctx, sess.ID, domain.SessionWaitingApproval, "", "", "")
-		_ = h.store.UpdateThreadState(ctx, sess.ID, domain.SlotWaitingApproval, "waiting_approval")
+		waits, err := h.store.MoveTurn(ctx, sess.ID, domain.SessionWaitingApproval, domain.SlotWaitingApproval, "waiting_approval",
+			domain.SessionStarting, domain.SessionRunning, domain.SessionWaitingApproval, domain.SessionOutcomeUnknown)
+		if err == nil && !waits { // it has ended, and nobody is there to go on after an answer
+			_, _ = h.store.ExpireApproval(ctx, createdApr.ID, createdApr.Status, "session_ended", h.now())
+			return nil
+		}
 		for _, next := range h.slots.ReleaseForApproval(sess.NodeID, sess.ID) {
 			h.dispatchPromoted(ctx, next)
 		}
@@ -1467,7 +1370,7 @@ func (h *Hub) Handler() http.Handler {
 			return
 		}
 		for i := range list {
-			h.enrichNode(&list[i])
+			h.enrichNode(r.Context(), &list[i])
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"nodes": list})
 	})
@@ -1546,7 +1449,7 @@ func (h *Hub) Handler() http.Handler {
 		if len(parts) == 1 {
 			switch r.Method {
 			case http.MethodGet:
-				h.enrichNode(&node)
+				h.enrichNode(r.Context(), &node)
 				sessions, _ := h.store.ListSessionsByNode(r.Context(), node.ID, 25)
 				threadTitles := make(map[domain.ThreadID]string)
 				items := make([]nodeSessionItem, 0, len(sessions))
@@ -1586,7 +1489,7 @@ func (h *Hub) Handler() http.Handler {
 					return
 				}
 				updated, _ := h.store.GetNode(r.Context(), node.ID)
-				h.enrichNode(&updated)
+				h.enrichNode(r.Context(), &updated)
 				h.bus.Publish("node.updated", map[string]any{"node_id": updated.ID})
 				writeJSON(w, http.StatusOK, updated)
 			case http.MethodDelete:
@@ -1617,12 +1520,13 @@ func (h *Hub) Handler() http.Handler {
 				return
 			}
 			h.circuit.ResetNode(node.ID)
+			forgetRefusedModels(r.Context(), h, node)
 			updated, err := h.store.GetNode(r.Context(), node.ID)
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return
 			}
-			h.enrichNode(&updated)
+			h.enrichNode(r.Context(), &updated)
 			writeJSON(w, http.StatusOK, updated)
 			return
 		}
@@ -1704,6 +1608,7 @@ func (h *Hub) Handler() http.Handler {
 
 	routeHandlers(h, mux)
 	followupHandlers(h, mux)
+	fileHandlers(h, mux)
 
 	mux.HandleFunc("/api/v1/sessions/", func(w http.ResponseWriter, r *http.Request) {
 		path := strings.TrimPrefix(r.URL.Path, "/api/v1/sessions/")
@@ -1768,7 +1673,7 @@ func (h *Hub) Handler() http.Handler {
 					Harness:        sess.Harness,
 					Model:          sess.Model,
 					Effort:         sess.Effort,
-					PermissionMode: sess.PermissionMode,
+					PermissionMode: asLeft(r.Context(), h, sess),
 					CWD:            sess.CWD,
 					WorktreePath:   sess.WorktreePath,
 					Status:         sess.Status,
@@ -1798,14 +1703,14 @@ func (h *Hub) Handler() http.Handler {
 			// turn marked finished after, so finished always comes with it.
 			var latestSess *domain.Session
 			if s, sErr := h.store.GetLatestSessionByThread(r.Context(), tid); sErr == nil {
+				s.PermissionMode = asLeft(r.Context(), h, s)
 				latestSess = &s
 			}
 			msgs, older, newer, _ := h.store.MessageWindow(r.Context(), tid, 100, r.URL.Query().Get("reply"))
+			restoreAnswers(r.Context(), h, msgs)
 			h.labelPriorControlMessages(r.Context(), th, msgs)
 			allAprs, _ := h.store.ListApprovals(r.Context(), "")
-			h.draftMu.Lock()
-			draft := h.liveDraft[tid]
-			h.draftMu.Unlock()
+			draft, _ := h.store.OpenDraft(r.Context(), tid, "")
 			payload := map[string]any{
 				"thread":              th,
 				"messages":            msgs,
@@ -1820,6 +1725,7 @@ func (h *Hub) Handler() http.Handler {
 				"where":               placeOf(r.Context(), h, th),
 				"routes":              routesIn(r.Context(), h, tid),
 				"followups":           followupsIn(r.Context(), h, tid),
+				"hears_now":           latestSess != nil && latestSess.Status == domain.SessionRunning && hearsMidTurn(latestSess.Harness),
 			}
 			if h.ownerWorkspace(r) && h.localProfileAllowed(r.Context(), th) {
 				if report, err := h.coverageReport(r.Context(), tid); err == nil && report != "" {
