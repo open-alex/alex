@@ -174,7 +174,8 @@ type MissionControl struct {
 	Asked      bool                 `json:"asked,omitempty"`
 	WaitID     domain.TriggerID     `json:"wait_id,omitempty"`
 	RemoteWait bool                 `json:"remote_wait,omitempty"` // latest wait was asked for in chat on the private site
-	Reminder   bool                 `json:"reminder,omitempty"`    // only there to tell the owner something once the time is up
+	PutOff     bool                 `json:"put_off,omitempty"`     // only there because the owner had something put off in a conversation
+	Reminder   bool                 `json:"reminder,omitempty"`    // that something being to tell him so once the time is up
 	Attempt    int                  `json:"attempt,omitempty"`
 	Rechecks   int                  `json:"rechecks,omitempty"`
 	Evidence   []CheckResult        `json:"evidence,omitempty"`

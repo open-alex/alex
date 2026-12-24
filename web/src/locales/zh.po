@@ -556,6 +556,11 @@ msgstr "{min} 分 {sec} 秒"
 msgid "{min} 分钟"
 msgstr "{min} 分钟"
 
+#. placeholder {0}: image.words
+#: src/components/chat/MarkdownMessage.tsx
+msgid "{name}：{0}"
+msgstr "{name}：{0}"
+
 #: src/components/nodes/TopologyStage.tsx
 msgid "{online} 在线"
 msgstr "{online} 在线"
@@ -687,14 +692,6 @@ msgstr "← 返回上一步"
 msgid "＋ 关联对话"
 msgstr "＋ 关联对话"
 
-#: src/components/chat/WorktreeBar.tsx
-msgid "<0/>{dirty} 未提交"
-msgstr "<0/>{dirty} 未提交"
-
-#: src/components/chat/WorktreeBar.tsx
-msgid "<0/>工作区干净"
-msgstr "<0/>工作区干净"
-
 #. placeholder {0}: pending.name
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "<0>{0}</0> 已换取独立设备凭证，正在建立 WSS 连接并上报执行器状态…"
@@ -799,10 +796,6 @@ msgstr "coalesce_key（可选）"
 #: src/components/TriggerDrawer.tsx
 msgid "cron（定时）"
 msgstr "cron（定时）"
-
-#: src/components/chat/WorktreeBar.tsx
-msgid "Diff / 合并"
-msgstr "Diff / 合并"
 
 #: src/components/ProjectDirectoryBrowser.tsx
 msgid "Git 仓库"
@@ -1952,6 +1945,10 @@ msgstr "共享"
 msgid "关注"
 msgstr "关注"
 
+#: src/components/chat/MarkdownMessage.tsx
+msgid "关系图"
+msgstr "关系图"
+
 #. placeholder {0}: match.title
 #: src/pages/KnowledgePage.tsx
 msgid "关联 · {0}"
@@ -1990,6 +1987,7 @@ msgstr "关联已有对话"
 msgid "关联项目"
 msgstr "关联项目"
 
+#: src/components/chat/MarkdownMessage.tsx
 #: src/components/chat/MediaAttachments.tsx
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/components/models/ExecSheet.tsx
@@ -2158,6 +2156,10 @@ msgstr "写入文件"
 msgid "写入知识库"
 msgstr "写入知识库"
 
+#: src/components/chat/BrokenOff.tsx
+msgid "写出来的都在上面，按「继续」就接着做。"
+msgstr "写出来的都在上面，按「继续」就接着做。"
+
 #: src/components/models/ClassifierPanel.tsx
 msgid "写到接口为止，以 /v1/systemone 或 /v1/chat/completions 结尾。Jev 是 {JEV}"
 msgstr "写到接口为止，以 /v1/systemone 或 /v1/chat/completions 结尾。Jev 是 {JEV}"
@@ -2244,6 +2246,10 @@ msgstr "刚失败"
 #: src/shell/CommandPalette.tsx
 msgid "刚完成"
 msgstr "刚完成"
+
+#: src/pages/OverviewPage.tsx
+msgid "刚才断开了一会儿，这句已经送到。"
+msgstr "刚才断开了一会儿，这句已经送到。"
 
 #: src/components/TriggerDrawer.tsx
 msgid "创建中…"
@@ -2467,10 +2473,6 @@ msgstr "历史对话与执行记录会保留。"
 #: src/pages/SkillCard.tsx
 msgid "历史版本"
 msgstr "历史版本"
-
-#: src/pages/ChatPage.tsx
-msgid "历史记录已完整保留，可直接继续追问或开启新对话。"
-msgstr "历史记录已完整保留，可直接继续追问或开启新对话。"
 
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "原一次性配对令牌与引导下载令牌已在 Hub 原子失效，无需保留终端命令。"
@@ -2905,6 +2907,10 @@ msgstr "回车发送，Shift+回车换行"
 #: src/pages/ProfileSources.tsx
 msgid "固定到档案"
 msgstr "固定到档案"
+
+#: src/components/chat/MarkdownMessage.tsx
+msgid "图"
+msgstr "图"
 
 #: src/components/chat/MarkdownMessage.tsx
 msgid "图片"
@@ -4111,10 +4117,6 @@ msgstr "当前没有在线设备"
 msgid "当前没有在线设备，所有档位均不可派发"
 msgstr "当前没有在线设备，所有档位均不可派发"
 
-#: src/pages/OverviewPage.tsx
-msgid "当前没有在线设备，暂时无法派发任务"
-msgstr "当前没有在线设备，暂时无法派发任务"
-
 #: src/pages/ProgressPage.tsx
 msgid "当前没有正在执行的任务"
 msgstr "当前没有正在执行的任务"
@@ -4263,6 +4265,10 @@ msgstr "快照回退"
 #: src/pages/FeishuAccess.tsx
 msgid "怎么填："
 msgstr "怎么填："
+
+#: src/components/chat/MarkdownMessage.tsx
+msgid "思维导图"
+msgstr "思维导图"
 
 #: src/components/chat/LiveExecutionTimeline.tsx
 #: src/components/chat/useChatStream.ts
@@ -4710,6 +4716,10 @@ msgstr "持久 (persistent)"
 msgid "挂到事项"
 msgstr "挂到事项"
 
+#: src/components/chat/BrokenOff.tsx
+msgid "按「继续」就接着做。"
+msgstr "按「继续」就接着做。"
+
 #: src/pages/ChannelsPage.tsx
 msgid "按下面 3 步在开放平台配好后，填写凭证并测试长连接。"
 msgstr "按下面 3 步在开放平台配好后，填写凭证并测试长连接。"
@@ -4886,6 +4896,10 @@ msgstr "描述任务，或拖入/粘贴图片与文件…"
 msgid "提交 {0} ·"
 msgstr "提交 {0} ·"
 
+#: src/components/chat/MarkdownMessage.tsx
+msgid "提交图"
+msgstr "提交图"
+
 #: src/pages/ProgressPage.tsx
 msgid "提交编号"
 msgstr "提交编号"
@@ -5007,7 +5021,6 @@ msgstr "摘要依据"
 msgid "撤权并清除知识"
 msgstr "撤权并清除知识"
 
-#: src/components/chat/WorktreeBar.tsx
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "撤销上轮"
 msgstr "撤销上轮"
@@ -5160,6 +5173,14 @@ msgstr "改动太多，这里只列出一部分。"
 msgid "改用手动填写"
 msgstr "改用手动填写"
 
+#: src/lib/composer.tsx
+msgid "放回输入框"
+msgstr "放回输入框"
+
+#: src/components/chat/MarkdownMessage.tsx
+msgid "放大"
+msgstr "放大"
+
 #: src/pages/InstructionCard.tsx
 msgid "放弃修改"
 msgstr "放弃修改"
@@ -5224,8 +5245,8 @@ msgstr "新建事项"
 msgid "新建企业自建应用并开启「机器人」能力"
 msgstr "新建企业自建应用并开启「机器人」能力"
 
+#: src/components/chat/BrokenOff.tsx
 #: src/components/chat/ThreadListRail.tsx
-#: src/pages/ChatPage.tsx
 msgid "新建会话"
 msgstr "新建会话"
 
@@ -5269,6 +5290,10 @@ msgstr "新目标"
 #: src/pages/NodeDetailPage.tsx
 msgid "新设备名称"
 msgstr "新设备名称"
+
+#: src/components/chat/MarkdownMessage.tsx
+msgid "旅程图"
+msgstr "旅程图"
 
 #: src/components/models/modelUtils.ts
 #: src/pages/InstructionCard.tsx
@@ -5314,10 +5339,15 @@ msgstr "日常主力"
 msgid "日常主力 (workhorse)"
 msgstr "日常主力 (workhorse)"
 
+#: src/components/chat/MarkdownMessage.tsx
+msgid "时序图"
+msgstr "时序图"
+
 #: src/pages/ProgressPage.tsx
 msgid "时长"
 msgstr "时长"
 
+#: src/components/chat/MarkdownMessage.tsx
 #: src/components/chat/ThreadListRail.tsx
 msgid "时间线"
 msgstr "时间线"
@@ -6184,6 +6214,7 @@ msgstr "模式：{0} · 外部文本自动随机 nonce 包裹"
 msgid "次操作"
 msgstr "次操作"
 
+#: src/pages/ChatPage.tsx
 #: src/pages/OverviewPage.tsx
 msgid "正在交出去"
 msgstr "正在交出去"
@@ -6624,9 +6655,17 @@ msgstr "没读到"
 msgid "没读到群列表：{0}"
 msgstr "没读到群列表：{0}"
 
+#: src/pages/OverviewPage.tsx
+msgid "活是在设备上做的，先到设备页接入一台。"
+msgstr "活是在设备上做的，先到设备页接入一台。"
+
 #: src/pages/ChannelsPage.tsx
 msgid "流式过程卡片"
 msgstr "流式过程卡片"
+
+#: src/components/chat/MarkdownMessage.tsx
+msgid "流程图"
+msgstr "流程图"
 
 #: src/shell/CommandPalette.tsx
 msgid "浅色"
@@ -6712,10 +6751,6 @@ msgstr "添加附件（支持拖拽与粘贴截图）"
 #: src/pages/RepositoryScanDialog.tsx
 msgid "清单已更新，项目关联保持不变。"
 msgstr "清单已更新，项目关联保持不变。"
-
-#: src/components/chat/WorktreeBar.tsx
-msgid "清理"
-msgstr "清理"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "清理中…"
@@ -6851,6 +6886,10 @@ msgstr "版本未知"
 msgid "状态"
 msgstr "状态"
 
+#: src/components/chat/MarkdownMessage.tsx
+msgid "状态图"
+msgstr "状态图"
+
 #: src/components/MissionActions.tsx
 #: src/pages/MissionsPage.tsx
 msgid "独立事项"
@@ -6875,6 +6914,10 @@ msgstr "现在的进度"
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "现在看不到改动"
 msgstr "现在看不到改动"
+
+#: src/components/chat/MarkdownMessage.tsx
+msgid "甘特图"
+msgstr "甘特图"
 
 #: src/pages/ChannelsPage.tsx
 msgid "生成扫码与确认链接"
@@ -7023,6 +7066,22 @@ msgstr "相关对话"
 #: src/components/models/ClassifierPanel.tsx
 msgid "看全部进度"
 msgstr "看全部进度"
+
+#: src/components/chat/MarkdownMessage.tsx
+msgid "看图"
+msgstr "看图"
+
+#: src/components/chat/MarkdownMessage.tsx
+msgid "看整张"
+msgstr "看整张"
+
+#: src/components/chat/MarkdownMessage.tsx
+msgid "看源码"
+msgstr "看源码"
+
+#: src/components/chat/MarkdownMessage.tsx
+msgid "看细节"
+msgstr "看细节"
 
 #: src/components/models/CapabilitiesMatrixCard.tsx
 msgid "真实展示各执行器对规范权限模式与推理强度的原生映射；不支持的组合如实标注降级。"
@@ -7389,6 +7448,10 @@ msgstr "管理项目 ↗"
 msgid "管理项目与目录 ↗"
 msgstr "管理项目与目录 ↗"
 
+#: src/components/chat/MarkdownMessage.tsx
+msgid "类图"
+msgstr "类图"
+
 #: src/components/TriggerDrawer.tsx
 msgid "类型"
 msgstr "类型"
@@ -7468,6 +7531,11 @@ msgstr "统一权限 × 推理强度翻译矩阵"
 #: src/pages/RepositoryScanDialog.tsx
 msgid "统计已选会话使用的目录，默认仅检查已授权范围。"
 msgstr "统计已选会话使用的目录，默认仅检查已授权范围。"
+
+#: src/components/chat/BrokenOff.tsx
+#: src/pages/ChatPage.tsx
+msgid "继续"
+msgstr "继续"
 
 #: src/pages/ChatPage.tsx
 msgid "继续对话，或拖入/粘贴图片与文件…"
@@ -7830,6 +7898,11 @@ msgstr "设备 —"
 msgid "设备 {0}"
 msgstr "设备 {0}"
 
+#. placeholder {0}: nodes[0]?.Name ?? ""
+#: src/pages/OverviewPage.tsx
+msgid "设备 {0} 断开了，正在等它回来"
+msgstr "设备 {0} 断开了，正在等它回来"
+
 #: src/shell/Shell.tsx
 msgid "设备 {nodesOnline}/{nodesTotal}"
 msgstr "设备 {nodesOnline}/{nodesTotal}"
@@ -7882,6 +7955,15 @@ msgstr "设备已登记的检查名"
 msgid "设备插件 · 文本处理"
 msgstr "设备插件 · 文本处理"
 
+#: src/pages/ChatPage.tsx
+#: src/pages/OverviewPage.tsx
+msgid "设备没连上，话照样写，连上就发…"
+msgstr "设备没连上，话照样写，连上就发…"
+
+#: src/lib/composer.tsx
+msgid "设备没连上，连上就发，这一页先别关"
+msgstr "设备没连上，连上就发，这一页先别关"
+
 #. placeholder {0}: data.nodes.filter((n) => n.managed).length
 #. placeholder {1}: data.nodes.length
 #: src/pages/SkillCard.tsx
@@ -7907,6 +7989,10 @@ msgstr "设备能力标签"
 #: src/pages/ProfileSources.tsx
 msgid "设备账号 {0} · 已选 {1}/{2} 个目录"
 msgstr "设备账号 {0} · 已选 {1}/{2} 个目录"
+
+#: src/pages/OverviewPage.tsx
+msgid "设备都断开了，正在等它们回来"
+msgstr "设备都断开了，正在等它们回来"
 
 #: src/pages/SettingsPage.tsx
 #: src/shell/CommandPalette.tsx
@@ -7935,6 +8021,10 @@ msgstr "识别相关仓库"
 msgid "试运行 Hook"
 msgstr "试运行 Hook"
 
+#: src/pages/OverviewPage.tsx
+msgid "话照样可以写。现在发的先留在这一页，有设备连上就交给它。"
+msgstr "话照样可以写。现在发的先留在这一页，有设备连上就交给它。"
+
 #: src/components/nodes/DeleteNodeDialog.tsx
 msgid "该设备当前处于在线状态，强制删除会立即切断连接并中断其上运行中的会话。"
 msgstr "该设备当前处于在线状态，强制删除会立即切断连接并中断其上运行中的会话。"
@@ -7958,18 +8048,6 @@ msgstr "说明适合哪类任务"
 #: src/pages/NodeDetailPage.tsx
 msgid "请使用逗号分隔的 key=value 格式，键名不能重复"
 msgstr "请使用逗号分隔的 key=value 格式，键名不能重复"
-
-#: src/pages/OverviewPage.tsx
-msgid "请使用默认启用本地设备的 <0>alex hub serve</0>，或在远端机器运行配对命令。"
-msgstr "请使用默认启用本地设备的 <0>alex hub serve</0>，或在远端机器运行配对命令。"
-
-#: src/pages/ChatPage.tsx
-msgid "请先上线至少一个设备后再发送消息…"
-msgstr "请先上线至少一个设备后再发送消息…"
-
-#: src/pages/OverviewPage.tsx
-msgid "请先上线至少一个设备后再派发任务…"
-msgstr "请先上线至少一个设备后再派发任务…"
 
 #: src/pages/ProfileSources.tsx
 msgid "请先保存或撤销手动修改。"
@@ -8396,11 +8474,15 @@ msgstr "还没有关联对话。可关联本人已有讨论，也可在推进时
 msgid "还没有发现仓库"
 msgstr "还没有发现仓库"
 
+#: src/pages/OverviewPage.tsx
+msgid "还没有接入设备"
+msgstr "还没有接入设备"
+
 #: src/components/models/ClassifierPanel.tsx
 msgid "还没试过，停任务前先问你"
 msgstr "还没试过，停任务前先问你"
 
-#: src/pages/ChatPage.tsx
+#: src/components/chat/BrokenOff.tsx
 msgid "这一轮没做完就断了"
 msgstr "这一轮没做完就断了"
 
@@ -8448,6 +8530,21 @@ msgstr "这台设备还没安装 Alex？去安装"
 #: src/components/models/modelUtils.ts
 msgid "这台设备限定了目录，它在这里不能运行命令，也不能中途问你。"
 msgstr "这台设备限定了目录，它在这里不能运行命令，也不能中途问你。"
+
+#. placeholder {0}: wrong.line
+#. placeholder {1}: wrong.reason
+#: src/components/chat/MarkdownMessage.tsx
+msgid "这张图画不出来，第 {0} 行有问题：{1}"
+msgstr "这张图画不出来，第 {0} 行有问题：{1}"
+
+#. placeholder {0}: wrong.reason
+#: src/components/chat/MarkdownMessage.tsx
+msgid "这张图画不出来：{0}"
+msgstr "这张图画不出来：{0}"
+
+#: src/components/chat/MarkdownMessage.tsx
+msgid "这张图这次没有画出来，刷新页面会再试。"
+msgstr "这张图这次没有画出来，刷新页面会再试。"
 
 #: src/pages/ProjectRepositories.tsx
 msgid "这是助理的关联建议。请核对依据、主仓和工作目录，保存后才生效。"
@@ -9052,6 +9149,10 @@ msgstr "飞书默认执行档位"
 #: src/pages/ChannelsPage.tsx
 msgid "飞书默认档位"
 msgstr "飞书默认档位"
+
+#: src/components/chat/MarkdownMessage.tsx
+msgid "饼图"
+msgstr "饼图"
 
 #: src/pages/KnowledgePatrol.tsx
 msgid "驳回候选"

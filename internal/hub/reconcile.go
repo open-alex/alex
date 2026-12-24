@@ -99,11 +99,14 @@ func giveUp(ctx context.Context, h *Hub, sess domain.Session, d store.Delivery, 
 	}
 	done := h.reconcileSingleOrphan(ctx, sess, reason)
 	_ = h.store.SettleDelivery(ctx, d.Item.ID, sess.ID, "needs_review")
+	if c, err := h.store.Control(ctx, d.Item.MissionID); err == nil && c.Reminder {
+		settleReminder(ctx, h, d.Item.MissionID, c) // or it would keep the owner from talking
+	}
 	return done
 }
 
 func (h *Hub) reconcileSingleOrphan(ctx context.Context, sess domain.Session, reason string) bool {
-	content := say.T("设备重新连上时，这一轮已经中断，不在它上面跑了，做到哪了还不清楚。核对后可以接着说。")
+	content := say.T("设备重新连上时，这一轮已经中断，不在它上面跑了。")
 	switch reason {
 	case orphanUnsaved:
 		content = say.T("这一轮在设备上已经结束，但它的收尾没能存下来，所以结果标成未确认。核对后可以接着说。")
@@ -126,6 +129,9 @@ func (h *Hub) reconcileSingleOrphan(ctx context.Context, sess domain.Session, re
 	}
 	_, _ = h.store.FinalizeRunningToolRuns(ctx, sess.ID, "interrupted", h.now())
 	h.releaseWorkdir(sess.ID)
+	h.mu.Lock()
+	delete(h.missionInFlight, sess.ID) // the next turn there is another one, and must not end in its name
+	h.mu.Unlock()
 	if err == nil {
 		_ = h.store.UpdateThreadState(ctx, sess.ID, domain.SlotReleased, "outcome_unknown")
 		for _, next := range h.slots.Complete(sess.NodeID, sess.ID) {

@@ -111,7 +111,7 @@ for (const [how, words] of [["点了停止", "讲一段"], ["中途出错", "讲
     await page.waitForTimeout(600);
     const all = await frames(page);
     const told = all.findIndex((f) => f.notice);
-    expect(shrunk(all.slice(0, told))).toEqual([]);
+    expect(shrunk(all), "写出来的字一个都不少").toEqual([]);
     // Whatever is kept of it is settled in one go, too.
     expect(new Set(all.slice(told).map((f) => f.said)).size).toBe(1);
   });

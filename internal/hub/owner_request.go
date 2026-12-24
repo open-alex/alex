@@ -131,6 +131,7 @@ type ownerRequestArgs struct {
 	Released    bool             `json:"released"`
 	Then        string           `json:"then"`
 	AnswerOnly  bool             `json:"answer_only"`
+	Times       int              `json:"times"`
 }
 
 type ownerCall struct {
@@ -139,6 +140,7 @@ type ownerCall struct {
 	th   domain.Thread
 	turn store.SpokenTurn
 	q    ownerRequestArgs
+	nth  int // which time this is of something repeated
 }
 
 var errNotOwner = say.Errorf("只有本人当面说的话才能让 Alex 做这件事。这一轮不是由本人的话开启的，请如实说明没有执行。")
@@ -416,7 +418,7 @@ func (c *ownerCall) condition(p store.HostedProject, hosted bool) (waitRequest, 
 		if err != nil {
 			return q, err
 		}
-		q.Kind, q.At = "time", at
+		q.Kind, q.At, q.Times, q.Nth = "time", at, c.q.Times, c.nth
 		if at.Sub(c.h.now()) > stallInterval {
 			q.Deadline = at
 		}
@@ -464,7 +466,7 @@ func (c *ownerCall) wait(ctx context.Context) (store.OwnerRequest, error) {
 			return none, err
 		}
 		goal, milestones := cmp.Or(strings.TrimSpace(c.q.Goal), q.Instruction), c.milestones(project, hosted, nil)
-		if q.reminder = reminder; reminder {
+		if q.made = true; reminder {
 			goal, milestones = q.Instruction, nil
 		}
 		title := shorten(cmp.Or(cleanThreadTitle(c.turn.Text), goal), 48) // he finds it again by what he said

@@ -41,7 +41,7 @@ An earlier version treats an empty `allowed_chat_ids` as every group. Before goi
 
 ## Codex chat networking
 
-Ordinary owner chats from the local web app, signed-in private web app and verified Feishu direct messages request network access by default. This permits outbound connections, including to services reachable from the node. Filesystem limits and on-request approvals still apply. Plan mode, external chats, project directories and automated missions do not receive this grant.
+Ordinary owner chats from the local web app, signed-in private web app and verified Feishu direct messages request network access by default. This permits outbound connections, including to services reachable from the node. Filesystem limits and on-request approvals still apply. Plan mode, external chats, project directories and automated missions do not receive this grant. Asking Alex to remind you or to go on later does not end it: a conversation with nothing but such a request keeps its network access, and so does the turn that Alex starts there for you when the time comes. Setting a goal or binding a project ends it.
 
 A node using `workspace-grant.json` must explicitly set `"chat_network": true` and restart its daemon to allow this access. Omitting the field preserves its existing network policy. The independent `loopback` setting still applies outside authorized chats. Remove the new field before rolling back to a node version that rejects unknown settings.
 

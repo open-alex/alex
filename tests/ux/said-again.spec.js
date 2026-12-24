@@ -45,6 +45,25 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       await expect(page.locator("[data-user-message]")).toHaveText(["把周报标题改短", "把周报标题改长"]);
     });
 
+    test(`同一句点两次改了重发，附件只带一份 ${entry} ${width}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto("/c");
+      await page.locator("input[type=file]").setInputFiles(notes);
+      await say(page, "把周报标题改短");
+      await expect(answer(page, "把周报标题改短")).toBeVisible();
+      await said(page, "把周报标题改短").hover();
+      const again = button(own(page, "把周报标题改短"), "改了重发");
+      await again.click();
+      await expect(box(page)).toHaveValue("把周报标题改短");
+      await again.click();
+      await expect(box(page)).toHaveValue("把周报标题改短\n把周报标题改短");
+      // 一份在说过的那句里，一份在输入框上。
+      await expect(page.locator("main").getByText("notes.txt")).toHaveCount(2);
+      const sent = page.waitForRequest("**/api/v1/chat/send");
+      await say(page, "把周报标题改长");
+      expect((await sent).postDataJSON().asset_ids).toHaveLength(1);
+    });
+
     test(`删掉还没送到的一句，字和附件回到输入框，正在写的不丢 ${entry} ${width}`, async ({ page }) => {
       await page.setViewportSize({ width, height: 844 });
       await page.goto("/c");

@@ -68,6 +68,9 @@ func TestChatNetworkCannotSteerOrResumeAcrossPolicy(t *testing.T) {
 	commands := make(chan protocol.DispatchCommandParams, 2)
 	h, _ := setupFeishuHubWithDispatch(t, newMockFeishuOpenAPI(t), false, commands)
 	defer h.StopFeishu(context.Background())
+	h.nodes.mu.Lock()
+	h.nodes.conns["nod_test"].turnRights = true
+	h.nodes.mu.Unlock()
 	ctx := t.Context()
 	req := SendRequest{Prompt: "查一下今天的公开报价", NodeName: "TestNode", Harness: "codex", Channel: "web", ownerBinding: webOwner}
 	first, err := h.Send(ctx, req)
@@ -82,7 +85,17 @@ func TestChatNetworkCannotSteerOrResumeAcrossPolicy(t *testing.T) {
 	}
 	nextDispatch(t, commands)
 	h.handleNodeEvent(ctx, protocol.NodeEventParams{SessionID: first.SessionID, EventType: protocol.EventSessionCompleted, Payload: []byte("{}")})
-	if next := nextDispatch(t, commands); next.SessionID == first.SessionID || next.ChatNetwork {
+	next := nextDispatch(t, commands)
+	if next.SessionID == first.SessionID || next.ChatNetwork {
 		t.Fatalf("unexpected reuse: %+v", next)
+	}
+	// Nor does the owner go on in what somebody else began.
+	h.handleNodeEvent(ctx, protocol.NodeEventParams{SessionID: next.SessionID, EventType: protocol.EventSessionCompleted, Payload: []byte("{}")})
+	req.ownerBinding = webOwner
+	if _, err = h.Send(ctx, req); err != nil {
+		t.Fatal(err)
+	}
+	if again := nextDispatch(t, commands); again.SessionID == next.SessionID || !again.ChatNetwork {
+		t.Fatalf("unexpected reuse: %+v", again)
 	}
 }

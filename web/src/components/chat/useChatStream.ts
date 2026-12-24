@@ -45,6 +45,7 @@ export function useChatStream(thread: string | undefined, detail: Detail | undef
     if (!thread) return;
     let frame = 0;
     let recovering = false;
+    let again = false;
     let closed = false;
     const show = () => {
       cancelAnimationFrame(frame);
@@ -67,11 +68,14 @@ export function useChatStream(thread: string | undefined, detail: Detail | undef
       });
       if (!closed) return qc.invalidateQueries({ queryKey });
     };
+    // Words that came while it was being read may not be in what was read.
     const recover = () => {
+      again = recovering;
       if (recovering) return;
       recovering = true;
       void refreshDetail().finally(() => {
         recovering = false;
+        if (again && !closed) recover();
       });
     };
     /** What comes next is another piece. The one on the page stays until it can be read. */
@@ -91,7 +95,8 @@ export function useChatStream(thread: string | undefined, detail: Detail | undef
       const terminal =
         type === "assistant.message" ||
         type === "session.completed" ||
-        type === "session.error";
+        type === "session.error" ||
+        type === "session.reconciled";
       if (terminal) {
         // A new executor can finish before its session appears in the
         // detail query. Match the stream we actually painted first.
@@ -192,15 +197,19 @@ export function useChatStream(thread: string | undefined, detail: Detail | undef
   const kept = view.kept && view.kept.at >= readAt ? view.kept.stream : undefined;
   const active = view.thread === thread ? (kept ?? view.now) : empty();
   const saved = snapshot(detail);
-  const p = newer(active.paragraph, saved);
-  // HTTP and SSE are independent. The durable reply may be on screen before
-  // the terminal event arrives, especially when switching executors.
-  const last = detail?.messages?.at(-1);
+  // HTTP and SSE are independent. What is being written may be on screen as a
+  // message before the event that ends the turn arrives. Cut short it is stored
+  // under its own number, as an answer under another one.
+  const number = active.paragraph?.id.replace(/^part_/, "msg_");
+  const stored = !!number && detail?.messages?.some((m) => m.ID === number);
+  const p = newer(stored ? undefined : active.paragraph, saved);
+  const last = detail?.messages?.filter((m) => m.SenderType !== "system").at(-1);
   const committed =
     !saved.id &&
     active.session &&
     last?.SenderType === "assistant" &&
     last.SessionID === active.session &&
-    last.Content.startsWith(p.text);
+    // An executor that says a sentence once more is stored with the last of them only.
+    (last.Content.startsWith(p.text) || p.text.endsWith(last.Content));
   return { liveDraft: committed ? "" : p.text, liveTools: active.tools, activityNote: active.note };
 }

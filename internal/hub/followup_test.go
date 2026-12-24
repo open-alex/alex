@@ -3,12 +3,14 @@ package hub
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
 )
@@ -711,6 +713,48 @@ func TestTheSameSentenceTwiceIsOne(t *testing.T) {
 		send(200, "顺便把标题改短", "web_3", first.ThreadID)
 	}
 	wantWaiting(t, h, first.ThreadID, "held", "", "顺便把标题改短")
+}
+
+// A page that was cut off while it was sending has only the number of the
+// sentence to ask by. It clears the box if the answer is yes.
+func TestAskingWhetherASentenceArrived(t *testing.T) {
+	h, mac := ownerDesk(t)
+	d := sorted(t, h)
+	where := func(number string) string {
+		t.Helper()
+		w := webCall(t, h, "GET", "/api/v1/chat/said/"+number, nil, viaDomain)
+		var at struct {
+			ThreadID *string `json:"thread_id"`
+		}
+		if w.Code != 200 {
+			return fmt.Sprint(w.Code)
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &at); err != nil || at.ThreadID == nil {
+			t.Fatalf("%s: %s", number, w.Body)
+		}
+		return *at.ThreadID
+	}
+	first := string(chat(t, h, "整理值班手册", map[string]string{"harness": "cc", "external_msg_id": "web_said"}).ThreadID)
+	cmd := mac.dispatched(1)
+	mac.works(cmd, "cli-x")
+	chat(t, h, "顺便把标题改短", map[string]string{"harness": "cc", "thread_id": first, "external_msg_id": "web_waits"})
+	chat(t, h, "这句不要了", map[string]string{"harness": "cc", "thread_id": first, "external_msg_id": "web_dropped"})
+	for _, f := range waitingIn(t, h, domain.ThreadID(first)) {
+		if f.Text == "这句不要了" {
+			if w := webCall(t, h, "DELETE", "/api/v1/followups/"+f.ID, nil, nil); w.Code != 200 {
+				t.Fatal(w.Body)
+			}
+		}
+	}
+	d.says(decide.Say, "整理值班手册", 0.4)
+	if res := speak(t, h, "/api/v1/intake/send", map[string]string{"prompt": "再加一节交接", "external_msg_id": "web_asked"}, viaDomain); res.Asking == nil {
+		t.Fatalf("%+v", res)
+	}
+	for number, want := range map[string]string{"web_said": first, "web_waits": first, "web_dropped": "404", "web_asked": "", "web_never": "404"} {
+		if got := where(number); got != want {
+			t.Errorf("%s: %q, not %q", number, got, want)
+		}
+	}
 }
 
 func breakSessions(t *testing.T, h *Hub, on bool) {

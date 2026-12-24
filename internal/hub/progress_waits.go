@@ -132,6 +132,9 @@ func (h *Hub) waitInfo(ctx context.Context, missions []domain.Mission, controls 
 		control := controls[tr.MissionID]
 		x := WaitInfo{ID: tr.ID, Mission: tr.MissionID, Project: names[tr.MissionID], Kind: q.Kind, Thread: q.Thread, Count: tr.RunCount, Last: tr.LastRunAt}
 		x.Title, x.Action = waitAction(m, tr, q)
+		if n := q.count(); n != "" {
+			x.Action += " · " + n
+		}
 		switch {
 		case manual[tr.ID]:
 			x.State = "intervened"
