@@ -310,7 +310,7 @@ func (c MissionControl) Anew(revision int, now, askAt time.Time) string {
 		return ""
 	}
 	next := MissionControl{Generation: domain.NewID("gen"), Revision: revision, Thread: c.Thread, Node: c.Node, CWD: c.CWD, Harness: c.Harness,
-		Uncommitted: c.Uncommitted, Unseen: c.Unseen, Loose: c.Loose, Apart: c.Apart, Since: now}
+		Uncommitted: c.Uncommitted, Unseen: c.Unseen, Apart: c.Apart, Since: now}
 	if c.Uncommitted.Open() && c.Uncommitted.Hold == "" {
 		next.Job, next.Evidence = c.Job, c.Evidence
 	}

@@ -55,7 +55,7 @@ func (f files) differs(g files) (out []string) {
 // aTurn is what a device knows of a turn: the files before and after it.
 type aTurn struct {
 	cmd          protocol.DispatchCommandParams
-	head, from   string // the commit it began at, and the one that before is compared with
+	head         string // the commit it began at
 	start, after files
 	before       files // start, or that of a turn before it which Alex has not heard of
 	over, blind  bool

@@ -29,7 +29,7 @@ func reached(ctx context.Context, h *Hub, c store.MissionControl) string {
 		slices.Sort(files)
 		text += say.T("（%s）", store.Names(slices.Compact(files)))
 	}
-	if c.Loose {
+	if len(c.Unseen) > 0 {
 		text += say.T("。之后有一轮没能从头看到尾，它改过的文件没有检查")
 	}
 	return text

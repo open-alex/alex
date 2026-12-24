@@ -1264,9 +1264,12 @@ func TestFilesCommittedWithSomethingElse(t *testing.T) {
 			s.edit("login.go", "3")
 			s.ends(turn, "done")
 			s.wants(second, "等你", "review", "留下的）")
-			s.stuck = st.more != nil // so the first one is only looked at after that
+			s.checks("committing")
 			s.says(btid, "检查并提交", nil)
-			if st.more != nil {
+			s.settle()
+			s.stuck = st.more != nil // so the first one is only looked at after that
+			s.checks("passed")
+			if s.settle(); st.more != nil {
 				st.more(s, btid)
 			}
 			s.clears()

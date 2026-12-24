@@ -103,7 +103,7 @@ func (h *Hub) registerWait(ctx context.Context, mid domain.MissionID, q waitRequ
 		return "", say.Errorf("正在核对本次交付，暂时不能替换为等待条件")
 	}
 	was := c
-	c.Uncommitted, c.Unseen, c.Loose = nil, nil, false // that goes on by itself
+	c.Uncommitted, c.Unseen = nil, nil // that goes on by itself
 	c.SetAside()
 	if q.Thread != "" {
 		th, e := h.store.GetThread(ctx, q.Thread)

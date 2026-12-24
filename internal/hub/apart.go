@@ -33,7 +33,7 @@ func setApart(ctx context.Context, h *Hub, m domain.Mission, project string, was
 	now, u := h.now(), *was.Uncommitted
 	u.Revision = own.CurrentRevisionNo
 	state := store.MissionControl{Revision: own.CurrentRevisionNo, Thread: was.Thread, Harness: was.Harness, Uncommitted: &u,
-		Job: was.Job, Evidence: was.Evidence, Attempt: was.Attempt, Unseen: was.Unseen, Loose: was.Loose, Apart: true}
+		Job: was.Job, Evidence: was.Evidence, Attempt: was.Attempt, Unseen: was.Unseen, Apart: true}
 	state.Rest(now, now.Add(stallInterval))
 	if _, err = h.store.ChangeControl(ctx, own.ID, store.ControlChange{State: state, Now: now}); err == nil {
 		h.publishControl(own.ID)

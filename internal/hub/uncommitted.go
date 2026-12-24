@@ -77,8 +77,8 @@ func noteOnce(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session
 		}
 		return err
 	}
-	if r.Files != nil && c.Heard(sess.ID) { // the device tells of a turn that broke off together with the one after it
-		c.Loose = len(c.Unseen) > 0
+	if r.Files != nil { // the device tells of a turn that broke off together with the one after it
+		c.Heard(sess.ID)
 	}
 	repair, running := c.Phase == "repairing", c.Harness
 	made, gone := c.See(sess.NodeID, r, unsure)
@@ -182,7 +182,7 @@ func noteUnseen(ctx context.Context, h *Hub, th domain.Thread, sess domain.Sessi
 		return err
 	}
 	c.Heard(sess.ID)
-	c.Revision, c.Loose, c.Unseen, c.Apart = m.CurrentRevisionNo, true, append(c.Unseen, sess.ID), apart
+	c.Revision, c.Unseen, c.Apart = m.CurrentRevisionNo, append(c.Unseen, sess.ID), apart
 	if c.CWD == "" { // nothing was done for it yet
 		c.Node, c.CWD = sess.NodeID, at.Repository
 	}
@@ -517,13 +517,12 @@ func lookAgain(ctx context.Context, h *Hub, mid domain.MissionID, c store.Missio
 	c.Blind = nil
 	c.Heard(turn.ID)
 	if got.Change != nil {
-		c.Loose = len(c.Unseen) > 0
 		made, gone = c.See(node, got.ProjectReport, turn.ID != "")
 		reviewRepair(ctx, h, mid, turn.ID)
 	}
 	u := c.Uncommitted
 	if u == nil && was == nil {
-		if revs[len(revs)-1].AuthorID == alexAuthor && c.Gone == nil && c.Reached == nil && !c.Loose { // it was only for that turn
+		if revs[len(revs)-1].AuthorID == alexAuthor && c.Gone == nil && c.Reached == nil && len(c.Unseen) == 0 { // it was only for that turn
 			return settleGone(ctx, h, mid, c, nil, store.Fate{How: "restored", Text: say.T("看过了，这一轮没有留下没提交的改动。")}) == nil
 		}
 		return save(store.ControlChange{})
@@ -649,28 +648,12 @@ func checkNow(ctx context.Context, h *Hub, mid domain.MissionID, c store.Mission
 	if !c.Held() {
 		return say.T("已经在检查了，结果出来会告诉你。"), nil
 	}
-	m, _, err := h.store.GetMission(ctx, mid)
-	if err != nil {
-		return "", err
-	}
-	project, ok, err := h.projectAt(ctx, u.Node, u.Change.Repository)
-	if err != nil {
-		return "", err
-	}
 	u.Agree()
-	u.Hold, u.Why, c.Told, c.Rechecks, c.Blind = "", "", "", 0, nil
-	if h.nodes.IsOnline(u.Node) && !checkoutBusy(ctx, h, mid, u.Node, u.Change.Repository) { // it is what lies there now that he means
-		u.Look, u.Marks = true, nil
+	if h.nodes.IsOnline(u.Node) && !checkoutBusy(ctx, h, mid, u.Node, u.Change.Repository) {
+		u.Marks = nil // he means what lies there now
 	}
+	u.Look, u.Hold, u.Why, c.Job, c.Evidence, c.Told, c.Rechecks, c.Blind = true, "", "", nil, nil, "", 0, nil
 	now, working := h.now(), c.Phase == "working" || c.Phase == "repairing"
-	switch {
-	case u.Look:
-		c.Job, c.Evidence = nil, nil
-	case ok:
-		h.checkNext(ctx, mid, &c, project)
-	case c.Job != nil:
-		resetCheck(&c)
-	}
 	if working { // after that turn
 		c.Phase, c.Detail, c.Asked = "working", say.T("正在执行当前指令"), false
 	} else {
@@ -686,9 +669,6 @@ func checkNow(ctx context.Context, h *Hub, mid domain.MissionID, c store.Mission
 		}
 	}
 	h.publishControl(mid)
-	if u.Hold != "" {
-		return heldText(c, m), nil
-	}
 	if away := offline(ctx, h, u.Node); away != "" {
 		return say.T("已记下。%s，等它回来就检查，不重复执行之前的对话。", away), nil
 	}

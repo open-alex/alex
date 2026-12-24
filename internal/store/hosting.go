@@ -179,8 +179,7 @@ type MissionControl struct {
 	Evidence    []CheckResult        `json:"evidence,omitempty"`
 	Reached     *Reached             `json:"reached,omitempty"`
 	Uncommitted *Uncommitted         `json:"uncommitted,omitempty"`
-	Loose       bool                 `json:"loose,omitempty"`  // a turn broke off since the checks and may have left files that nobody looked at
-	Unseen      []domain.SessionID   `json:"unseen,omitempty"` // whose turns those were, to ask the device
+	Unseen      []domain.SessionID   `json:"unseen,omitempty"` // whose turns may have left files that nobody looked at, to ask the device
 	Blind       *Blind               `json:"blind,omitempty"`  // it was asked and cannot tell
 	Gone        *Fate                `json:"gone,omitempty"`   // what became of its files, for a small thing that is closed in the next round
 	Apart       bool                 `json:"apart,omitempty"`  // made in a conversation that goes on with another goal
