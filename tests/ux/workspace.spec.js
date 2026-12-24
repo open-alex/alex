@@ -375,7 +375,7 @@ test("失效的事项链接需要显示错误，仍能切回有效事项", async
 
 test("定时任务几种时间、选档、运行、启停、删除及刷新", async ({ page }) => {
   await page.goto("/automations");
-  for (const [every, shown] of [["每隔多久", "每隔 30 分钟"], ["只跑一次", "只跑一次"], ["每天", "每天 09:00"]]) {
+  for (const [every, shown] of [["每隔多久", "每隔 30 分钟"], ["只跑一次", "，一次"], ["每天", "每天 09:00"]]) {
     const name = "回归-" + every;
     await button(page, "新建定时任务").click();
     await page.getByLabel("任务名称").fill(name);
@@ -390,7 +390,7 @@ test("定时任务几种时间、选档、运行、启停、删除及刷新", as
     await button(row, "启用").click();
     await expect(button(row, "停用")).toBeVisible();
     if (every === "每天") {
-      await button(row, "立即运行").click();
+      await button(row, "现在跑一次").click();
       await expect(row).toContainText("已运行 1 次");
       await capture(page, "trigger");
     }
@@ -414,7 +414,7 @@ test("输入非法定时表达式时提示，修正后可创建", async ({ page 
   await expect(page.getByRole("alert")).toContainText(/看不懂时间 "bad"/);
   await page.getByLabel("调度表达式").fill("*/30 9 * * *");
   await button(page, "创建").click();
-  await expect(page.locator("[data-trigger-row]")).toContainText("*/30 9 * * *");
+  await expect(page.locator("[data-trigger-row]")).toContainText("每天 09:00、09:30");
   await button(page, "新建定时任务").click();
   await page.keyboard.press("Escape");
   await expect(page.getByLabel("任务名称")).toBeHidden();

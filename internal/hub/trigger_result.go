@@ -131,9 +131,9 @@ func whatNow(ctx context.Context, h *Hub, tr domain.Trigger) (hung domain.Thread
 	case kind == "refused":
 		return "", say.T("%s改好它，不然下次还是跑不成"), nil
 	case !goesByClock(tr): // he had only begun it by hand
-		return "", say.T("还要做的话，%s点「立即运行」"), nil
+		return "", say.T("还要做的话，%s点「现在跑一次」"), nil
 	}
-	return "", say.T("下一次照常。想现在就做，%s点「立即运行」"), nil
+	return "", say.T("下一次照常。想现在就做，%s点「现在跑一次」"), nil
 }
 
 // missedItems are the same tasks for the page that lists what waits for the

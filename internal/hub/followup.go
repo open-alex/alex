@@ -868,7 +868,7 @@ func waitAgain(ctx context.Context, h *Hub, it store.MissionMailboxItem, words [
 	for _, f := range words {
 		if run := unpack(f).firing; run != nil {
 			if tr, err := h.store.GetTrigger(ctx, run.Trigger); err == nil {
-				f = reworded(tr, f)
+				f = reworded(ctx, h, tr, f)
 			}
 		}
 		f.Status, f.Turn, f.Past, f.Why = store.FollowupHeld, "", it.ID, ""

@@ -362,21 +362,30 @@ func TestDoneOnceUnderOneName(t *testing.T) {
 	}
 }
 
+// endedAt has what was done in some conversations end at another time.
+func endedAt(t *testing.T, h *Hub, at time.Time, ids ...domain.ThreadID) {
+	t.Helper()
+	for _, id := range ids {
+		for _, set := range []string{`UPDATE threads SET updated_at=?1 WHERE id=?2`, `UPDATE instructions SET updated_at=?1 WHERE session_id IN (SELECT id FROM sessions WHERE thread_id=?2)`} {
+			if _, err := h.store.Writer().Exec(set, at.UTC().Format(time.RFC3339Nano), id); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
 // What failed long ago is history. On the day Alex learns to show failures, the
 // months before must not come up all at once. What stopped at a limit is not
 // over: it was on the page before, and can go on.
 func TestOldFailuresDoNotComeUp(t *testing.T) {
 	h, cmds := ownerSite(t)
-	ctx := t.Context()
 	start := time.Now()
 	setTestNow(h, start)
 	say := func(prompt string, ago time.Duration, end func(protocol.DispatchCommandParams)) domain.ThreadID {
 		t.Helper()
 		id := speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": prompt}, viaLocal).ThreadID
 		end(nextDispatch(t, cmds))
-		if _, err := h.store.Writer().ExecContext(ctx, `UPDATE threads SET updated_at=? WHERE id=?`, start.Add(-ago).UTC().Format(time.RFC3339Nano), id); err != nil {
-			t.Fatal(err)
-		}
+		endedAt(t, h, start.Add(-ago), id)
 		return id
 	}
 	broke := func(cmd protocol.DispatchCommandParams) { fails(t, h, cmd, domain.ErrAPI5xx, "503") }
@@ -394,6 +403,12 @@ func TestOldFailuresDoNotComeUp(t *testing.T) {
 	}
 	if lanes, _ := placed(t, h, inThread(first)); len(lanes) != 0 {
 		t.Errorf("old news in %v", lanes)
+	}
+	if _, err := h.store.TellNews(t.Context(), nil, domain.Message{ID: "news-1", ThreadID: first, Content: "提醒你：交周报", CreatedAt: start}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if lanes, _ := placed(t, h, inThread(first)); len(lanes) != 0 {
+		t.Errorf("a reminder there brings it up again in %v", lanes)
 	}
 	// An open goal does not drop out of sight with it.
 	if lanes, it := placed(t, h, ofMission(goal)); !slices.Equal(lanes, []string{"待开始"}) || !strings.Contains(it.Detail, "上一轮没做完") {

@@ -201,7 +201,7 @@ func bindTrigger(ctx context.Context, tx *sql.Tx, key string, sid domain.Session
 	return nil
 }
 
-const triggerColumns = `id, agent_id, mission_id, name, kind, schedule_expr, event_topic, prompt, tier, target_node, mode, coalesce_key, project_id, report, state_json, enabled, paused_by_restore, last_error, run_count, coalesced_count, next_run_at`
+const triggerColumns = `id, agent_id, mission_id, name, kind, schedule_expr, event_topic, prompt, tier, target_node, mode, coalesce_key, project_id, report, state_json, enabled, paused_by_restore, last_error, run_count, coalesced_count, next_run_at, action, news_only, asked_in`
 
 func (s *Store) CreateTrigger(ctx context.Context, tr domain.Trigger) (domain.Trigger, error) {
 	if tr.ID == "" {
@@ -216,9 +216,9 @@ func (s *Store) CreateTrigger(ctx context.Context, tr domain.Trigger) (domain.Tr
 	if tr.Name == "" {
 		tr.Name = tr.Kind
 	}
-	_, err := s.writer.ExecContext(ctx, `INSERT INTO triggers(`+triggerColumns+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+	_, err := s.writer.ExecContext(ctx, `INSERT INTO triggers(`+triggerColumns+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		tr.ID, tr.AgentID, tr.MissionID, tr.Name, tr.Kind, tr.ScheduleExpr, tr.EventTopic, tr.Prompt, tr.Tier, tr.TargetNode, tr.Mode, tr.CoalesceKey,
-		tr.ProjectID, tr.Report, packState(tr.State), tr.Enabled, tr.PausedByRestore, tr.LastError, tr.RunCount, tr.CoalescedCount, dueTime(tr.NextRunAt))
+		tr.ProjectID, tr.Report, packState(tr.State), tr.Enabled, tr.PausedByRestore, tr.LastError, tr.RunCount, tr.CoalescedCount, dueTime(tr.NextRunAt), tr.Action, tr.NewsOnly, tr.AskedIn)
 	return tr, err
 }
 
@@ -233,7 +233,8 @@ func packState(st domain.TriggerState) string {
 func dueTime(at time.Time) string { return at.UTC().Format(time.RFC3339Nano) }
 
 func (s *Store) triggers(ctx context.Context, where string, args ...any) ([]domain.Trigger, error) {
-	rows, err := s.reader.QueryContext(ctx, `SELECT `+triggerColumns+`, last_run_at FROM triggers `+where, args...)
+	rows, err := s.reader.QueryContext(ctx, `SELECT `+triggerColumns+`, last_run_at,
+ COALESCE((SELECT content FROM messages WHERE id=asked_in AND recalled=0),''), COALESCE((SELECT thread_id FROM messages WHERE id=asked_in),'') FROM triggers `+where, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -244,7 +245,7 @@ func (s *Store) triggers(ctx context.Context, where string, args ...any) ([]doma
 		var state, next string
 		var last sql.NullString
 		if err := rows.Scan(&tr.ID, &tr.AgentID, &tr.MissionID, &tr.Name, &tr.Kind, &tr.ScheduleExpr, &tr.EventTopic, &tr.Prompt, &tr.Tier, &tr.TargetNode, &tr.Mode, &tr.CoalesceKey,
-			&tr.ProjectID, &tr.Report, &state, &tr.Enabled, &tr.PausedByRestore, &tr.LastError, &tr.RunCount, &tr.CoalescedCount, &next, &last); err != nil {
+			&tr.ProjectID, &tr.Report, &state, &tr.Enabled, &tr.PausedByRestore, &tr.LastError, &tr.RunCount, &tr.CoalescedCount, &next, &tr.Action, &tr.NewsOnly, &tr.AskedIn, &last, &tr.Said, &tr.Thread); err != nil {
 			return nil, err
 		}
 		if state != "" {
@@ -327,6 +328,7 @@ type Firing struct {
 	Message domain.MessageID `json:"message,omitempty"` // what the task said
 	Key     string           `json:"key,omitempty"`     // no two tasks with the same one run at a time
 	Trial   bool             `json:"trial,omitempty"`   // the owner just tries it out
+	Late    string           `json:"late,omitempty"`    // why it begins later than it should have, in words
 
 	Traces domain.TriggerTraces `json:"-"` // what it is called until it is on record
 
@@ -403,6 +405,8 @@ type TriggerRun struct {
 	Reply   domain.MessageID
 	Failure string // what the executor said when it broke off
 	At      time.Time
+	Begun   time.Time
+	Late    string // see Firing
 }
 
 const triggerThreads = `chats c JOIN threads t ON t.chat_id=c.id WHERE c.channel='trigger' AND c.external_chat_id='trigger:'||`
@@ -418,7 +422,7 @@ func readRuns(ctx context.Context, r instructionReader, id domain.TriggerID) ([]
 latest AS (SELECT i.rowid AS n FROM talk JOIN sessions s ON s.thread_id=talk.id JOIN instructions i ON i.session_id=s.id WHERE json_extract(i.item,'$.firing.trigger')=?1 ORDER BY i.rowid DESC LIMIT 100)
 SELECT m.id,m.rowid,talk.id,i.status,i.status='in_flight' AND (`+turnIsLive+`),i.status='in_flight' AND i.delivery='queued',i.node_id,CASE WHEN i.status='in_flight' THEN m.content ELSE '' END,i.coalesce_key,COALESCE(json_extract(i.item,'$.firing.trial'),0),COALESCE(json_extract(i.item,'$.reply_message_id'),''),
  CASE WHEN i.status='failed' THEN COALESCE((SELECT e.content FROM messages e WHERE e.thread_id=talk.id AND e.session_id=s.id AND e.rowid>m.rowid AND e.sender_type='system' AND e.content LIKE '[error%' ORDER BY e.rowid LIMIT 1),'') ELSE '' END,
- COALESCE(json_extract(i.item,'$.processed_at'),json_extract(i.item,'$.enqueued_at'),m.created_at)
+ COALESCE(json_extract(i.item,'$.processed_at'),json_extract(i.item,'$.enqueued_at'),m.created_at),m.created_at,COALESCE(json_extract(i.item,'$.firing.late'),'')
 FROM latest JOIN instructions i ON i.rowid=latest.n JOIN sessions s ON s.id=i.session_id JOIN talk ON talk.id=s.thread_id
 JOIN messages m ON m.id=json_extract(i.item,'$.firing.message')
 ORDER BY i.rowid DESC`, id)
@@ -430,10 +434,11 @@ ORDER BY i.rowid DESC`, id)
 	seen := map[domain.MessageID]bool{}
 	for rows.Next() {
 		var r TriggerRun
-		var at string
-		if err := rows.Scan(&r.Message, &r.Row, &r.Thread, &r.Status, &r.Live, &r.Queued, &r.Node, &r.Said, &r.Key, &r.Trial, &r.Reply, &r.Failure, &at); err != nil {
+		var at, begun string
+		if err := rows.Scan(&r.Message, &r.Row, &r.Thread, &r.Status, &r.Live, &r.Queued, &r.Node, &r.Said, &r.Key, &r.Trial, &r.Reply, &r.Failure, &at, &begun, &r.Late); err != nil {
 			return nil, err
 		}
+		r.Begun = parseTime(begun)
 		if r.At = parseTime(at); !seen[r.Message] {
 			out = append(out, r)
 		}

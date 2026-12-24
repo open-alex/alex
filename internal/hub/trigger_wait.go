@@ -175,15 +175,15 @@ func keptRun(ctx context.Context, h *Hub, it store.MissionMailboxItem) (f store.
 	if asked.IsZero() {
 		asked = it.EnqueuedAt
 	}
-	req := taskSays(tr, it.Firing)
+	req := withNotes(ctx, h, tr, taskSays(tr, it.Firing))
 	req.ThreadID, req.MissionID, req.PermissionMode = it.ThreadID, th.MissionID, sess.PermissionMode
 	return store.Followup{ID: domain.NewID("flw"), ThreadID: it.ThreadID, Text: req.Prompt, Status: store.FollowupHeld, At: asked, Message: it.InputID, Request: pack(req)}, nil
 }
 
 // reworded has the words of a run that waits say what its task says now.
-func reworded(tr domain.Trigger, f store.Followup) store.Followup {
+func reworded(ctx context.Context, h *Hub, tr domain.Trigger, f store.Followup) store.Followup {
 	was := unpack(f)
-	req := taskSays(tr, was.firing)
+	req := withNotes(ctx, h, tr, taskSays(tr, was.firing))
 	req.ThreadID, req.MissionID, req.PermissionMode = f.ThreadID, was.MissionID, was.PermissionMode
 	if req.ProjectID == "" && was.ProjectID != "" {
 		req.CWD = "." // not where that was
@@ -226,7 +226,7 @@ func beginAnew(ctx context.Context, h *Hub, tr domain.Trigger, tid domain.Thread
 	kept, err := h.store.KeptRuns(ctx, tr.ID)
 	for _, f := range kept {
 		if err == nil && f.ThreadID == tid {
-			_, err = h.store.MoveFollowup(ctx, reworded(tr, f), store.FollowupHeld)
+			_, err = h.store.MoveFollowup(ctx, reworded(ctx, h, tr, f), store.FollowupHeld)
 		}
 	}
 	h.bus.Publish("thread.updated", map[string]any{"thread_id": tid})
@@ -273,9 +273,9 @@ func keepInstead(ctx context.Context, h *Hub, it store.MissionMailboxItem) error
 	return nil
 }
 
-// canBegin tells whether a device that is there now could do what is asked.
+// canBegin tells whether a device that is there now could do what a task asks for.
 func canBegin(ctx context.Context, h *Hub, req SendRequest) bool {
-	req.PermissionMode = least(req.PermissionMode, h.defaultTier(ctx), tierOf(ctx, h, SendRequest{ThreadID: req.ThreadID}))
+	req.PermissionMode = turnTier(ctx, h, req, h.now())
 	return firstFit(ctx, h, &req, func() error {
 		among, err := placeTurn(ctx, h, &req)
 		if err == nil {

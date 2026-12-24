@@ -132,6 +132,19 @@ function UsageSparkline({ buckets }: { buckets: number[] }) {
   );
 }
 
+function Unread({ count }: { count: number }) {
+  return (
+    <span
+      data-unread
+      role="img"
+      aria-label={t`${count} 条对话有没看过的消息`}
+      className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--primary)] px-1 text-[10px] font-semibold tabular-nums text-[var(--on-primary)]"
+    >
+      {count}
+    </span>
+  );
+}
+
 export function Shell({ children }: { children: ReactNode }) {
   useHubEvents();
   // Use one fallback timer for the sidebar, status panels and conversation list.
@@ -185,6 +198,9 @@ export function Shell({ children }: { children: ReactNode }) {
     queryFn: () => api.telemetryUsage("24h"),
     refetchInterval: 30000,
   });
+  const unread = statusQ.data?.unread_threads ?? 0;
+  // The page may well be behind others when something is due.
+  useEffect(() => { document.title = unread > 0 ? `(${unread}) Alex` : "Alex"; }, [unread]);
   const feishuDotColor = feishuQ.data?.last_error
     ? "var(--danger)"
     : feishuQ.data?.needs_owner
@@ -292,6 +308,7 @@ export function Shell({ children }: { children: ReactNode }) {
                   </span>
                   {!collapsed && <span className="flex-1 truncate">{label}</span>}
                   {!collapsed && href === "/progress" && <OwnerCount n={ownerCount} />}
+                  {!collapsed && href === "/c" && unread > 0 && <Unread count={unread} />}
                 </Link>
               );
             })}
@@ -495,6 +512,7 @@ export function Shell({ children }: { children: ReactNode }) {
               <span className="relative">
                 <Icon className="size-4" strokeWidth={1.75} />
                 {href === "/progress" && <OwnerCount n={ownerCount} corner />}
+                {href === "/c" && unread > 0 && <span className="absolute -top-1.5 left-2.5"><Unread count={unread} /></span>}
               </span>
               <span>{label}</span>
             </Link>

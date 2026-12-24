@@ -527,7 +527,7 @@ func stopEach(ctx context.Context, h *Hub, req SendRequest, running []domain.Thr
 	for i, id := range running {
 		copied := req
 		all.Go(func() {
-			one, err := stopNamed(ctx, h, copied, id, nil)
+			one, err := stopOne(ctx, h, copied, id, nil)
 			if failures[i] = err; err != nil {
 				one.StatusText = say.T("有一件%s", err.Error())
 			}
@@ -542,7 +542,7 @@ func stopEach(ctx context.Context, h *Hub, req SendRequest, running []domain.Thr
 		if failed = cmp.Or(failed, err); err == nil {
 			res.ChatID, res.ThreadID = th.ChatID, th.ID
 		}
-		res.StatusText = strings.Join(said, "\n")
+		res.StatusText = strings.TrimSpace(strings.Join(said, "\n") + "\n\n" + schedulesStand(ctx, h))
 	}
 	if failed != nil {
 		return res, refusal(res.StatusText)

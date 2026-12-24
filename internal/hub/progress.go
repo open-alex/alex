@@ -495,15 +495,16 @@ func (h *Hub) progressSummary(ctx context.Context, web bool) string {
 // summaryFor writes the summary for a page of ours or for Feishu, where links
 // need the whole address and requests already have a card with buttons.
 func summaryFor(ctx context.Context, h *Hub, p Progress, web bool) string {
-	if web {
-		return p.summaryText(func(path string) string { return path })
+	link := func(path string) string { return path }
+	if !web {
+		showNotices(ctx, h, p.Owner)
+		if base := webBase(h); base == "" {
+			link = nil
+		} else {
+			link = func(path string) string { return base + path }
+		}
 	}
-	showNotices(ctx, h, p.Owner)
-	base := webBase(h)
-	if base == "" {
-		return p.summaryText(nil)
-	}
-	return p.summaryText(func(path string) string { return base + path })
+	return p.summaryText(link) + scheduleLines(ctx, h, web)
 }
 
 // whatToApprove names the step and where it would run. What Alex asks itself

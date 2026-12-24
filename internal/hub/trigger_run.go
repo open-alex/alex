@@ -56,6 +56,7 @@ func (h *Hub) TickTriggers(ctx context.Context) int {
 			began++
 		}
 	}
+	reportBack(ctx, h, list)
 	return began
 }
 
@@ -105,7 +106,7 @@ func tendTrigger(ctx context.Context, h *Hub, id domain.TriggerID) (began bool) 
 		if tr, past, err = stopWaiting(ctx, h, tr, w, now); err != nil {
 			return false
 		}
-	} else if w != nil && w.queued && w.Status == "offline" && canBegin(ctx, h, taskSays(tr, nil)) {
+	} else if w != nil && w.queued && w.Status == "offline" && canBegin(ctx, h, taskSays(tr, &store.Firing{Trigger: tr.ID})) {
 		_ = beginAnew(ctx, h, tr, w.Thread)
 		return false
 	}
@@ -144,6 +145,9 @@ func tendTrigger(ctx context.Context, h *Hub, id domain.TriggerID) (began bool) 
 	if tr.NextRunAt.After(now) {
 		_ = keepToClock(ctx, h, tr, now)
 		return false
+	}
+	if tr.Action == domain.Remind {
+		return remindOwner(ctx, h, tr, now, false) == nil
 	}
 	if now.Sub(tr.NextRunAt) > triggerPatience {
 		if tr = passOver(ctx, h, tr, now); !goesByClock(tr) || tr.NextRunAt.After(now) {
@@ -234,7 +238,7 @@ func beginRun(ctx context.Context, h *Hub, tr *domain.Trigger, past store.Trigge
 	defer release()
 	f := store.Firing{Trigger: tr.ID, Key: key, Traces: traces, At: now, Trial: true}
 	if due {
-		f.Trial, f.Due, f.Last = false, tr.NextRunAt, tr.Kind == "once"
+		f.Trial, f.Due, f.Last, f.Late = false, tr.NextRunAt, tr.Kind == "once", lateWords(*tr, now)
 		if !f.Last {
 			if f.Next, err = computeInitialNextRun(tr.Kind, tr.ScheduleExpr, now); err != nil {
 				return false, err
@@ -259,7 +263,7 @@ func beginRun(ctx context.Context, h *Hub, tr *domain.Trigger, past store.Trigge
 			}
 		}()
 	}
-	req := taskSays(*tr, &f)
+	req := withNotes(ctx, h, *tr, taskSays(*tr, &f))
 	req.message, req.title = traces.Message, fmt.Sprintf("%s · %s", tr.Name, now.Local().Format("01-02 15:04"))
 	if tr.State.Left = traces; !traces.New {
 		req.ThreadID = traces.Thread
@@ -292,6 +296,13 @@ func taskSays(tr domain.Trigger, run *store.Firing) SendRequest {
 		Tier:           cmp.Or(tr.Tier, defaultTaskTier),
 		Prompt:         cmp.Or(strings.TrimSpace(tr.Prompt), tr.Name),
 	}
+}
+
+// withNotes adds to the words of a run what its model cannot know.
+func withNotes(ctx context.Context, h *Hub, tr domain.Trigger, req SendRequest) SendRequest {
+	runs, _ := h.store.TriggerRuns(ctx, tr.ID)
+	req.modelPrompt = req.Prompt + aloneNotes(ctx, h, tr, runs)
+	return req
 }
 
 // occupy picks the conversation a run goes on in, or names a new one, and keeps
@@ -651,6 +662,10 @@ func (h *Hub) FireTriggerByID(ctx context.Context, id domain.TriggerID) (tr doma
 	}
 	if tr.PausedByRestore && byClock(tr.Kind) {
 		return tr, false, say.Errorf("「%s」是从备份恢复的，还停着。先点「恢复」", tr.Name)
+	}
+	if tr.Action == domain.Remind {
+		tr, err = remindNow(ctx, h, tr)
+		return tr, false, err
 	}
 	if paused, why := h.IsBudgetPaused(ctx); paused {
 		return tr, false, errBudgetPaused(why)

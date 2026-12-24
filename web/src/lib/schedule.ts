@@ -59,21 +59,3 @@ export function writePlan(p: Plan): { kind: string; expr: string } {
   const [hour, minute] = p.time.split(":").map(Number);
   return { kind: "cron", expr: p.time && days ? `${minute} ${hour} * * ${days}` : "" };
 }
-
-/** 列表里的一行字，比如“工作日 09:00”。 */
-export function sayPlan(tr: TriggerInfo): string {
-  const p = readPlan(tr);
-  switch (p.every) {
-    case "day":
-      return t`每天 ${p.time}`;
-    case "workday":
-      return t`工作日 ${p.time}`;
-    case "week":
-      return t`每周${WEEK.filter((d) => p.days.includes(d)).map(dayName).join(t`、`)} ${p.time}`;
-    case "span":
-      return p.unit === "m" ? t`每隔 ${p.amount} 分钟` : p.unit === "h" ? t`每隔 ${p.amount} 小时` : t`每隔 ${p.amount} 天`;
-    case "once":
-      return t`只跑一次`;
-  }
-  return tr.schedule_expr;
-}

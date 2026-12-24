@@ -62,7 +62,7 @@ for (const [width, entry] of [[1440, "domain"], [390, "local"]])
       await task(request, { name: "巡检", kind: "interval", schedule_expr: "2s", prompt: "巡检服务" });
       await page.goto("/automations");
       await expect(paused).toContainText("每天的上限是 $0.002");
-      await button(row(page, "巡检"), "立即运行").click();
+      await button(row(page, "巡检"), "现在跑一次").click();
       await expect(page.getByText(/没跑成：自动任务先停着：今天已经花了/)).toBeVisible();
       await expect(row(page, "巡检")).toContainText("已运行 0 次");
       await fits(page);
@@ -161,7 +161,7 @@ test("连续几轮拿不到用量只提醒，任务照样能跑", async ({ page,
   await page.goto("/automations");
   await expect(page.locator("[data-usage-missing]")).toContainText("最近连续 3 轮没有报告用量");
   await capture(page, "usage-missing");
-  await button(row(page, "晨报"), "立即运行").click();
+  await button(row(page, "晨报"), "现在跑一次").click();
   await expect(row(page, "晨报")).toContainText("已运行 1 次");
   await expect(page.locator("[data-usage-missing]")).toHaveCount(0); // this turn did report
 });
@@ -177,7 +177,7 @@ test("新建里没有事件，早先建的写明不会自动运行，只能手�
   await expect(event).toContainText("ci.failed");
   for (const name of ["启用", "停用", "编辑 构建失败时"]) await expect(button(event, name)).toHaveCount(0);
   await capture(page, "old-event");
-  await button(event, "立即运行").click();
+  await button(event, "现在跑一次").click();
   await expect(event).toContainText("已运行 1 次");
   await button(event, "删除 构建失败时").click();
   await button(sure(page), "删掉").click();
@@ -251,11 +251,11 @@ test.describe("从页面交代一件定时的事", () => {
       await expect(drawer(page).getByRole("combobox", { name: "什么时候跑" })).toHaveText(/工作日/);
       await button(drawer(page), "取消").click();
 
-      await button(row(page, "晨报"), "立即运行").click();
+      await button(row(page, "晨报"), "现在跑一次").click();
       await expect(row(page, "晨报")).toContainText(/上次 今天 \d\d:\d\d做完了/);
       await expect(row(page, "晨报")).toContainText("已运行 1 次");
       await fits(page);
-      for (const name of ["立即运行", "停用"]) // a button that wraps reads as two
+      for (const name of ["现在跑一次", "停用"]) // a button that wraps reads as two
         expect((await button(row(page, "晨报"), name).boundingBox()).height).toBeLessThan(36);
       await capture(page, "row");
       await row(page, "晨报").getByRole("link", { name: "看结果" }).click();
@@ -293,9 +293,9 @@ test.describe("从页面交代一件定时的事", () => {
     test.setTimeout(90_000);
     await task(request, { name: "巡检", prompt: "巡检服务 [FAKE:SLOW]", coalesce_key: "nightly" });
     await page.goto("/automations");
-    await button(row(page, "巡检"), "立即运行").click();
+    await button(row(page, "巡检"), "现在跑一次").click();
     await expect(page.getByText("开始运行「巡检」")).toBeVisible();
-    await button(row(page, "巡检"), "立即运行").click();
+    await button(row(page, "巡检"), "现在跑一次").click();
     await expect(page.getByText("上一轮还没跑完，等它做完再跑一次")).toBeVisible();
     await expect(row(page, "巡检")).toContainText("正在执行");
     await expect(row(page, "巡检")).not.toContainText("跳过");
@@ -307,7 +307,7 @@ test.describe("从页面交代一件定时的事", () => {
     expect((await saved(request, "勤巡检")).coalesce_key).toBe("nightly"); // the page does not show it and must not drop it
     await expect(row(page, "勤巡检")).toContainText("已运行 2 次", { timeout: 35_000 });
 
-    await button(row(page, "勤巡检"), "立即运行").click();
+    await button(row(page, "勤巡检"), "现在跑一次").click();
     await expect(page.getByText("上一轮还没跑完，等它做完再跑一次")).toBeVisible();
     await button(row(page, "勤巡检"), "停用").click();
     await expect(button(row(page, "勤巡检"), "启用")).toBeVisible();

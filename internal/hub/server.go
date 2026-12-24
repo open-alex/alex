@@ -1324,6 +1324,7 @@ func routes(h *Hub) *http.ServeMux {
 		}
 		pendingAprs, _ := h.store.ListApprovals(r.Context(), "pending")
 		reuse, _ := h.store.GetPrefixReuse(r.Context())
+		unread, _ := h.store.UnreadThreads(r.Context())
 		detectedURLs, isLoopback := DetectListenURLs(h.listenAddrs())
 		hn, _ := os.Hostname()
 		writeJSON(w, http.StatusOK, map[string]any{
@@ -1334,6 +1335,7 @@ func routes(h *Hub) *http.ServeMux {
 			"nodes_total":        len(nodes),
 			"pending_approvals":  len(pendingAprs),
 			"telemetry":          reuse,
+			"unread_threads":     unread,
 			"runtime_config":     h.GetRuntimeConfig(r.Context()),
 			"public_hub_url":     h.getPublicHubURL(),
 			"listen_addr":        h.cfg.ListenAddr,

@@ -135,7 +135,7 @@ function ThreadRow({
 
           <span
             className={`min-w-0 flex-1 truncate text-[12.5px] leading-[1.35] ${
-              active
+              active || thread.Unread
                 ? "font-medium text-[var(--ink)]"
                 : "font-[450] text-[var(--ink)]/90"
             }`}
@@ -163,6 +163,14 @@ function ThreadRow({
                   -{diffTotals.removed}
                 </span>
               </span>
+            )}
+            {thread.Unread && (
+              <span
+                role="img"
+                aria-label={t`有没看过的消息`}
+                title={t`有没看过的消息`}
+                className="size-[7px] shrink-0 rounded-full bg-[var(--primary)]"
+              />
             )}
             {rel && <span>{rel}</span>}
           </span>

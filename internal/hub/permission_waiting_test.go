@@ -163,6 +163,42 @@ func TestWhatGoesOutLaterGoesByWhatIsAllowedThen(t *testing.T) {
 	}
 }
 
+// What he asked for in a conversation is done with what he allows there by then. It
+// had less when he asked, and gets more only if he picks that in this conversation.
+func TestASpokenScheduleGoesByWhatIsAllowedThen(t *testing.T) {
+	const ask, auto, full = domain.PermDefault, domain.PermAuto, domain.PermBypass
+	for name, tc := range map[string]struct {
+		settings, asked domain.PermissionMode
+		picks           []domain.PermissionMode
+		want            domain.PermissionMode
+	}{
+		"nothing changed":               {full, auto, nil, auto},
+		"he allows less since":          {full, auto, []domain.PermissionMode{ask}, ask},
+		"he allows more since":          {full, ask, []domain.PermissionMode{auto}, auto},
+		"less, and then as before":      {full, auto, []domain.PermissionMode{ask, auto}, auto},
+		"more, but not in general":      {auto, ask, []domain.PermissionMode{full}, auto},
+		"the settings allow more now":   {full, ask, nil, ask},
+		"the settings allow less now":   {ask, auto, nil, ask},
+		"more, and then less than ever": {full, auto, []domain.PermissionMode{full, ask}, ask},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newTierDesk(t)
+			inSettings(t, w.h, "auto")
+			id, _ := w.conversation(tc.asked)
+			task := w.scheduled(id, "把旧的都删了", noChoice)
+			for _, tier := range tc.picks {
+				tell(t, w.h, id, "只看一眼", picks(tier))
+				w.mac.done(w.next())
+			}
+			inSettings(t, w.h, string(tc.settings))
+			comesDue(t, w.h, task)
+			if cmd := w.next(); !strings.HasPrefix(cmd.UserPrompt, "把旧的都删了") || cmd.PermissionMode != tc.want {
+				t.Errorf("%q runs in %s, want %s", cmd.UserPrompt, cmd.PermissionMode, tc.want)
+			}
+		})
+	}
+}
+
 // A sentence that comes without a tier takes the one there is. Nor does a
 // program turn a conversation with what it asks for, at once or after waiting.
 func TestOnlyWhatTheOwnerPicksTurnsAConversation(t *testing.T) {

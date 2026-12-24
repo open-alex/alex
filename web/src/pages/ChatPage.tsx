@@ -2,6 +2,7 @@ import { t } from "@lingui/core/macro";
 import { useWorkStatus } from "@/lib/workStatus";
 import { threadActivity } from "@/components/chat/threadActivity";
 import {ThreadProgress} from "./ProgressPage";
+import { AlexNews, useSeen } from "@/components/chat/AlexNews";
 import { ThreadMission } from "@/components/MissionActions";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -221,6 +222,8 @@ export function ChatPage() {
     enabled: !!activeId,
     refetchInterval: (q) => q.state.data?.coverage ? 20000 : false,
   });
+
+  useSeen(activeId, !!detailQ.data?.thread?.Unread, detailQ.dataUpdatedAt);
 
   const sess = detailQ.data?.session ?? null;
   const worktree = detailQ.data?.worktree ?? null;
@@ -652,6 +655,7 @@ export function ChatPage() {
           </div>
         );
       }
+      if (m.SenderID === "hub-news") return <AlexNews key={m.ID} message={m} />;
       if (m.SenderID === "hub-receipt") {
         // What Alex did because the owner asked for it in this turn.
         return (

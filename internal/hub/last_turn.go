@@ -43,7 +43,7 @@ type lastTurn struct {
 // mission is closed is not for that mission any more.
 func lastTurns(ctx context.Context, h *Hub, where string, args ...any) (out []lastTurn, err error) {
 	rows, err := h.store.Reader().QueryContext(ctx, `
-SELECT m.id, t.id, t.mission_id, COALESCE(g.updated_at, ''), t.status, t.title, COALESCE(n.name, i.node_id), t.updated_at,
+SELECT m.id, t.id, t.mission_id, COALESCE(g.updated_at, ''), t.status, t.title, COALESCE(n.name, i.node_id), i.updated_at,
   COALESCE(j.name, ''), COALESCE(j.id, ''), COALESCE(j.kind, ''), COALESCE(json_extract(i.item, '$.firing.trial'), 0), json_extract(i.item, '$.firing') IS NOT NULL AND j.id IS NULL, COALESCE(json_extract(i.item, '$.firing.message'), ''), m.rowid,
   COALESCE((SELECT MIN(COALESCE(json_extract(b.item, '$.started_at'), json_extract(b.item, '$.enqueued_at'))) FROM instructions b
     WHERE b.session_id=i.session_id AND json_extract(b.item, '$.input_message_id')=m.id), ''),
@@ -58,7 +58,7 @@ LEFT JOIN triggers j ON j.id=json_extract(i.item, '$.firing.trigger')
 LEFT JOIN nodes n ON n.id=i.node_id
 LEFT JOIN missions g ON g.id=t.mission_id AND g.status IN ('completed', 'archived')
 WHERE `+where+`
-ORDER BY rtrim(t.updated_at, 'Z')`, args...)
+ORDER BY rtrim(i.updated_at, 'Z')`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -174,7 +174,7 @@ type failedTurn struct {
 // often it failed.
 func failedTurns(ctx context.Context, h *Hub) (out []failedTurn, err error) {
 	since := failuresSince(ctx, h)
-	turns, err := lastTurns(ctx, h, `t.status='paused_quota' OR t.status='failed' AND (t.mission_id<>'' OR rtrim(t.updated_at, 'Z')>=?)`, sqlTime(since))
+	turns, err := lastTurns(ctx, h, `t.status='paused_quota' OR t.status='failed' AND (t.mission_id<>'' OR rtrim(i.updated_at, 'Z')>=?)`, sqlTime(since))
 	if err != nil {
 		return nil, err
 	}
@@ -251,7 +251,7 @@ WHERE thread_id=? AND message_id='' AND kind<>'thinking' AND rtrim(started_at, '
 // answeredTurns lists the conversations outside any mission that were answered,
 // the latest first. A scheduled task has one row here too.
 func answeredTurns(ctx context.Context, h *Hub, since time.Time) (out []ProgressItem, err error) {
-	turns, err := lastTurns(ctx, h, `t.status='completed' AND rtrim(t.updated_at, 'Z')>=?`, sqlTime(since))
+	turns, err := lastTurns(ctx, h, `t.status='completed' AND rtrim(i.updated_at, 'Z')>=?`, sqlTime(since))
 	if err != nil {
 		return nil, err
 	}

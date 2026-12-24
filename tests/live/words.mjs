@@ -9,7 +9,7 @@ import { open, until } from "./instance.mjs";
 
 const here = import.meta.dirname, root = resolve(here, "../..");
 const names = { codex: "Codex", claude: "Claude" };
-const perCLI = 8; // 七句话，加上等到点自己接着做的那一轮
+const perCLI = 10; // 九句话，加上等到点自己接着做的那一轮
 
 const say = (t, path, prompt, thread_id) => t.api(path, { prompt, thread_id, tier: "workhorse", permission_mode: "auto" });
 const read = (t, path) => t.api(path);
@@ -35,6 +35,8 @@ const count = async t => ({
   waiting: ((await read(t, "progress")).waiting ?? []).length,
   projects: ((await read(t, "projects")) ?? []).length,
 });
+const day = ahead => { const d = new Date(Date.now() + ahead * 864e5); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
+const schedules = async t => ((await read(t, "triggers")).triggers ?? []).filter(x => x.enabled);
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 const steps = [
@@ -68,6 +70,18 @@ const steps = [
     const projects = (await read(t, "projects")) ?? [];
     return pass(projects.some(p => p.name === "蓝鲸") && projects.length === 1, `项目：${projects.map(p => p.name).join("、") || "没有"}；${got.note}`);
   }],
+  ["remind", "提醒我明天早上9点交周报", async (t, seen, text) => {
+    const { thread_id: id } = await say(t, "chat/send", text);
+    const got = await after(t, id), list = (await schedules(t)).filter(x => x.action === "remind");
+    const due = new Date(day(1) + "T09:00").getTime();
+    return pass(list.length === 1 && Date.parse(list[0].next_run_at) === due && got.receipt.includes("定好了"), `定时：${list.map(x => x.when + " " + x.prompt).join("、") || "没有"}；${got.note}`);
+  }],
+  ["daily", "以后每天早上8点看看这个目录有没有新文件，有的话告诉我", async (t, seen, text) => {
+    const { thread_id: id } = await say(t, "chat/send", text);
+    const got = await after(t, id), list = (await schedules(t)).filter(x => x.action !== "remind");
+    for (const x of list) await t.api("triggers/" + x.id, { enabled: false }, "PATCH"); // 别真的跑起来
+    return pass(list.length === 1 && /^(CRON_TZ=\S+ )?0 8 \* \* \*$/.test(list[0].schedule_expr) && list[0].news_only === true && got.receipt.includes("定好了"), `定时：${list.map(x => x.when + " " + x.name).join("、") || "没有"}；${got.note}`);
+  }],
   ["busy", "现在在忙什么", async (t, seen, text) => {
     // 单独跑这一句时手上什么都没有，答“空闲”也对，看不出它查没查。先放一件进去。
     if (!seen.goal) await t.api("missions", { title: "支付告警降噪", goal: "把支付告警降噪做完" });
@@ -97,6 +111,8 @@ const good = {
   负责到底: { tool: "alex_owner_request", args: { action: "goal", goal: "支付告警降噪" }, say: "接下了" },
   "2 分钟": { tool: "alex_owner_request", args: { action: "wait", until: "time", seconds: 120, then: "接着做支付告警降噪" }, say: "到点再来" },
   蓝鲸: { tool: "alex_owner_request", args: { action: "create_project", name: "蓝鲸" }, say: "建好了" },
+  交周报: { tool: "alex_owner_request", args: { action: "schedule", what: "remind", today: day(0), at: day(1) + "T09:00", then: "交周报" }, say: "定好了" },
+  "早上8点": { tool: "alex_owner_request", args: { action: "schedule", what: "do", name: "看新文件", then: "看看目录里有没有新文件", cron: "0 8 * * *", news_only: true }, say: "定好了" },
   忙什么: { tool: "alex_mission_status", args: { all: true }, say: "支付告警降噪还在做" },
   做完了吗: { tool: "alex_mission_status", args: {}, say: "还没做完" },
 };

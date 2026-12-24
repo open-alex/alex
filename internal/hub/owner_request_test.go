@@ -78,6 +78,11 @@ func everyRequest(h *Hub, t *testing.T) []map[string]any {
 		{"action": "create_project", "name": "蓝鲸"},
 		{"action": "update_profile", "name": "登录页"},
 		{"action": "refresh_profile"},
+		{"action": "schedule", "what": "remind", "then": "交周报", "seconds": 600},
+		{"action": "schedule", "what": "do", "then": "看新提交", "cron": "0 8 * * *"},
+		{"action": "list_schedules"},
+		{"action": "cancel_schedule", "schedule_id": "trg_1"},
+		{"action": "tell_when_done"},
 	}
 }
 

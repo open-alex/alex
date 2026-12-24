@@ -55,15 +55,11 @@ func TestProgressSummaryLeavesOutWhatIsEmpty(t *testing.T) {
 	if got := progress(false); strings.Contains(got, "](/") || !strings.Contains(got, "**刚完成 · 6** · [另有 2 项，查看全部](https://alex.example.com/progress?show=done)") {
 		t.Errorf("%s", got)
 	}
-	if _, err := h.store.Writer().Exec(`UPDATE threads SET updated_at=? WHERE title<>'第 6 件'`, time.Now().Add(-48*time.Hour).UTC().Format(time.RFC3339Nano)); err != nil {
-		t.Fatal(err)
-	}
+	endedAt(t, h, time.Now().Add(-48*time.Hour), id[1], id[2], id[3], id[4], id[5])
 	if got := progress(true); !strings.HasSuffix(got, "**刚完成 · 1**\n- [第 6 件](/c/"+string(id[6])+") · 已回复") {
 		t.Errorf("%s", got)
 	}
-	if _, err := h.store.Writer().Exec(`UPDATE threads SET updated_at=?`, time.Now().Add(-48*time.Hour).UTC().Format(time.RFC3339Nano)); err != nil {
-		t.Fatal(err)
-	}
+	endedAt(t, h, time.Now().Add(-48*time.Hour), id[6])
 	if got := progress(true); got != "现在没有在做的事，也没有在等你的。" {
 		t.Errorf("%s", got)
 	}

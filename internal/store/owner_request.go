@@ -88,6 +88,8 @@ type OwnerRequest struct {
 	Wait    domain.TriggerID `json:"wait_id,omitempty"`
 	Project string           `json:"project_id,omitempty"`
 	Profile *ProfileWords    `json:"profile,omitempty"`
+
+	Schedule domain.TriggerID `json:"schedule_id,omitempty"`
 }
 
 // ProfileWords is what the owner said about himself, in his own words.
@@ -171,6 +173,18 @@ func (s *Store) ClaimOwnerRequest(ctx context.Context, id domain.MessageID, acti
 		return done, err
 	}
 	return done, ErrOwnerRequestDone
+}
+
+// ReclaimOwnerRequest takes it once more because the schedule that came of it is gone.
+func (s *Store) ReclaimOwnerRequest(ctx context.Context, id domain.MessageID, action string, gone domain.TriggerID) error {
+	res, err := s.writer.ExecContext(ctx, `UPDATE system_state SET value='' WHERE key=? AND value<>'' AND json_extract(value,'$.schedule_id')=?`, ownerRequestKey(id, action), gone)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return ErrOwnerRequestOpen // somebody was faster
+	}
+	return nil
 }
 
 func (s *Store) FinishOwnerRequest(ctx context.Context, id domain.MessageID, action string, r OwnerRequest) error {

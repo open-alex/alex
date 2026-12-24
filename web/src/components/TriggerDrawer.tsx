@@ -47,6 +47,7 @@ export function TriggerDrawer({ trigger, then, problem, tiers, onClose, onSaved 
   const [prompt, setPrompt] = useState(trigger?.prompt ?? "");
   // 没选过就跟着时间走：只跑一次的多半是提醒，要发到手机上。
   const [report, setReport] = useState(trigger ? trigger.report || "web" : "");
+  const reminds = trigger?.action === "remind"; // 只说一句话，没有执行器，也就没有档位和项目可选
   const goesTo = report || (plan.every === "once" ? "feishu" : "web");
   const change = (p: Partial<Plan>) => setPlan((was) => ({ ...was, ...p }));
 
@@ -110,7 +111,7 @@ export function TriggerDrawer({ trigger, then, problem, tiers, onClose, onSaved 
         <div className="flex shrink-0 items-center justify-between border-b border-[var(--hairline)] px-5 py-3.5">
           <div>
             <h2 className="m-0 text-[14.5px] font-semibold">{title}</h2>
-            <div className="text-[11.5px] text-[var(--ink-3)]">{t`到点后由 Alex 自动运行。`}</div>
+            <div className="text-[11.5px] text-[var(--ink-3)]">{reminds ? t`到点提醒你，不花额度。` : t`到点后由 Alex 自动运行。`}</div>
           </div>
           <IconButton label={t`关闭抽屉`} size="sm" onClick={onClose} icon={<X className="size-4" strokeWidth={1.75} />} />
         </div>
@@ -120,18 +121,18 @@ export function TriggerDrawer({ trigger, then, problem, tiers, onClose, onSaved 
             <TextField value={name} onChange={(e) => setName(e.target.value)} placeholder={t`例如：每日工程晨报`} aria-label={t`任务名称`} />
           </Field>
 
-          <Field label={t`提示词`}>
+          <Field label={reminds ? t`提醒你什么` : t`提示词`}>
             <TextArea
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
               minRows={4}
               maxRows={8}
-              aria-label={t`提示词`}
+              aria-label={reminds ? t`提醒你什么` : t`提示词`}
               placeholder={t`到点后交给 Alex 做的事…`}
             />
           </Field>
 
-          <Field label={t`什么时候跑`}>
+          <Field label={reminds ? t`什么时候提醒` : t`什么时候跑`}>
             <div className="grid grid-cols-2 gap-3">
               <Select
                 size="sm"
@@ -211,48 +212,51 @@ export function TriggerDrawer({ trigger, then, problem, tiers, onClose, onSaved 
             </p>
           </Field>
 
-          <div className="grid grid-cols-2 gap-3">
-            <Field label={t({ message: "项目", context: "表单" })}>
-              <Select
-                size="sm"
-                value={project}
-                aria-label={t({ message: "项目", context: "表单" })}
-                options={[
-                  { value: "", label: t`不指定` },
-                  ...(projectsQ.data ?? []).map((p) => ({ value: p.id, label: p.name })),
-                ]}
-                onChange={setProject}
-              />
-            </Field>
-            <Field label={t`执行档位`}>
-              <Select size="sm" align="end" value={tier} aria-label={t`执行档位`} options={tiers} onChange={setTier} />
-            </Field>
-            <Field label={t`每次运行`}>
-              <Select
-                size="sm"
-                value={mode}
-                aria-label={t`每次运行`}
-                options={[
-                  { value: "new_session", label: t`每次新开一条` },
-                  { value: "enqueue", label: t`接着上次的对话` },
-                ]}
-                onChange={setMode}
-              />
-            </Field>
-            <Field label={t`做完后`}>
-              <Select
-                size="sm"
-                align="end"
-                value={goesTo}
-                aria-label={t`做完后`}
-                options={[
-                  { value: "web", label: t`只在网页看` },
-                  { value: "feishu", label: t`发到飞书私聊` },
-                ]}
-                onChange={setReport}
-              />
-            </Field>
-          </div>
+          {!reminds && (
+            <div className="grid grid-cols-2 gap-3">
+              <Field label={t({ message: "项目", context: "表单" })}>
+                <Select
+                  size="sm"
+                  value={project}
+                  aria-label={t({ message: "项目", context: "表单" })}
+                  options={[
+                    { value: "", label: t`不指定` },
+                    ...(projectsQ.data ?? []).map((p) => ({ value: p.id, label: p.name })),
+                  ]}
+                  onChange={setProject}
+                />
+              </Field>
+              <Field label={t`执行档位`}>
+                <Select size="sm" align="end" value={tier} aria-label={t`执行档位`} options={tiers} onChange={setTier} />
+              </Field>
+              <Field label={t`每次运行`}>
+                <Select
+                  size="sm"
+                  value={mode}
+                  aria-label={t`每次运行`}
+                  options={[
+                    { value: "new_session", label: t`每次新开一条` },
+                    { value: "enqueue", label: t`接着上次的对话` },
+                  ]}
+                  onChange={setMode}
+                />
+              </Field>
+              <Field label={t`做完后`}>
+                <Select
+                  size="sm"
+                  align="end"
+                  value={goesTo}
+                  aria-label={t`做完后`}
+                  options={[
+                    ...(trigger?.asked_in ? [{ value: "back", label: t`告诉我`, description: t`写在你定它的那条对话里` }] : []),
+                    { value: "web", label: t`只在网页看` },
+                    { value: "feishu", label: t`发到飞书私聊` },
+                  ]}
+                  onChange={setReport}
+                />
+              </Field>
+            </div>
+          )}
           {unreachable && (
             <p className="m-0 text-[11.5px] text-[var(--attention-fg)]">
               <Trans>飞书私聊还没接通，接通前只在网页看得到。到<Link href="/channels" className="text-inherit underline underline-offset-2">「渠道」页</Link>接上。</Trans>

@@ -146,9 +146,9 @@ func (s *Store) GetThread(ctx context.Context, id domain.ThreadID) (domain.Threa
 	var th domain.Thread
 	var tid, cid, aid, pid, mid, nid, wid, ss, cAt, uAt string
 	err := s.reader.QueryRowContext(ctx,
-		`SELECT id, chat_id, agent_id, persona_id, mission_id, target_node_id, workdir_id, title, status, slot_state, queue_rank, created_at, updated_at
+		`SELECT id, chat_id, agent_id, persona_id, mission_id, target_node_id, workdir_id, title, status, slot_state, queue_rank, created_at, updated_at, unread
 		 FROM threads WHERE id=?`, string(id),
-	).Scan(&tid, &cid, &aid, &pid, &mid, &nid, &wid, &th.Title, &th.Status, &ss, &th.QueueRank, &cAt, &uAt)
+	).Scan(&tid, &cid, &aid, &pid, &mid, &nid, &wid, &th.Title, &th.Status, &ss, &th.QueueRank, &cAt, &uAt, &th.Unread)
 	if err != nil {
 		return th, err
 	}
@@ -166,7 +166,7 @@ func (s *Store) GetThread(ctx context.Context, id domain.ThreadID) (domain.Threa
 	return th, nil
 }
 
-const threadColumns = `id, chat_id, agent_id, persona_id, mission_id, target_node_id, workdir_id, title, status, slot_state, queue_rank, created_at, updated_at`
+const threadColumns = `id, chat_id, agent_id, persona_id, mission_id, target_node_id, workdir_id, title, status, slot_state, queue_rank, created_at, updated_at, unread`
 
 func (s *Store) ListThreads(ctx context.Context, limit int) ([]domain.Thread, error) {
 	if limit <= 0 {
@@ -253,7 +253,7 @@ func (s *Store) queryThreads(ctx context.Context, query string, args ...any) ([]
 	for rows.Next() {
 		var th domain.Thread
 		var tid, cid, aid, pid, mid, nid, wid, ss, cAt, uAt string
-		if err := rows.Scan(&tid, &cid, &aid, &pid, &mid, &nid, &wid, &th.Title, &th.Status, &ss, &th.QueueRank, &cAt, &uAt); err != nil {
+		if err := rows.Scan(&tid, &cid, &aid, &pid, &mid, &nid, &wid, &th.Title, &th.Status, &ss, &th.QueueRank, &cAt, &uAt, &th.Unread); err != nil {
 			return nil, err
 		}
 		th.Title = publicMessageText(th.Title)

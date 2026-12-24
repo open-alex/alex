@@ -1176,6 +1176,66 @@ func TestFeishuCardWaitsForWhoeverTookOver(t *testing.T) {
 	}
 }
 
+// Alex looks at how a turn ended while that is still being written down. If another
+// executor has gone on with it by then, it did not end. If nobody has, it failed.
+func TestFeishuSaysThatItFailedOnlyIfNobodyTookOver(t *testing.T) {
+	for _, taken := range []bool{true, false} {
+		t.Run(fmt.Sprint("taken over ", taken), func(t *testing.T) {
+			h, mac, _ := feishuDesk(t)
+			who := []map[string]string{{"harness": "cc"}, {"harness": "agy"}}
+			if !taken {
+				who = who[:1]
+			}
+			if w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": who, "is_default": true}, nil); w.Code != 200 {
+				t.Fatalf("%d %s", w.Code, w.Body)
+			}
+			res := tellFeishu(t, h, "om_work", "统计慢查询")
+			first := mac.dispatched(1)
+			card := h.feishuLive.findTurn(res.ThreadID, first.SessionID)
+			goesBy := func(id domain.SessionID) domain.SessionID {
+				h.feishuLive.mu.Lock()
+				defer h.feishuLive.mu.Unlock()
+				card.sessionID = cmp.Or(id, card.sessionID)
+				return card.sessionID
+			}
+			winding := func(n int) {
+				h.mu.Lock()
+				defer h.mu.Unlock()
+				h.ending[res.ThreadID] += n
+			}
+			mac.event(first.SessionID, protocol.EventSessionError, ending(first, map[string]any{"error_class": domain.ErrRateLimit, "message": "429"}))
+			now := first.SessionID
+			if taken {
+				now = mac.dispatched(2).SessionID
+			}
+			waitForCondition(t, 3*time.Second, func() bool { return !isEnding(h, res.ThreadID) }, "the end to be recorded")
+			goesBy(first.SessionID) // it has not heard of the second one
+			winding(1)
+			type end struct {
+				words string
+				state FeishuTurnState
+			}
+			got := make(chan end, 1)
+			go func() {
+				_, words, state := endedUnseen(t.Context(), h, card)
+				got <- end{words, state}
+			}()
+			select {
+			case e := <-got:
+				t.Fatalf("the end is not recorded yet: %+v", e)
+			case <-time.After(150 * time.Millisecond):
+			}
+			winding(-1)
+			if e := <-got; taken && e.words != "" || !taken && (e.state != FeishuTurnStateFailed || !strings.Contains(e.words, "没做完")) {
+				t.Errorf("%+v", e)
+			}
+			if by := goesBy(""); by != now {
+				t.Errorf("the card goes by %s, want %s", by, now)
+			}
+		})
+	}
+}
+
 // Each answer belongs under the message that asked for it, however often the
 // Hub started again in between.
 func TestFeishuAnswersTheRightMessageAfterRestarts(t *testing.T) {

@@ -706,6 +706,11 @@ func (r *awayRig) run() SendResult {
 	if n := r.h.TickTriggers(r.Context()); n != 1 {
 		r.Fatalf("%d tasks started", n)
 	}
+	return r.running()
+}
+
+func (r *awayRig) running() SendResult {
+	r.Helper()
 	list, err := r.h.store.ListSessionsByStatus(r.Context(), domain.SessionRunning)
 	if err != nil || len(list) != 1 {
 		r.Fatalf("running: %+v %v", list, err)

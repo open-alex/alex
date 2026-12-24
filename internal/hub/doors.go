@@ -34,6 +34,7 @@ type who int
 const (
 	theOwnersPage who = iota + 1 // the owner on his page: it gives a model more rights. Others for what they began, with a token
 	onlyTheOwner                 // the owner, on his page or with the alex command on this machine
+	theOwnersHand                // the same, but no executor there that passes for him, see calledByExecutor
 	ownerFromAfar                // the owner, also with a registered owner's token
 	whoseItIs                    // whoever the thing named in the path belongs to, see may
 	whoeverSpeaks                // anybody has a say. In the owner's work a turn of theirs only reads, see byOthers, and they choose no wider tier, see widens
@@ -75,6 +76,7 @@ var doors = map[string]door{
 	"POST /api/v1/settings/memories":             {who: onlyTheOwner},
 	"DELETE /api/v1/settings/memories":           {who: onlyTheOwner},
 	"POST /api/v1/progress/seen":                 {who: onlyTheOwner},
+	"POST /api/v1/threads/{thread}/seen":         {who: onlyTheOwner, say: say.Later("只有本人看过才算看过")},
 	"POST /api/v1/routes/{route}/pick":           {who: onlyTheOwner, say: say.Later("只有本人能选")},
 	"POST /api/v1/routes/{route}/move":           {who: onlyTheOwner, say: say.Later("只有本人能改")},
 	"POST /api/v1/missions/{goal}/wait":          {who: onlyTheOwner},
@@ -85,12 +87,12 @@ var doors = map[string]door{
 	"POST /api/v1/missions/{goal}/workspace":     {who: onlyTheOwner},
 	"POST /api/v1/missions/{goal}/threads":       {who: onlyTheOwner},
 	"POST /api/v1/missions/{goal}/review/{item}": {who: onlyTheOwner},
-	"POST /api/v1/triggers":                      {who: onlyTheOwner, say: schedulesAreHis},
-	"PATCH /api/v1/triggers/{schedule}":          {who: onlyTheOwner, say: schedulesAreHis},
-	"PUT /api/v1/triggers/{schedule}":            {who: onlyTheOwner, say: schedulesAreHis},
-	"DELETE /api/v1/triggers/{schedule}":         {who: onlyTheOwner, say: schedulesAreHis},
-	"POST /api/v1/triggers/{schedule}/fire":      {who: onlyTheOwner, say: schedulesAreHis},
-	"POST /api/v1/triggers/{schedule}/resume":    {who: onlyTheOwner, say: schedulesAreHis},
+	"POST /api/v1/triggers":                      {who: theOwnersHand, say: schedulesAreHis},
+	"PATCH /api/v1/triggers/{schedule}":          {who: theOwnersHand, say: schedulesAreHis},
+	"PUT /api/v1/triggers/{schedule}":            {who: theOwnersHand, say: schedulesAreHis},
+	"DELETE /api/v1/triggers/{schedule}":         {who: theOwnersHand, say: schedulesAreHis},
+	"POST /api/v1/triggers/{schedule}/fire":      {who: theOwnersHand, say: schedulesAreHis},
+	"POST /api/v1/triggers/{schedule}/resume":    {who: theOwnersHand, say: schedulesAreHis},
 
 	// how Alex itself is set up. For the default permission see configHandlers.
 	"PATCH /api/v1/config":                           {who: ownerFromAfar, say: settingsAreHis},
@@ -277,7 +279,11 @@ func atTheDoor(h *Hub, w http.ResponseWriter, r *http.Request) bool {
 	if d.lets(r.Context(), h, r, thingIn(pattern, r.URL.Path)) {
 		return true
 	}
-	http.Error(w, say.T(cmp.Or(d.say, ownerOnly)), http.StatusForbidden)
+	why := say.T(cmp.Or(d.say, ownerOnly))
+	if d.who == theOwnersHand && calledByExecutor(r) {
+		why = say.T("定时只能由本人定，这个命令没有生效。本人刚说了要定的话，请用 %s 的 schedule；要停用，用它的 cancel_schedule", ownerRequestTool)
+	}
+	http.Error(w, why, http.StatusForbidden)
 	return false
 }
 
@@ -288,6 +294,8 @@ func (d door) lets(ctx context.Context, h *Hub, r *http.Request, it thing) bool 
 		return onHisPage(h, r) || by.Name != theOwner && may(ctx, h, by, it) == changes
 	case onlyTheOwner:
 		return h.ownerWorkspace(r)
+	case theOwnersHand:
+		return h.ownerWorkspace(r) && !calledByExecutor(r)
 	case ownerFromAfar:
 		return h.ownerWorkspace(r) || ownersToken(h, r)
 	case whoseItIs:

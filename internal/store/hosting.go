@@ -241,8 +241,9 @@ func (s *Store) Controls(ctx context.Context) (map[domain.MissionID]MissionContr
 	return all, rows.Err()
 }
 
-// AllowMore raises the tier that a goal is kept with, its steps under way, and what
-// is put off in this conversation and not due yet, where that is one of less.
+// AllowMore raises the tier that a goal is kept with, its steps under way, what is put
+// off in this conversation and not due yet, and what he scheduled in it, where that is
+// one of less.
 func (s *Store) AllowMore(ctx context.Context, mid domain.MissionID, tid domain.ThreadID, tier domain.PermissionMode, less []domain.PermissionMode) error {
 	raw, err := json.Marshal(less)
 	if err != nil {
@@ -264,6 +265,8 @@ func (s *Store) AllowMore(ctx context.Context, mid domain.MissionID, tid domain.
 		`UPDATE triggers SET schedule_expr=json_set(schedule_expr,'$.permission',?1) WHERE mission_id=?2 AND kind='condition' AND enabled=1
 			AND coalesce(json_extract(schedule_expr,'$.thread_id'),?4)=?4
 			AND coalesce(json_extract(schedule_expr,'$.permission'),'') IN (SELECT value FROM json_each(?3))`,
+		`UPDATE triggers SET state_json=json_set(state_json,'$.permission',?1) WHERE json_extract(nullif(state_json,''),'$.permission') IN (SELECT value FROM json_each(?3))
+			AND asked_in IN (SELECT id FROM messages WHERE thread_id=?4)`,
 	} {
 		if _, err = tx.ExecContext(ctx, q, tier, mid, string(raw), tid); err != nil {
 			return err

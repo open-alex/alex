@@ -15,6 +15,7 @@ import (
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
+	"github.com/open-alex/alex/internal/store"
 )
 
 // handoff is one turn that starts in a session whose program has not seen the
@@ -534,7 +535,7 @@ func knownRounds(ctx context.Context, h *Hub, m handoff, known map[domain.Sessio
 		if msg.ID == m.heard {
 			news = true
 		}
-		if msg.SenderType == "system" && msg.SenderID != receiptSender {
+		if msg.SenderType == "system" && msg.SenderID != receiptSender && msg.SenderID != store.NewsSender {
 			continue
 		}
 		// What was said into a running turn has no session of its own.

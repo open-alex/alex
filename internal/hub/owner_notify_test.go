@@ -132,6 +132,9 @@ func (r *awayRig) device(res SendResult, kind string, payload map[string]any) {
 		r.Fatal(err)
 	}
 	payload["command_id"] = command
+	if strings.HasPrefix(command, "mbx_") {
+		payload["mission_item_id"] = command
+	}
 	raw, _ := json.Marshal(payload)
 	if err := r.h.processNodeEvent(r.Context(), protocol.NodeEventParams{SessionID: res.SessionID, EventType: kind, Payload: raw}); err != nil {
 		r.Fatal(err)

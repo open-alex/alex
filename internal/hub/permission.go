@@ -129,11 +129,12 @@ func keepTier(ctx context.Context, h *Hub, req SendRequest, picked domain.Permis
 }
 
 // allowMore has what Alex does there by itself go up to the tier that the owner
-// has just picked in the conversation, which had less: its goal, and what is put
-// off and not due yet. Nothing else raises what those are kept with.
+// has just picked in the conversation, which had less: its goal, what is put off
+// and not due yet, and what he scheduled there. Nothing else raises what those are
+// kept with.
 func allowMore(ctx context.Context, h *Hub, id domain.ThreadID, tier domain.PermissionMode) error {
 	th, err := h.store.GetThread(ctx, id)
-	if err != nil || th.MissionID == "" {
+	if err != nil {
 		return err
 	}
 	less := []domain.PermissionMode{}
@@ -181,7 +182,7 @@ func turnTier(ctx context.Context, h *Hub, req SendRequest, said time.Time) doma
 	tier := req.PermissionMode
 	there := tierOf(ctx, h, SendRequest{ThreadID: req.ThreadID})
 	if req.firing != nil { // a program can write a schedule and set it off, whatever its conversation has
-		return least(tier, h.defaultTier(ctx), there)
+		return least(tier, askedWith(ctx, h, req.firing.Trigger), h.defaultTier(ctx), there)
 	}
 	if req.placed && tier == "" {
 		tier = lesser(h.defaultTier(ctx), there)
@@ -330,6 +331,18 @@ func noWider(ctx context.Context, h *Hub, from domain.Session, to domain.ThreadI
 // in for it.
 func stepTier(ctx context.Context, h *Hub, step store.MissionMailboxItem) domain.PermissionMode {
 	return lesser(cmp.Or(step.Permission, h.defaultTier(ctx)), tierOf(ctx, h, SendRequest{ThreadID: step.ThreadID}))
+}
+
+// askedWith is the same for a task that the owner asked for in a conversation. It is
+// empty for one that he set up on its page.
+func askedWith(ctx context.Context, h *Hub, id domain.TriggerID) domain.PermissionMode {
+	tr, err := h.store.GetTrigger(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && tr.State.Permission == "" {
+		return ""
+	} else if err != nil {
+		return domain.PermDefault
+	}
+	return stepTier(ctx, h, store.MissionMailboxItem{ThreadID: tr.Thread, Permission: tr.State.Permission})
 }
 
 // least is the narrowest of the tiers that are on record.

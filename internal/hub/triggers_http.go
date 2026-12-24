@@ -22,6 +22,7 @@ import (
 // taskView is a scheduled task for the page and the command line.
 type taskView struct {
 	domain.Trigger
+	When    string    `json:"when"`              // when it goes off, in words
 	Waiting string    `json:"waiting,omitempty"` // it is time, but something is missing
 	LastRun *taskPast `json:"last_run,omitempty"`
 }
@@ -61,7 +62,13 @@ func showTrigger(ctx context.Context, h *Hub, tr domain.Trigger) (v taskView, er
 		on := func(run domain.MessageID) bool { return tr.State.Retry != domain.TriggerRetry{Run: run, Over: true} }
 		tr.Enabled = tr.Enabled || waits != nil && on(waits.run) || len(runs) > 0 && runs[0].Live && on(runs[0].Message)
 	}
-	v.Trigger = tr
+	v.Trigger, v.When = tr, sayPlan(tr, now)
+	if tr.Action == domain.Remind {
+		if tr.LastRunAt != nil {
+			v.LastRun = &taskPast{Thread: tr.Thread, Status: "done", Words: say.T("提醒过了"), At: tr.LastRunAt.Local()}
+		}
+		return v, nil
+	}
 	if waits != nil {
 		v.LastRun = &waits.taskPast
 		return v, nil
@@ -135,8 +142,11 @@ func canRun(ctx context.Context, h *Hub, tr domain.Trigger) error {
 
 // checkTrigger refuses what could not work when it is time.
 func checkTrigger(ctx context.Context, h *Hub, tr domain.Trigger) error {
-	if !slices.Contains([]string{"", "web", "feishu"}, tr.Report) {
+	if !slices.Contains([]string{"", "web", "feishu"}, tr.Report) && (tr.Report != domain.ReportBack || tr.AskedIn == "") {
 		return say.Errorf("做完后只能选 web（只在网页看）或 feishu（发到飞书私聊），没有 %q", tr.Report)
+	}
+	if tr.Action == domain.Remind {
+		return nil
 	}
 	if err := canRun(ctx, h, tr); err != nil || tr.ProjectID == "" {
 		return err
@@ -211,18 +221,6 @@ func startOver(ctx context.Context, h *Hub, was, tr domain.Trigger, over bool) (
 	return tr, nil
 }
 
-// onlyOwner keeps tasks to the owner: they write to his private chat and work with
-// what is his. Others may look.
-func onlyOwner(h *Hub, next http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet && !h.ownerWorkspace(r) {
-			http.Error(w, say.T("定时任务只有本人能管理。请用本人网页，或在装着 Alex 的那台设备上用 alex trigger"), http.StatusForbidden)
-			return
-		}
-		next(w, r)
-	}
-}
-
 func refuseWith(w http.ResponseWriter, err error, code int) {
 	why, known := plainly(err)
 	if !known {
@@ -264,7 +262,7 @@ func triggerRoutes(h *Hub, mux *http.ServeMux) {
 		show(w, r, tr)
 	}
 
-	mux.HandleFunc("/api/v1/triggers", onlyOwner(h, func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/api/v1/triggers", func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet:
 			list, err := h.store.ListTriggers(r.Context())
@@ -316,7 +314,7 @@ func triggerRoutes(h *Hub, mux *http.ServeMux) {
 		default:
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		}
-	}))
+	})
 
 	// The page has no clock of the Hub's own and shows what it would do.
 	mux.HandleFunc("GET /api/v1/triggers/next", func(w http.ResponseWriter, r *http.Request) {
@@ -328,14 +326,14 @@ func triggerRoutes(h *Hub, mux *http.ServeMux) {
 		writeJSON(w, http.StatusOK, map[string]any{"next_run_at": next.Local()})
 	})
 
-	mux.HandleFunc("/api/v1/triggers/", onlyOwner(h, func(w http.ResponseWriter, r *http.Request) {
-		id, action, _ := strings.Cut(strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/v1/triggers/"), "/"), "/")
-		tid := domain.TriggerID(id)
-		if tid == "" || !slices.Contains([]string{"", "fire", "resume"}, action) || action != "" && r.Method != http.MethodPost {
+	mux.HandleFunc("/api/v1/triggers/", func(w http.ResponseWriter, r *http.Request) {
+		at := append(strings.SplitN(strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/v1/triggers/"), "/"), "/", 2), "")
+		tid := domain.TriggerID(at[0])
+		if tid == "" || !slices.Contains([]string{"", "fire", "resume"}, at[1]) || at[1] != "" && r.Method != http.MethodPost {
 			http.NotFound(w, r)
 			return
 		}
-		if action != "fire" && r.Method != http.MethodGet {
+		if at[1] != "fire" && r.Method != http.MethodGet {
 			line := ownTrigger(h, tid)
 			line.Lock()
 			defer line.Unlock()
@@ -351,7 +349,7 @@ func triggerRoutes(h *Hub, mux *http.ServeMux) {
 		}
 		was := tr
 		switch {
-		case action == "fire":
+		case at[1] == "fire":
 			tr, skipped, err := h.FireTriggerByID(r.Context(), tid)
 			if err != nil {
 				refuseWith(w, err, http.StatusBadRequest)
@@ -359,7 +357,7 @@ func triggerRoutes(h *Hub, mux *http.ServeMux) {
 			}
 			v, _ := showTrigger(r.Context(), h, tr)
 			writeJSON(w, http.StatusOK, map[string]any{"trigger": v, "coalesced": skipped, "again": skipped && runsAgain(r.Context(), h, tr)})
-		case action == "resume":
+		case at[1] == "resume":
 			tr.Enabled, tr.PausedByRestore = true, false
 			if tr.NextRunAt, err = computeInitialNextRun(tr.Kind, tr.ScheduleExpr, h.now()); err != nil {
 				refuseWith(w, err, http.StatusBadRequest)
@@ -413,5 +411,5 @@ func triggerRoutes(h *Hub, mux *http.ServeMux) {
 		default:
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		}
-	}))
+	})
 }

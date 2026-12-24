@@ -24,6 +24,7 @@ type feishuShown struct {
 	Reaction string           `json:"reaction,omitempty"` // Alex's mark on the message
 	State    FeishuTurnState  `json:"state,omitempty"`    // how it ended, unless it went well
 	Again    int              `json:"again,omitempty"`    // how often it was to be answered once more
+	Anew     bool             `json:"anew,omitempty"`     // the answer came as a message of its own although there was a card
 }
 
 func (s feishuShown) visible() bool { return s.Message != "" || s.Reaction != "" || s.State != "" }
@@ -354,7 +355,7 @@ func fillFeishuReply(ctx context.Context, h *Hub, threadID domain.ThreadID, sess
 		return
 	}
 	if done != "" {
-		text += "\n\n" + done
+		text += "\n\n" + withAddress(h, done)
 	}
 	if rows := waitingReplies(ctx, h, turn, key.String); len(rows) > 0 {
 		if _, err := h.store.PatchOutbox(ctx, rows[len(rows)-1].ID, OutboxPayload{Text: text, Shown: feishuShown{State: state}}); err != nil {

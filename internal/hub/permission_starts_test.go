@@ -159,6 +159,7 @@ const (
 	toNew    = "moved to a new one"          // like anew, and a tier he picked is no wider than the settings
 	others   = "somebody else says it there" // he sees what it has, and they only read, see startOfRead
 	onItsOwn = "a step in one of its own"    // like put for the sentence that led to it, and no wider than the settings
+	later    = "said there, done elsewhere"  // like there for the sentence that led to it, and no wider than the settings
 	noChoice = ""
 )
 
@@ -441,6 +442,17 @@ func startsOfTurns() []startOfTurn {
 				w.busy(w.next())
 				return w.next()
 			}},
+		{"a schedule he asked for in a conversation", later, nil, anyTier,
+			func(w *tierDesk, id domain.ThreadID, _, words string, picked domain.PermissionMode) protocol.DispatchCommandParams {
+				comesDue(w.T, w.h, w.scheduled(id, words, picked))
+				return w.next()
+			}},
+		{"a schedule he asked for there, and the device was too busy at first", later, nil, anyTier,
+			func(w *tierDesk, id domain.ThreadID, _, words string, picked domain.PermissionMode) protocol.DispatchCommandParams {
+				comesDue(w.T, w.h, w.scheduled(id, words, picked))
+				w.busy(w.next())
+				return w.next()
+			}},
 		{"a schedule that goes on in its own conversation", put, nil, nil,
 			func(w *tierDesk, id domain.ThreadID, _, words string, _ domain.PermissionMode) protocol.DispatchCommandParams {
 				settings := w.h.defaultTier(w.Context())
@@ -466,6 +478,17 @@ func startsOfTurns() []startOfTurn {
 				return w.next()
 			}},
 	}
+}
+
+// scheduled has the owner ask in a conversation for something to be done every night.
+func (w *tierDesk) scheduled(id domain.ThreadID, then string, picked domain.PermissionMode) domain.TriggerID {
+	w.Helper()
+	tell(w.T, w.h, id, "每天夜里做一遍", picks(picked))
+	cmd := w.begun()
+	got := asks(w.T, w.h, cmd, map[string]any{"action": "schedule", "what": "do", "then": then, "cron": "0 3 * * *"})
+	w.mac.done(cmd)
+	settled(w.T, w.h, id)
+	return domain.TriggerID(got["schedule_id"].(string))
 }
 
 // comesDue has a scheduled task run because it is time.
@@ -655,6 +678,9 @@ func TestNoTurnBeginsWithMoreThanTheOwnerSees(t *testing.T) {
 					case toNew:
 						sees = cmp.Or(picked, settings)
 						want = lesser(sees, settings)
+					case later:
+						sees = cmp.Or(picked, has)
+						want = lesser(sees, settings)
 					case onItsOwn:
 						sees = cmp.Or(picked, settings)
 						want = lesser(lesser(sees, settings), cmp.Or(picked, has))
@@ -673,8 +699,8 @@ func TestNoTurnBeginsWithMoreThanTheOwnerSees(t *testing.T) {
 						t.Errorf("%s: begins in %s, want %s", at, cmd.PermissionMode, want)
 					}
 					// Only what he picks in the conversation itself turns it.
-					if way.kind == there {
-						wantTier(t, w.h, id, string(want))
+					if way.kind == there || way.kind == later {
+						wantTier(t, w.h, id, string(sees))
 					} else {
 						wantTier(t, w.h, id, string(has))
 					}

@@ -648,6 +648,7 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 	}
 
 	var deliveryErr error
+	anew := true
 	if showProcess && sess != nil {
 		cardBytes := 0
 		if tmpCard := BuildFeishuTurnCard(snap, opts); tmpCard != nil {
@@ -678,7 +679,7 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 				deliveryErr = rErr
 			}
 		} else {
-			deliveryErr = sess.Update(bgCtx, snap, opts)
+			anew, deliveryErr = false, sess.Update(bgCtx, snap, opts)
 		}
 	} else if snap.State != FeishuTurnStateMerged { // without a card there is nothing to close
 		// Quiet mode (show_process=false) or OpenTurnCard failed: deliver via static Schema 2.0 reply card(s).
@@ -721,6 +722,9 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 		}
 		m.reactions.SetState(bgCtx, t.client, target.OriginMessageID, reaction)
 		if outboxID != "" {
+			if anew {
+				_, _ = m.hub.store.PatchOutbox(bgCtx, outboxID, OutboxPayload{Shown: feishuShown{Anew: true}})
+			}
 			_, _ = m.hub.store.UpdateOutboxStatus(bgCtx, outboxID, status, 0)
 		}
 	} else {

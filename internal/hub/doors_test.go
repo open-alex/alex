@@ -410,6 +410,7 @@ func TestWhoGetsThroughADoor(t *testing.T) {
 	lets := map[who]string{
 		theOwnersPage: "本人网页 本人域名",
 		onlyTheOwner:  "本人网页 本人域名 alex 命令",
+		theOwnersHand: "本人网页 本人域名 alex 命令",
 		ownerFromAfar: "本人网页 本人域名 alex 命令 本人令牌",
 		whoseItIs:     "本人网页 本人域名 alex 命令 本人令牌",
 		whoeverSpeaks: "本人网页 本人域名 alex 命令 裸请求 协作者 本人令牌",

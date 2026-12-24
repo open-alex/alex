@@ -52,6 +52,11 @@ type noticeState struct {
 	Retry time.Time `json:"retry,omitzero"` // Feishu turned it down and gets it again then
 
 	Message string `json:"message_id,omitempty"` // the card in Feishu, for an owner who replies to it
+
+	Say      domain.MessageID `json:"say,omitempty"`      // it is what this message says, see askedNews
+	Words    string           `json:"words,omitempty"`    // or rather that it is there to be read
+	Back     bool             `json:"back,omitempty"`     // and goes to where in Feishu he asked for it
+	Schedule domain.TriggerID `json:"schedule,omitempty"` // it comes from
 }
 
 func (s noticeState) String() string {
@@ -75,9 +80,10 @@ type notice struct {
 	next     string
 	detail   string
 	approval *domain.Approval
-	answer   string // of a scheduled task. It is the message, and no case for the owner
-	old      bool   // was already waiting when notices were first switched on
-	known    string // why the owner needs no card
+	answer   string           // of a scheduled task. It is the message, and no case for the owner
+	old      bool             // was already waiting when notices were first switched on
+	known    string           // why the owner needs no card
+	missed   domain.TriggerID // the schedule that has something later to say
 	recorded bool
 	row      domain.OutboxEntry
 	state    noticeState
@@ -118,9 +124,16 @@ func (n *ownerNotices) tick(ctx context.Context) {
 	if err != nil {
 		return // unread settings must not pass for a switch turned off
 	}
+	news, err := askedNews(ctx, h, noticesOn(cfg))
+	if err != nil {
+		return
+	}
 	if !noticesOn(cfg) {
 		if saved != "" {
 			_ = h.store.SetSystemState(ctx, noticeSinceKey, "")
+		}
+		if feishuOwnerBinding(cfg) != "" {
+			n.deliver(ctx, cfg, news, false)
 		}
 		return
 	}
@@ -151,8 +164,14 @@ func (n *ownerNotices) tick(ctx context.Context) {
 	if err != nil {
 		return
 	}
-	cases := make(map[string]notice)
-	for _, c := range slices.Concat(waiting, stopped, voided, missed, answers) {
+	n.deliver(ctx, cfg, slices.Concat(waiting, stopped, voided, missed, answers, news), true)
+}
+
+// deliver sends what is not known yet. If these are all there are, a row that is not
+// among them has been settled.
+func (n *ownerNotices) deliver(ctx context.Context, cfg domain.FeishuConfig, list []notice, all bool) {
+	h, cases := n.hub, make(map[string]notice)
+	for _, c := range list {
 		cases[c.id] = c
 		if c.recorded {
 			continue
@@ -173,14 +192,14 @@ func (n *ownerNotices) tick(ctx context.Context) {
 		if !ours {
 			continue
 		}
-		if c, ok := cases[id]; ok && c.known == "" {
-			c.row = row
-			_ = json.Unmarshal([]byte(row.PayloadJSON), &c.state)
-			if !h.now().Before(c.state.Retry) {
+		c, ok := cases[id]
+		_ = json.Unmarshal([]byte(row.PayloadJSON), &c.state)
+		if ok && c.known == "" {
+			if c.row = row; !h.now().Before(c.state.Retry) {
 				due = append(due, c)
 			}
-		} else {
-			_, _ = h.store.UpdateOutboxPayload(ctx, row.ID, noticeState{Why: c.known}.String())
+		} else if ok || all && c.state.Say == "" { // news can have come in since the list was made
+			_, _ = h.store.UpdateOutboxPayload(ctx, row.ID, noticeState{Why: c.known, Schedule: c.missed}.String())
 			_, _ = h.store.UpdateOutboxStatus(ctx, row.ID, "canceled", row.RetryCount)
 		}
 	}
@@ -216,7 +235,7 @@ func (n *ownerNotices) send(ctx context.Context, client *OpenLarkFeishuClient, o
 			c.state.Card = card.id
 			c.save(ctx, h)
 		}
-		sent, err := sendNotice(ctx, h, client, target, card)
+		sent, err := sendNotice(ctx, h, client, backTo(ctx, h, card.cases[0], target), card)
 		ctx := context.WithoutCancel(ctx)
 		refused := turnedDown(err)
 		if err == nil || refused {
@@ -227,6 +246,9 @@ func (n *ownerNotices) send(ctx context.Context, client *OpenLarkFeishuClient, o
 				c.state.Message = sent
 				c.save(ctx, h)
 				_, _ = h.store.UpdateOutboxStatus(ctx, c.row.ID, "sent", c.row.RetryCount)
+				if c.state.Back { // he asked there and got it there, the page need not call him
+					setSeen(ctx, h, c.thread)
+				}
 			}
 			continue
 		}
@@ -254,6 +276,15 @@ func (n *ownerNotices) send(ctx context.Context, client *OpenLarkFeishuClient, o
 			return
 		}
 	}
+}
+
+// backTo is the topic or the chat in Feishu where the owner asked for something. If it
+// cannot be had, because he took his message back, say, his private chat will do.
+func backTo(ctx context.Context, h *Hub, c notice, private FeishuReplyTarget) FeishuReplyTarget {
+	if p, ok := feishuRoute(ctx, h, c.thread); c.state.Back && c.state.Retry.IsZero() && ok && p.ChatType == "p2p" && p.BotScope == "" {
+		private.ChatID, private.OriginMessageID, private.FeishuThreadID, private.ThreadID = p.ChatID, p.ReplyTo, p.FeishuThreadID, string(c.thread)
+	}
+	return private
 }
 
 func noticePause(misses int) time.Duration {
@@ -430,7 +461,7 @@ WHERE o.status='pending'`, voidPrefix)
 // Steps a mission runs on its own are left out, and so are runs of a task the owner
 // has deleted or that another one has taken the place of, and every turn already dealt with.
 func stoppedTurns(ctx context.Context, h *Hub, since time.Time) (out []notice, err error) {
-	turns, err := lastTurns(ctx, h, `i.source='chat' AND i.delivery<>'left' AND t.status IN ('failed', 'paused_quota', 'outcome_unknown') AND rtrim(t.updated_at, 'Z')>=?`, sqlTime(since))
+	turns, err := lastTurns(ctx, h, `i.source='chat' AND i.delivery<>'left' AND t.status IN ('failed', 'paused_quota', 'outcome_unknown') AND rtrim(i.updated_at, 'Z')>=?`, sqlTime(since))
 	if err != nil {
 		return nil, err
 	}
@@ -475,18 +506,19 @@ FROM messages m WHERE m.id=?`, c.id).Scan(&status, &shown); err != nil {
 
 // oldNews reports a stop that must not ring: a scheduled task that has worked
 // again since, or a repeat of what the owner was told about and has not seen
-// succeed. A repeat is the same scheduled task, or the same words said again in
-// the same conversation.
+// succeed. A repeat is the same scheduled task, unless he has changed it since, or
+// the same words said again in the same conversation.
 func oldNews(ctx context.Context, h *Hub, id string) (known bool, err error) {
 	err = h.store.Reader().QueryRowContext(ctx, `
 WITH me AS (SELECT m.rowid AS n, m.thread_id, m.content, json_extract(i.item, '$.firing.trigger') AS job
   FROM messages m JOIN instructions i ON json_extract(i.item, '$.input_message_id')=m.id WHERE m.id=? ORDER BY i.rowid DESC LIMIT 1),
 same AS (SELECT x.rowid AS n, x.id, x.content, i.status FROM me, instructions i JOIN messages x ON x.id=json_extract(i.item, '$.input_message_id')
   WHERE CASE WHEN me.job IS NULL THEN x.thread_id=me.thread_id ELSE json_extract(i.item, '$.firing.trigger')=me.job END),
-worked AS (SELECT COALESCE(MAX(n), 0) AS n FROM same WHERE status='done')
+worked AS (SELECT COALESCE(MAX(n), 0) AS n FROM same WHERE status='done'),
+changed AS (SELECT COALESCE((SELECT json_extract(NULLIF(state_json, ''), '$.counted') FROM me JOIN triggers t ON t.id=me.job), 0) AS n)
 SELECT me.job IS NOT NULL AND worked.n>me.n OR EXISTS(SELECT 1 FROM same x JOIN outbox o ON o.idempotency_key='notice-'||x.id
-  WHERE x.n>worked.n AND x.n<me.n AND o.status IN ('pending', 'sent') AND (me.job IS NOT NULL OR x.content=me.content))
-FROM me, worked`, id).Scan(&known)
+  WHERE x.n>worked.n AND x.n>changed.n AND x.n<me.n AND o.status IN ('pending', 'sent') AND (me.job IS NOT NULL OR x.content=me.content))
+FROM me, worked, changed`, id).Scan(&known)
 	return known, err
 }
 

@@ -18,12 +18,17 @@ import { BudgetNotice } from "@/components/BudgetNotice";
 import { TriggerDrawer, type TriggerEdit } from "@/components/TriggerDrawer";
 import { ChannelLogo } from "@/components/brand/ProductLogo";
 import { formatDayTime, formatRunTime } from "@/components/models/modelUtils";
-import { readPlan, sayPlan } from "@/lib/schedule";
 
 // 早先能建“事件”类型，但从来没有东西会触发它，只留下手动运行和删除。
 const byHand = (tr: TriggerInfo) => !["cron", "once", "interval"].includes(tr.kind);
 
+// 到点只说一句话，不起执行器。
+const reminds = (tr: TriggerInfo) => tr.action === "remind";
+
 const UNDER_WAY = ["running", "queued", "offline"];
+
+// 只一次的已经过去了，排到最后，免得挡住还会来的。
+const over = (tr: TriggerInfo) => tr.kind === "once" && !tr.enabled && !!tr.last_run && !UNDER_WAY.includes(tr.last_run.status);
 
 function LastRun({ tr, now }: { tr: TriggerInfo; now: number }) {
   const last = tr.last_run;
@@ -35,7 +40,7 @@ function LastRun({ tr, now }: { tr: TriggerInfo; now: number }) {
       <span className={tone}>{last.status === "failed" ? t`没做成：${last.words}` : last.words}</span>
       <span aria-hidden>·</span>
       <Link href={`/c/${last.thread_id}`} className="text-[var(--ink-2)] underline decoration-[var(--border-strong)] underline-offset-2 hover:text-[var(--ink)]">
-        {last.status === "done" ? t`看结果` : t`看对话`}
+        {last.status === "done" && !reminds(tr) ? t`看结果` : t`看对话`}
       </Link>
     </div>
   );
@@ -67,7 +72,7 @@ export function AutomationsPage() {
     mutationFn: (id: string) => api.fireTrigger(id),
     onSuccess: (res) => {
       void qc.invalidateQueries({ queryKey: ["triggers"] });
-      flash(!res.coalesced ? t`开始运行「${res.trigger.name}」` : res.again ? t`上一轮还没跑完，等它做完再跑一次` : t`上一轮还没跑完，没有再开一轮`);
+      flash(reminds(res.trigger) ? t`已提醒「${res.trigger.name}」` : !res.coalesced ? t`开始运行「${res.trigger.name}」` : res.again ? t`上一轮还没跑完，等它做完再跑一次` : t`上一轮还没跑完，没有再开一轮`);
     },
     onError: (e: Error) => setActionMsg(t`没跑成：${e.message}`),
   });
@@ -113,7 +118,7 @@ export function AutomationsPage() {
     },
   });
 
-  const triggers = (triggersQ.data ?? []).filter(trigger => trigger.kind !== "condition");
+  const triggers = (triggersQ.data ?? []).filter(trigger => trigger.kind !== "condition").sort((a, b) => Number(over(a)) - Number(over(b)));
   const progress = useWorkStatus();
   const tiers = tiersQ.data?.tiers ?? [];
   const pausedRestoreCount = triggers.filter((tr) => tr.paused_by_restore && !byHand(tr)).length;
@@ -206,7 +211,7 @@ export function AutomationsPage() {
               <Card>
                 <CardHeader
                   title={t`定时任务`}
-                  description={t`到点自己运行的任务。`}
+                  description={t`到点提醒你，或者自己去做。在对话里说一声就能定，也能取消。`}
                   action={<Badge size="sm">{triggers.length}</Badge>}
                 />
                 <CardContent>
@@ -216,7 +221,7 @@ export function AutomationsPage() {
                     <EmptyState
                       bare
                       title={t`还没有定时任务`}
-                      text={t`让 Alex 每天早上写份晨报，或者到点提醒你一次。`}
+                      text={t`在对话里说一声就行，比如「提醒我明天早上 9 点交周报」，也可以在这里新建。`}
                       action={
                         <Button
                           variant="primary"
@@ -237,8 +242,8 @@ export function AutomationsPage() {
                           <div className="min-w-0 flex-1 max-md:basis-full">
                             <div className="flex flex-wrap items-center gap-2">
                               <span className="text-[13.5px] font-semibold text-[var(--ink)]">{tr.name}</span>
-                              <span className={`text-[12px] text-[var(--ink-2)] ${byHand(tr) || readPlan(tr).every === "own" ? "font-mono" : "tabular-nums"}`}>
-                                {byHand(tr) ? tr.event_topic : sayPlan(tr)}
+                              <span className={`text-[12px] text-[var(--ink-2)] ${byHand(tr) || tr.when === tr.schedule_expr ? "font-mono" : "tabular-nums"}`}>
+                                {byHand(tr) ? tr.event_topic : tr.when}
                               </span>
                               {byHand(tr) ? (
                                 <Badge size="sm" tone="neutral" dot>{t`不会自动运行`}</Badge>
@@ -246,23 +251,38 @@ export function AutomationsPage() {
                                 <Badge size="sm" tone="warning" dot>{t`已暂停`}</Badge>
                               ) : tr.enabled ? (
                                 <Badge size="sm" tone="success" dot>{t`启用`}</Badge>
-                              ) : tr.kind === "once" && tr.last_run && !UNDER_WAY.includes(tr.last_run.status) ? (
-                                <Badge size="sm" tone="neutral" dot>{t`已跑完`}</Badge>
+                              ) : over(tr) ? (
+                                <Badge size="sm" tone="neutral" dot>{reminds(tr) ? t`已提醒` : t`已跑完`}</Badge>
                               ) : (
                                 <Badge size="sm" tone="neutral" dot>{t`未启用`}</Badge>
                               )}
                             </div>
-                            {tr.prompt && <p className="m-0 mt-1 truncate text-[12px] text-[var(--ink-2)]" title={tr.prompt}>{tr.prompt}</p>}
+                            {tr.prompt && (
+                              <p className="m-0 mt-1 truncate text-[12px] text-[var(--ink-2)]" title={tr.prompt}>
+                                {reminds(tr) ? t`到点提醒你：${tr.prompt}` : t`到点去做：${tr.prompt}`}
+                              </p>
+                            )}
+                            {tr.said && (
+                              <p className="m-0 mt-1 flex min-w-0 text-[12px] text-[var(--ink-3)]" title={tr.said} data-said>
+                                <Link href={`/c/${tr.thread_id}`} className="truncate text-inherit underline decoration-[var(--border-strong)] underline-offset-2 hover:text-[var(--ink)]">
+                                  {t`你说的：「${tr.said}」`}
+                                </Link>
+                              </p>
+                            )}
                             <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] text-[var(--ink-3)]">
-                              {tr.project_id && (
+                              {tr.project_id && !reminds(tr) && (
                                 <>
                                   <span>{projectsQ.data?.find((p) => p.id === tr.project_id)?.name ?? t`项目`}</span>
                                   <span>·</span>
                                 </>
                               )}
-                              <span>{t`档位 ${tiers.find((x) => x.id === (tr.tier || "fast"))?.name ?? (tr.tier || "fast")}`}</span>
-                              <span>·</span>
-                              <span className="tabular-nums">{t`已运行 ${tr.run_count} 次`}</span>
+                              {!reminds(tr) && (
+                                <>
+                                  <span>{t`档位 ${tiers.find((x) => x.id === (tr.tier || "fast"))?.name ?? (tr.tier || "fast")}`}</span>
+                                  <span>·</span>
+                                </>
+                              )}
+                              <span className="tabular-nums">{reminds(tr) ? t`已提醒 ${tr.run_count} 次` : t`已运行 ${tr.run_count} 次`}</span>
                               {tr.enabled && !tr.paused_by_restore && tr.next_run_at && new Date(tr.next_run_at).getTime() > Date.now() && (
                                 <>
                                   <span>·</span>
@@ -273,6 +293,12 @@ export function AutomationsPage() {
                                 <>
                                   <span>·</span>
                                   <span>{t`做完发到飞书私聊`}</span>
+                                </>
+                              )}
+                              {tr.report === "back" && !reminds(tr) && (
+                                <>
+                                  <span>·</span>
+                                  <span>{tr.news_only ? t`有新情况才告诉你` : t`做完告诉你`}</span>
                                 </>
                               )}
                               {tr.coalesced_count > 0 && (
@@ -305,7 +331,7 @@ export function AutomationsPage() {
                                   icon={<Play className="size-3" strokeWidth={1.75} />}
                                   disabled={fireMut.isPending}
                                   onClick={() => fireMut.mutate(tr.id)}
-                                >{t`立即运行`}</Button>
+                                >{reminds(tr) ? t`现在提醒一次` : t`现在跑一次`}</Button>
                                 {!byHand(tr) && (
                                   <Button variant="ghost" size="sm" className="whitespace-nowrap" disabled={toggleMut.isPending} onClick={() => toggleMut.mutate(tr)}>
                                     {tr.enabled ? t({ message: "停用", context: "按钮" }) : t({ message: "启用", context: "按钮" })}

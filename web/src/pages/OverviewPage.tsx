@@ -382,7 +382,7 @@ export function OverviewPage() {
                       </Badge>
                     </Link>
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[var(--ink-2)]">{t`定时与触发器`}</span>
+                      <span className="text-[var(--ink-2)]">{t`定时任务`}</span>
                       <span className="font-mono text-[12px] tabular-nums text-[var(--ink-3)]">
                         {triggersQ.data ? t`${enabledTriggers} 启用${pausedRestoreTriggers > 0 ? t` · ${pausedRestoreTriggers} 待恢复` : ""}` : "—"}
                       </span>
