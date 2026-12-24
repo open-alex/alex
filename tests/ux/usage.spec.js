@@ -111,6 +111,7 @@ test("预算按真花掉的停，恢复后再花满一份才停；用量页先�
 // stopped: like the real one, this program closes that turn only when it is told to.
 const claude = `#!${process.execPath}
 if (process.argv.includes("--version")) process.exit(0);
+if (process.argv.includes("--no-session-persistence")) { console.log(JSON.stringify({ type: "result", result: "" })); process.exit(0); } // what to call the conversation is no turn of it
 const fs = require("node:fs");
 const line = (v) => console.log(JSON.stringify(v));
 fs.appendFileSync(__filename + ".turns", ".");
