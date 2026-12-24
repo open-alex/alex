@@ -569,6 +569,7 @@ for (const decision of ["批准", "拒绝"]) {
     await cell.hover();
     const date = (await cell.getAttribute("aria-label")).split(":")[0];
     await expect(page.getByText(date, { exact: false }).filter({ hasText: /Token（缓存/ })).toBeVisible();
+    await page.getByText("高级：备份哪些文件").click();
     await expect(page.getByText(/包含：.*alex.db/)).toBeVisible();
     await capture(page, "patrol");
   });

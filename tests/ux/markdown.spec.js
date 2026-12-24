@@ -79,8 +79,8 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       const files = answer.locator("[data-checkout-file]");
       await expect(files).toHaveCount(2);
-      await expect(files.first()).toContainText("周报 /private/tmp/work/weekly-report.ics 复制路径");
-      await expect(files.last()).toContainText("菜单 /Users/me/菜单.md 复制路径");
+      await expect(files.first()).toContainText("周报 /private/tmp/work/weekly-report.ics 下载 复制路径");
+      await expect(files.last()).toContainText("菜单 /Users/me/菜单.md 下载 复制路径");
       await answer.locator("ol").first().scrollIntoViewIfNeeded();
       await capture(page, "markdown");
 
