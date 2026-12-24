@@ -34,7 +34,9 @@ type stopDevice struct {
 	deaf    *protocol.WireError // what it says to words for a running turn, if it does not take them
 	mute    bool                // it says nothing to such words, as when the connection breaks
 	quick   func()              // what its executor does before it can say that it took them in
+	slow    chan struct{}       // holds back that it took such words
 	full    *protocol.WireError // what it says to a turn it cannot begin
+	old     bool                // it cannot have Codex ask first
 	looksUp chan struct{}       // holds back what it finds in a directory
 	dirs    []string            // the directories it has, if it can tell
 	runs    []domain.HarnessKind
@@ -86,7 +88,7 @@ func (d *stopDevice) connect(active ...domain.SessionID) {
 	go d.read(c, ready)
 	var harnesses []domain.NodeHarness
 	for _, kind := range d.runs {
-		harnesses = append(harnesses, domain.NodeHarness{Harness: kind, Status: "ready"})
+		harnesses = append(harnesses, domain.NodeHarness{Harness: kind, Status: "ready", Capabilities: map[string]any{"asks": kind == domain.HarnessCC || kind == domain.HarnessCodex && !d.old}})
 	}
 	d.send(protocol.WireMessage{ID: "register", Method: protocol.MethodNodeRegister}, protocol.NodeRegisterParams{
 		ProtocolVersion: version.ProtocolVersion, NodeName: deviceName(d.id), LastNodeEventSeq: d.seq, ActiveSessionIDs: active, WorkdirProbe: d.looksUp != nil || d.dirs != nil,
@@ -141,6 +143,13 @@ func (d *stopDevice) read(c *websocket.Conn, ready chan struct{}) {
 			}
 			if deaf != nil {
 				reply = protocol.WireMessage{ID: msg.ID, Error: deaf}
+			}
+			if d.slow != nil {
+				go func() {
+					<-d.slow
+					d.send(reply, nil)
+				}()
+				continue
 			}
 		case msg.Method == protocol.MethodDispatchCommand:
 			d.mu.Lock()
@@ -797,6 +806,7 @@ func TestFeishuWordsMidTurnAreAnswered(t *testing.T) {
 	mock := newMockFeishuOpenAPI(t)
 	h, _ := setupFeishuLiveHub(t, mock, false)
 	defer h.StopFeishu(context.Background())
+	h.StartOutboxWorker(t.Context()) // sends the answer of a turn that ends before its card is up
 	mac := newStopDevice(t, h, "mac")
 	h.nodes.DisconnectNode("nod_test")
 	if w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]string{{"harness": "cc"}}, "is_default": true}, nil); w.Code != 200 {
@@ -1049,7 +1059,7 @@ func rebootHub(t *testing.T, h *Hub, mac *stopDevice, active ...domain.SessionID
 // used to stay on the page, under a card in Feishu that says it failed.
 func TestFeishuGetsTheAnswerOfWhoeverTookOver(t *testing.T) {
 	h, mac, mock := feishuDesk(t)
-	if w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]string{{"harness": "cc"}, {"harness": "agy"}}, "is_default": true}, nil); w.Code != 200 {
+	if w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]string{{"harness": "cc"}, {"harness": "fake"}}, "is_default": true}, nil); w.Code != 200 {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 	tellFeishu(t, h, "om_work", "统计支付服务的慢查询")
@@ -1071,6 +1081,38 @@ func TestFeishuGetsTheAnswerOfWhoeverTookOver(t *testing.T) {
 	waitForCondition(t, 5*time.Second, func() bool { return strings.Contains(all(), "慢查询有三条") }, "the answer to reach Feishu")
 	if strings.Contains(all(), "ERROR") {
 		t.Error("the message was marked as failed on the way")
+	}
+}
+
+// An executor at its limit can be done before its card is up. The card must not
+// report that as the end, because the answer of the next one goes on it.
+func TestFeishuCardWaitsForWhoeverTookOver(t *testing.T) {
+	h, mac, _ := feishuDesk(t)
+	if w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]string{{"harness": "cc"}, {"harness": "fake"}}, "is_default": true}, nil); w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	res := tellFeishu(t, h, "om_work", "统计支付服务的慢查询")
+	first := mac.dispatched(1)
+	card := h.feishuLive.findTurn(res.ThreadID, first.SessionID)
+	recording := func(n int) {
+		h.mu.Lock()
+		h.ending[res.ThreadID] += n
+		h.mu.Unlock()
+	}
+	recording(1)
+	ended := make(chan string, 1)
+	go func() {
+		_, words, _ := endedUnseen(t.Context(), h, card)
+		ended <- words
+	}()
+	time.Sleep(50 * time.Millisecond)
+	mac.event(first.SessionID, protocol.EventSessionError, ending(first, map[string]any{"error_class": domain.ErrRateLimit, "message": "429"}))
+	if second := mac.dispatched(2); second.Harness == first.Harness {
+		t.Fatalf("nobody took over: %+v", second)
+	}
+	recording(-1)
+	if words := <-ended; words != "" {
+		t.Fatalf("the card would end with %q", words)
 	}
 }
 

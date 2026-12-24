@@ -414,6 +414,11 @@ msgstr "{0} 输入 / {1} 输出 token"
 msgid "{0}: {1} tokens, {2} 次"
 msgstr "{0}: {1} tokens, {2} 次"
 
+#. placeholder {0}: node.Name
+#: src/components/models/modelUtils.ts
+msgid "{0}：{text}"
+msgstr "{0}：{text}"
+
 #. placeholder {0}: failedModel ? (names.get(failedModel.Node) || failedModel.Node) + " · " + title(failedModel.Harness) + " · " + failedModel.Result.Problem : t`未取得两种不同模型认可且证据充分的摘要`
 #. placeholder {0}: failedModel ? (names.get(failedModel.Node) || failedModel.Node) + " · " + title(failedModel.Harness) + " · " + failedModel.Result.Problem : t`未取得两种不同模型认可且证据充分的摘要`
 #: src/pages/ProfileSources.tsx
@@ -2449,6 +2454,10 @@ msgstr "原一次性配对令牌与引导下载令牌已在 Hub 原子失效，�
 msgid "原一次性配对令牌已在 Hub 原子失效，无需保留终端命令。"
 msgstr "原一次性配对令牌已在 Hub 原子失效，无需保留终端命令。"
 
+#: src/components/chat/StoppedNotice.tsx
+msgid "原始报错"
+msgstr "原始报错"
+
 #: src/components/WaitContext.tsx
 msgid "原对话"
 msgstr "原对话"
@@ -3467,11 +3476,6 @@ msgstr "已中断"
 #: src/pages/ProgressPage.tsx
 msgid "已中断 · 结果待核对"
 msgstr "已中断 · 结果待核对"
-
-#. placeholder {0}: cmd || t`命令`
-#: src/components/chat/LiveExecutionTimeline.tsx
-msgid "已中断 {0}"
-msgstr "已中断 {0}"
 
 #: src/pages/OverviewPage.tsx
 msgid "已交付"
@@ -5202,6 +5206,7 @@ msgstr "改好了，验证码能收到，输错五次会锁住。先看 `登录`
 msgid "改用手动填写"
 msgstr "改用手动填写"
 
+#: src/components/chat/StoppedNotice.tsx
 #: src/lib/composer.tsx
 msgid "放回输入框"
 msgstr "放回输入框"
@@ -6533,6 +6538,17 @@ msgstr "沟通偏好"
 msgid "没保存成功：{0}"
 msgstr "没保存成功：{0}"
 
+#. placeholder {0}: stop.why
+#: src/components/chat/StoppedNotice.tsx
+msgid "没做完：{0}。"
+msgstr "没做完：{0}。"
+
+#. placeholder {0}: stop.why
+#. placeholder {1}: stop.next
+#: src/components/chat/StoppedNotice.tsx
+msgid "没做完：{0}。{1}。"
+msgstr "没做完：{0}。{1}。"
+
 #: src/pages/FeishuAccess.tsx
 msgid "没取到群名"
 msgstr "没取到群名"
@@ -7562,6 +7578,10 @@ msgstr "终端接管命令"
 msgid "绑定飞书本人私聊"
 msgstr "绑定飞书本人私聊"
 
+#: src/components/chat/LiveExecutionTimeline.tsx
+msgid "结果不明"
+msgstr "结果不明"
+
 #: src/pages/NodeDetailPage.tsx
 msgid "结果未知"
 msgstr "结果未知"
@@ -8588,8 +8608,12 @@ msgid "这台设备还没安装 Alex？去安装"
 msgstr "这台设备还没安装 Alex？去安装"
 
 #: src/components/models/modelUtils.ts
-msgid "这台设备限定了目录，它在这里不能运行命令，也不能中途问你。"
-msgstr "这台设备限定了目录，它在这里不能运行命令，也不能中途问你。"
+msgid "这台设备限定了目录，Claude 在 {edits} 里能改文件，在别处只能读；不能运行命令。"
+msgstr "这台设备限定了目录，Claude 在 {edits} 里能改文件，在别处只能读；不能运行命令。"
+
+#: src/components/models/modelUtils.ts
+msgid "这台设备限定了目录，Claude 在这里只能读，不能改文件、不能运行命令。"
+msgstr "这台设备限定了目录，Claude 在这里只能读，不能改文件、不能运行命令。"
 
 #. placeholder {0}: wrong.line
 #. placeholder {1}: wrong.reason

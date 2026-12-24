@@ -1,8 +1,9 @@
 import { t } from "@lingui/core/macro";
 import { Trans } from "@lingui/react/macro";
 import { AlertTriangle, Check, ChevronDown, Shield, ShieldAlert, X } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
 import { useMemo, useRef, useState } from "react";
-import type { HarnessCapabilityMatrix, PermissionMode } from "@/api/client";
+import { api, type HarnessCapabilityMatrix, type PermissionMode } from "@/api/client";
 import { Button } from "@/components/affect/button-clean";
 import { Popover } from "@/components/affect/popover-clean";
 import { ExecutorLogo, HARNESS_DISPLAY } from "@/components/brand/ProductLogo";
@@ -61,8 +62,8 @@ function shortHarnessName(harness: string): string {
 interface PickerProps {
   value: PermissionMode;
   onChange: (next: PermissionMode) => void;
-  capabilities?: HarnessCapabilityMatrix[];
-  activeHarness?: string;
+  /** See whoRuns. */
+  runs: { harness?: string; limits: string[] };
   disabled?: boolean;
   popoverSide?: "top" | "bottom";
   onOpenChange?: (open: boolean) => void;
@@ -71,12 +72,12 @@ interface PickerProps {
 export function PermissionModePicker({
   value,
   onChange,
-  capabilities,
-  activeHarness,
+  runs: { harness: activeHarness, limits },
   disabled = false,
   popoverSide = "top",
   onOpenChange,
 }: PickerProps) {
+  const { data: capabilities } = useQuery({ queryKey: ["capabilities"], queryFn: api.capabilities, staleTime: 60_000 });
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
 
@@ -161,6 +162,14 @@ export function PermissionModePicker({
               </div>
             )}
           </div>
+
+          {/* Antigravity's notes are with the modes they are about. */}
+          {activeHarness !== "agy" && limits.map((text) => (
+            <div key={text} className="flex items-start gap-1 text-[11px] leading-snug text-[var(--attention-fg)] [overflow-wrap:anywhere]">
+              <AlertTriangle className="mt-[2px] size-3 shrink-0" strokeWidth={1.75} />
+              <span>{text}</span>
+            </div>
+          ))}
 
           <div className="flex flex-col gap-1">
             {PERM_OPTIONS.map((opt) => {

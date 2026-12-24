@@ -42,7 +42,7 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 	thStatus := "completed"
 	outcome, toolFinal, cardState := "done", "ok", FeishuTurnStateCompleted
 	var missionErrMsg string
-	var class domain.ErrorClass
+	var broke trouble
 	if err := keepDraft(ctx, h, th, sess, ev.EventType != protocol.EventSessionCompleted, whyFailed(ev)); err != nil {
 		return err
 	}
@@ -64,25 +64,23 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 	case ev.EventType == protocol.EventSessionError:
 		outcome, toolFinal, cardState = "failed", "failed", FeishuTurnStateFailed
 		var p struct {
-			ErrorClass string `json:"error_class"`
-			Message    string `json:"message"`
+			ErrorClass domain.ErrorClass `json:"error_class"`
+			Message    string            `json:"message"`
+			ResetsAt   int64             `json:"resets_at"`
 		}
 		_ = json.Unmarshal(ev.Payload, &p)
-		missionErrMsg, class = p.Message, domain.ErrorClass(p.ErrorClass)
-		h.circuit.RecordFailure(sess.NodeID, sess.Harness, class, p.Message)
+		p.Message = fitToShow(p.ErrorClass, p.Message) // an older device sends it as it is
+		missionErrMsg, broke = p.Message, trouble{p.ErrorClass, p.ResetsAt, p.Message}
+		h.circuit.RecordFailure(sess.NodeID, sess.Harness, broke.class, p.Message)
 		h.bus.Publish("node.updated", map[string]any{"node_id": sess.NodeID})
-		if class == domain.ErrRateLimit || class == domain.ErrQuotaExhaust {
+		if broke.class.Limited() {
 			st = domain.SessionPausedQuota
 			thStatus = "paused_quota"
 		} else {
 			st = domain.SessionFailed
 			thStatus = "failed"
 		}
-		errContent := fmt.Sprintf("[error: %s] %s", p.ErrorClass, p.Message)
-		if p.ErrorClass == "" {
-			errContent = fmt.Sprintf("[error] %s", p.Message)
-		}
-		errContent, _, _ = domain.BoundTaskReport(errContent, "") // it can be all a program ever printed
+		errContent, _, _ := domain.BoundTaskReport(broke.String(), "") // it can be all a program ever printed
 		_, _ = h.store.AppendMessage(ctx, domain.Message{
 			ID:         domain.MessageID(recordID("msg_", commandID(meta.ID, meta.Command), ev)),
 			ChatID:     th.ChatID,
@@ -112,19 +110,30 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 	if st == domain.SessionCompleted && turn.contextStamp != "" && sess.CLISessionRef != "" {
 		_ = h.store.SetSystemState(ctx, contextKey(sess), turn.contextStamp)
 	}
-	if err := noteOpening(ctx, h, sess.ID, !turn.unopened || st == domain.SessionCompleted, class); err != nil {
+	if err := noteOpening(ctx, h, sess.ID, !turn.unopened || st == domain.SessionCompleted, broke.class); err != nil {
 		return err
 	}
 	_ = h.store.UpdateSessionStatus(ctx, sess.ID, st, "", "", "")
 	retireApprovals(ctx, h, sess.ID, st)
-	_, _ = h.store.FinalizeRunningToolRuns(ctx, sess.ID, toolFinal, h.now())
-	_ = h.store.UpdateThreadState(ctx, sess.ID, domain.SlotReleased, thStatus)
+	cutOff := toolFinal
+	if outcome == "failed" {
+		cutOff = unclear
+	}
+	_, _ = h.store.FinalizeRunningToolRuns(ctx, sess.ID, cutOff, h.now())
+	if st == domain.SessionCompleted {
+		_ = h.store.AttachLaterToolRuns(ctx, commandID(meta.ID, meta.Command))
+	}
 	h.releaseWorkdir(sess.ID)
 	h.mu.Lock()
 	savedPrompt := h.turnPrompt[sess.ID]
 	delete(h.turnPrompt, sess.ID)
 	depth := h.handoffDepth[sess.ID]
 	h.mu.Unlock()
+	// If somebody else may go on with it, the conversation has not come to an end yet.
+	open := st == domain.SessionPausedQuota && depth == 0 && sess.Tier != "" && meta.ID == ""
+	if !open {
+		_ = h.store.UpdateThreadState(ctx, sess.ID, domain.SlotReleased, thStatus)
+	}
 	if st == domain.SessionCompleted && savedPrompt.extensionOwner && savedPrompt.recognition != nil {
 		go h.finishRecognition(context.WithoutCancel(ctx), th, *savedPrompt.recognition, savedPrompt.proposalKey)
 	}
@@ -135,7 +144,13 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 		h.dispatchPromoted(ctx, next)
 	}
 	// G27: automatic cross-candidate handoff when a tiered session hits rate limit / quota exhaustion.
-	takenOver := st == domain.SessionPausedQuota && depth == 0 && sess.Tier != "" && meta.ID == "" && h.attemptQuotaHandoff(ctx, th, sess, savedPrompt)
+	var takenOver bool
+	var alone string
+	if open {
+		if takenOver, alone = h.attemptQuotaHandoff(ctx, th, sess, savedPrompt); !takenOver {
+			_ = h.store.UpdateThreadState(ctx, sess.ID, domain.SlotReleased, thStatus)
+		}
+	}
 	if st == domain.SessionPausedQuota && !takenOver {
 		if stopNotice, err = stoppedAtLimit(ctx, h, th, sess, ev); err != nil {
 			return err
@@ -165,36 +180,37 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 			h.settleIdleTurn(ctx, th.MissionID, c)
 		}
 	}
-	words := missionErrMsg
+	var words string
 	if outcome == "interrupted" {
 		words = howItStopped(ctx, h, sess, ev)
 	}
 	switch {
 	case h.feishuLive == nil || takenOver:
-	case st == domain.SessionCompleted || h.feishuLive.findTurn(th.ID, sess.ID) != nil:
+	case st == domain.SessionCompleted || outcome == "interrupted" && h.feishuLive.findTurn(th.ID, sess.ID) != nil:
 		h.feishuLive.OnSessionTerminal(ctx, th.ID, sess.ID, cardState, words)
 	case outcome == "interrupted":
 		closeFeishuTurn(ctx, h, th.ID, sess.ID, commandID(meta.ID, meta.Command), words, words)
 	default:
-		why, next, _ := stopWords(thStatus, fmt.Sprintf("[error: %s] %s", class, missionErrMsg))
-		closeFeishuTurn(ctx, h, th.ID, sess.ID, commandID(meta.ID, meta.Command), say.T("没做完：%s。%s。", why, fmt.Sprintf(next, say.T("打开对话"))), say.T("这条没有做完，请稍后再试。"))
+		words = strings.TrimSpace(stopLine(thStatus, broke.String()) + "\n\n" + alone)
+		closeFeishuTurn(ctx, h, th.ID, sess.ID, commandID(meta.ID, meta.Command), words, say.T("这条没有做完，请稍后再试。"))
 	}
 	return nil
 }
 
-// attemptQuotaHandoff reports whether another executor goes on with the turn.
-func (h *Hub) attemptQuotaHandoff(ctx context.Context, th domain.Thread, oldSess domain.Session, input turnInput) bool {
-	if input.text == "" {
-		return false // the Hub restarted since, and nobody can say what to ask the other one
+// attemptQuotaHandoff reports whether another executor goes on with the turn,
+// or else what it told the owner about that.
+func (h *Hub) attemptQuotaHandoff(ctx context.Context, th domain.Thread, oldSess domain.Session, input turnInput) (taken bool, alone string) {
+	if input.text == "" || len(input.words) == 0 || stoppedBefore(ctx, h, oldSess.ID) != nil {
+		return false, "" // the Hub restarted since, and nobody can say what to ask the other one
 	}
-	among, err := successors(ctx, h, oldSess)
+	node, cand, dir, why, err := successor(ctx, h, th, oldSess, input)
+	if why != "" {
+		return false, aside(ctx, h, th, oldSess, say.T("没有自动换执行器：%s。", why))
+	}
 	if err != nil {
-		return false
+		return false, ""
 	}
-	node, cand, _, err := h.resolveTierCandidateExcluding(ctx, oldSess.Tier, "", "", input.labels, oldSess.NodeID, oldSess.Harness, domain.Session{}, among)
-	if err != nil {
-		return false
-	}
+	persona, _ := h.store.GetPersona(ctx, th.PersonaID)
 	scopes := oldSess.ScopeRoots
 	if slices.Equal(scopes, []string{oldSess.CWD}) {
 		scopes = nil // what Send adds by itself; given explicitly it means a narrower task
@@ -210,9 +226,13 @@ func (h *Hub) attemptQuotaHandoff(ctx context.Context, th domain.Thread, oldSess
 		Model:                cand.Model,
 		Effort:               cand.Effort,
 		PermissionMode:       oldSess.PermissionMode,
-		CWD:                  cmp.Or(among[node.ID].dir, oldSess.CWD),
+		CWD:                  cmp.Or(dir, oldSess.CWD),
 		ScopeRoots:           scopes,
 		Prompt:               input.text,
+		PersonaName:          persona.Name,
+		AssetIDs:             input.assets,
+		Recognition:          input.recognition,
+		taken:                &input,
 		Labels:               input.labels,
 		modelPrompt:          input.modelPrompt,
 		ownerBinding:         input.ownerBinding,
@@ -221,12 +241,12 @@ func (h *Hub) attemptQuotaHandoff(ctx context.Context, th domain.Thread, oldSess
 		executorSwitchReason: limitReason(ctx, h, oldSess, node, cand.Harness),
 		switchedFrom:         oldSess.ID,
 	})
-	if sendErr != nil {
-		return false
+	if errors.Is(sendErr, store.ErrStopped) {
+		return false, ""
 	}
-	h.mu.Lock()
-	h.handoffDepth[res.SessionID] = 1
-	h.mu.Unlock()
+	if sendErr != nil {
+		return false, aside(ctx, h, th, oldSess, say.T("想换成 %s（%s）接着做，没有换成：%s", feishuFriendlyHarnessName(string(cand.Harness)), node.Name, failureReason(ctx, h, sendErr)))
+	}
 	if h.feishuLive != nil {
 		h.feishuLive.carryOn(oldSess.ID, res)
 	}
@@ -238,7 +258,7 @@ func (h *Hub) attemptQuotaHandoff(ctx context.Context, th domain.Thread, oldSess
 		"to_harness":      res.Harness,
 		"tier":            oldSess.Tier,
 	})
-	return true
+	return true, ""
 }
 
 // DetachSession marks a session as detached_external (owner took over CLI locally)

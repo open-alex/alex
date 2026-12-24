@@ -874,10 +874,10 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 	var worktreePath string
 	var observed *protocol.ProjectChange
 	fail := func(err error) {
-		d.recordAndSend(ctx, p.SessionID, protocol.EventSessionError, map[string]any{"error_class": domain.ErrNotRun, "message": err.Error()})
+		d.recordAndSend(ctx, p.SessionID, protocol.EventSessionError, map[string]any{"error_class": domain.ErrNotReady, "message": protocol.Scrub(err.Error())})
 	}
 	if err := checkWorkspace(d.grant, cwd, scopes, p.PermissionMode); err != nil {
-		fail(err)
+		d.recordAndSend(ctx, p.SessionID, protocol.EventSessionError, map[string]any{"error_class": domain.ErrPolicyBlocked, "message": err.Error()})
 		return
 	}
 	if !isDir(cwd) {
@@ -904,7 +904,7 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 		}
 		if p.WorktreeMode == "auto" && worktreePath == "" {
 			if !isGit {
-				fail(fmt.Errorf("cannot isolate concurrent write outside Git"))
+				fail(say.Errorf("同一个目录里还有一件在改文件，这个目录不在 Git 里，没法分开做"))
 				return
 			}
 			if err := CreateWorktree(ctx, root, wt); err != nil {
@@ -956,10 +956,7 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 	if len(p.Attachments) > 0 {
 		staged, stageDir, sErr := stageAttachments(ctx, d.cfg.HubWSURL, d.cfg.NodeDir, d.cfg.NodeID, d.cfg.NodeName, d.cfg.BearerToken, p.SessionID, p.Attachments)
 		if sErr != nil {
-			d.recordAndSend(ctx, p.SessionID, protocol.EventSessionError, map[string]any{
-				"error_class": domain.ErrNotRun,
-				"message":     "stage attachments failed: " + sErr.Error(),
-			})
+			fail(say.Errorf("附件没能传到设备上：%w", sErr))
 			return
 		}
 		stagedAttachments = staged
@@ -1043,7 +1040,7 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 		d.watchdog.Untrack(p.SessionID)
 		d.recordAndSend(ctx, p.SessionID, protocol.EventSessionError, map[string]any{
 			"error_class": domain.ErrNotRun,
-			"message":     err.Error(),
+			"message":     protocol.ScrubReport(err.Error()),
 		})
 	}
 }
@@ -1106,11 +1103,15 @@ func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEven
 			"duration_ms":    ev.DurationMS,
 		})
 	case "activity":
-		d.recordAndSend(ctx, ev.SessionID, protocol.EventActivityNote, map[string]any{
+		payload := map[string]any{
 			"id":   ev.ToolCallID,
 			"kind": ev.ToolKind,
 			"text": protocol.MaskText(ev.Text, protocol.MaxToolEventFieldBytes),
-		})
+		}
+		if ev.ErrorClass != "" {
+			payload["error_class"], payload["resets_at"], payload["text"] = ev.ErrorClass, ev.ResetsAt, protocol.ScrubReport(ev.Text)
+		}
+		d.recordAndSend(ctx, ev.SessionID, protocol.EventActivityNote, payload)
 	case "message":
 		if len(ev.Text) > domain.MaxSpokenBytes {
 			ev.Text = strings.ToValidUTF8(ev.Text[:domain.MaxSpokenBytes], "") + say.T("\n\n……（后面太长，没有再存）")
@@ -1152,15 +1153,19 @@ func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEven
 		d.mu.Unlock()
 		d.recordAndSend(ctx, ev.SessionID, protocol.EventSessionCompleted, d.completePayload(ctx, string(ev.SessionID), change))
 	case "error":
-		if ev.ErrorClass == domain.ErrRateLimit || ev.ErrorClass == domain.ErrQuotaExhaust {
+		if ev.ErrorClass.Limited() {
 			d.watchdog.SetStatus(ev.SessionID, domain.SessionPausedQuota)
 		} else {
 			d.watchdog.Untrack(ev.SessionID)
 		}
-		d.recordAndSend(ctx, ev.SessionID, protocol.EventSessionError, map[string]any{
+		payload := map[string]any{
 			"error_class": ev.ErrorClass,
-			"message":     ev.ErrorMessage,
-		})
+			"message":     protocol.ScrubReport(ev.ErrorMessage),
+		}
+		if ev.ResetsAt != 0 {
+			payload["resets_at"] = ev.ResetsAt
+		}
+		d.recordAndSend(ctx, ev.SessionID, protocol.EventSessionError, payload)
 	}
 }
 

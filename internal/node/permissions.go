@@ -14,6 +14,7 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/say"
 	"mvdan.cc/sh/v3/syntax"
 )
 
@@ -89,15 +90,13 @@ func checkWorkspace(g *protocol.WorkspaceGrant, cwd string, scopes []string, mod
 		return nil
 	}
 	if domain.NormalizePermissionMode(mode) == domain.PermBypass {
-		return fmt.Errorf("workspace grant forbids bypass")
+		return say.Errorf("这台设备限定了目录，不能用「完全放行」")
 	}
 	for _, p := range append([]string{cwd}, scopes...) {
-		if !filepath.IsAbs(p) || strings.Contains(p, "/../") || strings.HasSuffix(p, "/..") {
-			return fmt.Errorf("invalid workspace path")
-		}
 		real, err := filepath.EvalSymlinks(p)
-		if err != nil || !protocol.IsWithinScopeRoots(real, []string{g.Work}) || filepath.Clean(p) != real {
-			return fmt.Errorf("path outside the node's authorized workspace")
+		if err != nil || !filepath.IsAbs(p) || strings.Contains(p, "/../") || strings.HasSuffix(p, "/..") ||
+			!protocol.IsWithinScopeRoots(real, []string{g.Work}) || filepath.Clean(p) != real {
+			return say.Errorf("这个目录不在这台设备限定的范围里：%s", p)
 		}
 	}
 	return nil
@@ -114,9 +113,16 @@ func (d *Daemon) availableHarnesses(list []domain.NodeHarness) []domain.NodeHarn
 				continue
 			}
 		case domain.HarnessCC:
-			// Under a grant Claude cannot ask the owner. A device that says
-			// nothing predates asking.
+			// Under a grant Claude cannot ask the owner, and changes files in
+			// one directory at most. A device that says nothing predates asking.
 			caps := map[string]any{"asks": d.grant == nil}
+			if d.grant != nil {
+				caps["edits"] = d.grant.ClaudeEdits()
+			}
+			maps.Copy(caps, candidate.Capabilities)
+			candidate.Capabilities = caps
+		case domain.HarnessCodex: // under PermDefault, see adapter.TranslatePermission
+			caps := map[string]any{"asks": true}
 			maps.Copy(caps, candidate.Capabilities)
 			candidate.Capabilities = caps
 		}

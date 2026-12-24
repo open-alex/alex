@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os/exec"
 	"runtime"
 	"strings"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/version"
 )
 
@@ -27,11 +29,64 @@ type codexSession struct {
 	threadID      string
 	turnID        string
 	requested     int64 // turn/start that Codex has not picked up yet
+	helped        bool  // the answer is written, and helpers of the turn are still at it
 	stopping      bool
 	resolvedModel string
 	began         codexRights
-	pendingReq    map[domain.ApprovalID]json.RawMessage // request ID awaiting decision
-	steers        map[int64]chan error                  // added words Codex has not answered yet
+	asked         map[domain.ApprovalID]codexAsk // what awaits a decision
+	steers        map[int64]chan error           // added words Codex has not answered yet
+}
+
+type codexAsk struct {
+	id     any
+	method string
+	params map[string]any
+}
+
+// answer puts the decision the way Codex expects it for this kind of request.
+func (a codexAsk) answer(approved bool) map[string]any {
+	word, content := "decline", any(nil)
+	if approved {
+		word, content = "accept", map[string]any{}
+	}
+	switch a.method {
+	case "mcpServer/elicitation/request":
+		return map[string]any{"action": word, "content": content}
+	case "item/permissions/requestApproval":
+		granted := map[string]any{}
+		if wanted, _ := a.params["permissions"].(map[string]any); approved {
+			maps.Copy(granted, wanted)
+			maps.DeleteFunc(granted, func(_ string, v any) bool { return v == nil })
+		}
+		return map[string]any{"permissions": granted, "scope": "turn"}
+	}
+	return map[string]any{"decision": word}
+}
+
+// codexEdit tells the owner what is to be written. The request itself only
+// names the step, and that one came before it.
+func codexEdit(changes any) map[string]any {
+	var paths, diffs []string
+	list, _ := changes.([]any)
+	for _, c := range list {
+		change, _ := c.(map[string]any)
+		path, _ := change["path"].(string)
+		diff, _ := change["diff"].(string)
+		kind, _ := change["kind"].(map[string]any)
+		what, _ := kind["type"].(string)
+		if to, _ := kind["move_path"].(string); to != "" {
+			path += " -> " + to
+		}
+		paths, diffs = append(paths, path), append(diffs, strings.TrimSpace(what+" "+path+"\n"+diff))
+	}
+	if len(list) == 0 {
+		return nil
+	}
+	key := "path"
+	if len(paths) == 1 && !strings.Contains(paths[0], " -> ") {
+		key = "file_path" // the title then has room for the name of the file
+	}
+	return map[string]any{key: strings.Join(paths, "\n"), "diff": strings.Join(diffs, "\n\n")}
 }
 
 // codexTotals is what a thread had used in all when it last said so.
@@ -139,7 +194,7 @@ func (c *CodexAdapter) StartOrResume(ctx context.Context, req protocol.AdapterSt
 		stdin:         stdin,
 		resolvedModel: req.Model,
 		began:         rightsOf(req),
-		pendingReq:    make(map[domain.ApprovalID]json.RawMessage),
+		asked:         make(map[domain.ApprovalID]codexAsk),
 		steers:        make(map[int64]chan error),
 	}
 	c.mu.Lock()
@@ -151,6 +206,13 @@ func (c *CodexAdapter) StartOrResume(ctx context.Context, req protocol.AdapterSt
 		run.stop()
 	}
 	return nil
+}
+
+// asksFirst tells whether Codex has to ask the owner before it changes anything.
+// On a device that allows certain directories only, those are the limit instead,
+// and it works freely inside them, as Claude does there.
+func asksFirst(req protocol.AdapterStartRequest) bool {
+	return NormalizePermissionMode(req.PermissionMode) == domain.PermDefault
 }
 
 func (c *CodexAdapter) emitStarted(sid domain.SessionID, thread string) {
@@ -186,7 +248,6 @@ func (c *CodexAdapter) openThread(cs *codexSession, req protocol.AdapterStartReq
 	if permTr.Canonical == domain.PermBypass {
 		approvalPolicy = "never"
 	}
-
 	if req.ResumeRef != "" {
 		resParams := map[string]any{"threadId": req.ResumeRef, "approvalPolicy": approvalPolicy, "sandbox": sandbox}
 		if req.Grant != nil {
@@ -195,6 +256,9 @@ func (c *CodexAdapter) openThread(cs *codexSession, req protocol.AdapterStartReq
 			resParams["approvalPolicy"] = "on-request"
 			resParams["approvalsReviewer"] = "user"
 			resParams["cwd"] = req.CWD
+		}
+		if asksFirst(req) {
+			resParams["approvalsReviewer"] = "user"
 		}
 		if req.PrefixBlock != "" {
 			resParams["developerInstructions"] = req.PrefixBlock
@@ -222,6 +286,9 @@ func (c *CodexAdapter) openThread(cs *codexSession, req protocol.AdapterStartReq
 		delete(params, "sandbox")
 		params["permissions"] = codexProfile(req)
 		params["approvalPolicy"] = "on-request"
+		params["approvalsReviewer"] = "user"
+	}
+	if asksFirst(req) {
 		params["approvalsReviewer"] = "user"
 	}
 	if req.Model != "" && req.Model != "default" {
@@ -292,6 +359,11 @@ func (c *CodexAdapter) startTurn(cs *codexSession, req protocol.AdapterStartRequ
 		params["permissions"] = codexProfile(req)
 	case mode == domain.PermPlan:
 		params["sandboxPolicy"] = map[string]any{"type": "readOnly", "networkAccess": false}
+	case asksFirst(req):
+		// In a read-only sandbox it has to ask for whatever writes or goes online.
+		// The answer counts for that one step, and after a refusal it goes on.
+		params["sandboxPolicy"] = map[string]any{"type": "readOnly", "networkAccess": false}
+		params["approvalsReviewer"] = "user"
 	case mode == domain.PermBypass:
 		params["approvalPolicy"], params["sandboxPolicy"] = "never", map[string]any{"type": "dangerFullAccess"}
 	case len(req.ScopeRoots) > 0:
@@ -319,19 +391,33 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 	var lastText strings.Builder
 	var terminal, partial, begun, kept bool
 	var spoken numbering
+	var resetsAt int64
 	var writeErr error
 	var end []protocol.AdapterEvent
+	edits := map[string]any{}            // what each running step is about to write
+	helpers := map[string]bool{}         // by thread, those at work
+	var answered []protocol.AdapterEvent // what ends a turn once its helpers are done as well
+	var lost string                      // why a helper did not get through, if it was told
 	finish := func(events ...protocol.AdapterEvent) {
 		if terminal {
 			return
 		}
-		terminal = true
 		c.mu.Lock()
 		stopping := cs.stopping
+		waits := !stopping && len(helpers) > 0 && events[len(events)-1].Kind == "completed"
+		cs.helped = waits
 		c.mu.Unlock()
-		if stopping {
-			// Codex ended the turn, but not the background commands it left
-			// running. Report the end only once they are gone as well.
+		if waits { // the answer does not wait for them
+			for _, ev := range events[:len(events)-1] {
+				c.emit(ev)
+			}
+			answered = events[len(events)-1:]
+			return
+		}
+		terminal, answered = true, nil
+		if stopping || len(helpers) > 0 {
+			// Codex ended the turn, but not the background commands and helpers it
+			// left running. Report the end only once they are gone as well.
 			end = events
 			cs.run.stop()
 			return
@@ -342,6 +428,14 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 	}
 	fail := func(class domain.ErrorClass, message string) {
 		finish(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "error", ErrorClass: class, ErrorMessage: message})
+	}
+	broke := func(report map[string]any) {
+		class, message := codexFailure(report)
+		end := protocol.AdapterEvent{SessionID: req.SessionID, Kind: "error", ErrorClass: class, ErrorMessage: message}
+		if class == domain.ErrQuotaExhaust {
+			end.ResetsAt = resetsAt
+		}
+		finish(end)
 	}
 	sc := bufio.NewScanner(stdout)
 	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
@@ -417,11 +511,22 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 					continue
 				}
 			}
+			ask := codexAsk{rawID, method, maps.Clone(params)}
 			aprID := domain.ApprovalID(domain.NewID("apr"))
-			idBytes, _ := json.Marshal(rawID)
 			c.mu.Lock()
-			cs.pendingReq[aprID] = idBytes
+			late := terminal && cs.requested == 0
+			if !late {
+				cs.asked[aprID] = ask
+			}
 			c.mu.Unlock()
+			if late { // the turn it is for was reported as over
+				_ = cs.sendRPC(map[string]any{"jsonrpc": "2.0", "id": rawID, "result": ask.answer(false)})
+				continue
+			}
+			if method == "item/fileChange/requestApproval" && params != nil {
+				step, _ := params["itemId"].(string)
+				params["tool"], params["args"] = "file_change", codexEdit(edits[step])
+			}
 			pBytes, _ := json.Marshal(params)
 			c.emit(protocol.AdapterEvent{
 				SessionID:      req.SessionID,
@@ -439,6 +544,26 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 		// and use shows, their turns and words are not those of the conversation.
 		thread, _ := params["threadId"].(string)
 		helper := thread != "" && thread != cs.threadID
+		if helper {
+			switch method {
+			case "turn/started":
+				helpers[thread] = true
+			case "turn/completed", "thread/closed":
+				turn, _ := params["turn"].(map[string]any)
+				if report, _ := turn["error"].(map[string]any); report != nil && answered != nil {
+					// Codex says no more about that, and the answer has been written.
+					ev := protocol.AdapterEvent{SessionID: req.SessionID, Kind: "activity", ToolKind: protocol.ActivityHelperFailed, ResetsAt: resetsAt}
+					if ev.ErrorClass, ev.Text = codexFailure(report); ev.Text != lost {
+						c.emit(ev)
+					}
+					lost = ev.Text
+				}
+				delete(helpers, thread)
+			}
+			if len(helpers) == 0 && answered != nil {
+				finish(answered...)
+			}
+		}
 		if item, _ := params["item"].(map[string]any); helper && method != "thread/tokenUsage/updated" &&
 			!strings.HasSuffix(method, "/outputDelta") && (item == nil || item["type"] == "agentMessage") {
 			continue
@@ -446,12 +571,12 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 		switch method {
 		case "turn/started":
 			lastText.Reset()
-			terminal, partial, begun, kept = false, false, true, false
+			terminal, partial, begun, kept, answered, lost = false, false, true, false, nil, "" // also when it goes on by itself with what its helpers found
 			if turn, ok := params["turn"].(map[string]any); ok {
 				turnID, _ = turn["id"].(string)
 				c.mu.Lock()
 				cs.turnID = turnID
-				cs.requested = 0
+				cs.requested, cs.helped = 0, false
 				c.mu.Unlock()
 			}
 		case "item/started":
@@ -461,6 +586,9 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 					c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "message", Text: lastText.String(), GoesOn: true, Unfinished: partial})
 					lastText.Reset()
 					partial, kept, spoken.cut = false, true, true
+				}
+				if id, _ := item["id"].(string); item["type"] == "fileChange" {
+					edits[id] = item["changes"]
 				}
 				if ev := codexItemEvent(req.SessionID, item, true); ev != nil {
 					c.emit(*ev)
@@ -557,9 +685,11 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 			}
 			turn, _ := params["turn"].(map[string]any)
 			if status, _ := turn["status"].(string); status != "" && status != "completed" {
-				detail, _ := turn["error"].(map[string]any)
-				msg, _ := detail["message"].(string)
-				fail(domain.ErrProtocol, strings.TrimSpace("Codex "+status+" "+msg))
+				if detail, _ := turn["error"].(map[string]any); detail != nil {
+					broke(detail)
+				} else {
+					fail(domain.ErrProtocol, "Codex "+status)
+				}
 				continue
 			}
 			txt := lastText.String()
@@ -577,15 +707,13 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 			if retry, _ := params["willRetry"].(bool); retry {
 				continue
 			}
-			msgTxt, _ := params["message"].(string)
-			if detail, ok := params["error"].(map[string]any); ok && msgTxt == "" {
-				msgTxt, _ = detail["message"].(string)
+			detail, _ := params["error"].(map[string]any)
+			broke(detail)
+		case "account/rateLimits/updated":
+			// An update leaves out what did not change.
+			if limits, _ := params["rateLimits"].(map[string]any); limits["primary"] != nil || limits["secondary"] != nil {
+				resetsAt = codexResets(limits)
 			}
-			cls := domain.ErrProtocol
-			if strings.Contains(strings.ToLower(msgTxt), "rate") || strings.Contains(msgTxt, "429") {
-				cls = domain.ErrRateLimit
-			}
-			fail(cls, msgTxt)
 		}
 	}
 	reason := "Codex stream ended before the turn completed"
@@ -601,6 +729,9 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 	c.mu.Lock()
 	if !terminal || cs.requested != 0 {
 		end = []protocol.AdapterEvent{{SessionID: req.SessionID, Kind: "error", ErrorClass: domain.ErrProtocol, ErrorMessage: reason}}
+	}
+	if answered != nil {
+		end[0].ErrorMessage = say.T("回答写完了，它的助手还没做完就中断了")
 	}
 	if c.sessions[req.SessionID] == cs {
 		delete(c.sessions, req.SessionID)
@@ -651,7 +782,7 @@ func (c *CodexAdapter) Steer(ctx context.Context, sessionID domain.SessionID, pr
 func (c *CodexAdapter) Interrupt(ctx context.Context, sessionID domain.SessionID) error {
 	c.mu.Lock()
 	cs := c.sessions[sessionID]
-	if cs == nil || cs.stopping || (cs.threadID != "" && cs.turnID == "" && cs.requested == 0) {
+	if cs == nil || cs.stopping || cs.threadID != "" && cs.turnID == "" && cs.requested == 0 && !cs.helped {
 		c.mu.Unlock()
 		return nil
 	}
@@ -684,25 +815,19 @@ func (c *CodexAdapter) Interrupt(ctx context.Context, sessionID domain.SessionID
 func (c *CodexAdapter) ResolveApproval(_ context.Context, sessionID domain.SessionID, approvalID domain.ApprovalID, approved bool) error {
 	c.mu.Lock()
 	cs, ok := c.sessions[sessionID]
-	var rawID json.RawMessage
+	var ask codexAsk
 	if ok {
-		rawID = cs.pendingReq[approvalID]
-		delete(cs.pendingReq, approvalID)
+		ask = cs.asked[approvalID]
+		delete(cs.asked, approvalID)
 	}
 	c.mu.Unlock()
-	if !ok || len(rawID) == 0 {
+	if ask.id == nil {
 		return fmt.Errorf("pending codex approval %s not found", approvalID)
-	}
-	var idVal any
-	_ = json.Unmarshal(rawID, &idVal)
-	dec := "decline"
-	if approved {
-		dec = "accept"
 	}
 	return cs.sendRPC(map[string]any{
 		"jsonrpc": "2.0",
-		"id":      idVal,
-		"result":  map[string]any{"decision": dec},
+		"id":      ask.id,
+		"result":  ask.answer(approved),
 	})
 }
 
@@ -783,6 +908,41 @@ func codexItemEvent(sid domain.SessionID, item map[string]any, started bool) *pr
 			ev.ToolStatus = "error"
 			b, _ := json.Marshal(errObj)
 			ev.ToolOutput = string(b)
+		}
+		return ev
+	case "collabAgentToolCall":
+		// A helper works in a conversation of its own, and all that is seen of it here is what it was told.
+		switch item["tool"] {
+		case "spawnAgent", "resumeAgent", "sendInput", "sendMessage", "followupTask":
+		default:
+			return nil
+		}
+		ev.ToolKind = "agent"
+		ev.ToolName = "helper_agent"
+		ev.ToolTarget, _ = item["prompt"].(string)
+		ev.ToolInput = ev.ToolTarget
+		return ev
+	case "subAgentActivity":
+		// Newer versions tell of a helper like this, again without what it does.
+		ev.ToolKind = "agent"
+		ev.ToolName = map[any]string{"completed": "helper_done", "interrupted": "helper_stopped"}[item["kind"]]
+		if ev.ToolName == "" {
+			ev.ToolName = "helper_agent"
+		}
+		ev.ToolTarget, _ = item["agentPath"].(string)
+		return ev
+	case "dynamicToolCall": // a tool of whatever program runs Codex
+		ev.ToolKind = "mcp"
+		ev.ToolName, _ = item["tool"].(string)
+		ev.ToolTarget = ev.ToolName
+		if args, exists := item["arguments"]; exists {
+			b, _ := json.Marshal(args)
+			ev.ToolInput = string(b)
+		}
+		if made, says := item["success"].(bool); !started && status == "ok" && !says {
+			ev.ToolStatus = unclear
+		} else if says && !made {
+			ev.ToolStatus = "error"
 		}
 		return ev
 	case "webSearch":

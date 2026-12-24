@@ -178,7 +178,11 @@ var notWaiting = say.Later("设备那边已经不在等这一步")
 // turned an approval down did not carry the step out, and the owner believes it
 // did. It runs on the device's read loop.
 func answerHeard(ctx context.Context, h *Hub, conn *nodeConn, id domain.ApprovalID, refused *protocol.WireError) {
-	if !h.decisions.sent.CompareAndDelete(id, conn) || h.store.MarkHeard(ctx, id, h.now()) != nil || refused == nil {
+	if !h.decisions.sent.CompareAndDelete(id, conn) || h.store.MarkHeard(ctx, id, h.now()) != nil {
+		return
+	}
+	h.bus.Publish("approval.resolved", map[string]any{"approval_id": id}) // the page waits for the device no longer
+	if refused == nil {
 		return
 	}
 	a, err := h.lookupApproval(ctx, id)
@@ -307,6 +311,33 @@ const (
 	voidUnasked = "session_ended" // a request that was still open when its turn ended
 	voidWaited  = "only_waited"   // the same, and the turn did nothing but wait for the answer
 )
+
+// asksInVain shows that a turn waits for the owner, unless a request is not for
+// him to answer any more: the turn may have been stopped before it got here, or it
+// is over and a helper it left behind asks. Then it settles the request and reports
+// so. The device hears no, and the conversation stays as it is: nothing would ever
+// end it again.
+func asksInVain(ctx context.Context, h *Hub, sess domain.Session, a domain.Approval) bool {
+	if errors.Is(stoppedBefore(ctx, h, sess.ID), store.ErrStopped) {
+		_, _ = h.store.ExpireApproval(ctx, a.ID, a.Status, "stopped", h.now())
+		return true // its device ends the turn without an answer
+	}
+	open := []domain.SessionStatus{domain.SessionStarting, domain.SessionRunning, domain.SessionWaitingApproval}
+	if !h.nodes.confirmsIdle(sess.NodeID, sess.ID) {
+		open = append(open, domain.SessionOutcomeUnknown) // Alex gave it up, but the device may be back with it
+	}
+	waits, err := h.store.MoveTurn(ctx, sess.ID, domain.SessionWaitingApproval, domain.SlotWaitingApproval, "waiting_approval", open...)
+	if waits || err != nil {
+		return false
+	}
+	if now, err := h.store.GetSession(ctx, sess.ID); err == nil {
+		sess = now // it may have ended just now
+	}
+	retireApprovals(ctx, h, sess.ID, sess.Status)
+	a.Status, a.Resolver = domain.ApprovalExpired, voidUnasked
+	sendAnswer(ctx, h, sess.NodeID, a)
+	return true
+}
 
 // retireApprovals voids what a turn was still asking for when it ended or was
 // told to stop. One that finished keeps what Alex's own tools asked: they end

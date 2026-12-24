@@ -48,6 +48,14 @@ const (
 	EventSessionError      = "session.error"
 )
 
+// ActivityNotice is the kind of a session.activity that tells the owner why a turn
+// is still running. The conversation keeps it.
+const ActivityNotice = "notice"
+
+// ActivityHelperFailed is the kind of one that says why a helper did not get
+// through after the answer had been written. The turn goes on to its end.
+const ActivityHelperFailed = "helper_failed"
+
 // WireMessage is the canonical JSON-RPC envelope over WSS (Hub <-> Node) and UDS.
 type WireMessage struct {
 	JSONRPC string          `json:"jsonrpc"`

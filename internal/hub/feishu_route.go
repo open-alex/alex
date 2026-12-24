@@ -3,7 +3,7 @@ package hub
 import (
 	"cmp"
 	"context"
-
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -85,37 +85,56 @@ func findQuote(ctx context.Context, h *Hub, ev FeishuInboundEvent, parent Feishu
 	return &quote{Thread: thread}
 }
 
-// answerTo finds what was answered to a message. If it began a turn, these are the
-// last words of its executors, also of one that took it over, before their next turn,
-// whatever others say meanwhile. Else they are the last words before the next message
-// or, if that one joined the same turn, the first ones after it. half tells that the
-// turn ended before it had said everything.
-func answerTo(ctx context.Context, h *Hub, m domain.Message) (id domain.MessageID, text string, half bool, err error) {
-	err = h.store.Reader().QueryRowContext(ctx, `WITH me AS (SELECT rowid AS n FROM messages WHERE id=?1),
- later AS (SELECT m.rowid AS n, m.id, m.sender_id FROM messages m, me WHERE m.thread_id=?2 AND m.rowid>me.n AND m.sender_type='user'),
- turn AS (SELECT ?1 AS id UNION ALL SELECT id FROM later WHERE sender_id='handoff' AND n<coalesce((SELECT min(n) FROM later WHERE sender_id<>'handoff'), n+1)),
- by AS (SELECT session_id AS id FROM instructions WHERE json_extract(item,'$.input_message_id') IN (SELECT id FROM turn)
-  AND rowid>=coalesce((SELECT min(rowid) FROM instructions WHERE json_extract(item,'$.input_message_id')=?1), 0)),
+// saidIn lists what was answered to a message, oldest first. If it began a turn,
+// that is what its executors said before their next turn, whatever others say
+// meanwhile. Else it is the last words before the next message or, if that one
+// joined the same turn, the first ones after it.
+func saidIn(ctx context.Context, h *Hub, m domain.Message) (said []domain.Message, err error) {
+	rows, err := h.store.Reader().QueryContext(ctx, `WITH me AS (SELECT rowid AS n FROM messages WHERE id=?1),
+ by AS (SELECT session_id AS id FROM instructions WHERE json_extract(item,'$.input_message_id')=?1),
  next AS (SELECT min(m.rowid) AS n FROM messages m, me WHERE m.thread_id=?2 AND m.rowid>me.n AND CASE WHEN EXISTS (SELECT 1 FROM by)
-  THEN m.id NOT IN (SELECT id FROM turn) AND m.id IN (SELECT json_extract(item,'$.input_message_id') FROM instructions WHERE session_id IN (SELECT id FROM by))
+  THEN m.id IN (SELECT json_extract(item,'$.input_message_id') FROM instructions WHERE session_id IN (SELECT id FROM by))
   ELSE m.sender_type='user' AND m.sender_id<>'handoff' END)
- SELECT r.id, r.content, r.unfinished FROM messages r, me, next WHERE r.thread_id=?2 AND r.sender_type='assistant' AND r.recalled=0 AND r.rowid>me.n
+ SELECT r.id, r.content, r.unfinished, EXISTS (SELECT 1 FROM by) FROM messages r, me, next WHERE r.thread_id=?2 AND r.sender_type='assistant' AND r.recalled=0 AND r.rowid>me.n
   AND (NOT EXISTS (SELECT 1 FROM by) OR r.session_id IN (SELECT id FROM by) AND r.rowid<coalesce(next.n, r.rowid+1))
- ORDER BY r.rowid<coalesce(next.n, r.rowid+1) DESC, CASE WHEN r.rowid<coalesce(next.n, r.rowid+1) THEN -r.rowid ELSE r.rowid END LIMIT 1`, m.ID, m.ThreadID).Scan(&id, &text, &half)
-	return id, wholeAnswer(ctx, h, m.ID, text), half, err
+ ORDER BY r.rowid<coalesce(next.n, r.rowid+1) DESC, CASE WHEN r.rowid<coalesce(next.n, r.rowid+1) THEN -r.rowid ELSE r.rowid END`, m.ID, m.ThreadID)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	for began := true; began && rows.Next(); {
+		var r domain.Message
+		if err := rows.Scan(&r.ID, &r.Content, &r.Unfinished, &began); err != nil {
+			return nil, err
+		}
+		said = append(said, r)
+	}
+	slices.Reverse(said)
+	return said, rows.Err()
 }
 
-// wholeAnswer puts what a turn had answered before somebody else took it over
-// above its last answer. Each of them was asked with a message of its own.
-func wholeAnswer(ctx context.Context, h *Hub, turn domain.MessageID, last string) string {
-	var all string
-	_ = h.store.Reader().QueryRowContext(ctx, `SELECT group_concat(content, char(10)||char(10)) FROM (SELECT r.content FROM messages t JOIN messages m ON m.thread_id=t.thread_id AND m.rowid<=t.rowid
-  JOIN instructions i ON i.session_id IN (SELECT id FROM sessions WHERE thread_id=t.thread_id) AND json_extract(i.item,'$.input_message_id')=m.id JOIN messages r ON r.id=json_extract(i.item,'$.reply_message_id')
- WHERE t.id=? AND r.recalled=0 AND m.rowid>=(SELECT max(f.rowid) FROM messages f WHERE f.thread_id=t.thread_id AND f.sender_type='user' AND f.sender_id<>'handoff' AND f.rowid<=t.rowid) ORDER BY m.rowid)`, turn).Scan(&all)
-	if !strings.Contains(all, last) { // it came too late to be linked to its turn
-		return last
+// answerTo finds what was answered to a message, and its last part. half tells that
+// the turn ended before it had said everything.
+func answerTo(ctx context.Context, h *Hub, m domain.Message) (id domain.MessageID, text string, half bool, err error) {
+	said, err := saidIn(ctx, h, m)
+	if err != nil || len(said) == 0 {
+		return "", "", false, err
 	}
-	return all
+	last := said[len(said)-1]
+	return last.ID, strings.TrimSpace(wholeAnswer(said[:len(said)-1]) + "\n\n" + last.Content), last.Unfinished, nil
+}
+
+// wholeAnswer is what stands above the next words of a turn: its answers before
+// the owner cut in or somebody else took it over. Who goes on after a half one
+// says it anew.
+func wholeAnswer(said []domain.Message) string {
+	var parts []string
+	for _, m := range said {
+		if !m.Unfinished {
+			parts = append(parts, m.Content)
+		}
+	}
+	return strings.Join(parts, "\n\n")
 }
 
 // quoteForModel repeats the quoted words. Even the conversation they come from

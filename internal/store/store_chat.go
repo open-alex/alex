@@ -565,13 +565,14 @@ func (s *Store) ListMessages(ctx context.Context, threadID domain.ThreadID, limi
 }
 
 // MessageWindow keeps long conversations bounded: the messages nearest to target, or the latest ones without it.
-// older and newer report messages left out on either side.
+// older and newer report messages left out on either side. Until 2026-12-23 a
+// change of executor put the owner's sentence down a second time.
 func (s *Store) MessageWindow(ctx context.Context, threadID domain.ThreadID, limit int, target string) (out []domain.Message, older, newer bool, err error) {
 	if limit <= 0 {
 		limit = 100
 	}
 	rows, err := s.reader.QueryContext(ctx,
-		`WITH t AS (SELECT rowid AS rid,row_number() OVER (ORDER BY rowid) AS n,count(*) OVER () AS total FROM messages WHERE thread_id=?),
+		`WITH t AS (SELECT rowid AS rid,row_number() OVER (ORDER BY rowid) AS n,count(*) OVER () AS total FROM messages WHERE thread_id=? AND NOT (sender_type='user' AND sender_id='handoff')),
  w AS (SELECT * FROM t ORDER BY abs(n-COALESCE((SELECT n FROM t WHERE rid=(SELECT rowid FROM messages WHERE id=?)),total)) LIMIT ?)
  SELECT id,chat_id,thread_id,session_id,sender_type,sender_id,direction,content,COALESCE(attachments_json,'[]'),external_msg_id,recalled,truncated,transcript_ref,token_estimate,created_at,unfinished,
   (SELECT min(n)>1 FROM w),(SELECT max(n)<total FROM w)

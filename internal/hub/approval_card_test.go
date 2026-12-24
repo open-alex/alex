@@ -138,3 +138,56 @@ func TestFeishuCardFollowsAStop(t *testing.T) {
 	r.wait(time.Hour)
 	r.want(1)
 }
+
+// Codex may ask for more room itself, for the rest of the turn. Agreeing gives it
+// all of what it names, so all of it is there to read, on the page as in Feishu.
+// The requests are shaped as codex-cli 0.179.0 describes them.
+func TestTheOwnerReadsWhatCodexIsToBeAllowed(t *testing.T) {
+	const asks = `"cwd":"/work","itemId":"i3","threadId":"t","turnId":"u","startedAtMs":1`
+	for name, tc := range map[string]struct {
+		payload, title string
+		shows, hides   []string
+	}{
+		"network": {`{` + asks + `,"reason":"要装依赖","permissions":{"network":{"enabled":true},"fileSystem":null}}`, "请求在这一轮里放开权限：联网",
+			[]string{"联网", "执行器的说明：要装依赖", "目录：/work"}, []string{"写入", "读不出"}},
+		"files, listed twice": {`{` + asks + `,"permissions":{"network":null,"fileSystem":{"read":["/etc/hosts"],"write":["/work/out","/srv/a b"],"globScanMaxDepth":3,"entries":[
+			{"path":{"type":"path","path":"/work/out"},"access":"write"},{"path":{"type":"glob_pattern","pattern":"/work/**/.env"},"access":"deny"},
+			{"path":{"type":"special","value":{"kind":"root"}},"access":"read"},{"path":{"type":"special","value":{"kind":"project_roots","subpath":"docs"}},"access":"write"},{"path":{"type":"special","value":{"kind":"slash_tmp"}},"access":"write"}]}}}`,
+			"请求在这一轮里放开权限：写入 /work/out、/srv/a b、项目目录/docs、临时目录；读取 /etc/hosts、整个磁盘",
+			[]string{"/work/out、/srv/a b、项目目录/docs、临时目录", "/etc/hosts、整个磁盘", "不许碰", "/work/**/.env"}, []string{"联网", "读不出"}},
+		"something new": {`{` + asks + `,"permissions":{"network":{"enabled":true,"hosts":["db.example"]},"camera":{"on":true},"fileSystem":{"entries":[{"path":{"type":"device","id":"usb"},"access":"write"}]}}}`, "请求在这一轮里放开权限",
+			[]string{"读不出的部分", `"hosts":["db.example"]`, `{"camera":{"on":true}}`, `"id":"usb"`}, nil},
+		"nothing named":  {`{` + asks + `,"permissions":{"network":null,"fileSystem":null}}`, "请求在这一轮里放开权限", []string{"没有写明要放开什么，Alex 读不出来"}, nil},
+		"nothing at all": {`{` + asks + `}`, "工具权限", []string{"没有写明要做什么，Alex 读不出来"}, nil},
+		"a command that goes online": {`{` + asks + `,"kind":"command","command":"make deploy","networkApprovalContext":{"host":"api.example","protocol":"https"}}`, "请求执行终端命令",
+			[]string{"make deploy", "联网", "api.example"}, []string{"读不出"}},
+		"going online without a command": {`{` + asks + `,"networkApprovalContext":{"host":"api.example","protocol":"https"}}`, "", []string{"联网", "api.example"}, []string{"读不出"}},
+		"an edit that opens a directory": {`{` + asks + `,"grantRoot":"/srv/site","tool":"file_change","args":{"path":"/srv/site/a.txt","diff":"update /srv/site/a.txt"}}`, "请求编辑文件：/srv/site/a.txt",
+			[]string{"这条对话里都能写入", "`/srv/site`"}, []string{"读不出"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a := domain.Approval{ID: "apr_codex", Kind: domain.ApprovalToolPerm, Payload: tc.payload}
+			title, all := approvalCard(a)
+			shown := presentApproval(a, "", "")
+			page := shown.Dir + "\n" + shown.Says
+			for _, part := range shown.Parts {
+				page += "\n" + part.Label + " `" + part.Text + "`"
+			}
+			if tc.title != "" && (title != "**"+tc.title+"**" || shown.Title != tc.title) {
+				t.Errorf("the titles are %s and %s, want %s", title, shown.Title, tc.title)
+			}
+			for where, text := range map[string]string{"Feishu": all, "the page": page} {
+				for _, part := range tc.shows {
+					if !strings.Contains(text, part) {
+						t.Errorf("%s does not show %q: %s", where, part, text)
+					}
+				}
+				for _, part := range tc.hides {
+					if strings.Contains(text, part) {
+						t.Errorf("%s must not say %q: %s", where, part, text)
+					}
+				}
+			}
+		})
+	}
+}

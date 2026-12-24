@@ -151,7 +151,8 @@ func claudePermissionArgs(req protocol.AdapterStartRequest) []string {
 	if req.Grant == nil {
 		return TranslatePermission(domain.HarnessCC, mode).NativeArgs
 	}
-	editable := req.Grant.Checkout != "" && req.CWD == req.Grant.Checkout && req.Grant.Verification != "" && mode != domain.PermPlan && mode != domain.PermBypass
+	dir := req.Grant.ClaudeEdits()
+	editable := dir != "" && req.CWD == dir && mode != domain.PermPlan && mode != domain.PermBypass
 	tools := "Read,Glob,Grep"
 	mode = domain.PermPlan
 	if editable {

@@ -69,6 +69,7 @@ import {
 } from "@/components/chat/chatUtils";
 import { TurnTimeline } from "@/components/chat/LiveExecutionTimeline";
 import { MoveMessage } from "@/components/chat/MoveMessage";
+import { StoppedNotice } from "@/components/chat/StoppedNotice";
 import { WaitingMessage, WordsButton } from "@/components/chat/WaitingMessage";
 import { FoldedText } from "@/components/chat/FoldedText";
 import { scrollToMessage } from "@/components/chat/scrollToMessage";
@@ -88,7 +89,7 @@ import { ApprovalContent, ApprovalFlags, approvalDeadline, rawRequest } from "@/
 import { WorkdirPicker } from "@/components/chat/WorkdirPicker";
 import { BrokenOff } from "@/components/chat/BrokenOff";
 import { WorktreeDrawer, type PaneTab } from "@/components/chat/WorktreeDrawer";
-import { computeTierAvailability, formatTokens } from "@/components/models/modelUtils";
+import { formatTokens, whoRuns } from "@/components/models/modelUtils";
 import {
   EMPTY_OVERRIDE,
   hasComposerOverride,
@@ -216,12 +217,10 @@ export function ChatPage() {
   const nodesQ = useQuery({ queryKey: ["nodes"], queryFn: api.nodes });
   const statusQ = useQuery({ queryKey: ["status"], queryFn: api.status });
   const tiersQ = useQuery({ queryKey: ["tiers"], queryFn: api.tiers });
-  const capsQ = useQuery({ queryKey: ["capabilities"], queryFn: api.capabilities, staleTime: 60_000 });
 
   const threads = threadsQ.data ?? [];
   const nodes = nodesQ.data ?? [];
   const tiers = tiersQ.data?.tiers ?? [];
-  const capabilities = capsQ.data ?? [];
   const noOnlineNodes = !!statusQ.data && statusQ.data.nodes_online === 0;
 
   // True empty new-chat view when visiting /c without a threadId
@@ -391,6 +390,14 @@ export function ChatPage() {
       .map((a) => ({ localId: a.id, assetId: a.id, uploading: false, previewUrl: isSafeInlineImage(a.content_type) ? a.url : undefined,
         file: { name: a.name, type: a.content_type, size: a.size_bytes } }))]);
     inputRef.current?.focus();
+  };
+
+  /** So does what a stopped turn was asked. */
+  const putBack = (stopped: MessageInfo) => {
+    const before = msgs.slice(0, msgs.indexOf(stopped)).reverse();
+    const asked = before.slice(before.findIndex((m) => m.SenderType === "user"));
+    const answered = asked.findIndex((m) => m.SenderType !== "user");
+    for (const m of asked.slice(0, answered < 0 ? undefined : answered).reverse()) if (!m.Recalled) fillIn(m.Content, m.Attachments);
   };
 
   const handlePaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
@@ -580,17 +587,11 @@ export function ChatPage() {
     ? (nodes.find((n) => n.ID === sess.NodeID)?.Name ?? sess.NodeID)
     : "";
 
-  const activeTier = useMemo(
-    () => tiers.find((t) => t.id === selectedTierId) ?? tiers.find((t) => t.is_default) ?? tiers[0],
-    [tiers, selectedTierId],
-  );
-  const activeTierAvail = useMemo(
-    () => (activeTier ? computeTierAvailability(activeTier, nodes) : undefined),
-    [activeTier, nodes],
-  );
-  const activeHarness =
-    override.harness ||
-    (!tierDirty && sess?.Harness ? sess.Harness : activeTierAvail?.activeCandidate?.harness);
+  const stays = !tierDirty && sess;
+  const runs = whoRuns(nodes, tiers, selectedTierId, {
+    harness: override.harness || (stays && sess.Harness) || "",
+    node: override.node || (stays && sess.NodeID) || "",
+  });
 
   const allTraceRuns = useMemo(() => {
     const runs = new Map((detailQ.data?.tool_runs ?? []).map((r) => [r.id, r]));
@@ -770,6 +771,8 @@ export function ChatPage() {
           </Card>
         );
       }
+      const stop = detailQ.data?.stops?.[m.ID];
+      if (stop) return <StoppedNotice key={m.ID} stop={stop} onPutBack={() => putBack(m)} />;
       return (
         <Card key={m.ID} className="p-3" data-system-notice>
           <div className="flex items-start gap-2.5 text-[13px]">
@@ -1161,17 +1164,17 @@ export function ChatPage() {
                               />
                             </div>
                           </details>
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span data-approval-deadline className="text-[11.5px] text-[var(--ink-3)]">{approvalDeadline(a)}</span>
-                            <div className="flex gap-2">
+                          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+                            <span className="text-[11.5px] text-[var(--ink-3)]" data-approval-deadline>{approvalDeadline(a)}</span>
+                            <div className="flex gap-[16px] max-md:w-full">
                               <Button
                                 variant="secondary"
-                                size="sm"
+                                className="max-md:h-[40px] max-md:flex-1"
                                 onClick={() => resolveMut.mutate({ id: a.ID, approved: false })}
                               >{t`拒绝`}</Button>
                               <Button
                                 variant="primary"
-                                size="sm"
+                                className="max-md:h-[40px] max-md:flex-1"
                                 data-approve
                                 onClick={() => resolveMut.mutate({ id: a.ID, approved: true })}
                               >{t`批准`}</Button>
@@ -1342,8 +1345,7 @@ export function ChatPage() {
                       setPermissionMode(next);
                       setPermDirty(true);
                     }}
-                    capabilities={capabilities}
-                    activeHarness={activeHarness}
+                    runs={runs}
                     popoverSide="top"
                     onOpenChange={trackPopOpen}
                   />

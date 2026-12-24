@@ -21,6 +21,15 @@ type WorkspaceGrant struct {
 	Loopback        bool                `json:"loopback,omitempty"`
 }
 
+// ClaudeEdits is the one directory in which Claude may change files under this
+// grant, and empty if it may only read. Someone has to check what it changed.
+func (g *WorkspaceGrant) ClaudeEdits() string {
+	if g.Verification == "" {
+		return ""
+	}
+	return g.Checkout
+}
+
 type AdapterStartRequest struct {
 	OneShot        bool // answers once from the prompt alone: no tools, nothing kept
 	ChatNetwork    bool
@@ -57,7 +66,7 @@ type AdapterEvent struct {
 	ToolTarget     string
 	ToolInput      string
 	ToolOutput     string
-	ToolStatus     string // "running", "ok", "error", "denied"
+	ToolStatus     string // "running", "ok", "error", "denied", "outcome_unknown"
 	DurationMS     int64
 	ApprovalID     domain.ApprovalID
 	ApprovalKind   domain.ApprovalKind
@@ -74,6 +83,7 @@ type AdapterEvent struct {
 	PrefixReused   bool
 	ErrorClass     domain.ErrorClass
 	ErrorMessage   string
+	ResetsAt       int64 // when a used up quota is there again, Unix seconds. 0 if the executor did not say
 }
 
 // HarnessAdapter abstracts official CLI SDKs / app-server / stream-json protocols cleanly

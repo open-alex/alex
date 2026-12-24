@@ -79,6 +79,8 @@ for (const [width, lid] of [[390, "gone"], [1440, "gone"], [1440, "asleep"]]) {
         await capture(page, "saved-chat");
       } else {
         await page.goto("/c/" + thread_id);
+        await expect(page.getByRole("status").filter({ hasText: "已批准，等设备确认" })).toBeVisible({ timeout: 15000 });
+        await capture(page, "on-its-way");
       }
       await expect(page.getByText(/ack: 推送发布分支/)).toHaveCount(0);
 

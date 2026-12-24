@@ -228,12 +228,12 @@ func TestScenariosV02(t *testing.T) {
 				devID = n.ID
 			}
 		}
-		// Tier pins candidate #1 to host-a/fake, candidate #2 to devbox/fake.
+		// Tier pins candidate #1 to host-a/fake, candidate #2 to devbox/codex, since a second fake would share the used up quota.
 		_, err := sb.Hub.UpdateModelTier(sb.Ctx, "workhorse", domain.ModelTier{
 			ID: "workhorse", Name: "日常主力", IsDefault: true,
 			Candidates: []domain.ModelCandidate{
 				{Harness: domain.HarnessFake, Effort: "low", AllowedNodeIDs: []domain.NodeID{hostID}},
-				{Harness: domain.HarnessFake, Effort: "medium", AllowedNodeIDs: []domain.NodeID{devID}},
+				{Harness: domain.HarnessCodex, Effort: "medium", AllowedNodeIDs: []domain.NodeID{devID}},
 			},
 		})
 		if err != nil {

@@ -332,8 +332,7 @@ func (s *Store) ContinueDelivery(ctx context.Context, d Delivery, nextID string)
  WHERE id=? AND session_id=? AND delivery='sent' AND reversible=1 AND prior_id='' AND status='in_flight'
  AND COALESCE(json_extract(item,'$.reply_message_id'),'')='' AND json_extract(item,'$.stop_requested_at') IS NULL
  AND NOT EXISTS (SELECT 1 FROM approvals WHERE session_id=?)
- AND NOT EXISTS (SELECT 1 FROM tool_runs WHERE session_id=? AND message_id='' AND kind NOT IN ('thinking','search')
-   AND NOT (kind='file' AND tool IN ('Read','Glob')))
+ AND NOT EXISTS (SELECT 1 FROM tool_runs WHERE session_id=? AND message_id='' AND NOT `+onlyLooks+`)
  AND EXISTS (SELECT 1 FROM sessions WHERE id=? AND status='running' AND cli_session_ref<>'')
  AND ?=(SELECT id FROM messages WHERE thread_id=? AND (sender_type='user' OR (sender_type='system' AND sender_id='hub-control')) AND recalled=0 ORDER BY rowid DESC LIMIT 1)`, nowRFC3339(), now.Format(time.RFC3339Nano), old.ID, old.SessionID, old.SessionID, old.SessionID, old.SessionID, old.InputID, old.ThreadID)
 	if err != nil {

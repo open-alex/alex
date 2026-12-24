@@ -73,7 +73,7 @@ func TestWhatIsSaidStaysApart(t *testing.T) {
 		{"Claude 没额度了，程序自己说的话", "cc", []string{
 			line(claudeText, "m1"), line(claudeWords, "南京古称"), line(claudeWhole, "m1", "南京古称"),
 			`{"type":"assistant","message":{"id":"x","model":"<synthetic>","content":[{"type":"text","text":"You have hit your limit"}]}}`,
-			`{"type":"result","subtype":"success","is_error":true,"result":"You have hit your limit","terminal_reason":"rate_limit"}`,
+			`{"type":"result","subtype":"success","is_error":true,"result":"You have hit your limit","api_error_status":429,"terminal_reason":"rate_limit"}`,
 		}, "南京古称 error=rate_limit:You have hit your limit"},
 		{"Pi 分两次说", "pi", []string{
 			line(piWords, 0, "我按朝代"), line(piWords, 0, "来讲。"), line(piWords, 2, "先说东吴。"), line(piWhole, "我按朝代来讲。先说东吴。"),

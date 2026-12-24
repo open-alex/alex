@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -96,12 +95,9 @@ func waitingReplies(ctx context.Context, h *Hub, turn domain.MessageID, key stri
 
 // openTurn finds the turn a message began, if it has not ended yet.
 func openTurn(ctx context.Context, h *Hub, thread domain.ThreadID, turn domain.MessageID) (d store.Delivery, open bool, err error) {
-	// While its end is being recorded, half of it reads like a turn that broke off.
-	for i := 0; i < 250 && ctx.Err() == nil && isEnding(h, thread); i++ {
-		time.Sleep(20 * time.Millisecond)
-	}
+	recorded(ctx, h, thread)
 	list, err := h.store.LiveTurns(ctx, thread)
-	for _, d := range list {
+	for _, d := range slices.Backward(list) { // whoever took it over last has it now
 		if d.Item.InputID == turn {
 			return d, true, nil
 		}
@@ -110,24 +106,55 @@ func openTurn(ctx context.Context, h *Hub, thread domain.ThreadID, turn domain.M
 }
 
 // endedUnseen tells whether a turn ended before its card was there to hear of
-// it. The words are in the row for the outbox worker, or else returned.
+// it. The words are in the row for the outbox worker, or else returned. If
+// somebody else took the turn over by then, the card goes on with that one,
+// which may be over as well by the time it does.
 func endedUnseen(ctx context.Context, h *Hub, t *feishuLiveTurn) (told bool, words string, state FeishuTurnState) {
-	var turn domain.MessageID
-	if err := h.store.Reader().QueryRowContext(ctx, `SELECT coalesce(json_extract(payload_json,'$.text'),'')<>'', coalesce(json_extract(payload_json,'$.shown.turn'),'') FROM outbox WHERE id=?`, t.outboxID).Scan(&told, &turn); err != nil || told || turn == "" {
-		return told, "", ""
+	for {
+		told, turn := replyRow(ctx, h, t.outboxID)
+		if told || turn == "" {
+			return told, "", ""
+		}
+		d, open, err := openTurn(ctx, h, t.threadID, turn)
+		if err != nil {
+			return false, "", ""
+		}
+		by := d.Item.SessionID
+		if !open {
+			_ = h.store.Reader().QueryRowContext(ctx, `SELECT session_id FROM instructions WHERE json_extract(item,'$.input_message_id')=? ORDER BY rowid DESC LIMIT 1`, turn).Scan(&by)
+		}
+		if sess, err := h.store.GetSession(ctx, by); err == nil && h.feishuLive.move(t, SendResult{SessionID: sess.ID, ThreadID: t.threadID, NodeName: nodeLabel(ctx, h, sess.NodeID), Harness: sess.Harness, Model: sess.Model, Notice: whyNew(ctx, h, sess.ID)}) {
+			continue
+		}
+		if !open {
+			words, state = howItEnded(ctx, h, domain.Message{ID: turn, ThreadID: t.threadID}, t.target.Restricted)
+		}
+		return false, words, state
 	}
-	if _, open, err := openTurn(ctx, h, t.threadID, turn); err != nil || open {
-		return false, "", ""
+}
+
+// saidUnseen is the answer of a turn that gave it before its card was there to
+// hear of it and ended after.
+func saidUnseen(ctx context.Context, h *Hub, t *feishuLiveTurn) (told bool, words string) {
+	told, turn := replyRow(ctx, h, t.outboxID)
+	if !told && turn != "" {
+		_, words, _, _ = answerTo(ctx, h, domain.Message{ID: turn, ThreadID: t.threadID})
 	}
-	words, state = howItEnded(ctx, h, domain.Message{ID: turn, ThreadID: t.threadID}, t.target.Restricted)
-	return false, words, state
+	return told, words
+}
+
+// replyRow reads the row of a message: whether the words for the outbox worker
+// are in it, and the turn that answers it.
+func replyRow(ctx context.Context, h *Hub, id domain.OutboxID) (told bool, turn domain.MessageID) {
+	_ = h.store.Reader().QueryRowContext(ctx, `SELECT coalesce(json_extract(payload_json,'$.text'),'')<>'', coalesce(json_extract(payload_json,'$.shown.turn'),'') FROM outbox WHERE id=?`, id).Scan(&told, &turn)
+	return told, turn
 }
 
 // howItEnded is what a message gets to read when its turn ended while no one was
 // there to pass that on.
 func howItEnded(ctx context.Context, h *Hub, turn domain.Message, group bool) (text string, state FeishuTurnState) {
 	var status, message string
-	err := h.store.Reader().QueryRowContext(ctx, `SELECT i.status, coalesce((SELECT e.content FROM messages e WHERE e.thread_id=m.thread_id AND e.rowid>m.rowid AND e.sender_type='system' AND e.content LIKE '[error%' ORDER BY e.rowid LIMIT 1),'')
+	err := h.store.Reader().QueryRowContext(ctx, `SELECT i.status, coalesce((SELECT e.content FROM messages e WHERE e.thread_id=m.thread_id AND e.rowid>m.rowid AND e.session_id=i.session_id AND e.sender_type='system' AND e.content LIKE '[error%' ORDER BY e.rowid LIMIT 1),'')
  FROM instructions i JOIN messages m ON m.id=json_extract(i.item,'$.input_message_id') WHERE m.id=? ORDER BY i.rowid DESC LIMIT 1`, turn.ID).Scan(&status, &message)
 	if errors.Is(err, sql.ErrNoRows) {
 		return say.T(feishuNeverStarted), FeishuTurnStateFailed
@@ -141,8 +168,7 @@ func howItEnded(ctx context.Context, h *Hub, turn domain.Message, group bool) (t
 	case status == "failed" && group:
 		return say.T("这条没有做完，请稍后再试。"), FeishuTurnStateFailed
 	case status == "failed":
-		why, next, _ := stopWords(status, message)
-		return say.T("没做完：%s。%s。", why, fmt.Sprintf(next, say.T("打开对话"))), FeishuTurnStateFailed
+		return stopLine(status, message), FeishuTurnStateFailed
 	case answer != "" && !half:
 		return answer, ""
 	case status == "done":
@@ -307,6 +333,9 @@ func fillFeishuReply(ctx context.Context, h *Hub, threadID domain.ThreadID, sess
 		return
 	}
 	if author == "condition" {
+		if state != "" { // it may have answered before that
+			id += "-end"
+		}
 		followUpInFeishu(ctx, h, threadID, "wake-"+id, text)
 		return
 	}

@@ -23,7 +23,7 @@ func (d *Daemon) checkpoint(ctx context.Context, p protocol.DispatchCommandParam
 	if !readOnly && (d.grant == nil || d.grant.Loopback || p.PermissionMode == domain.PermBypass) {
 		return ""
 	}
-	if !readOnly && p.Harness == domain.HarnessCC && (d.grant.Checkout != cwd || p.ObserveRepo != cwd || d.grant.Verification == "") {
+	if !readOnly && p.Harness == domain.HarnessCC && (d.grant.ClaudeEdits() != cwd || p.ObserveRepo != cwd) {
 		return ""
 	}
 	if p.WorktreeMode == "auto" || len(p.Attachments) > 0 {

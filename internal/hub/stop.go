@@ -43,6 +43,9 @@ func (h *Hub) InterruptThread(ctx context.Context, tid domain.ThreadID, reason s
 		// Another executor may have taken the turn over since the last look.
 		next := slices.IndexFunc(turns, func(d store.Delivery) bool { return !asked[d.Item.ID] })
 		if next < 0 && !stopped {
+			if left, err := endLeftover(ctx, h, tid, reason); err != nil || left {
+				return say.T("已停止。"), err
+			}
 			return say.T("这条对话现在没有在跑的任务。"), nil
 		}
 		if next < 0 {
@@ -90,6 +93,27 @@ func stopTurn(ctx context.Context, h *Hub, d store.Delivery, reason string) (boo
 	return true, nil
 }
 
+// endLeftover ends a turn that shows as running although Alex has closed its
+// books on it, and reports whether there was one. Its device may be back with it
+// after Alex gave it up. Otherwise nothing but this ends it.
+func endLeftover(ctx context.Context, h *Hub, tid domain.ThreadID, reason string) (bool, error) {
+	last, err := h.store.GetLatestSessionByThread(ctx, tid)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil || last.Status != domain.SessionRunning && last.Status != domain.SessionWaitingApproval {
+		return false, err
+	}
+	if !h.nodes.confirmsIdle(last.NodeID, last.ID) {
+		if _, err = h.nodes.callRPC(ctx, last.NodeID, protocol.MethodInterruptTurn, protocol.InterruptTurnParams{
+			CommandID: domain.NewID("cmd"), SessionID: last.ID, Reason: reason,
+		}, stopReply); err == nil {
+			return true, nil // it reports the end
+		}
+	}
+	return true, endStopped(ctx, h, store.Delivery{Item: store.MissionMailboxItem{SessionID: last.ID}}, false)
+}
+
 // endStopped closes a turn no device will report on.
 func endStopped(ctx context.Context, h *Hub, d store.Delivery, unsent bool) error {
 	return endHere(ctx, h, d, map[string]any{"stopped": true, "unsent": unsent})
@@ -100,6 +124,9 @@ func endHere(ctx context.Context, h *Hub, d store.Delivery, p map[string]any) er
 	p["command_id"] = d.Item.ID
 	if d.Source == "mission" {
 		p["mission_item_id"] = d.Item.ID
+	}
+	if p["unsent"] == true {
+		_ = h.store.UncountTriggerRun(ctx, d.Item.ID, d.Item.InputID)
 	}
 	raw, _ := json.Marshal(p)
 	return h.processNodeEvent(ctx, protocol.NodeEventParams{SessionID: d.Item.SessionID, EventType: protocol.EventSessionError, Payload: raw})
@@ -391,11 +418,15 @@ func settleStop(ctx context.Context, h *Hub, sess domain.Session, meta turnMeta,
 func howItStopped(ctx context.Context, h *Hub, sess domain.Session, ev protocol.NodeEventParams) string {
 	var p struct {
 		turnMeta
-		Unsent bool `json:"unsent"`
+		Unsent bool   `json:"unsent"`
+		Closed string `json:"closed_goal"` // see calledOff
 	}
 	_ = json.Unmarshal(ev.Payload, &p)
 	text := say.T("已停止。")
-	if p.Unsent {
+	switch {
+	case p.Closed != "":
+		text = say.T("「%s」已经结束，这一轮没有做。", p.Closed)
+	case p.Unsent:
 		text = say.T("已停止，还没开始做。")
 	}
 	if ev.EventType == protocol.EventSessionCompleted {

@@ -56,10 +56,16 @@ codex)
 			echo '{"method":"turn/started","params":{"turn":{"id":"tu"}}}'
 			case $mood in
 			busy) sleep 60 </dev/null >/dev/null 2>&1 & ;;
+			helper)
+				echo '{"method":"turn/started","params":{"threadId":"helper","turn":{"id":"sub"}}}'
+				echo '{"method":"item/completed","params":{"item":{"type":"agentMessage","text":"'$(answer)'"}}}'
+				echo '{"method":"turn/completed","params":{"turn":{"id":"tu","status":"completed"}}}'
+				until [ -e limit ]; do sleep 0.05; done
+				echo '{"method":"turn/completed","params":{"threadId":"helper","turn":{"id":"sub","status":"failed","error":{"message":"You have hit your usage limit.","codexErrorInfo":"usageLimitExceeded"}}}}' ;;
 			fine)
 				echo '{"method":"item/completed","params":{"item":{"type":"agentMessage","text":"'$(answer)'"}}}'
 				echo '{"method":"turn/completed","params":{"turn":{"id":"tu","status":"completed"}}}' ;;
-			*) echo '{"method":"error","params":{"error":{"message":"'$mood' upstream"},"willRetry":false}}' ;;
+			*) echo '{"method":"error","params":{"error":{"message":"'$mood' upstream","codexErrorInfo":{"responseTooManyFailedAttempts":{"httpStatusCode":'$mood'}}},"willRetry":false}}' ;;
 			esac ;;
 		*'"turn/interrupt"'*) echo '{"method":"turn/completed","params":{"turn":{"id":"tu","status":"interrupted"}}}' ;;
 		esac
@@ -82,7 +88,7 @@ codex)
 	[ "$mood" = busy ] && sleep 60
 	case $name-$mood in
 	claude-fine) echo '{"type":"result","is_error":false,"result":"'$(answer)'"}' ;;
-	claude-*) echo '{"type":"result","is_error":true,"terminal_reason":"api_error","result":"API Error: '$mood' upstream"}'; exit 1 ;;
+	claude-*) echo '{"type":"result","is_error":true,"api_error_status":'$mood',"terminal_reason":"api_error","result":"API Error: '$mood' upstream"}'; exit 1 ;;
 	agy-fine) echo '{"event":"result","result":{"status":"SUCCESS","response":"'$(answer)'"}}' ;;
 	agy-*) echo '{"event":"result","result":{"status":"ERROR","error":"'$mood' upstream"}}'; exit 1 ;;
 	pi-fine) echo '{"type":"result","text":"'$(answer)'"}' ;;

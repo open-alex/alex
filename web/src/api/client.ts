@@ -611,6 +611,17 @@ export interface SessionInfo {
   title?: string;
 }
 
+/** Why a turn ended early, worded by the Hub: Feishu says the same. */
+export interface Stopping {
+  why: string;
+  /** Empty once the conversation went on. */
+  next: string;
+  /** What the executor reported. */
+  detail: string;
+  /** Only the report tells what happened, so it is not folded. */
+  open?: boolean;
+}
+
 export interface MessageInfo {
   ID: string;
   ThreadID: string;
@@ -1071,6 +1082,8 @@ export const api = {
     reqJSON<{
       thread: ThreadInfo;
       messages: MessageInfo[] | null;
+      /** By message ID. */
+      stops?: Record<string, Stopping>;
       followups?: WaitingWords[];
       /** What is said now reaches it at once. Otherwise it waits for the end of the turn. */
       hears_now?: boolean;

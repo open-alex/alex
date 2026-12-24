@@ -65,6 +65,24 @@ for (const decision of ["批准", "拒绝"]) {
   });
 }
 
+for (const width of [1440, 1066, 390]) {
+  test("批准和拒绝够大、隔得开，页面上没有按了没用的快捷键 " + width, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await send(page, "推送发布分支 [FAKE:APPROVAL]");
+    const card = page.locator("[data-approval-card]");
+    const [no, yes, whole] = await Promise.all([card.getByRole("button", { name: "拒绝" }), card.getByRole("button", { name: "批准" }), card].map((l) => l.boundingBox()));
+    const phone = width === 390;
+    for (const button of [no, yes]) {
+      expect(button.height).toBeGreaterThanOrEqual(phone ? 40 : 28);
+      if (phone) expect(button.width).toBeGreaterThan(whole.width * 0.4);
+    }
+    expect(yes.x - (no.x + no.width)).toBeGreaterThanOrEqual(phone ? 12 : 16);
+    await expect(page.locator("main")).not.toContainText(/⌘|快捷键/);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await capture(page, "approval-" + width);
+  });
+}
+
 for (const width of [1440, 390]) {
   test("审批写明有效到几点，叫停后收走并说明没有执行 " + width, async ({ page, request }) => {
     await page.setViewportSize({ width, height: 844 });
@@ -107,12 +125,110 @@ test("中断长任务后停止运行提示，并能继续对话", async ({ page 
   await expect(page.getByText(/ack: 改查最后一行/)).toBeVisible();
 });
 
-test("限流故障可见，运行按钮复位，刷新后仍能查到错误", async ({ page }) => {
-  await send(page, "查询状态 [FAKE:429]");
-  const error = page.getByText(/429 upstream rate limit reached/);
-  await expect(error).toBeVisible();
-  await expect(page.getByRole("button", { name: "中断执行" })).toBeHidden();
-  await page.reload();
-  await expect(error).toBeVisible();
-  await capture(page, "rate-limit");
+// Every failure says what happened and what to do, in words. The executor's own
+// report is there for whoever wants to read it.
+for (const { name, how, says, raw } of [
+  { name: "限流", how: "[FAKE:429]", says: "没做完：模型限流，或额度用完了。等额度恢复后说「继续」，或者换个模型。", raw: "429 upstream rate limit reached" },
+  { name: "模型服务出错", how: "[FAKE:503]", says: "没做完：模型服务出错。过一会儿说「继续」。", raw: "503 upstream unavailable" },
+  { name: "登录失效", how: "[FAKE:FAIL:auth_invalid:0:Not logged in]", says: "没做完：模型账号的登录失效了。到执行它的设备上重新登录，再说「继续」。", raw: "Not logged in" },
+  { name: "没装执行器", how: "[FAKE:FAIL:not_run:0:codex: not found]", says: "没做完：设备上没能启动执行器。看看设备上装了没有，再说「继续」。", raw: "codex: not found" },
+]) {
+  test("没做完时写明原因和下一步，刷新后还在：" + name, async ({ page }) => {
+    await send(page, "查询状态 " + how);
+    const notice = page.locator("[data-stopped]");
+    await expect(notice).toContainText(says);
+    await expect(page.getByRole("button", { name: "中断执行" })).toBeHidden();
+    await page.reload();
+    await expect(notice).toContainText(says);
+    await expect(page.locator("main")).not.toContainText("[error");
+    const report = notice.getByText(raw);
+    await expect(report).toBeHidden();
+    await capture(page, "stopped");
+    await notice.getByText("原始报错").click();
+    await expect(report).toBeVisible();
+  });
+}
+
+test("没见过的报错原样写出来，不用点开", async ({ page }) => {
+  await send(page, "查询状态 [FAKE:FAIL:protocol_error:0:unexpected frame (code 77)]");
+  await expect(page.locator("[data-stopped]")).toContainText("没做完：执行器报了错。说「继续」。");
+  await expect(page.locator("[data-stopped]").getByText("unexpected frame (code 77)")).toBeVisible();
+});
+
+for (const width of [1440, 1066, 390]) {
+  test("额度用完写明几点恢复，原话放得回输入框 " + width, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.locator("input[type=file]").setInputFiles({ name: "值班表.txt", mimeType: "text/plain", buffer: Buffer.from("周一 甲") });
+    await expect(page.locator("[data-pending-attachments]")).toContainText("10 B");
+    const words = "整理值班手册 [FAKE:FAIL:quota_exhausted:7200:You've hit your usage limit]";
+    await send(page, words);
+    const notice = page.locator("[data-stopped]");
+    await expect(notice).toContainText(/没做完：额度用完了，约 (\d\d-\d\d )?\d\d:\d\d 恢复。等额度恢复后说「继续」，或者换个模型。/);
+    await capture(page, "quota-" + width);
+    const input = page.locator("textarea:visible");
+    await input.fill("再短一点");
+    await notice.getByRole("button", { name: "放回输入框" }).click();
+    await expect(input).toHaveValue("再短一点\n" + words);
+    await expect(input).toBeFocused();
+    await expect(page.locator("[data-pending-attachments]")).toContainText("值班表.txt");
+    await capture(page, "put-back-" + width);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+
+    // Said and done, the advice under the old failure is out of date.
+    await input.fill("换个说法再整理一遍");
+    await page.getByRole("button", { name: "发送消息" }).click();
+    await expect(page.getByText(/ack: 换个说法再整理一遍/)).toBeVisible();
+    await expect(notice).toContainText("没做完：额度用完了");
+    await expect(notice).not.toContainText("说「继续」");
+    await expect(notice.getByRole("button", { name: "放回输入框" })).toHaveCount(0);
+  });
+}
+
+// Stands in for Claude Code, which goes on where the first executor ran out.
+const claude = `#!${process.execPath}
+const args = process.argv.slice(2);
+if (args[0] !== "-p") process.exit(0);
+const line = (v) => console.log(JSON.stringify(v));
+line({ type: "system", subtype: "init", session_id: "cli-1" });
+line({ type: "assistant", message: { content: [{ type: "text", text: "第二家整理好了" }] } });
+line({ type: "result", is_error: false, result: "第二家整理好了", usage: { input_tokens: 1, output_tokens: 1 } });
+`;
+
+test.describe("换执行器", () => {
+  test.use({ claude });
+
+  const candidates = [{ harness: "fake" }, { harness: "cc" }];
+  const usedUp = "[FAKE:FAIL:quota_exhausted:7200:usage limit]";
+
+  for (const width of [1440, 390]) {
+    test("额度用完自动换一家，原话只出现一次，写明换了谁、为什么 " + width, async ({ page, request }) => {
+      await page.setViewportSize({ width, height: 844 });
+      expect((await request.put("/api/v1/tiers/workhorse", { data: { candidates, is_default: true } })).ok()).toBeTruthy();
+      await page.reload();
+      await send(page, "整理值班手册 " + usedUp);
+      for (const again of [false, true]) {
+        if (again) await page.reload();
+        await expect(page.getByText("第二家整理好了", { exact: true })).toBeVisible();
+        await expect(page.locator("[data-user-message]")).toHaveCount(1);
+        await expect(page.locator("[data-system-notice]").filter({ hasText: /被限流或额度用完了，改由 Claude Code（.+）接着做/ })).toHaveCount(1);
+        await expect(page.locator("[data-stopped]")).toContainText(/额度用完了，约 .+ 恢复。/);
+        await expect(page.locator("[data-stopped]")).not.toContainText("说「继续」");
+      }
+      await capture(page, "switched-" + width);
+    });
+  }
+
+  test("有一步不知道做没做成，就不换，写明是哪一步", async ({ page, request }) => {
+    expect((await request.put("/api/v1/tiers/workhorse", { data: { candidates, is_default: true } })).ok()).toBeTruthy();
+    await page.reload();
+    await send(page, "把改动推上去 [FAKE:PUSH] " + usedUp);
+    await expect(page.locator("[data-system-notice]")).toContainText(/没有自动换执行器：停下的时候「.*git push origin main.*」还没有结果，不知道做没做成/);
+    await expect(page.locator("[data-stopped]")).toContainText("等额度恢复后说「继续」");
+    const step = page.locator("[data-trace-disclosure]");
+    await expect(step.getByRole("button", { name: /执行了 1 条命令/ })).toContainText("结果不明");
+    await step.getByRole("button", { name: /执行了 1 条命令/ }).click();
+    await expect(step.locator("[data-trace-branch]")).toContainText(/结果不明.*git push origin main/);
+    await expect(page.getByText("第二家整理好了")).toHaveCount(0);
+    await capture(page, "unclear-step");
+  });
 });

@@ -92,6 +92,7 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 			payload := map[string]any{
 				"thread":              th,
 				"messages":            msgs,
+				"stops":               explainStops(msgs, newer || atWork(th)),
 				"older_messages":      older,
 				"newer_messages":      newer,
 				"session":             latestSess,

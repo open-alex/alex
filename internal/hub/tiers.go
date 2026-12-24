@@ -220,7 +220,7 @@ func (h *Hub) resolveTierCandidate(
 	if stay.NodeID == "" && overrideNode == "" && len(reqLabels) == 0 {
 		stay.NodeID = defaultNode(ctx, h, stay.CWD, "", among)
 	}
-	return h.resolveTierCandidateExcluding(ctx, tierID, overrideNode, overrideHarness, reqLabels, "", "", stay, among)
+	return h.resolveTierCandidateExcluding(ctx, tierID, overrideNode, overrideHarness, reqLabels, nil, stay, among)
 }
 
 func (h *Hub) resolveTierCandidateExcluding(
@@ -229,8 +229,7 @@ func (h *Hub) resolveTierCandidateExcluding(
 	overrideNode string,
 	overrideHarness domain.HarnessKind,
 	reqLabels map[string]string,
-	excludeNode domain.NodeID,
-	excludeHarness domain.HarnessKind,
+	fits func(domain.ModelCandidate, domain.Node) bool,
 	stay domain.Session,
 	among spots,
 ) (domain.Node, domain.ModelCandidate, bool, error) {
@@ -285,7 +284,11 @@ func (h *Hub) resolveTierCandidateExcluding(
 	// Pass 0: the executor a conversation is on, even in cooldown. No other knows what was said there.
 	// Pass 1: healthy / half_open (skip active cooldown circuit-broken pairs).
 	// Pass 2: allow even blocked pairs as last resort so requests don't silently dead-end.
-	for pass := range 3 {
+	passes := 3
+	if fits != nil {
+		passes = 2 // nobody asked for this one, so it does not go where it would not run
+	}
+	for pass := range passes {
 		for idx, cand := range candidates {
 			wantHarness := cand.Harness
 			if pass == 0 && (wantHarness != stay.Harness || cand.Model != stay.Model || canonicalEffort(cand.Effort) != stay.Effort) {
@@ -296,7 +299,7 @@ func (h *Hub) resolveTierCandidateExcluding(
 				if !allowed(cand, n) {
 					continue
 				}
-				if excludeNode != "" && n.ID == excludeNode && wantHarness == excludeHarness {
+				if fits != nil && !fits(cand, n) {
 					continue
 				}
 				if pass == 0 && n.ID != stay.NodeID || pass == 1 && h.circuit != nil && h.circuit.IsBlocked(n.ID, wantHarness) {

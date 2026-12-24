@@ -190,6 +190,7 @@ func (p *PiAdapter) execTurn(ctx context.Context, r *process, req protocol.Adapt
 				ev.Part = spoken.of(fmt.Sprint(message, ev.Part))
 			case "message", "usage":
 				message++
+				failedClass = "" // Pi has tried again and got through
 				if ev.Text != "" {
 					finalText = ev.Text
 					ev.Text = ""
@@ -219,7 +220,7 @@ func (p *PiAdapter) execTurn(ctx context.Context, r *process, req protocol.Adapt
 		if msg == "" {
 			msg = waitErr.Error()
 		}
-		p.emitError(req.SessionID, classifyPiError(0, strings.ReplaceAll(msg, req.ResumeRef, "")), msg)
+		p.emitError(req.SessionID, spokenStatus(msg), msg)
 		return
 	}
 	if finalText == "" {
@@ -260,7 +261,7 @@ func ParsePiStreamLine(sid domain.SessionID, model, line string) (ev *protocol.A
 			if why == "" {
 				why = "pi turn aborted"
 			}
-			return nil, true, true, classifyPiError(0, why), why
+			return nil, true, true, spokenStatus(why), why
 		}
 		var text strings.Builder
 		parts, _ := msg["content"].([]any)
@@ -367,24 +368,12 @@ func ParsePiStreamLine(sid domain.SessionID, model, line string) (ev *protocol.A
 		return nil, true, false, "", ""
 	case "error":
 		msg, _ := raw["message"].(string)
-		status := int(int64FromAny(raw["status"]))
-		return nil, true, true, classifyPiError(status, msg), msg
+		if status := int64FromAny(raw["status"]); status != 0 {
+			return nil, true, true, statusClass(status), msg
+		}
+		return nil, true, true, spokenStatus(msg), msg
 	}
 	return nil, false, false, "", ""
-}
-
-func classifyPiError(status int, msg string) domain.ErrorClass {
-	low := strings.ToLower(msg)
-	switch {
-	case status == 429 || strings.Contains(low, "429") || strings.Contains(low, "rate_limit") || strings.Contains(low, "rate limit") || strings.Contains(low, "quota"):
-		return domain.ErrRateLimit
-	case status == 401 || status == 403 || strings.Contains(low, "401") || strings.Contains(low, "unauthorized") || strings.Contains(low, "invalid api key"):
-		return domain.ErrAuthInvalid
-	case status >= 500 || strings.Contains(low, "503") || strings.Contains(low, "502") || strings.Contains(low, "500"):
-		return domain.ErrAPI5xx
-	default:
-		return domain.ErrProtocol
-	}
 }
 
 func stripSecretEnv(in []string) []string {

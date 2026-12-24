@@ -259,8 +259,8 @@ func TestStopOutranksApproval(t *testing.T) {
 	}
 }
 
-// The request and the record of the step leave the device with their keys
-// covered, and the device keeps no other copy. Claude goes on with its own, untouched input.
+// The request, the record of the step and why a helper failed leave the device with
+// their keys covered, and the device keeps no other copy. Claude goes on with its own, untouched input.
 func TestRequestLeavesTheDeviceMasked(t *testing.T) {
 	t.Parallel()
 	const key = "sk-ant-api03-0123456789abcdef"
@@ -273,6 +273,10 @@ func TestRequestLeavesTheDeviceMasked(t *testing.T) {
 	_, shown := hub.waitAsked()
 	if got := shown["args"].(map[string]any)["command"]; got != "curl -H 'x-api-key: [REDACTED]' https://example.com" {
 		t.Fatalf("shown: %v", got)
+	}
+	d.handleAdapterEvent(t.Context(), protocol.AdapterEvent{SessionID: "ses", Kind: "activity", ToolKind: protocol.ActivityHelperFailed, ErrorClass: domain.ErrProtocol, Text: "cannot read /Users/someone/.codex/auth.json with x-api-key: " + key})
+	if _, told := hub.event(protocol.EventActivityNote); told["text"] != "cannot read ~/.codex/auth.json with x-api-key: [REDACTED]" {
+		t.Fatalf("a helper failed: %v", told)
 	}
 	kept, err := d.journal.ListUnackedEvents(t.Context(), 0)
 	if err != nil {

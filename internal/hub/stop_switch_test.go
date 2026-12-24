@@ -2,7 +2,8 @@ package hub
 
 import (
 	"math/rand/v2"
-	"slices"
+	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -20,7 +21,8 @@ func atALimit(t *testing.T) (h *Hub, mac, laptop *stopDevice, cmd protocol.Dispa
 	laptop.drop()
 	laptop.looksUp = make(chan struct{})
 	laptop.connect()
-	if w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]string{{"harness": "cc"}}, "is_default": true}, nil); w.Code != 200 {
+	if w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]any{
+		{"harness": "fake", "allowed_node_ids": []string{"mac"}}, {"harness": "cc", "allowed_node_ids": []string{"laptop"}}}, "is_default": true}, nil); w.Code != 200 {
 		t.Fatalf("set the tier: %d %s", w.Code, w.Body)
 	}
 	mustSend(t, h, map[string]any{"prompt": "整理值班手册", "node": "mac", "tier": "workhorse", "cwd": "/work/site"})
@@ -69,16 +71,18 @@ func TestStopJustBeforeTheNextTurnIsQueued(t *testing.T) {
 	laptop.wait(protocol.MethodNodeWorkdirInfo, 1, &asked)
 	h.mu.Lock() // the next turn picks its directory under it
 	close(laptop.looksUp)
+	waiting := regexp.MustCompile(`sync\.\(\*Mutex\)\.Lock\(.*\n.*\n.*\(\*Hub\)\.startTurn\(`)
 	prepared := func() bool {
-		list, err := h.store.ListMessages(t.Context(), cmd.ThreadID, 100)
-		return err == nil && slices.ContainsFunc(list, func(m domain.Message) bool { return m.SenderID == "handoff" })
+		stacks := make([]byte, 4<<20)
+		return waiting.Match(stacks[:runtime.Stack(stacks, true)])
 	}
 	for end := time.Now().Add(3 * time.Second); !prepared() && time.Now().Before(end); {
 		time.Sleep(5 * time.Millisecond)
 	}
+	ready := prepared()
 	unsent, err := h.store.RequestStop(t.Context(), cmd.CommandID, time.Now())
 	h.mu.Unlock()
-	if err != nil || unsent || !prepared() {
+	if err != nil || unsent || !ready {
 		t.Fatalf("the stop did not land in between: %v %v", unsent, err)
 	}
 	waitForCondition(t, 3*time.Second, func() bool {

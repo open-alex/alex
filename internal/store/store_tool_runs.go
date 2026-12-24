@@ -134,6 +134,14 @@ func (s *Store) AttachToolRunsToMessage(ctx context.Context, sessionID domain.Se
 	return err
 }
 
+// AttachLaterToolRuns binds what helpers still did after the reply of a turn to
+// that reply. The next one would take it for its own.
+func (s *Store) AttachLaterToolRuns(ctx context.Context, commandID string) error {
+	_, err := s.writer.ExecContext(ctx, `UPDATE tool_runs SET message_id=r.id FROM instructions i JOIN messages r ON r.id=json_extract(i.item,'$.reply_message_id')
+ WHERE i.id=? AND tool_runs.session_id=r.session_id AND tool_runs.message_id='' AND tool_runs.started_at>=r.created_at`, commandID)
+	return err
+}
+
 func (s *Store) ListToolRunsBySession(ctx context.Context, sessionID domain.SessionID, limit int) ([]domain.ToolRun, error) {
 	if limit <= 0 {
 		limit = 200
@@ -177,6 +185,30 @@ func (s *Store) ListToolRunsByThread(ctx context.Context, threadID domain.Thread
 		 ORDER BY rtrim(started_at,'Z'),ordinal`,
 		string(threadID), limit,
 	)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	return scanToolRuns(rows)
+}
+
+// onlyLooks picks the steps that leave everything as it was, by the kind of tool
+// the executor named. One that is not in here may have done anything.
+const onlyLooks = `(kind='thinking' OR kind='file' AND tool IN ('Read','Glob')
+ OR kind='search' AND tool IN ('Grep','WebSearch','WebFetch','web_search','grep_search','search_web'))`
+
+// LastStep marks how far the record of a session's steps goes.
+func (s *Store) LastStep(ctx context.Context, id domain.SessionID) (mark int64, err error) {
+	err = s.reader.QueryRowContext(ctx, `SELECT COALESCE(MAX(rowid),0) FROM tool_runs WHERE session_id=?`, id).Scan(&mark)
+	return mark, err
+}
+
+// ActsAfter lists what a session did after a mark, except for what only looked.
+func (s *Store) ActsAfter(ctx context.Context, id domain.SessionID, mark int64) ([]domain.ToolRun, error) {
+	rows, err := s.reader.QueryContext(ctx,
+		`SELECT id, session_id, thread_id, message_id, kind, tool, target,
+		        input_preview, output_preview, status, duration_ms, started_at, completed_at,COALESCE(progress_before,''),progress_before IS NULL
+		 FROM tool_runs WHERE session_id=? AND rowid>? AND NOT `+onlyLooks+` ORDER BY rowid`, id, mark)
 	if err != nil {
 		return nil, err
 	}

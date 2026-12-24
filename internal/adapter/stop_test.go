@@ -354,7 +354,7 @@ echo '{"method":"turn/completed","params":{"turn":{"id":"tu","status":"completed
 func TestStopReachesTheTurnStartedRightAfterAnother(t *testing.T) {
 	t.Parallel()
 	for name, failure := range map[string]string{
-		"cc":  `{"type":"result","is_error":true,"result":"HTTP 503"}`,
+		"cc":  `{"type":"result","is_error":true,"api_error_status":503,"result":"HTTP 503"}`,
 		"agy": `{"event":"result","result":{"status":"ERROR","error":"HTTP 503"}}`,
 		"pi":  `{"type":"error","status":503,"message":"HTTP 503"}`,
 	} {

@@ -425,3 +425,220 @@ func TestMissionRemembersWhereItWasTold(t *testing.T) {
 		}
 	}
 }
+
+// A goal that is done does not keep the owner from talking on. What waited in
+// line goes out after a restart, as it would have without one.
+func TestWordsInLineAfterTheGoalIsClosed(t *testing.T) {
+	for _, tc := range []struct {
+		status domain.MissionStatus
+		before bool // it was closed before they were said
+		goes   bool
+	}{{domain.MissionCompleted, true, true}, {domain.MissionArchived, true, true}, {domain.MissionCompleted, false, true}, {domain.MissionBlocked, false, false}} {
+		t.Run(fmt.Sprint(tc.status, tc.before), func(t *testing.T) {
+			t.Parallel()
+			h, mac := ownerDesk(t)
+			if err := setDeviceTurns(t.Context(), h, mac.id, 1); err != nil {
+				t.Fatal(err)
+			}
+			a := chat(t, h, "整理值班手册", map[string]string{"harness": "cc"})
+			mac.done(mac.dispatched(1))
+			th, err := h.store.GetThread(t.Context(), a.ThreadID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			m, _, err := h.store.CreateLinkedMission(t.Context(), domain.Mission{AgentID: th.AgentID, Title: "值班手册"}, "值班手册", nil, nil, "owner", "", a.ThreadID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			turn := func() {
+				if err := h.store.UpdateMissionStatus(t.Context(), m.ID, tc.status); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.before {
+				turn()
+			}
+			chat(t, h, "别的事占着", map[string]string{"harness": "cc"})
+			busy := mac.dispatched(2)
+			if res := tell(t, h, a.ThreadID, "再说说排班的规矩", nil); !res.Queued {
+				t.Fatalf("not in line: %+v", res)
+			}
+			if !tc.before {
+				turn()
+			}
+			h = rebootHub(t, h, mac, busy.SessionID)
+			mac.rest(2)
+			if !tc.goes {
+				waitForCondition(t, 3*time.Second, func() bool { return h.AtRest(t.Context(), a.ThreadID) }, "the words to be given up")
+				mac.noMore(2)
+				return
+			}
+			if cmd := mac.dispatched(3); cmd.ThreadID != a.ThreadID || cmd.UserPrompt != "再说说排班的规矩" {
+				t.Fatalf("%+v", cmd)
+			}
+		})
+	}
+}
+
+// What a scheduled task was to do for a goal is not done once that is closed,
+// whether it stands in line by then or only comes due after that.
+func TestAScheduledTaskOfAClosedGoalDoesNotRun(t *testing.T) {
+	for _, status := range []domain.MissionStatus{domain.MissionCompleted, domain.MissionArchived} {
+		for _, restart := range []bool{false, true} {
+			t.Run(fmt.Sprint(status, restart), func(t *testing.T) {
+				t.Parallel()
+				h, mac := ownerDesk(t)
+				if err := setDeviceTurns(t.Context(), h, mac.id, 1); err != nil {
+					t.Fatal(err)
+				}
+				a := chat(t, h, "整理值班手册", map[string]string{"harness": "cc"})
+				mac.done(mac.dispatched(1))
+				th, err := h.store.GetThread(t.Context(), a.ThreadID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				m, _, err := h.store.CreateLinkedMission(t.Context(), domain.Mission{AgentID: th.AgentID, Title: "值班手册"}, "值班手册", nil, nil, "owner", "", a.ThreadID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				chat(t, h, "别的事占着", map[string]string{"harness": "cc"})
+				busy := mac.dispatched(2)
+				task, err := h.store.CreateTrigger(t.Context(), domain.Trigger{MissionID: m.ID, AgentID: th.AgentID, Name: "巡检", Kind: "event", EventTopic: "x", Prompt: "把手册发出去", Tier: "workhorse", CoalesceKey: "手册", Enabled: true})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, _, err := h.FireTriggerByID(t.Context(), task.ID); err != nil {
+					t.Fatal(err)
+				}
+				runs, err := h.store.LiveTurns(t.Context(), "")
+				if err != nil || len(runs) != 2 || runs[1].State != "queued" {
+					t.Fatalf("not in line: %+v %v", runs, err)
+				}
+				run := runs[1].Item.ThreadID
+				counted := func(want int) {
+					t.Helper()
+					if tr, err := h.store.GetTrigger(t.Context(), task.ID); err != nil || tr.RunCount != want {
+						t.Errorf("it says it ran %d times, want %d (%v)", tr.RunCount, want, err)
+					}
+				}
+				counted(1)
+				if err := h.store.UpdateMissionStatus(t.Context(), m.ID, status); err != nil {
+					t.Fatal(err)
+				}
+				if restart {
+					h = rebootHub(t, h, mac, busy.SessionID)
+				}
+				mac.rest(2)
+				mac.done(busy)
+				waitForCondition(t, 5*time.Second, func() bool { return h.AtRest(t.Context(), run) }, "the run to be settled")
+				if v := openThread(t, h, run); v.Thread.Status != "interrupted" || !strings.Contains(v.said(), "「值班手册」已经结束，这一轮没有做") {
+					t.Errorf("%s: %s", v.Thread.Status, v.said())
+				}
+				counted(0)
+
+				before := threadCount(t, h)
+				_, waits, err := h.FireTriggerByID(t.Context(), task.ID)
+				if waits || err == nil || !strings.Contains(err.Error(), "「值班手册」已经结束，它的定时任务不再执行") {
+					t.Errorf("fired after that: %v, waits: %v", err, waits)
+				}
+				if after := threadCount(t, h); after != before {
+					t.Errorf("%d conversations, %d before", after, before)
+				}
+				counted(0)
+				// The owner himself may talk on there.
+				if res := tell(t, h, run, "那就这样", nil); res.Queued {
+					t.Fatalf("%+v", res)
+				}
+				if cmd := mac.dispatched(3); cmd.UserPrompt != "那就这样" {
+					t.Fatalf("%q reached the device", cmd.UserPrompt)
+				}
+			})
+		}
+	}
+}
+
+// Nor does it count if the owner stops it while it waits in line.
+func TestAScheduledTaskStoppedInLineDoesNotCount(t *testing.T) {
+	t.Parallel()
+	h, mac := ownerDesk(t)
+	if err := setDeviceTurns(t.Context(), h, mac.id, 1); err != nil {
+		t.Fatal(err)
+	}
+	a := chat(t, h, "别的事占着", map[string]string{"harness": "cc"})
+	busy := mac.dispatched(1)
+	th, err := h.store.GetThread(t.Context(), a.ThreadID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, err := h.store.CreateTrigger(t.Context(), domain.Trigger{AgentID: th.AgentID, Name: "巡检", Kind: "event", EventTopic: "x", Prompt: "看一遍值班手册", Tier: "workhorse", Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	counts := func(want int) {
+		t.Helper()
+		if tr, err := h.store.GetTrigger(t.Context(), task.ID); err != nil || tr.RunCount != want {
+			t.Errorf("it says it ran %d times, want %d (%v)", tr.RunCount, want, err)
+		}
+	}
+	for ran := range 2 {
+		if _, _, err := h.FireTriggerByID(t.Context(), task.ID); err != nil {
+			t.Fatal(err)
+		}
+		counts(ran + 1)
+		runs, err := h.store.LiveTurns(t.Context(), "")
+		if err != nil || len(runs) != 2 || runs[1].State != "queued" {
+			t.Fatalf("not in line: %+v %v", runs, err)
+		}
+		if ran == 0 {
+			mac.done(busy)
+			busy = mac.dispatched(2) // the first run is under way and stays counted
+			continue
+		}
+		run := runs[1].Item.ThreadID
+		mustStop(t, h, run, "")
+		counts(1)
+		// What the owner says there himself is no run.
+		if res := tell(t, h, run, "那就明天再看", nil); !res.Queued {
+			t.Fatalf("%+v", res)
+		}
+		mustStop(t, h, run, "")
+		counts(1)
+		mac.noMore(2)
+	}
+}
+
+// A scheduled task was at work until the limit of its account. Whoever takes over
+// waits in line and never gets to it. The task ran once all the same.
+func TestAScheduledTaskCountsAlthoughNobodyFinishesIt(t *testing.T) {
+	t.Parallel()
+	h, mac := ownerDesk(t)
+	if w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]string{{"harness": "cc"}, {"harness": "fake"}}, "is_default": true}, nil); w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	if err := setDeviceTurns(t.Context(), h, mac.id, 1); err != nil {
+		t.Fatal(err)
+	}
+	ag, _, err := h.EnsureDefaults(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, err := h.store.CreateTrigger(t.Context(), domain.Trigger{AgentID: ag.ID, Name: "巡检", Kind: "event", EventTopic: "x", Prompt: "看一遍值班手册", Tier: "workhorse", Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := h.FireTriggerByID(t.Context(), task.ID); err != nil {
+		t.Fatal(err)
+	}
+	run := mac.dispatched(1)
+	mac.works(run, "cli-1")
+	chat(t, h, "别的事排着", map[string]string{"harness": "cc"}) // gets the free place first
+	mac.event(run.SessionID, protocol.EventSessionError, ending(run, map[string]any{"error_class": domain.ErrRateLimit, "message": "429"}))
+	waitForCondition(t, 3*time.Second, func() bool {
+		turns, err := h.store.LiveTurns(t.Context(), run.ThreadID)
+		return err == nil && len(turns) == 1 && turns[0].State == "queued" && turns[0].Item.SessionID != run.SessionID
+	}, "somebody else to wait in line with it")
+	mustStop(t, h, run.ThreadID, "")
+	if tr, err := h.store.GetTrigger(t.Context(), task.ID); err != nil || tr.RunCount != 1 {
+		t.Errorf("it says it ran %d times (%v)", tr.RunCount, err)
+	}
+}
