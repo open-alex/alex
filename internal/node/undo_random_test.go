@@ -22,7 +22,8 @@ type chaos struct {
 	*rand.Rand
 	t         *testing.T
 	repo, out string
-	n         int
+	n, more   int  // how much else there is to do
+	prints    bool // what a filter keeps from Git
 	did       []string
 }
 
@@ -40,7 +41,10 @@ func (c *chaos) there() string {
 	for _, dir := range []string{c.repo, c.out} {
 		_ = filepath.WalkDir(dir, func(path string, e fs.DirEntry, err error) error {
 			if e.Name() == ".git" {
-				return fs.SkipDir
+				if e.IsDir() {
+					return fs.SkipDir
+				}
+				return nil // the one of a copy is a file, and the rest of the directory is wanted
 			}
 			if err == nil && path != dir && path != c.repo+"/sub" && path != c.repo+"/sub/a" && path != c.repo+"/sub/.gitignore" {
 				all = append(all, path)
@@ -48,12 +52,24 @@ func (c *chaos) there() string {
 			return nil
 		})
 	}
+	if len(all) == 0 {
+		return filepath.Join(c.repo, "a")
+	}
 	return c.file(all...)
 }
 
 func (c *chaos) text() []byte {
 	c.n++
 	return fmt.Appendf(nil, "%d %s", c.n, strings.Repeat("x", c.IntN(3)*40))
+}
+
+func appendTo(name string, text []byte) error {
+	f, err := os.OpenFile(name, os.O_APPEND|os.O_WRONLY, 0) // #nosec G304 -- of a test
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(text)
+	return errors.Join(err, f.Close())
 }
 
 // act does one thing. That it may not work out is part of it.
@@ -72,7 +88,11 @@ func (c *chaos) act() {
 	}
 	var what string
 	var err error
-	switch c.IntN(16) {
+	kind := c.IntN(16 + c.more)
+	if c.prints && c.IntN(4) == 0 {
+		kind = 21
+	}
+	switch kind {
 	case 0, 1, 2:
 		what, err = "write", os.WriteFile(to, c.text(), 0o644) // #nosec G306 -- of a test
 	case 3:
@@ -106,6 +126,36 @@ func (c *chaos) act() {
 		what, err = "ignore", os.WriteFile(filepath.Join(c.repo, ".gitignore"), []byte(c.file(rules...)), 0o644) // #nosec G306 -- of a test
 	case 15:
 		what, err = "commit", run("sh", "-c", "cd '"+c.repo+"' && "+commitAll)
+	case 16:
+		if base := filepath.Base(from); base != ".gitignore" {
+			to = filepath.Join(filepath.Dir(from), strings.ToUpper(base[:1])+base[1:])
+		}
+		what, err = "in other letters", os.Rename(from, to)
+	case 17:
+		what, err = "add by force", run("git", "-C", c.repo, "add", "-f", "--", from)
+	case 18:
+		what, err = "append", appendTo(from, c.text())
+	case 19:
+		what, err = "take the place of what is there", os.RemoveAll(from)
+		if err == nil && isDir(filepath.Dir(from)) {
+			if err = os.Mkdir(from, 0o755); err == nil { // #nosec G301 -- of a test
+				err = os.WriteFile(filepath.Join(from, "in"), c.text(), 0o644) // #nosec G306 -- of a test
+			}
+		}
+	case 20:
+		if to = filepath.Join(c.repo, c.file("d", "nest")); isDir(to) {
+			what, err = "a repository", run("sh", "-c", "cd '"+to+"' && git init -q && "+commitAll)
+		} else {
+			what, err = "a new repository", run("sh", "-c", "git init -q '"+to+"' && echo n > '"+to+"/n'")
+		}
+	case 21:
+		for range 30 {
+			if info, e := os.Lstat(from); e == nil && info.Mode().IsRegular() && strings.HasPrefix(from, c.repo) {
+				break
+			}
+			from = c.there()
+		}
+		what, err = "print", run("sh", "-c", `[ -f "$1" ] && printf out:$2 >> "$1" && touch -t 200109090146 "$1" && cd "$3" && git add -- "$1"`, "sh", from, strconv.Itoa(c.IntN(1000)), c.repo)
 	}
 	short := strings.NewReplacer(c.repo, "REPO", c.out, "OUT")
 	c.did = append(c.did, short.Replace(fmt.Sprintf("%s %s -> %s: %v", what, from, to, err)))

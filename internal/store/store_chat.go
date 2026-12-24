@@ -288,6 +288,36 @@ func (s *Store) GetLatestSessionByThread(ctx context.Context, threadID domain.Th
 	return s.GetSession(ctx, domain.SessionID(id))
 }
 
+// CopiesOfThread returns, for each directory of its own that a conversation still
+// has, the last session that worked there, the latest one first.
+func (s *Store) CopiesOfThread(ctx context.Context, threadID domain.ThreadID) (out []domain.Session, err error) {
+	rows, err := s.reader.QueryContext(ctx, `SELECT id FROM sessions WHERE thread_id=? AND worktree_path<>'' ORDER BY rtrim(created_at,'Z') DESC, rowid DESC`, string(threadID))
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	for rows.Next() && err == nil {
+		var id string
+		err = rows.Scan(&id)
+		ids = append(ids, id)
+	}
+	if err = errors.Join(err, rows.Err(), rows.Close()); err != nil {
+		return nil, err
+	}
+	seen := map[[2]string]bool{}
+	for _, id := range ids {
+		sess, err := s.GetSession(ctx, domain.SessionID(id))
+		if err != nil {
+			return nil, err
+		}
+		if where := [2]string{string(sess.NodeID), sess.WorktreePath}; !seen[where] {
+			seen[where] = true
+			out = append(out, sess)
+		}
+	}
+	return out, nil
+}
+
 func (s *Store) CreateSession(ctx context.Context, sess domain.Session) (domain.Session, error) {
 	if sess.ID == "" {
 		sess.ID = domain.SessionID(domain.NewID("ses"))

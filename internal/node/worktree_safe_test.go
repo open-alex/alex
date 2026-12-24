@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -47,30 +48,17 @@ func said(err error) string {
 
 const withSub = `git init -q -b main ../lib; (cd ../lib; echo lib > lib; git add lib; git commit -qm lib); git -c protocol.file.allow=always submodule --quiet add ../lib lib; `
 
-// Whatever would be lost or left half done is refused before anything moves,
-// in the repository and in the directory of the conversation.
+// In the middle of something, or when more would go than he has been told, nothing
+// moves, in the repository and in the directory of the conversation.
 func TestMergeRefusesWhatWouldBeLost(t *testing.T) {
 	t.Parallel()
 	const work = "echo done > main.txt; git commit -qam work; "
 	for name, c := range map[string]struct{ first, own, repo, says string }{
-		"an ignored file of the owner's":                  {own: "echo TOKEN=theirs > .env; git add -f .env; git commit -qm env", repo: "echo TOKEN=mine > .env", says: ".env"},
-		"an ignored directory of the owner's":             {own: "echo x > out; git add -f out; git commit -qm out", repo: "mkdir out; echo mine > out/report", says: "out"},
-		"a file where a directory is to be":               {own: "mkdir cache; echo x > cache/x; git add cache; git commit -qm cache", repo: "echo cache >> .git/info/exclude; echo mine > cache", says: "cache"},
-		"an ignored file, by one not committed":           {own: "echo '!.env' >> .gitignore; echo TOKEN=theirs > .env", repo: "echo TOKEN=mine > .env", says: ".env"},
-		"nobody would hold the commit":                    {own: work, repo: "git checkout -q --detach", says: "分支"},
-		"the repository is in the middle of a rebase":     {first: conflicts, own: work, repo: "git rebase theirs >/dev/null 2>&1; true", says: "变基"},
-		"the repository is in the middle of a merge":      {first: conflicts, own: work, repo: "git merge theirs >/dev/null 2>&1; git checkout -q HEAD -- . ; true", says: "合并"},
-		"the directory is in the middle of a rebase":      {first: conflicts, own: "git rebase theirs >/dev/null 2>&1; true", says: "变基"},
-		"commits of a repository inside":                  {first: withSub, own: "git -c protocol.file.allow=always submodule --quiet update --init; cd lib; echo more > lib; git commit -qam more; cd ..; git add lib; git commit -qm lib", says: "lib"},
-		"edits in a repository inside":                    {first: withSub, own: "git -c protocol.file.allow=always submodule --quiet update --init; echo more > lib/lib; " + work, says: "lib"},
-		"another repository made there":                   {own: "git init -q nested; cd nested; echo x > x; git add x; git commit -qm x", says: "nested"},
-		"the owner has not committed yet, and hides that": {own: work, repo: "git config status.showUntrackedFiles no; echo mine > mine.txt", says: "没提交"},
-		"what Git ignored, and nobody was asked about":    {own: work + "mkdir out; echo report > out/report.html", says: "out/"},
-		"an edit Git was told to take no notice of":       {own: "echo x > new.txt; git add new.txt; git commit -qm new; git update-index --assume-unchanged main.txt; echo done > main.txt", says: "main.txt"},
-		"an edit Git was told to leave out":               {own: "echo x > new.txt; git add new.txt; git commit -qm new; git update-index --skip-worktree main.txt; echo done > main.txt", says: "main.txt"},
-		"such an edit of the owner's, to be written over": {own: work, repo: "git update-index --assume-unchanged main.txt; echo mine > main.txt", says: "main.txt"},
-		"one he has Git leave out":                        {own: work, repo: "git update-index --skip-worktree main.txt; echo mine > main.txt", says: "main.txt"},
-		"such an edit in a repository inside":             {first: withSub, own: "git -c protocol.file.allow=always submodule --quiet update --init; cd lib; git update-index --assume-unchanged lib; echo more > lib; cd ..; " + work, says: "lib"},
+		"the repository is in the middle of a rebase":  {first: conflicts, own: work, repo: "git rebase theirs >/dev/null 2>&1; true", says: "变基"},
+		"the repository is in the middle of a merge":   {first: conflicts, own: work, repo: "git merge theirs >/dev/null 2>&1; git checkout -q HEAD -- . ; true", says: "合并"},
+		"the directory is in the middle of a rebase":   {first: conflicts, own: "git rebase theirs >/dev/null 2>&1; true", says: "变基"},
+		"what Git ignored, and nobody was asked about": {own: work + "mkdir out; echo report > out/report.html", says: "out/"},
+		"a file of the owner's is to go":               {first: "echo x > old.txt", own: work + "git rm -q old.txt", says: "old.txt"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -80,7 +68,7 @@ func TestMergeRefusesWhatWouldBeLost(t *testing.T) {
 			repo, own := look(t, o.RepoRoot), look(t, o.WorktreePath)
 			head, _ := gitRun(t.Context(), o.RepoRoot, "rev-parse", "HEAD")
 			res, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, "")
-			if err == nil || !strings.Contains(err.Error(), c.says) || res.MergedCommit || res.Cleaned {
+			if err == nil || !strings.Contains(err.Error(), c.says) || len(res.Files) > 0 || res.Cleaned {
 				t.Errorf("%+v, says %q, want %q", res, said(err), c.says)
 			}
 			wantOnly(t, nil, repo, look(t, o.RepoRoot), nil)
@@ -96,6 +84,76 @@ func TestMergeRefusesWhatWouldBeLost(t *testing.T) {
 	}
 }
 
+// What does not go is named, with the reason. The rest goes, the owner's files are
+// what they were, and the directory of the conversation stays as it is.
+func TestMergeLeavesWhatDoesNotGo(t *testing.T) {
+	t.Parallel()
+	const work = "echo done > main.txt; git commit -qam work; "
+	const main = "main.txt"
+	for name, c := range map[string]struct{ first, own, repo, left, why, goes string }{
+		"an ignored file of the owner's":                  {own: "echo TOKEN=theirs > .env; git add -f .env; git commit -qm env", repo: "echo TOKEN=mine > .env", left: ".env", why: "另外的文件"},
+		"an ignored directory of the owner's":             {own: "echo x > out; git add -f out; git commit -qm out", repo: "mkdir out; echo mine > out/report", left: "out", why: "另外的文件或目录"},
+		"a file where a directory is to be":               {own: "mkdir cache; echo x > cache/x; git add cache; git commit -qm cache", repo: "echo cache >> .git/info/exclude; echo mine > cache", left: "cache/x", why: "换成了别的"},
+		"an ignored file, by one not committed":           {own: "echo '!.env' >> .gitignore; echo TOKEN=theirs > .env", repo: "echo TOKEN=mine > .env", left: ".env", why: "另外的文件", goes: ".gitignore"},
+		"commits of a repository inside":                  {first: withSub, own: "git -c protocol.file.allow=always submodule --quiet update --init; cd lib; echo more > lib; git commit -qam more; cd ..; git add lib; git commit -qm lib; " + work, left: "lib", why: "另一个仓库", goes: main},
+		"another repository made there":                   {own: "git init -q nested; cd nested; echo x > x; git add x; git commit -qm x; cd ..; " + work, left: "nested/", why: "另一个仓库", goes: main},
+		"and it has no commit yet":                        {own: "git init -q nested; echo x > nested/x; " + work, left: "nested/", why: "另一个仓库", goes: main},
+		"a directory of his is one by now":                {first: "mkdir d; echo a > d/a; ", own: "(cd d; git init -q; echo x >> a; git add a; git commit -qm x); " + work, left: "d/", why: "另一个仓库", goes: "d/a main.txt"},
+		"and what he had there is gone":                   {first: "mkdir d; echo a > d/a; ", own: "cd d; git init -q; git add a; git commit -qm x; mv a .env; git add -A; git commit -qm y; cd ..; " + work, left: "d/", why: "另一个仓库", goes: "d/a main.txt"},
+		"a file in the place of a repository inside":      {first: withSub, own: "echo x > lib/x; " + work, left: "lib/x", why: "另一个仓库", goes: main},
+		"an edit of the owner's Git takes no notice of":   {own: work + "echo x > new.txt", repo: "git update-index --assume-unchanged main.txt; echo mine > main.txt", left: main, why: "同一处", goes: "new.txt"},
+		"one he has Git leave out":                        {own: work + "echo x > new.txt", repo: "git update-index --skip-worktree main.txt; echo mine > main.txt", left: main, why: "同一处", goes: "new.txt"},
+		"he has thrown it away":                           {own: work, repo: "git rm -q main.txt", left: main, why: "已经没有这个文件"},
+		"he has changed what is to go":                    {own: "git rm -q main.txt; echo x > new.txt", repo: "echo mine > main.txt", left: main, why: "同一处", goes: "new.txt"},
+		"the new name is taken":                           {own: "git mv main.txt second.txt; echo x > new.txt", repo: "echo mine > second.txt", left: "second.txt", why: "另外的文件", goes: "new.txt"},
+		"a directory for a file, and the directory stays": {first: "mkdir d; echo a > d/a; echo b > d/b", own: "git rm -rq d; echo x > d; echo x > new.txt", repo: "echo mine > d/mine", left: "d", why: "另外的文件或目录", goes: "new.txt"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			o := newOwnDir(t, c.first)
+			o.own(c.own)
+			o.repo(c.repo)
+			repo, own := look(t, o.RepoRoot), look(t, o.WorktreePath)
+			head, _ := gitRun(t.Context(), o.RepoRoot, "rev-parse", "HEAD")
+			diff, err := DiffWorktree(t.Context(), o.WorktreeRecord)
+			if err != nil || !slices.Contains(diff.Clash, c.left) || !strings.Contains(diff.Why[c.left], c.why) {
+				t.Errorf("announces %q %q, %v", diff.Clash, diff.Why, err)
+			}
+			res, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, diff.Key)
+			if err != nil || res.Cleaned || !slices.Equal(res.Left, diff.Clash) || strings.Join(res.Files, " ") != c.goes {
+				t.Errorf("%+v, %v", res, err)
+			}
+			if c.goes != "" {
+				now := look(t, o.RepoRoot)
+				maps.DeleteFunc(now, func(name, is string) bool {
+					return is == "empty directory" && isDir(filepath.Join(o.WorktreePath, name))
+				})
+				wantOnly(t, own, repo, now, strings.Fields(c.goes))
+			} else {
+				wantOnly(t, nil, repo, look(t, o.RepoRoot), nil)
+			}
+			wantOnly(t, nil, own, look(t, o.WorktreePath), nil)
+			if now, _ := gitRun(t.Context(), o.RepoRoot, "rev-parse", "HEAD"); now != head {
+				t.Error("the repository has moved on")
+			}
+		})
+	}
+	// All of it goes, and still something is nowhere else.
+	for name, edit := range map[string]string{"an edit": "echo more > lib", "one Git takes no notice of": "git update-index --assume-unchanged lib; echo more > lib"} {
+		t.Run(name+" in a repository inside", func(t *testing.T) {
+			t.Parallel()
+			o := newOwnDir(t, withSub)
+			o.own("git -c protocol.file.allow=always submodule --quiet update --init; cd lib; " + edit + "; cd ..; " + work)
+			own := look(t, o.WorktreePath)
+			res, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, "")
+			if err != nil || res.Cleaned || len(res.Left) > 0 || !slices.Equal(res.Files, []string{main}) || !strings.Contains(res.Problem, "lib") {
+				t.Errorf("%+v, %v", res, err)
+			}
+			wantOnly(t, nil, own, look(t, o.WorktreePath), nil)
+		})
+	}
+}
+
 const conflicts = `git add -A; git commit -qm start; git checkout -qb theirs; echo theirs > main.txt; git commit -qam theirs; git checkout -q main; echo ours > main.txt; `
 
 func TestMergeBringsOverAllThereIs(t *testing.T) {
@@ -105,6 +163,9 @@ func TestMergeBringsOverAllThereIs(t *testing.T) {
 		"whatever a diff is like":      {repo: "git config diff.noprefix true; git config diff.context 0; git config status.showUntrackedFiles no"},
 		"after the repository went on": {repo: "echo more > more.txt; git add more.txt; git commit -qm more"},
 		"what Git was told to take no notice of, and nobody changed": {own: "git update-index --assume-unchanged .gitignore; git update-index --skip-worktree new.txt; touch new.txt"},
+		"what Git was told to take no notice of":                     {own: "git update-index --assume-unchanged .gitignore; git update-index --skip-worktree new.txt; echo '# more' >> .gitignore; echo more > new.txt"},
+		"nobody would hold a commit":                                 {repo: "git checkout -q --detach"},
+		"with something of the owner's not committed":                {repo: "echo more > more.txt; git config status.showUntrackedFiles no"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -114,19 +175,32 @@ func TestMergeBringsOverAllThereIs(t *testing.T) {
 sed s/^9$/nine/ long.txt > x; mv x long.txt; printf 'a\0c' > data.bin; rm main.txt
 ln -s long.txt link; ln -s nowhere dangling; echo key > key; chmod 600 key; echo run > run; chmod +x run; mkdir -p 'a b'; echo 一 > 'a b/说明.md'` + "\n" + c.own)
 			want := look(t, o.WorktreePath)
-			res, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, "")
-			if err != nil || !res.MergedCommit || !res.AppliedPatch || !res.Cleaned || res.Problem != "" {
+			log, _ := gitRun(t.Context(), o.RepoRoot, "log", "--format=%H")
+			diff, err := DiffWorktree(t.Context(), o.WorktreeRecord)
+			if err != nil || !slices.Equal(diff.Less, []string{"main.txt"}) || diff.AheadCommits != 1 {
+				t.Fatalf("announces %q and %d commits, %v", diff.Less, diff.AheadCommits, err)
+			}
+			res, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, diff.Key)
+			if err != nil || !res.Cleaned || res.Problem != "" || res.Commits != 1 || !slices.Equal(res.Less, []string{"main.txt"}) {
 				t.Fatalf("%+v, %v", res, err)
+			}
+			if b, err := os.ReadFile(filepath.Join(res.Aside, "main.txt")); string(b) != "base\n" {
+				t.Errorf("what he had of it is not kept: %q %v", b, err)
 			}
 			got := look(t, o.RepoRoot)
 			delete(got, "more.txt")
 			wantOnly(t, nil, want, got, nil)
+			staged, _ := gitRun(t.Context(), o.RepoRoot, "diff", "--cached", "--name-only")
+			if now, _ := gitRun(t.Context(), o.RepoRoot, "log", "--format=%H"); now != log || staged != "" {
+				t.Errorf("committed for him, or staged %q", staged)
+			}
 		})
 	}
 }
 
 // A filter may keep something from Git, such as what a notebook has printed. It
-// comes along with no merge.
+// comes along with a file that has changed for Git too, and otherwise it is told
+// of and the directory stays.
 const strips = `git config filter.strip.clean 'sed /^out:/d'; git config filter.strip.smudge cat; `
 
 func TestMergeKeepsWhatAFilterTakesOut(t *testing.T) {
@@ -135,9 +209,9 @@ func TestMergeKeepsWhatAFilterTakesOut(t *testing.T) {
 	for name, c := range map[string]struct{ first, own, file, merged string }{
 		"nothing else has changed": {own: "echo out: 1 >> a.ipynb", merged: "code\n"},
 		"and Git has seen it":      {own: "echo out: 1 >> a.ipynb; git add a.ipynb", merged: "code\n"},
-		"the code has changed too": {own: "printf 'more\nout: 1\n' >> a.ipynb", merged: "code\nmore\n"},
-		"it is committed":          {own: "printf 'more\nout: 1\n' >> a.ipynb; git commit -qam more", merged: "code\nmore\n"},
-		"the file is new":          {own: "mkdir 'a b'; printf 'new\nout: 1\n' > 'a b/新.ipynb'", file: "a b/新.ipynb", merged: "new\n"},
+		"the code has changed too": {own: "printf 'more\nout: 1\n' >> a.ipynb", merged: "code\nmore\nout: 1\n"},
+		"it is committed":          {own: "printf 'more\nout: 1\n' >> a.ipynb; git commit -qam more", merged: "code\nmore\nout: 1\n"},
+		"the file is new":          {own: "mkdir 'a b'; printf 'new\nout: 1\n' > 'a b/新.ipynb'", file: "a b/新.ipynb", merged: "new\nout: 1\n"},
 		"the rule is not in a commit": {first: strips + "echo '*.ipynb filter=strip' > .git/info/attributes; echo code > a.ipynb; ",
 			own: "echo out: 1 >> a.ipynb; git add a.ipynb", merged: "code\n"},
 		"in a repository inside": {first: withSub, own: "git -c protocol.file.allow=always submodule --quiet update --init; cd lib; " + strips +
@@ -148,12 +222,17 @@ func TestMergeKeepsWhatAFilterTakesOut(t *testing.T) {
 			o, file := newOwnDir(t, cmp.Or(c.first, tracked)), cmp.Or(c.file, "a.ipynb")
 			o.own(c.own)
 			own := look(t, o.WorktreePath)
+			text, _ := os.ReadFile(filepath.Join(o.WorktreePath, file))
+			all := string(text) == c.merged
 			res, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, "")
-			if err != nil || res.Cleaned || !strings.Contains(res.Problem, file) {
+			if err != nil || res.Cleaned != all || strings.Contains(res.Problem, file) == all {
 				t.Errorf("%+v, %v", res, err)
 			}
 			if got, _ := os.ReadFile(filepath.Join(o.RepoRoot, file)); string(got) != c.merged {
 				t.Errorf("the repository has %q", got)
+			}
+			if all {
+				return
 			}
 			err = CleanWorktree(t.Context(), o.WorktreeRecord, false, "")
 			if err == nil || !strings.Contains(err.Error(), file) {
@@ -196,10 +275,10 @@ func TestMergeKeepsWhatAFilterTookOutBefore(t *testing.T) {
 						t.Parallel()
 						o := newOwnDir(t, strips+"echo '*.ipynb filter=strip' > .gitattributes; echo code > a.ipynb; ")
 						o.own("printf '" + c.text + "' > " + c.file + "; sleep 1.2; " + add)
-						if res, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, ""); err != nil || res.Cleaned || !strings.Contains(res.Problem, c.file) {
+						if res, err := MergeWorktree(t.Context(), o.WorktreeRecord, true, ""); err != nil || len(res.Left) > 0 {
 							t.Fatalf("%+v, %v", res, err)
 						}
-						o.repo("git add -A; git commit -q --allow-empty -m merged")
+						o.repo("git add -A; git commit -q --allow-empty -m merged; rm *.ipynb; git checkout -q .") // what it printed is not there any more
 						o.own(without)
 						res, err := WorktreeMergeResult{}, error(nil)
 						if merge {
@@ -210,7 +289,7 @@ func TestMergeKeepsWhatAFilterTookOutBefore(t *testing.T) {
 						got, _ := os.ReadFile(filepath.Join(o.WorktreePath, c.file))
 						if string(got) != c.text {
 							t.Errorf("%+v, %v; what is left is %q", res, err, got)
-						} else if !strings.Contains(res.Problem+said(err), c.file) {
+						} else if !strings.Contains(res.Problem+said(err)+strings.Join(res.Left, " "), c.file) {
 							t.Errorf("%+v, %v; does not say what it is about", res, err)
 						}
 					})
@@ -281,7 +360,7 @@ git clone -q --filter=blob:none --sparse "file://$PWD/origin" repo; git -C repo 
 			o.own(strips + `echo '*.ipynb filter=strip' > $(git rev-parse --git-path info/attributes); printf 'code\nout: 1\n' > a.ipynb; git add a.ipynb
 blob=$(git rev-parse :a.ipynb); rm -f "$(git rev-parse --git-path objects)/$(echo $blob | cut -c1-2)/$(echo $blob | cut -c3-)"`)
 			diff := WorktreeDiff{WorktreePath: o.WorktreePath, RepoRoot: o.RepoRoot}
-			if err := diff.AddLosses(t.Context()); err != nil || !slices.Contains(diff.Losses, "被仓库的过滤器去掉、没存进 Git 的内容：a.ipynb") {
+			if err := diff.AddLosses(t.Context()); err != nil || !slices.Contains(diff.Losses, "还没放回的改动：a.ipynb") {
 				t.Errorf("lists %q, %v", diff.Losses, err)
 			}
 		})
@@ -323,7 +402,7 @@ echo '*.bin filter=lfs -text' > .gitattributes; printf 'a\0b' > a.bin; printf 'b
 		"nothing to take out":                  {first: strips + "echo '*.ipynb filter=strip' > .gitattributes; echo code > a.ipynb; echo code > gone.ipynb; ", own: "echo more >> a.ipynb; echo code > b.ipynb; rm gone.ipynb"},
 		"the owner has the same":               {first: strips + "echo '*.ipynb filter=strip' > .gitattributes; echo code > a.ipynb; ", own: "echo out: 1 >> a.ipynb; git add a.ipynb; echo more > main.txt", repo: "echo out: 1 >> a.ipynb; git add a.ipynb"},
 		"a filter nobody has set up":           {first: "echo '*.ipynb filter=other' > .gitattributes; echo code > a.ipynb; ", own: "echo out: 1 >> a.ipynb"},
-		"line ends, and no filter":             {first: "echo '* text=auto' > .gitattributes; printf 'a\\r\\nb\\r\\n' > a.txt; ", own: "printf 'a\\r\\nc\\r\\n' > a.txt; printf 'n\\r\\n' > 'n \"n.txt'; sleep 1.2; git add -A 2>/dev/null; git commit -qm more", repo: "true"},
+		"line ends, and no filter":             {first: "echo '* text=auto' > .gitattributes; printf 'a\\r\\nb\\r\\n' > a.txt; ", own: "printf 'a\\r\\nc\\r\\n' > a.txt; printf 'n\\r\\n' > 'n \"n.txt'; sleep 1.2; git add -A 2>/dev/null; git commit -qm more"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -331,7 +410,11 @@ echo '*.bin filter=lfs -text' > .gitattributes; printf 'a\0b' > a.bin; printf 'b
 			o.own(c.own)
 			o.repo(c.repo)
 			want := look(t, o.WorktreePath)
-			res, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, "")
+			diff, err := DiffWorktree(t.Context(), o.WorktreeRecord)
+			if err != nil {
+				t.Fatal(err)
+			}
+			res, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, diff.Key)
 			if err != nil || !res.Cleaned || res.Problem != "" || isDir(o.WorktreePath) {
 				t.Fatalf("%+v, %v", res, err)
 			}
@@ -342,118 +425,78 @@ echo '*.bin filter=lfs -text' > .gitattributes; printf 'a\0b' > a.bin; printf 'b
 	}
 }
 
-func TestMergeSaysHowFarItGot(t *testing.T) {
-	t.Parallel()
-	o := newOwnDir(t, "mkdir locked; echo a > locked/a; echo b > b")
-	o.own("echo x > new.txt; git add new.txt; git commit -qm new; echo a2 > locked/a; echo b2 > b")
-	o.repo("chmod 555 locked")
-	locked := filepath.Join(o.RepoRoot, "locked")
-	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) }) // #nosec G302 -- to remove it
-	res, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, "")
-	if err == nil || !res.MergedCommit || res.Cleaned || !strings.Contains(err.Error(), "提交已经合入") || !isDir(o.WorktreePath) {
-		t.Fatalf("%+v, %v", res, err)
-	}
-	wantTold(t, o, err)
-
-	// Two that do not go together leave the repository as it was.
-	o = newOwnDir(t, "")
-	o.own("echo theirs > main.txt; git commit -qam theirs")
-	o.repo("echo ours > main.txt; git commit -qam ours")
-	before := look(t, o.RepoRoot)
-	res, err = MergeWorktree(t.Context(), o.WorktreeRecord, false, "")
-	if err == nil || res.MergedCommit || !strings.Contains(err.Error(), "主仓库没有动") {
-		t.Fatalf("%+v, %v", res, err)
-	}
-	wantOnly(t, nil, before, look(t, o.RepoRoot), nil)
-}
-
-// wantTold checks that the owner is told what a merge that failed has left in
-// his repository, and that he can put it away as it says.
-func wantTold(t *testing.T, o ownDir, err error) {
-	t.Helper()
-	left, e := gitRun(t.Context(), o.RepoRoot, "status", "--porcelain", "--no-renames", "--untracked-files=all")
-	if e != nil {
-		t.Fatal(e)
-	}
-	if left == "" {
-		if !strings.Contains(err.Error(), "主仓库没有动") {
-			t.Errorf("does not say that nothing has moved: %v", err)
-		}
-		return
-	}
-	for line := range strings.Lines(left) {
-		if name := strings.TrimSpace(line[3:]); !strings.Contains(err.Error(), name) {
-			t.Errorf("%s is not named in %v", name, err)
-		}
-	}
-	const away = " stash -u"
-	if says := err.Error(); strings.Contains(says, "没有动") || !strings.Contains(says, "git -C '"+o.RepoRoot+"'"+away) {
-		t.Errorf("says %v", err)
-	}
-	o.repo("git" + away)
-	if left, _ := gitRun(t.Context(), o.RepoRoot, "status", "--porcelain"); left != "" {
-		t.Errorf("that leaves %q", left)
-	}
-}
-
-// Git writes some of the files, and then cannot go on.
-func TestMergeSaysWhatItLeftBehind(t *testing.T) {
+// All of it goes, or nothing. Some of the files cannot be written, and others had
+// been by then.
+func TestMergeIsAllOrNothing(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct{ own, repo string }{
-		"a merge forward":   {},
-		"a merge of two":    {repo: "echo more > more.txt; git add more.txt; git commit -qm more"},
-		"nothing committed": {own: "git reset -q --soft HEAD^; git reset -q"},
+		"committed":                    {own: "git add -A; git commit -qm work"},
+		"nothing committed":            {},
+		"the owner went on":            {repo: "echo more > more.txt; git add more.txt; git commit -qm more"},
+		"in the middle of his changes": {repo: "echo half > half.txt; seq 1 9 > b; echo b > b"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			o := newOwnDir(t, "mkdir locked; echo a > locked/a; echo b > b")
-			o.own("echo x > new.txt; echo b2 > b; echo n > locked/new; git add -A; git commit -qm work;" + c.own)
-			o.repo(c.repo)
-			head, _ := gitRun(t.Context(), o.RepoRoot, "rev-parse", "HEAD")
-			o.repo("chmod 555 locked")
+			o.own("echo x > a-new.txt; echo b2 > b; mkdir deep; echo d > deep/er; echo a2 > locked/a; echo n > locked/new; " + c.own)
+			o.repo(c.repo + "\nchmod 555 locked")
 			locked := filepath.Join(o.RepoRoot, "locked")
 			t.Cleanup(func() { _ = os.Chmod(locked, 0o755) }) // #nosec G302 -- to remove it
+			repo, own := look(t, o.RepoRoot), look(t, o.WorktreePath)
 			res, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, "")
-			if err == nil || res.MergedCommit || res.Cleaned || !isDir(o.WorktreePath) {
+			if err == nil || res.Cleaned || len(res.Files) > 0 || !strings.Contains(err.Error(), "locked/") || !strings.Contains(err.Error(), "没有写入权限") || !strings.Contains(err.Error(), "一个文件都没有动") {
 				t.Fatalf("%+v, %v", res, err)
 			}
-			if now, _ := gitRun(t.Context(), o.RepoRoot, "rev-parse", "HEAD"); now != head {
-				t.Error("the repository has moved on")
+			wantOnly(t, nil, repo, look(t, o.RepoRoot), nil)
+			wantOnly(t, nil, own, look(t, o.WorktreePath), nil)
+			o.repo("chmod 755 locked")
+			if res, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, ""); err != nil || !res.Cleaned || len(res.Files) != 5 {
+				t.Fatalf("%+v, %v", res, err)
 			}
-			wantTold(t, o, err)
 		})
 	}
 }
 
-// Two names that differ by case only are one file here, and it is tracked.
+// Two names that differ by case only are one file here.
 func TestMergeOfANameInAnotherCase(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS != "darwin" {
 		t.Skip("names differ by case")
 	}
-	const first = "echo 合同 > Foo.txt; mkdir Docs; echo a > Docs/a; "
-	for name, set := range map[string]string{"": "", "Git was told otherwise": "git config core.ignoreCase false"} {
+	const first = "echo 合同 > Foo.txt; mkdir Docs; echo a > Docs/a; mkdir Docs/deep; echo d > Docs/deep/er; echo same > Same.txt; "
+	const names = "git mv Foo.txt Foo2.txt; git mv Foo2.txt foo.txt; git mv Docs Docs2; git mv Docs2 docs; "
+	for name, c := range map[string]struct{ repo, own string }{
+		"committed":               {own: names + "git commit -qm names; "},
+		"staged":                  {own: names},
+		"Git knows nothing of it": {own: "mv Foo.txt foo.txt; mv Docs docs; "},
+		"Git was told otherwise":  {repo: "git config core.ignoreCase false", own: names + "git commit -qm names; "},
+		"and nothing of it":       {repo: "git config core.ignoreCase false", own: "mv Foo.txt foo.txt; mv Docs docs; "},
+	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			o := newOwnDir(t, first)
-			o.repo(set)
-			o.own("git mv Foo.txt Foo2.txt; git mv Foo2.txt foo.txt; git mv Docs Docs2; git mv Docs2 docs; git commit -qm names; echo x > new.txt; echo 第二条 >> foo.txt")
+			o.repo(c.repo)
+			o.own(c.own + "mv Same.txt same.txt; echo x > new.txt; echo n > docs/new; echo 第二条 >> foo.txt")
 			want := look(t, o.WorktreePath)
-			if res, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, ""); err != nil || !res.MergedCommit || !res.Cleaned {
+			res, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, "")
+			if err != nil || !res.Cleaned || len(res.Less) > 0 {
 				t.Fatalf("%+v, %v", res, err)
 			}
 			wantOnly(t, nil, want, look(t, o.RepoRoot), nil)
-			if left, _ := gitRun(t.Context(), o.RepoRoot, "status", "--porcelain"); left != " M foo.txt\n?? new.txt\n" {
-				t.Fatalf("leaves %q", left)
-			}
 		})
 	}
-	// Before it is committed, there is no patch for it.
-	o := newOwnDir(t, first)
-	o.own("echo x > new.txt; git add new.txt; git commit -qm new; git mv Foo.txt foo.txt")
+	// Something else of his is in the directory, or he has given the file another name, or edited it.
+	o := newOwnDir(t, first+"echo '*.log' >> .gitignore; echo one > Edited.txt")
+	o.own("mv Docs docs; mv Foo.txt foo.txt; mv Same.txt same.txt; mv Edited.txt edited.txt; echo a2 > docs/a")
+	o.repo("echo mine > Docs/his.log; mv Same.txt x; mv x same.txt; echo two >> Edited.txt")
 	repo := look(t, o.RepoRoot)
-	if res, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, ""); err == nil || res.MergedCommit || !strings.Contains(err.Error(), "foo.txt") || !strings.Contains(err.Error(), "提交") {
+	res, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, "")
+	if err != nil || res.Cleaned || !slices.Equal(res.Left, []string{"docs/a", "docs/deep/er"}) || !slices.Equal(res.Files, []string{"edited.txt", "foo.txt"}) || !strings.Contains(res.Why["docs/a"], "大小写") {
 		t.Fatalf("%+v, %v", res, err)
+	}
+	for from, to := range map[string]string{"Foo.txt": "foo.txt", "Edited.txt": "edited.txt"} {
+		repo[to] = repo[from]
+		delete(repo, from)
 	}
 	wantOnly(t, nil, repo, look(t, o.RepoRoot), nil)
 }
@@ -472,14 +515,15 @@ func TestIgnoredFilesThatAreNotTheOnesHeSaw(t *testing.T) {
 			for _, merge := range []bool{true, false} {
 				o := newOwnDir(t, "echo .env2 >> .gitignore")
 				o.own("mkdir -p out/deep; echo report > out/deep/report.html; echo K=1 > .env")
-				diff := WorktreeDiff{WorktreePath: o.WorktreePath, RepoRoot: o.RepoRoot}
-				if err := diff.AddLosses(t.Context()); err != nil {
+				diff, err := DiffWorktree(t.Context(), o.WorktreeRecord)
+				if err != nil {
 					t.Fatal(err)
 				}
 				o.own(since)
-				err := CleanWorktree(t.Context(), o.WorktreeRecord, false, diff.IgnoredKey)
 				if merge {
-					_, err = MergeWorktree(t.Context(), o.WorktreeRecord, false, diff.IgnoredKey)
+					_, err = MergeWorktree(t.Context(), o.WorktreeRecord, false, diff.Key)
+				} else {
+					err = CleanWorktree(t.Context(), o.WorktreeRecord, false, diff.IgnoredKey)
 				}
 				if err == nil || !strings.Contains(err.Error(), "重新看过") || !isDir(o.WorktreePath) {
 					t.Errorf("merge %v: %v", merge, err)
@@ -505,12 +549,23 @@ func TestIgnoredFilesGoOnlyWhenAgreed(t *testing.T) {
 		if err := drop(""); err == nil || !strings.Contains(err.Error(), "out/") || !strings.Contains(err.Error(), ".env") {
 			t.Fatalf("merge %v: %v", merge, err)
 		}
-		diff := WorktreeDiff{WorktreePath: o.WorktreePath, RepoRoot: o.RepoRoot}
-		if err := diff.AddLosses(t.Context()); err != nil || !slices.Equal(diff.Ignored, []string{".env", "out/"}) || diff.IgnoredKey == "" {
-			t.Fatalf("lists %q %q %v", diff.Ignored, diff.IgnoredKey, err)
+		see := func() (diff WorktreeDiff, key string) {
+			t.Helper()
+			diff, err := DiffWorktree(t.Context(), o.WorktreeRecord)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if merge {
+				return diff, diff.Key
+			}
+			return diff, diff.IgnoredKey
+		}
+		diff, key := see()
+		if !slices.Equal(diff.Ignored, []string{".env", "out/"}) || key == "" {
+			t.Fatalf("lists %q %q", diff.Ignored, key)
 		}
 		o.own("mkdir out2; echo /out2 >> $(git rev-parse --git-path info/exclude); echo x > out2/x")
-		if err := drop(diff.IgnoredKey); err == nil || !strings.Contains(err.Error(), "out2") || !isDir(o.WorktreePath) {
+		if err := drop(key); err == nil || !strings.Contains(err.Error(), "out2") || !isDir(o.WorktreePath) {
 			t.Fatalf("merge %v: %v", merge, err)
 		}
 		if merge { // or keep the directory
@@ -518,10 +573,8 @@ func TestIgnoredFilesGoOnlyWhenAgreed(t *testing.T) {
 				t.Fatalf("%+v %v", res, err)
 			}
 		}
-		if err := diff.AddLosses(t.Context()); err != nil {
-			t.Fatal(err)
-		}
-		if err := drop(diff.IgnoredKey); err != nil || isDir(o.WorktreePath) {
+		_, key = see()
+		if err := drop(key); err != nil || isDir(o.WorktreePath) {
 			t.Fatalf("merge %v: %v", merge, err)
 		}
 	}
@@ -530,7 +583,7 @@ func TestIgnoredFilesGoOnlyWhenAgreed(t *testing.T) {
 func TestCleanRefusesWhatWouldBeLost(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct{ first, own, says string }{
-		"a new file the owner has Git not show": {own: "git config status.showUntrackedFiles no; echo x > new.txt", says: "没提交"},
+		"a new file the owner has Git not show": {own: "git config status.showUntrackedFiles no; echo x > new.txt", says: "new.txt"},
 		"an edit Git takes no notice of":        {own: "git update-index --assume-unchanged main.txt; echo mine and more > main.txt", says: "main.txt"},
 		"an edit Git leaves out":                {own: "git update-index --skip-worktree main.txt; echo mine and more > main.txt", says: "main.txt"},
 		"a rebase half done":                    {first: conflicts, own: "git rebase theirs >/dev/null 2>&1; git checkout -q HEAD -- .; true", says: "变基"},

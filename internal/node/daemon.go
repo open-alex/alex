@@ -880,7 +880,7 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 	// daemon's implicit working directory for an unbound chat.
 	if p.CWD != "" && p.CWD != "." && p.PermissionMode != domain.PermPlan {
 		root, isGit := ProbeGitRoot(ctx, cwd)
-		if err := d.follow(ctx, p.SessionID, p.Follows); err != nil {
+		if err := d.follow(ctx, p.SessionID, p.Follows, p.Copy); err != nil {
 			fail(err)
 			return
 		}
@@ -960,7 +960,17 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 	} else if p.CWD == "" || p.CWD == "." {
 		startedIn = cwd
 		where = tellWhere(p, cwd, "", "")
-	} else if own, since, err := d.ownCopy(ctx, p.SessionID); err == nil {
+	} else {
+		// What it only looks at is still its own, and has to be there for the next turn.
+		if err := d.follow(ctx, p.SessionID, p.Follows, p.Copy); err != nil {
+			fail(err)
+			return
+		}
+		own, since, err := d.ownCopy(ctx, p.SessionID)
+		if err != nil {
+			fail(err)
+			return
+		}
 		owners := ""
 		if own.WorktreePath != "" { // it only looks, but at its own work
 			owners, cwd = cwd, own.inside(ctx, cwd)

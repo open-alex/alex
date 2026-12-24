@@ -59,8 +59,13 @@ type worktreeDiffResp struct {
 	LossesKey    string                  `json:"losses_key,omitempty"`
 	Whole        bool                    `json:"whole"`
 	Shared       bool                    `json:"shared,omitempty"`
+	Goes         int                     `json:"goes"`
 	Both         []string                `json:"both,omitempty"`
 	Clash        []string                `json:"clash,omitempty"`
+	Why          map[string]string       `json:"why,omitempty"`
+	Less         []string                `json:"less,omitempty"`
+	Stays        string                  `json:"stays,omitempty"`
+	Key          string                  `json:"key,omitempty"`
 }
 
 var (
@@ -130,11 +135,9 @@ func (h *Hub) findWorktreeForSession(ctx context.Context, sess domain.Session) (
 	}
 	if sess.WorktreePath != "" {
 		if _, err := os.Stat(sess.WorktreePath); err == nil {
-			repoRoot := sess.CWD
-			if repoRoot == "" {
-				if root, ok := node.ProbeGitRoot(ctx, sess.WorktreePath); ok {
-					repoRoot = root
-				}
+			repoRoot, ok := node.ProbeGitRoot(ctx, sess.CWD) // he may have chosen a directory in there
+			if !ok || !filepath.IsAbs(sess.CWD) {
+				return node.WorktreeRecord{}, os.ErrNotExist
 			}
 			return node.WorktreeRecord{
 				SessionID:    string(sess.ID),
@@ -242,8 +245,13 @@ func (h *Hub) HandleSessionWorktreeDiff(w http.ResponseWriter, r *http.Request, 
 		LossesKey:    diff.LossesKey,
 		Whole:        diff.Whole,
 		Shared:       diff.Shared,
+		Goes:         diff.Goes,
 		Both:         diff.Both,
 		Clash:        diff.Clash,
+		Why:          diff.Why,
+		Less:         diff.Less,
+		Stays:        diff.Stays,
+		Key:          diff.Key,
 	})
 }
 
@@ -255,7 +263,7 @@ func (h *Hub) HandleSessionWorktreeMerge(w http.ResponseWriter, r *http.Request,
 	}
 	var body struct {
 		Keep   bool   `json:"keep"`
-		Agreed string `json:"agreed"` // the ignored_key of the changes he saw
+		Agreed string `json:"agreed"` // the key of the changes he saw
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
 	sess, err := h.store.GetSession(r.Context(), sessionID)
@@ -273,12 +281,12 @@ func (h *Hub) HandleSessionWorktreeMerge(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"merged":        len(res.Left) == 0,
-		"message":       cameBack(res),
-		"merged_commit": res.MergedCommit,
-		"cleaned":       res.Cleaned,
-		"files":         res.Files,
-		"left":          res.Left,
+		"merged":  len(res.Left) == 0,
+		"message": cameBack(res),
+		"cleaned": res.Cleaned,
+		"files":   res.Files,
+		"less":    res.Less,
+		"left":    res.Left,
 	})
 }
 

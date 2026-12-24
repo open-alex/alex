@@ -35,6 +35,7 @@ type TurnUndoRequest struct {
 	Turn      string           `json:"turn,omitempty"`
 	Leave     bool             `json:"leave,omitempty"` // an undo that broke off, where it got stuck
 
+	Copy   string `json:"copy,omitempty"`   // where the conversation has its own, whichever of its sessions made it
 	Of     string `json:"of,omitempty"`     // of the changes to show
 	Keep   bool   `json:"keep,omitempty"`   // the copy, once all of it is back
 	Force  bool   `json:"force,omitempty"`  // drops what is only in the copy

@@ -118,7 +118,7 @@ func TestWorktreeHTTPContract(t *testing.T) {
 		t.Fatalf("unexpected worktree diff response: %d %s", dRec.Code, dRec.Body.String())
 	}
 
-	_ = os.WriteFile(filepath.Join(wtPath, "f.txt"), []byte("base\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(wtPath, "f.txt"), []byte("base\nnot committed\n"), 0o644)
 	// Clean dirty worktree without force -> 409; with force -> 200.
 	cReq := httptest.NewRequest(http.MethodPost, "/api/v1/sessions/ses_wthttp/worktree/clean", bytes.NewReader([]byte(`{}`)))
 	cRec := httptest.NewRecorder()
@@ -133,7 +133,7 @@ func TestWorktreeHTTPContract(t *testing.T) {
 		return rec
 	}
 	// Even so only what is on the page goes.
-	if rec := force(""); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "没提交的改动：f.txt；1 个提交还没有合并") {
+	if rec := force(""); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "还没放回的改动：f.txt；1 个提交还没有合并") {
 		t.Fatalf("%d %s", rec.Code, rec.Body)
 	}
 	lRec := httptest.NewRecorder()
@@ -142,7 +142,7 @@ func TestWorktreeHTTPContract(t *testing.T) {
 		Losses []string `json:"losses"`
 		Key    string   `json:"losses_key"`
 	}
-	if err := json.Unmarshal(lRec.Body.Bytes(), &shown); err != nil || !slices.Equal(shown.Losses, []string{"没提交的改动：f.txt", "1 个提交还没有合并"}) {
+	if err := json.Unmarshal(lRec.Body.Bytes(), &shown); err != nil || !slices.Equal(shown.Losses, []string{"还没放回的改动：f.txt", "1 个提交还没有合并"}) {
 		t.Fatalf("%s %v", lRec.Body, err)
 	}
 	if rec := force(shown.Key); rec.Code != http.StatusOK {
@@ -163,17 +163,26 @@ func TestWorktreeHTTPContract(t *testing.T) {
 	}
 	_ = j.RecordWorktree(ctx, wtPath, repo, "ses_wthttp")
 	_ = j.Close()
-	for text, says := range map[string]string{
-		"code\nout: 1\n":       "没有需要放回去的改动。副本还留着：这个仓库的过滤器去掉了 a.ipynb 里的一些内容",
-		"code\nmore\nout: 1\n": "改动已经放回去了。副本还留着：这个仓库的过滤器去掉了 a.ipynb 里的一些内容",
+	// All of a file that has changed goes back.
+	for _, c := range []struct {
+		text, says, his string
+		gone            bool
+	}{
+		{"code\nout: 1\n", "没有需要放回去的改动。副本还留着：被仓库的过滤器去掉、没存进 Git 的内容：a.ipynb（只有副本里有）", "code\n", false},
+		{"code\nmore\nout: 1\n", "放回去了 1 个文件。你的文件原来的样子留在设备上的 ", "code\nmore\nout: 1\n", true},
 	} {
-		runGit(repo, "reset", "-q", "--hard")
-		_ = os.WriteFile(filepath.Join(wtPath, "a.ipynb"), []byte(text), 0o644)
+		_ = os.WriteFile(filepath.Join(wtPath, "a.ipynb"), []byte(c.text), 0o644)
 		runGit(wtPath, "add", ".")
 		mRec := httptest.NewRecorder()
 		h.HandleSessionWorktreeMerge(mRec, httptest.NewRequest(http.MethodPost, "/api/v1/sessions/ses_wthttp/worktree/merge", strings.NewReader(`{}`)), sess.ID)
-		if got, _ := os.ReadFile(filepath.Join(wtPath, "a.ipynb")); mRec.Code != http.StatusOK || !strings.Contains(mRec.Body.String(), says) || string(got) != text {
-			t.Fatalf("%d %s, holds %q", mRec.Code, mRec.Body, got)
+		if mRec.Code != http.StatusOK || !strings.Contains(mRec.Body.String(), c.says) {
+			t.Fatalf("%d %s", mRec.Code, mRec.Body)
+		}
+		if got, _ := os.ReadFile(filepath.Join(repo, "a.ipynb")); string(got) != c.his {
+			t.Fatalf("he has %q", got)
+		}
+		if got, err := os.ReadFile(filepath.Join(wtPath, "a.ipynb")); c.gone != os.IsNotExist(err) || !c.gone && string(got) != c.text {
+			t.Fatalf("the copy holds %q, %v", got, err)
 		}
 	}
 }

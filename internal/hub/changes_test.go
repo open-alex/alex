@@ -198,7 +198,7 @@ func TestTheDirectoryOfARunningTurnStays(t *testing.T) {
 	w := webCall(t, h, http.MethodGet, "/api/v1/sessions/"+string(turn.SessionID)+"/worktree/diff", nil, nil)
 	var shown struct {
 		Ignored []string `json:"ignored"`
-		Key     string   `json:"ignored_key"`
+		Key     string   `json:"key"`
 	}
 	if err := json.Unmarshal(w.Body.Bytes(), &shown); err != nil || !slices.Equal(shown.Ignored, []string{"report"}) {
 		t.Fatalf("%s %v", w.Body, err)

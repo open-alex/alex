@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -41,6 +42,8 @@ type WorktreeRecord struct {
 	// noted has the device keep what is written into the owner's directory as work
 	// of the conversation, which it can show and undo. It returns once that begins.
 	noted func(context.Context) (func(), error)
+
+	hook func(step string, i int) error // a test stops it half way
 }
 
 // WorktreeFileStat summarizes line additions/deletions for a single file in a diff.
@@ -60,7 +63,6 @@ type WorktreeDiff struct {
 	BaseRef      string             `json:"base_ref,omitempty"`
 	Diff         string             `json:"diff"`
 	Files        []WorktreeFileStat `json:"files,omitempty"`
-	Untracked    []string           `json:"untracked,omitempty"`
 	Ignored      []string           `json:"ignored,omitempty"`     // goes with a directory of its own, which nothing else tells
 	IgnoredKey   string             `json:"ignored_key,omitempty"` // to agree to that
 	Losses       []string           `json:"losses,omitempty"`      // what else is nowhere but there, in words
@@ -73,26 +75,34 @@ type WorktreeDiff struct {
 	UndoNote     string             `json:"undo_note,omitempty"` // or why not
 	Whole        bool               `json:"whole,omitempty"`     // of all the turns, not only of the last one
 	Shared       bool               `json:"shared,omitempty"`    // others worked in the same directory meanwhile
-	Both         []string           `json:"both,omitempty"`      // of a copy: the owner's have changed as well, and both changes stay
-	Clash        []string           `json:"clash,omitempty"`     // of a copy: they do not go together, so these do not go back
 
-	left []string // of a copy: what the owner's directory has not
+	// Of a copy, and what putting it back does.
+	Goes  int               `json:"goes"`            // so many files
+	Both  []string          `json:"both,omitempty"`  // the owner has changed them as well, and both changes stay
+	Clash []string          `json:"clash,omitempty"` // they do not go
+	Why   map[string]string `json:"why,omitempty"`   // each of those, in words
+	Less  []string          `json:"less,omitempty"`  // files of the owner's that are gone then
+	Stays string            `json:"stays,omitempty"` // why the copy is kept even once all of it is back
+	Key   string            `json:"key,omitempty"`   // to agree to all this
+
+	left   *remains // for AddLosses
+	unsure error
 }
 
 // WorktreeMergeResult summarizes a merge from a session worktree into its repo_root.
 type WorktreeMergeResult struct {
-	SessionID    string   `json:"session_id"`
-	WorktreePath string   `json:"worktree_path"`
-	RepoRoot     string   `json:"repo_root"`
-	MergedCommit bool     `json:"merged_commit"`
-	AppliedPatch bool     `json:"applied_patch"`
-	CopiedFiles  []string `json:"copied_files,omitempty"`
-	Files        []string `json:"files,omitempty"` // put back one by one, without the commits
-	Both         []string `json:"both,omitempty"`  // of these, changed on both sides
-	Left         []string `json:"left,omitempty"`  // not put back, the owner's have changed in the same place
-	Commits      int      `json:"commits,omitempty"`
-	Cleaned      bool     `json:"cleaned"`
-	Problem      string   `json:"problem,omitempty"` // why the directory is still there
+	SessionID    string            `json:"session_id"`
+	WorktreePath string            `json:"worktree_path"`
+	RepoRoot     string            `json:"repo_root"`
+	Files        []string          `json:"files,omitempty"` // put back
+	Both         []string          `json:"both,omitempty"`  // of these, changed on both sides
+	Less         []string          `json:"less,omitempty"`  // of these, the owner has them no more
+	Aside        string            `json:"aside,omitempty"` // where the ones they took the place of are
+	Left         []string          `json:"left,omitempty"`  // not put back
+	Why          map[string]string `json:"why,omitempty"`   // each of those, in words
+	Commits      int               `json:"commits,omitempty"`
+	Cleaned      bool              `json:"cleaned"`
+	Problem      string            `json:"problem,omitempty"` // why the directory is still there
 }
 
 // SafeGitArgs returns mandatory git global flags ensuring untrusted repositories
@@ -430,51 +440,24 @@ func DiffWorktree(ctx context.Context, rec WorktreeRecord) (WorktreeDiff, error)
 	if _, err := os.Stat(rec.WorktreePath); err != nil {
 		return WorktreeDiff{}, fmt.Errorf("worktree %q missing: %w", rec.WorktreePath, err)
 	}
-	g := gitDir{root: rec.WorktreePath}
-	head, err := g.run(ctx, "rev-parse", "HEAD")
-	if err != nil {
-		return WorktreeDiff{}, err
+	if err := mend(ctx, rec.RepoRoot, false); err != nil { // half of it back would be shown as his
+		Log.Printf("something in %s is still half done: %v", rec.RepoRoot, err)
 	}
+	g := gitDir{root: rec.WorktreePath}
 	if out.Branch = currentBranch(ctx, rec.WorktreePath); out.Branch == "" {
 		short, _ := g.run(ctx, "rev-parse", "--short", "HEAD")
 		out.Branch = "detached@" + short
 	}
-	if start := rec.begunFrom(ctx); start != "" {
-		return out, rec.showCopy(ctx, start, &out)
-	}
-	base := head
-	if out.AheadCommits, _ = countAheadCommits(ctx, rec.RepoRoot, rec.WorktreePath); out.AheadCommits > 0 {
-		theirs, _ := gitRun(ctx, rec.RepoRoot, "rev-parse", "HEAD")
-		// The repository may have gone on since. That is not this session's doing.
-		if base, err = g.run(ctx, "merge-base", strings.TrimSpace(theirs), head); err != nil {
-			return WorktreeDiff{}, err
-		}
-		out.BaseRef = base
-	}
-
-	index, err := g.run(ctx, "rev-parse", "--path-format=absolute", "--git-path", "index")
-	if err != nil {
-		return WorktreeDiff{}, err
-	}
-	live, done, err := g.live(ctx, index, head)
+	s, done, err := rec.stands(ctx)
 	if err != nil {
 		return WorktreeDiff{}, err
 	}
 	defer done()
-	if out.Untracked, err = untrackedFiles(ctx, rec.WorktreePath); err != nil {
-		return WorktreeDiff{}, err
-	}
-	tree, err := live.now(ctx)
-	if err != nil {
-		return WorktreeDiff{}, err
-	}
-	committed, err := g.run(ctx, "rev-parse", "HEAD^{tree}")
-	if err != nil {
-		return WorktreeDiff{}, err
-	}
-	out.Dirty = tree != committed
-	out.Files, out.Diff, out.Clipped, err = live.between(ctx, base, tree)
-	return out, err
+	out.BaseRef = s.start
+	left, unsure := s.remains(ctx)
+	out.left, out.unsure = &left, unsure
+	out.AheadCommits, err = rec.committed(ctx, s.start)
+	return out, errors.Join(err, s.showCopy(ctx, &out))
 }
 
 func parseNumstat(raw string) []WorktreeFileStat {
@@ -497,14 +480,6 @@ func parseNumstat(raw string) []WorktreeFileStat {
 		})
 	}
 	return out
-}
-
-func untrackedFiles(ctx context.Context, dir string) ([]string, error) {
-	out, err := gitRun(ctx, dir, "ls-files", "--others", "--exclude-standard", "-z")
-	if err != nil || out == "" {
-		return nil, err
-	}
-	return strings.Split(strings.TrimSuffix(out, "\x00"), "\x00"), nil
 }
 
 func countAheadCommits(ctx context.Context, repoRoot, wtPath string) (int, error) {

@@ -1,0 +1,279 @@
+package node
+
+import (
+	"errors"
+	"fmt"
+	"maps"
+	"math/rand/v2"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/open-alex/alex/internal/protocol"
+)
+
+// alike tells whether two files say the same. Who may read one of his is his own
+// affair, as is a directory with nothing in it.
+func alike(a, b string) bool {
+	if len(a) > 10 && len(b) > 10 && a[0] == '-' && b[0] == '-' && a[3] == b[3] {
+		return a[10:] == b[10:]
+	}
+	return a == b
+}
+
+// spelled tells how he writes the names of a list, and the one of a new file in a
+// directory of his: where big and small letters are the same he may have changed
+// them. One the conversation has changed has to come to him as it is.
+func spelled(his, began map[string]string) func(name string) string {
+	if runtime.GOOS != "darwin" {
+		return func(name string) string { return name }
+	}
+	at, was := map[string]string{}, map[string]string{}
+	for name := range his {
+		for ; name != "."; name = filepath.Dir(name) {
+			at[strings.ToLower(name)] = name
+		}
+	}
+	for name := range began {
+		was[strings.ToLower(name)] = name
+	}
+	return func(name string) string {
+		if old, ok := was[strings.ToLower(name)]; ok && old != name {
+			return name
+		}
+		for top := name; top != "."; top = filepath.Dir(top) {
+			if its, ok := at[strings.ToLower(top)]; ok {
+				return its + name[len(top):]
+			}
+		}
+		return name
+	}
+}
+
+// named has the names of a list, without what is said of them there.
+func named(at func(string) string, names ...string) map[string]bool {
+	all := map[string]bool{}
+	for _, name := range names {
+		name = strings.SplitN(name, "（", 2)[0]
+		all[name], all[at(name)] = true, true
+	}
+	return all
+}
+
+// inOtherLetters tells whether a file of his is there under the name it was put back
+// with, which is the old one in other letters.
+func inOtherLetters(now map[string]string, name, old string) bool {
+	_, there := now[name]
+	return runtime.GOOS == "darwin" && there && name != old && strings.EqualFold(name, old)
+}
+
+// asMade tells whether a file has what the conversation has made of it: the text, if
+// it has changed that, and the permissions, if it has changed those. The rest may be
+// whatever the owner likes.
+func asMade(was, is, now string) bool {
+	for _, s := range []string{was, is, now} {
+		if len(s) < 11 || s[0] != '-' {
+			return false
+		}
+	}
+	return (was[10:] == is[10:] || now[10:] == is[10:]) && (was[3] == is[3] || now[3] == is[3])
+}
+
+// Both sides do whatever comes to their minds, in the same directory and in a copy
+// of it, and go on while it is put back or after that broke off. Every file the
+// owner had is then in its place as it was, or on the list he agreed to; what was
+// in it is still on the disk; and what the conversation did is with him or, with a
+// reason, in the copy.
+func TestPutBackLosesNothing(t *testing.T) {
+	t.Parallel()
+	rounds, first := 16, 1
+	if n, err := strconv.Atoi(os.Getenv("ALEX_UNDO_ROUNDS")); err == nil {
+		rounds = n
+		first = int(time.Now().Unix()) // #nosec G115 -- a seed
+	}
+	if n, err := strconv.Atoi(os.Getenv("ALEX_UNDO_SEED")); err == nil {
+		first = n
+	}
+	for seed := first; seed < first+rounds; seed++ {
+		t.Run(fmt.Sprint("seed ", seed), func(t *testing.T) {
+			t.Parallel()
+			repo, git := repository(t)
+			nodeDir := t.TempDir()
+			own := filepath.Join(nodeDir, "worktrees", "ses")
+			random := rand.New(rand.NewPCG(uint64(seed), 1)) // #nosec G115 G404 -- to be had again
+			owner := &chaos{Rand: random, t: t, repo: repo, out: t.TempDir(), more: 3, prints: seed%3 == 0}
+			it := &chaos{Rand: random, t: t, repo: own, out: t.TempDir(), more: 5, n: 1000, prints: seed%3 == 0}
+			var did []string
+			acts := func(who string, c *chaos, n int) {
+				c.did = nil
+				for range n {
+					c.act()
+				}
+				did = append(append(did, who), c.did...)
+			}
+			defer func() {
+				if t.Failed() || testing.Verbose() {
+					t.Logf("%s", strings.Join(did, "\n"))
+				}
+			}()
+			git("init", "-q", "sub")
+			sh(t, repo, "mkdir -p d/e data; echo a > a; echo b > b; echo da > d/a; echo de > d/e/a; echo SECRET > c.key; echo rows > data/a; printf '*.key\\n/data/\\n' > .gitignore; echo s > sub/a; echo K > sub/c.key; echo '*.key' > sub/.gitignore")
+			if owner.prints {
+				sh(t, repo, `git config filter.print.clean "perl -pe 's/out:[0-9]*//'"; echo '* filter=print' > .gitattributes`)
+			}
+			sh(t, repo, "(cd sub; "+commitAll+"); git add -A 2>/dev/null; "+commitAll)
+			sh(t, owner.out, "mkdir d; echo OUT > a; echo OUTD > d/a; echo OUTK > c.key")
+			sh(t, it.out, "mkdir d; echo ITS > a; echo ITSD > d/a; echo ITSK > c.key")
+			start := func() *Daemon {
+				d, err := NewDaemon(t.Context(), DaemonConfig{NodeName: "chaos", NodeDir: nodeDir})
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = d.Close(t.Context()) })
+				return d
+			}
+			all := func() map[string]string { return held(t, repo, owner.out) }
+			d := start()
+			acts("before", owner, owner.IntN(5))
+			if err := newCopy(t.Context(), repo, own); err != nil {
+				t.Skip("no copy begins like this: ", err)
+			}
+			if err := d.journal.RecordWorktree(t.Context(), own, repo, "ses"); err != nil {
+				t.Fatal(err)
+			}
+			began := look(t, own)
+			acts("the conversation", it, 2+it.IntN(7))
+			acts("the owner", owner, max(0, owner.IntN(5)-2))
+			mixed := map[string]bool{}  // of both, and nothing more is to be done about them
+			came := map[string]string{} // what he has once had as the conversation made it is his to go on with
+			for try := range 8 {
+				diff, err := d.turnChanges(t.Context(), "ses", "")
+				if err != nil {
+					t.Fatalf("cannot be shown: %v", err)
+				}
+				if owner.IntN(6) == 0 { // after he has looked
+					acts("the owner, late", owner, 1)
+				}
+				before, since, theirs := all(), look(t, repo), look(t, own)
+				at, what := 1+owner.IntN(12), owner.IntN(6)
+				meddled := false
+				d.onUndo = func(step string, i int) error {
+					if at--; at != 0 {
+						return nil
+					}
+					did = append(did, fmt.Sprintf("at %s %d", step, i))
+					switch what {
+					case 0:
+						return errors.New("no more")
+					case 1, 2:
+						panic("the device is gone")
+					case 3: // what he does away with himself is not lost
+						meddled = true
+						was := all()
+						acts("the owner, meanwhile", owner, 1)
+						is := all()
+						for text := range was {
+							if _, ok := is[text]; !ok {
+								delete(before, text)
+							}
+						}
+						for text, name := range is {
+							before[text] = name
+						}
+					}
+					return nil
+				}
+				died := true
+				var res WorktreeMergeResult
+				func() {
+					defer func() { _ = recover() }()
+					res, err = d.putBack(t.Context(), protocol.TurnUndoRequest{SessionID: "ses", Agreed: diff.Key})
+					died = false
+				}()
+				d.onUndo = nil
+				maps.Copy(mixed, named(spelled(since, began), res.Both...))
+				did = append(did, fmt.Sprintf("put back %d: died %v, %+v, %v", try, died, res, err))
+				now := look(t, repo)
+				if !died && err == nil {
+					for name, is := range theirs {
+						if alike(now[name], is) {
+							came[name] = is
+						}
+					}
+				}
+				wantHeld(t, before, all())
+				if !res.Cleaned {
+					wantOnly(t, nil, theirs, look(t, own), nil)
+				}
+				switch {
+				case died:
+					if owner.IntN(2) == 0 {
+						meddled = true
+						acts("the owner, before it is back", owner, 1)
+					}
+					before, d = all(), start()
+					did = append(did, fmt.Sprintf("the device is back: %v", d.settleUndos(t.Context())))
+					wantHeld(t, before, all())
+					if !meddled && isDir(own) {
+						wantOnly(t, nil, since, look(t, repo), nil)
+					}
+				case err != nil && !meddled:
+					wantOnly(t, nil, since, now, nil)
+				case err == nil && !meddled:
+					var names []string
+					for _, f := range diff.Files {
+						names = append(names, f.Path)
+					}
+					his := spelled(since, began)
+					seen, less, left, ignored := named(his, slices.Concat(names, diff.Less)...), named(his, diff.Less...), named(his, res.Left...), diff.Ignored
+					for name, was := range since {
+						is, there := now[name]
+						for dir := range now {
+							there = there || strings.HasPrefix(dir, name+"/") && was == "empty directory"
+						}
+						if is == was || there && was == "empty directory" {
+							continue
+						}
+						if !seen[name] {
+							t.Errorf("%s was %q, is %q, and he was not told: %+v", name, was, is, diff.Files)
+						}
+						if !there && !less[name] && was != "empty directory" && !slices.ContainsFunc(names, func(other string) bool { return inOtherLetters(now, other, name) }) {
+							t.Errorf("%s is gone, and he was not told: %q", name, diff.Less)
+						}
+					}
+					for name, is := range theirs {
+						if alike(is, began[name]) || is == "empty directory" || came[name] == is || mixed[name] || left[name] || slices.ContainsFunc(ignored, func(i string) bool { return i == name || strings.HasSuffix(i, "/") && strings.HasPrefix(name, i) }) ||
+							slices.ContainsFunc(res.Left, func(l string) bool { return strings.HasSuffix(l, "/") && strings.HasPrefix(name, l) }) {
+							continue
+						}
+						if !alike(now[name], is) && !alike(now[his(name)], is) && !slices.ContainsFunc(slices.Collect(maps.Keys(began)), func(was string) bool {
+							return (was == name || inOtherLetters(theirs, name, was)) && asMade(began[was], is, now[name])
+						}) {
+							t.Errorf("%s of the conversation is %q, he has %q", name, is, now[his(name)])
+						}
+					}
+					if !slices.Equal(diff.Clash, res.Left) || !slices.Equal(diff.Less, res.Less) || !slices.Equal(diff.Both, res.Both) || res.Cleaned != (len(res.Left)+len(res.Problem) == 0) {
+						t.Errorf("not what was announced: %+v", diff)
+					}
+					for _, name := range res.Left {
+						if res.Why[name] == "" {
+							t.Errorf("%s has not gone, and nothing says why", name)
+						}
+					}
+					if notes, _ := os.ReadDir(filepath.Join(repo, ".git", "alex", "putting-back")); len(notes) > 0 {
+						t.Errorf("leaves notes: %v", notes)
+					}
+				}
+				if t.Failed() || res.Cleaned || !isDir(own) {
+					return
+				}
+				acts("the owner, again", owner, owner.IntN(2))
+			}
+		})
+	}
+}

@@ -641,6 +641,14 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	if err != nil {
 		return SendResult{}, err
 	}
+	copies, err := h.store.CopiesOfThread(ctx, req.ThreadID)
+	if err != nil {
+		return SendResult{}, err
+	}
+	place, err := copyFor(copies, domain.Session{NodeID: node.ID, PermissionMode: req.PermissionMode, CWD: cwd}, req.WriteIntent, exclusiveKey == "")
+	if err != nil {
+		return SendResult{}, err
+	}
 	if req.ThreadID == "" {
 		title := cleanThreadTitle(cmp.Or(req.title, req.Prompt))
 		if len([]rune(title)) > 48 {
@@ -765,10 +773,6 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 		return SendResult{}, err
 	}
 	next := domain.Session{NodeID: node.ID, Harness: harness, Model: model, Effort: effort, PermissionMode: req.PermissionMode, CWD: cwd}
-	place, err := copyFor(priorSess, next, req.WriteIntent)
-	if err != nil {
-		return SendResult{}, err
-	}
 	if place.apart && priorSess != nil {
 		fresh = cmp.Or(fresh, say.T("你要这件事在副本里改"))
 	}
@@ -933,6 +937,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 		WorktreeMode:   wtMode,
 		ResumeRef:      sess.CLISessionRef,
 		Follows:        place.from,
+		Copy:           place.dir,
 		PrefixBlock:    snap.SystemText,
 		LedgerBlock:    deltaBlock,
 		UserPrompt:     req.modelPrompt,
@@ -1843,6 +1848,7 @@ func (h *Hub) Handler() http.Handler {
 				"where":               placeOf(r.Context(), h, th),
 				"routes":              routesIn(r.Context(), h, tid),
 				"followups":           followupsIn(r.Context(), h, tid),
+				"copies":              copiesOf(r.Context(), h, tid),
 			}
 			if h.ownerWorkspace(r) && h.localProfileAllowed(r.Context(), th) {
 				if report, err := h.coverageReport(r.Context(), tid); err == nil && report != "" {

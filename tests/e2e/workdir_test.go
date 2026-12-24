@@ -10,7 +10,8 @@ import (
 func TestBoundDirectoryConcurrencyAndSnapshots(t *testing.T) {
 	sb := NewSandbox(t, 2, false)
 	run := func(cwd, prompt string, thread domain.ThreadID) hub.SendResult {
-		r, err := sb.Hub.Send(sb.Ctx, hub.SendRequest{NodeName: "host-a", Harness: domain.HarnessFake, CWD: cwd, ThreadID: thread, WriteIntent: true, Prompt: prompt})
+		// A copy can only be made of a repository.
+		r, err := sb.Hub.Send(sb.Ctx, hub.SendRequest{NodeName: "host-a", Harness: domain.HarnessFake, CWD: cwd, ThreadID: thread, WriteIntent: cwd == sb.GitRepo, Prompt: prompt})
 		if err != nil {
 			t.Fatal(err)
 		}

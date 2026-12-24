@@ -174,6 +174,7 @@ type DispatchCommandParams struct {
 	WorktreeMode   string                `json:"worktree_mode,omitempty"` // "none", "auto"
 	ResumeRef      string                `json:"resume_ref,omitempty"`
 	Follows        domain.SessionID      `json:"follows,omitempty"` // of the same conversation, whose copy of the directory goes over to this one
+	Copy           string                `json:"copy,omitempty"`    // where that is, should another one have it after all
 	PrefixBlock    string                `json:"prefix_block"`
 	LedgerBlock    string                `json:"ledger_block"`
 	UserPrompt     string                `json:"user_prompt"`

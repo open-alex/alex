@@ -282,3 +282,187 @@ func TestTheDirectoryNobodyChoseIsNamed(t *testing.T) {
 		t.Fatalf("began in %q, told %q: %s", req.CWD, detail.StartedIn, req.LedgerBlock)
 	}
 }
+
+// copies are those the page offers to put back.
+func (r *copyRig) copies(res SendResult) (list []copyView) {
+	r.t.Helper()
+	var detail struct {
+		Copies []copyView `json:"copies"`
+	}
+	w := webCall(r.t, r.h, http.MethodGet, "/api/v1/threads/"+string(res.ThreadID), nil, nil)
+	if err := json.Unmarshal(w.Body.Bytes(), &detail); err != nil {
+		r.t.Fatal(err)
+	}
+	return detail.Copies
+}
+
+func (r *copyRig) holds(dir, name string) bool {
+	_, err := os.Stat(filepath.Join(dir, name))
+	return err == nil
+}
+
+// Whatever comes in between, the conversation goes on in its copy, and the page has it.
+func TestCopyStaysWithTheConversation(t *testing.T) {
+	for name, between := range map[string]func(r *copyRig, first SendResult, own string){
+		"a question that only looks": func(r *copyRig, first SendResult, own string) {
+			res, req := r.say("你刚才改了什么，只看不改", map[string]any{"thread_id": string(first.ThreadID), "permission_mode": "plan"})
+			if req.CWD != own || !strings.Contains(req.LedgerBlock, "你在一份副本里") {
+				r.t.Fatalf("looks at %s: %s", req.CWD, req.LedgerBlock)
+			}
+			r.ends(res)
+			r.calls(res, http.MethodGet, "diff", nil, http.StatusOK, `"path":"new.txt"`)
+		},
+		"nobody has looked at the page since": func(r *copyRig, first SendResult, own string) {
+			res, _ := r.say("你刚才改了什么，只看不改", map[string]any{"thread_id": string(first.ThreadID), "permission_mode": "plan"})
+			r.ends(res)
+		},
+		"another directory": func(r *copyRig, first SendResult, own string) {
+			res, req := r.say("顺便看看那边", map[string]any{"thread_id": string(first.ThreadID), "cwd": r.t.TempDir()})
+			if req.CWD == own {
+				r.t.Fatal("does not go there")
+			}
+			r.ends(res)
+			if list := r.copies(res); len(list) != 1 || list[0].WorktreePath != own || list[0].CWD != r.repo || list[0].NodeName != "local-workstation" || list[0].SessionID != first.SessionID {
+				r.t.Fatalf("the page has %+v", list)
+			}
+			r.calls(SendResult{SessionID: r.copies(res)[0].SessionID}, http.MethodGet, "diff", nil, http.StatusOK, `"path":"new.txt"`)
+		},
+		"a turn that never came as far as the device": func(r *copyRig, first SendResult, own string) {
+			sess, err := r.h.store.GetSession(r.t.Context(), first.SessionID)
+			if err == nil {
+				sess.ID, sess.Model, sess.Status, sess.CreatedAt = "ses_never", "another", domain.SessionFailed, time.Now()
+				_, err = r.h.store.CreateSession(r.t.Context(), sess)
+			}
+			if err != nil {
+				r.t.Fatal(err)
+			}
+			r.calls(SendResult{SessionID: "ses_never"}, http.MethodGet, "diff", nil, http.StatusOK, `"path":"new.txt"`)
+		},
+		"and nobody has looked at that": func(r *copyRig, first SendResult, own string) {
+			sess, err := r.h.store.GetSession(r.t.Context(), first.SessionID)
+			if err == nil {
+				sess.ID, sess.Model, sess.Status, sess.CreatedAt = "ses_never", "another", domain.SessionFailed, time.Now()
+				_, err = r.h.store.CreateSession(r.t.Context(), sess)
+			}
+			if err != nil {
+				r.t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newCopyRig(t)
+			first, req := r.say("加个命令", map[string]any{"write_intent": true})
+			r.put(req.CWD, "new.txt", "x\n")
+			r.ends(first)
+			between(r, first, req.CWD)
+
+			again, back := r.say("回来接着做", map[string]any{"thread_id": string(first.ThreadID), "cwd": r.repo, "permission_mode": "default"})
+			if back.CWD != req.CWD || !strings.Contains(back.LedgerBlock, "你在一份副本里") {
+				t.Fatalf("goes on in %s: %s", back.CWD, back.LedgerBlock)
+			}
+			r.put(back.CWD, "again.txt", "y\n")
+			r.ends(again)
+			if r.holds(r.repo, "again.txt") || len(r.copies(again)) != 1 {
+				t.Fatalf("went to the owner's directory, or is out of sight: %+v", r.copies(again))
+			}
+			r.calls(again, http.MethodPost, "merge", nil, http.StatusOK, "放回去了 2 个文件")
+			if !r.holds(r.repo, "new.txt") || !r.holds(r.repo, "again.txt") || len(r.copies(again)) != 0 {
+				t.Fatalf("still to be put back: %+v", r.copies(again))
+			}
+		})
+	}
+}
+
+// One that was made before the conversation went elsewhere is put back from there.
+func TestCopyIsPutBackFromElsewhere(t *testing.T) {
+	r := newCopyRig(t)
+	first, req := r.say("加个命令", map[string]any{"write_intent": true})
+	r.put(req.CWD, "new.txt", "x\n")
+	r.ends(first)
+	res, _ := r.say("顺便看看那边", map[string]any{"thread_id": string(first.ThreadID), "cwd": t.TempDir()})
+	r.ends(res)
+	r.calls(SendResult{SessionID: r.copies(res)[0].SessionID}, http.MethodPost, "merge", nil, http.StatusOK, "放回去了 1 个文件")
+	if !r.holds(r.repo, "new.txt") || len(r.copies(res)) != 0 {
+		t.Fatalf("not there, or still to be put back: %+v", r.copies(res))
+	}
+	r.wantLine(res, "放回去了 1 个文件")
+}
+
+// Without Git there is nothing to make a copy of, and he has asked for one so that
+// nothing happens to the directory itself.
+func TestCopyOfWhatIsNoRepository(t *testing.T) {
+	r := newCopyRig(t)
+	threads := func() int {
+		list, err := r.h.store.SidebarThreads(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(list)
+	}
+	res, _ := r.say("看看", map[string]any{"cwd": t.TempDir()})
+	r.ends(res)
+	before := threads()
+	for _, thread := range []string{"", string(res.ThreadID)} {
+		dir := t.TempDir()
+		w := webCall(t, r.h, http.MethodPost, "/api/v1/chat/send", map[string]any{"prompt": "改点什么", "harness": "fake", "write_intent": true, "cwd": dir, "thread_id": thread}, nil)
+		if w.Code < 400 || !strings.Contains(w.Body.String(), dir+" 不是 Git 仓库，没法另开一份副本，所以没有发出去") {
+			t.Fatalf("%d %s", w.Code, w.Body)
+		}
+	}
+	select {
+	case req := <-r.hand.began:
+		t.Fatalf("works in %s all the same", req.CWD)
+	case <-time.After(200 * time.Millisecond):
+	}
+	if now := threads(); now != before {
+		t.Fatalf("leaves %d conversations without a word in them", now-before)
+	}
+}
+
+// He sees what goes before it does, the same goes, and what does not is named with
+// what is in its way. What the executor has committed comes without its commits.
+func TestCopyBringsWhatItAnnounces(t *testing.T) {
+	r := newCopyRig(t)
+	r.git("rm -q --cached a.txt; echo old > old.txt; echo one > b.txt; git add .; git commit -qm more; git mv b.txt c.txt; git mv c.txt b.txt; echo half > draft.txt")
+	res, req := r.say("整理一下", map[string]any{"write_intent": true})
+	sh := func(dir, script string) {
+		if out, err := exec.CommandContext(t.Context(), "sh", "-c", "cd '"+dir+"' && "+script).CombinedOutput(); err != nil {
+			t.Fatalf("%s: %v %s", script, err, out)
+		}
+	}
+	sh(req.CWD, "rm old.txt && echo two > b.txt && echo x > new.txt && git add -A && git commit -qm 'the executor commits'")
+	r.ends(res)
+	sh(r.repo, "echo mine > b.txt")
+	log := r.git("log --oneline")
+
+	var diff worktreeDiffResp
+	if err := json.Unmarshal(r.calls(res, http.MethodGet, "diff", nil, http.StatusOK, `"isolated":true`), &diff); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(diff.Less, []string{"old.txt"}) || !slices.Equal(diff.Clash, []string{"b.txt"}) || diff.Why["b.txt"] == "" || diff.Key == "" {
+		t.Fatalf("announces %+v", diff)
+	}
+	r.calls(res, http.MethodPost, "merge", nil, http.StatusConflict, "会从你的目录里删掉 old.txt")
+	r.calls(res, http.MethodPost, "merge", map[string]any{"agreed": "something else"}, http.StatusConflict, "请重新看过再确认")
+	if !r.holds(r.repo, "old.txt") || r.holds(r.repo, "new.txt") {
+		t.Fatal("something has gone already")
+	}
+	r.calls(res, http.MethodPost, "merge", map[string]any{"agreed": diff.Key}, http.StatusOK, `"left":["b.txt"]`)
+	if b, err := os.ReadFile(filepath.Join(r.repo, "b.txt")); err != nil || string(b) != "mine\n" {
+		t.Fatalf("his own is %q %v", b, err)
+	}
+	if r.holds(r.repo, "old.txt") || !r.holds(r.repo, "new.txt") || r.git("log --oneline") != log {
+		t.Fatalf("not what was announced: %s", r.git("log --oneline"))
+	}
+	for _, want := range []string{"放回去了 2 个文件", "其中从你的目录里删掉 1 个：old.txt", "你的文件原来的样子留在设备上的 ", "b.txt 没有放回去：" + diff.Why["b.txt"], "没有放回去的还在副本里"} {
+		r.wantLine(res, want)
+	}
+	if list := r.copies(res); len(list) != 1 {
+		t.Fatalf("the rest of it is out of sight: %+v", list)
+	}
+	sh(r.repo, "echo two > b.txt") // he takes it over himself
+	r.calls(res, http.MethodPost, "merge", nil, http.StatusOK, `"cleaned":true`)
+	if r.wantLine(res, "1 个提交只带回了内容，没有带提交记录"); r.git("log --oneline") != log {
+		t.Fatalf("with a commit of the executor's: %s", r.git("log --oneline"))
+	}
+}

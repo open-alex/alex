@@ -72,21 +72,20 @@ func markOf(info fs.FileInfo) mark {
 	return m
 }
 
-// number is the same for all names of a file.
-func (m mark) number() mark { return mark{Dev: m.Dev, Ino: m.Ino} }
-
 // lasting leaves out the number of the disk, which may be another one after a restart.
 func (m mark) lasting() mark { m.Dev = 0; return m }
 
 // undoState is all it takes to finish an undo that broke off, or to go back.
 type undoState struct {
-	Files  []undoFile // those to remove come last
-	Made   []string   // directories to make, the outer ones first
-	Empty  []string   // directories the turn made, the inner ones first
-	Staged []Change   // what to put in the index, from Is to Was
-	Aside  string     // the directory that gets the files as they were before the undo, by their names
-	Size   int64      // of those
-	Done   bool       // with the files; the index is left
+	Files  []undoFile
+	Way    int      // so many of them, the first ones, make way for the others
+	Gone   []string // directories that make way too, the inner ones first
+	Made   []string // directories to make, the outer ones first
+	Empty  []string // directories the turn made, the inner ones first
+	Staged []Change // what to put in the index, from Is to Was
+	Aside  string   // the directory that gets the files as they were before the undo, by their names
+	Size   int64    // of those
+	Done   bool     // with the files; the index is left
 }
 
 // undoTurn puts the files back that the last turn changed, if all of them are
@@ -100,6 +99,9 @@ func (d *Daemon) undoTurn(ctx context.Context, q protocol.TurnUndoRequest) (out 
 			return out, err
 		}
 		defer release()
+		if err := settlePutBacks(ctx, c.root, true); err != nil {
+			return out, err
+		}
 	}
 	c, _, running, err := d.lastTurn(ctx, sid)
 	switch {
@@ -124,7 +126,7 @@ func (d *Daemon) undoTurn(ctx context.Context, q protocol.TurnUndoRequest) (out 
 	if err := n.refusal(); err != nil {
 		return out, err
 	}
-	u := undo{undoState: n.Undo, Daemon: d, sid: sid, c: c, n: n, g: n.dir(c.root)}
+	u := undo{undoState: n.Undo, Daemon: d, sid: sid, c: c, n: n, g: n.dir(c.root), hook: d.onUndo}
 	out.Turn = c.after
 	if n.Undo != nil {
 		out.Stuck = u.settle(ctx)
@@ -139,7 +141,7 @@ func (d *Daemon) undoTurn(ctx context.Context, q protocol.TurnUndoRequest) (out 
 		return out, nil
 	case q.Leave:
 		u.n.Undo, out.Aside, out.Done = nil, u.Aside, true
-		return out, d.journal.keep(context.WithoutCancel(ctx), sid, u.n)
+		return out, u.keep(context.WithoutCancel(ctx))
 	default:
 		return out, u.stuck(out.Stuck)
 	}
@@ -202,6 +204,17 @@ type undo struct {
 	n         turnNote
 	g         gitDir
 	committed bool // the turn's changes are in a commit, which stays
+
+	file string // what keeps how far it got, if it brings back a copy and undoes no turn
+	hook func(step string, i int) error
+}
+
+// keep takes down how far it got.
+func (u *undo) keep(ctx context.Context) error {
+	if u.file != "" {
+		return u.save()
+	}
+	return u.journal.keep(ctx, u.sid, u.n)
 }
 
 // refusals gathers why a file cannot be put back, and which ones.
@@ -363,19 +376,22 @@ func (s spelling) fits(root, name string) bool {
 		if _, err := os.Lstat(filepath.Join(root, name)); err != nil {
 			continue
 		}
-		dir := path.Dir(name)
-		if _, ok := s[dir]; !ok {
-			s[dir] = []string{}
-			entries, _ := os.ReadDir(filepath.Join(root, dir))
-			for _, e := range entries { // sorted
-				s[dir] = append(s[dir], e.Name())
-			}
-		}
-		if _, ok := slices.BinarySearch(s[dir], path.Base(name)); !ok {
+		if _, ok := slices.BinarySearch(s.in(root, path.Dir(name)), path.Base(name)); !ok {
 			return false
 		}
 	}
 	return true
+}
+
+func (s spelling) in(root, dir string) []string {
+	if _, ok := s[dir]; !ok {
+		s[dir] = []string{}
+		entries, _ := os.ReadDir(filepath.Join(root, dir))
+		for _, e := range entries { // sorted
+			s[dir] = append(s[dir], e.Name())
+		}
+	}
+	return s[dir]
 }
 
 // disk is the number of the one a file is on, or would come to be on.
@@ -680,9 +696,10 @@ func (u *undo) staged(ctx context.Context, own gitDir, index string, refused ref
 
 // files puts them back, or leaves all of them as they are.
 func (u *undo) files(ctx context.Context) error {
-	// Each of them is just what the snapshot after the turn holds.
-	if _, err := u.g.run(ctx, "update-ref", fmt.Sprintf("%s%s-%.10s", undoneRef, sanitizeRefSegment(string(u.sid)), u.c.after), u.c.after); err != nil {
-		return say.Errorf("没能先存下现在的文件（%s）。一个文件都没有动", trouble(err))
+	if u.file == "" { // each of them is just what the snapshot after the turn holds
+		if _, err := u.g.run(ctx, "update-ref", fmt.Sprintf("%s%s-%.10s", undoneRef, sanitizeRefSegment(string(u.sid)), u.c.after), u.c.after); err != nil {
+			return say.Errorf("没能先存下现在的文件（%s）。一个文件都没有动", trouble(err))
+		}
 	}
 	err := os.MkdirAll(u.Aside, 0o700)
 	if err == nil {
@@ -692,22 +709,29 @@ func (u *undo) files(ctx context.Context) error {
 		return say.Errorf("留存文件的目录建不起来（%s）。一个文件都没有动", trouble(err))
 	}
 	u.n.Undo = u.undoState
-	if err := u.journal.keep(ctx, u.sid, u.n); err != nil {
+	if err := u.keep(ctx); err != nil {
 		prune(u.Aside)
 		return say.Errorf("没能记下要改回哪些文件（%s）。一个文件都没有动", trouble(err))
 	}
 	if err = u.write(ctx); err == nil {
-		err = u.journal.keep(ctx, u.sid, u.n) // which files are its own, before one takes its place
+		err = u.keep(ctx) // which files are its own, before one takes its place
 	}
 	for i := 0; err == nil && i < len(u.Files); i++ {
-		err = u.move(i)
+		if i > 0 && i == u.Way {
+			if err = u.halfway("clear", i); err == nil {
+				err = u.clear()
+			}
+		}
+		if err == nil {
+			err = u.move(i)
+		}
 	}
 	if err == nil {
 		err = u.verify()
 	}
 	if err == nil {
 		u.Done = true
-		if err = u.journal.keep(ctx, u.sid, u.n); err != nil {
+		if err = u.keep(ctx); err != nil {
 			u.Done = false
 		}
 	}
@@ -725,10 +749,10 @@ func (u *undo) files(ctx context.Context) error {
 }
 
 func (u *undo) halfway(step string, i int) error {
-	if u.onUndo == nil {
+	if u.hook == nil {
 		return nil
 	}
-	return u.onUndo(step, i)
+	return u.hook(step, i)
 }
 
 // names are those of a file, of what is to take its place, and of itself once
@@ -738,14 +762,30 @@ func (u *undo) names(i int) (name, fresh, old string) {
 	return filepath.Join(u.c.root, file), filepath.Join(u.Aside+".new", strconv.Itoa(i)), filepath.Join(u.Aside, file)
 }
 
+// clear has the directories make way that others are to take the place of, and
+// makes the new ones.
+func (u *undo) clear() error {
+	for _, dir := range u.Gone {
+		if err := syscall.Rmdir(filepath.Join(u.c.root, dir)); err != nil {
+			return say.Errorf("%s 刚刚又变了", dir)
+		}
+	}
+	for _, dir := range u.Made {
+		if err := os.Mkdir(filepath.Join(u.c.root, dir), 0o700); err != nil {
+			return say.Errorf("%s 建不起来（%s）", dir, trouble(err))
+		}
+	}
+	return nil
+}
+
 // write lays out all that is to come, and makes room for what is there.
 func (u *undo) write(ctx context.Context) error {
 	if err := os.Mkdir(u.Aside+".new", 0o700); err != nil {
 		return err
 	}
-	for _, dir := range u.Made {
-		if err := os.Mkdir(filepath.Join(u.c.root, dir), 0o700); err != nil {
-			return say.Errorf("%s 建不起来（%s）", dir, trouble(err))
+	if u.Way == 0 {
+		if err := u.clear(); err != nil {
+			return err
 		}
 	}
 	contents, err := u.g.blobs(ctx)
@@ -804,7 +844,7 @@ func (f *undoFile) fill(name, dir string, text io.Reader) error {
 		return err
 	}
 	like := f.info
-	if like == nil {
+	for ; like == nil; dir = filepath.Dir(dir) { // as if it were made there, or where that directory is to be
 		like, _ = os.Stat(dir)
 	}
 	if like != nil {
@@ -853,6 +893,9 @@ func (u *undo) verify() error {
 	for i, f := range u.Files {
 		name, _, old := u.names(i)
 		is, mode, _, err := at(name, f.Was.Blob+f.Is.Blob)
+		if f.Was.Blob == "" && (absent(err) || u.taken(name)) {
+			err, is, mode = nil, entry{}, 0
+		}
 		if err != nil || is != f.Was || mode != f.WasMode {
 			return say.Errorf("%s 刚刚又变了", f.Path)
 		}
@@ -863,6 +906,22 @@ func (u *undo) verify() error {
 		}
 	}
 	return nil
+}
+
+// taken tells whether a name that nothing is to have any more leads to what came
+// in its place: a directory, or the same name in other letters.
+func (u *undo) taken(name string) bool {
+	info, err := os.Lstat(name)
+	if err != nil {
+		return false
+	}
+	if info.IsDir() {
+		return slices.ContainsFunc(u.Made, func(dir string) bool {
+			made, err := os.Lstat(filepath.Join(u.c.root, dir))
+			return err == nil && os.SameFile(made, info)
+		})
+	}
+	return slices.ContainsFunc(u.Files, func(f undoFile) bool { return f.Was.Blob != "" && f.Put == markOf(info).lasting() })
 }
 
 // tidy takes away the directories that hold nothing any more.
@@ -888,13 +947,30 @@ func prune(dir string) {
 func (u *undo) back(ctx context.Context) (lost []string) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second) // time may be what ran out
 	defer cancel()
+	unmake := func() {
+		for _, dir := range slices.Backward(u.Made) {
+			_ = syscall.Rmdir(filepath.Join(u.c.root, dir))
+		}
+	}
 	for i := len(u.Files) - 1; i >= 0; i-- {
+		if i == u.Way-1 {
+			unmake()
+			for _, dir := range slices.Backward(u.Gone) {
+				_ = os.Mkdir(filepath.Join(u.c.root, dir), 0o700)
+			}
+		}
 		if !u.restore(i) {
 			lost = append(lost, u.Files[i].Path)
 		}
 	}
-	for _, dir := range slices.Backward(u.Made) {
-		_ = syscall.Rmdir(filepath.Join(u.c.root, dir))
+	if u.Way == 0 {
+		unmake()
+	}
+	for _, dir := range u.Gone {
+		name := filepath.Join(u.c.root, dir)
+		if info, err := os.Lstat(name); err == nil && info.IsDir() {
+			_ = os.Chmod(name, cmp.Or(u.n.Modes[dir+"/"], 0o755))
+		}
 	}
 	prune(u.Aside)
 	prune(u.Aside + ".new")
@@ -902,13 +978,16 @@ func (u *undo) back(ctx context.Context) (lost []string) {
 		return lost
 	}
 	u.n.Undo = nil
-	if err := u.journal.keep(ctx, u.sid, u.n); err != nil {
-		Log.Printf("%q will look once more at an undo of %s that is over: %v", u.cfg.NodeName, u.sid, err)
+	if err := u.keep(ctx); err != nil {
+		Log.Printf("something in %s that is over will be looked at once more: %v", u.c.root, err)
 	}
 	return nil
 }
 
 func (u *undo) stuck(lost []string) error {
+	if u.file != "" {
+		return say.Errorf("放回到一半停下了，这些文件没能恢复成放回前的样子：%s。放回前的内容在 %s 里，按原来的路径放着", strings.Join(lost, say.T("、")), u.Aside)
+	}
 	return say.Errorf("撤到一半停下了，这些文件没能恢复成撤销前的样子：%s。撤销前的内容在 %s 里，按原来的路径放着", strings.Join(lost, say.T("、")), u.Aside)
 }
 
@@ -927,7 +1006,7 @@ func (u *undo) restore(i int) bool {
 	name, fresh, old := u.names(i)
 	_ = os.Remove(fresh) // nobody has seen it
 	_, err := os.Lstat(old)
-	aside, placed := err == nil, f.placed(name)
+	aside, placed := err == nil && f.Is.Blob != "", f.placed(name)
 	if placed && (aside || f.Is.Blob == "") {
 		placed = rename(name, fresh+".seen") != nil
 	}
@@ -948,7 +1027,7 @@ func (u *undo) half(i int) bool {
 	f := u.Files[i]
 	name, _, old := u.names(i)
 	_, err := os.Lstat(old)
-	aside := err == nil
+	aside := err == nil && f.Is.Blob != ""
 	if _, err := os.Lstat(name); err != nil {
 		return aside
 	}
@@ -1004,7 +1083,9 @@ func (d *Daemon) settleUndos(ctx context.Context) error {
 	for _, name := range locks { // Git had no time to
 		_ = os.Remove(name)
 	}
-	broken, err := brokenOff(ctx, d.journal.db)
+	err := d.settlePutBacks(ctx)
+	broken, e := brokenOff(ctx, d.journal.db)
+	err = errors.Join(err, e)
 	for _, u := range broken {
 		if !isDir(u.c.root) {
 			continue

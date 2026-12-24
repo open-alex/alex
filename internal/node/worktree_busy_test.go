@@ -50,7 +50,7 @@ func TestMergeKeepsOutOfWhatIsLocked(t *testing.T) {
 		before := look(t, o.RepoRoot)
 		for _, dir := range []string{o.RepoRoot, o.WorktreePath} {
 			release := taken(t, dir, how)
-			if res, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, ""); err == nil || !strings.Contains(err.Error(), dir+" 里正在撤销、合并、清理或开始新的一轮") || res.MergedCommit || !isDir(o.WorktreePath) {
+			if res, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, ""); err == nil || !strings.Contains(err.Error(), dir+" 里正在撤销、合并、清理或开始新的一轮") || len(res.Files) > 0 || !isDir(o.WorktreePath) {
 				t.Fatalf("%s: %+v %v", dir, res, err)
 			}
 			if err := CleanWorktree(t.Context(), o.WorktreeRecord, true, AnyIgnored); dir == o.WorktreePath && (err == nil || !isDir(dir)) {
@@ -83,7 +83,7 @@ func TestNothingIsMergedWhereAnotherIsAtWork(t *testing.T) {
 	rec := WorktreeRecord{SessionID: "ses_other", RepoRoot: r.repo, WorktreePath: own, JournalPath: r.journalPath()}
 	refused := func(what, why string) {
 		t.Helper()
-		if res, err := MergeWorktree(t.Context(), rec, false, ""); said(err) != why || res.AppliedPatch {
+		if res, err := MergeWorktree(t.Context(), rec, false, ""); said(err) != why || len(res.Files) > 0 {
 			t.Errorf("%s: %+v %v", what, res, err)
 		}
 		r.wantText("theirs.txt", "")
@@ -465,7 +465,7 @@ func TestDirectoryThatChangesAtTheLastMomentStays(t *testing.T) {
 			t.Run(fmt.Sprintf("%s, merge %v", name, merge), func(t *testing.T) {
 				when := "rev-list --count HEAD --not --branches --tags --remotes" // once the list of files is made
 				if merge {
-					when = "merge --ff --no-edit"
+					when = "update-ref " + keptRef + "own" // all of it is in by then
 				}
 				happens := meddle(t, when)
 				o := newOwnDir(t, "")
@@ -474,7 +474,7 @@ func TestDirectoryThatChangesAtTheLastMomentStays(t *testing.T) {
 				var problem string
 				if merge {
 					res, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, AnyIgnored)
-					if problem = res.Problem; err != nil || !res.MergedCommit || res.Cleaned {
+					if problem = res.Problem; err != nil || len(res.Files) != 1 || res.Cleaned {
 						t.Fatalf("%+v %v", res, err)
 					}
 				} else {
@@ -635,7 +635,7 @@ func TestCleanByForceListsWhatGoes(t *testing.T) {
 		return diff
 	}
 	diff := see()
-	if want := []string{"没提交的改动：main.txt、新的.txt", "2 个提交还没有合并", "子模块 lib 里 1 个别处都没有的提交"}; !slices.Equal(diff.Losses, want) {
+	if want := []string{"还没放回的改动：b.txt、lib、main.txt、新的.txt", "2 个提交还没有合并", "子模块 lib 里 1 个别处都没有的提交"}; !slices.Equal(diff.Losses, want) {
 		t.Fatalf("lists %q, want %q", diff.Losses, want)
 	}
 	refused := func(agreed string, names ...string) {

@@ -81,6 +81,7 @@ func askChanges(ctx context.Context, h *Hub, sess domain.Session, method string,
 	if q.Turn != "" || method == protocol.MethodPutBack || method == protocol.MethodDropCopy {
 		wait = 2*time.Minute + wait // but not on what it has begun
 	}
+	q.Copy = sess.WorktreePath
 	raw, err := h.nodes.callRPC(ctx, sess.NodeID, method, q, wait)
 	var said *protocol.WireError
 	if errors.As(err, &said) { // without the name of the request in front

@@ -820,7 +820,7 @@ func TestUndoThatRanOutOfTime(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	r.d.onUndo = func(step string, i int) error {
+	u.hook = func(step string, i int) error {
 		if step == "move" && i == 1 {
 			cancel()
 		}
@@ -829,7 +829,7 @@ func TestUndoThatRanOutOfTime(t *testing.T) {
 	if err := u.files(ctx); err == nil || !strings.HasSuffix(err.Error(), "一个文件都没有动") {
 		t.Fatalf("says %v", err)
 	}
-	r.d.onUndo = nil
+	u.hook = nil
 	wantOnly(t, nil, since, look(t, r.repo), nil)
 	var undoing int
 	if err := r.d.journal.db.QueryRowContext(t.Context(), `SELECT count(*) FROM turn_notes WHERE undoing`).Scan(&undoing); err != nil || undoing != 0 {
@@ -877,7 +877,7 @@ func TestUndoIsNotOfferedToEitherOfTwo(t *testing.T) {
 	}
 	bin := t.TempDir()
 	fake := fmt.Sprintf(`#!/bin/sh
-case "$GIT_INDEX_FILE $* " in */turn-index/ses_slow*' add -A ') [ -e %[1]s/hold ] && { : > %[1]s/held; while [ -e %[1]s/hold ]; do sleep .05; done; } ;; esac
+case "$GIT_INDEX_FILE $* " in */turn-index/ses_slow*' add -A '*) [ -e %[1]s/hold ] && { : > %[1]s/held; while [ -e %[1]s/hold ]; do sleep .05; done; } ;; esac
 exec %[2]s "$@"
 `, bin, git)
 	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(fake), 0o755); err != nil { // #nosec G306 -- a program
@@ -1029,7 +1029,7 @@ func TestNothingIsMergedIntoWhatIsBeingUndone(t *testing.T) {
 		}
 	}
 	// One that broke off before it had touched anything is in nobody's way.
-	if res, err := MergeWorktree(t.Context(), rec, true, ""); err != nil || !res.AppliedPatch {
+	if res, err := MergeWorktree(t.Context(), rec, true, ""); err != nil || !slices.Equal(res.Files, []string{"theirs.txt"}) {
 		t.Errorf("%+v %v", res, err)
 	}
 	r.d.onUndo = nil

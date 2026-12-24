@@ -271,7 +271,7 @@ func TestCommitsInACopy(t *testing.T) {
 		if diff := r.wantFiles("added new.txt +1 -0", "modified 账单.md +1 -1"); diff.AheadCommits != 1 {
 			t.Fatalf("%d commits", diff.AheadCommits)
 		}
-		if res := r.wantBack("new.txt", "账单.md"); res.Commits != 1 || !res.Cleaned || res.MergedCommit {
+		if res := r.wantBack("new.txt", "账单.md"); res.Commits != 1 || !res.Cleaned {
 			t.Fatalf("does not say what became of the commit: %+v", res)
 		}
 		r.wantText("账单.md", "口径二\n")
@@ -279,12 +279,18 @@ func TestCommitsInACopy(t *testing.T) {
 			t.Fatal("the commit is lost, or came along")
 		}
 	})
-	t.Run("nothing is in the way", func(t *testing.T) {
+	t.Run("nothing is in the way", func(t *testing.T) { // and still it is the owner who commits
 		t.Parallel()
 		r, git := newChangesRig(t)
+		git("add", "-A")
+		git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "all", "--allow-empty")
+		log := git("log", "--format=%H %s")
 		r.turn(commit, auto)
-		if res := r.wantBack(); !res.MergedCommit || !res.Cleaned || git("log", "-1", "--format=%s") != "new terms" {
-			t.Fatalf("not merged: %+v", res)
+		if res := r.wantBack("new.txt", "账单.md"); res.Commits != 1 || !res.Cleaned {
+			t.Fatalf("does not say what became of the commit: %+v", res)
+		}
+		if now := git("log", "--format=%H %s"); now != log || git("diff", "--cached", "--name-only") != "" {
+			t.Fatalf("something was committed or staged: %s", now)
 		}
 		r.wantText("new.txt", "x\n")
 		r.wantFiles("added new.txt +1 -0", "modified 账单.md +1 -1")
@@ -376,8 +382,7 @@ mv origin gone; echo mine > repo/other.txt`)
 		t.Fatalf("began as %q", got)
 	}
 	o.own("echo done > main.txt; echo x > new.txt")
-	diff := WorktreeDiff{WorktreePath: o.WorktreePath, RepoRoot: o.RepoRoot}
-	if err := o.showCopy(t.Context(), o.begunFrom(t.Context()), &diff); err != nil || len(diff.Files) != 2 || len(diff.Clash) > 0 {
+	if diff, err := DiffWorktree(t.Context(), o.WorktreeRecord); err != nil || len(diff.Files) != 2 || len(diff.Clash) > 0 {
 		t.Fatalf("shows %+v, %v", diff, err)
 	}
 	if res, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, ""); err != nil || !res.Cleaned || len(res.Files) != 2 {

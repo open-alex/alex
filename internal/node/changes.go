@@ -69,6 +69,9 @@ func enter(ctx context.Context, dirs ...string) (string, func(), error) {
 		if !isDir(dir) {
 			continue
 		}
+		if err := mend(ctx, dir, false); err != nil {
+			Log.Printf("something in %s is still half done: %v", dir, err)
+		}
 		release, err := gitDir{root: dir}.hold(ctx, syscall.LOCK_SH)
 		switch {
 		case err == nil && isDir(dir):
@@ -324,6 +327,11 @@ func (d *Daemon) serveChanges(ctx context.Context, c *websocket.Conn, msg protoc
 	switch {
 	case err != nil || q.SessionID == "":
 		err = errors.New("invalid params")
+	case q.Copy != "" && q.Of != protocol.LastTurn && msg.Method != protocol.MethodTurnUndo:
+		err = d.finds(ctx, q.SessionID, q.Copy)
+	}
+	switch {
+	case err != nil:
 	case msg.Method == protocol.MethodTurnUndo:
 		result, err = d.undoTurn(ctx, q)
 	case msg.Method == protocol.MethodPutBack:
@@ -422,10 +430,15 @@ func (g gitDir) read(ctx context.Context, limit int64, args ...string) (out []by
 	return out, false, err
 }
 
-// now writes the files as they are into the index and returns their tree. In a
-// sparse checkout git add passes over those that are there and should not be.
-func (g gitDir) now(ctx context.Context) (string, error) {
-	_, err := g.run(ctx, "add", "-A")
+// now writes the files as they are into the index and returns their tree. Some
+// may be left out. In a sparse checkout git add passes over those that are there
+// and should not be.
+func (g gitDir) now(ctx context.Context, but ...string) (string, error) {
+	args := []string{"add", "-A", "--", "."}
+	for _, name := range but {
+		args = append(args, ":(exclude,literal)"+strings.TrimSuffix(name, "/"))
+	}
+	_, err := g.run(ctx, args...)
 	if sparse, _ := g.run(ctx, "config", "--type=bool", "core.sparseCheckout"); sparse == "true" {
 		names, e := g.list(ctx, "ls-files", "-mo", "--exclude-standard", "-z")
 		if e != nil {
@@ -436,18 +449,28 @@ func (g gitDir) now(ctx context.Context) (string, error) {
 			return e != nil || info.IsDir()
 		})
 		if len(names) > 0 {
-			cmd := g.command(ctx, "update-index", "--add", "--replace", "-z", "--stdin")
-			cmd.Stdin = strings.NewReader(strings.Join(names, "\x00") + "\x00")
-			if out, e := cmd.CombinedOutput(); e != nil {
-				return "", fmt.Errorf("git update-index: %w: %s", e, bytes.TrimSpace(out))
+			if _, e := g.ask(ctx, strings.Join(names, "\x00")+"\x00", "update-index", "--add", "--replace", "-z", "--stdin"); e != nil {
+				return "", e
 			}
-			_, err = g.run(ctx, "add", "-A")
+			_, err = g.run(ctx, args...)
 		}
 	}
 	if err != nil {
+		if empty := g.unborn(ctx); len(but) == 0 && len(empty) > 0 {
+			return g.now(ctx, empty...)
+		}
 		return "", err
 	}
 	return g.run(ctx, "write-tree", "--missing-ok") // a partial clone does not have them all
+}
+
+// unborn finds repositories further down with no commit yet. Git has no way to
+// tell of them, and takes nothing else either.
+func (g gitDir) unborn(ctx context.Context) []string {
+	names, _ := g.list(ctx, "ls-files", "-o", "--exclude-standard", "-z")
+	return slices.DeleteFunc(names, func(name string) bool {
+		return !strings.HasSuffix(name, "/") || gitDir{root: filepath.Join(g.root, name)}.head(ctx) != ""
+	})
 }
 
 // live looks at a checkout without leaving anything in its repository. An

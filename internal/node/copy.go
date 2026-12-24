@@ -7,15 +7,10 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
-	"os/exec"
-	"path"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
@@ -55,6 +50,10 @@ func newCopy(ctx context.Context, root, dir string) error {
 	if head == "" {
 		return say.Errorf("%s 还没有提交过，没法另开一份副本来改。先提交一次，或者等这个目录里的另一件做完再说", root)
 	}
+	if err := g.fit(ctx); err != nil {
+		Log.Printf("%s is not fit to put anything back into: %v", root, err)
+		return say.Errorf("%s 所在的盘（例如 ExFAT、FAT，或者 .git 在另一块盘上）没法稳妥地替换文件，副本里的改动会放不回来，所以没有另开副本。不勾「在副本里改」，或者等这个目录里的另一件做完再说", root)
+	}
 	tmp, err := os.MkdirTemp("", "alex-copy-*")
 	if err != nil {
 		return err
@@ -65,7 +64,10 @@ func newCopy(ctx context.Context, root, dir string) error {
 		return err
 	}
 	g.index = filepath.Join(tmp, "index")
-	if err := copyIndex(own, g.index); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err = copyIndex(own, g.index); err == nil {
+		err = g.unmark(ctx)
+	}
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	tree, err := g.now(ctx)
@@ -95,6 +97,9 @@ func newCopy(ctx context.Context, root, dir string) error {
 		// Not staged and not committed there either, so that it looks the same.
 		_, err = look.dir(dir).run(ctx, "restore", "--source="+start, "--worktree", "--", ".")
 	}
+	if err == nil {
+		err = begun(ctx, look.dir(dir), tree, start, message)
+	}
 	if err != nil {
 		err = errors.Join(err, RemoveWorktree(ctx, root, dir))
 	}
@@ -102,6 +107,58 @@ func newCopy(ctx context.Context, root, dir string) error {
 }
 
 const exactCopy = "alex copy, byte for byte"
+
+// begun looks at a new copy the way it is looked at later. Should it not hold all
+// that it was to hold, as with two names that are one file here, then what it
+// holds is the start: the conversation has not changed the rest.
+func begun(ctx context.Context, own gitDir, tree, start, message string) error {
+	index, err := own.run(ctx, "rev-parse", "--path-format=absolute", "--git-path", "index")
+	if err != nil {
+		return err
+	}
+	tmp, err := os.MkdirTemp("", "alex-copy-*")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(tmp) }()
+	own.index = filepath.Join(tmp, "index")
+	if err := copyIndex(index, own.index); err != nil {
+		return err
+	}
+	here, err := own.since(ctx, start, "")
+	if err != nil {
+		return err
+	}
+	if message == exactCopy {
+		known, err := own.known(ctx)
+		if err == nil {
+			err = copyIndex(own.index, known)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	if here.tree == tree {
+		return nil
+	}
+	if start, err = own.commit(ctx, here.tree, message, own.head(ctx)); err == nil {
+		_, err = own.run(ctx, "update-ref", refOfCopy(own.root), start)
+	}
+	return err
+}
+
+// fit fails where a file cannot get another name without risk, or has to be
+// copied to where the replaced ones are kept.
+func (g gitDir) fit(ctx context.Context) error {
+	common, err := g.run(ctx, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	if err != nil {
+		return err
+	}
+	if disk(common) != disk(g.root) {
+		return errors.New("the repository is on another disk")
+	}
+	return gitDir{root: g.root}.steady(ctx)
+}
 
 // lookAt is how to read a checkout byte for byte, whatever Git is told to make of
 // the files on their way in and out. An old Git cannot.
@@ -128,105 +185,6 @@ func (g gitDir) filters(ctx context.Context) (bool, error) {
 func (rec WorktreeRecord) begunFrom(ctx context.Context) string {
 	commit, _ := gitDir{root: rec.RepoRoot}.run(ctx, "rev-parse", "--verify", "-q", refOfCopy(rec.WorktreePath)+"^{commit}")
 	return commit
-}
-
-// standing tells how a copy stands to the directory it was made from.
-type standing struct {
-	own, owner gitDir // each with its files in the index; nothing of it is left in the repository
-	start      string // what both began as
-	here       string // the copy now
-	there      string // the owner's directory now
-	work       []Change
-	put        []Change // Was is what the owner has now, Is what it becomes
-	both       []string // of put, changed by both, and both stay
-	clash      []string // changed by both in the same place, or something else is there
-}
-
-func (rec WorktreeRecord) stands(ctx context.Context, start string) (s standing, done func(), err error) {
-	done = func() {}
-	look := turnNote{}
-	if message, _ := (gitDir{root: rec.RepoRoot}).run(ctx, "log", "-1", "--format=%s", start); message == exactCopy {
-		look = lookAt(ctx, rec.RepoRoot)
-	}
-	s.start, s.own, s.owner = start, look.dir(rec.WorktreePath), look.dir(rec.RepoRoot)
-	index, err := s.own.run(ctx, "rev-parse", "--path-format=absolute", "--git-path", "index")
-	if err != nil {
-		return s, done, err
-	}
-	if s.own, done, err = s.own.live(ctx, index, "HEAD"); err != nil {
-		return s, func() {}, err
-	}
-	defer func() {
-		if err != nil {
-			done()
-			done = func() {}
-		}
-	}()
-	if index, err = s.owner.run(ctx, "rev-parse", "--path-format=absolute", "--git-path", "index"); err != nil {
-		return s, done, err
-	}
-	// They share the repository, so one place holds what is new of both.
-	s.owner.index, s.owner.env = s.own.index+".owner", s.own.env
-	if err = copyIndex(index, s.owner.index); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return s, done, err
-	}
-	if s.here, err = s.own.now(ctx); err != nil {
-		return s, done, err
-	}
-	if s.there, err = s.owner.now(ctx); err != nil {
-		return s, done, err
-	}
-	if s.work, err = s.own.changed(ctx, start, s.here); err != nil {
-		return s, done, err
-	}
-	moved, err := s.own.changed(ctx, start, s.there)
-	if err != nil {
-		return s, done, err
-	}
-	since := map[string]entry{}
-	for _, c := range moved {
-		since[c.Path] = c.Is
-	}
-	work, mine, theirs := s.work, make([]entry, len(s.work)), make([]entry, len(s.work))
-	for i, c := range work {
-		mine[i], theirs[i] = c.Is, c.Was
-		if now, moved := since[c.Path]; moved {
-			theirs[i] = now
-		}
-	}
-	if err = s.own.exactly(ctx, work, mine); err == nil {
-		err = s.owner.exactly(ctx, work, theirs)
-	}
-	if s.work = nil; err != nil {
-		return s, done, err
-	}
-	for i, c := range work {
-		if c.Is = mine[i]; c.Is == c.Was {
-			continue
-		}
-		s.work = append(s.work, c)
-		now := theirs[i]
-		switch {
-		case now == c.Is: // it is there already
-		case now != c.Was:
-			is, clean, err := s.own.mergeText(ctx, c, now)
-			if err != nil {
-				return s, done, err
-			} else if clean && is == now { // with more that is the owner's
-				continue
-			} else if !clean || now.Blob != "" && !s.free(c.Path) {
-				s.clash = append(s.clash, c.Path)
-				continue
-			}
-			s.put, s.both = append(s.put, Change{Path: c.Path, Was: now, Is: is}), append(s.both, c.Path)
-		case c.Was.Blob == "" && s.same(c.Path): // though Git ignores it there
-		case c.Was.Blob == "" && !s.vacant(c.Path) || !s.free(c.Path):
-			s.clash = append(s.clash, c.Path)
-		default:
-			s.put = append(s.put, c)
-		}
-	}
-	return s, done, nil
 }
 
 // exactly puts what files hold, byte for byte, in the place of what Git takes
@@ -262,77 +220,6 @@ func (g gitDir) exactly(ctx context.Context, files []Change, are []entry) error 
 	return nil
 }
 
-// free tells whether the directories around a file are directories there, or can be made.
-func (s standing) free(name string) bool {
-	for dir := path.Dir(name); dir != "."; dir = path.Dir(dir) {
-		if info, err := os.Lstat(filepath.Join(s.owner.root, dir)); err == nil && !info.IsDir() {
-			return false
-		}
-	}
-	return true
-}
-
-// vacant tells whether nothing has the name of a new file. Git does not tell of
-// files it ignores.
-func (s standing) vacant(name string) bool {
-	_, err := os.Lstat(filepath.Join(s.owner.root, name))
-	return errors.Is(err, fs.ErrNotExist)
-}
-
-// same tells whether a file is in both directories already.
-func (s standing) same(name string) bool {
-	here, err := os.ReadFile(filepath.Join(s.own.root, name))
-	there, e := os.ReadFile(filepath.Join(s.owner.root, name))
-	return err == nil && e == nil && bytes.Equal(here, there)
-}
-
-// left names what the copy has and the owner's directory has not.
-func (s standing) left() []string {
-	names := slices.Clone(s.clash)
-	for _, c := range s.put {
-		names = append(names, c.Path)
-	}
-	slices.Sort(names)
-	return names
-}
-
-// mergeText makes one text of what two have made of a file, unless both changed
-// the same place in it.
-func (g gitDir) mergeText(ctx context.Context, c Change, now entry) (entry, bool, error) {
-	mode := c.Is.Mode
-	if mode == c.Was.Mode {
-		mode = now.Mode
-	}
-	for _, e := range []entry{c.Was, c.Is, now} {
-		if defaultModes[e.Mode] == 0 {
-			return entry{}, false, nil
-		}
-	}
-	tmp, err := os.MkdirTemp("", "alex-both-*")
-	if err != nil {
-		return entry{}, false, err
-	}
-	defer func() { _ = os.RemoveAll(tmp) }()
-	names := []string{filepath.Join(tmp, "now"), filepath.Join(tmp, "was"), filepath.Join(tmp, "is")}
-	for i, e := range []entry{now, c.Was, c.Is} {
-		text, clipped, err := g.read(ctx, 16<<20, "cat-file", "blob", e.Blob)
-		if err != nil || clipped {
-			return entry{}, false, err
-		}
-		if err := os.WriteFile(names[i], text, 0o600); err != nil {
-			return entry{}, false, err
-		}
-	}
-	var conflict *exec.ExitError
-	if err := g.command(ctx, append([]string{"merge-file", "-q"}, names...)...).Run(); errors.As(err, &conflict) {
-		return entry{}, false, ctx.Err()
-	} else if err != nil {
-		return entry{}, false, err
-	}
-	blob, err := g.run(ctx, "hash-object", "-w", "--no-filters", "--", names[0])
-	return entry{mode, blob}, err == nil, err
-}
-
 // with is a tree in which some files are as one side of the changes has them.
 func (g gitDir) with(ctx context.Context, tree string, changes []Change, side func(Change) entry) (string, error) {
 	tmp, err := os.MkdirTemp("", "alex-tree-*")
@@ -364,52 +251,28 @@ func (g gitDir) with(ctx context.Context, tree string, changes []Change, side fu
 func was(c Change) entry { return c.Was }
 func is(c Change) entry  { return c.Is }
 
-// putBack writes what the copy has into the owner's directory, file by file, and
-// leaves alone what is the owner's by now. Git makes sure before it begins that
-// no file has changed since it was looked at. Nothing is staged or committed.
-func (s standing) putBack(ctx context.Context) error {
-	merged, err := s.owner.with(ctx, s.there, s.put, is)
-	if err != nil {
-		return err
-	}
-	modes := map[string]fs.FileMode{}
-	for _, c := range s.put { // Git knows two permissions only
-		from := filepath.Join(s.owner.root, c.Path)
-		if c.Was.Mode != c.Is.Mode {
-			from = filepath.Join(s.own.root, c.Path)
+// showCopy lists what the owner's directory does not have yet, and what putting it
+// back does.
+func (s *standing) showCopy(ctx context.Context, out *WorktreeDiff) error {
+	var work []Change
+	for _, p := range s.pieces {
+		if p.in {
+			continue
 		}
-		if info, err := os.Lstat(from); err == nil && info.Mode().IsRegular() && c.Is.Blob != "" {
-			modes[c.Path] = permissions(info)
+		if p.from != "" {
+			work = append(work, Change{Path: p.from, Was: p.Was})
 		}
+		work = append(work, Change{Path: p.Path, Was: p.Was, Is: p.shown})
 	}
-	if _, err := s.owner.run(ctx, "read-tree", "-m", "-u", s.there, merged); err != nil {
-		if now, e := s.owner.now(context.WithoutCancel(ctx)); e == nil && now == s.there {
-			return say.Errorf("没能放回去，你的目录没有动：%w", err)
-		}
-		return say.Errorf("没能全部放回去，你的目录里可能只写进了一部分，完整的还在副本里：%w", err)
-	}
-	for name, mode := range modes {
-		err = errors.Join(err, os.Chmod(filepath.Join(s.owner.root, name), mode))
-	}
-	return err
-}
-
-// showCopy lists what the owner's directory does not have yet.
-func (rec WorktreeRecord) showCopy(ctx context.Context, start string, out *WorktreeDiff) error {
-	s, done, err := rec.stands(ctx, start)
-	if err != nil {
-		return err
-	}
-	defer done()
-	left := s.left()
-	out.left, out.Whole, out.Both, out.Clash, out.Dirty = left, true, s.both, s.clash, len(left) > 0
-	if out.AheadCommits, err = rec.committed(ctx, start); err != nil {
-		return err
-	}
-	work := slices.DeleteFunc(slices.Clone(s.work), func(c Change) bool { return !slices.Contains(left, c.Path) })
-	tree, err := s.own.with(ctx, start, work, is)
+	out.Whole, out.Dirty = true, len(s.left()) > 0
+	out.Clash, out.Why = s.clash()
+	all, both, less := s.going()
+	out.Goes, out.Both, out.Less = len(all), both, less
+	out.Stays, out.Key = s.stays, s.key()
+	out.Ignored, out.IgnoredKey = s.ignored, s.own.keyOf(s.ignored)
+	tree, err := s.own.with(ctx, s.start, work, is)
 	if err == nil {
-		out.Files, out.Diff, out.Clipped, err = s.own.between(ctx, start, tree)
+		out.Files, out.Diff, out.Clipped, err = s.own.between(ctx, s.start, tree)
 	}
 	return err
 }
@@ -422,80 +285,6 @@ func (rec WorktreeRecord) committed(ctx context.Context, start string) (int, err
 		return 0, err
 	}
 	return strconv.Atoi(n)
-}
-
-// byFile tells whether a copy goes back file by file. Commits are merged as such
-// only where nothing uncommitted is in the way, on either side.
-func (rec WorktreeRecord) byFile(ctx context.Context, start string) (bool, error) {
-	if start == "" {
-		return false, nil
-	}
-	repo := gitDir{root: rec.RepoRoot}
-	if currentBranch(ctx, repo.root) == "" {
-		return true, nil
-	}
-	if dirty, err := isGitDirty(ctx, repo.root); err != nil || dirty {
-		return true, err
-	}
-	if n, err := rec.committed(ctx, start); err != nil || n == 0 {
-		return true, err
-	}
-	trees, err := repo.run(ctx, "rev-parse", start+"^{tree}", start+"^^{tree}")
-	was, committed, _ := strings.Cut(trees, "\n")
-	return was != committed, err
-}
-
-// carry puts back what fits. What the owner has changed in the same place stays
-// as it is, by name, and so does the copy then.
-func (rec WorktreeRecord) carry(ctx context.Context, start string, keep bool, itsGit, seen string, res WorktreeMergeResult) (WorktreeMergeResult, error) {
-	s, done, err := rec.stands(ctx, start)
-	if err != nil {
-		return res, err
-	}
-	defer done()
-	for _, c := range s.work {
-		if c.Was.Mode == gitlink || c.Is.Mode == gitlink {
-			return res, say.Errorf("%s 是目录里的另一个仓库，它的改动没法一起放回去，先在那个仓库里提交并推送", c.Path)
-		}
-	}
-	commits, err := rec.committed(ctx, start)
-	if err != nil {
-		return res, err
-	}
-	// From here on it goes through, even if nobody waits for the answer.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Minute)
-	defer cancel()
-	if res.Left = s.clash; len(s.put) > 0 {
-		ended, err := rec.note(ctx)
-		if err != nil {
-			return res, err
-		}
-		err = s.putBack(ctx)
-		if ended(); err != nil {
-			return res, err
-		}
-		for _, c := range s.put {
-			res.Files = append(res.Files, c.Path)
-		}
-		res.Both = s.both
-	}
-	if keep || len(s.clash) > 0 {
-		return res, nil
-	}
-	if commits > 0 {
-		own := gitDir{root: rec.WorktreePath}
-		if _, err := own.run(ctx, "update-ref", keptRef+sanitizeRefSegment(filepath.Base(own.root)), "HEAD"); err != nil {
-			res.Problem = err.Error()
-			return res, nil
-		}
-		res.Commits = commits
-	}
-	rec.back = true
-	if err = dropWorktree(ctx, rec, itsGit, seen); err != nil {
-		res.Problem = err.Error()
-	}
-	res.Cleaned = err == nil
-	return res, nil
 }
 
 func (rec WorktreeRecord) note(ctx context.Context) (ended func(), err error) {
@@ -524,6 +313,7 @@ func (d *Daemon) putBack(ctx context.Context, q protocol.TurnUndoRequest) (res W
 			d.leaves(ctx, q.SessionID)
 		}, nil
 	}
+	rec.hook = d.onUndo
 	return MergeWorktree(ctx, rec, q.Keep, q.Agreed)
 }
 
@@ -586,9 +376,12 @@ func (rec WorktreeRecord) inside(ctx context.Context, dir string) string {
 }
 
 // follow lets a new session go on where another one of the same conversation
-// worked: in the same copy, with the same changes on show.
-func (d *Daemon) follow(ctx context.Context, sid, before domain.SessionID) error {
-	if before == "" || before == sid {
+// worked: in the same copy, with the same changes on show. The one before it may
+// never have come as far as this device, so that whoever has the copy counts.
+func (d *Daemon) follow(ctx context.Context, sid, before domain.SessionID, own string) error {
+	if has, err := d.journal.has(ctx, own); err != nil {
+		return err
+	} else if before = cmp.Or(has, before); before == "" || before == sid {
 		return nil
 	}
 	for _, table := range []string{"active_worktrees", "files_since"} {
@@ -599,6 +392,27 @@ func (d *Daemon) follow(ctx context.Context, sid, before domain.SessionID) error
 	_, err := d.journal.db.ExecContext(ctx, `INSERT OR IGNORE INTO whole_changes(session_id, root, before_commit, after_commit, shared)
 		SELECT ?, root, before_commit, after_commit, shared FROM whole_changes WHERE session_id=?`, string(sid), string(before))
 	return err
+}
+
+// finds has a session answer for the copy the Hub knows it by.
+func (d *Daemon) finds(ctx context.Context, sid domain.SessionID, own string) error {
+	has, err := d.journal.has(ctx, own)
+	d.mu.Lock()
+	_, busy := d.activeCommands[has]
+	d.mu.Unlock()
+	if err != nil || has == "" || busy {
+		return err
+	}
+	return d.follow(ctx, sid, has, "")
+}
+
+// has names the session a copy belongs to.
+func (j *Journal) has(ctx context.Context, own string) (sid domain.SessionID, err error) {
+	err = j.db.QueryRowContext(ctx, `SELECT session_id FROM active_worktrees WHERE worktree_path=?`, own).Scan(&sid)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = nil
+	}
+	return sid, err
 }
 
 // tellWhere is for the executor. Without it, it calls a file changed that the

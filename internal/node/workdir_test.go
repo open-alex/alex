@@ -125,21 +125,21 @@ func TestWorktreeDiffMergeAndClean(t *testing.T) {
 
 	rec1 := WorktreeRecord{SessionID: "ses_1", WorktreePath: wt1, RepoRoot: repo}
 	diff1, err := DiffWorktree(ctx, rec1)
-	if err != nil || !diff1.Dirty || diff1.AheadCommits != 1 || len(diff1.Untracked) != 1 {
+	if err != nil || !diff1.Dirty || diff1.AheadCommits != 1 || len(diff1.Files) != 2 {
 		t.Fatalf("unexpected diff1: %+v err=%v", diff1, err)
 	}
 
-	// Refuse merge when repo_root is dirty.
+	// What the owner has not committed yet stays as it is.
 	_ = os.WriteFile(filepath.Join(repo, "main.txt"), []byte("dirty repo\n"), 0o644)
-	if _, err := MergeWorktree(ctx, rec1, false, ""); err == nil {
-		t.Fatal("expected merge refused when repo_root is dirty")
-	}
-	_ = os.WriteFile(filepath.Join(repo, "main.txt"), []byte("base\n"), 0o644)
 
 	mRes, err := MergeWorktree(ctx, rec1, false, "")
-	if err != nil || !mRes.MergedCommit || len(mRes.CopiedFiles) != 1 || !mRes.Cleaned {
+	if err != nil || len(mRes.Files) != 2 || mRes.Commits != 1 || !mRes.Cleaned {
 		t.Fatalf("unexpected merge result: %+v err=%v", mRes, err)
 	}
+	if b, _ := os.ReadFile(filepath.Join(repo, "main.txt")); string(b) != "dirty repo\n" {
+		t.Fatalf("the owner's own change is gone: %q", b)
+	}
+	_ = os.WriteFile(filepath.Join(repo, "main.txt"), []byte("base\n"), 0o644)
 	if _, err := os.Stat(filepath.Join(repo, "committed.txt")); err != nil {
 		t.Fatalf("missing committed.txt after merge: %v", err)
 	}
@@ -217,10 +217,10 @@ func TestWorktreeKeepsWhatNothingElseHas(t *testing.T) {
 	t.Run("a new file with a Chinese name", func(t *testing.T) {
 		rec := setup(t)
 		write(t, rec.WorktreePath, "说明 一.md", "一\n")
-		if diff, err := DiffWorktree(t.Context(), rec); err != nil || !slices.Equal(diff.Untracked, []string{"说明 一.md"}) {
-			t.Fatalf("sees %q, %v", diff.Untracked, err)
+		if diff, err := DiffWorktree(t.Context(), rec); err != nil || len(diff.Files) != 1 || diff.Files[0].Path != "说明 一.md" {
+			t.Fatalf("sees %+v, %v", diff.Files, err)
 		}
-		if res, err := MergeWorktree(t.Context(), rec, false, ""); err != nil || !slices.Equal(res.CopiedFiles, []string{"说明 一.md"}) {
+		if res, err := MergeWorktree(t.Context(), rec, false, ""); err != nil || !slices.Equal(res.Files, []string{"说明 一.md"}) {
 			t.Fatalf("%+v, %v", res, err)
 		}
 		if b, _ := os.ReadFile(filepath.Join(rec.RepoRoot, "说明 一.md")); string(b) != "一\n" {
@@ -253,7 +253,7 @@ func TestWorktreeKeepsWhatNothingElseHas(t *testing.T) {
 			t.Fatalf("%+v, %v", res, err)
 		}
 	})
-	t.Run("commits go in, the rest does not fit", func(t *testing.T) {
+	t.Run("some go in, the rest does not fit", func(t *testing.T) {
 		rec := setup(t)
 		write(t, rec.WorktreePath, "new.txt", "new\n")
 		git(t, rec.WorktreePath, "add", ".")
@@ -262,7 +262,7 @@ func TestWorktreeKeepsWhatNothingElseHas(t *testing.T) {
 		write(t, rec.RepoRoot, "main.txt", "theirs\n")
 		git(t, rec.RepoRoot, "commit", "-qam", "theirs")
 		res, err := MergeWorktree(t.Context(), rec, false, "")
-		if err == nil || !res.MergedCommit || !strings.Contains(err.Error(), "提交已经合入") || !isDir(rec.WorktreePath) {
+		if err != nil || !slices.Equal(res.Files, []string{"new.txt"}) || !slices.Equal(res.Left, []string{"main.txt"}) || res.Cleaned || !isDir(rec.WorktreePath) {
 			t.Fatalf("%+v, %v", res, err)
 		}
 	})
@@ -271,7 +271,7 @@ func TestWorktreeKeepsWhatNothingElseHas(t *testing.T) {
 		write(t, rec.WorktreePath, "main.txt", "done\n")
 		git(t, rec.RepoRoot, "worktree", "lock", rec.WorktreePath)
 		res, err := MergeWorktree(t.Context(), rec, false, "")
-		if err != nil || !res.AppliedPatch || res.Cleaned {
+		if err != nil || !slices.Equal(res.Files, []string{"main.txt"}) || !strings.Contains(res.Problem, "git worktree lock") || res.Cleaned {
 			t.Fatalf("%+v, %v", res, err)
 		}
 	})

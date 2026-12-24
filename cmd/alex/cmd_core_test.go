@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -292,6 +294,35 @@ func TestWorktreeCLILifecycle(t *testing.T) {
 	list, err := collectWorktrees(ctx, home, "")
 	if err != nil || len(list) != 0 {
 		t.Fatalf("expected 0 worktrees after clean, got %+v err=%v", list, err)
+	}
+
+	// What goes from the repository is agreed to first, the way it says itself.
+	wt = filepath.Join(nodeDir, "worktrees", "ses_wt2")
+	if err := errors.Join(node.CreateWorktree(ctx, repo, wt), j.RecordWorktree(ctx, wt, repo, "ses_wt2"), os.WriteFile(filepath.Join(repo, "a.txt"), []byte("line1\n"), 0o600), os.Remove(filepath.Join(wt, "a.txt"))); err != nil {
+		t.Fatal(err)
+	}
+	if err := runWorktreeCmd(ctx, cfg, []string{"merge", "ses_wt2"}); err == nil || !strings.Contains(err.Error(), "会从你的目录里删掉 a.txt") {
+		t.Fatalf("merge that removes a file: %v", err)
+	}
+	stdout := os.Stdout
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stdout, cfg.JSONOut = writer, false
+	err = runWorktreeCmd(ctx, cfg, []string{"diff", "ses_wt2"})
+	os.Stdout = stdout
+	_ = writer.Close()
+	said, _ := io.ReadAll(reader)
+	_, how, found := strings.Cut(string(said), "To agree to that: alex worktree ")
+	if err != nil || !found {
+		t.Fatalf("worktree diff: %v, says %s", err, said)
+	}
+	if err := runWorktreeCmd(ctx, cfg, strings.Fields(how)); err != nil {
+		t.Fatalf("worktree %s: %v", how, err)
+	}
+	if _, err := os.Stat(filepath.Join(repo, "a.txt")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("a.txt is still there: %v", err)
 	}
 }
 

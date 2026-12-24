@@ -22,18 +22,43 @@ type ownPlace struct {
 	apart bool             // it is to get one
 }
 
-// copyFor finds the copy a conversation works in. It stays with it, whatever else
-// changes from one turn to the next, or its work would be out of sight.
-func copyFor(last *domain.Session, next domain.Session, wanted bool) (p ownPlace, err error) {
+// copyFor finds the copy a conversation has of a directory. It stays with it until
+// it is put back or dropped, whatever else changes from one turn to the next and
+// wherever it has been meanwhile, or its work would be out of sight. A new one can
+// only be made of a repository.
+func copyFor(copies []domain.Session, next domain.Session, wanted, git bool) (p ownPlace, err error) {
+	for _, had := range copies {
+		if had.NodeID == next.NodeID && had.CWD == next.CWD {
+			return ownPlace{dir: had.WorktreePath, from: had.ID}, nil
+		}
+	}
 	switch {
-	case last != nil && last.WorktreePath != "" && last.NodeID == next.NodeID && last.CWD == next.CWD:
-		return ownPlace{dir: last.WorktreePath, from: last.ID}, nil
 	case !wanted || next.PermissionMode == domain.PermPlan:
 		return p, nil
 	case next.CWD == "" || next.CWD == ".":
 		return p, say.Errorf("要在副本里改，先选一个目录")
+	case !git:
+		return p, say.Errorf("%s 不是 Git 仓库，没法另开一份副本，所以没有发出去。取消「在副本里改」再发，会直接改这个目录里的文件", next.CWD)
 	}
 	return ownPlace{apart: true}, nil
+}
+
+// copyView is a copy of a conversation whose work is not in the owner's directory yet.
+type copyView struct {
+	SessionID    domain.SessionID `json:"session_id"` // to ask for it with
+	NodeID       domain.NodeID    `json:"node_id"`
+	NodeName     string           `json:"node_name"`
+	CWD          string           `json:"cwd"`
+	WorktreePath string           `json:"worktree_path"`
+}
+
+func copiesOf(ctx context.Context, h *Hub, tid domain.ThreadID) []copyView {
+	out := []copyView{}
+	list, _ := h.store.CopiesOfThread(ctx, tid)
+	for _, c := range list {
+		out = append(out, copyView{SessionID: c.ID, NodeID: c.NodeID, NodeName: nameOfDevice(ctx, h, c.NodeID), CWD: c.CWD, WorktreePath: c.WorktreePath})
+	}
+	return out
 }
 
 // putBack brings what a conversation did in its copy to the owner's directory.
@@ -51,7 +76,7 @@ func putBack(ctx context.Context, h *Hub, sess domain.Session, q protocol.TurnUn
 	case res.Cleaned:
 		err = h.store.ForgetWorktree(ctx, sess)
 	}
-	if res.Cleaned || len(res.Files) > 0 || res.MergedCommit || res.AppliedPatch {
+	if res.Cleaned || len(res.Files) > 0 {
 		sayFiles(ctx, h, sess, cameBack(res))
 	}
 	return res, err
@@ -110,17 +135,19 @@ func cameBack(res node.WorktreeMergeResult) string {
 	switch {
 	case len(res.Files) > 0:
 		said = append(said, say.T("放回去了 %d 个文件", len(res.Files)))
-	case res.MergedCommit || res.AppliedPatch || len(res.CopiedFiles) > 0:
-		said = append(said, say.T("改动已经放回去了"))
 	case len(res.Left) == 0:
 		said = append(said, say.T("没有需要放回去的改动"))
+	}
+	if len(res.Less) > 0 {
+		said = append(said, say.T("其中从你的目录里删掉 %d 个：%s", len(res.Less), listed(res.Less)))
+	}
+	if res.Aside != "" {
+		said = append(said, say.T("你的文件原来的样子留在设备上的 %s 里", res.Aside))
 	}
 	if len(res.Both) > 0 {
 		said = append(said, say.T("%s 两边都改过，改的不是同一处，已经合到一起", listed(res.Both)))
 	}
-	if len(res.Left) > 0 {
-		said = append(said, say.T("%s 没有放回去，因为你的目录里也改过同一处，或者那里已经有别的内容。你的文件没有动，副本也还留着", listed(res.Left)))
-	}
+	said = append(said, stayed(res)...)
 	if res.Commits > 0 {
 		said = append(said, say.T("副本里的 %d 个提交只带回了内容，没有带提交记录", res.Commits))
 	}
@@ -128,6 +155,25 @@ func cameBack(res node.WorktreeMergeResult) string {
 		said = append(said, say.T("副本还留着：%s", res.Problem))
 	}
 	return strings.Join(said, say.T("。"))
+}
+
+// stayed names what has not gone, by what is in its way.
+func stayed(res node.WorktreeMergeResult) (said []string) {
+	files := map[string][]string{}
+	for _, name := range res.Left {
+		files[res.Why[name]] = append(files[res.Why[name]], name)
+	}
+	for _, name := range res.Left {
+		why := res.Why[name]
+		if names := files[why]; len(names) > 0 {
+			said = append(said, say.T("%s 没有放回去：%s", listed(names), why))
+			delete(files, why)
+		}
+	}
+	if len(said) > 0 {
+		said = append(said, say.T("没有放回去的还在副本里"))
+	}
+	return said
 }
 
 func listed(files []string) string {
