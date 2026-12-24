@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -781,17 +782,24 @@ func TestFeishuCardSaysWhatWasDone(t *testing.T) {
 	}, "the receipt to reach Feishu")
 }
 
-func sentToFeishu(mock *mockFeishuOpenAPI, texts ...string) (n int) {
-	for _, c := range mock.snapshotCalls() {
-		all := true
-		for _, text := range texts {
-			all = all && strings.Contains(c.Body, text)
+// sentToFeishu counts the messages with all the texts in them. A card counts
+// once: one that was opened with the words has them again when it is closed.
+func sentToFeishu(mock *mockFeishuOpenAPI, texts ...string) int {
+	const cards = "/open-apis/cardkit/v1/cards"
+	sent, opened := map[string]bool{}, 0
+	for i, c := range mock.snapshotCalls() {
+		where := fmt.Sprint(i)
+		if c.Path == cards {
+			opened++
+			where = fmt.Sprintf("card_ck_%d", opened)
+		} else if card, ok := strings.CutPrefix(c.Path, cards+"/"); ok {
+			where, _, _ = strings.Cut(card, "/")
 		}
-		if all {
-			n++
+		if !slices.ContainsFunc(texts, func(text string) bool { return !strings.Contains(c.Body, text) }) {
+			sent[where] = true
 		}
 	}
-	return n
+	return len(sent)
 }
 
 // Nobody writes a message when a condition comes true or fails to, so nothing

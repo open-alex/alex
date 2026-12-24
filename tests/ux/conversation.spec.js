@@ -195,6 +195,7 @@ test("一整段没有换行的长话，折起来也露出开头和结尾", async
   await button(page, "发送消息").click();
   const said = page.locator("[data-user-message]").first();
   const open = said.getByRole("button", { name: /^展开全文，共 .+ 字$/ });
+  await expect(page.locator("[data-turn-answer]")).toContainText("ack: 昨天部署"); // 回答一来，页面会跟到它的末尾
   await open.scrollIntoViewIfNeeded();
   expect((await said.boundingBox()).height).toBeLessThan(520);
   await expect(said.getByText("昨天部署以后首页打开很慢")).toBeVisible();
