@@ -2,6 +2,7 @@ package hub
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -132,4 +133,75 @@ func TestSkillsAreLaidOutUnderAGrant(t *testing.T) {
 		t.Fatalf("Claude got %v", got)
 	}
 	k.wantOut(cmd.PrefixBlock, "照做")
+}
+
+// Only what goes along takes up room. What stays behind for another reason must
+// not push out a skill that fits.
+func TestSkillsGoAlongAsLongAsTheyFit(t *testing.T) {
+	k := newTalk(t)
+	revision := 0
+	enable := func(name string, bytes int, files map[string]string) {
+		t.Helper()
+		k.call("POST", "/api/v1/settings/skills", map[string]any{"action": "import", "revision": revision, "files": files,
+			"markdown": "---\nname: " + name + "\ndescription: 说明\n---\n" + name + " 的做法" + strings.Repeat("x", bytes)})
+		k.call("POST", "/api/v1/settings/skills", map[string]any{"action": "enable", "revision": revision + 1, "name": name})
+		revision += 2
+	}
+	told := func(want ...string) {
+		t.Helper()
+		var last string
+		for _, m := range k.page() {
+			if m.SenderType == "system" && strings.Contains(m.Content, "没有带上技能") {
+				last = m.Content
+			}
+		}
+		if strings.Count(last, "没有带上技能") != len(want) {
+			t.Errorf("told %q, want %q", last, want)
+		}
+		for _, w := range want {
+			if !strings.Contains(last, "没有带上技能 "+w) {
+				t.Errorf("told %q, want %q", last, w)
+			}
+		}
+	}
+	goes := func(want ...string) {
+		t.Helper()
+		cmd := k.send("写日报", nil, nil)
+		for _, name := range []string{"a-kit", "b-kit", "c-kit", "d-kit", "e-short", "m-long", "n-long", "o-long", "p-long", "z-short"} {
+			if got := strings.Contains(cmd.PrefixBlock, name+" 的做法"); got != slices.Contains(want, name) {
+				t.Errorf("%s went along: %v", name, got)
+			}
+		}
+		k.answers(cmd, "好")
+	}
+	for _, kit := range []string{"a-kit", "b-kit", "c-kit", "d-kit"} {
+		enable(kit, 32_000, map[string]string{"templates/p.md": "页眉"})
+	}
+	enable("e-short", 2_000, nil)
+	enable("z-short", 2_000, nil)
+	const kits = "a-kit、b-kit、c-kit、d-kit：它带着资源文件"
+	goes("e-short", "z-short")
+	told(kits)
+	for _, long := range []string{"m-long", "n-long", "o-long", "p-long"} {
+		enable(long, 32_500, nil)
+	}
+	goes("e-short", "m-long", "n-long", "o-long", "z-short") // p-long would go past 128 KB, the short one after it does not
+	told(kits, "p-long：启用的技能加起来太长了")
+}
+
+// What a turn waiting for its device was given may have been withdrawn since.
+func TestASkillWithdrawnWhileATurnWaitsStopsIt(t *testing.T) {
+	k := newTalk(t)
+	device := k.h.nodes.conns["nod_test"]
+	device.registered, device.managedCodex, device.managedVersion = true, true, 2
+	k.call("POST", "/api/v1/settings/skills", map[string]any{"action": "import", "revision": 0, "markdown": "---\nname: day-log\ndescription: 说明\n---\n照做"})
+	k.call("POST", "/api/v1/settings/skills", map[string]any{"action": "enable", "revision": 1, "name": "day-log"})
+	cmd := k.send("写日报", nil, nil)
+	if len(cmd.Skills) != 1 {
+		t.Fatalf("got %+v", cmd.Skills)
+	}
+	k.call("POST", "/api/v1/settings/skills", map[string]any{"action": "disable", "revision": 2, "name": "day-log"})
+	if err := k.h.sendQueued(t.Context(), "nod_test", cmd); err == nil || !strings.Contains(err.Error(), "技能授权已更改") {
+		t.Errorf("sent after the skill was withdrawn: %v", err)
+	}
 }

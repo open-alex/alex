@@ -230,12 +230,17 @@ func (h *Hub) selectSkills(ctx context.Context, n domain.NodeID, harness domain.
 	var needFiles, tooLong []string
 	size := 0
 	for _, s := range skills {
-		size += len(s.Markdown())
-		switch files := granted && harness == domain.HarnessCodex; {
-		case len(s.Files) > 0 && !files:
+		files := granted && harness == domain.HarnessCodex
+		if len(s.Files) > 0 && !files {
 			needFiles = append(needFiles, s.Name)
-		case size > maxSkillText && !files:
+			continue
+		}
+		if size+len(s.Markdown()) > maxSkillText && !files {
 			tooLong = append(tooLong, s.Name)
+			continue
+		}
+		size += len(s.Markdown())
+		switch {
 		case granted:
 			c.list = append(c.list, s)
 		default:

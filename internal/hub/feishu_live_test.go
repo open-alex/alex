@@ -389,6 +389,7 @@ func setupFeishuHubWithDispatch(t *testing.T, mock *mockFeishuOpenAPI, showProce
 		if err != nil {
 			return
 		}
+		c.SetReadLimit(protocol.MaxWSFrameBytes)
 		defer func() { _ = c.CloseNow() }()
 		for {
 			_, raw, err := c.Read(r.Context())
