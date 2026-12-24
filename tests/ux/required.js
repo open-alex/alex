@@ -81,7 +81,7 @@ export default class RequiredFlows {
       "projects.spec.js": 5,
       "resources.spec.js": 8,
       "workspace.spec.js": 18,
-      "automations.spec.js": 15,
+      "automations.spec.js": 17,
       "palette.spec.js": 5,
       "owner-words.spec.js": 11,
       "approval-away.spec.js": 3,

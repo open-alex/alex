@@ -114,6 +114,45 @@ for (const [width, entry] of [[1440, "domain"], [390, "local"]])
       await expect(row(page, "交周报")).toContainText("下次 2037年1月3日");
       await expect(button(row(page, "交周报"), "停用")).toBeVisible();
     });
+
+    test(width + "px 错过的和跑完的单次任务，照提示重新定个时间就会再响", async ({ page, request, hubHome }) => {
+      test.setTimeout(90_000);
+      await page.setViewportSize({ width, height: 844 });
+      const { id } = await task(request, { name: "交周报", kind: "once", schedule_expr: "2037-01-02 20:00", prompt: "提醒我交周报" });
+      const due = (hours) => change(hubHome, "UPDATE triggers SET next_run_at=? WHERE id=?", new Date(Date.now() - hours * 36e5 - 1000).toISOString(), id);
+      const again = async (day, next) => {
+        await button(page, "编辑 交周报").click();
+        await drawer(page).getByLabel("哪一天").fill(day);
+        await button(drawer(page), "保存").click();
+        await expect(drawer(page)).toHaveCount(0);
+        await expect(row(page, "交周报")).toContainText("下次 " + next);
+        await expect(button(row(page, "交周报"), "停用")).toBeVisible();
+      };
+
+      due(25); // the Hub looks every ten seconds
+      await page.goto("/progress");
+      const card = page.locator("[data-progress-card]", { hasText: "交周报" });
+      await expect(card).toContainText("重新定个时间", { timeout: 25_000 });
+      await page.goto("/automations");
+      await expect(button(row(page, "交周报"), "启用")).toBeVisible();
+      await expect(row(page, "交周报")).toContainText("没跑成");
+      await capture(page, "missed");
+      await again("2037-01-03", "2037年1月3日");
+      await expect(row(page, "交周报")).not.toContainText("没跑成");
+      await capture(page, "given-another-time");
+      await page.goto("/progress");
+      await expect(page.locator("main")).toBeVisible();
+      await expect(card).toHaveCount(0);
+
+      due(0);
+      await page.goto("/automations");
+      await expect(row(page, "交周报")).toContainText("做完了", { timeout: 25_000 });
+      await expect(row(page, "交周报")).toContainText("已运行 1 次");
+      await expect(button(row(page, "交周报"), "启用")).toBeVisible();
+      await again("2037-01-04", "2037年1月4日");
+      await page.reload();
+      await expect(row(page, "交周报")).toContainText("下次 2037年1月4日");
+    });
   });
 
 test("连续几轮拿不到用量只提醒，任务照样能跑", async ({ page, request, hubHome }) => {
