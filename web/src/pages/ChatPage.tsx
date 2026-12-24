@@ -309,6 +309,7 @@ export function ChatPage() {
     setShowScrollDown(!followTail.current);
   }, []);
 
+  const scrollToEnd = () => { if (streamRef.current) streamRef.current.scrollTop = streamRef.current.scrollHeight; };
   const scrollToBottom = useCallback(() => {
     const el = streamRef.current;
     if (!el) return;
@@ -387,6 +388,9 @@ export function ChatPage() {
     if (window.location.pathname !== sent.at) return;
     setErrMsg(null);
     setForceNewOnDetached(false);
+    // Whoever reads further up and says something wants to see that it arrived. Nothing else pulls the page down.
+    followTail.current = true;
+    scrollToEnd();
     const offer: Offer | null = offered ? { harness: offered, said: sent.words } : null;
     if (replyID || sent.at !== `/c/${thread}`) navigate(`/c/${thread}`, { state: { offer } });
     else if (offer || jump?.offer) navigate(`/c/${thread}`, { replace: true, state: { offer } });
@@ -537,7 +541,7 @@ export function ChatPage() {
   useLayoutEffect(() => {
     const el = streamRef.current;
     // 跟着正文往下滚，会把刚打开的选单一起带出屏幕。
-    if (el && followTail.current && !replyID && !el.querySelector(":popover-open:not([role=tooltip])")) el.scrollTop = el.scrollHeight;
+    if (el && followTail.current && !replyID && !el.querySelector(":popover-open:not([role=tooltip])")) scrollToEnd();
   }, [activeId, replyID, msgs.length, waiting.length, liveDraft, looseRuns.tail.length, aprs.length, mainTab]);
 
   const toApproval = () => {
