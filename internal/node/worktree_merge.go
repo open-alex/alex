@@ -873,19 +873,56 @@ func discard(ctx context.Context, rec WorktreeRecord, itsGit, seen string) error
 	if err := os.Rename(rec.WorktreePath, gone.root); err != nil {
 		return err
 	}
+	there := listed(gone.root)
 	if gone.asSeen(itsGit) != seen {
 		if err := os.Rename(gone.root, rec.WorktreePath); err != nil {
 			return say.Errorf("目录里刚刚又有了新的改动，它现在在 %s：%w", gone.root, err)
 		}
 		return say.Errorf("目录里刚刚又有了新的改动")
 	}
-	left := os.RemoveAll(gone.root)
+	left := there.remove()
 	if err := forget(ctx, rec); err != nil {
 		return err
 	} else if left != nil {
 		return say.Errorf("目录没能删干净，剩下的在 %s：%w", gone.root, left)
 	}
 	return nil
+}
+
+type listing []struct {
+	name string
+	info fs.FileInfo
+}
+
+func listed(dir string) (there listing) {
+	_ = filepath.WalkDir(dir, func(name string, e fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if info, err := e.Info(); err == nil {
+			there = append(there, struct {
+				name string
+				info fs.FileInfo
+			}{name, info})
+		}
+		return nil
+	})
+	return there
+}
+
+// remove takes away what is still as it was listed. A program that was in the
+// directory all along can save to it under any name, and that stays.
+func (l listing) remove() (left error) {
+	for _, f := range slices.Backward(l) {
+		now, err := os.Lstat(f.name)
+		if err == nil && (now.IsDir() || now.Size() == f.info.Size() && now.ModTime().Equal(f.info.ModTime())) {
+			err = os.Remove(f.name)
+		}
+		if left == nil && !errors.Is(err, fs.ErrNotExist) {
+			left = err // that of a directory if something in it stays
+		}
+	}
+	return left
 }
 
 // forget is for a directory that is not there any more.
