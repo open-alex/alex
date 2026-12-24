@@ -14,6 +14,7 @@ const (
 	titleKey      = "thread-title"
 	titlePatience = 35 * time.Second // the device itself gives up after 30
 	titleOverhead = 3000             // tokens; a title is not worth more
+	titleWords    = 3                // sentences of his that may go out for one
 )
 
 // askOverhead is about how many input tokens an executor adds of its own accord
@@ -66,7 +67,8 @@ func tiersPage(ctx context.Context, h *Hub) map[string]any {
 // "What does this mean" says nothing in a list, and a pasted log starts with its
 // first line. When it is about nothing yet, which the model tells, the next answer
 // is another chance. The first words stay when no title comes of that, and so does
-// a title that did not come from them.
+// a title that did not come from them. A conversation he has said more in keeps its
+// title too: what he said long ago is not sent anywhere just for that.
 func nameThread(ctx context.Context, h *Hub, id domain.ThreadID) {
 	th, err := h.store.GetThread(ctx, id)
 	if err != nil || th.MissionID != "" {
@@ -85,14 +87,11 @@ func nameThread(ctx context.Context, h *Hub, id domain.ThreadID) {
 			return
 		case m.SenderType == "assistant":
 			answer = m
-		case m.SenderType != "user":
-		case len(of) == 0 && titleFrom(m.Content) != th.Title:
+		case m.SenderType != "user" || m.SenderID == "handoff": // that one only repeats the sentence before it
+		case len(of) == titleWords || len(of) == 0 && titleFrom(m.Content) != th.Title:
 			return
-		default:
-			of, said = append(of, m.ID), append(said, shorten(m.Content, 1500))
-			for _, a := range m.Attachments {
-				said = append(said, "附件："+a.Name)
-			}
+		default: // what he asks may come after all he pasted
+			of, said = append(of, m.ID), append(said, bothEnds(m.Content, 500))
 		}
 	}
 	if len(of) == 0 || answer.Content == "" {
@@ -123,7 +122,7 @@ func titlePrompt(said, answer string) string {
 看不出是哪件事，说明正事还没说到，值就留空，不要硬起一个。
 
 本人说：
-` + shorten(said, 3000) + `
+` + said + `
 
 回答：
 ` + shorten(answer, 1500)

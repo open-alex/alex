@@ -45,7 +45,8 @@ func TestConversationIsNamedAfterItsFirstAnswer(t *testing.T) {
 			t.Fatal(err)
 		}
 		// In turns: his words, then the answer after which the title is looked for.
-		// Without an answer, that turn failed or was still going on.
+		// Without an answer, that turn failed or was still going on. Without words,
+		// Alex went on by itself.
 		for i, text := range words {
 			if text == "" {
 				continue
@@ -109,8 +110,10 @@ func TestConversationIsNamedAfterItsFirstAnswer(t *testing.T) {
 		{"it is about nothing until he comes to it", []string{"在吗", "在。", said, "税号填错了。"}, "报税退回的原因", 2},
 		{"he went on before the first answer", []string{"在吗", "", said, "税号填错了。"}, "报税退回的原因", 1},
 		{"it has its title", []string{said, "税号填错了。", "那怎么改", "重新填一次。"}, "报税退回的原因", 1},
-		{"three questions are enough", []string{"在吗", "在。", "忙吗", "不忙。", "那好", "嗯。", said, "税号填错了。"}, "在吗", 3},
-		{"a question that failed is one of them", []string{fails, "在。", "忙吗", "不忙。", "那好", "嗯。", said, "税号填错了。"}, fails, 3},
+		{"three questions are enough", []string{"在吗", "在。", "", "还在。", "", "一直在。", said, "税号填错了。"}, "在吗", 3},
+		{"a question that failed is one of them", []string{fails, "在。", "", "还在。", "", "一直在。", said, "税号填错了。"}, fails, 3},
+		{"the third thing he says may be what it is about", []string{"在吗", "", "忙吗", "", said, "税号填错了。"}, "报税退回的原因", 1},
+		{"more of what he said is not sent anywhere for a title", []string{"在吗", "", "忙吗", "", "那好", "", said, "税号填错了。"}, "在吗", 0},
 	} {
 		before := asked()
 		if got := named(domain.Thread{}, c.words...); got != c.want {
@@ -189,6 +192,56 @@ func TestConversationIsNamedAfterItsFirstAnswer(t *testing.T) {
 	}
 	if n := asked() - before; n != 0 {
 		t.Errorf("%d questions for titles nobody wants", n)
+	}
+}
+
+// He pastes a log and asks at the end of it. What is asked must reach whoever
+// makes the title, whichever of his sentences it stands in. The name of a file
+// must not, for it tells more than a title needs.
+func TestTitleIsAskedForWithWhatHeAsks(t *testing.T) {
+	log := strings.Repeat("2026-12-24 10:00:01 INFO worker 7 heartbeat ok, queue=0, lag=0ms\n", 60)
+	const asks = "为什么发票导出总是超时"
+	for name, said := range map[string][]string{
+		"at the end of the only one": {log + asks},
+		"at the start of it":         {asks + "\n" + log},
+		"after two logs":             {log, log, asks},
+		"between two logs":           {log, log + asks, log},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, old := ownerDesk(t)
+			old.drop()
+			mac := newStopDevice(t, h, "study", func(d *stopDevice, _ *domain.Node) { d.repos = []protocol.RepositoryIdentity{} })
+			th, err := h.store.CreateThread(t.Context(), domain.Thread{Title: titleFrom(said[0])})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, words := range said {
+				m := domain.Message{ThreadID: th.ID, SenderType: "user", Direction: "inbound", Content: words, Attachments: []domain.MessageAttachment{{ID: "ast_1", Name: "张三 体检.pdf"}}}
+				if _, err := h.store.AppendMessage(t.Context(), m); err != nil {
+					t.Fatal(err)
+				}
+				// Another executor went on with it.
+				m.SenderID, m.Attachments = "handoff", nil
+				if _, err := h.store.AppendMessage(t.Context(), m); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := h.store.AppendMessage(t.Context(), domain.Message{ThreadID: th.ID, SenderType: "assistant", Direction: "outbound", Content: "看过了。"}); err != nil {
+				t.Fatal(err)
+			}
+			go nameThread(t.Context(), h, th.ID)
+			var p protocol.AskOnceParams
+			mac.wait(protocol.MethodAskOnce, 1, &p)
+			if !strings.Contains(p.Prompt, asks) {
+				t.Errorf("not told what he asks:\n%s", p.Prompt)
+			}
+			if n := len([]rune(p.Prompt)); n > 4000 {
+				t.Errorf("%d characters", n)
+			}
+			if strings.Contains(p.Prompt, "体检") {
+				t.Error("told the name of a file")
+			}
+		})
 	}
 }
 
