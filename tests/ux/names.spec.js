@@ -69,6 +69,19 @@ test("说过同一句话的对话再多也都找得到；打字时上次的结�
   await page.context().setOffline(false);
 });
 
+test("只打一个字，侧栏里已经看不到的旧对话也找得到", async ({ page, request }) => {
+  const say = async (prompt) => (await (await request.post("/api/v1/chat/send", { data: { prompt } })).json()).thread_id;
+  const old = await say("税单怎么退回来了");
+  for (let i = 1; i <= 51; i++) expect(await say(`第 ${i} 件小事`)).toBeTruthy();
+  const near = (await (await request.get("/api/v1/threads")).json()).threads.map((th) => th.ID);
+  expect(near).not.toContain(old);
+  await page.goto("/c");
+  await page.getByLabel("搜索对话").filter({ visible: true }).fill("税");
+  await expect(page.getByRole("link", { name: /^税单怎么退回来了/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: /件小事/ })).toHaveCount(0);
+  await capture(page, "one-letter");
+});
+
 test("模型页写明起标题时话会发给谁，没有合适的也说清", async ({ page, request }) => {
   const cheap = async (...candidates) => expect((await request.put("/api/v1/tiers/fast", { data: { candidates } })).ok()).toBeTruthy();
   const row = page.locator('[data-tier-row="fast"]');

@@ -10,7 +10,7 @@ import { useWorkStatus } from "@/lib/workStatus";
  */
 export function useThreadSearch(threads: ThreadInfo[], query: string) {
   const words = query.trim().toLowerCase();
-  const asked = words.length >= 2;
+  const asked = words !== "";
   const progress = useWorkStatus().data;
   const hub = useQuery({
     queryKey: ["threads", "find", words],
