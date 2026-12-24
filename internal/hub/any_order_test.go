@@ -350,6 +350,24 @@ func (w *world) goesOn(g *aGoal, tid domain.ThreadID) {
 	w.checks(w.one("", "passed", "failed"))
 }
 
+// rests checks that nothing stays under way once the checks have passed, not even
+// a small thing that nobody asks about any more.
+func (w *world) rests() {
+	w.t.Helper()
+	w.checks("passed")
+	w.settle()
+	w.finishes()
+	controls, err := w.h.store.Controls(w.t.Context())
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	for mid, c := range controls {
+		if status := missionStatus(w.t, w.h, mid); status == domain.MissionActive && (c.Phase == "checking" || c.Phase == "closing" || c.Phase == "over") {
+			w.fail("都检查过了，%s 还停在 %s：%s", mid, c.Phase, c.Detail)
+		}
+	}
+}
+
 // underWayOnPage tells whether the page says that a change is being checked or
 // committed. An hour without a result is for the owner, and so is a sentence that
 // failed in one of the conversations.
@@ -705,6 +723,7 @@ func TestAnyOrder(t *testing.T) {
 			for _, g := range w.goals {
 				w.goesOn(g, g.tids[0])
 			}
+			w.rests()
 			if testing.Verbose() {
 				t.Log(strings.Join(w.steps, "\n"))
 			}

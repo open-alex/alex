@@ -307,7 +307,7 @@ func (s *site) active() (out []domain.SessionID) {
 func (s *site) settle() {
 	s.t.Helper()
 	ctx := s.t.Context()
-	for last := ""; ; {
+	for last, rounds := "", 0; ; rounds++ {
 		// Alex gives a turn it is just sending five seconds to show up. The clock
 		// here skips them, so the device names that turn itself.
 		coming := s.coming()
@@ -332,7 +332,12 @@ func (s *site) settle() {
 		if state == last {
 			return
 		}
-		last = state
+		if last = state; rounds > 200 {
+			for mid, c := range controls {
+				s.t.Logf("%s %+v %+v", mid, c, c.Uncommitted)
+			}
+			s.t.Fatal("它一直停不下来")
+		}
 	}
 }
 

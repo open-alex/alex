@@ -137,7 +137,7 @@ func (c *MissionControl) See(node domain.NodeID, r protocol.ProjectReport) (made
 	if !slices.Equal(next.Ask, was.Ask) {
 		next.Why = "" // that was about other files
 	}
-	c.Uncommitted = &next
+	c.Uncommitted, c.Gone = &next, ""
 	return made, ""
 }
 
@@ -157,7 +157,7 @@ func (c *MissionControl) seeTrees(node domain.NodeID, ch protocol.ProjectChange,
 		ch.Before, ch.DirtyStart = was.Change.Before, was.Change.DirtyStart
 	}
 	next.Node, next.Change, next.Files, next.Unnamed, next.Ask, next.Agreed = node, ch, nil, true, nil, nil
-	c.Uncommitted = &next
+	c.Uncommitted, c.Gone = &next, ""
 	return true, ""
 }
 

@@ -338,19 +338,26 @@ func settleGone(ctx context.Context, h *Hub, mid domain.MissionID, c store.Missi
 		op.Also = was.Threads
 	}
 	c.Uncommitted, c.Job, c.Evidence, c.Attempt = nil, nil, nil, 0
-	if revs[len(revs)-1].AuthorID == alexAuthor {
+	left, err := openTasks(ctx, h, mid)
+	if err != nil {
+		return err
+	}
+	if left > 0 {
+		text = then(text, say.T("还有 %d 个子任务未完成，请核对范围。", left))
+	}
+	if revs[len(revs)-1].AuthorID == alexAuthor && left == 0 {
 		c.Phase, c.Detail, c.Asked, c.AskAt = "over", text, false, time.Time{}
 		op.State, op.Close, op.Tell = c, status, text
 		if c.Apart {
 			op.Tell = "「" + plainLabel(m.Title, 48) + "」" + text
 		}
-		if err = tellResult(ctx, h, mid, op); !errors.Is(err, store.ErrStaleControl) {
+		if err = tellResult(ctx, h, mid, op); !errors.Is(err, store.ErrStaleControl) || c.Gone != "" {
 			return err
 		}
 		op.Close, op.Tell = "", "" // its turn is still being wound up, so the next round does it
 		c.Gone = gone
 	} else {
-		op.Tell = text
+		op.Tell, c.Gone = text, ""
 		if gone == "committed" { // so what was checked before is not all there is
 			c.Reached = nil
 		}

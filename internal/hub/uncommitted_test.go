@@ -9,6 +9,7 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/store"
 )
 
 // underCheck is a goal with one file changed, which is being checked.
@@ -202,6 +203,150 @@ func TestAQuestionTheDeviceLost(t *testing.T) {
 	s.ends(turn, "done")
 	s.wants(mid, "等你", "review", "独立检查尚未通过")
 	s.goesOn(tid, mid)
+}
+
+// Such a turn is over for a small thing as well, which ends with its files
+// although nobody ever learns how the turn did.
+func TestASmallThingEndsAfterALostTurn(t *testing.T) {
+	for name, then := range map[string]struct {
+		does func(s *site)
+		want domain.MissionStatus
+	}{
+		"本人改回去了":  {func(s *site) { s.edit("title.go", "1") }, domain.MissionArchived},
+		"本人自己提交了": {func(s *site) { s.commitsItself() }, domain.MissionCompleted},
+		"检查通过了":   {func(s *site) { s.checks("passed") }, domain.MissionCompleted},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newSite(t)
+			tid := atHome(t, s.h, "把标题改短", nil).ThreadID
+			s.settle()
+			turn := s.running()
+			s.edit("title.go", "2")
+			s.ends(turn, "done")
+			mid := mustThread(t, s.h, tid).MissionID
+			s.wants(mid, "正在做", "checking", "正在独立检查")
+			s.loses(s.turn(tid, "做到哪了"))
+			then.does(s)
+			s.settle()
+			if got := missionStatus(t, s.h, mid); got != then.want {
+				t.Fatalf("还是 %s，应当是 %s：%+v", got, then.want, s.control(mid))
+			}
+		})
+	}
+}
+
+// It is not over with its files if it was to do more than that.
+func TestASmallThingWithStepsLeft(t *testing.T) {
+	s := newSite(t)
+	tid := atHome(t, s.h, "把标题改短", nil).ThreadID
+	s.settle()
+	turn := s.running()
+	s.edit("title.go", "2")
+	s.checks("review")
+	s.ends(turn, "done")
+	mid := mustThread(t, s.h, tid).MissionID
+	if _, err := s.h.store.CreateTask(t.Context(), domain.Task{MissionID: mid, Title: "副标题也改"}); err != nil {
+		t.Fatal(err)
+	}
+	s.edit("title.go", "1")
+	s.later(time.Minute)
+	s.settle()
+	s.wants(mid, "待开始", "idle", "改动已经回到原样，没有要提交的了。还有 1 个子任务未完成")
+	c := s.control(mid) // and not if the step was added while it was about to end
+	c.Gone = "restored"
+	if _, err := s.h.store.ChangeControl(t.Context(), mid, store.ControlChange{State: c, Now: s.time()}); err != nil {
+		t.Fatal(err)
+	}
+	s.settle()
+	s.wants(mid, "待开始", "idle", "还有 1 个子任务未完成")
+}
+
+// Nor as long as a turn is left that nobody has told of.
+func TestASmallThingWaitsForEveryTurn(t *testing.T) {
+	s := newSite(t)
+	tid := atHome(t, s.h, "把标题改短", nil).ThreadID
+	s.settle()
+	turn := s.running()
+	s.edit("title.go", "2")
+	s.ends(turn, "failed")
+	mid := mustThread(t, s.h, tid).MissionID
+	other := atHome(t, s.h, "登录页还差什么", nil).ThreadID
+	s.settle()
+	s.ends(s.running(), "done")
+	if code, body := s.onPage(mid, "threads", map[string]any{"thread_id": other}); code != 200 {
+		t.Fatalf("%d %s", code, body)
+	}
+	s.stuck = true
+	for _, in := range []domain.ThreadID{tid, other} {
+		turn = s.turn(in, "接着做")
+		if in == other {
+			s.edit("login.go", "2")
+		}
+		s.mute = true
+		s.ends(turn, "failed")
+	}
+	s.edit("title.go", "1")
+	s.mu.Lock()
+	s.stuck = false
+	s.mu.Unlock()
+	s.settle()
+	s.wants(mid, "等你", "failed", "还有 1 个文件改了没提交：login.go")
+}
+
+// A step that he sent himself and that got lost is his to check before.
+func TestASmallThingWaitsForTheOwnersStep(t *testing.T) {
+	s := newSite(t)
+	tid := atHome(t, s.h, "把标题改短", nil).ThreadID
+	s.settle()
+	turn := s.running()
+	s.edit("title.go", "2")
+	s.ends(turn, "failed")
+	mid := mustThread(t, s.h, tid).MissionID
+	if code, body := s.onPage(mid, "instruct", map[string]any{"instruction": "副标题也改", "thread_id": tid}); code != 200 {
+		t.Fatalf("%d %s", code, body)
+	}
+	s.settle()
+	s.loses(s.running())
+	s.edit("title.go", "1")
+	s.later(time.Minute)
+	s.settle()
+	s.wants(mid, "等你", "unknown", "")
+	items, err := s.h.store.ListMissionMailbox(t.Context(), mid)
+	if err != nil || len(items) != 1 {
+		t.Fatalf("%v %+v", err, items)
+	}
+	if err = s.h.reviewRun(t.Context(), mid, items[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	s.settle()
+	if got := missionStatus(t, s.h, mid); got != domain.MissionArchived {
+		t.Fatalf("还是 %s：%+v", got, s.control(mid))
+	}
+}
+
+// What is changed right after something was put back is another change.
+func TestAChangeRightAfterOneWasPutBack(t *testing.T) {
+	s := newSite(t)
+	tid := atHome(t, s.h, "把标题改短", nil).ThreadID
+	s.settle()
+	turn := s.running()
+	s.edit("title.go", "2")
+	s.ends(turn, "failed")
+	mid := mustThread(t, s.h, tid).MissionID
+	turn = s.turn(tid, "改回去")
+	s.says(tid, "登录页的字改大一点", nil)
+	s.edit("title.go", "1")
+	s.ends(turn, "done")
+	turn = s.running()
+	s.edit("login.go", "2")
+	s.ends(turn, "done")
+	s.wants(mid, "正在做", "checking", "正在独立检查")
+	s.checks("passed")
+	s.settle()
+	if left := s.left(); len(left) > 0 || missionStatus(t, s.h, mid) != domain.MissionCompleted {
+		t.Fatalf("没提交的 %v，%s", left, missionStatus(t, s.h, mid))
+	}
 }
 
 // What a goal has changed and not committed is its own when it goes on, however

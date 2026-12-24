@@ -275,12 +275,17 @@ func stillOpen(c store.MissionControl, m domain.Mission) string {
 	return text
 }
 
+func openTasks(ctx context.Context, h *Hub, mid domain.MissionID) (n int, err error) {
+	err = h.store.Reader().QueryRowContext(ctx, `SELECT count(*) FROM tasks WHERE mission_id=? AND status<>'done'`, mid).Scan(&n)
+	return n, err
+}
+
 // settlePassed says where a goal stands once its change has passed every step of
 // its project, and what to tell of it. made is the version it was changed for.
 func (h *Hub) settlePassed(ctx context.Context, c *store.MissionControl, m domain.Mission, now domain.MissionRevision, made int) (tell string, err error) {
 	result := reached(ctx, h, *c)
-	var outstanding int
-	if err = h.store.Reader().QueryRowContext(ctx, `SELECT count(*) FROM tasks WHERE mission_id=? AND status<>'done'`, m.ID).Scan(&outstanding); err != nil {
+	outstanding, err := openTasks(ctx, h, m.ID)
+	if err != nil {
 		return "", err
 	}
 	c.Phase, c.Asked, c.Since, c.AskAt = "review", true, h.now(), time.Time{}

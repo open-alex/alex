@@ -368,7 +368,7 @@ func (h *Hub) tickControl(ctx context.Context, mid domain.MissionID, c store.Mis
 	}
 	now, u := h.now(), c.Uncommitted
 	switch {
-	case c.Gone != "":
+	case c.Gone != "" && len(c.Unseen) == 0:
 		if !checkoutBusy(ctx, h, mid, c.Node, c.CWD) {
 			_ = settleGone(ctx, h, mid, c, nil, c.Gone)
 		}

@@ -1308,6 +1308,7 @@
   "返修没有产生新改动，已停止重复检查。": "The fix produced no new changes, so the check was not repeated.",
   "还不能确定上一轮已经停下": "it is not certain yet that the last turn has stopped",
   "还有 %d 个子任务未完成。\n\n": "Subtasks not finished: %d.\n\n",
+  "还有 %d 个子任务未完成，请核对范围。": "%d subtasks are still open. Please check the scope.",
   "还有 %d 个文件改了没提交：%s": "Changed but not committed (%d): %s",
   "还有 %d 件，在 Alex 里看。": "%d more in Alex.",
   "还有 %d 字没显示": "%d more characters are not shown",
