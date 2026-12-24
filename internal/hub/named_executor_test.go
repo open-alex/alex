@@ -2,6 +2,7 @@ package hub
 
 import (
 	"cmp"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -155,6 +156,66 @@ func TestStoppingInFavourOfAnotherGoesOnWithIt(t *testing.T) {
 				t.Errorf("%d turns were begun, %+v", n, res)
 			}
 		})
+	}
+}
+
+// The device is away and only it has Pi. It stops the turn when it is back, and
+// Pi goes on there.
+func TestStoppingInFavourOfAnotherWhileTheDeviceIsAway(t *testing.T) {
+	const said = "停，换 Pi 来做"
+	for name, tc := range map[string]struct {
+		stop float64
+		home bool
+	}{"stops": {stop: 1}, "at home": {stop: 1, home: true}, "goes on after the turn": {}} {
+		t.Run(name, func(t *testing.T) {
+			h, mac := ownerDesk(t)
+			d := sorted(t, h)
+			a := inPage(t, h, "", "迁移用户表", nil)
+			first := mac.dispatched(1)
+			mac.works(first, "cli-1")
+			d.says(decide.Stop, "迁移用户表", tc.stop)
+			d.names(said, 1)
+			mac.drop()
+			waitForCondition(t, 5*time.Second, func() bool { return !h.nodes.IsOnline(mac.id) }, "the device to be away")
+			var res SendResult
+			if tc.home {
+				res = atHome(t, h, said, nil)
+			} else {
+				res = inPage(t, h, a.ThreadID, said, nil)
+			}
+			if !res.Held || res.ThreadID != a.ThreadID {
+				t.Fatalf("%+v", res)
+			}
+			mac.connect(first.SessionID)
+			if tc.stop == 1 {
+				mac.stopped(1)
+				mac.killed(first)
+			} else {
+				mac.done(first)
+			}
+			if next := mac.dispatched(2); next.ThreadID != a.ThreadID || next.Harness != domain.HarnessPi || !strings.HasPrefix(next.UserPrompt, said) {
+				t.Errorf("%+v", next)
+			}
+		})
+	}
+}
+
+// New work for an executor that only an absent device has is not given to
+// another one without a word.
+func TestTheNamedExecutorIsAway(t *testing.T) {
+	h, mac := ownerDesk(t)
+	d := sorted(t, h)
+	inPage(t, h, "", "迁移用户表", nil)
+	mac.works(mac.dispatched(1), "cli-1")
+	mac.drop()
+	waitForCondition(t, 5*time.Second, func() bool { return !h.nodes.IsOnline(mac.id) }, "the device to be away")
+	air := newStopDevice(t, h, "air", func(d *stopDevice, _ *domain.Node) { d.runs = []domain.HarnessKind{domain.HarnessCC, domain.HarnessCodex} })
+	const said = "用 Pi 查一下天气"
+	d.says(decide.New, "", 1)
+	d.names(said, 1)
+	w := webCall(t, h, "POST", "/api/v1/intake/send", map[string]any{"prompt": said, "tier": "workhorse", "permission_mode": "default"}, nil)
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "air 上没有装 Pi") || air.count(protocol.MethodDispatchCommand) != 0 {
+		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 }
 

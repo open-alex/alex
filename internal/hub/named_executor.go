@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strings"
@@ -8,6 +9,7 @@ import (
 	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/say"
+	"github.com/open-alex/alex/internal/store"
 )
 
 // alsoCalled is what else people call an executor.
@@ -34,14 +36,20 @@ func whoToName(ctx context.Context, h *Hub, req SendRequest, tid domain.ThreadID
 		return nil
 	}
 	nodes, err := h.store.ListNodes(ctx)
-	if err != nil {
+	open, e := h.store.LiveTurns(ctx, tid)
+	if cmp.Or(err, e) != nil {
 		return nil
+	}
+	// A device that is away with a turn ends it when it is back, and can go on
+	// there with another executor.
+	awaited := func(id domain.NodeID) bool {
+		return slices.ContainsFunc(open, func(d store.Delivery) bool { return d.Item.NodeID == id })
 	}
 	var others []decide.Spot
 	for _, n := range nodes {
 		for _, x := range n.Harnesses {
 			id := string(x.Harness)
-			if x.Harness != now && h.nodes.IsOnline(n.ID) && !slices.ContainsFunc(others, func(s decide.Spot) bool { return s.ID == id }) {
+			if x.Harness != now && (h.nodes.IsOnline(n.ID) || awaited(n.ID)) && !slices.ContainsFunc(others, func(s decide.Spot) bool { return s.ID == id }) {
 				others = append(others, decide.Spot{ID: id, Name: feishuFriendlyHarnessName(id), Known: alsoCalled[x.Harness]})
 			}
 		}
