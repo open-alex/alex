@@ -65,7 +65,7 @@ func TestExecutorGoesWhereTheRepositoryIs(t *testing.T) {
 	far.none(t) // not before this turn is over
 	mac.answers(first, "它在 macbook-pro 上，换过去接着做。")
 	next := far.dispatched(1)
-	if next.ThreadID != first.ThreadID || next.UserPrompt != first.UserPrompt || next.CWD != "/work/todo-cli" || next.Harness != domain.HarnessCC || next.Model != "opus" || next.PermissionMode != domain.PermPlan || len(next.Attachments) != 1 {
+	if next.ThreadID != first.ThreadID || next.UserPrompt != first.UserPrompt || next.CWD != "/work/todo-cli" || next.Harness != domain.HarnessCC || next.Model != "opus" || next.PermissionMode != domain.PermPlan || len(next.Attachments) != 1 || next.Attachments[0].Earlier {
 		t.Fatalf("%+v", next)
 	}
 	v := openThread(t, h, first.ThreadID)

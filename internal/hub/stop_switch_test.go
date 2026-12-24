@@ -148,8 +148,9 @@ func TestPictureGoesAlongAtALimit(t *testing.T) {
 		t.Fatal(w.Body)
 	}
 	mac.event(mac.dispatched(1).SessionID, protocol.EventSessionError, hitsTheLimit(mac.dispatched(1)))
-	if next := mac.dispatched(2); next.Harness != domain.HarnessAgy || len(next.Attachments) != 1 {
-		t.Fatalf("%s got %d files", next.Harness, len(next.Attachments))
+	// It is what the sentence is about, so the turn is not to begin without it.
+	if next := mac.dispatched(2); next.Harness != domain.HarnessAgy || len(next.Attachments) != 1 || next.Attachments[0].Earlier {
+		t.Fatalf("%s got %+v", next.Harness, next.Attachments)
 	}
 }
 
