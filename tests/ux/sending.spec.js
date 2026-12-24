@@ -160,6 +160,8 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
 
     test("新对话连着说三句，后两句先排着、说清在等什么，都进同一条，先后不乱；排着的能拿回来", async ({ page, request }) => {
       await page.goto("/c");
+      const bodies = [];
+      page.on("request", (r) => SEND.test(r.url()) && bodies.push(r.postDataJSON()));
       const release = await hold(page, pass);
       for (const words of ["第一句", "第二句", "第三句", "第四句"]) {
         await box(page).fill(words);
@@ -178,6 +180,9 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       await expect(said(page)).toHaveText(["第一句", "第二句", "第四句"]);
       await expect(box(page)).toHaveValue("第三句\n又写了一点");
       expect(await told(request)).toEqual([["第一句", "第二句", "第四句"]]);
+      // 后两句按下时还没有这条对话，轮到时就接着它用的设备和执行器，不重新挑。
+      expect(bodies.slice(1)).toEqual(Array(2).fill(expect.objectContaining({ thread_id: page.url().split("/").pop(), harness: "fake", node: expect.any(String) })));
+      expect(bodies[2]).not.toHaveProperty("tier");
     });
 
     test("前一句其实送到了、回音没回，马上发后一句、或者接着写了再刷新，前一句都只做一遍", async ({ page, request }) => {
@@ -209,6 +214,8 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       await expect(waiting(page).getByRole("button")).toHaveCount(1);
       await press(page);
       await expect(answer(page, "后来写的")).toBeVisible();
+      await page.waitForTimeout(600); // 等久了才写出来的那一行
+      await expect(going(page)).toHaveCount(0);
       expect(await told(request)).toEqual([["先开一条", "把发布说明发出去", "再整理手册", "附件里的单价也看一下", "后来写的"]]);
     });
 
@@ -300,13 +307,18 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       await expect(answer(page, "核对发布清单")).toBeVisible();
       await button(unsent(page), "放回输入框").click();
       await expect(box(page)).toHaveValue("只看第三节");
+      (await hold(page, refuse))();
+      await press(page);
+      await expect(page.getByText("没送到：这台设备上没有装 Codex")).toBeVisible();
+      await expect(box(page)).toHaveValue("只看第三节");
       await box(page).fill("只看第三节和附录");
       await press(page);
       await expect(answer(page, "只看第三节和附录")).toBeVisible();
       expect(await told(request)).toEqual([["先开一条", "核对发布清单", "只看第三节和附录"]]);
       // 没改过的还是同一个编号，改过的是另一句。
-      expect(numbers.map(([words]) => words)).toEqual(["核对发布清单", "核对发布清单", "只看第三节和附录"]);
-      expect(new Set(numbers.map(([, n]) => n)).size).toBe(2);
+      expect(numbers.map(([words]) => words)).toEqual(["核对发布清单", "核对发布清单", "只看第三节", "只看第三节和附录"]);
+      expect(numbers[1][1]).toBe(numbers[0][1]);
+      expect(new Set(numbers.map(([, n]) => n)).size).toBe(3);
     });
 
     test.describe("设备断开了", () => {
