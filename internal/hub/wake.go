@@ -73,7 +73,7 @@ func returnWakes(ctx context.Context, h *Hub) error {
 	}
 	for _, d := range open {
 		it := d.Item
-		if d.State != "queued" || d.Source != "mission" || it.AuthorID != "condition" || d.Payload != "" || it.Restored {
+		if d.State != "queued" || it.AuthorID != "condition" || d.Payload != "" {
 			continue
 		}
 		if err = h.store.ReturnRun(ctx, it.ID); err != nil {
