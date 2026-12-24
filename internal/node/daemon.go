@@ -600,7 +600,7 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 	case protocol.MethodTurnFile:
 		go d.serveTurnFile(ctx, c, msg)
 	case protocol.MethodNodeFSRead:
-		go answer(ctx, d, c, msg, d.readFile)
+		aside(ctx, d, c, msg, d.readFile)
 	case protocol.MethodNodeFSWrite:
 		aside(ctx, d, c, msg, d.writeFile)
 	case protocol.MethodNodeGitSnapshot:
@@ -845,6 +845,7 @@ func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.Dispatch
 		}
 	}
 
+	d.opens(p, scopes)
 	looked()
 	p.LedgerBlock += d.aboutOwnDir(p, cwd)
 
@@ -891,7 +892,7 @@ func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.Dispatch
 	}
 	a := d.access[p.SessionID]
 	a.socket, a.checkpoint, a.change = socket, checkpoint != "", observed
-	a.roots, a.readOnly = append([]string(nil), scopes...), p.PermissionMode == domain.PermPlan
+	a.roots = append([]string(nil), scopes...)
 	if p.CWD == "" || p.CWD == "." {
 		a.dir = cwd
 	}

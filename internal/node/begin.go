@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"slices"
 	"sync"
 
 	"github.com/coder/websocket"
@@ -82,6 +83,16 @@ func (d *Daemon) begunTurn(ctx context.Context, sid domain.SessionID) protocol.H
 	return d.adapterForSession(sid)
 }
 
+// opens records where a turn works, before anything the Hub asks about files there.
+func (d *Daemon) opens(p protocol.DispatchCommandParams, scopes []string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if a, ok := d.access[p.SessionID]; ok {
+		a.roots, a.readOnly = slices.Clone(scopes), p.PermissionMode == domain.PermPlan
+		d.access[p.SessionID] = a
+	}
+}
+
 // inOrder keeps what changes or measures files in the order the Hub asked for it.
 // Only the read loop calls it. What comes next waits for done.
 func (d *Daemon) inOrder() (ready <-chan struct{}, done func()) {
@@ -118,7 +129,7 @@ func answer[P any](ctx context.Context, d *Daemon, c *websocket.Conn, msg protoc
 	_ = d.writeWire(ctx, c, reply)
 }
 
-// aside is answer off the read loop, in its turn if it is about files.
+// aside is answer off the read loop, in its turn among all that is about files.
 func aside[P any](ctx context.Context, d *Daemon, c *websocket.Conn, msg protocol.WireMessage, do func(P) (any, error)) {
 	ready, done := d.inOrder()
 	go func() {

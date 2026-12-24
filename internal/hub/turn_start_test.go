@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -19,14 +20,14 @@ func TestATurnThatWaitsForItsFilesHoldsUpNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	hand := realDevice(t, h)
+	hand, dir := realDevice(t, h), t.TempDir()
 	does := func(sid domain.SessionID, events ...protocol.AdapterEvent) {
 		for _, ev := range events {
 			ev.SessionID = sid
 			hand.events <- ev
 		}
 	}
-	drawing := mustSend(t, h, map[string]any{"prompt": "看看平面图", "harness": "fake", "model": "one", "asset_ids": []string{plan.ID}})
+	drawing := mustSend(t, h, map[string]any{"prompt": "看看平面图", "harness": "fake", "model": "one", "cwd": dir, "asset_ids": []string{plan.ID}})
 	does((<-hand.asked).SessionID, protocol.AdapterEvent{Kind: "started", CLISessionID: "native-a"}, protocol.AdapterEvent{Kind: "completed"})
 	waitForCondition(t, 5*time.Second, func() bool { return h.AtRest(t.Context(), drawing.ThreadID) }, "the first turn to end")
 	logs := mustSend(t, h, map[string]any{"prompt": "清理旧日志", "harness": "fake"})
@@ -57,6 +58,17 @@ func TestATurnThatWaitsForItsFilesHoldsUpNothing(t *testing.T) {
 		t.Fatal("the stop waits for the files of another conversation")
 	}
 	does(busy, protocol.AdapterEvent{Kind: "error"})
+
+	// Where it works is settled already, so what is asked about files there does not depend on luck.
+	note := filepath.Join(dir, "note.txt")
+	for method, p := range map[string]any{
+		protocol.MethodNodeFSWrite: protocol.NodeFSWriteParams{SessionID: next.SessionID, Path: note, Content: "灯", ScopeRoots: []string{dir}},
+		protocol.MethodNodeFSRead:  protocol.NodeFSReadParams{SessionID: next.SessionID, Path: dir + "/plan.txt", ScopeRoots: []string{dir}},
+	} {
+		if _, err := h.nodes.callRPC(t.Context(), openThread(t, h, drawing.ThreadID).Session.NodeID, method, p, 5*time.Second); err != nil && !strings.Contains(err.Error(), "no such file") {
+			t.Errorf("%s: %v", method, err)
+		}
+	}
 
 	mustStop(t, h, drawing.ThreadID, "")
 	waitForCondition(t, 5*time.Second, func() bool { return openThread(t, h, drawing.ThreadID).Session.Status == domain.SessionInterrupted }, "the turn that waits to end")
