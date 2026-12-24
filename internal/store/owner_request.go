@@ -174,13 +174,6 @@ func (s *Store) WaitBehind(ctx context.Context, command string) (id domain.Trigg
 	return id, err
 }
 
-// Renewals counts how often what a sentence asked for has been put off again by
-// itself, see ownerRequestKey.
-func (s *Store) Renewals(ctx context.Context, id domain.MessageID) (n int, err error) {
-	err = s.reader.QueryRowContext(ctx, `SELECT count(*) FROM system_state WHERE key GLOB ?`, ownerRequestKey(id, "wait.*")).Scan(&n)
-	return n, err
-}
-
 // ReleaseOwnerRequest is for an action that was refused and changed nothing.
 func (s *Store) ReleaseOwnerRequest(ctx context.Context, id domain.MessageID, action string) error {
 	_, err := s.writer.ExecContext(ctx, `DELETE FROM system_state WHERE key=? AND value=''`, ownerRequestKey(id, action))

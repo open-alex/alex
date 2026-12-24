@@ -14,7 +14,32 @@ import (
 	"github.com/open-alex/alex/internal/protocol"
 )
 
-const codexWorkspace = "alex-workspace"
+const (
+	codexWorkspace = "alex-workspace"
+	codexReading   = "alex-reading"
+)
+
+// codexRights is how far a program with a grant may go. It knows the profiles it
+// was started with, and whether it has the network is settled for good then.
+type codexRights struct{ granted, reads, online bool }
+
+func rightsOf(req protocol.AdapterStartRequest) codexRights {
+	return codexRights{req.Grant != nil, domain.NormalizePermissionMode(req.PermissionMode) == domain.PermPlan, req.ChatNetwork}
+}
+
+// allow tells whether the program can do a turn with these rights. If not, there
+// has to be a new one, and with the old one goes every command it still runs.
+func (r codexRights) allow(req protocol.AdapterStartRequest) bool {
+	next := rightsOf(req)
+	return !next.granted || next.reads || r == next
+}
+
+func codexProfile(req protocol.AdapterStartRequest) string {
+	if rightsOf(req).reads {
+		return codexReading
+	}
+	return codexWorkspace
+}
 
 // On macOS the CLI starts itself as a filesystem helper. When Homebrew
 // installed a symlink, execute and admit the same canonical file. Never allow
@@ -50,38 +75,37 @@ func codexGrantArgs(req protocol.AdapterStartRequest) []string {
 	if g == nil {
 		return nil
 	}
-	plan := domain.NormalizePermissionMode(req.PermissionMode) == domain.PermPlan
-	access := "write"
-	if plan {
-		access = "read"
+	profile := func(name, access, network string) string {
+		fs := map[string]string{":minimal": "read"}
+		for _, root := range g.ReadOnly {
+			fs[root] = "read"
+		}
+		for _, root := range req.ScopeRoots {
+			fs[root] = access
+		}
+		fs[g.Work], fs[g.Scratch] = access, access
+		var entries []string
+		for path, mode := range fs {
+			quoted, _ := json.Marshal(path)
+			entries = append(entries, fmt.Sprintf("%s = %q", quoted, mode))
+		}
+		sort.Strings(entries)
+		return fmt.Sprintf("permissions.%s={ filesystem = { %s }, network = { %s } }", name, strings.Join(entries, ", "), network)
 	}
-	fs := map[string]string{":minimal": "read"}
-	for _, root := range g.ReadOnly {
-		fs[root] = "read"
+	args := []string{"-c", profile(codexReading, "read", "enabled = false")}
+	if !rightsOf(req).reads {
+		network := "enabled = false"
+		if req.ChatNetwork && g.ChatNetwork {
+			network = "enabled = true"
+		} else if g.Loopback {
+			args = append(args, "--enable", "network_proxy")
+			sock, _ := json.Marshal(g.Scratch)
+			network = `enabled = true, unix_sockets = { ` + string(sock) + ` = "allow" }, allow_local_binding = true, allow_upstream_proxy = false, domains = { "localhost" = "allow", "127.0.0.1" = "allow", "::1" = "allow" }`
+		}
+		args = append(args, "-c", profile(codexWorkspace, "write", network))
 	}
-	for _, root := range req.ScopeRoots {
-		fs[root] = access
-	}
-	fs[g.Work], fs[g.Scratch] = access, access
-	var entries []string
-	for path, mode := range fs {
-		quoted, _ := json.Marshal(path)
-		entries = append(entries, fmt.Sprintf("%s = %q", quoted, mode))
-	}
-	sort.Strings(entries)
-	network := "enabled = false"
-	var args []string
-	if req.ChatNetwork && g.ChatNetwork && !plan {
-		network = "enabled = true"
-	} else if g.Loopback && !plan {
-		args = append(args, "--enable", "network_proxy")
-		sock, _ := json.Marshal(g.Scratch)
-		network = `enabled = true, unix_sockets = { ` + string(sock) + ` = "allow" }, allow_local_binding = true, allow_upstream_proxy = false, domains = { "localhost" = "allow", "127.0.0.1" = "allow", "::1" = "allow" }`
-	}
-	profile := fmt.Sprintf("permissions.%s={ filesystem = { %s }, network = { %s } }", codexWorkspace, strings.Join(entries, ", "), network)
 	// Some CLI versions load the default before they accept thread/start.
-	// Bind it to the identical restricted profile for the lifetime of this process.
-	args = append(args, "-c", profile, "-c", fmt.Sprintf("default_permissions=%q", codexWorkspace))
+	args = append(args, "-c", fmt.Sprintf("default_permissions=%q", codexProfile(req)))
 	// Set HOME only for commands. The app-server must still use the local
 	// subscription but shell tools should not consult the operator's dotfiles.
 	for _, pair := range buildEnvironment(g) {
