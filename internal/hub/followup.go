@@ -191,7 +191,7 @@ func keepWords(ctx context.Context, h *Hub, req SendRequest, last domain.Session
 	if len(turns) > 0 {
 		cur = turns[len(turns)-1].Item
 		f.Narrower = cur.StopAt == nil && (!req.placed || req.again != "") && h.verifiedOwner(ctx, req.ownerBinding) && narrower(tier, last.PermissionMode) &&
-			(req.PermissionMode != "" || !ownTerms(h, last.ID)) // full access he gave one sentence is not taken back by the next
+			(req.PermissionMode != "" || !ownTerms(ctx, h, last, cur)) // full access he gave one sentence is not taken back by the next
 		if f.Narrower || cur.StopAt != nil || cutOff(h, cur) {
 			f.Past = cur.ID // said knowing that this turn is as good as over
 		}
@@ -267,10 +267,12 @@ func asBefore(ctx context.Context, h *Hub, req SendRequest, last domain.Session)
 }
 
 // ownTerms tells whether a turn has a tier of its own and not the conversation's.
-func ownTerms(h *Hub, id domain.SessionID) bool {
+// So has the one that a conversation began with, until he allows less there.
+func ownTerms(ctx context.Context, h *Hub, sess domain.Session, turn store.MissionMailboxItem) bool {
 	h.mu.Lock()
-	defer h.mu.Unlock()
-	return h.turnPrompt[id].placed
+	placed := h.turnPrompt[sess.ID].placed
+	h.mu.Unlock()
+	return placed || beganWith(ctx, h, sess.ThreadID, turn.InputID) && !narrowedSince(ctx, h, sess.ThreadID, time.Time{})
 }
 
 // cutOff tells whether contact with a turn is lost, and nobody knows yet how far

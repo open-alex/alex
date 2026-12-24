@@ -588,6 +588,9 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	}
 	effort = canonicalEffort(effort)
 
+	if tierUsed == "" && priorSess != nil && harness == priorSess.Harness && model == priorSess.Model && effort == priorSess.Effort {
+		tierUsed = priorSess.Tier // the others there can still take over, though it goes on in a new session
+	}
 	var th domain.Thread
 	if req.ThreadID != "" {
 		th, err = h.store.GetThread(ctx, req.ThreadID)
