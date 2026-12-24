@@ -3,7 +3,7 @@ import { t } from "@lingui/core/macro";
 import { useQuery } from "@tanstack/react-query";
 import { Command, defaultFilter } from "cmdk";
 import { Activity, BookOpen, BarChart3, Clock, FolderKanban, BookMarked, Layers, LayoutGrid, Link2, MessagesSquare, Monitor, Moon, PanelLeft, Search, Settings, Sun, Target } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { api, type MessageHit, type ProgressItem } from "@/api/client";
 import { Badge } from "@/components/affect/badge-clean";
@@ -52,6 +52,11 @@ export function CommandPalette({ open, onOpenChange, onToggleTheme, onToggleSide
     setKnown(!!progress);
     setRow("");
   }
+  // cmdk picks a row again only when one is added, and the work may have none to add.
+  const list = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!row) setRow(list.current?.querySelector("[cmdk-item]:not([aria-disabled=true])")?.getAttribute("data-value") ?? "");
+  });
 
   const words = query.trim();
   const searchQ = useQuery({
@@ -137,7 +142,7 @@ export function CommandPalette({ open, onOpenChange, onToggleTheme, onToggleSide
             className="alex-cmdk-input border-b-0"
           />
         </div>
-        <Command.List className="alex-cmdk-list">
+        <Command.List ref={list} className="alex-cmdk-list">
           <Command.Empty className="py-6 text-center text-xs text-[var(--ink-3)]">
             {searchQ.isFetching ? t`搜索中…` : searchQ.isError ? t`消息搜索失败，请稍后重试` : t`没有匹配项`}
           </Command.Empty>
