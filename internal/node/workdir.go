@@ -333,7 +333,8 @@ func IntersectScopeRoots(target string, requested, sessionRoots []string) error 
 	return nil
 }
 
-// ListJournalWorktrees reads active_worktrees rows from a node's journal.db.
+// ListJournalWorktrees reads active_worktrees rows from a node's journal.db,
+// without looking into any of them.
 func ListJournalWorktrees(ctx context.Context, journalPath, nodeName string) ([]WorktreeRecord, error) {
 	dsn := fmt.Sprintf("file:%s?mode=ro&_pragma=busy_timeout(3000)", journalPath)
 	db, err := sql.Open("sqlite", dsn)
@@ -356,14 +357,18 @@ func ListJournalWorktrees(ctx context.Context, journalPath, nodeName string) ([]
 		rec.JournalPath = journalPath
 		if st, sErr := os.Stat(rec.WorktreePath); sErr == nil && st.IsDir() {
 			rec.Exists = true
-			dirty, _ := isGitDirty(ctx, rec.WorktreePath)
-			rec.Dirty = dirty
-			ahead, _ := countAheadCommits(ctx, rec.RepoRoot, rec.WorktreePath)
-			rec.AheadCommits = ahead
 		}
 		out = append(out, rec)
 	}
 	return out, rows.Err()
+}
+
+// Look asks Git how far along the work in it is, which takes a while.
+func (rec *WorktreeRecord) Look(ctx context.Context) {
+	if rec.Exists {
+		rec.Dirty, _ = isGitDirty(ctx, rec.WorktreePath)
+		rec.AheadCommits, _ = countAheadCommits(ctx, rec.RepoRoot, rec.WorktreePath)
+	}
 }
 
 // DeleteJournalWorktree removes a worktree entry from a node's journal.db.
@@ -390,10 +395,7 @@ func DiffWorktree(ctx context.Context, rec WorktreeRecord) (WorktreeDiff, error)
 	if err != nil {
 		return WorktreeDiff{}, err
 	}
-	if out.Branch = currentBranch(ctx, rec.WorktreePath); out.Branch == "" {
-		short, _ := g.run(ctx, "rev-parse", "--short", "HEAD")
-		out.Branch = "detached@" + short
-	}
+	out.Branch = WorktreeBranch(ctx, rec.WorktreePath)
 	base := head
 	if out.AheadCommits, _ = countAheadCommits(ctx, rec.RepoRoot, rec.WorktreePath); out.AheadCommits > 0 {
 		theirs, _ := gitRun(ctx, rec.RepoRoot, "rev-parse", "HEAD")
@@ -431,6 +433,18 @@ func DiffWorktree(ctx context.Context, rec WorktreeRecord) (WorktreeDiff, error)
 	out.Dirty = tree != committed
 	out.Files, out.Diff, out.Clipped, err = live.between(ctx, base, tree)
 	return out, err
+}
+
+// WorktreeBranch names what is checked out in dir, if it is a checkout at all.
+func WorktreeBranch(ctx context.Context, dir string) string {
+	if branch := currentBranch(ctx, dir); branch != "" {
+		return branch
+	}
+	short, err := gitRun(ctx, dir, "rev-parse", "--short", "HEAD")
+	if err != nil {
+		return ""
+	}
+	return "detached@" + strings.TrimSpace(short)
 }
 
 func parseNumstat(raw string) []WorktreeFileStat {
