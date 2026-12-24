@@ -32,22 +32,33 @@ func (s *Store) TakeUp(ctx context.Context, id domain.SessionID) error {
 	return s.SetSystemState(ctx, "taken-up:"+string(id), strings.TrimSuffix(time.Now().UTC().Format(time.RFC3339Nano), "Z"))
 }
 
-// AsideSince lists the sessions that were set aside for this one since its last
-// turn, oldest first.
-func (s *Store) AsideSince(ctx context.Context, id domain.SessionID) ([]domain.SessionID, error) {
-	rows, err := s.reader.QueryContext(ctx, `SELECT i.session_id FROM instructions i JOIN system_state a ON a.key='aside:'||i.session_id AND a.value=?1
- WHERE i.rowid>COALESCE((SELECT MAX(rowid) FROM instructions WHERE session_id=?1),0) GROUP BY i.session_id ORDER BY MIN(i.rowid)`, string(id))
+// AsideSince lists the sessions set aside for this one in which something was asked
+// or answered that it was not told yet. It was told all that came before what heard
+// names, the last sentence its program did something about. One that waited in line
+// until it was stopped, or that a busy device sent back, told it nothing.
+func (s *Store) AsideSince(ctx context.Context, id domain.SessionID) (list []domain.SessionID, heard domain.MessageID, err error) {
+	var at int64
+	err = s.reader.QueryRowContext(ctx, `SELECT m.id,m.rowid FROM instructions i JOIN messages m ON m.id=json_extract(i.item,'$.input_message_id')
+ WHERE i.session_id=?1 AND (i.delivery='done'
+  OR EXISTS(SELECT 1 FROM messages a WHERE a.thread_id=m.thread_id AND a.session_id=?1 AND a.sender_type='assistant' AND a.rowid>m.rowid)
+  OR EXISTS(SELECT 1 FROM tool_runs r WHERE r.session_id=?1 AND rtrim(r.started_at,'Z')>=rtrim(m.created_at,'Z')))
+ ORDER BY m.rowid DESC LIMIT 1`, string(id)).Scan(&heard, &at)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, "", err
+	}
+	rows, err := s.reader.QueryContext(ctx, `SELECT s.id FROM sessions s JOIN system_state a ON a.key='aside:'||s.id AND a.value=?1
+ WHERE EXISTS(SELECT 1 FROM messages m WHERE m.thread_id=s.thread_id AND m.rowid>?2 AND m.sender_type<>'system'
+  AND (m.session_id=s.id OR m.id IN (SELECT json_extract(item,'$.input_message_id') FROM instructions WHERE session_id=s.id)))`, string(id), at)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	defer func() { _ = rows.Close() }()
-	var out []domain.SessionID
 	for rows.Next() {
 		var sid domain.SessionID
 		if err := rows.Scan(&sid); err != nil {
-			return nil, err
+			return nil, "", err
 		}
-		out = append(out, sid)
+		list = append(list, sid)
 	}
-	return out, rows.Err()
+	return list, heard, rows.Err()
 }
