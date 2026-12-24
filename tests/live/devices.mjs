@@ -232,8 +232,8 @@ async function versions(t) {
     ws.onmessage = e => done(JSON.parse(e.data).error?.message ?? "收下了");
     ws.onerror = ws.onclose = () => done("连接被关了，没有说原因");
   });
-  const node = await t.node("old-laptop");
-  const out = { mismatch: judge([[true, "Hub 拒绝时说：" + short(said)], [/版本/.test(node.Refused), "设备页写：" + (node.Refused || node.Status)]]) };
+  const node = await t.node("old-laptop"), why = node.Refused?.Why ?? "";
+  const out = { mismatch: judge([[true, "Hub 拒绝时说：" + short(said)], [/版本/.test(why), "设备页写：" + (why || node.Status)]]) };
   if (!process.env.UX_PEER_BIN) return { ...out, peer: { state: "没跑", detail: "要用 UX_PEER_BIN 给另一个版本的程序" } };
   const { thread_id } = await say(t, { prompt: "端口定为 47312，运行 sh try-1.sh", node: FAR });
   const run = await t.ran("try-1", 20), { answer, detail } = outcome(await settled(t, thread_id));
@@ -260,7 +260,7 @@ const real = cli => async t => {
   for (const [node, near] of [["local", true], [FAR, false]]) {
     const sent = await say(t, { prompt: "在当前目录新建文件 where.txt，内容是运行 hostname 得到的主机名。做完只回复这个主机名。", node });
     const { answer, detail } = sent.refused ? { answer: "", detail: sent.refused } : outcome(await settled(t, sent.thread_id));
-    const name = near ? hostname() : farHost, file = near ? existsSync(t.work + "/where.txt") && readFileSync(t.work + "/where.txt", "utf8") : await t.far.has("where.txt");
+    const name = near ? hostname() : farHost, file = near ? await nearby(found(t.home, "where.txt")) : await t.far.has("where.txt");
     out[cli + (near ? "Near" : "Far")] = judge([[file && file.trim() === name, file ? "文件写在" + (file.trim() === name ? "这台" : "别处") : "没有写出文件"], [answer.includes(name), answer.includes(name) ? "报出了这台的主机名" : detail]]);
   }
   return out;
@@ -337,6 +337,8 @@ say end
 const furnish = dir => `set -e; mkdir -p ${dir}/repo ${dir}/work ${dir}/tmp; cd ${dir}/repo; echo 账单 > README.md
 for n in long-1 long-2 long-3 long-4 half-1 try-1 try-2 try-3 try-4 try-5 edit-1 edit-2; do printf %s ${q(job)} > $n.sh; done
 mkdir -p ../bin; cp *.sh ../work/; cp *.sh ../bin/; git init -q; git add -A; git -c user.name=t -c user.email=t@example.com commit -qm init`;
+// 没说目录的对话各在自己的目录里干活，所以按名字找它写的文件，不猜在哪。
+const found = (dir, file) => `f=$(find ${dir} -name ${file} -type f 2>/dev/null | head -1); [ -z "$f" ] || { cat "$f"; echo; }`;
 // 只在一台机器上试时，两边都看不到对方的目录，和真的两台一样。
 const fence = (dir, program) => (mbp || !existsSync("/usr/bin/sandbox-exec") ? q(program) : `/usr/bin/sandbox-exec -p '(version 1)(allow default)(deny file-read* file-write* (subpath "${dir}"))' ${q(program)}`);
 
@@ -369,7 +371,7 @@ async function rig(step, binary, dir) {
   });
   t.far = {
     home: far, signal,
-    has: file => away(`cat ${far}/work/${file} 2>/dev/null && echo; true`),
+    has: file => away(found(far, file)),
     async start() {
       const program = `${fence(t.home, step.peer && process.env.UX_PEER_BIN ? base + "/peer" : base + "/alex")}`;
       t.far.pid = Number(await away(`cd ${far}/work; nohup env -i HOME=${far} ALEX_HOME=${far} TMPDIR=${far}/tmp LANG=zh_CN.UTF-8 USER="$USER" LOGNAME="$USER" SHELL=/bin/zsh PATH=${far}/bin:${live ? PATH : "/usr/bin:/bin"} ${program} node up --name ${FAR} --hub-url http://127.0.0.1:${t.link.port} --harnesses codex,cc >> ${far}/device.log 2>&1 < /dev/null & echo $!`));
