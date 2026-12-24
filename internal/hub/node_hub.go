@@ -369,9 +369,15 @@ func (nh *NodeHub) handleMessage(ctx context.Context, nc *nodeConn, nodeID domai
 			cur.Harnesses = p.Harnesses
 			cur.Status = domain.NodeOnline
 			cur.LastSeenAt = time.Now().UTC()
-			_ = nh.store.UpsertNode(ctx, cur)
-			_ = nh.store.SetNodeProgram(ctx, nodeID, p.Version, p.Commit)
-			_ = nh.store.SetNodeSince(ctx, nodeID, store.NodeSince{Program: p.StartedAt, Computer: p.BootedAt})
+			if err = nh.store.UpdateNode(ctx, cur); err == nil {
+				_ = nh.store.SetNodeProgram(ctx, nodeID, p.Version, p.Commit)
+				_ = nh.store.SetNodeSince(ctx, nodeID, store.NodeSince{Program: p.StartedAt, Computer: p.BootedAt})
+			}
+		}
+		if errors.Is(err, sql.ErrNoRows) { // removed or paired anew while it was signing in
+			nh.detachConn(nodeID, nc)
+			_ = nc.conn.CloseNow()
+			return
 		}
 		hubID, _ := nh.store.GetSystemState(ctx, "hub_instance_id")
 		resBytes, _ := json.Marshal(protocol.NodeRegisterResult{
@@ -526,7 +532,7 @@ func (nh *NodeHub) setHarnesses(ctx context.Context, nodeID domain.NodeID, hs []
 		cur.Harnesses = hs
 		cur.Status = domain.NodeOnline
 		cur.LastSeenAt = time.Now().UTC()
-		if err := nh.store.UpsertNode(ctx, cur); err != nil {
+		if err := nh.store.UpdateNode(ctx, cur); err != nil {
 			return err
 		}
 	}

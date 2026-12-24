@@ -8,45 +8,25 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/store"
+	"github.com/open-alex/alex/internal/store/storetest"
 )
 
-// Setting up an empty database is most of the work of a test Hub, more so with
-// the race detector. It is done once; every Hub then opens its own copy.
-var emptyDatabase = sync.OnceValues(func() ([]byte, error) {
-	dir, err := os.MkdirTemp("", "alex-empty-")
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = os.RemoveAll(dir) }()
-	path := filepath.Join(dir, "alex.db")
-	st, err := store.Open(context.Background(), path)
-	if err != nil {
-		return nil, err
-	}
-	if err := st.Close(); err != nil {
-		return nil, err
-	}
-	return os.ReadFile(path)
-})
+// TestMain puts the tests where the owner is. Many of them say what the clock
+// shows, and the machine that runs them may stand somewhere else.
+func TestMain(m *testing.M) {
+	time.Local = time.FixedZone("", 8*60*60)
+	os.Exit(m.Run())
+}
 
 func newTestHub(t *testing.T) *Hub {
 	t.Helper()
-	empty, err := emptyDatabase()
-	if err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(t.TempDir(), "alex.db")
-	if err := os.WriteFile(path, empty, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	st, err := store.Open(context.Background(), path)
+	st, err := storetest.Open(context.Background(), filepath.Join(t.TempDir(), "alex.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

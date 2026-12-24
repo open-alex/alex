@@ -72,6 +72,7 @@ type FeishuTurnCardSnapshot struct {
 	Model        string
 	State        FeishuTurnState
 	Phase        string
+	Held         string // the same words while it cannot go on yet
 	Retrying     string // while the model does not answer and is asked again
 	Notice       string // why this turn runs in a new session
 	Tier         string // what it works with instead of the chosen permission, see tierInEffect

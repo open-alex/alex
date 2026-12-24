@@ -11,6 +11,7 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/testprog"
 )
 
 func replayFixturePath(t *testing.T, rel string) string {
@@ -30,7 +31,7 @@ func writeReplayScript(t *testing.T, fixturePath string) string {
 	t.Helper()
 	script := filepath.Join(t.TempDir(), "replay.sh")
 	body := "#!/bin/sh\ncat '" + fixturePath + "'\n"
-	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
+	if err := testprog.WriteFile(script, []byte(body), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return script
@@ -133,7 +134,7 @@ while IFS= read -r line <&3; do
     esac
 done 3< "$0.ndjson"
 `
-	if err := os.WriteFile(script, []byte(body), 0700); err != nil {
+	if err := testprog.WriteFile(script, []byte(body), 0700); err != nil {
 		t.Fatal(err)
 	}
 	return script
@@ -248,7 +249,7 @@ func TestReplayAgySuccessAndRateLimitAndFlagsOrder(t *testing.T) {
 	fixture := replayFixturePath(t, "agy/turn_success.ndjson")
 	script := filepath.Join(t.TempDir(), "agy-replay.sh")
 	body := "#!/bin/sh\nprintf '%s\n' \"$@\" > '" + argsLog + "'\ncat '" + fixture + "'\n"
-	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
+	if err := testprog.WriteFile(script, []byte(body), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	ag := NewAgyAdapter(script, "/unused/alex-mcp-shim")
@@ -395,7 +396,7 @@ func TestReplayPiSuccessAndRateLimit(t *testing.T) {
 	fixture := replayFixturePath(t, "pi/turn_success.ndjson")
 	script := filepath.Join(t.TempDir(), "pi-replay.sh")
 	body := "#!/bin/sh\nenv > '" + envLog + "'\ncat '" + fixture + "'\n"
-	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
+	if err := testprog.WriteFile(script, []byte(body), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	resolver := func(_ context.Context, ref string) (string, error) {

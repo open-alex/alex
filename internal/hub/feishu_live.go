@@ -88,6 +88,7 @@ func (t *feishuLiveTurn) wake(immediate bool) {
 type feishuLiveManager struct {
 	hub       *Hub
 	reactions *feishuReactionTracker
+	tick      time.Duration // how often a card in progress is brought up to date
 
 	mu        sync.Mutex
 	turns     []*feishuLiveTurn // in the order they were asked for, which is the order a session goes through its own
@@ -102,7 +103,8 @@ type feishuLiveManager struct {
 
 func newFeishuLiveManager(h *Hub) *feishuLiveManager {
 	return &feishuLiveManager{
-		hub: h,
+		hub:  h,
+		tick: feishuLiveTickInterval,
 		reactions: newFeishuReactionTracker(func(ctx context.Context, row domain.OutboxID, id string) {
 			_, _ = h.store.PatchOutbox(context.WithoutCancel(ctx), row, map[string]any{"shown": map[string]string{"reaction": id}})
 		}),
@@ -575,7 +577,7 @@ func (m *feishuLiveManager) runTurn(t *feishuLiveTurn) {
 	}
 	defer stopDebounce()
 
-	ticker := time.NewTicker(feishuLiveTickInterval)
+	ticker := time.NewTicker(m.tick)
 	defer ticker.Stop()
 
 	flush := func() {
@@ -658,6 +660,7 @@ func (m *feishuLiveManager) showPlace(t *feishuLiveTurn) {
 		if last.Status == domain.SessionWaitingApproval {
 			t.mu.Lock()
 			t.where, t.snap.Phase = "approval", say.T("在等你批准，见另一张卡片。")
+			t.snap.Held = t.snap.Phase
 			t.mu.Unlock()
 			return // the approval card and its mark say more
 		}
@@ -667,9 +670,9 @@ func (m *feishuLiveManager) showPlace(t *feishuLiveTurn) {
 	}
 	t.mu.Lock()
 	was := t.where
-	t.where = text
+	t.where, t.snap.Held = text, ""
 	if state != "running" {
-		t.snap.Phase, t.snap.Retrying = text, ""
+		t.snap.Phase, t.snap.Held, t.snap.Retrying = text, text, ""
 	} else if was != "" && was != text {
 		t.snap.Phase = say.T("正在处理…")
 	}

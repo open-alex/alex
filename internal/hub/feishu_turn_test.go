@@ -46,21 +46,12 @@ func (m *mockFeishuOpenAPI) mark(id string) string {
 	return strings.Join(on, "+")
 }
 
-// shows is what a card with the process says now. Its last update may have
-// replaced only its text. The mock numbers the cards as they are made.
+// shows is what a card with the process says now, from what it was made with on.
+// The mock gives every card its own number.
 func (m *mockFeishuOpenAPI) shows(card string) string {
-	last, made := "", 0
-	for _, c := range m.snapshotCalls() {
-		if c.Method == http.MethodPost && c.Path == "/open-apis/cardkit/v1/cards" {
-			if made++; card == fmt.Sprint("card_ck_", made) {
-				last = cardWords(c.Body)
-			}
-		}
-		if c.Method == http.MethodPut && (strings.HasSuffix(c.Path, "/cards/"+card) || strings.Contains(c.Path, "/cards/"+card+"/")) {
-			last = cardWords(c.Body)
-		}
-	}
-	return last
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return cardWords(m.cards[card])
 }
 
 // How many places of a chat a text got to: messages of their own, and cards. A card
@@ -374,7 +365,7 @@ func TestFeishuCardOfAnAddedWordFindsWhoeverTookOver(t *testing.T) {
 func TestFeishuSaysWhatATaskWaitsFor(t *testing.T) {
 	t.Run("排队", func(t *testing.T) {
 		for _, shows := range []bool{true, false} {
-			h, mac, mock, _ := ownerPhone(t)
+			h, mac, mock := oftenShown(t)
 			showProcess(t, h, shows)
 			oneAtATime(t, h)
 			chat(t, h, "别的事占着", map[string]string{"harness": "cc"})
@@ -401,7 +392,7 @@ func TestFeishuSaysWhatATaskWaitsFor(t *testing.T) {
 		}
 	})
 	t.Run("等同一目录", func(t *testing.T) {
-		h, mac, mock, _ := ownerPhone(t)
+		h, mac, mock := oftenShown(t)
 		dir := t.TempDir()
 		begun := chat(t, h, "整理值班手册", map[string]string{"harness": "cc", "cwd": dir})
 		mac.rest(1)
@@ -418,7 +409,7 @@ func TestFeishuSaysWhatATaskWaitsFor(t *testing.T) {
 		waitForCondition(t, 5*time.Second, func() bool { return mock.mark("om_a") == "DONE" }, "the answer")
 	})
 	t.Run("设备离线", func(t *testing.T) {
-		h, mac, mock, _ := ownerPhone(t)
+		h, mac, mock := oftenShown(t)
 		tellFeishu(t, h, "om_a", "整理值班手册")
 		mac.dispatched(1)
 		waitForCondition(t, 3*time.Second, func() bool { return mock.mark("om_a") == "OnIt" }, "the work to begin")
@@ -428,7 +419,7 @@ func TestFeishuSaysWhatATaskWaitsFor(t *testing.T) {
 		}, "the card to say so")
 	})
 	t.Run("服务重启后还在排队", func(t *testing.T) {
-		h, mac, mock, _ := ownerPhone(t)
+		h, mac, mock := oftenShown(t)
 		if err := setDeviceTurns(t.Context(), h, mac.id, 1); err != nil {
 			t.Fatal(err)
 		}
@@ -614,6 +605,15 @@ func TestFeishuAnswersAnewWhenTheOldCardIsLost(t *testing.T) {
 	}
 }
 
+// oftenShown is ownerPhone with cards that are brought up to date without the
+// usual pause of a few seconds, which these tests would only sit out.
+func oftenShown(t *testing.T) (*Hub, *stopDevice, *mockFeishuOpenAPI) {
+	t.Helper()
+	h, mac, mock, _ := ownerPhone(t)
+	h.feishuLive.tick = 50 * time.Millisecond
+	return h, mac, mock
+}
+
 // Feishu is stopped when the Hub is, and when its settings are saved. Something may
 // begin at that very moment.
 func TestFeishuStopsWhileSomethingBegins(t *testing.T) {
@@ -634,33 +634,83 @@ func TestFeishuStopsWhileSomethingBegins(t *testing.T) {
 	}, "what had begun to be through")
 }
 
+// Stop waits for what had begun. What begins while it waits is not part of that:
+// counted along, it would keep the Hub from stopping, or bring it down.
+func TestFeishuStopWaitsForWhatHadBegun(t *testing.T) {
+	h, _, _ := feishuDesk(t)
+	m := h.feishuLive
+	first, second, stopping, stopped := make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{})
+	m.background(func() { <-first })
+	m.mu.Lock()
+	m.turns = append(m.turns, &feishuLiveTurn{cancel: func() { close(stopping) }})
+	m.mu.Unlock()
+	go func() {
+		m.Stop()
+		close(stopped)
+	}()
+	<-stopping
+	m.background(func() { <-second })
+	select {
+	case <-stopped:
+		t.Error("it did not wait for what had begun")
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(first)
+	select {
+	case <-stopped:
+	case <-time.After(3 * time.Second):
+		t.Error("it waits for what began after it")
+	}
+	close(second)
+	m.mu.Lock()
+	m.turns = nil
+	m.mu.Unlock()
+}
+
+// What had not begun when Feishu was stopped is left to the next process. Begun all
+// the same, it can be cut off halfway, and then nobody knows the number of the card.
+func TestFeishuBeginsNothingOnceItIsStopped(t *testing.T) {
+	h, _, mock := feishuDesk(t)
+	client := h.getFeishuClient(t.Context()).(FeishuRichClient)
+	turn := h.feishuLive.newTurn(t.Context(), client, SendResult{ThreadID: "thr_1", SessionID: "ses_1"}, FeishuReplyTarget{OriginMessageID: "om_a"}, true, "")
+	turn.cancel()
+	h.feishuLive.runTurn(turn)
+	if marks, cards := mock.countPathContains("/reactions", http.MethodPost), mock.countPathContains("/reply", http.MethodPost); marks+cards != 0 {
+		t.Errorf("%d marks and %d cards were begun", marks, cards)
+	}
+}
+
 // The device may ask while the mark for "in progress" is on its way. That one is
 // out of date by then and must not take the place of the request.
 func TestFeishuKeepsTheMarkOfARequest(t *testing.T) {
-	h, mac, mock, _ := ownerPhone(t)
-	marks := h.feishuLive.reactions.slot("om_a")
-	marks.gate <- struct{}{} // Feishu takes its time with the one before
-	tellFeishu(t, h, "om_a", "整理值班手册")
-	cmd := mac.dispatched(1)
-	place := func() string {
-		card := h.feishuLive.findTurn("", cmd.SessionID)
-		card.mu.Lock()
-		defer card.mu.Unlock()
-		return card.where
+	for name, approved := range map[string]bool{"approved": true, "declined, and the work goes on another way": false} {
+		t.Run(name, func(t *testing.T) {
+			h, mac, mock := oftenShown(t)
+			marks := h.feishuLive.reactions.slot("om_a")
+			marks.gate <- struct{}{} // Feishu takes its time with the one before
+			tellFeishu(t, h, "om_a", "整理值班手册")
+			cmd := mac.dispatched(1)
+			place := func() string {
+				card := h.feishuLive.findTurn("", cmd.SessionID)
+				card.mu.Lock()
+				defer card.mu.Unlock()
+				return card.where
+			}
+			waitForCondition(t, 3*time.Second, func() bool { return place() == "正在执行" }, "the turn to run")
+			mac.event(cmd.SessionID, protocol.EventApprovalRequested, map[string]any{"approval_id": "apr_1", "command_id": cmd.CommandID, "payload": `{"command":"git push"}`})
+			<-marks.gate
+			waitForCondition(t, 3*time.Second, func() bool { return mock.mark("om_a") == "Alarm" }, "the request")
+			for _, c := range mock.snapshotCalls() {
+				if strings.Contains(c.Path, "/reactions") && strings.Contains(c.Body, "OnIt") {
+					t.Errorf("it was marked as in progress while it waited for the owner")
+				}
+			}
+			if w := webCall(t, h, "POST", "/api/v1/approvals/apr_1/resolve", map[string]any{"approved": approved}, nil); w.Code != 200 {
+				t.Fatalf("%d %s", w.Code, w.Body)
+			}
+			waitForCondition(t, 3*time.Second, func() bool { return mock.mark("om_a") == "OnIt" }, "the work to go on")
+		})
 	}
-	waitForCondition(t, 3*time.Second, func() bool { return place() == "正在执行" }, "the turn to run")
-	mac.event(cmd.SessionID, protocol.EventApprovalRequested, map[string]any{"approval_id": "apr_1", "command_id": cmd.CommandID, "payload": `{"command":"git push"}`})
-	<-marks.gate
-	waitForCondition(t, 3*time.Second, func() bool { return mock.mark("om_a") == "Alarm" }, "the request")
-	for _, c := range mock.snapshotCalls() {
-		if strings.Contains(c.Path, "/reactions") && strings.Contains(c.Body, "OnIt") {
-			t.Errorf("it was marked as in progress while it waited for the owner")
-		}
-	}
-	if w := webCall(t, h, "POST", "/api/v1/approvals/apr_1/resolve", map[string]any{"approved": true}, nil); w.Code != 200 {
-		t.Fatalf("%d %s", w.Code, w.Body)
-	}
-	waitForCondition(t, 3*time.Second, func() bool { return mock.mark("om_a") == "OnIt" }, "the work to go on")
 }
 
 // requestShown waits for the card of a request. From then on an answer changes it by itself.
@@ -900,7 +950,7 @@ func TestFeishuShowsNoAnswerOfAnotherTurn(t *testing.T) {
 // Work that waits for the owner across a restart goes on being shown once he
 // has answered.
 func TestFeishuGoesOnAfterAnApprovalAcrossARestart(t *testing.T) {
-	h, mac, mock, _ := ownerPhone(t)
+	h, mac, mock := oftenShown(t)
 	tellFeishu(t, h, "om_a", "整理值班手册")
 	cmd := mac.dispatched(1)
 	mac.works(cmd, "cli-1")

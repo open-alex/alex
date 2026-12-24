@@ -17,6 +17,7 @@ import (
 	"github.com/open-alex/alex/internal/hub"
 	"github.com/open-alex/alex/internal/node"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/testprog"
 )
 
 func TestScenariosV03Eco(t *testing.T) {
@@ -118,7 +119,7 @@ func TestScenariosV03Eco(t *testing.T) {
 		envOut := filepath.Join(t.TempDir(), "env.txt")
 		script := filepath.Join(t.TempDir(), "pi-driver.sh")
 		body := "#!/bin/sh\nenv > '" + envOut + "'\ncat '" + fixture + "'\n"
-		if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
+		if err := testprog.WriteFile(script, []byte(body), 0o755); err != nil {
 			t.Fatal(err)
 		}
 

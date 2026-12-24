@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/testprog"
 )
 
 func TestClaudeContextSeparateAndPrivate(t *testing.T) {
@@ -64,7 +65,7 @@ func TestClaudeContextUnderAGrant(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("CLAUDE_CONFIG_DIR", dir)
 	bin := filepath.Join(dir, "claude")
-	if err := os.WriteFile(bin, []byte("#!/bin/sh\ncd '"+dir+"'\nprintf '%s\\n' \"$@\" >args\ncat >read\necho '{\"type\":\"result\",\"result\":\"ok\"}'\n"), 0o700); err != nil {
+	if err := testprog.WriteFile(bin, []byte("#!/bin/sh\ncd '"+dir+"'\nprintf '%s\\n' \"$@\" >args\ncat >read\necho '{\"type\":\"result\",\"result\":\"ok\"}'\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	a := NewClaudeAdapter(bin, "")

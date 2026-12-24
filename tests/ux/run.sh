@@ -13,8 +13,14 @@ if [[ $mode == feishu ]]; then
   exit
 fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/alex-run.XXXXXXXX")
-trap 'rm -rf -- "$scratch"' EXIT
-cp tests/ux/{mbp.sh,go-tests.sh,gates.py} "$scratch/"
+linux=
+trap '[[ -z $linux ]] || kill "$linux" 2>/dev/null || true; rm -rf -- "$scratch"' EXIT
+# GitHub runs the Go checks on Linux. What only fails there has to come out before the push.
+if [[ $mode != ui ]]; then
+  bash tests/linux.sh "$out/linux" >"$out/linux.log" 2>&1 &
+  linux=$!
+fi
+cp tests/ux/{mbp.sh,go-tests.sh,go-names.py,gates.py} "$scratch/"
 mkdir "$scratch/ux"
 cp tests/ux/{*.js,package*.json} "$scratch/ux/"
 cp docs/design/prototypes/managed.html internal/decide/cases.json "$scratch/ux/"
@@ -51,7 +57,12 @@ npm --prefix ux ci --prefer-offline --no-audit --no-fund
 ) 2>&1 | tee "$out/local.log" || status=1
 if [[ $mode != ui ]]; then
   wait "$go" || status=1
-  for log in lint go eval live; do
+  linux_ended=0
+  wait "$linux" || linux_ended=$?
+  linux=
+  # 3 says that this computer cannot. Then make ci-result has to show it after the push.
+  [[ $linux_ended == 0 || $linux_ended == 3 ]] || status=1
+  for log in lint go eval live linux; do
     if [[ -f "$out/$log.log" ]]; then echo "== $log"; cat "$out/$log.log"; fi
   done
 fi

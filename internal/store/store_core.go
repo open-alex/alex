@@ -169,25 +169,61 @@ func (s *Store) UpsertNode(ctx context.Context, n domain.Node) error {
 	if err := tx.QueryRowContext(ctx, `SELECT id FROM nodes WHERE name=?`, n.Name).Scan(&canonicalID); err != nil {
 		return err
 	}
-	if len(n.Harnesses) > 0 {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM node_harnesses WHERE node_id=?`, canonicalID); err != nil {
-			return err
-		}
-		for _, h := range n.Harnesses {
-			capBytes, _ := json.Marshal(h.Capabilities)
-			st := h.Status
-			if st == "" {
-				st = "ready"
-			}
-			if _, err := tx.ExecContext(ctx,
-				`INSERT INTO node_harnesses(node_id, harness, version, capabilities_json, status) VALUES(?, ?, ?, ?, ?)`,
-				canonicalID, string(h.Harness), h.Version, string(capBytes), st,
-			); err != nil {
-				return err
-			}
-		}
+	if err := setHarnesses(ctx, tx, canonicalID, n.Harnesses); err != nil {
+		return err
 	}
 	return tx.Commit()
+}
+
+// UpdateNode writes what a connected device says about itself. The device may be
+// removed or paired anew in the meantime. Then nothing is written and the result
+// is sql.ErrNoRows, because writing it back would let the old key in again.
+func (s *Store) UpdateNode(ctx context.Context, n domain.Node) error {
+	labels, _ := json.Marshal(n.Labels)
+	tx, err := s.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	res, err := tx.ExecContext(ctx,
+		`UPDATE nodes SET labels_json=?, status=?, last_seen_at=? WHERE id=? AND auth_token_hash=?`,
+		string(labels), string(n.Status), n.LastSeenAt.UTC().Format(time.RFC3339Nano), string(n.ID), n.AuthTokenHash)
+	if err != nil {
+		return err
+	}
+	if rows, err := res.RowsAffected(); err != nil {
+		return err
+	} else if rows == 0 {
+		return sql.ErrNoRows
+	}
+	if err := setHarnesses(ctx, tx, string(n.ID), n.Harnesses); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// setHarnesses replaces the executors of a device. None means they are not known.
+func setHarnesses(ctx context.Context, tx *sql.Tx, nodeID string, hs []domain.NodeHarness) error {
+	if len(hs) == 0 {
+		return nil
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM node_harnesses WHERE node_id=?`, nodeID); err != nil {
+		return err
+	}
+	for _, h := range hs {
+		capBytes, _ := json.Marshal(h.Capabilities)
+		st := h.Status
+		if st == "" {
+			st = "ready"
+		}
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO node_harnesses(node_id, harness, version, capabilities_json, status) VALUES(?, ?, ?, ?, ?)`,
+			nodeID, string(h.Harness), h.Version, string(capBytes), st,
+		); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 const nodeProgramKey = "node-program:"

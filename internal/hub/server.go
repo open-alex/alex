@@ -50,7 +50,7 @@ type Config struct {
 type Hub struct {
 	native     nativeControl
 	classifier classifierState
-	lines      sync.Map // a lock for each private chat and each conversation, see IntakeSend and hold
+	lines      sync.Map // a lock for each conversation and each scheduled task, see hold and inLine
 	placing    sync.Map // sentences being placed right now, see holdRoute
 	scanMu     sync.Mutex
 	store      *store.Store
@@ -1418,17 +1418,15 @@ func routes(h *Hub) *http.ServeMux {
 				writeJSON(w, http.StatusOK, updated)
 			case http.MethodDelete:
 				force := strings.EqualFold(r.URL.Query().Get("force"), "true") || r.URL.Query().Get("force") == "1"
-				if h.nodes.IsOnline(node.ID) {
-					if !force {
-						http.Error(w, "cannot remove an online node; pass ?force=true to disconnect and remove", http.StatusConflict)
-						return
-					}
-					h.nodes.DisconnectNode(node.ID)
+				if !force && h.nodes.IsOnline(node.ID) {
+					http.Error(w, "cannot remove an online node; pass ?force=true to disconnect and remove", http.StatusConflict)
+					return
 				}
 				if err := h.store.DeleteNode(r.Context(), node.ID); err != nil {
 					http.Error(w, err.Error(), http.StatusInternalServerError)
 					return
 				}
+				h.nodes.DisconnectNode(node.ID) // last, for a device that came back meanwhile
 				h.circuit.ResetNode(node.ID)
 				h.bus.Publish("node.updated", map[string]any{"node_id": node.ID, "deleted": true})
 				writeJSON(w, http.StatusOK, map[string]any{"deleted": node.ID})

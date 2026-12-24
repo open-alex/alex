@@ -17,6 +17,7 @@ import (
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/node"
 	"github.com/open-alex/alex/internal/store"
+	"github.com/open-alex/alex/internal/testprog"
 	"github.com/open-alex/alex/internal/version"
 )
 
@@ -71,7 +72,7 @@ func TestBuildAdaptersAndHarnessesUsesResolvedFullPaths(t *testing.T) {
 func TestHangingExecutorsAreFoundAtTheStart(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	cli := filepath.Join(t.TempDir(), "cli")
-	if err := os.WriteFile(cli, []byte("#!/bin/sh\nsleep 300\n"), 0o700); err != nil {
+	if err := testprog.WriteFile(cli, []byte("#!/bin/sh\nsleep 300\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	began := time.Now()

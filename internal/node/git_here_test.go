@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/testprog"
 )
 
 func repoAt(t *testing.T, dir string, dirty ...string) string {
@@ -96,7 +97,7 @@ func TestOnlyTheRepositoryItChangedIsLookedAt(t *testing.T) {
 		t.Helper()
 		log := filepath.Join(bin, "log")
 		_ = os.Remove(log)
-		if err := os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\ncase \"$*\" in *status*) echo looked >> "+log+"; "+does+";; esac\nexec "+git+" \"$@\"\n"), 0o700); err != nil {
+		if err := testprog.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\ncase \"$*\" in *status*) echo looked >> "+log+"; "+does+";; esac\nexec "+git+" \"$@\"\n"), 0o700); err != nil {
 			t.Fatal(err)
 		}
 		got := d.gitHere(ctx, protocol.DispatchCommandParams{SessionID: "ses"}, cwd)

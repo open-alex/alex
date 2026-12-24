@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -432,5 +433,163 @@ func TestFeishuCardOfDeadApproval(t *testing.T) {
 	card, _ := json.Marshal(resp.Card)
 	if !strings.Contains(string(card), "已失效") || strings.Contains(string(card), "已拒绝") {
 		t.Fatalf("old card: %s", card)
+	}
+}
+
+// The device drops off or an answer goes out at the moment the turn ends. What
+// has ended stays ended, or the conversation would show it as running for good.
+func TestALateStepLeavesAnEndedTurnAlone(t *testing.T) {
+	for name, late := range map[string]func(context.Context, *Hub, QueuedTurn){
+		"the device dropped off":  parkDecision,
+		"the answer is going out": func(ctx context.Context, h *Hub, turn QueuedTurn) { sendDecision(ctx, h, turn) },
+	} {
+		r := newApprovalRig(t)
+		r.connect(r.sess.ID)
+		a := r.approval(r.ask("apr_late"))
+		r.event(protocol.EventSessionCompleted, map[string]any{"command_id": "cmd_push"})
+		turn := QueuedTurn{ThreadID: r.th.ID, SessionID: r.sess.ID, NodeID: r.sess.NodeID, Approval: &a}
+		r.h.slots.ResumeAfterApproval(turn)
+		late(t.Context(), r.h, turn)
+		th, err := r.h.store.GetThread(t.Context(), r.th.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := r.session().Status; got != domain.SessionCompleted || th.Status != "completed" {
+			t.Errorf("%s: the finished turn became %s and its conversation %s", name, got, th.Status)
+		}
+		if got := r.h.slots.Status(r.sess.NodeID); got.Active+got.WaitingApproval+got.Queued != 0 {
+			t.Errorf("%s: the finished turn still takes a slot: %+v", name, got)
+		}
+	}
+}
+
+// What the owner added while the approval was open is next in the same session.
+// The late step belongs to the turn before it.
+func TestALateStepLeavesTheNextTurnAlone(t *testing.T) {
+	const words, dir = "标题改短一点", "nod_mac:/repo"
+	for name, late := range map[string]func(context.Context, *Hub, QueuedTurn){
+		"the device dropped off":  parkDecision,
+		"the answer is going out": func(ctx context.Context, h *Hub, turn QueuedTurn) { sendDecision(ctx, h, turn) },
+	} {
+		for _, promoted := range []bool{false, true} {
+			h := newTestHub(t)
+			h.slots.cap = 2
+			mac := newStopDevice(t, h, "mac")
+			res := chat(t, h, "整理值班手册", nil)
+			first := mac.dispatched(1)
+			mac.event(res.SessionID, protocol.EventApprovalRequested, map[string]any{"approval_id": "apr_1", "command_id": first.CommandID, "payload": `{"command":"git push"}`})
+			for _, other := range []domain.SessionID{"ses_a", "ses_b"} {
+				if ok, _ := h.slots.TryAcquire(QueuedTurn{NodeID: mac.id, SessionID: other, ThreadID: "thr_other"}); !ok {
+					t.Fatal("slot not free")
+				}
+			}
+			if more := tell(t, h, res.ThreadID, words, nil); !more.Held {
+				t.Fatalf("%+v", more)
+			}
+			a, err := h.lookupApproval(t.Context(), "apr_1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			mac.event(res.SessionID, protocol.EventSessionCompleted, ending(first, map[string]any{}))
+			waitForCondition(t, 3*time.Second, func() bool { n, _ := h.slots.place(mac.id, res.SessionID); return n == 1 }, "the next turn to stand in line")
+			h.slots.on(mac.id).queue[0].ExclusiveKey = dir
+			var starting []QueuedTurn
+			if promoted { // it has its place, and the page is not told yet
+				starting = h.slots.Complete(mac.id, "ses_a")
+			}
+
+			turn := QueuedTurn{ThreadID: res.ThreadID, SessionID: res.SessionID, NodeID: mac.id, Approval: &a}
+			h.slots.ResumeAfterApproval(turn)
+			late(t.Context(), h, turn)
+
+			if !promoted {
+				starting = h.slots.Complete(mac.id, "ses_a")
+			}
+			if len(starting) != 1 || starting[0].Approval != nil {
+				t.Errorf("%s, promoted %v: %d turns start", name, promoted, len(starting))
+				continue
+			}
+			if now := h.slots.on(mac.id); len(now.active) != 2 || len(now.queue) != 0 || now.writers[res.SessionID] != dir {
+				t.Errorf("%s, promoted %v: the next turn lost its place or its directory: %+v", name, promoted, now)
+			}
+			h.dispatchPromoted(t.Context(), starting[0])
+			if next := mac.dispatched(2); next.UserPrompt != words {
+				t.Errorf("%s, promoted %v: %q", name, promoted, next.UserPrompt)
+			}
+			if got := openThread(t, h, res.ThreadID).Thread.Status; got != "running" {
+				t.Errorf("%s, promoted %v: the conversation shows %s", name, promoted, got)
+			}
+		}
+	}
+}
+
+// Claude's questions take another way through the device program than what it
+// prints. On a busy device the first one arrives before the turn is reported
+// as started, and must not disappear behind that report.
+func TestQuestionOutlivesALateStart(t *testing.T) {
+	h, mac := ownerDesk(t)
+	res := chat(t, h, "跑一下测试", map[string]string{"harness": "cc"})
+	cmd := mac.dispatched(1)
+	mac.event(cmd.SessionID, protocol.EventApprovalRequested, map[string]any{"approval_id": "apr_1", "command_id": cmd.CommandID, "payload": `{"command":"go test ./..."}`})
+	mac.event(cmd.SessionID, protocol.EventSessionStarted, map[string]any{"command_id": cmd.CommandID, "cli_session_ref": "native"})
+	if s := openThread(t, h, res.ThreadID).Session; s.Status != domain.SessionWaitingApproval || s.CLISessionRef != "native" {
+		t.Fatalf("while the question is open the turn is %s in %q", s.Status, s.CLISessionRef)
+	}
+	if w := webCall(t, h, "POST", "/api/v1/approvals/apr_1/resolve", map[string]any{"approved": true}, nil); w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	if s := openThread(t, h, res.ThreadID).Session; s.Status != domain.SessionRunning {
+		t.Fatalf("answered, and the turn is %s", s.Status)
+	}
+}
+
+// The start is reported late, and the owner answers while the Hub is noting it.
+// The turn goes on and must not be shown as waiting for him again.
+func TestALateStartDoesNotReopenAnAnsweredQuestion(t *testing.T) {
+	r := newApprovalRig(t)
+	r.ask("apr_1")
+	db := r.h.store.Writer()
+	busy, err := db.Conn(t.Context()) // the only one that writes
+	if err != nil {
+		t.Fatal(err)
+	}
+	waited := db.Stats().WaitCount
+	noted := make(chan error, 1)
+	go func() {
+		noted <- r.h.processNodeEvent(t.Context(), protocol.NodeEventParams{NodeID: "nod_laptop", SessionID: r.sess.ID, EventType: protocol.EventSessionStarted, Payload: json.RawMessage(`{"command_id":"cmd_push","cli_session_ref":"native"}`)})
+	}()
+	waitForCondition(t, 3*time.Second, func() bool { return db.Stats().WaitCount > waited }, "the start being noted")
+	if _, err = busy.ExecContext(t.Context(), `UPDATE sessions SET status='running' WHERE id=?`, r.sess.ID); err != nil {
+		t.Fatal(err)
+	}
+	_ = busy.Close()
+	if err = <-noted; err != nil {
+		t.Fatal(err)
+	}
+	if s := r.session(); s.Status != domain.SessionRunning || s.CLISessionRef != "native" {
+		t.Fatalf("answered, and the turn is %s in %q", s.Status, s.CLISessionRef)
+	}
+}
+
+// An answer that was on its way when the device dropped off goes back to
+// waiting, and so does the place of its turn on that device.
+func TestAnAnswerThatDidNotArriveGivesThePlaceBack(t *testing.T) {
+	r := newApprovalRig(t)
+	d := r.connect(r.sess.ID)
+	id := r.ask("apr_1")
+	d.asleep.Store(true)
+	r.click(id, true)
+	d.leave()
+	if got := r.session().Status; got != domain.SessionWaitingApproval {
+		t.Fatalf("wrong fixture: the turn is %s", got)
+	}
+	if got := r.h.slots.Status(r.sess.NodeID); got.Active != 0 || got.WaitingApproval != 1 {
+		t.Errorf("while the device is away: %+v", got)
+	}
+	if got := r.connect(r.sess.ID).decisions(); len(got) != 1 {
+		t.Fatalf("the device heard %+v", got)
+	}
+	if got := r.h.slots.Status(r.sess.NodeID); got.Active != 1 || got.WaitingApproval != 0 {
+		t.Errorf("back again: %+v", got)
 	}
 }

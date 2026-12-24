@@ -14,6 +14,7 @@ import (
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/store"
+	"github.com/open-alex/alex/internal/testprog"
 )
 
 // builder answers as claude in a checkout. What it is told decides what it does.
@@ -90,7 +91,7 @@ func TestResult(t *testing.T) {
 }
 `,
 	} {
-		if err = os.WriteFile(name, []byte(text), 0o700); err != nil {
+		if err = testprog.WriteFile(name, []byte(text), 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}

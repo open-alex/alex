@@ -22,6 +22,7 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/store"
+	"github.com/open-alex/alex/internal/testprog"
 	"github.com/open-alex/alex/internal/version"
 )
 
@@ -50,7 +51,7 @@ func TestPairingTokenLifecycleAndAtomicInvalidation(t *testing.T) {
 	mockBin := "#!/bin/sh\nif [ \"${1:-}\" = \"version\" ]; then echo \"alex 0.2.0\"; exit 0; fi\nexit 1\n"
 	binName := "alex-" + runtime.GOOS + "-" + runtime.GOARCH
 	binPath := filepath.Join(relDir, binName)
-	if err := os.WriteFile(binPath, []byte(mockBin), 0o755); err != nil {
+	if err := testprog.WriteFile(binPath, []byte(mockBin), 0o755); err != nil {
 		t.Fatalf("write mock bin: %v", err)
 	}
 	sum := sha256.Sum256([]byte(mockBin))
@@ -268,7 +269,7 @@ func TestPairingDegradedWhenNoReleasesAndTamperCheck(t *testing.T) {
 	// Tamper check on binary download (409 conflict).
 	relDir := t.TempDir()
 	binPath := filepath.Join(relDir, "alex-"+runtime.GOOS+"-"+runtime.GOARCH)
-	_ = os.WriteFile(binPath, []byte("original-content-12345"), 0o755)
+	_ = testprog.WriteFile(binPath, []byte("original-content-12345"), 0o755)
 	h2, ts2, _ := newPairingTestHub(t, Config{ReleasesDir: relDir, DisableSelfBinaryBootstrap: true})
 	r2, _ := postAsOwner(ts2.URL+"/api/v1/nodes/pair/tokens", `{"node_name":"tamp"}`)
 	var o2 struct {
@@ -279,7 +280,7 @@ func TestPairingDegradedWhenNoReleasesAndTamperCheck(t *testing.T) {
 
 	// Warmed artifact cache now holds original hash; tamper file contents keeping same size & mtime.
 	info, _ := os.Stat(binPath)
-	_ = os.WriteFile(binPath, []byte("tampered-content-12345"), 0o755)
+	_ = testprog.WriteFile(binPath, []byte("tampered-content-12345"), 0o755)
 	_ = os.Chtimes(binPath, info.ModTime(), info.ModTime())
 	_ = h2
 	req, _ := http.NewRequest(http.MethodGet, ts2.URL+"/api/v1/nodes/pair/binary/"+runtime.GOOS+"/"+runtime.GOARCH, nil)
@@ -382,6 +383,7 @@ func TestDeleteNodeOnlineRequiresForce(t *testing.T) {
 	}
 	defer func() { _ = conn.Close(websocket.StatusNormalClosure, "done") }()
 	register(t, conn, `{"protocol_version":1}`)
+	conn.CloseRead(t.Context()) // a device keeps reading, and so learns that it was removed
 
 	// Wait briefly until Hub marks it online.
 	deadline := time.Now().Add(2 * time.Second)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/testprog"
 )
 
 // What the owner is promised after pressing stop, plus room for a busy machine.
@@ -23,7 +25,7 @@ var stoppable = []string{"cc", "agy", "pi", "codex"}
 func script(t *testing.T, body string) string {
 	t.Helper()
 	file := filepath.Join(t.TempDir(), "cli.sh")
-	if err := os.WriteFile(file, []byte("#!/bin/sh\n"+body+"\n"), 0o700); err != nil {
+	if err := testprog.WriteFile(file, []byte("#!/bin/sh\n"+body+"\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	return file
@@ -101,12 +103,23 @@ func grows(file string) bool {
 	return size(file) > before
 }
 
+// waitWriting is for a file something keeps writing to. What was written before
+// the call does not count, so a file written only once needs waitWritten.
 func waitWriting(t *testing.T, file string) {
 	t.Helper()
-	before := size(file)
-	for deadline := time.Now().Add(stopLimit); size(file) == before; time.Sleep(10 * time.Millisecond) {
+	waitBeyond(t, file, size(file))
+}
+
+func waitWritten(t *testing.T, file string) {
+	t.Helper()
+	waitBeyond(t, file, 0)
+}
+
+func waitBeyond(t *testing.T, file string, before int64) {
+	t.Helper()
+	for deadline := time.Now().Add(stopLimit); size(file) <= before; time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(deadline) {
-			t.Fatalf("nothing writes to %s", filepath.Base(file))
+			t.Fatalf("nothing writes to %s, it stays at %d bytes", filepath.Base(file), before)
 		}
 	}
 }
@@ -335,7 +348,7 @@ echo '{"method":"turn/completed","params":{"turn":{"id":"tu","status":"completed
 					// Like the real app-server, a request that comes too late is refused.
 					a := standIn(t, name, `echo x >>"`+ready+`"; sleep 0.06; `+answer, `echo '{"id":4,"error":{"message":"no active turn to interrupt"}}'`)
 					startTurn(t, t.Context(), a, "")
-					waitWriting(t, ready)
+					waitWritten(t, ready)
 					time.Sleep(time.Duration(i) * 10 * time.Millisecond)
 					stop(t, a)
 					if reply, ev := turnEnd(t, a); (ev.Kind == "completed") != (reply == "完成") {
@@ -380,6 +393,26 @@ sh -c '`+writing(file)+`'`, "")
 			}
 		})
 	}
+}
+
+// Not every Linux has a ps, and stop must find the tools there as well.
+func TestProcessesAreFoundWithoutPs(t *testing.T) {
+	if runtime.GOOS == "linux" {
+		t.Setenv("PATH", t.TempDir())
+	}
+	out, err := listProcesses(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for line := range strings.Lines(string(out)) {
+		if f := strings.Fields(line); len(f) == 4 && f[0] == strconv.Itoa(os.Getpid()) {
+			if f[1] != strconv.Itoa(os.Getppid()) || f[2] != strconv.Itoa(syscall.Getpgrp()) || f[3][0] == 'Z' {
+				t.Fatalf("this process reads as %q", line)
+			}
+			return
+		}
+	}
+	t.Fatalf("this process is missing in\n%s", out)
 }
 
 // Each turn owns its stop handle and its temporary files. A turn that lingers

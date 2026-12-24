@@ -39,6 +39,7 @@ type mockFeishuOpenAPI struct {
 	rxSeq  int64
 
 	cardSeq int64
+	cards   map[string]any // what each CardKit card says now
 
 	cardKitCreateCode int
 	imageFail         bool
@@ -108,6 +109,34 @@ func (m *mockFeishuOpenAPI) refuses(body string) bool {
 	return texts(card)
 }
 
+// cardIn is the card that a request makes or replaces one with.
+func cardIn(body []byte) (card any) {
+	var req struct {
+		Data string
+		Card struct{ Data string }
+	}
+	_ = json.Unmarshal(body, &req)
+	_ = json.Unmarshal([]byte(cmp.Or(req.Data, req.Card.Data)), &card)
+	return card
+}
+
+// rewrite gives one element of a card another text.
+func rewrite(card any, element, text string) {
+	switch v := card.(type) {
+	case []any:
+		for _, item := range v {
+			rewrite(item, element, text)
+		}
+	case map[string]any:
+		if v["element_id"] == element {
+			v["content"] = text
+		}
+		for _, item := range v {
+			rewrite(item, element, text)
+		}
+	}
+}
+
 func newMockFeishuOpenAPI(t *testing.T) *mockFeishuOpenAPI {
 	t.Helper()
 	m := &mockFeishuOpenAPI{
@@ -115,6 +144,7 @@ func newMockFeishuOpenAPI(t *testing.T) *mockFeishuOpenAPI {
 		replyFail429Once: make(map[string]bool),
 		reply429Fired:    make(map[string]bool),
 		sentByUUID:       make(map[string]string),
+		cards:            make(map[string]any),
 	}
 	m.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
@@ -166,15 +196,22 @@ func newMockFeishuOpenAPI(t *testing.T) *mockFeishuOpenAPI {
 				_, _ = fmt.Fprintf(w, `{"code":%d,"msg":"cardkit disabled"}`, m.cardKitCreateCode)
 				return
 			}
-			_, _ = fmt.Fprintf(w, `{"code":0,"msg":"ok","data":{"card_id":"card_ck_%d"}}`, atomic.AddInt64(&m.cardSeq, 1))
+			id := fmt.Sprintf("card_ck_%d", atomic.AddInt64(&m.cardSeq, 1))
+			m.mu.Lock()
+			m.cards[id] = cardIn(raw)
+			m.mu.Unlock()
+			_, _ = fmt.Fprintf(w, `{"code":0,"msg":"ok","data":{"card_id":%q}}`, id)
 
 		case strings.HasPrefix(r.URL.Path, "/open-apis/cardkit/v1/cards/") && strings.Contains(r.URL.Path, "/elements/") && strings.HasSuffix(r.URL.Path, "/content"):
 			var req struct {
-				Sequence int `json:"sequence"`
+				Sequence int    `json:"sequence"`
+				Content  string `json:"content"`
 			}
 			_ = json.Unmarshal(raw, &req)
+			card, element, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/open-apis/cardkit/v1/cards/"), "/elements/")
 			m.mu.Lock()
 			m.elementSeqs = append(m.elementSeqs, req.Sequence)
+			rewrite(m.cards[card], strings.TrimSuffix(element, "/content"), req.Content)
 			m.mu.Unlock()
 			_, _ = w.Write([]byte(`{"code":0,"msg":"ok","data":{}}`))
 
@@ -186,6 +223,9 @@ func newMockFeishuOpenAPI(t *testing.T) *mockFeishuOpenAPI {
 			m.mu.Lock()
 			m.cardSeqs = append(m.cardSeqs, req.Sequence)
 			code := m.cardUpdateCode
+			if code == 0 {
+				m.cards[path.Base(r.URL.Path)] = cardIn(raw)
+			}
 			m.mu.Unlock()
 			_, _ = fmt.Fprintf(w, `{"code":%d,"msg":"","data":{}}`, code)
 

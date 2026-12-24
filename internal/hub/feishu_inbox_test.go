@@ -540,20 +540,28 @@ func TestFeishuWorkHandedOverBeforeACrashStillAnswers(t *testing.T) {
 			if !entry.restarted {
 				continue
 			}
-			t.Run(tc.name+"/"+entry.name, func(t *testing.T) {
-				h, cmds, _, under := entry.open(t)
-				t.Cleanup(h.StopOutboxWorker)
-				ev := FeishuInboundEvent{MessageID: "om_work", ChatID: entry.chat, ChatType: entry.kind, SenderID: "ou_owner", MsgType: "text", Text: "把发布说明写好", IsMention: true}
-				if _, err := h.startFromFeishu(t.Context(), h.GetFeishuConfig(t.Context()), ev, takenIn(t, h, ev, time.Second)); err != nil {
-					t.Fatal(err)
-				}
-				cmd := nextDispatch(t, cmds)
-				entry.restart(t, h)
-				tc.then(t, h, cmd)
-				if got := oneAnswer(t, h, under, "om_work"); !strings.Contains(got, tc.want) || tc.want != "再发一次" && strings.Contains(got, "请再发一次") {
-					t.Fatal(got)
-				}
-			})
+			for crash, noted := range map[string]bool{"还没记下由哪一轮来回": false, "记下了，还没有卡片": true} {
+				t.Run(tc.name+"/"+entry.name+"/"+crash, func(t *testing.T) {
+					h, cmds, _, under := entry.open(t)
+					t.Cleanup(h.StopOutboxWorker)
+					ev := FeishuInboundEvent{MessageID: "om_work", ChatID: entry.chat, ChatType: entry.kind, SenderID: "ou_owner", MsgType: "text", Text: "把发布说明写好", IsMention: true}
+					reply := takenIn(t, h, ev, time.Second)
+					res, err := h.startFromFeishu(t.Context(), h.GetFeishuConfig(t.Context()), ev, reply)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if noted {
+						reply.link(t.Context(), res)
+						joinTurn(t.Context(), h, reply.id, res)
+					}
+					cmd := nextDispatch(t, cmds)
+					entry.restart(t, h)
+					tc.then(t, h, cmd)
+					if got := oneAnswer(t, h, under, "om_work"); !strings.Contains(got, tc.want) || tc.want != "再发一次" && strings.Contains(got, "请再发一次") {
+						t.Fatal(got)
+					}
+				})
+			}
 		}
 	}
 }

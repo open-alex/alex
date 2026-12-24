@@ -1,12 +1,15 @@
 package adapter
 
 import (
+	"bytes"
 	"context"
-
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -218,7 +221,7 @@ func (f *family) look(ctx context.Context, root int) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, "ps", "-axo", "pid=,ppid=,pgid=,stat=").Output()
+	out, err := listProcesses(ctx)
 	if err != nil {
 		f.pids = slices.DeleteFunc(f.pids, func(pid int) bool { return syscall.Kill(pid, 0) != nil })
 		return
@@ -266,4 +269,27 @@ func (f *family) look(ctx context.Context, root int) {
 	if first {
 		f.apart = strays(f.pids)
 	}
+}
+
+// listProcesses has a line with number, parent, group and state for each process.
+// Small Linux systems come without ps or with one that knows no such columns, and
+// a stop that finds no tools would leave them running. So Linux itself is asked.
+func listProcesses(ctx context.Context) ([]byte, error) {
+	if runtime.GOOS != "linux" {
+		return exec.CommandContext(ctx, "ps", "-axo", "pid=,ppid=,pgid=,stat=").Output()
+	}
+	files, _ := filepath.Glob("/proc/[0-9]*/stat")
+	var out []byte
+	for _, file := range files {
+		raw, _ := os.ReadFile(file)
+		// The name stands in brackets, and may contain brackets and spaces itself.
+		pid, rest, _ := bytes.Cut(raw, []byte(" ("))
+		if f := bytes.Fields(rest[bytes.LastIndexByte(rest, ')')+1:]); len(f) > 2 {
+			out = fmt.Appendf(out, "%s %s %s %s\n", pid, f[1], f[2], f[0])
+		}
+	}
+	if len(out) == 0 {
+		return nil, errors.New("no processes under /proc")
+	}
+	return out, nil
 }

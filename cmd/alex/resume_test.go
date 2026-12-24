@@ -10,6 +10,7 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/hub"
+	"github.com/open-alex/alex/internal/testprog"
 )
 
 // This binary is alex when a test starts it that way. Going on in a terminal
@@ -36,7 +37,7 @@ func TestGoingOnInATerminalTellsTheHub(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, "claude"), []byte(claudeStandIn), 0o700); err != nil {
+	if err := testprog.WriteFile(filepath.Join(root, "claude"), []byte(claudeStandIn), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("HOME", root)

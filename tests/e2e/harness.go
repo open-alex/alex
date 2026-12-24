@@ -19,6 +19,7 @@ import (
 	"github.com/open-alex/alex/internal/node"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/store"
+	"github.com/open-alex/alex/internal/store/storetest"
 )
 
 type fakeClock struct {
@@ -87,7 +88,7 @@ func NewSandbox(t *testing.T, slotCap int, liveAdapters bool) *Sandbox {
 	}
 
 	dbPath := filepath.Join(root, "alex.db")
-	st, err := store.Open(ctx, dbPath)
+	st, err := storetest.Open(ctx, dbPath)
 	if err != nil {
 		cancel()
 		t.Fatal(err)

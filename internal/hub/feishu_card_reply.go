@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -527,8 +528,9 @@ func FeishuCardJSON(card map[string]any) (string, error) {
 // of a turn snapshot so CardKit can skip full-card rebuilds during pure text streaming deltas.
 func FeishuTurnSnapshotStructSig(snap FeishuTurnCardSnapshot) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "s=%s|h=%s|m=%s|t=%s|n=%s|th=%s|ss=%s|err=%s|r=%t|tk=%d|",
+	fmt.Fprintf(&b, "s=%s|at=%s|h=%s|m=%s|t=%s|n=%s|th=%s|ss=%s|err=%s|r=%t|tk=%d|",
 		snap.State,
+		cmp.Or(snap.Retrying, snap.Held), // the list of chats says it too, and only the whole card renews that
 		snap.Harness,
 		snap.Model,
 		snap.Title,

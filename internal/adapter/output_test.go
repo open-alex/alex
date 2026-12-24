@@ -11,6 +11,7 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/testprog"
 )
 
 func TestEventStreamBackpressure(t *testing.T) {
@@ -270,7 +271,7 @@ func TestNativeTerminalReceipts(t *testing.T) {
 func TestInterruptedTurnContract(t *testing.T) {
 	script := func(body string) string {
 		file := filepath.Join(t.TempDir(), "cli.sh")
-		if err := os.WriteFile(file, []byte("#!/bin/sh\n"+body), 0700); err != nil {
+		if err := testprog.WriteFile(file, []byte("#!/bin/sh\n"+body), 0700); err != nil {
 			t.Fatal(err)
 		}
 		return file
@@ -339,7 +340,7 @@ echo '{"method":"turn/started","params":{"turn":{"id":"turn"}}}'
 echo '{"method":"error","params":{"error":{"message":"slow down","codexErrorInfo":"rateLimitExceeded"}}}'
 echo '{"method":"turn/completed","params":{"turn":{"id":"turn","status":"failed"}}}'
 `
-	if err := os.WriteFile(file, []byte(body), 0700); err != nil {
+	if err := testprog.WriteFile(file, []byte(body), 0700); err != nil {
 		t.Fatal(err)
 	}
 	a := NewCodexAdapter(file, "")

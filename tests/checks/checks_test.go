@@ -1,0 +1,340 @@
+// Package checks holds the scripts that decide over a push and a release to
+// their word: whatever goes wrong in between, they must not call it passed.
+package checks
+
+import (
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/open-alex/alex/internal/testprog"
+)
+
+func read(t *testing.T, path ...string) string {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(path...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+func write(t *testing.T, path, body string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := testprog.WriteFile(path, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func script(t *testing.T, name string) string {
+	t.Helper()
+	path, err := filepath.Abs(filepath.Join("..", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func bash(t *testing.T, dir, command string, env ...string) (string, int) {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), "bash", "-c", command)
+	cmd.Dir, cmd.Env = dir, append(os.Environ(), env...)
+	out, _ := cmd.CombinedOutput()
+	return string(out), cmd.ProcessState.ExitCode()
+}
+
+type receipt struct {
+	Tests  int
+	Failed []string
+}
+
+func receiptIn(t *testing.T, dir string) (got receipt) {
+	t.Helper()
+	if err := json.Unmarshal([]byte(read(t, dir, "gates.json")), &got); err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+// A test that never comes to an end must not look like one that passed.
+func TestGoTestsReportWhatDidNotEnd(t *testing.T) {
+	const head = "package %s\n\nimport (\n\t\"os\"\n\t\"syscall\"\n\t\"testing\"\n)\n\nvar _, _ = os.Exit, syscall.Kill\n\n"
+	for name, body := range map[string]string{
+		"nothing wrong":     "func TestBad(t *testing.T) {}\n",
+		"killed":            "func TestBad(t *testing.T) { _ = syscall.Kill(os.Getpid(), syscall.SIGKILL); select {} }\n",
+		"exits as if done":  "func TestBad(t *testing.T) { os.Exit(0) }\n",
+		"never starts them": "func TestBad(t *testing.T) {}\n\nfunc TestMain(m *testing.M) { os.Exit(0) }\n",
+		"does not build":    "func TestBad(t *testing.T) { nothingOfThatName() }\n",
+		"data race":         "func TestBad(t *testing.T) {\n\tn, done := 0, make(chan bool)\n\tgo func() { n++; close(done) }()\n\tn++\n\t<-done\n}\n",
+	} {
+		for _, pkg := range []string{"hub", "other"} {
+			t.Run(name+"/"+pkg, func(t *testing.T) {
+				t.Parallel()
+				dir, out := t.TempDir(), t.TempDir()
+				write(t, filepath.Join(dir, "go.mod"), "module example.test/m\n\ngo 1.24\n")
+				for _, one := range []string{"hub", "other"} {
+					write(t, filepath.Join(dir, "internal", one, "good_test.go"), "package "+one+"\n\nimport \"testing\"\n\nfunc TestGood(t *testing.T) {}\n")
+				}
+				write(t, filepath.Join(dir, "internal", pkg, "bad_test.go"), strings.Replace(head, "%s", pkg, 1)+body)
+				said, code := bash(t, dir, `bash "$TESTS" | python3 "$GATES" "$OUT" --part; echo "${PIPESTATUS[*]}"`,
+					"TESTS="+script(t, "ux/go-tests.sh"), "GATES="+script(t, "ux/gates.py"), "OUT="+out, "ALEX_HUB_PROCESSES=2")
+				lines := strings.Fields(said[strings.LastIndex(strings.TrimSpace(said), "\n")+1:])
+				got := receiptIn(t, out)
+				if code != 0 || len(lines) != 2 || got.Tests != 3 {
+					t.Fatalf("wrong fixture: %+v\n%s", got, said)
+				}
+				if name == "nothing wrong" {
+					if lines[0] != "0" || lines[1] != "0" || len(got.Failed) != 0 {
+						t.Fatalf("%v %+v\n%s", lines, got, said)
+					}
+					return
+				}
+				named := slices.Contains(got.Failed, "TestBad") || slices.Contains(got.Failed, "example.test/m/internal/"+pkg)
+				if lines[0] == "0" || lines[1] == "0" || !named {
+					t.Fatalf("the scripts ended with %v and say that these failed: %v\n%s", lines, got.Failed, said)
+				}
+			})
+		}
+	}
+}
+
+// Whatever comes in between the events, there is a receipt, and it says so.
+func TestGatesReportWhatTheyCannotRead(t *testing.T) {
+	for _, line := range []string{"go: no space left on device", `"Action"`, `{"Action":"listed"}`, "cut off \xe4\xb8"} {
+		out := t.TempDir()
+		write(t, filepath.Join(out, "in"), `{"Action":"listed","Package":"p","Test":"TestA"}`+"\n"+line+"\n"+`{"Action":"pass","Package":"p","Test":"TestA"}`+"\n")
+		said, code := bash(t, out, `python3 "$GATES" "$OUT" --part <in`, "GATES="+script(t, "ux/gates.py"), "OUT="+out)
+		if got := receiptIn(t, out); code == 0 || got.Tests != 1 || !slices.ContainsFunc(got.Failed, func(one string) bool { return strings.Contains(one, strings.ToValidUTF8(line, "")) }) {
+			t.Errorf("%s: ended with %d, %+v\n%s", line, code, got, said)
+		}
+	}
+}
+
+// Each part leaves the tests of the others alone. Together they have to have run
+// every test there is.
+func TestGatesReportWhatNobodyRan(t *testing.T) {
+	out := t.TempDir()
+	write(t, filepath.Join(out, "in"), `{"Action":"listed","Package":"p","Test":"TestA"}`+"\n"+`{"Action":"listed","Package":"p","Test":"TestB"}`+"\n"+`{"Action":"pass","Package":"p","Test":"TestA"}`+"\n")
+	for part, want := range map[string][]string{" --part": {}, "": {"TestB was not run"}} {
+		said, code := bash(t, out, `python3 "$GATES" "$OUT"`+part+` <in`, "GATES="+script(t, "ux/gates.py"), "OUT="+out)
+		if got := receiptIn(t, out); !slices.Equal(got.Failed, want) || (code == 0) != (part != "") {
+			t.Errorf("gates.py%s ended with %d, %+v\n%s", part, code, got, said)
+		}
+	}
+}
+
+// commitAll puts everything in dir into a new repository and says which commit it is.
+func commitAll(t *testing.T, dir string) string {
+	t.Helper()
+	if said, code := bash(t, dir, `git init -q && git add . && git -c user.name=test -c user.email=test@example.invalid -c commit.gpgsign=false commit -qm one`); code != 0 {
+		t.Fatal(said)
+	}
+	commit, _ := bash(t, dir, "git rev-parse HEAD")
+	return strings.TrimSpace(commit)
+}
+
+// linuxHere is a repository with tests/linux.sh, and what the script needs around
+// it. A stand-in for the container program runs what the container would.
+func linuxHere(t *testing.T) (repo, commit string, env []string) {
+	t.Helper()
+	const container = `#!/bin/bash
+case "$1 $2" in
+"system status") exit "$NO_SERVICE" ;;
+"image inspect") exit "$NO_IMAGE" ;;
+esac
+if [ "$1" = kill ]; then
+	kill "$(cat "$BOXES/$2")" && rm "$BOXES/$2"
+	exit
+fi
+[ "$1 $2 $3" = "run --rm --name" ] || exit 0
+[ "$DIES" = 0 ] || exit 137
+[ "$HANGS" = 0 ] || { echo $$ >"$BOXES/new" && mv "$BOXES/new" "$BOXES/$4" && exec sleep 100; }
+for one in "$@"; do
+	case $one in *:/out) out=${one%:/out} ;; *:/src:ro) src=${one%:/src:ro} ;; esac
+done
+cd "$src" && sed "s#/out#$out#g" ci-linux.sh >run.sh && exec bash -o pipefail run.sh
+`
+	repo = t.TempDir()
+	write(t, filepath.Join(repo, "tests/linux.sh"), read(t, "../linux.sh"))
+	write(t, filepath.Join(repo, "tests/ux/go-tests.sh"), "echo '{}'\n")
+	write(t, filepath.Join(repo, "tests/ux/gates.py"), "import os, sys\nopen(sys.argv[1] + '/gates.json', 'w').write('{}')\nsys.exit(int(os.environ['TESTS_FAIL']))\n")
+	write(t, filepath.Join(repo, ".github/workflows/ci.yml"), "      - name: Check release binary and offline evaluation\n        run: |\n          test \"$BINARY_FAILS\" = 0\n\n  tests:\n")
+	write(t, filepath.Join(repo, "go.mod"), "module example.test/m\n\ngo 1.24\n")
+	fake := t.TempDir()
+	write(t, filepath.Join(fake, "container"), container)
+	return repo, commitAll(t, repo), append(os.Environ(), "PATH="+fake+":"+os.Getenv("PATH"), "ALEX_LINUX_CACHE="+t.TempDir(), "BOXES="+t.TempDir(),
+		"NO_SERVICE=0", "NO_IMAGE=0", "TESTS_FAIL=0", "BINARY_FAILS=0", "DIES=0", "HANGS=0")
+}
+
+type linuxResult struct{ Result, Reason, Commit, Tests, Binary string }
+
+func linuxResultIn(t *testing.T, dir string) (got linuxResult) {
+	t.Helper()
+	if err := json.Unmarshal([]byte(read(t, dir, "result.json")), &got); err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+// A release needs to know whether Linux passed, failed or never had a say.
+func TestLinuxAlwaysLeavesAResult(t *testing.T) {
+	repo, commit, env := linuxHere(t)
+	for _, tc := range []struct {
+		name, with    string
+		code          int
+		result, words string
+		tests, binary string
+	}{
+		{"passed", "", 0, "passed", "", "passed", "passed"},
+		{"service is off", "NO_SERVICE=1", 3, "not_run", "容器服务没有开", "not_run", "not_run"},
+		{"image is missing", "NO_IMAGE=1", 3, "not_run", "golang:bookworm", "not_run", "not_run"},
+		{"a test fails", "TESTS_FAIL=1", 1, "failed", "Go 用例", "failed", "passed"},
+		{"the program fails", "BINARY_FAILS=1", 1, "failed", "发布程序", "passed", "failed"},
+		{"the container dies", "DIES=1", 137, "failed", "137", "not_run", "not_run"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out := filepath.Join(t.TempDir(), "linux")
+			// What an earlier run left there says nothing about this one.
+			write(t, filepath.Join(out, "result.json"), `{"result":"passed"}`)
+			write(t, filepath.Join(out, "parts.json"), `{"tests":"passed","binary":"passed"}`)
+			said, code := bash(t, repo, `bash tests/linux.sh "$OUT"`, append(slices.Clone(env), "OUT="+out, tc.with)...)
+			got := linuxResultIn(t, out)
+			if code != tc.code || got.Result != tc.result || !strings.Contains(got.Reason, tc.words) || (got.Reason == "") != (tc.result == "passed") || got.Tests != tc.tests || got.Binary != tc.binary || got.Commit != commit {
+				t.Errorf("ended with %d and left %+v\n%s", code, got, said)
+			}
+		})
+	}
+
+	// What it ran then is not what the commit holds, so it does not speak for the commit.
+	t.Run("with a file that is not committed", func(t *testing.T) {
+		out := t.TempDir()
+		write(t, filepath.Join(repo, "new.txt"), "")
+		said, code := bash(t, repo, `bash tests/linux.sh "$OUT"`, append(slices.Clone(env), "OUT="+out)...)
+		if got := linuxResultIn(t, out); code != 0 || got.Result != "passed" || got.Commit != commit+"-dirty" {
+			t.Errorf("ended with %d and left %+v\n%s", code, got, said)
+		}
+	})
+}
+
+// The container would go on by itself and hold two processors and 8 GB.
+func TestLinuxEndsItsContainer(t *testing.T) {
+	repo, _, env := linuxHere(t)
+	out, boxes := t.TempDir(), t.TempDir()
+	cmd := exec.CommandContext(t.Context(), "bash", "tests/linux.sh", out)
+	cmd.Dir, cmd.Env = repo, append(env, "HANGS=1", "BOXES="+boxes)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	box := filepath.Join(boxes, "alex-linux-"+strconv.Itoa(cmd.Process.Pid))
+	for start := time.Now(); ; time.Sleep(20 * time.Millisecond) {
+		if _, err := os.Stat(box); err == nil {
+			break
+		} else if time.Since(start) > 20*time.Second {
+			t.Fatal("the container never started")
+		}
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(read(t, box)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
+	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	_ = cmd.Wait()
+	if _, err := os.Stat(box); !os.IsNotExist(err) {
+		t.Error("its container is still running")
+	}
+	if got := linuxResultIn(t, out); cmd.ProcessState.ExitCode() != 143 || got.Result != "failed" || got.Reason == "" {
+		t.Errorf("ended with %d and left %+v", cmd.ProcessState.ExitCode(), got)
+	}
+}
+
+// Its parts run side by side. Whichever of them fails, the regression has failed.
+func TestRegressionFailsWithAnyOfItsParts(t *testing.T) {
+	repo := t.TempDir()
+	write(t, filepath.Join(repo, "tests/ux/run.sh"), read(t, "../ux/run.sh"))
+	for name, body := range map[string]string{
+		"tests/linux.sh":       "exit $LINUX\n",
+		"tests/ux/build.sh":    "mkdir -p \"$1/bin\"\nprintf '#!/bin/bash\\nexit $EVAL\\n' >\"$1/bin/alex\"\nchmod +x \"$1/bin/alex\"\n",
+		"tests/ux/go-tests.sh": "exit $GO\n",
+		"tests/ux/gates.py":    "import os, sys\nsys.exit(int(os.environ['GATES']))\n",
+		"tests/ux/go-names.py": "", "tests/ux/mbp.sh": "", "tests/ux/one.spec.js": "", "tests/ux/package.json": "",
+		"docs/design/prototypes/managed.html": "", "internal/decide/cases.json": "",
+	} {
+		write(t, filepath.Join(repo, name), body)
+	}
+	fake := t.TempDir()
+	write(t, filepath.Join(fake, "golangci-lint"), "#!/bin/bash\nexit $LINT\n")
+	write(t, filepath.Join(fake, "npm"), "#!/bin/bash\nmkdir -p ux/node_modules/.bin\nprintf '#!/bin/bash\\n[ $1 != test ] || exit $BROWSER\\n' >ux/node_modules/.bin/playwright\nchmod +x ux/node_modules/.bin/playwright\n")
+	for with, want := range map[string]int{
+		"": 0, "LINUX=1": 1, "LINUX=137": 1, "GO=1": 1, "GATES=1": 1, "LINT=1": 1, "EVAL=1": 1, "BROWSER=1": 1,
+		"LINUX=3": 0, // this computer cannot; GitHub says it after the push
+	} {
+		t.Run(with, func(t *testing.T) {
+			said, code := bash(t, repo, "bash tests/ux/run.sh", "PATH="+fake+":"+os.Getenv("PATH"), "LINUX=0", "GO=0", "GATES=0", "LINT=0", "EVAL=0", "BROWSER=0", with)
+			if code != want {
+				t.Errorf("ended with %d, want %d\n%s", code, want, said)
+			}
+		})
+	}
+}
+
+// The Linux half may be over before the regression is.
+func TestRegressionCleansUpAfterAnEndedHalf(t *testing.T) {
+	trap := regexp.MustCompile(`(?m)^trap .* EXIT$`).FindString(read(t, "../ux/run.sh"))
+	if trap == "" {
+		t.Fatal("run.sh cleans nothing up")
+	}
+	scratch := filepath.Join(t.TempDir(), "scratch")
+	write(t, filepath.Join(scratch, "file"), "")
+	said, code := bash(t, t.TempDir(), "set -euo pipefail\nscratch=$SCRATCH\nlinux=\n"+trap+"\ntrue &\nlinux=$!\nwait $linux\nexit 0", "SCRATCH="+scratch)
+	if _, err := os.Stat(scratch); code != 0 || said != "" || !os.IsNotExist(err) {
+		t.Fatalf("ended with %d, said %q, and what it made is still there: %v", code, said, err)
+	}
+}
+
+// Nobody but GitHub itself may change what runs there from one day to the next,
+// and the last word is a no if a part before it failed.
+func TestWorkflowOnGitHub(t *testing.T) {
+	flow := read(t, "../../.github/workflows/ci.yml")
+	for _, use := range regexp.MustCompile(`uses: (\S+)`).FindAllStringSubmatch(flow, -1) {
+		if !strings.HasPrefix(use[1], "actions/") && !regexp.MustCompile(`@[0-9a-f]{40}$`).MatchString(use[1]) {
+			t.Errorf("%s can change under us", use[1])
+		}
+	}
+	// Only with this does a pipe fail with what goes into it.
+	piped := 0
+	for step := range strings.SplitSeq(flow, "\n      - ") {
+		if strings.Contains(step, "| python3 tests/ux/gates.py") {
+			if piped++; !strings.Contains(step, "\n        shell: bash\n") {
+				t.Errorf("the tests may break off unnoticed:\n%s", step)
+			}
+		}
+	}
+	if piped != 2 {
+		t.Errorf("%d steps read the tests", piped)
+	}
+	_, gates, found := strings.Cut(flow, "\n  gates:")
+	if !found || !strings.Contains(gates, "\n    needs: tests\n") || !strings.Contains(gates, "\n    if: always()\n") {
+		t.Fatalf("the last job is left out when a part failed:\n%s", gates)
+	}
+	if !strings.Contains(gates, `run: test "${{ needs.tests.result }}" = success`) {
+		t.Errorf("a part that failed does not fail the last job:\n%s", gates)
+	}
+	upload, _, _ := strings.Cut(flow[strings.Index(flow, "actions/upload-artifact"):], "\n\n")
+	if !strings.Contains(upload, "if: always()") {
+		t.Errorf("a part that failed leaves nothing for the last job to read:\n%s", upload)
+	}
+}

@@ -7,6 +7,7 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -70,6 +71,27 @@ func TestLayerImportBoundaries(t *testing.T) {
 					}
 				}
 			}
+		}
+	}
+}
+
+// Only Linux shows the difference, and only once in a while.
+func TestProgramsOfTestsCanBeStartedAtOnce(t *testing.T) {
+	root := repoRoot(t)
+	written := regexp.MustCompile(`os\.WriteFile\(.*, 0o?7[0-7]{2}\)`)
+	for _, dir := range []string{"cmd", "internal", "scripts", "tests"} {
+		err := filepath.WalkDir(filepath.Join(root, dir), func(path string, _ os.DirEntry, err error) error {
+			if err != nil || !strings.HasSuffix(path, "_test.go") {
+				return err
+			}
+			body, err := os.ReadFile(path)
+			for _, call := range written.FindAllString(string(body), -1) {
+				t.Errorf("%s: write what the test starts with testprog.WriteFile: %s", path, call)
+			}
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
 		}
 	}
 }

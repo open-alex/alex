@@ -1,35 +1,48 @@
 #!/usr/bin/env bash
-# Every Go test with the race detector, as go test -json events on stdout.
-# internal/hub mostly waits, and in one run it no longer fits go test's ten
-# minutes, so its tests are dealt out over a few processes. None is left out.
+# Every Go test with the race detector, as go test -json events on stdout. The
+# regression and GitHub run this same script.
+#   go-tests.sh        all of them
+#   go-tests.sh hub    internal/hub. It takes about as long as the others together
+#                      and in one run no longer fits go test's ten minutes, so its
+#                      tests are dealt out over a few processes.
+#   go-tests.sh rest   all other packages
+# It first names every test there is, whichever part runs, so that gates.py finds
+# out about one that nobody ran.
 set -uo pipefail
-parts=5
+part=${1:-all}
+case $part in all | hub | rest) ;; *) echo "usage: go-tests.sh [hub|rest]" >&2; exit 2 ;; esac
+here=$(cd "$(dirname "$0")" && pwd)
 hub=$(go list ./internal/hub)
 work=$(mktemp -d "${TMPDIR:-/tmp}/alex-go.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
-go test -race -c -o "$work/hub.test" ./internal/hub >&2 || {
-  echo "{\"Action\":\"fail\",\"Package\":\"$hub\"}"
-  exit 1
-}
-go list ./... | grep -vx "$hub" | xargs go test -race -count=1 -json >"$work/rest" &
-running=($!)
-cd internal/hub
-"$work/hub.test" -test.list . | grep -E '^(Test|Example|Fuzz)' >"$work/names"
-[[ -s "$work/names" ]] || { echo "{\"Action\":\"fail\",\"Package\":\"$hub\"}"; exit 1; }
-for ((i = 0; i < parts; i++)); do
-  names=$(awk -v n=$parts -v i=$i 'NR % n == i' "$work/names" | paste -sd'|' -)
-  go tool test2json -t -p "$hub" "$work/hub.test" -test.count=1 -test.timeout=10m -test.paniconexit0 -test.v=test2json -test.run "^($names)\$" >"$work/hub.$i" &
+broken() { echo "{\"Action\":\"fail\",\"Package\":\"$1\"}"; exit 1; }
+
+python3 "$here/go-names.py" list >"$work/listed" || broken "$hub"
+cat "$work/listed"
+
+running=()
+[[ $part == rest ]] || go test -race -c -o "$work/hub.test" ./internal/hub >&2 || broken "$hub"
+if [[ $part != hub ]]; then
+  go list ./... | grep -vx "$hub" | xargs go test -race -count=1 -json >"$work/out.rest" &
   running+=($!)
-done
+fi
+if [[ $part != rest ]]; then
+  # Its tests wait more than they compute, so a few more of them than there are processors.
+  parts=${ALEX_HUB_PROCESSES:-$(($(getconf _NPROCESSORS_ONLN) + 1))}
+  ((parts <= 5)) || parts=5
+  cd internal/hub || exit 1
+  "$work/hub.test" -test.list . | grep -E '^(Test|Example|Fuzz)' >"$work/names"
+  [[ -s "$work/names" ]] || broken "$hub"
+  for ((i = 0; i < parts; i++)); do
+    names=$(awk -v n="$parts" -v i="$i" 'NR % n == i' "$work/names" | paste -sd'|' -)
+    go tool test2json -t -p "$hub" "$work/hub.test" -test.count=1 -test.timeout=10m -test.paniconexit0 -test.v=test2json -test.run "^($names)\$" >"$work/out.hub.$i" &
+    running+=($!)
+  done
+fi
 status=0
 for pid in "${running[@]}"; do wait "$pid" || status=1; done
-cat "$work/rest" "$work"/hub.[0-9]
-# A name that was listed and has no result would otherwise go unnoticed.
-cat "$work"/hub.[0-9] | python3 -c '
-import json, sys
-ended = {r.get("Test") for r in map(json.loads, sys.stdin) if r["Action"] in ("pass", "fail", "skip")}
-for name in open(sys.argv[1]).read().split():
-    if name not in ended:
-        print(json.dumps({"Action": "fail", "Package": sys.argv[2], "Test": name}))
-' "$work/names" "$hub"
+cat "$work"/out.*
+# A test of this part without a result counts as failed: its process died, or
+# nobody started it.
+cat "$work"/out.* | python3 "$here/go-names.py" missing "$work/listed" "$part" "$hub" || status=1
 exit "$status"

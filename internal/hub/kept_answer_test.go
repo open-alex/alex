@@ -11,6 +11,7 @@ import (
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/store"
+	"github.com/open-alex/alex/internal/testprog"
 )
 
 // Claude had answered before its account ran out. The page and Feishu keep the
@@ -312,7 +313,7 @@ func TestAStepEndsWithItsOwnDecision(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if err := os.WriteFile(filepath.Join(s.dir, "claude"), []byte("#!/bin/sh\ncd '"+s.dir+"' && echo >>begun && cat \"says-$(wc -l <begun | tr -d ' ')\"\n"), 0o700); err != nil {
+			if err := testprog.WriteFile(filepath.Join(s.dir, "claude"), []byte("#!/bin/sh\ncd '"+s.dir+"' && echo >>begun && cat \"says-$(wc -l <begun | tr -d ' ')\"\n"), 0o700); err != nil {
 				t.Fatal(err)
 			}
 			h := s.hub.Load()

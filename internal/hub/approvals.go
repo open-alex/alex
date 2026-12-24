@@ -96,10 +96,7 @@ func deliverDecision(ctx context.Context, h *Hub, a domain.Approval) bool {
 	turn := QueuedTurn{AgentID: th.AgentID, ThreadID: th.ID, SessionID: sess.ID, NodeID: sess.NodeID, Approval: &a}
 	if sess.Status == domain.SessionWaitingApproval && h.nodes.IsOnline(sess.NodeID) {
 		// Publish the queued state before making the turn eligible for promotion.
-		if !moveTurn(ctx, h, turn, domain.SessionWaitingApproval, domain.SlotQueued, "queued") {
-			return true
-		}
-		if acquired, _ := h.slots.ResumeAfterApproval(turn); !acquired {
+		if moveTurn(ctx, h, turn, domain.SessionWaitingApproval, domain.SlotQueued, "queued") && h.slots.ResumeAfterApproval(turn) {
 			return true
 		}
 	}
@@ -120,31 +117,25 @@ func resumeTurn(ctx context.Context, h *Hub, turn QueuedTurn) {
 	}
 }
 
-// moveTurn shows how a turn stands with its answers. It may have ended since the
-// caller looked: then it stays as it ended, holds no slot, and moveTurn reports
-// false.
-func moveTurn(ctx context.Context, h *Hub, turn QueuedTurn, to domain.SessionStatus, slot domain.SlotState, thread string) bool {
-	if open, err := h.store.MoveTurn(ctx, turn.SessionID, to, slot, thread, domain.SessionRunning, domain.SessionWaitingApproval); open || err != nil {
-		return true
-	}
-	for _, next := range h.slots.GiveBack(turn.NodeID, turn.SessionID) {
-		h.dispatchPromoted(ctx, next)
-	}
-	return false
-}
-
 func sendDecision(ctx context.Context, h *Hub, turn QueuedTurn) bool {
 	if h.nodes.IsOnline(turn.NodeID) {
 		// Written before the send: a quick executor may finish the turn first.
-		if !moveTurn(ctx, h, turn, domain.SessionRunning, domain.SlotActive, "running") {
-			return true // nothing is blocked on it
-		}
-		if sendAnswer(ctx, h, turn.NodeID, *turn.Approval) {
+		goesOn := moveTurn(ctx, h, turn, domain.SessionRunning, domain.SlotActive, "running")
+		if sendAnswer(ctx, h, turn.NodeID, *turn.Approval) || !goesOn {
 			return true
 		}
 	}
 	parkDecision(ctx, h, turn)
 	return false
+}
+
+// moveTurn reports false for a turn that has ended since the caller looked, for
+// one because its device dropped off and came back with the end. The outcome
+// stands. Its end has let go of its slot, and one that the session has now is
+// that of the next turn.
+func moveTurn(ctx context.Context, h *Hub, turn QueuedTurn, to domain.SessionStatus, slot domain.SlotState, status string) bool {
+	ok, err := h.store.MoveTurn(ctx, turn.SessionID, to, slot, status, domain.SessionRunning, domain.SessionWaitingApproval)
+	return ok || err != nil
 }
 
 func sendAnswer(ctx context.Context, h *Hub, node domain.NodeID, a domain.Approval) bool {
@@ -227,7 +218,7 @@ func resendDecisions(ctx context.Context, h *Hub, node domain.NodeID, active []d
 			return true
 		}
 		if th, err := h.store.GetThread(ctx, sess.ThreadID); err == nil {
-			parkDecision(ctx, h, QueuedTurn{AgentID: th.AgentID, ThreadID: th.ID, SessionID: sess.ID})
+			parkDecision(ctx, h, QueuedTurn{AgentID: th.AgentID, ThreadID: th.ID, SessionID: sess.ID, NodeID: sess.NodeID})
 		}
 		return true
 	})

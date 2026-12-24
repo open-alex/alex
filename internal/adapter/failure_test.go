@@ -10,6 +10,7 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/testprog"
 )
 
 // brokenTurn plays what a program printed to its adapter and returns the end of
@@ -194,7 +195,7 @@ echo '{"type":"message_end","message":{"role":"assistant","content":[],"stopReas
 echo '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"done"}],"stopReason":"stop"}}'
 echo '{"type":"agent_end"}'
 `
-	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
+	if err := testprog.WriteFile(script, []byte(body), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	pi := NewPiAdapter(script, "", PiProviderConfig{Provider: "openai-compatible", BaseURL: "https://provider.example/v1", Model: "m"}, nil)

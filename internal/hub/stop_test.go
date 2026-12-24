@@ -1126,6 +1126,7 @@ func rebootHub(t *testing.T, h *Hub, mac *stopDevice, active ...domain.SessionID
 	h.StopFeishu(context.Background())
 	mac.drop()
 	next := New(h.store, h.vault, h.cfg)
+	next.feishuLive.tick = h.feishuLive.tick
 	next.SetFeishuClient(h.getFeishuClient(t.Context()))
 	t.Cleanup(func() { next.StopFeishu(context.Background()) })
 	if _, err := next.RecoverMissionMailboxes(t.Context()); err != nil {

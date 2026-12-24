@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -18,6 +19,7 @@ import (
 	"github.com/open-alex/alex/internal/node"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/store"
+	"github.com/open-alex/alex/internal/testprog"
 )
 
 // standInCLI answers as claude, codex, agy or pi, by the name it is started
@@ -121,7 +123,7 @@ func newResumeSite(t *testing.T, entry string, harness domain.HarnessKind) *resu
 	t.Helper()
 	s := &resumeSite{T: t, dir: t.TempDir(), entry: entry, harness: harness, mock: newMockFeishuOpenAPI(t)}
 	for _, name := range []string{"claude", "codex", "agy", "pi"} {
-		if err := os.WriteFile(filepath.Join(s.dir, name), []byte(strings.Replace(standInCLI, "DIR", s.dir, 1)), 0o700); err != nil {
+		if err := testprog.WriteFile(filepath.Join(s.dir, name), []byte(strings.Replace(standInCLI, "DIR", s.dir, 1)), 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -181,6 +183,11 @@ func (s *resumeSite) launch() *node.Daemon {
 	var ready []domain.NodeHarness
 	for kind := range ads {
 		ready = append(ready, domain.NodeHarness{Harness: kind, Status: "ready"})
+	}
+	if signal.Ignored(os.Interrupt) {
+		// So it is under test2json, and executors would inherit that and not hear a
+		// stop before the next signal. The real program listens, which undoes it.
+		signal.Notify(make(chan os.Signal, 1), os.Interrupt)
 	}
 	ctx, cancel := context.WithCancel(s.Context())
 	d, err := node.NewDaemon(ctx, node.DaemonConfig{NodeID: "nod_mac", NodeName: "mac", NodeDir: filepath.Join(s.dir, "node"), HubWSURL: s.url,

@@ -9,6 +9,7 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/testprog"
 )
 
 // holdGit keeps every git from doing anything until the test lets go.
@@ -23,7 +24,7 @@ func holdGit(t *testing.T) (letGo func()) {
 	letGo = func() { _ = os.Remove(held) }
 	t.Cleanup(letGo)
 	for name, text := range map[string]string{held: "", filepath.Join(bin, "git"): "#!/bin/sh\nwhile [ -e " + held + " ]; do sleep 0.05; done\nexec " + real + " \"$@\"\n"} {
-		if err := os.WriteFile(name, []byte(text), 0o700); err != nil {
+		if err := testprog.WriteFile(name, []byte(text), 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}

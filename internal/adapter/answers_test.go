@@ -1,18 +1,18 @@
 package adapter
 
 import (
-	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/testprog"
 )
 
 func program(t *testing.T, body string) string {
 	t.Helper()
 	file := filepath.Join(t.TempDir(), "cli")
-	if err := os.WriteFile(file, []byte("#!/bin/sh\n"+body+"\n"), 0o700); err != nil {
+	if err := testprog.WriteFile(file, []byte("#!/bin/sh\n"+body+"\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	return file
@@ -45,10 +45,10 @@ func TestOnlySilenceCountsAgainstAProgram(t *testing.T) {
 // The npm package of a CLI is a script that starts the real program.
 func TestCatalogOfAHangingProgram(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
-	began := time.Now()
 	for _, kind := range []domain.HarnessKind{domain.HarnessCodex, domain.HarnessAgy, domain.HarnessCC} {
 		t.Run(string(kind), func(t *testing.T) {
 			t.Parallel()
+			began := time.Now() // here, because on two cores only two of the three run at once
 			if cat := ProbeHarnessCatalog(t.Context(), kind, program(t, "sleep 300")); cat.Source != Stuck {
 				t.Errorf("reported as %q", cat.Source)
 			}
