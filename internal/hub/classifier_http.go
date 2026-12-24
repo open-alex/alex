@@ -93,14 +93,14 @@ func routeHandlers(h *Hub, mux *http.ServeMux) {
 		writeJSON(w, http.StatusOK, viewClassifier(r.Context(), h, c))
 	})
 	mux.HandleFunc("GET /api/v1/routes/waiting", func(w http.ResponseWriter, r *http.Request) {
-		out := []RouteQuestion{}
+		ctx, out := r.Context(), []RouteQuestion{}
 		if h.ownerWorkspace(r) {
-			list, err := h.store.WaitingRoutes(r.Context())
+			list, err := h.store.WaitingRoutes(ctx)
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return
 			}
-			live, err := h.store.LiveTurns(r.Context(), "")
+			live, err := h.store.LiveTurns(ctx, "")
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return
@@ -108,8 +108,8 @@ func routeHandlers(h *Hub, mux *http.ServeMux) {
 			for _, one := range list {
 				var kept waiting
 				if json.Unmarshal([]byte(one.Waiting), &kept) == nil {
-					out = append(out, asOfNow(kept, meant(r.Context(), h, kept, one.At, live), live, func(tid domain.ThreadID) string {
-						th, _ := h.store.GetThread(r.Context(), tid)
+					out = append(out, asOfNow(kept, meant(ctx, h, kept, one.At, live), live, func(tid domain.ThreadID) string {
+						th, _ := h.store.GetThread(ctx, tid)
 						return plainLabel(cleanThreadTitle(th.Title), 24)
 					}))
 				}
