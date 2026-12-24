@@ -1000,6 +1000,24 @@ func drop(ctx context.Context, h *Hub, id string) error {
 	return err
 }
 
+// whereSaid is for a page that lost its connection while it was sending, and has
+// only the number of the sentence. The conversation is empty while Alex still
+// asks where the sentence belongs.
+func whereSaid(ctx context.Context, h *Hub, number string) (domain.ThreadID, error) {
+	if f, err := h.store.FollowupBy(ctx, "", number); err == nil && f.Status != store.FollowupDropped {
+		return f.ThreadID, nil
+	}
+	asked, err := h.store.WaitingRoutes(ctx)
+	if err == nil && slices.ContainsFunc(asked, func(log store.Route) bool { return log.Message == number && log.Picked == "" }) {
+		return "", nil
+	}
+	m, err := h.store.GetMessageByExternalID(ctx, number)
+	if err == nil && (m.Recalled || m.SenderType != "user") {
+		err = sql.ErrNoRows
+	}
+	return m.ThreadID, err
+}
+
 func followupHandlers(h *Hub, mux *http.ServeMux) {
 	answer := func(do func(context.Context, *Hub, string) error) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
@@ -1010,6 +1028,17 @@ func followupHandlers(h *Hub, mux *http.ServeMux) {
 			writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 		}
 	}
+	mux.HandleFunc("GET /api/v1/chat/said/{number}", func(w http.ResponseWriter, r *http.Request) {
+		number := r.PathValue("number")
+		ctx, release := once(r.Context(), h, number) // it may be on its way through right now
+		defer release()
+		tid, err := whereSaid(ctx, h, number)
+		if err != nil {
+			http.Error(w, "not received", http.StatusNotFound)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"thread_id": tid})
+	})
 	mux.HandleFunc("POST /api/v1/followups/{id}/resend", answer(resend))
 	mux.HandleFunc("DELETE /api/v1/followups/{id}", answer(drop))
 }

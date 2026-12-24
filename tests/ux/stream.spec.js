@@ -1,3 +1,5 @@
+import { decider, useDecider } from "./decider.js";
+import { connect, pair } from "./device.js";
 import { test, expect, capture } from "./fixture.js";
 
 const group = (page) => page.locator("[data-trace-disclosure]");
@@ -269,4 +271,77 @@ test("进入对话时第一个慢快照不能盖过随后到达的结束回执",
   await expect(page.locator("[data-system-notice]")).toHaveCount(1);
   await expect(page.locator("[data-turn-answer]")).toHaveCount(0);
   await expect(page.locator("[data-live-activity]")).toHaveCount(0);
+});
+
+test.describe(() => {
+  test.use({ here: false });
+  let service;
+  test.afterEach(() => { service?.close(); service = undefined; });
+
+  test("写着的时候打开对话，读它的工夫又写出来的几句不会缺", async ({ page, request, site }) => {
+    const laptop = await connect(site.hub, "laptop", await pair(request, "laptop"));
+    const { thread_id } = await (await request.post("/api/v1/chat/send", { data: { prompt: "接着往下写", harness: "fake" } })).json();
+    const turn = await laptop.turn();
+    let n = 0;
+    const write = () => laptop.report(turn, "assistant.delta", { text: "第 " + ++n + " 段。\n\n" });
+    write();
+    const { promise: reading, resolve: release } = Promise.withResolvers();
+    let read = "";
+    await page.route("**/api/v1/threads/" + thread_id, async (route) => {
+      const response = await route.fetch();
+      read = (await response.json()).live_draft ?? "";
+      await reading;
+      await route.fulfill({ response }).catch(() => {});
+    });
+    await page.goto("/c/" + thread_id);
+    await expect.poll(() => read).toContain("第 1 段。");
+    write();
+    await expect.poll(() => read, "接不上的一句到了，就再读一遍").toContain("第 2 段。");
+    write();
+    await expect.poll(async () => (await (await request.get("/api/v1/threads/" + thread_id)).json()).live_draft).toContain("第 3 段。");
+    await page.waitForTimeout(300);
+    release();
+    for (const i of [1, 2, 3]) await expect(page.getByText("第 " + i + " 段。", { exact: true })).toBeVisible();
+    laptop.leave();
+  });
+
+  for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
+    test.describe(() => {
+      test.use({ entry });
+
+      test(`还在写时打开改到别的对话，选单不被带出屏幕，点得到；关了接着跟到最新 ${entry} ${width}`, async ({ page, request, site }) => {
+        await page.setViewportSize({ width, height: 844 });
+        const laptop = await connect(site.hub, "laptop", await pair(request, "laptop"));
+        service = await decider();
+        await useDecider(request, service);
+        await page.goto("/");
+        await page.locator("main textarea:visible").fill("给楼下邻居写封信");
+        await page.locator("main textarea:visible").press("Enter");
+        const turn = await laptop.turn();
+        await page.goto("/c/" + turn.thread_id);
+        laptop.report(turn, "session.started", {});
+        let n = 0;
+        const write = async (count) => {
+          for (let i = 0; i < count; i++) laptop.report(turn, "assistant.delta", { text: "第 " + ++n + " 段，接着往下写。\n\n" });
+          await expect(page.getByText("第 " + n + " 段，接着往下写。", { exact: true })).toBeAttached();
+        };
+        await write(8);
+        const open = page.getByRole("button", { name: "改到别的对话", exact: true });
+        await open.click();
+        const menu = page.getByRole("dialog", { name: "这句话该去哪儿" });
+        await expect(menu).toBeInViewport({ ratio: 1 });
+        const at = (await open.boundingBox()).y;
+        await write(40);
+        await write(40);
+        await expect(menu).toBeInViewport({ ratio: 1 });
+        expect(Math.abs((await open.boundingBox()).y - at)).toBeLessThan(2);
+        await capture(page, "menu-stays");
+        await page.keyboard.press("Escape");
+        await expect(menu).toHaveCount(0);
+        await write(1);
+        await expect(page.getByText("第 " + n + " 段，接着往下写。", { exact: true })).toBeInViewport({ ratio: 1 });
+        laptop.leave();
+      });
+    });
+  }
 });
