@@ -359,6 +359,9 @@ func (m *feishuLiveManager) showAgain(ctx context.Context, t *feishuLiveTurn, re
 		return // the turn has ended already, and it says so
 	}
 	t.sessionID = res.SessionID
+	t.mu.Lock()
+	t.again = feishuAgain(ctx, m.hub, t.outboxID) // or it could not close its row
+	t.mu.Unlock()
 	m.turns = append(slices.DeleteFunc(m.turns, func(other *feishuLiveTurn) bool { return other == t }), t)
 	t.moveOn(res)
 	m.wg.Go(func() {
@@ -678,7 +681,7 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 	sess := t.cardSess
 	target := t.target
 	outboxID := t.outboxID
-	showProcess := t.showProcess
+	showProcess, again := t.showProcess, t.again
 	t.delivered = true
 	t.mu.Unlock()
 
@@ -777,7 +780,7 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 		}
 		m.reactions.SetState(bgCtx, t.client, target.OriginMessageID, reaction)
 		if outboxID != "" {
-			_ = m.hub.store.CloseOutbox(bgCtx, outboxID, status, t.again)
+			_ = m.hub.store.CloseOutbox(bgCtx, outboxID, status, again)
 		}
 	} else {
 		m.reactions.SetState(bgCtx, t.client, target.OriginMessageID, FeishuReactionFailed)
@@ -785,7 +788,7 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 		if fallback == "" || snap.State == FeishuTurnStateFailed { // the new card has the answer from the conversation
 			fallback = cmp.Or(snap.ErrorMessage, fallback)
 		}
-		if fallback != "" && feishuAgain(bgCtx, m.hub, outboxID) == t.again {
+		if fallback != "" && feishuAgain(bgCtx, m.hub, outboxID) == again {
 			_, _ = m.hub.store.PatchOutbox(bgCtx, outboxID, OutboxPayload{Text: fallback, Shown: feishuShown{State: snap.State}})
 		}
 	}
