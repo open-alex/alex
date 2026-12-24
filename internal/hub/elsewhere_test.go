@@ -2,6 +2,7 @@ package hub
 
 import (
 	"encoding/json"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -156,6 +157,31 @@ func TestADeviceThatJustDroppedOffIsWaitedFor(t *testing.T) {
 			on.dispatched(turn)
 		})
 	}
+}
+
+// The loop that starts what is due also expires approvals and goes on with goals.
+func TestAScheduleDoesNotHoldTheLoopForADevice(t *testing.T) {
+	h, mac, far := twoDevices(t)
+	h.startedAt = time.Now().Add(-time.Minute)
+	tr, code, said := schedule(t, h, "POST", "", domain.Trigger{Name: "列大文件", Kind: "interval", ScheduleExpr: "1h", Prompt: "列出最大的几个文件", TargetNode: "macbook-pro", Mode: "enqueue", Enabled: true})
+	if code != http.StatusOK {
+		t.Fatal(code, said)
+	}
+	due, _, err := h.FireTriggerByID(t.Context(), tr.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	far.rest(1)
+	due.NextRunAt = h.now()
+	if err := h.store.UpdateTrigger(t.Context(), due); err != nil {
+		t.Fatal(err)
+	}
+	far.drop()
+	began := time.Now()
+	if n := h.TickTriggers(t.Context()); n != 1 || time.Since(began) > 10*time.Second {
+		t.Fatalf("started %d after %s", n, time.Since(began))
+	}
+	mac.dispatched(1)
 }
 
 func TestFeishuReadsWhichDeviceIsWaitedFor(t *testing.T) {
