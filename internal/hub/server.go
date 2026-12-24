@@ -317,6 +317,7 @@ type turnInput struct {
 	saidAt         string
 	text           string
 	modelPrompt    string
+	assets         []string
 	unopened       bool // handed a native conversation that has not opened yet
 }
 
@@ -957,7 +958,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	if req.missionItemID != "" {
 		h.missionInFlight[sess.ID] = missionFlightRef{MissionID: th.MissionID, ItemID: req.missionItemID}
 	}
-	h.turnPrompt[sess.ID] = turnInput{recognition: req.Recognition, extensionOwner: extensionOwner, contextStamp: stamp, labels: maps.Clone(req.Labels), text: req.Prompt, modelPrompt: req.modelPrompt, ownerBinding: req.ownerBinding, remoteWebOwner: req.remoteWebOwner, saidAt: said, unopened: dispatch.ResumeRef != ""}
+	h.turnPrompt[sess.ID] = turnInput{recognition: req.Recognition, extensionOwner: extensionOwner, contextStamp: stamp, labels: maps.Clone(req.Labels), text: req.Prompt, modelPrompt: req.modelPrompt, assets: req.AssetIDs, ownerBinding: req.ownerBinding, remoteWebOwner: req.remoteWebOwner, saidAt: said, unopened: dispatch.ResumeRef != ""}
 	if req.executorSwitchReason == "" {
 		delete(h.handoffDepth, sess.ID) // every sentence may switch executors once
 	}
@@ -1390,7 +1391,6 @@ func (h *Hub) Handler() http.Handler {
 	})
 
 	mux.HandleFunc("/ws/node", h.nodes.ServeWS)
-
 	mux.HandleFunc("/api/v1/events", h.bus.ServeSSE)
 
 	mux.HandleFunc("/api/v1/status", func(w http.ResponseWriter, r *http.Request) {

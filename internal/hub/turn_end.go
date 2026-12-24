@@ -205,6 +205,7 @@ func (h *Hub) attemptQuotaHandoff(ctx context.Context, th domain.Thread, oldSess
 		CWD:                  cmp.Or(among[node.ID].dir, oldSess.CWD),
 		ScopeRoots:           scopes,
 		Prompt:               input.text,
+		AssetIDs:             input.assets,
 		Labels:               input.labels,
 		modelPrompt:          input.modelPrompt,
 		ownerBinding:         input.ownerBinding,

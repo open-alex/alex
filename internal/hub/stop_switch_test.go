@@ -138,3 +138,27 @@ func TestStopWhileACutTurnIsContinued(t *testing.T) {
 		t.Fatalf("%d turns sent, the conversation is %s\n%s", n, v.Thread.Status, v.said())
 	}
 }
+
+func TestPictureGoesAlongAtALimit(t *testing.T) {
+	h, mac := ownerDesk(t)
+	if w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]string{{"harness": "cc"}, {"harness": "agy"}}, "is_default": true}, nil); w.Code != 200 {
+		t.Fatal(w.Body)
+	}
+	if w := webCall(t, h, "POST", "/api/v1/chat/send", map[string]any{"prompt": "这个报错是什么意思", "tier": "workhorse", "asset_ids": []string{picture(t, h)}}, viaLocal); w.Code != 200 {
+		t.Fatal(w.Body)
+	}
+	mac.event(mac.dispatched(1).SessionID, protocol.EventSessionError, hitsTheLimit(mac.dispatched(1)))
+	if next := mac.dispatched(2); next.Harness != domain.HarnessAgy || len(next.Attachments) != 1 {
+		t.Fatalf("%s got %d files", next.Harness, len(next.Attachments))
+	}
+}
+
+func picture(t *testing.T, h *Hub) string {
+	t.Helper()
+	h.assets = NewAssetStore(h.store, t.TempDir(), 0)
+	asset, err := h.store.CreateAsset(t.Context(), domain.Asset{ID: "ast_1", Name: "报错.png", ContentType: "image/png", SizeBytes: 3, SHA256: "x", StoragePath: "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return asset.ID
+}
