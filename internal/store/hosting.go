@@ -264,6 +264,7 @@ type ControlChange struct {
 	Override   bool // the owner has spoken, so what Alex had lined up by itself is off
 	Complete   bool
 	Close      domain.MissionStatus // the same without proof: what it was made for is gone from the checkout
+	Unlink     bool                 // and its conversation is on its own again
 	State      MissionControl
 	Wait       *domain.Trigger
 	FinishWait domain.TriggerID
@@ -418,6 +419,11 @@ func (s *Store) ChangeControl(ctx context.Context, mid domain.MissionID, op Cont
 			SELECT json_group_array(v.key) FROM mission_revisions r JOIN json_each(r.milestones_json) v
 			WHERE r.mission_id=? AND r.revision_no=? AND v.key IS NOT NULL) WHERE mission_id=?`, rev, mid, rev, mid); err != nil {
 			return c, err
+		}
+		if op.Unlink {
+			if _, err = tx.ExecContext(ctx, `UPDATE threads SET mission_id='' WHERE mission_id=?`, mid); err != nil {
+				return c, err
+			}
 		}
 	}
 	for _, tid := range op.Listeners() {

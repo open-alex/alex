@@ -39,6 +39,7 @@ type world struct {
 	left  map[string]bool            // of these, the ones he said to leave as they are
 	lets  map[string]bool            // he has said that these may be committed, whoever wrote them
 	his   map[string]string          // what he last wrote there himself
+	half  map[string]bool            // he wrote there while it was nobody else's, and has not committed it
 	stops map[*aTurn]bool            // turns he has stopped
 	owed  []atEnd                    // told of when the device is back
 }
@@ -50,7 +51,7 @@ type atEnd struct {
 }
 
 func newWorld(t *testing.T, seed uint64) *world {
-	return &world{site: newSite(t), rnd: rand.New(rand.NewPCG(seed, 1)), made: map[string]bool{}, left: map[string]bool{}, lets: map[string]bool{}, his: map[string]string{}, taken: map[string]domain.ThreadID{}, stops: map[*aTurn]bool{}}
+	return &world{site: newSite(t), rnd: rand.New(rand.NewPCG(seed, 1)), made: map[string]bool{}, left: map[string]bool{}, lets: map[string]bool{}, his: map[string]string{}, half: map[string]bool{}, taken: map[string]domain.ThreadID{}, stops: map[*aTurn]bool{}}
 }
 
 func (w *world) note(format string, args ...any) {
@@ -164,11 +165,13 @@ func (w *world) look() {
 	w.took = nil
 	w.mu.Unlock()
 	for _, f := range took {
-		if !w.lets[f] && !w.made[f] { // no turn ran while it was written
+		if !w.lets[f] && (!w.made[f] || w.half[f]) { // no turn ran while it was written
 			w.fail("本人自己写的 %s 没问过就提交了", f)
 		}
 	}
-	maps.DeleteFunc(w.lets, func(f string, _ bool) bool { return !slices.Contains(lying, f) })
+	over := func(f string, _ bool) bool { return !slices.Contains(lying, f) }
+	maps.DeleteFunc(w.lets, over)
+	maps.DeleteFunc(w.half, over)
 	controls, err := w.h.store.Controls(w.t.Context())
 	if err != nil {
 		w.t.Fatal(err)
@@ -191,7 +194,7 @@ func (w *world) look() {
 			if len(c.Unseen) > 0 {
 				known = true
 			}
-			if _, his := w.his[f]; !his && u != nil && len(controls) == 1 && slices.Contains(u.Later, f) {
+			if _, his := w.his[f]; !his && u != nil && len(w.goals) == 1 && len(controls) == 1 && slices.Contains(u.Later, f) {
 				w.fail("%s 只有这件事写过，却说又被改过", f)
 			}
 			if !u.Open() || !u.Unnamed && !slices.Contains(u.Files, f) {
@@ -297,11 +300,12 @@ func (w *world) saidLost(text string) (told bool) {
 	return told
 }
 
-// agrees notes what he says yes to with the word on the button.
+// agrees notes what he says yes to with the word on the button: the files that he
+// was asked about. Of more than three the sentence names the first ones only.
 func (w *world) agrees(c store.MissionControl) {
-	if c.Uncommitted.Open() {
-		for _, f := range c.Uncommitted.Ask {
-			w.lets[f] = true
+	if u := c.Uncommitted; u.Open() && u.Hold == store.HoldAsk {
+		for _, f := range u.Ask {
+			w.lets[f] = w.lets[f] || strings.Contains(u.Why, f) || len(u.Ask) > 3
 		}
 	}
 }
@@ -437,18 +441,12 @@ func (w *world) works(turn *aTurn) {
 	if edits {
 		w.touches()
 	}
-	// Without a goal there is nothing to ask the device for. The next turn of the
-	// session says it then.
 	mid := mustThread(w.t, w.h, turn.cmd.ThreadID).MissionID
 	open := mid != "" && missionStatus(w.t, w.h, mid) == domain.MissionActive
 	if w.up && how == "done" && w.chance(8) {
 		w.note("设备重启，那一轮没了，改了东西=%v", edits)
 		w.loses(turn)
-		if open {
-			w.enters(turn)
-		} else {
-			w.look()
-		}
+		w.enters(turn)
 		return
 	}
 	mute := open && w.chance(10)
@@ -729,6 +727,14 @@ func (w *world) takesBack() {
 	w.settle()
 }
 
+// writes is the owner at a file in his editor.
+func (w *world) writes(f string) {
+	w.half[f] = w.half[f] || w.running() == nil && !w.made[f] && !w.onRecord(f)
+	w.n++
+	w.edit(f, fmt.Sprint(w.n))
+	w.his[f] = fmt.Sprint(w.n)
+}
+
 func (w *world) outside() {
 	w.t.Helper()
 	switch w.rnd.IntN(5) {
@@ -737,14 +743,10 @@ func (w *world) outside() {
 		w.commitsItself()
 	case 1:
 		w.note("本人改了别的文件")
-		w.n++
-		w.edit("notes.md", fmt.Sprint(w.n))
-		w.his["notes.md"] = fmt.Sprint(w.n)
+		w.writes("notes.md")
 	case 2:
 		w.note("本人也改了 login.go")
-		w.n++
-		w.edit("login.go", fmt.Sprint(w.n))
-		w.his["login.go"] = fmt.Sprint(w.n)
+		w.writes("login.go")
 	default:
 		if all := w.site.left(); len(all) > 0 {
 			f := w.one(all...)
