@@ -21,12 +21,18 @@ func realDevice(t *testing.T, h *Hub, tune ...func(*node.DaemonConfig)) *handAda
 	if err := h.store.UpsertNode(t.Context(), domain.Node{ID: id, Name: "mac", AuthTokenHash: store.HashToken("t"), Status: domain.NodeOffline}); err != nil {
 		t.Fatal(err)
 	}
+	var hand *handAdapter
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", h.nodes.ServeWS)
-	mux.HandleFunc("/api/v1/assets/", func(w http.ResponseWriter, r *http.Request) { h.assets.HandleDownload(w, r, domain.VisibilityPrivate) })
+	mux.HandleFunc("/api/v1/assets/", func(w http.ResponseWriter, r *http.Request) {
+		hand.line.RLock()
+		defer hand.line.RUnlock()
+		h.assets.HandleDownload(w, r, domain.VisibilityPrivate)
+	})
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
-	hand := &handAdapter{events: make(chan protocol.AdapterEvent, 16), started: make(chan domain.SessionID, 16), asked: make(chan protocol.AdapterStartRequest, 16)}
+	hand = &handAdapter{events: make(chan protocol.AdapterEvent, 16), started: make(chan domain.SessionID, 16), asked: make(chan protocol.AdapterStartRequest, 16),
+		stopped: make(chan domain.SessionID, 16), allowed: make(chan domain.ApprovalID, 16)}
 	cfg := node.DaemonConfig{NodeID: string(id), NodeName: "mac", NodeDir: t.TempDir(), BearerToken: "t",
 		HubWSURL: "ws" + strings.TrimPrefix(srv.URL, "http"), Harnesses: []domain.NodeHarness{{Harness: domain.HarnessFake, Status: "ready"}},
 		Adapters: map[domain.HarnessKind]protocol.HarnessAdapter{domain.HarnessFake: hand}}
