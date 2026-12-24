@@ -313,7 +313,7 @@ func RegisteredMCPTools() []ToolPolicy {
 			Tier:               TierRead,
 			DefaultAction:      ActionAllow,
 			RequiresScopeCheck: false,
-			Description:        "What was going on in Alex over some time, in every conversation: what the owner asked for, how it ended, why it stopped. Read it before answering 今天做了什么, 这两天都干了啥, 上周那几件怎么样了. thread_id: how one of them went, with the files it changed.",
+			Description:        "What was going on in Alex over some time, in every conversation: what the owner asked for, how it ended, why it stopped. Read it before answering 今天做了什么, 这两天都干了啥, 上周那几件怎么样了. thread_id: how one of them went, with the files it changed. Tokens, quota and cost are not in it: the owner finds them on the page 可观测 (/telemetry).",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -490,7 +490,7 @@ func ownerRequestTool() ToolPolicy {
 				"name":        str("Of the project, or what to call the owner."),
 				"preferences": map[string]any{"type": "array", "items": str(""), "description": "Fragments copied word for word from what the owner said."},
 				"until":       map[string]any{"type": "string", "enum": []string{"time", "commit", "ci", "mission"}},
-				"seconds":     map[string]any{"type": "integer", "description": "Time from now, for until=time and extend_wait."},
+				"seconds":     map[string]any{"type": "integer", "description": "Time from now, for until=time and extend_wait. To move what is set for a time, give at."},
 				"at":          str("Or a moment, RFC 3339."),
 				"commit":      str(""),
 				"branch":      str("Branch the commit has to reach."),

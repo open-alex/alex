@@ -582,11 +582,15 @@ func (c *ownerCall) lastCondition(ctx context.Context) (control store.MissionCon
 // asks him ends its wait, so the same condition may have to be registered again.
 func (c *ownerCall) extendWait(ctx context.Context) (store.OwnerRequest, error) {
 	var none store.OwnerRequest
-	until, err := c.moment()
+	control, tr, q, err := c.lastCondition(ctx)
 	if err != nil {
 		return none, err
 	}
-	control, tr, q, err := c.lastCondition(ctx)
+	// Half an hour later than eight, or half an hour from now: only the time itself says which.
+	if control.WaitID != "" && c.q.At == "" && q.Kind == "time" && q.At.After(c.h.now()) {
+		return none, say.Errorf("还没改。它定在 %s。用 at 写明改到什么时刻：他说往后推多久，从这个时刻算起；他说从现在起多久，从现在 %s 算起", q.At.Local().Format(time.RFC3339), c.h.now().Local().Format(time.RFC3339))
+	}
+	until, err := c.moment()
 	if err != nil {
 		return none, err
 	}
