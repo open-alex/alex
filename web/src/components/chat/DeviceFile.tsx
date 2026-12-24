@@ -104,7 +104,8 @@ export function DeviceFile({ path, small }: { path: string; small?: boolean }) {
         className={`whitespace-nowrap text-[12px] disabled:opacity-60 pointer-coarse:py-2 ${small ? "alex-fade-in px-1 align-middle text-[var(--ink-3)] hover:text-[var(--ink)] pointer-coarse:px-2" : "text-[var(--working-fg)] hover:underline"}`}
       >
         {state.busy ? t`正在取…` : small ? <Download className="size-3" strokeWidth={1.75} /> : t`下载`}
-      </button>{" "}
+      </button>
+      {!small && " "}
       {state.why && <span role="alert" className="text-[12px] text-[var(--danger-fg)]">{state.why} </span>}
     </>
   );

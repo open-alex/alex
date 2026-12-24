@@ -84,7 +84,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       laptop.leave();
     });
 
-    test(`没绑目录的对话写明没有指定目录、文件放在哪，不露出一个点 ${entry} ${width}`, async ({ page }) => {
+    test(`没绑目录的对话写明没绑、文件放在哪，不露出一个点 ${entry} ${width}`, async ({ page }) => {
       await page.setViewportSize({ width, height: 844 });
       await page.goto("/c");
       await page.locator("main textarea:visible").fill("看看项目");
@@ -94,8 +94,9 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       const list = page.locator("[data-workdir-popover]");
       const path = list.getByLabel("自定义 Workdir 路径");
       await expect(path).toHaveValue("");
-      await expect(path).toHaveAttribute("placeholder", "没有指定目录");
-      await expect(list.getByRole("button", { name: "没有指定目录" })).toHaveText("没有指定目录");
+      const none = list.getByRole("button", { name: "不绑定目录" });
+      await expect(none.locator(".lucide-check")).toBeVisible();
+      await expect(list.locator(".lucide-check")).toHaveCount(1);
       const { work_dir: dir } = await (await page.request.get("/api/v1/threads/" + page.url().match(/thr_\w+/)[0], { headers })).json();
       expect(dir).toMatch(/^\/.+/);
       await expect(list.locator("[data-work-dir]")).toHaveText("这条对话的文件放在：" + dir);
@@ -104,7 +105,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       // Enter on what was not changed changes nothing.
       await path.press("Enter");
       await expect(list).toHaveCount(0);
-      await expect(page.locator("[data-workdir-trigger]:visible")).toHaveText("没有指定目录");
+      await expect(page.locator("[data-workdir-trigger]:visible")).toHaveText("未绑定目录");
       await expect(page.getByText("配置已变更")).toHaveCount(0);
     });
   });

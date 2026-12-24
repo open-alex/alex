@@ -6652,11 +6652,6 @@ msgstr "No records to verify"
 msgid "没有找到这条消息"
 msgstr "Could not find this message"
 
-#: src/components/chat/WorkdirPicker.tsx
-#: src/components/chat/WorktreeDrawer.tsx
-msgid "没有指定目录"
-msgstr "No directory set"
-
 #: src/components/nodes/NodeVersion.tsx
 msgid "没有提交号，看不出和 Alex 是不是同一版"
 msgstr "No commit hash, so it can’t be compared with Alex"

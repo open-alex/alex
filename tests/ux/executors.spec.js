@@ -299,7 +299,7 @@ function flows(entry, width) {
       const files = answer.locator("[data-file-in-code]");
       const check = async () => {
         await expect(files).toHaveCount(4);
-        await expect(answer.locator("code:has(+ [data-file-in-code])")).toHaveText(["清单.md", "清单.md:1", /^\/.+\/清单\.md$/]);
+        await expect(answer.locator("code:has(+ [data-file-in-code])")).toHaveText(["清单.md", "清单.md:1", /^\/.+\/清单\.md$/, /^\.\/清单\.md\s*$/]);
         for (const i of [0, 1, 2, 3]) {
           const download = page.waitForEvent("download");
           await files.nth(i).click();

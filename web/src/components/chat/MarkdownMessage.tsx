@@ -249,7 +249,9 @@ const components: Components = {
   code({ className, children, "data-perhaps-file": file, ...rest }: ComponentPropsWithoutRef<"code"> & { "data-perhaps-file"?: unknown }) {
     const raw = String(children ?? "").replace(/\n$/, "");
     const match = /language-([\w-]+)/.exec(className ?? "");
-    const isBlock = Boolean(match) || raw.includes("\n") || raw.length > 100;
+    // The full path of a file is often over 100 characters and belongs in its sentence.
+    const fenced = String(children ?? "").endsWith("\n");
+    const isBlock = Boolean(match) || raw.includes("\n") || raw.length > (fenced ? 100 : 300);
     if (!isBlock) {
       return (
         <>
