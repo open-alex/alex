@@ -1738,13 +1738,18 @@ release.checkpoint()
 // of a long step, and nothing happened.
 func TestReleaseInterruptedBeforeItStopsAnything(t *testing.T) {
 	s := newStation(t)
-	s.write("slow", fmt.Sprintf("#!/bin/sh\n[ \"$1 $2\" = 'hub restore' ] && { '%s/fake/signals' $PPID TERM 8; exec sleep 120; }\nexec '%s' \"$@\"\n", s.dir, built.update))
+	s.write("slow", fmt.Sprintf("#!/bin/sh\n[ \"$1 $2\" = 'hub restore' ] && { ps -o pgid= -p $$,$PPID >'%s/groups'; '%[1]s/fake/signals' $PPID TERM 8; exec sleep 120; }\nexec '%s' \"$@\"\n", s.dir, built.update))
 	began := time.Now()
 	out, err := s.release("", 30, "--evidence", s.evidence(filepath.Join(s.dir, "slow"), built.next), "apply")
 	if err == nil || time.Since(began) > time.Minute {
 		t.Errorf("%v after %v", err, time.Since(began))
 	}
 	s.expect(out, "收到信号 15", "正式站没有动，运行的是 "+built.old[:8])
+	// What the script runs must not get the signal as well: then it is up to chance
+	// whether that program is said to have failed.
+	if groups := strings.Fields(s.read("groups")); len(groups) != 2 || groups[0] == groups[1] {
+		t.Errorf("the script and what it runs are in the process groups %v", groups)
+	}
 	if calls, left := s.calls(), s.copies(); calls != "" || len(left) != 0 {
 		t.Errorf("services were touched: %q, or private copies left behind: %v", calls, left)
 	}
