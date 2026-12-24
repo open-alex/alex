@@ -2800,6 +2800,10 @@ msgstr "后续支持"
 msgid "后续记录　{0}"
 msgstr "后续记录　{0}"
 
+#: src/components/chat/MoveMessage.tsx
+msgid "后面说的，要一起挪走就勾上"
+msgstr "后面说的，要一起挪走就勾上"
+
 #: src/pages/ChatPage.tsx
 msgid "后面还有更新的消息，返回最新对话"
 msgstr "后面还有更新的消息，返回最新对话"
@@ -5532,6 +5536,14 @@ msgstr "有 {0} 件等你批准"
 msgid "有 {0} 条记录缺少来源。"
 msgstr "有 {0} 条记录缺少来源。"
 
+#: src/components/RouteQuestions.tsx
+msgid "有 {folded} 句没听准"
+msgstr "有 {folded} 句没听准"
+
+#: src/components/RouteQuestions.tsx
+msgid "有一句没听准：「{said}」"
+msgstr "有一句没听准：「{said}」"
+
 #: src/pages/ProgressPage.tsx
 msgid "有一项需要你决定"
 msgstr "有一项需要你决定"
@@ -5593,8 +5605,8 @@ msgstr "有结果"
 #: src/lib/workStatus.ts
 #: src/pages/MissionsPage.tsx
 #: src/pages/ProgressPage.tsx
-msgid "有结果，等你看"
-msgstr "有结果，等你看"
+msgid "有结果，可以看了"
+msgstr "有结果，可以看了"
 
 #: src/lib/workStatus.ts
 msgid "有阻塞"
@@ -6050,6 +6062,7 @@ msgstr "查看结果"
 msgid "查看记录"
 msgstr "查看记录"
 
+#: src/components/chat/chatUtils.ts
 #: src/pages/OverviewPage.tsx
 msgid "查看设备"
 msgstr "查看设备"
@@ -8045,6 +8058,10 @@ msgstr "详情"
 msgid "说明适合哪类任务"
 msgstr "说明适合哪类任务"
 
+#: src/components/models/ClassifierPanel.tsx
+msgid "说说做过哪些事"
+msgstr "说说做过哪些事"
+
 #: src/pages/NodeDetailPage.tsx
 msgid "请使用逗号分隔的 key=value 格式，键名不能重复"
 msgstr "请使用逗号分隔的 key=value 格式，键名不能重复"
@@ -8432,15 +8449,14 @@ msgstr "返回设备列表"
 msgid "还不知道做到哪了"
 msgstr "还不知道做到哪了"
 
-#. placeholder {0}: list.length - 1
-#: src/components/RouteQuestions.tsx
-msgid "还有 {0} 句没听准"
-msgstr "还有 {0} 句没听准"
-
 #. placeholder {0}: part.hidden
 #: src/components/approvals/ApprovalContent.tsx
 msgid "还有 {0} 字没显示。内容太长，Alex 只留了前面这些。"
 msgstr "还有 {0} 字没显示。内容太长，Alex 只留了前面这些。"
+
+#: src/components/RouteQuestions.tsx
+msgid "还有 {folded} 句没听准"
+msgstr "还有 {folded} 句没听准"
 
 #: src/pages/MissionsPage.tsx
 msgid "还没做完"

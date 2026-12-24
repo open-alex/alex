@@ -102,6 +102,8 @@ export interface RouteQuestion {
   said: string;
   text: string;
   options: { choice: string; label: string }[];
+  /** 之后本人又说了别的。 */
+  passed?: boolean;
 }
 
 export interface FeishuConfig {
@@ -1120,9 +1122,11 @@ export const api = {
   /** choice 留空就是这句不发了。 */
   pickRoute: (id: string, choice: string) =>
     reqJSON<SendChatResult>(`/api/v1/routes/${encodeURIComponent(id)}/pick`, { method: "POST", headers: webHeaders, body: JSON.stringify({ choice }) }),
-  /** threadId 留空就是另开一条。 */
-  moveRoute: (id: string, threadId: string) =>
-    reqJSON<SendChatResult>(`/api/v1/routes/${encodeURIComponent(id)}/move`, { method: "POST", headers: webHeaders, body: JSON.stringify({ thread_id: threadId }) }),
+  /** 这句之后，本人在同一条对话里接着说的。 */
+  saidAfter: (id: string) => reqJSON<{ id: string; text: string }[]>(`/api/v1/routes/${encodeURIComponent(id)}/after`, { headers: webHeaders }),
+  /** threadId 留空就是另开一条；withThem 是跟着一起挪走的后面几句。 */
+  moveRoute: (id: string, threadId: string, withThem: string[]) =>
+    reqJSON<SendChatResult>(`/api/v1/routes/${encodeURIComponent(id)}/move`, { method: "POST", headers: webHeaders, body: JSON.stringify({ thread_id: threadId, with: withThem }) }),
   detachSession: (sessionId: string, reason?: string) =>
     reqJSON<SessionInfo>(`/api/v1/sessions/${encodeURIComponent(sessionId)}/detach`, {
       method: "POST",

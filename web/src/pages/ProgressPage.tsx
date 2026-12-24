@@ -243,7 +243,7 @@ export function ProgressPage() {
                 },
                 {
                   key: "replied",
-                  name: t`有结果，等你看`,
+                  name: t`有结果，可以看了`,
                   items: data.replied,
                 },
                 { key: "idle", name: t`待开始`, items: data.idle },

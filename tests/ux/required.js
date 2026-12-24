@@ -95,6 +95,7 @@ export default class RequiredFlows {
       "home-send.spec.js": 8,
       "workdir.spec.js": 6,
       "mission-result.spec.js": 2,
+      "recap.spec.js": 10,
       "域名 chat.spec.js": 5,
       "域名 conversation.spec.js": 14,
       "域名 owner-words.spec.js": 11,
