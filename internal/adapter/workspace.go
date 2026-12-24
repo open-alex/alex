@@ -20,17 +20,21 @@ const (
 )
 
 // codexRights is how far a program may go. With a grant it knows the profiles it
-// was started with, and whether it has the network is settled for good then.
+// was started with: whether it has the network, and which checkout it is to leave
+// alone, is settled for good then.
 // Without one it has said which tier it works with, and no turn gets more.
 type codexRights struct {
 	granted, reads, online bool
+	leaves                 string
 	tier                   domain.PermissionMode
 }
 
 func rightsOf(req protocol.AdapterStartRequest) codexRights {
 	r := codexRights{granted: req.Grant != nil, tier: domain.NormalizePermissionMode(req.PermissionMode)}
 	if r.reads = r.tier == domain.PermPlan; r.granted {
-		r.online, r.tier = req.ChatNetwork, ""
+		if r.online, r.tier = req.ChatNetwork, ""; req.Copy != nil {
+			r.leaves = req.Copy.Of
+		}
 	}
 	return r
 }
@@ -92,6 +96,9 @@ func codexGrantArgs(req protocol.AdapterStartRequest) []string {
 			fs[root] = access
 		}
 		fs[g.Work], fs[g.Scratch] = access, access
+		if req.Copy != nil { // of two rules, the one for the directory further down counts
+			fs[req.Copy.Of] = "read"
+		}
 		var entries []string
 		for path, mode := range fs {
 			quoted, _ := json.Marshal(path)
@@ -172,11 +179,15 @@ func claudePermissionArgs(req protocol.AdapterStartRequest) []string {
 	return []string{"--restricted", "--tools", tools, "--permission-mode", native}
 }
 
-// claudeEdits tells whether Claude may change files under a grant.
+// claudeEdits tells whether Claude may change files under a grant. In a copy of the
+// one checkout it may as well: what it does there comes to the owner by the same check.
 func claudeEdits(req protocol.AdapterStartRequest) bool {
-	mode := NormalizePermissionMode(req.PermissionMode)
+	mode, at := NormalizePermissionMode(req.PermissionMode), req.CWD
+	if req.Copy != nil && req.Copy.Dir == at {
+		at = req.Copy.Of
+	}
 	dir := req.Grant.ClaudeEdits()
-	return dir != "" && req.CWD == dir && mode != domain.PermPlan && mode != domain.PermBypass
+	return dir != "" && at == dir && mode != domain.PermPlan && mode != domain.PermBypass
 }
 
 // claudeOnlyReads tells Claude why it can change nothing here, and what the owner

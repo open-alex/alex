@@ -812,6 +812,7 @@ func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.Dispatch
 		}
 	}
 	var worktreePath, where string
+	var inCopy *protocol.OwnCopy
 	var observed *observation
 	if err := checkWorkspace(d.grant, cwd, scopes, p.PermissionMode); err != nil {
 		d.recordAndSend(ctx, p.SessionID, protocol.EventSessionError, map[string]any{"error_class": domain.ErrPolicyBlocked, "message": err.Error()})
@@ -844,6 +845,8 @@ func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.Dispatch
 		}
 		wt := cmp.Or(own.WorktreePath, filepath.Join(d.cfg.NodeDir, "worktrees", string(p.SessionID)))
 		var places []string
+		var stuck []string
+		var theirs []Change
 		if p.ResumeRef != "" || own.WorktreePath != "" {
 			places = append(places, wt)
 		}
@@ -893,7 +896,8 @@ func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.Dispatch
 		if worktreePath != "" {
 			owners = cwd
 			cwd = own.inside(ctx, cwd)
-			scopes = append(scopes, worktreePath)
+			scopes, inCopy = own.apart(scopes)
+			scopes = append(scopes, d.theirs(p.SessionID)) // for good: a program that runs on only knows those it began with
 			d.recordAndSend(ctx, p.SessionID, protocol.EventSessionStarted, map[string]any{"worktree_path": worktreePath})
 		}
 		where = tellWhere(p, cwd, owners, since)
@@ -901,7 +905,17 @@ func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.Dispatch
 			if err := d.changesEnd(ctx, p.SessionID, true); err != nil {
 				Log.Printf("%q lost sight of what the last turn of %s changed: %v", d.cfg.NodeName, p.SessionID, err)
 			}
-			if err := d.changesBegin(ctx, p.SessionID, cmp.Or(worktreePath, root)); err != nil {
+			if worktreePath != "" {
+				dir := d.theirs(p.SessionID)
+				if err = errors.Join(os.RemoveAll(dir), os.MkdirAll(dir, 0o700)); err == nil && place == wt {
+					stuck, theirs, err = own.shows(ctx, dir)
+				}
+				if err != nil {
+					Log.Printf("%q cannot show %s what does not go back: %v", d.cfg.NodeName, p.SessionID, err)
+				}
+				where += tellTheirs(stuck, dir)
+			}
+			if err := d.changesBegin(ctx, p.SessionID, cmp.Or(worktreePath, root), theirs...); err != nil {
 				fail(say.Errorf("看不清目录里有哪些改动，这一轮没有开始，原因是「%s」", inGitsWords(err)))
 				return
 			}
@@ -936,7 +950,7 @@ func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.Dispatch
 		owners := ""
 		if own.WorktreePath != "" { // it only looks, but at its own work
 			owners, cwd = cwd, own.inside(ctx, cwd)
-			scopes = append(scopes, own.WorktreePath)
+			scopes, inCopy = own.apart(scopes)
 		}
 		where = tellWhere(p, cwd, owners, since)
 	}
@@ -964,7 +978,11 @@ func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.Dispatch
 	if enough(); at != "" {
 		p.LedgerBlock = strings.TrimSpace(p.LedgerBlock + "\n" + at)
 	}
-	if err := d.journal.recordDirs(ctx, p.SessionID, append([]string{cwd}, scopes...)); err != nil {
+	known := append([]string{cwd}, scopes...)
+	if inCopy != nil {
+		known = append(known, inCopy.Of) // an answer names files there too, and the owner opens them
+	}
+	if err := d.journal.recordDirs(ctx, p.SessionID, known); err != nil {
 		Log.Printf("%q did not note where %s works: %v", d.cfg.NodeName, p.SessionID, err)
 	}
 	path, err := ShortSocketPath(d.cfg.ShimSocketSeed + "|" + string(p.SessionID))
@@ -1035,7 +1053,7 @@ func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.Dispatch
 			return
 		}
 	}
-	err = ad.StartOrResume(ctx, protocol.AdapterStartRequest{Grant: grant,
+	err = ad.StartOrResume(ctx, protocol.AdapterStartRequest{Grant: grant, Copy: inCopy,
 		ChatNetwork:    d.chatNetwork(p),
 		SessionID:      p.SessionID,
 		Harness:        p.Harness,

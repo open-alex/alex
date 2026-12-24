@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -51,34 +52,18 @@ func newCopy(ctx context.Context, root, dir string) error {
 		return say.Errorf("%s 这个仓库%s，副本里的改动会放不回来，所以没有另开副本。不勾「在副本里改」，或者等这个目录里的另一件做完再说", root, say.T(special[why]))
 	}
 	look := lookAt(ctx, root)
-	g := look.dir(root)
-	head := g.head(ctx)
+	head := look.dir(root).head(ctx)
 	if head == "" {
 		return say.Errorf("%s 还没有提交过，没法另开一份副本来改。先提交一次，或者等这个目录里的另一件做完再说", root)
 	}
-	tmp, err := os.MkdirTemp("", "alex-copy-*")
+	g, tree, done, err := look.whole(ctx, root)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = os.RemoveAll(tmp) }()
-	own, err := g.run(ctx, "rev-parse", "--path-format=absolute", "--git-path", "index")
-	if err != nil {
-		return err
-	}
-	g.index = filepath.Join(tmp, "index")
-	if err = copyIndex(own, g.index); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	tree, err := g.now(ctx)
+	defer done()
 	message := "alex copy"
-	if look.Exact != "" && err == nil {
+	if look.Exact != "" {
 		message = exactCopy
-		if _, err = g.run(ctx, "add", "--renormalize", "--", "."); err == nil { // not what Git made of the files when they were staged
-			tree, err = g.run(ctx, "write-tree")
-		}
-	}
-	if err != nil {
-		return err
 	}
 	start, err := g.commit(ctx, tree, message, head)
 	if err != nil {
@@ -97,6 +82,34 @@ func newCopy(ctx context.Context, root, dir string) error {
 		err = errors.Join(err, RemoveWorktree(ctx, root, dir))
 	}
 	return err
+}
+
+// whole is all of a checkout as it is right now: its tree, and an index with it that
+// is not the owner's.
+func (n turnNote) whole(ctx context.Context, root string) (g gitDir, tree string, done func(), err error) {
+	g = n.dir(root)
+	own, err := g.run(ctx, "rev-parse", "--path-format=absolute", "--git-path", "index")
+	if err != nil {
+		return g, "", nil, err
+	}
+	tmp, err := os.MkdirTemp("", "alex-copy-*")
+	if err != nil {
+		return g, "", nil, err
+	}
+	done = func() { _ = os.RemoveAll(tmp) }
+	g.index = filepath.Join(tmp, "index")
+	if err = copyIndex(own, g.index); err == nil || errors.Is(err, os.ErrNotExist) {
+		tree, err = g.now(ctx)
+	}
+	if n.Exact != "" && err == nil {
+		if _, err = g.run(ctx, "add", "--renormalize", "--", "."); err == nil { // not what Git made of the files when they were staged
+			tree, err = g.run(ctx, "write-tree")
+		}
+	}
+	if err != nil {
+		done()
+	}
+	return g, tree, done, err
 }
 
 // uncommit brings what the owner has not committed. It is not staged and not committed
@@ -197,30 +210,42 @@ type beginning struct {
 	start  string // the snapshot the copy was made from
 	given  string // the same with what the owner has got since, just as the copy had it then
 	before string // that before he got something the last time
+
+	// What he had himself, by file, when it was put together with what the copy has:
+	// given has it as well, and there is nothing in it he got from the copy.
+	met map[string]string
 }
 
 func (rec WorktreeRecord) beginning(ctx context.Context) (b beginning, err error) {
 	repo := gitDir{root: rec.RepoRoot}
-	said, _ := repo.run(ctx, "log", "-1", "--format=%H%n%s%n%P", refOfCopy(rec.WorktreePath), "--")
+	b.met = map[string]string{}
+	said, _ := repo.run(ctx, "log", "-1", "--format=%H%n%s%n%P%n%b", refOfCopy(rec.WorktreePath), "--")
 	if said == "" {
 		b.kind = olderCopy
 		b.start, err = gitDir{root: rec.WorktreePath}.run(ctx, "merge-base", cmp.Or(repo.head(ctx), "HEAD"), "HEAD")
 		b.given = b.start
 		return b, err
 	}
-	of := strings.SplitN(said+"\n\n", "\n", 3)
+	of := strings.SplitN(said+"\n\n\n", "\n", 4)
 	b.start, b.given, b.kind = of[0], of[0], of[1]
 	if kind, some := strings.CutSuffix(b.kind, givenSome); some {
 		onto := append(strings.Fields(of[2]), "")
 		b.kind, b.start, b.before = kind, onto[0], onto[1]
+		if of[3] = strings.TrimSpace(of[3]); of[3] != "" {
+			err = json.Unmarshal([]byte(of[3]), &b.met)
+		}
 	}
-	return b, nil
+	return b, err
 }
 
 // gives has the repository keep that the owner has got something of a copy: a tree of
 // from, which may have it outside of the repository so far.
 func (rec WorktreeRecord) gives(ctx context.Context, b beginning, from gitDir, tree, before string) error {
-	given, err := from.commit(ctx, tree, b.kind+givenSome, b.start, before)
+	met, err := json.Marshal(b.met)
+	if err != nil {
+		return err
+	}
+	given, err := from.commit(ctx, tree, b.kind+givenSome+"\n\n"+string(met), b.start, before)
 	if err != nil {
 		return err
 	}
@@ -310,7 +335,7 @@ func (s *standing) showCopy(ctx context.Context, out *WorktreeDiff) error {
 	out.Whole, out.Dirty = true, len(s.left()) > 0
 	out.Clash, out.Why = s.clash()
 	all, both, less := s.going()
-	out.Goes, out.Both, out.Less = len(all), both, less
+	out.Goes, out.Both, out.Less, out.Merged = len(all), both, less, s.merged()
 	out.Key = s.key()
 	out.Ignored, out.IgnoredKey = s.ignored, s.own.keyOf(s.ignored)
 	from, err := s.start, error(nil)
@@ -435,6 +460,13 @@ func (rec WorktreeRecord) inside(ctx context.Context, dir string) string {
 	return filepath.Join(rec.WorktreePath, down)
 }
 
+// apart leaves out what is the owner's of the directories open to an executor: in
+// a copy it is to work there and nowhere in his.
+func (rec WorktreeRecord) apart(scopes []string) ([]string, *protocol.OwnCopy) {
+	scopes = slices.DeleteFunc(scopes, func(dir string) bool { return inside(rec.RepoRoot, dir) != "" })
+	return append(scopes, rec.WorktreePath), &protocol.OwnCopy{Dir: rec.WorktreePath, Of: rec.RepoRoot}
+}
+
 // follow lets a new session go on where another one of the same conversation
 // worked: in the same copy, with the same changes on show. The one before it may
 // never have come as far as this device, so that whoever has the copy counts.
@@ -484,7 +516,7 @@ func tellWhere(p protocol.DispatchCommandParams, dir, owners, since string) stri
 	}
 	switch {
 	case owners != "":
-		said = append(said, fmt.Sprintf("[工作目录] 你在一份副本里：%s。用户选的目录是 %s，你的改动还没有到那里。副本从那个目录当时的样子开始，包括没提交的改动，里面可能有别的对话做到一半的东西，不是你改的不要动。只改副本，不要自己去改用户的目录；只有用户要你处理两边都改过的文件时，才把合好的内容同样写进两边。改了文件的话，答案里要说明改在一份副本里、还没有放回 %s，不要说已经改好了用户的目录。要放回去，用户在网页上打开这条对话点「%s」就行。", dir, owners, owners, say.T("放回去")))
+		said = append(said, fmt.Sprintf("[工作目录] 你在一份副本里：%s。用户选的目录是 %s，你的改动还没有到那里。副本从那个目录当时的样子开始，包括没提交的改动，里面可能有别的对话做到一半的东西，不是你改的不要动。只改副本，不要动用户的目录，用户要你把两边合起来时也一样：合好的样子写在副本里，由设备放过去。改了文件的话，答案里要说明改在一份副本里、还没有放回 %s，不要说已经改好了用户的目录。要放回去，用户在网页上打开这条对话点「%s」就行。", dir, owners, owners, say.T("放回去")))
 	case since == copyBack:
 		said = append(said, fmt.Sprintf("[工作目录] 你之前那份副本里的改动已经放回用户的目录，副本删了。从现在起直接在用户的目录里做：%s。先看文件现在的样子，再接着做。", dir))
 	case since == copyDropped:

@@ -138,6 +138,11 @@ func (d *Daemon) undoTurn(ctx context.Context, q protocol.TurnUndoRequest) (out 
 	// From here on it goes through, even if nobody waits for the answer.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
 	defer cancel()
+	if n.Met && own.WorktreePath == c.root { // or the copy would go over what they were put together with
+		if _, err := own.takesBack(ctx, u.Files); err != nil {
+			return out, err
+		}
+	}
 	inCopy := false // all of it, still
 	if err := u.files(ctx); err != nil {
 		return out, err
