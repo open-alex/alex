@@ -70,10 +70,11 @@ func written(dir, name string) func() bool {
 // until has a program wait for a file. Left behind by a test that was killed, it ends
 // all the same, and at once if the directory is gone.
 func until(file string) string {
-	if !filepath.IsAbs(file) {
-		file = "$PWD/" + file // the one it is in is there for a program even when it is not
+	dir := "$PWD" // a dot is there for a program that is in it, even when it is gone
+	if filepath.IsAbs(file) {
+		dir = filepath.Dir(file)
 	}
-	return fmt.Sprintf(`n=0; while [ ! -e "%s" ] && [ -d "%s" ] && [ $((n+=1)) -lt 4000 ]; do sleep .05; done`, file, filepath.Dir(file))
+	return fmt.Sprintf(`n=0; while [ ! -e "%s" ] && [ -d "%s" ] && [ $((n+=1)) -lt 4000 ]; do sleep .05; done`, file, dir)
 }
 
 // onAndOn begins the loop of a program that does not end by itself, with an end for
@@ -82,9 +83,11 @@ const onAndOn = "n=0; while [ $((n+=1)) -lt 6000 ]; do "
 
 func TestNothingWaitsForATestThatIsGone(t *testing.T) {
 	t.Parallel()
-	for _, file := range []string{"go", "in/go"} {
-		dir := t.TempDir()
-		put(t, dir, "in/x", "")
+	for _, abs := range []bool{false, true} {
+		dir, file := t.TempDir(), "notes/go" // the owner is yet to make notes
+		if abs {
+			file = filepath.Join(dir, "go")
+		}
 		cmd := exec.Command("sh", "-c", until(file)) // #nosec G204 -- a loop of ours
 		cmd.Dir = dir
 		if err := cmd.Start(); err != nil {
