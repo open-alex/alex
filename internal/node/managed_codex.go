@@ -1,7 +1,6 @@
 package node
 
 import (
-	"cmp"
 	"errors"
 	"os"
 	"path/filepath"
@@ -27,8 +26,9 @@ func codexConnection(source string) ([]byte, error) {
 		return nil, say.Errorf("无法解析本机 Codex 连接配置")
 	}
 	// Codex also brings in the apps and plugins of the ChatGPT account unless told
-	// not to. Reminders then end up with ChatGPT, where Alex never hears of them.
-	out := map[string]any{"check_for_update_on_startup": false, "features": map[string]any{"apps": false, "plugins": false, "remote_plugin": false}}
+	// not to, and has goals and a sleep of its own. What the owner asks for then ends
+	// up there, and Alex never hears of it. A Codex that does not know a name skips it.
+	out := map[string]any{"check_for_update_on_startup": false, "features": map[string]any{"apps": false, "plugins": false, "remote_plugin": false, "goals": false, "sleep_tool": false}}
 	for _, k := range []string{"model", "model_provider", "forced_login_method", "forced_chatgpt_workspace_id", "chatgpt_base_url", "openai_base_url", "cli_auth_credentials_store"} {
 		if v, ok := config[k].(string); ok {
 			out[k] = v
@@ -88,7 +88,7 @@ func (d *Daemon) managedCodex(p protocol.DispatchCommandParams, cwd string, env 
 	if err != nil {
 		return nil, nil, err
 	}
-	home := filepath.Join(base, "managed", domain.ComputeHash(string(cmp.Or(p.HomeSession, p.SessionID)), p.SkillDigest))
+	home := filepath.Join(base, "managed", domain.ComputeHash(string(p.SessionID), p.SkillDigest))
 	root := filepath.Join(home, "codex")
 	if err = managedDir(root); err != nil {
 		return nil, nil, err
@@ -228,7 +228,7 @@ func (d *Daemon) managedText(p *protocol.DispatchCommandParams, env []string) ([
 	if err != nil {
 		return nil, err
 	}
-	home := filepath.Join(base, "managed", domain.ComputeHash(string(cmp.Or(p.HomeSession, p.SessionID)), p.SkillDigest, string(p.Harness)))
+	home := filepath.Join(base, "managed", domain.ComputeHash(string(p.SessionID), p.SkillDigest, string(p.Harness)))
 	state := filepath.Join(home, "state")
 	if err = managedDir(state); err != nil {
 		return nil, err

@@ -34,7 +34,7 @@ type nodeConn struct {
 	managedCodex   bool
 	projectDirs    bool
 	workdirProbe   bool // protected by NodeHub.mu
-	takeover       bool
+	turnRights     bool
 	version        string
 	nodeID         domain.NodeID
 	key            string // hash of the credentials it was let in with
@@ -322,7 +322,7 @@ func (nh *NodeHub) handleMessage(ctx context.Context, nc *nodeConn, nodeID domai
 		nc.managedVersion = p.ManagedVersion
 		nc.managedCodex = p.ManagedCodex
 		nc.workdirProbe = p.WorkdirProbe
-		nc.takeover = p.Takeover
+		nc.turnRights = p.TurnRights
 		nc.projectDirs = p.ProjectDirs
 		nc.version = p.Version
 		nc.registered = true
@@ -454,15 +454,6 @@ func (nh *NodeHub) managedCodex(id domain.NodeID) bool {
 // SendDispatch does not wait. A device that cannot begin the turn answers under
 // the turn's own ID, see turnedAway.
 func (nh *NodeHub) SendDispatch(ctx context.Context, nodeID domain.NodeID, p protocol.DispatchCommandParams) error {
-	if p.ResumeRef != "" {
-		first, err := nh.store.NativeOrigin(ctx, p.SessionID)
-		if err != nil {
-			return err
-		}
-		if first != p.SessionID {
-			p.HomeSession = first
-		}
-	}
 	return nh.sendMethod(ctx, nodeID, p.CommandID, protocol.MethodDispatchCommand, p)
 }
 

@@ -34,7 +34,7 @@ func (h *Hub) InterruptThread(ctx context.Context, tid domain.ThreadID, reason s
 	if _, err := h.store.GetThread(ctx, tid); err != nil {
 		return "", err
 	}
-	stopped, asked := false, map[string]bool{}
+	stopped, noMore, asked := false, false, map[string]bool{}
 	for {
 		turns, err := h.store.LiveTurns(ctx, tid)
 		if err != nil {
@@ -47,14 +47,16 @@ func (h *Hub) InterruptThread(ctx context.Context, tid domain.ThreadID, reason s
 		}
 		if next < 0 {
 			h.bus.Publish("thread.updated", map[string]any{"thread_id": tid})
-			return cmp.Or(stopStands(ctx, h, turns), say.T("已停止。")), nil
+			return andNoMore(cmp.Or(stopStands(ctx, h, turns), say.T("已停止。")), noMore), nil
 		}
-		asked[turns[next].Item.ID] = true
+		it := turns[next].Item
+		asked[it.ID] = true
 		reached, err := stopTurn(ctx, h, turns[next], reason)
 		if err != nil {
 			return "", err
 		}
 		stopped = stopped || reached
+		noMore = reached && endRepeats(ctx, h, tid, it.SessionID, it.ID) || noMore
 	}
 }
 
@@ -335,7 +337,7 @@ func stopNamed(ctx context.Context, h *Hub, req SendRequest, tid domain.ThreadID
 	// The page of the conversation shows by itself how it stands. The end may have
 	// come since the answer was put together.
 	if (req.ThreadID == "" || req.feishuRoute != nil) && res.StatusText != say.T("这条对话现在没有在跑的任务。") && stopsSoon(ctx, h, tid) {
-		res.StatusText = say.T("已停止。")
+		res.StatusText = andNoMore(say.T("已停止。"), strings.HasSuffix(res.StatusText, say.T("后面的提醒也不再响。")))
 	}
 	if req.ThreadID == "" {
 		res.StatusText = say.T("停的是「%s」。%s", plainLabel(cleanThreadTitle(th.Title), 48), res.StatusText)
@@ -370,8 +372,8 @@ func settleStop(ctx context.Context, h *Hub, sess domain.Session, meta turnMeta,
 		return "", false, settled, err
 	}
 	done := ev.EventType == protocol.EventSessionCompleted
-	if notice = stoppedToNarrow(ctx, h, sess.ThreadID, commandID(meta.ID, meta.Command), ev); notice == "" && !done {
-		notice = howItStopped(ev)
+	if notice = stoppedToNarrow(ctx, h, sess.ThreadID, commandID(meta.ID, meta.Command), ev); notice == "" {
+		notice = howItStopped(ctx, h, sess, ev)
 	}
 	if last, err := h.store.GetLatestSessionByThread(ctx, sess.ThreadID); err != nil || last.ID == sess.ID {
 		return notice, true, false, err
@@ -384,16 +386,22 @@ func settleStop(ctx context.Context, h *Hub, sess domain.Session, meta turnMeta,
 	return say.T("之前在 %s 上的那一轮%s", device, notice), true, false, nil
 }
 
-// howItStopped is what to say of a stopped turn right under its own work.
-func howItStopped(ev protocol.NodeEventParams) string {
+// howItStopped is what to say of a stopped turn right under its own work. One that
+// was done by then has said enough itself.
+func howItStopped(ctx context.Context, h *Hub, sess domain.Session, ev protocol.NodeEventParams) string {
 	var p struct {
+		turnMeta
 		Unsent bool `json:"unsent"`
 	}
 	_ = json.Unmarshal(ev.Payload, &p)
+	text := say.T("已停止。")
 	if p.Unsent {
-		return say.T("已停止，还没开始做。")
+		text = say.T("已停止，还没开始做。")
 	}
-	return say.T("已停止。")
+	if ev.EventType == protocol.EventSessionCompleted {
+		text = ""
+	}
+	return andNoMore(text, endRepeats(ctx, h, sess.ThreadID, sess.ID, commandID(p.ID, p.Command)))
 }
 
 // stoppedBefore returns store.ErrStopped if the owner stopped a session's turn
@@ -416,7 +424,7 @@ func stoppedAtLimit(ctx context.Context, h *Hub, th domain.Thread, sess domain.S
 	if !errors.Is(err, store.ErrStopped) {
 		return "", err
 	}
-	notice := howItStopped(ev)
+	notice := howItStopped(ctx, h, sess, ev)
 	_ = h.store.UpdateSessionStatus(ctx, sess.ID, domain.SessionInterrupted, "", "", "")
 	_ = h.store.UpdateThreadState(ctx, sess.ID, domain.SlotReleased, "interrupted")
 	if last, err := h.store.GetLatestSessionByThread(ctx, th.ID); err != nil || last.ID != sess.ID {

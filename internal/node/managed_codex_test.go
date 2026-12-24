@@ -2,6 +2,7 @@ package node
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -54,10 +55,11 @@ enabled=true
 			t.Fatal("wrong connection scope", e)
 		}
 		// What Codex would add on its own: tools of the ChatGPT account, among them
-		// a scheduler, and a cache that kept the second turn from starting.
+		// a scheduler, goals and a sleep that Alex knows nothing of, and a cache that
+		// kept the second turn from starting.
 		var got struct{ Features map[string]bool }
-		if e = toml.Unmarshal(data, &got); e != nil || got.Features["apps"] || got.Features["plugins"] || got.Features["remote_plugin"] || len(got.Features) != 3 {
-			t.Fatal("the account's own tools stay on", e, got)
+		if e = toml.Unmarshal(data, &got); e != nil || !maps.Equal(got.Features, map[string]bool{"apps": false, "plugins": false, "remote_plugin": false, "goals": false, "sleep_tool": false}) {
+			t.Fatal("Codex keeps tools of its own", e, got)
 		}
 		if e = os.MkdirAll(filepath.Join(filepath.Dir(g.ReadOnly[0]), "../../plugins/cache"), 0700); e != nil {
 			t.Fatal(e)
@@ -71,40 +73,6 @@ enabled=true
 	p.SkillDigest = protocol.SkillDigest(p.Skills)
 	if _, _, err = d.managedCodex(p, d.grant.Work, nil); err == nil {
 		t.Fatal("invalid folder")
-	}
-}
-
-// A session that goes on with an earlier one's conversation finds it where that
-// one left it. No other session gets there.
-func TestManagedHomeStaysWithTheConversation(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("CODEX_HOME", t.TempDir())
-	d := Daemon{cfg: DaemonConfig{NodeDir: t.TempDir()}, grant: &protocol.WorkspaceGrant{Work: t.TempDir(), Scratch: t.TempDir()}}
-	for _, harness := range []domain.HarnessKind{domain.HarnessCodex, domain.HarnessCC, domain.HarnessPi} {
-		home := func(sid, first domain.SessionID) string {
-			t.Helper()
-			p := protocol.DispatchCommandParams{Harness: harness, SessionID: sid, HomeSession: first, CWD: ".", SkillDigest: protocol.SkillDigest(nil)}
-			var env []string
-			var err error
-			if harness == domain.HarnessCodex {
-				env, _, err = d.managedCodex(p, d.grant.Work, nil)
-			} else {
-				env, err = d.managedText(&p, nil)
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, pair := range env {
-				if dir, ok := strings.CutPrefix(pair, "HOME="); ok {
-					return dir
-				}
-			}
-			return ""
-		}
-		first := home("one", "")
-		if first == "" || home("two", "one") != first || home("two", "") == first {
-			t.Fatalf("%s: wrong home", harness)
-		}
 	}
 }
 

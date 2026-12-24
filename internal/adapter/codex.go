@@ -29,6 +29,7 @@ type codexSession struct {
 	requested           int64 // turn/start that Codex has not picked up yet
 	stopping            bool
 	resolvedModel       string
+	began               codexRights
 	pendingReq          map[domain.ApprovalID]json.RawMessage // request ID awaiting decision
 	steers              map[int64]chan error                  // added words Codex has not answered yet
 	hasTotalUsage       bool
@@ -76,7 +77,7 @@ func (c *CodexAdapter) Kind() domain.HarnessKind { return domain.HarnessCodex }
 func (c *CodexAdapter) StartOrResume(ctx context.Context, req protocol.AdapterStartRequest) error {
 	c.mu.Lock()
 	cs := c.sessions[req.SessionID]
-	ready := cs != nil && cs.threadID != "" && !cs.stopping
+	ready := cs != nil && cs.threadID != "" && !cs.stopping && cs.began.allow(req)
 	if ready {
 		c.request(cs)
 	}
@@ -90,10 +91,10 @@ func (c *CodexAdapter) StartOrResume(ctx context.Context, req protocol.AdapterSt
 		}
 		return nil
 	}
-	if cs != nil {
+	if cs != nil { // Codex lets a single program write to a thread
 		cs.run.stop()
+		<-cs.run.over
 	}
-	c.takeOver(req)
 
 	binary, args, err := codexLaunch(c.BinaryPath, runtime.GOOS, req)
 	if err != nil {
@@ -102,7 +103,7 @@ func (c *CodexAdapter) StartOrResume(ctx context.Context, req protocol.AdapterSt
 	if req.OneShot {
 		args = append(args, "-c", "features.shell_tool=false", "-c", "web_search=\"disabled\"")
 	}
-	if c.ShimBinPath != "" && req.MCPSocketPath != "" {
+	if c.offersAlex(req) {
 		argsJSON, _ := json.Marshal([]string{"mcp-shim", "--socket", req.MCPSocketPath, "--session", string(req.SessionID)})
 		args = append(args,
 			"-c", fmt.Sprintf("mcp_servers.alex.command=%q", c.ShimBinPath),
@@ -139,6 +140,7 @@ func (c *CodexAdapter) StartOrResume(ctx context.Context, req protocol.AdapterSt
 		cmd:           cmd,
 		stdin:         stdin,
 		resolvedModel: req.Model,
+		began:         rightsOf(req),
 		pendingReq:    make(map[domain.ApprovalID]json.RawMessage),
 		steers:        make(map[int64]chan error),
 	}
@@ -155,6 +157,16 @@ func (c *CodexAdapter) StartOrResume(ctx context.Context, req protocol.AdapterSt
 
 func (c *CodexAdapter) emitStarted(sid domain.SessionID, thread string) {
 	c.emit(protocol.AdapterEvent{SessionID: sid, Kind: "started", CLISessionID: thread, CLIResumeCmd: "codex resume " + thread})
+}
+
+// alexInFull puts Alex's tools before the model from the start. Codex otherwise
+// keeps them back until the model looks for one by name, and to remind the owner
+// in a minute it looks for a timer, finds none and sleeps. A Codex that does not
+// know this ignores it here. On its command line it would refuse to start.
+var alexInFull = map[string]any{"mcp_servers.alex.omit_tools_from": []string{"deferred"}}
+
+func (c *CodexAdapter) offersAlex(req protocol.AdapterStartRequest) bool {
+	return c.ShimBinPath != "" && req.MCPSocketPath != ""
 }
 
 func (c *CodexAdapter) openThread(cs *codexSession, req protocol.AdapterStartRequest) error {
@@ -181,7 +193,7 @@ func (c *CodexAdapter) openThread(cs *codexSession, req protocol.AdapterStartReq
 		resParams := map[string]any{"threadId": req.ResumeRef, "approvalPolicy": approvalPolicy, "sandbox": sandbox}
 		if req.Grant != nil {
 			delete(resParams, "sandbox")
-			resParams["permissions"] = codexWorkspace
+			resParams["permissions"] = codexProfile(req)
 			resParams["approvalPolicy"] = "on-request"
 			resParams["approvalsReviewer"] = "user"
 			resParams["cwd"] = req.CWD
@@ -191,6 +203,9 @@ func (c *CodexAdapter) openThread(cs *codexSession, req protocol.AdapterStartReq
 		}
 		if req.Model != "" && req.Model != "default" {
 			resParams["model"] = req.Model
+		}
+		if c.offersAlex(req) {
+			resParams["config"] = alexInFull
 		}
 		return cs.sendRPC(map[string]any{
 			"jsonrpc": "2.0",
@@ -207,12 +222,15 @@ func (c *CodexAdapter) openThread(cs *codexSession, req protocol.AdapterStartReq
 	}
 	if req.Grant != nil {
 		delete(params, "sandbox")
-		params["permissions"] = codexWorkspace
+		params["permissions"] = codexProfile(req)
 		params["approvalPolicy"] = "on-request"
 		params["approvalsReviewer"] = "user"
 	}
 	if req.Model != "" && req.Model != "default" {
 		params["model"] = req.Model
+	}
+	if c.offersAlex(req) {
+		params["config"] = alexInFull
 	}
 	return cs.sendRPC(map[string]any{
 		"jsonrpc": "2.0",
@@ -269,10 +287,16 @@ func (c *CodexAdapter) startTurn(cs *codexSession, req protocol.AdapterStartRequ
 			params["effort"] = eff.Native
 		}
 	}
-	if req.Grant != nil {
-		params["permissions"] = codexWorkspace
-		params["approvalPolicy"] = "on-request"
-	} else if len(req.ScopeRoots) > 0 && NormalizePermissionMode(req.PermissionMode) != domain.PermBypass && NormalizePermissionMode(req.PermissionMode) != domain.PermPlan {
+	// Codex goes on with the rights of the turn before unless it is told others.
+	params["approvalPolicy"] = "on-request"
+	switch mode := NormalizePermissionMode(req.PermissionMode); {
+	case req.Grant != nil:
+		params["permissions"] = codexProfile(req)
+	case mode == domain.PermPlan:
+		params["sandboxPolicy"] = map[string]any{"type": "readOnly", "networkAccess": false}
+	case mode == domain.PermBypass:
+		params["approvalPolicy"], params["sandboxPolicy"] = "never", map[string]any{"type": "dangerFullAccess"}
+	case len(req.ScopeRoots) > 0:
 		params["sandboxPolicy"] = map[string]any{
 			"type":          "workspaceWrite",
 			"writableRoots": req.ScopeRoots,

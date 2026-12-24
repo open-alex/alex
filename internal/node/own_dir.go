@@ -1,7 +1,6 @@
 package node
 
 import (
-	"cmp"
 	"context"
 	"os"
 	"path/filepath"
@@ -19,7 +18,7 @@ func (d *Daemon) workDir(ctx context.Context, p protocol.DispatchCommandParams) 
 		return filepath.Abs(p.CWD)
 	}
 	if p.ResumeRef != "" { // an executor finds its own conversation by the directory it was in
-		if dirs := d.journal.dirs(ctx, cmp.Or(p.HomeSession, p.SessionID)); len(dirs) > 0 {
+		if dirs := d.journal.dirs(ctx, p.SessionID); len(dirs) > 0 {
 			return dirs[0], nil
 		}
 	}

@@ -7,7 +7,7 @@ import (
 	"github.com/open-alex/alex/internal/protocol"
 )
 
-// Another session goes on in the native conversation of an earlier one.
+// An executor finds its own conversation by the directory in which it began.
 func TestAnExecutorIsStartedWhereItsConversationBegan(t *testing.T) {
 	t.Parallel()
 	d, _ := connectStandIn(t, t.Context(), hello+"\n"+result)
@@ -15,10 +15,10 @@ func TestAnExecutorIsStartedWhereItsConversationBegan(t *testing.T) {
 	if err := d.journal.recordDirs(t.Context(), "ses_first", []string{began}); err != nil {
 		t.Fatal(err)
 	}
-	for home, want := range map[domain.SessionID]bool{"ses_first": true, "": false} {
-		at, err := d.workDir(t.Context(), protocol.DispatchCommandParams{CWD: ".", SessionID: "ses_next", HomeSession: home, ResumeRef: "native"})
+	for sid, want := range map[domain.SessionID]bool{"ses_first": true, "ses_next": false} {
+		at, err := d.workDir(t.Context(), protocol.DispatchCommandParams{CWD: ".", SessionID: sid, ResumeRef: "native"})
 		if err != nil || (at == began) != want {
-			t.Errorf("home %q: %s %v", home, at, err)
+			t.Errorf("%s: %s %v", sid, at, err)
 		}
 	}
 }

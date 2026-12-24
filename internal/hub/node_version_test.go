@@ -243,6 +243,11 @@ func TestDeviceVersionIsKeptWhileOfflineAndClearedByAnOldProgram(t *testing.T) {
 		t.Fatalf("the same build differs from Alex itself: %+v %+v %v", status, row, err)
 	}
 
+	// It says that a turn there can have less rights than the last one.
+	if !setsRights(h, domain.Session{NodeID: id, Harness: domain.HarnessCodex, PermissionMode: domain.PermPlan}, false) {
+		t.Error("a reminder would lose the conversation on this device")
+	}
+
 	// A device that is one step behind the Hub refuses at once.
 	started := time.Now()
 	_, err = h.nodes.callRPC(ctx, id, "hub.added_next_year", nil, 20*time.Second)

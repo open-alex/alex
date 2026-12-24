@@ -1,7 +1,6 @@
 package hub
 
 import (
-	"cmp"
 	"encoding/json"
 	"maps"
 	"strings"
@@ -22,7 +21,7 @@ type timer struct {
 func newTimer(t *testing.T) *timer {
 	t.Helper()
 	k := &timer{talk: newTalk(t)}
-	k.device(func(nc *nodeConn) { nc.takeover = true })
+	k.device(func(nc *nodeConn) { nc.turnRights = true })
 	k.h.cfg.PrivateWeb = privateTestHub(t).cfg.PrivateWeb
 	var s personalSettings
 	if err := json.Unmarshal(k.call("GET", "/api/v1/settings", nil), &s); err != nil {
@@ -30,7 +29,7 @@ func newTimer(t *testing.T) *timer {
 	}
 	k.call("PUT", "/api/v1/settings", map[string]any{"revision": s.Revision, "name": "林舟", "style": "先给结论", "web_enabled": true, "bind_feishu": true})
 	k.call("PUT", "/api/v1/settings/instructions", map[string]any{"revision": 0, "markdown": "先说结论", "web": true, "feishu": true})
-	setTestNow(k.h, time.Date(2026, 12, 24, 9, 0, 0, 0, time.Local))
+	setTestNow(k.h, time.Date(2026, 12, 24, 9, 0, 40, 0, time.Local))
 	return k
 }
 
@@ -134,19 +133,20 @@ func TestAlexRemembersWhenTheTimeIsUp(t *testing.T) {
 			}
 			k.does(first, "叫年糕吧", func() { k.later(first, args) })
 			native := k.native
-			// The device finds the conversation where it began, whichever session goes on with it.
-			began := func(p protocol.DispatchCommandParams) bool {
-				return cmp.Or(p.HomeSession, p.SessionID) == first.SessionID
+			// Another session would be another program, and the commands that this one
+			// has running in the background would be gone.
+			between := tell("再想一个")
+			if between.SessionID != first.SessionID || between.ResumeRef != native || between.ChatNetwork != first.ChatNetwork {
+				t.Fatalf("the reminder has changed how he talks: %+v", between)
 			}
+			k.does(between, "汤圆", nil)
 
 			wake := k.due()
-			if wake.ResumeRef != native || !began(wake) || wake.ChatNetwork {
-				t.Fatalf("woke up as somebody else: resume %q instead of %q, home %q, network %v", wake.ResumeRef, native, wake.HomeSession, wake.ChatNetwork)
+			if wake.SessionID != first.SessionID || wake.ResumeRef != native {
+				t.Fatalf("woke up as somebody else: %+v", wake)
 			}
-			// A program keeps the rights it was started with, so others need another one.
-			narrower := tc.reminder || first.ChatNetwork
-			if (wake.PermissionMode == domain.PermPlan) != tc.reminder || (wake.SessionID != first.SessionID) != narrower {
-				t.Fatalf("woke up with %q in %s after %s", wake.PermissionMode, wake.SessionID, first.SessionID)
+			if (wake.PermissionMode == domain.PermPlan) != tc.reminder || wake.ChatNetwork != (first.ChatNetwork && !tc.reminder) {
+				t.Fatalf("woke up with %q, network %v", wake.PermissionMode, wake.ChatNetwork)
 			}
 			k.does(wake, "该给年糕喂药了", nil)
 			if got := k.shown(); got != string(domain.PermDefault) {
@@ -154,8 +154,8 @@ func TestAlexRemembersWhenTheTimeIsUp(t *testing.T) {
 			}
 
 			next := tell("喂了。你刚给它起的啥名来着")
-			if next.ResumeRef != native || !began(next) || next.PermissionMode != domain.PermDefault {
-				t.Fatalf("does not know what was said: resume %q instead of %q, home %q, %q", next.ResumeRef, native, next.HomeSession, next.PermissionMode)
+			if next.SessionID != first.SessionID || next.ResumeRef != native || next.PermissionMode != domain.PermDefault || next.ChatNetwork != first.ChatNetwork {
+				t.Fatalf("does not go on as before: %+v", next)
 			}
 			k.does(next, "年糕", nil)
 			k.wantTold()
@@ -193,7 +193,7 @@ func TestWakeInANewConversationIsToldWhatWasSaid(t *testing.T) {
 			k.call("PUT", "/api/v1/settings/instructions", map[string]any{"revision": 1, "markdown": "回答尽量短", "web": true})
 		}},
 		{"设备程序还没更新", "联网权限变了", func(k *timer) {
-			k.device(func(nc *nodeConn) { nc.takeover = false })
+			k.device(func(nc *nodeConn) { nc.turnRights = false })
 		}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

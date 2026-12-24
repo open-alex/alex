@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -354,7 +355,7 @@ func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domai
 			sendReq.PermissionMode = domain.PermPlan
 		}
 	}
-	if c, e := h.store.Control(ctx, missionID); e == nil && c.Thread == claimed.ThreadID && c.Revision == m.CurrentRevisionNo && (c.Phase == "repairing" || c.Phase == "queued") {
+	if c, e := h.store.Control(ctx, missionID); e == nil && c.Thread == claimed.ThreadID && c.Revision == m.CurrentRevisionNo && (c.Phase == "repairing" || c.Phase == "queued" || claimed.AuthorID == "condition") {
 		// A wait asked for on the private site resumes the conversation, but
 		// its changes stay out of delivery like the rest of that chat.
 		sendReq.coordinator = claimed.AuthorID != "condition" || !c.RemoteWait
@@ -410,6 +411,7 @@ func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domai
 			return claimed, nil, settleErr
 		}
 		h.publishMissionOutcome(missionID, claimed.ID, true, consecutive, paused, claimed.Error)
+		notDone(ctx, h, *claimed)
 		return claimed, nil, sendErr
 	}
 
@@ -570,6 +572,11 @@ func (h *Hub) drainPendingMissions(ctx context.Context) {
 			}
 			if it.Status != "pending" {
 				continue
+			}
+			if it.NodeName == "" && it.Tier == "" { // it goes on wherever its conversation is by now
+				if last, err := h.store.GetLatestSessionByThread(ctx, it.ThreadID); err == nil {
+					it.NodeName, it.Harness = string(last.NodeID), cmp.Or(it.Harness, string(last.Harness))
+				}
 			}
 			among, err := placeTurn(ctx, h, &SendRequest{MissionID: mid, ThreadID: it.ThreadID, NodeName: it.NodeName, CWD: it.CWD})
 			if errors.Is(err, ErrNoCapable) {

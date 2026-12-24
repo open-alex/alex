@@ -365,6 +365,12 @@ func (s *Store) SessionOpened(ctx context.Context, id domain.SessionID, cliRef, 
 	return err
 }
 
+// SetPermission is for a session whose next turn may do something else.
+func (s *Store) SetPermission(ctx context.Context, id domain.SessionID, mode domain.PermissionMode) error {
+	_, err := s.writer.ExecContext(ctx, `UPDATE sessions SET permission_mode=? WHERE id=?`, string(mode), string(id))
+	return err
+}
+
 func (s *Store) UpdateSessionStatusOnly(ctx context.Context, id domain.SessionID, status domain.SessionStatus) error {
 	_, err := s.writer.ExecContext(ctx,
 		`UPDATE sessions SET status=?, updated_at=? WHERE id=?`,
