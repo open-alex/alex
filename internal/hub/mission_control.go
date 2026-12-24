@@ -644,8 +644,7 @@ func (h *Hub) settleIdleTurn(ctx context.Context, mid domain.MissionID, c store.
 		SELECT status,delivery,coalesce(json_extract(item,'$.author_id'),''), coalesce(json_extract(item,'$.reply_message_id'),'')
 		FROM his WHERE json_extract(item,'$.thread_id')=?
 		AND NOT EXISTS(SELECT 1 FROM his WHERE status IN ('pending','in_flight','needs_review') OR delivery IN ('queued','sent','needs_review'))
-		AND NOT EXISTS(SELECT 1 FROM threads t WHERE t.mission_id=? AND t.status IN ('starting','running','queued','waiting_approval','outcome_unknown')
-			AND NOT EXISTS(SELECT 1 FROM instructions l WHERE l.rowid=(SELECT MAX(x.rowid) FROM sessions s JOIN instructions x ON x.session_id=s.id WHERE s.thread_id=t.id) AND json_extract(l.item,'$.others')))
+		AND NOT EXISTS(SELECT 1 FROM threads t WHERE t.mission_id=? AND t.status IN ('starting','running','queued','waiting_approval','outcome_unknown') AND NOT `+store.TheirTurn+`)
 		ORDER BY at DESC LIMIT 1`, mid, c.Thread, mid).Scan(&status, &delivery, &author, &reply)
 	over := []string{"done", "failed", "interrupted"}
 	if err != nil || !slices.Contains(over, status) || (delivery != "" && !slices.Contains(over, delivery)) {

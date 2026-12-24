@@ -308,7 +308,7 @@ func (s *Store) ChangeMission(ctx context.Context, mid domain.MissionID, c Missi
 				}
 			}
 			var busy int
-			if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM threads WHERE mission_id=? AND id<>? AND slot_state NOT IN ('idle','released')`, mid, word.Thread).Scan(&busy); err != nil {
+			if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM threads t WHERE t.mission_id=? AND t.id<>? AND t.slot_state NOT IN ('idle','released') AND NOT `+TheirTurn, mid, word.Thread).Scan(&busy); err != nil {
 				return err
 			}
 			if busy > 0 {

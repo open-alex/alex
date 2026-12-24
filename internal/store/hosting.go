@@ -365,9 +365,9 @@ func (s *Store) ChangeControl(ctx context.Context, mid domain.MissionID, op Cont
 			return c, ErrStaleControl
 		}
 		var busy int
-		if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM instructions WHERE mission_id=? AND status IN ('pending','in_flight','needs_review'))
+		if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM instructions WHERE mission_id=? AND status IN ('pending','in_flight','needs_review') AND json_extract(item,'$.others') IS NULL)
 			OR EXISTS(SELECT 1 FROM tasks WHERE mission_id=? AND status<>'done')
-			OR EXISTS(SELECT 1 FROM threads WHERE mission_id=? AND status IN ('starting','running','queued','waiting_approval','outcome_unknown'))`, mid, mid, mid).Scan(&busy); err != nil {
+			OR EXISTS(SELECT 1 FROM threads t WHERE t.mission_id=? AND t.status IN ('starting','running','queued','waiting_approval','outcome_unknown') AND NOT `+TheirTurn+`)`, mid, mid, mid).Scan(&busy); err != nil {
 			return c, err
 		}
 		if busy != 0 {

@@ -391,6 +391,11 @@ type MissionMailboxItem struct {
 // before his goal goes on.
 func (it MissionMailboxItem) InDoubt() bool { return it.Status == "needs_review" && !it.Others }
 
+// TheirTurn is true of a thread t in which others were the last to ask something.
+// How that goes says nothing about a goal of the owner's either.
+const TheirTurn = `EXISTS(SELECT 1 FROM instructions l WHERE json_extract(l.item,'$.others')
+ AND l.rowid=(SELECT MAX(x.rowid) FROM sessions s JOIN instructions x ON x.session_id=s.id WHERE s.thread_id=t.id))`
+
 func missionFailuresKey(missionID domain.MissionID) string {
 	return "mission_failures:" + string(missionID)
 }

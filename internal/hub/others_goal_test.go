@@ -290,6 +290,10 @@ func TestTheOwnerDoesNotSettleWhatOthersAsked(t *testing.T) {
 				if c := goalNow(t, h, mid); c.Thread != his.ThreadID || c.Phase != "review" {
 					t.Fatalf("his last turn is over, and the goal says %s", c.Phase)
 				}
+				var signed string
+				if err := h.store.Reader().QueryRowContext(t.Context(), `SELECT group_concat(id) FROM instructions WHERE mission_id=? AND json_extract(item,'$.others')`, mid).Scan(&signed); err != nil || signed != theirs.CommandID {
+					t.Fatalf("counts as theirs: %s %v", signed, err)
+				}
 			})
 		}
 	}
@@ -441,13 +445,16 @@ func TestOthersDoNotHoldUpTheOwnersGoal(t *testing.T) {
 			if c := goalNow(t, h, mid); c.Thread != his.ThreadID || c.Phase != "review" || mustThread(t, h, theirs).Status == "completed" {
 				t.Fatalf("his last turn is over, and the goal says %s", c.Phase)
 			}
-			finishReply(t, h, busy)
 
 			if _, _, err := h.store.EnqueueMissionMailbox(t.Context(), mid, store.MissionMailboxItem{Instruction: "看看进度", AuthorID: "cli", Others: true}); err != nil {
 				t.Fatal(err)
 			}
 			if err := h.store.ChangeMission(t.Context(), mid, store.MissionChange{Action: "complete", Checked: &[]int{}, Revision: 1}); err != nil {
 				t.Fatalf("he says that it is done: %v", err)
+			}
+			finishReply(t, h, busy)
+			if statusOf(t, h, mid) != domain.MissionCompleted {
+				t.Fatal("their answer opens it again")
 			}
 		})
 	}
@@ -499,6 +506,27 @@ func TestAChangeIsCheckedWhileOthersWait(t *testing.T) {
 		<-done
 		if asked != others {
 			t.Errorf("others=%v: the device is asked for the check=%v", others, asked)
+		}
+	}
+}
+
+// A small job of Alex's own closes once its check has passed, whatever others
+// still ask under it.
+func TestAlexsOwnGoalClosesWhileOthersAsk(t *testing.T) {
+	for _, others := range []bool{true, false} {
+		h, cmds := ownerSite(t)
+		mid := alexsOwn(t, h)
+		theirs := speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "看看进度", "mission_id": string(mid), "cwd": "/work/other"}, map[bool]func(*http.Request){true: noOwner, false: viaLocal}[others]).ThreadID
+		nextDispatch(t, cmds)
+		c := goalNow(t, h, mid)
+		c.Revision, c.Phase, c.Node, c.CWD = 1, "checking", "nod_test", hostedRepo
+		c.Job = &protocol.ProjectJob{ID: "job", Step: "check", Check: "regression", Finish: "commit", Change: protocol.ProjectChange{Branch: "main"}}
+		if _, err := h.store.ChangeControl(t.Context(), mid, store.ControlChange{Now: h.now(), State: c}); err != nil {
+			t.Fatal(err)
+		}
+		passes(t, h, mid)
+		if done := statusOf(t, h, mid) == domain.MissionCompleted; done != others || mustThread(t, h, theirs).Status == "completed" {
+			t.Errorf("others=%v: closed=%v", others, done)
 		}
 	}
 }
