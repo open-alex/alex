@@ -356,6 +356,7 @@ type SendRequest struct {
 	taken                *turnInput            // what that one was given
 	message              domain.MessageID      // what the sentence is called in the conversation, if it has a name already
 	followup             string                // the kept sentence this is, see followup.go
+	again                string                // the turn that has it already, see sayNarrower
 	adding               *store.Followup       // for the running turn or for none
 	together             []store.Followup      // the kept sentences that make up this turn
 }

@@ -172,6 +172,7 @@
   "一直在等的条件还没满足：%s。\n\n要再等多久、改做什么或者不等了，直接在这里说。": "What this was waiting for has still not happened: %s.\n\nSay right here how much longer to wait, what to do instead, or that it need not wait.",
   "上一轮中途断了，不确定做到哪了": "the last turn was cut off, and it is not certain how far it got",
   "上一轮刚好做完，接下来按新的权限继续。": "The last turn had just finished. It goes on with the new permission.",
+  "上一轮刚好做完，没有再做一遍。": "The last turn had just finished, so this was not done again.",
   "上一轮没有做完": "the last turn did not finish",
   "上一轮碰到限流或额度用完了": "the last turn hit a rate limit or ran out of quota",
   "上一轮还没有结束": "the last turn has not finished",
