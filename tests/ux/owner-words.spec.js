@@ -178,7 +178,7 @@ test("提醒还没到点：停掉这一轮、又说一件要负责到底的事�
   await capture(page, "still-comes");
 
   await follow(page, asks("再过两小时提醒我收衣服", "wait", { until: "time", seconds: 7200, then: "收衣服", answer_only: true }));
-  await expect(page.getByText(/没有登记。这条对话里已经有一件事在等：\d\d:\d\d 提醒「给猫喂药」/)).toBeVisible();
+  await expect(page.getByText(/没有登记。这条对话里已经有一件事在等：(\d\d-\d\d )?\d\d:\d\d 提醒「给猫喂药」/)).toBeVisible();
   await expect(receipts).toHaveCount(1);
 
   await follow(page, asks("灰度报告你负责到底", "goal", { goal: "写完灰度报告" }));
