@@ -2,9 +2,14 @@ package adapter
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
 )
 
 // steerable is a Codex that has written its answer and then does as told when
@@ -91,4 +96,51 @@ echo '{"method":"item/completed","params":{"item":{"type":"agentMessage","text":
 	if text, end := turnEnd(t, a); end.Kind != "completed" || text != "完成" {
 		t.Fatalf("the turn ended with %q and %+v", text, end)
 	}
+}
+
+// Codex refuses a thread that another of its programs has open, and a program
+// stays around after its turn. A session that goes on with an earlier one's
+// thread, as when Alex wakes up with fewer rights, used to fail on that.
+func TestCodexGoesOnWithAThreadFromAnotherSession(t *testing.T) {
+	t.Parallel()
+	lock := filepath.Join(t.TempDir(), "writer")
+	a := NewCodexAdapter(script(t, `trap 'rm -rf "`+lock+`"; exit' TERM
+while read -r line; do
+id=$(expr "$line" : '.*"id":\([0-9]*\)')
+case "$line" in
+*thread/start*|*thread/resume*) if mkdir "`+lock+`"; then echo '{"id":'$id',"result":{"thread":{"id":"native"}}}'
+	else echo '{"id":'$id',"error":{"message":"thread native already has an active writer"}}'; fi ;;
+*turn/start*) echo '{"method":"turn/started","params":{"turn":{"id":"tu"}}}'
+	case "$line" in *慢慢来*) continue ;; esac
+	echo '{"method":"item/completed","params":{"item":{"type":"agentMessage","text":"接着做"}}}'
+	`+codexDone+` ;;
+esac; done`), "")
+	t.Cleanup(func() { _ = a.Close(context.Background()) })
+	say := func(sid domain.SessionID, prompt, resume string) {
+		t.Helper()
+		if err := a.StartOrResume(t.Context(), protocol.AdapterStartRequest{SessionID: sid, CWD: t.TempDir(), UserPrompt: prompt, ResumeRef: resume, CleanEnv: os.Environ()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	say("first", "干活", "")
+	for _, sid := range []domain.SessionID{"first", "woken", "after"} {
+		if sid != "first" {
+			say(sid, "干活", "native")
+		}
+		if text, end := turnEnd(t, a); end.Kind != "completed" || end.SessionID != sid || text != "接着做" {
+			t.Fatalf("%s ended with %q and %+v", sid, text, end)
+		}
+	}
+
+	say("after", "慢慢来", "native")
+	for ev := range a.Events() {
+		if ev.Kind == "started" {
+			break
+		}
+	}
+	say("too early", "干活", "native")
+	if _, end := turnEnd(t, a); end.SessionID != "too early" || end.Kind != "error" {
+		t.Fatalf("a running turn lost its thread: %+v", end)
+	}
+	expectNoMore(t, a)
 }

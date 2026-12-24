@@ -42,7 +42,7 @@ export type CodeBlockProps = {
   labels?: { copy?: string; copied?: string; code?: string };
 } & { [data: `data-${string}`]: unknown };
 
-type Kind = "com" | "str" | "kw" | "num" | "lit" | "fn" | "key" | "var";
+type Kind = "com" | "str" | "kw" | "num" | "lit" | "fn" | "key" | "var" | "add" | "del";
 type Token = [Kind | null, string];
 
 export function CodeBlock({
@@ -188,19 +188,20 @@ export function CodeBlock({
 
 /* ---------- The colorizer ---------- */
 
-type Lang = "js" | "json" | "bash" | "python";
+type Lang = "js" | "json" | "bash" | "python" | "diff";
 
 const ALIASES: Record<string, Lang> = {
   ts: "js", tsx: "js", typescript: "js", js: "js", jsx: "js", javascript: "js", mjs: "js", cjs: "js",
   json: "json", jsonc: "json",
   bash: "bash", sh: "bash", shell: "bash", zsh: "bash", console: "bash",
   python: "python", py: "python",
+  diff: "diff", patch: "diff",
 };
 
 const NAMES: Record<string, string> = {
   ts: "TypeScript", typescript: "TypeScript", tsx: "TSX", js: "JavaScript", javascript: "JavaScript", jsx: "JSX",
   mjs: "JavaScript", cjs: "JavaScript", json: "JSON", jsonc: "JSON", bash: "Bash", sh: "Shell", shell: "Shell",
-  zsh: "Zsh", console: "Terminal", python: "Python", py: "Python",
+  zsh: "Zsh", console: "Terminal", python: "Python", py: "Python", diff: "Diff", patch: "Diff",
 };
 
 const resolve = (language?: string): Lang | null => (language ? ALIASES[language.toLowerCase()] ?? null : null);
@@ -251,6 +252,12 @@ const RULES: Record<Lang, [Kind, string][]> = {
       `\\b(?:and|as|assert|async|await|break|case|class|continue|def|del|elif|else|except|finally|for|from|global|if|import|in|is|lambda|match|nonlocal|not|or|pass|raise|return|try|while|with|yield)\\b`,
     ],
     ["fn", `\\b[A-Za-z_]\\w*(?=\\s*\\()`],
+  ],
+  // Alex: the names of the files and the places in them stay quiet
+  diff: [
+    ["com", `^(?:\\+\\+\\+ |--- |@@|diff |index )[^\\n]*`],
+    ["add", `^\\+[^\\n]*`],
+    ["del", `^-[^\\n]*`],
   ],
 };
 
@@ -508,6 +515,8 @@ const css = /* css */ `
 .ui-codec__t-fn { color: var(--ui-codec-fn); }
 .ui-codec__t-key { color: var(--ui-codec-key); }
 .ui-codec__t-var { color: var(--ui-codec-var); }
+.ui-codec__t-add { color: var(--aui-success, #007d2e); }
+.ui-codec__t-del { color: var(--aui-danger, #d72400); }
 
 /* Touch screens: a bigger hit area around the copy button, the look stays */
 @media (pointer: coarse) {

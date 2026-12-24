@@ -79,7 +79,7 @@ func (s *Store) UpsertToolRun(ctx context.Context, tr domain.ToolRun) (domain.To
 	tr.InputPreview = RedactAndBoundPreview(tr.InputPreview, defaultToolPreviewMaxBytes)
 	tr.OutputPreview = RedactAndBoundPreview(tr.OutputPreview, defaultToolPreviewMaxBytes)
 	tr.Target = RedactAndBoundPreview(tr.Target, 512)
-	tr.ProgressBefore = RedactAndBoundPreview(tr.ProgressBefore, 16384)
+	tr.ProgressBefore = RedactAndBoundPreview(tr.ProgressBefore, domain.MaxMessageBytes)
 	completedStr := ""
 	if tr.CompletedAt != nil && !tr.CompletedAt.IsZero() {
 		completedStr = tr.CompletedAt.UTC().Format(time.RFC3339Nano)

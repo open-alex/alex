@@ -45,6 +45,7 @@ const (
 	FeishuTurnStateCanceled  FeishuTurnState = "canceled"
 	FeishuTurnStateMerged    FeishuTurnState = "merged" // a later message gets the answer
 	FeishuTurnStateBelow     FeishuTurnState = "below"  // the answer is a message of its own
+	FeishuTurnStateUnsent    FeishuTurnState = "unsent" // no turn began, so there is none to try again
 )
 
 // FeishuToolStep represents one tool execution row inside a TurnCard's collapsible trace panel.
@@ -86,6 +87,7 @@ type FeishuTurnCardOptions struct {
 	WebBaseURL      string
 	Brand           string
 	LinkOpenMode    string
+	Again           int // tells it from the cards its message had before
 }
 
 // FeishuCardLinkOptions controls AppLink wrapping for links rendered inside Feishu cards.
@@ -1562,6 +1564,8 @@ func feishuTurnStatePresentation(state FeishuTurnState) (title, tagColor, dotCol
 		return say.T("并到后一句"), "grey", "grey"
 	case FeishuTurnStateBelow:
 		return say.T("有结果了"), "grey", "grey"
+	case FeishuTurnStateUnsent:
+		return say.T("没有发出去"), "grey", "grey"
 	default:
 		return say.T("处理中"), "wathet", "trace_running"
 	}

@@ -33,6 +33,7 @@ type stopDevice struct {
 	ignores bool                // an older device program never answers a stop
 	deaf    *protocol.WireError // what it says to words for a running turn, if it does not take them
 	mute    bool                // it says nothing to such words, as when the connection breaks
+	quick   func()              // what its executor does before it can say that it took them in
 	full    *protocol.WireError // what it says to a turn it cannot begin
 	looksUp chan struct{}       // holds back what it finds in a directory
 	dirs    []string            // the directories it has, if it can tell
@@ -114,6 +115,9 @@ func (d *stopDevice) read(c *websocket.Conn, ready chan struct{}) {
 			continue
 		}
 		d.mu.Lock()
+		if msg.Method == protocol.MethodDispatchCommand {
+			msg.Error = d.full
+		}
 		d.got = append(d.got, msg)
 		d.mu.Unlock()
 		reply := protocol.WireMessage{ID: msg.ID, Result: json.RawMessage(`{"ok":true}`)}
@@ -135,8 +139,11 @@ func (d *stopDevice) read(c *websocket.Conn, ready chan struct{}) {
 			continue
 		case msg.Method == protocol.MethodSteerTurn:
 			d.mu.Lock()
-			deaf, mute := d.deaf, d.mute
+			deaf, mute, quick := d.deaf, d.mute, d.quick
 			d.mu.Unlock()
+			if quick != nil {
+				quick()
+			}
 			if mute {
 				continue
 			}
@@ -144,13 +151,10 @@ func (d *stopDevice) read(c *websocket.Conn, ready chan struct{}) {
 				reply = protocol.WireMessage{ID: msg.ID, Error: deaf}
 			}
 		case msg.Method == protocol.MethodDispatchCommand:
-			d.mu.Lock()
-			full := d.full
-			d.mu.Unlock()
-			if full == nil {
+			if msg.Error == nil {
 				continue // it answers nothing to a turn it takes
 			}
-			reply = protocol.WireMessage{ID: msg.ID, Error: full}
+			reply = protocol.WireMessage{ID: msg.ID, Error: msg.Error}
 		case msg.Method != protocol.MethodInterruptTurn:
 			reply = protocol.WireMessage{ID: msg.ID, Error: &protocol.WireError{Code: -32601, Message: "not here"}}
 		case d.ignores:
@@ -254,6 +258,27 @@ func (d *stopDevice) dispatched(n int) protocol.DispatchCommandParams {
 	d.t.Helper()
 	var p protocol.DispatchCommandParams
 	d.wait(protocol.MethodDispatchCommand, n, &p)
+	return p
+}
+
+// taken is the nth turn the device begins. The Hub tries on its own when to send
+// what was turned away, so nobody can tell how many it is sent.
+func (d *stopDevice) taken(n int) protocol.DispatchCommandParams {
+	d.t.Helper()
+	var p protocol.DispatchCommandParams
+	waitForCondition(d.t, 3*time.Second, func() bool {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		left := n
+		for _, m := range d.got {
+			if m.Method == protocol.MethodDispatchCommand && m.Error == nil {
+				if left--; left == 0 {
+					return json.Unmarshal(m.Params, &p) == nil
+				}
+			}
+		}
+		return false
+	}, fmt.Sprintf("turn %d on %s", n, d.id))
 	return p
 }
 
@@ -460,8 +485,8 @@ func TestStoppingIsNotAFailure(t *testing.T) {
 	}
 }
 
-// The reply can land in the moment between the button and the device. Say so
-// instead of pretending the work was cut short.
+// The reply can land in the moment between the button and the device. What is
+// finished counts as finished, and nothing is said about a stop.
 func TestStopAfterTheWorkIsDone(t *testing.T) {
 	h := newTestHub(t)
 	mac := newStopDevice(t, h, "mac")
@@ -470,7 +495,7 @@ func TestStopAfterTheWorkIsDone(t *testing.T) {
 	mustStop(t, h, res.ThreadID, "正在停止")
 	mac.event(cmd.SessionID, protocol.EventAssistantMessage, ending(cmd, map[string]any{"text": "做完了"}))
 	mac.event(cmd.SessionID, protocol.EventSessionCompleted, ending(cmd, map[string]any{}))
-	if v := openThread(t, h, res.ThreadID); v.Thread.Status != "interrupted" || !strings.Contains(v.said(), "已经做完") {
+	if v := openThread(t, h, res.ThreadID); v.Thread.Status != "completed" || v.Session.Status != "completed" || !strings.HasSuffix(v.said(), "assistant: 做完了") {
 		t.Fatalf("%s\n%s", v.Thread.Status, v.said())
 	}
 	mustStop(t, h, res.ThreadID, "没有在跑的任务")
@@ -598,6 +623,18 @@ func TestWordsRightAfterStopStartTheNextTurn(t *testing.T) {
 }
 
 func TestStoppedMissionStepIsNotAFailure(t *testing.T) {
+	for name, tc := range map[string]struct {
+		status string
+		end    func(*stopDevice, protocol.DispatchCommandParams)
+	}{
+		"cut short":     {"interrupted", (*stopDevice).killed},
+		"was just done": {"done", (*stopDevice).done},
+	} {
+		t.Run(name, func(t *testing.T) { stoppedMissionStep(t, tc.status, tc.end) })
+	}
+}
+
+func stoppedMissionStep(t *testing.T, status string, end func(*stopDevice, protocol.DispatchCommandParams)) {
 	ctx := t.Context()
 	h := newTestHub(t)
 	mac := newStopDevice(t, h, "mac")
@@ -621,10 +658,10 @@ func TestStoppedMissionStepIsNotAFailure(t *testing.T) {
 	order("再写正文", first.SendResult.ThreadID)
 	tid := first.SendResult.ThreadID
 	mustStop(t, h, tid, "正在停止")
-	mac.killed(mac.dispatched(1))
+	end(mac, mac.dispatched(1))
 
 	box, err := h.store.ListMissionMailbox(ctx, m.ID)
-	if err != nil || len(box) != 2 || box[0].Status != "interrupted" || box[0].Error != "" || box[1].Status != "pending" {
+	if err != nil || len(box) != 2 || box[0].Status != status || box[0].Error != "" || box[1].Status != "pending" {
 		t.Fatalf("%+v %v", box, err)
 	}
 	if n, _ := h.store.GetMissionFailureCount(ctx, m.ID); n != 0 {
@@ -647,6 +684,44 @@ func TestStoppedMissionStepIsNotAFailure(t *testing.T) {
 	chat(t, h, "继续", map[string]string{"thread_id": string(tid)})
 	if next := mac.dispatched(2); !strings.Contains(next.UserPrompt, "再写正文") && !strings.Contains(next.UserPrompt, "继续") {
 		t.Fatalf("resumed with %q", next.UserPrompt)
+	}
+}
+
+// A change that is made by the end of a turn is tested next, unless the owner has
+// pressed stop.
+func TestStopHoldsTheCheckBack(t *testing.T) {
+	for _, stop := range []bool{false, true} {
+		ctx := t.Context()
+		h := newTestHub(t)
+		mac := newStopDevice(t, h, "mac")
+		ag, _, err := h.EnsureDefaults(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m, _, err := h.store.CreateMission(ctx, domain.Mission{Title: "整理手册", AgentID: ag.ID}, "整理手册", nil, nil, "owner")
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, err := h.InstructMission(ctx, m.ID, MissionInstructRequest{Instruction: "先写目录", Harness: domain.HarnessFake})
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd := mac.dispatched(1)
+		c, err := h.store.Control(ctx, m.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.Phase, c.Thread, c.Job = "working", r.SendResult.ThreadID, &protocol.ProjectJob{ID: "job", Step: "check", Finish: "staging", Check: "regression"}
+		if _, err = h.store.ChangeControl(ctx, m.ID, store.ControlChange{State: c, Now: time.Now()}); err != nil {
+			t.Fatal(err)
+		}
+		if stop {
+			mustStop(t, h, c.Thread, "正在停止")
+		}
+		mac.done(cmd)
+		if c, err = h.store.Control(ctx, m.ID); err != nil || (c.Phase == "checking") == stop {
+			t.Errorf("stopped %v: %q %q %v", stop, c.Phase, c.Detail, err)
+		}
 	}
 }
 
@@ -1120,7 +1195,7 @@ func cardWords(v any) string {
 // stopped it. Feishu says it in the words of the page, with the process shown
 // or not, and does not tick the message off as done.
 func TestFeishuSaysThatAnAnswerWasStopped(t *testing.T) {
-	const half, late = "已停止。", "点停止时这一轮已经做完，结果在上面。"
+	const half, whole = "已停止。", "手册分三章，第二章是值班表"
 	for _, shows := range []bool{false, true} {
 		for _, tc := range []struct {
 			name, chat, want string
@@ -1132,9 +1207,7 @@ func TestFeishuSaysThatAnAnswerWasStopped(t *testing.T) {
 			}},
 			{"停在半截", "p2p", half, func(mac *stopDevice, cmd protocol.DispatchCommandParams) { mac.killed(cmd) }},
 			{"群里停在半截", "group", half, func(mac *stopDevice, cmd protocol.DispatchCommandParams) { mac.killed(cmd) }},
-			{"停止撞上做完", "p2p", late, func(mac *stopDevice, cmd protocol.DispatchCommandParams) {
-				mac.answers(cmd, "手册分三章，第二章是值班表")
-			}},
+			{"停止撞上做完", "p2p", whole, func(mac *stopDevice, cmd protocol.DispatchCommandParams) { mac.answers(cmd, whole) }},
 		} {
 			t.Run(tc.name+map[bool]string{true: "，显示过程", false: "，只回结果"}[shows], func(t *testing.T) {
 				mock := newMockFeishuOpenAPI(t)
@@ -1170,8 +1243,18 @@ func TestFeishuSaysThatAnAnswerWasStopped(t *testing.T) {
 				waitForCondition(t, 3*time.Second, func() bool { return strings.Contains(shown(), tc.want) }, "the reply to say so, not "+shown())
 				h.StopFeishu(context.Background()) // waits for the last reaction
 				_, marks := mock.repliesTo("om_ask")
-				if len(marks) == 0 || strings.Contains(strings.Join(marks, ""), "DONE") || mock.countPathContains("/om_ask/reactions/", http.MethodDelete) != len(marks) {
-					t.Fatalf("marked with %q, %d taken off", marks, mock.countPathContains("/om_ask/reactions/", http.MethodDelete))
+				ticked, off := strings.Contains(strings.Join(marks, ""), "DONE"), mock.countPathContains("/om_ask/reactions/", http.MethodDelete)
+				if tc.want == whole {
+					if !ticked || off != len(marks)-1 || strings.Contains(shown(), "停止") {
+						t.Fatalf("marked with %q, %d taken off, card says\n%s", marks, off, shown())
+					}
+					if v := openThread(t, h, res.ThreadID); !strings.HasSuffix(v.said(), "assistant: "+whole) {
+						t.Fatalf("the page says\n%s", v.said())
+					}
+					return
+				}
+				if len(marks) == 0 || ticked || off != len(marks) {
+					t.Fatalf("marked with %q, %d taken off", marks, off)
 				}
 				if v := openThread(t, h, res.ThreadID); !strings.HasSuffix(v.said(), "system: "+strings.TrimPrefix(tc.want, "```\n\n> ")) {
 					t.Fatalf("the page says\n%s", v.said())

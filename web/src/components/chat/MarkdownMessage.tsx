@@ -1,11 +1,15 @@
 import { t } from "@lingui/core/macro";
 import { WrapText } from "lucide-react";
-import { useState, type ComponentPropsWithoutRef } from "react";
-import ReactMarkdown, { type Components } from "react-markdown";
+import { useLayoutEffect, useRef, useState, type ComponentPropsWithoutRef } from "react";
+import ReactMarkdown, { defaultUrlTransform, type Components, type Options } from "react-markdown";
+import remarkBreaks from "remark-breaks";
+import remarkCjk from "remark-cjk-friendly/parseOnly";
+import remarkCjkStrike from "remark-cjk-friendly-gfm-strikethrough/parseOnly";
 import remarkGfm from "remark-gfm";
 import { CodeBlock } from "@/components/affect/code-block-clean";
+import { isJson } from "./chatUtils";
 
-/** Wraps affectUI CodeBlock with an interactive line-wrap toggle (default ON for long single lines). */
+/** affectUI CodeBlock with a switch for wrapping lines (on when one is long). More than fits is folded and says so. */
 export function WrappableCodeBlock({
   code,
   language,
@@ -24,9 +28,21 @@ export function WrappableCodeBlock({
       ? defaultWrap
       : code.split("\n").some((line) => line.length > 84);
   const [wrap, setWrap] = useState(autoWrap);
+  const box = useRef<HTMLDivElement>(null);
+  const [folded, setFolded] = useState(false);
+  const [open, setOpen] = useState(false);
+  useLayoutEffect(() => {
+    const el = box.current?.querySelector(".ui-codec__scroll");
+    if (!el || open) return;
+    const check = () => setFolded(el.scrollHeight > el.clientHeight + 1);
+    check();
+    const observer = new ResizeObserver(check);
+    observer.observe(el.firstElementChild!);
+    return () => observer.disconnect();
+  }, [open]);
 
   return (
-    <div className="relative my-2 min-w-0 max-w-full">
+    <div ref={box} className="relative my-2 min-w-0 max-w-full">
       <button
         type="button"
         onClick={() => setWrap((v) => !v)}
@@ -46,33 +62,59 @@ export function WrappableCodeBlock({
         language={language}
         filename={filename}
         wrap={wrap}
-        maxHeight={maxHeight}
+        maxHeight={open ? undefined : maxHeight}
+        className={folded && !open ? "[&_.ui-codec__scroll]:overflow-y-hidden [&_.ui-codec__scroll]:[mask-image:linear-gradient(to_bottom,#000_calc(100%-56px),transparent)]" : undefined}
         labels={{ copy: t`复制`, copied: t`已复制` }}
       />
+      {folded && (
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+          className="mt-1 rounded px-1 py-0.5 text-[12px] text-[var(--ink-3)] underline-offset-2 hover:text-[var(--ink)] hover:underline pointer-coarse:py-2"
+        >
+          {open ? t`收起` : t`展开全部 ${code.trimEnd().split("\n").length} 行`}
+        </button>
+      )}
     </div>
   );
 }
 
+// Executors also name a file on the device as file:///path or sandbox:/path.
+const LOCAL = /^(?:file|sandbox):(?:\/\/(?:localhost)?(?=\/))?/i;
+
+function decoded(path: string): string {
+  try {
+    return decodeURIComponent(path);
+  } catch {
+    return path;
+  }
+}
+
 // Relative files in model output refer to the checkout. The Hub has no
 // generic route for them. Never resolve these paths on the server.
-function ResultLink({ href, children, title }: ComponentPropsWithoutRef<"a">) {
+function ResultLink({ href: target, children, title }: ComponentPropsWithoutRef<"a">) {
   const [copy, setCopy] = useState<"ready" | "copied" | "manual">("ready");
+  const local = LOCAL.test(target ?? "");
+  const href = local ? decoded(target!.replace(LOCAL, "")) : target;
   if (!href || href.startsWith("//") || href.includes("\\"))
     return <span>{children}</span>;
-  const absoluteFile = /^\/(?:Users|private|home|tmp|var)\//.test(href);
+  const absoluteFile = local || /^\/(?:Users|private|home|tmp|var)\//.test(href);
   if (!absoluteFile && /^(?:https?:\/\/|mailto:|\/(?!\/)|#|[?])/i.test(href)) {
+    const away = /^https?:/i.test(href) && !(href + "/").startsWith(window.location.origin + "/");
     return (
       <a
         className="text-[var(--working-fg)] underline"
         title={title}
         href={href}
-        rel="noreferrer"
+        rel="noopener noreferrer"
+        target={away ? "_blank" : undefined}
       >
         {children}
       </a>
     );
   }
-  if (/^[a-z][a-z0-9+.-]*:/i.test(href)) return <span>{children}</span>;
+  if (!local && /^[a-z][a-z0-9+.-]*:/i.test(href)) return <span>{children}</span>;
   const copyPath = async () => {
     try {
       await navigator.clipboard.writeText(href);
@@ -118,11 +160,7 @@ const components: Components = {
         </code>
       );
     }
-    const lang =
-      match?.[1] ??
-      (raw.trim().startsWith("{") || raw.trim().startsWith("[")
-        ? "json"
-        : undefined);
+    const lang = match?.[1] ?? (isJson(raw) ? "json" : undefined);
     return <WrappableCodeBlock code={raw} language={lang} />;
   },
   table({ children }) {
@@ -139,20 +177,50 @@ const evidenceComponents: Components = {
   img: ({ alt }) => <span>{alt || t`图片`}</span>,
 };
 
+type Node = { type: string; value?: string; children?: Node[] };
+
+/** What is still being written ends in the middle of things: a ** that is not closed yet already makes the rest bold. */
+function remarkUnfinished() {
+  return (tree: Node) => {
+    let end = tree;
+    while (end.children?.at(-1)?.children) end = end.children.at(-1)!;
+    const all = end.children ?? [];
+    const i = all.map((n) => n.type === "text" && n.value!.includes("**")).lastIndexOf(true);
+    if (i < 0) return;
+    const at = all[i].value!.lastIndexOf("**");
+    const bold = [{ type: "text", value: all[i].value!.slice(at + 2) }, ...all.slice(i + 1)];
+    all.splice(i, all.length, { type: "text", value: all[i].value!.slice(0, at) }, { type: "strong", children: bold });
+  };
+}
+
+// 9:00~11:00 is a span of time in Chinese, so one ~ does not strike anything out.
+const plugins: Options["remarkPlugins"] = [
+  [remarkGfm, { singleTilde: false }],
+  remarkCjk,
+  [remarkCjkStrike, { singleTilde: false }],
+  remarkBreaks,
+];
+const livePlugins = [...plugins, remarkUnfinished];
+
 export function MarkdownMessage({
   content,
   evidence = false,
+  live = false,
 }: {
   content: string;
   evidence?: boolean;
+  live?: boolean;
 }) {
   return (
     <div className="alex-codex-prose min-w-0 max-w-full">
       <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
+        remarkPlugins={live ? livePlugins : plugins}
         components={evidence ? evidenceComponents : components}
+        urlTransform={(url, key) => (key === "href" && LOCAL.test(url) ? url : defaultUrlTransform(url))}
       >
-        {content}
+        {/* A last line of nothing but a mark is not one yet: a dash would turn the paragraph above it
+            into a heading, and the number of the next item would stand there as text. */}
+        {live ? content.replace(/\n[ \t]*(?:[-=]+|[*+]|\d+[.)]?)$/, "") : content}
       </ReactMarkdown>
     </div>
   );

@@ -28,6 +28,7 @@ type mockFeishuCall struct {
 	Path   string
 	Query  string
 	Body   string
+	Known  bool // sent before under this number, so it does not show again
 }
 
 type mockFeishuOpenAPI struct {
@@ -128,7 +129,7 @@ func newMockFeishuOpenAPI(t *testing.T) *mockFeishuOpenAPI {
 		if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/reactions") {
 			m.rxSeq++ // counted along with the calls, see mark
 		}
-		reaction := m.rxSeq
+		reaction, call := m.rxSeq, len(m.calls)-1
 		slow, until := m.slow != "" && strings.HasSuffix(r.URL.Path, m.slow), m.until
 		m.mu.Unlock()
 		if slow && until != nil {
@@ -221,6 +222,7 @@ func newMockFeishuOpenAPI(t *testing.T) *mockFeishuOpenAPI {
 			if reqBody.UUID != "" && code == 0 && !fail429 {
 				existingID = m.sentByUUID[reqBody.UUID]
 			}
+			m.calls[call].Known = existingID != ""
 			m.mu.Unlock()
 			if fail429 {
 				w.Header().Set("Retry-After", "0")

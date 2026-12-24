@@ -682,6 +682,9 @@ func (c *OpenLarkFeishuClient) OpenTurnCard(ctx context.Context, target FeishuRe
 		originOrFreshID = domain.NewID("trn")
 	}
 	baseSeed := fmt.Sprintf("%s:%s:%s", originOrFreshID, snap.ThreadID, snap.SessionID)
+	if opts.Again != 0 {
+		baseSeed += fmt.Sprint(":", opts.Again)
+	}
 	ckKey := normalizeFeishuUUID("turn:" + baseSeed)
 	fbKey := normalizeFeishuUUID("turn-fb:" + baseSeed)
 

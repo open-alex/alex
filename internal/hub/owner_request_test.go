@@ -3,6 +3,7 @@ package hub
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -172,6 +173,23 @@ func TestGoalSetDuringATurnKeepsItsDelivery(t *testing.T) {
 	}
 }
 
+// The turn may be done by the time the stop arrives. Its change is still not
+// checked and committed behind the owner's back.
+func TestWhatAStoppedTurnChangedIsNotDelivered(t *testing.T) {
+	h, cmds := ownerSite(t)
+	res := speak(t, h, "/api/v1/intake/send", map[string]string{"prompt": "改完接口再更新文档，你盯到两边一致"}, viaLocal)
+	cmd := nextDispatch(t, cmds)
+	asks(t, h, cmd, map[string]any{"action": "goal", "goal": "接口和文档一致"})
+	if _, err := h.store.RequestStop(t.Context(), cmd.CommandID, h.now()); err != nil {
+		t.Fatal(err)
+	}
+	finishWith(t, h, cmd, map[string]any{"project_change": protocol.ProjectChange{Repository: hostedRepo, Branch: "main", Base: "a", Before: "b", After: "c"}})
+	th := mustThread(t, h, res.ThreadID)
+	if c, err := h.store.Control(t.Context(), th.MissionID); err != nil || c.Phase != "review" || c.Job != nil || th.Status != "completed" {
+		t.Fatalf("%s %+v %v", th.Status, c, err)
+	}
+}
+
 func finishWith(t *testing.T, h *Hub, cmd protocol.DispatchCommandParams, end map[string]any) {
 	t.Helper()
 	end["command_id"] = cmd.CommandID
@@ -300,7 +318,11 @@ func TestNobodyElseCanUseTheOwnersRequests(t *testing.T) {
 			learnsAboutOwner(t, h)
 			cmd := tc.begin(t, h, cmds)
 			before := hubTrace(t, h)
-			for _, args := range everyRequest(h, t) {
+			// A wake may put the same thing off once more, see TestAWakeMayPutTheSameThingOffAgain.
+			requests := slices.DeleteFunc(everyRequest(h, t), func(args map[string]any) bool {
+				return tc.name == "条件满足后自己接着做" && args["until"] == "time"
+			})
+			for _, args := range requests {
 				out, refused := calls(t, h, cmd, "alex_owner_request", args)
 				if refused == "" {
 					t.Errorf("%v was carried out: %v", args, out)
@@ -325,7 +347,7 @@ func TestNobodyElseCanUseTheOwnersRequests(t *testing.T) {
 					refused++
 				}
 			}
-			if refused != len(everyRequest(h, t)) {
+			if refused != len(requests) {
 				t.Errorf("%d refusals are on record", refused)
 			}
 		})
@@ -508,9 +530,9 @@ func TestWhatAWaitCanWaitFor(t *testing.T) {
 		{"CI 过了接着做", "当前提交的本机完整回归通过", map[string]any{"until": "ci", "then": "接着做"}},
 		{"abc1234 进了主干就部署", "进入 main", map[string]any{"until": "commit", "commit": "abc1234", "branch": "main", "then": "部署"}},
 		{"abc1234 推上去就部署", "进入 origin/main", map[string]any{"until": "commit", "commit": "abc1234", "branch": "origin", "then": "部署"}},
-		{"明早九点汇总", "2026-12-23 ", map[string]any{"until": "time", "at": "2026-12-23T09:00:00+08:00", "then": "汇总"}},
+		{"明早九点汇总", "12-23 09:00 接着做：汇总", map[string]any{"until": "time", "at": "2026-12-23T09:00:00+08:00", "then": "汇总"}},
 	} {
-		if _, cmd, receipt := waits(t, h, cmds, tc.text, tc.args); !strings.Contains(receipt, tc.target) || !strings.Contains(receipt, "到时接着做") {
+		if _, cmd, receipt := waits(t, h, cmds, tc.text, tc.args); !strings.Contains(receipt, tc.target) || !strings.Contains(receipt, "接着做：") {
 			t.Errorf("%s: %s", tc.text, receipt)
 		} else {
 			finishReply(t, h, cmd)
@@ -553,7 +575,7 @@ func TestWaitRegisteredByTheModel(t *testing.T) {
 	h, cmds := ownerSite(t)
 	ctx := t.Context()
 	th, cmd, receipt := waits(t, h, cmds, "过两分钟接着整理", map[string]any{"until": "time", "seconds": 120, "then": "继续整理日志"})
-	if !strings.Contains(receipt, "已登记等待") || !strings.Contains(receipt, "继续整理日志") || !strings.Contains(receipt, "/missions/") {
+	if !strings.HasPrefix(receipt, "09:02 接着做：继续整理日志") || !strings.Contains(receipt, "/missions/") {
 		t.Fatal(receipt)
 	}
 	// The time is up, but the turn that registered the wait is still going.
@@ -580,13 +602,13 @@ func TestWaitRegisteredByTheModel(t *testing.T) {
 func TestWaitForAnAnswerChangesNothing(t *testing.T) {
 	h, cmds := ownerSite(t)
 	_, cmd, receipt := waits(t, h, cmds, "两分钟后告诉我跑完没有", map[string]any{"until": "time", "seconds": 120, "then": "看构建跑完没有", "answer_only": true})
-	if !strings.Contains(receipt, "不改文件") {
+	if receipt != "09:02 提醒你：看构建跑完没有" {
 		t.Fatal(receipt)
 	}
 	finishReply(t, h, cmd)
 	setTestNow(h, h.now().Add(3*time.Minute))
 	h.tickControls(t.Context())
-	if wake := nextDispatch(t, cmds); wake.PermissionMode != domain.PermPlan || wake.ObserveRepo != "" || !strings.Contains(wake.UserPrompt, "本轮只读") {
+	if wake := nextDispatch(t, cmds); wake.PermissionMode != domain.PermPlan || wake.ObserveRepo != "" || !strings.Contains(wake.UserPrompt, "这一轮只读") {
 		t.Fatalf("%+v", wake)
 	}
 }
@@ -752,7 +774,9 @@ func TestFeishuCardSaysWhatWasDone(t *testing.T) {
 	asks(t, h, cmd, map[string]any{"action": "wait", "until": "time", "seconds": 120, "then": "继续整理日志"})
 	mac.event(cmd.SessionID, protocol.EventAssistantMessage, ending(cmd, map[string]any{"text": "好的，两分钟后回来。"}))
 	mac.event(cmd.SessionID, protocol.EventSessionCompleted, ending(cmd, map[string]any{}))
-	waitForCondition(t, 5*time.Second, func() bool { return sentToFeishu(mock, "好的，两分钟后回来", "已登记等待") > 0 }, "the receipt to reach Feishu")
+	waitForCondition(t, 5*time.Second, func() bool {
+		return sentToFeishu(mock, "好的，两分钟后回来", "接着做：继续整理日志") > 0
+	}, "the receipt to reach Feishu")
 }
 
 func sentToFeishu(mock *mockFeishuOpenAPI, texts ...string) (n int) {

@@ -119,6 +119,7 @@ type NodeRegisterParams struct {
 	ManagedCodex     bool                 `json:"managed_codex,omitempty"`
 	ProjectDirs      bool                 `json:"project_dirs,omitempty"`
 	WorkdirProbe     bool                 `json:"workdir_probe,omitempty"`
+	Takeover         bool                 `json:"takeover,omitempty"` // a session can go on with the native conversation of an earlier one
 	ProtocolVersion  int                  `json:"protocol_version"`
 	NodeName         string               `json:"node_name"`
 	Labels           map[string]string    `json:"labels"`
@@ -167,6 +168,7 @@ type DispatchCommandParams struct {
 	PriorCommandID string                `json:"prior_command_id,omitempty"`
 	CommandID      string                `json:"command_id"`
 	SessionID      domain.SessionID      `json:"session_id"`
+	HomeSession    domain.SessionID      `json:"home_session,omitempty"` // where the native conversation began, if not in this session
 	ThreadID       domain.ThreadID       `json:"thread_id"`
 	Harness        domain.HarnessKind    `json:"harness"`
 	Model          string                `json:"model"`

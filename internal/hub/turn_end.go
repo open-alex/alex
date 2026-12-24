@@ -21,9 +21,17 @@ type turnMeta struct {
 	Command string `json:"command_id"`
 }
 
+func whyFailed(ev protocol.NodeEventParams) string {
+	var p struct {
+		Message string `json:"message"`
+	}
+	_ = json.Unmarshal(ev.Payload, &p)
+	return p.Message
+}
+
 // finishTurn settles everything a terminal event touches.
 func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th domain.Thread, sess domain.Session, meta turnMeta) error {
-	stopNotice, settled, err := settleStop(ctx, h, sess, meta, ev)
+	stopNotice, stopped, settled, err := settleStop(ctx, h, sess, meta, ev)
 	if err != nil {
 		return err
 	}
@@ -35,21 +43,23 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 	outcome, toolFinal, cardState := "done", "ok", FeishuTurnStateCompleted
 	var missionErrMsg string
 	var class domain.ErrorClass
-	h.draftMu.Lock()
-	delete(h.liveDraft, th.ID)
-	h.draftMu.Unlock()
+	// The words of the turn come after the line that says it was stopped.
+	told := stopNotice == "" || saysStopped(ctx, h, th.ID, stopNotice)
+	if err := keepDraft(ctx, h, th, sess, ev.EventType != protocol.EventSessionCompleted, whyFailed(ev)); err != nil {
+		return err
+	}
+	if !told {
+		_, _ = h.store.AppendMessage(ctx, domain.Message{
+			ID:     domain.MessageID(recordID("msg_", commandID(meta.ID, meta.Command), ev)),
+			ChatID: th.ChatID, ThreadID: th.ID, SessionID: sess.ID,
+			SenderType: "system", SenderID: "hub", Direction: "internal", Content: stopNotice,
+		})
+	}
 	switch {
-	case stopNotice != "":
+	case stopped && ev.EventType != protocol.EventSessionCompleted:
 		// The owner's own stop is no fault of the executor or the goal.
 		st, thStatus = domain.SessionInterrupted, "interrupted"
 		outcome, toolFinal, cardState = "interrupted", "interrupted", FeishuTurnStateCanceled
-		if !saysStopped(ctx, h, th.ID, stopNotice) {
-			_, _ = h.store.AppendMessage(ctx, domain.Message{
-				ID:     domain.MessageID(recordID("msg_", commandID(meta.ID, meta.Command), ev)),
-				ChatID: th.ChatID, ThreadID: th.ID, SessionID: sess.ID,
-				SenderType: "system", SenderID: "hub", Direction: "internal", Content: stopNotice,
-			})
-		}
 	case ev.EventType == protocol.EventSessionError:
 		outcome, toolFinal, cardState = "failed", "failed", FeishuTurnStateFailed
 		var p struct {
@@ -71,6 +81,7 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 		if p.ErrorClass == "" {
 			errContent = fmt.Sprintf("[error] %s", p.Message)
 		}
+		errContent, _, _ = domain.BoundTaskReport(errContent, "") // it can be all a program ever printed
 		_, _ = h.store.AppendMessage(ctx, domain.Message{
 			ID:         domain.MessageID(recordID("msg_", commandID(meta.ID, meta.Command), ev)),
 			ChatID:     th.ChatID,
@@ -143,7 +154,7 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 			return err
 		}
 	}
-	if outcome == "done" {
+	if outcome == "done" && !stopped {
 		if err := h.acceptChange(ctx, th, sess, meta.Command, ev.Payload); err != nil && !errors.Is(err, store.ErrStaleControl) {
 			return err
 		}
@@ -157,14 +168,14 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 		}
 	}
 	words := missionErrMsg
-	if stopNotice != "" {
+	if outcome == "interrupted" {
 		words = howItStopped(ev)
 	}
 	switch {
 	case h.feishuLive == nil || takenOver:
 	case st == domain.SessionCompleted || h.feishuLive.findTurn(th.ID, sess.ID) != nil:
 		h.feishuLive.OnSessionTerminal(ctx, th.ID, sess.ID, cardState, words)
-	case stopNotice != "":
+	case outcome == "interrupted":
 		closeFeishuTurn(ctx, h, th.ID, sess.ID, commandID(meta.ID, meta.Command), words, words)
 	default:
 		why, next, _ := stopWords(thStatus, fmt.Sprintf("[error: %s] %s", class, missionErrMsg))
@@ -241,6 +252,9 @@ func (h *Hub) DetachSession(ctx context.Context, sessionID domain.SessionID, rea
 	}
 	th, err := h.store.GetThread(ctx, sess.ThreadID)
 	if err != nil {
+		return domain.Session{}, err
+	}
+	if err := keepDraft(ctx, h, th, sess, true, ""); err != nil {
 		return domain.Session{}, err
 	}
 	if err := h.store.UpdateSessionStatusOnly(ctx, sess.ID, domain.SessionDetachedExternal); err != nil {

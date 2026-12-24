@@ -25,6 +25,7 @@ type feishuShown struct {
 	Brief    bool             `json:"brief,omitempty"`    // that card is the small one, see feishu_brief.go
 	Reaction string           `json:"reaction,omitempty"` // Alex's mark on the message
 	State    FeishuTurnState  `json:"state,omitempty"`    // how it ended, unless it went well
+	Again    int              `json:"again,omitempty"`    // how often it was to be answered once more
 }
 
 func (s feishuShown) visible() bool { return s.Message != "" || s.Reaction != "" || s.State != "" }
@@ -39,8 +40,9 @@ const feishuReplyKey = `'feishu-reply-'||(SELECT CASE WHEN f.sender_id='feishu' 
 // turnOf finds the turn a session is in, or was in last, and the key of the row
 // that answers it.
 func turnOf(ctx context.Context, h *Hub, session domain.SessionID, queued bool) (turn domain.Message, key string, err error) {
-	err = h.store.Reader().QueryRowContext(ctx, `SELECT m.id, m.thread_id, coalesce(`+feishuReplyKey+`,'') FROM instructions i JOIN messages m ON m.id=json_extract(i.item,'$.input_message_id')
- WHERE i.session_id=? AND (i.delivery<>'queued' OR ?) ORDER BY i.rowid DESC LIMIT 1`, session, queued).Scan(&turn.ID, &turn.ThreadID, &key)
+	// The message is not in the conversation while it waits again.
+	err = h.store.Reader().QueryRowContext(ctx, `SELECT json_extract(i.item,'$.input_message_id') turn, json_extract(i.item,'$.thread_id'), coalesce(`+feishuReplyKey+`,'') FROM instructions i LEFT JOIN messages m ON m.id=turn
+ WHERE i.session_id=? AND turn<>'' AND (i.delivery<>'queued' OR ?) ORDER BY i.rowid DESC LIMIT 1`, session, queued).Scan(&turn.ID, &turn.ThreadID, &key)
 	return turn, key, err
 }
 
@@ -97,10 +99,10 @@ func waitingReplies(ctx context.Context, h *Hub, turn domain.MessageID, key stri
 
 // openTurn finds the turn a message began, if it has not ended yet.
 func openTurn(ctx context.Context, h *Hub, thread domain.ThreadID, turn domain.MessageID) (d store.Delivery, open bool, err error) {
-	// While its end is being recorded, half of it reads like a turn that broke
-	// off. That may begin just before it is read, so look again afterwards.
-	for i := 0; ; i++ {
-		for ; i < 250 && ctx.Err() == nil && isEnding(h, thread); i++ {
+	// Between the two reads a sentence that waited may go out, or its turn may end.
+	for range 2 {
+		// While its end is being recorded, half of it reads like a turn that broke off.
+		for i := 0; i < 250 && ctx.Err() == nil && isEnding(h, thread); i++ {
 			time.Sleep(20 * time.Millisecond)
 		}
 		list, err := h.store.LiveTurns(ctx, thread)
@@ -109,10 +111,14 @@ func openTurn(ctx context.Context, h *Hub, thread domain.ThreadID, turn domain.M
 				return d, true, nil
 			}
 		}
-		if err != nil || i >= 250 || !isEnding(h, thread) {
-			return d, false, err
+		if err == nil {
+			d.Item.SessionID, err = waitsAgain(ctx, h, thread, turn)
+		}
+		if err != nil || d.Item.SessionID != "" {
+			return d, err == nil, err
 		}
 	}
+	return d, false, nil
 }
 
 // endedUnseen tells whether a turn ended before its card was there to hear of
@@ -138,7 +144,7 @@ func howItEnded(ctx context.Context, h *Hub, turn domain.Message, group bool) (t
 	if errors.Is(err, sql.ErrNoRows) {
 		return say.T(feishuNeverStarted), FeishuTurnStateFailed
 	}
-	_, answer, _ := answerTo(ctx, h, turn)
+	_, answer, half, _ := answerTo(ctx, h, turn)
 	switch {
 	case status == "interrupted" && answer != "":
 		return closeMarkdownFences(answer) + "\n\n> " + say.T("已停止。"), FeishuTurnStateCanceled
@@ -149,7 +155,7 @@ func howItEnded(ctx context.Context, h *Hub, turn domain.Message, group bool) (t
 	case status == "failed":
 		why, next, _ := stopWords(status, message)
 		return say.T("没做完：%s。%s。", why, fmt.Sprintf(next, say.T("打开对话"))), FeishuTurnStateFailed
-	case answer != "":
+	case answer != "" && !half:
 		return answer, ""
 	case status == "done":
 		return say.T("已完成。"), ""
@@ -259,11 +265,20 @@ func (m *feishuLiveManager) resume(ctx context.Context, client FeishuRichClient,
 		return
 	}
 	t := m.reopen(ctx, client, row, p, SendResult{SessionID: sess.ID, NodeName: nodeLabel(ctx, m.hub, sess.NodeID), Harness: sess.Harness, Model: sess.Model})
-	_, t.finalText, _ = answerTo(ctx, m.hub, domain.Message{ID: p.Shown.Turn, ThreadID: row.ThreadID})
+	if p.Shown.Message == "" {
+		// The last Hub may have gone before it could note its card. Feishu would
+		// take the next one under that number for the same, and not show it.
+		t.opts.Again = -int(m.hub.now().UnixMilli())
+	}
 	m.mu.Lock()
 	m.turns = append(m.turns, t)
+	t.mu.Lock() // it hears everything from here on, but after what is read now
+	defer t.mu.Unlock()
 	m.wg.Go(func() { m.runTurn(t) })
 	m.mu.Unlock()
+	t.said, t.finalText, _, _ = answerTo(ctx, m.hub, domain.Message{ID: p.Shown.Turn, ThreadID: row.ThreadID})
+	saying, _ := m.hub.store.OpenDraft(ctx, row.ThreadID, session)
+	t.draft, t.revision, t.snap.Markdown = saying.ID, saying.Revision, strings.TrimSpace(t.finalText+"\n\n"+saying.Text)
 }
 
 // settle writes the last words of a turn where the owner saw it going on. When
@@ -274,6 +289,7 @@ func (m *feishuLiveManager) settle(ctx context.Context, client FeishuRichClient,
 	}
 	t := m.reopen(ctx, client, row, p, SendResult{})
 	defer t.cancel()
+	_, t.snap.Markdown, _, _ = answerTo(ctx, m.hub, domain.Message{ID: p.Shown.Turn, ThreadID: row.ThreadID}) // stays above why it failed
 	t.end(p.Text, p.Shown.State)
 	return m.finalizeTurn(ctx, t)
 }

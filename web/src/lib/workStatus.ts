@@ -55,7 +55,7 @@ export function missionDisplay(m: MissionInfo, status?: ProgressSnapshot) {
       : isIn("doing")
         ? t`正在做`
         : isIn("replied")
-          ? t`已回复`
+          ? t`有结果，等你看`
           : isIn("idle")
             ? t`待开始`
             : stateName(m.Status);

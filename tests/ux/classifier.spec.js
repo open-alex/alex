@@ -58,7 +58,8 @@ for (const width of [390, 1440]) {
     await capture(page, "after-reload");
     await page.keyboard.press("Escape");
     await page.goto("/");
-    await expect(page.locator("main").getByRole("link", { name: "my-local-model" })).toBeVisible();
+    await expect(page.locator('main a[href="/models"]').getByTitle("my-local-model")).toHaveText("已开启");
+    await expect(page.locator("main")).not.toContainText(/my-local-model|缓存/);
   });
 }
 
@@ -96,6 +97,8 @@ for (const entry of ["local", "domain"]) {
       await ask.getByRole("button", { name: "接着说「整理值班手册」" }).click();
       await expect(page).toHaveURL(work);
       await expect(reply(page, "再加一节交接")).toBeVisible();
+      await expect(page.locator("main").getByText("你指定的", { exact: true })).toBeVisible();
+      await expect(page.locator("main")).not.toContainText("放在这里");
       await page.goto("/");
       await expect(page.locator("[data-route-question]")).toHaveCount(0);
     });
@@ -136,6 +139,11 @@ for (const entry of ["local", "domain"]) {
       const work = page.url();
       await say(page, "停一下");
       await expect(banner(page)).toContainText("停的是「整理值班手册");
+      await expect(banner(page)).toContainText("你说：停一下");
+      await expect(banner(page)).not.toContainText(/test-model|%/);
+      await expect(page.locator("main")).toContainText("现在没有要你批准的操作");
+      await expect(page.locator("main")).not.toContainText(/test-model|缓存|工具审批|Trigger/);
+      await expect(page.locator('main a[href="/models"]').getByTitle("test-model")).toHaveText("已开启");
       await capture(page, "stopped");
       await page.goto(work);
       await expect(button(page, "中断执行")).toHaveCount(0);
@@ -188,7 +196,8 @@ for (const entry of ["local", "domain"]) {
       await say(page, "把日期补全");
       await expect(page).toHaveURL(wrong);
       await expect(reply(page, "把日期补全")).toBeVisible();
-      await expect(page.getByText("test-model 判断放在这里")).toBeVisible();
+      await expect(page.getByText("Alex 放在这里")).toHaveAttribute("title", "test-model 判断");
+      await expect(page.locator("main")).not.toContainText("test-model");
       await button(page, "改到别的对话").last().click();
       const menu = page.getByRole("dialog", { name: "这句话该去哪儿" });
       await expect(menu).toHaveCSS("opacity", "1");

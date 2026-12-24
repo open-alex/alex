@@ -1,6 +1,6 @@
 import { locale } from "@/i18n";
 import { t } from "@lingui/core/macro";
-import type { ThreadInfo, ToolRunSummary } from "@/api/client";
+import type { ApprovalInfo, ThreadInfo, ToolRunSummary } from "@/api/client";
 import { stripAlexDelta } from "@/components/brand/ProductLogo";
 
 /** Strips <alex_delta> blocks, stray inline markdown backticks & formatting noise from titles. */
@@ -83,6 +83,17 @@ export function groupThreadsByRecency(threads: ThreadInfo[]): ThreadGroup[] {
   return out;
 }
 
+/** Only what reads as JSON is called that. "[ok] done" begins like it, too. */
+export function isJson(text: string): boolean {
+  if (!/^\s*[{[]/.test(text)) return false;
+  try {
+    JSON.parse(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function formatDurationMs(ms?: number): string {
   if (!ms || ms <= 0) return "";
   if (ms < 1000) return `${Math.round(ms)}ms`;
@@ -92,6 +103,49 @@ export function formatDurationMs(ms?: number): string {
   return sec > 0 ? `${min}m${sec}s` : `${min}m`;
 }
 
+/**
+ * What the owner was asked about these steps, and what came of it. A request
+ * does not name its step. It was open while the request stood, and is the one
+ * with the same command, or else the first to end once that was settled.
+ */
+export function withDecisions(runs: ToolRunSummary[], approvals: ApprovalInfo[]): ToolRunSummary[] {
+  const steps = runs.map((r) => ({ ...r }));
+  for (const a of approvals) {
+    const asked = Date.parse(a.CreatedAt), settled = Date.parse(a.ResolvedAt ?? "") || Date.now();
+    const ended = (r: ToolRunSummary) => Date.parse(r.completed_at ?? "") || Number.MAX_VALUE;
+    const command = askedCommand(a.Payload);
+    const named = (r: ToolRunSummary) => Number(!!r.target && command.startsWith(r.target.slice(0, 80)));
+    const [step] = steps
+      .filter((r) => (r.session_id ?? a.SessionID) === a.SessionID && r.kind !== "thinking" && Date.parse(r.started_at ?? "") <= asked && ended(r) >= settled)
+      .sort((x, y) => named(y) - named(x) || ended(x) - ended(y));
+    if (!step) continue;
+    step.waited = [...(step.waited ?? []), [asked, settled]];
+    if (a.Status === "pending") step.status = "asking";
+    else if (a.Status !== "approved") step.status = a.Resolver === "stopped" ? "interrupted" : "denied";
+  }
+  return steps;
+}
+
+function askedCommand(payload: string): string {
+  try {
+    const body = JSON.parse(payload) as { command?: unknown; args?: { command?: unknown } };
+    return String(body.command ?? body.args?.command ?? "");
+  } catch {
+    return "";
+  }
+}
+
+/** How long steps stood waiting for the owner. What stood at the same time counts once. */
+export function computeWaitedMs(steps: ToolRunSummary[]): number {
+  let total = 0, until = 0;
+  for (const [from, to] of steps.flatMap((s) => s.waited ?? []).sort((a, b) => a[0] - b[0])) {
+    total += Math.max(0, to - Math.max(from, until));
+    until = Math.max(until, to);
+  }
+  return total;
+}
+
+/** How long steps took, without the time they waited for the owner. */
 export function computeTurnDurationMs(steps: ToolRunSummary[]): number {
   let minStart = Number.POSITIVE_INFINITY;
   let maxEnd = 0;
@@ -106,7 +160,7 @@ export function computeTurnDurationMs(steps: ToolRunSummary[]): number {
     }
   }
   if (Number.isFinite(minStart) && maxEnd > minStart) {
-    return maxEnd - minStart;
+    return Math.max(1, maxEnd - minStart - computeWaitedMs(steps));
   }
   return steps.reduce((sum, s) => sum + (s.duration_ms ?? 0), 0);
 }

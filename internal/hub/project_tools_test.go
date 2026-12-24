@@ -207,3 +207,38 @@ func TestRecognitionOwnerScope(t *testing.T) {
 		t.Fatal("rejected recognition changed a project")
 	}
 }
+
+// Claude may have answered before, while a command was running. Its last answer
+// is the suggestion. One within other words may be quoted.
+func TestProjectAnswerIsTheLastOne(t *testing.T) {
+	const words = "我先看一遍清单。"
+	h, mac := ownerDesk(t)
+	inv := repositoryState{Nodes: []repositoryNode{{Node: "a", Data: protocol.RepositoryInventory{Copies: []protocol.RepositoryIdentity{{Path: "/demo/first", Main: "/demo/first", Remote: "example.invalid/org/first", DiscoveryOnly: true}}}}}}
+	if err := h.saveRepoState(t.Context(), &inv); err != nil {
+		t.Fatal(err)
+	}
+	id := inv.groups()[0].ID
+	object := `{"primary_id":"` + id + `","reasons":{"` + id + `":"名称相同"}}`
+	fenced := "```json\n" + object + "\n```"
+	for i, c := range []struct {
+		answers []string
+		read    bool
+	}{
+		{[]string{object}, true}, {[]string{fenced}, true}, {[]string{words, object}, true}, {[]string{words, fenced}, true},
+		{[]string{words + "\n\n" + object}, false}, {[]string{object, words}, false},
+	} {
+		res := chat(t, h, "认一下仓库", map[string]string{"harness": "cc"})
+		run := mac.dispatched(i + 1)
+		h.mu.Lock()
+		in := h.turnPrompt[run.SessionID]
+		in.extensionOwner, in.recognition = true, &projectRecognition{Name: "First", Revision: inv.Revision}
+		h.turnPrompt[run.SessionID] = in
+		h.mu.Unlock()
+		text := strings.Join(c.answers, "\n\n")
+		mac.event(run.SessionID, protocol.EventAssistantMessage, ending(run, map[string]any{"text": text, "last_answer": len(c.answers[len(c.answers)-1])}))
+		if got := openThread(t, h, res.ThreadID).said(); strings.Contains(got, "名称相同") != c.read || strings.Contains(got, "没有收到可核对的仓库关联依据") == c.read {
+			t.Errorf("%q\nwas read as %s", c.answers, got)
+		}
+		mac.done(run)
+	}
+}
