@@ -152,7 +152,7 @@ for (const width of [390, 1440]) {
 test("过一会儿提醒我：到点说一句就算办完，再问还记得前面说的", async ({ page, request }) => {
   const words = "先帮猫起名叫年糕，过一会儿再提醒我喂药";
   await say(page, asks(words, "wait", { until: "time", seconds: 1, then: "给猫喂药", answer_only: true }));
-  await expect(page.locator("[data-owner-receipt]")).toHaveText(/^\d\d:\d\d 提醒你：给猫喂药/);
+  await expect(page.locator("[data-owner-receipt]")).toHaveText(/^(\d\d-\d\d )?\d\d:\d\d 提醒你：给猫喂药/);
   await expect(page.getByText(/^到点了。/)).toBeVisible({ timeout: 25000 });
   const progress = () => read(request, "progress");
   await expect.poll(async () => (await progress()).done?.map((done) => done.title.startsWith(words))).toEqual([true]);
@@ -171,7 +171,7 @@ test("过一会儿提醒我：到点说一句就算办完，再问还记得前�
 test("提醒还没到点：停掉这一轮、又说一件要负责到底的事，提醒都还在；第二条提醒登记不上就明说", async ({ page, request }) => {
   const receipts = page.locator("[data-owner-receipt]");
   await say(page, asks("一小时后提醒我喂药，再把日志整理了", "wait", { until: "time", seconds: 3600, then: "给猫喂药", answer_only: true }) + " [FAKE:SLOW]");
-  await expect(receipts).toHaveText(/^\d\d:\d\d 提醒你：给猫喂药/);
+  await expect(receipts).toHaveText(/^(\d\d-\d\d )?\d\d:\d\d 提醒你：给猫喂药/); // after eleven at night it is tomorrow
   await button(page, "中断执行").click();
   const still = /\d\d:\d\d 的提醒还在，不要了就说一声。/;
   await expect(page.getByText(/^已停止。/).filter({ hasText: still })).toBeVisible();

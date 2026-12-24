@@ -250,6 +250,7 @@ func TestFeishuRetryWaitsForWhatGoesOn(t *testing.T) {
 	if !strings.HasPrefix(again.UserPrompt, "整理值班手册") {
 		t.Fatalf("sent %q", again.UserPrompt)
 	}
+	d.reads("om_card", "OnIt", "") // no real answer comes before the card says that it began
 	d.mac.answers(again, "手册分三章")
 	d.reads("om_card", "DONE", "手册分三章")
 	d.goesOnAfter(3)
