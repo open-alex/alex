@@ -267,8 +267,10 @@ func (h *Hub) recordProjectResult(ctx context.Context, mid domain.MissionID, c s
 		case r.Status == "moved":
 			u.Why, u.Look = say.T("检查期间文件一直在变，先不再自动检查。"), true
 		case len(r.Ask) > 0:
-			u.Hold, u.Ask = store.HoldAsk, r.Ask
-			u.Why = say.T("%s：%s。", summary, namesWithOwner(ctx, h, mid, u, r.Ask))
+			u.Hold, u.Ask, u.Raised = store.HoldAsk, r.Ask, true
+			if u.Why = say.T("%s。", summary); !r.Named {
+				u.Why = say.T("%s：%s。", summary, namesWithOwner(ctx, h, mid, u, r.Ask))
+			}
 		}
 		q.Step = "check"
 		c.Rest(now, fresh)

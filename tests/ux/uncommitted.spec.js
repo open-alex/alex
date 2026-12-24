@@ -20,6 +20,8 @@ console.log(JSON.stringify({type:"system",subtype:"init",session_id:"native-qa"}
 if(act.goal) ask({action:"goal",goal:act.goal});
 if(act.confirm) ask({action:"confirm_done",generation:fs.readFileSync(0,"utf8").match(/confirm_done，generation 填 (\\w+)/)[1]});
 if(act.write) fs.writeFileSync("calc.go",act.write);
+if(act.drops) fs.rmSync(act.drops);
+if(act.back) fs.writeFileSync(act.back,"package qa\\n\\n// 重写过\\n");
 if(act.secret) {fs.writeFileSync(act.secret,"x");fs.chmodSync(act.secret,0);}
 if(act.fails) {console.log(JSON.stringify({type:"result",is_error:true,api_error_status:500,terminal_reason:"api_error",result:"API Error: 500 upstream"}));process.exit(1);}
 if(act.hangs) setTimeout(()=>{},120000);
@@ -310,6 +312,25 @@ test("检查时本人又改了同一个文件，先问一声再提交", async ({
   await card.getByRole("button", { name: "检查并提交" }).click();
   await expect(card).toContainText("没有推送（calc.go）", { timeout: 180_000 });
   expect(repo.git("show", "HEAD:calc.go")).toContain("本人写的");
+});
+
+test("删掉的文件先问一声，写回来以后不再问，照常提交", async ({ page, repo }) => {
+  test.setTimeout(240_000);
+  await writeFile(join(repo.path, "help.go"), "package qa\n");
+  repo.git("add", "help.go");
+  repo.git("commit", "-qm", "help");
+  await host(page, repo);
+  const before = repo.head(), card = waiting(page);
+  await repo.plan({ write: calc(42), drops: "help.go", says: "改好了" });
+  await say(page, "把计算结果改对");
+  await expect(card).toContainText("删掉了 help.go。", { timeout: 90_000 });
+  await expect(page.getByText("删掉了 help.go。要一起提交，回「检查并提交」；不要的话，说说怎么处理它们。").first()).toBeVisible();
+  expect(repo.head()).toBe(before);
+  await repo.plan({ back: "help.go", says: "写回来了" });
+  await say(page, "help.go 还要用，重写一个");
+  await expect.poll(repo.head, { timeout: 90_000 }).not.toBe(before);
+  expect(repo.git("diff", "--name-status", before, "HEAD")).toBe("M\tcalc.go\nM\thelp.go");
+  await expect(card).toHaveCount(0, { timeout: 20_000 });
 });
 
 test("分支移不动时本人的暂存区不变，下次提交只有他自己的文件", async ({ page, repo }) => {

@@ -390,9 +390,18 @@ func TestACheckAsksBeforeItTakesMoreThanAnEdit(t *testing.T) {
 	git("add", "keep.go")
 	put(t, repo, "keep.go", "package check\n\n// first\n// second\n")
 
+	if err := os.Symlink("result.go", filepath.Join(repo, "also.go")); err != nil {
+		t.Fatal(err)
+	}
 	r := jobEnds(t, d, changeNow(t, d, repo))
-	if r.Status != "review" || !slices.Equal(r.Ask, []string{"old.go"}) {
-		t.Fatalf("a deletion went by: %+v", r)
+	if r.Status != "review" || !slices.Equal(r.Ask, []string{"old.go", "also.go"}) || !r.Named || r.Summary != "删掉了 old.go；also.go 是个链接，不是普通文件" {
+		t.Fatalf("a deletion and a link went by: %+v", r)
+	}
+	if err := os.Remove(filepath.Join(repo, "also.go")); err != nil {
+		t.Fatal(err)
+	}
+	if r = jobEnds(t, d, changeNow(t, d, repo)); r.Summary != "删掉了 old.go" {
+		t.Fatalf("it says %q", r.Summary)
 	}
 	r = jobEnds(t, d, changeNow(t, d, repo, "old.go"))
 	if r.Status != "review" || !slices.Equal(r.Ask, []string{"keep.go"}) {

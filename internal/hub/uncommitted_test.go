@@ -662,6 +662,68 @@ func TestFilesOfOthersGoAlongOnlyWithTheOwnersWord(t *testing.T) {
 	}
 }
 
+// A file is gone after a turn, and the owner is asked whether that is to be committed.
+// Once it is there again, by whoever that was, there is nothing left to ask him.
+func TestADeletionThatIsNoneAnyMore(t *testing.T) {
+	const asked = "删掉了 title.go。要一起提交，回「检查并提交」"
+	gone := func(t *testing.T) (*site, domain.ThreadID, domain.MissionID) {
+		t.Parallel()
+		s := newSite(t)
+		s.checks("passed")
+		tid, mid, turn := s.goal("登录页你盯到上线", "登录页上线")
+		s.edit("login.go", "2")
+		s.edit("title.go", "")
+		s.ends(turn, "done")
+		s.wants(mid, "等你", "review", "删掉了 title.go。")
+		if told := toldIn(t, s.h, tid); len(told) != 1 || !strings.Contains(told[0], asked) {
+			t.Fatalf("说了 %q", told)
+		}
+		return s, tid, mid
+	}
+	t.Run("写了新的", func(t *testing.T) {
+		s, tid, mid := gone(t)
+		turn := s.turn(tid, "标题那个文件重新写一个")
+		s.edit("title.go", "新写的")
+		s.ends(turn, "done")
+		s.wants(mid, "等你", "confirm", "没有推送（login.go、title.go）")
+	})
+	t.Run("恢复成原来的", func(t *testing.T) {
+		s, tid, mid := gone(t)
+		turn := s.turn(tid, "标题那个文件别删")
+		s.edit("title.go", "1")
+		s.ends(turn, "done")
+		s.wants(mid, "等你", "confirm", "没有推送（login.go）")
+	})
+	t.Run("改的是别的，删除还要问", func(t *testing.T) {
+		s, tid, mid := gone(t)
+		turn := s.turn(tid, "登录页再改一处")
+		s.edit("login.go", "3")
+		s.ends(turn, "done")
+		s.wants(mid, "等你", "review", "删掉了 title.go。")
+		s.says(tid, "检查并提交", nil)
+		s.wants(mid, "等你", "confirm", "没有推送（login.go、title.go）")
+	})
+	t.Run("只问一句，还是要问", func(t *testing.T) {
+		s, tid, mid := gone(t)
+		s.ends(s.turn(tid, "为什么删"), "done")
+		s.wants(mid, "等你", "review", "删掉了 title.go。")
+		if len(s.took) > 0 {
+			t.Fatalf("没问就提交了 %v", s.took)
+		}
+	})
+	t.Run("写回来的里面有本人的话", func(t *testing.T) {
+		s, tid, mid := gone(t)
+		s.edit("title.go", "本人自己又写了一个")
+		turn := s.turn(tid, "登录页再改一处")
+		s.edit("login.go", "3")
+		s.ends(turn, "done")
+		s.wants(mid, "等你", "review", "这件事改完以后，title.go 又被改过，那部分不是这件事改的。")
+		if len(s.took) > 0 {
+			t.Fatalf("没问就提交了 %v", s.took)
+		}
+	})
+}
+
 // Another goal does not take back what was changed for the last one.
 func TestAnotherGoalLeavesTheCheckAlone(t *testing.T) {
 	s := newSite(t)

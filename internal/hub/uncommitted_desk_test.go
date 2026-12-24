@@ -230,13 +230,17 @@ func (s *site) job(q protocol.ProjectJob) protocol.ProjectResult {
 		s.at[commit] = maps.Clone(s.committed)
 		return keep(protocol.ProjectResult{Status: "passed", Summary: "已提交", Commit: commit, BinaryHash: strings.Repeat("b", 64)})
 	}
-	var others []string
+	var others, gone []string
 	for _, name := range was.differs(s.committed) {
 		if !slices.Contains(own, name) {
 			others = append(others, name)
+		} else if was[name] == "" && !slices.Contains(q.Agreed, name) {
+			gone = append(gone, name)
 		}
 	}
 	switch {
+	case len(gone) > 0:
+		return keep(protocol.ProjectResult{Status: "review", Summary: "删掉了 " + strings.Join(gone, "、"), Ask: gone, Named: true})
 	case s.verdict == "":
 		return protocol.ProjectResult{Status: "running"}
 	case s.verdict == "passed" && slices.Contains(others, s.needs):

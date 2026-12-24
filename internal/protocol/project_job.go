@@ -63,5 +63,6 @@ type ProjectResult struct {
 	Summary    string   `json:"summary"`
 	Commit     string   `json:"commit,omitempty"`
 	BinaryHash string   `json:"binary_hash,omitempty"`
-	Ask        []string `json:"ask,omitempty"` // files the owner has to agree to first
+	Ask        []string `json:"ask,omitempty"`   // files the owner has to agree to first
+	Named      bool     `json:"named,omitempty"` // and the summary says which
 }

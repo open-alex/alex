@@ -30,6 +30,7 @@ type Uncommitted struct {
 	Why      string                 `json:"why,omitempty"`    // the same for the owner
 	Look     bool                   `json:"look,omitempty"`   // they may be different by now, so look first
 	Ask      []string               `json:"ask,omitempty"`    // files that are committed only if the owner says so
+	Raised   bool                   `json:"raised,omitempty"` // by the check, for what these files were then. It asks again if that still holds
 	Later    []string               `json:"later,omitempty"`  // of these, the ones that were written to while no turn ran
 	Agreed   []string               `json:"agreed,omitempty"` // he has
 
@@ -189,7 +190,12 @@ func (c *MissionControl) See(node domain.NodeID, r protocol.ProjectReport, unsur
 		was.Agreed = without(was.Agreed, mixed)
 	}
 	next.Agreed = without(within(was.Agreed, f.Left), union(f.Taken, later, back))
-	next.Ask = without(union(mixed, within(f.Staged, next.Files), asked, newer, later), union(next.Agreed, back))
+	doubt := without(union(mixed, within(f.Staged, next.Files), newer, later), union(next.Agreed, back))
+	other := func(name string) bool { seen := was.Marks[name]; return seen != "" && f.LeftAs[name] != seen }
+	if was.Raised && (len(doubt) > 0 || len(asked) < len(was.Ask) || slices.ContainsFunc(asked, other)) {
+		asked, next.Raised, next.Why = nil, false, ""
+	}
+	next.Ask = without(union(doubt, asked), union(next.Agreed, back))
 	next.Later = without(within(union(was.Later, later), next.Ask), f.Taken)
 	next.Marks = map[string]string{}
 	for _, name := range union(next.Files, next.Agreed) {
@@ -251,7 +257,7 @@ func (u *Uncommitted) Mixed() bool { return len(u.Ask) > 0 || u.Change.DirtyStar
 // without a name, and as long as nobody has looked he has not heard one.
 func (u *Uncommitted) Agree() {
 	if u.Hold == HoldAsk && (!u.Unnamed || !u.Look) {
-		u.Agreed, u.Ask, u.Change.DirtyStart = union(u.Agreed, u.Ask), nil, false
+		u.Agreed, u.Ask, u.Raised, u.Change.DirtyStart = union(u.Agreed, u.Ask), nil, false, false
 	}
 }
 
