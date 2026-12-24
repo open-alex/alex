@@ -217,6 +217,7 @@
   "主仓库现在不在任何分支上，合进去的提交会没有着落。先切到一个分支再合并": "The main repository is not on a branch, so merged commits would belong to none. Switch to a branch before you merge",
   "主仓库里已经写进去 %s，用 git -C %s stash -u 可以把它们收起来": "%s was already written to the main repository. git -C %s stash -u puts that away",
   "主仓库里有 Git 没有管的 %s，合并会盖掉它们。先挪走或改名再合并": "The main repository has %s, which Git does not track and the merge would overwrite. Move or rename them before you merge",
+  "主仓库里没有检出 %s，没提交的改动带不过去。先在对话的目录里提交（要用 git add --sparse），再合并": "%s is not checked out in the main repository, so what is not committed cannot be taken there. Commit it in the directory of the conversation first (this takes git add --sparse), then merge",
   "主仓库里还有没提交的改动，先提交好再合并": "The main repository has uncommitted changes. Commit them before you merge",
   "主目录里另一条对话正在做，等它做完再合并": "Another conversation is working in the main directory. Merge once it is done",
   "之前在 %s 上的那一轮%s": "The earlier turn on %s: %s",

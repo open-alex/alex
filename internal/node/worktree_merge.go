@@ -648,6 +648,11 @@ func MergeWorktree(ctx context.Context, rec WorktreeRecord, keep bool, agreed st
 			return res, say.Errorf("%s 是目录里的另一个仓库，它的改动没法一起合并，先在对话的目录里提交或挪走", c.Path)
 		}
 	}
+	if names, err := repo.notCheckedOut(ctx, loose); err != nil {
+		return res, err
+	} else if len(names) > 0 {
+		return res, say.Errorf("主仓库里没有检出 %s，没提交的改动带不过去。先在对话的目录里提交（要用 git add --sparse），再合并", someFiles(names))
+	}
 	incoming, err := live.changed(ctx, base, tree)
 	if err != nil {
 		return res, err
@@ -802,6 +807,21 @@ func mergeCommits(ctx context.Context, repo gitDir, head string) error {
 		return say.Errorf("%s 两边都改过，合不到一起。%s", someFiles(both), repo.leftBy(ctx))
 	}
 	return say.Errorf("提交合不进去。%s：%w", repo.leftBy(ctx), err)
+}
+
+// notCheckedOut lists the changed files that Git has here, and the disk does not.
+func (g gitDir) notCheckedOut(ctx context.Context, changes []Change) ([]string, error) {
+	var names []string
+	for _, c := range changes {
+		if _, err := os.Lstat(filepath.Join(g.root, c.Path)); c.Was.Blob != "" && absent(err) {
+			names = append(names, c.Path)
+		}
+	}
+	if len(names) == 0 {
+		return nil, nil
+	}
+	g.flags = append(slices.Clip(g.flags), "--literal-pathspecs")
+	return g.list(ctx, slices.Concat([]string{"ls-files", "-z", "--"}, names)...)
 }
 
 func applyPatch(ctx context.Context, repo gitDir, patch []byte, flags ...string) error {

@@ -227,6 +227,77 @@ func TestTurnInAPartialCloneFetchesNothing(t *testing.T) {
 	}
 }
 
+const sparse = "mkdir in far; echo x > in/x; echo old > far/plan.md; echo two > far/two; git add -A; git commit -qm start; git sparse-checkout set in"
+
+// In a sparse checkout git add passes over what is there and should not be, and
+// fails on a new file. What a turn did to them is its work all the same.
+func TestTurnOutsideOfASparseCheckout(t *testing.T) {
+	t.Parallel()
+	r, git := newChangesRig(t)
+	sh(t, r.repo, identity+sparse+"; mkdir far; echo mine > far/mine.md")
+	for script, changes := range map[string][]string{
+		"echo work > far/plan.md": {"modified far/plan.md +1 -1"},
+		"echo work > far/new.md":  {"added far/new.md +1 -0"},
+		"echo work > far/plan.md; echo work > far/new.md; echo y >> in/x; rm mine.txt": {"added far/new.md +1 -0", "deleted mine.txt +0 -1", "modified far/plan.md +1 -1", "modified in/x +1 -0"},
+	} {
+		r.turn(script)
+		r.wantFiles(changes...)
+		var names []string
+		for _, c := range changes {
+			names = append(names, strings.Fields(c)[1])
+		}
+		slices.Sort(names)
+		r.wantUndone(names...)
+		if got := git("status", "--porcelain"); got != "?? far/mine.md" {
+			t.Errorf("after %s is undone: %q", script, got)
+		}
+		r.wantText("far/mine.md", "mine\n")
+	}
+}
+
+func TestMergeOfWorkOutsideOfASparseCheckout(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		own, repo, file string
+		refused         bool
+	}{
+		"an edit":           {own: "echo work > far/plan.md", file: "far/plan.md", refused: true},
+		"an edit, and more": {own: "echo y > in/y; git add in/y; git commit -qm y; echo work > far/plan.md; echo z > in/z", file: "far/plan.md", refused: true},
+		"an edit of what the owner has checked out": {own: "echo work > far/plan.md", repo: "git sparse-checkout disable", file: "far/plan.md"},
+		"a new file": {own: "echo work > far/new.md", file: "far/new.md"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			o := newOwnDir(t, sparse+"; echo z > z; ")
+			o.own("mkdir far; " + c.own)
+			o.repo(c.repo)
+			if diff, err := DiffWorktree(t.Context(), o.WorktreeRecord); err != nil || !strings.Contains(fmt.Sprint(diff.Files), "{"+c.file+" ") {
+				t.Fatalf("shows %+v, %v", diff.Files, err)
+			}
+			before := look(t, o.RepoRoot)
+			res, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, "")
+			if c.refused {
+				if err == nil || !strings.Contains(err.Error(), "主仓库里没有检出 "+c.file+"，") || !isDir(o.WorktreePath) {
+					t.Fatalf("%+v, %v", res, err)
+				}
+				wantOnly(t, nil, before, look(t, o.RepoRoot), nil)
+				o.own("git add --sparse -A; git commit -qm work")
+				res, err = MergeWorktree(t.Context(), o.WorktreeRecord, false, "")
+			}
+			if err != nil || !res.Cleaned {
+				t.Fatalf("%+v, %v", res, err)
+			}
+			got, err := os.ReadFile(filepath.Join(o.RepoRoot, c.file)) // #nosec G304 -- of the test
+			if c.refused {
+				got, err = gitRunBytes(t.Context(), o.RepoRoot, "show", "HEAD:"+c.file)
+			}
+			if string(got) != "work\n" {
+				t.Fatalf("the owner has %q, %v", got, err)
+			}
+		})
+	}
+}
+
 func TestChangesOfWorkDoneInTheRepositoryItself(t *testing.T) {
 	t.Parallel()
 	r, git := newChangesRig(t)
