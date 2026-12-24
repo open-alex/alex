@@ -119,6 +119,33 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
         await expect.poll(async () => (await told(request)).flat()).toContain("继续");
         await expect(box(page)).toHaveValue("继续把日期补全");
       });
+
+      test(`${where}：请求一直挂着，不会一直写正在交出去，到时写没等到回音，问到了就算送到，只做一遍`, async ({ page, request }) => {
+        // 真等是半分钟以内，这里快十倍。
+        await page.addInitScript(() => {
+          const real = AbortSignal.timeout.bind(AbortSignal);
+          AbortSignal.timeout = (ms) => real(ms > 20_000 && ms < 30_000 ? ms / 10 : ms);
+        });
+        await at(page, request);
+        const asked = [];
+        page.on("request", (r) => /\/chat\/said\//.test(r.url()) && asked.push(r.url().split("/").pop()));
+        await page.route(SEND, async (r) => { await r.fetch(); }, { times: 1 }); // 送到了，连接却一直挂着
+        await page.route("**/api/v1/chat/said/**", () => {}, { times: 1 }); // 头一次问也挂着
+        const sent = page.waitForRequest(SEND);
+        await box(page).fill("把发布说明发出去");
+        await press(page);
+        const { external_msg_id } = (await sent).postDataJSON();
+        await expect(going(page)).toContainText(where === "首页" ? "「把发布说明发出去」" : "正在交出去「把发布说明发出去」");
+        await expect(going(page)).toContainText("没等到回音，不知道送到没有「把发布说明发出去」");
+        await expect(box(page)).toHaveValue("");
+        await expect(going(page)).toHaveCount(0);
+        await expect(box(page)).toHaveValue("");
+        await expect(page.getByText("没送到：")).toHaveCount(0);
+        expect(new Set(asked)).toEqual(new Set([external_msg_id]));
+        if (where === "首页") await expect(page.locator("[data-route-banner]")).toContainText("刚才断开了一会儿，这句已经送到。");
+        else await expect(said(page)).toHaveText(["先开一条", "把发布说明发出去"]);
+        expect((await told(request)).flat().sort()).toEqual(["把发布说明发出去", ...(where === "首页" ? [] : ["先开一条"])].sort());
+      });
     }
 
     test("新对话说完第一句接着写，写的字、附件连同还在传的都跟过去，读详情再慢也不断，按了就在同一条里排上", async ({ page, request }) => {
