@@ -175,7 +175,7 @@ test.describe("从域名", () => {
     await expect(lane(page, "owner")).toHaveCount(0);
   });
 
-  test("设备看不清目录里有哪些改动时写明原因，处理好以后接着检查和提交", async ({ page, repo }) => {
+  test("设备看不清目录里有哪些改动时写明原因，处理好以后列出文件先问一声再提交", async ({ page, repo }) => {
     test.setTimeout(420_000);
     await host(page, repo);
     const before = repo.head();
@@ -189,9 +189,26 @@ test.describe("从域名", () => {
     await expect(page.getByText("看不清项目目录里有哪些改动")).toHaveCount(3); // in the list, on the card, and once in the conversation
     expect(repo.head()).toBe(before);
 
+    await writeFile(join(repo.path, "notes.md"), "本人写到一半\n"); // nobody can tell afterwards whose it is
     await rm(join(repo.path, "sub"), { recursive: true });
-    await expect(card).toContainText("没有推送（calc.go）", { timeout: 200_000 }); // nobody has to say anything
-    expect(repo.git("diff", "--name-only", before, "HEAD")).toBe("calc.go");
+    await bothWidths(page, "in-doubt", card, () => expect(card).toContainText("分不清 calc.go、notes.md 是谁改的，先不检查也不提交", { timeout: 200_000 }));
+    expect(repo.head()).toBe(before);
+    await card.getByRole("button", { name: "检查并提交" }).click();
+    await expect(card).toContainText("没有推送（calc.go、notes.md）", { timeout: 200_000 });
+  });
+
+  test("模型出错中断后让它检查并提交，页面跟着检查结果走", async ({ page, repo }) => {
+    test.setTimeout(240_000);
+    await host(page, repo);
+    await repo.plan({ goal: "计算结果改对", write: calc(42), fails: true });
+    await say(page, "把计算结果改对，你盯到做完");
+    const card = waiting(page);
+    await expect(card).toContainText("没做完：模型服务出错", { timeout: 60_000 });
+    await card.getByRole("button", { name: "检查并提交" }).click();
+    await expect(card).toContainText("检查通过，已提交到", { timeout: 120_000 });
+    await bothWidths(page, "after-failure", card, () => expect(page.getByText("没做完：")).toHaveCount(0));
+    await page.goto("/progress");
+    await expect(lane(page, "owner")).toContainText("检查通过，已提交到");
   });
 });
 

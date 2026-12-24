@@ -124,7 +124,6 @@ func (h *Hub) reconcileSingleOrphan(ctx context.Context, sess domain.Session, re
 		for _, next := range h.slots.Complete(sess.NodeID, sess.ID) {
 			h.dispatchPromoted(ctx, next)
 		}
-		content = then(content, noteLost(ctx, h, th, sess))
 		_, _ = h.store.AppendMessage(ctx, domain.Message{
 			ChatID:     th.ChatID,
 			ThreadID:   th.ID,
@@ -135,6 +134,7 @@ func (h *Hub) reconcileSingleOrphan(ctx context.Context, sess domain.Session, re
 			Content:    content,
 		})
 		closeFeishuTurn(ctx, h, th.ID, sess.ID, "", say.T(feishuResultUnknown), say.T(feishuGroupResultUnknown))
+		noteLost(ctx, h, th, sess)
 	}
 	retireApprovals(ctx, h, sess.ID, domain.SessionOutcomeUnknown)
 	h.bus.Publish("session.reconciled", map[string]any{

@@ -53,6 +53,8 @@ func TestSeeingWhatLiesInACheckout(t *testing.T) {
 		{"他提交了又写，这一轮再改", own("a", ""), files{Head: "c1", Found: list("a"), Made: list("a"), Left: list("a"), Taken: list("a")}, true, "", "a/a/"},
 		{"他提交了，这一轮从干净的改起", own("a", ""), files{Head: "c1", Made: list("a"), Left: list("a"), Taken: list("a")}, true, "", "a//"},
 		{"Alex 提交的时候这一轮又改了", own("a", ""), files{Head: "checked", Found: list("a"), Made: list("a"), Left: list("a"), Taken: list("a")}, true, "", "a//"},
+		{"没从头看到尾", nil, files{Head: "c0", Made: list("a b"), Left: list("a b x")}, true, "", "a b/a b/"},
+		{"没从头看到尾，之前同意过的也再问", own("a", "a"), files{Head: "c0", Made: list("a"), Left: list("a")}, true, "", "a/a/"},
 		{"改回原样", own("a", ""), files{Head: "c0", Found: list("a"), Made: list("a")}, true, "restored", ""},
 		{"改回原样，别人的还在", own("a", ""), files{Head: "c0", Found: list("a x"), Made: list("a"), Left: list("x")}, true, "restored", ""},
 		{"有人提交了", own("a", ""), files{Head: "c1"}, false, "committed", ""},
@@ -62,7 +64,7 @@ func TestSeeingWhatLiesInACheckout(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			c := MissionControl{Uncommitted: tc.was, Evidence: []CheckResult{{Step: "独立检查", Passed: true, Commit: "checked"}}}
 			tc.found.Branch = "main"
-			made, gone := c.See("mac", protocol.ProjectReport{Files: &tc.found, Change: &protocol.ProjectChange{Repository: "/r", Branch: "main", Base: "c0", Before: "t0", After: "t2", DirtyStart: len(tc.found.Found) > 0}})
+			made, gone := c.See("mac", protocol.ProjectReport{Files: &tc.found, Change: &protocol.ProjectChange{Repository: "/r", Branch: "main", Base: "c0", Before: "t0", After: "t2", DirtyStart: len(tc.found.Found) > 0}}, strings.HasPrefix(tc.name, "没从头看到尾"))
 			got := ""
 			if u := c.Uncommitted; u != nil {
 				got = strings.Join([]string{strings.Join(u.Files, " "), strings.Join(u.Ask, " "), strings.Join(u.Agreed, " ")}, "/")
@@ -103,7 +105,7 @@ func TestSeeingOnlyTrees(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := MissionControl{Uncommitted: tc.was}
-			made, gone := c.See("mac", protocol.ProjectReport{Change: &protocol.ProjectChange{Repository: "/r", Branch: "main", Base: "c0", Before: tc.before, After: tc.after, DirtyStart: tc.dirty}})
+			made, gone := c.See("mac", protocol.ProjectReport{Change: &protocol.ProjectChange{Repository: "/r", Branch: "main", Base: "c0", Before: tc.before, After: tc.after, DirtyStart: tc.dirty}}, false)
 			got := ""
 			if u := c.Uncommitted; u != nil {
 				got = u.Change.Before + " " + u.Change.After

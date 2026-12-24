@@ -111,9 +111,10 @@ func union(lists ...[]string) []string {
 }
 
 // See compares the record with what the device found after a turn, or when it was
-// asked. made tells whether the turn changed files, and gone what became of the
-// goal's own if none is left.
-func (c *MissionControl) See(node domain.NodeID, r protocol.ProjectReport) (made bool, gone string) {
+// asked. unsure is for a turn that nobody saw from start to end, so the owner may have
+// written there meanwhile. made tells whether the turn changed files, and gone what
+// became of the goal's own if none is left.
+func (c *MissionControl) See(node domain.NodeID, r protocol.ProjectReport, unsure bool) (made bool, gone string) {
 	ch, f, was := *r.Change, r.Files, Uncommitted{}
 	if c.Uncommitted != nil {
 		was = *c.Uncommitted
@@ -163,15 +164,17 @@ func (c *MissionControl) See(node domain.NodeID, r protocol.ProjectReport) (made
 	if !checked {
 		newer = without(within(was.Files, f.Taken), without(f.Made, f.Found))
 	}
-	later := c.since(was, f, made)
+	later := since(was, f, made)
+	if unsure {
+		mixed, later = union(within(f.Made, next.Files), later), nil
+		was.Agreed = without(was.Agreed, mixed)
+	}
 	next.Agreed = without(within(was.Agreed, f.Left), union(f.Taken, later))
 	next.Ask = without(union(mixed, within(f.Staged, next.Files), asked, newer, later), next.Agreed)
 	next.Later = without(within(union(was.Later, later), next.Ask), f.Taken)
 	next.Marks = map[string]string{}
 	for _, name := range union(next.Files, next.Agreed) {
-		if next.Marks[name] = f.LeftAs[name]; len(c.Unseen) > 0 && was.Marks[name] != "" {
-			next.Marks[name] = was.Marks[name] // from before the turn that is still to be told of
-		}
+		next.Marks[name] = f.LeftAs[name]
 	}
 	if next.Hold == HoldAsk && !slices.Equal(next.Ask, was.Ask) {
 		next.Why = "" // that was about other files
@@ -182,14 +185,14 @@ func (c *MissionControl) See(node domain.NodeID, r protocol.ProjectReport) (made
 
 // since names the files that somebody wrote to after they were last seen and before
 // the turn that is told of, or before now. That was not the goal, for its turns are
-// told of one after another. If one of them never was, nobody can tell.
-func (c *MissionControl) since(was Uncommitted, f *protocol.ProjectFiles, made bool) (later []string) {
+// told of one after another.
+func since(was Uncommitted, f *protocol.ProjectFiles, made bool) (later []string) {
 	then := f.LeftAs
 	if made {
 		then = f.FoundAs
 	}
 	for _, name := range within(union(was.Files, was.Agreed), f.Left) {
-		if seen, now := was.Marks[name], then[name]; seen != "" && now != "" && now != seen && len(c.Unseen) == 0 {
+		if seen, now := was.Marks[name], then[name]; seen != "" && now != "" && now != seen {
 			later = append(later, name)
 		}
 	}
@@ -225,10 +228,10 @@ func (c MissionControl) Held() bool {
 // Mixed tells whether something would be committed that takes the owner's word.
 func (u *Uncommitted) Mixed() bool { return len(u.Ask) > 0 || u.Change.DirtyStart }
 
-// Agree takes the owner's word for what he was asked about. An earlier version asked
-// without a name, and as long as nobody has looked he has not heard one.
+// Agree takes the owner's word for what lies there. An earlier version asked without
+// a name, and as long as nobody has looked he has not heard one.
 func (u *Uncommitted) Agree() {
-	if u.Hold == HoldAsk && (!u.Unnamed || !u.Look) {
+	if !u.Unnamed || !u.Look {
 		u.Agreed, u.Ask, u.Change.DirtyStart = union(u.Agreed, u.Ask), nil, false
 	}
 }
@@ -276,10 +279,8 @@ func (c MissionControl) Leftover() string {
 		all = append(all, say.T("有一轮，还不知道它改了哪些文件，因为设备看不清项目目录：%s", c.Blind.Why))
 	case c.Blind != nil:
 		all = append(all, say.T("设备看不清项目目录，不知道现在还有哪些改动：%s", c.Blind.Why))
-	case len(c.Unseen) > 0 && !c.Loose:
-		all = append(all, say.T("有一轮，还不知道它改了哪些文件"))
 	case len(c.Unseen) > 0:
-		all = append(all, say.T("有一轮没做完，还不知道它改了哪些文件"))
+		all = append(all, say.T("有一轮，还不知道它改了哪些文件"))
 	}
 	return strings.Join(all, say.T("；"))
 }

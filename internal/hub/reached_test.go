@@ -293,7 +293,7 @@ func TestAnotherChangeIsCheckedAnew(t *testing.T) {
 // A turn that breaks off may have left files behind. What was checked before it
 // still is, and the page says that these were not.
 func TestAfterATurnBrokeOffTheProofStands(t *testing.T) {
-	const left = "之后有一轮没做完，它改过的文件没有检查"
+	const left = "之后有一轮没能从头看到尾，它改过的文件没有检查"
 	h, cmds := ownerSite(t)
 	tid, mid := goalReached(t, h, cmds, ownerEntries["本机"], nil)
 	tell(t, h, tid, "再加一个找回密码", nil)
@@ -315,12 +315,6 @@ func TestAfterATurnBrokeOffTheProofStands(t *testing.T) {
 		t.Fatal(w.Body)
 	}
 	if it = waitsForWord(t, h, mid, "看过失败之后"); !strings.Contains(it.Detail, left) {
-		t.Fatalf("%q", it.Detail)
-	}
-	// The next turn finds nothing uncommitted in the checkout.
-	tell(t, h, tid, "那先不做了，改了哪些？", nil)
-	edited(t, h, nextDispatch(t, cmds), "c", "c")
-	if it = waitsForWord(t, h, mid, "目录是干净的"); strings.Contains(it.Detail, left) {
 		t.Fatalf("%q", it.Detail)
 	}
 }
@@ -423,6 +417,25 @@ func TestOnlyTheOwnersWordCloses(t *testing.T) {
 	})
 }
 
+// looked is the device having said what lies there now, which it does before a check
+// that the owner wants.
+func looked(t *testing.T, h *Hub, mid domain.MissionID) {
+	t.Helper()
+	c, err := h.store.Control(t.Context(), mid)
+	if err != nil || !c.Uncommitted.Look {
+		t.Fatalf("%v, nothing to look at: %+v", err, c)
+	}
+	c.Uncommitted.Look = false
+	project, _, err := h.projectAt(t.Context(), c.Uncommitted.Node, c.Uncommitted.Change.Repository)
+	if err == nil {
+		h.checkNext(t.Context(), mid, &c, project)
+		_, err = h.store.ChangeControl(t.Context(), mid, store.ControlChange{State: c, Now: h.now()})
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 // What is still being checked or committed cannot be called done: the goal would
 // close over files that then stay in the checkout for good.
 func TestNothingIsDoneWhileAChangeIsUnderWay(t *testing.T) {
@@ -465,6 +478,7 @@ func TestNothingIsDoneWhileAChangeIsUnderWay(t *testing.T) {
 	put("review")
 	tell(t, h, tid, "重新检查", nil)
 	refused("正在检查")
+	looked(t, h, mid)
 	h.recordProjectResult(t.Context(), mid, controlOf(t, h, tid), protocol.ProjectResult{Status: "passed", Summary: "检查通过", Commit: strings.Repeat("a", 40), BinaryHash: strings.Repeat("b", 64)})
 	refused("正在提交")
 	passes(t, h, mid)

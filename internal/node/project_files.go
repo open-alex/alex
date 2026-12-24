@@ -1,6 +1,7 @@
 package node
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -21,22 +22,21 @@ const maxNamedFiles = 2000
 // observation is what a checkout was like before the turn that is running.
 type observation struct {
 	protocol.ProjectChange
-	from  string // the snapshot of it
+	start string // the snapshot of it
+	from  string // the same, or that from before an earlier turn which never got to say what it did
 	since string // the commit that the files on record are not in
 }
 
 // observe looks at the checkout before a turn. cut is the snapshot from before
 // an earlier turn of the same conversation that never got to say what it did,
-// so this one says it as well.
+// so this one says it as well. What lay there when this one began may be the owner's.
 func observe(ctx context.Context, repo, since, snapshot, cut string) (*observation, error) {
-	if cut != "" {
-		snapshot = cut
-	}
-	change, err := beginChange(ctx, repo, snapshot)
+	from := cmp.Or(cut, snapshot)
+	change, err := beginChange(ctx, repo, from)
 	if err != nil {
 		return nil, err
 	}
-	return &observation{*change, snapshot, since}, nil
+	return &observation{*change, snapshot, from, since}, nil
 }
 
 // report says what became of a checkout during a turn, however that ended.
@@ -48,15 +48,15 @@ func (o *observation) report(ctx context.Context, sid string) (out protocol.Proj
 	out.Change = &o.ProjectChange
 	g := gitDir{root: repo}
 	if out.Files, err = namedFiles(ctx, g, o.After, o.since); err == nil && out.Files != nil {
-		err = turnFiles(ctx, g, out.Files, o.from, o.After)
+		err = turnFiles(ctx, g, out.Files, o.start, o.from, o.After)
 	}
 	return out, err
 }
 
-// turnFiles names what lay there before a turn and what the turn changed, from
-// the snapshot that was taken before it.
-func turnFiles(ctx context.Context, g gitDir, f *protocol.ProjectFiles, from, to string) (err error) {
-	if f.FoundAs, err = contents(ctx, g, from+"^^{tree}", from+"^{tree}"); err == nil {
+// turnFiles names what lay there when a turn started and what was changed since from,
+// which is when it started or earlier.
+func turnFiles(ctx context.Context, g gitDir, f *protocol.ProjectFiles, start, from, to string) (err error) {
+	if f.FoundAs, err = contents(ctx, g, start+"^^{tree}", start+"^{tree}"); err == nil {
 		f.Found = slices.Sorted(maps.Keys(f.FoundAs))
 		f.Made, err = names(ctx, g, from+"^{tree}", to+"^{tree}")
 	}
@@ -95,7 +95,7 @@ func (d *Daemon) lookAt(ctx context.Context, repo string, session domain.Session
 	if from == "" {
 		return out, nil
 	}
-	if err = turnFiles(ctx, g, out.Files, from, to); err == nil && c.running != "" {
+	if err = turnFiles(ctx, g, out.Files, from, from, to); err == nil && c.running != "" {
 		err = d.changesEnd(ctx, session) // or the next turn would say it once more
 	}
 	return out, err

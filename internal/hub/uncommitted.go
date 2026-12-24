@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -47,9 +46,7 @@ func noteOnce(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session
 		return err
 	}
 	if r.Change == nil || r.Change.After == "" {
-		at, _, err := h.projectAt(ctx, sess.NodeID, sess.CWD)
-		well := err == nil && outcome == "done" && stamp != "" && stamp == h.projectScope(ctx, at, goal.ID)
-		return noteUnseen(ctx, h, goal, sess, raw, well && !free(sess))
+		return noteUnseen(ctx, h, th, sess, goal, raw)
 	}
 	project, ok, err := h.projectAt(ctx, sess.NodeID, r.Change.Repository)
 	if err != nil || !ok || project.ID != pid {
@@ -72,24 +69,19 @@ func noteOnce(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session
 	if mid != "" && c.Command == command {
 		return nil // told twice
 	}
-	was, told, blind := c.Uncommitted, true, c.Blind != nil
+	was, blind, unsure := c.Uncommitted, c.Blind != nil, len(c.Unseen) > 0
 	c.Blind = nil
-	switch {
-	case c.Loose && !r.Changed() && !r.Change.DirtyStart: // nothing was left behind after all
-		c.Loose, c.Unseen = false, nil
-	case r.Files != nil && c.Heard(sess.ID): // the device tells of a turn that broke off together with the one after it
-		c.Loose = len(c.Unseen) > 0
-	default:
-		told = blind
-	}
 	if !r.Changed() && (was == nil || was.Hold == "") { // a check goes on, and would find out if somebody else changed something
-		if told {
+		if blind {
 			_, err = h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Now: h.now()})
 		}
 		return err
 	}
+	if r.Files != nil && c.Heard(sess.ID) { // the device tells of a turn that broke off together with the one after it
+		c.Loose = len(c.Unseen) > 0
+	}
 	repair, running := c.Phase == "repairing", c.Harness
-	made, gone := c.See(sess.NodeID, r)
+	made, gone := c.See(sess.NodeID, r, unsure)
 	if mid == "" {
 		if c.Uncommitted == nil {
 			return nil
@@ -119,12 +111,16 @@ func noteOnce(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session
 	if made {
 		u.Threads = append(slices.DeleteFunc(slices.Clone(u.Threads), func(id domain.ThreadID) bool { return id == th.ID }), th.ID)
 		u.Revision = m.CurrentRevisionNo
-		u.Hold, u.Why = "", ""
+		if u.Hold != store.HoldAsk { // that has not been answered
+			u.Hold, u.Why = "", ""
+		}
 		switch {
-		case outcome == "interrupted":
-			u.Hold, u.Why = store.HoldHalf, say.T("你停下了这一轮，%s 改了还没有检查和提交。", u.What())
 		case outcome == "handed on": // and goes on right now
 			c.Harness = running
+		case unsure:
+			doubt(u)
+		case outcome == "interrupted":
+			u.Hold, u.Why = store.HoldHalf, say.T("你停下了这一轮，%s 改了还没有检查和提交。", u.What())
 		case outcome != "done":
 			u.Hold, u.Why = store.HoldHalf, say.T("这一轮没做完，%s 改了还没有检查和提交。", u.What())
 		case stale:
@@ -134,7 +130,6 @@ func noteOnce(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session
 		case r.Files == nil && r.Change.Conflict != "":
 			u.Hold, u.Why = store.HoldBlocked, say.T("%s。", r.Change.Conflict)
 		}
-		c.Loose = c.Loose && u.Hold != "" // a turn that ends well goes on from whatever broke off before it
 	} else if repair && outcome == "done" {
 		u.Why = say.T("返修没有产生新改动，已停止重复检查。")
 	} else if was != nil && !slices.Equal(u.Files, was.Files) {
@@ -145,16 +140,15 @@ func noteOnce(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session
 		c.Phase, c.Asked = "working", false // the next step of the goal goes on from here
 	}
 	tell := ""
-	if u.Hold != "" && (repair || was == nil || was.Hold != u.Hold || was.Why != u.Why) {
+	if u.Hold != "" && (made || repair || was.Hold != u.Hold || was.Why != u.Why) {
 		tell = heldText(c, m)
 	}
 	return tellResult(ctx, h, mid, store.ControlChange{State: c, Tell: tell, Now: h.now()})
 }
 
-// noteUnseen remembers a turn whose changes nobody told of, to ask the device
-// once it can be asked. A turn that never began on the device changed nothing. If it
-// ended well, they are checked then.
-func noteUnseen(ctx context.Context, h *Hub, goal domain.Mission, sess domain.Session, raw json.RawMessage, well bool) error {
+// noteUnseen remembers a turn whose changes nobody told of, to ask the device once it
+// can be asked. A turn that never began on the device changed nothing.
+func noteUnseen(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session, goal domain.Mission, raw json.RawMessage) error {
 	var p struct {
 		Unsent bool              `json:"unsent"`
 		Class  domain.ErrorClass `json:"error_class"`
@@ -164,60 +158,52 @@ func noteUnseen(ctx context.Context, h *Hub, goal domain.Mission, sess domain.Se
 	if p.Unsent || p.Class == domain.ErrNotRun || p.Class == domain.ErrNoWorkdir {
 		return nil
 	}
-	c, err := h.store.Control(ctx, goal.ID)
+	all, err := h.store.HostedProjects(ctx)
 	if err != nil {
 		return err
 	}
-	if goal.ID == "" || c.WaitID != "" { // there is nothing to remember it by, so he hears of it
-		if p.Why == "" {
+	at, hosted := store.MatchProject(all, sess.NodeID, []string{sess.CWD})
+	c, err := h.store.Control(ctx, goal.ID)
+	mid, apart := goal.ID, c.WaitID != ""
+	if err == nil && apart {
+		mid, c, err = madeApart(ctx, h, th.ID, sess.NodeID, at.Repository)
+	}
+	if err == nil && mid == "" {
+		if !hosted || raw != nil && p.Why == "" { // the device does not look after this folder
 			return nil
 		}
-		return tellUnseen(ctx, h, sess, say.T("%s 看不清这一轮改了哪些文件，原因是「%s」。没有检查，也没有提交，请自己看一眼。", nameOfDevice(ctx, h, sess.NodeID), p.Why))
+		mid, err = ofItsOwn(ctx, h, th, sess, at.ID, apart)
+	}
+	if err != nil {
+		return err
+	}
+	m, _, err := h.store.GetMission(ctx, mid)
+	if err != nil {
+		return err
 	}
 	c.Heard(sess.ID)
-	c.Revision, c.Loose, c.Unseen = goal.CurrentRevisionNo, c.Loose || !well, append(c.Unseen, sess.ID)
-	if at, ok, err := h.projectAt(ctx, sess.NodeID, sess.CWD); err != nil {
-		return err
-	} else if ok && c.CWD == "" { // the goal was changed since, and nothing was done for it yet
+	c.Revision, c.Loose, c.Unseen, c.Apart = m.CurrentRevisionNo, true, append(c.Unseen, sess.ID), apart
+	if c.CWD == "" { // nothing was done for it yet
 		c.Node, c.CWD = sess.NodeID, at.Repository
 	}
 	c.Thread, c.Node = cmp.Or(c.Thread, sess.ThreadID), cmp.Or(c.Node, sess.NodeID)
-	_, err = h.store.ChangeControl(ctx, goal.ID, store.ControlChange{State: c, Now: h.now()})
-	return err
-}
-
-func tellUnseen(ctx context.Context, h *Hub, sess domain.Session, text string) error {
-	th, err := h.store.GetThread(ctx, sess.ThreadID)
-	if err != nil {
-		return err
-	}
-	m, err := h.store.AppendMessage(ctx, domain.Message{ChatID: th.ChatID, ThreadID: th.ID, SenderType: "system", SenderID: "hub-result", Direction: "internal", Content: text})
-	if err == nil {
-		followUpInFeishu(ctx, h, th.ID, "unseen-"+string(m.ID), text)
-	}
+	_, err = h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Now: h.now()})
 	return err
 }
 
 // noteLost does so for a turn that its device came back without, or that nobody
-// waits for any more. If there is nothing to remember it by, it says what to tell.
-func noteLost(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session) string {
+// waits for any more.
+func noteLost(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session) {
 	var hosted bool
 	if err := h.store.Reader().QueryRowContext(ctx, `SELECT project_id<>'' FROM instructions WHERE session_id=? AND delivery IN ('sent','needs_review') ORDER BY rowid DESC LIMIT 1`, sess.ID).Scan(&hosted); err != nil || !hosted {
-		return ""
+		return
 	}
 	for range 5 { // a check may have ended at the same moment
 		goal, err := openGoal(ctx, h, th.MissionID)
-		if err != nil {
-			return ""
-		}
-		if c, err := h.store.Control(ctx, goal.ID); err == nil && (goal.ID == "" || c.WaitID != "") {
-			return say.T("它可能改过 %s 里的文件，没有检查也没有提交，请看一眼。", filepath.Base(sess.CWD))
-		}
-		if !errors.Is(noteUnseen(ctx, h, goal, sess, nil, false), store.ErrStaleControl) {
-			return ""
+		if err != nil || !errors.Is(noteUnseen(ctx, h, th, sess, goal, nil), store.ErrStaleControl) {
+			return
 		}
 	}
-	return ""
 }
 
 // ofItsOwn opens a small thing for a change that was made for no goal.
@@ -283,6 +269,15 @@ func keepBack(u *store.Uncommitted, why store.Hold) {
 	case store.HoldFree:
 		u.Why = say.T("这一轮完全放开，改了 %d 个文件，没有检查和提交：%s。", len(u.Files), store.Names(u.Files))
 	}
+}
+
+// doubt keeps back what a turn left that nobody saw from start to end.
+func doubt(u *store.Uncommitted) {
+	if !u.Mixed() { // for the project commits nothing
+		keepBack(u, store.HoldHalf)
+		return
+	}
+	u.Hold, u.Why = store.HoldAsk, say.T("有一轮没能从头看到尾，分不清 %s 是谁改的，先不检查也不提交。", store.Names(u.Ask))
 }
 
 // free tells whether nothing was to stop a turn, so that it is not checked either.
@@ -514,20 +509,23 @@ func lookAgain(ctx context.Context, h *Hub, mid domain.MissionID, c store.Missio
 	if no := errors.As(err, &refused) && refused.Ours || errors.Is(err, errOldDevice); err != nil && !no {
 		return h.nodes.IsOnline(node) && cannotLook(ctx, h, mid, c, turn.ThreadID, refused) // git did not get through with it, say
 	}
-	m, _, err := h.store.GetMission(ctx, mid)
+	m, revs, err := h.store.GetMission(ctx, mid)
 	if err != nil {
 		return false
 	}
-	gone, made, half := "", false, c.Loose
+	gone, made := "", false
 	c.Blind = nil
 	c.Heard(turn.ID)
 	if got.Change != nil {
-		c.Loose = half && len(c.Unseen) > 0
-		made, gone = c.See(node, got.ProjectReport)
+		c.Loose = len(c.Unseen) > 0
+		made, gone = c.See(node, got.ProjectReport, turn.ID != "")
 		reviewRepair(ctx, h, mid, turn.ID)
 	}
 	u := c.Uncommitted
 	if u == nil && was == nil {
+		if revs[len(revs)-1].AuthorID == alexAuthor && c.Gone == nil && c.Reached == nil && !c.Loose { // it was only for that turn
+			return settleGone(ctx, h, mid, c, nil, store.Fate{How: "restored", Text: say.T("看过了，这一轮没有留下没提交的改动。")}) == nil
+		}
 		return save(store.ControlChange{})
 	}
 	if u == nil {
@@ -544,8 +542,8 @@ func lookAgain(ctx context.Context, h *Hub, mid domain.MissionID, c store.Missio
 		u.Revision = m.CurrentRevisionNo
 	}
 	more := was == nil || !slices.Equal(u.Files, was.Files)
-	if made && half {
-		keepBack(u, store.HoldHalf)
+	if made {
+		doubt(u)
 	} else if more {
 		keepBack(u, u.Hold)
 	}
@@ -661,6 +659,9 @@ func checkNow(ctx context.Context, h *Hub, mid domain.MissionID, c store.Mission
 	}
 	u.Agree()
 	u.Hold, u.Why, c.Told, c.Rechecks, c.Blind = "", "", "", 0, nil
+	if h.nodes.IsOnline(u.Node) && !checkoutBusy(ctx, h, mid, u.Node, u.Change.Repository) { // it is what lies there now that he means
+		u.Look, u.Marks = true, nil
+	}
 	now, working := h.now(), c.Phase == "working" || c.Phase == "repairing"
 	switch {
 	case u.Look:
@@ -677,6 +678,12 @@ func checkNow(ctx context.Context, h *Hub, mid domain.MissionID, c store.Mission
 	}
 	if _, err := h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Override: true, Now: now}); err != nil {
 		return "", err
+	}
+	failed, _ := failedTurns(ctx, h)
+	for _, f := range failed { // it is up to the check now
+		if slices.Contains(u.Threads, f.Thread) {
+			_ = h.store.SetSystemState(ctx, seenKey+f.Message, now.UTC().Format(time.RFC3339Nano))
+		}
 	}
 	h.publishControl(mid)
 	if u.Hold != "" {

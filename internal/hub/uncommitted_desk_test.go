@@ -58,7 +58,7 @@ type aTurn struct {
 	head, from   string // the commit it began at, and the one that before is compared with
 	start, after files
 	before       files // start, or that of a turn before it which Alex has not heard of
-	over         bool
+	over, blind  bool
 	untold       bool     // Alex has not heard what it changed
 	did          []string // the files it changed that were not committed when it ended
 }
@@ -147,8 +147,8 @@ func (s *site) report(turn *aTurn, base files) protocol.ProjectReport {
 
 // names adds what the turn found and what it made of that.
 func (turn *aTurn) names(s *site, f *protocol.ProjectFiles, after files) {
-	f.Found, f.Made = turn.before.differs(s.at[turn.from]), turn.before.differs(after)
-	f.FoundAs = turn.before.contents(f.Found)
+	f.Found, f.Made = turn.start.differs(s.at[turn.head]), turn.before.differs(after)
+	f.FoundAs = turn.start.contents(f.Found)
 }
 
 func (s *site) answer(msg protocol.WireMessage) any {
@@ -173,7 +173,7 @@ func (s *site) answer(msg protocol.WireMessage) any {
 					continue
 				}
 				after := turn.after
-				if !turn.over {
+				if !turn.over || turn.blind { // there is no snapshot of the end
 					after = s.now
 				}
 				turn.names(s, out.Files, after)
@@ -362,10 +362,10 @@ func (s *site) begin() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, cmd := range all[len(s.turns):] {
-		turn := &aTurn{cmd: cmd, head: s.head, from: s.head, start: maps.Clone(s.now), before: maps.Clone(s.now)}
+		turn := &aTurn{cmd: cmd, head: s.head, start: maps.Clone(s.now), before: maps.Clone(s.now)}
 		for _, was := range s.turns {
 			if was.untold && was.cmd.SessionID == cmd.SessionID {
-				turn.from, turn.before, was.untold = was.from, was.before, false
+				turn.before, was.untold = was.before, false
 			}
 		}
 		s.turns = append(s.turns, turn)
@@ -530,7 +530,7 @@ func (s *site) ends(turn *aTurn, how string) {
 	s.mu.Lock()
 	turn.isOver(s)
 	r, mute, dark := s.report(turn, s.committed), s.mute || s.dark != "", s.dark
-	s.mute, turn.untold = false, mute
+	s.mute, turn.untold, turn.blind = false, mute, dark != ""
 	s.mu.Unlock()
 	end := map[string]any{}
 	if turn.cmd.ObserveRepo != "" && dark != "" {
@@ -558,7 +558,7 @@ func (s *site) loses(turn *aTurn) {
 	s.drop()
 	s.mu.Lock()
 	turn.isOver(s)
-	turn.untold = true
+	turn.untold, turn.blind = true, true
 	s.mu.Unlock()
 	s.later(time.Minute)
 	s.back()

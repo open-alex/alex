@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -69,6 +70,26 @@ func (s *site) goesOn(tid domain.ThreadID, mid domain.MissionID) {
 	s.passes(mid)
 }
 
+// inDoubt is what happens after a turn that nobody saw from start to end. Whatever
+// the next one does, these files are committed only once the owner has said so.
+func (s *site) inDoubt(tid domain.ThreadID, mid domain.MissionID, files string) {
+	s.t.Helper()
+	asked := "分不清 " + files + " 是谁改的，先不检查也不提交"
+	s.wants(mid, "等你", "review", asked)
+	turn := s.turn(tid, "接着做")
+	s.edit("new.go", "1")
+	s.checks("passed")
+	s.ends(turn, "done")
+	s.wants(mid, "等你", "review", asked)
+	if told := toldIn(s.t, s.h, tid); len(s.took) > 0 || len(told) == 0 || !strings.Contains(told[len(told)-1], asked) {
+		s.t.Fatalf("提交了 %v，说的是 %q", s.took, told)
+	}
+	s.says(tid, "检查并提交", nil)
+	if left := s.left(); len(without(left, []string{"notes.md"})) > 0 {
+		s.t.Fatalf("%v 还没提交", left)
+	}
+}
+
 var brokenOff = map[string]string{"停下": "killed", "失败": "failed"}
 
 // A question while a change is being checked says nothing about the change, not
@@ -113,8 +134,7 @@ func TestAChangeNobodyToldOfIsAskedAbout(t *testing.T) {
 		s.refuses(mid, "还不知道它改了哪些文件")
 	}
 	s.clears()
-	s.wants(mid, "等你", "review", "有一轮没做完，login.go 改了还没有检查和提交")
-	s.goesOn(tid, mid)
+	s.inDoubt(tid, mid, "login.go")
 }
 
 // Nor is one of two such turns forgotten over the other.
@@ -141,41 +161,6 @@ func TestTwoTurnsThatNobodyToldOf(t *testing.T) {
 	s.refuses(mid, "还不知道它改了哪些文件")
 	s.clears()
 	s.refuses(mid, "login.go、title.go")
-}
-
-// What such a turn wrote was not somebody else, though the one after it, in another
-// conversation, finds the file different from how it was last seen.
-func TestAnUnheardTurnIsNotSomebodyElse(t *testing.T) {
-	s := newSite(t)
-	tid, mid := underCheck(s)
-	s.checks("review")
-	s.settle()
-	other := atHome(t, s.h, "登录页还差什么", nil).ThreadID
-	s.settle()
-	s.ends(s.running(), "done")
-	if code, body := s.onPage(mid, "threads", map[string]any{"thread_id": other}); code != 200 {
-		t.Fatalf("%d %s", code, body)
-	}
-	s.checks("")
-	turn := s.turn(tid, "接着做")
-	s.edit("login.go", "3")
-	s.stuck, s.mute = true, true
-	s.ends(turn, "failed")
-	turn = s.turn(other, "标题也改短")
-	s.edit("title.go", "短")
-	s.ends(turn, "done")
-	s.clears()
-	if u := s.control(mid).Uncommitted; !slices.Equal(u.Files, []string{"login.go", "title.go"}) || len(u.Ask) > 0 {
-		t.Fatalf("%+v", u)
-	}
-	if c := s.control(mid); c.Phase != "checking" { // for that one went well, so there is nothing left half done
-		t.Fatalf("停在 %s：%s", c.Phase, c.Detail)
-	}
-	s.checks("passed")
-	s.settle()
-	if left := s.left(); len(left) > 0 {
-		t.Fatalf("%v 还没提交", left)
-	}
 }
 
 // A device that starts again in the middle of a turn comes back without it, and
@@ -210,7 +195,8 @@ func TestATurnTheDeviceLost(t *testing.T) {
 				}
 				s.refuses(mid, "title.go")
 				if then == "接着做" {
-					s.goesOn(tid, mid)
+					s.edit("notes.md", "本人写的") // after Alex has looked, so it is known to be his
+					s.inDoubt(tid, mid, "title.go")
 				} else if code, body := s.confirms(mid, s.control(mid).Generation); code != 200 {
 					t.Errorf("再确认一次 → %d %s", code, body)
 				}
@@ -233,6 +219,10 @@ func TestAQuestionTheDeviceLost(t *testing.T) {
 	s.ends(turn, "done")
 	s.wants(mid, "等你", "review", "独立检查尚未通过")
 	s.goesOn(tid, mid)
+	s.loses(s.turn(tid, "做到哪了"))
+	if it := s.wants(mid, "等你", "confirm", "检查通过，已提交"); strings.Contains(it.Detail, "没能从头看到尾") {
+		t.Fatalf("那一轮什么都没留下，却说 %q", it.Detail)
+	}
 }
 
 // A turn that may only read is not even asked about. The goal is back where it was
@@ -323,23 +313,60 @@ func TestAChangedGoalCallsOffAWaitingRepair(t *testing.T) {
 	s.goesOn(tid, mid)
 }
 
-// A conversation without a goal has nothing to remember such a turn by. It says
-// that it broke off, and the next turn of the same session tells of both.
-func TestATurnOfNoGoalThatTheDeviceLost(t *testing.T) {
-	s := newSite(t)
-	tid := atHome(t, s.h, "把标题改短", nil).ThreadID
-	s.settle()
-	s.edit("title.go", "2")
-	s.loses(s.running())
-	if said := strings.Join(systemSays(t, s.h, tid, "hub-interrupted"), ""); !strings.Contains(said, "这一轮已经中断") || !strings.Contains(said, "它可能改过 repo 里的文件，没有检查也没有提交，请看一眼") {
-		t.Fatalf("说的是 %q", said)
+// It is the same in a conversation without a goal. What the owner writes before Alex
+// has looked, or while it cannot, is not committed without a word from him.
+func TestATurnOfNoGoalThatNobodySawEnd(t *testing.T) {
+	for name, breaks := range map[string]func(s *site, turn *aTurn){
+		"设备重启": func(s *site, turn *aTurn) { s.loses(turn) },
+		"设备重启，看之前本人写了别的": func(s *site, turn *aTurn) {
+			s.stuck = true
+			s.loses(turn)
+			s.edit("notes.md", "本人写到一半")
+			s.clears()
+		},
+		"看不清时本人写了别的": func(s *site, turn *aTurn) {
+			s.dark = "Permission denied"
+			s.ends(turn, "done")
+			s.edit("notes.md", "本人写到一半")
+			s.clears()
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newSite(t)
+			tid := atHome(t, s.h, "把标题改短", nil).ThreadID
+			s.settle()
+			s.edit("title.go", "2")
+			breaks(s, s.running())
+			files := strings.Join(s.left(), "、")
+			if !strings.Contains(name, "写了别的") {
+				s.edit("notes.md", "本人事后写的")
+			}
+			mid := mustThread(t, s.h, tid).MissionID
+			s.wants(mid, "等你", "review", "分不清 "+files+" 是谁改的，先不检查也不提交")
+			turn := s.turn(tid, "接着做")
+			s.edit("login.go", "3")
+			s.checks("passed")
+			s.ends(turn, "done")
+			s.wants(mid, "等你", "review", "分不清 "+files+" 是谁改的")
+			if len(s.took) > 0 {
+				t.Fatalf("没问就提交了 %v", s.took)
+			}
+		})
 	}
-	s.ends(s.turn(tid, "接着做"), "done")
-	s.wants(mustThread(t, s.h, tid).MissionID, "正在做", "checking", "正在独立检查")
-	s.checks("passed")
+}
+
+// If it left nothing behind, that is all there is to say.
+func TestAQuestionOfNoGoalThatTheDeviceLost(t *testing.T) {
+	s := newSite(t)
+	tid := atHome(t, s.h, "登录页还差什么", nil).ThreadID
 	s.settle()
-	if left := s.left(); len(left) > 0 {
-		t.Fatalf("%v 还没提交", left)
+	s.loses(s.running())
+	if told := toldIn(t, s.h, tid); len(told) != 1 || !strings.Contains(told[0], "看过了，这一轮没有留下没提交的改动") {
+		t.Fatalf("说的是 %q", told)
+	}
+	if got := missionStatus(t, s.h, mustThread(t, s.h, tid).MissionID); got != domain.MissionArchived {
+		t.Fatalf("还开着：%s", got)
 	}
 }
 
@@ -1036,8 +1063,6 @@ func TestTheRecordFollowsTheFiles(t *testing.T) {
 		s.edit("login.go", "本人新写的")
 		s.settle()
 		s.checks("passed")
-		s.says(tid, "检查并提交", nil)
-		s.wants(mid, "等你", "review", "login.go 里可能有不是这件事改的内容")
 		turn := s.turn(tid, "接着做")
 		s.edit("title.go", "2")
 		s.ends(turn, "done")
@@ -1073,14 +1098,13 @@ func TestTheRecordFollowsTheFiles(t *testing.T) {
 // to it, that was not the goal, so the owner is asked before it is committed.
 func TestAFileWrittenToWhileNoTurnRuns(t *testing.T) {
 	const asked = "这件事改完以后，login.go 又被改过"
-	for name, does := range map[string]func(s *site, tid domain.ThreadID) (said string){
-		"正在检查": func(s *site, _ domain.ThreadID) (said string) {
+	for name, does := range map[string]func(s *site, tid domain.ThreadID){
+		"正在检查": func(s *site, _ domain.ThreadID) {
 			s.edit("login.go", "本人写到一半")
 			s.checks("passed")
 			s.settle()
-			return ""
 		},
-		"检查过了，还没提交": func(s *site, _ domain.ThreadID) (said string) {
+		"检查过了，还没提交": func(s *site, _ domain.ThreadID) {
 			s.checks("committing")
 			s.settle()
 			s.drop()
@@ -1088,9 +1112,8 @@ func TestAFileWrittenToWhileNoTurnRuns(t *testing.T) {
 			s.checks("passed")
 			s.back()
 			s.settle()
-			return ""
 		},
-		"没通过，接着做": func(s *site, tid domain.ThreadID) (said string) {
+		"没通过，接着做": func(s *site, tid domain.ThreadID) {
 			s.checks("review")
 			s.settle()
 			s.edit("login.go", "本人写到一半")
@@ -1098,24 +1121,6 @@ func TestAFileWrittenToWhileNoTurnRuns(t *testing.T) {
 			turn := s.turn(tid, "接着做")
 			s.edit("title.go", "短")
 			s.ends(turn, "done")
-			return ""
-		},
-		"没通过，让它再查": func(s *site, tid domain.ThreadID) (said string) {
-			s.checks("review")
-			s.settle()
-			s.edit("login.go", "本人写到一半")
-			s.checks("passed")
-			res, _ := s.says(tid, "检查并提交", nil)
-			return res.StatusText
-		},
-		"问过一句再让它查": func(s *site, tid domain.ThreadID) (said string) {
-			s.checks("review")
-			s.settle()
-			s.edit("login.go", "本人写到一半")
-			s.checks("passed")
-			s.ends(s.turn(tid, "做到哪了"), "done")
-			res, _ := s.says(tid, "检查并提交", nil)
-			return res.StatusText
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -1123,13 +1128,13 @@ func TestAFileWrittenToWhileNoTurnRuns(t *testing.T) {
 			s := newSite(t)
 			tid, mid := underCheck(s)
 			s.edit("notes.md", "本人另一份")
-			said := does(s, tid)
+			does(s, tid)
 			s.wants(mid, "等你", "review", asked)
 			if len(s.took) > 0 {
 				t.Fatalf("没问就提交了 %v", s.took)
 			}
-			if told := toldIn(t, s.h, tid); !strings.Contains(strings.Join(append(told, said), ""), asked) {
-				t.Errorf("对话里说的是 %q，回答是 %q", told, said)
+			if told := toldIn(t, s.h, tid); !strings.Contains(strings.Join(told, ""), asked) {
+				t.Errorf("对话里说的是 %q", told)
 			}
 			// What he agrees to is what he has written by then.
 			s.checks("")
@@ -1143,6 +1148,57 @@ func TestAFileWrittenToWhileNoTurnRuns(t *testing.T) {
 			s.wants(mid, "等你", "confirm", "检查通过，已提交")
 			if left := s.left(); !slices.Equal(left, []string{"notes.md"}) {
 				t.Errorf("没提交的 %v", left)
+			}
+		})
+	}
+}
+
+// He has put right himself what did not pass, or has gone on writing since he was
+// asked. What lies there when he says so is what he means.
+func TestCheckAndCommitMeansWhatLiesThere(t *testing.T) {
+	for _, state := range []string{"没通过", "问过以后"} {
+		t.Run(state, func(t *testing.T) {
+			t.Parallel()
+			s := newSite(t)
+			tid, mid := underCheck(s)
+			s.checks("review")
+			if state == "问过以后" {
+				s.edit("login.go", "本人写到一半")
+				s.checks("passed")
+			}
+			s.settle()
+			s.wants(mid, "等你", "review", "")
+			s.edit("login.go", "本人写完了")
+			s.checks("passed")
+			s.says(tid, "检查并提交", nil)
+			s.wants(mid, "等你", "confirm", "检查通过，已提交")
+			if left := s.left(); len(left) > 0 {
+				t.Fatalf("%v 还没提交", left)
+			}
+		})
+	}
+}
+
+// The model broke off, and the owner has what it did checked. From then on the page
+// says what comes of that, and not that the model broke off.
+func TestTheCheckSpeaksForAFailedTurn(t *testing.T) {
+	for verdict, want := range map[string][3]string{
+		"passed": {"等你", "confirm", "检查通过，已提交"},
+		"review": {"等你", "review", "独立检查尚未通过"},
+		"":       {"正在做", "checking", "正在独立检查"},
+	} {
+		t.Run(cmp.Or(verdict, "还在检查"), func(t *testing.T) {
+			t.Parallel()
+			s := newSite(t)
+			tid, mid, turn := s.goal("登录页你盯到上线", "登录页上线")
+			s.edit("login.go", "2")
+			s.ends(turn, "failed")
+			s.wants(mid, "等你", "failed", "模型服务出错")
+			s.checks(verdict)
+			s.says(tid, "检查并提交", nil)
+			s.wants(mid, want[0], want[1], want[2])
+			if _, _, detail, _ := s.shows(mid); strings.Contains(detail, "没做完") {
+				t.Fatalf("还写着 %q", detail)
 			}
 		})
 	}
@@ -1272,11 +1328,12 @@ func TestACheckoutTheDeviceCannotMakeOut(t *testing.T) {
 				s.wants(mid, "待开始", "idle", "不是 Alex 提交的")
 				return
 			}
+			if state == "这一轮刚做完" {
+				s.wants(mid, "等你", "review", "分不清 login.go 是谁改的，先不检查也不提交")
+				s.says(tid, "检查并提交", nil)
+			}
 			s.wants(mid, "正在做", "checking", "正在独立检查")
 			s.passes(mid)
-			if told := toldIn(t, s.h, tid); strings.Contains(strings.Join(told, ""), "没做完") {
-				t.Errorf("每一轮都做完了，却说 %q", told)
-			}
 		})
 	}
 }
@@ -1311,27 +1368,6 @@ func TestTheDeviceIsAskedAgainRightAway(t *testing.T) {
 			s.wants(mid, "正在做", "checking", "正在独立检查")
 		})
 	}
-}
-
-// A sentence without a goal has nothing to remember such a turn by. The owner is told
-// to look for himself, and the next turn of the same session tells of both.
-func TestASmallThingTheDeviceCannotMakeOut(t *testing.T) {
-	const why = "'sub/' does not have a commit checked out"
-	s := newSite(t)
-	tid := atHome(t, s.h, "把标题改短", nil).ThreadID
-	s.settle()
-	s.edit("title.go", "短")
-	s.dark = why
-	s.ends(s.running(), "done")
-	if told := toldIn(t, s.h, tid); len(told) != 1 || !strings.Contains(told[0], why) || !strings.Contains(told[0], "请自己看一眼") {
-		t.Fatalf("对话里说的是 %q", told)
-	}
-	if mid := mustThread(t, s.h, tid).MissionID; mid != "" {
-		t.Fatalf("另立了 %s", mid)
-	}
-	s.clears()
-	s.ends(s.turn(tid, "接着做"), "done")
-	s.wants(mustThread(t, s.h, tid).MissionID, "正在做", "checking", "正在独立检查")
 }
 
 // asBefore puts the record of a goal back to how the version before wrote it. That

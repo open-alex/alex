@@ -95,8 +95,9 @@ func TestATurnSaysWhatTheOneBeforeItCouldNot(t *testing.T) {
 		t.Fatal(err)
 	}
 	put(t, r.repo, "half.txt", "half\n")
-	wantReport(t, r.ends("true", protocol.EventSessionCompleted), "", "half.txt", "half.txt", "")
-	wantReport(t, r.ends("true", protocol.EventSessionCompleted), "half.txt", "", "half.txt", "")
+	put(t, r.repo, "mine.txt", "by the owner, before the next one\n")
+	wantReport(t, r.ends("echo more > more.txt", protocol.EventSessionCompleted), "half.txt mine.txt", "half.txt mine.txt more.txt", "half.txt mine.txt more.txt", "")
+	wantReport(t, r.ends("true", protocol.EventSessionCompleted), "half.txt mine.txt more.txt", "", "half.txt mine.txt more.txt", "")
 }
 
 // The owner is resolving a merge. What a turn changes meanwhile is known all the
