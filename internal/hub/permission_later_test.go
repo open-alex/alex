@@ -25,6 +25,22 @@ func (w *tierDesk) turnsTo(id domain.ThreadID, tier domain.PermissionMode) {
 	wantTier(w.T, w.h, id, string(tier))
 }
 
+// changes ends a turn that has changed something in the project.
+func (w *tierDesk) changes(cmd protocol.DispatchCommandParams) {
+	w.Helper()
+	w.mac.event(cmd.SessionID, protocol.EventAssistantMessage, ending(cmd, map[string]any{"text": "改好了"}))
+	w.mac.event(cmd.SessionID, protocol.EventSessionCompleted, ending(cmd, map[string]any{"project_change": protocol.ProjectChange{Repository: hostedRepo, Branch: "main", Base: "a", Before: "b", After: "c"}}))
+}
+
+// repairs has the check of that change fail, and is the turn that begins then.
+func (w *tierDesk) repairs(id domain.ThreadID, why string) protocol.DispatchCommandParams {
+	w.Helper()
+	mid, c := w.control(id)
+	w.h.recordProjectResult(w.Context(), mid, c, protocol.ProjectResult{Status: "failed", Summary: why})
+	w.h.drainPendingMissions(w.Context())
+	return w.next()
+}
+
 // What Alex does later, because the time is up, has no more than the sentence had
 // that put it off, nor than the conversation has by then. The rows for that in
 // startsOfTurns take each tier. These are the ways in which a wait goes on.
@@ -44,11 +60,6 @@ func TestWhatIsPutOffKeepsTheTierItWasSaidIn(t *testing.T) {
 		"the conversation has less by now": {domain.PermAuto, domain.PermDefault, func(w *tierDesk, id domain.ThreadID, _ string) protocol.DispatchCommandParams {
 			w.putOff(w.runs(id), words)
 			w.turnsTo(id, domain.PermDefault)
-			return w.wakes()
-		}},
-		"the conversation has more by now": {domain.PermDefault, domain.PermDefault, func(w *tierDesk, id domain.ThreadID, _ string) protocol.DispatchCommandParams {
-			w.putOff(w.runs(id), words)
-			w.turnsTo(id, domain.PermBypass)
 			return w.wakes()
 		}},
 		// The model puts it off anew in each of these turns.
@@ -73,12 +84,18 @@ func TestWhatIsPutOffKeepsTheTierItWasSaidIn(t *testing.T) {
 			if got := webCall(w.T, w.h, "POST", "/api/v1/missions/"+string(mid)+"/wait", map[string]any{"kind": "time", "at": time.Now().Add(time.Minute), "thread_id": id, "instruction": words, "permission": "bypass"}, nil); got.Code != 200 {
 				w.Fatalf("%d %s", got.Code, got.Body)
 			}
-			w.turnsTo(id, domain.PermBypass)
+			w.change("UPDATE system_state SET value='bypass' WHERE key=?", tierKey(id)) // so that it does not hold it back
 			return w.wakes()
 		}},
 		"from before this was kept, so the settings stand in": {domain.PermBypass, domain.PermAuto, func(w *tierDesk, id domain.ThreadID, _ string) protocol.DispatchCommandParams {
 			w.putOff(w.runs(id), words)
 			w.change("UPDATE triggers SET schedule_expr=json_remove(schedule_expr,'$.permission') WHERE json_extract(schedule_expr,'$.permission')='bypass'")
+			return w.wakes()
+		}},
+		"from before this was kept, and he picks more there": {domain.PermAuto, domain.PermBypass, func(w *tierDesk, id domain.ThreadID, _ string) protocol.DispatchCommandParams {
+			w.putOff(w.runs(id), words)
+			w.change("UPDATE triggers SET schedule_expr=json_remove(schedule_expr,'$.permission')")
+			w.turnsTo(id, domain.PermBypass)
 			return w.wakes()
 		}},
 		// Before 2026-12-24 reading only was one to choose.
@@ -204,18 +221,102 @@ func TestARepairHasNoMoreThanTheChangeHad(t *testing.T) {
 				w.home("改完接口再更新文档", tier)
 				return w.begun()
 			}
-			mid := w.goalIn(id, says(tc.goal))
+			w.goalIn(id, says(tc.goal))
 			cmd := says(tc.change)
-			w.mac.event(cmd.SessionID, protocol.EventAssistantMessage, ending(cmd, map[string]any{"text": "改好了"}))
-			w.mac.event(cmd.SessionID, protocol.EventSessionCompleted, ending(cmd, map[string]any{"project_change": protocol.ProjectChange{Repository: hostedRepo, Branch: "main", Base: "a", Before: "b", After: "c"}}))
+			w.changes(cmd)
 			waitForCondition(t, 5*time.Second, func() bool { _, c := w.control(id); return c.Phase == "checking" }, "the change to be checked")
 			if tc.now != domain.PermAuto {
 				w.change("UPDATE system_state SET value=? WHERE key=?", string(tc.now), tierKey(id))
 			}
-			_, c := w.control(id)
-			w.h.recordProjectResult(t.Context(), mid, c, protocol.ProjectResult{Status: "failed", Summary: "两条没过"})
-			w.h.drainPendingMissions(t.Context())
-			wantTurnFor(t, w.next(), "两条没过", tc.want)
+			wantTurnFor(t, w.repairs(id, "两条没过"), "两条没过", tc.want)
 		})
 	}
+}
+
+// The owner set a goal, or had something put off, in ask. Then he picks more in
+// that conversation himself, and what Alex goes on with by itself has that as well.
+// Nothing else gives it more.
+func TestWhatAlexGoesOnWithHasWhatTheOwnerPicksThere(t *testing.T) {
+	const words = "把旧的都删了"
+	const ask, auto, full = domain.PermDefault, domain.PermAuto, domain.PermBypass
+	says := func(tier domain.PermissionMode) func(*tierDesk, domain.ThreadID, string) {
+		return func(w *tierDesk, id domain.ThreadID, _ string) {
+			tell(w.T, w.h, id, "以后你自己判断，不用每步问我", picks(tier))
+			w.mac.done(w.next())
+		}
+	}
+	ways := map[string]struct {
+		settings, has, want domain.PermissionMode // has is what the conversation has before
+		more                func(w *tierDesk, id domain.ThreadID, title string)
+	}{
+		"auto, picked there":                        {auto, ask, auto, says(auto)},
+		"auto, picked there, which had full access": {auto, full, auto, says(auto)},
+		"full access, picked there":                 {full, ask, full, says(full)},
+		"nothing picked":                            {full, full, ask, says("")},
+		"full access for a sentence from the home page": {full, full, ask, func(w *tierDesk, _ domain.ThreadID, title string) {
+			w.d.says(decide.Say, title, 0.9)
+			w.home("先看一眼", full)
+			w.mac.done(w.next())
+		}},
+		"full access, picked by a program": {full, full, ask, func(w *tierDesk, id domain.ThreadID, _ string) {
+			w.commandLine("先看一眼", id, full)
+			w.mac.done(w.next())
+		}},
+		"full access, picked in the settings": {ask, full, ask, func(w *tierDesk, _ domain.ThreadID, _ string) { inSettings(w.T, w.h, string(full)) }},
+	}
+	goesOn := map[string]func(w *tierDesk, id domain.ThreadID, first protocol.DispatchCommandParams, more func()) protocol.DispatchCommandParams{
+		"put off": func(w *tierDesk, _ domain.ThreadID, first protocol.DispatchCommandParams, more func()) protocol.DispatchCommandParams {
+			w.putOff(first, words)
+			more()
+			return w.wakes()
+		},
+		"the next step": func(w *tierDesk, id domain.ThreadID, first protocol.DispatchCommandParams, more func()) protocol.DispatchCommandParams {
+			mid := w.goalIn(id, first)
+			if got := webCall(w.T, w.h, "POST", "/api/v1/missions/"+string(mid)+"/advance", AdvanceRequest{Revision: 1, RequestID: "x", Node: "mac", Harness: domain.HarnessCC, CWD: hostedRepo, Steps: 2}, nil); got.Code != 202 {
+				w.Fatalf("%d %s", got.Code, got.Body)
+			}
+			plans := w.next()
+			more()
+			w.mac.answers(plans, `{"action":"work","task":"`+words+`","check":"旧的都不在了"}`)
+			return w.next()
+		},
+		"a repair": func(w *tierDesk, id domain.ThreadID, first protocol.DispatchCommandParams, more func()) protocol.DispatchCommandParams {
+			asks(w.T, w.h, first, map[string]any{"action": "goal", "goal": "整理日志"})
+			w.changes(first)
+			checking := func() bool { w.h.tickControls(w.Context()); _, c := w.control(id); return c.Phase == "checking" }
+			waitForCondition(w.T, 5*time.Second, checking, "the change to be checked")
+			more()
+			waitForCondition(w.T, 5*time.Second, checking, "the change to be checked once more")
+			return w.repairs(id, words)
+		},
+	}
+	for what, goesOn := range goesOn {
+		for name, way := range ways {
+			t.Run(what+", "+name, func(t *testing.T) {
+				t.Parallel()
+				w := newTierDesk(t)
+				inSettings(t, w.h, string(way.settings))
+				id, title := w.conversation(way.has)
+				w.d.says(decide.Say, title, 0.9)
+				w.home("一直做到日志都理好", ask)
+				wantTurnFor(t, goesOn(w, id, w.begun(), func() { way.more(w, id, title) }), words, way.want)
+			})
+		}
+	}
+}
+
+// Work waits for his answer, and he picks more along with it. Every step from then
+// on goes by that.
+func TestAnAnswerWithMoreIsForTheStepsAfterIt(t *testing.T) {
+	w := newTierDesk(t)
+	id, _ := w.conversation(domain.PermDefault)
+	w.goalIn(id, w.runs(id))
+	w.mac.done(w.asksOwner(id))
+	w.overdue(id)
+	tell(t, w.h, id, "接着改，不用每步问我", picks(domain.PermAuto))
+	cmd := w.begun()
+	wantTurnFor(t, cmd, "接着改", domain.PermAuto)
+	w.changes(cmd)
+	waitForCondition(t, 5*time.Second, func() bool { _, c := w.control(id); return c.Phase == "checking" }, "the change to be checked")
+	wantTurnFor(t, w.repairs(id, "两条没过"), "两条没过", domain.PermAuto)
 }

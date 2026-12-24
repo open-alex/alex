@@ -544,6 +544,9 @@ func (h *Hub) answerControl(ctx context.Context, mid domain.MissionID, q ownerAn
 		if err = keepTier(ctx, h, SendRequest{ThreadID: c.Thread, PermissionMode: q.tier, ownerBinding: webOwner}, q.tier, c.Thread); err != nil {
 			return "", err
 		}
+		if c, err = h.store.Control(ctx, mid); err != nil { // the goal may do more by now
+			return "", err
+		}
 	}
 	if isRecheck(c, q.Instruction) {
 		if !retryableSnapshot(c) {

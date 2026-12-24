@@ -115,7 +115,30 @@ func keepTier(ctx context.Context, h *Hub, req SendRequest, picked domain.Permis
 			return err
 		}
 	}
-	return h.store.SetSystemState(ctx, tierKey(id), string(tier))
+	if err := h.store.SetSystemState(ctx, tierKey(id), string(tier)); err != nil || !mine || req.ThreadID == "" {
+		return err
+	}
+	return allowMore(ctx, h, id, tier)
+}
+
+// allowMore has what Alex does there by itself go up to the tier that the owner
+// has just picked in the conversation: its goal, and what is put off and not due
+// yet. Nothing else raises what those are kept with.
+func allowMore(ctx context.Context, h *Hub, id domain.ThreadID, tier domain.PermissionMode) error {
+	th, err := h.store.GetThread(ctx, id)
+	if err != nil || th.MissionID == "" {
+		return err
+	}
+	less := []domain.PermissionMode{}
+	for _, t := range []domain.PermissionMode{domain.PermPlan, domain.PermDefault, domain.PermAuto} {
+		if narrower(t, tier) {
+			less = append(less, t)
+		}
+	}
+	if narrower(h.defaultTier(ctx), tier) { // which stand in where nothing is kept, see stepTier
+		less = append(less, "")
+	}
+	return h.store.AllowMore(ctx, th.MissionID, id, tier, less)
 }
 
 // narrowedKey is when the owner last allowed less in a conversation, or in the
