@@ -651,6 +651,7 @@ func turnedAway(ctx context.Context, h *Hub, id string, refused *protocol.WireEr
 	}
 	// A turn that never began failed nobody, the words behind it included.
 	behind, _ := h.store.Followups(ctx, it.ThreadID)
+	var gone []store.Followup
 	for _, f := range append(words, behind...) {
 		if f.Status == store.FollowupUnsent {
 			continue
@@ -662,11 +663,15 @@ func turnedAway(ctx context.Context, h *Hub, id string, refused *protocol.WireEr
 		}
 		if _, _ = h.store.MoveFollowup(ctx, f, store.FollowupHeld, store.FollowupSent); recalled {
 			h.feishuLive.endRecalled(ctx, f.Key)
+			gone = append(gone, f)
 		}
 	}
 	closeUnsent(ctx, h, QueuedTurn{ThreadID: it.ThreadID, SessionID: it.SessionID, NodeID: it.NodeID, Dispatch: protocol.DispatchCommandParams{CommandID: id}}, refused)
 	if last, _, err := h.store.LastTurn(ctx, it.ThreadID); err == nil && last.Item.ID == id && last.Item.StopAt != nil {
 		keepBack(ctx, h, it.ThreadID) // the owner stopped it while it was on its way
+	}
+	for _, f := range gone {
+		goneBefore(ctx, h, f)
 	}
 	h.bus.Publish("thread.updated", map[string]any{"thread_id": it.ThreadID})
 }
@@ -700,8 +705,7 @@ func keepBack(ctx context.Context, h *Hub, tid domain.ThreadID) bool {
 		return false
 	}
 	it, stopped := turns[0].Item, say.T("已停止，还没开始做。")
-	_ = h.store.UpdateSessionStatus(ctx, it.SessionID, domain.SessionInterrupted, "", "", "")
-	_ = h.store.UpdateThreadState(ctx, it.SessionID, domain.SlotReleased, "interrupted")
+	notFailed(ctx, h, it)
 	waiting, _ := h.store.Followups(ctx, tid)
 	for _, f := range waiting {
 		switch {
@@ -718,6 +722,20 @@ func keepBack(ctx context.Context, h *Hub, tid domain.ThreadID) bool {
 	}
 	h.bus.Publish("thread.updated", map[string]any{"thread_id": tid})
 	return true
+}
+
+// notFailed closes a turn no device had room for and that Alex will not begin again.
+func notFailed(ctx context.Context, h *Hub, it store.MissionMailboxItem) {
+	_ = h.store.UpdateSessionStatus(ctx, it.SessionID, domain.SessionInterrupted, "", "", "")
+	_ = h.store.UpdateThreadState(ctx, it.SessionID, domain.SlotReleased, "interrupted")
+}
+
+// goneBefore closes the turn of a sentence that was taken back before a device had
+// room for it.
+func goneBefore(ctx context.Context, h *Hub, f store.Followup) {
+	if last, _, err := h.store.LastTurn(ctx, f.ThreadID); err == nil && last.Item.InputID == f.Message {
+		notFailed(ctx, h, last.Item)
+	}
 }
 
 // waitsAgain tells whether the message that began a turn waits because the turn did
@@ -996,7 +1014,9 @@ func drop(ctx context.Context, h *Hub, id string) error {
 			endWait(ctx, h, unpack(f), say.T("这句已经在网页上删掉，不会再发。"), FeishuTurnStateUnsent)
 		}
 	}
-	_, err = changeFollowup(ctx, h, id, []string{store.FollowupHeld, store.FollowupUnsent}, func(f *store.Followup) { f.Status = store.FollowupDropped })
+	if _, err = changeFollowup(ctx, h, id, []string{store.FollowupHeld, store.FollowupUnsent}, func(f *store.Followup) { f.Status = store.FollowupDropped }); err == nil {
+		goneBefore(ctx, h, f)
+	}
 	return err
 }
 

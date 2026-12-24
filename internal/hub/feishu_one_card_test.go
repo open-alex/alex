@@ -103,6 +103,9 @@ func (d *refusedDesk) deleted(id string) {
 	d.Helper()
 	d.followup("DELETE", "")
 	d.reads(id, "", "已经在网页上删掉")
+	if th, err := d.h.store.GetThread(d.Context(), d.thread); err != nil || th.Status != "interrupted" {
+		d.Errorf("nothing failed, but the conversation is %s %v", th.Status, err)
+	}
 	if strings.Contains(d.mock.under(id), "重试") {
 		d.Errorf("offers to try something else again:\n%s", d.mock.under(id))
 	}

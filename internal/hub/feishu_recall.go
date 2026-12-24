@@ -46,17 +46,21 @@ func unsay(ctx context.Context, h *Hub, msg domain.Message, words string) error 
 
 // forgetWaiting drops a sentence that was taken back and has not gone out yet. It
 // reports false if there is none.
-func forgetWaiting(ctx context.Context, h *Hub, message string) (bool, error) {
-	if f, err := h.store.FollowupBy(ctx, "", message); err == nil {
+func forgetWaiting(ctx context.Context, h *Hub, message string) (forgot bool, err error) {
+	f, e := h.store.FollowupBy(ctx, "", message)
+	if e == nil {
 		var release func() // so that it does not go out meanwhile
 		ctx, release = hold(ctx, h, f.ThreadID)
 		defer release()
-		if f, err = h.store.FollowupBy(ctx, "", message); err == nil && (f.Status == store.FollowupHeld || f.Status == store.FollowupUnsent) {
+		if f, e = h.store.FollowupBy(ctx, "", message); e == nil && (f.Status == store.FollowupHeld || f.Status == store.FollowupUnsent) {
 			_ = unsay(ctx, h, domain.Message{ThreadID: f.ThreadID, CreatedAt: f.At}, f.Text)
 			h.feishuLive.endRecalled(ctx, message) // first, or its card finds no turn and says that it failed
 		}
 	}
-	return h.store.ForgetWaiting(ctx, message)
+	if forgot, err = h.store.ForgetWaiting(ctx, message); forgot && e == nil {
+		goneBefore(ctx, h, f)
+	}
+	return forgot, err
 }
 
 // endRecalled ends the wait of a sentence that was taken back before anything

@@ -72,11 +72,36 @@ func TestFeishuRecallsASentenceThatWaits(t *testing.T) {
 		if err != nil || strings.Contains(th.Title, "整理值班手册") == first {
 			t.Errorf("the conversation is called %q %v", th.Title, err)
 		}
+		if err == nil && th.Status != "interrupted" {
+			t.Errorf("nothing failed, but the conversation is %s", th.Status)
+		}
 		d.staysPut()
 		d.goesOnAfter(turns)
 		if got := d.mock.under(id); strings.Contains(got, "今天是老王") {
 			t.Errorf("the next answer stands under it:\n%s", got)
 		}
+	})
+}
+
+// What waits behind it goes out all the same.
+func TestFeishuRecallsOneOfTwoSentencesThatWait(t *testing.T) {
+	eachView(t, func(t *testing.T, shows bool) {
+		d, _, turns := waitingDesk(t, shows, false)
+		d.says("om_c", "再加一章")
+		d.mac.dispatched(3)
+		waitForCondition(t, 3*time.Second, func() bool { return len(waitingIn(t, d.h, d.thread)) == 2 && d.h.AtRest(t.Context(), d.thread) }, "both to wait")
+		if m, err := d.h.HandleFeishuRecall(t.Context(), "om_b"); err != nil || !m.Recalled {
+			t.Fatal(m, err)
+		}
+		d.busy(false)
+		flushAll(t, d.h)
+		cmd := d.mac.taken(turns + 1)
+		if !strings.HasPrefix(cmd.UserPrompt, "再加一章") || strings.Contains(cmd.UserPrompt, "把标题改短") {
+			t.Fatalf("%q", cmd.UserPrompt)
+		}
+		d.mac.answers(cmd, "加好了")
+		d.reads("om_c", "DONE", "加好了")
+		d.goesOnAfter(turns + 1)
 	})
 }
 
@@ -91,6 +116,9 @@ func TestFeishuDoesNotSendAgainWhatWasRecalledOnTheWay(t *testing.T) {
 	turnedAway(t.Context(), d.h, cmd.CommandID, &protocol.WireError{Code: protocol.CodeBusy, Message: "busy"})
 	d.reads("om_a", "", "这句已经撤回，不会再发。")
 	d.staysPut()
+	if th, err := d.h.store.GetThread(t.Context(), d.thread); err != nil || th.Status != "interrupted" {
+		t.Errorf("nothing failed, but the conversation is %s %v", th.Status, err)
+	}
 }
 
 // There is nothing to stop on the device yet, but the owner sees a card that is
