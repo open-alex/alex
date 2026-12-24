@@ -48,6 +48,7 @@ type AdapterEvent struct {
 	Part           string // which of its answers a "delta" belongs to; another one begins a new paragraph
 	GoesOn         bool   // a "message" that is not the last: the owner cut in
 	Unfinished     bool   // such a "message" stops halfway
+	LastAnswer     int    // how much of a "message", from its end, is the last of several answers
 	CLISessionID   string
 	CLIResumeCmd   string
 	ToolCallID     string

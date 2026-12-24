@@ -372,7 +372,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 				errClass := classifyClaudeError(reason, lastText)
 				_ = cmd.Wait()
 				if len(answers) > 0 {
-					c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "message", Text: strings.Join(answers, "\n\n")})
+					c.emit(allAnswers(req.SessionID, answers))
 				}
 				c.emitError(req.SessionID, errClass, lastText)
 				return
@@ -396,7 +396,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 	}
 	if err != nil && (!gotResult || again || len(behind) > 0) {
 		if len(answers) > 0 {
-			c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "message", Text: strings.Join(answers, "\n\n")})
+			c.emit(allAnswers(req.SessionID, answers))
 		}
 		errMsg := strings.TrimSpace(stderrBuf.String())
 		if errMsg == "" {
@@ -412,11 +412,16 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 		c.emitError(req.SessionID, domain.ErrProtocol, "Claude stream ended without a complete response")
 		return
 	}
-	if len(answers) > 0 {
-		lastText = strings.Join(answers, "\n\n")
+	if len(answers) == 0 {
+		answers = []string{lastText}
 	}
-	c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "message", Text: lastText})
+	c.emit(allAnswers(req.SessionID, answers))
 	c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "completed"})
+}
+
+// allAnswers is one message. Where the last answer begins stays known.
+func allAnswers(session domain.SessionID, answers []string) protocol.AdapterEvent {
+	return protocol.AdapterEvent{SessionID: session, Kind: "message", Text: strings.Join(answers, "\n\n"), LastAnswer: len(answers[len(answers)-1])}
 }
 
 func (c *ClaudeAdapter) Steer(_ context.Context, sessionID domain.SessionID, prompt string) error {

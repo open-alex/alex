@@ -21,31 +21,32 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"` + text +
 echo '{"type":"result","subtype":"success","is_error":true,"result":"` + limit + `"}'
 exit 1
 `
-	for _, c := range []struct{ name, script, answer, end string }{
-		{"one answer", says(first), first, "completed"},
-		{"a line about the tests follows", says(first) + says("测试过了。"), first + "\n\n测试过了。", "completed"},
-		{"the same again", says(first) + says(first), first, "completed"},
-		{"the whole again, with more", says(first) + says(first+"都过了。"), first + "都过了。", "completed"},
-		{"an end without the words", says(first) + strings.Replace(says("测试过了。"), `"result":"测试过了。"`, `"result":""`, 1), first + "\n\n测试过了。", "completed"},
-		{"the limit is reached afterwards", says(first) + fails, first, "error"},
-		{"the limit is reached at once", fails, "", "error"},
+	for _, c := range []struct{ name, script, answer, last, end string }{
+		{"one answer", says(first), first, first, "completed"},
+		{"a line about the tests follows", says(first) + says("测试过了。"), first + "\n\n测试过了。", "测试过了。", "completed"},
+		{"the same again", says(first) + says(first), first, first, "completed"},
+		{"the whole again, with more", says(first) + says(first+"都过了。"), first + "都过了。", first + "都过了。", "completed"},
+		{"an end without the words", says(first) + strings.Replace(says("测试过了。"), `"result":"测试过了。"`, `"result":""`, 1), first + "\n\n测试过了。", "测试过了。", "completed"},
+		{"the limit is reached afterwards", says(first) + fails, first, first, "error"},
+		{"the limit is reached at once", fails, "", "", "error"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			a := NewClaudeAdapter(script(t, `echo '{"type":"system","subtype":"init","session_id":"s"}'
 `+c.script), "")
 			startTurn(t, t.Context(), a, "")
 			var answers []string
+			var last string
 			var end protocol.AdapterEvent
 			for end.Kind == "" {
 				switch ev := <-a.Events(); ev.Kind {
 				case "message":
-					answers = append(answers, ev.Text)
+					answers, last = append(answers, ev.Text), ev.Text[len(ev.Text)-ev.LastAnswer:]
 				case "completed", "error":
 					end = ev
 				}
 			}
-			if got := strings.Join(answers, "|"); got != c.answer || end.Kind != c.end {
-				t.Errorf("answered %q and ended with %s, want %q and %s", got, end.Kind, c.answer, c.end)
+			if got := strings.Join(answers, "|"); got != c.answer || last != c.last || end.Kind != c.end {
+				t.Errorf("answered %q, at last %q, and ended with %s, want %q, %q and %s", got, last, end.Kind, c.answer, c.last, c.end)
 			}
 			if c.end == "error" && end.ErrorMessage != limit {
 				t.Errorf("the reason is %q", end.ErrorMessage)

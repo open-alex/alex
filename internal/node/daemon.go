@@ -1114,8 +1114,9 @@ func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEven
 	case "message":
 		if len(ev.Text) > domain.MaxSpokenBytes {
 			ev.Text = strings.ToValidUTF8(ev.Text[:domain.MaxSpokenBytes], "") + say.T("\n\n……（后面太长，没有再存）")
+			ev.LastAnswer = 0
 		}
-		said := map[string]any{"text": ev.Text}
+		said := map[string]any{"text": ev.Text, "last_answer": ev.LastAnswer}
 		if ev.GoesOn {
 			said["goes_on"], said["unfinished"] = true, ev.Unfinished
 		}

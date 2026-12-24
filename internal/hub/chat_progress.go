@@ -110,6 +110,7 @@ func keepLeftDrafts(ctx context.Context, h *Hub, node domain.NodeID) {
 func takeAnswer(ctx context.Context, h *Hub, ev protocol.NodeEventParams, th domain.Thread, sess domain.Session, meta turnMeta) error {
 	var p struct {
 		Text          string `json:"text"`
+		LastAnswer    int    `json:"last_answer"`
 		Truncated     bool   `json:"truncated"`
 		TranscriptRef string `json:"transcript_ref"`
 		GoesOn        bool   `json:"goes_on"`
@@ -119,12 +120,16 @@ func takeAnswer(ctx context.Context, h *Hub, ev protocol.NodeEventParams, th dom
 	if p.GoesOn {
 		return keepDraft(ctx, h, th, sess, p.Unfinished, "")
 	}
+	last := p.Text
+	if p.LastAnswer > 0 && p.LastAnswer < len(p.Text) {
+		last = p.Text[len(p.Text)-p.LastAnswer:]
+	}
 	if sess.Harness == domain.HarnessCC {
 		h.mu.Lock()
 		turn := h.turnPrompt[sess.ID]
 		h.mu.Unlock()
 		if turn.extensionOwner && turn.recognition != nil && !p.Truncated {
-			p.Text = h.collectProjectAnswer(ctx, th.ID, sess.ID, *turn.recognition, p.Text)
+			p.Text = h.collectProjectAnswer(ctx, th.ID, sess.ID, *turn.recognition, last)
 		}
 	}
 	d, err := h.store.OpenDraft(ctx, th.ID, sess.ID)
@@ -166,7 +171,7 @@ func takeAnswer(ctx context.Context, h *Hub, ev protocol.NodeEventParams, th dom
 		}
 	}
 	if meta.ID != "" {
-		if err := h.store.LinkMissionReply(ctx, th.MissionID, meta.ID, sess.ID, msg.ID); err != nil {
+		if err := h.store.LinkMissionReply(ctx, th.MissionID, meta.ID, sess.ID, msg.ID, strings.TrimSpace(last)); err != nil {
 			return err
 		}
 	}

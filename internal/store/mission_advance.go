@@ -150,6 +150,12 @@ func readDecision(ctx context.Context, tx *sql.Tx, it MissionMailboxItem) (decis
 	if err != nil {
 		return d, err
 	}
+	// The decision is an answer of its own, the last one. What looks like one within
+	// other words may be quoted.
+	text = strings.TrimSpace(text)
+	if n := it.LastAnswer; n > 0 && n < len(text) {
+		text = text[len(text)-n:]
+	}
 	if len(text) > 8192 {
 		return d, nil
 	}
