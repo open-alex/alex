@@ -1124,6 +1124,7 @@ func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEven
 			"cli_resume_cmd":  ev.CLIResumeCmd,
 			// Without it the Hub takes the device for one that does not know auto.
 			"permission_mode": ev.PermissionMode,
+			"permission_why":  ev.PermissionWhy,
 			"work_dir":        dir,
 		})
 	case "delta":

@@ -117,9 +117,7 @@ func TestFeishuRecallLeavesTheRestAlone(t *testing.T) {
 	tellFeishu(t, h, "om_c", "再加一节排班")
 	mac.rest(3)
 	takeBackInFeishu(t, conn, "om_a")
-	if got := title(); got != "再加一节排班" {
-		t.Fatalf("called %q", got)
-	}
+	waitForCondition(t, 5*time.Second, func() bool { return title() == "再加一节排班" }, "the name to go")
 	tellFeishu(t, h, "om_d", "发给我看看")
 	if next := mac.dispatched(4); strings.Contains(next.LedgerBlock, "整理值班手册") {
 		t.Fatalf("the next turn is told %s", next.LedgerBlock)
@@ -456,10 +454,8 @@ func TestAConversationIsCalledByWhatIsSaidNext(t *testing.T) {
 	conn.says(t, "om_a", "整理值班手册第二章")
 	first := mac.taken(1)
 	mac.works(first, "cli-1")
-	takeBackInFeishu(t, conn, "om_a")
-	if got := title(first.ThreadID); !strings.HasPrefix(got, "已撤回 · ") {
-		t.Fatalf("called %q", got)
-	}
+	takeBackInFeishu(t, conn, "om_a") // Alex may be at the last of taking it in, and settles this after that
+	waitForCondition(t, 5*time.Second, func() bool { return strings.HasPrefix(title(first.ThreadID), "已撤回 · ") }, "the name to go")
 	conn.says(t, "om_b", "整理值班手册第三章")
 	waitForCondition(t, 5*time.Second, func() bool { return title(first.ThreadID) == "整理值班手册第三章" }, "the name, although the sentence has to wait")
 	mac.answers(first, "第二章写好了")
@@ -479,9 +475,7 @@ func TestAConversationIsCalledByWhatIsSaidNext(t *testing.T) {
 	mac.killed(mac.taken(4))
 	waitForCondition(t, 5*time.Second, func() bool { return h.AtRest(t.Context(), res.ThreadID) }, "it to stop")
 	takeBackInFeishu(t, conn, "om_d")
-	if got := title(res.ThreadID); !strings.HasPrefix(got, "已撤回 · ") {
-		t.Fatalf("called %q", got)
-	}
+	waitForCondition(t, 5*time.Second, func() bool { return strings.HasPrefix(title(res.ThreadID), "已撤回 · ") }, "the name to go")
 }
 
 // Alex said at once that it would send the sentence later, or asked what it was

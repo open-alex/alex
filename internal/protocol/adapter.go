@@ -59,6 +59,10 @@ type AdapterStartRequest struct {
 	CleanEnv       []string
 }
 
+// TierUnreviewed is why a turn asks the owner although it was to go by itself:
+// nothing answered for the reviewer of the program's auto mode.
+const TierUnreviewed = "unreviewed"
+
 type AdapterEvent struct {
 	SessionID      domain.SessionID
 	Kind           string // "started", "delta", "message", "tool_started", "tool_completed", "activity", "approval", "usage", "compacted", "completed", "error"
@@ -70,6 +74,7 @@ type AdapterEvent struct {
 	CLISessionID   string
 	CLIResumeCmd   string
 	PermissionMode domain.PermissionMode // of "started": what the program says it works with, empty if it does not say
+	PermissionWhy  string                // and why it is not the tier asked for, if the device knows
 	ToolCallID     string
 	ToolKind       string // "command", "file", "mcp", "search", "thinking"
 	ToolName       string
