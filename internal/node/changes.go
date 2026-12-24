@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -425,10 +426,33 @@ func (g gitDir) read(ctx context.Context, limit int64, args ...string) (out []by
 		return out[:limit], true, nil
 	}
 	if e := cmd.Wait(); e != nil {
-		return nil, false, fmt.Errorf("git %s: %w: %s", args[0], e, strings.TrimSpace(stderr.String()))
+		return nil, false, failed(args[0], e, stderr.Bytes())
 	}
 	return out, false, err
 }
+
+var lockName = regexp.MustCompile(`['‘]([^'’\n]+\.lock)['’]`)
+
+var lockLeft = say.Later("Git 的锁文件 %s 还在：别的 Git 命令正在用，或者是上次中断时留下的。等它做完再来；确认没有 Git 在运行，就删掉这个文件再来")
+
+// failed tells what a call of Git ended with. One that found a lock does not go on by
+// itself if the program that held it was killed, so the owner hears what to do.
+func failed(call string, err error, said []byte) error {
+	text := strings.TrimSpace(string(said))
+	if m := lockName.FindStringSubmatch(text); m != nil {
+		if _, e := os.Lstat(m[1]); e == nil {
+			return &locked{say.Errorf(lockLeft, m[1]), err}
+		}
+	}
+	return fmt.Errorf("git %s: %w: %s", call, err, text)
+}
+
+type locked struct {
+	error
+	cause error
+}
+
+func (l *locked) Unwrap() []error { return []error{l.error, l.cause} }
 
 // now writes the files as they are into the index and returns their tree. Some
 // may be left out. In a sparse checkout git add passes over what is outside of it

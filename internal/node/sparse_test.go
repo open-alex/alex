@@ -1,7 +1,10 @@
 package node
 
 import (
+	"errors"
+	"fmt"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -335,5 +338,69 @@ func TestCopyStaysUnlessTheOwnerHasAllOfIt(t *testing.T) {
 	o.hook = nil
 	if res, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, ""); err != nil || !res.Cleaned || len(res.Files) > 0 {
 		t.Errorf("%+v, %v", res, err)
+	}
+}
+
+// Another Git was killed and has left its lock behind. That of an index is in
+// nobody's way, and it is not touched; nor is a file of his that Git is told to
+// ignore. Where one is in the way, he hears what to do about it first.
+func TestPutBackPastALockLeftBehind(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		lock string // from the repository
+		way  bool
+	}{
+		"of the owner's index":       {lock: ".git/index.lock"},
+		"of the copy's index":        {lock: ".git/worktrees/own/index.lock"},
+		"where its commits are kept": {lock: ".git/refs/alex/kept/own.lock", way: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			o := newOwnDir(t, "").asGiven()
+			o.repo("echo TOKEN=mine > .env; mkdir out; echo report > out/report; echo staged > s; git add s; mkdir -p .git/refs/alex/kept")
+			o.own("echo x > x; git add x; git commit -qm x; echo y > y; echo more >> .gitignore")
+			lock := filepath.Join(o.RepoRoot, c.lock)
+			if err := os.WriteFile(lock, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			staged, _ := os.ReadFile(filepath.Join(o.RepoRoot, ".git/index"))
+			res, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, "")
+			if slices.Sort(res.Files); err != nil || !slices.Equal(res.Files, []string{".gitignore", "x", "y"}) || res.Cleaned == c.way {
+				t.Fatalf("%+v, %v", res, err)
+			}
+			if c.way {
+				if want := "Git 的锁文件 " + lock + " 还在"; !strings.HasPrefix(res.Problem, want) || !strings.Contains(res.Problem, "删掉这个文件再来") || !isDir(o.WorktreePath) {
+					t.Errorf("says %q", res.Problem)
+				}
+				if err := os.Remove(lock); err != nil {
+					t.Fatal(err)
+				}
+				if res, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, ""); err != nil || !res.Cleaned || res.Commits != 1 {
+					t.Errorf("once the lock is gone: %+v, %v", res, err)
+				}
+			} else if _, err := os.Lstat(lock); err != nil && c.lock == ".git/index.lock" {
+				t.Errorf("the lock of another one: %v", err)
+			}
+			if now, _ := os.ReadFile(filepath.Join(o.RepoRoot, ".git/index")); string(now) != string(staged) {
+				t.Error("his index has changed")
+			}
+			his := look(t, o.RepoRoot)
+			for name, want := range map[string]string{".env": "TOKEN=mine\n", "out/report": "report\n", "s": "staged\n"} {
+				if !strings.HasSuffix(his[name], " "+want) {
+					t.Errorf("%s: %q", name, his[name])
+				}
+			}
+		})
+	}
+	// Whatever else asks Git says the same, and still what went wrong.
+	o := newOwnDir(t, "")
+	o.repo(": > .git/index.lock")
+	_, err := gitRun(t.Context(), o.RepoRoot, "add", "main.txt")
+	if _, e := (gitDir{root: o.RepoRoot}).run(t.Context(), "add", "main.txt"); said(e) != said(err) || !strings.HasPrefix(said(err), "Git 的锁文件 ") {
+		t.Errorf("%v; %v", err, e)
+	}
+	var exit interface{ ExitCode() int }
+	if !errors.As(err, &exit) || exit.ExitCode() != 128 {
+		t.Error(fmt.Errorf("the cause is lost: %w", err))
 	}
 }

@@ -174,7 +174,7 @@ var dangers = map[string]danger{
 	},
 	"while another git holds the index": {
 		script: "echo 口径二 > 账单.md; git add 账单.md", since: ": > .git/index.lock", after: "rm .git/index.lock",
-		says: "占", index: "M\t账单.md",
+		says: ".git/index.lock 还在", index: "M\t账单.md",
 	},
 	"staged by the turn": {
 		script: "echo 口径二 > 账单.md; echo x > new.txt; git add -A", since: "echo two >> mine.txt; git add mine.txt",

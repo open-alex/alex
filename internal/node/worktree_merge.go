@@ -592,7 +592,7 @@ func (g gitDir) ask(ctx context.Context, input string, args ...string) (string, 
 	cmd.Stdin, cmd.Stderr = strings.NewReader(input), &stderr
 	out, err := cmd.Output()
 	if err != nil {
-		err = fmt.Errorf("git %s: %w: %s", args[0], err, bytes.TrimSpace(stderr.Bytes()))
+		err = failed(args[0], err, stderr.Bytes())
 	}
 	return string(out), err
 }

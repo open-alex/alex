@@ -532,7 +532,7 @@ func gitRunBytes(ctx context.Context, dir string, args ...string) ([]byte, error
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
-		return nil, fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
+		return nil, failed(strings.Join(args, " "), err, stderr.Bytes())
 	}
 	return stdout.Bytes(), nil
 }

@@ -307,7 +307,7 @@ func (u *undo) plan(ctx context.Context) (kept []string, err error) {
 		return nil, err
 	}
 	if _, err := os.Lstat(index + ".lock"); err == nil {
-		return nil, say.Errorf("暂存区正被另一个 Git 命令占着，等它做完再撤销。一个文件都没有动")
+		return nil, say.Errorf("%w。一个文件都没有动", say.Errorf(lockLeft, index+".lock"))
 	}
 	changes, err := u.g.changed(ctx, u.c.before, u.c.after)
 	if err != nil {
