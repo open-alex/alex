@@ -19,10 +19,11 @@ function tried(said, state) {
  * 写成 {name, sure} 就按这个把握答。
  * earlier 是 {一句话: 它说的是更早的哪条对话}，没写到的话都不是。
  * 在跑的对话里说的每一句还会问一次是不是叫停，收在 halts 里。
+ * 等批准时说的话还会问一次是不是改了主意，hears 里写成 ["instead"] 的才是，收在 minds 里。
  * 它一直收着每次收到的材料，用例能查有没有问过、问的时候带了什么。
  */
 export async function decider(hears = {}, trialAnswer = tried, places = {}, earlier = {}) {
-  const asked = [], placed = [], halts = [];
+  const asked = [], placed = [], halts = [], minds = [];
   const server = http.createServer(async (req, res) => {
     let raw = "";
     for await (const chunk of req) raw += chunk;
@@ -37,6 +38,11 @@ export async function decider(hears = {}, trialAnswer = tried, places = {}, earl
     if (questions.act?.criteria.none && !questions.act.criteria.say_new) {
       halts.push({ said, state });
       return res.end(JSON.stringify({ answers: { act: orders(0.98) } }));
+    }
+    if (questions.instead) {
+      minds.push({ said, state });
+      const [word, , sure = 0.98] = hears[said] ?? [], choice = word === "instead" ? word : "stays";
+      return res.end(JSON.stringify({ answers: { instead: { choice, confidence: sure, probabilities: { [choice]: sure } } } }));
     }
     if (questions.earlier) { // 最近几条都对不上时，再问是不是更早的哪一条
       const options = questions.earlier.criteria;
@@ -64,6 +70,7 @@ export async function decider(hears = {}, trialAnswer = tried, places = {}, earl
     asked,
     placed,
     halts,
+    minds,
     url: `http://127.0.0.1:${server.address().port}/v1/systemone`,
     close: () => { server.closeAllConnections(); server.close(); },
   };

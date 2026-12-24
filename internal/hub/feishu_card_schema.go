@@ -877,6 +877,8 @@ func assembleFeishuResolvedApprovalCard(res FeishuApprovalResolution, p presente
 		}
 	} else if res.Approved {
 		statusLabel = say.T("已批准")
+	} else if res.Resolver == changedMindBy {
+		statusLabel, via = say.T("没有执行"), ""
 	}
 	titleText := feishuEscapeInlineMD(feishuTruncatePlain(feishuFallbackTitle(p.Title, say.T("操作确认")), 72))
 	headerLine := fmt.Sprintf("**%s**", titleText)

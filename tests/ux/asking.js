@@ -66,6 +66,7 @@ async function together(steps) {
   if (behavior === "allow" && command) execSync(command);
   const nothing = words.includes("[EXIT1]");
   line({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, is_error: nothing || behavior !== "allow", content: nothing ? "Exit code 1" : message } ] } });
-  end(behavior === "allow" ? "标记打好了" : "没有执行：" + message);
+  const [, instead] = message.split("刚说的做：\\n");
+  end(behavior === "allow" ? "标记打好了" : instead ? "听到了：" + instead : "没有执行：" + message);
 })();
 `;

@@ -120,7 +120,8 @@ func upsertToolRun(ctx context.Context, db interface {
 }
 
 // AttachToolRunsToMessage binds the current turn's tool runs to its reply. Runs
-// before a notice belong to a turn that ended there, not to this reply.
+// before a notice belong to a turn that ended there, not to this reply. Those from
+// before the owner cut in stay above his words, where they were when he said them.
 func (s *Store) AttachToolRunsToMessage(ctx context.Context, sessionID domain.SessionID, messageID domain.MessageID) error {
 	if sessionID == "" || messageID == "" {
 		return nil
@@ -128,7 +129,10 @@ func (s *Store) AttachToolRunsToMessage(ctx context.Context, sessionID domain.Se
 	_, err := s.writer.ExecContext(ctx,
 		`UPDATE tool_runs SET message_id=?1 WHERE session_id=?2 AND message_id='' AND started_at > coalesce((
 			SELECT max(created_at) FROM messages
-			WHERE thread_id=tool_runs.thread_id AND session_id=?2 AND sender_type='system'),'')`,
+			WHERE thread_id=tool_runs.thread_id AND session_id=?2 AND sender_type='system'),'')
+		 AND rtrim(started_at,'Z') > coalesce((SELECT max(rtrim(created_at,'Z')) FROM messages
+			WHERE thread_id=tool_runs.thread_id AND sender_type='user'
+			AND rtrim(created_at,'Z') < (SELECT rtrim(created_at,'Z') FROM messages WHERE id=?1)),'')`,
 		string(messageID), string(sessionID),
 	)
 	return err

@@ -21,7 +21,8 @@ type ClaudeAdapter struct {
 	BinaryPath  string
 	ShimBinPath string
 	*turns
-	asked map[domain.ApprovalID]*question // guarded by turns.mu
+	asked   map[domain.ApprovalID]*question // guarded by turns.mu
+	instead map[domain.SessionID]*instead   // too
 }
 
 func NewClaudeAdapter(binPath, shimBinPath string) *ClaudeAdapter {
@@ -33,6 +34,7 @@ func NewClaudeAdapter(binPath, shimBinPath string) *ClaudeAdapter {
 		ShimBinPath: shimBinPath,
 		turns:       newTurns(),
 		asked:       make(map[domain.ApprovalID]*question),
+		instead:     make(map[domain.SessionID]*instead),
 	}
 }
 
@@ -122,6 +124,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 		}
 	}
 
+	defer c.movesOn(req.SessionID, true)
 	prompt := req.UserPrompt
 	if len(req.Attachments) > 0 {
 		var notes []string
@@ -203,6 +206,9 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 				switch ev["type"] {
 				case "message_start":
 					spoken.cut = spoken.cut || parent == ""
+					if parent == "" {
+						c.movesOn(req.SessionID, false)
+					}
 				case "content_block_start":
 					cb, ok := ev["content_block"].(map[string]any)
 					spoken.cut = spoken.cut || parent == "" && cb["type"] != "text"
@@ -434,10 +440,6 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 // allAnswers is one message. Where the last answer begins stays known.
 func allAnswers(session domain.SessionID, answers []string) protocol.AdapterEvent {
 	return protocol.AdapterEvent{SessionID: session, Kind: "message", Text: strings.Join(answers, "\n\n"), LastAnswer: len(answers[len(answers)-1])}
-}
-
-func (c *ClaudeAdapter) Steer(_ context.Context, sessionID domain.SessionID, prompt string) error {
-	return fmt.Errorf("claude -p mid-turn steer queued for next turn (%s: %s)", sessionID, prompt)
 }
 
 func (c *ClaudeAdapter) emitError(sid domain.SessionID, cls domain.ErrorClass, msg string) {

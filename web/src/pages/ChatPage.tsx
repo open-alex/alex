@@ -1188,7 +1188,9 @@ export function ChatPage() {
                           ? t`这条对话在终端里继续着，要在这里接着说，先点上方「强制开启新会话」…`
                           : canStop
                             ? asked.length > 0
-                              ? t`它在等你批准，现在说的要等你点过以后才送到…`
+                              ? detailQ.data?.hears_now
+                                ? t`它在等你批准，改了主意就直接说…`
+                                : t`它在等你批准，现在说的要等你点过以后才送到…`
                               : detailQ.data?.hears_now
                                 ? t`接着说，它马上就能听到…`
                                 : t`接着说，等它做完这一轮就交给它…`

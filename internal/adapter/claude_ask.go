@@ -1,6 +1,7 @@
 package adapter
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -47,9 +48,9 @@ func (c *ClaudeAdapter) Ask(sid domain.SessionID, cwd string, request json.RawMe
 
 	id, q := domain.ApprovalID(domain.NewID("apr")), &question{session: sid, answer: make(chan bool, 1)}
 	c.mu.Lock()
-	turn := c.active[sid]
+	turn, told := c.active[sid], c.instead[sid]
 	stopped := turn != nil && turn.stopped()
-	if turn != nil && !stopped {
+	if turn != nil && !stopped && told == nil {
 		c.asked[id] = q
 	}
 	c.mu.Unlock()
@@ -60,6 +61,8 @@ func (c *ClaudeAdapter) Ask(sid domain.SessionID, cwd string, request json.RawMe
 	case stopped:
 		<-turn.over
 		return refuse(refused)
+	case told != nil: // asked for before Claude could hear it
+		return refuse(c.wayOn(sid))
 	}
 	defer func() {
 		c.mu.Lock()
@@ -77,7 +80,59 @@ func (c *ClaudeAdapter) Ask(sid domain.SessionID, cwd string, request json.RawMe
 		}
 	case <-turn.over:
 	}
-	return refuse(refused)
+	return refuse(cmp.Or(c.wayOn(sid), refused))
+}
+
+// instead is what the owner says rather than approve of a step.
+type instead struct {
+	words string
+	heard bool // by Claude, which has not gone on yet
+}
+
+// Steer hands words to a turn. Claude takes none in while it works, except for
+// one place: the answer to what it asks the owner. So they go along with the
+// refusal that the Hub sends next.
+func (c *ClaudeAdapter) Steer(_ context.Context, sid domain.SessionID, words string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	turn := c.active[sid]
+	waits := false
+	for _, q := range c.asked {
+		waits = waits || q.session == sid
+	}
+	if turn == nil || turn.stopped() || !waits {
+		return fmt.Errorf("claude hears nothing more in this turn of %s", sid)
+	}
+	if told := c.instead[sid]; told != nil {
+		words = told.words + "\n\n" + words
+	}
+	c.instead[sid] = &instead{words: words}
+	return nil
+}
+
+// wayOn is why a step was not done if the owner has said something instead, and what.
+func (c *ClaudeAdapter) wayOn(sid domain.SessionID) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	told := c.instead[sid]
+	switch {
+	case told == nil:
+		return ""
+	case told.heard:
+		return say.T("本人改了主意，这一步也没有执行。")
+	}
+	told.heard = true
+	return say.T("本人改了主意，不要做这一步了。它没有执行，也不要换个写法再试。接下来照本人刚说的做：\n%s", told.words)
+}
+
+// movesOn is called when Claude speaks again: it has the words, and what it asks
+// for from now on it asks for knowing them.
+func (c *ClaudeAdapter) movesOn(sid domain.SessionID, over bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if told := c.instead[sid]; told != nil && (told.heard || over) {
+		delete(c.instead, sid)
+	}
 }
 
 func refuse(why string) json.RawMessage {
@@ -93,6 +148,10 @@ func (c *ClaudeAdapter) ResolveApproval(_ context.Context, sid domain.SessionID,
 		return fmt.Errorf("claude is not waiting for approval %s", id)
 	}
 	delete(c.asked, id)
+	if approved && c.instead[sid] != nil {
+		q.answer <- false
+		return fmt.Errorf("the owner has said something else instead of approving %s", id)
+	}
 	q.answer <- approved
 	return nil
 }

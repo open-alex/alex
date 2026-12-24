@@ -385,6 +385,7 @@ type Followup struct {
 	Turn     string           `json:"turn,omitempty"`     // the instruction it became part of
 	Past     string           `json:"past,omitempty"`     // the turn whose bad end does not hold it back
 	Narrower bool             `json:"narrower,omitempty"` // Past is being stopped because this takes rights away
+	Instead  bool             `json:"instead,omitempty"`  // of a step that waits for approval, which is given up for this
 	Request  string           `json:"-"`                  // all it takes to send it
 }
 

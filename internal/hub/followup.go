@@ -200,7 +200,8 @@ func keepWords(ctx context.Context, h *Hub, req SendRequest, last domain.Session
 			return res, nil
 		}
 	}
-	if len(waiting) == 0 && f.Past == "" && cur.ID != "" && last.Status == domain.SessionRunning && hearsMidTurn(last.Harness) && len(req.AssetIDs) == 0 && !req.ForceNewSession && req.Channel != "trigger" {
+	f.Instead = changedMind(ctx, h, req, f, last)
+	if f.Instead || len(waiting) == 0 && f.Past == "" && cur.ID != "" && last.Status == domain.SessionRunning && hearsMidTurn(last.Harness) && len(req.AssetIDs) == 0 && !req.ForceNewSession && req.Channel != "trigger" {
 		f.Turn = cur.ID
 		req.adding, req.followup, req.message = &f, f.ID, f.Message
 		if into, err := h.startTurn(ctx, req); err == nil {
@@ -335,8 +336,11 @@ func handOverWords(ctx context.Context, h *Hub, f store.Followup, sid domain.Ses
 			h.turnPrompt[sid] = turn
 		}
 		h.mu.Unlock()
+		if f.Instead {
+			defer giveUpSteps(ctx, h, sid) // once the words are known to be there
+		}
 	case errors.As(err, &refused) || errors.Is(err, errNodeOffline) || errors.Is(err, errOldDevice):
-		f.Status, f.Turn = store.FollowupHeld, ""
+		f.Status, f.Turn, f.Instead = store.FollowupHeld, "", false
 	default:
 		return f
 	}
