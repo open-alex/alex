@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/node"
 	"github.com/open-alex/alex/internal/protocol"
 )
 
@@ -78,4 +79,84 @@ func TestWhyAFileCannotBeHad(t *testing.T) {
 	if w := getFile(t, h, sent.SessionID, "a.html", nil); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "不在线") {
 		t.Errorf("a device that is off: %d %s", w.Code, w.Body)
 	}
+}
+
+// changing is a reader for whom the file is written anew after the first piece.
+type changing struct {
+	*httptest.ResponseRecorder
+	change func()
+}
+
+func (c *changing) Write(b []byte) (int, error) {
+	defer c.change()
+	return c.ResponseRecorder.Write(b)
+}
+
+// A service is started in "/", or where Alex keeps its data. What a conversation
+// about no directory makes there cannot be written or not be handed out, so it
+// has a place of its own, and keeps to it.
+func TestATurnAboutNoDirectoryHasAPlaceForWhatItMakes(t *testing.T) {
+	h := newTestHub(t)
+	home := t.TempDir()
+	own := filepath.Join(home, "nodes", "local")
+	for _, dir := range []string{own, filepath.Join(home, "knowledge")} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hand := realDevice(t, h, func(c *node.DaemonConfig) { c.NodeDir = own })
+	turn := func(tid domain.ThreadID, model string) (domain.ThreadID, protocol.AdapterStartRequest) {
+		t.Helper()
+		res := mustSend(t, h, map[string]any{"thread_id": tid, "prompt": "做一份装修手册", "harness": "fake", "model": model})
+		req := <-hand.asked
+		for _, ev := range []protocol.AdapterEvent{{Kind: "started", CLISessionID: "native-" + string(req.SessionID)}, {Kind: "completed"}} {
+			ev.SessionID = req.SessionID
+			hand.events <- ev
+		}
+		waitForCondition(t, 5*time.Second, func() bool { return h.AtRest(t.Context(), res.ThreadID) }, "the turn to end")
+		return res.ThreadID, req
+	}
+
+	was, _ := os.Getwd()
+	chosen, req := turn("", "one")
+	if req.CWD != was {
+		t.Errorf("started by hand in %s, it worked in %s", was, req.CWD)
+	}
+	var tid domain.ThreadID
+	for _, at := range []string{filepath.Join(home, "knowledge"), "/"} {
+		t.Chdir(at)
+		if tid, req = turn("", "one"); req.CWD != filepath.Join(own, "work") || req.ScopeRoots[0] != req.CWD {
+			t.Fatalf("started in %s, it worked in %s %v", at, req.CWD, req.ScopeRoots)
+		}
+	}
+	// One that goes on in the executor's own conversation stays where that began.
+	if _, req = turn(chosen, "one"); req.ResumeRef == "" || req.CWD != was {
+		t.Errorf("went on with %q in %s", req.ResumeRef, req.CWD)
+	}
+	t.Chdir(was)
+	_, req = turn(tid, "one")
+	if req.ResumeRef == "" || req.CWD != filepath.Join(own, "work") {
+		t.Errorf("went on with %q in %s", req.ResumeRef, req.CWD)
+	}
+
+	made := filepath.Join(own, "work", "手册.html")
+	write := func(b byte) {
+		if err := os.WriteFile(made, bytes.Repeat([]byte{b}, 5<<20), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write('a')
+	if w := getFile(t, h, req.SessionID, "./手册.html", nil); w.Code != 200 || w.Body.Len() != 5<<20 {
+		t.Fatalf("%d, %d bytes: %.200s", w.Code, w.Body.Len(), w.Body)
+	}
+	// It is written anew while it is on its way. Half of each is no file.
+	r := httptest.NewRequest("GET", "http://127.0.0.1:9740/api/v1/sessions/"+string(req.SessionID)+"/file?path=./"+url.QueryEscape("手册.html"), nil)
+	r.RemoteAddr = "127.0.0.1:12345"
+	r.Header.Set("X-Alex-Web", "1")
+	defer func() {
+		if recover() != http.ErrAbortHandler {
+			t.Error("two versions were put together")
+		}
+	}()
+	h.Handler().ServeHTTP(&changing{httptest.NewRecorder(), func() { write('b') }}, r)
 }

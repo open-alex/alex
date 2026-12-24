@@ -853,15 +853,13 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 		return
 	}
 
-	cwd := p.CWD
-	if cwd == "" || cwd == "." {
-		if wd, err := os.Getwd(); err == nil && wd != "" {
-			cwd = wd
-		} else {
-			cwd = d.cfg.NodeDir
-		}
-	} else if abs, err := filepath.Abs(cwd); err == nil {
-		cwd = abs
+	fail := func(err error) {
+		d.recordAndSend(ctx, p.SessionID, protocol.EventSessionError, map[string]any{"error_class": domain.ErrNotRun, "message": err.Error()})
+	}
+	cwd, err := d.workDir(ctx, p)
+	if err != nil {
+		fail(err)
+		return
 	}
 	scopes := make([]string, 0, len(p.ScopeRoots))
 	for _, sc := range p.ScopeRoots {
@@ -875,9 +873,6 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 	}
 	var worktreePath string
 	var observed *protocol.ProjectChange
-	fail := func(err error) {
-		d.recordAndSend(ctx, p.SessionID, protocol.EventSessionError, map[string]any{"error_class": domain.ErrNotRun, "message": err.Error()})
-	}
 	if err := checkWorkspace(d.grant, cwd, scopes, p.PermissionMode); err != nil {
 		fail(err)
 		return
