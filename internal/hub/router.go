@@ -457,6 +457,7 @@ func carryOut(ctx context.Context, h *Hub, req SendRequest, log store.Route, pla
 	case decide.Overall:
 		res, err = answerProgress(ctx, h, req, "", nil)
 	case decide.Say, decide.New:
+		req.modelPrompt += quotedFrom(ctx, h, req, tid)
 		action := "new_session"
 		if verb == decide.Say {
 			action = "append_warm"

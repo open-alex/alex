@@ -212,16 +212,17 @@ func cameBefore(ctx context.Context, h *Hub, msg domain.Message) (string, error)
 		return "", err
 	}
 	asked, answered := "", ""
+	var before domain.MessageID
 	for _, m := range list {
 		switch {
 		case m.ID == msg.ID && asked != "":
 			block, _ := WrapExternalData("conversation", "before_it", "[user]: "+clip(scrub(asked), 600)+"\n[assistant]: "+clip(scrub(answered), 1200))
-			return "\n\n这句话是从另一条对话挪过来的，那边前面说的是下面这些，只用来看懂它：\n" + block, nil
+			return "\n\n这句话是从另一条对话挪过来的，那边前面说的是下面这些，只用来看懂它：\n" + block + madeIn(ctx, h, before, ""), nil
 		case m.ID == msg.ID:
 			return "", nil
 		case m.Recalled:
 		case m.SenderType == "user":
-			asked, answered = m.Content, ""
+			asked, answered, before = m.Content, "", m.ID
 		case m.SenderType == "assistant":
 			answered = strings.TrimSpace(answered + "\n" + m.Content)
 		}
@@ -294,6 +295,7 @@ func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, who S
 			req.modelPrompt += before
 		}
 	}
+	req.modelPrompt += quotedFrom(ctx, h, req, to)
 	for _, a := range msg.Attachments {
 		req.AssetIDs = append(req.AssetIDs, a.ID)
 	}

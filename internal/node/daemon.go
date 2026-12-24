@@ -134,6 +134,7 @@ type sessionAccess struct {
 	giveUp     context.CancelFunc // ends the wait for its files
 	socket     *UDSServer         // from when it is about to begin
 	roots      []string
+	dir        string // where it works, if the Hub did not say
 	readOnly   bool
 	stopped    bool // the owner asked for this turn to end
 	stuck      bool // its CLI never got going and is being ended
@@ -845,6 +846,7 @@ func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.Dispatch
 	}
 
 	looked()
+	p.LedgerBlock += d.aboutOwnDir(p, cwd)
 
 	var stagedAttachments []protocol.StagedAttachment
 	if len(p.Attachments) > 0 {
@@ -890,6 +892,9 @@ func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.Dispatch
 	a := d.access[p.SessionID]
 	a.socket, a.checkpoint, a.change = socket, checkpoint != "", observed
 	a.roots, a.readOnly = append([]string(nil), scopes...), p.PermissionMode == domain.PermPlan
+	if p.CWD == "" || p.CWD == "." {
+		a.dir = cwd
+	}
 	d.access[p.SessionID] = a
 	d.mu.Unlock()
 	d.watchdog.Track(p.SessionID, d.cfg.WatchdogIdle)
@@ -970,9 +975,13 @@ func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEven
 	}
 	switch ev.Kind {
 	case "started":
+		d.mu.Lock()
+		dir := d.access[ev.SessionID].dir
+		d.mu.Unlock()
 		d.recordAndSend(ctx, ev.SessionID, protocol.EventSessionStarted, map[string]any{
 			"cli_session_ref": ev.CLISessionID,
 			"cli_resume_cmd":  ev.CLIResumeCmd,
+			"work_dir":        dir,
 		})
 	case "delta":
 		d.recordAndSend(ctx, ev.SessionID, protocol.EventAssistantDelta, map[string]any{"text": ev.Text, "part": ev.Part})

@@ -8,6 +8,8 @@ import { TextField } from "@/components/affect/text-field-clean";
 
 interface Props {
   cwd: string;
+  /** 没有指定目录的对话，设备把它的文件放在哪。 */
+  workDir?: string;
   /** device is where the directory is, if it was picked from the list. */
   onCwdChange: (next: string, device?: string) => void;
   writeIntent: boolean;
@@ -33,7 +35,7 @@ function Choice({ dir, device, selected, onPick }: { dir: string; device?: strin
       }`}
     >
       <Folder className="size-3 shrink-0 text-[var(--ink-3)]" strokeWidth={1.75} />
-      <span className="shrink-0">{dir === "." ? t`默认目录` : dir.split("/").at(-1) || dir}</span>
+      <span className="shrink-0">{dir === "." ? t`没有指定目录` : dir.split("/").at(-1) || dir}</span>
       <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-[var(--ink-3)] [direction:rtl]">
         {dir !== "." && <bdi>{dir}</bdi>}
       </span>
@@ -45,6 +47,7 @@ function Choice({ dir, device, selected, onPick }: { dir: string; device?: strin
 
 export function WorkdirPicker({
   cwd,
+  workDir,
   onCwdChange,
   writeIntent,
   onWriteIntentChange,
@@ -78,7 +81,7 @@ export function WorkdirPicker({
   const typed = customInput === path ? "" : customInput.trim().toLowerCase();
   const found = dirs.filter((d) => d.dir.toLowerCase().includes(typed));
   const isPicked = (d: { dir: string; device: string }) => d.dir === cwd && (devices === 1 || d.device === nodeName);
-  const friendlyCwd = cwd === "." ? t`默认目录` : cwd;
+  const friendlyCwd = cwd === "." ? t`没有指定目录` : cwd;
   const displayLabel = friendlyCwd
     ? nodeName && nodeName !== "local"
       ? `${nodeName}:${friendlyCwd}`
@@ -104,7 +107,7 @@ export function WorkdirPicker({
         data-workdir-trigger="true"
         aria-haspopup="dialog"
         aria-expanded={open}
-        title={cwd ? t`当前工作目录: ${displayLabel}` : t`选它在哪个目录里做`}
+        title={cwd ? t`当前工作目录: ${workDir || displayLabel}` : t`选它在哪个目录里做`}
         className={
           compact
             ? `inline-flex h-5 max-w-[200px] items-center gap-1 rounded px-1 text-[11px] transition-colors disabled:opacity-45 ${
@@ -145,7 +148,14 @@ export function WorkdirPicker({
         <div className="flex flex-col gap-2.5 p-3" data-workdir-popover>
           <div className="border-b border-[var(--hairline)] pb-2">
             <div className="text-[12.5px] font-semibold text-[var(--ink)]">{t`工作目录（可选）`}</div>
-            <div className="mt-0.5 text-[11px] text-[var(--ink-3)]">{t`不绑定也可直接对话、查状态或做摘要。`}</div>
+            {workDir ? (
+              <div data-work-dir className="mt-0.5 text-[11px] text-[var(--ink-3)]">
+                {t`这条对话的文件放在：`}
+                <span className="font-mono text-[var(--ink-2)] select-all [overflow-wrap:anywhere]">{workDir}</span>
+              </div>
+            ) : (
+              <div className="mt-0.5 text-[11px] text-[var(--ink-3)]">{t`不绑定也可直接对话、查状态或做摘要。`}</div>
+            )}
           </div>
 
           <TextField

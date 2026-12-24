@@ -299,7 +299,9 @@ func handoffNote(ctx context.Context, h *Hub, m handoff) (string, error) {
 	body.Commands, body.Failures = steps[recent:], body.Failures[max(0, len(body.Failures)-noteFailures):]
 	body.scrub()
 	body.Where = whereabouts(ctx, h, m.from)
-	if now := whereabouts(ctx, h, m.to); now != body.Where {
+	// Without a directory of its choice a conversation stays where it is on a device.
+	stays := given(m.from.CWD) == "" && given(m.to.CWD) == "" && m.from.NodeID == m.to.NodeID
+	if now := whereabouts(ctx, h, m.to); now != body.Where && !stays {
 		body.Where = "之前在 " + body.Where + "，现在在 " + now
 	}
 	head := "[交接单] 这是同一个对话到目前为止的记录，由你接着做。"
@@ -467,21 +469,6 @@ func changedFiles(run domain.ToolRun) (paths []string) {
 		paths = append(paths, run.Target)
 	}
 	return paths
-}
-
-func whereabouts(ctx context.Context, h *Hub, sess domain.Session) string {
-	dir := cmp.Or(sess.WorktreePath, sess.CWD)
-	if dir == "." {
-		dir = "默认目录"
-	}
-	return nameOfDevice(ctx, h, sess.NodeID) + " 上的 " + dir
-}
-
-func nameOfDevice(ctx context.Context, h *Hub, id domain.NodeID) string {
-	if node, err := h.store.GetNode(ctx, id); err == nil && node.Name != "" {
-		return node.Name
-	}
-	return say.T("原来的设备")
 }
 
 var stepEnds = map[string]string{"ok": "成功", "error": "失败", "failed": "失败", "denied": "没有批准", "interrupted": "被停止"}

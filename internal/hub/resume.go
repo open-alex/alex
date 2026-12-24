@@ -50,19 +50,25 @@ func givenUp(ctx context.Context, h *Hub, id domain.SessionID) (string, error) {
 	return say.T(why), err
 }
 
-// takeOpening keeps what an executor calls a conversation.
+// takeOpening keeps what an executor calls a conversation, and where it works.
 func takeOpening(ctx context.Context, h *Hub, ev protocol.NodeEventParams, sess domain.Session, meta turnMeta) error {
 	var p struct {
 		CLISessionRef string `json:"cli_session_ref"`
 		Checkpoint    bool   `json:"checkpoint_ready"`
 		CLIResumeCmd  string `json:"cli_resume_cmd"`
 		WorktreePath  string `json:"worktree_path"`
+		WorkDir       string `json:"work_dir"`
 	}
 	_ = json.Unmarshal(ev.Payload, &p)
 	if err := h.store.SessionOpened(ctx, sess.ID, p.CLISessionRef, p.CLIResumeCmd, p.WorktreePath); err != nil || p.CLISessionRef == "" {
 		return err
 	}
 	noteOpened(h, sess.ID)
+	if p.WorkDir != "" {
+		if err := h.store.SetSystemState(ctx, dirKey(sess.ID), p.WorkDir); err != nil {
+			return err
+		}
+	}
 	if p.Checkpoint && meta.Command != "" {
 		return h.store.EnableContinuation(ctx, meta.Command, sess.ID)
 	}

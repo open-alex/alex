@@ -963,6 +963,7 @@ export function ChatPage() {
               setMainTab("chat");
             }}
             session={sess}
+            workDir={detailQ.data?.work_dir}
             nodeName={sessNodeName}
             threadId={activeId}
             worktree={worktree}
@@ -1320,6 +1321,7 @@ export function ChatPage() {
                 )}
                 <WorkdirPicker
                   cwd={cwd}
+                  workDir={cwd === "." ? detailQ.data?.work_dir : ""}
                   onCwdChange={(next, device) => choose({
                     cwd: next,
                     // The directory brings its device along, and takes it away again.
@@ -1389,6 +1391,7 @@ export function ChatPage() {
           setPaneFilePath(undefined);
         }}
         session={sess}
+        workDir={detailQ.data?.work_dir}
         nodeName={sessNodeName}
         threadId={activeId}
         worktree={worktree}
