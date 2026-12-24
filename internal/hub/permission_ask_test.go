@@ -168,6 +168,9 @@ func TestAConversationMovesToSomebodyWhoAsks(t *testing.T) {
 		if next := mini.dispatched(1); next.Harness != domain.HarnessCC || next.PermissionMode != domain.PermDefault || next.ThreadID != res.ThreadID {
 			t.Fatalf("%s in %s", next.Harness, next.PermissionMode)
 		}
+		if said := openThread(t, h, res.ThreadID).said(); !strings.Contains(said, "Antigravity 动手之前不会问你，换到 mini 接着做") {
+			t.Errorf("the conversation does not say where it goes on:\n%s", said)
+		}
 		mac.noMore(1)
 	})
 	t.Run("but not to one without its directory", func(t *testing.T) {

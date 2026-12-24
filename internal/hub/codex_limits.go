@@ -69,8 +69,9 @@ func onToOneThatAsks(ctx context.Context, h *Hub, req *SendRequest, last *domain
 		if _, _, _, nobody := h.resolveTierCandidate(ctx, req.Tier, string(last.NodeID), "", req.Labels, who, nil); nobody != nil {
 			req.NodeName = string(last.NodeID) // where it says why, unless there is another one
 			among, err := successors(ctx, h, *last)
-			if n, _, _, e := h.resolveTierCandidate(ctx, req.Tier, "", "", req.Labels, who, among); err == nil && e == nil {
+			if n, _, _, e := h.resolveTierCandidate(ctx, req.Tier, "", "", req.Labels, who, among); err == nil && e == nil && n.ID != last.NodeID {
 				req.NodeName, req.CWD = string(n.ID), cmp.Or(among[n.ID].dir, req.CWD)
+				return say.T("Antigravity 动手之前不会问你，换到 %s 接着做", n.Name)
 			}
 		}
 	}
