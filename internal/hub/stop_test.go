@@ -684,38 +684,22 @@ func stoppedMissionStep(t *testing.T, status string, end func(*stopDevice, proto
 // A change that is made by the end of a turn is tested next, unless the owner has
 // pressed stop.
 func TestStopHoldsTheCheckBack(t *testing.T) {
-	for _, stop := range []bool{false, true} {
-		ctx := t.Context()
-		h := newTestHub(t)
-		mac := newStopDevice(t, h, "mac")
-		ag, _, err := h.EnsureDefaults(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		m, _, err := h.store.CreateMission(ctx, domain.Mission{Title: "整理手册", AgentID: ag.ID}, "整理手册", nil, nil, "owner")
-		if err != nil {
-			t.Fatal(err)
-		}
-		r, err := h.InstructMission(ctx, m.ID, MissionInstructRequest{Instruction: "先写目录", Harness: domain.HarnessFake})
-		if err != nil {
-			t.Fatal(err)
-		}
-		cmd := mac.dispatched(1)
-		c, err := h.store.Control(ctx, m.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		c.Phase, c.Thread, c.Job = "working", r.SendResult.ThreadID, &protocol.ProjectJob{ID: "job", Step: "check", Finish: "staging", Check: "regression"}
-		if _, err = h.store.ChangeControl(ctx, m.ID, store.ControlChange{State: c, Now: time.Now()}); err != nil {
-			t.Fatal(err)
-		}
-		if stop {
-			mustStop(t, h, c.Thread, "正在停止")
-		}
-		mac.done(cmd)
-		if c, err = h.store.Control(ctx, m.ID); err != nil || (c.Phase == "checking") == stop {
-			t.Errorf("stopped %v: %q %q %v", stop, c.Phase, c.Detail, err)
-		}
+	for name, stop := range map[string]bool{"没点停止": false, "点了停止，它正好做完": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newSite(t)
+			tid, mid, turn := s.goal("登录页你盯到上线", "登录页上线")
+			s.edit("login.go", "2")
+			if stop {
+				mustStop(t, s.h, tid, "正在停止")
+			}
+			s.ends(turn, "done")
+			if stop {
+				s.wants(mid, "等你", "review", "你停下了这一轮，login.go 改了还没有检查和提交。")
+			} else {
+				s.wants(mid, "正在做", "checking", "正在独立检查")
+			}
+		})
 	}
 }
 

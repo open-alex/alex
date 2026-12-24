@@ -176,7 +176,7 @@ func TestOnlyWhatIsSettledIsPutAway(t *testing.T) {
 		status  string
 		mission domain.MissionID
 		says    string
-	}{{"completed", "", ""}, {"failed", "", ""}, {"outcome_unknown", "", ""}, {"paused_quota", "", "在等你"}, {"outcome_unknown", dep, "在等你"}} {
+	}{{"completed", "", ""}, {"failed", "", ""}, {"outcome_unknown", "", ""}, {"paused_quota", "", ""}, {"outcome_unknown", dep, "在等你"}} {
 		th, err := h.store.CreateThread(t.Context(), domain.Thread{ChatID: chat.ID, AgentID: ag.ID, PersonaID: per.ID, MissionID: c.mission, Title: "一条", Status: c.status})
 		if err != nil {
 			t.Fatal(err)

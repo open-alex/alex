@@ -209,7 +209,7 @@ func settleReminder(ctx context.Context, h *Hub, mid domain.MissionID, c store.M
 	if met && len(items) > 0 {
 		c.Detail = say.T("已提醒")
 	}
-	c.Asked, c.AskAt = false, time.Time{}
+	c.Phase, c.Asked, c.AskAt = "review", false, time.Time{} // also where nobody could begin with it
 	if c, err = h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Now: h.now()}); err != nil {
 		return false
 	}

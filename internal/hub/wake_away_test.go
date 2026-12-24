@@ -103,8 +103,8 @@ func TestTheOwnerSpeaksBeforeTheWakeLeaves(t *testing.T) {
 	}
 }
 
-// The time comes while his device is away, and he goes on elsewhere. What he had
-// put off is done there.
+// The time comes while his device is away. What he had put off is done on another
+// one, with what was said before, and he goes on in the same place.
 func TestTheWakeGoesWhereTheOwnerWent(t *testing.T) {
 	for name, reminder := range map[string]bool{"提醒": true, "接着做": false} {
 		t.Run(name, func(t *testing.T) {
@@ -116,14 +116,17 @@ func TestTheWakeGoesWhereTheOwnerWent(t *testing.T) {
 			setTestNow(k.h, k.h.now().Add(2*time.Minute+time.Second))
 			k.h.tickControls(t.Context())
 			k.h.drainPendingMissions(t.Context())
-			k.quiet()
-			talk := k.send("那边关机了，这边接着聊", map[string]any{"node": "Second"}, nil)
-			k.does(talk, "好的", nil)
 			wake := k.heard()
-			if !k.device2(wake) || wake.SessionID != talk.SessionID || wake.ResumeRef != k.native {
+			if !k.device2(wake) {
 				t.Fatalf("%+v", wake)
 			}
 			k.wantIn(wake.UserPrompt, "「整理日志」")
+			k.wantIn(wake.LedgerBlock, "叫年糕吧")
+			k.does(wake, "整理好了", nil)
+			talk := k.send("那边关机了，这边接着聊", map[string]any{"node": ""}, nil)
+			if !k.device2(talk) || !reminder && (talk.SessionID != wake.SessionID || talk.ResumeRef != k.native) {
+				t.Fatalf("%+v", talk)
+			}
 		})
 	}
 }

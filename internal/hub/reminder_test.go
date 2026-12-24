@@ -531,7 +531,7 @@ func TestAnInstructionBesideAReminder(t *testing.T) {
 		k.away()
 	})
 	k.h.tickControls(t.Context())
-	if lane, item := k.board(mid); lane != "等你" || item.Detail != "本轮执行失败，请查看原对话后给出处理意见。" {
+	if lane, item := k.board(mid); lane != "等你" || !strings.HasPrefix(item.Detail, "没做完：TestNode 不在线。") {
 		t.Errorf("filed under %q: %+v", lane, item)
 	}
 }
@@ -542,6 +542,10 @@ func TestAReminderIsNoWorkOnAProject(t *testing.T) {
 	h, cmds := ownerSite(t)
 	id := sayOnWeb(viaDomain)(t, h, "", "两分钟后提醒我给猫喂药").ThreadID
 	cmd := nextDispatch(t, cmds)
+	// It goes on outside any directory, like those of earlier versions.
+	if _, err := h.store.Writer().Exec(`UPDATE sessions SET cwd='',scope_roots_json='[]' WHERE id=?`, cmd.SessionID); err != nil {
+		t.Fatal(err)
+	}
 	asks(t, h, cmd, map[string]any{"action": "wait", "until": "time", "seconds": 120, "then": "给猫喂药", "answer_only": true})
 	projects, err := h.store.HostedProjects(t.Context())
 	if err != nil {
@@ -558,6 +562,21 @@ func TestAReminderIsNoWorkOnAProject(t *testing.T) {
 	h.tickControls(t.Context())
 	if out, refused := calls(t, h, nextDispatch(t, cmds), "alex_extension_list", map[string]any{}); refused == "" {
 		t.Errorf("the wake may use them: %v", out)
+	}
+}
+
+// What he says through the domain is work of the default project unless he names
+// another place, and a reminder he sets there stays with it.
+func TestAReminderFromTheDomainStaysWithTheDefaultProject(t *testing.T) {
+	h, cmds := ownerSite(t)
+	id := sayOnWeb(viaDomain)(t, h, "", "两分钟后提醒我给猫喂药").ThreadID
+	asks(t, h, nextDispatch(t, cmds), map[string]any{"action": "wait", "until": "time", "seconds": 120, "then": "给猫喂药", "answer_only": true})
+	projects, err := h.store.HostedProjects(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, bound := h.boundProject(t.Context(), mustThread(t, h, id).MissionID, projects); !bound || !p.Default {
+		t.Errorf("filed under %q, bound: %v", p.Name, bound)
 	}
 }
 
