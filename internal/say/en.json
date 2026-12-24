@@ -150,6 +150,7 @@
   "「%s」在 %s 上，不过这个对话在做一件事项，不能换设备。告诉本人到那台设备上另开一个对话": "“%s” is on %s, but this conversation works on a mission and cannot change devices. Tell the owner to start another conversation on that device",
   "「%s」在 %s 上，但是换不过去：%s 如实告诉本人": "“%s” is on %s, but the work cannot go there: %s Tell the owner so",
   "「%s」完成": "“%s” is finished",
+  "「%s」就在这台设备的 %s，不用换。不过只是发现了它，本人没有授权在那里执行：先问他同不同意，同意了再进去": "“%s” is on this very device, in %s, no need to go elsewhere. But it was only discovered, and the owner has not allowed work there: ask first, and go in once the owner agrees",
   "「%s」就在这台设备的 %s，直接到那里做，不用换": "“%s” is on this very device, in %s. Work there, no need to go elsewhere",
   "「%s」已完成但没有本次发布的健康回执，除非重新打开，这个等待条件不会再满足": "“%s” is finished without a health receipt for this release. Unless it is reopened, this condition can no longer be met",
   "「%s」已归档，这个等待条件不会再满足": "“%s” was archived, so this condition can no longer be met",

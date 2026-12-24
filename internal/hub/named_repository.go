@@ -131,7 +131,7 @@ func namedRepositories(ctx context.Context, h *Hub, node domain.NodeID, cwd, wor
 		names = uniqueAppend(names, r.Called)
 		called[r.Called] = append(called[r.Called], r)
 	}
-	var here, there, asleep []string
+	var here, closed, there, asleep []string
 	for _, name := range names {
 		var mine []repoLocation
 		standing, other := false, called[name]
@@ -149,7 +149,7 @@ func namedRepositories(ctx context.Context, h *Hub, node domain.NodeID, cwd, wor
 		online, away := whoHasIt(h, called[name])
 		mine = inUse(mine)
 		switch {
-		case standing || len(here)+len(there)+len(asleep) == 5:
+		case standing || len(here)+len(closed)+len(there)+len(asleep) == 5:
 		case len(mine) > 0 && (!mine[0].DiscoveryOnly || len(online) == 0 || online[0].DiscoveryOnly):
 			var paths []string
 			for _, c := range mine[:min(len(mine), 5)] {
@@ -159,19 +159,26 @@ func namedRepositories(ctx context.Context, h *Hub, node domain.NodeID, cwd, wor
 			if online, _ := whoHasIt(h, other); len(online) > 0 {
 				line += "（" + deviceNames(online) + " 上还有一个同名的，不一定是同一个，说的是那个就用 " + goToRepositoryTool + " 换过去）"
 			}
-			here = append(here, line)
+			if mine[0].DiscoveryOnly {
+				closed = append(closed, line)
+			} else {
+				here = append(here, line)
+			}
 		case len(online) > 0:
 			there = append(there, "「"+name+"」不在这台设备能用的目录里，在线的 "+deviceNames(online)+" 上有")
 		default:
 			asleep = append(asleep, "「"+name+"」只在 "+deviceNames(away)+" 上，现在不在线")
 		}
 	}
-	if len(here)+len(there)+len(asleep) == 0 {
+	if len(here)+len(closed)+len(there)+len(asleep) == 0 {
 		return ""
 	}
 	text := "[仓库目录] 话里有和本人仓库清单里一样的名字，说的不是它就不用管。"
 	if len(here) > 0 {
 		text += "这台设备上" + strings.Join(here, "；") + "。说的是它就直接去那里看。"
+	}
+	if len(closed) > 0 {
+		text += "这台设备上" + strings.Join(closed, "；") + "，不过只是发现了它，本人没有授权在那里执行。说的是它就先问他同不同意，同意了再进去。"
 	}
 	if len(there) > 0 {
 		text += strings.Join(there, "；") + "。说的是它就用 " + goToRepositoryTool + " 换过去接着做，不要让本人去授权，也不要让他自己换设备。"

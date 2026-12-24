@@ -50,7 +50,7 @@ func TestExecutorGoesWhereTheRepositoryIs(t *testing.T) {
 	far.drop()
 	far.dirs = append(far.dirs, "/work/todo-cli")
 	far.connect()
-	onRecord(t, h, map[*stopDevice][]protocol.RepositoryIdentity{far: {checkout("/work/todo-cli", "")}})
+	onRecord(t, h, map[*stopDevice][]protocol.RepositoryIdentity{mac: {checkout("/work/near", "")}, far: {checkout("/work/todo-cli", "")}})
 	w := webCall(t, h, "POST", "/api/v1/chat/send", map[string]any{"prompt": "todo-cli 报这个错，看看怎么回事", "harness": "cc", "model": "opus", "permission_mode": "plan", "asset_ids": []string{picture(t, h)}}, viaLocal)
 	if w.Code != 200 {
 		t.Fatal(w.Body)
@@ -72,8 +72,8 @@ func TestExecutorGoesWhereTheRepositoryIs(t *testing.T) {
 	if !strings.Contains(v.said(), "已换新会话，原因是「todo-cli」不在 mac 上，改到有它的 macbook-pro 接着做") {
 		t.Errorf("the owner is not told:\n%s", v.said())
 	}
-	if _, refused := calls(t, h, next, goToRepositoryTool, map[string]any{"name": "near"}); refused == "" {
-		t.Error("one sentence can go back and forth")
+	if _, refused := calls(t, h, next, goToRepositoryTool, map[string]any{"name": "near"}); !strings.Contains(refused, "已经换过一次设备") {
+		t.Errorf("one sentence can go back and forth: %q", refused)
 	}
 	far.answers(next, "少了一个参数")
 	if v = openThread(t, h, first.ThreadID); v.Thread.Status != "completed" || v.Session.NodeID != far.id {
@@ -168,7 +168,7 @@ func TestExecutorIsToldWhyItCannotGo(t *testing.T) {
 	cmd := mac.dispatched(1)
 	for name, want := range map[string]string{
 		"near":     "就在这台设备的 /work/near",
-		"diary":    "就在这台设备的 /home/me/diary",
+		"diary":    "就在这台设备的 /home/me/diary，不用换。不过只是发现了它，本人没有授权在那里执行",
 		"ledger":   "只在 away 上，它现在不在线。告诉本人要等它连上，不要让他去授权",
 		"todo-cli": "没有找到叫「todo-cli」的仓库，不过 mac 没能查：这台设备上的 Alex 版本太旧",
 		"photos":   "「photos」在 nas 上，但是换不过去：nas 上没有装",

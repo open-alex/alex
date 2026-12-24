@@ -161,6 +161,8 @@ func theOneElsewhere(h *Hub, sess domain.Session, name string, repos []repoCalle
 		return nil, say.Errorf("「%s」只在 %s 上，它现在不在线。告诉本人要等它连上，不要让他去授权", name, deviceNames(away))
 	case len(ids) > 1:
 		return nil, say.Errorf("有 %d 个不同的仓库都叫「%s」：%s。按本人的话挑一个，用它的 id 作 name 再调一次。分不清就问本人", len(ids), name, strings.Join(choices, "；"))
+	case here >= 0 && online[here].DiscoveryOnly:
+		return nil, say.Errorf("「%s」就在这台设备的 %s，不用换。不过只是发现了它，本人没有授权在那里执行：先问他同不同意，同意了再进去", name, online[here].Path)
 	case here >= 0:
 		return nil, say.Errorf("「%s」就在这台设备的 %s，直接到那里做，不用换", name, online[here].Path)
 	}
@@ -207,9 +209,7 @@ func goesElsewhere(ctx context.Context, h *Hub, ev protocol.NodeEventParams, th 
 	}
 	err = say.Errorf("Alex 中途重启过。再说一次就会重新安排")
 	if input.text != "" {
-		if err = stoppedBefore(ctx, h, sess.ID); err == nil {
-			_, err = handOn(ctx, h, th, sess, input, nil, to)
-		}
+		_, err = handOn(ctx, h, th, sess, input, nil, to)
 	}
 	switch {
 	case err == nil:
