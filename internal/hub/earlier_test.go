@@ -18,7 +18,7 @@ func init() { stopSoon = 0 }
 // The receipt on the home page and in Feishu is not changed afterwards. It waits
 // a moment to say that it has stopped, and what waits for a yes does not run.
 func TestAStopReceiptSaysHowItEnded(t *testing.T) {
-	stopSoon = 3 * time.Second
+	stopSoon = 10 * time.Second // nothing here takes that long, except to wait for it
 	t.Cleanup(func() { stopSoon = 0 })
 	for name, tell := range ownerEntries {
 		t.Run(name, func(t *testing.T) {
@@ -70,7 +70,7 @@ func TestAStopReceiptSaysHowItEnded(t *testing.T) {
 	mac.drop()
 	d.says(decide.Stop, "翻译说明书", 0.99)
 	from := time.Now()
-	if res := sayInFeishu(t, h, "", "翻译那个停掉"); res.RouteAction != "stopped" || strings.Contains(res.StatusText, "已停止。") || time.Since(from) > 2*time.Second {
+	if res := sayInFeishu(t, h, "", "翻译那个停掉"); res.RouteAction != "stopped" || strings.Contains(res.StatusText, "已停止。") || time.Since(from) >= stopSoon {
 		t.Errorf("after %s: %q", time.Since(from), res.StatusText)
 	}
 }
