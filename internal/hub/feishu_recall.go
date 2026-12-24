@@ -227,6 +227,12 @@ func (m *feishuLiveManager) rename(ctx context.Context, thread domain.ThreadID, 
 	}
 }
 
+// isRecalled tells whether a sentence of the conversation was taken back.
+func isRecalled(ctx context.Context, h *Hub, id domain.MessageID) (gone bool) {
+	_ = h.store.Reader().QueryRowContext(ctx, `SELECT recalled FROM messages WHERE id=?`, id).Scan(&gone)
+	return gone
+}
+
 // recalledWork finds the turn that something which was taken back is part of, if
 // it still goes on, and else says how that ended.
 func recalledWork(ctx context.Context, h *Hub, message string) (d store.Delivery, live bool, over string, err error) {
@@ -330,15 +336,14 @@ func stopRecalled(ctx context.Context, h *Hub, event *callback.CardActionTrigger
 		return stopFromCard(ctx, h, tid)
 	}
 	ctx = context.WithoutCancel(ctx)
-	_, live, text, err := recalledWork(ctx, h, message)
+	d, live, text, err := recalledWork(ctx, h, message)
 	if err == nil && live {
-		var said domain.Message
-		if said, err = h.store.GetMessageByExternalID(ctx, message); err == nil {
-			h.feishuLive.stopSaid(tid)
-			text, err = leave(ctx, h, said)
-		}
+		h.feishuLive.stopSaid(tid)
+		// Another sentence may have begun that turn, which was taken back as well.
+		text, err = leave(ctx, h, domain.Message{ID: d.Item.InputID, ThreadID: tid})
 		stops := []feishuStop{{Thread: tid}} // the card says already which one, and its words are gone
-		if _, going := howStopsGo(ctx, h, stops); err == nil && going {
+		if now, going := howStopsGo(ctx, h, stops); err == nil && going {
+			text = now
 			err = followOffer(ctx, h, tid, OutboxPayload{ChatID: event.Event.Context.OpenChatID, ChatType: "p2p", Card: event.Event.Context.OpenMessageID, Recalled: message, Stops: stops})
 		}
 		text = cmp.Or(text, say.T("已停止。")) // it ended at this moment

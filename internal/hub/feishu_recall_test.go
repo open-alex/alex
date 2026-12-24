@@ -12,6 +12,7 @@ import (
 	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/store"
 )
 
 func takeBackInFeishu(t *testing.T, conn *feishuWire, id string) {
@@ -371,6 +372,73 @@ func TestFeishuRecallOfAPartStopsNothing(t *testing.T) {
 	d.reads("om_c", "DONE", "改好了，也加好了")
 	if n := d.mac.count(protocol.MethodInterruptTurn); n != 0 {
 		t.Fatal("stopped what he did not ask to stop")
+	}
+}
+
+// Once everything in a turn is taken back, "停下" stops it, and none of that goes out
+// again, whichever was taken back last.
+func TestFeishuStopsATurnWhoseWordsAreAllRecalled(t *testing.T) {
+	begin := map[string]func(t *testing.T, h *Hub, mac *stopDevice, mock *mockFeishuOpenAPI, conn *feishuWire) protocol.DispatchCommandParams{
+		"两句合成一轮": func(t *testing.T, h *Hub, mac *stopDevice, _ *mockFeishuOpenAPI, conn *feishuWire) protocol.DispatchCommandParams {
+			conn.says(t, "om_a", "整理值班手册")
+			first := mac.taken(1)
+			mac.works(first, "cli-1")
+			for i, id := range []string{"om_1", "om_2"} {
+				conn.says(t, id, []string{"把标题改短", "写好发给全员"}[i])
+				waitForCondition(t, 5*time.Second, func() bool { return len(waitingIn(t, h, first.ThreadID)) == i+1 }, "it to wait")
+			}
+			mac.answers(first, "手册分三章")
+			return mac.taken(2)
+		},
+		"后一句补进前一句": func(t *testing.T, h *Hub, mac *stopDevice, _ *mockFeishuOpenAPI, conn *feishuWire) protocol.DispatchCommandParams {
+			if w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]string{{"harness": "fake"}}, "is_default": true}, nil); w.Code != 200 {
+				t.Fatal(w.Body)
+			}
+			conn.says(t, "om_1", "整理值班手册")
+			first := mac.taken(1)
+			mac.works(first, "cli-1")
+			waitForCondition(t, 5*time.Second, func() bool {
+				sess, err := h.store.GetSession(t.Context(), first.SessionID)
+				return err == nil && sess.Status == domain.SessionRunning
+			}, "it to run")
+			conn.says(t, "om_2", "写好发给全员")
+			waitForCondition(t, 5*time.Second, func() bool {
+				f, err := h.store.FollowupBy(t.Context(), "", "om_2")
+				return err == nil && f.Status == store.FollowupSent
+			}, "it to be added")
+			return first
+		},
+		"图和字": func(t *testing.T, _ *Hub, mac *stopDevice, mock *mockFeishuOpenAPI, conn *feishuWire) protocol.DispatchCommandParams {
+			conn.shows(t, "om_1")
+			waitForCondition(t, 5*time.Second, func() bool { return mock.mark("om_1") == "OnIt" }, "the mark")
+			conn.says(t, "om_2", "这张图说的是什么")
+			return mac.taken(1)
+		},
+	}
+	for name, words := range begin {
+		for _, order := range [][]string{{"om_1", "om_2"}, {"om_2", "om_1"}} {
+			t.Run(name+"，最后撤回 "+order[1], func(t *testing.T) {
+				h, mac, mock, conn := onPhone(t)
+				cmd := words(t, h, mac, mock, conn)
+				mac.works(cmd, "cli-1")
+				turns := len(mac.begun())
+				takeBackInFeishu(t, conn, order[0])
+				waitForCondition(t, 5*time.Second, func() bool { return len(mock.arrived()) == 1 }, "a word about the first")
+				takeBackInFeishu(t, conn, order[1])
+				card, button := stopOffered(t, h, mock, order[1])
+				if got := tap(t, h, card, button).Toast.Content; got != "正在停止。" {
+					t.Errorf("%q", got)
+				}
+				mac.stopped(1)
+				mac.killed(cmd)
+				waitForCondition(t, 5*time.Second, func() bool { return h.AtRest(t.Context(), cmd.ThreadID) }, "it to stop")
+				flushAll(t, h)
+				time.Sleep(100 * time.Millisecond)
+				if all := mac.begun(); len(all) != turns {
+					t.Fatalf("sent %q again", all[turns].UserPrompt)
+				}
+			})
+		}
 	}
 }
 

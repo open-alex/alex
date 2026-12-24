@@ -155,6 +155,15 @@ func TestStopsASentenceThatIsStillToBegin(t *testing.T) {
 			}
 		},
 		"网页上的停止": func(d *refusedDesk) { mustStop(d.T, d.h, d.thread, "停止") },
+		"在飞书说停": func(d *refusedDesk) {
+			sorted(d.T, d.h).says(decide.Stop, "整理值班手册", 1)
+			tellFeishu(d.T, d.h, "om_s", "先别弄了")
+			d.reads("om_s", "DONE", "已停止。")
+		},
+		"在网页说停": func(d *refusedDesk) {
+			sorted(d.T, d.h).says(decide.Stop, "", 1)
+			tell(d.T, d.h, d.thread, "先别弄了", nil)
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			eachDesk(t, func(t *testing.T, shows, first bool) {
@@ -235,6 +244,55 @@ func TestStopsWhatWaitsForADeviceToComeBack(t *testing.T) {
 			d.followup("POST", "/resend") // it is his to send after all
 			if next := d.mac.taken(2); !strings.HasPrefix(next.UserPrompt, words) {
 				t.Fatalf("%q", next.UserPrompt)
+			}
+		})
+	}
+}
+
+// Nothing runs, and a sentence waits in each of two conversations. Alex asks which of
+// them to stop, and stops that one.
+func TestStopsTheOneHePicksOfTwoThatWait(t *testing.T) {
+	for _, web := range []bool{false, true} {
+		t.Run(map[bool]string{true: "网页", false: "飞书"}[web], func(t *testing.T) {
+			d := newRefusedDesk(t, false, false).begins()
+			d.mac.answers(d.mac.taken(1), "手册分三章")
+			d.reads("om_a", "DONE", "手册分三章")
+			other := tellFeishu(t, d.h, "om_o", "/new 核对发布清单").ThreadID
+			d.mac.answers(d.mac.taken(2), "清单没问题")
+			d.reads("om_o", "DONE", "清单没问题")
+			d.busy(true)
+			d.says("om_b", "把标题改短")
+			tellFeishu(t, d.h, "om_c", "再查一遍 #"+string(other))
+			waitForCondition(t, 5*time.Second, func() bool {
+				return len(waitingIn(t, d.h, d.thread)) == 1 && len(waitingIn(t, d.h, other)) == 1 && d.h.AtRest(t.Context(), d.thread) && d.h.AtRest(t.Context(), other)
+			}, "both to wait")
+			sorted(t, d.h).says(decide.Stop, "整理值班手册", 0.6)
+			choice := decide.Stop + "_" + string(d.thread)
+			if web {
+				asked := sayOnWeb(viaLocal)(t, d.h, "", "停一下").Asking
+				if asked == nil {
+					t.Fatal("did not ask")
+				}
+				if list := webCall(t, d.h, "GET", "/api/v1/routes/waiting", nil, viaLocal).Body.String(); !strings.Contains(list, choice) {
+					t.Fatalf("the page lists %s", list)
+				}
+				if code, body := pick(t, d.h, asked.ID, choice, viaLocal); code != 200 {
+					t.Fatalf("%d %s", code, body)
+				}
+			} else {
+				tellFeishu(t, d.h, "om_s", "停一下")
+				buttons := d.mock.buttons("route")
+				k := slices.IndexFunc(buttons, func(b map[string]any) bool { return b["choice"] == choice })
+				if k < 0 {
+					t.Fatalf("offers %+v", buttons)
+				}
+				tap(t, d.h, "om_q", buttons[k])
+			}
+			if a, b := waitingIn(t, d.h, d.thread), waitingIn(t, d.h, other); len(a) != 1 || a[0].Status != "unsent" || len(b) != 1 || b[0].Status != "held" {
+				t.Fatalf("%+v and %+v", a, b)
+			}
+			if next := d.free(3); next.ThreadID != other {
+				t.Fatalf("sent %q", next.UserPrompt)
 			}
 		})
 	}

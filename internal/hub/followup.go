@@ -681,8 +681,7 @@ func turnedAway(ctx context.Context, h *Hub, id string, refused *protocol.WireEr
 		if f.Status == store.FollowupUnsent {
 			continue
 		}
-		var recalled bool // while it was on its way
-		_ = h.store.Reader().QueryRowContext(ctx, `SELECT recalled FROM messages WHERE id=?`, f.Message).Scan(&recalled)
+		recalled := isRecalled(ctx, h, f.Message) // while it was on its way
 		if f.Status, f.Turn, f.Past = store.FollowupHeld, "", id; recalled {
 			f.Status = store.FollowupDropped
 		}

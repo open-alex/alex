@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -101,7 +102,8 @@ func routeHandlers(h *Hub, mux *http.ServeMux) {
 				return
 			}
 			live, err := h.store.LiveTurns(ctx, "")
-			if err != nil {
+			again, e := notBegun(ctx, h, "")
+			if live, err = append(live, again...), cmp.Or(err, e); err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return
 			}
@@ -177,7 +179,7 @@ func leave(ctx context.Context, h *Hub, msg domain.Message) (note string, err er
 	}
 	mark := func(past string) {
 		for _, f := range heard {
-			if f.Past = past; f.Message != msg.ID {
+			if f.Past = past; f.Message != msg.ID && !isRecalled(ctx, h, f.Message) {
 				_, _ = h.store.MoveFollowup(ctx, f, store.FollowupSent)
 			}
 		}
