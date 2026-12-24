@@ -867,7 +867,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 			h.releaseWorkdir(sess.ID)
 			return SendResult{}, err
 		}
-	} else if reuseExisting && owner {
+	} else if reuseExisting {
 		note = meanwhile(ctx, h, handoff{thread: th, to: sess, said: words[0].ID, private: privateContext})
 	}
 	notice = cmp.Or(notice, sayAway(ctx, h, req, th, sess.ID, node.Name), req.reading.note(ctx, h, th, sess.ID, priorSess))

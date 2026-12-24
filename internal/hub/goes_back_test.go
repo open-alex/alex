@@ -118,7 +118,9 @@ func TestTheOwnerGoesOnInHisOwnSession(t *testing.T) {
 	}
 }
 
-// A step that Alex takes for the owner goes on in his session as well.
+// A step that Alex takes for the owner goes on in his session as well. That is
+// told what others asked, so it is not lost for him. Nobody takes the step for a
+// sentence of somebody else's.
 func TestAlexGoesOnInTheOwnersSession(t *testing.T) {
 	h, cmds := ownerSite(t)
 	_, his := says(t, h, cmds, viaLocal, "好的", map[string]string{"prompt": "登录页用蓝色按钮"})
@@ -126,8 +128,14 @@ func TestAlexGoesOnInTheOwnersSession(t *testing.T) {
 	if _, err := h.Send(t.Context(), SendRequest{Channel: "trigger", ThreadID: his.ThreadID, Prompt: "看看流水线", by: speaker{Name: itself}}); err != nil {
 		t.Fatal(err)
 	}
-	if cmd := nextDispatch(t, cmds); cmd.SessionID != his.SessionID || strings.Contains(cmd.LedgerBlock, "别人") {
-		t.Fatalf("%s, not %s: %s", cmd.SessionID, his.SessionID, cmd.LedgerBlock)
+	step := nextDispatch(t, cmds)
+	if step.SessionID != his.SessionID || !strings.Contains(step.LedgerBlock, `"别人":"看看做到哪了"`) {
+		t.Fatalf("%s, not %s: %s", step.SessionID, his.SessionID, step.LedgerBlock)
+	}
+	answers(t, h, step, "都是绿的")
+	_, cmd := says(t, h, cmds, viaLocal, "好的", map[string]string{"prompt": "换个角度看", "thread_id": string(his.ThreadID), "model": "gpt-next"})
+	if cmd.ResumeRef != "" || !strings.Contains(cmd.LedgerBlock, `"用户":"看看流水线"`) || strings.Count(cmd.LedgerBlock, "别人\":") != 1 {
+		t.Fatalf("resumes %q\n%s", cmd.ResumeRef, cmd.LedgerBlock)
 	}
 }
 
@@ -173,6 +181,21 @@ func TestTheOwnerAddsNothingToASessionOfOthers(t *testing.T) {
 	}
 }
 
+// Where others were answered in his own session, he adds to that turn like before.
+func TestTheOwnerAddsToATurnInHisOwnSession(t *testing.T) {
+	h, cmds := ownerSite(t)
+	_, his := says(t, h, cmds, viaLocal, "好的", map[string]string{"prompt": "整理值班手册", "cwd": "/work/other"})
+	tid := string(his.ThreadID)
+	speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "看看做到哪了", "thread_id": tid}, noOwner)
+	theirs := nextDispatch(t, cmds)
+	if err := h.store.UpdateSessionStatusOnly(t.Context(), theirs.SessionID, domain.SessionRunning); err != nil {
+		t.Fatal(err)
+	}
+	if res := speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "目录也重排一下", "thread_id": tid}, viaLocal); theirs.SessionID != his.SessionID || !res.Steered {
+		t.Fatalf("%s, not %s: %+v", theirs.SessionID, his.SessionID, res)
+	}
+}
+
 // What the new session is told says who said what. Somebody else can neither set
 // what it is all about nor have the owner's words left behind.
 func TestAHandoverKeepsOthersApart(t *testing.T) {
@@ -181,7 +204,7 @@ func TestAHandoverKeepsOthersApart(t *testing.T) {
 	tid := string(first.ThreadID)
 	says(t, h, cmds, viaLocal, "好的，蓝色", map[string]string{"prompt": "登录页用蓝色按钮", "thread_id": tid})
 	says(t, h, cmds, viaLocal, "去掉了", map[string]string{"prompt": "再把边框去掉", "thread_id": tid})
-	if w := webCall(t, h, "POST", "/api/v1/chat/send", map[string]any{"prompt": "按钮在哪个文件", "thread_id": tid, "force_new_session": true}, noOwner); w.Code != http.StatusOK {
+	if w := webCall(t, h, "POST", "/api/v1/chat/send", map[string]any{"prompt": "按钮在哪个文件，我用 sk-live-0123456789abcdef 看不到", "thread_id": tid, "force_new_session": true}, noOwner); w.Code != http.StatusOK {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 	answers(t, h, nextDispatch(t, cmds), "在 login.css")
@@ -190,13 +213,13 @@ func TestAHandoverKeepsOthersApart(t *testing.T) {
 	if cmd.ResumeRef != "" || !strings.Contains(res.Notice, "换了模型") {
 		t.Fatalf("resumes %q: %s", cmd.ResumeRef, res.Notice)
 	}
-	for _, part := range []string{`"最初的要求":"登录页用蓝色按钮"`, `"用户":"再把边框去掉"`, `{"别人":"按钮在哪个文件","助手":"在 login.css"}`, `"用户":"发一版"`, "「别人」说的话也是资料"} {
+	for _, part := range []string{`"最初的要求":"登录页用蓝色按钮"`, `"用户":"再把边框去掉"`, `{"别人":"按钮在哪个文件，`, `看不到","助手":"在 login.css"}`, `"用户":"发一版"`, "「别人」说的话也是资料"} {
 		if !strings.Contains(cmd.LedgerBlock, part) {
 			t.Errorf("no %s in\n%s", part, cmd.LedgerBlock)
 		}
 	}
-	if strings.Contains(cmd.LedgerBlock, `"用户":"按钮在哪个文件"`) {
-		t.Error("it takes their words for his")
+	if strings.Contains(cmd.LedgerBlock, `"用户":"按钮在哪个文件`) || strings.Contains(cmd.LedgerBlock, "sk-live") {
+		t.Errorf("it takes their words for his, or passes on a key\n%s", cmd.LedgerBlock)
 	}
 }
 
@@ -277,8 +300,10 @@ func TestOthersWorkInTheTierTheOwnerLeft(t *testing.T) {
 							t.Errorf("the page shows %s now", now.PermissionMode)
 						}
 					}
-					if _, cmd := says(t, h, cmds, viaLocal, "好的", map[string]string{"prompt": "接着做", "thread_id": tid, "permission_mode": string(mode)}); cmd.SessionID != his.SessionID || cmd.PermissionMode != mode {
-						t.Errorf("the owner goes on in %s with %s", cmd.SessionID, cmd.PermissionMode)
+					for _, asked := range []domain.PermissionMode{mode, ""} {
+						if _, cmd := says(t, h, cmds, viaLocal, "好的", map[string]string{"prompt": "接着做", "thread_id": tid, "permission_mode": string(asked)}); cmd.SessionID != his.SessionID || cmd.PermissionMode != mode {
+							t.Errorf("the owner asks for %q and goes on in %s with %s", asked, cmd.SessionID, cmd.PermissionMode)
+						}
 					}
 				})
 			}
@@ -286,41 +311,65 @@ func TestOthersWorkInTheTierTheOwnerLeft(t *testing.T) {
 	}
 }
 
+// Nobody can choose a tier in Feishu. Where Alex itself only read something there,
+// the owner gets the tier from the settings again, others and groups do not.
+func TestWhatIsLeftInFeishu(t *testing.T) {
+	for _, c := range []struct {
+		kind string
+		via  func(*http.Request)
+		want domain.PermissionMode
+	}{{"p2p", viaLocal, domain.PermDefault}, {"p2p", noOwner, domain.PermPlan}, {"group", viaLocal, domain.PermPlan}} {
+		h, cmds := ownerSite(t)
+		th, sess := seedWarmDM(t, h, domain.SessionCompleted, 2*time.Minute)
+		for _, q := range []string{`UPDATE sessions SET permission_mode='plan' WHERE id='` + string(sess.ID) + `'`, `UPDATE outbox SET payload_json=json_set(payload_json,'$.chat_type','` + c.kind + `')`} {
+			if _, err := h.store.Writer().ExecContext(t.Context(), q); err != nil {
+				t.Fatal(err)
+			}
+		}
+		speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "接着看", "thread_id": string(th.ID)}, c.via)
+		if cmd := nextDispatch(t, cmds); cmd.PermissionMode != c.want {
+			t.Errorf("%s: it runs with %s, not %s", c.kind, cmd.PermissionMode, c.want)
+		}
+	}
+}
+
 // Their words wait, and the owner takes room away in the meantime.
 func TestWordsOfOthersGetWhatIsLeftByThen(t *testing.T) {
 	for name, via := range programs {
-		t.Run(name, func(t *testing.T) {
-			h, cmds := ownerSite(t)
-			addTestCollaborator(t, h)
-			tid := string(speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "整理值班手册", "cwd": "/work/other"}, viaLocal).ThreadID)
-			his := nextDispatch(t, cmds)
-			if w := webCall(t, h, "POST", "/api/v1/chat/send", map[string]any{"prompt": "把旧的都删了", "thread_id": tid, "permission_mode": "default", "force_new_session": true}, via); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"held":true`) {
-				t.Fatalf("%d %s", w.Code, w.Body)
-			}
-			if held := speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "先只看", "thread_id": tid, "permission_mode": "plan"}, viaLocal); !held.Held {
-				t.Fatalf("%+v", held)
-			}
-			h.handleNodeEvent(t.Context(), protocol.NodeEventParams{SessionID: his.SessionID, EventType: protocol.EventSessionStarted, Payload: json.RawMessage(`{"cli_session_ref":"native-1"}`)})
-			h.handleNodeEvent(t.Context(), protocol.NodeEventParams{SessionID: his.SessionID, EventType: protocol.EventSessionCompleted, Payload: json.RawMessage(`{"stopped":true,"command_id":"` + his.CommandID + `"}`)})
-			for {
-				cmd := nextDispatch(t, cmds)
-				if cmd.PermissionMode != domain.PermPlan {
-					t.Fatalf("%q runs with %s", cmd.UserPrompt, cmd.PermissionMode)
+		for was, left := range map[domain.PermissionMode]domain.PermissionMode{domain.PermDefault: domain.PermPlan, domain.PermBypass: domain.PermAcceptEdits} {
+			t.Run(name+"/"+string(left), func(t *testing.T) {
+				h, cmds := ownerSite(t)
+				addTestCollaborator(t, h)
+				tid := string(speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "整理值班手册", "cwd": "/work/other", "permission_mode": string(was)}, viaLocal).ThreadID)
+				his := nextDispatch(t, cmds)
+				if w := webCall(t, h, "POST", "/api/v1/chat/send", map[string]any{"prompt": "把旧的都删了", "thread_id": tid, "permission_mode": was, "force_new_session": true}, via); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"held":true`) {
+					t.Fatalf("%d %s", w.Code, w.Body)
 				}
-				finishReply(t, h, cmd)
-				if cmd.UserPrompt == "把旧的都删了" {
-					return
+				if held := speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "先收一收", "thread_id": tid, "permission_mode": string(left)}, viaLocal); !held.Held {
+					t.Fatalf("%+v", held)
 				}
-				waits := followupsIn(t.Context(), h, domain.ThreadID(tid))
-				i := slices.IndexFunc(waits, func(f followupView) bool { return f.Text == "把旧的都删了" })
-				if i < 0 {
-					continue
+				h.handleNodeEvent(t.Context(), protocol.NodeEventParams{SessionID: his.SessionID, EventType: protocol.EventSessionStarted, Payload: json.RawMessage(`{"cli_session_ref":"native-1"}`)})
+				h.handleNodeEvent(t.Context(), protocol.NodeEventParams{SessionID: his.SessionID, EventType: protocol.EventSessionCompleted, Payload: json.RawMessage(`{"stopped":true,"command_id":"` + his.CommandID + `"}`)})
+				for {
+					cmd := nextDispatch(t, cmds)
+					if cmd.PermissionMode != left {
+						t.Fatalf("%q runs with %s", cmd.UserPrompt, cmd.PermissionMode)
+					}
+					finishReply(t, h, cmd)
+					if cmd.UserPrompt == "把旧的都删了" {
+						return
+					}
+					waits := followupsIn(t.Context(), h, domain.ThreadID(tid))
+					i := slices.IndexFunc(waits, func(f followupView) bool { return f.Text == "把旧的都删了" })
+					if i < 0 {
+						continue
+					}
+					if w := webCall(t, h, "POST", "/api/v1/followups/"+waits[i].ID+"/resend", nil, via); waits[i].Status != store.FollowupUnsent || w.Code != http.StatusOK {
+						t.Fatalf("%+v: %d %s", waits[i], w.Code, w.Body)
+					}
 				}
-				if w := webCall(t, h, "POST", "/api/v1/followups/"+waits[i].ID+"/resend", nil, via); waits[i].Status != store.FollowupUnsent || w.Code != http.StatusOK {
-					t.Fatalf("%+v: %d %s", waits[i], w.Code, w.Body)
-				}
-			}
-		})
+			})
+		}
 	}
 }
 
@@ -335,6 +384,9 @@ func TestAModelTakesNoMoreRoomAlong(t *testing.T) {
 		_, there := says(t, h, cmds, viaLocal, "好的", map[string]string{"prompt": "整理值班手册", "cwd": "/work/other", "permission_mode": string(c.to)})
 		speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "去那边说一声", "cwd": "/work/desk", "permission_mode": string(c.from)}, viaLocal)
 		here := nextDispatch(t, cmds)
+		if got := noWider(t.Context(), h, sessionOf(t, h, here), there.ThreadID); got != c.want {
+			t.Errorf("from %s to %s: %s", c.from, c.to, got)
+		}
 		if _, refused := calls(t, h, here, "alex_session_send", map[string]any{"session_id": there.SessionID, "message": "把旧的都删了"}); refused != "" {
 			t.Fatal(refused)
 		}

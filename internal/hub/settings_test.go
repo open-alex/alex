@@ -147,8 +147,12 @@ func TestSettingsFeishuToLocalWeb(t *testing.T) {
 	}
 	check(first, true)
 	check(send("/api/v1/chat/send", th.ID, func(r *http.Request) { r.RemoteAddr = "192.0.2.3:2345" }), false)
+	// He is back in his own session, which knows his profile and is not told again.
 	next := send("/api/v1/chat/send", th.ID, nil)
-	check(next, true)
+	check(next, false)
+	if next.SessionID != first.SessionID || next.ResumeRef == "" {
+		t.Fatalf("goes on in %s, not %s", next.SessionID, first.SessionID)
+	}
 	check(send("/api/v1/intake/send", "", nil), true)
 	saved.Web = false
 	settings("PUT", saved)

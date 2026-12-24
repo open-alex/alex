@@ -43,7 +43,7 @@ func (s *Store) TurnSaidBy(ctx context.Context, turn string) ([]string, error) {
 // conversation. What is not on record is left out.
 func (s *Store) SaidByOthers(ctx context.Context, id domain.ThreadID, owner, alex string) (map[domain.MessageID]bool, error) {
 	rows, err := s.reader.QueryContext(ctx, `SELECT m.id FROM messages m JOIN system_state k ON k.key='said-by:'||m.id
- WHERE m.thread_id=? AND k.value NOT IN ('',?,?)`, string(id), owner, alex)
+ WHERE m.thread_id=? AND k.value NOT IN (?,?)`, string(id), owner, alex)
 	if err != nil {
 		return nil, err
 	}
