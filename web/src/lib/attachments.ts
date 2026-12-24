@@ -118,8 +118,11 @@ async function whyNot(file: File): Promise<string | undefined> {
 
 /** 粘贴的东西里要当附件带上的：每一个文件，或者太长的一段文字。没有就照常粘贴。 */
 function pasted(data: DataTransfer, taken: PendingAttachment[]): File[] {
-  if (data.files.length) return Array.from(data.files);
   const text = data.getData("text/plain");
+  const files = Array.from(data.files);
+  // 从表格里复制一片，剪贴板上还有一张它的截图，要的是字。从访达复制文件也带着字，那是文件名，没有排版。
+  const drawn = text.trim() && data.types.includes("text/html") && files.every((f) => f.type.startsWith("image/"));
+  if (files.length && !drawn) return files;
   if (text.length <= LONG_PASTE) return [];
   const names = new Set(taken.map((it) => it.file.name));
   let name = t`粘贴的长文字` + ".txt";
