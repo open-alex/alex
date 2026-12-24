@@ -870,7 +870,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	var note, notice string
 	var before []protocol.AttachmentRef
 	if priorSess != nil && sess.CLISessionRef == "" {
-		note, notice, before, err = handOver(ctx, h, handoff{thread: th, from: *priorSess, to: sess, said: words[0].ID, why: fresh, clean: clean,
+		note, notice, before, err = handOver(ctx, h, handoff{thread: th, from: *priorSess, to: sess, said: words[0].ID, with: req.AssetIDs, why: fresh, clean: clean,
 			allowed: owner && th.AgentID == ag.ID && th.PersonaID == per.ID, private: privateContext})
 	}
 	aside, e := tellAside(ctx, h, th, sess.ID, skills.aside)
@@ -1200,7 +1200,7 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 		}
 
 	case protocol.EventActivityNote:
-		takeNote(h, ev, th, sess, busPayload)
+		takeNote(ctx, h, ev, th, sess, busPayload)
 
 	case protocol.EventAssistantMessage:
 		if err := takeAnswer(ctx, h, ev, th, sess, meta); err != nil {

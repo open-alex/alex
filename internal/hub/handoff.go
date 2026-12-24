@@ -23,6 +23,7 @@ type handoff struct {
 	from    domain.Session // where the conversation was until now
 	to      domain.Session
 	said    domain.MessageID // what the turn is asked to do, so it is no history
+	with    []string         // the files that come with it anyway
 	why     string           // empty when "to" is "from", which never got to open
 	clean   bool             // the owner wants what was said so far left behind
 	allowed bool             // whoever asks may see this conversation
@@ -90,6 +91,9 @@ func carriedFiles(ctx context.Context, h *Hub, m handoff) (files []protocol.Atta
 	}
 	var size int64
 	seen := map[string]bool{}
+	for _, id := range m.with {
+		seen[strings.TrimSpace(id)] = true
+	}
 	for _, round := range slices.Backward(rounds) {
 		for _, a := range round.files {
 			if round.dropped || seen[a.ID] {
@@ -101,6 +105,7 @@ func carriedFiles(ctx context.Context, h *Hub, m handoff) (files []protocol.Atta
 				left++ // too much, or not kept
 				continue
 			}
+			refs[0].Earlier = true
 			files, size = append(files, refs...), size+a.SizeBytes
 		}
 	}

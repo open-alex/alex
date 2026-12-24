@@ -21,11 +21,14 @@ import (
 type handAdapter struct {
 	events  chan protocol.AdapterEvent
 	started chan domain.SessionID
+	asked   chan protocol.AdapterStartRequest // what it was started with, if a test wants to know
 }
 
 func (a *handAdapter) Kind() domain.HarnessKind { return domain.HarnessFake }
 func (a *handAdapter) StartOrResume(_ context.Context, req protocol.AdapterStartRequest) error {
-	a.started <- req.SessionID
+	if a.started <- req.SessionID; a.asked != nil {
+		a.asked <- req
+	}
 	return nil
 }
 func (a *handAdapter) Steer(context.Context, domain.SessionID, string) error { return nil }

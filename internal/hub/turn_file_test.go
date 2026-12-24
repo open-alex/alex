@@ -13,9 +13,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
-	"github.com/open-alex/alex/internal/node"
 	"github.com/open-alex/alex/internal/protocol"
-	"github.com/open-alex/alex/internal/store"
 )
 
 func getFile(t *testing.T, h *Hub, sid domain.SessionID, path string, edit func(*http.Request)) *httptest.ResponseRecorder {
@@ -28,25 +26,7 @@ func getFile(t *testing.T, h *Hub, sid domain.SessionID, path string, edit func(
 // real one.
 func TestTheOwnerCanHaveTheFileATurnMade(t *testing.T) {
 	h := newTestHub(t)
-	id := domain.NodeID("nod_mac")
-	if err := h.store.UpsertNode(t.Context(), domain.Node{ID: id, Name: "mac", AuthTokenHash: store.HashToken("t"), Status: domain.NodeOffline}); err != nil {
-		t.Fatal(err)
-	}
-	srv := httptest.NewServer(http.HandlerFunc(h.nodes.ServeWS))
-	defer srv.Close()
-	hand := &handAdapter{events: make(chan protocol.AdapterEvent, 16), started: make(chan domain.SessionID, 1)}
-	d, err := node.NewDaemon(t.Context(), node.DaemonConfig{NodeID: string(id), NodeName: "mac", NodeDir: t.TempDir(), BearerToken: "t",
-		HubWSURL: "ws" + strings.TrimPrefix(srv.URL, "http"), Harnesses: []domain.NodeHarness{{Harness: domain.HarnessFake, Status: "ready"}},
-		Adapters: map[domain.HarnessKind]protocol.HarnessAdapter{domain.HarnessFake: hand}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = d.Close(t.Context()) }()
-	go func() { _ = d.Run(t.Context()) }()
-	if err := d.WaitConnected(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-
+	hand := realDevice(t, h)
 	work := t.TempDir()
 	sent := chat(t, h, "做一份装修手册", map[string]string{"cwd": work})
 	sid := <-hand.started

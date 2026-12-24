@@ -956,11 +956,11 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 
 	var stagedAttachments []protocol.StagedAttachment
 	if len(p.Attachments) > 0 {
-		staged, stageDir, sErr := stageAttachments(ctx, d.cfg.HubWSURL, d.cfg.NodeDir, d.cfg.NodeID, d.cfg.NodeName, d.cfg.BearerToken, p.SessionID, p.Attachments)
+		staged, stageDir, sErr := d.stageFiles(ctx, &p, earlierFilesWait)
 		if sErr != nil {
 			d.recordAndSend(ctx, p.SessionID, protocol.EventSessionError, map[string]any{
 				"error_class": domain.ErrNotRun,
-				"message":     "stage attachments failed: " + sErr.Error(),
+				"message":     say.T("附件没有取到，这一轮没有开始：%s", sErr),
 			})
 			return
 		}

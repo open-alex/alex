@@ -733,6 +733,15 @@ func TestSwitchingExecutorsHandsOverThePictures(t *testing.T) {
 		t.Errorf("Codex got %q", got)
 	}
 	k.wantIn(k.told()[len(k.told())-1], "和 1 个附件已经带过去", "还有 1 个没有带")
+	k.answers(taken, "好")
+
+	// What comes with the sentence itself need not come twice.
+	bill := map[string]any{"asset_ids": []string{file("ast_bill", "bill.png", "image/png", 3)}}
+	k.answers(k.send("看下发票", bill, nil), "看不清")
+	bill["harness"] = "cc"
+	if got := ids(k.send("看下发票", bill, nil)); strings.Count(got, "ast_bill") != 1 {
+		t.Errorf("Claude got %q", got)
+	}
 }
 
 func TestNewSessionNamesEverythingThatChanged(t *testing.T) {

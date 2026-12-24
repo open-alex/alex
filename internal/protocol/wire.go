@@ -53,6 +53,10 @@ const (
 // goes on, so it is no error.
 const ActivityRetry = "retry"
 
+// ActivityUnfetched is the kind of a note that names the earlier files a turn
+// begins without.
+const ActivityUnfetched = "unfetched"
+
 // WireMessage is the canonical JSON-RPC envelope over WSS (Hub <-> Node) and UDS.
 type WireMessage struct {
 	JSONRPC string          `json:"jsonrpc"`
@@ -153,6 +157,7 @@ type AttachmentRef struct {
 	Name        string `json:"name"`
 	ContentType string `json:"content_type"`
 	SizeBytes   int64  `json:"size_bytes"`
+	Earlier     bool   `json:"earlier,omitempty"` // came with an earlier sentence, so the turn can do without
 }
 
 // StagedAttachment describes an asset downloaded onto the target Node filesystem.
