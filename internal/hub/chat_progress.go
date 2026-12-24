@@ -42,14 +42,6 @@ func hear(ctx context.Context, h *Hub, ev protocol.NodeEventParams, sess domain.
 	return nil
 }
 
-// noteWords says what an executor is at in the owner's language.
-func noteWords(kind, text string) string {
-	if kind == protocol.ActivityRetry {
-		return say.T("模型没有回应，正在重试（第 %s 次）", text)
-	}
-	return text
-}
-
 // A tool start closes the preceding public paragraph. The final paragraph
 // remains the canonical assistant message. Attaching the paragraph to its
 // following tool keeps the existing reply, copy, usage, and Feishu contracts.
@@ -191,6 +183,42 @@ func takeAnswer(ctx context.Context, h *Hub, ev protocol.NodeEventParams, th dom
 		h.attachPendingFeishuReply(ctx, th.ID, sess.ID, commandID(meta.ID, meta.Command), msg.Content)
 	}
 	return nil
+}
+
+// halfOfTheLast is for an executor that goes on in its own conversation. It keeps
+// no record of an answer that it was cut off in, so it would write another one.
+func halfOfTheLast(ctx context.Context, h *Hub, now domain.Session) (string, error) {
+	list, err := h.store.ListMessages(ctx, now.ThreadID, 100)
+	if err != nil {
+		return "", err
+	}
+	i := len(list) - 1
+	for i >= 0 && list[i].SenderType != "assistant" {
+		i--
+	}
+	if i < 0 || !list[i].Unfinished {
+		return "", nil
+	}
+	if from, err := h.store.GetSession(ctx, list[i].SessionID); err != nil || from.CLISessionRef != now.CLISessionRef {
+		return "", err
+	}
+	for asked := i - 1; asked >= 0; asked-- {
+		if list[asked].SenderType == "user" {
+			if list[asked].Recalled {
+				return "", nil // the answer goes with the words he took back
+			}
+			break
+		}
+	}
+	return halfWritten(list[i].Content, "你上一次的回答写到一半断了。本人让你继续时，"), nil
+}
+
+// halfWritten shows an executor what it had written. A few words are not worth it.
+func halfWritten(text, why string) string {
+	if text = strings.TrimSpace(text); len([]rune(text)) < 40 {
+		return ""
+	}
+	return "[没写完的回答] " + why + "从断的地方接着往下写，别从头重写，也别重复下面这段。这些字本人已经看到，会留在页面上，你自己的记录里没有：\n" + bothEnds(text, 4000)
 }
 
 // joinAnswer puts together what the owner has read and what the executor calls

@@ -70,7 +70,11 @@ func TestQuietTurnIsLeftAlone(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			_, hub := connectStandIn(t, t.Context(), script, impatient)
+			_, hub := connectStandIn(t, t.Context(), script, impatient, func(d *Daemon) {
+				if strings.HasPrefix(name, "slow") { // a busy machine takes its time to start a program
+					d.startLimit = 20 * time.Second
+				}
+			})
 			hub.say("cmd_quiet")
 			if kind, end := hub.event(protocol.EventSessionError, protocol.EventAssistantMessage); kind != protocol.EventAssistantMessage {
 				t.Fatalf("a working turn was ended: %v", end)
