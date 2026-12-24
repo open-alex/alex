@@ -63,7 +63,7 @@ export function WrappableCodeBlock({
         filename={filename}
         wrap={wrap}
         maxHeight={open ? undefined : maxHeight}
-        className={folded && !open ? "[&_.ui-codec__scroll]:overflow-y-hidden [&_.ui-codec__scroll]:[mask-image:linear-gradient(to_bottom,#000_calc(100%-56px),transparent)]" : undefined}
+        className={folded && !open ? "[&>div]:overflow-y-hidden [&>div]:[mask-image:linear-gradient(to_bottom,#000_calc(100%-56px),transparent)]" : undefined}
         labels={{ copy: t`复制`, copied: t`已复制` }}
       />
       {folded && (
@@ -177,7 +177,26 @@ const evidenceComponents: Components = {
   img: ({ alt }) => <span>{alt || t`图片`}</span>,
 };
 
-type Node = { type: string; value?: string; children?: Node[] };
+type Node = { type: string; value?: string; children?: Node[]; position?: { start: { offset: number }; end: { offset: number } } };
+
+/** <br> is the only way to a new line within a table. All other HTML stays text. And in 5*3 and 2*4 the stars are no emphasis. */
+function remarkMeant() {
+  return (tree: Node, file: { value: unknown }) => {
+    const src = String(file.value);
+    const meant = (n: Node): Node[] => {
+      if (n.type === "html")
+        return n.value!.split(/<br\s*\/?>/i).flatMap((value, i) => [...(i ? [{ type: "break" }] : []), ...(value ? [{ type: "html", value }] : [])]);
+      n.children = n.children?.flatMap(meant);
+      const mark = n.type === "strong" ? 2 : n.type === "emphasis" ? 1 : 0;
+      if (!mark || !n.position) return [n];
+      const [from, to] = [n.position.start.offset, n.position.end.offset];
+      if (!/\S/.test(src.charAt(from - 1)) || !/\d/.test(src.charAt(from + mark)) || !/\d/.test(src.charAt(to))) return [n];
+      const stars = { type: "text", value: src.slice(from, from + mark) };
+      return [stars, ...n.children!, stars];
+    };
+    meant(tree);
+  };
+}
 
 /** What is still being written ends in the middle of things: a ** that is not closed yet already makes the rest bold. */
 function remarkUnfinished() {
@@ -199,6 +218,7 @@ const plugins: Options["remarkPlugins"] = [
   remarkCjk,
   [remarkCjkStrike, { singleTilde: false }],
   remarkBreaks,
+  remarkMeant,
 ];
 const livePlugins = [...plugins, remarkUnfinished];
 

@@ -1112,6 +1112,8 @@ export const api = {
     }),
   sendChat: (body: SendChatPayload) =>
     reqJSON<SendChatResult>("/api/v1/chat/send", { method: "POST", headers: webHeaders, body: JSON.stringify(body) }),
+  /** 按编号问一句话送到没有。没送到是 404；还在问归哪条时，thread_id 是空的。 */
+  whereSaid: (number: string) => reqJSON<{ thread_id: string }>("/api/v1/chat/said/" + number),
   intakeSend: (body: SendChatPayload) =>
     reqJSON<SendChatResult>("/api/v1/intake/send", { method: "POST", headers: webHeaders, body: JSON.stringify(body) }),
   classifier: () => reqJSON<ClassifierConfig>("/api/v1/classifier"),

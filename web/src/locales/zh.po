@@ -2158,6 +2158,10 @@ msgstr "写入文件"
 msgid "写入知识库"
 msgstr "写入知识库"
 
+#: src/components/chat/BrokenOff.tsx
+msgid "写出来的都在上面，按「继续」就接着做。"
+msgstr "写出来的都在上面，按「继续」就接着做。"
+
 #: src/components/models/ClassifierPanel.tsx
 msgid "写到接口为止，以 /v1/systemone 或 /v1/chat/completions 结尾。Jev 是 {JEV}"
 msgstr "写到接口为止，以 /v1/systemone 或 /v1/chat/completions 结尾。Jev 是 {JEV}"
@@ -2244,6 +2248,10 @@ msgstr "刚失败"
 #: src/shell/CommandPalette.tsx
 msgid "刚完成"
 msgstr "刚完成"
+
+#: src/pages/OverviewPage.tsx
+msgid "刚才断开了一会儿，这句已经送到。"
+msgstr "刚才断开了一会儿，这句已经送到。"
 
 #: src/components/TriggerDrawer.tsx
 msgid "创建中…"
@@ -2467,10 +2475,6 @@ msgstr "历史对话与执行记录会保留。"
 #: src/pages/SkillCard.tsx
 msgid "历史版本"
 msgstr "历史版本"
-
-#: src/pages/ChatPage.tsx
-msgid "历史记录已完整保留，可直接继续追问或开启新对话。"
-msgstr "历史记录已完整保留，可直接继续追问或开启新对话。"
 
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "原一次性配对令牌与引导下载令牌已在 Hub 原子失效，无需保留终端命令。"
@@ -4111,10 +4115,6 @@ msgstr "当前没有在线设备"
 msgid "当前没有在线设备，所有档位均不可派发"
 msgstr "当前没有在线设备，所有档位均不可派发"
 
-#: src/pages/OverviewPage.tsx
-msgid "当前没有在线设备，暂时无法派发任务"
-msgstr "当前没有在线设备，暂时无法派发任务"
-
 #: src/pages/ProgressPage.tsx
 msgid "当前没有正在执行的任务"
 msgstr "当前没有正在执行的任务"
@@ -4710,6 +4710,10 @@ msgstr "持久 (persistent)"
 msgid "挂到事项"
 msgstr "挂到事项"
 
+#: src/components/chat/BrokenOff.tsx
+msgid "按「继续」就接着做。"
+msgstr "按「继续」就接着做。"
+
 #: src/pages/ChannelsPage.tsx
 msgid "按下面 3 步在开放平台配好后，填写凭证并测试长连接。"
 msgstr "按下面 3 步在开放平台配好后，填写凭证并测试长连接。"
@@ -5160,6 +5164,10 @@ msgstr "改动太多，这里只列出一部分。"
 msgid "改用手动填写"
 msgstr "改用手动填写"
 
+#: src/lib/composer.tsx
+msgid "放回输入框"
+msgstr "放回输入框"
+
 #: src/pages/InstructionCard.tsx
 msgid "放弃修改"
 msgstr "放弃修改"
@@ -5224,8 +5232,8 @@ msgstr "新建事项"
 msgid "新建企业自建应用并开启「机器人」能力"
 msgstr "新建企业自建应用并开启「机器人」能力"
 
+#: src/components/chat/BrokenOff.tsx
 #: src/components/chat/ThreadListRail.tsx
-#: src/pages/ChatPage.tsx
 msgid "新建会话"
 msgstr "新建会话"
 
@@ -6184,6 +6192,7 @@ msgstr "模式：{0} · 外部文本自动随机 nonce 包裹"
 msgid "次操作"
 msgstr "次操作"
 
+#: src/pages/ChatPage.tsx
 #: src/pages/OverviewPage.tsx
 msgid "正在交出去"
 msgstr "正在交出去"
@@ -6623,6 +6632,10 @@ msgstr "没读到"
 #: src/pages/FeishuAccess.tsx
 msgid "没读到群列表：{0}"
 msgstr "没读到群列表：{0}"
+
+#: src/pages/OverviewPage.tsx
+msgid "活是在设备上做的，先到设备页接入一台。"
+msgstr "活是在设备上做的，先到设备页接入一台。"
 
 #: src/pages/ChannelsPage.tsx
 msgid "流式过程卡片"
@@ -7469,6 +7482,11 @@ msgstr "统一权限 × 推理强度翻译矩阵"
 msgid "统计已选会话使用的目录，默认仅检查已授权范围。"
 msgstr "统计已选会话使用的目录，默认仅检查已授权范围。"
 
+#: src/components/chat/BrokenOff.tsx
+#: src/pages/ChatPage.tsx
+msgid "继续"
+msgstr "继续"
+
 #: src/pages/ChatPage.tsx
 msgid "继续对话，或拖入/粘贴图片与文件…"
 msgstr "继续对话，或拖入/粘贴图片与文件…"
@@ -7830,6 +7848,11 @@ msgstr "设备 —"
 msgid "设备 {0}"
 msgstr "设备 {0}"
 
+#. placeholder {0}: nodes[0]?.Name ?? ""
+#: src/pages/OverviewPage.tsx
+msgid "设备 {0} 断开了，正在等它回来"
+msgstr "设备 {0} 断开了，正在等它回来"
+
 #: src/shell/Shell.tsx
 msgid "设备 {nodesOnline}/{nodesTotal}"
 msgstr "设备 {nodesOnline}/{nodesTotal}"
@@ -7882,6 +7905,15 @@ msgstr "设备已登记的检查名"
 msgid "设备插件 · 文本处理"
 msgstr "设备插件 · 文本处理"
 
+#: src/pages/ChatPage.tsx
+#: src/pages/OverviewPage.tsx
+msgid "设备没连上，话照样写，连上就发…"
+msgstr "设备没连上，话照样写，连上就发…"
+
+#: src/lib/composer.tsx
+msgid "设备没连上，连上就发，这一页先别关"
+msgstr "设备没连上，连上就发，这一页先别关"
+
 #. placeholder {0}: data.nodes.filter((n) => n.managed).length
 #. placeholder {1}: data.nodes.length
 #: src/pages/SkillCard.tsx
@@ -7907,6 +7939,10 @@ msgstr "设备能力标签"
 #: src/pages/ProfileSources.tsx
 msgid "设备账号 {0} · 已选 {1}/{2} 个目录"
 msgstr "设备账号 {0} · 已选 {1}/{2} 个目录"
+
+#: src/pages/OverviewPage.tsx
+msgid "设备都断开了，正在等它们回来"
+msgstr "设备都断开了，正在等它们回来"
 
 #: src/pages/SettingsPage.tsx
 #: src/shell/CommandPalette.tsx
@@ -7935,6 +7971,10 @@ msgstr "识别相关仓库"
 msgid "试运行 Hook"
 msgstr "试运行 Hook"
 
+#: src/pages/OverviewPage.tsx
+msgid "话照样可以写。现在发的先留在这一页，有设备连上就交给它。"
+msgstr "话照样可以写。现在发的先留在这一页，有设备连上就交给它。"
+
 #: src/components/nodes/DeleteNodeDialog.tsx
 msgid "该设备当前处于在线状态，强制删除会立即切断连接并中断其上运行中的会话。"
 msgstr "该设备当前处于在线状态，强制删除会立即切断连接并中断其上运行中的会话。"
@@ -7958,18 +7998,6 @@ msgstr "说明适合哪类任务"
 #: src/pages/NodeDetailPage.tsx
 msgid "请使用逗号分隔的 key=value 格式，键名不能重复"
 msgstr "请使用逗号分隔的 key=value 格式，键名不能重复"
-
-#: src/pages/OverviewPage.tsx
-msgid "请使用默认启用本地设备的 <0>alex hub serve</0>，或在远端机器运行配对命令。"
-msgstr "请使用默认启用本地设备的 <0>alex hub serve</0>，或在远端机器运行配对命令。"
-
-#: src/pages/ChatPage.tsx
-msgid "请先上线至少一个设备后再发送消息…"
-msgstr "请先上线至少一个设备后再发送消息…"
-
-#: src/pages/OverviewPage.tsx
-msgid "请先上线至少一个设备后再派发任务…"
-msgstr "请先上线至少一个设备后再派发任务…"
 
 #: src/pages/ProfileSources.tsx
 msgid "请先保存或撤销手动修改。"
@@ -8396,11 +8424,15 @@ msgstr "还没有关联对话。可关联本人已有讨论，也可在推进时
 msgid "还没有发现仓库"
 msgstr "还没有发现仓库"
 
+#: src/pages/OverviewPage.tsx
+msgid "还没有接入设备"
+msgstr "还没有接入设备"
+
 #: src/components/models/ClassifierPanel.tsx
 msgid "还没试过，停任务前先问你"
 msgstr "还没试过，停任务前先问你"
 
-#: src/pages/ChatPage.tsx
+#: src/components/chat/BrokenOff.tsx
 msgid "这一轮没做完就断了"
 msgstr "这一轮没做完就断了"
 

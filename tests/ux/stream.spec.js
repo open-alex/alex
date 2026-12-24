@@ -1,3 +1,5 @@
+import { decider, useDecider } from "./decider.js";
+import { connect, pair } from "./device.js";
 import { test, expect, capture } from "./fixture.js";
 
 const group = (page) => page.locator("[data-trace-disclosure]");
@@ -269,4 +271,50 @@ test("进入对话时第一个慢快照不能盖过随后到达的结束回执",
   await expect(page.locator("[data-system-notice]")).toHaveCount(1);
   await expect(page.locator("[data-turn-answer]")).toHaveCount(0);
   await expect(page.locator("[data-live-activity]")).toHaveCount(0);
+});
+
+test.describe(() => {
+  test.use({ here: false });
+  let service;
+  test.afterEach(() => { service?.close(); service = undefined; });
+
+  for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
+    test.describe(() => {
+      test.use({ entry });
+
+      test(`还在写时打开改到别的对话，选单不被带出屏幕，点得到；关了接着跟到最新 ${entry} ${width}`, async ({ page, request, site }) => {
+        await page.setViewportSize({ width, height: 844 });
+        const laptop = await connect(site.hub, "laptop", await pair(request, "laptop"));
+        service = await decider();
+        await useDecider(request, service);
+        await page.goto("/");
+        await page.locator("main textarea:visible").fill("给楼下邻居写封信");
+        await page.locator("main textarea:visible").press("Enter");
+        const turn = await laptop.turn();
+        await page.goto("/c/" + turn.thread_id);
+        laptop.report(turn, "session.started", {});
+        let n = 0;
+        const write = async (count) => {
+          for (let i = 0; i < count; i++) laptop.report(turn, "assistant.delta", { text: "第 " + ++n + " 段，接着往下写。\n\n" });
+          await expect(page.getByText("第 " + n + " 段，接着往下写。", { exact: true })).toBeAttached();
+        };
+        await write(8);
+        const open = page.getByRole("button", { name: "改到别的对话", exact: true });
+        await open.click();
+        const menu = page.getByRole("dialog", { name: "这句话该去哪儿" });
+        await expect(menu).toBeInViewport({ ratio: 1 });
+        const at = (await open.boundingBox()).y;
+        await write(40);
+        await write(40);
+        await expect(menu).toBeInViewport({ ratio: 1 });
+        expect(Math.abs((await open.boundingBox()).y - at)).toBeLessThan(2);
+        await capture(page, "menu-stays");
+        await page.keyboard.press("Escape");
+        await expect(menu).toHaveCount(0);
+        await write(1);
+        await expect(page.getByText("第 " + n + " 段，接着往下写。", { exact: true })).toBeInViewport({ ratio: 1 });
+        laptop.leave();
+      });
+    });
+  }
 });

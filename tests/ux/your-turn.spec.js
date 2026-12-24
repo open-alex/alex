@@ -81,45 +81,30 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
   });
 }
 
-test("⌘↵ 就是批准，正在写的话照样是发送；翻远了先带你过去", async ({ page, hubHome }) => {
+test("有卡在等时按 ⌘↵ 不批准任何东西，页面上也不写这个键；输入框里的 ⌘↵ 照样是发送", async ({ page, hubHome }) => {
   await open(page);
   const file = join(hubHome, "keys");
   await say(page, "写一段再打标记 [LONG] touch " + file);
-  await expect(card(page).locator("kbd").first()).toBeVisible();
+  await expect(yes(page)).toBeInViewport({ ratio: 1 });
+  await expect(page.locator("main kbd")).toHaveCount(0);
+  await expect(page.locator("main")).not.toContainText(/⌘|Ctrl/);
+  const decided = [];
+  page.on("request", (r) => r.method() === "POST" && r.url().includes("/approvals/") && decided.push(r.url()));
+
   await box(page).fill("先别急");
   await page.keyboard.press("ControlOrMeta+Enter");
   await expect(page.locator("[data-waiting]")).toContainText("先别急");
-  await expect(card(page)).toBeVisible();
-  expect(existsSync(file)).toBe(false);
-
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await box(page).blur();
+  await page.keyboard.press("ControlOrMeta+Enter");
   await page.locator("[data-user-message]").first().hover();
   await page.mouse.wheel(0, -20000);
   await expect(yes(page)).not.toBeInViewport();
   await page.keyboard.press("ControlOrMeta+Enter");
-  await expect(yes(page)).toBeInViewport({ ratio: 1 });
-  await expect(pill(page)).toHaveCount(0);
+  await page.waitForTimeout(1000);
+  expect(decided).toEqual([]);
+  await expect(card(page)).toHaveCount(1);
   expect(existsSync(file)).toBe(false);
-
-  await box(page).focus();
-  await page.keyboard.press("ControlOrMeta+Enter");
-  await expect(card(page)).toHaveCount(0);
-  await expect.poll(() => existsSync(file)).toBe(true);
-});
-
-test("手机上不写键盘快捷键", async ({ browser, baseURL, page, hubHome }) => {
-  await open(page);
-  await say(page, "打个标记 touch " + join(hubHome, "phone"));
-  await expect(card(page).locator("kbd").first()).toBeVisible();
-  const phone = await browser.newContext({ baseURL, locale: "zh-CN", viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-  try {
-    const small = await phone.newPage();
-    await small.goto(page.url());
-    await expect(yes(small)).toBeVisible();
-    await expect(card(small).locator("kbd").first()).toBeHidden();
-    await capture(small, "phone");
-  } finally {
-    await phone.close();
-  }
 });
 
 // Red is for what went wrong.
@@ -168,6 +153,84 @@ test("批准过的一步，用时里不含等你的那几秒；退出码不是 0
   expect(await reds(trace(page))).toEqual([]);
   await capture(page, "exit-1");
 });
+
+const together = (...steps) => "几步一起 " + Buffer.from(JSON.stringify(steps)).toString("base64");
+const bash = (command, more) => ({ name: "Bash", input: { command, description: "跑一下" }, ...more });
+const decide = (page, text, name) => card(page).filter({ hasText: text }).getByRole("button", { name, exact: true }).click();
+const step = (page, text) => page.locator("[data-trace-cmd]").filter({ hasText: text });
+
+test("几步同时等着，拒的那条才写你没批准，前面一大段一样的那条照写它自己的", async ({ page }) => {
+  await open(page);
+  const there = "cd /tmp/work/somewhere/rather/deep/in/a/tree/of/directories/that/goes/on/and/on/for/long && ";
+  await say(page, together(bash(there + "go test ./...", { ask: true, run: 4000 }), bash(there + "git push --force", { ask: true, at: 300 })));
+  await expect(card(page)).toHaveCount(2);
+  await decide(page, "git push", "拒绝");
+  await expect(card(page)).toHaveCount(1);
+  await decide(page, "go test", "批准");
+  await trace(page).getByRole("button").first().click();
+  await expect(step(page, "git push")).toContainText("你没批准");
+  await expect(step(page, "go test")).not.toContainText(/你没批准|等你批准/);
+  await expect(page.getByText("都结束了")).toBeVisible();
+  await expect(trace(page)).toContainText(/执行了 1 条命令.*1 次你没批准/);
+  await expect(step(page, "go test")).not.toContainText("你没批准");
+  await capture(page, "one-of-two");
+});
+
+test("被问的那步没有记录，旁边自己在跑的那条不会写成你没批准", async ({ page }) => {
+  await open(page);
+  await say(page, together(bash("npm run dev", { run: 3000 }), { name: "mcp__alex__shell", input: { command: "rm -rf x" }, ask: true, unseen: true, at: 500 }));
+  await expect(card(page)).toHaveCount(1);
+  await expect(trace(page)).not.toContainText("等你批准");
+  await decide(page, "rm -rf x", "拒绝");
+  await expect(page.getByText("都结束了")).toBeVisible();
+  await expect(trace(page)).toContainText("执行了 1 条命令");
+  await expect(trace(page)).not.toContainText("你没批准");
+});
+
+test("等你批准时你叫停了，写已中断，不写成你没批准", async ({ page, hubHome }) => {
+  await open(page);
+  await say(page, "打个标记 touch " + join(hubHome, "stopped"));
+  await expect(card(page)).toBeVisible();
+  await button(page, "停止执行").click();
+  await expect(card(page)).toHaveCount(0);
+  await expect(trace(page)).toContainText("已中断");
+  for (const again of [false, true]) {
+    if (again) await page.reload();
+    await expect(trace(page)).toContainText("已中断");
+    await expect(trace(page)).not.toContainText("你没批准");
+  }
+});
+
+for (const entry of ["local", "domain"]) {
+  test.describe(() => {
+    test.use({ entry });
+
+    test(`390 宽时操作摘要一项一项换行，不从字中间断开 ${entry}`, async ({ page, hubHome }) => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await open(page);
+      const read = (name) => ({ name: "Read", input: { file_path: join(hubHome, name) } });
+      await say(page, together(read("a"), read("b"), read("c"), { ...read("d"), fails: true },
+        bash("git push --force", { ask: true, at: 500 }), bash("sleep 60", { at: 3000, ask: true, run: 60000 })));
+      await decide(page, "git push", "拒绝");
+      await expect(card(page)).toContainText("sleep 60");
+      await page.waitForTimeout(1200);
+      await yes(page).click();
+      await expect(card(page)).toHaveCount(0);
+      await button(page, "停止执行").click();
+      const line = trace(page).getByRole("button").first();
+      await expect(line).toContainText("已中断");
+      for (const part of ["1 次失败", "1 次你没批准", "另等你批准"]) await expect(line).toContainText(part);
+      const broken = await line.locator("> span").evaluateAll((all) => all.filter((e) => {
+        const range = document.createRange();
+        range.selectNodeContents(e);
+        return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size > 1;
+      }).map((e) => e.textContent));
+      expect(broken).toEqual([]);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      await capture(page, "summary-390");
+    });
+  });
+}
 
 for (const [harness, words, hint] of [["cc", "写一段再打标记 [LONG] [WAIT] touch ", "接着说，等它做完这一轮就交给它…"], ["fake", "看看项目 [FAKE:STREAM] ", "接着说，它马上就能听到…"]])
   test(`正在做的时候再说一句会怎样，输入框里先写明：${harness}`, async ({ page, hubHome }) => {

@@ -509,6 +509,196 @@ test("断开时没发出去的话留在输入框，接上以后那行红字自�
   await expect(said(page, "断开时说的一句")).toHaveCount(1);
 });
 
+// 话已经到了 Hub，回音在路上断了。
+async function answerLost(page, site) {
+  let sent = 0;
+  await page.route(/\/api\/v1\/(chat|intake)\/send$/, async (r) => {
+    if (sent++) return r.continue();
+    await (await r.fetch()).body();
+    cutOff(site);
+    return r.abort();
+  });
+  return () => sent;
+}
+
+test("发送途中断开、话其实已经送到，接上以后输入框自己清掉，不会让人再发一遍", async ({ page, site }) => {
+  test.setTimeout(60000);
+  await chat(page, site, "先记一句");
+  await waitLive(site);
+  const sent = await answerLost(page, site);
+  const red = page.getByText(/没有连上 Alex|没有正常回应|没收到回音/);
+  await box(page).fill("断开时说的一句");
+  await button(page, "发送消息").click();
+  await expect(red).toBeVisible();
+  await expect(box(page)).toHaveValue("断开时说的一句");
+  await page.waitForTimeout(2500);
+  await expect(box(page), "没问到之前不当成送到了").toHaveValue("断开时说的一句");
+  site.refuse = false;
+  await expect(box(page)).toHaveValue("", { timeout: 10000 });
+  await expect(red).toHaveCount(0);
+  await expect(said(page, "断开时说的一句")).toHaveCount(1);
+  await expect(answer(page, "断开时说的一句")).toHaveCount(1);
+  await shot(page, "arrived");
+  expect(sent()).toBe(1);
+});
+
+test("开新对话和在首页发的，发送途中断开、其实已经送到，接上以后带去看或写明送到了，断开后又写的字还在", async ({ page, site }) => {
+  test.setTimeout(90000);
+  await page.goto(site.origin + "/c");
+  await login(page, site);
+  await waitLive(site);
+  await answerLost(page, site);
+  await box(page).fill("新开一条说的");
+  await button(page, "发送消息").click();
+  await expect(lost(page)).toBeVisible();
+  site.refuse = false;
+  await expect(page).toHaveURL(/\/c\/[^/]+$/, { timeout: 10000 });
+  await expect(answer(page, "新开一条说的")).toBeVisible();
+  await expect(box(page)).toHaveValue("");
+
+  await page.goto(site.origin + "/");
+  await waitLive(site);
+  await page.unrouteAll();
+  await answerLost(page, site);
+  await box(page).fill("在首页说的");
+  await button(page, "发送").click();
+  await expect(box(page)).toHaveValue("在首页说的");
+  await box(page).fill("在首页说的\n断开后又写的");
+  site.refuse = false;
+  const told = page.getByText("刚才断开了一会儿，这句已经送到。");
+  await expect(told).toBeVisible({ timeout: 10000 });
+  await expect(box(page)).toHaveValue("断开后又写的");
+  await shot(page, "home-arrived");
+});
+
+test("档位还没读到时断开又恢复，发出去的话照样带着默认档位", async ({ page, site }) => {
+  test.setTimeout(60000);
+  await chat(page, site, "先记一句");
+  await waitLive(site);
+  let reads = 0;
+  await page.route("**/api/v1/tiers", async (r) => {
+    if (reads++) return r.continue();
+    await new Promise((done) => setTimeout(done, 6000));
+    return r.continue().catch(() => {}); // 恢复时已经取消了
+  });
+  await page.goto(site.origin + "/c");
+  await box(page).fill("用我设的那个做");
+  cutOff(site);
+  await expect(lost(page)).toBeVisible({ timeout: 12000 });
+  site.refuse = false;
+  const sent = page.waitForRequest("**/api/v1/chat/send");
+  await button(page, "发送消息").click();
+  expect((await sent).postDataJSON().tier).toBe("workhorse");
+  await expect(answer(page, "用我设的那个做")).toBeVisible();
+});
+
+test("断了一阵，等下一次重连要很久了；一恢复，实时更新马上接上", async ({ page, site }) => {
+  test.setTimeout(60000);
+  await chat(page, site, "先记一句");
+  await waitLive(site);
+  const from = site.all.length;
+  cutOff(site);
+  // 每次重连前先问登录。问过四次以后，下一次要等十几秒。
+  await expect.poll(() => site.all.slice(from).filter((r) => r.path === ACCESS).length, { timeout: 30000, intervals: [50] }).toBe(4);
+  site.refuse = false;
+  await expect.poll(() => site.live.size, { timeout: 5000 }).toBe(1);
+});
+
+test("没有信号的那一刻就写明，不等下一次来问", async ({ page, site, context }) => {
+  await chat(page, site, "先记一句");
+  await waitLive(site);
+  const asks = () => site.all.filter((r) => r.path === "/api/v1/status").length;
+  const before = asks();
+  await expect.poll(asks, { timeout: 15000, intervals: [50] }).toBeGreaterThan(before);
+  await page.waitForTimeout(500);
+  await context.setOffline(true); // 每十秒才问一次，刚问过
+  await expect(lost(page)).toContainText("连不上 Alex", { timeout: 4000 });
+  await context.setOffline(false);
+  await expect(lost(page)).toHaveCount(0, { timeout: 15000 });
+});
+
+test("在别的窗口重新登录过，这一页不用点，自己发现，实时更新也马上接上", async ({ page, site, context }) => {
+  test.setTimeout(60000);
+  const thread = await chat(page, site, "过期前的一句");
+  await waitLive(site);
+  site.expire();
+  site.cut();
+  const bar = page.locator("[data-remote-access]");
+  await expect(bar).toContainText("登录已过期", { timeout: 15000 });
+  const other = await context.newPage();
+  await other.goto(site.origin + "/projects");
+  await login(other, site);
+  await expect(button(other, "新建项目")).toBeVisible();
+  await other.close();
+  await expect(bar).toContainText("已登录 · 本人", { timeout: 15000 });
+  await waitLive(site);
+  await site.say(thread, "登录后从电脑说的");
+  await expect(answer(page, "登录后从电脑说的")).toBeVisible();
+  expect(await page.evaluate(() => window.untouched)).toBe(true);
+});
+
+test("请求发得出去、回音永远不来，二十秒内写明；那时打开的一页，恢复后马上读到", async ({ page, site }) => {
+  test.setTimeout(90000);
+  await chat(page, site, "先记一句");
+  await waitLive(site);
+  let silent = true;
+  await page.route(/\/api\/v1\/(status|triggers)$/, (r) => (silent ? undefined : r.continue()));
+  await expect(lost(page)).toContainText("连不上 Alex", { timeout: 20000 });
+  await page.getByRole("link", { name: /^自动化/ }).first().click();
+  await expect(page.getByText("加载触发器…")).toBeVisible();
+  silent = false;
+  await expect(lost(page)).toHaveCount(0, { timeout: 15000 });
+  await expect(page.getByText("暂无触发器")).toBeVisible({ timeout: 5000 });
+});
+
+test("只有一样读不到回音，一分钟后自己重读，不会一直转下去", async ({ page, site }) => {
+  test.setTimeout(120000);
+  await chat(page, site, "先记一句");
+  let asked = 0;
+  await page.route(site.origin + "/api/v1/projects", (r) => (asked++ ? r.continue() : undefined));
+  await page.getByRole("link", { name: /^项目/ }).first().click();
+  await expect.poll(() => asked).toBe(1);
+  await expect.poll(() => asked, { timeout: 75000 }).toBeGreaterThan(1);
+  await expect(page.locator("main")).toContainText("把相关工作放进一个项目");
+});
+
+test("实时更新悄悄断了，叫停以后，写到一半的那段只有存下来的一份", async ({ page, site }) => {
+  await chat(page, site, "先记一句");
+  await waitLive(site);
+  await box(page).fill("讲讲苏州 [FAKE:HALF]");
+  await button(page, "发送消息").click();
+  const live = page.locator("[data-live-activity] [data-turn-answer]");
+  await expect(live).toBeVisible();
+  const words = (await live.innerText()).trim();
+  expect(words.length).toBeGreaterThan(3);
+  const [stream] = site.live;
+  stream.silence();
+  await button(page, "停止执行").click();
+  await expect(page.locator("[data-system-notice]")).toHaveText("已停止。");
+  await expect(page.locator("[data-turn-answer]").filter({ hasText: words })).toHaveCount(1);
+  await expect(page.locator("[data-turn-answer]").filter({ hasText: words })).toBeVisible();
+  await shot(page, "stopped-while-silent");
+});
+
+test("只有进度没读到，顶上写明停在几点；还没读到过的，说不知道有没有事在等", async ({ page, site }) => {
+  test.setTimeout(90000);
+  await page.goto(site.origin + "/");
+  await login(page, site);
+  await waitLive(site);
+  const stale = page.locator("[data-progress-stale]");
+  await expect(page.locator("[data-progress-strip]")).toBeVisible();
+  await expect(stale).toHaveCount(0);
+  await page.route("**/api/v1/progress*", (r) => r.fulfill({ status: 500, body: "boom" }));
+  await site.post("/api/v1/missions", { title: "核对发布清单", goal: "核对发布清单" }); // 有新动静，就重读进度
+  await expect(stale).toHaveText(/^进度没读到，等你的事停在 \d\d:\d\d$/, { timeout: 30000 });
+  await expect(lost(page)).toHaveCount(0);
+  await shot(page, "progress-stale");
+  await page.reload();
+  await expect(stale).toHaveText("进度没读到，不知道有没有事在等你");
+  await page.unrouteAll();
+  await expect(stale).toHaveCount(0, { timeout: 30000 });
+});
+
 test("首页断开后，在线数和进度变灰、不再写成此刻的样子；没读到过的写没读到、给重试；接上自己读回来", async ({ page, site }) => {
   test.setTimeout(60000);
   await page.goto(site.origin + "/");

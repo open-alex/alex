@@ -2158,6 +2158,10 @@ msgstr "Write file"
 msgid "写入知识库"
 msgstr "Write to knowledge base"
 
+#: src/components/chat/BrokenOff.tsx
+msgid "写出来的都在上面，按「继续」就接着做。"
+msgstr "Everything it wrote is above. Continue picks it up from there."
+
 #: src/components/models/ClassifierPanel.tsx
 msgid "写到接口为止，以 /v1/systemone 或 /v1/chat/completions 结尾。Jev 是 {JEV}"
 msgstr "Enter the address up to the endpoint, ending in /v1/systemone or /v1/chat/completions. Jev is {JEV}"
@@ -2244,6 +2248,10 @@ msgstr "Recently failed"
 #: src/shell/CommandPalette.tsx
 msgid "刚完成"
 msgstr "Just finished"
+
+#: src/pages/OverviewPage.tsx
+msgid "刚才断开了一会儿，这句已经送到。"
+msgstr "The connection dropped for a moment. This message did arrive."
 
 #: src/components/TriggerDrawer.tsx
 msgid "创建中…"
@@ -2467,10 +2475,6 @@ msgstr "Past chats and run history are kept."
 #: src/pages/SkillCard.tsx
 msgid "历史版本"
 msgstr "Version history"
-
-#: src/pages/ChatPage.tsx
-msgid "历史记录已完整保留，可直接继续追问或开启新对话。"
-msgstr "The full history is kept. Ask a follow-up or start a new chat."
 
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "原一次性配对令牌与引导下载令牌已在 Hub 原子失效，无需保留终端命令。"
@@ -4111,10 +4115,6 @@ msgstr "No device is online"
 msgid "当前没有在线设备，所有档位均不可派发"
 msgstr "No device is online, so no tier can be dispatched"
 
-#: src/pages/OverviewPage.tsx
-msgid "当前没有在线设备，暂时无法派发任务"
-msgstr "No device is online, so tasks cannot be dispatched for now"
-
 #: src/pages/ProgressPage.tsx
 msgid "当前没有正在执行的任务"
 msgstr "No task is running right now"
@@ -4710,6 +4710,10 @@ msgstr "Persistent (persistent)"
 msgid "挂到事项"
 msgstr "Attach to mission"
 
+#: src/components/chat/BrokenOff.tsx
+msgid "按「继续」就接着做。"
+msgstr "Continue picks it up from there."
+
 #: src/pages/ChannelsPage.tsx
 msgid "按下面 3 步在开放平台配好后，填写凭证并测试长连接。"
 msgstr "Set things up on the developer platform in the 3 steps below, then enter the credentials and test the connection."
@@ -5160,6 +5164,10 @@ msgstr "Too many changes. Only some are listed here."
 msgid "改用手动填写"
 msgstr "Enter manually instead"
 
+#: src/lib/composer.tsx
+msgid "放回输入框"
+msgstr "Back to the box"
+
 #: src/pages/InstructionCard.tsx
 msgid "放弃修改"
 msgstr "Discard changes"
@@ -5224,8 +5232,8 @@ msgstr "New mission"
 msgid "新建企业自建应用并开启「机器人」能力"
 msgstr "Create a custom enterprise app and turn on the “Bot” capability"
 
+#: src/components/chat/BrokenOff.tsx
 #: src/components/chat/ThreadListRail.tsx
-#: src/pages/ChatPage.tsx
 msgid "新建会话"
 msgstr "New session"
 
@@ -6184,6 +6192,7 @@ msgstr "Mode: {0} · external text is wrapped in a random nonce"
 msgid "次操作"
 msgstr "actions"
 
+#: src/pages/ChatPage.tsx
 #: src/pages/OverviewPage.tsx
 msgid "正在交出去"
 msgstr "Handing it over"
@@ -6623,6 +6632,10 @@ msgstr "Could not load"
 #: src/pages/FeishuAccess.tsx
 msgid "没读到群列表：{0}"
 msgstr "Could not read the group list: {0}"
+
+#: src/pages/OverviewPage.tsx
+msgid "活是在设备上做的，先到设备页接入一台。"
+msgstr "Work is done on devices. Connect one on the Devices page first."
 
 #: src/pages/ChannelsPage.tsx
 msgid "流式过程卡片"
@@ -7469,6 +7482,11 @@ msgstr "Permission × effort translation matrix"
 msgid "统计已选会话使用的目录，默认仅检查已授权范围。"
 msgstr "Counts the directories used by the selected sessions; by default checks only the authorized scope."
 
+#: src/components/chat/BrokenOff.tsx
+#: src/pages/ChatPage.tsx
+msgid "继续"
+msgstr "Continue"
+
 #: src/pages/ChatPage.tsx
 msgid "继续对话，或拖入/粘贴图片与文件…"
 msgstr "Keep chatting, or drop or paste images and files…"
@@ -7830,6 +7848,11 @@ msgstr "Devices —"
 msgid "设备 {0}"
 msgstr "Device {0}"
 
+#. placeholder {0}: nodes[0]?.Name ?? ""
+#: src/pages/OverviewPage.tsx
+msgid "设备 {0} 断开了，正在等它回来"
+msgstr "Device {0} is disconnected, waiting for it to come back"
+
 #: src/shell/Shell.tsx
 msgid "设备 {nodesOnline}/{nodesTotal}"
 msgstr "Devices {nodesOnline}/{nodesTotal}"
@@ -7882,6 +7905,15 @@ msgstr "Check name registered on the device"
 msgid "设备插件 · 文本处理"
 msgstr "Device plugin · text processing"
 
+#: src/pages/ChatPage.tsx
+#: src/pages/OverviewPage.tsx
+msgid "设备没连上，话照样写，连上就发…"
+msgstr "No device connected. Write as usual, it is sent once one is back…"
+
+#: src/lib/composer.tsx
+msgid "设备没连上，连上就发，这一页先别关"
+msgstr "No device connected. Sent once one is back, keep this page open"
+
 #. placeholder {0}: data.nodes.filter((n) => n.managed).length
 #. placeholder {1}: data.nodes.length
 #: src/pages/SkillCard.tsx
@@ -7907,6 +7939,10 @@ msgstr "Device capability labels"
 #: src/pages/ProfileSources.tsx
 msgid "设备账号 {0} · 已选 {1}/{2} 个目录"
 msgstr "Device account {0} · {1}/{2} directories selected"
+
+#: src/pages/OverviewPage.tsx
+msgid "设备都断开了，正在等它们回来"
+msgstr "All devices are disconnected, waiting for them to come back"
 
 #: src/pages/SettingsPage.tsx
 #: src/shell/CommandPalette.tsx
@@ -7935,6 +7971,10 @@ msgstr "Identify related repositories"
 msgid "试运行 Hook"
 msgstr "Trial run hook"
 
+#: src/pages/OverviewPage.tsx
+msgid "话照样可以写。现在发的先留在这一页，有设备连上就交给它。"
+msgstr "You can write as usual. What you send now stays on this page and goes to a device as soon as one connects."
+
 #: src/components/nodes/DeleteNodeDialog.tsx
 msgid "该设备当前处于在线状态，强制删除会立即切断连接并中断其上运行中的会话。"
 msgstr "This device is online. Forcing a delete cuts the connection at once and interrupts sessions running on it."
@@ -7958,18 +7998,6 @@ msgstr "Say what kind of tasks it suits"
 #: src/pages/NodeDetailPage.tsx
 msgid "请使用逗号分隔的 key=value 格式，键名不能重复"
 msgstr "Use comma-separated key=value pairs; keys must be unique"
-
-#: src/pages/OverviewPage.tsx
-msgid "请使用默认启用本地设备的 <0>alex hub serve</0>，或在远端机器运行配对命令。"
-msgstr "Use <0>alex hub serve</0>, which enables the local device by default, or run the pair command on a remote machine."
-
-#: src/pages/ChatPage.tsx
-msgid "请先上线至少一个设备后再发送消息…"
-msgstr "Bring at least one device online before sending a message…"
-
-#: src/pages/OverviewPage.tsx
-msgid "请先上线至少一个设备后再派发任务…"
-msgstr "Bring at least one device online before dispatching tasks…"
 
 #: src/pages/ProfileSources.tsx
 msgid "请先保存或撤销手动修改。"
@@ -8396,11 +8424,15 @@ msgstr "No linked chats yet. Link one of your existing discussions, or start a n
 msgid "还没有发现仓库"
 msgstr "No repositories found yet"
 
+#: src/pages/OverviewPage.tsx
+msgid "还没有接入设备"
+msgstr "No device connected yet"
+
 #: src/components/models/ClassifierPanel.tsx
 msgid "还没试过，停任务前先问你"
 msgstr "Not tried yet; asks you before it stops a task"
 
-#: src/pages/ChatPage.tsx
+#: src/components/chat/BrokenOff.tsx
 msgid "这一轮没做完就断了"
 msgstr "This turn was cut off"
 
