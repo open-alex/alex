@@ -2,8 +2,9 @@
 // was given, and does not run when there is none or the answer is no. [LONG] writes
 // a page of text first, [WAIT] takes a moment over it, [EXIT1] ends in exit code 1.
 // Words without a command are just answered. "几步一起 <base64>" takes several steps
-// at once, each { name, input, ask, at, run, fails }: whether it asks first, when it
-// begins, how long it takes and how it ends. One marked unseen is asked about without being shown.
+// at once, each { name, input, ask, at, run, until, fails }: whether it asks first, when it
+// begins, how long it takes or which file it waits for, and how it ends. One marked unseen
+// is asked about without being shown, one marked quits takes the whole program down.
 export const asking = `#!${process.execPath}
 const { randomUUID } = require("node:crypto");
 const { spawn, execSync } = require("node:child_process");
@@ -42,6 +43,8 @@ async function together(steps) {
     await sleep(s.at ?? 0);
     const { behavior, message = "ok" } = s.ask ? await ask(s.id, { tool_name: s.name, input: s.input }) : {};
     if (behavior !== "deny") await sleep(s.run ?? 0);
+    while (s.until && !require("node:fs").existsSync(s.until)) await sleep(50);
+    if (s.quits) process.exit(1);
     if (!s.unseen) line({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: s.id, is_error: behavior === "deny" || !!s.fails, content: message }] } });
   }));
   end("都结束了");

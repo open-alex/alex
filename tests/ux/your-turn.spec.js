@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { asking as claude } from "./asking.js";
 import { test, expect, capture } from "./fixture.js";
@@ -159,15 +159,17 @@ const bash = (command, more) => ({ name: "Bash", input: { command, description: 
 const decide = (page, text, name) => card(page).filter({ hasText: text }).getByRole("button", { name, exact: true }).click();
 const step = (page, text) => page.locator("[data-trace-cmd]").filter({ hasText: text });
 
-test("几步同时等着，拒的那条才写你没批准，前面一大段一样的那条照写它自己的", async ({ page }) => {
+test("几步同时等着都写等你批准，拒的那条才写你没批准，前面一大段一样的那条照写它自己的", async ({ page }) => {
   await open(page);
   const there = "cd /tmp/work/somewhere/rather/deep/in/a/tree/of/directories/that/goes/on/and/on/for/long && ";
   await say(page, together(bash(there + "go test ./...", { ask: true, run: 4000 }), bash(there + "git push --force", { ask: true, at: 300 })));
   await expect(card(page)).toHaveCount(2);
+  await trace(page).getByRole("button").first().click();
+  await expect(step(page, "go test")).toContainText("等你批准");
+  await expect(step(page, "git push")).toContainText("等你批准");
   await decide(page, "git push", "拒绝");
   await expect(card(page)).toHaveCount(1);
   await decide(page, "go test", "批准");
-  await trace(page).getByRole("button").first().click();
   await expect(step(page, "git push")).toContainText("你没批准");
   await expect(step(page, "go test")).not.toContainText(/你没批准|等你批准/);
   await expect(page.getByText("都结束了")).toBeVisible();
@@ -176,30 +178,37 @@ test("几步同时等着，拒的那条才写你没批准，前面一大段一�
   await capture(page, "one-of-two");
 });
 
-test("被问的那步没有记录，旁边自己在跑的那条不会写成你没批准", async ({ page }) => {
+test("被问的那步没有记录，旁边自己在跑的那条不会写成你没批准", async ({ page, hubHome }) => {
   await open(page);
-  await say(page, together(bash("npm run dev", { run: 3000 }), { name: "mcp__alex__shell", input: { command: "rm -rf x" }, ask: true, unseen: true, at: 500 }));
+  const over = join(hubHome, "over");
+  await say(page, together(bash("npm run dev", { until: over }), { name: "mcp__alex__shell", input: { command: "rm -rf x" }, ask: true, unseen: true, at: 500 }));
   await expect(card(page)).toHaveCount(1);
   await expect(trace(page)).not.toContainText("等你批准");
   await decide(page, "rm -rf x", "拒绝");
+  await expect(card(page)).toHaveCount(0);
+  await trace(page).getByRole("button").first().click();
+  await expect(step(page, "npm run dev")).toBeVisible();
+  await expect(trace(page)).not.toContainText("你没批准");
+  writeFileSync(over, "");
   await expect(page.getByText("都结束了")).toBeVisible();
   await expect(trace(page)).toContainText("执行了 1 条命令");
   await expect(trace(page)).not.toContainText("你没批准");
 });
 
-test("等你批准时你叫停了，写已中断，不写成你没批准", async ({ page, hubHome }) => {
-  await open(page);
-  await say(page, "打个标记 touch " + join(hubHome, "stopped"));
-  await expect(card(page)).toBeVisible();
-  await button(page, "停止执行").click();
-  await expect(card(page)).toHaveCount(0);
-  await expect(trace(page)).toContainText("已中断");
-  for (const again of [false, true]) {
-    if (again) await page.reload();
-    await expect(trace(page)).toContainText("已中断");
-    await expect(trace(page)).not.toContainText("你没批准");
-  }
-});
+for (const [how, end] of [["你叫停了", (page) => button(page, "停止执行").click()], ["它自己断了", (_, home) => writeFileSync(join(home, "gone"), "")]]) {
+  test(`等你批准时${how}，写已中断，不写成你没批准`, async ({ page, hubHome }) => {
+    await open(page);
+    await say(page, together(bash("git push --force", { ask: true }), { until: join(hubHome, "gone"), quits: true, unseen: true }));
+    await expect(card(page)).toBeVisible();
+    await end(page, hubHome);
+    await expect(card(page)).toHaveCount(0);
+    for (const again of [false, true]) {
+      if (again) await page.reload();
+      await expect(trace(page)).toContainText("已中断");
+      await expect(trace(page)).not.toContainText("你没批准");
+    }
+  });
+}
 
 for (const entry of ["local", "domain"]) {
   test.describe(() => {

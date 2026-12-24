@@ -158,6 +158,7 @@ for (const entry of ["local", "domain"]) {
       await say(page, "整理值班手册 [FAKE:SLOW]");
       await expect(button(page, "中断执行")).toBeVisible();
       const type = async (words) => {
+        await expect(box(page), "上一句还没送到时，框里还是它，回车不会再发").toHaveValue("");
         await box(page).fill(words);
         await page.keyboard.press("Enter");
       };
