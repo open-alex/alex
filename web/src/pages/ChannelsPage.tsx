@@ -407,9 +407,7 @@ export function ChannelsPage() {
                         <span className="text-[14px] font-semibold">{t`飞书 / Lark 机器人`}</span>
                         <Badge size="sm" tone="success">{t`推荐`}</Badge>
                       </div>
-                      <p className="mt-0.5 text-[12.5px] text-[var(--ink-3)]"><Trans>
-                        扫码就能建好机器人，权限一起配好 · 不用装 <code className="font-mono">lark-cli</code> · 密钥加密保存在 Alex 所在的电脑上
-                      </Trans></p>
+                      <p className="mt-0.5 text-[12.5px] text-[var(--ink-3)]">{t`扫码就能建好机器人，权限一起配好 · 不用另装软件 · 密钥加密保存在 Alex 所在的电脑上`}</p>
                     </div>
                   </div>
                   <div className="flex shrink-0 flex-wrap gap-2">

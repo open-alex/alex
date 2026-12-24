@@ -4848,8 +4848,8 @@ msgid "扫码后若租户所属区域不同，会自动切换对应域名。"
 msgstr "扫码后若租户所属区域不同，会自动切换对应域名。"
 
 #: src/pages/ChannelsPage.tsx
-msgid "扫码就能建好机器人，权限一起配好 · 不用装 <0>lark-cli</0> · 密钥加密保存在 Alex 所在的电脑上"
-msgstr "扫码就能建好机器人，权限一起配好 · 不用装 <0>lark-cli</0> · 密钥加密保存在 Alex 所在的电脑上"
+msgid "扫码就能建好机器人，权限一起配好 · 不用另装软件 · 密钥加密保存在 Alex 所在的电脑上"
+msgstr "扫码就能建好机器人，权限一起配好 · 不用另装软件 · 密钥加密保存在 Alex 所在的电脑上"
 
 #: src/components/approvals/ThreadApprovals.tsx
 #: src/components/OwnerList.tsx
