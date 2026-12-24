@@ -4129,9 +4129,10 @@ msgstr "当前区间未上报费用"
 msgid "当前命令地址仅本机可达（Loopback）"
 msgstr "当前命令地址仅本机可达（Loopback）"
 
+#. placeholder {0}: workDir || displayLabel
 #: src/components/chat/WorkdirPicker.tsx
-msgid "当前工作目录: {displayLabel}"
-msgstr "当前工作目录: {displayLabel}"
+msgid "当前工作目录: {0}"
+msgstr "当前工作目录: {0}"
 
 #: src/components/chat/PermissionModePicker.tsx
 msgid "当前执行器存在降级"
@@ -6651,6 +6652,11 @@ msgstr "没有待核实的记录"
 msgid "没有找到这条消息"
 msgstr "没有找到这条消息"
 
+#: src/components/chat/WorkdirPicker.tsx
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "没有指定目录"
+msgstr "没有指定目录"
+
 #: src/components/nodes/NodeVersion.tsx
 msgid "没有提交号，看不出和 Alex 是不是同一版"
 msgstr "没有提交号，看不出和 Alex 是不是同一版"
@@ -8647,6 +8653,10 @@ msgstr "这是我"
 msgid "这条对话在终端里继续着，要在这里接着说，先点上方「强制开启新会话」…"
 msgstr "这条对话在终端里继续着，要在这里接着说，先点上方「强制开启新会话」…"
 
+#: src/components/chat/WorkdirPicker.tsx
+msgid "这条对话的文件放在："
+msgstr "这条对话的文件放在："
+
 #: src/pages/ChatPage.tsx
 msgid "这条对话转到终端里继续了"
 msgstr "这条对话转到终端里继续了"
@@ -9356,11 +9366,6 @@ msgstr "默认模型"
 #: src/pages/ModelsPage.tsx
 msgid "默认派发策略"
 msgstr "默认派发策略"
-
-#: src/components/chat/WorkdirPicker.tsx
-#: src/components/chat/WorktreeDrawer.tsx
-msgid "默认目录"
-msgstr "默认目录"
 
 #: src/components/chat/ThreadListRail.tsx
 msgid "默认设备"
