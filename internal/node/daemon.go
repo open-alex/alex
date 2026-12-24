@@ -63,6 +63,8 @@ type Daemon struct {
 	startLimit     time.Duration
 	recheck        time.Duration
 
+	git gitSeen
+
 	mu         sync.Mutex
 	runCtx     context.Context
 	conn       *websocket.Conn
@@ -965,6 +967,9 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 		}
 	}
 
+	if at := d.gitHere(ctx, p, cwd); at != "" {
+		p.LedgerBlock = strings.TrimSpace(p.LedgerBlock + "\n" + at)
+	}
 	if err := d.journal.recordDirs(ctx, p.SessionID, append([]string{cwd}, scopes...)); err != nil {
 		Log.Printf("%q did not note where %s works: %v", d.cfg.NodeName, p.SessionID, err)
 	}
@@ -1082,6 +1087,7 @@ func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEven
 	case "delta":
 		d.recordAndSend(ctx, ev.SessionID, protocol.EventAssistantDelta, map[string]any{"text": ev.Text, "part": ev.Part})
 	case "tool_started":
+		d.git.edits(ev)
 		d.recordAndSend(ctx, ev.SessionID, protocol.EventToolStarted, map[string]any{
 			"id":            ev.ToolCallID,
 			"kind":          ev.ToolKind,
@@ -1091,6 +1097,7 @@ func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEven
 			"status":        "running",
 		})
 	case "tool_completed":
+		d.git.edits(ev)
 		status := ev.ToolStatus
 		if status == "" {
 			status = "ok"
