@@ -685,7 +685,7 @@ func (h *Hub) endTurn(ctx context.Context, ev protocol.NodeEventParams, th domai
 // turnedAway keeps the words of a turn that a device was too busy to begin, or
 // that reached it while it was shutting down. sendWaiting tries again.
 func turnedAway(ctx context.Context, h *Hub, id string, refused *protocol.WireError) {
-	if refused == nil || refused.Code != protocol.CodeBusy || takeBack(ctx, h, id, refused) {
+	if refused == nil || refused.Code != protocol.CodeBusy || backInLine(ctx, h, id, refused) {
 		return
 	}
 	turns, _ := h.store.LiveTurns(ctx, "")
@@ -694,13 +694,13 @@ func turnedAway(ctx context.Context, h *Hub, id string, refused *protocol.WireEr
 	}
 }
 
-// takeBack has the words of a turn that has not begun wait again. That does not
+// backInLine has the words of a turn that has not begun wait again. That does not
 // work for Alex's own steps, nor if the turn cannot be put together again.
-func takeBack(ctx context.Context, h *Hub, id string, why error) bool {
-	turns, _ := h.store.LiveTurns(ctx, "")
+func backInLine(ctx context.Context, h *Hub, id string, why error) bool {
+	turns, err := h.store.LiveTurns(ctx, "")
 	i := slices.IndexFunc(turns, func(d store.Delivery) bool { return d.Item.ID == id })
 	if i < 0 {
-		return true // over already
+		return err == nil // over already
 	}
 	it := turns[i].Item
 	ctx, release := hold(ctx, h, it.ThreadID)
@@ -729,7 +729,7 @@ func takeBack(ctx context.Context, h *Hub, id string, why error) bool {
 // asFollowup stores the sentence a turn was begun with as one that waits.
 func asFollowup(ctx context.Context, h *Hub, it store.MissionMailboxItem) (store.Followup, error) {
 	sess, err := h.store.GetSession(ctx, it.SessionID)
-	msgs, e := h.store.ListMessages(ctx, it.ThreadID, 40)
+	msgs, _, _, e := h.store.MessageWindow(ctx, it.ThreadID, 1, string(it.InputID))
 	if err = cmp.Or(err, e); err != nil {
 		return store.Followup{}, err
 	}
