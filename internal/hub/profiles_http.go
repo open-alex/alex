@@ -68,8 +68,6 @@ func viewProfiles(ctx context.Context, h *Hub) ([]profileView, error) {
 	return out, nil
 }
 
-const maxProfileName = 32
-
 var errTooLong = say.Errorf("文字太长了，请精简后再保存")
 
 // checkProfile accepts what the owner picks from the lists he has. Something
@@ -77,7 +75,7 @@ var errTooLong = say.Errorf("文字太长了，请精简后再保存")
 // away behind his back would hide what the profile was made for.
 func checkProfile(ctx context.Context, h *Hub, id string, in *store.ProfileSave) error {
 	in.Name = strings.TrimSpace(in.Name)
-	if n := utf8.RuneCountInString(in.Name); n == 0 || n > maxProfileName {
+	if n := utf8.RuneCountInString(in.Name); n == 0 || n > 32 {
 		return say.Errorf("名字要写，最多 32 个字")
 	}
 	if len(in.Solves)+len(in.NotFor)+len(in.Style) > maxProfileBytes {
@@ -215,12 +213,6 @@ func profileRoutes(h *Hub, mux *http.ServeMux) {
 	}
 	handle("GET /api/v1/profiles", func(r *http.Request, _ string) (any, error) {
 		return viewProfiles(r.Context(), h)
-	})
-	handle("GET /api/v1/profiles/old-bots", func(r *http.Request, _ string) (any, error) {
-		return oldBots(r.Context(), h)
-	})
-	handle("DELETE /api/v1/profiles/old-bots/{app}", func(r *http.Request, _ string) (any, error) {
-		return nil, dismissOldBot(r.Context(), h, r.PathValue("app"))
 	})
 	handle("POST /api/v1/profiles", func(r *http.Request, _ string) (any, error) {
 		var in store.ProfileSave

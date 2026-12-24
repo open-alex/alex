@@ -108,7 +108,6 @@ func openBots(ctx context.Context, h *Hub) {
 	}
 	h.feishuMgr.bots, h.feishuMgr.syncBots = nil, func() { syncBots(ctx, h) }
 	h.feishuMgr.mu.Unlock()
-	logOldBots(ctx, h)
 	if err := profilesChanged(ctx, h); err != nil {
 		feishuLog("停用的机器人还有没收尾的: %v", err)
 	}
@@ -254,14 +253,6 @@ func takeProfileBot(ctx context.Context, h *Hub, id string, bot domain.ProfileBo
 	if h.GetFeishuConfig(ctx).AppID == bot.AppID {
 		return say.Errorf("这个机器人是「渠道」页连着的那一个，请扫码新建一个")
 	}
-	before, err := h.store.GetProfile(ctx, id)
-	if err != nil {
-		return err
-	}
-	old, err := oldBots(ctx, h)
-	if err != nil {
-		return err
-	}
 	if h.vault == nil {
 		return errNoKey
 	}
@@ -272,7 +263,6 @@ func takeProfileBot(ctx context.Context, h *Hub, id string, bot domain.ProfileBo
 	if err := h.store.SetProfileBot(ctx, id, bot); err != nil {
 		return errors.Join(err, h.vault.DeleteSecret(ctx, bot.Secret))
 	}
-	replaceOldBot(ctx, h, old, bot.AppID, before.Name)
 	return profilesChanged(ctx, h)
 }
 

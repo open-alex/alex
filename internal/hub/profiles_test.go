@@ -674,7 +674,6 @@ func TestProfilesAreForTheOwnerAlone(t *testing.T) {
 		for _, call := range []struct{ method, path string }{
 			{"GET", ""}, {"POST", ""}, {"PUT", "/" + id}, {"DELETE", "/" + id}, {"GET", "/" + id + "/versions"}, {"POST", "/" + id + "/return"},
 			{"PUT", "/" + id + "/enabled"}, {"POST", "/" + id + "/bot"}, {"GET", "/" + id + "/bot/freg_x"},
-			{"GET", "/old-bots"}, {"DELETE", "/old-bots/cli_x"},
 		} {
 			if w := webCall(t, p.h, call.method, "/api/v1/profiles"+call.path, nil, who); w.Code != http.StatusForbidden || strings.Contains(w.Body.String(), "支付") {
 				t.Errorf("%s: %s %s: %d %s", name, call.method, call.path, w.Code, w.Body)

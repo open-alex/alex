@@ -1091,15 +1091,6 @@ msgstr "不绑定也可直接对话、查状态或做摘要。"
 msgid "不能中途问你，碰到要批准的步骤按它自己的规则处理。"
 msgstr "不能中途问你，碰到要批准的步骤按它自己的规则处理。"
 
-#: src/pages/OldBots.tsx
-msgid "不要了"
-msgstr "不要了"
-
-#. placeholder {0}: bot.name
-#: src/pages/OldBots.tsx
-msgid "不要了：{0}"
-msgstr "不要了：{0}"
-
 #: src/pages/ProfileEditor.tsx
 msgid "不讲"
 msgstr "不讲"
@@ -2492,10 +2483,6 @@ msgstr "包含：{0}"
 msgid "北京时间"
 msgstr "北京时间"
 
-#: src/pages/OldBots.tsx
-msgid "升级后要重新扫码才能接着用"
-msgstr "升级后要重新扫码才能接着用"
-
 #: src/pages/ProfileSources.tsx
 msgid "协作"
 msgstr "协作"
@@ -2569,15 +2556,9 @@ msgstr "原设备"
 msgid "去总台处理"
 msgstr "去总台处理"
 
-#: src/pages/OldBots.tsx
 #: src/pages/ProfileBot.tsx
 msgid "去扫码"
 msgstr "去扫码"
-
-#. placeholder {0}: bot.name
-#: src/pages/OldBots.tsx
-msgid "去扫码：{0}"
-msgstr "去扫码：{0}"
 
 #. placeholder {0}: nameOf(one)
 #: src/pages/ProfilePicks.tsx
@@ -8888,10 +8869,6 @@ msgstr "这个服务暂停着"
 #: src/api/webAccess.ts
 msgid "这个身份只有查看权限。请使用可操作的身份登录。"
 msgstr "这个身份只有查看权限。请使用可操作的身份登录。"
-
-#: src/pages/OldBots.tsx
-msgid "这些机器人现在没有连着。扫码会建一个新的，先只能私聊。飞书里的旧应用还在，要你自己到开发者后台删。"
-msgstr "这些机器人现在没有连着。扫码会建一个新的，先只能私聊。飞书里的旧应用还在，要你自己到开发者后台删。"
 
 #: src/pages/ProgressPage.tsx
 msgid "这件事等你决定"

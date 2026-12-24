@@ -1091,15 +1091,6 @@ msgstr "Without a directory you can still chat, check status or get summaries."
 msgid "不能中途问你，碰到要批准的步骤按它自己的规则处理。"
 msgstr "Cannot ask you midway. Steps that need approval follow its own rules."
 
-#: src/pages/OldBots.tsx
-msgid "不要了"
-msgstr "Dismiss"
-
-#. placeholder {0}: bot.name
-#: src/pages/OldBots.tsx
-msgid "不要了：{0}"
-msgstr "Dismiss: {0}"
-
 #: src/pages/ProfileEditor.tsx
 msgid "不讲"
 msgstr "Leaves them out"
@@ -2492,10 +2483,6 @@ msgstr "Includes: {0}"
 msgid "北京时间"
 msgstr "Beijing time"
 
-#: src/pages/OldBots.tsx
-msgid "升级后要重新扫码才能接着用"
-msgstr "Scan again to keep using these after the upgrade"
-
 #: src/pages/ProfileSources.tsx
 msgid "协作"
 msgstr "Working style"
@@ -2569,15 +2556,9 @@ msgstr "Original device"
 msgid "去总台处理"
 msgstr "Handle on Home"
 
-#: src/pages/OldBots.tsx
 #: src/pages/ProfileBot.tsx
 msgid "去扫码"
 msgstr "Go and scan"
-
-#. placeholder {0}: bot.name
-#: src/pages/OldBots.tsx
-msgid "去扫码：{0}"
-msgstr "Go and scan: {0}"
 
 #. placeholder {0}: nameOf(one)
 #: src/pages/ProfilePicks.tsx
@@ -8888,10 +8869,6 @@ msgstr "This service is paused"
 #: src/api/webAccess.ts
 msgid "这个身份只有查看权限。请使用可操作的身份登录。"
 msgstr "This identity can only view. Sign in with one that can make changes."
-
-#: src/pages/OldBots.tsx
-msgid "这些机器人现在没有连着。扫码会建一个新的，先只能私聊。飞书里的旧应用还在，要你自己到开发者后台删。"
-msgstr "These bots are not connected now. A scan makes a new one, for private chats only so far. The old app stays in Feishu until you delete it in the developer console."
 
 #: src/pages/ProgressPage.tsx
 msgid "这件事等你决定"

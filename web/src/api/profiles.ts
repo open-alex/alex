@@ -52,9 +52,6 @@ export interface ProfileVersion extends ProfileContent {
   back_sources_with: ProfileItem[];
 }
 
-/** 上一个版本手写在文件里、升级后没有接上的机器人。 */
-export interface OldBot { name: string; app_id: string }
-
 function call<T>(method: string, path = "", body?: unknown) {
   return reqJSON<T>("/api/v1/profiles" + path, { method, headers: webHeaders, cache: "no-store", body: body === undefined ? undefined : JSON.stringify(body) });
 }
@@ -68,8 +65,6 @@ export const profilesApi = {
   goBack: (id: string, base: number, revision: number) => call<ProfileInfo[]>("POST", at(id) + "/return", { base, revision }),
   enable: (id: string, on: boolean) => call<ProfileInfo[]>("PUT", at(id) + "/enabled", on),
   remove: (id: string) => call<ProfileInfo[]>("DELETE", at(id)),
-  oldBots: () => call<OldBot[]>("GET", "/old-bots"),
-  dismissOldBot: (app: string) => call<ProfileInfo[]>("DELETE", "/old-bots" + at(app)),
   scan: (id: string) => call<FeishuRegisterStartResponse>("POST", at(id) + "/bot"),
   scanned: (id: string, session: string) => call<FeishuRegisterPollResponse>("GET", `${at(id)}/bot/${encodeURIComponent(session)}`),
 };
