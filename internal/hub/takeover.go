@@ -153,6 +153,9 @@ func cannotTakeOver(kind domain.HarnessKind, n domain.Node, mode domain.Permissi
 	if kind == domain.HarnessPi {
 		return say.T("它在 Alex 里只能聊天，不能动手")
 	}
+	if mode == domain.PermBypass && limited(n) {
+		return say.T("%s 限定了目录，不能用「完全放开」", n.Name)
+	}
 	if mode == domain.PermPlan || mode == domain.PermBypass {
 		return ""
 	}

@@ -548,13 +548,13 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 				reqHarness = domain.HarnessKind(rtCfg.DefaultHarness)
 			}
 			if reqNodeName == "" && len(req.Labels) == 0 {
+			if reqNodeName == "" {
+				among = whereWilling(ctx, h, among, reqHarness, req.PermissionMode)
+			}
 				reqNodeName = string(defaultNode(ctx, h, req.CWD, reqHarness, among))
 			}
 		}
 
-		if reqNodeName == "" && reqHarness == "" {
-			among = whereAsked(ctx, h, among, req.PermissionMode)
-		}
 		node, err = h.nodes.SelectNode(ctx, domain.NodeID(reqNodeName), reqHarness, req.Labels, among)
 		if err != nil {
 			return SendResult{}, err
@@ -623,7 +623,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 			fresh = cmp.Or(fresh, say.T("群聊里只能用只读权限"))
 		}
 	}
-	if err := cmp.Or(asksThere(node, harness, req.PermissionMode), runsFor(ctx, h, req, th.MissionID)); err != nil {
+	if err := cmp.Or(notThere(node, harness, req.PermissionMode), runsFor(ctx, h, req, th.MissionID)); err != nil {
 		return SendResult{}, err
 	}
 	cwd := cmp.Or(among[node.ID].dir, req.CWD)

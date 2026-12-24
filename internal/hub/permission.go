@@ -210,7 +210,7 @@ func startLess(ctx context.Context, h *Hub, next QueuedTurn, d store.Delivery, t
 	node, err := h.store.GetNode(ctx, next.NodeID)
 	th, e := h.store.GetThread(ctx, next.ThreadID)
 	sess, e2 := h.store.GetSession(ctx, next.SessionID)
-	if err = cmp.Or(err, e, e2, asksThere(node, next.Dispatch.Harness, tier)); err == nil && next.Dispatch.ResumeRef != "" {
+	if err = cmp.Or(err, e, e2, notThere(node, next.Dispatch.Harness, tier)); err == nil && next.Dispatch.ResumeRef != "" {
 		err = errors.New(why)
 	}
 	if err == nil {

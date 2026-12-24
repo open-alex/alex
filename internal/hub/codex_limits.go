@@ -20,10 +20,13 @@ func codexOnline(ctx context.Context, h *Hub, req SendRequest, th domain.Thread,
 		onlyChat(ctx, h, th) && to.CWD == "." && len(req.ScopeRoots) == 0
 }
 
-// asksThere tells why an executor is not the one for a turn in which the owner
-// wants to be asked first: it would write and run commands there without a word.
-func asksThere(node domain.Node, harness domain.HarnessKind, mode domain.PermissionMode) error {
+// notThere tells why an executor is not the one for a turn in this tier. Where the
+// owner wants to be asked first, it would write and run commands without a word. And
+// a device that is limited to certain directories turns full access down.
+func notThere(node domain.Node, harness domain.HarnessKind, mode domain.PermissionMode) error {
 	switch {
+	case mode == domain.PermBypass && limited(node):
+		return refusal(say.T("%s 限定了目录，不能用「完全放开」。换一台设备，或者改用「询问」或「自动」", node.Name))
 	case mode != domain.PermDefault:
 	case harness == domain.HarnessAgy:
 		return refusal(say.T("Antigravity 动手之前不会问你，所以选「询问」时不交给它。换一个执行器，或者在网页上换一档权限再发"))
@@ -39,7 +42,7 @@ func asksThere(node domain.Node, harness domain.HarnessKind, mode domain.Permiss
 // If nobody asks there, it goes to a device that has the same directory.
 func onToOneThatAsks(ctx context.Context, h *Hub, req *SendRequest, last *domain.Session) (why string) {
 	tier := strings.TrimSpace(req.Tier)
-	if last == nil || last.Harness != domain.HarnessAgy || req.Harness != "" && (req.Harness != last.Harness || tier != "") || asksThere(domain.Node{}, last.Harness, req.PermissionMode) == nil {
+	if last == nil || last.Harness != domain.HarnessAgy || req.Harness != "" && (req.Harness != last.Harness || tier != "") || notThere(domain.Node{}, last.Harness, req.PermissionMode) == nil {
 		return ""
 	}
 	if tier == "" {
@@ -59,26 +62,39 @@ func onToOneThatAsks(ctx context.Context, h *Hub, req *SendRequest, last *domain
 	return say.T("Antigravity 动手之前不会问你，换了别的执行器接着做")
 }
 
-// willing leaves out who would not ask where the owner wants to be asked.
+// limited tells whether a device lets nobody out of certain directories. Codex and
+// Claude say so, and it holds for the others there too.
+func limited(n domain.Node) bool {
+	return slices.ContainsFunc(n.Harnesses, func(on domain.NodeHarness) bool {
+		_, told := on.Capabilities["edits"]
+		return told
+	})
+}
+
+// willing leaves out who is not the one for a turn in this tier.
 func willing(n domain.Node, mode domain.PermissionMode) (list []domain.NodeHarness) {
 	for _, on := range n.Harnesses {
-		if asksThere(n, on.Harness, mode) == nil {
+		if notThere(n, on.Harness, mode) == nil {
 			list = append(list, on)
 		}
 	}
 	return list
 }
 
-// whereAsked leaves out the devices on which nobody would ask, unless that is
-// all of them. It matters only if neither a device nor an executor was named.
-func whereAsked(ctx context.Context, h *Hub, among spots, mode domain.PermissionMode) spots {
+// whereWilling leaves out the devices on which nobody is, or not the executor that
+// was named, unless that is all of them. It matters only if no device was named.
+func whereWilling(ctx context.Context, h *Hub, among spots, runs domain.HarnessKind, mode domain.PermissionMode) spots {
 	nodes, err := h.nodes.byLoad(ctx)
-	if mode != domain.PermDefault || err != nil {
+	if mode != domain.PermDefault && mode != domain.PermBypass || err != nil {
 		return among
 	}
 	left := spots{}
 	for _, n := range nodes {
-		if among.has(n.ID) && h.nodes.IsOnline(n.ID) && chooseDefaultHarness(willing(n, mode)) != "" {
+		on := willing(n, mode)
+		if runs != "" {
+			on = slices.DeleteFunc(on, func(x domain.NodeHarness) bool { return x.Harness != runs })
+		}
+		if among.has(n.ID) && h.nodes.IsOnline(n.ID) && chooseDefaultHarness(on) != "" {
 			left[n.ID] = among[n.ID]
 		}
 	}

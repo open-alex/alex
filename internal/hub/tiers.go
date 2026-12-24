@@ -298,7 +298,7 @@ func (h *Hub) resolveTierCandidateExcluding(
 			}
 			eligible := make([]domain.Node, 0, len(nodes))
 			for _, n := range nodes {
-				if !allowed(cand, n) || asksThere(n, wantHarness, stay.PermissionMode) != nil {
+				if !allowed(cand, n) || notThere(n, wantHarness, stay.PermissionMode) != nil {
 					continue
 				}
 				if fits != nil && !fits(cand, n) {
@@ -321,7 +321,7 @@ func (h *Hub) resolveTierCandidateExcluding(
 	if mode := stay.PermissionMode; mode != "" {
 		stay.PermissionMode = ""
 		if n, c, _, err := h.resolveTierCandidateExcluding(ctx, tierID, overrideNode, overrideHarness, reqLabels, fits, stay, among); err == nil {
-			why := asksThere(n, c.Harness, mode)
+			why := notThere(n, c.Harness, mode)
 			if why != nil && overrideHarness == "" {
 				why = refusal(say.T("现在没有别的执行器能用。%s", why.Error()))
 			}
