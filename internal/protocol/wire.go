@@ -53,6 +53,20 @@ const (
 // it is heard. The turn goes on, so it is no error.
 const ActivityRetry = "retry"
 
+// Why it is asked again, given as the number of the note. Older devices give none.
+const (
+	RetryLimit = "limit" // it is asked too often
+	RetryLink  = "link"  // the connection to it broke, or none came about
+)
+
+// ActivityBackground is the kind of a note that names the commands an executor
+// has left running and waits for. It has said what it had to say.
+const ActivityBackground = "background"
+
+// ActivityThinking is the kind of a note that says the model is at it. It may
+// come without a word.
+const ActivityThinking = "thinking"
+
 // ActivityUnfetched is the kind of a note that names the earlier files a turn
 // begins without.
 const ActivityUnfetched = "unfetched"

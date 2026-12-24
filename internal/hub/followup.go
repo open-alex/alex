@@ -202,7 +202,8 @@ func keepWords(ctx context.Context, h *Hub, req SendRequest, last domain.Session
 			return res, nil
 		}
 	}
-	if len(waiting) == 0 && f.Past == "" && cur.ID != "" && last.Status == domain.SessionRunning && hearsMidTurn(last.Harness) && len(req.AssetIDs) == 0 && !req.ForceNewSession && req.Channel != "trigger" {
+	f.Instead = changedMind(ctx, h, req, f, last)
+	if f.Instead || len(waiting) == 0 && f.Past == "" && cur.ID != "" && last.Status == domain.SessionRunning && hearsMidTurn(last.Harness) && len(req.AssetIDs) == 0 && !req.ForceNewSession && req.Channel != "trigger" {
 		f.Turn = cur.ID
 		req.adding, req.followup, req.message = &f, f.ID, f.Message
 		if into, err := h.startTurn(ctx, req); err == nil {
@@ -296,8 +297,12 @@ func addToTurn(ctx context.Context, h *Hub, req SendRequest, chat domain.ChatID,
 	if err != nil {
 		return SendResult{}, err
 	}
-	if said := halfWritten(d.Text, "你正在写的回答到这里停下了，先回应本人刚说的。原来那篇要是还得写，"); said != "" {
+	broken := seamOf(strings.TrimSpace(d.Text))
+	if said := halfWritten(broken, "你正在写的回答到这里停下了，先回应本人刚说的。原来那篇要是还得写，"); said != "" {
 		words += "\n\n" + said
+		if err := expectAgain(ctx, h, sess.ID, domain.MessageID("msg_"+strings.TrimPrefix(d.ID, "part_"))); err != nil {
+			return SendResult{}, err
+		}
 	}
 	f.Status = store.FollowupSending
 	if ok, err := h.store.MoveFollowup(ctx, f, store.FollowupHeld); err != nil || !ok {
@@ -333,8 +338,11 @@ func handOverWords(ctx context.Context, h *Hub, f store.Followup, sid domain.Ses
 			h.turnPrompt[sid] = turn
 		}
 		h.mu.Unlock()
+		if f.Instead {
+			defer giveUpSteps(ctx, h, sid) // once the words are known to be there
+		}
 	case errors.As(err, &refused) || errors.Is(err, errNodeOffline) || errors.Is(err, errOldDevice):
-		f.Status, f.Turn = store.FollowupHeld, ""
+		f.Status, f.Turn, f.Instead = store.FollowupHeld, "", false
 	default:
 		return f
 	}
@@ -588,7 +596,7 @@ func followupNote(ctx context.Context, h *Hub, f store.Followup, turns []store.D
 	case cur.StopAt != nil && f.Past == cur.ID:
 		return say.T("等它停下就发")
 	}
-	if sess, err := h.store.GetSession(ctx, cur.SessionID); err == nil && sess.Status == domain.SessionWaitingApproval {
+	if len(stepsAsked(ctx, h, cur.SessionID)) > 0 {
 		return say.T("它在等你批准，请先点那张批准卡片，这句随后送到")
 	}
 	return say.T("等它做完就发")

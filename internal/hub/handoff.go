@@ -477,7 +477,7 @@ func changedFiles(run domain.ToolRun) (paths []string) {
 	return paths
 }
 
-var stepEnds = map[string]string{"ok": "成功", "error": "失败", "failed": "失败", "denied": "没有批准", "interrupted": "被停止"}
+var stepEnds = map[string]string{"ok": "成功", "error": "失败", "failed": "失败", "denied": "没有批准", "refused": "规则不允许，没有执行", "interrupted": "被停止"}
 
 var turnEnds = map[domain.SessionStatus]string{
 	domain.SessionInterrupted:    "被用户停止，没有做完",

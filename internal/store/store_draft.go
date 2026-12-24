@@ -203,7 +203,7 @@ func (s *Store) SettleDraft(ctx context.Context, m domain.Message, d Draft, rest
 
 // ForgetTurn is for a turn that is over: its answer has what it said.
 func (s *Store) ForgetTurn(ctx context.Context, sess domain.SessionID) error {
-	_, err := s.writer.ExecContext(ctx, `DELETE FROM said WHERE session_id=?`, sess)
+	_, err := s.writer.ExecContext(ctx, `DELETE FROM said WHERE session_id=?1; DELETE FROM system_state WHERE key IN(?2||?1,'seam:'||?1)`, sess, signKey)
 	return err
 }
 

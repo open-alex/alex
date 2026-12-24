@@ -480,6 +480,10 @@ msgstr "{brokenCount, plural, one {{brokenCount} tier has} other {{brokenCount} 
 msgid "{by} 判断"
 msgstr "Decided by {by}"
 
+#: src/components/chat/LiveExecutionTimeline.tsx
+msgid "{changed} 次你改了主意"
+msgstr "{changed} given up as you changed your mind"
+
 #: src/pages/ProfileSources.tsx
 msgid "{count} 个会话 · "
 msgstr "{count, plural, one {{count} session} other {{count} sessions}} · "
@@ -597,6 +601,10 @@ msgstr "Reported cost · {rangeLabel}"
 #: src/pages/ModelsPage.tsx
 msgid "{readyOnline}/{0} 就绪"
 msgstr "{readyOnline}/{0} ready"
+
+#: src/components/chat/LiveExecutionTimeline.tsx
+msgid "{refused} 次不允许"
+msgstr "{refused} not allowed"
 
 #: src/components/models/ClassifierPanel.tsx
 msgid "{score}，停任务前先问你"
@@ -1025,6 +1033,10 @@ msgstr "Download original"
 #: src/pages/AutomationsPage.tsx
 msgid "不会自动运行"
 msgstr "Never runs by itself"
+
+#: src/components/chat/LiveExecutionTimeline.tsx
+msgid "不允许"
+msgstr "Not allowed"
 
 #: src/components/RouteQuestions.tsx
 msgid "不发了"
@@ -1480,6 +1492,19 @@ msgstr "What you usually call it. With the classifier on, “do it on the mbp”
 msgid "你指定的"
 msgstr "You chose"
 
+#: src/components/chat/LiveExecutionTimeline.tsx
+msgid "你改了主意"
+msgstr "You changed your mind"
+
+#: src/components/chat/LiveExecutionTimeline.tsx
+msgid "你改了主意，没有执行"
+msgstr "You changed your mind, so it was not run"
+
+#. placeholder {0}: cmd || t`命令`
+#: src/components/chat/LiveExecutionTimeline.tsx
+msgid "你改了主意，没有执行 {0}"
+msgstr "You changed your mind, not run: {0}"
+
 #: src/components/models/ClassifierPanel.tsx
 msgid "你改到了别处"
 msgstr "You moved it elsewhere"
@@ -1811,6 +1836,10 @@ msgstr "Preferences"
 #: src/pages/KnowledgePatrol.tsx
 msgid "偏好识别预算 · {0}"
 msgstr "Preference detection budget · {0}"
+
+#: src/components/chat/StillAtWork.tsx
+msgid "停下重试"
+msgstr "Stop and try again"
 
 #: src/pages/ChatPage.tsx
 msgid "停在半截"
@@ -3039,6 +3068,14 @@ msgstr "In a browser"
 msgid "在等你选"
 msgstr "Waiting for you to choose"
 
+#: src/components/chat/StillAtWork.tsx
+msgid "在等模型回应，{silence} 没有动静"
+msgstr "Waiting for the model, nothing for {silence}"
+
+#: src/components/chat/StillAtWork.tsx
+msgid "在等模型接着写，{silence} 没有动静"
+msgstr "Waiting for the model to go on, nothing for {silence}"
+
 #: src/components/models/TierSheet.tsx
 #: src/components/nodes/NodeVersion.tsx
 #: src/pages/ConnectorCard.tsx
@@ -3192,6 +3229,10 @@ msgstr "Failed"
 #: src/components/models/ClassifierPanel.tsx
 msgid "存下并试一下"
 msgstr "Save and try"
+
+#: src/pages/ChatPage.tsx
+msgid "它在等你批准，改了主意就直接说…"
+msgstr "Waiting for your approval. Changed your mind? Just say so…"
 
 #: src/pages/ChatPage.tsx
 msgid "它在等你批准，现在说的要等你点过以后才送到…"
@@ -8560,6 +8601,10 @@ msgstr "Back to devices"
 #: src/pages/NodeDetailPage.tsx
 msgid "还不知道做到哪了"
 msgstr "Not known how far it got"
+
+#: src/components/chat/StillAtWork.tsx
+msgid "还在想，{silence} 没有新内容"
+msgstr "Still thinking, nothing new for {silence}"
 
 #. placeholder {0}: list.length - 1
 #: src/components/RouteQuestions.tsx

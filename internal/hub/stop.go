@@ -420,10 +420,11 @@ func settleStop(ctx context.Context, h *Hub, sess domain.Session, meta turnMeta,
 func howItStopped(ctx context.Context, h *Hub, sess domain.Session, ev protocol.NodeEventParams) string {
 	var p struct {
 		turnMeta
-		Unsent bool `json:"unsent"`
+		Unsent bool                `json:"unsent"`
+		Cut    []protocol.CutShort `json:"cut"`
 	}
 	_ = json.Unmarshal(ev.Payload, &p)
-	text := say.T("已停止。")
+	text := say.T("已停止。") + cutShort(p.Cut)
 	if p.Unsent {
 		text = say.T("已停止，还没开始做。")
 	}

@@ -44,12 +44,22 @@ function isFailedStatus(status?: string): boolean {
 
 /** Not run, because the owner said no. */
 function isDeniedStatus(status?: string): boolean {
-  return (status ?? "").toLowerCase() === "denied";
+  return (status ?? "").toLowerCase() === "denied" || isGivenUp(status);
+}
+
+/** Not run, because a rule does not allow it. The owner was not asked. */
+function isRefusedStatus(status?: string): boolean {
+  return (status ?? "").toLowerCase() === "refused";
 }
 
 /** Not run yet: it waits for a yes or a no. */
 function isAskingStatus(status?: string): boolean {
   return status === "asking";
+}
+
+/** 等批准时本人改了主意，这一步就没有做：不是拒绝，按钮没有按过。 */
+function isGivenUp(status?: string): boolean {
+  return status === "given_up";
 }
 
 export function isRunningStatus(status?: string): boolean {
@@ -111,7 +121,7 @@ export function ShellCard({
 }) {
   const [copied, setCopied] = useState(false);
   const failed = isFailedStatus(status);
-  const unasked = isAskingStatus(status) ? t`等你批准` : isDeniedStatus(status) ? t`你没批准，没有执行` : "";
+  const unasked = isAskingStatus(status) ? t`等你批准` : isGivenUp(status) ? t`你改了主意，没有执行` : isDeniedStatus(status) ? t`你没批准，没有执行` : "";
   const running = sessionActive && isRunningStatus(status);
   const interrupted = isInterruptedStatus(status) || (!sessionActive && isRunningStatus(status));
   const dur = formatDurationMs(durationMs);
@@ -255,7 +265,9 @@ export function StepTimelineList({
           const cmd = extractCommandText(step) || info.target;
           const out = extractOutputText(step);
           const hasDetails = Boolean(cmd || out);
-          const headline = denied
+          const headline = isGivenUp(step.status)
+            ? t`你改了主意，没有执行 ${cmd || t`命令`}`
+            : denied
             ? t`你没批准 ${cmd || t`命令`}`
             : asking
               ? t`等你批准 ${cmd || t`命令`}`
@@ -356,7 +368,7 @@ export function StepTimelineList({
                   <span className="shrink-0 text-[11px] opacity-75">{t`未通过`}</span>
                 )}
                 {(denied || asking) && (
-                  <span className="shrink-0 text-[11px] opacity-75">{denied ? t`你没批准` : t`等你批准`}</span>
+                  <span className="shrink-0 text-[11px] opacity-75">{isGivenUp(step.status) ? t`你改了主意` : denied ? t`你没批准` : t`等你批准`}</span>
                 )}
                 {dur && (
                   <span className="shrink-0 font-mono text-[11px] tabular-nums opacity-65">
@@ -438,7 +450,10 @@ export function StepTimelineList({
                 <span className="shrink-0 text-[11px] opacity-75">{t`未通过`}</span>
               )}
               {(denied || asking) && (
-                <span className="shrink-0 text-[11px] opacity-75">{denied ? t`你没批准` : t`等你批准`}</span>
+                <span className="shrink-0 text-[11px] opacity-75">{isGivenUp(step.status) ? t`你改了主意` : denied ? t`你没批准` : t`等你批准`}</span>
+              )}
+              {isRefusedStatus(step.status) && (
+                <span className="shrink-0 text-[11px] opacity-75">{t`不允许`}</span>
               )}
               {dur && (
                 <span className="shrink-0 font-mono text-[11px] tabular-nums opacity-65">
@@ -514,9 +529,11 @@ function ActionGroup({ group, active, held, expanded, onToggle, onOpenDiff }: Om
   // A command that ends in something other than 0 mostly just had nothing to
   // find or something to tell apart. It says so where it is unfolded.
   const failed = commands ? 0 : steps.filter((s) => isFailedStatus(s.status)).length;
-  const denied = steps.filter((s) => isDeniedStatus(s.status)).length;
+  const changed = steps.filter((s) => isGivenUp(s.status)).length;
+  const denied = steps.filter((s) => isDeniedStatus(s.status)).length - changed;
+  const refused = steps.filter((s) => isRefusedStatus(s.status)).length;
   const asking = steps.some((s) => isAskingStatus(s.status));
-  const done = steps.filter((s) => !isDeniedStatus(s.status) && !isAskingStatus(s.status)).length;
+  const done = steps.filter((s) => !isDeniedStatus(s.status) && !isRefusedStatus(s.status) && !isAskingStatus(s.status)).length;
   const incomplete = steps.some(s => isInterruptedStatus(s.status) || (!active && isRunningStatus(s.status)));
   const Icon = commands ? Terminal : Wrench;
   const duration = done > 0 && formatTurnDuration(computeTurnDurationMs(steps));
@@ -535,6 +552,8 @@ function ActionGroup({ group, active, held, expanded, onToggle, onOpenDiff }: Om
           <span className="tabular-nums">{running ? t`正在执行` : done ? t`执行了` : ""} {done || steps.length} {commands ? t`条命令` : t`次操作`}</span>
           {!!failed && <span>{t`${failed} 次失败`}</span>}
           {!!denied && <span>{done ? t`${denied} 次你没批准` : t`你没批准`}</span>}
+          {!!changed && <span>{done || denied ? t`${changed} 次你改了主意` : t`你改了主意`}</span>}
+          {!!refused && <span>{done ? t`${refused} 次不允许` : t`不允许`}</span>}
           {asking && <span className="text-[var(--attention-fg)]">{t`等你批准`}</span>}
           {incomplete && <span>{t`已中断`}</span>}
           {!running && duration && <span className="text-[11.5px] tabular-nums">{duration}</span>}

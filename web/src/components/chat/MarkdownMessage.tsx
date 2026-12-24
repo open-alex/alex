@@ -145,7 +145,8 @@ function Diagram({ code, unfinished }: { code: string; unfinished: boolean }) {
             height={image.height}
             decoding="sync"
             onClick={() => setOpen(true)}
-            className="mx-auto my-0 box-content block max-w-none cursor-zoom-in p-3"
+            // On a phone all of it is there at once, and a tap makes it large. A corner of it tells nothing.
+            className="mx-auto my-0 box-content block max-w-none cursor-zoom-in p-3 max-md:h-auto max-md:max-w-[calc(100%-1.5rem)]"
           />
         )}
       </WrappableCodeBlock>

@@ -533,7 +533,7 @@ type ToolRun struct {
 	Target         string     `json:"target,omitempty"`
 	InputPreview   string     `json:"input_preview,omitempty"`
 	OutputPreview  string     `json:"output_preview,omitempty"`
-	Status         string     `json:"status"` // "running" | "ok" | "error" | "denied" | "pending"
+	Status         string     `json:"status"` // "running" | "ok" | "error" | "denied" by the owner | "refused" by a rule, unasked | "pending"
 	DurationMS     int64      `json:"duration_ms,omitempty"`
 	StartedAt      time.Time  `json:"started_at"`
 	CompletedAt    *time.Time `json:"completed_at,omitempty"`

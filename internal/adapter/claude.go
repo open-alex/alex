@@ -22,7 +22,8 @@ type ClaudeAdapter struct {
 	ShimBinPath string
 	*turns
 	asked   map[domain.ApprovalID]*question // guarded by turns.mu
-	refused map[string]bool                 // steps the owner said no to, until Claude reports them, guarded likewise
+	refused map[string]bool                 // too, steps that got no yes, until Claude reports them
+	instead map[domain.SessionID]*instead   // too
 }
 
 func NewClaudeAdapter(binPath, shimBinPath string) *ClaudeAdapter {
@@ -35,6 +36,7 @@ func NewClaudeAdapter(binPath, shimBinPath string) *ClaudeAdapter {
 		turns:       newTurns(),
 		asked:       make(map[domain.ApprovalID]*question),
 		refused:     make(map[string]bool),
+		instead:     make(map[domain.SessionID]*instead),
 	}
 }
 
@@ -124,6 +126,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 		}
 	}
 
+	defer c.movesOn(req.SessionID, true)
 	prompt := req.UserPrompt
 	if len(req.Attachments) > 0 {
 		var notes []string
@@ -189,9 +192,10 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 	var answered string            // the model that did
 	calls := map[string][4]int64{} // what each call took, by the message it wrote
 	var answers []string           // Claude speaks again once a command in the background is done
-	behind := map[string]bool{}    // those commands
-	var again bool                 // it has begun to
-	var waits bool                 // for the model, which is being asked again
+	behind := newBackground()
+	var thinking thinks
+	var again bool // it has begun to
+	var waits bool // for the model, which is being asked again
 	resolvedModel := req.Model
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
@@ -211,9 +215,12 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 				case "message_start":
 					if waits {
 						waits = false
-						c.emit(retrying(req.SessionID, 0))
+						c.emit(retrying(req.SessionID, 0, -1))
 					}
 					spoken.cut = spoken.cut || parent == ""
+					if parent == "" {
+						c.movesOn(req.SessionID, false)
+					}
 				case "content_block_start":
 					cb, ok := ev["content_block"].(map[string]any)
 					spoken.cut = spoken.cut || parent == "" && cb["type"] != "text"
@@ -236,6 +243,8 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 				case "content_block_delta":
 					if delta, ok := ev["delta"].(map[string]any); ok {
 						switch delta["type"] {
+						case "thinking_delta":
+							thinking.note(req.SessionID, c.emit)
 						case "text_delta":
 							if txt, _ := delta["text"].(string); txt != "" && parent == "" {
 								partial = true
@@ -252,18 +261,11 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 				}
 			}
 		case "system":
-			task, _ := raw["task_id"].(string)
-			patch, _ := raw["patch"].(map[string]any)
+			behind.hears(raw, r.stopped())
 			switch raw["subtype"] {
-			case "task_started", "task_updated":
-				if raw["is_backgrounded"] == true || patch["is_backgrounded"] == true {
-					behind[task] = true
-				}
-			case "task_notification":
-				delete(behind, task)
 			case "api_retry":
 				waits = true
-				c.emit(retrying(req.SessionID, int64FromAny(raw["attempt"])))
+				c.emit(retrying(req.SessionID, int64FromAny(raw["attempt"]), httpStatus(raw, "error_status")))
 			case "init":
 				again = gotResult
 				sid, _ := raw["session_id"].(string)
@@ -315,6 +317,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 							if strings.HasPrefix(name, "mcp__alex__") {
 								continue
 							}
+							behind.asks(id, m["input"])
 							inBytes, _ := json.Marshal(m["input"])
 							c.emit(protocol.AdapterEvent{
 								SessionID:  req.SessionID,
@@ -331,6 +334,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 				}
 			}
 		case "user":
+			behind.writes(raw["tool_use_result"])
 			if msg, ok := raw["message"].(map[string]any); ok {
 				if arr, ok := msg["content"].([]any); ok {
 					for _, item := range arr {
@@ -414,6 +418,9 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 			if lastText != "" {
 				answers = append(answers, lastText)
 			}
+			if names := behind.names(); names != "" {
+				c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "activity", ToolKind: protocol.ActivityBackground, Text: names})
+			}
 		}
 	}
 
@@ -426,7 +433,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 		c.emitError(req.SessionID, domain.ErrProtocol, "read claude stream: "+readErr.Error())
 		return
 	}
-	if err != nil && (!gotResult || again || len(behind) > 0) {
+	if err != nil && (!gotResult || again || behind.open()) {
 		if len(answers) > 0 {
 			c.emit(allAnswers(req.SessionID, answers))
 		}
@@ -434,7 +441,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 		if errMsg == "" {
 			errMsg = err.Error()
 		}
-		c.emitError(req.SessionID, domain.ErrProtocol, errMsg)
+		c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "error", ErrorClass: domain.ErrProtocol, ErrorMessage: errMsg, Cut: behind.cutShort()})
 		return
 	}
 	if lastText == "" {
@@ -454,10 +461,6 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 // allAnswers is one message. Where the last answer begins stays known.
 func allAnswers(session domain.SessionID, answers []string) protocol.AdapterEvent {
 	return protocol.AdapterEvent{SessionID: session, Kind: "message", Text: strings.Join(answers, "\n\n"), LastAnswer: len(answers[len(answers)-1])}
-}
-
-func (c *ClaudeAdapter) Steer(_ context.Context, sessionID domain.SessionID, prompt string) error {
-	return fmt.Errorf("claude -p mid-turn steer queued for next turn (%s: %s)", sessionID, prompt)
 }
 
 func (c *ClaudeAdapter) emitError(sid domain.SessionID, cls domain.ErrorClass, msg string) {

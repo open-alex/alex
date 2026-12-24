@@ -120,7 +120,7 @@ export function withDecisions(runs: ToolRunSummary[], approvals: ApprovalInfo[])
     if (!step) continue;
     step.waited = [...(step.waited ?? []), [asked, settled]];
     if (a.Status === "pending") step.status = "asking";
-    else if (a.Status === "denied") step.status = "denied";
+    else if (a.Status === "denied") step.status = a.Resolver === "changed_mind" ? "given_up" : "denied";
     // Void is not a no: nobody answered in time, the turn ended, or the device never took the yes.
     else if (a.Status !== "approved" && step.status !== "ok") step.status = "interrupted";
   }

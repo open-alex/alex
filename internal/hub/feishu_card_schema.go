@@ -508,7 +508,7 @@ func buildFeishuNestedToolPanel(t FeishuToolStep, idSuffix string) map[string]an
 		sections = append(sections, leftUndone(say.T("已经停下，没有做完。")))
 	case "done", "ok", "completed":
 		lampColor = "trace_success"
-	case "error", "failed":
+	case "error", "failed", "refused":
 		lampColor = "trace_failure"
 	}
 
@@ -903,6 +903,8 @@ func assembleFeishuResolvedApprovalCard(res FeishuApprovalResolution, p presente
 		}
 	} else if res.Approved {
 		statusLabel = say.T("已批准")
+	} else if res.Resolver == changedMindBy {
+		statusLabel, via = say.T("没有执行"), ""
 	}
 	title := feishuTruncatePlain(approvalHeadline(p), 110)
 	headerLine := fmt.Sprintf("**%s**", feishuEscapeInlineMD(title)) + feishuApprovalTags(p)

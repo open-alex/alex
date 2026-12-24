@@ -45,7 +45,7 @@ func TestEventStreamBackpressure(t *testing.T) {
 				}
 				select {
 				case got := <-a.Events():
-					if got != want {
+					if !reflect.DeepEqual(got, want) {
 						t.Fatalf("event %d = %+v", i, got)
 					}
 				case <-timer.C:
@@ -165,7 +165,7 @@ func TestClaudePublicBlocksAndToolIdentity(t *testing.T) {
 	if err := a.StartOrResume(t.Context(), protocol.AdapterStartRequest{SessionID: "test", CWD: t.TempDir()}); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"delta 先查", "tool_started file Read", "tool_completed file Read", "delta 再改", "message 结论", "completed"}
+	want := []string{"activity thinking", "delta 先查", "tool_started file Read", "tool_completed file Read", "delta 再改", "message 结论", "completed"}
 	for _, w := range want {
 		select {
 		case ev := <-a.Events():
@@ -212,7 +212,7 @@ func TestNativeTerminalReceipts(t *testing.T) {
 {"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"private"}}}
 {"type":"stream_event","event":{"type":"message_start","message":{"model":"claude"}}}
 {"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"ok"}}}
-{"type":"result","result":"ok"}`, []string{"activity retry 3", "activity retry 0", "delta ok", "message ok", "completed"}},
+{"type":"result","result":"ok"}`, []string{"activity retry 3", "activity retry 0", "activity thinking", "delta ok", "message ok", "completed"}},
 		{"codex-thinks", `{"method":"error","params":{"willRetry":true,"error":{"message":"Reconnecting... 1/5"}}}
 {"method":"item/started","params":{"item":{"type":"reasoning","id":"r"}}}
 {"method":"item/completed","params":{"item":{"type":"reasoning","id":"r"}}}

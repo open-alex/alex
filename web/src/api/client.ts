@@ -1100,7 +1100,7 @@ export const api = {
       coverage?: string;
       stop_note?: string;
       /** Where the turn that has not ended is, as in ProgressItem. */
-      where?: { state: string; text: string } | null;
+      where?: { state: string; text: string; last?: { at: string; kind?: string; text?: string } } | null;
       /** Where its device put a conversation that is about no directory. */
       work_dir?: string;
       routes?: Record<string, RouteRecord>;

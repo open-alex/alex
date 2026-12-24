@@ -480,6 +480,10 @@ msgstr "{brokenCount} 个档位暂无可用候选，请检查执行器健康状�
 msgid "{by} 判断"
 msgstr "{by} 判断"
 
+#: src/components/chat/LiveExecutionTimeline.tsx
+msgid "{changed} 次你改了主意"
+msgstr "{changed} 次你改了主意"
+
 #: src/pages/ProfileSources.tsx
 msgid "{count} 个会话 · "
 msgstr "{count} 个会话 · "
@@ -597,6 +601,10 @@ msgstr "{rangeLabel}累计已上报账单"
 #: src/pages/ModelsPage.tsx
 msgid "{readyOnline}/{0} 就绪"
 msgstr "{readyOnline}/{0} 就绪"
+
+#: src/components/chat/LiveExecutionTimeline.tsx
+msgid "{refused} 次不允许"
+msgstr "{refused} 次不允许"
 
 #: src/components/models/ClassifierPanel.tsx
 msgid "{score}，停任务前先问你"
@@ -1025,6 +1033,10 @@ msgstr "下载原图"
 #: src/pages/AutomationsPage.tsx
 msgid "不会自动运行"
 msgstr "不会自动运行"
+
+#: src/components/chat/LiveExecutionTimeline.tsx
+msgid "不允许"
+msgstr "不允许"
 
 #: src/components/RouteQuestions.tsx
 msgid "不发了"
@@ -1480,6 +1492,19 @@ msgstr "你平时怎么叫它。开了分类器后，说「派到 mbp 去做」�
 msgid "你指定的"
 msgstr "你指定的"
 
+#: src/components/chat/LiveExecutionTimeline.tsx
+msgid "你改了主意"
+msgstr "你改了主意"
+
+#: src/components/chat/LiveExecutionTimeline.tsx
+msgid "你改了主意，没有执行"
+msgstr "你改了主意，没有执行"
+
+#. placeholder {0}: cmd || t`命令`
+#: src/components/chat/LiveExecutionTimeline.tsx
+msgid "你改了主意，没有执行 {0}"
+msgstr "你改了主意，没有执行 {0}"
+
 #: src/components/models/ClassifierPanel.tsx
 msgid "你改到了别处"
 msgstr "你改到了别处"
@@ -1811,6 +1836,10 @@ msgstr "偏好"
 #: src/pages/KnowledgePatrol.tsx
 msgid "偏好识别预算 · {0}"
 msgstr "偏好识别预算 · {0}"
+
+#: src/components/chat/StillAtWork.tsx
+msgid "停下重试"
+msgstr "停下重试"
 
 #: src/pages/ChatPage.tsx
 msgid "停在半截"
@@ -3039,6 +3068,14 @@ msgstr "在浏览器里用"
 msgid "在等你选"
 msgstr "在等你选"
 
+#: src/components/chat/StillAtWork.tsx
+msgid "在等模型回应，{silence} 没有动静"
+msgstr "在等模型回应，{silence} 没有动静"
+
+#: src/components/chat/StillAtWork.tsx
+msgid "在等模型接着写，{silence} 没有动静"
+msgstr "在等模型接着写，{silence} 没有动静"
+
 #: src/components/models/TierSheet.tsx
 #: src/components/nodes/NodeVersion.tsx
 #: src/pages/ConnectorCard.tsx
@@ -3192,6 +3229,10 @@ msgstr "失败"
 #: src/components/models/ClassifierPanel.tsx
 msgid "存下并试一下"
 msgstr "存下并试一下"
+
+#: src/pages/ChatPage.tsx
+msgid "它在等你批准，改了主意就直接说…"
+msgstr "它在等你批准，改了主意就直接说…"
 
 #: src/pages/ChatPage.tsx
 msgid "它在等你批准，现在说的要等你点过以后才送到…"
@@ -8560,6 +8601,10 @@ msgstr "返回设备列表"
 #: src/pages/NodeDetailPage.tsx
 msgid "还不知道做到哪了"
 msgstr "还不知道做到哪了"
+
+#: src/components/chat/StillAtWork.tsx
+msgid "还在想，{silence} 没有新内容"
+msgstr "还在想，{silence} 没有新内容"
 
 #. placeholder {0}: list.length - 1
 #: src/components/RouteQuestions.tsx

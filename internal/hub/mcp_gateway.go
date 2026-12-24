@@ -186,13 +186,13 @@ func (g *MCPGateway) Handle(ctx context.Context, req protocol.MCPProxyRequest) p
 		decision.Reason = say.T("仅限本人网页主助理，禁止传入凭据")
 	}
 	if decision.Action == protocol.ActionDeny {
-		recordRun("denied", decision.Reason)
+		recordRun("refused", decision.Reason) // nobody was asked
 		return protocol.MCPProxyResponse{Allowed: false, Reason: decision.Reason}
 	}
 	owner := g.hub.extensionOwner(sess)
 	if owner {
 		if e := g.hub.hooks(ctx, "PreToolUse", req.ToolName); e != nil {
-			recordRun("denied", e.Error())
+			recordRun("refused", e.Error())
 			return protocol.MCPProxyResponse{Reason: e.Error()}
 		}
 	}

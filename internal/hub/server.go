@@ -1714,7 +1714,7 @@ func (h *Hub) Handler() http.Handler {
 				"work_dir":            workDirOf(r.Context(), h, latestSess),
 				"routes":              routesIn(r.Context(), h, tid),
 				"followups":           followupsIn(r.Context(), h, tid),
-				"hears_now":           latestSess != nil && latestSess.Status == domain.SessionRunning && hearsMidTurn(latestSess.Harness),
+				"hears_now":           latestSess != nil && hearsNow(r.Context(), h, *latestSess),
 			}
 			if h.ownerWorkspace(r) && h.localProfileAllowed(r.Context(), th) {
 				if report, err := h.coverageReport(r.Context(), tid); err == nil && report != "" {
