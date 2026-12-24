@@ -34,6 +34,7 @@ type fakeSessionState struct {
 //   - [FAKE:NOTE]           -> repeats what the Hub handed over along with this prompt
 //   - [FAKE:OVERSIZE]       -> emits >4000-token output (tests bounded report truncation)
 //   - [FAKE:SLOW]           -> waits for Steer or Interrupt or short timeout
+//   - [FAKE:SLOW DRAFT]     -> takes some seconds once it is asked for a draft of the profile
 //   - [FAKE:ECHO_ENV]       -> returns CleanEnv keys back as output (tests Zero ENV secret isolation)
 //   - [FAKE:PICK:<option>:<sure>] -> answers a one-shot question with that option
 //   - [FAKE:MCP:<tool>:<j>] -> calls UDS mcp-shim socket directly if present (or ShimBinPath subprocess)

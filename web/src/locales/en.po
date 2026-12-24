@@ -5059,6 +5059,7 @@ msgstr "Supported effort levels (Effort)"
 
 #: src/components/approvals/ApprovalContent.tsx
 #: src/components/chat/FoldedText.tsx
+#: src/components/Meet.tsx
 #: src/components/models/TierSheet.tsx
 #: src/components/nodes/PairNodeDialog.tsx
 #: src/components/nodes/TopologyStage.tsx

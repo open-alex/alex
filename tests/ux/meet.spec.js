@@ -131,9 +131,24 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]])
       expect((await own(page, "")).preferences ?? "", "没点保存就什么都没写").toBe("");
       await page.getByLabel("改这一条：改数据库之前先问我").fill("改数据库和发消息之前先问我");
       await line(page, "这个项目的报告一律用中文写").getByRole("button", { name: "去掉这一条" }).click();
+      // 改到一半去别的页，再回来，刷新一下，改的都在。
+      const meeting = new URL(page.url()).pathname;
+      const edited = async () => {
+        await expect(line(page, "改数据库和发消息之前先问我")).toBeVisible();
+        await expect(page.locator("[data-draft-line][data-out]")).toContainText("这个项目的报告一律用中文写");
+      };
+      await page.goto("/");
+      await expect(panel(page)).toContainText("草稿写好了");
+      await page.getByRole("link", { name: "去看看" }).click();
+      await expect(page).toHaveURL(meeting);
+      await edited();
+      await page.reload();
+      await edited();
+      await capture(page, "4-draft-edited");
       await panel(page).getByRole("button", { name: /^保存这 \d 条$/ }).click();
       await expect(page.getByText(/^已存进个人档案，共 \d 条/)).toBeVisible();
       await expect(panel(page)).toHaveCount(0);
+      expect(await page.evaluate(() => Object.keys(sessionStorage).filter((k) => k.includes("meet."))), "存好就不再留着").toEqual([]);
 
       await page.goto("/settings");
       const check = async () => {
@@ -231,6 +246,40 @@ test("已经在用的人不弹招呼；重新认识只列不一样的，刷新�
   expect((await own(page, "")).preferences).toBe("回答先给结论\n周报写短一点");
 });
 
+test.describe("首页的招呼让得开", () => {
+  test.use({ entry: "domain" });
+  test("不理它直接派活，回来就没有了；聊到一半的入口能收起，有事等本人点时才再出来", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 860 });
+    const home = page.locator('a[href="/"]:visible').first();
+    await page.goto("/");
+    await expect(button(page, "先不用")).toBeVisible();
+    await send(page, "帮我整理下载目录");
+    await expect(page.getByText("ack: 帮我整理下载目录")).toBeVisible();
+    await home.click();
+    await expect(box(page)).toBeVisible();
+    await expect(page.getByText("你好，我是 Alex。")).toHaveCount(0);
+    expect((await own(page, "/meet")).state).toBe("skipped");
+
+    await page.goto("/settings");
+    await page.getByRole("region", { name: "互相认识" }).getByRole("button", { name: "开始" }).click();
+    await say(page, "叫我小周");
+    const talk = new URL(page.url()).pathname;
+    await page.goto("/");
+    await expect(panel(page)).toContainText("我们聊到一半");
+    await capture(page, "half-way");
+    await button(page, "收起").click();
+    await expect(panel(page)).toHaveCount(0);
+    await page.reload();
+    await expect(box(page)).toBeVisible();
+    await expect(panel(page)).toHaveCount(0);
+    await page.goto(talk);
+    await button(page, "看看以前的对话").click();
+    await expect(button(page, "可以看")).toBeVisible();
+    await page.goto("/");
+    await expect(panel(page)).toContainText("等你点一下");
+  });
+});
+
 test("中途说别的事先办那件；不用看就不看，只记聊到的", async ({ page, request, hubHome }) => {
   await past(hubHome, "claude", "shop", 1, "这句不该被看到");
   await begin(page);
@@ -289,9 +338,32 @@ test("同意卡放过了一天就作废，不会照着旧卡去看", async ({ pa
     db.prepare("UPDATE system_state SET value=? WHERE key='meet'").run(JSON.stringify({ ...JSON.parse(row.value), until: ago(1) }));
   } finally { db.close(); }
   await button(page, "可以看").click();
-  await expect(line(page, "小周")).toBeVisible({ timeout: 25_000 });
+  // 没点就是没同意，也不自己往下写，回到聊天。
+  await expect(page.getByText(/^看以前对话的卡片放了一天没有点，已经收起，什么都没有看/)).toBeVisible({ timeout: 25_000 });
+  await expect(panel(page)).toHaveAttribute("data-meet", "talking");
+  await expect(button(page, "看看以前的对话")).toBeEnabled();
   await expect(page.getByRole("main")).not.toContainText("这句不该被看到");
-  expect((await own(page, "/meet")).state).toBe("draft");
+  await capture(page, "expired");
+});
+
+test("写草稿时点停止就停在那里，由本人再试；这时说的别的话留到下一轮", async ({ page }) => {
+  test.setTimeout(60_000);
+  await begin(page);
+  await say(page, "叫我小周 [FAKE:SLOW DRAFT]");
+  await button(page, "写成草稿").click();
+  await expect(panel(page)).toHaveAttribute("data-meet", "writing");
+  await button(page, "停止执行").click();
+  await expect(panel(page)).toHaveAttribute("data-meet", "stuck", { timeout: 15_000 });
+  await capture(page, "stuck");
+  await page.waitForTimeout(1500);
+  await expect(panel(page), "停了就是停了，不自己再来一遍").toHaveAttribute("data-meet", "stuck");
+  await button(page, "再试一次").click();
+  await expect(panel(page)).toHaveAttribute("data-meet", "writing");
+  await expect(button(page, "停止执行")).toBeVisible();
+  await send(page, "顺便看看今天的日程");
+  await expect(line(page, "小周")).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText("ack: 顺便看看今天的日程"), "写完草稿就轮到它").toBeVisible();
+  await expect(line(page, "小周"), "草稿还在").toBeVisible();
 });
 
 test.describe("从域名进来", () => {

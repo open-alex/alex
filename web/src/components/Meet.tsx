@@ -13,6 +13,7 @@ import { IconButton } from "@/components/affect/icon-button-clean";
 import { SegmentedControl } from "@/components/affect/segmented-control-clean";
 import { Spinner } from "@/components/affect/spinner-clean";
 import { AlexFace } from "@/components/AlexFace";
+import { useTextDraft } from "@/lib/composer";
 
 const quiet = "text-[12.5px] leading-relaxed text-[var(--ink-2)]";
 const faint = "text-[12px] leading-relaxed text-[var(--ink-3)]";
@@ -57,7 +58,7 @@ export function MeetGreeting() {
     draft: t`草稿写好了，等你看一遍再存。`,
   };
   const now = going[m.state];
-  if (m.state !== "offered" && !now) return null;
+  if ((m.state !== "offered" && !now) || m.tucked === m.state) return null;
   return (
     <section aria-label={t`互相认识`} data-meet={m.state} className="flex items-start gap-3.5 rounded-xl border border-[var(--border)] bg-[var(--card)] px-4 py-3.5 max-sm:flex-wrap">
       <AlexFace {...alex} size={36} round />
@@ -68,7 +69,10 @@ export function MeetGreeting() {
       </div>
       <div className="flex shrink-0 items-center gap-1.5 self-center max-sm:ml-auto">
         {now ? (
-          <Link href={`/c/${m.thread_id}`} className="text-[13px] font-medium text-[var(--working-fg)] no-underline hover:underline">{t`去看看`}</Link>
+          <>
+            <Button size="sm" variant="ghost" disabled={skip.isPending} onClick={() => skip.mutate({ action: "tuck" })}>{t`收起`}</Button>
+            <Link href={`/c/${m.thread_id}`} className="text-[13px] font-medium text-[var(--working-fg)] no-underline hover:underline">{t`去看看`}</Link>
+          </>
         ) : (
           <>
             <Button size="sm" variant="ghost" disabled={begin.isPending} onClick={() => skip.mutate({ action: "skip" })}>{t`先不用`}</Button>
@@ -228,9 +232,14 @@ function Reading({ m }: { m: Meeting }) {
   );
 }
 
+const same = (l: DraftLine) => JSON.stringify([l.section, l.project, l.replaces, l.text]);
+
 function Draft({ m }: { m: Meeting }) {
-  const decide = useDecide();
-  const [lines, setLines] = useState((m.draft ?? []).map((l) => ({ ...l, out: false })));
+  // 改到一半离开这一页、刷新，或者 Alex 又交来一份，改过的那几条都还在。
+  const [stash, setStash] = useTextDraft("meet." + m.thread_id);
+  const changed = JSON.parse(stash || "{}") as Record<string, { text?: string; out?: boolean }>;
+  const lines = (m.draft ?? []).map((l) => ({ ...l, out: false, ...changed[same(l)] }));
+  const decide = useDecide((now) => (now.state === "done" || now.state === "skipped") && setStash(""));
   const kept = lines.filter((l) => !l.out && (l.text.trim() || l.replaces));
   const count = kept.length;
   const out = (m.draft ?? []).flatMap((l, i) => (lines[i]?.out ? [l.text] : []));
@@ -240,7 +249,7 @@ function Draft({ m }: { m: Meeting }) {
     [t`怎么合作`, ["working"]],
     [t`各项目的约定`, ["project"]],
   ] as const;
-  const change = (i: number, to: Partial<DraftLine & { out: boolean }>) => setLines(lines.map((l, j) => (j === i ? { ...l, ...to } : l)));
+  const change = (l: DraftLine, to: { text?: string; out?: boolean }) => setStash(JSON.stringify({ ...changed, [same(l)]: { ...changed[same(l)], ...to } }));
   if (!lines.length) {
     return (
       <Panel state="draft" title={t`没有要改的`}>
@@ -258,7 +267,7 @@ function Draft({ m }: { m: Meeting }) {
         return rows.length > 0 && (
           <div key={title} className="flex flex-col gap-1">
             <h4 className="m-0 text-[12px] font-medium text-[var(--ink-3)]">{title}</h4>
-            {rows.map(([l, i]) => <Line key={i} line={l} change={(to) => change(i, to)} />)}
+            {rows.map(([l, i]) => <Line key={i} line={l} change={(to) => change(m.draft![i], to)} />)}
           </div>
         );
       })}
@@ -279,7 +288,7 @@ function Draft({ m }: { m: Meeting }) {
   );
 }
 
-function Line({ line: l, change }: { line: DraftLine & { out: boolean }; change: (to: Partial<DraftLine & { out: boolean }>) => void }) {
+function Line({ line: l, change }: { line: DraftLine & { out: boolean }; change: (to: { text?: string; out?: boolean }) => void }) {
   const [shown, setShown] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
   const fit = () => {

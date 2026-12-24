@@ -28,6 +28,7 @@ export type Meeting = {
   devices?: MeetDevice[];
   choices?: MeetDevice[];
   draft?: DraftLine[];
+  tucked?: string;
 };
 
 export type KeptProfile = { id: string; at: string; profile: PersonalSettings };

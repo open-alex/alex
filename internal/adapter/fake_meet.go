@@ -17,6 +17,13 @@ var (
 	fakeNames  = map[string]*regexp.Regexp{"name": regexp.MustCompile(`叫我([^\s，。；]+?)(?:就行|吧|[\s，。；]|$)`), "alex": regexp.MustCompile(`叫你([^\s，。；]+?)(?:就行|吧|[\s，。；]|$)`)}
 )
 
+func wait(ctx context.Context, d time.Duration) {
+	select {
+	case <-time.After(d):
+	case <-ctx.Done():
+	}
+}
+
 // meet plays the model in the turns that have a single tool: it reads the
 // history and reports, or makes a draft of the reports. Every sentence it is
 // shown counts as one thing learnt.
@@ -24,10 +31,7 @@ func (f *FakeAdapter) meet(ctx context.Context, req protocol.AdapterStartRequest
 	if req.OnlyTool == protocol.HistoryTool {
 		text := f.toolText(ctx, req, req.OnlyTool, `{"page":1}`)
 		if strings.Contains(text, "[FAKE:SLOW]") {
-			select {
-			case <-time.After(20 * time.Second):
-			case <-ctx.Done():
-			}
+			wait(ctx, 20*time.Second)
 		}
 		var out []string
 		for _, m := range fakeListed.FindAllStringSubmatch(text, -1) {
@@ -39,6 +43,9 @@ func (f *FakeAdapter) meet(ctx context.Context, req protocol.AdapterStartRequest
 			return text
 		}
 		return strings.Join(out, "\n")
+	}
+	if strings.Contains(heard, "[FAKE:SLOW DRAFT]") {
+		wait(ctx, 6*time.Second)
 	}
 	type basis struct {
 		Quote   string `json:"quote"`
