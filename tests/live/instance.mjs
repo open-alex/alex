@@ -119,7 +119,7 @@ export async function open({ binary, cli, target, login, cap, ledger, records })
       });
       url = await up("Hub 启动", () => log.match(/hub listening on (http:\/\/127\.0\.0\.1:\d+)/)?.[1]);
       await up("本机设备上线", async () => (await api("status")).nodes_online === 1);
-      await api("tiers/workhorse", { candidates: [{ harness, effort: "low" }], is_default: true }, "PUT");
+      await api("tiers/workhorse", { candidates: [{ harness, effort: "low", ...(login && process.env.LIVE_MODEL && { model: process.env.LIVE_MODEL }) }], is_default: true }, "PUT");
       if (!login && !process.env.LIVE_CLASSIFIER) service = await decider(heard, undefined, named);
       const [endpoint, model] = service ? [service.url, "stand-in"] : (process.env.LIVE_CLASSIFIER ?? "").split(" ");
       if (endpoint) {
