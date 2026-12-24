@@ -2,9 +2,10 @@
 # Every Go test with the race detector, as go test -json events on stdout. The
 # regression and GitHub run this same script.
 #   go-tests.sh        all of them
-#   go-tests.sh hub    internal/hub. It takes about as long as the others together
-#                      and in one run no longer fits go test's ten minutes, so its
-#                      tests are dealt out over a few processes.
+#   go-tests.sh hub    internal/hub. It takes longer than the others together, so its
+#                      tests are dealt out over a few processes. Even so a small
+#                      machine needs more than go test's ten minutes, which are there
+#                      to end a test that hangs, not to say how many there may be.
 #   go-tests.sh rest   all other packages
 # It first names every test there is, whichever part runs, so that gates.py finds
 # out about one that nobody ran.
@@ -35,7 +36,7 @@ if [[ $part != rest ]]; then
   [[ -s "$work/names" ]] || broken "$hub"
   for ((i = 0; i < parts; i++)); do
     names=$(awk -v n="$parts" -v i="$i" 'NR % n == i' "$work/names" | paste -sd'|' -)
-    go tool test2json -t -p "$hub" "$work/hub.test" -test.count=1 -test.timeout=10m -test.paniconexit0 -test.v=test2json -test.run "^($names)\$" >"$work/out.hub.$i" &
+    go tool test2json -t -p "$hub" "$work/hub.test" -test.count=1 -test.timeout=30m -test.paniconexit0 -test.v=test2json -test.run "^($names)\$" >"$work/out.hub.$i" &
     running+=($!)
   done
 fi
