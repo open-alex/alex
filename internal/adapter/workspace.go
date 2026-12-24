@@ -133,6 +133,9 @@ func buildEnvironment(g *protocol.WorkspaceGrant) []string {
 		"npm_config_cache=" + filepath.Join(tmp, "npm"),
 		"PLAYWRIGHT_BROWSERS_PATH=" + filepath.Join(tmp, "ms-playwright"),
 	}
+	if g.GitConfig != "" {
+		env = append(env, "GIT_CONFIG_GLOBAL="+g.GitConfig)
+	}
 	home, _ := os.UserHomeDir()
 	var tools []string
 	for _, root := range g.ReadOnly {

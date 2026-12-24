@@ -26,7 +26,7 @@ export const chat = (t, prompt, thread_id, more) => send(t, "chat/send", { promp
 export const home = (t, prompt) => send(t, "intake/send", { prompt });
 async function busy(t, id) {
   const from = t.beats();
-  return until("它按要求运行长任务", 120, async () => {
+  return until("它按要求运行长任务", TURN, async () => {
     if (t.beats() >= from + 2) return true;
     if (!running(await thread(t, id))) throw Error("它没有运行长任务就结束了，没法判断：" + outcome(await thread(t, id)).detail);
   });

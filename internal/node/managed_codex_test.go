@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -26,6 +28,7 @@ func TestManagedCodexHome(t *testing.T) {
 	}
 	if err = os.WriteFile(filepath.Join(cfg, "config.toml"), []byte(`model="sample"
 model_provider="mock"
+service_tier="fast"
 [model_providers.mock]
 name="loopback"
 base_url="http://127.0.0.1:1"
@@ -42,7 +45,7 @@ enabled=true
 	p := protocol.DispatchCommandParams{Harness: domain.HarnessCodex, SessionID: "one", CWD: ".", Skills: []protocol.Skill{{Name: "kb-check", Description: "测试", Content: "挂载测试"}}}
 	p.SkillDigest = protocol.SkillDigest(p.Skills)
 	for range 2 {
-		env, g, e := d.managedCodex(p, d.grant.Work, []string{"HOME=" + host, "CODEX_HOME=" + cfg, "XDG_CONFIG_HOME=" + host, "PATH=/bin"})
+		env, g, e := d.managedCodex(t.Context(), p, d.grant.Work, []string{"HOME=" + host, "CODEX_HOME=" + cfg, "XDG_CONFIG_HOME=" + host, "PATH=/bin"})
 		if e != nil || strings.Contains(strings.Join(env, " "), host) || len(g.ReadOnly) != 1 || len(d.grant.ReadOnly) != 0 {
 			t.Fatal("bad grant", e)
 		}
@@ -51,7 +54,7 @@ enabled=true
 			t.Fatal("skill not installed")
 		}
 		data, e := os.ReadFile(filepath.Join(filepath.Dir(g.ReadOnly[0]), "../../config.toml"))
-		if e != nil || strings.Contains(string(data), "canary") || !strings.Contains(string(data), "loopback") {
+		if e != nil || strings.Contains(string(data), "canary") || !strings.Contains(string(data), "loopback") || !strings.Contains(string(data), "service_tier = 'fast'") {
 			t.Fatal("wrong connection scope", e)
 		}
 		// What Codex would add on its own: tools of the ChatGPT account, among them
@@ -66,13 +69,53 @@ enabled=true
 		}
 	}
 	p.Skills[0].Content = "altered"
-	if _, _, err = d.managedCodex(p, d.grant.Work, nil); err == nil {
+	if _, _, err = d.managedCodex(t.Context(), p, d.grant.Work, nil); err == nil {
 		t.Fatal("accepted modified skill")
 	}
 	p.Skills[0].Name = "../other"
 	p.SkillDigest = protocol.SkillDigest(p.Skills)
-	if _, _, err = d.managedCodex(p, d.grant.Work, nil); err == nil {
+	if _, _, err = d.managedCodex(t.Context(), p, d.grant.Work, nil); err == nil {
 		t.Fatal("invalid folder")
+	}
+}
+
+// What a managed Codex commits is the owner's commit, or whoever's the repository says.
+func TestManagedCommitsAreTheOwners(t *testing.T) {
+	host := t.TempDir()
+	t.Setenv("HOME", host)
+	t.Setenv("CODEX_HOME", filepath.Join(host, ".codex"))
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(host, ".gitconfig"))
+	d := Daemon{cfg: DaemonConfig{NodeDir: t.TempDir()}, grant: &protocol.WorkspaceGrant{Work: t.TempDir(), Scratch: t.TempDir()}}
+	p := protocol.DispatchCommandParams{Harness: domain.HarnessCodex, SessionID: "one", SkillDigest: protocol.SkillDigest(nil)}
+	git := func(home, config string, args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", d.grant.Work}, args...)...)
+		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "GIT_CONFIG_GLOBAL=" + config}
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("%v %s", err, out)
+		}
+		return string(out)
+	}
+	git(host, os.DevNull, "init", "-q")
+	if _, g, err := d.managedCodex(t.Context(), p, d.grant.Work, nil); err != nil || g.GitConfig != "" {
+		t.Fatal("made up who he is", g, err)
+	}
+	if err := os.WriteFile(filepath.Join(host, ".gitconfig"), []byte("[user]\n\tname = \"林 \\\"小\\\" 满\"\n\temail = lin@example.com\n[alias]\n\tx = !false\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`林 "小" 满 <lin@example.com> `, `林 "小" 满 <work@example.com> `} {
+		_, g, err := d.managedCodex(t.Context(), p, d.grant.Work, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if raw, _ := os.ReadFile(g.GitConfig); !slices.Contains(g.ReadOnly, g.GitConfig) || strings.Contains(string(raw), "alias") {
+			t.Fatalf("he may read %v, and it says %s", g.ReadOnly, raw)
+		}
+		if got := git(d.grant.Scratch, g.GitConfig, "var", "GIT_AUTHOR_IDENT"); !strings.HasPrefix(got, want) {
+			t.Errorf("commits as %s, want %s", got, want)
+		}
+		git(host, os.DevNull, "config", "user.email", "work@example.com")
 	}
 }
 

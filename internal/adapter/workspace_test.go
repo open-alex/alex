@@ -18,7 +18,7 @@ type turnBuffer struct{ bytes.Buffer }
 func (*turnBuffer) Close() error { return nil }
 
 func TestCodexNamedPermissions(t *testing.T) {
-	g := &protocol.WorkspaceGrant{Work: "/tmp/work.dir", Scratch: "/tmp/cache", ReadOnly: []string{"/tmp/read only"}, Loopback: true}
+	g := &protocol.WorkspaceGrant{Work: "/tmp/work.dir", Scratch: "/tmp/cache", ReadOnly: []string{"/tmp/read only"}, Loopback: true, GitConfig: "/tmp/one/gitconfig"}
 	for mode, profile := range map[domain.PermissionMode]string{domain.PermDefault: "alex-workspace", domain.PermPlan: "alex-reading"} {
 		req := protocol.AdapterStartRequest{Grant: g, PermissionMode: mode, ScopeRoots: []string{g.Work}, CleanEnv: []string{"TMPDIR=/old", "HOME=/user"}}
 		args := strings.Join(codexGrantArgs(req), " ")
@@ -37,6 +37,9 @@ func TestCodexNamedPermissions(t *testing.T) {
 		env := strings.Join(buildEnvironment(req.Grant), " ")
 		if strings.Contains(env, "/old") || !strings.Contains(env, "HOME=/tmp/cache") || !strings.Contains(env, "TMPDIR=/tmp/cache") {
 			t.Errorf("bad env %s", env)
+		}
+		if !strings.Contains(args, `shell_environment_policy.set.GIT_CONFIG_GLOBAL="/tmp/one/gitconfig"`) {
+			t.Errorf("does not know whose commits it makes: %s", args)
 		}
 		for _, granted := range []bool{true, false} {
 			if !granted {
