@@ -1,12 +1,13 @@
 import { useEffect, useState, useSyncExternalStore, type RefObject } from "react";
 import { flushSync } from "react-dom";
 
-type Drawn = { src: string; width: number; height: number };
-/** What became of a diagram: drawn, not a diagram the library knows how to draw, or not tried because something broke. */
-type Result = Drawn | "invalid" | "failed";
+type Drawn = { src: string; width: number; height: number; type: string; title?: string; words: string };
+/** Not a diagram the library knows how to draw, and what it says about that. */
+type Wrong = { line?: number; reason: string };
+type Result = Drawn | Wrong | "failed";
 
 // An answer that ends is drawn anew as a saved message. Its diagrams must be there at once, or the page would jump.
-const known = new Map<string, Drawn | "invalid">();
+const known = new Map<string, Drawn | Wrong>();
 
 const theme = () => document.documentElement.dataset.theme;
 const onTheme = (changed: () => void) => {
@@ -30,39 +31,44 @@ function look() {
   };
 }
 
-/** The backgrounds a sequence diagram picks for itself suit one theme. As a tint, the words on them are read in both. */
-function tint(svg: string) {
-  const root = new DOMParser().parseFromString(svg, "image/svg+xml").documentElement;
-  for (const area of root.querySelectorAll("rect.rect")) {
-    area.setAttribute("fill-opacity", ".15");
-    if (!area.hasAttribute("stroke")) area.setAttribute("stroke", "#8888");
-  }
-  return new XMLSerializer().serializeToString(root);
-}
-
 async function draw(key: string, code: string): Promise<Result> {
-  const config = {
-    securityLevel: "strict" as const,
-    // What a diagram may not choose for itself: it would no longer be readable in the other theme.
-    secure: ["theme", "themeVariables", "darkMode", "fontFamily", "fontSize"],
-    theme: theme() === "dark" ? ("dark" as const) : ("default" as const),
-    themeVariables: look(),
-  };
   try {
+    const config = {
+      securityLevel: "strict" as const,
+      // What a diagram may not choose for itself: it would no longer be readable in the other theme.
+      secure: ["theme", "themeVariables", "darkMode", "fontFamily", "fontSize"],
+      theme: theme() === "dark" ? ("dark" as const) : ("default" as const),
+      themeVariables: look(),
+    };
     const { default: mermaid } = await import("mermaid");
-    const { svg, width, height } = await mermaid.render("diagram", code, { config });
+    const { svg, width, height, diagramType: type } = await mermaid.render("diagram", code, { config });
+    const root = new DOMParser().parseFromString(svg, "image/svg+xml").documentElement;
+    // The backgrounds a sequence diagram picks for itself suit one theme. As a tint, the words on them are read in both.
+    for (const area of root.querySelectorAll("rect.rect")) {
+      area.setAttribute("fill-opacity", ".15");
+      if (!area.hasAttribute("stroke")) area.setAttribute("stroke", "#8888");
+    }
+    const words = [...root.querySelectorAll("text, foreignObject")].filter((e) => !e.closest(".edgeLabels, .tick")).map((e) => e.textContent.trim());
     // As an image it cannot run a script, follow a link or load anything, whatever its text says.
-    const src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(tint(svg).replace(/max-width:[^;"]*;?/, ""));
-    const drawn = { src, width, height };
+    const src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(new XMLSerializer().serializeToString(root));
+    const drawn = { src, width, height, type, title: root.querySelector(":scope > title")?.textContent, words: [...new Set(words)].filter(Boolean).join(" ").slice(0, 200) };
     known.set(key, drawn);
     return drawn;
   } catch (err) {
     // Only what is wrong with the text stays wrong. A part that did not arrive may do so the next time.
-    const reason = (err as { code?: string }).code;
-    if (!reason || reason === "INTERNAL") return "failed";
-    known.set(key, "invalid");
-    return "invalid";
+    const { code: kind, line, shortMessage: reason } = err as { code?: string; line?: number; shortMessage?: string };
+    if (!kind || kind === "INTERNAL" || !reason) return "failed";
+    known.set(key, { line, reason });
+    return { line, reason };
   }
+}
+
+// One after another, with a moment in between: many at once would keep the page from answering.
+let last: Promise<unknown> = Promise.resolve();
+function inTurn<T>(work: () => T) {
+  const mine = last.then(() => new Promise((next) => setTimeout(next))).then(work);
+  last = mine;
+  return mine;
 }
 
 /** Changes the height of a block where it stands. What is being read stays: the text below it when the block
@@ -84,7 +90,7 @@ export function useDiagram(code: string, unfinished: boolean, block: RefObject<H
     if (unfinished) return;
     let gone = false;
     void (async () => {
-      const result = await (known.get(key) ?? draw(key, code));
+      const result = known.get(key) ?? (await inTurn(() => (gone ? undefined : (known.get(key) ?? draw(key, code)))));
       if (!gone) inPlace(block.current!, () => setShown({ code, result }));
     })();
     return () => {

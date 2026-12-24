@@ -96,21 +96,32 @@ export function WrappableCodeBlock({
   );
 }
 
+const kind = (type: string) =>
+  ({
+    "flowchart-v2": t`流程图`, sequence: t`时序图`, stateDiagram: t`状态图`, classDiagram: t`类图`, er: t`关系图`, gantt: t`甘特图`,
+    pie: t`饼图`, mindmap: t`思维导图`, gitGraph: t`提交图`, journey: t`旅程图`, timeline: t`时间线`,
+  })[type] ?? t`图`;
+
 /** A Mermaid block: its code while it is being written and when it cannot be drawn, otherwise what it draws. */
 function Diagram({ code, unfinished }: { code: string; unfinished: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   const drawn = useDiagram(code, unfinished, box);
   const [source, setSource] = useState(false);
   const [open, setOpen] = useState(false);
-  const [large, setLarge] = useState(false);
-  const image = typeof drawn === "object" ? drawn : undefined;
+  const [chosen, setLarge] = useState<boolean>();
+  const image = typeof drawn === "object" && "src" in drawn ? drawn : undefined;
+  const wrong = typeof drawn === "object" && "reason" in drawn ? drawn : undefined;
+  const name = image ? (image.title ?? kind(image.type)) : "";
   const shrunk = image && (image.width * 1.5 > innerWidth * 0.9 || image.height * 1.5 > innerHeight * 0.7);
+  // All of it at once, unless that is smaller than what is on the page already.
+  const large = chosen ?? !!(image && (image.width > innerWidth * 0.9 || image.height > innerHeight * 0.7));
+  const picture = image && { src: image.src, alt: image.title ?? t`${name}：${image.words}` };
   return (
-    <div ref={box} data-diagram={image ? "drawn" : (drawn ?? "code")}>
+    <div ref={box} data-diagram={image ? "drawn" : wrong ? "invalid" : (drawn ?? "code")}>
       <WrappableCodeBlock
         code={code}
         language="mermaid"
-        filename={image && !source ? t`图` : undefined}
+        filename={source ? undefined : name}
         actions={
           image && (
             <>
@@ -128,21 +139,26 @@ function Diagram({ code, unfinished }: { code: string; unfinished: boolean }) {
       >
         {image && !source && (
           <img
-            {...image}
-            alt={t`图`}
+            {...picture}
+            width={image.width}
+            height={image.height}
             decoding="sync"
             onClick={() => setOpen(true)}
             className="mx-auto my-0 box-content block max-w-none cursor-zoom-in p-3"
           />
         )}
       </WrappableCodeBlock>
-      {drawn === "invalid" && <p className="text-[12px] text-[var(--ink-3)]">{t`这张图画不出来，上面是它的源码。`}</p>}
+      {wrong && (
+        <p className="text-[12px] text-[var(--ink-3)] [overflow-wrap:anywhere]">
+          {wrong.line ? t`这张图画不出来，第 ${wrong.line} 行有问题：${wrong.reason}` : t`这张图画不出来：${wrong.reason}`}
+        </p>
+      )}
       {drawn === "failed" && <p className="text-[12px] text-[var(--ink-3)]">{t`这张图这次没有画出来，刷新页面会再试。`}</p>}
       {image && (
         <Dialog
           open={open}
           onOpenChange={setOpen}
-          title={t`图`}
+          title={name}
           width="min(1400px, 96vw)"
           closeLabel={t`关闭`}
           footer={
@@ -155,8 +171,7 @@ function Diagram({ code, unfinished }: { code: string; unfinished: boolean }) {
         >
           <div className="max-h-[70dvh] overflow-auto">
             <img
-              src={image.src}
-              alt={t`图`}
+              {...picture}
               style={{ width: image.width * 1.5 }}
               className={`mx-auto my-0 block ${large ? "max-w-none" : "max-h-[70dvh] max-w-full object-contain"}`}
             />
@@ -248,7 +263,7 @@ const components: Components = {
       );
     }
     const lang = match?.[1] ?? (isJson(raw) ? "json" : undefined);
-    if (lang === "mermaid") return <Diagram code={raw} unfinished={"data-unfinished" in rest} />;
+    if (lang?.toLowerCase() === "mermaid") return <Diagram code={raw} unfinished={"data-unfinished" in rest} />;
     return <WrappableCodeBlock code={raw} language={lang} />;
   },
   table({ children }) {

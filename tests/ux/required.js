@@ -89,7 +89,7 @@ export default class RequiredFlows {
       "owner-notice.spec.js": 4,
       "answer-stays.spec.js": 8,
       "markdown.spec.js": 7,
-      "diagrams.spec.js": 13,
+      "diagrams.spec.js": 15,
       "your-turn.spec.js": 15,
       "said-again.spec.js": 7,
       "home-send.spec.js": 8,

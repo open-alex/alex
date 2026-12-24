@@ -45,6 +45,7 @@ const answer = (page) => page.locator("[data-turn-answer]").last();
 const picture = (page) => answer(page).locator("[data-diagram] figure img");
 // What is written in a drawing.
 const words = (img) => img.evaluate((e) => new DOMParser().parseFromString(decodeURIComponent(e.src.split(",").slice(1).join(",")), "image/svg+xml").documentElement.textContent);
+const fits = (e) => e.scrollWidth <= e.clientWidth && e.scrollHeight <= e.clientHeight;
 const loaded = (img) => expect.poll(() => img.evaluate((e) => e.complete && e.naturalWidth > 0)).toBe(true);
 async function say(page, text) {
   await page.locator("main textarea:visible").fill(text);
@@ -94,6 +95,9 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       expect(await words(picture(page).nth(1))).toContain("把周报标题改短");
       for (const i of [0, 1, 2]) await loaded(picture(page).nth(i));
       await expect(answer(page)).not.toContainText("flowchart");
+      const [open, all] = await answer(page).locator("[data-diagram] .ui-codec__scroll").first().evaluate((e) => [e.clientHeight, e.scrollHeight]);
+      expect(all, "比折起来的代码高").toBeGreaterThan(400);
+      expect(open, "图不折叠").toBe(all);
 
       // As wide as it is drawn: never squeezed into letters nobody can read, never wider than the page.
       const box = answer(page).locator("[data-diagram]").nth(2);
@@ -121,11 +125,16 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       await expect(large).toBeVisible();
       await loaded(large);
       const view = dialog.locator("div:has(> img)");
-      expect(await view.evaluate((e) => e.scrollWidth <= e.clientWidth && e.scrollHeight <= e.clientHeight), "先看得见整张").toBe(true);
+      // All of it at once would be smaller than it is in the page.
+      expect((await large.boundingBox()).width, "比页面里的大").toBeGreaterThan(whole);
+      await view.evaluate((e) => { e.scrollLeft = e.scrollWidth; });
+      expect(await view.evaluate((e) => e.scrollLeft), "横着滚").toBeGreaterThan(100);
+      await expect(view).toBeInViewport({ ratio: 1 });
+      await capture(page, "enlarged");
+      await dialog.getByRole("button", { name: "看整张", exact: true }).click();
+      expect(await view.evaluate(fits)).toBe(true);
       await dialog.getByRole("button", { name: "看细节", exact: true }).click();
       expect((await large.boundingBox()).width).toBeGreaterThan(whole);
-      expect(await view.evaluate((e) => e.scrollWidth > e.clientWidth), "再放大就横着滚").toBe(true);
-      await capture(page, "enlarged");
       await page.keyboard.press("Escape");
       await expect(dialog).toHaveCount(0);
     });
@@ -163,10 +172,38 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
   });
 }
 
-test("语法不对就留着源码，写明画不出来，不出现画图工具自己的报错", async ({ page }) => {
+test("几张图读屏时分得清，图自己写了名字就用它；Mermaid 大写也画", async ({ page }) => {
+  await told(page, [fence(sequence.replace("\n", "\n  accTitle: 改标题怎么走\n")).replace("mermaid", "Mermaid"), fence(sequence), fence(wide)].join("\n\n"), "三张都在上面");
+  await expect(picture(page)).toHaveCount(3);
+  const names = await picture(page).evaluateAll((all) => all.map((e) => e.alt));
+  expect(names[0]).toBe("改标题怎么走");
+  expect(names[1]).toMatch(/^时序图：.*Alex.*把周报标题改短/);
+  expect(names[2]).toBe("流程图：页面 接口 排队 设备 执行器 写回 页面显示");
+  await expect(answer(page).locator("[data-diagram]").first()).toContainText("改标题怎么走");
+  await answer(page).getByRole("button", { name: "放大", exact: true }).first().click();
+  const large = page.getByRole("dialog", { name: "改标题怎么走" }).getByRole("img", { name: "改标题怎么走" });
+  await expect(large).toBeVisible();
+  expect(await large.locator("..").evaluate(fits), "放得下就先看整张").toBe(true);
+  expect((await large.boundingBox()).width).toBeGreaterThan((await picture(page).first().boundingBox()).width);
+});
+
+test("好几张很密的图一张一张画，中间页面照常动", async ({ page }) => {
+  await page.addInitScript(() => {
+    const seen = (window.seen = new Set());
+    const look = () => { seen.add(document.querySelectorAll('[data-diagram="drawn"]').length); requestAnimationFrame(look); };
+    look();
+  });
+  const many = (from, side) => Array.from({ length: 30 }, (_, i) => `${side}${from}x${i}`).join(" & ");
+  await told(page, Array.from({ length: 6 }, (_, i) => fence(`flowchart TD\n  ${many(i, "a")} --> ${many(i, "b")}`)).join("\n\n"), "六张都在上面");
+  await expect(picture(page)).toHaveCount(6, { timeout: 15000 });
+  // A frame may be left out, but not one after the other: drawn in one go, there is only 0 and 6.
+  expect(await page.evaluate(() => window.seen.size), "画到一半时页面动过几次").toBeGreaterThan(3);
+});
+
+test("语法不对就留着源码，一句话写明第几行、为什么", async ({ page }) => {
   await told(page, "```mermaid\nflowchart TD\n  A[开始 --> B{{{\n  ???\n```", "图在上面");
   const block = answer(page).locator("[data-diagram]");
-  await expect(block).toContainText("这张图画不出来，上面是它的源码。");
+  await expect(block).toContainText(/这张图画不出来，第 2 行有问题：Expected .*got `\{`/);
   await expect(block.locator("pre")).toContainText("A[开始 --> B{{{");
   await expect(answer(page).locator("img, svg[aria-roledescription]")).toHaveCount(0);
   await expect(page.locator("body")).not.toContainText(/syntax error/i);
@@ -190,10 +227,10 @@ flowchart TD
   await loaded(picture(page));
   expect(await words(picture(page))).toContain("第三步");
   const here = page.url();
-  // Every spot a reader may press.
+  // One press on each of the four steps, which stand below each other.
   const { width, height } = await picture(page).boundingBox();
-  for (let y = 30; y < height; y += 40) {
-    await picture(page).click({ position: { x: width / 2, y } });
+  for (const step of [0, 1, 2, 3]) {
+    await picture(page).click({ position: { x: width / 2, y: ((step + 0.5) * height) / 4 } });
     const dialog = page.getByRole("dialog");
     await expect(dialog.getByRole("img")).toBeVisible();
     await dialog.getByRole("img").click();
@@ -229,7 +266,8 @@ test("换成深色，图跟着换，图里写死的主题不作数，大小不�
   expect(card, "底是浅的").toBeGreaterThan(200);
   await button(page, "切换主题").click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-  await expect.poll(async () => (await range())[1], "深色界面里底是深的").toBeLessThan(60);
+  // Sooner than the page draws itself anew for another reason.
+  await expect.poll(async () => (await range())[1], { message: "深色界面里底是深的", timeout: 2000 }).toBeLessThan(60);
   expect((await range())[2], "字是浅的").toBeGreaterThan(200);
   expect(await picture(page).boundingBox()).toEqual(size);
   await capture(page, "dark");

@@ -556,6 +556,11 @@ msgstr "{min} 分 {sec} 秒"
 msgid "{min} 分钟"
 msgstr "{min} 分钟"
 
+#. placeholder {0}: image.words
+#: src/components/chat/MarkdownMessage.tsx
+msgid "{name}：{0}"
+msgstr "{name}：{0}"
+
 #: src/components/nodes/TopologyStage.tsx
 msgid "{online} 在线"
 msgstr "{online} 在线"
@@ -1951,6 +1956,10 @@ msgstr "共享"
 #: src/pages/ProfileSources.tsx
 msgid "关注"
 msgstr "关注"
+
+#: src/components/chat/MarkdownMessage.tsx
+msgid "关系图"
+msgstr "关系图"
 
 #. placeholder {0}: match.title
 #: src/pages/KnowledgePage.tsx
@@ -4269,6 +4278,10 @@ msgstr "快照回退"
 msgid "怎么填："
 msgstr "怎么填："
 
+#: src/components/chat/MarkdownMessage.tsx
+msgid "思维导图"
+msgstr "思维导图"
+
 #: src/components/chat/LiveExecutionTimeline.tsx
 #: src/components/chat/useChatStream.ts
 msgid "思考中"
@@ -4895,6 +4908,10 @@ msgstr "描述任务，或拖入/粘贴图片与文件…"
 msgid "提交 {0} ·"
 msgstr "提交 {0} ·"
 
+#: src/components/chat/MarkdownMessage.tsx
+msgid "提交图"
+msgstr "提交图"
+
 #: src/pages/ProgressPage.tsx
 msgid "提交编号"
 msgstr "提交编号"
@@ -5287,6 +5304,10 @@ msgstr "新目标"
 msgid "新设备名称"
 msgstr "新设备名称"
 
+#: src/components/chat/MarkdownMessage.tsx
+msgid "旅程图"
+msgstr "旅程图"
+
 #: src/components/models/modelUtils.ts
 #: src/pages/InstructionCard.tsx
 #: src/pages/NodesPage.tsx
@@ -5331,10 +5352,15 @@ msgstr "日常主力"
 msgid "日常主力 (workhorse)"
 msgstr "日常主力 (workhorse)"
 
+#: src/components/chat/MarkdownMessage.tsx
+msgid "时序图"
+msgstr "时序图"
+
 #: src/pages/ProgressPage.tsx
 msgid "时长"
 msgstr "时长"
 
+#: src/components/chat/MarkdownMessage.tsx
 #: src/components/chat/ThreadListRail.tsx
 msgid "时间线"
 msgstr "时间线"
@@ -6650,6 +6676,10 @@ msgstr "活是在设备上做的，先到设备页接入一台。"
 msgid "流式过程卡片"
 msgstr "流式过程卡片"
 
+#: src/components/chat/MarkdownMessage.tsx
+msgid "流程图"
+msgstr "流程图"
+
 #: src/shell/CommandPalette.tsx
 msgid "浅色"
 msgstr "浅色"
@@ -6873,6 +6903,10 @@ msgstr "版本未知"
 msgid "状态"
 msgstr "状态"
 
+#: src/components/chat/MarkdownMessage.tsx
+msgid "状态图"
+msgstr "状态图"
+
 #: src/components/MissionActions.tsx
 #: src/pages/MissionsPage.tsx
 msgid "独立事项"
@@ -6897,6 +6931,10 @@ msgstr "现在的进度"
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "现在看不到改动"
 msgstr "现在看不到改动"
+
+#: src/components/chat/MarkdownMessage.tsx
+msgid "甘特图"
+msgstr "甘特图"
 
 #: src/pages/ChannelsPage.tsx
 msgid "生成扫码与确认链接"
@@ -7426,6 +7464,10 @@ msgstr "管理项目 ↗"
 #: src/pages/MissionsPage.tsx
 msgid "管理项目与目录 ↗"
 msgstr "管理项目与目录 ↗"
+
+#: src/components/chat/MarkdownMessage.tsx
+msgid "类图"
+msgstr "类图"
 
 #: src/components/TriggerDrawer.tsx
 msgid "类型"
@@ -8506,9 +8548,16 @@ msgstr "这台设备还没安装 Alex？去安装"
 msgid "这台设备限定了目录，它在这里不能运行命令，也不能中途问你。"
 msgstr "这台设备限定了目录，它在这里不能运行命令，也不能中途问你。"
 
+#. placeholder {0}: wrong.line
+#. placeholder {1}: wrong.reason
 #: src/components/chat/MarkdownMessage.tsx
-msgid "这张图画不出来，上面是它的源码。"
-msgstr "这张图画不出来，上面是它的源码。"
+msgid "这张图画不出来，第 {0} 行有问题：{1}"
+msgstr "这张图画不出来，第 {0} 行有问题：{1}"
+
+#. placeholder {0}: wrong.reason
+#: src/components/chat/MarkdownMessage.tsx
+msgid "这张图画不出来：{0}"
+msgstr "这张图画不出来：{0}"
 
 #: src/components/chat/MarkdownMessage.tsx
 msgid "这张图这次没有画出来，刷新页面会再试。"
@@ -9117,6 +9166,10 @@ msgstr "飞书默认执行档位"
 #: src/pages/ChannelsPage.tsx
 msgid "飞书默认档位"
 msgstr "飞书默认档位"
+
+#: src/components/chat/MarkdownMessage.tsx
+msgid "饼图"
+msgstr "饼图"
 
 #: src/pages/KnowledgePatrol.tsx
 msgid "驳回候选"
