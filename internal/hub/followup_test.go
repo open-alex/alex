@@ -144,7 +144,7 @@ func TestWordsWaitWhateverTheTurnIsAt(t *testing.T) {
 			t.Fatalf("the turn is %s", s)
 		}
 		// The page and the answer to a chat message say the same.
-		const note = "它在等你批准，请先点那张批准卡片，这句随后送到"
+		const note = "它在等你批准，请先点那张批准卡片，这句随后送到。点「拒绝」会一起带给它"
 		if said := tell(t, h, res.ThreadID, "顺便把标题改短", nil).StatusText; said != note {
 			t.Fatalf("answered %q", said)
 		}
