@@ -108,7 +108,10 @@ func routeHandlers(h *Hub, mux *http.ServeMux) {
 			for _, one := range list {
 				var kept waiting
 				if json.Unmarshal([]byte(one.Waiting), &kept) == nil {
-					out = append(out, asOfNow(kept, live))
+					out = append(out, asOfNow(kept, meant(r.Context(), h, kept, one.At, live), live, func(tid domain.ThreadID) string {
+						th, _ := h.store.GetThread(r.Context(), tid)
+						return plainLabel(cleanThreadTitle(th.Title), 24)
+					}))
 				}
 			}
 		}

@@ -400,16 +400,19 @@ func sendHeld(ctx context.Context, h *Hub, tid domain.ThreadID) (SendResult, []s
 	return SendResult{}, nil
 }
 
-// onlyWaited tells whether a turn broke off while it waited for a yes. Nothing is
-// unsure about it then, and what was said meanwhile was meant to go on from there.
+// onlyWaited tells whether a turn broke off while it did nothing but wait for a
+// yes. Nothing is unsure about it then, and what was said meanwhile was meant to
+// go on from there.
 func onlyWaited(ctx context.Context, h *Hub, last store.Delivery, status string) bool {
 	if status != string(domain.SessionOutcomeUnknown) {
 		return false
 	}
 	list, err := h.store.SessionApprovals(ctx, last.Item.SessionID)
-	return err == nil && slices.ContainsFunc(list, func(a domain.Approval) bool {
-		return a.Resolver == voidUnasked && !a.CreatedAt.Before(last.Item.EnqueuedAt)
-	})
+	if err != nil || len(list) == 0 {
+		return false
+	}
+	latest := slices.MaxFunc(list, func(a, b domain.Approval) int { return a.CreatedAt.Compare(b.CreatedAt) })
+	return latest.Resolver == voidWaited && !latest.CreatedAt.Before(last.Item.EnqueuedAt)
 }
 
 // sendTogether makes one turn of what was said one after the other.

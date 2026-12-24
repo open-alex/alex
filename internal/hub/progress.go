@@ -45,7 +45,7 @@ type Progress struct {
 	Waiting     []ProgressItem `json:"waiting"`
 	Done        []ProgressItem `json:"done"`
 	Recent      []ProgressItem `json:"recent"`
-	EndedToday  int            `json:"-"` // conversations, however many of them Recent has
+	EndedToday  int            `json:"-"` // conversations, more of them than Recent holds
 }
 
 func (h *Hub) progress(ctx context.Context) (Progress, error) {
@@ -278,15 +278,18 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 			r.Detail = say.T("未关联事项 · %s", unresolvedReason(t.Status))
 			p.Owner = append(p.Owner, r)
 		case "completed", "failed", "interrupted":
-			if y, m, d := h.now().Local().Date(); !t.UpdatedAt.Before(time.Date(y, m, d, 0, 0, 0, 0, time.Local)) {
-				p.EndedToday++
-			}
 			if len(p.Recent) < 15 {
 				r.Detail = map[string]string{"completed": say.T("已结束"), "failed": say.T("失败"), "interrupted": say.T("已停止")}[t.Status]
 				p.Recent = append(p.Recent, r)
 			}
 		}
 	}
+	y, m, d := h.now().Local().Date()
+	ended, err := h.store.EndedSince(ctx, time.Date(y, m, d, 0, 0, 0, 0, time.Local))
+	if err != nil {
+		return p, err
+	}
+	p.EndedToday = ended
 	// What is being done comes before what waits for its turn or its device.
 	slices.SortStableFunc(p.Doing, func(a, b ProgressItem) int {
 		held := func(i ProgressItem) int {
@@ -356,6 +359,11 @@ func (p Progress) summaryText(web bool) string {
 			}
 		}
 	}
+	// What ended today comes before the second of what may have ended long ago.
+	if done := len(lanes) - 1; remaining == 0 && p.EndedToday > 0 && shown[done] > 1 {
+		shown[done]--
+		remaining++
+	}
 	var text strings.Builder
 	if len(p.Doing) == 0 {
 		text.WriteString(say.T("现在没有在做的事，"))
@@ -365,7 +373,7 @@ func (p Progress) summaryText(web bool) string {
 			text.WriteString(say.T("也没有在等你的。\n\n"))
 		}
 	} else if len(p.Owner) == 0 {
-		text.WriteString(say.T("没有在等你的。\n\n"))
+		text.WriteString(say.T("有 %d 件在做，没有在等你的。\n\n", len(p.Doing)))
 	}
 	for lane, v := range lanes {
 		if len(v.items) == 0 {
@@ -434,16 +442,22 @@ func (p Progress) summaryText(web bool) string {
 		text.WriteString(strings.Join(other, "　") + "\n\n")
 		remaining--
 	}
-	if remaining > 0 && len(p.Recent) > 0 {
+	if len(p.Recent) > 0 && (remaining > 0 || p.EndedToday > 0) {
 		rows, label, all := p.Recent, say.T("最近结束的对话"), len(p.Recent)
 		if p.EndedToday > 0 {
 			rows, label, all = rows[:min(p.EndedToday, len(rows))], say.T("今天结束的对话"), p.EndedToday
 		}
-		rows = rows[:min(remaining, len(rows))]
+		rows = rows[:min(max(remaining, 0), len(rows))]
 		fmt.Fprintf(&text, "**%s · %d**", label, all)
-		if more := all - len(rows); more > 0 && web {
+		switch more := all - len(rows); {
+		case more == 0:
+		case len(rows) == 0 && web:
+			text.WriteString(say.T(" · [查看全部](/c)"))
+		case len(rows) == 0:
+			text.WriteString(say.T(" · 可在对话页查看"))
+		case web:
 			text.WriteString(say.T(" · [另有 %d 条，查看全部](/c)", more))
-		} else if more > 0 {
+		default:
 			text.WriteString(say.T(" · 另有 %d 条，可在对话页查看", more))
 		}
 		text.WriteByte('\n')

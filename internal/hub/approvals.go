@@ -303,15 +303,21 @@ func (h *Hub) expireApprovals(ctx context.Context) {
 	owed(ctx, h, "")
 }
 
-// voidUnasked marks a request that was still open when its turn ended.
-const voidUnasked = "session_ended"
+const (
+	voidUnasked = "session_ended" // a request that was still open when its turn ended
+	voidWaited  = "only_waited"   // the same, and the turn did nothing but wait for the answer
+)
 
 // retireApprovals voids what a turn was still asking for when it ended or was
 // told to stop. One that finished keeps what Alex's own tools asked: they end
 // their turn, and the owner answers afterwards. An approval no device confirmed
 // is voided too, except after a finished turn: its device can still say.
 func retireApprovals(ctx context.Context, h *Hub, sid domain.SessionID, ended domain.SessionStatus) {
-	how, resolver, finished := say.T("任务已停下"), voidUnasked, false
+	voidApprovals(ctx, h, sid, ended, voidUnasked)
+}
+
+func voidApprovals(ctx context.Context, h *Hub, sid domain.SessionID, ended domain.SessionStatus, resolver string) {
+	how, finished := say.T("任务已停下"), false
 	switch ended {
 	case domain.SessionInterrupted:
 		how, resolver = say.T("已叫停"), "stopped"

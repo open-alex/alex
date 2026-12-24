@@ -2,7 +2,8 @@ package hub
 
 import (
 	"context"
-
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
@@ -116,6 +117,10 @@ func (h *Hub) reconcileSingleOrphan(ctx context.Context, sess domain.Session, re
 			deviceLog.Printf("the last words of %s are not kept yet: %v", sess.ID, err)
 		}
 	}
+	void := voidUnasked
+	if onlyWaits(ctx, h, sess) {
+		void = voidWaited
+	}
 	if err := h.store.UpdateSessionStatus(ctx, sess.ID, domain.SessionOutcomeUnknown, "", "", ""); err != nil {
 		return false
 	}
@@ -137,7 +142,7 @@ func (h *Hub) reconcileSingleOrphan(ctx context.Context, sess domain.Session, re
 		})
 		closeFeishuTurn(ctx, h, th.ID, sess.ID, "", say.T(feishuResultUnknown), say.T(feishuGroupResultUnknown))
 	}
-	retireApprovals(ctx, h, sess.ID, domain.SessionOutcomeUnknown)
+	voidApprovals(ctx, h, sess.ID, domain.SessionOutcomeUnknown, void)
 	h.bus.Publish("session.reconciled", map[string]any{
 		"session_id": sess.ID,
 		"thread_id":  sess.ThreadID,
@@ -146,4 +151,34 @@ func (h *Hub) reconcileSingleOrphan(ctx context.Context, sess domain.Session, re
 		"reason":     reason,
 	})
 	return true
+}
+
+// onlyWaits tells whether a turn that is still open does nothing but wait for a
+// yes, so that nothing is unsure about it if it breaks off now. A request does
+// not name its step, so a step that is not recognized counts as running.
+func onlyWaits(ctx context.Context, h *Hub, sess domain.Session) bool {
+	if sess.Status != domain.SessionWaitingApproval {
+		return false
+	}
+	list, err := h.store.SessionApprovals(ctx, sess.ID)
+	if err != nil {
+		return false
+	}
+	var asked []string
+	for _, a := range list {
+		switch {
+		case isToolAsk(a.ID):
+		case a.Status == domain.ApprovalApproved && !a.Heard:
+			return false
+		case a.Status == domain.ApprovalPending:
+			asked = append(asked, approvalStep(a)+" "+a.Payload)
+		}
+	}
+	steps, err := h.store.OpenToolRuns(ctx, sess.ID)
+	return err == nil && len(asked) > 0 && !slices.ContainsFunc(steps, func(s domain.ToolRun) bool {
+		what := []rune(strings.Join(strings.Fields(s.Target), " "))
+		return s.Kind != "thinking" && (len(what) == 0 || !slices.ContainsFunc(asked, func(step string) bool {
+			return strings.Contains(step, string(what[:min(80, len(what))]))
+		}))
+	})
 }
