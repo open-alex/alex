@@ -79,7 +79,7 @@ func handBack(ctx context.Context, h *Hub, sid domain.SessionID) (domain.Session
 	if sess.Status = leftAt(ctx, h, sess.ThreadID); stillAtIt(ctx, h, sess) {
 		slot, sess.Status = domain.SlotActive, domain.SessionRunning
 	}
-	if err = putBack(ctx, h, sess, sess.Status, slot, string(sess.Status)); err != nil {
+	if err = endTakeover(ctx, h, sess, sess.Status, slot, string(sess.Status)); err != nil {
 		return sess, err
 	}
 	_, err = h.store.AppendMessage(ctx, domain.Message{ChatID: th.ChatID, ThreadID: th.ID, SessionID: sid, SenderType: "system", SenderID: "hub", Direction: "outbound",
@@ -89,9 +89,9 @@ func handBack(ctx context.Context, h *Hub, sid domain.SessionID) (domain.Session
 	return sess, err
 }
 
-// putBack ends a takeover. If the turn that is to go on ends in the same moment,
+// endTakeover writes that a takeover is over. If the turn that is to go on ends in the same moment,
 // its end left the takeover alone, and nobody else would write that it is over.
-func putBack(ctx context.Context, h *Hub, sess domain.Session, st domain.SessionStatus, slot domain.SlotState, status string) error {
+func endTakeover(ctx context.Context, h *Hub, sess domain.Session, st domain.SessionStatus, slot domain.SlotState, status string) error {
 	write := func(st domain.SessionStatus, slot domain.SlotState, status string) error {
 		err := h.store.UpdateSessionStatusOnly(ctx, sess.ID, st)
 		return cmp.Or(err, h.store.UpdateThreadState(ctx, sess.ID, slot, status))

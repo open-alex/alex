@@ -305,6 +305,36 @@ func (s *Store) LastSaidSession(ctx context.Context, threadID domain.ThreadID) (
 	return s.GetSession(ctx, id)
 }
 
+// CopiesOfThread returns, for each directory of its own that a conversation still
+// has, the last session that worked there, the latest one first.
+func (s *Store) CopiesOfThread(ctx context.Context, threadID domain.ThreadID) (out []domain.Session, err error) {
+	rows, err := s.reader.QueryContext(ctx, `SELECT id FROM sessions WHERE thread_id=? AND worktree_path<>'' ORDER BY rtrim(created_at,'Z') DESC, rowid DESC`, string(threadID))
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	for rows.Next() && err == nil {
+		var id string
+		err = rows.Scan(&id)
+		ids = append(ids, id)
+	}
+	if err = errors.Join(err, rows.Err(), rows.Close()); err != nil {
+		return nil, err
+	}
+	seen := map[[2]string]bool{}
+	for _, id := range ids {
+		sess, err := s.GetSession(ctx, domain.SessionID(id))
+		if err != nil {
+			return nil, err
+		}
+		if where := [2]string{string(sess.NodeID), sess.WorktreePath}; !seen[where] {
+			seen[where] = true
+			out = append(out, sess)
+		}
+	}
+	return out, nil
+}
+
 func (s *Store) CreateSession(ctx context.Context, sess domain.Session) (domain.Session, error) {
 	if sess.ID == "" {
 		sess.ID = domain.SessionID(domain.NewID("ses"))
@@ -378,6 +408,14 @@ func (s *Store) UpdateSessionStatus(ctx context.Context, id domain.SessionID, st
 		 WHERE id = ?`,
 		string(status), cliRef, resumeCmd, worktreePath, nowRFC3339(), string(id),
 	)
+	return err
+}
+
+// ForgetWorktree is for a directory of a conversation's own that is not there any
+// more. Several of its sessions may have worked in it.
+func (s *Store) ForgetWorktree(ctx context.Context, sess domain.Session) error {
+	_, err := s.writer.ExecContext(ctx, `UPDATE sessions SET worktree_path='' WHERE thread_id=? AND node_id=? AND worktree_path=?`,
+		string(sess.ThreadID), string(sess.NodeID), sess.WorktreePath)
 	return err
 }
 

@@ -44,7 +44,7 @@ test("会话搜索、清空、分组、按设备过滤与手机侧栏", async ({
   await first.click();
   await expect(page.getByText(/ack: 周报摘要/)).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
-  await button(page, "打开会话列表").click();
+  await button(page, "打开对话列表").click();
   await second.click();
   await expect(page.getByText(/ack: 架构评审/)).toBeVisible();
   await expect(button(page, "关闭对话列表")).toBeHidden();
@@ -272,8 +272,9 @@ test("首次详情仍在返回时任务完成，无需刷新就能看到唯一�
   await expect(page.locator("[data-approval-card]")).toHaveCount(0);
 });
 
-for (const action of ["合并", "清理"]) {
-  test("同目录并行任务隔离，查看 Diff 并" + action + "临时工作树", async ({ page, request }) => {
+for (const action of ["放回去", "丢掉"]) {
+  test("同目录并行任务隔离，查看 Diff 并" + action, async ({ page, request }) => {
+    test.slow(); // each look at a copy starts Git some forty times
     const repo = await mkdtemp(join(tmpdir(), "ux-git-"));
     const git = (...args) =>
       execFileSync(
@@ -303,7 +304,7 @@ for (const action of ["合并", "清理"]) {
       const guard = await started.json();
       await page.goto("/c");
       await page.locator("[data-workdir-trigger]").click();
-      await page.getByLabel(/修改文件时自动/).check();
+      await page.getByLabel(/在副本里改/).check();
       const path = page.getByLabel("自定义 Workdir 路径");
       await path.fill(repo);
       await path.press("Enter");
@@ -325,7 +326,7 @@ for (const action of ["合并", "清理"]) {
         .slice(9);
       expect(worktree).toContain("/nodes/local/worktrees/");
       await writeFile(join(worktree, "task.txt"), "after-review\n");
-      if (action === "合并") git("-C", worktree, "commit", "-qam", "reviewed");
+      if (action === "放回去") git("-C", worktree, "commit", "-qam", "reviewed");
       await page.reload();
       await page.locator("[data-tab-diff]").click();
       await expect(page.locator("[data-diff-tab-panel]")).toContainText("after-review");
@@ -338,38 +339,50 @@ for (const action of ["合并", "清理"]) {
       await page.locator("[data-tab-diff]").click();
       await button(page, "关闭代码改动标签").click();
       await button(page, "打开代码改动标签").click();
-      if (action === "合并") {
-        await page.getByRole("button", { name: /合并到/ }).click();
-        await button(page, "确认合并").click();
+      if (action === "放回去") {
+        const putBack = async () => {
+          await button(page, "放回去").click();
+          await button(page, "确认放回去").click();
+        };
+        await putBack();
+        await expect(page.getByText("没有放回去：你的目录里还有另一条对话没做完，也可能在等你批准。等它做完或者停下它，再放回去")).toBeVisible();
+        expect(await readFile(join(repo, "task.txt"), "utf8")).toBe("original\n");
+        const path = "/api/v1/threads/" + guard.thread_id;
+        const { approvals } = await (await request.get(path)).json();
+        await request.post("/api/v1/approvals/" + approvals[0].ID + "/resolve", { data: { approved: true } });
+        await expect.poll(async () => (await (await request.get(path)).json()).session.Status).toBe("completed");
+        await putBack();
         await expect.poll(() => readFile(join(repo, "task.txt"), "utf8")).toBe("after-review\n");
       } else {
-        await button(page, "清理工作树").click();
-        const force = page.getByLabel(/强制清理未提交/);
+        await button(page, "丢掉副本").click();
+        const force = page.getByLabel(/没放回去的改动也不要了/);
         await force.check();
         await button(page, "取消").click();
-        await button(page, "清理工作树").click();
+        await button(page, "丢掉副本").click();
         await expect.soft(force).not.toBeChecked({ timeout: 600 });
         await force.uncheck();
-        await button(page, "确认清理").click();
-        await expect(page.getByText(/清理失败/)).toBeVisible();
-        await button(page, "清理工作树").click();
-        await page.getByLabel(/强制清理未提交/).check();
-        await button(page, "确认清理").click();
+        await button(page, "确认丢掉").click();
+        await expect(page.getByText(/没有丢掉/)).toBeVisible();
+        await button(page, "丢掉副本").click();
+        await expect(page.getByText("这些只在副本里，会一起丢掉：").locator("..")).toContainText("还没放回的改动：task.txt");
+        await capture(page, "clean-by-force");
+        await page.getByLabel(/没放回去的改动也不要了/).check();
+        await button(page, "确认丢掉").click();
         // Git can remove .git/worktrees between list's directory lookup
         // and open. Wait for the Hub receipt before checking the real refs.
-        await expect(button(page, "清理工作树")).toHaveCount(0);
+        await expect(button(page, "丢掉副本")).toHaveCount(0, { timeout: 20_000 });
         expect(git("worktree", "list", "--porcelain")).not.toContain(worktree);
         expect(await readFile(join(repo, "task.txt"), "utf8")).toBe("original\n");
       }
-      await expect(button(page, "清理工作树")).toHaveCount(0);
-      await expect(page.getByRole("button", { name: /合并到/ })).toHaveCount(0);
+      await expect(button(page, "丢掉副本")).toHaveCount(0, { timeout: 20_000 });
+      await expect(button(page, "放回去")).toHaveCount(0);
     } finally {
       await rm(repo, { recursive: true, force: true });
     }
   });
 }
 
-test("回复、会话编号复制与会话操作新建，剪贴板只写测试页内存", async ({ page }) => {
+test("回复、对话编号复制与对话操作新建，剪贴板只写测试页内存", async ({ page }) => {
   await page.addInitScript(() =>
     Object.defineProperty(navigator, "clipboard", {
       value: {
@@ -390,14 +403,15 @@ test("回复、会话编号复制与会话操作新建，剪贴板只写测试�
   await expect(row.getByLabel("运行中")).toHaveCount(0);
   await row.hover();
   await button(page, "对话操作").click();
-  await button(page, "复制会话 ID").click();
+  const menu = page.locator("[data-thread-menu]");
+  await button(menu, "复制对话 ID").click();
   expect(await page.evaluate(() => window.lastCopied)).toBe(page.url().split("/").pop());
-  await button(page, "新建会话").click();
+  await button(menu, "新建对话").click();
   await expect(page).toHaveURL("/c");
 });
 
-test("临时 Git 仓库按快照撤销上一轮", async ({ page, request }) => {
-  const repo = await mkdtemp(join(tmpdir(), "ux-snapshot-"));
+test("这一轮什么都没改时没有撤销可点，本人之后自己提交的不动", async ({ page, request, hubHome }) => {
+  const repo = await mkdtemp(join(hubHome, "ux-snapshot-"));
   const git = (...args) =>
     execFileSync("git", [
       "-C",
@@ -427,11 +441,14 @@ test("临时 Git 仓库按快照撤销上一轮", async ({ page, request }) => {
     );
     await writeFile(file, "after");
     git("commit", "-qam", "after");
+    const seen = await request.get(`/api/v1/sessions/${session_id}/worktree/diff`);
+    expect(await seen.json()).toMatchObject({ files: [], can_undo: false });
     await page.reload();
     await button(page, "辅助信息与工程详情").click();
     await page.getByRole("tab", { name: /输出内容/ }).click();
-    await button(page, "撤销上轮").first().click();
-    await expect.poll(() => readFile(file, "utf8")).toBe("before");
+    await expect(page.getByText("直接改在你的目录里")).toBeVisible();
+    await expect(button(page, "撤销上轮")).toHaveCount(0);
+    expect(await readFile(file, "utf8")).toBe("after");
   } finally {
     await rm(repo, { recursive: true, force: true });
   }

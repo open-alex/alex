@@ -161,6 +161,11 @@ func (s *Store) MarkMissionUnknown(ctx context.Context, mid domain.MissionID, id
 
 // Reviewing acknowledges the uncertainty, it never retries the old action.
 func (s *Store) ReviewMissionRun(ctx context.Context, mid domain.MissionID, id string) error {
+	return s.EndMissionReview(ctx, mid, id, say.T("已人工核对，未自动重发"))
+}
+
+// EndMissionReview is for whoever else has found out. note says what.
+func (s *Store) EndMissionReview(ctx context.Context, mid domain.MissionID, id, note string) error {
 	return s.editRun(ctx, mid, id, func(it *MissionMailboxItem) error {
 		if it.Status != "needs_review" {
 			return say.Errorf("该指令已处理或仍在执行")
@@ -172,7 +177,7 @@ func (s *Store) ReviewMissionRun(ctx context.Context, mid domain.MissionID, id s
 			it.Advance.Summary = say.T("已核对，待本人决定是否继续")
 		}
 		it.Status = "reviewed"
-		it.Error = say.T("已人工核对，未自动重发")
+		it.Error = note
 		return nil
 	})
 }

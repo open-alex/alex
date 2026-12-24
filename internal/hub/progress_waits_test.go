@@ -139,9 +139,9 @@ func TestSidebarRetainsOldWorkAndApprovals(t *testing.T) {
 	if e != nil || len(recent) != 50 {
 		t.Fatalf("recent %d %v", len(recent), e)
 	}
-	list, e := h.store.SidebarThreads(ctx)
-	if e != nil || len(list) != 53 || list[50].ID != pending || list[51].ID != run || list[52].ID != wait {
-		t.Fatalf("sidebar %d %v", len(list), e)
+	page, e := h.store.ListThreadPage(ctx, store.ThreadFilter{Limit: 50})
+	if e != nil || len(page.Threads) != 53 || page.Threads[50].ID != pending || page.Threads[51].ID != run || page.Threads[52].ID != wait || page.Total != 58 {
+		t.Fatalf("sidebar %d of %d %v", len(page.Threads), page.Total, e)
 	}
 }
 

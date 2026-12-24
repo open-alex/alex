@@ -321,7 +321,7 @@ func TestAbandonedWebRequestKeepsDeviceOnline(t *testing.T) {
 	gone, leave := context.WithCancel(ctx)
 	leave()
 	for range 20 {
-		_, _ = h.nodes.ListTurnRefs(gone, n.ID, protocol.NodeGitListRefsParams{})
+		_, _ = h.nodes.callRPC(gone, n.ID, protocol.MethodNodeWorkdirInfo, protocol.WorkdirInfo{}, time.Second)
 	}
 	if err := h.nodes.SendInterrupt(ctx, n.ID, protocol.InterruptTurnParams{CommandID: "cmd_next"}); err != nil {
 		t.Fatalf("device dropped with the page: %v", err)

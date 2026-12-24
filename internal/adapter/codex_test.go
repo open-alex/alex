@@ -107,7 +107,11 @@ echo '{"method":"item/completed","params":{"item":{"type":"agentMessage","text":
 func asking(t *testing.T, req protocol.AdapterStartRequest, approve bool) (heard []map[string]any, asked []protocol.AdapterEvent, ended map[string]string) {
 	t.Helper()
 	log := filepath.Join(t.TempDir(), "heard")
-	a := NewCodexAdapter(script(t, `hear() { read -r line; printf '%s\n' "$line" >>"`+log+`"; }
+	// With a refusal it hears what that means, too: see refusal_test.go.
+	a := NewCodexAdapter(script(t, `hear() { while read -r line; do case "$line" in
+*turn/steer*) printf '{"id":%s,"result":{"turnId":"tu"}}\n' "$(expr "$line" : '.*"id":\([0-9]*\)')" ;;
+*) printf '%s\n' "$line" >>"`+log+`"; return ;;
+esac; done; }
 step() { case "$line" in *accept*) echo completed ;; *) echo declined ;; esac; }
 hear; hear; echo '{"id":2,"result":{"thread":{"id":"native"},"approvalsReviewer":"auto_review"}}'
 hear; echo '{"method":"turn/started","params":{"turn":{"id":"tu"}}}'

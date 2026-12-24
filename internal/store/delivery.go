@@ -143,12 +143,16 @@ func (c MissionControl) VerifiedJob() bool {
 }
 
 // SetAside makes room for what comes next. How far the goal had got stays on
-// record until another change is made.
+// record until another change is checked, and so does a change that is not
+// committed, with the check it is in.
 func (c *MissionControl) SetAside() {
 	if c.Phase == "review" && c.VerifiedJob() {
 		c.Reached = &Reached{c.Generation, c.Detail, c.Job, c.Evidence}
 	}
-	c.Command, c.Job, c.Evidence, c.Attempt = "", nil, nil, 0
+	c.Command = ""
+	if !c.Uncommitted.Open() {
+		c.Job, c.Evidence, c.Attempt = nil, nil, 0
+	}
 }
 
 // Return puts a goal back to where it waited for its owner's word. It reports
@@ -165,15 +169,18 @@ func (c *MissionControl) Return() bool {
 
 // Unfinished says why nobody can call a goal done yet, or nothing.
 func (c MissionControl) Unfinished() string {
+	u := c.Uncommitted
 	switch {
 	case c.Phase == "queued":
 		return say.T("刚交代的事还没开始做")
-	case c.Phase == "checking" || c.Phase == "working" && c.Job != nil:
-		return say.T("有改动正在检查，还没有提交")
 	case c.Phase == "repairing":
 		return say.T("有改动没通过检查，正在返修，还没有提交")
-	case c.Phase == "closing":
+	case u.Open() && u.Hold == "" && c.Blind != nil:
+		return say.T("有改动还没有检查，设备看不清项目目录：%s", c.Blind.Why)
+	case u.Open() && u.Hold == "" && c.Job != nil && c.Job.Step != "check":
 		return say.T("有改动正在提交")
+	case u.Open() && u.Hold == "":
+		return say.T("有改动正在检查，还没有提交")
 	}
 	return ""
 }

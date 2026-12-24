@@ -35,23 +35,21 @@ func (d *Daemon) accept(ctx context.Context, p protocol.DispatchCommandParams) (
 		return false, err
 	}
 	fetching, giveUp := context.WithCancel(ctx)
-	begun := make(chan struct{})
-	ready, next := d.inOrder()
+	opened, begun := make(chan struct{}), make(chan struct{})
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.closed {
 		giveUp()
-		next()
 		return true, nil
 	}
 	d.activeCommands[p.SessionID] = p.CommandID
-	d.access[p.SessionID] = sessionAccess{harness: p.Harness, begun: begun, giveUp: giveUp}
+	d.access[p.SessionID] = sessionAccess{harness: p.Harness, opened: opened, begun: begun, giveUp: giveUp}
 	d.jobs.Go(func() {
 		defer giveUp()
-		defer next()
 		defer d.hasBegun(ctx, p.SessionID, begun)
-		<-ready
-		d.execDispatch(ctx, fetching, p, next)
+		open := sync.OnceFunc(func() { close(opened) })
+		defer open()
+		d.execDispatch(ctx, fetching, p, open)
 	})
 	return false, nil
 }
@@ -84,26 +82,14 @@ func (d *Daemon) begunTurn(ctx context.Context, sid domain.SessionID) protocol.H
 }
 
 // opens records where a turn works, before anything the Hub asks about files there.
-func (d *Daemon) opens(p protocol.DispatchCommandParams, scopes []string) {
+func (d *Daemon) opens(p protocol.DispatchCommandParams, scopes []string, open func()) {
+	defer open()
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if a, ok := d.access[p.SessionID]; ok {
 		a.roots, a.readOnly = slices.Clone(scopes), p.PermissionMode == domain.PermPlan
 		d.access[p.SessionID] = a
 	}
-}
-
-// inOrder keeps what changes or measures files in the order the Hub asked for it.
-// Only the read loop calls it. What comes next waits for done.
-func (d *Daemon) inOrder() (ready <-chan struct{}, done func()) {
-	over := make(chan struct{})
-	ready, d.files = d.files, over
-	if ready == nil {
-		first := make(chan struct{})
-		close(first)
-		ready = first
-	}
-	return ready, sync.OnceFunc(func() { close(over) })
 }
 
 // oneAtATime is for requests the Hub repeats when no answer came: the second has to
@@ -129,16 +115,6 @@ func answer[P any](ctx context.Context, d *Daemon, c *websocket.Conn, msg protoc
 	_ = d.writeWire(ctx, c, reply)
 }
 
-// aside is answer off the read loop, in its turn among all that is about files.
-func aside[P any](ctx context.Context, d *Daemon, c *websocket.Conn, msg protocol.WireMessage, do func(P) (any, error)) {
-	ready, done := d.inOrder()
-	go func() {
-		defer done()
-		<-ready
-		answer(ctx, d, c, msg, do)
-	}()
-}
-
 func (d *Daemon) readFile(p protocol.NodeFSReadParams) (any, error) {
 	if err := d.checkFileAccess(p.SessionID, p.Path, p.ScopeRoots, false); err != nil {
 		return nil, err
@@ -151,30 +127,6 @@ func (d *Daemon) writeFile(p protocol.NodeFSWriteParams) (any, error) {
 		return nil, err
 	}
 	return WriteFileScoped(p.Path, p.Content, p.ScopeRoots)
-}
-
-func snapshotFiles(ctx context.Context) func(protocol.NodeGitSnapshotParams) (any, error) {
-	return func(p protocol.NodeGitSnapshotParams) (any, error) {
-		ref, commit, err := SnapshotTurnRef(ctx, p.Dir, string(p.SessionID), p.TurnNo)
-		return protocol.NodeGitSnapshotResult{Ref: ref, Commit: commit}, err
-	}
-}
-
-func undoFiles(ctx context.Context) func(protocol.NodeGitUndoParams) (any, error) {
-	return func(p protocol.NodeGitUndoParams) (any, error) {
-		res, err := UndoTurn(ctx, p.Dir, string(p.SessionID), p.Ref, p.Force)
-		if err != nil {
-			return nil, err
-		}
-		return protocol.NodeGitUndoResult{RestoredRef: res.RestoredRef, TurnIndex: res.TurnIndex, Summary: res.Summary}, nil
-	}
-}
-
-func turnRefs(ctx context.Context) func(protocol.NodeGitListRefsParams) (any, error) {
-	return func(p protocol.NodeGitListRefsParams) (any, error) {
-		refs, err := ListTurnRefs(ctx, p.Dir, string(p.SessionID))
-		return protocol.NodeGitListRefsResult{Refs: refs}, err
-	}
 }
 
 func lookAtDir(ctx context.Context) func(protocol.WorkdirInfo) (any, error) {

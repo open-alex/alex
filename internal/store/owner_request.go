@@ -196,8 +196,9 @@ func (s *Store) FinishOwnerRequest(ctx context.Context, id domain.MessageID, act
 	return s.SetSystemState(ctx, ownerRequestKey(id, action), string(raw))
 }
 
-// WaitAsked finds the sentence in which the owner asked for a wait, and where he
-// said it. Both are empty if nobody can say that he did.
+// WaitAsked finds the sentence in which the owner asked for a wait, where he said it,
+// and the Feishu account that proved it if one did. All are empty if nobody can say
+// that he did.
 func (s *Store) WaitAsked(ctx context.Context, id domain.TriggerID) (msg domain.MessageID, entry, account string, err error) {
 	err = s.reader.QueryRowContext(ctx, `SELECT substr(w.key,12), w.value FROM system_state r
  JOIN system_state w ON w.key='owner-word:'||substr(r.key,15,instr(substr(r.key,15),':')-1)

@@ -52,6 +52,31 @@ function asks(entry, width) {
   });
 }
 
+// What was typed while it asked is the reason, and it is heard with the answer.
+function reasons(entry, width) {
+  test(`等批准时补的话，点拒绝就一起带给它，不再另发一次 ${entry} ${width}`, async ({ page, request, hubHome }) => {
+    await page.setViewportSize({ width, height: 880 });
+    const file = join(hubHome, "old");
+    const thread = await ask(page, request, "打个标记 touch " + file);
+    const card = page.locator("[data-approval-card]");
+    await expect(card).toContainText("touch " + file);
+    await page.locator("main textarea:visible").fill("说明文件不用动，那段改回去");
+    await page.getByRole("button", { name: "发送消息", exact: true }).click();
+    const waiting = page.locator("[data-waiting]");
+    await expect(waiting).toContainText("说明文件不用动，那段改回去");
+    await expect(waiting.getByRole("status")).toHaveText("它在等你批准，请先点那张批准卡片，这句随后送到。点「拒绝」会一起带给它");
+    await capture(page, "words-wait");
+    await card.getByRole("button", { name: "拒绝" }).click();
+    await expect(page.getByText(/没有执行：本人改了主意，不要做这一步了[\s\S]*说明文件不用动，那段改回去/).first()).toBeVisible();
+    await expect(waiting).toHaveCount(0);
+    await expect(page.locator("[data-user-message]").filter({ hasText: "说明文件不用动，那段改回去" })).toHaveCount(1);
+    await capture(page, "words-went-along");
+    await expect.poll(async () => (await read(request, "threads/" + thread)).session.Status).toBe("completed");
+    await expect(page.locator("[data-turn-answer]")).toHaveCount(1); // no turn of their own
+    expect(existsSync(file)).toBe(false);
+  });
+}
+
 // Nobody can agree to what they cannot read.
 function reads(entry, width) {
   test(`批准前看得到改什么、写什么、跑什么 ${entry} ${width}`, async ({ page, request, hubHome }) => {
@@ -120,11 +145,13 @@ function reads(entry, width) {
 for (const width of [390, 1440]) {
   asks("本机", width);
   reads("本机", width);
+  reasons("本机", width);
 }
 test.describe(() => {
   test.use({ entry: "domain" });
   asks("域名", 390);
   reads("域名", 390);
+  reasons("域名", 390);
 });
 
 test("还没点就按停止，任务结束，旧的询问作废，再点批准说清楚，什么都没留下", async ({ page, context, request, hubHome }) => {

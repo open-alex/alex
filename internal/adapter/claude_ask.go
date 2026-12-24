@@ -60,7 +60,7 @@ func (c *ClaudeAdapter) Ask(sid domain.SessionID, cwd string, request json.RawMe
 		c.refused[p.Step] = true
 	}
 	c.mu.Unlock()
-	refused := say.T("本人没有同意，这一步没有执行。不要换个写法再试，在回答里说明哪一步没有执行。")
+	refused := refusedByOwner()
 	switch {
 	case turn == nil:
 		return refuse(say.T("这一轮已经结束，这一步没有执行。"))
@@ -139,6 +139,11 @@ func (c *ClaudeAdapter) movesOn(sid domain.SessionID, over bool) {
 	if told := c.instead[sid]; told != nil && (told.heard || over) {
 		delete(c.instead, sid)
 	}
+}
+
+// refusedByOwner is what every executor hears when the owner turns a step down.
+func refusedByOwner() string {
+	return say.T("本人没有同意，这一步没有执行。不要换个写法再试，在回答里说明哪一步没有执行。")
 }
 
 func refuse(why string) json.RawMessage {

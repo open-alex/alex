@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -41,43 +42,45 @@ func TestNothingAboutFilesHoldsUpAStop(t *testing.T) {
 		params any
 	}{
 		"where it is":  {protocol.MethodNodeWorkdirInfo, protocol.WorkdirInfo{Dir: dir}},
-		"its state":    {protocol.MethodNodeGitSnapshot, protocol.NodeGitSnapshotParams{SessionID: "ses_x", Dir: dir}},
-		"to undo":      {protocol.MethodNodeGitUndo, protocol.NodeGitUndoParams{SessionID: "ses_x", Dir: dir}},
-		"its turns":    {protocol.MethodNodeGitListRefs, protocol.NodeGitListRefsParams{SessionID: "ses_x", Dir: dir}},
+		"its changes":  {protocol.MethodTurnChanges, protocol.TurnUndoRequest{SessionID: "ses"}},
+		"to undo":      {protocol.MethodTurnUndo, protocol.TurnUndoRequest{SessionID: "ses"}},
 		"a turn there": {protocol.MethodDispatchCommand, protocol.DispatchCommandParams{CommandID: "cmd_there", SessionID: "ses_there", Harness: domain.HarnessCC, UserPrompt: "干活", CWD: dir}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, hub := connectStandIn(t, t.Context(), `echo '{"type":"system","subtype":"init","session_id":"native"}'; exec sleep 60`)
-			hub.say("cmd")
+			hub.send(protocol.MethodDispatchCommand, protocol.DispatchCommandParams{CommandID: "cmd", SessionID: "ses", Harness: domain.HarnessCC, UserPrompt: "干活", CWD: dir})
 			hub.event(protocol.EventSessionStarted)
 			letGo := holdGit(t)
 			hub.send(ask.method, ask.params)
 			if msg := hub.reply(hub.stop("ses")); msg.Error != nil {
 				t.Error(msg.Error)
 			}
+			letGo() // to see what it leaves takes a look
 			hub.event(protocol.EventSessionError)
-			letGo()
 		})
 	}
 }
 
-// What the Hub asks about the same files still happens in the order it asked.
+// What the owner says right after he has taken a turn back is about the files as
+// they were before it.
 func TestATurnBeginsAfterTheUndoBeforeIt(t *testing.T) {
-	dir, _ := repository(t)
-	_, hub := connectStandIn(t, t.Context(), `echo '{"type":"system","subtype":"init","session_id":"native"}'
-printf '{"type":"result","subtype":"success","result":"%s"}\n' "$(cat mine.txt)"`)
-	if msg := hub.reply(hub.send(protocol.MethodNodeGitSnapshot, protocol.NodeGitSnapshotParams{SessionID: "ses_x", Dir: dir})); msg.Error != nil {
+	r, _ := newChangesRig(t)
+	r.turn("echo two > mine.txt")
+	plan, refused := r.askUndo("")
+	if refused != "" {
+		t.Fatal(refused)
+	}
+	under := make(chan struct{})
+	once := sync.OnceFunc(func() { close(under); time.Sleep(3 * enterPause) })
+	r.d.onUndo = func(string, int) error { once(); return nil }
+	undo := r.send(protocol.MethodTurnUndo, protocol.TurnUndoRequest{SessionID: "ses", Turn: plan.Turn})
+	<-under
+	r.begin("cat mine.txt > read.txt", func(p *protocol.DispatchCommandParams) { p.SessionID = "ses_next" })
+	if msg := r.reply(undo); msg.Error != nil {
 		t.Fatal(msg.Error)
 	}
-	put(t, dir, "mine.txt", "two\n")
-	letGo := holdGit(t)
-	undo := hub.send(protocol.MethodNodeGitUndo, protocol.NodeGitUndoParams{SessionID: "ses_x", Dir: dir, Force: true})
-	hub.send(protocol.MethodDispatchCommand, protocol.DispatchCommandParams{CommandID: "cmd", SessionID: "ses", Harness: domain.HarnessCC, UserPrompt: "念一遍", CWD: dir})
-	time.AfterFunc(300*time.Millisecond, letGo)
-	if msg := hub.reply(undo); msg.Error != nil {
-		t.Fatal(msg.Error)
+	if kind, end := r.event(protocol.EventSessionCompleted, protocol.EventSessionError); kind != protocol.EventSessionCompleted {
+		t.Fatalf("the turn failed: %v", end)
 	}
-	if _, said := hub.event(protocol.EventAssistantMessage); said["text"] != "one" {
-		t.Errorf("it read %q", said["text"])
-	}
+	r.wantText("read.txt", "one\n")
 }

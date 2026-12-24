@@ -26,6 +26,9 @@ func TestReleaseWaitRechecksOpenTasks(t *testing.T) {
 		Revision: 1, Phase: "checking",
 		Job: &protocol.ProjectJob{ID: "job", Step: "check", Check: "regression", Finish: "staging"},
 	}})
+	if err == nil {
+		c, err = h.store.Control(ctx, dep)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}

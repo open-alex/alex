@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -34,6 +35,15 @@ type WorktreeRecord struct {
 	Exists       bool   `json:"exists"`
 	Dirty        bool   `json:"dirty"`
 	AheadCommits int    `json:"ahead_commits"`
+	Working      bool   `json:"working,omitempty"` // a turn runs there, or broke off and nobody has looked since
+
+	back bool // all of it is in the owner's directory
+
+	// noted has the device keep what is written into the owner's directory as work
+	// of the conversation, which it can show and undo. It returns once that begins.
+	noted func(context.Context) (func(), error)
+
+	hook func(step string, i int) error // a test stops it half way
 }
 
 // WorktreeFileStat summarizes line additions/deletions for a single file in a diff.
@@ -53,22 +63,45 @@ type WorktreeDiff struct {
 	BaseRef      string             `json:"base_ref,omitempty"`
 	Diff         string             `json:"diff"`
 	Files        []WorktreeFileStat `json:"files,omitempty"`
-	Untracked    []string           `json:"untracked,omitempty"`
+	Ignored      []string           `json:"ignored,omitempty"`     // goes with a directory of its own, which nothing else tells
+	IgnoredKey   string             `json:"ignored_key,omitempty"` // to agree to that
+	Losses       []string           `json:"losses,omitempty"`      // what else is nowhere but there, in words
+	LossesKey    string             `json:"losses_key,omitempty"`  // to agree to both
 	Dirty        bool               `json:"dirty"`
 	AheadCommits int                `json:"ahead_commits"`
-	Isolated     bool               `json:"isolated,omitempty"` // the session has a directory of its own
-	Clipped      bool               `json:"clipped,omitempty"`  // there is more than is listed here
+	Isolated     bool               `json:"isolated,omitempty"`  // the session has a directory of its own
+	Clipped      bool               `json:"clipped,omitempty"`   // there is more than is listed here
+	CanUndo      bool               `json:"can_undo,omitempty"`  // the last turn's changes can be taken out again
+	UndoNote     string             `json:"undo_note,omitempty"` // or why not
+	Whole        bool               `json:"whole,omitempty"`     // of all the turns, not only of the last one
+	Shared       bool               `json:"shared,omitempty"`    // others worked in the same directory meanwhile
+
+	// Of a copy, and what putting it back does.
+	Goes  int               `json:"goes"`            // so many files
+	Both  []string          `json:"both,omitempty"`  // the owner has changed them as well, and both changes stay
+	Clash []string          `json:"clash,omitempty"` // they do not go
+	Why   map[string]string `json:"why,omitempty"`   // each of those, in words
+	Less  []string          `json:"less,omitempty"`  // files of the owner's that are gone then
+	Key   string            `json:"key,omitempty"`   // to agree to all this
+
+	left   *remains // for AddLosses
+	unsure error
 }
 
 // WorktreeMergeResult summarizes a merge from a session worktree into its repo_root.
 type WorktreeMergeResult struct {
-	SessionID    string   `json:"session_id"`
-	WorktreePath string   `json:"worktree_path"`
-	RepoRoot     string   `json:"repo_root"`
-	MergedCommit bool     `json:"merged_commit"`
-	AppliedPatch bool     `json:"applied_patch"`
-	CopiedFiles  []string `json:"copied_files,omitempty"`
-	Cleaned      bool     `json:"cleaned"`
+	SessionID    string            `json:"session_id"`
+	WorktreePath string            `json:"worktree_path"`
+	RepoRoot     string            `json:"repo_root"`
+	Files        []string          `json:"files,omitempty"` // put back
+	Both         []string          `json:"both,omitempty"`  // of these, changed on both sides
+	Less         []string          `json:"less,omitempty"`  // of these, the owner has them no more
+	Aside        string            `json:"aside,omitempty"` // where the ones they took the place of are
+	Left         []string          `json:"left,omitempty"`  // not put back
+	Why          map[string]string `json:"why,omitempty"`   // each of those, in words
+	Commits      int               `json:"commits,omitempty"`
+	Cleaned      bool              `json:"cleaned"`
+	Problem      string            `json:"problem,omitempty"` // why the directory is still there
 }
 
 // SafeGitArgs returns mandatory git global flags ensuring untrusted repositories
@@ -77,6 +110,11 @@ type WorktreeMergeResult struct {
 func SafeGitArgs(args ...string) []string {
 	base := []string{"-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "--no-optional-locks"}
 	return append(base, args...)
+}
+
+// ShellQuote makes one word of a text the owner is to paste into a shell.
+func ShellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 // inHome spells out a path the owner wrote with a ~. Whose home that is only
@@ -361,7 +399,13 @@ func ListJournalWorktrees(ctx context.Context, journalPath, nodeName string) ([]
 		}
 		out = append(out, rec)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for i := range out { // a device that never ran this version keeps no such record
+		_ = db.QueryRowContext(ctx, `SELECT running<>'' FROM turn_changes WHERE session_id=?`, out[i].SessionID).Scan(&out[i].Working)
+	}
+	return out, nil
 }
 
 // Look asks Git how far along the work in it is, which takes a while.
@@ -372,15 +416,24 @@ func (rec *WorktreeRecord) Look(ctx context.Context) {
 	}
 }
 
-// DeleteJournalWorktree removes a worktree entry from a node's journal.db.
-func DeleteJournalWorktree(ctx context.Context, journalPath, worktreePath string) error {
-	dsn := fmt.Sprintf("file:%s?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)", journalPath)
+// DeleteJournalWorktree removes a worktree entry from a node's journal.db. The
+// conversation hears of it with its next turn.
+func DeleteJournalWorktree(ctx context.Context, rec WorktreeRecord) error {
+	dsn := fmt.Sprintf("file:%s?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)", rec.JournalPath)
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = db.Close() }()
-	_, err = db.ExecContext(ctx, `DELETE FROM active_worktrees WHERE worktree_path = ?`, worktreePath)
+	since := copyDropped
+	if rec.back {
+		since = copyBack
+	}
+	if _, err = db.ExecContext(ctx, copySchema+`INSERT OR REPLACE INTO files_since(session_id, what)
+		SELECT session_id, ? FROM active_worktrees WHERE worktree_path = ?`, since, rec.WorktreePath); err != nil {
+		return err
+	}
+	_, err = db.ExecContext(ctx, `DELETE FROM active_worktrees WHERE worktree_path = ?`, rec.WorktreePath)
 	return err
 }
 
@@ -391,49 +444,17 @@ func DiffWorktree(ctx context.Context, rec WorktreeRecord) (WorktreeDiff, error)
 	if _, err := os.Stat(rec.WorktreePath); err != nil {
 		return WorktreeDiff{}, fmt.Errorf("worktree %q missing: %w", rec.WorktreePath, err)
 	}
-	g := gitDir{root: rec.WorktreePath}
-	head, err := g.run(ctx, "rev-parse", "HEAD")
-	if err != nil {
-		return WorktreeDiff{}, err
-	}
 	out.Branch = WorktreeBranch(ctx, rec.WorktreePath)
-	base := head
-	if out.AheadCommits, _ = countAheadCommits(ctx, rec.RepoRoot, rec.WorktreePath); out.AheadCommits > 0 {
-		theirs, _ := gitRun(ctx, rec.RepoRoot, "rev-parse", "HEAD")
-		// The repository may have gone on since. That is not this session's doing.
-		if base, err = g.run(ctx, "merge-base", strings.TrimSpace(theirs), head); err != nil {
-			return WorktreeDiff{}, err
-		}
-		out.BaseRef = base
-	}
-
-	index, err := g.run(ctx, "rev-parse", "--path-format=absolute", "--git-path", "index")
-	if err != nil {
-		return WorktreeDiff{}, err
-	}
-	live, done, err := liveDir(ctx, rec.WorktreePath, index, head)
+	s, done, err := rec.stands(ctx)
 	if err != nil {
 		return WorktreeDiff{}, err
 	}
 	defer done()
-	untracked, err := g.run(ctx, "ls-files", "--others", "--exclude-standard")
-	if err != nil {
-		return WorktreeDiff{}, err
-	}
-	if untracked != "" {
-		out.Untracked = strings.Split(untracked, "\n")
-	}
-	tree, err := live.now(ctx)
-	if err != nil {
-		return WorktreeDiff{}, err
-	}
-	committed, err := g.run(ctx, "rev-parse", "HEAD^{tree}")
-	if err != nil {
-		return WorktreeDiff{}, err
-	}
-	out.Dirty = tree != committed
-	out.Files, out.Diff, out.Clipped, err = live.between(ctx, base, tree)
-	return out, err
+	out.BaseRef = s.start
+	left, unsure := s.remains(ctx)
+	out.left, out.unsure = &left, unsure
+	out.AheadCommits, err = rec.committed(ctx, s.start)
+	return out, errors.Join(err, s.showCopy(ctx, &out))
 }
 
 // WorktreeBranch names what is checked out in dir, if it is a checkout at all.
@@ -468,140 +489,6 @@ func parseNumstat(raw string) []WorktreeFileStat {
 		})
 	}
 	return out
-}
-
-// MergeWorktree safely merges commits and/or working-tree edits from a session worktree
-// back into rec.RepoRoot. Refuses to proceed if repo_root has uncommitted tracked changes.
-func MergeWorktree(ctx context.Context, rec WorktreeRecord, keep bool) (WorktreeMergeResult, error) {
-	res := WorktreeMergeResult{
-		SessionID:    rec.SessionID,
-		WorktreePath: rec.WorktreePath,
-		RepoRoot:     rec.RepoRoot,
-	}
-	if _, err := os.Stat(rec.WorktreePath); err != nil {
-		return res, fmt.Errorf("worktree %q missing: %w", rec.WorktreePath, err)
-	}
-	repoDirty, err := isGitDirty(ctx, rec.RepoRoot)
-	if err != nil {
-		return res, fmt.Errorf("check repo status: %w", err)
-	}
-	if repoDirty {
-		return res, fmt.Errorf("target repository %q has uncommitted changes; commit or stash before merging worktree %s", rec.RepoRoot, rec.SessionID)
-	}
-
-	// Pre-check untracked file collisions before modifying repo_root.
-	untrackedRaw, err := gitRun(ctx, rec.WorktreePath, "ls-files", "--others", "--exclude-standard")
-	if err != nil {
-		return res, err
-	}
-	var untracked []string
-	for _, line := range strings.Split(strings.TrimSpace(untrackedRaw), "\n") {
-		rel := strings.TrimSpace(line)
-		if rel == "" {
-			continue
-		}
-		dst := filepath.Join(rec.RepoRoot, rel)
-		if _, statErr := os.Stat(dst); statErr == nil {
-			return res, fmt.Errorf("untracked file %q already exists in target repo %q", rel, rec.RepoRoot)
-		}
-		untracked = append(untracked, rel)
-	}
-
-	// 1. Merge commits if worktree HEAD is ahead of repo_root HEAD.
-	ahead, err := countAheadCommits(ctx, rec.RepoRoot, rec.WorktreePath)
-	if err == nil && ahead > 0 {
-		wtHead, hErr := gitRun(ctx, rec.WorktreePath, "rev-parse", "HEAD")
-		if hErr != nil {
-			return res, hErr
-		}
-		wtHead = strings.TrimSpace(wtHead)
-		if _, ffErr := gitRun(ctx, rec.RepoRoot, "merge", "--ff-only", wtHead); ffErr != nil {
-			if _, mErr := gitRun(ctx, rec.RepoRoot, "merge", "--no-edit", wtHead); mErr != nil {
-				_, _ = gitRun(ctx, rec.RepoRoot, "merge", "--abort")
-				return res, fmt.Errorf("git merge conflict for worktree %s (aborted cleanly): %w", rec.SessionID, mErr)
-			}
-		}
-		res.MergedCommit = true
-	}
-
-	// 2. Apply uncommitted tracked diff cleanly if present.
-	patch, err := gitRunBytes(ctx, rec.WorktreePath, "diff", "--binary", "HEAD")
-	if err != nil {
-		return res, err
-	}
-	if len(bytes.TrimSpace(patch)) > 0 {
-		if err := gitApplyPatch(ctx, rec.RepoRoot, patch, true); err != nil {
-			return res, fmt.Errorf("worktree patch check failed (repo unchanged): %w", err)
-		}
-		if err := gitApplyPatch(ctx, rec.RepoRoot, patch, false); err != nil {
-			return res, fmt.Errorf("worktree patch apply failed: %w", err)
-		}
-		res.AppliedPatch = true
-	}
-
-	// 3. Copy untracked files into repo_root.
-	for _, rel := range untracked {
-		src := filepath.Join(rec.WorktreePath, rel)
-		dst := filepath.Join(rec.RepoRoot, rel)
-		data, rErr := os.ReadFile(src)
-		if rErr != nil {
-			return res, rErr
-		}
-		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-			return res, err
-		}
-		info, sErr := os.Stat(src)
-		mode := os.FileMode(0o644)
-		if sErr == nil {
-			mode = info.Mode().Perm()
-		}
-		if err := os.WriteFile(dst, data, mode); err != nil {
-			return res, err
-		}
-		res.CopiedFiles = append(res.CopiedFiles, rel)
-	}
-
-	if !keep {
-		if err := RemoveWorktree(ctx, rec.RepoRoot, rec.WorktreePath); err != nil {
-			return res, err
-		}
-		if rec.JournalPath != "" {
-			if err := DeleteJournalWorktree(ctx, rec.JournalPath, rec.WorktreePath); err != nil {
-				return res, err
-			}
-		}
-		res.Cleaned = true
-	}
-	return res, nil
-}
-
-// CleanWorktree removes a session worktree and deletes its journal row.
-// Refuses to remove a dirty worktree unless force is true.
-func CleanWorktree(ctx context.Context, rec WorktreeRecord, force bool) error {
-	if _, err := os.Stat(rec.WorktreePath); err == nil {
-		dirty, err := isGitDirty(ctx, rec.WorktreePath)
-		if err != nil {
-			return err
-		}
-		if dirty && !force {
-			return fmt.Errorf("worktree %s (%s) has uncommitted changes; pass --force to discard", rec.SessionID, rec.WorktreePath)
-		}
-	}
-	if err := RemoveWorktree(ctx, rec.RepoRoot, rec.WorktreePath); err != nil {
-		return err
-	}
-	if rec.JournalPath != "" {
-		return DeleteJournalWorktree(ctx, rec.JournalPath, rec.WorktreePath)
-	}
-	return nil
-}
-
-func isGitDirty(ctx context.Context, dir string) (bool, error) {
-	out, err := gitRun(ctx, dir, "status", "--porcelain")
-	if err != nil {
-		return false, err
-	}
-	return strings.TrimSpace(out) != "", nil
 }
 
 func countAheadCommits(ctx context.Context, repoRoot, wtPath string) (int, error) {
@@ -641,23 +528,7 @@ func gitRunBytes(ctx context.Context, dir string, args ...string) ([]byte, error
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
-		return nil, fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
+		return nil, failed(strings.Join(args, " "), err, stderr.Bytes())
 	}
 	return stdout.Bytes(), nil
-}
-
-func gitApplyPatch(ctx context.Context, dir string, patch []byte, checkOnly bool) error {
-	args := []string{"-C", dir, "apply"}
-	if checkOnly {
-		args = append(args, "--check")
-	}
-	full := SafeGitArgs(args...)
-	cmd := exec.CommandContext(ctx, "git", full...)
-	cmd.Stdin = bytes.NewReader(patch)
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("git apply: %w: %s", err, strings.TrimSpace(stderr.String()))
-	}
-	return nil
 }

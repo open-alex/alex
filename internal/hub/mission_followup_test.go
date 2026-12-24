@@ -24,7 +24,7 @@ dir=$(dirname "$0")
 for word; do :; done
 case $word in *修复计算结果*)
 	printf 'package qa\n\nfunc result() int { return 42 }\n' >calc.go
-	while [ -f "$dir/slow" ]; do sleep 0.05; done ;;
+	n=0; while [ -f "$dir/slow" ] && [ $((n+=1)) -lt 6000 ]; do sleep 0.05; done ;;
 esac
 case $word in *顺便加上说明*) printf 'package qa\n\n// result is the answer.\n' >doc.go ;; esac
 echo turn >>"$dir/told"

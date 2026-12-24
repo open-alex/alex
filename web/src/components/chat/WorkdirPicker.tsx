@@ -1,5 +1,5 @@
 import { t } from "@lingui/core/macro";
-import { Check, ChevronDown, Folder, GitBranch, X } from "lucide-react";
+import { Check, ChevronDown, Folder, FolderSync, X } from "lucide-react";
 import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/api/client";
@@ -17,12 +17,16 @@ interface Props {
   /** Where it is done. A conversation stays there, a new one can still be started elsewhere. */
   nodeName?: string;
   settled?: boolean;
-  worktreeBranch?: string;
+  /** 这条对话改在它的副本里，不在这个目录里。 */
+  inCopy?: boolean;
   disabled?: boolean;
   popoverSide?: "top" | "bottom";
   compact?: boolean;
   onOpenChange?: (open: boolean) => void;
 }
+
+/** 地方窄，路径的末尾比开头有用。完整的在提示和弹层里。 */
+const brief = (dir: string) => (dir.length > 28 ? "…/" + dir.split("/").filter(Boolean).slice(-2).join("/") : dir);
 
 function Choice({ dir, device, selected, onPick }: { dir: string; device?: string; selected: boolean; onPick: () => void }) {
   return (
@@ -53,7 +57,7 @@ export function WorkdirPicker({
   onWriteIntentChange,
   nodeName,
   settled = false,
-  worktreeBranch,
+  inCopy = false,
   disabled = false,
   popoverSide = "top",
   compact = false,
@@ -81,7 +85,10 @@ export function WorkdirPicker({
   const typed = customInput === path ? "" : customInput.trim().toLowerCase();
   const found = dirs.filter((d) => d.dir.toLowerCase().includes(typed));
   const isPicked = (d: { dir: string; device: string }) => d.dir === cwd && (devices === 1 || d.device === nodeName);
-  const displayLabel = !path ? t`未绑定目录` : nodeName && nodeName !== "local" ? `${nodeName}:${path}` : path;
+  const labelOf = (show: (dir: string) => string) =>
+    !path ? t`未绑定目录` : inCopy ? t`${path.split("/").filter(Boolean).pop() ?? path} 的副本` : show(path);
+  const label = labelOf((dir) => dir);
+  const displayLabel = path && nodeName && nodeName !== "local" ? `${nodeName}:${label}` : label;
 
   const applyCustom = () => {
     const next = customInput.trim();
@@ -102,10 +109,10 @@ export function WorkdirPicker({
         data-workdir-trigger="true"
         aria-haspopup="dialog"
         aria-expanded={open}
-        title={path || workDir ? t`当前工作目录: ${workDir || displayLabel}` : t`选它在哪个目录里做`}
+        title={inCopy ? t`改在 ${cwd} 的副本里，还没放回去` : path || workDir ? t`当前工作目录: ${workDir || displayLabel}` : t`选它在哪个目录里做`}
         className={
           compact
-            ? `inline-flex h-5 max-w-[200px] items-center gap-1 rounded px-1 text-[11px] transition-colors disabled:opacity-45 ${
+            ? `inline-flex h-5 max-w-[200px] items-center gap-1 md:max-w-[340px] rounded px-1 text-[11px] transition-colors disabled:opacity-45 ${
                 open
                   ? "bg-[var(--fill)] text-[var(--ink)]"
                   : cwd
@@ -121,13 +128,13 @@ export function WorkdirPicker({
               }`
         }
       >
-        {worktreeBranch && !compact ? (
-          <GitBranch className="size-3 shrink-0" strokeWidth={1.75} />
+        {inCopy ? (
+          <FolderSync className="size-3 shrink-0" strokeWidth={1.75} />
         ) : (
           <Folder className="size-3 shrink-0" strokeWidth={1.75} />
         )}
         <span className={`truncate font-mono ${compact ? "text-[11px]" : "text-[11.5px]"}`}>
-          {compact ? path || displayLabel : displayLabel}
+          {compact ? labelOf(brief) : displayLabel}
         </span>
         {!compact && <ChevronDown className="size-3 shrink-0 opacity-60" strokeWidth={1.75} />}
       </button>
@@ -208,11 +215,12 @@ export function WorkdirPicker({
           <label className="flex cursor-pointer items-center gap-2 border-t border-[var(--hairline)] pt-2 text-[11.5px] text-[var(--ink-2)]">
             <input
               type="checkbox"
-              checked={writeIntent}
+              checked={writeIntent || inCopy}
+              disabled={inCopy}
               onChange={(e) => onWriteIntentChange(e.target.checked)}
-              className="size-3.5 accent-[var(--primary)]"
+              className="size-3.5 shrink-0 accent-[var(--primary)]"
             />
-            <span>{t`修改文件时自动创建隔离工作树`}</span>
+            <span>{inCopy ? t`这条对话已经在副本里改，放回去或丢掉以后才回到这个目录` : t`在副本里改，看过再放回这个目录`}</span>
           </label>
         </div>
       </Popover>

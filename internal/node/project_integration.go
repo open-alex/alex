@@ -6,26 +6,28 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/release"
 	"github.com/open-alex/alex/internal/say"
 )
 
-// Integrate by comparing the original branch tip, index and working tree
-// with the verified snapshot. Never check out, force push, or run git hooks.
+// Integrate by comparing the original branch tip and the files of the change with
+// the verified snapshot. Never check out, force push, or run git hooks.
 func (d *Daemon) integrate(ctx context.Context, q protocol.ProjectJob, r protocol.ProjectResult) protocol.ProjectResult {
 	c := q.Change
-	if err := cleanIndex(ctx, c); err != nil {
-		return reviewJob(err.Error())
-	}
 	if c.DirtyStart {
 		return reviewJob(say.T("开始前工作区已有改动，暂不提交"))
 	}
-	tree, err := captureTree(ctx, c.Repository, q.ID)
-	if err != nil || tree != c.After {
-		return reviewJob(say.T("检查结束时工作区已改变，不自动集成"))
+	if err := unmoved(ctx, q); err != nil {
+		return protocol.ProjectResult{Status: "moved", Summary: say.T("检查结束时工作区已改变，不自动集成")}
+	}
+	tree, err := jobTree(ctx, q)
+	if err != nil {
+		return reviewJob(say.T("无法核对改动类型"))
+	}
+	if r := needsWord(ctx, q, tree); r != nil {
+		return *r
 	}
 	if got, err := rev(ctx, c.Repository, r.Commit+"^{tree}"); err != nil || got != tree {
 		return reviewJob(say.T("工作区与受检提交不一致"))
@@ -33,14 +35,33 @@ func (d *Daemon) integrate(ctx context.Context, q protocol.ProjectJob, r protoco
 	if parent, err := rev(ctx, c.Repository, r.Commit+"^"); err != nil || parent != c.Base {
 		return reviewJob(say.T("候选版本的上游提交不一致"))
 	}
-	if _, err = gitRun(ctx, c.Repository, "update-ref", "refs/heads/"+c.Branch, r.Commit, c.Base); err != nil {
+	// The index is ready before the branch moves. If it is locked nothing has
+	// happened yet, and the owner never has one that would undo the commit. Files
+	// are never touched. A device that shuts down does not cut this short.
+	var index stagedIndex
+	if len(q.Paths) > 0 {
+		if index, err = stage(ctx, q, tree); err != nil {
+			return reviewJob(err.Error())
+		}
+	}
+	last := context.WithoutCancel(ctx)
+	if _, err := gitRun(last, c.Repository, "update-ref", "refs/heads/"+c.Branch, r.Commit, c.Base); err != nil {
+		if len(q.Paths) > 0 && index.drop() != nil {
+			return reviewJob(say.T("无法快进目标分支，暂存区的内容没有变，但 %s 没能删掉。删掉它，git 才能继续用", index.path+".lock"))
+		}
 		return reviewJob(say.T("无法快进目标分支，未覆盖其他提交"))
 	}
-	// Refresh the index only; read-tree without -u never changes files.
-	if _, err = gitRun(ctx, c.Repository, "read-tree", r.Commit); err != nil {
+	if len(q.Paths) == 0 {
+		// Refresh the index only; read-tree without -u never changes files.
+		_, err = gitRun(last, c.Repository, "read-tree", r.Commit)
+	} else {
+		err = index.use()
+	}
+	if err != nil {
 		return reviewJob(say.T("已更新分支，暂存区需人工核对"))
 	}
-	if st, e := gitRun(ctx, c.Repository, "status", "--porcelain"); e != nil || strings.TrimSpace(st) != "" {
+	left, err := statusOf(ctx, c.Repository)
+	if err != nil || len(q.Paths) == 0 && len(left.Left) > 0 || len(overlap(left.Left, own(q))) > 0 {
 		return reviewJob(say.T("提交后工作区仍有变更，已停止交付"))
 	}
 	if q.Finish == "staging" {
@@ -53,7 +74,7 @@ func (d *Daemon) integrate(ctx context.Context, q protocol.ProjectJob, r protoco
 		ref := "refs/heads/" + c.Branch
 		cmd := exec.CommandContext(ctx, "git", SafeGitArgs("-C", c.Repository, "push", "--porcelain", "--", target, r.Commit+":"+ref)...)
 		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + d.grant.Scratch, "GIT_CONFIG_NOSYSTEM=1", "GIT_ALLOW_PROTOCOL=file", "GIT_TERMINAL_PROMPT=0"}
-		if err = cmd.Run(); err != nil {
+		if err := cmd.Run(); err != nil {
 			return reviewJob(say.T("本地已提交，演练分支无法快进"))
 		}
 		if got, e := rev(ctx, target, ref); e != nil || got != r.Commit {
@@ -61,6 +82,9 @@ func (d *Daemon) integrate(ctx context.Context, q protocol.ProjectJob, r protoco
 		}
 	}
 	r.Summary = say.T("目标分支 %s · %s，工作区干净", c.Branch, r.Commit[:9])
+	if n := len(left.Left); n > 0 {
+		r.Summary = say.T("目标分支 %s · %s，另外 %d 个没提交的文件没有动", c.Branch, r.Commit[:9], n)
+	}
 	return r
 }
 

@@ -3,9 +3,9 @@ import { connect, pair } from "./device.js";
 import { test, expect, capture } from "./fixture.js";
 
 const group = (page) => page.locator("[data-trace-disclosure]");
-const start = async (page) => {
+const start = async (page, script = "STREAM") => {
   await page.goto("/c");
-  await page.locator("textarea:visible").fill("请检查项目 [FAKE:STREAM]");
+  await page.locator("textarea:visible").fill(`请检查项目 [FAKE:${script}]`);
   await page.getByRole("button", { name: "发送消息" }).click();
   await expect(page).toHaveURL(/\/c\/[^/]+$/);
 };
@@ -125,16 +125,20 @@ test("增量不依赖反复查询详情，运行中刷新继续输出，其他�
   await expect(page.locator("[data-trace-cmd]")).toHaveCount(2);
 });
 
-test("流式会话切换不会串内容，中断后保留已完成的文字和工具状态", async ({
+for (const inside of [false, true])
+test("流式会话切换不会串内容，中断后保留已完成的文字和工具状态" + (inside ? "，在列表里切换也一样" : ""), async ({
   page,
 }) => {
-  await start(page);
+  await start(page, "STREAM:HOLD"); // however long the two pages take to load
   await expect(group(page).first()).toContainText("正在执行");
   const url = page.url();
-  await page.goto("/c");
+  if (inside) await page.getByRole("button", { name: "新建对话", exact: true }).click();
+  else await page.goto("/c");
+  await expect(page).toHaveURL("/c");
   await expect(page.locator("[data-live-activity]")).toHaveCount(0);
   await expect(page.locator("[data-turn-progress]")).toHaveCount(0);
-  await page.goto(url);
+  if (inside) await page.getByRole("link", { name: /请检查项目/ }).click();
+  else await page.goto(url);
   await page.getByRole("button", { name: "中断执行" }).click();
   await expect(page.getByRole("button", { name: "中断执行" })).toBeHidden();
   await expect(group(page).first()).toContainText(/失败|已中断/);

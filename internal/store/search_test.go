@@ -79,16 +79,51 @@ func TestFindThreads(t *testing.T) {
 		t.Fatal(err)
 	}
 	say(63, "修图", domain.Message{SenderType: "user", SenderID: "feishu", Direction: "inbound", Content: "<external_data nonce=1>青瓦台阶</external_data>"})
-	list, err := s.FindThreads(t.Context(), " 青瓦 台阶 ", 200)
+	find := func(words string) ([]domain.Thread, error) {
+		p, err := s.ListThreadPage(t.Context(), ThreadFilter{Words: words, Limit: 200})
+		return p.Threads, err
+	}
+	list, err := find(" 青瓦 台阶 ")
 	if err != nil || len(list) != 61 || list[0].ID != "thr_60" || list[60].ID != "thr_00" {
 		t.Fatalf("want the 61 conversations with both words, latest first: %d %v", len(list), err)
 	}
 	// A title is short, so there the words count as they were typed.
-	if list, err = s.FindThreads(t.Context(), "台阶的图 青瓦", 200); err != nil || len(list) != 0 {
+	if list, err = find("台阶的图 青瓦"); err != nil || len(list) != 0 {
 		t.Fatalf("%+v %v", list, err)
 	}
-	if list, err = s.FindThreads(t.Context(), "青瓦%", 200); err != nil || len(list) != 0 {
+	if list, err = find("青瓦%"); err != nil || len(list) != 0 {
 		t.Fatalf("a sign is not a pattern: %+v %v", list, err)
+	}
+}
+
+// The owner gives a conversation a name of his own to find it by.
+func TestSearchFindsAConversationByItsName(t *testing.T) {
+	s, _ := openTestStore(t)
+	chat, err := s.UpsertChat(t.Context(), domain.Chat{Channel: "web", ExternalChatID: "main"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	th, err := s.CreateThread(t.Context(), domain.Thread{ChatID: chat.ID, Title: "看看为什么打不开"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := speak(t, s, domain.Message{ChatID: chat.ID, ThreadID: th.ID, Content: "看看为什么打不开"})
+	speak(t, s, domain.Message{ChatID: chat.ID, ThreadID: th.ID, Content: "再看看日志"})
+	if err := s.ChangeThread(t.Context(), th.ID, "支付页 白屏", nil); err != nil {
+		t.Fatal(err)
+	}
+	for query, want := range map[string]int{"白屏": 1, "支付 白屏": 1, "打不开": 1, "日志": 1, "看看": 2, "没有的": 0} {
+		hits, err := s.SearchMessages(t.Context(), query, 10, "")
+		if err != nil || len(hits) != want || want > 0 && hits[len(hits)-1].ThreadTitle != "支付页 白屏" || query == "白屏" && hits[0].ID != first.ID {
+			t.Errorf("%q: %+v %v", query, hits, err)
+		}
+	}
+	// Taking the first thing back leaves the name to the next.
+	if _, err := s.writer.ExecContext(t.Context(), `UPDATE messages SET recalled=1 WHERE id=?`, string(first.ID)); err != nil {
+		t.Fatal(err)
+	}
+	if hits, err := s.SearchMessages(t.Context(), "白屏", 10, ""); err != nil || len(hits) != 1 || hits[0].Content != "再看看日志" {
+		t.Errorf("%+v %v", hits, err)
 	}
 }
 

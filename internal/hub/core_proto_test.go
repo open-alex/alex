@@ -212,6 +212,10 @@ func TestMCPGatewayRemoteFSAndDaemonEndToEnd(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		waitForCondition(t, 20*time.Second, func() bool { // tools are used by an executor that is at work
+			now, err := h.store.GetSession(ctx, s.ID)
+			return err == nil && now.CLISessionRef != ""
+		}, "the turn never began")
 	}
 	dispatch(sess)
 	// Write via remote Node RPC (execute directly since default policy is ask).

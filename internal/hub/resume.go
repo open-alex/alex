@@ -59,8 +59,12 @@ func takeOpening(ctx context.Context, h *Hub, ev protocol.NodeEventParams, sess 
 		WorktreePath   string                 `json:"worktree_path"`
 		WorkDir        string                 `json:"work_dir"`
 		PermissionMode *domain.PermissionMode `json:"permission_mode"`
+		Notice         string                 `json:"notice"` // for the owner, about the files there
 	}
 	_ = json.Unmarshal(ev.Payload, &p)
+	if p.Notice != "" {
+		sayFiles(ctx, h, sess, p.Notice)
+	}
 	if err := h.store.SessionOpened(ctx, sess.ID, p.CLISessionRef, p.CLIResumeCmd, p.WorktreePath); err != nil || p.CLISessionRef == "" {
 		return err
 	}

@@ -97,7 +97,7 @@ func (d *Daemon) aboutOwnDir(p protocol.DispatchCommandParams, cwd string) strin
 	if p.ResumeRef != "" || p.PermissionMode == domain.PermPlan || filepath.Dir(cwd) != d.ownRoot() {
 		return ""
 	}
-	text := "\n[这条对话的目录] 用户没有指定目录。当前目录 " + cwd + " 只归这条对话用"
+	text := "[这条对话的目录] 用户没有指定目录。当前目录 " + cwd + " 只归这条对话用"
 	if d.grant != nil && p.Harness == domain.HarnessCC { // it can change nothing, and look nowhere else
 		return text + "。"
 	}

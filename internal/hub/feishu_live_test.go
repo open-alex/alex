@@ -446,7 +446,7 @@ func setupFeishuHubWithDispatch(t *testing.T, mock *mockFeishuOpenAPI, showProce
 			var msg protocol.WireMessage
 			known := json.Unmarshal(raw, &msg) == nil
 			var answer any
-			if known && (msg.Method == protocol.MethodSteerTurn || msg.Method == protocol.MethodNodeGitListRefs) { // the page waits for these
+			if known && msg.Method == protocol.MethodSteerTurn { // the page waits for this
 				answer = map[string]bool{"ok": true}
 			} else if known && msg.Method == protocol.MethodNodeRefreshCatalog { // nothing has changed
 				as, _ := h.store.GetNode(r.Context(), "nod_test")

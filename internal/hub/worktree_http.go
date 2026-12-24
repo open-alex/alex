@@ -3,16 +3,15 @@ package hub
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/node"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/say"
 )
 
 // ToolRunSummary matches the Web ADE ToolRunSummaryBar REST contract.
@@ -36,19 +35,9 @@ type ToolRunSummary struct {
 	CompletedAt    string `json:"completed_at,omitempty"`
 }
 
-// WorktreeStatus names the directory of its own a conversation works in.
-type WorktreeStatus struct {
-	Branch       string `json:"branch"`
-	NodeName     string `json:"node_name,omitempty"`
-	WorktreePath string `json:"worktree_path"`
-	RepoRoot     string `json:"repo_root"`
-}
-
 // ThreadExtras bundles optional fields appended to GET /api/v1/threads/{id}.
 type ThreadExtras struct {
 	ToolRuns []ToolRunSummary `json:"tool_runs"`
-	Worktree *WorktreeStatus  `json:"worktree"`
-	UndoRefs []string         `json:"undo_refs"`
 }
 
 type worktreeDiffResp struct {
@@ -62,6 +51,20 @@ type worktreeDiffResp struct {
 	RepoRoot     string                  `json:"repo_root"`
 	Isolated     bool                    `json:"isolated"`
 	Clipped      bool                    `json:"clipped"`
+	CanUndo      bool                    `json:"can_undo"`
+	UndoNote     string                  `json:"undo_note,omitempty"`
+	Ignored      []string                `json:"ignored,omitempty"`
+	IgnoredKey   string                  `json:"ignored_key,omitempty"`
+	Losses       []string                `json:"losses,omitempty"`
+	LossesKey    string                  `json:"losses_key,omitempty"`
+	Whole        bool                    `json:"whole"`
+	Shared       bool                    `json:"shared,omitempty"`
+	Goes         int                     `json:"goes"`
+	Both         []string                `json:"both,omitempty"`
+	Clash        []string                `json:"clash,omitempty"`
+	Why          map[string]string       `json:"why,omitempty"`
+	Less         []string                `json:"less,omitempty"`
+	Key          string                  `json:"key,omitempty"`
 }
 
 var (
@@ -104,6 +107,7 @@ func (h *Hub) findWorktreeForSession(ctx context.Context, sess domain.Session) (
 	if !h.isLocalNode(ctx, sess.NodeID) {
 		return node.WorktreeRecord{}, os.ErrNotExist
 	}
+	journal := "" // any of them leads to all the turns on this machine
 	if h.cfg.HomeDir != "" {
 		nodesDir := filepath.Join(h.cfg.HomeDir, "nodes")
 		if entries, err := os.ReadDir(nodesDir); err == nil {
@@ -115,6 +119,7 @@ func (h *Hub) findWorktreeForSession(ctx context.Context, sess domain.Session) (
 				if _, sErr := os.Stat(jp); sErr != nil {
 					continue
 				}
+				journal = jp
 				recs, lErr := node.ListJournalWorktrees(ctx, jp, e.Name())
 				if lErr != nil {
 					continue
@@ -129,16 +134,15 @@ func (h *Hub) findWorktreeForSession(ctx context.Context, sess domain.Session) (
 	}
 	if sess.WorktreePath != "" {
 		if _, err := os.Stat(sess.WorktreePath); err == nil {
-			repoRoot := sess.CWD
-			if repoRoot == "" {
-				if root, ok := node.ProbeGitRoot(ctx, sess.WorktreePath); ok {
-					repoRoot = root
-				}
+			repoRoot, ok := node.ProbeGitRoot(ctx, sess.CWD) // he may have chosen a directory in there
+			if !ok || !filepath.IsAbs(sess.CWD) {
+				return node.WorktreeRecord{}, os.ErrNotExist
 			}
 			return node.WorktreeRecord{
 				SessionID:    string(sess.ID),
 				WorktreePath: sess.WorktreePath,
 				RepoRoot:     repoRoot,
+				JournalPath:  journal,
 				Exists:       true,
 			}, nil
 		}
@@ -157,8 +161,8 @@ func (h *Hub) isLocalNode(ctx context.Context, nodeID domain.NodeID) bool {
 	return n.Labels["local"] == "true" || n.Name == "local"
 }
 
-// BuildThreadExtras returns persisted tool_runs (falling back to in-memory),
-// worktree status, and undo_refs for GET /api/v1/threads/{id}.
+// BuildThreadExtras returns persisted tool_runs (falling back to in-memory) for
+// GET /api/v1/threads/{id}.
 func (h *Hub) BuildThreadExtras(ctx context.Context, sess domain.Session) ThreadExtras {
 	var runs []ToolRunSummary
 	if dbRuns, err := h.store.ListToolRunsByThread(ctx, sess.ThreadID, 200); err == nil && len(dbRuns) > 0 {
@@ -194,44 +198,7 @@ func (h *Hub) BuildThreadExtras(ctx context.Context, sess domain.Session) Thread
 	} else {
 		runs = listToolRuns(sess.ID)
 	}
-	extras := ThreadExtras{
-		ToolRuns: runs,
-		UndoRefs: []string{},
-	}
-	// The page shows an answer once this is back. What changed is asked for on
-	// its own, as reading that takes seconds in a large repository.
-	if rec, err := h.findWorktreeForSession(ctx, sess); err == nil {
-		branch, nodeName := node.WorktreeBranch(ctx, rec.WorktreePath), rec.Node
-		if nodeName == "" {
-			if n, nErr := h.store.GetNode(ctx, sess.NodeID); nErr == nil {
-				nodeName = n.Name
-			}
-		}
-		if branch != "" {
-			extras.Worktree = &WorktreeStatus{Branch: branch, NodeName: nodeName, WorktreePath: rec.WorktreePath, RepoRoot: rec.RepoRoot}
-		}
-	}
-	targetDir := sess.WorktreePath
-	if targetDir == "" {
-		targetDir = sess.CWD
-	}
-	if targetDir != "" {
-		if h.isLocalNode(ctx, sess.NodeID) {
-			if _, err := os.Stat(targetDir); err == nil {
-				if refs, rErr := node.ListTurnRefs(ctx, targetDir, string(sess.ID)); rErr == nil && len(refs) > 0 {
-					extras.UndoRefs = refs
-				}
-			}
-		} else if h.nodes != nil && h.nodes.IsOnline(sess.NodeID) {
-			if refs, rErr := h.nodes.ListTurnRefs(ctx, sess.NodeID, protocol.NodeGitListRefsParams{
-				SessionID: sess.ID,
-				Dir:       targetDir,
-			}); rErr == nil && len(refs) > 0 {
-				extras.UndoRefs = refs
-			}
-		}
-	}
-	return extras
+	return ThreadExtras{ToolRuns: runs}
 }
 
 // HandleSessionWorktreeDiff serves GET /api/v1/sessions/{id}/worktree/diff.
@@ -245,7 +212,11 @@ func (h *Hub) HandleSessionWorktreeDiff(w http.ResponseWriter, r *http.Request, 
 		http.Error(w, "session not found", http.StatusNotFound)
 		return
 	}
-	diff, err := changesOf(r.Context(), h, sess)
+	of := r.URL.Query().Get("of")
+	if of != protocol.LastTurn {
+		of = protocol.AllTurns
+	}
+	diff, err := changesOf(r.Context(), h, sess, of)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
@@ -265,6 +236,20 @@ func (h *Hub) HandleSessionWorktreeDiff(w http.ResponseWriter, r *http.Request, 
 		RepoRoot:     diff.RepoRoot,
 		Isolated:     diff.Isolated,
 		Clipped:      diff.Clipped,
+		CanUndo:      diff.CanUndo,
+		UndoNote:     diff.UndoNote,
+		Ignored:      diff.Ignored,
+		IgnoredKey:   diff.IgnoredKey,
+		Losses:       diff.Losses,
+		LossesKey:    diff.LossesKey,
+		Whole:        diff.Whole,
+		Shared:       diff.Shared,
+		Goes:         diff.Goes,
+		Both:         diff.Both,
+		Clash:        diff.Clash,
+		Why:          diff.Why,
+		Less:         diff.Less,
+		Key:          diff.Key,
 	})
 }
 
@@ -275,7 +260,8 @@ func (h *Hub) HandleSessionWorktreeMerge(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	var body struct {
-		Keep bool `json:"keep"`
+		Keep   bool   `json:"keep"`
+		Agreed string `json:"agreed"` // the key of the changes he saw
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
 	sess, err := h.store.GetSession(r.Context(), sessionID)
@@ -283,26 +269,22 @@ func (h *Hub) HandleSessionWorktreeMerge(w http.ResponseWriter, r *http.Request,
 		http.Error(w, "session not found", http.StatusNotFound)
 		return
 	}
-	rec, err := h.findWorktreeForSession(r.Context(), sess)
-	if err != nil {
-		http.Error(w, "worktree not found for session", http.StatusNotFound)
+	if !h.AtRest(r.Context(), sess.ThreadID) {
+		http.Error(w, say.T("这条对话还在做，先停下它再放回去"), http.StatusConflict)
 		return
 	}
-	branch := node.WorktreeBranch(r.Context(), rec.WorktreePath)
-	res, err := node.MergeWorktree(r.Context(), rec, body.Keep)
+	res, err := putBack(r.Context(), h, sess, protocol.TurnUndoRequest{SessionID: sess.ID, Keep: body.Keep, Agreed: body.Agreed})
 	if err != nil {
-		writeJSON(w, http.StatusConflict, map[string]any{
-			"merged":  false,
-			"branch":  branch,
-			"message": err.Error(),
-		})
+		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"merged":        true,
-		"branch":        branch,
-		"merged_commit": res.MergedCommit,
-		"cleaned":       res.Cleaned,
+		"merged":  len(res.Left) == 0,
+		"message": cameBack(res),
+		"cleaned": res.Cleaned,
+		"files":   res.Files,
+		"less":    res.Less,
+		"left":    res.Left,
 	})
 }
 
@@ -313,7 +295,8 @@ func (h *Hub) HandleSessionWorktreeClean(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	var body struct {
-		Force bool `json:"force"`
+		Force  bool   `json:"force"`
+		Agreed string `json:"agreed"` // by force the losses_key, otherwise the ignored_key
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
 	sess, err := h.store.GetSession(r.Context(), sessionID)
@@ -321,96 +304,43 @@ func (h *Hub) HandleSessionWorktreeClean(w http.ResponseWriter, r *http.Request,
 		http.Error(w, "session not found", http.StatusNotFound)
 		return
 	}
-	rec, err := h.findWorktreeForSession(r.Context(), sess)
-	if err != nil {
-		http.Error(w, "worktree not found for session", http.StatusNotFound)
+	if !h.AtRest(r.Context(), sess.ThreadID) {
+		http.Error(w, say.T("这条对话还在做，先停下它再清理"), http.StatusConflict)
 		return
 	}
-	branch := node.WorktreeBranch(r.Context(), rec.WorktreePath)
-	if err := node.CleanWorktree(r.Context(), rec, body.Force); err != nil {
-		status := http.StatusInternalServerError
-		if strings.Contains(err.Error(), "uncommitted changes") {
-			status = http.StatusConflict
-		}
-		writeJSON(w, status, map[string]any{
-			"cleaned": false,
-			"branch":  branch,
-			"message": err.Error(),
-		})
+	if err := dropCopy(r.Context(), h, sess, protocol.TurnUndoRequest{SessionID: sess.ID, Force: body.Force, Agreed: body.Agreed}); err != nil {
+		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"cleaned": true,
-		"branch":  branch,
-	})
+	writeJSON(w, http.StatusOK, map[string]any{"cleaned": true})
 }
 
-// HandleSessionUndo serves POST /api/v1/sessions/{id}/undo.
+// HandleSessionUndo serves /api/v1/sessions/{id}/undo: GET says what it would
+// come to, POST does it for the turn named there.
 func (h *Hub) HandleSessionUndo(w http.ResponseWriter, r *http.Request, sessionID domain.SessionID) {
-	if r.Method != http.MethodPost {
+	var body struct {
+		Turn string `json:"turn"`
+	}
+	switch r.Method {
+	case http.MethodGet:
+	case http.MethodPost:
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Turn == "" {
+			http.Error(w, say.T("请先看过要改回哪些文件，再确认撤销"), http.StatusBadRequest)
+			return
+		}
+	default:
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	var body struct {
-		Ref   string `json:"ref"`
-		Force bool   `json:"force"`
-	}
-	_ = json.NewDecoder(r.Body).Decode(&body)
 	sess, err := h.store.GetSession(r.Context(), sessionID)
 	if err != nil {
 		http.Error(w, "session not found", http.StatusNotFound)
 		return
 	}
-	targetDir := sess.WorktreePath
-	if targetDir == "" {
-		targetDir = sess.CWD
-	}
-	if targetDir == "" {
-		http.Error(w, "session has no workdir bound", http.StatusBadRequest)
-		return
-	}
-	if h.isLocalNode(r.Context(), sess.NodeID) {
-		if _, statErr := os.Stat(targetDir); statErr == nil {
-			res, uErr := node.UndoTurn(r.Context(), targetDir, string(sess.ID), body.Ref, body.Force)
-			if uErr != nil {
-				status := http.StatusBadRequest
-				if errors.Is(uErr, node.ErrUndoDirtyWorktree) {
-					status = http.StatusConflict
-				}
-				writeJSON(w, status, map[string]any{
-					"error":        uErr.Error(),
-					"diff_summary": res.Summary,
-					"restored_ref": res.RestoredRef,
-				})
-				return
-			}
-			writeJSON(w, http.StatusOK, map[string]any{
-				"restored_ref": res.RestoredRef,
-				"turn_index":   res.TurnIndex,
-			})
-			return
-		}
-	}
-	if h.nodes == nil || !h.nodes.IsOnline(sess.NodeID) {
-		http.Error(w, "target node offline", http.StatusBadGateway)
-		return
-	}
-	rpcRes, err := h.nodes.UndoTurn(r.Context(), sess.NodeID, protocol.NodeGitUndoParams{
-		SessionID: sess.ID,
-		Dir:       targetDir,
-		Ref:       body.Ref,
-		Force:     body.Force,
-	})
+	done, err := undoTurn(r.Context(), h, sess, body.Turn)
 	if err != nil {
-		status := http.StatusBadRequest
-		if strings.Contains(err.Error(), "uncommitted external modifications") {
-			status = http.StatusConflict
-		}
-		writeJSON(w, status, map[string]any{"error": err.Error()})
+		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"restored_ref": rpcRes.RestoredRef,
-		"turn_index":   rpcRes.TurnIndex,
-	})
+	writeJSON(w, http.StatusOK, done)
 }

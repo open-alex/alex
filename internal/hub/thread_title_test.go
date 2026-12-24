@@ -301,8 +301,8 @@ func TestNothingIsCalledByWhatHeTookBack(t *testing.T) {
 			if err != nil || th.Title != c.want && (c.want != "" || !strings.HasPrefix(th.Title, "已撤回 · ")) {
 				t.Errorf("called %q, %v", th.Title, err)
 			}
-			for _, path := range []string{"/api/v1/threads", "/api/v1/threads?find=778899", "/api/v1/threads/" + string(id)} {
-				if w := webCall(t, h, "GET", path, nil, nil); w.Code != 200 || strings.Contains(w.Body.String(), "密码是") || strings.Contains(path, "find") && strings.Contains(w.Body.String(), string(id)) {
+			for _, path := range []string{"/api/v1/threads", "/api/v1/threads?q=778899", "/api/v1/threads/" + string(id)} {
+				if w := webCall(t, h, "GET", path, nil, nil); w.Code != 200 || strings.Contains(w.Body.String(), "密码是") || strings.Contains(path, "q=") && strings.Contains(w.Body.String(), string(id)) {
 					t.Errorf("%s: %d %s", path, w.Code, w.Body)
 				}
 			}

@@ -108,6 +108,10 @@ func giveUp(ctx context.Context, h *Hub, sess domain.Session, d store.Delivery, 
 		state = "left" // it is done again, so its end changes nothing any more
 	}
 	_ = h.store.SettleDelivery(ctx, d.Item.ID, sess.ID, state)
+	// Its own ending names it. The next one in this conversation is not of it.
+	h.mu.Lock()
+	delete(h.missionInFlight, sess.ID)
+	h.mu.Unlock()
 	if c, err := h.store.Control(ctx, d.Item.MissionID); err == nil && c.Reminder {
 		h.settleIdleTurn(ctx, d.Item.MissionID, c) // or it would keep the owner from talking
 	}
@@ -158,6 +162,7 @@ func (h *Hub) reconcileSingleOrphan(ctx context.Context, sess domain.Session, re
 			Content:    content,
 		})
 		closeFeishuTurn(ctx, h, th.ID, sess.ID, "", say.T(feishuResultUnknown), say.T(feishuGroupResultUnknown))
+		noteLost(ctx, h, th, sess)
 	}
 	voidApprovals(ctx, h, sess.ID, domain.SessionOutcomeUnknown, void)
 	h.bus.Publish("session.reconciled", map[string]any{

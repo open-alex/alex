@@ -25,7 +25,6 @@ import (
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/sag2"
 	"github.com/open-alex/alex/internal/say"
-
 	"github.com/open-alex/alex/internal/store"
 	"github.com/open-alex/alex/internal/version"
 	"github.com/open-alex/alex/internal/webui"
@@ -129,6 +128,7 @@ func New(st *store.Store, vault *store.Vault, cfg Config) *Hub {
 	h.gateway.recordTool = h.recordGatewayTool
 	h.feishuLive = newFeishuLiveManager(h)
 	h.nodes = NewNodeHub(st, h.gateway, h.slots, h.processNodeEvent)
+	h.nodes.clock = h.now
 	h.nodes.SetOnNodeChange(func(ctx context.Context, nodeID domain.NodeID, online bool) {
 		if online {
 			h.circuit.ResetNode(nodeID)
@@ -638,6 +638,14 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	if err != nil {
 		return SendResult{}, err
 	}
+	copies, err := h.store.CopiesOfThread(ctx, req.ThreadID)
+	if err != nil {
+		return SendResult{}, err
+	}
+	place, err := copyFor(copies, domain.Session{NodeID: node.ID, PermissionMode: req.PermissionMode, CWD: cwd}, req.WriteIntent, exclusiveKey == "")
+	if err != nil {
+		return SendResult{}, err
+	}
 	fresh = cmp.Or(fresh, req.reading.first(priorSess))
 	if req.ThreadID == "" {
 		th, err = h.store.CreateThread(ctx, domain.Thread{
@@ -755,6 +763,9 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	if err != nil {
 		return SendResult{}, err
 	}
+	if place.apart && priorSess != nil {
+		fresh = cmp.Or(fresh, say.T("你要这件事在副本里改"))
+	}
 	if req.adding != nil {
 		if priorSess == nil || fresh != "" || whyOther(*priorSess, next) != "" {
 			return SendResult{}, errNextTurn
@@ -828,15 +839,17 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	if exclusiveKey == "" && cwd != "." && req.PermissionMode != domain.PermPlan {
 		// A resumed native process cannot be moved to another checkout.
 		// Reserve the original checkout or queue behind its existing writer.
-		if reuseExisting && sess.WorktreePath != "" {
-			exclusiveKey = WorkdirLockKey(node.ID, sess.WorktreePath)
-		} else if len(set) > 0 && !reuseExisting {
+		if place.dir != "" {
+			exclusiveKey = WorkdirLockKey(node.ID, place.dir)
+		} else if place.apart || len(set) > 0 && !reuseExisting {
 			wtMode = "auto"
 		} else {
 			exclusiveKey = wdKey
 		}
 	}
-	set[snap.SessionID] = struct{}{}
+	if wtMode == "none" && place.dir == "" { // who works in a copy keeps nobody from the directory itself
+		set[snap.SessionID] = struct{}{}
+	}
 	h.mu.Unlock()
 	if !reuseExisting {
 		var from domain.SessionID
@@ -854,6 +867,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 			HandoffFromSessionID: from,
 			PermissionMode:       req.PermissionMode,
 			CWD:                  cwd,
+			WorktreePath:         place.dir,
 			ScopeRoots:           scopes,
 			Status:               domain.SessionStarting,
 			PrefixHash:           snap.PrefixHash,
@@ -930,6 +944,8 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		WorktreeMode:   wtMode,
 		ResumeRef:      sess.CLISessionRef,
 		EarlierSession: earlierHere(ctx, h, sess),
+		Follows:        place.from,
+		Copy:           place.dir,
 		PrefixBlock:    snap.SystemText,
 		LedgerBlock:    deltaBlock,
 		UserPrompt:     req.modelPrompt,

@@ -449,6 +449,7 @@ function DeliveryStatus({ data }: { data: MissionDetail }) {
       )}
       {!!delivery?.open_tasks && <p>{t`${delivery.open_tasks} 个子任务未完成`}</p>}
       {!!delivery?.unchecked && <p>{t`${delivery.unchecked} 条验收条件未勾选`}</p>}
+      {delivery?.leftover && <p>{delivery.leftover}</p>}
     </section>
   );
 }
@@ -489,7 +490,6 @@ function Work({
       ? wait.title
       : t.Title;
   const last = history[0];
-  const unfinished = data.delivery?.unfinished;
 
   const [section, setSection] = useState(0);
   const [full, setFull] = useState(false);
@@ -510,6 +510,11 @@ function Work({
   const criteria = latest?.Milestones || [];
   const [optimistic, setOptimistic] = useState<number[] | null>(null);
   const checked = optimistic ?? w.checked;
+  // What is not committed was shown to the owner in this state of the goal. In
+  // another one he has to be told anew.
+  const [leave, setLeave] = useState<string>();
+  const delivery = data.delivery;
+  const leaving = !!leave && leave === delivery?.generation;
   const change = useMutation({
     onSettled: () => setOptimistic(null),
     mutationFn: (patch: Parameters<typeof api.changeMission>[2]) =>
@@ -937,25 +942,37 @@ function Work({
                     <p className={small}>{t`未单列验收条件，请根据目标核对结果。可在「调整目标」中补充。`}</p>
                   )}
                   {m.Status === "active" && (
-                    <div className="flex flex-wrap items-center justify-end gap-3">
-                      {unfinished && <span className={small}>{unfinished}</span>}
+                    <div className="flex flex-wrap items-center justify-end gap-2">
+                      {(delivery?.unfinished || leaving) && (
+                        <p className={small + " min-w-0 flex-1"}>
+                          {leaving
+                            ? t`${delivery?.leftover ?? ""}。算做完以后它们留在设备上不动，不会检查也不会提交。`
+                            : t`${delivery?.unfinished ?? ""}。等有了结果再确认做完。`}
+                        </p>
+                      )}
                       <Button
                         size="sm"
                         variant="secondary"
                         icon={<CheckCircle2 size={15} />}
                         disabled={
                           disabled ||
-                          !!unfinished ||
                           change.isPending ||
+                          !!delivery?.unfinished ||
                           checked.length !== criteria.length
                         }
-                        onClick={() =>
-                          change.mutate({
-                            action: "complete",
-                            checked,
-                          })
-                        }
-                      >{t`验收并完成`}</Button>
+                        onClick={() => {
+                          if (delivery?.leftover && !leaving)
+                            setLeave(delivery.generation);
+                          else
+                            change.mutate({
+                              action: "complete",
+                              checked,
+                              leave: leaving ? leave : undefined,
+                            });
+                        }}
+                      >
+                        {leaving ? t`留下这些文件，算做完` : t`验收并完成`}
+                      </Button>
                     </div>
                   )}
                 </div>

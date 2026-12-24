@@ -61,7 +61,7 @@ func TestFailedCheckGoesOnFromEverywhere(t *testing.T) {
 				t.Fatalf("observe=%q prompt=%q ledger=%q", cmd.ObserveRepo, cmd.UserPrompt, cmd.LedgerBlock)
 			}
 			c := controlOf(t, h, tid)
-			if c.Phase != "repairing" || c.Asked || c.Attempt != 0 || c.Job == nil || c.Job.Change != was.Job.Change {
+			if c.Phase != "working" || c.Asked || c.Attempt != 0 || c.Job == nil || c.Job.Change != was.Job.Change || c.Uncommitted.Hold != store.HoldFailed {
 				t.Fatalf("the change is lost: %+v", c)
 			}
 			if lanes, _ := placed(t, h, ofMission(mustThread(t, h, tid).MissionID)); len(lanes) != 1 || lanes[0] != "正在做" {

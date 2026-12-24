@@ -478,7 +478,8 @@ func TestAChangeIsCheckedWhileOthersWait(t *testing.T) {
 			t.Fatal(err)
 		}
 		c, err := h.store.ChangeControl(t.Context(), m.ID, store.ControlChange{Now: h.now(), State: store.MissionControl{Revision: 1, Phase: "checking", Node: "nod_test", CWD: hostedRepo,
-			Job: &protocol.ProjectJob{ID: "job", Step: "check", Check: "regression", Finish: "commit", Change: protocol.ProjectChange{Branch: "main"}}}})
+			Uncommitted: &store.Uncommitted{Node: "nod_test", Change: protocol.ProjectChange{Repository: hostedRepo, Branch: "main"}},
+			Job:         &protocol.ProjectJob{ID: "job", Step: "check", Check: "regression", Finish: "commit", Change: protocol.ProjectChange{Branch: "main"}}}})
 		if err != nil {
 			t.Fatal(err)
 		}

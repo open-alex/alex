@@ -13,13 +13,9 @@ import (
 // and the rest shows private messages and groups. Others see how it is set up
 // and whether it is connected.
 func feishuRoutes(h *Hub, mux *http.ServeMux) {
-	isOwner := func(r *http.Request) bool {
-		who, err := h.ResolveRequestPrincipal(r.Context(), r)
-		return err == nil && who.Role == RoleOwner
-	}
 	handle := func(path string, next http.HandlerFunc) {
 		mux.HandleFunc("/api/v1/channels/feishu/"+path, func(w http.ResponseWriter, r *http.Request) {
-			if public := r.Method == http.MethodGet && (path == "config" || path == "status"); !public && !isOwner(r) {
+			if public := r.Method == http.MethodGet && (path == "config" || path == "status"); !public && !isOwner(h, r) {
 				http.Error(w, say.T("飞书渠道只有本人能管理"), http.StatusForbidden)
 				return
 			}
@@ -134,7 +130,7 @@ func feishuRoutes(h *Hub, mux *http.ServeMux) {
 			return
 		}
 		st := h.FeishuStatus(r.Context())
-		if isOwner(r) {
+		if isOwner(h, r) {
 			st.RefusedDM = refusedFeishuDM(h, h.GetFeishuConfig(r.Context()))
 		}
 		writeJSON(w, http.StatusOK, st)

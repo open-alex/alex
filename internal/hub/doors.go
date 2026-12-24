@@ -129,6 +129,7 @@ var doors = map[string]door{
 	// what belongs to whoever began it
 	"POST /api/v1/approvals/{approval}/resolve":      {who: theOwnersPage, say: approvalIsHis},
 	"POST /api/v1/missions/{goal}/revise":            {who: whoseItIs, say: notYourGoal},
+	"PATCH /api/v1/threads/{thread}":                 {who: whoseItIs, say: threadIsHis},
 	"POST /api/v1/threads/{thread}/interrupt":        {who: whoseItIs, say: threadIsHis},
 	"POST /api/v1/threads/{thread}/detach":           {who: whoseItIs, say: threadIsHis},
 	"POST /api/v1/sessions/{session}/detach":         {who: whoseItIs, say: threadIsHis}, // also the device it is on, see fromItsDevice

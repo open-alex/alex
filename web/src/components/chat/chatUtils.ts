@@ -1,6 +1,6 @@
 import { locale } from "@/i18n";
 import { t } from "@lingui/core/macro";
-import type { ApprovalInfo, ThreadInfo, ToolRunSummary } from "@/api/client";
+import type { ApprovalInfo, ThreadInfo, ToolRunSummary, WorktreeDiffResponse } from "@/api/client";
 import { stripAlexDelta } from "@/components/brand/ProductLogo";
 
 /** Strips <alex_delta> blocks, stray inline markdown backticks & formatting noise from titles. */
@@ -56,30 +56,20 @@ export interface ThreadGroup {
   items: ThreadInfo[];
 }
 
+/** 今天、昨天、最近 7 天，再往前按月。传进来的要从新到旧。 */
 export function groupThreadsByRecency(threads: ThreadInfo[]): ThreadGroup[] {
-  const running: ThreadInfo[] = [];
-  const today: ThreadInfo[] = [];
-  const earlier: ThreadInfo[] = [];
   const now = new Date();
-  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-
-  for (const th of threads) {
-    if (th.Status === "running" || th.Status === "waiting_approval") {
-      running.push(th);
-      continue;
-    }
-    const ts = Date.parse(th.UpdatedAt || th.CreatedAt || "");
-    if (!Number.isNaN(ts) && ts >= startOfToday) {
-      today.push(th);
-    } else {
-      earlier.push(th);
-    }
-  }
-
+  const midnight = (daysAgo: number) => new Date(now.getFullYear(), now.getMonth(), now.getDate() - daysAgo).getTime();
+  const near: [number, string][] = [[midnight(0), t`今天`], [midnight(1), t`昨天`], [midnight(6), t`最近 7 天`]];
   const out: ThreadGroup[] = [];
-  if (running.length > 0) out.push({ label: t`进行中`, items: running });
-  if (today.length > 0) out.push({ label: t`今天`, items: today });
-  if (earlier.length > 0) out.push({ label: t`更早`, items: earlier });
+  for (const th of threads) {
+    const at = new Date(th.UpdatedAt || th.CreatedAt);
+    const label =
+      near.find(([from]) => at.getTime() >= from)?.[1] ??
+      at.toLocaleDateString(locale, { month: "long", year: at.getFullYear() === now.getFullYear() ? undefined : "numeric" });
+    if (out.at(-1)?.label === label) out.at(-1)!.items.push(th);
+    else out.push({ label, items: [th] });
+  }
   return out;
 }
 
@@ -303,6 +293,15 @@ export interface HumanizedTool {
   shortTarget: string;
 }
 
+/** 同意的是看过的哪一份清单。旧版本的设备只认其中被忽略的那部分。 */
+export const agreesTo = (diff?: WorktreeDiffResponse) => diff?.key ?? diff?.ignored_key;
+
+/** 副本里还有没回到你目录里的东西，放得回去的和放不回去的都算。 */
+export const awaitsReturn = (diff?: WorktreeDiffResponse) => !!diff && (diff.files.length > 0 || !!diff.ahead_count || !!diff.clash?.length);
+
+/** 文件都已经在你的目录里，副本里只剩提交。提交不带过来，所以这时没有什么会再放回去。 */
+export const onlyCommits = (diff?: WorktreeDiffResponse) => !!diff?.ahead_count && diff.files.length === 0 && !diff.clash?.length;
+
 export function cleanFileBasename(path?: string): string {
   if (!path) return "";
   const clean = path.replace(/\\/g, "/").trim();
@@ -501,7 +500,7 @@ export function statusLabelZh(status?: string): string {
     case "completed":
       return t`已完成`;
     case "failed":
-      return t`失败`;
+      return t`没做完`;
     case "interrupted":
       return t`已停止`;
     case "outcome_unknown":

@@ -375,7 +375,7 @@ func moreToCome(ctx context.Context, h *Hub, a store.Awaited) (more, since bool,
 	for _, r := range c.Evidence {
 		since = since || r.At.After(a.Ended)
 	}
-	more = m.Status == domain.MissionActive && !controlHeld(c, h.now()) && (c.Job != nil && c.Phase == "working" || slices.Contains([]string{"checking", "repairing", "closing"}, c.Phase))
+	more = m.Status == domain.MissionActive && !controlHeld(h, c) && (c.Phase == "repairing" || c.Uncommitted.Open() && !c.Held())
 	return more, since, nil
 }
 

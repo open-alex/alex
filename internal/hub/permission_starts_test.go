@@ -230,7 +230,7 @@ func startsOfTurns() []startOfTurn {
 				tell(w.T, w.h, id, words, picks(picked))
 				return w.next()
 			}},
-		{"an answer to work that goes on meanwhile", there, []string{"tellRunning"}, anyTier,
+		{"an answer to work that goes on meanwhile", there, nil, anyTier,
 			func(w *tierDesk, id domain.ThreadID, _, words string, picked domain.PermissionMode) protocol.DispatchCommandParams {
 				cmd := w.asksOwner(id)
 				w.asksMeanwhile(id)
@@ -241,6 +241,16 @@ func startsOfTurns() []startOfTurn {
 					w.mac.killed(cmd)
 				} else {
 					w.mac.done(cmd)
+				}
+				return w.next()
+			}},
+		{"an answer on the page of a goal", there, []string{"answerControl"}, nil,
+			func(w *tierDesk, id domain.ThreadID, _, words string, _ domain.PermissionMode) protocol.DispatchCommandParams {
+				w.mac.done(w.asksOwner(id))
+				w.overdue(id)
+				mid, c := w.control(id)
+				if got := webCall(w.T, w.h, "POST", "/api/v1/missions/"+string(mid)+"/answer", ownerAnswer{Generation: c.Generation, Instruction: words}, nil); got.Code != 200 {
+					w.Fatalf("%d %s", got.Code, got.Body)
 				}
 				return w.next()
 			}},
@@ -530,7 +540,7 @@ func (w *tierDesk) wakes() protocol.DispatchCommandParams {
 func (w *tierDesk) goalIn(id domain.ThreadID, cmd protocol.DispatchCommandParams) domain.MissionID {
 	w.Helper()
 	asks(w.T, w.h, cmd, map[string]any{"action": "goal", "goal": "整理日志"})
-	w.mac.done(cmd)
+	w.leaves(cmd, "b")
 	return mustThread(w.T, w.h, id).MissionID
 }
 
@@ -738,6 +748,7 @@ func TestEveryStartOfATurnHasARow(t *testing.T) {
 		"sendHeld":            "words that waited, in sendTogether",
 		"sayNarrower":         "",
 		"startLess":           "TestWhatHasNotBegunGoesByWhatIsAllowedByThen",
+		"takeAlong":           "TestOtherWordsStillWait: a turn that runs takes the words in, with what it has",
 		"continueInterrupted": "",
 		"start":               "every row whose words go to a device, through Send, sendInto or sendTogether",
 	}

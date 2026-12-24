@@ -27,7 +27,7 @@ func (r *namedRepository) among(ctx context.Context, h *Hub) (spots, error) {
 	for _, id := range r.Nodes {
 		names = append(names, nameOfDevice(ctx, h, id))
 	}
-	return nil, unfit{say.T("「%s」这个仓库在 %s 上，它现在不在线。等它连上后再发一次", r.Name, strings.Join(names, say.T("、")))}
+	return nil, unfit{why: say.T("「%s」这个仓库在 %s 上，它现在不在线。等它连上后再发一次", r.Name, strings.Join(names, say.T("、")))}
 }
 
 // mayBeOn tells whether work can go to a device as far as the repository goes.

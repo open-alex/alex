@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/node"
 	"github.com/open-alex/alex/internal/store"
 	"github.com/open-alex/alex/internal/version"
 )
@@ -138,10 +139,6 @@ func sanitizePublicHubURL(raw string) (string, error) {
 
 func sanitizeSingleLine(s string) string {
 	return strings.TrimSpace(strings.NewReplacer("\r", "", "\n", "", "\x00", "").Replace(s))
-}
-
-func shellSingleQuote(s string) string {
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 func extractBearer(hdr string) string {
@@ -770,9 +767,9 @@ func renderPairingInstallScript(defaultHubURL, ver, commit string, targets []dom
 			&cases,
 			"  %s) EXPECTED_SHA256=%s; EXPECTED_SIZE=%s; RELEASE_VERSION=%s ;;\n",
 			key,
-			shellSingleQuote(sanitizeSingleLine(t.SHA256)),
-			shellSingleQuote(strconv.FormatInt(t.SizeBytes, 10)),
-			shellSingleQuote(sanitizeSingleLine(cmp.Or(t.Version, "(unknown version)"))),
+			node.ShellQuote(sanitizeSingleLine(t.SHA256)),
+			node.ShellQuote(strconv.FormatInt(t.SizeBytes, 10)),
+			node.ShellQuote(sanitizeSingleLine(cmp.Or(t.Version, "(unknown version)"))),
 		)
 	}
 	availableList := strings.Join(availNames, ", ")
@@ -782,9 +779,9 @@ func renderPairingInstallScript(defaultHubURL, ver, commit string, targets []dom
 	b.WriteString("#!/bin/sh\n")
 	b.WriteString("set -eu\n\n")
 	b.WriteString("# Rendered by Alex Hub (contains no secrets).\n")
-	fmt.Fprintf(&b, "DEFAULT_HUB_URL=%s\n", shellSingleQuote(defaultHubURL))
-	fmt.Fprintf(&b, "HUB_VERSION=%s\n", shellSingleQuote(sanitizeSingleLine(ver)))
-	fmt.Fprintf(&b, "HUB_SHORT_REVISION=%s\n", shellSingleQuote(sanitizeSingleLine(shortRev)))
+	fmt.Fprintf(&b, "DEFAULT_HUB_URL=%s\n", node.ShellQuote(defaultHubURL))
+	fmt.Fprintf(&b, "HUB_VERSION=%s\n", node.ShellQuote(sanitizeSingleLine(ver)))
+	fmt.Fprintf(&b, "HUB_SHORT_REVISION=%s\n", node.ShellQuote(sanitizeSingleLine(shortRev)))
 	b.WriteString("INSTALL_DIR=\"${ALEX_INSTALL_DIR:-$HOME/.local/bin}\"\n\n")
 	b.WriteString("if [ -z \"${ALEX_BOOTSTRAP_TOKEN:-}\" ]; then\n")
 	b.WriteString("  echo \"alex install: missing ALEX_BOOTSTRAP_TOKEN (copy the install command from Pair Dialog)\" >&2\n")
@@ -830,7 +827,7 @@ func renderPairingInstallScript(defaultHubURL, ver, commit string, targets []dom
 	b.WriteString(cases.String())
 	b.WriteString("  *)\n")
 	b.WriteString("    echo \"alex install: Hub (${HUB_VERSION} ${HUB_SHORT_REVISION}) has no binary for ${GOOS}/${GOARCH}.\" >&2\n")
-	fmt.Fprintf(&b, "    echo %s >&2\n", shellSingleQuote("available targets: "+availableList+". Build from source with Go or copy from a matching host."))
+	fmt.Fprintf(&b, "    echo %s >&2\n", node.ShellQuote("available targets: "+availableList+". Build from source with Go or copy from a matching host."))
 	b.WriteString("    exit 2\n")
 	b.WriteString("    ;;\n")
 	b.WriteString("esac\n\n")

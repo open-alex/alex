@@ -758,9 +758,49 @@ func followupNote(ctx context.Context, h *Hub, f store.Followup, turns []store.D
 		return words
 	}
 	if len(stepsAsked(ctx, h, cur.SessionID)) > 0 {
+		if sess, err := h.store.GetSession(ctx, cur.SessionID); err == nil && goesAlong(f, sess) {
+			return say.T("它在等你批准，请先点那张批准卡片，这句随后送到。点「拒绝」会一起带给它")
+		}
 		return say.T("它在等你批准，请先点那张批准卡片，这句随后送到")
 	}
 	return say.T("等它做完就发")
+}
+
+// goesAlong tells whether a waiting sentence can reach the executor together with
+// a refusal. Claude hears that much, although it reads nothing else at work.
+func goesAlong(f store.Followup, sess domain.Session) bool {
+	req := unpack(f)
+	return (hearsMidTurn(sess.Harness) || sess.Harness == domain.HarnessCC) && f.Status == store.FollowupHeld && f.Past == "" && !f.Narrower &&
+		len(req.AssetIDs) == 0 && !req.ForceNewSession && !req.WriteIntent && req.Channel != "trigger" && (req.Harness == "" || req.Harness == sess.Harness)
+}
+
+// takeAlong hands what the owner said while a step waited for him to the executor,
+// before it hears that he turned the step down: it is why. What the executor does
+// not take in is the next turn, as ever. The caller holds the conversation.
+func takeAlong(ctx context.Context, h *Hub, a domain.Approval) {
+	sess, err := h.store.GetSession(ctx, a.SessionID)
+	turns, _, e := underWay(ctx, h, a.ThreadID)
+	list, e2 := h.store.Followups(ctx, a.ThreadID)
+	if cmp.Or(err, e, e2) != nil || isToolAsk(a.ID) || sess.Status != domain.SessionWaitingApproval || len(turns) == 0 {
+		return
+	}
+	cur := turns[len(turns)-1].Item
+	for _, f := range list {
+		if f.Status == store.FollowupUnsent {
+			continue
+		}
+		if cur.SessionID != sess.ID || cur.StopAt != nil || cutOff(h, cur) || !goesAlong(f, sess) {
+			return
+		}
+		f.Turn = cur.ID
+		req := unpack(f)
+		req.adding = &f
+		res, err := h.startTurn(ctx, req)
+		if err != nil {
+			return
+		}
+		answerLater(ctx, h, req, res)
+	}
 }
 
 // goOn sends what waited for a turn that has ended.

@@ -237,7 +237,7 @@ func reminderIsOver(ctx context.Context, h *Hub, mid domain.MissionID, c store.M
 	if err != nil {
 		return false
 	}
-	if err = h.store.ChangeMission(ctx, mid, store.MissionChange{Revision: c.Revision, Checked: &[]int{}, Action: "complete", Leave: c.Thread}); err != nil {
+	if err = h.store.ChangeMission(ctx, mid, store.MissionChange{Revision: c.Revision, Checked: &[]int{}, Action: "complete", Frees: c.Thread}); err != nil {
 		return false
 	}
 	h.publishControl(mid)

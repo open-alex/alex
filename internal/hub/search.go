@@ -2,7 +2,7 @@ package hub
 
 import (
 	"context"
-	"net/http"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -15,6 +15,10 @@ import (
 // searchHistory backs both the search panel and the assistant's own lookup. Each hit keeps
 // about 300 characters, starting at most lead characters before the first match.
 func searchHistory(ctx context.Context, st *store.Store, query string, limit, lead int, asking domain.ThreadID) ([]store.MessageHit, error) {
+	const longest = 1000
+	if slices.ContainsFunc(strings.Fields(query), func(w string) bool { return utf8.RuneCountInString(w) > longest }) {
+		return nil, say.Errorf("搜索词太长，最多 %d 个字", longest)
+	}
 	hits, err := st.SearchMessages(ctx, query, limit, asking)
 	for i := range hits {
 		hits[i].ThreadTitle = cleanThreadTitle(hits[i].ThreadTitle)
@@ -41,15 +45,6 @@ func excerpt(text string, words []string, lead int) string {
 		out += "…"
 	}
 	return out
-}
-
-// listedThreads are the conversations of the sidebar, or with find= every one with
-// those words in its title or in something said there, however long ago.
-func listedThreads(r *http.Request, st *store.Store) ([]domain.Thread, error) {
-	if words := strings.TrimSpace(r.URL.Query().Get("find")); words != "" {
-		return st.FindThreads(r.Context(), words, 200)
-	}
-	return st.SidebarThreads(r.Context())
 }
 
 func threadSearch(ctx context.Context, st *store.Store, query string, asking domain.ThreadID) (map[string]any, error) {

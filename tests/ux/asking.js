@@ -43,7 +43,9 @@ async function together(steps) {
     await sleep(s.at ?? 0);
     const { behavior, message = "ok" } = s.ask ? await ask(s.id, { tool_name: s.name, input: s.input }) : {};
     if (behavior !== "deny") await sleep(s.run ?? 0);
-    while (s.until && !require("node:fs").existsSync(s.until)) await sleep(50);
+    // Left behind by a test that was killed, it ends all the same.
+    const { existsSync: there } = require("node:fs");
+    for (let n = 0; s.until && n < 6000 && !there(s.until) && there(require("node:path").dirname(s.until)); n++) await sleep(50);
     if (s.quits) process.exit(1);
     if (!s.unseen) line({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: s.id, is_error: behavior === "deny" || !!s.fails, content: message }] } });
   }));

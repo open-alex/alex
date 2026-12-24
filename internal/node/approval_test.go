@@ -27,6 +27,13 @@ func TestMain(m *testing.M) {
 	var err error
 	switch os.Getenv("ALEX_STAND_IN") {
 	case "":
+		// On a Mac /usr/bin/git looks for the real one each time, which takes as long as
+		// what most calls are for. There are thousands of them here.
+		if git, err := exec.Command("/usr/bin/xcrun", "-f", "git").Output(); err == nil {
+			if at, _ := exec.LookPath("git"); at == "/usr/bin/git" {
+				_ = os.Setenv("PATH", filepath.Dir(string(git))+":"+os.Getenv("PATH"))
+			}
+		}
 		os.Exit(m.Run())
 	case "claude":
 		err = askingClaude(os.Args[1:])

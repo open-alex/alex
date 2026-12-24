@@ -49,7 +49,7 @@ func TestAFinishedConversationShowsItsAnswer(t *testing.T) {
 			done <- err
 		}()
 		v := openThread(t, h, th.ID)
-		for v.Session.Status != domain.SessionCompleted && ctx.Err() == nil {
+		for limit := time.Now().Add(30 * time.Second); v.Session.Status != domain.SessionCompleted && time.Now().Before(limit); {
 			v = openThread(t, h, th.ID)
 		}
 		if err := <-done; err != nil {

@@ -1,5 +1,5 @@
 import { t } from "@lingui/core/macro";
-import { useIsMutating, useQuery } from "@tanstack/react-query";
+import { useIsMutating, useMutation, useQuery } from "@tanstack/react-query";
 import { Check, ChevronRight, MoveUpRight, Stamp, X } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "wouter";
@@ -9,7 +9,7 @@ import { Button } from "@/components/affect/button-clean";
 import { IconButton } from "@/components/affect/icon-button-clean";
 import { ApprovalContent, ApprovalFlags, approvalDeadline } from "@/components/approvals/ApprovalContent";
 import { DeliveryChecklist } from "@/components/DeliveryChecklist";
-import { small } from "@/components/MissionActions";
+import { Issue, small, useRefreshWork } from "@/components/MissionActions";
 import { OwnerNotice } from "@/components/OwnerNotice";
 import { isUnread, Unread } from "@/components/Unread";
 import { WaitContext } from "@/components/WaitContext";
@@ -246,6 +246,7 @@ export function ProgressCard({
   canAnswer,
   now,
   ask,
+  onReceipt,
   own,
 }: {
   item: ProgressItem;
@@ -254,6 +255,7 @@ export function ProgressCard({
   canAnswer: boolean;
   now: number;
   ask: OwnerRows["ask"];
+  onReceipt?: OwnerRows["setReceipt"];
   /** 只有“等你”里的才有。 */
   own?: RowProps<ProgressItem>;
 }) {
@@ -263,6 +265,7 @@ export function ProgressCard({
   const seen = () => api.seen(item.message_id!).then(() => t`「${item.title}」不再列在这里`);
   const complete = () =>
     api.changeMission(item.mission_id!, item.revision!, { action: "complete", checked: criteria.map((_, i) => i) }).then(() => t`已确认做完「${item.title}」`);
+  const recheck = () => api.controlMission(item.mission_id!, "answer", { generation: item.generation, instruction: item.recheck }).then((res) => res.receipt);
   const allow = canAnswer && item.mission_id && item.generation;
   const activeWait = condition?.state === "waiting" && item.phase === "waiting" ? condition : null;
   const going = lane === "doing" ? pace(item, now) : "";
@@ -302,6 +305,7 @@ export function ProgressCard({
           )
         )}
         <Holds item={item} />
+        <Uncommitted files={item.files} />
         {own && unsure && !saying && (
           <div role="status" data-unheard className="alex-fade-in flex min-w-0 items-center gap-x-2 text-[12.5px] max-md:flex-wrap">
             <span className="shrink-0 text-[var(--attention-fg)]">{t`没等到回音，不知道送到没有`}</span>
@@ -332,6 +336,7 @@ export function ProgressCard({
           {item.ask_at ? t` · ${waitTime(item.ask_at)} 仍无进展就问你` : ""}
         </p>
       )}
+      {lane === "doing" && canAnswer && onReceipt && <StopCheck item={item} onReceipt={onReceipt} />}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5 max-sm:w-full">
         {own && canAnswer && (allow || item.message_id) && (
           <Choices own={own}>
@@ -342,7 +347,10 @@ export function ProgressCard({
               <Button {...act(own)} variant="secondary" onClick={() => ask(item, "extend")}>{askTitle("extend", item)}</Button>
             )}
             {allow && (
-              <Button {...act(own)} variant={confirm ? "secondary" : "primary"} onClick={() => ask(item, "instruction")}>{askTitle("instruction", item)}</Button>
+              <Button {...act(own)} variant={confirm || item.recheck ? "secondary" : "primary"} onClick={() => ask(item, "instruction")}>{askTitle("instruction", item)}</Button>
+            )}
+            {allow && item.recheck && (
+              <Button {...act(own, t`已安排检查`)} onClick={() => own.run(own.row, t`已安排检查`, recheck)}>{item.recheck}</Button>
             )}
             {confirm && item.revision && (
               <Button {...act(own, t`已确认做完`)} onClick={() => own.run(own.row, t`已确认做完`, complete)}>{t`确认做完`}</Button>
@@ -373,3 +381,34 @@ function Holds({ item }: { item: ProgressItem }) {
   return <p data-holds className={small}>{t`后面的${names}在等它`}</p>;
 }
 
+function Uncommitted({ files }: { files?: string[] }) {
+  if (!files?.length) return null;
+  return (
+    <details data-uncommitted className={small}>
+      <summary className="cursor-pointer">{t`没提交的文件 · ${files.length}`}</summary>
+      <ul className="mt-1 max-h-40 overflow-y-auto">
+        {files.map((f) => (
+          <li key={f} className="[overflow-wrap:anywhere]">
+            <code>{f}</code>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
+export function StopCheck({ item, onReceipt }: { item: ProgressItem; onReceipt: (said: string) => void }) {
+  const refresh = useRefreshWork();
+  const stop = useMutation({
+    mutationFn: () => api.interruptThread(item.thread_id!),
+    onSuccess: (res) => onReceipt(res.message ?? ""),
+    onSettled: () => refresh(),
+  });
+  if (!item.checking || !item.thread_id) return null;
+  return (
+    <div>
+      <Button size="sm" variant="secondary" loading={stop.isPending} onClick={() => stop.mutate()}>{t`停止检查`}</Button>
+      <Issue error={stop.error} />
+    </div>
+  );
+}

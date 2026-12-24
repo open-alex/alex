@@ -22,7 +22,6 @@ type placing struct {
 	last    *domain.Session     // or what goes on
 	tried   int                 // how many kinds of devices fell short: the first, then others with the directory
 	why     string              // the first did not take it
-	others  bool                // more devices were there, whatever they lack
 }
 
 // firstFit has try pick a device until one fits. Nothing is on record before
@@ -41,13 +40,14 @@ func firstFit(ctx context.Context, h *Hub, req *SendRequest, try func() error) e
 	if p.tried == 0 || !errors.As(err, &short) {
 		return err
 	}
-	if p.others && !p.named && !h.nodes.IsOnline(p.first()) {
-		if _, err := h.nodes.SelectNode(ctx, domain.NodeID(req.NodeName), "", req.Labels, nil); errors.As(err, &short) {
-			return err // to wait for the first would lead nowhere, it has no such label either
-		}
-		return unfit{say.T("%s，别的在线设备也做不了。等它连上后再发一次", p.why)}
+	if p.named || short.among == nil {
+		return first
 	}
-	return first
+	may := anyOf(req.Nodes)
+	if to := nodeNamed(ctx, h, req.NodeName); to != "" {
+		may = anyOf([]domain.NodeID{to})
+	}
+	return unfit{why: short.among(may, p.first())} // of all of them, not of the last ones that were tried
 }
 
 // start begins a turn on the first device that fits.
@@ -108,20 +108,18 @@ func (p *placing) inHosted(ctx context.Context, h *Hub, may spots) (spots, error
 		name := nameOfDevice(ctx, h, own)
 		switch {
 		case !h.nodes.IsOnline(own) && p.named:
-			return nil, unfit{say.T("「%s」的目录在 %s 上，它现在不在线。等它连上后再发一次", p.project.Name, name)}
+			return nil, unfit{why: say.T("「%s」的目录在 %s 上，它现在不在线。等它连上后再发一次", p.project.Name, name)}
 		case !h.nodes.IsOnline(own):
-			return nil, unfit{say.T("%s 不在线。等它连上后再发一次", name)}
+			return nil, unfit{why: say.T("%s 不在线。等它连上后再发一次", name)}
 		case errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil: // a laptop just closed counts as online for a while
 			p.why = say.T("%s 没有回应", name)
-			return nil, unfit{say.T("%s。等它连上后再发一次", p.why)}
+			return nil, unfit{why: say.T("%s。等它连上后再发一次", p.why)}
 		}
 		return at, err
 	case 1:
 		return copies(ctx, h, own, p.project.Repository, p.project.ID, may)
 	}
-	others, err := besides(ctx, h, own, may)
-	p.others = len(others) > 0
-	return others, err
+	return besides(ctx, h, own, may)
 }
 
 // besides are the devices that are there apart from one.
@@ -215,7 +213,7 @@ func goesOn(ctx context.Context, h *Hub, req *SendRequest, last domain.Session) 
 	}
 	others, why, err := heirs(ctx, h, last)
 	if err == nil && why != "" {
-		err = unfit{why}
+		err = unfit{why: why}
 	}
 	if err != nil {
 		return nil, err
@@ -225,7 +223,6 @@ func goesOn(ctx context.Context, h *Hub, req *SendRequest, last domain.Session) 
 		return own, nil
 	}
 	*req = same
-	req.home.others = len(others) > 0
 	if req.Harness == "" && req.Tier == "" && last.Tier == "" { // nobody else has to run the same program
 		if _, err := h.nodes.SelectNode(ctx, "", last.Harness, req.Labels, others); err != nil {
 			if n, err := h.nodes.SelectNode(ctx, "", "", req.Labels, others); err == nil {

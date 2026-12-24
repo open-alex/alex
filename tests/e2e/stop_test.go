@@ -24,7 +24,13 @@ func TestStopFollowsTheConversationToItsDevice(t *testing.T) {
 	first := send("host-a", "先在这台看看", "")
 	sb.WaitThreadStatus(first.ThreadID, "completed")
 	long := send("devbox", "[FAKE:SLOW] 整理日志", first.ThreadID)
-	sb.WaitThreadStatus(first.ThreadID, "running")
+	for limit := time.Now().Add(20 * time.Second); ; time.Sleep(10 * time.Millisecond) { // a stop before its executor begins says so
+		if now, err := sb.Store.GetSession(sb.Ctx, long.SessionID); err == nil && now.CLISessionRef != "" {
+			break
+		} else if time.Now().After(limit) {
+			t.Fatalf("never began: %+v %v", now, err)
+		}
+	}
 	began := time.Now()
 	note, err := sb.Hub.InterruptThread(sb.Ctx, first.ThreadID, "test")
 	if err != nil || !strings.Contains(note, "停止") {

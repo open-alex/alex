@@ -9,7 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -48,7 +48,7 @@ func TestEnrichNodePreservesNeedsAuthAndDegraded(t *testing.T) {
 	}
 }
 
-func TestWorktreeAndUndoHTTPContract(t *testing.T) {
+func TestWorktreeHTTPContract(t *testing.T) {
 	ctx := context.Background()
 	h := newTestHub(t)
 	h.cfg.HomeDir = t.TempDir()
@@ -79,10 +79,7 @@ func TestWorktreeAndUndoHTTPContract(t *testing.T) {
 	_ = j.RecordWorktree(ctx, wtPath, repo, "ses_wthttp")
 	_ = j.Close()
 
-	// Create snapshot ref 1 before edits, then make a commit in the worktree.
-	if _, _, err := node.SnapshotTurnRef(ctx, wtPath, "ses_wthttp", 1); err != nil {
-		t.Fatal(err)
-	}
+	// Make a commit in the worktree.
 	_ = os.WriteFile(filepath.Join(wtPath, "f.txt"), []byte("base\ncommitted\n"), 0o644)
 	runGit(wtPath, "add", "f.txt")
 	runGit(wtPath, "commit", "-m", "wt change")
@@ -108,8 +105,8 @@ func TestWorktreeAndUndoHTTPContract(t *testing.T) {
 	}
 	RecordToolRun(sess.ID, ToolRunSummary{ID: "tr1", Tool: "read", Path: "f.txt", Status: "ok", DurationMS: 12})
 
-	// The conversation waits for this. It says where the work is without looking
-	// at what changed there, which only the next request does.
+	// The conversation waits for this, so no Git runs. What is in its copy is
+	// what the next request asks for.
 	bin, ran := t.TempDir(), filepath.Join(t.TempDir(), "ran")
 	git, err := exec.LookPath("git")
 	if err != nil {
@@ -120,10 +117,10 @@ func TestWorktreeAndUndoHTTPContract(t *testing.T) {
 	}
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 	extras := h.BuildThreadExtras(ctx, sess)
-	if len(extras.ToolRuns) != 1 || extras.Worktree == nil || !strings.HasPrefix(extras.Worktree.Branch, "detached@") || len(extras.UndoRefs) != 1 {
+	if len(extras.ToolRuns) != 1 {
 		t.Fatalf("unexpected BuildThreadExtras: %+v", extras)
 	}
-	if log, _ := os.ReadFile(ran); regexp.MustCompile(` (diff|add|ls-files|status|write-tree|rev-list)\b`).Match(log) {
+	if log, _ := os.ReadFile(ran); len(log) > 0 {
 		t.Errorf("the conversation waited for\n%s", log)
 	}
 
@@ -136,19 +133,7 @@ func TestWorktreeAndUndoHTTPContract(t *testing.T) {
 		t.Fatalf("unexpected worktree diff response: %d %s", dRec.Code, dRec.Body.String())
 	}
 
-	// POST undo restores clean tree to turn 1 ref.
-	uReq := httptest.NewRequest(http.MethodPost, "/api/v1/sessions/ses_wthttp/undo", bytes.NewReader([]byte(`{}`)))
-	uRec := httptest.NewRecorder()
-	h.HandleSessionUndo(uRec, uReq, sess.ID)
-	if uRec.Code != http.StatusOK {
-		t.Fatalf("undo failed: %d %s", uRec.Code, uRec.Body.String())
-	}
-	var uResp map[string]any
-	_ = json.Unmarshal(uRec.Body.Bytes(), &uResp)
-	if uResp["restored_ref"] != "refs/alex/turns/ses_wthttp/1" {
-		t.Fatalf("unexpected undo resp: %+v", uResp)
-	}
-
+	_ = os.WriteFile(filepath.Join(wtPath, "f.txt"), []byte("base\nnot committed\n"), 0o644)
 	// Clean dirty worktree without force -> 409; with force -> 200.
 	cReq := httptest.NewRequest(http.MethodPost, "/api/v1/sessions/ses_wthttp/worktree/clean", bytes.NewReader([]byte(`{}`)))
 	cRec := httptest.NewRecorder()
@@ -156,10 +141,52 @@ func TestWorktreeAndUndoHTTPContract(t *testing.T) {
 	if cRec.Code != http.StatusConflict {
 		t.Fatalf("expected 409 cleaning dirty worktree, got %d %s", cRec.Code, cRec.Body.String())
 	}
-	cfReq := httptest.NewRequest(http.MethodPost, "/api/v1/sessions/ses_wthttp/worktree/clean", bytes.NewReader([]byte(`{"force":true}`)))
-	cfRec := httptest.NewRecorder()
-	h.HandleSessionWorktreeClean(cfRec, cfReq, sess.ID)
-	if cfRec.Code != http.StatusOK {
-		t.Fatalf("expected 200 cleaning with force, got %d %s", cfRec.Code, cfRec.Body.String())
+	force := func(agreed string) *httptest.ResponseRecorder {
+		body, _ := json.Marshal(map[string]any{"force": true, "agreed": agreed})
+		rec := httptest.NewRecorder()
+		h.HandleSessionWorktreeClean(rec, httptest.NewRequest(http.MethodPost, "/api/v1/sessions/ses_wthttp/worktree/clean", bytes.NewReader(body)), sess.ID)
+		return rec
+	}
+	// Even so only what is on the page goes.
+	if rec := force(""); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "还没放回的改动：f.txt；1 个提交还没有合并") {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	lRec := httptest.NewRecorder()
+	h.HandleSessionWorktreeDiff(lRec, dReq, sess.ID)
+	var shown struct {
+		Losses []string `json:"losses"`
+		Key    string   `json:"losses_key"`
+	}
+	if err := json.Unmarshal(lRec.Body.Bytes(), &shown); err != nil || !slices.Equal(shown.Losses, []string{"还没放回的改动：f.txt", "1 个提交还没有合并"}) {
+		t.Fatalf("%s %v", lRec.Body, err)
+	}
+	if rec := force(shown.Key); rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 cleaning with force, got %d %s", rec.Code, rec.Body)
+	}
+
+	// Where files go through a filter all is left to the owner. He is told why and where.
+	runGit(repo, "config", "filter.strip.clean", "sed /^out:/d")
+	_ = os.WriteFile(filepath.Join(repo, ".gitattributes"), []byte("*.ipynb filter=strip\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(repo, "a.ipynb"), []byte("code\n"), 0o644)
+	runGit(repo, "add", ".")
+	runGit(repo, "commit", "-m", "notebook")
+	if err := node.CreateWorktree(ctx, repo, wtPath); err != nil {
+		t.Fatal(err)
+	}
+	if j, err = node.OpenJournal(ctx, filepath.Join(nodeDir, "journal.db")); err != nil {
+		t.Fatal(err)
+	}
+	_ = j.RecordWorktree(ctx, wtPath, repo, "ses_wthttp")
+	_ = j.Close()
+	_ = os.WriteFile(filepath.Join(wtPath, "a.ipynb"), []byte("code\nmore\nout: 1\n"), 0o644)
+	mRec := httptest.NewRecorder()
+	h.HandleSessionWorktreeMerge(mRec, httptest.NewRequest(http.MethodPost, "/api/v1/sessions/ses_wthttp/worktree/merge", strings.NewReader(`{}`)), sess.ID)
+	if mRec.Code != http.StatusConflict || !strings.Contains(mRec.Body.String(), "这个仓库存取文件时会改写内容（Git LFS 或别的过滤器），副本里的改动放不回去。请到副本 "+wtPath+" 里看") {
+		t.Fatalf("%d %s", mRec.Code, mRec.Body)
+	}
+	for dir, want := range map[string]string{repo: "code\n", wtPath: "code\nmore\nout: 1\n"} {
+		if got, _ := os.ReadFile(filepath.Join(dir, "a.ipynb")); string(got) != want {
+			t.Fatalf("%s has %q", dir, got)
+		}
 	}
 }

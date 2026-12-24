@@ -33,8 +33,8 @@ func (h *Hub) InterruptThread(ctx context.Context, tid domain.ThreadID, reason s
 	return andThen(text, rest), err
 }
 
-// interrupt keeps apart what is to be said of the turn and what of the reminders
-// that come after it.
+// interrupt keeps apart what is to be said of the turn and what of a check of
+// earlier work and of the reminders that come after it.
 func interrupt(ctx context.Context, h *Hub, tid domain.ThreadID, reason string) (text, rest string, err error) {
 	// A page that closes right after the button must not stop the stop.
 	ctx = context.WithoutCancel(ctx)
@@ -64,10 +64,17 @@ func interrupt(ctx context.Context, h *Hub, tid domain.ThreadID, reason string) 
 			if left, err := endLeftover(ctx, h, tid, reason); err != nil || left {
 				return say.T("已停止。"), "", err
 			}
-			return say.T("这条对话现在没有在跑的任务。"), "", nil
+			note := ""
+			if reason != "narrower" { // that is only about the turn
+				note, err = stopCheck(ctx, h, tid)
+			}
+			return cmp.Or(note, say.T("这条对话现在没有在跑的任务。")), "", err
 		}
 		if next < 0 {
 			h.bus.Publish("thread.updated", map[string]any{"thread_id": tid})
+			if _, c, err := beingChecked(ctx, h, tid); err == nil && c.Job != nil {
+				rest = say.T("之前的改动还在检查，要停的话再停一次。") + rest
+			}
 			return cmp.Or(stopStands(ctx, h, turns), say.T("已停止。")), rest, nil
 		}
 		it := turns[next].Item
@@ -322,6 +329,13 @@ func stopCommand(ctx context.Context, h *Hub, req SendRequest) (res SendResult, 
 	}
 	answer := say.T("现在没有在跑的任务。")
 	if req.ThreadID != "" {
+		if ownWords(ctx, h, req) {
+			note, err := stopCheck(ctx, h, req.ThreadID)
+			if err != nil {
+				return res, true, err
+			}
+			answer = cmp.Or(note, answer)
+		}
 		res, err = h.receipt(ctx, req, "", answer)
 		res.RouteAction = "status_reply"
 		return res, true, err

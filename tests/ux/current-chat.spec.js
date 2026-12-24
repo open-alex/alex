@@ -5,13 +5,10 @@ for (const width of [390, 1440]) {
     async ({ page, request }) => {
       await page.setViewportSize({ width, height: 850 });
       await page.goto("/c");
-      if (width === 390)
-        await page.getByRole("button", { name: "打开会话列表" }).click();
       await expect(
         page.locator('input[aria-label="搜索对话"]:visible'),
       ).toBeVisible();
       await capture(page, "current-list");
-      if (width === 390) await page.goto("/c");
       const send = async (text) => {
         await page.locator("main textarea").fill(text);
         await page

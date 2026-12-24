@@ -957,13 +957,25 @@ func runWorktreeCmd(ctx context.Context, cfg appConfig, args []string) error {
 		if diff.Diff != "" {
 			fmt.Print(diff.Diff)
 		}
-		for _, u := range diff.Untracked {
-			fmt.Printf("untracked: %s\n", u)
+		if !diff.Dirty {
+			fmt.Printf("Everything in worktree %s is in %s already.\n", rec.SessionID, rec.RepoRoot)
+			return nil
 		}
-		if strings.TrimSpace(diff.Diff) == "" && len(diff.Untracked) == 0 && diff.AheadCommits == 0 {
-			fmt.Printf("Worktree %s is clean (0 ahead commits).\n", rec.SessionID)
-		} else if diff.AheadCommits > 0 && !diff.Dirty {
-			fmt.Printf("(showing %d committed ahead commit(s) vs base %s)\n", diff.AheadCommits, shortRef(diff.BaseRef))
+		if diff.AheadCommits > 0 {
+			fmt.Printf("(with %d commit(s), whose content comes back, but not they themselves)\n", diff.AheadCommits)
+		}
+		for _, name := range diff.Clash {
+			fmt.Printf("stays there: %s: %s\n", name, diff.Why[name])
+		}
+		if len(diff.Less) > 0 {
+			fmt.Printf("removes from %s: %s\n", rec.RepoRoot, strings.Join(diff.Less, ", "))
+		}
+		goes := len(diff.Clash) == 0 && len(diff.Ignored) > 0
+		if goes {
+			fmt.Printf("goes with the worktree, ignored by Git: %s\n", strings.Join(diff.Ignored, ", "))
+		}
+		if len(diff.Less) > 0 || goes {
+			fmt.Printf("To agree to that: alex worktree merge %s --agree %s\n", rec.SessionID, diff.Key)
 		}
 		return nil
 
@@ -971,18 +983,27 @@ func runWorktreeCmd(ctx context.Context, cfg appConfig, args []string) error {
 		fs := flag.NewFlagSet("worktree merge", flag.ContinueOnError)
 		nodeFilter := fs.String("node", "", "filter to a single node name")
 		keep := fs.Bool("keep", false, "keep worktree after merging")
+		discard := fs.Bool("discard-ignored", false, "remove the files git ignores along with the worktree")
+		agree := fs.String("agree", "", "remove what worktree diff has listed; it gives the key for that")
 		rest, pos := splitFlagsAndPositional(args[1:])
 		if err := fs.Parse(rest); err != nil {
 			return err
 		}
 		if len(pos) == 0 {
-			return fmt.Errorf("usage: alex worktree merge <session-id-or-path> [--node name] [--keep]")
+			return fmt.Errorf("usage: alex worktree merge <session-id-or-path> [--node name] [--keep] [--discard-ignored] [--agree key]")
 		}
 		rec, err := findWorktreeRecord(ctx, cfg.Home, *nodeFilter, pos[0])
 		if err != nil {
 			return err
 		}
-		res, err := node.MergeWorktree(ctx, rec, *keep)
+		agreed := *agree
+		if agreed == "" && *discard {
+			agreed = node.AnyIgnored
+		}
+		if rec.Working {
+			return errWorking()
+		}
+		res, err := node.MergeWorktree(ctx, rec, *keep, agreed)
 		if err != nil {
 			return err
 		}
@@ -990,15 +1011,29 @@ func runWorktreeCmd(ctx context.Context, cfg appConfig, args []string) error {
 			printJSON(res)
 			return nil
 		}
-		fmt.Printf("Merged worktree %s into %s (commit=%v patch=%v copied=%d cleaned=%v)\n",
-			res.SessionID, res.RepoRoot, res.MergedCommit, res.AppliedPatch, len(res.CopiedFiles), res.Cleaned)
+		fmt.Printf("Merged worktree %s into %s (%d file(s), cleaned=%v)\n", res.SessionID, res.RepoRoot, len(res.Files), res.Cleaned)
+		if len(res.Files) > 0 {
+			fmt.Println("Put back:", strings.Join(res.Files, ", "))
+		}
+		if len(res.Less) > 0 {
+			fmt.Println("Removed there:", strings.Join(res.Less, ", "))
+		}
+		if res.Aside != "" {
+			fmt.Println("What was there before is in", res.Aside)
+		}
+		for _, name := range res.Left {
+			fmt.Printf("Not put back: %s: %s\n", name, res.Why[name])
+		}
+		if res.Problem != "" {
+			fmt.Println("The directory is still there:", res.Problem)
+		}
 		return nil
 
 	case "clean":
 		fs := flag.NewFlagSet("worktree clean", flag.ContinueOnError)
 		nodeFilter := fs.String("node", "", "filter to a single node name")
 		all := fs.Bool("all", false, "clean all matching worktrees")
-		force := fs.Bool("force", false, "remove even if worktree has uncommitted changes")
+		force := fs.Bool("force", false, "remove even if worktree has uncommitted changes or files git ignores")
 		rest, pos := splitFlagsAndPositional(args[1:])
 		if err := fs.Parse(rest); err != nil {
 			return err
@@ -1022,8 +1057,16 @@ func runWorktreeCmd(ctx context.Context, cfg appConfig, args []string) error {
 		}
 		removed := []string{}
 		skipped := []map[string]string{}
+		agreed := ""
+		if *force {
+			agreed = node.AnyIgnored
+		}
 		for _, rec := range targets {
-			if err := node.CleanWorktree(ctx, rec, *force); err != nil {
+			err := errWorking()
+			if !rec.Working {
+				err = node.CleanWorktree(ctx, rec, *force, agreed)
+			}
+			if err != nil {
 				if !*all {
 					return err
 				}
@@ -1046,13 +1089,6 @@ func runWorktreeCmd(ctx context.Context, cfg appConfig, args []string) error {
 	default:
 		return fmt.Errorf("unknown worktree subcommand %q (expected ls|diff|merge|clean)", args[0])
 	}
-}
-
-func shortRef(r string) string {
-	if len(r) > 8 {
-		return r[:8]
-	}
-	return r
 }
 
 func runKBCmd(ctx context.Context, cfg appConfig, args []string) error {
@@ -1093,8 +1129,8 @@ func splitFlagsAndPositional(args []string) (flags []string, pos []string) {
 		a := args[i]
 		if strings.HasPrefix(a, "-") {
 			flags = append(flags, a)
-			// Preserve value of known value-taking flag `--node` / `-node` if separated.
-			if (a == "--node" || a == "-node") && i+1 < len(args) {
+			// Some of them take the next one along, unless it is in there already.
+			if name := strings.TrimLeft(a, "-"); (name == "node" || name == "agree") && i+1 < len(args) {
 				i++
 				flags = append(flags, args[i])
 			}
@@ -1103,6 +1139,10 @@ func splitFlagsAndPositional(args []string) (flags []string, pos []string) {
 		pos = append(pos, a)
 	}
 	return flags, pos
+}
+
+func errWorking() error {
+	return say.Errorf("这条对话还在做，或者中途断开过。先停下它，再到网页上看一眼它的改动")
 }
 
 func collectWorktrees(ctx context.Context, home, nodeFilter string) ([]node.WorktreeRecord, error) {

@@ -1,6 +1,7 @@
 package node
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -56,8 +57,8 @@ type Daemon struct {
 	activeCommands map[domain.SessionID]string
 	dirSlots       chan struct{}
 	jobs           sync.WaitGroup
-	lines          sync.Map      // a lock for each kind of request to a session
-	files          chan struct{} // closed when the last request about files is done
+	lines          sync.Map // a lock for each kind of request to a session
+	moving         sync.Map // a lock for each session's changes
 	cfg            DaemonConfig
 	journal        *Journal
 	closed         bool
@@ -73,8 +74,10 @@ type Daemon struct {
 	conn       *websocket.Conn
 	nodeID     domain.NodeID
 	access     map[domain.SessionID]sessionAccess
+	checks     map[string]context.CancelFunc // of projects, by job
 	pendingMCP map[string]chan protocol.MCPProxyResponse
 	lastRegErr error
+	onUndo     func(step string, i int) error // a test stops an undo half way
 }
 
 func NewDaemon(ctx context.Context, cfg DaemonConfig) (*Daemon, error) {
@@ -113,6 +116,7 @@ func NewDaemon(ctx context.Context, cfg DaemonConfig) (*Daemon, error) {
 		journal:        j,
 		watchdog:       NewWatchdog(cfg.Clock),
 		access:         make(map[domain.SessionID]sessionAccess),
+		checks:         map[string]context.CancelFunc{},
 		pendingMCP:     make(map[string]chan protocol.MCPProxyResponse),
 	}
 	return d, nil
@@ -134,6 +138,7 @@ func (d *Daemon) SocketPath(sid domain.SessionID) string {
 
 type sessionAccess struct {
 	harness    domain.HarnessKind
+	opened     chan struct{}      // closed once it is settled where it works, or that it does not begin
 	begun      chan struct{}      // closed once the executor has the turn, or nobody ever will
 	giveUp     context.CancelFunc // ends the wait for its files
 	socket     *UDSServer         // from when it is about to begin
@@ -143,7 +148,7 @@ type sessionAccess struct {
 	stopped    bool // the owner asked for this turn to end
 	stuck      bool // its CLI never got going and is being ended
 	checkpoint bool
-	change     *protocol.ProjectChange
+	change     *observation
 }
 
 func (a sessionAccess) end() {
@@ -157,6 +162,12 @@ func (d *Daemon) checkFileAccess(sid domain.SessionID, path string, roots []stri
 	d.mu.Lock()
 	a, ok := d.access[sid]
 	d.mu.Unlock()
+	if ok && a.opened != nil {
+		<-a.opened // a turn that has just come in
+		d.mu.Lock()
+		a, ok = d.access[sid]
+		d.mu.Unlock()
+	}
 	if !ok {
 		return fmt.Errorf("inactive node session")
 	}
@@ -263,6 +274,8 @@ func (d *Daemon) Run(ctx context.Context) error {
 		ads = append(ads, ad)
 	}
 	d.mu.Unlock()
+	d.leaves(ctx, "")
+	d.unlock()
 	// Start event pumps for each adapter once.
 	for _, ad := range ads {
 		go d.pumpAdapterEvents(ctx, ad)
@@ -600,8 +613,8 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 
 	case extension.Method:
 		go d.serveExtension(ctx, c, msg)
-	case protocol.MethodTurnChanges:
-		go d.serveTurnChanges(ctx, c, msg)
+	case protocol.MethodTurnChanges, protocol.MethodTurnUndo, protocol.MethodPutBack, protocol.MethodDropCopy:
+		go d.serveChanges(ctx, c, msg)
 	case capability.Method:
 		go func() {
 			var q capability.Query
@@ -633,15 +646,9 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 	case protocol.MethodTurnFile:
 		go d.serveTurnFile(ctx, c, msg)
 	case protocol.MethodNodeFSRead:
-		aside(ctx, d, c, msg, d.readFile)
+		go answer(ctx, d, c, msg, d.readFile)
 	case protocol.MethodNodeFSWrite:
-		aside(ctx, d, c, msg, d.writeFile)
-	case protocol.MethodNodeGitSnapshot:
-		aside(ctx, d, c, msg, snapshotFiles(ctx))
-	case protocol.MethodNodeGitUndo:
-		aside(ctx, d, c, msg, undoFiles(ctx))
-	case protocol.MethodNodeGitListRefs:
-		aside(ctx, d, c, msg, turnRefs(ctx))
+		go answer(ctx, d, c, msg, d.writeFile)
 	case protocol.MethodNodeWorkdirInfo:
 		go answer(ctx, d, c, msg, lookAtDir(ctx))
 	case protocol.MethodAskOnce:
@@ -756,9 +763,8 @@ func (d *Daemon) resolveApproval(ctx context.Context, p protocol.ResolveApproval
 	return nil
 }
 
-// execDispatch gets a turn to its executor. Nothing else about files is done until
-// looked, and fetching ends early when the turn is stopped.
-func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.DispatchCommandParams, looked func()) {
+// execDispatch gets a turn to its executor. fetching ends early when the turn is stopped.
+func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.DispatchCommandParams, open func()) {
 	if d.grant != nil && p.Harness == domain.HarnessAgy {
 		d.recordAndSend(ctx, p.SessionID, protocol.EventSessionError, map[string]any{
 			"error_class": domain.ErrPolicyBlocked, "message": say.T("当前 agy 不支持设备要求的目录隔离，请使用可限制工作区的执行器。"),
@@ -769,9 +775,13 @@ func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.Dispatch
 		d.recordAndSend(ctx, p.SessionID, protocol.EventSessionError, map[string]any{"error_class": class, "message": why, "unsent": true})
 	}
 	fail := func(err error) { unsent(domain.ErrNotReady, protocol.Scrub(err.Error())) }
+	noted := false // what it begins with
 	stopped := func() bool {
 		if fetching.Err() == nil || ctx.Err() != nil {
 			return false
+		}
+		if noted {
+			d.settle(ctx, p.SessionID)
 		}
 		fail(errors.New("stopped before it began"))
 		return true
@@ -801,8 +811,8 @@ func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.Dispatch
 			scopes = append(scopes, sc)
 		}
 	}
-	var worktreePath string
-	var observed *protocol.ProjectChange
+	var worktreePath, where string
+	var observed *observation
 	if err := checkWorkspace(d.grant, cwd, scopes, p.PermissionMode); err != nil {
 		d.recordAndSend(ctx, p.SessionID, protocol.EventSessionError, map[string]any{"error_class": domain.ErrPolicyBlocked, "message": err.Error()})
 		return
@@ -823,18 +833,51 @@ func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.Dispatch
 	// daemon's implicit working directory for an unbound chat.
 	if p.CWD != "" && p.CWD != "." && p.PermissionMode != domain.PermPlan {
 		root, isGit := ProbeGitRoot(ctx, cwd)
-		wt := filepath.Join(d.cfg.NodeDir, "worktrees", string(p.SessionID))
-		if p.ResumeRef != "" {
-			if _, err := os.Stat(wt); err == nil {
-				worktreePath = wt
+		if err := d.follow(ctx, p.SessionID, p.Follows, p.Copy); err != nil {
+			fail(err)
+			return
+		}
+		own, since, err := d.ownCopy(ctx, p.SessionID)
+		if err != nil {
+			fail(err)
+			return
+		}
+		wt := cmp.Or(own.WorktreePath, filepath.Join(d.cfg.NodeDir, "worktrees", string(p.SessionID)))
+		var places []string
+		if p.ResumeRef != "" || own.WorktreePath != "" {
+			places = append(places, wt)
+		}
+		if isGit {
+			places = append(places, root)
+		}
+		place, release, err := enter(ctx, places...)
+		for until := time.Now().Add(enterTime); err != nil && time.Now().Before(until); place, release, err = enter(ctx, places...) {
+			select {
+			case <-time.After(enterPause):
+			case <-fetching.Done():
+				stopped()
+				return
 			}
+		}
+		if err != nil {
+			fail(err)
+			return
+		}
+		defer release()
+		if place != "" {
+			if left := (gitDir{root: place}).brokeOff(ctx); left != nil {
+				d.recordAndSend(ctx, p.SessionID, protocol.EventSessionStarted, map[string]any{"notice": left.Error()})
+			}
+		}
+		if place == wt {
+			worktreePath = wt
 		}
 		if p.WorktreeMode == "auto" && worktreePath == "" {
 			if !isGit {
 				fail(say.Errorf("同一个目录里还有一件在改文件，这个目录不在 Git 里，没法分开做"))
 				return
 			}
-			if err := CreateWorktree(ctx, root, wt); err != nil {
+			if err := newCopy(ctx, root, wt); err != nil {
 				fail(err)
 				return
 			}
@@ -844,44 +887,64 @@ func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.Dispatch
 				return
 			}
 			worktreePath = wt
+			own = WorktreeRecord{WorktreePath: wt, RepoRoot: root}
 		}
+		owners := ""
 		if worktreePath != "" {
-			cwd = worktreePath
+			owners = cwd
+			cwd = own.inside(ctx, cwd)
 			scopes = append(scopes, worktreePath)
 			d.recordAndSend(ctx, p.SessionID, protocol.EventSessionStarted, map[string]any{"worktree_path": worktreePath})
 		}
+		where = tellWhere(p, cwd, owners, since)
 		if isGit || worktreePath != "" {
-			index := ""
-			if worktreePath == "" { // the changes of a directory of its own are all there to see
-				index = d.turnIndex(p.SessionID)
-				if err := d.changesEnd(ctx, p.SessionID); err != nil {
-					Log.Printf("%q lost sight of what the last turn of %s changed: %v", d.cfg.NodeName, p.SessionID, err)
-				}
+			if err := d.changesEnd(ctx, p.SessionID, true); err != nil {
+				Log.Printf("%q lost sight of what the last turn of %s changed: %v", d.cfg.NodeName, p.SessionID, err)
 			}
-			_, snapshot, err := snapshotTurn(ctx, cwd, string(p.SessionID), 0, index)
-			if err != nil {
-				fail(fmt.Errorf("snapshot before dispatch: %w", err))
+			if err := d.changesBegin(ctx, p.SessionID, cmp.Or(worktreePath, root)); err != nil {
+				fail(say.Errorf("看不清目录里有哪些改动，这一轮没有开始，原因是「%s」", inGitsWords(err)))
 				return
 			}
-			if worktreePath == "" {
-				if err := d.changesBegin(ctx, p.SessionID, root, snapshot); err != nil {
-					fail(err)
-					return
-				}
-			}
+			noted = true
 			if worktreePath == "" && root == p.ObserveRepo && d.observedCheckout(p) {
-				observed, err = beginChange(ctx, root, snapshot)
+				observed, err = d.observe(ctx, root, p.SessionID, p.ObserveSince)
 				if err != nil {
-					fail(fmt.Errorf("project baseline: %w", err))
+					fail(say.Errorf("看不清目录里有哪些改动，这一轮没有开始，原因是「%s」", inGitsWords(err)))
 					return
 				}
 			}
+		} else if err := d.arrive(ctx, p.SessionID, cwd); err != nil {
+			fail(err)
+			return
 		}
+		release()
+	} else if p.CWD == "" || p.CWD == "." {
+		if where = d.aboutOwnDir(p, cwd); where == "" {
+			where = tellWhere(p, cwd, "", "")
+		}
+	} else {
+		// What it only looks at is still its own, and has to be there for the next turn.
+		if err := d.follow(ctx, p.SessionID, p.Follows, p.Copy); err != nil {
+			fail(err)
+			return
+		}
+		own, since, err := d.ownCopy(ctx, p.SessionID)
+		if err != nil {
+			fail(err)
+			return
+		}
+		owners := ""
+		if own.WorktreePath != "" { // it only looks, but at its own work
+			owners, cwd = cwd, own.inside(ctx, cwd)
+			scopes = append(scopes, own.WorktreePath)
+		}
+		where = tellWhere(p, cwd, owners, since)
+	}
+	if where != "" {
+		p.LedgerBlock = strings.TrimSpace(p.LedgerBlock + "\n\n<alex_delta>\n" + where + "\n</alex_delta>")
 	}
 
-	d.opens(p, scopes)
-	looked()
-	p.LedgerBlock += d.aboutOwnDir(p, cwd)
+	d.opens(p, scopes, open)
 
 	var stagedAttachments []protocol.StagedAttachment
 	if len(p.Attachments) > 0 {
@@ -965,6 +1028,13 @@ func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.Dispatch
 		d.watchdog.Untrack(p.SessionID)
 		return
 	}
+	if observed != nil {
+		if err := d.journal.tellLater(ctx, p.SessionID, observed); err != nil {
+			d.watchdog.Untrack(p.SessionID)
+			fail(err)
+			return
+		}
+	}
 	err = ad.StartOrResume(ctx, protocol.AdapterStartRequest{Grant: grant,
 		ChatNetwork:    d.chatNetwork(p),
 		SessionID:      p.SessionID,
@@ -984,7 +1054,14 @@ func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.Dispatch
 	})
 	if err != nil {
 		d.watchdog.Untrack(p.SessionID)
+		if observed != nil && observed.from == observed.start { // there is nothing to tell
+			_ = d.journal.told(ctx, p.SessionID)
+		}
 		unsent(domain.ErrNotRun, protocol.ScrubReport(err.Error()))
+		return
+	}
+	if _, err := d.journal.db.ExecContext(ctx, `DELETE FROM files_since WHERE session_id=?`, string(p.SessionID)); err != nil {
+		Log.Printf("%q will tell %s once more what became of its files: %v", d.cfg.NodeName, p.SessionID, err)
 	}
 }
 
@@ -1003,15 +1080,21 @@ func (d *Daemon) pumpAdapterEvents(ctx context.Context, ad protocol.HarnessAdapt
 	}
 }
 
+// settle keeps what a turn has changed. If it cannot, the first look at the
+// changes tries again.
+func (d *Daemon) settle(ctx context.Context, sid domain.SessionID) {
+	ctx, cancel := context.WithTimeout(ctx, settleTime)
+	defer cancel()
+	if err := d.changesEnd(ctx, sid, false); err != nil {
+		Log.Printf("%q has not kept what %s changed: %v", d.cfg.NodeName, sid, err)
+	}
+}
+
 func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEvent) {
 	d.watchdog.Heartbeat(ev.SessionID)
 	ev = d.ending(ev)
 	if ev.Kind == "completed" || ev.Kind == "error" {
-		look, cancel := context.WithTimeout(ctx, settleTime)
-		if err := d.changesEnd(look, ev.SessionID); err != nil { // the first look at the changes tries again
-			Log.Printf("%q has not kept what %s changed: %v", d.cfg.NodeName, ev.SessionID, err)
-		}
-		cancel()
+		d.settle(ctx, ev.SessionID)
 	}
 	switch ev.Kind {
 	case "started":
@@ -1099,10 +1182,7 @@ func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEven
 		d.recordAndSend(ctx, ev.SessionID, protocol.EventContextCompacted, map[string]any{})
 	case "completed":
 		d.watchdog.Untrack(ev.SessionID)
-		d.mu.Lock()
-		change := d.access[ev.SessionID].change
-		d.mu.Unlock()
-		d.recordAndSend(ctx, ev.SessionID, protocol.EventSessionCompleted, d.completePayload(ctx, string(ev.SessionID), change))
+		d.recordAndSend(ctx, ev.SessionID, protocol.EventSessionCompleted, d.endPayload(ctx, ev.SessionID, map[string]any{}))
 	case "error":
 		if ev.ErrorClass.Limited() {
 			d.watchdog.SetStatus(ev.SessionID, domain.SessionPausedQuota)
@@ -1117,8 +1197,14 @@ func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEven
 		if ev.ResetsAt != 0 {
 			payload["resets_at"] = ev.ResetsAt
 		}
-		d.recordAndSend(ctx, ev.SessionID, protocol.EventSessionError, payload)
+		d.recordAndSend(ctx, ev.SessionID, protocol.EventSessionError, d.endPayload(ctx, ev.SessionID, payload))
 	}
+}
+
+func (d *Daemon) observed(sid domain.SessionID) *observation {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.access[sid].change
 }
 
 func (d *Daemon) recordAndSend(ctx context.Context, sessionID domain.SessionID, eventType string, payload any) {
@@ -1128,7 +1214,8 @@ func (d *Daemon) recordAndSend(ctx context.Context, sessionID domain.SessionID, 
 	id := d.activeCommands[sessionID]
 	canResume := d.access[sessionID].checkpoint
 	stopped := false
-	if eventType == protocol.EventSessionCompleted || eventType == protocol.EventSessionError {
+	over := eventType == protocol.EventSessionCompleted || eventType == protocol.EventSessionError
+	if over {
 		if a, ok := d.access[sessionID]; ok {
 			stopped = a.stopped
 			a.end()
@@ -1137,6 +1224,9 @@ func (d *Daemon) recordAndSend(ctx context.Context, sessionID domain.SessionID, 
 		delete(d.activeCommands, sessionID)
 	}
 	d.mu.Unlock()
+	if over {
+		d.leaves(ctx, sessionID)
+	}
 	if id != "" {
 		if data, ok := payload.(map[string]any); ok {
 			data["command_id"] = id

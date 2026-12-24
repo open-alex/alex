@@ -270,7 +270,7 @@ func noSuchDir(without, away []string, dir string) error {
 		what = say.T("两台设备上都没有这个目录：%s", dir)
 	}
 	if len(away) > 0 {
-		return unfit{say.T("%s。%s 不在线，没法查。核对一下目录，或者等它连上后再发一次", what, strings.Join(away, say.T("、")))}
+		return unfit{why: say.T("%s。%s 不在线，没法查。核对一下目录，或者等它连上后再发一次", what, strings.Join(away, say.T("、")))}
 	}
 	return say.Errorf("%s。核对一下目录再发一次", what)
 }
@@ -328,7 +328,7 @@ func inProject(ctx context.Context, h *Hub, may spots, id string) (spots, error)
 	case len(at) > 0:
 		return at, nil
 	case len(away) > 0:
-		return nil, unfit{say.T("「%s」的目录在 %s 上，它现在不在线。等它连上后再发一次", p.Name, strings.Join(away, say.T("、")))}
+		return nil, unfit{why: say.T("「%s」的目录在 %s 上，它现在不在线。等它连上后再发一次", p.Name, strings.Join(away, say.T("、")))}
 	}
 	return nil, say.Errorf("你要用的设备上没有「%s」的目录，它在 %s 上。换到那台，或者先在项目里加上目录", p.Name, strings.Join(held, say.T("、")))
 }

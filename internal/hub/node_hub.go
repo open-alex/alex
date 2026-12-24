@@ -39,6 +39,7 @@ type nodeConn struct {
 	nodeID         domain.NodeID
 	key            string // hash of the credentials it was let in with
 	conn           *websocket.Conn
+	since          time.Time // by the Hub's clock
 	wmu            sync.Mutex
 }
 
@@ -85,6 +86,8 @@ type NodeHub struct {
 	onLeftOut  func(ctx context.Context, ev protocol.NodeEventParams)
 	onStranger func(nodeID domain.NodeID)
 	silence    time.Duration
+	patience   time.Duration // how long it may take a device to look through a checkout, while everything else waits
+	clock      func() time.Time
 	retry      time.Duration // first pause before a record that could not be stored is asked for again
 	noticeFor  time.Duration // how long the page says that a stranger came
 
@@ -133,6 +136,8 @@ func NewNodeHub(st *store.Store, gw *MCPGateway, slots *SlotManager, onEvent Eve
 		gateway:    gw,
 		onEvent:    onEvent,
 		silence:    deviceSilence,
+		clock:      time.Now,
+		patience:   10 * time.Second,
 		retry:      time.Second,
 		conns:      make(map[domain.NodeID]*nodeConn),
 		refused:    make(map[domain.NodeID]int),
@@ -211,12 +216,24 @@ func (nh *NodeHub) ServeWS(w http.ResponseWriter, r *http.Request) {
 }
 
 func (nh *NodeHub) attachConn(nodeID domain.NodeID, nc *nodeConn) {
+	nc.since = nh.clock()
 	nh.mu.Lock()
 	defer nh.mu.Unlock()
 	if old := nh.conns[nodeID]; old != nil && old != nc {
 		_ = old.conn.CloseNow()
 	}
 	nh.conns[nodeID] = nc
+}
+
+// since tells for how long a device has been there without a break.
+func (nh *NodeHub) since(nodeID domain.NodeID) (time.Time, bool) {
+	nh.mu.RLock()
+	defer nh.mu.RUnlock()
+	nc, ok := nh.conns[nodeID]
+	if !ok {
+		return time.Time{}, false
+	}
+	return nc.since, true
 }
 
 func (nh *NodeHub) detachConn(nodeID domain.NodeID, nc *nodeConn) bool {
@@ -564,45 +581,6 @@ func (nh *NodeHub) WriteFile(ctx context.Context, nodeID domain.NodeID, p protoc
 		return protocol.NodeFSWriteResult{}, fmt.Errorf("invalid fs_write response: %w", err)
 	}
 	return res, nil
-}
-
-// SnapshotTurn asks a Node to capture a lightweight git turn snapshot ref.
-func (nh *NodeHub) SnapshotTurn(ctx context.Context, nodeID domain.NodeID, p protocol.NodeGitSnapshotParams) (protocol.NodeGitSnapshotResult, error) {
-	raw, err := nh.callRPC(ctx, nodeID, protocol.MethodNodeGitSnapshot, p, 15*time.Second)
-	if err != nil {
-		return protocol.NodeGitSnapshotResult{}, err
-	}
-	var res protocol.NodeGitSnapshotResult
-	if err := json.Unmarshal(raw, &res); err != nil {
-		return protocol.NodeGitSnapshotResult{}, fmt.Errorf("invalid git_snapshot response: %w", err)
-	}
-	return res, nil
-}
-
-// UndoTurn asks a Node to restore the working tree to a turn snapshot ref.
-func (nh *NodeHub) UndoTurn(ctx context.Context, nodeID domain.NodeID, p protocol.NodeGitUndoParams) (protocol.NodeGitUndoResult, error) {
-	raw, err := nh.callRPC(ctx, nodeID, protocol.MethodNodeGitUndo, p, 15*time.Second)
-	if err != nil {
-		return protocol.NodeGitUndoResult{}, err
-	}
-	var res protocol.NodeGitUndoResult
-	if err := json.Unmarshal(raw, &res); err != nil {
-		return protocol.NodeGitUndoResult{}, fmt.Errorf("invalid git_undo response: %w", err)
-	}
-	return res, nil
-}
-
-// ListTurnRefs lists lightweight turn snapshot refs on the target Node.
-func (nh *NodeHub) ListTurnRefs(ctx context.Context, nodeID domain.NodeID, p protocol.NodeGitListRefsParams) ([]string, error) {
-	raw, err := nh.callRPC(ctx, nodeID, protocol.MethodNodeGitListRefs, p, 10*time.Second)
-	if err != nil {
-		return nil, err
-	}
-	var res protocol.NodeGitListRefsResult
-	if err := json.Unmarshal(raw, &res); err != nil {
-		return nil, fmt.Errorf("invalid git_list_refs response: %w", err)
-	}
-	return res.Refs, nil
 }
 
 var (

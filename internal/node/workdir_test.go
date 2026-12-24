@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -124,21 +125,21 @@ func TestWorktreeDiffMergeAndClean(t *testing.T) {
 
 	rec1 := WorktreeRecord{SessionID: "ses_1", WorktreePath: wt1, RepoRoot: repo}
 	diff1, err := DiffWorktree(ctx, rec1)
-	if err != nil || !diff1.Dirty || diff1.AheadCommits != 1 || len(diff1.Untracked) != 1 {
+	if err != nil || !diff1.Dirty || diff1.AheadCommits != 1 || len(diff1.Files) != 2 {
 		t.Fatalf("unexpected diff1: %+v err=%v", diff1, err)
 	}
 
-	// Refuse merge when repo_root is dirty.
+	// What the owner has not committed yet stays as it is.
 	_ = os.WriteFile(filepath.Join(repo, "main.txt"), []byte("dirty repo\n"), 0o644)
-	if _, err := MergeWorktree(ctx, rec1, false); err == nil {
-		t.Fatal("expected merge refused when repo_root is dirty")
-	}
-	_ = os.WriteFile(filepath.Join(repo, "main.txt"), []byte("base\n"), 0o644)
 
-	mRes, err := MergeWorktree(ctx, rec1, false)
-	if err != nil || !mRes.MergedCommit || len(mRes.CopiedFiles) != 1 || !mRes.Cleaned {
+	mRes, err := MergeWorktree(ctx, rec1, false, "")
+	if err != nil || len(mRes.Files) != 2 || mRes.Commits != 1 || !mRes.Cleaned {
 		t.Fatalf("unexpected merge result: %+v err=%v", mRes, err)
 	}
+	if b, _ := os.ReadFile(filepath.Join(repo, "main.txt")); string(b) != "dirty repo\n" {
+		t.Fatalf("the owner's own change is gone: %q", b)
+	}
+	_ = os.WriteFile(filepath.Join(repo, "main.txt"), []byte("base\n"), 0o644)
 	if _, err := os.Stat(filepath.Join(repo, "committed.txt")); err != nil {
 		t.Fatalf("missing committed.txt after merge: %v", err)
 	}
@@ -153,12 +154,127 @@ func TestWorktreeDiffMergeAndClean(t *testing.T) {
 	}
 	_ = os.WriteFile(filepath.Join(wt2, "main.txt"), []byte("dirty wt2\n"), 0o644)
 	rec2 := WorktreeRecord{SessionID: "ses_2", WorktreePath: wt2, RepoRoot: repo}
-	if err := CleanWorktree(ctx, rec2, false); err == nil {
+	if err := CleanWorktree(ctx, rec2, false, ""); err == nil {
 		t.Fatal("expected CleanWorktree to refuse dirty worktree without force")
 	}
-	if err := CleanWorktree(ctx, rec2, true); err != nil {
+	if err := CleanWorktree(ctx, rec2, true, AnyIgnored); err != nil {
 		t.Fatalf("expected CleanWorktree force success: %v", err)
 	}
+}
+
+// Merging removes the worktree, and cleaning removes it for sure: what neither
+// brought over is gone. So they say no, or say exactly what is where.
+func TestWorktreeKeepsWhatNothingElseHas(t *testing.T) {
+	git := func(t *testing.T, dir string, args ...string) string {
+		t.Helper()
+		out, err := exec.Command("git", append([]string{"-C", dir, "-c", "user.email=t@t", "-c", "user.name=t"}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	write := func(t *testing.T, dir, name, text string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setup := func(t *testing.T) WorktreeRecord {
+		t.Helper()
+		rec := WorktreeRecord{SessionID: "ses", RepoRoot: t.TempDir(), WorktreePath: filepath.Join(t.TempDir(), "own")}
+		git(t, rec.RepoRoot, "init", "-q", "-b", "main")
+		git(t, rec.RepoRoot, "config", "user.email", "t@t")
+		git(t, rec.RepoRoot, "config", "user.name", "t")
+		write(t, rec.RepoRoot, "main.txt", "base\n")
+		git(t, rec.RepoRoot, "add", ".")
+		git(t, rec.RepoRoot, "commit", "-qm", "base")
+		if err := CreateWorktree(t.Context(), rec.RepoRoot, rec.WorktreePath); err != nil {
+			t.Fatal(err)
+		}
+		return rec
+	}
+
+	// Git tidies its index when asked for the state of the files and locks it
+	// meanwhile. A commit the owner makes at that moment would fail.
+	t.Run("looking does not touch the index", func(t *testing.T) {
+		rec := setup(t)
+		index := git(t, rec.WorktreePath, "rev-parse", "--path-format=absolute", "--git-path", "index")
+		long := time.Now().Add(-time.Hour)
+		if err := os.Chtimes(filepath.Join(rec.WorktreePath, "main.txt"), long, long); err != nil {
+			t.Fatal(err)
+		}
+		before, err := os.ReadFile(index)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if dirty, err := isGitDirty(t.Context(), rec.WorktreePath); err != nil || dirty {
+			t.Fatalf("%v, %v", dirty, err)
+		}
+		if after, err := os.ReadFile(index); err != nil || !bytes.Equal(before, after) {
+			t.Fatalf("the index was written: %v", err)
+		}
+	})
+	t.Run("a new file with a Chinese name", func(t *testing.T) {
+		rec := setup(t)
+		write(t, rec.WorktreePath, "说明 一.md", "一\n")
+		if diff, err := DiffWorktree(t.Context(), rec); err != nil || len(diff.Files) != 1 || diff.Files[0].Path != "说明 一.md" {
+			t.Fatalf("sees %+v, %v", diff.Files, err)
+		}
+		if res, err := MergeWorktree(t.Context(), rec, false, ""); err != nil || !slices.Equal(res.Files, []string{"说明 一.md"}) {
+			t.Fatalf("%+v, %v", res, err)
+		}
+		if b, _ := os.ReadFile(filepath.Join(rec.RepoRoot, "说明 一.md")); string(b) != "一\n" {
+			t.Fatalf("holds %q", b)
+		}
+	})
+	t.Run("commits nothing else holds", func(t *testing.T) {
+		rec := setup(t)
+		write(t, rec.WorktreePath, "main.txt", "done\n")
+		git(t, rec.WorktreePath, "commit", "-qam", "work")
+		if err := CleanWorktree(t.Context(), rec, false, ""); err == nil || !strings.Contains(err.Error(), "1 个提交") {
+			t.Fatalf("cleaned away: %v", err)
+		}
+		git(t, rec.WorktreePath, "branch", "kept")
+		if err := CleanWorktree(t.Context(), rec, false, ""); err != nil {
+			t.Fatalf("a branch holds the commit: %v", err)
+		}
+	})
+	t.Run("commits that cannot be counted", func(t *testing.T) {
+		rec := setup(t)
+		git(t, rec.WorktreePath, "commit", "-q", "--allow-empty", "-m", "one")
+		one := git(t, rec.WorktreePath, "rev-parse", "HEAD")
+		write(t, rec.WorktreePath, "main.txt", "done\n")
+		git(t, rec.WorktreePath, "commit", "-qam", "two")
+		object := filepath.Join(rec.RepoRoot, ".git", "objects", one[:2], one[2:])
+		if err := os.Rename(object, object+".away"); err != nil {
+			t.Fatal(err)
+		}
+		if res, err := MergeWorktree(t.Context(), rec, false, ""); err == nil || res.Cleaned || !isDir(rec.WorktreePath) {
+			t.Fatalf("%+v, %v", res, err)
+		}
+	})
+	t.Run("some go in, the rest does not fit", func(t *testing.T) {
+		rec := setup(t)
+		write(t, rec.WorktreePath, "new.txt", "new\n")
+		git(t, rec.WorktreePath, "add", ".")
+		git(t, rec.WorktreePath, "commit", "-qm", "work")
+		write(t, rec.WorktreePath, "main.txt", "mine\n")
+		write(t, rec.RepoRoot, "main.txt", "theirs\n")
+		git(t, rec.RepoRoot, "commit", "-qam", "theirs")
+		res, err := MergeWorktree(t.Context(), rec, false, "")
+		if err != nil || !slices.Equal(res.Files, []string{"new.txt"}) || !slices.Equal(res.Left, []string{"main.txt"}) || res.Cleaned || !isDir(rec.WorktreePath) {
+			t.Fatalf("%+v, %v", res, err)
+		}
+	})
+	t.Run("all goes in, the directory stays", func(t *testing.T) {
+		rec := setup(t)
+		write(t, rec.WorktreePath, "main.txt", "done\n")
+		git(t, rec.RepoRoot, "worktree", "lock", rec.WorktreePath)
+		res, err := MergeWorktree(t.Context(), rec, false, "")
+		if err != nil || !slices.Equal(res.Files, []string{"main.txt"}) || !strings.Contains(res.Problem, "git worktree lock") || res.Cleaned {
+			t.Fatalf("%+v, %v", res, err)
+		}
+	})
 }
 
 // Alex asks a device for a directory before it sends work there. Sent anyway,

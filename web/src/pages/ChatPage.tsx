@@ -1,4 +1,5 @@
 import { t } from "@lingui/core/macro";
+import { useMedia } from "@/lib/useMedia";
 import { useWorkStatus } from "@/lib/workStatus";
 import { threadActivity } from "@/components/chat/threadActivity";
 import {ThreadProgress} from "./ProgressPage";
@@ -47,6 +48,7 @@ import { useLocation, useParams, useSearch } from "wouter";
 import { useHistoryState } from "wouter/use-browser-location";
 import {
   api,
+  type CopyInfo,
   type MessageAttachment,
   type MessageInfo,
   type PermissionMode,
@@ -92,6 +94,7 @@ import { ThreadListRail } from "@/components/chat/ThreadListRail";
 import { notSent, Unheard } from "@/components/Unheard";
 import { ThreadApprovals } from "@/components/approvals/ThreadApprovals";
 import { WorkdirPicker } from "@/components/chat/WorkdirPicker";
+import { CopyNotice } from "@/components/chat/CopyNotice";
 import { BrokenOff } from "@/components/chat/BrokenOff";
 import { WorktreeDrawer, type PaneTab } from "@/components/chat/WorktreeDrawer";
 import { formatTokens, tiersIn, whoRuns, workingHarnesses } from "@/components/models/modelUtils";
@@ -166,6 +169,8 @@ export function ChatPage() {
   const [paneTab, setPaneTab] = useState<PaneTab>("diff");
   const [paneFilePath, setPaneFilePath] = useState<string | undefined>(undefined);
   const [paneConfirm, setPaneConfirm] = useState<"merge" | "clean" | null>(null);
+  /** 代码改动里看的是之前那份副本，不是现在这一份。 */
+  const [paneCopy, setPaneCopy] = useState<CopyInfo | null>(null);
   const [mainTab, setMainTab] = useState<"chat" | "diff">("chat");
   const [diffTabOpen, setDiffTabOpen] = useState(false);
   const [diffTabDismissed, setDiffTabDismissed] = useState(false);
@@ -202,18 +207,18 @@ export function ChatPage() {
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
   const toggleGroup = (id: string) => setExpandedGroups(prev => ({...prev, [id]: !prev[id]}));
 
-  const threadsQ = useQuery({ queryKey: ["threads"], queryFn: api.threads });
   const nodesQ = useQuery({ queryKey: ["nodes"], queryFn: api.nodes });
   const statusQ = useQuery({ queryKey: ["status"], queryFn: api.status });
   const tiersQ = useQuery({ queryKey: ["tiers"], queryFn: api.tiers });
 
-  const threads = threadsQ.data ?? [];
   const nodes = nodesQ.data ?? [];
   const tiers = tiersQ.data?.tiers ?? [];
   const noOnlineNodes = !!statusQ.data && statusQ.data.nodes_online === 0;
 
   // True empty new-chat view when visiting /c without a threadId
   const activeId = threadId || undefined;
+  const wide = useMedia("(min-width: 1024px)"); // the list has a column of its own
+  const listFirst = !wide && !activeId;
   const replyID=new URLSearchParams(useSearch()).get("reply")||"";
 
   const detailQ = useQuery({
@@ -226,23 +231,27 @@ export function ChatPage() {
   useSeen(activeId, !!detailQ.data?.thread?.Unread, detailQ.dataUpdatedAt);
 
   const sess = detailQ.data?.session ?? null;
-  const worktree = detailQ.data?.worktree ?? null;
-  const undoRefs = detailQ.data?.undo_refs ?? [];
   const sessionUsage = detailQ.data?.session_usage ?? null;
 
   const diffSummaryQ = useQuery({
     queryKey: ["worktree-diff", sess?.ID],
     queryFn: () => api.worktreeDiff(sess!.ID),
-    enabled: !!sess && (!!worktree?.branch || (!!sess.CWD && sess.CWD !== ".")),
+    enabled: !!sess && !!sess.CWD && sess.CWD !== ".",
     retry: false,
   });
-  const showsChanges = !!worktree?.branch || (diffSummaryQ.data?.files.length ?? 0) > 0;
-  // What a turn changed is settled when it ends.
-  const turnKey = `${sess?.ID}/${sess?.Status}`;
+  const inCopy = diffSummaryQ.data ? !!diffSummaryQ.data.isolated : !!sess?.WorktreePath;
+  // What cancels itself out is nothing to see, but the last turn can still be undone there.
+  const showsChanges = inCopy || !!diffSummaryQ.data?.can_undo || (diffSummaryQ.data?.files.length ?? 0) > 0;
+  // What a turn changed is settled when it ends, and it may get its copy only after the first look.
+  const turnKey = `${sess?.ID}/${sess?.Status}/${sess?.WorktreePath}`;
   const seenTurn = useRef(turnKey);
   useEffect(() => {
     const [id] = turnKey.split("/");
-    if (seenTurn.current.startsWith(id + "/") && seenTurn.current !== turnKey) void qc.invalidateQueries({ queryKey: ["worktree-diff", id] });
+    if (seenTurn.current.startsWith(id + "/") && seenTurn.current !== turnKey) {
+      const queryKey = ["worktree-diff", id];
+      // A first look still under way began before the end, and invalidating alone would settle for it.
+      void qc.cancelQueries({ queryKey }).then(() => qc.invalidateQueries({ queryKey }));
+    }
     seenTurn.current = turnKey;
   }, [turnKey, qc]);
 
@@ -267,6 +276,7 @@ export function ChatPage() {
     setForceNewOnDetached(false);
     setSentPerm(null);
     setPaneConfirm(null);
+    setPaneCopy(null);
     setPaneFilePath(undefined);
     setMainTab("chat");
     setDiffTabOpen(false);
@@ -393,6 +403,7 @@ export function ChatPage() {
     if (apart || window.location.pathname !== (id === NEW ? "/c" : `/c/${id}`)) return;
     setErrMsg(null);
     setForceNewOnDetached(false);
+    setWriteIntent(false); // it goes for this one thing
     if (picked?.permission) {
       // Until the conversation has it, or the old one would show for a moment.
       setSentPerm(picked.permission);
@@ -580,6 +591,8 @@ export function ChatPage() {
 
   const handleOpenDiff = useCallback((path?: string) => {
     setPaneFilePath(path);
+    setPaneConfirm(null);
+    setPaneCopy(null);
     setDiffTabDismissed(false);
     setDiffTabOpen(true);
     setMainTab("diff");
@@ -590,6 +603,7 @@ export function ChatPage() {
     setMobileRailOpen(false);
     setApart();
     if (threadId) navigate("/c");
+    requestAnimationFrame(() => inputRef.current?.focus());
   }, [threadId, navigate]);
 
   const handleDetach = useCallback(
@@ -760,27 +774,27 @@ export function ChatPage() {
       )}
 
       {/* Level-2 Quiet Codex Thread Rail (260px, desktop >=1024px) */}
-      <aside className="hidden w-[260px] shrink-0 flex-col border-r border-[var(--border)] bg-[var(--surface-l2)] lg:flex">
-        <ThreadListRail
-          threads={threads}
-          activeId={activeId}
-          activeDiffTotals={diffTotals}
-          onNewChat={handleNewChat}
-          onDetachThread={handleDetach}
-        />
-      </aside>
+      {wide && (
+        <aside className="flex w-[260px] shrink-0 flex-col border-r border-[var(--border)] bg-[var(--surface-l2)]">
+          <ThreadListRail
+            activeId={activeId}
+            activeDiffTotals={diffTotals}
+            onNewChat={handleNewChat}
+            onDetachThread={handleDetach}
+          />
+        </aside>
+      )}
 
       {/* Mobile / Tablet Thread Rail Slide-over (<1024px) */}
-      {mobileRailOpen && (
+      {!wide && mobileRailOpen && (
         <div
-          className="fixed inset-0 z-50 flex bg-black/25 lg:hidden"
+          className="fixed inset-0 z-50 flex bg-black/25"
           onClick={(e) => {
             if (e.target === e.currentTarget) setMobileRailOpen(false);
           }}
         >
           <aside className="h-full w-[280px] max-w-[85%] border-r border-[var(--border)] bg-[var(--surface-l2)]">
             <ThreadListRail
-              threads={threads}
               activeId={activeId}
               activeDiffTotals={diffTotals}
               onSelectThread={() => setMobileRailOpen(false)}
@@ -795,21 +809,21 @@ export function ChatPage() {
       {/* Main Conversation Column */}
       <div className="flex min-w-0 flex-1 flex-col bg-[var(--surface)]">
         {/* Compact 40px Single-line Breadcrumb Header */}
-        <header className="flex h-[40px] shrink-0 items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--surface)] px-3.5 max-md:px-2.5">
+        {!listFirst && <header className="flex h-[40px] shrink-0 items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--surface)] px-3.5 max-md:px-2.5">
           <div className="flex min-w-0 flex-1 items-center gap-1.5">
             <IconButton
-              label={t`打开会话列表`}
+              label={t`打开对话列表`}
               size="sm"
               className="lg:hidden"
               onClick={() => setMobileRailOpen(true)}
               icon={<Menu className="size-4" strokeWidth={1.75} />}
             />
-            {sess && (worktree?.branch || sessNodeName) && (
+            {sess && sessNodeName && (
               <>
                 <span className="hidden shrink-0 items-center gap-1.5 rounded-md border border-[var(--hairline)] bg-[var(--fill)] px-1.5 py-[2px] font-mono text-[11px] text-[var(--ink-2)] sm:inline-flex">
                   <ExecutorLogo executor={sess.Harness} size="xs" variant="glyph" />
                   <span className="max-w-[190px] truncate">
-                    {[sessNodeName, worktree?.branch].filter(Boolean).join(" · ")}
+                    {sessNodeName}
                   </span>
                 </span>
                 <span className="hidden shrink-0 text-[12px] text-[var(--ink-3)] sm:inline">/</span>
@@ -865,7 +879,7 @@ export function ChatPage() {
                 size="sm"
                 onClick={() => {
                   setPaneFilePath(undefined);
-                  setPaneTab(worktree ? "sources" : "sources");
+                  setPaneTab("sources");
                   setPaneConfirm(null);
                   setPaneOpen((v) => !v);
                 }}
@@ -873,7 +887,7 @@ export function ChatPage() {
               />
             </Tooltip>
           </div>
-        </header>
+        </header>}
 
         {replyID && <div className="flex items-center justify-between gap-2 bg-[var(--working-soft)] px-4 py-2 text-[12px]">
           <span>{replyLoaded?t`正在看这条消息前后的对话`:detailQ.isLoading?t`正在打开这条消息…`:t`没有找到这条消息`}</span>
@@ -916,7 +930,11 @@ export function ChatPage() {
                   role="tab"
                   aria-selected={mainTab === "diff"}
                   data-tab-diff
-                  onClick={() => setMainTab("diff")}
+                  onClick={() => {
+                    setPaneConfirm(null);
+                    setPaneCopy(null);
+                    setMainTab("diff");
+                  }}
                   className="inline-flex items-center gap-1.5 whitespace-nowrap"
                 >
                   <FileDiff className="size-3.5 shrink-0" strokeWidth={1.75} />
@@ -967,17 +985,23 @@ export function ChatPage() {
               setDiffTabDismissed(true);
               setMainTab("chat");
             }}
-            session={sess}
+            session={sess && paneCopy ? { ...sess, ID: paneCopy.session_id, NodeID: paneCopy.node_id, CWD: paneCopy.cwd, WorktreePath: paneCopy.worktree_path } : sess}
             workDir={detailQ.data?.work_dir}
-            nodeName={sessNodeName}
+            nodeName={paneCopy?.node_name ?? sessNodeName}
             threadId={activeId}
-            worktree={worktree}
+            busy={canStop}
             toolRuns={allTraceRuns}
             messages={msgs}
-            undoRefs={undoRefs}
             initialTab="diff"
             initialFilePath={paneFilePath}
+            initialConfirm={paneConfirm}
           />
+        ) : (
+        <>
+        {listFirst ? (
+          <div className="min-h-0 flex-1">
+            <ThreadListRail isPage activeDiffTotals={null} onNewChat={handleNewChat} onDetachThread={handleDetach} />
+          </div>
         ) : (
         <>
         {/* Scroll viewport wrapper so floating scroll-down button sits STRICTLY above composer */}
@@ -1099,6 +1123,8 @@ export function ChatPage() {
             </button>
           )}
         </div>
+        </>
+        )}
 
         {/* Codex Floating Composer Dock (INNER controls + OUTER 11px quiet status bar) */}
         <div className="shrink-0 bg-[var(--surface)] px-5 pb-3 pt-1.5 max-md:border-t max-md:border-[var(--hairline)] max-md:px-3 max-md:pb-2.5">
@@ -1122,6 +1148,20 @@ export function ChatPage() {
                 <span className="min-w-0">{permissionActual.note}</span>
               </div>
             )}
+
+            {sess && detailQ.data?.copies?.map((copy) => (
+              <CopyNotice
+                key={copy.worktree_path}
+                copy={copy}
+                now={copy.session_id === sess.ID}
+                busy={canStop}
+                onLook={(confirm) => {
+                  handleOpenDiff();
+                  setPaneConfirm(confirm);
+                  setPaneCopy(copy.session_id === sess.ID ? null : copy);
+                }}
+              />
+            ))}
 
             <Unheard lost={lost.others} slowly again={composerBlockedByDetach ? undefined : send} />
             <div
@@ -1303,17 +1343,11 @@ export function ChatPage() {
                   onWriteIntentChange={setWriteIntent}
                   nodeName={sessNodeName || override.node}
                   settled={!!sess}
-                  worktreeBranch={worktree?.branch}
+                  inCopy={inCopy && choice.cwd === undefined}
                   popoverSide="top"
                   compact
                   onOpenChange={trackPopOpen}
                 />
-                {worktree?.branch && (
-                  <span className="inline-flex items-center gap-1 whitespace-nowrap font-mono">
-                    <span className="truncate">{worktree.branch}</span>
-                    {diffSummaryQ.data?.base_ref && <span className="opacity-70">from {diffSummaryQ.data.base_ref}</span>}
-                  </span>
-                )}
               </div>
 
               <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
@@ -1368,10 +1402,9 @@ export function ChatPage() {
         workDir={detailQ.data?.work_dir}
         nodeName={sessNodeName}
         threadId={activeId}
-        worktree={worktree}
+        busy={canStop}
         toolRuns={allTraceRuns}
         messages={msgs}
-        undoRefs={undoRefs}
         initialTab={paneTab}
         initialFilePath={paneFilePath}
         initialConfirm={paneConfirm}

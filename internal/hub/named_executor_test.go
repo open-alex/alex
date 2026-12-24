@@ -219,7 +219,7 @@ func TestTheNamedExecutorIsAway(t *testing.T) {
 	d.says(decide.New, "", 1)
 	d.names(said, 1)
 	w := webCall(t, h, "POST", "/api/v1/intake/send", map[string]any{"prompt": said, "tier": "workhorse", "permission_mode": "default"}, nil)
-	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "air 上没有装 Pi") || air.count(protocol.MethodDispatchCommand) != 0 {
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "mac 不在线") || air.count(protocol.MethodDispatchCommand) != 0 {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 }

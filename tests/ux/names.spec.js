@@ -55,7 +55,7 @@ test("说过同一句话的对话再多也都找得到；打字时上次的结�
   let asked, answer;
   const waiting = new Promise((resolve) => (asked = resolve));
   const held = new Promise((resolve) => (answer = resolve));
-  await page.route("**/api/v1/threads?find=*", async (route) => { asked(); await held; await route.continue(); });
+  await page.route(/\/api\/v1\/threads\?.*q=[^&]/, async (route) => { asked(); await held; await route.continue(); });
   await search.fill("青瓦台阶那一张");
   await waiting;
   expect([await found.count(), await none.count()]).toEqual([25, 0]);

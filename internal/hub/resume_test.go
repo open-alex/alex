@@ -274,7 +274,7 @@ func (s *resumeSite) ends(tid domain.ThreadID, want ...domain.SessionStatus) sto
 	var v stopView
 	waitForCondition(s.T, 15*time.Second, func() bool {
 		v = openThread(s.T, s.hub.Load(), tid)
-		return slices.Contains(want, v.Session.Status)
+		return slices.Contains(want, v.Session.Status) && !isEnding(s.hub.Load(), tid) // what is said in between waits
 	}, "the turn to end as "+string(want[0]))
 	return v
 }

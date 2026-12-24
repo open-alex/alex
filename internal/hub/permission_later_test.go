@@ -26,10 +26,13 @@ func (w *tierDesk) turnsTo(id domain.ThreadID, tier domain.PermissionMode) {
 }
 
 // changes ends a turn that has changed something in the project.
-func (w *tierDesk) changes(cmd protocol.DispatchCommandParams) {
+func (w *tierDesk) changes(cmd protocol.DispatchCommandParams) { w.leaves(cmd, "c") }
+
+// leaves ends a turn with the project like this. "b" is how it was before.
+func (w *tierDesk) leaves(cmd protocol.DispatchCommandParams, tree string) {
 	w.Helper()
 	w.mac.event(cmd.SessionID, protocol.EventAssistantMessage, ending(cmd, map[string]any{"text": "改好了"}))
-	w.mac.event(cmd.SessionID, protocol.EventSessionCompleted, ending(cmd, map[string]any{"project_change": protocol.ProjectChange{Repository: hostedRepo, Branch: "main", Base: "a", Before: "b", After: "c"}}))
+	w.mac.event(cmd.SessionID, protocol.EventSessionCompleted, ending(cmd, map[string]any{"project_change": protocol.ProjectChange{Repository: hostedRepo, Branch: "main", Base: "a", Before: "b", After: tree}}))
 }
 
 // repairs has the check of that change fail, and is the turn that begins then.

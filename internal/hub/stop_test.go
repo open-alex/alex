@@ -45,9 +45,11 @@ type stopDevice struct {
 	dirs    []string            // the directories it has, if it can tell
 	leaves  bool                // it goes as soon as it has told of a directory
 	repos   []protocol.RepositoryIdentity
+	answer  func(protocol.WireMessage) any // what it says to anything else it knows
 	runs    []domain.HarnessKind
 	// what it says about its executors when it connects, and when asked again
 	state, stateNow string
+	version         string // an older device program does not say
 
 	mu   sync.Mutex
 	conn *websocket.Conn
@@ -105,7 +107,7 @@ func (d *stopDevice) connect(active ...domain.SessionID) {
 	for _, kind := range d.runs {
 		harnesses = append(harnesses, domain.NodeHarness{Harness: kind, Status: cmp.Or(d.state, "ready"), Capabilities: map[string]any{"asks": kind == domain.HarnessCC && !d.unasked || kind == domain.HarnessCodex && !d.old}})
 	}
-	build := ""
+	build := d.version
 	if d.repos != nil { // it is new enough to be asked
 		build = "test"
 	}
@@ -141,6 +143,17 @@ func (d *stopDevice) read(c *websocket.Conn, ready chan struct{}) {
 		d.got = append(d.got, msg)
 		d.mu.Unlock()
 		reply := protocol.WireMessage{ID: msg.ID, Result: json.RawMessage(`{"ok":true}`)}
+		if d.answer != nil {
+			if out := d.answer(msg); out != nil {
+				if bad, is := out.(*protocol.WireError); is {
+					reply = protocol.WireMessage{ID: msg.ID, Error: bad}
+				} else {
+					reply.Result, _ = json.Marshal(out)
+				}
+				d.send(reply, nil)
+				continue
+			}
+		}
 		switch {
 		case msg.Method == protocol.MethodNodeWorkdirInfo && d.dirs != nil:
 			var asked struct {
@@ -435,9 +448,10 @@ func TestStopRacingWithPromotion(t *testing.T) {
 			v := openThread(t, h, waiting.ThreadID)
 			return v.Thread.Status == "interrupted" && v.Session.Status == domain.SessionInterrupted && v.Stop == ""
 		}, "stopped either way")
-		if st := h.slots.Status(mac.id); st.Active+st.Queued != 0 {
-			t.Fatalf("slot leaked: %+v", st)
-		}
+		waitForCondition(t, 3*time.Second, func() bool { // the slot goes a moment after the turn
+			st := h.slots.Status(mac.id)
+			return st.Active+st.Queued == 0
+		}, "the slot to be free")
 	}
 }
 
@@ -753,38 +767,22 @@ func stoppedMissionStep(t *testing.T, status string, end func(*stopDevice, proto
 // A change that is made by the end of a turn is tested next, unless the owner has
 // pressed stop.
 func TestStopHoldsTheCheckBack(t *testing.T) {
-	for _, stop := range []bool{false, true} {
-		ctx := t.Context()
-		h := newTestHub(t)
-		mac := newStopDevice(t, h, "mac")
-		ag, _, err := h.EnsureDefaults(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		m, _, err := h.store.CreateMission(ctx, domain.Mission{Title: "整理手册", AgentID: ag.ID}, "整理手册", nil, nil, "owner")
-		if err != nil {
-			t.Fatal(err)
-		}
-		r, err := h.InstructMission(ctx, m.ID, MissionInstructRequest{Instruction: "先写目录", Harness: domain.HarnessFake, ownerEntry: "web"})
-		if err != nil {
-			t.Fatal(err)
-		}
-		cmd := mac.dispatched(1)
-		c, err := h.store.Control(ctx, m.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		c.Phase, c.Thread, c.Job = "working", r.SendResult.ThreadID, &protocol.ProjectJob{ID: "job", Step: "check", Finish: "staging", Check: "regression"}
-		if _, err = h.store.ChangeControl(ctx, m.ID, store.ControlChange{State: c, Now: time.Now()}); err != nil {
-			t.Fatal(err)
-		}
-		if stop {
-			mustStop(t, h, c.Thread, "正在停止")
-		}
-		mac.done(cmd)
-		if c, err = h.store.Control(ctx, m.ID); err != nil || (c.Phase == "checking") == stop {
-			t.Errorf("stopped %v: %q %q %v", stop, c.Phase, c.Detail, err)
-		}
+	for name, stop := range map[string]bool{"没点停止": false, "点了停止，它正好做完": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newSite(t)
+			tid, mid, turn := s.goal("登录页你盯到上线", "登录页上线")
+			s.edit("login.go", "2")
+			if stop {
+				mustStop(t, s.h, tid, "正在停止")
+			}
+			s.ends(turn, "done")
+			if stop {
+				s.wants(mid, "等你", "review", "你停下了这一轮，login.go 改了还没有检查和提交。")
+			} else {
+				s.wants(mid, "正在做", "checking", "正在独立检查")
+			}
+		})
 	}
 }
 

@@ -1,6 +1,7 @@
 package node
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
@@ -47,6 +49,66 @@ func put(t *testing.T, dir, name, text string) {
 	t.Helper()
 	if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// soon waits for something that does not take long. Every look at a file is kept
+// by go test, and a loop without a pause has filled the disk with that.
+func soon(t *testing.T, never string, there func() bool) {
+	t.Helper()
+	for limit := time.Now().Add(30 * time.Second); !there(); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(limit) {
+			t.Fatal(never)
+		}
+	}
+}
+
+func written(dir, name string) func() bool {
+	return func() bool { return fileSize(filepath.Join(dir, name)) > 0 }
+}
+
+// until has a program wait for a file. Left behind by a test that was killed, it ends
+// all the same, and at once if the directory is gone.
+func until(file string) string {
+	dir := "$PWD" // a dot is there for a program that is in it, even when it is gone
+	if filepath.IsAbs(file) {
+		dir = filepath.Dir(file)
+	}
+	return fmt.Sprintf(`n=0; while [ ! -e "%s" ] && [ -d "%s" ] && [ $((n+=1)) -lt 4000 ]; do sleep .05; done`, file, dir)
+}
+
+// onAndOn begins the loop of a program that does not end by itself, with an end for
+// the same reason.
+const onAndOn = "n=0; while [ $((n+=1)) -lt 6000 ]; do "
+
+func TestNothingWaitsForATestThatIsGone(t *testing.T) {
+	t.Parallel()
+	for _, abs := range []bool{false, true} {
+		dir, file := t.TempDir(), "notes/go" // the owner is yet to make notes
+		if abs {
+			file = filepath.Join(dir, "go")
+		}
+		cmd := exec.Command("sh", "-c", until(file)) // #nosec G204 -- a loop of ours
+		cmd.Dir = dir
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		ended := make(chan struct{})
+		go func() { _ = cmd.Wait(); close(ended) }()
+		select {
+		case <-ended:
+			t.Errorf("does not wait for %s", file)
+		case <-time.After(300 * time.Millisecond):
+		}
+		if err := os.RemoveAll(dir); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-ended:
+		case <-time.After(20 * time.Second):
+			_ = cmd.Process.Kill()
+			t.Errorf("still waits for %s, whose directory is gone", file)
+		}
 	}
 }
 
@@ -111,6 +173,57 @@ func newChangesRig(t *testing.T, tune ...func(*Daemon)) (*changesRig, func(args 
 	return &changesRig{stopHub: hub, d: d, repo: repo}, git
 }
 
+// Git is stopped when it takes too long, or goes with the device. What it had
+// locked then must not keep the conversation from ever working again.
+func TestChangesAfterGitWasStopped(t *testing.T) {
+	t.Parallel()
+	r, git := newChangesRig(t)
+	git("config", "filter.slow.clean", "touch .git/adding; sleep 3")
+	put(t, r.repo, ".gitattributes", "*.slow filter=slow\n")
+	put(t, r.repo, "a.slow", "x\n")
+	g := gitDir{root: r.repo, index: filepath.Join(t.TempDir(), "index")}
+	ctx, stop := context.WithCancel(t.Context())
+	go func() {
+		for git("rev-parse", "--git-path", "adding") != "" && t.Context().Err() == nil {
+			if _, err := os.Stat(filepath.Join(r.repo, ".git", "adding")); err == nil {
+				stop()
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}()
+	if _, err := g.now(ctx); err == nil {
+		t.Fatal("it was not stopped")
+	}
+	if _, err := os.Stat(g.index + ".lock"); !os.IsNotExist(err) {
+		t.Errorf("still locked: %v", err)
+	}
+
+	sh(t, r.repo, "rm .gitattributes a.slow")
+	r.cutOff("echo half > half.txt")
+	put(t, filepath.Join(r.d.cfg.NodeDir, "turn-index"), "ses.lock", "")
+	r.d.unlock()
+	r.wantFiles("added half.txt +1 -0")
+	put(t, filepath.Join(r.d.cfg.NodeDir, "turn-index"), "ses.lock", "")
+	r.turn("echo x > new.txt")
+	r.wantFiles("added new.txt +1 -0")
+}
+
+const sparse = "mkdir in far; echo x > in/x; echo old > far/plan.md; echo two > far/two; git add -A; git commit -qm start; git sparse-checkout set in"
+
+// With some of the files not checked out a turn goes on as ever, and it is not taken
+// back by itself.
+func TestTurnInASparseCheckout(t *testing.T) {
+	t.Parallel()
+	r, _ := newChangesRig(t)
+	sh(t, r.repo, identity+sparse+"; mkdir far; echo mine > far/mine.md")
+	r.turn("echo y >> in/x; rm mine.txt; echo work > far/new.md")
+	r.wantFiles("deleted mine.txt +0 -1", "modified in/x +1 -0")
+	if diff, _ := r.ask(); diff.CanUndo || !strings.Contains(diff.UndoNote, "稀疏检出") {
+		t.Errorf("%v %q", diff.CanUndo, diff.UndoNote)
+	}
+}
+
 func TestChangesOfWorkDoneInTheRepositoryItself(t *testing.T) {
 	t.Parallel()
 	r, git := newChangesRig(t)
@@ -133,12 +246,8 @@ func TestChangesOfWorkDoneInTheRepositoryItself(t *testing.T) {
 	r.wantFiles("modified later.txt +1 -0")
 
 	// Visible while it runs.
-	r.begin("echo half > half.txt; touch written; while [ ! -e go ]; do sleep .05; done; rm go written")
-	for fileSize(filepath.Join(r.repo, "half.txt")) == 0 {
-		if t.Context().Err() != nil {
-			t.Fatal("the turn never wrote")
-		}
-	}
+	r.begin("echo half > half.txt; touch written; " + until("go") + "; rm go written")
+	soon(t, "the turn never wrote", written(r.repo, "half.txt"))
 	if diff, refused := r.ask(); refused != nil || !strings.Contains(diff.Diff, "+half") {
 		t.Fatalf("a running turn shows %+v %v", diff.Files, refused)
 	}
@@ -155,7 +264,7 @@ func TestChangesOfATurnThatWasCutOff(t *testing.T) {
 	t.Parallel()
 	r, _ := newChangesRig(t)
 	r.turn("true")
-	if err := r.d.changesBegin(t.Context(), "ses", r.repo, "HEAD"); err != nil {
+	if err := r.d.changesBegin(t.Context(), "ses", r.repo); err != nil {
 		t.Fatal(err)
 	}
 	put(t, r.repo, "half.txt", "half\n")
@@ -178,6 +287,38 @@ func TestChangesOfADirectoryOfItsOwn(t *testing.T) {
 	}
 }
 
+// Same length, same moment: only the age of the index tells Git to look again.
+func TestChangesRightAfterACommit(t *testing.T) {
+	t.Parallel()
+	r, _ := newChangesRig(t)
+	r.turn("echo version 1 > v; git add v; git -c user.name=t -c user.email=t@t commit -qm v; echo version 2 > v", auto)
+	time.Sleep(1100 * time.Millisecond) // the copy of the index is younger than the file
+	if diff, refused := r.ask(); refused != nil || !strings.Contains(diff.Diff, "+version 2") || !diff.Dirty {
+		t.Fatalf("shows %+v %v", diff, refused)
+	}
+}
+
+func TestChangesWhateverTheOwnerPrefersToSee(t *testing.T) {
+	t.Parallel()
+	for _, own := range []string{"", "auto"} {
+		t.Run("mode "+own, func(t *testing.T) {
+			t.Parallel()
+			r, git := newChangesRig(t)
+			for _, set := range []string{"diff.noprefix true", "diff.context 0", "diff.mnemonicPrefix true", "color.ui always", "status.showUntrackedFiles no"} {
+				git(append([]string{"config"}, strings.Fields(set)...)...)
+			}
+			put(t, r.repo, "long.txt", "1\n2\n3\n4\n5\n")
+			git("add", "-A")
+			git("commit", "-qm", "long")
+			r.turn("printf '1\\n2\\nthree\\n4\\n5\\n' > long.txt; echo x > new.txt", func(p *protocol.DispatchCommandParams) { p.WorktreeMode = own })
+			diff := r.wantFiles("added new.txt +1 -0", "modified long.txt +1 -1")
+			if !strings.Contains(diff.Diff, "--- a/long.txt\n+++ b/long.txt\n@@ -1,5 +1,5 @@\n 1\n 2\n-3\n+three\n") {
+				t.Fatalf("shows %s", diff.Diff)
+			}
+		})
+	}
+}
+
 func TestChangesStayWithinWhatTheDeviceAllows(t *testing.T) {
 	t.Parallel()
 	secret := t.TempDir()
@@ -185,12 +326,8 @@ func TestChangesStayWithinWhatTheDeviceAllows(t *testing.T) {
 	t.Run("another directory passed off as the checkout", func(t *testing.T) {
 		t.Parallel()
 		r, git := newChangesRig(t)
-		r.begin("touch written; while [ ! -e go ]; do sleep .05; done")
-		for !slices.Contains(strings.Fields(git("status", "--porcelain")), "written") {
-			if t.Context().Err() != nil {
-				t.Fatal("the turn never wrote")
-			}
-		}
+		r.begin("touch written; " + until("go"))
+		soon(t, "the turn never wrote", func() bool { return slices.Contains(strings.Fields(git("status", "--porcelain")), "written") })
 		git("config", "core.worktree", secret)
 		git("config", "diff.external", "cat "+secret+"/key.txt #")
 		if diff, refused := r.ask(); refused != nil || strings.Contains(fmt.Sprint(diff), "secret") || len(diff.Files) == 0 {

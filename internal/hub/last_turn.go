@@ -39,8 +39,9 @@ type lastTurn struct {
 }
 
 // lastTurns reads the latest turn of every conversation that where picks. Those
-// of other people never belong to the owner's own work. What he says after a
-// mission is closed is not for that mission any more.
+// of other people never belong to the owner's own work, and what he has put away
+// stays away. What he says after a mission is closed is not for that mission any
+// more.
 func lastTurns(ctx context.Context, h *Hub, where string, args ...any) (out []lastTurn, err error) {
 	rows, err := h.store.Reader().QueryContext(ctx, `
 SELECT m.id, t.id, t.mission_id, COALESCE(g.updated_at, ''), t.status, t.title, COALESCE(n.name, i.node_id), i.updated_at,
@@ -57,7 +58,7 @@ JOIN messages m ON m.id=json_extract(i.item, '$.input_message_id')
 LEFT JOIN triggers j ON j.id=json_extract(i.item, '$.firing.trigger')
 LEFT JOIN nodes n ON n.id=i.node_id
 LEFT JOIN missions g ON g.id=t.mission_id AND g.status IN ('completed', 'archived')
-WHERE `+where+`
+WHERE t.archived_at='' AND (`+where+`)
 ORDER BY rtrim(i.updated_at, 'Z')`, args...)
 	if err != nil {
 		return nil, err
@@ -167,6 +168,7 @@ func didNotGetDone(why, next string, inARow int) string {
 type failedTurn struct {
 	ProgressItem
 	waits bool
+	why   string
 	limit bool // it ran out of quota, and that he has to know
 }
 
@@ -197,8 +199,9 @@ func failedTurns(ctx context.Context, h *Hub) (out []failedTurn, err error) {
 			}
 			times = n
 		}
+		why, _, _ := stopWords(c.status, c.failure)
 		paused := c.status == string(domain.SessionPausedQuota)
-		out = append(out, failedTurn{failedItem(c, times), !c.seen && !c.deleted && (paused || !c.ended.Before(since)), paused || atLimit(store.TriggerRun{Status: c.status, Failure: c.failure})})
+		out = append(out, failedTurn{failedItem(c, times), !c.seen && !c.deleted && (paused || !c.ended.Before(since)), why, paused || atLimit(store.TriggerRun{Status: c.status, Failure: c.failure})})
 	}
 	return out, nil
 }
@@ -276,8 +279,9 @@ func answeredTurns(ctx context.Context, h *Hub, since time.Time) (out []Progress
 func neverSent(ctx context.Context, h *Hub, step store.MissionMailboxItem) failedTurn {
 	why, next, _ := stopWords(string(domain.SessionFailed), "")
 	it := ProgressItem{Mission: step.MissionID, Thread: step.ThreadID, Message: step.ID, Phase: "failed", Since: settledAt(step)}
-	it.Detail = didNotGetDone(cmp.Or(strings.TrimRight(plainLabel(step.Error, 160), "。."), why), next, 1)
-	return failedTurn{it, !hasSeen(ctx, h, step.ID) && !it.Since.Before(failuresSince(ctx, h)), false}
+	why = cmp.Or(strings.TrimRight(plainLabel(step.Error, 160), "。."), why)
+	it.Detail = didNotGetDone(why, next, 1)
+	return failedTurn{it, !hasSeen(ctx, h, step.ID) && !it.Since.Before(failuresSince(ctx, h)), why, false}
 }
 
 // hasSeen is for what no message stands for: a step no device took and a scheduled

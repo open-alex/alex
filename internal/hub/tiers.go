@@ -346,8 +346,8 @@ func (h *Hub) resolveTierCandidateExcluding(
 			}
 		}
 	}
-	return domain.Node{}, domain.ModelCandidate{}, false, unfit{whatIsMissing(nodes, h.nodes.IsOnline, SelectionRequest{
-		PreferredNode: domain.NodeID(overrideNode), Labels: reqLabels, Isolation: reqLabels["isolation"], Among: may}, runs...)}
+	return domain.Node{}, domain.ModelCandidate{}, false, missing(nodes, h.nodes.IsOnline, SelectionRequest{
+		PreferredNode: domain.NodeID(overrideNode), Labels: reqLabels, Isolation: reqLabels["isolation"], Among: may}, runs...)
 }
 
 func allowed(c domain.ModelCandidate, n domain.Node) bool {

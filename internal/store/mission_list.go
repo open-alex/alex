@@ -16,9 +16,6 @@ type MissionPage struct {
 	Next     string // where the page after it begins, empty on the last one
 }
 
-// ErrNoSuchPlace means that a page was asked for by something no page gave out.
-var ErrNoSuchPlace = errors.New("before: not a place in this list")
-
 const latestMission = ` ORDER BY rtrim(updated_at,'Z') DESC,rowid DESC`
 
 // ListMissionPage returns one page of missions, the latest first, or of those

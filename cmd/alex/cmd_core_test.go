@@ -2,7 +2,10 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -253,6 +256,32 @@ func TestWorktreeCLILifecycle(t *testing.T) {
 	if err := runWorktreeCmd(ctx, cfg, []string{"diff", "ses_wt1"}); err != nil {
 		t.Fatalf("worktree diff: %v", err)
 	}
+	// Not while a turn writes there, not even by force.
+	note := func(query string, args ...any) {
+		t.Helper()
+		db, err := sql.Open("sqlite", filepath.Join(nodeDir, "journal.db"))
+		if err == nil {
+			_, err = db.ExecContext(ctx, query, args...)
+			_ = db.Close()
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	const mark = `INSERT INTO turn_changes(session_id,root,running) VALUES('ses_wt1','',?) ON CONFLICT DO UPDATE SET running=excluded.running`
+	note(mark, "abc")
+	for _, args := range [][]string{{"merge", "ses_wt1"}, {"clean", "--force", "ses_wt1"}} {
+		if err := runWorktreeCmd(ctx, cfg, args); err == nil || !strings.Contains(err.Error(), "这条对话还在做") {
+			t.Fatalf("%v: %v", args, err)
+		}
+	}
+	note(mark, "")
+	// Nor into the repository, while another conversation is at work there.
+	note(`INSERT INTO turn_places(session_id,dir,pid) VALUES('ses_other',?,?)`, repo, os.Getpid())
+	if err := runWorktreeCmd(ctx, cfg, []string{"merge", "--keep", "ses_wt1"}); err == nil || !strings.Contains(err.Error(), "你的目录里还有另一条对话没做完") {
+		t.Fatalf("merge into a busy repository: %v", err)
+	}
+	note(`DELETE FROM turn_places`)
 	if err := runWorktreeCmd(ctx, cfg, []string{"merge", "--keep", "ses_wt1"}); err != nil {
 		t.Fatalf("worktree merge --keep: %v", err)
 	}
@@ -266,6 +295,35 @@ func TestWorktreeCLILifecycle(t *testing.T) {
 	list, err := collectWorktrees(ctx, home, "")
 	if err != nil || len(list) != 0 {
 		t.Fatalf("expected 0 worktrees after clean, got %+v err=%v", list, err)
+	}
+
+	// What goes from the repository is agreed to first, the way it says itself.
+	wt = filepath.Join(nodeDir, "worktrees", "ses_wt2")
+	if err := errors.Join(node.CreateWorktree(ctx, repo, wt), j.RecordWorktree(ctx, wt, repo, "ses_wt2"), os.WriteFile(filepath.Join(repo, "a.txt"), []byte("line1\n"), 0o600), os.Remove(filepath.Join(wt, "a.txt"))); err != nil {
+		t.Fatal(err)
+	}
+	if err := runWorktreeCmd(ctx, cfg, []string{"merge", "ses_wt2"}); err == nil || !strings.Contains(err.Error(), "会从你的目录里删掉 a.txt") {
+		t.Fatalf("merge that removes a file: %v", err)
+	}
+	stdout := os.Stdout
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stdout, cfg.JSONOut = writer, false
+	err = runWorktreeCmd(ctx, cfg, []string{"diff", "ses_wt2"})
+	os.Stdout = stdout
+	_ = writer.Close()
+	said, _ := io.ReadAll(reader)
+	_, how, found := strings.Cut(string(said), "To agree to that: alex worktree ")
+	if err != nil || !found {
+		t.Fatalf("worktree diff: %v, says %s", err, said)
+	}
+	if err := runWorktreeCmd(ctx, cfg, strings.Fields(how)); err != nil {
+		t.Fatalf("worktree %s: %v", how, err)
+	}
+	if _, err := os.Stat(filepath.Join(repo, "a.txt")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("a.txt is still there: %v", err)
 	}
 }
 

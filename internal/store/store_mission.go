@@ -124,7 +124,7 @@ func (s *Store) ReviseMission(ctx context.Context, missionID domain.MissionID, g
 	defer func() { _ = tx.Rollback() }()
 	m, rev, err := reviseMission(ctx, tx, missionID, goal, constraints, milestones, authorID, reason)
 	if err == nil {
-		err = dropWait(ctx, tx, missionID)
+		err = dropWait(ctx, tx, missionID, m.CurrentRevisionNo)
 	}
 	if err == nil {
 		err = stopChainTx(ctx, tx, missionID, say.T("目标版本发生变化，请重新确认下一步"))
@@ -136,11 +136,12 @@ func (s *Store) ReviseMission(ctx context.Context, missionID domain.MissionID, g
 }
 
 // A condition or old repair must never run against a revised goal.
-func dropWait(ctx context.Context, tx *sql.Tx, mid domain.MissionID) error {
+func dropWait(ctx context.Context, tx *sql.Tx, mid domain.MissionID, revision int) error {
 	if _, err := tx.ExecContext(ctx, `UPDATE triggers SET enabled=0 WHERE mission_id=? AND kind='condition' AND enabled=1`, mid); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE mission_workspace SET control_json='' WHERE mission_id=?`, mid); err != nil {
+	now := time.Now()
+	if err := rewriteControl(ctx, tx, mid, func(c MissionControl) string { return c.Anew(revision, now, now.Add(StallAfter)) }); err != nil {
 		return err
 	}
 	return stopPendingControl(ctx, tx, mid, say.T("目标已修改，原自动步骤停止"))
@@ -148,7 +149,10 @@ func dropWait(ctx context.Context, tx *sql.Tx, mid domain.MissionID) error {
 
 // Something put off before there was a goal is not about it.
 func keepWait(ctx context.Context, tx *sql.Tx, mid domain.MissionID, revision int) error {
-	if _, err := tx.ExecContext(ctx, `UPDATE mission_workspace SET control_json=json_remove(json_set(control_json,'$.revision',?),'$.put_off','$.reminder') WHERE mission_id=? AND control_json<>''`, revision, mid); err != nil {
+	if err := rewriteControl(ctx, tx, mid, func(c MissionControl) string {
+		c.PutOff, c.Reminder = false, false
+		return c.of(revision)
+	}); err != nil {
 		return err
 	}
 	_, err := tx.ExecContext(ctx, `UPDATE instructions SET item=json_set(item,'$.control_revision',?) WHERE mission_id=? AND source='mission' AND status='pending' AND json_extract(item,'$.author_id')='condition'`, revision, mid)
@@ -173,7 +177,7 @@ func (s *Store) SetGoal(ctx context.Context, id domain.MissionID, title, goal st
 	if waits {
 		err = keepWait(ctx, tx, id, m.CurrentRevisionNo)
 	} else {
-		err = dropWait(ctx, tx, id)
+		err = dropWait(ctx, tx, id, m.CurrentRevisionNo)
 	}
 	if err == nil {
 		err = stopChainTx(ctx, tx, id, say.T("目标版本发生变化，请重新确认下一步"))
@@ -200,13 +204,34 @@ func (s *Store) ClaimMission(ctx context.Context, missionID domain.MissionID, ti
 	if _, err := tx.ExecContext(ctx, `UPDATE missions SET title=? WHERE id=?`, title, missionID); err != nil {
 		return domain.Mission{}, err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE mission_workspace SET control_json=json_set(control_json,'$.revision',?,'$.generation',?) WHERE mission_id=? AND control_json<>''`, m.CurrentRevisionNo, domain.NewID("gen"), missionID); err != nil {
+	if err := rewriteControl(ctx, tx, missionID, func(c MissionControl) string {
+		c.Generation = domain.NewID("gen")
+		return c.of(m.CurrentRevisionNo)
+	}); err != nil {
 		return domain.Mission{}, err
 	}
 	if err := stopPendingControl(ctx, tx, missionID, say.T("目标已修改，原自动步骤停止")); err != nil {
 		return domain.Mission{}, err
 	}
 	return m, tx.Commit()
+}
+
+// rewriteControl leaves a goal without a record as it is.
+func rewriteControl(ctx context.Context, tx *sql.Tx, mid domain.MissionID, to func(MissionControl) string) error {
+	var raw string
+	err := tx.QueryRowContext(ctx, `SELECT control_json FROM mission_workspace WHERE mission_id=?`, mid).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && raw == "" {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	c, err := ParseControl(raw)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE mission_workspace SET control_json=? WHERE mission_id=?`, to(c), mid)
+	return err
 }
 
 func reviseMission(ctx context.Context, tx *sql.Tx, missionID domain.MissionID, goal string, constraints, milestones []string, authorID, reason string) (domain.Mission, domain.MissionRevision, error) {

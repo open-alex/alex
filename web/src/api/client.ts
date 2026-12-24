@@ -455,12 +455,6 @@ export interface LitestreamStatus {
   message?: string;
 }
 
-export interface WorktreeStatus {
-  branch: string;
-  worktree_path?: string;
-  repo_root?: string;
-}
-
 export interface WorktreeDiffFile {
   path: string;
   added: number;
@@ -476,26 +470,78 @@ export interface WorktreeDiffResponse {
   files: WorktreeDiffFile[];
   diff: string;
   worktree_path: string;
+  /** The owner's directory. */
   repo_root: string;
+  /** The work is in a copy, and these changes are not in the owner's directory yet. */
   isolated?: boolean;
+  /** Of all the turns. A device that has only kept the last one shows that. */
+  whole?: boolean;
+  /** Others worked in the same directory meanwhile. */
+  shared?: boolean;
+  /** How many files of a copy putting it back brings over. Not told by a device of an older version. */
+  goes?: number;
+  /** Changed in both places, and both changes can stay. */
+  both?: string[];
+  /** Do not go: the owner's directory has something else there. */
+  clash?: string[];
+  /** Why, by file. */
+  why?: Record<string, string>;
+  /** Files of the owner's that are gone then. */
+  less?: string[];
+  /** Agrees to all of this, as it was shown. */
+  key?: string;
   clipped?: boolean;
+  /** The last turn changed something, and it can be taken out again. */
+  can_undo?: boolean;
+  /** Or why not. */
+  undo_note?: string;
+  /** What Git ignores in a directory of its own, and goes with it. */
+  ignored?: string[];
+  /** Agrees to that list, as it was shown. */
+  ignored_key?: string;
+  /** What else is nowhere but there, in words. */
+  losses?: string[];
+  /** Agrees to both. */
+  losses_key?: string;
+}
+
+/** A copy of a conversation whose work is not in the owner's directory yet. */
+export interface CopyInfo {
+  /** The session to ask for it with. */
+  session_id: string;
+  node_id: string;
+  node_name: string;
+  cwd: string;
+  worktree_path: string;
 }
 
 export interface WorktreeMergeResponse {
+  /** All of it is in the owner's directory. */
   merged: boolean;
-  branch: string;
-  commit?: string;
-  message?: string;
+  /** The copy is gone. */
+  cleaned: boolean;
+  message: string;
 }
 
 export interface WorktreeCleanResponse {
   cleaned: boolean;
-  branch?: string;
 }
 
 export interface UndoTurnResponse {
-  restored_ref: string;
-  turn_index?: number;
+  /** Names what is to be undone when going ahead. */
+  turn: string;
+  /** Get what they held before the turn. */
+  back?: string[];
+  /** Were not there before it, and go. */
+  removed?: string[];
+  /** Neither, but Git ignored them then: they stay. */
+  kept?: string[];
+  /** The changes are in a commit, which stays. */
+  committed?: boolean;
+  /** Where the files are kept that were changed or removed, or will be. */
+  aside?: string;
+  aside_files?: number;
+  aside_bytes?: number;
 }
 
 export interface HarnessUsage {
@@ -599,6 +645,21 @@ export interface ThreadInfo {
   /** Alex 自己在这里说了话，本人还没看。 */
   Unread?: boolean;
   latest_session?: ThreadLatestSession | null;
+}
+
+/** What the list of conversations is narrowed to. q is looked for in titles only. */
+export interface ThreadFilter {
+  q?: string;
+  node?: string;
+  archived?: boolean;
+}
+
+export interface ThreadPage {
+  threads: ThreadInfo[] | null;
+  /** How many fit the filter, on all pages. */
+  total?: number;
+  /** Where the next page starts, empty on the last one. */
+  next: string;
 }
 
 export interface WorkingStateLedger {
@@ -761,6 +822,12 @@ export interface ProgressItem {
   unassigned?: boolean;
   /** Done, and the receipts prove it. */
   verified?: boolean;
+  /** What it changed and has not committed. */
+  files?: string[];
+  /** The answer that has these files checked as they are, while they wait for the owner. */
+  recheck?: string;
+  /** They are being checked, and that can be stopped. */
+  checking?: boolean;
   /** Whether Feishu has it too. Only for what waits for the owner, and only with Feishu set up. */
   notice?: { text: string; at?: string; failed?: boolean };
 }
@@ -810,9 +877,12 @@ export interface MissionDetail {
     steps: number;
     open_tasks?: number;
     unchecked?: number;
+    checklist?: DeliveryCheck[];
     /** Why it cannot be called done right now. The Hub refuses it until then. */
     unfinished?: string;
-    checklist?: DeliveryCheck[];
+    /** What stays uncommitted if it is, and the state to say so with. */
+    leftover?: string;
+    generation?: string;
   };
   mission: MissionInfo;
   revisions: MissionRevision[] | null;
@@ -1159,8 +1229,10 @@ export const api = {
       body: JSON.stringify(tier),
     }),
   threads: () => reqJSON<{ threads: ThreadInfo[] | null }>("/api/v1/threads").then((r) => r.threads ?? []),
-  findThreads: (words: string, signal?: AbortSignal) =>
-    reqJSON<{ threads: ThreadInfo[] | null }>(`/api/v1/threads?find=${encodeURIComponent(words)}`, { signal }).then((r) => r.threads ?? []),
+  threadPage: ({ q = "", node = "", archived }: ThreadFilter, limit: number, before: string, signal?: AbortSignal) =>
+    reqJSON<ThreadPage>(`/api/v1/threads?${new URLSearchParams({ limit: String(limit), before, q, node, archived: archived ? "1" : "" })}`, { signal }),
+  changeThread: (id: string, change: { title?: string; archived?: boolean }) =>
+    reqJSON<object>(`/api/v1/threads/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(change) }),
   threadDetail: (id: string, reply = "", signal?: AbortSignal) =>
     reqJSON<{
       thread: ThreadInfo;
@@ -1191,29 +1263,27 @@ export const api = {
       work_dir?: string;
       routes?: Record<string, RouteRecord>;
       tool_runs?: ToolRunSummary[] | null;
-      worktree?: WorktreeStatus | null;
-      undo_refs?: string[] | null;
+      /** All it still has, the latest one first. */
+      copies?: CopyInfo[] | null;
       session_usage?: SessionUsageSummary | null;
     }>(`/api/v1/threads/${encodeURIComponent(id)}${reply ? "?reply="+encodeURIComponent(reply) : ""}`, { headers: webHeaders, cache: "no-store", signal }),
   resendWords: (id: string) => reqJSON<unknown>(`/api/v1/followups/${encodeURIComponent(id)}/resend`, { method: "POST", headers: webHeaders }),
   dropWords: (id: string) => reqJSON<unknown>(`/api/v1/followups/${encodeURIComponent(id)}`, { method: "DELETE", headers: webHeaders }),
-  worktreeDiff: (sessionId: string) =>
-    reqJSON<WorktreeDiffResponse>(`/api/v1/sessions/${encodeURIComponent(sessionId)}/worktree/diff`),
-  worktreeMerge: (sessionId: string, keep = false) =>
+  worktreeDiff: (sessionId: string, of: "all" | "turn" = "all") =>
+    reqJSON<WorktreeDiffResponse>(`/api/v1/sessions/${encodeURIComponent(sessionId)}/worktree/diff?of=${of}`),
+  worktreeMerge: (sessionId: string, keep: boolean, agreed?: string) =>
     reqJSON<WorktreeMergeResponse>(`/api/v1/sessions/${encodeURIComponent(sessionId)}/worktree/merge`, {
       method: "POST",
-      body: JSON.stringify({ keep }),
+      body: JSON.stringify({ keep, agreed }),
     }),
-  worktreeClean: (sessionId: string, force = false) =>
+  worktreeClean: (sessionId: string, force: boolean, agreed?: string) =>
     reqJSON<WorktreeCleanResponse>(`/api/v1/sessions/${encodeURIComponent(sessionId)}/worktree/clean`, {
       method: "POST",
-      body: JSON.stringify({ force }),
+      body: JSON.stringify({ force, agreed }),
     }),
-  undoSession: (sessionId: string, ref?: string, force = false) =>
-    reqJSON<UndoTurnResponse>(`/api/v1/sessions/${encodeURIComponent(sessionId)}/undo`, {
-      method: "POST",
-      body: JSON.stringify({ ref, force }),
-    }),
+  undoPlan: (sessionId: string) => reqJSON<UndoTurnResponse>(`/api/v1/sessions/${encodeURIComponent(sessionId)}/undo`),
+  undoTurn: (sessionId: string, turn: string) =>
+    reqJSON<UndoTurnResponse>(`/api/v1/sessions/${encodeURIComponent(sessionId)}/undo`, { method: "POST", body: JSON.stringify({ turn }) }),
   sendChat: (body: SendChatPayload) => say("/api/v1/chat/send", body),
   /** 按编号问一句话送到没有。没送到是 404；还在问归哪条时，thread_id 是空的。 */
   whereSaid: (number: string) => reqJSON<{ thread_id: string }>("/api/v1/chat/said/" + number, soon()),
@@ -1320,7 +1390,7 @@ export const api = {
     reqJSON<{thread_id:string}>(`/api/v1/missions/${encodeURIComponent(id)}/threads`, {
       method:"POST", headers:webHeaders, body:JSON.stringify({thread_id}),
     }),
-  changeMission: (id:string, revision:number, data:{project_id?:string; checked?:number[]; action?:string}) =>
+  changeMission: (id:string, revision:number, data:{project_id?:string; checked?:number[]; action?:string; leave?:string}) =>
     reqJSON<{mission_id:string}>(`/api/v1/missions/${encodeURIComponent(id)}/workspace`, {
       method:"POST", headers:webHeaders, body:JSON.stringify({revision,...data}), ...soon(),
     }),

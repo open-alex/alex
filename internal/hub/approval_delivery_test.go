@@ -459,7 +459,7 @@ func TestInstructionTheRunningTurnDidNotTake(t *testing.T) {
 				t.Fatal(err)
 			}
 			if deaf == nil {
-				if len(box) != 1 || !strings.Contains(said, "正在执行的原会话") {
+				if len(box) != 1 || !strings.Contains(said, "已把这句话加进正在做的那一轮") {
 					t.Fatalf("%s %+v", said, box)
 				}
 				return

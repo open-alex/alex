@@ -30,9 +30,6 @@ const (
 	MethodNodeFSWrite        = "hub.fs_write"
 	MethodProjectDir         = "hub.project_dir"
 	MethodNodeWorkdirInfo    = "hub.workdir_info"
-	MethodNodeGitSnapshot    = "hub.git_snapshot"
-	MethodNodeGitUndo        = "hub.git_undo"
-	MethodNodeGitListRefs    = "hub.git_list_refs"
 	MethodNodeEvent          = "node.event"
 	MethodNodeMCPProxy       = "node.mcp_proxy"
 	MethodNodeRegisterAck    = "node.register_ack"
@@ -203,6 +200,7 @@ type DispatchCommandParams struct {
 	SkillDigest    string                `json:"skill_digest,omitempty"`
 	ChatNetwork    bool                  `json:"chat_network,omitempty"`
 	ObserveRepo    string                `json:"observe_repo,omitempty"`
+	ObserveSince   string                `json:"observe_since,omitempty"` // the commit that the files on record are not in
 	PriorCommandID string                `json:"prior_command_id,omitempty"`
 	CommandID      string                `json:"command_id"`
 	SessionID      domain.SessionID      `json:"session_id"`
@@ -216,6 +214,8 @@ type DispatchCommandParams struct {
 	WorktreeMode   string                `json:"worktree_mode,omitempty"` // "none", "auto"
 	ResumeRef      string                `json:"resume_ref,omitempty"`
 	EarlierSession domain.SessionID      `json:"earlier_session,omitempty"` // of this conversation on this device, if it is about no directory
+	Follows        domain.SessionID      `json:"follows,omitempty"`         // of the same conversation, whose copy of the directory goes over to this one
+	Copy           string                `json:"copy,omitempty"`            // where that is, should another one have it after all
 	PrefixBlock    string                `json:"prefix_block"`
 	LedgerBlock    string                `json:"ledger_block"`
 	UserPrompt     string                `json:"user_prompt"`
@@ -283,39 +283,6 @@ type NodeFSWriteParams struct {
 type NodeFSWriteResult struct {
 	Path         string `json:"path"`
 	BytesWritten int    `json:"bytes_written"`
-}
-
-type NodeGitSnapshotParams struct {
-	SessionID domain.SessionID `json:"session_id"`
-	Dir       string           `json:"dir"`
-	TurnNo    int              `json:"turn_no,omitempty"`
-}
-
-type NodeGitSnapshotResult struct {
-	Ref    string `json:"ref"`
-	Commit string `json:"commit"`
-}
-
-type NodeGitUndoParams struct {
-	SessionID domain.SessionID `json:"session_id"`
-	Dir       string           `json:"dir"`
-	Ref       string           `json:"ref,omitempty"`
-	Force     bool             `json:"force,omitempty"`
-}
-
-type NodeGitUndoResult struct {
-	RestoredRef string `json:"restored_ref"`
-	TurnIndex   int    `json:"turn_index"`
-	Summary     string `json:"summary,omitempty"`
-}
-
-type NodeGitListRefsParams struct {
-	SessionID domain.SessionID `json:"session_id"`
-	Dir       string           `json:"dir"`
-}
-
-type NodeGitListRefsResult struct {
-	Refs []string `json:"refs"`
 }
 
 type MCPProxyRequest struct {

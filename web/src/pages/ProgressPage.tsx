@@ -2,7 +2,7 @@ import { locale } from "@/i18n";
 import { t } from "@lingui/core/macro";
 import { WorkHeader } from "./WorkHeader";
 import { OwnerAsk } from "@/components/OwnerAsk";
-import { linkClass, OwnerList, OwnerReceipt, ProgressCard } from "@/components/OwnerList";
+import { linkClass, OwnerList, OwnerReceipt, ProgressCard, StopCheck } from "@/components/OwnerList";
 import { isUnread, Unread } from "@/components/Unread";
 import { WaitContext } from "@/components/WaitContext";
 import { useOwnerRows, type OwnerRows } from "@/lib/useOwnerRows";
@@ -217,6 +217,7 @@ export function ProgressPage() {
                               canAnswer={data.can_answer}
                               now={query.dataUpdatedAt}
                               ask={owner.ask}
+                              onReceipt={owner.setReceipt}
                             />
                           ))
                         )}
@@ -576,6 +577,7 @@ function ThreadState({ id, thread, owner, data, now }: { id: string; thread?: st
       <span className="min-w-0 flex-1 text-[12.5px] text-[var(--ink-2)] [overflow-wrap:anywhere]">
         {owner.receipt || active.detail}
       </span>
+      {data.can_answer && <StopCheck item={active} onReceipt={owner.setReceipt} />}
       <Link
         className={linkClass}
         href={
