@@ -2,10 +2,15 @@ package hub
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -36,17 +41,53 @@ func calledByExecutor(r *http.Request) bool {
 	if len(theirs) == 0 {
 		return false
 	}
+	addr := net.JoinHostPort(host, port)
+	if runtime.GOOS == "linux" { // where most computers come without lsof
+		v4, _ := os.ReadFile("/proc/net/tcp")
+		v6, _ := os.ReadFile("/proc/net/tcp6")
+		ends := socketsFrom(string(v4)+string(v6), addr)
+		return slices.ContainsFunc(theirs, func(pid string) bool { return holdsOne(pid, ends) })
+	}
 	lsof := "lsof"
 	if _, err := exec.LookPath(lsof); err != nil {
 		lsof = "/usr/sbin/lsof" // the Hub may have been started without it on its path
 	}
 	open, _ := exec.CommandContext(ctx, lsof, "-nP", "-a", "-p", strings.Join(theirs, ","), "-iTCP:"+port, "-Fn").Output()
-	return atFarEnd(string(open), net.JoinHostPort(host, port))
+	return atFarEnd(string(open), addr)
 }
 
 // atFarEnd tells from what lsof says whether one of them is at the far end of a connection.
 func atFarEnd(lsof, addr string) bool {
 	return strings.Contains("\n"+lsof, "\nn"+addr+"->")
+}
+
+// socketsFrom finds in what Linux says of its connections the sockets that have this
+// address as their own. It writes an address in hex, each four bytes from last to first.
+func socketsFrom(tcp, addr string) (sockets []string) {
+	at, err := netip.ParseAddrPort(addr)
+	if err != nil {
+		return nil
+	}
+	own, ip := "", at.Addr().Unmap().AsSlice()
+	for i := range ip {
+		own += fmt.Sprintf("%02X", ip[i/4*4+3-i%4])
+	}
+	own += fmt.Sprintf(":%04X", at.Port())
+	for line := range strings.Lines(tcp) {
+		// An IPv4 address in a socket for IPv6 has the same ending.
+		if f := strings.Fields(line); len(f) > 9 && strings.HasSuffix(f[1], own) {
+			sockets = append(sockets, "socket:["+f[9]+"]")
+		}
+	}
+	return sockets
+}
+
+func holdsOne(pid string, sockets []string) bool {
+	files, _ := filepath.Glob("/proc/" + pid + "/fd/*")
+	return slices.ContainsFunc(files, func(file string) bool {
+		to, err := os.Readlink(file)
+		return err == nil && slices.Contains(sockets, to)
+	})
 }
 
 type process struct {
