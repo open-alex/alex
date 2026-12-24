@@ -151,6 +151,53 @@ func TestTaskADayLateIsLetGo(t *testing.T) {
 	mac.noMore(1)
 }
 
+// The computer slept for days. Of the times that passed, the latest is made up for if that
+// was within a day, and nothing else is: then the task goes on as it is planned.
+func TestTaskThatSleptForDaysMakesUpForTheLastTime(t *testing.T) {
+	day := func(d, hour, minute int) time.Time { return time.Date(2026, 12, d, hour, minute, 0, 0, time.Local) }
+	for name, c := range map[string]struct {
+		kind, expr string
+		wakes      time.Time
+		due        time.Time // what is made up for, if anything
+		next       time.Time
+	}{
+		"daily, an hour late":        {"cron", "0 20 * * *", day(25, 21, 0), day(25, 20, 0), day(26, 20, 0)},
+		"daily, an hour early":       {"cron", "0 20 * * *", day(25, 19, 0), day(24, 20, 0), day(25, 20, 0)},
+		"every hour":                 {"cron", "0 * * * *", day(25, 21, 30), day(25, 21, 0), day(25, 22, 0)},
+		"twice a day":                {"cron", "0 8,20 * * *", day(25, 12, 0), day(25, 8, 0), day(25, 20, 0)},
+		"every Wednesday":            {"cron", "0 20 * * 3", day(26, 12, 0), time.Time{}, day(30, 20, 0)},
+		"@daily":                     {"interval", "@daily", day(26, 12, 0), day(26, 0, 0), day(27, 0, 0)},
+		"every six hours, from then": {"interval", "6h", day(26, 12, 0), day(26, 12, 0), day(26, 18, 0)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, mac := ownerDesk(t)
+			setTestNow(h, day(23, 19, 0))
+			id := newTask(t, h, map[string]any{"kind": c.kind, "schedule_expr": c.expr})
+			first := listed(t, h, id).NextRunAt
+			mac.away()
+			if n := clocked(t, h, c.wakes); n != 0 {
+				t.Fatalf("%d runs without a device", n)
+			}
+			want := c.due
+			if want.IsZero() {
+				want = c.next
+			}
+			got := listed(t, h, id)
+			if !got.NextRunAt.Equal(want) || !strings.Contains(got.LastError, first.Local().Format("01-02 15:04")+" 那次没跑成") {
+				t.Errorf("it is due at %s and says %q", got.NextRunAt, got.LastError)
+			}
+			mac.connect()
+			runs := clocked(t, h, c.wakes) + clocked(t, h, c.wakes.Add(time.Second))
+			if (runs == 1) == c.due.IsZero() || runs > 1 {
+				t.Errorf("%d runs once the device is there", runs)
+			}
+			if got := listed(t, h, id); !got.NextRunAt.Equal(c.next) {
+				t.Errorf("then at %s", got.NextRunAt)
+			}
+		})
+	}
+}
+
 // A task that takes longer than its interval does not pile up, and one whose
 // end nobody saw does not keep it from running for good.
 func TestTaskDoesNotRunBesideItself(t *testing.T) {

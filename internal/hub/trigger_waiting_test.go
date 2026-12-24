@@ -2,7 +2,9 @@ package hub
 
 import (
 	"bytes"
+	"context"
 	"net/http"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -19,11 +21,45 @@ import (
 func busy(t *testing.T, h *Hub, cmd protocol.DispatchCommandParams) {
 	t.Helper()
 	waitForCondition(t, 5*time.Second, func() bool {
-		all := make([]byte, 1<<22)
-		all = all[:runtime.Stack(all, true)]
-		return !bytes.Contains(all, []byte("hub.(*NodeHub).handleMessage")) && !bytes.Contains(all, []byte("created by github.com/open-alex/alex/internal/hub.New."))
+		hears, sends := atDevices()
+		return !hears && !sends
 	}, "Alex to be done with the device that has connected")
 	noRoom(t, h, cmd)
+}
+
+// atDevices tells whether Alex still hears what a device says, and whether it still sends
+// what waited for one. Nothing but the stacks says so.
+func atDevices() (hears, sends bool) {
+	name := func(f any) string { return runtime.FuncForPC(reflect.ValueOf(f).Pointer()).Name() }
+	all := make([]byte, 1<<22)
+	all = all[:runtime.Stack(all, true)]
+	return bytes.Contains(all, []byte(name((*NodeHub).handleMessage)+"(")), bytes.Contains(all, []byte("created by "+name(New)+"."))
+}
+
+// busy would wait for nothing if atDevices looked for what is no longer there.
+func TestAtDevicesSeesADeviceThatConnects(t *testing.T) {
+	h, mac := ownerDesk(t)
+	chat(t, h, "看看日志", nil)
+	cmd := mac.dispatched(1)
+	busy(t, h, cmd)
+	seen := func(hears, sends bool) func() bool {
+		return func() bool { a, b := atDevices(); return a == hears && b == sends }
+	}
+
+	told, goOn := h.nodes.onReconcile, make(chan struct{})
+	h.nodes.SetOnReconcile(func(ctx context.Context, id domain.NodeID, active []domain.SessionID) {
+		<-goOn
+		told(ctx, id, active)
+	})
+	_, release := hold(t.Context(), h, cmd.ThreadID)
+	mac.drop()
+	mac.connect()
+	waitForCondition(t, 5*time.Second, seen(true, false), "Alex to hear the device that connects")
+	close(goOn)
+	waitForCondition(t, 5*time.Second, seen(false, true), "Alex to send what waits for it")
+	release()
+	waitForCondition(t, 5*time.Second, seen(false, false), "Alex to be done with it")
+	mac.dispatched(2)
 }
 
 func noRoom(t *testing.T, h *Hub, cmd protocol.DispatchCommandParams) {
