@@ -267,7 +267,7 @@ func TestAnAnswerThatOvertakesTheBookkeepingIsToldOnce(t *testing.T) {
 				return time.Now()
 			}
 			if sid := turns[0].Item.SessionID; d.h.feishuLive.running(sid) != nil {
-				d.h.feishuLive.OnAssistantMessage(sid, "msg_early", "标题改短了")
+				d.h.feishuLive.OnAssistantMessage(sid, "msg_early", "标题改短了", "")
 				d.h.feishuLive.OnSessionTerminal(d.Context(), d.thread, sid, FeishuTurnStateCompleted, "")
 				for end := time.Now().Add(3 * time.Second); d.h.feishuLive.holds(row) && time.Now().Before(end); {
 					time.Sleep(5 * time.Millisecond)

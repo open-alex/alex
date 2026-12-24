@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"time"
 
@@ -42,29 +43,6 @@ func hear(ctx context.Context, h *Hub, ev protocol.NodeEventParams, sess domain.
 	return nil
 }
 
-// A tool start closes the preceding public paragraph. The final paragraph
-// remains the canonical assistant message. Attaching the paragraph to its
-// following tool keeps the existing reply, copy, usage, and Feishu contracts.
-func (h *Hub) startTool(ctx context.Context, run domain.ToolRun) (domain.ToolRun, error) {
-	var known bool // a step that is told of twice has its words already
-	if err := h.store.Reader().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM tool_runs WHERE id=?)`, run.ID).Scan(&known); err != nil {
-		return run, err
-	}
-	if known || run.Kind == "thinking" {
-		return h.store.UpsertToolRun(ctx, run)
-	}
-	d, err := h.store.OpenDraft(ctx, run.ThreadID, run.SessionID)
-	if err != nil {
-		return run, err
-	}
-	run.ProgressBefore = d.Text
-	tr, err := h.store.UpsertToolRun(ctx, run)
-	if err == nil && d.ID != "" {
-		err = h.store.DropDraft(ctx, run.ThreadID, d)
-	}
-	return tr, err
-}
-
 // keepDraft makes a message of what was said and has no place yet, except for
 // why it failed: some programs say that as if it were part of the answer.
 func keepDraft(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session, unfinished bool, why string) error {
@@ -72,27 +50,32 @@ func keepDraft(ctx context.Context, h *Hub, th domain.Thread, sess domain.Sessio
 	if err != nil || d.ID == "" {
 		return err
 	}
-	text := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(d.Text), strings.TrimSpace(why)))
+	text, _, _ := joinAnswer(d.Said, "", "")
+	text = strings.TrimSpace(strings.TrimSuffix(text, strings.TrimSpace(why)))
 	if text == "" {
 		return h.store.DropDraft(ctx, th.ID, d)
 	}
-	m, err := h.store.SettleDraft(ctx, fit(ctx, h, domain.Message{ID: domain.MessageID("msg_" + strings.TrimPrefix(d.ID, "part_")),
+	m, half, err := h.store.SettleDraft(ctx, fit(ctx, h, domain.Message{ID: domain.MessageID("msg_" + strings.TrimPrefix(d.ID, "part_")),
 		ChatID: th.ChatID, ThreadID: th.ID, SessionID: sess.ID, SenderType: "assistant", SenderID: string(sess.Harness), Direction: "outbound",
-		Content: text, Unfinished: unfinished, CreatedAt: d.Began}), d, "")
+		Content: text, Unfinished: unfinished, CreatedAt: d.Began}), d, "", nil)
 	if err != nil {
 		return err
 	}
 	_ = h.store.AttachToolRunsToMessage(ctx, sess.ID, m.ID)
 	if h.feishuLive != nil {
-		h.feishuLive.OnAssistantMessage(sess.ID, m.ID, m.Content)
+		h.feishuLive.OnAssistantMessage(sess.ID, m.ID, m.Content, half)
 	}
 	return nil
 }
 
-// keepLeftDrafts is for words that came after their turn had been given up.
-func keepLeftDrafts(ctx context.Context, h *Hub, node domain.NodeID) {
+// keepLeftDrafts is for words that came after their turn had been given up. Whoever
+// is still at work says more: its words stay open until it stops.
+func keepLeftDrafts(ctx context.Context, h *Hub, node domain.NodeID, working []domain.SessionID) {
 	left, err := h.store.LeftDrafts(ctx, node)
 	for _, id := range left {
+		if slices.Contains(working, id) {
+			continue
+		}
 		sess, sErr := h.store.GetSession(ctx, id)
 		th, tErr := h.store.GetThread(ctx, sess.ThreadID)
 		if err = cmp.Or(sErr, tErr); err == nil {
@@ -124,27 +107,30 @@ func takeAnswer(ctx context.Context, h *Hub, ev protocol.NodeEventParams, th dom
 	if p.LastAnswer > 0 && p.LastAnswer < len(p.Text) {
 		last = p.Text[len(p.Text)-p.LastAnswer:]
 	}
+	d, err := h.store.OpenDraft(ctx, th.ID, sess.ID)
+	if err != nil {
+		return err
+	}
+	text, rest, front := joinAnswer(d.Said, p.Text, last)
+	if p.Truncated && d.Text != "" { // an older device sends only the head and the tail
+		text, rest, front, p.Truncated, p.TranscriptRef = strings.TrimSpace(d.Text), "", nil, false, ""
+	}
+	if last = strings.TrimSpace(last); !strings.HasSuffix(text, last) {
+		last = text
+	}
 	if sess.Harness == domain.HarnessCC {
 		h.mu.Lock()
 		turn := h.turnPrompt[sess.ID]
 		h.mu.Unlock()
 		if turn.extensionOwner && turn.recognition != nil && !p.Truncated {
-			p.Text = h.collectProjectAnswer(ctx, th.ID, sess.ID, *turn.recognition, last)
+			text, rest = h.collectProjectAnswer(ctx, th.ID, sess.ID, *turn.recognition, last), ""
 		}
-	}
-	d, err := h.store.OpenDraft(ctx, th.ID, sess.ID)
-	if err != nil {
-		return err
-	}
-	text, rest := joinAnswer(d.Text, p.Text)
-	if p.Truncated && d.Text != "" { // an older device sends only the head and the tail
-		text, rest, p.Truncated, p.TranscriptRef = strings.Trim(d.Text, "\n"), "", false, ""
 	}
 	var replyID domain.MessageID
 	if id := commandID(meta.ID, meta.Command); id != "" {
 		replyID = domain.MessageID(recordID("msg_", id, ev))
 	}
-	msg, writeErr := h.store.SettleDraft(ctx, fit(ctx, h, domain.Message{ID: replyID,
+	msg, half, writeErr := h.store.SettleDraft(ctx, fit(ctx, h, domain.Message{ID: replyID,
 		ChatID:        th.ChatID,
 		ThreadID:      th.ID,
 		SessionID:     sess.ID,
@@ -154,7 +140,7 @@ func takeAnswer(ctx context.Context, h *Hub, ev protocol.NodeEventParams, th dom
 		Content:       text,
 		Truncated:     p.Truncated,
 		TranscriptRef: p.TranscriptRef,
-	}), d, rest)
+	}), d, rest, front)
 	if writeErr != nil {
 		if replyID == "" {
 			return writeErr
@@ -171,7 +157,7 @@ func takeAnswer(ctx context.Context, h *Hub, ev protocol.NodeEventParams, th dom
 		}
 	}
 	if meta.ID != "" {
-		if err := h.store.LinkMissionReply(ctx, th.MissionID, meta.ID, sess.ID, msg.ID, strings.TrimSpace(last)); err != nil {
+		if err := h.store.LinkMissionReply(ctx, th.MissionID, meta.ID, sess.ID, msg.ID, last); err != nil {
 			return err
 		}
 	}
@@ -179,7 +165,7 @@ func takeAnswer(ctx context.Context, h *Hub, ev protocol.NodeEventParams, th dom
 		return nil
 	}
 	_ = h.store.AttachToolRunsToMessage(ctx, sess.ID, msg.ID)
-	if h.feishuLive == nil || !h.feishuLive.OnAssistantMessage(sess.ID, msg.ID, msg.Content) {
+	if h.feishuLive == nil || !h.feishuLive.OnAssistantMessage(sess.ID, msg.ID, msg.Content, half) {
 		h.attachPendingFeishuReply(ctx, th.ID, sess.ID, commandID(meta.ID, meta.Command), msg.Content)
 	}
 	return nil
@@ -204,13 +190,38 @@ func halfOfTheLast(ctx context.Context, h *Hub, now domain.Session) (string, err
 	}
 	for asked := i - 1; asked >= 0; asked-- {
 		if list[asked].SenderType == "user" {
-			if list[asked].Recalled {
-				return "", nil // the answer goes with the words he took back
+			if placed, err := h.store.RoutesInThread(ctx, now.ThreadID); err != nil || list[asked].Recalled || placed[list[asked].ID].MovedTo != "" {
+				return "", err // the answer goes with the words he took back or put elsewhere
 			}
 			break
 		}
 	}
 	return halfWritten(list[i].Content, "你上一次的回答写到一半断了。本人让你继续时，"), nil
+}
+
+// movedAway names what the owner put into another conversation since the executor
+// was last asked something. It heard that, and would do it here with the next words.
+func movedAway(ctx context.Context, h *Hub, tid domain.ThreadID, now []domain.Message) (string, error) {
+	placed, err := h.store.RoutesInThread(ctx, tid)
+	list, e := h.store.ListMessages(ctx, tid, 100)
+	if err = cmp.Or(err, e); err != nil {
+		return "", err
+	}
+	var gone []string
+	for _, m := range slices.Backward(list) {
+		if m.SenderType != "user" || slices.ContainsFunc(now, func(n domain.Message) bool { return n.ID == m.ID }) {
+			continue
+		}
+		if placed[m.ID].MovedTo == "" {
+			break
+		}
+		gone = append(gone, "「"+clip(strings.Join(strings.Fields(m.Content), " "), 300)+"」")
+	}
+	if len(gone) == 0 {
+		return "", nil
+	}
+	slices.Reverse(gone)
+	return "[已经挪走] 本人把这些话改到了别的对话，那边会做：" + strings.Join(gone, "、") + "。这里不要做它们，也不用提。", nil
 }
 
 // halfWritten shows an executor what it had written. A few words are not worth it.
@@ -221,38 +232,65 @@ func halfWritten(text, why string) string {
 	return "[没写完的回答] " + why + "从断的地方接着往下写，别从头重写，也别重复下面这段。这些字本人已经看到，会留在页面上，你自己的记录里没有：\n" + bothEnds(text, 4000)
 }
 
-// joinAnswer puts together what the owner has read and what the executor calls
-// its answer, everything once. Some say a sentence and then the answer without a
-// step in between, and name only the last part. rest is what was read after the
-// answer: it is no part of it.
-func joinAnswer(shown, answer string) (text, rest string) {
-	if strings.Contains(unspaced(answer), unspaced(shown)) {
-		return answer, ""
+// joinAnswer puts together what the owner has read in a turn and what the executor
+// calls its answer, everything once and in the order it was said. It goes by whole
+// paragraphs of the executor's, from the last one back: some name only the last of
+// them as their answer, and Claude may have answered before a step as well. last is
+// the last answer. rest was said after it and is no part of it. front has the steps
+// that had some of the answer in front of them, with what stays there.
+func joinAnswer(said []store.Said, answer, last string) (text, rest string, front map[string]string) {
+	held, from, to := make([]bool, len(said)), -1, -1
+	left := strings.TrimSpace(answer)
+	front = map[string]string{}
+	for i, p := range slices.Backward(said) {
+		words, todo := strings.TrimSpace(p.Text), strings.TrimSpace(left)
+		if words == "" || todo == "" {
+			continue
+		}
+		before, whole := strings.CutSuffix(todo, words)
+		switch {
+		case whole && p.Step != "" && (before == "" || strings.HasSuffix(before, "\n")):
+			front[p.Step] = ""
+		case whole && p.Step == "":
+		case p.Step == "" && to < 0 && strings.HasSuffix(words, todo):
+			before = "" // it calls only the end of what it said its answer
+		default:
+			continue
+		}
+		held[i], from, to, left = true, i, max(to, i), before
 	}
-	paragraphs := strings.Split(answer, "\n\n")
-	for i := range paragraphs {
-		if end := endOf(shown, paragraphs[i:]); end >= 0 {
-			head := append(paragraphs[:i:i], strings.Trim(shown[:end], "\n"))
-			return strings.Join(head, "\n\n"), strings.Trim(shown[end:], "\n")
+	var parts []string
+	add := func(words string) { // the same again, or with more to it, is there once
+		if words = strings.TrimSpace(words); words != "" {
+			parts = append(slices.DeleteFunc(parts, func(p string) bool { return strings.HasPrefix(words, p) }), words)
 		}
 	}
-	return answer, shown
-}
-
-func unspaced(s string) string { return strings.Join(strings.Fields(s), "") }
-
-// endOf is where the last of the paragraphs ends in a text that has them all in
-// this order, or -1.
-func endOf(text string, paragraphs []string) (end int) {
-	for _, p := range paragraphs {
-		p = strings.TrimSpace(p)
-		i := strings.Index(text[end:], p)
-		if i < 0 {
-			return -1
+	for i, p := range said {
+		words := strings.TrimSpace(p.Text)
+		if i == from { // before it comes what was kept until now, maybe in the middle of a sentence
+			if strings.HasSuffix(left, "\n") {
+				add(left)
+			} else {
+				words = left + words
+			}
 		}
-		end += i + len(p)
+		stays, took := front[p.Step]
+		switch {
+		case held[i] || p.Step == "" && (i < to || to < 0):
+			add(words)
+		case p.Step == "":
+			rest = strings.TrimSpace(rest + "\n\n" + words)
+		case took:
+			front[p.Step] = strings.TrimSpace(stays + "\n\n" + words)
+		}
 	}
-	return end
+	if to < 0 {
+		add(strings.TrimSuffix(answer, last))
+		add(last)
+	} else if strings.HasPrefix(parts[len(parts)-1], rest) {
+		rest = "" // it broke off while it said the same again
+	}
+	return strings.Join(parts, "\n\n"), rest, front
 }
 
 // fit keeps a message at a size that the database and the page can take. The
@@ -275,7 +313,7 @@ func fit(ctx context.Context, h *Hub, m domain.Message) domain.Message {
 }
 
 func (h *Hub) recordGatewayTool(ctx context.Context, run domain.ToolRun) {
-	tr, err := h.startTool(ctx, run)
+	tr, err := h.store.StartStep(ctx, run)
 	if err != nil {
 		return
 	}

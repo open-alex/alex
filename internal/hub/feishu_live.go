@@ -755,8 +755,8 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 	} else {
 		m.reactions.SetState(bgCtx, t.client, target.OriginMessageID, FeishuReactionFailed)
 		fallback := finalText
-		if fallback == "" {
-			fallback = snap.ErrorMessage
+		if fallback == "" || snap.State == FeishuTurnStateFailed { // the new card has the answer from the conversation
+			fallback = cmp.Or(snap.ErrorMessage, fallback)
 		}
 		if fallback != "" {
 			_, _ = m.hub.store.PatchOutbox(bgCtx, outboxID, OutboxPayload{Text: fallback, Shown: feishuShown{State: snap.State}})
@@ -918,9 +918,10 @@ func (m *feishuLiveManager) OnUsageReported(_ domain.ThreadID, sessionID domain.
 }
 
 // OnAssistantMessage stores the authoritative final assistant reply text for an active Feishu live turn.
-// What was kept of the same turn before, when it broke off or the owner cut in, stays above it.
+// What was kept of the same turn before, when it broke off or the owner cut in, stays above it,
+// except for the half that the text has whole.
 // Returns true if owned by feishuLiveManager (caller MUST NOT attach to Outbox prematurely).
-func (m *feishuLiveManager) OnAssistantMessage(sessionID domain.SessionID, id domain.MessageID, text string) bool {
+func (m *feishuLiveManager) OnAssistantMessage(sessionID domain.SessionID, id domain.MessageID, text, half string) bool {
 	t := m.running(sessionID)
 	if t == nil {
 		return false
@@ -928,7 +929,7 @@ func (m *feishuLiveManager) OnAssistantMessage(sessionID domain.SessionID, id do
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.said != id {
-		t.said, t.finalText = id, strings.TrimSpace(t.finalText+"\n\n"+text)
+		t.said, t.finalText = id, strings.TrimSpace(strings.TrimSuffix(t.finalText, half)+"\n\n"+text)
 		t.snap.Markdown = t.finalText
 	}
 	return true

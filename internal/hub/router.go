@@ -7,15 +7,18 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"regexp"
 	"slices"
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/sag2"
 	"github.com/open-alex/alex/internal/say"
 
 	"github.com/open-alex/alex/internal/store"
@@ -67,8 +70,8 @@ type place struct {
 	aside   bool     // in Feishu, a goal or a scheduled task: only for who points at it, or stops it
 }
 
-// reachable lists the conversations a sentence may go to, latest first.
-func reachable(ctx context.Context, h *Hub, req *SendRequest) ([]place, error) {
+// reachable lists the latest conversations a sentence may go to, latest first.
+func reachable(ctx context.Context, h *Hub, req *SendRequest, most int) ([]place, error) {
 	live, err := h.store.LiveTurns(ctx, "")
 	if err != nil {
 		return nil, err
@@ -76,7 +79,7 @@ func reachable(ctx context.Context, h *Hub, req *SendRequest) ([]place, error) {
 	route := req.feishuRoute
 	var threads, here []domain.Thread // here is what was said in this Feishu chat before
 	if route == nil {
-		threads, err = h.store.ListThreads(ctx, 20)
+		threads, err = h.store.ListThreads(ctx, most)
 		for _, d := range live { // however long ago it was begun
 			if err == nil && !slices.ContainsFunc(threads, func(th domain.Thread) bool { return th.ID == d.Item.ThreadID }) {
 				var th domain.Thread
@@ -91,8 +94,8 @@ func reachable(ctx context.Context, h *Hub, req *SendRequest) ([]place, error) {
 		if route.BotScope == "" && (route.ChatType == "group" || route.ChatType == "topic") {
 			req.ExternalChatID = domain.ExternalTrustDomain(route.ChatID)
 		}
-		if here, err = saidHere(ctx, h, route, 20); err == nil {
-			threads, err = andElsewhere(ctx, h, *req, here, live)
+		if here, err = saidHere(ctx, h, route, most); err == nil {
+			threads, err = andElsewhere(ctx, h, *req, here, live, most)
 		}
 	}
 	if err != nil {
@@ -152,12 +155,12 @@ func saidHere(ctx context.Context, h *Hub, route *OutboxPayload, limit int) ([]d
 // andElsewhere adds what else a sentence in Feishu may be about: in the owner's
 // private chat what he began on the page and, however old they are, what runs
 // and what he points at.
-func andElsewhere(ctx context.Context, h *Hub, req SendRequest, here []domain.Thread, live []store.Delivery) ([]domain.Thread, error) {
+func andElsewhere(ctx context.Context, h *Hub, req SendRequest, here []domain.Thread, live []store.Delivery, most int) ([]domain.Thread, error) {
 	threads := slices.Clone(here)
 	pointed := append(req.quoted.about(), domain.ThreadID(threadIDRe.FindString(req.Prompt)), req.quoted.thread())
 	more := slices.Clone(pointed)
 	if req.feishuRoute.ChatType == "p2p" && h.verifiedOwner(ctx, req.ownerBinding) {
-		page, err := h.store.ListPageThreads(ctx, 20)
+		page, err := h.store.ListPageThreads(ctx, most)
 		if err != nil {
 			return nil, err
 		}
@@ -225,6 +228,65 @@ func pointed(req SendRequest, places []place) (choice, why string) {
 	return "", ""
 }
 
+// takesUpAgain finds the conversation a sentence is about among those further
+// back than the classifier gets to see at first. Common words count for little:
+// the ones that few conversations have say most about which one is meant. That
+// only looks them up, and a classifier says whether one of them is meant.
+func takesUpAgain(ctx context.Context, h *Hub, req SendRequest, words string, near []place) (place, float64, bool) {
+	all, err := reachable(ctx, h, &req, 200)
+	if err != nil {
+		return place{}, 0, false
+	}
+	var ids []domain.ThreadID
+	all = slices.DeleteFunc(all, func(p place) bool {
+		return p.shared || p.aside || slices.ContainsFunc(near, func(n place) bool { return n.ID == p.ID })
+	})
+	for _, p := range all {
+		ids = append(ids, p.ID)
+	}
+	texts, err := h.store.ThreadTexts(ctx, ids)
+	if err != nil || len(texts) == 0 {
+		return place{}, 0, false
+	}
+	has, in := map[domain.ThreadID]map[string]bool{}, map[string]int{}
+	for id, text := range texts {
+		has[id] = map[string]bool{}
+		for _, w := range sag2.Tokenize(text) {
+			if !has[id][w] {
+				has[id][w] = true
+				in[w]++
+			}
+		}
+	}
+	score := map[domain.ThreadID]float64{}
+	seen := map[string]bool{}
+	for _, w := range sag2.Tokenize(words) {
+		if seen[w] || utf8.RuneCountInString(w) < 2 || in[w] > max(3, len(texts)/10) {
+			continue
+		}
+		seen[w] = true
+		for id := range has {
+			if has[id][w] {
+				score[id] += math.Log(1 + float64(len(texts))/float64(in[w]))
+			}
+		}
+	}
+	all = slices.DeleteFunc(all, func(p place) bool { return score[p.ID] == 0 })
+	slices.SortStableFunc(all, func(a, b place) int { return cmp.Compare(score[b.ID], score[a.ID]) })
+	all = all[:min(len(all), 4)]
+	if len(all) == 0 {
+		return place{}, 0, false
+	}
+	said, _ := talks(ctx, h, all)
+	v, ok := inPassing(ctx, h, decide.Earlier(said, words), func(ClassifierCandidate) bool { return true }, earlierPatience)
+	_, talk := decide.Target(v.Choice)
+	k := slices.IndexFunc(said, func(t decide.Talk) bool { return t.ID == talk })
+	if !ok || k < 0 || v.Sure < decide.SureEnough {
+		return place{}, 0, false
+	}
+	return all[k], v.Sure, true
+}
+
 // byDefault is where a sentence goes that points nowhere, if nobody can tell
 // what it means. It never looks at the words.
 func byDefault(req SendRequest, places []place) (choice, why string) {
@@ -247,7 +309,7 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 		line.(*sync.Mutex).Lock()
 		defer line.(*sync.Mutex).Unlock()
 	}
-	places, err := reachable(ctx, h, &req)
+	places, err := reachable(ctx, h, &req, 20)
 	if err != nil {
 		return SendResult{}, err
 	}
@@ -318,6 +380,16 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 				k := at(talk)
 				ends := verb == decide.Stop || verb == decide.StopAll || verb == decide.Unclear
 				settled := decide.Settled(v.Answer, k >= 0 && near[k].running) && (!ends || v.by.mayStop())
+				if verb == decide.New || verb == decide.Chat || !settled && !ends {
+					from := h.now()
+					old, sure, ok := takesUpAgain(ctx, h, req, words, near)
+					if log.MS += h.now().Sub(from).Milliseconds(); ok {
+						log.Choice, log.Sure, settled = decide.Say+"_"+string(old.ID), sure, true
+						if !slices.ContainsFunc(places, func(p place) bool { return p.ID == old.ID }) {
+							places = append(places, old)
+						}
+					}
+				}
 				if !settled && !ends && len(req.AssetIDs) > 0 {
 					// Someone who sends a picture wants it looked at. Where that was done
 					// is shown and can be changed.
@@ -370,7 +442,7 @@ func carryOut(ctx context.Context, h *Hub, req SendRequest, log store.Route, pla
 			res, err = SendResult{RouteAction: "stopped", ChatID: th.ChatID, ThreadID: tid, StatusText: say.T("「%s」当时在跑的那一轮已经结束了，没有停别的。", plainLabel(cleanThreadTitle(th.Title), 48))}, e
 			break
 		}
-		res, err = stopNamed(ctx, h, req, tid, len(slices.DeleteFunc(running, func(r domain.ThreadID) bool { return r == tid })))
+		res, err = stopNamed(ctx, h, req, tid, slices.DeleteFunc(running, func(r domain.ThreadID) bool { return r == tid }))
 	case decide.StopAll:
 		res, err = stopEach(ctx, h, req, running)
 	case decide.Overall:
@@ -435,22 +507,39 @@ func smallTalk(ctx context.Context, h *Hub, places []place) (domain.ThreadID, er
 // stopEach carries out "stop everything" and says so in each conversation.
 func stopEach(ctx context.Context, h *Hub, req SendRequest, running []domain.ThreadID) (SendResult, error) {
 	if len(running) == 1 {
-		return stopNamed(ctx, h, req, running[0], 0)
+		return stopNamed(ctx, h, req, running[0], nil)
 	}
 	res := SendResult{RouteAction: "stopped", StatusText: say.T("现在没有在跑的任务。")}
-	var said []string
-	var failed error
-	for _, id := range running {
-		one, err := stopNamed(ctx, h, req, id, 0)
-		if err != nil {
-			failed = cmp.Or(failed, err)
-			one.StatusText = say.T("有一件%s", err.Error())
+	said, failures := make([]string, len(running)), make([]error, len(running))
+	routes := make([]OutboxPayload, len(running))
+	var all sync.WaitGroup // none of them waits for another to end
+	for i, id := range running {
+		copied := req
+		if req.feishuRoute != nil {
+			routes[i] = *req.feishuRoute
+			copied.feishuRoute = &routes[i]
 		}
-		said = append(said, "- "+one.StatusText)
-		res.ChatID, res.ThreadID = one.ChatID, one.ThreadID
+		all.Go(func() {
+			one, err := stopNamed(ctx, h, copied, id, nil)
+			if failures[i] = err; err != nil {
+				one.StatusText = say.T("有一件%s", err.Error())
+			}
+			said[i] = "- " + one.StatusText
+		})
 		req.ExternalMsgID = "" // the message is one, its copies are not it
 	}
+	all.Wait()
+	if route := req.feishuRoute; route != nil {
+		for _, r := range routes {
+			route.Stops = append(route.Stops, r.Stops...)
+		}
+	}
+	failed := cmp.Or(failures...)
 	if len(said) > 0 {
+		th, err := h.store.GetThread(ctx, running[len(running)-1])
+		if failed = cmp.Or(failed, err); err == nil {
+			res.ChatID, res.ThreadID = th.ChatID, th.ID
+		}
 		res.StatusText = strings.Join(said, "\n")
 	}
 	if failed != nil {
@@ -637,7 +726,7 @@ func pickRoute(ctx context.Context, h *Hub, id, choice string, who SendRequest) 
 	req := w.Request
 	req.modelPrompt, req.feishuRoute, req.quoted, req.ownerBinding = w.ModelPrompt, w.Feishu, w.Quoted, who.ownerBinding
 	req.remoteWebOwner = saidAway(log, who)
-	places, err := reachable(ctx, h, &req)
+	places, err := reachable(ctx, h, &req, 20)
 	if err != nil {
 		return SendResult{}, req, err
 	}

@@ -18,7 +18,7 @@ func ReadJournalAnswers(ctx context.Context, path string, sid domain.SessionID, 
 	}
 	defer func() { _ = db.Close() }()
 	rows, err := db.QueryContext(ctx, `SELECT event_type,coalesce(json_extract(payload_json,'$.text'),'') FROM outbound_events
-		WHERE session_id=? AND event_type IN ('assistant.delta','assistant.message') ORDER BY node_event_seq`, sid)
+		WHERE session_id=? AND event_type IN ('assistant.delta','assistant.message','session.started','session.error') ORDER BY node_event_seq`, sid)
 	if err != nil {
 		return nil, err
 	}
@@ -29,8 +29,12 @@ func ReadJournalAnswers(ctx context.Context, path string, sid domain.SessionID, 
 		if err = rows.Scan(&event, &text); err != nil {
 			return nil, err
 		}
-		if event == protocol.EventAssistantDelta {
+		switch event {
+		case protocol.EventAssistantDelta:
 			said += text
+			continue
+		case protocol.EventSessionStarted, protocol.EventSessionError: // what an earlier try had written
+			said = ""
 			continue
 		}
 		head, rest, _ := strings.Cut(text, "\n\n...[truncated ")
