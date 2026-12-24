@@ -372,8 +372,7 @@ func (g gitDir) since(ctx context.Context, start, known string) (r reading, err 
 	}
 	if known != "" {
 		if err := copyIndex(known, g.index); errors.Is(err, os.ErrNotExist) { // so it reads all of them
-			_, err = g.run(ctx, "read-tree", "--empty")
-			if err != nil {
+			if _, err := g.run(ctx, "read-tree", "--empty"); err != nil {
 				return r, err
 			}
 		} else if err != nil {

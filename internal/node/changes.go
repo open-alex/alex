@@ -462,8 +462,11 @@ func (g gitDir) now(ctx context.Context, but ...string) (string, error) {
 	for _, name := range but {
 		args = append(args, ":(exclude,literal)"+strings.TrimSuffix(name, "/"))
 	}
-	exit := (*exec.ExitError)(nil)
-	if _, err := g.run(ctx, args...); err != nil && !(errors.As(err, &exit) && exit.ExitCode() == 1 && g.partly(ctx)) {
+	_, err := g.run(ctx, args...)
+	if exit := (*exec.ExitError)(nil); errors.As(err, &exit) && exit.ExitCode() == 1 && g.partly(ctx) {
+		err = nil
+	}
+	if err != nil {
 		if empty := g.unborn(ctx); len(but) == 0 && len(empty) > 0 {
 			return g.now(ctx, empty...)
 		}
