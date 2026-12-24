@@ -235,16 +235,17 @@ func TestRunMovesWithinItsProject(t *testing.T) {
 }
 
 // The owner has led the conversation a task goes on in to a directory. The next run works
-// there too, on another device only if that has it.
+// there too, on another device only if that has it, or a copy of its repository.
 func TestRunStaysInTheDirectoryOfItsConversation(t *testing.T) {
+	const here, copied = "/work/oncall", "/srv/oncall"
 	for name, c := range map[string]struct {
-		has  string
-		more map[string]any
-		goes bool
+		has, picked, in string
 	}{
-		"the other has it":           {"/work/oncall", nil, true},
-		"the other has not":          {"/work/else", nil, false},
-		"the owner picked the other": {"/work/oncall", map[string]any{"target_node": "nas"}, true},
+		"the other has it":                   {here, "", here},
+		"the other has not":                  {"/work/else", "", ""},
+		"the other has a copy":               {copied, "", copied},
+		"the owner picked it":                {here, "nas", here},
+		"the owner picked it, it has a copy": {copied, "nas", copied},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h, mac := ownerDesk(t)
@@ -254,28 +255,30 @@ func TestRunStaysInTheDirectoryOfItsConversation(t *testing.T) {
 			first := mac.dispatched(1)
 			mac.done(first)
 			settled(t, h, first.ThreadID)
-			chat(t, h, "看看这个目录", map[string]string{"thread_id": string(first.ThreadID), "cwd": "/work/oncall"})
-			his := mac.dispatched(2)
-			mac.done(his)
+			chat(t, h, "看看这个目录", map[string]string{"thread_id": string(first.ThreadID), "cwd": here})
+			mac.done(mac.dispatched(2))
 			settled(t, h, first.ThreadID)
 
 			nas := newStopDevice(t, h, "nas", func(d *stopDevice, _ *domain.Node) { d.dirs = []string{c.has} })
-			if c.more == nil {
+			if c.has == copied {
+				project(t, h, "值班", store.ProjectFolder{NodeID: mac.id, Path: here, RepositoryID: "repo_oncall"}, store.ProjectFolder{NodeID: nas.id, Path: copied, RepositoryID: "repo_oncall"})
+			}
+			if c.picked == "" {
 				mac.away()
 			} else {
-				changeTask(t, h, "PATCH", id, c.more)
+				changeTask(t, h, "PATCH", id, map[string]any{"target_node": c.picked})
 			}
 			clocked(t, h, evening(0))
-			if !c.goes {
+			var cmd protocol.DispatchCommandParams
+			if c.in != "" {
+				cmd = nas.dispatched(1)
+			} else {
 				nas.noMore(0)
 				mac.connect()
 				clocked(t, h, evening(1))
-				if cmd := mac.dispatched(3); cmd.CWD != "/work/oncall" || cmd.ThreadID != first.ThreadID {
-					t.Errorf("it runs in %s", cmd.CWD)
-				}
-				return
+				cmd, c.in = mac.dispatched(3), here
 			}
-			if cmd := nas.dispatched(1); cmd.CWD != "/work/oncall" || cmd.ThreadID != first.ThreadID {
+			if cmd.CWD != c.in || cmd.ThreadID != first.ThreadID {
 				t.Errorf("it runs in %s", cmd.CWD)
 			}
 		})
