@@ -692,7 +692,7 @@ func (m *feishuLiveManager) OnToolCompleted(_ domain.ThreadID, sessionID domain.
 	lbl := protocol.HumanizeTool(tr.Tool)
 	st := "done"
 	switch strings.ToLower(strings.TrimSpace(tr.Status)) {
-	case "failed", "error", "denied":
+	case "failed", "error", "denied", "refused":
 		st = "error"
 	case "running":
 		st = "running"

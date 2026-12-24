@@ -494,7 +494,7 @@ func buildFeishuNestedToolPanel(t FeishuToolStep, idSuffix string) map[string]an
 	switch strings.ToLower(strings.TrimSpace(t.Status)) {
 	case "done", "ok", "completed":
 		lampColor = "trace_success"
-	case "error", "failed", "denied":
+	case "error", "failed", "denied", "refused":
 		lampColor = "trace_failure"
 	}
 
