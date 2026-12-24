@@ -145,7 +145,8 @@ func TestAStopIsNotWhatTheNextSentenceIsAbout(t *testing.T) {
 					mac.killed(cmd)
 				}
 				d.says(decide.Which, "", 1)
-				if res := tell(t, h, "", "算了 不改了"); res.Asking == nil {
+				res := tell(t, h, "", "算了 不改了")
+				if res.Asking == nil {
 					t.Fatalf("%+v", res)
 				}
 				talks, just, _ := d.shown()
@@ -164,6 +165,9 @@ func TestAStopIsNotWhatTheNextSentenceIsAbout(t *testing.T) {
 					if just["conversation"] != talk.ID || just["user"] != "星座那个停掉吧" || !strings.Contains(just["assistant"], "stopped") || !strings.Contains(about, "just stopped") || strings.Contains(about, "here just now") || talk.Status != "刚刚被本人停下" {
 						t.Errorf("reported %v: %v %s %s", reported, just, talk.Status, about)
 					}
+				}
+				if code, body := pick(t, h, res.Asking.ID, "", viaLocal); code != 200 { // or it would be what came last
+					t.Fatal(body)
 				}
 				if alone := means[option(means, decide.Stop, "改记账脚本的报错")]; stops != 1 || !strings.Contains(alone, "Nothing else runs") {
 					t.Errorf("reported %v: %v", reported, means)

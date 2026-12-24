@@ -10,6 +10,7 @@ import { Button } from "@/components/affect/button-clean";
 import { CodeBlock } from "@/components/affect/code-block-clean";
 import { Dialog } from "@/components/affect/dialog-clean";
 import { isJson } from "./chatUtils";
+import { DeviceFile, readablePath } from "./DeviceFile";
 import { useDiagram } from "./useDiagram";
 
 const headButton = "inline-flex h-[24px] items-center gap-1 rounded-[5px] px-1.5 text-[11px] transition-colors";
@@ -185,20 +186,12 @@ function Diagram({ code, unfinished }: { code: string; unfinished: boolean }) {
 // Executors also name a file on the device as file:///path or sandbox:/path.
 const LOCAL = /^(?:file|sandbox):(?:\/\/(?:localhost)?(?=\/))?/i;
 
-function decoded(path: string): string {
-  try {
-    return decodeURIComponent(path);
-  } catch {
-    return path;
-  }
-}
-
-// Relative files in model output refer to the checkout. The Hub has no
-// generic route for them. Never resolve these paths on the server.
+// Files in model output are on the device of that turn, which hands them out
+// itself. Never resolve these paths on the server.
 function ResultLink({ href: target, children, title }: ComponentPropsWithoutRef<"a">) {
   const [copy, setCopy] = useState<"ready" | "copied" | "manual">("ready");
   const local = LOCAL.test(target ?? "");
-  const href = local ? decoded(target!.replace(LOCAL, "")) : target;
+  const href = target?.replace(LOCAL, "");
   if (!href || href.startsWith("//") || href.includes("\\"))
     return <span>{children}</span>;
   const absoluteFile = local || /^\/(?:Users|private|home|tmp|var)\//.test(href);
@@ -217,9 +210,10 @@ function ResultLink({ href: target, children, title }: ComponentPropsWithoutRef<
     );
   }
   if (!local && /^[a-z][a-z0-9+.-]*:/i.test(href)) return <span>{children}</span>;
+  const path = readablePath(href);
   const copyPath = async () => {
     try {
-      await navigator.clipboard.writeText(href);
+      await navigator.clipboard.writeText(path);
       setCopy("copied");
     } catch {
       setCopy("manual");
@@ -227,7 +221,8 @@ function ResultLink({ href: target, children, title }: ComponentPropsWithoutRef<
   };
   return (
     <span data-checkout-file className="[overflow-wrap:anywhere]">
-      {children} <code className="select-all">{href}</code>{" "}
+      {children} <code className="select-all">{path}</code>{" "}
+      <DeviceFile path={path} />
       <button
         type="button"
         className="whitespace-nowrap text-[12px] text-[var(--working-fg)] hover:underline"

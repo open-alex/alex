@@ -66,12 +66,13 @@ func TestQuietTurnIsLeftAlone(t *testing.T) {
 	t.Parallel()
 	for name, script := range map[string]string{
 		"slow to say its first word":            `[ "$1" = --version ] && exit 0; sleep 2; ` + hello + "; " + result,
-		"long command, and an update meanwhile": `[ "$1" = --version ] && exec sleep 300; ` + hello + "; sleep 3; " + result,
+		"long command, and an update meanwhile": `[ "$1" = --version ] && exec sleep 300; ` + hello + "; sleep 6; " + result,
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			_, hub := connectStandIn(t, t.Context(), script, impatient, func(d *Daemon) {
-				if strings.HasPrefix(name, "slow") { // a busy machine takes its time to start a program
+				d.startLimit = 4 * time.Second // a busy machine takes its time to start a program
+				if strings.HasPrefix(name, "slow") {
 					d.startLimit = 20 * time.Second
 				}
 			})
@@ -81,4 +82,22 @@ func TestQuietTurnIsLeftAlone(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The list of models was not there in time when the device started. That is no
+// reason to do without the CLI until somebody presses a button.
+func TestAMissingModelListIsAskedForAgain(t *testing.T) {
+	t.Parallel()
+	asked := 0
+	_, hub := connectStandIn(t, t.Context(), hello+"\n"+result, impatient, func(d *Daemon) {
+		d.cfg.Harnesses = []domain.NodeHarness{{Harness: domain.HarnessCC, Status: "degraded"}}
+		d.cfg.RefreshAdapters = func(context.Context) (map[domain.HarnessKind]protocol.HarnessAdapter, []domain.NodeHarness) {
+			status := "ready"
+			if asked++; asked == 1 {
+				status = "degraded"
+			}
+			return nil, []domain.NodeHarness{{Harness: domain.HarnessCC, Status: status}}
+		}
+	})
+	hub.toldState("ready")
 }

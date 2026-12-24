@@ -70,6 +70,8 @@ export const test = base.extend({
   // A stand-in for the claude program. With it the local device offers cc as well.
   // One that does not come back from --version counts as stuck and gets no work.
   claude: [undefined, { option: true }],
+  // The same for codex.
+  codex: [undefined, { option: true }],
   // Two months of made-up conversations and four devices, instead of an empty library.
   volume: [false, { option: true }],
   // Whether the computer the Hub runs on takes work as well. Without it a test has
@@ -79,11 +81,12 @@ export const test = base.extend({
     const home = await realpath(await mkdtemp(join(tmpdir(), "alex-ux-")));
     try { await use(home); } finally { await rm(home, { recursive: true, force: true }); }
   },
-  site: async ({ hubHome: home, entry, hubZone, claude, volume, here }, use, info) => {
+  site: async ({ hubHome: home, entry, hubZone, claude, codex, volume, here }, use, info) => {
     const binary = resolve(process.env.UX_BIN || "./bin/alex");
-    if (claude) await writeFile(join(home, "claude"), claude, { mode: 0o700 });
-    const options = { cwd: home, env: { PATH: (claude ? home + ":" : "") + process.env.PATH, HOME: home, TMPDIR: tmpdir(), ALEX_HOME: home, ...(hubZone && { TZ: hubZone }) } };
-    const others = [];
+    const programs = Object.entries({ claude, codex }).filter(([, script]) => script);
+    for (const [name, script] of programs) await writeFile(join(home, name), script, { mode: 0o700 });
+    const options = { cwd: home, env: { PATH: (programs.length ? home + ":" : "") + process.env.PATH, HOME: home, TMPDIR: tmpdir(), ALEX_HOME: home, ...(hubZone && { TZ: hubZone }) } };
+    const others = new Map();
     let child, hop, log = "";
     try {
       execFileSync(binary, ["hub", "init"], options);
@@ -91,7 +94,7 @@ export const test = base.extend({
       await mkdir(join(home,"nodes","local"),{recursive:true});
       await writeFile(join(home,"nodes","local","project-roots.json"),JSON.stringify([home]));
       if (entry === "domain") hop = await ownerHTTPS(home, options);
-      child = spawn(binary, ["hub", "serve", "--addr", "127.0.0.1:0", "--local-harnesses", claude ? "fake,cc" : "fake", "--local-node=" + here,
+      child = spawn(binary, ["hub", "serve", "--addr", "127.0.0.1:0", "--local-harnesses", ["fake", claude && "cc", codex && "codex"].filter(Boolean).join(), "--local-node=" + here,
         ...(hop ? ["--owner-origin", hop.origin, "--trusted-proxy", "127.0.0.1/32"] : [])], options);
       child.stderr.on("data", chunk => { log += chunk; });
       const address = () => log.match(/hub listening on (http:\/\/127\.0\.0\.1:\d+)/)?.[1];
@@ -100,19 +103,19 @@ export const test = base.extend({
       if (volume) for (const { id, name } of devices.filter((d) => d.name !== "local" && !d.away)) {
         const own = join(home, "devices", id);
         await mkdir(own, { recursive: true });
-        others.push(spawn(binary, ["node", "up", "--hub-url", url, "--node-id", id, "--name", name, "--harnesses", "fake", "--token", tokenOf({ id })],
+        others.set(id, spawn(binary, ["node", "up", "--hub-url", url, "--node-id", id, "--name", name, "--harnesses", "fake", "--token", tokenOf({ id })],
           { cwd: own, env: { ...options.env, HOME: own, ALEX_HOME: own }, stdio: "ignore" }));
       }
-      await expect.poll(async () => (await (await fetch(url + "/api/v1/status")).json()).nodes_online).toBe(Number(here) + others.length);
+      await expect.poll(async () => (await (await fetch(url + "/api/v1/status")).json()).nodes_online).toBe(Number(here) + others.size);
       const setup = await fetch(url + "/api/v1/tiers/workhorse", {
         method: "PUT", body: JSON.stringify({ candidates: [{ harness: "fake" }], is_default: true }),
       });
       expect(setup.ok).toBeTruthy();
       if (hop) hop.hub = url;
-      await use({ url: hop?.origin ?? url, token: hop?.token, hub: url }); // devices connect to hub
+      await use({ url: hop?.origin ?? url, token: hop?.token, hub: url, leave: (id) => stop(others.get(id)) }); // devices connect to hub
     } finally {
       hop?.close();
-      await Promise.all([...others, child].map(stop));
+      await Promise.all([...others.values(), child].map(stop));
       await info.attach("hub.log", { body: log, contentType: "text/plain" });
     }
   },

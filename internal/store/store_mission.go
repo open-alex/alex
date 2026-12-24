@@ -963,11 +963,11 @@ func (s *Store) RecordUsage(ctx context.Context, u domain.UsageEvent) error {
 		pr = 1
 	}
 	_, err := s.writer.ExecContext(ctx,
-		`INSERT INTO usage_events(id, session_id, thread_id, mission_id, node_id, harness, model, input_tokens, cached_input_tokens, cache_write_tokens, output_tokens, cost_usd, prefix_reused, created_at, context_tokens)
-		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		`INSERT INTO usage_events(id, session_id, thread_id, mission_id, node_id, harness, model, input_tokens, cached_input_tokens, cache_write_tokens, output_tokens, cost_usd, prefix_reused, created_at, context_tokens, context_window)
+		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		u.ID, string(u.SessionID), string(u.ThreadID), string(u.MissionID), string(u.NodeID),
 		string(u.Harness), u.Model, u.InputTokens, u.CachedInputTokens, u.CacheWriteTokens, u.OutputTokens, u.CostUSD, pr,
-		u.CreatedAt.UTC().Format(time.RFC3339Nano), u.ContextTokens,
+		u.CreatedAt.UTC().Format(time.RFC3339Nano), u.ContextTokens, u.ContextWindow,
 	)
 	return err
 }

@@ -112,11 +112,14 @@ test("输入框展开收起、权限切回、模型覆盖、工程详情与用�
   for (const [name, value] of [
     ["覆盖设备", "local"],
     ["覆盖执行器", "Fake"],
-    ["覆盖模型", "fake-fast"],
   ]) {
     await page.getByRole("combobox", { name }).click();
     await page.getByRole("option", { name: value, exact: true }).click();
   }
+  const models = page.locator("[data-model-picker]");
+  await models.getByRole("textbox", { name: "搜索模型" }).fill("FAST");
+  await expect(models.getByRole("option", { name: /^fake/ })).toHaveCount(1);
+  await models.getByRole("option", { name: "fake-fast", exact: true }).click();
   await page.keyboard.press("Escape");
   await chat(page, "查看模型");
   const id = page.url().split("/").pop();

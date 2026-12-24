@@ -74,30 +74,13 @@ func (h *Hub) projectTool(ctx context.Context, session domain.Session, tool stri
 		return brief, nil
 	}
 	if tool == "alex_scan_repositories" && len(inv.Nodes) == 0 {
-		nodes, err := h.store.ListNodes(ctx)
-		if err != nil {
-			return nil, err
-		}
-		var ids []domain.NodeID
-		for _, n := range nodes {
-			if h.nodes.IsOnline(n.ID) {
-				ids = append(ids, n.ID)
-			}
-		}
-		if len(ids) == 0 {
-			return nil, say.Errorf("没有可用的在线设备")
-		}
-		inv, err = h.discover(ctx, inv, ids, false)
-		if err != nil {
-			return nil, err
-		}
-		if err = h.saveRepoState(ctx, &inv); err != nil {
-			return nil, err
+		if inv, e = scanOnline(ctx, h, inv); e != nil {
+			return nil, e
 		}
 	}
 	cards := repositoryCards(inv, projects)
 	if tool == "alex_list_repositories" || tool == "alex_scan_repositories" {
-		return map[string]any{"revision": inv.Revision, "repositories": cards, "scan_entry": "/repositories"}, nil
+		return map[string]any{"revision": inv.Revision, "repositories": cards, "devices": devicesFor(ctx, h, session.NodeID), "scan_entry": "/repositories"}, nil
 	}
 	if tool == "alex_get_project_meta" {
 		return map[string]any{"revision": inv.Revision, "projects": brief, "repositories": cards}, nil

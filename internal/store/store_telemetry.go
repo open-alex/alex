@@ -11,9 +11,10 @@ import (
 )
 
 // usage_events preserves native counters. Claude supplies fresh input, cache
-// creation and cache reads separately. Codex reports an inclusive input total.
+// creation and cache reads separately, agy its cache reads. Codex reports an
+// inclusive input total.
 // Apply once, before grouping, including historical rows from older nodes.
-const inclusiveInputSQL = `(input_tokens + CASE WHEN harness='cc' THEN cached_input_tokens+cache_write_tokens ELSE 0 END)`
+const inclusiveInputSQL = `(input_tokens + CASE harness WHEN 'cc' THEN cached_input_tokens+cache_write_tokens WHEN 'agy' THEN cached_input_tokens ELSE 0 END)`
 
 type CacheSample struct {
 	Records int64 `json:"records"`
@@ -160,7 +161,8 @@ func (s *Store) GetTelemetryUsage(ctx context.Context, rangeStr string, now time
 
 	// Pre-populate daily buckets so charts & heatmaps have contiguous dates.
 	dailyMap := make(map[string]*UsageDailyPoint, numDays)
-	startDay := now.UTC().Truncate(24*time.Hour).AddDate(0, 0, -(numDays - 1))
+	y, m, d := now.Local().Date()
+	startDay := time.Date(y, m, d-(numDays-1), 0, 0, 0, 0, time.Local)
 	for i := 0; i < numDays; i++ {
 		d := startDay.AddDate(0, 0, i).Format("2006-01-02")
 		dailyMap[d] = &UsageDailyPoint{Day: d, ByHarness: make(map[string]int64)}
@@ -225,7 +227,7 @@ func (s *Store) GetTelemetryUsage(ctx context.Context, rangeStr string, now time
 		if t := parseTime(createdAt); !t.IsZero() {
 			evTime = t.UTC()
 		}
-		day := evTime.Format("2006-01-02")
+		day := evTime.Local().Format("2006-01-02")
 		bucket := 4
 		if totalDur > 0 {
 			idx := int(float64(evTime.Sub(since.UTC())) / float64(totalDur) * 5)
@@ -293,7 +295,7 @@ func (s *Store) GetTelemetryUsage(ctx context.Context, rangeStr string, now time
 }
 
 // GetThreadUsageSummary aggregates usage_events for a session (falling back to thread_id if sessionID is empty)
-// and computes context occupancy against an inferred model context window.
+// and computes context occupancy against the context window the executor reported, or an inferred one.
 func (s *Store) GetThreadUsageSummary(ctx context.Context, threadID domain.ThreadID, sessionID domain.SessionID, model string) (SessionUsageSummary, error) {
 	sum := SessionUsageSummary{
 		ContextWindow: inferContextWindow(model),
@@ -303,10 +305,10 @@ func (s *Store) GetThreadUsageSummary(ctx context.Context, threadID domain.Threa
 		arg   string
 	)
 	if sessionID != "" {
-		query = `SELECT harness, ` + inclusiveInputSQL + `, cached_input_tokens, output_tokens, cost_usd, context_tokens FROM usage_events WHERE session_id = ? ORDER BY created_at ASC`
+		query = `SELECT harness, ` + inclusiveInputSQL + `, cached_input_tokens, output_tokens, cost_usd, context_tokens, context_window, model FROM usage_events WHERE session_id = ? ORDER BY created_at ASC`
 		arg = string(sessionID)
 	} else if threadID != "" {
-		query = `SELECT harness, ` + inclusiveInputSQL + `, cached_input_tokens, output_tokens, cost_usd, context_tokens FROM usage_events WHERE thread_id = ? ORDER BY created_at ASC`
+		query = `SELECT harness, ` + inclusiveInputSQL + `, cached_input_tokens, output_tokens, cost_usd, context_tokens, context_window, model FROM usage_events WHERE thread_id = ? ORDER BY created_at ASC`
 		arg = string(threadID)
 	} else {
 		return sum, nil
@@ -321,14 +323,17 @@ func (s *Store) GetThreadUsageSummary(ctx context.Context, threadID domain.Threa
 	allCodex := true
 	monotonic := true
 	var prevIn, lastIn, lastCached, lastOut, given int64
+	windows := map[string]int64{} // by model
+	var used string
 
 	for rows.Next() {
 		var harness string
-		var inTok, cached, outTok int64
+		var inTok, cached, outTok, window int64
 		var cost float64
-		if err := rows.Scan(&harness, &inTok, &cached, &outTok, &cost, &given); err != nil {
+		if err := rows.Scan(&harness, &inTok, &cached, &outTok, &cost, &given, &window, &used); err != nil {
 			return sum, err
 		}
+		windows[used] = cmp.Or(window, windows[used])
 		if harness != string(domain.HarnessCodex) {
 			allCodex = false
 		}
@@ -368,6 +373,7 @@ func (s *Store) GetThreadUsageSummary(ctx context.Context, threadID domain.Threa
 	if sum.InputTokens > 0 {
 		sum.CacheHitRate = clamp01(float64(sum.CachedInputTokens) / float64(sum.InputTokens))
 	}
+	sum.ContextWindow = cmp.Or(windows[used], sum.ContextWindow)
 	if sum.ContextWindow > 0 {
 		sum.ContextRatio = clamp01(float64(sum.LatestInputTokens) / float64(sum.ContextWindow))
 	}

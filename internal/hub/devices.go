@@ -26,7 +26,7 @@ func deviceList(ctx context.Context, h *Hub, asking domain.Session) (map[string]
 	now := h.now()
 	rows := make([]map[string]any, 0, len(nodes))
 	for _, n := range nodes {
-		h.enrichNode(&n)
+		h.enrichNode(ctx, &n)
 		online := n.Status == domain.NodeOnline
 		row := map[string]any{"name": n.Name, "online": online, "version": cmp.Or(n.Version, "没有上报")}
 		if n.ID == asking.NodeID {

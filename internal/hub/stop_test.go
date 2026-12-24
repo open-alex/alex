@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -33,11 +34,15 @@ type stopDevice struct {
 	ignores bool                // an older device program never answers a stop
 	deaf    *protocol.WireError // what it says to words for a running turn, if it does not take them
 	mute    bool                // it says nothing to such words, as when the connection breaks
+	silent  bool                // it says nothing to a question
 	quick   func()              // what its executor does before it can say that it took them in
 	full    *protocol.WireError // what it says to a turn it cannot begin
 	looksUp chan struct{}       // holds back what it finds in a directory
 	dirs    []string            // the directories it has, if it can tell
+	repos   []protocol.RepositoryIdentity
 	runs    []domain.HarnessKind
+	// what it says about its executors when it connects, and when asked again
+	state, stateNow string
 
 	mu   sync.Mutex
 	conn *websocket.Conn
@@ -79,6 +84,7 @@ func (d *stopDevice) connect(active ...domain.SessionID) {
 		d.t.Fatal(err)
 	}
 	d.t.Cleanup(func() { _ = c.CloseNow() })
+	c.SetReadLimit(protocol.MaxWSFrameBytes) // as the device program does
 	d.mu.Lock()
 	d.conn = c
 	d.mu.Unlock()
@@ -86,9 +92,14 @@ func (d *stopDevice) connect(active ...domain.SessionID) {
 	go d.read(c, ready)
 	var harnesses []domain.NodeHarness
 	for _, kind := range d.runs {
-		harnesses = append(harnesses, domain.NodeHarness{Harness: kind, Status: "ready"})
+		harnesses = append(harnesses, domain.NodeHarness{Harness: kind, Status: cmp.Or(d.state, "ready")})
+	}
+	build := ""
+	if d.repos != nil { // it is new enough to be asked
+		build = "test"
 	}
 	d.send(protocol.WireMessage{ID: "register", Method: protocol.MethodNodeRegister}, protocol.NodeRegisterParams{
+		Version:         build,
 		ProtocolVersion: version.ProtocolVersion, NodeName: deviceName(d.id), LastNodeEventSeq: d.seq, ActiveSessionIDs: active, WorkdirProbe: d.looksUp != nil || d.dirs != nil,
 		Harnesses: harnesses,
 	})
@@ -129,6 +140,8 @@ func (d *stopDevice) read(c *websocket.Conn, ready chan struct{}) {
 				d.send(protocol.WireMessage{ID: msg.ID, Result: msg.Params}, nil)
 			}()
 			continue
+		case msg.Method == protocol.MethodNodeRefreshCatalog && d.stateNow != "":
+			reply.Result = d.catalog(d.stateNow)
 		case msg.Method == protocol.MethodSteerTurn:
 			d.mu.Lock()
 			deaf, mute, quick := d.deaf, d.mute, d.quick
@@ -150,6 +163,10 @@ func (d *stopDevice) read(c *websocket.Conn, ready chan struct{}) {
 				continue // it answers nothing to a turn it takes
 			}
 			reply = protocol.WireMessage{ID: msg.ID, Error: full}
+		case msg.Method == protocol.MethodAskOnce && d.silent:
+			continue
+		case msg.Method == protocol.MethodRepositoryMap && d.repos != nil:
+			reply.Result, _ = json.Marshal(protocol.RepositoryInventory{Copies: d.repos})
 		case msg.Method != protocol.MethodInterruptTurn:
 			reply = protocol.WireMessage{ID: msg.ID, Error: &protocol.WireError{Code: -32601, Message: "not here"}}
 		case d.ignores:

@@ -285,3 +285,40 @@ func TestCacheCountersAcrossAdaptersAndRange(t *testing.T) {
 		t.Fatal("raw rows changed")
 	}
 }
+
+// Before eight in the morning in Beijing it is still yesterday in Greenwich.
+// The budget goes by the owner's day, and so does what was used.
+func TestUsageIsCountedByTheOwnersDay(t *testing.T) {
+	was := time.Local
+	time.Local = time.FixedZone("CST", 8*3600)
+	defer func() { time.Local = was }()
+	s, _ := openTestStore(t)
+	now := time.Date(2026, 12, 23, 20, 30, 0, 0, time.UTC) // 04:30 on the 24th
+	if err := s.RecordUsage(t.Context(), domain.UsageEvent{SessionID: "ses_a", Harness: domain.HarnessCC, InputTokens: 10, CreatedAt: now.Add(-time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	rep, err := s.GetTelemetryUsage(t.Context(), "7d", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if last := rep.Daily[len(rep.Daily)-1]; len(rep.Daily) != 7 || last.Day != "2026-12-24" || last.Runs != 1 {
+		t.Fatalf("%+v", rep.Daily)
+	}
+}
+
+// What agy read from its cache comes on top of the input it reports: a real turn
+// of 1.6.3 had 2,332 and 20,512. Without it the share came to 112.8 %.
+func TestAgyReportsItsCacheBesideItsInput(t *testing.T) {
+	s, _ := openTestStore(t)
+	now := time.Now().UTC()
+	if err := s.RecordUsage(t.Context(), domain.UsageEvent{SessionID: "ses_a", Harness: domain.HarnessAgy, InputTokens: 2332, CachedInputTokens: 20512, OutputTokens: 40, CreatedAt: now.Add(-time.Minute)}); err != nil {
+		t.Fatal(err)
+	}
+	rep, err := s.GetTelemetryUsage(t.Context(), "7d", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if row := rep.ByHarness[0]; row.InputTokens != 22844 || row.CachedTokens != 20512 {
+		t.Fatalf("%+v", row)
+	}
+}

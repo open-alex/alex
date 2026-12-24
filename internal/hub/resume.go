@@ -99,10 +99,16 @@ func pageConversation(ctx context.Context, h *Hub, req SendRequest, th domain.Th
 func asItWas(ctx context.Context, h *Hub, req *SendRequest) error {
 	th, err := h.store.GetThread(ctx, req.ThreadID)
 	home := req.feishuRoute == nil && req.ownerBinding == webOwner
-	if err != nil || !home && !pageConversation(ctx, h, *req, th) {
+	if err != nil {
 		return err
 	}
 	last, err := h.store.GetLatestSessionByThread(ctx, th.ID)
+	if !home && !pageConversation(ctx, h, *req, th) {
+		if err == nil && last.Tier == "" { // the owner asked for this executor
+			req.Tier = ""
+		}
+		return nil
+	}
 	if home && errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}

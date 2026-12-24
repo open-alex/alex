@@ -249,6 +249,9 @@ const HUMAN_TOOL_MAP: Record<string, LocalToolMeta> = {
   write: { displayName: t`写入文件`, category: "file_edit" },
   read: { displayName: t`读取文件`, category: "file" },
   read_file: { displayName: t`读取文件`, category: "file" },
+  write_file: { displayName: t`写入文件`, category: "file_edit" },
+  edit_file: { displayName: t`已编辑`, category: "file_edit" },
+  search_web: { displayName: t`网络检索`, category: "search" },
   glob: { displayName: t`查找文件`, category: "file" },
   grep: { displayName: t`搜索代码`, category: "search" },
   websearch: { displayName: t`网络检索`, category: "search" },
@@ -512,14 +515,13 @@ export function statusLabelZh(status?: string): string {
   }
 }
 
-export function harnessShortFromSender(senderId?: string, fallback?: string): string {
-  const s = `${senderId ?? ""} ${fallback ?? ""}`.toLowerCase();
+export function harnessShortFromSender(senderId = "", fallback = ""): string {
+  const s = senderId.toLowerCase();
   if (s.includes("codex") || s.includes("openai")) return "codex";
-  if (s.includes("claude") || s === "cc" || s.startsWith("cc ")) return "cc";
+  if (s.includes("claude") || s === "cc") return "cc";
   if (s.includes("agy") || s.includes("antigravity")) return "agy";
   if (s.includes("gemini")) return "gemini";
-  if (s.includes("pi")) return "pi";
-  return fallback || "";
+  return s === "pi" || s === "fake" ? s : fallback;
 }
 
 /**

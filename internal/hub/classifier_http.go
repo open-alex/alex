@@ -320,7 +320,7 @@ func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, with 
 			return SendResult{}, err
 		}
 		last, err := h.store.GetLatestSessionByThread(ctx, to)
-		if err != nil {
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return SendResult{}, err
 		}
 		title = plainLabel(cleanThreadTitle(th.Title), 48)

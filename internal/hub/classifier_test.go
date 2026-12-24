@@ -35,10 +35,11 @@ type decider struct {
 	keys  []string
 	where map[string]string   // a sentence and what the device or project it names is called
 	wards []map[string]string // the devices and projects it was asked about
+	runs  []string            // the states in which it was asked for an executor
+	sure  float64             // of what a sentence names, 0.9 if not set
 	order string              // whether a sentence is an order to stop, asked beside the choice
 	seen  []string            // what it was shown for that
 	back  []map[string]string // the conversations from further back it was asked about
-	sure  float64             // of what where says, 0.9 if not set
 }
 
 func newDecider(t *testing.T) *decider {
@@ -65,8 +66,10 @@ func newDecider(t *testing.T) *decider {
 			defer d.mu.Unlock()
 			for name, one := range q.Questions {
 				switch name {
-				case decide.Device, decide.Project:
+				case decide.Device, decide.Project, decide.Repository:
 					d.wards = append(d.wards, one.Criteria)
+				case decide.Executor:
+					d.runs = append(d.runs, q.State)
 				case "earlier":
 					d.back = append(d.back, one.Criteria)
 				default:
@@ -557,7 +560,7 @@ func TestClassifierGetsAShortReadOfLongConversations(t *testing.T) {
 	for _, means := range d.asked[0] {
 		read += utf8.RuneCountInString(means)
 	}
-	if len(d.asked[0]) != 12 || read > 4500 || strings.Count(d.state[0], "要我直接改吗？") != 1 {
+	if len(d.asked[0]) != 13 || read > 4500 || strings.Count(d.state[0], "要我直接改吗？") != 1 {
 		t.Fatalf("%d options, %d characters: %s", len(d.asked[0]), read, d.state[0])
 	}
 }

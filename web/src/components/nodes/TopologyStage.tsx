@@ -5,6 +5,7 @@ import { useLocation } from "wouter";
 import type { NodeInfo } from "@/api/client";
 import { Badge } from "@/components/affect/badge-clean";
 import { ChannelLogo, ExecutorLogo, HARNESS_DISPLAY } from "@/components/brand/ProductLogo";
+import { healthBadgeMeta } from "@/components/models/modelUtils";
 
 interface Props {
   nodes: NodeInfo[];
@@ -60,8 +61,8 @@ export function TopologyStage({
         : t`未接入`;
 
   const ingressItems = [
-    { key: "web", label: "Web ADE", sub: t`本机控制台`, active: true, error: false },
-    { key: "cli", label: "alex CLI", sub: "HTTP / SSE", active: true, error: false },
+    { key: "web", label: t`网页`, sub: t`在浏览器里用`, active: true, error: false },
+    { key: "cli", label: t`命令行`, sub: "alex", active: true, error: false },
     { key: "feishu", label: t`飞书 IM`, sub: feishuSub, active: feishuRunning, error: !feishuRunning && feishuError },
   ];
 
@@ -172,7 +173,7 @@ export function TopologyStage({
         className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-[var(--fill)]/35"
       >
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-[13px] font-semibold">{t`控制面与数据面拓扑`}</span>
+          <span className="text-[13px] font-semibold">{t`入口和设备怎么连着`}</span>
           <Badge size="sm" tone={online > 0 ? "success" : "neutral"} dot>
             {t`${online}/${nodes.length} 设备在线`}</Badge>
           <Badge size="sm">{t`正在做 ${slotActive}/${slotCap}`}</Badge>
@@ -269,7 +270,7 @@ export function TopologyStage({
                 <Server className="size-4 text-[var(--ink)]" strokeWidth={1.75} />
               </span>
               <div className="text-[13.5px] font-semibold tracking-tight text-[var(--ink)]">Alex Hub</div>
-              <div className="text-[10.5px] text-[var(--ink-3)]">{t`控制面 · SQLite WAL`}</div>
+              <div className="text-[10.5px] text-[var(--ink-3)]">{t`派活和记录都在这里`}</div>
               <Badge size="sm" tone={online > 0 ? "success" : "neutral"} dot className="mt-0.5">
                 {t`${online} 设备在线`}</Badge>
             </div>
@@ -315,43 +316,24 @@ export function TopologyStage({
                           <span className="text-[10.5px] text-[var(--ink-3)]">{t`无可用执行器`}</span>
                         ) : (
                           (n.Harnesses ?? []).map((h) => {
-                            const hState = h.Health?.state ?? "healthy";
-                            const isErr = isOnline && (h.Status === "stuck" || h.Status === "unavailable" || hState === "unavailable");
-                            const isWarn =
-                              isOnline &&
-                              !isErr &&
-                              (h.Status === "degraded" ||
-                                h.Status === "needs_auth" ||
-                                hState === "degraded" ||
-                                hState === "needs_auth" ||
-                                hState === "rate_limited");
-                            const ready = isOnline && !isErr && !isWarn && (!h.Status || h.Status === "ready") && hState === "healthy";
+                            const { label: state, tone } = healthBadgeMeta(h.Health, true, h.Status);
                             const label = HARNESS_DISPLAY[h.Harness]?.label ?? h.Harness;
-                            const suffix =
-                              isErr
-                                ? h.Status === "stuck" ? t`启动没反应` : t`不可用`
-                                : h.Status === "needs_auth" || hState === "needs_auth"
-                                  ? t`待认证`
-                                  : hState === "rate_limited"
-                                    ? t`限流`
-                                    : isWarn
-                                      ? t`降级`
-                                      : "";
+                            const bad = isOnline && tone !== "success";
                             return (
                               <span
                                 key={h.Harness}
-                                title={`${label}${ready ? t` · 就绪` : suffix ? ` · ${suffix}` : t` · 不可用`}`}
+                                title={bad ? `${label} · ${state}` : isOnline ? t`${label} · 就绪` : label}
                                 className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10.5px] ${
-                                  isErr
+                                  bad && tone === "danger"
                                     ? "border-[var(--danger)]/40 bg-[var(--danger-soft)] text-[var(--danger-fg)]"
-                                    : isWarn
+                                    : bad
                                       ? "border-[var(--attention)]/40 bg-[var(--attention-soft)] text-[var(--attention-fg)]"
                                       : "border-[var(--border)] bg-[var(--surface)] text-[var(--ink-2)]"
                                 }`}
                               >
-                                <ExecutorLogo executor={h.Harness} size="xs" variant="glyph" muted={!ready && !isWarn && !isErr} />
+                                <ExecutorLogo executor={h.Harness} size="xs" variant="glyph" muted={!isOnline} />
                                 <span>{label}</span>
-                                {suffix && <span className="font-medium opacity-90">{suffix}</span>}
+                                {bad && <span className="font-medium opacity-90">{state}</span>}
                               </span>
                             );
                           })

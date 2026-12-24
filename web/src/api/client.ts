@@ -510,6 +510,7 @@ export interface NodeHarness {
   Health?: HarnessHealth | null;
   Capabilities?: {
     catalog?: HarnessCatalog;
+    refused_models?: string[];
     [key: string]: unknown;
   } | null;
 }
@@ -545,6 +546,8 @@ export interface PairNodeResponse {
 export interface TiersResponse {
   tiers: ModelTier[];
   harness_usage: HarnessUsage[] | null;
+  /** Who names conversations just now. Nobody does without it. */
+  titles_by?: ModelCandidate;
 }
 
 export interface ThreadLatestSession {
@@ -851,6 +854,7 @@ export interface SendChatResult {
   route_confidence?: number;
   status_text?: string;
   asking?: RouteQuestion;
+  offer_harness?: string;
 }
 
 async function reqJSON<T>(path: string, init?: RequestInit): Promise<T> {
@@ -1063,6 +1067,8 @@ export const api = {
       body: JSON.stringify(tier),
     }),
   threads: () => reqJSON<{ threads: ThreadInfo[] | null }>("/api/v1/threads").then((r) => r.threads ?? []),
+  findThreads: (words: string, signal?: AbortSignal) =>
+    reqJSON<{ threads: ThreadInfo[] | null }>(`/api/v1/threads?find=${encodeURIComponent(words)}`, { signal }).then((r) => r.threads ?? []),
   threadDetail: (id: string, reply = "", signal?: AbortSignal) =>
     reqJSON<{
       thread: ThreadInfo;

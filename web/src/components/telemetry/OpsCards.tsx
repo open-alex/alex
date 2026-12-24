@@ -65,7 +65,7 @@ export function OpsCards() {
             </div>
           )}
           {proposals.length === 0 ? (
-            <div className="py-3 text-[12.5px] text-[var(--ink-3)]">{t`当前无巡检提案。点击「立即巡检」扫描前缀复用、熔断与预算状态。`}</div>
+            <div className="py-3 text-[12.5px] text-[var(--ink-3)]">{t`当前无巡检提案。点击「立即巡检」看看用量、出错和预算有没有要调的。`}</div>
           ) : (
             <div className="divide-y divide-[var(--hairline)]">
               {proposals.map((p) => (
@@ -110,8 +110,8 @@ export function OpsCards() {
 
       <Card>
         <CardHeader
-          title={t`Litestream 增量备份`}
-          description={t`仅复制主数据库 alex.db，已排除可重建索引 cache/sag2.db`}
+          title={t`持续备份`}
+          description={t`把主数据库一直同步到另一个位置。能重建的检索索引不备份。`}
           action={
             ls ? (
               <Badge
@@ -128,20 +128,23 @@ export function OpsCards() {
           {lsQ.isError && !ls ? (
             <div role="alert">{t`备份状态加载失败。`}<Button size="sm" onClick={() => void lsQ.refetch()}>{t`重试`}</Button></div>
           ) : !ls ? (
-            <div className="py-3 text-[12.5px] text-[var(--ink-3)]">{t`正在探测备份组件状态…`}</div>
+            <div className="py-3 text-[12.5px] text-[var(--ink-3)]">{t`正在查看备份状态…`}</div>
           ) : (
             <div className="flex flex-col gap-2 text-[12px] text-[var(--ink-2)]">
               <div className="flex items-start gap-2">
                 <Database className="mt-0.5 size-3.5 shrink-0 text-[var(--ink-3)]" strokeWidth={1.75} />
-                <span>{ls.message || t`可选组件：安装 litestream 并配置复制目标即可启用连续 WAL 备份。`}</span>
+                <span>{ls.message || t`可选：装上 litestream 并填好备份位置就能一直同步。`}</span>
               </div>
               {ls.db_path && (
-                <div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-2 font-mono text-[11px]">
-                  <div className="truncate text-[var(--ink-2)]" title={ls.db_path}>{t`包含：${ls.db_path}`}</div>
-                  {(ls.excluded_paths ?? []).map((p) => (
-                    <div key={p} className="mt-0.5 truncate text-[var(--ink-3)]" title={p}>{t`排除：${p}`}</div>
-                  ))}
-                </div>
+                <details>
+                  <summary className="cursor-pointer">{t`高级：备份哪些文件`}</summary>
+                  <div className="mt-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-2 font-mono text-[11px]">
+                    <div className="truncate text-[var(--ink-2)]" title={ls.db_path}>{t`包含：${ls.db_path}`}</div>
+                    {(ls.excluded_paths ?? []).map((p) => (
+                      <div key={p} className="mt-0.5 truncate text-[var(--ink-3)]" title={p}>{t`排除：${p}`}</div>
+                    ))}
+                  </div>
+                </details>
               )}
             </div>
           )}
