@@ -27,7 +27,9 @@ import { RouteQuestions } from "@/components/RouteQuestions";
 import { routedBy } from "@/lib/routes";
 import { useChoice, type Offer } from "@/lib/choice";
 import { SendHint, sendDraft, sendOnEnter, tierToSend, useTextDraft } from "@/lib/composer";
+import { useAttachments } from "@/lib/attachments";
 import { useFailure } from "@/lib/useFailure";
+import { PendingAttachmentChips, type PendingAttachment } from "@/components/chat/MediaAttachments";
 import { NodeState } from "@/components/nodes/NodeVersion";
 import { EMPTY_OVERRIDE, hasComposerOverride, TierComposerBar } from "@/components/TierComposerBar";
 
@@ -53,10 +55,14 @@ function threadStatusMeta(activity: Activity): {
 
 const SENDING = { mutationKey: ["send", "home"] };
 
+type Sent = { said: string; files: PendingAttachment[] };
+const called = ({ said, files }: Sent) => said.trim() || files.map((it) => it.file.name).join("、");
+
 export function OverviewPage() {
   const qc = useQueryClient();
   const [, navigate] = useLocation();
   const [prompt, setPrompt] = useTextDraft("home");
+  const files = useAttachments("home");
   const { choice, choose, override } = useChoice("home");
   const autoRoute = !choice.direct;
   const permissionMode = normalizePermissionMode(choice.permission);
@@ -105,33 +111,35 @@ export function OverviewPage() {
 
   const sendMut = useMutation({
     ...SENDING,
-    onMutate: () => prompt,
+    onMutate: (): Sent => ({ said: prompt, files: files.items }),
     mutationFn: () => {
       const overridden = hasComposerOverride(override);
       const tier = tierToSend(qc, selectedTierId);
       const payload = {
-        prompt: prompt.trim(),
+        prompt: prompt.trim() || t`请查看附件内容并给出分析。`,
+        asset_ids: files.assetIds.length ? files.assetIds : undefined,
         node: overridden && override.node ? override.node : undefined,
         harness: overridden && override.harness ? override.harness : undefined,
         model: overridden && override.model ? override.model : undefined,
         effort: overridden && override.effort ? override.effort : undefined,
         permission_mode: permissionMode,
       };
-      return sendDraft("home", [], async (external_msg_id) => (autoRoute ? api.intakeSend : api.sendChat)({ ...payload, tier: await tier, external_msg_id }), tier);
+      return sendDraft("home", files.assetIds, async (external_msg_id) => (autoRoute ? api.intakeSend : api.sendChat)({ ...payload, tier: await tier, external_msg_id }), tier);
     },
     onSuccess: (res, _, sent) => {
-      setPrompt((current) => (current === sent ? "" : current));
+      setPrompt((current) => (current === sent.said ? "" : current));
+      files.remove(sent.files);
       setSendErr(null);
       choose({ ...EMPTY_OVERRIDE, tier: "", permission: "", direct: false });
-      setLastRoute(res.asking ? null : { res, said: sent });
+      setLastRoute(res.asking ? null : { res, said: called(sent) });
       void qc.invalidateQueries({ queryKey: ["routeQuestions"] });
       void qc.invalidateQueries({ queryKey: ["threads"] });
       void qc.invalidateQueries({ queryKey: ["status"] });
-      follow(res, sent);
+      follow(res, sent.said);
     },
     onError: (e: Error, _, sent) => {
       setSendErr(e);
-      if (sent) setPrompt((current) => (current === sent ? sent : [sent, current].filter(Boolean).join("\n")));
+      if (sent) setPrompt((current) => (current === sent.said ? current : [sent.said, current].filter(Boolean).join("\n")));
     },
   });
 
@@ -146,10 +154,10 @@ export function OverviewPage() {
   const slotCap = st?.slot_status.slot_cap ?? 2;
   const nodesOnline = st?.nodes_online ?? 0;
   const noOnlineNodes = !!st && nodesOnline === 0;
-  // 发出去还没着落的那句。它已经不在输入框里了，没发成才回去。
-  const [going] = useMutationState({ filters: { ...SENDING, status: "pending" }, select: (m) => m.state.context as string });
+  // 发出去还没着落的那句和附件。它们已经不在输入框里了，没发成才回去。
+  const [going] = useMutationState({ filters: { ...SENDING, status: "pending" }, select: (m) => m.state.context as Sent });
   const sending = going !== undefined;
-  const canSend = !noOnlineNodes && !!prompt.trim() && !sending;
+  const canSend = !noOnlineNodes && (!!prompt.trim() || files.assetIds.length > 0) && files.ready && !sending;
   // 连按两下时，第二下赶在页面重画之前，canSend 还是旧的，所以发的那一刻再查一次。
   const send = () => {
     if (canSend && !qc.isMutating(SENDING)) sendMut.mutate();
@@ -499,7 +507,7 @@ export function OverviewPage() {
             <div role="status" data-sending className="alex-fade-in flex min-w-0 items-center gap-2 px-1 text-[12.5px] text-[var(--ink-2)]">
               <Spinner size={12} />
               <span className="shrink-0">{autoRoute ? t`在想这句放哪儿` : t`正在交出去`}</span>
-              <span className="min-w-0 truncate text-[var(--ink-3)]">「{going}」</span>
+              <span className="min-w-0 truncate text-[var(--ink-3)]">「{called(going)}」</span>
             </div>
           )}
           <div
@@ -509,9 +517,11 @@ export function OverviewPage() {
                 : "border-[var(--border-strong)]"
             }`}
           >
+          <PendingAttachmentChips items={files.items.filter((it) => !going?.files.includes(it))} onRemove={(it) => files.remove([it])} />
           <TextArea
-            value={prompt === going ? "" : prompt}
+            value={prompt === going?.said ? "" : prompt}
             onChange={(e) => setPrompt(e.target.value)}
+            onPaste={files.onPaste}
             disabled={noOnlineNodes}
             placeholder={
               noOnlineNodes

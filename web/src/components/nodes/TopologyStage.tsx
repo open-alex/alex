@@ -61,8 +61,8 @@ export function TopologyStage({
         : t`未接入`;
 
   const ingressItems = [
-    { key: "web", label: "Web ADE", sub: t`本机控制台`, active: true, error: false },
-    { key: "cli", label: "alex CLI", sub: "HTTP / SSE", active: true, error: false },
+    { key: "web", label: t`网页`, sub: t`在浏览器里用`, active: true, error: false },
+    { key: "cli", label: t`命令行`, sub: "alex", active: true, error: false },
     { key: "feishu", label: t`飞书 IM`, sub: feishuSub, active: feishuRunning, error: !feishuRunning && feishuError },
   ];
 
@@ -173,7 +173,7 @@ export function TopologyStage({
         className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-[var(--fill)]/35"
       >
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-[13px] font-semibold">{t`控制面与数据面拓扑`}</span>
+          <span className="text-[13px] font-semibold">{t`入口和设备怎么连着`}</span>
           <Badge size="sm" tone={online > 0 ? "success" : "neutral"} dot>
             {t`${online}/${nodes.length} 设备在线`}</Badge>
           <Badge size="sm">{t`正在做 ${slotActive}/${slotCap}`}</Badge>
@@ -270,7 +270,7 @@ export function TopologyStage({
                 <Server className="size-4 text-[var(--ink)]" strokeWidth={1.75} />
               </span>
               <div className="text-[13.5px] font-semibold tracking-tight text-[var(--ink)]">Alex Hub</div>
-              <div className="text-[10.5px] text-[var(--ink-3)]">{t`控制面 · SQLite WAL`}</div>
+              <div className="text-[10.5px] text-[var(--ink-3)]">{t`派活和记录都在这里`}</div>
               <Badge size="sm" tone={online > 0 ? "success" : "neutral"} dot className="mt-0.5">
                 {t`${online} 设备在线`}</Badge>
             </div>

@@ -284,6 +284,8 @@ func addToTurn(ctx context.Context, h *Hub, req SendRequest, chat domain.ChatID,
 		if err := h.store.SetSystemState(ctx, "personalized:"+string(sess.ID), "1"); err != nil {
 			return SendResult{}, err
 		}
+	}
+	if owner.render() != "" || owner.Named != "" {
 		if extra, _ := h.turnDelta(ctx, sess, true, owner, domain.WorkingStateLedger{}, ""); extra != "" {
 			words += "\n\n" + extra
 		}

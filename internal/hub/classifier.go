@@ -448,23 +448,32 @@ func askCandidate(ctx context.Context, h *Hub, c ClassifierCandidate, q decide.Q
 	if err != nil {
 		return decide.Answer{}, err
 	}
-	raw, err := h.nodes.callRPC(ctx, node, protocol.MethodAskOnce, protocol.AskOnceParams{Harness: c.Harness, Model: c.Model, Effort: c.Effort, Prompt: decide.Prompt(q)}, executorPatience)
+	got, err := askExecutor(ctx, h, node, c, classifierKey, decide.Prompt(q), executorPatience)
+	if err != nil {
+		return decide.Answer{}, err
+	}
+	a, err := decide.Read(q, got.Text)
+	a.Input, a.Cached, a.Output = got.Input, got.Cached, got.Output
+	return a, err
+}
+
+// askExecutor puts one question to an executor outside of any conversation. The
+// use goes on record under what it was for.
+func askExecutor(ctx context.Context, h *Hub, node domain.NodeID, c ClassifierCandidate, purpose domain.SessionID, prompt string, patience time.Duration) (got protocol.AskOnceResult, err error) {
+	raw, err := h.nodes.callRPC(ctx, node, protocol.MethodAskOnce, protocol.AskOnceParams{Harness: c.Harness, Model: c.Model, Effort: c.Effort, Prompt: prompt}, patience)
 	if err != nil {
 		var said *protocol.WireError
 		if errors.As(err, &said) {
 			err = errors.New(said.Message)
 		}
-		return decide.Answer{}, err
+		return got, err
 	}
-	var got protocol.AskOnceResult
 	if err = json.Unmarshal(raw, &got); err != nil {
-		return decide.Answer{}, err
+		return got, err
 	}
-	_ = h.store.RecordUsage(ctx, domain.UsageEvent{SessionID: classifierKey, NodeID: node, Harness: c.Harness, Model: cmp.Or(got.Model, c.Model),
+	_ = h.store.RecordUsage(ctx, domain.UsageEvent{SessionID: purpose, NodeID: node, Harness: c.Harness, Model: cmp.Or(got.Model, c.Model),
 		InputTokens: got.Input, CachedInputTokens: got.Cached, OutputTokens: got.Output})
-	a, err := decide.Read(q, got.Text)
-	a.Input, a.Cached, a.Output = got.Input, got.Cached, got.Output
-	return a, err
+	return got, nil
 }
 
 func nodeForQuestion(ctx context.Context, h *Hub, c ClassifierCandidate) (domain.NodeID, error) {

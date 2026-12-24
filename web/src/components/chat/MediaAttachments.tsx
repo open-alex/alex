@@ -50,15 +50,22 @@ export function PendingAttachmentChips({
   onRemove,
 }: {
   items: PendingAttachment[];
-  onRemove: (localId: string) => void;
+  onRemove: (item: PendingAttachment) => void;
 }) {
   if (items.length === 0) return null;
+  // 发送按钮在这时按不动，得说出在等什么。
+  const holding = items.some((it) => it.error)
+    ? t`没传上的附件不会悄悄丢掉，移除它才能发送。`
+    : items.some((it) => it.uploading)
+      ? t`附件传完就能发送。`
+      : "";
 
   return (
     <div className="flex flex-wrap gap-1.5 px-1 pb-1.5" data-pending-attachments>
       {items.map((it) => {
         const mime = it.file.type;
-        const canPreview = isSafeInlineImage(mime) && !!it.previewUrl;
+        // 刷新后只剩编号，用 Hub 上那一份预览。
+        const picture = isSafeInlineImage(mime) && (it.previewUrl ?? (it.assetId && api.assetInlineUrl(it.assetId)));
         return (
           <div
             key={it.localId}
@@ -70,9 +77,9 @@ export function PendingAttachmentChips({
           >
             {it.uploading ? (
               <Spinner size={12} />
-            ) : canPreview ? (
+            ) : picture ? (
               <img
-                src={it.previewUrl}
+                src={picture}
                 alt={it.file.name}
                 className="size-7 shrink-0 rounded object-cover"
               />
@@ -88,14 +95,18 @@ export function PendingAttachmentChips({
 
             <div className="min-w-0 flex-1">
               <div className="truncate font-medium text-[var(--ink)]">{it.file.name}</div>
-              <div className="truncate font-mono text-[10px] text-[var(--ink-3)]">
-                {it.error ? it.error : it.uploading ? t`上传中…` : formatBytes(it.file.size)}
-              </div>
+              {it.error ? (
+                <div className="text-[11px] leading-4">{it.error}</div>
+              ) : (
+                <div className="truncate font-mono text-[10px] text-[var(--ink-3)]">
+                  {it.uploading ? t`上传中…` : formatBytes(it.file.size)}
+                </div>
+              )}
             </div>
 
             <button
               type="button"
-              onClick={() => onRemove(it.localId)}
+              onClick={() => onRemove(it)}
               aria-label={t`移除 ${it.file.name}`}
               className="rounded p-0.5 text-[var(--ink-3)] hover:bg-[var(--fill)] hover:text-[var(--ink)]"
             >
@@ -104,6 +115,7 @@ export function PendingAttachmentChips({
           </div>
         );
       })}
+      {holding && <p role="status" className="m-0 w-full text-[11.5px] text-[var(--ink-2)]">{holding}</p>}
     </div>
   );
 }

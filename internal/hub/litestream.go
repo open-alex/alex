@@ -8,6 +8,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/open-alex/alex/internal/say"
 )
 
 const litestreamConfigKey = "litestream_config"
@@ -165,13 +167,13 @@ func (h *Hub) LitestreamStatus(ctx context.Context) LitestreamStatus {
 		st.BinaryPath = bin
 		if st.ConfigExists && cfg.ReplicaURL != "" {
 			st.Status = "configured"
-			st.Message = "litestream binary found and config generated (sag2.db excluded)"
+			st.Message = say.T("备份设置已写好。在 Alex 所在的机器上把 litestream 跑起来，主数据库就会一直同步过去。")
 		} else {
 			st.Status = "available"
-			st.Message = "litestream binary available; configure replica_url to generate litestream.yml"
+			st.Message = say.T("litestream 已装好，还没填备份位置。")
 		}
 	} else {
-		st.Message = "litestream binary not found on PATH (optional; Hub runs normally without it)"
+		st.Message = say.T("还没装备份工具 litestream。不装也不影响使用。")
 	}
 	return st
 }

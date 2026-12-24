@@ -536,6 +536,9 @@ func (s *Store) RecallMessageByExternalID(ctx context.Context, externalMsgID str
 	if _, err := tx.ExecContext(ctx, `DELETE FROM messages_fts WHERE message_id=?`, string(m.ID)); err != nil {
 		return m, err
 	}
+	if err := unnameThread(ctx, tx, m); err != nil {
+		return m, err
+	}
 	if err := tx.Commit(); err != nil {
 		return m, err
 	}

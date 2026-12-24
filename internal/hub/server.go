@@ -642,13 +642,9 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		return SendResult{}, err
 	}
 	if req.ThreadID == "" {
-		title := cleanThreadTitle(cmp.Or(req.title, req.Prompt))
-		if len([]rune(title)) > 48 {
-			title = string([]rune(title)[:48]) + "..."
-		}
 		th, err = h.store.CreateThread(ctx, domain.Thread{
-			ChatID: chat.ID, AgentID: ag.ID, PersonaID: per.ID, MissionID: req.MissionID,
-			TargetNodeID: node.ID, Title: title, Status: "open", SlotState: domain.SlotIdle,
+			ChatID: chat.ID, AgentID: ag.ID, PersonaID: per.ID, MissionID: req.MissionID, TargetNodeID: node.ID,
+			Title: titleFrom(cmp.Or(req.title, req.Prompt)), Status: "open", SlotState: domain.SlotIdle,
 		})
 		if err != nil {
 			return SendResult{}, err
@@ -742,6 +738,9 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	}
 	ownerData := askedBy(req, h.ownerTurnData(ctx, req.ownerBinding, ag, req.Prompt))
 	privateContext := ownerData.render()
+	if owner && said != "" {
+		ownerData.Named = namedRepositories(ctx, h, node.ID, cwd, req.Prompt)
+	}
 	// A native session retains its earlier model inputs. A turn without
 	// access must not resume or steer a previously personalized session.
 	if priorSess != nil && privateContext == "" {
