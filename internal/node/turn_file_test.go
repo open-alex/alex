@@ -6,7 +6,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
@@ -102,10 +104,118 @@ func TestTheOwnerGetsAFileFromWhereTheTurnWorked(t *testing.T) {
 			t.Errorf("%v: %q", c, why)
 		}
 	}
+	if err := os.WriteFile(filepath.Join(tree, ".env"), []byte("secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if res, why := get("t", "报告.md", 0); why != "" || string(res.Data) != "好了" {
 		t.Error("from a worktree:", why)
 	}
+	if res, why := get("t", ".env", 0); why == "" {
+		t.Errorf("hidden in a worktree: %q", res.Data)
+	}
 	if _, why := get("", "从零装修手册.html", 0); !strings.Contains(why, "没有记下") {
 		t.Error(why)
+	}
+}
+
+// Alex may keep its data in plain sight, in a directory the owner has opened.
+// No spelling of it, no link and no session that worked there gets at it.
+func TestAlexsOwnDataStaysOnTheDevice(t *testing.T) {
+	t.Parallel()
+	d, _ := connectStandIn(t, t.Context(), hello+"\n"+result)
+	home := t.TempDir()
+	d.cfg.NodeDir = filepath.Join(home, "AlexData", "nodes", "local")
+	for _, name := range []string{"ok.txt", "AlexData/alex.db", "AlexData/secrets/master.key", "AlexData/nodes/local/token", "AlexData/nodes/local/worktrees/ses_b/b.txt"} {
+		path := filepath.Join(home, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("secret"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rootLink := filepath.Join(home, "all")
+	if err := os.Symlink("/", rootLink); err != nil {
+		t.Fatal(err)
+	}
+	for sid, dir := range map[string]string{"ses_home": home, "ses_data": filepath.Join(home, "AlexData"), "ses_all": rootLink} {
+		if err := d.journal.recordDirs(t.Context(), domain.SessionID(sid), []string{dir}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range [][2]string{
+		{"home", "AlexData/alex.db"}, {"home", "AlexData/secrets/master.key"}, {"home", "AlexData/nodes/local/token"},
+		{"home", "alexdata/alex.db"}, {"home", "ALEXDATA/nodes/local/token"}, {"home", "AlexData/NODES/local/token"},
+		{"home", "AlexData/nodes/local/worktrees/ses_b/b.txt"}, {"data", "alex.db"}, {"data", "secrets/master.key"}, {"all", filepath.Join(home, "ok.txt")},
+	} {
+		if res, err := d.turnFile(t.Context(), protocol.TurnFileParams{SessionID: domain.SessionID("ses_" + c[0]), Path: c[1]}); err == nil {
+			t.Errorf("%v: %q", c, res.Data)
+		}
+	}
+	if res, err := d.turnFile(t.Context(), protocol.TurnFileParams{SessionID: "ses_home", Path: "ok.txt"}); err != nil || len(res.Data) == 0 {
+		t.Error("beside it:", err)
+	}
+}
+
+func TestOnlyFilesThatCanBeReadThroughAreHandedOut(t *testing.T) {
+	t.Parallel()
+	d, _ := connectStandIn(t, t.Context(), hello+"\n"+result)
+	work, other := t.TempDir(), t.TempDir()
+	if err := syscall.Mkfifo(filepath.Join(work, "pipe.txt"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, size := range map[string]int64{"most.bin": maxTurnFile, "more.bin": maxTurnFile + 1} {
+		f, err := os.Create(filepath.Join(work, name))
+		if err == nil {
+			err = f.Truncate(size)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = f.Close()
+	}
+	if err := os.WriteFile(filepath.Join(other, "s"), []byte("outside"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.journal.recordDirs(t.Context(), "ses_a", []string{work}); err != nil {
+		t.Fatal(err)
+	}
+	get := func(name string) (protocol.TurnFileResult, error) {
+		return d.turnFile(t.Context(), protocol.TurnFileParams{SessionID: "ses_a", Path: name})
+	}
+	hung := time.AfterFunc(10*time.Second, func() { panic("still waiting for somebody to write into the pipe") })
+	if _, err := get("pipe.txt"); err == nil || !strings.Contains(err.Error(), "不是可以取的文件") {
+		t.Error("a pipe:", err)
+	}
+	hung.Stop()
+	if res, err := get("most.bin"); err != nil || res.Size != maxTurnFile {
+		t.Error("just as much as goes:", err)
+	}
+	if _, err := get("more.bin"); err == nil || !strings.Contains(err.Error(), "超过 64 MB") {
+		t.Error("too much:", err)
+	}
+	// While it is taken, somebody keeps putting a link to elsewhere in its place.
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := range 3000 {
+			tmp := filepath.Join(work, "t")
+			if i%2 == 0 {
+				_ = os.Symlink(filepath.Join(other, "s"), tmp)
+			} else {
+				_ = os.WriteFile(tmp, []byte("inside"), 0o600)
+			}
+			_ = os.Rename(tmp, filepath.Join(work, "a.txt"))
+		}
+	}()
+	for {
+		select {
+		case <-done:
+			return
+		default:
+			if res, err := get("a.txt"); err == nil && string(res.Data) == "outside" {
+				t.Fatal("handed out what the link led to")
+			}
+		}
 	}
 }

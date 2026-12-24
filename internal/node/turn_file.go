@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 
 	"github.com/coder/websocket"
 
@@ -63,17 +64,26 @@ func (d *Daemon) turnFile(ctx context.Context, p protocol.TurnFileParams) (proto
 	if err != nil {
 		return out, err
 	}
-	f, err := os.Open(path)
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0) // else a pipe waits for whoever writes to it
 	if err != nil {
 		return out, directoryError(err)
 	}
 	defer func() { _ = f.Close() }()
 	info, err := f.Stat()
-	switch {
-	case err != nil:
+	if err != nil {
 		return out, directoryError(err)
-	case !info.Mode().IsRegular():
+	}
+	// Something else may have been put there between the look and the opening.
+	if again, err := d.fileForOwner(ctx, p.SessionID, p.Path); err != nil {
+		return out, err
+	} else if now, err := os.Lstat(again); err != nil || !os.SameFile(info, now) {
+		return out, say.Errorf("这个文件正在变，请过一会儿再取")
+	}
+	switch {
+	case info.IsDir():
 		return out, say.Errorf("这是一个目录，不是文件")
+	case !info.Mode().IsRegular():
+		return out, say.Errorf("这不是可以取的文件")
 	case info.Size() > maxTurnFile:
 		return out, say.Errorf("文件有 %d MB，超过 %d MB 的不能从这里取，请到设备上拿", info.Size()>>20, int64(maxTurnFile>>20))
 	}
@@ -111,8 +121,11 @@ func (d *Daemon) fileForOwner(ctx context.Context, sid domain.SessionID, name st
 		dir, _ := filepath.EvalSymlinks(filepath.Dir(name))
 		found = filepath.Join(dir, filepath.Base(name))
 	}
-	alex := inside(d.cfg.NodeDir, found)
+	alex := inside(d.alexHome(), found)
 	for _, root := range append(dirs, opened...) {
+		if real, err := filepath.EvalSymlinks(root); err == nil {
+			root = real
+		}
 		rel := inside(root, found)
 		if root == "/" || rel == "" {
 			continue
@@ -134,15 +147,22 @@ func (d *Daemon) fileForOwner(ctx context.Context, sid domain.SessionID, name st
 }
 
 // inside is the way from a directory to something in it, or "" if it is elsewhere.
+// It goes by the directories themselves: many a disk takes a name in any case.
 func inside(dir, path string) string {
-	if real, err := filepath.EvalSymlinks(dir); err == nil {
-		dir = real
+	want, err := os.Stat(dir)
+	if err != nil {
+		return ""
 	}
 	if real, err := filepath.EvalSymlinks(path); err == nil {
 		path = real
 	}
-	if rel, err := filepath.Rel(dir, path); err == nil && filepath.IsLocal(rel) {
-		return rel
+	for at := path; ; at = filepath.Dir(at) {
+		if here, err := os.Stat(at); err == nil && os.SameFile(want, here) {
+			rel, _ := filepath.Rel(at, path)
+			return rel
+		}
+		if at == filepath.Dir(at) {
+			return ""
+		}
 	}
-	return ""
 }
