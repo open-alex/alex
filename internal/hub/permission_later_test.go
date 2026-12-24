@@ -250,7 +250,7 @@ func TestWhatAlexGoesOnWithHasWhatTheOwnerPicksThere(t *testing.T) {
 		more                func(w *tierDesk, id domain.ThreadID, title string)
 	}{
 		"auto, picked there":                        {auto, ask, auto, says(auto)},
-		"auto, picked there, which had full access": {auto, full, auto, says(auto)},
+		"auto, picked there, which had full access": {auto, full, ask, says(auto)},
 		"full access, picked there":                 {full, ask, full, says(full)},
 		"nothing picked":                            {full, full, ask, says("")},
 		"full access for a sentence from the home page": {full, full, ask, func(w *tierDesk, _ domain.ThreadID, title string) {
@@ -260,6 +260,12 @@ func TestWhatAlexGoesOnWithHasWhatTheOwnerPicksThere(t *testing.T) {
 		}},
 		"full access, picked by a program": {full, full, ask, func(w *tierDesk, id domain.ThreadID, _ string) {
 			w.commandLine("先看一眼", id, full)
+			w.mac.done(w.next())
+		}},
+		"nothing picked by a program, where no tier was kept yet": {auto, full, ask, func(w *tierDesk, id domain.ThreadID, _ string) {
+			w.change("DELETE FROM system_state WHERE key=?", tierKey(id))
+			w.change("UPDATE sessions SET permission_mode='bypass' WHERE thread_id=?", id)
+			w.commandLine("先看一眼", id, "")
 			w.mac.done(w.next())
 		}},
 		"full access, picked in the settings": {ask, full, ask, func(w *tierDesk, _ domain.ThreadID, _ string) { inSettings(w.T, w.h, string(full)) }},
@@ -319,4 +325,24 @@ func TestAnAnswerWithMoreIsForTheStepsAfterIt(t *testing.T) {
 	w.changes(cmd)
 	waitForCondition(t, 5*time.Second, func() bool { _, c := w.control(id); return c.Phase == "checking" }, "the change to be checked")
 	wantTurnFor(t, w.repairs(id, "两条没过"), "两条没过", domain.PermAuto)
+}
+
+// He narrows the conversation along with a word on work that is under way. That
+// gives the goal no more than it was set in.
+func TestAnAnswerWithLessLeavesTheGoalAsItWas(t *testing.T) {
+	w := newTierDesk(t)
+	id, title := w.conversation(domain.PermBypass)
+	w.d.says(decide.Say, title, 0.9)
+	w.home("一直做到日志都理好", domain.PermDefault)
+	w.goalIn(id, w.begun())
+	cmd := w.runs(id)
+	w.asksMeanwhile(id)
+	stops := w.mac.count(protocol.MethodInterruptTurn)
+	tell(t, w.h, id, "以后别全放开", picks(domain.PermAuto))
+	w.mac.stopped(stops + 1)
+	w.mac.killed(cmd)
+	wantTurnFor(t, w.next(), "以后别全放开", domain.PermAuto)
+	if _, c := w.control(id); c.Permission != domain.PermDefault {
+		t.Errorf("the goal is in %s by now", c.Permission)
+	}
 }

@@ -1355,7 +1355,7 @@ export function ChatPage() {
                       setBypassDismissed(false);
                     }}
                     runs={runs}
-                    scope={activeId ? t`只改这条对话，发出下一句时生效` : t`新对话以后都用它，「完全放开」只管第一句`}
+                    scope={activeId ? t`只改这条对话，发出下一句时生效。选得更宽，它的目标和还没到点的等待也一起放宽` : t`新对话以后都用它，「完全放开」只管第一句`}
                     popoverSide="top"
                     onOpenChange={trackPopOpen}
                   />
