@@ -82,6 +82,7 @@ func (d *stopDevice) connect(active ...domain.SessionID) {
 		d.t.Fatal(err)
 	}
 	d.t.Cleanup(func() { _ = c.CloseNow() })
+	c.SetReadLimit(protocol.MaxWSFrameBytes) // as the device program does
 	d.mu.Lock()
 	d.conn = c
 	d.mu.Unlock()

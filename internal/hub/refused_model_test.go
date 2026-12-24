@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"slices"
 	"strconv"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -165,8 +166,8 @@ func TestWorkGoesToWhoeverIsKnownToWork(t *testing.T) {
 		d.runs = []domain.HarnessKind{domain.HarnessCodex, domain.HarnessCC}
 	})
 	mac.unlists(domain.HarnessCodex)
-	now := time.Now()
-	h.circuit.nowFn = func() time.Time { return now }
+	var later atomic.Int64
+	h.circuit.nowFn = func() time.Time { return time.Now().Add(time.Duration(later.Load())) }
 	send := func(i int, want domain.HarnessKind) {
 		t.Helper()
 		res := chat(t, h, "第几件事 "+strconv.Itoa(i), map[string]string{"tier": "workhorse", "harness": ""})
@@ -176,7 +177,7 @@ func TestWorkGoesToWhoeverIsKnownToWork(t *testing.T) {
 		}
 		mac.done(cmd)
 		waitForCondition(t, 5*time.Second, func() bool { return h.AtRest(t.Context(), res.ThreadID) }, "the turn to be over")
-		now = now.Add(31 * time.Second)
+		later.Add(int64(31 * time.Second))
 	}
 	tierHas(t, h, "workhorse", domain.ModelCandidate{Harness: domain.HarnessCodex}, domain.ModelCandidate{Harness: domain.HarnessCC})
 	send(1, domain.HarnessCC)
