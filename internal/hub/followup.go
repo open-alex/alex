@@ -140,14 +140,20 @@ func underWay(ctx context.Context, h *Hub, tid domain.ThreadID) (turns []store.D
 	turns, err = currentTurns(ctx, h, tid)
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return turns, len(turns) > 0 || h.ending[tid] > 0, err
+	return turns, len(turns) > 0 || h.ending.now[tid] > 0, err
 }
 
-// isEnding tells whether the end of a turn is being recorded right now.
-func isEnding(h *Hub, tid domain.ThreadID) bool {
+type endings struct {
+	now   map[domain.ThreadID]int
+	begun uint64 // in any conversation
+}
+
+// isEnding tells whether the end of a turn is being recorded right now, and how
+// many ever began to be. What was read while neither changed is whole.
+func isEnding(h *Hub, tid domain.ThreadID) (now bool, begun uint64) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.ending[tid] > 0
+	return h.ending.now[tid] > 0, h.ending.begun
 }
 
 // AtRest tells whether nothing is under way in a conversation. Its status says
@@ -574,8 +580,11 @@ func (h *Hub) endTurn(ctx context.Context, ev protocol.NodeEventParams, th domai
 	ending := func(n int) {
 		h.mu.Lock()
 		defer h.mu.Unlock()
-		if h.ending[th.ID] += n; h.ending[th.ID] == 0 {
-			delete(h.ending, th.ID)
+		if n > 0 {
+			h.ending.begun++
+		}
+		if h.ending.now[th.ID] += n; h.ending.now[th.ID] == 0 {
+			delete(h.ending.now, th.ID)
 		}
 	}
 	ending(1)

@@ -96,10 +96,22 @@ func waitingReplies(ctx context.Context, h *Hub, turn domain.MessageID, key stri
 
 // openTurn finds the turn a message began, if it has not ended yet.
 func openTurn(ctx context.Context, h *Hub, thread domain.ThreadID, turn domain.MessageID) (d store.Delivery, open bool, err error) {
-	// While its end is being recorded, half of it reads like a turn that broke off.
-	for i := 0; i < 250 && ctx.Err() == nil && isEnding(h, thread); i++ {
+	// While an end is being recorded, half of it reads like a turn that broke off,
+	// also when that began only after looking whether it did.
+	for i := 0; i < 250 && ctx.Err() == nil; i++ {
+		ending, before := isEnding(h, thread)
+		if !ending {
+			d, open, err = liveTurn(ctx, h, thread, turn)
+			if ending, after := isEnding(h, thread); open || err != nil || !ending && before == after {
+				return d, open, err
+			}
+		}
 		time.Sleep(20 * time.Millisecond)
 	}
+	return liveTurn(ctx, h, thread, turn)
+}
+
+func liveTurn(ctx context.Context, h *Hub, thread domain.ThreadID, turn domain.MessageID) (d store.Delivery, open bool, err error) {
 	list, err := h.store.LiveTurns(ctx, thread)
 	for _, d := range list {
 		if d.Item.InputID == turn {
@@ -113,11 +125,16 @@ func openTurn(ctx context.Context, h *Hub, thread domain.ThreadID, turn domain.M
 // it. The words are in the row for the outbox worker, or else returned.
 func endedUnseen(ctx context.Context, h *Hub, t *feishuLiveTurn) (told bool, words string, state FeishuTurnState) {
 	var turn domain.MessageID
-	if err := h.store.Reader().QueryRowContext(ctx, `SELECT coalesce(json_extract(payload_json,'$.text'),'')<>'', coalesce(json_extract(payload_json,'$.shown.turn'),'') FROM outbox WHERE id=?`, t.outboxID).Scan(&told, &turn); err != nil || told || turn == "" {
-		return told, "", ""
-	}
-	if _, open, err := openTurn(ctx, h, t.threadID, turn); err != nil || open {
-		return false, "", ""
+	for ended := domain.MessageID(""); ; ended = turn {
+		if err := h.store.Reader().QueryRowContext(ctx, `SELECT coalesce(json_extract(payload_json,'$.text'),'')<>'', coalesce(json_extract(payload_json,'$.shown.turn'),'') FROM outbox WHERE id=?`, t.outboxID).Scan(&told, &turn); err != nil || told || turn == "" {
+			return told, "", ""
+		}
+		if turn == ended {
+			break // or else another executor took over while that end was recorded
+		}
+		if _, open, err := openTurn(ctx, h, t.threadID, turn); err != nil || open {
+			return false, "", ""
+		}
 	}
 	words, state = howItEnded(ctx, h, domain.Message{ID: turn, ThreadID: t.threadID}, t.target.Restricted)
 	return false, words, state

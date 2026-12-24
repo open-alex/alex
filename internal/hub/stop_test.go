@@ -1091,6 +1091,48 @@ func TestFeishuGetsTheAnswerOfWhoeverTookOver(t *testing.T) {
 	}
 }
 
+// It looks whether its turn ended just while that end is written down and the
+// next executor takes over. The message was marked as failed, for good if the
+// answer came quickly.
+func TestATurnTakenOverMeanwhileHasNotEnded(t *testing.T) {
+	h, mac, _ := feishuDesk(t)
+	res := tellFeishu(t, h, "om_work", "统计支付服务的慢查询")
+	mac.dispatched(1)
+	live, _, err := turnOf(t.Context(), h, res.SessionID, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var row domain.OutboxID
+	if err := h.store.Reader().QueryRowContext(t.Context(), `SELECT id FROM outbox WHERE idempotency_key='feishu-reply-om_work'`).Scan(&row); err != nil {
+		t.Fatal(err)
+	}
+	before, err := h.store.AppendMessage(t.Context(), domain.Message{ChatID: res.ChatID, ThreadID: res.ThreadID, SenderType: "user", Direction: "inbound", Content: "前一个执行器那一轮"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.store.PatchOutbox(t.Context(), row, OutboxPayload{Shown: feishuShown{Turn: before.ID}}); err != nil {
+		t.Fatal(err)
+	}
+	h.mu.Lock()
+	h.ending.now[res.ThreadID]++
+	h.mu.Unlock()
+	looked := make(chan string, 1)
+	go func() {
+		_, words, _ := endedUnseen(t.Context(), h, &feishuLiveTurn{outboxID: row, threadID: res.ThreadID})
+		looked <- words
+	}()
+	time.Sleep(50 * time.Millisecond)
+	if _, err := h.store.PatchOutbox(t.Context(), row, OutboxPayload{Shown: feishuShown{Turn: live.ID}}); err != nil {
+		t.Fatal(err)
+	}
+	h.mu.Lock()
+	delete(h.ending.now, res.ThreadID)
+	h.mu.Unlock()
+	if words := <-looked; words != "" {
+		t.Fatalf("the message is told that it ended: %q", words)
+	}
+}
+
 // Each answer belongs under the message that asked for it, however often the
 // Hub started again in between.
 func TestFeishuAnswersTheRightMessageAfterRestarts(t *testing.T) {
