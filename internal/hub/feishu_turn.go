@@ -97,7 +97,19 @@ func waitingReplies(ctx context.Context, h *Hub, turn domain.MessageID, key stri
 	return list
 }
 
-// openTurn finds the turn a message began, if it has not ended yet.
+// takenOverAs finds the message with which another executor was asked to take a
+// turn over, or the last of them. If nobody was, the turn is still its own.
+func takenOverAs(ctx context.Context, h *Hub, turn domain.MessageID) domain.MessageID {
+	_ = h.store.Reader().QueryRowContext(ctx, `SELECT m.id FROM messages t JOIN messages m ON m.thread_id=t.thread_id AND m.rowid>t.rowid AND m.sender_id='handoff'
+ WHERE t.id=?1 AND EXISTS (SELECT 1 FROM instructions i WHERE json_extract(i.item,'$.input_message_id')=m.id)
+  AND NOT EXISTS (SELECT 1 FROM messages f JOIN instructions i ON json_extract(i.item,'$.input_message_id')=f.id
+   WHERE f.thread_id=t.thread_id AND f.rowid>t.rowid AND f.rowid<m.rowid AND f.sender_id<>'handoff')
+ ORDER BY m.rowid DESC LIMIT 1`, turn).Scan(&turn)
+	return turn
+}
+
+// openTurn finds the turn a message began, if it has not ended yet. Whoever took
+// it over has it now.
 func openTurn(ctx context.Context, h *Hub, thread domain.ThreadID, turn domain.MessageID) (d store.Delivery, open bool, err error) {
 	// Between the two reads a sentence that waited may go out, or its turn may end.
 	for range 2 {
@@ -105,6 +117,7 @@ func openTurn(ctx context.Context, h *Hub, thread domain.ThreadID, turn domain.M
 		for i := 0; i < 250 && ctx.Err() == nil && isEnding(h, thread); i++ {
 			time.Sleep(20 * time.Millisecond)
 		}
+		turn = takenOverAs(ctx, h, turn)
 		list, err := h.store.LiveTurns(ctx, thread)
 		for _, d := range list {
 			if d.Item.InputID == turn {
@@ -122,22 +135,41 @@ func openTurn(ctx context.Context, h *Hub, thread domain.ThreadID, turn domain.M
 }
 
 // endedUnseen tells whether a turn ended before its card was there to hear of
-// it. The words are in the row for the outbox worker, or else returned.
+// it. The words are in the row for the outbox worker, or else returned. If
+// somebody else took the turn over by then, the card goes on with that one,
+// which may be done as well by the time it does.
 func endedUnseen(ctx context.Context, h *Hub, t *feishuLiveTurn) (told bool, words string, state FeishuTurnState) {
-	var turn domain.MessageID
-	if err := h.store.Reader().QueryRowContext(ctx, `SELECT coalesce(json_extract(payload_json,'$.text'),'')<>'', coalesce(json_extract(payload_json,'$.shown.turn'),'') FROM outbox WHERE id=?`, t.outboxID).Scan(&told, &turn); err != nil || told || turn == "" {
-		return told, "", ""
-	}
-	if _, open, err := openTurn(ctx, h, t.threadID, turn); err != nil || open {
+	for {
+		var turn domain.MessageID
+		if err := h.store.Reader().QueryRowContext(ctx, `SELECT coalesce(json_extract(payload_json,'$.text'),'')<>'', coalesce(json_extract(payload_json,'$.shown.turn'),'') FROM outbox WHERE id=?`, t.outboxID).Scan(&told, &turn); err != nil || told || turn == "" {
+			return told, "", ""
+		}
+		d, open, err := openTurn(ctx, h, t.threadID, turn)
+		if err != nil {
+			return false, "", ""
+		}
+		if !open {
+			words, state = howItEnded(ctx, h, domain.Message{ID: turn, ThreadID: t.threadID}, t.target.Restricted)
+			return false, words, state
+		}
+		now := d.Item.InputID // none while the message waits to be sent again
+		if sess, err := h.store.GetSession(ctx, d.Item.SessionID); err == nil && now != "" && now != turn &&
+			h.feishuLive.move(t, SendResult{SessionID: sess.ID, ThreadID: t.threadID, NodeName: nodeLabel(ctx, h, sess.NodeID), Harness: sess.Harness, Model: sess.Model, Notice: whyNew(ctx, h, sess.ID)}) {
+			continue
+		}
+		t.mu.Lock()
+		if now != "" && t.finalText == "" && t.snap.Markdown == "" { // it may have answered before its card was there
+			t.hearSoFar(h, now)
+		}
+		t.mu.Unlock()
 		return false, "", ""
 	}
-	words, state = howItEnded(ctx, h, domain.Message{ID: turn, ThreadID: t.threadID}, t.target.Restricted)
-	return false, words, state
 }
 
 // howItEnded is what a message gets to read when its turn ended while no one was
 // there to pass that on.
 func howItEnded(ctx context.Context, h *Hub, turn domain.Message, group bool) (text string, state FeishuTurnState) {
+	turn.ID = takenOverAs(ctx, h, turn.ID)
 	var status, message string
 	err := h.store.Reader().QueryRowContext(ctx, `SELECT i.status, coalesce((SELECT e.content FROM messages e WHERE e.thread_id=m.thread_id AND e.rowid>m.rowid AND e.sender_type='system' AND e.content LIKE '[error%' ORDER BY e.rowid LIMIT 1),'')
  FROM instructions i JOIN messages m ON m.id=json_extract(i.item,'$.input_message_id') WHERE m.id=? ORDER BY i.rowid DESC LIMIT 1`, turn.ID).Scan(&status, &message)
@@ -276,9 +308,7 @@ func (m *feishuLiveManager) resume(ctx context.Context, client FeishuRichClient,
 	defer t.mu.Unlock()
 	m.wg.Go(func() { m.runTurn(t) })
 	m.mu.Unlock()
-	t.said, t.finalText, _, _ = answerTo(ctx, m.hub, domain.Message{ID: p.Shown.Turn, ThreadID: row.ThreadID})
-	saying, _ := m.hub.store.OpenDraft(ctx, row.ThreadID, session)
-	t.draft, t.revision, t.snap.Markdown = saying.ID, saying.Revision, strings.TrimSpace(t.finalText+"\n\n"+saying.Text)
+	t.hearSoFar(m.hub, p.Shown.Turn)
 }
 
 // settle writes the last words of a turn where the owner saw it going on. When

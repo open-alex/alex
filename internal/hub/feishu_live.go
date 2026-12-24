@@ -372,22 +372,38 @@ func (m *feishuLiveManager) removeTurn(t *feishuLiveTurn) {
 
 // carryOn keeps the card open for the executor that takes over at a limit.
 func (m *feishuLiveManager) carryOn(from domain.SessionID, res SendResult) {
+	if t := m.running(from); t != nil {
+		m.move(t, res)
+	}
+}
+
+// move hands a card to the session that has its turn now, and reports whether
+// it was with another one until then.
+func (m *feishuLiveManager) move(t *feishuLiveTurn, res SendResult) bool {
 	m.mu.Lock()
-	t := m.open(from)
-	if t != nil {
+	t.mu.Lock() // it hears the new one from here on, but after what is read now
+	moves := !t.finished && t.sessionID != res.SessionID
+	if moves {
 		t.sessionID = res.SessionID
 	}
 	m.mu.Unlock()
-	if t == nil {
-		return
+	if moves {
+		turn, _, _ := turnOf(t.ctx, m.hub, res.SessionID, true)
+		t.hearSoFar(m.hub, turn.ID)
 	}
-	joinTurn(t.ctx, m.hub, t.outboxID, res)
-	turn, _, _ := turnOf(t.ctx, m.hub, res.SessionID, true)
-	t.mu.Lock()
-	t.finalText = wholeAnswer(t.ctx, m.hub, turn.ID, "")
-	t.snap.Markdown = t.finalText
 	t.mu.Unlock()
-	t.moveOn(res)
+	if moves {
+		joinTurn(t.ctx, m.hub, t.outboxID, res)
+		t.moveOn(res)
+	}
+	return moves
+}
+
+// hearSoFar gives a card what its turn has said until now. The caller holds its lock.
+func (t *feishuLiveTurn) hearSoFar(h *Hub, turn domain.MessageID) {
+	t.said, t.finalText, _, _ = answerTo(t.ctx, h, domain.Message{ID: turn, ThreadID: t.threadID})
+	saying, _ := h.store.OpenDraft(t.ctx, t.threadID, t.sessionID)
+	t.draft, t.revision, t.snap.Markdown = saying.ID, saying.Revision, strings.TrimSpace(t.finalText+"\n\n"+saying.Text)
 }
 
 // moveOn says on a card who does the work now.

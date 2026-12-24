@@ -56,6 +56,12 @@ func handOver(ctx context.Context, h *Hub, m handoff) (note, notice string, err 
 	return note, notice, err
 }
 
+// whyNew reads back what the reader of a conversation was told about a new session.
+func whyNew(ctx context.Context, h *Hub, id domain.SessionID) (notice string) {
+	_ = h.store.Reader().QueryRowContext(ctx, `SELECT content FROM messages WHERE session_id=? AND sender_type='system' AND sender_id='hub' ORDER BY rowid LIMIT 1`, id).Scan(&notice)
+	return notice
+}
+
 // whyMoved says what keeps a session from going on with the next turn. An
 // executor cannot carry its own conversation over to another device, program,
 // permission or directory, and changing the model midway is not proven yet.

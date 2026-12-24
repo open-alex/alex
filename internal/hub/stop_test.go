@@ -1074,31 +1074,83 @@ func rebootHub(t *testing.T, h *Hub, mac *stopDevice, active ...domain.SessionID
 }
 
 // The first executor is out of quota and the second does the work. Its answer
-// used to stay on the page, under a card in Feishu that says it failed.
+// used to stay on the page, under a card in Feishu that says it failed: always
+// when the card was there only after the second one had begun.
 func TestFeishuGetsTheAnswerOfWhoeverTookOver(t *testing.T) {
-	h, mac, mock := feishuDesk(t)
-	if w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]string{{"harness": "cc"}, {"harness": "agy"}}, "is_default": true}, nil); w.Code != 200 {
-		t.Fatalf("%d %s", w.Code, w.Body)
-	}
-	tellFeishu(t, h, "om_work", "统计支付服务的慢查询")
-	first := mac.dispatched(1)
-	mac.event(first.SessionID, protocol.EventSessionError, ending(first, map[string]any{"error_class": domain.ErrRateLimit, "message": "429"}))
-	second := mac.dispatched(2)
-	if second.Harness == first.Harness {
-		t.Fatalf("nobody took over: %+v", second)
-	}
-	mac.event(second.SessionID, protocol.EventAssistantMessage, ending(second, map[string]any{"text": "慢查询有三条"}))
-	mac.event(second.SessionID, protocol.EventSessionCompleted, ending(second, map[string]any{}))
-	all := func() string {
-		var b strings.Builder
-		for _, c := range mock.snapshotCalls() {
-			b.WriteString(c.Body)
-		}
-		return b.String()
-	}
-	waitForCondition(t, 5*time.Second, func() bool { return strings.Contains(all(), "慢查询有三条") }, "the answer to reach Feishu")
-	if strings.Contains(all(), "ERROR") {
-		t.Error("the message was marked as failed on the way")
+	const early, late, answered, done, restarted = "卡片先在", "接手后才有卡片", "回答后才有卡片", "做完后才有卡片", "接手时总台重启"
+	for _, when := range []string{early, late, answered, done, restarted} {
+		t.Run(when, func(t *testing.T) {
+			h, mac, mock := feishuDesk(t)
+			if w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]string{{"harness": "cc"}, {"harness": "agy"}}, "is_default": true}, nil); w.Code != 200 {
+				t.Fatalf("%d %s", w.Code, w.Body)
+			}
+			ev := FeishuInboundEvent{MessageID: "om_work", ChatID: "oc_dm", ChatType: "p2p", SenderID: "ou_owner", MsgType: "text", Text: "统计支付服务的慢查询"}
+			var res SendResult
+			if when == early {
+				tellFeishu(t, h, ev.MessageID, ev.Text)
+			} else {
+				res = chat(t, h, ev.Text, map[string]string{"harness": "", "tier": "workhorse"})
+			}
+			first := mac.dispatched(1)
+			mac.event(first.SessionID, protocol.EventSessionError, ending(first, map[string]any{"error_class": domain.ErrRateLimit, "message": "429"}))
+			second := mac.dispatched(2)
+			if second.Harness == first.Harness {
+				t.Fatalf("nobody took over: %+v", second)
+			}
+			waitForCondition(t, 5*time.Second, func() bool { return !isEnding(h, first.ThreadID) }, "the first one to be settled")
+			all := func() string {
+				var b strings.Builder
+				for _, c := range mock.snapshotCalls() {
+					b.WriteString(c.Body)
+				}
+				return b.String()
+			}
+			answer := func() {
+				mac.event(second.SessionID, protocol.EventAssistantMessage, ending(second, map[string]any{"text": "慢查询有三条"}))
+				waitForCondition(t, 5*time.Second, func() bool {
+					list, _ := h.store.ListMessages(t.Context(), first.ThreadID, 50)
+					return slices.ContainsFunc(list, func(m domain.Message) bool { return m.Content == "慢查询有三条" })
+				}, "the answer to be kept")
+			}
+			finish := func() {
+				mac.event(second.SessionID, protocol.EventSessionCompleted, ending(second, map[string]any{}))
+				waitForCondition(t, 5*time.Second, func() bool { return h.AtRest(t.Context(), first.ThreadID) }, "the second one to be done")
+			}
+			if when == answered || when == done {
+				answer()
+			}
+			if when == done {
+				finish()
+			}
+			if when != early { // the first one hit its limit before Alex got to show anything
+				cfg := h.GetFeishuConfig(t.Context())
+				r, err := takeFeishuReply(t.Context(), h, cfg, ev)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if when == restarted {
+					r.link(t.Context(), res)
+					joinTurn(t.Context(), h, r.id, res)
+					h = rebootHub(t, h, mac, second.SessionID)
+					h.StartOutboxWorker(t.Context())
+				} else {
+					r.follow(t.Context(), cfg, res)
+				}
+				if when != done {
+					waitForCondition(t, 5*time.Second, func() bool { return strings.Contains(all(), "OnIt") }, "the message to be marked as taken up")
+				}
+			}
+			if when != answered && when != done {
+				answer()
+			}
+			if when != done {
+				finish()
+			}
+			waitForCondition(t, 5*time.Second, func() bool { return strings.Contains(all(), "慢查询有三条") }, "the answer to reach Feishu")
+			if text := all(); strings.Contains(text, "ERROR") || strings.Contains(text, "没做完") {
+				t.Error("the message was marked as failed on the way")
+			}
+		})
 	}
 }
 
