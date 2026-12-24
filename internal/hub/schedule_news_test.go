@@ -934,3 +934,22 @@ func TestDoneTellsThatTheWaitLedNowhere(t *testing.T) {
 		})
 	}
 }
+
+// He turned notices on after something had stopped. The reminder in the same conversation
+// is news, that stop is not.
+func TestAReminderDoesNotBringUpAnOldStop(t *testing.T) {
+	r := started(t)
+	r.private(false)
+	res := r.say("", "提醒我一天后喝水")
+	r.asks(res, map[string]any{"action": "schedule", "what": "remind", "seconds": 24 * 3600, "name": "喝水", "then": "喝水"})
+	r.breaks(res, domain.ErrProtocol, "gone")
+	r.later(1, time.Hour)
+	r.private(true)
+	r.later(2, time.Minute)
+	since := r.calls()
+	r.later(1, 23*time.Hour)
+	r.later(2, time.Minute)
+	if got := r.rings(since); len(got) != 1 || !strings.Contains(got[0], "提醒你：喝水") {
+		t.Errorf("%q", got)
+	}
+}
