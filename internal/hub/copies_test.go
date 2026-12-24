@@ -383,6 +383,40 @@ func TestCopyStaysWithTheConversation(t *testing.T) {
 	}
 }
 
+// It may have one of each of two directories, and goes on in the one of that it is sent to.
+func TestCopyOfEachOfTwoDirectories(t *testing.T) {
+	r := newCopyRig(t)
+	repo, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	(&copyRig{t: t, repo: repo}).git("init -q; git config user.name t; git config user.email t@t; echo start > b.txt; git add .; git commit -qm start")
+	first, one := r.say("加个命令", map[string]any{"write_intent": true})
+	r.put(one.CWD, "new.txt", "x\n")
+	r.ends(first)
+	res, two := r.say("那边也加", map[string]any{"thread_id": string(first.ThreadID), "cwd": repo, "write_intent": true})
+	r.put(two.CWD, "there.txt", "y\n")
+	r.ends(res)
+	for _, c := range []struct{ repo, own, file string }{{r.repo, one.CWD, "again.txt"}, {repo, two.CWD, "too.txt"}} {
+		again, req := r.say("接着做", map[string]any{"thread_id": string(first.ThreadID), "cwd": c.repo})
+		if req.CWD != c.own || !strings.Contains(req.LedgerBlock, "你在一份副本里："+c.own) {
+			t.Fatalf("goes on in %s, want %s: %s", req.CWD, c.own, req.LedgerBlock)
+		}
+		r.put(req.CWD, c.file, "z\n")
+		r.ends(again)
+	}
+	list := r.copies(first)
+	if one.CWD == two.CWD || len(list) != 2 || list[0].WorktreePath != two.CWD || list[1].WorktreePath != one.CWD {
+		t.Fatalf("the page has %+v", list)
+	}
+	for _, c := range list {
+		r.calls(SendResult{SessionID: c.SessionID}, http.MethodPost, "merge", nil, http.StatusOK, "放回去了 2 个文件")
+	}
+	if !r.holds(r.repo, "new.txt") || !r.holds(r.repo, "again.txt") || !r.holds(repo, "there.txt") || !r.holds(repo, "too.txt") || len(r.copies(first)) != 0 {
+		t.Fatalf("not there, or still to be put back: %+v", r.copies(first))
+	}
+}
+
 // One that was made before the conversation went elsewhere is put back from there.
 func TestCopyIsPutBackFromElsewhere(t *testing.T) {
 	r := newCopyRig(t)
