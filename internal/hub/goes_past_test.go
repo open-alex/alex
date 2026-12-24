@@ -2,6 +2,7 @@ package hub
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -495,6 +496,23 @@ func TestOnlyHeSendsHisSentenceAgain(t *testing.T) {
 			}
 		})
 	}
+	// Feishu sends a message once more when Alex went down over it. Nobody else can do
+	// that there, also where Alex had not come to note who said it.
+	t.Run("飞书自己再送一次", func(t *testing.T) {
+		h, cmds := ownerSite(t)
+		_, his := says(t, h, cmds, viaLocal, "好的", map[string]string{"prompt": "登录页用蓝色按钮"})
+		if _, err := h.store.AppendMessage(t.Context(), domain.Message{ChatID: mustThread(t, h, his.ThreadID).ChatID, ThreadID: his.ThreadID, SenderType: "user", Direction: "inbound", ExternalMsgID: "om_1", Content: text}); err != nil {
+			t.Fatal(err)
+		}
+		req := SendRequest{Prompt: text, ExternalMsgID: "om_1", by: fromFeishu("")}
+		if _, _, err := saidBefore(t.Context(), h, &req); !errors.Is(err, errHisWords) {
+			t.Fatalf("%v", err)
+		}
+		req.feishuRoute = &OutboxPayload{}
+		if _, done, err := saidBefore(t.Context(), h, &req); done || err != nil || req.ThreadID != his.ThreadID {
+			t.Fatalf("done=%v in %s: %v", done, req.ThreadID, err)
+		}
+	})
 }
 
 // What others asked is told to his session until that has heard it, and once. A
