@@ -354,6 +354,11 @@ func (s *site) coming() (out []domain.SessionID) {
 // takesUp waits until the device has what Alex sent it, and has it begin.
 func (s *site) takesUp() {
 	s.t.Helper()
+	waitForCondition(s.t, 30*time.Second, func() bool { // the end of a turn sends the next step by itself
+		s.h.mu.Lock()
+		defer s.h.mu.Unlock()
+		return len(s.h.missionDispatching) == 0
+	}, "a step that is just being sent")
 	if s.up {
 		waitForCondition(s.t, 10*time.Second, func() bool {
 			return !slices.ContainsFunc(s.coming(), func(sid domain.SessionID) bool {
