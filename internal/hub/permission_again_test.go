@@ -327,6 +327,57 @@ func TestAnAnswerInFullAccessIsNoStepOfTheWork(t *testing.T) {
 	}
 }
 
+// Alex looked into it by itself in between, reading only. The conversation still
+// shows auto, and that is what his answer goes by.
+func TestAnAnswerIsNotHeldToWhatAlexOnlyRead(t *testing.T) {
+	w := newTierDesk(t)
+	id, _ := w.conversation(domain.PermAuto)
+	w.mac.done(w.asksOwner(id))
+	w.overdue(id)
+	last, err := w.h.store.GetLatestSessionByThread(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = w.h.store.NarrowSession(t.Context(), last.ID, domain.PermPlan); err != nil {
+		t.Fatal(err)
+	}
+	tell(t, w.h, id, lostWords, nil)
+	if cmd := w.next(); !strings.Contains(cmd.UserPrompt, lostWords) || cmd.PermissionMode != domain.PermAuto {
+		t.Fatalf("%q in %s", cmd.UserPrompt, cmd.PermissionMode)
+	}
+}
+
+// He picks ask along with his answer to work that is under way in full access,
+// which he had given one sentence from the home page.
+func TestAnAnswerTakesBackWhatOneSentenceHad(t *testing.T) {
+	w := newTierDesk(t)
+	id, title := w.conversation(domain.PermAuto)
+	w.d.says(decide.Say, title, 0.95)
+	w.home("整理日志", domain.PermBypass)
+	cmd := w.next()
+	wantTurn(t, cmd, "整理日志", domain.PermBypass)
+	asks(t, w.h, cmd, map[string]any{"action": "wait", "until": "time", "seconds": 3600, "then": "继续整理日志"})
+	w.asksMeanwhile(id)
+	tell(t, w.h, id, lostWords, picks(domain.PermDefault))
+	w.mac.stopped(1)
+	w.mac.killed(cmd)
+	wantTurn(t, w.next(), lostWords, domain.PermDefault)
+	wantTier(t, w.h, id, "default")
+}
+
+// Moved to a wrong place once more, a sentence still has what was picked for it.
+func TestATierGoesAlongEveryTimeASentenceIsMoved(t *testing.T) {
+	w := newTierDesk(t)
+	wrong := w.misplaced(lostWords, domain.PermDefault)
+	id, _ := w.conversation(domain.PermAuto)
+	w.moved(wrong, id)
+	cmd := w.next()
+	wantTurn(t, cmd, lostWords, domain.PermDefault)
+	w.mac.done(cmd)
+	w.moved(routeOf(t, w.h, id, lostWords), "")
+	wantTurn(t, w.next(), lostWords, domain.PermDefault)
+}
+
 // What the owner chose cannot be read, so Alex asks him first.
 func TestSettingsThatCannotBeReadAskFirst(t *testing.T) {
 	for _, broken := range []string{`{"default_permission":"bypass"`, `{"default_permission":7}`, `[]`} {
