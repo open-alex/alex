@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -120,10 +121,11 @@ func reportBack(ctx context.Context, h *Hub, list []domain.Trigger) {
 		if err != nil {
 			continue
 		}
-		troubled, err := h.store.ToldOfAny(ctx, sinceItWorked(tr, runs))
+		known, err := heardOf(ctx, h, runs)
 		if err != nil {
 			continue
 		}
+		troubled := slices.ContainsFunc(sinceItWorked(tr, runs), func(r store.TriggerRun) bool { return known[r.Message] })
 		for i, r := range runs {
 			if i == 5 || r.Row <= tr.State.Told { // it comes by every few seconds
 				break
@@ -138,7 +140,10 @@ func reportBack(ctx context.Context, h *Hub, list []domain.Trigger) {
 				}
 				continue
 			}
-			if r.Status != "done" && troubled {
+			if r.Status != "done" && (troubled || known[r.Message]) {
+				if !known[r.Message] && h.store.KeepQuiet(ctx, r.Message) != nil {
+					break
+				}
 				continue
 			}
 			text, ring, err := outcome(ctx, h, tr, r)
@@ -155,14 +160,19 @@ func reportBack(ctx context.Context, h *Hub, list []domain.Trigger) {
 
 // sinceItWorked lists the runs of a task that came to nothing since it last worked or
 // he last changed it. They are one case, and he hears of it once, see oldNews.
-func sinceItWorked(tr domain.Trigger, runs []store.TriggerRun) (out []domain.MessageID) {
-	for _, r := range runs {
-		if r.Status == "done" || r.Row <= tr.State.Counted {
-			break
-		}
-		out = append(out, r.Message)
+func sinceItWorked(tr domain.Trigger, runs []store.TriggerRun) []store.TriggerRun {
+	if i := slices.IndexFunc(runs, func(r store.TriggerRun) bool { return r.Status == "done" || r.Row <= tr.State.Counted }); i >= 0 {
+		return runs[:i]
 	}
-	return out
+	return runs
+}
+
+func heardOf(ctx context.Context, h *Hub, runs []store.TriggerRun) (map[domain.MessageID]bool, error) {
+	ids := make([]domain.MessageID, len(runs))
+	for i, r := range runs {
+		ids[i] = r.Message
+	}
+	return h.store.HeardOf(ctx, ids)
 }
 
 // outcome is what the owner is told about a run, or nothing if he need not know yet.

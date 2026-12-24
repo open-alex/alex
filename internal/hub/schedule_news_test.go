@@ -148,14 +148,28 @@ func TestTheSameTroubleIsToldOnce(t *testing.T) {
 			r.answers(r.run(), "有两个")
 			r.tick(time.Second)
 			limit(2, 3, 3) // the result, and the next time it failed
+			edit := func(what string) {
+				t.Helper()
+				if w := r.web("PATCH", "/api/v1/triggers/"+string(only(t, r.h).ID), map[string]any{"prompt": what}); w.Code != http.StatusOK {
+					t.Fatal(w.Code, w.Body)
+				}
+			}
+			edit("只看主干")
+			for range 5 { // with nothing new to say
+				r.tick(time.Minute)
+				limit(0, 3, 3)
+			}
 			if private {
 				return // of the card, see oldNews
 			}
-			path := "/api/v1/triggers/" + string(only(t, r.h).ID)
-			if w := r.web("PATCH", path, map[string]any{"prompt": "只看主干"}); w.Code != http.StatusOK {
-				t.Fatal(w.Code, w.Body)
-			}
 			limit(2, 4, 4)
+			// What he did not know when he changed it is worth a word.
+			run := r.run()
+			edit("看所有分支")
+			r.breaks(run, domain.ErrRateLimit, "limit")
+			r.tick(time.Minute)
+			r.tick(time.Minute)
+			limit(0, 5, 5)
 		})
 	}
 }

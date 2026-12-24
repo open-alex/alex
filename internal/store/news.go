@@ -117,14 +117,33 @@ func (s *Store) HeldUp(ctx context.Context, tid domain.ThreadID, since time.Time
 	return id, err
 }
 
-// ToldOfAny tells whether the owner was told what came of one of these runs.
-func (s *Store) ToldOfAny(ctx context.Context, runs []domain.MessageID) (told bool, err error) {
+// HeardOf tells which of these runs the owner need not hear of any more, because he
+// has or, see KeepQuiet, because it was the same trouble again.
+func (s *Store) HeardOf(ctx context.Context, runs []domain.MessageID) (map[domain.MessageID]bool, error) {
 	raw, err := json.Marshal(runs)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
-	err = s.reader.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM json_each(?) r JOIN messages m ON m.id='news-'||r.value)`, string(raw)).Scan(&told)
-	return told, err
+	rows, err := s.reader.QueryContext(ctx, `SELECT r.value FROM json_each(?) r WHERE EXISTS(SELECT 1 FROM messages WHERE id='news-'||r.value) OR EXISTS(SELECT 1 FROM system_state WHERE key='news-quiet:'||r.value)`, string(raw))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[domain.MessageID]bool{}
+	for rows.Next() {
+		var id domain.MessageID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
+}
+
+// KeepQuiet is for a run that failed like the one before it. It stays so when he
+// changes the task, which makes the next failure worth telling again.
+func (s *Store) KeepQuiet(ctx context.Context, run domain.MessageID) error {
+	return s.SetSystemState(ctx, "news-quiet:"+string(run), "1")
 }
 
 // SetUnread says whether something in a conversation waits to be seen, and tells
