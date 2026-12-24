@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -16,8 +17,8 @@ import (
 const (
 	seamKey = "seam:"
 	// A table or a piece of code is written again as a whole up to this many
-	// characters. A longer one goes on under its head, for that would take minutes.
-	wholeBlock = 1500
+	// characters, which takes some fifteen seconds. A longer one goes on under its head.
+	wholeBlock = 800
 	// And a paragraph up to this many. In a longer one it is the sentence.
 	wholeLine = 300
 	// By so much of a line it is recognized. A line with less in it is not enough.
@@ -33,8 +34,8 @@ type seam struct {
 	Message domain.MessageID `json:"message"`
 	Keep    string           `json:"keep"`            // stays above
 	Close   string           `json:"close,omitempty"` // ends the code block that Keep leaves open
-	Again   string           `json:"again"`           // is written again
-	Line    string           `json:"line"`            // by which that is recognized
+	Again   string           `json:"again"`           // is to be written again
+	Block   bool             `json:"block,omitempty"` // which is a table or code from its beginning
 }
 
 var tableRule = regexp.MustCompile(`^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$`)
@@ -80,24 +81,13 @@ func seamOf(text string) seam {
 	default:
 		from = enough(lines, last)
 	}
-	cut, line := at(from), lines[from]
-	if fence < 0 && head < 0 && from == last && utf8.RuneCountInString(line) > wholeLine {
-		n := sentence(line)
-		cut, line = cut+n, line[n:]
+	cut := at(from)
+	if fence < 0 && head < 0 && from == last && utf8.RuneCountInString(lines[from]) > wholeLine {
+		cut += sentence(lines[from])
 	}
-	s := seam{Keep: text[:cut], Again: before + text[cut:], Line: line}
-	switch {
-	case fence >= 0 && from == fence:
-		for _, line := range lines[fence+1:] {
-			if letters(line) >= tooLittle {
-				s.Line = line
-				break
-			}
-		}
-	case fence >= 0:
+	s := seam{Keep: text[:cut], Again: before + text[cut:], Block: from < last && (from == fence || from == head)}
+	if fence >= 0 && from > fence {
 		s.Close = mark
-	case head >= 0:
-		s.Line = lines[head]
 	}
 	return s
 }
@@ -140,24 +130,59 @@ func letters(s string) (n int) {
 	return n
 }
 
-func solid(s string) string { return strings.Join(strings.Fields(s), "") }
+// solid is a line without what a writer may set some other way the next time.
+func solid(s string) string { return strings.ReplaceAll(strings.Join(strings.Fields(s), ""), "*", "") }
 
-// writtenAgain tells whether text has the line once more, and at least as much
-// from there on as was cut off. A whole answer may put that shorter.
-func (s seam) writtenAgain(text, cut string, whole bool) bool {
-	known := []rune(solid(s.Line))
-	known = known[:min(len(known), knownBy)]
-	if letters(string(known)) < tooLittle {
+func knownAs(line string) string {
+	known := []rune(solid(line))
+	return string(known[:min(len(known), knownBy)])
+}
+
+// stays tells how much of what was cut off is to stay above, and what ends the code
+// block that leaves open. Only lines go that stand in text once more, in their order
+// and up to the one that broke off: asked for the whole table, a model may as well go
+// on with the row it was in, and then the rows before that are nowhere else. While
+// the rest is still being written there has to be as much of it as goes.
+func (s seam) stays(text, cut string, whole bool) (string, string, bool) {
+	old, now := strings.SplitAfter(cut, "\n"), strings.Split(text, "\n")
+	last := len(old) - 1
+	from, at := len(old), len(now)
+	find := func(known string) bool {
+		for i := at - 1; i >= 0; i-- {
+			if strings.HasPrefix(solid(now[i]), known) {
+				at = i
+				return true
+			}
+		}
 		return false
 	}
-	for at := 0; at < len(text); {
-		line, _, _ := strings.Cut(text[at:], "\n")
-		if strings.HasPrefix(solid(line), string(known)) {
-			return whole || len(solid(text[at:])) >= len(solid(cut))
+	for i, line := range slices.Backward(old) {
+		if letters(line) < tooLittle {
+			continue
 		}
-		at += len(line) + 1
+		if !find(knownAs(line)) {
+			break
+		}
+		from = i
 	}
-	return false
+	switch {
+	case from < len(old):
+	case whole && letters(old[last]) < tooLittle && find(knownAs(old[last])):
+		from = last // a row that had just begun
+	default:
+		return "", "", false
+	}
+	for from > 0 && letters(strings.Join(old[:from], "")) < tooLittle {
+		from-- // no more than the frame of it is left
+	}
+	if !whole && len(solid(strings.Join(now[at:], ""))) < len(solid(strings.Join(old[from:], ""))) {
+		return "", "", false
+	}
+	end := s.Close
+	if row := strings.TrimSpace(old[0]); from > 0 && s.Block && (strings.HasPrefix(row, "```") || strings.HasPrefix(row, "~~~")) {
+		end = row[:len(row)-len(strings.TrimLeft(row, row[:1]))]
+	}
+	return strings.Join(old[:from], ""), end, true
 }
 
 // expectAgain notes that the rest of a message is about to be written.
@@ -182,7 +207,7 @@ func mend(ctx context.Context, h *Hub, th domain.ThreadID, sid domain.SessionID,
 	if err != nil || json.Unmarshal([]byte(raw), &s) != nil || s.Message == in {
 		return err
 	}
-	done, err := h.store.MendHalf(ctx, seamKey+string(sid), s.Message, s.Keep, s.Close, func(cut string) bool { return s.writtenAgain(text, cut, whole) })
+	done, err := h.store.MendHalf(ctx, seamKey+string(sid), s.Message, s.Keep, func(cut string) (string, string, bool) { return s.stays(text, cut, whole) })
 	if done {
 		h.bus.Publish("thread.updated", map[string]any{"thread_id": th})
 	}

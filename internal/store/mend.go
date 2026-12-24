@@ -9,10 +9,10 @@ import (
 	"github.com/open-alex/alex/internal/domain"
 )
 
-// MendHalf leaves of half an answer what was not written again, once written says
-// so of the rest. A message that is left with nothing goes, unless there are steps
-// in it. key is where the wait for that is kept.
-func (s *Store) MendHalf(ctx context.Context, key string, id domain.MessageID, keep, end string, written func(cut string) bool) (bool, error) {
+// MendHalf leaves of half an answer keep and what stays of the rest, with what has
+// to end it, once stays can tell. A message that is left with nothing goes, unless
+// there are steps in it. key is where the wait for that is kept.
+func (s *Store) MendHalf(ctx context.Context, key string, id domain.MessageID, keep string, stays func(cut string) (more, end string, ok bool)) (bool, error) {
 	tx, err := s.writer.BeginTx(ctx, nil)
 	if err != nil {
 		return false, err
@@ -25,12 +25,16 @@ func (s *Store) MendHalf(ctx context.Context, key string, id domain.MessageID, k
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil // it is not kept yet
 	}
-	cut, same := strings.CutPrefix(content, keep)
-	if err != nil || same && !written(cut) {
+	if err != nil {
 		return false, err
 	}
+	cut, same := strings.CutPrefix(content, keep)
 	if same {
-		content = strings.TrimSpace(keep)
+		more, end, ok := stays(cut)
+		if !ok {
+			return false, nil
+		}
+		content = strings.TrimSpace(keep + more)
 		if end != "" && content != "" {
 			content += "\n" + end
 		}

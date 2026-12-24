@@ -62,6 +62,14 @@ func TestWhatIsWrittenAgainIsThereOnce(t *testing.T) {
 		"the table again": {half, strings.SplitAfter(table, "|"), 40, table, strings.TrimSpace(swim)},
 		"another word first": {half, []string{"好，接着写。\n\n" + weekly, weeks(1, 1), weeks(2, 2), weeks(3, 3), weeks(4, 4), "\n", "写", "完了。"}, 8,
 			"好，接着写。\n\n" + table + "\n写完了。", strings.TrimSpace(swim)},
+		"from the row it was in":         {half, strings.SplitAfter(weekly+weeks(3, 12), "|"), 16, weekly + weeks(3, 12), swim + weekly + weeks(1, 2)},
+		"from a row that had just begun": {swim + weekly + weeks(1, 2) + "| 第", []string{weekly, weeks(3, 5)}, 0, weekly + weeks(3, 5), swim + weekly + weeks(1, 2)},
+		"from the row after that":        {swim + weekly + weeks(1, 3), []string{weekly, weeks(4, 9)}, 0, weekly + weeks(4, 9), swim + weekly + weeks(1, 3)},
+		"with a row left out":            {half, []string{weekly, weeks(1, 1), weeks(3, 9)}, 0, weekly + weeks(1, 1) + weeks(3, 9), swim + weekly + weeks(1, 2)},
+		"the code from the line it was in": {"这样写：\n```go\nfunc main() {\n\tfmt.Println(\"one\")\n\tfmt.Println(\"tw", []string{"```go\n\tfmt.Println(\"two\")\n}\n```"}, 0,
+			"```go\n\tfmt.Println(\"two\")\n}\n```", "这样写：\n```go\nfunc main() {\n\tfmt.Println(\"one\")\n```"},
+		"the code again": {"这样写：\n```go\nfunc main() {\n\tfmt.Println(\"one\")\n\tfmt.Println(\"tw", []string{"```go\nfunc main() {\n", "\tfmt.Println(\"one\")\n\tfmt.Println(\"two\")\n}\n```"}, 0,
+			"```go\nfunc main() {\n\tfmt.Println(\"one\")\n\tfmt.Println(\"two\")\n}\n```", "这样写："},
 		"only the rest":           {half, []string{"身，800 米 |\n" + weeks(4, 4)}, 0, "身，800 米 |\n" + weeks(4, 4), half},
 		"something else":          {half, []string{"明天是星期四。"}, 0, "明天是星期四。", half},
 		"all of it was one table": {weekly + weeks(1, 3), strings.SplitAfter(table, "|"), 32, table, ""},
@@ -90,7 +98,7 @@ func TestWhatIsWrittenAgainIsThereOnce(t *testing.T) {
 			}
 			for i, piece := range c.pieces {
 				mac.event(cmd.SessionID, protocol.EventAssistantDelta, map[string]any{"command_id": cmd.CommandID, "text": piece})
-				if cut := above() != strings.TrimSpace(c.half); cut && (c.after == 0 || i+1 < 5) || !cut && c.after > 0 && i+1 >= c.after {
+				if cut := above() != strings.TrimSpace(c.half); cut && i+1 < 5 || !cut && c.after > 0 && i+1 >= c.after {
 					t.Fatalf("after %d pieces it stands above:\n%s", i+1, above())
 				}
 			}

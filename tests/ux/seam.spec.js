@@ -13,8 +13,9 @@ const given = hook ? JSON.parse(require("child_process").execSync(hook).toString
 const weeks = (from) => Array.from({ length: 9 - from }, (_, i) => "| 第 " + (from + i) + " 周 | **热身**以后按节奏练习 | " + (from + i) * 200 + " 米 |").join("\\n");
 const [, again] = given.split("断在这里：\\n");
 const broke = again?.split("\\n\\n")[0];
+const from = process.argv.join(" ").includes("那一行") ? 5 : 1; // it may also go on with the row alone
 const text = broke
-  ? "| 周 | 做什么 | 多远 |\\n| --- | --- | --- |\\n" + weeks(1) + "\\n\\n每周末歇一天。"
+  ? "| 周 | 做什么 | 多远 |\\n| --- | --- | --- |\\n" + weeks(from) + "\\n\\n每周末歇一天。"
   : "计划一共八周，慢慢加量。\\n\\n| 周 | 做什么 | 多远 |\\n| --- | --- | --- |\\n" + weeks(1);
 (async () => {
   line({ type: "system", subtype: "init", session_id: "native" });
@@ -73,3 +74,27 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
     });
   });
 }
+
+test("接着写时只从断掉的那一行往下写，前面写完的几行还在，每一行只有一份 390", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  const tier = await page.request.put("/api/v1/tiers/workhorse", {
+    headers: { "X-Alex-Web": "1", Origin: new URL(page.url()).origin }, data: { candidates: [{ harness: "cc" }], is_default: true },
+  });
+  expect(tier.ok(), await tier.text()).toBeTruthy();
+  await page.goto("/c");
+  await say(page, "给我一张八周的游泳计划表");
+  await expect(page.locator("[data-turn-answer]")).toContainText("第 5 周", { timeout: 15000 });
+  await button(page, "停止执行").click();
+  await expect(page.locator("[data-system-notice]")).toHaveText("已停止。", { timeout: 15000 });
+  await say(page, "从那一行接着写");
+  await expect(page.getByText("每周末歇一天。")).toBeVisible({ timeout: 20000 });
+  await expect(button(page, "复制回复内容")).toHaveCount(2);
+  for (const again of [false, true]) {
+    if (again) await page.reload();
+    await expect(page.locator("main table")).toHaveCount(2);
+    await expect(page.locator("main table tbody tr td:first-child")).toHaveText([1, 2, 3, 4, 5, 6, 7, 8].map((n) => `第 ${n} 周`));
+    await expect(page.locator("[data-unfinished]")).toHaveCount(0);
+  }
+  await capture(page, "from-the-row");
+});
