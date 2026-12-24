@@ -163,7 +163,7 @@ func TestWorktreeHTTPContract(t *testing.T) {
 		t.Fatalf("expected 200 cleaning with force, got %d %s", rec.Code, rec.Body)
 	}
 
-	// What goes through a filter is left to the owner. He is told why and where.
+	// Where files go through a filter all is left to the owner. He is told why and where.
 	runGit(repo, "config", "filter.strip.clean", "sed /^out:/d")
 	_ = os.WriteFile(filepath.Join(repo, ".gitattributes"), []byte("*.ipynb filter=strip\n"), 0o644)
 	_ = os.WriteFile(filepath.Join(repo, "a.ipynb"), []byte("code\n"), 0o644)
@@ -180,7 +180,7 @@ func TestWorktreeHTTPContract(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(wtPath, "a.ipynb"), []byte("code\nmore\nout: 1\n"), 0o644)
 	mRec := httptest.NewRecorder()
 	h.HandleSessionWorktreeMerge(mRec, httptest.NewRequest(http.MethodPost, "/api/v1/sessions/ses_wthttp/worktree/merge", strings.NewReader(`{}`)), sess.ID)
-	if mRec.Code != http.StatusOK || !strings.Contains(mRec.Body.String(), "a.ipynb 没有放回去：它要经过 Git LFS 以外的过滤器") || !strings.Contains(mRec.Body.String(), "请到副本 "+wtPath+" 里看") {
+	if mRec.Code != http.StatusConflict || !strings.Contains(mRec.Body.String(), "这个仓库存取文件时会改写内容（Git LFS 或别的过滤器），副本里的改动放不回去。请到副本 "+wtPath+" 里看") {
 		t.Fatalf("%d %s", mRec.Code, mRec.Body)
 	}
 	for dir, want := range map[string]string{repo: "code\n", wtPath: "code\nmore\nout: 1\n"} {

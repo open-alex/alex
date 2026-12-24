@@ -9,12 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
-)
-
-const (
-	strips = `git config filter.strip.clean 'sed /^out:/d'; git config filter.strip.smudge cat; echo code > a.ipynb; `
-	ruled  = strips + "echo '*.ipynb filter=strip' > .gitattributes; "
 )
 
 // asGiven makes the copy anew the way conversations get them, not as an older
@@ -49,101 +45,65 @@ func (o ownDir) putsBack() (WorktreeDiff, WorktreeMergeResult) {
 	return diff, res
 }
 
-// With some of the files not checked out, or a filter that may keep something from Git,
-// the owner does it himself. He is told why and where, and the copy stays.
-func TestPutBackLeavesWhatIsUnusualToTheOwner(t *testing.T) {
+// One of each kind. Nothing is undone in such a repository and no copy is made of it;
+// where there is a copy from before, nothing comes out of it. He is told the same
+// everywhere, and no file is touched.
+func TestSpecialRepositories(t *testing.T) {
 	t.Parallel()
-	const printed = "printf 'more\\nout: 1\\n' >> a.ipynb; echo x > x"
-	const hidden = "printf 'code\\nout: 1\\n' > a.ipynb; touch -t 200109090146 a.ipynb; git add a.ipynb; echo x > x" // from now on Git says that nothing has changed
 	for name, c := range map[string]struct {
-		first, own string
-		why        string
-		left       []string // the rest goes
-		older      bool     // in a copy of an older version as well
+		first string
+		why   why
 	}{
-		"a sparse checkout": {older: true, first: sparse + "; echo z > z; ", why: someOnly, left: []string{"far/new", "far/plan.md", "far/two", "in/x", "z"},
-			own: "echo y >> in/x; rm z; mkdir far; echo work > far/plan.md; echo n > far/new; git rm -q --sparse far/two"},
-		"and files are moved outside of it": {first: sparse + "; echo z > z; ", why: someOnly, left: []string{"far/plan.md", "far/two", "far/two2"},
-			own: "git sparse-checkout add far; mv far/two far/two2; rm far/plan.md"},
-		"and nothing but commits outside of it": {first: sparse + "; echo z > z; ", why: someOnly, own: "git rm -q --sparse far/two; git commit -qm gone"},
-		"less of it is checked out in the copy": {first: "mkdir in far; echo x > in/x; echo y > far/y; ", why: someOnly, left: []string{"in/x"}, own: "git sparse-checkout set in; echo y >> in/x"},
-		"a partial clone":                       {first: "git config remote.origin.promisor true; ", why: someOnly, left: []string{"x"}, own: "echo x > x"},
-		"a filter of his own":                   {older: true, first: ruled, why: filtered, left: []string{"a.ipynb"}, own: printed},
-		"and Git has seen the file":             {first: ruled, why: filtered, left: []string{"a.ipynb"}, own: hidden},
-		"by a rule further down":                {first: strips + "mkdir in; mv a.ipynb in; echo '*.ipynb filter=strip' > in/.gitattributes; ", why: filtered, left: []string{"in/a.ipynb"}, own: "cd in; " + printed + "; mv x .."},
-		"by a rule in no commit":                {first: strips + "echo '*.ipynb filter=strip' > .git/info/attributes; ", why: filtered, left: []string{"a.ipynb"}, own: printed},
-		"by a rule only the copy has":           {first: strips, why: filtered, left: []string{"a.ipynb"}, own: "echo '*.ipynb filter=lfs' > .gitattributes; " + printed},
+		"a sparse checkout":   {sparse, whyPartly},
+		"a partial clone":     {"git config remote.origin.promisor true", whyPartly},
+		"Git LFS":             {"git config filter.lfs.clean cat; echo '*.bin filter=lfs' > .gitattributes; echo x > a.bin", whyRewrites},
+		"a filter of his own": {"git config filter.strip.clean 'sed /^out:/d'; mkdir in; echo '*.ipynb filter=strip' > in/.gitattributes; echo code > in/a.ipynb; git add -A; " + identity + "git commit -qm rule", whyRewrites},
+		"a rule in no commit": {"echo '*.ipynb filter=strip' > .git/info/attributes", whyRewrites},
+		"a submodule":         {withSub, whyInside},
 	} {
-		for _, how := range []string{"", ", in a copy of an older version"} {
-			if how != "" && !c.older {
-				continue
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r, git := newChangesRig(t)
+			const work = "echo 口径二 > 账单.md; echo x > new.txt; rm mine.txt"
+			old := ownDir{t, WorktreeRecord{SessionID: "ses_old", RepoRoot: r.repo, WorktreePath: filepath.Join(t.TempDir(), "old")}}
+			if err := newCopy(t.Context(), r.repo, old.WorktreePath); err != nil {
+				t.Fatal(err)
 			}
-			t.Run(name+how, func(t *testing.T) {
-				t.Parallel()
-				o := newOwnDir(t, c.first)
-				if how == "" {
-					o = o.asGiven()
-				}
-				o.own(c.own)
-				his, own := look(t, o.RepoRoot), look(t, o.WorktreePath)
-				diff, res := o.putsBack()
-				slices.Sort(diff.Clash)
-				slices.Sort(res.Left)
-				why := say.T(reasons[c.why], o.WorktreePath)
-				if !slices.Equal(diff.Clash, c.left) || !slices.Equal(res.Left, c.left) || res.Cleaned {
-					t.Fatalf("%+v, and then %+v", diff, res)
-				}
-				for _, name := range c.left {
-					if diff.Why[name] != why || res.Why[name] != why {
-						t.Errorf("%s: says %q, and then %q", name, diff.Why[name], res.Why[name])
-					}
-				}
-				if len(c.left) == 0 && (diff.Stays != why || res.Problem != why) {
-					t.Errorf("says %q, and then %q", diff.Stays, res.Problem)
-				}
-				if c.why == someOnly != (len(res.Files) == 0) {
-					t.Errorf("puts back %q", res.Files)
-				}
-				wantOnly(t, own, his, look(t, o.RepoRoot), res.Files)
-				wantOnly(t, nil, own, look(t, o.WorktreePath), nil)
-				var all WorktreeDiff
-				all.WorktreePath, all.RepoRoot = o.WorktreePath, o.RepoRoot
-				err := all.AddLosses(t.Context())
-				lost := strings.Join(all.Losses, "\n")
-				for _, name := range c.left {
-					if !strings.Contains(lost, name) {
-						t.Errorf("%s is not among what would be lost: %q", name, all.Losses)
-					}
-				}
-				if err != nil || lost == "" || CleanWorktree(t.Context(), o.WorktreeRecord, false, "") == nil {
-					t.Errorf("goes without a word: %q, %v", all.Losses, err)
-				}
-				if c.why == filtered && diff.Stays == "" { // he has done it, and then there is nothing left in it
-					sh(t, o.WorktreePath, "cp -p "+c.left[0]+" '"+filepath.Join(o.RepoRoot, c.left[0])+"'")
-					if _, res := o.putsBack(); !res.Cleaned {
-						t.Errorf("he has all of it: %+v", res)
-					}
-				} else if err := CleanWorktree(t.Context(), o.WorktreeRecord, true, all.LossesKey); err != nil || isDir(o.WorktreePath) {
-					t.Errorf("he has agreed to it: %v", err)
-				}
-			})
-		}
-	}
-	// Where Git does not say what a filter keeps from it, he hears that there may be something.
-	for name, c := range map[string]struct{ first, own, where string }{
-		"a copy of an older version": {ruled, hidden, "own"},
-		"a rule in no commit":        {strips + "echo '*.ipynb filter=strip' > .git/info/attributes; ", hidden, "own"},
-		"a repository inside": {withSub, "git -c protocol.file.allow=always submodule --quiet update --init; cd lib; " + strips +
-			"rm a.ipynb; echo 'lib filter=strip' > $(git rev-parse --git-path info/attributes); echo out: 1 >> lib; git add lib", "lib"},
-	} {
-		o := newOwnDir(t, c.first)
-		if name == "a rule in no commit" {
-			o = o.asGiven()
-		}
-		o.own(c.own)
-		if res, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, ""); err != nil || res.Cleaned || !strings.Contains(res.Problem, c.where+" 用了 Git LFS 以外的过滤器") {
-			t.Errorf("%s: %+v, %v", name, res, err)
-		}
+			old.own(work)
+			old.repo(c.first)
+			why := "这个仓库" + say.T(special[c.why])
+
+			// In his own directory.
+			r.turn(work)
+			his, copied, copies := look(t, r.repo), look(t, old.WorktreePath), git("worktree", "list")
+			r.wantRefused(why + "，撤不了，请自己用 git")
+			if diff, refused := r.ask(); refused != nil || diff.CanUndo || diff.UndoNote != why+"，撤不了，请自己用 git" || len(diff.Files) != 3 {
+				t.Errorf("shows %+v, %v", diff, refused)
+			}
+
+			// In a new copy.
+			r.begin("echo y > other.txt", auto)
+			if kind, end := r.event(protocol.EventSessionCompleted, protocol.EventSessionError); kind != protocol.EventSessionError || !strings.HasPrefix(fmt.Sprint(end["message"]), r.repo+" "+why+"，副本里的改动会放不回来，所以没有另开副本") || isDir(r.own()) {
+				t.Errorf("%s: %v", kind, end)
+			}
+
+			// In the one from before.
+			says := why + "，副本里的改动放不回去。请到副本 " + old.WorktreePath + " 里看，自己合过来"
+			if _, err := DiffWorktree(t.Context(), old.WorktreeRecord); said(err) != says {
+				t.Errorf("shows: %v", err)
+			}
+			if res, err := MergeWorktree(t.Context(), old.WorktreeRecord, false, AnyIgnored); said(err) != says || len(res.Files) > 0 {
+				t.Errorf("%+v, %v", res, err)
+			}
+			if err := CleanWorktree(t.Context(), old.WorktreeRecord, false, AnyIgnored); !strings.Contains(said(err), says) {
+				t.Errorf("goes without a word: %v", err)
+			}
+			wantOnly(t, nil, his, look(t, r.repo), nil)
+			wantOnly(t, nil, copied, look(t, old.WorktreePath), nil)
+			if now := git("worktree", "list"); now != copies {
+				t.Errorf("there is %q, was %q", now, copies)
+			}
+		})
 	}
 }
 

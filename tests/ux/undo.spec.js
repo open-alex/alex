@@ -1,6 +1,6 @@
 import { test as base, expect, capture } from "./fixture.js";
 import { execFileSync } from "node:child_process";
-import { mkdir, readFile, symlink, utimes, writeFile } from "node:fs/promises";
+import { mkdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 const before = "package qa\n\n" + [1, 2, 3, 4, 5, 6, 7, 8].map((n) => `func line${n}() int { return ${n} }`).join("\n") + "\n";
@@ -263,33 +263,34 @@ test("看过清单之后，要一起删掉的目录里又多了文件，名字�
   await expect.poll(() => repo.read("calc.go")).toBe(after);
 });
 
-test("notebook 要经过仓库自定义的过滤器，放回去时不自动合并，说明原因和副本在哪，副本留着", async ({ page, onMachine, repo }) => {
+test("仓库用了自定义的过滤器：目录有人用着时不另开副本，说清原因；轮到它时照常做，撤不了也说清原因", async ({ page, onMachine, repo }) => {
   repo.git("config", "filter.strip.clean", "sed /^out:/d");
   await repo.write(".gitattributes", "*.ipynb filter=strip\n");
   await repo.write("a.ipynb", "code\n");
   repo.git("add", "-A");
   repo.git("commit", "-qm", "notebook");
+  const why = "这个仓库存取文件时会改写内容（Git LFS 或别的过滤器），";
   const other = await guard(onMachine, repo);
   const { thread_id } = await onMachine("chat/send", { prompt: "改第一行", harness: "cc", cwd: repo.path });
-  await changesTab(page, thread_id);
-  const notebook = join(ownDir(repo), "a.ipynb");
-  await writeFile(notebook, "code\nout: 1\n");
-  await utimes(notebook, 1e9, 1e9);
-  gitIn(ownDir(repo))("add", "a.ipynb"); // from now on Git says that nothing has changed there
-  await leaves(onMachine, other);
-  const panel = await changesTab(page, thread_id);
-  await expect(panel.getByRole("button", { name: /a\.ipynb/ })).toBeVisible();
-  await button(panel, "放回去").click();
-  await button(panel, "确认放回去").click();
-  await expect(panel).toContainText("放回去了 2 个文件", { timeout: 20_000 });
-  await expect(panel).toContainText(`a.ipynb 没有放回去：它要经过 Git LFS 以外的过滤器，或者两边的过滤规则不一样，不会自动合并。请到副本 ${ownDir(repo)} 里看，自己合过来`);
-  expect(await repo.read("calc.go")).toBe(after);
-  expect(await repo.read("a.ipynb")).toBe("code\n");
-  expect(await readFile(notebook, "utf8")).toBe("code\nout: 1\n");
-  for (const width of [390, 1066, 1440]) {
+  await page.goto("/c/" + thread_id);
+  const said = page.getByText(why + "副本里的改动会放不回来，所以没有另开副本").first();
+  for (const width of [1440, 1066, 390]) {
     await page.setViewportSize({ width, height: 900 });
-    await capture(page, "merge-notebook-" + width);
+    await expect(said).toBeVisible();
+    await fits(said);
+    await capture(page, "no-copy-filter-" + width);
   }
+  expect(repo.git("worktree", "list", "--porcelain").match(/^worktree /gm)).toHaveLength(1);
+  expect(changed(repo)).toEqual([""]);
+
+  await leaves(onMachine, other);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await onMachine("chat/send", { thread_id, prompt: "改第一行", harness: "cc" });
+  const panel = await changesTab(page, thread_id);
+  await expect(panel).toContainText(why + "撤不了，请自己用 git");
+  await expect(button(panel, "撤销上轮")).toHaveCount(0);
+  await capture(page, "undo-not-offered-filter");
+  expect(await repo.read("calc.go")).toBe(after);
 });
 
 test.describe("项目绑定的仓库", () => {

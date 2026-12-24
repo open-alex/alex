@@ -1,7 +1,6 @@
 package node
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"crypto/sha256"
@@ -22,8 +21,7 @@ import (
 
 // piece is one change of the conversation on its way to the owner's directory.
 type piece struct {
-	Change        // as the copy has it: since the start, byte for byte
-	shown  entry  // the same as Git has it, to tell of the change
+	Change        // as the copy has it, since the start
 	from   string // its name at the start, if only the letters are big or small now
 
 	at           string // the owner's file, by the name it has there
@@ -56,17 +54,13 @@ type standing struct {
 	beginning
 	has     map[string]entry // what the owner has got of the copy before, as it was there then
 	own     gitDir           // the copy, with its files in the index; nothing of it is left in the repository
-	plain   gitDir           // the owner's directory, with what Git is told to make of files on their way out
 	root    string           // the owner's directory
 	tree    string           // the copy now
 	pieces  []*piece
 	inside  []string          // in repositories within the copy, which Git does not tell of
 	moved   map[string]string // files that have another name by now
 	ignored []string          // files Git does not look at, which only the copy has
-	alone   nowhereElse       // what stays there even with all of it put back
-	stays   string            // the same, as why the copy is kept
 	names   spelling          // in the owner's directory
-	partly  bool              // one of the two is to have some of the files only
 	told    []string          // files that Git says are not committed in the copy
 	do      undoState
 	modes   map[string]fs.FileMode
@@ -75,8 +69,6 @@ type standing struct {
 const (
 	together    = "together"
 	unaccounted = "unaccounted"
-	someOnly    = "some only"
-	filtered    = "filtered"
 )
 
 // reasons a file does not go, besides those of an undo.
@@ -93,8 +85,6 @@ var reasons = map[string]string{
 	apart:       say.Later("它在另一块盘上，没法稳妥地换掉"),
 	together:    say.Later("它要和 %s 一起放，那一个放不了"),
 	unaccounted: say.Later("Git 说副本里改过它，但没弄清改了什么"),
-	someOnly:    say.Later("这个仓库只检出或只下载了一部分文件（稀疏检出、部分克隆），不会自动合并。请到副本 %s 里看，自己合过来"),
-	filtered:    say.Later("它要经过 Git LFS 以外的过滤器，或者两边的过滤规则不一样，不会自动合并。请到副本 %s 里看，自己合过来"),
 }
 
 func (p *piece) reason() string {
@@ -107,6 +97,13 @@ func (p *piece) reason() string {
 func (rec WorktreeRecord) stands(ctx context.Context) (_ *standing, done func(), err error) {
 	s := &standing{root: rec.RepoRoot, has: map[string]entry{}, names: spelling{}, modes: map[string]fs.FileMode{}}
 	copied := gitDir{root: rec.WorktreePath}
+	for _, g := range []gitDir{{root: rec.RepoRoot}, copied} {
+		if why, err := g.special(ctx); err != nil {
+			return nil, nil, err
+		} else if why != "" && (g.root == rec.RepoRoot || why != whyInside) { // what is in the copy is named below
+			return nil, nil, say.Errorf("这个仓库%s，副本里的改动放不回去。请到副本 %s 里看，自己合过来", say.T(special[why]), copied.root)
+		}
+	}
 	if s.beginning, err = rec.beginning(ctx); err != nil {
 		return nil, nil, err
 	}
@@ -123,7 +120,6 @@ func (rec WorktreeRecord) stands(ctx context.Context) (_ *standing, done func(),
 			over()
 		}
 	}()
-	s.plain = gitDir{root: rec.RepoRoot, env: s.own.env}
 	known, look := "", lookAt(ctx, rec.RepoRoot)
 	exact := s.kind == exactCopy && look.Exact != ""
 	if exact {
@@ -150,35 +146,19 @@ func (rec WorktreeRecord) stands(ctx context.Context) (_ *standing, done func(),
 			return nil, nil, err
 		}
 	}
-	if s.ignored, err = s.own.ignoredWithin(ctx); err != nil {
-		return nil, nil, err
-	}
-	if s.alone, err = rec.nowhereElse(ctx, exact); err != nil {
-		return nil, nil, err
-	} else if len(s.alone.said) > 0 {
-		s.stays = say.T("%s（只有副本里有）", strings.Join(s.alone.said, say.T("；")))
-	}
-	s.partly = s.plain.partly(ctx) || copied.partly(ctx)
-	other, err := otherwise(ctx, copied, s.plain, work)
-	if err != nil {
+	if s.ignored, err = s.own.ignored(ctx); err != nil {
 		return nil, nil, err
 	}
 	before := s.start
 	if s.kind != olderCopy {
 		before += "^"
 	}
-	raw, first := make([]entry, len(work)), map[string]entry{}
-	for i, c := range work {
-		raw[i], first[c.Path] = c.Is, c.Was
+	first := map[string]entry{}
+	for _, c := range work {
+		first[c.Path] = c.Was
 	}
-	if err = s.own.exactly(ctx, work, raw); err != nil {
-		return nil, nil, err
-	}
-	for i, c := range work {
-		p := &piece{Change: c, shown: c.Is}
-		if p.Is = raw[i]; exact {
-			p.shown = p.Is
-		}
+	for _, c := range work {
+		p := &piece{Change: c}
 		if from := here.was[c.Path]; c.Was.Blob == "" && first[from].Blob != "" {
 			p.from, p.Was = from, first[from]
 		}
@@ -196,12 +176,6 @@ func (rec WorktreeRecord) stands(ctx context.Context) (_ *standing, done func(),
 		if err = s.compare(ctx, p); err != nil {
 			return nil, nil, err
 		}
-		switch { // he is told where to do it himself
-		case s.partly && (!p.in || p.Is.Blob == ""): // what is not there may be in Git all the same
-			p.in, p.why, p.with = false, someOnly, copied.root
-		case other[c.Path] && !p.in:
-			p.why, p.with = filtered, copied.root
-		}
 		s.pieces = append(s.pieces, p)
 	}
 	if s.told, err = copied.uncommitted(ctx); err != nil {
@@ -212,14 +186,7 @@ func (rec WorktreeRecord) stands(ctx context.Context) (_ *standing, done func(),
 		return nil, nil, err
 	}
 	for _, name := range missed {
-		p := &piece{Change: Change{Path: name}, why: unaccounted}
-		if s.partly {
-			p.why, p.with = someOnly, copied.root
-		}
-		s.pieces = append(s.pieces, p)
-	}
-	if s.partly && len(s.left()) == 0 {
-		s.stays = say.T(reasons[someOnly], copied.root)
+		s.pieces = append(s.pieces, &piece{Change: Change{Path: name}, why: unaccounted})
 	}
 	return s, over, s.fit(ctx)
 }
@@ -255,29 +222,6 @@ func (g gitDir) partly(ctx context.Context) bool {
 	return slices.ContainsFunc(set, func(one string) bool { return !strings.HasSuffix(one, "\nfalse") })
 }
 
-// otherwise finds the files that go through a filter other than the one of Git LFS on
-// their way in and out of Git, or not through the same one on both sides.
-func otherwise(ctx context.Context, a, b gitDir, files []Change) (map[string]bool, error) {
-	var names strings.Builder
-	for _, c := range files {
-		names.WriteString(c.Path + "\x00")
-	}
-	var filters [2][]string
-	for i, g := range []gitDir{a, b} {
-		said, err := g.ask(ctx, names.String(), "check-attr", "-z", "--stdin", "filter")
-		if err != nil {
-			return nil, err
-		}
-		filters[i] = strings.Split(strings.ReplaceAll(said, "\x00unset\x00", "\x00unspecified\x00"), "\x00")
-	}
-	found := map[string]bool{}
-	for i, c := range files {
-		ours, theirs := filters[0][3*i+2], filters[1][3*i+2]
-		found[c.Path] = ours != theirs || ours != "unspecified" && ours != "lfs"
-	}
-	return found, nil
-}
-
 // passedOver finds the files Git calls changed that none of what was worked out is
 // about, and that are not just as the copy began either.
 func (s *standing) passedOver(ctx context.Context, here reading) (names []string, err error) {
@@ -285,16 +229,13 @@ func (s *standing) passedOver(ctx context.Context, here reading) (names []string
 	for _, p := range s.pieces {
 		known[p.Path], known[p.from] = true, true
 	}
-	for _, name := range slices.Concat(s.inside, s.alone.names) {
-		known[strings.TrimSuffix(name, "/")] = true
-	}
 	for is, was := range here.was {
 		known[is], known[was] = true, true
 	}
 	var first map[string]entry
 	for _, name := range s.told {
 		name = strings.TrimSuffix(name, "/")
-		if known[name] || here.twice[name] {
+		if known[name] || here.twice[name] || under(s.inside, name) {
 			continue
 		}
 		if first == nil {
@@ -334,7 +275,7 @@ func (s *standing) astray() (names []string, err error) {
 		if err != nil && !absent(err) {
 			return nil, err
 		}
-		if s.plain.behind(p.Path) {
+		if (gitDir{root: s.root}).behind(p.Path) {
 			his = entry{} // what a link of his leads to is not in his directory
 		}
 		if p.both {
@@ -384,9 +325,6 @@ func (g gitDir) since(ctx context.Context, start, given, known string) (r readin
 		return r, err
 	}
 	g.flags = append(slices.Clip(g.flags), "-c", fmt.Sprint("core.ignoreCase=", fold))
-	if err := g.unmark(ctx); err != nil {
-		return r, err
-	}
 	added, err := g.list(ctx, "ls-files", "-s", "-z")
 	if err != nil {
 		return r, err
@@ -397,8 +335,6 @@ func (g gitDir) since(ctx context.Context, start, given, known string) (r readin
 				return r, err
 			}
 		} else if err != nil {
-			return r, err
-		} else if err := g.unmark(ctx); err != nil {
 			return r, err
 		}
 	}
@@ -452,7 +388,9 @@ func (g gitDir) since(ctx context.Context, start, given, known string) (r readin
 	r.was, r.twice = map[string]string{}, map[string]bool{}
 	for _, name := range slices.Sorted(maps.Keys(there)) {
 		if there[name].Mode == gitlink {
-			r.inside = append(r.inside, g.unseen(name)...)
+			if in, _ := os.ReadDir(filepath.Join(g.root, name)); len(in) > 0 { // Git does not tell of what is in there
+				r.inside = append(r.inside, name+"/")
+			}
 		}
 		if !fold {
 			continue
@@ -507,37 +445,6 @@ func (g gitDir) also(ctx context.Context, files []string, fold bool) error {
 func (g gitDir) holds(name string) bool {
 	info, err := os.Lstat(filepath.Join(g.root, name))
 	return err == nil && !info.IsDir() && !g.behind(name)
-}
-
-// unseen lists files in the place of a repository that was never checked out.
-// Git takes them for that one's and does not mention them.
-func (g gitDir) unseen(name string) (files []string) {
-	if _, err := os.Lstat(filepath.Join(g.root, name, ".git")); err == nil {
-		return nil
-	}
-	_ = filepath.WalkDir(filepath.Join(g.root, name), func(file string, e fs.DirEntry, err error) error {
-		if err == nil && !e.IsDir() {
-			file, _ = filepath.Rel(g.root, file)
-			files = append(files, file)
-		}
-		return nil
-	})
-	return files
-}
-
-// unmark has Git look at files again it was told to take no notice of. Those that
-// are not checked out stay out.
-func (g gitDir) unmark(ctx context.Context) error {
-	marked, err := g.marked(ctx)
-	if err != nil || len(marked) == 0 {
-		return err
-	}
-	for _, flag := range []string{"--no-assume-unchanged", "--no-skip-worktree"} {
-		if _, err := g.ask(ctx, strings.Join(marked, "\x00")+"\x00", "update-index", flag, "-z", "--stdin"); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // moves finds the files that have another name by now, changed a little or not.
@@ -599,7 +506,7 @@ func (s *standing) compare(ctx context.Context, p *piece) (err error) {
 		p.why = submodule
 		return nil
 	}
-	if name := cmp.Or(p.from, p.Path); !s.plain.behind(name) {
+	if name := cmp.Or(p.from, p.Path); !(gitDir{root: s.root}).behind(name) {
 		p.at = s.names.of(s.root, name)
 		if p.now, p.mode, p.info, err = at(filepath.Join(s.root, p.at), s.start); err != nil {
 			p.why = unreadable
@@ -613,34 +520,29 @@ func (s *standing) compare(ctx context.Context, p *piece) (err error) {
 		p.in = true
 		return nil
 	}
-	base, err := s.toHim(ctx, p, p.Was)
 	got, had := s.has[p.Path]
-	if err == nil && had && p.now != base { // else he has gone back to how it began
+	if had && p.now != p.Was { // else he has gone back to how it began
 		p.Was = got
-		base, err = s.toHim(ctx, p, got)
-	}
-	if err != nil {
-		return err
 	}
 	switch {
 	case p.info != nil && p.info.IsDir() && p.Is.Blob == "":
 		p.in = true
 		return nil
-	case had && p.shown == p.Was && p.from == "": // he has got just this, and what he has made of it since is his
+	case had && p.Is == p.Was && p.from == "": // he has got just this, and what he has made of it since is his
 		p.in, p.both, p.to = true, true, p.now
 		return nil
 	case p.now.Blob != "" && (p.from != "" || p.Is.Blob == "") && cased(cmp.Or(p.from, p.Path), p.at) != cmp.Or(p.from, p.Path):
 		p.why = renamed
 	case p.info != nil && p.info.IsDir() && p.Was.Blob == "": // it may go
 		p.at, p.now, p.info, p.to = p.Path, entry{}, nil, p.Is
-	case p.now == base:
+	case p.now == p.Was:
 		p.to = p.Is
 	case p.now.Blob == "":
 		p.why = gone
 	case p.Was.Blob == "", p.info.IsDir():
 		p.why = occupied
 	default:
-		if err := s.merge(ctx, p, base); err != nil || p.in {
+		if err := s.merge(ctx, p); err != nil || p.in {
 			return err
 		}
 	}
@@ -680,43 +582,8 @@ func (g gitDir) behind(name string) bool {
 	return false
 }
 
-// toHim is a file of the conversation's the way it would be in the owner's directory.
-func (s *standing) toHim(ctx context.Context, p *piece, e entry) (_ entry, err error) {
-	if p.now != e && defaultModes[p.now.Mode] != 0 && defaultModes[e.Mode] != 0 {
-		e.Blob, err = s.checkedOut(ctx, p.at, e.Blob, p.now.Blob)
-	}
-	return e, err
-}
-
-// checkedOut is what Git makes of a file on its way to the owner's disk, which may
-// be more than it has of it, or have other line ends. now is what is there, which
-// Git may take for the same all the same.
-func (s *standing) checkedOut(ctx context.Context, name, blob, now string) (string, error) {
-	if same, err := s.plain.run(ctx, "hash-object", "--", name); err != nil {
-		return "", err
-	} else if same == blob {
-		return now, nil
-	}
-	give := s.plain.command(ctx, "cat-file", "--filters", "--path="+name, blob)
-	keep := s.plain.command(ctx, "hash-object", "-w", "--stdin")
-	var out bytes.Buffer
-	pipe, err := give.StdoutPipe()
-	if err != nil {
-		return "", err
-	}
-	keep.Stdin, keep.Stdout = pipe, &out
-	if err := give.Start(); err != nil {
-		return "", err
-	}
-	err = keep.Run()
-	if give.Wait() != nil { // the filter is not at hand
-		return blob, ctx.Err()
-	}
-	return strings.TrimSpace(out.String()), err
-}
-
 // merge makes one file of what the owner and the conversation have made of it.
-func (s *standing) merge(ctx context.Context, p *piece, base entry) error {
+func (s *standing) merge(ctx context.Context, p *piece) error {
 	if p.why = changed; p.Is.Blob == "" || defaultModes[p.now.Mode] == 0 {
 		return nil
 	}
@@ -726,7 +593,7 @@ func (s *standing) merge(ctx context.Context, p *piece, base entry) error {
 	} else if theirs != p.now.Blob {
 		return say.Errorf("%s 刚刚又变了", p.at)
 	}
-	is, clean, err := s.own.mergeText(ctx, Change{Path: p.Path, Was: base, Is: p.Is}, p.now)
+	is, clean, err := s.own.mergeText(ctx, p.Change, p.now)
 	if err != nil || !clean {
 		return err
 	}
@@ -944,7 +811,7 @@ func (s *standing) going() (all, both, less []string) {
 // lets tells whether the copy may go once all this is done.
 func (s *standing) lets() bool {
 	names, _ := s.clash()
-	return len(names) == 0 && s.stays == ""
+	return len(names) == 0
 }
 
 // key stands for all that putting it back does, and for the files that go with the
@@ -957,7 +824,7 @@ func (s *standing) key() string {
 		}
 		_, _ = fmt.Fprintf(sum, "%q %q %q %v %v %v %v %q\x00", p.Path, p.from, p.at, p.Is, p.now, p.to, p.toMode, p.why)
 	}
-	_, _ = fmt.Fprintf(sum, "%q %q", s.inside, s.stays)
+	_, _ = fmt.Fprintf(sum, "%q", s.inside)
 	return hex.EncodeToString(sum.Sum(nil)[:8]) + "." + s.own.keyOf(s.ignored)
 }
 

@@ -2480,11 +2480,6 @@ msgstr "前置条件记录"
 msgid "副本"
 msgstr "副本"
 
-#. placeholder {0}: diff.stays
-#: src/components/chat/WorktreeDrawer.tsx
-msgid "副本先留着：{0}"
-msgstr "副本先留着：{0}"
-
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "副本已经丢掉。你的目录没有动。"
 msgstr "副本已经丢掉。你的目录没有动。"

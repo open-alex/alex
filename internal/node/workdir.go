@@ -82,7 +82,6 @@ type WorktreeDiff struct {
 	Clash []string          `json:"clash,omitempty"` // they do not go
 	Why   map[string]string `json:"why,omitempty"`   // each of those, in words
 	Less  []string          `json:"less,omitempty"`  // files of the owner's that are gone then
-	Stays string            `json:"stays,omitempty"` // why the copy is kept even once all of it is back
 	Key   string            `json:"key,omitempty"`   // to agree to all this
 
 	left   *remains // for AddLosses

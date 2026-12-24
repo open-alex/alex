@@ -2480,11 +2480,6 @@ msgstr "Preconditions record"
 msgid "副本"
 msgstr "Copy"
 
-#. placeholder {0}: diff.stays
-#: src/components/chat/WorktreeDrawer.tsx
-msgid "副本先留着：{0}"
-msgstr "The copy stays for now: {0}"
-
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "副本已经丢掉。你的目录没有动。"
 msgstr "The copy is gone. Your directory was not touched."

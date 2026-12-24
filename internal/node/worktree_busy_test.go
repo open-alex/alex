@@ -582,8 +582,8 @@ func TestADirectoryThatCannotComeBackIsNamed(t *testing.T) {
 // By force everything goes, but only what he was shown.
 func TestCleanByForceListsWhatGoes(t *testing.T) {
 	t.Parallel()
-	o := newOwnDir(t, withSub)
-	o.own("git -c protocol.file.allow=always submodule --quiet update --init; cd lib; git switch -qc mine; echo more > lib; git commit -qam more; cd ..; git add lib; git commit -qm one; echo b > b.txt; git add b.txt; git commit -qm two")
+	o := newOwnDir(t, "")
+	o.own("echo a > a.txt; git add a.txt; git commit -qm one; echo b > b.txt; git add b.txt; git commit -qm two; git init -q nested; cd nested; echo x > x; git add x; git commit -qm x")
 	o.own("echo edited > main.txt; echo n > 新的.txt; echo K=1 > .env")
 	see := func() WorktreeDiff {
 		t.Helper()
@@ -594,7 +594,7 @@ func TestCleanByForceListsWhatGoes(t *testing.T) {
 		return diff
 	}
 	diff := see()
-	if want := []string{"还没放回的改动：b.txt、lib、main.txt、新的.txt", "2 个提交还没有合并", "子模块 lib 里 1 个别处都没有的提交"}; !slices.Equal(diff.Losses, want) {
+	if want := []string{"还没放回的改动：a.txt、b.txt、main.txt、新的.txt、nested/", "2 个提交还没有合并"}; !slices.Equal(diff.Losses, want) {
 		t.Fatalf("lists %q, want %q", diff.Losses, want)
 	}
 	refused := func(agreed string, names ...string) {
@@ -608,7 +608,7 @@ func TestCleanByForceListsWhatGoes(t *testing.T) {
 	}
 	refused("", append(diff.Losses, ".env")...)
 	refused(diff.IgnoredKey, diff.Losses...)
-	for _, does := range []string{"echo edited again > main.txt", "echo K=22 > .env", "git add main.txt; git commit -qm three", "git commit -q --amend -m another", "cd lib; echo x > x; git add x; git commit -qm x"} {
+	for _, does := range []string{"echo edited again > main.txt", "echo K=22 > .env", "git add main.txt; git commit -qm three", "git commit -q --amend -m another", "echo y > nested/y"} {
 		key := see().LossesKey
 		o.own(does)
 		refused(key, "提交")

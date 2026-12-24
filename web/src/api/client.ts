@@ -463,8 +463,6 @@ export interface WorktreeDiffResponse {
   why?: Record<string, string>;
   /** Files of the owner's that are gone then. */
   less?: string[];
-  /** Why the copy is kept even with all of it put back. */
-  stays?: string;
   /** Agrees to all of this, as it was shown. */
   key?: string;
   clipped?: boolean;

@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -47,7 +46,6 @@ type turnNote struct {
 	Ignored []string               // files, and directories with all that is in them, Git did not look at
 	Dirs    []string               // directories with no file Git would keep
 	Rules   []byte                 // what the owner has Git ignore besides the .gitignore files
-	Inside  map[string]string      // repositories within this one
 	Left    map[string]fs.FileMode // as Modes, of the changed files after the turn
 }
 
@@ -79,7 +77,34 @@ var halfway = map[why]string{
 	whyUnmerged: say.Later("解决冲突"),
 }
 
+// special says what keeps a repository from being gone back in, or worked on in a copy.
+var special = map[why]string{
+	whyPartly:   say.Later("只检出或只下载了一部分文件（稀疏检出、部分克隆）"),
+	whyRewrites: say.Later("存取文件时会改写内容（Git LFS 或别的过滤器）"),
+	whyInside:   say.Later("里面有检出的子模块"),
+}
+
+// special looks for that. It is asked before a turn, and before there is a copy.
+func (g gitDir) special(ctx context.Context) (why, error) {
+	filters, err := g.filters(ctx)
+	repos, e := g.repositories(ctx)
+	switch {
+	case g.partly(ctx):
+		return whyPartly, nil
+	case errors.Join(err, e) != nil:
+		return "", errors.Join(err, e)
+	case filters || g.ruled(ctx):
+		return whyRewrites, nil
+	case len(repos) > 0:
+		return whyInside, nil
+	}
+	return "", nil
+}
+
 func (n turnNote) refusal() error {
+	if said := special[n.Why]; said != "" {
+		return say.Errorf("这个仓库%s，撤不了，请自己用 git", say.T(said))
+	}
 	switch n.Why {
 	case "":
 		return nil
@@ -87,12 +112,6 @@ func (n turnNote) refusal() error {
 		return say.Errorf("这一轮结束时的样子没能当场记下（设备断开过，或者文件太多来不及），后来的改动分不清是谁的，所以不能自动撤销")
 	case whyShared:
 		return say.Errorf("这一轮进行时，别的对话也在这个目录里做事，分不清是谁改的，所以不能自动撤销")
-	case whyInside:
-		return say.Errorf("这一轮动了里面的子模块，不能自动撤销")
-	case whyRewrites:
-		return say.Errorf("这个仓库存取文件时会改写内容（例如 Git LFS），没有原样的记录，不能自动撤销")
-	case whyPartly:
-		return say.Errorf("这个仓库只检出或只下载了一部分文件（稀疏检出、部分克隆），不能自动撤销")
 	case whyOldGit:
 		return say.Errorf("这台设备的 Git 太旧，记不下原样的文件，不能自动撤销")
 	case whyOldAlex:
@@ -146,30 +165,17 @@ func (g gitDir) midway(ctx context.Context) (string, error) {
 // on the way in. Where that cannot be had, the look is an ordinary one.
 func asTheyAre(ctx context.Context, root string) (gitDir, turnNote) {
 	g := gitDir{root: root}
-	empty, err := g.run(ctx, "hash-object", "-t", "tree", "/dev/null")
+	why, err := g.special(ctx)
 	if err != nil {
 		return g, turnNote{Why: whyUnknown}
-	}
-	if _, err := g.run(ctx, "--attr-source="+empty, "version"); err != nil {
-		return g, turnNote{Why: whyOldGit}
-	}
-	if g.partly(ctx) {
-		return g, turnNote{Why: whyPartly}
-	}
-	filters, err := g.filters(ctx)
-	if err != nil || filters || g.ruled(ctx) {
-		return g, turnNote{Why: whyRewrites}
-	}
-	names, err := g.names(ctx)
-	if err != nil {
-		Log.Printf("cannot tell how names work in %s: %v", root, err)
-		return g, turnNote{Why: whyUnknown}
+	} else if why != "" {
+		return g, turnNote{Why: why}
 	}
 	if err := g.steady(ctx); err != nil {
 		Log.Printf("the disk of %s is not fit to undo anything on: %v", root, err)
 		return g, turnNote{Why: whyDisk}
 	}
-	n := turnNote{Exact: empty, Names: names}
+	n := lookAt(ctx, root)
 	return n.dir(root), n
 }
 
@@ -292,14 +298,13 @@ func (n *turnNote) look(ctx context.Context, g gitDir) error {
 	}
 	n.Modes = map[string]fs.FileMode{}
 	seen := map[string]bool{".": true}
-	var repos []string
 	for _, line := range files {
 		about, name, _ := strings.Cut(line, "\t")
 		mode, _, _ := strings.Cut(about, " ")
-		if mode == gitlink {
-			repos = append(repos, name)
-		} else if err := n.mode(n.Modes, g.root, name, defaultModes[mode]); err != nil {
-			return err
+		if mode != gitlink {
+			if err := n.mode(n.Modes, g.root, name, defaultModes[mode]); err != nil {
+				return err
+			}
 		}
 		for dir := path.Dir(name); !seen[dir]; dir = path.Dir(dir) {
 			seen[dir] = true
@@ -307,9 +312,6 @@ func (n *turnNote) look(ctx context.Context, g gitDir) error {
 				return err
 			}
 		}
-	}
-	if n.Inside, err = inside(ctx, g.root, repos); err != nil {
-		return err
 	}
 	if n.Dirs, err = g.list(ctx, "ls-files", "-o", "--exclude-standard", "--directory", "-z"); err != nil {
 		return err
@@ -373,42 +375,6 @@ func (g gitDir) rules(ctx context.Context) ([]byte, error) {
 	return all, nil
 }
 
-// inside tells the state of the repositories within this one. A snapshot knows
-// only which commit they are at.
-func inside(ctx context.Context, root string, repos []string) (map[string]string, error) {
-	states := map[string]string{}
-	for _, name := range repos {
-		g := gitDir{root: filepath.Join(root, name)}
-		if _, err := os.Lstat(filepath.Join(g.root, ".git")); err != nil {
-			states[name] = ""
-			continue
-		}
-		index, err := g.run(ctx, "rev-parse", "--path-format=absolute", "--git-path", "index")
-		if err != nil {
-			return nil, err
-		}
-		live, done, err := g.live(ctx, index, "HEAD")
-		if err != nil {
-			return nil, err
-		}
-		tree, err := live.now(ctx)
-		links, e := live.links(ctx)
-		done()
-		if err := errors.Join(err, e); err != nil {
-			return nil, err
-		}
-		states[name] = g.head(ctx) + " " + tree
-		deeper, err := inside(ctx, g.root, links)
-		if err != nil {
-			return nil, err
-		}
-		for sub, state := range deeper {
-			states[name+"/"+sub] = state
-		}
-	}
-	return states, nil
-}
-
 // links lists the repositories in the index.
 func (g gitDir) links(ctx context.Context) (names []string, err error) {
 	files, err := g.list(ctx, "ls-files", "-s", "-z")
@@ -422,18 +388,6 @@ func (g gitDir) links(ctx context.Context) (names []string, err error) {
 
 // leave completes the note once the turn is over.
 func (n *turnNote) leave(ctx context.Context, g gitDir, c turnChanges) error {
-	links, err := g.links(ctx)
-	if err != nil {
-		return err
-	}
-	now, err := inside(ctx, g.root, links)
-	if err != nil {
-		return err
-	}
-	if !maps.Equal(now, n.Inside) {
-		n.Why = whyInside
-		return nil
-	}
 	changed, err := g.changed(ctx, c.before, c.after)
 	if err != nil {
 		return err

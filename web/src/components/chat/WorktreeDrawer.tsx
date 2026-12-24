@@ -329,7 +329,7 @@ export function WorktreeDrawer({
   const cancel = () => setConfirmAction(null);
   const clash = diff?.clash ?? [], less = diff?.less ?? [];
   const nothingFits = clash.length > 0 && (diff?.goes ?? (diff?.files.length ?? 0) - clash.length) === 0;
-  const copyGoes = clash.length === 0 && !diff?.stays;
+  const copyGoes = clash.length === 0;
   const goesWithIt = !!diff?.ignored?.length && <Names label={t`Git 忽略的这些不在改动里，会跟着副本一起删掉：`} names={diff.ignored} />;
   const confirmation =
     confirmAction === "merge" ? (
@@ -351,7 +351,6 @@ export function WorktreeDrawer({
         {!!diff?.both?.length && <Names label={t`你的目录里也改过，改的不是同一处，会合到一起：`} names={diff.both} />}
         {clash.length > 0 && <Names label={t`这些不放，你的文件不动，副本也先留着：`} names={clash.map((name) => diff?.why?.[name] ? t`${name}：${diff.why[name]}` : name)} />}
         {clash.length > 0 && <div>{t`可以在这条对话里让它处理好，再放一次。`}</div>}
-        {!clash.length && !!diff?.stays && <div>{t`副本先留着：${diff.stays}`}</div>}
         {copyGoes && !keepDir && goesWithIt}
       </Confirm>
     ) : confirmAction === "clean" ? (

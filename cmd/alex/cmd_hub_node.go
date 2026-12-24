@@ -860,7 +860,7 @@ func runWorktreeCmd(ctx context.Context, cfg appConfig, args []string) error {
 		if len(diff.Less) > 0 {
 			fmt.Printf("removes from %s: %s\n", rec.RepoRoot, strings.Join(diff.Less, ", "))
 		}
-		goes := len(diff.Clash) == 0 && diff.Stays == "" && len(diff.Ignored) > 0
+		goes := len(diff.Clash) == 0 && len(diff.Ignored) > 0
 		if goes {
 			fmt.Printf("goes with the worktree, ignored by Git: %s\n", strings.Join(diff.Ignored, ", "))
 		}

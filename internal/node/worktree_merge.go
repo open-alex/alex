@@ -97,44 +97,6 @@ func (rec WorktreeRecord) quietIn(ctx context.Context, journal, dir string) erro
 	return nil
 }
 
-// marked lists the files that are there and Git was told to take no notice of.
-func (g gitDir) marked(ctx context.Context) (there []string, err error) {
-	files, err := g.list(ctx, "ls-files", "-v", "-z")
-	for _, line := range files {
-		tag, name, _ := strings.Cut(line, " ")
-		out := tag == "S" || tag == "s"
-		if !out && tag == strings.ToUpper(tag) {
-			continue
-		}
-		if _, err := os.Lstat(filepath.Join(g.root, name)); !out || err == nil {
-			there = append(there, name)
-		}
-	}
-	return there, err
-}
-
-// hidden finds files that have changed, where Git was told to take no notice.
-func (g gitDir) hidden(ctx context.Context) ([]string, error) {
-	marked, err := g.marked(ctx)
-	if err != nil || len(marked) == 0 {
-		return nil, err
-	}
-	index, err := g.run(ctx, "rev-parse", "--path-format=absolute", "--git-path", "index")
-	if err != nil {
-		return nil, err
-	}
-	live, done, err := g.live(ctx, index, "")
-	if err != nil {
-		return nil, err
-	}
-	defer done()
-	if err := live.unmark(ctx); err != nil {
-		return nil, err
-	}
-	changed, err := live.list(ctx, "diff", "--name-only", "-z", "--no-ext-diff", "--ignore-submodules=none")
-	return slices.DeleteFunc(changed, func(name string) bool { return !slices.Contains(marked, name) }), err
-}
-
 // AddLosses lists what goes with the directory of a session: what Git ignores,
 // which is in no diff, and what only a clean-up by force takes along.
 func (out *WorktreeDiff) AddLosses(ctx context.Context) error {
@@ -151,10 +113,7 @@ func (out *WorktreeDiff) AddLosses(ctx context.Context) error {
 
 // remains is what a copy has and neither the owner's directory nor a branch, and
 // what Git ignores there.
-type remains struct {
-	files, ignored []string
-	alone          nowhereElse
-}
+type remains struct{ files, ignored []string }
 
 // only finds what remains of it. Some of that it finds even where the rest cannot
 // be told.
@@ -162,19 +121,16 @@ func (rec WorktreeRecord) only(ctx context.Context) (r remains, err error) {
 	own := gitDir{root: rec.WorktreePath}
 	s, done, err := rec.stands(ctx)
 	if err != nil {
-		var more, most error
-		r.ignored, more = own.ignoredWithin(ctx)
-		if r.alone, most = rec.nowhereElse(ctx, false); most != nil && most.Error() == err.Error() {
-			most = nil
-		}
-		return r, errors.Join(err, more, most)
+		var more error
+		r.ignored, more = own.ignored(ctx)
+		return r, errors.Join(err, more)
 	}
 	defer done()
 	return s.remains(ctx)
 }
 
 func (s *standing) remains(ctx context.Context) (remains, error) {
-	r := remains{files: s.left(), ignored: s.ignored, alone: s.alone}
+	r := remains{files: s.left(), ignored: s.ignored}
 	if apart, err := (gitDir{root: s.own.root}).run(ctx, "rev-list", "--count", "HEAD", "--not", "--branches", "--tags", "--remotes"); err == nil && apart == "0" {
 		loose, err := s.own.changed(ctx, "HEAD", s.tree)
 		if err != nil {
@@ -207,8 +163,7 @@ func (rec WorktreeRecord) losses(ctx context.Context, r remains, unsure error) (
 	if blind(err); err == nil && commits != "0" {
 		said = append(said, say.T("%s 个提交还没有合并", commits))
 	}
-	said = append(said, r.alone.said...)
-	sum := sha256.Sum256([]byte(strings.Join(append(said, g.head(ctx), g.keyOf(slices.Concat(r.files, r.alone.names, r.ignored))), "\x00")))
+	sum := sha256.Sum256([]byte(strings.Join(append(said, g.head(ctx), g.keyOf(slices.Concat(r.files, r.ignored))), "\x00")))
 	return said, hex.EncodeToString(sum[:8])
 }
 
@@ -245,24 +200,6 @@ func (g gitDir) keyOf(names []string) string {
 	return hex.EncodeToString(sum.Sum(nil)[:8])
 }
 
-func (g gitDir) ignoredWithin(ctx context.Context) ([]string, error) {
-	names, err := g.ignored(ctx)
-	if err != nil {
-		return nil, err
-	}
-	repos, err := g.repositories(ctx)
-	for _, name := range repos {
-		deeper, e := gitDir{root: filepath.Join(g.root, name)}.ignoredWithin(ctx)
-		if e != nil {
-			return nil, e
-		}
-		for _, d := range deeper {
-			names = append(names, name+"/"+d)
-		}
-	}
-	return names, err
-}
-
 // repositories are those within this one that are checked out.
 func (g gitDir) repositories(ctx context.Context) ([]string, error) {
 	names, err := g.links(ctx)
@@ -274,79 +211,6 @@ func (g gitDir) repositories(ctx context.Context) ([]string, error) {
 
 func notAgreed(ignored []string) error {
 	return say.Errorf("目录里还有 Git 忽略的 %s，会跟着目录一起删掉。请重新看过再确认，或者保留目录", someFiles(ignored))
-}
-
-// nowhereElse is what only a copy has and what would not go along with its files, in
-// words and by the names of what it is in.
-type nowhereElse struct{ said, names []string }
-
-// nowhereElse finds that. A copy with no record of its own goes by what Git says of its
-// files, and Git does not say what a filter has kept from it.
-func (rec WorktreeRecord) nowhereElse(ctx context.Context, record bool) (a nowhereElse, err error) {
-	own := gitDir{root: rec.WorktreePath}
-	if a, err = stranded(ctx, own, rec.RepoRoot); err != nil || record {
-		return a, err
-	}
-	other, err := own.filters(ctx, "lfs")
-	if other {
-		a.said = append(a.said, keptByFilter(own.root))
-	}
-	return a, err
-}
-
-func keptByFilter(where string) string {
-	return say.T("%s 用了 Git LFS 以外的过滤器，里面可能有没存进 Git 的内容", where)
-}
-
-// stranded tells what only a repository within this one has. elsewhere is where
-// the same one is in the owner's checkout.
-func stranded(ctx context.Context, own gitDir, elsewhere string) (a nowhereElse, err error) {
-	repos, err := own.repositories(ctx)
-	for _, name := range repos {
-		sub, theirs := gitDir{root: filepath.Join(own.root, name)}, gitDir{root: filepath.Join(elsewhere, name)}
-		var said []string
-		files, err := sub.uncommitted(ctx)
-		if err != nil {
-			return a, err
-		} else if len(files) > 0 {
-			said = append(said, say.T("子模块 %s 里没提交的改动：%s", name, someFiles(files)))
-		}
-		hidden, err := sub.hidden(ctx)
-		if err != nil {
-			return a, err
-		} else if len(hidden) > 0 {
-			said = append(said, say.T("子模块 %s 里 Git 被设成不看的改动：%s", name, someFiles(hidden)))
-		}
-		if other, err := sub.filters(ctx, "lfs"); err != nil {
-			return a, err
-		} else if other {
-			said = append(said, keptByFilter(name))
-		}
-		tips, err := sub.run(ctx, "for-each-ref", "--format=%(objectname)", "refs/heads", "refs/stash")
-		if err != nil {
-			return a, err
-		}
-		apart, err := sub.run(ctx, slices.Concat([]string{"rev-list"}, strings.Fields(tips), []string{sub.head(ctx), "--not", "--remotes"})...)
-		if err != nil {
-			return a, err
-		}
-		commits := strings.Fields(apart)
-		if _, err := os.Lstat(filepath.Join(theirs.root, ".git")); err == nil && len(commits) > 0 {
-			have, _, _ := theirs.read(ctx, 256<<20, "rev-list", "--all", "HEAD")
-			commits = slices.DeleteFunc(commits, func(commit string) bool { return bytes.Contains(have, []byte(commit)) })
-		}
-		if len(commits) > 0 {
-			said = append(said, say.T("子模块 %s 里 %d 个别处都没有的提交", name, len(commits)))
-		}
-		deeper, err := stranded(ctx, sub, theirs.root)
-		if err != nil {
-			return a, err
-		}
-		if said = append(said, deeper.said...); len(said) > 0 {
-			a.said, a.names = append(a.said, said...), append(a.names, name)
-		}
-	}
-	return a, err
 }
 
 func absent(err error) bool {
@@ -450,7 +314,6 @@ func MergeWorktree(ctx context.Context, rec WorktreeRecord, keep bool, seen stri
 // done does away with a copy if the owner has all of it by now, or says why it stays.
 func (rec WorktreeRecord) done(ctx context.Context, s *standing, commits int, itsGit, before string, res *WorktreeMergeResult) {
 	if !s.lets() {
-		res.Problem = s.stays
 		return
 	}
 	if rec.hook != nil {

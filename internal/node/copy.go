@@ -45,6 +45,11 @@ const (
 // newCopy gives a conversation a directory of its own that begins as the owner's
 // is right now, not as it was last committed.
 func newCopy(ctx context.Context, root, dir string) error {
+	if why, err := (gitDir{root: root}).special(ctx); err != nil {
+		return err
+	} else if why != "" {
+		return say.Errorf("%s 这个仓库%s，副本里的改动会放不回来，所以没有另开副本。不勾「在副本里改」，或者等这个目录里的另一件做完再说", root, say.T(special[why]))
+	}
 	look := lookAt(ctx, root)
 	g := look.dir(root)
 	head := g.head(ctx)
@@ -65,23 +70,15 @@ func newCopy(ctx context.Context, root, dir string) error {
 		return err
 	}
 	g.index = filepath.Join(tmp, "index")
-	if err = copyIndex(own, g.index); err == nil {
-		err = g.unmark(ctx)
-	}
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err = copyIndex(own, g.index); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	tree, err := g.now(ctx)
 	message := "alex copy"
 	if look.Exact != "" && err == nil {
 		message = exactCopy
-		// Not what Git made of the files when they were staged. With a filter that
-		// may be a few words in the place of many gigabytes, and has to do.
-		var filters bool
-		if filters, err = (gitDir{root: root}).filters(ctx); err == nil && !filters {
-			if _, err = g.run(ctx, "add", "--renormalize", "--", "."); err == nil {
-				tree, err = g.run(ctx, "write-tree")
-			}
+		if _, err = g.run(ctx, "add", "--renormalize", "--", "."); err == nil { // not what Git made of the files when they were staged
+			tree, err = g.run(ctx, "write-tree")
 		}
 	}
 	if err != nil {
@@ -196,23 +193,22 @@ func lookAt(ctx context.Context, root string) turnNote {
 	g := gitDir{root: root}
 	empty, err := g.run(ctx, "hash-object", "-t", "tree", "/dev/null")
 	if err != nil {
-		return turnNote{}
+		return turnNote{Why: whyUnknown}
 	}
-	if _, err := g.run(ctx, "--attr-source="+empty, "version"); err != nil || g.ruled(ctx) {
-		return turnNote{}
+	if _, err := g.run(ctx, "--attr-source="+empty, "version"); err != nil {
+		return turnNote{Why: whyOldGit}
 	}
-	names, _ := g.names(ctx)
+	names, err := g.names(ctx)
+	if err != nil {
+		Log.Printf("cannot tell how names work in %s: %v", root, err)
+		return turnNote{Why: whyUnknown}
+	}
 	return turnNote{Exact: empty, Names: names}
 }
 
-// filters tells whether Git is told to pass any of the files through a filter besides
-// those.
-func (g gitDir) filters(ctx context.Context, besides ...string) (bool, error) {
-	args := []string{"ls-files", "-co", "--exclude-standard", "--", ":(exclude,attr:!filter)", ":(exclude,attr:-filter)"}
-	for _, name := range besides {
-		args = append(args, ":(exclude,attr:filter="+name+")")
-	}
-	some, _, err := g.read(ctx, 1, args...)
+// filters tells whether Git is told to pass any of the files through a filter.
+func (g gitDir) filters(ctx context.Context) (bool, error) {
+	some, _, err := g.read(ctx, 1, "ls-files", "-co", "--exclude-standard", "--", ":(exclude,attr:!filter)", ":(exclude,attr:-filter)")
 	return len(some) > 0, err
 }
 
@@ -287,39 +283,6 @@ func (rec WorktreeRecord) takesBack(ctx context.Context, files []undoFile) (some
 	return true, rec.gives(ctx, b, repo, tree, "")
 }
 
-// exactly puts what files hold, byte for byte, in the place of what Git takes
-// them to hold. It goes by the age of a file it knows, and a filter may have left
-// out part of it on the way in.
-func (g gitDir) exactly(ctx context.Context, files []Change, are []entry) error {
-	var names strings.Builder
-	var at []int
-	for i, c := range files {
-		if defaultModes[are[i].Mode] != 0 && !strings.Contains(c.Path, "\n") {
-			names.WriteString(c.Path + "\n")
-			at = append(at, i)
-		}
-	}
-	if len(at) == 0 {
-		return nil
-	}
-	cmd := g.command(ctx, "hash-object", "-w", "--no-filters", "--stdin-paths")
-	cmd.Stdin = strings.NewReader(names.String())
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
-	if err != nil {
-		return fmt.Errorf("git hash-object: %w: %s", err, bytes.TrimSpace(stderr.Bytes()))
-	}
-	blobs := strings.Fields(string(out))
-	if len(blobs) != len(at) {
-		return fmt.Errorf("git hash-object read %d of %d files", len(blobs), len(at))
-	}
-	for k, i := range at {
-		are[i].Blob = blobs[k]
-	}
-	return nil
-}
-
 // with is a tree in which some files are as one side of the changes has them.
 func (g gitDir) with(ctx context.Context, tree string, changes []Change, side func(Change) entry) (string, error) {
 	tmp, err := os.MkdirTemp("", "alex-tree-*")
@@ -370,7 +333,7 @@ func (s *standing) showCopy(ctx context.Context, out *WorktreeDiff) error {
 	out.Clash, out.Why = s.clash()
 	all, both, less := s.going()
 	out.Goes, out.Both, out.Less = len(all), both, less
-	out.Stays, out.Key = s.stays, s.key()
+	out.Key = s.key()
 	out.Ignored, out.IgnoredKey = s.ignored, s.own.keyOf(s.ignored)
 	from, err := s.start, error(nil)
 	if s.given != s.start {
@@ -389,7 +352,7 @@ func (s *standing) showCopy(ctx context.Context, out *WorktreeDiff) error {
 // work is what the conversation has made of some files, as Git has them.
 func (s *standing) work(of func(*piece) bool) (work []Change) {
 	for _, p := range s.pieces {
-		c := Change{Path: p.Path, Was: p.Was, Is: p.shown}
+		c := Change{Path: p.Path, Was: p.Was, Is: p.Is}
 		if !of(p) {
 			continue
 		} else if p.from != "" {

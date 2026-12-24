@@ -64,7 +64,6 @@ type worktreeDiffResp struct {
 	Clash        []string                `json:"clash,omitempty"`
 	Why          map[string]string       `json:"why,omitempty"`
 	Less         []string                `json:"less,omitempty"`
-	Stays        string                  `json:"stays,omitempty"`
 	Key          string                  `json:"key,omitempty"`
 }
 
@@ -250,7 +249,6 @@ func (h *Hub) HandleSessionWorktreeDiff(w http.ResponseWriter, r *http.Request, 
 		Clash:        diff.Clash,
 		Why:          diff.Why,
 		Less:         diff.Less,
-		Stays:        diff.Stays,
 		Key:          diff.Key,
 	})
 }

@@ -74,7 +74,6 @@ const commitAll = "git add -A; git -c user.name=t -c user.email=t@t commit -qm m
 // that nothing else would have it once the undo had taken it away.
 func TestUndoKeepsWhatWasThereBeforeTheTurn(t *testing.T) {
 	t.Parallel()
-	const sub = "git init -q sub; (cd sub; echo '*.key' > .gitignore; git add .gitignore; git -c user.name=t -c user.email=t@t commit -qm s); git add sub 2>/dev/null; git -c user.name=t -c user.email=t@t commit -qm sub; echo SUB > sub/a.key; "
 	const ignoring = "printf '*.key\\n/data/\\nbuild/\\n' > .gitignore; " + commitAll
 	for name, c := range map[string]struct {
 		first, script string
@@ -87,7 +86,6 @@ func TestUndoKeepsWhatWasThereBeforeTheTurn(t *testing.T) {
 		"one file out of a directory Git ignored":          {first: ignoring + "mkdir build; echo BIN > build/out.bin", script: "mkdir release; mv build/out.bin release/"},
 		"a file Git ignored, copied and then removed":      {first: ignoring + "echo SECRET > prod.key", script: "cp prod.key key.txt; rm prod.key"},
 		"a file from outside, copied and then removed":     {script: "cp $OUT/report.pdf .; rm $OUT/report.pdf"},
-		"a file Git ignored in a repository inside":        {first: sub, script: "mv sub/a.key key.txt"},
 		"a newer one from outside in place of a file":      {script: "mv $OUT/report.pdf 账单.md"},
 		"a newer one of those Git ignored, in its place":   {first: ignoring + "echo SECRET > prod.key", script: "mv prod.key 账单.md; echo x > new.txt"},
 		"files from another disk":                          {script: "mv $OUT/report.pdf $OUT/photos .", elsewhere: true},

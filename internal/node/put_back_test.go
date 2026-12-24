@@ -186,7 +186,7 @@ func TestPutBackPastAnotherRepository(t *testing.T) {
 	const inner = "git init -q inner; (cd inner; echo z > z; git add -A; " + identity + "git commit -qm in)"
 	sub := t.TempDir()
 	sh(t, sub, "git init -q sub; cd sub; echo 1 > s; git add -A; "+identity+"git commit -qm one; echo 2 > s; git commit -qam two")
-	withSub := "git -c protocol.file.allow=always submodule --quiet add '" + sub + "/sub' sub; " + identity + "git commit -qm sub -- .gitmodules sub; "
+	withSub := "git -c protocol.file.allow=always submodule --quiet add '" + sub + "/sub' sub; " + identity + "git commit -qm sub -- .gitmodules sub; git submodule --quiet deinit -f sub; "
 	for name, c := range map[string]struct {
 		first, turn string
 		left        []string
@@ -195,11 +195,11 @@ func TestPutBackPastAnotherRepository(t *testing.T) {
 		"and its place is gone":                   {first: inner, turn: "rmdir inner"},
 		"one with no commit yet":                  {first: "git init -q inner; echo z > inner/z"},
 		"a worktree of an executor":               {first: "git worktree add -q --detach .claude/worktrees/a HEAD"},
-		"a submodule at another commit":           {first: withSub + "cd sub; git checkout -q HEAD^"},
-		"the conversation writes in its place":    {first: inner, turn: "echo x > inner/x", left: []string{"inner/x"}},
+		"a submodule that is not checked out":     {first: withSub, turn: "ls sub"},
+		"the conversation checks it out":          {first: withSub, turn: "git -c protocol.file.allow=always submodule --quiet update --init", left: []string{"sub/"}},
+		"the conversation writes in its place":    {first: inner, turn: "echo x > inner/x", left: []string{"inner/"}},
 		"it makes one":                            {turn: "git init -q nest; cd nest; echo x > x; git add x; " + identity + "git commit -qm x; cd ..", left: []string{"nest/"}},
 		"it makes one, and commits nothing there": {turn: "mkdir deep; git init -q deep/nest; echo x > deep/nest/x", left: []string{"deep/nest/"}},
-		"it moves the submodule on":               {first: withSub + "cd sub; git checkout -q HEAD^", turn: "git -c protocol.file.allow=always submodule --quiet update --init", left: []string{"sub"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -410,33 +410,6 @@ func TestWhatDiedHalfWayIsSaid(t *testing.T) {
 	}
 }
 
-// Files Git was told to take no notice of, and those outside of what is checked out.
-func TestPutBackOfWhatGitLeavesOut(t *testing.T) {
-	t.Parallel()
-	const lines = "a\nb\nc\nd\ne\nf\ng\n"
-	for _, flag := range []string{"--skip-worktree", "--assume-unchanged"} {
-		t.Run(flag, func(t *testing.T) {
-			t.Parallel()
-			r, git, _ := newCopyRig(t)
-			put(t, r.repo, "conf.json", lines)
-			git("add", "conf.json")
-			git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "conf")
-			git("update-index", flag, "conf.json")
-			put(t, r.repo, "conf.json", strings.Replace(lines, "g", "LOCAL", 1))
-			r.turn("cat conf.json > seen; sed s/a/A/ conf.json > x; mv x conf.json", auto)
-			res := r.wantBack("conf.json", "seen")
-			if !res.Cleaned || len(res.Both) > 0 {
-				t.Fatalf("%+v", res)
-			}
-			r.wantText("seen", "a\nb\nc\nd\ne\nf\nLOCAL\n") // the copy begins with what he has, not with what Git has
-			r.wantText("conf.json", "A\nb\nc\nd\ne\nf\nLOCAL\n")
-			if state := git("ls-files", "-v", "conf.json"); strings.HasPrefix(state, "H") {
-				t.Fatalf("Git takes notice of it now: %s", state)
-			}
-		})
-	}
-}
-
 // A turn that only looks goes by the copy too, whichever session it is.
 func TestATurnThatOnlyLooksKeepsTheCopy(t *testing.T) {
 	t.Parallel()
@@ -509,23 +482,6 @@ func TestPutBackOnAFullDisk(t *testing.T) {
 		t.Fatalf("%+v", res)
 	}
 	r.wantText("a.txt", "the owner's now\nbase\nmore\n")
-}
-
-// With the rules gone Git takes a file that nobody has touched for another one, but
-// only while it is as new as the index. What the owner has agreed to stays the same.
-func TestPutBackIsAgreedToByWhatItDoes(t *testing.T) {
-	t.Parallel()
-	const indexOf = ` "$(git rev-parse --git-path index)"`
-	o := newOwnDir(t, "git config filter.lfs.clean 'tr a-z n-za-m'; git config filter.lfs.smudge 'tr a-z n-za-m'; echo '*.bin filter=lfs' > .gitattributes; echo b > b.bin; ")
-	o.own("rm .gitattributes; echo c > c; touch -t 202001010000" + indexOf)
-	diff, err := DiffWorktree(t.Context(), o.WorktreeRecord)
-	if err != nil {
-		t.Fatal(err)
-	}
-	o.own("touch -t 203601010000" + indexOf)
-	if res, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, diff.Key); err != nil || !res.Cleaned || !slices.Equal(res.Files, []string{".gitattributes", "c"}) {
-		t.Fatalf("%+v, %v", res, err)
-	}
 }
 
 // Git goes by the time of a file it has read. What a conversation has staged may
