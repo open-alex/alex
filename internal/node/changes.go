@@ -70,9 +70,6 @@ func enter(ctx context.Context, dirs ...string) (string, func(), error) {
 		if !isDir(dir) {
 			continue
 		}
-		if err := mend(ctx, dir, false); err != nil {
-			Log.Printf("something in %s is still half done: %v", dir, err)
-		}
 		release, err := gitDir{root: dir}.hold(ctx, syscall.LOCK_SH)
 		switch {
 		case err == nil && isDir(dir):

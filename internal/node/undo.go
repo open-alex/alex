@@ -7,8 +7,6 @@ import (
 	"context"
 	"crypto/sha1"
 	"crypto/sha256"
-	"database/sql"
-	"encoding/gob"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -72,10 +70,7 @@ func markOf(info fs.FileInfo) mark {
 	return m
 }
 
-// lasting leaves out the number of the disk, which may be another one after a restart.
-func (m mark) lasting() mark { m.Dev = 0; return m }
-
-// undoState is all it takes to finish an undo that broke off, or to go back.
+// undoState is what an undo is to do, and all it takes to go back.
 type undoState struct {
 	Files  []undoFile
 	Way    int      // so many of them, the first ones, make way for the others
@@ -85,7 +80,6 @@ type undoState struct {
 	Staged []Change // what to put in the index, from Is to Was
 	Aside  string   // the directory that gets the files as they were before the undo, by their names
 	Size   int64    // of those
-	Done   bool     // with the files; the index is left
 }
 
 // undoTurn puts the files back that the last turn changed, if all of them are
@@ -94,14 +88,14 @@ type undoState struct {
 func (d *Daemon) undoTurn(ctx context.Context, q protocol.TurnUndoRequest) (out protocol.TurnUndone, err error) {
 	sid := q.SessionID
 	if c, err := d.journal.changes(ctx, sid); err == nil && isDir(c.root) {
+		if err := (gitDir{root: c.root}).brokeOff(ctx); err != nil {
+			return out, err
+		}
 		release, err := gitDir{root: c.root}.hold(ctx, syscall.LOCK_EX)
 		if err != nil {
 			return out, err
 		}
 		defer release()
-		if err := settlePutBacks(ctx, c.root, true); err != nil {
-			return out, err
-		}
 	}
 	c, own, running, err := d.lastTurn(ctx, sid)
 	switch {
@@ -126,45 +120,18 @@ func (d *Daemon) undoTurn(ctx context.Context, q protocol.TurnUndoRequest) (out 
 	if err := n.refusal(); err != nil {
 		return out, err
 	}
-	u := undo{undoState: n.Undo, Daemon: d, sid: sid, c: c, n: n, g: n.dir(c.root), hook: d.onUndo}
+	u := undo{Daemon: d, sid: sid, c: c, n: n, g: n.dir(c.root), hook: d.onUndo}
 	out.Turn, out.Dir = c.after, c.root
-	if n.Undo != nil {
-		out.Stuck = u.settle(ctx)
+	if out.Kept, err = u.plan(ctx); err != nil {
+		return out, err
 	}
-	switch {
-	case q.Leave && len(out.Stuck) == 0:
-		out.Done = true
-		return out, nil
-	case len(out.Stuck) == 0:
-	case q.Turn == "":
-		out.Aside = u.Aside
-		return out, nil
-	case q.Leave:
-		u.n.Undo, out.Aside, out.Done = nil, u.Aside, true
-		return out, u.keep(context.WithoutCancel(ctx))
-	default:
-		return out, u.stuck(out.Stuck)
-	}
-	if u.undoState == nil || !u.Done {
-		if out.Kept, err = u.plan(ctx); err != nil {
-			return out, err
-		}
-	}
-	out.Index, out.Committed = u.Done, u.committed
-	if u.Done {
-		for _, s := range u.Staged {
-			out.Back = append(out.Back, s.Path)
-		}
-	} else {
-		for _, f := range u.Files {
-			if f.Was.Blob == "" {
-				out.Removed = append(out.Removed, f.Path)
-			} else {
-				out.Back = append(out.Back, f.Path)
-			}
-		}
-	}
+	out.Committed = u.committed
 	for _, f := range u.Files {
+		if f.Was.Blob == "" {
+			out.Removed = append(out.Removed, f.Path)
+		} else {
+			out.Back = append(out.Back, f.Path)
+		}
 		if f.Is.Blob != "" {
 			out.AsideFiles++
 		}
@@ -177,27 +144,27 @@ func (d *Daemon) undoTurn(ctx context.Context, q protocol.TurnUndoRequest) (out 
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
 	defer cancel()
 	inCopy := false // all of it, still
-	if !u.Done {
-		if err := u.files(ctx); err != nil {
-			return out, err
-		}
-		out.Aside = u.Aside
-		if own.WorktreePath != "" && own.RepoRoot == c.root {
-			if inCopy, err = own.takesBack(ctx, u.Files); err != nil {
-				Log.Printf("%q may take what was undone of %s for the owner's own changes: %v", d.cfg.NodeName, sid, err)
-			}
+	if err := u.files(ctx); err != nil {
+		return out, err
+	}
+	out.Aside = u.Aside
+	if own.WorktreePath != "" && own.RepoRoot == c.root {
+		if inCopy, err = own.takesBack(ctx, u.Files); err != nil {
+			Log.Printf("%q may take what was undone of %s for the owner's own changes: %v", d.cfg.NodeName, sid, err)
 		}
 	}
-	if err := u.index(ctx); err != nil {
-		return out, say.Errorf("文件都已经改回来，只是暂存区里还留着这一轮的内容（%s）。再撤销一次就只清暂存区", trouble(err))
-	}
+	staged := u.index(ctx)
 	if err := d.tookBack(ctx, sid, u.g, u.Files); err != nil {
 		Log.Printf("%q still shows what was undone of %s: %v", d.cfg.NodeName, sid, err)
 	}
 	_, err = d.journal.db.ExecContext(ctx, `UPDATE turn_changes SET before_commit='', after_commit='' WHERE session_id=? AND after_commit=?`, string(sid), c.after)
-	if out.Done = err == nil; out.Done && !out.Index && !inCopy {
+	if err == nil && !inCopy {
 		_, _ = d.journal.db.ExecContext(ctx, `INSERT OR REPLACE INTO files_since(session_id, what) VALUES(?, ?)`, string(sid), turnUndone)
 	}
+	if staged != nil {
+		err = say.Errorf("文件都已经改回来，只是暂存区里还留着这一轮的内容（%s）。要清掉，就在 %s 里对这些文件运行 git restore --staged", trouble(staged), c.root)
+	}
+	out.Done = err == nil
 	return out, err
 }
 
@@ -211,16 +178,8 @@ type undo struct {
 	g         gitDir
 	committed bool // the turn's changes are in a commit, which stays
 
-	file string // what keeps how far it got, if it brings back a copy and undoes no turn
+	puts bool // it brings back a copy and undoes no turn
 	hook func(step string, i int) error
-}
-
-// keep takes down how far it got.
-func (u *undo) keep(ctx context.Context) error {
-	if u.file != "" {
-		return u.save()
-	}
-	return u.journal.keep(ctx, u.sid, u.n)
 }
 
 // refusals gathers why a file cannot be put back, and which ones.
@@ -702,7 +661,7 @@ func (u *undo) staged(ctx context.Context, own gitDir, index string, refused ref
 
 // files puts them back, or leaves all of them as they are.
 func (u *undo) files(ctx context.Context) error {
-	if u.file == "" { // each of them is just what the snapshot after the turn holds
+	if !u.puts { // each of them is just what the snapshot after the turn holds
 		if _, err := u.g.run(ctx, "update-ref", fmt.Sprintf("%s%s-%.10s", undoneRef, sanitizeRefSegment(string(u.sid)), u.c.after), u.c.after); err != nil {
 			return say.Errorf("没能先存下现在的文件（%s）。一个文件都没有动", trouble(err))
 		}
@@ -714,14 +673,12 @@ func (u *undo) files(ctx context.Context) error {
 	if err != nil {
 		return say.Errorf("留存文件的目录建不起来（%s）。一个文件都没有动", trouble(err))
 	}
-	u.n.Undo = u.undoState
-	if err := u.keep(ctx); err != nil {
+	mark := u.Aside + underWay
+	if err := os.Symlink(u.c.root, mark); err != nil {
 		prune(u.Aside)
-		return say.Errorf("没能记下要改回哪些文件（%s）。一个文件都没有动", trouble(err))
+		return say.Errorf("留存文件的目录建不起来（%s）。一个文件都没有动", trouble(err))
 	}
-	if err = u.write(ctx); err == nil {
-		err = u.keep(ctx) // which files are its own, before one takes its place
-	}
+	err = u.write(ctx)
 	for i := 0; err == nil && i < len(u.Files); i++ {
 		if i > 0 && i == u.Way {
 			if err = u.halfway("clear", i); err == nil {
@@ -729,29 +686,26 @@ func (u *undo) files(ctx context.Context) error {
 			}
 		}
 		if err == nil {
-			err = u.move(i)
+			err = cmp.Or(u.move(i), ctx.Err())
 		}
 	}
+	var lost []string
 	if err == nil {
-		err = u.verify()
+		u.tidy()
+	} else {
+		lost = u.back(ctx)
 	}
-	if err == nil {
-		u.Done = true
-		if err = u.keep(ctx); err != nil {
-			u.Done = false
-		}
+	_ = os.Remove(mark) // not by a defer, which would run in a panic too
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		err = say.Errorf("花的时间太长，停下了")
 	}
-	if err != nil {
-		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			err = say.Errorf("花的时间太长，停下了")
-		}
-		if lost := u.back(ctx); len(lost) > 0 {
-			return say.Errorf("%s。%w", trouble(err), u.stuck(lost))
-		}
-		return say.Errorf("%s。一个文件都没有动", trouble(err))
+	if len(lost) > 0 {
+		return say.Errorf("%s。%w", trouble(err), u.stuck(lost))
 	}
-	u.tidy()
-	return nil
+	return say.Errorf("%s。一个文件都没有动", trouble(err))
 }
 
 func (u *undo) halfway(step string, i int) error {
@@ -836,7 +790,7 @@ func (f *undoFile) write(contents *blobs, name, dir string) error {
 	if err != nil || is != f.Was || mode != f.WasMode {
 		return errors.Join(err, say.Errorf("写出来的和记下的不一样"))
 	}
-	f.Put = markOf(info).lasting()
+	f.Put = markOf(info)
 	return nil
 }
 
@@ -885,53 +839,11 @@ func (u *undo) move(i int) error {
 	return nil
 }
 
-func untouched(a, b fs.FileInfo) bool {
-	return os.SameFile(a, b) && a.Size() == b.Size() && a.Mode() == b.Mode() && a.ModTime().Equal(b.ModTime())
-}
-
-// verify looks at every file again before it calls them done.
-func (u *undo) verify() error {
-	for _, dir := range u.Made {
-		if err := os.Chmod(filepath.Join(u.c.root, dir), cmp.Or(u.n.Modes[dir+"/"], 0o755)); err != nil {
-			return err
-		}
-	}
-	for i, f := range u.Files {
-		name, _, old := u.names(i)
-		is, mode, _, err := at(name, f.Was.Blob+f.Is.Blob)
-		if f.Was.Blob == "" && (absent(err) || u.taken(name)) {
-			err, is, mode = nil, entry{}, 0
-		}
-		if err != nil || is != f.Was || mode != f.WasMode {
-			return say.Errorf("%s 刚刚又变了", f.Path)
-		}
-		if f.Is.Blob != "" {
-			if info, err := os.Lstat(old); err != nil || !untouched(f.info, info) {
-				return say.Errorf("%s 刚刚又变了", f.Path)
-			}
-		}
-	}
-	return nil
-}
-
-// taken tells whether a name that nothing is to have any more leads to what came
-// in its place: a directory, or the same name in other letters.
-func (u *undo) taken(name string) bool {
-	info, err := os.Lstat(name)
-	if err != nil {
-		return false
-	}
-	if info.IsDir() {
-		return slices.ContainsFunc(u.Made, func(dir string) bool {
-			made, err := os.Lstat(filepath.Join(u.c.root, dir))
-			return err == nil && os.SameFile(made, info)
-		})
-	}
-	return slices.ContainsFunc(u.Files, func(f undoFile) bool { return f.Was.Blob != "" && f.Put == markOf(info).lasting() })
-}
-
-// tidy takes away the directories that hold nothing any more.
+// tidy opens up the new directories, and takes away those that hold nothing any more.
 func (u *undo) tidy() {
+	for _, dir := range u.Made {
+		_ = os.Chmod(filepath.Join(u.c.root, dir), cmp.Or(u.n.Modes[dir+"/"], 0o755))
+	}
 	for _, dir := range u.Empty {
 		_ = syscall.Rmdir(filepath.Join(u.c.root, dir))
 	}
@@ -980,18 +892,43 @@ func (u *undo) back(ctx context.Context) (lost []string) {
 	}
 	prune(u.Aside)
 	prune(u.Aside + ".new")
-	if len(lost) > 0 {
-		return lost
+	return lost
+}
+
+// underWay ends the name of a link next to Aside, for as long as files are moved. It
+// leads to the directory they are moved in, and stays if the device program dies.
+const underWay = ".under-way"
+
+// brokeOff tells where the owner finds what an undo or a put back had replaced in this
+// repository when the device program died in the middle of it. It says so once.
+func (g gitDir) brokeOff(ctx context.Context) error {
+	common, err := g.run(ctx, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	if err != nil {
+		return nil // no repository, or none to put anything into
 	}
-	u.n.Undo = nil
-	if err := u.keep(ctx); err != nil {
-		Log.Printf("something in %s that is over will be looked at once more: %v", u.c.root, err)
+	dir := filepath.Join(common, "alex", "undone")
+	entries, _ := os.ReadDir(dir)
+	for _, e := range entries {
+		aside, is := strings.CutSuffix(filepath.Join(dir, e.Name()), underWay)
+		root, err := os.Readlink(aside + underWay)
+		if !is || err != nil {
+			continue
+		}
+		release, err := gitDir{root: root}.hold(ctx, syscall.LOCK_SH)
+		if err != nil {
+			continue // it is still at work
+		}
+		_ = errors.Join(os.Remove(aside+underWay), os.RemoveAll(aside+".new"))
+		release()
+		if prune(aside); isDir(aside) {
+			return say.Errorf("上次在 %s 里撤销或放回时，设备程序停在了一半，有的文件已经换掉。它们原来的内容在 %s 里，按原来的路径放着，要拿回来就从那里复制", root, aside)
+		}
 	}
 	return nil
 }
 
 func (u *undo) stuck(lost []string) error {
-	if u.file != "" {
+	if u.puts {
 		return say.Errorf("放回到一半停下了，这些文件没能恢复成放回前的样子：%s。放回前的内容在 %s 里，按原来的路径放着", strings.Join(lost, say.T("、")), u.Aside)
 	}
 	return say.Errorf("撤到一半停下了，这些文件没能恢复成撤销前的样子：%s。撤销前的内容在 %s 里，按原来的路径放着", strings.Join(lost, say.T("、")), u.Aside)
@@ -1000,13 +937,12 @@ func (u *undo) stuck(lost []string) error {
 // placed tells whether what is at a name is what the undo has put there.
 func (f undoFile) placed(name string) bool {
 	info, err := os.Lstat(name)
-	return err == nil && f.Put == markOf(info).lasting()
+	return err == nil && f.Put == markOf(info)
 }
 
 // restore gives a file back what it held before the undo, and tells whether it
-// has that or never lost it. The owner may have helped himself: what he has put
-// there stays. Whatever was in its place for a moment is kept, as somebody may
-// have opened it.
+// has that or never lost it. Whatever was in its place for a moment is kept, as
+// somebody may have opened it.
 func (u *undo) restore(i int) bool {
 	f := u.Files[i]
 	name, fresh, old := u.names(i)
@@ -1019,25 +955,7 @@ func (u *undo) restore(i int) bool {
 	if !aside {
 		return !placed
 	}
-	if err := rename(old, name); !errors.Is(err, fs.ErrExist) {
-		return err == nil
-	}
-	is, mode, _, err := at(old, f.Is.Blob)
-	there, its, _, e := at(name, f.Is.Blob)
-	return err == nil && e == nil && is == there && mode == its // he has it back already
-}
-
-// half tells whether a file is neither what it was before the undo nor what the
-// owner has made of it since.
-func (u *undo) half(i int) bool {
-	f := u.Files[i]
-	name, _, old := u.names(i)
-	_, err := os.Lstat(old)
-	aside := err == nil && f.Is.Blob != ""
-	if _, err := os.Lstat(name); err != nil {
-		return aside
-	}
-	return f.placed(name) && (aside || f.Is.Blob == "")
+	return rename(old, name) == nil
 }
 
 // index takes the turn out of what the owner would commit next. What he has
@@ -1072,62 +990,12 @@ func (u *undo) index(ctx context.Context) error {
 	return nil
 }
 
-// settle ends what broke off: with the files put back all is well, otherwise
-// they become what they were before that undo, as far as they can.
-func (u *undo) settle(ctx context.Context) (lost []string) {
-	if u.Done {
-		u.tidy()
-		return nil
-	}
-	return u.back(ctx)
-}
-
-// settleUndos cleans up after a device that stopped in the middle of an undo,
-// before anything new begins.
-func (d *Daemon) settleUndos(ctx context.Context) error {
+// unlock takes away the locks of indexes that Git had no time to when the device stopped.
+func (d *Daemon) unlock() {
 	locks, _ := filepath.Glob(filepath.Join(filepath.Dir(d.turnIndex("")), "*.lock"))
-	for _, name := range locks { // Git had no time to
+	for _, name := range locks {
 		_ = os.Remove(name)
 	}
-	err := d.settlePutBacks(ctx)
-	broken, e := brokenOff(ctx, d.journal.db)
-	err = errors.Join(err, e)
-	for _, u := range broken {
-		if !isDir(u.c.root) {
-			continue
-		}
-		release, e := gitDir{root: u.c.root}.hold(ctx, syscall.LOCK_EX)
-		if e == nil {
-			u.Daemon = d
-			if lost := u.settle(ctx); len(lost) > 0 {
-				e = u.stuck(lost)
-			}
-			release()
-		}
-		err = errors.Join(err, e)
-	}
-	return err
-}
-
-// brokenOff finds the undos nobody has ended.
-func brokenOff(ctx context.Context, db *sql.DB) (found []undo, err error) {
-	rows, err := db.QueryContext(ctx, `SELECT session_id, root, after_commit, ended FROM turn_notes JOIN turn_changes USING(session_id) WHERE undoing`)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	for rows.Next() {
-		var u undo
-		var note []byte
-		if err := rows.Scan(&u.sid, &u.c.root, &u.c.after, &note); err != nil {
-			return nil, err
-		}
-		if gob.NewDecoder(bytes.NewReader(note)).Decode(&u.n) == nil && u.n.Of == u.c.after && u.n.Undo != nil {
-			u.undoState = u.n.Undo
-			found = append(found, u)
-		}
-	}
-	return found, rows.Err()
 }
 
 // blobs hands out contents of a repository, one after the other.

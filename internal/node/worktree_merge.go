@@ -50,9 +50,9 @@ func (g gitDir) hold(ctx context.Context, how int) (release func(), err error) {
 }
 
 // quiet refuses while a conversation is at work in a directory, around it or
-// further down in it, or if it has to be whole and an undo there is half done.
-// Any device program of this machine may be at it, so all their journals are asked.
-func (rec WorktreeRecord) quiet(ctx context.Context, dir string, whole bool) error {
+// further down in it. Any device program of this machine may be at it, so all
+// their journals are asked.
+func (rec WorktreeRecord) quiet(ctx context.Context, dir string) error {
 	if rec.JournalPath == "" {
 		return nil
 	}
@@ -66,14 +66,14 @@ func (rec WorktreeRecord) quiet(ctx context.Context, dir string, whole bool) err
 		}
 	}
 	for _, name := range journals {
-		if err := rec.quietIn(ctx, name, dir, whole); err != nil {
+		if err := rec.quietIn(ctx, name, dir); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (rec WorktreeRecord) quietIn(ctx context.Context, journal, dir string, whole bool) error {
+func (rec WorktreeRecord) quietIn(ctx context.Context, journal, dir string) error {
 	db, err := sql.Open("sqlite", fmt.Sprintf("file:%s?mode=ro&_pragma=busy_timeout(3000)", journal))
 	if err != nil {
 		return err
@@ -94,21 +94,7 @@ func (rec WorktreeRecord) quietIn(ctx context.Context, journal, dir string, whol
 	case len(busy) > 0:
 		return say.Errorf("另一条对话正在这条对话的目录里做，等它做完再来")
 	}
-	if !whole {
-		return nil
-	}
-	broken, err := brokenOff(ctx, db)
-	for _, u := range broken {
-		if same, err := oneFile(u.c.root, dir); err != nil || !same || u.Done {
-			continue
-		}
-		for i := range u.Files {
-			if u.half(i) {
-				return say.Errorf("%s 里有一次撤销停在一半，先回到那条对话再点一次撤销", dir)
-			}
-		}
-	}
-	return err
+	return nil
 }
 
 // marked lists the files that are there and Git was told to take no notice of.
@@ -396,18 +382,18 @@ func MergeWorktree(ctx context.Context, rec WorktreeRecord, keep bool, seen stri
 	if !isDir(own.root) {
 		return res, say.Errorf("这条对话自己的目录已经不在了")
 	}
+	if err := repo.brokeOff(ctx); err != nil {
+		return res, err
+	}
 	for _, g := range []gitDir{repo, own} {
 		release, err := g.hold(ctx, syscall.LOCK_EX)
 		if err != nil {
 			return res, err
 		}
 		defer release()
-		if err := rec.quiet(ctx, g.root, true); err != nil {
+		if err := rec.quiet(ctx, g.root); err != nil {
 			return res, err
 		}
-	}
-	if err := settlePutBacks(ctx, repo.root, true); err != nil {
-		return res, err
 	}
 	itsGit, err := own.run(ctx, "rev-parse", "--absolute-git-dir")
 	if err != nil {
@@ -506,10 +492,7 @@ func CleanWorktree(ctx context.Context, rec WorktreeRecord, force bool, agreed s
 		return err
 	}
 	defer release()
-	if err := rec.quiet(ctx, own.root, !force); err != nil {
-		return err
-	}
-	if err := mend(ctx, rec.RepoRoot, true); err != nil { // it may be the only one to have all of it
+	if err := rec.quiet(ctx, own.root); err != nil {
 		return err
 	}
 	itsGit, err := own.run(ctx, "rev-parse", "--absolute-git-dir")
@@ -544,56 +527,19 @@ func discard(ctx context.Context, rec WorktreeRecord, itsGit, seen string) error
 	if err := os.Rename(rec.WorktreePath, gone.root); err != nil {
 		return err
 	}
-	there := listed(gone.root)
 	if gone.asSeen(itsGit) != seen {
 		if err := os.Rename(gone.root, rec.WorktreePath); err != nil {
 			return say.Errorf("目录里刚刚又有了新的改动，它现在在 %s：%w", gone.root, err)
 		}
 		return say.Errorf("目录里刚刚又有了新的改动")
 	}
-	left := there.remove()
+	left := os.RemoveAll(gone.root)
 	if err := forget(ctx, rec); err != nil {
 		return err
 	} else if left != nil {
-		return say.Errorf("目录没能删干净，剩下的在 %s。里面可能有刚刚才存进去、没有合并的内容，看过再删：%w", gone.root, left)
+		return say.Errorf("目录没能删干净，剩下的在 %s：%w", gone.root, left)
 	}
 	return nil
-}
-
-type listing []struct {
-	name string
-	info fs.FileInfo
-}
-
-func listed(dir string) (there listing) {
-	_ = filepath.WalkDir(dir, func(name string, e fs.DirEntry, err error) error {
-		if err != nil {
-			return nil
-		}
-		if info, err := e.Info(); err == nil {
-			there = append(there, struct {
-				name string
-				info fs.FileInfo
-			}{name, info})
-		}
-		return nil
-	})
-	return there
-}
-
-// remove takes away what is still as it was listed. A program that was in the
-// directory all along can save to it under any name, and that stays.
-func (l listing) remove() (left error) {
-	for _, f := range slices.Backward(l) {
-		now, err := os.Lstat(f.name)
-		if err == nil && (now.IsDir() || now.Size() == f.info.Size() && now.ModTime().Equal(f.info.ModTime())) {
-			err = os.Remove(f.name)
-		}
-		if left == nil && !errors.Is(err, fs.ErrNotExist) {
-			left = err // that of a directory if something in it stays
-		}
-	}
-	return left
 }
 
 // forget is for a directory that is not there any more.

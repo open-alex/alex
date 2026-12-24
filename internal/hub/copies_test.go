@@ -159,6 +159,26 @@ func (r *copyRig) path(res SendResult) string {
 	return sess.WorktreePath
 }
 
+// An undo has stopped half way there. The conversation that comes next says so, and works.
+func TestWhatTheDeviceFindsHalfDoneIsInTheConversation(t *testing.T) {
+	r := newCopyRig(t)
+	aside := filepath.Join(r.repo, ".git", "alex", "undone", "1")
+	if err := errors.Join(os.MkdirAll(aside, 0o700), os.Symlink(r.repo, aside+".under-way")); err != nil {
+		t.Fatal(err)
+	}
+	r.put(aside, "draft.txt", "as it was\n")
+	res, req := r.say("整理台账", nil)
+	if req.CWD != r.repo {
+		t.Fatalf("works in %s", req.CWD)
+	}
+	r.wantLine(res, "它们原来的内容在 "+aside+" 里")
+	r.ends(res)
+	list, err := r.h.store.ListMessages(t.Context(), res.ThreadID, 100)
+	if err != nil || len(list) != 3 || list[2].SenderType == "system" {
+		t.Fatalf("%+v %v", list, err)
+	}
+}
+
 // One conversation waits for an approval, another one in the same directory gets
 // a copy of it. The owner can see that, and get the work out of there.
 func TestCopyIsReachedThroughItsDevice(t *testing.T) {

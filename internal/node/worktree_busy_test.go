@@ -140,7 +140,7 @@ func TestNothingIsMergedWhereAnotherIsAtWork(t *testing.T) {
 			}
 			if c.says != "" {
 				refused(name, c.says)
-			} else if err := rec.quiet(t.Context(), r.repo, true); err != nil {
+			} else if err := rec.quiet(t.Context(), r.repo); err != nil {
 				t.Errorf("%s: %v", name, err)
 			}
 			if _, err := db.db.ExecContext(t.Context(), `DELETE FROM turn_places`); err != nil {
@@ -512,46 +512,6 @@ func TestDirectoryThatChangesAtTheLastMomentStays(t *testing.T) {
 	}
 }
 
-// A program writes there all the while. All it could write is somewhere.
-func TestMergeLosesNothingThatIsBeingWritten(t *testing.T) {
-	t.Parallel()
-	for range 6 {
-		o := newOwnDir(t, "echo late/ >> .gitignore")
-		o.own("mkdir late; echo new > new.txt; git add new.txt; git commit -qm new")
-		stop, wrote := make(chan struct{}), make(chan []string)
-		go func() {
-			var names []string
-			for i := 0; ; i++ {
-				select {
-				case <-stop:
-					wrote <- names
-					return
-				default:
-				}
-				name := fmt.Sprintf("late-%d", i)
-				if i%2 == 0 {
-					name = "late/" + name
-				}
-				if os.WriteFile(filepath.Join(o.WorktreePath, name), []byte(name), 0o600) == nil {
-					names = append(names, name)
-				}
-				time.Sleep(time.Millisecond)
-			}
-		}()
-		res, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, AnyIgnored)
-		close(stop)
-		names := <-wrote
-		if err != nil || len(names) == 0 {
-			t.Fatalf("%+v %v, %d written", res, err, len(names))
-		}
-		for _, name := range names {
-			if fileSize(filepath.Join(o.WorktreePath, name))+fileSize(filepath.Join(o.RepoRoot, name)) == 0 {
-				t.Errorf("%s of %d is gone: %+v", name, len(names), res)
-			}
-		}
-	}
-}
-
 // He saves something while the directory is looked through for the last time,
 // which is not in time for that look, and must not go with the rest.
 func TestNothingIsSavedIntoWhatIsGoing(t *testing.T) {
@@ -584,59 +544,6 @@ func whereIs(dir string) string {
 		return gone[0]
 	}
 	return dir
-}
-
-// A program that is in the directory saves there once it has been looked through
-// for the last time, and before it goes.
-func TestWhatIsSavedAtTheLastMomentIsLeft(t *testing.T) {
-	t.Parallel()
-	for says, c := range map[string]struct{ name, text string }{
-		"another file":       {"late.txt", "late"},
-		"one that was there": {"main.txt", "late"},
-		"as long as it was":  {"main.txt", "late\n"},
-	} {
-		t.Run(says, func(t *testing.T) {
-			t.Parallel()
-			for range 20 {
-				o := newOwnDir(t, "")
-				own := gitDir{root: o.WorktreePath}
-				itsGit, err := own.run(t.Context(), "rev-parse", "--absolute-git-dir")
-				if err != nil {
-					t.Fatal(err)
-				}
-				sh(t, itsGit, "mkdir x; cd x; mkdir $(seq 1000)") // this is looked through after the directory
-				program, err := os.OpenRoot(own.root)
-				if err != nil {
-					t.Fatal(err)
-				}
-				own.asSeen(itsGit)
-				began := time.Now()
-				seen := own.asSeen(itsGit)
-				took, saved := time.Since(began), make(chan bool)
-				over, end := context.WithCancel(t.Context())
-				go func() {
-					for isDir(own.root) && over.Err() == nil {
-						time.Sleep(100 * time.Microsecond)
-					}
-					time.Sleep(took / 2)
-					saved <- program.WriteFile(c.name, []byte(c.text), 0o600) == nil
-				}()
-				err = discard(t.Context(), o.WorktreeRecord, itsGit, seen)
-				end()
-				there := <-saved
-				_ = program.Close()
-				if !there || isDir(own.root) {
-					continue // too late, or too early, and he is told of either
-				}
-				at := whereIs(own.root)
-				if got, e := os.ReadFile(filepath.Join(at, c.name)); string(got) != c.text || err == nil || !strings.Contains(err.Error(), at) { // #nosec G304 -- of the test
-					t.Fatalf("what he saved is gone, or nobody says where it is: %v, %v", err, e)
-				}
-				return
-			}
-			t.Fatal("it was never at that moment")
-		})
-	}
 }
 
 // What has changed keeps the directory where it was. If there is something else by

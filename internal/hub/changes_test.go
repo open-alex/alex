@@ -78,7 +78,6 @@ func TestUndoOnAnotherDevice(t *testing.T) {
 		t.Fatal(err)
 	}
 	const plan, done = `{"turn":"a1","back":["账单.md"],"removed":["new.txt"],"committed":true}`, `{"turn":"a1","back":["账单.md"],"removed":["new.txt"],"done":true}`
-	const left = `{"turn":"a1","done":true,"aside":"/work/app/.git/alex/undone/1","stuck":["账单.md"]}`
 	for _, c := range []struct {
 		program, reply, turn string
 		code                 int
@@ -87,7 +86,6 @@ func TestUndoOnAnotherDevice(t *testing.T) {
 		{"", "", "", http.StatusConflict, "设备 Studio 不在线，等它连上再撤销"},
 		{`"version":"3.0.1",`, `"result":` + plan, "", http.StatusOK, plan},
 		{`"version":"3.0.1",`, `"result":` + done, "a1", http.StatusOK, done},
-		{`"version":"3.0.1",`, `"result":` + left, "a1 leave", http.StatusOK, left},
 		{`"version":"3.0.1",`, `"result":{}`, "", http.StatusConflict, "设备没有说改回来了，请先核对"},
 		{`"version":"3.0.1",`, `"result":` + plan, "a1", http.StatusConflict, "设备没有说改回来了，请先核对"},
 		{`"version":"3.0.1",`, `"error":{"code":-32003,"message":"账单.md 在这一轮之后又改过","ours":true}`, "", http.StatusConflict, "账单.md 在这一轮之后又改过"},
@@ -105,7 +103,7 @@ func TestUndoOnAnotherDevice(t *testing.T) {
 					}
 					var msg protocol.WireMessage
 					var q protocol.TurnUndoRequest
-					if json.Unmarshal(data, &msg) == nil && msg.Method == protocol.MethodTurnUndo && json.Unmarshal(msg.Params, &q) == nil && q.SessionID == "ses_far" && q.Turn == strings.TrimSuffix(c.turn, " leave") && q.Leave == strings.HasSuffix(c.turn, " leave") {
+					if json.Unmarshal(data, &msg) == nil && msg.Method == protocol.MethodTurnUndo && json.Unmarshal(msg.Params, &q) == nil && q.SessionID == "ses_far" && q.Turn == c.turn {
 						_ = conn.Write(t.Context(), websocket.MessageText, []byte(`{"id":"`+msg.ID+`",`+c.reply+`}`))
 					}
 				}
@@ -113,8 +111,7 @@ func TestUndoOnAnotherDevice(t *testing.T) {
 		}
 		method, body := http.MethodGet, any(nil)
 		if c.turn != "" {
-			turn, leave := strings.CutSuffix(c.turn, " leave")
-			method, body = http.MethodPost, map[string]any{"turn": turn, "leave": leave}
+			method, body = http.MethodPost, map[string]any{"turn": c.turn}
 		}
 		w := webCall(t, h, method, "/api/v1/sessions/ses_far/undo", body, nil)
 		if w.Code != c.code || strings.TrimSpace(w.Body.String()) != c.want {

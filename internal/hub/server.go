@@ -1124,6 +1124,7 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 			CLIResumeCmd  string `json:"cli_resume_cmd"`
 			WorktreePath  string `json:"worktree_path"`
 			StartedIn     string `json:"started_in"`
+			Notice        string `json:"notice"` // for the owner, about the files there
 		}
 		_ = json.Unmarshal(ev.Payload, &p)
 		if p.StartedIn != "" {
@@ -1136,6 +1137,9 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 		}
 		if p.CLISessionRef != "" {
 			noteOpened(h, sess.ID)
+		}
+		if p.Notice != "" {
+			sayFiles(ctx, h, sess, p.Notice)
 		}
 		if p.Checkpoint && p.CLISessionRef != "" && meta.Command != "" {
 			if err := h.store.EnableContinuation(ctx, meta.Command, sess.ID); err != nil {

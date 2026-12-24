@@ -318,12 +318,10 @@ func (h *Hub) HandleSessionWorktreeClean(w http.ResponseWriter, r *http.Request,
 }
 
 // HandleSessionUndo serves /api/v1/sessions/{id}/undo: GET says what it would
-// come to, POST does it for the turn named there, or leaves one that got stuck
-// where it is.
+// come to, POST does it for the turn named there.
 func (h *Hub) HandleSessionUndo(w http.ResponseWriter, r *http.Request, sessionID domain.SessionID) {
 	var body struct {
-		Turn  string `json:"turn"`
-		Leave bool   `json:"leave"`
+		Turn string `json:"turn"`
 	}
 	switch r.Method {
 	case http.MethodGet:
@@ -341,7 +339,7 @@ func (h *Hub) HandleSessionUndo(w http.ResponseWriter, r *http.Request, sessionI
 		http.Error(w, "session not found", http.StatusNotFound)
 		return
 	}
-	done, err := undoTurn(r.Context(), h, sess, body.Turn, body.Leave)
+	done, err := undoTurn(r.Context(), h, sess, body.Turn)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusConflict)
 		return

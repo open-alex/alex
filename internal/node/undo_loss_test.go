@@ -172,7 +172,7 @@ func TestUndoKeepsWhatIsWrittenToAnOpenFile(t *testing.T) {
 			if at == "after" {
 				write()
 			}
-			if goes := at == "index 0" || at == "after"; goes != (refused == "") {
+			if refused != "" {
 				t.Errorf("refused with %q", refused)
 			}
 			now := held(t, r.repo)
@@ -250,45 +250,6 @@ func TestUndoKeepsWhatEarlierOnesTookAway(t *testing.T) {
 	if got := git("status", "--porcelain"); got != "" {
 		t.Errorf("Git sees %q", got)
 	}
-}
-
-// It is stuck, and he does not want the old one back: both stay where they are.
-func TestUndoThatIsLeftAsItIs(t *testing.T) {
-	t.Parallel()
-	r, _ := newChangesRig(t)
-	r.turn("echo one more > mine.txt; echo 口径二 > 账单.md")
-	plan, _ := r.askUndo("")
-	r.d.onUndo = func(at string, i int) error {
-		if at == "move" && i == 1 {
-			put(t, r.repo, "mine.txt", "saved over it\n")
-		}
-		return nil
-	}
-	if _, refused := r.askUndo(plan.Turn); !strings.Contains(refused, "撤到一半停下了") {
-		t.Fatalf("says %q", refused)
-	}
-	r.d.onUndo = nil
-	before := held(t, r.repo)
-	leave := func(turn string) (out protocol.TurnUndone, err error) {
-		return r.d.undoTurn(t.Context(), protocol.TurnUndoRequest{SessionID: "ses", Turn: turn, Leave: true})
-	}
-	if out, err := leave("some other turn"); err == nil || out.Done {
-		t.Fatalf("%+v %v", out, err)
-	}
-	out, err := leave(plan.Turn)
-	if err != nil || !out.Done || !slices.Equal(out.Stuck, []string{"mine.txt"}) {
-		t.Fatalf("%+v %v", out, err)
-	}
-	if got, err := os.ReadFile(filepath.Join(out.Aside, "mine.txt")); err != nil || string(got) != "one more\n" {
-		t.Fatalf("kept %q %v", got, err)
-	}
-	r.wantText("mine.txt", "saved over it\n")
-	r.wantText("账单.md", "口径二\n")
-	wantHeld(t, before, held(t, r.repo))
-	if err := (WorktreeRecord{SessionID: "ses_other", JournalPath: r.journalPath()}).quiet(t.Context(), r.repo, true); err != nil {
-		t.Fatalf("still in the way: %v", err)
-	}
-	r.wantRefused("mine.txt 在这一轮之后又改过")
 }
 
 // Where a file cannot be moved and still be known for the same, nothing is offered.

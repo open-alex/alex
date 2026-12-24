@@ -5,7 +5,6 @@ import (
 	"cmp"
 	"context"
 	"crypto/sha256"
-	"encoding/gob"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -17,7 +16,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 
 	"github.com/open-alex/alex/internal/say"
 )
@@ -1033,163 +1031,20 @@ func (g gitDir) mergeText(ctx context.Context, c Change, now entry) (entry, bool
 	return entry{mode, blob}, err == nil, err
 }
 
-// putBacks is where a put back that is under way keeps what it takes to go back.
-// Whoever finds it can do that, the device or the Hub on the same machine.
-func (g gitDir) putBacks(ctx context.Context) (string, error) {
-	common, err := g.run(ctx, "rev-parse", "--path-format=absolute", "--git-common-dir")
-	return filepath.Join(common, "alex", "putting-back"), err
-}
-
-// underWay is such a note.
-type underWay struct {
-	Root string // the directory it brings files to
-	Note turnNote
-}
-
-// save writes the note, or does away with it once there is nothing to go back to.
-func (u *undo) save() error {
-	if u.n.Undo == nil {
-		if err := os.Remove(u.file); !errors.Is(err, fs.ErrNotExist) {
-			return err
-		}
-		return nil
-	}
-	if err := os.MkdirAll(filepath.Dir(u.file), 0o700); err != nil {
-		return err
-	}
-	out, err := os.CreateTemp(filepath.Dir(u.file), "*.new")
-	if err != nil {
-		return err
-	}
-	defer func() { _ = os.Remove(out.Name()) }()
-	err = gob.NewEncoder(out).Encode(underWay{u.c.root, u.n})
-	if err = errors.Join(err, out.Sync(), out.Close()); err != nil {
-		return err
-	}
-	return os.Rename(out.Name(), u.file)
-}
-
 // bring does what was laid down: all of it, or nothing. What the owner had in the
 // place of it is kept in the directory it names.
 func (rec WorktreeRecord) bring(ctx context.Context, s *standing) (aside string, err error) {
-	dir, err := gitDir{root: rec.RepoRoot}.putBacks(ctx)
-	if err != nil {
-		return "", err
-	}
 	ended, err := rec.note(ctx)
 	if err != nil {
 		return "", err
 	}
 	defer ended()
-	u := undo{undoState: &s.do, c: turnChanges{root: rec.RepoRoot}, n: turnNote{Modes: s.modes}, g: s.own, hook: rec.hook,
-		file: filepath.Join(dir, sanitizeRefSegment(filepath.Base(rec.WorktreePath)))}
+	u := undo{undoState: &s.do, c: turnChanges{root: rec.RepoRoot}, n: turnNote{Modes: s.modes}, g: s.own, hook: rec.hook, puts: true}
 	if err := u.files(ctx); err != nil {
 		return "", err
-	}
-	u.n.Undo = nil
-	if err := u.keep(ctx); err != nil {
-		Log.Printf("something in %s that is over will be looked at once more: %v", rec.RepoRoot, err)
 	}
 	if prune(u.Aside); !isDir(u.Aside) {
 		return "", nil
 	}
 	return u.Aside, nil
-}
-
-// settlePutBacks ends what broke off while files were put back into a directory:
-// if not all of them are in, all is as it was before. The caller has the directory
-// to himself. What the owner has made of a file meanwhile stays, and once he was
-// told where the other one is there is nothing left to do about it.
-func settlePutBacks(ctx context.Context, root string, tell bool) error {
-	dir, err := gitDir{root: root}.putBacks(ctx)
-	if err != nil {
-		return err
-	}
-	notes, _ := os.ReadDir(dir)
-	for _, e := range notes {
-		if strings.HasSuffix(e.Name(), ".new") {
-			continue
-		}
-		u, err := readPutBack(filepath.Join(dir, e.Name()))
-		if err != nil {
-			return err
-		}
-		if same, err := oneFile(u.c.root, root); err != nil || !same {
-			continue
-		}
-		lost := u.settle(ctx)
-		his := func(i int) bool { // he has something else there
-			name, _, old := u.names(i)
-			_, err := os.Lstat(name)
-			_, e := os.Lstat(old)
-			return !slices.Contains(lost, u.Files[i].Path) || err == nil && e == nil
-		}
-		all := true
-		for i := range u.Files {
-			all = all && his(i)
-		}
-		if len(lost) == 0 || tell && all {
-			u.n.Undo = nil
-			err = u.keep(ctx)
-		}
-		if len(lost) > 0 {
-			return u.stuck(lost)
-		} else if err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func readPutBack(name string) (*undo, error) {
-	in, err := os.Open(name) // #nosec G304 -- its own
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = in.Close() }()
-	var w underWay
-	if err := gob.NewDecoder(in).Decode(&w); err != nil {
-		return nil, fmt.Errorf("%s: %w", name, err)
-	}
-	return &undo{undoState: w.Note.Undo, c: turnChanges{root: w.Root}, n: w.Note, file: name}, nil
-}
-
-// mend settles what broke off in a directory, if there is such a thing.
-func mend(ctx context.Context, root string, tell bool) error {
-	dir, err := gitDir{root: root}.putBacks(ctx)
-	if err != nil {
-		return nil // no repository, or none to put anything into
-	}
-	if notes, _ := os.ReadDir(dir); len(notes) == 0 {
-		return nil
-	}
-	release, err := gitDir{root: root}.hold(ctx, syscall.LOCK_EX)
-	if err != nil {
-		return err
-	}
-	defer release()
-	return settlePutBacks(ctx, root, tell)
-}
-
-// settlePutBacks is for a device that starts, before anything new begins.
-func (d *Daemon) settlePutBacks(ctx context.Context) (all error) {
-	rows, err := d.journal.db.QueryContext(ctx, `SELECT DISTINCT repo_root FROM active_worktrees`)
-	if err != nil {
-		return err
-	}
-	var roots []string
-	for rows.Next() {
-		var root string
-		if err := rows.Scan(&root); err != nil {
-			all = errors.Join(all, err)
-		}
-		roots = append(roots, root)
-	}
-	all = errors.Join(all, rows.Err(), rows.Close())
-	for _, root := range roots {
-		if isDir(root) {
-			all = errors.Join(all, mend(ctx, root, false))
-		}
-	}
-	return all
 }

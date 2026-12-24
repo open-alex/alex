@@ -513,16 +513,12 @@ export interface UndoTurnResponse {
   removed?: string[];
   /** Neither, but Git ignored them then: they stay. */
   kept?: string[];
-  /** The files are done, what is staged of them is left to do. */
-  index?: boolean;
   /** The changes are in a commit, which stays. */
   committed?: boolean;
   /** Where the files are kept that were changed or removed, or will be. */
   aside?: string;
   aside_files?: number;
   aside_bytes?: number;
-  /** An undo before this one could not give these back. They are aside. */
-  stuck?: string[];
 }
 
 export interface HarnessUsage {
@@ -1187,9 +1183,8 @@ export const api = {
       body: JSON.stringify({ force, agreed }),
     }),
   undoPlan: (sessionId: string) => reqJSON<UndoTurnResponse>(`/api/v1/sessions/${encodeURIComponent(sessionId)}/undo`),
-  /** leave lets go of one that got stuck, without another try. */
-  undoTurn: (sessionId: string, turn: string, leave: boolean) =>
-    reqJSON<UndoTurnResponse>(`/api/v1/sessions/${encodeURIComponent(sessionId)}/undo`, { method: "POST", body: JSON.stringify({ turn, leave }) }),
+  undoTurn: (sessionId: string, turn: string) =>
+    reqJSON<UndoTurnResponse>(`/api/v1/sessions/${encodeURIComponent(sessionId)}/undo`, { method: "POST", body: JSON.stringify({ turn }) }),
   sendChat: (body: SendChatPayload) =>
     reqJSON<SendChatResult>("/api/v1/chat/send", { method: "POST", headers: webHeaders, body: JSON.stringify(body) }),
   /** 按编号问一句话送到没有。没送到是 404；还在问归哪条时，thread_id 是空的。 */

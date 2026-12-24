@@ -28,8 +28,7 @@ CREATE TABLE IF NOT EXISTS turn_notes (
 	session_id TEXT PRIMARY KEY,
 	began BLOB,
 	shared INTEGER NOT NULL DEFAULT 0,
-	ended BLOB,
-	undoing INTEGER NOT NULL DEFAULT 0
+	ended BLOB
 );
 CREATE TABLE IF NOT EXISTS turn_places (
 	session_id TEXT PRIMARY KEY,
@@ -50,7 +49,6 @@ type turnNote struct {
 	Rules   []byte                 // what the owner has Git ignore besides the .gitignore files
 	Inside  map[string]string      // repositories within this one
 	Left    map[string]fs.FileMode // as Modes, of the changed files after the turn
-	Undo    *undoState             // under way, or only the index is left to do
 }
 
 type why string
@@ -583,8 +581,8 @@ func (j *Journal) ended(ctx context.Context, sid domain.SessionID, was, c turnCh
 func (j *Journal) keep(ctx context.Context, sid domain.SessionID, n turnNote) error {
 	b, err := encoded(n)
 	if err == nil {
-		_, err = j.db.ExecContext(ctx, `INSERT INTO turn_notes(session_id, ended, undoing) VALUES(?, ?, ?)
-			ON CONFLICT(session_id) DO UPDATE SET ended=excluded.ended, undoing=excluded.undoing`, string(sid), b, n.Undo != nil)
+		_, err = j.db.ExecContext(ctx, `INSERT INTO turn_notes(session_id, ended) VALUES(?, ?)
+			ON CONFLICT(session_id) DO UPDATE SET ended=excluded.ended`, string(sid), b)
 	}
 	return err
 }

@@ -445,9 +445,6 @@ func DiffWorktree(ctx context.Context, rec WorktreeRecord) (WorktreeDiff, error)
 	if _, err := os.Stat(rec.WorktreePath); err != nil {
 		return WorktreeDiff{}, fmt.Errorf("worktree %q missing: %w", rec.WorktreePath, err)
 	}
-	if err := mend(ctx, rec.RepoRoot, false); err != nil { // half of it back would be shown as his
-		Log.Printf("something in %s is still half done: %v", rec.RepoRoot, err)
-	}
 	out.Branch = WorktreeBranch(ctx, rec.WorktreePath)
 	s, done, err := rec.stands(ctx)
 	if err != nil {

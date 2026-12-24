@@ -1021,10 +1021,6 @@ msgstr "Uploading…"
 msgid "上传失败"
 msgstr "Upload failed"
 
-#: src/components/chat/WorktreeDrawer.tsx
-msgid "上次撤销停在一半，就这样算了？"
-msgstr "The last undo stopped halfway. Leave it at that?"
-
 #. placeholder {0}: w.note
 #: src/components/WaitContext.tsx
 msgid "上次检查　{0}"
@@ -2748,10 +2744,6 @@ msgstr "plus {0} waiting for you"
 msgid "只列出未归类的事项，关联时不会自动执行。"
 msgstr "Lists only uncategorized missions. Linking does not run anything."
 
-#: src/components/chat/WorktreeDrawer.tsx
-msgid "只剩暂存区，清掉这一轮留下的内容？"
-msgstr "Only the staging area is left. Clear what this turn staged?"
-
 #: src/components/models/ClassifierPanel.tsx
 msgid "只在 Alex 所在的这台机器上判断，原话不出去。"
 msgstr "Decides only on the machine Alex runs on; your words don’t leave it."
@@ -3271,10 +3263,6 @@ msgstr "Failed"
 msgid "存下并试一下"
 msgstr "Save and try"
 
-#: src/components/chat/WorktreeDrawer.tsx
-msgid "它们撤销前的内容在设备上的 {aside} 里，按原来的路径放着，不会删。把现在的内容挪开后再点“撤销上轮”，会接着恢复。"
-msgstr "What they held before the undo is in {aside} on the device, under the same paths, and will not be deleted. Move away what is there now and choose “Undo last turn” again to go on restoring them."
-
 #: src/pages/ChatPage.tsx
 msgid "它在等你批准，现在说的要等你点过以后才送到…"
 msgstr "It is waiting for your approval. What you say now reaches it after you have answered…"
@@ -3524,10 +3512,6 @@ msgstr "No devices paired yet"
 msgid "尚未配对设备，请先在「设备」页面配对设备。"
 msgstr "No device is paired yet. Pair one on the Devices page first."
 
-#: src/components/chat/WorktreeDrawer.tsx
-msgid "就停在这里了。撤销前的内容留在设备上的 {aside}，按原来的路径放着。"
-msgstr "Left as it is. What the files held before the undo is in {aside} on the device, under the same paths."
-
 #: src/components/models/modelUtils.ts
 msgid "就绪"
 msgstr "Ready"
@@ -3536,10 +3520,6 @@ msgstr "Ready"
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "就绪 · {0} 模型"
 msgstr "Ready · {0, plural, one {{0} model} other {{0} models}}"
-
-#: src/components/chat/WorktreeDrawer.tsx
-msgid "就这样算了"
-msgstr "Leave it"
 
 #: src/components/approvals/ApprovalContent.tsx
 #: src/components/models/TierSheet.tsx
@@ -5522,10 +5502,6 @@ msgstr "Show hidden directories"
 #: src/components/ProjectDirectoryBrowser.tsx
 msgid "普通目录"
 msgstr "Plain directory"
-
-#: src/components/chat/WorktreeDrawer.tsx
-msgid "暂存区里这一轮的内容也清掉了"
-msgstr "What this turn staged is cleared as well"
 
 #: src/pages/ProgressPage.tsx
 msgid "暂无"
@@ -8719,18 +8695,6 @@ msgstr "These are not put back. Your files stay as they are, and so does the cop
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "这些只在副本里，会一起丢掉："
 msgstr "These are only in the copy and go with it:"
-
-#: src/components/chat/WorktreeDrawer.tsx
-msgid "这些文件刚刚已经恢复成撤销前的样子，没有留下什么。"
-msgstr "These files have just been returned to how they were before the undo. Nothing is left over."
-
-#: src/components/chat/WorktreeDrawer.tsx
-msgid "这些文件没能恢复成撤销前的样子，因为那里又有了别的内容："
-msgstr "These files could not be returned to how they were before the undo, because something else is there now:"
-
-#: src/components/chat/WorktreeDrawer.tsx
-msgid "这些文件的暂存内容回到这一轮之前："
-msgstr "What is staged of these files goes back to before this turn:"
 
 #: src/pages/ProgressPage.tsx
 msgid "这件事等你决定"

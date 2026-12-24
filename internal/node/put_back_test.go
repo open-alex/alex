@@ -274,129 +274,139 @@ func TestPutBackOfANameInOtherLetters(t *testing.T) {
 	r.wantText("b.txt", "b\nmine\n")
 }
 
-// It breaks off at every step there is, because the device is gone or, at every
-// other one, something goes wrong. The owner has all or nothing of it, the copy
-// stays until he has all, and the next time it goes through.
+// Something goes wrong at every step there is. The owner has nothing of it, the copy
+// stays, and the next time it goes through.
 func TestPutBackThatBreaksOff(t *testing.T) {
 	t.Parallel()
 	const first = "mkdir -p lib/deep old; echo a > lib/a; echo b > lib/deep/b; echo o > old/o; chmod 700 lib; printf 'one\\n2\\n3\\n4\\n5\\n6\\nseven\\n' > both.txt; echo x > Big.txt; "
 	const turn = "rm -r lib old; echo one > lib; rm draft.txt; mkdir draft.txt; echo in > draft.txt/a; sed s/one/ONE/ both.txt > x; mv x both.txt; mv Big.txt big.txt; mkdir new; echo n > new/n; echo 2 > 账单.md"
 	const lanes = 4 // each takes every fourth step, all the way
 	for lane := 1; lane <= lanes; lane++ {
-		how := []string{"the device is gone", "something goes wrong"}[lane%2]
-		t.Run(fmt.Sprintf("%s %d", how, lane), func(t *testing.T) {
+		t.Run(fmt.Sprint("every fourth from ", lane), func(t *testing.T) {
 			t.Parallel()
 			r, _, _ := newCopyRig(t)
 			sh(t, r.repo, first)
 			r.turn(turn, auto)
 			sh(t, r.repo, "sed s/seven/SEVEN/ both.txt > x; mv x both.txt")
 			want, before, own := r.theirs(), look(t, r.repo), look(t, r.own())
-			key := ""
+			diff, _ := r.ask()
 			for at := lane; ; at += lanes {
 				if at > 60 {
 					t.Fatal("it never gets through")
-				}
-				if key == "" { // nothing has changed otherwise, and he need not look again
-					diff, _ := r.ask()
-					key = diff.Key
 				}
 				steps := 0
 				r.d.onUndo = func(step string, _ int) error {
 					if step == "compare" { // he has all of it by then
 						return nil
 					}
-					if steps++; steps != at {
-						return nil
+					if steps++; steps == at {
+						return errors.New("no more")
 					}
-					if how == "the device is gone" {
-						panic(how)
-					}
-					return errors.New("no more")
+					return nil
 				}
-				var res WorktreeMergeResult
-				var err error
-				died := true
-				func() {
-					defer func() { _ = recover() }()
-					res, err = r.d.putBack(t.Context(), protocol.TurnUndoRequest{SessionID: "ses", Agreed: key})
-					died = false
-				}()
+				res, err := r.d.putBack(t.Context(), protocol.TurnUndoRequest{SessionID: "ses", Agreed: diff.Key})
 				r.d.onUndo = nil
-				if !died && err == nil {
+				if err == nil {
 					if !res.Cleaned || steps >= at || at < 15 {
 						t.Fatalf("after %d of %d: %+v", at, steps, res)
 					}
 					break
 				}
-				wantOnly(t, nil, own, look(t, r.own()), nil)
-				if died {
-					r.d.leaves(t.Context(), "") // as at the start of the device
-					switch at / lanes % 3 {
-					case 0:
-						if err := r.d.settleUndos(t.Context()); err != nil {
-							t.Fatalf("%d: %v", at, err)
-						}
-						wantOnly(t, nil, before, look(t, r.repo), nil)
-					case 1: // or he looks at once, without one
-						key = ""
-					case 2: // or goes on right away
-					}
-				} else {
-					if !strings.HasSuffix(said(err), "一个文件都没有动") {
-						t.Fatalf("%d: %v", at, err)
-					}
-					wantOnly(t, nil, before, look(t, r.repo), nil)
+				if !strings.HasSuffix(said(err), "一个文件都没有动") {
+					t.Fatalf("%d: %v", at, err)
 				}
+				wantOnly(t, nil, own, look(t, r.own()), nil)
+				wantOnly(t, nil, before, look(t, r.repo), nil)
 			}
 			want["both.txt"] = strings.Replace(before["both.txt"], "one", "ONE", 1)
 			wantOnly(t, nil, want, look(t, r.repo), nil)
-			if notes, _ := os.ReadDir(filepath.Join(r.repo, ".git", "alex", "putting-back")); len(notes) > 0 {
-				t.Errorf("leaves notes: %v", notes)
-			}
 		})
 	}
 }
 
-// The owner goes on with a file while it is half done. What he has made stays, he
-// is told where the other one is, and after that it goes on.
-func TestPutBackThatBrokeOffAndHeWentOn(t *testing.T) {
+// The device program dies while files are moved. What it had replaced is where he is
+// told, by the names it had. He is told by what comes next there, once, and then goes on.
+func TestWhatDiedHalfWayIsSaid(t *testing.T) {
 	t.Parallel()
-	r, _, _ := newCopyRig(t)
-	r.turn("echo done >> draft.txt; echo 2 > 账单.md", auto)
-	r.d.onUndo = func(step string, i int) error {
-		if step == "move" && i == 1 {
-			panic("the device is gone")
+	for what, was := range map[string]string{"undo": "went on\n", "put back": "half done\n"} {
+		for _, next := range []string{"a turn", "the same"} {
+			t.Run(what+", then "+next, func(t *testing.T) {
+				t.Parallel()
+				r, _, _ := newCopyRig(t)
+				dies := func(at string) (gone any) {
+					defer func() { gone, r.d.onUndo = recover(), nil }()
+					q := protocol.TurnUndoRequest{SessionID: "ses"}
+					if what == "undo" {
+						plan, _ := r.askUndo("")
+						q.Turn = plan.Turn
+					}
+					r.d.onUndo = func(step string, i int) error {
+						if err := (gitDir{root: r.repo}).brokeOff(t.Context()); err != nil {
+							t.Errorf("is said while it is at work: %v", err)
+						}
+						if fmt.Sprint(step, " ", i) == at {
+							panic("the device is gone")
+						}
+						return nil
+					}
+					_, _ = map[string]func() (any, error){
+						"undo":     func() (any, error) { return r.d.undoTurn(t.Context(), q) },
+						"put back": func() (any, error) { return r.d.putBack(t.Context(), q) },
+					}[what]()
+					return nil
+				}
+				begins := func() (told []string) {
+					r.begin("true", func(p *protocol.DispatchCommandParams) { p.SessionID = "ses_2" })
+					for {
+						kind, about := r.event(protocol.EventSessionStarted, protocol.EventSessionCompleted, protocol.EventSessionError)
+						if notice, _ := about["notice"].(string); notice != "" {
+							told = append(told, notice)
+						}
+						if kind == protocol.EventSessionError {
+							t.Fatalf("it is in the way: %v", about)
+						} else if kind == protocol.EventSessionCompleted {
+							return told
+						}
+					}
+				}
+				mode := auto
+				if what == "undo" {
+					mode = func(*protocol.DispatchCommandParams) {}
+				}
+				r.turn("echo went on > draft.txt; echo 口径二 > 账单.md", mode)
+				for _, at := range []string{"write 1", "move 1"} { // nothing has been replaced at the first
+					if dies(at) == nil {
+						t.Fatalf("did not get to %s", at)
+					}
+				}
+				var told string
+				if next == "a turn" {
+					told = strings.Join(begins(), " and ")
+				} else if what == "undo" {
+					_, told = r.tryUndo()
+				} else {
+					_, told = r.calls(protocol.MethodPutBack, protocol.TurnUndoRequest{})
+				}
+				aside, _ := filepath.Glob(filepath.Join(r.repo, ".git", "alex", "undone", "*"))
+				if len(aside) != 1 || told != "上次在 "+r.repo+" 里撤销或放回时，设备程序停在了一半，有的文件已经换掉。它们原来的内容在 "+aside[0]+" 里，按原来的路径放着，要拿回来就从那里复制" {
+					t.Fatalf("says %q, leaves %q", told, aside)
+				}
+				if got, err := os.ReadFile(filepath.Join(aside[0], "draft.txt")); err != nil || string(got) != was {
+					t.Fatalf("kept %q %v", got, err)
+				}
+				if again := begins(); len(again) > 0 {
+					t.Fatalf("says again %q", again)
+				}
+				if what == "put back" {
+					r.wantBack("账单.md")
+					r.wantText("draft.txt", "went on\n")
+					return
+				}
+				r.wantRefused("draft.txt 已经是这一轮之前的样子")
+				sh(t, r.repo, "cp -p '"+aside[0]+"/draft.txt' draft.txt")
+				r.wantUndone("draft.txt", "账单.md")
+			})
 		}
-		return nil
-	}
-	func() {
-		defer func() { _ = recover() }()
-		_, _ = r.d.putBack(t.Context(), protocol.TurnUndoRequest{SessionID: "ses"})
-	}()
-	r.d.onUndo = nil
-	r.d.leaves(t.Context(), "")
-	put(t, r.repo, "draft.txt", "what he writes now\n")
-	if err := r.d.settleUndos(t.Context()); err == nil {
-		t.Fatal("nobody has a word to say")
-	}
-	if _, refused := r.calls(protocol.MethodDropCopy, protocol.TurnUndoRequest{Force: true, Agreed: AnyIgnored}); !strings.Contains(refused, "draft.txt") || !isDir(r.own()) {
-		t.Fatalf("lets the copy go: %q", refused)
-	}
-	r.wantText("draft.txt", "what he writes now\n")
-	r.wantText("账单.md", "口径一\n")
-	diff, _ := r.ask()
-	res, refused := r.calls(protocol.MethodPutBack, protocol.TurnUndoRequest{Agreed: diff.Key})
-	if refused != "" || !slices.Equal(res.Files, []string{"账单.md"}) || !slices.Equal(res.Left, []string{"draft.txt"}) {
-		t.Fatalf("%+v %q", res, refused)
-	}
-	found := false
-	_ = filepath.WalkDir(filepath.Join(r.repo, ".git", "alex", "undone"), func(name string, _ os.DirEntry, _ error) error {
-		b, _ := os.ReadFile(name)
-		found = found || string(b) == "half done\n"
-		return nil
-	})
-	if !found {
-		t.Error("what he had before is gone")
 	}
 }
 

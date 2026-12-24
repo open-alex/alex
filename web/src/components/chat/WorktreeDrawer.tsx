@@ -259,21 +259,14 @@ export function WorktreeDrawer({
     onError: undoFailed,
   });
   const undoMut = useMutation({
-    mutationFn: (plan: UndoTurnResponse) => api.undoTurn(session!.ID, plan.turn, !!plan.stuck),
-    onSuccess: ({ back = [], removed = [], index, committed, aside = "", aside_files, aside_bytes }, { stuck }) => {
+    mutationFn: (plan: UndoTurnResponse) => api.undoTurn(session!.ID, plan.turn),
+    onSuccess: ({ back = [], removed = [], committed, aside = "", aside_files, aside_bytes }) => {
       setConfirmAction(null);
-      if (stuck) {
-        const text = aside ? t`就停在这里了。撤销前的内容留在设备上的 ${aside}，按原来的路径放着。` : t`这些文件刚刚已经恢复成撤销前的样子，没有留下什么。`;
-        setFeedback({ tone: "success", text });
-        return invalidateThread();
-      }
       const files = [...back, ...removed];
       const names = files.slice(0, 3).join(t`、`);
-      const text = index
-        ? t`暂存区里这一轮的内容也清掉了`
-        : files.length > 3
-          ? t`已把 ${files.length} 个文件改回这一轮之前：${names} 等`
-          : t`已把 ${files.length} 个文件改回这一轮之前：${names}`;
+      const text = files.length > 3
+        ? t`已把 ${files.length} 个文件改回这一轮之前：${names} 等`
+        : t`已把 ${files.length} 个文件改回这一轮之前：${names}`;
       setFeedback({
         tone: "success",
         text: [
@@ -377,33 +370,21 @@ export function WorktreeDrawer({
         {!!diff?.losses?.length && <Names label={t`这些只在副本里，会一起丢掉：`} names={diff.losses} />}
         {goesWithIt}
       </Confirm>
-    ) : confirmAction === "undo" && plan?.stuck ? (
-      <Confirm
-        tone="danger"
-        title={t`上次撤销停在一半，就这样算了？`}
-        act={t`就这样算了`}
-        busy={undoMut.isPending}
-        onAct={() => undoMut.mutate(plan)}
-        onCancel={cancel}
-      >
-        <Names label={t`这些文件没能恢复成撤销前的样子，因为那里又有了别的内容：`} names={plan.stuck} />
-        <div>{t`它们撤销前的内容在设备上的 ${aside} 里，按原来的路径放着，不会删。把现在的内容挪开后再点“撤销上轮”，会接着恢复。`}</div>
-      </Confirm>
     ) : confirmAction === "undo" && plan ? (
       <Confirm
         tone="danger"
-        title={plan.index ? t`只剩暂存区，清掉这一轮留下的内容？` : t`撤销最后一轮的改动？`}
+        title={t`撤销最后一轮的改动？`}
         act={undoMut.isPending ? t`撤销中…` : t`确认撤销`}
         busy={undoMut.isPending}
         onAct={() => undoMut.mutate(plan)}
         onCancel={cancel}
       >
         {diff?.isolated && <div>{t`只撤最后一轮。副本里更早几轮的改动不动。`}</div>}
-        {!!plan.back?.length && <Names label={plan.index ? t`这些文件的暂存内容回到这一轮之前：` : t`改回这一轮之前的 ${plan.back.length} 个文件：`} names={plan.back} />}
+        {!!plan.back?.length && <Names label={t`改回这一轮之前的 ${plan.back.length} 个文件：`} names={plan.back} />}
         {!!plan.removed?.length && <Names label={t`这一轮新加、会删掉的 ${plan.removed.length} 个文件：`} names={plan.removed} />}
         {!!plan.kept?.length && <Names label={t`这一轮之前 Git 就忽略的 ${plan.kept.length} 个文件，不删：`} names={plan.kept} />}
-        {!!plan.aside_files && !plan.index && <div>{t`删掉和改掉的 ${plan.aside_files} 个文件不会真的删除，现在的样子会留在设备上的 ${aside} 里，按原来的路径放着。`}</div>}
-        {!plan.index && <div>{t`这一轮进行时你自己改的文件也算在内，请核对。Git 忽略的文件没有记录，不会改回。`}</div>}
+        {!!plan.aside_files && <div>{t`删掉和改掉的 ${plan.aside_files} 个文件不会真的删除，现在的样子会留在设备上的 ${aside} 里，按原来的路径放着。`}</div>}
+        <div>{t`这一轮进行时你自己改的文件也算在内，请核对。Git 忽略的文件没有记录，不会改回。`}</div>
       </Confirm>
     ) : null;
   const undoNote = !diff?.can_undo && diff?.undo_note;

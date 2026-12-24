@@ -256,9 +256,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 	}
 	d.mu.Unlock()
 	d.leaves(ctx, "")
-	if err := d.settleUndos(ctx); err != nil {
-		Log.Printf("%q could not clean up after an undo that broke off: %v", d.cfg.NodeName, err)
-	}
+	d.unlock()
 	// Start event pumps for each adapter once.
 	for _, ad := range ads {
 		go d.pumpAdapterEvents(ctx, ad)
@@ -909,6 +907,11 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 			return
 		}
 		defer release()
+		if place != "" {
+			if left := (gitDir{root: place}).brokeOff(ctx); left != nil {
+				d.recordAndSend(ctx, p.SessionID, protocol.EventSessionStarted, map[string]any{"notice": left.Error()})
+			}
+		}
 		if place == wt {
 			worktreePath = wt
 		}

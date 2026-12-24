@@ -1,6 +1,6 @@
 import { test as base, expect, capture } from "./fixture.js";
 import { execFileSync } from "node:child_process";
-import { mkdir, readFile, utimes, writeFile } from "node:fs/promises";
+import { mkdir, readFile, symlink, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 const before = "package qa\n\n" + [1, 2, 3, 4, 5, 6, 7, 8].map((n) => `func line${n}() int { return ${n} }`).join("\n") + "\n";
@@ -119,31 +119,37 @@ for (const width of [390, 1066, 1440]) {
   });
 }
 
-// What the device does about it is tested there. Here it only has to be asked for.
-for (const width of [390, 1066, 1440])
-  test(width + "px 上次撤销停在一半：说清哪些文件、内容在哪里，可以就这样算了", async ({ page, onMachine, repo }) => {
+// As a device leaves it that lost power while it moved files.
+test("上次撤销停在一半：再做一轮时在对话里说清原来的内容在哪，照着能拿回来，不拦着这一轮", async ({ page, onMachine, repo }) => {
+  const aside = join(repo.git("rev-parse", "--path-format=absolute", "--git-common-dir"), "alex", "undone", "20260102-030405-6");
+  await mkdir(aside, { recursive: true });
+  await writeFile(join(aside, "mine.txt"), "撤销前的样子\n");
+  await symlink(repo.path, aside + ".under-way");
+  const { thread_id } = await onMachine("chat/send", { prompt: "改第一行", harness: "cc", cwd: repo.path });
+  await page.goto("/c/" + thread_id);
+  await expect(page.getByText("改好了").first()).toBeVisible();
+  const line = page.getByText("设备程序停在了一半");
+  await expect(line).toHaveText(`上次在 ${repo.path} 里撤销或放回时，设备程序停在了一半，有的文件已经换掉。它们原来的内容在 ${aside} 里，按原来的路径放着，要拿回来就从那里复制`);
+  for (const width of [1440, 1066, 390]) {
     await page.setViewportSize({ width, height: 900 });
-    const { thread_id } = await onMachine("chat/send", { prompt: "改第一行", harness: "cc", cwd: repo.path });
-    const panel = await changesTab(page, thread_id);
-    const aside = repo.path + "/.git/alex/undone/20260102-030405-6", asked = [];
-    await page.route("**/undo", async (route) => {
-      const body = route.request().postDataJSON();
-      if (body) asked.push(body);
-      await route.fulfill({ json: { turn: "a1", aside, stuck: ["calc.go", "说明.md"], done: !!body } });
-    });
-    await button(panel, "撤销上轮").click();
-    await expect(panel).toContainText("上次撤销停在一半，就这样算了？");
-    const names = panel.getByText("这些文件没能恢复成撤销前的样子，因为那里又有了别的内容：").locator("..");
-    for (const name of ["calc.go", "说明.md"]) await expect(names).toContainText(name);
-    await expect(panel).toContainText(`它们撤销前的内容在设备上的 ${aside} 里，按原来的路径放着，不会删。`);
-    await expect(button(panel, "确认撤销")).toHaveCount(0);
-    await fits(panel.getByText("它们撤销前的内容在设备上的"));
-    await capture(page, "undo-stuck-" + width);
-    await button(panel, "就这样算了").click();
-    await expect(panel).toContainText(`就停在这里了。撤销前的内容留在设备上的 ${aside}`);
-    await fits(panel.getByText("就停在这里了"));
-    expect(asked).toEqual([{ turn: "a1", leave: true }]);
-  });
+    await line.scrollIntoViewIfNeeded();
+    await fits(line);
+    await capture(page, "undo-half-way-" + width);
+  }
+  expect(await repo.read("calc.go")).toBe(after);
+  expect(await readFile(join(aside, "mine.txt"), "utf8")).toBe("撤销前的样子\n");
+
+  // Said once, and nothing is in the way.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await onMachine("chat/send", { thread_id, prompt: "出报告", harness: "cc" });
+  await expect.poll(() => repo.read("报告.md").catch(() => "")).toBe("报告\n");
+  await page.reload();
+  await expect(page.locator("[data-turn-answer]")).toHaveCount(2);
+  await expect(line).toHaveCount(1);
+  const panel = await changesTab(page, thread_id);
+  await button(panel, "撤销上轮").click();
+  await expect(panel).toContainText("这一轮新加、会删掉的 1 个文件：报告.md");
+});
 
 for (const [when, where] of [["点撤销之前", "return 8 "], ["看过清单之后", "return 42 "]])
   test(when + "又手改过这一轮的文件，不撤销，说清是哪个文件，一个字都不动", async ({ page, onMachine, repo }) => {

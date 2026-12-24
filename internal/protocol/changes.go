@@ -33,7 +33,6 @@ type TurnChangesRequest struct {
 type TurnUndoRequest struct {
 	SessionID domain.SessionID `json:"session_id"`
 	Turn      string           `json:"turn,omitempty"`
-	Leave     bool             `json:"leave,omitempty"` // an undo that broke off, where it got stuck
 
 	Copy   string `json:"copy,omitempty"`   // where the conversation has its own, whichever of its sessions made it
 	Of     string `json:"of,omitempty"`     // of the changes to show
@@ -50,12 +49,10 @@ type TurnUndone struct {
 	Back      []string `json:"back,omitempty"`      // get what they held before the turn
 	Removed   []string `json:"removed,omitempty"`   // were not there before it
 	Kept      []string `json:"kept,omitempty"`      // neither, but Git was not to see them
-	Index     bool     `json:"index,omitempty"`     // the files are done, what is staged of them is left
 	Committed bool     `json:"committed,omitempty"` // the changes are in a commit, which stays
 	Done      bool     `json:"done,omitempty"`
 
-	Aside      string   `json:"aside,omitempty"`
-	AsideFiles int      `json:"aside_files,omitempty"`
-	AsideBytes int64    `json:"aside_bytes,omitempty"`
-	Stuck      []string `json:"stuck,omitempty"` // an undo before this one could not give these back; they are aside
+	Aside      string `json:"aside,omitempty"`
+	AsideFiles int    `json:"aside_files,omitempty"`
+	AsideBytes int64  `json:"aside_bytes,omitempty"`
 }

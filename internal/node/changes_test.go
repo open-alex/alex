@@ -202,9 +202,7 @@ func TestChangesAfterGitWasStopped(t *testing.T) {
 	sh(t, r.repo, "rm .gitattributes a.slow")
 	r.cutOff("echo half > half.txt")
 	put(t, filepath.Join(r.d.cfg.NodeDir, "turn-index"), "ses.lock", "")
-	if err := r.d.settleUndos(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	r.d.unlock()
 	r.wantFiles("added half.txt +1 -0")
 	put(t, filepath.Join(r.d.cfg.NodeDir, "turn-index"), "ses.lock", "")
 	r.turn("echo x > new.txt")

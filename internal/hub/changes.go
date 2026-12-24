@@ -43,11 +43,11 @@ func changesOf(ctx context.Context, h *Hub, sess domain.Session, of string) (out
 
 // undoTurn has the device put back what the last turn changed. Without a turn
 // it only says what that would be. It worked only if the device says so.
-func undoTurn(ctx context.Context, h *Hub, sess domain.Session, turn string, leave bool) (out protocol.TurnUndone, err error) {
+func undoTurn(ctx context.Context, h *Hub, sess domain.Session, turn string) (out protocol.TurnUndone, err error) {
 	if turn != "" {
 		ctx = context.WithoutCancel(ctx) // the device goes on, even if nobody waits for the answer
 	}
-	err = askChanges(ctx, h, sess, protocol.MethodTurnUndo, protocol.TurnUndoRequest{SessionID: sess.ID, Turn: turn, Leave: leave}, &out)
+	err = askChanges(ctx, h, sess, protocol.MethodTurnUndo, protocol.TurnUndoRequest{SessionID: sess.ID, Turn: turn}, &out)
 	switch {
 	case errors.Is(err, errNodeOffline):
 		err = say.Errorf("设备 %s 不在线，等它连上再撤销", nameOfDevice(ctx, h, sess.NodeID))
@@ -60,10 +60,8 @@ func undoTurn(ctx context.Context, h *Hub, sess domain.Session, turn string, lea
 	case err == nil && out.Turn == "", err == nil && turn != "" && !out.Done:
 		err = say.Errorf("设备没有说改回来了，请先核对")
 	}
-	if err == nil && out.Done && !leave && !out.Index {
+	if err == nil && out.Done {
 		sayFiles(ctx, h, sess, tookBack(out))
-	}
-	if err == nil && out.Done && !leave {
 		lookAfterUndo(ctx, h, sess.NodeID, cmp.Or(out.Dir, sess.CWD))
 	}
 	return out, err
