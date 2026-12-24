@@ -1990,6 +1990,7 @@ msgstr "关联已有对话"
 msgid "关联项目"
 msgstr "关联项目"
 
+#: src/components/chat/MarkdownMessage.tsx
 #: src/components/chat/MediaAttachments.tsx
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/components/models/ExecSheet.tsx
@@ -2909,6 +2910,10 @@ msgstr "回车发送，Shift+回车换行"
 #: src/pages/ProfileSources.tsx
 msgid "固定到档案"
 msgstr "固定到档案"
+
+#: src/components/chat/MarkdownMessage.tsx
+msgid "图"
+msgstr "图"
 
 #: src/components/chat/MarkdownMessage.tsx
 msgid "图片"
@@ -5168,6 +5173,10 @@ msgstr "改用手动填写"
 msgid "放回输入框"
 msgstr "放回输入框"
 
+#: src/components/chat/MarkdownMessage.tsx
+msgid "放大"
+msgstr "放大"
+
 #: src/pages/InstructionCard.tsx
 msgid "放弃修改"
 msgstr "放弃修改"
@@ -7037,6 +7046,22 @@ msgstr "相关对话"
 msgid "看全部进度"
 msgstr "看全部进度"
 
+#: src/components/chat/MarkdownMessage.tsx
+msgid "看图"
+msgstr "看图"
+
+#: src/components/chat/MarkdownMessage.tsx
+msgid "看整张"
+msgstr "看整张"
+
+#: src/components/chat/MarkdownMessage.tsx
+msgid "看源码"
+msgstr "看源码"
+
+#: src/components/chat/MarkdownMessage.tsx
+msgid "看细节"
+msgstr "看细节"
+
 #: src/components/models/CapabilitiesMatrixCard.tsx
 msgid "真实展示各执行器对规范权限模式与推理强度的原生映射；不支持的组合如实标注降级。"
 msgstr "真实展示各执行器对规范权限模式与推理强度的原生映射；不支持的组合如实标注降级。"
@@ -8480,6 +8505,14 @@ msgstr "这台设备还没安装 Alex？去安装"
 #: src/components/models/modelUtils.ts
 msgid "这台设备限定了目录，它在这里不能运行命令，也不能中途问你。"
 msgstr "这台设备限定了目录，它在这里不能运行命令，也不能中途问你。"
+
+#: src/components/chat/MarkdownMessage.tsx
+msgid "这张图画不出来，上面是它的源码。"
+msgstr "这张图画不出来，上面是它的源码。"
+
+#: src/components/chat/MarkdownMessage.tsx
+msgid "这张图这次没有画出来，刷新页面会再试。"
+msgstr "这张图这次没有画出来，刷新页面会再试。"
 
 #: src/pages/ProjectRepositories.tsx
 msgid "这是助理的关联建议。请核对依据、主仓和工作目录，保存后才生效。"

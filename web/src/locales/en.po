@@ -1990,6 +1990,7 @@ msgstr "Link an existing chat"
 msgid "关联项目"
 msgstr "Linked project"
 
+#: src/components/chat/MarkdownMessage.tsx
 #: src/components/chat/MediaAttachments.tsx
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/components/models/ExecSheet.tsx
@@ -2909,6 +2910,10 @@ msgstr "Enter to send, Shift+Enter for a new line"
 #: src/pages/ProfileSources.tsx
 msgid "固定到档案"
 msgstr "Pin to profile"
+
+#: src/components/chat/MarkdownMessage.tsx
+msgid "图"
+msgstr "Diagram"
 
 #: src/components/chat/MarkdownMessage.tsx
 msgid "图片"
@@ -5168,6 +5173,10 @@ msgstr "Enter manually instead"
 msgid "放回输入框"
 msgstr "Back to the box"
 
+#: src/components/chat/MarkdownMessage.tsx
+msgid "放大"
+msgstr "Enlarge"
+
 #: src/pages/InstructionCard.tsx
 msgid "放弃修改"
 msgstr "Discard changes"
@@ -7037,6 +7046,22 @@ msgstr "Related chats"
 msgid "看全部进度"
 msgstr "See all progress"
 
+#: src/components/chat/MarkdownMessage.tsx
+msgid "看图"
+msgstr "Show diagram"
+
+#: src/components/chat/MarkdownMessage.tsx
+msgid "看整张"
+msgstr "Show all of it"
+
+#: src/components/chat/MarkdownMessage.tsx
+msgid "看源码"
+msgstr "Show source"
+
+#: src/components/chat/MarkdownMessage.tsx
+msgid "看细节"
+msgstr "Show details"
+
 #: src/components/models/CapabilitiesMatrixCard.tsx
 msgid "真实展示各执行器对规范权限模式与推理强度的原生映射；不支持的组合如实标注降级。"
 msgstr "Shows how each executor natively maps the standard permission modes and effort levels. Unsupported combinations are marked as downgraded."
@@ -8480,6 +8505,14 @@ msgstr "Alex isn’t installed on this device yet? Install it"
 #: src/components/models/modelUtils.ts
 msgid "这台设备限定了目录，它在这里不能运行命令，也不能中途问你。"
 msgstr "This device is limited to certain directories. Here it can neither run commands nor ask you midway."
+
+#: src/components/chat/MarkdownMessage.tsx
+msgid "这张图画不出来，上面是它的源码。"
+msgstr "This diagram can’t be drawn. Its source is above."
+
+#: src/components/chat/MarkdownMessage.tsx
+msgid "这张图这次没有画出来，刷新页面会再试。"
+msgstr "This diagram wasn’t drawn this time. Reload the page to try again."
 
 #: src/pages/ProjectRepositories.tsx
 msgid "这是助理的关联建议。请核对依据、主仓和工作目录，保存后才生效。"

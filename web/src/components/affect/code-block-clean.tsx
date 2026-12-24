@@ -1,7 +1,7 @@
 /* affectUI (MIT) – https://www.affectui.com, MIT License, Copyright (c) 2026 Florian Höller (adfects); full text: https://github.com/flohoeller/affectui/blob/main/LICENSE */
 "use client";
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
 /*
  * Code Block (Clean) – a single self-contained file.
@@ -40,6 +40,8 @@ export type CodeBlockProps = {
   compact?: boolean;
   /** Steve: the words of the copy button and of the code region, in the reader's language */
   labels?: { copy?: string; copied?: string; code?: string };
+  /** Alex: shown in place of the code, e.g. what it draws – the button still copies the code */
+  children?: ReactNode;
 } & { [data: `data-${string}`]: unknown };
 
 type Kind = "com" | "str" | "kw" | "num" | "lit" | "fn" | "key" | "var" | "add" | "del";
@@ -60,6 +62,7 @@ export function CodeBlock({
   marks,
   labels,
   compact = false,
+  children,
   ...rest
 }: CodeBlockProps) {
   const copyLabel = labels?.copy ?? "Copy code";
@@ -86,7 +89,7 @@ export function CodeBlock({
     ro.observe(el);
     if (el.firstElementChild) ro.observe(el.firstElementChild);
     return () => ro.disconnect();
-  }, [shown, wrap, maxHeight, showLineNumbers]);
+  }, [shown, wrap, maxHeight, showLineNumbers, !!children]);
 
   useEffect(() => {
     if (!copied) return;
@@ -157,30 +160,32 @@ export function CodeBlock({
         role={scrolls ? "region" : undefined}
         aria-label={scrolls ? labels?.code ?? `${label || "Code"}, code` : undefined}
       >
-        <pre className="ui-codec__pre" dir="ltr">
-          <code className="ui-codec__code">
-            {lines.map((line, i) => (
-              <span key={i} className="ui-codec__line" data-marked={marked.has(i + 1) || undefined} data-mark={marks?.[i + 1]}>
-                {showLineNumbers && (
-                  <span className="ui-codec__ln" aria-hidden="true">
-                    {i + 1}
-                  </span>
-                )}
-                <span className="ui-codec__text">
-                  {line.map(([kind, text], j) =>
-                    kind ? (
-                      <span key={j} className={`ui-codec__t-${kind}`}>
-                        {text}
-                      </span>
-                    ) : (
-                      text
-                    ),
+        {children || (
+          <pre className="ui-codec__pre" dir="ltr">
+            <code className="ui-codec__code">
+              {lines.map((line, i) => (
+                <span key={i} className="ui-codec__line" data-marked={marked.has(i + 1) || undefined} data-mark={marks?.[i + 1]}>
+                  {showLineNumbers && (
+                    <span className="ui-codec__ln" aria-hidden="true">
+                      {i + 1}
+                    </span>
                   )}
+                  <span className="ui-codec__text">
+                    {line.map(([kind, text], j) =>
+                      kind ? (
+                        <span key={j} className={`ui-codec__t-${kind}`}>
+                          {text}
+                        </span>
+                      ) : (
+                        text
+                      ),
+                    )}
+                  </span>
                 </span>
-              </span>
-            ))}
-          </code>
-        </pre>
+              ))}
+            </code>
+          </pre>
+        )}
       </div>
     </figure>
   );
