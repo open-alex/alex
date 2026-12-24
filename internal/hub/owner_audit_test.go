@@ -436,7 +436,7 @@ func TestInterruptedCheckRevalidatesSameSnapshotOnce(t *testing.T) {
 		t.Fatal(e)
 	}
 	ready, _ := h.store.Control(ctx, mid)
-	if ready.Asked || ready.Phase != "checking" || ready.Job.Change != snap || ready.Job.ID == blocked.Job.ID {
+	if u := ready.Uncommitted; ready.Asked || ready.Job != nil || !u.Look || u.Hold != "" || u.Change != snap { // what lies there by now, once the device can be asked
 		t.Fatal("manual recheck lost the snapshot", ready)
 	}
 	items, _ := h.store.ListMissionMailbox(ctx, mid)
@@ -446,7 +446,9 @@ func TestInterruptedCheckRevalidatesSameSnapshotOnce(t *testing.T) {
 	// What may have been committed already is not done again by itself.
 	for _, step := range []string{"integrate", "release"} {
 		c, _ := h.store.Control(ctx, mid)
-		c.Job.Step, c.Phase, c.Rechecks, c.Uncommitted.Hold = step, "closing", 0, ""
+		job := *again.Job
+		job.Step = step
+		c.Job, c.Phase, c.Rechecks, c.Uncommitted.Hold = &job, "closing", 0, ""
 		if c, err = h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Now: *now}); err != nil {
 			t.Fatal(err)
 		}

@@ -100,7 +100,7 @@ func TestRecheckFromEverywhere(t *testing.T) {
 				t.Fatalf("it went to the model: %q", cmd.UserPrompt)
 			case <-time.After(100 * time.Millisecond):
 			}
-			if c := controlOf(t, h, tid); c.Phase != "checking" || c.Asked || c.Job.ID == was.Job.ID || c.Job.Change != was.Job.Change {
+			if c := controlOf(t, h, tid); c.Asked || c.Held() || c.Job != nil || !c.Uncommitted.Look || c.Uncommitted.Change != was.Job.Change { // the device is asked what lies there first
 				t.Fatalf("%+v", c)
 			}
 			all := messagesIn(t, h, tid)
