@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -296,21 +297,23 @@ func slowlyUnsent(t *testing.T, shows bool) (d *refusedDesk, told func()) {
 	}
 	d.busy(false)
 	back, open := d.withoutClaude(), make(chan struct{})
+	at, before := map[bool]string{true: "/cards/card_ck_1", false: "/om_a/reply"}[shows], len(d.mock.snapshotCalls())
 	d.mock.mu.Lock()
-	d.mock.until, d.mock.slow = open, map[bool]string{true: "/cards/card_ck_1", false: "/om_a/reply"}[shows]
+	d.mock.until, d.mock.slow = open, at
 	d.mock.mu.Unlock()
 	flushAll(t, d.h)
 	waitForCondition(t, 3*time.Second, func() bool {
 		list := waitingIn(t, d.h, d.thread)
 		return len(list) == 1 && list[0].Status == "unsent" && d.h.feishuLive.holds(d.row("om_a"))
 	}, "it to be given back")
+	waitForCondition(t, 3*time.Second, func() bool {
+		return slices.ContainsFunc(d.mock.snapshotCalls()[before:], func(c mockFeishuCall) bool { return strings.HasSuffix(c.Path, at) })
+	}, "the last words to be on their way")
+	d.mock.mu.Lock()
+	d.mock.slow = "" // only those words are late
+	d.mock.mu.Unlock()
 	back()
-	return d, func() {
-		d.mock.mu.Lock()
-		d.mock.slow = ""
-		d.mock.mu.Unlock()
-		close(open)
-	}
+	return d, func() { close(open) }
 }
 
 func eachView(t *testing.T, run func(t *testing.T, shows bool)) {
@@ -338,7 +341,10 @@ func TestFeishuBeingSlowHoldsUpNoConversation(t *testing.T) {
 		<-done
 		d.mac.answers(d.mac.taken(1), "手册分三章")
 		next := d.mac.taken(2)
-		time.Sleep(300 * time.Millisecond) // the answer could overtake "it was not sent"
+		time.Sleep(300 * time.Millisecond)
+		if got := d.mock.under("om_a"); strings.Contains(got, "手册分三章") {
+			t.Errorf("the answer came before \"it was not sent\":\n%s", got)
+		}
 		told()
 		d.closed()
 		d.reads("om_a", "DONE", "手册分三章")
