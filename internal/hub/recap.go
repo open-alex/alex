@@ -30,7 +30,7 @@ const recapNote = "回答他时像一个知情的同事在汇报，不要逐条�
 // recapPrompt adds what is needed for a look back
 // to the owner's words.
 func recapPrompt(now time.Time) string {
-	return "\n\n[Alex] 他想知道一段时间里做过什么。先用 " + recapTool + "（from、to）取那段时间的记录再答，现在是 " + dayAndTime(now) + "。"
+	return "\n\n[Alex] 他想知道一段时间里做过什么，或者那时候的某件事后来怎么样。先用 " + recapTool + "（from、to）取那段时间的记录再答。问的是一件事、对得上的又只有一件，就直接说它；有好几件就列出来问他是哪件。现在是 " + dayAndTime(now) + "。"
 }
 
 func dayAndTime(t time.Time) string {

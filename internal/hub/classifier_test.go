@@ -449,6 +449,17 @@ func TestAskingBackOffersWhatIsLikelyMeant(t *testing.T) {
 			}
 		})
 	}
+	// Only the latest are shown to the classifier. That it may be about none of
+	// them has a button as soon as there is more.
+	which := decide.Answer{Choice: decide.Which, Odds: map[string]float64{decide.Which: .9}}
+	older := append(slices.Clone(near), place{Thread: domain.Thread{ID: "thr_7", Title: "上个月的账"}})
+	if q := asking(which, real, older, near, 0); len(q.Options) != 6 || q.Options[4].Choice != decide.Recap || q.Options[5].Choice != decide.New {
+		t.Fatalf("%+v", q.Options)
+	}
+	older[6].shared = true // what others read too is not looked through for him
+	if q := asking(which, real, older, near, 0); len(q.Options) != 5 {
+		t.Fatalf("%+v", q.Options)
+	}
 }
 
 // The sentences are measured with conversations made up for them. Those must read

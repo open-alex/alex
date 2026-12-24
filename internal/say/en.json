@@ -194,6 +194,7 @@
   "上次独立检查未通过。请核对修复结果和最新验收记录。": "The last independent check failed. Review the fix and the latest acceptance record.",
   "上面这条回答来自之前在 %s 上的那一轮，它已经做完。": "The answer above is from the earlier turn on %s, which has finished.",
   "下发事项指令": "Send mission instructions",
+  "不在这里面，找找更早的": "None of these, look further back",
   "不安全的归档路径": "The archive contains an unsafe path",
   "不支持的操作": "This action is not supported",
   "不支持的条件类型": "This kind of condition is not supported",

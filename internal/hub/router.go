@@ -693,6 +693,11 @@ func asking(a decide.Answer, real func(string) string, places, near []place, las
 			add(choice)
 		}
 	}
+	if verb == decide.Which && slices.ContainsFunc(places, func(p place) bool {
+		return !p.shared && !p.aside && !slices.ContainsFunc(near, func(n place) bool { return n.ID == p.ID })
+	}) {
+		q.Options = append(q.Options, RouteOption{decide.Recap, say.T("不在这里面，找找更早的")})
+	}
 	add(decide.New)
 	return q
 }

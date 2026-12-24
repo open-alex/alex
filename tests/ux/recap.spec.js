@@ -55,6 +55,24 @@ for (const [entry, width] of [["domain", 390], ["local", 1440]])
       await expect(main.getByText("回答完了")).toHaveCount(2);
     });
 
+    test("反问里没有他说的那件，点「找找更早的」就按记录往前找", async ({ page, request }) => {
+      const back = uses("alex_thread_list", "早些时候托你的那件怎么样了", { from: "2020-01-01" });
+      service = await decider({ [back]: ["which"] });
+      const { thread_id: old } = await (await request.post("/api/v1/chat/send", { data: { harness: "fake", prompt: "量一量窗帘要多长" } })).json();
+      for (let i = 1; i <= 8; i++) await request.post("/api/v1/chat/send", { data: { harness: "fake", prompt: `抄第 ${i} 页菜单` } });
+      await useDecider(request, service);
+      await say(page, back);
+      const asked = page.locator("[data-route-question]");
+      await expect(asked).toContainText("你说的是哪件事？");
+      await expect(asked).not.toContainText("量一量窗帘要多长");
+      await capture(page, "look-further-" + width);
+      await asked.getByRole("button", { name: "不在这里面，找找更早的" }).click();
+      await expect(page).toHaveURL(/\/c\//);
+      await expect(page.locator("main")).toContainText("ack: 量一量窗帘要多长");
+      await page.locator("main").getByRole("link", { name: "量一量窗帘要多长", exact: true }).click();
+      await expect(page).toHaveURL(new RegExp("/c/" + old));
+    });
+
     test("问的是现在手上有哪些，照旧当场答，不另开对话", async ({ page, request }) => {
       service = await decider({ "眼下手上有哪几件": ["overall"] });
       await useDecider(request, service);
