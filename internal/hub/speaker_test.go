@@ -207,8 +207,29 @@ func TestAModelBeginsNothingInHisName(t *testing.T) {
 	if _, refused := calls(t, h, here, "alex_session_send", map[string]any{"session_id": there.SessionID, "message": "顺便改一下"}); refused != "" {
 		t.Fatal(refused)
 	}
-	if cmd := nextDispatch(t, cmds); cmd.ThreadID != there.ThreadID || cmd.PermissionMode != domain.PermPlan {
+	cmd := nextDispatch(t, cmds)
+	if cmd.ThreadID != there.ThreadID || cmd.PermissionMode != domain.PermPlan {
 		t.Fatalf("mode=%s", cmd.PermissionMode)
+	}
+	answers(t, h, cmd, "看过了")
+	speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "再把边框去掉", "thread_id": string(there.ThreadID)}, viaLocal)
+	running := nextDispatch(t, cmds)
+	if out, refused := calls(t, h, here, "alex_session_send", map[string]any{"session_id": running.SessionID, "message": "圆角也去掉"}); refused != "" || out["steered"] != true || running.PermissionMode != domain.PermDefault {
+		t.Fatalf("%v %s", out, refused)
+	}
+}
+
+// The alex command shows that it is on his computer. That is not him: a model
+// can run it in its own turn.
+func TestTheCommandLineDoesNotSpeakForHim(t *testing.T) {
+	for name, want := range map[string]string{"本人网页": theOwner, "alex 命令": "cli", "裸请求": "cli", "本人令牌": "cli"} {
+		h, cmds := ownerSite(t)
+		addBoss(t, h)
+		_, his := says(t, h, cmds, viaLocal, "好的", map[string]string{"prompt": "登录页用蓝色按钮"})
+		_, cmd := says(t, h, cmds, everybody[name], "好的", map[string]string{"prompt": "把旧的都删了", "thread_id": string(his.ThreadID)})
+		if by := signedBy(t, h, his.ThreadID)["把旧的都删了"]; by != want || (cmd.PermissionMode == domain.PermPlan) != (want != theOwner) {
+			t.Errorf("%s: it is signed %q and runs with %s", name, by, cmd.PermissionMode)
+		}
 	}
 }
 
