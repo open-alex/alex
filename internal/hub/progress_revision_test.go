@@ -7,9 +7,10 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
-	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/store"
 )
+
+func onPage(path string) string { return path }
 
 func TestProgressSummaryAccountsForEveryLane(t *testing.T) {
 	rows := []ProgressItem{
@@ -17,8 +18,8 @@ func TestProgressSummaryAccountsForEveryLane(t *testing.T) {
 		{Title: "第二项"},
 		{Title: "第三项"},
 	}
-	p := Progress{Doing: rows, Owner: rows, Waiting: rows, Done: rows, Recent: rows}
-	web, dm := p.summaryText(true), p.summaryText(false)
+	p := Progress{Doing: rows, Owner: rows, Waiting: rows, Done: rows}
+	web, dm := p.summaryText(onPage), p.summaryText(nil)
 	for _, lane := range []string{"doing", "owner", "waiting", "done"} {
 		if strings.Count(web, "(/progress?show="+lane+")") != 1 {
 			t.Errorf("missing full list for %s: %s", lane, web)
@@ -26,68 +27,62 @@ func TestProgressSummaryAccountsForEveryLane(t *testing.T) {
 	}
 	for _, result := range []string{web, dm} {
 		if strings.Count(result, "另有 2 项") != 4 || strings.Count(result, "首项") != 4 ||
-			strings.Contains(result, "第二项") || strings.Contains(result, "最近结束的对话") {
+			strings.Contains(result, "第二项") {
 			t.Errorf("wrong summary budget: %s", result)
 		}
 	}
-	if strings.Contains(dm, "](/") || strings.Contains((Progress{Doing: rows}).summaryText(true), "另有") {
+	if strings.Contains(dm, "](/") || strings.Contains((Progress{Doing: rows}).summaryText(onPage), "另有") {
 		t.Fatal("invalid destination or false overflow notice")
 	}
 }
 
-// "What got done today" is answered with what did, and not with four zeros.
+// "What got done lately" is answered with what did, and not with four zeros.
 func TestProgressSummaryLeavesOutWhatIsEmpty(t *testing.T) {
 	h, mac := ownerDesk(t)
 	progress := func(web bool) string { return h.progressSummary(t.Context(), web) }
+	id := map[int]domain.ThreadID{}
 	for i := range 6 {
-		mac.answers(func() protocol.DispatchCommandParams {
-			chat(t, h, fmt.Sprintf("第 %d 件", i+1), map[string]string{"harness": "cc"})
-			return mac.dispatched(i + 1)
-		}(), "好了")
+		id[i+1] = chat(t, h, fmt.Sprintf("第 %d 件", i+1), map[string]string{"harness": "cc"}).ThreadID
+		mac.answers(mac.dispatched(i+1), "好了")
 	}
-	if got, want := progress(true), "现在没有在做的事，也没有在等你的。\n\n**今天结束的对话 · 6** · [另有 2 条，查看全部](/c)\n- 第 6 件 · 已结束\n- 第 5 件 · 已结束\n- 第 4 件 · 已结束\n- 第 3 件 · 已结束"; got != want {
+	want := "现在没有在做的事，也没有在等你的。\n\n**刚完成 · 6** · [另有 2 项，查看全部](/progress?show=done)"
+	for _, i := range []int{6, 5, 4, 3} {
+		want += fmt.Sprintf("\n- [第 %d 件](/c/%s) · 已回复", i, id[i])
+	}
+	if got := progress(true); got != want {
 		t.Errorf("%s", got)
 	}
-	if got := progress(false); strings.Contains(got, "](/") || !strings.Contains(got, "另有 2 条，可在对话页查看") {
+	if got := progress(false); strings.Contains(got, "](/") || !strings.Contains(got, "**刚完成 · 6** · [另有 2 项，查看全部](https://alex.example.com/progress?show=done)") {
 		t.Errorf("%s", got)
 	}
 	if _, err := h.store.Writer().Exec(`UPDATE threads SET updated_at=? WHERE title<>'第 6 件'`, time.Now().Add(-48*time.Hour).UTC().Format(time.RFC3339Nano)); err != nil {
 		t.Fatal(err)
 	}
-	if got := progress(true); !strings.HasSuffix(got, "**今天结束的对话 · 1**\n- 第 6 件 · 已结束") {
+	if got := progress(true); !strings.HasSuffix(got, "**刚完成 · 1**\n- [第 6 件](/c/"+string(id[6])+") · 已回复") {
 		t.Errorf("%s", got)
 	}
 	if _, err := h.store.Writer().Exec(`UPDATE threads SET updated_at=?`, time.Now().Add(-48*time.Hour).UTC().Format(time.RFC3339Nano)); err != nil {
 		t.Fatal(err)
 	}
-	if got := progress(true); !strings.Contains(got, "**最近结束的对话 · 6** · [另有 2 条") {
+	if got := progress(true); got != "现在没有在做的事，也没有在等你的。" {
 		t.Errorf("%s", got)
 	}
-	chat(t, h, "跑全量备份", map[string]string{"harness": "cc"})
+	running := chat(t, h, "跑全量备份", map[string]string{"harness": "cc"}).ThreadID
 	mac.dispatched(7)
-	if got := progress(true); !strings.HasPrefix(got, "有 1 件在做，没有在等你的。\n\n**正在做 · 1**\n- 跑全量备份") || strings.Contains(got, "· 0") {
+	if got := progress(true); got != "有 1 件在做，没有在等你的。\n\n**正在做 · 1**\n- [跑全量备份](/c/"+string(running)+") · 正在执行" {
 		t.Errorf("%s", got)
 	}
 }
 
-// It says how many ended today however many there are, and whatever else there
-// is to say: goals reached a month ago do not take their place.
-func TestProgressSummaryCountsAllThatEndedToday(t *testing.T) {
+// It says how many got done lately however many there are, and whatever else
+// there is to say: goals reached a month ago do not take their place.
+func TestProgressSummaryCountsAllThatGotDone(t *testing.T) {
 	h, mac := ownerDesk(t)
 	for i := range 18 {
 		chat(t, h, fmt.Sprintf("第 %d 件", i+1), map[string]string{"harness": "cc"})
 		mac.answers(mac.dispatched(i+1), "好了")
 	}
-	if got := h.progressSummary(t.Context(), true); !strings.Contains(got, "**今天结束的对话 · 18** · [另有 14 条，查看全部](/c)") {
-		t.Errorf("%s", got)
-	}
-	for _, title := range []string{"写周报", "核对合同", "跑全量备份", "清理旧日志"} {
-		chat(t, h, title, map[string]string{"harness": "cc"})
-	}
-	if got := h.progressSummary(t.Context(), true); !strings.HasSuffix(got, "**今天结束的对话 · 18** · [查看全部](/c)") {
-		t.Errorf("%s", got)
-	}
-	if got := h.progressSummary(t.Context(), false); !strings.HasSuffix(got, "**今天结束的对话 · 18** · 可在对话页查看") {
+	if got := h.progressSummary(t.Context(), true); !strings.Contains(got, "**刚完成 · 18** · [另有 14 项，查看全部](/progress?show=done)") {
 		t.Errorf("%s", got)
 	}
 	agent, _, err := h.EnsureDefaults(t.Context())
@@ -103,7 +98,13 @@ func TestProgressSummaryCountsAllThatEndedToday(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if got := h.progressSummary(t.Context(), true); !strings.Contains(got, "**刚完成 · 4** · [另有 3 项") || !strings.HasSuffix(got, "**今天结束的对话 · 18** · [另有 17 条，查看全部](/c)\n- 第 18 件 · 已结束") {
+	for _, title := range []string{"写周报", "核对合同", "跑全量备份", "清理旧日志"} {
+		chat(t, h, title, map[string]string{"harness": "cc"})
+	}
+	if got := h.progressSummary(t.Context(), true); !strings.Contains(got, "**刚完成 · 18** · [另有 16 项，查看全部](/progress?show=done)") || strings.Contains(got, "上个月") {
+		t.Errorf("%s", got)
+	}
+	if got := h.progressSummary(t.Context(), false); !strings.Contains(got, "**刚完成 · 18** · [另有 16 项，查看全部](https://alex.example.com/progress?show=done)") {
 		t.Errorf("%s", got)
 	}
 }
@@ -113,7 +114,7 @@ func TestProgressSummaryKeepsDuplicateChatsDistinct(t *testing.T) {
 		{Title: "[旧入口](/unrelated)", Thread: "thr_a"},
 		{Title: "[旧入口](/unrelated)", Thread: "thr_b"},
 	}}
-	web, dm := p.summaryText(true), p.summaryText(false)
+	web, dm := p.summaryText(onPage), p.summaryText(nil)
 	for _, label := range []string{"第 1 项", "第 2 项"} {
 		if !strings.Contains(web, label) || !strings.Contains(dm, label) {
 			t.Fatal("duplicate label not distinguished", web, dm)
@@ -140,6 +141,9 @@ func TestProgressAfterGoalRevision(t *testing.T) {
 			h, _, mid, _ := controlPair(t)
 			item := store.MissionMailboxItem{ThreadID: "old", Status: tc.status, Instruction: "核查旧站点"}
 			want := item.Instruction
+			if tc.status == "failed" {
+				want = "没能交给设备执行"
+			}
 			if tc.state != "" {
 				want = "旧站点验收结论"
 				item.Advance = &store.MissionAdvance{Revision: 1, State: tc.state, Summary: want}
@@ -158,10 +162,10 @@ func TestProgressAfterGoalRevision(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !hasCard(p.Owner, mid) || hasCard(p.Doing, mid) || hasCard(p.Done, mid) {
-				t.Fatal("new goal should need instructions", p)
+			if !hasCard(p.Idle, mid) || hasCard(p.Owner, mid) || hasCard(p.Doing, mid) || hasCard(p.Done, mid) {
+				t.Fatal("nothing is planned for the new goal yet", p)
 			}
-			for _, row := range p.Owner {
+			for _, row := range p.Idle {
 				if row.Mission == mid && row.Thread != "" {
 					t.Errorf("offered old execution as current: %s", row.Thread)
 				}
@@ -174,7 +178,10 @@ func TestProgressAfterGoalRevision(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for name, text := range map[string]string{"progress": p.summaryText(true), "audit": audit, "handover": report} {
+			if text := p.summaryText(onPage); strings.Contains(text, want) || !strings.Contains(text, "待开始") {
+				t.Errorf("progress misreported current work: %s", text)
+			}
+			for name, text := range map[string]string{"audit": audit, "handover": report} {
 				if strings.Contains(text, want) || !strings.Contains(text, "第 2 版暂无执行指令") {
 					t.Errorf("%s misreported current work: %s", name, text)
 				}

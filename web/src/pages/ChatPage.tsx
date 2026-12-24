@@ -792,7 +792,8 @@ export function ChatPage() {
               strokeWidth={1.75}
             />
             <div className="min-w-0 flex-1 break-words text-[12.5px] text-[var(--ink-2)]">
-              {sanitizeDisplayText(m.Content)}
+              {/* What came of a change links to its goal. Other notices may quote raw output. */}
+              {m.SenderID === "hub-result" ? <MarkdownMessage evidence content={m.Content} /> : sanitizeDisplayText(m.Content)}
             </div>
           </div>
         </Card>

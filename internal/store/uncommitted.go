@@ -1,0 +1,369 @@
+package store
+
+import (
+	"cmp"
+	"encoding/json"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/say"
+)
+
+// Uncommitted is what was changed for a goal and is in no commit yet: which
+// files, on which device, and what keeps them from being checked. A stop, a
+// failure, a question or another goal say nothing about files, so they leave it
+// alone. Only See takes something off it, when the device finds the files
+// committed or as they were.
+type Uncommitted struct {
+	Node     domain.NodeID          `json:"node_id"`
+	Change   protocol.ProjectChange `json:"change"` // the checkout as last seen; Before is from before the first change
+	Files    []string               `json:"files,omitempty"`
+	Marks    map[string]string      `json:"marks,omitempty"`   // what was in them when they were last seen
+	Theirs   map[string]string      `json:"theirs,omitempty"`  // what was in those that were not as committed before the goal wrote to them
+	Unnamed  bool                   `json:"unnamed,omitempty"` // the device could not say which files
+	Threads  []domain.ThreadID      `json:"threads,omitempty"` // where they were changed, the last one last
+	Revision int                    `json:"revision"`          // the version of the goal they were changed for
+	Hold     Hold                   `json:"hold,omitempty"`
+	Why      string                 `json:"why,omitempty"`    // the same for the owner
+	Look     bool                   `json:"look,omitempty"`   // they may be different by now, so look first
+	Ask      []string               `json:"ask,omitempty"`    // files that are committed only if the owner says so
+	Later    []string               `json:"later,omitempty"`  // of these, the ones that were written to while no turn ran
+	Agreed   []string               `json:"agreed,omitempty"` // he has
+}
+
+// Fate is what became of files that are not left in the checkout: "restored",
+// "committed", or "checked" if that was after they passed.
+type Fate struct {
+	How  string `json:"how"`
+	Text string `json:"text"` // the same for the owner
+}
+
+// Blind is why a device cannot tell what lies in a checkout. Until it can, nothing is
+// checked there and nothing committed.
+type Blind struct {
+	Why   string    `json:"why"`
+	Since time.Time `json:"since"`
+	Told  []string  `json:"told,omitempty"` // the reasons the owner has heard
+}
+
+// Due spaces out the looks that come to nothing: the longer it has been, the longer
+// to the next one, up to ten minutes, for he may have put it right just now.
+func (b *Blind) Due(now time.Time) bool {
+	const tick = 10 * time.Second
+	been, step := now.Sub(b.Since), tick
+	for step < 10*time.Minute && been >= 4*step {
+		step *= 2
+	}
+	return been%step < tick
+}
+
+// StallAfter is how long work goes on without a result before the owner is asked.
+const StallAfter = time.Hour
+
+// Hold is why a change waits. Without one it is checked as soon as no turn runs.
+type Hold string
+
+const (
+	HoldHalf    Hold = "half"    // its turn was stopped or failed
+	HoldStopped Hold = "stopped" // the owner stopped the check
+	HoldFailed  Hold = "failed"  // the check did not pass
+	HoldBlocked Hold = "blocked" // the device cannot check or commit it
+	HoldAsk     Hold = "ask"     // it cannot be committed without something that is not of this goal
+	HoldBack    Hold = "back"    // the owner had it put back out of a copy
+	HoldFree    Hold = "free"    // made in a turn without limits, which nothing is checked after
+	HoldRevised Hold = "revised" // the goal or the project changed while it was made
+	HoldPassed  Hold = "passed"  // checked, and the project wants no commit
+)
+
+// Open tells whether something is still to be done about the files.
+func (u *Uncommitted) Open() bool { return u != nil && u.Hold != HoldPassed }
+
+// At tells whether the files lie in this checkout.
+func (u *Uncommitted) At(node domain.NodeID, repo string) bool {
+	return u.Node == node && u.Change.Repository == repo
+}
+
+// Names lists files the way the owner is told of them.
+func Names(files []string) string {
+	text := strings.Join(files[:min(3, len(files))], say.T("、"))
+	if len(files) > 3 {
+		return say.T("%s 等 %d 个文件", text, len(files))
+	}
+	return text
+}
+
+// What names the files at the start of a sentence.
+func (u *Uncommitted) What() string { return cmp.Or(Names(u.Files), say.T("有些文件")) }
+
+func within(list, set []string) []string {
+	return slices.DeleteFunc(slices.Clone(list), func(s string) bool { return !slices.Contains(set, s) })
+}
+
+func without(list, set []string) []string {
+	return slices.DeleteFunc(slices.Clone(list), func(s string) bool { return slices.Contains(set, s) })
+}
+
+func union(lists ...[]string) []string {
+	all := slices.Concat(lists...)
+	slices.Sort(all)
+	return slices.Compact(all)
+}
+
+// See compares the record with what the device found after a turn, or when it was
+// asked. unsure is for a turn that nobody saw from start to end, so the owner may have
+// written there meanwhile. made tells whether the turn changed files, and gone what
+// became of the goal's own if none is left.
+func (c *MissionControl) See(node domain.NodeID, r protocol.ProjectReport, unsure bool) (made bool, gone string) {
+	ch, f, was := *r.Change, r.Files, Uncommitted{}
+	if c.Uncommitted != nil {
+		was = *c.Uncommitted
+	}
+	if f == nil {
+		return c.seeTrees(node, ch, was)
+	}
+	made = len(f.Made) > 0
+	if c.Uncommitted == nil && !made {
+		return false, ""
+	}
+	asked := was.Ask
+	if was.Unnamed { // by an earlier version, say. Which of them are of the goal is for the owner to say
+		was.Files = without(f.Left, without(f.Made, f.Found))
+		asked = was.Files
+	}
+	next, base := was, cmp.Or(was.Change.Base, ch.Base)
+	checked := slices.ContainsFunc(c.Evidence, func(ev CheckResult) bool { return ev.Passed && ev.Commit == f.Head })
+	next.Node, next.Unnamed, next.Look, next.Change = node, false, false, ch
+	next.Change.Base, next.Change.Branch, next.Change.Conflict, next.Change.DirtyStart = f.Head, f.Branch, "", false
+	next.Change.Before = cmp.Or(was.Change.Before, ch.Before)
+	own := union(was.Files, f.Made)
+	next.Theirs = map[string]string{}
+	var back []string // as the owner had them, so there is nothing of the goal's in them any more
+	for _, name := range within(own, f.Left) {
+		theirs, now := was.Theirs[name], f.LeftAs[name]
+		if !slices.Contains(was.Files, name) {
+			if theirs = f.FoundAs[name]; unsure || theirs == now { // that may be what a turn nobody saw has left
+				theirs = ""
+			}
+		}
+		if theirs != "" && theirs == now {
+			back = append(back, name)
+		} else if theirs != "" {
+			next.Theirs[name] = theirs
+		}
+	}
+	next.Files = without(within(own, f.Left), back)
+	if len(next.Files) == 0 {
+		c.Uncommitted = nil
+		committed := func(name string) bool { _, ok := f.Later[name]; return ok }
+		switch {
+		case f.Head != base && checked:
+			gone = "checked"
+		case f.Head != base && (f.Later == nil || len(own) == 0 || slices.ContainsFunc(own, committed)):
+			gone = "committed"
+		case was.Node != "": // though something else may have been committed
+			gone = "restored"
+		}
+		return made, gone
+	}
+	// Somebody had changed these before the goal did, and one cannot go without
+	// the other. What else lies there stays there, unless a check needed it. If
+	// anything is different since, only another check can tell.
+	mixed := without(within(f.Made, f.Found), was.Files)
+	if made || len(within(asked, f.Left)) < len(asked) {
+		asked = within(asked, next.Files)
+	}
+	// What the goal did to these may be committed, and what is there now newer. A
+	// turn that found them clean made all of it.
+	var newer []string
+	if !checked {
+		newer = without(within(was.Files, f.Taken), without(f.Made, f.Found))
+	}
+	later := since(was, f, made)
+	if unsure {
+		mixed, later = union(within(f.Made, next.Files), later), nil
+		was.Agreed = without(was.Agreed, mixed)
+	}
+	next.Agreed = without(within(was.Agreed, f.Left), union(f.Taken, later, back))
+	next.Ask = without(union(mixed, within(f.Staged, next.Files), asked, newer, later), union(next.Agreed, back))
+	next.Later = without(within(union(was.Later, later), next.Ask), f.Taken)
+	next.Marks = map[string]string{}
+	for _, name := range union(next.Files, next.Agreed) {
+		next.Marks[name] = f.LeftAs[name]
+	}
+	if next.Hold == HoldAsk && !slices.Equal(next.Ask, was.Ask) {
+		next.Why = "" // that was about other files
+	}
+	c.Uncommitted, c.Gone = &next, nil
+	return made, ""
+}
+
+// since names the files that somebody wrote to after they were last seen and before
+// the turn that is told of, or before now. That was not the goal, for its turns are
+// told of one after another.
+func since(was Uncommitted, f *protocol.ProjectFiles, made bool) (later []string) {
+	then := f.LeftAs
+	if made {
+		then = f.FoundAs
+	}
+	for _, name := range within(union(was.Files, was.Agreed), f.Left) {
+		if seen, now := was.Marks[name], then[name]; seen != "" && now != "" && now != seen {
+			later = append(later, name)
+		}
+	}
+	return later
+}
+
+// seeTrees does so for a device that cannot name files. What it finds is the
+// goal's if the checkout is as the goal's last turn left it.
+func (c *MissionControl) seeTrees(node domain.NodeID, ch protocol.ProjectChange, was Uncommitted) (made bool, gone string) {
+	if ch.Before == ch.After {
+		return false, ""
+	}
+	known := was.Node == node && was.Change.After == ch.Before && was.Change.Base == ch.Base && was.Change.Branch == ch.Branch
+	if known && ch.After == was.Change.Before {
+		c.Uncommitted = nil
+		return true, "restored"
+	}
+	next := was
+	if known {
+		ch.Before, ch.DirtyStart = was.Change.Before, was.Change.DirtyStart
+	}
+	next.Node, next.Change, next.Files, next.Unnamed, next.Ask, next.Agreed = node, ch, nil, true, nil, nil
+	c.Uncommitted, c.Gone = &next, nil
+	return true, ""
+}
+
+// Held tells whether the files stay unchecked until the owner says something, or until
+// their device can tell again what they are.
+func (c MissionControl) Held() bool {
+	return c.Uncommitted.Open() && (c.Uncommitted.Hold != "" || c.Blind != nil)
+}
+
+// Mixed tells whether something would be committed that takes the owner's word.
+func (u *Uncommitted) Mixed() bool { return len(u.Ask) > 0 || u.Change.DirtyStart }
+
+// Agree takes the owner's word for what lies there. An earlier version asked without
+// a name, and as long as nobody has looked he has not heard one.
+func (u *Uncommitted) Agree() {
+	if !u.Unnamed || !u.Look {
+		u.Agreed, u.Ask, u.Change.DirtyStart = union(u.Agreed, u.Ask), nil, false
+	}
+}
+
+// Rest says where a goal stands once nothing runs for it. The files on record
+// come first, then how far the goal had got. It reports whether there was either.
+func (c *MissionControl) Rest(now, askAt time.Time) bool {
+	u := c.Uncommitted
+	if !u.Open() {
+		return c.Return()
+	}
+	c.Node, c.CWD = u.Node, u.Change.Repository
+	if u.Hold != "" {
+		c.Phase, c.Detail, c.Asked, c.AskAt = "review", u.Why, true, time.Time{}
+		return true
+	}
+	step := "check"
+	if c.Job != nil {
+		step = c.Job.Step
+	}
+	c.Phase, c.Detail, c.Asked, c.Since, c.AskAt = "closing", "", false, now, askAt
+	switch step {
+	case "check":
+		c.Phase, c.Detail = "checking", say.T("正在独立检查候选改动")
+	case "integrate":
+		c.Detail = say.T("检查通过，准备把已验证的提交快进到目标分支")
+	case "release":
+		c.Detail = say.T("已核对集成分支，等待演练站切换和健康检查")
+	}
+	return true
+}
+
+// Leftover says what lies in the checkout if the goal is closed now. The owner
+// may close it all the same, once he knows.
+func (c MissionControl) Leftover() string {
+	var all []string
+	switch u := c.Uncommitted; {
+	case u.Open() && u.Unnamed:
+		all = append(all, say.T("还有改动没提交"))
+	case u.Open():
+		all = append(all, say.T("还有 %d 个文件改了没提交：%s", len(u.Files), Names(u.Files)))
+	}
+	switch {
+	case len(c.Unseen) > 0 && c.Blind != nil:
+		all = append(all, say.T("有一轮，还不知道它改了哪些文件，因为设备看不清项目目录：%s", c.Blind.Why))
+	case c.Blind != nil:
+		all = append(all, say.T("设备看不清项目目录，不知道现在还有哪些改动：%s", c.Blind.Why))
+	case len(c.Unseen) > 0:
+		all = append(all, say.T("有一轮，还不知道它改了哪些文件"))
+	}
+	return strings.Join(all, say.T("；"))
+}
+
+// Heard takes a turn off the list of those that never said what they changed.
+func (c *MissionControl) Heard(sid domain.SessionID) bool {
+	n := len(c.Unseen)
+	c.Unseen = slices.DeleteFunc(slices.Clone(c.Unseen), func(id domain.SessionID) bool { return id == sid })
+	return len(c.Unseen) < n
+}
+
+// Mark names what is left over, for whoever is told of it now and answers later.
+func (c MissionControl) Mark() string {
+	switch u, n := c.Uncommitted, len(c.Unseen); {
+	case n > 0:
+		return "left_" + string(c.Unseen[n-1])
+	case u.Open():
+		return "left_" + u.Change.After[:min(12, len(u.Change.After))]
+	}
+	return ""
+}
+
+// Anew is the record of a goal that starts over, because it was changed or taken
+// up again. All that stays is what lies in the checkout, and its check goes on.
+func (c MissionControl) Anew(revision int, now, askAt time.Time) string {
+	if c.Uncommitted == nil && len(c.Unseen) == 0 {
+		return ""
+	}
+	next := MissionControl{Generation: domain.NewID("gen"), Revision: revision, Thread: c.Thread, Node: c.Node, CWD: c.CWD, Harness: c.Harness,
+		Uncommitted: c.Uncommitted, Unseen: c.Unseen, Apart: c.Apart, Since: now}
+	if c.Uncommitted.Open() && c.Uncommitted.Hold == "" {
+		next.Job, next.Evidence = c.Job, c.Evidence
+	}
+	if next.Rest(now, askAt); c.Phase == "working" || c.Phase == "repairing" { // that turn still runs
+		next.Phase, next.Detail, next.Asked, next.AskAt = "working", say.T("正在执行当前指令"), false, askAt
+	}
+	raw, _ := json.Marshal(next)
+	return string(raw)
+}
+
+// ParseControl reads the record of a goal. An earlier version kept a change that
+// is not committed only in the job that was to check it.
+func ParseControl(raw string) (c MissionControl, err error) {
+	if raw == "" {
+		return c, nil
+	}
+	if err = json.Unmarshal([]byte(raw), &c); err != nil || c.Uncommitted != nil || c.Job == nil || c.Phase == "done" || c.Job.Step == "release" && c.Phase != "closing" && c.Phase != "working" {
+		return c, err
+	}
+	u := &Uncommitted{Node: c.Node, Change: c.Job.Change, Files: c.Job.Paths, Unnamed: len(c.Job.Paths) == 0, Threads: []domain.ThreadID{c.Thread}, Revision: c.Revision}
+	failed := slices.ContainsFunc(c.Evidence, func(ev CheckResult) bool { return !ev.Passed })
+	switch {
+	case c.Job.Step == "release":
+		u.Files, u.Unnamed = nil, false
+	case c.VerifiedJob() && c.Job.Finish != "verify":
+		return c, nil
+	case c.VerifiedJob():
+		u.Hold = HoldPassed
+	case c.Phase == "repairing", failed:
+		u.Hold, u.Why = HoldFailed, c.Detail
+	case c.Phase == "review" && u.Change.DirtyStart:
+		u.Hold, u.Why = HoldAsk, c.Detail
+	case c.Phase == "review":
+		u.Hold, u.Why, u.Look = HoldBlocked, c.Detail, true
+	}
+	u.Look = u.Look || u.Unnamed && u.Hold != "" // so that the page can name them
+	c.Uncommitted = u
+	return c, nil
+}

@@ -362,7 +362,7 @@ func followUpInFeishu(ctx context.Context, h *Hub, threadID domain.ThreadID, id,
 		return
 	}
 	route, ok := feishuRoute(ctx, h, threadID)
-	if !ok || route.ChatType != "p2p" {
+	if !ok || route.ChatType != "p2p" || !h.verifiedOwner(ctx, route.OwnerScope) {
 		return
 	}
 	route.Inbound, route.Text, route.Shown = false, text, feishuShown{}

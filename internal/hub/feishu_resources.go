@@ -62,13 +62,13 @@ var resourceID = regexp.MustCompile("^[a-zA-Z0-9_-]{1,256}$")
 
 // readFeishuAttachments fetches everything a message carries, or nothing: half
 // of it would make the model work on the wrong thing.
-func readFeishuAttachments(ctx context.Context, h *Hub, client FeishuClient, cfg domain.FeishuConfig, ev FeishuInboundEvent) ([]string, error) {
+func readFeishuAttachments(ctx context.Context, h *Hub, client FeishuClient, ev FeishuInboundEvent) ([]string, error) {
 	next := say.T("。请到网页上传，再说要做什么")
 	if len(ev.resources) > 6 {
 		return nil, say.Errorf("一条消息最多带六个附件，请分几次发")
 	}
 	cli, ok := client.(*OpenLarkFeishuClient)
-	if !ok || len(ev.resources) == 0 || ev.ownerBinding == "" || ev.ownerBinding != feishuOwnerBinding(cfg) {
+	if !ok || len(ev.resources) == 0 || !h.verifiedOwner(ctx, ev.ownerBinding) {
 		return nil, say.Errorf("飞书现在的接法读不到附件%s", next)
 	}
 	var assets []string

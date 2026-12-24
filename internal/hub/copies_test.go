@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -39,9 +40,26 @@ type copyRig struct {
 	repo string
 }
 
-func newCopyRig(t *testing.T) *copyRig {
+func newCopyRig(t *testing.T) *copyRig { return newCopyRigWith(t, "") }
+
+// newCopyRigWith has the device check the directory as well, by the named check.
+func newCopyRigWith(t *testing.T, check string) *copyRig {
 	h := newTestHub(t)
 	h.cfg.HomeDir = t.TempDir()
+	top, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo, scratch, nodeDir := filepath.Join(top, "repo"), filepath.Join(top, "scratch"), t.TempDir()
+	if err := errors.Join(os.Mkdir(repo, 0o700), os.Mkdir(scratch, 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	if check != "" {
+		grant, _ := json.Marshal(protocol.WorkspaceGrant{Work: repo, Scratch: scratch, Checkout: repo, Verification: check, TargetBranch: "main"})
+		if err := os.WriteFile(filepath.Join(nodeDir, "workspace-grant.json"), grant, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	const id = domain.NodeID("nod_studio")
 	if err := h.store.UpsertNode(t.Context(), domain.Node{ID: id, Name: "local-workstation", AuthTokenHash: store.HashToken("t"), Status: domain.NodeOffline}); err != nil {
 		t.Fatal(err)
@@ -49,7 +67,7 @@ func newCopyRig(t *testing.T) *copyRig {
 	srv := httptest.NewServer(http.HandlerFunc(h.nodes.ServeWS))
 	t.Cleanup(srv.Close)
 	hand := &copyAdapter{handAdapter: handAdapter{events: make(chan protocol.AdapterEvent, 16)}, began: make(chan protocol.AdapterStartRequest, 4)}
-	d, err := node.NewDaemon(t.Context(), node.DaemonConfig{NodeID: string(id), NodeName: "local-workstation", NodeDir: t.TempDir(), BearerToken: "t",
+	d, err := node.NewDaemon(t.Context(), node.DaemonConfig{NodeID: string(id), NodeName: "local-workstation", NodeDir: nodeDir, BearerToken: "t",
 		HubWSURL: "ws" + strings.TrimPrefix(srv.URL, "http"), Harnesses: []domain.NodeHarness{{Harness: domain.HarnessFake, Status: "ready"}},
 		Adapters: map[domain.HarnessKind]protocol.HarnessAdapter{domain.HarnessFake: hand}})
 	if err != nil {
@@ -60,12 +78,8 @@ func newCopyRig(t *testing.T) *copyRig {
 	if err := d.WaitConnected(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	repo, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
 	r := &copyRig{t: t, h: h, hand: hand, repo: repo}
-	r.git("init -q; git config user.name t; git config user.email t@t; echo start > a.txt; git add .; git commit -qm start; echo half > draft.txt")
+	r.git("init -q -b main; git config user.name t; git config user.email t@t; echo start > a.txt; git add .; git commit -qm start; echo half > draft.txt")
 	return r
 }
 

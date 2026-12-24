@@ -37,6 +37,7 @@ type nodeConn struct {
 	nodeID         domain.NodeID
 	key            string // hash of the credentials it was let in with
 	conn           *websocket.Conn
+	since          time.Time // by the Hub's clock
 	wmu            sync.Mutex
 }
 
@@ -82,6 +83,8 @@ type NodeHub struct {
 
 	onLeftOut func(ctx context.Context, ev protocol.NodeEventParams)
 	silence   time.Duration
+	patience  time.Duration // how long it may take a device to look through a checkout, while everything else waits
+	clock     func() time.Time
 	retry     time.Duration // first pause before a record that could not be stored is asked for again
 
 	mu         sync.RWMutex
@@ -127,6 +130,8 @@ func NewNodeHub(st *store.Store, gw *MCPGateway, slots *SlotManager, onEvent Eve
 		gateway:    gw,
 		onEvent:    onEvent,
 		silence:    deviceSilence,
+		clock:      time.Now,
+		patience:   10 * time.Second,
 		retry:      time.Second,
 		conns:      make(map[domain.NodeID]*nodeConn),
 		refused:    make(map[domain.NodeID]int),
@@ -200,12 +205,24 @@ func (nh *NodeHub) ServeWS(w http.ResponseWriter, r *http.Request) {
 }
 
 func (nh *NodeHub) attachConn(nodeID domain.NodeID, nc *nodeConn) {
+	nc.since = nh.clock()
 	nh.mu.Lock()
 	defer nh.mu.Unlock()
 	if old := nh.conns[nodeID]; old != nil && old != nc {
 		_ = old.conn.CloseNow()
 	}
 	nh.conns[nodeID] = nc
+}
+
+// since tells for how long a device has been there without a break.
+func (nh *NodeHub) since(nodeID domain.NodeID) (time.Time, bool) {
+	nh.mu.RLock()
+	defer nh.mu.RUnlock()
+	nc, ok := nh.conns[nodeID]
+	if !ok {
+		return time.Time{}, false
+	}
+	return nc.since, true
 }
 
 func (nh *NodeHub) detachConn(nodeID domain.NodeID, nc *nodeConn) bool {

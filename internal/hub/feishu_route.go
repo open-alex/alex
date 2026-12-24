@@ -179,6 +179,9 @@ func (r *feishuReply) ask(ctx context.Context, q *RouteQuestion) {
 // followPicked goes on answering a Feishu message once the owner has chosen
 // what it was about, on the card or on the page.
 func followPicked(ctx context.Context, h *Hub, req SendRequest, res SendResult) {
+	if req.feishuRoute == nil {
+		return
+	}
 	cfg, err := readFeishuConfig(ctx, h)
 	key := "feishu-reply-" + req.ExternalMsgID
 	row, e := h.store.OutboxByKey(ctx, key)
@@ -220,7 +223,7 @@ func routeFromCard(ctx context.Context, h *Hub, event *callback.CardActionTrigge
 	go func() {
 		ctx, cancel := context.WithTimeout(ctx, feishuCardActionAsyncTimeout)
 		defer cancel()
-		res, req, err := pickRoute(ctx, h, id, choice, SendRequest{ownerBinding: feishuOwnerBinding(cfg)})
+		res, req, err := pickRoute(ctx, h, id, choice, SendRequest{by: speaker{Name: theOwner}, ownerBinding: feishuOwnerBinding(cfg)})
 		if err == nil {
 			followPicked(ctx, h, req, res)
 		}

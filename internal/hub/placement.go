@@ -70,12 +70,18 @@ func given(cwd string) string {
 func placeTurn(ctx context.Context, h *Hub, req *SendRequest) (spots, error) {
 	if req.ThreadID != "" {
 		if last, err := h.store.GetLatestSessionByThread(ctx, req.ThreadID); err == nil {
-			return nil, moveAlong(ctx, h, req, last)
+			if err = moveAlong(ctx, h, req, last); err != nil {
+				return nil, err
+			}
+			return goesOn(ctx, h, req, last)
 		}
 	}
 	may := anyOf(req.Nodes)
 	if to := nodeNamed(ctx, h, req.NodeName); to != "" {
 		may = anyOf([]domain.NodeID{to})
+	}
+	if p := req.home; p != nil && p.project.ID != "" {
+		return p.inHosted(ctx, h, may)
 	}
 	if dir := given(req.CWD); dir != "" {
 		return whoHas(ctx, h, may, dir)
@@ -88,10 +94,20 @@ func placeTurn(ctx context.Context, h *Hub, req *SendRequest) (spots, error) {
 		}
 		id = w.ProjectID
 	}
-	if id != "" {
+	if id == "" {
+		return may, nil
+	}
+	hosted, err := h.store.HostedProjects(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// Alex commits what it does in a hosted project, and only on that device.
+	k := slices.IndexFunc(hosted, func(p store.HostedProject) bool { return p.ID == id && may.has(p.NodeID) })
+	if k < 0 || req.home == nil {
 		return inProject(ctx, h, may, id)
 	}
-	return may, nil
+	req.home.project, req.home.named = hosted[k], true
+	return req.home.inHosted(ctx, h, may)
 }
 
 // moveAlong is for a conversation that goes on. Told to go on elsewhere, it
@@ -209,7 +225,7 @@ func noSuchDir(without, away []string, dir string) error {
 		what = say.T("两台设备上都没有这个目录：%s", dir)
 	}
 	if len(away) > 0 {
-		return unfit{say.T("%s。%s 不在线，没法查。核对一下目录，或者等它连上后再发一次", what, strings.Join(away, say.T("、")))}
+		return unfit{why: say.T("%s。%s 不在线，没法查。核对一下目录，或者等它连上后再发一次", what, strings.Join(away, say.T("、")))}
 	}
 	return say.Errorf("%s。核对一下目录再发一次", what)
 }
@@ -230,16 +246,6 @@ func inProject(ctx context.Context, h *Hub, may spots, id string) (spots, error)
 	folders := p.Folders
 	if len(folders) == 0 {
 		return may, nil
-	}
-	// Alex commits what it does in a hosted project, and only on that device.
-	hosted, err := h.store.HostedProjects(ctx)
-	if err != nil {
-		return nil, err
-	}
-	for _, o := range hosted {
-		if o.ID == id && may.has(o.NodeID) {
-			folders = []store.ProjectFolder{{NodeID: o.NodeID, Path: o.Repository}}
-		}
 	}
 	for _, r := range p.Repositories {
 		main := func(f store.ProjectFolder) bool { return f.RepositoryID == r.ID && may.has(f.NodeID) }
@@ -277,7 +283,7 @@ func inProject(ctx context.Context, h *Hub, may spots, id string) (spots, error)
 	case len(at) > 0:
 		return at, nil
 	case len(away) > 0:
-		return nil, unfit{say.T("「%s」的目录在 %s 上，它现在不在线。等它连上后再发一次", p.Name, strings.Join(away, say.T("、")))}
+		return nil, unfit{why: say.T("「%s」的目录在 %s 上，它现在不在线。等它连上后再发一次", p.Name, strings.Join(away, say.T("、")))}
 	}
 	return nil, say.Errorf("你要用的设备上没有「%s」的目录，它在 %s 上。换到那台，或者先在项目里加上目录", p.Name, strings.Join(held, say.T("、")))
 }

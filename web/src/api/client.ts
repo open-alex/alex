@@ -414,13 +414,10 @@ export interface BudgetStatus {
 }
 
 export interface RSIProposal {
-  id: string;
   kind: string;
   title: string;
-  evidence?: string;
-  recommendation?: string;
-  status: string;
-  approval_id?: string;
+  evidence: string;
+  recommendation: string;
   created_at: string;
 }
 
@@ -781,6 +778,12 @@ export interface ProgressItem {
   unassigned?: boolean;
   /** Done, and the receipts prove it. */
   verified?: boolean;
+  /** What it changed and has not committed. */
+  files?: string[];
+  /** The answer that has these files checked as they are, while they wait for the owner. */
+  recheck?: string;
+  /** They are being checked, and that can be stopped. */
+  checking?: boolean;
   /** Whether Feishu has it too. Only for what waits for the owner, and only with Feishu set up. */
   notice?: { text: string; at?: string; failed?: boolean };
 }
@@ -826,6 +829,11 @@ export interface MissionDetail {
     open_tasks?: number;
     unchecked?: number;
     checklist?: DeliveryCheck[];
+    /** Why it cannot be called done right now. */
+    unfinished?: string;
+    /** What stays uncommitted if it is, and the state to say so with. */
+    leftover?: string;
+    generation?: string;
   };
   mission: MissionInfo;
   revisions: MissionRevision[] | null;
@@ -1266,13 +1274,13 @@ export const api = {
   missionDetail: (id: string) => reqJSON<MissionDetail>(`/api/v1/missions/${encodeURIComponent(id)}`, { headers: webHeaders }),
   createMission: (title: string, goal: string, milestones: string[]=[], project_id="", thread_id="") =>
     reqJSON<{ mission: MissionInfo; revision: MissionRevision }>("/api/v1/missions", {
-      method: "POST", headers: webHeaders, body: JSON.stringify({ title, goal, milestones, project_id, thread_id, author_id: "owner-web" }),
+      method: "POST", headers: webHeaders, body: JSON.stringify({ title, goal, milestones, project_id, thread_id }),
     }),
   linkMission: (id:string, thread_id:string) =>
     reqJSON<{thread_id:string}>(`/api/v1/missions/${encodeURIComponent(id)}/threads`, {
       method:"POST", headers:webHeaders, body:JSON.stringify({thread_id}),
     }),
-  changeMission: (id:string, revision:number, data:{project_id?:string; checked?:number[]; action?:string}) =>
+  changeMission: (id:string, revision:number, data:{project_id?:string; checked?:number[]; action?:string; leave?:string}) =>
     reqJSON<{mission_id:string}>(`/api/v1/missions/${encodeURIComponent(id)}/workspace`, {
       method:"POST", headers:webHeaders, body:JSON.stringify({revision,...data}),
     }),
@@ -1286,7 +1294,7 @@ export const api = {
     }),
   reviseMission: (id: string, goal: string, reason: string, milestones: string[]=[], constraints:string[]=[]) =>
     reqJSON<{ mission: MissionInfo; revision: MissionRevision }>(`/api/v1/missions/${encodeURIComponent(id)}/revise`, {
-      method: "POST", headers:webHeaders, body: JSON.stringify({ goal, reason, milestones,constraints,author_id: "owner-web" }),
+      method: "POST", headers:webHeaders, body: JSON.stringify({ goal, reason, milestones,constraints }),
     }),
   approvals: (status = "pending") =>
     reqJSON<{ approvals: ApprovalInfo[] | null }>(`/api/v1/approvals?status=${encodeURIComponent(status)}`).then((r) => r.approvals ?? []),
@@ -1307,14 +1315,9 @@ export const api = {
     reqJSON<BudgetStatus>("/api/v1/budget", { method: "PATCH", body: JSON.stringify(body) }),
   resumeBudget: () => reqJSON<BudgetStatus>("/api/v1/budget/resume", { method: "POST" }),
   rsiProposals: () =>
-    reqJSON<{ proposals: RSIProposal[] | null }>("/api/v1/rsi/proposals").then((r) => r.proposals ?? []),
+    reqJSON<{ proposals: RSIProposal[] }>("/api/v1/rsi/proposals").then((r) => r.proposals),
   runRSIPatrol: () =>
-    reqJSON<{ created: RSIProposal[] | null }>("/api/v1/rsi/patrol", { method: "POST" }),
-  resolveRSIProposal: (id: string, approved: boolean, note = "") =>
-    reqJSON<RSIProposal>(`/api/v1/rsi/proposals/${encodeURIComponent(id)}/resolve`, {
-      method: "POST",
-      body: JSON.stringify({ approved, resolver: "owner-web", note }),
-    }),
+    reqJSON<{ created: RSIProposal[] }>("/api/v1/rsi/patrol", { method: "POST" }).then((r) => r.created),
   litestreamStatus: () => reqJSON<LitestreamStatus>("/api/v1/backup/litestream/status"),
   saveLitestreamConfig: (body: Record<string, unknown>) =>
     reqJSON<LitestreamStatus>("/api/v1/backup/litestream/config", {

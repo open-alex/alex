@@ -17,7 +17,10 @@ var ErrNoCapable = errors.New("[NO_CAPABLE]")
 
 // unfit is ErrNoCapable with what is missing, in words for the owner. Programs
 // go by the code in front of them.
-type unfit struct{ why string }
+type unfit struct {
+	why   string
+	among func(may spots, home domain.NodeID) string // the same demands with these devices to choose from
+}
 
 func (u unfit) Error() string { return ErrNoCapable.Error() + " " + u.why }
 func (u unfit) Unwrap() error { return ErrNoCapable }
@@ -27,8 +30,9 @@ type SelectionRequest struct {
 	PreferredNode domain.NodeID
 	Harness       domain.HarnessKind
 	Labels        map[string]string
-	Isolation     string // "" (any) | "L0" | "L1" (Fail-Closed: never falls back to L0)
-	Among         spots  // the devices it may be, if not every one
+	Isolation     string        // "" (any) | "L0" | "L1" (Fail-Closed: never falls back to L0)
+	Among         spots         // the devices it may be, if not every one
+	Home          domain.NodeID // the one to name if it could do it and is only away
 }
 
 // EffectiveNodeIsolation returns a node's effective isolation level ("L0" or "L1").
@@ -98,7 +102,7 @@ func SelectNodeForTask(nodes []domain.Node, isOnline func(domain.NodeID) bool, r
 	}
 
 	if len(candidates) == 0 {
-		return domain.Node{}, unfit{whatIsMissing(nodes, isOnline, req, req.Harness)}
+		return domain.Node{}, missing(nodes, isOnline, req, req.Harness)
 	}
 
 	sort.Slice(candidates, func(i, j int) bool {
@@ -110,8 +114,18 @@ func SelectNodeForTask(nodes []domain.Node, isOnline func(domain.NodeID) bool, r
 	return candidates[0], nil
 }
 
+// missing is what to answer when none fits.
+func missing(nodes []domain.Node, isOnline func(domain.NodeID) bool, req SelectionRequest, runs ...domain.HarnessKind) unfit {
+	return unfit{whatIsMissing(nodes, isOnline, req, runs...), func(may spots, home domain.NodeID) string {
+		all := req
+		all.PreferredNode, all.Among, all.Home = "", may, home
+		return whatIsMissing(nodes, isOnline, all, runs...)
+	}}
+}
+
 // whatIsMissing says why no device can do it. It drops the devices that fall
-// short of one demand after the other, and names the demand that leaves none.
+// short of one demand after the other, and names the demand that leaves none. To
+// be there comes last: it says so only of devices that could do it otherwise.
 func whatIsMissing(nodes []domain.Node, isOnline func(domain.NodeID) bool, req SelectionRequest, runs ...domain.HarnessKind) string {
 	left := nodes
 	keep := func(fits func(domain.Node) bool) bool {
@@ -145,6 +159,7 @@ func whatIsMissing(nodes []domain.Node, isOnline func(domain.NodeID) bool, req S
 	if !keep(func(n domain.Node) bool { return req.Among.has(n.ID) }) { // a tier may be for some devices only
 		return say.T("这个档位没有让 %s 用。到模型页改一下，或者换一台设备再发一次", names())
 	}
+	someAreThere := slices.ContainsFunc(left, func(n domain.Node) bool { return isOnline == nil || isOnline(n.ID) })
 	narrowed := len(left) < len(nodes)
 	var tags []string
 	for k, v := range req.Labels {
@@ -164,10 +179,19 @@ func whatIsMissing(nodes []domain.Node, isOnline func(domain.NodeID) bool, req S
 	if req.Isolation != "" && !keep(func(n domain.Node) bool { return EffectiveNodeIsolation(n) == req.Isolation }) {
 		return say.T("没有隔离等级是 %s 的设备。换个条件再发一次", req.Isolation)
 	}
-	if isOnline != nil && !keep(func(n domain.Node) bool { return isOnline(n.ID) }) {
+	runs = slices.DeleteFunc(slices.Clone(runs), func(r domain.HarnessKind) bool { return r == "" })
+	able := len(runs) == 0 || keep(func(n domain.Node) bool {
+		return slices.ContainsFunc(runs, func(r domain.HarnessKind) bool { return IsHarnessReady(n, r) })
+	})
+	if able && isOnline != nil && !keep(func(n domain.Node) bool { return isOnline(n.ID) }) {
+		if keep(func(n domain.Node) bool { return n.ID == req.Home }) {
+			narrowed = true
+		}
 		switch {
 		case label != "":
 			return say.T("带「%s」标签的 %s 不在线。等它连上后再发一次", label, names())
+		case someAreThere:
+			return say.T("%s 不在线，别的在线设备也做不了。等它连上后再发一次", names())
 		case !narrowed && len(left) > 1:
 			return say.T("设备都不在线。打开一台，等它连上后再发一次")
 		}
@@ -210,7 +234,7 @@ func whatIsMissing(nodes []domain.Node, isOnline func(domain.NodeID) bool, req S
 	case idle:
 		return say.T("这个档位的执行器都用不上。到模型页改一下，或者换一个再发一次")
 	case !narrowed && label == "" && len(left) > 1:
-		return say.T("在线的设备都没有装 %s。装好后再发一次，或者换一个执行器", program)
+		return say.T("设备都没有装 %s。装好后再发一次，或者换一个执行器", program)
 	}
 	return say.T("%s 上没有装 %s。装好后再发一次，或者换一个执行器", names(), program)
 }

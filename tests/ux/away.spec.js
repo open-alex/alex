@@ -148,4 +148,51 @@ for (const [entry, width] of [["local", 390], ["domain", 1440]])
       await capture(page, "went-on");
       laptop.leave();
     });
+
+    test(width + "px 默认项目的设备不在线，普通的话在在线的设备上做，对话里写明在哪、少了什么；点了那台就不换", async ({ page, request, site }) => {
+      await page.setViewportSize({ width, height: 900 });
+      const repo = "/work/app";
+      const device = { project_dirs: true, answers: { "hub.project_dir": () => ({ path: repo, vcs: "git", git_root: repo, roots: ["/work"], entries: [], total: 0 }) } };
+      const token = await pair(request, "laptop");
+      const laptop = await connect(site.hub, "laptop", token, device);
+      const { ID: node_id } = (await (await request.get("/api/v1/nodes")).json()).nodes.find((n) => n.Name === "laptop");
+      const headers = { Origin: site.url, "X-Alex-Web": "1" };
+      const project = await (await request.post("/api/v1/projects", { headers, data: { name: "记账", folders: [{ node_id, path: repo }] } })).json();
+      const policy = { node_id, repository: repo, check: "go-test", finish: "commit", branch: "main", default: true };
+      const saved = await request.put("/api/v1/projects/policy", { headers, data: { project_id: project.id, policy } });
+      expect(saved.ok(), await saved.text()).toBeTruthy();
+      laptop.leave();
+      await expect.poll(async () => (await (await request.get("/api/v1/status")).json()).nodes_online).toBe(1);
+
+      const text = "把日志采样率调低";
+      const box = page.locator("main textarea:visible");
+      await page.goto("/");
+      await box.fill(text);
+      await box.press("Enter");
+      const opened = async () => (await (await request.get("/api/v1/threads")).json()).threads ?? [];
+      // Alex 刚启动的头十秒会先等设备连回来。
+      await expect.poll(async () => (await opened()).length, { timeout: 15000 }).toBe(1);
+      await page.goto("/c/" + (await opened())[0].ID);
+      await expect(page.getByText("ack: " + text)).toBeVisible();
+      const notice = page.locator("[data-system-notice]");
+      await expect(notice).toHaveText("laptop 不在线，这条对话改在 local 上做，不在项目「记账」的目录里，也没有独立检查。");
+      expect(await page.locator("main").evaluate((m) => m.scrollWidth - m.clientWidth)).toBeLessThanOrEqual(1);
+      await capture(page, "elsewhere");
+
+      // 设备回来后，接着说的还在原来那台，这句话只写一次。
+      const back = await connect(site.hub, "laptop", token, device);
+      await box.fill("再调低一点");
+      await box.press("Enter");
+      await expect(page.getByText("ack: 再调低一点")).toBeVisible();
+      await page.reload();
+      await expect(page.getByText("ack: 再调低一点")).toBeVisible();
+      await expect(notice).toHaveCount(1);
+      back.leave();
+      await expect.poll(async () => (await (await request.get("/api/v1/status")).json()).nodes_online).toBe(1);
+
+      const named = await request.post("/api/v1/chat/send", { data: { prompt: "清理缓存", node: "laptop" } });
+      expect(named.ok()).toBeFalsy();
+      expect(await named.text()).toContain("laptop 不在线");
+      expect(await opened()).toHaveLength(1);
+    });
   });

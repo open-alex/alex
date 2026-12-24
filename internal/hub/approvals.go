@@ -3,7 +3,6 @@ package hub
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -44,14 +43,6 @@ func (h *Hub) ResolveApproval(ctx context.Context, id domain.ApprovalID, approve
 func (h *Hub) resolveApprovalWithSource(ctx context.Context, id domain.ApprovalID, approved bool, resolver, via, note string, skipFeishuPatch bool) (saved string, err error) {
 	target, err := h.lookupApproval(ctx, id)
 	if err != nil {
-		return "", err
-	}
-	if target.Kind == ApprovalKindRSIProposal {
-		var proposal RSIProposal
-		if err := json.Unmarshal([]byte(target.Payload), &proposal); err != nil {
-			return "", err
-		}
-		_, err := h.ResolveRSIProposal(ctx, proposal.ID, approved, resolver, note)
 		return "", err
 	}
 	if target.Status == domain.ApprovalExpired {
@@ -291,6 +282,18 @@ func owed(ctx context.Context, h *Hub, sid domain.SessionID) []domain.Approval {
 		out = append(out, a)
 	}
 	return out
+}
+
+// dropProposals withdraws what an older version put up for approval though nothing
+// would have happened after it. Nobody makes these any more.
+func dropProposals(ctx context.Context, h *Hub) error {
+	pending, err := h.store.ListApprovals(ctx, string(domain.ApprovalPending))
+	for _, a := range pending {
+		if a.Kind == ApprovalKindRSIProposal && err == nil {
+			_, err = h.store.ExpireApproval(ctx, a.ID, a.Status, "timeout", h.now())
+		}
+	}
+	return err
 }
 
 // Expiry also releases adapters waiting for a decision when no UI is open.

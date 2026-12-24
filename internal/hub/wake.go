@@ -5,7 +5,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"strings"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/say"
@@ -18,34 +17,27 @@ import (
 // inHisName names the owner as the one a wake speaks for, if he asked for the
 // wait. What anybody else set off gets neither his conversation nor his profile.
 func inHisName(ctx context.Context, h *Hub, req *SendRequest, wait domain.TriggerID) {
-	_, entry, err := h.store.WaitAsked(ctx, wait)
-	if err != nil || entry == "" {
+	_, entry, account, err := h.store.WaitAsked(ctx, wait)
+	if err != nil || entry == "" || formerly(ctx, h, account) {
 		return
 	}
 	th, err := h.store.GetThread(ctx, req.ThreadID)
 	if err != nil || !h.localProfileAllowed(ctx, th) {
 		return
 	}
-	switch entry, _, _ = strings.Cut(entry, " "); entry {
-	case entryWeb, entryRemote:
-		req.ownerBinding, req.saidAt, req.remoteWebOwner = webOwner, "web", entry == entryRemote
-	case entryFeishu:
+	if req.ownerBinding, req.saidAt = webOwner, "web"; entry == "feishu" {
 		req.ownerBinding, req.saidAt = feishuOwnerBinding(h.GetFeishuConfig(ctx)), "feishu"
 	}
 }
 
 // askedOnPage keeps that the owner registered a mission's wait on the page.
-func askedOnPage(ctx context.Context, h *Hub, mid domain.MissionID, remote bool) error {
+func askedOnPage(ctx context.Context, h *Hub, mid domain.MissionID) error {
 	c, err := h.store.Control(ctx, mid)
 	if err != nil {
 		return err
 	}
-	entry := entryWeb
-	if remote {
-		entry = entryRemote
-	}
 	press := domain.MessageID("page-" + c.WaitID)
-	if err = h.store.MarkOwnerWord(ctx, press, entry); err != nil {
+	if err = h.store.MarkOwnerWord(ctx, press, "web", ""); err != nil {
 		return err
 	}
 	return h.store.FinishOwnerRequest(ctx, press, "wait", store.OwnerRequest{Mission: mid, Wait: c.WaitID})
@@ -147,7 +139,7 @@ func setsRights(h *Hub, next domain.Session, sameNetwork bool) bool {
 func leftKey(id domain.SessionID) string { return "left-permission:" + string(id) }
 
 // asLeft is the permission the owner left a conversation with. What Alex did
-// there by itself since may have had less.
+// there by itself since, or others asked, may have had less.
 func asLeft(ctx context.Context, h *Hub, last domain.Session) domain.PermissionMode {
 	left, _ := h.store.GetSystemState(ctx, leftKey(last.ID))
 	return cmp.Or(domain.PermissionMode(left), last.PermissionMode)
@@ -157,7 +149,10 @@ func asLeft(ctx context.Context, h *Hub, last domain.Session) domain.PermissionM
 // had left there until he says something himself.
 func noteRights(ctx context.Context, h *Hub, req SendRequest, prior *domain.Session, now domain.Session, network bool) error {
 	left := req.PermissionMode
-	if req.controlNotice != "" && prior != nil {
+	switch {
+	case req.reading != nil:
+		left = cmp.Or(req.reading.left, left)
+	case req.controlNotice != "" && prior != nil:
 		left = asLeft(ctx, h, *prior)
 	}
 	if network {

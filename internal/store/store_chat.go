@@ -647,14 +647,14 @@ func (s *Store) MessageWindow(ctx context.Context, threadID domain.ThreadID, lim
 	return out, older, newer, rows.Err()
 }
 
-// LinkMissionThread changes organization only. Never move a thread between
-// missions or update its recency (Feishu uses that to select a warm thread).
+// LinkMissionThread changes organization only. Never take a thread from an open
+// mission or update its recency (Feishu uses that to select a warm thread).
 func (s *Store) LinkMissionThread(ctx context.Context, mid domain.MissionID, tid domain.ThreadID) (bool, error) {
 	return linkMissionThread(ctx, s.writer, mid, tid)
 }
 func linkMissionThread(ctx context.Context, db messageWriter, mid domain.MissionID, tid domain.ThreadID) (bool, error) {
 	r, err := db.ExecContext(ctx, `UPDATE threads SET mission_id=?
- WHERE id=? AND (mission_id=? OR (mission_id='' AND slot_state IN ('idle','released')))
+ WHERE id=? AND (mission_id=? OR (slot_state IN ('idle','released') AND (mission_id='' OR EXISTS(SELECT 1 FROM missions WHERE id=threads.mission_id AND status IN ('archived','completed')))))
  AND EXISTS(SELECT 1 FROM missions WHERE id=? AND agent_id=threads.agent_id AND status NOT IN ('archived','completed'))
  AND EXISTS(SELECT 1 FROM chats WHERE id=threads.chat_id AND trust_domain='owner')`, mid, tid, mid, mid)
 	if err != nil {
@@ -664,6 +664,9 @@ func linkMissionThread(ctx context.Context, db messageWriter, mid domain.Mission
 	return n == 1, err
 }
 
+// ListMissionThreads includes the conversations that went on to something else
+// after the mission was closed.
 func (s *Store) ListMissionThreads(ctx context.Context, mid domain.MissionID) ([]domain.Thread, error) {
-	return s.queryThreads(ctx, `SELECT `+threadColumns+` FROM threads WHERE mission_id=? ORDER BY rtrim(updated_at,'Z') DESC,rowid DESC`, mid)
+	return s.queryThreads(ctx, `SELECT `+threadColumns+` FROM threads WHERE mission_id=?1
+		OR id IN (SELECT json_extract(item,'$.thread_id') FROM instructions WHERE mission_id=?1) ORDER BY rtrim(updated_at,'Z') DESC,rowid DESC`, mid)
 }

@@ -331,6 +331,15 @@ func (g gitDir) with(ctx context.Context, tree string, changes []Change, side fu
 	if _, err := g.run(ctx, "read-tree", cmp.Or(tree, "--empty")); err != nil {
 		return "", err
 	}
+	if err := g.put(ctx, changes, side); err != nil {
+		return "", err
+	}
+	return g.run(ctx, "write-tree", "--missing-ok")
+}
+
+// put has some files in an index be as one side of the changes has them. What there
+// is no room for with them, a directory where one of them is a file now, goes away.
+func (g gitDir) put(ctx context.Context, changes []Change, side func(Change) entry) error {
 	var gone, there bytes.Buffer
 	for _, c := range changes {
 		if e := side(c); c.Was.Blob+c.Is.Blob == "" {
@@ -345,9 +354,9 @@ func (g gitDir) with(ctx context.Context, tree string, changes []Change, side fu
 	cmd.Stdin = &gone
 	_, _ = gone.Write(there.Bytes())
 	if out, err := cmd.CombinedOutput(); err != nil {
-		return "", fmt.Errorf("git update-index: %w: %s", err, bytes.TrimSpace(out))
+		return fmt.Errorf("git update-index: %w: %s", err, bytes.TrimSpace(out))
 	}
-	return g.run(ctx, "write-tree", "--missing-ok")
+	return nil
 }
 
 func was(c Change) entry { return c.Was }

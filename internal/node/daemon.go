@@ -71,6 +71,7 @@ type Daemon struct {
 	conn       *websocket.Conn
 	nodeID     domain.NodeID
 	access     map[domain.SessionID]sessionAccess
+	checks     map[string]context.CancelFunc // of projects, by job
 	pendingMCP map[string]chan protocol.MCPProxyResponse
 	lastRegErr error
 	onUndo     func(step string, i int) error // a test stops an undo half way
@@ -112,6 +113,7 @@ func NewDaemon(ctx context.Context, cfg DaemonConfig) (*Daemon, error) {
 		journal:        j,
 		watchdog:       NewWatchdog(cfg.Clock),
 		access:         make(map[domain.SessionID]sessionAccess),
+		checks:         map[string]context.CancelFunc{},
 		pendingMCP:     make(map[string]chan protocol.MCPProxyResponse),
 	}
 	return d, nil
@@ -139,7 +141,7 @@ type sessionAccess struct {
 	stopped    bool // the owner asked for this turn to end
 	stuck      bool // its CLI never got going and is being ended
 	checkpoint bool
-	change     *protocol.ProjectChange
+	change     *observation
 	startedIn  string // where it began, if nobody had chosen a directory
 }
 
@@ -857,7 +859,7 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 		}
 	}
 	var worktreePath, where, startedIn string
-	var observed *protocol.ProjectChange
+	var observed *observation
 	fail := func(err error) {
 		d.recordAndSend(ctx, p.SessionID, protocol.EventSessionError, map[string]any{"error_class": domain.ErrNotRun, "message": err.Error()})
 	}
@@ -940,16 +942,13 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 				Log.Printf("%q lost sight of what the last turn of %s changed: %v", d.cfg.NodeName, p.SessionID, err)
 			}
 			if err := d.changesBegin(ctx, p.SessionID, cmp.Or(worktreePath, root)); err != nil {
-				fail(fmt.Errorf("snapshot before dispatch: %w", err))
+				fail(say.Errorf("看不清目录里有哪些改动，这一轮没有开始，原因是「%s」", inGitsWords(err)))
 				return
 			}
 			if worktreePath == "" && root == p.ObserveRepo && d.observedCheckout(p) {
-				snapshot, err := captureTree(ctx, root, string(p.SessionID))
-				if err == nil {
-					observed, err = beginChange(ctx, root, snapshot)
-				}
+				observed, err = d.observe(ctx, root, p.SessionID, p.ObserveSince)
 				if err != nil {
-					fail(fmt.Errorf("project baseline: %w", err))
+					fail(say.Errorf("看不清目录里有哪些改动，这一轮没有开始，原因是「%s」", inGitsWords(err)))
 					return
 				}
 			}
@@ -1056,6 +1055,13 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 		}
 		d.recordAndSend(ctx, p.SessionID, "session.environment", map[string]any{"digest": p.SkillDigest, "names": names, "harness": p.Harness, "command_id": p.CommandID})
 	}
+	if observed != nil {
+		if err := d.journal.tellLater(ctx, p.SessionID, observed); err != nil {
+			d.watchdog.Untrack(p.SessionID)
+			fail(err)
+			return
+		}
+	}
 	err = ad.StartOrResume(ctx, protocol.AdapterStartRequest{Grant: grant,
 		ChatNetwork:    d.chatNetwork(p),
 		SessionID:      p.SessionID,
@@ -1075,6 +1081,9 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 	})
 	if err != nil {
 		d.watchdog.Untrack(p.SessionID)
+		if observed != nil && observed.from == observed.start { // there is nothing to tell
+			_ = d.journal.told(ctx, p.SessionID)
+		}
 		d.recordAndSend(ctx, p.SessionID, protocol.EventSessionError, map[string]any{
 			"error_class": domain.ErrNotRun,
 			"message":     err.Error(),
@@ -1199,21 +1208,24 @@ func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEven
 		d.recordAndSend(ctx, ev.SessionID, protocol.EventContextCompacted, map[string]any{})
 	case "completed":
 		d.watchdog.Untrack(ev.SessionID)
-		d.mu.Lock()
-		change := d.access[ev.SessionID].change
-		d.mu.Unlock()
-		d.recordAndSend(ctx, ev.SessionID, protocol.EventSessionCompleted, d.completePayload(ctx, string(ev.SessionID), change))
+		d.recordAndSend(ctx, ev.SessionID, protocol.EventSessionCompleted, d.endPayload(ctx, ev.SessionID, map[string]any{}))
 	case "error":
 		if ev.ErrorClass == domain.ErrRateLimit || ev.ErrorClass == domain.ErrQuotaExhaust {
 			d.watchdog.SetStatus(ev.SessionID, domain.SessionPausedQuota)
 		} else {
 			d.watchdog.Untrack(ev.SessionID)
 		}
-		d.recordAndSend(ctx, ev.SessionID, protocol.EventSessionError, map[string]any{
+		d.recordAndSend(ctx, ev.SessionID, protocol.EventSessionError, d.endPayload(ctx, ev.SessionID, map[string]any{
 			"error_class": ev.ErrorClass,
 			"message":     ev.ErrorMessage,
-		})
+		}))
 	}
+}
+
+func (d *Daemon) observed(sid domain.SessionID) *observation {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.access[sid].change
 }
 
 func (d *Daemon) recordAndSend(ctx context.Context, sessionID domain.SessionID, eventType string, payload any) {

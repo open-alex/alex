@@ -162,6 +162,7 @@ type DispatchCommandParams struct {
 	SkillDigest    string                `json:"skill_digest,omitempty"`
 	ChatNetwork    bool                  `json:"chat_network,omitempty"`
 	ObserveRepo    string                `json:"observe_repo,omitempty"`
+	ObserveSince   string                `json:"observe_since,omitempty"` // the commit that the files on record are not in
 	PriorCommandID string                `json:"prior_command_id,omitempty"`
 	CommandID      string                `json:"command_id"`
 	SessionID      domain.SessionID      `json:"session_id"`

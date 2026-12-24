@@ -270,10 +270,15 @@ test("原对话提问可直接回复中文时长，过期后再发自然语言�
   await expect(last).toContainText("先查本地记录");
   await expect(last).not.toContainText("登记的等待条件已满足");
   expect((await current(request)).waiting).toHaveLength(0);
+  const { messages } = await (
+    await request.get("/api/v1/threads/" + page.url().split("/").at(-1), { headers })
+  ).json();
+  expect(messages.map((m) => m.SenderType).filter((who) => who !== "system")).toEqual(["user", "assistant", "user", "assistant", "user", "assistant"]);
+  expect(messages.at(-2).Content).toBe("先查本地记录");
   const detail = await (
     await request.get("/api/v1/missions/" + item.mission_id, { headers })
   ).json();
-  expect(detail.mailbox.filter((m) => m.instruction === "先查本地记录")).toHaveLength(1);
+  expect(detail.mailbox).toHaveLength(0);
 });
 
 test("停滞时的人工指令立即送进正在执行的原会话", async ({

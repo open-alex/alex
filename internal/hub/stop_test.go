@@ -29,15 +29,18 @@ type stopDevice struct {
 	h       *Hub
 	id      domain.NodeID
 	url     string
-	refuse  string              // the device's own reason for not stopping
-	ignores bool                // an older device program never answers a stop
-	deaf    *protocol.WireError // what it says to words for a running turn, if it does not take them
-	mute    bool                // it says nothing to such words, as when the connection breaks
-	quick   func()              // what its executor does before it can say that it took them in
-	full    *protocol.WireError // what it says to a turn it cannot begin
-	looksUp chan struct{}       // holds back what it finds in a directory
-	dirs    []string            // the directories it has, if it can tell
+	refuse  string                         // the device's own reason for not stopping
+	ignores bool                           // an older device program never answers a stop
+	deaf    *protocol.WireError            // what it says to words for a running turn, if it does not take them
+	mute    bool                           // it says nothing to such words, as when the connection breaks
+	quick   func()                         // what its executor does before it can say that it took them in
+	full    *protocol.WireError            // what it says to a turn it cannot begin
+	looksUp chan struct{}                  // holds back what it finds in a directory
+	dirs    []string                       // the directories it has, if it can tell
+	leaves  bool                           // it goes as soon as it has told of a directory
+	answer  func(protocol.WireMessage) any // what it says to anything else it knows
 	runs    []domain.HarnessKind
+	version string // an older device program does not say
 
 	mu   sync.Mutex
 	conn *websocket.Conn
@@ -90,7 +93,7 @@ func (d *stopDevice) connect(active ...domain.SessionID) {
 	}
 	d.send(protocol.WireMessage{ID: "register", Method: protocol.MethodNodeRegister}, protocol.NodeRegisterParams{
 		ProtocolVersion: version.ProtocolVersion, NodeName: deviceName(d.id), LastNodeEventSeq: d.seq, ActiveSessionIDs: active, WorkdirProbe: d.looksUp != nil || d.dirs != nil,
-		Harnesses: harnesses,
+		Harnesses: harnesses, Version: d.version,
 	})
 	<-ready
 }
@@ -113,6 +116,17 @@ func (d *stopDevice) read(c *websocket.Conn, ready chan struct{}) {
 		d.got = append(d.got, msg)
 		d.mu.Unlock()
 		reply := protocol.WireMessage{ID: msg.ID, Result: json.RawMessage(`{"ok":true}`)}
+		if d.answer != nil {
+			if out := d.answer(msg); out != nil {
+				if bad, is := out.(*protocol.WireError); is {
+					reply = protocol.WireMessage{ID: msg.ID, Error: bad}
+				} else {
+					reply.Result, _ = json.Marshal(out)
+				}
+				d.send(reply, nil)
+				continue
+			}
+		}
 		switch {
 		case msg.Method == protocol.MethodNodeWorkdirInfo && d.dirs != nil:
 			var asked struct {
@@ -123,6 +137,11 @@ func (d *stopDevice) read(c *websocket.Conn, ready chan struct{}) {
 				asked.Dir = "/home/" + deviceName(d.id) + rest
 			}
 			reply.Result = json.RawMessage(fmt.Sprintf(`{"dir":%q,"exists":%t}`, asked.Dir, slices.Contains(d.dirs, asked.Dir)))
+			if d.leaves {
+				d.send(reply, nil)
+				_ = c.CloseNow()
+				return
+			}
 		case msg.Method == protocol.MethodNodeWorkdirInfo:
 			go func() {
 				<-d.looksUp

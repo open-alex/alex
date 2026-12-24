@@ -142,6 +142,9 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 				}
 			}
 			if latestSess != nil {
+				shown := *latestSess
+				shown.PermissionMode = asLeft(r.Context(), h, shown)
+				payload["session"] = shown
 				extras := h.BuildThreadExtras(r.Context(), *latestSess)
 				payload["tool_runs"] = extras.ToolRuns
 				payload["started_in"], _ = h.store.GetSystemState(r.Context(), startedInKey+string(latestSess.ID))

@@ -109,7 +109,9 @@ func ownWake(ctx context.Context, h *Hub, turn store.SpokenTurn) (store.SpokenTu
 	if err != nil || q.Kind != "time" {
 		return turn, q, false
 	}
-	turn.Message, turn.Entry, err = h.store.WaitAsked(ctx, id)
+	var account string
+	turn.Message, turn.Entry, account, err = h.store.WaitAsked(ctx, id)
+	turn.Accounts = []string{account}
 	return turn, q, err == nil && turn.Entry != ""
 }
 
@@ -211,7 +213,7 @@ func settleReminder(ctx context.Context, h *Hub, mid domain.MissionID, c store.M
 	if c, err = h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Now: h.now()}); err != nil {
 		return false
 	}
-	if err = h.store.ChangeMission(ctx, mid, store.MissionChange{Revision: c.Revision, Checked: &[]int{}, Action: "complete", Leave: c.Thread}); err != nil {
+	if err = h.store.ChangeMission(ctx, mid, store.MissionChange{Revision: c.Revision, Checked: &[]int{}, Action: "complete", Frees: c.Thread}); err != nil {
 		return false
 	}
 	h.publishControl(mid)

@@ -127,7 +127,7 @@ func (d *Daemon) undoTurn(ctx context.Context, q protocol.TurnUndoRequest) (out 
 		return out, err
 	}
 	u := undo{undoState: n.Undo, Daemon: d, sid: sid, c: c, n: n, g: n.dir(c.root), hook: d.onUndo}
-	out.Turn = c.after
+	out.Turn, out.Dir = c.after, c.root
 	if n.Undo != nil {
 		out.Stuck = u.settle(ctx)
 	}

@@ -40,6 +40,7 @@ CREATE TABLE IF NOT EXISTS turn_places (
 // turnNote is what an undo must know about a turn and Git does not keep.
 type turnNote struct {
 	Of      string                 // the snapshot it goes with
+	At      string                 // the commit the owner was at when the turn began
 	Why     why                    // the turn cannot be undone
 	Exact   string                 // an empty tree, if the snapshots hold the files byte for byte
 	Names   []string               // how names work on this disk, as settings for Git
@@ -259,6 +260,16 @@ func (n turnNote) dir(root string) gitDir {
 
 // staged keeps what is in the owner's index, on top of the commit he is at.
 func (g gitDir) staged(ctx context.Context) (string, error) {
+	tree, err := g.indexTree(ctx)
+	if err != nil {
+		return "", err
+	}
+	return g.commit(ctx, tree, "alex index", g.head(ctx))
+}
+
+// indexTree is the tree of what the owner has staged. Git notes in the index that
+// it wrote that tree, so it gets a copy of his.
+func (g gitDir) indexTree(ctx context.Context) (string, error) {
 	own, err := gitDir{root: g.root}.run(ctx, "rev-parse", "--path-format=absolute", "--git-path", "index")
 	if err != nil {
 		return "", err
@@ -272,11 +283,7 @@ func (g gitDir) staged(ctx context.Context) (string, error) {
 		return "", err
 	}
 	g.index = filepath.Join(tmp, "index")
-	tree, err := g.run(ctx, "write-tree", "--missing-ok")
-	if err != nil {
-		return "", err
-	}
-	return g.commit(ctx, tree, "alex index", g.head(ctx))
+	return g.run(ctx, "write-tree", "--missing-ok")
 }
 
 // look takes down what the snapshot in the index of g leaves out.

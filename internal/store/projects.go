@@ -8,6 +8,7 @@ import (
 
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/say"
@@ -215,7 +216,20 @@ type MissionChange struct {
 	ProjectID *string         `json:"project_id"`
 	Checked   *[]int          `json:"checked"`
 	Action    string          `json:"action"`
-	Leave     domain.ThreadID `json:"-"` // a conversation that had to do with it only until now
+	Leave     string          `json:"leave"` // the state in which the owner was told what it leaves uncommitted, and he wants it closed all the same
+	Frees     domain.ThreadID `json:"-"`     // a conversation that had to do with it only until now
+	Word      *Word           `json:"-"`
+}
+
+// Word is the sentence that says a goal is done, if the owner said so instead of
+// pressing the button. The turn that takes it in is still running.
+type Word struct {
+	Message    domain.MessageID
+	Thread     domain.ThreadID
+	Command    string
+	Generation string // of the state he was told of
+	Leave      bool   // he was told what it leaves uncommitted
+	Only       bool   // only find out whether that is possible
 }
 
 func (s *Store) ChangeMission(ctx context.Context, mid domain.MissionID, c MissionChange) error {
@@ -226,12 +240,16 @@ func (s *Store) ChangeMission(ctx context.Context, mid domain.MissionID, c Missi
 	defer func() { _ = tx.Rollback() }()
 	var rev int
 	var status domain.MissionStatus
-	var milestones string
-	if err := tx.QueryRowContext(ctx, `SELECT m.current_revision_no,m.status,r.milestones_json FROM missions m JOIN mission_revisions r ON m.current_revision_id=r.id WHERE m.id=?`, mid).Scan(&rev, &status, &milestones); err != nil {
+	var milestones, control string
+	if err := tx.QueryRowContext(ctx, `SELECT m.current_revision_no,m.status,r.milestones_json,COALESCE(w.control_json,'') FROM missions m JOIN mission_revisions r ON m.current_revision_id=r.id LEFT JOIN mission_workspace w ON w.mission_id=m.id WHERE m.id=?`, mid).Scan(&rev, &status, &milestones, &control); err != nil {
 		return err
 	}
 	if rev != c.Revision || status == domain.MissionArchived {
 		return say.Errorf("事项已变更，请刷新页面")
+	}
+	state, err := ParseControl(control)
+	if err != nil {
+		return err
 	}
 	if c.ProjectID != nil {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO mission_workspace(mission_id,project_id) VALUES(?,NULLIF(?,'')) ON CONFLICT(mission_id) DO UPDATE SET project_id=excluded.project_id`, mid, *c.ProjectID); err != nil {
@@ -264,37 +282,73 @@ func (s *Store) ChangeMission(ctx context.Context, mid domain.MissionID, c Missi
 	if c.Action != "" {
 		switch c.Action {
 		case "complete":
+			if status == "paused" {
+				return say.Errorf("它已自动暂停。要算做完，在原对话里说一声")
+			}
 			if c.Checked == nil || status != domain.MissionActive {
 				return say.Errorf("请确认当前事项可以验收")
+			}
+			if state.Revision != rev {
+				state = MissionControl{}
+			}
+			var word Word
+			if c.Word != nil {
+				word = *c.Word
+				if state.WaitID != "" {
+					return say.Errorf("它还在等一个条件。本人说不等了，先取消等待再确认")
+				}
+				if word.Generation == "" || word.Generation != state.Generation && word.Generation != state.Mark() && (state.Reached == nil || word.Generation != state.Reached.Generation) {
+					return ErrStaleControl
+				}
+			}
+			if why := state.Unfinished(); why != "" {
+				return say.Errorf("%s。等有了结果再确认做完", why)
+			}
+			if left := state.Leftover(); left != "" && !word.Leave && (c.Leave == "" || c.Leave != state.Generation) {
+				return say.Errorf("%s。算做完以后它们留在设备上不动。确定要这样，再确认一次", left)
 			}
 			items, err := loadMailboxTx(ctx, tx, mid)
 			if err != nil {
 				return err
 			}
 			for _, it := range items {
-				if it.Status == "needs_review" || it.Status == "in_flight" || it.Status == "pending" {
+				if (it.Status == "needs_review" || it.Status == "in_flight" || it.Status == "pending") && it.ID != word.Command {
 					return say.Errorf("仍有待执行的指令")
 				}
 			}
 			var busy int
-			if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM threads WHERE mission_id=? AND slot_state NOT IN ('idle','released')`, mid).Scan(&busy); err != nil {
+			if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM threads WHERE mission_id=? AND id<>? AND slot_state NOT IN ('idle','released')`, mid, word.Thread).Scan(&busy); err != nil {
 				return err
 			}
 			if busy > 0 {
 				return say.Errorf("有对话正在执行或等待审批")
 			}
+			if word.Only {
+				return nil
+			}
 			if _, err := tx.ExecContext(ctx, `UPDATE triggers SET enabled=0 WHERE mission_id=? AND kind='condition'`, mid); err != nil {
 				return err
 			}
-			if _, err := tx.ExecContext(ctx, `UPDATE threads SET mission_id='' WHERE id=? AND mission_id=?`, string(c.Leave), mid); err != nil {
+			if _, err := tx.ExecContext(ctx, `UPDATE threads SET mission_id='' WHERE id=? AND mission_id=?`, string(c.Frees), mid); err != nil {
 				return err
+			}
+			if c.Word != nil || state.Leftover() != "" {
+				if state.Return(); state.Uncommitted.Open() {
+					state.Phase, state.Asked = "review", false
+				}
+				state.Word, state.Generation = word.Message, domain.NewID("gen")
+				raw, _ := json.Marshal(state)
+				if _, err := tx.ExecContext(ctx, `UPDATE mission_workspace SET control_json=? WHERE mission_id=?`, string(raw), mid); err != nil {
+					return err
+				}
 			}
 			status = domain.MissionCompleted
 		case "reopen":
 			if status != domain.MissionCompleted {
 				return say.Errorf("只能重新打开已完成事项")
 			}
-			if _, err := tx.ExecContext(ctx, `UPDATE mission_workspace SET control_json='' WHERE mission_id=?`, mid); err != nil {
+			now := time.Now()
+			if _, err := tx.ExecContext(ctx, `UPDATE mission_workspace SET control_json=? WHERE mission_id=?`, state.Anew(rev, now, now.Add(StallAfter)), mid); err != nil {
 				return err
 			}
 			status = domain.MissionActive

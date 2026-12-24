@@ -319,7 +319,7 @@ export function MissionsPage() {
                         className="border-b border-[var(--hairline)] py-3 first:pt-0 last:border-0"
                       >
                         <div className={line}>
-                          <span className={small}>{t`第 ${r.RevisionNo} 版 · ${new Date(r.CreatedAt).toLocaleDateString(locale)} · ${r.AuthorID === "owner-web" ? t`本人` : r.AuthorID}`}
+                          <span className={small}>{t`第 ${r.RevisionNo} 版 · ${new Date(r.CreatedAt).toLocaleDateString(locale)} · ${r.AuthorID.startsWith("owner") ? t`本人` : r.AuthorID}`}
                           </span>
                           <span className={small}>
                             {r.Reason === "initial mission creation"
@@ -413,6 +413,7 @@ function DeliveryStatus({ data }: { data: MissionDetail }) {
       )}
       {!!delivery?.open_tasks && <p>{t`${delivery.open_tasks} 个子任务未完成`}</p>}
       {!!delivery?.unchecked && <p>{t`${delivery.unchecked} 条验收条件未勾选`}</p>}
+      {delivery?.leftover && <p>{delivery.leftover}</p>}
     </section>
   );
 }
@@ -471,6 +472,11 @@ function Work({
   const criteria = latest?.Milestones || [];
   const [optimistic, setOptimistic] = useState<number[] | null>(null);
   const checked = optimistic ?? w.checked;
+  // What is not committed was shown to the owner in this state of the goal. In
+  // another one he has to be told anew.
+  const [leave, setLeave] = useState<string>();
+  const delivery = data.delivery;
+  const leaving = !!leave && leave === delivery?.generation;
   const change = useMutation({
     onSettled: () => setOptimistic(null),
     mutationFn: (patch: Parameters<typeof api.changeMission>[2]) =>
@@ -898,7 +904,14 @@ function Work({
                     <p className={small}>{t`未单列验收条件，请根据目标核对结果。可在「调整目标」中补充。`}</p>
                   )}
                   {m.Status === "active" && (
-                    <div className="flex justify-end">
+                    <div className="flex flex-wrap items-center justify-end gap-2">
+                      {(delivery?.unfinished || leaving) && (
+                        <p className={small + " min-w-0 flex-1"}>
+                          {leaving
+                            ? t`${delivery?.leftover ?? ""}。算做完以后它们留在设备上不动，不会检查也不会提交。`
+                            : t`${delivery?.unfinished ?? ""}。等有了结果再确认做完。`}
+                        </p>
+                      )}
                       <Button
                         size="sm"
                         variant="secondary"
@@ -906,15 +919,22 @@ function Work({
                         disabled={
                           disabled ||
                           change.isPending ||
+                          !!delivery?.unfinished ||
                           checked.length !== criteria.length
                         }
-                        onClick={() =>
-                          change.mutate({
-                            action: "complete",
-                            checked,
-                          })
-                        }
-                      >{t`验收并完成`}</Button>
+                        onClick={() => {
+                          if (delivery?.leftover && !leaving)
+                            setLeave(delivery.generation);
+                          else
+                            change.mutate({
+                              action: "complete",
+                              checked,
+                              leave: leaving ? leave : undefined,
+                            });
+                        }}
+                      >
+                        {leaving ? t`留下这些文件，算做完` : t`验收并完成`}
+                      </Button>
                     </div>
                   )}
                 </div>

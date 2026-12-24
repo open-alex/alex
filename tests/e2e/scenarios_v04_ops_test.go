@@ -192,7 +192,7 @@ INSERT INTO nodes(id, name, auth_token_hash, last_seen_at, created_at) VALUES ('
 		}
 	})
 
-	t.Run("V04_RSIPatrolGatedByApproval", func(t *testing.T) {
+	t.Run("V04_RSIPatrolAsksForNothing", func(t *testing.T) {
 		sb := NewSandbox(t, 2, false)
 		sb.Hub.Circuit().RecordFailure("nod_1", "cc", "rate_limit", "429")
 		sb.Hub.Circuit().RecordFailure("nod_1", "cc", "rate_limit", "429")
@@ -211,8 +211,11 @@ INSERT INTO nodes(id, name, auth_token_hash, last_seen_at, created_at) VALUES ('
 		if err := json.Unmarshal(pRec.Body.Bytes(), &out); err != nil {
 			t.Fatal(err)
 		}
-		if len(out.Created) == 0 || out.Created[0].ApprovalID == "" {
-			t.Fatalf("expected approval-gated RSI proposal, got %+v", out)
+		if len(out.Created) != 1 || out.Created[0].Kind != "circuit_breaker" {
+			t.Fatalf("expected the resting executor, got %+v", out)
+		}
+		if list, err := sb.Hub.Store().ListApprovals(t.Context(), ""); err != nil || len(list) != 0 {
+			t.Fatalf("a finding was put up for approval: %+v %v", list, err)
 		}
 	})
 

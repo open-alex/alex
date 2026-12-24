@@ -62,6 +62,9 @@ func (h *Hub) queueTurn(ctx context.Context, turn QueuedTurn, mid domain.Mission
 }
 
 func (h *Hub) sendQueued(ctx context.Context, node domain.NodeID, p protocol.DispatchCommandParams) error {
+	if err := stillHis(ctx, h, p.CommandID); err != nil {
+		return err
+	}
 	revision, err := h.knowledgeGeneration(ctx)
 	if err != nil {
 		return err

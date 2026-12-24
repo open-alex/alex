@@ -427,6 +427,16 @@ msgstr "{0}: {1} tokens, {2} 次"
 msgid "{0}。未写入本次推断。请检查来源或更换设备后重新生成。"
 msgstr "{0}。未写入本次推断。请检查来源或更换设备后重新生成。"
 
+#. placeholder {0}: delivery?.unfinished ?? ""
+#: src/pages/MissionsPage.tsx
+msgid "{0}。等有了结果再确认做完。"
+msgstr "{0}。等有了结果再确认做完。"
+
+#. placeholder {0}: delivery?.leftover ?? ""
+#: src/pages/MissionsPage.tsx
+msgid "{0}。算做完以后它们留在设备上不动，不会检查也不会提交。"
+msgstr "{0}。算做完以后它们留在设备上不动，不会检查也不会提交。"
+
 #. placeholder {0}: selectedOption.title
 #. placeholder {1}: activeMatrix?.label ?? activeHarness ?? ""
 #. placeholder {2}: activeTranslation.note
@@ -917,10 +927,6 @@ msgstr "OS、架构、主机名以及已安装的 CLI（Codex / Claude / agy）�
 #: src/pages/ChannelsPage.tsx
 msgid "ou_xxx（只听这个账号的）"
 msgstr "ou_xxx（只听这个账号的）"
-
-#: src/components/telemetry/OpsCards.tsx
-msgid "RSI 巡检提案"
-msgstr "RSI 巡检提案"
 
 #: src/pages/ChannelsPage.tsx
 msgid "Schema 2.0 测试卡片已发送至绑定的 Owner OpenID。"
@@ -1901,6 +1907,10 @@ msgstr "停掉"
 #: src/pages/ChatPage.tsx
 msgid "停止执行"
 msgstr "停止执行"
+
+#: src/pages/ProgressPage.tsx
+msgid "停止检查"
+msgstr "停止检查"
 
 #: src/pages/KnowledgePatrol.tsx
 msgid "停止模型维护"
@@ -3352,11 +3362,6 @@ msgstr "定时任务和事项的自动推进都在等，你自己发的照常处
 msgid "审批"
 msgstr "审批"
 
-#. placeholder {0}: e.message
-#: src/components/telemetry/OpsCards.tsx
-msgid "审批失败，{0}"
-msgstr "审批失败，{0}"
-
 #: src/pages/ChannelsPage.tsx
 msgid "对外事件推送与入站签名验证"
 msgstr "对外事件推送与入站签名验证"
@@ -3821,10 +3826,6 @@ msgstr "已打开，@ 它就会回答"
 msgid "已执行 {total} 次工具"
 msgstr "已执行 {total} 次工具"
 
-#: src/components/telemetry/OpsCards.tsx
-msgid "已批准"
-msgstr "已批准"
-
 #. placeholder {0}: files.length
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "已把 {0} 个文件改回这一轮之前：{names}"
@@ -3834,10 +3835,6 @@ msgstr "已把 {0} 个文件改回这一轮之前：{names}"
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "已把 {0} 个文件改回这一轮之前：{names} 等"
 msgstr "已把 {0} 个文件改回这一轮之前：{names} 等"
-
-#: src/components/telemetry/OpsCards.tsx
-msgid "已拒绝"
-msgstr "已拒绝"
 
 #: src/pages/AutomationsPage.tsx
 msgid "已按 coalesce_key 合并本次触发"
@@ -4030,7 +4027,6 @@ msgstr "已识别 Bot："
 msgid "已转交终端"
 msgstr "已转交终端"
 
-#: src/components/telemetry/OpsCards.tsx
 #: src/pages/KnowledgePage.tsx
 msgid "已过期"
 msgstr "已过期"
@@ -4216,10 +4212,6 @@ msgstr "当前执行器存在降级"
 msgid "当前执行器暂未上报模型目录。"
 msgstr "当前执行器暂未上报模型目录。"
 
-#: src/components/telemetry/OpsCards.tsx
-msgid "当前无巡检提案。点击「立即巡检」扫描前缀复用、熔断与预算状态。"
-msgstr "当前无巡检提案。点击「立即巡检」扫描前缀复用、熔断与预算状态。"
-
 #. placeholder {0}: feishuStQ.data?.mode || "ws"
 #: src/pages/AutomationsPage.tsx
 msgid "当前模式：<0>{0}</0>"
@@ -4281,13 +4273,8 @@ msgstr "彻底清理回收区记录？"
 msgid "待命"
 msgstr "待命"
 
-#: src/components/telemetry/OpsCards.tsx
-msgid "待审 {pendingCount}"
-msgstr "待审 {pendingCount}"
-
 #: src/components/chat/chatUtils.ts
 #: src/components/chat/ThreadRow.tsx
-#: src/components/telemetry/OpsCards.tsx
 #: src/pages/NodeDetailPage.tsx
 msgid "待审批"
 msgstr "待审批"
@@ -4721,7 +4708,6 @@ msgstr "扫码一键创建并自动配齐权限与事件 · 无需本机安装 <
 msgid "扫码后若租户所属区域不同，会自动切换对应域名。"
 msgstr "扫码后若租户所属区域不同，会自动切换对应域名。"
 
-#: src/components/telemetry/OpsCards.tsx
 #: src/pages/ChatPage.tsx
 #: src/pages/OverviewPage.tsx
 msgid "批准"
@@ -4809,7 +4795,6 @@ msgstr "折叠侧栏 (⌘B)"
 msgid "护栏正常"
 msgstr "护栏正常"
 
-#: src/components/telemetry/OpsCards.tsx
 #: src/pages/ChatPage.tsx
 #: src/pages/OverviewPage.tsx
 #: src/pages/ProfileSources.tsx
@@ -5438,10 +5423,6 @@ msgstr "新开一条"
 #: src/pages/InstructionCard.tsx
 msgid "新版本 · {0}"
 msgstr "新版本 · {0}"
-
-#: src/components/telemetry/OpsCards.tsx
-msgid "新生成 {n} 条待审批提案"
-msgstr "新生成 {n} 条待审批提案"
 
 #: src/pages/MissionsPage.tsx
 msgid "新目标"
@@ -6582,10 +6563,6 @@ msgstr "此设备暂无历史会话。"
 msgid "此设备未探测到"
 msgstr "此设备未探测到"
 
-#: src/components/telemetry/OpsCards.tsx
-msgid "每 24 小时自动巡检，不调用模型。提案需人工审批。"
-msgstr "每 24 小时自动巡检，不调用模型。提案需人工审批。"
-
 #: src/pages/ProgressPage.tsx
 msgid "每 60 秒检查一次。一小时仍未满足时询问你，条件先满足则自动继续。"
 msgstr "每 60 秒检查一次。一小时仍未满足时询问你，条件先满足则自动继续。"
@@ -6712,6 +6689,11 @@ msgstr "没填账号"
 msgid "没打开，@ 它没有反应"
 msgstr "没打开，@ 它没有反应"
 
+#. placeholder {0}: files.length
+#: src/pages/ProgressPage.tsx
+msgid "没提交的文件 · {0}"
+msgstr "没提交的文件 · {0}"
+
 #: src/api/webAccess.ts
 msgid "没收到回音，不知道办成没有。先看一眼现在的样子，再决定要不要重来"
 msgstr "没收到回音，不知道办成没有。先看一眼现在的样子，再决定要不要重来"
@@ -6752,6 +6734,10 @@ msgstr "没有匹配的配置。"
 #: src/shell/CommandPalette.tsx
 msgid "没有匹配项"
 msgstr "没有匹配项"
+
+#: src/components/telemetry/OpsCards.tsx
+msgid "没有发现要处理的。"
+msgstr "没有发现要处理的。"
 
 #: src/pages/ProjectsPage.tsx
 msgid "没有可关联的独立事项"
@@ -7010,6 +6996,10 @@ msgstr "满足后做什么"
 msgid "滚动到最新消息"
 msgstr "滚动到最新消息"
 
+#: src/components/telemetry/OpsCards.tsx
+msgid "点「立即巡检」看一遍，结果列在这里。"
+msgstr "点「立即巡检」看一遍，结果列在这里。"
+
 #: src/pages/AutomationsPage.tsx
 msgid "点击下方按钮配置定时巡检或单次任务。"
 msgstr "点击下方按钮配置定时巡检或单次任务。"
@@ -7154,6 +7144,10 @@ msgstr "用量记录"
 msgid "画像候选"
 msgstr "画像候选"
 
+#: src/pages/MissionsPage.tsx
+msgid "留下这些文件，算做完"
+msgstr "留下这些文件，算做完"
+
 #: src/pages/RepositoryImport.tsx
 msgid "留空使用设备首个授权目录"
 msgstr "留空使用设备首个授权目录"
@@ -7253,6 +7247,10 @@ msgstr "直接问进度、追问运行中任务，或派发新任务…"
 #: src/pages/MissionsPage.tsx
 msgid "相关对话"
 msgstr "相关对话"
+
+#: src/components/telemetry/OpsCards.tsx
+msgid "看一遍缓存、执行器、花费和最近的失败，不调用模型。"
+msgstr "看一遍缓存、执行器、花费和最近的失败，不调用模型。"
 
 #: src/components/models/ClassifierPanel.tsx
 msgid "看全部进度"
@@ -7486,7 +7484,7 @@ msgstr "立即重连"
 
 #. placeholder {0}: r.RevisionNo
 #. placeholder {1}: new Date(r.CreatedAt).toLocaleDateString(locale)
-#. placeholder {2}: r.AuthorID === "owner-web" ? t`本人` : r.AuthorID
+#. placeholder {2}: r.AuthorID.startsWith("owner") ? t`本人` : r.AuthorID
 #: src/pages/MissionsPage.tsx
 msgid "第 {0} 版 · {1} · {2}"
 msgstr "第 {0} 版 · {1} · {2}"
@@ -7942,6 +7940,10 @@ msgstr "自定义 Workdir 路径"
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "自定义地址"
 msgstr "自定义地址"
+
+#: src/components/telemetry/OpsCards.tsx
+msgid "自检"
+msgstr "自检"
 
 #: src/components/telemetry/BudgetCard.tsx
 msgid "花到每日上限时停下自动任务。拿不到用量只提醒，不停"
@@ -8520,14 +8522,10 @@ msgstr "输入缓存命中率"
 msgid "输出内容"
 msgstr "输出内容"
 
-#. placeholder {0}: e.message
+#. placeholder {0}: patrol.error.message
 #: src/components/telemetry/OpsCards.tsx
 msgid "巡检失败：{0}"
 msgstr "巡检失败：{0}"
-
-#: src/components/telemetry/OpsCards.tsx
-msgid "巡检完成，无新增异常"
-msgstr "巡检完成，无新增异常"
 
 #: src/pages/SettingsPage.tsx
 msgid "迁移与机器人"

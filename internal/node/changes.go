@@ -100,9 +100,10 @@ func (d *Daemon) changesBegin(ctx context.Context, sid domain.SessionID, root st
 		return err
 	}
 	_, _ = os.Remove(g.index), os.Remove(g.index+".lock")
+	n.At = g.head(ctx)
 	onto, err := g.staged(ctx)
 	if err != nil {
-		onto, n.Why = g.head(ctx), cmp.Or(n.Why, whyUnmerged)
+		onto, n.Why = n.At, cmp.Or(n.Why, whyUnmerged)
 	}
 	if _, n.Of, err = g.snapshot(ctx, string(sid), 0, onto); err != nil {
 		return err

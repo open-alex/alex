@@ -22,7 +22,7 @@ type ThreadFilter struct {
 }
 
 // ErrNoSuchPlace is for a Before no page has ever given as its Next.
-var ErrNoSuchPlace = errors.New("not a place in this list")
+var ErrNoSuchPlace = errors.New("before: not a place in this list")
 
 type ThreadPage struct {
 	Threads []domain.Thread

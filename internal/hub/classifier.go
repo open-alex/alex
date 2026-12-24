@@ -566,7 +566,7 @@ func talks(ctx context.Context, h *Hub, places []place) (out []decide.Talk, just
 			case m.Recalled:
 			case m.SenderType == "user" && t.LastUser == "":
 				t.LastUser, said = text(), m.CreatedAt
-				if m.CreatedAt.After(last) && slices.Contains([]string{"web", entryFeishu, "cli"}, m.SenderID) {
+				if m.CreatedAt.After(last) && slices.Contains([]string{"web", "feishu", "cli"}, m.SenderID) {
 					last, just = m.CreatedAt, decide.Just{In: t.ID, Assistant: answer}
 					if _, err := h.store.GetSystemState(ctx, saidToStop+m.ExternalMsgID); err == nil {
 						just.Stopped = true
@@ -581,7 +581,7 @@ func talks(ctx context.Context, h *Hub, places []place) (out []decide.Talk, just
 		waits, _ := h.store.Followups(ctx, p.ID)
 		for _, f := range slices.Backward(waits) {
 			waiting := f.Status != store.FollowupUnsent
-			if channel := unpack(f).Channel; (waiting || f.At.After(said)) && slices.Contains([]string{"web", entryFeishu, "cli"}, channel) {
+			if channel := unpack(f).Channel; (waiting || f.At.After(said)) && slices.Contains([]string{"web", "feishu", "cli"}, channel) {
 				t.LastUser = forClassifier(cleanThreadTitle(f.Text), i)
 				if f.At.After(last) || waiting && just.In == t.ID { // the one before it may have gone out later than this was said
 					if just = (decide.Just{In: t.ID, Assistant: "(has not got to it yet)"}); f.At.After(last) {

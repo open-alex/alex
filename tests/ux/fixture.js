@@ -22,7 +22,7 @@ async function stop(child) {
 
 // Use a real HTTPS hop. A direct loopback request would bypass the production
 // browser identity gate, even with a synthetic cookie.
-async function ownerHTTPS(home, options) {
+export async function ownerHTTPS(home, options) {
   const token = randomUUID();
   const file = join(home, "owner-access.db");
   const db = new DatabaseSync(file);

@@ -23,6 +23,11 @@ import (
 )
 
 var jobID = regexp.MustCompile(`^job_[0-9A-HJKMNP-TV-Z]{26}$`)
+
+// How a commit of Alex's own is found again, and which job made it.
+const ownAddress = "alex@local"
+
+var jobInside = regexp.MustCompile(`job_[0-9A-HJKMNP-TV-Z]{26}`)
 var gitID = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
 
 func reviewJob(summary string) protocol.ProjectResult {
@@ -79,6 +84,8 @@ func (d *Daemon) serveJob(ctx context.Context, c *websocket.Conn, msg protocol.W
 	var result protocol.ProjectResult
 	if err := json.Unmarshal(msg.Params, &q); err != nil {
 		result = reviewJob(say.T("交付参数无效"))
+	} else if q.Step == "stop" {
+		result = d.stopCheck(q.ID)
 	} else if err = d.validateJob(q); err != nil {
 		result = reviewJob(err.Error())
 	} else {
@@ -133,8 +140,19 @@ func (d *Daemon) startOrPollJob(ctx context.Context, q protocol.ProjectJob) prot
 	if d.closed {
 		return protocol.ProjectResult{Status: "running"}
 	}
+	job, stop := context.WithCancel(ctx)
+	if q.Step == "check" { // a commit is not cut short
+		d.checks[q.ID] = stop
+	}
 	d.jobs.Go(func() {
-		report := d.executeProjectJob(ctx, q)
+		report := d.executeProjectJob(job, q)
+		if q.Step == "check" && job.Err() != nil && report.Status != "passed" {
+			report = protocol.ProjectResult{Status: "interrupted", Summary: say.T("独立检查进程已停止")}
+		}
+		stop()
+		d.mu.Lock()
+		delete(d.checks, q.ID)
+		d.mu.Unlock()
 		if ctx.Err() != nil && report.Status != "passed" && report.Status != "switching" {
 			return // cut short by the exit, the next start reports it as interrupted
 		}
@@ -142,6 +160,17 @@ func (d *Daemon) startOrPollJob(ctx context.Context, q protocol.ProjectJob) prot
 		_, _ = d.journal.db.ExecContext(context.WithoutCancel(ctx), `UPDATE inbound_commands SET status='done',result_json=? WHERE command_id=?`, string(b), id)
 	})
 	return protocol.ProjectResult{Status: "running"}
+}
+
+// stopCheck ends a check that is running. What it checks stays as it is.
+func (d *Daemon) stopCheck(id string) protocol.ProjectResult {
+	d.mu.Lock()
+	stop := d.checks[id]
+	d.mu.Unlock()
+	if stop != nil {
+		stop()
+	}
+	return protocol.ProjectResult{Status: "interrupted", Summary: say.T("独立检查进程已停止")}
 }
 
 func (d *Daemon) jobDir(id string) string { return filepath.Join(d.cfg.NodeDir, "checks", id) }
@@ -174,51 +203,78 @@ func (d *Daemon) executeProjectJob(ctx context.Context, q protocol.ProjectJob) p
 
 func (d *Daemon) runCheck(ctx context.Context, q protocol.ProjectJob) protocol.ProjectResult {
 	c := q.Change
-	if err := cleanIndex(ctx, c); err != nil {
-		return reviewJob(err.Error())
+	if err := unmoved(ctx, q); err != nil {
+		return protocol.ProjectResult{Status: "moved", Summary: err.Error()}
 	}
-	if err := reviewPaths(ctx, c); err != nil {
-		return reviewJob(err.Error())
+	tree, err := jobTree(ctx, q)
+	if err != nil {
+		return reviewJob(say.T("无法固定候选提交"))
 	}
-	actual, err := captureTree(ctx, c.Repository, q.ID)
-	if err != nil || actual != c.After {
-		return reviewJob(say.T("提交检查前发现工作区已变化，保留现有改动"))
+	if r := needsWord(ctx, q, tree); r != nil {
+		return *r
 	}
 	dir := d.jobDir(q.ID)
-	if err = os.MkdirAll(dir, 0700); err != nil {
+	if err := os.MkdirAll(dir, 0700); err != nil {
 		return reviewJob(say.T("无法建立独立检查目录"))
 	}
 	home := filepath.Join(dir, "home")
-	if err = os.Mkdir(home, 0700); err != nil {
+	if err := os.Mkdir(home, 0700); err != nil {
 		return reviewJob(say.T("无法建立隔离的检查环境"))
 	}
 	// A detached candidate is tested before the target branch is touched.
 	// Only the exact tested tree can subsequently advance the branch.
-	name := "Alex"
-	msg := "Apply verified project changes (" + q.ID + ")"
-	child := exec.CommandContext(ctx, "git", SafeGitArgs("-C", c.Repository, "commit-tree", c.After, "-p", c.Base, "-m", msg)...)
-	child.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "GIT_AUTHOR_NAME=" + name, "GIT_AUTHOR_EMAIL=alex@local", "GIT_COMMITTER_NAME=" + name, "GIT_COMMITTER_EMAIL=alex@local"}
-	b, err := child.Output()
+	commit, err := commitTree(ctx, q, tree, home)
 	if err != nil {
 		return reviewJob(say.T("无法固定候选提交"))
 	}
-	commit := strings.TrimSpace(string(b))
 	if !gitID.MatchString(commit) {
 		return reviewJob(say.T("候选提交格式异常"))
 	}
 	if _, err = gitRun(ctx, c.Repository, "update-ref", "refs/alex/candidates/"+q.ID, commit); err != nil {
 		return reviewJob(say.T("无法保留候选快照"))
 	}
+	r := d.tryOut(ctx, q, commit, dir, "")
+	if r.Status != "failed" {
+		return r
+	}
+	// It may only fail because it needs what somebody else left uncommitted, and
+	// no repair helps with that. Trying it with those files tells.
+	others, err := leftOut(ctx, q)
+	if err != nil || len(others) == 0 {
+		return r
+	}
+	if tree, err = candidate(ctx, c, append(own(q), others...)); err != nil {
+		return r
+	}
+	if commit, err = commitTree(ctx, q, tree, home); err != nil || d.tryOut(ctx, q, commit, dir, "-with-others").Status != "passed" {
+		return r
+	}
+	r = reviewJob(say.T("只检查这件事改的文件没通过，和目录里另外这些没提交的文件一起就能通过"))
+	r.Ask = others
+	return r
+}
+
+func commitTree(ctx context.Context, q protocol.ProjectJob, tree, home string) (string, error) {
+	name := "Alex"
+	msg := "Apply verified project changes (" + q.ID + ")"
+	child := exec.CommandContext(ctx, "git", SafeGitArgs("-C", q.Change.Repository, "commit-tree", tree, "-p", q.Change.Base, "-m", msg)...)
+	child.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "GIT_AUTHOR_NAME=" + name, "GIT_AUTHOR_EMAIL=" + ownAddress, "GIT_COMMITTER_NAME=" + name, "GIT_COMMITTER_EMAIL=" + ownAddress}
+	b, err := child.Output()
+	return strings.TrimSpace(string(b)), err
+}
+
+// tryOut runs the check on a commit in a checkout of its own.
+func (d *Daemon) tryOut(ctx context.Context, q protocol.ProjectJob, commit, dir, kind string) protocol.ProjectResult {
 	// Both checks need Go. Missing tools require a node fix, not a new
 	// model turn. Keep the candidate so the owner can recheck it in place.
 	if _, err := exec.LookPath("go"); err != nil {
 		return reviewJob(say.T("设备找不到 go，请检查 Go 安装及 PATH，恢复后在原对话发送「重新检查」。"))
 	}
-	checkout := filepath.Join(dir, "repo")
-	if _, err = gitRun(ctx, dir, "clone", "--quiet", "--local", "--no-hardlinks", "--no-checkout", "--", c.Repository, checkout); err != nil {
+	checkout := filepath.Join(dir, "repo"+kind)
+	if _, err := gitRun(ctx, dir, "clone", "--quiet", "--local", "--no-hardlinks", "--no-checkout", "--", q.Change.Repository, checkout); err != nil {
 		return reviewJob(say.T("无法建立独立仓库"))
 	}
-	if _, err = gitRun(ctx, checkout, "checkout", "--quiet", "--detach", commit); err != nil {
+	if _, err := gitRun(ctx, checkout, "checkout", "--quiet", "--detach", commit); err != nil {
 		return reviewJob(say.T("无法检出待测提交"))
 	}
 	if q.Check == "go-test" && d.grant.AcceptanceTests != "" {
@@ -226,7 +282,7 @@ func (d *Daemon) runCheck(ctx context.Context, q protocol.ProjectJob) protocol.P
 			return reviewJob(say.T("独立验收样本不可用，%s", err))
 		}
 	}
-	logPath := filepath.Join(dir, "check.log")
+	logPath := filepath.Join(dir, "check"+kind+".log")
 	f, err := os.OpenFile(logPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		return reviewJob(say.T("无法记录检查输出"))
@@ -243,7 +299,7 @@ func (d *Daemon) runCheck(ctx context.Context, q protocol.ProjectJob) protocol.P
 	}
 	adapter.StopWithTree(ctx, cmd)
 	cmd.Dir = checkout
-	cmd.Env = d.checkEnv(home)
+	cmd.Env = d.checkEnv(filepath.Join(dir, "home"))
 	cmd.Stdout = f
 	cmd.Stderr = f
 	err = cmd.Run()

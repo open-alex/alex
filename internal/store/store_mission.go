@@ -121,7 +121,78 @@ func (s *Store) ReviseMission(ctx context.Context, missionID domain.MissionID, g
 		return domain.Mission{}, domain.MissionRevision{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
+	m, rev, err := reviseMission(ctx, tx, missionID, goal, constraints, milestones, authorID, reason)
+	if err != nil {
+		return domain.Mission{}, rev, err
+	}
+	// A condition or old repair must never run against a revised goal.
+	if _, err := tx.ExecContext(ctx, `UPDATE triggers SET enabled=0 WHERE mission_id=? AND kind='condition' AND enabled=1`, missionID); err != nil {
+		return domain.Mission{}, rev, err
+	}
+	now := time.Now()
+	if err := rewriteControl(ctx, tx, missionID, func(c MissionControl) string { return c.Anew(m.CurrentRevisionNo, now, now.Add(StallAfter)) }); err != nil {
+		return domain.Mission{}, rev, err
+	}
+	if err := stopPendingControl(ctx, tx, missionID, say.T("目标已修改，原自动步骤停止")); err != nil {
+		return domain.Mission{}, rev, err
+	}
+	if err := stopChainTx(ctx, tx, missionID, say.T("目标版本发生变化，请重新确认下一步")); err != nil {
+		return domain.Mission{}, rev, err
+	}
+	return m, rev, tx.Commit()
+}
 
+// ClaimMission makes the owner's goal of what Alex had opened for one change.
+// What was made is checked as a part of it, and a wait goes on.
+func (s *Store) ClaimMission(ctx context.Context, missionID domain.MissionID, title, goal string, milestones []string, reason string) (domain.Mission, error) {
+	tx, err := s.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return domain.Mission{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	m, _, err := reviseMission(ctx, tx, missionID, goal, nil, append([]string{}, milestones...), "owner", reason)
+	if err != nil {
+		return domain.Mission{}, err
+	}
+	m.Title = title
+	if _, err := tx.ExecContext(ctx, `UPDATE missions SET title=? WHERE id=?`, title, missionID); err != nil {
+		return domain.Mission{}, err
+	}
+	if err := rewriteControl(ctx, tx, missionID, func(c MissionControl) string {
+		c.Revision, c.Generation = m.CurrentRevisionNo, domain.NewID("gen")
+		if c.Uncommitted != nil {
+			c.Uncommitted.Revision = c.Revision
+		}
+		raw, _ := json.Marshal(c)
+		return string(raw)
+	}); err != nil {
+		return domain.Mission{}, err
+	}
+	if err := stopPendingControl(ctx, tx, missionID, say.T("目标已修改，原自动步骤停止")); err != nil {
+		return domain.Mission{}, err
+	}
+	return m, tx.Commit()
+}
+
+// rewriteControl leaves a goal without a record as it is.
+func rewriteControl(ctx context.Context, tx *sql.Tx, mid domain.MissionID, to func(MissionControl) string) error {
+	var raw string
+	err := tx.QueryRowContext(ctx, `SELECT control_json FROM mission_workspace WHERE mission_id=?`, mid).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && raw == "" {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	c, err := ParseControl(raw)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE mission_workspace SET control_json=? WHERE mission_id=?`, to(c), mid)
+	return err
+}
+
+func reviseMission(ctx context.Context, tx *sql.Tx, missionID domain.MissionID, goal string, constraints, milestones []string, authorID, reason string) (domain.Mission, domain.MissionRevision, error) {
 	var curNo int
 	var aid, title, st, ledgerJSON, cAt string
 	var currentConstraints, currentMilestones string
@@ -177,27 +248,11 @@ func (s *Store) ReviseMission(ctx context.Context, missionID domain.MissionID, g
 		return domain.Mission{}, rev, err
 	}
 
-	// A condition or old repair must never run against a revised goal.
-	if _, err := tx.ExecContext(ctx, `UPDATE triggers SET enabled=0 WHERE mission_id=? AND kind='condition' AND enabled=1`, missionID); err != nil {
-		return domain.Mission{}, rev, err
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE mission_workspace SET control_json='' WHERE mission_id=?`, missionID); err != nil {
-		return domain.Mission{}, rev, err
-	}
-	if err := stopPendingControl(ctx, tx, missionID, say.T("目标已修改，原自动步骤停止")); err != nil {
-		return domain.Mission{}, rev, err
-	}
-	if err := stopChainTx(ctx, tx, missionID, say.T("目标版本发生变化，请重新确认下一步")); err != nil {
-		return domain.Mission{}, rev, err
-	}
 	renderedLedger, _ := ledger.RenderBounded()
 	if _, err := tx.ExecContext(ctx,
 		`UPDATE missions SET current_revision_no=?, current_revision_id=?, ledger_json=?, updated_at=? WHERE id=?`,
 		rev.RevisionNo, string(rev.ID), renderedLedger, now.Format(time.RFC3339Nano), string(missionID),
 	); err != nil {
-		return domain.Mission{}, rev, err
-	}
-	if err := tx.Commit(); err != nil {
 		return domain.Mission{}, rev, err
 	}
 

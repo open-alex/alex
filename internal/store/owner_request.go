@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strings"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/say"
@@ -14,9 +15,31 @@ import (
 // it arrived. Nobody can set it from outside, and it outlives a restart.
 func ownerWordKey(id domain.MessageID) string { return "owner-word:" + string(id) }
 
-// MarkOwnerWord records through which entry the owner said a sentence.
-func (s *Store) MarkOwnerWord(ctx context.Context, id domain.MessageID, entry string) error {
-	return s.SetSystemState(ctx, ownerWordKey(id), entry)
+// MarkOwnerWord records through which entry the owner said a sentence, and which
+// Feishu account proved that it was him. A page needs none.
+func (s *Store) MarkOwnerWord(ctx context.Context, id domain.MessageID, entry, account string) error {
+	return s.SetSystemState(ctx, ownerWordKey(id), strings.TrimSpace(entry+" "+account))
+}
+
+// IsOwnerWord tells whether a message has that mark.
+func (s *Store) IsOwnerWord(ctx context.Context, id domain.MessageID) (bool, error) {
+	v, err := s.GetSystemState(ctx, ownerWordKey(id))
+	if errors.Is(err, sql.ErrNoRows) {
+		err = nil
+	}
+	return v != "", err
+}
+
+// AskedBy is the Feishu account that proved a turn to be the owner's. It is empty
+// for what he says on a page, for others and for what Alex does by itself.
+func (s *Store) AskedBy(ctx context.Context, turn string) (string, error) {
+	var word string
+	err := s.reader.QueryRowContext(ctx, `SELECT value FROM system_state WHERE key='owner-word:'||(SELECT json_extract(item,'$.input_message_id') FROM instructions WHERE id=?)`, turn).Scan(&word)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = nil
+	}
+	_, account, _ := strings.Cut(word, " ")
+	return account, err
 }
 
 // SpokenTurn is the turn a session is in and the sentence it works for.
@@ -26,7 +49,8 @@ type SpokenTurn struct {
 	Scope     string
 	Message   domain.MessageID
 	Text      string
-	Entry     string // where the owner said it; empty unless the owner began the turn and said its latest sentence
+	Entry     string   // where the owner said it; empty unless the owner began the turn and said its latest sentence
+	Accounts  []string // the Feishu accounts that proved it was him; one may not be his any more
 }
 
 // SpokenTurn finds the sentence behind whatever a session does right now. A
@@ -47,7 +71,12 @@ func (s *Store) SpokenTurn(ctx context.Context, session domain.SessionID) (Spoke
  WHERE i.session_id=? AND i.delivery='sent' AND i.status='in_flight' ORDER BY i.rowid DESC LIMIT 1`, string(session)).
 		Scan(&t.Command, &t.ProjectID, &t.Scope, &begun, &t.Message, &t.Text, &latest)
 	if begun != "" {
-		t.Entry = latest
+		t.Entry, _, _ = strings.Cut(latest, " ")
+	}
+	for _, word := range []string{begun, latest} {
+		if _, account, _ := strings.Cut(word, " "); account != "" {
+			t.Accounts = append(t.Accounts, account)
+		}
 	}
 	return t, err
 }
@@ -152,16 +181,18 @@ func (s *Store) FinishOwnerRequest(ctx context.Context, id domain.MessageID, act
 	return s.SetSystemState(ctx, ownerRequestKey(id, action), string(raw))
 }
 
-// WaitAsked finds the sentence in which the owner asked for a wait, and where he
-// said it. Both are empty if nobody can say that he did.
-func (s *Store) WaitAsked(ctx context.Context, id domain.TriggerID) (msg domain.MessageID, entry string, err error) {
+// WaitAsked finds the sentence in which the owner asked for a wait, where he said it,
+// and the Feishu account that proved it if one did. All are empty if nobody can say
+// that he did.
+func (s *Store) WaitAsked(ctx context.Context, id domain.TriggerID) (msg domain.MessageID, entry, account string, err error) {
 	err = s.reader.QueryRowContext(ctx, `SELECT substr(w.key,12), w.value FROM system_state r
  JOIN system_state w ON w.key='owner-word:'||substr(r.key,15,instr(substr(r.key,15),':')-1)
  WHERE r.key GLOB 'owner-request:*' AND r.value<>'' AND json_extract(r.value,'$.wait_id')=? LIMIT 1`, string(id)).Scan(&msg, &entry)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = nil
 	}
-	return msg, entry, err
+	entry, account, _ = strings.Cut(entry, " ")
+	return msg, entry, account, err
 }
 
 // WaitBehind names the wait whose end set a turn off, if one did.
@@ -196,7 +227,7 @@ func (s *Store) LinkRunningTurn(ctx context.Context, mid domain.MissionID, tid d
 }
 
 func linkRunningTurn(ctx context.Context, tx *sql.Tx, mid domain.MissionID, tid domain.ThreadID, command, scope string) error {
-	r, err := tx.ExecContext(ctx, `UPDATE threads SET mission_id=?1 WHERE id=?2 AND mission_id IN ('',?1)
+	r, err := tx.ExecContext(ctx, `UPDATE threads SET mission_id=?1 WHERE id=?2 AND (mission_id IN ('',?1) OR EXISTS(SELECT 1 FROM missions WHERE id=threads.mission_id AND status IN ('archived','completed')))
  AND EXISTS(SELECT 1 FROM missions WHERE id=?1 AND agent_id=threads.agent_id AND status NOT IN ('archived','completed'))
  AND EXISTS(SELECT 1 FROM chats WHERE id=threads.chat_id AND trust_domain='owner')`, string(mid), string(tid))
 	if err != nil {

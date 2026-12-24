@@ -27,7 +27,6 @@ import (
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/sag2"
 	"github.com/open-alex/alex/internal/say"
-
 	"github.com/open-alex/alex/internal/store"
 	"github.com/open-alex/alex/internal/version"
 	"github.com/open-alex/alex/internal/webui"
@@ -134,6 +133,7 @@ func New(st *store.Store, vault *store.Vault, cfg Config) *Hub {
 	h.gateway.recordTool = h.recordGatewayTool
 	h.feishuLive = newFeishuLiveManager(h)
 	h.nodes = NewNodeHub(st, h.gateway, h.slots, h.processNodeEvent)
+	h.nodes.clock = h.now
 	h.nodes.SetOnNodeChange(func(ctx context.Context, nodeID domain.NodeID, online bool) {
 		if online {
 			h.circuit.ResetNode(nodeID)
@@ -161,12 +161,13 @@ func New(st *store.Store, vault *store.Vault, cfg Config) *Hub {
 	})
 	h.nodes.onLeftOut = func(ctx context.Context, ev protocol.NodeEventParams) { tellLeftOut(ctx, h, ev) }
 	h.gateway.hub = h
-	h.gateway.SetSessionSender(func(ctx context.Context, _ domain.Session, targetID domain.SessionID, message string) (map[string]any, error) {
+	h.gateway.SetSessionSender(func(ctx context.Context, from domain.Session, targetID domain.SessionID, message string) (map[string]any, error) {
 		target, err := h.store.GetSession(ctx, targetID)
 		if err != nil {
 			return nil, fmt.Errorf("target session %q not found: %w", targetID, err)
 		}
 		res, err := h.Send(ctx, SendRequest{
+			by:       aModel(ctx, h, from),
 			ThreadID: target.ThreadID,
 			Prompt:   message,
 			Channel:  "session_send",
@@ -310,8 +311,8 @@ type turnInput struct {
 	extensionOwner bool
 	contextStamp   string
 	labels         map[string]string
+	by             speaker
 	ownerBinding   string
-	remoteWebOwner bool
 	saidAt         string
 	text           string
 	modelPrompt    string
@@ -320,10 +321,11 @@ type turnInput struct {
 
 type SendRequest struct {
 	Recognition          *projectRecognition `json:"project_recognition,omitempty"`
-	remoteWebOwner       bool                // webOwner came through the private site. Only narrows what starts, never proves identity
 	saidAt               string              // where the owner said what is now handed to another executor
 	controlNotice        string
 	coordinator          bool
+	by                   speaker
+	reading              *reading
 	title                string // for a conversation this begins, when its first sentence says little about it
 	observedProject      store.HostedProject
 	coalesceKey          string
@@ -364,6 +366,7 @@ type SendRequest struct {
 	message              domain.MessageID      // what the sentence is called in the conversation, if it has a name already
 	followup             string                // the kept sentence this is, see followup.go
 	adding               *store.Followup       // for the running turn or for none
+	home                 *placing              // which devices were tried for it
 	together             []store.Followup      // the kept sentences that make up this turn
 }
 
@@ -396,15 +399,7 @@ type SendResult struct {
 // startTurn begins the next turn of a conversation that is at rest, or adds to
 // the one under way. Send decides which.
 func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error) {
-	if req.modelPrompt == "" {
-		req.modelPrompt = req.Prompt
-	}
-	if req.Channel == "" {
-		req.Channel = "cli"
-	}
-	if req.ExternalChatID == "" {
-		req.ExternalChatID = "main"
-	}
+	req.modelPrompt, req.Channel, req.ExternalChatID = cmp.Or(req.modelPrompt, req.Prompt), cmp.Or(req.Channel, "cli"), cmp.Or(req.ExternalChatID, "main")
 	rtCfg := h.GetRuntimeConfig(ctx)
 	if req.PermissionMode == "" {
 		if rtCfg.DefaultPermission != "" {
@@ -548,7 +543,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	} else {
 		// On existing threads, inherit omitted node/harness when not explicitly changed.
 		if priorSess != nil {
-			if reqNodeName == "" && (reqHarness == "" || reqHarness == priorSess.Harness) {
+			if reqNodeName == "" && among.has(priorSess.NodeID) && (reqHarness == "" || reqHarness == priorSess.Harness) {
 				reqNodeName = string(priorSess.NodeID)
 			}
 			if reqHarness == "" {
@@ -626,7 +621,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	}
 	if external {
 		req.PermissionMode = domain.PermPlan
-		req.ownerBinding = ""
+		req.by, req.ownerBinding = speaker{}, ""
 		if priorSess != nil && priorSess.PermissionMode != domain.PermPlan {
 			fresh = cmp.Or(fresh, say.T("群聊里只能用只读权限"))
 		}
@@ -635,7 +630,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	if cwd == "" && priorSess != nil {
 		cwd = priorSess.CWD
 	}
-	cwd, workdir, exclusiveKey, err := workplace(ctx, h, req, node, cmp.Or(cwd, "."), among[node.ID])
+	cwd, workdir, exclusiveKey, err := workplaceFor(ctx, h, &req, th, priorSess, node, cmp.Or(cwd, "."), among[node.ID])
 	if err != nil {
 		return SendResult{}, err
 	}
@@ -647,6 +642,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	if err != nil {
 		return SendResult{}, err
 	}
+	fresh = cmp.Or(fresh, req.reading.first(priorSess))
 	if req.ThreadID == "" {
 		th, err = h.store.CreateThread(ctx, domain.Thread{
 			ChatID:       chat.ID,
@@ -670,9 +666,6 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 		if err := h.store.SetSystemState(ctx, "isolation:"+string(th.ID), iso); err != nil {
 			return SendResult{}, err
 		}
-	}
-	if req.ownerBinding == webOwner && req.ThreadID != "" && !h.localProfileAllowed(ctx, th) {
-		req.ownerBinding = ""
 	}
 	// A channel name, prompt or client-supplied flag cannot opt into networking.
 	owner := !external && h.verifiedOwner(ctx, req.ownerBinding)
@@ -815,7 +808,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	}
 
 	if !same {
-		fresh = cmp.Or(fresh, whyMoved(h, priorSess, next))
+		fresh = cmp.Or(fresh, req.home.whyElsewhere(ctx, h, node.Name), whyMoved(h, priorSess, next))
 	}
 	reuseExisting := priorSess != nil && fresh == ""
 	var sess domain.Session
@@ -888,6 +881,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 			return SendResult{}, err
 		}
 	}
+	notice = cmp.Or(notice, sayAway(ctx, h, req, th, sess.ID, node.Name), req.reading.note(ctx, h, th, sess.ID, priorSess))
 	// A resumed CLI already has the transcript, but for what it was saying when it
 	// was cut off. Queue state, global alerts, message echoes and unmodified personal
 	// data do not belong in a turn.
@@ -973,7 +967,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	if req.missionItemID != "" {
 		h.missionInFlight[sess.ID] = missionFlightRef{MissionID: th.MissionID, ItemID: req.missionItemID}
 	}
-	h.turnPrompt[sess.ID] = turnInput{recognition: req.Recognition, extensionOwner: extensionOwner && req.controlNotice == "", contextStamp: stamp, labels: maps.Clone(req.Labels), text: req.Prompt, modelPrompt: req.modelPrompt, ownerBinding: req.ownerBinding, remoteWebOwner: req.remoteWebOwner, saidAt: said, unopened: dispatch.ResumeRef != ""}
+	h.turnPrompt[sess.ID] = turnInput{recognition: req.Recognition, extensionOwner: extensionOwner && req.controlNotice == "", contextStamp: stamp, labels: maps.Clone(req.Labels), text: req.Prompt, modelPrompt: req.modelPrompt, by: req.by, ownerBinding: req.ownerBinding, saidAt: said, unopened: dispatch.ResumeRef != ""}
 	if req.executorSwitchReason == "" {
 		delete(h.handoffDepth, sess.ID) // every sentence may switch executors once
 	}

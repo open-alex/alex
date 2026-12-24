@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -61,6 +62,9 @@ func undoTurn(ctx context.Context, h *Hub, sess domain.Session, turn string, lea
 	}
 	if err == nil && out.Done && !leave && !out.Index {
 		sayFiles(ctx, h, sess, tookBack(out))
+	}
+	if err == nil && out.Done && !leave {
+		lookAfterUndo(ctx, h, sess.NodeID, cmp.Or(out.Dir, sess.CWD))
 	}
 	return out, err
 }

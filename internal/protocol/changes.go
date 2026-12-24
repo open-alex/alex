@@ -46,6 +46,7 @@ type TurnUndoRequest struct {
 // Aside, or to a new directory in there as long as it is only asked about.
 type TurnUndone struct {
 	Turn      string   `json:"turn"`
+	Dir       string   `json:"dir,omitempty"`       // where it worked, the owner's directory or a copy
 	Back      []string `json:"back,omitempty"`      // get what they held before the turn
 	Removed   []string `json:"removed,omitempty"`   // were not there before it
 	Kept      []string `json:"kept,omitempty"`      // neither, but Git was not to see them

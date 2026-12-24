@@ -67,7 +67,8 @@ func copiesOf(ctx context.Context, h *Hub, tid domain.ThreadID) []copyView {
 func putBack(ctx context.Context, h *Hub, sess domain.Session, q protocol.TurnUndoRequest) (res node.WorktreeMergeResult, err error) {
 	ctx = context.WithoutCancel(ctx) // the device goes on, even if nobody waits for the answer
 	err = askChanges(ctx, h, sess, protocol.MethodPutBack, q, &res)
-	if rec, ok := h.within(ctx, sess, err); ok {
+	rec, here := h.within(ctx, sess, err)
+	if here {
 		res, err = node.MergeWorktree(ctx, rec, q.Keep, q.Agreed)
 	}
 	switch {
@@ -78,6 +79,9 @@ func putBack(ctx context.Context, h *Hub, sess domain.Session, q protocol.TurnUn
 	}
 	if res.Cleaned || len(res.Files) > 0 {
 		sayFiles(ctx, h, sess, cameBack(res))
+	}
+	if len(res.Files) > 0 && !here {
+		noteBack(ctx, h, sess)
 	}
 	return res, err
 }

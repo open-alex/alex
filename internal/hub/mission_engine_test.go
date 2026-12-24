@@ -166,6 +166,7 @@ func TestMissionAutoPauseAfterThreeConsecutiveFailuresG06(t *testing.T) {
 		return SendResult{ThreadID: "thr_ok", SessionID: "ses_ok"}, nil
 	}
 	reqResume := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8080/api/v1/missions/"+string(m.ID)+"/instruct", bytes.NewBufferString(`{"instruction":"resume work","goal":"Revised goal v2","reason":"owner unblocked","resume":true}`))
+	asOwner(reqResume)
 	recResume := httptest.NewRecorder()
 	handler.ServeHTTP(recResume, reqResume)
 	if recResume.Code != http.StatusOK {

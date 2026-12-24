@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -15,15 +16,24 @@ import (
 func missionHandlers(h *Hub, mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/missions", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet {
-			list, err := h.store.ListMissions(r.Context(), 50)
+			q := r.URL.Query()
+			limit, _ := strconv.Atoi(q.Get("limit"))
+			if limit <= 0 {
+				limit = 50
+			}
+			page, err := h.store.ListMissionPage(r.Context(), strings.TrimSpace(q.Get("q")), q.Get("before"), min(limit, 200))
+			if errors.Is(err, store.ErrNoSuchPlace) {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return
 			}
-			if list == nil {
-				list = []domain.Mission{}
+			if page.Missions == nil {
+				page.Missions = []domain.Mission{}
 			}
-			writeJSON(w, http.StatusOK, map[string]any{"missions": list})
+			writeJSON(w, http.StatusOK, map[string]any{"missions": page.Missions, "total": page.Total, "next": page.Next})
 			return
 		}
 		if r.Method != http.MethodPost {
@@ -37,7 +47,6 @@ func missionHandlers(h *Hub, mux *http.ServeMux) {
 			Goal        string          `json:"goal"`
 			Constraints []string        `json:"constraints"`
 			Milestones  []string        `json:"milestones"`
-			AuthorID    string          `json:"author_id"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.Title) == "" || strings.TrimSpace(req.Goal) == "" {
 			http.Error(w, "title and goal required", http.StatusBadRequest)
@@ -59,23 +68,7 @@ func missionHandlers(h *Hub, mux *http.ServeMux) {
 				return
 			}
 		}
-		// Capture the selected project's checks in revision one, just as
-		// a goal created from chat would. Never retrofit an older goal,
-		// a later revision, or an independent mission on the default node.
-		if req.ProjectID != "" && len(req.Milestones) == 0 {
-			projects, e := h.store.HostedProjects(r.Context())
-			if e != nil {
-				http.Error(w, say.T("无法读取项目验收条件"), http.StatusInternalServerError)
-				return
-			}
-			for _, project := range projects {
-				if project.ID == req.ProjectID {
-					req.Milestones = projectMilestones(project.ProjectPolicy)
-					break
-				}
-			}
-		}
-		m, rev, err := h.store.CreateLinkedMission(r.Context(), domain.Mission{AgentID: ag.ID, Title: req.Title}, req.Goal, req.Constraints, req.Milestones, req.AuthorID, req.ProjectID, req.ThreadID)
+		m, rev, err := h.store.CreateLinkedMission(r.Context(), domain.Mission{AgentID: ag.ID, Title: req.Title}, req.Goal, req.Constraints, req.Milestones, author(h, r), req.ProjectID, req.ThreadID)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -83,6 +76,8 @@ func missionHandlers(h *Hub, mux *http.ServeMux) {
 		h.bus.Publish("mission.updated", map[string]any{"mission_id": m.ID, "revision_no": rev.RevisionNo})
 		writeJSON(w, http.StatusOK, map[string]any{"mission": m, "revision": rev})
 	})
+
+	mux.HandleFunc("/api/v1/progress/seen", h.markSeen)
 
 	mux.HandleFunc("/api/v1/missions/", func(w http.ResponseWriter, r *http.Request) {
 		path := strings.TrimPrefix(r.URL.Path, "/api/v1/missions/")
@@ -229,11 +224,13 @@ func missionHandlers(h *Hub, mux *http.ServeMux) {
 					http.Error(w, say.T("预算保护已暂停执行，请先在可观测页检查预算"), http.StatusConflict)
 					return
 				}
-				req.ownerEntry = entryWeb
-				if isWebOwner(r) {
-					req.ownerEntry = entryRemote
-				}
+				req.ownerEntry = "web"
 			}
+			if strings.TrimSpace(req.Goal) != "" && !mayRevise(h, r, mid) {
+				http.Error(w, say.T(notYourGoal), http.StatusForbidden)
+				return
+			}
+			req.AuthorID = author(h, r)
 			res, err := h.InstructMission(r.Context(), mid, req)
 			if err != nil {
 				if errors.Is(err, store.ErrMissionReview) || strings.Contains(err.Error(), "request_id") || strings.Contains(err.Error(), ErrMissionPaused.Error()) {
@@ -255,14 +252,17 @@ func missionHandlers(h *Hub, mux *http.ServeMux) {
 				Goal        string   `json:"goal"`
 				Constraints []string `json:"constraints"`
 				Milestones  []string `json:"milestones"`
-				AuthorID    string   `json:"author_id"`
 				Reason      string   `json:"reason"`
 			}
 			if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Goal == "" {
 				http.Error(w, "goal required", http.StatusBadRequest)
 				return
 			}
-			m, rev, err := h.store.ReviseMission(r.Context(), mid, req.Goal, req.Constraints, req.Milestones, req.AuthorID, req.Reason)
+			if !mayRevise(h, r, mid) {
+				http.Error(w, say.T(notYourGoal), http.StatusForbidden)
+				return
+			}
+			m, rev, err := h.store.ReviseMission(r.Context(), mid, req.Goal, req.Constraints, req.Milestones, author(h, r), req.Reason)
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusBadRequest)
 				return

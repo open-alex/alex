@@ -33,6 +33,13 @@ func webCall(t *testing.T, h *Hub, method, path string, payload any, edit func(*
 	return w
 }
 
+// asOwner makes a request come from the owner's page on this machine.
+func asOwner(r *http.Request) {
+	r.RemoteAddr = "127.0.0.1:12345"
+	r.Header.Set("X-Alex-Web", "1")
+	r.Header.Set("Origin", "http://"+r.Host)
+}
+
 func TestSettingsOnlyDirectLocalWeb(t *testing.T) {
 	h := newTestHub(t)
 	h.cfg.HomeDir = t.TempDir()

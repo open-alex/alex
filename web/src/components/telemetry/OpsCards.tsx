@@ -1,109 +1,59 @@
 import { t } from "@lingui/core/macro";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Database, Sparkles } from "lucide-react";
-import { useState } from "react";
 import { api } from "@/api/client";
 import { Badge } from "@/components/affect/badge-clean";
 import { Button } from "@/components/affect/button-clean";
 import { Card, CardContent, CardHeader } from "@/components/affect/card-clean";
+import { waitTime } from "@/lib/workStatus";
 
 export function OpsCards() {
   const qc = useQueryClient();
-  const [patrolMsg, setPatrolMsg] = useState<string | null>(null);
-
-  const rsiQ = useQuery({ queryKey: ["rsiProposals"], queryFn: api.rsiProposals, refetchInterval: 30000 });
+  const found = useQuery({ queryKey: ["rsiProposals"], queryFn: api.rsiProposals }).data ?? [];
   const lsQ = useQuery({ queryKey: ["litestreamStatus"], queryFn: api.litestreamStatus, refetchInterval: 30000 });
 
-  const patrolMut = useMutation({
+  const patrol = useMutation({
     mutationFn: api.runRSIPatrol,
-    onSuccess: (res) => {
-      const n = res.created?.length ?? 0;
-      setPatrolMsg(n > 0 ? t`新生成 ${n} 条待审批提案` : t`巡检完成，无新增异常`);
-      void qc.invalidateQueries({ queryKey: ["rsiProposals"] });
-      window.setTimeout(() => setPatrolMsg(null), 2600);
-    },
-    onError: (e: Error) => setPatrolMsg(t`巡检失败：${e.message}`),
+    onSuccess: (found) => qc.setQueryData(["rsiProposals"], found),
   });
-
-  const resolveMut = useMutation({
-    mutationFn: ({ id, approved }: { id: string; approved: boolean }) =>
-      api.resolveRSIProposal(id, approved),
-    onError: (e: Error) => setPatrolMsg(t`审批失败，${e.message}`),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["rsiProposals"] });
-      void qc.invalidateQueries({ queryKey: ["approvals"] });
-    },
-  });
-
-  const proposals = rsiQ.data ?? [];
-  const pendingCount = proposals.filter((p) => p.status === "pending").length;
   const ls = lsQ.data;
 
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
       <Card>
         <CardHeader
-          title={t`RSI 巡检提案`}
-          description={t`每 24 小时自动巡检，不调用模型。提案需人工审批。`}
+          title={t`自检`}
+          description={t`看一遍缓存、执行器、花费和最近的失败，不调用模型。`}
           action={
-            <div className="flex items-center gap-2">
-              <Badge size="sm" tone={pendingCount > 0 ? "warning" : "neutral"}>{t`待审 ${pendingCount}`}</Badge>
-              <Button
-                variant="secondary"
-                size="sm"
-                icon={<Sparkles className="size-3.5" strokeWidth={1.75} />}
-                loading={patrolMut.isPending}
-                onClick={() => patrolMut.mutate()}
-              >{t`立即巡检`}</Button>
-            </div>
+            <Button
+              variant="secondary"
+              size="sm"
+              icon={<Sparkles className="size-3.5" strokeWidth={1.75} />}
+              loading={patrol.isPending}
+              onClick={() => patrol.mutate()}
+            >{t`立即巡检`}</Button>
           }
         />
         <CardContent>
-          {patrolMsg && (
-            <div className="mb-2.5 rounded-lg bg-[var(--sunken)] px-2.5 py-1.5 text-[12px] text-[var(--ink-2)]">
-              {patrolMsg}
+          {patrol.isError ? (
+            <div role="alert" className="text-[12.5px] text-[var(--danger-fg)]">{t`巡检失败：${patrol.error.message}`}</div>
+          ) : found.length === 0 ? (
+            <div role="status" className="py-3 text-[12.5px] text-[var(--ink-3)]">
+              {patrol.isSuccess ? t`没有发现要处理的。` : t`点「立即巡检」看一遍，结果列在这里。`}
             </div>
-          )}
-          {proposals.length === 0 ? (
-            <div className="py-3 text-[12.5px] text-[var(--ink-3)]">{t`当前无巡检提案。点击「立即巡检」扫描前缀复用、熔断与预算状态。`}</div>
           ) : (
-            <div className="divide-y divide-[var(--hairline)]">
-              {proposals.map((p) => (
-                <div key={p.id} className="flex flex-wrap items-start justify-between gap-2 py-2.5 first:pt-0 last:pb-0">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-1.5 text-[12.5px]">
-                      <span className="font-medium text-[var(--ink)]">{p.title}</span>
-                      <Badge
-                        size="sm"
-                        tone={p.status === "pending" ? "warning" : p.status === "approved" ? "success" : "neutral"}
-                      >
-                        {p.status === "pending" ? t`待审批` : p.status === "approved" ? t`已批准` : p.status === "expired" ? t`已过期` : t`已拒绝`}
-                      </Badge>
-                    </div>
-                    {p.evidence && <div className="mt-1 break-words text-[11.5px] text-[var(--ink-3)]">{p.evidence}</div>}
-                    {p.recommendation && (
-                      <div className="mt-1 break-words text-[12px] text-[var(--ink-2)]">{p.recommendation}</div>
-                    )}
+            <ul className="m-0 list-none divide-y divide-[var(--hairline)] p-0">
+              {found.map((x) => (
+                <li key={x.kind + x.title} data-finding={x.kind} className="py-2.5 [overflow-wrap:anywhere] first:pt-0 last:pb-0">
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-3 text-[12.5px]">
+                    <b className="font-medium text-[var(--ink)]">{x.title}</b>
+                    <time dateTime={x.created_at} className="text-[11.5px] text-[var(--ink-3)]">{waitTime(x.created_at)}</time>
                   </div>
-                  {p.status === "pending" && (
-                    <div className="flex shrink-0 items-center gap-1.5">
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        disabled={resolveMut.isPending}
-                        onClick={() => resolveMut.mutate({ id: p.id, approved: false })}
-                      >{t`拒绝`}</Button>
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        disabled={resolveMut.isPending}
-                        onClick={() => resolveMut.mutate({ id: p.id, approved: true })}
-                      >{t`批准`}</Button>
-                    </div>
-                  )}
-                </div>
+                  {x.evidence && <div className="mt-1 text-[11.5px] text-[var(--ink-3)]">{x.evidence}</div>}
+                  <div className="mt-1 text-[12px] text-[var(--ink-2)]">{x.recommendation}</div>
+                </li>
               ))}
-            </div>
+            </ul>
           )}
         </CardContent>
       </Card>

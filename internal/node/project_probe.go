@@ -30,9 +30,21 @@ func (d *Daemon) projectProbe(ctx context.Context, q protocol.ProjectProbe) (pro
 	if err != nil || root != q.Repository {
 		return out, say.Errorf("登记的项目位置已变化")
 	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	limit := 5 * time.Second
+	if q.Kind == protocol.ProbeChanges {
+		limit = changesTime
+	}
+	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	switch q.Kind {
+	case protocol.ProbeChanges:
+		if out.ProjectReport, err = d.lookAt(ctx, root, q.Session, q.Since); err != nil {
+			err = errors.New(inGitsWords(err))
+		}
+		return out, err
+	case protocol.ProbeStatus:
+		out.Files, err = statusOf(ctx, root)
+		return out, err
 	case "git":
 		if !commitID.MatchString(q.Commit) || !strings.HasPrefix(q.Branch, "refs/") {
 			return out, say.Errorf("提交或分支无效")
