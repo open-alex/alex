@@ -2,6 +2,7 @@ package hub
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -442,6 +443,104 @@ func TestWordsAreNotSentAfterATurnThatEndedBadly(t *testing.T) {
 				t.Fatalf("%q", next.UserPrompt)
 			}
 			wantWaiting(t, h, res.ThreadID, "", "")
+			mac.noMore(2)
+		})
+	}
+}
+
+// A turn that waited for a yes did nothing when its device went away. What was
+// said meanwhile goes on from there, unless it is unsure whether a yes arrived.
+func TestWordsSaidDuringAnApprovalGoOutWhenTheDeviceRestarts(t *testing.T) {
+	type turn struct {
+		h     *Hub
+		mac   *stopDevice
+		first protocol.DispatchCommandParams
+		tid   domain.ThreadID
+	}
+	ask := func(c turn, id, command string) {
+		c.mac.event(c.first.SessionID, protocol.EventApprovalRequested, map[string]any{"approval_id": id, "kind": "tool_permission", "payload": `{"tool":"Bash","args":{"command":"` + command + `"}}`, "command_id": c.first.CommandID})
+	}
+	step := func(c turn, command, status string) {
+		kind := protocol.EventToolStarted
+		if status != "running" {
+			kind = protocol.EventToolCompleted
+		}
+		c.mac.event(c.first.SessionID, kind, map[string]any{"command_id": c.first.CommandID, "id": command, "kind": "command", "tool": "Bash", "target": command, "status": status})
+	}
+	yes := func(c turn, id string) {
+		if w := webCall(t, c.h, "POST", "/api/v1/approvals/"+id+"/resolve", map[string]any{"approved": true, "resolver": "owner-web"}, nil); w.Code != 200 {
+			t.Fatal(w.Code, w.Body)
+		}
+	}
+	heard := func(c turn, id string) {
+		if err := errors.Join(c.h.store.ResolveApprovalAt(t.Context(), domain.ApprovalID(id), domain.ApprovalApproved, "owner-web", c.h.now()), c.h.store.MarkHeard(t.Context(), domain.ApprovalID(id), c.h.now())); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, c := range map[string]struct {
+		asked, away func(turn)
+		sent        bool
+	}{
+		"one step waits":                       {func(c turn) { ask(c, "apr_1", "npm install") }, nil, true},
+		"the step that waits shows as running": {func(c turn) { step(c, "npm install", "running"); ask(c, "apr_1", "npm install") }, nil, true},
+		"the first step is done": {func(c turn) {
+			ask(c, "apr_1", "npm install")
+			heard(c, "apr_1")
+			step(c, "npm install", "running")
+			step(c, "npm install", "ok")
+			ask(c, "apr_2", "npm test")
+		}, nil, true},
+		"a yes is on its way":               {func(c turn) { ask(c, "apr_1", "npm install") }, func(c turn) { yes(c, "apr_1") }, false},
+		"a yes to one of two is on its way": {func(c turn) { ask(c, "apr_1", "npm install"); ask(c, "apr_2", "npm test") }, func(c turn) { yes(c, "apr_1") }, false},
+		"the first step runs, another waits": {func(c turn) {
+			ask(c, "apr_1", "npm install")
+			heard(c, "apr_1")
+			step(c, "npm install", "running")
+			ask(c, "apr_2", "npm test")
+		}, nil, false},
+		"a step nobody was asked about runs": {func(c turn) { step(c, "npm run dev", "running"); ask(c, "apr_1", "npm install") }, nil, false},
+		"a tool of Alex asked, the turn runs": {func(c turn) {
+			if _, err := c.h.store.CreateApproval(t.Context(), domain.Approval{ID: "ask_1", SessionID: c.first.SessionID, ThreadID: c.tid, NodeID: c.mac.id, Kind: domain.ApprovalToolPerm, Payload: `{"tool":"alex_x","args":{}}`, CreatedAt: c.h.now()}); err != nil {
+				t.Fatal(err)
+			}
+		}, nil, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newTestHub(t)
+			mac := newStopDevice(t, h, "mac")
+			res := chat(t, h, "整理值班手册", map[string]string{"harness": "cc"})
+			first := mac.dispatched(1)
+			mac.event(first.SessionID, protocol.EventSessionStarted, map[string]any{"command_id": first.CommandID, "cli_session_ref": "cli-1"})
+			on := turn{h, mac, first, res.ThreadID}
+			c.asked(on)
+			tell(t, h, res.ThreadID, "改用 pnpm", nil)
+			mac.drop()
+			if c.away != nil {
+				c.away(on)
+			}
+			mac.connect()
+			back := func() {
+				t.Helper()
+				waitForCondition(t, 3*time.Second, func() bool {
+					list := waitingIn(t, h, res.ThreadID)
+					return len(list) == 1 && list[0].Status == "unsent"
+				}, "the words to be given back")
+			}
+			if !c.sent {
+				back()
+				mac.noMore(1)
+				return
+			}
+			next := mac.dispatched(2)
+			if next.UserPrompt != "改用 pnpm" || next.SessionID != first.SessionID || next.ResumeRef != "cli-1" {
+				t.Fatalf("%+v", next)
+			}
+			wantWaiting(t, h, res.ThreadID, "", "")
+			// The next turn asked for nothing, so nobody knows how far it got.
+			tell(t, h, res.ThreadID, "再加一个日期", nil)
+			mac.drop()
+			mac.connect()
+			back()
 			mac.noMore(2)
 		})
 	}

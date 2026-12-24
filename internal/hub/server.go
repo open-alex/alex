@@ -1275,7 +1275,7 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 		waits, err := h.store.MoveTurn(ctx, sess.ID, domain.SessionWaitingApproval, domain.SlotWaitingApproval, "waiting_approval",
 			domain.SessionStarting, domain.SessionRunning, domain.SessionWaitingApproval, domain.SessionOutcomeUnknown)
 		if err == nil && !waits { // it has ended, and nobody is there to go on after an answer
-			_, _ = h.store.ExpireApproval(ctx, createdApr.ID, createdApr.Status, "session_ended", h.now())
+			_, _ = h.store.ExpireApproval(ctx, createdApr.ID, createdApr.Status, voidUnasked, h.now())
 			return nil
 		}
 		for _, next := range h.slots.ReleaseForApproval(sess.NodeID, sess.ID) {

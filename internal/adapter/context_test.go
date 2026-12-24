@@ -3,6 +3,7 @@ package adapter
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -21,6 +22,10 @@ func TestLastCallAndWholeTurnAreCountedApart(t *testing.T) {
 {"type":"assistant","message":{"id":"m2","usage":{"input_tokens":2,"cache_creation_input_tokens":283,"cache_read_input_tokens":29872},"content":[{"type":"text","text":"好"}]}}
 {"type":"assistant","parent_tool_use_id":"tool-1","message":{"id":"h2","usage":{"input_tokens":95000},"content":[]}}
 {"type":"result","subtype":"success","result":"好","usage":{"input_tokens":4,"cache_creation_input_tokens":27305,"cache_read_input_tokens":29872,"output_tokens":9}}`, 4 + 27305 + 29872, 30157},
+		"cc stopped halfway": {`{"type":"assistant","message":{"id":"m1","usage":{"input_tokens":2,"cache_creation_input_tokens":27022,"output_tokens":3},"content":[]}}
+{"type":"assistant","message":{"id":"m1","usage":{"input_tokens":2,"cache_creation_input_tokens":27022,"output_tokens":40},"content":[]}}
+{"type":"assistant","message":{"id":"m2","usage":{"input_tokens":2,"cache_creation_input_tokens":283,"cache_read_input_tokens":27022,"output_tokens":5},"content":[{"type":"text","text":"好"}]}}
+{"type":"result","subtype":"error_during_execution","result":"好","total_cost_usd":0.07,"usage":{"input_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":0}}`, 4 + 27305 + 27022, 27307},
 		"codex": {`{"method":"thread/tokenUsage/updated","params":{"tokenUsage":{"total":{"inputTokens":15080,"outputTokens":7},"last":{"inputTokens":15080,"outputTokens":7}}}}
 {"method":"turn/started","params":{"turn":{"id":"tu"}}}
 {"method":"thread/tokenUsage/updated","params":{"tokenUsage":{"total":{"inputTokens":31000,"outputTokens":9},"last":{"inputTokens":15920,"outputTokens":2}}}}
@@ -37,10 +42,11 @@ func TestLastCallAndWholeTurnAreCountedApart(t *testing.T) {
 				t.Fatal(err)
 			}
 			var a protocol.HarnessAdapter
-			switch name {
-			case "cc":
+			claude := strings.HasPrefix(name, "cc")
+			switch {
+			case claude:
 				a = NewClaudeAdapter(writeReplayScript(t, path), "")
-			case "pi":
+			case name == "pi":
 				a = NewPiAdapter(writeReplayScript(t, path), "", PiProviderConfig{}, nil)
 			default:
 				a = NewCodexAdapter(writeCodexReplay(t, path), "")
@@ -51,7 +57,7 @@ func TestLastCallAndWholeTurnAreCountedApart(t *testing.T) {
 				select {
 				case ev := <-a.Events():
 					if ev.Kind == "usage" {
-						if used, last = used+ev.InputTokens, ev.ContextTokens; name == "cc" {
+						if used, last = used+ev.InputTokens, ev.ContextTokens; claude {
 							used += ev.CachedTokens + ev.CacheWrite
 						}
 					}

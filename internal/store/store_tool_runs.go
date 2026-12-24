@@ -151,6 +151,19 @@ func (s *Store) ListToolRunsBySession(ctx context.Context, sessionID domain.Sess
 	return scanToolRuns(rows)
 }
 
+// OpenToolRuns lists the steps of a session that have not ended.
+func (s *Store) OpenToolRuns(ctx context.Context, sessionID domain.SessionID) ([]domain.ToolRun, error) {
+	rows, err := s.reader.QueryContext(ctx,
+		`SELECT id, session_id, thread_id, message_id, kind, tool, target,
+		        input_preview, output_preview, status, duration_ms, started_at, completed_at,COALESCE(progress_before,''),progress_before IS NULL
+		 FROM tool_runs WHERE session_id=? AND status IN ('running','pending','started')`, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	return scanToolRuns(rows)
+}
+
 func (s *Store) ListToolRunsByThread(ctx context.Context, threadID domain.ThreadID, limit int) ([]domain.ToolRun, error) {
 	if limit <= 0 {
 		limit = 200
