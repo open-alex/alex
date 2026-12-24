@@ -156,7 +156,7 @@ func TestCasesAreSound(t *testing.T) {
 			t.Errorf("%s in %s: %v is not offered", c.Say, c.World, c.Want)
 		}
 	}
-	if len(EarlierCases()) < 31 || len(Cases()) < 363 || try != 20 || stops < 5 || stops > 10 {
+	if len(EarlierCases()) < 31 || len(Cases()) < 377 || try != 20 || stops < 5 || stops > 10 {
 		t.Fatalf("%d cases, %d to try, %d of them stop", len(Cases()), try, stops)
 	}
 }

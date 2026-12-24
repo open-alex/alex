@@ -133,7 +133,7 @@ func route(talks []Talk, just Just, open, message string) Question {
 	}
 	options := slices.Concat(stops, says, []Option{
 		{Overall, "user asks what the assistant itself is working on, what waits for the user or how all of its work is going, and names no repository, project, person or topic. Not when the user wants work to go on"},
-		{Recap, "user asks to look back: what was done, finished or not finished over some time (today, yesterday, the last days, this week, lately), and names no repository, project, person or topic"},
+		{Recap, "user asks to look back: what was done, finished or not finished over some time (today, yesterday, the last days, this week, lately), or what came of something older than all listed conversations, and names no repository, project, person or topic"},
 		{Chat, small},
 		{New, "a separate request unrelated to the listed conversations, asking what is going on in some repository, project or service, asking to stop some other service, program or schedule, or asking the assistant to take over and push forward everything unfinished"},
 	})

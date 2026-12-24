@@ -135,6 +135,22 @@
    {"id": "T3", "title": "迁移图片到对象存储", "status": "昨天被本人停下", "last_user": "把老图片都搬到对象存储，边搬边校验", "last_assistant": "已搬 38%，没有校验失败"},
    {"id": "T4", "title": "闲聊", "status": "昨天答完", "last_user": "周末去哪玩好", "last_assistant": "近一点就去湖边走走。"}
   ]},
+  "今天聊了好几样，没有更早的": {"just": {"in": ""}, "open": "", "talks": [
+   {"id": "T1", "title": "给退款单加导出", "status": "2 小时前答完", "last_user": "退款单也要能导出", "last_assistant": "加好了，导出成表格，测试过了。"},
+   {"id": "T2", "title": "核对七月的电费单", "status": "3 小时前答完", "last_user": "核对下七月的电费单，跟上个月差多少", "last_assistant": "比六月多 46 度，主要是空调。"},
+   {"id": "T3", "title": "闲聊", "status": "4 小时前答完", "last_user": "台风天能不能开窗", "last_assistant": "别开，关紧，靠阳台的收一收。"},
+   {"id": "T4", "title": "把旧照片按年份归好", "status": "5 小时前被本人停下", "last_user": "把旧照片按年份归好", "last_assistant": "归到 2016 年了"}
+  ]},
+  "刚回顾完，后面还有好几条": {"just": {"in": "T1"}, "open": "", "talks": [
+   {"id": "T1", "title": "12月23至24日事情回顾", "status": "刚刚答完", "last_user": "第二件展开讲讲", "last_assistant": "第二件是把会议录音转成文字，昨天下午做完的。42 段全部转好，按人名分了段，结果留在对话里，没有另存成文件。"},
+   {"id": "T2", "title": "闲聊", "status": "14 分钟前答完", "last_user": "食谱本里加一道凉拌木耳", "last_assistant": "书房那台电脑离线，暂时没加上。要等它上线，还是加到这台？"},
+   {"id": "T3", "title": "博客仓库最近的改动", "status": "25 分钟前答完", "last_user": "不是这个仓库", "last_assistant": "你指的是另一台电脑上的 blog 吗？"},
+   {"id": "T4", "title": "给每个接口写一段说明，整理成一份文档", "status": "30 分钟前答完", "last_user": "那个写完没有", "last_assistant": "写完了，120 个接口都有。"},
+   {"id": "T5", "title": "两台电脑的启动时间", "status": "2 小时前答完", "last_user": "两台电脑分别什么时候开的机", "last_assistant": "都是 12 月 6 日早上。"},
+   {"id": "T6", "title": "会议录音转文字", "status": "昨天答完", "last_user": "把会议录音转成文字，按人名分段", "last_assistant": "42 段都转好了。"},
+   {"id": "T7", "title": "挑五个常用图标", "status": "昨天答完", "last_user": "只要五个", "last_assistant": "挑好了，五个。"},
+   {"id": "T8", "title": "事情回顾", "status": "2 天前答完", "last_user": "今天做完几件", "last_assistant": "五件。"}
+  ]},
   "刚反问完，还没点": {"just": {"in": "which", "user": "前面那个弄到哪了", "offered": ["T2", "T3", "T1"]}, "open": "", "talks": [
    {"id": "T1", "title": "卧室墙刷什么颜色", "status": "6 分钟前答完", "last_user": "卧室墙刷什么颜色显大", "last_assistant": "浅灰绿或米白，顶面用纯白。"},
    {"id": "T2", "title": "给导出接口加分页", "status": "30 分钟前答完", "last_user": "加上分页，每页 200", "last_assistant": "加好了，测试通过，改动还没提交。"},
@@ -508,6 +524,20 @@
   {"world": "刚看过进度", "say": "那今天一整天干成了什么", "want": ["recap"]},
   {"world": "全新", "say": "上周都弄了些啥", "want": ["recap"]},
   {"world": "刚失败", "say": "今天办砸了几件", "want": ["recap", "overall"]},
+  {"world": "今天聊了好几样，没有更早的", "say": "上礼拜托你办的那个事，最后办成没", "want": ["recap"]},
+  {"world": "今天聊了好几样，没有更早的", "say": "上周弄了一半的那个，现在啥情况", "want": ["recap"]},
+  {"world": "今天聊了好几样，没有更早的", "say": "大前天你给我查的那个，结论是啥来着", "want": ["recap"]},
+  {"world": "今天聊了好几样，没有更早的", "say": "今天弄的那个最后成了没", "want": ["which", "recap"]},
+  {"world": "今天聊了好几样，没有更早的", "say": "停了的那个现在到哪了", "want": ["say_T4"]},
+  {"world": "今天聊了好几样，没有更早的", "say": "上周的电费单也核对下", "want": ["say_T2", "say_new"]},
+  {"world": "今天聊了好几样，没有更早的", "say": "近一个礼拜你都替我办了哪些事", "want": ["recap"]},
+  {"world": "刚回顾完", "say": "上个礼拜那件事呢，后来有没有下文", "want": ["say_T1", "recap"]},
+  {"world": "刚回顾完，后面还有好几条", "say": "上礼拜交给你的那件事，后头咋样了", "want": ["recap"]},
+  {"world": "刚回顾完，后面还有好几条", "say": "上周你帮我弄的东西有结果了吗", "want": ["recap"]},
+  {"world": "刚回顾完，后面还有好几条", "say": "前几天那个事咋样了", "want": ["recap", "which"]},
+  {"world": "刚回顾完，后面还有好几条", "say": "礼拜一有没有什么没弄完的", "want": ["recap"]},
+  {"world": "刚回顾完，后面还有好几条", "say": "第三件呢", "want": ["say_T1"]},
+  {"world": "刚回顾完，后面还有好几条", "say": "手头还剩哪些没完", "want": ["overall", "recap"]},
   {"world": "刚回顾完", "say": "第三件细说", "want": ["say_T1"]},
   {"world": "刚回顾完", "say": "再往前两天呢", "want": ["say_T1", "recap"]},
   {"world": "刚回顾完", "say": "第一件具体改了哪几处", "want": ["say_T1", "say_T2"]},
