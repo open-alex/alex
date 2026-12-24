@@ -184,6 +184,31 @@ func TestTheOwnerAddsNothingToASessionOfOthers(t *testing.T) {
 	}
 }
 
+// What others said behind a turn of his keeps its place. His next sentence does not
+// go into that turn before it.
+func TestTheOwnerKeepsTheOrder(t *testing.T) {
+	h, cmds := ownerSite(t)
+	_, his := says(t, h, cmds, viaLocal, "好的", map[string]string{"prompt": "整理值班手册", "cwd": "/work/other"})
+	tid := string(his.ThreadID)
+	speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "目录重排一下", "thread_id": tid}, viaLocal)
+	busy := nextDispatch(t, cmds)
+	if err := h.store.UpdateSessionStatusOnly(t.Context(), busy.SessionID, domain.SessionRunning); err != nil {
+		t.Fatal(err)
+	}
+	if res := speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "看看做到哪了", "thread_id": tid, "effort": "low"}, noOwner); !res.Held {
+		t.Fatalf("%+v", res)
+	}
+	if res := speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "错字也改掉", "thread_id": tid}, viaLocal); !res.Held || res.Steered {
+		t.Fatalf("%+v", res)
+	}
+	for _, text := range []string{"看看做到哪了", "错字也改掉"} {
+		answers(t, h, busy, "好的")
+		if busy = nextDispatch(t, cmds); busy.UserPrompt != text {
+			t.Fatalf("%q, not %q", busy.UserPrompt, text)
+		}
+	}
+}
+
 // Where others were answered in his own session, he adds to that turn like before.
 func TestTheOwnerAddsToATurnInHisOwnSession(t *testing.T) {
 	h, cmds := ownerSite(t)
