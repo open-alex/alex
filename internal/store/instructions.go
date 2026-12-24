@@ -216,7 +216,7 @@ var ErrStopped = say.Errorf("已停止，这一轮没有开始")
 // It returns sql.ErrNoRows when the turn has ended already.
 func (s *Store) RequestStop(ctx context.Context, id string, at time.Time) (unsent bool, err error) {
 	for _, state := range []string{"queued", "sent"} {
-		res, err := s.writer.ExecContext(ctx, `UPDATE instructions SET delivery='sent',queue_json='',updated_at=?,item=json_set(item,'$.stop_requested_at',?,'$.unqueued',json(iif(delivery='queued','true','false')))
+		res, err := s.writer.ExecContext(ctx, `UPDATE instructions SET delivery='sent',queue_json='',updated_at=?,item=json_set(item,'$.stop_requested_at',?)
  WHERE id=? AND delivery=? AND status='in_flight'`, nowRFC3339(), at.UTC().Format(time.RFC3339Nano), id, state)
 		if err != nil {
 			return false, err
@@ -395,7 +395,6 @@ type Followup struct {
 	Message  domain.MessageID `json:"message"`            // what it is called once it stands in the conversation
 	Turn     string           `json:"turn,omitempty"`     // the instruction it became part of
 	Past     string           `json:"past,omitempty"`     // the turn whose bad end does not hold it back
-	Again    string           `json:"again,omitempty"`    // the turn it was part of when a device had no room for that
 	Narrower bool             `json:"narrower,omitempty"` // Past is being stopped because this takes rights away
 	Request  string           `json:"-"`                  // all it takes to send it
 }
@@ -461,12 +460,6 @@ func (s *Store) FollowupBy(ctx context.Context, id, key string) (Followup, error
 		return Followup{}, err
 	}
 	return list[0], nil
-}
-
-// FollowupsAgain lists what a turn was made of that a device had no room for,
-// whatever became of it.
-func (s *Store) FollowupsAgain(ctx context.Context, turn string) ([]Followup, error) {
-	return s.followups(ctx, `json_extract(item,'$.again')=? ORDER BY rowid`, turn)
 }
 
 // FollowupsOf lists what a turn was made of.

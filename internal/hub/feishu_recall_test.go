@@ -206,7 +206,7 @@ func TestFeishuStopsOnlyWhatWasRecalled(t *testing.T) {
 	})
 	t.Run("那句还在做", func(t *testing.T) {
 		h, mac, mock, first, card, button := begin(t)
-		if got := tap(t, h, card, button).Toast.Content; got != "正在停止。" {
+		if got := tap(t, h, card, button).Toast.Content; !strings.HasSuffix(got, "正在停止。") {
 			t.Errorf("%q", got)
 		}
 		if at := mac.stopped(1); at.SessionID != first.SessionID {
@@ -326,67 +326,36 @@ func TestFeishuRecallTakesThePictureOffItsSentence(t *testing.T) {
 		mac.answers(cmd, "看不到图")
 		waitForCondition(t, 5*time.Second, func() bool { return mock.mark("om_say") == "DONE" }, "the answer")
 	})
-	t.Run("Alex 正在反问", func(t *testing.T) {
-		h, mac, mock, conn := onPhone(t)
-		d := sorted(t, h)
-		chat(t, h, "核对发布清单", map[string]string{"harness": "cc"})
-		chat(t, h, "整理值班手册", map[string]string{"harness": "cc"})
-		mac.taken(2)
-		d.says(decide.Unclear, "", 1)
-		shown(t, mock, conn)
-		waitForCondition(t, 5*time.Second, func() bool { return mock.mark("om_say") == "Alarm" }, "the question")
-		takeBackInFeishu(t, conn, "om_p1")
-		asked, err := h.store.WaitingRoutes(t.Context())
-		if err != nil || len(asked) != 1 {
-			t.Fatal(asked, err)
-		}
-		if code, body := pick(t, h, asked[0].ID, decide.New, viaLocal); code != 200 {
-			t.Fatalf("%d %s", code, body)
-		}
-		alone(t, mac.taken(3))
-	})
-	t.Run("前面一句还没理清", func(t *testing.T) {
-		h, mac, mock, conn := onPhone(t)
-		d := sorted(t, h)
-		d.says(decide.New, "", 1)
-		chat(t, h, "核对发布清单", map[string]string{"harness": "cc"})
-		mac.taken(1)
-		think := make(chan struct{})
-		d.mu.Lock()
-		d.hang = think
-		d.mu.Unlock()
-		conn.says(t, "om_a", "整理值班手册")
-		shown(t, mock, conn)
-		waitForCondition(t, 5*time.Second, func() bool { return mock.mark("om_say") == "OnIt" }, "the mark")
-		if _, err := conn.Do(t.Context(), []byte(`{"schema":"2.0","header":{"event_id":"evt_back","event_type":"im.message.recalled_v1"},"event":{"message_id":"om_p1","chat_id":"oc_dm"}}`)); err != nil {
-			t.Fatal(err)
-		}
-		time.Sleep(100 * time.Millisecond)
-		close(think)
-		mac.taken(2)
-		alone(t, mac.taken(3))
-	})
-	t.Run("已经在做", func(t *testing.T) {
-		h, mac, mock, conn := onPhone(t)
-		shown(t, mock, conn)
-		cmd := mac.taken(1)
-		mac.works(cmd, "cli-1")
-		takeBackInFeishu(t, conn, "om_p1")
-		if m, err := h.store.GetMessageByExternalID(t.Context(), "om_say"); err != nil || len(m.Attachments) != 0 {
-			t.Errorf("the page still shows it: %+v %v", m.Attachments, err)
-		}
-		card, button := stopOffered(t, h, mock, "om_p1")
-		if got := tap(t, h, card, button).Toast.Content; got != "正在停止。" {
-			t.Errorf("%q", got)
-		}
-		mac.stopped(1)
-		mac.killed(cmd)
-	})
+	for name, begins := range map[string]bool{"Alex 正在反问": false, "已经在做": true} {
+		t.Run(name, func(t *testing.T) {
+			h, mac, mock, conn := onPhone(t)
+			if !begins {
+				d := sorted(t, h)
+				chat(t, h, "核对发布清单", map[string]string{"harness": "cc"})
+				chat(t, h, "整理值班手册", map[string]string{"harness": "cc"})
+				mac.taken(2)
+				d.says(decide.Unclear, "", 1)
+			}
+			shown(t, mock, conn)
+			if begins {
+				mac.works(mac.taken(1), "cli-1")
+			} else {
+				waitForCondition(t, 5*time.Second, func() bool { return mock.mark("om_say") == "Alarm" }, "the question")
+			}
+			takeBackInFeishu(t, conn, "om_p1")
+			mock.told(t, "没撤成：它和别的话一起交上去了。要停就说「停」。")
+			for _, b := range mock.buttons("interrupt") {
+				if b["recalled"] != nil {
+					t.Errorf("offers to stop %+v", b)
+				}
+			}
+		})
+	}
 }
 
-// It was one of several in a turn, or was added to a turn that went on. The owner is
-// told all the same, and may stop it.
-func TestFeishuRecallOfAPartOffersToStopTheTurn(t *testing.T) {
+// It is one of several in a turn that goes on. What the others mean without it, Alex
+// cannot tell: it stops nothing and says so.
+func TestFeishuRecallOfAPartStopsNothing(t *testing.T) {
 	d := newRefusedDesk(t, true, false).begins()
 	first := d.mac.taken(1)
 	d.says("om_b", "把标题改短")
@@ -397,46 +366,11 @@ func TestFeishuRecallOfAPartOffersToStopTheTurn(t *testing.T) {
 	if _, err := d.h.HandleFeishuRecall(t.Context(), "om_b"); err != nil {
 		t.Fatal(err)
 	}
-	card, button := stopOffered(t, d.h, d.mock, "om_b")
-	tap(t, d.h, card, button)
-	d.mac.stopped(1)
-	d.mac.killed(both)
-	// Only that one: the other is still wanted.
-	other := d.mac.taken(3)
-	if !strings.HasPrefix(other.UserPrompt, "再加一章") || strings.Contains(other.UserPrompt, "把标题改短") {
-		t.Fatalf("sent %q", other.UserPrompt)
-	}
-	d.mac.answers(other, "加好了")
-	d.reads("om_c", "DONE", "加好了")
-
-	if w := webCall(t, d.h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]string{{"harness": "fake"}}, "is_default": true}, nil); w.Code != 200 {
-		t.Fatal(w.Body)
-	}
-	res := tellFeishu(t, d.h, "om_x", "/new 核对发布清单")
-	cmd := d.mac.taken(4)
-	d.mac.works(cmd, "cli-9")
-	waitForCondition(t, 5*time.Second, func() bool {
-		return tellFeishu(t, d.h, domain.NewID("om"), "再快一点 #"+string(res.ThreadID)).Steered
-	}, "it to take more words")
-	if r := tellFeishu(t, d.h, "om_y", "顺便发给全员 #"+string(res.ThreadID)); !r.Steered {
-		t.Fatalf("wrong fixture: %+v", r)
-	}
-	before := len(d.mock.arrived())
-	if _, err := d.h.HandleFeishuRecall(t.Context(), "om_y"); err != nil {
-		t.Fatal(err)
-	}
-	waitForCondition(t, 5*time.Second, func() bool { return len(d.mock.arrived()) == before+1 }, "the offer")
-	card, button = stopOffered(t, d.h, d.mock, "om_y")
-	tap(t, d.h, card, button)
-	if at := d.mac.stopped(2); at.SessionID != cmd.SessionID {
-		t.Fatalf("%+v", at)
-	}
-	d.mac.killed(cmd)
-	waitForCondition(t, 5*time.Second, func() bool { return d.h.AtRest(t.Context(), cmd.ThreadID) }, "it to stop")
-	flushAll(t, d.h)
-	time.Sleep(100 * time.Millisecond)
-	if all := d.mac.begun(); len(all) != 4 { // "再快一点" means nothing without it
-		t.Fatalf("goes on with %q", all[4].UserPrompt)
+	d.mock.told(t, "没撤成：它和别的话一起交上去了。要停就说「停」。")
+	d.mac.answers(both, "改好了，也加好了")
+	d.reads("om_c", "DONE", "改好了，也加好了")
+	if n := d.mac.count(protocol.MethodInterruptTurn); n != 0 {
+		t.Fatal("stopped what he did not ask to stop")
 	}
 }
 

@@ -232,11 +232,6 @@ func handoffNote(ctx context.Context, h *Hub, m handoff) (string, error) {
 		body.Goal, rounds = rounds[0].Asked, rounds[len(rounds)-noteRounds:]
 	}
 	body.Rounds, body.Ended = rounds, turnEnds[m.from.Status]
-	if _, words, err := unheard(ctx, h, m.thread.ID); err != nil {
-		return "", err
-	} else if len(words) > 0 {
-		body.Ended = "" // the turn that the rounds tell of last had ended before
-	}
 	if !atRest(h, m.from) && !h.nodes.IsOnline(m.from.NodeID) {
 		body.Ended = "设备断开了，" + turnEnds[domain.SessionOutcomeUnknown]
 	}

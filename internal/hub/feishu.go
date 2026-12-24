@@ -1348,7 +1348,12 @@ func (h *Hub) HandleFeishuRecall(ctx context.Context, externalMsgID string) (dom
 	}
 	done := domain.Message{ExternalMsgID: externalMsgID, Recalled: true}
 	if words := sentenceWith(ctx, h, externalMsgID); words != externalMsgID { // a picture, which stands in no conversation of its own
-		return done, errors.Join(takeOff(ctx, h, externalMsgID, words), settleRecalled(ctx, h, externalMsgID))
+		if err := takeOff(ctx, h, externalMsgID, words); errors.Is(err, sql.ErrNoRows) {
+			return done, notTakenBack(ctx, h, externalMsgID)
+		} else if err != nil {
+			return done, err
+		}
+		return done, settleRecalled(ctx, h, externalMsgID)
 	}
 	// A sentence that waits, or that Alex asked back about, stands in no conversation.
 	forgot, err := forgetWaiting(ctx, h, externalMsgID)

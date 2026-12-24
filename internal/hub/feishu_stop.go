@@ -131,7 +131,7 @@ func nameOfWork(ctx context.Context, h *Hub, th domain.Thread) string {
 	turns, _ := currentTurns(ctx, h, th.ID)
 	for _, d := range turns {
 		var said string
-		_ = h.store.Reader().QueryRowContext(ctx, `SELECT content FROM messages WHERE id=? AND sender_type='user' AND recalled=0`, beganBy(ctx, h, d.Item.InputID)).Scan(&said)
+		_ = h.store.Reader().QueryRowContext(ctx, `SELECT content FROM messages WHERE id=? AND sender_type='user' AND sender_id<>'handoff' AND recalled=0`, d.Item.InputID).Scan(&said)
 		asked = append(asked, said)
 	}
 	for _, said := range asked {

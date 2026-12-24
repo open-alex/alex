@@ -169,42 +169,33 @@ func sentenceWith(ctx context.Context, h *Hub, message string) string {
 	return message
 }
 
-// takeOff takes a picture off the sentence it was put together with.
+// takeOff takes a picture off the sentence it was put together with. There is no
+// such sentence while Alex still sorts it, or asks about it.
 func takeOff(ctx context.Context, h *Hub, picture, words string) error {
-	if h.feishuLive.takeOff(words, picture) {
-		return nil // nothing has come of the sentence yet
-	}
 	var p OutboxPayload
 	row, err := h.store.OutboxByKey(ctx, "feishu-reply-"+words)
 	if err = cmp.Or(err, json.Unmarshal([]byte(row.PayloadJSON), &p)); err != nil {
 		return err
 	}
 	mine := func(file string) bool { return p.Parts[file] == picture }
-	asked, err := h.store.WaitingRoutes(ctx)
-	for _, log := range asked {
-		var w waiting
-		if log.Message == words && json.Unmarshal([]byte(log.Waiting), &w) == nil {
-			w.Request.AssetIDs = slices.DeleteFunc(w.Request.AssetIDs, mine)
-			raw, _ := json.Marshal(w)
-			log.Waiting = string(raw)
-			return h.store.SaveRoute(ctx, log)
-		}
-	}
-	if f, e := h.store.FollowupBy(ctx, "", words); e == nil {
+	if f, e := h.store.FollowupBy(ctx, "", words); e == nil { // it waits
 		held, release := hold(ctx, h, f.ThreadID)
-		if f, e = h.store.FollowupBy(held, "", words); e == nil {
-			req := unpack(f)
-			req.AssetIDs = slices.DeleteFunc(req.AssetIDs, mine)
-			f.Request = pack(req)
-			_, e = h.store.MoveFollowup(held, f, f.Status)
+		defer release()
+		if f, err = h.store.FollowupBy(held, "", words); err != nil {
+			return err
 		}
-		release()
-		err = cmp.Or(err, e)
+		req := unpack(f)
+		req.AssetIDs = slices.DeleteFunc(req.AssetIDs, mine)
+		f.Request = pack(req)
+		if _, err = h.store.MoveFollowup(held, f, f.Status); err != nil || f.Turn == "" {
+			return err
+		}
 	}
-	if m, e := h.store.GetMessageByExternalID(ctx, words); e == nil {
-		err = cmp.Or(err, h.store.SetAttachments(ctx, m.ID, slices.DeleteFunc(m.Attachments, func(a domain.MessageAttachment) bool { return mine(a.ID) })))
+	m, err := h.store.GetMessageByExternalID(ctx, words)
+	if err != nil {
+		return err
 	}
-	return err
+	return h.store.SetAttachments(ctx, m.ID, slices.DeleteFunc(m.Attachments, func(a domain.MessageAttachment) bool { return mine(a.ID) }))
 }
 
 // rename changes what the cards of running turns are called, and those that ask
@@ -282,8 +273,15 @@ func settleRecalled(ctx context.Context, h *Hub, message string) error {
 			return nil
 		}
 	}
-	row, e := h.store.OutboxByKey(ctx, "feishu-reply-"+message)
+	rest, e := saidFor(ctx, h, domain.Message{ID: d.Item.InputID, ThreadID: d.Item.ThreadID})
 	if err = cmp.Or(err, e); err != nil {
+		return err
+	}
+	if len(rest) > 0 {
+		return notTakenBack(ctx, h, message)
+	}
+	row, err := h.store.OutboxByKey(ctx, "feishu-reply-"+message)
+	if err != nil {
 		return err
 	}
 	row.ThreadID = d.Item.ThreadID
@@ -297,6 +295,16 @@ func settleRecalled(ctx context.Context, h *Hub, message string) error {
 	var p OutboxPayload
 	_ = json.Unmarshal([]byte(row.PayloadJSON), &p)
 	return followOffer(ctx, h, d.Item.ThreadID, OutboxPayload{ChatID: p.ChatID, ChatType: p.ChatType, Card: card, Recalled: message})
+}
+
+// notTakenBack is for what went out together with other words. Whether these are
+// still wanted without it, only the owner can tell.
+func notTakenBack(ctx context.Context, h *Hub, message string) error {
+	row, err := h.store.OutboxByKey(ctx, "feishu-reply-"+message)
+	if err == nil {
+		_, err = sayInChat(ctx, h, row, say.T("没撤成：它和别的话一起交上去了。要停就说「停」。"), "recalled-"+message)
+	}
+	return err
 }
 
 // followOffer has the outbox worker rewrite the card that offers to stop a turn,
@@ -322,29 +330,18 @@ func stopRecalled(ctx context.Context, h *Hub, event *callback.CardActionTrigger
 		return stopFromCard(ctx, h, tid)
 	}
 	ctx = context.WithoutCancel(ctx)
-	defer goOn(ctx, h, tid, "") // it may be over at once
-	ctx, release := hold(ctx, h, tid)
-	defer release()
-	d, live, text, err := recalledWork(ctx, h, message)
+	_, live, text, err := recalledWork(ctx, h, message)
 	if err == nil && live {
+		var said domain.Message
+		if said, err = h.store.GetMessageByExternalID(ctx, message); err == nil {
+			h.feishuLive.stopSaid(tid)
+			text, err = leave(ctx, h, said)
+		}
 		stops := []feishuStop{{Thread: tid}} // the card says already which one, and its words are gone
-		h.feishuLive.stopSaid(tid)
-		said, _ := h.store.GetMessageByExternalID(ctx, sentenceWith(ctx, h, message))
-		heard, _ := h.store.FollowupsOf(ctx, d.Item.ID)
-		waited := slices.ContainsFunc(heard, func(f store.Followup) bool { return f.Message == d.Item.InputID })
-		gone := []domain.MessageID{said.ID}
-		for _, f := range heard {
-			if !waited { // it was added to the work, and means nothing without that
-				gone = append(gone, f.Message)
-			}
-		}
-		if err = stopFor(ctx, h, d, gone, func() error {
-			_, err := stopTurn(ctx, h, d, "feishu card interrupt")
-			return err
-		}); err == nil {
+		if _, going := howStopsGo(ctx, h, stops); err == nil && going {
 			err = followOffer(ctx, h, tid, OutboxPayload{ChatID: event.Event.Context.OpenChatID, ChatType: "p2p", Card: event.Event.Context.OpenMessageID, Recalled: message, Stops: stops})
-			text, _ = howStopsGo(ctx, h, stops)
 		}
+		text = cmp.Or(text, say.T("已停止。")) // it ended at this moment
 	}
 	if err != nil {
 		return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "error", Content: failureReason(ctx, h, err)}}

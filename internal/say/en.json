@@ -909,6 +909,7 @@
   "没发出去：%s": "Not sent: %s",
   "没听准这句是说哪件事，点一下：": "Not sure what this is about. Tap one:",
   "没回答就退出了": "It exited without answering",
+  "没撤成：它和别的话一起交上去了。要停就说「停」。": "Not taken back: it went out together with other words. To stop the work, say so.",
   "没有「%s」这个动作": "There is no action “%s”",
   "没有发出去": "Not sent",
   "没有叫「%s」的设备。检查一下名字，再发一次": "No device is called “%s”. Check the name and send it again",

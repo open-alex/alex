@@ -130,9 +130,6 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 	waiting = slices.DeleteFunc(waiting, func(f store.Followup) bool { return f.Status == store.FollowupUnsent })
 	switch {
 	case !busy && len(waiting) == 0:
-		if req.modelPrompt, err = withUnheard(ctx, h, req); err != nil {
-			return SendResult{}, err
-		}
 		return h.startTurn(ctx, req)
 	case req.missionItemID != "":
 		return SendResult{}, say.Errorf("关联对话仍在执行")
@@ -668,8 +665,6 @@ func turnedAway(ctx context.Context, h *Hub, id string, refused *protocol.WireEr
 	it := turns[i].Item
 	ctx, release := hold(ctx, h, it.ThreadID)
 	defer release()
-	// A turn that never began failed nobody, the words behind it included.
-	behind, _ := h.store.Followups(ctx, it.ThreadID)
 	words, _ := h.store.FollowupsOf(ctx, id)
 	if len(words) == 0 {
 		f, err := asFollowup(ctx, h, it)
@@ -679,13 +674,12 @@ func turnedAway(ctx context.Context, h *Hub, id string, refused *protocol.WireEr
 		}
 		words = append(words, f)
 	}
+	// A turn that never began failed nobody, the words behind it included.
+	behind, _ := h.store.Followups(ctx, it.ThreadID)
 	var gone []store.Followup
-	for i, f := range append(words, behind...) {
+	for _, f := range append(words, behind...) {
 		if f.Status == store.FollowupUnsent {
 			continue
-		}
-		if i < len(words) {
-			f.Again = id
 		}
 		var recalled bool // while it was on its way
 		_ = h.store.Reader().QueryRowContext(ctx, `SELECT recalled FROM messages WHERE id=?`, f.Message).Scan(&recalled)
@@ -707,52 +701,19 @@ func turnedAway(ctx context.Context, h *Hub, id string, refused *protocol.WireEr
 	h.bus.Publish("thread.updated", map[string]any{"thread_id": it.ThreadID})
 }
 
-// unheard returns the last turn of a conversation and what it was made of, if a
-// device had no room for it and no executor has heard it so far.
-func unheard(ctx context.Context, h *Hub, tid domain.ThreadID) (last store.Delivery, words []store.Followup, err error) {
-	if last, _, err = h.store.LastTurn(ctx, tid); err == nil {
-		words, err = h.store.FollowupsAgain(ctx, last.Item.ID)
-	} else if errors.Is(err, sql.ErrNoRows) {
-		err = nil
-	}
-	return last, words, err
-}
-
-// withUnheard adds to a sentence what the owner said before it, if he stopped that
-// before an executor heard it. "Go on" would mean nothing without it.
-func withUnheard(ctx context.Context, h *Hub, req SendRequest) (string, error) {
-	last, words, err := unheard(ctx, h, req.ThreadID)
-	var said []string
-	for _, f := range words {
-		if f.Status == store.FollowupUnsent {
-			said = append(said, f.Text)
-		}
-	}
-	if err == nil && last.Item.Unqueued && last.Item.StopAt != nil {
-		var list []domain.Message
-		list, err = saidFor(ctx, h, domain.Message{ID: last.Item.InputID, ThreadID: req.ThreadID})
-		for _, m := range list {
-			said = append(said, m.Content)
-		}
-	}
-	if err != nil || len(said) == 0 {
-		return req.modelPrompt, err
-	}
-	for i, one := range said {
-		said[i] = "「" + clip(strings.Join(strings.Fields(one), " "), 300) + "」"
-	}
-	return cmp.Or(req.modelPrompt, req.Prompt) + "\n\n[还没开始] 在这之前本人说了" + strings.Join(said, "、") + "，还没交给你就被他停下了。他现在要是让你继续，指的就是这个；说的是别的事，就不用管它。", nil
-}
-
-// toBegin finds the sentence with which Alex begins that turn again by itself.
+// toBegin returns the last turn of a conversation, and the sentence with which Alex
+// begins it again by itself if a device had no room for it.
 func toBegin(ctx context.Context, h *Hub, tid domain.ThreadID) (last store.Delivery, f store.Followup, err error) {
-	last, words, err := unheard(ctx, h, tid)
-	for _, one := range words {
-		if one.Status == store.FollowupHeld {
-			f = one // the last one gets the answer
-		}
+	last, _, err = h.store.LastTurn(ctx, tid)
+	if errors.Is(err, sql.ErrNoRows) {
+		return last, f, nil
 	}
-	return last, f, err
+	waiting, e := h.store.Followups(ctx, tid)
+	i := slices.IndexFunc(waiting, func(f store.Followup) bool { return f.Status == store.FollowupHeld && f.Message == last.Item.InputID })
+	if i >= 0 {
+		f = waiting[i]
+	}
+	return last, f, cmp.Or(err, e)
 }
 
 // notBegun lists the turns a device had no room for, which Alex begins again by
@@ -775,17 +736,17 @@ func notBegun(ctx context.Context, h *Hub, tid domain.ThreadID) (list []store.De
 // was one. As after any stop, only the owner sends what waited there. The caller
 // holds the conversation.
 func keepBack(ctx context.Context, h *Hub, tid domain.ThreadID) bool {
-	last, begins, _ := toBegin(ctx, h, tid)
-	if begins.ID == "" {
+	turns, _ := notBegun(ctx, h, tid)
+	if len(turns) == 0 {
 		return false
 	}
-	it, stopped := last.Item, say.T("已停止，还没开始做。")
+	it, stopped := turns[0].Item, say.T("已停止，还没开始做。")
 	notFailed(ctx, h, it)
 	waiting, _ := h.store.Followups(ctx, tid)
 	for _, f := range waiting {
 		switch {
 		case f.Status != store.FollowupHeld:
-		case f.ID != begins.ID:
+		case f.Message != it.InputID:
 			giveBack(ctx, h, f, say.Later("你停止了上一轮"))
 		default:
 			// First, or its card finds no turn and says that it failed.
@@ -808,7 +769,7 @@ func notFailed(ctx context.Context, h *Hub, it store.MissionMailboxItem) {
 // goneBefore closes the turn of a sentence that was taken back before a device had
 // room for it.
 func goneBefore(ctx context.Context, h *Hub, f store.Followup) {
-	if last, _, err := h.store.LastTurn(ctx, f.ThreadID); err == nil && last.Item.ID == f.Again {
+	if last, _, err := h.store.LastTurn(ctx, f.ThreadID); err == nil && last.Item.InputID == f.Message {
 		notFailed(ctx, h, last.Item)
 	}
 }

@@ -45,7 +45,6 @@ type feishuTaken struct {
 	before *feishuTaken      // what was said before it in a private chat
 	next   chan *feishuTaken // what was said after it
 	gone   chan struct{}     // closed when its author took it back
-	off    []string          // the pictures in it whose author took them back
 	done   chan struct{}     // closed when res says what came of it
 	res    SendResult
 	cancel context.CancelFunc // breaks off, and the row keeps the message for the next start
@@ -91,26 +90,6 @@ func (m *feishuLiveManager) takeBack(key string) bool {
 		close(t.gone)
 	}
 	return t != nil
-}
-
-// takeOff tells a sentence that nothing has come of yet to go without a picture.
-// It reports whether there is one.
-func (m *feishuLiveManager) takeOff(words, picture string) bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	t := m.taken[words]
-	if t != nil {
-		t.off = append(t.off, picture)
-	}
-	return t != nil
-}
-
-// takenOff returns those pictures, once.
-func (m *feishuLiveManager) takenOff(t *feishuTaken) (off []string) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	off, t.off = t.off, nil
-	return off
 }
 
 func (t *feishuTaken) isGone() bool {
@@ -164,11 +143,8 @@ func (t *feishuTaken) work(ctx context.Context, m *feishuLiveManager) {
 	joined := t.ev.ChatType == "p2p" && t.ev.wordless() && t.joinWords(ctx, m)
 	if joined || t.isGone() {
 		t.reply.leave(ctx)
-		t.recallLate(ctx, m)
 		return
 	}
-	off := m.takenOff(t)
-	t.ev.resources = slices.DeleteFunc(t.ev.resources, func(p messageResource) bool { return slices.Contains(off, t.ev.bot.key(p.From)) })
 	if ctx.Err() != nil {
 		return
 	}
@@ -184,17 +160,9 @@ func (t *feishuTaken) work(ctx context.Context, m *feishuLiveManager) {
 	}
 	t.res = res
 	h.bus.Publish("feishu.inbound", map[string]any{"message_id": t.ev.MessageID, "chat_id": t.ev.ChatID, "thread_id": res.ThreadID})
-	t.recallLate(ctx, m)
-}
-
-// recallLate sees to what was taken back while the message was on its way.
-func (t *feishuTaken) recallLate(ctx context.Context, m *feishuLiveManager) {
 	m.forget(t)
 	if t.isGone() {
-		_, _ = m.hub.HandleFeishuRecall(ctx, t.key())
-	}
-	for _, picture := range m.takenOff(t) {
-		_, _ = m.hub.HandleFeishuRecall(ctx, picture)
+		_, _ = h.HandleFeishuRecall(ctx, t.key())
 	}
 }
 
