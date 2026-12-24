@@ -1,11 +1,17 @@
 package hub
 
 import (
+	"context"
 	"encoding/json"
+	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/node"
 	"github.com/open-alex/alex/internal/protocol"
 )
 
@@ -47,6 +53,53 @@ func TestAnExecutorIsTriedBeforeItIsRefused(t *testing.T) {
 			}
 			if n := mac.count(protocol.MethodNodeRefreshCatalog); n != tc.asks {
 				t.Fatalf("asked the device %d times", n)
+			}
+		})
+	}
+}
+
+// Several things said at once to a device that has to look again. A look starts
+// every executor it has, so there is one, and all of them go by it.
+func TestThoseWhoAskAtOnceShareOneLook(t *testing.T) {
+	for _, after := range []string{"ready", "needs_auth"} {
+		t.Run(after, func(t *testing.T) {
+			h := newTestHub(t)
+			if _, _, err := h.EnsureDefaults(t.Context()); err != nil { // as when the Hub starts
+				t.Fatal(err)
+			}
+			var looking, most atomic.Int32
+			hand := realDevice(t, h, func(c *node.DaemonConfig) {
+				ads := c.Adapters
+				c.Harnesses = []domain.NodeHarness{{Harness: domain.HarnessFake, Status: "needs_auth"}}
+				c.RefreshAdapters = func(context.Context) (map[domain.HarnessKind]protocol.HarnessAdapter, []domain.NodeHarness) {
+					if n := looking.Add(1); n > most.Load() {
+						most.Store(n)
+					}
+					defer looking.Add(-1)
+					time.Sleep(500 * time.Millisecond)
+					return ads, []domain.NodeHarness{{Harness: domain.HarnessFake, Status: after}}
+				}
+			})
+			var sent atomic.Int32
+			var all sync.WaitGroup
+			for i := range 8 {
+				all.Go(func() {
+					w := webCall(t, h, "POST", "/api/v1/chat/send", map[string]any{"prompt": "第几件 " + strconv.Itoa(i), "harness": "fake", "node": "mac"}, nil)
+					if w.Code == 200 {
+						sent.Add(1)
+					} else if !strings.Contains(w.Body.String(), "还没有登录") {
+						t.Errorf("%d %s", w.Code, w.Body)
+					}
+				})
+			}
+			all.Wait()
+			want := int32(0)
+			if after == "ready" {
+				want = 8
+				<-hand.started
+			}
+			if sent.Load() != want || most.Load() != 1 {
+				t.Errorf("%d of 8 were sent, with %d looks at once", sent.Load(), most.Load())
 			}
 		})
 	}
