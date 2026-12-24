@@ -115,7 +115,8 @@ test("Claude 那一边两条路也要走得通", () => {
   assert.equal(score.items.length, 2, run.text);
   for (const it of score.items) {
     assert.equal(it.state, "通过", it.how + it.ending);
-    assert.equal(it.turns, 1, it.how);
+    // 经 Alex 的答完还会给对话起标题，多一次；收成绩时它可能还没开始。
+    assert.ok(it.turns === 1 || (it.how === "alex" && it.turns === 2), it.how + it.turns);
     assert.deepEqual(it.tokens, { input: 1200, cached: 400, output: 300 }, it.how);
   }
   clean(dir);
