@@ -25,6 +25,12 @@ const asked = args.at(-1);
     require("node:fs").writeFileSync("从零装修手册.html", "<h1>从零装修</h1>");
     text = "做好了：[手册](./" + encodeURIComponent("从零装修手册.html") + ")，参照了 [系统文件](/tmp/别处/没有.txt)，全路径 [手册](file://" + process.cwd() + "/从零装修手册.html)";
   }
+  if (asked.includes("写一份清单")) {
+    require("node:fs").writeFileSync("清单.md", "- 灯");
+    const full = process.cwd() + "/清单.md";
+    text = ("写在 ^清单.md^ 里，第一行是 ^清单.md:1^。全路径 ^" + full + "^，单独一行也行：||^^^|./清单.md|^^^||" +
+      "再说一遍 ^清单.md^。用 ^npm run build^ 看，参照了 ^/etc/hosts^，^没有.md^ 没有写。").replaceAll("^", String.fromCharCode(96)).replaceAll("|", String.fromCharCode(10));
+  }
   if (asked.includes("写报告")) {
     require("node:fs").mkdirSync("src", { recursive: true });
     for (const name of ["report.md", "my report.md"]) require("node:fs").writeFileSync("src/" + name, "# 报告");
@@ -284,6 +290,28 @@ function flows(entry, width) {
       await button(other, "下载").click();
       await expect(other.getByRole("alert")).toHaveText("这个文件不在允许取用的目录里，请到设备上拿。");
       await capture(page, "files");
+    });
+
+    test(name("写成代码的文件名也能取；不是文件的、不给的、说第二遍的没有按钮"), async ({ page }) => {
+      await page.goto("/c");
+      await say(page, "写一份清单");
+      const answer = page.locator("[data-turn-answer]").filter({ hasText: "写在" });
+      const files = answer.locator("[data-file-in-code]");
+      const check = async () => {
+        await expect(files).toHaveCount(4);
+        await expect(answer.locator("code:has(+ [data-file-in-code])")).toHaveText(["清单.md", "清单.md:1", /^\/.+\/清单\.md$/]);
+        for (const i of [0, 1, 2, 3]) {
+          const download = page.waitForEvent("download");
+          await files.nth(i).click();
+          const file = await download;
+          expect(file.suggestedFilename()).toBe("清单.md");
+          expect(await readFile(await file.path(), "utf8")).toBe("- 灯");
+        }
+      };
+      await check();
+      await capture(page, "file-in-code");
+      await page.reload();
+      await check();
     });
 
     test(name("带行号的英文名文件，存下来还是原来的名字"), async ({ page }) => {

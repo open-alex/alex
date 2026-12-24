@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -53,6 +54,15 @@ func TestTheOwnerCanHaveTheFileATurnMade(t *testing.T) {
 			t.Errorf("%s: %d %s", path, w.Code, w.Body)
 		}
 	}
+	which := func(paths []string, edit func(*http.Request)) *httptest.ResponseRecorder {
+		return webCall(t, h, "POST", "/api/v1/sessions/"+string(sid)+"/files", map[string]any{"paths": paths}, edit)
+	}
+	if w := which([]string{"从零装修手册.html", "npm run build", "/etc/hosts", "没有.html"}, nil); w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"there":["从零装修手册.html"]}` {
+		t.Errorf("%d %s", w.Code, w.Body)
+	}
+	if w := which(slices.Repeat([]string{"a"}, 201), nil); w.Code != http.StatusBadRequest {
+		t.Errorf("too many at once: %d", w.Code)
+	}
 	if w := getFile(t, h, "ses_none", "./从零装修手册.html", nil); w.Code != http.StatusNotFound {
 		t.Errorf("no such turn: %d", w.Code)
 	}
@@ -62,6 +72,9 @@ func TestTheOwnerCanHaveTheFileATurnMade(t *testing.T) {
 	} {
 		if w := getFile(t, h, sid, "./从零装修手册.html", edit); w.Code != http.StatusForbidden {
 			t.Errorf("%s: %d", who, w.Code)
+		}
+		if w := which([]string{"从零装修手册.html"}, edit); w.Code != http.StatusForbidden {
+			t.Errorf("%s, which are there: %d", who, w.Code)
 		}
 	}
 }

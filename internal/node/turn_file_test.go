@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -66,6 +67,15 @@ func TestTheOwnerGetsAFileFromWhereTheTurnWorked(t *testing.T) {
 			t.Errorf("%s: %q %s", path, res.Data, why)
 		}
 	}
+	// Which of the things it puts in code are files the owner can have.
+	if err := os.Truncate(filepath.Join(work, "a:12"), maxTurnFile+1); err != nil {
+		t.Fatal(err)
+	}
+	said := []string{"从零装修手册.html", "从零装修手册.html:3", filepath.Join(opened, "单子.txt"), "npm run build", "表", "a:12", "没有.txt", "link.txt", ".ssh/id", "/etc/hosts", filepath.Join(other, "私事.txt"), ""}
+	if res, err := d.turnFile(t.Context(), protocol.TurnFileParams{SessionID: "ses_a", Among: said}); err != nil || !slices.Equal(res.There, said[:3]) {
+		t.Errorf("%q %v", res.There, err)
+	}
+
 	first, why := get("a", "表/预算.xlsx", 0)
 	rest, why2 := get("a", "表/预算.xlsx", int64(len(first.Data)))
 	if why+why2 != "" || !bytes.Equal(append(first.Data, rest.Data...), big) || first.Size != int64(len(big)) {

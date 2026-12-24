@@ -10,7 +10,7 @@ import { Button } from "@/components/affect/button-clean";
 import { CodeBlock } from "@/components/affect/code-block-clean";
 import { Dialog } from "@/components/affect/dialog-clean";
 import { isJson } from "./chatUtils";
-import { DeviceFile, readablePath } from "./DeviceFile";
+import { DeviceFile, FileInCode, readablePath } from "./DeviceFile";
 import { useDiagram } from "./useDiagram";
 
 const headButton = "inline-flex h-[24px] items-center gap-1 rounded-[5px] px-1.5 text-[11px] transition-colors";
@@ -246,20 +246,28 @@ const components: Components = {
   pre({ children }) {
     return <>{children}</>;
   },
-  code({ className, children, ...rest }: ComponentPropsWithoutRef<"code">) {
+  code({ className, children, "data-perhaps-file": file, ...rest }: ComponentPropsWithoutRef<"code"> & { "data-perhaps-file"?: unknown }) {
     const raw = String(children ?? "").replace(/\n$/, "");
     const match = /language-([\w-]+)/.exec(className ?? "");
     const isBlock = Boolean(match) || raw.includes("\n") || raw.length > 100;
     if (!isBlock) {
       return (
-        <code className={className} {...rest}>
-          {children}
-        </code>
+        <>
+          <code className={className} {...rest}>
+            {children}
+          </code>
+          {file !== undefined && <FileInCode text={raw} />}
+        </>
       );
     }
     const lang = match?.[1] ?? (isJson(raw) ? "json" : undefined);
     if (lang?.toLowerCase() === "mermaid") return <Diagram code={raw} unfinished={"data-unfinished" in rest} />;
-    return <WrappableCodeBlock code={raw} language={lang} />;
+    return (
+      <>
+        <WrappableCodeBlock code={raw} language={lang} />
+        {file !== undefined && <FileInCode text={raw} />}
+      </>
+    );
   },
   table({ children }) {
     return (
@@ -322,6 +330,22 @@ function remarkUnfinished() {
   };
 }
 
+/** Marks what an answer puts in code the first time it does. A path can be among it, the device knows. */
+function remarkPerhapsFiles() {
+  return (tree: Node) => {
+    const seen = new Set<string>();
+    const look = (n: Node) => {
+      const text = n.value ?? "";
+      if ((n.type === "inlineCode" || n.type === "code") && text.length <= 500 && !text.includes("\n") && text.trim() && !seen.has(text)) {
+        seen.add(text);
+        n.data = { ...n.data, hProperties: { "data-perhaps-file": true } };
+      }
+      if (n.type !== "link") n.children?.forEach(look);
+    };
+    look(tree);
+  };
+}
+
 // 9:00~11:00 is a span of time in Chinese, so one ~ does not strike anything out.
 const plugins: Options["remarkPlugins"] = [
   [remarkGfm, { singleTilde: false }],
@@ -331,20 +355,24 @@ const plugins: Options["remarkPlugins"] = [
   remarkMeant,
 ];
 const livePlugins = [...plugins, remarkUnfinished];
+const answerPlugins = [...plugins, remarkPerhapsFiles];
 
 export function MarkdownMessage({
   content,
   evidence = false,
   live = false,
+  answer = false,
 }: {
   content: string;
   evidence?: boolean;
   live?: boolean;
+  /** All of it is there. Files it names in code can be fetched, too. */
+  answer?: boolean;
 }) {
   return (
     <div className="alex-codex-prose min-w-0 max-w-full">
       <ReactMarkdown
-        remarkPlugins={live ? livePlugins : plugins}
+        remarkPlugins={live ? livePlugins : answer ? answerPlugins : plugins}
         components={evidence ? evidenceComponents : components}
         urlTransform={(url, key) => (key === "href" && LOCAL.test(url) ? url : defaultUrlTransform(url))}
       >

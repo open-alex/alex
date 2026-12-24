@@ -48,7 +48,7 @@ func (j *Journal) dirs(ctx context.Context, sid domain.SessionID) (dirs []string
 func (d *Daemon) serveTurnFile(ctx context.Context, c *websocket.Conn, msg protocol.WireMessage) {
 	var p protocol.TurnFileParams
 	reply := protocol.WireMessage{ID: msg.ID}
-	if err := json.Unmarshal(msg.Params, &p); err != nil || p.Path == "" || p.Offset < 0 {
+	if err := json.Unmarshal(msg.Params, &p); err != nil || p.Path == "" && len(p.Among) == 0 || p.Offset < 0 {
 		reply.Error = &protocol.WireError{Code: -32602, Message: "path required"}
 	} else if res, err := d.turnFile(ctx, p); err != nil {
 		reply.Error = wireError(-32003, err)
@@ -60,6 +60,18 @@ func (d *Daemon) serveTurnFile(ctx context.Context, c *websocket.Conn, msg proto
 
 func (d *Daemon) turnFile(ctx context.Context, p protocol.TurnFileParams) (protocol.TurnFileResult, error) {
 	var out protocol.TurnFileResult
+	if len(p.Among) > 0 {
+		for _, name := range p.Among {
+			path, err := d.fileForOwner(ctx, p.SessionID, name)
+			if err != nil {
+				continue
+			}
+			if info, err := os.Lstat(path); err == nil && info.Mode().IsRegular() && info.Size() <= maxTurnFile {
+				out.There = append(out.There, name)
+			}
+		}
+		return out, nil
+	}
 	path, err := d.fileForOwner(ctx, p.SessionID, p.Path)
 	if err != nil {
 		return out, err

@@ -571,7 +571,7 @@ export function TurnTimeline({ steps, answer, active, held, asking, earlier, chi
   return (
     <div className="flex min-w-0 flex-col gap-2.5" data-live-activity={writing || undefined}>
       {groups.map(group => <ActionGroup key={group.id} group={group} active={active} held={held} {...props} />)}
-      {final && <div data-turn-answer className="min-w-0"><MarkdownMessage content={final} live={writing} /></div>}
+      {final && <div data-turn-answer className="min-w-0"><MarkdownMessage content={final} live={writing} answer={!writing} /></div>}
       {writing && held && <div role="status" className="text-[12.5px] text-[var(--ink-2)]">{held}</div>}
       {writing && !held && !asking && children}
     </div>
