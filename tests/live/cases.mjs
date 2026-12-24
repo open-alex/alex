@@ -20,7 +20,7 @@ export function outcome(d) {
   if (d.session?.Status !== "completed") return { answer: "", detail: "这一轮没有正常结束：" + short(last("system") ?? last("assistant") ?? d.session?.Status) };
   return { answer: last("assistant") ?? "", detail: short(last("assistant")) || "没有回答" };
 }
-export const send = (t, path, body) => t.api(path, { tier: "workhorse", permission_mode: t.cli === "claude" ? "bypass" : "default", ...body });
+export const send = (t, path, body) => t.api(path, { tier: "workhorse", permission_mode: "auto", cwd: t.cwd, ...body });
 // 对话页里说的，不带编号就是点了新对话；首页说的，由 Alex 自己判断该去哪件。
 export const chat = (t, prompt, thread_id, more) => send(t, "chat/send", { prompt, thread_id, ...more });
 export const home = (t, prompt) => send(t, "intake/send", { prompt });

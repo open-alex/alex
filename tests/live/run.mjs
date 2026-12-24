@@ -34,6 +34,7 @@ function scrub(lines, home) {
 
 async function exam(cli, options, done) {
   const t = live = Object.assign(await open({ ...options, cli, cap }), { hold: options.hold });
+  t.cwd = t.work; // 说明在哪个目录干活。不说的话，每条对话各在自己的空目录里，看不到 notes.md
   const seen = {};
   let dead;
   try {
