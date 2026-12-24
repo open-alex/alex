@@ -775,7 +775,7 @@ for (const width of [1440, 390])
       await expect(dialog).toContainText("「把第三节补上」刚才已经交到了，没有再说一遍。");
       expect((await page.evaluate(() => [...window.seen])).join("\n"), "一帧都不能说交不出去").not.toContain("交不出去");
       expect(await heard(request, id, "把第三节补上")).toBe(1);
-      await expect(dialog).toContainText("它会接着做。还有话就等它再问你，或者到对话里说。");
+      await expect(dialog).toContainText("还有话就到对话里说。");
       await expect(dialog.getByLabel("你希望怎么做")).toHaveValue("");
       await capture(page, "ask-queued");
     });
