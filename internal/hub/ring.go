@@ -31,7 +31,7 @@ func rang(ctx context.Context, h *Hub, wait domain.TriggerID) (at time.Time) {
 // ring looks after the last thing that was due. What an executor says on the way to
 // its answer does not count, because it is mostly what it is about to do.
 func ring(ctx context.Context, h *Hub, mid domain.MissionID, c store.MissionControl) {
-	if c.Phase == "review" && c.WaitID == "" {
+	if allDone(c) {
 		return // it is settled how that went
 	}
 	items, err := h.store.ListMissionMailbox(ctx, mid)

@@ -707,53 +707,49 @@ func TestAnAnswerWaitsForItsDevice(t *testing.T) {
 	})
 }
 
-// So is what comes next, said while the device of a goal is away that has nothing
+// So is what the owner wants next, written on the page of a goal that has nothing
 // more to do by itself.
 func TestTheNextStepWaitsForItsDevice(t *testing.T) {
 	const words = "把第三节补上"
-	for name, onPage := range map[string]bool{"事项页": true, "对话里": false} {
-		t.Run(name, func(t *testing.T) {
-			h, mac, mbp := twoDesks(t, hasDirs())
-			res, no := ask(t, h, "本机", "", "接口文档你来写完")
-			if no != "" {
-				t.Fatal(no)
-			}
-			cmd := mac.dispatched(1)
-			asks(t, h, cmd, map[string]any{"action": "goal", "goal": "写完接口文档"})
-			mac.done(cmd)
-			waitForCondition(t, 3*time.Second, func() bool { return h.AtRest(t.Context(), res.ThreadID) }, "the turn to end")
-			h.tickControls(t.Context())
-			mid := mustThread(t, h, res.ThreadID).MissionID
-			if lanes, it := placed(t, h, ofMission(mid)); !slices.Equal(lanes, []string{"已回复"}) {
-				t.Fatalf("%v %+v", lanes, it)
-			}
-			mac.drop()
-			if onPage {
-				for range 2 { // the first time he did not hear that it was taken
-					w := webCall(t, h, "POST", "/api/v1/missions/"+string(mid)+"/answer", map[string]any{"generation": controlOf(t, h, res.ThreadID).Generation, "instruction": words}, viaDomain)
-					if w.Code != 200 || !strings.Contains(w.Body.String(), "已记下这条指令。") {
-						t.Fatalf("%d %s", w.Code, w.Body)
-					}
-				}
-			} else if told, no := ask(t, h, "本机", res.ThreadID, words); no != "" || !told.Held {
-				t.Fatalf("%q %+v", no, told)
-			}
-			wantWaiting(t, h, res.ThreadID, "held", "mac 不在线，等它回来再发", words)
-			if lanes, it := placed(t, h, ofMission(mid)); !slices.Equal(lanes, []string{"正在做"}) || !strings.Contains(it.Detail, "已收到你的答复") {
-				t.Fatalf("%v %+v", lanes, it)
-			}
-			mac.connect()
-			sendWaiting(t.Context(), h)
-			if cmd = mac.dispatched(2); cmd.ThreadID != res.ThreadID || !strings.HasPrefix(cmd.UserPrompt, words) {
-				t.Fatalf("%+v", cmd)
-			}
-			mac.done(cmd)
-			waitForCondition(t, 3*time.Second, func() bool { return h.AtRest(t.Context(), res.ThreadID) }, "the turn to end")
-			h.tickControls(t.Context())
-			mac.noMore(2)
-			mbp.none(t)
-		})
+	h, mac, mbp := twoDesks(t, hasDirs())
+	res, no := ask(t, h, "本机", "", "接口文档你来写完")
+	if no != "" {
+		t.Fatal(no)
 	}
+	cmd := mac.dispatched(1)
+	asks(t, h, cmd, map[string]any{"action": "goal", "goal": "写完接口文档"})
+	mac.done(cmd)
+	rests := func() {
+		t.Helper()
+		waitForCondition(t, 3*time.Second, func() bool { return h.AtRest(t.Context(), res.ThreadID) }, "the turn to end")
+		h.tickControls(t.Context())
+	}
+	rests()
+	mid := mustThread(t, h, res.ThreadID).MissionID
+	if lanes, it := placed(t, h, ofMission(mid)); !slices.Equal(lanes, []string{"已回复"}) {
+		t.Fatalf("%v %+v", lanes, it)
+	}
+	mac.drop()
+	seen := controlOf(t, h, res.ThreadID).Generation
+	for range 2 { // the first time he did not hear that it was taken
+		w := webCall(t, h, "POST", "/api/v1/missions/"+string(mid)+"/answer", map[string]any{"generation": seen, "instruction": words}, viaDomain)
+		if w.Code != 200 || !strings.Contains(w.Body.String(), "已记下这条指令。") {
+			t.Fatalf("%d %s", w.Code, w.Body)
+		}
+	}
+	wantWaiting(t, h, res.ThreadID, "held", "mac 不在线，等它回来再发", words)
+	if lanes, it := placed(t, h, ofMission(mid)); !slices.Equal(lanes, []string{"正在做"}) || !strings.Contains(it.Detail, "已收到你的答复") {
+		t.Fatalf("%v %+v", lanes, it)
+	}
+	mac.connect()
+	sendWaiting(t.Context(), h)
+	if cmd = mac.dispatched(2); cmd.ThreadID != res.ThreadID || !strings.HasPrefix(cmd.UserPrompt, words) {
+		t.Fatalf("%+v", cmd)
+	}
+	mac.done(cmd)
+	rests()
+	mac.noMore(2)
+	mbp.none(t)
 }
 
 func TestNoDeviceIsLeftForPlainWords(t *testing.T) {

@@ -552,8 +552,7 @@ func (h *Hub) answerControl(ctx context.Context, mid domain.MissionID, q ownerAn
 		}
 		return receipt, err
 	}
-	ended := c.Phase == "review" && c.WaitID == "" // nothing runs that an instruction could cut short
-	if !c.Asked && !ended && !stalled(h, c) {
+	if !c.Asked && !allDone(c) && !stalled(h, c) {
 		return "", store.ErrStaleControl
 	}
 	if q.WaitSeconds != 0 {
@@ -576,7 +575,11 @@ func (h *Hub) answerControl(ctx context.Context, mid domain.MissionID, q ownerAn
 	}
 	th, err := h.store.GetThread(ctx, c.Thread)
 	if err == nil && th.MissionID == mid && h.localProfileAllowed(ctx, th) {
-		res, err := h.Send(ctx, SendRequest{ThreadID: th.ID, Channel: "web", Prompt: q.Instruction, ExternalMsgID: number, by: speaker{Name: theOwner}, ownerBinding: webOwner})
+		req := SendRequest{ThreadID: th.ID, Channel: "web", Prompt: q.Instruction, ExternalMsgID: number, by: speaker{Name: theOwner}, ownerBinding: webOwner}
+		if res, kept, err := keepNextStep(ctx, h, c, req); kept || err != nil {
+			return whereItWent(res), err
+		}
+		res, err := h.Send(ctx, req)
 		return whereItWent(res), err
 	}
 	if isRecheck(c, q.Instruction) {
@@ -586,6 +589,24 @@ func (h *Hub) answerControl(ctx context.Context, mid domain.MissionID, q ownerAn
 		return "", err
 	}
 	return say.T("已把这条指令交给原事项。"), nil
+}
+
+// keepNextStep stores what the owner wants next of a goal that did all there was to
+// do, if only a device can do it that is away. What a goal asks him is kept
+// wherever he answers, see answerAsked. In a conversation this would be refused,
+// and stay where he typed it.
+func keepNextStep(ctx context.Context, h *Hub, c store.MissionControl, req SendRequest) (res SendResult, kept bool, err error) {
+	if c.Asked || !allDone(c) || isRecheck(c, req.Prompt) || awaits(ctx, h, store.Followup{ThreadID: req.ThreadID, Request: pack(req)}) == "" {
+		return res, false, nil
+	}
+	if _, busy, err := underWay(ctx, h, req.ThreadID); err != nil || busy {
+		return res, false, err
+	}
+	last, err := h.store.GetLatestSessionByThread(ctx, req.ThreadID)
+	if err == nil {
+		res, err = keepWords(ctx, h, req, last, nil, false, nil)
+	}
+	return res, err == nil, err
 }
 
 // whereItWent tells the page of a goal what became of an answer.
