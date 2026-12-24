@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -1178,6 +1179,67 @@ func TestFeishuGetsTheAnswerOfWhoeverTookOver(t *testing.T) {
 			waitForCondition(t, 5*time.Second, func() bool { return strings.Contains(all(), "慢查询有三条") }, "the answer to reach Feishu")
 			if text := all(); strings.Contains(text, "ERROR") || strings.Contains(text, "没做完") {
 				t.Error("the message was marked as failed on the way")
+			}
+		})
+	}
+}
+
+// The card has read which turn it shows, and waits because the end of that turn is
+// being recorded. If another executor has it by the time that is done, the turn has
+// not failed. If nobody took it over, it has.
+func TestFeishuCardLooksAgainWhoHasItsTurn(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		candidates []map[string]string
+		mark, says string
+	}{
+		{"别的执行器接手", []map[string]string{{"harness": "cc"}, {"harness": "agy"}}, "DONE", "慢查询有三条"},
+		{"没人能接手", []map[string]string{{"harness": "cc"}}, "ERROR", "执行失败"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, mac, mock := feishuDesk(t)
+			if w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": tc.candidates, "is_default": true}, nil); w.Code != 200 {
+				t.Fatalf("%d %s", w.Code, w.Body)
+			}
+			ev := FeishuInboundEvent{MessageID: "om_work", ChatID: "oc_dm", ChatType: "p2p", SenderID: "ou_owner", MsgType: "text", Text: "统计支付服务的慢查询"}
+			res := chat(t, h, ev.Text, map[string]string{"harness": "", "tier": "workhorse"})
+			first := mac.dispatched(1)
+			recording := func(n int) {
+				h.mu.Lock()
+				defer h.mu.Unlock()
+				h.ending[res.ThreadID] += n
+			}
+			recording(1)
+			cfg := h.GetFeishuConfig(t.Context())
+			r, err := takeFeishuReply(t.Context(), h, cfg, ev)
+			if err != nil {
+				t.Fatal(err)
+			}
+			r.follow(t.Context(), cfg, res)
+			waitForCondition(t, 5*time.Second, func() bool { // what it has read of its turn is old from here on
+				stacks := make([]byte, 1<<22)
+				stacks = stacks[:runtime.Stack(stacks, true)]
+				return slices.ContainsFunc(strings.Split(string(stacks), "\n\n"), func(one string) bool {
+					return strings.Contains(one, "runTurn(") && strings.Contains(one, "hub.openTurn(")
+				})
+			}, "the card to wait for the end of its turn")
+			mac.event(first.SessionID, protocol.EventSessionError, ending(first, map[string]any{"error_class": domain.ErrRateLimit, "message": "429"}))
+			if len(tc.candidates) == 1 {
+				waitForCondition(t, 5*time.Second, func() bool {
+					live, err := h.store.LiveTurns(t.Context(), res.ThreadID)
+					return err == nil && len(live) == 0
+				}, "the turn to fail")
+				recording(-1)
+			} else {
+				second := mac.dispatched(2)
+				waitForCondition(t, 5*time.Second, func() bool { return h.feishuLive.running(second.SessionID) != nil }, "the card to go with the turn")
+				recording(-1)
+				mac.answers(second, tc.says)
+			}
+			waitForCondition(t, 5*time.Second, func() bool { return mock.mark("om_work") == tc.mark }, "the message to be marked "+tc.mark)
+			waitForCondition(t, 5*time.Second, func() bool { return strings.Contains(mock.under("om_work"), tc.says) }, "the card to say it")
+			if got := mock.under("om_work"); tc.mark == "DONE" && (strings.Contains(got, "执行失败") || strings.Contains(got, "没做完")) {
+				t.Errorf("%q", got)
 			}
 		})
 	}
