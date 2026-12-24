@@ -239,7 +239,7 @@ tell '{"method":"turn/completed","params":{"threadId":"main","turn":{"id":"tu",'
 	return a, log
 }
 
-func nextOf(t *testing.T, a *CodexAdapter, kinds ...string) protocol.AdapterEvent {
+func nextOf(t *testing.T, a protocol.HarnessAdapter, kinds ...string) protocol.AdapterEvent {
 	t.Helper()
 	for limit := time.After(stopLimit); ; {
 		select {
