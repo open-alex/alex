@@ -230,7 +230,7 @@ for (const entry of ["local", "domain"]) {
       const next = card(page).filter({ hasText: "sleep 60" });
       await expect(next).toBeVisible();
       await page.waitForTimeout(1200);
-      await yes(next).click();
+      await next.getByRole("button", { name: "批准", exact: true }).click();
       await expect(card(page)).toHaveCount(0);
       await button(page, "停止执行").click();
       const line = trace(page).getByRole("button").first();
