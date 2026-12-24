@@ -76,7 +76,7 @@ func handBack(ctx context.Context, h *Hub, sid domain.SessionID) (domain.Session
 	}
 	// The turn that ran when it was taken over may not have stopped yet.
 	slot := domain.SlotReleased
-	if sess.Status = domain.SessionCompleted; stillAtIt(ctx, h, sess) {
+	if sess.Status = leftAt(ctx, h, sess.ThreadID); stillAtIt(ctx, h, sess) {
 		slot, sess.Status = domain.SlotActive, domain.SessionRunning
 	}
 	if err = putBack(ctx, h, sess, sess.Status, slot, string(sess.Status)); err != nil {
@@ -96,13 +96,24 @@ func putBack(ctx context.Context, h *Hub, sess domain.Session, st domain.Session
 		err := h.store.UpdateSessionStatusOnly(ctx, sess.ID, st)
 		return cmp.Or(err, h.store.UpdateThreadState(ctx, sess.ID, slot, status))
 	}
-	if err := write(st, slot, status); err != nil || st == domain.SessionCompleted || stillAtIt(ctx, h, sess) {
+	if err := write(st, slot, status); err != nil || slot == domain.SlotReleased || stillAtIt(ctx, h, sess) {
 		return err
 	}
 	if now, err := h.store.GetSession(ctx, sess.ID); err != nil || now.Status != st {
 		return err
 	}
-	return write(domain.SessionCompleted, domain.SlotReleased, string(domain.SessionCompleted))
+	st = leftAt(ctx, h, sess.ThreadID)
+	return write(st, domain.SlotReleased, string(st))
+}
+
+// leftAt is how a conversation stands after a takeover. It was answered only if its
+// last turn was. What came of it in the terminal is not known here, so one that
+// broke off or failed counts as stopped: the owner has seen to it.
+func leftAt(ctx context.Context, h *Hub, tid domain.ThreadID) domain.SessionStatus {
+	if last, _, err := h.store.LastTurn(ctx, tid); err == nil && last.State != "done" {
+		return domain.SessionInterrupted
+	}
+	return domain.SessionCompleted
 }
 
 // stillAtIt tells whether a turn of a session is on a device and not ending.

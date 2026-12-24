@@ -582,6 +582,21 @@ func TestAReminderIsNoWorkOnAProject(t *testing.T) {
 	}
 }
 
+// What he says through the domain is work of the default project unless he names
+// another place, and a reminder he sets there stays with it.
+func TestAReminderFromTheDomainStaysWithTheDefaultProject(t *testing.T) {
+	h, cmds := ownerSite(t)
+	id := sayOnWeb(viaDomain)(t, h, "", "两分钟后提醒我给猫喂药").ThreadID
+	asks(t, h, nextDispatch(t, cmds), map[string]any{"action": "wait", "until": "time", "seconds": 120, "then": "给猫喂药", "answer_only": true})
+	projects, err := h.store.HostedProjects(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, bound := h.boundProject(t.Context(), mustThread(t, h, id).MissionID, projects); !bound || !p.Default {
+		t.Errorf("filed under %q, bound: %v", p.Name, bound)
+	}
+}
+
 // He is talking when the time comes. What he says then is no answer to a question
 // nobody asked, and the reminder follows when he is done.
 func TestReminderOutlastsATalk(t *testing.T) {
