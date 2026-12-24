@@ -397,8 +397,8 @@ func saysStop(ctx context.Context, h *Hub, req *SendRequest, tid domain.ThreadID
 	if !ok || v.Choice != decide.Stop {
 		return false
 	}
-	if named { // the two answers bear each other out, so the first may be less sure
-		return !passedOn(ctx, h, *req, tid)
+	if named {
+		return decide.PassesOn(v.Answer) && !passedOn(ctx, h, *req, tid)
 	}
 	return decide.Settled(v.Answer, true)
 }

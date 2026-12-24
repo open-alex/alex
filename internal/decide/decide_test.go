@@ -444,6 +444,36 @@ func exams(t *testing.T) map[string][]byte {
 	return out
 }
 
+// Another executor to go on is named in all of these. The work is only stopped
+// for it when the sentence says so.
+func TestStoppingForAnotherExecutor(t *testing.T) {
+	for sure, want := range map[float64]bool{.70: true, .77: true, .69: false, .02: false} {
+		if got := PassesOn(Answer{Choice: Stop, Sure: sure}); got != want {
+			t.Errorf("%v of a stop: %v", sure, got)
+		}
+	}
+	if PassesOn(Answer{Choice: none, Sure: 1}) {
+		t.Error("no stop at all")
+	}
+}
+
+func TestLiveStoppingForAnotherExecutor(t *testing.T) {
+	e := live(t)
+	for _, c := range PassingCases() {
+		a, err := e.Ask(t.Context(), c.Question)
+		if err != nil {
+			t.Fatalf("%s: %v", c.Say, err)
+		}
+		does := none
+		if PassesOn(a) {
+			does = Stop
+		}
+		if t.Logf("%s → %s %.2f", c.Say, a.Choice, a.Sure); !slices.Contains(c.Want, does) {
+			t.Errorf("%s: %s，应为 %v", c.Say, does, c.Want)
+		}
+	}
+}
+
 func middle(took []time.Duration) string {
 	slices.Sort(took)
 	return fmt.Sprintf("中位 %s，最慢一成 %s", took[len(took)/2].Round(time.Millisecond), took[len(took)*9/10].Round(time.Millisecond))

@@ -108,9 +108,11 @@ func TestStoppingInFavourOfAnotherGoesOnWithIt(t *testing.T) {
 		sure float64
 		stop float64 // how sure it is of the stop, 1 if not set
 		goes bool
+		ends bool // the turn that ran is not stopped, Pi waits for its end
 	}{
 		"in its conversation":   {text: said, sure: 1, goes: true},
-		"less sure of the stop": {text: said, sure: 1, stop: .84, goes: true},
+		"less sure of the stop": {text: said, sure: 1, stop: .70, goes: true},
+		"not sure of the stop":  {text: said, sure: 1, stop: .69, goes: true, ends: true},
 		"in the private chat": {text: said, sure: 1, goes: true, say: func(t *testing.T, h *Hub, _ domain.ThreadID, text string) SendResult {
 			return tellFeishu(t, h, "om_1", text)
 		}},
@@ -133,13 +135,17 @@ func TestStoppingInFavourOfAnotherGoesOnWithIt(t *testing.T) {
 			} else {
 				res = inPage(t, h, a.ThreadID, tc.text, tc.body)
 			}
-			mac.stopped(1)
-			mac.killed(first)
+			if tc.ends {
+				mac.done(first)
+			} else {
+				mac.stopped(1)
+				mac.killed(first)
+			}
 			if res.ThreadID != a.ThreadID || res.Held != tc.goes || (res.OfferHarness == domain.HarnessPi) != (tc.sure < 1) {
 				t.Errorf("%+v", res)
 			}
 			if tc.goes {
-				if next := mac.dispatched(2); next.ThreadID != a.ThreadID || next.Harness != domain.HarnessPi || !strings.HasPrefix(next.UserPrompt, said) || !strings.Contains(next.LedgerBlock, "迁移用户表") || !strings.Contains(next.LedgerBlock, "接着做完") {
+				if next := mac.dispatched(2); next.ThreadID != a.ThreadID || next.Harness != domain.HarnessPi || !strings.HasPrefix(next.UserPrompt, said) || !strings.Contains(next.LedgerBlock, "迁移用户表") || !tc.ends && !strings.Contains(next.LedgerBlock, "接着做完") {
 					t.Errorf("%+v", next)
 				}
 				return
