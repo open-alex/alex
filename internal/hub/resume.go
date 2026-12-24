@@ -59,13 +59,14 @@ func takeOpening(ctx context.Context, h *Hub, ev protocol.NodeEventParams, sess 
 		WorktreePath   string                 `json:"worktree_path"`
 		WorkDir        string                 `json:"work_dir"`
 		PermissionMode *domain.PermissionMode `json:"permission_mode"`
+		PermissionWhy  string                 `json:"permission_why"`
 	}
 	_ = json.Unmarshal(ev.Payload, &p)
 	if err := h.store.SessionOpened(ctx, sess.ID, p.CLISessionRef, p.CLIResumeCmd, p.WorktreePath); err != nil || p.CLISessionRef == "" {
 		return err
 	}
 	noteOpened(h, sess.ID)
-	if err := noteTier(ctx, h, sess, p.PermissionMode); err != nil {
+	if err := noteTier(ctx, h, sess, p.PermissionMode, p.PermissionWhy); err != nil {
 		return err
 	}
 	h.feishuLive.OnTier(ctx, sess.ID)

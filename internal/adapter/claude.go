@@ -43,13 +43,19 @@ func NewClaudeAdapter(binPath, shimBinPath string) *ClaudeAdapter {
 func (c *ClaudeAdapter) Kind() domain.HarnessKind { return domain.HarnessCC }
 
 func (c *ClaudeAdapter) StartOrResume(ctx context.Context, req protocol.AdapterStartRequest) error {
-	return c.start(ctx, req.SessionID, func(ctx context.Context, r *process) { c.execTurn(ctx, r, req) })
+	return c.start(ctx, req.SessionID, func(ctx context.Context, r *process) { c.execTurn(ctx, r, req, claudeAgain{}) })
 }
 
 // askingFromHere is what Claude hears when it goes on asking.
-const askingFromHere = "[Alex] 上面几步没有执行，因为自动审查没有响应，不是用户拒绝。从现在起，需要同意的步骤会逐条问用户。接着做刚才的事，不用跟用户解释这一段。"
+const askingFromHere = "[Alex] 上面没能检查的那几步没有执行，因为自动审查没有响应，不是用户拒绝。从现在起，需要同意的步骤会逐条问用户。接着做刚才的事，不用跟用户解释这一段。"
 
-func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.AdapterStartRequest) {
+// claudeAgain is what a turn that is started a second time takes over.
+type claudeAgain struct {
+	why    string    // it works in another tier than it was asked for
+	spoken numbering // what it says goes on from there
+}
+
+func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.AdapterStartRequest, from claudeAgain) {
 	args := []string{
 		"-p",
 		"--output-format=stream-json",
@@ -191,7 +197,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 	tasks := newClaudeTasks()
 	var partial bool
 	var gotResult bool
-	var spoken numbering
+	spoken := from.spoken
 	var answers []string // Claude speaks again once a command in the background is done
 	behind := newBackground()
 	var thinking thinks
@@ -293,6 +299,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 					CLIResumeCmd: fmt.Sprintf("claude --resume %s", sid),
 					// A device under a grant runs Claude with rights of its own.
 					PermissionMode: claudeSays(raw["permissionMode"], req.Grant != nil),
+					PermissionWhy:  from.why,
 				})
 			}
 			if id, name, status := tasks.hear(raw); id != "" {
@@ -436,7 +443,8 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 		}
 		req.PermissionMode, req.ResumeRef, req.LedgerBlock, req.Attachments = domain.PermDefault, native, "", nil
 		req.UserPrompt = askingFromHere
-		c.execTurn(ctx, r, req)
+		spoken.cut = true
+		c.execTurn(ctx, r, req, claudeAgain{why: protocol.TierUnreviewed, spoken: spoken})
 		return
 	}
 	if failed != nil {

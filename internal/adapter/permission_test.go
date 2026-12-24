@@ -100,25 +100,37 @@ func TestClaudeShowsWhatItsAutoModeStopped(t *testing.T) {
 func TestClaudeAsksWhereItsAutoModeCannotCheck(t *testing.T) {
 	t.Parallel()
 	const gaveUp = `{"type":"result","subtype":"error_during_execution","is_error":true,"errors":["Auto mode could not check some actions Claude tried, so they did not run: Bash (3 calls)."]}`
-	claude := func(step string) *ClaudeAdapter {
+	claude := func(step, last, end string) *ClaudeAdapter {
 		return NewClaudeAdapter(script(t, `printf '%s\n' "$*" >>"$0.args"
 case "$*" in
 *"--permission-mode auto"*) cat <<'EOF'
 {"type":"system","subtype":"init","session_id":"native","permissionMode":"auto"}
 {"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_3","name":"Bash","input":{"command":"./hello-1.sh"}}]}}
 `+step+`
-`+gaveUp+`
+{"type":"assistant","message":{"content":[{"type":"text","text":"没能检查，没有跑。"}]}}
+`+last+`
 EOF
 exit 1 ;;
 esac
 echo '{"type":"system","subtype":"init","session_id":"native","permissionMode":"default"}'
-echo '{"type":"result","result":"完成"}'`), "/bin/true")
+echo '{"type":"assistant","message":{"content":[{"type":"text","text":"完成"}]}}'
+`+end), "/bin/true")
 	}
-	a := claude(claudeUnsureStep)
+	const done = `echo '{"type":"result","result":"完成"}'`
+	a := claude(claudeUnsureStep, gaveUp, done)
 	events := turn(t, a, protocol.AdapterStartRequest{PermissionMode: domain.PermAuto, LedgerBlock: "资料", MCPSocketPath: "/tmp/none",
 		Attachments: []protocol.StagedAttachment{{Name: "表.csv", LocalPath: "/tmp/staged/表.csv"}}})
-	if got := find(events, "started", "").PermissionMode; got != domain.PermDefault {
-		t.Errorf("the owner reads that it works in %q", got)
+	if got := find(events, "started", ""); got.PermissionMode != domain.PermDefault || got.PermissionWhy != protocol.TierUnreviewed {
+		t.Errorf("the owner reads that it works in %q, %q", got.PermissionMode, got.PermissionWhy)
+	}
+	parts := map[string]string{}
+	for _, ev := range events {
+		if ev.Kind == "delta" {
+			parts[ev.Part] += ev.Text
+		}
+	}
+	if len(parts) != 2 {
+		t.Errorf("what it said before and after reads as one sentence: %q", parts)
 	}
 	if got := find(events, "message", "").Text; got != "完成" {
 		t.Errorf("answered %q", got)
@@ -127,15 +139,20 @@ echo '{"type":"result","result":"完成"}'`), "/bin/true")
 	if again := string(args); strings.Count(again, "--permission-mode ") != 2 || !strings.Contains(again, "--resume native") || strings.Count(again, "干活") != 1 || strings.Count(again, "--permission-prompt-tool") != 2 || strings.Count(again, "--add-dir /tmp/staged") != 2 {
 		t.Errorf("started with %s", again)
 	}
-	for name, req := range map[string]protocol.AdapterStartRequest{
-		"一步是它自己拦下的": {PermissionMode: domain.PermAuto, MCPSocketPath: "/tmp/none"},
-		"没有地方问本人":   {PermissionMode: domain.PermAuto},
+	const limit = `{"type":"result","subtype":"success","is_error":true,"api_error_status":429,"result":"You've hit your session limit"}`
+	asks := protocol.AdapterStartRequest{MCPSocketPath: "/tmp/none"}
+	for name, one := range map[string]struct {
+		step, last, end string
+		req             protocol.AdapterStartRequest
+		starts          int
+	}{
+		"一步是它自己拦下的": {claudeBlockedStep + claudeBlockedRest, gaveUp, done, asks, 1},
+		"没有地方问本人":   {claudeUnsureStep, gaveUp, done, protocol.AdapterStartRequest{}, 1},
+		"额度用完了":     {claudeUnsureStep, limit, done, asks, 1},
+		"第二次也没做成":   {claudeUnsureStep, gaveUp, "cat <<'EOF'\n" + claudeUnsureStep + "\n" + gaveUp + "\nEOF\nexit 1", asks, 2},
 	} {
-		step := claudeUnsureStep
-		if req.MCPSocketPath != "" {
-			step = claudeBlockedStep + claudeBlockedRest
-		}
-		a := claude(step)
+		a, req := claude(one.step, one.last, one.end), one.req
+		req.PermissionMode = domain.PermAuto
 		req.SessionID, req.UserPrompt, req.CleanEnv, req.CWD = "ses", "干活", os.Environ(), t.TempDir()
 		t.Cleanup(func() { _ = a.Close(t.Context()) })
 		if err := a.StartOrResume(t.Context(), req); err != nil {
@@ -148,6 +165,9 @@ echo '{"type":"result","result":"完成"}'`), "/bin/true")
 			if ev.Kind == "completed" || ev.Kind == "error" {
 				break
 			}
+		}
+		if args, _ := os.ReadFile(a.BinaryPath + ".args"); strings.Count(string(args), "--permission-mode ") != one.starts {
+			t.Errorf("%s：started with %s", name, args)
 		}
 	}
 }

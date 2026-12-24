@@ -592,6 +592,7 @@ if (asked === "auto" && words.includes("跑一下测试")) {
   line({ type: "assistant", message: { content: [{ type: "tool_use", id, name: "Bash", input: { command: "make test" } }] } });
   line({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, is_error: true, content: "auto-mode-classifier is temporarily unavailable" }] },
     tool_result_meta: [{ id, non_execution_kind: "automode-unavailable" }] });
+  line({ type: "assistant", message: { content: [{ type: "text", text: "没能检查，测试没有跑。" }] } });
   line({ type: "result", subtype: "error_during_execution", is_error: true, errors: ["Auto mode could not check some actions Claude tried, so they did not run: Bash (1 call)."] });
   process.exit(1);
 }
@@ -644,7 +645,7 @@ test.describe("Claude", () => {
       await say(page, "跑一下测试");
       await expect(page.getByText("启动时的档位：default，接着 36", { exact: true })).toBeVisible();
       await expect(page.locator("[data-blocked-step]")).toContainText("make test");
-      await expect(page.locator("[data-perm-note]")).toContainText("Claude 这次没能进入「自动」，现在按「询问」执行");
+      await expect(page.locator("[data-perm-note]")).toHaveText("Claude 的自动审查没有响应，这一轮改成逐条问你。你在 Claude 里放行过的步骤照样不问");
       await expect(trigger(page)).toHaveText("询问");
       await expect(page.locator("main")).not.toContainText("Auto mode could not check");
       await expect(page.locator("main")).not.toContainText("[Alex]");
