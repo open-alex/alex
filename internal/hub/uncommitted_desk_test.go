@@ -287,7 +287,7 @@ func (s *site) clears() {
 			blind = blind || c.Blind != nil
 			due = due || c.Blind != nil && c.Blind.Due(s.time().Add(10*time.Second))
 		}
-		if !blind {
+		if !blind || !s.up {
 			break
 		}
 		if s.later(10 * time.Second); due {
@@ -295,6 +295,7 @@ func (s *site) clears() {
 			s.h.tickControls(s.t.Context())
 		}
 	}
+	s.later(time.Duration(60-s.time().Second()) * time.Second) // what is held is looked at when a minute begins
 	s.settle()
 }
 

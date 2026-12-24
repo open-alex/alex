@@ -964,6 +964,17 @@ func TestTheRecordFollowsTheFiles(t *testing.T) {
 			t.Fatalf("%+v", c.Uncommitted)
 		}
 	})
+	t.Run("本人改回去，又提交了别的", func(t *testing.T) {
+		s, tid, mid, _ := half(t)
+		s.edit("login.go", "1")
+		s.edit("notes.md", "本人自己的")
+		s.commitsItself()
+		s.settle()
+		s.wants(mid, "待开始", "idle", "改动已经回到原样")
+		if told := toldIn(t, s.h, tid); strings.Contains(strings.Join(told, ""), "已经提交") {
+			t.Fatalf("说了 %q", told)
+		}
+	})
 	t.Run("本人自己提交", func(t *testing.T) {
 		s, tid, mid, _ := half(t)
 		s.commitsItself()
@@ -1198,7 +1209,7 @@ func TestACheckoutTheDeviceCannotMakeOut(t *testing.T) {
 			}
 			before = s.looks()
 			s.ticks(24 * time.Hour)
-			if n := s.looks() - before; n > 40 {
+			if n := s.looks() - before; n > 150 {
 				t.Errorf("一天里全量看了 %d 次", n)
 			}
 			s.wants(mid, "等你", "review", why)

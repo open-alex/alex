@@ -29,7 +29,7 @@ type ProjectFiles struct {
 	FoundAs map[string]string `json:"found_as,omitempty"`
 	LeftAs  map[string]string `json:"left_as,omitempty"`
 	KnownAs map[string]string `json:"known_as,omitempty"` // the same for the tree that was asked about, as long as git has it
-	Later   map[string]string `json:"later,omitempty"`    // committed since the commit that was asked about, with the job of Alex that did it if one did
+	Later   map[string]string `json:"later"`              // committed since the commit that was asked about, with the job of Alex that did it if one did. Nothing at all if git cannot say
 }
 
 // ProjectReport is what a device says of a checkout, at the end of a turn or

@@ -348,7 +348,7 @@ func (w *world) goesOn(g *aGoal, tid domain.ThreadID) {
 		w.fail("「接着做」没有交给模型：%+v", turn)
 	}
 	w.touches()
-	mine := turn.before.differs(w.now)
+	mine := within(turn.before.differs(w.now), w.site.left()) // for what an unheard one did before may be committed by now
 	w.over(turn, "done")
 	if _, held, err := heldIn(w.t.Context(), w.h, tid); err != nil {
 		w.t.Fatal(err)

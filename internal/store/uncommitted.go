@@ -51,11 +51,11 @@ type Blind struct {
 }
 
 // Due spaces out the looks that come to nothing: the longer it has been, the longer
-// to the next one, up to three quarters of an hour.
+// to the next one, up to ten minutes, for he may have put it right just now.
 func (b *Blind) Due(now time.Time) bool {
 	const tick = 10 * time.Second
 	been, step := now.Sub(b.Since), tick
-	for step < 30*time.Minute && been >= 4*step {
+	for step < 10*time.Minute && been >= 4*step {
 		step *= 2
 	}
 	return been%step < tick
@@ -141,15 +141,17 @@ func (c *MissionControl) See(node domain.NodeID, r protocol.ProjectReport) (made
 	next.Node, next.Unnamed, next.Look, next.Change = node, false, false, ch
 	next.Change.Base, next.Change.Branch, next.Change.Conflict, next.Change.DirtyStart = f.Head, f.Branch, "", false
 	next.Change.Before = cmp.Or(was.Change.Before, ch.Before)
-	next.Files = within(union(was.Files, f.Made), f.Left)
+	own := union(was.Files, f.Made)
+	next.Files = within(own, f.Left)
 	if len(next.Files) == 0 {
 		c.Uncommitted = nil
-		if f.Head != base {
+		committed := func(name string) bool { _, ok := f.Later[name]; return ok }
+		switch {
+		case f.Head != base && checked:
+			gone = "checked"
+		case f.Head != base && (f.Later == nil || len(own) == 0 || slices.ContainsFunc(own, committed)):
 			gone = "committed"
-			if checked {
-				gone = "checked"
-			}
-		} else if was.Node != "" {
+		case was.Node != "": // though something else may have been committed
 			gone = "restored"
 		}
 		return made, gone
