@@ -835,6 +835,43 @@ func TestHisSessionIsToldUntilItHears(t *testing.T) {
 			t.Fatalf("%s", cmd.LedgerBlock)
 		}
 	})
+	for how, with := range map[string]struct {
+		set  map[string]any
+		told bool
+	}{"他已换了新会话": {map[string]any{"effort": "high"}, true}, "他重新开始了": {map[string]any{"force_new_session": true}, false}} {
+		t.Run("晚到的回答，"+how, func(t *testing.T) {
+			h, mac, mini, his := begins(t, hostedRepo)
+			tid := string(his.ThreadID)
+			speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "页面有几个", "thread_id": tid, "node": "mini"}, noOwner)
+			first := mini.dispatched(1)
+			mini.ran(first, "四个")
+			rests(t, h, his.ThreadID)
+			speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "按钮在哪个文件", "thread_id": tid}, noOwner)
+			late := mini.dispatched(2)
+			mini.drop()
+			with.set["prompt"], with.set["thread_id"] = "再把边框去掉", tid
+			if w := webCall(t, h, "POST", "/api/v1/chat/send", with.set, viaLocal); w.Code != http.StatusOK {
+				t.Fatalf("%d %s", w.Code, w.Body)
+			}
+			cmd := mac.dispatched(2)
+			// It has begun, and nobody knows whether it has read what it was told.
+			mac.event(cmd.SessionID, protocol.EventSessionStarted, ending(cmd, map[string]any{"cli_session_ref": "native-new"}))
+			mac.event(cmd.SessionID, protocol.EventSessionError, ending(cmd, map[string]any{"error_class": domain.ErrProtocol, "message": "boom"}))
+			rests(t, h, his.ThreadID)
+			mini.connect(late.SessionID)
+			mini.heartbeat(late.SessionID)
+			mini.ran(late, "在 login.css")
+			next := map[string]string{"prompt": "再发一版", "thread_id": tid}
+			if e, ok := with.set["effort"].(string); ok {
+				next["effort"] = e
+			}
+			speak(t, h, "/api/v1/chat/send", next, viaLocal)
+			again := mac.dispatched(3)
+			if again.SessionID != cmd.SessionID || cmd.SessionID == his.SessionID || told(again) != with.told || strings.Contains(again.LedgerBlock, "页面有几个") {
+				t.Fatalf("%s after %s and %s\n%s", again.SessionID, cmd.SessionID, his.SessionID, again.LedgerBlock)
+			}
+		})
+	}
 }
 
 // Of many questions only the last ones are passed on, and it is said how many are

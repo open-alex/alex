@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"regexp"
 	"slices"
@@ -277,14 +278,15 @@ func (b noteBody) below(head, private string) string {
 // meanwhile tells a session that the owner comes back to what others asked in his
 // conversation since, and what they were told. It never saw that.
 func meanwhile(ctx context.Context, h *Hub, m handoff) string {
-	known := map[domain.SessionID]bool{}
 	list, heard, err := h.store.AsideSince(ctx, m.to.ID)
-	for _, id := range list {
-		known[id] = true
-	}
 	if err != nil || len(list) == 0 {
 		return ""
 	}
+	known, err := knownSessions(ctx, h, m)
+	if err != nil {
+		return ""
+	}
+	maps.DeleteFunc(known, func(id domain.SessionID, _ bool) bool { return !slices.Contains(list, id) })
 	m.heard = heard
 	rounds, err := knownRounds(ctx, h, m, known)
 	rounds = slices.DeleteFunc(rounds, func(r noteRound) bool { return r.dropped || !r.news })
