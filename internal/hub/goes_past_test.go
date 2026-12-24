@@ -546,16 +546,62 @@ func TestHisSessionIsToldUntilItHears(t *testing.T) {
 			if cmd.SessionID != his.SessionID || !told(cmd) {
 				t.Fatalf("%s, not %s: %q\n%s", cmd.SessionID, his.SessionID, cmd.UserPrompt, cmd.LedgerBlock)
 			}
-			// It works on it and is stopped. By then it knows.
+		})
+	}
+	for how, hears := range map[string]func(mac *stopDevice, cmd protocol.DispatchCommandParams){
+		"动过工具才停": func(mac *stopDevice, cmd protocol.DispatchCommandParams) {
 			mac.event(cmd.SessionID, protocol.EventToolStarted, ending(cmd, map[string]any{"id": "trn_1", "kind": "file", "tool": "Read", "target": "login.css"}))
 			mac.killed(cmd)
+		},
+		"说了半句才停": func(mac *stopDevice, cmd protocol.DispatchCommandParams) {
+			mac.event(cmd.SessionID, protocol.EventAssistantMessage, ending(cmd, map[string]any{"text": "先看一下"}))
+			mac.killed(cmd)
+		},
+		"做完了，一句没说": func(mac *stopDevice, cmd protocol.DispatchCommandParams) {
+			mac.event(cmd.SessionID, protocol.EventSessionCompleted, ending(cmd, map[string]any{}))
+		},
+	} {
+		t.Run(how, func(t *testing.T) {
+			h, mac, _, his := begins(t, hostedRepo)
+			speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "按钮在哪个文件", "thread_id": string(his.ThreadID)}, noOwner)
+			mac.ran(mac.dispatched(2), "在 login.css")
 			rests(t, h, his.ThreadID)
-			speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "再发一版", "thread_id": string(his.ThreadID)}, viaLocal)
-			if next := mac.dispatched(n + 1); next.SessionID != his.SessionID || told(next) {
-				t.Fatalf("%s, not %s, is told again\n%s", next.SessionID, his.SessionID, next.LedgerBlock)
+			for i, want := range []bool{true, false} {
+				speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "再把边框去掉", "thread_id": string(his.ThreadID)}, viaLocal)
+				cmd := mac.dispatched(3 + i)
+				if cmd.SessionID != his.SessionID || told(cmd) != want {
+					t.Fatalf("%s, not %s, is told: %v\n%s", cmd.SessionID, his.SessionID, !want, cmd.LedgerBlock)
+				}
+				hears(mac, cmd)
+				rests(t, h, his.ThreadID)
 			}
 		})
 	}
+	t.Run("晚到的回答，只补那一问", func(t *testing.T) {
+		h, mac, mini, his := begins(t, hostedRepo)
+		tid := string(his.ThreadID)
+		speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "按钮在哪个文件", "thread_id": tid, "node": "mini"}, noOwner)
+		first := mini.dispatched(1)
+		mini.ran(first, "在 login.css")
+		rests(t, h, his.ThreadID)
+		speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "那边框呢", "thread_id": tid}, noOwner)
+		late := mini.dispatched(2)
+		mini.drop()
+		speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "再把边框去掉", "thread_id": tid}, viaLocal)
+		cmd := mac.dispatched(2)
+		if late.SessionID != first.SessionID || !told(cmd) || !strings.Contains(cmd.LedgerBlock, `{"别人":"那边框呢"}`) {
+			t.Fatalf("%s after %s\n%s", late.SessionID, first.SessionID, cmd.LedgerBlock)
+		}
+		mini.connect(late.SessionID)
+		mini.heartbeat(late.SessionID)
+		mini.ran(late, "也在那里")
+		mac.ran(cmd, "去掉了")
+		rests(t, h, his.ThreadID)
+		speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "再发一版", "thread_id": tid}, viaLocal)
+		if cmd = mac.dispatched(3); told(cmd) || !strings.Contains(cmd.LedgerBlock, `{"别人":"那边框呢","助手":"也在那里"}`) {
+			t.Fatalf("%s", cmd.LedgerBlock)
+		}
+	})
 }
 
 // Of many questions only the last ones are passed on, and it is said how many are
