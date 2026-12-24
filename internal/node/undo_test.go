@@ -185,7 +185,7 @@ func TestUndoTouchesNothingWhenItCannot(t *testing.T) {
 	// Not while it is still working, nor while another conversation works there.
 	put(t, r.repo, "账单.md", "口径二\n")
 	put(t, r.repo, "new.txt", "x\n")
-	hold := "touch written; while [ ! -e go ]; do sleep .05; done; rm go written"
+	hold := "touch written; " + until("go") + "; rm go written"
 	other := func(p *protocol.DispatchCommandParams) { p.SessionID = "ses_other" }
 	for why, set := range map[string]func(*protocol.DispatchCommandParams){"别的对话正在这个目录里做事": other, "这条对话还在做": func(*protocol.DispatchCommandParams) {}} {
 		r.begin(hold, set)

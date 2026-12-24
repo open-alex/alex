@@ -79,7 +79,7 @@ func TestWhatClaudeAsksForAndWhatItIsTold(t *testing.T) {
 	t.Parallel()
 	left := filepath.Join(t.TempDir(), "left")
 	a := NewClaudeAdapter(script(t, `trap 'sleep 0.5; echo x >"`+left+`"; exit 130' INT
-echo '{"type":"system","subtype":"init","session_id":"native"}'; while :; do sleep 0.1; done`), "")
+echo '{"type":"system","subtype":"init","session_id":"native"}'; `+onAndOn+`sleep 0.1; done`), "")
 	t.Cleanup(func() { _ = a.Close(t.Context()) })
 	startTurn(t, t.Context(), a, "")
 	if ev := <-a.Events(); ev.Kind != "started" {

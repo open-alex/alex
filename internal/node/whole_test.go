@@ -110,7 +110,7 @@ func TestALookWaitsForAnUndoUnderWay(t *testing.T) {
 func TestOthersInTheSameDirectoryAreMentioned(t *testing.T) {
 	t.Parallel()
 	r, _ := newChangesRig(t)
-	r.begin("echo x > new.txt; while [ ! -e go ]; do sleep .05; done; rm go")
+	r.begin("echo x > new.txt; " + until("go") + "; rm go")
 	r.event(protocol.EventSessionStarted)
 	if err := r.d.arrive(t.Context(), "ses_other", r.repo); err != nil {
 		t.Fatal(err)
@@ -132,7 +132,7 @@ func TestChangesOfAllTurnsWhileOneRuns(t *testing.T) {
 	t.Parallel()
 	r, _ := newChangesRig(t)
 	r.turn("echo x > new.txt")
-	r.begin("echo y > now.txt; while [ ! -e go ]; do sleep .05; done; rm go now.txt")
+	r.begin("echo y > now.txt; " + until("go") + "; rm go now.txt")
 	for fileSize(r.repo+"/now.txt") == 0 {
 		if t.Context().Err() != nil {
 			t.Fatal("the turn never wrote")

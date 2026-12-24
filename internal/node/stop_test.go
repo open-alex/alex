@@ -176,7 +176,7 @@ func TestStopIsReportedOnTheTurnItEnded(t *testing.T) {
 	_, hub := connectStandIn(t, t.Context(), `echo '{"type":"system","subtype":"init","session_id":"native"}'
 if [ -e "`+first+`" ]; then echo '{"type":"result","result":"完成"}'; exit; fi
 echo x >"`+first+`"
-sh -c 'while :; do echo x >>"`+out+`"; sleep 0.05; done'`)
+sh -c '`+onAndOn+`echo x >>"`+out+`"; sleep 0.05; done'`)
 
 	hub.say("cmd_first")
 	hub.event(protocol.EventSessionStarted)
@@ -207,7 +207,7 @@ func TestDeviceProgramLeavesNothingRunning(t *testing.T) {
 	t.Parallel()
 	out := filepath.Join(t.TempDir(), "out")
 	ctx, leave := context.WithCancel(t.Context())
-	d, hub := connectStandIn(t, ctx, `trap '' INT TERM; sh -c 'while :; do echo x >>"`+out+`"; sleep 0.05; done'`)
+	d, hub := connectStandIn(t, ctx, `trap '' INT TERM; sh -c '`+onAndOn+`echo x >>"`+out+`"; sleep 0.05; done'`)
 	hub.say("cmd_running")
 	for limit := time.Now().Add(10 * time.Second); fileSize(out) == 0; time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(limit) {
@@ -233,7 +233,7 @@ func TestDeviceProgramTakesTheCheckAlong(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "out")
 	body := `package check
 import ("os/exec"; "testing")
-func TestSlow(t *testing.T) { _ = exec.Command("sh", "-c", ` + "`while :; do echo x >>\"" + out + "\"; sleep 0.05; done`" + `).Run() }
+func TestSlow(t *testing.T) { _ = exec.Command("sh", "-c", ` + "`" + onAndOn + "echo x >>\"" + out + "\"; sleep 0.05; done`" + `).Run() }
 `
 	if err := os.WriteFile(filepath.Join(repo, "slow_test.go"), []byte(body), 0o600); err != nil {
 		t.Fatal(err)

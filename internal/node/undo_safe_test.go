@@ -338,7 +338,7 @@ func TestUndoIsNotOfferedWhenAnotherWorkedThere(t *testing.T) {
 	r, git := newChangesRig(t)
 	other := func(p *protocol.DispatchCommandParams) { p.SessionID = "ses_other" }
 	hold := func(tag string) string {
-		return "echo " + tag + " > " + tag + ".txt; while [ ! -e go-" + tag + " ]; do sleep .05; done; rm go-" + tag
+		return "echo " + tag + " > " + tag + ".txt; " + until("go-"+tag) + "; rm go-" + tag
 	}
 	begun := func(tag string) {
 		soon(t, "the turn never began", func() bool { return git("ls-files", "--others", tag+".txt") != "" })
@@ -363,7 +363,7 @@ func TestUndoIsNotOfferedWhenAnotherWorkedThere(t *testing.T) {
 func TestUndoIsNotOfferedWhenOneWorkedAroundIt(t *testing.T) {
 	t.Parallel()
 	r, git := newChangesRig(t)
-	r.begin("while [ ! -e go-around ]; do sleep .05; done; rm go-around", func(p *protocol.DispatchCommandParams) {
+	r.begin(until("go-around")+"; rm go-around", func(p *protocol.DispatchCommandParams) {
 		p.SessionID, p.CWD = "ses_around", filepath.Dir(r.repo)
 	})
 	r.event(protocol.EventSessionStarted)
@@ -374,7 +374,7 @@ func TestUndoIsNotOfferedWhenOneWorkedAroundIt(t *testing.T) {
 		t.Fatalf("undid %q, refused with %q", undone, refused)
 	}
 	// One that may only read has not.
-	r.begin("while [ ! -e go-read ]; do sleep .05; done", func(p *protocol.DispatchCommandParams) {
+	r.begin(until("go-read"), func(p *protocol.DispatchCommandParams) {
 		p.SessionID, p.PermissionMode = "ses_read", domain.PermPlan
 	})
 	r.event(protocol.EventSessionStarted)
@@ -877,7 +877,7 @@ func TestUndoIsNotOfferedToEitherOfTwo(t *testing.T) {
 	}
 	bin := t.TempDir()
 	fake := fmt.Sprintf(`#!/bin/sh
-case "$GIT_INDEX_FILE $* " in */turn-index/ses_slow*' add -A '*) [ -e %[1]s/hold ] && { : > %[1]s/held; while [ -e %[1]s/hold ]; do sleep .05; done; } ;; esac
+case "$GIT_INDEX_FILE $* " in */turn-index/ses_slow*' add -A '*) [ -e %[1]s/hold ] && { : > %[1]s/held; n=0; while [ -e %[1]s/hold ] && [ $((n+=1)) -lt 4000 ]; do sleep .05; done; } ;; esac
 exec %[2]s "$@"
 `, bin, git)
 	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(fake), 0o755); err != nil { // #nosec G306 -- a program
@@ -899,7 +899,7 @@ exec %[2]s "$@"
 	}
 	t.Run("one is done before the other has begun", func(t *testing.T) {
 		r, _ := newChangesRig(t)
-		r.begin("echo first > first.txt; while [ ! -e "+bin+"/go ]; do sleep .05; done; echo more >> first.txt", as("ses_quick"))
+		r.begin("echo first > first.txt; "+until(bin+"/go")+"; echo more >> first.txt", as("ses_quick"))
 		r.event(protocol.EventSessionStarted)
 		put(t, bin, "hold", "")
 		r.begin("echo second > second.txt", as("ses_slow"))
@@ -913,12 +913,12 @@ exec %[2]s "$@"
 	})
 	t.Run("one begins while the other is looked through", func(t *testing.T) {
 		r, _ := newChangesRig(t)
-		r.begin("echo first > first.txt; while [ ! -e "+bin+"/on ]; do sleep .05; done", as("ses_slow"))
+		r.begin("echo first > first.txt; "+until(bin+"/on"), as("ses_slow"))
 		r.event(protocol.EventSessionStarted)
 		put(t, bin, "hold", "")
 		put(t, bin, "on", "")
 		held(t)
-		r.begin("echo second > second.txt; while [ ! -e "+bin+"/off ]; do sleep .05; done", as("ses_quick"))
+		r.begin("echo second > second.txt; "+until(bin+"/off"), as("ses_quick"))
 		soon(t, "the turn never wrote", written(r.repo, "second.txt"))
 		sh(t, bin, "rm hold held")
 		r.event(protocol.EventSessionCompleted)

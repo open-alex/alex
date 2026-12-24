@@ -84,7 +84,7 @@ func TestCodexHearsNothingElseWithAnApproval(t *testing.T) {
 // it hears with his refusal, and once.
 func TestClaudeHearsTheWordsWithTheRefusal(t *testing.T) {
 	t.Parallel()
-	a := NewClaudeAdapter(script(t, `echo '{"type":"system","subtype":"init","session_id":"native"}'; while :; do sleep 0.1; done`), "")
+	a := NewClaudeAdapter(script(t, `echo '{"type":"system","subtype":"init","session_id":"native"}'; `+onAndOn+`sleep 0.1; done`), "")
 	t.Cleanup(func() { _ = a.Close(context.Background()) })
 	startTurn(t, t.Context(), a, "")
 	if ev := <-a.Events(); ev.Kind != "started" {

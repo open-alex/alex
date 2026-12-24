@@ -127,7 +127,7 @@ func TestUndoKeepsWhatWasThereBeforeTheTurn(t *testing.T) {
 func TestUndoKeepsWhatTheOwnerMadeMeanwhile(t *testing.T) {
 	t.Parallel()
 	r, _ := newChangesRig(t)
-	r.begin("echo x > new.txt; while [ ! -e notes/go ]; do sleep .05; done; rm notes/go")
+	r.begin("echo x > new.txt; " + until("notes/go") + "; rm notes/go")
 	soon(t, "the turn never wrote", written(r.repo, "new.txt"))
 	sh(t, r.repo, "mkdir notes; echo 手写的 > notes/会议.md; echo 手改的 > mine.txt; : > notes/go")
 	r.event(protocol.EventSessionCompleted)

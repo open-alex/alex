@@ -29,9 +29,13 @@ func script(t *testing.T, body string) string {
 	return file
 }
 
+// onAndOn begins the loop of a program that does not end by itself. Left behind by a
+// test that was killed, it does after some minutes.
+const onAndOn = "n=0; while [ $((n+=1)) -lt 6000 ]; do "
+
 // writing is a tool that keeps touching a file for as long as it is alive.
 func writing(file string) string {
-	return `while :; do echo x >>"` + file + `"; sleep 0.05; done`
+	return onAndOn + `echo x >>"` + file + `"; sleep 0.05; done`
 }
 
 // standIn replaces one real executor. A fresh turn runs work and ends when work
@@ -222,7 +226,7 @@ func TestStopTellsLateProcessesFromDetachedOnes(t *testing.T) {
 	service, pid, late := filepath.Join(dir, "service"), filepath.Join(dir, "pid"), filepath.Join(dir, "late")
 	a := standIn(t, "cc", inOwnGroup(t, `trap '(`+writing(late)+`) & exit' INT
 (nohup sh -c 'echo $$ >"`+pid+`"; `+writing(service)+`' >/dev/null 2>&1 &)
-while :; do sleep 0.05; done`), "")
+`+onAndOn+`sleep 0.05; done`), "")
 	killLater(t, pid)
 	startTurn(t, t.Context(), a, "")
 	waitWriting(t, service)
@@ -288,7 +292,7 @@ func TestStopLeavesDetachedServicesAlone(t *testing.T) {
 			// The first turn starts the service and is done, later ones work until stopped.
 			a := standIn(t, name, `if [ ! -e "`+pid+`" ]; then
 	(nohup sh -c 'echo $$ >"`+pid+`"; `+writing(service)+`' >/dev/null &)
-	while [ ! -s "`+pid+`" ]; do sleep 0.01; done
+	n=0; while [ ! -s "`+pid+`" ] && [ $((n+=1)) -lt 6000 ]; do sleep 0.01; done
 	echo '`+answer+`'; exit
 fi
 sh -c '`+writing(file)+`'`, "")
@@ -477,7 +481,7 @@ func TestStopCodexThatNoLongerListens(t *testing.T) {
 	t.Parallel()
 	a := NewCodexAdapter(script(t, `read -r init; read -r thread; echo '{"id":2,"result":{"thread":{"id":"native"}}}'
 read -r turn; echo '{"method":"turn/started","params":{"turn":{"id":"tu"}}}'
-while :; do sleep 0.05; done`), "")
+`+onAndOn+`sleep 0.05; done`), "")
 	t.Cleanup(func() { _ = a.Close(context.Background()) })
 	startTurn(t, t.Context(), a, "")
 	time.Sleep(300 * time.Millisecond)
