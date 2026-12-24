@@ -45,6 +45,7 @@ type Progress struct {
 	Waiting     []ProgressItem `json:"waiting"`
 	Done        []ProgressItem `json:"done"`
 	Recent      []ProgressItem `json:"recent"`
+	EndedToday  int            `json:"-"` // conversations, however many of them Recent has
 }
 
 func (h *Hub) progress(ctx context.Context) (Progress, error) {
@@ -277,6 +278,9 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 			r.Detail = say.T("未关联事项 · %s", unresolvedReason(t.Status))
 			p.Owner = append(p.Owner, r)
 		case "completed", "failed", "interrupted":
+			if y, m, d := h.now().Local().Date(); !t.UpdatedAt.Before(time.Date(y, m, d, 0, 0, 0, 0, time.Local)) {
+				p.EndedToday++
+			}
 			if len(p.Recent) < 15 {
 				r.Detail = map[string]string{"completed": say.T("已结束"), "failed": say.T("失败"), "interrupted": say.T("已停止")}[t.Status]
 				p.Recent = append(p.Recent, r)
@@ -360,8 +364,13 @@ func (p Progress) summaryText(web bool) string {
 		} else {
 			text.WriteString(say.T("也没有在等你的。\n\n"))
 		}
+	} else if len(p.Owner) == 0 {
+		text.WriteString(say.T("没有在等你的。\n\n"))
 	}
 	for lane, v := range lanes {
+		if len(v.items) == 0 {
+			continue
+		}
 		fmt.Fprintf(&text, "**%s · %d**", v.label, len(v.items))
 		if more := len(v.items) - shown[lane]; more > 0 {
 			if web {
@@ -426,8 +435,18 @@ func (p Progress) summaryText(web bool) string {
 		remaining--
 	}
 	if remaining > 0 && len(p.Recent) > 0 {
-		rows := p.Recent[:min(remaining, 3, len(p.Recent))]
-		text.WriteString(say.T("最近结束的对话 · %d 条\n", len(rows)))
+		rows, label, all := p.Recent, say.T("最近结束的对话"), len(p.Recent)
+		if p.EndedToday > 0 {
+			rows, label, all = rows[:min(p.EndedToday, len(rows))], say.T("今天结束的对话"), p.EndedToday
+		}
+		rows = rows[:min(remaining, len(rows))]
+		fmt.Fprintf(&text, "**%s · %d**", label, all)
+		if more := all - len(rows); more > 0 && web {
+			text.WriteString(say.T(" · [另有 %d 条，查看全部](/c)", more))
+		} else if more > 0 {
+			text.WriteString(say.T(" · 另有 %d 条，可在对话页查看", more))
+		}
+		text.WriteByte('\n')
 		for _, r := range rows {
 			fmt.Fprintf(&text, "- %s · %s\n", plainLabel(r.Title, 55), plainLabel(r.Detail, 80))
 		}

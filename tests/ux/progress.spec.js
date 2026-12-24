@@ -390,9 +390,7 @@ for (const width of [1440, 390]) {
       await button(page, "发送").click();
       const block = page.locator("[data-route-banner]");
       await expect(block.locator("strong")).toHaveText([
-        "正在做 · 0",
         "等你 · 5",
-        "等条件 · 0",
         "刚完成 · 3",
       ]);
       const full = block.locator('a[href="/progress?show=done"]');
