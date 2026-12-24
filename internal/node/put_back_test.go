@@ -137,6 +137,7 @@ func TestPutBackOfOneThingInThePlaceOfAnother(t *testing.T) {
 		left              []string
 	}{
 		"a file becomes a directory":       {turn: "rm draft.txt; mkdir -p draft.txt/deep; echo in > draft.txt/a; echo in > draft.txt/deep/b"},
+		"one that he had taken away":       {first: "rm mine.txt", turn: "mkdir mine.txt; echo in > mine.txt/a"},
 		"a directory becomes a file":       {first: "mkdir -p lib/deep; echo a > lib/a; echo b > lib/deep/b; chmod 700 lib", turn: "rm -r lib; echo one > lib"},
 		"a link becomes a directory":       {first: "mkdir real; echo r > real/f; ln -s real linkdir", turn: "rm linkdir; mkdir linkdir; echo q > linkdir/f"},
 		"a link to elsewhere does":         {first: "ln -s \"$OUT\" outside", turn: "rm outside; mkdir outside; echo x > outside/f"},

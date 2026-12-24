@@ -94,6 +94,10 @@ git update-index --cacheinfo 100644,$(echo work | git hash-object -w --stdin),fa
 			first: more, own: have + "rm far/gone; mv far/moved far/moved2; rm far/two; mkdir far/two; echo a > far/two/a; echo work > far/plan.md; git add --sparse far; echo more >> far/plan.md", repo: all,
 			files: []string{"far/gone", "far/moved", "far/moved2", "far/plan.md", "far/two", "far/two/a"}, less: []string{"far/gone", "far/moved（改名为 far/moved2）", "far/two"}, older: true,
 		},
+		"he has it, and Git has not noticed": {
+			first: farOut + "git checkout -q --ignore-skip-worktree-bits HEAD -- far; ", own: "rm far/plan.md; mv far/two far/2",
+			files: []string{"far/2", "far/plan.md", "far/two"}, less: []string{"far/plan.md", "far/two（改名为 far/2）"},
+		},
 		"all of it removed":                {own: have + "echo y > in/y; rm -r far", files: []string{"in/y"}, stays: named(leftOut, "far/plan.md", "far/two"), mine: all, then: []string{"far/plan.md", "far/two"}},
 		"a file in the place of all":       {own: "echo x > far", files: []string{"far"}, stays: named(leftOut, "far/plan.md", "far/two")},
 		"in the place of what he has":      {own: "echo x > far", repo: all, files: []string{"far", "far/plan.md", "far/two"}, less: []string{"far/plan.md", "far/two"}},
@@ -128,6 +132,11 @@ git update-index --cacheinfo 100644,$(echo work | git hash-object -w --stdin),fa
 					}
 				}
 				wantOnly(t, want, before, files(t, o.RepoRoot), c.files)
+				for _, name := range c.files {
+					if _, there := want[name]; !there { // Git takes it for gone as well, and not for one that was never there
+						o.repo("! git ls-files -t -- " + name + " | grep '^S'")
+					}
+				}
 				if c.then == nil {
 					return
 				}
@@ -207,6 +216,7 @@ func TestUndoOutsideOfASparseCheckout(t *testing.T) {
 		"Git tidies it away":                 {mine: edited, script: "rm -rf far; git sparse-checkout reapply", changes: []string{"deleted far/plan.md +0 -1"}},
 		"one that was not there is edited":   {mine: "true", script: "mkdir far; echo work > far/plan.md", changes: []string{"modified far/plan.md +1 -1"}, brings: []string{"far/plan.md"}},
 		"all is checked out, and one edited": {mine: "true", script: "git sparse-checkout disable; echo work > far/plan.md", changes: []string{"modified far/plan.md +1 -1"}, brings: []string{"far/plan.md", "far/two"}},
+		"all is checked out, and one gone":   {mine: "true", script: "git sparse-checkout disable; rm far/two", changes: []string{"deleted far/two +0 -1"}, brings: []string{"far/plan.md", "far/two"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -267,6 +277,11 @@ func TestPutBackNamesWhatGitTellsOfBesides(t *testing.T) {
 		o.own("echo x > x")
 		late := filepath.Join(o.WorktreePath, "late.txt")
 		anotherGit(t, `case " $* " in *" -C `+o.WorktreePath+` "*" status --porcelain "*) [ -e '`+late+`' ] || echo late > '`+late+`' ;; esac`)
+		diff, err := DiffWorktree(t.Context(), o.WorktreeRecord)
+		if err != nil || !slices.Equal(diff.Clash, []string{"late.txt"}) || diff.Why["late.txt"] != reasons[unaccounted] {
+			t.Fatalf("%+v, %v", diff, err)
+		}
+		sh(t, o.WorktreePath, "rm late.txt")
 		res, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, "")
 		if err != nil || res.Cleaned || !slices.Equal(res.Left, []string{"late.txt"}) || res.Why["late.txt"] != reasons[unaccounted] || !slices.Equal(res.Files, []string{"x"}) {
 			t.Fatalf("%+v, %v", res, err)

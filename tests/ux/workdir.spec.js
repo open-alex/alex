@@ -96,7 +96,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       const path = list.getByLabel("自定义 Workdir 路径");
       await expect(path).toHaveValue("");
       await expect(path).toHaveAttribute("placeholder", "默认目录 " + usual);
-      await expect(list.getByRole("button", { name: "默认目录" })).toHaveText("默认目录");
+      await expect(list.getByRole("button", { name: "默认目录" })).toHaveText("默认目录 " + usual);
       expect((await list.innerText()).split(/\s+/)).not.toContain(".");
       await capture(page, "usual-directory");
       // Enter on what was not changed changes nothing.

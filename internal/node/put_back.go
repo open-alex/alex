@@ -266,9 +266,12 @@ func (s *standing) passedOver(ctx context.Context, here reading) (names []string
 				return nil, err
 			}
 		}
-		is, _, _, err := at(filepath.Join(s.own.root, name), s.start)
+		is, _, info, err := at(filepath.Join(s.own.root, name), s.start)
 		if err != nil && !absent(err) {
 			return nil, err
+		}
+		if info != nil && info.IsDir() && first[name].Mode != gitlink { // no file, and Git tells of those in it
+			is = entry{}
 		}
 		if was := first[name]; is.Blob != was.Blob && defaultModes[is.Mode] != 0 { // as Git takes it
 			if is.Blob, err = s.own.run(ctx, "hash-object", "--", name); err != nil {
@@ -1048,6 +1051,18 @@ func (u *undo) save() error {
 func (rec WorktreeRecord) bring(ctx context.Context, s *standing) (aside string, err error) {
 	dir, err := gitDir{root: rec.RepoRoot}.putBacks(ctx)
 	if err != nil {
+		return "", err
+	}
+	// Of a file that is there although it is not to be checked out, Git would never say
+	// that it is gone. It gives up the mark by itself once it comes across the file.
+	var leave []string
+	for _, p := range s.pieces {
+		name := cmp.Or(p.from, p.Path)
+		if _, away := s.away[name]; away && p.leaves() {
+			leave = append(leave, name)
+		}
+	}
+	if err := (gitDir{root: rec.RepoRoot}).mark(ctx, leave, "--no-skip-worktree"); err != nil {
 		return "", err
 	}
 	ended, err := rec.note(ctx)

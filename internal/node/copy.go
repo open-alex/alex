@@ -271,7 +271,9 @@ func (g gitDir) with(ctx context.Context, tree string, changes []Change, side fu
 	}
 	var gone, there bytes.Buffer
 	for _, c := range changes {
-		if e := side(c); e.Blob == "" {
+		if e := side(c); c.Was.Blob+c.Is.Blob == "" {
+			continue // nobody knows what became of it
+		} else if e.Blob == "" {
 			_, _ = fmt.Fprintf(&gone, "0 %s\t%s\x00", strings.Repeat("0", len(c.Was.Blob+c.Is.Blob)), c.Path)
 		} else {
 			_, _ = fmt.Fprintf(&there, "%s %s\t%s\x00", e.Mode, e.Blob, c.Path)

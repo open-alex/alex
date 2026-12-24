@@ -181,11 +181,12 @@ func TestPutBackLosesNothing(t *testing.T) {
 				before, since, theirs := all(), look(t, repo), look(t, own)
 				removed := removals(t, own)
 				at, what := 1+owner.IntN(12), owner.IntN(6)
-				meddled := false
+				meddled, allIn := false, false
 				d.onUndo = func(step string, i int) error {
 					if at--; at != 0 {
 						return nil
 					}
+					allIn = step == "compare" // and there is nothing to go back to
 					did = append(did, fmt.Sprintf("at %s %d", step, i))
 					switch what {
 					case 0:
@@ -239,7 +240,7 @@ func TestPutBackLosesNothing(t *testing.T) {
 					before, d = all(), start()
 					did = append(did, fmt.Sprintf("the device is back: %v", d.settleUndos(t.Context())))
 					wantHeld(t, before, all())
-					if !meddled && isDir(own) {
+					if !meddled && !allIn && isDir(own) {
 						wantOnly(t, nil, since, look(t, repo), nil)
 					}
 				case err != nil && !meddled:
