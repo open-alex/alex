@@ -648,6 +648,10 @@ msgstr "「{0}」不再列在这里"
 msgid "「{0}」已创建并接入"
 msgstr "「{0}」已创建并接入"
 
+#: src/components/OwnerAsk.tsx
+msgid "「{there}」刚才已经交到了，没有再说一遍。"
+msgstr "「{there}」刚才已经交到了，没有再说一遍。"
+
 #: src/pages/ChannelsPage.tsx
 msgid "「发送测试消息」将向绑定的 Owner OpenID 发送一张 Schema 2.0 测试卡片。"
 msgstr "「发送测试消息」将向绑定的 Owner OpenID 发送一张 Schema 2.0 测试卡片。"
@@ -961,6 +965,10 @@ msgstr "一次性令牌"
 msgid "一键扫码接入"
 msgstr "一键扫码接入"
 
+#: src/pages/OverviewPage.tsx
+msgid "上一句还在安排，安排好再发这句。"
+msgstr "上一句还在安排，安排好再发这句。"
+
 #: src/components/ProjectDirectoryBrowser.tsx
 msgid "上一级"
 msgstr "上一级"
@@ -1104,6 +1112,10 @@ msgstr "不填的话机器人谁都不理。不知道编号就先保存，再私
 #: src/pages/CapabilityList.tsx
 msgid "不支持"
 msgstr "不支持"
+
+#: src/components/Unheard.tsx
+msgid "不管它了"
+msgstr "不管它了"
 
 #: src/components/chat/WorkdirPicker.tsx
 msgid "不绑定也可直接对话、查状态或做摘要。"
@@ -1264,7 +1276,7 @@ msgstr "交接来源"
 msgid "交接清单 · 最新进度"
 msgstr "交接清单 · 最新进度"
 
-#: src/components/OwnerList.tsx
+#: src/components/OwnerAsk.tsx
 msgid "交给原事项"
 msgstr "交给原事项"
 
@@ -1393,7 +1405,7 @@ msgstr "从对话中关联"
 msgid "从已有主机拷贝"
 msgstr "从已有主机拷贝"
 
-#: src/components/OwnerList.tsx
+#: src/components/OwnerAsk.tsx
 msgid "从现在开始计算。期间如果条件满足，会自动继续。"
 msgstr "从现在开始计算。期间如果条件满足，会自动继续。"
 
@@ -1510,16 +1522,15 @@ msgstr "低 (low)"
 msgid "你写的完成标准"
 msgstr "你写的完成标准"
 
-#: src/components/OwnerList.tsx
+#: src/components/OwnerAsk.tsx
 msgid "你写的时候这件事已经不在等你了。"
 msgstr "你写的时候这件事已经不在等你了。"
 
-#. placeholder {0}: live.detail
-#: src/components/OwnerList.tsx
-msgid "你写的时候这件事有了变化：{0}"
-msgstr "你写的时候这件事有了变化：{0}"
+#: src/components/OwnerAsk.tsx
+msgid "你写的时候这件事有了变化。"
+msgstr "你写的时候这件事有了变化。"
 
-#: src/components/OwnerList.tsx
+#: src/components/OwnerAsk.tsx
 msgid "你希望怎么做"
 msgstr "你希望怎么做"
 
@@ -1615,7 +1626,7 @@ msgstr "例如，复测上次失败的一步，给出结果和证据。"
 msgid "例如，换设备后能接着上轮回答"
 msgstr "例如，换设备后能接着上轮回答"
 
-#: src/components/OwnerList.tsx
+#: src/components/OwnerAsk.tsx
 msgid "例如，改用已发布的版本核对，先把差异告诉我。"
 msgstr "例如，改用已发布的版本核对，先把差异告诉我。"
 
@@ -2089,6 +2100,10 @@ msgstr "内部"
 msgid "内部操作"
 msgstr "内部操作"
 
+#: src/components/Unheard.tsx
+msgid "再发一次"
+msgstr "再发一次"
+
 #: src/pages/KnowledgePatrol.tsx
 msgid "再次确认"
 msgstr "再次确认"
@@ -2100,6 +2115,10 @@ msgstr "再等多久"
 #: src/pages/AutomationsPage.tsx
 msgid "最强推理"
 msgstr "最强推理"
+
+#: src/components/OwnerAsk.tsx
+msgid "最新的回答"
+msgstr "最新的回答"
 
 #: src/pages/ProfileSources.tsx
 msgid "最近 {n} 天"
@@ -2190,7 +2209,7 @@ msgstr "分类器"
 msgid "分类器: {classifier}"
 msgstr "分类器: {classifier}"
 
-#: src/components/OwnerList.tsx
+#: src/components/OwnerAsk.tsx
 msgid "分钟"
 msgstr "分钟"
 
@@ -2444,7 +2463,7 @@ msgstr "北京时间"
 msgid "协作"
 msgstr "协作"
 
-#: src/components/OwnerList.tsx
+#: src/components/OwnerAsk.tsx
 msgid "单位"
 msgstr "单位"
 
@@ -2594,7 +2613,7 @@ msgstr "发送消息"
 msgid "取消"
 msgstr "取消"
 
-#: src/components/OwnerList.tsx
+#: src/components/OwnerAsk.tsx
 msgid "取消后不会在条件满足时自动开始，已有工作和记录会保留。"
 msgstr "取消后不会在条件满足时自动开始，已有工作和记录会保留。"
 
@@ -2792,6 +2811,10 @@ msgstr "名称和别名"
 msgid "后天"
 msgstr "后天"
 
+#: src/components/OwnerAsk.tsx
+msgid "后来又交代了"
+msgstr "后来又交代了"
+
 #: src/components/WaitContext.tsx
 msgid "后续工作"
 msgstr "后续工作"
@@ -2967,6 +2990,10 @@ msgstr "在原对话中执行"
 msgid "在哪些群里回答"
 msgstr "在哪些群里回答"
 
+#: src/pages/OverviewPage.tsx
+msgid "在想这句放哪儿"
+msgstr "在想这句放哪儿"
+
 #: src/pages/ProjectsPage.tsx
 msgid "在所选设备上读取文件夹名称。保存前会检查路径，不复制文件或修改权限。"
 msgstr "在所选设备上读取文件夹名称。保存前会检查路径，不复制文件或修改权限。"
@@ -3126,7 +3153,7 @@ msgstr "多"
 msgid "多层模型档位"
 msgstr "多层模型档位"
 
-#: src/components/OwnerList.tsx
+#: src/components/OwnerAsk.tsx
 msgid "天"
 msgstr "天"
 
@@ -3140,6 +3167,10 @@ msgstr "失败"
 #: src/components/models/ClassifierPanel.tsx
 msgid "存下并试一下"
 msgstr "存下并试一下"
+
+#: src/components/OwnerAsk.tsx
+msgid "它正在接着做，这句先交不出去。等它再问你，或者到对话里说。"
+msgstr "它正在接着做，这句先交不出去。等它再问你，或者到对话里说。"
 
 #: src/pages/FeishuAccess.tsx
 msgid "它答了你，这条提示就会消失。"
@@ -3296,7 +3327,7 @@ msgstr "导航"
 msgid "将从 Hub 移除该设备记录与熔断状态；若需重新接入需重新生成配对命令。"
 msgstr "将从 Hub 移除该设备记录与熔断状态；若需重新接入需重新生成配对命令。"
 
-#: src/components/OwnerList.tsx
+#: src/components/OwnerAsk.tsx
 msgid "将原样交给这个事项，替代未触发的等待。"
 msgstr "将原样交给这个事项，替代未触发的等待。"
 
@@ -3324,7 +3355,7 @@ msgstr "将自动申请哪些最小权限与事件？"
 msgid "将这段对话归入一个已有事项，或转为新事项。关联不会启动执行。"
 msgstr "将这段对话归入一个已有事项，或转为新事项。关联不会启动执行。"
 
-#: src/components/OwnerList.tsx
+#: src/components/OwnerAsk.tsx
 msgid "小时"
 msgstr "小时"
 
@@ -3498,7 +3529,7 @@ msgstr "已交代，正在等条件"
 msgid "已交代，没做完"
 msgstr "已交代，没做完"
 
-#: src/components/OwnerList.tsx
+#: src/components/OwnerAsk.tsx
 msgid "已交给原事项"
 msgstr "已交给原事项"
 
@@ -3601,10 +3632,6 @@ msgstr "已刷新 {ok}/{total} 台在线设备目录"
 msgid "已加密存于 Vault（留空保持不变）"
 msgstr "已加密存于 Vault（留空保持不变）"
 
-#: src/pages/OverviewPage.tsx
-msgid "已发出，正在安排"
-msgstr "已发出，正在安排"
-
 #: src/components/WaitContext.tsx
 msgid "已取消"
 msgstr "已取消"
@@ -3706,7 +3733,7 @@ msgstr "已导入 {0} 个项目。已关联的仓库已跳过。"
 msgid "已延后至 {0}"
 msgstr "已延后至 {0}"
 
-#: src/components/OwnerList.tsx
+#: src/components/OwnerAsk.tsx
 msgid "已延长等待"
 msgstr "已延长等待"
 
@@ -4475,6 +4502,7 @@ msgstr "打开后，群里别人的提问会在你本人的命令行环境里跑
 msgid "打开完整搜索目录"
 msgstr "打开完整搜索目录"
 
+#: src/components/OwnerAsk.tsx
 #: src/components/OwnerList.tsx
 #: src/pages/ProgressPage.tsx
 msgid "打开对话"
@@ -5385,7 +5413,7 @@ msgstr "日常主力"
 msgid "日常主力 (workhorse)"
 msgstr "日常主力 (workhorse)"
 
-#: src/components/OwnerList.tsx
+#: src/components/OwnerAsk.tsx
 msgid "时长"
 msgstr "时长"
 
@@ -6265,6 +6293,10 @@ msgstr "模式：{0} · 外部文本自动随机 nonce 包裹"
 msgid "次操作"
 msgstr "次操作"
 
+#: src/pages/OverviewPage.tsx
+msgid "正在交出去"
+msgstr "正在交出去"
+
 #: src/pages/KnowledgePage.tsx
 msgid "正在使用"
 msgstr "正在使用"
@@ -6670,6 +6702,10 @@ msgstr "没有提交号，看不出和 Alex 是不是同一版"
 msgid "没有改动文件。"
 msgstr "没有改动文件。"
 
+#: src/components/OwnerAsk.tsx
+msgid "没有新的话，只是进度更新过。"
+msgstr "没有新的话，只是进度更新过。"
+
 #: src/components/OwnerList.tsx
 msgid "没有新进展 · 请决定再等多久或直接干预"
 msgstr "没有新进展 · 请决定再等多久或直接干预"
@@ -6706,6 +6742,18 @@ msgstr "没有连上 Alex，请稍后再试"
 #: src/pages/ProgressPage.tsx
 msgid "没有需要你决定的事"
 msgstr "没有需要你决定的事"
+
+#: src/components/Unheard.tsx
+msgid "没等到回音，不知道送到没有"
+msgstr "没等到回音，不知道送到没有"
+
+#: src/components/OwnerAsk.tsx
+msgid "没等到回音，还不知道交到没有。再按一次还是这一句，不会说两遍。"
+msgstr "没等到回音，还不知道交到没有。再按一次还是这一句，不会说两遍。"
+
+#: src/api/client.ts
+msgid "没等到回音，还不知道送到没有。再按一次发送还是这一句，不会做两遍。"
+msgstr "没等到回音，还不知道送到没有。再按一次发送还是这一句，不会做两遍。"
 
 #: src/components/models/ClassifierPanel.tsx
 msgid "没认出引用的是哪件"
@@ -6819,6 +6867,10 @@ msgstr "添加附件"
 #: src/pages/ChatPage.tsx
 msgid "添加附件（支持拖拽与粘贴截图）"
 msgstr "添加附件（支持拖拽与粘贴截图）"
+
+#: src/components/OwnerList.tsx
+msgid "清单刚变过，这一下没算，请再按一次"
+msgstr "清单刚变过，这一下没算，请再按一次"
 
 #: src/pages/RepositoryScanDialog.tsx
 msgid "清单已更新，项目关联保持不变。"
@@ -6974,6 +7026,10 @@ msgstr "独立应用使用指定角色和只读会话。群聊须在允许列表
 #: src/pages/AutomationsPage.tsx
 msgid "独立把关"
 msgstr "独立把关"
+
+#: src/components/OwnerAsk.tsx
+msgid "现在"
+msgstr "现在"
 
 #: src/pages/OverviewPage.tsx
 msgid "现在的进度"
@@ -7139,6 +7195,10 @@ msgstr "相关对话"
 msgid "看全部进度"
 msgstr "看全部进度"
 
+#: src/components/OwnerAsk.tsx
+msgid "看过以后再按一次，这句就交给现在这一版。"
+msgstr "看过以后再按一次，这句就交给现在这一版。"
+
 #: src/components/models/CapabilitiesMatrixCard.tsx
 msgid "真实展示各执行器对规范权限模式与推理强度的原生映射；不支持的组合如实标注降级。"
 msgstr "真实展示各执行器对规范权限模式与推理强度的原生映射；不支持的组合如实标注降级。"
@@ -7201,7 +7261,7 @@ msgstr "确认加入画像"
 msgid "确认发起分析"
 msgstr "确认发起分析"
 
-#: src/components/OwnerList.tsx
+#: src/components/OwnerAsk.tsx
 msgid "确认取消等待"
 msgstr "确认取消等待"
 
@@ -7231,7 +7291,7 @@ msgstr "确认启用"
 msgid "确认并更新档案"
 msgstr "确认并更新档案"
 
-#: src/components/OwnerList.tsx
+#: src/components/OwnerAsk.tsx
 msgid "确认延长"
 msgstr "确认延长"
 
@@ -8117,6 +8177,7 @@ msgstr "请在当前事项的原工作区复验上一次未通过的检查，回
 msgid "请填写其他机器可访问的 Hub 地址："
 msgstr "请填写其他机器可访问的 Hub 地址："
 
+#: src/components/Unheard.tsx
 #: src/pages/ChatPage.tsx
 msgid "请查看附件内容并给出分析。"
 msgstr "请查看附件内容并给出分析。"
@@ -8447,7 +8508,7 @@ msgstr "近期会话"
 msgid "近期关注"
 msgstr "近期关注"
 
-#: src/components/OwnerList.tsx
+#: src/components/OwnerAsk.tsx
 #: src/pages/ChannelsPage.tsx
 msgid "返回"
 msgstr "返回"
@@ -8541,6 +8602,14 @@ msgstr "这件事等你决定"
 #: src/pages/FeishuAccess.tsx
 msgid "这句是你说的就点「这是我」，以后只听这个账号的。不是你说的别点，自己再私聊一句，{0}"
 msgstr "这句是你说的就点「这是我」，以后只听这个账号的。不是你说的别点，自己再私聊一句，{0}"
+
+#: src/components/OwnerAsk.tsx
+msgid "这句没有交出去，这件事先有了变化。"
+msgstr "这句没有交出去，这件事先有了变化。"
+
+#: src/components/OwnerAsk.tsx
+msgid "这句没有地方交了，想接着说就到对话里说。"
+msgstr "这句没有地方交了，想接着说就到对话里说。"
 
 #: src/components/chat/MoveMessage.tsx
 msgid "这句话该去哪儿"

@@ -9,6 +9,7 @@ const boxes = [
 ];
 const HINT = "回车发送，Shift+回车换行";
 const FAILED = "没有连上 Alex，请检查网络后再试";
+const UNHEARD = "没等到回音，还不知道送到没有。再按一次发送还是这一句，不会做两遍。";
 const SEND = /\/api\/v1\/(chat|intake)\/send$/;
 const box = (page) => page.locator("main textarea:visible");
 const button = (page, name) => page.getByRole("button", { name, exact: true });
@@ -146,7 +147,7 @@ for (const { name, path, sendName } of boxes) {
     expect(prompts).toEqual(["只说一次", "双击也一样"]);
   });
 
-  test(name + "断网时按了发送再刷新，字还在；已经送到的，刷新后不再留在输入框里", async ({ page }) => {
+  test(name + "断网时按了发送再刷新，字还在；送到了没等到回音的也在，再发还是那一句，只做一次", async ({ page, request }) => {
     const prompts = sends(page);
     await page.goto(path);
     await box(page).fill("别弄丢我");
@@ -166,11 +167,19 @@ for (const { name, path, sendName } of boxes) {
     await box(page).press("Enter");
     await expect.poll(() => Boolean(arrived)).toBe(true);
     expect((await arrived).ok()).toBe(true);
-    await expect(box(page)).toHaveValue("别弄丢我");
+    // 首页的话还没着落时写在输入框上面。
+    if (path === "/") await expect(page.locator("[data-sending]")).toContainText("别弄丢我");
+    else await expect(box(page)).toHaveValue("别弄丢我");
     await page.reload();
-    await expect(box(page)).toBeEnabled();
+    await expect(box(page)).toHaveValue("别弄丢我");
+    await expect(page.locator("main").getByRole("alert")).toHaveText(UNHEARD);
+    await expect(button(page, sendName)).toBeEnabled();
+    await box(page).press("Enter");
+    await replied(page, "别弄丢我");
+    await go(page, path);
     await expect(box(page)).toHaveValue("");
-    expect(prompts).toEqual(["别弄丢我"]);
+    expect(prompts).toEqual(["别弄丢我", "别弄丢我"]);
+    expect(await titles(request)).toEqual(["别弄丢我"]);
   });
 
   test(name + "手机触屏上回车换行，靠按钮发送", async ({ browser, baseURL }) => {
@@ -241,7 +250,34 @@ test("发送还没返回就离开这一页，回来不会再看到已经发出�
   await expect(box(page)).toHaveValue("");
 });
 
-test("首页还在挑哪条对话接着做，就刷新了页面，话照样送到，只做一次", async ({ page, request }) => {
+test("对话里的话送到了，没等到回音就刷新，读到对话里有它，就从输入框里收走", async ({ page, request }) => {
+  const id = await start(request, "第一组");
+  await page.goto("/c/" + id);
+  await expect(answer(page, "第一组")).toBeVisible();
+  await page.route(SEND, (r) => r.abort("connectionreset"), { times: 1 });
+  await box(page).fill("没有送到");
+  await box(page).press("Enter");
+  await expect(page.getByText(FAILED)).toBeVisible();
+  await page.reload();
+  await expect(answer(page, "第一组")).toBeVisible();
+  await expect(box(page)).toHaveValue("没有送到");
+  await expect(page.locator("main").getByRole("alert")).toHaveText(UNHEARD);
+  await page.route(SEND, async (r) => { await r.fetch(); }, { times: 1 });
+  await box(page).fill("已经送到");
+  await box(page).press("Enter");
+  await expect(answer(page, "已经送到")).toBeVisible();
+  await expect(page.locator("[data-unheard]")).toHaveCount(0);
+  await page.reload();
+  await expect(answer(page, "已经送到")).toBeVisible();
+  await expect(box(page)).toHaveValue("");
+  await expect(page.locator("[data-unheard]")).toContainText("「没有送到」没等到回音，不知道送到没有");
+  await capture(page, "unheard-chat");
+  await button(page, "不管它了").click();
+  await expect(page.locator("[data-unheard]")).toHaveCount(0);
+  await expect(page.locator("main").getByRole("alert")).toHaveCount(0);
+});
+
+test("首页还在挑哪条对话接着做，就刷新了页面，话照样送到，字也还在，再发只做一次", async ({ page, request }) => {
   let asked = 0;
   const slow = http.createServer((_, res) => {
     asked++;
@@ -259,9 +295,14 @@ test("首页还在挑哪条对话接着做，就刷新了页面，话照样送�
     await box(page).press("Enter");
     await expect.poll(() => asked).toBe(1);
     await page.reload();
-    await expect(box(page)).toBeEnabled();
-    await expect(box(page)).toHaveValue("");
+    // 还不知道送到没有，字先留着，再发还是那一句。
+    await expect(box(page)).toHaveValue("刚发就刷新");
+    await expect(page.locator("main").getByRole("alert")).toHaveText(UNHEARD);
     await expect.poll(() => titles(request)).toEqual(["刚发就刷新"]);
+    await box(page).press("Enter");
+    await expect(page.locator("[data-route-banner]")).toContainText("刚发就刷新");
+    await expect(box(page)).toHaveValue("");
+    expect(await titles(request)).toEqual(["刚发就刷新"]);
     await page.locator('main a[href^="/c/thr_"]').filter({ hasText: "刚发就刷新" }).click();
     await expect(answer(page, "刚发就刷新")).toBeVisible();
   } finally {

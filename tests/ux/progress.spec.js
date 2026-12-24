@@ -410,6 +410,22 @@ for (const width of [1440, 390]) {
 
 const banner = (page) => page.locator("[data-route-banner]");
 const box = (page) => page.locator("main textarea:visible");
+/** 输入框上方那一行：发出去、还没有下文的那句。 */
+const going = (page) => page.locator("[data-sending]");
+const UNHEARD = "没等到回音，还不知道送到没有。再按一次发送还是这一句，不会做两遍。";
+/** 从导航切到事项页，再切回首页。 */
+const away = async (page) => {
+  const nav = page.locator("nav:visible, aside:visible");
+  await nav.getByRole("link", { name: "事项", exact: true }).click();
+  await expect(page).toHaveURL("/progress");
+  await nav.getByRole("link", { name: "总台", exact: true }).click();
+};
+/** Alex 实际收到这句几次。 */
+const said = async (request, words) => {
+  const { threads } = await (await request.get("/api/v1/threads", { headers })).json();
+  const all = await Promise.all((threads ?? []).map(async ({ ID }) => (await (await request.get("/api/v1/threads/" + ID, { headers })).json()).messages ?? []));
+  return all.flat().filter((m) => m.SenderType === "user" && m.Content === words).length;
+};
 const lane = (page, name) => page.locator("[data-progress-strip]").getByRole("link", { name: new RegExp(name) }).locator("strong");
 const fits = async (page) =>
   expect(await page.locator("main").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
@@ -503,25 +519,26 @@ for (const width of [1440, 390])
       await expect(page.getByText("ack: 顺便写个说明")).toBeVisible();
     });
 
-    test(width + "px 判断归哪件要三秒，按下去马上写着已发出、正在安排，判断完写交代得怎样", async ({ page, request }) => {
+    test(width + "px 判断归哪件要三秒，按下去话马上离开输入框，写着在想放哪儿，判断完写交代得怎样", async ({ page, request }) => {
       test.setTimeout(60_000);
       let late = 0;
       const service = await decider({}, () => new Promise((done) => setTimeout(done, late)));
       await useDecider(request, service);
-      const sorting = "已发出，正在安排";
       late = 3000;
       await page.goto("/");
       await box(page).fill("核对发布清单 [FAKE:SLOW]");
       await page.locator("main .overflow-y-auto").first().evaluate((el) => el.scrollTo(0, el.scrollHeight));
       await button(page, "发送").click();
-      await expect(banner(page)).toContainText(sorting, { timeout: 1000 });
-      await expect(banner(page)).toContainText("「核对发布清单 [FAKE:SLOW]」");
-      await expect(banner(page)).toBeInViewport({ ratio: 1 });
-      await expect(banner(page)).toContainText(sorting); // 看得到的时候还没判断完
+      await expect(going(page)).toHaveText("在想这句放哪儿「核对发布清单 [FAKE:SLOW]」", { timeout: 1000 });
+      await expect(box(page)).toHaveValue("");
+      await expect(going(page)).toBeInViewport({ ratio: 1 });
+      await expect(banner(page)).toHaveCount(0); // 还没判断完，不写已交代
       await fits(page);
       await capture(page, "sorting");
       await expect(banner(page)).toContainText("已交代，正在做");
+      await expect(going(page)).toHaveCount(0);
       await expect(banner(page)).toContainText("「核对发布清单 [FAKE:SLOW]」");
+      await expect(banner(page)).toBeInViewport({ ratio: 1 });
       await expect(banner(page).getByRole("link", { name: "打开" })).toBeVisible();
       await expect(lane(page, "正在做")).toHaveText("1");
       await capture(page, "sorted");
@@ -531,16 +548,110 @@ for (const width of [1440, 390])
       await page.route("**/api/v1/intake/send", async (r) => { await held; await r.continue(); });
       await box(page).fill("整理值班手册 [FAKE:SLOW]");
       await button(page, "发送").click();
-      await expect(banner(page)).toContainText(sorting, { timeout: 1000 });
-      const nav = page.locator("nav:visible, aside:visible");
-      await nav.getByRole("link", { name: "事项", exact: true }).click();
-      await nav.getByRole("link", { name: "总台", exact: true }).click();
-      await expect(banner(page)).toContainText(sorting);
-      await expect(banner(page)).toContainText("「整理值班手册 [FAKE:SLOW]」");
+      await expect(going(page)).toContainText("「整理值班手册 [FAKE:SLOW]」", { timeout: 1000 });
+      await away(page);
+      await expect(going(page)).toContainText("「整理值班手册 [FAKE:SLOW]」");
+      await expect(box(page)).toHaveValue("");
       answer();
       await expect(lane(page, "正在做")).toHaveText("2");
-      await expect(banner(page)).toHaveCount(0);
+      await expect(going(page)).toHaveCount(0);
       expect(service.asked.map((one) => one.said)).toEqual(["核对发布清单 [FAKE:SLOW]", "整理值班手册 [FAKE:SLOW]"]);
+    });
+
+    test(width + "px 首页的话一直没有回音，半分钟内写出来；刷新字也还在，再发还是那一句，不做两遍", async ({ page, request }) => {
+      test.setTimeout(120_000);
+      await page.goto("/");
+      const says = (text) => expect(page.locator("main").getByRole("alert")).toHaveText(text);
+      // 送到了，回音一直不来。
+      await page.route("**/api/v1/intake/send", async (r) => { await r.fetch(); }, { times: 1 });
+      await box(page).fill("核对发布清单");
+      await button(page, "发送").click();
+      await expect(going(page)).toBeVisible();
+      await expect(going(page)).toHaveCount(0, { timeout: 32_000 });
+      await says(UNHEARD);
+      await expect(box(page)).toHaveValue("核对发布清单");
+      await capture(page, "no-reply");
+      await button(page, "发送").click();
+      await expect(banner(page)).toContainText("「核对发布清单」");
+      await expect(page.locator("main").getByRole("alert")).toHaveCount(0);
+      await expect(box(page)).toHaveValue("");
+      expect(await said(request, "核对发布清单")).toBe(1);
+      // 没送到就刷新了。
+      await page.route("**/api/v1/intake/send", () => {}, { times: 1 });
+      await box(page).fill("整理值班手册");
+      await button(page, "发送").click();
+      await expect(going(page)).toBeVisible();
+      await page.reload();
+      await expect(box(page)).toHaveValue("整理值班手册");
+      await says(UNHEARD);
+      await capture(page, "reloaded");
+      expect(await said(request, "整理值班手册")).toBe(0);
+      await button(page, "发送").click();
+      await expect(banner(page)).toContainText("「整理值班手册」");
+      expect(await said(request, "整理值班手册")).toBe(1);
+    });
+
+    test(width + "px 第一句还在安排时发第二句会说一声；第一句没有回音，两句都留着，各发各的", async ({ page, request }) => {
+      test.setTimeout(60_000);
+      await page.goto("/");
+      let cut;
+      const held = new Promise((done) => (cut = done));
+      await page.route("**/api/v1/intake/send", async (r) => { await r.fetch(); await held; await r.abort("connectionreset"); }, { times: 1 });
+      await box(page).fill("核对发布清单");
+      await button(page, "发送").click();
+      await expect(going(page)).toBeVisible();
+      await box(page).fill("整理值班手册");
+      const early = page.getByText("上一句还在安排，安排好再发这句。");
+      await expect(early).toHaveCount(0);
+      if (width === 1440) await box(page).press("Enter");
+      else await button(page, "发送").click({ force: true });
+      await expect(early).toBeVisible();
+      await expect(box(page)).toHaveValue("整理值班手册");
+      await capture(page, "early");
+      cut();
+      const first = page.locator("[data-unheard]");
+      await expect(first).toContainText("「核对发布清单」没等到回音，不知道送到没有");
+      expect(await first.locator("span").first().evaluate((el) => el.scrollWidth - el.clientWidth), "哪一句要看得全").toBeLessThanOrEqual(1);
+      await expect(early).toHaveCount(0);
+      await expect(box(page)).toHaveValue("整理值班手册");
+      await fits(page);
+      await capture(page, "unheard");
+      await page.reload();
+      await expect(first).toContainText("「核对发布清单」没等到回音");
+      await expect(box(page)).toHaveValue("整理值班手册");
+      await button(first, "再发一次").click();
+      await expect(banner(page)).toContainText("「核对发布清单」");
+      await expect(first).toHaveCount(0);
+      await expect(box(page)).toHaveValue("整理值班手册");
+      await button(page, "发送").click();
+      await expect(banner(page)).toContainText("「整理值班手册」");
+      for (const words of ["核对发布清单", "整理值班手册"]) expect(await said(request, words)).toBe(1);
+    });
+
+    test(width + "px 切到别的页时没发成，回来写着为什么；再发的时候旧的那句收起来", async ({ page, request }) => {
+      await page.goto("/");
+      let answer;
+      const held = new Promise((done) => (answer = done));
+      await page.route("**/api/v1/intake/send", async (r) => { await held; await r.fulfill({ status: 503, contentType: "text/plain", body: "设备都不在线" }); }, { times: 1 });
+      await box(page).fill("核对发布清单");
+      await button(page, "发送").click();
+      await expect(going(page)).toBeVisible();
+      await page.locator("nav:visible, aside:visible").getByRole("link", { name: "事项", exact: true }).click();
+      await expect(page).toHaveURL("/progress");
+      answer();
+      await page.waitForTimeout(500);
+      await page.locator("nav:visible, aside:visible").getByRole("link", { name: "总台", exact: true }).click();
+      const why = page.locator("main").getByRole("alert");
+      await expect(why).toHaveText("设备都不在线");
+      await expect(box(page)).toHaveValue("核对发布清单");
+      await capture(page, "failed-away");
+      await page.route("**/api/v1/intake/send", async (r) => { await new Promise((done) => setTimeout(done, 1500)); await r.continue(); }, { times: 1 });
+      await button(page, "发送").click();
+      await expect(going(page)).toBeVisible();
+      await expect(why).toHaveCount(0);
+      await expect(going(page)).toBeVisible(); // 还在安排的时候就已经收起来了
+      await expect(banner(page)).toContainText("「核对发布清单」");
+      expect(await said(request, "核对发布清单")).toBe(1);
     });
 
     test(width + "px 设备重启打断的两件，首页写着已中断，和进展页数得一样，点进去接着说完就少一件", async ({ page, request, site }) => {
@@ -601,7 +712,7 @@ for (const width of [1440, 390])
       await button(page, "发送").click();
       await expect(banner(page)).toContainText("那第二高呢");
       for (let i = 0; i < 5; i++) {
-        await expect(banner(page)).toContainText("已交代，正在做", { timeout: 1 });
+        expect(await banner(page).innerText()).toContain("已交代，正在做");
         await page.waitForTimeout(100);
       }
       go();
@@ -633,6 +744,46 @@ for (const width of [1440, 390])
       await expect(page.locator('main a[href="/c/' + id + '"]').last()).toContainText("已结束");
       await expect(banner(page)).toContainText("已删掉，没有发出");
       await expect(banner(page)).not.toContainText("回复");
+    });
+
+    test(width + "px 没等到回音的那句再发一次，正好轮到它发了出去，不写成已删掉", async ({ page, request }) => {
+      test.setTimeout(60_000);
+      const id = await send(request, "推送发布分支 [FAKE:APPROVAL]");
+      const there = async (r) => {
+        const url = r.request().url().replace("intake/send", "chat/send");
+        return r.fetch({ url, postData: JSON.stringify({ ...r.request().postDataJSON(), thread_id: id }) });
+      };
+      await page.goto("/");
+      await page.route("**/api/v1/intake/send", async (r) => { await there(r); await r.abort("connectionreset"); }, { times: 1 });
+      await box(page).fill("顺便写个说明");
+      await button(page, "发送").click();
+      await expect(page.locator("main").getByRole("alert")).toBeVisible();
+      const { followups } = await (await request.get("/api/v1/threads/" + id, { headers })).json();
+      await page.route("**/api/v1/intake/send", async (r) => r.fulfill({ response: await there(r) }), { times: 1 });
+      await box(page).fill("再列个清单");
+      await button(page, "发送").click();
+      await expect(banner(page)).toContainText("「再列个清单」");
+      await expect(banner(page)).toContainText("已存着，还没发出");
+      await page.waitForTimeout(500);
+      // 再发的回音还在路上，前一轮就做完了，存着的两句都发了出去。
+      await page.route("**/api/v1/intake/send", async (r) => {
+        const response = await there(r);
+        const { approvals } = await (await request.get("/api/v1/approvals?status=pending", { headers })).json();
+        await request.post("/api/v1/approvals/" + approvals[0].ID + "/resolve", { headers, data: { approved: true } });
+        await expect.poll(() => said(request, "顺便写个说明")).toBe(1);
+        // 对话里记的是交给设备的那一刻，比后来那句存下的时候早（约定的数据）。
+        await page.route("**/api/v1/threads/" + id, async (r) => {
+          const json = await (await r.fetch()).json();
+          await r.fulfill({ json: { ...json, messages: json.messages.map((m) => (m.Content === "顺便写个说明" ? { ...m, CreatedAt: followups[0].at } : m)) } });
+        });
+        await r.fulfill({ response });
+      }, { times: 1 });
+      await button(page.locator("[data-unheard]"), "再发一次").click();
+      await expect(banner(page)).toContainText("「顺便写个说明」");
+      await expect(banner(page)).toContainText("已回复");
+      await page.waitForTimeout(1000);
+      await expect(banner(page)).toContainText("已回复");
+      for (const words of ["顺便写个说明", "再列个清单"]) expect(await said(request, words)).toBe(1);
     });
 
     test(width + "px 停在设置页时来了一个批准，标题和导航上的数字跟着变，点一下就到等你", async ({ page, request }) => {

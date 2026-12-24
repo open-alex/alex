@@ -648,6 +648,10 @@ msgstr "“{0}” is no longer listed here"
 msgid "「{0}」已创建并接入"
 msgstr "“{0}” was created and connected"
 
+#: src/components/OwnerAsk.tsx
+msgid "「{there}」刚才已经交到了，没有再说一遍。"
+msgstr "“{there}” had already arrived. It was not said again."
+
 #: src/pages/ChannelsPage.tsx
 msgid "「发送测试消息」将向绑定的 Owner OpenID 发送一张 Schema 2.0 测试卡片。"
 msgstr "“Send test message” sends a Schema 2.0 test card to the bound Owner OpenID."
@@ -961,6 +965,10 @@ msgstr "One-time token"
 msgid "一键扫码接入"
 msgstr "Connect by scanning a code"
 
+#: src/pages/OverviewPage.tsx
+msgid "上一句还在安排，安排好再发这句。"
+msgstr "The last message is still being placed. Send this one once that is done."
+
 #: src/components/ProjectDirectoryBrowser.tsx
 msgid "上一级"
 msgstr "Up one level"
@@ -1104,6 +1112,10 @@ msgstr "If you leave this empty, the bot ignores everyone. If you don’t know y
 #: src/pages/CapabilityList.tsx
 msgid "不支持"
 msgstr "Not supported"
+
+#: src/components/Unheard.tsx
+msgid "不管它了"
+msgstr "Dismiss"
 
 #: src/components/chat/WorkdirPicker.tsx
 msgid "不绑定也可直接对话、查状态或做摘要。"
@@ -1264,7 +1276,7 @@ msgstr "Handoff source"
 msgid "交接清单 · 最新进度"
 msgstr "Handoff list · latest progress"
 
-#: src/components/OwnerList.tsx
+#: src/components/OwnerAsk.tsx
 msgid "交给原事项"
 msgstr "Hand to the original mission"
 
@@ -1393,7 +1405,7 @@ msgstr "Link from a chat"
 msgid "从已有主机拷贝"
 msgstr "Copy from an existing host"
 
-#: src/components/OwnerList.tsx
+#: src/components/OwnerAsk.tsx
 msgid "从现在开始计算。期间如果条件满足，会自动继续。"
 msgstr "Counted from now. If the condition is met in the meantime, it continues automatically."
 
@@ -1510,16 +1522,15 @@ msgstr "Low (low)"
 msgid "你写的完成标准"
 msgstr "What you said counts as done"
 
-#: src/components/OwnerList.tsx
+#: src/components/OwnerAsk.tsx
 msgid "你写的时候这件事已经不在等你了。"
 msgstr "While you were writing, this stopped waiting for you."
 
-#. placeholder {0}: live.detail
-#: src/components/OwnerList.tsx
-msgid "你写的时候这件事有了变化：{0}"
-msgstr "This changed while you were writing: {0}"
+#: src/components/OwnerAsk.tsx
+msgid "你写的时候这件事有了变化。"
+msgstr "This changed while you were writing."
 
-#: src/components/OwnerList.tsx
+#: src/components/OwnerAsk.tsx
 msgid "你希望怎么做"
 msgstr "What do you want to do"
 
@@ -1615,7 +1626,7 @@ msgstr "For example: rerun the step that failed last time and give the result an
 msgid "例如，换设备后能接着上轮回答"
 msgstr "e.g. Pick up the last answer after switching devices"
 
-#: src/components/OwnerList.tsx
+#: src/components/OwnerAsk.tsx
 msgid "例如，改用已发布的版本核对，先把差异告诉我。"
 msgstr "For example, check against the published version instead and tell me the differences first."
 
@@ -2089,6 +2100,10 @@ msgstr "Internal"
 msgid "内部操作"
 msgstr "Internal action"
 
+#: src/components/Unheard.tsx
+msgid "再发一次"
+msgstr "Send again"
+
 #: src/pages/KnowledgePatrol.tsx
 msgid "再次确认"
 msgstr "Confirm again"
@@ -2100,6 +2115,10 @@ msgstr "Extend wait"
 #: src/pages/AutomationsPage.tsx
 msgid "最强推理"
 msgstr "Strongest"
+
+#: src/components/OwnerAsk.tsx
+msgid "最新的回答"
+msgstr "Latest answer"
 
 #: src/pages/ProfileSources.tsx
 msgid "最近 {n} 天"
@@ -2190,7 +2209,7 @@ msgstr "Classifier"
 msgid "分类器: {classifier}"
 msgstr "Classifier: {classifier}"
 
-#: src/components/OwnerList.tsx
+#: src/components/OwnerAsk.tsx
 msgid "分钟"
 msgstr "minutes"
 
@@ -2444,7 +2463,7 @@ msgstr "Beijing time"
 msgid "协作"
 msgstr "Working style"
 
-#: src/components/OwnerList.tsx
+#: src/components/OwnerAsk.tsx
 msgid "单位"
 msgstr "Unit"
 
@@ -2594,7 +2613,7 @@ msgstr "Send message"
 msgid "取消"
 msgstr "Cancel"
 
-#: src/components/OwnerList.tsx
+#: src/components/OwnerAsk.tsx
 msgid "取消后不会在条件满足时自动开始，已有工作和记录会保留。"
 msgstr "If you cancel, it will not start automatically when the condition is met. Existing work and records are kept."
 
@@ -2792,6 +2811,10 @@ msgstr "Name and other names"
 msgid "后天"
 msgstr "Day after tomorrow"
 
+#: src/components/OwnerAsk.tsx
+msgid "后来又交代了"
+msgstr "Said since then"
+
 #: src/components/WaitContext.tsx
 msgid "后续工作"
 msgstr "Follow-up work"
@@ -2967,6 +2990,10 @@ msgstr "Run in the original chat"
 msgid "在哪些群里回答"
 msgstr "Groups it answers in"
 
+#: src/pages/OverviewPage.tsx
+msgid "在想这句放哪儿"
+msgstr "Working out where this belongs"
+
 #: src/pages/ProjectsPage.tsx
 msgid "在所选设备上读取文件夹名称。保存前会检查路径，不复制文件或修改权限。"
 msgstr "Reads folder names on the chosen device. The path is checked before saving; no files are copied and no permissions change."
@@ -3126,7 +3153,7 @@ msgstr "More"
 msgid "多层模型档位"
 msgstr "Model tiers"
 
-#: src/components/OwnerList.tsx
+#: src/components/OwnerAsk.tsx
 msgid "天"
 msgstr "days"
 
@@ -3140,6 +3167,10 @@ msgstr "Failed"
 #: src/components/models/ClassifierPanel.tsx
 msgid "存下并试一下"
 msgstr "Save and try"
+
+#: src/components/OwnerAsk.tsx
+msgid "它正在接着做，这句先交不出去。等它再问你，或者到对话里说。"
+msgstr "It is working again, so this cannot be passed on yet. Wait until it asks you, or say it in the conversation."
 
 #: src/pages/FeishuAccess.tsx
 msgid "它答了你，这条提示就会消失。"
@@ -3296,7 +3327,7 @@ msgstr "Navigation"
 msgid "将从 Hub 移除该设备记录与熔断状态；若需重新接入需重新生成配对命令。"
 msgstr "This removes the device and its failure record from the Hub. To connect it again, generate a new pairing command."
 
-#: src/components/OwnerList.tsx
+#: src/components/OwnerAsk.tsx
 msgid "将原样交给这个事项，替代未触发的等待。"
 msgstr "It is handed to this mission as it is, replacing the wait that did not trigger."
 
@@ -3324,7 +3355,7 @@ msgstr "Which minimum permissions and events will be requested?"
 msgid "将这段对话归入一个已有事项，或转为新事项。关联不会启动执行。"
 msgstr "Add this chat to an existing mission, or turn it into a new one. Linking doesn’t start any work."
 
-#: src/components/OwnerList.tsx
+#: src/components/OwnerAsk.tsx
 msgid "小时"
 msgstr "hours"
 
@@ -3498,7 +3529,7 @@ msgstr "Handed over, waiting for a condition"
 msgid "已交代，没做完"
 msgstr "Handed over, did not get done"
 
-#: src/components/OwnerList.tsx
+#: src/components/OwnerAsk.tsx
 msgid "已交给原事项"
 msgstr "Handed to the mission"
 
@@ -3601,10 +3632,6 @@ msgstr "Refreshed the catalogs of {ok}/{total} online devices"
 msgid "已加密存于 Vault（留空保持不变）"
 msgstr "Stored encrypted in the Vault (leave empty to keep it)"
 
-#: src/pages/OverviewPage.tsx
-msgid "已发出，正在安排"
-msgstr "Sent, finding out where it belongs"
-
 #: src/components/WaitContext.tsx
 msgid "已取消"
 msgstr "Canceled"
@@ -3706,7 +3733,7 @@ msgstr "Imported {0, plural, one {{0} project} other {{0} projects}}. Repositori
 msgid "已延后至 {0}"
 msgstr "Postponed until {0}"
 
-#: src/components/OwnerList.tsx
+#: src/components/OwnerAsk.tsx
 msgid "已延长等待"
 msgstr "Waiting longer"
 
@@ -4475,6 +4502,7 @@ msgstr "When it’s on, other people’s questions in the group run in your own 
 msgid "打开完整搜索目录"
 msgstr "Open full catalog search"
 
+#: src/components/OwnerAsk.tsx
 #: src/components/OwnerList.tsx
 #: src/pages/ProgressPage.tsx
 msgid "打开对话"
@@ -5385,7 +5413,7 @@ msgstr "Everyday"
 msgid "日常主力 (workhorse)"
 msgstr "Everyday (workhorse)"
 
-#: src/components/OwnerList.tsx
+#: src/components/OwnerAsk.tsx
 msgid "时长"
 msgstr "Duration"
 
@@ -6265,6 +6293,10 @@ msgstr "Mode: {0} · external text is wrapped in a random nonce"
 msgid "次操作"
 msgstr "actions"
 
+#: src/pages/OverviewPage.tsx
+msgid "正在交出去"
+msgstr "Handing it over"
+
 #: src/pages/KnowledgePage.tsx
 msgid "正在使用"
 msgstr "In use"
@@ -6670,6 +6702,10 @@ msgstr "No commit hash, so it can’t be compared with Alex"
 msgid "没有改动文件。"
 msgstr "No files changed."
 
+#: src/components/OwnerAsk.tsx
+msgid "没有新的话，只是进度更新过。"
+msgstr "Nothing new was said. Only its progress was updated."
+
 #: src/components/OwnerList.tsx
 msgid "没有新进展 · 请决定再等多久或直接干预"
 msgstr "No new progress · decide how much longer to wait, or step in"
@@ -6706,6 +6742,18 @@ msgstr "Could not reach Alex. Try again later"
 #: src/pages/ProgressPage.tsx
 msgid "没有需要你决定的事"
 msgstr "Nothing needs your decision"
+
+#: src/components/Unheard.tsx
+msgid "没等到回音，不知道送到没有"
+msgstr "No reply yet, so it may not have arrived"
+
+#: src/components/OwnerAsk.tsx
+msgid "没等到回音，还不知道交到没有。再按一次还是这一句，不会说两遍。"
+msgstr "No reply yet, so it may not have arrived. Pressing again sends the same message, never a second one."
+
+#: src/api/client.ts
+msgid "没等到回音，还不知道送到没有。再按一次发送还是这一句，不会做两遍。"
+msgstr "No reply yet, so it may not have arrived. Sending again is safe: it counts as the same message."
 
 #: src/components/models/ClassifierPanel.tsx
 msgid "没认出引用的是哪件"
@@ -6819,6 +6867,10 @@ msgstr "Add attachment"
 #: src/pages/ChatPage.tsx
 msgid "添加附件（支持拖拽与粘贴截图）"
 msgstr "Add attachment (drag and drop or paste a screenshot)"
+
+#: src/components/OwnerList.tsx
+msgid "清单刚变过，这一下没算，请再按一次"
+msgstr "The list just changed, so that press did not count. Press again."
 
 #: src/pages/RepositoryScanDialog.tsx
 msgid "清单已更新，项目关联保持不变。"
@@ -6974,6 +7026,10 @@ msgstr "Independent apps use the given role and read-only sessions. Group chats 
 #: src/pages/AutomationsPage.tsx
 msgid "独立把关"
 msgstr "Second opinion"
+
+#: src/components/OwnerAsk.tsx
+msgid "现在"
+msgstr "Now"
 
 #: src/pages/OverviewPage.tsx
 msgid "现在的进度"
@@ -7139,6 +7195,10 @@ msgstr "Related chats"
 msgid "看全部进度"
 msgstr "See all progress"
 
+#: src/components/OwnerAsk.tsx
+msgid "看过以后再按一次，这句就交给现在这一版。"
+msgstr "Once you have read this, press again to pass your message on."
+
 #: src/components/models/CapabilitiesMatrixCard.tsx
 msgid "真实展示各执行器对规范权限模式与推理强度的原生映射；不支持的组合如实标注降级。"
 msgstr "Shows how each executor natively maps the standard permission modes and effort levels. Unsupported combinations are marked as downgraded."
@@ -7201,7 +7261,7 @@ msgstr "Add to profile"
 msgid "确认发起分析"
 msgstr "Confirm and start analysis"
 
-#: src/components/OwnerList.tsx
+#: src/components/OwnerAsk.tsx
 msgid "确认取消等待"
 msgstr "Confirm canceling the wait"
 
@@ -7231,7 +7291,7 @@ msgstr "Confirm turn on"
 msgid "确认并更新档案"
 msgstr "Confirm and update profile"
 
-#: src/components/OwnerList.tsx
+#: src/components/OwnerAsk.tsx
 msgid "确认延长"
 msgstr "Confirm extending"
 
@@ -8117,6 +8177,7 @@ msgstr "Re-run the check that failed last time in this mission’s original work
 msgid "请填写其他机器可访问的 Hub 地址："
 msgstr "Enter a Hub address other machines can reach:"
 
+#: src/components/Unheard.tsx
 #: src/pages/ChatPage.tsx
 msgid "请查看附件内容并给出分析。"
 msgstr "Look at the attachment and give me your analysis."
@@ -8447,7 +8508,7 @@ msgstr "Recent sessions"
 msgid "近期关注"
 msgstr "Recent interests"
 
-#: src/components/OwnerList.tsx
+#: src/components/OwnerAsk.tsx
 #: src/pages/ChannelsPage.tsx
 msgid "返回"
 msgstr "Back"
@@ -8541,6 +8602,14 @@ msgstr "This is waiting for your decision"
 #: src/pages/FeishuAccess.tsx
 msgid "这句是你说的就点「这是我」，以后只听这个账号的。不是你说的别点，自己再私聊一句，{0}"
 msgstr "If you said this, select “This is me” and it will listen only to this account from now on. If you didn’t, don’t; send another direct message yourself, and {0}"
+
+#: src/components/OwnerAsk.tsx
+msgid "这句没有交出去，这件事先有了变化。"
+msgstr "Your message was not passed on, because this changed first."
+
+#: src/components/OwnerAsk.tsx
+msgid "这句没有地方交了，想接着说就到对话里说。"
+msgstr "There is nothing left to pass this on to. Go to the conversation to say more."
 
 #: src/components/chat/MoveMessage.tsx
 msgid "这句话该去哪儿"

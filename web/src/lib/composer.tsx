@@ -1,5 +1,6 @@
 import { t } from "@lingui/core/macro";
 import { useCallback, useSyncExternalStore, type KeyboardEvent, type SetStateAction } from "react";
+import { answered } from "@/api/webAccess";
 
 /** 首页和对话页共用：回车发送；Shift+回车，或触屏上的回车换行；⌘/Ctrl+回车总是发送。 */
 export function sendOnEnter(send: () => void) {
@@ -24,9 +25,23 @@ export function SendHint() {
 }
 
 const PREFIX = "alex.draft.";
-const NUMBER = "alex.draft-number.";
+const SENT = "alex.sent.";
 const drafts = new Map<string, string>();
+const sent = new Map<string, Sent[]>();
 const listeners = new Set<() => void>();
+
+/** 发出去、还没有下文的一句话。refused 是 Alex 回过话说没办，那就肯定没送到。 */
+export type Sent = { text: string; assets: string[]; number: string; refused?: boolean };
+
+function store(key: string, value: string) {
+  try {
+    if (value) sessionStorage.setItem(key, value);
+    else sessionStorage.removeItem(key);
+  } catch {
+    // 存储写满时不能挡住打字和发送，内存里还有，只是刷新后不在。
+  }
+  for (const notify of listeners) notify();
+}
 
 function readDraft(id: string): string {
   let text = drafts.get(id);
@@ -36,13 +51,18 @@ function readDraft(id: string): string {
 
 function writeDraft(id: string, text: string) {
   drafts.set(id, text);
-  try {
-    if (text) sessionStorage.setItem(PREFIX + id, text);
-    else sessionStorage.removeItem(PREFIX + id);
-  } catch {
-    // 存储写满时不能挡住打字，草稿仍在内存里，只是刷新后不在。
-  }
-  for (const notify of listeners) notify();
+  store(PREFIX + id, text);
+}
+
+function readSent(id: string): Sent[] {
+  let all = sent.get(id);
+  if (!all) sent.set(id, (all = JSON.parse(sessionStorage.getItem(SENT + id) ?? "[]") as Sent[]));
+  return all;
+}
+
+function writeSent(id: string, all: Sent[]) {
+  sent.set(id, all);
+  store(SENT + id, all.length ? JSON.stringify(all) : "");
 }
 
 function subscribe(notify: () => void) {
@@ -65,42 +85,51 @@ export function useTextDraft(id: string) {
   return [text, setText] as const;
 }
 
-// 没等到结果的一句话留着编号，刷新后再发也还是同一句，Alex 不会做两遍。改过字或附件就是另一句。
-function numberOf(id: string, words: string): string {
-  const [was, kept] = JSON.parse(sessionStorage.getItem(NUMBER + id) ?? "[]") as string[];
-  if (was === words && kept) return kept;
-  const next = "web_" + Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
-  try {
-    sessionStorage.setItem(NUMBER + id, JSON.stringify([words, next]));
-  } catch {
-    // 存储写满时照样发，只是失败后再发会是一个新编号。
-  }
-  return next;
+const same = (s: Sent, text: string, assets: string[]) => s.text === text && s.assets.join() === assets.join();
+
+/** 发出去、不知道送到没有的话，刷新后也在。here 是还在输入框里的那一句。正在发的也算在里面。 */
+export function useUnheard(id: string, assets: string[] = []) {
+  const [text] = useTextDraft(id);
+  const all = useSyncExternalStore(subscribe, () => readSent(id)).filter((s) => !s.refused);
+  const here = all.find((s) => same(s, text, assets));
+  return { all, here, others: all.filter((s) => s !== here) };
 }
 
+/** 知道没送到的，再发就是新的一句。 */
+export const forget = (id: string) => writeSent(id, []);
+
+/** 知道送到了，或者本人不要了。输入框里还是那一句的，一起收掉。 */
+export function settle(id: string, it: Sent) {
+  writeSent(id, readSent(id).filter((s) => s.number !== it.number));
+  if (readDraft(id) === it.text) writeDraft(id, "");
+}
+
+const newNumber = () => "web_" + Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
+
 /**
- * 把一个输入框里的话发出去，send 拿到这句话的编号。没等到结果就刷新的，话多半已经送到，
- * 不再留着，免得又发一遍；没发成的、发送之后又改过的，照旧留着。
- * 用 beforeunload，因为浏览器会在 pagehide 之前掐断请求，看着像发送失败。手机 Safari 没有这个事件，刷新后字还在。
+ * 把一句话发出去，send 拿到它的编号。没确认送到以前，字和编号都留着，刷新也在；
+ * 同一句再发还是那个编号，Alex 不会做两遍。改过字或附件就是另一句。
+ * number 是另有编号时给的，说没办的那一次用过的就不再用。
  */
-export async function sendDraft<T>(id: string, assets: string[], send: (number: string) => Promise<T>) {
-  const sent = readDraft(id);
-  const number = numberOf(id, JSON.stringify([sent, ...assets]));
-  const leave = () => {
-    if (sessionStorage.getItem(PREFIX + id) === sent) sessionStorage.removeItem(PREFIX + id);
-  };
-  window.addEventListener("beforeunload", leave);
+export async function sendDraft<T>(id: string, assets: string[], send: (number: string) => Promise<T>, text = readDraft(id), number?: string) {
+  const was = readSent(id).find((s) => same(s, text, assets));
+  const it: Sent = { text, assets, number: was && !(number && was.refused) ? was.number : (number ?? newNumber()) };
+  const others = () => readSent(id).filter((s) => s.number !== it.number);
+  writeSent(id, [...others().filter((s) => s !== was && !s.refused), it]);
   try {
-    const result = await send(number);
-    sessionStorage.removeItem(NUMBER + id);
+    const result = await send(it.number);
+    writeSent(id, others());
     return result;
-  } finally {
-    window.removeEventListener("beforeunload", leave);
+  } catch (e) {
+    // 前一次没有回音的，这一次就算回了话，那一次送到没有还是不知道。
+    if (answered(e) && (!was || was.refused)) writeSent(id, [...others(), { ...it, refused: true }]);
+    throw e;
   }
 }
 
 /** 退出登录时用，之后页面会整页重载。 */
 export function forgetTextDrafts() {
   drafts.clear();
-  for (const key of Object.keys(sessionStorage)) if (key.startsWith(PREFIX) || key.startsWith(NUMBER)) sessionStorage.removeItem(key);
+  sent.clear();
+  for (const key of Object.keys(sessionStorage)) if (key.startsWith(PREFIX) || key.startsWith(SENT)) sessionStorage.removeItem(key);
 }

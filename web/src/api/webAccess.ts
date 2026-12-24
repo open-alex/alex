@@ -132,6 +132,12 @@ export class HubError extends Error {
 
 export const noReply = (e: unknown) => e instanceof HubError && e.status === 0;
 
+/** 根本没连上，或者只有中间的代理回了话。 */
+export const unreached = (e: unknown) => e instanceof HubError && (e.status <= 0 || [502, 503, 504].includes(e.status));
+
+/** Alex 回过话说没办。没连上、没等到、代理等不及了，都不算，那样办没办成不知道。 */
+export const answered = (e: unknown) => !(e instanceof HubError) || (e.status >= 400 && ![502, 504].includes(e.status));
+
 export async function hubRequest(path: string, init: RequestInit = {}) {
   const url = new URL(path, window.location.origin);
   if (

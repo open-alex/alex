@@ -893,6 +893,18 @@ async function reqJSON<T>(path: string, init?: RequestInit): Promise<T> {
   });
 }
 
+/** 发一句话。带着编号，Alex 认得是同一句，所以没等到回音可以直接再发。 */
+async function say(path: string, body: SendChatPayload) {
+  const { signal } = soon();
+  try {
+    return await reqJSON<SendChatResult>(path, { method: "POST", headers: webHeaders, body: JSON.stringify(body), signal });
+  } catch (e) {
+    throw signal.aborted ? new HubError(unheard(), 0) : e;
+  }
+}
+/** 一句话发出去没有下文时写的。 */
+export const unheard = () => t`没等到回音，还不知道送到没有。再按一次发送还是这一句，不会做两遍。`;
+
 const unclear = (status: number) =>
   new HubError([502, 503, 504].includes(status) ? t`没有连上 Alex，请稍后再试` : t`Alex 没有正常回应（${status}），请稍后再试`, status);
 
@@ -1134,10 +1146,8 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ ref, force }),
     }),
-  sendChat: (body: SendChatPayload) =>
-    reqJSON<SendChatResult>("/api/v1/chat/send", { method: "POST", headers: webHeaders, body: JSON.stringify(body) }),
-  intakeSend: (body: SendChatPayload) =>
-    reqJSON<SendChatResult>("/api/v1/intake/send", { method: "POST", headers: webHeaders, body: JSON.stringify(body) }),
+  sendChat: (body: SendChatPayload) => say("/api/v1/chat/send", body),
+  intakeSend: (body: SendChatPayload) => say("/api/v1/intake/send", body),
   classifier: () => reqJSON<ClassifierConfig>("/api/v1/classifier"),
   updateClassifier: (body: Pick<ClassifierConfig, "on" | "candidates"> & { keys?: Record<string, string> }) =>
     reqJSON<ClassifierConfig>("/api/v1/classifier", { method: "PUT", headers: webHeaders, body: JSON.stringify(body) }),

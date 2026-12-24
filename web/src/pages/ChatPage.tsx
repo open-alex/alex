@@ -38,13 +38,14 @@ import {
   type ClipboardEvent,
   type DragEvent,
 } from "react";
-import { SendHint, sendDraft, sendOnEnter, useTextDraft } from "@/lib/composer";
+import { SendHint, sendDraft, sendOnEnter, settle, useTextDraft, useUnheard } from "@/lib/composer";
 import { useDraftById } from "@/lib/useDraftById";
 import { useLocation, useParams, useSearch } from "wouter";
 import { useHistoryState } from "wouter/use-browser-location";
 import {
   api,
   normalizePermissionMode,
+  unheard,
   type MessageInfo,
   type PermissionMode,
   type ToolRunSummary,
@@ -66,6 +67,7 @@ import {
 import { TurnTimeline } from "@/components/chat/LiveExecutionTimeline";
 import { MoveMessage } from "@/components/chat/MoveMessage";
 import { WaitingMessage } from "@/components/chat/WaitingMessage";
+import { Unheard } from "@/components/Unheard";
 import { FoldedText } from "@/components/chat/FoldedText";
 import { scrollToMessage } from "@/components/chat/scrollToMessage";
 import { useChatStream } from "@/components/chat/useChatStream";
@@ -620,6 +622,14 @@ export function ChatPage() {
     : t`新对话`;
 
   const sending = useIsMutating(SENDING) > 0;
+  // 没等到回音的话，对话里有了就是送到了，从输入框里收走。
+  const lost = useUnheard(draftId, uploadedAssetIds);
+  const arrived = !sending && !past && lost.all.find((it) => msgs.some((m) => m.ExternalMsgID === it.number) || waiting.some((w) => w.text === it.text.trim()));
+  useEffect(() => {
+    if (!arrived) return;
+    settle(draftId, arrived);
+    setErrMsg(null);
+  }, [draftId, arrived]);
   const canSend =
     !noOnlineNodes &&
     !composerBlockedByDetach &&
@@ -1161,6 +1171,7 @@ export function ChatPage() {
               />
             )}
 
+            {!sending && !arrived && <Unheard id={draftId} lost={lost.others} />}
             <div
               className="alex-composer-card flex flex-col gap-2 rounded-[14px] bg-[var(--card)] px-3 pb-2 pt-2.5"
               data-bypass={permissionMode === "bypass" ? "true" : undefined}
@@ -1313,6 +1324,7 @@ export function ChatPage() {
 
               {stopNote && <div role="status" className="text-[12px] text-[var(--ink-2)]">{stopNote}</div>}
               {errMsg && <div className="text-[12px] text-[var(--danger-fg)]">{errMsg}</div>}
+              {!errMsg && !sending && !arrived && lost.here && <div role="alert" className="text-[12px] text-[var(--danger-fg)]">{unheard()}</div>}
             </div>
 
             {/* Quiet 11px OUTER Status Bar */}
