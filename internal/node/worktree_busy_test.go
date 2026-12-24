@@ -18,6 +18,7 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/testprog"
 )
 
 // taken locks a checkout the way another program at work there does.
@@ -449,7 +450,7 @@ func meddle(t *testing.T, when string) (happens func(script string)) {
 case " $* " in *' %[3]s '*) [ -e %[1]s/do ] && { mv %[1]s/do %[1]s/done; /bin/sh %[1]s/done; } ;; esac
 exec %[2]s "$@"
 `, bin, git, when)
-	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(fake), 0o755); err != nil { // #nosec G306 -- a program
+	if err := testprog.WriteFile(filepath.Join(bin, "git"), []byte(fake), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))

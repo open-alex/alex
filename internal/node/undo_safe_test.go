@@ -18,6 +18,7 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/testprog"
 )
 
 // look is every file below dir as it is: what kind, who may read it, what it holds.
@@ -564,7 +565,7 @@ func TestUndoWithGitKilled(t *testing.T) {
 	}
 	bin := t.TempDir()
 	fake := fmt.Sprintf("#!/bin/sh\ncase \" $* \" in *' cat-file --batch '*) [ -e %[1]s/kill ] && { dd bs=1 count=9000 2>/dev/null | %[2]s \"$@\"; kill -9 $$; } ;; esac\nexec %[2]s \"$@\"\n", bin, git)
-	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(fake), 0o755); err != nil { // #nosec G306 -- a program
+	if err := testprog.WriteFile(filepath.Join(bin, "git"), []byte(fake), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
@@ -679,7 +680,7 @@ func TestUndoIsNotOfferedToEitherOfTwo(t *testing.T) {
 case "$GIT_INDEX_FILE $* " in */turn-index/ses_slow*' add -A '*) [ -e %[1]s/hold ] && { : > %[1]s/held; n=0; while [ -e %[1]s/hold ] && [ $((n+=1)) -lt 4000 ]; do sleep .05; done; } ;; esac
 exec %[2]s "$@"
 `, bin, git)
-	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(fake), 0o755); err != nil { // #nosec G306 -- a program
+	if err := testprog.WriteFile(filepath.Join(bin, "git"), []byte(fake), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
