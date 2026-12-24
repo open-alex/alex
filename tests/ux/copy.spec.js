@@ -307,6 +307,7 @@ for (const width of [390, 1440])
     expect(await repo.read("list.js")).toBe(half);
     await button(inCopy(page), "放回去").click();
     await button(panelOf(page), "确认放回去").click();
+    await expect(panelOf(page)).toContainText("放回去了 1 个文件");
     await expect.poll(() => repo.read("list.js").catch(() => "")).toBe("");
     await page.getByRole("tab", { name: "对话", exact: true }).click();
     await say(page, "跑出日志");
