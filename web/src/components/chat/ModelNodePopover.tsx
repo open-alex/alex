@@ -108,8 +108,7 @@ export function ModelNodePopover({
   const onlineNodes = useMemo(() => nodes.filter((n) => n.Status === "online"), [nodes]);
   const harnesses = useMemo(() => allDiscoveredHarnesses(nodes), [nodes]);
 
-  const other = !!now && !!override.harness && override.harness !== now.harness;
-  const next = now ? goOn(now, override, nodes) : {
+  const next = now ? goOn(now, override, nodes, activeTier) : {
     node: override.node || tierAvail?.activeNode?.Name,
     harness: override.harness || tierAvail?.activeCandidate?.harness || harnesses[0] || "codex",
     model: override.model || tierAvail?.activeCandidate?.model || "",
@@ -242,7 +241,7 @@ export function ModelNodePopover({
               value={!now ? override.model : effectiveModel === "default" ? "" : effectiveModel}
               inherit={t`默认 (${defaultModel})`}
               onChange={(val) => choose({
-                model: now && !other ? unless(val || "default", now.model || "default") : val,
+                model: now ? unless(val || "default", goOn(now, { ...override, model: "" }, nodes, activeTier).model) : val,
                 effort: effortsForSelection(catalog, val).includes(override.effort) ? override.effort : "",
               })}
             />
@@ -257,7 +256,7 @@ export function ModelNodePopover({
                 ...efforts.map((eff) => ({ value: eff, label: effortLabel(eff) })),
               ]}
               aria-label={t`覆盖推理强度`}
-              onChange={(val) => choose({ effort: unless(val, now ? goOn(now, { ...override, effort: "" }, nodes).effort : "default") })}
+              onChange={(val) => choose({ effort: unless(val, now ? goOn(now, { ...override, effort: "" }, nodes, activeTier).effort : "default") })}
             />
           </div>
         </div>

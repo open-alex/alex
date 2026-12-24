@@ -1,6 +1,6 @@
 import { useCallback, useMemo } from "react";
 import type { ComposerOverride } from "@/components/TierComposerBar";
-import type { NodeInfo } from "@/api/client";
+import type { ModelTier, NodeInfo } from "@/api/client";
 import { effortsForSelection, resolveCatalog } from "@/components/models/modelUtils";
 import { useTextDraft } from "./composer";
 
@@ -42,11 +42,13 @@ export function useChoice(id: string) {
 /** 一条对话现在用的是什么。 */
 export type Running = { node?: string; harness: string; model?: string; effort?: string };
 
-/** 接着一条对话说：没动过的项沿用它现在用的。换了执行器，模型是它自己的默认。新的模型没有的强度也用默认。 */
-export function goOn(now: Running, o: ComposerOverride, nodes: NodeInfo[]) {
+/** 接着一条对话说：没动过的项沿用它现在用的。换了执行器，模型和强度用档位里给它定的，没定就是它自己的默认。新的模型没有的强度也用默认。 */
+export function goOn(now: Running, o: ComposerOverride, nodes: NodeInfo[], tier?: ModelTier) {
   const harness = o.harness || now.harness;
   const other = harness !== now.harness;
-  const model = o.model || (!other && now.model) || "default";
-  const has = (!other && !o.model) || effortsForSelection(resolveCatalog(nodes, "", harness), model).includes(now.effort ?? "");
-  return { node: o.node || now.node, harness, model, effort: o.effort || (has && now.effort) || "default" };
+  const set = other ? tier?.candidates.find((c) => c.harness === harness) : now;
+  const model = o.model || set?.model || "default";
+  const effort = set?.effort || now.effort || "";
+  const has = (!other && !o.model) || effortsForSelection(resolveCatalog(nodes, "", harness), model).includes(effort);
+  return { node: o.node || now.node, harness, model, effort: o.effort || (has && effort) || "default" };
 }

@@ -63,10 +63,13 @@ func TestTheExecutorASentenceNamesTakesOver(t *testing.T) {
 	}
 	mac.rest(3)
 
+	if _, err := h.UpdateModelTier(t.Context(), "workhorse", domain.ModelTier{IsDefault: true, Candidates: []domain.ModelCandidate{{Harness: domain.HarnessCC, Effort: "high"}, {Harness: domain.HarnessPi, Model: "pi-own", Effort: "low"}}}); err != nil {
+		t.Fatal(err)
+	}
 	d.names("继续让 Pi 看看", 0.95)
 	res := inPage(t, h, a.ThreadID, "继续让 Pi 看看", nil)
 	next := mac.dispatched(4)
-	if next.Harness != domain.HarnessPi || next.Model != "" || next.Effort != "" || len(next.Attachments) != 1 || !strings.Contains(next.LedgerBlock, "按这张图列预算") || res.OfferHarness != "" || !strings.Contains(res.Notice, "Claude Code 换成了 Pi") {
+	if next.Harness != domain.HarnessPi || next.Model != "pi-own" || next.Effort != "low" || len(next.Attachments) != 1 || !strings.Contains(next.LedgerBlock, "按这张图列预算") || res.OfferHarness != "" || !strings.Contains(res.Notice, "Claude Code 换成了 Pi") {
 		t.Fatalf("%+v\n%+v", next, res)
 	}
 	mac.rest(4)

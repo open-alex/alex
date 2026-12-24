@@ -443,7 +443,7 @@ export function ChatPage() {
       const assetIds = uploadedAssetIds.length > 0 ? uploadedAssetIds : undefined;
       const runs = running
         // 换了执行器又没选设备：总台留在原设备，那里没有它才去别的设备找。
-        ? { ...goOn(running, override, nodes), ...(override.harness && !override.node && { node: undefined }) }
+        ? { ...goOn(running, override, nodes, tiers.find((t) => t.id === selectedTierId)), ...(override.harness && !override.node && { node: undefined }) }
         : {
             tier: selectedTierId || undefined,
             node: override.node || undefined,

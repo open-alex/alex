@@ -53,8 +53,8 @@ func whoToName(ctx context.Context, h *Hub, req SendRequest, tid domain.ThreadID
 }
 
 // goWith hands a sentence to the executor it names. The settings that came along
-// belong to the one before. Less than sure, it stays where it is and the owner
-// is offered the other one.
+// belong to the one before, so it gets what the default tier has for it. Less
+// than sure, it stays where it is and the owner is offered the other one.
 func goWith(ctx context.Context, h *Hub, req *SendRequest, tid domain.ThreadID, by ClassifierCandidate, a decide.Answer) {
 	id, sure := decide.Switch(a)
 	if id == "" || !by.mayStop() {
@@ -65,6 +65,11 @@ func goWith(ctx context.Context, h *Hub, req *SendRequest, tid domain.ThreadID, 
 		return
 	}
 	req.Harness, req.Model, req.Effort, req.Tier = domain.HarnessKind(id), "", "", ""
+	for _, t := range h.GetModelTiers(ctx) {
+		if i := slices.IndexFunc(t.Candidates, func(c domain.ModelCandidate) bool { return c.Harness == req.Harness }); t.IsDefault && i >= 0 {
+			req.Model, req.Effort = t.Candidates[i].Model, t.Candidates[i].Effort
+		}
+	}
 	if last, err := h.store.GetLatestSessionByThread(ctx, tid); err == nil && nodeNamed(ctx, h, req.NodeName) == last.NodeID {
 		req.NodeName = "" // the page repeats where the conversation is
 	}
