@@ -307,42 +307,6 @@ func saysNothing(ctx context.Context, h *Hub, tid domain.ThreadID, but domain.Me
 	return empty, err
 }
 
-// letTrialGo has a run that the owner only tried out, and whose device went away with it,
-// make room for the one that is due. The device ends it as soon as it is back.
-func letTrialGo(ctx context.Context, h *Hub, r store.TriggerRun) error {
-	ctx, release := hold(ctx, h, r.Thread)
-	defer release()
-	turns, err := h.store.LiveTurns(ctx, r.Thread)
-	if err != nil {
-		return err
-	}
-	for _, d := range turns {
-		if d.Item.Firing == nil || d.Item.Firing.Message != r.Message || h.nodes.IsOnline(d.Item.NodeID) {
-			continue
-		}
-		if _, err := stopTurn(ctx, h, d, "moved on"); err != nil {
-			return err
-		}
-		if err := h.store.LetKeyGo(ctx, d.Item.SessionID); err != nil {
-			return err
-		}
-		th, err := h.store.GetThread(ctx, r.Thread)
-		if err != nil {
-			return err
-		}
-		_, _ = h.store.AppendMessage(ctx, domain.Message{ChatID: th.ChatID, ThreadID: th.ID, SessionID: d.Item.SessionID, SenderType: "system", SenderID: "hub", Direction: "internal",
-			Content: say.T("%s。到点了，由按时的这一次来做，设备回来后这次试跑会停下。", offline(ctx, h, d.Item.NodeID))})
-		h.bus.Publish("thread.updated", map[string]any{"thread_id": th.ID})
-	}
-	return nil
-}
-
-// runGoesOn tells whether a run is at work. One that was told to stop while its device is
-// away ends as soon as that is back, and nothing waits for it.
-func runGoesOn(h *Hub, r store.TriggerRun) bool {
-	return r.Live && (!r.Stopped || h.nodes.IsOnline(r.Node))
-}
-
 // callOff takes back the runs of a task that have not begun, and says why where they
 // were to begin: one more that the button asked for during a run, a turn in line for its
 // device and words that are kept until it can take them. One that is at work goes on.

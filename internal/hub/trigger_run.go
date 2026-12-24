@@ -107,15 +107,6 @@ func tendTrigger(ctx context.Context, h *Hub, id domain.TriggerID) (began bool) 
 	} else if w != nil && w.queued && w.Status == "offline" && canBegin(ctx, h, taskSays(tr, nil)) {
 		_ = beginAnew(ctx, h, tr, w.Thread)
 		return false
-	} else if due && w == nil && len(past.Runs) > 0 {
-		if r := past.Runs[0]; r.Trial && runGoesOn(h, r) && !h.nodes.IsOnline(r.Node) && canBegin(ctx, h, taskSays(tr, nil)) {
-			if letTrialGo(ctx, h, r) != nil {
-				return false
-			}
-			if past, err = h.store.TriggerPast(ctx, id); err != nil {
-				return false
-			}
-		}
 	}
 	was := tr
 	if tr, err = triedAgain(ctx, h, tr, past.Runs); err != nil {
@@ -331,8 +322,7 @@ func occupy(ctx context.Context, h *Hub, tr domain.Trigger, runs []store.Trigger
 func lastRunOver(ctx context.Context, h *Hub, tr domain.Trigger, past store.TriggerPast, pressed bool) (err error) {
 	busy := len(past.Kept) > 0
 	for _, r := range past.Runs {
-		live := runGoesOn(h, r)
-		if busy = busy || live; err == nil && live && r.Key != "" && pressed {
+		if busy = busy || r.Live; err == nil && r.Live && r.Key != "" && pressed {
 			err = h.store.GetInLine(ctx, r.Key, tr.ID)
 		}
 	}
@@ -374,9 +364,8 @@ func goesOnIn(ctx context.Context, h *Hub, tr domain.Trigger, runs []store.Trigg
 			return "", waitError{say.T("它接着用的那条对话里还有话没轮到")}
 		}
 	}
-	turns, _, err := underWay(ctx, h, tid)
-	if err != nil || isEnding(h, tid) || slices.ContainsFunc(turns, func(d store.Delivery) bool { return d.Item.StopAt == nil || h.nodes.IsOnline(d.Item.NodeID) }) {
-		return "", cmp.Or(err, error(waitError{say.T("它接着用的那条对话还没停下来")}))
+	if !h.AtRest(ctx, tid) {
+		return "", waitError{say.T("它接着用的那条对话还没停下来")}
 	}
 	return tid, nil
 }
@@ -452,7 +441,7 @@ func heldUp(ctx context.Context, h *Hub, tr domain.Trigger, past store.TriggerPa
 		}
 		tr.NextRunAt = next
 	}
-	if keepsItsTurn(tr, past.Runs) {
+	if keepsItsTurn(h, tr, past.Runs) {
 		for tr.Kind != "once" {
 			next, err := computeInitialNextRun(tr.Kind, tr.ScheduleExpr, tr.NextRunAt)
 			if err != nil || next.After(now) {
@@ -473,7 +462,7 @@ func heldUp(ctx context.Context, h *Hub, tr domain.Trigger, past store.TriggerPa
 // one of another task with the same key.
 func inTheWay(ctx context.Context, h *Hub, tr domain.Trigger, runs []store.TriggerRun) (domain.Trigger, domain.ThreadID, error) {
 	for _, r := range runs {
-		if runGoesOn(h, r) {
+		if r.Live {
 			return tr, r.Thread, nil
 		}
 	}
@@ -496,10 +485,20 @@ func inTheWay(ctx context.Context, h *Hub, tr domain.Trigger, runs []store.Trigg
 }
 
 // keepsItsTurn tells the tasks that go off late rather than not at all: those with a time
-// of their own, and any that only a run the owner tried out is in the way of.
-func keepsItsTurn(tr domain.Trigger, runs []store.TriggerRun) bool {
+// of their own, and any whose last run is one the owner tried out or went away with its
+// device.
+func keepsItsTurn(h *Hub, tr domain.Trigger, runs []store.TriggerRun) bool {
 	return tr.Kind == "once" || strings.TrimSpace(tr.CoalesceKey) != "" || followsClock(tr.Kind, tr.ScheduleExpr) ||
-		slices.ContainsFunc(runs, func(r store.TriggerRun) bool { return r.Trial && r.Live })
+		slices.ContainsFunc(runs, func(r store.TriggerRun) bool { return r.Live && (r.Trial || !r.Queued && !h.nodes.IsOnline(r.Node)) })
+}
+
+// isDueAgain tells whether the task that began a turn is due once more.
+func isDueAgain(ctx context.Context, h *Hub, run *store.Firing) bool {
+	if run == nil {
+		return false
+	}
+	tr, err := h.store.GetTrigger(ctx, run.Trigger)
+	return err == nil && goesByClock(tr) && !tr.NextRunAt.After(h.now())
 }
 
 // refuseTrigger is for a task that cannot run the way it is.
@@ -630,7 +629,7 @@ func (h *Hub) FireTriggerByID(ctx context.Context, id domain.TriggerID) (tr doma
 func runsAgain(ctx context.Context, h *Hub, tr domain.Trigger) bool {
 	in, err := h.store.InLine(ctx, "", tr.ID)
 	runs, e := h.store.TriggerRuns(ctx, tr.ID)
-	return err == nil && in || e == nil && goesByClock(tr) && !tr.NextRunAt.After(h.now()) && keepsItsTurn(tr, runs)
+	return err == nil && in || e == nil && goesByClock(tr) && !tr.NextRunAt.After(h.now()) && keepsItsTurn(h, tr, runs)
 }
 
 // drainReadyTriggers is for a button that was pressed during a run.

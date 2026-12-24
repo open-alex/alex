@@ -285,107 +285,142 @@ func TestRunStaysInTheDirectoryOfItsConversation(t *testing.T) {
 	}
 }
 
-// The owner tries a reminder out and the computer that does it closes. When the reminder is
-// due another device does it. The first one ends the trial once it is back.
-func TestTrialThatIsCutOffGivesWay(t *testing.T) {
+// passes does what the Hub does while time goes by, and returns the runs that began.
+func passes(t *testing.T, h *Hub, hub *awake, from, to int) (began int) {
+	t.Helper()
+	for minute := from; minute <= to; minute++ {
+		began += clocked(t, h, evening(minute)) // several times a minute
+		hub.settle(t.Context(), h)
+		began += clocked(t, h, evening(minute))
+	}
+	return began
+}
+
+// The computer that does a task closes in the middle of it. The next time is not held up by
+// that: another device does it as always. What the first one still has to say is kept with
+// what it was at, and nothing more comes of it.
+func TestRunThatIsCutOffDoesNotHoldUpTheNext(t *testing.T) {
 	for name, fields := range map[string]map[string]any{
-		"once":        {},
-		"cron":        {"kind": "cron", "schedule_expr": "0 20 * * *"},
-		"every week":  {"kind": "interval", "schedule_expr": "30m"},
-		"with key":    {"coalesce_key": "nightly"},
-		"goes on":     {"mode": "enqueue"},
-		"goes on key": {"mode": "enqueue", "coalesce_key": "nightly"},
+		"every hour":         {"kind": "cron", "schedule_expr": "0 * * * *"},
+		"an hour in between": {"kind": "interval", "schedule_expr": "1h"},
+		"with key":           {"kind": "cron", "schedule_expr": "0 * * * *", "coalesce_key": "nightly"},
+		"goes on":            {"kind": "cron", "schedule_expr": "0 * * * *", "mode": "enqueue"},
+		"a trial":            {"kind": "once", "schedule_expr": "2026-12-23 21:00"},
 	} {
-		for _, back := range []string{"still at it", "without it", "done"} {
-			t.Run(name+", "+back, func(t *testing.T) {
-				h, mac := ownerDesk(t)
-				setTestNow(h, evening(-30))
-				body := map[string]any{"name": "交周报", "kind": "once", "schedule_expr": "2026-12-23 20:00", "prompt": "提醒我交周报"}
-				for k, v := range fields {
-					body[k] = v
-				}
-				id := newTask(t, h, body)
-				setTestNow(h, evening(-5))
+		t.Run(name, func(t *testing.T) {
+			h, mac := ownerDesk(t)
+			setTestNow(h, evening(-60))
+			body := map[string]any{"name": "看日志", "prompt": "看看有没有报错", "report": "feishu"}
+			for k, v := range fields {
+				body[k] = v
+			}
+			id := newTask(t, h, body)
+			var hub awake
+			passes(t, h, &hub, 0, 0)
+			if name == "a trial" {
 				pressed(t, h, id)
-				trial := mac.dispatched(1)
-				mac.away()
-				nas := newStopDevice(t, h, "nas")
-				if n := clocked(t, h, evening(-1)); n != 0 {
-					t.Fatalf("%d runs ahead of its time", n)
+			}
+			first := mac.dispatched(1)
+			mac.works(first, "cli-1")
+			mac.away()
+			lastSeen(t, h, mac.id, evening(5))
+			nas := newStopDevice(t, h, "nas")
+			if n := passes(t, h, &hub, 45, 59); n != 0 {
+				t.Fatalf("%d runs before it is time", n)
+			}
+			if v := openThread(t, h, first.ThreadID); v.Session.Status != domain.SessionRunning {
+				t.Fatalf("given up although nothing is due: %s\n%s", v.Session.Status, v.said())
+			}
+			if n := passes(t, h, &hub, 60, 61); n != 1 {
+				t.Fatalf("%d runs when it is time: %+v", n, listed(t, h, id))
+			}
+			next := nas.dispatched(1)
+			if next.UserPrompt != "看看有没有报错" || (next.ThreadID == first.ThreadID) != (name == "goes on") {
+				t.Fatalf("the other device got %q", next.UserPrompt)
+			}
+			if said := openThread(t, h, first.ThreadID).said(); strings.Count(said, "设备 mac 不在线，这一轮已中断，还不知道做到哪了") != 1 {
+				t.Errorf("the first one says:\n%s", said)
+			}
+			nas.answers(next, "没有报错")
+			settled(t, h, next.ThreadID)
+
+			mac.connect(first.SessionID)
+			mac.answers(first, "有 3 处报错")
+			passes(t, h, &hub, 62, 66)
+			sendWaiting(t.Context(), h)
+			mac.noMore(1)
+			nas.noMore(1)
+			if v := openThread(t, h, first.ThreadID); strings.Count(v.said(), "有 3 处报错") != 1 || name != "goes on" && v.Thread.Status != "outcome_unknown" {
+				t.Errorf("the first one stands as %s:\n%s", v.Thread.Status, v.said())
+			}
+			if got := listed(t, h, id); got.RunCount != 2 || got.LastRun.Status != "done" || got.LastRun.Thread != next.ThreadID || got.LastError != "" {
+				t.Errorf("%d runs, the last one %+v, %q", got.RunCount, got.LastRun, got.LastError)
+			}
+			if out := must(taskAnswers(t.Context(), h, evening(-60))); len(out) != 1 || out[0].answer != "没有报错" {
+				t.Errorf("the owner is sent %+v", out)
+			}
+			if name != "a trial" {
+				if n := passes(t, h, &hub, 119, 120); n != 1 {
+					t.Errorf("%d runs an hour later", n)
 				}
-				if strings.Contains(openThread(t, h, trial.ThreadID).said(), "试跑会停下") {
-					t.Error("the trial gives way though nothing is due")
-				}
-				if n := clocked(t, h, evening(0)); n != 1 {
-					t.Fatalf("%d runs when it is due: %+v", n, listed(t, h, id))
-				}
-				cmd := nas.dispatched(1)
-				if cmd.UserPrompt != "提醒我交周报" || (cmd.ThreadID == trial.ThreadID) != (fields["mode"] == "enqueue") {
-					t.Fatalf("the other device got %q", cmd.UserPrompt)
-				}
-				if said := openThread(t, h, trial.ThreadID).said(); !strings.Contains(said, "到点了，由按时的这一次来做") {
-					t.Errorf("the trial says:\n%s", said)
-				}
-				if back == "still at it" {
-					mac.connect(trial.SessionID)
-					if stop := mac.stopped(1); stop.SessionID != trial.SessionID {
-						t.Errorf("told to stop %s", stop.SessionID)
-					}
-					mac.killed(trial)
-				} else {
-					mac.connect()
-				}
-				if back == "done" {
-					mac.done(trial)
-				}
-				clocked(t, h, evening(1))
-				nas.done(cmd)
-				settled(t, h, cmd.ThreadID)
-				for _, minute := range []int{2, 3, 20} {
-					clocked(t, h, evening(minute))
-					sendWaiting(t.Context(), h)
-				}
-				mac.noMore(1)
-				nas.noMore(1)
-				if got := listed(t, h, id); got.RunCount != 2 || got.LastRun.Status != "done" || got.LastRun.Thread != cmd.ThreadID || got.LastError != "" {
-					t.Errorf("%d runs, the last one %+v, %q", got.RunCount, got.LastRun, got.LastError)
-				}
-				if name == "cron" { // nothing is left that holds up the next one
-					if n := clocked(t, h, evening(0).AddDate(0, 0, 1)); n != 1 {
-						t.Errorf("%d runs on the next day", n)
-					}
-				}
-			})
-		}
+			}
+		})
 	}
 }
 
-// Nobody else is there, or the owner wants it on that device. Then the trial may as well end.
-func TestTrialThatIsCutOffGoesOnIfNobodyElseCan(t *testing.T) {
-	for name, node := range map[string]string{"no other device": "", "the owner picked it": "mac"} {
-		t.Run(name, func(t *testing.T) {
-			h, mac := ownerDesk(t)
-			setTestNow(h, evening(-5))
-			id := newTask(t, h, map[string]any{"name": "交周报", "kind": "once", "schedule_expr": "2026-12-23 20:00", "prompt": "提醒我交周报", "target_node": node})
-			pressed(t, h, id)
-			trial := mac.dispatched(1)
-			mac.away()
-			if node != "" {
-				newStopDevice(t, h, "nas")
-			}
-			if n := clocked(t, h, evening(0)); n != 0 {
-				t.Fatalf("%d runs", n)
-			}
-			mac.connect(trial.SessionID)
-			if n := mac.count(protocol.MethodInterruptTurn); n != 0 {
-				t.Error("the trial is stopped for nothing")
-			}
-			mac.done(trial)
-			settled(t, h, trial.ThreadID)
-			if n := clocked(t, h, evening(1)); n != 1 {
-				t.Errorf("%d runs once the trial is over", n)
-			}
-		})
+// A device that has just left may be back in a moment, and the run is still its own then.
+func TestRunThatIsCutOffHasTenMinutes(t *testing.T) {
+	h, mac := ownerDesk(t)
+	setTestNow(h, evening(-60))
+	id := newTask(t, h, map[string]any{"name": "看日志", "kind": "interval", "schedule_expr": "1h", "prompt": "看看有没有报错"})
+	var hub awake
+	passes(t, h, &hub, 0, 0)
+	first := mac.dispatched(1)
+	mac.away()
+	lastSeen(t, h, mac.id, evening(55))
+	nas := newStopDevice(t, h, "nas")
+	if n := passes(t, h, &hub, 45, 64); n != 0 {
+		t.Fatalf("%d runs beside it", n)
+	}
+	mac.connect(first.SessionID)
+	if v := openThread(t, h, first.ThreadID); v.Session.Status != domain.SessionRunning {
+		t.Fatalf("back in time, it stands as %s", v.Session.Status)
+	}
+	mac.answers(first, "没有报错")
+	settled(t, h, first.ThreadID)
+	if n := passes(t, h, &hub, 65, 66); n != 1 {
+		t.Errorf("%d runs once it is over", n)
+	}
+	if a, b := mac.count(protocol.MethodDispatchCommand), nas.count(protocol.MethodDispatchCommand); a+b != 2 {
+		t.Errorf("%d and %d turns: %+v", a, b, listed(t, h, id))
+	}
+}
+
+// The owner wants it on that device. No other one does it, and the page says why it is not done.
+func TestRunThatIsCutOffStaysWithTheDeviceThatWasPicked(t *testing.T) {
+	h, mac := ownerDesk(t)
+	setTestNow(h, evening(-60))
+	id := newTask(t, h, map[string]any{"name": "看日志", "kind": "cron", "schedule_expr": "0 * * * *", "prompt": "看看有没有报错", "target_node": "mac"})
+	var hub awake
+	passes(t, h, &hub, 0, 0)
+	first := mac.dispatched(1)
+	mac.away()
+	lastSeen(t, h, mac.id, evening(5))
+	nas := newStopDevice(t, h, "nas")
+	if n := passes(t, h, &hub, 45, 70); n != 0 {
+		t.Fatalf("%d runs", n)
+	}
+	nas.noMore(0)
+	if got := listed(t, h, id); got.LastRun.Status != "unknown" || got.LastRun.Thread != first.ThreadID || !strings.Contains(got.Waiting, "先等着：mac 不在线") {
+		t.Errorf("the page says %q, and of the last run %+v", got.Waiting, got.LastRun)
+	}
+	mac.connect(first.SessionID)
+	mac.answers(first, "没有报错")
+	if n := passes(t, h, &hub, 71, 73); n != 1 {
+		t.Errorf("%d runs to make up for it", n)
+	}
+	if got := listed(t, h, id); got.RunCount != 2 || got.LastRun.Status != "running" {
+		t.Errorf("%d runs, the last one %+v", got.RunCount, got.LastRun)
 	}
 }
 

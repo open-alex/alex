@@ -311,7 +311,7 @@ func (s *Store) LiveTurns(ctx context.Context, tid domain.ThreadID) ([]Delivery,
 // and whether that ending was settled before.
 func (s *Store) StopState(ctx context.Context, sid domain.SessionID, id string) (requested, settled bool, err error) {
 	err = s.reader.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM instructions WHERE session_id=? AND delivery='sent' AND json_extract(item,'$.stop_requested_at') IS NOT NULL),
- EXISTS(SELECT 1 FROM instructions WHERE id=? AND delivery='interrupted')`, sid, id).Scan(&requested, &settled)
+ EXISTS(SELECT 1 FROM instructions WHERE id=? AND delivery IN ('interrupted','left'))`, sid, id).Scan(&requested, &settled)
 	return requested, settled, err
 }
 
