@@ -292,8 +292,22 @@ func (b *noteBody) addNow(ctx context.Context, h *Hub, m handoff) (map[string]bo
 		b.Now = append(b.Now, stepOf(run))
 		b.Said = strings.TrimSpace(b.Said + "\n" + run.ProgressBefore)
 	}
-	b.Said = strings.TrimSpace(b.Said + "\n" + m.taken.lastWords)
-	return now, err
+	list, e := h.store.ListMessages(ctx, m.thread.ID, math.MaxInt32)
+	since := slices.IndexFunc(list, func(msg domain.Message) bool { return msg.ID == m.said }) + 1
+	for _, msg := range list[since:] {
+		if msg.SessionID == m.from.ID && msg.SenderType == "assistant" {
+			b.Said = strings.TrimSpace(b.Said + "\n" + saidSoFar(msg))
+		}
+	}
+	return now, cmp.Or(err, e)
+}
+
+// saidSoFar marks an answer that breaks off.
+func saidSoFar(msg domain.Message) string {
+	if msg.Unfinished {
+		return msg.Content + "……（写到这里断了）"
+	}
+	return msg.Content
 }
 
 func scrub(s string) string { return protocol.Scrub(s) }
@@ -403,11 +417,8 @@ func knownRounds(ctx context.Context, h *Hub, m handoff, known map[domain.Sessio
 		text := msg.Content
 		switch {
 		case msg.SenderType != "user":
-			if msg.Unfinished {
-				text += "……（写到这里断了）"
-			}
 			if n := len(rounds); n > 0 && known[sid] {
-				rounds[n-1].Answered = strings.TrimSpace(rounds[n-1].Answered + "\n" + text)
+				rounds[n-1].Answered = strings.TrimSpace(rounds[n-1].Answered + "\n" + saidSoFar(msg))
 			}
 		case msg.SenderID != "handoff": // that one only repeats the sentence before it
 			for _, a := range msg.Attachments {

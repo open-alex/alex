@@ -43,10 +43,6 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 	outcome, toolFinal, cardState := "done", "ok", FeishuTurnStateCompleted
 	var missionErrMsg string
 	var broke trouble
-	draft, err := h.store.OpenDraft(ctx, th.ID, sess.ID)
-	if err != nil {
-		return err
-	}
 	if err := keepDraft(ctx, h, th, sess, ev.EventType != protocol.EventSessionCompleted, whyFailed(ev)); err != nil {
 		return err
 	}
@@ -130,7 +126,6 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 	delete(h.turnPrompt, sess.ID)
 	depth := h.handoffDepth[sess.ID]
 	h.mu.Unlock()
-	savedPrompt.lastWords = draft.Text
 	// If somebody else may go on with it, the conversation has not come to an end yet.
 	open := st == domain.SessionPausedQuota && depth == 0 && sess.Tier != "" && meta.ID == ""
 	if !open {

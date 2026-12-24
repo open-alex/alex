@@ -164,7 +164,7 @@ func TestTheNoteCarriesTheLastWords(t *testing.T) {
 	say("问题在排班表的")
 	say("时区换算。")
 	r.limit()
-	if note := r.mac.dispatched(2).LedgerBlock; !strings.Contains(note, `"做的时候说过":"先看测试。\n问题在排班表的时区换算。"`) {
+	if note := r.mac.dispatched(2).LedgerBlock; !strings.Contains(note, `"做的时候说过":"先看测试。\n问题在排班表的时区换算。……（写到这里断了）"`) {
 		t.Fatal(note)
 	}
 }

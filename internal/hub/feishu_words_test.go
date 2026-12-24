@@ -43,7 +43,7 @@ func TestFeishuCardTellsOfItsOwnTurn(t *testing.T) {
 			mac.answers(next, "苏州城建于公元前 514 年。")
 			feishuOnline(t, h)
 			waitForCondition(t, 5*time.Second, func() bool { return mock.mark("om_a") == "ERROR" }, "the end")
-			if got := mock.shows("card_ck_1"); strings.Contains(got, "苏州") || !strings.Contains(got, "没做完：执行程序中途退出") || !strings.Contains(got, said) {
+			if got := mock.shows("card_ck_1"); strings.Contains(got, "苏州") || !strings.Contains(got, "没做完：执行器报了错") || !strings.Contains(got, said) {
 				t.Errorf("%s", got)
 			}
 		})
@@ -101,7 +101,7 @@ func TestFeishuSaysWhyAlsoAtTheSecondTry(t *testing.T) {
 	for name, c := range map[string]struct {
 		restart bool
 		why     string
-	}{"一直开着": {false, "它自己停了"}, "重启后收尾": {true, "没做完：执行程序中途退出"}} {
+	}{"一直开着": {false, "它自己停了"}, "重启后收尾": {true, "没做完：执行器报了错"}} {
 		t.Run(name, func(t *testing.T) {
 			h, mac, mock, _ := ownerPhone(t)
 			tellFeishu(t, h, "om_a", "统计慢查询")

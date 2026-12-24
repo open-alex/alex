@@ -14,8 +14,6 @@ type begun struct {
 	words  []domain.Message // as they stand in the conversation
 	assets []string
 	mark   int64 // the last step its session took before
-	// What the executor said after its last step in this turn, known once it broke off.
-	lastWords string
 }
 
 // noteBegun is called before a turn can go out. A turn that was taken over is

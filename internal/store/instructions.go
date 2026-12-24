@@ -559,7 +559,6 @@ func (s *Store) SayMessage(ctx context.Context, m domain.Message) (domain.Messag
 		m.CreatedAt = time.Now().UTC()
 	}
 	if m.ID != "" {
-		m.CreatedAt = time.Now().UTC()
 		res, err := s.writer.ExecContext(ctx, `UPDATE messages SET rowid=(SELECT MAX(rowid)+1 FROM messages),created_at=? WHERE id=? AND thread_id=? AND recalled=0`, m.CreatedAt.Format(time.RFC3339Nano), m.ID, m.ThreadID)
 		if err != nil {
 			return m, err

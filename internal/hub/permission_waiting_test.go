@@ -35,9 +35,10 @@ func wantTier(t *testing.T, h *Hub, id domain.ThreadID, want string) {
 	}
 }
 
+// A sentence that was moved comes with what was said before it elsewhere.
 func wantTurn(t *testing.T, cmd protocol.DispatchCommandParams, words string, tier domain.PermissionMode) {
 	t.Helper()
-	if cmd.UserPrompt != words || cmd.PermissionMode != tier {
+	if said, _, _ := strings.Cut(cmd.UserPrompt, "\n\n这句话是从另一条对话挪过来的"); said != words || cmd.PermissionMode != tier {
 		t.Fatalf("%q runs in %s, want %q in %s", cmd.UserPrompt, cmd.PermissionMode, words, tier)
 	}
 }
