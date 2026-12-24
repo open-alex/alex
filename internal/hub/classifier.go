@@ -270,6 +270,10 @@ func placesToName(ctx context.Context, h *Hub, req SendRequest, tid domain.Threa
 		if err == nil {
 			// The page sends along where the conversation is. That is no choice.
 			open = open || nodeNamed(ctx, h, req.NodeName) == last.NodeID
+			if last, err = goesOnIn(ctx, h, req, last); err != nil {
+				return p
+			}
+			open = open || nodeNamed(ctx, h, req.NodeName) == last.NodeID
 			open, begins = open && atRest(h, last), false
 		}
 	}

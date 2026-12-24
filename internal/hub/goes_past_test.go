@@ -367,6 +367,25 @@ func TestOthersDoNotGetInBeforeHim(t *testing.T) {
 	}
 }
 
+// He may name a device while theirs is still out on one that is away: his own
+// conversation is at rest. What the page sends along, theirs or his, is no choice.
+func TestADeviceHeNamesIsHeardPastTheirs(t *testing.T) {
+	h, _, mini, his := begins(t, "")
+	newStopDevice(t, h, "mbp")
+	speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "按钮在哪个文件", "thread_id": string(his.ThreadID), "node": "mini"}, noOwner)
+	mini.dispatched(1)
+	mini.drop()
+	for node, heard := range map[string]bool{"": true, "mini": true, "mac": true, "mbp": false} {
+		req := SendRequest{ThreadID: his.ThreadID, Prompt: "换到 mbp 接着做", NodeName: node, by: speaker{Name: theOwner}}
+		if n := len(placesToName(t.Context(), h, req, his.ThreadID).devices); n > 0 != heard {
+			t.Errorf("with %q there are %d to name", node, n)
+		}
+	}
+	if n := len(placesToName(t.Context(), h, SendRequest{ThreadID: his.ThreadID, Prompt: "换到 mbp 看", by: speaker{Name: "cli"}}, his.ThreadID).devices); n != 0 {
+		t.Errorf("others are at it, and have %d to name", n)
+	}
+}
+
 // He does wait for his own device, and is told so. The page repeats the one that
 // it shows, which is theirs. That is no choice of his.
 func TestHeWaitsForHisOwnDevice(t *testing.T) {
