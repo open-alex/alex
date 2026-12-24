@@ -562,7 +562,8 @@ test("开新对话和在首页发的，发送途中断开、其实已经送到�
   await answerLost(page, site);
   await box(page).fill("在首页说的");
   await button(page, "发送").click();
-  await expect(box(page)).toHaveValue("在首页说的");
+  await expect(page.getByText(/没有连上 Alex|没有正常回应|没收到回音/)).toBeVisible();
+  await expect(box(page), "没送到的回到框里").toHaveValue("在首页说的");
   await box(page).fill("在首页说的\n断开后又写的");
   site.refuse = false;
   const told = page.getByText("刚才断开了一会儿，这句已经送到。");
