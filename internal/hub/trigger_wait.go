@@ -156,6 +156,12 @@ func itsTurn(ctx context.Context, h *Hub, f store.Followup) (release func(), ok 
 	}, true
 }
 
+// saysNothing tells whether nobody has said anything in a conversation, but for one message.
+func saysNothing(ctx context.Context, h *Hub, tid domain.ThreadID, but domain.MessageID) (empty bool, err error) {
+	err = h.store.Reader().QueryRowContext(ctx, `SELECT NOT EXISTS(SELECT 1 FROM messages WHERE thread_id=? AND id<>? AND sender_type<>'system')`, tid, but).Scan(&empty)
+	return empty, err
+}
+
 // callOff takes back the runs of a task that have not begun, and says why where they
 // were to begin: one more that the button asked for during a run, a turn in line for its
 // device and words that are kept until it can take them. One that is at work goes on.

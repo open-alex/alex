@@ -908,7 +908,7 @@ func resend(ctx context.Context, h *Hub, id string) error {
 	return err
 }
 
-// drop takes a sentence back that has not gone out.
+// drop takes a sentence back that has not gone out. A conversation it leaves empty says so.
 func drop(ctx context.Context, h *Hub, id string) error {
 	f, err := h.store.FollowupBy(ctx, id, "")
 	if err == nil {
@@ -916,8 +916,14 @@ func drop(ctx context.Context, h *Hub, id string) error {
 		ctx, release = hold(context.WithoutCancel(ctx), h, f.ThreadID)
 		defer release()
 	}
-	_, err = changeFollowup(ctx, h, id, []string{store.FollowupHeld, store.FollowupUnsent}, func(f *store.Followup) { f.Status = store.FollowupDropped })
-	return err
+	f, err = changeFollowup(ctx, h, id, []string{store.FollowupHeld, store.FollowupUnsent}, func(f *store.Followup) { f.Status = store.FollowupDropped })
+	if err != nil {
+		return err
+	}
+	if empty, e := saysNothing(ctx, h, f.ThreadID, ""); unpack(f).firing != nil || e == nil && empty {
+		neverBegan(ctx, h, f, say.T("你删掉了这句话"))
+	}
+	return nil
 }
 
 // whereSaid is for a page that lost its connection while it was sending, and has

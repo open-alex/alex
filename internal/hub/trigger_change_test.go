@@ -105,3 +105,75 @@ func TestReminderThatCannotRunIsNotGivenAnotherTime(t *testing.T) {
 		t.Errorf("saved as %q, on: %v", got.ScheduleExpr, got.Enabled)
 	}
 }
+
+// The owner deletes the words of a run that waits right in its conversation. That does not
+// stand there empty, and it is no failure.
+func TestDeletingTheWordsOfARunSaysThatItNeverBegan(t *testing.T) {
+	for _, kind := range []string{"once", "cron"} {
+		for _, away := range []bool{false, true} {
+			t.Run(kind, func(t *testing.T) {
+				h, mac, id, thread := keptWaiting(t, kind)
+				if away {
+					mac.away()
+				}
+				list := waitingIn(t, h, thread)
+				if len(list) != 1 {
+					t.Fatalf("waits: %+v", list)
+				}
+				if w := webCall(t, h, "DELETE", "/api/v1/followups/"+list[0].ID, nil, nil); w.Code != http.StatusOK {
+					t.Fatalf("%d %s", w.Code, w.Body)
+				}
+				v := openThread(t, h, thread)
+				if v.Thread.Status != "interrupted" || v.Session.Status != domain.SessionInterrupted || !strings.Contains(v.said(), "没有开始：你删掉了这句话") {
+					t.Errorf("it stands as %s, %s and says %q", v.Thread.Status, v.Session.Status, v.said())
+				}
+				p := must(h.progress(t.Context()))
+				for _, i := range append(append(p.Owner, p.Waiting...), p.Recent...) {
+					if i.Thread == thread && (i.Phase == "failed" || i.Phase == "waiting") {
+						t.Errorf("the page has it as %s: %q", i.Phase, i.Detail)
+					}
+				}
+				if got := listed(t, h, id); got.LastRun != nil && got.LastRun.Status == "failed" || got.LastError != "" || got.Waiting != "" || got.Enabled != (kind == "cron") {
+					t.Errorf("the task: on %v, %+v, %q", got.Enabled, got.LastRun, got.LastError)
+				}
+				if away {
+					mac.connect()
+				}
+				sendWaiting(t.Context(), h)
+				clocked(t, h, evening(1))
+				mac.noMore(1)
+				if kind == "cron" {
+					if n := clocked(t, h, evening(0).AddDate(0, 0, 1)); n != 1 {
+						t.Errorf("%d runs on the next day", n)
+					}
+				}
+			})
+		}
+	}
+}
+
+// The same goes for his own first words, which a busy device turned away. In a conversation
+// that has more in it, there is nothing to say.
+func TestDeletingWaitingWordsLeavesNoEmptyConversation(t *testing.T) {
+	h, mac := ownerDesk(t)
+	chat(t, h, "看看仓库", map[string]string{"harness": "agy"}) // which hears nothing once it works
+	cmd := mac.dispatched(1)
+	busy(t, h, cmd)
+	drop := func() {
+		t.Helper()
+		if w := webCall(t, h, "DELETE", "/api/v1/followups/"+waitingIn(t, h, cmd.ThreadID)[0].ID, nil, nil); w.Code != http.StatusOK {
+			t.Fatalf("%d %s", w.Code, w.Body)
+		}
+	}
+	drop()
+	if v := openThread(t, h, cmd.ThreadID); v.Thread.Status != "interrupted" || !strings.Contains(v.said(), "没有开始") {
+		t.Errorf("it stands as %s and says %q", v.Thread.Status, v.said())
+	}
+	tell(t, h, cmd.ThreadID, "再看看日志", nil)
+	cmd = mac.dispatched(2)
+	tell(t, h, cmd.ThreadID, "顺便看看磁盘", nil)
+	drop()
+	if said := openThread(t, h, cmd.ThreadID).said(); strings.Count(said, "没有开始") != 1 {
+		t.Errorf("it says:\n%s", said)
+	}
+}
