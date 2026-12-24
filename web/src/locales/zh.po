@@ -6747,10 +6747,14 @@ msgstr "没有连上 Alex，请稍后再试"
 msgid "没有需要你决定的事"
 msgstr "没有需要你决定的事"
 
-#: src/components/OwnerList.tsx
 #: src/components/Unheard.tsx
 msgid "没等到回音，不知道送到没有"
 msgstr "没等到回音，不知道送到没有"
+
+#. placeholder {0}: it.why
+#: src/components/Unheard.tsx
+msgid "没等到回音，不知道送到没有。再发时没办成：{0}"
+msgstr "没等到回音，不知道送到没有。再发时没办成：{0}"
 
 #: src/components/OwnerAsk.tsx
 msgid "没等到回音，还不知道交到没有。再按一次还是这一句，不会说两遍。"
@@ -6783,6 +6787,11 @@ msgstr "没读到"
 #: src/pages/FeishuAccess.tsx
 msgid "没读到群列表：{0}"
 msgstr "没读到群列表：{0}"
+
+#. placeholder {0}: it.why
+#: src/components/Unheard.tsx
+msgid "没送到：{0}"
+msgstr "没送到：{0}"
 
 #: src/pages/OverviewPage.tsx
 msgid "活跃触发器"

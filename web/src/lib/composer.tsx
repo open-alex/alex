@@ -1,5 +1,5 @@
 import { t } from "@lingui/core/macro";
-import { useCallback, useLayoutEffect, useSyncExternalStore, type KeyboardEvent, type SetStateAction } from "react";
+import { useCallback, useLayoutEffect, useRef, useSyncExternalStore, type KeyboardEvent, type SetStateAction } from "react";
 import { answered } from "@/api/webAccess";
 
 /** 首页和对话页共用：回车发送；Shift+回车，或触屏上的回车换行；⌘/Ctrl+回车总是发送。 */
@@ -30,8 +30,11 @@ const drafts = new Map<string, string>();
 const sent = new Map<string, Sent[]>();
 const listeners = new Set<() => void>();
 
-/** 发出去、还没有下文的一句话。refused 是 Alex 回过话说没办，那就肯定没送到。 */
-export type Sent = { text: string; assets: string[]; number: string; refused?: boolean };
+/**
+ * 发出去、还没有下文的一句话。why 是 Alex 回话说没办的原因。refused 是说没办以前也没有过没回音的，那就肯定没送到。
+ * boxed 只对没送到的有用：字还在输入框里，原因写在框下面，改过以后也不再单独列出来。
+ */
+export type Sent = { text: string; assets: string[]; number: string; why?: string; refused?: boolean; boxed?: boolean };
 
 function store(key: string, value: string) {
   try {
@@ -87,18 +90,27 @@ export function useTextDraft(id: string) {
 
 const same = (s: Sent, text: string, assets: string[]) => s.text === text && s.assets.join() === assets.join();
 
-/** 发出去、不知道送到没有的话，刷新后也在。here 是还在输入框里的那一句。正在发的也算在里面。 */
+/**
+ * 发出去、没有下文的话，刷新后也在。all 是不知道送到没有的，正在发的也算在里面。
+ * here 是还在输入框里的那一句，others 是不在框里、要单独列出来的，这两样里也有肯定没送到的。
+ */
 export function useUnheard(id: string, assets: string[] = []) {
   const [text] = useTextDraft(id);
-  const all = useSyncExternalStore(subscribe, () => readSent(id)).filter((s) => !s.refused);
-  const here = all.find((s) => same(s, text, assets));
-  // 附件离开这一页就没了，光剩下的字再发就是另一句。这样的只留单独列着的那一行，附件还跟着它。
+  const every = useSyncExternalStore(subscribe, () => readSent(id));
+  const here = every.find((s) => same(s, text, assets) && (!s.refused || s.boxed !== false));
+  const opened = useRef<string>(undefined);
+  // 没送到的在不在输入框里，只在刚知道和刚打开这一页的时候认一次。框里的字一直在变，打到一半碰巧一样的不算。
   useLayoutEffect(() => {
-    if (!here && all.some((s) => s.assets.length && s.text === text)) writeDraft(id, "");
-    // 只看刚打开的时候，本人后来自己拿掉附件的不算。
+    const opening = opened.current !== id;
+    opened.current = id;
+    // 附件离开这一页就没了，要重新认。
+    const settled = every.map((s) => (s.refused && (s.boxed === undefined || (opening && s.assets.length)) ? { ...s, boxed: same(s, text, assets) } : s));
+    if (settled.some((s, i) => s.boxed !== every[i].boxed)) writeSent(id, settled);
+    // 光剩下的字再发就是另一句。这样的只留单独列着的那一行，附件还跟着它。
+    if (opening && !here && every.some((s) => s.assets.length && s.text === text)) writeDraft(id, "");
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id]);
-  return { all, here, others: all.filter((s) => s !== here) };
+  }, [id, every]);
+  return { all: every.filter((s) => !s.refused), here, others: every.filter((s) => s !== here && !(s.refused && s.boxed)) };
 }
 
 /** 知道没送到的，再发就是新的一句。 */
@@ -110,32 +122,28 @@ export function settle(id: string, it: Sent) {
   if (readDraft(id) === it.text) writeDraft(id, "");
 }
 
-/** 没发成的放回输入框。框里已经有新打的字，两份都留：不知道送到没有的单独列着，没送到的接在新打的前面。 */
-export function putBack(id: string, text: string) {
-  const now = readDraft(id);
-  if (!now) writeDraft(id, text);
-  else if (!readSent(id).some((s) => !s.refused && s.text === text)) writeDraft(id, text + "\n" + now);
-}
-
 const newNumber = () => "web_" + Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
 
 /**
  * 把一句话发出去，send 拿到它的编号。没确认送到以前，字和编号都留着，刷新也在；
  * 同一句再发还是那个编号，Alex 不会做两遍。改过字或附件就是另一句。
+ * 没发成时输入框要是空的，就把字放回去；框里有新打的字就不动它，光标和打到一半的拼音都还在，没发成的由 Unheard 单独列着。
  * number 是另有编号时给的，说没办的那一次用过的就不再用。
  */
 export async function sendDraft<T>(id: string, assets: string[], send: (number: string) => Promise<T>, text = readDraft(id), number?: string) {
   const was = readSent(id).find((s) => same(s, text, assets));
   const it: Sent = { text, assets, number: was && !(number && was.refused) ? was.number : (number ?? newNumber()) };
   const others = () => readSent(id).filter((s) => s.number !== it.number);
-  writeSent(id, [...others().filter((s) => s !== was && !s.refused), it]);
+  // 没送到、字还在输入框里的那句，已经改成了现在发的这一句。
+  writeSent(id, [...others().filter((s) => s !== was && !(s.refused && s.boxed)), it]);
   try {
     const result = await send(it.number);
     writeSent(id, others());
     return result;
   } catch (e) {
+    if (!assets.length && !readDraft(id)) writeDraft(id, text);
     // 前一次没有回音的，这一次就算回了话，那一次送到没有还是不知道。
-    if (answered(e) && (!was || was.refused)) writeSent(id, [...others(), { ...it, refused: true }]);
+    if (answered(e)) writeSent(id, [...others(), { ...it, why: (e as Error).message, refused: !was || was.refused }]);
     throw e;
   }
 }

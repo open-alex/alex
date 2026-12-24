@@ -770,6 +770,104 @@ for (const width of [1440, 390])
       await expect.poll(() => heard(request, id, "把第三节补上，再把附录里的链接都核对一遍")).toBe(1);
     });
 
+    test(width + "px 其实送到了、没等到回音就关了对话框，做完又等你时那一行不再说不知道；没送到的能点不管它了", async ({ page, request }) => {
+      const id = await ready(request, "甲整理接口文档");
+      await page.goto("/progress");
+      const row = page.locator("[data-row]").filter({ hasText: "甲整理接口文档" });
+      const lost = row.getByText("不知道送到没有");
+      const dialog = page.getByRole("dialog", { name: "说下一步" });
+      const words = dialog.getByLabel("你希望怎么做");
+      const say = async (text) => {
+        await button(row, "说下一步").click();
+        await words.fill(text);
+        await expect(button(dialog, "交给原事项")).toBeEnabled();
+        await button(dialog, "交给原事项").click();
+        await expect(dialog.getByRole("alert").or(dialog.locator("[data-news]")).first()).toBeVisible();
+      };
+      const asks = () => expect.poll(async () => (await progress(request)).owner.some((i) => i.mission_id === id)).toBe(true);
+      let cut;
+      const held = new Promise((done) => (cut = done));
+      await page.route("**/answer", async (r) => { await r.fetch(); await held; await r.abort("connectionreset"); }, { times: 1 });
+      await button(row, "说下一步").click();
+      await words.fill("把第三节补上");
+      await button(dialog, "交给原事项").click();
+      await button(dialog, "返回").click();
+      cut();
+      await expect.poll(() => heard(request, id, "把第三节补上")).toBe(1);
+      await asks();
+      await expect(row).toBeVisible();
+      await expect(lost).toHaveCount(0);
+      // 刚打开、还没读到的时候也不说。
+      await page.addInitScript(() => {
+        const step = () => {
+          window.unsure ||= !!document.querySelector("[data-row]")?.innerText.includes("不知道送到没有");
+          requestAnimationFrame(step);
+        };
+        step();
+      });
+      await page.route(/\/api\/v1\/missions\/mis_\w+$/, async (r) => { await new Promise((done) => setTimeout(done, 800)); await r.continue(); });
+      const read = page.waitForResponse(/\/api\/v1\/missions\/mis_\w+$/);
+      await page.reload();
+      await expect(row).toBeVisible();
+      await read;
+      await page.waitForTimeout(300);
+      expect(await page.evaluate(() => window.unsure)).toBe(false);
+      await button(row, "说下一步").click();
+      await expect(dialog).toContainText("「把第三节补上」刚才已经交到了，没有再说一遍。");
+      await expect(words).toHaveValue("");
+      await button(dialog, "返回").click();
+      await page.route("**/answer", (r) => r.abort("connectionreset"), { times: 1 });
+      await say("再加一段说明");
+      await button(dialog, "返回").click();
+      await expect(row).toContainText("「再加一段说明」没等到回音，不知道送到没有");
+      await capture(page, "row-drop");
+      await button(row, "不管它了").click();
+      await expect(lost).toHaveCount(0);
+      await page.reload();
+      await expect(row).toBeVisible();
+      await expect(lost).toHaveCount(0);
+      await button(row, "说下一步").click();
+      await expect(words).toHaveValue("");
+      expect(await heard(request, id, "再加一段说明")).toBe(0);
+    });
+
+    test(width + "px 上一回说过一样的话，这一回没交到，不说成已经交到，再按能补上；别处交代的只列一遍，自动推进的步骤不算", async ({ page, request }) => {
+      const id = await ready(request, "甲整理接口文档");
+      const boxes = async () => (await (await request.get("/api/v1/missions/" + id, { headers })).json()).mailbox.filter((m) => m.instruction === "继续").map((m) => m.status);
+      const asks = () => expect.poll(async () => (await progress(request)).owner.some((i) => i.mission_id === id)).toBe(true);
+      // 自动推进派的一步，约定的数据。
+      await amend(page, /\/api\/v1\/missions\/mis_\w+$/, (json) => ({ ...json, mailbox: [...(json.mailbox ?? []), { id: "adv", advance: {}, instruction: "核对目标并决定下一步", status: "done", enqueued_at: new Date(Date.now() + 1000).toISOString() }] }));
+      await page.goto("/progress");
+      const dialog = page.getByRole("dialog", { name: "说下一步" });
+      const go = button(dialog, "交给原事项");
+      const say = async () => {
+        await button(page.locator("[data-row]").filter({ hasText: "甲整理接口文档" }), "说下一步").click();
+        await dialog.getByLabel("你希望怎么做").fill("继续");
+        await expect(go).toBeEnabled();
+        await go.click();
+      };
+      await say();
+      await expect(dialog).toHaveCount(0);
+      await expect.poll(boxes).toEqual(["done"]);
+      await asks();
+      await page.waitForTimeout(1500);
+      await page.route("**/answer", (r) => r.abort("connectionreset"), { times: 1 });
+      await say();
+      await expect(dialog.getByRole("alert")).toContainText("没等到回音");
+      await post(request, `missions/${id}/instruct`, { request_id: "elsewhere", instruction: "先别动线上的数据" });
+      const news = dialog.locator("[data-news]");
+      await expect(news).toContainText("「先别动线上的数据」");
+      await asks();
+      await expect(news).toContainText("看过以后再按一次");
+      expect((await news.innerText()).split("后来又交代了").length - 1).toBe(1);
+      await expect(news).not.toContainText("核对目标并决定下一步");
+      await expect(dialog).not.toContainText("刚才已经交到了");
+      await expect(dialog.getByLabel("你希望怎么做")).toHaveValue("继续");
+      await expect(go).toBeEnabled();
+      await go.click();
+      await expect.poll(async () => (await boxes()).length).toBe(2);
+    });
+
     test(width + "px 写的时候别处已经确认做完，写明不在等你了，不能再交，字还在", async ({ page, request }) => {
       const id = await ready(request, "甲整理接口文档");
       await page.goto("/");

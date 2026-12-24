@@ -1,5 +1,5 @@
 import { t } from "@lingui/core/macro";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { MoveUpRight } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "wouter";
@@ -10,12 +10,12 @@ import { Dialog } from "@/components/affect/dialog-clean";
 import { Select } from "@/components/affect/select-clean";
 import { TextArea } from "@/components/affect/text-area-clean";
 import { TextField } from "@/components/affect/text-field-clean";
-import { extractDeltaBlock } from "@/components/chat/chatUtils";
 import { Issue, small, stack, useRefreshWork } from "@/components/MissionActions";
 import { askTitle, linkClass, ownerPhase } from "@/components/OwnerList";
 import { Reading } from "@/components/Unread";
 import { forget, sendDraft, settle, useTextDraft, useUnheard } from "@/lib/composer";
 import { onceShown, type OwnerRows } from "@/lib/useOwnerRows";
+import { useSince } from "@/lib/useSince";
 
 type Asking = NonNullable<OwnerRows["asking"]> & { owner: OwnerRows; data: ProgressSnapshot };
 
@@ -137,25 +137,7 @@ function Instruct(asking: Asking) {
   // 自己这句正在交出去，交到了它就会变，那不算。
   const changed = open && !say.isPending && live?.generation !== from;
   const thread = (live ?? item).thread_id;
-  const news = useQuery({
-    queryKey: ["thread", thread, "since", from, live?.generation],
-    queryFn: ({ signal }) => Promise.all([api.missionDetail(item.mission_id!), thread ? api.threadDetail(thread, "", signal) : undefined]),
-    enabled: changed,
-    placeholderData: (old) => old,
-  });
-  const fresh = changed && !!news.data && !news.isPlaceholderData;
-  const [mission, chat] = news.data ?? [];
-  const after = (at: string) => Date.parse(at) > bornAt(from);
-  const messages = chat?.messages?.filter((m) => after(m.CreatedAt)) ?? [];
-  // 设备不在线时，收下的话先排在事项里，对话里还没有。
-  const since = [
-    ...messages.filter((m) => m.SenderType === "user").map((m) => ({ at: m.CreatedAt, text: extractDeltaBlock(m.Content).clean })),
-    ...(chat?.followups ?? []),
-    ...(mission?.mailbox ?? []).filter((m) => !m.advance).map((m) => ({ at: m.enqueued_at, text: m.instruction })),
-  ].filter((w) => after(w.at));
-  const told = [...new Set(since.sort((a, b) => Date.parse(a.at) - Date.parse(b.at)).map((w) => w.text))];
-  const reply = messages.filter((m) => m.SenderType === "assistant").at(-1)?.Content;
-
+  const { news, told, reply, fresh } = useSince({ ...(live ?? item), generation: live?.generation }, from, changed);
   const arrived = fresh && lost.all.find((it) => told.includes(it.text.trim()));
   useEffect(() => {
     if (!arrived) return;
@@ -222,7 +204,7 @@ function Instruct(asking: Asking) {
         placeholder={t`例如，改用已发布的版本核对，先把差异告诉我。`}
       />
       {wait?.state === "waiting" && <p className={small}>{t`将原样交给这个事项，替代未触发的等待。`}</p>}
-      {!say.isPending && <Issue error={ready && lost.here ? new Error(t`没等到回音，还不知道交到没有。再按一次还是这一句，不会说两遍。`) : problem} />}
+      {!say.isPending && <Issue error={ready && lost.here && !lost.here.refused ? new Error(t`没等到回音，还不知道交到没有。再按一次还是这一句，不会说两遍。`) : problem} />}
     </Frame>
   );
 }
@@ -235,6 +217,3 @@ function News({ what, children }: { what: string; children: ReactNode }) {
     </div>
   );
 }
-
-/** 编号里带着 Alex 那边的时间，是 ULID 的前十位。拿它比，不受这台设备的钟影响。 */
-const bornAt = (id: string) => [...id.split("_").at(-1)!.slice(0, 10)].reduce((ms, c) => ms * 32 + "0123456789ABCDEFGHJKMNPQRSTVWXYZ".indexOf(c), 0);

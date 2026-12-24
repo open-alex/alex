@@ -40,6 +40,7 @@ import {
 } from "react";
 import { SendHint, sendDraft, sendOnEnter, settle, useTextDraft, useUnheard, type Sent } from "@/lib/composer";
 import { useDraftById } from "@/lib/useDraftById";
+import { answered } from "@/api/webAccess";
 import { useLocation, useParams, useSearch } from "wouter";
 import { useHistoryState } from "wouter/use-browser-location";
 import {
@@ -499,8 +500,8 @@ export function ChatPage() {
       }
       if (replyID || !threadId || threadId !== res.thread_id) navigate(`/c/${res.thread_id}`);
     },
-    // 人已经在别的对话里了，就不写在那边。回到这一条，没等到回音的那句自己会写。
-    onError: (e: Error, _, sent) => sent?.threadId === threadId && setErrMsg(e.message),
+    // 人已经在别的对话里了，就不写在那边。说没办的原因跟着那一句，见 useUnheard。
+    onError: (e: Error, _, sent) => sent?.threadId === threadId && !answered(e) && setErrMsg(e.message),
   });
 
   const interruptMut = useMutation({
@@ -640,7 +641,9 @@ export function ChatPage() {
     (draft.trim().length > 0 || uploadedAssetIds.length > 0);
   // 连按两下时，第二下赶在页面重画之前，canSend 还是旧的，所以发的那一刻再查一次。
   const send = (again?: Sent) => {
-    if ((again ? reachable : canSend) && !qc.isMutating(SENDING)) sendMut.mutate(again);
+    if (!(again ? reachable : canSend) || qc.isMutating(SENDING)) return;
+    setErrMsg(null);
+    sendMut.mutate(again);
   };
 
   const trackPopOpen = (open: boolean) =>
@@ -1325,7 +1328,7 @@ export function ChatPage() {
 
               {stopNote && <div role="status" className="text-[12px] text-[var(--ink-2)]">{stopNote}</div>}
               {errMsg && <div className="text-[12px] text-[var(--danger-fg)]">{errMsg}</div>}
-              {!errMsg && !sending && !arrived && lost.here && <div role="alert" className="text-[12px] text-[var(--danger-fg)]">{unheard()}</div>}
+              {!errMsg && !sending && !arrived && lost.here && <div role="alert" className="text-[12px] text-[var(--danger-fg)]">{lost.here.why ?? unheard()}</div>}
             </div>
 
             {/* Quiet 11px OUTER Status Bar */}

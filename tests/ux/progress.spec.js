@@ -677,7 +677,7 @@ for (const width of [1440, 390])
       await expect(box(page)).toHaveValue("");
       await expect.poll(() => said(request, "继续做第二个")).toBe(2);
       expect(await said(request, "继续")).toBe(1);
-      // Alex 说没办的那句，接在新打的前面。
+      // Alex 说没办的那句单独列着，正在写的一个字都不动。
       await page.route("**/api/v1/intake/send", async (r) => { await new Promise((done) => (go = done)); await r.fulfill({ status: 503, contentType: "text/plain", body: "设备都不在线" }); }, { times: 1 });
       await expect(going(page)).toHaveCount(0);
       await box(page).fill("核对发布清单");
@@ -685,8 +685,74 @@ for (const width of [1440, 390])
       await expect(going(page)).toContainText("「核对发布清单」");
       await box(page).fill("整理值班手册");
       go();
+      const lost = page.locator("[data-unheard]");
+      await expect(lost).toContainText("「核对发布清单」没送到：设备都不在线");
+      await expect(box(page)).toHaveValue("整理值班手册");
+      await expect(page.locator("main").getByRole("alert")).toHaveCount(0); // 原因只写一处
+      await fits(page);
+      await capture(page, "refused-line");
+      await page.reload();
+      await expect(lost).toContainText("「核对发布清单」没送到：设备都不在线");
+      await expect(box(page)).toHaveValue("整理值班手册");
+      await button(page, "发送").click();
+      await expect(banner(page)).toContainText("「整理值班手册」");
+      await button(lost, "再发一次").click();
+      await expect(banner(page)).toContainText("「核对发布清单」");
+      await expect(lost).toHaveCount(0);
+      for (const words of ["核对发布清单", "整理值班手册"]) expect(await said(request, words)).toBe(1);
+    });
+
+    test(width + "px 第一句被说没办时正在改第二句，光标不动，打到一半的拼音不断；写的是一样的一句就只留一份", async ({ page }) => {
+      await page.goto("/");
+      const lost = page.locator("[data-unheard]");
+      const first = async (words) => {
+        let go;
+        const held = new Promise((done) => (go = done));
+        await page.route("**/api/v1/intake/send", async (r) => { await held; await r.fulfill({ status: 503, contentType: "text/plain", body: "设备都不在线" }); }, { times: 1 });
+        await box(page).fill(words);
+        await button(page, "发送").click();
+        await expect(going(page)).toBeVisible();
+        return async () => { go(); await expect(going(page)).toHaveCount(0); };
+      };
+      let refuse = await first("核对发布清单");
+      await box(page).fill("整理手册");
+      await box(page).evaluate((el) => el.setSelectionRange(2, 2));
+      await box(page).pressSequentially("值");
+      await refuse();
+      await expect(lost).toContainText("「核对发布清单」没送到：设备都不在线");
+      await box(page).pressSequentially("班");
+      await expect(box(page)).toHaveValue("整理值班手册");
+      await button(lost, "不管它了").click();
+      await expect(lost).toHaveCount(0);
+      refuse = await first("清点备用钥匙");
+      const cdp = await page.context().newCDPSession(page);
+      await box(page).focus();
+      const spell = (text) => cdp.send("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length });
+      for (const text of ["z", "zh", "zhen", "zheng"]) await spell(text);
+      await refuse();
+      await expect(lost).toContainText("「清点备用钥匙」");
+      await spell("zhengl");
+      await cdp.send("Input.insertText", { text: "整理" });
+      await expect(box(page)).toHaveValue("整理");
+      await button(lost, "不管它了").click();
+      refuse = await first("继续");
+      await box(page).fill("继续");
+      await refuse();
       await expect(page.locator("main").getByRole("alert")).toHaveText("设备都不在线");
-      await expect(box(page)).toHaveValue("核对发布清单\n整理值班手册");
+      await expect(box(page)).toHaveValue("继续");
+      await expect(lost).toHaveCount(0);
+      // 列在上面的那句，打字路过一样的字也还在。
+      refuse = await first("继续");
+      await box(page).fill("整理");
+      await refuse();
+      await expect(lost).toContainText("「继续」");
+      await box(page).fill("");
+      await box(page).pressSequentially("继续");
+      await expect(lost).toContainText("「继续」没送到：设备都不在线");
+      await expect(page.locator("main").getByRole("alert")).toHaveCount(0);
+      await box(page).pressSequentially("做第二个");
+      await expect(lost).toContainText("「继续」没送到：设备都不在线");
+      await expect(box(page)).toHaveValue("继续做第二个");
     });
 
     test(width + "px 切到别的页时没发成，回来写着为什么；再发的时候旧的那句收起来", async ({ page, request }) => {

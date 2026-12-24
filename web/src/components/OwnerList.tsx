@@ -10,9 +10,11 @@ import { ApprovalContent, ApprovalFlags, approvalDeadline } from "@/components/a
 import { DeliveryChecklist } from "@/components/DeliveryChecklist";
 import { small } from "@/components/MissionActions";
 import { OwnerNotice } from "@/components/OwnerNotice";
+import { Unheard } from "@/components/Unheard";
 import { isUnread, Unread } from "@/components/Unread";
 import { WaitContext } from "@/components/WaitContext";
 import { useUnheard } from "@/lib/composer";
+import { useSince } from "@/lib/useSince";
 import { useStill, type Ask, type KeptRow, type KeptRows, type OwnerRows } from "@/lib/useOwnerRows";
 import { elapsed, waitTime, workCode } from "@/lib/workStatus";
 
@@ -266,8 +268,12 @@ export function ProgressCard({
   const going = lane === "doing" ? pace(item, now) : "";
   const phase = lane === "owner" && ownerPhase(item);
   const chat = item.path?.startsWith("/c/") || (!item.path && item.thread_id);
-  // 说过一句、没等到回音就关了对话框的，在这一行上写着。
-  const lost = useUnheard("mission:" + item.mission_id).all.at(-1);
+  // 说过一句、没等到回音就关了对话框的，在这一行上写着。这件事已经不是那一版了，就先看那句是不是交到了。
+  const draft = "mission:" + item.mission_id;
+  const lost = useUnheard(draft).all.at(-1);
+  const moved = !!lost && item.generation !== lost.number;
+  const { news, told } = useSince(item, lost?.number ?? "", !!own && moved);
+  const unsure = lost && (!moved || ((news.data || news.isError) && !told.includes(lost.text.trim())));
   const saying = useIsMutating({ mutationKey: ["say", item.mission_id] }) > 0;
   return (
     <article data-progress-card {...(own && rowProps(own))} className={row}>
@@ -297,12 +303,7 @@ export function ProgressCard({
           )
         )}
         <Holds item={item} />
-        {own && lost && !saying && (
-          <p data-lost className="flex min-w-0 gap-x-2 text-[12.5px] max-md:flex-wrap">
-            <span className="min-w-0 truncate max-md:w-full">「{lost.text}」</span>
-            <span className="shrink-0 text-[var(--attention-fg)]">{t`没等到回音，不知道送到没有`}</span>
-          </p>
-        )}
+        {own && unsure && !saying && <div className="-mx-1"><Unheard id={draft} lost={[lost]} /></div>}
         {item.notice && (
           <p className={small}>
             <OwnerNotice notice={item.notice} />

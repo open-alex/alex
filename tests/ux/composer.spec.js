@@ -358,6 +358,150 @@ for (const width of [1440, 390])
       await expect(lost).toHaveCount(0);
     });
 
+    test(width + "px 带附件的话还在路上就离开又回来，被说没办：字和原因写在上面，刷新也在，再发一次附件还跟着", async ({ page, request }) => {
+      const tier = async (harness) => expect((await request.put("/api/v1/tiers/workhorse", { data: { candidates: [{ harness }], is_default: true } })).ok()).toBe(true);
+      const users = async () => {
+        const { threads } = await (await request.get("/api/v1/threads")).json();
+        const all = await Promise.all((threads ?? []).map(async ({ ID }) => (await (await request.get("/api/v1/threads/" + ID)).json()).messages ?? []));
+        return all.flat().filter((m) => m.SenderType === "user").map((m) => [m.Content, m.Attachments?.length]);
+      };
+      const lost = page.locator("[data-unheard]");
+      const nav = page.locator("nav:visible, aside:visible");
+      const away = async (words) => {
+        await page.locator("input[type=file]").setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("release 42") });
+        await box(page).fill(words);
+        await expect(button(page, "发送消息")).toBeEnabled();
+        let go;
+        const held = new Promise((done) => (go = done));
+        await page.route(SEND, async (r) => { const res = await r.fetch(); expect(res.ok()).toBe(false); await held; await r.fulfill({ response: res }); }, { times: 1 });
+        await button(page, "发送消息").click();
+        await expect(button(page, "发送消息")).toBeDisabled();
+        await nav.getByRole("link", { name: "总台", exact: true }).click();
+        await expect(page).toHaveURL("/");
+        return go;
+      };
+      await tier("codex"); // 这台设备上没有装，Alex 真的会说没办
+      await page.goto("/c");
+      const words = "看看附件里第三节写得对不对，再把结论写进发布说明";
+      let go = await away(words);
+      await page.goBack();
+      await expect(box(page)).toHaveValue("");
+      go();
+      await expect(lost).toContainText("「" + words + "」没送到：");
+      await expect(lost).toContainText("没有装 Codex");
+      await expect(box(page)).toHaveValue("");
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+      await capture(page, "refused-file");
+      await page.reload();
+      await expect(lost).toContainText("「" + words + "」没送到：");
+      await box(page).fill("另外写着的");
+      await tier("fake");
+      await button(page, "再发一次").click();
+      await expect(answer(page, words)).toBeVisible();
+      expect(await users()).toEqual([[words, 1]]);
+      // 只有附件没有字，说没办的时候还没回来。
+      await tier("codex");
+      await page.goto("/c");
+      await expect(box(page)).toHaveValue("另外写着的");
+      await expect(lost).toHaveCount(0);
+      go = await away("");
+      go();
+      await page.waitForTimeout(500);
+      await page.goBack();
+      await expect(lost).toContainText("「请查看附件内容并给出分析。」没送到：");
+    });
+
+    test(width + "px 人没离开时被说没办，字和附件还在框里，原因写在框下面，不列两遍；改了字就是另一句，走开了才单独列", async ({ page, request }) => {
+      const id = await start(request, "甲对话");
+      await page.goto("/c/" + id);
+      await expect(answer(page, "甲对话")).toBeVisible();
+      const lost = page.locator("[data-unheard]");
+      const why = page.locator("main").getByRole("alert");
+      const no = () => page.route(SEND, (r) => r.fulfill({ status: 400, contentType: "text/plain", body: "这台设备上没有装 Codex" }), { times: 1 });
+      await page.locator("input[type=file]").setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("release 42") });
+      const chip = page.locator(".alex-composer-card").getByText("notes.txt");
+      await box(page).fill("看看附件");
+      await expect(button(page, "发送消息")).toBeEnabled();
+      await no();
+      await button(page, "发送消息").click();
+      await expect(why).toHaveText("这台设备上没有装 Codex");
+      await expect(box(page)).toHaveValue("看看附件");
+      await expect(chip).toBeVisible();
+      await expect(lost).toHaveCount(0);
+      await box(page).fill("看看附件第三节");
+      await expect(why).toHaveCount(0);
+      await expect(lost).toHaveCount(0);
+      await no();
+      await button(page, "发送消息").click();
+      await expect(why).toHaveText("这台设备上没有装 Codex");
+      await expect(lost).toHaveCount(0);
+      // 走开以后附件不在框里了，光剩字再发就是另一句。
+      const away = async () => {
+        await page.locator("nav:visible, aside:visible").getByRole("link", { name: "总台", exact: true }).click();
+        await expect(page).toHaveURL("/");
+        await page.goBack();
+        await expect(answer(page, "甲对话")).toBeVisible();
+      };
+      await away();
+      await expect(lost).toHaveCount(1);
+      await expect(lost).toContainText("「看看附件第三节」没送到：这台设备上没有装 Codex");
+      await expect(box(page)).toHaveValue("");
+      await button(page, "再发一次").click();
+      await expect(answer(page, "看看附件第三节")).toBeVisible();
+      await expect(lost).toHaveCount(0);
+      await away();
+      await expect(lost).toHaveCount(0);
+      // 没等到回音的那句再发，这回说没办，前一回送到没有还是不知道。
+      await page.route(SEND, (r) => r.abort("connectionreset"), { times: 1 });
+      await box(page).fill("接着往下做");
+      await box(page).press("ControlOrMeta+Enter");
+      await expect(page.getByText(FAILED)).toBeVisible();
+      await no();
+      await box(page).press("ControlOrMeta+Enter");
+      await expect(why).toHaveText("这台设备上没有装 Codex");
+      await expect(page.getByText(FAILED)).toHaveCount(0);
+      await box(page).fill("换成这句");
+      await expect(lost).toContainText("「接着往下做」没等到回音，不知道送到没有。再发时没办成：这台设备上没有装 Codex");
+      // 又一句被说没办，改过字以后去收掉上面那句，改之前的样子不会冒出来。
+      await no();
+      await box(page).press("ControlOrMeta+Enter");
+      await expect(why).toHaveText("这台设备上没有装 Codex");
+      await box(page).fill("再换一句");
+      await button(lost, "不管它了").click();
+      await expect(lost).toHaveCount(0);
+      await expect(box(page)).toHaveValue("再换一句");
+      const { messages } = await (await request.get("/api/v1/threads/" + id)).json();
+      expect(messages.filter((m) => m.SenderType === "user").map((m) => [m.Content, m.Attachments?.length ?? 0])).toEqual([["甲对话", 0], ["看看附件第三节", 1]]);
+    });
+
+    test(width + "px 甲的话被说没办时人在乙，乙那边不写，回到甲字和原因都在，刷新也在", async ({ page, request }) => {
+      const [a, b] = [await start(request, "甲对话"), await start(request, "乙对话")];
+      await page.goto("/c/" + b);
+      await expect(answer(page, "乙对话")).toBeVisible();
+      await page.evaluate((to) => history.pushState(null, "", to), "/c/" + a);
+      await expect(answer(page, "甲对话")).toBeVisible();
+      let go;
+      const held = new Promise((done) => (go = done));
+      await page.route(SEND, async (r) => { await held; await r.fulfill({ status: 400, contentType: "text/plain", body: "这台设备上没有装 Codex" }); }, { times: 1 });
+      await box(page).fill("只说给甲");
+      await button(page, "发送消息").click();
+      await page.goBack();
+      await expect(answer(page, "乙对话")).toBeVisible();
+      go();
+      await page.waitForTimeout(800);
+      await expect(page.locator("main")).not.toContainText("没有装 Codex");
+      await expect(box(page)).toHaveValue("");
+      await page.goForward();
+      const both = async () => {
+        await expect(box(page)).toHaveValue("只说给甲");
+        await expect(page.locator("main").getByRole("alert")).toHaveText("这台设备上没有装 Codex");
+        await expect(page.locator("[data-unheard]")).toHaveCount(0);
+      };
+      await both();
+      await page.reload();
+      await both();
+    });
+
     test(width + "px 甲的话没等到回音时人在乙，乙那边不写，回到甲写着", async ({ page, request }) => {
       const [a, b] = [await start(request, "甲对话"), await start(request, "乙对话")];
       await page.goto("/c/" + b);

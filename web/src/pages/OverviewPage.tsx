@@ -28,7 +28,7 @@ import { RouteQuestions } from "@/components/RouteQuestions";
 import { Unheard } from "@/components/Unheard";
 import { routedBy } from "@/lib/routes";
 import { useOwnerRows } from "@/lib/useOwnerRows";
-import { putBack, SendHint, sendDraft, sendOnEnter, useTextDraft, useUnheard } from "@/lib/composer";
+import { SendHint, sendDraft, sendOnEnter, useTextDraft, useUnheard } from "@/lib/composer";
 import { useFailure } from "@/lib/useFailure";
 import { NodeState } from "@/components/nodes/NodeVersion";
 import { EMPTY_OVERRIDE, hasComposerOverride, TierComposerBar, type ComposerOverride } from "@/components/TierComposerBar";
@@ -99,8 +99,8 @@ export function OverviewPage() {
   const last = useMutationState({ filters: SENDING, select: (m) => m.state }).at(-1);
   const going = last?.status === "pending" ? (last.variables as string) : undefined;
   const sending = going !== undefined;
-  // 没等到回音的那句要是不在输入框里，由 Unheard 写。
-  const failed = last?.status === "error" && (answered(last.error) || last.variables === prompt) ? last.error : null;
+  // 说没办的原因跟着那一句，见 useUnheard。这里只管没连上的。
+  const failed = last?.status === "error" && !answered(last.error) && last.variables === prompt ? last.error : null;
   const [sendErr, setSendErr] = useFailure();
   useLayoutEffect(() => setSendErr(failed), [failed, setSendErr]);
   const lost = useUnheard("home");
@@ -160,7 +160,6 @@ export function OverviewPage() {
       void qc.invalidateQueries({ queryKey: ["progress"] });
       void qc.invalidateQueries({ queryKey: ["status"] });
     },
-    onError: (_: Error, sent) => putBack("home", sent),
   });
 
   const threads = threadsQ.data ?? [];
@@ -604,7 +603,7 @@ export function OverviewPage() {
             >{t`发送`}</Button>
           </div>
           {sending ? early === going && <div role="status" className="mt-1.5 text-[12px] text-[var(--ink-2)]">{t`上一句还在安排，安排好再发这句。`}</div>
-            : (sendErr || lost.here) && <div role="alert" className="mt-1.5 text-[12px] text-[var(--danger-fg)]">{sendErr ?? unheard()}</div>}
+            : (sendErr || lost.here) && <div role="alert" className="mt-1.5 text-[12px] text-[var(--danger-fg)]">{lost.here?.why ?? sendErr ?? unheard()}</div>}
           </div>
         </div>
       </div>
