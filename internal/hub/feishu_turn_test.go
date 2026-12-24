@@ -45,11 +45,16 @@ func (m *mockFeishuOpenAPI) mark(id string) string {
 	return strings.Join(on, "+")
 }
 
-// shows is what a card with the process says after its last update, which may
-// replace only its text. The mock gives every card its own number.
+// shows is what a card with the process says now. Its last update may have
+// replaced only its text. The mock numbers the cards as they are made.
 func (m *mockFeishuOpenAPI) shows(card string) string {
-	last := ""
+	last, made := "", 0
 	for _, c := range m.snapshotCalls() {
+		if c.Method == http.MethodPost && c.Path == "/open-apis/cardkit/v1/cards" {
+			if made++; card == fmt.Sprint("card_ck_", made) {
+				last = cardWords(c.Body)
+			}
+		}
 		if c.Method == http.MethodPut && (strings.HasSuffix(c.Path, "/cards/"+card) || strings.Contains(c.Path, "/cards/"+card+"/")) {
 			last = cardWords(c.Body)
 		}
@@ -857,9 +862,9 @@ func TestFeishuGoesOnAfterAnApprovalAcrossARestart(t *testing.T) {
 
 // keepsCard tells whether the Hub has noted which card shows the work, and
 // keepsMark which reaction does. Only then can another Hub take them away.
-func keepsCard(t *testing.T, h *Hub, id string) bool { return noted(t, h, id).Message != "" }
-func keepsMark(t *testing.T, h *Hub, id string) bool { return noted(t, h, id).Reaction != "" }
-func noted(t *testing.T, h *Hub, id string) feishuShown {
+func keepsCard(t *testing.T, h *Hub, id string) bool { return shownFor(t, h, id).Message != "" }
+func keepsMark(t *testing.T, h *Hub, id string) bool { return shownFor(t, h, id).Reaction != "" }
+func shownFor(t *testing.T, h *Hub, id string) feishuShown {
 	t.Helper()
 	var p OutboxPayload
 	row, err := h.store.OutboxByKey(t.Context(), "feishu-reply-"+id)

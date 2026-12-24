@@ -304,7 +304,10 @@ func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domai
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
 	prompt := claimed.Instruction
-	var wakeMode domain.PermissionMode
+	var mode domain.PermissionMode // what the owner says himself goes by the conversation
+	if claimed.OwnerEntry == "" {
+		mode = stepTier(ctx, h, *claimed)
+	}
 	timed := false
 	if m.Ledger.Objective != "" { // the title may be what he once asked for, which reads like asking again
 		prompt = fmt.Sprintf("[Mission %s rev.%d] %s\n\n%s", m.ID, m.CurrentRevisionNo, shorten(m.Ledger.Objective, 48), claimed.Instruction)
@@ -315,22 +318,23 @@ func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domai
 		if timed = wait.Kind == "time"; timed {
 			prompt = dueText(h.now(), wait)
 		}
-		if len(revs) > 0 {
-			rev := revs[len(revs)-1]
-			if rev.RevisionNo == claimed.ControlRevision && wait.AnswerOnly {
-				// The native permission also prevents this turn from opening
-				// a project delivery job, even on the default hosted repo.
-				wakeMode = domain.PermPlan
-				switch {
-				case !timed:
-					prompt += "\n本轮只读。核对后回答问题并说明依据，不改文件，不提交或部署。事项目标为「" + plainLabel(rev.Goal, 300) + "」。"
-				case rev.Goal != wait.Instruction:
-					prompt += "事项目标为「" + plainLabel(rev.Goal, 300) + "」。"
-					fallthrough
-				default:
-					prompt += "这一轮只读，可以查看，不改文件，不提交或部署。"
-				}
+		var rev domain.MissionRevision
+		if n := len(revs); n > 0 {
+			rev = revs[n-1]
+		}
+		if wait.AnswerOnly && rev.RevisionNo == claimed.ControlRevision {
+			// The native permission also prevents this turn from opening
+			// a project delivery job, even on the default hosted repo.
+			mode = domain.PermPlan
+			if goal := "事项目标为「" + plainLabel(rev.Goal, 300) + "」。"; !timed {
+				prompt += "\n本轮只读。核对后回答问题并说明依据，不改文件，不提交或部署。" + goal
+			} else if rev.Goal != wait.Instruction {
+				prompt += goal + inTier(mode)
+			} else {
+				prompt += inTier(mode)
 			}
+		} else {
+			prompt += inTier(mode)
 		}
 		if claimed.Reason != "" && !timed {
 			prompt += "\nHub 已核验以下条件。回执仅供参考，无需去节点私有目录查日志。\n" + claimed.Reason
@@ -350,18 +354,13 @@ func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domai
 		Harness:        domain.HarnessKind(claimed.Harness),
 		Model:          claimed.Model,
 		Effort:         claimed.Effort,
-		PermissionMode: wakeMode,
+		PermissionMode: mode,
 		CWD:            claimed.CWD,
 		Prompt:         claimed.Instruction,
 		modelPrompt:    prompt,
 		title:          m.Title, // "do it as described above" says nothing in a list
 	}
 
-	if claimed.ThreadID != "" {
-		if previous, e := h.store.GetLatestSessionByThread(ctx, claimed.ThreadID); e == nil && asLeft(ctx, h, previous) == domain.PermPlan {
-			sendReq.PermissionMode = domain.PermPlan
-		}
-	}
 	sendReq.by = ofStep(*claimed)
 	if c, e := h.store.Control(ctx, missionID); e == nil && (sendReq.by.Name == theOwner || sendReq.by.Name == itself) && controlItem(c, "").ThreadID == claimed.ThreadID && c.Revision == m.CurrentRevisionNo && (c.Phase == "repairing" || c.Phase == "queued" || claimed.AuthorID == "condition") {
 		sendReq.coordinator = true
@@ -380,9 +379,8 @@ func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domai
 	var sendRes SendResult
 	var sendErr error
 	if a := claimed.Advance; a != nil {
-		sendReq.PermissionMode = domain.PermPlan
-		if a.Phase == "work" {
-			sendReq.PermissionMode = domain.PermDefault
+		if a.Phase != "work" {
+			sendReq.PermissionMode = domain.PermPlan
 		}
 		items, e := h.store.ListMissionMailbox(ctx, missionID)
 		if e != nil {
@@ -447,6 +445,14 @@ func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domai
 		"thread_id":  sendRes.ThreadID,
 	})
 	return claimed, &sendRes, nil
+}
+
+// inTier tells the model how far a step goes that the owner did not just ask for.
+func inTier(mode domain.PermissionMode) string {
+	if mode == domain.PermPlan {
+		return "这一轮只读，可以查看，不改文件，不提交或部署。"
+	}
+	return "这一轮按「" + tierName(mode) + "」执行。"
 }
 
 // occupied lists the steps of a goal that cannot get on now: their conversation is
@@ -609,12 +615,20 @@ func (h *Hub) drainPendingMissions(ctx context.Context) {
 					}
 				}
 			}
+			mode := domain.PermPlan
+			if it.OwnerEntry != "" {
+				mode = tierOf(ctx, h, SendRequest{ThreadID: it.ThreadID})
+			} else if it.Advance == nil || it.Advance.Phase == "work" {
+				mode = stepTier(ctx, h, it)
+			}
 			if err := firstFit(ctx, h, &req, func() error {
 				among, err := placeTurn(ctx, h, &req)
 				switch {
 				case errors.Is(err, ErrNoCapable):
 				case it.Tier != "":
-					_, _, _, err = h.resolveTierCandidate(ctx, it.Tier, req.NodeName, req.Harness, nil, domain.Session{}, among)
+					if _, _, _, err = h.resolveTierCandidate(ctx, it.Tier, req.NodeName, req.Harness, nil, domain.Session{PermissionMode: mode}, among); nobodyWouldAsk(ctx, h, it, mode, err) {
+						err = nil // it has to go out to say so
+					}
 				default:
 					_, err = h.nodes.SelectNode(ctx, domain.NodeID(req.NodeName), req.Harness, nil, among)
 				}

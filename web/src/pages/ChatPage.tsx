@@ -5,6 +5,7 @@ import {ThreadProgress} from "./ProgressPage";
 import { ThreadMission } from "@/components/MissionActions";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  AlertTriangle,
   AlertCircle,
   ArrowDown,
   ArrowUp,
@@ -45,9 +46,9 @@ import { useLocation, useParams, useSearch } from "wouter";
 import { useHistoryState } from "wouter/use-browser-location";
 import {
   api,
-  normalizePermissionMode,
   type MessageAttachment,
   type MessageInfo,
+  type PermissionMode,
   type SessionInfo,
   type ToolRunSummary,
 } from "@/api/client";
@@ -85,13 +86,14 @@ import { OfferedExecutor } from "@/components/chat/OfferedExecutor";
 import { StillAtWork } from "@/components/chat/StillAtWork";
 import { TurnOf } from "@/components/chat/DeviceFile";
 import { BypassRiskBanner, PermissionModePicker } from "@/components/chat/PermissionModePicker";
+import { tierName } from "@/lib/permission";
 import { ThreadListRail } from "@/components/chat/ThreadListRail";
 import { notSent, Unheard } from "@/components/Unheard";
 import { ThreadApprovals } from "@/components/approvals/ThreadApprovals";
 import { WorkdirPicker } from "@/components/chat/WorkdirPicker";
 import { BrokenOff } from "@/components/chat/BrokenOff";
 import { WorktreeDrawer, type PaneTab } from "@/components/chat/WorktreeDrawer";
-import { formatTokens, whoRuns, workingHarnesses } from "@/components/models/modelUtils";
+import { formatTokens, tiersIn, whoRuns, workingHarnesses } from "@/components/models/modelUtils";
 
 function UserMessageBubble({ content, jumpedTo }: { content: string; jumpedTo: boolean }) {
   const [showDelta, setShowDelta] = useState(false);
@@ -173,6 +175,7 @@ export function ChatPage() {
   const [draft, setDraft] = useTextDraft(draftId);
   const { choice, choose, override } = useChoice(draftId);
   const [writeIntent, setWriteIntent] = useState(false);
+  const [sentPerm, setSentPerm] = useState<PermissionMode | null>(null);
   const [popoverOpenCount, setPopoverOpenCount] = useState(0);
   const [forceNewOnDetached, setForceNewOnDetached] = useState(false);
   const [errMsg, setErrMsg] = useFailure();
@@ -256,10 +259,10 @@ export function ChatPage() {
   const runsOn = (s: SessionInfo) => ({ node: nodes.find((n) => n.ID === s.NodeID)?.Name, harness: s.Harness, model: s.Model, effort: s.Effort });
   const running = activeId && sess && !tierDirty ? runsOn(sess) : undefined;
   const cwd = choice.cwd ?? sess?.CWD ?? "";
-  const permissionMode = normalizePermissionMode(choice.permission || sess?.PermissionMode);
 
   useEffect(() => {
     setForceNewOnDetached(false);
+    setSentPerm(null);
     setPaneConfirm(null);
     setPaneFilePath(undefined);
     setMainTab("chat");
@@ -273,10 +276,13 @@ export function ChatPage() {
     setWriteIntent(false);
   }, [activeId]);
 
-  // Reset dismissed state whenever leaving bypass mode
-  useEffect(() => {
-    if (permissionMode !== "bypass") setBypassDismissed(false);
-  }, [permissionMode]);
+  const chosenPerm = statusQ.data && (statusQ.data.runtime_config?.default_permission ?? "auto");
+  const currentPerm = activeId ? detailQ.data?.permission_mode : chosenPerm;
+  const pickedPerm = choice.permission ?? sentPerm;
+  const permissionMode = pickedPerm ?? currentPerm;
+  const permissionActual = pickedPerm ? null : detailQ.data?.permission_actual;
+  // One sentence can have a tier of its own, and so can what Alex does by itself.
+  const turnPerm = sess && ["starting", "running", "waiting_approval"].includes(sess.Status) && sess.PermissionMode !== currentPerm ? sess.PermissionMode : null;
 
   // Auto-surface on-demand diff tab when there is something to see (unless user closed it)
   useEffect(() => {
@@ -376,13 +382,18 @@ export function ChatPage() {
 
   const lost = useSent(draftId);
   const sending = lost.all.some(isGoing);
-  const arrived = ({ thread_id: thread, offer_harness: offered }: Arrived, id: string, { text, apart }: Sent) => {
-    void qc.invalidateQueries({ queryKey: ["thread", thread] });
+  const arrived = ({ thread_id: thread, offer_harness: offered }: Arrived, id: string, { text, apart, picked }: Sent) => {
+    const reread = qc.invalidateQueries({ queryKey: ["thread", thread] });
     void qc.invalidateQueries({ queryKey: ["threads"] });
     void qc.invalidateQueries({ queryKey: ["status"] });
     if (apart || window.location.pathname !== (id === NEW ? "/c" : `/c/${id}`)) return;
     setErrMsg(null);
     setForceNewOnDetached(false);
+    if (picked?.permission) {
+      // Until the conversation has it, or the old one would show for a moment.
+      setSentPerm(picked.permission);
+      void reread.then(() => setSentPerm(null));
+    }
     const offer: Offer | null = offered ? { harness: offered, said: text } : null;
     if (thread && (replyID || id !== thread)) navigate(`/c/${thread}`, { state: { offer } });
     else if (offer || jump?.offer) navigate(`/c/${thread}`, { replace: true, state: { offer } });
@@ -409,7 +420,7 @@ export function ChatPage() {
             effort: over.effort || undefined,
           }),
       cwd: (mine.cwd ?? now?.CWD ?? "").trim() || undefined,
-      permission_mode: normalizePermissionMode(mine.permission || now?.PermissionMode),
+      permission_mode: mine.permission,
       write_intent: (!opened && writeIntent) || undefined,
       force_new_session: (!opened && forceNewOnDetached) || undefined,
     };
@@ -468,8 +479,10 @@ export function ChatPage() {
     ? (nodes.find((n) => n.ID === sess.NodeID)?.Name ?? sess.NodeID)
     : "";
 
-  const stays = !tierDirty && sess;
-  const runs = whoRuns(nodes, tiers, selectedTierId, {
+  // Where the owner wants to be asked, Antigravity hands over to somebody who does.
+  const stays = !tierDirty && !(permissionMode === "default" && sess?.Harness === "agy") && sess;
+  const usable = tiersIn(permissionMode, tiers);
+  const runs = whoRuns(nodes, usable, selectedTierId, {
     harness: override.harness || (stays && sess.Harness) || "",
     node: override.node || (stays && sess.NodeID) || "",
   });
@@ -967,7 +980,7 @@ export function ChatPage() {
               {!activeId ? (
                 <div className="flex flex-col items-center justify-center py-16 text-center">
                   <h2 className="m-0 text-[18px] font-semibold tracking-tight text-[var(--ink)]">{t`想推进什么任务？`}</h2>
-                  <p className="mt-2 max-w-[440px] text-[13px] leading-relaxed text-[var(--ink-2)]">{t`直接提问、粘贴截图或拖入文件即可开始；仅在需要改代码或运行命令时，按需在下方绑定目录或切换权限模式。`}</p>
+                  <p className="mt-2 max-w-[440px] text-[13px] leading-relaxed text-[var(--ink-2)]">{t`直接提问、粘贴截图或拖入文件即可开始；仅在需要改代码或运行命令时，按需在下方绑定目录或换一档权限。`}</p>
                 </div>
               ) : detailQ.isError && !detailQ.data ? (
                 <div role="alert" className="flex items-center gap-3 text-[13px] text-[var(--danger-fg)]">{t`对话加载失败，请检查链接或重试。`}<Button size="sm" variant="secondary" onClick={() => void detailQ.refetch()}>{t`重试`}</Button>
@@ -1079,14 +1092,24 @@ export function ChatPage() {
         {/* Codex Floating Composer Dock (INNER controls + OUTER 11px quiet status bar) */}
         <div className="shrink-0 bg-[var(--surface)] px-5 pb-3 pt-1.5 max-md:border-t max-md:border-[var(--hairline)] max-md:px-3 max-md:pb-2.5">
           <div className="mx-auto flex max-w-[740px] flex-col gap-1.5">
-            {permissionMode === "bypass" && !bypassDismissed && popoverOpenCount === 0 && (
+            {/* Where it is the tier from before, it has been said when that was chosen. */}
+            {pickedPerm === "bypass" && currentPerm !== "bypass" && !bypassDismissed && popoverOpenCount === 0 && (
               <BypassRiskBanner
-                onReset={() => {
-                  choose({ permission: "default" });
-                  setBypassDismissed(false);
-                }}
+                once={!activeId}
+                onReset={() => choose({ permission: undefined })}
                 onDismiss={() => setBypassDismissed(true)}
               />
+            )}
+            {turnPerm && currentPerm && (
+              <p role="status" data-turn-perm className="m-0 px-1 text-[12px] leading-snug text-[var(--ink-2)]">
+                {t`这一轮是「${tierName(turnPerm)}」，这条对话是「${tierName(currentPerm)}」`}
+              </p>
+            )}
+            {permissionActual && (
+              <div role="status" data-perm-note className="flex items-start gap-1.5 px-1 text-[12px] leading-snug text-[var(--ink-2)]">
+                <AlertTriangle className="mt-[2px] size-3.5 shrink-0 text-[var(--attention-fg)]" strokeWidth={1.75} />
+                <span className="min-w-0">{permissionActual.note}</span>
+              </div>
             )}
 
             <Unheard lost={lost.others} slowly again={composerBlockedByDetach ? undefined : send} />
@@ -1182,27 +1205,25 @@ export function ChatPage() {
                   </Tooltip>
 
                   <ModelNodePopover
-                    tiers={tiers}
+                    tiers={usable}
                     nodes={nodes}
                     selectedTierId={selectedTierId}
                     onTierChange={(tier) => choose({ tier })}
                     override={override}
                     onOverrideChange={choose}
-                    now={running}
+                    now={stays ? running : undefined}
                     onOpenChange={trackPopOpen}
                   />
 
                   <PermissionModePicker
                     value={permissionMode}
+                    actual={permissionActual}
                     onChange={(next) => {
-                      if (next === "bypass" && permissionMode !== "bypass") {
-                        setBypassDismissed(false);
-                      } else if (next !== "bypass") {
-                        setBypassDismissed(false);
-                      }
-                      choose({ permission: next });
+                      choose({ permission: activeId && next === currentPerm ? undefined : next });
+                      setBypassDismissed(false);
                     }}
                     runs={runs}
+                    scope={activeId ? t`只改这条对话，发出下一句时生效。选得更宽，它的目标和还没到点的等待也一起放宽` : t`新对话以后都用它，「完全放开」只管第一句`}
                     popoverSide="top"
                     onOpenChange={trackPopOpen}
                   />
@@ -1329,6 +1350,7 @@ export function ChatPage() {
         }}
         session={sess}
         stopping={stopping}
+        permissionActual={detailQ.data?.permission_actual}
         nodeName={sessNodeName}
         threadId={activeId}
         worktree={worktree}

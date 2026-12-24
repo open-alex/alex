@@ -69,7 +69,8 @@ func (h *Hub) submitWeb(r *http.Request, req SendRequest, route bool) (SendResul
 		return SendResult{}, say.Errorf("channel 只能是 web 或 cli，没有 %q", req.Channel)
 	}
 	h.identifyWebRequest(r, &req)
-	if err := cmp.Or(h.authorizeRecognition(r, &req), widens(r.Context(), h, req)); err != nil {
+	req.program = req.ownerBinding != webOwner
+	if err := h.authorizeRecognition(r, &req); err != nil {
 		return SendResult{}, err
 	}
 	if req.ExternalMsgID != "" {
@@ -93,6 +94,7 @@ func (h *Hub) submitWeb(r *http.Request, req SendRequest, route bool) (SendResul
 			hearPlace(r.Context(), h, &req, req.ThreadID)
 		}
 	}
+	fromOutside(r.Context(), h, &req)
 	if route {
 		return h.IntakeSend(r.Context(), req)
 	}
@@ -110,7 +112,7 @@ func inDefaultProject(ctx context.Context, h *Hub, req *SendRequest) error {
 	if req.ThreadID != "" || !ownWords(ctx, h, *req) || req.missionItemID != "" || req.AgentName != "" || req.PersonaName != "" {
 		return nil
 	}
-	if req.PermissionMode == domain.PermPlan || req.PermissionMode == domain.PermBypass || req.CWD != "" && req.CWD != "." || req.ProjectID != "" {
+	if tier := tierOf(ctx, h, *req); tier == domain.PermPlan || tier == domain.PermBypass || req.CWD != "" && req.CWD != "." || req.ProjectID != "" {
 		return nil
 	}
 	if req.MissionID != "" {

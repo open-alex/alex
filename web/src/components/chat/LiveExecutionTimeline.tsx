@@ -1,4 +1,5 @@
 import { t } from "@lingui/core/macro";
+import { Trans } from "@lingui/react/macro";
 import {
   Check,
   ChevronDown,
@@ -50,6 +51,11 @@ function isDeniedStatus(status?: string): boolean {
 /** Not run yet: it waits for a yes or a no. */
 function isAskingStatus(status?: string): boolean {
   return status === "asking";
+}
+
+/** The program's own check did not let it through. */
+function isBlockedStatus(status?: string): boolean {
+  return (status ?? "").toLowerCase() === "blocked";
 }
 
 export function isRunningStatus(status?: string): boolean {
@@ -229,6 +235,7 @@ export function StepTimelineList({
       {steps.map((step, idx) => {
         const key = step.id ?? `step-${idx}`;
         const info = humanizeToolRun(step);
+        const blocked = isBlockedStatus(step.status);
         const failed = isFailedStatus(step.status);
         const denied = isDeniedStatus(step.status);
         const asking = isAskingStatus(step.status);
@@ -260,15 +267,17 @@ export function StepTimelineList({
           const cmd = extractCommandText(step) || info.target;
           const out = extractOutputText(step);
           const hasDetails = Boolean(cmd || out);
-          const headline = denied
-            ? t`你没批准 ${cmd || t`命令`}`
-            : asking
-              ? t`等你批准 ${cmd || t`命令`}`
-            : interrupted
-              ? `${cutOffLabel(step.status)} ${cmd || t`命令`}`
-              : running
-                ? t`正在运行 ${cmd || t`命令`}`
-                : t`已运行 ${cmd || t`命令`}`;
+          const headline = blocked
+            ? t`没有执行 ${cmd || t`命令`}`
+            : denied
+              ? t`你没批准 ${cmd || t`命令`}`
+              : asking
+                ? t`等你批准 ${cmd || t`命令`}`
+                : interrupted
+                  ? `${cutOffLabel(step.status)} ${cmd || t`命令`}`
+                  : running
+                    ? t`正在运行 ${cmd || t`命令`}`
+                    : t`已运行 ${cmd || t`命令`}`;
 
           return (
             <div key={key} className="flex min-w-0 flex-col gap-1.5">
@@ -277,7 +286,7 @@ export function StepTimelineList({
                 disabled={!hasDetails}
                 data-trace-cmd
                 aria-expanded={open}
-                data-trace-status={denied ? "denied" : asking ? "asking" : failed ? "failed" : interrupted ? "interrupted" : running ? "running" : "ok"}
+                data-trace-status={blocked ? "blocked" : denied ? "denied" : asking ? "asking" : failed ? "failed" : interrupted ? "interrupted" : running ? "running" : "ok"}
                 onClick={() => setOpenMap((prev) => ({ ...prev, [key]: !open }))}
                 className={`group -ml-1.5 inline-flex max-w-full self-start items-center gap-1.5 rounded-[7px] px-1.5 py-1 text-left text-[12.5px] text-[var(--ink-3)] transition-colors ${
                   hasDetails ? "hover:bg-[var(--fill)] hover:text-[var(--ink-2)]" : "cursor-default"
@@ -356,6 +365,9 @@ export function StepTimelineList({
                 )}
                 {interrupted && (
                   <span className="shrink-0 text-[11px] opacity-75">{cutOffLabel(step.status)}</span>
+                )}
+                {blocked && (
+                  <span className="shrink-0 text-[11px] opacity-75">{t`被拦下`}</span>
                 )}
                 {!interrupted && failed && (
                   <span className="shrink-0 text-[11px] opacity-75">{t`未通过`}</span>
@@ -439,6 +451,9 @@ export function StepTimelineList({
               {interrupted && (
                 <span className="shrink-0 text-[11px] opacity-75">{cutOffLabel(step.status)}</span>
               )}
+              {blocked && (
+                <span className="shrink-0 text-[11px] opacity-75">{t`被拦下`}</span>
+              )}
               {!interrupted && failed && (
                 <span className="shrink-0 text-[11px] opacity-75">{t`未通过`}</span>
               )}
@@ -519,9 +534,10 @@ function ActionGroup({ group, active, held, expanded, onToggle, onOpenDiff }: Om
   // A command that ends in something other than 0 mostly just had nothing to
   // find or something to tell apart. It says so where it is unfolded.
   const failed = commands ? 0 : steps.filter((s) => isFailedStatus(s.status)).length;
+  const blocked = steps.filter((s) => isBlockedStatus(s.status));
   const denied = steps.filter((s) => isDeniedStatus(s.status)).length;
   const asking = steps.some((s) => isAskingStatus(s.status));
-  const done = steps.filter((s) => !isDeniedStatus(s.status) && !isAskingStatus(s.status)).length;
+  const done = steps.filter((s) => !isBlockedStatus(s.status) && !isDeniedStatus(s.status) && !isAskingStatus(s.status)).length;
   const incomplete = steps.some(s => isInterruptedStatus(s.status) || (!active && isRunningStatus(s.status)));
   const Icon = commands ? Terminal : Wrench;
   const duration = done > 0 && formatTurnDuration(computeTurnDurationMs(steps));
@@ -539,6 +555,7 @@ function ActionGroup({ group, active, held, expanded, onToggle, onOpenDiff }: Om
           {running ? <Spinner size={14} /> : <Icon className="size-3.5 shrink-0" strokeWidth={1.75} />}
           <span className="tabular-nums">{running ? t`正在执行` : done ? t`执行了` : ""} {done || steps.length} {commands ? t`条命令` : t`次操作`}</span>
           {!!failed && <span>{t`${failed} 次失败`}</span>}
+          {!!blocked.length && <span className="text-[var(--attention-fg)]">{t`${blocked.length} 次被拦下`}</span>}
           {!!denied && <span>{done ? t`${denied} 次你没批准` : t`你没批准`}</span>}
           {asking && <span className="text-[var(--attention-fg)]">{t`等你批准`}</span>}
           {incomplete && <span>{cutOffLabel(steps.find((s) => s.status === "outcome_unknown")?.status)}</span>}
@@ -551,6 +568,26 @@ function ActionGroup({ group, active, held, expanded, onToggle, onOpenDiff }: Om
             <StepTimelineList steps={steps} sessionActive={!!active} onOpenDiff={onOpenDiff} />
           </div>
         )}
+        {blocked.map((step, i) => {
+          const info = humanizeToolRun(step);
+          const whole = info.isCommand ? extractCommandText(step) || info.displayName : `${info.displayName} ${info.shortTarget || info.target}`.trim();
+          const what = whole.length > 160 ? whole.slice(0, 160) + "…" : whole;
+          const why = extractOutputText(step);
+          return (
+            <div
+              key={step.id ?? i}
+              data-blocked-step
+              className="flex min-w-0 items-start gap-2 text-[12.5px] leading-snug text-[var(--ink-2)]"
+            >
+              <Shield className="mt-[2px] size-3.5 shrink-0 text-[var(--attention-fg)]" strokeWidth={1.75} />
+              <span className="min-w-0 [overflow-wrap:anywhere]">
+                {why
+                  ? <Trans>自动模式拦下了 <code className="font-mono text-[12px]">{what}</code>：{why}</Trans>
+                  : <Trans>自动模式拦下了 <code className="font-mono text-[12px]">{what}</code></Trans>}
+              </span>
+            </div>
+          );
+        })}
       </div>
     </>
   );

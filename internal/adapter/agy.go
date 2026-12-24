@@ -128,6 +128,9 @@ func (a *AgyAdapter) execTurn(ctx context.Context, r *process, req protocol.Adap
 		}
 		ev, isDone, isErr, errClass, errMsg := ParseAgyStreamLine(req.SessionID, req.Model, line)
 		if ev != nil {
+			if ev.Kind == "started" {
+				ev.PermissionMode = agySays(ev.PermissionMode, req.PermissionMode)
+			}
 			if ev.Kind == "delta" {
 				if streamed.WriteString(ev.Text); spoken.cut && paragraphs.Len() > 0 {
 					paragraphs.WriteString("\n\n")
@@ -198,12 +201,16 @@ func ParseAgyStreamLine(sid domain.SessionID, model, line string) (ev *protocol.
 	switch evType {
 	case "init":
 		convID, _ := raw["conversation_id"].(string)
+		of, _ := raw["init"].(map[string]any)
+		native, _ := of["permission_mode"].(string)
 		if convID != "" {
 			return &protocol.AdapterEvent{
 				SessionID:    sid,
 				Kind:         "started",
 				CLISessionID: convID,
 				CLIResumeCmd: fmt.Sprintf("agy --resume %s", convID),
+				// In agy's own words, for execTurn.
+				PermissionMode: domain.PermissionMode(native),
 			}, false, false, "", ""
 		}
 	case "step_update":

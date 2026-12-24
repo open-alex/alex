@@ -679,7 +679,7 @@ func TestHeTakesOverHisOwnSession(t *testing.T) {
 				if w := webCall(t, h, "POST", "/api/v1/chat/send", map[string]any{"prompt": "再把边框去掉", "thread_id": tid, "force_new_session": true}, viaLocal); w.Code != http.StatusOK {
 					t.Fatalf("%d %s", w.Code, w.Body)
 				}
-				if cmd := nextDispatch(t, cmds); cmd.ResumeRef != "" || cmd.PermissionMode != domain.PermDefault {
+				if cmd := nextDispatch(t, cmds); cmd.ResumeRef != "" || cmd.PermissionMode != domain.PermAuto {
 					t.Fatalf("resumes %q, mode=%s", cmd.ResumeRef, cmd.PermissionMode)
 				}
 			})

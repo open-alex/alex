@@ -213,6 +213,8 @@ func (h *Hub) UpdateModelTier(ctx context.Context, tierID string, patch domain.M
 	return tiers, nil
 }
 
+// resolveTierCandidate finds who runs a turn. stay is the session it had so far,
+// as much of it as counts, with the permission that the turn is to run in.
 func (h *Hub) resolveTierCandidate(
 	ctx context.Context, tierID, overrideNode string, overrideHarness domain.HarnessKind,
 	reqLabels map[string]string, stay domain.Session, among spots,
@@ -299,7 +301,7 @@ func (h *Hub) resolveTierCandidateExcluding(
 			}
 			eligible := make([]domain.Node, 0, len(nodes))
 			for _, n := range nodes {
-				if !allowed(cand, n) {
+				if !allowed(cand, n) || notThere(n, wantHarness, stay.PermissionMode) != nil {
 					continue
 				}
 				if fits != nil && !fits(cand, n) {
@@ -322,6 +324,16 @@ func (h *Hub) resolveTierCandidateExcluding(
 			if err == nil {
 				return n, cand, idx > 0, nil
 			}
+		}
+	}
+	if mode := stay.PermissionMode; mode != "" {
+		stay.PermissionMode = ""
+		if n, c, _, err := h.resolveTierCandidateExcluding(ctx, tierID, overrideNode, overrideHarness, reqLabels, fits, stay, among); err == nil {
+			why := notThere(n, c.Harness, mode)
+			if why != nil && overrideHarness == "" {
+				why = refusal(say.T("现在没有别的执行器能用。%s", why.Error()))
+			}
+			return domain.Node{}, domain.ModelCandidate{}, false, why
 		}
 	}
 	var runs []domain.HarnessKind

@@ -19,19 +19,27 @@ const (
 	codexReading   = "alex-reading"
 )
 
-// codexRights is how far a program with a grant may go. It knows the profiles it
+// codexRights is how far a program may go. With a grant it knows the profiles it
 // was started with, and whether it has the network is settled for good then.
-type codexRights struct{ granted, reads, online bool }
+// Without one it has said which tier it works with, and no turn gets more.
+type codexRights struct {
+	granted, reads, online bool
+	tier                   domain.PermissionMode
+}
 
 func rightsOf(req protocol.AdapterStartRequest) codexRights {
-	return codexRights{req.Grant != nil, domain.NormalizePermissionMode(req.PermissionMode) == domain.PermPlan, req.ChatNetwork}
+	r := codexRights{granted: req.Grant != nil, tier: domain.NormalizePermissionMode(req.PermissionMode)}
+	if r.reads = r.tier == domain.PermPlan; r.granted {
+		r.online, r.tier = req.ChatNetwork, ""
+	}
+	return r
 }
 
 // allow tells whether the program can do a turn with these rights. If not, there
 // has to be a new one, and with the old one goes every command it still runs.
 func (r codexRights) allow(req protocol.AdapterStartRequest) bool {
 	next := rightsOf(req)
-	return !next.granted || next.reads || r == next
+	return next.reads || r == next || !next.granted && domain.Narrower(next.tier, r.tier) == next.tier
 }
 
 func codexProfile(req protocol.AdapterStartRequest) string {
@@ -153,14 +161,13 @@ func claudePermissionArgs(req protocol.AdapterStartRequest) []string {
 	}
 	dir := req.Grant.ClaudeEdits()
 	editable := dir != "" && req.CWD == dir && mode != domain.PermPlan && mode != domain.PermBypass
-	tools := "Read,Glob,Grep"
-	mode = domain.PermPlan
+	tools, native := "Read,Glob,Grep", "plan"
 	if editable {
 		tools += ",Edit,Write"
-		mode = domain.PermAcceptEdits
+		native = "acceptEdits"
 	}
 	if req.OneShot {
 		tools = ""
 	}
-	return append([]string{"--restricted", "--tools", tools}, TranslatePermission(domain.HarnessCC, mode).NativeArgs...)
+	return []string{"--restricted", "--tools", tools, "--permission-mode", native}
 }

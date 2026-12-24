@@ -25,7 +25,7 @@ func TestOnlySomeClaudeTurnsAsk(t *testing.T) {
 	}{
 		"no mode":        {protocol.AdapterStartRequest{}, true},
 		"default":        {protocol.AdapterStartRequest{PermissionMode: domain.PermDefault}, true},
-		"accept edits":   {protocol.AdapterStartRequest{PermissionMode: domain.PermAcceptEdits}, true},
+		"auto":           {protocol.AdapterStartRequest{PermissionMode: domain.PermAuto}, true},
 		"read-only":      {protocol.AdapterStartRequest{PermissionMode: domain.PermPlan}, false},
 		"bypass":         {protocol.AdapterStartRequest{PermissionMode: domain.PermBypass}, false},
 		"granted device": {protocol.AdapterStartRequest{Grant: grant()}, false},

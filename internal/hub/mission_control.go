@@ -22,28 +22,30 @@ const stallInterval = time.Hour
 const conditionInterval = time.Minute
 
 type waitRequest struct {
-	Kind        string           `json:"kind"`
-	At          time.Time        `json:"at,omitempty"`
-	Mission     domain.MissionID `json:"mission_id,omitempty"`
-	Released    bool             `json:"released,omitempty"`
-	Commit      string           `json:"commit,omitempty"`
-	Subject     string           `json:"subject,omitempty"`
-	Branch      string           `json:"branch,omitempty"`
-	Check       string           `json:"check,omitempty"`
-	Instruction string           `json:"instruction"`
-	Deadline    time.Time        `json:"deadline,omitempty"`
-	Thread      domain.ThreadID  `json:"thread_id,omitempty"`
-	AnswerOnly  bool             `json:"answer_only,omitempty"` // the instruction is a question, so the wake may not change anything
-	Times       int              `json:"times,omitempty"`       // how often in all, if the owner said
-	Nth         int              `json:"nth,omitempty"`         // which of them this is, from the second on
-	made        bool             // the mission is there for nothing else
-	replaces    domain.TriggerID // the wait this one takes over from
-	extended    bool             // the same condition with more time
+	Kind        string                `json:"kind"`
+	At          time.Time             `json:"at,omitempty"`
+	Mission     domain.MissionID      `json:"mission_id,omitempty"`
+	Released    bool                  `json:"released,omitempty"`
+	Commit      string                `json:"commit,omitempty"`
+	Subject     string                `json:"subject,omitempty"`
+	Branch      string                `json:"branch,omitempty"`
+	Check       string                `json:"check,omitempty"`
+	Instruction string                `json:"instruction"`
+	Deadline    time.Time             `json:"deadline,omitempty"`
+	Thread      domain.ThreadID       `json:"thread_id,omitempty"`
+	AnswerOnly  bool                  `json:"answer_only,omitempty"` // the instruction is a question, so the wake may not change anything
+	Times       int                   `json:"times,omitempty"`       // how often in all, if the owner said
+	Nth         int                   `json:"nth,omitempty"`         // which of them this is, from the second on
+	Permission  domain.PermissionMode `json:"permission,omitempty"`  // of the turn that put it off. Alex sets it, see registerWait
+	made        bool                  // the mission is there for nothing else
+	replaces    domain.TriggerID      // the wait this one takes over from
+	extended    bool                  // the same condition with more time
 }
 type ownerAnswer struct {
-	Generation  string `json:"generation"`
-	WaitSeconds int64  `json:"wait_seconds,omitempty"`
-	Instruction string `json:"instruction,omitempty"`
+	Generation  string                `json:"generation"`
+	WaitSeconds int64                 `json:"wait_seconds,omitempty"`
+	Instruction string                `json:"instruction,omitempty"`
+	tier        domain.PermissionMode // picked with it in the conversation, or what the wait was put off with
 }
 
 func (h *Hub) controlMission(w http.ResponseWriter, r *http.Request, mid domain.MissionID, action string) {
@@ -65,6 +67,7 @@ func (h *Hub) controlMission(w http.ResponseWriter, r *http.Request, mid domain.
 			http.Error(w, say.T("请检查等待条件"), http.StatusBadRequest)
 			return
 		}
+		q.Permission = "" // it goes by the conversation, and nobody can say otherwise
 		if receipt, err = h.registerWait(r.Context(), mid, q); err == nil {
 			err = askedOnPage(r.Context(), h, mid)
 		}
@@ -117,6 +120,12 @@ func (h *Hub) registerWait(ctx context.Context, mid domain.MissionID, q waitRequ
 			return "", say.Errorf("对话不属于这个事项")
 		}
 		c.Thread = q.Thread
+	}
+	if q.Permission == "" {
+		q.Permission = tierOf(ctx, h, SendRequest{ThreadID: c.Thread})
+	}
+	if q.made { // and there is no other goal than this
+		c.Permission = q.Permission
 	}
 	all, err := h.store.HostedProjects(ctx)
 	if err != nil {
@@ -391,7 +400,7 @@ func (h *Hub) tickControl(ctx context.Context, mid domain.MissionID, c store.Mis
 				if midTurn(ctx, h, c.Thread) {
 					return // its conversation cannot take the wake yet, look again next time
 				}
-				if err = h.resumeControlled(ctx, mid, c, ownerAnswer{Instruction: tr.Prompt}, true, status.note); err == nil {
+				if err = h.resumeControlled(ctx, mid, c, ownerAnswer{Instruction: tr.Prompt, tier: q.Permission}, true, status.note); err == nil {
 					h.publishControl(mid)
 				}
 				return
@@ -485,7 +494,7 @@ func (h *Hub) resumeControlled(ctx context.Context, mid domain.MissionID, c stor
 	if !met {
 		next.OwnerEntry = "web"
 	} else {
-		next.AuthorID = "condition"
+		next.AuthorID, next.Permission = "condition", q.tier
 		if evidence == "" {
 			evidence = c.Detail
 		}
@@ -546,6 +555,14 @@ func (h *Hub) answerControl(ctx context.Context, mid domain.MissionID, q ownerAn
 	}
 	if q.Instruction == "" || len(q.Instruction) > 6000 {
 		return "", say.Errorf("请填写处理意见")
+	}
+	if q.tier != "" { // every step goes by the conversation
+		if err = keepTier(ctx, h, SendRequest{ThreadID: c.Thread, PermissionMode: q.tier, ownerBinding: webOwner}, q.tier, c.Thread); err != nil {
+			return "", err
+		}
+		if c, err = h.store.Control(ctx, mid); err != nil { // the goal may do more by now
+			return "", err
+		}
 	}
 	if isRecheck(c, q.Instruction) {
 		if !retryableSnapshot(c) {
@@ -643,7 +660,7 @@ func tellRunning(ctx context.Context, h *Hub, mid domain.MissionID, c store.Miss
 	if c, err = h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Now: now}); err != nil {
 		return "", err
 	}
-	res, err := h.Send(ctx, SendRequest{ThreadID: th.ID, Channel: "web", Prompt: q.Instruction, by: speaker{Name: theOwner}, ownerBinding: webOwner})
+	res, err := h.Send(ctx, SendRequest{ThreadID: th.ID, Channel: "web", Prompt: q.Instruction, PermissionMode: q.tier, by: speaker{Name: theOwner}, ownerBinding: webOwner})
 	if err != nil {
 		c.Asked, c.Detail = true, was.Detail
 		_, _ = h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Now: now})

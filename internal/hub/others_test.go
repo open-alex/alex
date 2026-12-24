@@ -76,11 +76,11 @@ func TestOthersOnlyReadInTheOwnersProject(t *testing.T) {
 					t.Fatal(w.Body)
 				}
 				i := slices.IndexFunc(list.Threads, func(th threadListItem) bool { return th.ID == tid })
-				if shown := list.Threads[i].LatestSession.PermissionMode; shown != domain.PermDefault {
+				if shown := list.Threads[i].LatestSession.PermissionMode; shown != domain.PermAuto {
 					t.Fatalf("the page would go on with %q", shown)
 				}
 				tell(t, h, tid, "登录页接着做")
-				if cmd = nextDispatch(t, cmds); cmd.ThreadID != tid || cmd.PermissionMode != domain.PermDefault || cmd.ObserveRepo != hostedRepo {
+				if cmd = nextDispatch(t, cmds); cmd.ThreadID != tid || cmd.PermissionMode != domain.PermAuto || cmd.ObserveRepo != hostedRepo {
 					t.Fatalf("the owner: thread=%v mode=%s observe=%q", cmd.ThreadID == tid, cmd.PermissionMode, cmd.ObserveRepo)
 				}
 			})
@@ -168,7 +168,7 @@ func TestReadingForOthersLeavesThePermissionAlone(t *testing.T) {
 			if !limited {
 				finishReply(t, h, cmd)
 			}
-			if cmd = nextDispatch(t, cmds); cmd.ThreadID != tid || cmd.PermissionMode != domain.PermDefault || cmd.ObserveRepo != hostedRepo {
+			if cmd = nextDispatch(t, cmds); cmd.ThreadID != tid || cmd.PermissionMode != domain.PermAuto || cmd.ObserveRepo != hostedRepo {
 				t.Fatalf("mode=%s observe=%q", cmd.PermissionMode, cmd.ObserveRepo)
 			}
 		})
@@ -180,7 +180,7 @@ func TestReadingForOthersLeavesThePermissionAlone(t *testing.T) {
 			if code, _, body := move(t, h, routed(t, h, tid, words), ""); code != 200 {
 				t.Fatalf("%d %s", code, body)
 			}
-			if cmd = nextDispatch(t, cmds); cmd.ThreadID == tid || cmd.PermissionMode != domain.PermDefault || cmd.ObserveRepo != hostedRepo {
+			if cmd = nextDispatch(t, cmds); cmd.ThreadID == tid || cmd.PermissionMode != domain.PermAuto || cmd.ObserveRepo != hostedRepo {
 				t.Fatalf("mode=%s observe=%q", cmd.PermissionMode, cmd.ObserveRepo)
 			}
 		})
@@ -215,7 +215,7 @@ func TestACommandLineStillWorksInItsOwnDirectory(t *testing.T) {
 	tid := speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "改一下脚本", "cwd": "/work/other"}, noOwner).ThreadID
 	finishReply(t, h, nextDispatch(t, cmds))
 	speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "接着改", "thread_id": string(tid)}, noOwner)
-	if cmd := nextDispatch(t, cmds); cmd.CWD != "/work/other" || cmd.PermissionMode != domain.PermDefault {
+	if cmd := nextDispatch(t, cmds); cmd.CWD != "/work/other" || cmd.PermissionMode != domain.PermAuto {
 		t.Fatalf("cwd=%q mode=%s", cmd.CWD, cmd.PermissionMode)
 	}
 }

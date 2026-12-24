@@ -281,16 +281,6 @@ func normalizeConfigValue(v string) string {
 	}
 }
 
-func (h *Hub) GetRuntimeConfig(ctx context.Context) domain.RuntimeConfig {
-	raw, err := h.store.GetSystemState(ctx, runtimeConfigKey)
-	if err != nil || strings.TrimSpace(raw) == "" {
-		return domain.RuntimeConfig{}
-	}
-	var cfg domain.RuntimeConfig
-	_ = json.Unmarshal([]byte(raw), &cfg)
-	return cfg
-}
-
 func (h *Hub) getPublicHubURL() string {
 	h.mu.Lock()
 	u := h.publicHubURL
@@ -308,6 +298,8 @@ type turnInput struct {
 	by             speaker
 	ownerBinding   string
 	saidAt         string
+	picked         domain.PermissionMode // what was said brought it along
+	placed         bool                  // see SendRequest
 	text           string
 	modelPrompt    string
 	unopened       bool // handed a native conversation that has not opened yet
@@ -322,6 +314,8 @@ type SendRequest struct {
 	by                   speaker
 	reading              *reading
 	title                string // for a conversation this begins, when its first sentence says little about it
+	program              bool   // it came over HTTP, and not from the owner's page
+	placed               bool   // it was not said in the conversation itself, but Alex or the owner put it there. Its tier is its own
 	observedProject      store.HostedProject
 	coalesceKey          string
 	quoted               *quote                // what the owner replied to in Feishu
@@ -362,6 +356,7 @@ type SendRequest struct {
 	taken                *turnInput            // what that one was given
 	message              domain.MessageID      // what the sentence is called in the conversation, if it has a name already
 	followup             string                // the kept sentence this is, see followup.go
+	again                string                // the turn that has it already, see sayNarrower
 	adding               *store.Followup       // for the running turn or for none
 	home                 *placing              // which devices were tried for it
 	together             []store.Followup      // the kept sentences that make up this turn
@@ -401,6 +396,7 @@ type SendResult struct {
 func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, failed error) {
 	req.modelPrompt, req.Channel, req.ExternalChatID = cmp.Or(req.modelPrompt, req.Prompt), cmp.Or(req.Channel, "cli"), cmp.Or(req.ExternalChatID, "main")
 	rtCfg := h.GetRuntimeConfig(ctx)
+	picked := req.PermissionMode
 	req.PermissionMode = tierOf(ctx, h, req)
 	among, err := placeTurn(ctx, h, &req)
 	if err != nil {
@@ -459,6 +455,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		}
 		req.Labels["isolation"] = iso
 	}
+	fresh = cmp.Or(fresh, onToOneThatAsks(ctx, h, &req, priorSess))
 	reqNodeName := strings.TrimSpace(req.NodeName)
 	if strings.EqualFold(reqNodeName, "auto") {
 		reqNodeName = ""
@@ -514,6 +511,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		} else {
 			stay.CWD = req.CWD
 		}
+		stay.PermissionMode = req.PermissionMode
 		node, cand, fallbackUsed, err = resolveNow(ctx, h, tierUsed, reqNodeName, reqHarness, req.Labels, stay, among)
 		if err != nil {
 			return SendResult{}, err
@@ -548,6 +546,9 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 			if reqHarness == "" && rtCfg.DefaultHarness != "" {
 				reqHarness = domain.HarnessKind(rtCfg.DefaultHarness)
 			}
+			if reqNodeName == "" {
+				among = whereWilling(ctx, h, among, reqHarness, req.PermissionMode)
+			}
 			if reqNodeName == "" && len(req.Labels) == 0 {
 				reqNodeName = string(defaultNode(ctx, h, req.CWD, reqHarness, among))
 			}
@@ -559,7 +560,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		}
 		harness = reqHarness
 		if harness == "" {
-			harness = chooseDefaultHarness(node.Harnesses)
+			harness = cmp.Or(chooseDefaultHarness(willing(node, req.PermissionMode)), chooseDefaultHarness(node.Harnesses))
 		}
 
 		switch {
@@ -585,6 +586,9 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		}
 	}
 	effort = canonicalEffort(effort)
+	if tierUsed == "" && priorSess != nil && harness == priorSess.Harness && model == priorSess.Model && effort == priorSess.Effort {
+		tierUsed = priorSess.Tier // the others there can still take over, though it goes on in a new session
+	}
 
 	var th domain.Thread
 	if req.ThreadID != "" {
@@ -621,7 +625,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 			fresh = cmp.Or(fresh, say.T("群聊里只能用只读权限"))
 		}
 	}
-	if err := cmp.Or(asksThere(node, harness, req.PermissionMode), runsFor(ctx, h, req, th.MissionID)); err != nil {
+	if err := cmp.Or(notThere(node, harness, req.PermissionMode), runsFor(ctx, h, req, th.MissionID)); err != nil {
 		return SendResult{}, err
 	}
 	cwd := cmp.Or(among[node.ID].dir, req.CWD)
@@ -652,15 +656,17 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 			return SendResult{}, err
 		}
 	}
+	if !external {
+		if err := keepTier(ctx, h, req, picked, th.ID); err != nil {
+			return SendResult{}, err
+		}
+	}
 	owner := !external && h.verifiedOwner(ctx, req.ownerBinding)
 	said := saidAt(req)
 	ownerDM := owner && said == "feishu"
 	ownerBrowser := owner && said == "web"
-	// A channel name, prompt or client-supplied flag cannot opt into networking.
-	chatNetwork := (ownerBrowser || ownerDM) && harness == domain.HarnessCodex &&
-		(req.PermissionMode == domain.PermDefault || req.PermissionMode == domain.PermAcceptEdits) &&
-		onlyChat(ctx, h, th) && cwd == "." && len(req.ScopeRoots) == 0
 	next := domain.Session{NodeID: node.ID, Harness: harness, Model: model, Effort: effort, PermissionMode: req.PermissionMode, CWD: cwd}
+	chatNetwork := (ownerDM || ownerBrowser) && codexOnline(ctx, h, req, th, next)
 	same, why, err := sameTalk(ctx, h, req, priorSess, next, chatNetwork, owner && th.AgentID == ag.ID && th.PersonaID == per.ID)
 	if err != nil {
 		return SendResult{}, err
@@ -877,13 +883,17 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	// echoes and unmodified personal data do not belong in a turn.
 	if external {
 		ledger, note, before = domain.WorkingStateLedger{}, "", nil
-	} else if sess.CLISessionRef != "" {
-		since, err := sinceThen(ctx, h, sess, words)
+	} else {
+		own, err := noteOwnTier(ctx, h, req, th, sess, words[0].ID)
+		since := ""
+		if err == nil && sess.CLISessionRef != "" {
+			since, err = sinceThen(ctx, h, sess, words)
+		}
 		if err != nil {
 			h.releaseWorkdir(sess.ID)
 			return SendResult{}, err
 		}
-		note = strings.TrimSpace(note + "\n" + since)
+		notice, note = strings.TrimSpace(notice+"\n\n"+own), strings.TrimSpace(note+"\n"+since)
 	}
 	deltaBlock, stamp := h.turnDelta(ctx, sess, reuseExisting, ownerData, ledger, note)
 	marks := map[string]string{}
@@ -954,7 +964,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	if req.missionItemID != "" {
 		h.missionInFlight[sess.ID] = missionFlightRef{MissionID: th.MissionID, ItemID: req.missionItemID}
 	}
-	h.turnPrompt[sess.ID] = turnInput{recognition: req.Recognition, extensionOwner: extensionOwner && req.controlNotice == "", contextStamp: stamp, labels: maps.Clone(req.Labels), text: req.Prompt, modelPrompt: req.modelPrompt, by: req.by, ownerBinding: req.ownerBinding, saidAt: said, unopened: dispatch.ResumeRef != ""}
+	h.turnPrompt[sess.ID] = turnInput{recognition: req.Recognition, extensionOwner: extensionOwner && req.controlNotice == "", contextStamp: stamp, labels: maps.Clone(req.Labels), text: req.Prompt, modelPrompt: req.modelPrompt, by: req.by, ownerBinding: req.ownerBinding, saidAt: said, picked: picked, placed: req.placed, unopened: dispatch.ResumeRef != ""}
 	if req.executorSwitchReason == "" {
 		delete(h.handoffDepth, sess.ID) // every sentence may switch executors once
 	}
@@ -988,6 +998,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		if req.missionItemID != "" && !errors.Is(err, store.ErrStopped) {
 			return SendResult{}, errMissionSendUncertain
 		}
+		req.PermissionMode = picked // the next try goes by what is allowed then
 		return keptAside(ctx, h, req, res, dispatch.CommandID, err)
 	}
 	if paused, reason := h.IsBudgetPaused(ctx); paused {
@@ -1085,10 +1096,11 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 		return h.store.SetSystemState(ctx, "node-environment:"+string(sess.NodeID), string(receipt))
 	case protocol.EventSessionStarted:
 		var p struct {
-			CLISessionRef string `json:"cli_session_ref"`
-			Checkpoint    bool   `json:"checkpoint_ready"`
-			CLIResumeCmd  string `json:"cli_resume_cmd"`
-			WorktreePath  string `json:"worktree_path"`
+			CLISessionRef  string                 `json:"cli_session_ref"`
+			Checkpoint     bool                   `json:"checkpoint_ready"`
+			CLIResumeCmd   string                 `json:"cli_resume_cmd"`
+			WorktreePath   string                 `json:"worktree_path"`
+			PermissionMode *domain.PermissionMode `json:"permission_mode"`
 		}
 		_ = json.Unmarshal(ev.Payload, &p)
 		if err := h.store.SessionOpened(ctx, sess.ID, p.CLISessionRef, p.CLIResumeCmd, p.WorktreePath); err != nil {
@@ -1096,6 +1108,10 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 		}
 		if p.CLISessionRef != "" {
 			noteOpened(h, sess.ID)
+			if err := noteTier(ctx, h, sess, p.PermissionMode); err != nil {
+				return err
+			}
+			h.feishuLive.OnTier(ctx, sess.ID)
 		}
 		if p.Checkpoint && p.CLISessionRef != "" && meta.Command != "" {
 			if err := h.store.EnableContinuation(ctx, meta.Command, sess.ID); err != nil {
@@ -1326,30 +1342,7 @@ func routes(h *Hub) *http.ServeMux {
 		})
 	})
 
-	mux.HandleFunc("/api/v1/config", func(w http.ResponseWriter, r *http.Request) {
-		switch r.Method {
-		case http.MethodGet:
-			writeJSON(w, http.StatusOK, h.GetRuntimeConfig(r.Context()))
-		case http.MethodPatch, http.MethodPut:
-			var req domain.RuntimeConfig
-			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-				http.Error(w, "invalid json", http.StatusBadRequest)
-				return
-			}
-			if err := permissionIsHis(h, r, req); err != nil {
-				http.Error(w, err.Error(), http.StatusForbidden)
-				return
-			}
-			saved, err := h.UpdateRuntimeConfig(r.Context(), req)
-			if err != nil {
-				http.Error(w, err.Error(), http.StatusInternalServerError)
-				return
-			}
-			writeJSON(w, http.StatusOK, saved)
-		default:
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		}
-	})
+	configHandlers(h, mux)
 
 	mux.HandleFunc("/api/v1/nodes", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {

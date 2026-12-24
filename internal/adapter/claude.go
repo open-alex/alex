@@ -262,6 +262,8 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 					Kind:         "started",
 					CLISessionID: sid,
 					CLIResumeCmd: fmt.Sprintf("claude --resume %s", sid),
+					// A device under a grant runs Claude with rights of its own.
+					PermissionMode: claudeSays(raw["permissionMode"], req.Grant != nil),
 				})
 			}
 			if id, name, status := tasks.hear(raw); id != "" {
@@ -311,6 +313,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 			}
 		case "user":
 			if msg, ok := raw["message"].(map[string]any); ok {
+				blocked := claudeBlocked(raw["tool_result_meta"])
 				if arr, ok := msg["content"].([]any); ok {
 					for _, item := range arr {
 						m, ok := item.(map[string]any)
@@ -332,6 +335,9 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 							status = "error"
 						}
 						outStr := extractToolResultContent(m["content"])
+						if meta := blocked[id]; meta != nil {
+							status, outStr = "blocked", meta.reason(outStr)
+						}
 						c.emit(protocol.AdapterEvent{
 							SessionID:  req.SessionID,
 							Kind:       "tool_completed",

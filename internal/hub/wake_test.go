@@ -75,23 +75,11 @@ func (k *timer) due() protocol.DispatchCommandParams {
 // with the next sentence.
 func (k *timer) shown() string {
 	k.Helper()
-	var v struct {
-		Threads []struct {
-			ID      domain.ThreadID `json:"id"`
-			Session struct {
-				Mode string `json:"permission_mode"`
-			} `json:"latest_session"`
-		} `json:"threads"`
+	if k.tid == "" {
+		return ""
 	}
-	if err := json.Unmarshal(k.call("GET", "/api/v1/threads", nil), &v); err != nil {
-		k.Fatal(err)
-	}
-	for _, th := range v.Threads {
-		if th.ID == k.tid {
-			return th.Session.Mode
-		}
-	}
-	return ""
+	tier, _ := shownTier(k.T, k.h, k.tid)
+	return tier
 }
 
 // What the owner asked for later comes from the same Alex who was there when he
@@ -127,7 +115,7 @@ func TestAlexRemembersWhenTheTimeIsUp(t *testing.T) {
 				return k.heard()
 			}
 			first := tell("先帮我想个猫的名字，两分钟后再提醒我给猫喂药")
-			if first.PrefixBlock == "" || first.PermissionMode != domain.PermDefault || first.ChatNetwork != (tc.harness == "codex") {
+			if first.PrefixBlock == "" || first.PermissionMode != domain.PermAuto || first.ChatNetwork != (tc.harness == "codex") {
 				t.Fatalf("%+v", first)
 			}
 			args := map[string]any{"then": "给猫喂药"}
@@ -152,12 +140,12 @@ func TestAlexRemembersWhenTheTimeIsUp(t *testing.T) {
 				t.Fatalf("woke up with %q, network %v", wake.PermissionMode, wake.ChatNetwork)
 			}
 			k.does(wake, "该给年糕喂药了", nil)
-			if got := k.shown(); got != string(domain.PermDefault) {
+			if got := k.shown(); got != string(domain.PermAuto) {
 				t.Errorf("the page goes on with %q", got)
 			}
 
 			next := tell("喂了。你刚给它起的啥名来着")
-			if next.SessionID != first.SessionID || next.ResumeRef != native || next.PermissionMode != domain.PermDefault || next.ChatNetwork != first.ChatNetwork {
+			if next.SessionID != first.SessionID || next.ResumeRef != native || next.PermissionMode != domain.PermAuto || next.ChatNetwork != first.ChatNetwork {
 				t.Fatalf("does not go on as before: %+v", next)
 			}
 			k.does(next, "年糕", nil)

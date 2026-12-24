@@ -39,6 +39,7 @@ type stopDevice struct {
 	slow    chan struct{}       // holds back that it took such words
 	full    *protocol.WireError // what it says to a turn it cannot begin
 	old     bool                // it cannot have Codex ask first
+	unasked bool                // its Claude does not come back with a question
 	looksUp chan struct{}       // holds back what it finds in a directory
 	dirs    []string            // the directories it has, if it can tell
 	leaves  bool                // it goes as soon as it has told of a directory
@@ -72,8 +73,17 @@ func newStopDevice(t *testing.T, h *Hub, name string, with ...func(*stopDevice, 
 }
 
 func (d *stopDevice) serve(h *Hub) {
-	srv := httptest.NewServer(http.HandlerFunc(h.nodes.ServeWS))
-	d.t.Cleanup(srv.Close)
+	// The Hub writes down that a device is gone. The database has to be there until then.
+	var open sync.WaitGroup
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		open.Add(1)
+		defer open.Done()
+		h.nodes.ServeWS(w, r)
+	}))
+	d.t.Cleanup(func() {
+		srv.Close()
+		open.Wait()
+	})
 	d.h, d.url = h, "ws"+strings.TrimPrefix(srv.URL, "http")
 }
 
@@ -96,7 +106,7 @@ func (d *stopDevice) connect(active ...domain.SessionID) {
 	go d.read(c, ready)
 	var harnesses []domain.NodeHarness
 	for _, kind := range d.runs {
-		harnesses = append(harnesses, domain.NodeHarness{Harness: kind, Status: cmp.Or(d.state, "ready"), Capabilities: map[string]any{"asks": kind == domain.HarnessCC || kind == domain.HarnessCodex && !d.old}})
+		harnesses = append(harnesses, domain.NodeHarness{Harness: kind, Status: cmp.Or(d.state, "ready"), Capabilities: map[string]any{"asks": kind == domain.HarnessCC && !d.unasked || kind == domain.HarnessCodex && !d.old}})
 	}
 	build := ""
 	if d.repos != nil { // it is new enough to be asked
@@ -369,6 +379,8 @@ func chat(t *testing.T, h *Hub, prompt string, more map[string]string) SendResul
 }
 
 func oneAtATime(_ *testing.T, h *Hub) {
+	h.slots.mu.Lock() // a turn that is over may still have its conversation named
+	defer h.slots.mu.Unlock()
 	h.slots.cap = 1
 }
 

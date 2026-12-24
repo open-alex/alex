@@ -91,11 +91,9 @@ func pageConversation(ctx context.Context, h *Hub, req SendRequest, th domain.Th
 	return err == nil && chat.Channel != "feishu"
 }
 
-// asItWas goes on with the device, program and permission a conversation has on
-// the page. The home page and Feishu send their own defaults along with every
-// sentence. Those would start a new session without its memory, and give a
-// conversation that may only read the right to write. What the owner set on the
-// home page for this very sentence stays.
+// asItWas goes on with the device and program a conversation has. The home page
+// and Feishu send their own defaults along with every sentence. Those would start
+// a new session without its memory. The permission is up to turnTier.
 func asItWas(ctx context.Context, h *Hub, req *SendRequest) error {
 	th, err := h.store.GetThread(ctx, req.ThreadID)
 	home := req.feishuRoute == nil && req.ownerBinding == webOwner
@@ -118,13 +116,5 @@ func asItWas(ctx context.Context, h *Hub, req *SendRequest) error {
 	if !home || slices.ContainsFunc(h.GetModelTiers(ctx), func(t domain.ModelTier) bool { return t.IsDefault && t.ID == req.Tier }) {
 		req.Tier = ""
 	}
-	if home && req.PermissionMode != "" && req.PermissionMode != domain.PermDefault {
-		return nil
-	}
-	left := asLeft(ctx, h, last)
-	if left == domain.PermBypass {
-		return refusal(say.T("「%s」设成了不用审批，请在网页上打开它再说", plainLabel(cleanThreadTitle(th.Title), 48)))
-	}
-	req.PermissionMode = left
 	return nil
 }

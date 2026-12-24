@@ -217,7 +217,7 @@ func goesElsewhere(ctx context.Context, h *Hub, ev protocol.NodeEventParams, th 
 		input.modelPrompt += "\n\n[仓库目录] 要去的仓库在 " + to.Node + " 的 " + to.Closed + "，不过只是发现了它，本人没有授权在那里执行。先问他同不同意，同意了再进去。"
 	}
 	if input.text != "" {
-		err = handOn(ctx, h, th, sess, input, to, false)
+		err = handOn(ctx, h, th, asNarrowed(ctx, h, sess, input), input, to, false)
 	}
 	switch {
 	case err == nil:

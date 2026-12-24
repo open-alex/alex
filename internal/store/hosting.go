@@ -181,6 +181,9 @@ type MissionControl struct {
 	Loose      bool                 `json:"loose,omitempty"` // a turn broke off since the checks and may have left files that nobody looked at
 	Apart      bool                 `json:"apart,omitempty"` // made in a conversation that goes on with another goal
 	Word       domain.MessageID     `json:"word,omitempty"`  // the owner's sentence that closed it
+
+	Permission domain.PermissionMode `json:"permission,omitempty"`   // of the turn in which the owner set the goal
+	Changed    domain.PermissionMode `json:"changed_with,omitempty"` // of the turns whose changes are being checked
 }
 
 // Reached is how far a goal had got by its checks before what goes on now. Only
@@ -236,6 +239,37 @@ func (s *Store) Controls(ctx context.Context) (map[domain.MissionID]MissionContr
 		all[id] = c
 	}
 	return all, rows.Err()
+}
+
+// AllowMore raises the tier that a goal is kept with, its steps under way, and what
+// is put off in this conversation and not due yet, where that is one of less.
+func (s *Store) AllowMore(ctx context.Context, mid domain.MissionID, tid domain.ThreadID, tier domain.PermissionMode, less []domain.PermissionMode) error {
+	raw, err := json.Marshal(less)
+	if err != nil {
+		return err
+	}
+	tx, err := s.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, q := range []string{
+		`UPDATE mission_workspace SET control_json=json_set(control_json,'$.permission',?1) WHERE mission_id=?2 AND control_json<>''
+			AND coalesce(json_extract(control_json,'$.permission'),'') IN (SELECT value FROM json_each(?3))`,
+		`UPDATE mission_workspace SET control_json=json_set(control_json,'$.changed_with',?1) WHERE mission_id=?2 AND control_json<>''
+			AND json_extract(control_json,'$.changed_with') IN (SELECT value FROM json_each(?3))`,
+		`UPDATE instructions SET item=json_set(item,'$.permission',?1) WHERE mission_id=?2 AND source='mission' AND status IN ('pending','in_flight')
+			AND (json_extract(item,'$.author_id')='coordinator' OR json_extract(item,'$.advance') IS NOT NULL)
+			AND coalesce(json_extract(item,'$.permission'),'') IN (SELECT value FROM json_each(?3))`,
+		`UPDATE triggers SET schedule_expr=json_set(schedule_expr,'$.permission',?1) WHERE mission_id=?2 AND kind='condition' AND enabled=1
+			AND coalesce(json_extract(schedule_expr,'$.thread_id'),?4)=?4
+			AND coalesce(json_extract(schedule_expr,'$.permission'),'') IN (SELECT value FROM json_each(?3))`,
+	} {
+		if _, err = tx.ExecContext(ctx, q, tier, mid, string(raw), tid); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 var ErrStaleControl = say.Errorf("事项已有新进展，请刷新后再操作")

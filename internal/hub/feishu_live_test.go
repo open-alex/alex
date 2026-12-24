@@ -404,7 +404,7 @@ func setupFeishuHubWithDispatch(t *testing.T, mock *mockFeishuOpenAPI, showProce
 			}
 			var msg protocol.WireMessage
 			known := json.Unmarshal(raw, &msg) == nil
-			if known && msg.Method == protocol.MethodSteerTurn {
+			if known && (msg.Method == protocol.MethodSteerTurn || msg.Method == protocol.MethodNodeGitListRefs) { // the page waits for these
 				reply, _ := json.Marshal(protocol.WireMessage{JSONRPC: "2.0", ID: msg.ID, Result: json.RawMessage(`{"ok":true}`)})
 				_ = c.Write(r.Context(), websocket.MessageText, reply)
 			}

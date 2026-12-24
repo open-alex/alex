@@ -55,7 +55,7 @@ type FeishuToolStep struct {
 	Summary     string
 	Input       string
 	Output      string
-	Status      string // "running" | "done" | "error" | unclear
+	Status      string // "running" | "done" | "error" | "blocked" | unclear
 	Elapsed     time.Duration
 }
 
@@ -71,6 +71,7 @@ type FeishuTurnCardSnapshot struct {
 	Phase        string
 	Retrying     string // while the model does not answer and is asked again
 	Notice       string // why this turn runs in a new session
+	Tier         string // what it works with instead of the chosen permission, see tierInEffect
 	Waits        string // why a turn that has come to its end is still running
 	Markdown     string
 	ErrorMessage string
@@ -497,7 +498,7 @@ func buildFeishuNestedToolPanel(t FeishuToolStep, idSuffix string) map[string]an
 	switch strings.ToLower(strings.TrimSpace(t.Status)) {
 	case "done", "ok", "completed":
 		lampColor = "trace_success"
-	case "error", "failed", "denied":
+	case "error", "failed", "denied", "blocked":
 		lampColor = "trace_failure"
 	case unclear:
 		lampColor = "grey"
@@ -597,6 +598,15 @@ func BuildFeishuTurnBodyMarkdown(snap FeishuTurnCardSnapshot, opts FeishuTurnCar
 		snap.Notice = ""
 		return line + "\n\n" + BuildFeishuTurnBodyMarkdown(snap, opts)
 	}
+	if snap.Tier != "" && !snap.Restricted {
+		line := feishuFormatFontLines(snap.Tier, "orange")
+		snap.Tier = ""
+		return line + "\n\n" + BuildFeishuTurnBodyMarkdown(snap, opts)
+	}
+	if lines := blockedSteps(snap); lines != "" {
+		snap.Tools = nil
+		return lines + "\n\n" + BuildFeishuTurnBodyMarkdown(snap, opts)
+	}
 	if snap.Waits != "" && snap.State == FeishuTurnStateRunning && !snap.Restricted {
 		line := feishuFormatFontLines(snap.Waits, "grey")
 		snap.Waits = ""
@@ -641,6 +651,28 @@ func BuildFeishuTurnBodyMarkdown(snap FeishuTurnCardSnapshot, opts FeishuTurnCar
 		adapted += "\n\n" + feishuFormatFontLines(snap.Retrying, "grey")
 	}
 	return adapted
+}
+
+// blockedSteps names what the auto tier did not let through. The steps
+// themselves are folded away.
+func blockedSteps(snap FeishuTurnCardSnapshot) string {
+	const shown = 3
+	var lines []string
+	more := 0
+	for _, t := range snap.Tools {
+		switch {
+		case t.Status != "blocked" || snap.Restricted:
+		case len(lines) == shown:
+			more++
+		default:
+			name, _ := humanizeFeishuToolStep(t)
+			lines = append(lines, feishuFormatFontLines(say.T("自动模式拦下了 %s：%s", feishuTruncatePlain(cmp.Or(strings.TrimSpace(t.Summary), name), 80), feishuTruncatePlain(strings.TrimSpace(t.Output), 200)), "orange"))
+		}
+	}
+	if more > 0 {
+		lines = append(lines, feishuFormatFontLines(say.T("另有 %d 步也被拦下", more), "orange"))
+	}
+	return strings.Join(lines, "\n")
 }
 
 func buildFeishuTraceFooter(snap FeishuTurnCardSnapshot, linkOpts FeishuCardLinkOptions) map[string]any {

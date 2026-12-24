@@ -31,12 +31,13 @@ type keptWords struct {
 	Feishu      *OutboxPayload `json:"feishu,omitempty"`
 	Owner       string         `json:"owner,omitempty"`
 	By          speaker        `json:"by"`
+	Placed      bool           `json:"placed,omitempty"`
 	Coalesce    string         `json:"coalesce,omitempty"`
 	Said        string         `json:"said,omitempty"`
 }
 
 func pack(req SendRequest) string {
-	raw, _ := json.Marshal(keptWords{req, req.modelPrompt, req.feishuRoute, req.ownerBinding, req.by, req.coalesceKey, req.saidAt})
+	raw, _ := json.Marshal(keptWords{req, req.modelPrompt, req.feishuRoute, req.ownerBinding, req.by, req.placed, req.coalesceKey, req.saidAt})
 	return string(raw)
 }
 
@@ -44,7 +45,7 @@ func unpack(f store.Followup) SendRequest {
 	var k keptWords
 	_ = json.Unmarshal([]byte(f.Request), &k)
 	req := k.Request
-	req.modelPrompt, req.feishuRoute, req.ownerBinding, req.by, req.coalesceKey = k.ModelPrompt, k.Feishu, k.Owner, k.By, k.Coalesce
+	req.modelPrompt, req.feishuRoute, req.ownerBinding, req.by, req.placed, req.coalesceKey = k.ModelPrompt, k.Feishu, k.Owner, k.By, k.Placed, k.Coalesce
 	req.saidAt, req.followup, req.message = k.Said, f.ID, f.Message
 	return req
 }
@@ -112,10 +113,21 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 		}
 	}
 	if req.ThreadID == "" {
+		if err := widens(ctx, h, req); err != nil {
+			return SendResult{}, err
+		}
 		return start(ctx, h, req)
 	}
 	ctx, release := hold(ctx, h, req.ThreadID)
 	defer release()
+	return sendInto(ctx, h, req)
+}
+
+// sendInto is for a conversation that the caller holds.
+func sendInto(ctx context.Context, h *Hub, req SendRequest) (SendResult, error) {
+	if err := widens(ctx, h, req); err != nil {
+		return SendResult{}, err
+	}
 	last, err := h.store.GetLatestSessionByThread(ctx, req.ThreadID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return start(ctx, h, req)
@@ -180,22 +192,28 @@ func keepWords(ctx context.Context, h *Hub, req SendRequest, last domain.Session
 		return SendResult{}, err
 	}
 	req.modelPrompt = cmp.Or(req.modelPrompt, req.Prompt)
-	req.PermissionMode = cmp.Or(req.PermissionMode, asLeft(ctx, h, last))
+	tier := tierOf(ctx, h, req) // as things stand. What it goes out with is decided then
 	res := SendResult{ChatID: th.ChatID, ThreadID: th.ID, Held: true}
 	if req.Channel == "trigger" && slices.ContainsFunc(waiting, func(f store.Followup) bool { return alike(unpack(f), req) && f.Text == req.Prompt }) {
 		return res, nil // a schedule that comes round faster than its work gets done
 	}
 	f := store.Followup{ID: domain.NewID("flw"), ThreadID: th.ID, Key: req.ExternalMsgID, Text: req.Prompt, Status: store.FollowupHeld,
-		At: h.now(), Message: domain.MessageID(domain.NewID("msg")), Request: pack(asBefore(ctx, h, req, last))}
+		At: h.now(), Message: cmp.Or(req.message, domain.MessageID(domain.NewID("msg"))), Again: req.again, Request: pack(asBefore(ctx, h, req, last))}
 	var cur store.MissionMailboxItem
 	if len(turns) > 0 {
 		cur = turns[len(turns)-1].Item
-		f.Narrower = cur.StopAt == nil && h.verifiedOwner(ctx, req.ownerBinding) && narrower(req.PermissionMode, last.PermissionMode)
+		f.Narrower = cur.StopAt == nil && (!req.placed || req.again != "") && h.verifiedOwner(ctx, req.ownerBinding) && narrower(tier, last.PermissionMode) &&
+			(req.PermissionMode != "" || !ownTerms(ctx, h, last, cur)) // full access he gave one sentence is not taken back by the next
 		if f.Narrower || cur.StopAt != nil || cutOff(h, cur) {
 			f.Past = cur.ID // said knowing that this turn is as good as over
 		}
 	} else if over, _, _ := h.store.LastTurn(ctx, th.ID); !busy || over.Item.StopAt != nil {
 		f.Past = over.Item.ID // also while its stop is still being recorded
+	}
+	if req.PermissionMode != "" && req.ownerBinding == webOwner && h.localProfileAllowed(ctx, th) {
+		if err = keepTier(ctx, h, req, req.PermissionMode, th.ID); err != nil {
+			return SendResult{}, err
+		}
 	}
 	if err = h.store.AddFollowup(ctx, f); err != nil {
 		return SendResult{}, err
@@ -204,7 +222,11 @@ func keepWords(ctx context.Context, h *Hub, req SendRequest, last domain.Session
 	ctx = context.WithValue(context.WithoutCancel(ctx), answering{}, f.ID)
 	defer h.bus.Publish("thread.updated", map[string]any{"thread_id": th.ID})
 	if f.Narrower {
-		if _, err = h.InterruptThread(ctx, th.ID, "narrower"); err != nil {
+		if _, err = h.InterruptThread(ctx, th.ID, "narrower"); err != nil && f.Again != "" {
+			f.Status, f.Message = store.FollowupDropped, "" // it goes on as it is, and once is enough
+			_, _ = h.store.MoveFollowup(ctx, f, store.FollowupHeld)
+			return SendResult{}, err
+		} else if err != nil {
 			f.Narrower, f.Past = false, ""
 			_, _ = h.store.MoveFollowup(ctx, f, store.FollowupHeld)
 			res.StatusText = err.Error() + "\n" + followupNote(ctx, h, f, turns)
@@ -222,6 +244,9 @@ func keepWords(ctx context.Context, h *Hub, req SendRequest, last domain.Session
 	}
 	if f, err = h.store.FollowupBy(ctx, f.ID, ""); err != nil {
 		return SendResult{}, err
+	}
+	if f.Status == store.FollowupSent {
+		return SendResult{ChatID: th.ChatID, ThreadID: th.ID}, nil
 	}
 	turns, _, _ = underWay(ctx, h, th.ID)
 	res.StatusText = followupNote(ctx, h, f, turns)
@@ -252,6 +277,15 @@ func asBefore(ctx context.Context, h *Hub, req SendRequest, last domain.Session)
 	return req
 }
 
+// ownTerms tells whether a turn has a tier of its own and not the conversation's.
+// So has the one that a conversation began with, until he allows less there.
+func ownTerms(ctx context.Context, h *Hub, sess domain.Session, turn store.MissionMailboxItem) bool {
+	h.mu.Lock()
+	placed := h.turnPrompt[sess.ID].placed
+	h.mu.Unlock()
+	return placed || beganWith(ctx, h, sess.ThreadID, turn.InputID) && !narrowedSince(ctx, h, sess.ThreadID, time.Time{})
+}
+
 // cutOff tells whether contact with a turn is lost, and nobody knows yet how far
 // it got.
 func cutOff(h *Hub, turn store.MissionMailboxItem) bool {
@@ -259,12 +293,6 @@ func cutOff(h *Hub, turn store.MissionMailboxItem) bool {
 	_, cut := h.recoveries[turn.ID]
 	h.mu.Unlock()
 	return cut || !h.nodes.IsOnline(turn.NodeID)
-}
-
-// narrower tells whether a permission allows less than another one.
-func narrower(a, b domain.PermissionMode) bool {
-	order := []domain.PermissionMode{domain.PermPlan, domain.PermDefault, domain.PermAcceptEdits, domain.PermBypass}
-	return slices.Index(order, domain.NormalizePermissionMode(a)) < slices.Index(order, domain.NormalizePermissionMode(b))
 }
 
 // stoppedToNarrow is what to say of a turn that ends because of words that take
@@ -275,6 +303,11 @@ func stoppedToNarrow(ctx context.Context, h *Hub, tid domain.ThreadID, turn stri
 	switch {
 	case i < 0:
 		return ""
+	case ev.EventType == protocol.EventSessionCompleted && list[i].Again != "":
+		f := list[i]
+		f.Status, f.Turn = store.FollowupSent, turn // those very words
+		_, _ = h.store.MoveFollowup(ctx, f, store.FollowupHeld)
+		return say.T("上一轮刚好做完，没有再做一遍。")
 	case ev.EventType == protocol.EventSessionCompleted:
 		return say.T("上一轮刚好做完，接下来按新的权限继续。")
 	case unpack(list[i]).PermissionMode == domain.PermPlan:
@@ -427,7 +460,7 @@ func sendHeld(ctx context.Context, h *Hub, tid domain.ThreadID) (SendResult, []s
 	}
 	if busy {
 		for _, f := range held {
-			if f.Past == last.Item.ID && last.Item.StopAt == nil && !cutOff(h, last.Item) {
+			if f.Again == "" && f.Past == last.Item.ID && last.Item.StopAt == nil && !cutOff(h, last.Item) {
 				f.Past = "" // the device is back and still at it
 				_, _ = h.store.MoveFollowup(ctx, f, store.FollowupHeld)
 			}
@@ -436,24 +469,39 @@ func sendHeld(ctx context.Context, h *Hub, tid domain.ThreadID) (SendResult, []s
 			_, waits, _ := ahead(ctx, h, unpack(f), tid, turns, nil)
 			return waits
 		})
-	} else if !never && (last.Item.StopAt != nil || last.State != "done" && status != string(domain.SessionCompleted) && !onlyWaited(ctx, h, last, status)) {
+	} else {
+		well := last.State == "done" || status == string(domain.SessionCompleted)
 		held = slices.DeleteFunc(held, func(f store.Followup) bool {
-			// How it went with what others asked is nothing to the owner.
-			if f.Past == last.Item.ID || last.Item.Others && !byOthers(ctx, h, unpack(f)) {
-				return false
+			done := well && f.Again != "" && (f.Again == last.Item.ID || f.Message == last.Item.InputID)
+			if done {
+				f.Status, f.Turn = store.FollowupSent, last.Item.ID
+				_, _ = h.store.MoveFollowup(ctx, f, store.FollowupHeld)
 			}
-			giveBack(ctx, h, f, badEnd(last, domain.SessionStatus(status)))
-			return true
+			return done
 		})
+		if !never && (last.Item.StopAt != nil || !well && !onlyWaited(ctx, h, last, status)) {
+			why := badEnd(last, domain.SessionStatus(status))
+			if slices.ContainsFunc(held, func(f store.Followup) bool { return f.Narrower && f.Past == last.Item.ID }) {
+				why = say.Later("你收窄了权限，上一轮先停下了")
+			}
+			held = slices.DeleteFunc(held, func(f store.Followup) bool {
+				// How it went with what others asked is nothing to the owner.
+				if f.Past == last.Item.ID || last.Item.Others && !byOthers(ctx, h, unpack(f)) {
+					return false
+				}
+				giveBack(ctx, h, f, why)
+				return true
+			})
+		}
 	}
 	for len(held) > 0 {
-		n := 1
-		for n < len(held) && alike(unpack(held[0]), unpack(held[n])) {
+		req, n := due(ctx, h, held[0]), 1
+		for n < len(held) && alike(req, due(ctx, h, held[n])) {
 			n++
 		}
 		if awaits(ctx, h, held[0]) == "" {
-			if paused, _ := h.IsBudgetPaused(ctx); !paused || unpack(held[0]).Channel != "trigger" {
-				res, ids, err := sendTogether(ctx, h, held[:n])
+			if paused, _ := h.IsBudgetPaused(ctx); !paused || req.Channel != "trigger" {
+				res, ids, err := sendTogether(ctx, h, held[:n], req.PermissionMode)
 				if err != nil {
 					return sendHeld(ctx, h, tid)
 				}
@@ -463,6 +511,14 @@ func sendHeld(ctx context.Context, h *Hub, tid domain.ThreadID) (SendResult, []s
 		held = held[n:]
 	}
 	return SendResult{}, nil
+}
+
+// due is a sentence as it goes out now. The owner may allow less by now than
+// when he said it.
+func due(ctx context.Context, h *Hub, f store.Followup) SendRequest {
+	req := unpack(f)
+	req.PermissionMode = turnTier(ctx, h, req, f.At)
+	return req
 }
 
 // onlyWaited tells whether a turn broke off while it did nothing but wait for a
@@ -481,7 +537,7 @@ func onlyWaited(ctx context.Context, h *Hub, last store.Delivery, status string)
 }
 
 // sendTogether makes one turn of what was said one after the other.
-func sendTogether(ctx context.Context, h *Hub, list []store.Followup) (SendResult, []string, error) {
+func sendTogether(ctx context.Context, h *Hub, list []store.Followup, tier domain.PermissionMode) (SendResult, []string, error) {
 	var req SendRequest
 	var ids, words, prompts []string
 	var assets []string
@@ -489,7 +545,7 @@ func sendTogether(ctx context.Context, h *Hub, list []store.Followup) (SendResul
 		req = unpack(f)
 		ids, words, prompts, assets = append(ids, f.ID), append(words, req.Prompt), append(prompts, req.modelPrompt), append(assets, req.AssetIDs...)
 	}
-	req.together = list
+	req.together, req.PermissionMode = list, tier
 	req.Prompt, req.modelPrompt, req.AssetIDs = strings.Join(words, "\n\n"), strings.Join(prompts, "\n\n"), assets
 	// Cards are open already if the device turned these away before. The last one
 	// gets the answer.
@@ -720,25 +776,34 @@ func (h *Hub) endTurn(ctx context.Context, ev protocol.NodeEventParams, th domai
 // turnedAway keeps the words of a turn that a device was too busy to begin, or
 // that reached it while it was shutting down. sendWaiting tries again.
 func turnedAway(ctx context.Context, h *Hub, id string, refused *protocol.WireError) {
-	if refused == nil || refused.Code != protocol.CodeBusy {
+	if refused == nil || refused.Code != protocol.CodeBusy || backInLine(ctx, h, id, refused) {
 		return
 	}
 	turns, _ := h.store.LiveTurns(ctx, "")
+	if i := slices.IndexFunc(turns, func(d store.Delivery) bool { return d.Item.ID == id }); i >= 0 {
+		_ = endHere(ctx, h, turns[i], map[string]any{"message": refused.Message})
+	}
+}
+
+// backInLine has the words of a turn that has not begun wait again. That does not
+// work for Alex's own steps, nor if the turn cannot be put together again.
+func backInLine(ctx context.Context, h *Hub, id string, why error) bool {
+	turns, _ := h.store.LiveTurns(ctx, "")
 	i := slices.IndexFunc(turns, func(d store.Delivery) bool { return d.Item.ID == id })
 	if i < 0 {
-		return
+		return true // over already
 	}
 	it := turns[i].Item
 	ctx, release := hold(ctx, h, it.ThreadID)
 	defer release()
 	words, err := begunWith(ctx, h, it, nil)
 	if err != nil {
-		_ = endHere(ctx, h, turns[i], map[string]any{"message": refused.Message})
-		return
+		return false
 	}
 	waitAgain(ctx, h, it, words)
-	closeUnsent(ctx, h, QueuedTurn{ThreadID: it.ThreadID, SessionID: it.SessionID, NodeID: it.NodeID, Dispatch: protocol.DispatchCommandParams{CommandID: id}}, refused)
+	closeUnsent(ctx, h, QueuedTurn{ThreadID: it.ThreadID, SessionID: it.SessionID, NodeID: it.NodeID, Dispatch: protocol.DispatchCommandParams{CommandID: id}}, why)
 	h.bus.Publish("thread.updated", map[string]any{"thread_id": it.ThreadID})
+	return true
 }
 
 // begunWith lists the sentences a turn was begun with. There are none if it is
@@ -805,9 +870,10 @@ func asFollowup(ctx context.Context, h *Hub, it store.MissionMailboxItem) (store
 		return store.Followup{}, errFollowupGone
 	}
 	m := msgs[i]
+	// Without a tier of its own it goes by the conversation, whose tier may change until it goes out.
 	req := SendRequest{Channel: m.SenderID, ThreadID: it.ThreadID, NodeName: string(sess.NodeID), Tier: sess.Tier, Harness: sess.Harness, Model: cmp.Or(sess.Model, "default"),
-		Effort: cmp.Or(sess.Effort, "default"), PermissionMode: sess.PermissionMode, CWD: sess.CWD, Labels: turn.labels, Prompt: turn.text, ExternalMsgID: m.ExternalMsgID,
-		modelPrompt: turn.modelPrompt, by: turn.by, ownerBinding: turn.ownerBinding, saidAt: turn.saidAt}
+		Effort: cmp.Or(sess.Effort, "default"), PermissionMode: turn.picked, CWD: sess.CWD, Labels: turn.labels, Prompt: turn.text, ExternalMsgID: m.ExternalMsgID,
+		modelPrompt: turn.modelPrompt, by: turn.by, ownerBinding: turn.ownerBinding, placed: turn.placed, saidAt: turn.saidAt}
 	if !slices.Equal(sess.ScopeRoots, []string{sess.CWD}) {
 		req.ScopeRoots = sess.ScopeRoots
 	}
@@ -872,6 +938,9 @@ func saidBefore(ctx context.Context, h *Hub, req *SendRequest) (SendResult, bool
 	}
 	f, err := h.store.FollowupBy(ctx, "", req.ExternalMsgID)
 	if err == nil && same(f.ThreadID, f.Text) && f.Status != store.FollowupDropped {
+		if res, done, err := sayNarrower(ctx, h, *req, f.ThreadID, f.Message); done || err != nil {
+			return res, done, err
+		}
 		if f.Status == store.FollowupUnsent {
 			if err = again(thing{"words", f.ID}); err != nil {
 				return SendResult{}, true, err
@@ -897,6 +966,11 @@ func saidBefore(ctx context.Context, h *Hub, req *SendRequest) (SendResult, bool
 	for _, log := range asked {
 		var w waiting
 		if log.Message == req.ExternalMsgID && log.Picked == "" && json.Unmarshal([]byte(log.Waiting), &w) == nil && same("", w.Question.Said) {
+			if req.PermissionMode != "" && narrower(req.PermissionMode, tierOf(ctx, h, w.Request)) {
+				if err = askNarrower(ctx, h, log.ID, req.PermissionMode); err != nil {
+					return SendResult{}, false, err
+				}
+			}
 			return SendResult{RouteAction: "ask", RouteBackend: log.By, RouteConfidence: log.Sure, StatusText: w.Question.Text, Asking: &w.Question}, true, nil
 		}
 	}
@@ -910,6 +984,9 @@ func saidBefore(ctx context.Context, h *Hub, req *SendRequest) (SendResult, bool
 	if _, err = h.store.GetSystemState(ctx, saidToStop+req.ExternalMsgID); err == nil { // by now it might stop something else
 		turns, err := h.store.LiveTurns(ctx, m.ThreadID)
 		return SendResult{ChatID: m.ChatID, ThreadID: m.ThreadID, RouteAction: "stopped", StatusText: cmp.Or(stopStands(ctx, h, turns), say.T("已停止。"))}, true, err
+	}
+	if res, done, err := sayNarrower(ctx, h, *req, m.ThreadID, m.ID); done || err != nil {
+		return res, done, err
 	}
 	d, status, err := h.store.TurnFor(ctx, m.ID)
 	if err == nil && (d.State != "needs_review" || status != string(domain.SessionFailed)) {
@@ -927,7 +1004,104 @@ func saidBefore(ctx context.Context, h *Hub, req *SendRequest) (SendResult, bool
 		return SendResult{}, false, err
 	}
 	req.ThreadID, req.message = m.ThreadID, m.ID
+	fromOutside(ctx, h, req)
 	return SendResult{}, false, again(thing{"message", string(m.ID)})
+}
+
+// sayNarrower is for a sentence of the owner's that comes once more under its
+// number, now with less room than it has. It is no second one. If it has not gone
+// out, it does so with what is picked now. If a turn is at it, that is stopped and
+// goes on with less. done tells whether there was anything to change.
+func sayNarrower(ctx context.Context, h *Hub, req SendRequest, tid domain.ThreadID, message domain.MessageID) (res SendResult, done bool, err error) {
+	if req.PermissionMode == "" || req.ownerBinding != webOwner {
+		return res, false, nil
+	}
+	th, err := h.store.GetThread(ctx, tid)
+	if err != nil || !h.localProfileAllowed(ctx, th) {
+		return res, false, err
+	}
+	log, err := h.store.RouteFor(ctx, req.ExternalMsgID)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return res, false, err
+	}
+	// Alex found this conversation for it, which was there before.
+	req.placed = req.ThreadID == "" && foundByAlex(th, log)
+	ctx, release := hold(ctx, h, tid)
+	defer release()
+	req.ThreadID = tid
+	last, err := h.store.GetLatestSessionByThread(ctx, tid)
+	if errors.Is(err, sql.ErrNoRows) { // Alex answered it by itself
+		return res, false, nil
+	}
+	turns, busy, e := underWay(ctx, h, tid)
+	waiting, e2 := h.store.Followups(ctx, tid)
+	if err = cmp.Or(err, e, e2); err != nil {
+		return res, false, err
+	}
+	has := cmp.Or(log.Permission, last.PermissionMode)
+	k := slices.IndexFunc(waiting, func(f store.Followup) bool { return f.Key == req.ExternalMsgID })
+	if k >= 0 {
+		has = tierOf(ctx, h, due(ctx, h, waiting[k]))
+	}
+	if !narrower(req.PermissionMode, has) {
+		return res, false, nil
+	}
+	if log.Permission = req.PermissionMode; log.ID != "" { // moved, it takes that along
+		if err = h.store.SaveRoute(ctx, log); err != nil {
+			return res, false, err
+		}
+	}
+	if k >= 0 {
+		f := waiting[k]
+		less := unpack(f)
+		less.PermissionMode, less.followup, less.message = req.PermissionMode, "", ""
+		f.Status = store.FollowupDropped // for the same one with less room
+		if _, err = h.store.MoveFollowup(ctx, f, store.FollowupHeld, store.FollowupSending, store.FollowupUnsent); err == nil {
+			res, err = sendInto(ctx, h, less)
+		}
+		return res, true, err
+	}
+	if len(turns) > 0 && narrower(req.PermissionMode, last.PermissionMode) {
+		cur := turns[len(turns)-1].Item
+		heard, err := h.store.FollowupsOf(ctx, cur.ID)
+		if err != nil {
+			return res, false, err
+		}
+		if cur.InputID == message || slices.ContainsFunc(heard, func(f store.Followup) bool { return f.Message == message }) {
+			req.message, req.again = message, cur.ID
+			if req.placed {
+				err = asItWas(ctx, h, &req)
+			}
+			if err == nil {
+				res, err = keepWords(ctx, h, req, last, turns, busy, waiting)
+			}
+			return res, true, err
+		}
+	}
+	if !req.placed && narrower(req.PermissionMode, tierOf(ctx, h, SendRequest{ThreadID: tid})) {
+		err = keepTier(ctx, h, req, req.PermissionMode, tid) // it is over, and this is what he wants from now on
+	}
+	return res, false, err
+}
+
+// askNarrower does the same for a sentence whose place Alex has asked about.
+func askNarrower(ctx context.Context, h *Hub, id string, tier domain.PermissionMode) error {
+	release, err := holdRoute(h, id)
+	if err != nil {
+		return err
+	}
+	defer release()
+	log, w, err := waitingFor(ctx, h, id)
+	if err != nil {
+		return err
+	}
+	w.Request.PermissionMode, log.Permission = tier, tier
+	raw, err := json.Marshal(w)
+	if err != nil {
+		return err
+	}
+	log.Waiting = string(raw)
+	return h.store.SaveRoute(ctx, log)
 }
 
 // sayWords puts what a turn is asked into its conversation. What waited stands
@@ -1001,6 +1175,9 @@ func followupsIn(ctx context.Context, h *Hub, tid domain.ThreadID) []followupVie
 	}
 	turns, _, _ := underWay(ctx, h, tid)
 	for _, f := range list {
+		if f.Again != "" && f.Status == store.FollowupHeld {
+			continue // it stands in the conversation
+		}
 		files, _, _ := attachments(ctx, h, unpack(f).AssetIDs)
 		views = append(views, followupView{f.ID, f.Text, f.Status, followupNote(ctx, h, f, turns), files, f.At})
 	}
@@ -1029,7 +1206,8 @@ func changeFollowup(ctx context.Context, h *Hub, id string, from []string, chang
 
 // resend sends what was given back. How the last turn ended does not matter now.
 // The owner may do so on the page with what an account said that he had before.
-// That makes it his word, for the page alone to answer.
+// That makes it his word, for the page alone to answer. Whoever else does so gets
+// no more for it than for words of his own.
 func resend(ctx context.Context, h *Hub, id, by string) error {
 	f, err := h.store.FollowupBy(ctx, id, "")
 	if errors.Is(err, sql.ErrNoRows) {
@@ -1050,7 +1228,10 @@ func resend(ctx context.Context, h *Hub, id, by string) error {
 	}
 	if _, err = changeFollowup(ctx, h, id, []string{store.FollowupUnsent}, func(f *store.Followup) {
 		f.Status, f.Why, f.Past, f.Narrower = store.FollowupHeld, "", "", false
-		if req := unpack(*f); by == webOwner && formerly(ctx, h, req.ownerBinding) {
+		if req := unpack(*f); !h.verifiedOwner(ctx, by) {
+			req.placed, req.PermissionMode = true, stepTier(ctx, h, store.MissionMailboxItem{ThreadID: f.ThreadID, Permission: least(req.PermissionMode, h.defaultTier(ctx))})
+			f.Request = pack(req)
+		} else if by == webOwner && formerly(ctx, h, req.ownerBinding) {
 			req.Channel, req.by, req.ownerBinding, req.feishuRoute = "web", speaker{Name: theOwner}, by, nil
 			f.Request = pack(req)
 			_ = h.store.MarkOwnerWord(ctx, f.Message, "", "") // a turn it began before may have left that account's

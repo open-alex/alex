@@ -213,7 +213,7 @@ func TestAModelBeginsNothingInHisName(t *testing.T) {
 	answers(t, h, cmd, "看过了")
 	speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "再把边框去掉", "thread_id": string(there.ThreadID)}, viaLocal)
 	running := nextDispatch(t, cmds)
-	if out, refused := calls(t, h, here, "alex_session_send", map[string]any{"session_id": running.SessionID, "message": "圆角也去掉"}); refused != "" || out["steered"] != true || running.PermissionMode != domain.PermDefault {
+	if out, refused := calls(t, h, here, "alex_session_send", map[string]any{"session_id": running.SessionID, "message": "圆角也去掉"}); refused != "" || out["steered"] != true || running.PermissionMode != domain.PermAuto {
 		t.Fatalf("%v %s", out, refused)
 	}
 }
@@ -293,7 +293,7 @@ func TestAnotherExecutorWorksForTheSame(t *testing.T) {
 	cmd := nextDispatch(t, cmds)
 	h.handleNodeEvent(t.Context(), protocol.NodeEventParams{SessionID: cmd.SessionID, EventType: protocol.EventSessionError, Payload: json.RawMessage(`{"error_class":"rate_limit","message":"quota"}`)})
 	next := nextDispatch(t, cmds)
-	if next.Harness == cmd.Harness || next.PermissionMode != domain.PermDefault {
+	if next.Harness == cmd.Harness || next.PermissionMode != domain.PermAuto {
 		t.Fatalf("%s mode=%s", next.Harness, next.PermissionMode)
 	}
 	if by := worksFor(t.Context(), h, sessionOf(t, h, next)); by.Name != itself {

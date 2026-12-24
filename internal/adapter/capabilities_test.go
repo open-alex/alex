@@ -15,10 +15,10 @@ func TestNormalizePermissionModeAliases(t *testing.T) {
 		{"", domain.PermDefault},
 		{"default", domain.PermDefault},
 		{"on-request", domain.PermDefault},
-		{"acceptEdits", domain.PermAcceptEdits},
-		{"accept-edits", domain.PermAcceptEdits},
-		{"accept_edits", domain.PermAcceptEdits},
-		{"auto_edit", domain.PermAcceptEdits},
+		{"acceptEdits", domain.PermAuto},
+		{"accept-edits", domain.PermAuto},
+		{"accept_edits", domain.PermAuto},
+		{"auto_edit", domain.PermAuto},
 		{"readonly", domain.PermPlan},
 		{"read-only", domain.PermPlan},
 		{"plan", domain.PermPlan},
@@ -26,6 +26,8 @@ func TestNormalizePermissionModeAliases(t *testing.T) {
 		{"yolo", domain.PermBypass},
 		{"full_auto", domain.PermBypass},
 		{"danger-full-access", domain.PermBypass},
+		{"auto", domain.PermAuto},
+		{"full_access", domain.PermBypass},
 		{"unknown-mode", domain.PermDefault},
 	}
 	for _, tc := range cases {
@@ -35,27 +37,36 @@ func TestNormalizePermissionModeAliases(t *testing.T) {
 	}
 }
 
+// What every program is started with in each tier.
 func TestTranslatePermissionMatrix(t *testing.T) {
-	codexBypass := TranslatePermission(domain.HarnessCodex, "yolo")
-	if codexBypass.Canonical != domain.PermBypass || codexBypass.NativeMode != "danger-full-access" || codexBypass.Degraded {
-		t.Fatalf("unexpected codex bypass: %+v", codexBypass)
+	codex := func(sandbox, policy, reviewer string) string {
+		return "sandbox=" + sandbox + " approvalPolicy=" + policy + " approvalsReviewer=" + reviewer
 	}
-	codexEdit := TranslatePermission(domain.HarnessCodex, "acceptEdits")
-	if codexEdit.Canonical != domain.PermAcceptEdits || !codexEdit.Degraded || codexEdit.Note == "" {
-		t.Fatalf("expected degraded codex accept_edits with note, got %+v", codexEdit)
-	}
-	ccEdit := TranslatePermission(domain.HarnessCC, "accept_edits")
-	if ccEdit.NativeMode != "acceptEdits" || ccEdit.Degraded {
-		t.Fatalf("unexpected claude accept_edits: %+v", ccEdit)
-	}
-	for mode, native := range map[domain.PermissionMode]string{"default": "default", "acceptEdits": "accept-edits"} {
-		if agy := TranslatePermission(domain.HarnessAgy, mode); agy.NativeMode != native || !agy.Degraded || !strings.Contains(agy.Note, "不能中途问你") {
-			t.Fatalf("agy pretends it can ask: %+v", agy)
+	for harness, want := range map[domain.HarnessKind][4]string{ // ask, auto, full access, read-only
+		domain.HarnessCC:    {"--permission-mode default", "--permission-mode auto", "--permission-mode bypassPermissions", "--permission-mode plan"},
+		domain.HarnessCodex: {codex("read-only", "on-request", "user"), codex("workspace-write", "on-request", "auto_review"), codex("danger-full-access", "never", "user"), codex("read-only", "on-request", "user")},
+		domain.HarnessAgy:   {"", "--mode auto", "--dangerously-skip-permissions", "--mode plan"},
+		HarnessPi:           {"--no-tools --no-mcp", "--no-tools --no-mcp", "--no-tools --no-mcp", "--no-tools --no-mcp"},
+	} {
+		for i, mode := range []domain.PermissionMode{domain.PermDefault, domain.PermAuto, domain.PermBypass, domain.PermPlan} {
+			got := TranslatePermission(harness, mode)
+			if args := strings.Join(got.NativeArgs, " "); args != want[i] || got.Canonical != mode {
+				t.Errorf("%s in %s starts with %q, want %q", harness, mode, args, want[i])
+			}
+			if got.Note == "" && mode != domain.PermPlan {
+				t.Errorf("%s in %s does not say what it means", harness, mode)
+			}
+		}
+		// What Alex does not know is never taken for more than asking.
+		if got := TranslatePermission(harness, "whatever"); strings.Join(got.NativeArgs, " ") != want[0] {
+			t.Errorf("%s starts with %q in a tier nobody knows", harness, got.NativeArgs)
 		}
 	}
-	piPlan := TranslatePermission(HarnessPi, "readonly")
-	if piPlan.Canonical != domain.PermPlan || !piPlan.Degraded {
-		t.Fatalf("unexpected pi plan: %+v", piPlan)
+	if ask := TranslatePermission(domain.HarnessAgy, domain.PermDefault); !ask.Degraded || !strings.Contains(ask.Note, "动手之前不会问你") {
+		t.Fatalf("agy pretends it can ask: %+v", ask)
+	}
+	if pi := TranslatePermission(HarnessPi, "readonly"); pi.Canonical != domain.PermPlan || !pi.Degraded {
+		t.Fatalf("unexpected pi plan: %+v", pi)
 	}
 }
 
@@ -106,8 +117,8 @@ func TestBuildCapabilitiesMatrix(t *testing.T) {
 	seen := make(map[domain.HarnessKind]bool, len(matrix))
 	for _, h := range matrix {
 		seen[h.Harness] = true
-		if len(h.Permissions) != 4 {
-			t.Errorf("harness %s expected 4 permission entries, got %d", h.Harness, len(h.Permissions))
+		if len(h.Permissions) != 3 {
+			t.Errorf("harness %s expected the three tiers, got %d", h.Harness, len(h.Permissions))
 		}
 		if len(h.Efforts) != 7 {
 			t.Errorf("harness %s expected 7 effort entries, got %d", h.Harness, len(h.Efforts))

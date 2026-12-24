@@ -98,8 +98,14 @@ func answeredWait(ctx context.Context, h *Hub, id domain.TriggerID) string {
 // model, except for the one command that Alex told him to send. done means that
 // there is nothing left for a model to do.
 func answerAsked(ctx context.Context, h *Hub, req *SendRequest, last domain.Session, busy bool) (res SendResult, done bool, err error) {
-	if req.missionItemID != "" || req.AgentName != "" || req.PersonaName != "" || req.PermissionMode == domain.PermPlan || !ownWords(ctx, h, *req) {
+	if req.missionItemID != "" || req.AgentName != "" || req.PersonaName != "" || !ownWords(ctx, h, *req) {
 		return res, false, nil
+	}
+	// Not if the owner has the conversation only read. Alex may have done so by
+	// itself just before it asked.
+	kept, err := keptTier(ctx, h, req.ThreadID)
+	if err != nil || cmp.Or(req.PermissionMode, kept) == domain.PermPlan {
+		return res, false, err
 	}
 	th, err := h.store.GetThread(ctx, req.ThreadID)
 	if err != nil || !h.localProfileAllowed(ctx, th) {
@@ -115,7 +121,11 @@ func answerAsked(ctx context.Context, h *Hub, req *SendRequest, last domain.Sess
 	}
 	switch {
 	case isRecheck(c, req.Prompt) && len(req.AssetIDs) == 0:
-		answer, err := h.answerControl(ctx, goal.ID, ownerAnswer{Generation: c.Generation, Instruction: req.Prompt}, false)
+		picked := req.PermissionMode
+		if req.placed { // one of its own, see turnTier
+			picked = ""
+		}
+		answer, err := h.answerControl(ctx, goal.ID, ownerAnswer{Generation: c.Generation, Instruction: req.Prompt, tier: picked}, false)
 		if err != nil {
 			return res, true, err
 		}
@@ -181,7 +191,8 @@ type ownerCall struct {
 	th   domain.Thread
 	turn store.SpokenTurn
 	q    ownerRequestArgs
-	nth  int // which time this is of something repeated
+	nth  int                   // which time this is of something repeated
+	tier domain.PermissionMode // what a turn may do that is put off again, if not as much as this one
 }
 
 var errNotOwner = say.Errorf("只有本人当面说的话才能让 Alex 做这件事。这一轮不是由本人的话开启的，请如实说明没有执行。")
@@ -384,6 +395,9 @@ func (c *ownerCall) goal(ctx context.Context) (store.OwnerRequest, error) {
 			}
 			return c.taken(ctx, goal, milestones, current)
 		default:
+			if err := c.setIn(ctx, m.ID); err != nil {
+				return none, err
+			}
 			if err := moreThanAReminder(ctx, h, m.ID); err != nil {
 				return none, err
 			}
@@ -410,11 +424,26 @@ func (c *ownerCall) taken(ctx context.Context, goal string, milestones []string,
 		return store.OwnerRequest{}, err
 	}
 	c.h.trackMissionTurn(ctx, c.th, c.sess)
+	if err := c.setIn(ctx, mid); err != nil {
+		return store.OwnerRequest{}, err
+	}
 	receipt := say.T("已接手目标「%s」。是否做完由你确认。进度记在%s，可以在那里修改或归档。", inFull(goal), missionLink(mid))
 	if len(milestones) > 0 {
 		receipt = say.T("已接手目标「%s」。完成标准是：%s。进度记在%s，可以在那里修改或归档。", inFull(goal), inFull(strings.Join(milestones, say.T("；"))), missionLink(mid))
 	}
 	return store.OwnerRequest{Mission: mid, Receipt: receipt}, nil
+}
+
+// setIn keeps the least tier a goal was set in, or told once more to go on with.
+// What Alex does for it by itself has no more than that, see stepTier.
+func (c *ownerCall) setIn(ctx context.Context, mid domain.MissionID) error {
+	control, err := c.h.store.Control(ctx, mid)
+	if err != nil {
+		return err
+	}
+	control.Permission = least(control.Permission, c.sess.PermissionMode)
+	_, err = c.h.store.ChangeControl(ctx, mid, store.ControlChange{State: control, Now: c.h.now()})
+	return err
 }
 
 func openMission(m domain.Mission) error {
@@ -448,6 +477,9 @@ func (c *ownerCall) joinMission(ctx context.Context, current bool) (store.OwnerR
 		return none, err
 	}
 	c.h.trackMissionTurn(ctx, c.th, c.sess)
+	if err := c.setIn(ctx, m.ID); err != nil {
+		return none, err
+	}
 	return store.OwnerRequest{Mission: m.ID, Receipt: say.T("这条对话已接上事项「%s」，进度记在%s。", plainLabel(m.Title, 48), missionLink(m.ID))}, nil
 }
 
@@ -467,7 +499,7 @@ func (c *ownerCall) moment() (time.Time, error) {
 }
 
 func (c *ownerCall) condition(p store.HostedProject, hosted bool) (waitRequest, error) {
-	q := waitRequest{Instruction: strings.TrimSpace(c.q.Then), AnswerOnly: c.q.AnswerOnly, Thread: c.th.ID}
+	q := waitRequest{Instruction: strings.TrimSpace(c.q.Then), AnswerOnly: c.q.AnswerOnly, Thread: c.th.ID, Permission: cmp.Or(c.tier, c.sess.PermissionMode)}
 	if q.Instruction == "" {
 		return q, say.Errorf("请用 then 写明条件满足后要做的事，要能单独看懂")
 	}
@@ -623,7 +655,7 @@ func (c *ownerCall) extendWait(ctx context.Context) (store.OwnerRequest, error) 
 			q.Deadline = time.Time{}
 		}
 	}
-	q.replaces, q.extended = control.WaitID, true
+	q.replaces, q.extended, q.Permission = control.WaitID, true, least(q.Permission, c.sess.PermissionMode)
 	receipt, err := c.h.registerWait(ctx, c.th.MissionID, q)
 	if err != nil {
 		return none, err

@@ -367,6 +367,11 @@ msgstr "{0, plural, one {{0} effort level} other {{0} effort levels}}"
 msgid "{0} 模型"
 msgstr "{0, plural, one {{0} model} other {{0} models}}"
 
+#. placeholder {0}: blocked.length
+#: src/components/chat/LiveExecutionTimeline.tsx
+msgid "{0} 次被拦下"
+msgstr "{0} stopped by Auto"
+
 #. placeholder {0}: r.ms
 #. placeholder {0}: trial.ms
 #: src/components/models/ClassifierPanel.tsx
@@ -421,13 +426,6 @@ msgstr "{0}: {text}"
 #: src/pages/ProfileSources.tsx
 msgid "{0}。未写入本次推断。请检查来源或更换设备后重新生成。"
 msgstr "{0}. Nothing was written to this inference. Check the sources or switch device, then generate again."
-
-#. placeholder {0}: selectedOption.title
-#. placeholder {1}: activeMatrix?.label ?? activeHarness ?? ""
-#. placeholder {2}: activeTranslation.note
-#: src/components/chat/PermissionModePicker.tsx
-msgid "{0}（{1} 降级：{2}）"
-msgstr "{0} ({1} downgrade: {2})"
 
 #. placeholder {0}: info.target
 #: src/components/chat/LiveExecutionTimeline.tsx
@@ -676,6 +674,10 @@ msgstr "“Send test message” sends you a card in a direct message."
 msgid "「我是谁？」回答预览"
 msgstr "“Who am I?” answer preview"
 
+#: src/pages/PermissionCard.tsx
+msgid "「自动」可能不问你就推送到当前仓库。"
+msgstr "Auto may push to the current repository without asking you."
+
 #. placeholder {0}: m.CurrentRevisionNo
 #: src/pages/MissionsPage.tsx
 msgid "/　第 {0} 版"
@@ -729,8 +731,12 @@ msgid "<0>{0}</0> 已换取独立设备凭证，正在建立 WSS 连接并上报
 msgstr "<0>{0}</0> has exchanged for its own device credentials and is opening a WSS connection and reporting executor status…"
 
 #: src/components/chat/PermissionModePicker.tsx
-msgid "<0>完全放行已启用：</0>本会话将跳过审批直接执行命令与文件写入，建议仅在隔离工作树内使用。"
-msgstr "<0>Never ask is on:</0> this session runs commands and writes files without approval. Use it only in an isolated worktree."
+msgid "<0>完全放开：</0>只管接下来这一句。做的时候改文件、跑命令、联网都不再问你，也不再检查。它能动整台设备，不只是当前目录。"
+msgstr "<0>Full access:</0> for your next message only. While working on it, Alex changes files, runs commands and goes online without asking you or checking. It can touch the whole device, not just the current directory."
+
+#: src/components/chat/PermissionModePicker.tsx
+msgid "<0>完全放开：</0>这条对话改文件、跑命令、联网都不再问你，也不再检查。它能动整台设备，不只是当前目录。"
+msgstr "<0>Full access:</0> this chat edits files, runs commands and goes online without asking you, and nothing is checked. It can reach the whole device, not just the current directory."
 
 #: src/pages/ChannelsPage.tsx
 msgid "<0>手机端</0>：打开飞书 / Lark App 扫左侧二维码并确认创建。"
@@ -1174,6 +1180,10 @@ msgstr "Theme"
 msgid "主题命中"
 msgstr "Topic hit"
 
+#: src/pages/PermissionCard.tsx
+msgid "之后的新对话都这样做，直到你换回来。"
+msgstr "All new conversations will work this way until you switch back."
+
 #: src/pages/NodeDetailPage.tsx
 #: src/pages/NodesPage.tsx
 msgid "也叫 {v}"
@@ -1265,17 +1275,13 @@ msgstr "Persona"
 msgid "什么文件都行，单个不超过 32 MB"
 msgstr "Any kind of file, up to 32 MB each"
 
+#: src/lib/permission.ts
+msgid "什么都不问，也不检查"
+msgstr "Asks nothing and checks nothing"
+
 #: src/pages/KnowledgePatrol.tsx
 msgid "仅保存开启后完成的本人事项目标与修订原因，默认私密。关闭后保留已有归档。"
 msgstr "Saves only the goals and revision reasons of your missions finished after it is turned on, private by default. Turning it off keeps what is already archived."
-
-#: src/components/chat/PermissionModePicker.tsx
-msgid "仅允许读取文件与检索，禁止写入或执行变更命令"
-msgstr "Only reading files and searching; no writes or commands that change anything"
-
-#: src/components/models/CapabilitiesMatrixCard.tsx
-msgid "仅分析与规划，不直接写文件"
-msgstr "Analysis and planning only; no direct file writes"
 
 #: src/pages/RepositoryTreeView.tsx
 msgid "仅发现"
@@ -1288,10 +1294,6 @@ msgstr "Found only, not authorized to run"
 #: src/pages/ProjectRepositories.tsx
 msgid "仅向现有项目追加资料关联。"
 msgstr "Only adds reference links to the existing project."
-
-#: src/components/chat/PermissionModePicker.tsx
-msgid "仅对当前会话后续发送生效"
-msgstr "Applies only to what you send next in this session"
 
 #: src/pages/ProfileSources.tsx
 msgid "仅将有多次支持的长期偏好和最多四项近期关注写入档案。工具提及需本人核对。"
@@ -2212,10 +2214,6 @@ msgstr "Max (max)"
 msgid "写下目标，关联已有对话或发起新对话。每次执行的结果都能回到这里，最后由你验收。"
 msgstr "Write down the goal, then link an existing chat or start a new one. The result of each run comes back here, and you do the final acceptance."
 
-#: src/components/chat/PermissionModePicker.tsx
-msgid "写入、删除与命令执行前需人工确认"
-msgstr "Writes, deletes and commands need your confirmation first"
-
 #: src/components/chat/chatUtils.ts
 msgid "写入文件"
 msgstr "Write file"
@@ -2248,10 +2246,6 @@ msgstr "Classifier"
 #: src/components/OwnerAsk.tsx
 msgid "分钟"
 msgstr "minutes"
-
-#: src/components/chat/PermissionModePicker.tsx
-msgid "切回默认"
-msgstr "Switch back to default"
 
 #. placeholder {0}: dark ? t`浅色` : t`深色`
 #: src/shell/CommandPalette.tsx
@@ -2490,6 +2484,10 @@ msgstr "Loading triggers…"
 msgid "加载设备列表…"
 msgstr "Loading devices…"
 
+#: src/lib/permission.ts
+msgid "动手之前先问你"
+msgstr "Asks you before it acts"
+
 #: src/shell/CommandPalette.tsx
 msgid "助手"
 msgstr "Assistant"
@@ -2653,6 +2651,7 @@ msgstr "Send message"
 #: src/pages/InstructionCard.tsx
 #: src/pages/KnowledgePage.tsx
 #: src/pages/NodeDetailPage.tsx
+#: src/pages/PermissionCard.tsx
 #: src/pages/ProfileSources.tsx
 #: src/pages/ProgressPage.tsx
 #: src/pages/ProjectsPage.tsx
@@ -2719,9 +2718,21 @@ msgstr "Only for this browser. Your phone and your computer can differ."
 msgid "只扫描了部分目录"
 msgstr "Only some directories were scanned"
 
+#: src/pages/ChatPage.tsx
+msgid "只改这条对话，发出下一句时生效。选得更宽，它的目标和还没到点的等待也一起放宽"
+msgstr "Only for this conversation, from your next message on. If you allow more, its goal and anything still waiting get that too"
+
+#: src/pages/OverviewPage.tsx
+msgid "只管接下来这一句派的事。新开的对话以后都用它，「完全放开」除外"
+msgstr "For your next message only. If that starts a new chat, the chat keeps it, except for Full access"
+
 #: src/pages/SkillCard.tsx
 msgid "只能用纯文字的技能"
 msgstr "Can use text-only skills"
+
+#: src/lib/permission.ts
+msgid "只读"
+msgstr "Read-only"
 
 #: src/pages/ProfileSources.tsx
 msgid "只读当前设备系统用户的交互记录。排除脚本、子代理、引用与敏感文本。清点仅返回目录标签与计数，选择真实模型时才会传出筛选脱敏的本人发言。"
@@ -2730,12 +2741,6 @@ msgstr "Reads only interaction records of the current device’s system user. Sc
 #: src/pages/ProjectRepositories.tsx
 msgid "只读扫描所选设备的已授权目录，更新共用清单。保留现有定时和会话设置，一次性发现的记录不续用。"
 msgstr "Read-only scan of the authorized directories on the chosen devices; updates the shared list. Existing schedules and session settings are kept; records from one-off discovery are not carried forward."
-
-#: src/components/chat/PermissionModePicker.tsx
-#: src/components/chat/WorktreeDrawer.tsx
-#: src/components/models/CapabilitiesMatrixCard.tsx
-msgid "只读规划"
-msgstr "Read only"
 
 #: src/pages/MissionsPage.tsx
 msgid "只调整归属，不会启动任务或发送消息。"
@@ -2803,6 +2808,10 @@ msgstr "Pick AGENTS.md, CLAUDE.md or paste a passage. The file is read only in y
 #: src/components/telemetry/OpsCards.tsx
 msgid "可选：装上 litestream 并填好备份位置就能一直同步。"
 msgstr "Optional: install litestream and set where to back up to for continuous backup."
+
+#: src/pages/PermissionCard.tsx
+msgid "各执行器会怎么做"
+msgstr "What each executor does"
 
 #: src/pages/ProfileSources.tsx
 msgid "各设备分析中"
@@ -2977,6 +2986,10 @@ msgstr "Exchange messages with other systems"
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "和这次动手之前比"
 msgstr "compared with before this work"
+
+#: src/components/chat/PermissionModePicker.tsx
+msgid "和选的不完全一样"
+msgstr "Not quite what was chosen"
 
 #: src/pages/ModelsPage.tsx
 msgid "哪台设备上的哪个执行器出了问题，就只停用那一个，别的照常用。点任意一格看详情和它有哪些模型。"
@@ -3281,6 +3294,10 @@ msgstr "Once it answers you, this notice goes away."
 msgid "它给了结果，没有另外检查过。你看过没问题，就点「验收并完成」。"
 msgstr "It gave a result that nothing else has checked. If it looks right to you, choose “Accept and finish”."
 
+#: src/pages/PermissionCard.tsx
+msgid "它能动那台设备上你自己能动的所有东西，不只是当前目录。"
+msgstr "It can touch everything you can touch on that device, not only the current directory."
+
 #: src/pages/FeishuAccess.tsx
 msgid "它认不出哪个是你，所以私聊、指令和卡片按钮都没有反应，你自己发的也一样。"
 msgstr "It can’t tell which account is yours, so direct messages, commands and card buttons get no response, even from you."
@@ -3301,11 +3318,9 @@ msgstr "Install on"
 msgid "安装并试运行"
 msgstr "Install and trial run"
 
-#: src/components/chat/PermissionModePicker.tsx
-#: src/components/chat/WorktreeDrawer.tsx
-#: src/components/models/CapabilitiesMatrixCard.tsx
-msgid "完全放行"
-msgstr "Never ask"
+#: src/lib/permission.ts
+msgid "完全放开"
+msgstr "Full access"
 
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "完成"
@@ -3568,10 +3583,6 @@ msgstr "Make the input taller"
 #: src/shell/Shell.tsx
 msgid "工作"
 msgstr "Work"
-
-#: src/components/models/CapabilitiesMatrixCard.tsx
-msgid "工作区改动免确认，命令按策略审批"
-msgstr "Workspace edits need no confirmation; commands are approved per policy"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "工作树"
@@ -3984,6 +3995,10 @@ msgstr "Display mode, number of messages and default tier are updated."
 msgid "已替代 · {0} · {1}"
 msgstr "Replaced · {0} · {1}"
 
+#: src/pages/PermissionCard.tsx
+msgid "已有的对话不变。要改哪一条，在它的输入框下面选。"
+msgstr "Existing conversations stay as they are. Change one below its own input box."
+
 #: src/pages/ChannelsPage.tsx
 msgid "已有自建应用，填写 App ID / App Secret"
 msgstr "Already have a custom app: enter the App ID / App Secret"
@@ -4309,10 +4324,6 @@ msgstr "The command address is reachable only from this machine (loopback)"
 #: src/components/chat/WorkdirPicker.tsx
 msgid "当前工作目录: {displayLabel}"
 msgstr "Working directory: {displayLabel}"
-
-#: src/components/chat/PermissionModePicker.tsx
-msgid "当前执行器存在降级"
-msgstr "The current executor has downgrades"
 
 #: src/components/models/CatalogDialog.tsx
 msgid "当前执行器暂未上报模型目录。"
@@ -4653,6 +4664,10 @@ msgstr "Open the Feishu developer platform"
 msgid "打开飞书搜索机器人发一句「你好」，它只回答你本人。拉进群后默认不回答：先在群里 <0>@机器人</0> 一次，再到渠道管理里打开那个群。"
 msgstr "Open Feishu, search for the bot and say “Hello”. It answers only you. After you add it to a group it stays silent by default: <0>@mention the bot</0> in the group once, then turn that group on in channel management."
 
+#: src/pages/PermissionCard.tsx
+msgid "托管项目不会自动检查和交付。"
+msgstr "Hosted projects are not checked or delivered automatically."
+
 #: src/components/chat/threadActivity.ts
 #: src/lib/workStatus.ts
 #: src/shell/CommandPalette.tsx
@@ -4671,10 +4686,6 @@ msgstr "Ran {0, plural, one {{0} action} other {{0} actions}}"
 #: src/pages/ConnectorCard.tsx
 msgid "执行位置"
 msgstr "Runs on"
-
-#: src/components/models/CapabilitiesMatrixCard.tsx
-msgid "执行受限操作前请求确认"
-msgstr "Asks before restricted actions"
 
 #: src/components/chat/ModelNodePopover.tsx
 #: src/components/chat/WorktreeDrawer.tsx
@@ -5012,6 +5023,10 @@ msgstr "Import projects by directory"
 msgid "按设备"
 msgstr "By device"
 
+#: src/lib/permission.ts
+msgid "按设备规则"
+msgstr "By the device’s rules"
+
 #: src/pages/CapabilityList.tsx
 msgid "按需启用"
 msgstr "On demand"
@@ -5031,6 +5046,18 @@ msgstr "Set the first choice and the fallback candidates in order. If the first 
 #: src/components/chat/ModelNodePopover.tsx
 msgid "换了以后，前面的要点和附件会带过去"
 msgstr "What was said and attached so far goes along with the switch"
+
+#: src/pages/PermissionCard.tsx
+msgid "换到「完全放开」"
+msgstr "Switch to Full access"
+
+#: src/pages/PermissionCard.tsx
+msgid "换到「完全放开」？"
+msgstr "Switch to Full access?"
+
+#: src/components/chat/PermissionModePicker.tsx
+msgid "换回来"
+msgstr "Switch back"
 
 #: src/components/chat/ModelRefused.tsx
 msgid "换回默认模型"
@@ -5392,6 +5419,10 @@ msgstr "Too many changes. Only some are listed here."
 msgid "改好了，验证码能收到，输错五次会锁住。先看 `登录` 这一组检查的结果。"
 msgstr "Done. The code arrives, and five wrong tries lock it. Look at the `login` checks first."
 
+#: src/pages/PermissionCard.tsx
+msgid "改文件、删文件、跑命令、联网、推送代码，都不再问你，也不再检查。"
+msgstr "It changes and deletes files, runs commands, goes online and pushes code without asking or checking."
+
 #: src/components/chat/OfferedExecutor.tsx
 msgid "改用 {name}"
 msgstr "Use {name}"
@@ -5466,6 +5497,14 @@ msgstr "New chat · default tier"
 #: src/pages/ModelsPage.tsx
 msgid "新对话与未显式指定档位的 CLI 命令将自动使用默认档位及其候选回退链。"
 msgstr "New chats and CLI commands that name no tier use the default tier and its fallback chain."
+
+#: src/pages/ChatPage.tsx
+msgid "新对话以后都用它，「完全放开」只管第一句"
+msgstr "The new chat keeps it, but Full access is for the first message only"
+
+#: src/pages/PermissionCard.tsx
+msgid "新对话按这一档动手，网页、飞书私聊、命令行和定时任务都一样。选了马上生效。"
+msgstr "How far new conversations go by themselves, on the web, in Feishu direct messages, on the command line and in scheduled tasks alike. Takes effect right away."
 
 #: src/pages/AutomationsPage.tsx
 msgid "新建"
@@ -6112,24 +6151,17 @@ msgstr "Bot name"
 msgid "机器人显示名称"
 msgstr "Bot display name"
 
+#: src/components/chat/PermissionModePicker.tsx
+#: src/components/chat/WorktreeDrawer.tsx
 #: src/components/models/CapabilitiesMatrixCard.tsx
+#: src/pages/PermissionCard.tsx
+#: src/pages/SettingsPage.tsx
 msgid "权限"
 msgstr "Permissions"
 
 #: src/components/chat/PermissionModePicker.tsx
-#: src/components/chat/WorktreeDrawer.tsx
-#: src/components/models/CapabilitiesMatrixCard.tsx
-msgid "权限模式"
-msgstr "Permission mode"
-
-#: src/components/models/CapabilitiesMatrixCard.tsx
-msgid "权限模式 (PermissionMode)"
-msgstr "Permission mode (PermissionMode)"
-
-#. placeholder {0}: selectedOption.title
-#: src/components/chat/PermissionModePicker.tsx
-msgid "权限模式：{0}"
-msgstr "Permission mode: {0}"
+msgid "权限：{name}"
+msgstr "Permissions: {name}"
 
 #: src/components/WaitContext.tsx
 msgid "条件满足后只唤醒一次。需要调整时，请打开对应事项。"
@@ -6677,6 +6709,10 @@ msgstr "Not detected on this device"
 msgid "每 60 秒检查一次。一小时仍未满足时询问你，条件先满足则自动继续。"
 msgstr "Checked every 60 seconds. If the condition is still unmet after an hour, it asks you; if it is met first, it continues automatically."
 
+#: src/components/models/CapabilitiesMatrixCard.tsx
+msgid "每一档权限和推理强度，各执行器实际用什么、会怎么做。做不到的标着降级。"
+msgstr "What each executor really uses and does for every permission and reasoning level. What it cannot do is marked as degraded."
+
 #: src/pages/KnowledgePatrol.tsx
 msgid "每周复查"
 msgstr "Weekly review"
@@ -6893,6 +6929,11 @@ msgstr "No visible subdirectories. You can choose the current directory."
 #: src/pages/KnowledgePage.tsx
 msgid "没有待核实的记录"
 msgstr "No records to verify"
+
+#. placeholder {0}: cmd || t`命令`
+#: src/components/chat/LiveExecutionTimeline.tsx
+msgid "没有执行 {0}"
+msgstr "Did not run {0}"
 
 #: src/pages/ChatPage.tsx
 msgid "没有找到这条消息"
@@ -7399,13 +7440,17 @@ msgstr "Target device platform"
 msgid "目标设备无 Go 工具链或内网离线时，可从同系统同架构{0}主机直接拷贝："
 msgstr "If the target device has no Go toolchain or is offline from your network, copy it from a host with the same OS and architecture{0}:"
 
+#: src/lib/permission.ts
+msgid "直接动手，有风险的一步会先检查"
+msgstr "Acts right away, risky steps are checked first"
+
 #: src/components/OwnerList.tsx
 msgid "直接干预"
 msgstr "Step in"
 
 #: src/pages/ChatPage.tsx
-msgid "直接提问、粘贴截图或拖入文件即可开始；仅在需要改代码或运行命令时，按需在下方绑定目录或切换权限模式。"
-msgstr "Just ask, paste a screenshot or drop in a file to begin. Bind a directory or change the permission mode below only when it needs to edit code or run commands."
+msgid "直接提问、粘贴截图或拖入文件即可开始；仅在需要改代码或运行命令时，按需在下方绑定目录或换一档权限。"
+msgstr "Ask a question, paste a screenshot or drop in a file to start. Pick a directory or another permission level below only when code has to change or commands have to run."
 
 #: src/pages/OverviewPage.tsx
 msgid "直接问进度、追问运行中任务，或派发新任务…"
@@ -7442,10 +7487,6 @@ msgstr "Show details"
 #: src/components/OwnerAsk.tsx
 msgid "看过以后再按一次，这句就交给现在这一版。"
 msgstr "Once you have read this, press again to pass your message on."
-
-#: src/components/models/CapabilitiesMatrixCard.tsx
-msgid "真实展示各执行器对规范权限模式与推理强度的原生映射；不支持的组合如实标注降级。"
-msgstr "Shows how each executor natively maps the standard permission modes and effort levels. Unsupported combinations are marked as downgraded."
 
 #: src/pages/KnowledgePage.tsx
 msgid "知识内容"
@@ -8043,6 +8084,10 @@ msgstr "Everything from the web, Feishu and automations is here"
 msgid "群聊与私聊里展示的名称，之后可在开放平台修改。"
 msgstr "The name shown in group chats and direct messages. You can change it later on the developer platform."
 
+#: src/pages/PermissionCard.tsx
+msgid "群聊和外人始终只读。限定了目录的设备按它自己的规则来，不能用「完全放开」。"
+msgstr "Groups and other people are always read-only. A device limited to certain directories works by its own rules and cannot use Full access."
+
 #: src/pages/ChannelsPage.tsx
 msgid "群里 @ 它时带上最近几条消息"
 msgstr "Recent messages to include when it is @-mentioned in a group"
@@ -8070,6 +8115,7 @@ msgstr "Redacted diagnostic snapshot (no token / credentials)"
 #: src/components/chat/ModelNodePopover.tsx
 #: src/components/models/modelUtils.ts
 #: src/components/TierComposerBar.tsx
+#: src/lib/permission.ts
 msgid "自动"
 msgstr "Auto"
 
@@ -8116,19 +8162,17 @@ msgstr "Executors detected automatically:"
 msgid "自动接上"
 msgstr "Pick up"
 
-#: src/components/chat/PermissionModePicker.tsx
-msgid "自动接受工作区文件修改，运行命令仍需确认"
-msgstr "Edits to workspace files are accepted automatically; commands still need confirmation"
-
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "自动检测 uname -s / uname -m（macOS Rosetta 2 自动优先 arm64），原子替换并执行 alex version 自检。"
 msgstr "Detects uname -s / uname -m automatically (arm64 first under macOS Rosetta 2), replaces the binary atomically and self-checks with alex version."
 
-#: src/components/chat/PermissionModePicker.tsx
-#: src/components/chat/WorktreeDrawer.tsx
-#: src/components/models/CapabilitiesMatrixCard.tsx
-msgid "自动编辑"
-msgstr "Edit freely"
+#: src/components/chat/LiveExecutionTimeline.tsx
+msgid "自动模式拦下了 <0>{what}</0>"
+msgstr "Auto stopped <0>{what}</0>"
+
+#: src/components/chat/LiveExecutionTimeline.tsx
+msgid "自动模式拦下了 <0>{what}</0>：{why}"
+msgstr "Auto stopped <0>{what}</0>: {why}"
 
 #: src/pages/OverviewPage.tsx
 msgid "自动设备"
@@ -8173,6 +8217,10 @@ msgstr "Adds context to this turn"
 #: src/pages/ProfileSources.tsx
 msgid "补读缺失来源"
 msgstr "Read missing sources"
+
+#: src/components/chat/LiveExecutionTimeline.tsx
+msgid "被拦下"
+msgstr "Stopped"
 
 #: src/components/models/modelUtils.ts
 msgid "装了，但启动后没有反应，先不派任务给它。在这台设备上修好后，一分钟左右自动变回可用。"
@@ -8415,6 +8463,10 @@ msgstr "Trial run hook"
 #: src/pages/OverviewPage.tsx
 msgid "话照样可以写。现在发的先留在这一页，有设备连上就交给它。"
 msgstr "You can write as usual. What you send now stays on this page and goes to a device as soon as one connects."
+
+#: src/lib/permission.ts
+msgid "询问"
+msgstr "Ask"
 
 #: src/components/nodes/DeleteNodeDialog.tsx
 msgid "该设备当前处于在线状态，强制删除会立即切断连接并中断其上运行中的会话。"
@@ -8689,14 +8741,6 @@ msgstr "Send across sessions"
 msgid "跨执行器检索已探测到的原生 CLI 模型与支持的推理强度，点击 ID 可复制。"
 msgstr "Searches the native CLI models and supported effort levels found across executors. Click an ID to copy it."
 
-#: src/components/models/CapabilitiesMatrixCard.tsx
-msgid "跳过原生审批提示（高风险）"
-msgstr "Skips native approval prompts (high risk)"
-
-#: src/components/chat/PermissionModePicker.tsx
-msgid "跳过所有确认直接执行，仅建议在隔离工作树内使用"
-msgstr "Runs everything without confirmation; use only in an isolated worktree"
-
 #: src/shell/RemoteAccess.tsx
 msgid "身份 ID"
 msgstr "Identity ID"
@@ -8928,6 +8972,12 @@ msgstr "No executor in this tier can name conversations right now, so new ones k
 msgid "这一轮已结束"
 msgstr "This turn has ended"
 
+#. placeholder {0}: tierName(turnPerm)
+#. placeholder {1}: tierName(currentPerm)
+#: src/pages/ChatPage.tsx
+msgid "这一轮是「{0}」，这条对话是「{1}」"
+msgstr "This turn is in {0}. The chat is in {1}"
+
 #: src/components/chat/BrokenOff.tsx
 msgid "这一轮没做完就断了"
 msgstr "This turn was cut off"
@@ -8990,12 +9040,16 @@ msgid "这台设备还没安装 Alex？去安装"
 msgstr "Alex isn’t installed on this device yet? Install it"
 
 #: src/components/models/modelUtils.ts
-msgid "这台设备限定了目录，Claude 在 {edits} 里能改文件，在别处只能读；不能运行命令。"
-msgstr "This device is limited to certain directories. Here Claude can change files in {edits} and only read elsewhere. It cannot run commands."
-
-#: src/components/models/modelUtils.ts
 msgid "这台设备限定了目录，Claude 在这里只能读，不能改文件、不能运行命令。"
 msgstr "This device is limited to certain directories. Here Claude can only read. It cannot change files or run commands."
+
+#: src/components/models/modelUtils.ts
+msgid "这台设备限定了目录，目录里的文件会直接改，不会先问。"
+msgstr "This device is limited to certain directories. Files in them are changed right away, without asking first."
+
+#: src/components/models/modelUtils.ts
+msgid "这台设备限定了目录，目录里的文件会直接改，不会先问。Claude 只改 {edits} 里的，别处只能读；不能运行命令。"
+msgstr "This device is limited to certain directories. Files in them are changed right away, without asking first. Claude only changes files in {edits} and reads elsewhere. It cannot run commands."
 
 #. placeholder {0}: wrong.line
 #. placeholder {1}: wrong.reason
@@ -9023,6 +9077,10 @@ msgstr "This is me"
 #: src/pages/ChatPage.tsx
 msgid "这条对话在终端里继续"
 msgstr "This conversation goes on in a terminal"
+
+#: src/components/chat/PermissionModePicker.tsx
+msgid "这条对话现在只读，不改文件。选一档之后才会动手。"
+msgstr "This conversation is read-only and changes no files. Pick a level to let it act."
 
 #: src/pages/FeishuAccess.tsx
 msgid "这里会换成新的。"
@@ -9144,6 +9202,10 @@ msgstr "For goals that need several rounds and acceptance. Saving doesn’t run 
 #: src/pages/CapabilityList.tsx
 msgid "适用端 · {0}"
 msgstr "Works with · {0}"
+
+#: src/pages/PermissionCard.tsx
+msgid "选「完全放开」后，托管项目不会自动检查和交付。"
+msgstr "With Full access, hosted projects are not checked and delivered by themselves."
 
 #: src/pages/ProjectRepositories.tsx
 msgid "选中建议仓库"
@@ -9415,11 +9477,6 @@ msgstr "Additional Feishu bots"
 #: src/components/models/CapabilitiesMatrixCard.tsx
 msgid "降级"
 msgstr "Degraded"
-
-#: src/components/chat/PermissionModePicker.tsx
-msgctxt "权限"
-msgid "降级"
-msgstr "Downgraded"
 
 #. placeholder {0}: fallbackHit.idx + 1
 #: src/components/models/modelUtils.ts
@@ -9726,9 +9783,3 @@ msgstr "Default directory"
 #: src/components/chat/ThreadListRail.tsx
 msgid "默认设备"
 msgstr "Default device"
-
-#: src/components/chat/PermissionModePicker.tsx
-#: src/components/chat/WorktreeDrawer.tsx
-#: src/components/models/CapabilitiesMatrixCard.tsx
-msgid "默认询问"
-msgstr "Ask first"

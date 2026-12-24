@@ -49,7 +49,7 @@ function withHelper() {
 require("node:readline").createInterface({ input: process.stdin }).on("line", (l) => {
   const { id, method, params, result } = JSON.parse(l);
   if (method === "thread/start" || method === "thread/resume") {
-    line({ id, result: { thread: { id: "native" } } });
+    line({ id, result: { thread: { id: "native" }, approvalsReviewer: params.approvalsReviewer } });
   } else if (method === "turn/start") {
     change = { id: "c" + id, type: "fileChange", changes: [{ path, kind: { type: "update", move_path: null }, diff: "@@ -1 +1,2 @@\\n+日期：周三" }] };
     line({ id, result: { turn: { id: "tu" } } });
@@ -81,6 +81,8 @@ function asksFirst(entry, width) {
     const tier = await request.put("/api/v1/tiers/workhorse", { data: { candidates: [{ harness: "cc" }, { harness: "codex" }], is_default: true } });
     expect(tier.ok()).toBeTruthy();
     await page.goto("/c");
+    await page.locator("[data-perm-trigger]:visible").click();
+    await page.locator('[data-perm-option="default"]').click();
     const say = async (text) => {
       await page.locator("main textarea:visible").fill(text);
       await page.getByRole("button", { name: "发送消息", exact: true }).click();
@@ -117,6 +119,25 @@ function asksFirst(entry, width) {
     await expect(page.getByText("没有改，你没有同意")).toBeVisible();
     expect(readFileSync(note, "utf8")).toBe("日期：周三\n");
     await capture(page, "takeover-declined");
+  });
+}
+
+// Nobody has chosen a permission here. That is auto, before and after the change.
+function goesOnInAuto(entry, width) {
+  test(`没选过权限时，Codex 按「自动」接着做，不来问 ${entry} ${width}`, async ({ page, request, hubHome }) => {
+    await page.setViewportSize({ width, height: 880 });
+    const tier = await request.put("/api/v1/tiers/workhorse", { data: { candidates: [{ harness: "cc" }, { harness: "codex" }], is_default: true } });
+    expect(tier.ok()).toBeTruthy();
+    await page.goto("/c");
+    await page.locator("main textarea:visible").fill("在 note.md 里加上日期");
+    await page.getByRole("button", { name: "发送消息", exact: true }).click();
+    await expect(page.getByText("日期加好了")).toBeVisible();
+    await expect(page.getByText(/Claude.*被限流或额度用完了，改由 Codex.*接着做/).first()).toBeVisible();
+    expect(readFileSync(join(hubHome, "note.md"), "utf8")).toBe("日期：周三\n");
+    await expect(page.locator("[data-approval-card]")).toHaveCount(0);
+    await expect(page.locator("[data-perm-trigger]:visible")).toHaveText("自动");
+    await expect(page.locator("[data-perm-note]")).toHaveCount(0);
+    await capture(page, "takeover-auto");
   });
 }
 
@@ -219,6 +240,7 @@ function answersFirst(entry, width) {
 
 asksFirst("本机", 390);
 asksFirst("本机", 1440);
+goesOnInAuto("本机", 390);
 noAdvice("本机", 390);
 noAdvice("本机", 1440);
 saysWhatItWants("本机", 390);
@@ -228,6 +250,7 @@ answersFirst("本机", 1440);
 test.describe(() => {
   test.use({ entry: "domain" });
   asksFirst("域名", 1066);
+  goesOnInAuto("域名", 1066);
   noAdvice("域名", 1066);
   saysWhatItWants("域名", 1066);
   answersFirst("域名", 1066);

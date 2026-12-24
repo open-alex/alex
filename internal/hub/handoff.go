@@ -612,7 +612,7 @@ func nameOfDevice(ctx context.Context, h *Hub, id domain.NodeID) string {
 // A command that failed half way has done the first half.
 const halfDone = "没有成功，可能做了一部分，先核对"
 
-var stepEnds = map[string]string{"ok": "成功", "error": halfDone, "failed": halfDone, "denied": "没有批准", "interrupted": "不知道做没做成，先核对", unclear: "不知道做没做成，先核对"}
+var stepEnds = map[string]string{"ok": "成功", "error": halfDone, "failed": halfDone, "denied": "没有批准", "blocked": "被自动模式拦下，没有执行", "interrupted": "不知道做没做成，先核对", unclear: "不知道做没做成，先核对"}
 
 var turnEnds = map[domain.SessionStatus]string{
 	domain.SessionInterrupted:    "被用户停止，没有做完",
@@ -624,7 +624,11 @@ var turnEnds = map[domain.SessionStatus]string{
 }
 
 func limitReason(ctx context.Context, h *Hub, from domain.Session, to domain.Node, harness domain.HarnessKind) string {
-	return say.T(" %s（%s）被限流或额度用完了，改由 %s（%s）接着做", feishuFriendlyHarnessName(string(from.Harness)), nameOfDevice(ctx, h, from.NodeID), feishuFriendlyHarnessName(string(harness)), to.Name)
+	why := say.T(" %s（%s）被限流或额度用完了，改由 %s（%s）接着做", feishuFriendlyHarnessName(string(from.Harness)), nameOfDevice(ctx, h, from.NodeID), feishuFriendlyHarnessName(string(harness)), to.Name)
+	if harness == domain.HarnessAgy && from.PermissionMode == domain.PermAuto {
+		why += say.T("，它改文件、跑命令都会直接做，拦不拦由它自己定")
+	}
+	return why
 }
 
 // dropUnsaid takes back the conversation begun for a sentence that then could

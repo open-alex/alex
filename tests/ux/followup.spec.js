@@ -30,7 +30,7 @@ const said = (page, text) => page.locator("[data-user-message]").filter({ hasTex
 const waiting = (page) => page.locator("[data-waiting]");
 const notice = (page) => page.locator("[data-system-notice]");
 const turns = (home) =>
-  existsSync(join(home, "turns")) ? readFileSync(join(home, "turns"), "utf8").trim().split("\n").map((l) => JSON.parse(l)) : [];
+  existsSync(join(home, "turns")) ? readFileSync(join(home, "turns"), "utf8").split("\n").slice(0, -1).map((l) => JSON.parse(l)) : [];
 const finish = (home) => writeFile(join(home, "go"), "");
 const say = async (page, text) => {
   await box(page).fill(text);
@@ -117,18 +117,18 @@ test("等着的时候删掉就不会再做，附件跟着自己那句话走", as
   await expect(page.locator("[data-message-attachments]")).toHaveCount(1);
 });
 
-test("改成只读再说一句，先停下在做的，再只读接着", async ({ page, hubHome }) => {
+test("改成询问再说一句，先停下在做的，再按询问接着", async ({ page, hubHome }) => {
   await page.goto("/");
   await busy(page, hubHome);
   await page.locator("[data-perm-trigger]").click();
-  await page.locator('[data-perm-option="plan"]').click();
+  await page.locator('[data-perm-option="default"]').click();
   await say(page, "先别动文件，只看看");
-  await expect(notice(page).first()).toHaveText("已停下，改成只读继续。");
+  await expect(notice(page).first()).toHaveText("已停下，按新的权限继续。");
   await expect.poll(() => turns(hubHome).length).toBe(2);
-  expect(turns(hubHome)[1]).toMatchObject({ words: "先别动文件，只看看", mode: "plan" });
+  expect(turns(hubHome)[1]).toMatchObject({ words: "先别动文件，只看看", mode: "default" });
   await finish(hubHome);
   await expect(page.getByText("办好了：先别动文件，只看看")).toBeVisible();
-  await capture(page, "read-only");
+  await capture(page, "asks-first");
 });
 
 test("发出去了但没等到回音就刷新，自己问到送到了，不回到框里让人再发一遍，只做一次", async ({ page, hubHome }) => {

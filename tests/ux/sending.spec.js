@@ -13,10 +13,10 @@ const unsent = (page) => page.locator("[data-unheard]");
 const waiting = (page) => page.locator("[data-pending-attachments]");
 const said = (page) => page.locator("[data-user-message]");
 
-/** 点输入框旁边的权限，换成只读。 */
-const readOnly = async (page) => {
-  await page.locator("main").getByRole("button", { name: /默认询问/ }).first().click();
-  await page.getByText("只读规划", { exact: true }).locator("visible=true").first().click();
+/** 点输入框旁边的权限，换一档。没动过就是设置里的「自动」。 */
+const permission = async (page, mode) => {
+  await page.locator("[data-perm-trigger]:visible").click();
+  await page.locator(`[data-perm-option="${mode}"]`).click();
 };
 const startOver = (page) => button(page, "新建对话").locator("visible=true").first().click();
 
@@ -126,26 +126,26 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
         await expect(box(page)).toHaveValue("继续把日期补全");
       });
 
-      test(`${where}：前一句在路上时给后一句选了只读，前一句到了还是只读，发出去也是`, async ({ page, request }) => {
+      test(`${where}：前一句在路上时给后一句选了询问，前一句到了还是询问，发出去也是`, async ({ page, request }) => {
         await at(page, request);
         const modes = [];
         page.on("request", (r) => SEND.test(r.url()) && modes.push([r.postDataJSON().prompt, r.postDataJSON().permission_mode]));
         const release = await hold(page, pass);
         await box(page).fill("第一句");
         await press(page);
-        await readOnly(page);
+        await permission(page, "default");
         const { pathname } = new URL(page.url());
         release();
         await expect(going(page)).toHaveCount(0);
         await expect.poll(async () => (await told(request)).flat()).toContain("第一句");
         // 选好了还没打字，也是在写下一句，不把人带走。
-        await box(page).fill("第二句只许看");
+        await box(page).fill("第二句动手前先问");
         await expect(page).toHaveURL(pathname);
-        await expect(page.locator("main").getByRole("button", { name: /只读/ }).first()).toBeVisible();
-        await capture(page, "still-read-only");
+        await expect(page.locator("[data-perm-trigger]:visible")).toHaveText("询问");
+        await capture(page, "still-asks-first");
         await press(page);
-        await expect.poll(async () => (await told(request)).flat()).toContain("第二句只许看");
-        expect(modes).toEqual([["第一句", "default"], ["第二句只许看", "plan"]]);
+        await expect.poll(async () => (await told(request)).flat()).toContain("第二句动手前先问");
+        expect(modes).toEqual([["第一句", undefined], ["第二句动手前先问", "default"]]);
       });
 
       test(`${where}：请求一直挂着，不会一直写正在交出去，到时写没等到回音，问到了就算送到，只做一遍`, async ({ page, request }) => {
@@ -240,44 +240,43 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       expect(bodies[2]).not.toHaveProperty("tier");
     });
 
-    test("新对话第一句在路上，后一句选了只读就按：进同一条，按只读发，执行器接着用", async ({ page, request }) => {
+    test("新对话第一句在路上，后一句选了询问就按：进同一条，按询问发，执行器接着用", async ({ page, request }) => {
       await page.goto("/c");
       const bodies = [];
       page.on("request", (r) => SEND.test(r.url()) && bodies.push(r.postDataJSON()));
       const release = await hold(page, pass);
       await box(page).fill("第一句");
       await press(page);
-      await readOnly(page);
-      await box(page).fill("第二句只许看");
+      await permission(page, "default");
+      await box(page).fill("第二句动手前先问");
       await press(page);
       release();
-      await expect(answer(page, "第二句只许看")).toBeVisible();
-      expect(await told(request)).toEqual([["第一句", "第二句只许看"]]);
-      expect(bodies.map((b) => b.permission_mode)).toEqual(["default", "plan"]);
+      await expect(answer(page, "第二句动手前先问")).toBeVisible();
+      expect(await told(request)).toEqual([["第一句", "第二句动手前先问"]]);
+      expect(bodies.map((b) => b.permission_mode)).toEqual([undefined, "default"]);
       expect(bodies[1]).toMatchObject({ thread_id: page.url().split("/").pop(), harness: "fake" });
     });
 
-    test("选了只读的一句没送到，别的发完再点再发一次，还是只读", async ({ page, request }) => {
+    test("选了询问的一句没送到，别的发完再点再发一次，还是询问", async ({ page, request }) => {
       await page.goto("/");
       const modes = [];
       page.on("request", (r) => SEND.test(r.url()) && modes.push([r.postDataJSON().prompt, r.postDataJSON().permission_mode]));
       const release = await hold(page, refuse);
-      await readOnly(page);
-      await box(page).fill("只许看的一句");
+      await permission(page, "default");
+      await box(page).fill("动手前先问的一句");
       await press(page);
       await box(page).fill("普通的一句");
       release();
-      await expect(unsent(page)).toContainText("「只许看的一句」");
-      await page.locator("main").getByRole("button", { name: /只读/ }).first().click();
-      await page.getByText("默认询问", { exact: true }).locator("visible=true").last().click();
+      await expect(unsent(page)).toContainText("「动手前先问的一句」");
+      await permission(page, "auto");
       const back = await hold(page, pass);
       await press(page);
       await box(page).fill("先不走");
       back();
       await expect(going(page)).toHaveCount(0);
       await button(unsent(page), "再发一次").click();
-      await expect.poll(async () => (await told(request)).flat()).toContain("只许看的一句");
-      expect(modes).toEqual([["只许看的一句", "plan"], ["普通的一句", "default"], ["只许看的一句", "plan"]]);
+      await expect.poll(async () => (await told(request)).flat()).toContain("动手前先问的一句");
+      expect(modes).toEqual([["动手前先问的一句", "default"], ["普通的一句", "auto"], ["动手前先问的一句", "default"]]);
     });
 
     test("说完一件还没着落就新建对话：后一件另开一条，写着的不被带走，也不跳走；前一件补的那句还跟着它", async ({ page, request }) => {
@@ -370,13 +369,13 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       await expect(unsent(page)).toContainText("没送到：这台设备上没有装 Codex");
       const hint = unsent(page).getByText("再发还照原来选的；要换执行器或权限，先点「放回输入框」");
       await expect(hint).toHaveCount(0);
-      await readOnly(page);
+      await permission(page, "default");
       await expect(hint).toBeVisible();
       await capture(page, "picked-again");
       await button(unsent(page), "放回输入框").click();
       await press(page);
       await expect.poll(async () => (await told(request)).flat()).toEqual(["看看值班表\n后一句"]);
-      expect(modes).toEqual(["default", "plan"]);
+      expect(modes).toEqual([undefined, "default"]);
     });
 
     test("回音只收到一半就断了，不把浏览器的英文写给人看，自己问到送到了，只做一遍", async ({ page, request }) => {

@@ -80,7 +80,7 @@ func readGrant(nodeDir string) (*protocol.WorkspaceGrant, error) {
 // The Hub identifies the owner. A local grant remains the upper bound.
 func (d *Daemon) chatNetwork(p protocol.DispatchCommandParams) bool {
 	return p.ChatNetwork && p.Harness == domain.HarnessCodex &&
-		(p.PermissionMode == domain.PermDefault || p.PermissionMode == domain.PermAcceptEdits) &&
+		(p.PermissionMode == domain.PermDefault || p.PermissionMode == domain.PermAuto) &&
 		p.CWD == "." && len(p.ScopeRoots) == 1 && p.ScopeRoots[0] == "." && p.ObserveRepo == "" && p.WorktreeMode != "auto" &&
 		(d.grant == nil || d.grant.ChatNetwork)
 }
@@ -90,7 +90,7 @@ func checkWorkspace(g *protocol.WorkspaceGrant, cwd string, scopes []string, mod
 		return nil
 	}
 	if domain.NormalizePermissionMode(mode) == domain.PermBypass {
-		return say.Errorf("这台设备限定了目录，不能用「完全放行」")
+		return say.Errorf("这台设备限定了目录，不能用「完全放开」。换成「询问」或「自动」，或者换一台设备")
 	}
 	for _, p := range append([]string{cwd}, scopes...) {
 		real, err := filepath.EvalSymlinks(p)
@@ -122,7 +122,12 @@ func (d *Daemon) availableHarnesses(list []domain.NodeHarness) []domain.NodeHarn
 			maps.Copy(caps, candidate.Capabilities)
 			candidate.Capabilities = caps
 		case domain.HarnessCodex: // under PermDefault, see adapter.TranslatePermission
+			// Under a grant it asks for what is outside, and changes files inside
+			// without a word.
 			caps := map[string]any{"asks": true}
+			if d.grant != nil {
+				caps["edits"] = d.grant.Work
+			}
 			maps.Copy(caps, candidate.Capabilities)
 			candidate.Capabilities = caps
 		}

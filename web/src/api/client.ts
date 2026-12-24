@@ -24,7 +24,8 @@ export interface RuntimeConfig {
   default_harness?: string;
   default_model?: string;
   default_effort?: string;
-  default_permission?: string;
+  /** Left out until the owner chooses one, which means auto. */
+  default_permission?: PermissionMode;
   public_hub_url?: string;
   /** 没有就是中文。 */
   language?: "en";
@@ -239,13 +240,14 @@ export interface HarnessCatalog {
   updated_at?: string;
 }
 
-export type PermissionMode = "default" | "accept_edits" | "plan" | "bypass";
+/** ask, auto, full access, and reading only, which nobody chooses. The Hub knows no others. */
+export type PermissionMode = "default" | "auto" | "bypass" | "plan";
 
-export function normalizePermissionMode(raw?: string | null): PermissionMode {
-  if (!raw) return "default";
-  if (raw === "acceptEdits" || raw === "accept_edits") return "accept_edits";
-  if (raw === "plan" || raw === "bypass") return raw;
-  return "default";
+/** What a program works in where that is not the tier of its conversation, and why. */
+export interface TierInEffect {
+  /** Empty when the device goes by its own grant. */
+  mode: PermissionMode | "";
+  note: string;
 }
 
 export interface PermissionTranslation {
@@ -596,7 +598,7 @@ export interface SessionInfo {
   Effort: string;
   Tier?: string;
   HandoffFromSessionID?: string;
-  PermissionMode: string;
+  PermissionMode: PermissionMode;
   CWD: string;
   WorktreePath: string;
   Status: string;
@@ -1085,7 +1087,7 @@ export const api = {
   /** 有没有连上就看它。八秒没有回音就算没连上。 */
   status: () => reqJSON<HubStatus>("/api/v1/status", { signal: AbortSignal.timeout(8_000) }),
   config: () => reqJSON<RuntimeConfig>("/api/v1/config"),
-  updateConfig: (body: RuntimeConfig) =>
+  updateConfig: (body: RuntimeConfig & { confirmed?: boolean }) =>
     reqJSON<RuntimeConfig>("/api/v1/config", { method: "PATCH", body: JSON.stringify(body) }),
   nodes: () => reqJSON<{ nodes: NodeInfo[] | null }>("/api/v1/nodes").then((r) => r.nodes ?? []),
   nodeDetail: (id: string) =>
@@ -1134,6 +1136,9 @@ export const api = {
       older_messages?: boolean;
       newer_messages?: boolean;
       session: SessionInfo | null;
+      /** What the next words here work with. */
+      permission_mode: PermissionMode;
+      permission_actual?: TierInEffect | null;
       approvals: ApprovalInfo[] | null;
       live_draft?: string;
       live_draft_id?: string;

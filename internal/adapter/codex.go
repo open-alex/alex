@@ -2,6 +2,7 @@ package adapter
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -33,6 +34,7 @@ type codexSession struct {
 	stopping      bool
 	resolvedModel string
 	began         codexRights
+	mode          domain.PermissionMode          // what Codex said it works with, empty under a grant
 	asked         map[domain.ApprovalID]codexAsk // what awaits a decision
 	steers        map[int64]chan error           // added words Codex has not answered yet
 }
@@ -137,7 +139,12 @@ func (c *CodexAdapter) StartOrResume(ctx context.Context, req protocol.AdapterSt
 	c.mu.Unlock()
 
 	if ready {
-		c.emitStarted(req.SessionID, cs.threadID)
+		mode := cs.mode
+		if mode != "" { // what it said was about the tier it was opened with, and this one may be less
+			mode = domain.Narrower(mode, req.PermissionMode)
+			req.PermissionMode = mode
+		}
+		c.emitStarted(req.SessionID, cs.threadID, mode)
 		// From here on only the reader reports how the turn ends.
 		if c.startTurn(cs, req) != nil {
 			cs.run.stop()
@@ -215,8 +222,8 @@ func asksFirst(req protocol.AdapterStartRequest) bool {
 	return NormalizePermissionMode(req.PermissionMode) == domain.PermDefault
 }
 
-func (c *CodexAdapter) emitStarted(sid domain.SessionID, thread string) {
-	c.emit(protocol.AdapterEvent{SessionID: sid, Kind: "started", CLISessionID: thread, CLIResumeCmd: "codex resume " + thread})
+func (c *CodexAdapter) emitStarted(sid domain.SessionID, thread string, mode domain.PermissionMode) {
+	c.emit(protocol.AdapterEvent{SessionID: sid, Kind: "started", CLISessionID: thread, CLIResumeCmd: "codex resume " + thread, PermissionMode: mode})
 }
 
 // alexInFull puts Alex's tools before the model from the start. Codex otherwise
@@ -242,23 +249,22 @@ func (c *CodexAdapter) openThread(cs *codexSession, req protocol.AdapterStartReq
 		return err
 	}
 
-	permTr := TranslatePermission(domain.HarnessCodex, req.PermissionMode)
-	sandbox := permTr.NativeMode
-	approvalPolicy := "on-request"
-	if permTr.Canonical == domain.PermBypass {
-		approvalPolicy = "never"
+	params := map[string]any{}
+	for _, arg := range TranslatePermission(domain.HarnessCodex, req.PermissionMode).NativeArgs {
+		key, value, _ := strings.Cut(arg, "=")
+		params[key] = value
+	}
+	if req.Grant != nil {
+		delete(params, "sandbox")
+		params["permissions"] = codexProfile(req)
+		params["approvalPolicy"] = "on-request"
+		params["approvalsReviewer"] = "user"
 	}
 	if req.ResumeRef != "" {
-		resParams := map[string]any{"threadId": req.ResumeRef, "approvalPolicy": approvalPolicy, "sandbox": sandbox}
+		resParams := maps.Clone(params)
+		resParams["threadId"] = req.ResumeRef
 		if req.Grant != nil {
-			delete(resParams, "sandbox")
-			resParams["permissions"] = codexProfile(req)
-			resParams["approvalPolicy"] = "on-request"
-			resParams["approvalsReviewer"] = "user"
 			resParams["cwd"] = req.CWD
-		}
-		if asksFirst(req) {
-			resParams["approvalsReviewer"] = "user"
 		}
 		if req.PrefixBlock != "" {
 			resParams["developerInstructions"] = req.PrefixBlock
@@ -276,21 +282,7 @@ func (c *CodexAdapter) openThread(cs *codexSession, req protocol.AdapterStartReq
 			"params":  resParams,
 		})
 	}
-	params := map[string]any{
-		"cwd":                   req.CWD,
-		"sandbox":               sandbox,
-		"approvalPolicy":        approvalPolicy,
-		"developerInstructions": req.PrefixBlock,
-	}
-	if req.Grant != nil {
-		delete(params, "sandbox")
-		params["permissions"] = codexProfile(req)
-		params["approvalPolicy"] = "on-request"
-		params["approvalsReviewer"] = "user"
-	}
-	if asksFirst(req) {
-		params["approvalsReviewer"] = "user"
-	}
+	params["cwd"], params["developerInstructions"] = req.CWD, req.PrefixBlock
 	if req.Model != "" && req.Model != "default" {
 		params["model"] = req.Model
 	}
@@ -357,16 +349,14 @@ func (c *CodexAdapter) startTurn(cs *codexSession, req protocol.AdapterStartRequ
 	switch mode := NormalizePermissionMode(req.PermissionMode); {
 	case req.Grant != nil:
 		params["permissions"] = codexProfile(req)
-	case mode == domain.PermPlan:
-		params["sandboxPolicy"] = map[string]any{"type": "readOnly", "networkAccess": false}
-	case asksFirst(req):
+	case mode == domain.PermPlan || asksFirst(req):
 		// In a read-only sandbox it has to ask for whatever writes or goes online.
 		// The answer counts for that one step, and after a refusal it goes on.
-		params["sandboxPolicy"] = map[string]any{"type": "readOnly", "networkAccess": false}
-		params["approvalsReviewer"] = "user"
+		params["sandboxPolicy"], params["approvalsReviewer"] = map[string]any{"type": "readOnly", "networkAccess": false}, "user"
 	case mode == domain.PermBypass:
 		params["approvalPolicy"], params["sandboxPolicy"] = "never", map[string]any{"type": "dangerFullAccess"}
 	case len(req.ScopeRoots) > 0:
+		params["approvalsReviewer"] = "auto_review"
 		params["sandboxPolicy"] = map[string]any{
 			"type":          "workspaceWrite",
 			"writableRoots": req.ScopeRoots,
@@ -386,6 +376,7 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 
 	var turnID string                   // of the turn begun last, also after it has ended
 	totals := map[string]*codexTotals{} // by thread
+	refusals := codexRefusals{}
 	// Only this goroutine assembles the public text. A new native turn must
 	// not inherit an earlier answer when the next turn fails to produce one.
 	var lastText strings.Builder
@@ -488,10 +479,13 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 				if th, ok := res["thread"].(map[string]any); ok {
 					if tid, _ := th["id"].(string); tid != "" {
 						c.mu.Lock()
-						cs.threadID = tid
+						cs.threadID, cs.mode = tid, codexSays(res, req)
 						c.request(cs)
 						c.mu.Unlock()
-						c.emitStarted(req.SessionID, tid)
+						// Without its reviewer Codex would do things in the directory
+						// that nobody has looked at. Then it asks for each of them.
+						req.PermissionMode = cmp.Or(cs.mode, req.PermissionMode)
+						c.emitStarted(req.SessionID, tid, cs.mode)
 						// A native error can already be queued on stdout when
 						// the peer stops reading. Drain it before classifying EOF.
 						writeErr = c.startTurn(cs, req)
@@ -646,8 +640,13 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 					}
 					partial, spoken.cut = false, true
 				} else if ev := codexItemEvent(req.SessionID, item, false); ev != nil {
+					refusals.end(ev)
 					c.emit(*ev)
 				}
+			}
+		case "item/autoApprovalReview/completed":
+			if ev := refusals.review(req.SessionID, params); ev != nil {
+				c.emit(*ev)
 			}
 		case "thread/tokenUsage/updated":
 			if tu, ok := params["tokenUsage"].(map[string]any); ok {

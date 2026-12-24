@@ -353,3 +353,90 @@ test("干到一半 Alex 重启，在开着的页面上说“继续”，接的�
     await rm(home, { recursive: true, force: true });
   }
 });
+
+// Writes down how it was told to work, as the real one would do so.
+const obeys = `#!${process.execPath}
+const send = msg => console.log(JSON.stringify({jsonrpc:"2.0",...msg}));
+require("node:readline").createInterface({input: process.stdin}).on("line", line => {
+  const {id,method,params}=JSON.parse(line);
+  if (method==="initialize") send({id,result:{}});
+  if (method==="model/list") send({id,result:{data:[{model:"qa",isDefault:true}]}});
+  if (method==="thread/start" || method==="thread/resume") {
+    const {sandbox,approvalPolicy,approvalsReviewer}=params;
+    require("node:fs").appendFileSync(process.env.HOME+"/calls", [sandbox,approvalPolicy,approvalsReviewer].join(" ")+"\\n");
+    const type={"read-only":"readOnly","workspace-write":"workspaceWrite","danger-full-access":"dangerFullAccess"}[sandbox];
+    send({id,result:{thread:{id:params.threadId||"qa-"+process.pid},sandbox:{type},approvalPolicy,approvalsReviewer}});
+  }
+  if (method==="turn/start") {
+    send({method:"item/completed",params:{item:{type:"agentMessage",text:"回归任务完成"}}});
+    send({method:"turn/completed",params:{turn:{status:"completed"}}});
+  }
+});
+`;
+
+test("在设置里选的权限重启后还在，网页和飞书私聊新开的对话都按它启动 Codex", async ({ page }) => {
+  test.slow(); // four starts
+  const binary = resolve(process.env.UX_BIN || "./bin/alex");
+  const home = await mkdtemp(join(tmpdir(), "alex-tier-"));
+  const opts = { cwd: home, env: { PATH: home + ":/usr/bin:/bin", HOME: home, TMPDIR: tmpdir(), ALEX_HOME: home } };
+  const calls = async () => (await readFile(join(home, "calls"), "utf8")).trim().split("\n");
+  const mock = createServer((_, res) => res.setHeader("Content-Type", "application/json").end('{"messages":[]}'));
+  await once(mock.listen(0, "127.0.0.1"), "listening");
+  const native = { "询问": "read-only on-request user", "自动": "workspace-write on-request auto_review", "完全放开": "danger-full-access never user" };
+  const told = [];
+  let at = 0;
+  try {
+    await writeFile(join(home, "codex"), obeys, { mode: 0o700 });
+    execFileSync(binary, ["hub", "init"], opts);
+    for (const next of ["询问", "完全放开", "自动", ""]) {
+      const now = ["自动", "询问", "完全放开", "自动"][at];
+      let log = "";
+      const hub = spawn(binary, ["hub", "serve", "--addr", "127.0.0.1:0", "--local-harnesses", "codex"], opts);
+      const exit = once(hub, "exit");
+      hub.stderr.on("data", (b) => (log += b));
+      try {
+        const address = () => log.match(/hub listening on (http:\/\/127\.0\.0\.1:\d+)/)?.[1];
+        await expect.poll(address).toBeTruthy();
+        const url = address();
+        await expect.poll(async () => (await (await page.request.get(url + "/api/v1/status")).json()).nodes_online).toBe(1);
+        const feishu = url + "/api/v1/channels/feishu/";
+        const headers = { "X-Alex-Web": "1", Origin: url };
+        await page.request.put(feishu + "config", { headers, data: { mode: "http", base_url: "http://127.0.0.1:" + mock.address().port, default_tier: "workhorse" } });
+        const permission = page.getByRole("radio", { name: new RegExp("^" + now) });
+        await page.goto(url + "/settings?section=permission");
+        await expect(permission).toBeChecked();
+
+        await page.goto(url + "/c");
+        await page.locator("main textarea").fill("整理值班手册");
+        await page.getByRole("button", { name: "发送消息", exact: true }).click();
+        await expect(page.getByText("回归任务完成", { exact: true })).toBeVisible();
+        const said = await page.request.post(feishu + "webhook", { headers, data: { chat_id: "oc_" + at, chat_type: "p2p", sender_id: "ou_qa", message_id: "om_" + at, msg_type: "text", text: "起草发布说明" } });
+        await page.goto(url + "/c/" + (await said.json()).thread_id);
+        await expect(page.getByText("回归任务完成", { exact: true })).toBeVisible();
+        told.push(native[now], native[now]);
+        expect(await calls()).toEqual(told);
+
+        if (next) {
+          await page.goto(url + "/settings?section=permission");
+          await page.locator("label", { hasText: next }).click();
+          if (next === "完全放开") await page.getByRole("alertdialog").getByRole("button", { name: "换到「完全放开」" }).click();
+          // The dot moves before Alex has answered; this is the level that it has saved.
+          await expect(page.locator(`[data-permission="${{ 询问: "default", 自动: "auto", 完全放开: "bypass" }[next]}"]`)).toBeVisible();
+        }
+        await page.goto("about:blank");
+      } finally {
+        hub.kill("SIGTERM");
+        const timer = setTimeout(() => hub.kill("SIGKILL"), 6500);
+        try {
+          await exit;
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+      at++;
+    }
+  } finally {
+    mock.close();
+    await rm(home, { recursive: true, force: true });
+  }
+});

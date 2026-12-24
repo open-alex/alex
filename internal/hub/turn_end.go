@@ -214,6 +214,7 @@ func (h *Hub) attemptQuotaHandoff(ctx context.Context, th domain.Thread, oldSess
 	if input.text == "" || len(input.words) == 0 || stoppedBefore(ctx, h, oldSess.ID) != nil {
 		return false, "" // the Hub restarted since, and nobody can say what to ask the other one
 	}
+	oldSess = asNarrowed(ctx, h, oldSess, input)
 	node, cand, dir, why, err := successor(ctx, h, th, oldSess, input)
 	if why != "" {
 		return false, aside(ctx, h, th, oldSess, say.T("没有自动换执行器：%s。", why))
@@ -230,6 +231,15 @@ func (h *Hub) attemptQuotaHandoff(ctx context.Context, th domain.Thread, oldSess
 		return false, aside(ctx, h, th, oldSess, say.T("想换成 %s（%s）接着做，没有换成：%s", feishuFriendlyHarnessName(string(cand.Harness)), node.Name, failureReason(ctx, h, err)))
 	}
 	return true, ""
+}
+
+// asNarrowed is a session as somebody else may go on with its turn: with no more
+// than the owner allows by now, though the turn could not be stopped when he said so.
+func asNarrowed(ctx context.Context, h *Hub, from domain.Session, input turnInput) domain.Session {
+	if len(input.words) > 0 && narrowedSince(ctx, h, from.ThreadID, input.words[0].CreatedAt) {
+		from.PermissionMode = lesser(from.PermissionMode, tierOf(ctx, h, SendRequest{ThreadID: from.ThreadID}))
+	}
+	return from
 }
 
 // handOn has another executor or device go on with what a turn was asked to do.
@@ -256,6 +266,7 @@ func handOn(ctx context.Context, h *Hub, th domain.Thread, from domain.Session, 
 		by:                   input.by,
 		ownerBinding:         input.ownerBinding,
 		saidAt:               input.saidAt,
+		placed:               input.placed,
 		executorSwitchReason: to.Why,
 		switchedFrom:         from.ID,
 	}
@@ -365,6 +376,14 @@ func (h *Hub) dispatchPromoted(ctx context.Context, next QueuedTurn) {
 		resumeTurn(ctx, h, next)
 		return
 	}
+	if d, tier := lessNow(ctx, h, next); tier != "" {
+		go startLess(ctx, h, next, d, tier)
+		return
+	}
+	h.sendPromoted(ctx, next)
+}
+
+func (h *Hub) sendPromoted(ctx context.Context, next QueuedTurn) {
 	_ = h.store.UpdateThreadState(ctx, next.SessionID, domain.SlotActive, "running")
 	_ = h.store.UpdateSessionStatus(ctx, next.SessionID, domain.SessionRunning, "", "", "")
 	if err := h.sendQueued(ctx, next.NodeID, next.Dispatch); err != nil {

@@ -192,7 +192,7 @@ func TestAChainGoesOnWhileOthersAsk(t *testing.T) {
 				`{\"action\":\"ready\",\"summary\":\"都做完了\"}`,
 			} {
 				step := nextDispatch(t, cmds)
-				if step.CWD != "/work/other" || step.PermissionMode != map[bool]domain.PermissionMode{true: domain.PermDefault, false: domain.PermPlan}[i == 1] {
+				if step.CWD != "/work/other" || step.PermissionMode != map[bool]domain.PermissionMode{true: domain.PermAuto, false: domain.PermPlan}[i == 1] {
 					t.Fatalf("step %d: mode=%s in %s: %s", i, step.PermissionMode, step.CWD, step.UserPrompt)
 				}
 				if code, body := tellGoal(t, h, mid, map[string]any{"instruction": "看看做到哪了"}, via); code != http.StatusOK {
@@ -532,7 +532,7 @@ func TestAGoalIsNotDoneWhileOthersWrite(t *testing.T) {
 					speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "把第三章重写", "mission_id": string(mid), "cwd": "/work/other"}, via)
 				}
 				theirs := nextDispatch(t, cmds)
-				if code, body := done(t, h, mid); theirs.PermissionMode != domain.PermDefault || code == http.StatusOK || !strings.Contains(body, "有对话正在执行或等待审批") || statusOf(t, h, mid) != domain.MissionActive {
+				if code, body := done(t, h, mid); theirs.PermissionMode != domain.PermAuto || code == http.StatusOK || !strings.Contains(body, "有对话正在执行或等待审批") || statusOf(t, h, mid) != domain.MissionActive {
 					t.Fatalf("mode=%s %d %s", theirs.PermissionMode, code, body)
 				}
 				finishReply(t, h, theirs)
@@ -555,7 +555,7 @@ func TestAGoalIsNotDoneWhileOthersWrite(t *testing.T) {
 		speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "目录重排一下", "thread_id": string(res.ThreadID)}, viaLocal)
 		mac.ran(mac.dispatched(2), "排好了")
 		rests(t, h, res.ThreadID)
-		if code, body := done(t, h, mid); theirs.PermissionMode != domain.PermDefault || code == http.StatusOK || !strings.Contains(body, "有对话正在执行或等待审批") {
+		if code, body := done(t, h, mid); theirs.PermissionMode != domain.PermAuto || code == http.StatusOK || !strings.Contains(body, "有对话正在执行或等待审批") {
 			t.Fatalf("mode=%s %d %s", theirs.PermissionMode, code, body)
 		}
 		mini.connect(theirs.SessionID)

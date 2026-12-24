@@ -94,7 +94,7 @@ func TestAModelOfOthersLeavesTheOwnersGoalAlone(t *testing.T) {
 			}
 			speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "看看别的目录", "cwd": "/work/other"}, via)
 			cmd := nextDispatch(t, cmds)
-			if cmd.PermissionMode != domain.PermDefault {
+			if cmd.PermissionMode != domain.PermAuto {
 				t.Fatalf("they cannot work in their own directory any more: %s", cmd.PermissionMode)
 			}
 			if refused := revise(t, h, cmd, mid); !strings.Contains(refused, "只有本人能改") {
@@ -181,7 +181,7 @@ func TestOthersGoOnWithTheirOwn(t *testing.T) {
 			finishReply(t, h, nextDispatch(t, cmds))
 			speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "接着改", "thread_id": string(tid)}, via)
 			cmd := nextDispatch(t, cmds)
-			if cmd.ThreadID != tid || cmd.PermissionMode != domain.PermDefault {
+			if cmd.ThreadID != tid || cmd.PermissionMode != domain.PermAuto {
 				t.Fatalf("same thread=%v mode=%s", cmd.ThreadID == tid, cmd.PermissionMode)
 			}
 			finishReply(t, h, cmd)
@@ -192,7 +192,7 @@ func TestOthersGoOnWithTheirOwn(t *testing.T) {
 				t.Fatalf("%d %s", w.Code, w.Body)
 			}
 			speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "开始整理", "cwd": "/work/other", "mission_id": string(made.Mission.ID)}, via)
-			if cmd = nextDispatch(t, cmds); cmd.PermissionMode != domain.PermDefault {
+			if cmd = nextDispatch(t, cmds); cmd.PermissionMode != domain.PermAuto {
 				t.Fatalf("mode=%s", cmd.PermissionMode)
 			}
 			if _, refused := calls(t, h, cmd, "alex_mission_revise", map[string]any{"mission_id": made.Mission.ID, "goal": "整理好并发出去", "reason": "改一下"}); refused != "" {
@@ -255,7 +255,7 @@ func TestOnlyTheOwnerHasSchedules(t *testing.T) {
 	if w := webCall(t, h, "POST", "/api/v1/triggers/"+string(tr.ID)+"/fire", nil, viaDomain); w.Code != http.StatusOK {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
-	if cmd := nextDispatch(t, cmds); cmd.PermissionMode != domain.PermDefault || !strings.Contains(cmd.UserPrompt, "看看进度") {
+	if cmd := nextDispatch(t, cmds); cmd.PermissionMode != domain.PermAuto || !strings.Contains(cmd.UserPrompt, "看看进度") {
 		t.Fatalf("%q mode=%s", cmd.UserPrompt, cmd.PermissionMode)
 	}
 }
@@ -334,6 +334,7 @@ func TestOthersGetNoMoreRoom(t *testing.T) {
 			if _, err := h.UpdateRuntimeConfig(t.Context(), domain.RuntimeConfig{DefaultPermission: "default"}); err != nil {
 				t.Fatal(err)
 			}
+			setTestNow(h, h.now().Add(1e9)) // what is said in the very moment of the change gets less without a word
 			refused := func(path string, body map[string]string) {
 				t.Helper()
 				body["prompt"] = "把旧的都删了"
@@ -356,6 +357,7 @@ func TestOthersGetNoMoreRoom(t *testing.T) {
 			finishReply(t, h, cmd)
 			speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "先别动手", "thread_id": string(his), "permission_mode": "default"}, viaLocal)
 			finishReply(t, h, nextDispatch(t, cmds))
+			setTestNow(h, h.now().Add(1e9))
 			for _, tid := range []domain.ThreadID{theirs, his} {
 				refused("/api/v1/chat/send", map[string]string{"thread_id": string(tid), "permission_mode": "bypass"})
 			}
@@ -429,5 +431,22 @@ func TestWhatOthersHaveWrittenDownIsNotTheOwners(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// A conversation from before tiers were kept stays as the owner left it when
+// somebody else asks something in it first.
+func TestAnOldConversationStaysAsTheOwnerLeftIt(t *testing.T) {
+	h, cmds := ownerSite(t)
+	tid := speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "整理登录页", "cwd": hostedRepo}, viaDomain).ThreadID
+	finishReply(t, h, nextDispatch(t, cmds))
+	if err := h.store.SetSystemState(t.Context(), tierKey(tid), ""); err != nil {
+		t.Fatal(err)
+	}
+	speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "看看做到哪了", "thread_id": string(tid)}, noOwner)
+	finishReply(t, h, nextDispatch(t, cmds))
+	speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "接着做", "thread_id": string(tid)}, viaDomain)
+	if cmd := nextDispatch(t, cmds); cmd.PermissionMode == domain.PermPlan {
+		t.Fatal("the owner only reads")
 	}
 }

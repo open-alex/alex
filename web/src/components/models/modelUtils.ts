@@ -1,6 +1,6 @@
 import { locale } from "@/i18n";
 import { t } from "@lingui/core/macro";
-import type { HarnessCatalog, HarnessHealth, ModelCandidate, ModelTier, NodeHarness, NodeInfo } from "@/api/client";
+import type { HarnessCatalog, HarnessHealth, ModelCandidate, ModelTier, NodeHarness, NodeInfo, PermissionMode } from "@/api/client";
 
 export const EFFORT_LABELS: Record<string, string> = {
   none: t`无 (none)`,
@@ -135,14 +135,15 @@ export function harnessUsable(h: NodeHarness): boolean {
   return ["", "ready", "degraded"].includes(h.Status ?? "") && ["healthy", "half_open", "degraded"].includes(h.Health?.state || "healthy");
 }
 
-/** 干活途中碰到要批准的步骤却没法来问你的执行器，说明它在这里能做到哪一步；能问的返回空。asks 和 edits 只有新版设备的 Claude 会报。 */
+/** 动手之前不会来问你的执行器，说明它在这里能做到哪一步；会问的返回空。edits 是限定了目录的设备报的，说明它在哪里会直接改文件。 */
 export function cannotAsk(h: NodeHarness): string {
   if (h.Harness === "agy") return t`不能中途问你，碰到要批准的步骤按它自己的规则处理。`;
-  if (h.Harness !== "cc" || h.Capabilities?.asks) return "";
   const edits = h.Capabilities?.edits;
+  if (h.Harness === "codex" && typeof edits === "string") return t`这台设备限定了目录，目录里的文件会直接改，不会先问。`;
+  if (h.Harness !== "cc" || h.Capabilities?.asks) return "";
   if (typeof edits !== "string") return t`这台设备的 Alex 版本较旧，它在这里不能中途问你，要批准的步骤会跳过。`;
   return edits
-    ? t`这台设备限定了目录，Claude 在 ${edits} 里能改文件，在别处只能读；不能运行命令。`
+    ? t`这台设备限定了目录，目录里的文件会直接改，不会先问。Claude 只改 ${edits} 里的，别处只能读；不能运行命令。`
     : t`这台设备限定了目录，Claude 在这里只能读，不能改文件、不能运行命令。`;
 }
 
@@ -150,6 +151,15 @@ export function cannotAsk(h: NodeHarness): string {
 export function workingHarnesses(nodes: NodeInfo[]): string[] {
   const all = nodes.filter((n) => n.Status === "online").flatMap((n) => n.Harnesses ?? []);
   return [...new Set(all.filter((h) => harnessUsable(h) && !h.Capabilities?.refused_models?.includes("")).map((h) => h.Harness))];
+}
+
+/** 选了「询问」，动手之前不会问的执行器就不会接这句话，和 Hub 挑人时一样。一个都不剩时原样返回，由 Hub 说明原因。 */
+export function tiersIn(mode: PermissionMode | undefined, tiers: ModelTier[]): ModelTier[] {
+  if (mode !== "default") return tiers;
+  return tiers.map((tier) => {
+    const left = tier.candidates.filter((c) => c.harness !== "agy");
+    return left.length ? { ...tier, candidates: left } : tier;
+  });
 }
 
 export function pickDefaultHarness(hs: NodeHarness[]): NodeHarness | undefined {

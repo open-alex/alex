@@ -92,7 +92,7 @@ var doors = map[string]door{
 	"POST /api/v1/triggers/{schedule}/fire":      {who: onlyTheOwner, say: schedulesAreHis},
 	"POST /api/v1/triggers/{schedule}/resume":    {who: onlyTheOwner, say: schedulesAreHis},
 
-	// how Alex itself is set up. For the default permission see permissionIsHis.
+	// how Alex itself is set up. For the default permission see configHandlers.
 	"PATCH /api/v1/config":                           {who: ownerFromAfar, say: settingsAreHis},
 	"PUT /api/v1/config":                             {who: ownerFromAfar, say: settingsAreHis},
 	"POST /api/v1/nodes/pair":                        {who: ownerFromAfar},
@@ -323,14 +323,6 @@ func onHisPage(h *Hub, r *http.Request) bool {
 }
 
 var errPermissionIsHis = say.Errorf("默认权限只有本人能改，请在网页的设置里改")
-
-// permissionIsHis refuses a change of the default permission from anywhere else.
-func permissionIsHis(h *Hub, r *http.Request, next domain.RuntimeConfig) error {
-	if normalizeConfigValue(next.DefaultPermission) == h.GetRuntimeConfig(r.Context()).DefaultPermission || onHisPage(h, r) {
-		return nil
-	}
-	return errPermissionIsHis
-}
 
 // errWider is what widens says: a sentence brings no more room with it than the
 // owner has given, unless he says it on his page.

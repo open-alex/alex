@@ -482,7 +482,7 @@ func runConfigCmd(ctx context.Context, cfg appConfig, args []string) error {
 			return nil
 		}
 		fmt.Printf("Default runtime config:\n  node:       %s\n  harness:    %s\n  model:      %s\n  effort:     %s\n  permission: %s\n",
-			orDefault(rt.DefaultNode), orDefault(rt.DefaultHarness), orDefault(rt.DefaultModel), orDefault(rt.DefaultEffort), orDefault(rt.DefaultPermission))
+			orDefault(rt.DefaultNode), orDefault(rt.DefaultHarness), orDefault(rt.DefaultModel), orDefault(rt.DefaultEffort), tierName(rt.DefaultPermission))
 		return nil
 	}
 	if args[0] != "set" {
@@ -525,7 +525,7 @@ func runConfigCmd(ctx context.Context, cfg appConfig, args []string) error {
 		return nil
 	}
 	fmt.Printf("Saved default runtime config:\n  node:       %s\n  harness:    %s\n  model:      %s\n  effort:     %s\n  permission: %s\n",
-		orDefault(saved.DefaultNode), orDefault(saved.DefaultHarness), orDefault(saved.DefaultModel), orDefault(saved.DefaultEffort), orDefault(saved.DefaultPermission))
+		orDefault(saved.DefaultNode), orDefault(saved.DefaultHarness), orDefault(saved.DefaultModel), orDefault(saved.DefaultEffort), tierName(saved.DefaultPermission))
 	return nil
 }
 
@@ -623,6 +623,20 @@ func runTriggerCmd(ctx context.Context, cfg appConfig, args []string) error {
 	default:
 		return fmt.Errorf("unknown trigger subcommand %q", args[0])
 	}
+}
+
+// tierName names the tier from the settings.
+func tierName(s string) string {
+	switch domain.NormalizePermissionMode(domain.PermissionMode(s)) {
+	case domain.PermBypass:
+		return "full_access"
+	case domain.PermDefault:
+		if s != "" {
+			return "ask"
+		}
+		return "auto (default)"
+	}
+	return s
 }
 
 func orDefault(s string) string {

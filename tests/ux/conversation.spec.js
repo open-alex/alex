@@ -101,13 +101,13 @@ test("输入框展开收起、权限切回、模型覆盖、工程详情与用�
   await page.goto("/c");
   await button(page, "展开输入框高度").click();
   await button(page, "收起输入框高度").click();
-  for (const mode of ["accept_edits", "plan", "bypass"]) {
+  for (const mode of ["default", "auto", "bypass"]) {
     await page.locator("[data-perm-trigger]").click();
     await page.locator('[data-perm-option="' + mode + '"]').click();
   }
   await expect(page.locator("[data-bypass-banner]")).toBeVisible();
-  await button(page, "切回默认").click();
-  await expect(page.locator("[data-perm-trigger]")).toContainText("默认询问");
+  await button(page, "换回来").click();
+  await expect(page.locator("[data-perm-trigger]")).toHaveText("自动");
   await page.locator("[data-model-node-trigger]").click();
   for (const [name, value] of [
     ["覆盖设备", "local"],

@@ -316,7 +316,7 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 	log := store.Route{ID: domain.NewID("rte"), At: h.now(), Channel: cmp.Or(req.Channel, "cli"), By: byOwner, Sure: 1}
 	// The page gives its messages no id of their own.
 	req.ExternalMsgID = cmp.Or(req.ExternalMsgID, log.ID)
-	log.Message = req.ExternalMsgID
+	log.Message, log.Permission = req.ExternalMsgID, req.PermissionMode
 
 	choice, why := pointed(req, places)
 	mine := ownWords(ctx, h, req)
@@ -463,12 +463,14 @@ func carryOut(ctx context.Context, h *Hub, req SendRequest, log store.Route, pla
 				return SendResult{}, refusal(say.T("这条对话现在接不上，请到网页打开它再说"))
 			}
 			if req.ThreadID == "" {
-				req.ThreadID = tid
+				req.ThreadID, req.placed = tid, true
 				if err = asItWas(ctx, h, &req); err != nil {
 					return SendResult{}, err
 				}
 			}
-		} else if !small { // small talk needs no project
+		}
+		req.PermissionMode = turnTier(ctx, h, req, log.At)
+		if verb == decide.New && !small { // small talk needs no project
 			if err = inDefaultProject(ctx, h, &req); err != nil {
 				return SendResult{}, err
 			}

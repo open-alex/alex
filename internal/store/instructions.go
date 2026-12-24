@@ -424,6 +424,7 @@ type Followup struct {
 	Turn     string           `json:"turn,omitempty"`     // the instruction it became part of
 	Past     string           `json:"past,omitempty"`     // the turn whose bad end does not hold it back
 	Narrower bool             `json:"narrower,omitempty"` // Past is being stopped because this takes rights away
+	Again    string           `json:"again,omitempty"`    // the turn that has these very words already, only with more rights
 	Request  string           `json:"-"`                  // all it takes to send it
 }
 
@@ -562,7 +563,7 @@ func (s *Store) ReturnFollowups(ctx context.Context) (sessions []domain.SessionI
  WHERE source='followup' AND status='sent' AND json_extract(item,'$.turn') NOT IN (SELECT id FROM instructions)`, nowRFC3339()); err != nil {
 		return nil, err
 	}
-	if _, err = tx.ExecContext(ctx, `DELETE FROM messages WHERE id IN (SELECT json_extract(item,'$.message') FROM instructions WHERE source='followup' AND status='held')`); err != nil {
+	if _, err = tx.ExecContext(ctx, `DELETE FROM messages WHERE id IN (SELECT json_extract(item,'$.message') FROM instructions WHERE source='followup' AND status='held' AND json_extract(item,'$.again') IS NULL)`); err != nil {
 		return nil, err
 	}
 	return sessions, tx.Commit()

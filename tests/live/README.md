@@ -32,7 +32,7 @@ ALEX_LIVE_CLI=1 LIVE_TURNS=30 node tests/live/run.mjs
 
 - 每家最多 15 轮，两家 30 轮，花的是你本人的订阅额度。上限按实际启动的轮数算，Alex 自己多开的也算在内。到了就停。
 - 用当前 `HOME` 里的登录，代理、证书和登录用的环境变量也带上，所以你的全局说明和钩子会生效，这些对话也会留在命令行自己的历史里。内容都是编的。
-- Claude 考六句话时在完全放行下运行，考同意和拒绝时用默认档和自动编辑档。工作目录是空的临时目录。
+- Claude 考六句话时在完全放开下运行，考同意和拒绝时用询问档和自动档。工作目录是空的临时目录。
 
 ## 结果怎么看
 
@@ -111,7 +111,7 @@ ALEX_LIVE_CLI=1 LIVE_TURNS=40 BENCH_MODEL=codex=<模型>,claude=<模型> BENCH_E
 | --- | --- | --- |
 | 模型、effort | 命令行参数显式写 | `chat/send` 里显式写，同一个值 |
 | 工作目录 | 这道题的副本 | 另一份副本，`cwd` 和 `scope_roots` 都指它 |
-| 权限 | claude `--permission-mode acceptEdits`；codex `-s workspace-write` | `permission_mode=accept_edits`，Alex 翻译成同一组 |
+| 权限 | claude `--permission-mode auto`；codex `-s workspace-write` | `permission_mode=auto`，Alex 翻译成同一组，codex 另外由它自己审越界的步骤 |
 | 题面 | 逐字相同 | 逐字相同；Alex 另外加自己的系统提示词和账本 |
 | 轮数、用量 | 从命令行自己打的报文里取 | 同样从命令行报文里取，不读 Alex 的库 |
 
@@ -145,7 +145,7 @@ ALEX_LIVE_CLI=1 LIVE_TURNS=16 node tests/live/words.mjs    # 每家 8 轮，花�
 - 只跑一家：末尾加 `codex` 或 `claude`，上限写 8。只跑几句：写 `goal` `wait` `project` `busy` `done` `retry` `bar` 里的几个。
 - `--no-wake`：登记等待之后就取消，省掉到点接着做的那一轮。
 - 停下来要审批的一律不批，成绩里写着它要批什么。
-- 权限用「可改文件」，不是完全放行。碰到额度或登录提示就停，后面的写没跑。
+- 权限用「可改文件」，不是完全放开。碰到额度或登录提示就停，后面的写没跑。
 - 成绩在 `.alex-test/live-words/<版本>-<提交>-<时间>/result.json`，每句写着调了哪些工具、本人看到的回执和它的回答。
 
 # 两台设备验收

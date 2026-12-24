@@ -79,7 +79,7 @@ func TestReminderIsDoneOnceItIsSaid(t *testing.T) {
 	}
 	// The conversation goes on like any other, with the next reminder too.
 	next := k.send("十分钟后再提醒我看看它吃了没", map[string]any{"permission_mode": k.shown()}, nil)
-	if !next.ChatNetwork || next.PermissionMode != domain.PermDefault {
+	if !next.ChatNetwork || next.PermissionMode != domain.PermAuto {
 		t.Fatalf("%+v", next)
 	}
 	k.does(next, "好", func() {

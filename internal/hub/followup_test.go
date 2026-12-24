@@ -168,7 +168,7 @@ func TestOtherSettingsWaitForTheNextTurn(t *testing.T) {
 		"effort":     {"effort": "high"},
 		"model":      {"model": "other"},
 		"program":    {"harness": "cc"},
-		"permission": {"permission_mode": "accept_edits"},
+		"permission": {"permission_mode": "bypass"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -331,7 +331,7 @@ func TestWaitingWordsFollowWhoeverTookOver(t *testing.T) {
 	if first.Harness != domain.HarnessCC {
 		t.Fatal(first.Harness)
 	}
-	page := map[string]any{"node": "mac", "harness": "cc", "model": "default", "effort": "default", "cwd": ".", "permission_mode": "default"}
+	page := map[string]any{"node": "mac", "harness": "cc", "model": "default", "effort": "default", "cwd": "."}
 	tell(t, h, res.ThreadID, "顺便把标题改短", page)
 	tell(t, h, res.ThreadID, "再补一段说明", map[string]any{"harness": "cc", "effort": "high"})
 	mac.event(first.SessionID, protocol.EventSessionError, ending(first, map[string]any{"error_class": domain.ErrRateLimit, "message": "429"}))

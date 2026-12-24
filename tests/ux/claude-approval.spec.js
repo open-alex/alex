@@ -172,7 +172,7 @@ function limits(entry, width) {
     await page.setViewportSize({ width, height: 880 });
     const ready = (Harness, Capabilities) => ({ Harness, Capabilities, Status: "ready" });
     const close = [
-      await device(request, site.hub, "granted", [ready("cc", { asks: false, edits: "" }), ready("codex")]),
+      await device(request, site.hub, "granted", [ready("cc", { asks: false, edits: "" }), ready("codex", { asks: true, edits: "/work" })]),
       await device(request, site.hub, "checkout", [ready("cc", { asks: false, edits: "/work/site" })]),
       await device(request, site.hub, "older", [ready("cc"), ready("agy")]),
     ];
@@ -184,9 +184,10 @@ function limits(entry, width) {
         await expect(each).toBeVisible();
         return each;
       };
-      await expect(await card("granted", /Codex/)).not.toContainText("中途问你");
+      const changes = "这台设备限定了目录，目录里的文件会直接改，不会先问。";
+      await expect(await card("granted", /Codex/)).toContainText(changes);
       const onlyReads = "这台设备限定了目录，Claude 在这里只能读，不能改文件、不能运行命令。";
-      const oneDirectory = "这台设备限定了目录，Claude 在 /work/site 里能改文件，在别处只能读；不能运行命令。";
+      const oneDirectory = changes + "Claude 只改 /work/site 里的，别处只能读；不能运行命令。";
       await expect(await card("granted", /Claude/)).toContainText(onlyReads);
       await capture(page, "granted");
       await expect(await card("checkout", /Claude/)).toContainText(oneDirectory);
@@ -211,9 +212,12 @@ function limits(entry, width) {
         await expect(menu).toContainText("checkout：" + oneDirectory);
         await expect(menu).not.toContainText("local：");
         await capture(page, "picker-claude-" + name);
+        await open(path, "codex");
+        await expect(menu).toContainText("granted：" + changes);
+        await capture(page, "picker-codex-" + name);
         await open(path, "agy");
         const option = page.locator('[data-perm-option="default"]');
-        await expect(option).toContainText("它不能中途问你");
+        await expect(option).toContainText("它动手之前不会问你，所以选「询问」时不交给它，换别的执行器来做");
         await expect(option).toBeInViewport({ ratio: 1 });
         await capture(page, "picker-" + name);
       }

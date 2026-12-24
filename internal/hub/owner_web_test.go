@@ -805,7 +805,7 @@ func TestOwnerStartsTheSameWorkFromEverywhere(t *testing.T) {
 				}
 				same := func(cmd protocol.DispatchCommandParams) {
 					t.Helper()
-					if cmd.ObserveRepo != hostedRepo || cmd.CWD != hostedRepo || cmd.ChatNetwork || cmd.PermissionMode != domain.PermDefault {
+					if cmd.ObserveRepo != hostedRepo || cmd.CWD != hostedRepo || cmd.ChatNetwork || cmd.PermissionMode != domain.PermAuto {
 						t.Fatalf("observe=%q cwd=%q network=%v mode=%s", cmd.ObserveRepo, cmd.CWD, cmd.ChatNetwork, cmd.PermissionMode)
 					}
 				}

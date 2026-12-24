@@ -404,6 +404,7 @@ func (s *Store) migrate(ctx context.Context) error {
 		ddl   string
 	}{
 		{"routes", "quoted", `ALTER TABLE routes ADD COLUMN quoted TEXT NOT NULL DEFAULT ''`},
+		{"routes", "permission", `ALTER TABLE routes ADD COLUMN permission TEXT NOT NULL DEFAULT ''`},
 		{"projects", "policy_json", `ALTER TABLE projects ADD COLUMN policy_json TEXT NOT NULL DEFAULT ''`},
 		{"mission_workspace", "control_json", `ALTER TABLE mission_workspace ADD COLUMN control_json TEXT NOT NULL DEFAULT ''`},
 		{"sessions", "tier", `ALTER TABLE sessions ADD COLUMN tier TEXT NOT NULL DEFAULT ''`},

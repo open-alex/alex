@@ -11,7 +11,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUp, Compass, Monitor, MoveUpRight, ServerOff, Target, X } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Link } from "wouter";
-import { api, normalizePermissionMode, type PermissionMode, type ProgressItem, type SendChatResult, type ThreadInfo, type WaitingWords } from "@/api/client";
+import { api, type ProgressItem, type SendChatResult, type ThreadInfo, type WaitingWords } from "@/api/client";
 import { Badge } from "@/components/affect/badge-clean";
 import { Button } from "@/components/affect/button-clean";
 import { Card, CardContent, CardHeader } from "@/components/affect/card-clean";
@@ -20,7 +20,7 @@ import { IconButton } from "@/components/affect/icon-button-clean";
 import { TextArea } from "@/components/affect/text-area-clean";
 import { BypassRiskBanner, PermissionModePicker } from "@/components/chat/PermissionModePicker";
 import { ChannelLogo, ExecutorLogo, HARNESS_DISPLAY } from "@/components/brand/ProductLogo";
-import { harnessDisplayName, healthBadgeMeta, healthNote, whoRuns } from "@/components/models/modelUtils";
+import { harnessDisplayName, healthBadgeMeta, healthNote, tiersIn, whoRuns } from "@/components/models/modelUtils";
 import { BudgetNotice } from "@/components/BudgetNotice";
 import { RouteQuestions } from "@/components/RouteQuestions";
 import { routedBy } from "@/lib/routes";
@@ -89,7 +89,6 @@ export function OverviewPage() {
   const files = useAttachments("home");
   const { choice, choose, override } = useChoice("home");
   const autoRoute = !choice.direct;
-  const permissionMode = normalizePermissionMode(choice.permission);
   const [bypassDismissed, setBypassDismissed] = useState(false);
   const [lastRoute, setLastRoute] = useState<{ res: Partial<Arrived>; said: string; prompt: string; at: number } | null>(null);
   const replyRef = useRef<HTMLDivElement>(null);
@@ -100,11 +99,6 @@ export function OverviewPage() {
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     replyRef.current?.scrollIntoView({ block: "nearest", behavior: still ? "auto" : "smooth" });
   }, [lastRoute]);
-
-  const handlePermissionChange = (next: PermissionMode) => {
-    choose({ permission: next });
-    setBypassDismissed(false);
-  };
 
   const statusQ = useQuery({ queryKey: ["status"], queryFn: api.status });
   const threadsQ = useQuery({ queryKey: ["threads"], queryFn: api.threads });
@@ -143,6 +137,9 @@ export function OverviewPage() {
   const missions = (missionsQ.data ?? []).filter(m => !["completed", "archived"].includes(m.Status));
   const triggers = (triggersQ.data ?? []).filter(t => t.kind !== "condition");
   const st = statusQ.data;
+  const chosenPerm = st && (st.runtime_config?.default_permission ?? "auto");
+  const permissionMode = choice.permission ?? chosenPerm;
+  const usable = tiersIn(permissionMode, tiers);
   const activeSlots = st?.slot_status.active ?? 0;
   const slotCap = st?.slot_status.slot_cap ?? 2;
   const nodesOnline = st?.nodes_online ?? 0;
@@ -164,7 +161,7 @@ export function OverviewPage() {
           harness: over.harness || undefined,
           model: over.model || undefined,
           effort: over.effort || undefined,
-          permission_mode: normalizePermissionMode(picked.permission),
+          permission_mode: picked.permission,
         };
         return (external_msg_id) => (picked.direct ? api.sendChat : api.intakeSend)({ ...payload, external_msg_id });
       },
@@ -497,9 +494,10 @@ export function OverviewPage() {
 
       <div className="shrink-0 border-t border-[var(--hairline)] bg-[var(--surface)] px-5 py-3 max-md:px-3 max-md:py-2">
         <div className="mx-auto flex max-w-[780px] flex-col gap-2">
-          {permissionMode === "bypass" && !bypassDismissed && (
+          {choice.permission === "bypass" && chosenPerm !== "bypass" && !bypassDismissed && (
             <BypassRiskBanner
-              onReset={() => handlePermissionChange("default")}
+              once
+              onReset={() => choose({ permission: undefined })}
               onDismiss={() => setBypassDismissed(true)}
             />
           )}
@@ -548,12 +546,17 @@ export function OverviewPage() {
               </button>
               <PermissionModePicker
                 value={permissionMode}
-                onChange={handlePermissionChange}
-                runs={whoRuns(nodes, tiers, selectedTierId, override)}
+                onChange={(next) => {
+                  // Also where it is the usual one: Alex may put this into a conversation that has another.
+                  choose({ permission: next });
+                  setBypassDismissed(false);
+                }}
+                runs={whoRuns(nodes, usable, selectedTierId, override)}
+                scope={t`只管接下来这一句派的事。新开的对话以后都用它，「完全放开」除外`}
                 popoverSide="top"
               />
               <TierComposerBar
-                tiers={tiers}
+                tiers={usable}
                 nodes={nodes}
                 selectedTierId={selectedTierId}
                 onTierChange={(tier) => choose({ tier })}

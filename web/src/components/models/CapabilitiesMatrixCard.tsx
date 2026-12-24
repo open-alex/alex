@@ -2,19 +2,13 @@ import { t } from "@lingui/core/macro";
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, Check, Minus } from "lucide-react";
 import { useState } from "react";
-import { api, type HarnessCapabilityMatrix, type PermissionMode } from "@/api/client";
+import { api, type HarnessCapabilityMatrix } from "@/api/client";
 import { Badge } from "@/components/affect/badge-clean";
 import { Card, CardContent, CardHeader } from "@/components/affect/card-clean";
 import { SegmentedControl } from "@/components/affect/segmented-control-clean";
 import { Spinner } from "@/components/affect/spinner-clean";
 import { ExecutorLogo, HARNESS_DISPLAY } from "@/components/brand/ProductLogo";
-
-const PERMISSION_ROWS: Array<{ key: PermissionMode; label: string; desc: string }> = [
-  { key: "default", label: t`默认询问`, desc: t`执行受限操作前请求确认` },
-  { key: "accept_edits", label: t`自动编辑`, desc: t`工作区改动免确认，命令按策略审批` },
-  { key: "plan", label: t`只读规划`, desc: t`仅分析与规划，不直接写文件` },
-  { key: "bypass", label: t`完全放行`, desc: t`跳过原生审批提示（高风险）` },
-];
+import { permissionTiers } from "@/lib/permission";
 
 const EFFORT_ROWS: Array<{ key: string; label: string }> = [
   { key: "none", label: t`关闭 (none)` },
@@ -45,7 +39,7 @@ export function CapabilitiesMatrixCard() {
     <Card>
       <CardHeader
         title={t`统一权限 × 推理强度翻译矩阵`}
-        description={t`真实展示各执行器对规范权限模式与推理强度的原生映射；不支持的组合如实标注降级。`}
+        description={t`每一档权限和推理强度，各执行器实际用什么、会怎么做。做不到的标着降级。`}
         action={
           <SegmentedControl
             size="sm"
@@ -99,16 +93,16 @@ export function CapabilitiesMatrixCard() {
                         <td
                           colSpan={matrix.length + 1}
                           className="px-2.5 pt-1 pb-1 text-[11px] font-semibold tracking-wide text-[var(--ink-3)]"
-                        >{t`权限模式 (PermissionMode)`}</td>
+                        >{t`权限`}</td>
                       </tr>
-                      {PERMISSION_ROWS.map((row) => (
-                        <tr key={row.key}>
+                      {permissionTiers.map((row) => (
+                        <tr key={row.id}>
                           <td className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 align-top">
-                            <div className="font-medium text-[var(--ink)]">{row.label}</div>
-                            <div className="mt-0.5 text-[11px] leading-snug text-[var(--ink-3)]">{row.desc}</div>
+                            <div className="font-medium text-[var(--ink)]">{row.name}</div>
+                            <div className="mt-0.5 text-[11px] leading-snug text-[var(--ink-3)]">{row.text}</div>
                           </td>
                           {matrix.map((h) => {
-                            const tr = h.permissions.find((p) => p.canonical === row.key);
+                            const tr = h.permissions.find((p) => p.canonical === row.id);
                             if (!tr) {
                               return (
                                 <td
@@ -224,13 +218,13 @@ export function CapabilitiesMatrixCard() {
                   </div>
                   {showPerms && (
                     <div className="mb-2.5 flex flex-col gap-1.5">
-                      <div className="text-[10.5px] font-semibold text-[var(--ink-3)]">{t`权限模式`}</div>
-                      {PERMISSION_ROWS.map((row) => {
-                        const tr = h.permissions.find((p) => p.canonical === row.key);
+                      <div className="text-[10.5px] font-semibold text-[var(--ink-3)]">{t`权限`}</div>
+                      {permissionTiers.map((row) => {
+                        const tr = h.permissions.find((p) => p.canonical === row.id);
                         if (!tr) return null;
                         return (
                           <div
-                            key={row.key}
+                            key={row.id}
                             className={`rounded-lg border px-2.5 py-1.5 text-[11.5px] ${
                               tr.degraded
                                 ? "border-[var(--attention)]/35 bg-[var(--attention-soft)]"
@@ -238,7 +232,7 @@ export function CapabilitiesMatrixCard() {
                             }`}
                           >
                             <div className="flex items-center justify-between gap-2">
-                              <span className="font-medium text-[var(--ink)]">{row.label}</span>
+                              <span className="font-medium text-[var(--ink)]">{row.name}</span>
                               <div className="flex items-center gap-1">
                                 <code className="font-mono text-[10.5px] text-[var(--ink-2)]">{tr.native_mode}</code>
                                 {tr.degraded && <Badge size="sm" tone="warning">{t`降级`}</Badge>}

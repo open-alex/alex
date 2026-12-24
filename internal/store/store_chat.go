@@ -293,6 +293,18 @@ func (s *Store) GetLatestSessionByThread(ctx context.Context, threadID domain.Th
 	return s.GetSession(ctx, domain.SessionID(id))
 }
 
+// LastSaidSession is the last session of a conversation that the owner had a say in.
+// One in which Alex only read something by itself does not count.
+func (s *Store) LastSaidSession(ctx context.Context, threadID domain.ThreadID) (domain.Session, error) {
+	var id domain.SessionID
+	err := s.reader.QueryRowContext(ctx, `SELECT id FROM sessions WHERE thread_id=? AND NOT (permission_mode='plan' AND coalesce((
+ SELECT min(i.source='mission' AND coalesce(json_extract(i.item,'$.owner_entry'),'')='') FROM instructions i WHERE i.session_id=sessions.id),0))`+lastBegun, threadID).Scan(&id)
+	if err != nil {
+		return domain.Session{}, err
+	}
+	return s.GetSession(ctx, id)
+}
+
 func (s *Store) CreateSession(ctx context.Context, sess domain.Session) (domain.Session, error) {
 	if sess.ID == "" {
 		sess.ID = domain.SessionID(domain.NewID("ses"))
@@ -385,7 +397,7 @@ func (s *Store) GetSession(ctx context.Context, id domain.SessionID) (domain.Ses
 	sess.NodeID = domain.NodeID(nid)
 	sess.Harness = domain.HarnessKind(hk)
 	sess.HandoffFromSessionID = domain.SessionID(hf)
-	sess.PermissionMode = domain.PermissionMode(pm)
+	sess.PermissionMode = domain.NormalizePermissionMode(domain.PermissionMode(pm))
 	sess.Status = domain.SessionStatus(st)
 	_ = json.Unmarshal([]byte(scopesJSON), &sess.ScopeRoots)
 	_ = json.Unmarshal([]byte(ledgerJSON), &sess.Ledger)
@@ -421,7 +433,7 @@ func (s *Store) ListSessionsByNode(ctx context.Context, nodeID domain.NodeID, li
 		sess.NodeID = domain.NodeID(nid)
 		sess.Harness = domain.HarnessKind(hk)
 		sess.HandoffFromSessionID = domain.SessionID(hf)
-		sess.PermissionMode = domain.PermissionMode(pm)
+		sess.PermissionMode = domain.NormalizePermissionMode(domain.PermissionMode(pm))
 		sess.Status = domain.SessionStatus(st)
 		_ = json.Unmarshal([]byte(scopesJSON), &sess.ScopeRoots)
 		_ = json.Unmarshal([]byte(ledgerJSON), &sess.Ledger)
@@ -440,6 +452,12 @@ type messageWriter interface {
 
 func (s *Store) AppendMessage(ctx context.Context, m domain.Message) (domain.Message, error) {
 	return appendMessage(ctx, s.writer, m)
+}
+
+// DropMessage takes back a line of Alex's own that does not hold any more.
+func (s *Store) DropMessage(ctx context.Context, id domain.MessageID) error {
+	_, err := s.writer.ExecContext(ctx, `DELETE FROM messages WHERE id=? AND sender_type='system'`, id)
+	return err
 }
 
 // AppendReceipt keeps a sentence together with what Alex answered by itself.

@@ -62,48 +62,56 @@ func NormalizeCanonicalEffort(raw string) string {
 }
 
 // TranslatePermission maps a canonical PermissionMode to native CLI mode/flags honestly.
+// Every note was tried out with the real program. The owner chooses by them.
 func TranslatePermission(harness domain.HarnessKind, raw domain.PermissionMode) PermissionTranslation {
 	canon := domain.NormalizePermissionMode(raw)
+	free := say.T("什么都不问，也不再检查")
 	switch harness {
 	case domain.HarnessCodex:
+		// The reviewer is always named. Left out, Codex's own settings would decide.
+		as := func(sandbox, policy, reviewer, note string) PermissionTranslation {
+			return PermissionTranslation{Canonical: canon, NativeMode: sandbox, NativeArgs: []string{"sandbox=" + sandbox, "approvalPolicy=" + policy, "approvalsReviewer=" + reviewer}, Note: note}
+		}
 		switch canon {
 		case domain.PermBypass:
-			return PermissionTranslation{Canonical: canon, NativeMode: "danger-full-access", NativeArgs: []string{"sandbox=danger-full-access", "approvalPolicy=never"}}
+			return as("danger-full-access", "never", "user", free)
 		case domain.PermPlan:
-			return PermissionTranslation{Canonical: canon, NativeMode: "read-only", NativeArgs: []string{"sandbox=read-only", "approvalPolicy=on-request"}}
-		case domain.PermAcceptEdits:
-			return PermissionTranslation{Canonical: canon, NativeMode: "workspace-write", NativeArgs: []string{"sandbox=workspace-write", "approvalPolicy=on-request"}, Degraded: true, Note: say.T("Codex app-server 使用 workspace-write + on-request（命令执行仍可能弹出审批）")}
-		default:
-			// In its directory Codex would write and run commands without a word.
-			// Where it can only read it has to ask, and it is the owner who answers.
-			return PermissionTranslation{Canonical: canon, NativeMode: "read-only", NativeArgs: []string{"sandbox=read-only", "approvalPolicy=on-request", "approvalsReviewer=user"}}
+			return as("read-only", "on-request", "user", "")
+		case domain.PermAuto:
+			return as("workspace-write", "on-request", "auto_review", say.T("在当前目录里直接动手。要联网，或者要改目录外的文件，由 Codex 自己审一遍，不同意就拦下并说明原因"))
 		}
+		// In its directory Codex would write and run commands without a word.
+		// Where it can only read it has to ask, and it is the owner who answers.
+		return as("read-only", "on-request", "user", say.T("改文件、联网之前先问你。只看不改的不问"))
 	case domain.HarnessCC:
+		as := func(mode, note string) PermissionTranslation {
+			return PermissionTranslation{Canonical: canon, NativeMode: mode, NativeArgs: []string{"--permission-mode", mode}, Note: note}
+		}
 		switch canon {
 		case domain.PermBypass:
-			return PermissionTranslation{Canonical: canon, NativeMode: "bypassPermissions", NativeArgs: []string{"--permission-mode", "bypassPermissions"}}
-		case domain.PermAcceptEdits:
-			return PermissionTranslation{Canonical: canon, NativeMode: "acceptEdits", NativeArgs: []string{"--permission-mode", "acceptEdits"}}
+			return as("bypassPermissions", free)
 		case domain.PermPlan:
-			return PermissionTranslation{Canonical: canon, NativeMode: "plan", NativeArgs: []string{"--permission-mode", "plan"}}
-		default:
-			// Left out, the owner's own settings file would decide.
-			return PermissionTranslation{Canonical: canon, NativeMode: "default", NativeArgs: []string{"--permission-mode", "default"}}
+			return as("plan", "")
+		case domain.PermAuto:
+			return as("auto", say.T("直接动手，有风险的一步先由 Claude 另外检查，不放行就拦下并说明原因，连着拦几次会来问你"))
 		}
+		// Left out, the owner's own settings file would decide.
+		return as("default", say.T("改文件、跑命令之前先问你。只看不改的，和你在 Claude 自己的设置里放行过的，不问"))
 	case domain.HarnessAgy:
-		cannotAsk := say.T("它不能中途问你，碰到要批准的步骤按它自己的规则处理")
+		as := func(mode, note string, args ...string) PermissionTranslation {
+			return PermissionTranslation{Canonical: canon, NativeMode: mode, NativeArgs: args, Degraded: canon != domain.PermPlan && canon != domain.PermBypass, Note: note}
+		}
 		switch canon {
 		case domain.PermBypass:
-			return PermissionTranslation{Canonical: canon, NativeMode: "dangerously-skip-permissions", NativeArgs: []string{"--dangerously-skip-permissions"}}
-		case domain.PermAcceptEdits:
-			return PermissionTranslation{Canonical: canon, NativeMode: "accept-edits", NativeArgs: []string{"--mode", "accept-edits"}, Degraded: true, Note: cannotAsk}
+			return as("dangerously-skip-permissions", free, "--dangerously-skip-permissions")
 		case domain.PermPlan:
-			return PermissionTranslation{Canonical: canon, NativeMode: "plan", NativeArgs: []string{"--mode", "plan"}}
-		default:
-			return PermissionTranslation{Canonical: canon, NativeMode: "default", Degraded: true, Note: cannotAsk}
+			return as("plan", "", "--mode", "plan")
+		case domain.PermAuto:
+			return as("auto", say.T("改文件、跑命令都会直接做。拦不拦由它自己定，它不会告诉 Alex"), "--mode", "auto")
 		}
+		return as("default", say.T("它动手之前不会问你，所以选「询问」时不交给它，换别的执行器来做"))
 	case HarnessPi:
-		return PermissionTranslation{Canonical: canon, NativeMode: "no-tools", NativeArgs: []string{"--no-tools", "--no-mcp"}, Degraded: true, Note: say.T("Pi 仅提供文本对话，不调用本机工具或 MCP")}
+		return PermissionTranslation{Canonical: canon, NativeMode: "no-tools", NativeArgs: []string{"--no-tools", "--no-mcp"}, Degraded: true, Note: say.T("只聊天，不改文件也不跑命令，三档都一样")}
 	default:
 		return PermissionTranslation{Canonical: canon, NativeMode: string(canon)}
 	}
@@ -149,8 +157,7 @@ func TranslateEffort(harness domain.HarnessKind, model string, raw string) Effor
 func BuildCapabilitiesMatrix() []HarnessCapabilityMatrix {
 	canonPerms := []domain.PermissionMode{
 		domain.PermDefault,
-		domain.PermAcceptEdits,
-		domain.PermPlan,
+		domain.PermAuto,
 		domain.PermBypass,
 	}
 	canonEfforts := []string{"default", "none", "low", "medium", "high", "xhigh", "max"}

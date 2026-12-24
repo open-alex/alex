@@ -87,7 +87,7 @@ func TestFeishuCardTellsOfItsOwnTurn(t *testing.T) {
 		mac.fails(first, domain.ErrRateLimit, "429")
 		mac.answers(mac.dispatched(2), "一共三条，都在订单表")
 		waitForCondition(t, 5*time.Second, func() bool { return mock.mark("om_a") == "DONE" }, "the answer")
-		quote("om_b", noted(t, h, "om_a").Message, "om_a", "这条再细说一下")
+		quote("om_b", shownFor(t, h, "om_a").Message, "om_a", "这条再细说一下")
 		if next := mac.dispatched(3); !strings.Contains(next.UserPrompt, "一共三条，都在订单表") {
 			t.Errorf("%s", next.UserPrompt)
 		}

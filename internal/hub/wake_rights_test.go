@@ -1,7 +1,6 @@
 package hub
 
 import (
-	"encoding/json"
 	"net/http"
 	"testing"
 	"time"
@@ -64,22 +63,21 @@ func TestAReminderTakesNoRightsFromTheOwner(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if cmd := next(rung(t)); cmd.PermissionMode != domain.PermDefault {
+			if cmd := next(rung(t)); cmd.PermissionMode != domain.PermAuto {
 				t.Errorf("goes on with %q", cmd.PermissionMode)
 			}
 		})
 	}
 	t.Run("对话页", func(t *testing.T) {
 		k := rung(t)
-		var v struct{ Session domain.Session }
-		if err := json.Unmarshal(k.call("GET", "/api/v1/threads/"+string(k.tid), nil), &v); err != nil || v.Session.PermissionMode != domain.PermDefault {
-			t.Fatalf("the page goes on with %q: %v", v.Session.PermissionMode, err)
+		if got := k.shown(); got != string(domain.PermAuto) {
+			t.Fatalf("the page goes on with %q", got)
 		}
 	})
 	t.Run("首页", func(t *testing.T) {
 		k := rung(t)
 		req := SendRequest{ThreadID: k.tid, ownerBinding: webOwner}
-		if err := asItWas(t.Context(), k.h, &req); err != nil || req.PermissionMode != domain.PermDefault {
+		if err := asItWas(t.Context(), k.h, &req); err != nil || tierOf(t.Context(), k.h, req) != domain.PermAuto {
 			t.Fatalf("the home page goes on with %q: %v", req.PermissionMode, err)
 		}
 	})

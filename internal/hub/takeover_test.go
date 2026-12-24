@@ -389,10 +389,10 @@ func TestNobodyTakesOverMoreThanTheNoteHolds(t *testing.T) {
 	r.stays("没有自动换执行器：这一轮已经做了 41 步")
 }
 
-// Codex stops to ask before it does something that needs a yes. Antigravity
-// decides by itself, so it only takes over what needs no asking.
+// Where the owner wants to be asked first, only somebody who can ask takes over.
+// Antigravity cannot. In auto it does, and the conversation says what that means.
 func TestNobodyWhoCannotAskTakesOver(t *testing.T) {
-	for mode, takes := range map[string]bool{"default": false, "accept_edits": false, "plan": true, "bypass": true} {
+	for mode, takes := range map[string]bool{"default": false, "auto": true, "plan": true, "bypass": true} {
 		t.Run(mode, func(t *testing.T) {
 			r := newRelay(t, map[string]any{"harness": "agy"})
 			r.begin(map[string]any{"permission_mode": mode})
@@ -403,6 +403,9 @@ func TestNobodyWhoCannotAskTakesOver(t *testing.T) {
 			}
 			if took := r.mac.dispatched(2); took.Harness != domain.HarnessAgy || took.PermissionMode != r.cmd.PermissionMode {
 				t.Fatalf("%s took over with %s", took.Harness, took.PermissionMode)
+			}
+			if told := strings.Contains(openThread(t, r.h, r.res.ThreadID).said(), "它改文件、跑命令都会直接做"); told != (mode == "auto") {
+				t.Errorf("the owner is told that it works right away: %v", told)
 			}
 		})
 	}
@@ -529,7 +532,7 @@ func TestADirectoryIsNamedAsItIs(t *testing.T) {
 // itself, whoever chose it and whatever was allowed in between. Under the other
 // permissions it does what they say, and Alex adds no questions of its own.
 func TestCodexAsksWhereTheOwnerWantsToBeAsked(t *testing.T) {
-	const asks, writes = "readOnly on-request user", "workspaceWrite on-request <nil>"
+	const asks, writes = "readOnly on-request user", "workspaceWrite on-request auto_review"
 	last := func(s *resumeSite, n int) string {
 		s.Helper()
 		var turns []string
@@ -555,7 +558,7 @@ func TestCodexAsksWhereTheOwnerWantsToBeAsked(t *testing.T) {
 		t.Parallel()
 		s := newResumeSite(t, "本机", domain.HarnessCodex)
 		res := send(s, map[string]string{"harness": "codex", "permission_mode": "default"})
-		for n, step := range []struct{ mode, want string }{{"", asks}, {"plan", ""}, {"default", asks}, {"accept_edits", writes}, {"default", asks}} {
+		for n, step := range []struct{ mode, want string }{{"", asks}, {"plan", ""}, {"default", asks}, {"auto", writes}, {"default", asks}} {
 			if n > 0 {
 				send(s, map[string]string{"thread_id": string(res.ThreadID), "harness": "codex", "permission_mode": step.mode})
 			}
@@ -565,7 +568,7 @@ func TestCodexAsksWhereTheOwnerWantsToBeAsked(t *testing.T) {
 			s.ends(res.ThreadID, domain.SessionCompleted)
 		}
 	})
-	for mode, want := range map[string]string{"default": asks, "accept_edits": writes} {
+	for mode, want := range map[string]string{"default": asks, "auto": writes} {
 		t.Run("Claude 用完额度/"+mode, func(t *testing.T) {
 			t.Parallel()
 			s := newResumeSite(t, "本机", domain.HarnessCC)
@@ -599,7 +602,7 @@ func TestCodexTakesOverUnderTheSamePermission(t *testing.T) {
 		cmd := mac.dispatched(1)
 		mac.event(cmd.SessionID, protocol.EventSessionError, ending(cmd, map[string]any{"error_class": domain.ErrQuotaExhaust, "message": "limit", "resets_at": time.Now().Add(time.Hour).Unix()}))
 	}
-	for _, mode := range []string{"default", "accept_edits", "plan", "bypass"} {
+	for _, mode := range []string{"default", "auto", "plan", "bypass"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
 			h, mac, res := begin(t, mode)
@@ -610,7 +613,8 @@ func TestCodexTakesOverUnderTheSamePermission(t *testing.T) {
 				t.Fatalf("%s took over under %s", took.Harness, took.PermissionMode)
 			}
 			mac.done(took)
-			if next := mac.dispatched(3); next.UserPrompt != "顺便把标题改短" || next.SessionID != took.SessionID || string(next.PermissionMode) != mode {
+			stays := string(lesser(domain.PermissionMode(mode), domain.PermAuto)) // full access was for the sentence it began with
+			if next := mac.dispatched(3); next.UserPrompt != "顺便把标题改短" || (next.SessionID == took.SessionID) != (stays == mode) || string(next.PermissionMode) != stays {
 				t.Fatalf("%q under %s, in the same session: %v", next.UserPrompt, next.PermissionMode, next.SessionID == took.SessionID)
 			}
 		})
@@ -649,7 +653,7 @@ func TestCodexTakesOverUnderTheSamePermission(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, body := range []map[string]any{{"thread_id": res.ThreadID, "tier": "workhorse"}, {"thread_id": res.ThreadID, "harness": "codex"}, {"harness": "codex", "permission_mode": "default"}} {
+		for _, body := range []map[string]any{{"thread_id": res.ThreadID, "harness": "codex"}, {"harness": "codex", "permission_mode": "default"}} {
 			body["prompt"] = "继续"
 			w := webCall(t, h, "POST", "/api/v1/chat/send", body, viaLocal)
 			if w.Code == 200 || !strings.Contains(w.Body.String(), "先更新这台设备，或者在网页上换一档权限再发") {
@@ -660,16 +664,23 @@ func TestCodexTakesOverUnderTheSamePermission(t *testing.T) {
 		if after, err := h.store.ListThreads(t.Context(), 0); err != nil || len(after) != len(before) {
 			t.Errorf("a refused sentence left a conversation behind: %d, %d before, %v", len(after), len(before), err)
 		}
-		tell(t, h, res.ThreadID, "继续", map[string]any{"harness": "codex", "permission_mode": "accept_edits"})
-		if own := mac.dispatched(2); own.Harness != domain.HarnessCodex || own.PermissionMode != domain.PermAcceptEdits {
+		// Not named, Codex is passed over there. Claude is tried again although it is at its limit.
+		tell(t, h, res.ThreadID, "继续", map[string]any{"tier": "workhorse"})
+		again := mac.dispatched(2)
+		if again.Harness != domain.HarnessCC || again.PermissionMode != domain.PermDefault {
+			t.Fatalf("%s under %s", again.Harness, again.PermissionMode)
+		}
+		mac.done(again)
+		tell(t, h, res.ThreadID, "继续", map[string]any{"harness": "codex", "permission_mode": "auto"})
+		if own := mac.dispatched(3); own.Harness != domain.HarnessCodex || own.PermissionMode != domain.PermAuto {
 			t.Fatalf("%s under %s", own.Harness, own.PermissionMode)
 		}
 	})
 	t.Run("旧设备上的其他权限", func(t *testing.T) {
 		t.Parallel()
-		_, mac, _ := begin(t, "accept_edits", old)
+		_, mac, _ := begin(t, "auto", old)
 		hit(mac)
-		if took := mac.dispatched(2); took.Harness != domain.HarnessCodex || took.PermissionMode != domain.PermAcceptEdits {
+		if took := mac.dispatched(2); took.Harness != domain.HarnessCodex || took.PermissionMode != domain.PermAuto {
 			t.Fatalf("%s took over under %s", took.Harness, took.PermissionMode)
 		}
 	})

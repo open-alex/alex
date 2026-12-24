@@ -47,7 +47,7 @@ codex)
 		case $line in
 		*'"thread/start"'*|*'"thread/resume"'*)
 			given=$(field threadId)
-			if open "$given"; then echo '{"id":2,"result":{"thread":{"id":"'$ref'"}}}'
+			if open "$given"; then echo '{"id":2,"result":{"thread":{"id":"'$ref'"},"approvalsReviewer":"'$(field approvalsReviewer)'"}}'
 			else echo '{"id":2,"error":{"message":"no rollout found for thread id '$given'"}}'; fi ;;
 		*'"turn/start"'*)
 			printf '%s\n' "$line" >>told
@@ -246,7 +246,7 @@ func (s *resumeSite) say(tid domain.ThreadID, text string) SendResult {
 		}
 		return res
 	}
-	body := map[string]string{"prompt": text, "cwd": ".", "permission_mode": "default", "tier": "workhorse"}
+	body := map[string]string{"prompt": text, "cwd": ".", "tier": "workhorse"}
 	if tid != "" {
 		sess := openThread(s.T, h, tid).Session
 		delete(body, "tier")

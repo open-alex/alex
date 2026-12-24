@@ -1,13 +1,13 @@
 import { useCallback, useMemo } from "react";
 import type { ComposerOverride } from "@/components/TierComposerBar";
-import type { ModelTier, NodeInfo } from "@/api/client";
+import type { ModelTier, NodeInfo, PermissionMode } from "@/api/client";
 import { effortsForSelection, resolveCatalog } from "@/components/models/modelUtils";
 import { CHOICE, useTextDraft } from "./composer";
 
 /** 本人在一个输入框旁边亲手选过的项。没动过的不在里面，默认的不算选过。 */
 export interface Choice extends Partial<ComposerOverride> {
   tier?: string;
-  permission?: string;
+  permission?: PermissionMode;
   cwd?: string;
   /** 跟着目录一起选上的设备，清掉目录时一起清掉。 */
   cwdNode?: string;

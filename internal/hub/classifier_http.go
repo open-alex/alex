@@ -276,22 +276,22 @@ func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, who S
 		return SendResult{}, err
 	}
 	q := quote{Message: log.Quoted, text: quoteForModel(ctx, h, log.Quoted)}
-	req := SendRequest{Channel: "web", ThreadID: to, Prompt: msg.Content, modelPrompt: msg.Content + q.text, quoted: &q, by: who.by, ownerBinding: who.ownerBinding, Tier: was.Tier, PermissionMode: asLeft(ctx, h, was)}
+	req := SendRequest{Channel: "web", ThreadID: to, Prompt: msg.Content, modelPrompt: msg.Content + q.text, quoted: &q, by: who.by, ownerBinding: who.ownerBinding, Tier: was.Tier, PermissionMode: log.Permission, placed: to != ""}
+	if log.Permission != "" { // it goes along, and opens nothing up there
+		req.PermissionMode = lesser(log.Permission, tierOf(ctx, h, SendRequest{ThreadID: to}))
+	}
+	req.PermissionMode = turnTier(ctx, h, req, log.At)
 	title := say.T("新对话")
 	if to != "" {
 		th, err := h.store.GetThread(ctx, to)
 		if err != nil {
 			return SendResult{}, err
 		}
-		last, err := h.store.GetLatestSessionByThread(ctx, to)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return SendResult{}, err
-		}
 		title = plainLabel(cleanThreadTitle(th.Title), 48)
 		if !h.localProfileAllowed(ctx, th) {
 			return SendResult{}, refusal(say.T("「%s」是群里的对话，别人也看得到，不能直接挪过去。真要在那里说，打开它自己发", title))
 		}
-		req.Tier, req.PermissionMode = "", asLeft(ctx, h, last)
+		req.Tier = "" // as that conversation has it
 	} else {
 		if err = inDefaultProject(ctx, h, &req); err != nil {
 			return SendResult{}, err
@@ -307,7 +307,7 @@ func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, who S
 	for _, a := range msg.Attachments {
 		req.AssetIDs = append(req.AssetIDs, a.ID)
 	}
-	next := store.Route{ID: domain.NewID("rte"), At: h.now(), Channel: "web", By: byOwner, Choice: decide.New, Sure: 1, Quoted: log.Quoted}
+	next := store.Route{ID: domain.NewID("rte"), At: h.now(), Channel: "web", By: byOwner, Choice: decide.New, Sure: 1, Quoted: log.Quoted, Permission: log.Permission}
 	next.Message, req.ExternalMsgID = next.ID, next.ID
 	if to != "" {
 		next.Choice = decide.Say + "_" + string(to)

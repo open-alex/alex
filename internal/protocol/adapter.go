@@ -60,13 +60,14 @@ type AdapterEvent struct {
 	LastAnswer     int    // how much of a "message", from its end, is the last of several answers
 	CLISessionID   string
 	CLIResumeCmd   string
+	PermissionMode domain.PermissionMode // of "started": what the program says it works with, empty if it does not say
 	ToolCallID     string
 	ToolKind       string // "command", "file", "mcp", "search", "thinking"
 	ToolName       string
 	ToolTarget     string
 	ToolInput      string
 	ToolOutput     string
-	ToolStatus     string // "running", "ok", "error", "denied", "outcome_unknown"
+	ToolStatus     string // "running", "ok", "error", "denied" by the owner, "blocked" by the program itself in the auto tier, "outcome_unknown"
 	DurationMS     int64
 	ApprovalID     domain.ApprovalID
 	ApprovalKind   domain.ApprovalKind

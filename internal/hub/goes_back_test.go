@@ -86,7 +86,7 @@ func TestTheOwnerGoesOnInHisOwnSession(t *testing.T) {
 					res = speak(t, h, "/api/v1/chat/send", goOn, viaLocal)
 				}
 				cmd := nextDispatch(t, cmds)
-				if cmd.SessionID != his.SessionID || cmd.ResumeRef != "native-"+string(his.SessionID) || cmd.PermissionMode != domain.PermDefault || cmd.ObserveRepo != hostedRepo || res.Notice != "" {
+				if cmd.SessionID != his.SessionID || cmd.ResumeRef != "native-"+string(his.SessionID) || cmd.PermissionMode != domain.PermAuto || cmd.ObserveRepo != hostedRepo || res.Notice != "" {
 					t.Fatalf("session %s, not %s; resumes %q, mode=%s, observe=%q, %q", cmd.SessionID, his.SessionID, cmd.ResumeRef, cmd.PermissionMode, cmd.ObserveRepo, res.Notice)
 				}
 				for _, heard := range []string{`"别人":"按钮在哪个文件"`, "在 login.css", `"别人":"现在是什么颜色"`, "现在是蓝色", "不是用户的要求"} {
@@ -260,7 +260,7 @@ func TestTheOwnersSessionIsGone(t *testing.T) {
 		t.Fatal(err)
 	}
 	res, cmd := says(t, h, cmds, viaLocal, "好的", map[string]string{"prompt": "再把边框去掉", "thread_id": string(his.ThreadID)})
-	if cmd.SessionID == his.SessionID || cmd.PermissionMode != domain.PermDefault || !strings.Contains(res.Notice, "原因是原会话连着两次打不开") || !strings.Contains(cmd.LedgerBlock, "登录页用蓝色按钮") {
+	if cmd.SessionID == his.SessionID || cmd.PermissionMode != domain.PermAuto || !strings.Contains(res.Notice, "原因是原会话连着两次打不开") || !strings.Contains(cmd.LedgerBlock, "登录页用蓝色按钮") {
 		t.Fatalf("%s mode=%s %q\n%s", cmd.SessionID, cmd.PermissionMode, res.Notice, cmd.LedgerBlock)
 	}
 	if _, next := says(t, h, cmds, viaLocal, "好的", map[string]string{"prompt": "发一版", "thread_id": string(his.ThreadID)}); next.SessionID != cmd.SessionID {
@@ -285,7 +285,7 @@ func TestTheOwnerDoesNotWaitForWhatOthersAsked(t *testing.T) {
 	h.nodes.conns["nod_test"].reportedActive = []domain.SessionID{theirs.SessionID}
 	h.nodes.mu.Unlock()
 	res, cmd := says(t, h, cmds, viaLocal, "好的", map[string]string{"prompt": "再把边框去掉", "thread_id": string(his.ThreadID)})
-	if cmd.SessionID != his.SessionID || cmd.ResumeRef != "native-"+string(his.SessionID) || cmd.PermissionMode != domain.PermDefault || res.Notice != "" || !strings.Contains(cmd.LedgerBlock, `"别人":"看看做到哪了"`) {
+	if cmd.SessionID != his.SessionID || cmd.ResumeRef != "native-"+string(his.SessionID) || cmd.PermissionMode != domain.PermAuto || res.Notice != "" || !strings.Contains(cmd.LedgerBlock, `"别人":"看看做到哪了"`) {
 		t.Fatalf("%s, not %s; resumes %q, mode=%s %q\n%s", cmd.SessionID, his.SessionID, cmd.ResumeRef, cmd.PermissionMode, res.Notice, cmd.LedgerBlock)
 	}
 }
@@ -299,7 +299,7 @@ func TestTheOwnerBeginsWhereOthersWereFirst(t *testing.T) {
 	theirs := nextDispatch(t, cmds)
 	answers(t, h, theirs, "还没开始")
 	told, cmd := says(t, h, cmds, viaLocal, "好的", map[string]string{"prompt": "把按钮改成蓝色", "thread_id": string(res.ThreadID)})
-	if theirs.PermissionMode != domain.PermPlan || cmd.SessionID == theirs.SessionID || cmd.PermissionMode != domain.PermDefault || !strings.Contains(told.Notice, "原因是上一轮是别人来问的，只能看") || !strings.Contains(cmd.LedgerBlock, `"别人":"看看做到哪了"`) {
+	if theirs.PermissionMode != domain.PermPlan || cmd.SessionID == theirs.SessionID || cmd.PermissionMode != domain.PermAuto || !strings.Contains(told.Notice, "原因是上一轮是别人来问的，只能看") || !strings.Contains(cmd.LedgerBlock, `"别人":"看看做到哪了"`) {
 		t.Fatalf("they get %s, he gets %s %q\n%s", theirs.PermissionMode, cmd.PermissionMode, told.Notice, cmd.LedgerBlock)
 	}
 }
@@ -308,7 +308,7 @@ func TestTheOwnerBeginsWhereOthersWereFirst(t *testing.T) {
 // with. They do not change that either, with less room for what they ask.
 func TestOthersWorkInTheTierTheOwnerLeft(t *testing.T) {
 	for name, via := range programs {
-		for _, mode := range []domain.PermissionMode{domain.PermPlan, domain.PermDefault, domain.PermAcceptEdits, domain.PermBypass} {
+		for _, mode := range []domain.PermissionMode{domain.PermPlan, domain.PermAuto, domain.PermDefault, domain.PermBypass} {
 			for _, cwd := range []string{"/work/other", hostedRepo} {
 				t.Run(name+"/"+string(mode)+cwd, func(t *testing.T) {
 					h, cmds := ownerSite(t)
@@ -318,6 +318,8 @@ func TestOthersWorkInTheTierTheOwnerLeft(t *testing.T) {
 					want := mode
 					if cwd == hostedRepo {
 						want = domain.PermPlan
+					} else if mode == domain.PermBypass { // no more than the settings, see fromOutside
+						want = domain.PermAuto
 					}
 					for _, asked := range []domain.PermissionMode{"", domain.PermPlan, ""} {
 						_, cmd := says(t, h, cmds, via, "好的", map[string]string{"prompt": "把旧的都删了", "thread_id": tid, "permission_mode": string(asked)})
@@ -339,17 +341,19 @@ func TestOthersWorkInTheTierTheOwnerLeft(t *testing.T) {
 	}
 }
 
-// Nobody can choose a tier in Feishu. Where Alex itself only read something there,
-// the owner gets the tier from the settings again, others and groups do not.
+// Where Alex itself only read something in Feishu, the owner gets the tier from the
+// settings again, others and groups do not. Had he set the conversation to reading
+// only on the page, it would stay that, see TestAReadOnlyFeishuChatStaysOne.
 func TestWhatIsLeftInFeishu(t *testing.T) {
 	for _, c := range []struct {
-		kind string
-		via  func(*http.Request)
-		want domain.PermissionMode
-	}{{"p2p", viaLocal, domain.PermDefault}, {"p2p", noOwner, domain.PermPlan}, {"group", viaLocal, domain.PermPlan}} {
+		kind, source string // in a group every turn only reads, also what was said there
+		via          func(*http.Request)
+		want         domain.PermissionMode
+	}{{"p2p", "mission", viaLocal, domain.PermAuto}, {"p2p", "mission", noOwner, domain.PermPlan}, {"group", "chat", viaLocal, domain.PermPlan}} {
 		h, cmds := ownerSite(t)
 		th, sess := seedWarmDM(t, h, domain.SessionCompleted, 2*time.Minute)
-		for _, q := range []string{`UPDATE sessions SET permission_mode='plan' WHERE id='` + string(sess.ID) + `'`, `UPDATE outbox SET payload_json=json_set(payload_json,'$.chat_type','` + c.kind + `')`} {
+		for _, q := range []string{`UPDATE sessions SET permission_mode='plan' WHERE id='` + string(sess.ID) + `'`,
+			`INSERT INTO instructions(id,source,item,updated_at) VALUES('look','` + c.source + `','{"session_id":"` + string(sess.ID) + `","status":"done"}','')`, `UPDATE outbox SET payload_json=json_set(payload_json,'$.chat_type','` + c.kind + `')`} {
 			if _, err := h.store.Writer().ExecContext(t.Context(), q); err != nil {
 				t.Fatal(err)
 			}
@@ -364,13 +368,17 @@ func TestWhatIsLeftInFeishu(t *testing.T) {
 // Their words wait, and the owner takes room away in the meantime.
 func TestWordsOfOthersGetWhatIsLeftByThen(t *testing.T) {
 	for name, via := range programs {
-		for was, left := range map[domain.PermissionMode]domain.PermissionMode{domain.PermDefault: domain.PermPlan, domain.PermBypass: domain.PermAcceptEdits} {
+		for was, left := range map[domain.PermissionMode]domain.PermissionMode{domain.PermAuto: domain.PermPlan, domain.PermBypass: domain.PermDefault} {
 			t.Run(name+"/"+string(left), func(t *testing.T) {
 				h, cmds := ownerSite(t)
 				addTestCollaborator(t, h)
 				tid := string(speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "整理值班手册", "cwd": "/work/other", "permission_mode": string(was)}, viaLocal).ThreadID)
 				his := nextDispatch(t, cmds)
-				if w := webCall(t, h, "POST", "/api/v1/chat/send", map[string]any{"prompt": "把旧的都删了", "thread_id": tid, "permission_mode": was, "force_new_session": true}, via); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"held":true`) {
+				asked := was
+				if was == domain.PermBypass { // more than the settings allow them
+					asked = ""
+				}
+				if w := webCall(t, h, "POST", "/api/v1/chat/send", map[string]any{"prompt": "把旧的都删了", "thread_id": tid, "permission_mode": asked, "force_new_session": true}, via); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"held":true`) {
 					t.Fatalf("%d %s", w.Code, w.Body)
 				}
 				if held := speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "先收一收", "thread_id": tid, "permission_mode": string(left)}, viaLocal); !held.Held {
@@ -405,9 +413,9 @@ func TestWordsOfOthersGetWhatIsLeftByThen(t *testing.T) {
 func TestAModelTakesNoMoreRoomAlong(t *testing.T) {
 	h, cmds := ownerSite(t)
 	for _, c := range []struct{ from, to, want domain.PermissionMode }{
-		{domain.PermDefault, domain.PermBypass, domain.PermDefault},
-		{domain.PermBypass, domain.PermDefault, domain.PermDefault},
-		{domain.PermDefault, domain.PermPlan, domain.PermPlan},
+		{domain.PermAuto, domain.PermBypass, domain.PermAuto},
+		{domain.PermBypass, domain.PermAuto, domain.PermAuto},
+		{domain.PermAuto, domain.PermPlan, domain.PermPlan},
 	} {
 		_, there := says(t, h, cmds, viaLocal, "好的", map[string]string{"prompt": "整理值班手册", "cwd": "/work/other", "permission_mode": string(c.to)})
 		speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "去那边说一声", "cwd": "/work/desk", "permission_mode": string(c.from)}, viaLocal)
