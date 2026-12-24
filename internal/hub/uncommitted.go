@@ -132,6 +132,7 @@ func noteOnce(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session
 		case r.Files == nil && r.Change.Conflict != "":
 			u.Hold, u.Why = store.HoldBlocked, say.T("%s。", r.Change.Conflict)
 		}
+		c.Loose = c.Loose && u.Hold != "" // a turn that ends well goes on from whatever broke off before it
 	} else if repair && outcome == "done" {
 		u.Why = say.T("返修没有产生新改动，已停止重复检查。")
 	} else if was != nil && !slices.Equal(u.Files, was.Files) {
@@ -331,7 +332,7 @@ func recheckWord(c store.MissionControl) string {
 // isRecheck knows them.
 func isRecheck(c store.MissionControl, text string) bool {
 	text = strings.TrimRight(strings.TrimSpace(text), "。！!.")
-	return c.Uncommitted.Open() && c.Uncommitted.Hold != "" && (say.Is(text, checkAndCommit) || say.Is(text, checkAgain))
+	return c.Held() && (say.Is(text, checkAndCommit) || say.Is(text, checkAgain))
 }
 
 // then puts one sentence after another, with a space where the language has one.
@@ -509,11 +510,11 @@ func lookAgain(ctx context.Context, h *Hub, mid domain.MissionID, c store.Missio
 	if err != nil {
 		return false
 	}
-	gone, made := "", false
+	gone, made, half := "", false, c.Loose
 	c.Blind = nil
 	c.Heard(turn.ID)
 	if got.Change != nil {
-		c.Loose = len(c.Unseen) > 0
+		c.Loose = half && len(c.Unseen) > 0
 		made, gone = c.See(node, got.ProjectReport)
 		reviewRepair(ctx, h, mid, turn.ID)
 	}
@@ -533,11 +534,14 @@ func lookAgain(ctx context.Context, h *Hub, mid domain.MissionID, c store.Missio
 			u.Threads = append(u.Threads, turn.ThreadID)
 		}
 		u.Revision = m.CurrentRevisionNo
+	}
+	more := was == nil || !slices.Equal(u.Files, was.Files)
+	if made && half {
 		keepBack(u, store.HoldHalf)
-	} else if was != nil && !slices.Equal(u.Files, was.Files) {
+	} else if more {
 		keepBack(u, u.Hold)
 	}
-	if was == nil || was.Hold != "" || u.Hold != "" || was.Look || c.Job == nil || u.Change.After != was.Change.After { // otherwise the check that is running is of just that
+	if more || was.Hold != "" || u.Hold != "" || was.Look || c.Job == nil || u.Change.After != was.Change.After { // otherwise the check that is running is of just that
 		h.checkNext(ctx, mid, &c, project)
 	} else if c.Phase == "working" { // by a turn that is no more
 		c.Rest(now, now.Add(stallInterval))
@@ -643,7 +647,7 @@ func checkNow(ctx context.Context, h *Hub, mid domain.MissionID, c store.Mission
 	if !u.Open() {
 		return "", say.Errorf("没有等着检查的改动")
 	}
-	if u.Hold == "" {
+	if !c.Held() {
 		return say.T("已经在检查了，结果出来会告诉你。"), nil
 	}
 	m, _, err := h.store.GetMission(ctx, mid)
@@ -687,18 +691,18 @@ func checkNow(ctx context.Context, h *Hub, mid domain.MissionID, c store.Mission
 // goal, or one that was made there while the goal waits for something. If there
 // are both, it is the one he heard of last.
 func heldIn(ctx context.Context, h *Hub, tid domain.ThreadID) (domain.MissionID, store.MissionControl, error) {
-	return changeFrom(ctx, h, tid, func(u *store.Uncommitted) bool { return u.Hold != "" })
+	return changeFrom(ctx, h, tid, store.MissionControl.Held)
 }
 
 // beingChecked is the one that nothing holds.
 func beingChecked(ctx context.Context, h *Hub, tid domain.ThreadID) (domain.MissionID, store.MissionControl, error) {
-	return changeFrom(ctx, h, tid, func(u *store.Uncommitted) bool { return u.Hold == "" })
+	return changeFrom(ctx, h, tid, func(c store.MissionControl) bool { return c.Uncommitted.Hold == "" })
 }
 
-func changeFrom(ctx context.Context, h *Hub, tid domain.ThreadID, which func(*store.Uncommitted) bool) (own domain.MissionID, found store.MissionControl, err error) {
+func changeFrom(ctx context.Context, h *Hub, tid domain.ThreadID, which func(store.MissionControl) bool) (own domain.MissionID, found store.MissionControl, err error) {
 	all, err := h.store.Controls(ctx)
 	for mid, c := range all {
-		if u := c.Uncommitted; u.Open() && which(u) && (c.Thread == tid || slices.Contains(u.Threads, tid)) && c.Generation > found.Generation {
+		if u := c.Uncommitted; u.Open() && which(c) && (c.Thread == tid || slices.Contains(u.Threads, tid)) && c.Generation > found.Generation {
 			own, found = mid, c
 		}
 	}

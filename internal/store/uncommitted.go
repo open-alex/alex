@@ -175,7 +175,9 @@ func (c *MissionControl) See(node domain.NodeID, r protocol.ProjectReport) (made
 	next.Later = without(within(union(was.Later, later), next.Ask), f.Taken)
 	next.Marks = map[string]string{}
 	for _, name := range union(next.Files, next.Agreed) {
-		next.Marks[name] = f.LeftAs[name]
+		if next.Marks[name] = f.LeftAs[name]; len(c.Unseen) > 0 && was.Marks[name] != "" {
+			next.Marks[name] = was.Marks[name] // from before the turn that is still to be told of
+		}
 	}
 	if next.Hold == HoldAsk && !slices.Equal(next.Ask, was.Ask) {
 		next.Why = "" // that was about other files
@@ -218,6 +220,12 @@ func (c *MissionControl) seeTrees(node domain.NodeID, ch protocol.ProjectChange,
 	next.Node, next.Change, next.Files, next.Unnamed, next.Ask, next.Agreed = node, ch, nil, true, nil, nil
 	c.Uncommitted, c.Gone = &next, nil
 	return true, ""
+}
+
+// Held tells whether the files stay unchecked until the owner says something, or until
+// their device can tell again what they are.
+func (c MissionControl) Held() bool {
+	return c.Uncommitted.Open() && (c.Uncommitted.Hold != "" || c.Blind != nil)
 }
 
 // Mixed tells whether something would be committed that takes the owner's word.

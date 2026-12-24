@@ -393,7 +393,9 @@ func TestOnlyOneJobPerNodeDuringSelfUpgrade(t *testing.T) {
 	add("integrate", "a", "integrate", "job_c")
 	add("release", "a", "release", "job_d")
 	add("other", "b", "check", "job_c")
-	for _, want := range []domain.MissionID{"release", "integrate", "early", "late"} {
+	add("changed", "a", "integrate", "job_0")
+	all["changed"].Uncommitted.Look = true // nothing goes on there until the device has told what lies there now
+	for _, want := range []domain.MissionID{"release", "integrate", "early", "late", "changed"} {
 		for i := 0; i < 24; i++ {
 			got := firstProjectJobs(all)
 			if len(got) != 2 || got["a"] != want || got["b"] != "other" {

@@ -427,7 +427,7 @@ func showUncommitted(ctx context.Context, h *Hub, c store.MissionControl, r *Pro
 		return
 	}
 	r.Files = u.Files
-	if u.Hold != "" {
+	if c.Held() {
 		r.Recheck = say.T(recheckWord(c))
 		return
 	}

@@ -38,6 +38,7 @@ type world struct {
 	made  map[string]bool            // changed by a turn, and since then neither committed nor put back
 	left  map[string]bool            // of these, the ones he said to leave as they are
 	lets  map[string]bool            // he has said that these may be committed, whoever wrote them
+	his   map[string]bool            // written by himself at some time
 	stops map[*aTurn]bool            // turns he has stopped
 	owed  []atEnd                    // told of when the device is back
 }
@@ -49,7 +50,7 @@ type atEnd struct {
 }
 
 func newWorld(t *testing.T, seed uint64) *world {
-	return &world{site: newSite(t), rnd: rand.New(rand.NewPCG(seed, 1)), made: map[string]bool{}, left: map[string]bool{}, lets: map[string]bool{}, taken: map[string]domain.ThreadID{}, stops: map[*aTurn]bool{}}
+	return &world{site: newSite(t), rnd: rand.New(rand.NewPCG(seed, 1)), made: map[string]bool{}, left: map[string]bool{}, lets: map[string]bool{}, his: map[string]bool{}, taken: map[string]domain.ThreadID{}, stops: map[*aTurn]bool{}}
 }
 
 func (w *world) note(format string, args ...any) {
@@ -189,6 +190,9 @@ func (w *world) look() {
 			u := c.Uncommitted
 			if len(c.Unseen) > 0 {
 				known = true
+			}
+			if u != nil && len(w.goals) == 1 && slices.Contains(u.Later, f) && !w.his[f] {
+				w.fail("%s 只有这件事写过，却说又被改过", f)
 			}
 			if !u.Open() || !u.Unnamed && !slices.Contains(u.Files, f) {
 				continue
@@ -728,15 +732,18 @@ func (w *world) outside() {
 		w.note("本人改了别的文件")
 		w.n++
 		w.edit("notes.md", fmt.Sprint(w.n))
+		w.his["notes.md"] = true
 	case 2:
 		w.note("本人也改了 login.go")
 		w.n++
 		w.edit("login.go", fmt.Sprint(w.n))
+		w.his["login.go"] = true
 	default:
 		if all := w.site.left(); len(all) > 0 {
 			f := w.one(all...)
 			w.note("本人把 %s 改回去了", f)
 			w.edit(f, w.committed[f])
+			w.his[f] = true
 		}
 	}
 	w.settle()

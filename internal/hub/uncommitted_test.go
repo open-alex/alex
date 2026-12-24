@@ -143,6 +143,35 @@ func TestTwoTurnsThatNobodyToldOf(t *testing.T) {
 	s.refuses(mid, "login.go、title.go")
 }
 
+// What such a turn wrote was not somebody else, though the one after it, in another
+// conversation, finds the file different from how it was last seen.
+func TestAnUnheardTurnIsNotSomebodyElse(t *testing.T) {
+	s := newSite(t)
+	tid, mid := underCheck(s)
+	s.checks("review")
+	s.settle()
+	other := atHome(t, s.h, "登录页还差什么", nil).ThreadID
+	s.settle()
+	s.ends(s.running(), "done")
+	if code, body := s.onPage(mid, "threads", map[string]any{"thread_id": other}); code != 200 {
+		t.Fatalf("%d %s", code, body)
+	}
+	s.checks("")
+	turn := s.turn(tid, "接着做")
+	s.edit("login.go", "3")
+	s.stuck, s.mute = true, true
+	s.ends(turn, "done")
+	turn = s.turn(other, "标题也改短")
+	s.edit("title.go", "短")
+	s.ends(turn, "done")
+	s.clears()
+	if u := s.control(mid).Uncommitted; !slices.Equal(u.Files, []string{"login.go", "title.go"}) || len(u.Ask) > 0 {
+		t.Fatalf("%+v", u)
+	}
+	s.wants(mid, "正在做", "checking", "正在独立检查") // for that one went well, so there is nothing left half done
+	s.passes(mid)
+}
+
 // A device that starts again in the middle of a turn comes back without it, and
 // never says how it ended. What it had changed by then is still there.
 func TestATurnTheDeviceLost(t *testing.T) {
@@ -1218,7 +1247,10 @@ func TestACheckoutTheDeviceCannotMakeOut(t *testing.T) {
 			if n := strings.Count(strings.Join(told, ""), why); n != 1 {
 				t.Errorf("对话里说了 %d 次：%q", n, told)
 			}
-			s.clears()
+			s.mu.Lock()
+			s.dark = ""
+			s.mu.Unlock()
+			s.ticks(11 * time.Minute) // which is as long as he ever has to wait
 			if state == "停着时本人改了" {
 				s.wants(mid, "待开始", "idle", "不是 Alex 提交的")
 				return
@@ -1229,6 +1261,39 @@ func TestACheckoutTheDeviceCannotMakeOut(t *testing.T) {
 			}
 			s.wants(mid, "正在做", "checking", "正在独立检查")
 			s.passes(mid)
+		})
+	}
+}
+
+// Nor does he have to wait at all once he says something in the conversation, or
+// something else happens there.
+func TestTheDeviceIsAskedAgainRightAway(t *testing.T) {
+	for name, then := range map[string]func(s *site, tid domain.ThreadID){
+		"检查并提交": func(s *site, tid domain.ThreadID) { s.says(tid, "检查并提交", nil) },
+		"接着做": func(s *site, tid domain.ThreadID) {
+			turn := s.turn(tid, "接着做")
+			s.edit("login.go", "4")
+			s.ends(turn, "done")
+		},
+		"又丢了一轮": func(s *site, tid domain.ThreadID) { s.loses(s.turn(tid, "接着做")) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newSite(t)
+			tid, mid := underCheck(s)
+			s.checks("review")
+			s.settle()
+			s.checks("")
+			s.dark = "Permission denied"
+			s.edit("title.go", "本人写的")
+			s.says(tid, "检查并提交", nil)
+			s.ticks(24 * time.Hour)
+			if it := s.wants(mid, "等你", "review", "Permission denied"); it.Recheck != "检查并提交" {
+				t.Errorf("按钮是 %q", it.Recheck)
+			}
+			s.dark = ""
+			then(s, tid)
+			s.wants(mid, "正在做", "checking", "正在独立检查")
 		})
 	}
 }
