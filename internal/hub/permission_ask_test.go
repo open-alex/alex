@@ -42,7 +42,7 @@ func TestAskPassesOverWhoWouldNotAsk(t *testing.T) {
 			t.Run(name+" "+tier, func(t *testing.T) {
 				h, mac, _ := feishuDesk(t)
 				onlyThese(t, h, domain.HarnessAgy, domain.HarnessCC)
-				settle(t, h, tier)
+				inSettings(t, h, tier)
 				say(t, h)
 				if cmd := mac.dispatched(1); cmd.Harness != want || string(cmd.PermissionMode) != tier {
 					t.Fatalf("%s works in %s, want %s", cmd.Harness, cmd.PermissionMode, want)
@@ -55,7 +55,7 @@ func TestAskPassesOverWhoWouldNotAsk(t *testing.T) {
 	for tier, want := range map[string]domain.HarnessKind{"default": domain.HarnessFake, "auto": domain.HarnessAgy} {
 		t.Run("no tier at all, "+tier, func(t *testing.T) {
 			h := newTestHub(t)
-			settle(t, h, tier)
+			inSettings(t, h, tier)
 			mac := newStopDevice(t, h, "mac", runs(domain.HarnessAgy, domain.HarnessFake))
 			if _, err := h.Send(t.Context(), SendRequest{Channel: "web", ExternalChatID: "main", Prompt: "整理值班手册"}); err != nil {
 				t.Fatal(err)
@@ -67,7 +67,7 @@ func TestAskPassesOverWhoWouldNotAsk(t *testing.T) {
 	}
 	t.Run("no tier at all, on the other device", func(t *testing.T) {
 		h := newTestHub(t)
-		settle(t, h, "default")
+		inSettings(t, h, "default")
 		mac, mini := newStopDevice(t, h, "mac", runs(domain.HarnessAgy)), newStopDevice(t, h, "mini", runs(domain.HarnessFake))
 		for n := 1; n <= 2; n++ {
 			if _, err := h.Send(t.Context(), SendRequest{Channel: "web", ExternalChatID: "main", Prompt: "整理值班手册"}); err != nil {
@@ -84,7 +84,7 @@ func TestAskPassesOverWhoWouldNotAsk(t *testing.T) {
 func TestAskDoesNotFallBackToWhoWouldNotAsk(t *testing.T) {
 	h, mac, mock := feishuDesk(t)
 	onlyThese(t, h, domain.HarnessCC, domain.HarnessAgy)
-	settle(t, h, "default")
+	inSettings(t, h, "default")
 	res := chat(t, h, "起草发布说明", map[string]string{"harness": "", "tier": "workhorse"})
 	first := mac.dispatched(1)
 	mac.event(first.SessionID, protocol.EventSessionError, ending(first, map[string]any{"error_class": domain.ErrQuotaExhaust, "message": "limit", "resets_at": time.Now().Add(time.Hour).Unix()}))
@@ -109,7 +109,7 @@ func TestAskWithNobodyLeftSaysWhy(t *testing.T) {
 	const why = "现在没有别的执行器能用。Antigravity 动手之前不会问你，所以选「询问」时不交给它。换一个执行器，或者在网页上换一档权限再发"
 	h, mac, mock := feishuDesk(t)
 	onlyThese(t, h, domain.HarnessAgy)
-	settle(t, h, "default")
+	inSettings(t, h, "default")
 	send := func(path string, body map[string]string, want string) {
 		t.Helper()
 		body["prompt"] = "整理值班手册"
@@ -226,7 +226,7 @@ func TestAMissionSaysThatNobodyWouldAsk(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := newTestHub(t)
-			settle(t, h, "default")
+			inSettings(t, h, "default")
 			onlyThese(t, h, tc.list...)
 			mac, mini := newStopDevice(t, h, "mac", runs(domain.HarnessAgy)), newStopDevice(t, h, "mini", runs(domain.HarnessCC))
 			mini.drop()

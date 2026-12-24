@@ -30,7 +30,7 @@ func TestFeishuSaysWhichTierIsInEffect(t *testing.T) {
 			h.nodes.DisconnectNode("nod_mac")
 			mini := newStopDevice(t, h, "mini", runs(tc.harness))
 			onlyThese(t, h, tc.harness)
-			settle(t, h, tc.tier)
+			inSettings(t, h, tc.tier)
 			res := tellFeishu(t, h, "om_1", "整理值班手册")
 			cmd := mini.dispatched(1)
 			tc.started["command_id"], tc.started["cli_session_ref"] = cmd.CommandID, "native"

@@ -92,11 +92,13 @@ func TestSentenceReachesTheTurnThatRuns(t *testing.T) {
 func TestNoGuessLeadsToFullAccess(t *testing.T) {
 	h, mac := ownerDesk(t)
 	d := sorted(t, h)
-	chat(t, h, "整理值班手册", map[string]string{"harness": "cc", "permission_mode": "bypass"})
+	free := chat(t, h, "整理值班手册", map[string]string{"harness": "cc"})
 	mac.rest(1)
+	tell(t, h, free.ThreadID, "放开做", map[string]any{"permission_mode": "bypass"})
+	mac.rest(2)
 	d.says(decide.Say, "整理值班手册", 0.95)
 	res := atHome(t, h, "把旧的都删了", nil)
-	wantTurn(t, mac.dispatched(2), "把旧的都删了", domain.PermAuto)
+	wantTurn(t, mac.dispatched(3), "把旧的都删了", domain.PermAuto)
 	const line = "这一轮按「自动」执行，这条对话仍是「完全放开」。"
 	if v := openThread(t, h, res.ThreadID); !strings.Contains(v.said(), "system: "+line) || !strings.Contains(res.Notice, line) {
 		t.Errorf("nothing says so: %q\n%s", res.Notice, v.said())

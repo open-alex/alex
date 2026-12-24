@@ -49,7 +49,7 @@ func TestWhatIsSaidRightAfterAnotherTierWasPicked(t *testing.T) {
 	for _, tc := range []struct{ was, picked string }{{"auto", "default"}, {"default", "auto"}, {"auto", "bypass"}} {
 		t.Run(tc.was+" to "+tc.picked, func(t *testing.T) {
 			h, mac := ownerDesk(t)
-			settle(t, h, tc.was)
+			inSettings(t, h, tc.was)
 			res, first := firstTurn(t, h, mac)
 			tell(t, h, res.ThreadID, "换一档接着做", map[string]any{"permission_mode": tc.picked})
 			wantTier(t, h, res.ThreadID, tc.picked) // from this moment, not only once it runs
@@ -75,7 +75,7 @@ func TestWhatIsSaidRightAfterAnotherTierWasPicked(t *testing.T) {
 // brought its own keeps to that one, and does not turn the conversation back.
 func TestWhatWaitsRunsInTheTierOfItsMoment(t *testing.T) {
 	h, mac := ownerDesk(t)
-	settle(t, h, "default")
+	inSettings(t, h, "default")
 	res, first := firstTurn(t, h, mac)
 	tell(t, h, res.ThreadID, "顺便把标题改短", nil)
 	tell(t, h, res.ThreadID, "再加一节交接", map[string]any{"permission_mode": "auto"})
@@ -97,7 +97,7 @@ func TestWhatWaitsRunsInTheTierOfItsMoment(t *testing.T) {
 // conversation stays in the one picked since.
 func TestAChangeOfHandsLeavesThePickedTier(t *testing.T) {
 	h, mac := ownerDesk(t)
-	settle(t, h, "default")
+	inSettings(t, h, "default")
 	onlyThese(t, h, domain.HarnessCC, domain.HarnessFake)
 	res := chat(t, h, "整理值班手册", map[string]string{"tier": "workhorse"})
 	first := mac.dispatched(1)
@@ -149,7 +149,7 @@ func TestWhatGoesOutLaterGoesByWhatIsAllowedThen(t *testing.T) {
 	for was, now := range map[string]string{"auto": "default", "default": "auto"} {
 		t.Run("turned away by a busy device, then "+now, func(t *testing.T) {
 			h, mac := ownerDesk(t)
-			settle(t, h, was)
+			inSettings(t, h, was)
 			res, first := firstTurn(t, h, mac)
 			turnedAway(t.Context(), h, first.CommandID, &protocol.WireError{Code: protocol.CodeBusy, Message: "session busy or node stopping"})
 			wantWaiting(t, h, res.ThreadID, "held", "", "整理值班手册")
@@ -184,7 +184,7 @@ func TestOnlyWhatTheOwnerPicksTurnsAConversation(t *testing.T) {
 // If the tier of a conversation cannot be read, Alex asks first.
 func TestATierThatCannotBeReadAsksFirst(t *testing.T) {
 	h, mac := ownerDesk(t)
-	settle(t, h, "bypass")
+	inSettings(t, h, "bypass")
 	res := chat(t, h, "整理值班手册", map[string]string{"harness": "cc"})
 	mac.done(mac.dispatched(1))
 	wantTier(t, h, res.ThreadID, "bypass")
@@ -225,10 +225,10 @@ func TestAProgramGetsNoMoreRoomByNamingAConversation(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			for _, tier := range []string{"auto", "bypass"} {
 				h, mac := ownerDesk(t)
-				settle(t, h, "default")
+				inSettings(t, h, "default")
 				res := chat(t, h, "整理值班手册", map[string]string{"harness": "cc"})
 				mac.done(mac.dispatched(1))
-				settle(t, h, tier) // what a new conversation gets, so that nothing looks too wide before it is sorted
+				inSettings(t, h, tier) // what a new conversation gets, so that nothing looks too wide before it is sorted
 				send := func(path string, body map[string]any) *httptest.ResponseRecorder {
 					body["permission_mode"] = tier
 					return webCall(t, h, "POST", path, body, via)
@@ -257,9 +257,9 @@ func TestAProgramGetsNoMoreRoomByNamingAConversation(t *testing.T) {
 // The same for a sentence that waits its turn there.
 func TestAProgramGetsNoMoreRoomByWaiting(t *testing.T) {
 	h, mac := ownerDesk(t)
-	settle(t, h, "default")
+	inSettings(t, h, "default")
 	res, _ := firstTurn(t, h, mac)
-	settle(t, h, "bypass")
+	inSettings(t, h, "bypass")
 	if w := webCall(t, h, "POST", "/api/v1/intake/send", map[string]any{"prompt": string(res.ThreadID) + " 把旧的都删了", "permission_mode": "bypass"}, notThePage); w.Code != http.StatusBadRequest {
 		t.Errorf("%d %s", w.Code, w.Body)
 	}
@@ -277,7 +277,7 @@ func TestAMovedSentenceBeginsByTheSettings(t *testing.T) {
 			d := sorted(t, h)
 			a := chat(t, h, "整理值班手册", map[string]string{"harness": "cc"})
 			mac.rest(1)
-			settle(t, h, tier)
+			inSettings(t, h, tier)
 			d.says(decide.Say, "整理值班手册", 0.9)
 			sayOnWeb(viaLocal)(t, h, "", "把旧的都删了")
 			wrong := mac.dispatched(2)

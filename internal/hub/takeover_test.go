@@ -613,7 +613,8 @@ func TestCodexTakesOverUnderTheSamePermission(t *testing.T) {
 				t.Fatalf("%s took over under %s", took.Harness, took.PermissionMode)
 			}
 			mac.done(took)
-			if next := mac.dispatched(3); next.UserPrompt != "顺便把标题改短" || next.SessionID != took.SessionID || string(next.PermissionMode) != mode {
+			stays := string(lesser(domain.PermissionMode(mode), domain.PermAuto)) // full access was for the sentence it began with
+			if next := mac.dispatched(3); next.UserPrompt != "顺便把标题改短" || (next.SessionID == took.SessionID) != (stays == mode) || string(next.PermissionMode) != stays {
 				t.Fatalf("%q under %s, in the same session: %v", next.UserPrompt, next.PermissionMode, next.SessionID == took.SessionID)
 			}
 		})

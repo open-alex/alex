@@ -306,7 +306,7 @@ func TestATierGoesWithTheSentenceItWasPickedFor(t *testing.T) {
 	for name, stays := range map[string]domain.PermissionMode{"home": domain.PermDefault, "conversation": domain.PermBypass} {
 		t.Run(name, func(t *testing.T) {
 			w := newTierDesk(t)
-			settle(t, w.h, "default")
+			inSettings(t, w.h, "default")
 			id, title := w.conversation(domain.PermDefault)
 			cmd := w.runs(id)
 			if name == "home" {
@@ -452,7 +452,7 @@ func TestATierGoesAlongEveryTimeASentenceIsMoved(t *testing.T) {
 func TestSettingsThatCannotBeReadAskFirst(t *testing.T) {
 	for _, broken := range []string{`{"default_permission":"bypass"`, `{"default_permission":7}`, `[]`} {
 		w := newTierDesk(t)
-		settle(t, w.h, "bypass")
+		inSettings(t, w.h, "bypass")
 		if err := w.h.store.SetSystemState(t.Context(), runtimeConfigKey, broken); err != nil {
 			t.Fatal(err)
 		}
@@ -463,7 +463,7 @@ func TestSettingsThatCannotBeReadAskFirst(t *testing.T) {
 		}
 	}
 	h, _ := ownerDesk(t)
-	settle(t, h, "bypass")
+	inSettings(t, h, "bypass")
 	if _, err := h.store.Writer().ExecContext(t.Context(), "ALTER TABLE system_state RENAME TO lost"); err != nil {
 		t.Fatal(err)
 	}
@@ -499,7 +499,7 @@ func TestAnOldClaudeDoesNotTakeOver(t *testing.T) {
 			h := newTestHub(t)
 			mac := newStopDevice(t, h, "mac", runs(domain.HarnessCodex, domain.HarnessCC), func(d *stopDevice, _ *domain.Node) { d.silent = true })
 			onlyThese(t, h, domain.HarnessCodex, domain.HarnessCC)
-			settle(t, h, string(mode))
+			inSettings(t, h, string(mode))
 			res := chat(t, h, lostWords, map[string]string{"harness": "", "tier": "workhorse"})
 			first := mac.dispatched(1)
 			mac.event(first.SessionID, protocol.EventSessionError, ending(first, map[string]any{"error_class": domain.ErrRateLimit, "message": "429"}))
@@ -522,13 +522,15 @@ func TestFeishuSaysThatATurnHasItsOwnTier(t *testing.T) {
 	h, mac, mock := feishuDesk(t)
 	onlyThese(t, h, domain.HarnessCC)
 	d := sorted(t, h)
-	free := chat(t, h, "整理值班手册", map[string]string{"harness": "cc", "permission_mode": "bypass"})
+	free := chat(t, h, "整理值班手册", map[string]string{"harness": "cc"})
 	mac.done(mac.dispatched(1))
+	tell(t, h, free.ThreadID, "放开做", map[string]any{"permission_mode": "bypass"})
+	mac.done(mac.dispatched(2))
 	d.says(decide.Say, "整理值班手册", 0.95)
 	if res := tellFeishu(t, h, "om_1", lostWords); res.ThreadID != free.ThreadID {
 		t.Fatalf("%+v", res)
 	}
-	wantTurn(t, mac.dispatched(2), lostWords, domain.PermAuto)
+	wantTurn(t, mac.dispatched(3), lostWords, domain.PermAuto)
 	waitForCondition(t, 5*time.Second, func() bool {
 		return strings.Contains(mock.under("om_1"), "这一轮按「自动」执行，这条对话仍是「完全放开」。")
 	}, "the card to say so")
@@ -555,7 +557,7 @@ func TestTheLineAboutATierStandsOnce(t *testing.T) {
 	second := w.next()
 	lines(auto)
 	turnedAway(t.Context(), w.h, second.CommandID, &protocol.WireError{Code: protocol.CodeBusy, Message: "busy"})
-	settle(t, w.h, "default")
+	inSettings(t, w.h, "default")
 	flushAll(t, w.h)
 	wantTurn(t, w.next(), lostWords, domain.PermDefault)
 	lines(ask)
@@ -567,7 +569,7 @@ func TestAStepThatWaitsBeginsWithLess(t *testing.T) {
 	for name, kind := range map[string]domain.HarnessKind{"by somebody who asks": domain.HarnessCC, "by somebody who would not": domain.HarnessAgy} {
 		t.Run(name, func(t *testing.T) {
 			w := newTierDesk(t)
-			settle(t, w.h, "bypass")
+			inSettings(t, w.h, "bypass")
 			other, _ := w.conversation(domain.PermAuto)
 			w.h.slots.SetCaps(map[domain.NodeID]int{w.mac.id: 1})
 			busy := w.runs(other)
@@ -586,7 +588,7 @@ func TestAStepThatWaitsBeginsWithLess(t *testing.T) {
 			if err != nil || !res.Queued {
 				t.Fatalf("%+v %v", res, err)
 			}
-			settle(t, w.h, "default")
+			inSettings(t, w.h, "default")
 			w.mac.done(busy)
 			if kind == domain.HarnessCC {
 				if cmd := w.next(); !strings.Contains(cmd.UserPrompt, lostWords) || cmd.PermissionMode != domain.PermDefault {
@@ -611,7 +613,7 @@ func TestAStepThatWaitsBeginsWithLess(t *testing.T) {
 // conversation, so that the settings hold for it.
 func TestWhatWaitedForRoomDuringARestartDoesNotBeginWithMore(t *testing.T) {
 	w := newTierDesk(t)
-	settle(t, w.h, "bypass")
+	inSettings(t, w.h, "bypass")
 	id, title := w.conversation(domain.PermBypass)
 	other, _ := w.conversation(domain.PermAuto)
 	w.h.slots.SetCaps(map[domain.NodeID]int{w.mac.id: 1})
@@ -620,7 +622,7 @@ func TestWhatWaitedForRoomDuringARestartDoesNotBeginWithMore(t *testing.T) {
 	if res := w.home(lostWords, noChoice); !res.Queued || res.ThreadID != id {
 		t.Fatalf("%+v", res)
 	}
-	settle(t, w.h, "default")
+	inSettings(t, w.h, "default")
 	w.h = rebootHub(t, w.h, w.mac, busy.SessionID)
 	w.mac.done(busy)
 	waitForCondition(t, 3*time.Second, func() bool {

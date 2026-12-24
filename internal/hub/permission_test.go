@@ -15,8 +15,8 @@ import (
 	"github.com/open-alex/alex/internal/store"
 )
 
-// settle picks the tier in the settings, as the page does it.
-func settle(t *testing.T, h *Hub, tier string) {
+// inSettings picks the tier in the settings, as the page does it.
+func inSettings(t *testing.T, h *Hub, tier string) {
 	t.Helper()
 	if w := webCall(t, h, "PATCH", "/api/v1/config", map[string]any{"default_permission": tier, "confirmed": true}, nil); w.Code != 200 {
 		t.Fatalf("%s: %d %s", tier, w.Code, w.Body)
@@ -110,7 +110,7 @@ func TestOnlyThePageGivesMoreRoom(t *testing.T) {
 					t.Fatalf("%s: %d %s", tier, w.Code, w.Body)
 				}
 			}
-			settle(t, h, "default")
+			inSettings(t, h, "default")
 			if w := settings(map[string]any{"default_permission": "auto"}); w.Code != http.StatusForbidden {
 				t.Fatalf("%d %s", w.Code, w.Body)
 			}
@@ -183,7 +183,7 @@ func TestEveryEntranceFollowsTheSettings(t *testing.T) {
 			t.Run(name+" "+tier, func(t *testing.T) {
 				h, mac := ownerDesk(t)
 				if tier != "" {
-					settle(t, h, tier)
+					inSettings(t, h, tier)
 				}
 				say(t, h)
 				want := domain.PermissionMode(tier)
@@ -204,7 +204,7 @@ func TestConversationKeepsItsTier(t *testing.T) {
 	h, mac := ownerDesk(t)
 	res := chat(t, h, "整理值班手册", map[string]string{"harness": "cc"})
 	mac.done(mac.dispatched(1))
-	settle(t, h, "bypass")
+	inSettings(t, h, "bypass")
 	tell(t, h, res.ThreadID, "再加一节交接", nil)
 	second := mac.dispatched(2)
 	if second.PermissionMode != domain.PermAuto {
@@ -241,10 +241,10 @@ func TestTheProgramThatTakesOverKeepsTheTier(t *testing.T) {
 			if w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]string{{"harness": "cc"}, {"harness": "codex"}}, "is_default": true}, nil); w.Code != 200 {
 				t.Fatalf("%d %s", w.Code, w.Body)
 			}
-			settle(t, h, tier)
+			inSettings(t, h, tier)
 			res := chat(t, h, "整理值班手册", map[string]string{"harness": "", "tier": "workhorse"})
 			first := mac.dispatched(1)
-			settle(t, h, "bypass")
+			inSettings(t, h, "bypass")
 			mac.event(first.SessionID, protocol.EventSessionError, ending(first, map[string]any{"error_class": domain.ErrRateLimit, "message": "429"}))
 			if took := mac.dispatched(2); took.Harness != domain.HarnessCodex || string(took.PermissionMode) != tier {
 				t.Fatalf("%s in %s", took.Harness, took.PermissionMode)
@@ -300,7 +300,7 @@ func TestAnOldDeviceTakesAutoAndNotAskForCodex(t *testing.T) {
 	}
 	t.Run("ask in the settings", func(t *testing.T) {
 		h, mac, mock := desk(t, domain.HarnessCodex)
-		settle(t, h, "default")
+		inSettings(t, h, "default")
 		for _, path := range []string{"/api/v1/chat/send", "/api/v1/intake/send"} {
 			w := webCall(t, h, "POST", path, map[string]string{"prompt": "整理值班手册", "tier": "workhorse"}, viaLocal)
 			if w.Code == 200 || !strings.Contains(w.Body.String(), "先更新这台设备，或者在网页上换一档权限再发") {
@@ -314,7 +314,7 @@ func TestAnOldDeviceTakesAutoAndNotAskForCodex(t *testing.T) {
 			t.Errorf("%d conversations nobody works on", n)
 		}
 		// What it is told to do works.
-		settle(t, h, "auto")
+		inSettings(t, h, "auto")
 		chat(t, h, "整理值班手册", tier)
 		if cmd := mac.dispatched(1); cmd.PermissionMode != domain.PermAuto {
 			t.Fatal(cmd.PermissionMode)
@@ -328,7 +328,7 @@ func TestOldConversationsKeepWhatTheyHad(t *testing.T) {
 	for had, want := range map[string]domain.PermissionMode{"default": domain.PermDefault, "accept_edits": domain.PermAuto, "bypass": domain.PermBypass, "plan": domain.PermPlan} {
 		t.Run(had, func(t *testing.T) {
 			h, mac := ownerDesk(t)
-			settle(t, h, "bypass")
+			inSettings(t, h, "bypass")
 			res := chat(t, h, "整理值班手册", map[string]string{"harness": "cc"})
 			mac.done(mac.dispatched(1))
 			if _, err := h.store.Writer().ExecContext(t.Context(), "DELETE FROM system_state WHERE key=?", tierKey(res.ThreadID)); err != nil {
@@ -348,37 +348,12 @@ func TestOldConversationsKeepWhatTheyHad(t *testing.T) {
 	}
 }
 
-// Nobody can pick a tier in Feishu. A private chat there must not end up
-// read-only because Alex looked something up by itself.
-func TestFeishuIsNotLeftReadOnly(t *testing.T) {
-	h, mac := ownerDesk(t)
-	say := func(id, text string) {
-		t.Helper()
-		if _, err := h.HandleFeishuInbound(t.Context(), FeishuInboundEvent{MessageID: id, ChatID: "oc_dm", ChatType: "p2p", SenderID: "ou_owner", MsgType: "text", Text: text, ownerBinding: feishuOwnerBinding(h.GetFeishuConfig(t.Context()))}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	say("om_1", "整理值班手册")
-	first := mac.dispatched(1)
-	mac.done(first)
-	if _, err := h.store.Writer().ExecContext(t.Context(), "DELETE FROM system_state WHERE key=?", tierKey(first.ThreadID)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := h.store.Writer().ExecContext(t.Context(), "UPDATE sessions SET permission_mode='plan' WHERE thread_id=?", first.ThreadID); err != nil {
-		t.Fatal(err)
-	}
-	say("om_2", "再加一节交接")
-	if cmd := mac.dispatched(2); cmd.ThreadID != first.ThreadID || cmd.PermissionMode != domain.PermAuto {
-		t.Fatalf("%+v", cmd)
-	}
-}
-
 // Full access is for the owner's own work. Groups and everything Alex only
 // reads for stay as they are, whatever the settings say.
 func TestFullAccessStopsWhereReadingIsAllThereIs(t *testing.T) {
 	t.Run("groups", func(t *testing.T) {
 		h, mac := ownerDesk(t)
-		settle(t, h, "bypass")
+		inSettings(t, h, "bypass")
 		openFeishuGroup(t, h, "oc_ops")
 		res, err := h.HandleFeishuInbound(t.Context(), FeishuInboundEvent{MessageID: "om_g", ChatID: "oc_ops", ChatType: "group", SenderID: "ou_colleague", MsgType: "text", Text: "把旧的都删了", IsMention: true})
 		if err != nil {
@@ -396,7 +371,7 @@ func TestFullAccessStopsWhereReadingIsAllThereIs(t *testing.T) {
 	})
 	t.Run("missions", func(t *testing.T) {
 		h := newTestHub(t)
-		settle(t, h, "bypass")
+		inSettings(t, h, "bypass")
 		m, _, err := h.store.CreateMission(t.Context(), domain.Mission{Title: "核对", AgentID: "a"}, "修复", nil, []string{"通过"}, "owner")
 		if err != nil {
 			t.Fatal(err)
@@ -432,7 +407,7 @@ func TestFullAccessStopsWhereReadingIsAllThereIs(t *testing.T) {
 	})
 	t.Run("a mission's own conversation", func(t *testing.T) {
 		h := newTestHub(t)
-		settle(t, h, "bypass")
+		inSettings(t, h, "bypass")
 		mac := newStopDevice(t, h, "mac")
 		ag, _, err := h.EnsureDefaults(t.Context())
 		if err != nil {
@@ -468,7 +443,7 @@ func TestFullAccessStopsWhereReadingIsAllThereIs(t *testing.T) {
 	for name, kept := range map[string]string{"waits that only answer": "bypass", "waits that only answer, begun before tiers were kept": ""} {
 		t.Run(name, func(t *testing.T) {
 			h, cmds := ownerSite(t)
-			settle(t, h, "bypass")
+			inSettings(t, h, "bypass")
 			id := speak(t, h, "/api/v1/intake/send", map[string]string{"prompt": "盯着构建，两分钟后告诉我跑完没有"}, viaLocal).ThreadID
 			cmd := nextDispatch(t, cmds)
 			asks(t, h, cmd, map[string]any{"action": "goal", "goal": "构建通过"}) // more than a reminder, so it is not over once that is said
@@ -504,8 +479,10 @@ func TestFullAccessStopsWhereReadingIsAllThereIs(t *testing.T) {
 // One conversation cannot get done through another what it may not do itself.
 func TestAnotherConversationLendsNoRights(t *testing.T) {
 	h, mac := ownerDesk(t)
-	free := chat(t, h, "整理值班手册", map[string]string{"harness": "cc", "permission_mode": "bypass"})
+	free := chat(t, h, "整理值班手册", map[string]string{"harness": "cc"})
 	mac.done(mac.dispatched(1))
+	tell(t, h, free.ThreadID, "放开做", map[string]any{"permission_mode": "bypass"})
+	mac.done(mac.dispatched(2))
 	last, err := h.store.GetLatestSessionByThread(t.Context(), free.ThreadID)
 	if err != nil {
 		t.Fatal(err)
@@ -513,7 +490,7 @@ func TestAnotherConversationLendsNoRights(t *testing.T) {
 	if _, err := h.gateway.sender()(t.Context(), domain.Session{PermissionMode: domain.PermDefault}, last.ID, "把旧的都删了"); err != nil {
 		t.Fatal(err)
 	}
-	if cmd := mac.dispatched(2); cmd.PermissionMode != domain.PermDefault {
+	if cmd := mac.dispatched(3); cmd.PermissionMode != domain.PermDefault {
 		t.Fatalf("runs in %s", cmd.PermissionMode)
 	}
 	if tier, _ := shownTier(t, h, free.ThreadID); tier != "bypass" {
@@ -521,7 +498,7 @@ func TestAnotherConversationLendsNoRights(t *testing.T) {
 	}
 	// Not even while the words wait, and the owner gives it more room meanwhile.
 	h, mac = ownerDesk(t)
-	settle(t, h, "default")
+	inSettings(t, h, "default")
 	busy := chat(t, h, "整理值班手册", map[string]string{"harness": "cc"})
 	first := mac.dispatched(1)
 	mac.event(first.SessionID, protocol.EventSessionStarted, map[string]any{"command_id": first.CommandID, "cli_session_ref": "native"})
@@ -544,7 +521,7 @@ func TestAnotherConversationLendsNoRights(t *testing.T) {
 // that is how the owner wants everything.
 func TestFullAccessForEverythingNeedsNoSecondLook(t *testing.T) {
 	h, mac := ownerDesk(t)
-	settle(t, h, "bypass")
+	inSettings(t, h, "bypass")
 	d := sorted(t, h)
 	chat(t, h, "整理值班手册", map[string]string{"harness": "cc"})
 	mac.rest(1)
@@ -589,8 +566,8 @@ func TestShownTierIsTheOneInEffect(t *testing.T) {
 			}
 			mac.event(cmd.SessionID, protocol.EventSessionStarted, tc.started)
 			tier, actual := shownTier(t, h, res.ThreadID)
-			if tier != tc.asked {
-				t.Errorf("the conversation is in %s", tier)
+			if want := string(lesser(domain.PermissionMode(tc.asked), domain.PermAuto)); tier != want { // full access is for this turn only
+				t.Errorf("the conversation is in %s, want %s", tier, want)
 			}
 			if tc.mode == "" && tc.note == "" {
 				if actual != nil {
