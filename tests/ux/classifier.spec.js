@@ -237,6 +237,53 @@ for (const entry of ["local", "domain"]) {
       await page.getByRole("link", { name: "已改到另一条对话" }).click();
       await expect(page).toHaveURL(right);
     });
+
+    test("更早的对话按标题或说过的话都找得到；找到很多条时一条一行，往下滚能挪到最早那条", async ({ page, request }) => {
+      await page.setViewportSize({ width: entry === "domain" ? 390 : 1440, height: 860 });
+      service = await decider({ "把日期补全": ["say", "整理值班手册"] });
+      const lead = "一项一项来，先看版本号和说明写得对不对，再看每个链接能不能打开，数字和日期都对照原稿核一遍，";
+      await say(page, "核对发布清单，" + lead + "最后把青瓦台阶那张图换掉");
+      await expect(page.getByText(/ack: 核对发布清单/)).toBeVisible();
+      const right = page.url();
+      for (let i = 1; i <= 12; i++) expect((await request.post("/api/v1/chat/send", { data: { prompt: `第 ${i} 件小事，${lead}没有别的了` } })).ok()).toBeTruthy();
+      await say(page, "整理值班手册");
+      await expect(reply(page, "整理值班手册")).toBeVisible();
+      await useDecider(request, service);
+      await say(page, "把日期补全");
+      await expect(reply(page, "把日期补全")).toBeVisible();
+      await button(page, "改到别的对话").last().click();
+      const menu = page.getByRole("dialog", { name: "这句话该去哪儿" });
+      const target = menu.getByRole("button", { name: /核对发布清单/ });
+      const others = menu.getByRole("button", { name: /件小事/ });
+      const find = menu.getByRole("textbox", { name: "按标题或说过的话找" });
+      const none = menu.getByText("没有匹配的对话");
+      await expect(menu).toHaveCSS("opacity", "1");
+      await expect(others).toHaveCount(8);
+      await expect(target).toHaveCount(0);
+      const line = (await others.first().boundingBox()).height;
+      await find.fill("发布清单");
+      await expect(target).toBeVisible();
+      await find.fill("谁也没说过");
+      await expect(none).toBeVisible();
+      // 标题只留开头，这几个字只有原话里有。
+      await find.fill("青瓦台阶");
+      await expect(target).toBeVisible();
+      await expect(target).not.toContainText("青瓦台阶");
+      await expect(others).toHaveCount(0);
+      await capture(page, "found-older");
+      await find.fill("对照原稿");
+      await expect(others).toHaveCount(12);
+      const lines = await others.evaluateAll((all) => all.map((one) => one.getBoundingClientRect().height));
+      expect(Math.min(...lines)).toBeGreaterThanOrEqual(line);
+      await expect(target).not.toBeInViewport();
+      await others.first().hover();
+      await page.mouse.wheel(0, 2000);
+      await expect(target).toBeInViewport({ ratio: 1 });
+      await capture(page, "many-older");
+      await target.click();
+      await expect(page).toHaveURL(right);
+      await expect(reply(page, "把日期补全")).toBeVisible();
+    });
   });
 }
 

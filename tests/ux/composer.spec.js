@@ -8,7 +8,7 @@ const boxes = [
   { name: "对话页", path: "/c", sendName: "发送消息" },
 ];
 const HINT = "回车发送，Shift+回车换行";
-const FAILED = "没有连上 Alex，请检查网络后再试";
+const FAILED = "没送到：刚才断开了一会儿";
 const SEND = /\/api\/v1\/(chat|intake)\/send$/;
 const box = (page) => page.locator("main textarea:visible");
 const button = (page, name) => page.getByRole("button", { name, exact: true });
@@ -114,6 +114,8 @@ for (const { name, path, sendName } of boxes) {
     await page.route(SEND, (r) => { held = r; }, { times: 1 });
     await box(page).press("Enter");
     await expect.poll(() => Boolean(held)).toBe(true);
+    // 字已经在路上，框是空的，没有什么能再发一遍。
+    await expect(box(page)).toHaveValue("");
     await expect(button(page, sendName)).toBeDisabled();
     await box(page).press("Enter");
     await held.continue();
@@ -161,9 +163,9 @@ for (const { name, path, sendName } of boxes) {
     await box(page).press("Enter");
     await expect.poll(() => Boolean(arrived)).toBe(true);
     expect((await arrived).ok()).toBe(true);
-    // Until they have their answer, words said on the home page stand above the box.
-    if (path === "/") await expect(page.locator("[data-sending]")).toContainText("别弄丢我");
-    else await expect(box(page)).toHaveValue("别弄丢我");
+    // Until they have their answer, the words stand above the box.
+    await expect(page.locator("[data-sending]")).toContainText("别弄丢我");
+    await expect(box(page)).toHaveValue("");
     await page.reload();
     await expect(box(page)).toBeEnabled();
     await expect(box(page)).toHaveValue("");
@@ -267,7 +269,7 @@ test("首页还在挑哪条对话接着做，就刷新了页面，话照样送�
   }
 });
 
-test("发送还没返回就离开又回来，按钮是灰的，再按回车也不会多发一次", async ({ page, request }) => {
+test("发送还没返回就离开又回来，再说一句就排在它后面，两句各发一次，先后不乱", async ({ page, request }) => {
   const prompts = sends(page);
   const id = await start(request, "第一组");
   await page.goto("/c/" + id);
@@ -278,13 +280,19 @@ test("发送还没返回就离开又回来，按钮是灰的，再按回车也�
   await expect.poll(() => Boolean(held)).toBe(true);
   await go(page, "/nodes");
   await page.goBack();
-  await expect(box(page)).toHaveValue("只要一次");
+  await expect(page.locator("[data-sending]")).toContainText("只要一次");
+  await expect(box(page)).toHaveValue("");
   await expect(button(page, "发送消息")).toBeDisabled();
   await box(page).press("Enter");
+  await box(page).fill("后来写的");
+  await box(page).press("Enter");
+  await expect(box(page)).toHaveValue("");
+  await expect(page.locator("[data-sending]")).toHaveText([/「只要一次」/, /^等前一句有了着落就发「后来写的」/]);
+  expect(prompts).toEqual(["只要一次"]);
   await held.continue();
   await expect(answer(page, "只要一次")).toBeVisible();
-  await expect(box(page)).toHaveValue("");
-  expect(prompts).toEqual(["只要一次"]);
+  await expect(page.locator("[data-user-message]")).toHaveText(["第一组", "只要一次", "后来写的"]);
+  expect(prompts).toEqual(["只要一次", "后来写的"]);
 });
 
 test("断网时按了发送再换到别的对话，恢复网络后不会把那边写到一半的话发出去", async ({ page, request }) => {
@@ -303,6 +311,7 @@ test("断网时按了发送再换到别的对话，恢复网络后不会把那�
   await box(page).press("Enter");
   await expect(page.getByText(FAILED)).toBeVisible();
   await open("第二组");
+  await expect(page.getByText(FAILED), "说在它自己的那条对话里").toHaveCount(0);
   await expect(page).toHaveURL("/c/" + second);
   await box(page).fill("第二组写到一半");
   await page.unroute(SEND);

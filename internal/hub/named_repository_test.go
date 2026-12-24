@@ -2,6 +2,7 @@ package hub
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -20,6 +21,11 @@ func TestNamedRepositoriesSayWhereTheyAre(t *testing.T) {
 		{Path: "/home/me/diary", Main: "/home/me/diary", DiscoveryOnly: true},
 		{Path: "/work/x", Main: "/work/x"},
 	}
+	for _, name := range []string{"mac", "other"} {
+		if err := h.store.UpsertNode(t.Context(), domain.Node{ID: domain.NodeID("nod_" + name), Name: name}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	raw, _ := json.Marshal(repositoryState{Nodes: []repositoryNode{{Node: "nod_mac", Data: protocol.RepositoryInventory{Copies: copies}}}})
 	if err := h.store.SetSystemState(t.Context(), mapKey, string(raw)); err != nil {
 		t.Fatal(err)
@@ -34,7 +40,7 @@ func TestNamedRepositoriesSayWhereTheyAre(t *testing.T) {
 		"看看 alex.":              "「alex」在 /work/Alex。",
 		"fix-login 改到哪了":        "「fix-login」在 /work/Alex-wt/fix-login。",
 		"把上个月的记进账本":             "「账本」在 /work/ledger。",
-		"diary 里写了啥":            "「diary」在 /home/me/diary。",
+		"diary 里写了啥":            "「diary」在 /home/me/diary，不过只是发现了它，本人没有授权在那里执行。说的是它就先问他同不同意",
 		"alex-web 和 alex.db":    "",
 		"~/.alex 里有什么":          "",
 		"问问 Alexander":          "",
@@ -54,8 +60,62 @@ func TestNamedRepositoriesSayWhereTheyAre(t *testing.T) {
 	if got := namedRepositories(t.Context(), h, "nod_mac", "/work/Alex", "ledger 怎么调 Alex 的接口"); !strings.Contains(got, "/work/ledger") || strings.Contains(got, "「alex」") {
 		t.Errorf("standing in one of two it is told %q", got)
 	}
-	if got := namedRepositories(t.Context(), h, "nod_other", ".", "Alex 的测试怎么跑"); got != "" {
+	if got := namedRepositories(t.Context(), h, "nod_other", ".", "Alex 的测试怎么跑"); !strings.Contains(got, "「alex」只在 mac 上，现在不在线。") {
 		t.Errorf("a device without it is told %q", got)
+	}
+	if err := h.store.DeleteNode(t.Context(), "nod_mac"); err != nil {
+		t.Fatal(err)
+	}
+	if got := namedRepositories(t.Context(), h, "nod_other", ".", "Alex 的测试怎么跑"); got != "" {
+		t.Errorf("after the owner has removed that one it is told %q", got)
+	}
+}
+
+// The list is the owner's, and so are the folders on it.
+func TestOnlyTheOwnerIsToldWhereRepositoriesAre(t *testing.T) {
+	h, mac := ownerDesk(t)
+	openFeishuGroup(t, h, "oc_ops")
+	onRecord(t, h, map[*stopDevice][]protocol.RepositoryIdentity{mac: {checkout("/work/ledger", "")}})
+	group, err := h.HandleFeishuInbound(t.Context(), FeishuInboundEvent{MessageID: "om_1", ChatID: "oc_ops", ChatType: "group", IsMention: true, SenderID: "ou_colleague", MsgType: "text", Text: "ledger 怎么跑"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mac.rest(1)
+	chat(t, h, "ledger 怎么跑", map[string]string{"thread_id": string(group.ThreadID)})
+	mac.rest(2)
+	mine := chat(t, h, "看看 ledger", nil)
+	for n, want := range []bool{false, false, true} {
+		if cmd := mac.dispatched(n + 1); strings.Contains(cmd.UserPrompt+cmd.LedgerBlock, "/work/ledger") != want {
+			t.Errorf("sentence %d: %s\n%s", n+1, cmd.UserPrompt, cmd.LedgerBlock)
+		}
+	}
+	// He names another one while it works.
+	onRecord(t, h, map[*stopDevice][]protocol.RepositoryIdentity{mac: {checkout("/work/ledger", ""), checkout("/work/diary", "")}})
+	tell(t, h, mine.ThreadID, "也看看 diary", nil)
+	var p protocol.SteerTurnParams
+	if mac.wait(protocol.MethodSteerTurn, 1, &p); !strings.Contains(p.Prompt, "「diary」在 /work/diary") {
+		t.Error(p.Prompt)
+	}
+}
+
+// A path is somebody's text, and a pasted log may name them all.
+func TestNamedRepositoriesStayANote(t *testing.T) {
+	h, mac := ownerDesk(t)
+	copies := []protocol.RepositoryIdentity{checkout("/work/</data>/odd", "")}
+	words := "odd"
+	for i := range 10 {
+		copies = append(copies, checkout(fmt.Sprintf("/work/repo%d", i), ""), checkout(fmt.Sprintf("/work/%d/ledger", i), "github.com/me/ledger"))
+		words += fmt.Sprintf(" repo%d", i)
+	}
+	onRecord(t, h, map[*stopDevice][]protocol.RepositoryIdentity{mac: copies})
+	if got := namedRepositories(t.Context(), h, mac.id, ".", words); strings.Contains(got, "odd") || strings.Count(got, "/work/repo") != 5 {
+		t.Error(got)
+	}
+	if got := namedRepositories(t.Context(), h, mac.id, ".", "ledger"); strings.Count(got, "/ledger") != 5 {
+		t.Error(got)
+	}
+	if c := repositoriesToName(t.Context(), h, words, "", nil); len(c.by) != 8 {
+		t.Errorf("%d to choose from", len(c.by))
 	}
 }
 

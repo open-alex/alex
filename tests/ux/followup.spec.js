@@ -131,33 +131,34 @@ test("改成只读再说一句，先停下在做的，再只读接着", async ({
   await capture(page, "read-only");
 });
 
-test("发出去了但没等到回音，刷新后再按一次发送，还是同一句，只做一次", async ({ page, hubHome }) => {
+test("发出去了但没等到回音就刷新，自己问到送到了，不回到框里让人再发一遍，只做一次", async ({ page, hubHome }) => {
   await page.goto("/");
   await busy(page, hubHome);
   const url = page.url();
   const numbers = [];
+  page.on("request", (r) => r.url().endsWith("/chat/send") && numbers.push(r.postDataJSON().external_msg_id));
+  await page.route("**/api/v1/chat/said/**", (route) => route.abort());
   await page.route("**/api/v1/chat/send", async (route) => {
-    numbers.push(route.request().postDataJSON().external_msg_id);
     await route.fetch(); // it arrives, the answer does not
     await route.abort();
   }, { times: 1 });
   await say(page, "顺便把标题改短");
-  await expect(page.getByText("没有连上 Alex，请检查网络后再试")).toBeVisible();
-  await expect(box(page)).toHaveValue("顺便把标题改短");
+  const unsure = page.locator("[data-sending]");
+  await expect(unsure).toContainText("没等到回音，不知道送到没有「顺便把标题改短」");
   await page.reload();
-  await expect(box(page)).toHaveValue("顺便把标题改短");
-  page.on("request", (r) => r.url().endsWith("/chat/send") && numbers.push(r.postDataJSON().external_msg_id));
-  await button(page, "发送消息").click();
+  await expect(unsure).toContainText("没等到回音，不知道送到没有「顺便把标题改短」");
+  await expect(box(page)).toHaveValue("");
+  await page.unroute("**/api/v1/chat/said/**");
+  await expect(unsure).toHaveCount(0);
   await expect(box(page)).toHaveValue("");
   await expect(page).toHaveURL(url);
   await expect(waiting(page)).toHaveCount(1);
-  expect(numbers[0]).toMatch(/^web_/);
-  expect(numbers).toEqual([numbers[0], numbers[0]]);
+  expect(numbers).toEqual([expect.stringMatching(/^web_/)]);
   await finish(hubHome);
   await expect(page.getByText("办好了：顺便把标题改短")).toBeVisible();
   // Said again on purpose, it is another sentence.
   await say(page, "顺便把标题改短");
   await expect(page.getByText("办好了：顺便把标题改短")).toHaveCount(2);
-  expect(numbers[2]).not.toBe(numbers[0]);
+  expect(numbers[1]).not.toBe(numbers[0]);
   expect(turns(hubHome)).toHaveLength(3);
 });

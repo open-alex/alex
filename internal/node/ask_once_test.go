@@ -1,6 +1,7 @@
 package node
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -31,11 +32,19 @@ func TestAskOnce(t *testing.T) {
 	if _, err := ask("[FAKE:APPROVAL]"); err == nil || !strings.Contains(err.Error(), "想用工具") {
 		t.Fatalf("got %v", err)
 	}
+	// It may have thought all that time, so the Hub hears what it knows of that.
+	soon, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	if got, err := d.askOnce(soon, protocol.AskOnceParams{Harness: domain.HarnessCC, Prompt: "[FAKE:SLOW]"}); err == nil || got.Failed != "没有在时限内回答" {
+		t.Fatalf("got %+v %v", got, err)
+	}
 	if left, _ := filepath.Glob(filepath.Join(os.TempDir(), "alex-ask-*")); len(left) != 0 {
 		t.Fatalf("left behind: %v", left)
 	}
-	if _, err := d.askOnce(t.Context(), protocol.AskOnceParams{Harness: "agy", Prompt: "x"}); err == nil {
+	if got, err := d.askOnce(t.Context(), protocol.AskOnceParams{Harness: "agy", Prompt: "x"}); err == nil {
 		t.Fatal("an executor that cannot do without tools was asked")
+	} else if got.Failed != "" {
+		t.Fatal("it was never asked, so it costs nothing")
 	}
 }
 

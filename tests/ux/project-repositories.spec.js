@@ -76,9 +76,17 @@ for (const width of [390, 1440])
       );
       await click("让 Agent 归纳");
       await dialog.getByLabel("归纳执行器").selectOption("cc");
+      // 头一次没等到回音，再按还是同一句，不会做两遍。
+      await page.route("**/api/v1/chat/send", (route) => route.abort(), { times: 1 });
+      const unheard = page.waitForRequest("**/api/v1/chat/send");
+      await click("确认发起分析");
+      const { external_msg_id } = (await unheard).postDataJSON();
+      expect(external_msg_id).toMatch(/^web_/);
+      await expect(dialog).toContainText("没有连上 Alex");
       const sent = page.waitForRequest("**/api/v1/chat/send");
       await click("确认发起分析");
       const requestBody = (await sent).postDataJSON();
+      expect(requestBody.external_msg_id).toBe(external_msg_id);
       expect(requestBody.permission_mode).toBe("plan");
       expect(requestBody.harness).toBe("cc");
       expect(requestBody.project_recognition.automatic).toBe(true);

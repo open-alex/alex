@@ -21,15 +21,30 @@ import (
 // because the words it was called by were taken back.
 func unnamed(tid domain.ThreadID) string { return "unnamed:" + string(tid) }
 
+// titleFrom is what a conversation is called after the words that began it.
+func titleFrom(words string) string {
+	title := []rune(cleanThreadTitle(words))
+	if len(title) > 48 {
+		return string(title[:48]) + "..."
+	}
+	return string(title)
+}
+
 // unsay takes a sentence its author took back out of everything that is kept
-// about its conversation, and finds another name if it was called by it.
+// about its conversation, and finds another name if it was called by it or by a
+// name made of it.
 func unsay(ctx context.Context, h *Hub, msg domain.Message, words string) error {
 	th, err := h.store.GetThread(ctx, msg.ThreadID)
-	if err != nil || words == "" {
+	if err != nil {
 		return err
 	}
-	if th.Title != titleFrom(words) {
-		return h.store.Unsay(ctx, th.ID, words, th.Title, th.Title)
+	named, err := h.store.NamedAfter(ctx, th.ID, msg.ID)
+	if err != nil || words == "" && !named {
+		return err
+	}
+	first := titleFrom(words) // the goal goes by it still when the conversation has another name by now
+	if !named && th.Title != first {
+		return h.store.Unsay(ctx, th.ID, words, first, th.Title)
 	}
 	var next string
 	_ = h.store.Reader().QueryRowContext(ctx, `SELECT content FROM messages WHERE thread_id=? AND sender_type='user' AND sender_id<>'handoff' AND recalled=0 AND content<>'' AND lower(trim(content))<>'/stop' ORDER BY rowid LIMIT 1`, th.ID).Scan(&next)
@@ -37,7 +52,7 @@ func unsay(ctx context.Context, h *Hub, msg domain.Message, words string) error 
 		next = say.T("已撤回 · %s", msg.CreatedAt.Local().Format("15:04"))
 		err = h.store.SetSystemState(ctx, unnamed(th.ID), next)
 	}
-	if err = errors.Join(err, h.store.Unsay(ctx, th.ID, words, th.Title, next)); err == nil {
+	if err = errors.Join(err, h.store.Unsay(ctx, th.ID, words, first, next), h.store.Unsay(ctx, th.ID, words, th.Title, next)); err == nil {
 		h.feishuLive.rename(ctx, th.ID, next)
 	}
 	return err

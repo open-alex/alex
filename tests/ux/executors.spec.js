@@ -270,6 +270,16 @@ function flows(entry, width) {
       // 另一条对话里也不会跟过去。
       const first = await say(page, "看看有哪些旧文件");
       expect(first.permission_mode).toBe("default");
+      // 没送到的那句还是照它再发，刷新以后就不是了。
+      await allow("bypass");
+      await page.route(/\/chat\/send$/, (r) => r.fulfill({ status: 400, contentType: "text/plain", body: "磁盘满了" }), { times: 1 });
+      await box(page).fill("都删掉");
+      await box(page).press("Enter");
+      await expect(box(page)).toHaveValue("都删掉");
+      await expect(asks).toContainText("完全放行");
+      await page.reload();
+      await expect(box(page)).toHaveValue("都删掉");
+      await expect(asks).toContainText("默认询问");
       await allow("bypass");
       expect((await say(page, "都删掉")).permission_mode).toBe("bypass");
     });

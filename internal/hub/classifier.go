@@ -257,11 +257,13 @@ func choose(ctx context.Context, h *Hub, c Classifier, q decide.Question) (verdi
 	return verdict{skipped: strings.Join(skipped, say.T("；")), took: h.now().Sub(from)}, errors.New(strings.Join(skipped, say.T("；")))
 }
 
-// nameable are the devices and projects the owner may name in a sentence.
+// nameable are the devices, projects and repositories the owner may name in a
+// sentence.
 type nameable struct {
-	asked    []decide.Question
-	devices  map[string]domain.NodeID
-	projects map[string]string
+	asked        []decide.Question
+	devices      map[string]domain.NodeID
+	projects     map[string]string
+	repositories repositoryChoice
 }
 
 // placesToName leaves out what is certain already, and a question with nothing
@@ -270,12 +272,14 @@ type nameable struct {
 func placesToName(ctx context.Context, h *Hub, req SendRequest, tid domain.ThreadID) (p nameable) {
 	open := nodeNamed(ctx, h, req.NodeName) == "" && len(req.Labels) == 0
 	begins := given(req.CWD) == "" && req.MissionID == "" && req.ProjectID == ""
+	loose, here := open && begins, domain.NodeID("") // nothing ties it to a directory yet
 	if tid != "" {
 		last, err := h.store.GetLatestSessionByThread(ctx, tid)
 		if err == nil {
 			// The page sends along where the conversation is. That is no choice.
 			open = open || nodeNamed(ctx, h, req.NodeName) == last.NodeID
 			open, begins = open && atRest(h, last), false
+			loose, here = open && given(last.CWD) == "" && given(req.CWD) == "", last.NodeID
 		}
 	}
 	const most = 40
@@ -316,6 +320,10 @@ func placesToName(ctx context.Context, h *Hub, req SendRequest, tid domain.Threa
 		}
 	}
 	p.asked = decide.Where(devices, projects, bothEnds(req.Prompt, 200))
+	if loose {
+		p.repositories = repositoriesToName(ctx, h, bothEnds(req.Prompt, 200), here, slices.Collect(maps.Values(p.projects)))
+		p.asked = append(p.asked, p.repositories.asked...)
+	}
 	if last, err := h.store.GetLatestSessionByThread(ctx, tid); err != nil || atRest(h, last) || len(req.AssetIDs) > 0 { // else saysStop asks
 		p.asked = append(p.asked, whoToName(ctx, h, req, tid)...)
 	}
@@ -352,6 +360,7 @@ func (p nameable) heed(req *SendRequest, a map[string]decide.Answer) {
 	if ids := decide.Named(a[decide.Project]); len(ids) == 1 {
 		req.ProjectID = p.projects[ids[0]]
 	}
+	req.Repository = p.repositories.meant(decide.Named(a[decide.Repository]))
 }
 
 // hearPlace is for a sentence whose conversation is certain: only the place is
@@ -465,22 +474,29 @@ func askCandidate(ctx context.Context, h *Hub, c ClassifierCandidate, q decide.Q
 }
 
 // askExecutor puts one question to an executor outside of any conversation. The
-// use goes on record under what it was for.
+// use goes on record under what it was for, also when no answer came of it. What
+// the executor did not tell of that is estimated.
 func askExecutor(ctx context.Context, h *Hub, node domain.NodeID, c ClassifierCandidate, purpose domain.SessionID, prompt string, patience time.Duration) (got protocol.AskOnceResult, err error) {
 	raw, err := h.nodes.callRPC(ctx, node, protocol.MethodAskOnce, protocol.AskOnceParams{Harness: c.Harness, Model: c.Model, Effort: c.Effort, Prompt: prompt}, patience)
-	if err != nil {
+	if err != nil && !errors.Is(err, errNoReply) && ctx.Err() == nil {
 		var said *protocol.WireError
 		if errors.As(err, &said) {
 			err = errors.New(said.Message)
 		}
 		return got, err
 	}
-	if err = json.Unmarshal(raw, &got); err != nil {
-		return got, err
+	if err == nil {
+		err = json.Unmarshal(raw, &got)
 	}
-	_ = h.store.RecordUsage(ctx, domain.UsageEvent{SessionID: purpose, NodeID: node, Harness: c.Harness, Model: cmp.Or(got.Model, c.Model),
+	if got.Failed != "" {
+		err = errors.New(got.Failed)
+	}
+	if err != nil && got.Input+got.Cached == 0 {
+		got.Input = int64(domain.EstimateTokens(prompt) + askOverhead[c.Harness])
+	}
+	_ = h.store.RecordUsage(context.WithoutCancel(ctx), domain.UsageEvent{SessionID: purpose, NodeID: node, Harness: c.Harness, Model: cmp.Or(got.Model, c.Model),
 		InputTokens: got.Input, CachedInputTokens: got.Cached, OutputTokens: got.Output})
-	return got, nil
+	return got, err
 }
 
 func nodeForQuestion(ctx context.Context, h *Hub, c ClassifierCandidate) (domain.NodeID, error) {

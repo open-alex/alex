@@ -1,5 +1,5 @@
 import { t } from "@lingui/core/macro";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { Search, Sparkles } from "lucide-react";
@@ -9,9 +9,11 @@ import {
   type RepoSelection,
   type ProjectDraft,
   type RepositoryMapData,
+  type SendChatPayload,
 } from "@/api/client";
 import { Button } from "@/components/affect/button-clean";
 import { Issue, field, small, stack } from "@/components/MissionActions";
+import { newNumber } from "@/lib/composer";
 
 type Props = {
   project?: Project;
@@ -84,9 +86,11 @@ export function ProjectRepositories({
       (project.name === name.trim() &&
         project.description === description.trim()));
   const autoEnabled = canAuto && auto;
+  // 没等到回音，又按了一次的还是同一句，Alex 不会做两遍。
+  const asked = useRef({ words: "", number: "" });
   const agent = useMutation({
-    mutationFn: () =>
-      api.sendChat({
+    mutationFn: () => {
+      const body: SendChatPayload = {
         permission_mode: "plan",
         project_recognition: data
           ? {
@@ -102,8 +106,15 @@ export function ProjectRepositories({
         harness,
         auto_route: false,
         prompt: t`请识别项目「${name.trim()}」的相关仓库并归纳依据。`,
-      }),
-    onSuccess: () => setAsk(false),
+      };
+      const words = JSON.stringify(body);
+      if (asked.current.words !== words) asked.current = { words, number: newNumber() };
+      return api.sendChat({ ...body, external_msg_id: asked.current.number });
+    },
+    onSuccess: () => {
+      asked.current = { words: "", number: "" };
+      setAsk(false);
+    },
   });
   const current = advice.variables;
   const candidates =

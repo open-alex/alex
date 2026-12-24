@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"net/http"
 	"strings"
 	"unicode/utf8"
 
@@ -42,6 +43,15 @@ func excerpt(text string, words []string, lead int) string {
 		out += "…"
 	}
 	return out
+}
+
+// listedThreads are the conversations of the sidebar, or with find= every one with
+// those words in its title or in something said there, however long ago.
+func listedThreads(r *http.Request, st *store.Store) ([]domain.Thread, error) {
+	if words := strings.TrimSpace(r.URL.Query().Get("find")); words != "" {
+		return st.FindThreads(r.Context(), words, 200)
+	}
+	return st.SidebarThreads(r.Context())
 }
 
 func threadSearch(ctx context.Context, st *store.Store, query string, asking domain.ThreadID) (map[string]any, error) {

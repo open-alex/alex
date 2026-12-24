@@ -144,7 +144,7 @@ export function CommandPalette({ open, onOpenChange, onToggleTheme, onToggleSide
         </div>
         <Command.List ref={list} className="alex-cmdk-list">
           <Command.Empty className="py-6 text-center text-xs text-[var(--ink-3)]">
-            {searchQ.isFetching ? t`搜索中…` : searchQ.isError ? t`消息搜索失败，请稍后重试` : t`没有匹配项`}
+            {searchQ.isFetching ? t`搜索中…` : searchQ.isError || searchQ.isPaused ? t`消息搜索失败，请稍后重试` : t`没有匹配项`}
           </Command.Empty>
 
           {tasks(true)}

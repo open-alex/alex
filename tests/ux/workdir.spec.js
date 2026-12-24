@@ -60,6 +60,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
         const said = page.waitForRequest("**/api/v1/chat/send");
         await page.getByRole("button", { name: "发送消息", exact: true }).click();
         const { cwd, node } = (await said).postDataJSON();
+        await expect(page).toHaveURL(/\/c\/thr_/);
         return { cwd, node };
       };
       for (const device of ["laptop", "local"]) {

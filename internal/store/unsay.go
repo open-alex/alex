@@ -8,8 +8,8 @@ import (
 )
 
 // Unsay takes a sentence out of what is kept about a conversation besides its
-// messages: its title, unless that was changed in the meantime, and the goal
-// that every later turn is told.
+// messages: its title, unless that was changed in the meantime, what is known
+// about how it got that title, and the goal that every later turn is told.
 func (s *Store) Unsay(ctx context.Context, id domain.ThreadID, words, title, next string) error {
 	tx, err := s.writer.BeginTx(ctx, nil)
 	if err != nil {
@@ -21,6 +21,7 @@ func (s *Store) Unsay(ctx context.Context, id domain.ThreadID, words, title, nex
 		args []any
 	}{
 		{`UPDATE threads SET title=? WHERE id=? AND title=?`, []any{next, string(id), title}},
+		{`DELETE FROM system_state WHERE key=? AND json_extract(value,'$.to') NOT IN (SELECT title FROM threads WHERE id=?)`, []any{namedAfter + string(id), string(id)}},
 		{`UPDATE sessions SET ledger_json=json_set(ledger_json,'$.objective',?) WHERE thread_id=? AND json_extract(ledger_json,'$.objective') IN (?,?)`, []any{next, string(id), title, words}},
 		{`UPDATE sessions SET ledger_json=json_remove(ledger_json,'$.active_task') WHERE thread_id=? AND json_extract(ledger_json,'$.active_task')=?`, []any{string(id), words}},
 	} {

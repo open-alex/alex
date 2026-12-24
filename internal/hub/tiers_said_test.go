@@ -25,3 +25,28 @@ func TestCheapTierSaysThatItNamesConversations(t *testing.T) {
 		}
 	}
 }
+
+func TestPageNamesWhoNamesConversations(t *testing.T) {
+	h, _ := ownerDesk(t)
+	for _, c := range []struct {
+		fast []string
+		want domain.HarnessKind
+	}{{[]string{"codex", "cc"}, "cc"}, {[]string{"codex", "pi"}, ""}} {
+		var list []domain.ModelCandidate
+		for _, kind := range c.fast {
+			list = append(list, domain.ModelCandidate{Harness: domain.HarnessKind(kind), Model: "m-" + kind})
+		}
+		if _, err := h.UpdateModelTier(t.Context(), "fast", domain.ModelTier{Candidates: list}); err != nil {
+			t.Fatal(err)
+		}
+		var page struct {
+			By *domain.ModelCandidate `json:"titles_by"`
+		}
+		if err := json.Unmarshal(webCall(t, h, "GET", "/api/v1/tiers", nil, nil).Body.Bytes(), &page); err != nil {
+			t.Fatal(err)
+		}
+		if (page.By == nil) != (c.want == "") || page.By != nil && (page.By.Harness != c.want || page.By.Model != "m-"+string(c.want)) {
+			t.Errorf("%v: %+v", c.fast, page.By)
+		}
+	}
+}

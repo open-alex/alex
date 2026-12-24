@@ -39,9 +39,103 @@ test("第一轮答完，对话列表里写的是哪件事，不是照抄第一�
   await expect(page.getByText("没有匹配的对话")).toBeVisible();
 });
 
-test("便宜档写明会用它给新对话起标题", async ({ page }) => {
+test("说过同一句话的对话再多也都找得到；打字时上次的结果还在，断网时说搜不了", async ({ page, request }) => {
+  const lead = "把这一页的措辞理顺，看看有没有重复的段落，数字和日期都对照原稿核一遍，改完告诉我动了哪几处，";
+  const prompts = Array.from({ length: 25 }, (_, i) => `第 ${i + 1} 篇：${lead}还有青瓦台阶那一张图`);
+  for (const prompt of [...prompts, "另一件事"]) expect((await request.post("/api/v1/chat/send", { data: { prompt } })).ok()).toBeTruthy();
+  await page.goto("/c");
+  const search = page.getByLabel("搜索对话").filter({ visible: true });
+  const found = page.getByRole("link", { name: /^第 \d+ 篇/ });
+  const none = page.getByText("没有匹配的对话");
+  await search.fill("青瓦台阶");
+  await expect(found).toHaveCount(25);
+  // 下一个字的结果还没到。
+  let asked, answer;
+  const waiting = new Promise((resolve) => (asked = resolve));
+  const held = new Promise((resolve) => (answer = resolve));
+  await page.route("**/api/v1/threads?find=*", async (route) => { asked(); await held; await route.continue(); });
+  await search.fill("青瓦台阶那一张");
+  await waiting;
+  expect([await found.count(), await none.count()]).toEqual([25, 0]);
+  answer();
+  await expect(found).toHaveCount(25);
+  await page.context().setOffline(true);
+  await search.fill("青瓦台阶那一张图");
+  await expect(page.getByText("说过的话现在搜不了，只按标题找了")).toBeVisible();
+  await expect(none).toHaveCount(0);
+  await capture(page, "offline-search");
+  await search.fill("第 7 篇");
+  await expect(found).toHaveCount(1);
+  await page.context().setOffline(false);
+});
+
+test("只打一个字，侧栏里已经看不到的旧对话也找得到", async ({ page, request }) => {
+  const say = async (prompt) => (await (await request.post("/api/v1/chat/send", { data: { prompt } })).json()).thread_id;
+  const old = await say("税单怎么退回来了");
+  for (let i = 1; i <= 51; i++) expect(await say(`第 ${i} 件小事`)).toBeTruthy();
+  const near = (await (await request.get("/api/v1/threads")).json()).threads.map((th) => th.ID);
+  expect(near).not.toContain(old);
+  await page.goto("/c");
+  await page.getByLabel("搜索对话").filter({ visible: true }).fill("税");
+  await expect(page.getByRole("link", { name: /^税单怎么退回来了/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: /件小事/ })).toHaveCount(0);
+  await capture(page, "one-letter");
+});
+
+test("模型页写明起标题时话会发给谁，没有合适的也说清", async ({ page, request }) => {
+  const cheap = async (...candidates) => expect((await request.put("/api/v1/tiers/fast", { data: { candidates } })).ok()).toBeTruthy();
+  const row = page.locator('[data-tier-row="fast"]');
   await page.goto("/models");
-  await expect(page.getByText(/新对话会用它起标题/)).toBeVisible();
+  await expect(row).toContainText("新对话会用它起标题");
+  await cheap({ harness: "codex", model: "gpt-big" }, { harness: "fake", model: "small-one" });
+  await page.reload();
+  await expect(row.getByText(/^起标题时，你在新对话里说的头三句和回答的开头会发给 .+ · small-one$/)).toBeVisible();
+  await capture(page, "who-names");
+  await cheap({ harness: "codex", model: "gpt-big" });
+  await page.reload();
+  await expect(row).toContainText("现在没有适合起标题的执行器，新对话先用你说的第一句当标题");
+});
+
+test("先打招呼、隔一句才说正事的对话，也用正事当标题", async ({ page, request }) => {
+  const cheap = await request.put("/api/v1/tiers/fast", { data: { candidates: [{ harness: "fake" }] } });
+  expect(cheap.ok()).toBeTruthy();
+  await page.goto("/c");
+  const say = async (words) => {
+    await draft(page).fill(words);
+    await button(page, "发送消息").click();
+    await expect(page.getByText("ack: " + words)).toBeVisible();
+  };
+  await say("在吗");
+  await expect(page.getByRole("link", { name: /^在吗/ })).toBeVisible();
+  await say("税单怎么退回来了 [FAKE:TITLE:税单退回的原因]");
+  const named = page.getByRole("link", { name: /^税单退回的原因/ });
+  await expect(named).toBeVisible();
+  await expect(page.getByRole("link", { name: /^在吗/ })).toHaveCount(0);
+  await page.reload();
+  await expect(named).toBeVisible();
+  await capture(page, "named-later");
+});
+
+test("撤回第一句以后，标题不是那句话，也不是用它起的名字，按那句话也搜不到", async ({ page, request }) => {
+  expect((await request.put("/api/v1/tiers/fast", { data: { candidates: [{ harness: "fake" }] } })).ok()).toBeTruthy();
+  const say = async (prompt, external_msg_id) => expect((await request.post("/api/v1/chat/send", { data: { prompt, external_msg_id } })).ok()).toBeTruthy();
+  await say("密码是 778899 存一下 [FAKE:ECHO_ENV] [FAKE:TITLE:保存密码]", "web_pw");
+  await say("另一件事");
+  await page.goto("/c");
+  const link = (name) => page.getByRole("link", { name });
+  await expect(link(/^保存密码/)).toBeVisible();
+  const search = page.getByLabel("搜索对话").filter({ visible: true });
+  await search.fill("778899");
+  await expect(link(/^保存密码/)).toBeVisible();
+  await expect(link(/^另一件事/)).toBeHidden();
+  expect((await request.post("/api/v1/channels/feishu/recall", { data: { message_id: "web_pw" } })).ok()).toBeTruthy();
+  await expect(page.getByText("没有匹配的对话")).toBeVisible();
+  await button(page, "清除搜索").click();
+  await expect(link(/^已撤回 · \d\d:\d\d/)).toBeVisible();
+  await page.reload();
+  await expect(link(/^已撤回 · \d\d:\d\d/)).toBeVisible();
+  await expect(link(/保存密码|778899/)).toHaveCount(0);
+  await capture(page, "taken-back");
 });
 
 test("话里说到清单里的仓库，执行器就知道它在这台设备的哪个目录", async ({ page, hubHome }) => {

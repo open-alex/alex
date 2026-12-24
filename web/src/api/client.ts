@@ -544,6 +544,8 @@ export interface PairNodeResponse {
 export interface TiersResponse {
   tiers: ModelTier[];
   harness_usage: HarnessUsage[] | null;
+  /** Who names conversations just now. Nobody does without it. */
+  titles_by?: ModelCandidate;
 }
 
 export interface ThreadLatestSession {
@@ -853,6 +855,9 @@ export interface SendChatResult {
   offer_harness?: string;
 }
 
+/** 等到这时候还没有回音，就不再等了，断网、合过盖子的连接会一直挂着。 */
+const soon = () => ({ signal: AbortSignal.timeout(25_000) });
+
 async function reqJSON<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await hubRequest(path, {
     headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
@@ -862,6 +867,16 @@ async function reqJSON<T>(path: string, init?: RequestInit): Promise<T> {
   return res.json().catch((e: unknown) => {
     throw e instanceof SyntaxError ? unclear(res.status) : e;
   });
+}
+
+/** 发一句话。半分钟里没有回音就不等了，按编号去问送到没有，见 composer.tsx。 */
+async function say(path: string, body: SendChatPayload) {
+  const { signal } = soon();
+  try {
+    return await reqJSON<SendChatResult>(path, { method: "POST", headers: webHeaders, body: JSON.stringify(body), signal });
+  } catch (e) {
+    throw signal.aborted ? new HubError(t`没有连上 Alex，请稍后再试`, 0) : e;
+  }
 }
 
 const unclear = (status: number) =>
@@ -1063,6 +1078,8 @@ export const api = {
       body: JSON.stringify(tier),
     }),
   threads: () => reqJSON<{ threads: ThreadInfo[] | null }>("/api/v1/threads").then((r) => r.threads ?? []),
+  findThreads: (words: string, signal?: AbortSignal) =>
+    reqJSON<{ threads: ThreadInfo[] | null }>(`/api/v1/threads?find=${encodeURIComponent(words)}`, { signal }).then((r) => r.threads ?? []),
   threadDetail: (id: string, reply = "", signal?: AbortSignal) =>
     reqJSON<{
       thread: ThreadInfo;
@@ -1111,12 +1128,10 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ ref, force }),
     }),
-  sendChat: (body: SendChatPayload) =>
-    reqJSON<SendChatResult>("/api/v1/chat/send", { method: "POST", headers: webHeaders, body: JSON.stringify(body) }),
+  sendChat: (body: SendChatPayload) => say("/api/v1/chat/send", body),
   /** 按编号问一句话送到没有。没送到是 404；还在问归哪条时，thread_id 是空的。 */
-  whereSaid: (number: string) => reqJSON<{ thread_id: string }>("/api/v1/chat/said/" + number),
-  intakeSend: (body: SendChatPayload) =>
-    reqJSON<SendChatResult>("/api/v1/intake/send", { method: "POST", headers: webHeaders, body: JSON.stringify(body) }),
+  whereSaid: (number: string) => reqJSON<{ thread_id: string }>("/api/v1/chat/said/" + number, soon()),
+  intakeSend: (body: SendChatPayload) => say("/api/v1/intake/send", body),
   classifier: () => reqJSON<ClassifierConfig>("/api/v1/classifier"),
   updateClassifier: (body: Pick<ClassifierConfig, "on" | "candidates"> & { keys?: Record<string, string> }) =>
     reqJSON<ClassifierConfig>("/api/v1/classifier", { method: "PUT", headers: webHeaders, body: JSON.stringify(body) }),

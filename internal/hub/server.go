@@ -317,6 +317,7 @@ type turnInput struct {
 	saidAt         string
 	text           string
 	modelPrompt    string
+	assets         []string
 	unopened       bool // handed a native conversation that has not opened yet
 }
 
@@ -345,6 +346,7 @@ type SendRequest struct {
 	NodeName             string                `json:"node,omitempty"`
 	Nodes                []domain.NodeID       `json:"nodes,omitempty"`      // any of these will do
 	ProjectID            string                `json:"project_id,omitempty"` // for a new conversation
+	Repository           *namedRepository      `json:"repository,omitempty"` // the work is in it, see placeTurn
 	Tier                 string                `json:"tier,omitempty"`
 	Harness              domain.HarnessKind    `json:"harness,omitempty"`
 	Model                string                `json:"model,omitempty"`
@@ -739,7 +741,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	}
 	ownerData := askedBy(req, h.ownerTurnData(ctx, req.ownerBinding, ag, req.Prompt))
 	privateContext := ownerData.render()
-	if owner && said != "" {
+	if owner {
 		ownerData.Named = namedRepositories(ctx, h, node.ID, cwd, req.Prompt)
 	}
 	// A native session retains its earlier model inputs. A turn without
@@ -960,7 +962,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	if req.missionItemID != "" {
 		h.missionInFlight[sess.ID] = missionFlightRef{MissionID: th.MissionID, ItemID: req.missionItemID}
 	}
-	h.turnPrompt[sess.ID] = turnInput{recognition: req.Recognition, extensionOwner: extensionOwner && req.controlNotice == "", contextStamp: stamp, labels: maps.Clone(req.Labels), text: req.Prompt, modelPrompt: req.modelPrompt, ownerBinding: req.ownerBinding, remoteWebOwner: req.remoteWebOwner, saidAt: said, unopened: dispatch.ResumeRef != ""}
+	h.turnPrompt[sess.ID] = turnInput{recognition: req.Recognition, extensionOwner: extensionOwner && req.controlNotice == "", contextStamp: stamp, labels: maps.Clone(req.Labels), text: req.Prompt, modelPrompt: req.modelPrompt, assets: req.AssetIDs, ownerBinding: req.ownerBinding, remoteWebOwner: req.remoteWebOwner, saidAt: said, unopened: dispatch.ResumeRef != ""}
 	if req.executorSwitchReason == "" {
 		delete(h.handoffDepth, sess.ID) // every sentence may switch executors once
 	}
@@ -1280,9 +1282,7 @@ func (h *Hub) Handler() http.Handler {
 	})
 
 	mux.HandleFunc("/ws/node", h.nodes.ServeWS)
-
 	mux.HandleFunc("/api/v1/events", h.bus.ServeSSE)
-
 	mux.HandleFunc("/api/v1/status", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -1525,11 +1525,7 @@ func (h *Hub) Handler() http.Handler {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		usage, _ := h.store.GetHarnessUsageSummary(r.Context())
-		writeJSON(w, http.StatusOK, map[string]any{
-			"tiers":         spoken(h.GetModelTiers(r.Context())),
-			"harness_usage": usage,
-		})
+		writeJSON(w, http.StatusOK, tiersPage(r.Context(), h))
 	})
 
 	mux.HandleFunc("/api/v1/tiers/", func(w http.ResponseWriter, r *http.Request) {
@@ -1641,7 +1637,7 @@ func (h *Hub) Handler() http.Handler {
 	feishuRoutes(h, mux)
 
 	mux.HandleFunc("/api/v1/threads", func(w http.ResponseWriter, r *http.Request) {
-		list, err := h.store.SidebarThreads(r.Context())
+		list, err := listedThreads(r, h.store)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
