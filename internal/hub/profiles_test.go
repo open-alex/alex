@@ -38,10 +38,8 @@ type feishuTown struct {
 	refused map[string]bool
 	down    chan struct{} // nobody answers a bot that wants to connect, until it is closed
 	open    map[string]*websocket.Conn
-	again   string              // what he chooses instead of a new application
-	unnamed bool                // does not say who scanned
-	quoting string              // the message that what is said next answers
-	hold    func(*http.Request) // before the message API answers
+	again   string // what he chooses instead of a new application
+	unnamed bool   // does not say who scanned
 }
 
 func newFeishuTown(t *testing.T, mock *mockFeishuOpenAPI) *feishuTown {
@@ -110,12 +108,6 @@ func newFeishuTown(t *testing.T, mock *mockFeishuOpenAPI) *feishuTown {
 			}
 			town.mu.Unlock()
 		default:
-			town.mu.Lock()
-			hold := town.hold
-			town.mu.Unlock()
-			if hold != nil {
-				hold(r)
-			}
 			messages.ServeHTTP(w, r)
 		}
 	})
@@ -132,11 +124,8 @@ func (f *feishuTown) connected(app string) bool {
 func (f *feishuTown) says(t *testing.T, app, id, sender, chatType, text string) {
 	t.Helper()
 	content, _ := json.Marshal(map[string]string{"text": text})
-	f.mu.Lock()
-	parent := f.quoting
-	f.mu.Unlock()
 	f.happens(t, app, id, "im.message.receive_v1", map[string]any{"sender": map[string]any{"sender_type": "user", "sender_id": map[string]any{"open_id": sender}},
-		"message": map[string]any{"message_id": id, "parent_id": parent, "chat_id": "oc_" + chatType + app, "chat_type": chatType, "message_type": "text", "content": string(content),
+		"message": map[string]any{"message_id": id, "chat_id": "oc_" + chatType + app, "chat_type": chatType, "message_type": "text", "content": string(content),
 			"mentions": []any{map[string]any{"key": "@_user_1", "name": "bot", "id": map[string]any{"open_id": "ou_bot_1"}}}}})
 }
 
