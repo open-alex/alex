@@ -15,7 +15,9 @@ import (
 // and the list of models says which one it was.
 func TestAWrongModelIsNoFaultOfTheExecutor(t *testing.T) {
 	h := newTestHub(t)
-	mac := newStopDevice(t, h, "mac")
+	mac := newStopDevice(t, h, "mac", func(d *stopDevice, _ *domain.Node) {
+		d.runs, d.stateNow = []domain.HarnessKind{domain.HarnessFake, domain.HarnessCC, domain.HarnessAgy}, "ready"
+	})
 	rest := func(tid domain.ThreadID) {
 		t.Helper()
 		waitForCondition(t, 5*time.Second, func() bool { return h.AtRest(t.Context(), tid) }, "the turn to be wound up")
@@ -64,6 +66,19 @@ func TestAWrongModelIsNoFaultOfTheExecutor(t *testing.T) {
 	rest(res.ThreadID)
 	if _, refused := state(h); len(refused) != 0 {
 		t.Fatal(refused)
+	}
+	// Or until the owner has the lists read again, because the account changed.
+	res = chat(t, h, "1 亩是几平方米", map[string]string{"thread_id": string(res.ThreadID), "harness": "cc", "model": "claude-nope"})
+	mac.refuses(mac.dispatched(4))
+	rest(res.ThreadID)
+	if _, refused := state(h); len(refused) != 1 {
+		t.Fatal(refused)
+	}
+	if w := webCall(t, h, "POST", "/api/v1/nodes/"+string(mac.id)+"/refresh-catalog", nil, nil); w.Code != 200 {
+		t.Fatal(w.Code, w.Body)
+	}
+	if _, refused := state(h); len(refused) != 0 {
+		t.Fatal("still", refused)
 	}
 }
 
