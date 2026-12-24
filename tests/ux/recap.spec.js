@@ -23,10 +23,10 @@ for (const [entry, width] of [["domain", 390], ["local", 1440]])
   test.describe(entry === "domain" ? "域名入口" : "本机入口", () => {
     test.use({ entry, viewport: { width, height: 860 } });
 
-    test("问这两天做了哪些，按记录说出每件和怎么结束的，点得开；问现在的进度照旧不开对话", async ({ page, request }) => {
+    test("问这两天做了哪些，按记录说出每件和怎么结束的，点得开，再问就接着上次", async ({ page, request }) => {
       const today = new Date(Date.now() - 12 * 3600_000).toLocaleDateString("sv");
       const back = uses("alex_thread_list", "从昨晚起都忙完了哪几样", { from: today });
-      service = await decider({ [back]: ["recap"], "眼下手上有哪几件": ["overall"] });
+      service = await decider({ [back]: ["recap"] });
       await say(page, "给阳台的花排一张浇水表");
       await expect(reply(page, "给阳台的花排一张浇水表")).toBeVisible();
       const plants = threadOf(page);
@@ -53,7 +53,11 @@ for (const [entry, width] of [["domain", 390], ["local", 1440]])
       await expect(page).toHaveURL(new RegExp("/c/" + asking));
       await expect(main.getByText("他停掉的")).toHaveCount(2);
       await expect(main.getByText("回答完了")).toHaveCount(2);
+    });
 
+    test("问的是现在手上有哪些，照旧当场答，不另开对话", async ({ page, request }) => {
+      service = await decider({ "眼下手上有哪几件": ["overall"] });
+      await useDecider(request, service);
       await say(page, "眼下手上有哪几件");
       await expect(page.locator("[data-route-banner]")).toContainText("没有在等你的");
       await expect(page).not.toHaveURL(/\/c\//);
