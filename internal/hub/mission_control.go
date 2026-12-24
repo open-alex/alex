@@ -651,7 +651,7 @@ func (h *Hub) settleIdleTurn(ctx context.Context, mid domain.MissionID, c store.
 	err := h.store.Reader().QueryRowContext(ctx, `SELECT i.status,i.delivery,
 		coalesce(json_extract(i.item,'$.author_id'),''), coalesce(json_extract(i.item,'$.reply_message_id'),'')
 		FROM instructions i
-		WHERE i.mission_id=? AND json_extract(i.item,'$.thread_id')=?
+		WHERE i.mission_id=? AND json_extract(i.item,'$.thread_id')=? AND i.status<>'cancelled'
 		AND NOT EXISTS(SELECT 1 FROM instructions WHERE mission_id=? AND (status IN ('pending','in_flight') OR source='mission' AND status='needs_review' OR delivery IN ('queued','sent')))
 		AND NOT EXISTS(SELECT 1 FROM threads WHERE mission_id=? AND status IN ('starting','running','queued','waiting_approval'))
 		ORDER BY i.rowid DESC LIMIT 1`, mid, c.Thread, mid, mid).Scan(&status, &delivery, &author, &reply)

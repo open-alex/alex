@@ -236,6 +236,23 @@ func TestAReadOnlyQuestionTheDeviceLost(t *testing.T) {
 	}
 }
 
+// A repair that waits for the owner's answer is off once he changes the goal. It
+// never ran, so nothing may look as if it did.
+func TestAChangedGoalCallsOffAWaitingRepair(t *testing.T) {
+	s := newSite(t)
+	tid, mid := underCheck(s)
+	s.later(2 * time.Hour)
+	s.settle()
+	s.checks("failed")
+	s.settle()
+	s.checks("")
+	s.wants(mid, "等你", "repairing", "没有新进展")
+	s.revises(mid, "登录页上线，含找回密码")
+	s.settle()
+	s.wants(mid, "等你", "review", "独立检查尚未通过")
+	s.goesOn(tid, mid)
+}
+
 // A conversation without a goal has nothing to remember such a turn by. It says
 // that it broke off, and the next turn of the same session tells of both.
 func TestATurnOfNoGoalThatTheDeviceLost(t *testing.T) {
