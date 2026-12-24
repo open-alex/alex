@@ -254,6 +254,20 @@ func startsOfTurns() []startOfTurn {
 				}
 				return w.next()
 			}},
+		{"a next step on the page of a goal while its device is away", there, []string{"keepNextStep"}, nil,
+			func(w *tierDesk, id domain.ThreadID, _, words string, _ domain.PermissionMode) protocol.DispatchCommandParams {
+				w.goalIn(id, w.runs(id))
+				settled(w.T, w.h, id)
+				w.h.tickControls(w.Context())
+				w.mac.drop()
+				mid, c := w.control(id)
+				if got := webCall(w.T, w.h, "POST", "/api/v1/missions/"+string(mid)+"/answer", ownerAnswer{Generation: c.Generation, Instruction: words}, nil); got.Code != 200 || !allDone(c) {
+					w.Fatalf("%d %s %+v", got.Code, got.Body, c)
+				}
+				w.mac.connect()
+				sendWaiting(w.Context(), w.h)
+				return w.next()
+			}},
 		{"somebody else takes over at the limit", there, []string{"handOn"}, anyTier,
 			func(w *tierDesk, id domain.ThreadID, _, words string, picked domain.PermissionMode) protocol.DispatchCommandParams {
 				tell(w.T, w.h, id, words, map[string]any{"tier": "workhorse", "permission_mode": picked})
