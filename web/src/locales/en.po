@@ -83,11 +83,6 @@ msgstr " · default"
 msgid " / {0} 失败"
 msgstr " / {0} failed"
 
-#. placeholder {0}: clash.length
-#: src/components/chat/CopyNotice.tsx
-msgid " 等 {0} 个文件"
-msgstr " and more, {0} files in all"
-
 #: src/pages/SkillCard.tsx
 msgid "---\n"
 "name: daily-review\n"
@@ -100,7 +95,6 @@ msgstr "---\n"
 "---\n"
 "Check the acceptance records first."
 
-#: src/components/chat/CopyNotice.tsx
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "、"
 msgstr ", "
@@ -580,6 +574,20 @@ msgstr "{min} min {sec} s"
 msgid "{min} 分钟"
 msgstr "{min} min"
 
+#: src/components/chat/CopyNotice.tsx
+msgid "{name} 放不回去"
+msgstr "{name} cannot be put back"
+
+#. placeholder {0}: diff.why[name]
+#: src/components/chat/CopyNotice.tsx
+msgid "{name} 放不回去：{0}"
+msgstr "{name} cannot be put back: {0}"
+
+#. placeholder {0}: diff.why[name]
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "{name}：{0}"
+msgstr "{name}: {0}"
+
 #: src/components/nodes/TopologyStage.tsx
 msgid "{online} 在线"
 msgstr "{online} online"
@@ -942,12 +950,13 @@ msgid "ZIP 超过 1 MiB"
 msgstr "ZIP is over 1 MiB"
 
 #: src/components/chat/WorktreeDrawer.tsx
-msgid "一个文件一个文件地放，不会替你提交。放回去的可以撤销。"
-msgstr "Files go back one by one and nothing is committed for you. You can undo what was put back."
+msgid "一个文件一个文件地放，不会替你提交。你原有的文件要是被换掉或删掉，会先在设备上留一份。"
+msgstr "Files go back one by one and nothing is committed for you. If a file of yours is replaced or deleted, the device keeps it first."
 
-#: src/components/chat/WorktreeDrawer.tsx
-msgid "一个文件一个文件地放，不会替你提交。放完副本就删掉，放回去的可以撤销。"
-msgstr "Each file is put back on its own, and nothing is committed for you. The copy is then removed. What was put back can be undone."
+#. placeholder {0}: clash.length
+#: src/components/chat/CopyNotice.tsx
+msgid "一共有 {0} 个文件放不回去"
+msgstr "{0} files cannot be put back in all"
 
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "一次性令牌"
@@ -1193,6 +1202,14 @@ msgstr "First choice is degraded or cooling down after a rate limit ({degradedCo
 #: src/pages/ProfileSources.tsx
 msgid "主题命中"
 msgstr "Topic hit"
+
+#: src/components/chat/CopyNotice.tsx
+msgid "之前改在另一份副本里，还没放回你的目录"
+msgstr "Edited in another copy before, and not in your directory yet"
+
+#: src/components/chat/CopyNotice.tsx
+msgid "之前用的那份副本还在，没有要放回去的改动"
+msgstr "The copy used before is still there, with nothing to put back"
 
 #: src/pages/NodeDetailPage.tsx
 #: src/pages/NodesPage.tsx
@@ -1442,6 +1459,11 @@ msgstr "Tasks"
 msgid "任务结束 · 记录"
 msgstr "Task end · logged"
 
+#. placeholder {0}: less.length
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "会从你的目录里删掉这 {0} 个："
+msgstr "Deletes these {0} from your directory:"
+
 #. placeholder {0}: diff?.worktree_path
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "会删掉 <0>{0}</0>，你的目录不动。里面还有没放回去的改动时不会删，除非勾上下面这一项。"
@@ -1549,16 +1571,6 @@ msgstr "Your directory"
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "你的目录里也改过，改的不是同一处，会合到一起："
 msgstr "You changed these in your directory too, but in other places. Both changes are kept:"
-
-#: src/components/chat/WorktreeDrawer.tsx
-msgid "你的目录里也改过同一处，或者那里已经有别的内容。这些不放，你的文件不动，副本也先留着："
-msgstr "You changed the same place in your directory, or something else is there by now. These are not put back, your files stay as they are, and so does the copy:"
-
-#. placeholder {0}: clash.slice(0, 3).join(t`、`)
-#. placeholder {1}: clash.length > 3 ? t` 等 ${clash.length} 个文件` : ""
-#: src/components/chat/CopyNotice.tsx
-msgid "你的目录里也改过同一处，这些放不回去：{0}{1}。可以在这条对话里让它把两边合起来。"
-msgstr "You changed the same place in your directory, so these cannot be put back: {0}{1}. You can ask it here to combine the two."
 
 #: src/pages/ChannelsPage.tsx
 msgid "你的飞书账号（Owner OpenID）"
@@ -2415,9 +2427,19 @@ msgstr "Preconditions record"
 msgid "副本"
 msgstr "Copy"
 
+#. placeholder {0}: diff.stays
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "副本先留着：{0}"
+msgstr "The copy stays for now: {0}"
+
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "副本已经丢掉。你的目录没有动。"
 msgstr "The copy is gone. Your directory was not touched."
+
+#. placeholder {0}: diff.ahead_count
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "副本里有 {0} 个提交，只带回内容，不带提交记录。"
+msgstr "The copy has {0} commits. Their content is put back, the commits are not."
 
 #: src/components/models/ClassifierPanel.tsx
 msgid "加一个"
@@ -2718,8 +2740,8 @@ msgid "可从已授权的 Codex 和 Claude Code 会话整理偏好、关注方�
 msgstr "Preferences, areas of focus and tools can be gathered from authorized Codex and Claude Code sessions."
 
 #: src/components/chat/WorktreeDrawer.tsx
-msgid "可以在这条对话里让它把两边合起来。"
-msgstr "You can ask for both sides to be combined in this conversation."
+msgid "可以在这条对话里让它处理好，再放一次。"
+msgstr "You can ask it here to sort these out, then put them back."
 
 #: src/components/chat/WorkdirPicker.tsx
 msgid "可以选一个工作目录"
@@ -5243,6 +5265,10 @@ msgstr "Put back"
 msgid "放回去以后留着副本"
 msgstr "Keep the copy afterwards"
 
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "放完副本就删掉。"
+msgstr "The copy is then deleted."
+
 #: src/pages/InstructionCard.tsx
 msgid "放弃修改"
 msgstr "Discard changes"
@@ -5270,6 +5296,14 @@ msgstr "Could not read the file. Try again."
 #: src/pages/ExtensionCard.tsx
 msgid "文件超过 512 KiB"
 msgstr "File is over 512 KiB"
+
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "文件都在 {theirs} 里了"
+msgstr "Every file is in {theirs} already"
+
+#: src/components/chat/CopyNotice.tsx
+msgid "文件都在你的目录里了，副本里还有 {commits} 个提交"
+msgstr "Every file is in your directory already; the copy still has {commits, plural, one {# commit} other {# commits}}"
 
 #: src/pages/KnowledgePage.tsx
 #: src/shell/CommandPalette.tsx
@@ -6269,6 +6303,10 @@ msgstr "Mode: {0} · external text is wrapped in a random nonce"
 msgid "次操作"
 msgstr "actions"
 
+#: src/components/chat/CopyNotice.tsx
+msgid "正在一份副本里做，做完再放回你的目录"
+msgstr "Working in a copy; put it back into your directory once it is done"
+
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "正在丢…"
 msgstr "Discarding…"
@@ -6955,6 +6993,11 @@ msgstr "Progress right now"
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "现在看不到改动"
 msgstr "The changes cannot be shown now"
+
+#. placeholder {0}: error.message
+#: src/components/chat/CopyNotice.tsx
+msgid "现在看不到改动：{0}"
+msgstr "The changes cannot be shown now: {0}"
 
 #: src/pages/ChannelsPage.tsx
 msgid "生成扫码与确认链接"
@@ -7883,7 +7926,9 @@ msgctxt "导航"
 msgid "设备"
 msgstr "Devices"
 
+#. placeholder {0}: copy.node_name
 #. placeholder {0}: i + 1
+#: src/components/chat/CopyNotice.tsx
 #: src/pages/ProjectsPage.tsx
 msgid "设备 {0}"
 msgstr "Device {0}"
@@ -8492,6 +8537,10 @@ msgid "这个身份只有查看权限。请使用可操作的身份登录。"
 msgstr "This identity can only view. Sign in with one that can make changes."
 
 #: src/components/chat/WorktreeDrawer.tsx
+msgid "这些不放，你的文件不动，副本也先留着："
+msgstr "These are not put back. Your files stay as they are, and so does the copy:"
+
+#: src/components/chat/WorktreeDrawer.tsx
 msgid "这些只在副本里，会一起丢掉："
 msgstr "These are only in the copy and go with it:"
 
@@ -8551,6 +8600,10 @@ msgstr "This is me"
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "这期间别的对话也在这个目录里做事，下面可能混着它们改的文件。"
 msgstr "Other conversations worked in this directory meanwhile. Some of the files below may be theirs."
+
+#: src/components/chat/CopyNotice.tsx
+msgid "这条对话在一份副本里做"
+msgstr "This conversation works in a copy"
 
 #: src/components/chat/CopyNotice.tsx
 msgid "这条对话在一份副本里做，现在没有要放回去的改动"

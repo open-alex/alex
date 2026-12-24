@@ -18,7 +18,7 @@ import { IconButton } from "@/components/affect/icon-button-clean";
 import { SegmentedControl } from "@/components/affect/segmented-control-clean";
 import { Spinner } from "@/components/affect/spinner-clean";
 import { ExecutorLogo, HARNESS_DISPLAY } from "@/components/brand/ProductLogo";
-import { cleanFileBasename, humanizeToolRun, statusLabelZh } from "./chatUtils";
+import { agreesTo, awaitsReturn, cleanFileBasename, humanizeToolRun, onlyCommits, statusLabelZh } from "./chatUtils";
 import { FileTypeIcon } from "./FileTypeIcon";
 import { StepTimelineList } from "./LiveExecutionTimeline";
 import { WrappableCodeBlock } from "./MarkdownMessage";
@@ -213,7 +213,7 @@ export function WorktreeDrawer({
     qc.setQueryData<WorktreeDiffResponse>(["worktree-diff", session?.ID], (d) => d && { ...d, ...left, isolated: false });
 
   const mergeMut = useMutation({
-    mutationFn: () => api.worktreeMerge(session!.ID, keepDir, diff?.ignored_key),
+    mutationFn: () => api.worktreeMerge(session!.ID, keepDir, agreesTo(diff)),
     onSuccess: (res) => {
       setConfirmAction(null);
       setFeedback({ tone: res.merged ? "success" : "danger", text: res.message });
@@ -322,10 +322,11 @@ export function WorktreeDrawer({
   if (!open) return null;
 
   const inCopy = !!diff?.isolated;
-  const pending = !!diff && (diff.files.length > 0 || !!diff.ahead_count);
+  const pending = awaitsReturn(diff);
+  const commits = onlyCommits(diff);
   const theirs = diff?.repo_root || session?.CWD || "";
   const branchLabel = inCopy ? t`副本` : diff?.branch || t`更改`;
-  const against = !shown ? "" : scope === "turn" ? t`和这一轮之前比` : inCopy ? (pending ? t`还没放回 ${theirs}` : t`没有要放回去的改动`) : shown.whole ? t`和这条对话动手之前比` : t`和这次动手之前比`;
+  const against = !shown ? "" : scope === "turn" ? t`和这一轮之前比` : inCopy ? (pending && !commits ? t`还没放回 ${theirs}` : t`没有要放回去的改动`) : shown.whole ? t`和这条对话动手之前比` : t`和这次动手之前比`;
   const canonicalPerm = normalizePermissionMode(session?.PermissionMode);
   const totalAdded = files.reduce((s, f) => s + f.added, 0);
   const totalRemoved = files.reduce((s, f) => s + f.removed, 0);
@@ -333,26 +334,32 @@ export function WorktreeDrawer({
   const plan = planMut.data;
   const aside = plan?.aside ?? "";
   const cancel = () => setConfirmAction(null);
-  const clash = diff?.clash ?? [];
-  const nothingFits = clash.length > 0 && clash.length === diff?.files.length;
+  const clash = diff?.clash ?? [], less = diff?.less ?? [];
+  const nothingFits = clash.length > 0 && (diff?.goes ?? (diff?.files.length ?? 0) - clash.length) === 0;
+  const copyGoes = clash.length === 0 && !diff?.stays;
   const goesWithIt = !!diff?.ignored?.length && <Names label={t`Git 忽略的这些不在改动里，会跟着副本一起删掉：`} names={diff.ignored} />;
   const confirmation =
     confirmAction === "merge" ? (
       <Confirm
-        tone="working"
-        title={nothingFits ? t`现在没有能放回去的` : t`把改动放回 ${theirs}？`}
+        tone={less.length > 0 ? "danger" : "working"}
+        title={nothingFits ? t`现在没有能放回去的` : commits ? t`文件都在 ${theirs} 里了` : t`把改动放回 ${theirs}？`}
         act={mergeMut.isPending ? t`正在放…` : t`确认放回去`}
         busy={mergeMut.isPending || nothingFits}
         onAct={() => mergeMut.mutate()}
         onCancel={cancel}
-        choice={clash.length > 0 ? undefined : { label: t`放回去以后留着副本`, on: keepDir, set: setKeepDir }}
+        choice={copyGoes ? { label: t`放回去以后留着副本`, on: keepDir, set: setKeepDir } : undefined}
       >
-        {!nothingFits && <div>{clash.length > 0
-          ? t`一个文件一个文件地放，不会替你提交。放回去的可以撤销。`
-          : t`一个文件一个文件地放，不会替你提交。放完副本就删掉，放回去的可以撤销。`}</div>}
+        {!nothingFits && <div>
+          {!commits && t`一个文件一个文件地放，不会替你提交。你原有的文件要是被换掉或删掉，会先在设备上留一份。`}
+          {copyGoes && t`放完副本就删掉。`}
+        </div>}
+        {!nothingFits && !!diff?.ahead_count && <div>{t`副本里有 ${diff.ahead_count} 个提交，只带回内容，不带提交记录。`}</div>}
+        {less.length > 0 && <Names label={t`会从你的目录里删掉这 ${less.length} 个：`} names={less} />}
         {!!diff?.both?.length && <Names label={t`你的目录里也改过，改的不是同一处，会合到一起：`} names={diff.both} />}
-        {clash.length > 0 && <Names label={t`你的目录里也改过同一处，或者那里已经有别的内容。这些不放，你的文件不动，副本也先留着：`} names={clash} />}
-        {clash.length > 0 ? <div>{t`可以在这条对话里让它把两边合起来。`}</div> : !keepDir && goesWithIt}
+        {clash.length > 0 && <Names label={t`这些不放，你的文件不动，副本也先留着：`} names={clash.map((name) => diff?.why?.[name] ? t`${name}：${diff.why[name]}` : name)} />}
+        {clash.length > 0 && <div>{t`可以在这条对话里让它处理好，再放一次。`}</div>}
+        {!clash.length && !!diff?.stays && <div>{t`副本先留着：${diff.stays}`}</div>}
+        {copyGoes && !keepDir && goesWithIt}
       </Confirm>
     ) : confirmAction === "clean" ? (
       <Confirm

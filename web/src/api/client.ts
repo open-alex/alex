@@ -453,10 +453,20 @@ export interface WorktreeDiffResponse {
   whole?: boolean;
   /** Others worked in the same directory meanwhile. */
   shared?: boolean;
+  /** How many files of a copy putting it back brings over. Not told by a device of an older version. */
+  goes?: number;
   /** Changed in both places, and both changes can stay. */
   both?: string[];
-  /** Changed in both places, and one would go. */
+  /** Do not go: the owner's directory has something else there. */
   clash?: string[];
+  /** Why, by file. */
+  why?: Record<string, string>;
+  /** Files of the owner's that are gone then. */
+  less?: string[];
+  /** Why the copy is kept even with all of it put back. */
+  stays?: string;
+  /** Agrees to all of this, as it was shown. */
+  key?: string;
   clipped?: boolean;
   /** The last turn changed something, and it can be taken out again. */
   can_undo?: boolean;
@@ -470,6 +480,16 @@ export interface WorktreeDiffResponse {
   losses?: string[];
   /** Agrees to both. */
   losses_key?: string;
+}
+
+/** A copy of a conversation whose work is not in the owner's directory yet. */
+export interface CopyInfo {
+  /** The session to ask for it with. */
+  session_id: string;
+  node_id: string;
+  node_name: string;
+  cwd: string;
+  worktree_path: string;
 }
 
 export interface WorktreeMergeResponse {
@@ -1099,6 +1119,8 @@ export const api = {
       tool_runs?: ToolRunSummary[] | null;
       /** Where the device began, if nobody has chosen a directory. */
       started_in?: string;
+      /** All it still has, the latest one first. */
+      copies?: CopyInfo[] | null;
       session_usage?: SessionUsageSummary | null;
     }>(`/api/v1/threads/${encodeURIComponent(id)}${reply ? "?reply="+encodeURIComponent(reply) : ""}`, { headers: webHeaders, cache: "no-store", signal }),
   resendWords: (id: string) => reqJSON<unknown>(`/api/v1/followups/${encodeURIComponent(id)}/resend`, { method: "POST", headers: webHeaders }),

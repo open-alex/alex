@@ -334,7 +334,7 @@ for (const action of ["放回去", "丢掉"]) {
         await button(page, "确认丢掉").click();
         await expect(page.getByText(/没有丢掉/)).toBeVisible();
         await button(page, "丢掉副本").click();
-        await expect(page.getByText("这些只在副本里，会一起丢掉：").locator("..")).toContainText("没提交的改动：task.txt");
+        await expect(page.getByText("这些只在副本里，会一起丢掉：").locator("..")).toContainText("还没放回的改动：task.txt");
         await capture(page, "clean-by-force");
         await page.getByLabel(/没放回去的改动也不要了/).check();
         await button(page, "确认丢掉").click();

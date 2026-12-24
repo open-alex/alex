@@ -251,7 +251,7 @@ test("看过清单之后，要一起删掉的目录里又多了文件，名字�
   await expect.poll(() => repo.read("calc.go")).toBe(after);
 });
 
-test("notebook 的输出被过滤器去掉，放回去以后副本留着并说明原因，丢掉前列出来", async ({ page, here, repo }) => {
+test("notebook 的输出被过滤器去掉，放回去照样带回你的目录，副本不用再留", async ({ page, here, repo }) => {
   repo.git("config", "filter.strip.clean", "sed /^out:/d");
   await repo.write(".gitattributes", "*.ipynb filter=strip\n");
   await repo.write("a.ipynb", "code\n");
@@ -266,21 +266,18 @@ test("notebook 的输出被过滤器去掉，放回去以后副本留着并说�
   gitIn(ownDir(repo))("add", "a.ipynb"); // from now on Git says that nothing has changed there
   await leaves(here, other);
   const panel = await changesTab(page, thread_id);
+  await expect(panel.getByRole("button", { name: /a\.ipynb/ })).toBeVisible();
   await button(panel, "放回去").click();
   await button(panel, "确认放回去").click();
-  await expect(panel).toContainText("放回去了 2 个文件。副本还留着：这个仓库的过滤器去掉了 a.ipynb 里的一些内容", { timeout: 20_000 });
+  await expect(panel).toContainText("放回去了 3 个文件", { timeout: 20_000 });
   expect(await repo.read("calc.go")).toBe(after);
-  expect(await repo.read("a.ipynb")).toBe("code\n");
-  expect(await readFile(notebook, "utf8")).toBe("code\nout: 1\n");
+  expect(await repo.read("a.ipynb")).toBe("code\nout: 1\n");
+  await expect(panel).not.toContainText("副本还留着");
+  await expect.poll(() => repo.git("worktree", "list", "--porcelain").split("worktree ").length).toBe(2);
   for (const width of [390, 1066, 1440]) {
     await page.setViewportSize({ width, height: 900 });
-    await capture(page, "merge-kept-" + width);
+    await capture(page, "merge-notebook-" + width);
   }
-  await button(panel, "丢掉副本").click();
-  await expect(panel.getByText("这些只在副本里，会一起丢掉：").locator("..")).toContainText("被仓库的过滤器去掉、没存进 Git 的内容：a.ipynb");
-  await button(panel, "确认丢掉").click();
-  await expect(panel).toContainText(/没有丢掉：.*没存进 Git 的内容：a\.ipynb/, { timeout: 20_000 });
-  expect(await readFile(notebook, "utf8")).toBe("code\nout: 1\n");
 });
 
 test.describe("项目绑定的仓库", () => {

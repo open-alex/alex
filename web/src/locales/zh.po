@@ -83,11 +83,6 @@ msgstr " · 默认"
 msgid " / {0} 失败"
 msgstr " / {0} 失败"
 
-#. placeholder {0}: clash.length
-#: src/components/chat/CopyNotice.tsx
-msgid " 等 {0} 个文件"
-msgstr " 等 {0} 个文件"
-
 #: src/pages/SkillCard.tsx
 msgid "---\n"
 "name: daily-review\n"
@@ -100,7 +95,6 @@ msgstr "---\n"
 "---\n"
 "先核对验收记录。"
 
-#: src/components/chat/CopyNotice.tsx
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "、"
 msgstr "、"
@@ -580,6 +574,20 @@ msgstr "{min} 分 {sec} 秒"
 msgid "{min} 分钟"
 msgstr "{min} 分钟"
 
+#: src/components/chat/CopyNotice.tsx
+msgid "{name} 放不回去"
+msgstr "{name} 放不回去"
+
+#. placeholder {0}: diff.why[name]
+#: src/components/chat/CopyNotice.tsx
+msgid "{name} 放不回去：{0}"
+msgstr "{name} 放不回去：{0}"
+
+#. placeholder {0}: diff.why[name]
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "{name}：{0}"
+msgstr "{name}：{0}"
+
 #: src/components/nodes/TopologyStage.tsx
 msgid "{online} 在线"
 msgstr "{online} 在线"
@@ -942,12 +950,13 @@ msgid "ZIP 超过 1 MiB"
 msgstr "ZIP 超过 1 MiB"
 
 #: src/components/chat/WorktreeDrawer.tsx
-msgid "一个文件一个文件地放，不会替你提交。放回去的可以撤销。"
-msgstr "一个文件一个文件地放，不会替你提交。放回去的可以撤销。"
+msgid "一个文件一个文件地放，不会替你提交。你原有的文件要是被换掉或删掉，会先在设备上留一份。"
+msgstr "一个文件一个文件地放，不会替你提交。你原有的文件要是被换掉或删掉，会先在设备上留一份。"
 
-#: src/components/chat/WorktreeDrawer.tsx
-msgid "一个文件一个文件地放，不会替你提交。放完副本就删掉，放回去的可以撤销。"
-msgstr "一个文件一个文件地放，不会替你提交。放完副本就删掉，放回去的可以撤销。"
+#. placeholder {0}: clash.length
+#: src/components/chat/CopyNotice.tsx
+msgid "一共有 {0} 个文件放不回去"
+msgstr "一共有 {0} 个文件放不回去"
 
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "一次性令牌"
@@ -1193,6 +1202,14 @@ msgstr "主选存在降级或限流冷却（{degradedCount} 个档位使用备�
 #: src/pages/ProfileSources.tsx
 msgid "主题命中"
 msgstr "主题命中"
+
+#: src/components/chat/CopyNotice.tsx
+msgid "之前改在另一份副本里，还没放回你的目录"
+msgstr "之前改在另一份副本里，还没放回你的目录"
+
+#: src/components/chat/CopyNotice.tsx
+msgid "之前用的那份副本还在，没有要放回去的改动"
+msgstr "之前用的那份副本还在，没有要放回去的改动"
 
 #: src/pages/NodeDetailPage.tsx
 #: src/pages/NodesPage.tsx
@@ -1442,6 +1459,11 @@ msgstr "任务"
 msgid "任务结束 · 记录"
 msgstr "任务结束 · 记录"
 
+#. placeholder {0}: less.length
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "会从你的目录里删掉这 {0} 个："
+msgstr "会从你的目录里删掉这 {0} 个："
+
 #. placeholder {0}: diff?.worktree_path
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "会删掉 <0>{0}</0>，你的目录不动。里面还有没放回去的改动时不会删，除非勾上下面这一项。"
@@ -1549,16 +1571,6 @@ msgstr "你的目录"
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "你的目录里也改过，改的不是同一处，会合到一起："
 msgstr "你的目录里也改过，改的不是同一处，会合到一起："
-
-#: src/components/chat/WorktreeDrawer.tsx
-msgid "你的目录里也改过同一处，或者那里已经有别的内容。这些不放，你的文件不动，副本也先留着："
-msgstr "你的目录里也改过同一处，或者那里已经有别的内容。这些不放，你的文件不动，副本也先留着："
-
-#. placeholder {0}: clash.slice(0, 3).join(t`、`)
-#. placeholder {1}: clash.length > 3 ? t` 等 ${clash.length} 个文件` : ""
-#: src/components/chat/CopyNotice.tsx
-msgid "你的目录里也改过同一处，这些放不回去：{0}{1}。可以在这条对话里让它把两边合起来。"
-msgstr "你的目录里也改过同一处，这些放不回去：{0}{1}。可以在这条对话里让它把两边合起来。"
 
 #: src/pages/ChannelsPage.tsx
 msgid "你的飞书账号（Owner OpenID）"
@@ -2415,9 +2427,19 @@ msgstr "前置条件记录"
 msgid "副本"
 msgstr "副本"
 
+#. placeholder {0}: diff.stays
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "副本先留着：{0}"
+msgstr "副本先留着：{0}"
+
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "副本已经丢掉。你的目录没有动。"
 msgstr "副本已经丢掉。你的目录没有动。"
+
+#. placeholder {0}: diff.ahead_count
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "副本里有 {0} 个提交，只带回内容，不带提交记录。"
+msgstr "副本里有 {0} 个提交，只带回内容，不带提交记录。"
 
 #: src/components/models/ClassifierPanel.tsx
 msgid "加一个"
@@ -2718,8 +2740,8 @@ msgid "可从已授权的 Codex 和 Claude Code 会话整理偏好、关注方�
 msgstr "可从已授权的 Codex 和 Claude Code 会话整理偏好、关注方向与工具。"
 
 #: src/components/chat/WorktreeDrawer.tsx
-msgid "可以在这条对话里让它把两边合起来。"
-msgstr "可以在这条对话里让它把两边合起来。"
+msgid "可以在这条对话里让它处理好，再放一次。"
+msgstr "可以在这条对话里让它处理好，再放一次。"
 
 #: src/components/chat/WorkdirPicker.tsx
 msgid "可以选一个工作目录"
@@ -5243,6 +5265,10 @@ msgstr "放回去"
 msgid "放回去以后留着副本"
 msgstr "放回去以后留着副本"
 
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "放完副本就删掉。"
+msgstr "放完副本就删掉。"
+
 #: src/pages/InstructionCard.tsx
 msgid "放弃修改"
 msgstr "放弃修改"
@@ -5270,6 +5296,14 @@ msgstr "文件读取失败，请重试。"
 #: src/pages/ExtensionCard.tsx
 msgid "文件超过 512 KiB"
 msgstr "文件超过 512 KiB"
+
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "文件都在 {theirs} 里了"
+msgstr "文件都在 {theirs} 里了"
+
+#: src/components/chat/CopyNotice.tsx
+msgid "文件都在你的目录里了，副本里还有 {commits} 个提交"
+msgstr "文件都在你的目录里了，副本里还有 {commits} 个提交"
 
 #: src/pages/KnowledgePage.tsx
 #: src/shell/CommandPalette.tsx
@@ -6269,6 +6303,10 @@ msgstr "模式：{0} · 外部文本自动随机 nonce 包裹"
 msgid "次操作"
 msgstr "次操作"
 
+#: src/components/chat/CopyNotice.tsx
+msgid "正在一份副本里做，做完再放回你的目录"
+msgstr "正在一份副本里做，做完再放回你的目录"
+
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "正在丢…"
 msgstr "正在丢…"
@@ -6955,6 +6993,11 @@ msgstr "现在的进度"
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "现在看不到改动"
 msgstr "现在看不到改动"
+
+#. placeholder {0}: error.message
+#: src/components/chat/CopyNotice.tsx
+msgid "现在看不到改动：{0}"
+msgstr "现在看不到改动：{0}"
 
 #: src/pages/ChannelsPage.tsx
 msgid "生成扫码与确认链接"
@@ -7883,7 +7926,9 @@ msgctxt "导航"
 msgid "设备"
 msgstr "设备"
 
+#. placeholder {0}: copy.node_name
 #. placeholder {0}: i + 1
+#: src/components/chat/CopyNotice.tsx
 #: src/pages/ProjectsPage.tsx
 msgid "设备 {0}"
 msgstr "设备 {0}"
@@ -8492,6 +8537,10 @@ msgid "这个身份只有查看权限。请使用可操作的身份登录。"
 msgstr "这个身份只有查看权限。请使用可操作的身份登录。"
 
 #: src/components/chat/WorktreeDrawer.tsx
+msgid "这些不放，你的文件不动，副本也先留着："
+msgstr "这些不放，你的文件不动，副本也先留着："
+
+#: src/components/chat/WorktreeDrawer.tsx
 msgid "这些只在副本里，会一起丢掉："
 msgstr "这些只在副本里，会一起丢掉："
 
@@ -8551,6 +8600,10 @@ msgstr "这是我"
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "这期间别的对话也在这个目录里做事，下面可能混着它们改的文件。"
 msgstr "这期间别的对话也在这个目录里做事，下面可能混着它们改的文件。"
+
+#: src/components/chat/CopyNotice.tsx
+msgid "这条对话在一份副本里做"
+msgstr "这条对话在一份副本里做"
 
 #: src/components/chat/CopyNotice.tsx
 msgid "这条对话在一份副本里做，现在没有要放回去的改动"

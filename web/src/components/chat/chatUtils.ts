@@ -1,6 +1,6 @@
 import { locale } from "@/i18n";
 import { t } from "@lingui/core/macro";
-import type { ThreadInfo, ToolRunSummary } from "@/api/client";
+import type { ThreadInfo, ToolRunSummary, WorktreeDiffResponse } from "@/api/client";
 import { stripAlexDelta } from "@/components/brand/ProductLogo";
 
 /** Strips <alex_delta> blocks, stray inline markdown backticks & formatting noise from titles. */
@@ -234,6 +234,15 @@ export interface HumanizedTool {
   target: string;
   shortTarget: string;
 }
+
+/** 同意的是看过的哪一份清单。旧版本的设备只认其中被忽略的那部分。 */
+export const agreesTo = (diff?: WorktreeDiffResponse) => diff?.key ?? diff?.ignored_key;
+
+/** 副本里还有没回到你目录里的东西，放得回去的和放不回去的都算。 */
+export const awaitsReturn = (diff?: WorktreeDiffResponse) => !!diff && (diff.files.length > 0 || !!diff.ahead_count || !!diff.clash?.length);
+
+/** 文件都已经在你的目录里，副本里只剩提交。提交不带过来，所以这时没有什么会再放回去。 */
+export const onlyCommits = (diff?: WorktreeDiffResponse) => !!diff?.ahead_count && diff.files.length === 0 && !diff.clash?.length;
 
 export function cleanFileBasename(path?: string): string {
   if (!path) return "";

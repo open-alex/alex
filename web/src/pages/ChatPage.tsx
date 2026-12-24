@@ -46,6 +46,7 @@ import { useHistoryState } from "wouter/use-browser-location";
 import {
   api,
   normalizePermissionMode,
+  type CopyInfo,
   type MessageInfo,
   type PermissionMode,
   type ToolRunSummary,
@@ -165,6 +166,8 @@ export function ChatPage() {
   const [paneTab, setPaneTab] = useState<PaneTab>("diff");
   const [paneFilePath, setPaneFilePath] = useState<string | undefined>(undefined);
   const [paneConfirm, setPaneConfirm] = useState<"merge" | "clean" | null>(null);
+  /** 代码改动里看的是之前那份副本，不是现在这一份。 */
+  const [paneCopy, setPaneCopy] = useState<CopyInfo | null>(null);
   const [mainTab, setMainTab] = useState<"chat" | "diff">("chat");
   const [diffTabOpen, setDiffTabOpen] = useState(false);
   const [diffTabDismissed, setDiffTabDismissed] = useState(false);
@@ -236,8 +239,8 @@ export function ChatPage() {
   const inCopy = diffSummaryQ.data ? !!diffSummaryQ.data.isolated : !!sess?.WorktreePath;
   // What cancels itself out is nothing to see, but the last turn can still be undone there.
   const showsChanges = inCopy || !!diffSummaryQ.data?.can_undo || (diffSummaryQ.data?.files.length ?? 0) > 0;
-  // What a turn changed is settled when it ends.
-  const turnKey = `${sess?.ID}/${sess?.Status}`;
+  // What a turn changed is settled when it ends, and it may get its copy only after the first look.
+  const turnKey = `${sess?.ID}/${sess?.Status}/${sess?.WorktreePath}`;
   const seenTurn = useRef(turnKey);
   useEffect(() => {
     const [id] = turnKey.split("/");
@@ -271,6 +274,7 @@ export function ChatPage() {
     setCwdDirty(false);
     setPermDirty(false);
     setPaneConfirm(null);
+    setPaneCopy(null);
     setPaneFilePath(undefined);
     setMainTab("chat");
     setDiffTabOpen(false);
@@ -658,6 +662,7 @@ export function ChatPage() {
   const handleOpenDiff = useCallback((path?: string) => {
     setPaneFilePath(path);
     setPaneConfirm(null);
+    setPaneCopy(null);
     setDiffTabDismissed(false);
     setDiffTabOpen(true);
     setMainTab("diff");
@@ -986,6 +991,7 @@ export function ChatPage() {
                   data-tab-diff
                   onClick={() => {
                     setPaneConfirm(null);
+                    setPaneCopy(null);
                     setMainTab("diff");
                   }}
                   className="inline-flex items-center gap-1.5 whitespace-nowrap"
@@ -1038,8 +1044,8 @@ export function ChatPage() {
               setDiffTabDismissed(true);
               setMainTab("chat");
             }}
-            session={sess}
-            nodeName={sessNodeName}
+            session={sess && paneCopy ? { ...sess, ID: paneCopy.session_id, NodeID: paneCopy.node_id, CWD: paneCopy.cwd, WorktreePath: paneCopy.worktree_path } : sess}
+            nodeName={paneCopy?.node_name ?? sessNodeName}
             threadId={activeId}
             startedIn={detailQ.data?.started_in}
             busy={canStop}
@@ -1231,18 +1237,19 @@ export function ChatPage() {
                 onDismiss={() => setBypassDismissed(true)}
               />
             )}
-            {sess && (
+            {sess && detailQ.data?.copies?.map((copy) => (
               <CopyNotice
-                key={sess.ID}
-                session={sess}
-                diff={diffSummaryQ.data}
+                key={copy.worktree_path}
+                copy={copy}
+                now={copy.session_id === sess.ID}
                 busy={canStop}
                 onLook={(confirm) => {
                   handleOpenDiff();
                   setPaneConfirm(confirm);
+                  setPaneCopy(copy.session_id === sess.ID ? null : copy);
                 }}
               />
-            )}
+            ))}
 
             <div
               className="alex-composer-card flex flex-col gap-2 rounded-[14px] bg-[var(--card)] px-3 pb-2 pt-2.5"
