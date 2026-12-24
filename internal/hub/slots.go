@@ -226,22 +226,25 @@ func (m *SlotManager) startable(node domain.NodeID) (ready []QueuedTurn) {
 	return ready
 }
 
-// FreezePrefix computes the immutable prompt prefix and hashes for a session.
-func FreezePrefix(sessionID domain.SessionID, agentPrompt, personaStyle string) domain.PrefixSnapshot {
-	toolsHash := protocol.ToolsManifestHash()
-	sysText := strings.TrimSpace(agentPrompt)
-	if st := strings.TrimSpace(personaStyle); st != "" {
-		if sysText != "" {
-			sysText += "\n\n"
-		}
-		sysText += "[Persona]\n" + st
-	}
+// FreezePrefix puts together what a session is told before anything else.
+func FreezePrefix(sessionID domain.SessionID, agentPrompt string, per domain.Persona) domain.PrefixSnapshot {
 	return domain.PrefixSnapshot{
 		SessionID:  sessionID,
-		SystemText: sysText,
-		ToolsHash:  toolsHash,
-		PrefixHash: domain.ComputeHash(sysText, toolsHash),
+		SystemText: prefixText(agentPrompt, personaStyle(per)),
+		ToolsHash:  protocol.ToolsManifestHash(),
+		PrefixHash: instructionsHash(agentPrompt, per),
 	}
+}
+
+func prefixText(agentPrompt, style string) string {
+	text := strings.TrimSpace(agentPrompt)
+	if style = strings.TrimSpace(style); style != "" {
+		if text != "" {
+			text += "\n\n"
+		}
+		text += "[Persona]\n" + style
+	}
+	return text
 }
 
 // BuildDeltaBlock formats per-turn dynamic state (exception-first, bounded <= 500 tok ledger)

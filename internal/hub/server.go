@@ -723,7 +723,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	if digest != "" {
 		ag.SystemPrompt += "\n\n[Alex 托管技能版本] " + digest
 	}
-	if priorSess != nil && fresh == "" && priorSess.PrefixHash != "" && priorSess.PrefixHash != FreezePrefix(priorSess.ID, ag.SystemPrompt, personaStyle(per)).PrefixHash {
+	if priorSess != nil && fresh == "" && priorSess.PrefixHash != "" && !sameInstructions(priorSess.PrefixHash, priorSess.ToolsHash, ag.SystemPrompt, per) {
 		fresh = say.T("全局指令、角色或技能和上一轮不同")
 	}
 	knowledgeRevision, err := h.knowledgeGeneration(ctx)
@@ -820,9 +820,9 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	var snap domain.PrefixSnapshot
 	if reuseExisting {
 		sess = *priorSess
-		snap = FreezePrefix(sess.ID, ag.SystemPrompt, personaStyle(per))
+		snap = FreezePrefix(sess.ID, ag.SystemPrompt, per)
 	} else {
-		snap = FreezePrefix(domain.SessionID(domain.NewID("ses")), ag.SystemPrompt, personaStyle(per))
+		snap = FreezePrefix(domain.SessionID(domain.NewID("ses")), ag.SystemPrompt, per)
 	}
 
 	wdKey := WorkdirLockKey(node.ID, workdir)
