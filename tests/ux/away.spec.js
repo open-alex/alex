@@ -94,4 +94,58 @@ for (const [entry, width] of [["local", 390], ["domain", 1440]])
       await capture(page, "cut-off");
       again.leave();
     });
+
+    test(width + "px 写到一半断了一下再连上，写出来的只有一份；断在哪儿就写在哪儿，按继续接着做", async ({ page, request, site }) => {
+      await page.setViewportSize({ width, height: 900 });
+      const token = await pair(request, "laptop");
+      let laptop = await connect(site.hub, "laptop", token);
+      const { thread_id } = await (await request.post("/api/v1/chat/send", { data: { harness: "fake", node: "laptop", prompt: "生成压测报表" } })).json();
+      const turn = await laptop.turn();
+      await Promise.all([page.waitForResponse("**/api/v1/events"), page.goto("/c/" + thread_id)]);
+      const words = Array.from({ length: 30 }, (_, i) => "第 " + (i + 1) + " 段，压测的结果在这里。");
+      laptop.report(turn, "session.started", {});
+      for (const text of words) laptop.report(turn, "assistant.delta", { text: text + "\n\n" });
+      const last = page.getByText(words.at(-1), { exact: true });
+      await expect(last).toHaveCount(1);
+      await page.evaluate((text) => {
+        window.most = 0;
+        const look = () => {
+          window.most = Math.max(window.most, document.querySelector("main").innerText.split(text).length - 1);
+          requestAnimationFrame(look);
+        };
+        look();
+      }, words.at(-1));
+
+      laptop.leave();
+      await expect(page.locator("[data-live-activity]").getByRole("status")).toHaveText(lost);
+      laptop = await connect(site.hub, "laptop", token, { seq: laptop.seq() });
+      const told = page.locator("[data-orphan-banner]");
+      await expect(told).toContainText(/这一轮没做完就断了\s*\d\d:\d\d 设备重新连上时，这一轮已经中断/);
+      await expect(told).toContainText("写出来的都在上面，按「继续」就接着做。");
+      await expect(told).not.toContainText("还不清楚");
+      await expect(told).toBeInViewport({ ratio: 1 });
+      expect((await told.boundingBox()).y, "写在断掉的那一段后面").toBeGreaterThan((await last.boundingBox()).y);
+      await page.waitForTimeout(1500);
+      await expect(last).toHaveCount(1);
+      expect(await page.evaluate(() => window.most), "同一段最多同时出现几遍").toBe(1);
+      await capture(page, "broken-off");
+
+      const [other, onward] = [told.getByRole("button", { name: "新建会话" }), told.getByRole("button", { name: "继续" })];
+      expect((await other.boundingBox()).x).toBeLessThan((await onward.boundingBox()).x);
+      await onward.click();
+      const next = await laptop.turn();
+      expect(next.thread_id).toBe(thread_id);
+      await expect(page.locator("[data-user-message]")).toHaveText(["生成压测报表", "继续"]);
+      await expect(told).toHaveCount(0);
+      laptop.report(next, "session.started", {});
+      laptop.report(next, "assistant.message", { text: "报表做好了" });
+      laptop.report(next, "session.completed", {});
+      await expect(page.getByText("报表做好了", { exact: true })).toHaveCount(1);
+      const order = await page.locator("main").innerText();
+      const at = [words.at(-1), "上一轮没做完就断了", "继续\n", "报表做好了"].map((text) => order.indexOf(text));
+      expect(at).toEqual([...at].sort((a, b) => a - b));
+      expect(at[0]).toBeGreaterThan(0);
+      await capture(page, "went-on");
+      laptop.leave();
+    });
   });

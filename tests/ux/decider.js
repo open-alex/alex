@@ -16,16 +16,32 @@ function tried(said, state) {
 /**
  * 一个判断服务的替身，讲 Jev 的协议。hears 是 {一句话: [动作, 对话标题, 把握]}，没写到的话都算一件新事。
  * places 是 {一句话: 它说的设备或项目叫什么}，在选项说明里找得到这个名字才算听懂，没写到的话都没有指定。
+ * earlier 是 {一句话: 它说的是更早的哪条对话}，没写到的话都不是。
+ * 在跑的对话里说的每一句还会问一次是不是叫停，收在 halts 里。
  * 它一直收着每次收到的材料，用例能查有没有问过、问的时候带了什么。
  */
-export async function decider(hears = {}, trialAnswer = tried, places = {}) {
-  const asked = [], placed = [];
+export async function decider(hears = {}, trialAnswer = tried, places = {}, earlier = {}) {
+  const asked = [], placed = [], halts = [];
   const server = http.createServer(async (req, res) => {
     let raw = "";
     for await (const chunk of req) raw += chunk;
     const { state, questions } = JSON.parse(raw);
     const said = JSON.parse(state).new_message;
     res.setHeader("Content-Type", "application/json");
+    const orders = (sure) => { // 是不是叫停：单独问的，或者跟着“这句归哪”一起问的
+      const choice = /^stop/.test((hears[said] ?? [trialAnswer(said, state)])[0]) ? "stop" : "none";
+      return { choice, confidence: sure, probabilities: { [choice]: sure } };
+    };
+    if (questions.order) return res.end(JSON.stringify({ answers: { order: orders(0.98) } }));
+    if (questions.act?.criteria.none && !questions.act.criteria.say_new) {
+      halts.push({ said, state });
+      return res.end(JSON.stringify({ answers: { act: orders(0.98) } }));
+    }
+    if (questions.earlier) { // 最近几条都对不上时，再问是不是更早的哪一条
+      const options = questions.earlier.criteria;
+      const choice = Object.keys(options).find((id) => earlier[said] && options[id].includes(earlier[said])) ?? "none";
+      return res.end(JSON.stringify({ answers: { earlier: { choice, confidence: 0.96, probabilities: { [choice]: 0.96 } } } }));
+    }
     if (!questions.act) {
       placed.push({ said, questions });
       const place = ({ criteria }) => {
@@ -45,6 +61,7 @@ export async function decider(hears = {}, trialAnswer = tried, places = {}) {
   return {
     asked,
     placed,
+    halts,
     url: `http://127.0.0.1:${server.address().port}/v1/systemone`,
     close: () => { server.closeAllConnections(); server.close(); },
   };
@@ -59,5 +76,5 @@ export async function useDecider(request, service) {
   const [{ id }] = (await set.json()).candidates;
   const tried = await request.post(`/api/v1/classifier/${id}/try`, { headers });
   if (!tried.ok()) throw Error("分类器没试成：" + await tried.text());
-  service.asked.length = service.placed.length = 0;
+  service.asked.length = service.placed.length = service.halts.length = 0;
 }

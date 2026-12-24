@@ -56,7 +56,7 @@ func (d *Daemon) askOnce(ctx context.Context, q protocol.AskOnceParams) (out pro
 	}
 	alone := Daemon{cfg: DaemonConfig{NodeDir: tmp}, grant: grant}
 	p := protocol.DispatchCommandParams{SessionID: domain.SessionID(domain.NewID("ses")), SkillDigest: protocol.SkillDigest(nil), Harness: q.Harness}
-	env := BuildCleanEnv(os.Environ(), nil)
+	env := d.executorEnv(os.Environ())
 	var ad protocol.HarnessAdapter
 	if _, stand := d.cfg.Adapters[q.Harness].(*adapter.FakeAdapter); stand {
 		ad = adapter.NewFakeAdapter("")

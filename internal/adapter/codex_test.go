@@ -2,9 +2,14 @@ package adapter
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
 )
 
 // steerable is a Codex that has written its answer and then does as told when
@@ -90,5 +95,105 @@ echo '{"method":"item/completed","params":{"item":{"type":"agentMessage","text":
 	}
 	if text, end := turnEnd(t, a); end.Kind != "completed" || text != "完成" {
 		t.Fatalf("the turn ended with %q and %+v", text, end)
+	}
+}
+
+// Codex keeps the tools of a server to itself until the model looks for one by
+// name, and nobody looks for "alex_owner_request" to be reminded in a minute.
+func TestCodexShowsAlexToolsFromTheStart(t *testing.T) {
+	t.Parallel()
+	const full = `"config":{"mcp_servers.alex.omit_tools_from":["deferred"]}`
+	for _, tc := range []struct {
+		method, resume, shim string
+	}{
+		{"thread/start", "", "alex"},
+		{"thread/resume", "native", "alex"},
+		{"thread/start", "", ""}, // Codex refuses a server it cannot start
+	} {
+		heard := filepath.Join(t.TempDir(), "heard")
+		a := NewCodexAdapter(script(t, `while read -r line; do
+case "$line" in *'"`+tc.method+`"'*) printf '%s' "$line" > "`+heard+`"; exit ;; esac; done`), tc.shim)
+		if err := a.StartOrResume(t.Context(), protocol.AdapterStartRequest{SessionID: "ses", CWD: t.TempDir(), UserPrompt: "一分钟后叫我", ResumeRef: tc.resume, MCPSocketPath: "mcp.sock", CleanEnv: os.Environ()}); err != nil {
+			t.Fatal(err)
+		}
+		turnEnd(t, a)
+		got, err := os.ReadFile(heard)
+		if err != nil || strings.Contains(string(got), full) != (tc.shim != "") {
+			t.Errorf("%s with %q: %s %v", tc.method, tc.shim, got, err)
+		}
+		_ = a.Close(context.Background())
+	}
+}
+
+// A turn may do less than the one before, as when Alex wakes up to say something,
+// and the next one as much as ever. The commands Codex has left running in the
+// background go on all the while: they are its program's, and it stays the same.
+// Only a program that was confined when it started has to make way for a turn that
+// may do more, and Codex refuses the thread while the old one still has it open.
+func TestCodexKeepsItsCommandsWhenATurnMayDoLess(t *testing.T) {
+	t.Parallel()
+	const reads, writes = `{"networkAccess":false,"type":"readOnly"}`, `{"networkAccess":true,"type":"workspaceWrite","writableRoots":["/work"]}`
+	chat := protocol.AdapterStartRequest{PermissionMode: domain.PermDefault, ChatNetwork: true, ScopeRoots: []string{"/work"}}
+	woken := protocol.AdapterStartRequest{PermissionMode: domain.PermPlan, ScopeRoots: []string{"/work"}}
+	free := protocol.AdapterStartRequest{PermissionMode: domain.PermBypass, ScopeRoots: []string{"/work"}}
+	for name, tc := range map[string]struct {
+		grant    *protocol.WorkspaceGrant
+		turns    []protocol.AdapterStartRequest
+		rights   []string
+		programs int
+	}{
+		"ordinary":              {nil, []protocol.AdapterStartRequest{chat, woken, chat, free, woken}, []string{writes, reads, writes, `{"type":"dangerFullAccess"}`, reads}, 1},
+		"confined":              {&protocol.WorkspaceGrant{Work: "/work", Scratch: "/scratch", ChatNetwork: true}, []protocol.AdapterStartRequest{chat, woken, chat}, []string{`"alex-workspace"`, `"alex-reading"`, `"alex-workspace"`}, 1},
+		"confined, woken first": {&protocol.WorkspaceGrant{Work: "/work", Scratch: "/scratch", ChatNetwork: true}, []protocol.AdapterStartRequest{woken, chat, woken}, []string{`"alex-reading"`, `"alex-workspace"`, `"alex-reading"`}, 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			lock, heard, starts, still, pid := filepath.Join(dir, "writer"), filepath.Join(dir, "heard"), filepath.Join(dir, "starts"), filepath.Join(dir, "still"), filepath.Join(dir, "pid")
+			killLater(t, pid)
+			a := NewCodexAdapter(script(t, `echo x >>"`+starts+`"; trap 'rm -rf "`+lock+`"; exit' TERM
+while read -r line; do
+id=$(expr "$line" : '.*"id":\([0-9]*\)')
+case "$line" in
+*thread/start*|*thread/resume*) if mkdir "`+lock+`"; then echo '{"id":'$id',"result":{"thread":{"id":"native"}}}'
+	else echo '{"id":'$id',"error":{"message":"thread native already has an active writer"}}'; fi ;;
+*turn/start*) printf '%s\n' "$line" >>"`+heard+`"
+	[ -e "`+pid+`" ] || { sh -c '`+writing(still)+`' >/dev/null 2>&1 & echo $! >"`+pid+`"; }
+	echo '{"method":"turn/started","params":{"turn":{"id":"tu"}}}'
+	echo '{"method":"item/completed","params":{"item":{"type":"agentMessage","text":"好"}}}'
+	`+codexDone+` ;;
+esac; done`), "")
+			t.Cleanup(func() { _ = a.Close(context.Background()) })
+			for i, req := range tc.turns {
+				req.SessionID, req.CWD, req.UserPrompt, req.CleanEnv, req.Grant = "ses", dir, "干活", os.Environ(), tc.grant
+				if i > 0 {
+					req.ResumeRef = "native"
+				}
+				if err := a.StartOrResume(t.Context(), req); err != nil {
+					t.Fatal(err)
+				}
+				if _, end := turnEnd(t, a); end.Kind != "completed" {
+					t.Fatalf("turn %d: %+v", i, end)
+				}
+			}
+			if n := size(starts) / 2; n != int64(tc.programs) {
+				t.Fatalf("%d programs", n)
+			}
+			if tc.programs == 1 && !grows(still) {
+				t.Fatal("the command in the background is gone")
+			}
+			raw, err := os.ReadFile(heard)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
+				if !strings.Contains(line, `:`+tc.rights[i]) {
+					t.Errorf("turn %d may do something else than %s: %s", i, tc.rights[i], line)
+				}
+				if free := tc.rights[i] == `{"type":"dangerFullAccess"}`; strings.Contains(line, `"approvalPolicy":"never"`) != free {
+					t.Errorf("turn %d asks when it should not, or does not when it should: %s", i, line)
+				}
+			}
+		})
 	}
 }

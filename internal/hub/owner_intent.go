@@ -89,6 +89,9 @@ func (h *Hub) submitWeb(r *http.Request, req SendRequest, route bool) (SendResul
 			return result, err
 		}
 		if !route {
+			if saysStop(r.Context(), h, req, req.ThreadID) {
+				return stopNamed(r.Context(), h, req, req.ThreadID, nil)
+			}
 			hearPlace(r.Context(), h, &req, req.ThreadID)
 		}
 	}

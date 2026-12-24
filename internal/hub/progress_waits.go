@@ -132,6 +132,9 @@ func (h *Hub) waitInfo(ctx context.Context, missions []domain.Mission, controls 
 		control := controls[tr.MissionID]
 		x := WaitInfo{ID: tr.ID, Mission: tr.MissionID, Project: names[tr.MissionID], Kind: q.Kind, Thread: q.Thread, Count: tr.RunCount, Last: tr.LastRunAt}
 		x.Title, x.Action = waitAction(m, tr, q)
+		if n := q.count(); n != "" {
+			x.Action += " · " + n
+		}
 		switch {
 		case manual[tr.ID]:
 			x.State = "intervened"
@@ -205,7 +208,7 @@ func (h *Hub) describeWait(ctx context.Context, x *WaitInfo, q waitRequest, prom
 		}
 	case "time":
 		if !q.At.IsZero() {
-			x.Target = q.At.Local().Format("2006-01-02 15:04:05")
+			x.Target = clock(h.now(), q.At)
 		}
 	}
 	if x.Target == "" {

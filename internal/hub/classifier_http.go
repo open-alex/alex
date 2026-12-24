@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
@@ -92,9 +93,14 @@ func routeHandlers(h *Hub, mux *http.ServeMux) {
 		writeJSON(w, http.StatusOK, viewClassifier(r.Context(), h, c))
 	})
 	mux.HandleFunc("GET /api/v1/routes/waiting", func(w http.ResponseWriter, r *http.Request) {
-		out := []RouteQuestion{}
+		ctx, out := r.Context(), []RouteQuestion{}
 		if h.ownerWorkspace(r) {
-			list, err := h.store.WaitingRoutes(r.Context())
+			list, err := h.store.WaitingRoutes(ctx)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			live, err := h.store.LiveTurns(ctx, "")
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return
@@ -102,7 +108,10 @@ func routeHandlers(h *Hub, mux *http.ServeMux) {
 			for _, one := range list {
 				var kept waiting
 				if json.Unmarshal([]byte(one.Waiting), &kept) == nil {
-					out = append(out, kept.Question)
+					out = append(out, asOfNow(kept, meant(ctx, h, kept, one.At, live), live, func(tid domain.ThreadID) string {
+						th, _ := h.store.GetThread(ctx, tid)
+						return plainLabel(cleanThreadTitle(th.Title), 24)
+					}))
 				}
 			}
 		}
@@ -145,6 +154,81 @@ func answerRoute(h *Hub, w http.ResponseWriter, r *http.Request, body any, do fu
 	writeJSON(w, http.StatusOK, res)
 }
 
+// leave stops the turn that a sentence began in a conversation it is taken out
+// of. Whatever else was said to that turn, or waits behind it, is none of that
+// sentence's business: it goes out as soon as the turn is over, unless the turn
+// got everything done all the same, as on a device the stop did not reach.
+func leave(ctx context.Context, h *Hub, msg domain.Message) (note string, err error) {
+	defer goOn(ctx, h, msg.ThreadID, "") // it may be over at once
+	ctx, release := hold(ctx, h, msg.ThreadID)
+	defer release()
+	live, err := h.store.LiveTurns(ctx, msg.ThreadID)
+	if err != nil || len(live) == 0 {
+		return "", err
+	}
+	k := slices.IndexFunc(live, func(d store.Delivery) bool { return d.Item.InputID == msg.ID })
+	if k < 0 {
+		return say.T("原来在做的事听到过这句，仍在继续；不要它了就点停止。"), nil
+	}
+	turn := live[k].Item.ID
+	heard, err := h.store.FollowupsOf(ctx, turn)
+	if err != nil {
+		return "", err
+	}
+	mark := func(past string) {
+		for _, f := range heard {
+			if f.Past = past; f.Message != msg.ID {
+				_, _ = h.store.MoveFollowup(ctx, f, store.FollowupSent)
+			}
+		}
+	}
+	mark(turn) // endTurn gives them back
+	said, err := h.InterruptThread(ctx, msg.ThreadID, "moved")
+	if err != nil {
+		mark("")
+		return say.T("因为它开始的这一轮：%s", failureReason(ctx, h, err)), nil
+	}
+	words, err := h.store.Followups(ctx, msg.ThreadID)
+	if err != nil {
+		return "", err
+	}
+	for _, f := range words {
+		if f.Message == msg.ID || f.Status != store.FollowupHeld {
+			continue
+		}
+		f.Past = turn
+		if _, err = h.store.MoveFollowup(ctx, f, store.FollowupHeld); err != nil {
+			return "", err
+		}
+	}
+	return say.T("因为它开始的这一轮：%s", said), nil
+}
+
+// cameBefore shows a new conversation what a sentence came after where it was
+// said. "One more, but stricter" means nothing without it.
+func cameBefore(ctx context.Context, h *Hub, msg domain.Message) (string, error) {
+	list, err := h.store.ListMessages(ctx, msg.ThreadID, 100)
+	if err != nil {
+		return "", err
+	}
+	asked, answered := "", ""
+	for _, m := range list {
+		switch {
+		case m.ID == msg.ID && asked != "":
+			block, _ := WrapExternalData("conversation", "before_it", "[user]: "+clip(scrub(asked), 600)+"\n[assistant]: "+clip(scrub(answered), 1200))
+			return "\n\n这句话是从另一条对话挪过来的，那边前面说的是下面这些，只用来看懂它：\n" + block, nil
+		case m.ID == msg.ID:
+			return "", nil
+		case m.Recalled:
+		case m.SenderType == "user":
+			asked, answered = m.Content, ""
+		case m.SenderType == "assistant":
+			answered = strings.TrimSpace(answered + "\n" + m.Content)
+		}
+	}
+	return "", nil
+}
+
 // moveRoute sends a sentence that went to the wrong conversation to another one,
 // or to a new one. What the wrong one began because of it is stopped.
 func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, who SendRequest) (SendResult, error) {
@@ -182,7 +266,7 @@ func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, who S
 		return SendResult{}, err
 	}
 	q := quote{Message: log.Quoted, text: quoteForModel(ctx, h, log.Quoted)}
-	req := SendRequest{Channel: "web", ThreadID: to, Prompt: msg.Content, modelPrompt: msg.Content + q.text, quoted: &q, ownerBinding: who.ownerBinding, remoteWebOwner: saidAway(log, who), Tier: was.Tier, PermissionMode: was.PermissionMode}
+	req := SendRequest{Channel: "web", ThreadID: to, Prompt: msg.Content, modelPrompt: msg.Content + q.text, quoted: &q, ownerBinding: who.ownerBinding, remoteWebOwner: saidAway(log, who), Tier: was.Tier, PermissionMode: asLeft(ctx, h, was)}
 	title := say.T("新对话")
 	if to != "" {
 		th, err := h.store.GetThread(ctx, to)
@@ -197,9 +281,18 @@ func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, who S
 		if !h.localProfileAllowed(ctx, th) {
 			return SendResult{}, refusal(say.T("「%s」是群里的对话，别人也看得到，不能直接挪过去。真要在那里说，打开它自己发", title))
 		}
-		req.Tier, req.PermissionMode = "", last.PermissionMode
-	} else if err = inDefaultProject(ctx, h, &req); err != nil {
-		return SendResult{}, err
+		req.Tier, req.PermissionMode = "", asLeft(ctx, h, last)
+	} else {
+		if err = inDefaultProject(ctx, h, &req); err != nil {
+			return SendResult{}, err
+		}
+		if q.text == "" { // a quote already says what it is about
+			before, err := cameBefore(ctx, h, msg)
+			if err != nil {
+				return SendResult{}, err
+			}
+			req.modelPrompt += before
+		}
 	}
 	for _, a := range msg.Attachments {
 		req.AssetIDs = append(req.AssetIDs, a.ID)
@@ -222,19 +315,11 @@ func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, who S
 		return res, err
 	}
 	note := say.T("这句话改到了「%s」。", title)
-	live, err := h.store.LiveTurns(ctx, msg.ThreadID)
+	said, err := leave(ctx, h, msg)
 	if err != nil {
 		return res, err
 	}
-	if slices.ContainsFunc(live, func(d store.Delivery) bool { return d.Item.InputID == msg.ID }) {
-		said, err := h.InterruptThread(ctx, msg.ThreadID, "moved")
-		if err != nil {
-			said = failureReason(ctx, h, err)
-		}
-		note += say.T("因为它开始的这一轮：%s", said)
-	} else if len(live) > 0 {
-		note += say.T("原来在做的事听到过这句，仍在继续；不要它了就点停止。")
-	}
+	note += said
 	_, err = h.store.AppendMessage(ctx, domain.Message{ChatID: msg.ChatID, ThreadID: msg.ThreadID, SenderType: "system", SenderID: "hub", Direction: "internal", Content: note})
 	h.bus.Publish("thread.updated", map[string]any{"thread_id": msg.ThreadID})
 	res.RouteAction = "moved"

@@ -103,8 +103,8 @@ func TestSecurityMiddlewareRejectsMCPAndBadHostOrigin(t *testing.T) {
 }
 
 func TestPrefixFreezeAndExceptionFirstDelta(t *testing.T) {
-	s1 := FreezePrefix("ses_a", "sys", "style")
-	s2 := FreezePrefix("ses_a", "sys", "style")
+	s1 := FreezePrefix("ses_a", "sys", domain.Persona{StylePrompt: "style"})
+	s2 := FreezePrefix("ses_a", "sys", domain.Persona{StylePrompt: "style"})
 	if s1.PrefixHash != s2.PrefixHash || s1.ToolsHash == "" {
 		t.Fatalf("prefix hash unstable: %+v vs %+v", s1, s2)
 	}

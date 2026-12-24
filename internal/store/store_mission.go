@@ -331,7 +331,8 @@ type MissionMailboxItem struct {
 	NodeID          domain.NodeID    `json:"node_id,omitempty"`
 	InputID         domain.MessageID `json:"input_message_id,omitempty"`
 	ReplyID         domain.MessageID `json:"reply_message_id,omitempty"`
-	Result          string           `json:"result,omitempty"` // populated on authorized reads only
+	LastAnswer      int              `json:"last_answer,omitempty"` // its length, at the end of the reply
+	Result          string           `json:"result,omitempty"`      // populated on authorized reads only
 
 	ID          string           `json:"id"`
 	MissionID   domain.MissionID `json:"mission_id"`

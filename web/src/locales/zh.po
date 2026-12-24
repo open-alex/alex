@@ -475,11 +475,6 @@ msgstr "{0}只返回名称、来源和可导入状态。不会连接服务或执
 msgid "{0}技能 · {1}"
 msgstr "{0}技能 · {1}"
 
-#. placeholder {0}: routedBy(route.by)
-#: src/components/chat/MoveMessage.tsx
-msgid "{0}放在这里"
-msgstr "{0}放在这里"
-
 #: src/components/models/modelUtils.ts
 msgid "{at}（{zone}）"
 msgstr "{at}（{zone}）"
@@ -516,6 +511,10 @@ msgstr "{count} 模型（缓存）"
 #: src/components/approvals/ApprovalContent.tsx
 msgid "{deadline} · 同一目录还有 {0} 件任务在等它"
 msgstr "{deadline} · 同一目录还有 {0} 件任务在等它"
+
+#: src/components/chat/LiveExecutionTimeline.tsx
+msgid "{denied} 次你没批准"
+msgstr "{denied} 次你没批准"
 
 #: src/components/models/modelUtils.ts
 msgid "{diffHr}h 前"
@@ -560,6 +559,11 @@ msgstr "{min} 分 {sec} 秒"
 msgid "{min} 分钟"
 msgstr "{min} 分钟"
 
+#. placeholder {0}: image.words
+#: src/components/chat/MarkdownMessage.tsx
+msgid "{name}：{0}"
+msgstr "{name}：{0}"
+
 #: src/components/nodes/TopologyStage.tsx
 msgid "{online} 在线"
 msgstr "{online} 在线"
@@ -602,8 +606,8 @@ msgid "{readyOnline}/{0} 就绪"
 msgstr "{readyOnline}/{0} 就绪"
 
 #: src/components/models/ClassifierPanel.tsx
-msgid "{score}，不让它停任务"
-msgstr "{score}，不让它停任务"
+msgid "{score}，停任务前先问你"
+msgstr "{score}，停任务前先问你"
 
 #: src/components/nodes/pairing.ts
 msgid "{sec} 秒"
@@ -691,14 +695,6 @@ msgstr "← 返回上一步"
 msgid "＋ 关联对话"
 msgstr "＋ 关联对话"
 
-#: src/components/chat/WorktreeBar.tsx
-msgid "<0/>{dirty} 未提交"
-msgstr "<0/>{dirty} 未提交"
-
-#: src/components/chat/WorktreeBar.tsx
-msgid "<0/>工作区干净"
-msgstr "<0/>工作区干净"
-
 #. placeholder {0}: pending.name
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "<0>{0}</0> 已换取独立设备凭证，正在建立 WSS 连接并上报执行器状态…"
@@ -740,9 +736,21 @@ msgstr "90 天"
 msgid "AI 执行器"
 msgstr "AI 执行器"
 
+#: src/pages/ChatPage.tsx
+msgid "Alex 不再往里写，免得盖掉终端里做的。"
+msgstr "Alex 不再往里写，免得盖掉终端里做的。"
+
 #: src/pages/ChannelsPage.tsx
 msgid "Alex 助理"
 msgstr "Alex 助理"
+
+#: src/components/chat/MoveMessage.tsx
+msgid "Alex 放在这里"
+msgstr "Alex 放在这里"
+
+#: src/api/client.ts
+msgid "Alex 没有正常回应（{status}），请稍后再试"
+msgstr "Alex 没有正常回应（{status}），请稍后再试"
 
 #: src/pages/OverviewPage.tsx
 msgid "Alex 的回答"
@@ -784,10 +792,6 @@ msgstr "CLI 默认"
 msgid "CLI 默认: {0}"
 msgstr "CLI 默认: {0}"
 
-#: src/components/chat/WorktreeBar.tsx
-msgid "Diff / 合并"
-msgstr "Diff / 合并"
-
 #: src/components/ProjectDirectoryBrowser.tsx
 msgid "Git 仓库"
 msgstr "Git 仓库"
@@ -812,10 +816,6 @@ msgstr "Hub · 仅 Hook"
 #: src/pages/ConnectorCard.tsx
 msgid "Hub · 仅 HTTP"
 msgstr "Hub · 仅 HTTP"
-
-#: src/pages/ChatPage.tsx
-msgid "Hub 已停止继续写入此会话，避免覆盖终端操作。"
-msgstr "Hub 已停止继续写入此会话，避免覆盖终端操作。"
 
 #: src/pages/MissionsPage.tsx
 msgid "Hub 未返回交付记录。"
@@ -1096,6 +1096,10 @@ msgstr "不支持"
 #: src/components/chat/WorkdirPicker.tsx
 msgid "不绑定也可直接对话、查状态或做摘要。"
 msgstr "不绑定也可直接对话、查状态或做摘要。"
+
+#: src/components/chat/WorkdirPicker.tsx
+msgid "不绑定目录"
+msgstr "不绑定目录"
 
 #: src/components/models/modelUtils.ts
 msgid "不能中途问你，碰到要批准的步骤按它自己的规则处理。"
@@ -1543,9 +1547,27 @@ msgstr "你改到了别处"
 msgid "你没发"
 msgstr "你没发"
 
+#: src/components/chat/LiveExecutionTimeline.tsx
+msgid "你没批准"
+msgstr "你没批准"
+
+#. placeholder {0}: cmd || t`命令`
+#: src/components/chat/LiveExecutionTimeline.tsx
+msgid "你没批准 {0}"
+msgstr "你没批准 {0}"
+
+#: src/components/chat/LiveExecutionTimeline.tsx
+msgid "你没批准，没有执行"
+msgstr "你没批准，没有执行"
+
 #: src/pages/ChannelsPage.tsx
 msgid "你的飞书账号（Owner OpenID）"
 msgstr "你的飞书账号（Owner OpenID）"
+
+#. placeholder {0}: lastRoute.said
+#: src/pages/OverviewPage.tsx
+msgid "你说：{0}"
+msgstr "你说：{0}"
 
 #: src/components/models/ClassifierPanel.tsx
 msgid "你说的这句，设备的名字和标签、项目的名字，加上最近 8 条对话的标题和最后一问一答（各取开头 160 字）"
@@ -1838,6 +1860,10 @@ msgstr "做完发到飞书私聊"
 msgid "做完后"
 msgstr "做完后"
 
+#: src/pages/ChatPage.tsx
+msgid "停在半截"
+msgstr "停在半截"
+
 #: src/components/models/ClassifierPanel.tsx
 msgid "停掉"
 msgstr "停掉"
@@ -1966,6 +1992,10 @@ msgstr "共享"
 msgid "关注"
 msgstr "关注"
 
+#: src/components/chat/MarkdownMessage.tsx
+msgid "关系图"
+msgstr "关系图"
+
 #. placeholder {0}: match.title
 #: src/pages/KnowledgePage.tsx
 msgid "关联 · {0}"
@@ -2004,6 +2034,7 @@ msgstr "关联已有对话"
 msgid "关联项目"
 msgstr "关联项目"
 
+#: src/components/chat/MarkdownMessage.tsx
 #: src/components/chat/MediaAttachments.tsx
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/components/models/ExecSheet.tsx
@@ -2116,15 +2147,14 @@ msgstr "最近 {n} 天"
 msgid "最近 24 小时暂无用量记录。"
 msgstr "最近 24 小时暂无用量记录。"
 
-#. placeholder {0}: actionLabel(lastRoute.route_action)
-#: src/pages/OverviewPage.tsx
-msgid "最近分流：{0}"
-msgstr "最近分流：{0}"
-
-#. placeholder {0}: last.reply_message_id && last.status === "done" ? t`已回复` : stateName(last.status)
+#. placeholder {0}: last.reply_message_id && last.status === "done" ? t`有结果` : stateName(last.status)
 #: src/pages/MissionsPage.tsx
 msgid "最近执行 · {0}"
 msgstr "最近执行 · {0}"
+
+#: src/components/chat/WorkdirPicker.tsx
+msgid "最近用过"
+msgstr "最近用过"
 
 #: src/components/models/ClassifierPanel.tsx
 msgid "最近的判断"
@@ -2173,6 +2203,10 @@ msgstr "写入文件"
 msgid "写入知识库"
 msgstr "写入知识库"
 
+#: src/components/chat/BrokenOff.tsx
+msgid "写出来的都在上面，按「继续」就接着做。"
+msgstr "写出来的都在上面，按「继续」就接着做。"
+
 #: src/components/models/ClassifierPanel.tsx
 msgid "写到接口为止，以 /v1/systemone 或 /v1/chat/completions 结尾。Jev 是 {JEV}"
 msgstr "写到接口为止，以 /v1/systemone 或 /v1/chat/completions 结尾。Jev 是 {JEV}"
@@ -2197,10 +2231,6 @@ msgstr "出现不支持的目录"
 #: src/pages/OverviewPage.tsx
 msgid "分类器"
 msgstr "分类器"
-
-#: src/pages/OverviewPage.tsx
-msgid "分类器: {classifier}"
-msgstr "分类器: {classifier}"
 
 #: src/components/TriggerDrawer.tsx
 #: src/pages/ProgressPage.tsx
@@ -2268,6 +2298,10 @@ msgstr "刚失败"
 #: src/shell/CommandPalette.tsx
 msgid "刚完成"
 msgstr "刚完成"
+
+#: src/pages/OverviewPage.tsx
+msgid "刚才断开了一会儿，这句已经送到。"
+msgstr "刚才断开了一会儿，这句已经送到。"
 
 #: src/components/TriggerDrawer.tsx
 msgid "创建"
@@ -2423,6 +2457,7 @@ msgstr "加入编辑区"
 msgid "加入项目"
 msgstr "加入项目"
 
+#: src/components/Unread.tsx
 #: src/pages/OverviewPage.tsx
 msgid "加载中…"
 msgstr "加载中…"
@@ -2495,10 +2530,6 @@ msgstr "历史对话与执行记录会保留。"
 #: src/pages/SkillCard.tsx
 msgid "历史版本"
 msgstr "历史版本"
-
-#: src/pages/ChatPage.tsx
-msgid "历史记录已完整保留，可直接继续追问或开启新对话。"
-msgstr "历史记录已完整保留，可直接继续追问或开启新对话。"
 
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "原一次性配对令牌与引导下载令牌已在 Hub 原子失效，无需保留终端命令。"
@@ -2655,6 +2686,11 @@ msgstr "另一个事项完成"
 msgid "另有 {extraCount} 台设备未在图内展开"
 msgstr "另有 {extraCount} 台设备未在图内展开"
 
+#. placeholder {0}: formatTurnDuration(waited)
+#: src/components/chat/LiveExecutionTimeline.tsx
+msgid "另等你批准 {0}"
+msgstr "另等你批准 {0}"
+
 #: src/pages/ProjectsPage.tsx
 msgid "只列出未归类的事项，关联时不会自动执行。"
 msgstr "只列出未归类的事项，关联时不会自动执行。"
@@ -2756,10 +2792,6 @@ msgstr "可选 AGENTS.md、CLAUDE.md 或粘贴选段。文件只在浏览器读�
 #: src/components/telemetry/OpsCards.tsx
 msgid "可选组件：安装 litestream 并配置复制目标即可启用连续 WAL 备份。"
 msgstr "可选组件：安装 litestream 并配置复制目标即可启用连续 WAL 备份。"
-
-#: src/components/chat/WorkdirPicker.tsx
-msgid "可选绑定工作目录或隔离 Git Worktree"
-msgstr "可选绑定工作目录或隔离 Git Worktree"
 
 #: src/pages/ProfileSources.tsx
 msgid "各设备分析中"
@@ -2911,11 +2943,6 @@ msgstr "命令仅可使用一次 · 若新设备尚未刷新 PATH，可用 <0>~/
 msgid "命令仅可使用一次，兑换后自动失效"
 msgstr "命令仅可使用一次，兑换后自动失效"
 
-#. placeholder {0}: cmd ? ` (${cmd})` : ""
-#: src/components/chat/LiveExecutionTimeline.tsx
-msgid "命令执行失败{0}"
-msgstr "命令执行失败{0}"
-
 #: src/components/nodes/NodeVersion.tsx
 msgid "和 Alex 不是同一版"
 msgstr "和 Alex 不是同一版"
@@ -2968,6 +2995,10 @@ msgid "固定到档案"
 msgstr "固定到档案"
 
 #: src/components/chat/MarkdownMessage.tsx
+msgid "图"
+msgstr "图"
+
+#: src/components/chat/MarkdownMessage.tsx
 msgid "图片"
 msgstr "图片"
 
@@ -3015,6 +3046,10 @@ msgstr "在原对话中执行"
 #: src/pages/FeishuAccess.tsx
 msgid "在哪些群里回答"
 msgstr "在哪些群里回答"
+
+#: src/pages/OverviewPage.tsx
+msgid "在想这句放哪儿"
+msgstr "在想这句放哪儿"
 
 #: src/pages/ProjectsPage.tsx
 msgid "在所选设备上读取文件夹名称。保存前会检查路径，不复制文件或修改权限。"
@@ -3147,6 +3182,10 @@ msgstr "复制模型 ID"
 msgid "复制路径"
 msgstr "复制路径"
 
+#: src/pages/ChatPage.tsx
+msgid "复制这句话"
+msgstr "复制这句话"
+
 #: src/pages/ChannelsPage.tsx
 msgid "复制链接"
 msgstr "复制链接"
@@ -3181,7 +3220,6 @@ msgid "天"
 msgstr "天"
 
 #: src/components/chat/chatUtils.ts
-#: src/components/chat/LiveExecutionTimeline.tsx
 #: src/lib/workStatus.ts
 #: src/pages/NodeDetailPage.tsx
 #: src/shell/CommandPalette.tsx
@@ -3192,9 +3230,17 @@ msgstr "失败"
 msgid "存下并试一下"
 msgstr "存下并试一下"
 
+#: src/pages/ChatPage.tsx
+msgid "它在等你批准，现在说的要等你点过以后才送到…"
+msgstr "它在等你批准，现在说的要等你点过以后才送到…"
+
 #: src/pages/FeishuAccess.tsx
 msgid "它答了你，这条提示就会消失。"
 msgstr "它答了你，这条提示就会消失。"
+
+#: src/pages/MissionsPage.tsx
+msgid "它给了结果，没有另外检查过。你看过没问题，就点「验收并完成」。"
+msgstr "它给了结果，没有另外检查过。你看过没问题，就点「验收并完成」。"
 
 #: src/pages/FeishuAccess.tsx
 msgid "它认不出哪个是你，所以私聊、指令和卡片按钮都没有反应，你自己发的也一样。"
@@ -3226,6 +3272,10 @@ msgstr "完全放行"
 msgid "完成"
 msgstr "完成"
 
+#: src/pages/MissionsPage.tsx
+msgid "完成情况"
+msgstr "完成情况"
+
 #. placeholder {0}: delivery.passed
 #. placeholder {1}: delivery.steps
 #: src/pages/MissionsPage.tsx
@@ -3246,14 +3296,13 @@ msgstr "完成的事项会留在这里"
 msgid "完整模型目录"
 msgstr "完整模型目录"
 
-#. placeholder {0}: m.TranscriptRef
-#: src/pages/ChatPage.tsx
-msgid "完整记录引用: {0}"
-msgstr "完整记录引用: {0}"
-
 #: src/pages/MissionsPage.tsx
 msgid "定位回复"
 msgstr "定位回复"
+
+#: src/pages/OverviewPage.tsx
+msgid "定时与触发器"
+msgstr "定时与触发器"
 
 #: src/pages/AutomationsPage.tsx
 msgid "定时任务"
@@ -3411,10 +3460,6 @@ msgstr "尚未授权"
 msgid "尚未探测到任何 CLI 执行器。"
 msgstr "尚未探测到任何 CLI 执行器。"
 
-#: src/pages/MissionsPage.tsx
-msgid "尚未核实交付"
-msgstr "尚未核实交付"
-
 #: src/pages/KnowledgePatrol.tsx
 msgid "尚未巡检"
 msgstr "尚未巡检"
@@ -3458,6 +3503,11 @@ msgstr "展开侧栏 (⌘B)"
 #: src/components/chat/FoldedText.tsx
 msgid "展开全文，共 {0} 字"
 msgstr "展开全文，共 {0} 字"
+
+#. placeholder {0}: code.trimEnd().split("\n").length
+#: src/components/chat/MarkdownMessage.tsx
+msgid "展开全部 {0} 行"
+msgstr "展开全部 {0} 行"
 
 #. placeholder {0}: models.length - 12
 #: src/components/models/ExecSheet.tsx
@@ -3664,14 +3714,8 @@ msgid "已启用 {count}"
 msgstr "已启用 {count}"
 
 #: src/components/chat/threadActivity.ts
-#: src/lib/workStatus.ts
-#: src/pages/MissionsPage.tsx
 msgid "已回复"
 msgstr "已回复"
-
-#: src/pages/ProgressPage.tsx
-msgid "已回复 · 未核实交付"
-msgstr "已回复 · 未核实交付"
 
 #. placeholder {0}: res.restored_ref
 #. placeholder {1}: res.turn_index !== undefined ? ` (turn ${res.turn_index})` : ""
@@ -3892,6 +3936,10 @@ msgstr "已登录 · {0} · 可操作"
 msgid "已登录 · 本人"
 msgstr "已登录 · 本人"
 
+#: src/components/chat/WorkdirPicker.tsx
+msgid "已知仓库"
+msgstr "已知仓库"
+
 #. placeholder {0}: stamp(next)
 #: src/pages/KnowledgePatrol.tsx
 msgid "已确认，下次复核 {0}"
@@ -3978,10 +4026,6 @@ msgstr "已运行 {0}"
 #: src/pages/AutomationsPage.tsx
 msgid "已运行 {0} 次"
 msgstr "已运行 {0} 次"
-
-#: src/pages/ChatPage.tsx
-msgid "已进入终端接管态"
-msgstr "已进入终端接管态"
 
 #. placeholder {0}: selected.length
 #: src/pages/RepositoriesPage.tsx
@@ -4129,10 +4173,6 @@ msgstr "当前为远端只读，登录后请重新操作。"
 msgid "当前任务　{0}"
 msgstr "当前任务　{0}"
 
-#: src/pages/ChatPage.tsx
-msgid "当前会话已脱离接管，请先点击上方「强制开启新会话」…"
-msgstr "当前会话已脱离接管，请先点击上方「强制开启新会话」…"
-
 #: src/shell/RemoteAccess.tsx
 msgid "当前使用 HTTP，请确认连接已通过可信的加密组网保护。"
 msgstr "当前使用 HTTP，请确认连接已通过可信的加密组网保护。"
@@ -4178,17 +4218,9 @@ msgstr "当前没有在线设备"
 msgid "当前没有在线设备，所有档位均不可派发"
 msgstr "当前没有在线设备，所有档位均不可派发"
 
-#: src/pages/OverviewPage.tsx
-msgid "当前没有在线设备，暂时无法派发任务"
-msgstr "当前没有在线设备，暂时无法派发任务"
-
 #: src/pages/ProgressPage.tsx
 msgid "当前没有正在执行的任务"
 msgstr "当前没有正在执行的任务"
-
-#: src/pages/OverviewPage.tsx
-msgid "当前没有阻塞等待审批的操作。"
-msgstr "当前没有阻塞等待审批的操作。"
 
 #: src/pages/RepositoriesPage.tsx
 msgid "当前清单中没有此仓库。"
@@ -4262,10 +4294,6 @@ msgstr "待开始"
 msgid "待执行"
 msgstr "待执行"
 
-#: src/pages/OverviewPage.tsx
-msgid "待拍板的工具审批与敏感操作"
-msgstr "待拍板的工具审批与敏感操作"
-
 #: src/pages/CapabilityList.tsx
 msgid "待授权"
 msgstr "待授权"
@@ -4331,10 +4359,6 @@ msgstr "忘记"
 msgid "忘记这条记录？"
 msgstr "忘记这条记录？"
 
-#: src/pages/ChatPage.tsx
-msgid "快捷键"
-msgstr "快捷键"
-
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "快照回退"
 msgstr "快照回退"
@@ -4342,6 +4366,10 @@ msgstr "快照回退"
 #: src/pages/FeishuAccess.tsx
 msgid "怎么填："
 msgstr "怎么填："
+
+#: src/components/chat/MarkdownMessage.tsx
+msgid "思维导图"
+msgstr "思维导图"
 
 #: src/components/chat/LiveExecutionTimeline.tsx
 #: src/components/chat/useChatStream.ts
@@ -4766,10 +4794,6 @@ msgstr "折叠侧栏 (⌘B)"
 msgid "护栏正常"
 msgstr "护栏正常"
 
-#: src/pages/ChatPage.tsx
-msgid "报告已截断 ≤4000 tok"
-msgstr "报告已截断 ≤4000 tok"
-
 #: src/components/telemetry/OpsCards.tsx
 #: src/pages/ChatPage.tsx
 #: src/pages/OverviewPage.tsx
@@ -4788,6 +4812,10 @@ msgstr "持久 (persistent)"
 #: src/pages/ProgressPage.tsx
 msgid "挂到事项"
 msgstr "挂到事项"
+
+#: src/components/chat/BrokenOff.tsx
+msgid "按「继续」就接着做。"
+msgstr "按「继续」就接着做。"
 
 #: src/pages/ChannelsPage.tsx
 msgid "按下面 3 步在开放平台配好后，填写凭证并测试长连接。"
@@ -4913,12 +4941,12 @@ msgid "接着说"
 msgstr "接着说"
 
 #: src/pages/ChatPage.tsx
-msgid "接着说，Alex 会记下来交给它…"
-msgstr "接着说，Alex 会记下来交给它…"
+msgid "接着说，它马上就能听到…"
+msgstr "接着说，它马上就能听到…"
 
-#: src/pages/OverviewPage.tsx
-msgid "接续热会话"
-msgstr "接续热会话"
+#: src/pages/ChatPage.tsx
+msgid "接着说，等它做完这一轮就交给它…"
+msgstr "接着说，等它做完这一轮就交给它…"
 
 #: src/components/nodes/TopologyStage.tsx
 msgid "控制面 · SQLite WAL"
@@ -4964,6 +4992,10 @@ msgstr "描述任务，或拖入/粘贴图片与文件…"
 #: src/components/WaitContext.tsx
 msgid "提交 {0} ·"
 msgstr "提交 {0} ·"
+
+#: src/components/chat/MarkdownMessage.tsx
+msgid "提交图"
+msgstr "提交图"
 
 #: src/pages/ProgressPage.tsx
 msgid "提交编号"
@@ -5086,7 +5118,6 @@ msgstr "摘要依据"
 msgid "撤权并清除知识"
 msgstr "撤权并清除知识"
 
-#: src/components/chat/WorktreeBar.tsx
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "撤销上轮"
 msgstr "撤销上轮"
@@ -5168,6 +5199,7 @@ msgstr "支持的推理强度 (Effort)"
 
 #: src/components/approvals/ApprovalContent.tsx
 #: src/components/chat/FoldedText.tsx
+#: src/components/chat/MarkdownMessage.tsx
 #: src/components/models/TierSheet.tsx
 #: src/components/nodes/PairNodeDialog.tsx
 #: src/components/nodes/TopologyStage.tsx
@@ -5194,6 +5226,10 @@ msgstr "收起多余模型"
 msgid "收起扫描"
 msgstr "收起扫描"
 
+#: src/components/RouteQuestions.tsx
+msgid "收起早先没听准的"
+msgstr "收起早先没听准的"
+
 #: src/pages/ProfileSources.tsx
 msgid "收起来源"
 msgstr "收起来源"
@@ -5205,6 +5241,10 @@ msgstr "收起结果"
 #: src/pages/ChatPage.tsx
 msgid "收起输入框高度"
 msgstr "收起输入框高度"
+
+#: src/pages/ChatPage.tsx
+msgid "改了重发"
+msgstr "改了重发"
 
 #: src/pages/KnowledgePatrol.tsx
 msgid "改写原记忆"
@@ -5225,6 +5265,14 @@ msgstr "改动太多，这里只列出一部分。"
 #: src/pages/ChannelsPage.tsx
 msgid "改用手动填写"
 msgstr "改用手动填写"
+
+#: src/lib/composer.tsx
+msgid "放回输入框"
+msgstr "放回输入框"
+
+#: src/components/chat/MarkdownMessage.tsx
+msgid "放大"
+msgstr "放大"
 
 #: src/pages/InstructionCard.tsx
 msgid "放弃修改"
@@ -5290,9 +5338,8 @@ msgstr "新建事项"
 msgid "新建企业自建应用并开启「机器人」能力"
 msgstr "新建企业自建应用并开启「机器人」能力"
 
+#: src/components/chat/BrokenOff.tsx
 #: src/components/chat/ThreadListRail.tsx
-#: src/pages/ChatPage.tsx
-#: src/pages/OverviewPage.tsx
 msgid "新建会话"
 msgstr "新建会话"
 
@@ -5336,6 +5383,10 @@ msgstr "新目标"
 #: src/pages/NodeDetailPage.tsx
 msgid "新设备名称"
 msgstr "新设备名称"
+
+#: src/components/chat/MarkdownMessage.tsx
+msgid "旅程图"
+msgstr "旅程图"
 
 #: src/components/models/modelUtils.ts
 #: src/pages/InstructionCard.tsx
@@ -5385,6 +5436,10 @@ msgstr "日常主力"
 msgid "日常主力 (workhorse)"
 msgstr "日常主力 (workhorse)"
 
+#: src/components/chat/MarkdownMessage.tsx
+msgid "时序图"
+msgstr "时序图"
+
 #: src/pages/ProgressPage.tsx
 msgid "时长"
 msgstr "时长"
@@ -5393,6 +5448,7 @@ msgstr "时长"
 msgid "时间单位"
 msgstr "时间单位"
 
+#: src/components/chat/MarkdownMessage.tsx
 #: src/components/chat/ThreadListRail.tsx
 msgid "时间线"
 msgstr "时间线"
@@ -5564,6 +5620,11 @@ msgstr "替换技能"
 msgid "替换版本"
 msgstr "替换版本"
 
+#. placeholder {0}: asked.length
+#: src/pages/ChatPage.tsx
+msgid "有 {0} 件等你批准"
+msgstr "有 {0} 件等你批准"
+
 #. placeholder {0}: data.missing_sources
 #: src/pages/KnowledgePatrol.tsx
 msgid "有 {0} 条记录缺少来源。"
@@ -5574,8 +5635,8 @@ msgid "有一项需要你决定"
 msgstr "有一项需要你决定"
 
 #: src/components/models/ClassifierPanel.tsx
-msgid "有两台以上设备，或者有项目时，你在对话里说的话也会发去，问派到哪里，不带别的对话。"
-msgstr "有两台以上设备，或者有项目时，你在对话里说的话也会发去，问派到哪里，不带别的对话。"
+msgid "有两台以上设备，或者有项目时，你在对话里说的话也会发去，问派到哪里，不带别的对话。首页的一句和这 8 条都对不上时，还会带上最多 4 条有相同字词的旧对话再问一次。"
+msgstr "有两台以上设备，或者有项目时，你在对话里说的话也会发去，问派到哪里，不带别的对话。首页的一句和这 8 条都对不上时，还会带上最多 4 条有相同字词的旧对话再问一次。"
 
 #: src/pages/FeishuAccess.tsx
 msgid "有人私聊机器人，它没有回答"
@@ -5623,10 +5684,15 @@ msgstr "有未发布的更改"
 msgid "有独立工作区授权的设备使用受管环境。个人全局指令、技能和 MCP 不再按目录继承。未授权设备请先核对执行环境。"
 msgstr "有独立工作区授权的设备使用受管环境。个人全局指令、技能和 MCP 不再按目录继承。未授权设备请先核对执行环境。"
 
-#. placeholder {0}: st?.telemetry.event_count ? reusePct+"%" : "—"
-#: src/pages/OverviewPage.tsx
-msgid "有缓存读取的记录 {0}"
-msgstr "有缓存读取的记录 {0}"
+#: src/pages/MissionsPage.tsx
+msgid "有结果"
+msgstr "有结果"
+
+#: src/lib/workStatus.ts
+#: src/pages/MissionsPage.tsx
+#: src/pages/ProgressPage.tsx
+msgid "有结果，等你看"
+msgstr "有结果，等你看"
 
 #: src/lib/workStatus.ts
 msgid "有阻塞"
@@ -5763,10 +5829,6 @@ msgstr "未绑定目录"
 #: src/components/chat/ThreadListRail.tsx
 msgid "未绑定目录（总台/问答）"
 msgstr "未绑定目录（总台/问答）"
-
-#: src/components/chat/WorkdirPicker.tsx
-msgid "未绑定目录（通用对话 / 运维 / 飞书）"
-msgstr "未绑定目录（通用对话 / 运维 / 飞书）"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "未绑定隔离工作树"
@@ -5951,10 +6013,6 @@ msgstr "来源与更新记录"
 #: src/pages/ProfileSources.tsx
 msgid "来源会话"
 msgstr "来源会话"
-
-#: src/pages/OverviewPage.tsx
-msgid "来自 Web、飞书 @bot 与 Trigger 的统一时间线"
-msgstr "来自 Web、飞书 @bot 与 Trigger 的统一时间线"
 
 #: src/components/models/modelUtils.ts
 msgid "极高"
@@ -6254,6 +6312,11 @@ msgstr "模式：{0} · 外部文本自动随机 nonce 包裹"
 msgid "次操作"
 msgstr "次操作"
 
+#: src/pages/ChatPage.tsx
+#: src/pages/OverviewPage.tsx
+msgid "正在交出去"
+msgstr "正在交出去"
+
 #: src/pages/KnowledgePage.tsx
 msgid "正在使用"
 msgstr "正在使用"
@@ -6524,6 +6587,10 @@ msgstr "每日费用上限 (USD，0=不限)"
 msgid "每日预算"
 msgstr "每日预算"
 
+#: src/pages/OverviewPage.tsx
+msgid "每次新开"
+msgstr "每次新开"
+
 #: src/components/TriggerDrawer.tsx
 msgid "每次新开一条"
 msgstr "每次新开一条"
@@ -6617,6 +6684,10 @@ msgstr "没填账号"
 msgid "没打开，@ 它没有反应"
 msgstr "没打开，@ 它没有反应"
 
+#: src/api/webAccess.ts
+msgid "没收到回音，不知道办成没有。先看一眼现在的样子，再决定要不要重来"
+msgstr "没收到回音，不知道办成没有。先看一眼现在的样子，再决定要不要重来"
+
 #: src/pages/MissionsPage.tsx
 msgid "没有匹配的事项。"
 msgstr "没有匹配的事项。"
@@ -6686,8 +6757,8 @@ msgid "没有标题的对话"
 msgstr "没有标题的对话"
 
 #: src/pages/MissionsPage.tsx
-msgid "没有独立检查记录。仅凭对话回复无法确认交付。"
-msgstr "没有独立检查记录。仅凭对话回复无法确认交付。"
+msgid "没有独立检查记录，是你看过以后点的完成。"
+msgstr "没有独立检查记录，是你看过以后点的完成。"
 
 #: src/pages/ProgressPage.tsx
 msgid "没有登记中的等待"
@@ -6700,6 +6771,10 @@ msgstr "没有足够依据，请指定一个已知仓库再识别。"
 #: src/api/webAccess.ts
 msgid "没有连上 Alex，请检查网络后再试"
 msgstr "没有连上 Alex，请检查网络后再试"
+
+#: src/api/client.ts
+msgid "没有连上 Alex，请稍后再试"
+msgstr "没有连上 Alex，请稍后再试"
 
 #: src/pages/ProgressPage.tsx
 msgid "没有需要你决定的事"
@@ -6718,6 +6793,10 @@ msgstr "没试成：{0}"
 msgid "没说是哪件"
 msgstr "没说是哪件"
 
+#: src/components/Unread.tsx
+msgid "没读到"
+msgstr "没读到"
+
 #. placeholder {0}: groups.error.message
 #: src/pages/FeishuAccess.tsx
 msgid "没读到群列表：{0}"
@@ -6729,12 +6808,16 @@ msgid "没跑成：{0}"
 msgstr "没跑成：{0}"
 
 #: src/pages/OverviewPage.tsx
-msgid "活跃触发器"
-msgstr "活跃触发器"
+msgid "活是在设备上做的，先到设备页接入一台。"
+msgstr "活是在设备上做的，先到设备页接入一台。"
 
 #: src/pages/ChannelsPage.tsx
 msgid "流式过程卡片"
 msgstr "流式过程卡片"
+
+#: src/components/chat/MarkdownMessage.tsx
+msgid "流程图"
+msgstr "流程图"
 
 #: src/shell/CommandPalette.tsx
 msgid "浅色"
@@ -6820,10 +6903,6 @@ msgstr "添加附件（支持拖拽与粘贴截图）"
 #: src/pages/RepositoryScanDialog.tsx
 msgid "清单已更新，项目关联保持不变。"
 msgstr "清单已更新，项目关联保持不变。"
-
-#: src/components/chat/WorktreeBar.tsx
-msgid "清理"
-msgstr "清理"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "清理中…"
@@ -6955,6 +7034,10 @@ msgstr "版本未知"
 msgid "状态"
 msgstr "状态"
 
+#: src/components/chat/MarkdownMessage.tsx
+msgid "状态图"
+msgstr "状态图"
+
 #: src/components/MissionActions.tsx
 #: src/pages/MissionsPage.tsx
 msgid "独立事项"
@@ -6969,12 +7052,20 @@ msgid "独立把关"
 msgstr "独立把关"
 
 #: src/pages/OverviewPage.tsx
+msgid "现在没有要你批准的操作"
+msgstr "现在没有要你批准的操作"
+
+#: src/pages/OverviewPage.tsx
 msgid "现在的进度"
 msgstr "现在的进度"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "现在看不到改动"
 msgstr "现在看不到改动"
+
+#: src/components/chat/MarkdownMessage.tsx
+msgid "甘特图"
+msgstr "甘特图"
 
 #: src/pages/ChannelsPage.tsx
 msgid "生成扫码与确认链接"
@@ -7116,10 +7207,6 @@ msgstr "直接提问、粘贴截图或拖入文件即可开始；仅在需要改
 msgid "直接问进度、追问运行中任务，或派发新任务…"
 msgstr "直接问进度、追问运行中任务，或派发新任务…"
 
-#: src/pages/OverviewPage.tsx
-msgid "直派"
-msgstr "直派"
-
 #: src/pages/MissionsPage.tsx
 msgid "相关对话"
 msgstr "相关对话"
@@ -7128,9 +7215,25 @@ msgstr "相关对话"
 msgid "看全部进度"
 msgstr "看全部进度"
 
+#: src/components/chat/MarkdownMessage.tsx
+msgid "看图"
+msgstr "看图"
+
 #: src/pages/AutomationsPage.tsx
 msgid "看对话"
 msgstr "看对话"
+
+#: src/components/chat/MarkdownMessage.tsx
+msgid "看整张"
+msgstr "看整张"
+
+#: src/components/chat/MarkdownMessage.tsx
+msgid "看源码"
+msgstr "看源码"
+
+#: src/components/chat/MarkdownMessage.tsx
+msgid "看细节"
+msgstr "看细节"
 
 #: src/pages/AutomationsPage.tsx
 msgid "看结果"
@@ -7377,6 +7480,16 @@ msgstr "等什么"
 msgid "等你"
 msgstr "等你"
 
+#: src/components/chat/LiveExecutionTimeline.tsx
+#: src/pages/ChatPage.tsx
+msgid "等你批准"
+msgstr "等你批准"
+
+#. placeholder {0}: cmd || t`命令`
+#: src/components/chat/LiveExecutionTimeline.tsx
+msgid "等你批准 {0}"
+msgstr "等你批准 {0}"
+
 #. placeholder {0}: pending.name
 #: src/components/nodes/PendingPairLine.tsx
 msgid "等待 {0} 连接"
@@ -7495,6 +7608,10 @@ msgstr "管理项目 ↗"
 msgid "管理项目与目录 ↗"
 msgstr "管理项目与目录 ↗"
 
+#: src/components/chat/MarkdownMessage.tsx
+msgid "类图"
+msgstr "类图"
+
 #: src/pages/ConnectorCard.tsx
 msgid "粘贴一个 Claude JSON 或 Codex TOML 服务。请移除密钥和请求头，改用环境变量名。只保存名称、类型和配置摘要。"
 msgstr "粘贴一个 Claude JSON 或 Codex TOML 服务。请移除密钥和请求头，改用环境变量名。只保存名称、类型和配置摘要。"
@@ -7570,6 +7687,11 @@ msgstr "统一权限 × 推理强度翻译矩阵"
 #: src/pages/RepositoryScanDialog.tsx
 msgid "统计已选会话使用的目录，默认仅检查已授权范围。"
 msgstr "统计已选会话使用的目录，默认仅检查已授权范围。"
+
+#: src/components/chat/BrokenOff.tsx
+#: src/pages/ChatPage.tsx
+msgid "继续"
+msgstr "继续"
 
 #: src/pages/ChatPage.tsx
 msgid "继续对话，或拖入/粘贴图片与文件…"
@@ -7665,6 +7787,10 @@ msgstr "网络检索"
 msgid "网页、提示和飞书卡片用这种语言。你和 Alex 说什么语言不受影响。"
 msgstr "网页、提示和飞书卡片用这种语言。你和 Alex 说什么语言不受影响。"
 
+#: src/pages/OverviewPage.tsx
+msgid "网页、飞书和自动化里的都在这里"
+msgstr "网页、飞书和自动化里的都在这里"
+
 #: src/pages/ChannelsPage.tsx
 msgid "群聊与私聊里展示的名称，之后可在开放平台修改。"
 msgstr "群聊与私聊里展示的名称，之后可在开放平台修改。"
@@ -7709,10 +7835,6 @@ msgstr "自动任务停着：{0}"
 msgid "自动关联有明确依据的仓库，歧义项待确认"
 msgstr "自动关联有明确依据的仓库，歧义项待确认"
 
-#: src/pages/OverviewPage.tsx
-msgid "自动分流"
-msgstr "自动分流"
-
 #: src/shell/CommandPalette.tsx
 #: src/shell/Shell.tsx
 msgid "自动化"
@@ -7743,6 +7865,10 @@ msgstr "自动扫描范围 · {0}"
 msgid "自动探测到的执行器："
 msgstr "自动探测到的执行器："
 
+#: src/pages/OverviewPage.tsx
+msgid "自动接上"
+msgstr "自动接上"
+
 #: src/components/chat/PermissionModePicker.tsx
 msgid "自动接受工作区文件修改，运行命令仍需确认"
 msgstr "自动接受工作区文件修改，运行命令仍需确认"
@@ -7766,8 +7892,8 @@ msgid "自动选择设备"
 msgstr "自动选择设备"
 
 #: src/pages/MissionsPage.tsx
-msgid "自动选择设备 · 默认目录"
-msgstr "自动选择设备 · 默认目录"
+msgid "自动选择设备 · 项目的目录"
+msgstr "自动选择设备 · 项目的目录"
 
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "自定义 Hub 地址"
@@ -7808,6 +7934,10 @@ msgstr "表情状态反馈 + 最终 Schema 2.0 卡片"
 #: src/components/models/modelUtils.ts
 msgid "装了，但启动后没有反应，先不派任务给它。在这台设备上修好后，一分钟左右自动变回可用。"
 msgstr "装了，但启动后没有反应，先不派任务给它。在这台设备上修好后，一分钟左右自动变回可用。"
+
+#: src/pages/OverviewPage.tsx
+msgid "要你点头才会做的操作"
+msgstr "要你点头才会做的操作"
 
 #: src/components/TierComposerBar.tsx
 msgid "覆盖"
@@ -7894,10 +8024,19 @@ msgctxt "导航"
 msgid "设备"
 msgstr "设备"
 
+#: src/shell/Shell.tsx
+msgid "设备 —"
+msgstr "设备 —"
+
 #. placeholder {0}: i + 1
 #: src/pages/ProjectsPage.tsx
 msgid "设备 {0}"
 msgstr "设备 {0}"
+
+#. placeholder {0}: nodes[0]?.Name ?? ""
+#: src/pages/OverviewPage.tsx
+msgid "设备 {0} 断开了，正在等它回来"
+msgstr "设备 {0} 断开了，正在等它回来"
 
 #: src/shell/Shell.tsx
 msgid "设备 {nodesOnline}/{nodesTotal}"
@@ -7951,6 +8090,15 @@ msgstr "设备已登记的检查名"
 msgid "设备插件 · 文本处理"
 msgstr "设备插件 · 文本处理"
 
+#: src/pages/ChatPage.tsx
+#: src/pages/OverviewPage.tsx
+msgid "设备没连上，话照样写，连上就发…"
+msgstr "设备没连上，话照样写，连上就发…"
+
+#: src/lib/composer.tsx
+msgid "设备没连上，连上就发，这一页先别关"
+msgstr "设备没连上，连上就发，这一页先别关"
+
 #. placeholder {0}: data.nodes.filter((n) => n.managed).length
 #. placeholder {1}: data.nodes.length
 #: src/pages/SkillCard.tsx
@@ -7976,6 +8124,10 @@ msgstr "设备能力标签"
 #: src/pages/ProfileSources.tsx
 msgid "设备账号 {0} · 已选 {1}/{2} 个目录"
 msgstr "设备账号 {0} · 已选 {1}/{2} 个目录"
+
+#: src/pages/OverviewPage.tsx
+msgid "设备都断开了，正在等它们回来"
+msgstr "设备都断开了，正在等它们回来"
 
 #: src/pages/SettingsPage.tsx
 #: src/shell/CommandPalette.tsx
@@ -8004,6 +8156,10 @@ msgstr "识别相关仓库"
 msgid "试运行 Hook"
 msgstr "试运行 Hook"
 
+#: src/pages/OverviewPage.tsx
+msgid "话照样可以写。现在发的先留在这一页，有设备连上就交给它。"
+msgstr "话照样可以写。现在发的先留在这一页，有设备连上就交给它。"
+
 #: src/components/nodes/DeleteNodeDialog.tsx
 msgid "该设备当前处于在线状态，强制删除会立即切断连接并中断其上运行中的会话。"
 msgstr "该设备当前处于在线状态，强制删除会立即切断连接并中断其上运行中的会话。"
@@ -8027,18 +8183,6 @@ msgstr "说明适合哪类任务"
 #: src/pages/NodeDetailPage.tsx
 msgid "请使用逗号分隔的 key=value 格式，键名不能重复"
 msgstr "请使用逗号分隔的 key=value 格式，键名不能重复"
-
-#: src/pages/OverviewPage.tsx
-msgid "请使用默认启用本地设备的 <0>alex hub serve</0>，或在远端机器运行配对命令。"
-msgstr "请使用默认启用本地设备的 <0>alex hub serve</0>，或在远端机器运行配对命令。"
-
-#: src/pages/ChatPage.tsx
-msgid "请先上线至少一个设备后再发送消息…"
-msgstr "请先上线至少一个设备后再发送消息…"
-
-#: src/pages/OverviewPage.tsx
-msgid "请先上线至少一个设备后再派发任务…"
-msgstr "请先上线至少一个设备后再派发任务…"
 
 #: src/pages/ProfileSources.tsx
 msgid "请先保存或撤销手动修改。"
@@ -8144,10 +8288,6 @@ msgstr "读取了文件"
 #: src/pages/CapabilityList.tsx
 msgid "读取失败"
 msgstr "读取失败"
-
-#: src/pages/ProgressPage.tsx
-msgid "读取失败，可重试"
-msgstr "读取失败，可重试"
 
 #: src/components/chat/chatUtils.ts
 msgid "读取文件"
@@ -8427,10 +8567,19 @@ msgstr "返回设备列表"
 msgid "还不知道做到哪了"
 msgstr "还不知道做到哪了"
 
+#. placeholder {0}: list.length - 1
+#: src/components/RouteQuestions.tsx
+msgid "还有 {0} 句没听准"
+msgstr "还有 {0} 句没听准"
+
 #. placeholder {0}: part.hidden
 #: src/components/approvals/ApprovalContent.tsx
 msgid "还有 {0} 字没显示。内容太长，Alex 只留了前面这些。"
 msgstr "还有 {0} 字没显示。内容太长，Alex 只留了前面这些。"
+
+#: src/pages/MissionsPage.tsx
+msgid "还没做完"
+msgstr "还没做完"
 
 #: src/components/TriggerDrawer.tsx
 msgid "还没填完"
@@ -8468,11 +8617,15 @@ msgstr "还没有发现仓库"
 msgid "还没有定时任务"
 msgstr "还没有定时任务"
 
-#: src/components/models/ClassifierPanel.tsx
-msgid "还没试过，先不让它停任务"
-msgstr "还没试过，先不让它停任务"
+#: src/pages/OverviewPage.tsx
+msgid "还没有接入设备"
+msgstr "还没有接入设备"
 
-#: src/pages/ChatPage.tsx
+#: src/components/models/ClassifierPanel.tsx
+msgid "还没试过，停任务前先问你"
+msgstr "还没试过，停任务前先问你"
+
+#: src/components/chat/BrokenOff.tsx
 msgid "这一轮没做完就断了"
 msgstr "这一轮没做完就断了"
 
@@ -8521,6 +8674,21 @@ msgstr "这台设备还没安装 Alex？去安装"
 msgid "这台设备限定了目录，它在这里不能运行命令，也不能中途问你。"
 msgstr "这台设备限定了目录，它在这里不能运行命令，也不能中途问你。"
 
+#. placeholder {0}: wrong.line
+#. placeholder {1}: wrong.reason
+#: src/components/chat/MarkdownMessage.tsx
+msgid "这张图画不出来，第 {0} 行有问题：{1}"
+msgstr "这张图画不出来，第 {0} 行有问题：{1}"
+
+#. placeholder {0}: wrong.reason
+#: src/components/chat/MarkdownMessage.tsx
+msgid "这张图画不出来：{0}"
+msgstr "这张图画不出来：{0}"
+
+#: src/components/chat/MarkdownMessage.tsx
+msgid "这张图这次没有画出来，刷新页面会再试。"
+msgstr "这张图这次没有画出来，刷新页面会再试。"
+
 #: src/pages/ProjectRepositories.tsx
 msgid "这是助理的关联建议。请核对依据、主仓和工作目录，保存后才生效。"
 msgstr "这是助理的关联建议。请核对依据、主仓和工作目录，保存后才生效。"
@@ -8529,6 +8697,14 @@ msgstr "这是助理的关联建议。请核对依据、主仓和工作目录，
 msgid "这是我"
 msgstr "这是我"
 
+#: src/pages/ChatPage.tsx
+msgid "这条对话在终端里继续着，要在这里接着说，先点上方「强制开启新会话」…"
+msgstr "这条对话在终端里继续着，要在这里接着说，先点上方「强制开启新会话」…"
+
+#: src/pages/ChatPage.tsx
+msgid "这条对话转到终端里继续了"
+msgstr "这条对话转到终端里继续了"
+
 #: src/pages/FeishuAccess.tsx
 msgid "这里会换成新的。"
 msgstr "这里会换成新的。"
@@ -8536,6 +8712,14 @@ msgstr "这里会换成新的。"
 #: src/pages/WorkHeader.tsx
 msgid "进度概览"
 msgstr "进度概览"
+
+#: src/shell/RemoteAccess.tsx
+msgid "进度没读到，不知道有没有事在等你"
+msgstr "进度没读到，不知道有没有事在等你"
+
+#: src/shell/RemoteAccess.tsx
+msgid "进度没读到，等你的事停在 {at}"
+msgstr "进度没读到，等你的事停在 {at}"
 
 #: src/pages/ProgressPage.tsx
 msgid "进度读取失败。"
@@ -8562,6 +8746,14 @@ msgstr "远端只读 · 登录后可发消息和处理审批"
 #: src/components/nodes/NodeVersion.tsx
 msgid "连上后才知道"
 msgstr "连上后才知道"
+
+#: src/shell/RemoteAccess.tsx
+msgid "连不上 Alex，下面是 {at} 的内容，正在重连"
+msgstr "连不上 Alex，下面是 {at} 的内容，正在重连"
+
+#: src/shell/RemoteAccess.tsx
+msgid "连不上 Alex，正在重连"
+msgstr "连不上 Alex，正在重连"
 
 #: src/pages/MissionsPage.tsx
 msgid "连接中断或由备份恢复，请先检查原对话及实际产出。核对后不重发此指令，后续排队任务可继续执行。"
@@ -8604,10 +8796,6 @@ msgstr "连续拿不到用量"
 msgid "连通性探测"
 msgstr "连通性探测"
 
-#: src/pages/OverviewPage.tsx
-msgid "追加至运行中会话"
-msgstr "追加至运行中会话"
-
 #: src/shell/RemoteAccess.tsx
 msgid "退出失败"
 msgstr "退出失败"
@@ -8619,6 +8807,10 @@ msgstr "退出失败，请重试。"
 #: src/shell/RemoteAccess.tsx
 msgid "退出登录"
 msgstr "退出登录"
+
+#: src/components/chat/LiveExecutionTimeline.tsx
+msgid "退出码非 0"
+msgstr "退出码非 0"
 
 #: src/components/MissionActions.tsx
 msgid "适合需要多轮推进和验收的目标。保存不执行任务，修订历史将保留。"
@@ -8632,6 +8824,10 @@ msgstr "适用端 · {0}"
 #: src/pages/ProjectRepositories.tsx
 msgid "选中建议仓库"
 msgstr "选中建议仓库"
+
+#: src/components/chat/WorkdirPicker.tsx
+msgid "选它在哪个目录里做"
+msgstr "选它在哪个目录里做"
 
 #. placeholder {0}: s.Name
 #. placeholder {1}: title(s.Query.Source)
@@ -8853,6 +9049,7 @@ msgstr "重置为档位默认"
 
 #: src/components/telemetry/BudgetCard.tsx
 #: src/components/telemetry/OpsCards.tsx
+#: src/components/Unread.tsx
 #: src/pages/ChatPage.tsx
 #: src/pages/KnowledgePage.tsx
 #: src/pages/MissionsPage.tsx
@@ -9109,6 +9306,10 @@ msgstr "飞书默认执行档位"
 #: src/pages/ChannelsPage.tsx
 msgid "飞书默认档位"
 msgstr "飞书默认档位"
+
+#: src/components/chat/MarkdownMessage.tsx
+msgid "饼图"
+msgstr "饼图"
 
 #: src/pages/KnowledgePatrol.tsx
 msgid "驳回候选"
