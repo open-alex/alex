@@ -99,7 +99,7 @@ export default class RequiredFlows {
       "said-again.spec.js": 7,
       "diagrams.spec.js": 15,
       "home-send.spec.js": 8,
-      "sending.spec.js": 48,
+      "sending.spec.js": 54,
       "workdir.spec.js": 6,
       "mission-result.spec.js": 2,
       "域名 chat.spec.js": 9,

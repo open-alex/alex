@@ -78,6 +78,8 @@ export type Sent = {
   picked?: Choice;
   /** 点过“新建对话”，它和框里的不是一件事。同一件事的几句记着同一个编号，照旧进同一条。 */
   apart?: string;
+  /** 同一件事的前一句已经开出了这条对话，它没送到，还留在原来那一页。再发就去那里。 */
+  to?: string;
 };
 
 /** 送到了。断开过、后来才问到的，只知道在哪条对话里；还在问归哪条时，thread_id 是空的。 */
@@ -246,7 +248,7 @@ function lose(number: string, why: string) {
 
 /**
  * 新对话开出来了，后面排着的、写的字、附件和选好的项都是接着它说的，整个跟过去；没再动过的项，这条对话已经在用了。
- * 点过“新建对话”的，跟过去的只有和它一起说的那几句，框里的是另一件事。
+ * 点过“新建对话”的，跟过去的只有和它一起说、已经排着的那几句，框里的是另一件事；没送到的还列在原来那一页，人就在那里看着。
  */
 function follow({ apart, picked }: Sent, to: string) {
   if (!apart) {
@@ -257,9 +259,10 @@ function follow({ apart, picked }: Sent, to: string) {
     writeChoice(to, { ...readChoice(to), ...readChoice(NEW) });
     writeChoice(NEW, {});
   }
-  const goes = readSent(NEW).filter((it) => it.apart === apart);
-  writeSent(to, [...readSent(to), ...goes.map((it) => ({ ...it, apart: undefined, picked: changed(picked, it.picked ?? {}) }))]);
-  writeSent(NEW, readSent(NEW).filter((it) => !goes.includes(it)));
+  const all = readSent(NEW).map((it) => (it.apart === apart ? { ...it, to, picked: changed(picked, it.picked ?? {}) } : it));
+  const goes = all.filter((it) => it.apart === apart && (!apart || isGoing(it)));
+  writeSent(to, [...readSent(to), ...goes.map((it) => ({ ...it, apart: undefined, to: undefined }))]);
+  writeSent(NEW, all.filter((it) => !goes.includes(it)));
   const last = line.get(apart ?? NEW);
   if (last) line.set(to, last);
   line.delete(apart ?? NEW);
@@ -319,9 +322,10 @@ export async function send(id: string, it: Sent, { away, post, arrived }: Way) {
   if (live.has(number)) return;
   live.add(number);
   let over!: (failed?: string) => void;
-  const before = line.get(it.apart ?? id);
+  const queue = it.to ?? it.apart ?? id;
+  const before = line.get(queue);
   const mine = new Promise<string | undefined>((done) => (over = done));
-  line.set(it.apart ?? id, mine);
+  line.set(queue, mine);
   writeSent(id, [
     ...readSent(id).filter((s) => s.number !== number),
     { ...it, at: post ? "queue" : "unheard", why: undefined, after: undefined, picked: it.picked ?? readChoice(id) },
@@ -340,7 +344,7 @@ export async function send(id: string, it: Sent, { away, post, arrived }: Way) {
       while (waits() && away?.()) await pause(200);
       if (!waits()) return;
       const here = find(number)!;
-      const go = await post(here.id, here.it);
+      const go = await post(here.it.to ?? here.id, here.it);
       if (!waits()) return;
       change(number, { at: "out" });
       res = await go(number).catch((e: unknown) => {
@@ -386,6 +390,12 @@ export function useLeftOver(id: string, arrived: Way["arrived"]) {
 
 /** 因为前一句没送到停下的，前一句后来有了着落，就不能再那么说了。 */
 export const whyNot = ({ why = "", after }: Sent) => (after && !find(after) ? t`先停下了，还没发` : why);
+
+/** 框旁边现在选的，和它当时选的不一样。再发用不上现在选的，要先说一声。 */
+export const repicked = ({ number, picked }: Sent) => {
+  const box = find(number)?.id;
+  return !!box && Object.keys(changed(picked, readChoice(box))).length > 0;
+};
 
 /** 这个输入框里还有话在路上，或者排着。 */
 export const isGoing = (it: Sent) => it.at !== "lost" && it.at !== "box";

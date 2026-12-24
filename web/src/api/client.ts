@@ -892,9 +892,7 @@ async function reqJSON<T>(path: string, init?: RequestInit): Promise<T> {
     ...init,
   });
   if (!res.ok) throw await refused(res);
-  return res.json().catch((e: unknown) => {
-    throw e instanceof SyntaxError ? unclear(res.status) : e;
-  });
+  return res.json().catch(cutShort(res.status));
 }
 
 /** 发一句话。半分钟里没有回音就不等了，按编号去问送到没有，见 composer.tsx。 */
@@ -910,9 +908,14 @@ async function say(path: string, body: SendChatPayload) {
 const unclear = (status: number) =>
   new HubError([502, 503, 504].includes(status) ? t`没有连上 Alex，请稍后再试` : t`Alex 没有正常回应（${status}），请稍后再试`, status);
 
+/** 有了回音，内容没收全，比如刚按下就刷新。浏览器只给一句英文，不能照写。 */
+const cutShort = (status: number) => (e: unknown) => {
+  throw e instanceof SyntaxError || e instanceof TypeError ? unclear(status) : e;
+};
+
 /** Hub 说的话照写。代理的出错页不是写给本人看的。 */
 async function refused(res: Response) {
-  const text = (await res.text()).trim();
+  const text = (await res.text().catch(cutShort(res.status))).trim();
   return !text || text.startsWith("<") ? unclear(res.status) : new HubError(text, res.status);
 }
 

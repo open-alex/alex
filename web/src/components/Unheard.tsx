@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { IconButton } from "@/components/affect/icon-button-clean";
 import { Spinner } from "@/components/affect/spinner-clean";
 import { WordsButton } from "@/components/chat/WaitingMessage";
-import { drop, isGoing, takeBack, whyNot, type Sent } from "@/lib/composer";
+import { drop, isGoing, repicked, takeBack, whyNot, type Sent } from "@/lib/composer";
 
 /** 一句话叫什么：写的字，没写字就是附件的名字。 */
 export const called = ({ text, files }: Pick<Sent, "text" | "files">) => text.trim() || files.map((it) => it.file.name).join("、");
@@ -52,6 +52,7 @@ function Line({ it, behind, doing, slowly, again }: Omit<Props, "lost"> & { it: 
         <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
           <span className="mr-2 text-[var(--attention-fg)]">{notSent(it)}</span>
           {again && <><WordsButton onClick={() => again(it)}>{t`再发一次`}</WordsButton>{back}</>}
+          {again && repicked(it) && <span className="ml-2 text-[var(--ink-3)]">{t`再发还照原来选的；要换执行器或权限，先点「放回输入框」`}</span>}
         </span>
         {gone}
       </div>

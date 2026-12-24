@@ -337,6 +337,75 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       expect((await told(request)).map(String).sort()).toEqual(["乙事：订会议室", "甲事：整理值班手册"].sort());
     });
 
+    test("连说两句都没送到，新建对话后只再发前一句：后一句还列着，再发进同一条", async ({ page, context, request }) => {
+      await page.goto("/c");
+      await context.setOffline(true);
+      for (const words of ["甲事：整理值班手册", "顺便标上日期"]) {
+        await box(page).fill(words);
+        await press(page);
+      }
+      await expect(going(page)).toHaveText([/没等到回音，不知道送到没有「甲事：整理值班手册」/, /等前一句有了着落就发「顺便标上日期」/]);
+      await startOver(page);
+      await context.setOffline(false);
+      await expect(unsent(page)).toHaveCount(2);
+      await button(unsent(page).first(), "再发一次").click();
+      await expect.poll(() => told(request)).toEqual([["甲事：整理值班手册"]]);
+      await expect(unsent(page)).toHaveText(/「顺便标上日期」没送到：先停下了，还没发/);
+      await expect(page).toHaveURL("/c");
+      await capture(page, "one-left");
+      await button(unsent(page), "再发一次").click();
+      await expect.poll(() => told(request)).toEqual([["甲事：整理值班手册", "顺便标上日期"]]);
+      await expect(unsent(page)).toHaveCount(0);
+    });
+
+    test("没送到的列着时换了权限，写明再发还照原来选的，放回输入框才按新选的发", async ({ page, request }) => {
+      await page.goto("/");
+      const modes = [];
+      page.on("request", (r) => SEND.test(r.url()) && modes.push(r.postDataJSON().permission_mode));
+      const release = await hold(page, refuse);
+      await box(page).fill("看看值班表");
+      await press(page);
+      await box(page).fill("后一句");
+      release();
+      await expect(unsent(page)).toContainText("没送到：这台设备上没有装 Codex");
+      const hint = unsent(page).getByText("再发还照原来选的；要换执行器或权限，先点「放回输入框」");
+      await expect(hint).toHaveCount(0);
+      await readOnly(page);
+      await expect(hint).toBeVisible();
+      await capture(page, "picked-again");
+      await button(unsent(page), "放回输入框").click();
+      await press(page);
+      await expect.poll(async () => (await told(request)).flat()).toEqual(["看看值班表\n后一句"]);
+      expect(modes).toEqual(["default", "plan"]);
+    });
+
+    test("回音只收到一半就断了，不把浏览器的英文写给人看，自己问到送到了，只做一遍", async ({ page, request }) => {
+      // 按下就刷新时，正在收的那一半会这样断掉。
+      await page.addInitScript(() => {
+        const real = window.fetch;
+        let cut = false;
+        window.fetch = async (...args) => {
+          const res = await real(...args);
+          if (cut || !String(args[0]).endsWith("/chat/send")) return res;
+          cut = true;
+          return new Response(new ReadableStream({ start: (c) => c.error(new TypeError("Failed to fetch")) }), { status: 200 });
+        };
+      });
+      await open(page, request);
+      let answered;
+      const asked = new Promise((done) => (answered = done));
+      await page.route("**/api/v1/chat/said/**", async (r) => { await asked; await r.continue().catch(() => {}); });
+      await box(page).fill("把发布说明发出去");
+      await press(page);
+      await expect(going(page)).toContainText("没等到回音，不知道送到没有「把发布说明发出去」");
+      await expect(page.getByText("Failed to fetch")).toHaveCount(0);
+      answered();
+      await expect(going(page)).toHaveCount(0);
+      await expect(unsent(page)).toHaveCount(0);
+      await expect(box(page)).toHaveValue("");
+      expect(await told(request)).toEqual([["先开一条", "把发布说明发出去"]]);
+    });
+
     test("前面没有话在等，不写等前一句；前一句后来发成了，排着停下的那句也不再说前一句没送到", async ({ page, request }) => {
       const path = await start(request, "先开一条");
       let detail;

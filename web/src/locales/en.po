@@ -2131,6 +2131,10 @@ msgstr "Internal action"
 msgid "再发一次"
 msgstr "Send again"
 
+#: src/components/Unheard.tsx
+msgid "再发还照原来选的；要换执行器或权限，先点「放回输入框」"
+msgstr "Sending again uses what was chosen then. To change the executor or permission, press “Back to the box” first"
+
 #: src/pages/KnowledgePatrol.tsx
 msgid "再次确认"
 msgstr "Confirm again"

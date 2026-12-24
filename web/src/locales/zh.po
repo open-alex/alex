@@ -2131,6 +2131,10 @@ msgstr "内部操作"
 msgid "再发一次"
 msgstr "再发一次"
 
+#: src/components/Unheard.tsx
+msgid "再发还照原来选的；要换执行器或权限，先点「放回输入框」"
+msgstr "再发还照原来选的；要换执行器或权限，先点「放回输入框」"
+
 #: src/pages/KnowledgePatrol.tsx
 msgid "再次确认"
 msgstr "再次确认"
