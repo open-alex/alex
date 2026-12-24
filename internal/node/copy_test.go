@@ -349,3 +349,40 @@ func TestWithoutADirectoryTheExecutorSaysWhere(t *testing.T) {
 	r.event(protocol.EventSessionCompleted)
 	ear.wants(t, at, "用户没有选目录", at, "完整路径")
 }
+
+// Whatever means it is given, an executor in a copy gets none to write to the owner's
+// directory.
+func TestACopyIsAllAnExecutorMayWriteTo(t *testing.T) {
+	t.Parallel()
+	r, _, ear := newCopyRig(t)
+	at := func() protocol.AdapterStartRequest {
+		ear.mu.Lock()
+		defer ear.mu.Unlock()
+		return ear.last
+	}
+	r.turn("true", func(p *protocol.DispatchCommandParams) { p.ScopeRoots = []string{p.CWD} })
+	if req := at(); req.Copy != nil || !slices.Equal(req.ScopeRoots, []string{r.repo}) {
+		t.Fatalf("in the directory itself: %+v %q", req.Copy, req.ScopeRoots)
+	}
+	for _, mode := range []domain.PermissionMode{domain.PermAuto, domain.PermPlan} {
+		r.turn("true", func(p *protocol.DispatchCommandParams) {
+			p.SessionID, p.ScopeRoots, p.PermissionMode = "ses_two", []string{p.CWD, "", filepath.Join(p.CWD, "sub")}, mode
+			if mode != domain.PermPlan {
+				p.WorktreeMode = "auto"
+			}
+		})
+		own := filepath.Join(r.d.cfg.NodeDir, "worktrees", "ses_two")
+		req := at()
+		if req.CWD != own || req.Copy == nil || *req.Copy != (protocol.OwnCopy{Dir: own, Of: r.repo}) || !slices.Contains(req.ScopeRoots, own) {
+			t.Fatalf("%s: works in %s, a copy %+v, with %q", mode, req.CWD, req.Copy, req.ScopeRoots)
+		}
+		for _, dir := range req.ScopeRoots {
+			if inside(r.repo, dir) != "" {
+				t.Errorf("%s: may write to %s", mode, dir)
+			}
+		}
+		if file, err := r.d.turnFile(t.Context(), protocol.TurnFileParams{SessionID: "ses_two", Path: filepath.Join(r.repo, "mine.txt")}); err != nil || file.Name != "mine.txt" {
+			t.Errorf("%s: the owner cannot open his own file from there: %v", mode, err)
+		}
+	}
+}

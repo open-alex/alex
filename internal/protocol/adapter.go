@@ -31,10 +31,18 @@ func (g *WorkspaceGrant) ClaudeEdits() string {
 	return g.Checkout
 }
 
+// OwnCopy is a copy of a repository that Alex has made for one conversation, by the
+// records of the device: no path tells it by its looks.
+type OwnCopy struct {
+	Dir string
+	Of  string // the owner's checkout, which is not to be written to from there
+}
+
 type AdapterStartRequest struct {
 	OneShot        bool // answers once from the prompt alone: no tools, nothing kept
 	ChatNetwork    bool
 	Grant          *WorkspaceGrant
+	Copy           *OwnCopy // what the turn works in, if it is one
 	SessionID      domain.SessionID
 	Harness        domain.HarnessKind
 	Model          string

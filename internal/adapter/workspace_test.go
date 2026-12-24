@@ -64,6 +64,30 @@ func TestCodexNamedPermissions(t *testing.T) {
 	}
 }
 
+// From a copy Codex can look at the owner's checkout and not write there. A program
+// that was started so is of no use once the copy has gone back.
+func TestCodexInACopyLeavesTheOwnersCheckoutAlone(t *testing.T) {
+	g := &protocol.WorkspaceGrant{Work: "/tmp/work", Scratch: "/tmp/cache"}
+	req := protocol.AdapterStartRequest{Grant: g, PermissionMode: domain.PermAuto, CWD: "/node/worktrees/ses", ScopeRoots: []string{"/node/worktrees/ses"},
+		Copy: &protocol.OwnCopy{Dir: "/node/worktrees/ses", Of: "/tmp/work/repo"}}
+	workspace := codexGrantArgs(req)[3]
+	for _, want := range []string{`"/tmp/work" = "write"`, `"/tmp/work/repo" = "read"`, `"/node/worktrees/ses" = "write"`} {
+		if !strings.HasPrefix(workspace, "permissions.alex-workspace=") || !strings.Contains(workspace, want) {
+			t.Errorf("no %s in %s", want, workspace)
+		}
+	}
+	began, back := rightsOf(req), req
+	if !began.allow(req) {
+		t.Error("starts Codex anew for every turn")
+	}
+	if back.Copy = nil; began.allow(back) {
+		t.Error("goes on with a program that cannot write where it works now")
+	}
+	if strings.Contains(strings.Join(codexGrantArgs(back), " "), "/tmp/work/repo") {
+		t.Error("knows of the checkout without a copy")
+	}
+}
+
 func TestCodexDarwinLaunchResolvesOnlyTheHelper(t *testing.T) {
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {

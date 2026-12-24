@@ -812,6 +812,7 @@ func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.Dispatch
 		}
 	}
 	var worktreePath, where string
+	var inCopy *protocol.OwnCopy
 	var observed *observation
 	if err := checkWorkspace(d.grant, cwd, scopes, p.PermissionMode); err != nil {
 		d.recordAndSend(ctx, p.SessionID, protocol.EventSessionError, map[string]any{"error_class": domain.ErrPolicyBlocked, "message": err.Error()})
@@ -893,7 +894,7 @@ func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.Dispatch
 		if worktreePath != "" {
 			owners = cwd
 			cwd = own.inside(ctx, cwd)
-			scopes = append(scopes, worktreePath)
+			scopes, inCopy = own.apart(scopes)
 			d.recordAndSend(ctx, p.SessionID, protocol.EventSessionStarted, map[string]any{"worktree_path": worktreePath})
 		}
 		where = tellWhere(p, cwd, owners, since)
@@ -936,7 +937,7 @@ func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.Dispatch
 		owners := ""
 		if own.WorktreePath != "" { // it only looks, but at its own work
 			owners, cwd = cwd, own.inside(ctx, cwd)
-			scopes = append(scopes, own.WorktreePath)
+			scopes, inCopy = own.apart(scopes)
 		}
 		where = tellWhere(p, cwd, owners, since)
 	}
@@ -964,7 +965,11 @@ func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.Dispatch
 	if enough(); at != "" {
 		p.LedgerBlock = strings.TrimSpace(p.LedgerBlock + "\n" + at)
 	}
-	if err := d.journal.recordDirs(ctx, p.SessionID, append([]string{cwd}, scopes...)); err != nil {
+	known := append([]string{cwd}, scopes...)
+	if inCopy != nil {
+		known = append(known, inCopy.Of) // an answer names files there too, and the owner opens them
+	}
+	if err := d.journal.recordDirs(ctx, p.SessionID, known); err != nil {
 		Log.Printf("%q did not note where %s works: %v", d.cfg.NodeName, p.SessionID, err)
 	}
 	path, err := ShortSocketPath(d.cfg.ShimSocketSeed + "|" + string(p.SessionID))
@@ -1035,7 +1040,7 @@ func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.Dispatch
 			return
 		}
 	}
-	err = ad.StartOrResume(ctx, protocol.AdapterStartRequest{Grant: grant,
+	err = ad.StartOrResume(ctx, protocol.AdapterStartRequest{Grant: grant, Copy: inCopy,
 		ChatNetwork:    d.chatNetwork(p),
 		SessionID:      p.SessionID,
 		Harness:        p.Harness,

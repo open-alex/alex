@@ -11,6 +11,7 @@ printf '%s\\n' "cwd:$PWD" "$*" >> "$HOME/told"
 beside=$(printf '%s' "$*" | sed -n "s|.*/bin/cat '\\([^']*\\)'.*|\\1|p") # what a hook gives Claude along with the words
 [ -z "$beside" ] || { cat "$beside"; echo; } >> "$HOME/told"
 echo '{"type":"system","subtype":"init","session_id":"s1"}'
+case "$*" in *"--tools "*Edit*) ;; *"--tools "*) echo '{"type":"result","subtype":"success","result":"我这里只能看，没法动手改"}'; exit 0 ;; esac
 case "$said" in *慢慢*) for i in $(seq 600); do [ -e "$HOME/go" ] && break; sleep 0.1; done ;; esac
 case "$said" in *版本号*) sed 's/0\\.3\\.0/0.4.0/' package.json > p.tmp && mv p.tmp package.json ;; esac
 case "$said" in *说明*) echo 用法 > 说明.md ;; esac
@@ -645,5 +646,36 @@ test.describe("另一台设备", () => {
     await capture(page, "far-back");
     expect(await repo.read("package.json")).toBe(text("0.4.0"));
     expect(await repo.read("list.js")).toBe(half);
+  });
+});
+
+// Such a device lets Claude change one repository and nothing else. The copy is somewhere else.
+test.describe("限定了目录的设备", () => {
+  const granted = test.extend({
+    grant: async ({ hubHome, repo }, use) => {
+      const scratch = join(hubHome, "scratch"), device = join(hubHome, "nodes", "local");
+      for (const dir of [scratch, device]) await mkdir(dir, { recursive: true });
+      await writeFile(join(device, "workspace-grant.json"),
+        JSON.stringify({ work_root: join(hubHome, "work"), scratch_root: scratch, checkout: repo.path, verification: "go-test", target_branch: "main" }));
+      await use();
+    },
+    // The device reads what it may do when it starts, so that comes first.
+    site: async ({ grant, site }, use) => {
+      void grant;
+      await use(site);
+    },
+  });
+  granted("同一个仓库里另一条没做完，这条由 Claude 做：它照样能改，改在副本里，放回去才到你的目录", async ({ page, api, repo }) => {
+    const other = await guard(api, repo.path);
+    const { thread_id } = await api("chat/send", { prompt: "版本号改到 0.4.0", harness: "cc", cwd: repo.path });
+    await open(page, thread_id);
+    await expect(page.getByText("我这里只能看")).toHaveCount(0);
+    await expect(inCopy(page)).toContainText("改在一份副本里，还没放回你的目录");
+    expect(await repo.read("package.json")).toBe(text("0.3.0"));
+    await capture(page, "claude-in-copy");
+    await leaves(api, other);
+    await button(inCopy(page), "放回去").click();
+    await expect(cameBack(page)).toContainText("放回去了 1 个文件");
+    expect(await repo.read("package.json")).toBe(text("0.4.0"));
   });
 });
