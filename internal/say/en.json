@@ -836,6 +836,7 @@
   "检索知识库": "Search knowledge base",
   "模型不可用或未返回可核对结果": "The model is not available or returned nothing that could be checked",
   "模型服务出错": "The model service had an error",
+  "模型没有回应，正在重试（第 %s 次）": "The model is not answering. Trying again (attempt %s)",
   "模型调用或计量失败，今日仅运行本地规则": "A model call or its metering failed. Only local rules run today",
   "模型账号的登录失效了": "The model account’s login has expired",
   "模型超时，结果待核对": "The model timed out. The result is to be checked",

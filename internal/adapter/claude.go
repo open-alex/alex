@@ -249,6 +249,8 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 				}
 			case "task_notification":
 				delete(behind, task)
+			case "api_retry":
+				c.emit(retrying(req.SessionID, int64FromAny(raw["attempt"])))
 			case "init":
 				again = gotResult
 				sid, _ := raw["session_id"].(string)

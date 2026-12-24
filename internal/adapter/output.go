@@ -4,6 +4,7 @@ import (
 	"context"
 	"strconv"
 
+	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
 )
 
@@ -26,6 +27,11 @@ func (s *eventStream) emit(ev protocol.AdapterEvent) {
 	case s.events <- ev:
 	case <-s.life.Done():
 	}
+}
+
+// retrying is a turn that goes on: the model did not answer and is asked again.
+func retrying(id domain.SessionID, times int64) protocol.AdapterEvent {
+	return protocol.AdapterEvent{SessionID: id, Kind: "activity", ToolKind: protocol.ActivityRetry, Text: strconv.FormatInt(times, 10)}
 }
 
 // numbering counts what an executor says in one turn. A new number begins a new

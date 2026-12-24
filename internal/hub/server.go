@@ -1199,9 +1199,8 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 			Text string `json:"text"`
 		}
 		_ = json.Unmarshal(ev.Payload, &p)
-		busPayload["activity_id"] = p.ID
-		busPayload["activity_kind"] = p.Kind
-		busPayload["text"] = p.Text
+		p.Text = noteWords(p.Kind, p.Text)
+		busPayload["activity_id"], busPayload["activity_kind"], busPayload["text"] = p.ID, p.Kind, p.Text
 		if h.feishuLive != nil {
 			h.feishuLive.OnActivityNote(th.ID, sess.ID, p.Kind, p.Text)
 		}

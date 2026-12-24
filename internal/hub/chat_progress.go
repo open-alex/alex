@@ -42,6 +42,14 @@ func hear(ctx context.Context, h *Hub, ev protocol.NodeEventParams, sess domain.
 	return nil
 }
 
+// noteWords says what an executor is at in the owner's language.
+func noteWords(kind, text string) string {
+	if kind == protocol.ActivityRetry {
+		return say.T("模型没有回应，正在重试（第 %s 次）", text)
+	}
+	return text
+}
+
 // A tool start closes the preceding public paragraph. The final paragraph
 // remains the canonical assistant message. Attaching the paragraph to its
 // following tool keeps the existing reply, copy, usage, and Feishu contracts.

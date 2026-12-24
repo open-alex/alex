@@ -48,6 +48,11 @@ const (
 	EventSessionError      = "session.error"
 )
 
+// ActivityRetry is the kind of an activity note that says the model has not
+// answered and is being asked again. Its text is how many times by now. The turn
+// goes on, so it is no error.
+const ActivityRetry = "retry"
+
 // WireMessage is the canonical JSON-RPC envelope over WSS (Hub <-> Node) and UDS.
 type WireMessage struct {
 	JSONRPC string          `json:"jsonrpc"`

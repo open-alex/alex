@@ -294,6 +294,7 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 	// not inherit an earlier answer when the next turn fails to produce one.
 	var lastText strings.Builder
 	var terminal, partial, begun, kept bool
+	var retries int64 // since the model was last heard; Codex does not number them
 	var spoken numbering
 	var writeErr error
 	var end []protocol.AdapterEvent
@@ -411,6 +412,9 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 		}
 
 		params, _ := msg["params"].(map[string]any)
+		if method == "turn/started" || strings.HasPrefix(method, "item/") {
+			retries = 0
+		}
 		switch method {
 		case "turn/started":
 			lastText.Reset()
@@ -535,6 +539,8 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 				protocol.AdapterEvent{SessionID: req.SessionID, Kind: "completed"})
 		case "error":
 			if retry, _ := params["willRetry"].(bool); retry {
+				retries++
+				c.emit(retrying(req.SessionID, retries))
 				continue
 			}
 			msgTxt, _ := params["message"].(string)
