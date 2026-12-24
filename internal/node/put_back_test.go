@@ -610,6 +610,23 @@ func TestPutBackWithOtherRules(t *testing.T) {
 	}
 }
 
+// With the rules gone Git takes a file that nobody has touched for another one, but
+// only while it is as new as the index. What the owner has agreed to stays the same.
+func TestPutBackIsAgreedToByWhatItDoes(t *testing.T) {
+	t.Parallel()
+	const indexOf = ` "$(git rev-parse --git-path index)"`
+	o := newOwnDir(t, "git config filter.rot.clean 'tr a-z n-za-m'; git config filter.rot.smudge 'tr a-z n-za-m'; echo '*.bin filter=rot' > .gitattributes; echo b > b.bin; ")
+	o.own("rm .gitattributes; echo c > c; touch -t 202001010000" + indexOf)
+	diff, err := DiffWorktree(t.Context(), o.WorktreeRecord)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o.own("touch -t 203601010000" + indexOf)
+	if res, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, diff.Key); err != nil || !res.Cleaned || !slices.Equal(res.Files, []string{".gitattributes", "c"}) {
+		t.Fatalf("%+v, %v", res, err)
+	}
+}
+
 // Git goes by the time of a file it has read. What a conversation has staged may
 // not be what the file holds, and Git says that nothing has changed.
 func TestPutBackOfWhatGitTakesForTheSame(t *testing.T) {

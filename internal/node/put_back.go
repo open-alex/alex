@@ -470,6 +470,30 @@ func (g gitDir) mark(ctx context.Context, files []string, flags ...string) error
 	return nil
 }
 
+// lookFor has Git know of files that are about to go. One that is there although the
+// sparse checkout leaves it out has a mark, which Git takes back by itself once it
+// comes across the file. Had it not until then, it would never say that it is gone.
+func (g gitDir) lookFor(ctx context.Context, files []string) error {
+	if len(files) == 0 {
+		return nil
+	}
+	if sparse, _ := g.run(ctx, "config", "--type=bool", "core.sparseCheckout"); sparse != "true" {
+		return nil // then the owner has marked them himself
+	}
+	g.flags = append(slices.Clip(g.flags), "-c", "sparse.expectFilesOutsideOfPatterns=true") // or it does not tell
+	lines, err := g.list(ctx, "ls-files", "-t", "-z")
+	if err != nil {
+		return err
+	}
+	marked := map[string]bool{}
+	for _, line := range lines {
+		if name, ok := strings.CutPrefix(line, "S "); ok {
+			marked[name] = true
+		}
+	}
+	return g.mark(ctx, slices.DeleteFunc(files, func(name string) bool { return !marked[name] }), "--no-skip-worktree")
+}
+
 // also has the index hold more files, if they are there and it has no such name.
 func (g gitDir) also(ctx context.Context, files []string, fold bool) error {
 	known, err := g.list(ctx, "ls-files", "-z")
@@ -934,6 +958,9 @@ func (s *standing) lets() bool {
 func (s *standing) key() string {
 	sum := sha256.New()
 	for _, p := range s.pieces {
+		if p.in { // nothing is done about it, and with other rules Git tells of it only while it is new
+			continue
+		}
 		_, _ = fmt.Fprintf(sum, "%q %q %q %v %v %v %v %q\x00", p.Path, p.from, p.at, p.Is, p.now, p.to, p.toMode, p.why)
 	}
 	_, _ = fmt.Fprintf(sum, "%q %q", s.inside, s.stays)
@@ -1053,16 +1080,13 @@ func (rec WorktreeRecord) bring(ctx context.Context, s *standing) (aside string,
 	if err != nil {
 		return "", err
 	}
-	// Of a file that is there although it is not to be checked out, Git would never say
-	// that it is gone. It gives up the mark by itself once it comes across the file.
 	var leave []string
 	for _, p := range s.pieces {
-		name := cmp.Or(p.from, p.Path)
-		if _, away := s.away[name]; away && p.leaves() {
-			leave = append(leave, name)
+		if p.leaves() {
+			leave = append(leave, cmp.Or(p.from, p.Path))
 		}
 	}
-	if err := (gitDir{root: rec.RepoRoot}).mark(ctx, leave, "--no-skip-worktree"); err != nil {
+	if err := (gitDir{root: rec.RepoRoot}).lookFor(ctx, leave); err != nil {
 		return "", err
 	}
 	ended, err := rec.note(ctx)

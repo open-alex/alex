@@ -95,7 +95,7 @@ git update-index --cacheinfo 100644,$(echo work | git hash-object -w --stdin),fa
 			files: []string{"far/gone", "far/moved", "far/moved2", "far/plan.md", "far/two", "far/two/a"}, less: []string{"far/gone", "far/moved（改名为 far/moved2）", "far/two"}, older: true,
 		},
 		"he has it, and Git has not noticed": {
-			first: farOut + "git checkout -q --ignore-skip-worktree-bits HEAD -- far; ", own: "rm far/plan.md; mv far/two far/2",
+			own: have + "rm far/plan.md; mv far/two far/2", repo: "git checkout -q --ignore-skip-worktree-bits HEAD -- far",
 			files: []string{"far/2", "far/plan.md", "far/two"}, less: []string{"far/plan.md", "far/two（改名为 far/2）"},
 		},
 		"all of it removed":                {own: have + "echo y > in/y; rm -r far", files: []string{"in/y"}, stays: named(leftOut, "far/plan.md", "far/two"), mine: all, then: []string{"far/plan.md", "far/two"}},
