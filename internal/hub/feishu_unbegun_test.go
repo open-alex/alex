@@ -162,6 +162,24 @@ func TestStopsASentenceThatIsStillToBegin(t *testing.T) {
 	}
 }
 
+// Said on the page, it has no card.
+func TestStopsAPageSentenceThatIsStillToBegin(t *testing.T) {
+	d := newRefusedDesk(t, true, false)
+	d.mac.answers(d.mac.taken(1), "手册分三章")
+	d.reads("om_a", "DONE", "手册分三章")
+	d.busy(true)
+	tell(t, d.h, d.thread, "把标题改短", nil)
+	waitForCondition(t, 3*time.Second, func() bool { return len(waitingIn(t, d.h, d.thread)) == 1 && d.h.AtRest(t.Context(), d.thread) }, "it to wait")
+	mustStop(t, d.h, d.thread, "停止")
+	d.staysPut()
+	if list := waitingIn(t, d.h, d.thread); len(list) != 1 || list[0].Note != "没有送到：你让它停了。" {
+		t.Fatalf("%+v", list)
+	}
+	d.followup("POST", "/resend")
+	d.mac.answers(d.mac.taken(2), "改短了")
+	d.goesOnAfter(2)
+}
+
 // "重试" on its card means this sentence and not the one before it, which is the
 // last that the executor has heard.
 func TestFeishuRetrySendsWhatWasStoppedBeforeItBegan(t *testing.T) {
