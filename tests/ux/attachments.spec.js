@@ -192,6 +192,38 @@ test("附件只留在自己那段对话；话送出去还没等到结果就刷�
   await expect(waiting(page)).toHaveCount(0);
 });
 
+test("对话里发出去还没着落，字和附件就不在输入框里了；没发成一起回来，发成了只留后来写的", async ({ page, request }) => {
+  const { thread_id } = await (await request.post("/api/v1/chat/send", { data: { prompt: "对一下报价" } })).json();
+  await page.goto("/c/" + thread_id);
+  await page.locator("main input[type=file]").setInputFiles(sheet);
+  await expect(button(page, "移除 报价.xlsx")).toBeVisible();
+  await expect(waiting(page).getByRole("status")).toHaveCount(0);
+  const sendAndHold = async (then) => {
+    let go;
+    const held = new Promise((r) => (go = r));
+    await page.route("**/api/v1/chat/send", async (r) => { await held; await then(r); }, { times: 1 });
+    await button(page, "发送消息").click();
+    await expect(draft(page)).toHaveValue("");
+    await expect(waiting(page)).toHaveCount(0);
+    await expect(page.locator("[data-sending]")).toContainText("单价对吗");
+    await draft(page).fill("再加上税");
+    return go;
+  };
+  await draft(page).fill("单价对吗");
+  const lose = await sendAndHold((r) => r.abort());
+  await capture(page, "on-its-way");
+  lose();
+  await expect(draft(page)).toHaveValue("单价对吗\n再加上税");
+  await expect(button(page, "移除 报价.xlsx")).toBeVisible();
+  await expect(page.locator("[data-sending]")).toHaveCount(0);
+  await draft(page).fill("单价对吗");
+  const pass = await sendAndHold((r) => r.continue());
+  pass();
+  await expect(page.getByText("ack: 单价对吗")).toBeVisible();
+  await expect(draft(page)).toHaveValue("再加上税");
+  await expect(waiting(page)).toHaveCount(0);
+});
+
 test("以前直接发出去的很长原话，折着时只画开头，展开才是全文", async ({ page, request }) => {
   const long = LEDGER.repeat(3);
   const res = await request.post("/api/v1/chat/send", { data: { prompt: long } });

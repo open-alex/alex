@@ -161,9 +161,9 @@ for (const { name, path, sendName } of boxes) {
     await box(page).press("Enter");
     await expect.poll(() => Boolean(arrived)).toBe(true);
     expect((await arrived).ok()).toBe(true);
-    // Until they have their answer, words said on the home page stand above the box.
-    if (path === "/") await expect(page.locator("[data-sending]")).toContainText("别弄丢我");
-    else await expect(box(page)).toHaveValue("别弄丢我");
+    // Until they have their answer, the words stand above the box.
+    await expect(page.locator("[data-sending]")).toContainText("别弄丢我");
+    await expect(box(page)).toHaveValue("");
     await page.reload();
     await expect(box(page)).toBeEnabled();
     await expect(box(page)).toHaveValue("");

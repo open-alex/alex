@@ -38,7 +38,7 @@ import {
   type DragEvent,
   type SetStateAction,
 } from "react";
-import { deviceBack, Going, SendHint, sendDraft, sendOnEnter, takeBack, TakenBack, tierToSend, useTextDraft } from "@/lib/composer";
+import { deviceBack, Going, SendHint, sendDraft, sendOnEnter, takeBack, TakenBack, tierToSend, useTextDraft, withoutSent, withSent } from "@/lib/composer";
 import { useAttachments } from "@/lib/attachments";
 import { goOn, useChoice, type Choice, type Offer } from "@/lib/choice";
 import { useFailure } from "@/lib/useFailure";
@@ -160,6 +160,8 @@ interface Sending {
   at: string;
   words: string;
   files: PendingAttachment[];
+  /** 从输入框里发的，不是按了一个按钮。 */
+  typed: boolean;
   /** 发的时候一台设备都没连上，也没有哪一轮在做。有一轮在做时，总台会替本人把话留着。 */
   held: boolean;
   setDraft: (next: SetStateAction<string>) => void;
@@ -381,7 +383,7 @@ export function ChatPage() {
     void qc.invalidateQueries({ queryKey: ["thread", thread] });
     void qc.invalidateQueries({ queryKey: ["threads"] });
     void qc.invalidateQueries({ queryKey: ["status"] });
-    sent.setDraft(current => current === sent.words ? "" : current);
+    if (sent.typed || sent.held) sent.setDraft(withoutSent(sent.words));
     sent.removeFiles(sent.files);
     sent.choose({ ...EMPTY_OVERRIDE, tier: "", permission: "", cwd: undefined, cwdNode: "" });
     if (window.location.pathname !== sent.at) return;
@@ -423,8 +425,7 @@ export function ChatPage() {
     onSuccess: (res, sent) => arrived(res.thread_id, sent, res.offer_harness),
     onError: (e: Error, sent) => {
       setErrMsg(e instanceof TakenBack ? null : e);
-      // 等设备时输入框是空的，那会儿写的接在拿回来的这句下面。
-      if (sent.held) sent.setDraft(current => current === sent.words ? current : [sent.words, current].filter(Boolean).join("\n"));
+      if (sent.typed || sent.held) sent.setDraft(withSent(sent.words));
     },
   });
 
@@ -563,8 +564,15 @@ export function ChatPage() {
 
   const [going] = useMutationState({ filters: { ...SENDING, status: "pending" }, select: (m) => m.state.variables as Sending });
   const sending = going !== undefined;
-  // 等设备的那句写在输入框上面，框里就空出来。
-  const heldHere = going?.held && going.at === window.location.pathname ? going : undefined;
+  // 发出去还没着落的那句和附件不在输入框里了，没发成才回去。
+  const goingHere = going?.at === window.location.pathname ? going : undefined;
+  // 多半一转眼就到，等久了才写出来，免得每说一句都闪一下。
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!sending) return;
+    const id = window.setTimeout(() => setSlow(true), 400);
+    return () => { window.clearTimeout(id); setSlow(false); };
+  }, [sending]);
   const canSend =
     !composerBlockedByDetach &&
     !threadUnavailable &&
@@ -575,7 +583,7 @@ export function ChatPage() {
   const send = (button?: string) => {
     if (!(button || canSend) || qc.isMutating(SENDING)) return;
     sendMut.mutate({
-      id: draftId + (button ?? ""), at: window.location.pathname, words: button ?? draft, files: button ? [] : pendingFiles,
+      id: draftId + (button ?? ""), at: window.location.pathname, words: button ?? draft, files: button ? [] : pendingFiles, typed: !button,
       held: noOnlineNodes && !canStop, setDraft, removeFiles, choose,
     });
   };
@@ -1152,7 +1160,7 @@ export function ChatPage() {
               />
             )}
 
-            {going?.held && <Going words={going.words} waiting={noOnlineNodes} doing={t`正在交出去`} onTakeBack={() => takeBack(going.id)} />}
+            {going && (going.held || slow) && <Going words={going.words.trim() || going.files.map((f) => f.file.name).join("、")} waiting={going.held && noOnlineNodes} doing={t`正在交出去`} onTakeBack={() => takeBack(going.id)} />}
             <div
               className="alex-composer-card flex flex-col gap-2 rounded-[14px] bg-[var(--card)] px-3 pb-2 pt-2.5"
               data-bypass={permissionMode === "bypass" ? "true" : undefined}
@@ -1174,13 +1182,13 @@ export function ChatPage() {
                 <div className="rounded-md bg-[var(--fill)] px-2.5 py-1 text-[11.5px] text-[var(--ink-2)]">{t`配置已变更，发送后将开启新会话并继承工作状态`}</div>
               )}
 
-              <PendingAttachmentChips items={heldHere ? pendingFiles.filter((f) => !heldHere.files.includes(f)) : pendingFiles} onRemove={(it) => removeFiles([it])} />
+              <PendingAttachmentChips items={pendingFiles.filter((f) => !goingHere?.files.includes(f))} onRemove={(it) => removeFiles([it])} />
 
               <div className="flex items-start gap-1.5">
                 <div className="min-w-0 flex-1">
                   <TextArea
                     ref={inputRef}
-                    value={draft === heldHere?.words ? "" : draft}
+                    value={draft === goingHere?.words ? "" : draft}
                     onChange={(e) => setDraft(e.target.value)}
                     onPaste={handlePaste}
                     disabled={composerBlockedByDetach || threadUnavailable}

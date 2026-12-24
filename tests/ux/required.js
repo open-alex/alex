@@ -48,7 +48,7 @@ export default class RequiredFlows {
       "motion.spec.js": 6,
       "conversation.spec.js": 14,
       "executors.spec.js": 23,
-      "attachments.spec.js": 11,
+      "attachments.spec.js": 12,
       "names.spec.js": 7,
       "plain-words.spec.js": 4,
       "composer.spec.js": 17,
