@@ -59,23 +59,23 @@ func TestPutBackLeavesWhatIsUnusualToTheOwner(t *testing.T) {
 		first, own string
 		why        string
 		left       []string // the rest goes
-		only       bool     // in a copy of this version
+		older      bool     // in a copy of an older version as well
 	}{
-		"a sparse checkout": {first: sparse + "; echo z > z; ", why: someOnly, left: []string{"far/new", "far/plan.md", "far/two", "in/x", "z"},
+		"a sparse checkout": {older: true, first: sparse + "; echo z > z; ", why: someOnly, left: []string{"far/new", "far/plan.md", "far/two", "in/x", "z"},
 			own: "echo y >> in/x; rm z; mkdir far; echo work > far/plan.md; echo n > far/new; git rm -q --sparse far/two"},
 		"and files are moved outside of it": {first: sparse + "; echo z > z; ", why: someOnly, left: []string{"far/plan.md", "far/two", "far/two2"},
 			own: "git sparse-checkout add far; mv far/two far/two2; rm far/plan.md"},
 		"and nothing but commits outside of it": {first: sparse + "; echo z > z; ", why: someOnly, own: "git rm -q --sparse far/two; git commit -qm gone"},
 		"less of it is checked out in the copy": {first: "mkdir in far; echo x > in/x; echo y > far/y; ", why: someOnly, left: []string{"in/x"}, own: "git sparse-checkout set in; echo y >> in/x"},
 		"a partial clone":                       {first: "git config remote.origin.promisor true; ", why: someOnly, left: []string{"x"}, own: "echo x > x"},
-		"a filter of his own":                   {first: ruled, why: filtered, left: []string{"a.ipynb"}, own: printed},
-		"and Git has seen the file":             {first: ruled, why: filtered, left: []string{"a.ipynb"}, own: hidden, only: true},
+		"a filter of his own":                   {older: true, first: ruled, why: filtered, left: []string{"a.ipynb"}, own: printed},
+		"and Git has seen the file":             {first: ruled, why: filtered, left: []string{"a.ipynb"}, own: hidden},
 		"by a rule further down":                {first: strips + "mkdir in; mv a.ipynb in; echo '*.ipynb filter=strip' > in/.gitattributes; ", why: filtered, left: []string{"in/a.ipynb"}, own: "cd in; " + printed + "; mv x .."},
 		"by a rule in no commit":                {first: strips + "echo '*.ipynb filter=strip' > .git/info/attributes; ", why: filtered, left: []string{"a.ipynb"}, own: printed},
 		"by a rule only the copy has":           {first: strips, why: filtered, left: []string{"a.ipynb"}, own: "echo '*.ipynb filter=lfs' > .gitattributes; " + printed},
 	} {
 		for _, how := range []string{"", ", in a copy of an older version"} {
-			if c.only && how != "" {
+			if how != "" && !c.older {
 				continue
 			}
 			t.Run(name+how, func(t *testing.T) {

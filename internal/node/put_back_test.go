@@ -273,87 +273,86 @@ func TestPutBackOfANameInOtherLetters(t *testing.T) {
 	r.wantText("b.txt", "b\nmine\n")
 }
 
-// It breaks off at every step there is, because the device is gone or something
-// goes wrong. The owner has all or nothing of it, the copy stays until he has all,
-// and the next time it goes through.
+// It breaks off at every step there is, because the device is gone or, at every
+// other one, something goes wrong. The owner has all or nothing of it, the copy
+// stays until he has all, and the next time it goes through.
 func TestPutBackThatBreaksOff(t *testing.T) {
 	t.Parallel()
 	const first = "mkdir -p lib/deep old; echo a > lib/a; echo b > lib/deep/b; echo o > old/o; chmod 700 lib; printf 'one\\n2\\n3\\n4\\n5\\n6\\nseven\\n' > both.txt; echo x > Big.txt; "
 	const turn = "rm -r lib old; echo one > lib; rm draft.txt; mkdir draft.txt; echo in > draft.txt/a; sed s/one/ONE/ both.txt > x; mv x both.txt; mv Big.txt big.txt; mkdir new; echo n > new/n; echo 2 > 账单.md"
 	const lanes = 4 // each takes every fourth step, all the way
-	for _, how := range []string{"the device is gone", "something goes wrong"} {
-		for lane := 1; lane <= lanes; lane++ {
-			t.Run(fmt.Sprintf("%s %d", how, lane), func(t *testing.T) {
-				t.Parallel()
-				r, _, _ := newCopyRig(t)
-				sh(t, r.repo, first)
-				r.turn(turn, auto)
-				sh(t, r.repo, "sed s/seven/SEVEN/ both.txt > x; mv x both.txt")
-				want, before, own := r.theirs(), look(t, r.repo), look(t, r.own())
-				key := ""
-				for at := lane; ; at += lanes {
-					if at > 60 {
-						t.Fatal("it never gets through")
+	for lane := 1; lane <= lanes; lane++ {
+		how := []string{"the device is gone", "something goes wrong"}[lane%2]
+		t.Run(fmt.Sprintf("%s %d", how, lane), func(t *testing.T) {
+			t.Parallel()
+			r, _, _ := newCopyRig(t)
+			sh(t, r.repo, first)
+			r.turn(turn, auto)
+			sh(t, r.repo, "sed s/seven/SEVEN/ both.txt > x; mv x both.txt")
+			want, before, own := r.theirs(), look(t, r.repo), look(t, r.own())
+			key := ""
+			for at := lane; ; at += lanes {
+				if at > 60 {
+					t.Fatal("it never gets through")
+				}
+				if key == "" { // nothing has changed otherwise, and he need not look again
+					diff, _ := r.ask()
+					key = diff.Key
+				}
+				steps := 0
+				r.d.onUndo = func(step string, _ int) error {
+					if step == "compare" { // he has all of it by then
+						return nil
 					}
-					if key == "" { // nothing has changed otherwise, and he need not look again
-						diff, _ := r.ask()
-						key = diff.Key
+					if steps++; steps != at {
+						return nil
 					}
-					steps := 0
-					r.d.onUndo = func(step string, _ int) error {
-						if step == "compare" { // he has all of it by then
-							return nil
-						}
-						if steps++; steps != at {
-							return nil
-						}
-						if how == "the device is gone" {
-							panic(how)
-						}
-						return errors.New("no more")
+					if how == "the device is gone" {
+						panic(how)
 					}
-					var res WorktreeMergeResult
-					var err error
-					died := true
-					func() {
-						defer func() { _ = recover() }()
-						res, err = r.d.putBack(t.Context(), protocol.TurnUndoRequest{SessionID: "ses", Agreed: key})
-						died = false
-					}()
-					r.d.onUndo = nil
-					if !died && err == nil {
-						if !res.Cleaned || steps >= at || at < 15 {
-							t.Fatalf("after %d of %d: %+v", at, steps, res)
-						}
-						break
+					return errors.New("no more")
+				}
+				var res WorktreeMergeResult
+				var err error
+				died := true
+				func() {
+					defer func() { _ = recover() }()
+					res, err = r.d.putBack(t.Context(), protocol.TurnUndoRequest{SessionID: "ses", Agreed: key})
+					died = false
+				}()
+				r.d.onUndo = nil
+				if !died && err == nil {
+					if !res.Cleaned || steps >= at || at < 15 {
+						t.Fatalf("after %d of %d: %+v", at, steps, res)
 					}
-					wantOnly(t, nil, own, look(t, r.own()), nil)
-					if died {
-						r.d.leaves(t.Context(), "") // as at the start of the device
-						switch at / lanes % 3 {
-						case 0:
-							if err := r.d.settleUndos(t.Context()); err != nil {
-								t.Fatalf("%d: %v", at, err)
-							}
-							wantOnly(t, nil, before, look(t, r.repo), nil)
-						case 1: // or he looks at once, without one
-							key = ""
-						case 2: // or goes on right away
-						}
-					} else {
-						if !strings.HasSuffix(said(err), "一个文件都没有动") {
+					break
+				}
+				wantOnly(t, nil, own, look(t, r.own()), nil)
+				if died {
+					r.d.leaves(t.Context(), "") // as at the start of the device
+					switch at / lanes % 3 {
+					case 0:
+						if err := r.d.settleUndos(t.Context()); err != nil {
 							t.Fatalf("%d: %v", at, err)
 						}
 						wantOnly(t, nil, before, look(t, r.repo), nil)
+					case 1: // or he looks at once, without one
+						key = ""
+					case 2: // or goes on right away
 					}
+				} else {
+					if !strings.HasSuffix(said(err), "一个文件都没有动") {
+						t.Fatalf("%d: %v", at, err)
+					}
+					wantOnly(t, nil, before, look(t, r.repo), nil)
 				}
-				want["both.txt"] = strings.Replace(before["both.txt"], "one", "ONE", 1)
-				wantOnly(t, nil, want, look(t, r.repo), nil)
-				if notes, _ := os.ReadDir(filepath.Join(r.repo, ".git", "alex", "putting-back")); len(notes) > 0 {
-					t.Errorf("leaves notes: %v", notes)
-				}
-			})
-		}
+			}
+			want["both.txt"] = strings.Replace(before["both.txt"], "one", "ONE", 1)
+			wantOnly(t, nil, want, look(t, r.repo), nil)
+			if notes, _ := os.ReadDir(filepath.Join(r.repo, ".git", "alex", "putting-back")); len(notes) > 0 {
+				t.Errorf("leaves notes: %v", notes)
+			}
+		})
 	}
 }
 

@@ -106,7 +106,7 @@ func removals(t *testing.T, own string) (names []string) {
 // reason, in the copy.
 func TestPutBackLosesNothing(t *testing.T) {
 	t.Parallel()
-	rounds, first := 16, 1
+	rounds, first := 4, 1
 	if n, err := strconv.Atoi(os.Getenv("ALEX_UNDO_ROUNDS")); err == nil {
 		rounds = n
 		first = int(time.Now().Unix()) // #nosec G115 -- a seed

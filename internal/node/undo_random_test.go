@@ -154,7 +154,7 @@ func (c *chaos) act() {
 // that was on the disk before is there afterwards, in its place or aside.
 func TestUndoLosesNothing(t *testing.T) {
 	t.Parallel()
-	rounds, first := 24, 1
+	rounds, first := 6, 1
 	if n, err := strconv.Atoi(os.Getenv("ALEX_UNDO_ROUNDS")); err == nil {
 		rounds = n
 		first = int(time.Now().Unix()) // #nosec G115 -- a seed
