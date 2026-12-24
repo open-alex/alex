@@ -11,16 +11,21 @@ import (
 	"github.com/open-alex/alex/internal/say"
 )
 
-// codexWithoutOthers takes away what a Codex turn could reach next to the one
-// tool of Alex: its own tools, plugins with all they bring, and the MCP servers
-// the owner set up, which run outside of the sandbox. A table given with -c only
-// adds to his, so each server has to be named. Whoever cannot be asked for them
-// does not run the turn.
-func codexWithoutOthers(ctx context.Context, binary string, req protocol.AdapterStartRequest) ([]string, error) {
+// codexToolless takes away the tools that Codex has of its own, and the apps and
+// plugins with all they bring.
+func codexToolless() []string {
 	var args []string
-	for _, name := range []string{"apps", "goals", "hooks", "image_generation", "multi_agent", "plugins", "view_image"} {
+	for _, name := range []string{"apps", "goals", "hooks", "image_generation", "multi_agent", "plugins", "remote_plugin", "shell_tool", "view_image"} {
 		args = append(args, "-c", "features."+name+"=false")
 	}
+	return append(args, "-c", `web_search="disabled"`)
+}
+
+// codexWithoutOthers also takes away the MCP servers the owner set up, which run
+// outside of the sandbox. A table given with -c only adds to his, so each server
+// has to be named. Whoever cannot be asked for them does not run the turn.
+func codexWithoutOthers(ctx context.Context, binary string, req protocol.AdapterStartRequest) ([]string, error) {
+	args := codexToolless()
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second) // it gives those on the network five to answer
 	defer cancel()
 	cmd := exec.CommandContext(ctx, binary, append([]string{"mcp", "list", "--json"}, args...)...)

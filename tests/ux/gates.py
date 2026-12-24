@@ -34,6 +34,7 @@ extra = {
     "TestWordsTypedWhileClaudeWorksCount": "HistoryMeanwhile",
     "TestCodexMakesWayForATurnWithOneTool": "OneToolCodex",
     "TestATurnWithOneToolHasNoOther": "OneToolOnly",
+    "TestAskOnceLeavesTheOwnersToolsOut": "AskOnceToolless",
     "TestHistoryIsHandedOutOnlyWhileTheHubAgrees": "HistoryConsent",
     "TestOnlyWhatTheOwnerTypedInEitherToolByTime": "HistoryOwnWords",
     "TestKeysAndContactsNeverLeaveTheDevice": "HistoryMask",

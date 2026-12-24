@@ -102,10 +102,9 @@ func (c *CodexAdapter) StartOrResume(ctx context.Context, req protocol.AdapterSt
 	if err != nil {
 		return fmt.Errorf("prepare Codex profile: %w", err)
 	}
-	if req.OneShot || req.OnlyTool != "" {
-		args = append(args, "-c", "features.shell_tool=false", "-c", "web_search=\"disabled\"")
-	}
-	if req.OnlyTool != "" {
+	if req.OneShot { // in a home of its own, where the owner has set up nothing
+		args = append(args, codexToolless()...)
+	} else if req.OnlyTool != "" {
 		others, err := codexWithoutOthers(ctx, binary, req)
 		if err != nil {
 			return err
