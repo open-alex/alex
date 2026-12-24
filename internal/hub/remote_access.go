@@ -92,4 +92,9 @@ func (h *Hub) webAccess(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"remote": true, "id": p.ID, "role": p.Role, "can_write": p.canOperate()})
 }
 
+func isOwner(h *Hub, r *http.Request) bool {
+	who, err := h.ResolveRequestPrincipal(r.Context(), r)
+	return err == nil && who.Role == RoleOwner
+}
+
 func (p Principal) canOperate() bool { return p.Role == RoleOwner || p.Role == RoleCollaborator }

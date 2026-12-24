@@ -2173,6 +2173,10 @@ msgstr "Last {n} days"
 msgid "最近 24 小时暂无用量记录。"
 msgstr "No usage recorded in the last 24 hours."
 
+#: src/components/chat/chatUtils.ts
+msgid "最近 7 天"
+msgstr "Last 7 days"
+
 #. placeholder {0}: last.reply_message_id && last.status === "done" ? t`有结果` : stateName(last.status)
 #: src/pages/MissionsPage.tsx
 msgid "最近执行 · {0}"
@@ -2666,6 +2670,10 @@ msgstr "Send test message"
 #: src/pages/ChatPage.tsx
 msgid "发送消息"
 msgstr "Send message"
+
+#: src/components/chat/ThreadRow.tsx
+msgid "取回"
+msgstr "Bring back"
 
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/components/MissionActions.tsx
@@ -3187,10 +3195,6 @@ msgstr "Fallback #{n}"
 msgid "复制"
 msgstr "Copy"
 
-#: src/components/chat/ThreadListRail.tsx
-msgid "复制会话 ID"
-msgstr "Copy session ID"
-
 #: src/components/chat/LiveExecutionTimeline.tsx
 msgid "复制命令与输出"
 msgstr "Copy command and output"
@@ -3198,6 +3202,10 @@ msgstr "Copy command and output"
 #: src/pages/ChatPage.tsx
 msgid "复制回复内容"
 msgstr "Copy reply"
+
+#: src/components/chat/ThreadRow.tsx
+msgid "复制对话 ID"
+msgstr "Copy conversation ID"
 
 #: src/components/models/CatalogDialog.tsx
 msgid "复制模型 ID"
@@ -3243,7 +3251,6 @@ msgstr "Model tiers"
 msgid "天"
 msgstr "days"
 
-#: src/components/chat/chatUtils.ts
 #: src/lib/workStatus.ts
 #: src/pages/NodeDetailPage.tsx
 #: src/shell/CommandPalette.tsx
@@ -3371,9 +3378,17 @@ msgstr "Chats"
 msgid "对话加载失败，请检查链接或重试。"
 msgstr "Could not load the chat. Check the link or try again."
 
-#: src/components/chat/ThreadListRail.tsx
+#: src/components/chat/ThreadRow.tsx
+msgid "对话名字"
+msgstr "Conversation name"
+
+#: src/components/chat/ThreadRow.tsx
 msgid "对话操作"
 msgstr "Chat actions"
+
+#: src/components/chat/ThreadListRail.tsx
+msgid "对话没读到"
+msgstr "Could not load conversations"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "对话附件与媒体"
@@ -3546,11 +3561,6 @@ msgstr "Show all {0} lines"
 msgid "展开其余 {0} 个模型"
 msgstr "{0, plural, one {Show {0} more model} other {Show {0} more models}}"
 
-#. placeholder {0}: items.length - visible.length
-#: src/components/chat/ThreadListRail.tsx
-msgid "展开其余 {0} 条"
-msgstr "Show {0} more"
-
 #: src/pages/MissionsPage.tsx
 msgid "展开完整结果"
 msgstr "Show the full result"
@@ -3586,7 +3596,7 @@ msgstr "Technical IDs"
 #: src/components/chat/chatUtils.ts
 #: src/components/chat/LiveExecutionTimeline.tsx
 #: src/components/chat/threadActivity.ts
-#: src/components/chat/ThreadListRail.tsx
+#: src/components/chat/ThreadRow.tsx
 #: src/pages/OverviewPage.tsx
 msgid "已中断"
 msgstr "Interrupted"
@@ -3736,7 +3746,7 @@ msgstr "Replied"
 msgid "已复制"
 msgstr "Copied"
 
-#: src/components/chat/ThreadListRail.tsx
+#: src/components/chat/ThreadRow.tsx
 msgid "已复制 ID"
 msgstr "ID copied"
 
@@ -3786,6 +3796,7 @@ msgstr "On"
 msgid "已开启自动导入，只添加此后新发现的仓库。"
 msgstr "Automatic import is on. Only repositories found from now on are added."
 
+#: src/components/chat/ThreadListRail.tsx
 #: src/lib/workStatus.ts
 msgid "已归档"
 msgstr "Archived"
@@ -3911,10 +3922,6 @@ msgstr "Verified"
 #: src/pages/MissionsPage.tsx
 msgid "已核对，不重发"
 msgstr "Verified; not sent again"
-
-#: src/components/chat/threadActivity.ts
-msgid "已核验交付"
-msgstr "Delivery verified"
 
 #: src/pages/MissionsPage.tsx
 msgid "已核验完结"
@@ -4130,6 +4137,7 @@ msgstr "References and run records"
 msgid "强制开启新会话"
 msgstr "Force a new session"
 
+#: src/components/chat/ThreadRow.tsx
 #: src/pages/KnowledgePage.tsx
 #: src/shell/CommandPalette.tsx
 msgid "归档"
@@ -4278,7 +4286,7 @@ msgid "待审 {pendingCount}"
 msgstr "{pendingCount} to review"
 
 #: src/components/chat/chatUtils.ts
-#: src/components/chat/ThreadListRail.tsx
+#: src/components/chat/ThreadRow.tsx
 #: src/components/telemetry/OpsCards.tsx
 #: src/pages/NodeDetailPage.tsx
 msgid "待审批"
@@ -4494,10 +4502,6 @@ msgstr "Open the code changes tab"
 msgid "打开代码改动标签页"
 msgstr "Open the code changes tab"
 
-#: src/pages/ChatPage.tsx
-msgid "打开会话列表"
-msgstr "Open session list"
-
 #: src/pages/FeishuAccess.tsx
 msgid "打开后，群里别人的提问会在你本人的命令行环境里跑，隔离还没做好，先别给有外人的群打开。"
 msgstr "When it’s on, other people’s questions in the group run in your own command-line environment. Isolation isn’t done yet, so don’t turn it on for groups with outsiders."
@@ -4509,6 +4513,10 @@ msgstr "Open full catalog search"
 #: src/pages/ProgressPage.tsx
 msgid "打开对话"
 msgstr "Open chat"
+
+#: src/pages/ChatPage.tsx
+msgid "打开对话列表"
+msgstr "Open chat list"
 
 #: src/pages/ChannelsPage.tsx
 msgid "打开开放平台控制台创建应用，在「添加应用能力」里启用「机器人」。"
@@ -4565,10 +4573,6 @@ msgstr "Executor (Harness)"
 #: src/pages/ModelsPage.tsx
 msgid "执行器概览"
 msgstr "Executors"
-
-#: src/components/chat/threadActivity.ts
-msgid "执行失败"
-msgstr "Run failed"
 
 #: src/pages/MissionsPage.tsx
 msgid "执行对话"
@@ -5285,6 +5289,10 @@ msgstr "Change name (optional)"
 msgid "改动太多，这里只列出一部分。"
 msgstr "Too many changes. Only some are listed here."
 
+#: src/components/chat/ThreadRow.tsx
+msgid "改名"
+msgstr "Rename"
+
 #. placeholder {0}: plan.back.length
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "改回这一轮之前的 {0} 个文件："
@@ -5402,10 +5410,7 @@ msgstr "Create a custom enterprise app and turn on the “Bot” capability"
 
 #: src/components/chat/BrokenOff.tsx
 #: src/components/chat/ThreadListRail.tsx
-msgid "新建会话"
-msgstr "New session"
-
-#: src/components/chat/ThreadListRail.tsx
+#: src/components/chat/ThreadRow.tsx
 #: src/pages/ChatPage.tsx
 msgid "新建对话"
 msgstr "New chat"
@@ -5661,9 +5666,9 @@ msgstr "Updates the repository list of the chosen devices. It does not create pr
 msgid "更新扩展"
 msgstr "Update extension"
 
-#: src/components/chat/chatUtils.ts
-msgid "更早"
-msgstr "Earlier"
+#: src/components/chat/ThreadListRail.tsx
+msgid "更早的没读到"
+msgstr "Could not load earlier ones"
 
 #: src/pages/ProfileSources.tsx
 msgid "更正"
@@ -5881,7 +5886,6 @@ msgstr "Not set"
 msgid "未绑定档案"
 msgstr "No profile bound"
 
-#: src/components/chat/ThreadListRail.tsx
 #: src/components/chat/WorkdirPicker.tsx
 msgid "未绑定目录"
 msgstr "No directory"
@@ -6666,6 +6670,11 @@ msgstr "Communication preferences"
 msgid "没保存成功：{0}"
 msgstr "Could not save: {0}"
 
+#: src/components/chat/chatUtils.ts
+#: src/components/chat/threadActivity.ts
+msgid "没做完"
+msgstr "Not finished"
+
 #: src/pages/FeishuAccess.tsx
 msgid "没取到群名"
 msgstr "Could not get the group name"
@@ -6755,6 +6764,10 @@ msgstr "No device to scan. Connect a device first."
 #: src/components/ProjectDirectoryBrowser.tsx
 msgid "没有可见子目录，可选择当前目录。"
 msgstr "No visible subdirectories. You can choose the current directory."
+
+#: src/components/chat/ThreadListRail.tsx
+msgid "没有归档的对话"
+msgstr "No archived conversations"
 
 #: src/pages/KnowledgePage.tsx
 msgid "没有待核实的记录"
@@ -7288,6 +7301,7 @@ msgid "知识目录"
 msgstr "Knowledge index"
 
 #: src/components/chat/PermissionModePicker.tsx
+#: src/components/chat/ThreadListRail.tsx
 msgid "知道了"
 msgstr "Got it"
 
@@ -7676,7 +7690,7 @@ msgid "累计使用与缓存命中"
 msgstr "Total usage and cache hits"
 
 #: src/components/chat/chatUtils.ts
-#: src/components/chat/ThreadListRail.tsx
+#: src/components/chat/ThreadRow.tsx
 #: src/lib/workStatus.ts
 #: src/pages/ChatPage.tsx
 msgid "终端接管"
@@ -8529,7 +8543,7 @@ msgstr "Runs"
 
 #: src/components/chat/chatUtils.ts
 #: src/components/chat/LiveExecutionTimeline.tsx
-#: src/components/chat/ThreadListRail.tsx
+#: src/components/chat/ThreadRow.tsx
 #: src/pages/AutomationsPage.tsx
 #: src/pages/ChannelsPage.tsx
 #: src/pages/NodeDetailPage.tsx
@@ -8829,7 +8843,7 @@ msgstr "Process returned · {0}"
 msgid "进行与等待"
 msgstr "In progress and waiting"
 
-#: src/components/chat/chatUtils.ts
+#: src/components/chat/ThreadListRail.tsx
 #: src/lib/workStatus.ts
 msgid "进行中"
 msgstr "In progress"
@@ -9142,6 +9156,7 @@ msgstr "Reset"
 msgid "重置为档位默认"
 msgstr "Reset to tier default"
 
+#: src/components/chat/ThreadListRail.tsx
 #: src/components/telemetry/BudgetCard.tsx
 #: src/components/telemetry/OpsCards.tsx
 #: src/components/Unread.tsx
@@ -9503,7 +9518,7 @@ msgstr "Default directory"
 msgid "默认目录 {0}"
 msgstr "Default directory {0}"
 
-#: src/components/chat/ThreadListRail.tsx
+#: src/components/chat/ThreadRow.tsx
 msgid "默认设备"
 msgstr "Default device"
 

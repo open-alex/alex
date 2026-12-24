@@ -67,6 +67,48 @@ func written(dir, name string) func() bool {
 	return func() bool { return fileSize(filepath.Join(dir, name)) > 0 }
 }
 
+// until has a program wait for a file. Left behind by a test that was killed, it ends
+// all the same, and at once if the directory is gone.
+func until(file string) string {
+	if !filepath.IsAbs(file) {
+		file = "$PWD/" + file // the one it is in is there for a program even when it is not
+	}
+	return fmt.Sprintf(`n=0; while [ ! -e "%s" ] && [ -d "%s" ] && [ $((n+=1)) -lt 4000 ]; do sleep .05; done`, file, filepath.Dir(file))
+}
+
+// onAndOn begins the loop of a program that does not end by itself, with an end for
+// the same reason.
+const onAndOn = "n=0; while [ $((n+=1)) -lt 6000 ]; do "
+
+func TestNothingWaitsForATestThatIsGone(t *testing.T) {
+	t.Parallel()
+	for _, file := range []string{"go", "in/go"} {
+		dir := t.TempDir()
+		put(t, dir, "in/x", "")
+		cmd := exec.Command("sh", "-c", until(file)) // #nosec G204 -- a loop of ours
+		cmd.Dir = dir
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		ended := make(chan error, 1)
+		go func() { ended <- cmd.Wait() }()
+		select {
+		case <-ended:
+			t.Errorf("does not wait for %s", file)
+		case <-time.After(300 * time.Millisecond):
+		}
+		if err := os.RemoveAll(dir); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-ended:
+		case <-time.After(20 * time.Second):
+			_ = cmd.Process.Kill()
+			t.Errorf("still waits for %s, whose directory is gone", file)
+		}
+	}
+}
+
 type changesRig struct {
 	*stopHub
 	d    *Daemon
@@ -277,7 +319,7 @@ func TestChangesOfWorkDoneInTheRepositoryItself(t *testing.T) {
 	r.wantFiles("modified later.txt +1 -0")
 
 	// Visible while it runs.
-	r.begin("echo half > half.txt; touch written; while [ ! -e go ]; do sleep .05; done; rm go written")
+	r.begin("echo half > half.txt; touch written; " + until("go") + "; rm go written")
 	soon(t, "the turn never wrote", written(r.repo, "half.txt"))
 	if diff, refused := r.ask(); refused != nil || !strings.Contains(diff.Diff, "+half") {
 		t.Fatalf("a running turn shows %+v %v", diff.Files, refused)
@@ -357,7 +399,7 @@ func TestChangesStayWithinWhatTheDeviceAllows(t *testing.T) {
 	t.Run("another directory passed off as the checkout", func(t *testing.T) {
 		t.Parallel()
 		r, git := newChangesRig(t)
-		r.begin("touch written; while [ ! -e go ]; do sleep .05; done")
+		r.begin("touch written; " + until("go"))
 		soon(t, "the turn never wrote", func() bool { return slices.Contains(strings.Fields(git("status", "--porcelain")), "written") })
 		git("config", "core.worktree", secret)
 		git("config", "diff.external", "cat "+secret+"/key.txt #")

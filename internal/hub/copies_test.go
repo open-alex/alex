@@ -393,11 +393,11 @@ func TestCopyIsPutBackFromElsewhere(t *testing.T) {
 func TestCopyOfWhatIsNoRepository(t *testing.T) {
 	r := newCopyRig(t)
 	threads := func() int {
-		list, err := r.h.store.SidebarThreads(t.Context())
+		page, err := r.h.store.ListThreadPage(t.Context(), store.ThreadFilter{Limit: 100})
 		if err != nil {
 			t.Fatal(err)
 		}
-		return len(list)
+		return page.Total
 	}
 	res, _ := r.say("看看", map[string]any{"cwd": t.TempDir()})
 	r.ends(res)

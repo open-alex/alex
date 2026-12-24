@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -98,11 +99,48 @@ func newCopy(ctx context.Context, root, dir string) error {
 		_, err = look.dir(dir).run(ctx, "restore", "--source="+start, "--worktree", "--", ".")
 	}
 	if err == nil {
+		err = look.dir(dir).too(ctx, root, start)
+	}
+	if err == nil {
 		err = begun(ctx, look.dir(dir), tree, start, message)
 	}
 	if err != nil {
 		err = errors.Join(err, RemoveWorktree(ctx, root, dir))
 	}
+	return err
+}
+
+// too brings the files along that the owner has although Git is not to check them
+// out. Those of a copy it leaves away without a word.
+func (g gitDir) too(ctx context.Context, owners, start string) error {
+	away, err := gitDir{root: g.root}.away(ctx)
+	if err != nil {
+		return err
+	}
+	var there []string
+	for name := range away {
+		if info, err := os.Lstat(filepath.Join(owners, name)); err == nil && !info.IsDir() {
+			there = append(there, name)
+		}
+	}
+	if len(there) == 0 {
+		return nil
+	}
+	has, err := g.entries(ctx, "ls-tree", "-r", "-z", start)
+	if err != nil {
+		return err
+	}
+	var names strings.Builder
+	for _, name := range there {
+		if _, ok := has[name]; ok {
+			names.WriteString(name + "\x00")
+		}
+	}
+	g.flags = append(slices.Clip(g.flags), "--literal-pathspecs")
+	if _, err = g.ask(ctx, names.String(), "restore", "--source="+start, "--worktree", "--ignore-skip-worktree-bits", "--pathspec-from-file=-", "--pathspec-file-nul"); err != nil {
+		return err
+	}
+	_, err = g.ask(ctx, names.String(), "update-index", "--no-skip-worktree", "-z", "--stdin") // or Git does not notice should one go
 	return err
 }
 

@@ -42,7 +42,7 @@ const test = base.extend({
     await use({ path, git: gitIn(path), read: (name) => readFile(join(path, name), "utf8"), write: (name, text) => writeFile(join(path, name), text) });
   },
   // Says it on this very machine: only that enters checking and committing today.
-  here: async ({ site }, use) =>
+  onMachine: async ({ site }, use) =>
     use(async (path, data, method = "POST") => {
       const res = await fetch(site.hub + "/api/v1/" + path, {
         method: data ? method : "GET", headers: { Origin: site.hub, "X-Alex-Web": "1", "Content-Type": "application/json" }, body: data && JSON.stringify(data),
@@ -67,16 +67,16 @@ async function changesTab(page, thread) {
 }
 
 // Somebody else holds the checkout, so that the next one gets a directory of its own.
-const guard = async (here, repo) => {
+const guard = async (onMachine, repo) => {
   test.slow(); // each look at a copy starts Git some forty times
-  const sent = await here("chat/send", { prompt: "守候 [FAKE:APPROVAL]", cwd: repo.path, tier: "workhorse" });
-  await expect.poll(async () => (await here("threads/" + sent.thread_id)).session.Status).toBe("waiting_approval");
+  const sent = await onMachine("chat/send", { prompt: "守候 [FAKE:APPROVAL]", cwd: repo.path, tier: "workhorse" });
+  await expect.poll(async () => (await onMachine("threads/" + sent.thread_id)).session.Status).toBe("waiting_approval");
   return sent;
 };
-async function leaves(here, { thread_id }) {
-  const { approvals } = await here("threads/" + thread_id);
-  await here("approvals/" + approvals[0].ID + "/resolve", { approved: true });
-  await expect.poll(async () => (await here("threads/" + thread_id)).session.Status).toBe("completed");
+async function leaves(onMachine, { thread_id }) {
+  const { approvals } = await onMachine("threads/" + thread_id);
+  await onMachine("approvals/" + approvals[0].ID + "/resolve", { approved: true });
+  await expect.poll(async () => (await onMachine("threads/" + thread_id)).session.Status).toBe("completed");
 }
 const busy = "没有放回去：你的目录里还有另一条对话没做完，也可能在等你批准。等它做完或者停下它，再放回去";
 
@@ -84,9 +84,9 @@ const ownDir = (repo) => repo.git("worktree", "list", "--porcelain").split("\n")
 const changed = (repo) => repo.git("status", "--porcelain").split("\n").map((l) => l.trim());
 
 for (const width of [390, 1066, 1440]) {
-  test(width + "px 普通仓库里撤销上轮，先列出要改回和要删掉的，确认后真的改回来，别的文件不碰", async ({ page, here, repo }) => {
+  test(width + "px 普通仓库里撤销上轮，先列出要改回和要删掉的，确认后真的改回来，别的文件不碰", async ({ page, onMachine, repo }) => {
     await page.setViewportSize({ width, height: 900 });
-    const { thread_id } = await here("chat/send", { prompt: "改第一行", harness: "cc", cwd: repo.path });
+    const { thread_id } = await onMachine("chat/send", { prompt: "改第一行", harness: "cc", cwd: repo.path });
     const panel = await changesTab(page, thread_id);
     expect(await repo.read("calc.go")).toBe(after);
     await repo.write("mine.txt", "one\ntwo\n"); // by hand, afterwards
@@ -121,9 +121,9 @@ for (const width of [390, 1066, 1440]) {
 
 // What the device does about it is tested there. Here it only has to be asked for.
 for (const width of [390, 1066, 1440])
-  test(width + "px 上次撤销停在一半：说清哪些文件、内容在哪里，可以就这样算了", async ({ page, here, repo }) => {
+  test(width + "px 上次撤销停在一半：说清哪些文件、内容在哪里，可以就这样算了", async ({ page, onMachine, repo }) => {
     await page.setViewportSize({ width, height: 900 });
-    const { thread_id } = await here("chat/send", { prompt: "改第一行", harness: "cc", cwd: repo.path });
+    const { thread_id } = await onMachine("chat/send", { prompt: "改第一行", harness: "cc", cwd: repo.path });
     const panel = await changesTab(page, thread_id);
     const aside = repo.path + "/.git/alex/undone/20260102-030405-6", asked = [];
     await page.route("**/undo", async (route) => {
@@ -146,8 +146,8 @@ for (const width of [390, 1066, 1440])
   });
 
 for (const [when, where] of [["点撤销之前", "return 8 "], ["看过清单之后", "return 42 "]])
-  test(when + "又手改过这一轮的文件，不撤销，说清是哪个文件，一个字都不动", async ({ page, here, repo }) => {
-    const { thread_id } = await here("chat/send", { prompt: "改第一行", harness: "cc", cwd: repo.path });
+  test(when + "又手改过这一轮的文件，不撤销，说清是哪个文件，一个字都不动", async ({ page, onMachine, repo }) => {
+    const { thread_id } = await onMachine("chat/send", { prompt: "改第一行", harness: "cc", cwd: repo.path });
     const panel = await changesTab(page, thread_id);
     const mine = after.replace(where, "return 43 ");
     if (when === "点撤销之前") await repo.write("calc.go", mine);
@@ -164,12 +164,12 @@ for (const [when, where] of [["点撤销之前", "return 8 "], ["看过清单之
     await capture(page, "undo-refused");
   });
 
-test("仓库正合并到一半时做的一轮，不给撤销，写明原因", async ({ page, here, repo }) => {
+test("仓库正合并到一半时做的一轮，不给撤销，写明原因", async ({ page, onMachine, repo }) => {
   repo.git("checkout", "-qb", "side");
   repo.git("commit", "-q", "--allow-empty", "-m", "side");
   repo.git("checkout", "-q", "main");
   repo.git("merge", "-q", "--no-ff", "--no-commit", "side");
-  const { thread_id } = await here("chat/send", { prompt: "改第一行", harness: "cc", cwd: repo.path });
+  const { thread_id } = await onMachine("chat/send", { prompt: "改第一行", harness: "cc", cwd: repo.path });
   const panel = await changesTab(page, thread_id);
   await expect(panel).toContainText("这一轮开始或结束时，仓库正合并到一半，不能自动撤销");
   await expect(button(panel, "撤销上轮")).toHaveCount(0);
@@ -177,12 +177,12 @@ test("仓库正合并到一半时做的一轮，不给撤销，写明原因", as
 });
 
 for (const width of [390, 1066])
-  test(width + "px 改在副本里：只撤最后一轮；放回去之前列出会一起删掉的被忽略文件", async ({ page, here, repo }) => {
+  test(width + "px 改在副本里：只撤最后一轮；放回去之前列出会一起删掉的被忽略文件", async ({ page, onMachine, repo }) => {
     await page.setViewportSize({ width, height: 900 });
-    const other = await guard(here, repo);
-    const { thread_id } = await here("chat/send", { prompt: "改第一行", harness: "cc", cwd: repo.path });
+    const other = await guard(onMachine, repo);
+    const { thread_id } = await onMachine("chat/send", { prompt: "改第一行", harness: "cc", cwd: repo.path });
     await changesTab(page, thread_id);
-    await here("chat/send", { thread_id, prompt: "出报告", harness: "cc" });
+    await onMachine("chat/send", { thread_id, prompt: "出报告", harness: "cc" });
     const own = ownDir(repo);
     await expect.poll(() => readFile(join(own, "报告.md"), "utf8").catch(() => "")).toBe("报告\n");
     await page.reload();
@@ -210,7 +210,7 @@ for (const width of [390, 1066])
     await expect(panel).toContainText(busy);
     expect(await repo.read("calc.go")).toBe(before);
     await capture(page, "merge-busy-" + width);
-    await leaves(here, other);
+    await leaves(onMachine, other);
     await button(panel, "放回去").click();
     await expect(going).toContainText("out/");
     // One more since the list was shown: that was not agreed to.
@@ -226,9 +226,9 @@ for (const width of [390, 1066])
     await expect.poll(() => repo.git("worktree", "list", "--porcelain").split("worktree ").length).toBe(2);
   });
 
-test("看过清单之后，要一起删掉的目录里又多了文件，名字没变也要重新确认", async ({ page, here, repo }) => {
-  const other = await guard(here, repo);
-  const { thread_id } = await here("chat/send", { prompt: "改第一行", harness: "cc", cwd: repo.path });
+test("看过清单之后，要一起删掉的目录里又多了文件，名字没变也要重新确认", async ({ page, onMachine, repo }) => {
+  const other = await guard(onMachine, repo);
+  const { thread_id } = await onMachine("chat/send", { prompt: "改第一行", harness: "cc", cwd: repo.path });
   await changesTab(page, thread_id);
   const out = join(ownDir(repo), "out");
   await mkdir(out);
@@ -236,7 +236,7 @@ test("看过清单之后，要一起删掉的目录里又多了文件，名字�
   const panel = await changesTab(page, thread_id);
   const merge = button(panel, "放回去");
   const going = panel.getByText("Git 忽略的这些不在改动里，会跟着副本一起删掉：").locator("..");
-  await leaves(here, other);
+  await leaves(onMachine, other);
   await merge.click();
   await expect(going).toContainText("out/");
   await writeFile(join(out, "report.html"), "刚写好\n");
@@ -251,20 +251,20 @@ test("看过清单之后，要一起删掉的目录里又多了文件，名字�
   await expect.poll(() => repo.read("calc.go")).toBe(after);
 });
 
-test("notebook 的输出被过滤器去掉，放回去照样带回你的目录，副本不用再留", async ({ page, here, repo }) => {
+test("notebook 的输出被过滤器去掉，放回去照样带回你的目录，副本不用再留", async ({ page, onMachine, repo }) => {
   repo.git("config", "filter.strip.clean", "sed /^out:/d");
   await repo.write(".gitattributes", "*.ipynb filter=strip\n");
   await repo.write("a.ipynb", "code\n");
   repo.git("add", "-A");
   repo.git("commit", "-qm", "notebook");
-  const other = await guard(here, repo);
-  const { thread_id } = await here("chat/send", { prompt: "改第一行", harness: "cc", cwd: repo.path });
+  const other = await guard(onMachine, repo);
+  const { thread_id } = await onMachine("chat/send", { prompt: "改第一行", harness: "cc", cwd: repo.path });
   await changesTab(page, thread_id);
   const notebook = join(ownDir(repo), "a.ipynb");
   await writeFile(notebook, "code\nout: 1\n");
   await utimes(notebook, 1e9, 1e9);
   gitIn(ownDir(repo))("add", "a.ipynb"); // from now on Git says that nothing has changed there
-  await leaves(here, other);
+  await leaves(onMachine, other);
   const panel = await changesTab(page, thread_id);
   await expect(panel.getByRole("button", { name: /a\.ipynb/ })).toBeVisible();
   await button(panel, "放回去").click();
@@ -282,13 +282,13 @@ test("notebook 的输出被过滤器去掉，放回去照样带回你的目录�
 
 test.describe("项目绑定的仓库", () => {
   test.use({ granted: true });
-  test("检查通过并提交之后撤销上轮，文件真的改回来，并说明提交还在", async ({ page, here, repo }) => {
+  test("检查通过并提交之后撤销上轮，文件真的改回来，并说明提交还在", async ({ page, onMachine, repo }) => {
     test.setTimeout(120_000);
-    const node = (await here("nodes")).nodes[0].ID;
-    const project = await here("projects", { name: "计算库", folders: [{ node_id: node, path: repo.path }] });
-    await here("projects/policy", { project_id: project.id, policy: { node_id: node, repository: repo.path, check: "go-test", branch: "main", finish: "commit", default: true } }, "PUT");
+    const node = (await onMachine("nodes")).nodes[0].ID;
+    const project = await onMachine("projects", { name: "计算库", folders: [{ node_id: node, path: repo.path }] });
+    await onMachine("projects/policy", { project_id: project.id, policy: { node_id: node, repository: repo.path, check: "go-test", branch: "main", finish: "commit", default: true } }, "PUT");
     const start = repo.git("rev-parse", "HEAD");
-    const { thread_id } = await here("chat/send", { prompt: "改第一行", harness: "cc", cwd: repo.path });
+    const { thread_id } = await onMachine("chat/send", { prompt: "改第一行", harness: "cc", cwd: repo.path });
     await expect.poll(() => repo.git("rev-parse", "HEAD"), { timeout: 60_000 }).not.toBe(start);
     await expect.poll(() => repo.git("status", "--porcelain")).toBe("");
     const committed = repo.git("rev-parse", "HEAD");

@@ -1,0 +1,267 @@
+package hub
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/say"
+	"github.com/open-alex/alex/internal/store"
+)
+
+type threadLatestSessionSummary struct {
+	SessionID      domain.SessionID      `json:"session_id"`
+	NodeID         domain.NodeID         `json:"node_id"`
+	NodeName       string                `json:"node_name,omitempty"`
+	Harness        domain.HarnessKind    `json:"harness"`
+	Model          string                `json:"model,omitempty"`
+	Effort         string                `json:"effort,omitempty"`
+	PermissionMode domain.PermissionMode `json:"permission_mode,omitempty"`
+	CWD            string                `json:"cwd,omitempty"`
+	WorktreePath   string                `json:"worktree_path,omitempty"`
+	Status         domain.SessionStatus  `json:"status"`
+}
+
+type threadListItem struct {
+	domain.Thread
+	LatestSession *threadLatestSessionSummary `json:"latest_session,omitempty"`
+}
+
+func threadHandlers(h *Hub, mux *http.ServeMux) {
+	mux.HandleFunc("/api/v1/threads", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		limit, _ := strconv.Atoi(q.Get("limit"))
+		if limit <= 0 {
+			limit = 50
+		}
+		title := strings.TrimSpace(q.Get("q"))
+		if utf8.RuneCountInString(title) > longestTitle {
+			http.Error(w, say.T("搜索词太长，最多 %d 个字", longestTitle), http.StatusBadRequest)
+			return
+		}
+		page, err := h.store.ListThreadPage(r.Context(), store.ThreadFilter{
+			Title: title, Node: domain.NodeID(q.Get("node")), Archived: q.Get("archived") == "1",
+			Before: q.Get("before"), Limit: min(limit, 200),
+		})
+		if errors.Is(err, store.ErrNoSuchPlace) {
+			http.Error(w, say.T("列表里没有这个位置，请从头再看"), http.StatusBadRequest)
+			return
+		}
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		latest, err := h.store.LatestSessions(r.Context(), page.Threads)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		nodeNames := make(map[domain.NodeID]string)
+		if nodes, nErr := h.store.ListNodes(r.Context()); nErr == nil {
+			for _, n := range nodes {
+				nodeNames[n.ID] = n.Name
+			}
+		}
+		items := make([]threadListItem, 0, len(page.Threads))
+		for _, th := range page.Threads {
+			th.Title = cleanThreadTitle(th.Title)
+			item := threadListItem{Thread: th}
+			if sess, ok := latest[th.ID]; ok {
+				item.LatestSession = &threadLatestSessionSummary{
+					SessionID:      sess.ID,
+					NodeID:         sess.NodeID,
+					NodeName:       nodeNames[sess.NodeID],
+					Harness:        sess.Harness,
+					Model:          sess.Model,
+					Effort:         sess.Effort,
+					PermissionMode: asLeft(r.Context(), h, sess),
+					CWD:            sess.CWD,
+					WorktreePath:   sess.WorktreePath,
+					Status:         sess.Status,
+				}
+			}
+			items = append(items, item)
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"threads": items, "total": page.Total, "next": page.Next})
+	})
+
+	mux.HandleFunc("/api/v1/threads/", func(w http.ResponseWriter, r *http.Request) {
+		path := strings.TrimPrefix(r.URL.Path, "/api/v1/threads/")
+		parts := strings.Split(strings.Trim(path, "/"), "/")
+		if len(parts) == 0 || parts[0] == "" {
+			http.NotFound(w, r)
+			return
+		}
+		tid := domain.ThreadID(parts[0])
+		if len(parts) == 1 && r.Method == http.MethodGet {
+			th, err := h.store.GetThread(r.Context(), tid)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusNotFound)
+				return
+			}
+			th.Title = cleanThreadTitle(th.Title)
+			// The status before the messages: an answer is saved first and its
+			// turn marked finished after, so finished always comes with it.
+			var latestSess *domain.Session
+			if s, sErr := h.store.GetLatestSessionByThread(r.Context(), tid); sErr == nil {
+				s.PermissionMode = asLeft(r.Context(), h, s)
+				latestSess = &s
+			}
+			msgs, older, newer, _ := h.store.MessageWindow(r.Context(), tid, 100, r.URL.Query().Get("reply"))
+			restoreAnswers(r.Context(), h, msgs)
+			h.labelPriorControlMessages(r.Context(), th, msgs)
+			allAprs, _ := h.store.ListApprovals(r.Context(), "")
+			draft, _ := h.store.OpenDraft(r.Context(), tid, "")
+			payload := map[string]any{
+				"thread":              th,
+				"messages":            msgs,
+				"older_messages":      older,
+				"newer_messages":      newer,
+				"session":             latestSess,
+				"approvals":           approvalViews(h, allAprs, tid),
+				"live_draft":          draft.Text,
+				"live_draft_id":       draft.ID,
+				"live_draft_revision": draft.Revision,
+				"stop_note":           stopNote(r.Context(), h, tid),
+				"where":               placeOf(r.Context(), h, th),
+				"routes":              routesIn(r.Context(), h, tid),
+				"followups":           followupsIn(r.Context(), h, tid),
+				"copies":              copiesOf(r.Context(), h, tid),
+				"hears_now":           latestSess != nil && latestSess.Status == domain.SessionRunning && hearsMidTurn(latestSess.Harness),
+			}
+			if h.ownerWorkspace(r) && h.localProfileAllowed(r.Context(), th) {
+				if report, err := h.coverageReport(r.Context(), tid); err == nil && report != "" {
+					payload["coverage"] = report
+				}
+			}
+			if latestSess != nil {
+				extras := h.BuildThreadExtras(r.Context(), *latestSess)
+				payload["tool_runs"] = extras.ToolRuns
+				payload["started_in"], _ = h.store.GetSystemState(r.Context(), startedInKey+string(latestSess.ID))
+				if usageSummary, uErr := h.store.GetThreadUsageSummary(r.Context(), tid, latestSess.ID, latestSess.Model); uErr == nil {
+					payload["session_usage"] = usageSummary
+				}
+			}
+			writeJSON(w, http.StatusOK, payload)
+			return
+		}
+		if len(parts) == 1 && r.Method == http.MethodPatch {
+			changeThread(h, w, r, tid)
+			return
+		}
+		if len(parts) == 2 && parts[1] == "detach" && r.Method == http.MethodPost {
+			var body struct {
+				Reason string `json:"reason"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			latest, err := h.store.GetLatestSessionByThread(r.Context(), tid)
+			if err != nil {
+				http.Error(w, "session not found for thread", http.StatusNotFound)
+				return
+			}
+			switch latest.Status {
+			case domain.SessionStarting, domain.SessionRunning, domain.SessionWaitingApproval:
+				// The device would go on writing in the same place as the terminal.
+				http.Error(w, say.T("这一轮还没停。先停下它，再到终端接管"), http.StatusConflict)
+				return
+			}
+			sess, err := h.DetachSession(r.Context(), latest.ID, body.Reason)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			writeJSON(w, http.StatusOK, sess)
+			return
+		}
+		if len(parts) == 2 && parts[1] == "interrupt" && r.Method == http.MethodPost {
+			interruptThread(h, w, r, tid)
+			return
+		}
+		http.NotFound(w, r)
+	})
+}
+
+const longestTitle = 200
+
+// changeThread gives a conversation another name, puts it away or brings it back.
+func changeThread(h *Hub, w http.ResponseWriter, r *http.Request, id domain.ThreadID) {
+	var change struct {
+		Title    *string `json:"title"`
+		Archived *bool   `json:"archived"`
+	}
+	if !isOwner(h, r) {
+		http.Error(w, say.T("对话的名字和归档只有本人能改"), http.StatusForbidden)
+		return
+	}
+	if err := json.NewDecoder(r.Body).Decode(&change); err != nil {
+		http.Error(w, "invalid json", http.StatusBadRequest)
+		return
+	}
+	if _, err := h.store.GetThread(r.Context(), id); err != nil {
+		http.Error(w, err.Error(), http.StatusNotFound)
+		return
+	}
+	title := ""
+	if change.Title != nil {
+		title = cleanThreadTitle(*change.Title)
+		switch {
+		case title == "":
+			http.Error(w, say.T("名字不能是空的"), http.StatusBadRequest)
+			return
+		case utf8.RuneCountInString(title) > longestTitle:
+			http.Error(w, say.T("名字太长，最多 %d 个字", longestTitle), http.StatusBadRequest)
+			return
+		}
+	}
+	var err error
+	if change.Archived != nil && *change.Archived {
+		var why string
+		if why, err = busyWith(r.Context(), h, id); err == nil && why != "" {
+			http.Error(w, why, http.StatusConflict)
+			return
+		}
+	}
+	if err == nil {
+		err = h.store.ChangeThread(r.Context(), id, title, change.Archived)
+	}
+	switch {
+	case errors.Is(err, sql.ErrNoRows): // it began to work just now
+		http.Error(w, say.T("这条对话还在做，做完或停下后再归档"), http.StatusConflict)
+	case err != nil:
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+	default:
+		h.bus.Publish("thread.updated", map[string]any{"thread_id": id})
+		writeJSON(w, http.StatusOK, map[string]any{})
+	}
+}
+
+// busyWith says why a conversation cannot be put away. What did not get done
+// may go: putting it away is an answer to it.
+func busyWith(ctx context.Context, h *Hub, id domain.ThreadID) (string, error) {
+	p, err := h.progress(ctx)
+	if err != nil {
+		return "", err
+	}
+	in := func(list []ProgressItem, settled func(ProgressItem) bool) bool {
+		return slices.ContainsFunc(list, func(x ProgressItem) bool { return x.Thread == id && !settled(x) })
+	}
+	never := func(ProgressItem) bool { return false }
+	switch {
+	case in(p.Doing, never):
+		return say.T("这条对话还在做，做完或停下后再归档"), nil
+	case in(p.Owner, func(x ProgressItem) bool { return x.Phase == "failed" && x.Mission == "" }):
+		return say.T("这条对话在等你，先处理再归档"), nil
+	case in(p.Waiting, never):
+		return say.T("这条对话在等条件，取消等待后再归档"), nil
+	case in(p.Interrupted, func(x ProgressItem) bool { return x.Mission == "" }):
+		return say.T("这条对话的事项还没做完，先处理事项再归档"), nil
+	}
+	return "", nil
+}

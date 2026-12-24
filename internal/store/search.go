@@ -36,17 +36,23 @@ func (s *Store) SearchMessages(ctx context.Context, query string, limit int, ask
 	}
 	// Two lines per conversation come first, so one long conversation cannot hide the others.
 	// A schedule opens a conversation for every run, so all of its runs count as one.
-	rows, err := s.reader.QueryContext(ctx, `WITH hit AS (
-  SELECT rowid AS id,thread_id,rtrim(created_at,'Z') AS at,`+strings.Repeat(`(content LIKE ? ESCAPE '\')+`, len(words))+`0 AS score FROM messages
-  WHERE score>0 AND recalled=0 AND NOT (sender_type='user' AND sender_id IN ('feishu','handoff') AND instr(content,'<external_data nonce=')>0)
-  AND NOT (thread_id=@asking AND sender_type='user' AND rowid>COALESCE((SELECT max(rowid) FROM messages WHERE thread_id=@asking AND sender_type<>'user'
+	// A name stands for the first thing said in its conversation.
+	const shown = `recalled=0 AND NOT (sender_type='user' AND sender_id IN ('feishu','handoff') AND instr(content,'<external_data nonce=')>0)`
+	fits := func(text string) string { return strings.Repeat(`(`+text+` LIKE ? ESCAPE '\')+`, len(words)) + `0` }
+	rows, err := s.reader.QueryContext(ctx, `WITH found AS (
+  SELECT rowid AS id,`+fits("content")+` AS score FROM messages WHERE score>0
+  UNION ALL SELECT (SELECT min(rowid) FROM messages WHERE thread_id=t.id AND `+shown+`),`+fits("title")+` AS score FROM threads t WHERE score>0
+ ), hit AS (
+  SELECT place AS id,thread_id,rtrim(created_at,'Z') AS at,score FROM (SELECT id AS place,max(score) AS score FROM found GROUP BY id) JOIN messages ON messages.rowid=place
+  WHERE `+shown+`
+  AND NOT (thread_id=@asking AND sender_type='user' AND place>COALESCE((SELECT max(rowid) FROM messages WHERE thread_id=@asking AND sender_type<>'user'
    AND rowid<(SELECT max(rowid) FROM messages WHERE thread_id=@asking AND sender_type='user')),0))
  ), ranked AS (SELECT *,row_number() OVER (PARTITION BY COALESCE((SELECT c.id FROM threads t JOIN chats c ON c.id=t.chat_id WHERE t.id=thread_id AND c.channel='trigger'),thread_id)
   ORDER BY score DESC,at DESC,id DESC)>2 AS more FROM hit)
  SELECT m.id,m.chat_id,m.thread_id,m.session_id,m.sender_type,m.sender_id,m.direction,m.content,m.external_msg_id,m.truncated,m.transcript_ref,m.token_estimate,m.created_at,
   COALESCE(t.title,''),COALESCE(c.trust_domain,'') LIKE 'ext:%'
  FROM ranked r JOIN messages m ON m.rowid=r.id LEFT JOIN threads t ON t.id=m.thread_id LEFT JOIN chats c ON c.id=t.chat_id
- ORDER BY r.score DESC,r.more,r.at DESC,r.id DESC LIMIT ?`, append(args, sql.Named("asking", asking), limit)...)
+ ORDER BY r.score DESC,r.more,r.at DESC,r.id DESC LIMIT ?`, append(append(args, args...), sql.Named("asking", asking), limit)...)
 	if err != nil {
 		return nil, err
 	}

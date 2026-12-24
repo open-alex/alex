@@ -28,6 +28,7 @@ type fakeSessionState struct {
 
 // FakeAdapter implements protocol.HarnessAdapter deterministically for fast S-tier E2E & eval runs.
 // Prompt directives trigger behaviors:
+//   - [FAKE:STREAM]         -> streams words and commands for some seconds; [FAKE:STREAM:HOLD] stays in the first command
 //   - [FAKE:APPROVAL]       -> emits approval.requested, waits for ResolveApproval, then completes
 //   - [FAKE:429]            -> emits session.error with ErrRateLimit
 //   - [FAKE:503]            -> streams half a reply, then emits session.error with ErrAPI5xx
@@ -106,7 +107,11 @@ func (f *FakeAdapter) runTurn(ctx context.Context, st *fakeSessionState, req pro
 	p := req.UserPrompt
 
 	if strings.Contains(p, "[FAKE:STREAM]") {
-		f.streamExample(ctx, req.SessionID)
+		f.streamExample(ctx, req.SessionID, 1700)
+		return
+	}
+	if strings.Contains(p, "[FAKE:STREAM:HOLD]") {
+		f.streamExample(ctx, req.SessionID, 60_000)
 		return
 	}
 	if strings.Contains(p, "[FAKE:HALF]") {
@@ -388,7 +393,7 @@ func (f *FakeAdapter) Close(_ context.Context) error {
 
 // streamExample separates public assistant progress, tool output and the
 // canonical reply. The first command stays open long enough to inspect live.
-func (f *FakeAdapter) streamExample(ctx context.Context, sid domain.SessionID) {
+func (f *FakeAdapter) streamExample(ctx context.Context, sid domain.SessionID, reading int) {
 	text := func(kind, body string) { f.emit(protocol.AdapterEvent{SessionID: sid, Kind: kind, Text: body}) }
 	wait := func(ms int) bool {
 		select {
@@ -419,7 +424,7 @@ func (f *FakeAdapter) streamExample(ctx context.Context, sid domain.SessionID) {
 		return
 	}
 	call(first, "activity", "git status", "正在读取目录", "running")
-	if !wait(1700) {
+	if !wait(reading) {
 		return
 	}
 	call(first, "activity", "git status", "，即将完成", "running")

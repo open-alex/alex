@@ -431,37 +431,85 @@ func (g gitDir) read(ctx context.Context, limit int64, args ...string) (out []by
 }
 
 // now writes the files as they are into the index and returns their tree. Some
-// may be left out. In a sparse checkout git add passes over those that are there
-// and should not be.
+// may be left out. In a sparse checkout git add passes over what is outside of it
+// unless it is told not to, and then takes all that is not there for deleted.
 func (g gitDir) now(ctx context.Context, but ...string) (string, error) {
-	args := []string{"add", "-A", "--", "."}
+	args := []string{"add", "-A"}
+	patterns, err := g.run(ctx, "rev-parse", "--path-format=absolute", "--git-path", "info/sparse-checkout")
+	if err != nil {
+		return "", err
+	}
+	if _, err := os.Lstat(patterns); err == nil { // it stays once all is checked out again
+		if err := g.leaveAway(ctx); err != nil {
+			return "", err
+		}
+		args = append(args, "--sparse")
+	}
+	args = append(args, "--", ".")
 	for _, name := range but {
 		args = append(args, ":(exclude,literal)"+strings.TrimSuffix(name, "/"))
 	}
-	_, err := g.run(ctx, args...)
-	if sparse, _ := g.run(ctx, "config", "--type=bool", "core.sparseCheckout"); sparse == "true" {
-		names, e := g.list(ctx, "ls-files", "-mo", "--exclude-standard", "-z")
-		if e != nil {
-			return "", e
-		}
-		names = slices.DeleteFunc(names, func(name string) bool {
-			info, e := os.Lstat(filepath.Join(g.root, name))
-			return e != nil || info.IsDir()
-		})
-		if len(names) > 0 {
-			if _, e := g.ask(ctx, strings.Join(names, "\x00")+"\x00", "update-index", "--add", "--replace", "-z", "--stdin"); e != nil {
-				return "", e
-			}
-			_, err = g.run(ctx, args...)
-		}
-	}
-	if err != nil {
+	if _, err := g.run(ctx, args...); err != nil {
 		if empty := g.unborn(ctx); len(but) == 0 && len(empty) > 0 {
 			return g.now(ctx, empty...)
 		}
 		return "", err
 	}
 	return g.run(ctx, "write-tree", "--missing-ok") // a partial clone does not have them all
+}
+
+// leaveAway has the index at hand know which files are not there because they are
+// not checked out: those the checkout's own index has marked so, just as they are
+// here. All others are looked at, whatever was the case when it was last used.
+func (g gitDir) leaveAway(ctx context.Context) error {
+	there, gone, err := g.marked(ctx)
+	if err != nil {
+		return err
+	}
+	if err := g.mark(ctx, append(there, gone...), "--no-assume-unchanged", "--no-skip-worktree"); err != nil {
+		return err
+	}
+	if gone, err = g.list(ctx, "ls-files", "-d", "-z"); err != nil || len(gone) == 0 {
+		return err
+	}
+	away, err := gitDir{root: g.root}.away(ctx)
+	if err != nil {
+		return err
+	}
+	here, err := g.entries(ctx, "ls-files", "-s", "-z")
+	if err != nil {
+		return err
+	}
+	return g.mark(ctx, slices.DeleteFunc(gone, func(name string) bool { is, out := away[name]; return !out || is != here[name] }), "--skip-worktree")
+}
+
+// away are the files that are not checked out, as Git has them.
+func (g gitDir) away(ctx context.Context) (map[string]entry, error) {
+	_, names, err := g.marked(ctx)
+	if err != nil || len(names) == 0 {
+		return nil, err
+	}
+	files, err := g.entries(ctx, "ls-files", "-s", "-z")
+	is := make(map[string]entry, len(names))
+	for _, name := range names {
+		is[name] = files[name]
+	}
+	return is, err
+}
+
+// entries reads what ls-files or ls-tree say of files.
+func (g gitDir) entries(ctx context.Context, args ...string) (map[string]entry, error) {
+	lines, err := g.list(ctx, args...)
+	files := make(map[string]entry, len(lines))
+	for _, line := range lines {
+		about, name, _ := strings.Cut(line, "\t")
+		if f := strings.Fields(about); f[1] == "blob" || f[1] == "commit" { // with its kind
+			files[name] = entry{f[0], f[2]}
+		} else {
+			files[name] = entry{f[0], f[1]}
+		}
+	}
+	return files, err
 }
 
 // unborn finds repositories further down with no commit yet. Git has no way to

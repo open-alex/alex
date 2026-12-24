@@ -403,11 +403,28 @@ func (s *Store) migrate(ctx context.Context) error {
 UPDATE approvals SET heard_at=resolved_at WHERE resolved_at IS NOT NULL AND NOT (
  EXISTS (SELECT 1 FROM sessions s WHERE s.id=approvals.session_id AND s.status='waiting_approval')
  AND resolved_at>=(SELECT max(n.created_at) FROM approvals n WHERE n.session_id=approvals.session_id))`},
+		{"threads", "archived_at", `ALTER TABLE threads ADD COLUMN archived_at TEXT NOT NULL DEFAULT ''`},
 	}
 	for _, m := range migrations {
 		if err := s.ensureColumn(ctx, m.table, m.col, m.ddl); err != nil {
 			return fmt.Errorf("migrate %s.%s: %w", m.table, m.col, err)
 		}
+	}
+	// What the owner put away comes back by itself when somebody speaks in it, when
+	// work starts there or when it needs him, whichever way that is written down.
+	// A schedule that does its work is no reason.
+	if _, err := s.writer.ExecContext(ctx, `CREATE TRIGGER IF NOT EXISTS threads_back_on_words AFTER INSERT ON messages WHEN NEW.sender_type='user' AND NEW.sender_id<>'trigger' BEGIN
+ UPDATE threads SET archived_at='' WHERE id=NEW.thread_id AND archived_at<>'';
+END;
+CREATE TRIGGER IF NOT EXISTS threads_back_on_question AFTER INSERT ON approvals WHEN NEW.status='pending' BEGIN
+ UPDATE threads SET archived_at='' WHERE id=NEW.thread_id AND archived_at<>'';
+END;
+CREATE TRIGGER IF NOT EXISTS threads_back_on_work AFTER UPDATE OF status ON threads
+WHEN NEW.archived_at<>'' AND NEW.status<>OLD.status AND (NEW.status IN ('waiting_approval','failed','paused_quota','outcome_unknown')
+ OR NEW.status IN ('queued','starting','running') AND NOT EXISTS (SELECT 1 FROM chats WHERE id=NEW.chat_id AND channel='trigger')) BEGIN
+ UPDATE threads SET archived_at='' WHERE id=NEW.id;
+END`); err != nil {
+		return fmt.Errorf("watch over archived threads: %w", err)
 	}
 	if _, err := s.writer.ExecContext(ctx,
 		`CREATE TABLE IF NOT EXISTS pairing_tokens (

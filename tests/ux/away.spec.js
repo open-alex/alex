@@ -130,7 +130,7 @@ for (const [entry, width] of [["local", 390], ["domain", 1440]])
       expect(await page.evaluate(() => window.most), "同一段最多同时出现几遍").toBe(1);
       await capture(page, "broken-off");
 
-      const [other, onward] = [told.getByRole("button", { name: "新建会话" }), told.getByRole("button", { name: "继续" })];
+      const [other, onward] = [told.getByRole("button", { name: "新建对话" }), told.getByRole("button", { name: "继续" })];
       expect((await other.boundingBox()).x).toBeLessThan((await onward.boundingBox()).x);
       await onward.click();
       const next = await laptop.turn();

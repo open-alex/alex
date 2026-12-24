@@ -11,6 +11,8 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"os/exec"
+	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -119,10 +121,11 @@ func (g gitDir) marked(ctx context.Context) (there, away []string, err error) {
 	files, err := g.list(ctx, "ls-files", "-v", "-z")
 	for _, line := range files {
 		tag, name, _ := strings.Cut(line, " ")
-		if tag != "S" && tag == strings.ToUpper(tag) {
+		out := tag == "S" || tag == "s"
+		if !out && tag == strings.ToUpper(tag) {
 			continue
 		}
-		if _, err := os.Lstat(filepath.Join(g.root, name)); tag != "S" || err == nil {
+		if _, err := os.Lstat(filepath.Join(g.root, name)); !out || err == nil {
 			there = append(there, name)
 		} else {
 			away = append(away, name)
@@ -182,7 +185,9 @@ func (rec WorktreeRecord) only(ctx context.Context) (r remains, err error) {
 	if err != nil {
 		var more, most error
 		r.ignored, more = own.ignoredWithin(ctx)
-		r.alone, most = rec.nowhereElse(ctx, false, nil)
+		if r.alone, most = rec.nowhereElse(ctx, false, nil); most != nil && most.Error() == err.Error() {
+			most = nil
+		}
 		return r, errors.Join(err, more, most)
 	}
 	defer done()
@@ -390,6 +395,8 @@ func (g gitDir) stripped(ctx context.Context, elsewhere string) (names []string,
 	var blobs, paths strings.Builder
 	like, marked := "", false
 	stored := map[string]string{} // nothing for what Git is yet to read
+	// The files with rules that are not checked out, and the ones of those that count.
+	away, rules := map[string]string{}, map[string]string{}
 	for _, line := range tracked {
 		about, name, _ := strings.Cut(line, "\t")
 		as := strings.Fields(about)
@@ -397,6 +404,9 @@ func (g gitDir) stripped(ctx context.Context, elsewhere string) (names []string,
 			continue
 		}
 		if _, err := os.Lstat(filepath.Join(g.root, name)); absent(err) {
+			if path.Base(name) == ruleFile {
+				away[name] = as[2]
+			}
 			continue
 		}
 		marked = marked || as[0] != "H"
@@ -414,9 +424,15 @@ func (g gitDir) stripped(ctx context.Context, elsewhere string) (names []string,
 			delete(stored, name)
 		}
 	}
-	for _, blob := range stored {
+	for name, blob := range stored {
 		if blob != "" {
 			blobs.WriteString(blob + "\n")
+		}
+		for _, file := range above(name) {
+			if blob := away[file]; blob != "" && rules[file] == "" {
+				rules[file] = blob
+				blobs.WriteString(blob + "\n")
+			}
 		}
 	}
 	// What a partial clone has not fetched stays where it is, and nothing is known of it.
@@ -429,6 +445,11 @@ func (g gitDir) stripped(ctx context.Context, elsewhere string) (names []string,
 	for line := range strings.Lines(sized) {
 		blob, size, _ := strings.Cut(strings.TrimSpace(line), " ")
 		sizes[blob] = size
+	}
+	for file, blob := range rules {
+		if sizes[blob] == "missing" { // check-attr takes that for no rules
+			return nil, say.Errorf("%s 读不到，看不出过滤器去掉了什么", file)
+		}
 	}
 	ruled, err := g.ask(ctx, strings.Join(append(slices.Sorted(maps.Keys(stored)), ""), "\x00"), "check-attr", "-z", "--stdin", "filter") // ls-files does not find those in a new directory by it
 	if err != nil {
@@ -477,8 +498,26 @@ func (g gitDir) stripped(ctx context.Context, elsewhere string) (names []string,
 	apart := g
 	apart.env = append(slices.Clip(g.env), "GIT_OBJECT_DIRECTORY="+tmp) // Git touches the objects it has already, which would be a change
 	apart.flags = append(slices.Clip(g.flags), "-c", "core.fsync=none") // it is gone in a moment
+	// hash-object and cat-file look for rules on the disk only.
+	if len(rules) > 0 {
+		for _, f := range differ {
+			for _, file := range above(f.name) {
+				rules[file] = away[file]
+			}
+		}
+		listed := apart
+		listed.index = filepath.Join(tmp, "rules")
+		tree, err := g.together(ctx, listed, rules)
+		if err != nil {
+			return nil, err
+		}
+		g.flags, apart.flags = append(slices.Clip(g.flags), "--attr-source="+tree), append(apart.flags, "--attr-source="+tree)
+		g.env = append(slices.Clip(g.env), "GIT_ALTERNATE_OBJECT_DIRECTORIES="+tmp)
+	}
 	out, err := apart.ask(ctx, paths.String(), "hash-object", "-w", "--stdin-paths")
-	if err != nil {
+	if exit := (*exec.ExitError)(nil); len(rules) > 0 && errors.As(err, &exit) && exit.ExitCode() == 129 {
+		return nil, say.Errorf("%s 没有检出，要 Git 2.41 以上才看得出过滤器去掉了什么", ruleFile)
+	} else if err != nil {
 		return nil, err
 	}
 	read := strings.Fields(out)
@@ -503,6 +542,43 @@ func (g gitDir) stripped(ctx context.Context, elsewhere string) (names []string,
 		}
 	}
 	return names, nil
+}
+
+const ruleFile = ".gitattributes"
+
+// above names the files that can have rules for this one.
+func above(name string) (files []string) {
+	for dir := path.Dir(name); ; dir = path.Dir(dir) {
+		files = append(files, path.Join(dir, ruleFile))
+		if dir == "." {
+			return files
+		}
+	}
+}
+
+// together writes a tree of the rules as git add goes by them, which is as they
+// are on the disk, and as in the index if they are not there.
+func (g gitDir) together(ctx context.Context, apart gitDir, rules map[string]string) (string, error) {
+	var list strings.Builder
+	for file, blob := range rules {
+		text, err := os.ReadFile(filepath.Join(g.root, file))
+		if absent(err) && blob == "" {
+			continue
+		} else if absent(err) {
+			text, _, err = g.read(ctx, 256<<20, "cat-file", "blob", blob)
+		}
+		if err == nil {
+			blob, err = apart.ask(ctx, string(text), "hash-object", "-w", "--stdin")
+		}
+		if err != nil {
+			return "", err
+		}
+		list.WriteString("100644 " + strings.TrimSpace(blob) + "\t" + file + "\x00")
+	}
+	if _, err := apart.ask(ctx, list.String(), "update-index", "-z", "--index-info"); err != nil {
+		return "", err
+	}
+	return apart.run(ctx, "write-tree")
 }
 
 func absent(err error) bool {
@@ -671,7 +747,7 @@ func discard(ctx context.Context, rec WorktreeRecord, itsGit, seen string) error
 	if err := forget(ctx, rec); err != nil {
 		return err
 	} else if left != nil {
-		return say.Errorf("目录没能删干净，剩下的在 %s：%w", gone.root, left)
+		return say.Errorf("目录没能删干净，剩下的在 %s。里面可能有刚刚才存进去、没有合并的内容，看过再删：%w", gone.root, left)
 	}
 	return nil
 }

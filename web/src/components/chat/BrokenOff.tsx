@@ -21,7 +21,7 @@ export function BrokenOff({ told, wrote, onGoOn, onNew }: { told?: MessageInfo; 
           </div>
         </div>
         <div className="ml-auto flex gap-2">
-          <Button variant="ghost" size="sm" onClick={onNew}>{t`新建会话`}</Button>
+          <Button variant="ghost" size="sm" onClick={onNew}>{t`新建对话`}</Button>
           <Button variant="secondary" size="sm" disabled={!onGoOn} onClick={onGoOn}>{t`继续`}</Button>
         </div>
       </div>

@@ -67,11 +67,17 @@ type standing struct {
 	alone   nowhereElse       // what stays there even with all of it put back
 	stays   string            // the same, as why the copy is kept
 	names   spelling          // in the owner's directory
+	away    map[string]entry  // the owner's files that he has in Git only, not checked out
 	do      undoState
 	modes   map[string]fs.FileMode
 }
 
-const together = "together"
+const (
+	together  = "together"
+	leftOut   = "left out"
+	ahead     = "ahead"
+	onlyInGit = "only in git"
+)
 
 // reasons a file does not go, besides those of an undo.
 var reasons = map[string]string{
@@ -86,6 +92,9 @@ var reasons = map[string]string{
 	renamed:    say.Later("只是名字的大小写变了，而你那边这个名字下还有别的东西"),
 	apart:      say.Later("它在另一块盘上，没法稳妥地换掉"),
 	together:   say.Later("它要和 %s 一起放，那一个放不了"),
+	leftOut:    say.Later("副本里删掉了它或者给它改了名，而你的目录没有检出它（稀疏检出），没法在你那边照做。先在你的目录里检出它，再放一次"),
+	ahead:      say.Later("它在你的 Git 里已经是另外的内容了，而你的目录没有检出它（稀疏检出），没法合到一起。先在你的目录里检出它，再放一次"),
+	onlyInGit:  say.Later("副本里改过它，但只在 Git 的暂存或提交里，文件没有检出（稀疏检出）。先在副本里检出它，再放一次"),
 }
 
 func (p *piece) reason() string {
@@ -155,16 +164,29 @@ func (rec WorktreeRecord) stands(ctx context.Context) (_ *standing, done func(),
 	} else if len(s.alone.said) > 0 {
 		s.stays = say.T("%s（只有副本里有）", strings.Join(s.alone.said, say.T("；")))
 	}
+	if s.away, err = (gitDir{root: s.root}).away(ctx); err != nil {
+		return nil, nil, err
+	}
+	before := s.start
+	if rec.begunFrom(ctx) != "" {
+		before += "^"
+	}
+	hidden, err := copied.onlyInGit(ctx, before)
+	if err != nil {
+		return nil, nil, err
+	}
+	work = slices.DeleteFunc(work, func(c Change) bool {
+		return slices.ContainsFunc(hidden, func(h Change) bool { return h.Path == c.Path })
+	})
+	for _, c := range hidden {
+		s.pieces = append(s.pieces, &piece{Change: c, shown: c.Is, why: onlyInGit})
+	}
 	raw, first := make([]entry, len(work)), map[string]entry{}
 	for i, c := range work {
 		raw[i], first[c.Path] = c.Is, c.Was
 	}
 	if err = s.own.exactly(ctx, work, raw); err != nil {
 		return nil, nil, err
-	}
-	before := s.start
-	if rec.begunFrom(ctx) != "" {
-		before += "^"
 	}
 	for i, c := range work {
 		p := &piece{Change: c, shown: c.Is}
@@ -188,6 +210,23 @@ func (rec WorktreeRecord) stands(ctx context.Context) (_ *standing, done func(),
 		s.pieces = append(s.pieces, p)
 	}
 	return s, over, s.fit(ctx)
+}
+
+// onlyInGit finds changes of the conversation that are staged or committed and not
+// on the disk, because Git is to check out some directories only.
+func (g gitDir) onlyInGit(ctx context.Context, before string) ([]Change, error) {
+	away, err := g.away(ctx)
+	if err != nil || len(away) == 0 {
+		return nil, err
+	}
+	was, err := g.entries(ctx, "ls-tree", "-r", "-z", before)
+	var changed []Change
+	for _, name := range slices.Sorted(maps.Keys(away)) {
+		if is := away[name]; is != was[name] {
+			changed = append(changed, Change{Path: name, Was: was[name], Is: is})
+		}
+	}
+	return changed, err
 }
 
 // known is the index of a copy as it began, which goes with the copy.
@@ -256,16 +295,9 @@ func (g gitDir) since(ctx context.Context, start, known string) (r reading, err 
 	if r.tree, err = g.now(ctx, r.inside...); err != nil {
 		return r, err
 	}
-	files, err := g.list(ctx, "ls-files", "-s", "-z")
+	there, err := g.entries(ctx, "ls-files", "-s", "-z")
 	if err != nil {
 		return r, err
-	}
-	there := map[string]entry{}
-	for _, line := range files {
-		about, name, _ := strings.Cut(line, "\t")
-		if f := strings.Fields(about); len(f) == 3 {
-			there[name] = entry{f[0], f[1]}
-		}
 	}
 	if loose, err = g.list(ctx, "ls-files", "-o", "--exclude-standard", "-z"); err != nil {
 		return r, err
@@ -478,6 +510,18 @@ func (s *standing) compare(ctx context.Context, p *piece) (err error) {
 	if p.from != "" && cased(p.from, p.at) == p.Path { // he has given it that name too
 		p.from = ""
 	}
+	if has, away := s.away[cmp.Or(p.from, p.Path)]; away && p.info == nil {
+		switch {
+		case p.Is.Blob == "", p.from != "":
+			p.why = leftOut
+		case has == p.Was, has == p.shown:
+			p.to = p.Is
+			return s.allow(p)
+		default:
+			p.why = ahead
+		}
+		return nil
+	}
 	base := p.Was
 	if p.now != base && defaultModes[p.now.Mode] != 0 && defaultModes[base.Mode] != 0 {
 		if base.Blob, err = s.checkedOut(ctx, p.at, base.Blob, p.now.Blob); err != nil {
@@ -494,8 +538,6 @@ func (s *standing) compare(ctx context.Context, p *piece) (err error) {
 		p.at, p.now, p.info, p.to = p.Path, entry{}, nil, p.Is
 	case p.now == base:
 		p.to = p.Is
-	case p.now.Blob == "" && s.leavesOut(ctx, p):
-		p.to = p.Is
 	case p.now.Blob == "":
 		p.why = gone
 	case p.Was.Blob == "", p.info.IsDir():
@@ -508,6 +550,12 @@ func (s *standing) compare(ctx context.Context, p *piece) (err error) {
 	if p.why != "" {
 		return nil
 	}
+	return s.allow(p)
+}
+
+// allow settles what the owner may do with the file afterwards, and whether it can
+// be his at all.
+func (s *standing) allow(p *piece) error {
 	if defaultModes[p.to.Mode] != 0 { // Git knows two permissions only
 		if p.toMode = p.mode; p.Is.Mode != p.Was.Mode || p.now.Blob == "" {
 			info, err := os.Lstat(filepath.Join(s.own.root, p.Path))
@@ -522,14 +570,6 @@ func (s *standing) compare(ctx context.Context, p *piece) (err error) {
 	}
 	p.why = (&undoFile{Change: Change{Path: p.at, Was: p.to, Is: p.now}, info: p.info}).owned()
 	return nil
-}
-
-// leavesOut tells whether the owner has the file as it was, but not on his disk,
-// because Git is to check out some directories only.
-func (s *standing) leavesOut(ctx context.Context, p *piece) bool {
-	line, err := gitDir{root: s.root}.run(ctx, "--literal-pathspecs", "ls-files", "-t", "-s", "--", cmp.Or(p.from, p.Path))
-	f := strings.Fields(line)
-	return err == nil && len(f) > 3 && f[0] == "S" && f[1] == p.Was.Mode && f[2] == p.Was.Blob
 }
 
 // behind tells whether a name leads through something that is no directory. What a

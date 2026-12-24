@@ -625,6 +625,21 @@ export interface ThreadInfo {
   latest_session?: ThreadLatestSession | null;
 }
 
+/** What the list of conversations is narrowed to. q is looked for in titles only. */
+export interface ThreadFilter {
+  q?: string;
+  node?: string;
+  archived?: boolean;
+}
+
+export interface ThreadPage {
+  threads: ThreadInfo[] | null;
+  /** How many fit the filter, on all pages. */
+  total?: number;
+  /** Where the next page starts, empty on the last one. */
+  next: string;
+}
+
 export interface WorkingStateLedger {
   mission_id?: string;
   revision_no?: number;
@@ -753,8 +768,13 @@ export interface ProgressItem {
   generation?: string;
   title: string;
   detail: string;
-  phase: string;
+  /** "failed" did not get done, "confirm" is done and waits for the owner to say so. */
+  phase: "failed" | "confirm" | (string & {});
   since: string;
+  /** What it is doing right now, from its latest tool run. */
+  step?: string;
+  /** Titles of what waits for this one. */
+  holds?: string[];
   ask_at?: string;
   next_check?: string;
   evidence?: DeliveryCheck[];
@@ -1113,6 +1133,10 @@ export const api = {
       body: JSON.stringify(tier),
     }),
   threads: () => reqJSON<{ threads: ThreadInfo[] | null }>("/api/v1/threads").then((r) => r.threads ?? []),
+  threadPage: ({ q = "", node = "", archived }: ThreadFilter, limit: number, before: string, signal?: AbortSignal) =>
+    reqJSON<ThreadPage>(`/api/v1/threads?${new URLSearchParams({ limit: String(limit), before, q, node, archived: archived ? "1" : "" })}`, { signal }),
+  changeThread: (id: string, change: { title?: string; archived?: boolean }) =>
+    reqJSON<object>(`/api/v1/threads/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(change) }),
   threadDetail: (id: string, reply = "", signal?: AbortSignal) =>
     reqJSON<{
       thread: ThreadInfo;

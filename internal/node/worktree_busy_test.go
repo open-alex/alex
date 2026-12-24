@@ -92,7 +92,7 @@ func TestNothingIsMergedWhereAnotherIsAtWork(t *testing.T) {
 		}
 	}
 	const busy = "你的目录里还有另一条对话没做完，也可能在等你批准。等它做完或者停下它，再放回去"
-	r.begin("while [ ! -e .git/go ]; do sleep .05; done; rm .git/go; echo mine > new.txt")
+	r.begin(until(".git/go") + "; rm .git/go; echo mine > new.txt")
 	r.event(protocol.EventSessionStarted)
 	refused("a turn", busy)
 	put(t, r.repo, ".git/go", "")
@@ -197,7 +197,7 @@ func TestTurnThatWaitsHoldsUpNothing(t *testing.T) {
 	as := func(sid domain.SessionID, dir string) func(*protocol.DispatchCommandParams) {
 		return func(p *protocol.DispatchCommandParams) { p.SessionID, p.CWD = sid, dir }
 	}
-	r.begin("while :; do echo x >> out; sleep .05; done", as("ses_busy", elsewhere)) // cmd_1
+	r.begin(onAndOn+"echo x >> out; sleep .05; done", as("ses_busy", elsewhere)) // cmd_1
 	soon(t, "the turn never wrote", written(elsewhere, "out"))
 	release := taken(t, r.repo, syscall.LOCK_EX)
 	defer release()
@@ -272,7 +272,7 @@ func TestBeginningATurnHoldsUpNothing(t *testing.T) {
 			r, git := newChangesRig(t, func(d *Daemon) {
 				d.cfg.Adapters[domain.HarnessCC] = &listens{HarnessAdapter: d.cfg.Adapters[domain.HarnessCC]}
 			})
-			git("config", "filter.slow.clean", "touch '"+r.repo+"/.git/adding'; while [ ! -e '"+r.repo+"/.git/on' ]; do sleep .05; done; cat")
+			git("config", "filter.slow.clean", "touch '"+r.repo+"/.git/adding'; "+until(r.repo+"/.git/on")+"; cat")
 			put(t, r.repo, ".gitattributes", "*.slow filter=slow\n")
 			put(t, r.repo, "a.slow", "x\n")
 			r.begin("echo x > new.txt", set)
@@ -311,9 +311,9 @@ func TestBeginningATurnHoldsUpNoOther(t *testing.T) {
 		return func(p *protocol.DispatchCommandParams) { p.SessionID, p.CWD = sid, dir }
 	}
 	elsewhere := t.TempDir()
-	r.begin("while [ ! -e go ]; do sleep .05; done", in("ses_running", elsewhere))
+	r.begin(until("go"), in("ses_running", elsewhere))
 	r.event(protocol.EventSessionStarted)
-	git("config", "filter.slow.clean", "touch '"+r.repo+"/.git/adding'; while [ ! -e '"+r.repo+"/.git/on' ]; do sleep .05; done; cat")
+	git("config", "filter.slow.clean", "touch '"+r.repo+"/.git/adding'; "+until(r.repo+"/.git/on")+"; cat")
 	put(t, r.repo, ".gitattributes", "*.slow filter=slow\n")
 	put(t, r.repo, "a.slow", "x\n")
 	r.begin("echo x > new.txt", auto)
@@ -348,6 +348,21 @@ func (l *listens) Steer(context.Context, domain.SessionID, string) error {
 	return nil
 }
 
+// waits comes back once a turn has found its checkout taken.
+func (r *changesRig) waits() {
+	r.t.Helper()
+	for limit := time.Now().Add(time.Minute); ; time.Sleep(10 * time.Millisecond) {
+		r.d.mu.Lock()
+		waits := r.d.access["ses"].roots != nil
+		r.d.mu.Unlock()
+		if waits {
+			return
+		} else if time.Now().After(limit) {
+			r.t.Fatal("the turn does not wait")
+		}
+	}
+}
+
 // startsSlowly lets a test in when an executor is about to be started.
 type startsSlowly struct {
 	protocol.HarnessAdapter
@@ -372,7 +387,7 @@ func TestStopReachesATurnThatHasJustStoppedWaiting(t *testing.T) {
 		t.Helper()
 		release := taken(t, r.repo, syscall.LOCK_EX)
 		r.begin("echo x > new.txt; sleep 30; echo x > late.txt")
-		time.Sleep(500 * time.Millisecond)
+		r.waits()
 		release()
 		when()
 		if msg := r.reply(r.stop("ses")); msg.Error != nil {
@@ -414,7 +429,7 @@ func TestStopReachesATurnThatTriesAgain(t *testing.T) {
 	release := taken(t, r.repo, syscall.LOCK_EX)
 	defer release()
 	r.begin("echo x > new.txt")
-	time.Sleep(500 * time.Millisecond)
+	r.waits()
 	trying := filepath.Join(t.TempDir(), "trying")
 	happens("echo x > '" + trying + "'; sleep 1")
 	for limit := time.Now().Add(time.Minute); fileSize(trying) == 0; time.Sleep(10 * time.Millisecond) {
@@ -575,8 +590,12 @@ func whereIs(dir string) string {
 // for the last time, and before it goes.
 func TestWhatIsSavedAtTheLastMomentIsLeft(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"late.txt", "main.txt"} {
-		t.Run(name, func(t *testing.T) {
+	for says, c := range map[string]struct{ name, text string }{
+		"another file":       {"late.txt", "late"},
+		"one that was there": {"main.txt", "late"},
+		"as long as it was":  {"main.txt", "late\n"},
+	} {
+		t.Run(says, func(t *testing.T) {
 			t.Parallel()
 			for range 20 {
 				o := newOwnDir(t, "")
@@ -600,7 +619,7 @@ func TestWhatIsSavedAtTheLastMomentIsLeft(t *testing.T) {
 						time.Sleep(100 * time.Microsecond)
 					}
 					time.Sleep(took / 2)
-					saved <- program.WriteFile(name, []byte("late"), 0o600) == nil
+					saved <- program.WriteFile(c.name, []byte(c.text), 0o600) == nil
 				}()
 				err = discard(t.Context(), o.WorktreeRecord, itsGit, seen)
 				end()
@@ -610,7 +629,7 @@ func TestWhatIsSavedAtTheLastMomentIsLeft(t *testing.T) {
 					continue // too late, or too early, and he is told of either
 				}
 				at := whereIs(own.root)
-				if got, e := os.ReadFile(filepath.Join(at, name)); string(got) != "late" || err == nil || !strings.Contains(err.Error(), at) { // #nosec G304 -- of the test
+				if got, e := os.ReadFile(filepath.Join(at, c.name)); string(got) != c.text || err == nil || !strings.Contains(err.Error(), at) { // #nosec G304 -- of the test
 					t.Fatalf("what he saved is gone, or nobody says where it is: %v, %v", err, e)
 				}
 				return
@@ -618,6 +637,39 @@ func TestWhatIsSavedAtTheLastMomentIsLeft(t *testing.T) {
 			t.Fatal("it was never at that moment")
 		})
 	}
+}
+
+// What has changed keeps the directory where it was. If there is something else by
+// then, he is told where to look.
+func TestADirectoryThatCannotComeBackIsNamed(t *testing.T) {
+	t.Parallel()
+	for range 20 {
+		o := newOwnDir(t, "")
+		itsGit, err := (gitDir{root: o.WorktreePath}).run(t.Context(), "rev-parse", "--absolute-git-dir")
+		if err != nil {
+			t.Fatal(err)
+		}
+		sh(t, itsGit, "mkdir x; cd x; mkdir $(seq 1000)")
+		over, end := context.WithCancel(t.Context())
+		saved := make(chan bool)
+		go func() {
+			for isDir(o.WorktreePath) && over.Err() == nil {
+				time.Sleep(100 * time.Microsecond)
+			}
+			saved <- os.Mkdir(o.WorktreePath, 0o700) == nil && os.WriteFile(filepath.Join(o.WorktreePath, "late"), []byte("late"), 0o600) == nil
+		}()
+		err = discard(t.Context(), o.WorktreeRecord, itsGit, "what it was before")
+		end()
+		at := whereIs(o.WorktreePath)
+		if there := <-saved; !there || at == o.WorktreePath {
+			continue // it was back already
+		}
+		if err == nil || !strings.Contains(err.Error(), "它现在在 "+at) || fileSize(filepath.Join(at, "main.txt")) == 0 || fileSize(filepath.Join(o.WorktreePath, "late")) == 0 {
+			t.Fatalf("something is gone, or nobody says where it is: %v", err)
+		}
+		return
+	}
+	t.Fatal("it always came back")
 }
 
 // By force everything goes, but only what he was shown.

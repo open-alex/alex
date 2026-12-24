@@ -53,7 +53,7 @@ for (const width of [1440, 390])
         harness: "fake",
       });
       await page.goto("/c/" + completed.thread_id);
-      if (width === 390) await button(page, "打开会话列表").click();
+      if (width === 390) await button(page, "打开对话列表").click();
       const group = (k) =>
         page.locator('[data-thread-state="' + k + '"]:visible');
       await expect(group("waiting")).toContainText("修复移动端目录选择");
@@ -183,7 +183,7 @@ test("等待结束后恢复原话，事项最新和历史结果按 Markdown 显�
   await expect(row).not.toContainText("已唤醒");
 });
 
-test("旧等待不会被五十条新对话挤走，搜索能找回收起的记录", async ({
+test("旧等待不会被五十条新对话挤走，五十条之外的也都在，搜索能找回", async ({
   page,
   hubHome,
 }) => {
@@ -219,9 +219,9 @@ test("旧等待不会被五十条新对话挤走，搜索能找回收起的记�
   ).toBeVisible();
   await expect(section("interrupted")).toContainText("第 0 个核对");
   const ended = section("ended");
-  await expect(ended.locator("a")).toHaveCount(4);
-  await ended.getByRole("button", { name: /展开其余 46 条/ }).click();
-  await expect(ended.locator("a")).toHaveCount(50);
+  await expect(ended.getByRole("button", { name: /已结束/ })).toContainText("55");
+  await ended.locator("a").last().scrollIntoViewIfNeeded();
+  await expect(ended.locator("a")).toHaveCount(55);
   await ended.getByRole("button", { name: /已结束/ }).click();
   await expect(ended.locator("a")).toHaveCount(0);
   await page
