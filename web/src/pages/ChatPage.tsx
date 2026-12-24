@@ -611,6 +611,9 @@ export function ChatPage() {
       );
     }
 
+    // Whoever took a turn over was asked the same once more.
+    if (m.SenderID === "handoff") return null;
+
     if (m.SenderType === "user") {
       return (
         <div key={m.ID} className="group flex flex-col items-end gap-2">

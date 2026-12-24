@@ -80,7 +80,7 @@ export const test = base.extend({
     const binary = resolve(process.env.UX_BIN || "./bin/alex");
     if (claude) await writeFile(join(home, "claude"), claude, { mode: 0o700 });
     const options = { cwd: home, env: { PATH: (claude ? home + ":" : "") + process.env.PATH, HOME: home, TMPDIR: tmpdir(), ALEX_HOME: home, ...(hubZone && { TZ: hubZone }) } };
-    const others = [];
+    const others = new Map();
     let child, hop, log = "";
     try {
       execFileSync(binary, ["hub", "init"], options);
@@ -97,19 +97,19 @@ export const test = base.extend({
       if (volume) for (const { id, name } of devices.filter((d) => d.name !== "local" && !d.away)) {
         const own = join(home, "devices", id);
         await mkdir(own, { recursive: true });
-        others.push(spawn(binary, ["node", "up", "--hub-url", url, "--node-id", id, "--name", name, "--harnesses", "fake", "--token", tokenOf({ id })],
+        others.set(id, spawn(binary, ["node", "up", "--hub-url", url, "--node-id", id, "--name", name, "--harnesses", "fake", "--token", tokenOf({ id })],
           { cwd: own, env: { ...options.env, HOME: own, ALEX_HOME: own }, stdio: "ignore" }));
       }
-      await expect.poll(async () => (await (await fetch(url + "/api/v1/status")).json()).nodes_online).toBe(1 + others.length);
+      await expect.poll(async () => (await (await fetch(url + "/api/v1/status")).json()).nodes_online).toBe(1 + others.size);
       const setup = await fetch(url + "/api/v1/tiers/workhorse", {
         method: "PUT", body: JSON.stringify({ candidates: [{ harness: "fake" }], is_default: true }),
       });
       expect(setup.ok).toBeTruthy();
       if (hop) hop.hub = url;
-      await use({ url: hop?.origin ?? url, token: hop?.token, hub: url }); // devices connect to hub
+      await use({ url: hop?.origin ?? url, token: hop?.token, hub: url, leave: (id) => stop(others.get(id)) }); // devices connect to hub
     } finally {
       hop?.close();
-      await Promise.all([...others, child].map(stop));
+      await Promise.all([...others.values(), child].map(stop));
       await info.attach("hub.log", { body: log, contentType: "text/plain" });
     }
   },

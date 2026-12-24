@@ -1,5 +1,6 @@
 import { test, expect, capture } from "./fixture.js";
 import { decider, useDecider } from "./decider.js";
+import { execFileSync } from "node:child_process";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -88,6 +89,49 @@ test.describe("域名入口", () => {
     await page.goto("/");
     await say(page, "信用卡账单怎么这么多");
     expect((await session(request, page)).CWD).not.toBe(own);
+  });
+});
+
+test.describe("域名入口，仓库只在书房台式机上", () => {
+  test.use({ entry: "domain" });
+  test.beforeEach(async ({ request, hubHome }) => {
+    const own = join(hubHome, "devices", "nod_study");
+    execFileSync("git", ["init", "-q", "-b", "main", join(own, "todo-cli")]);
+    await writeFile(join(own, "nodes", "nod_study", "project-roots.json"), JSON.stringify([own]));
+    const scan = await request.post("/api/v1/projects/map", { data: { Action: "scan", Revision: 0, Nodes: ["nod_study"] } });
+    expect((await scan.json()).Groups?.map((g) => g.Name), await scan.text()).toEqual(["todo-cli"]);
+  });
+
+  test("说到这个仓库的活派到那台；那台不在线就说清楚在等它", async ({ page, request, site }) => {
+    service = await decider({}, undefined, { "todo-cli 里最大的三个文件是哪些": "todo-cli" });
+    await useDecider(request, service);
+    await page.goto("/");
+    await say(page, "todo-cli 里最大的三个文件是哪些");
+    expect((await session(request, page)).NodeID).toBe("nod_study");
+    await capture(page, "repository-placed");
+    await page.goto("/");
+    await say(page, "整理值班手册");
+    expect((await session(request, page)).NodeID).not.toBe("nod_study");
+    await site.leave("nod_study");
+    await page.goto("/");
+    await box(page).fill("todo-cli 里最大的三个文件是哪些");
+    await box(page).press("Enter");
+    await expect(page.getByText("「todo-cli」这个仓库在 书房台式机 上，它现在不在线。等它连上后再发一次")).toBeVisible();
+    await expect(box(page)).toHaveValue("todo-cli 里最大的三个文件是哪些");
+    await capture(page, "repository-away");
+  });
+
+  test("派错了设备，执行器自己换过去接着做，不用本人授权，话只显示一次", async ({ page, request }) => {
+    await page.goto("/c");
+    const text = 'todo-cli 里最大的三个文件是哪些 [FAKE:TOOL:alex_go_to_repository:{"name":"todo-cli"}]';
+    await box(page).fill(text);
+    await box(page).press("Enter");
+    await expect(page.getByText(/已换新会话，原因是「todo-cli」不在 .+ 上，改到有它的 书房台式机 接着做/)).toBeVisible();
+    await expect(page.getByText(/「todo-cli」就在这台设备的 .+\/todo-cli，直接到那里做/)).toBeVisible(); // 替身在那台又照着做了一遍
+    const now = await session(request, page);
+    expect([now.NodeID, now.CWD.endsWith("/nod_study/todo-cli")]).toEqual(["nod_study", true]);
+    await capture(page, "repository-moved");
+    await expect(page.getByText(text, { exact: true })).toHaveCount(1);
   });
 });
 

@@ -76,7 +76,7 @@ export default class RequiredFlows {
       "stop.spec.js": 11,
       "followup.spec.js": 7,
       "slots.spec.js": 3,
-      "which-device.spec.js": 5,
+      "which-device.spec.js": 7,
       "channels.spec.js": 7,
       "pairing.spec.js": 1,
       "projects.spec.js": 5,
