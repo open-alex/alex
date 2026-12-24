@@ -1,6 +1,7 @@
 package scripts
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -160,6 +161,7 @@ type station struct {
 	dir, home, program, records, services, url string
 	python                                     string
 	interrupt, with                            string // INTERRUPT_AT for the next runs, and which signal
+	again                                      string // INTERRUPT_AGAIN: the signal comes once more after each of these milliseconds
 	remotes                                    []map[string]string
 }
 
@@ -188,6 +190,8 @@ func newStation(t *testing.T) *station {
 	s.write("fake/ssh", "#!/bin/sh\nwhile [ $# -gt 1 ]; do shift; done\nexec sh -c \"$1\"\n")
 	s.write("fake/scp", "#!/bin/sh\nwhile [ $# -gt 2 ]; do shift; done\nexec cp \"$1\" \"${2#*:}\"\n")
 	s.write("fake/launch", fakeLaunch)
+	s.write("fake/signals", fakeSignals)
+	s.write("fake/window", fakeWindow)
 	s.write("fake/gh", fakeGitHub)
 	s.onGitHub("completed", "success")
 	s.agent("hub", s.home, s.program, "hub", "serve", "--addr", address, "--local-node=false")
@@ -245,6 +249,8 @@ func newStation(t *testing.T) *station {
 // caller on that call, as a crash or a closed laptop would. INTERRUPT_AT sends a
 // signal to everything in the caller's process group, as Ctrl-C and closing the
 // terminal do: once the call is accepted, or before that ("before bootout hub 1").
+// INTERRUPT_AGAIN repeats it: a shell whose window closes passes on the signal that
+// the script has already got from the system.
 const fakeLaunchctl = `#!/bin/sh
 cd "$FAKE_SERVICES" || exit 1
 name=${2##*/}
@@ -256,7 +262,7 @@ if [ "$1" != print ]; then
 fi
 interrupt() {
 	[ -n "$call" ] && [ "$1$call" = "$INTERRUPT_AT" ] || return 0
-	kill -s "${INTERRUPT_WITH:-INT}" -- "-$(ps -o pgid= -p $PPID | tr -d ' ')"
+	"$FAKE_SIGNALS" $PPID "${INTERRUPT_WITH:-INT}" $INTERRUPT_AGAIN
 	sleep 0.5
 }
 interrupt "before "
@@ -296,6 +302,42 @@ if [ -n "$call" ] && [ "$call" = "$KILL_AT" ]; then
 	kill -9 $PPID
 fi
 exit 0
+`
+
+// signals PID NAME MILLISECONDS... sends to the whole process group of PID, at
+// once and again after each pause. What it belongs to may end by that, but not itself.
+const fakeSignals = `#!/usr/bin/env python3
+import os, signal, sys, time
+number = getattr(signal, "SIG" + sys.argv[2])
+signal.signal(number, signal.SIG_IGN)
+try:
+    group = os.getpgid(int(sys.argv[1]))
+    for pause in ["0", *sys.argv[3:]]:
+        time.sleep(float(pause) / 1000)
+        os.killpg(group, number)
+except ProcessLookupError:
+    pass
+`
+
+// window SHELL COMMAND FILE LINE is a terminal window in which somebody types a
+// command. It closes as soon as the file has that line.
+const fakeWindow = `#!/usr/bin/env python3
+import os, pty, select, sys, time
+shell, command, path, line = sys.argv[1:]
+pid, window = pty.fork()
+if pid == 0:
+    os.execvp(shell, [shell, "-f", "-i"] if shell == "zsh" else [shell, "--noprofile", "--norc", "-i"])
+os.write(window, command.encode() + b"\n")
+shown, end = b"", time.monotonic() + 90
+while True:
+    if select.select([window], [], [], 0.02)[0]:
+        shown += os.read(window, 65536)
+    if os.path.exists(path) and line in open(path).read().splitlines():
+        break
+    if time.monotonic() > end:
+        sys.exit("never got there:\n" + shown.decode(errors="replace"))
+os.close(window)
+os.waitpid(pid, 0)
 `
 
 // The checks of a pull request ran on another state than its commit, and here they
@@ -366,7 +408,7 @@ func (s *station) command(name string, args ...string) *exec.Cmd {
 		name = filepath.Join(s.dir, "fake", name)
 	}
 	cmd := exec.Command(name, args...)
-	cmd.Env = []string{"PATH=" + path, "HOME=" + filepath.Join(s.dir, "user"), "ALEX_HOME=" + s.home, "FAKE_SERVICES=" + s.services, "FAKE_RECORDS=" + s.records, "FAKE_LAUNCH=" + filepath.Join(s.dir, "fake", "launch"), "PYTHONPATH=" + filepath.Join(s.dir, "python")}
+	cmd.Env = []string{"PATH=" + path, "HOME=" + filepath.Join(s.dir, "user"), "ALEX_HOME=" + s.home, "FAKE_SERVICES=" + s.services, "FAKE_RECORDS=" + s.records, "FAKE_LAUNCH=" + filepath.Join(s.dir, "fake", "launch"), "FAKE_SIGNALS=" + filepath.Join(s.dir, "fake", "signals"), "PYTHONPATH=" + filepath.Join(s.dir, "python")}
 	return cmd
 }
 
@@ -406,11 +448,34 @@ func (s *station) script(wait int, args ...string) []string {
 func (s *station) run(kill string, command ...string) (string, error) {
 	s.Helper()
 	cmd := s.command(command[0], command[1:]...)
-	cmd.Env = append(cmd.Env, "KILL_AT="+kill, "INTERRUPT_AT="+s.interrupt, "INTERRUPT_WITH="+s.with)
+	cmd.Env = append(cmd.Env, "KILL_AT="+kill, "INTERRUPT_AT="+s.interrupt, "INTERRUPT_WITH="+s.with, "INTERRUPT_AGAIN="+s.again)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	out, err := cmd.CombinedOutput()
-	s.Logf("%v (kill %q): %v\n%s", command, kill, err, out)
-	return string(out), err
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	err := cmd.Start()
+	if err == nil {
+		stuck := time.AfterFunc(3*time.Minute, func() { _ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) })
+		if err = cmd.Wait(); !stuck.Stop() {
+			s.Errorf("the script did not come to an end by itself")
+		}
+	}
+	s.Logf("%v (kill %q): %v\n%s", command, kill, err, out.String())
+	return out.String(), err
+}
+
+// asksInTheMiddle has a signal reach the whole process group of whoever asks the
+// installed program for its version while the shell finds this to be so. The program
+// ends without an answer that time.
+func (s *station) asksInTheMiddle(when string) {
+	s.Helper()
+	s.write("bin/the-program", s.read("bin/alex"))
+	s.write("bin/alex", fmt.Sprintf(`#!/bin/sh
+if [ "$1" = version ] && { %s; } 2>/dev/null; then
+	"$FAKE_SIGNALS" $PPID HUP
+	exit 1
+fi
+exec '%s/bin/the-program' "$@"
+`, when, s.dir))
 }
 
 // evidence is what a passing regression leaves behind for this program.
@@ -840,7 +905,7 @@ func TestReleaseComesBackFromBeingKilledWithoutWhatFailed(t *testing.T) {
 		{"bootout hub 1", "GitHub, and its name takes a while to go", built.old},
 		{"bootout hub 1", "GitHub, and somebody presses Ctrl-C again", built.old},
 		{"bootout hub 1", "GitHub, its name takes a while to go, and somebody presses Ctrl-C again", built.old},
-		{"bootout hub 1", "GitHub, and Ctrl-C comes right then", built.old},
+		{"bootout hub 1", "GitHub, and the window closes right then", built.old},
 		{"bootout hub 1", "Ctrl-C", built.old},
 		{"bootout hub 1", "disk", built.old},
 		{"bootstrap hub 1", "GitHub", built.next},
@@ -864,15 +929,13 @@ func TestReleaseComesBackFromBeingKilledWithoutWhatFailed(t *testing.T) {
 			case "disk":
 				says = "磁盘剩余空间不够"
 				s.write("python/sitecustomize.py", "import shutil\nshutil.disk_usage = lambda path: shutil._ntuple_diskusage(0, 0, 0)\n")
-			case "GitHub, and Ctrl-C comes right then": // the first thing it does then is ask the program for its version
+			case "GitHub, and the window closes right then": // the first thing it does then is ask the program for its version
 				s.onGitHub("completed", "failure")
-				told := filepath.Join(s.dir, "told")
-				s.write("fake/gh", strings.Replace(fakeGitHub, "[ -s ", `[ "$2" = view ] && touch "`+told+`"`+"\n[ -s ", 1))
-				s.write("bin/the-program", s.read("bin/alex"))
-				s.write("bin/alex", fmt.Sprintf("#!/bin/sh\n[ \"$1\" = version ] && rm '%s' 2>/dev/null && kill -s INT $PPID && sleep 0.3\nexec '%s/bin/the-program' \"$@\"\n", told, s.dir))
+				s.write("fake/gh", strings.Replace(fakeGitHub, "[ -s ", `[ "$2" = view ] && touch "$FAKE_SERVICES/told"`+"\n[ -s ", 1))
+				s.asksInTheMiddle(`rm "$FAKE_SERVICES/told"`)
 			case "Ctrl-C":
 				says = "收到信号 2"
-				s.write("fake/gh", "#!/bin/sh\nkill -s INT $PPID\nsleep 5\n")
+				s.write("fake/gh", "#!/bin/sh\n\"$FAKE_SIGNALS\" $PPID INT 8\nsleep 5\n")
 			case "Linux":
 				says = "本机的 Linux 容器里没有通过"
 				s.write(filepath.Join(filepath.Base(evidence), "linux/result.json"), fmt.Sprintf(`{"result":"failed","reason":"Go 用例没有全部通过","commit":%q}`, built.next))
@@ -1555,4 +1618,192 @@ func TestReleaseNeverTakesWhatIsKnownToFail(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A shell whose window closes passes on the signal that the script has got already,
+// and an impatient hand presses twice. Whenever the second one comes, the station is
+// brought back, the script ends, and the next one can begin.
+func TestReleaseSurvivesASignalThatComesTwice(t *testing.T) {
+	storm := strings.Repeat("3 ", 300)
+	for at, pauses := range map[string][]string{
+		"bootout node 1":  {"0.6", "5", "8", "12", storm},
+		"bootout hub 1":   {"0.6", "5", "8", "12", storm},
+		"bootstrap hub 1": {"8"},
+	} {
+		t.Run(at, func(t *testing.T) {
+			s := newStation(t)
+			evidence, running := s.evidence(built.update, built.next), built.old
+			if at == "bootstrap hub 1" {
+				running = built.next
+			}
+			for _, again := range pauses {
+				s.interrupt, s.with, s.again = at, "HUP", again
+				out, err := s.release("", 30, "--evidence", evidence, "apply")
+				if err == nil {
+					t.Fatal("the script was not interrupted")
+				}
+				s.expect(out, "换到一半断了：收到信号 1", "正式站已经拉起来", "运行的是 "+running[:8])
+				s.expectLive(running)
+				if err := os.Remove(filepath.Join(s.services, "calls")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			s.interrupt = ""
+			if _, err := s.release("", 30, "--evidence", evidence, "apply"); err != nil {
+				t.Fatal(err)
+			}
+			s.expectLive(built.next)
+		})
+	}
+}
+
+// Before the station is stopped a signal ends the script at once, also in the middle
+// of a long step, and nothing happened.
+func TestReleaseInterruptedBeforeItStopsAnything(t *testing.T) {
+	s := newStation(t)
+	s.write("slow", fmt.Sprintf("#!/bin/sh\n[ \"$1 $2\" = 'hub restore' ] && { '%s/fake/signals' $PPID TERM 8; exec sleep 120; }\nexec '%s' \"$@\"\n", s.dir, built.update))
+	began := time.Now()
+	out, err := s.release("", 30, "--evidence", s.evidence(filepath.Join(s.dir, "slow"), built.next), "apply")
+	if err == nil || time.Since(began) > time.Minute {
+		t.Errorf("%v after %v", err, time.Since(began))
+	}
+	s.expect(out, "收到信号 15", "正式站没有动，运行的是 "+built.old[:8])
+	if calls, left := s.calls(), s.copies(); calls != "" || len(left) != 0 {
+		t.Errorf("services were touched: %q, or private copies left behind: %v", calls, left)
+	}
+	s.expectLive(built.old)
+	if _, err := s.release("", 30, "--evidence", s.evidence(built.update, built.next), "apply"); err != nil {
+		t.Fatal(err)
+	}
+	s.expectLive(built.next)
+}
+
+// Once the station runs the new version, waiting for GitHub is all that is left, and
+// that can take an hour. Whoever does not want to wait gets away at once.
+func TestReleaseCanBeLeftWhileItWaitsForGitHub(t *testing.T) {
+	s := newStation(t)
+	s.write("fake/gh", strings.Replace(fakeGitHub, "[ -s ", `grep -q "bootstrap node" "$FAKE_SERVICES/calls" 2>/dev/null && "$FAKE_SIGNALS" $PPID INT`+"\n[ -s ", 1))
+	s.write("github-list", githubPending)
+	began := time.Now()
+	out, err := s.release("", 30, "--evidence", s.evidence(built.update, built.next), "apply")
+	if err == nil || time.Since(began) > time.Minute {
+		t.Errorf("%v after %v", err, time.Since(began))
+	}
+	s.expect(out, "已换到 "+built.next[:8], "在等 GitHub 上的检查跑完")
+	if _, record := s.record(); record["phase"] != "done" {
+		t.Errorf("the record says %v", record["phase"])
+	}
+	s.expectLive(built.next)
+}
+
+// The script asks the program for its version while it brings the station back. A
+// signal at that moment may end the program, and that must not be the end of it.
+func TestReleaseInterruptedWhileItAsksForTheVersion(t *testing.T) {
+	s := newStation(t)
+	s.asksInTheMiddle(`grep -qx "bootout hub" "$FAKE_SERVICES/calls" && mkdir "$FAKE_SERVICES/asked"`)
+	s.interrupt = "bootout hub 1"
+	evidence := s.evidence(built.update, built.next)
+	out, err := s.release("", 30, "--evidence", evidence, "apply")
+	if err == nil {
+		t.Fatal("the script was not interrupted")
+	}
+	if _, err := os.Stat(filepath.Join(s.services, "asked")); err != nil {
+		t.Fatalf("no signal came while it asked: %v", err)
+	}
+	s.expect(out, "换到一半断了：收到信号 2", "正式站已经拉起来", "运行的是 "+built.old[:8])
+	s.expectLive(built.old)
+}
+
+// The same with a real shell in a real terminal whose window is closed.
+func TestReleaseInAWindowThatIsClosed(t *testing.T) {
+	for _, shell := range []string{"zsh", "bash"} {
+		if _, err := exec.LookPath(shell); err != nil && shell == "zsh" && runtime.GOOS != "darwin" {
+			continue // bash passes the signal on as well, and is there on every machine
+		}
+		for _, line := range []string{"bootout node", "bootout hub"} {
+			t.Run(shell+" "+line, func(t *testing.T) {
+				s := newStation(t)
+				evidence := s.evidence(built.update, built.next)
+				command := "'" + strings.Join(append([]string{s.python}, s.script(30, "--evidence", evidence, "apply")...), "' '") + "'"
+				for round := range 4 {
+					s.must(filepath.Join(s.dir, "fake", "window"), shell, command, filepath.Join(s.services, "calls"), line)
+					s.gone(filepath.Join(s.dir, "site.json"))
+					lock, err := os.Open(filepath.Join(s.records, ".lock"))
+					if err != nil {
+						t.Fatal(err)
+					}
+					if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+						t.Errorf("round %d: the records are still locked: %v", round, err)
+					}
+					_ = lock.Close()
+					s.expectLive(built.old)
+					if _, record := s.record(); record["phase"] != "failed" || !strings.Contains(fmt.Sprint(record["reason"]), "收到信号 1") {
+						t.Errorf("round %d: the record says %v: %v", round, record["phase"], record["reason"])
+					}
+					if err := os.Remove(filepath.Join(s.services, "calls")); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if _, err := s.release("", 30, "--evidence", evidence, "apply"); err != nil {
+					t.Fatal(err)
+				}
+				s.expectLive(built.next)
+			})
+		}
+	}
+}
+
+// gone waits until no process has this among its arguments.
+func (s *station) gone(argument string) {
+	s.Helper()
+	var left string
+	for end := time.Now().Add(2 * time.Minute); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
+		all, err := exec.Command("ps", "-axww", "-o", "pid=,args=").Output()
+		if err != nil {
+			s.Fatal(err)
+		}
+		left = ""
+		for _, line := range strings.Split(string(all), "\n") {
+			if strings.Contains(line, argument) {
+				left += line + "\n"
+			}
+		}
+		if left == "" {
+			return
+		}
+	}
+	s.Errorf("the script did not come to an end by itself:\n%s", left)
+	for _, line := range strings.Split(strings.TrimSpace(left), "\n") {
+		if pid, err := strconv.Atoi(strings.Fields(line)[0]); err == nil && pid > 1 {
+			_ = syscall.Kill(pid, syscall.SIGKILL)
+		}
+	}
+}
+
+// A device takes a while to go, and looks well until then. The script is killed in
+// between and runs again at once: only what it had written down tells that the device
+// is about to go.
+func TestReleaseKnowsWhoWasToldToStop(t *testing.T) {
+	s := newStation(t)
+	evidence := s.evidence(built.update, built.next)
+	s.write("fake/launchctl", strings.Replace(fakeLaunchctl, "\t\t\t"+answersFirst, "\t\t\tuntil [ -e go ] || [ ! -e calls ]; do sleep 0.1; done\n\t\t\t"+answersFirst, 1))
+	if _, err := s.release("bootout node 1", 30, "--evidence", evidence, "apply"); err == nil {
+		t.Fatal("the script was not killed")
+	}
+	s.onGitHub("completed", "failure")
+	out, _ := s.release("", 30, "--evidence", evidence)
+	s.expect(out, "上一次换到一半就断了，正式站刚收到停止，可能马上会停，运行的是 "+built.old[:8], "加 apply")
+
+	go func() {
+		time.Sleep(6 * time.Second) // longer than it looks at a station that seems well
+		_ = os.WriteFile(filepath.Join(s.services, "go"), nil, 0o600)
+	}()
+	out, err := s.release("", 30, "--evidence", evidence, "apply")
+	if err == nil {
+		t.Error("reported as done")
+	}
+	s.expect(out, "正式站刚收到过停止，先看它会不会停", "正式站已经拉起来，运行的是 "+built.old[:8])
+	s.eventually("the device had time to go", func() bool { _, err := os.Stat(filepath.Join(s.services, "go")); return err == nil })
+	time.Sleep(2 * time.Second)
+	s.expectLive(built.old)
 }

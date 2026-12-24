@@ -36,6 +36,7 @@ REPO = Path(__file__).resolve().parent.parent
 TABLES = ("chats", "threads", "sessions", "messages", "instructions", "missions", "tasks", "projects", "triggers", "approvals")
 DATABASE = ("alex.db-wal", "alex.db")
 INTERRUPTS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+INTERRUPTED = SimpleNamespace(by=0, ignored=False)
 NO_ANSWER = (OSError, ValueError, KeyError, http.client.HTTPException)
 DOMAIN = f"gui/{os.getuid()}"
 STOPPING = 30  # 一个服务收到停止后最多这么多秒退干净。launchd 等 20 秒就强杀
@@ -79,8 +80,58 @@ def digest(path):
     return found.hexdigest()
 
 
+# ---- 被打断 ----
+# 关一次窗口可能来两次信号，隔不到一毫秒。处理函数只记下来，不抛异常：抛在收尾的半路，正式站就没人拉；
+# 抛在 subprocess 里面，它的锁再也放不开，脚本永远不退。由下面几处自己看有没有被打断，再从那里停下。
+
+
+def interrupted(number, _):
+    INTERRUPTED.by = INTERRUPTED.by or number
+
+
+def checkpoint():
+    if INTERRUPTED.by and not INTERRUPTED.ignored:
+        raise SystemExit(f"收到信号 {INTERRUPTED.by}")
+
+
+@contextlib.contextmanager
+def uninterrupted():
+    before, INTERRUPTED.ignored = INTERRUPTED.ignored, True
+    try:
+        yield
+    finally:
+        INTERRUPTED.ignored = before
+
+
+def pause(seconds):
+    end = time.monotonic() + seconds
+    while True:
+        checkpoint()
+        left = end - time.monotonic()
+        if left <= 0:
+            return
+        time.sleep(min(left, 0.2))
+
+
+def finish(command, seconds=None, env=None):
+    """跑完一个程序。它另开一组：信号会发给脚本的整个组，它不该跟着死，要不要停由这里定。"""
+    checkpoint()
+    deadline = None if seconds is None else time.monotonic() + seconds
+    with subprocess.Popen([str(part) for part in command], env=env, start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as process:
+        while True:
+            try:
+                return SimpleNamespace(stdout=process.communicate(timeout=0.2)[0], returncode=process.returncode)
+            except subprocess.TimeoutExpired:
+                try:
+                    checkpoint()
+                    require(deadline is None or time.monotonic() < deadline, f"{seconds} 秒没有回音，可能休眠了")
+                except BaseException:
+                    process.kill()
+                    raise
+
+
 def run(*command, env=None):
-    done = subprocess.run([str(part) for part in command], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    done = finish(command, env=env)
     require(done.returncode == 0, f"{Path(command[0]).name} {command[1]} {command[2]} 失败：{done.stdout.strip()[-600:]}")
     return done.stdout
 
@@ -129,7 +180,7 @@ def locked(path, seconds, message):
                 break
             except BlockingIOError:
                 require(time.monotonic() < deadline, message)
-                time.sleep(0.2)
+                pause(0.2)
         yield
 
 
@@ -142,7 +193,7 @@ def hub_stopped(site):
 
 
 def launchctl(*command):
-    # 终端按 Ctrl-C 会发给整个进程组。它被打断，服务就停在那里，所以另开一组。
+    # 另开一组，也不中途停它：命令发出去一半，不知道服务动了没有。
     return subprocess.run(["launchctl", *command], start_new_session=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 
 
@@ -176,7 +227,7 @@ def service(site, name, up):
     deadline = time.monotonic() + STOPPING
     while registered(name) != up:
         require(time.monotonic() < deadline, f"服务 {name} {'启动' if up else '停止'}失败：{done.stdout.strip()}")
-        time.sleep(0.2)
+        pause(0.2)
     return True
 
 
@@ -189,21 +240,12 @@ def start_all(site, started):
 def stop_all(site, folder, record):
     record["stopping"] = {}
     for name in reversed(site.services):
+        checkpoint()
         # 先记下再停。停到一半断了，拉起来的时候要知道谁正在退出。
         record["stopping"][name] = time.time()
         note(folder, record)
         service(site, name, False)
     note(folder, record, stopping={})
-
-
-@contextlib.contextmanager
-def uninterrupted():
-    kept = {number: signal.signal(number, lambda *_: None) for number in INTERRUPTS}
-    try:
-        yield
-    finally:
-        for number, handler in kept.items():
-            signal.signal(number, handler)
 
 
 def look(site):
@@ -244,12 +286,12 @@ def wait_for(site, commit, seconds, devices=(), feishu=False):
     while True:
         now, problem = shortfall(site, commit, devices, feishu)
         if not problem:
-            time.sleep(2)  # 隔两秒再看一次，排除刚起来就退出
+            pause(2)  # 隔两秒再看一次，排除刚起来就退出
             now, problem = shortfall(site, commit, devices, feishu)
             if not problem:
                 return now
         require(time.monotonic() < deadline, f"等了 {round(seconds)} 秒，{problem}")
-        time.sleep(0.5)
+        pause(0.5)
 
 
 def leaving(record, started):
@@ -266,14 +308,16 @@ def bring_back(site, record, seconds, started, why):
     try:
         for name in site.services:
             same_home(site, name)
-        running, deadline, good = commit_of(site.program), time.monotonic() + seconds, None
+        running, deadline, good = "", time.monotonic() + seconds, None
         while True:
             # 正在退出的服务，名字还在，launchd 不会再启动它。所以边等边看，名字没了就启动，稳住两秒才算站好。
+            # 先启动再问版本：问不出来也不耽误站起来，下一轮再问。
             try:
                 start_all(site, started)
+                running = running or commit_of(site.program)
                 problem = shortfall(site, running, site.devices, record.get("feishu"))[1]
-            except Stop as error:
-                problem = str(error)
+            except (Stop, *NO_ANSWER) as error:
+                problem = str(error) or type(error).__name__
             if problem:
                 good = None
                 require(time.monotonic() < deadline, problem)
@@ -281,7 +325,7 @@ def bring_back(site, record, seconds, started, why):
                 good = time.monotonic()
             elif time.monotonic() > good + 2 and not leaving(record, started):
                 break
-            time.sleep(0.5)
+            pause(0.5)
     except Exception as error:
         return False, f"正式站还没有完全恢复：{error or type(error).__name__}。\n{log_tail(site)}".rstrip()
     if not started:
@@ -304,7 +348,7 @@ def outside_station(site):
     """从正式站自己的对话里发起时，停设备服务会把这个脚本一起停掉，正式站就停在半路。"""
     pid = os.getppid()
     while pid > 1:
-        found = subprocess.run(["ps", "-ww", "-o", "ppid=,args=", "-p", str(pid)], stdout=subprocess.PIPE, text=True).stdout.split(None, 1)
+        found = finish(["ps", "-ww", "-o", "ppid=,args=", "-p", pid]).stdout.split(None, 1)
         if len(found) != 2:
             return
         require(not found[1].startswith(f"{site.program} "), "不能从正式站自己的对话里运行：停服务时会把这个脚本一起停掉。请在别处的终端里运行")
@@ -342,6 +386,8 @@ def on_github(evidence, commit):
         found = ci_result.latest(commit)
     except ci_result.Unknown as error:
         return False, f"GitHub 上查不到：{error}"
+    finally:
+        checkpoint()  # gh 被同一个信号打死时，它说的不算
     both = "本机的 Linux 容器里却通过了，两边不一致，先查清原因。" if in_container(evidence, commit)[0] == "passed" else ""
     require(not ci_result.failed(found), found and f"{ci_result.verdict(commit, found)}\n{both}这个提交不能换，加什么开关都一样。修好后换新的提交；确认是 GitHub 那边出了岔子，就在 GitHub 上重跑到通过。")
     if found and found["status"] == "completed":
@@ -361,6 +407,9 @@ def on_linux(evidence, commit):
 
 def seen_on_github(commit):
     """换完以后：看到通过才算发布完。"""
+    checkpoint()
+    for number in INTERRUPTS:  # 往后没有要收尾的，按了就直接退
+        signal.signal(number, signal.SIG_DFL)
     say("在等 GitHub 上的检查跑完。正式站已经换好，这时中断不影响它。")
     try:
         found = ci_result.wait(commit)
@@ -418,7 +467,7 @@ def try_serving(program, commit, env):
     log = Path(env["HOME"]) / "serve.log"
     started = time.monotonic()
     with open(log, "w") as out:
-        hub = subprocess.Popen([str(program), "hub", "serve", "--addr", "127.0.0.1:0", "--local-node=false"], env=env, stdout=out, stderr=out)
+        hub = subprocess.Popen([str(program), "hub", "serve", "--addr", "127.0.0.1:0", "--local-node=false"], env=env, start_new_session=True, stdout=out, stderr=out)
     try:
         while True:
             address = re.search(r"listening on (http://127\.0\.0\.1:\d+)", log.read_text())
@@ -426,7 +475,7 @@ def try_serving(program, commit, env):
                 break
             require(hub.poll() is None, f"启动就退出了：{log.read_text().strip()[-600:]}")
             require(time.monotonic() - started < 600, "10 分钟还没启动好")
-            time.sleep(0.05)
+            pause(0.05)
         require(fetch(address[1], "/api/v1/status")["version"]["commit"] == commit, "运行的提交号不对")
         return round(time.monotonic() - started, 1)
     finally:
@@ -482,7 +531,7 @@ def check(site, evidence, last, keep, interrupt, without_linux):
     if digest(program) == digest(site.program) and not (broken and shortfall(site, commit, site.devices, last.get("feishu"))[1]):
         say(f"正式站已经是 {commit[:8]}，不用换。")
         return None
-    ancestor = subprocess.run(["git", "-C", str(REPO), "merge-base", "--is-ancestor", installed, commit], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    ancestor = finish(["git", "-C", REPO, "merge-base", "--is-ancestor", installed, commit])
     require(ancestor.returncode == 0, f"候选提交 {commit[:8]} 不包含正式站现在的提交 {installed[:8]}，换过去会丢掉已经上线的改动")
     proven, linux = on_linux(evidence, commit)
     if not proven and without_linux:
@@ -578,6 +627,7 @@ def switch(site, folder, record):
             original = folder / "original"
             original.mkdir()
             for name in DATABASE:
+                checkpoint()
                 if (site.home / name).exists():
                     place(site.home / name, original / name)
             layout(original / "alex.db")
@@ -589,16 +639,15 @@ def switch(site, folder, record):
     except BaseException as error:
         # 哪怕换到一半，也先让站点带着手上的程序起来，别停在那里等人。
         # 再按一次 Ctrl-C、磁盘写满记不了账，都不能挡在它前面。
-        for number in INTERRUPTS:
-            signal.signal(number, lambda *_: None)
-        reason = str(error) or type(error).__name__
-        # 新版已经等足时间还起不来的，不再多等一轮。
-        left = limit if ends is None else max(0, ends - time.monotonic())
-        back, tells = bring_back(site, record, left, started, f"{reason}。先让正式站起来")
-        with contextlib.suppress(OSError):
-            # 还没全部启动过、站也没起来的，仍然算断在半路，下次运行再去拉。
-            note(folder, record, phase="switching" if ends is None and not back else "failed", reason=reason, finished_at=clock())
-        what, advice = ("换到一半断了", "再运行一次同一条命令就会接着换完。") if isinstance(error, (SystemExit, KeyboardInterrupt)) else ("没有换成", "查清原因、修好并跑过回归后，再运行一次 apply，正式站停着也能换。")
+        with uninterrupted():
+            reason = str(error) or type(error).__name__
+            # 新版已经等足时间还起不来的，不再多等一轮。
+            left = limit if ends is None else max(0, ends - time.monotonic())
+            back, tells = bring_back(site, record, left, started, f"{reason}。先让正式站起来")
+            with contextlib.suppress(OSError):
+                # 还没全部启动过、站也没起来的，仍然算断在半路，下次运行再去拉。
+                note(folder, record, phase="switching" if ends is None and not back else "failed", reason=reason, finished_at=clock())
+        what, advice = ("换到一半断了", "再运行一次同一条命令就会接着换完。") if isinstance(error, SystemExit) else ("没有换成", "查清原因、修好并跑过回归后，再运行一次 apply，正式站停着也能换。")
         kept = f"\n切换前的数据库在 {folder / 'original'}，只在新版写坏数据时用。" if (folder / "original/alex.db").exists() else ""
         raise Stop(f"{what}：{reason}。{'' if back else '没有退回旧版。' if placed else '新程序还没放上去。'}{tells}\n{advice}{kept}")
     note(folder, record, phase="done", finished_at=clock())
@@ -627,10 +676,7 @@ def update_device(site, device, program, commit, interrupt):
     def over(command, *rest, seconds):
         # 对方合上盖子时连接不会断，只是再也没有回音。
         options = [part for one in ("BatchMode=yes", "ConnectTimeout=8", "ServerAliveInterval=5", "ServerAliveCountMax=3") for part in ("-o", one)]
-        try:
-            done = subprocess.run([command, *options, *rest], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=seconds)
-        except subprocess.TimeoutExpired:
-            raise Stop(f"{seconds} 秒没有回音，可能休眠了")
+        done = finish([command, *options, *rest], seconds)
         require(done.returncode == 0, done.stdout.strip()[-300:] or "SSH 连不上")
         return done.stdout.strip()
 
@@ -649,7 +695,7 @@ def update_device(site, device, program, commit, interrupt):
     deadline = time.monotonic() + 60
     while look(site).programs.get(name) != commit:
         require(time.monotonic() < deadline, "换完 60 秒还没有带着新版连回来")
-        time.sleep(0.5)
+        pause(0.5)
     return True
 
 
@@ -676,9 +722,6 @@ def main():
     parser.add_argument("action", nargs="?", choices=("check", "apply"), default="check")
     args = parser.parse_args()
     os.umask(0o077)
-
-    def interrupted(number, _):
-        raise SystemExit(f"收到信号 {number}")
 
     for number in INTERRUPTS:
         signal.signal(number, interrupted)
