@@ -224,7 +224,7 @@ func halfOfTheLast(ctx context.Context, h *Hub, now domain.Session) (string, err
 	if note == "" {
 		return "", nil
 	}
-	return note, expectAgain(ctx, h, now.ID, list[i].ID, s)
+	return note, expectAgain(ctx, h, now.ID, list[i].ID)
 }
 
 // movedAway names what the owner put into another conversation since the executor

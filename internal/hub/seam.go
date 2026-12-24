@@ -3,9 +3,7 @@ package hub
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
-	"regexp"
 	"slices"
 	"strings"
 	"unicode"
@@ -19,191 +17,124 @@ const (
 	// A table or a piece of code is written again as a whole up to this many
 	// characters, which takes some fifteen seconds. A longer one goes on under its head.
 	wholeBlock = 800
-	// And a paragraph up to this many. In a longer one it is the sentence.
-	wholeLine = 300
-	// By so much of a line it is recognized. A line with less in it is not enough.
-	knownBy, tooLittle = 24, 4
-	mendEvery          = 8 // pieces of an answer
+	mendEvery  = 8 // pieces of an answer
 )
+
+// block is what a text ends in: a table or code, which has a frame, or else a list
+// or a paragraph. All of it are places in the text.
+type block struct {
+	top, last int    // where it begins, and its last line
+	frame     int    // lines at the top that say what it is: the fence, or the head of a table and what is under that
+	mark      string // ends it, if it is code
+}
+
+func lastBlock(text string) (b block, over bool) {
+	lines := strings.SplitAfter(text, "\n")
+	last := len(lines) - 1
+	begins := func(line, with string) bool { return strings.IndexAny(strings.TrimSpace(line), with) == 0 }
+	top := last
+	for i, line := range lines {
+		row := strings.TrimSpace(line)
+		tick := row[:len(row)-len(strings.TrimLeft(row, "`~"))]
+		if b.mark == "" && len(tick) >= 3 {
+			top, b.frame, b.mark = i, 1, tick
+		} else if b.mark != "" && row == tick && strings.HasPrefix(row, b.mark) {
+			top, b.frame, b.mark, over = last, 0, "", i == last
+		}
+	}
+	switch {
+	case b.mark != "" || over:
+	case begins(lines[last], "|"):
+		for b.frame = 2; top > 0 && begins(lines[top-1], "|"); top-- {
+		}
+	default:
+		for top > 0 && strings.TrimSpace(lines[top-1]) != "" {
+			top--
+		}
+		top += max(0, slices.IndexFunc(lines[top:], func(l string) bool { return begins(l, "-*+0123456789") })) // what leads up to a list is not in it
+	}
+	at := func(i int) int { return len(strings.Join(lines[:i], "")) }
+	b.top, b.last = at(top), at(last)
+	return b, over
+}
 
 // seam is where half an answer and the rest of it meet. Its writer begins again
 // with the line it was cut off in, or the table or code around that: the rest
 // stands in a message of its own, where half a line cannot be read and a row
 // without its head is no table. What it has written again goes above.
 type seam struct {
-	Message domain.MessageID `json:"message"`
-	Keep    string           `json:"keep"`            // stays above
-	Close   string           `json:"close,omitempty"` // ends the code block that Keep leaves open
-	Again   string           `json:"again"`           // is to be written again
-	Block   bool             `json:"block,omitempty"` // which is a table or code from its beginning
+	Keep  string // stays above
+	Again string // is to be written again
+	Block bool   // which is a table or code from its beginning
 }
-
-var tableRule = regexp.MustCompile(`^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$`)
 
 func seamOf(text string) seam {
 	text = strings.TrimRightFunc(text, unicode.IsSpace)
-	lines := strings.SplitAfter(text, "\n")
-	at := func(i int) int { return len(strings.Join(lines[:i], "")) }
-	last, fence, mark, head := len(lines)-1, -1, "", -1
-	for i, line := range lines {
-		row := strings.TrimSpace(line)
-		tick := row[:len(row)-len(strings.TrimLeft(row, "`~"))]
-		switch {
-		case fence >= 0:
-			if len(tick) >= len(mark) && tick == row && strings.HasPrefix(row, mark) {
-				if fence = -1; i == last {
-					return seam{Keep: text}
-				}
-			}
-		case len(tick) >= 3:
-			fence, mark = i, tick
-		case !strings.Contains(row, "|"):
-			head = -1
-		case head < 0 && i > 0 && strings.Contains(lines[i-1], "|") && tableRule.MatchString(row):
-			head = i - 1
-		}
+	b, over := lastBlock(text)
+	if over {
+		return seam{Keep: text}
 	}
-	from, before := last, ""
-	switch size := func(i int) int { return utf8.RuneCountInString(text[at(i):]) }; {
-	case fence >= 0 && size(fence) <= wholeBlock:
-		from = fence
-	case fence >= 0:
-		from = max(fence+1, enough(lines, last))
-		before = lines[fence]
-	case head >= 0 && (size(head) <= wholeBlock || last <= head+1):
-		from = head
-	case head >= 0:
-		before = lines[head] + lines[head+1]
-	case strings.HasPrefix(strings.TrimSpace(lines[last]), "|"): // a table that has not got to its first row
-		for from > 0 && strings.HasPrefix(strings.TrimSpace(lines[from-1]), "|") {
-			from--
-		}
-	default:
-		from = enough(lines, last)
+	rows := strings.SplitAfter(text[b.top:], "\n")
+	if b.frame > 0 && (len(rows) <= b.frame || utf8.RuneCountInString(text[b.top:]) <= wholeBlock) {
+		return seam{Keep: text[:b.top], Again: text[b.top:], Block: b.top < b.last}
 	}
-	cut := at(from)
-	if fence < 0 && head < 0 && from == last && utf8.RuneCountInString(lines[from]) > wholeLine {
-		cut += sentence(lines[from])
-	}
-	s := seam{Keep: text[:cut], Again: before + text[cut:], Block: from < last && (from == fence || from == head)}
-	if fence >= 0 && from > fence {
-		s.Close = mark
-	}
-	return s
+	return seam{Keep: text[:b.last], Again: strings.Join(rows[:b.frame], "") + text[b.last:]}
 }
 
-// enough is the last line, or one before it in the same paragraph if there is too
-// little in that to know it by.
-func enough(lines []string, last int) int {
-	for i := last; i >= 0 && strings.TrimSpace(lines[i]) != ""; i-- {
-		if letters(lines[i]) >= tooLittle {
-			return i
+// solid is the lines of a text without what a writer may set some other way the next time.
+func solid(text string) []string {
+	var rows []string
+	for line := range strings.Lines(text) {
+		if row := strings.Join(strings.Fields(line), ""); row != "" {
+			rows = append(rows, strings.ReplaceAll(row, "*", ""))
 		}
 	}
-	return last
+	return rows
 }
 
-// sentence is where the last one of a paragraph begins that has enough in it.
-func sentence(line string) int {
-	end := len(line)
-	for end > 0 {
-		at := strings.LastIndexAny(line[:end], "。！？!?")
-		if at < 0 {
-			return 0
-		}
-		_, size := utf8.DecodeRuneInString(line[at:])
-		rest := line[at+size:]
-		begin := len(line) - len(strings.TrimLeft(rest, " 」』”’）)*"))
-		if letters(line[begin:]) >= tooLittle {
-			return begin
-		}
-		end = at
+// mended is what stays of half an answer now that text is there below it. The first
+// line of that decides. If it is the one that broke off, only that goes. If it is the
+// first of the table, the code or the list, all of it goes, once all of it stands there
+// again. If it is neither or could be both, nothing does: better twice than not at all.
+func mended(half, text string, whole bool) (string, bool) {
+	half = strings.TrimRightFunc(half, unicode.IsSpace)
+	b, over := lastBlock(half)
+	old, now := solid(half[b.top:]), solid(text)
+	if over || len(old) == 0 {
+		return "", false
 	}
-	return 0
-}
-
-func letters(s string) (n int) {
-	for _, r := range s {
-		if unicode.IsLetter(r) || unicode.IsDigit(r) {
-			n++
-		}
+	for b.frame > 0 && len(now) > 0 && !strings.HasPrefix(now[0], old[0]) {
+		now = now[1:] // a word before the table or the code
 	}
-	return n
-}
-
-// solid is a line without what a writer may set some other way the next time.
-func solid(s string) string { return strings.ReplaceAll(strings.Join(strings.Fields(s), ""), "*", "") }
-
-func knownAs(line string) string {
-	known := []rune(solid(line))
-	return string(known[:min(len(known), knownBy)])
-}
-
-// stays tells how much of what was cut off is to stay above, and what ends the code
-// block that leaves open. Only lines go that stand in text once more, in their order
-// and up to the one that broke off: asked for the whole table, a model may as well go
-// on with the row it was in, and then the rows before that are nowhere else. While
-// the rest is still being written there has to be as much of it as goes.
-func (s seam) stays(text, cut string, whole bool) (string, string, bool) {
-	old, now := strings.SplitAfter(cut, "\n"), strings.Split(text, "\n")
-	from, at := len(old), len(now)
-	find := func(known string) bool {
-		for i := at - 1; i >= 0; i-- {
-			if strings.HasPrefix(solid(now[i]), known) {
-				at = i
-				return true
-			}
-		}
-		return false
+	first, broken := min(b.frame, len(old)-1), old[len(old)-1]
+	if len(now) <= first {
+		return "", false
 	}
-	for i, line := range slices.Backward(old) {
-		if letters(line) < tooLittle {
-			continue
-		}
-		if !find(knownAs(line)) {
-			break
-		}
-		from = i
+	switch again, goesOn := now[first] == old[first], strings.HasPrefix(now[first], broken); {
+	case goesOn && first == len(old)-1, again && !goesOn && strings.HasPrefix(strings.Join(now, "\n"), strings.Join(old, "\n")):
+		return strings.TrimSpace(half[:b.top]), true
+	case again || !goesOn || !whole && len(now) == first+1:
+		return "", false
 	}
-	if from == len(old) {
-		return "", "", false
-	}
-	for from > 0 && letters(strings.Join(old[:from], "")) < tooLittle {
-		from-- // no more than the frame of it is left
-	}
-	if !whole && len(solid(strings.Join(now[at:], ""))) < len(solid(strings.Join(old[from:], ""))) {
-		return "", "", false
-	}
-	end := s.Close
-	if row := strings.TrimSpace(old[0]); from > 0 && s.Block && (strings.HasPrefix(row, "```") || strings.HasPrefix(row, "~~~")) {
-		end = row[:len(row)-len(strings.TrimLeft(row, row[:1]))]
-	}
-	return strings.Join(old[:from], ""), end, true
+	return strings.TrimSpace(strings.TrimSpace(half[:b.last]) + "\n" + b.mark), true
 }
 
 // expectAgain notes that the rest of a message is about to be written.
-func expectAgain(ctx context.Context, h *Hub, sid domain.SessionID, half domain.MessageID, s seam) error {
-	if s.Again == "" {
-		return nil
-	}
-	s.Message = half
-	raw, _ := json.Marshal(s)
-	return h.store.SetSystemState(ctx, seamKey+string(sid), string(raw))
+func expectAgain(ctx context.Context, h *Hub, sid domain.SessionID, half domain.MessageID) error {
+	return h.store.SetSystemState(ctx, seamKey+string(sid), string(half))
 }
 
 // mend takes from half an answer what has been written again below it, as soon as
-// that can be told. Whoever goes on some other way leaves all of it there. in is the
-// message with the text, if there is one by now.
+// that can be told. in is the message with the text, if there is one by now.
 func mend(ctx context.Context, h *Hub, th domain.ThreadID, sid domain.SessionID, in domain.MessageID, text string, whole bool) error {
-	raw, err := h.store.GetSystemState(ctx, seamKey+string(sid))
+	half, err := h.store.GetSystemState(ctx, seamKey+string(sid))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
-	var s seam
-	if err != nil || json.Unmarshal([]byte(raw), &s) != nil || s.Message == in {
+	if err != nil || half == string(in) {
 		return err
 	}
-	done, err := h.store.MendHalf(ctx, seamKey+string(sid), s.Message, s.Keep, func(cut string) (string, string, bool) { return s.stays(text, cut, whole) })
+	done, err := h.store.MendHalf(ctx, seamKey+string(sid), domain.MessageID(half), func(half string) (string, bool) { return mended(half, text, whole) })
 	if done {
 		h.bus.Publish("thread.updated", map[string]any{"thread_id": th})
 	}

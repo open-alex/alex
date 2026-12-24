@@ -4,15 +4,14 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"strings"
 
 	"github.com/open-alex/alex/internal/domain"
 )
 
-// MendHalf leaves of half an answer keep and what stays of the rest, with what has
-// to end it, once stays can tell. A message that is left with nothing goes, unless
-// there are steps in it. key is where the wait for that is kept.
-func (s *Store) MendHalf(ctx context.Context, key string, id domain.MessageID, keep string, stays func(cut string) (more, end string, ok bool)) (bool, error) {
+// MendHalf leaves of half an answer what stays of it, once that can be told. A
+// message that is left with nothing goes, unless there are steps in it. key is where
+// the wait for that is kept.
+func (s *Store) MendHalf(ctx context.Context, key string, id domain.MessageID, stays func(half string) (string, bool)) (bool, error) {
 	tx, err := s.writer.BeginTx(ctx, nil)
 	if err != nil {
 		return false, err
@@ -28,27 +27,20 @@ func (s *Store) MendHalf(ctx context.Context, key string, id domain.MessageID, k
 	if err != nil {
 		return false, err
 	}
-	cut, same := strings.CutPrefix(content, keep)
-	if same {
-		more, end, ok := stays(cut)
-		if !ok {
-			return false, nil
-		}
-		content = strings.TrimSpace(keep + more)
-		if end != "" && content != "" {
-			content += "\n" + end
-		}
-		if content == "" && !holds {
-			_, err = tx.ExecContext(ctx, `DELETE FROM messages WHERE id=?`, id)
-		} else if _, err = tx.ExecContext(ctx, `UPDATE messages SET content=?,unfinished=0,token_estimate=? WHERE id=?`, content, domain.EstimateTokens(content), id); err == nil {
-			_, err = tx.ExecContext(ctx, `UPDATE messages_fts SET content=? WHERE message_id=?`, content, id)
-		}
-		if err != nil {
-			return false, err
-		}
+	content, ok := stays(content)
+	if !ok {
+		return false, nil
+	}
+	if content == "" && !holds {
+		_, err = tx.ExecContext(ctx, `DELETE FROM messages WHERE id=?`, id)
+	} else if _, err = tx.ExecContext(ctx, `UPDATE messages SET content=?,unfinished=0,token_estimate=? WHERE id=?`, content, domain.EstimateTokens(content), id); err == nil {
+		_, err = tx.ExecContext(ctx, `UPDATE messages_fts SET content=? WHERE message_id=?`, content, id)
+	}
+	if err != nil {
+		return false, err
 	}
 	if _, err = tx.ExecContext(ctx, `DELETE FROM system_state WHERE key=?`, key); err != nil {
 		return false, err
 	}
-	return same, tx.Commit()
+	return true, tx.Commit()
 }

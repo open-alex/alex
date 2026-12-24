@@ -298,7 +298,7 @@ func addToTurn(ctx context.Context, h *Hub, req SendRequest, chat domain.ChatID,
 	broken := seamOf(strings.TrimSpace(d.Text))
 	if said := halfWritten(broken, "你正在写的回答到这里停下了，先回应本人刚说的。原来那篇要是还得写，"); said != "" {
 		words += "\n\n" + said
-		if err := expectAgain(ctx, h, sess.ID, domain.MessageID("msg_"+strings.TrimPrefix(d.ID, "part_")), broken); err != nil {
+		if err := expectAgain(ctx, h, sess.ID, domain.MessageID("msg_"+strings.TrimPrefix(d.ID, "part_"))); err != nil {
 			return SendResult{}, err
 		}
 	}
