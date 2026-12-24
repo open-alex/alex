@@ -36,7 +36,8 @@ func TestPiNativeLoopback(t *testing.T) {
 	if bin == "" {
 		t.Skip("pi not installed")
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	// It takes two seconds, and many times that while every package is tested at once.
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 	home := t.TempDir()
 	dir := filepath.Join(home, ".pi", "agent")
@@ -76,7 +77,7 @@ func TestPiNativeLoopback(t *testing.T) {
 		for !done {
 			select {
 			case <-ctx.Done():
-				t.Fatal(ctx.Err())
+				t.Fatalf("%v at %q: ref=%q delta=%q messages=%d", ctx.Err(), prompt, ref, delta, messages)
 			case event := <-a.Events():
 				switch event.Kind {
 				case "started":
