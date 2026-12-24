@@ -2,7 +2,8 @@ package hub
 
 import (
 	"context"
-
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
@@ -98,23 +99,39 @@ func giveUp(ctx context.Context, h *Hub, sess domain.Session, d store.Delivery, 
 	}
 	done := h.reconcileSingleOrphan(ctx, sess, reason)
 	_ = h.store.SettleDelivery(ctx, d.Item.ID, sess.ID, "needs_review")
+	if c, err := h.store.Control(ctx, d.Item.MissionID); err == nil && c.Reminder {
+		settleReminder(ctx, h, d.Item.MissionID, c) // or it would keep the owner from talking
+	}
 	return done
 }
 
 func (h *Hub) reconcileSingleOrphan(ctx context.Context, sess domain.Session, reason string) bool {
-	content := say.T("设备重新连上时，这一轮已经中断，不在它上面跑了，做到哪了还不清楚。核对后可以接着说。")
+	content := say.T("设备重新连上时，这一轮已经中断，不在它上面跑了。")
 	switch reason {
 	case orphanUnsaved:
 		content = say.T("这一轮在设备上已经结束，但它的收尾没能存下来，所以结果标成未确认。核对后可以接着说。")
 	case orphanLost:
 		content = say.T("设备一天没有回来，不再等它了，还不知道这一轮做到哪了。可以接着说，或者换一台设备做。它回来后要是有结果，会补在这里。")
 	}
+	// Once the turn reads as over, a Feishu card may be closed with what is there.
+	th, err := h.store.GetThread(ctx, sess.ThreadID)
+	if err == nil {
+		if err := keepDraft(ctx, h, th, sess, true, ""); err != nil {
+			deviceLog.Printf("the last words of %s are not kept yet: %v", sess.ID, err)
+		}
+	}
+	void := voidUnasked
+	if onlyWaits(ctx, h, sess) {
+		void = voidWaited
+	}
 	if err := h.store.UpdateSessionStatus(ctx, sess.ID, domain.SessionOutcomeUnknown, "", "", ""); err != nil {
 		return false
 	}
 	_, _ = h.store.FinalizeRunningToolRuns(ctx, sess.ID, "interrupted", h.now())
 	h.releaseWorkdir(sess.ID)
-	th, err := h.store.GetThread(ctx, sess.ThreadID)
+	h.mu.Lock()
+	delete(h.missionInFlight, sess.ID) // the next turn there is another one, and must not end in its name
+	h.mu.Unlock()
 	if err == nil {
 		_ = h.store.UpdateThreadState(ctx, sess.ID, domain.SlotReleased, "outcome_unknown")
 		for _, next := range h.slots.Complete(sess.NodeID, sess.ID) {
@@ -131,7 +148,7 @@ func (h *Hub) reconcileSingleOrphan(ctx context.Context, sess domain.Session, re
 		})
 		closeFeishuTurn(ctx, h, th.ID, sess.ID, "", say.T(feishuResultUnknown), say.T(feishuGroupResultUnknown))
 	}
-	retireApprovals(ctx, h, sess.ID, domain.SessionOutcomeUnknown)
+	voidApprovals(ctx, h, sess.ID, domain.SessionOutcomeUnknown, void)
 	h.bus.Publish("session.reconciled", map[string]any{
 		"session_id": sess.ID,
 		"thread_id":  sess.ThreadID,
@@ -140,4 +157,34 @@ func (h *Hub) reconcileSingleOrphan(ctx context.Context, sess domain.Session, re
 		"reason":     reason,
 	})
 	return true
+}
+
+// onlyWaits tells whether a turn that is still open does nothing but wait for a
+// yes, so that nothing is unsure about it if it breaks off now. A request does
+// not name its step, so a step that is not recognized counts as running.
+func onlyWaits(ctx context.Context, h *Hub, sess domain.Session) bool {
+	if sess.Status != domain.SessionWaitingApproval {
+		return false
+	}
+	list, err := h.store.SessionApprovals(ctx, sess.ID)
+	if err != nil {
+		return false
+	}
+	var asked []string
+	for _, a := range list {
+		switch {
+		case isToolAsk(a.ID):
+		case a.Status == domain.ApprovalApproved && !a.Heard:
+			return false
+		case a.Status == domain.ApprovalPending:
+			asked = append(asked, approvalStep(a)+" "+a.Payload)
+		}
+	}
+	steps, err := h.store.OpenToolRuns(ctx, sess.ID)
+	return err == nil && len(asked) > 0 && !slices.ContainsFunc(steps, func(s domain.ToolRun) bool {
+		what := []rune(strings.Join(strings.Fields(s.Target), " "))
+		return s.Kind != "thinking" && (len(what) == 0 || !slices.ContainsFunc(asked, func(step string) bool {
+			return strings.Contains(step, string(what[:min(80, len(what))]))
+		}))
+	})
 }

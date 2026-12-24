@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -36,6 +37,8 @@ type decider struct {
 	wards []map[string]string // the devices and projects it was asked about
 	order string              // whether a sentence is an order to stop, asked beside the choice
 	seen  []string            // what it was shown for that
+	back  []map[string]string // the conversations from further back it was asked about
+	sure  float64             // of what where says, 0.9 if not set
 }
 
 func newDecider(t *testing.T) *decider {
@@ -61,9 +64,12 @@ func newDecider(t *testing.T) *decider {
 			d.mu.Lock()
 			defer d.mu.Unlock()
 			for name, one := range q.Questions {
-				if name == decide.Device || name == decide.Project {
+				switch name {
+				case decide.Device, decide.Project:
 					d.wards = append(d.wards, one.Criteria)
-				} else {
+				case "earlier":
+					d.back = append(d.back, one.Criteria)
+				default:
 					d.seen = append(d.seen, q.State)
 				}
 			}
@@ -84,8 +90,8 @@ func newDecider(t *testing.T) *decider {
 						}
 					}
 				}
-				sure := 0.9
-				if d.order != "" && name != decide.Device && name != decide.Project {
+				sure := cmp.Or(d.sure, 0.9)
+				if d.order != "" && name == "order" {
 					choice, sure = d.order, 0.99
 				}
 				answers[name] = map[string]any{"choice": choice, "confidence": sure, "probabilities": map[string]float64{choice: sure}}
@@ -654,7 +660,7 @@ func TestClassifierMayStopOnlyAfterItsTrial(t *testing.T) {
 	asks := func(why string) {
 		t.Helper()
 		res := stop()
-		if res.Asking == nil || res.Asking.Options[0].Choice != decide.Stop+"_"+string(work) {
+		if res.Asking == nil || res.Asking.Options[0].Choice != decide.Stop+"_"+string(work) || !strings.Contains(res.StatusText, "存下并试一下") {
 			t.Fatalf("%s: %+v", why, res)
 		}
 		if live, _ := h.store.LiveTurns(t.Context(), work); len(live) != 1 {
@@ -853,6 +859,116 @@ func TestUnsureClassifierAsksTheOwner(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A question can wait for hours. It does not go on offering to stop what has
+// ended meanwhile, nor what began since.
+func TestAQuestionOffersOnlyStopsThatAreLeft(t *testing.T) {
+	for name, via := range map[string]func(*http.Request){"本机": viaLocal, "域名": viaDomain} {
+		t.Run(name, func(t *testing.T) {
+			h, mac := ownerDesk(t)
+			d := sorted(t, h)
+			var again domain.ThreadID
+			for _, title := range []string{"写周报", "核对发布清单", "整理值班手册"} {
+				again = chat(t, h, title, map[string]string{"harness": "cc"}).ThreadID
+			}
+			d.says(decide.Stop, "整理值班手册", 0.9)
+			if res := sayOnWeb(via)(t, h, "", "算了 都别弄了"); res.Asking == nil || strings.Contains(res.StatusText, "存下并试一下") {
+				t.Fatalf("%+v", res)
+			}
+			for i, want := range []string{
+				"停掉「整理值班手册」 停掉「核对发布清单」 停掉「写周报」 3 件全部停下 当成一件新的事",
+				"停掉「整理值班手册」 停掉「核对发布清单」 2 件全部停下 当成一件新的事",
+				"停掉「整理值班手册」 当成一件新的事",
+				"当成一件新的事",
+			} {
+				var labels []string
+				q := waitingOnPage(t, h, via)[0]
+				for _, o := range q.Options {
+					labels = append(labels, o.Label)
+				}
+				if got := strings.Join(labels, " "); got != want || strings.Contains(q.Text, "不用停了") != (i == 3) {
+					t.Fatalf("%d ended: %s\n%s", i, got, q.Text)
+				}
+				if i < 3 {
+					mac.answers(mac.dispatched(i+1), "好了")
+				}
+			}
+			tell(t, h, again, "再加一节交接", nil)
+			mac.dispatched(4)
+			if q := waitingOnPage(t, h, via)[0]; len(q.Options) != 1 || !strings.Contains(q.Text, "「整理值班手册」后来又在做别的") {
+				t.Fatalf("%+v", q)
+			}
+		})
+	}
+}
+
+// What was running can be more than what is listed, and can go on under another
+// number: with words said before the question, or after its device restarted.
+func TestAnOldQuestionStillStopsWhatItWasAbout(t *testing.T) {
+	ask := func(t *testing.T, titles ...string) (*Hub, *stopDevice, []domain.ThreadID, func() RouteQuestion) {
+		h, mac := ownerDesk(t)
+		d := sorted(t, h)
+		var ids []domain.ThreadID
+		for i, title := range titles {
+			ids = append(ids, chat(t, h, title, map[string]string{"harness": "cc"}).ThreadID)
+			first := mac.dispatched(i + 1)
+			mac.event(first.SessionID, protocol.EventSessionStarted, map[string]any{"command_id": first.CommandID, "cli_session_ref": "cli-1", "checkpoint_ready": true})
+		}
+		tell(t, h, ids[0], "再加一节数据", nil)
+		d.says(decide.Stop, titles[len(titles)-1], 0.9)
+		if res := sayOnWeb(viaDomain)(t, h, "", "算了 都别弄了"); res.Asking == nil {
+			t.Fatalf("%+v", res)
+		}
+		return h, mac, ids, func() RouteQuestion { return waitingOnPage(t, h, viaDomain)[0] }
+	}
+	reads := func(t *testing.T, q RouteQuestion, text, options string) {
+		t.Helper()
+		var labels []string
+		for _, o := range q.Options {
+			labels = append(labels, o.Label)
+		}
+		if got := strings.Join(labels, " "); got != options || !strings.Contains(q.Text, text) {
+			t.Fatalf("%s\n%s", q.Text, got)
+		}
+	}
+	stops := func(t *testing.T, h *Hub, q RouteQuestion, choice string, tid domain.ThreadID) {
+		t.Helper()
+		if code, body := pick(t, h, q.ID, choice, viaDomain); code != 200 || !strings.Contains(body, "写周报") {
+			t.Fatalf("%d %s", code, body)
+		}
+		live, err := h.store.LiveTurns(t.Context(), tid)
+		if err != nil || len(live) != 1 || live[0].Item.StopAt == nil {
+			t.Fatalf("%v %+v", err, live)
+		}
+	}
+	t.Run("not listed", func(t *testing.T) {
+		h, mac, ids, now := ask(t, "写周报", "核对发布清单", "整理值班手册", "跑全量备份")
+		reads(t, now(), "有 4 件在跑，这里只列了 3 件", "停掉「跑全量备份」 停掉「整理值班手册」 停掉「核对发布清单」 4 件全部停下 当成一件新的事")
+		mac.answers(mac.dispatched(4), "好了")
+		reads(t, now(), "有 3 件在跑，这里只列了 2 件", "停掉「整理值班手册」 停掉「核对发布清单」 3 件全部停下 当成一件新的事")
+		mac.answers(mac.dispatched(3), "好了")
+		mac.answers(mac.dispatched(2), "好了")
+		reads(t, now(), "现在都没有停，点一下", "停掉「写周报」 当成一件新的事")
+		stops(t, h, now(), decide.StopAll, ids[0])
+	})
+	t.Run("with words said before", func(t *testing.T) {
+		h, mac, ids, now := ask(t, "写周报")
+		mac.answers(mac.dispatched(1), "好了")
+		mac.dispatched(2)
+		reads(t, now(), "现在都没有停", "停掉「写周报」 接着说「写周报」 当成一件新的事")
+		stops(t, h, now(), decide.Stop+"_"+string(ids[0]), ids[0])
+	})
+	t.Run("after a restart", func(t *testing.T) {
+		h, mac, ids, now := ask(t, "写周报")
+		mac.drop()
+		mac.connect()
+		if mac.dispatched(2).PriorCommandID == "" {
+			t.Fatal("not taken up again")
+		}
+		reads(t, now(), "现在都没有停", "停掉「写周报」 接着说「写周报」 当成一件新的事")
+		stops(t, h, now(), decide.Stop+"_"+string(ids[0]), ids[0])
+	})
 }
 
 func TestOnlyTheOwnerPicks(t *testing.T) {

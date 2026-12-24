@@ -794,6 +794,9 @@ func runWorktreeCmd(ctx context.Context, cfg appConfig, args []string) error {
 		if err != nil {
 			return err
 		}
+		for i := range records {
+			records[i].Look(ctx)
+		}
 		if cfg.JSONOut {
 			if records == nil {
 				records = []node.WorktreeRecord{}

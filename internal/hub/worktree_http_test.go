@@ -104,9 +104,23 @@ func TestWorktreeHTTPContract(t *testing.T) {
 	}
 	RecordToolRun(sess.ID, ToolRunSummary{ID: "tr1", Tool: "read", Path: "f.txt", Status: "ok", DurationMS: 12})
 
+	// The conversation waits for this, so no Git runs. What is in its copy is
+	// what the next request asks for.
+	bin, ran := t.TempDir(), filepath.Join(t.TempDir(), "ran")
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\necho \"$@\" >> '"+ran+"'\nexec '"+git+"' \"$@\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 	extras := h.BuildThreadExtras(ctx, sess)
 	if len(extras.ToolRuns) != 1 {
 		t.Fatalf("unexpected BuildThreadExtras: %+v", extras)
+	}
+	if log, _ := os.ReadFile(ran); len(log) > 0 {
+		t.Errorf("the conversation waited for\n%s", log)
 	}
 
 	// GET worktree/diff returns committed diff even when working tree is clean!

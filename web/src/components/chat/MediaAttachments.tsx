@@ -38,7 +38,7 @@ export function formatBytes(bytes?: number): string {
 
 export interface PendingAttachment {
   localId: string;
-  file: File;
+  file: Pick<File, "name" | "type" | "size">;
   previewUrl?: string;
   assetId?: string;
   uploading: boolean;

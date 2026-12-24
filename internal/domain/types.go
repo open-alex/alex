@@ -458,6 +458,7 @@ type Message struct {
 	ExternalMsgID string
 	Recalled      bool
 	Truncated     bool
+	Unfinished    bool // the turn ended before the executor had said all of it
 	TranscriptRef string
 	TokenEstimate int
 	CreatedAt     time.Time
@@ -613,6 +614,7 @@ type UsageEvent struct {
 	CachedInputTokens int64
 	CacheWriteTokens  int64
 	OutputTokens      int64
+	ContextTokens     int64 // what the last call had to read, 0 if not known; the others are sums
 	CostUSD           float64
 	PrefixReused      bool
 	CreatedAt         time.Time

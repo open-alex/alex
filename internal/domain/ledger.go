@@ -12,11 +12,17 @@ import (
 const (
 	// MaxLedgerTokens is the hard token ceiling for injecting WorkingStateLedger into a session turn.
 	MaxLedgerTokens = 500
-	// MaxReportTokens is the hard token ceiling for bounded subtask reports written to DB/context.
+	// MaxReportTokens is the hard token ceiling for what a subtask reports to another model.
 	MaxReportTokens = 4000
 	// ReportHeadTokens and ReportTailTokens keep the beginning and end of large task outputs.
 	ReportHeadTokens = 800
 	ReportTailTokens = 800
+	// MaxMessageBytes is what one message may hold, about 170,000 Chinese characters. No
+	// model says that much in one go; it keeps a program that runs wild from filling the page.
+	MaxMessageBytes = 512 << 10
+	// MaxSpokenBytes is where Alex stops listening to a program that writes on and on. It
+	// fits into a frame between a device and the Hub.
+	MaxSpokenBytes = 4 << 20
 )
 
 // WorkingStateLedger captures compact, high-signal continuity state (MiniMax-inspired external ledger).

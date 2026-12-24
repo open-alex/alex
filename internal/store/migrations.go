@@ -386,6 +386,8 @@ func (s *Store) migrate(ctx context.Context) error {
 		{"sessions", "handoff_from_session_id", `ALTER TABLE sessions ADD COLUMN handoff_from_session_id TEXT NOT NULL DEFAULT ''`},
 		{"messages", "external_msg_id", `ALTER TABLE messages ADD COLUMN external_msg_id TEXT NOT NULL DEFAULT ''`},
 		{"messages", "recalled", `ALTER TABLE messages ADD COLUMN recalled INTEGER NOT NULL DEFAULT 0`},
+		{"messages", "unfinished", `ALTER TABLE messages ADD COLUMN unfinished INTEGER NOT NULL DEFAULT 0`},
+		{"usage_events", "context_tokens", `ALTER TABLE usage_events ADD COLUMN context_tokens INTEGER NOT NULL DEFAULT 0`},
 		{"triggers", "name", `ALTER TABLE triggers ADD COLUMN name TEXT NOT NULL DEFAULT ''`},
 		{"triggers", "prompt", `ALTER TABLE triggers ADD COLUMN prompt TEXT NOT NULL DEFAULT ''`},
 		{"triggers", "tier", `ALTER TABLE triggers ADD COLUMN tier TEXT NOT NULL DEFAULT ''`},
@@ -438,6 +440,9 @@ UPDATE approvals SET heard_at=resolved_at WHERE resolved_at IS NOT NULL AND NOT 
 		return err
 	}
 	if err := s.migrateV6(ctx); err != nil {
+		return err
+	}
+	if err := s.migrateDrafts(ctx); err != nil {
 		return err
 	}
 	// Bound manual profile previews to web messages in this workspace.

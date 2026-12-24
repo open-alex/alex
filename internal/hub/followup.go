@@ -168,7 +168,7 @@ func keepWords(ctx context.Context, h *Hub, req SendRequest, last domain.Session
 		return SendResult{}, err
 	}
 	req.modelPrompt = cmp.Or(req.modelPrompt, req.Prompt)
-	req.PermissionMode = cmp.Or(req.PermissionMode, last.PermissionMode)
+	req.PermissionMode = cmp.Or(req.PermissionMode, asLeft(ctx, h, last))
 	res := SendResult{ChatID: th.ChatID, ThreadID: th.ID, Held: true}
 	if req.Channel == "trigger" && slices.ContainsFunc(waiting, func(f store.Followup) bool { return alike(unpack(f), req) && f.Text == req.Prompt }) {
 		return res, nil // a schedule that comes round faster than its work gets done
@@ -288,6 +288,13 @@ func addToTurn(ctx context.Context, h *Hub, req SendRequest, chat domain.ChatID,
 			words += "\n\n" + extra
 		}
 	}
+	d, err := h.store.OpenDraft(ctx, sess.ThreadID, sess.ID)
+	if err != nil {
+		return SendResult{}, err
+	}
+	if said := halfWritten(d.Text, "你正在写的回答到这里停下了，先回应本人刚说的。原来那篇要是还得写，"); said != "" {
+		words += "\n\n" + said
+	}
 	f.Status = store.FollowupSending
 	if ok, err := h.store.MoveFollowup(ctx, f, store.FollowupHeld); err != nil || !ok {
 		return SendResult{}, cmp.Or(err, errNextTurn)
@@ -303,13 +310,14 @@ func addToTurn(ctx context.Context, h *Hub, req SendRequest, chat domain.ChatID,
 // Without an answer it stays "sending". Asked again under the same number, the
 // device says what became of it and does not take it in twice.
 func handOverWords(ctx context.Context, h *Hub, f store.Followup, sid domain.SessionID, node domain.NodeID, words string) store.Followup {
+	asked := time.Now().UTC() // the answer may be here before the device says that it took them in
 	err := h.nodes.SendSteer(ctx, node, protocol.SteerTurnParams{CommandID: f.ID, SessionID: sid, Prompt: words})
 	var refused *protocol.WireError
 	switch {
 	case err == nil:
 		req := unpack(f)
 		th, e := h.store.GetThread(ctx, f.ThreadID)
-		if _, e2 := sayWords(ctx, h, req, domain.Message{ChatID: th.ChatID, ThreadID: f.ThreadID, SenderType: "user", SenderID: req.Channel, Direction: "inbound", Content: f.Text, ExternalMsgID: f.Key}); cmp.Or(e, e2) != nil {
+		if _, e2 := sayWords(ctx, h, req, domain.Message{ChatID: th.ChatID, ThreadID: f.ThreadID, SenderType: "user", SenderID: req.Channel, Direction: "inbound", Content: f.Text, ExternalMsgID: f.Key, CreatedAt: asked}); cmp.Or(e, e2) != nil {
 			return f // asked about again
 		}
 		f.Status = store.FollowupSent
@@ -364,7 +372,7 @@ func sendHeld(ctx context.Context, h *Hub, tid domain.ThreadID) (SendResult, []s
 		}
 		return SendResult{}, nil
 	}
-	if !never && last.State != "done" && status != string(domain.SessionCompleted) {
+	if !never && (last.Item.StopAt != nil || last.State != "done" && status != string(domain.SessionCompleted) && !onlyWaited(ctx, h, last, status)) {
 		held = slices.DeleteFunc(held, func(f store.Followup) bool {
 			if f.Past == last.Item.ID {
 				return false
@@ -390,6 +398,21 @@ func sendHeld(ctx context.Context, h *Hub, tid domain.ThreadID) (SendResult, []s
 		held = held[n:]
 	}
 	return SendResult{}, nil
+}
+
+// onlyWaited tells whether a turn broke off while it did nothing but wait for a
+// yes. Nothing is unsure about it then, and what was said meanwhile was meant to
+// go on from there.
+func onlyWaited(ctx context.Context, h *Hub, last store.Delivery, status string) bool {
+	if status != string(domain.SessionOutcomeUnknown) {
+		return false
+	}
+	list, err := h.store.SessionApprovals(ctx, last.Item.SessionID)
+	if err != nil || len(list) == 0 {
+		return false
+	}
+	latest := slices.MaxFunc(list, func(a, b domain.Approval) int { return a.CreatedAt.Compare(b.CreatedAt) })
+	return latest.Resolver == voidWaited && !latest.CreatedAt.Before(last.Item.EnqueuedAt)
 }
 
 // sendTogether makes one turn of what was said one after the other.
@@ -507,8 +530,11 @@ func followupNote(ctx context.Context, h *Hub, f store.Followup, turns []store.D
 	case cur.StopAt != nil && f.Past == cur.ID:
 		return say.T("等它停下就发")
 	}
-	if sess, err := h.store.GetSession(ctx, cur.SessionID); err == nil && sess.Status == domain.SessionWaitingApproval && goesAlong(f, sess) {
-		return say.T("等它做完就发，点「拒绝」会一起带给它")
+	if sess, err := h.store.GetSession(ctx, cur.SessionID); err == nil && sess.Status == domain.SessionWaitingApproval {
+		if goesAlong(f, sess) {
+			return say.T("它在等你批准，请先点那张批准卡片，这句随后送到。点「拒绝」会一起带给它")
+		}
+		return say.T("它在等你批准，请先点那张批准卡片，这句随后送到")
 	}
 	return say.T("等它做完就发")
 }
@@ -679,12 +705,17 @@ func asFollowup(ctx context.Context, h *Hub, it store.MissionMailboxItem) (store
 func returnWords(ctx context.Context, h *Hub) error {
 	sessions, err := h.store.ReturnFollowups(ctx)
 	for _, sid := range sessions {
-		if s, e := h.store.GetSession(ctx, sid); e == nil && s.Status == domain.SessionStarting {
-			_ = h.store.UpdateSessionStatusOnly(ctx, sid, domain.SessionInterrupted)
-		}
-		_ = h.store.UpdateThreadState(ctx, sid, domain.SlotReleased, "completed")
+		letSessionGo(ctx, h, sid)
 	}
 	return err
+}
+
+// letSessionGo frees a session whose turn was taken back unsent.
+func letSessionGo(ctx context.Context, h *Hub, sid domain.SessionID) {
+	if s, e := h.store.GetSession(ctx, sid); e == nil && s.Status == domain.SessionStarting {
+		_ = h.store.UpdateSessionStatusOnly(ctx, sid, domain.SessionInterrupted)
+	}
+	_ = h.store.UpdateThreadState(ctx, sid, domain.SlotReleased, "completed")
 }
 
 // saidBefore finds out what became of a sentence that comes again under the
@@ -884,6 +915,24 @@ func drop(ctx context.Context, h *Hub, id string) error {
 	return err
 }
 
+// whereSaid is for a page that lost its connection while it was sending, and has
+// only the number of the sentence. The conversation is empty while Alex still
+// asks where the sentence belongs.
+func whereSaid(ctx context.Context, h *Hub, number string) (domain.ThreadID, error) {
+	if f, err := h.store.FollowupBy(ctx, "", number); err == nil && f.Status != store.FollowupDropped {
+		return f.ThreadID, nil
+	}
+	asked, err := h.store.WaitingRoutes(ctx)
+	if err == nil && slices.ContainsFunc(asked, func(log store.Route) bool { return log.Message == number && log.Picked == "" }) {
+		return "", nil
+	}
+	m, err := h.store.GetMessageByExternalID(ctx, number)
+	if err == nil && (m.Recalled || m.SenderType != "user") {
+		err = sql.ErrNoRows
+	}
+	return m.ThreadID, err
+}
+
 func followupHandlers(h *Hub, mux *http.ServeMux) {
 	answer := func(do func(context.Context, *Hub, string) error) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
@@ -894,6 +943,17 @@ func followupHandlers(h *Hub, mux *http.ServeMux) {
 			writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 		}
 	}
+	mux.HandleFunc("GET /api/v1/chat/said/{number}", func(w http.ResponseWriter, r *http.Request) {
+		number := r.PathValue("number")
+		ctx, release := once(r.Context(), h, number) // it may be on its way through right now
+		defer release()
+		tid, err := whereSaid(ctx, h, number)
+		if err != nil {
+			http.Error(w, "not received", http.StatusNotFound)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"thread_id": tid})
+	})
 	mux.HandleFunc("POST /api/v1/followups/{id}/resend", answer(resend))
 	mux.HandleFunc("DELETE /api/v1/followups/{id}", answer(drop))
 }

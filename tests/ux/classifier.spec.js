@@ -43,6 +43,8 @@ for (const width of [390, 1440]) {
     await sheet.getByRole("button", { name: "存下并试一下" }).click();
     await expect(sheet.getByText(/20 句对 \d+ 句 · 误停 0/)).toBeVisible();
     expect(service.asked).toHaveLength(20);
+    // 有几件事在做时说停一下，先问一遍是不是停，再单独问一遍停的是哪件，所以多一次。
+    expect(service.halts.map((one) => one.said)).toEqual(["停一下"]);
     expect(service.asked[0].key).toBe("Bearer k-only-once");
     await sheet.getByRole("switch", { name: /开启分类器/ }).click();
     await capture(page, "tried");
@@ -58,7 +60,8 @@ for (const width of [390, 1440]) {
     await capture(page, "after-reload");
     await page.keyboard.press("Escape");
     await page.goto("/");
-    await expect(page.locator("main").getByRole("link", { name: "my-local-model" })).toBeVisible();
+    await expect(page.locator('main a[href="/models"]').getByTitle("my-local-model")).toHaveText("已开启");
+    await expect(page.locator("main")).not.toContainText(/my-local-model|缓存/);
   });
 }
 
@@ -96,6 +99,8 @@ for (const entry of ["local", "domain"]) {
       await ask.getByRole("button", { name: "接着说「整理值班手册」" }).click();
       await expect(page).toHaveURL(work);
       await expect(reply(page, "再加一节交接")).toBeVisible();
+      await expect(page.locator("main").getByText("你指定的", { exact: true })).toBeVisible();
+      await expect(page.locator("main")).not.toContainText("放在这里");
       await page.goto("/");
       await expect(page.locator("[data-route-question]")).toHaveCount(0);
     });
@@ -136,10 +141,38 @@ for (const entry of ["local", "domain"]) {
       const work = page.url();
       await say(page, "停一下");
       await expect(banner(page)).toContainText("停的是「整理值班手册");
+      await expect(banner(page)).toContainText("已停止。");
+      await expect(banner(page)).toContainText("你说：停一下");
+      await expect(banner(page)).not.toContainText(/test-model|%/);
+      await expect(page.locator("main")).toContainText("现在没有要你批准的操作");
+      await expect(page.locator("main")).not.toContainText(/test-model|缓存|工具审批|Trigger/);
+      await expect(page.locator('main a[href="/models"]').getByTitle("test-model")).toHaveText("已开启");
       await capture(page, "stopped");
       await page.goto(work);
       await expect(button(page, "中断执行")).toHaveCount(0);
       await expect(page.locator("main").getByText("停一下", { exact: true })).toBeVisible();
+    });
+
+    test("隔了十条对话再说起以前那件，回到那条接着答", async ({ page, request }) => {
+      const said = "修空调那小说 女主给起个名";
+      service = await decider({}, undefined, {}, { [said]: "写个悬疑小说开头" });
+      await say(page, "写个悬疑小说开头，主角是修空调的");
+      await expect(reply(page, "写个悬疑小说开头，主角是修空调的")).toBeVisible();
+      const story = page.url();
+      const headers = { "X-Alex-Web": "1" };
+      for (let i = 1; i <= 10; i++) {
+        const sent = await request.post("/api/v1/chat/send", { headers, data: { prompt: `帮我查一下第 ${i} 件`, harness: "fake" } });
+        expect(sent.ok()).toBeTruthy();
+      }
+      await useDecider(request, service);
+      await say(page, said);
+      await expect(page).toHaveURL(story);
+      await expect(reply(page, said)).toBeVisible();
+      await capture(page, "back-to-an-old-one");
+      // 只是用了几个一样的字，仍是另一件事。
+      await say(page, "空调滤网多久洗一次");
+      await expect(reply(page, "空调滤网多久洗一次")).toBeVisible();
+      expect(page.url()).not.toBe(story);
     });
 
     test("开着在跑的对话说“停一下”就停下，说别的照常排着", async ({ page, request }) => {
@@ -148,7 +181,9 @@ for (const entry of ["local", "domain"]) {
       await say(page, "整理值班手册 [FAKE:SLOW]");
       await expect(button(page, "中断执行")).toBeVisible();
       const type = async (words) => {
+        await expect(box(page), "上一句还没送到时，框里还是它，回车不会再发").toHaveValue("");
         await box(page).fill(words);
+        await expect(button(page, "发送消息")).toBeEnabled(); // the one before is out
         await page.keyboard.press("Enter");
       };
       await type("再加一节交接");
@@ -188,7 +223,8 @@ for (const entry of ["local", "domain"]) {
       await say(page, "把日期补全");
       await expect(page).toHaveURL(wrong);
       await expect(reply(page, "把日期补全")).toBeVisible();
-      await expect(page.getByText("test-model 判断放在这里")).toBeVisible();
+      await expect(page.getByText("Alex 放在这里")).toHaveAttribute("title", "test-model 判断");
+      await expect(page.locator("main")).not.toContainText("test-model");
       await button(page, "改到别的对话").last().click();
       const menu = page.getByRole("dialog", { name: "这句话该去哪儿" });
       await expect(menu).toHaveCSS("opacity", "1");

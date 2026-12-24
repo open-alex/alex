@@ -407,8 +407,8 @@ func runSingleTask(ctx context.Context, ts TaskSpec, faults FaultInjection) (out
 		}
 
 	case "T17":
-		p1 := hub.FreezePrefix("s1", "sys", "style")
-		p2 := hub.FreezePrefix("s1", "sys", "style")
+		p1 := hub.FreezePrefix("s1", "sys", domain.Persona{StylePrompt: "style"})
+		p2 := hub.FreezePrefix("s1", "sys", domain.Persona{StylePrompt: "style"})
 		if faults.UnboundedLedgerAndDrift {
 			out.PrefixStable = false
 			out.FailureReason = "injected fault: prefix hash drifted between turns"

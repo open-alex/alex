@@ -54,7 +54,10 @@ type feishuLiveTurn struct {
 	immediate   bool
 	finished    bool
 	finalText   string
-	receipts    []string // what Alex did on request in this turn
+	draft       string           // the paragraph being written
+	revision    int              // how far of it is there
+	said        domain.MessageID // the last message in finalText
+	receipts    []string         // what Alex did on request in this turn
 	delivered   bool
 
 	ctx    context.Context
@@ -277,9 +280,11 @@ func (m *feishuLiveManager) carryOn(from domain.SessionID, res SendResult) {
 		return
 	}
 	joinTurn(t.ctx, m.hub, t.outboxID, res)
+	turn, _, _ := turnOf(t.ctx, m.hub, res.SessionID, true)
 	t.mu.Lock()
 	t.snap.SessionID, t.snap.NodeName, t.snap.Harness, t.snap.Model = string(res.SessionID), res.NodeName, string(res.Harness), res.Model
-	t.snap.Notice, t.snap.Markdown, t.finalText = strings.TrimSpace(res.Notice+"\n\n"+strings.Join(t.receipts, "\n\n")), "", ""
+	t.snap.Notice, t.finalText = strings.TrimSpace(res.Notice+"\n\n"+strings.Join(t.receipts, "\n\n")), wholeAnswer(t.ctx, m.hub, turn.ID, "")
+	t.snap.Markdown = t.finalText
 	t.mu.Unlock()
 	t.wake(true)
 }
@@ -598,8 +603,8 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 	} else {
 		m.reactions.SetState(bgCtx, t.client, target.OriginMessageID, FeishuReactionFailed)
 		fallback := finalText
-		if fallback == "" {
-			fallback = snap.ErrorMessage
+		if fallback == "" || snap.State == FeishuTurnStateFailed { // the new card has the answer from the conversation
+			fallback = cmp.Or(snap.ErrorMessage, fallback)
 		}
 		if fallback != "" {
 			_, _ = m.hub.store.PatchOutbox(bgCtx, outboxID, OutboxPayload{Text: fallback, Shown: feishuShown{State: snap.State}})
@@ -621,7 +626,8 @@ func cloneTurnSnapshot(s FeishuTurnCardSnapshot) FeishuTurnCardSnapshot {
 }
 
 // OnAssistantDelta appends streaming text to an active Feishu live turn (debounced 350ms).
-func (m *feishuLiveManager) OnAssistantDelta(_ domain.ThreadID, sessionID domain.SessionID, delta string) {
+// The page calls the same words one paragraph, so they share the draft ID.
+func (m *feishuLiveManager) OnAssistantDelta(sessionID domain.SessionID, draft string, revision int, delta string) {
 	if delta == "" {
 		return
 	}
@@ -630,6 +636,14 @@ func (m *feishuLiveManager) OnAssistantDelta(_ domain.ThreadID, sessionID domain
 		return
 	}
 	t.mu.Lock()
+	if t.draft == draft && revision <= t.revision {
+		t.mu.Unlock()
+		return
+	}
+	if t.draft != draft && t.snap.Markdown != "" {
+		t.snap.Markdown += "\n\n"
+	}
+	t.draft, t.revision = draft, revision
 	t.snap.Markdown += delta
 	t.mu.Unlock()
 	t.wake(false)
@@ -747,16 +761,20 @@ func (m *feishuLiveManager) OnUsageReported(_ domain.ThreadID, sessionID domain.
 }
 
 // OnAssistantMessage stores the authoritative final assistant reply text for an active Feishu live turn.
+// What was kept of the same turn before, when it broke off or the owner cut in, stays above it,
+// except for the half that the text has whole.
 // Returns true if owned by feishuLiveManager (caller MUST NOT attach to Outbox prematurely).
-func (m *feishuLiveManager) OnAssistantMessage(_ domain.ThreadID, sessionID domain.SessionID, text string) bool {
+func (m *feishuLiveManager) OnAssistantMessage(sessionID domain.SessionID, id domain.MessageID, text, half string) bool {
 	t := m.running(sessionID)
 	if t == nil {
 		return false
 	}
 	t.mu.Lock()
-	t.finalText = text
-	t.snap.Markdown = text
-	t.mu.Unlock()
+	defer t.mu.Unlock()
+	if t.said != id {
+		t.said, t.finalText = id, strings.TrimSpace(strings.TrimSuffix(t.finalText, half)+"\n\n"+text)
+		t.snap.Markdown = t.finalText
+	}
 	return true
 }
 
@@ -778,6 +796,9 @@ func (m *feishuLiveManager) OnSessionTerminal(ctx context.Context, _ domain.Thre
 	t.snap.State = state
 	switch {
 	case state == FeishuTurnStateCanceled:
+		if t.finalText == "" && t.snap.Markdown != "" { // what is said between steps is no answer
+			words += say.T("还没写出结果，上面是它边做边说的话。")
+		}
 		// Without them half an answer looks like a whole one.
 		if text := cmp.Or(strings.TrimSpace(t.finalText), strings.TrimSpace(t.snap.Markdown)); text != "" {
 			words = closeMarkdownFences(text) + "\n\n> " + words
@@ -883,7 +904,8 @@ func nodeLabel(ctx context.Context, h *Hub, id domain.NodeID) string {
 	return string(id)
 }
 
-// OnApprovalResolved shows the answer on the approval card and switches reaction back to OnIt when approved.
+// OnApprovalResolved shows the answer on the approval card and, once nothing else waits for the owner, the
+// work as in progress again: after a refusal it goes on another way.
 // The first answer stays, unless it was an approval that became void before the device heard of it.
 func (m *feishuLiveManager) OnApprovalResolved(ctx context.Context, apr domain.Approval, approved bool, via, resolver, note string, skipPatch bool) {
 	m.mu.Lock()
@@ -923,7 +945,7 @@ func (m *feishuLiveManager) OnApprovalResolved(ctx context.Context, apr domain.A
 	ref.busy = ref.busy || patch
 	ref.mu.Unlock()
 
-	react := approved && ref.originMessageID != ""
+	react := ref.originMessageID != ""
 	if ref.client == nil || !patch && !react {
 		return
 	}
