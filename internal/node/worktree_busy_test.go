@@ -473,9 +473,66 @@ func TestNothingIsSavedIntoWhatIsGoing(t *testing.T) {
 			saved <- os.WriteFile(filepath.Join(own.root, "late"), []byte("late"), 0o600) == nil
 		}()
 		err = discard(t.Context(), o.WorktreeRecord, itsGit, seen)
-		if <-saved && fileSize(filepath.Join(own.root, "late")) == 0 {
+		if <-saved && fileSize(filepath.Join(whereIs(own.root), "late")) == 0 {
 			t.Errorf("%d: what he saved is gone: %v", i, err)
 		}
+	}
+}
+
+// whereIs finds a directory that may have been left with its other name.
+func whereIs(dir string) string {
+	if gone, _ := filepath.Glob(dir + "-gone-*"); len(gone) > 0 {
+		return gone[0]
+	}
+	return dir
+}
+
+// A program that is in the directory saves there once it has been looked through
+// for the last time, and before it goes.
+func TestWhatIsSavedAtTheLastMomentIsLeft(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"late.txt", "main.txt"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			for range 20 {
+				o := newOwnDir(t, "")
+				own := gitDir{root: o.WorktreePath}
+				itsGit, err := own.run(t.Context(), "rev-parse", "--absolute-git-dir")
+				if err != nil {
+					t.Fatal(err)
+				}
+				sh(t, itsGit, "mkdir x; cd x; mkdir $(seq 1000)") // this is looked through after the directory
+				program, err := os.OpenRoot(own.root)
+				if err != nil {
+					t.Fatal(err)
+				}
+				own.asSeen(itsGit)
+				began := time.Now()
+				seen := own.asSeen(itsGit)
+				took, saved := time.Since(began), make(chan bool)
+				over, end := context.WithCancel(t.Context())
+				go func() {
+					for isDir(own.root) && over.Err() == nil {
+						time.Sleep(100 * time.Microsecond)
+					}
+					time.Sleep(took / 2)
+					saved <- program.WriteFile(name, []byte("late"), 0o600) == nil
+				}()
+				err = discard(t.Context(), o.WorktreeRecord, itsGit, seen)
+				end()
+				there := <-saved
+				_ = program.Close()
+				if !there || isDir(own.root) {
+					continue // too late, or too early, and he is told of either
+				}
+				at := whereIs(own.root)
+				if got, e := os.ReadFile(filepath.Join(at, name)); string(got) != "late" || err == nil || !strings.Contains(err.Error(), at) { // #nosec G304 -- of the test
+					t.Fatalf("what he saved is gone, or nobody says where it is: %v, %v", err, e)
+				}
+				return
+			}
+			t.Fatal("it was never at that moment")
+		})
 	}
 }
 
