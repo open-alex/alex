@@ -23,54 +23,62 @@ const (
 
 type naming struct{ job string } // key in placing
 
+type commitLine struct {
+	text string
+	made bool // for this change, by a model
+}
+
 // titled gives a job the first line of its commit, unless it has one. The commit is made
 // before it is checked, so the line is part of the job, and the job is a new one with it.
 func titled(ctx context.Context, h *Hub, mid domain.MissionID, c store.MissionControl) (store.MissionControl, bool) {
 	if c.Job.Step != "check" || c.Job.Title != "" || c.Job.Finish == "verify" {
 		return c, true
 	}
-	title, ok := titleOfCommit(ctx, h, c, smallWait)
+	line, ok := titleOfCommit(ctx, h, c, smallWait)
 	if !ok {
 		return c, false
 	}
 	h.placing.Delete(naming{c.Job.ID}) // what is asked again, if this cannot be saved, is a job that has changed
 	job, u := *c.Job, *c.Uncommitted
-	job.ID, job.Title, u.Title = domain.NewID("job"), title, title
+	job.ID, job.Title, u.Title = domain.NewID("job"), line.text, line.text
 	c.Job, c.Uncommitted = &job, &u
 	c, err := h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Now: h.now()})
 	if err != nil {
 		return c, false
+	}
+	if line.made {
+		_ = h.store.NameChange(ctx, mid, line.text)
 	}
 	h.publishControl(mid)
 	return c, true
 }
 
 // titleOfCommit asks for it. It is begun when a turn ends, so that the check seldom waits.
-func titleOfCommit(ctx context.Context, h *Hub, c store.MissionControl, wait time.Duration) (string, bool) {
+func titleOfCommit(ctx context.Context, h *Hub, c store.MissionControl, wait time.Duration) (commitLine, bool) {
 	ctx = context.WithoutCancel(ctx)
-	return inTime(h, naming{c.Job.ID}, wait, func() string { return nameCommit(ctx, h, *c.Uncommitted) })
+	return inTime(h, naming{c.Job.ID}, wait, func() commitLine { return nameCommit(ctx, h, *c.Uncommitted) })
 }
 
 // nameCommit says in one line what a change does, as the last commits in the project do.
 // Whoever names conversations writes it. Others will read it, so his own words are not
 // in it. Without one the conversation gives it its name.
-func nameCommit(ctx context.Context, h *Hub, u store.Uncommitted) string {
+func nameCommit(ctx context.Context, h *Hub, u store.Uncommitted) commitLine {
 	if len(u.Threads) > 0 {
 		tid := u.Threads[len(u.Threads)-1]
 		all, _ := h.store.OwnersWords(ctx, theOwner, u.Threads, "", "")
 		if title := askCommitTitle(ctx, h, u, tid, all); title != "" {
-			return title
+			return commitLine{title, true}
 		}
 		if th, err := h.store.GetThread(ctx, tid); err == nil && !quotes(th.Title, all) {
 			if title := titleLine(th.Title); title != "" {
-				return title
+				return commitLine{text: title}
 			}
 		}
 	}
 	if len(u.Files) == 0 {
-		return say.T("更新项目文件")
+		return commitLine{text: say.T("更新项目文件")}
 	}
-	return say.T("更新 %s", store.Names(u.Files))
+	return commitLine{text: say.T("更新 %s", store.Names(u.Files))}
 }
 
 func askCommitTitle(ctx context.Context, h *Hub, u store.Uncommitted, tid domain.ThreadID, all []store.Saying) string {

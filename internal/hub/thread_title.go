@@ -59,10 +59,11 @@ func tiersPage(ctx context.Context, h *Hub) map[string]any {
 // first line. When it is about nothing yet, which the model tells, the next answer
 // is another chance. The first words stay when no title comes of that, and so does
 // a title that did not come from them. A conversation he has said more in keeps its
-// title too: what he said long ago is not sent anywhere just for that.
+// title too: what he said long ago is not sent anywhere just for that. A goal of his
+// has the name he gave it, and so have the conversations about it.
 func nameThread(ctx context.Context, h *Hub, id domain.ThreadID) {
 	th, err := h.store.GetThread(ctx, id)
-	if err != nil || th.MissionID != "" {
+	if err != nil {
 		return
 	}
 	msgs, err := h.store.ListMessages(ctx, id, 100)
@@ -102,6 +103,7 @@ func nameThread(ctx context.Context, h *Hub, id domain.ThreadID) {
 	}
 	if ok, _ := h.store.NameThread(ctx, id, of, th.Title, title); ok {
 		h.bus.Publish("thread.updated", map[string]any{"thread_id": id})
+		h.bus.Publish("mission.updated", map[string]any{"thread_id": id})
 	}
 }
 

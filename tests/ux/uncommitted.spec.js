@@ -10,7 +10,7 @@ import { join } from "node:path";
 const claude = `#!${process.execPath}
 if(!process.argv.includes("-p")) {console.log("qa");process.exit(0);}
 const fs=require("node:fs"),after=n=>process.argv[process.argv.indexOf(n)+1];
-const plan=JSON.parse(fs.readFileSync(__dirname+"/plan.json","utf8"));${small("plan.turn.wait")}
+const plan=JSON.parse(fs.readFileSync(__dirname+"/plan.json","utf8"));${small("plan.turn.wait","plan.turn.title")}
 const act=process.argv.at(-1).includes("独立检查 go-test 未通过")?plan.repair:plan.turn;
 const ask=args=>{
   const alex=JSON.parse(fs.readFileSync(after("--mcp-config"),"utf8")).mcpServers.alex;
@@ -284,13 +284,16 @@ test.describe("从域名", () => {
     repo.git("config", "user.name", "QA");
     repo.git("config", "user.email", "qa@local");
     const before = repo.head(), card = waiting(page), first = "把计算结果改对，先别提交，我看过再说", again = "加一行说明，这处也先放着";
-    await repo.plan({ write: calc(42), says: "改好了", wait: first });
+    await repo.plan({ write: calc(42), says: "改好了", wait: first, title: "得数不对" });
     await say(page, first);
     await bothWidths(page, "kept-back", card, async () => {
       await expect(card).toContainText("检查通过了，你说过先别提交，等你看。", { timeout: 90_000 });
       await expect(card.getByText("没提交的文件 · 1")).toBeVisible();
       await expect(card.getByRole("button", { name: "检查并提交" })).toBeVisible();
     });
+    // What Alex opened for it goes by the name of the conversation.
+    await expect(card.getByRole("heading")).toHaveText("得数不对");
+    await expect(page.getByRole("link", { name: /^得数不对/ }).first()).toBeVisible();
     await page.waitForTimeout(12_000); // a round of looking at everything passes, and it still waits
     expect(repo.head()).toBe(before);
     await repo.plan({ says: "好" });
@@ -305,6 +308,7 @@ test.describe("从域名", () => {
     await say(page, again);
     await expect(card).toContainText("检查通过了，你说过先别提交，等你看。", { timeout: 90_000 });
     expect(repo.head()).toBe(once);
+    await expect(card.getByRole("heading")).toHaveText(commitLine); // and what comes later by its commit
     await card.getByRole("button", { name: "检查并提交" }).click();
     await expect(page.getByText("检查已经通过，这就提交。").first()).toBeVisible();
     await expect.poll(repo.head, { timeout: 60_000 }).not.toBe(once);
