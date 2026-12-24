@@ -410,14 +410,19 @@ func askOwner(ctx context.Context, h *Hub, mid domain.MissionID, c store.Mission
 	}
 }
 
-// midTurn reports whether something runs or is lined up in a conversation. A
-// wait can come true while the turn that registered it is still finishing.
+// midTurn reports whether something runs or is lined up in a conversation that a
+// goal has to wait for. A wait can come true while the turn that registered it is
+// still finishing.
 func midTurn(ctx context.Context, h *Hub, tid domain.ThreadID) bool {
 	if tid == "" {
 		return false
 	}
 	th, err := h.store.GetThread(ctx, tid)
-	return err == nil && slices.Contains([]string{"starting", "running", "queued", "waiting_approval"}, th.Status)
+	if err != nil || !slices.Contains([]string{"starting", "running", "queued", "waiting_approval"}, th.Status) {
+		return false
+	}
+	turns, _, _ := underWay(ctx, h, tid)
+	return !goesPast(ctx, h, SendRequest{ThreadID: tid, by: speaker{Name: itself}}, turns)
 }
 
 func controlItem(c store.MissionControl, body string) store.MissionMailboxItem {

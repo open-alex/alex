@@ -8,6 +8,7 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/say"
+	"github.com/open-alex/alex/internal/store"
 )
 
 // speaker is who says something to Alex. Whoever lets it in fills this in once,
@@ -113,13 +114,14 @@ func fromFeishu(binding string) speaker {
 }
 
 // ofStep is who asked for a step of a goal. Alex takes the others itself.
-func ofStep(entry, author string, revision int, advance bool) speaker {
+func ofStep(it store.MissionMailboxItem) speaker {
 	switch {
-	case entry != "":
+	case it.OwnerEntry != "":
 		return speaker{Name: theOwner}
-	case advance || revision != 0:
+	case it.Advance != nil || it.ControlRevision != 0:
 		return speaker{Name: itself}
 	}
+	author := it.AuthorID
 	if !strings.HasPrefix(author, "principal:") { // earlier versions let anybody sign as the owner
 		author = "cli"
 	}

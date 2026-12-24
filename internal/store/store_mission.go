@@ -449,7 +449,9 @@ func (s *Store) ListMissionMailbox(ctx context.Context, missionID domain.Mission
 
 // ClaimNextMissionMailboxItem atomically marks the oldest pending item as in_flight.
 // Enforces single-flight: returns (nil, nil) if any item for the mission is already in_flight.
-func (s *Store) ClaimNextMissionMailboxItem(ctx context.Context, missionID domain.MissionID) (*MissionMailboxItem, error) {
+// stuck are items nobody knows when they get on with. They do not go out, and where
+// others asked for one, the owner's behind it do not wait for it.
+func (s *Store) ClaimNextMissionMailboxItem(ctx context.Context, missionID domain.MissionID, stuck ...string) (*MissionMailboxItem, error) {
 	tx, err := s.writer.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
@@ -460,20 +462,31 @@ func (s *Store) ClaimNextMissionMailboxItem(ctx context.Context, missionID domai
 	if err != nil {
 		return nil, err
 	}
+	theirs := false
 	for _, it := range items {
 		if it.InDoubt() {
 			return nil, ErrMissionReview
 		}
 		if it.Status == "in_flight" {
-			return nil, nil
+			if !it.Others || !slices.Contains(stuck, it.ID) {
+				return nil, nil
+			}
+			theirs = true
 		}
 	}
 	idx := -1
-	for i := range items {
-		if items[i].Status == "pending" {
-			idx = i
-			break
+	for i, it := range items {
+		if it.Status != "pending" {
+			continue
 		}
+		waits := slices.Contains(stuck, it.ID) || it.Others && theirs
+		if waits && it.Others {
+			continue
+		}
+		if !waits {
+			idx = i
+		}
+		break
 	}
 	if idx < 0 {
 		return nil, nil

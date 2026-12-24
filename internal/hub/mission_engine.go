@@ -227,7 +227,7 @@ func (h *Hub) InstructMission(ctx context.Context, missionID domain.MissionID, r
 	// Keep enqueue and claim under the same lock. Otherwise a finishing
 	// turn can claim this request before the submitter sees its receipt and
 	// accidentally discard its verified Web authority.
-	dispatchedItem, sendRes, dispErr := h.dispatchNextMissionItemLocked(ctx, missionID, webItem)
+	dispatchedItem, sendRes, dispErr := h.dispatchNextMissionItemLocked(ctx, missionID, webItem, nil)
 	if dispErr != nil {
 		// Refresh mission state in case the dispatch error caused an auto-pause (3rd failure).
 		if latest, _, lErr := h.store.GetMission(ctx, missionID); lErr == nil {
@@ -253,13 +253,14 @@ func (h *Hub) InstructMission(ctx context.Context, missionID domain.MissionID, r
 // missionMu is released before invoking h.Send so concurrent calls never block behind slow dispatch.
 func (h *Hub) DispatchNextMissionItem(ctx context.Context, missionID domain.MissionID) (*store.MissionMailboxItem, *SendResult, error) {
 	h.missionMu.Lock()
-	return h.dispatchNextMissionItemLocked(ctx, missionID, "")
+	return h.dispatchNextMissionItemLocked(ctx, missionID, "", nil)
 }
 
 // Local profile authority applies only to an immediately dispatched Web request.
 // Queued or recovered instructions never inherit another request's identity.
+// unfit are instructions no device can take now.
 // Called with missionMu held. Releases it on all paths before any network I/O.
-func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domain.MissionID, webItem string) (*store.MissionMailboxItem, *SendResult, error) {
+func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domain.MissionID, webItem string, unfit []string) (*store.MissionMailboxItem, *SendResult, error) {
 	if paused, reason := h.IsBudgetPaused(ctx); paused {
 		h.missionMu.Unlock()
 		return nil, nil, errBudgetPaused(reason)
@@ -274,13 +275,9 @@ func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domai
 		h.missionMu.Unlock()
 		return nil, nil, nil
 	}
-	if occupied(ctx, h, missionID) {
-		h.missionMu.Unlock()
-		return nil, nil, nil
-	}
 	// Claiming marks the item 'in_flight' atomically in SQLite, preserving single-flight
 	// even after missionMu is released around h.Send.
-	claimed, err := h.store.ClaimNextMissionMailboxItem(ctx, missionID)
+	claimed, err := h.store.ClaimNextMissionMailboxItem(ctx, missionID, append(occupied(ctx, h, missionID), unfit...)...)
 	if err != nil || claimed == nil {
 		h.missionMu.Unlock()
 		return nil, nil, err
@@ -344,7 +341,7 @@ func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domai
 			sendReq.PermissionMode = domain.PermPlan
 		}
 	}
-	sendReq.by = ofStep(claimed.OwnerEntry, claimed.AuthorID, claimed.ControlRevision, claimed.Advance != nil)
+	sendReq.by = ofStep(*claimed)
 	if c, e := h.store.Control(ctx, missionID); e == nil && (sendReq.by.Name == theOwner || sendReq.by.Name == itself) && controlItem(c, "").ThreadID == claimed.ThreadID && c.Revision == m.CurrentRevisionNo && (c.Phase == "repairing" || c.Phase == "queued") {
 		sendReq.coordinator = true
 		sendReq.controlNotice = controlNotice(*claimed)
@@ -424,17 +421,34 @@ func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domai
 	return claimed, &sendRes, nil
 }
 
-// occupied tells whether the conversation of the mission's next step is still at
-// something the owner said there. The step stays in the queue until it is free.
-func occupied(ctx context.Context, h *Hub, mid domain.MissionID) bool {
+// occupied lists the steps of a goal that cannot get on now: their conversation is
+// still at something that was said there, or they are what others asked on a device
+// that is away. The rest is for ClaimNextMissionMailboxItem.
+func occupied(ctx context.Context, h *Hub, mid domain.MissionID) (stuck []string) {
 	items, _ := h.store.ListMissionMailbox(ctx, mid)
-	i := slices.IndexFunc(items, func(it store.MissionMailboxItem) bool { return it.Status == "pending" })
-	if i < 0 || items[i].ThreadID == "" {
-		return false
+	away := false
+	for _, it := range items {
+		if it.Status == "in_flight" && it.Others && it.NodeID != "" && cutOff(h, it) {
+			away, stuck = true, append(stuck, it.ID)
+		}
+		if it.Status != "pending" {
+			continue
+		}
+		var turns []store.Delivery
+		var waiting []store.Followup
+		if it.ThreadID != "" {
+			turns, _, _ = underWay(ctx, h, it.ThreadID)
+			waiting, _ = h.store.Followups(ctx, it.ThreadID)
+			waiting = slices.DeleteFunc(waiting, func(f store.Followup) bool { return f.Status == store.FollowupUnsent })
+		}
+		step := SendRequest{ThreadID: it.ThreadID, NodeName: it.NodeName, by: ofStep(it)}
+		_, busy, waiting := ahead(ctx, h, step, it.ThreadID, turns, waiting)
+		// It would wait for the same device. To go out now would only count as a failure.
+		if busy || len(waiting) > 0 || away && awaits(ctx, h, store.Followup{ThreadID: it.ThreadID, Request: pack(step)}) != "" {
+			stuck = append(stuck, it.ID)
+		}
 	}
-	_, busy, _ := underWay(ctx, h, items[i].ThreadID)
-	waiting, _ := h.store.Followups(ctx, items[i].ThreadID)
-	return busy || slices.ContainsFunc(waiting, func(f store.Followup) bool { return f.Status != store.FollowupUnsent })
+	return stuck
 }
 
 // finishMission completes the in-flight mailbox item, tracks consecutive failures
@@ -543,14 +557,16 @@ func (h *Hub) drainPendingMissions(ctx context.Context) {
 		if err != nil {
 			continue
 		}
+		var unfit []string
+		ready := false
 		for _, it := range items {
-			if it.Status == "in_flight" || it.InDoubt() {
+			if it.Status == "in_flight" && !it.Others || it.InDoubt() {
 				break
 			}
 			if it.Status != "pending" {
 				continue
 			}
-			req := SendRequest{MissionID: mid, ThreadID: it.ThreadID, NodeName: it.NodeName, Tier: it.Tier, Harness: domain.HarnessKind(it.Harness), CWD: it.CWD}
+			req := SendRequest{MissionID: mid, ThreadID: it.ThreadID, NodeName: it.NodeName, Tier: it.Tier, Harness: domain.HarnessKind(it.Harness), CWD: it.CWD, by: ofStep(it)}
 			if err := firstFit(ctx, h, &req, func() error {
 				among, err := placeTurn(ctx, h, &req)
 				switch {
@@ -562,10 +578,17 @@ func (h *Hub) drainPendingMissions(ctx context.Context) {
 				}
 				return err
 			}); err != nil {
+				unfit = append(unfit, it.ID)
+			} else {
+				ready = true
+			}
+			if !it.Others { // his go out in order
 				break
 			}
-			_, _, _ = h.DispatchNextMissionItem(ctx, mid)
-			break
+		}
+		if ready {
+			h.missionMu.Lock()
+			_, _, _ = h.dispatchNextMissionItemLocked(ctx, mid, "", unfit)
 		}
 	}
 }

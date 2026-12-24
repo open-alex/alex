@@ -9,6 +9,7 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/store"
 )
 
 // signedBy is who said each sentence of a conversation, as it is on record.
@@ -46,19 +47,17 @@ func TestWhoSaysIt(t *testing.T) {
 		t.Fatalf("the former account is %+v", by)
 	}
 	for _, c := range []struct {
-		entry, author string
-		revision      int
-		advance       bool
-		want          string
+		step store.MissionMailboxItem
+		want string
 	}{
-		{"web", "owner", 0, false, theOwner},
-		{"", "owner", 0, false, "cli"},
-		{"", "alex", 0, false, "cli"},
-		{"", "principal:ops", 0, false, "principal:ops"},
-		{"", "condition", 3, false, itself},
-		{"", "coordinator", 0, true, itself},
+		{store.MissionMailboxItem{OwnerEntry: "web", AuthorID: "owner"}, theOwner},
+		{store.MissionMailboxItem{AuthorID: "owner"}, "cli"},
+		{store.MissionMailboxItem{AuthorID: "alex"}, "cli"},
+		{store.MissionMailboxItem{AuthorID: "principal:ops"}, "principal:ops"},
+		{store.MissionMailboxItem{AuthorID: "condition", ControlRevision: 3}, itself},
+		{store.MissionMailboxItem{AuthorID: "coordinator", Advance: &store.MissionAdvance{}}, itself},
 	} {
-		if by := ofStep(c.entry, c.author, c.revision, c.advance); by.Name != c.want {
+		if by := ofStep(c.step); by.Name != c.want {
 			t.Errorf("%+v: %q", c, by.Name)
 		}
 	}

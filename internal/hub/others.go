@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/say"
@@ -67,6 +68,45 @@ func goesBack(ctx context.Context, h *Hub, req *SendRequest) error {
 	}
 	*req = asBefore(ctx, h, *req, last)
 	return h.store.TakeUp(ctx, his)
+}
+
+// goesOnIn is the session a sentence goes on in, when last is the one that its
+// conversation was in last.
+func goesOnIn(ctx context.Context, h *Hub, req SendRequest, last domain.Session) (domain.Session, error) {
+	his, err := h.store.AsideFrom(ctx, last.ID)
+	if err != nil || his == "" || byOthers(ctx, h, req) {
+		return last, err
+	}
+	return h.store.GetSession(ctx, his)
+}
+
+// goesPast tells whether the turn a conversation is at is nothing a sentence has to
+// wait for. The owner's does not wait for a device that is away because somebody
+// else asked something there: he goes on in his own session, and theirs still
+// answers once the device is back.
+func goesPast(ctx context.Context, h *Hub, req SendRequest, turns []store.Delivery) bool {
+	if len(turns) == 0 {
+		return false
+	}
+	it := turns[len(turns)-1].Item
+	his, err := h.store.AsideFrom(ctx, it.SessionID)
+	return err == nil && his != "" && cutOff(h, it) && !byOthers(ctx, h, req)
+}
+
+// ahead is what a sentence really has to wait for, out of the turns its
+// conversation is at and of what was said there before and has not gone out.
+func ahead(ctx context.Context, h *Hub, req SendRequest, tid domain.ThreadID, turns []store.Delivery, waiting []store.Followup) ([]store.Delivery, bool, []store.Followup) {
+	if goesPast(ctx, h, req, turns) && awaits(ctx, h, store.Followup{ThreadID: tid, Request: pack(req)}) == "" {
+		turns = nil
+		waiting = slices.DeleteFunc(waiting, func(f store.Followup) bool { return byOthers(ctx, h, unpack(f)) })
+	}
+	return turns, len(turns) > 0 || isEnding(h, tid), waiting
+}
+
+// mayStop tells whether a sentence can leave a turn behind, which then gets
+// stopped. Nobody but the owner does that to one of his.
+func mayStop(ctx context.Context, h *Hub, req SendRequest, turn store.MissionMailboxItem) bool {
+	return turn.Others || !byOthers(ctx, h, req)
 }
 
 // joins tells whether a sentence may go into the turn that a session is at. What

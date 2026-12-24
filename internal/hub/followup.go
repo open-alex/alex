@@ -116,15 +116,19 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 	ctx, release := hold(ctx, h, req.ThreadID)
 	defer release()
 	last, err := h.store.GetLatestSessionByThread(ctx, req.ThreadID)
-	if errors.Is(err, sql.ErrNoRows) || err == nil && leavesBehind(ctx, h, last, req.NodeName) {
+	if errors.Is(err, sql.ErrNoRows) {
 		return start(ctx, h, req)
 	}
-	turns, busy, e := underWay(ctx, h, req.ThreadID)
+	turns, _, e := underWay(ctx, h, req.ThreadID)
 	waiting, e2 := h.store.Followups(ctx, req.ThreadID)
 	if err = cmp.Or(err, e, e2); err != nil {
 		return SendResult{}, err
 	}
 	waiting = slices.DeleteFunc(waiting, func(f store.Followup) bool { return f.Status == store.FollowupUnsent })
+	turns, busy, waiting := ahead(ctx, h, req, req.ThreadID, turns, waiting)
+	if leavesBehind(ctx, h, last, turns, req) {
+		return start(ctx, h, req)
+	}
 	if res, done, err := answerAsked(ctx, h, &req, last, busy); done || err != nil {
 		return res, err
 	}
@@ -369,11 +373,14 @@ func sendHeld(ctx context.Context, h *Hub, tid domain.ThreadID) (SendResult, []s
 				_, _ = h.store.MoveFollowup(ctx, f, store.FollowupHeld)
 			}
 		}
-		return SendResult{}, nil
-	}
-	if !never && last.State != "done" && status != string(domain.SessionCompleted) {
 		held = slices.DeleteFunc(held, func(f store.Followup) bool {
-			if f.Past == last.Item.ID {
+			_, waits, _ := ahead(ctx, h, unpack(f), tid, turns, nil)
+			return waits
+		})
+	} else if !never && last.State != "done" && status != string(domain.SessionCompleted) {
+		held = slices.DeleteFunc(held, func(f store.Followup) bool {
+			// How it went with what others asked is nothing to the owner.
+			if f.Past == last.Item.ID || last.Item.Others && !byOthers(ctx, h, unpack(f)) {
 				return false
 			}
 			giveBack(ctx, h, f, badEnd(last, domain.SessionStatus(status)))
@@ -484,6 +491,9 @@ func awaits(ctx context.Context, h *Hub, f store.Followup) string {
 		return offline(ctx, h, deviceCalled(ctx, h, name))
 	}
 	last, err := h.store.GetLatestSessionByThread(ctx, f.ThreadID)
+	if err == nil {
+		last, err = goesOnIn(ctx, h, req, last)
+	}
 	if err != nil || len(req.Nodes) == 0 && movesOn(ctx, h, last) {
 		return ""
 	}
@@ -496,10 +506,14 @@ func followupNote(ctx context.Context, h *Hub, f store.Followup, turns []store.D
 		return say.T("没有送到：%s。", strings.TrimRight(say.T(f.Why), "。."))
 	}
 	var cur store.MissionMailboxItem
-	if len(turns) > 0 {
+	if len(turns) > 0 && !goesPast(ctx, h, unpack(f), turns) {
 		cur = turns[len(turns)-1].Item
 		if away := offline(ctx, h, cur.NodeID); away != "" {
-			return say.T("%s，等它回来再发。%s", away, wayOut(ctx, h, f.ThreadID))
+			way := ""
+			if mayStop(ctx, h, unpack(f), cur) {
+				way = wayOut(ctx, h, f.ThreadID)
+			}
+			return say.T("%s，等它回来再发。%s", away, way)
 		}
 	} else if away := awaits(ctx, h, f); away != "" {
 		return say.T("%s，等它回来再发。%s", away, wayOut(ctx, h, f.ThreadID))

@@ -147,7 +147,9 @@ func answerKept(ctx context.Context, h *Hub, c store.MissionControl) string {
 		return ""
 	}
 	waiting, _ := h.store.Followups(ctx, c.Thread)
-	i := slices.IndexFunc(waiting, func(f store.Followup) bool { return f.Status == store.FollowupHeld })
+	i := slices.IndexFunc(waiting, func(f store.Followup) bool {
+		return f.Status == store.FollowupHeld && !byOthers(ctx, h, unpack(f))
+	})
 	if i < 0 {
 		return ""
 	}

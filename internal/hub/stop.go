@@ -164,8 +164,12 @@ func currentTurns(ctx context.Context, h *Hub, tid domain.ThreadID) ([]store.Del
 // leavesBehind tells whether a sentence names another device while the one its
 // conversation is on is away with a turn. Nobody knows when it comes back, so
 // the conversation goes on without it.
-func leavesBehind(ctx context.Context, h *Hub, last domain.Session, name string) bool {
+func leavesBehind(ctx context.Context, h *Hub, last domain.Session, turns []store.Delivery, req SendRequest) bool {
+	name := req.NodeName
 	if name == "" || strings.EqualFold(name, "auto") || atRest(h, last) || h.nodes.IsOnline(last.NodeID) {
+		return false
+	}
+	if len(turns) > 0 && !mayStop(ctx, h, req, turns[len(turns)-1].Item) {
 		return false
 	}
 	return deviceCalled(ctx, h, name) != last.NodeID

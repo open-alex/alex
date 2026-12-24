@@ -70,7 +70,10 @@ func given(cwd string) string {
 func placeTurn(ctx context.Context, h *Hub, req *SendRequest) (spots, error) {
 	if req.ThreadID != "" {
 		if last, err := h.store.GetLatestSessionByThread(ctx, req.ThreadID); err == nil {
-			if err = moveAlong(ctx, h, req, last); err != nil {
+			if last, err = goesOnIn(ctx, h, *req, last); err == nil {
+				err = moveAlong(ctx, h, req, last)
+			}
+			if err != nil {
 				return nil, err
 			}
 			return goesOn(ctx, h, req, last)
