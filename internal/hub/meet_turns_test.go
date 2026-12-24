@@ -187,8 +187,9 @@ func TestTheGreetingMakesRoomForWork(t *testing.T) {
 	t.Run("he puts it away half way", func(t *testing.T) {
 		f := newMeeting(t)
 		f.press(409, map[string]any{"action": "tuck"})
-		m := f.press(200, map[string]any{"action": "begin"})
-		if m = f.press(200, map[string]any{"action": "tuck"}); m.State != meetTalking || m.Tucked != meetTalking {
+		f.press(200, map[string]any{"action": "begin"})
+		m := f.press(200, map[string]any{"action": "tuck"})
+		if m.State != meetTalking || m.Tucked != meetTalking {
 			t.Fatalf("%+v", m)
 		}
 		if m = f.press(200, map[string]any{"action": "ask"}); m.Tucked == m.State {

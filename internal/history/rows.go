@@ -17,7 +17,7 @@ func claudeRow(row []byte, all bool) (record, bool) {
 	if !user && !has(`"type":"queued_command"`) && (!all || !has(`"type":"assistant"`)) {
 		return record{}, false
 	}
-	if user && !has(`"kind":"human"`) && has(`"tool_use_id"`) {
+	if user && has(`"tool_use_id"`) { // what a tool gave back; quotes in a person's words are escaped
 		return record{}, false
 	}
 	var m struct {
