@@ -232,8 +232,23 @@ func (h *Hub) attemptQuotaHandoff(ctx context.Context, th domain.Thread, oldSess
 
 // DetachSession marks a session as detached_external (owner took over CLI locally)
 // so Hub refuses further steering or --resume writes against that CLI session ref (G28).
+// It is his own session also where somebody else was answered in another one since.
 func (h *Hub) DetachSession(ctx context.Context, sessionID domain.SessionID, reason string) (domain.Session, error) {
-	sess, err := h.store.GetSession(ctx, sessionID)
+	his, err := h.store.AsideFrom(ctx, sessionID)
+	if err != nil {
+		return domain.Session{}, err
+	}
+	sess, err := h.store.GetSession(ctx, cmp.Or(his, sessionID))
+	if err != nil {
+		return domain.Session{}, err
+	}
+	last, err := h.store.GetLatestSessionByThread(ctx, sess.ThreadID)
+	if err == nil {
+		his, err = h.store.AsideFrom(ctx, last.ID)
+	}
+	if err == nil && his == sess.ID {
+		err = h.store.TakeUp(ctx, his)
+	}
 	if err != nil {
 		return domain.Session{}, err
 	}

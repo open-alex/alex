@@ -501,6 +501,30 @@ async function exercise(page, info, { needOwner = false, missingTool = false, st
     // What was asked in between is not on record there, so it hears of it.
     expect(await readFile(join(root, "heard"), "utf8")).toContain('"别人":"这个事项是完结了吗？"');
     await info.attach("goes-back.png", { body: await page.screenshot(), contentType: "image/png" });
+    // Somebody asks once more. In a terminal the owner goes on in his own session all
+    // the same, and nobody says anything here before he has opened a new one.
+    const outside = (prompt, more) => fetch(base + "/api/v1/chat/send", {
+      method: "POST",
+      body: JSON.stringify({ thread_id: id, prompt, ...more }),
+    });
+    expect((await outside("这个事项是完结了吗，再确认一下")).ok).toBeTruthy();
+    await expect(page.locator("[data-turn-answer]")).toHaveCount(7);
+    expect(await session()).not.toBe(hisSession);
+    await page.getByRole("button", { name: "终端接管" }).click();
+    await expect(page.getByText("已进入终端接管态")).toBeVisible();
+    expect(await session()).toBe(hisSession);
+    await expect(page.locator("textarea:visible")).toBeDisabled();
+    const refused = await outside("这个事项是完结了吗", { force_new_session: true });
+    expect(refused.status).toBe(400);
+    expect(await refused.text()).toContain("本人正在终端里接着做这条对话");
+    expect(await session()).toBe(hisSession);
+    await info.attach("in-a-terminal.png", { body: await page.screenshot(), contentType: "image/png" });
+    await page.getByRole("button", { name: "强制开启新会话" }).click();
+    await page.locator("textarea:visible").fill("这个事项是完结了吗，换个会话说");
+    await page.getByRole("button", { name: "发送消息" }).click();
+    await expect(page.locator("[data-turn-answer]")).toHaveCount(8);
+    expect(await session()).not.toBe(hisSession);
+    expect(await last("resumed")).toBe("none");
   } finally {
     if (hub && hub.exitCode === null && hub.signalCode === null) {
       const e = once(hub, "exit");

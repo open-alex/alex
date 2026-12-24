@@ -109,6 +109,21 @@ func mayStop(ctx context.Context, h *Hub, req SendRequest, turn store.MissionMai
 	return turn.Others || !byOthers(ctx, h, req)
 }
 
+// inATerminal refuses what is said in a conversation that its owner goes on with in
+// a terminal, until he takes it back on the page. That is for him alone to say: a
+// session begun for somebody else would hide from him that he has it there.
+func inATerminal(ctx context.Context, h *Hub, req SendRequest, last domain.Session) error {
+	switch {
+	case last.Status != domain.SessionDetachedExternal:
+		return nil
+	case byOthers(ctx, h, req):
+		return refusal(say.T("本人正在终端里接着做这条对话，等他接回来再说。急用就新开一条对话"))
+	case !req.ForceNewSession:
+		return refusal(say.T("这条对话已经转到终端里继续。要在这里接着说，先在网页上打开它，点「强制开启新会话」再发一次"))
+	}
+	return nil
+}
+
 // joins tells whether a sentence may go into the turn that a session is at. What
 // the owner says does not go into one of theirs, but to his own session after it.
 func joins(ctx context.Context, h *Hub, req SendRequest, last domain.Session) bool {

@@ -288,15 +288,27 @@ func TestScenariosV02(t *testing.T) {
 			t.Fatal("expected Send to detached_external thread to fail without ForceNewSession")
 		}
 		// ForceNewSession=true starts a brand-new Session and never reuses the detached CLI ref.
-		res2, err := sb.Hub.Send(sb.Ctx, hub.SendRequest{
+		// The owner says so on the page. Nobody else does, while he has it in a terminal.
+		if _, err := sb.Hub.Send(sb.Ctx, hub.SendRequest{ThreadID: res.ThreadID, ForceNewSession: true, Prompt: "fresh start"}); err == nil {
+			t.Fatal("somebody unknown began a session over the one the owner took to a terminal")
+		}
+		body, _ := json.Marshal(hub.SendRequest{
 			ThreadID:        res.ThreadID,
 			NodeName:        "host-a",
 			Harness:         domain.HarnessFake,
 			ForceNewSession: true,
 			Prompt:          "fresh start",
 		})
-		if err != nil || res2.SessionID == res.SessionID {
-			t.Fatalf("expected fresh session on ForceNewSession, old=%s new=%s err=%v", res.SessionID, res2.SessionID, err)
+		again, err := postAsOwner(sb.HTTP.URL+"/api/v1/chat/send", string(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = again.Body.Close() }()
+		var res2 struct {
+			SessionID domain.SessionID `json:"session_id"`
+		}
+		if err = json.NewDecoder(again.Body).Decode(&res2); err != nil || res2.SessionID == "" || res2.SessionID == res.SessionID {
+			t.Fatalf("expected fresh session on ForceNewSession, old=%s new=%s status=%d err=%v", res.SessionID, res2.SessionID, again.StatusCode, err)
 		}
 	})
 
