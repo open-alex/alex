@@ -390,6 +390,20 @@ func TestFeishuRestartWhileItIsBeingTold(t *testing.T) {
 	}
 }
 
+// What was said while the Hub started stands on the card at once, not only when the
+// next words come.
+func TestFeishuCardCatchesUpAfterARestart(t *testing.T) {
+	h, mac, mock, _ := ownerPhone(t)
+	tellFeishu(t, h, "om_a", "整理值班手册")
+	cmd := mac.dispatched(1)
+	waitForCondition(t, 3*time.Second, func() bool { return keepsCard(t, h, "om_a") }, "the card")
+	h = rebootHub(t, h, mac, cmd.SessionID)
+	mac.says(cmd, "1", "手册分三章")
+	h.StartOutboxWorker(t.Context())
+	t.Cleanup(h.StopOutboxWorker)
+	waitForCondition(t, 3*time.Second, func() bool { return strings.Contains(mock.under("om_a"), "手册分三章") }, "the words on the card")
+}
+
 // A card may be too old to change. Then the answer comes as a new reply.
 func TestFeishuAnswersAnewWhenTheOldCardIsLost(t *testing.T) {
 	h, mac, mock, _ := ownerPhone(t)

@@ -305,10 +305,11 @@ func (m *feishuLiveManager) resume(ctx context.Context, client FeishuRichClient,
 	m.mu.Lock()
 	m.turns = append(m.turns, t)
 	t.mu.Lock() // it hears everything from here on, but after what is read now
-	defer t.mu.Unlock()
 	m.wg.Go(func() { m.runTurn(t) })
 	m.mu.Unlock()
 	t.hearSoFar(m.hub, p.Shown.Turn)
+	t.mu.Unlock()
+	t.wake(true)
 }
 
 // settle writes the last words of a turn where the owner saw it going on. When
