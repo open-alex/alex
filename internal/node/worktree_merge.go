@@ -663,6 +663,9 @@ func MergeWorktree(ctx context.Context, rec WorktreeRecord, keep bool, agreed st
 			return res, say.Errorf("%s 只是名字的大小写或写法变了，还没有提交，套不到主仓库。先在对话的目录里提交再合并", c.Path)
 		}
 	}
+	if err := repo.ruled(ctx, loose); err != nil {
+		return res, err
+	}
 	untracked, err := untrackedFiles(ctx, own.root)
 	if err != nil {
 		return res, err
@@ -684,12 +687,16 @@ func MergeWorktree(ctx context.Context, rec WorktreeRecord, keep bool, agreed st
 		res.MergedCommit = true
 	}
 	if len(loose) > 0 {
-		if err := applyPatch(ctx, repo, patch, "--check"); err != nil && res.MergedCommit {
+		err := repo.ruled(ctx, loose) // the commits may have brought some
+		if err == nil {
+			err = applyPatch(ctx, repo, patch, "--check")
+		}
+		if err != nil && res.MergedCommit {
 			return res, say.Errorf("提交已经合入主仓库，但没提交的改动套不上，都还在这条对话的目录里：%w", err)
 		} else if err != nil {
 			return res, say.Errorf("改动套不上。%s：%w", repo.leftBy(ctx), err)
 		}
-		err := applyPatch(ctx, repo, patch)
+		err = applyPatch(ctx, repo, patch)
 		for _, c := range loose { // Git knows two permissions only
 			if err != nil {
 				break
@@ -802,6 +809,24 @@ func mergeCommits(ctx context.Context, repo gitDir, head string) error {
 		return say.Errorf("%s 两边都改过，合不到一起。%s", someFiles(both), repo.leftBy(ctx))
 	}
 	return say.Errorf("提交合不进去。%s：%w", repo.leftBy(ctx), err)
+}
+
+// ruled refuses changes that git apply would write without the rules for them. It
+// goes by those that are checked out, while a merge knows the others as well.
+func (g gitDir) ruled(ctx context.Context, loose []Change) error {
+	count := map[string]bool{}
+	for _, c := range loose {
+		for _, file := range above(c.Path) {
+			count[file] = true
+		}
+	}
+	files, err := g.list(ctx, "ls-files", "-z", "--", ":(glob)**/"+ruleFile)
+	for _, file := range files {
+		if _, e := os.Lstat(filepath.Join(g.root, file)); count[file] && absent(e) {
+			return say.Errorf("主仓库里的 %s 没有检出，没提交的改动合过去会变样，比如 Git LFS 的文件只剩一行指针。先在主仓库运行 git sparse-checkout add %s 再合并，或者先在对话的目录里提交", file, ShellQuote("/"+file))
+		}
+	}
+	return err
 }
 
 func applyPatch(ctx context.Context, repo gitDir, patch []byte, flags ...string) error {
