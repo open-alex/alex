@@ -22,6 +22,23 @@ func personaStyle(per domain.Persona) string {
 	return per.StylePrompt
 }
 
+// voiceOf is how a conversation is talked in. It keeps its own wherever the
+// owner goes on with it, or it would have to begin again each time. One that
+// began with a bot takes on what the profile of that bot has become since.
+func voiceOf(ctx context.Context, h *Hub, req SendRequest, asked domain.Persona) (domain.Persona, error) {
+	if req.ThreadID == "" {
+		return asked, nil
+	}
+	th, err := h.store.GetThread(ctx, req.ThreadID)
+	if err != nil || th.PersonaID == "" || th.PersonaID == asked.ID {
+		return asked, err
+	}
+	if req.PersonaName != "" && !pageConversation(ctx, h, req, th) {
+		return asked, h.store.SetThreadPersona(ctx, th.ID, asked.ID)
+	}
+	return h.store.GetPersona(ctx, th.PersonaID)
+}
+
 // A connector establishes the binding from the SDK sender, never from message
 // text, a public webhook payload, or the name shown in the Feishu UI.
 func feishuOwnerBinding(cfg domain.FeishuConfig) string {

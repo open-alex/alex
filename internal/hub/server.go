@@ -475,6 +475,9 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	}
 
 	ag, per, err := h.resolveAgentAndPersona(ctx, req.AgentName, req.PersonaName)
+	if err == nil {
+		per, err = voiceOf(ctx, h, req, per)
+	}
 	if err != nil {
 		return SendResult{}, err
 	}
