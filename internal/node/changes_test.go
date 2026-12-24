@@ -151,6 +151,67 @@ func TestChangesAfterGitWasStopped(t *testing.T) {
 	r.wantFiles("added new.txt +1 -0")
 }
 
+// In a partial clone Git has only the files that are checked out. It fetches the
+// others as soon as it is asked for them, and stops if it cannot.
+func TestTurnInAPartialCloneFetchesNothing(t *testing.T) {
+	t.Parallel()
+	for name, reachable := range map[string]bool{"the remote can be reached": true, "and cannot": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r, git := newChangesRig(t)
+			git("config", "uploadpack.allowFilter", "true")
+			git("config", "uploadpack.allowAnySHA1InWant", "true")
+			sh(t, r.repo, "mkdir far; for i in 1 2 3 4 5 6; do echo $i > far/$i; done; "+identity+"git add -A; git commit -qm far")
+			dir, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			sh(t, dir, "git clone -q --filter=blob:none --sparse 'file://"+r.repo+"' repo; git -C repo config user.name t; git -C repo config user.email t@t")
+			if !reachable {
+				sh(t, r.repo, "mv .git gone")
+			}
+			r.repo = filepath.Join(dir, "repo")
+			away := func(when string) {
+				t.Helper()
+				if list, err := gitRun(t.Context(), r.repo, "rev-list", "--objects", "--all", "--missing=print"); err != nil || strings.Count(list, "\n?") != 6 {
+					t.Errorf("%s: not all 6 are still away: %v\n%s", when, err, list)
+				}
+			}
+			away("before")
+			r.turn("echo two >> mine.txt")
+			r.wantFiles("modified mine.txt +1 -0")
+			away("after a turn")
+			r.wantUndone("mine.txt")
+			r.wantText("mine.txt", "one\n")
+			away("after it is undone")
+
+			r.d.grant = &protocol.WorkspaceGrant{Work: dir, Checkout: r.repo, Verification: "go-test"}
+			r.turn("echo two >> mine.txt", func(p *protocol.DispatchCommandParams) {
+				p.ObserveRepo, p.PermissionMode = r.repo, domain.PermAcceptEdits
+			})
+			away("after a turn on a project")
+			// This one is in the index as if it was checked out, and Git would want to see it.
+			sh(t, r.repo, "blob=$(git rev-parse :far/1); git update-index --force-remove far/1; git update-index --add --cacheinfo 100644,$blob,far/1")
+			_, commit, err := SnapshotTurnRef(t.Context(), r.repo, "check", 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			change, err := beginChange(t.Context(), r.repo, commit)
+			if err != nil || !change.DirtyStart {
+				t.Fatalf("%+v %v", change, err)
+			}
+			if err := cleanIndex(t.Context(), *change); err != nil {
+				t.Error(err)
+			}
+			away("after its index was looked at")
+			sh(t, r.repo, "git add mine.txt")
+			if err := cleanIndex(t.Context(), *change); err == nil {
+				t.Error("what is staged is not seen")
+			}
+		})
+	}
+}
+
 func TestChangesOfWorkDoneInTheRepositoryItself(t *testing.T) {
 	t.Parallel()
 	r, git := newChangesRig(t)
