@@ -282,11 +282,13 @@ func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, who S
 		if err = inDefaultProject(ctx, h, &req); err != nil {
 			return SendResult{}, err
 		}
-		before, err := cameBefore(ctx, h, msg)
-		if err != nil {
-			return SendResult{}, err
+		if q.text == "" { // a quote already says what it is about
+			before, err := cameBefore(ctx, h, msg)
+			if err != nil {
+				return SendResult{}, err
+			}
+			req.modelPrompt += before
 		}
-		req.modelPrompt += before
 	}
 	for _, a := range msg.Attachments {
 		req.AssetIDs = append(req.AssetIDs, a.ID)

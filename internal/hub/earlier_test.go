@@ -3,6 +3,7 @@ package hub
 import (
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -34,10 +35,12 @@ func TestAStopReceiptSaysHowItEnded(t *testing.T) {
 				t.Fatal(err)
 			}
 			d.says(decide.Stop, "每个星座写一段", 0.99)
-			go func() {
+			var ends sync.WaitGroup
+			ends.Go(func() {
 				mac.stopped(1)
 				mac.killed(cmd)
-			}()
+			})
+			defer ends.Wait()
 			if res := tell(t, h, "", "星座那个停掉吧"); res.StatusText != "停的是「每个星座写一段」。已停止。另外还有 1 件在跑、1 件在等你批准，没有动。" {
 				t.Errorf("%q", res.StatusText)
 			}
@@ -50,11 +53,13 @@ func TestAStopReceiptSaysHowItEnded(t *testing.T) {
 	chat(t, h, "核对发布清单", map[string]string{"harness": "cc"})
 	a, b := mac.dispatched(1), mac.dispatched(2)
 	d.says(decide.StopAll, "", 0.99)
-	go func() {
+	var ends sync.WaitGroup
+	ends.Go(func() {
 		mac.stopped(2)
 		mac.killed(b)
 		mac.killed(a)
-	}()
+	})
+	defer ends.Wait()
 	if res := sayInFeishu(t, h, "", "都先停了吧"); strings.Count(res.StatusText, "已停止。") != 2 {
 		t.Errorf("%q", res.StatusText)
 	}
@@ -147,12 +152,23 @@ func TestAStopIsNotWhatTheNextSentenceIsAbout(t *testing.T) {
 					t.Errorf("reported %v: %v", reported, means)
 				}
 			}
+			// Something else goes on with it, and it runs like any other.
+			if _, err := h.Send(t.Context(), SendRequest{ThreadID: stars, Channel: "trigger", ExternalChatID: "trigger:trg_1", Prompt: "再核对一遍"}); err != nil {
+				t.Fatal(err)
+			}
+			again := mac.dispatched(3)
+			d.says(decide.Which, "", 1)
+			tell(t, h, "", "算了 不改了")
+			if _, just, _ := d.shown(); strings.Contains(just["assistant"], "stopped") {
+				t.Errorf("%v", just)
+			}
+			mac.answers(again, "核对过了")
 			// Another word to it, and that is what was said last.
 			d.says(decide.Say, "每个星座写一段", 1)
 			if res := tell(t, h, "", "还是写完吧"); res.ThreadID != stars {
 				t.Fatalf("%+v", res)
 			}
-			mac.answers(mac.dispatched(3), "写完了")
+			mac.answers(mac.dispatched(4), "写完了")
 			d.says(decide.Which, "", 1)
 			tell(t, h, "", "再短一点")
 			if _, just, _ := d.shown(); just["user"] != "还是写完吧" || strings.Contains(just["assistant"], "stopped") {

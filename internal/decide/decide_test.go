@@ -205,6 +205,7 @@ func TestAskAgainWhichToStop(t *testing.T) {
 	two := Route([]Talk{{ID: "T1", Title: "迁移", Running: true}, {ID: "T2", Title: "迁移"}, {ID: "T3", Title: "报表", Running: true}}, Just{}, "停一下迁移那件")
 	two.Also = Where([]Spot{{ID: "D1"}}, nil, "")
 	one := Route([]Talk{{ID: "T1", Title: "迁移", Running: true}, {ID: "T2", Title: "迁移"}}, Just{}, "停一下迁移那件")
+	after := Route([]Talk{{ID: "T1", Title: "迁移", Running: true}, {ID: "T2", Title: "报表"}}, Just{In: "T2", Stopped: true}, "别的不动")
 	split := Answer{Choice: "stop_T1", Sure: 0.8, Odds: map[string]float64{"stop_T1": 0.8, Unclear: 0.17, "say_T2": 0.03}, Input: 10, Also: map[string]Answer{Device: {Choice: "D1"}}}
 	drawn := func(sure float64) Answer {
 		return Answer{Choice: "say_T2", Sure: 0.8, Also: map[string]Answer{order: {Choice: Stop, Sure: sure}}}
@@ -217,6 +218,7 @@ func TestAskAgainWhichToStop(t *testing.T) {
 		want          string
 		sure          float64
 	}{
+		"刚停过一件就不再问":  {after, split, Answer{Choice: "stop_T1", Sure: 0.99}, false, 1, "stop_T1", 0.8},
 		"第二次说准了":     {two, split, Answer{Choice: "stop_T1", Sure: 0.99, Input: 5}, false, 2, "stop_T1", 0.99},
 		"第二次还是没准":    {two, split, Answer{Choice: "stop_T1", Sure: 0.94, Input: 5}, false, 2, "stop_T1", 0.8},
 		"第二次说都不是":    {two, split, Answer{Choice: none, Sure: 0.99, Input: 5}, false, 2, "stop_T1", 0.8},
@@ -245,7 +247,7 @@ func TestAskAgainWhichToStop(t *testing.T) {
 				}
 				return c.second, nil
 			})
-			if err != nil || len(asked) != c.asked || a.Choice != c.want || a.Sure != c.sure || a.Input != c.first.Input+c.second.Input || len(a.Also) != len(c.first.Also) {
+			if err != nil || len(asked) != c.asked || a.Choice != c.want || a.Sure != c.sure || a.Input != c.first.Input+c.second.Input*int64(c.asked-1) || len(a.Also) != len(c.first.Also) {
 				t.Fatalf("asked %d times: %+v %v", len(asked), a, err)
 			}
 			if c.asked == 1 {
