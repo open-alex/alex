@@ -40,18 +40,15 @@ func tierOf(ctx context.Context, h *Hub, req SendRequest) domain.PermissionMode 
 	} else if kept != "" {
 		return kept
 	}
-	// Begun before conversations kept their tier.
-	last, err := h.store.GetLatestSessionByThread(ctx, req.ThreadID)
-	switch {
-	case errors.Is(err, sql.ErrNoRows):
+	// Begun before conversations kept their tier. Reading only was one to choose
+	// then, and it stays that where he did.
+	last, err := h.store.LastSaidSession(ctx, req.ThreadID)
+	if errors.Is(err, sql.ErrNoRows) {
 		return h.defaultTier(ctx)
-	case err != nil:
+	} else if err != nil {
 		return domain.PermDefault
-	case last.PermissionMode == domain.PermPlan && startedInFeishu(ctx, h, req.ThreadID):
-		// Nobody can choose a tier in Feishu. Alex itself read something there.
-		return h.defaultTier(ctx)
 	}
-	return domain.NormalizePermissionMode(last.PermissionMode)
+	return domain.NormalizePermissionMode(asLeft(ctx, h, last))
 }
 
 // keptTier is what the owner last had a conversation work with, empty if that is
@@ -62,17 +59,6 @@ func keptTier(ctx context.Context, h *Hub, id domain.ThreadID) (domain.Permissio
 		return "", nil
 	}
 	return domain.NormalizePermissionMode(domain.PermissionMode(kept)), err
-}
-
-// startedInFeishu tells whether a conversation is the owner's own there. In
-// groups everything stays read-only.
-func startedInFeishu(ctx context.Context, h *Hub, id domain.ThreadID) bool {
-	th, err := h.store.GetThread(ctx, id)
-	if err != nil {
-		return false
-	}
-	chat, err := h.store.GetChat(ctx, th.ChatID)
-	return err == nil && chat.Channel == "feishu" && h.localProfileAllowed(ctx, th)
 }
 
 // widens refuses a sentence that brings a wider tier than it would get without,

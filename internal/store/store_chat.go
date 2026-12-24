@@ -284,6 +284,18 @@ func (s *Store) GetLatestSessionByThread(ctx context.Context, threadID domain.Th
 	return s.GetSession(ctx, domain.SessionID(id))
 }
 
+// LastSaidSession is the last session of a conversation that the owner had a say in.
+// One in which Alex only read something by itself does not count.
+func (s *Store) LastSaidSession(ctx context.Context, threadID domain.ThreadID) (domain.Session, error) {
+	var id domain.SessionID
+	err := s.reader.QueryRowContext(ctx, `SELECT id FROM sessions s WHERE thread_id=? AND NOT (permission_mode='plan' AND coalesce((
+ SELECT min(i.source='mission' AND coalesce(json_extract(i.item,'$.owner_entry'),'')='') FROM instructions i WHERE i.session_id=s.id),0))`+lastBegun, threadID).Scan(&id)
+	if err != nil {
+		return domain.Session{}, err
+	}
+	return s.GetSession(ctx, id)
+}
+
 func (s *Store) CreateSession(ctx context.Context, sess domain.Session) (domain.Session, error) {
 	if sess.ID == "" {
 		sess.ID = domain.SessionID(domain.NewID("ses"))
