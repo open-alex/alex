@@ -222,6 +222,7 @@ type ownerRequestArgs struct {
 	Then        string           `json:"then"`
 	AnswerOnly  bool             `json:"answer_only"`
 	Times       int              `json:"times"`
+	Everything  bool             `json:"everything"`
 
 	What       string           `json:"what"`
 	Cron       string           `json:"cron"`

@@ -48,7 +48,7 @@ func TestWhatIsHandedOverGoesOnInItsFiles(t *testing.T) {
 			tid, mid, turn := s.goal("把标题改短", "标题改短")
 			s.edit("title.go", "2")
 			s.ends(turn, "failed")
-			if c := s.control(mid); !brokeOff(c) || !controlHeld(s.h, c) {
+			if c := s.control(mid); !brokeOff(c, false) || !controlHeld(s.h, c) {
 				t.Fatalf("%+v", c)
 			}
 			id, step := s.handsOver()
@@ -120,5 +120,25 @@ func TestAHandoverSaysWhatIsInACopy(t *testing.T) {
 	d.finishes(step, "写好了。")
 	if receipt := d.over(id); !strings.Contains(receipt, "写好了。 · 改动在副本里，还没放回你的目录") {
 		t.Fatal(receipt)
+	}
+}
+
+// So does what broke off with its device. Nobody saw who changed what there, so the
+// files stay for him to look at, however well it goes on.
+func TestWhatBrokeOffWithItsDeviceGoesOnInItsFiles(t *testing.T) {
+	s := newSite(t)
+	tid, mid, turn := s.goal("把标题改短", "标题改短")
+	s.edit("title.go", "2")
+	s.loses(turn)
+	s.wants(mid, "等你", "review", "分不清 title.go 是谁改的")
+	id, step := s.handsOver()
+	if step == nil || threadOf(t, s.h, step.cmd) != tid || !strings.Contains(step.cmd.UserPrompt, "设备断开或者重启了") || !strings.Contains(step.cmd.UserPrompt, "title.go") {
+		t.Fatalf("%+v", step)
+	}
+	s.edit("title.go", "3")
+	s.checks("passed")
+	s.ends(step, "done")
+	if text := s.receipt(id); !strings.Contains(text, "title.go") || len(s.left()) == 0 {
+		t.Fatal(text, s.left())
 	}
 }

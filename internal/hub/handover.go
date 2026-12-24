@@ -102,41 +102,45 @@ func carryOnce(ctx context.Context, h *Hub, tid domain.ThreadID, run coverageRun
 		dropQueued(ctx, h, run.ID, rows)
 		return ok
 	}
-	doing := 0
+	doing, away := 0, false // what a device that is not there works on keeps nothing else waiting
 	for _, r := range rows {
-		if r.State == pieceDoing {
+		if away = away || r.away; r.State == pieceDoing && !r.away {
 			doing++
 		}
 	}
+	var waits map[string]string
+	stuck := true
 	if run.Why == "" && doing < handoverTurns {
-		i, waits, stuck := nextPiece(ctx, h, run, rows)
-		if i >= 0 {
+		var i int
+		if i, waits, stuck = nextPiece(ctx, h, run, rows); i >= 0 {
 			it := run.Items[i]
 			it.Todo = cmp.Or(rows[slices.IndexFunc(rows, func(r HandoverRow) bool { return isOf(r, it) })].todo, it.Todo)
 			return begin(ctx, h, run.ID, it)
 		}
-		if len(waits) > 0 {
-			// Nobody else ends what stands in the way, so it is not worth all night.
-			hopeless := doing == 0 && stuck
-			over := hopeless && !run.Idle.IsZero() && h.now().Sub(run.Idle) >= timeToReturn
-			_, _ = editRun(ctx, h, run.ID, func(r *coverageRun) bool {
-				was, _ := json.Marshal(r)
-				for i := range r.Items {
-					if why, ok := waits[r.Items[i].key()]; ok {
-						r.Items[i].Wait = why
-					}
+	}
+	if away || len(waits) > 0 || !run.Idle.IsZero() {
+		// Nobody else ends what stands in the way, so it is not worth all night.
+		hopeless := doing == 0 && stuck && (away || len(waits) > 0)
+		over := hopeless && !run.Idle.IsZero() && h.now().Sub(run.Idle) >= timeToReturn
+		_, _ = editRun(ctx, h, run.ID, func(r *coverageRun) bool {
+			was, _ := json.Marshal(r)
+			for i := range r.Items {
+				if why, ok := waits[r.Items[i].key()]; ok {
+					r.Items[i].Wait = why
 				}
-				if !hopeless {
-					r.Idle = time.Time{}
-				} else if r.Idle.IsZero() {
-					r.Idle = h.now()
-				}
-				now, _ := json.Marshal(r)
-				return string(was) != string(now)
-			})
-			if !over {
-				return false
 			}
+			if !hopeless {
+				r.Idle = time.Time{}
+			} else if r.Idle.IsZero() {
+				r.Idle = h.now()
+			}
+			now, _ := json.Marshal(r)
+			return string(was) != string(now)
+		})
+		if over {
+			dropQueued(ctx, h, run.ID, rows)
+		} else if hopeless || len(waits) > 0 {
+			return false
 		}
 	}
 	if doing == 0 {
@@ -207,28 +211,30 @@ func nextPiece(ctx context.Context, h *Hub, run coverageRun, rows []HandoverRow)
 		}
 		holder, e := h.store.DirectoryHolder(ctx, it.Thread)
 		project, e2 := projectOf(ctx, h, it)
-		switch err := cmp.Or(err, e, e2); {
-		case err != nil:
+		if err := cmp.Or(err, e, e2); err != nil {
 			waits[it.key()], stuck = it.Wait, false
+			continue
+		}
+		nobody := canTake(ctx, h, store.MissionMailboxItem{MissionID: it.Mission, ThreadID: it.Thread, AuthorID: handoverAuthor})
+		switch {
+		case nobody != nil:
+			waits[it.key()] = strings.TrimSuffix(inWords(nobody), "。")
 		case holder == domain.SessionWaitingApproval:
 			waits[it.key()] = say.T("同一目录里有一件在等你批准")
 		case holder != "" || busy[project]:
 			waits[it.key()], stuck = say.T("等同一目录里的另一件做完"), false
+		case given:
+			waits[it.key()], stuck = say.T("等这条对话里的上一轮结束"), false
 		default:
-			if err := canTake(ctx, h, store.MissionMailboxItem{MissionID: it.Mission, ThreadID: it.Thread, AuthorID: handoverAuthor}); err != nil {
-				waits[it.key()] = strings.TrimSuffix(inWords(err), "。")
-			} else if given {
-				waits[it.key()], stuck = say.T("等这条对话里的上一轮结束"), false
-			} else {
-				return i, nil, false
-			}
+			return i, nil, false
 		}
 	}
 	return -1, waits, stuck
 }
 
 // projectsAtWork are the hosted projects in which something is being done or
-// checked. Their changes are committed one after the other.
+// checked. Their changes are committed one after the other. Nobody knows when a device
+// that is not there goes on with its own.
 func projectsAtWork(ctx context.Context, h *Hub) (map[string]bool, error) {
 	hosted, err := h.store.HostedProjects(ctx)
 	if err != nil || len(hosted) == 0 {
@@ -237,7 +243,7 @@ func projectsAtWork(ctx context.Context, h *Hub) (map[string]bool, error) {
 	p, err := h.progress(ctx)
 	busy := map[string]bool{}
 	for _, it := range p.Doing {
-		if it.Mission == "" {
+		if it.Mission == "" || it.Phase == "offline" {
 			continue
 		}
 		w, err := h.store.MissionWorkspace(ctx, it.Mission, 0)
@@ -277,15 +283,24 @@ func projectOf(ctx context.Context, h *Hub, it coverageItem) (string, error) {
 // changed, or has changed meanwhile.
 func begin(ctx context.Context, h *Hub, run string, it coverageItem) bool {
 	key, was := it.key(), it.Step
-	leave := func(err error) bool {
+	left := func(why string) bool {
 		ok, _ := editPiece(ctx, h, run, key, func(_ *coverageRun, it *coverageItem) bool {
-			it.Step, it.Left = "", say.T("没能开始：%s", strings.TrimSuffix(inWords(err), "。"))
+			it.Step, it.Left = "", why
 			return true
 		})
 		return ok
 	}
+	leave := func(err error) bool { return left(say.T("没能开始：%s", strings.TrimSuffix(inWords(err), "。"))) }
+	th, err := threadOrNone(ctx, h, it.Thread)
+	if now := it; err == nil { // he may have it in hand since the list was made
+		if err = mayTakeUp(ctx, h, &now, th, ""); now.Left != "" {
+			return left(now.Left)
+		}
+	}
+	if err != nil {
+		return leave(err)
+	}
 	if it.Mission == "" {
-		var err error
 		if it.Mission, err = asGoal(ctx, h, it); err != nil {
 			return leave(err)
 		}
@@ -293,6 +308,11 @@ func begin(ctx context.Context, h *Hub, run string, it coverageItem) bool {
 	m, revs, err := h.store.GetMission(ctx, it.Mission)
 	if err != nil || len(revs) == 0 {
 		return leave(cmp.Or(err, sql.ErrNoRows))
+	}
+	if it.Todo == workCut {
+		if err = settleCut(ctx, h, m.ID); err != nil {
+			return leave(err)
+		}
 	}
 	it.Step, it.Wait, it.Halted = domain.NewID("hnd"), "", false
 	ok, err := editPiece(ctx, h, run, key, func(r *coverageRun, now *coverageItem) bool {
@@ -306,10 +326,30 @@ func begin(ctx context.Context, h *Hub, run string, it coverageItem) bool {
 		return false
 	}
 	key = it.key()
-	if _, err = h.InstructMission(ctx, m.ID, MissionInstructRequest{RequestID: it.Step, AuthorID: handoverAuthor, ThreadID: it.Thread, Instruction: oneRound(revs[len(revs)-1], it.Todo, leftBehind(ctx, h, HandoverRow{Mission: it.Mission, Thread: it.Thread}))}); err != nil {
+	if _, err = h.InstructMission(ctx, m.ID, MissionInstructRequest{RequestID: it.Step, AuthorID: handoverAuthor, ThreadID: it.Thread, afterCut: it.Todo == workCut, Instruction: oneRound(revs[len(revs)-1], it.Todo, leftBehind(ctx, h, HandoverRow{Mission: it.Mission, Thread: it.Thread}))}); err != nil {
 		return leave(err)
 	}
 	return true
+}
+
+// settleCut closes the books on a run that broke off with its device. The next one is
+// told of it and looks first, and nothing is sent a second time.
+func settleCut(ctx context.Context, h *Hub, mid domain.MissionID) error {
+	h.missionMu.Lock()
+	defer h.missionMu.Unlock()
+	items, err := h.store.ListMissionMailbox(ctx, mid)
+	for _, it := range items {
+		if !it.InDoubt() {
+			continue
+		}
+		if err = surelyOver(ctx, h, it); err == nil {
+			err = h.store.EndMissionReview(ctx, mid, it.ID, say.T("设备中途断了，这一轮没做完。你让 Alex 接着做，下一轮先看清它做到哪了。"))
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return err
 }
 
 // asGoal writes down as a goal what the owner asked for in a conversation that
@@ -349,6 +389,8 @@ func oneRound(rev domain.MissionRevision, todo, left string) string {
 	}
 	b.WriteString("现状：" + map[string]string{
 		workBroke:    "上一轮中途断了，没有做完。",
+		workCut:      "上一轮做到一半，设备断开或者重启了，不知道做到哪。先看清文件改了什么，有没有已经推送、发布、部署或者发出去的，已经做过的不要再做一遍。",
+		workStopped:  "上一轮是本人叫停的，没有做完。现在他说接着做。",
 		workAnswered: "回复过，但没有人确认做完。",
 		workWaits:    "只记下了目标，还没有开始。",
 	}[todo])
@@ -390,10 +432,24 @@ func dropStep(ctx context.Context, h *Hub, mid domain.MissionID) error {
 	return h.store.CancelStep(ctx, mid, items[i].RequestID, why)
 }
 
+// markForOwner leaves a conversation unread once Alex went on there by itself, so that
+// it knows whether he has looked before he hands it over again.
+func markForOwner(ctx context.Context, h *Hub, mid domain.MissionID, item string) {
+	items, _ := h.store.ListMissionMailbox(ctx, mid)
+	for _, it := range items {
+		if it.ID == item && it.AuthorID == handoverAuthor {
+			_, _ = h.store.SetUnread(ctx, it.ThreadID, true)
+			h.bus.Publish("thread.updated", map[string]any{"thread_id": it.ThreadID})
+		}
+	}
+}
+
 // brokeOff tells whether a goal waits only because a turn broke off and left files
-// that are not committed. To go on with the goal is to go on with those.
-func brokeOff(c store.MissionControl) bool {
-	return c.WaitID == "" && c.Blind == nil && c.Uncommitted.Open() && c.Uncommitted.Hold == store.HoldHalf
+// that are not committed. To go on with the goal is to go on with those. If the turn
+// was cut off with its device, nobody can tell whose they are. They stay uncommitted
+// until he says so, but that keeps nobody from going on.
+func brokeOff(c store.MissionControl, cut bool) bool {
+	return c.WaitID == "" && c.Blind == nil && c.Uncommitted.Open() && (c.Uncommitted.Hold == store.HoldHalf || cut && c.Uncommitted.Hold == store.HoldAsk)
 }
 
 // mends tells whether what failed a check may still be mended for the handover it
@@ -501,7 +557,7 @@ func leaveOut(ctx context.Context, h *Hub, id string) (note string, err error) {
 			step = store.MissionMailboxItem{}
 			_ = h.store.CancelStep(ctx, it.Mission, it.Step, say.T("你说了不做这件"))
 		}
-		it.Left, it.Step = say.T("你说了不做这件"), ""
+		it.Left, it.Step, it.Off = say.T("你说了不做这件"), "", true
 		return true
 	}); err != nil {
 		return "", err
@@ -644,6 +700,9 @@ func askedToTakeOver(ctx context.Context, c *ownerCall) (string, error) {
 	if msg, err := alreadyDone(ctx, c.h, c.turn.Message); err != nil || msg != "" {
 		return msg, err
 	}
+	if c.q.Mission != "" {
+		return takeNamed(ctx, c.h, c.th.ID, string(c.q.Mission))
+	}
 	return takeOver(ctx, c.h, c.th.ID, since)
 }
 
@@ -652,13 +711,21 @@ func whatFollows(action string) string {
 	if action != "take_over" {
 		return ""
 	}
-	return "名单里的事由 Alex 一件件派下去，你不用动手，也不要自己去做其中任何一件。本人要停下整批，用 cancel_wait；只去掉一件，用 cancel_wait 加 mission_id。本人答了要算多久以内的，再用 take_over，seconds 写往回多少秒，全部就写 315360000。"
+	return "名单本人已经看到了，不要再列一遍，一句话收尾。名单里的事由 Alex 一件件派下去，你不用动手，也不要自己去做其中任何一件。本人要停下整批，用 cancel_wait 加 everything；只去掉一件，用 cancel_wait 加 mission_id。他点名要接着做「先不动」里的某一件，再用 take_over 加 mission_id，一次一件。mission_id 写那一行链接末尾的编号，事项或者对话的都行。他答了要算多久以内的，再用 take_over，seconds 写往回多少秒，全部就写 315360000。"
 }
 
 // cancelsHandover stops the handover, or takes one piece out of it, if that is
 // what there is to call off and not a wait of this conversation's own.
 func cancelsHandover(ctx context.Context, c *ownerCall) (done store.OwnerRequest, meant bool, err error) {
 	at, _, on := goingOn(ctx, c.h)
+	if c.q.Everything {
+		if !on {
+			return done, true, refusal(say.T("现在没有在接着做的一批，什么都没有停"))
+		}
+		done.Mission = c.th.MissionID
+		done.Receipt, err = callOffHandover(ctx, c.h, "")
+		return done, true, err
+	}
 	if !on {
 		return done, false, nil
 	}
@@ -702,7 +769,7 @@ func alreadyDone(ctx context.Context, h *Hub, said domain.MessageID) (string, er
 func (v HandoverView) receipt() string {
 	n := 0
 	for _, r := range v.Items {
-		if !slices.Contains([]string{pieceLeft, pieceAsk, pieceMissed}, r.State) {
+		if r.begun {
 			n++
 		}
 	}
@@ -740,7 +807,7 @@ func handoverHTTP(h *Hub, w http.ResponseWriter, r *http.Request, tid domain.Thr
 			http.Error(w, say.T("请写明多久以内的"), http.StatusBadRequest)
 			return
 		}
-		if note, err = takeOver(ctx, h, tid, h.now().AddDate(0, 0, -q.Days)); err == nil {
+		if note, err = takeOld(ctx, h, tid, h.now().AddDate(0, 0, -q.Days)); err == nil {
 			err = tellThere(ctx, h, tid, note)
 		}
 	default:
