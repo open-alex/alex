@@ -1202,7 +1202,7 @@ func TestRetryFromFeishuKeepsThePageSettings(t *testing.T) {
 	mac.event(second.SessionID, protocol.EventSessionError, ending(second, map[string]any{"error_class": domain.ErrAPI5xx, "message": "503"}))
 	resp, err := h.handleFeishuCardAction(t.Context(), &callback.CardActionTriggerEvent{Event: &callback.CardActionTriggerRequest{
 		Operator: &callback.Operator{OpenID: "ou_owner"},
-		Action:   &callback.CallBackAction{Value: map[string]any{"action": "retry", "thread_id": string(res.ThreadID)}},
+		Action:   &callback.CallBackAction{Value: map[string]any{"action": "retry", "thread_id": string(res.ThreadID), "reply": string(must(h.store.OutboxByKey(t.Context(), "feishu-reply-om_go")).ID)}},
 		Context:  &callback.Context{OpenMessageID: "om_card", OpenChatID: "oc_dm"},
 	}})
 	if err != nil || resp.Toast == nil || resp.Toast.Type != "success" {

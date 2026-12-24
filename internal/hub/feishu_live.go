@@ -234,6 +234,7 @@ func (m *feishuLiveManager) newTurn(ctx context.Context, client FeishuRichClient
 		startedAt:   m.hub.now(),
 		snap: FeishuTurnCardSnapshot{
 			ThreadID:   string(res.ThreadID),
+			Reply:      string(outboxID),
 			SessionID:  string(res.SessionID),
 			NodeName:   res.NodeName,
 			Harness:    string(res.Harness),
@@ -276,7 +277,7 @@ func feishuAgain(ctx context.Context, h *Hub, row domain.OutboxID) (again int) {
 func (t *feishuLiveTurn) handOn(next *feishuLiveTurn) {
 	t.mu.Lock()
 	shown := cloneTurnSnapshot(t.snap)
-	shown.Notice = strings.TrimSpace(shown.Notice + "\n\n" + next.snap.Notice)
+	shown.Notice, shown.Reply = strings.TrimSpace(shown.Notice+"\n\n"+next.snap.Notice), next.snap.Reply
 	next.snap, next.finalText, next.receipts, next.startedAt = shown, t.finalText, t.receipts, t.startedAt
 	t.snap.State, t.snap.Notice, t.snap.Tools, t.snap.Thinking = FeishuTurnStateMerged, "", nil, nil
 	t.finalText, t.finished = say.T(feishuMerged), true
@@ -751,6 +752,7 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 			State:        snap.State,
 			ErrorMessage: snap.ErrorMessage,
 			ThreadID:     string(t.threadID),
+			Reply:        snap.Reply,
 			AllowRetry:   snap.State == FeishuTurnStateFailed && !target.Restricted,
 			WebURL:       replyWebURL,
 			ChatType:     target.ChatType,

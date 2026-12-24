@@ -64,6 +64,7 @@ type FeishuToolStep struct {
 // FeishuTurnCardSnapshot is the side-effect-free input snapshot for BuildFeishuTurnCard.
 type FeishuTurnCardSnapshot struct {
 	ThreadID     string
+	Reply        string // the row of the message it answers
 	SessionID    string
 	Title        string
 	NodeName     string
@@ -390,6 +391,7 @@ func buildFeishuTurnActionButtons(snap FeishuTurnCardSnapshot) []map[string]any 
 				"value": map[string]any{
 					"action":    "retry",
 					"thread_id": snap.ThreadID,
+					"reply":     snap.Reply,
 				},
 			}},
 		}}

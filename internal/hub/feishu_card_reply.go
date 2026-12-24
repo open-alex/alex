@@ -19,6 +19,7 @@ type FeishuReplyCardInput struct {
 	State        FeishuTurnState
 	ErrorMessage string
 	ThreadID     string
+	Reply        string // the row of what it answers, for the button that asks for it again
 	AllowRetry   bool
 	WebURL       string
 	ChatType     string // "p2p" | "group" | "topic"
@@ -382,6 +383,7 @@ func buildFeishuReplyHeaderElement(rc feishuReplyCardContext, pageNum, pageTotal
 					"value": map[string]any{
 						"action":    "retry",
 						"thread_id": rc.in.ThreadID,
+						"reply":     rc.in.Reply,
 					},
 				}},
 			}

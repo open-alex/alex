@@ -108,6 +108,14 @@ func takenOverAs(ctx context.Context, h *Hub, turn domain.MessageID) domain.Mess
 	return turn
 }
 
+// beganBy goes the other way: from the message a turn was asked with to what the
+// owner said.
+func beganBy(ctx context.Context, h *Hub, turn domain.MessageID) domain.MessageID {
+	_ = h.store.Reader().QueryRowContext(ctx, `SELECT f.id FROM messages t JOIN messages f ON f.thread_id=t.thread_id AND f.rowid<=t.rowid AND f.sender_type='user' AND f.sender_id<>'handoff'
+	 WHERE t.id=? AND EXISTS (SELECT 1 FROM instructions i WHERE json_extract(i.item,'$.input_message_id')=f.id) ORDER BY f.rowid DESC LIMIT 1`, turn).Scan(&turn)
+	return turn
+}
+
 // openTurn finds the turn a message began, if it has not ended yet. Whoever took
 // it over has it now.
 func openTurn(ctx context.Context, h *Hub, thread domain.ThreadID, turn domain.MessageID) (d store.Delivery, open bool, err error) {

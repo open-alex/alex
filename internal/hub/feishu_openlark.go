@@ -1199,17 +1199,6 @@ func feishuMentionsBot(mentions []*larkim.MentionEvent, botOpenID string) bool {
 	return false
 }
 
-// neverBegun finds the sentence a card is about if it did not go out.
-func neverBegun(ctx context.Context, h *Hub, at *callback.Context) (f store.Followup, ok bool) {
-	var message string
-	if at == nil || h.store.Reader().QueryRowContext(ctx, `SELECT substr(idempotency_key,14) FROM outbox
- WHERE idempotency_key LIKE 'feishu-reply-%' AND json_extract(payload_json,'$.shown.message')=?`, at.OpenMessageID).Scan(&message) != nil {
-		return f, false
-	}
-	f, err := h.store.FollowupBy(ctx, "", message)
-	return f, err == nil && f.Status != store.FollowupSent
-}
-
 func stopFromCard(ctx context.Context, h *Hub, tid domain.ThreadID) *callback.CardActionTriggerResponse {
 	note, err := h.InterruptThread(ctx, tid, "feishu card interrupt")
 	toast := &callback.Toast{Type: "info", Content: note}
@@ -1291,93 +1280,8 @@ func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, event *callb
 		go func() {
 			bgCtx, bgCancel := context.WithTimeout(asyncBase, feishuCardActionAsyncTimeout)
 			defer bgCancel()
-			if f, ok := neverBegun(bgCtx, h, event.Event.Context); ok { // the last message is another one
-				errCh <- resend(bgCtx, h, f.ID)
-				return
-			}
-			msgs, err := h.store.ListMessages(bgCtx, tid, 40)
-			if err != nil {
-				errCh <- err
-				return
-			}
-			var lastPrompt, quoted string
-			for i := len(msgs) - 1; i >= 0; i-- {
-				if msgs[i].SenderType == "user" && strings.TrimSpace(msgs[i].Content) != "" {
-					lastPrompt = msgs[i].Content
-					quoted = quoteForModel(bgCtx, h, routesIn(bgCtx, h, tid)[msgs[i].ID].Quoted)
-					break
-				}
-			}
-			if lastPrompt == "" {
-				errCh <- say.Errorf("未找到可重试的用户指令")
-				return
-			}
-			route, routed := feishuRoute(bgCtx, h, tid)
-			retryID := domain.NewID("retry")
-			again := SendRequest{
-				ThreadID:       tid,
-				Channel:        "feishu",
-				ExternalChatID: "main",
-				ExternalMsgID:  retryID,
-				Tier:           cfg.DefaultTier,
-				Prompt:         lastPrompt,
-				modelPrompt:    lastPrompt + quoted,
-			}
-			if routed && route.ChatType == "p2p" {
-				from := route
-				again.feishuRoute, again.ownerBinding = &from, from.OwnerScope
-				if err := asItWas(bgCtx, h, &again); err != nil {
-					errCh <- err
-					return
-				}
-			}
-			res, err := h.Send(bgCtx, again)
-			if res.Held {
-				waits = res.StatusText
-				errCh <- err
-				return
-			}
-			var reply domain.OutboxEntry
-			if err == nil && routed {
-				// As for a message, so that a restart does not lose the answer.
-				route.Text, route.Shown = "", feishuShown{}
-				if event.Event.Context != nil && event.Event.Context.OpenMessageID != "" {
-					route.ReplyTo = event.Event.Context.OpenMessageID
-				}
-				payload, _ := json.Marshal(route)
-				reply, _ = h.store.CreateOutbox(bgCtx, domain.OutboxEntry{Channel: "feishu", ChatID: res.ChatID, ThreadID: tid, IdempotencyKey: "feishu-reply-" + retryID, PayloadJSON: string(payload)})
-				joinTurn(bgCtx, h, reply.ID, res)
-			}
-			if err == nil && h.feishuLive != nil {
-				if richCli, ok := h.getFeishuClient(bgCtx).(FeishuRichClient); ok {
-					// Fail closed to restricted group audience if prior target cannot be determined.
-					target := FeishuReplyTarget{
-						ChatType:     "group",
-						ThreadID:     string(tid),
-						WebBaseURL:   webBase(h),
-						LinkOpenMode: feishuLinkOpenSidebarSemi,
-						Restricted:   true,
-					}
-					if prev, found := h.feishuLive.lookupThreadTarget(bgCtx, tid); found {
-						target = prev
-						if target.WebBaseURL == "" {
-							target.WebBaseURL = webBase(h)
-						}
-						if target.LinkOpenMode == "" {
-							target.LinkOpenMode = feishuLinkOpenSidebarSemi
-						}
-					}
-					if event.Event.Context != nil {
-						if event.Event.Context.OpenMessageID != "" {
-							target.OriginMessageID = event.Event.Context.OpenMessageID
-						}
-						if event.Event.Context.OpenChatID != "" {
-							target.ChatID = event.Event.Context.OpenChatID
-						}
-					}
-					h.feishuLive.StartTurn(bgCtx, richCli, res, target, cfg.ShowProcessEnabled(), reply.ID)
-				}
-			}
+			var err error
+			waits, err = sayAgain(bgCtx, h, event.Event, cfg, tid)
 			errCh <- err
 		}()
 		syncTimer := time.NewTimer(syncBudget)
