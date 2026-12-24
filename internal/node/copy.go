@@ -95,11 +95,7 @@ func newCopy(ctx context.Context, root, dir string) error {
 		return err
 	}
 	if err = CreateWorktree(ctx, root, dir); err == nil {
-		// Not staged and not committed there either, so that it looks the same.
-		_, err = look.dir(dir).run(ctx, "restore", "--source="+start, "--worktree", "--", ".")
-	}
-	if err == nil {
-		err = look.dir(dir).too(ctx, root, start)
+		err = look.dir(dir).uncommit(ctx, head, start)
 	}
 	if err == nil {
 		err = begun(ctx, look.dir(dir), tree, start, message)
@@ -110,37 +106,19 @@ func newCopy(ctx context.Context, root, dir string) error {
 	return err
 }
 
-// too brings the files along that the owner has although Git is not to check them
-// out. Those of a copy it leaves away without a word.
-func (g gitDir) too(ctx context.Context, owners, start string) error {
-	away, err := gitDir{root: g.root}.away(ctx)
-	if err != nil {
-		return err
-	}
-	var there []string
-	for name := range away {
-		if info, err := os.Lstat(filepath.Join(owners, name)); err == nil && !info.IsDir() {
-			there = append(there, name)
-		}
-	}
-	if len(there) == 0 {
-		return nil
-	}
-	has, err := g.entries(ctx, "ls-tree", "-r", "-z", start)
-	if err != nil {
+// uncommit brings what the owner has not committed. It is not staged and not committed
+// there either, so that it looks the same. The rest stays as Git has checked it out.
+func (g gitDir) uncommit(ctx context.Context, head, start string) error {
+	changes, err := g.changed(ctx, head, start)
+	if err != nil || len(changes) == 0 {
 		return err
 	}
 	var names strings.Builder
-	for _, name := range there {
-		if _, ok := has[name]; ok {
-			names.WriteString(name + "\x00")
-		}
+	for _, c := range changes {
+		names.WriteString(c.Path + "\x00")
 	}
 	g.flags = append(slices.Clip(g.flags), "--literal-pathspecs")
-	if _, err = g.ask(ctx, names.String(), "restore", "--source="+start, "--worktree", "--ignore-skip-worktree-bits", "--pathspec-from-file=-", "--pathspec-file-nul"); err != nil {
-		return err
-	}
-	_, err = g.ask(ctx, names.String(), "update-index", "--no-skip-worktree", "-z", "--stdin") // or Git does not notice should one go
+	_, err = g.ask(ctx, names.String(), "restore", "--source="+start, "--worktree", "--ignore-skip-worktree-bits", "--pathspec-from-file=-", "--pathspec-file-nul")
 	return err
 }
 
@@ -198,6 +176,14 @@ func (g gitDir) fit(ctx context.Context) error {
 	return gitDir{root: g.root}.steady(ctx)
 }
 
+// ruled tells whether the repository has rules for files that are in none of them, or
+// that this cannot be told. Git goes by those whatever else it is told.
+func (g gitDir) ruled(ctx context.Context) bool {
+	name, err := g.run(ctx, "rev-parse", "--path-format=absolute", "--git-path", "info/attributes")
+	rules, _ := os.ReadFile(name)
+	return err != nil || len(bytes.TrimSpace(rules)) > 0
+}
+
 // lookAt is how to read a checkout byte for byte, whatever Git is told to make of
 // the files on their way in and out. An old Git cannot.
 func lookAt(ctx context.Context, root string) turnNote {
@@ -206,16 +192,21 @@ func lookAt(ctx context.Context, root string) turnNote {
 	if err != nil {
 		return turnNote{}
 	}
-	if _, err := g.run(ctx, "--attr-source="+empty, "version"); err != nil {
+	if _, err := g.run(ctx, "--attr-source="+empty, "version"); err != nil || g.ruled(ctx) {
 		return turnNote{}
 	}
 	names, _ := g.names(ctx)
 	return turnNote{Exact: empty, Names: names}
 }
 
-// filters tells whether Git is told to pass any of the files through a filter.
-func (g gitDir) filters(ctx context.Context) (bool, error) {
-	some, _, err := g.read(ctx, 1, "ls-files", "-co", "--exclude-standard", "--", ":(exclude,attr:!filter)", ":(exclude,attr:-filter)")
+// filters tells whether Git is told to pass any of the files through a filter besides
+// those.
+func (g gitDir) filters(ctx context.Context, besides ...string) (bool, error) {
+	args := []string{"ls-files", "-co", "--exclude-standard", "--", ":(exclude,attr:!filter)", ":(exclude,attr:-filter)"}
+	for _, name := range besides {
+		args = append(args, ":(exclude,attr:filter="+name+")")
+	}
+	some, _, err := g.read(ctx, 1, args...)
 	return len(some) > 0, err
 }
 

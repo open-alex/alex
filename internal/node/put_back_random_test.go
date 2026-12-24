@@ -121,8 +121,8 @@ func TestPutBackLosesNothing(t *testing.T) {
 			nodeDir := t.TempDir()
 			own := filepath.Join(nodeDir, "worktrees", "ses")
 			random := rand.New(rand.NewPCG(uint64(seed), 1)) // #nosec G115 G404 -- to be had again
-			owner := &chaos{Rand: random, t: t, repo: repo, out: t.TempDir(), more: 3, prints: seed%3 == 0}
-			it := &chaos{Rand: random, t: t, repo: own, out: t.TempDir(), more: 5, n: 1000, prints: seed%3 == 0}
+			owner := &chaos{Rand: random, t: t, repo: repo, out: t.TempDir(), more: 3}
+			it := &chaos{Rand: random, t: t, repo: own, out: t.TempDir(), more: 5, n: 1000}
 			var did []string
 			acts := func(who string, c *chaos, n int) {
 				c.did = nil
@@ -138,14 +138,7 @@ func TestPutBackLosesNothing(t *testing.T) {
 			}()
 			git("init", "-q", "sub")
 			sh(t, repo, "mkdir -p d/e data; echo a > a; echo b > b; echo da > d/a; echo de > d/e/a; echo SECRET > c.key; echo rows > data/a; printf '*.key\\n/data/\\n' > .gitignore; echo s > sub/a; echo K > sub/c.key; echo '*.key' > sub/.gitignore")
-			if owner.prints {
-				sh(t, repo, `git config filter.print.clean "perl -pe 's/out:[0-9]*//'"; echo '* filter=print' > .gitattributes`)
-			}
 			sh(t, repo, "(cd sub; "+commitAll+"); git add -A 2>/dev/null; "+commitAll)
-			if seed%4 == 1 {
-				owner.sparse, it.sparse = true, true
-				sh(t, repo, "true"+noMore)
-			}
 			sh(t, owner.out, "mkdir d; echo OUT > a; echo OUTD > d/a; echo OUTK > c.key")
 			sh(t, it.out, "mkdir d; echo ITS > a; echo ITSD > d/a; echo ITSK > c.key")
 			start := func() *Daemon {
@@ -271,9 +264,6 @@ func TestPutBackLosesNothing(t *testing.T) {
 						if alike(is, began[name]) || is == "empty directory" || came[name] == is || mixed[name] || left[name] || slices.ContainsFunc(ignored, func(i string) bool { return i == name || strings.HasSuffix(i, "/") && strings.HasPrefix(name, i) }) ||
 							slices.ContainsFunc(res.Left, func(l string) bool { return strings.HasSuffix(l, "/") && strings.HasPrefix(name, l) }) {
 							continue
-						}
-						if owner.sparse && git("ls-files", "-t", "--", name) == "S "+name && strings.HasPrefix(is, "-") && strings.TrimSpace(is[11:]) == git("show", ":"+name) {
-							continue // checked out there, and not changed
 						}
 						if !alike(now[name], is) && !alike(now[his(name)], is) && !slices.ContainsFunc(slices.Collect(maps.Keys(began)), func(was string) bool {
 							return (was == name || inOtherLetters(theirs, name, was)) && asMade(began[was], is, now[name])

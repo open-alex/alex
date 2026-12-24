@@ -22,9 +22,7 @@ type chaos struct {
 	*rand.Rand
 	t         *testing.T
 	repo, out string
-	n, more   int  // how much else there is to do
-	prints    bool // what a filter keeps from Git
-	sparse    bool // some directories are not checked out
+	n, more   int // how much else there is to do
 	did       []string
 }
 
@@ -90,12 +88,6 @@ func (c *chaos) act() {
 	var what string
 	var err error
 	kind := c.IntN(16 + c.more)
-	if c.prints && c.IntN(4) == 0 {
-		kind = 21
-	}
-	if c.sparse && c.IntN(5) == 0 {
-		kind = 22 + c.IntN(3)
-	}
 	switch kind {
 	case 0, 1, 2:
 		what, err = "write", os.WriteFile(to, c.text(), 0o644) // #nosec G306 -- of a test
@@ -152,29 +144,10 @@ func (c *chaos) act() {
 		} else {
 			what, err = "a new repository", run("sh", "-c", "git init -q '"+to+"' && echo n > '"+to+"/n'")
 		}
-	case 21:
-		for range 30 {
-			if info, e := os.Lstat(from); e == nil && info.Mode().IsRegular() && strings.HasPrefix(from, c.repo) {
-				break
-			}
-			from = c.there()
-		}
-		what, err = "print", run("sh", "-c", `[ -f "$1" ] && printf out:$2 >> "$1" && touch -t 200109090146 "$1" && cd "$3" && git add -- "$1"`, "sh", from, strconv.Itoa(c.IntN(1000)), c.repo)
-	case 22: // until then Git does not know that they are there, or gone
-		what, err = "check out the others", run("sh", "-c", "cd '"+c.repo+"' && git checkout --ignore-skip-worktree-bits HEAD -- d && git status")
-	case 23:
-		what, err = "tidy the others away", run("sh", "-c", "cd '"+c.repo+"' && git status && git sparse-checkout reapply")
-	case 24:
-		what, err = "commit the others as well", run("sh", "-c", "cd '"+c.repo+"' && git add --sparse -A && git "+asMe+"commit -qm others")
 	}
 	short := strings.NewReplacer(c.repo, "REPO", c.out, "OUT")
 	c.did = append(c.did, short.Replace(fmt.Sprintf("%s %s -> %s: %v", what, from, to, err)))
 }
-
-const (
-	asMe   = "-c user.name=t -c user.email=t@t "
-	noMore = "; git sparse-checkout set --no-cone '/*' '!/d/'" // is checked out
-)
 
 // Files come from anywhere and go anywhere, before the turn, in it and after
 // it, while the undo is at work and after it broke off. Whatever it does, all
@@ -199,9 +172,6 @@ func TestUndoLosesNothing(t *testing.T) {
 			git("init", "-q", "sub")
 			sh(t, repo, "mkdir -p d/e data; echo a > a; echo b > b; echo da > d/a; echo de > d/e/a; echo SECRET > c.key; echo rows > data/a; printf '*.key\\n/data/\\n' > .gitignore; echo s > sub/a; echo K > sub/c.key; echo '*.key' > sub/.gitignore")
 			sh(t, repo, "(cd sub; "+commitAll+"); git add -A 2>/dev/null; "+commitAll)
-			if c.sparse = seed%4 == 1; c.sparse {
-				sh(t, repo, "true"+noMore)
-			}
 			sh(t, c.out, "mkdir d; echo OUT > a; echo OUTD > d/a; echo OUTK > c.key")
 			nodeDir := t.TempDir()
 			start := func() *Daemon {

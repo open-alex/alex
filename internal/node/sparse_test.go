@@ -1,18 +1,21 @@
 package node
 
 import (
-	"cmp"
 	"errors"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/open-alex/alex/internal/say"
 )
 
-const farOut = sparse + "; echo z > z; " // the owner has in/ checked out, and Git has far/ as well
+const (
+	strips = `git config filter.strip.clean 'sed /^out:/d'; git config filter.strip.smudge cat; echo code > a.ipynb; `
+	ruled  = strips + "echo '*.ipynb filter=strip' > .gitattributes; "
+)
 
 // asGiven makes the copy anew the way conversations get them, not as an older
 // version did.
@@ -46,224 +49,102 @@ func (o ownDir) putsBack() (WorktreeDiff, WorktreeMergeResult) {
 	return diff, res
 }
 
-// What the conversation has done to files that are not checked out goes along or is
-// named, whichever way it was done, and never both or neither.
-func TestPutBackSaysWhatIsOutsideOfASparseCheckout(t *testing.T) {
+// With some of the files not checked out, or a filter that may keep something from Git,
+// the owner does it himself. He is told why and where, and the copy stays.
+func TestPutBackLeavesWhatIsUnusualToTheOwner(t *testing.T) {
 	t.Parallel()
-	const have = "git checkout -q --ignore-skip-worktree-bits HEAD -- far; git status >/dev/null; " // until then Git does not know that they are there, or gone
-	const all = "git sparse-checkout disable"
-	const more = "mkdir in far; echo x > in/x; echo old > far/plan.md; echo two > far/two; for f in c1 c2 c3 gone moved moving run; do echo $f > far/$f; done; git add -A; git commit -qm start; git sparse-checkout set in; echo z > z; "
-	named := func(reason string, names ...string) map[string]string {
-		why := map[string]string{}
-		for _, name := range names {
-			why[name] = reason
-		}
-		return why
-	}
+	const printed = "printf 'more\\nout: 1\\n' >> a.ipynb; echo x > x"
+	const hidden = "printf 'code\\nout: 1\\n' > a.ipynb; touch -t 200109090146 a.ipynb; git add a.ipynb; echo x > x" // from now on Git says that nothing has changed
 	for name, c := range map[string]struct {
-		first, own, repo string
-		files, less      []string
-		stays            map[string]string
-		mine, his        string   // what is done about those that stay
-		then             []string // and which go after that
-		older            bool     // the same goes for a copy of an older version
+		first, own string
+		why        string
+		left       []string // the rest goes
+		only       bool     // in a copy of this version
 	}{
-		"each in its own way": {
-			first: more,
-			own: have + `rm far/gone; mv far/moved far/moved2; mv far/moving in/moving
-echo work | tee far/c1 far/c2 > far/n1; echo n > far/n2; git add --sparse far/c1 far/c2 far/n1 far/n2; git rm -q --sparse far/c3; git commit -qm work
-rm far/c1 far/n1; mv far/c2 far/c22; echo more >> far/n2
-echo work > far/plan.md; git add --sparse far/plan.md; echo more >> far/plan.md
-chmod +x far/run; ln -s ../in/x far/link; ln -s ../in far/dir; echo more >> in/x; rm z`,
-			files: []string{"far/c22", "far/dir", "far/link", "far/moved2", "far/n2", "far/plan.md", "far/run", "in/moving", "in/x", "z"}, less: []string{"z"},
-			stays: named(leftOut, "far/c1", "far/c2", "far/c3", "far/gone", "far/moved", "far/moving"),
-			mine:  all, then: []string{"far/c1", "far/c2", "far/c3", "far/gone", "far/moved", "far/moving"}, older: true,
-		},
-		"only in Git": {
-			own: `mkdir far; echo work > far/plan.md; echo n > far/n; git add --sparse far; git commit -qm work; git sparse-checkout reapply; test ! -e far; echo y > in/y
-git update-index --cacheinfo 100644,$(echo work | git hash-object -w --stdin),far/two; git update-index --skip-worktree far/two`,
-			files: []string{"in/y"}, stays: named(onlyInGit, "far/n", "far/plan.md", "far/two"),
-			his: "git checkout -q --ignore-skip-worktree-bits -- far", then: []string{"far/n", "far/plan.md", "far/two"}, older: true,
-		},
-		"he has gone on in Git": {
-			first: more, own: have + "echo work > far/plan.md; echo theirs > far/n; echo same | tee far/two > far/new; rm far/gone",
-			repo:  "mkdir far; echo mine | tee far/plan.md far/n > far/gone; echo same | tee far/two > far/new; git add --sparse far; git commit -qm mine; git sparse-checkout reapply; test ! -e far",
-			files: []string{"far/new", "far/two"}, stays: map[string]string{"far/plan.md": ahead, "far/n": ahead, "far/gone": leftOut}, older: true,
-		},
-		"he has it all checked out": {
-			first: more, own: have + "rm far/gone; mv far/moved far/moved2; rm far/two; mkdir far/two; echo a > far/two/a; echo work > far/plan.md; git add --sparse far; echo more >> far/plan.md", repo: all,
-			files: []string{"far/gone", "far/moved", "far/moved2", "far/plan.md", "far/two", "far/two/a"}, less: []string{"far/gone", "far/moved（改名为 far/moved2）", "far/two"}, older: true,
-		},
-		"he has it, and Git has not noticed": {
-			own: have + "rm far/plan.md; mv far/two far/2", repo: "git checkout -q --ignore-skip-worktree-bits HEAD -- far",
-			files: []string{"far/2", "far/plan.md", "far/two"}, less: []string{"far/plan.md", "far/two（改名为 far/2）"},
-		},
-		"all of it removed":                {own: have + "echo y > in/y; rm -r far", files: []string{"in/y"}, stays: named(leftOut, "far/plan.md", "far/two"), mine: all, then: []string{"far/plan.md", "far/two"}},
-		"a file in the place of all":       {own: "echo x > far", files: []string{"far"}, stays: named(leftOut, "far/plan.md", "far/two")},
-		"in the place of what he has":      {own: "echo x > far", repo: all, files: []string{"far", "far/plan.md", "far/two"}, less: []string{"far/plan.md", "far/two"}},
-		"something of his is in the way":   {own: "mkdir far; echo work > far/plan.md", repo: "echo mine > far", stays: named(elsewhere, "far/plan.md")},
-		"expected outside of the patterns": {first: farOut + "git config sparse.expectFilesOutsideOfPatterns true; ", own: "mkdir far; echo work > far/plan.md; echo n > far/n", files: []string{"far/n", "far/plan.md"}},
-		"a sparse index":                   {first: farOut + "git sparse-checkout set --sparse-index in; ", own: have + "echo work > far/plan.md; echo n > far/n; rm far/two", files: []string{"far/n", "far/plan.md"}, stays: named(leftOut, "far/two")},
-		"by pattern":                       {first: sparse + "; git sparse-checkout set --no-cone '/in/*' /z; echo z > z; ", own: have + "echo work > far/plan.md; mv far/two far/three", files: []string{"far/plan.md", "far/three"}, stays: named(leftOut, "far/two")},
-		"names that need care":             {own: "mkdir far 'a b'; printf x > 'far/ä \"q\" [x]*.md'; printf y > \"a b/$(printf 'new\\nline')\"; echo m > ':(top)x'", files: []string{":(top)x", "a b/new\nline", "far/ä \"q\" [x]*.md"}},
+		"a sparse checkout": {first: sparse + "; echo z > z; ", why: someOnly, left: []string{"far/new", "far/plan.md", "far/two", "in/x", "z"},
+			own: "echo y >> in/x; rm z; mkdir far; echo work > far/plan.md; echo n > far/new; git rm -q --sparse far/two"},
+		"and files are moved outside of it": {first: sparse + "; echo z > z; ", why: someOnly, left: []string{"far/plan.md", "far/two", "far/two2"},
+			own: "git sparse-checkout add far; mv far/two far/two2; rm far/plan.md"},
+		"and nothing but commits outside of it": {first: sparse + "; echo z > z; ", why: someOnly, own: "git rm -q --sparse far/two; git commit -qm gone"},
+		"less of it is checked out in the copy": {first: "mkdir in far; echo x > in/x; echo y > far/y; ", why: someOnly, left: []string{"in/x"}, own: "git sparse-checkout set in; echo y >> in/x"},
+		"a partial clone":                       {first: "git config remote.origin.promisor true; ", why: someOnly, left: []string{"x"}, own: "echo x > x"},
+		"a filter of his own":                   {first: ruled, why: filtered, left: []string{"a.ipynb"}, own: printed},
+		"and Git has seen the file":             {first: ruled, why: filtered, left: []string{"a.ipynb"}, own: hidden, only: true},
+		"by a rule further down":                {first: strips + "mkdir in; mv a.ipynb in; echo '*.ipynb filter=strip' > in/.gitattributes; ", why: filtered, left: []string{"in/a.ipynb"}, own: "cd in; " + printed + "; mv x .."},
+		"by a rule in no commit":                {first: strips + "echo '*.ipynb filter=strip' > .git/info/attributes; ", why: filtered, left: []string{"a.ipynb"}, own: printed},
+		"by a rule only the copy has":           {first: strips, why: filtered, left: []string{"a.ipynb"}, own: "echo '*.ipynb filter=lfs' > .gitattributes; " + printed},
 	} {
 		for _, how := range []string{"", ", in a copy of an older version"} {
-			if how != "" && !c.older {
+			if c.only && how != "" {
 				continue
 			}
 			t.Run(name+how, func(t *testing.T) {
 				t.Parallel()
-				o := newOwnDir(t, cmp.Or(c.first, farOut))
+				o := newOwnDir(t, c.first)
 				if how == "" {
 					o = o.asGiven()
 				}
-				o.own("set -e; " + c.own)
-				if c.repo != "" {
-					o.repo("set -e; " + c.repo)
-				}
-				before, want := files(t, o.RepoRoot), files(t, o.WorktreePath)
+				o.own(c.own)
+				his, own := look(t, o.RepoRoot), look(t, o.WorktreePath)
 				diff, res := o.putsBack()
-				if left := slices.Sorted(maps.Keys(c.stays)); !slices.Equal(diff.Less, c.less) || !slices.Equal(res.Files, c.files) || !slices.Equal(res.Left, left) || !slices.Equal(diff.Clash, left) || res.Cleaned != (len(left) == 0) || isDir(o.WorktreePath) != (len(left) > 0) {
-					t.Fatalf("announces %+v, and then %+v", diff, res)
+				slices.Sort(diff.Clash)
+				slices.Sort(res.Left)
+				why := say.T(reasons[c.why], o.WorktreePath)
+				if !slices.Equal(diff.Clash, c.left) || !slices.Equal(res.Left, c.left) || res.Cleaned {
+					t.Fatalf("%+v, and then %+v", diff, res)
 				}
-				for name, why := range c.stays {
-					if res.Why[name] != reasons[why] || diff.Why[name] != reasons[why] {
-						t.Errorf("says of %s: %q, and then %q", name, diff.Why[name], res.Why[name])
+				for _, name := range c.left {
+					if diff.Why[name] != why || res.Why[name] != why {
+						t.Errorf("%s: says %q, and then %q", name, diff.Why[name], res.Why[name])
 					}
 				}
-				wantOnly(t, want, before, files(t, o.RepoRoot), c.files)
-				for _, name := range c.files {
-					if _, there := want[name]; !there { // Git takes it for gone as well, and not for one that was never there
-						o.repo("! git ls-files -t -- " + name + " | grep '^S'")
-					}
+				if len(c.left) == 0 && (diff.Stays != why || res.Problem != why) {
+					t.Errorf("says %q, and then %q", diff.Stays, res.Problem)
 				}
-				if c.then == nil {
-					return
+				if c.why == someOnly != (len(res.Files) == 0) {
+					t.Errorf("puts back %q", res.Files)
 				}
-				o.repo(c.mine)
-				o.own(c.his)
-				before, want = files(t, o.RepoRoot), files(t, o.WorktreePath)
-				if _, res := o.putsBack(); !slices.Equal(res.Files, c.then) || !res.Cleaned {
-					t.Fatalf("once it is checked out: %+v", res)
-				}
-				wantOnly(t, want, before, files(t, o.RepoRoot), c.then)
-			})
-		}
-	}
-}
-
-// files is look without the directories that have nothing in them.
-func files(t *testing.T, dir string) map[string]string {
-	t.Helper()
-	all := look(t, dir)
-	maps.DeleteFunc(all, func(_, is string) bool { return is == "empty directory" })
-	return all
-}
-
-// A repository within this one has gone on, or has something of its own.
-func TestPutBackOfARepositoryOutsideOfASparseCheckout(t *testing.T) {
-	t.Parallel()
-	const first = `git init -q -b main ../lib; (cd ../lib; echo one > lib; git add lib; git commit -qm one; echo two > lib; git commit -qam two)
-git -c protocol.file.allow=always submodule --quiet add ../lib far/lib; mkdir in; echo x > in/x; echo y > far/y; git add -A; git commit -qm start; git sparse-checkout set in; echo z > z; `
-	const get = "git -c protocol.file.allow=always submodule --quiet update --init --checkout far/lib; "
-	for name, c := range map[string]struct{ own, left, says string }{
-		"another commit":                 {own: get + "git -C far/lib checkout -q HEAD~1", left: "far/lib"},
-		"another commit, checked out":    {own: "git sparse-checkout add far; " + get + "git -C far/lib checkout -q HEAD~1; git sparse-checkout set in", left: "far/lib"},
-		"another commit, and that added": {own: get + "git -C far/lib checkout -q HEAD~1; git add --sparse far/lib", left: "far/lib"},
-		"an edit":                        {own: get + "echo more >> far/lib/lib", says: "子模块 far/lib 里没提交的改动：lib"},
-	} {
-		for _, how := range []string{"", ", in a copy of an older version"} {
-			if how != "" && name != "another commit" {
-				continue
-			}
-			t.Run(name+how, func(t *testing.T) {
-				t.Parallel()
-				o := newOwnDir(t, first)
-				if how == "" {
-					o = o.asGiven()
-				}
-				o.own("set -e; " + c.own)
-				before, own := look(t, o.RepoRoot), look(t, o.WorktreePath)
-				res, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, "")
-				if err != nil || res.Cleaned || len(res.Files) > 0 || strings.Join(res.Left, " ") != c.left || !strings.Contains(res.Problem+res.Why[c.left], c.says) || res.Problem+res.Why[c.left] == "" {
-					t.Errorf("%+v, %v", res, err)
-				}
-				wantOnly(t, nil, before, look(t, o.RepoRoot), nil)
+				wantOnly(t, own, his, look(t, o.RepoRoot), res.Files)
 				wantOnly(t, nil, own, look(t, o.WorktreePath), nil)
+				var all WorktreeDiff
+				all.WorktreePath, all.RepoRoot = o.WorktreePath, o.RepoRoot
+				err := all.AddLosses(t.Context())
+				lost := strings.Join(all.Losses, "\n")
+				for _, name := range c.left {
+					if !strings.Contains(lost, name) {
+						t.Errorf("%s is not among what would be lost: %q", name, all.Losses)
+					}
+				}
+				if err != nil || lost == "" || CleanWorktree(t.Context(), o.WorktreeRecord, false, "") == nil {
+					t.Errorf("goes without a word: %q, %v", all.Losses, err)
+				}
+				if c.why == filtered && diff.Stays == "" { // he has done it, and then there is nothing left in it
+					sh(t, o.WorktreePath, "cp -p "+c.left[0]+" '"+filepath.Join(o.RepoRoot, c.left[0])+"'")
+					if _, res := o.putsBack(); !res.Cleaned {
+						t.Errorf("he has all of it: %+v", res)
+					}
+				} else if err := CleanWorktree(t.Context(), o.WorktreeRecord, true, all.LossesKey); err != nil || isDir(o.WorktreePath) {
+					t.Errorf("he has agreed to it: %v", err)
+				}
 			})
 		}
 	}
-}
-
-// The conversation works where the owner does, on what he has there although it is
-// not to be checked out, and has not committed. All of it comes back, and the next
-// turn is told of as if nothing had been.
-func TestUndoOutsideOfASparseCheckout(t *testing.T) {
-	t.Parallel()
-	const edited = "mkdir far; echo 'hours of work' > far/plan.md"
-	for name, c := range map[string]struct {
-		first, mine, script string
-		changes             []string
-		brings              []string // which stay checked out, as Git has them
-	}{
-		"each in its own way": {
-			first:   "mkdir in far; echo x > in/x; for f in back into more moved plan; do echo old > far/$f; done; git add -A; git commit -qm start; git sparse-checkout set in; ",
-			mine:    "mkdir far; for f in back into mine more moved plan; do echo \"hours of work on $f\" > far/$f; done",
-			script:  "rm far/plan far/mine; mv far/moved far/moved2; mv far/into in/into; git checkout -q --ignore-skip-worktree-bits HEAD -- far/back; echo more >> far/more",
-			changes: []string{"added far/moved2 +1 -0", "added in/into +1 -0", "deleted far/into +0 -1", "deleted far/mine +0 -1", "deleted far/moved +0 -1", "deleted far/plan +0 -1", "modified far/back +1 -1", "modified far/more +1 -0"},
-		},
-		"all of it is tidied away":           {mine: edited, script: "rm -rf far", changes: []string{"deleted far/plan.md +0 -1"}},
-		"Git tidies it away":                 {mine: edited, script: "rm -rf far; git sparse-checkout reapply", changes: []string{"deleted far/plan.md +0 -1"}},
-		"one that was not there is edited":   {mine: "true", script: "mkdir far; echo work > far/plan.md", changes: []string{"modified far/plan.md +1 -1"}, brings: []string{"far/plan.md"}},
-		"all is checked out, and one edited": {mine: "true", script: "git sparse-checkout disable; echo work > far/plan.md", changes: []string{"modified far/plan.md +1 -1"}, brings: []string{"far/plan.md", "far/two"}},
-		"all is checked out, and one gone":   {mine: "true", script: "git sparse-checkout disable; rm far/two", changes: []string{"deleted far/two +0 -1"}, brings: []string{"far/plan.md", "far/two"}},
+	// Where Git does not say what a filter keeps from it, he hears that there may be something.
+	for name, c := range map[string]struct{ first, own, where string }{
+		"a copy of an older version": {ruled, hidden, "own"},
+		"a rule in no commit":        {strips + "echo '*.ipynb filter=strip' > .git/info/attributes; ", hidden, "own"},
+		"a repository inside": {withSub, "git -c protocol.file.allow=always submodule --quiet update --init; cd lib; " + strips +
+			"rm a.ipynb; echo 'lib filter=strip' > $(git rev-parse --git-path info/attributes); echo out: 1 >> lib; git add lib", "lib"},
 	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			r, git := newChangesRig(t)
-			sh(t, r.repo, identity+cmp.Or(c.first, farOut)+c.mine)
-			before, status := files(t, r.repo), git("status", "--porcelain")
-			for _, name := range c.brings {
-				before[name] = "-rw-r--r-- " + git("show", "HEAD:"+name) + "\n"
-			}
-			for range 2 { // the first undo leaves nothing behind that changes how the second turn is told of
-				r.turn(c.script)
-				r.wantFiles(c.changes...)
-				var names []string
-				for _, change := range c.changes {
-					names = append(names, strings.Fields(change)[1])
-				}
-				slices.Sort(names)
-				r.wantUndone(names...)
-				wantOnly(t, nil, before, files(t, r.repo), nil)
-				if got := git("status", "--porcelain"); got != status {
-					t.Errorf("Git had %q to say before, and now %q", status, got)
-				}
-			}
-		})
+		o := newOwnDir(t, c.first)
+		if name == "a rule in no commit" {
+			o = o.asGiven()
+		}
+		o.own(c.own)
+		if res, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, ""); err != nil || res.Cleaned || !strings.Contains(res.Problem, c.where+" 用了 Git LFS 以外的过滤器") {
+			t.Errorf("%s: %+v, %v", name, res, err)
+		}
 	}
-}
-
-// What the owner has outside of what he has checked out is in a new copy too, so
-// that the conversation goes on from there.
-func TestCopyHasWhatIsOutsideOfASparseCheckout(t *testing.T) {
-	t.Parallel()
-	o := newOwnDir(t, farOut)
-	o.repo("git checkout -q --ignore-skip-worktree-bits HEAD -- far/two; echo 'hours of work' > far/plan.md; echo mine > far/mine.md; echo '*[1]' > 'far/[1]*.md'")
-	o.asGiven()
-	want, got := look(t, o.RepoRoot), look(t, o.WorktreePath)
-	wantOnly(t, nil, want, got, nil)
-	if diff, err := DiffWorktree(t.Context(), o.WorktreeRecord); err != nil || len(diff.Files) > 0 {
-		t.Errorf("%+v, %v", diff.Files, err)
-	}
-	o.own("echo more >> far/plan.md; rm far/mine.md far/two")
-	if diff, res := o.putsBack(); !slices.Equal(res.Files, []string{"far/mine.md", "far/plan.md", "far/two"}) || !slices.Equal(diff.Less, []string{"far/mine.md", "far/two"}) || !res.Cleaned {
-		t.Fatalf("%+v %+v", diff, res)
-	}
-	delete(want, "far/mine.md")
-	delete(want, "far/two")
-	want["far/plan.md"] += "more\n"
-	wantOnly(t, nil, want, look(t, o.RepoRoot), nil)
 }
 
 // Should a change be overlooked for whatever reason, Git still tells of it. It is

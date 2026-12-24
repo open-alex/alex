@@ -1,9 +1,6 @@
 package node
 
 import (
-	"cmp"
-	"errors"
-	"fmt"
 	"maps"
 	"os"
 	"os/exec"
@@ -199,184 +196,6 @@ ln -s long.txt link; ln -s nowhere dangling; echo key > key; chmod 600 key; echo
 	}
 }
 
-// A filter may keep something from Git, such as what a notebook has printed. It
-// comes along with a file that has changed for Git too, and otherwise it is told
-// of and the directory stays.
-const strips = `git config filter.strip.clean 'sed /^out:/d'; git config filter.strip.smudge cat; `
-
-func TestMergeKeepsWhatAFilterTakesOut(t *testing.T) {
-	t.Parallel()
-	const tracked = strips + "echo '*.ipynb filter=strip' > .gitattributes; echo code > a.ipynb; "
-	for name, c := range map[string]struct{ first, own, file, merged string }{
-		"nothing else has changed": {own: "echo out: 1 >> a.ipynb", merged: "code\n"},
-		"and Git has seen it":      {own: "echo out: 1 >> a.ipynb; git add a.ipynb", merged: "code\n"},
-		"the code has changed too": {own: "printf 'more\nout: 1\n' >> a.ipynb", merged: "code\nmore\nout: 1\n"},
-		"it is committed":          {own: "printf 'more\nout: 1\n' >> a.ipynb; git commit -qam more", merged: "code\nmore\nout: 1\n"},
-		"the file is new":          {own: "mkdir 'a b'; printf 'new\nout: 1\n' > 'a b/新.ipynb'", file: "a b/新.ipynb", merged: "new\nout: 1\n"},
-		"the rule is not in a commit": {first: strips + "echo '*.ipynb filter=strip' > .git/info/attributes; echo code > a.ipynb; ",
-			own: "echo out: 1 >> a.ipynb; git add a.ipynb", merged: "code\n"},
-		"in a repository inside": {first: withSub, own: "git -c protocol.file.allow=always submodule --quiet update --init; cd lib; " + strips +
-			"echo 'lib filter=strip' > $(git rev-parse --git-path info/attributes); echo out: 1 >> lib; git add lib", file: "lib/lib", merged: "lib\n"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			o, file := newOwnDir(t, cmp.Or(c.first, tracked)), cmp.Or(c.file, "a.ipynb")
-			o.own(c.own)
-			own := look(t, o.WorktreePath)
-			text, _ := os.ReadFile(filepath.Join(o.WorktreePath, file))
-			all := string(text) == c.merged
-			res, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, "")
-			if err != nil || res.Cleaned != all || strings.Contains(res.Problem, file) == all {
-				t.Errorf("%+v, %v", res, err)
-			}
-			if got, _ := os.ReadFile(filepath.Join(o.RepoRoot, file)); string(got) != c.merged {
-				t.Errorf("the repository has %q", got)
-			}
-			if all {
-				return
-			}
-			err = CleanWorktree(t.Context(), o.WorktreeRecord, false, "")
-			if err == nil || !strings.Contains(err.Error(), file) {
-				t.Errorf("a clean-up says %q", said(err))
-			}
-			if !isDir(o.WorktreePath) {
-				t.Fatal("the directory is gone")
-			}
-			wantOnly(t, nil, own, look(t, o.WorktreePath), nil)
-			var diff WorktreeDiff
-			diff.WorktreePath, diff.RepoRoot = o.WorktreePath, o.RepoRoot
-			if err := diff.AddLosses(t.Context()); err != nil || !strings.Contains(strings.Join(diff.Losses, "\n"), file) {
-				t.Errorf("lists %q, %v", diff.Losses, err)
-			}
-			at := filepath.Join(o.WorktreePath, file)
-			sh(t, filepath.Dir(at), "echo out: 2 >> "+filepath.Base(at)+"; git add "+filepath.Base(at))
-			if err := CleanWorktree(t.Context(), o.WorktreeRecord, true, diff.LossesKey); err == nil || !isDir(o.WorktreePath) {
-				t.Error("more has come since he was shown the list, and went with it")
-			}
-			if err := errors.Join(diff.AddLosses(t.Context()), CleanWorktree(t.Context(), o.WorktreeRecord, true, diff.LossesKey)); err != nil || isDir(o.WorktreePath) {
-				t.Errorf("by force: %v", err)
-			}
-		})
-	}
-}
-
-// Git goes by the time of a file it has read, so nothing shows any more what
-// the filter took out, once there is no filter.
-func TestMergeKeepsWhatAFilterTookOutBefore(t *testing.T) {
-	t.Parallel()
-	for change, c := range map[string]struct{ file, text string }{
-		"what it printed":          {file: "a.ipynb", text: "code\nout: 1\n"},
-		"the code and what it did": {file: "a.ipynb", text: "code\nmore\nout: 1\n"},
-		"a new file":               {file: "新.ipynb", text: "new\nout: 1\n"},
-	} {
-		for seen, add := range map[string]string{"staged": "git add -A; ", "committed": "git add -A; git commit -q --allow-empty -m work; "} {
-			for off, without := range map[string]string{"the filter is off": "git config --remove-section filter.strip", "the rule is gone": "echo > .gitattributes; git add .gitattributes; git commit -qm rule"} {
-				for next, merge := range map[string]bool{"merged again": true, "cleaned up": false} {
-					t.Run(strings.Join([]string{change, seen, off, next}, ", "), func(t *testing.T) {
-						t.Parallel()
-						o := newOwnDir(t, strips+"echo '*.ipynb filter=strip' > .gitattributes; echo code > a.ipynb; ")
-						o.own("printf '" + c.text + "' > " + c.file + "; sleep 1.2; " + add)
-						if res, err := MergeWorktree(t.Context(), o.WorktreeRecord, true, ""); err != nil || len(res.Left) > 0 {
-							t.Fatalf("%+v, %v", res, err)
-						}
-						o.repo("git add -A; git commit -q --allow-empty -m merged; rm *.ipynb; git checkout -q .") // what it printed is not there any more
-						o.own(without)
-						res, err := WorktreeMergeResult{}, error(nil)
-						if merge {
-							res, err = MergeWorktree(t.Context(), o.WorktreeRecord, false, "")
-						} else {
-							err = CleanWorktree(t.Context(), o.WorktreeRecord, false, "")
-						}
-						got, _ := os.ReadFile(filepath.Join(o.WorktreePath, c.file))
-						if string(got) != c.text {
-							t.Errorf("%+v, %v; what is left is %q", res, err, got)
-						} else if !strings.Contains(res.Problem+said(err)+strings.Join(res.Left, " "), c.file) {
-							t.Errorf("%+v, %v; does not say what it is about", res, err)
-						}
-					})
-				}
-			}
-		}
-	}
-}
-
-// The rules are not checked out, and Git goes by the ones in its index then.
-const (
-	rulesAway = "mkdir in; echo code > in/a.ipynb; git add -A; git commit -qm start; git sparse-checkout set --no-cone '/in/*'; echo x > in/x; "
-	outputIn  = "test ! -e .gitattributes; echo out: 1 >> in/a.ipynb; "
-	stage     = `git update-index --cacheinfo "100644,$(printf '%s\n' "$rules" | git hash-object -w --stdin),.gitattributes"; git update-index --skip-worktree .gitattributes; `
-)
-
-func TestFiltersWithTheirRulesNotCheckedOut(t *testing.T) {
-	t.Parallel()
-	const outputLost = "被仓库的过滤器去掉、没存进 Git 的内容：in/a.ipynb"
-	for name, c := range map[string]struct{ first, own, says, only string }{
-		"output, and nothing else":        {first: strips + "echo '*.ipynb filter=strip' > .gitattributes; " + rulesAway, own: outputIn, says: outputLost},
-		"the code has changed too":        {first: strips + "echo '*.ipynb filter=strip' > .gitattributes; " + rulesAway, own: outputIn + "echo more >> in/a.ipynb"},
-		"Git has seen it":                 {first: strips + "echo '*.ipynb filter=strip' > .gitattributes; " + rulesAway, own: outputIn + "git add in/a.ipynb", says: outputLost},
-		"what the filter gives back":      {first: lfs + rulesAway, own: "test ! -e .gitattributes; printf 'a\\0c' > in/a.bin; git add in/a.bin; git commit -qm more; printf 'b\\0d' > in/b.bin"},
-		"new rules, staged only":          {first: strips + "echo '*.txt -text' > .gitattributes; " + rulesAway, own: "rules='*.ipynb filter=strip'; " + stage + outputIn, only: ".gitattributes"},
-		"new rules, further down":         {first: strips + "echo '*.txt -text' > .gitattributes; " + rulesAway, own: "echo '*.ipynb filter=strip' > in/.gitattributes; " + outputIn, says: outputLost},
-		"rules further down that lift it": {first: strips + "echo '*.ipynb filter=strip' > .gitattributes; " + rulesAway, own: "echo '*.ipynb -filter' > in/.gitattributes; " + outputIn},
-		"the rules cannot be read": {first: strips + "echo '*.ipynb filter=strip' > .gitattributes; " + rulesAway,
-			own: outputIn + `rules=$(git rev-parse :.gitattributes); rm -f "$(git rev-parse --git-path objects)/$(echo $rules | cut -c1-2)/$(echo $rules | cut -c3-)"`, says: "可能还有别的，没能看全（.gitattributes 读不到，看不出过滤器去掉了什么）"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			o := newOwnDir(t, c.first)
-			o.own("set -e; " + c.own)
-			diff := WorktreeDiff{WorktreePath: o.WorktreePath, RepoRoot: o.RepoRoot}
-			err := diff.AddLosses(t.Context())
-			if said := strings.Join(slices.DeleteFunc(diff.Losses, func(s string) bool { return !strings.Contains(s, "过滤器") }), "\n"); err != nil || said != c.says {
-				t.Errorf("lists %q, %v", said, err)
-			}
-			want := look(t, filepath.Join(o.WorktreePath, "in"))
-			res, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, "")
-			if stays := c.says != ""; c.only != "" {
-				if err != nil || res.Cleaned || !slices.Equal(res.Left, []string{c.only}) || res.Why[c.only] != reasons[onlyInGit] {
-					t.Errorf("%+v, %v", res, err)
-				}
-			} else if res.Cleaned == stays || isDir(o.WorktreePath) != stays || (err != nil || res.Problem != "") != stays {
-				t.Errorf("%+v, %v", res, err)
-			}
-			if c.says == "" {
-				wantOnly(t, nil, want, look(t, filepath.Join(o.RepoRoot, "in")), nil)
-			}
-		})
-	}
-}
-
-// Rules that are not checked out, on either side, make nothing else of a file.
-func TestMergeWithRulesNotCheckedOut(t *testing.T) {
-	t.Parallel()
-	const file, commit, unruled = "printf 'b\\0d' > in/b.bin; ", "git add -A; git commit -qm more; ", "rm .gitattributes a.bin b.bin; "
-	const directories = "mkdir in far; echo x > in/x; echo '*.bin filter=lfs -text' > far/.gitattributes; git add -A; git commit -qm start; git sparse-checkout set in; echo x > x; "
-	for name, c := range map[string]struct{ first, own, repo, file string }{
-		"by a pattern":                {first: lfs + rulesAway, own: file},
-		"by directory":                {first: lfs + unruled + directories, own: "git sparse-checkout add far; printf 'b\\0d' > far/b.bin", file: "far/b.bin"},
-		"by hand":                     {first: lfs + "mkdir in; ", own: "mkdir in; " + file, repo: "git update-index --skip-worktree .gitattributes; rm .gitattributes"},
-		"there are commits as well":   {first: lfs + rulesAway, own: "echo x > in/more; " + commit + file},
-		"the commits bring them":      {first: lfs + unruled + rulesAway, own: "echo '*.bin filter=lfs -text' > .gitattributes; git add --sparse .gitattributes; git commit -qm rules; " + file},
-		"they are for something else": {first: "mkdir far; echo '*.bin filter=lfs' > far/.gitattributes; " + rulesAway, own: file},
-		"nothing but commits":         {first: lfs + rulesAway, own: file + commit},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			o := newOwnDir(t, c.first)
-			o.own("set -e; " + c.own)
-			o.repo(c.repo)
-			want := look(t, o.WorktreePath)
-			res, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, "")
-			if err != nil || !res.Cleaned {
-				t.Fatalf("%+v, %v", res, err)
-			}
-			if name := cmp.Or(c.file, "in/b.bin"); want[name] == "" || look(t, o.RepoRoot)[name] != want[name] {
-				t.Fatalf("the owner has %q of %q", look(t, o.RepoRoot)[name], want[name])
-			}
-		})
-	}
-}
-
 // anotherGit has every call of Git go through a script first.
 func anotherGit(t *testing.T, first string) {
 	t.Helper()
@@ -391,147 +210,6 @@ func anotherGit(t *testing.T, first string) {
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 }
 
-// A Git that cannot be told of rules that are not checked out does not know what is lost.
-func TestGitTooOldForRulesNotCheckedOut(t *testing.T) {
-	anotherGit(t, `case " $* " in *" --attr-source="*) echo "unknown option: --attr-source" >&2; exit 129 ;; esac`)
-	const tooOld = ".gitattributes 没有检出，要 Git 2.41 以上才看得出过滤器去掉了什么"
-	for name, c := range map[string]struct{ first, own string }{
-		"output":                     {strips + "echo '*.ipynb filter=strip' > .gitattributes; " + rulesAway, outputIn},
-		"what the filter gives back": {lfs + rulesAway, "printf 'b\\0d' > in/b.bin"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			o := newOwnDir(t, c.first)
-			o.own(c.own)
-			diff := WorktreeDiff{WorktreePath: o.WorktreePath, RepoRoot: o.RepoRoot}
-			if err := diff.AddLosses(t.Context()); err != nil || !slices.Contains(diff.Losses, "可能还有别的，没能看全（"+tooOld+"）") {
-				t.Errorf("lists %q, %v", diff.Losses, err)
-			}
-			before := look(t, o.WorktreePath)
-			if err := CleanWorktree(t.Context(), o.WorktreeRecord, false, ""); err == nil || !strings.Contains(err.Error(), tooOld) {
-				t.Errorf("cleans up: %v", err)
-			}
-			if res, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, ""); res.Cleaned || !strings.Contains(res.Problem+said(err), tooOld) {
-				t.Errorf("%+v, %v", res, err)
-			}
-			wantOnly(t, nil, before, look(t, o.WorktreePath), nil)
-		})
-	}
-}
-
-// partialClone has only the files that are checked out, and tells which Git could
-// still fetch.
-func partialClone(t *testing.T) (o ownDir, away func() []string) {
-	t.Helper()
-	dir, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	sh(t, dir, identity+`git init -q -b main origin; cd origin; git config uploadpack.allowFilter true; git config uploadpack.allowAnySHA1InWant true
-echo base > main.txt; mkdir far; for i in 1 2 3 4 5 6; do echo $i > far/$i; done; git add -A; git commit -qm base; cd ..
-git clone -q --filter=blob:none --sparse "file://$PWD/origin" repo; git -C repo config user.name t; git -C repo config user.email t@t`)
-	o = ownDir{t, WorktreeRecord{SessionID: "ses", RepoRoot: filepath.Join(dir, "repo"), WorktreePath: filepath.Join(dir, "own")}}
-	return o, func() (names []string) {
-		t.Helper()
-		list, err := gitRun(t.Context(), o.RepoRoot, "rev-list", "--objects", "--all", "--missing=print")
-		if err != nil {
-			t.Fatal(err)
-		}
-		for line := range strings.Lines(list) {
-			if strings.HasPrefix(line, "?") {
-				names = append(names, strings.TrimSpace(line))
-			}
-		}
-		return names
-	}
-}
-
-// In a partial clone Git has only the files that are checked out, and fetches the
-// others one by one as soon as it is asked about them.
-func TestFilesThatWereNeverFetchedStayAway(t *testing.T) {
-	t.Parallel()
-	for _, reachable := range []bool{true, false} {
-		t.Run(fmt.Sprintf("the remote can be reached: %v", reachable), func(t *testing.T) {
-			t.Parallel()
-			o, away := partialClone(t)
-			dir := filepath.Dir(o.RepoRoot)
-			for _, merge := range []bool{true, false} {
-				if err := CreateWorktree(t.Context(), o.RepoRoot, o.WorktreePath); err != nil {
-					t.Fatal(err)
-				}
-				if !reachable {
-					sh(t, dir, "mv origin gone")
-				}
-				diff := WorktreeDiff{WorktreePath: o.WorktreePath, RepoRoot: o.RepoRoot}
-				if err := diff.AddLosses(t.Context()); err != nil || len(diff.Losses) > 0 {
-					t.Errorf("lists %q, %v", diff.Losses, err)
-				}
-				if merge {
-					o.own("echo done > main.txt; git commit -qam done; echo x > new.txt")
-					if res, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, ""); err != nil || !res.Cleaned || res.Problem != "" {
-						t.Errorf("%+v, %v", res, err)
-					}
-				} else if err := CleanWorktree(t.Context(), o.WorktreeRecord, false, ""); err != nil {
-					t.Error(err)
-				}
-				if got := away(); len(got) != 6 {
-					t.Errorf("only %d of 6 are still away", len(got))
-				}
-				if !reachable {
-					sh(t, dir, "mv gone origin")
-				}
-			}
-			// What Git had of a file is not there either, so nobody can tell what is missing from it.
-			if err := CreateWorktree(t.Context(), o.RepoRoot, o.WorktreePath); err != nil {
-				t.Fatal(err)
-			}
-			o.own(strips + `echo '*.ipynb filter=strip' > $(git rev-parse --git-path info/attributes); printf 'code\nout: 1\n' > a.ipynb; git add a.ipynb
-blob=$(git rev-parse :a.ipynb); rm -f "$(git rev-parse --git-path objects)/$(echo $blob | cut -c1-2)/$(echo $blob | cut -c3-)"`)
-			diff := WorktreeDiff{WorktreePath: o.WorktreePath, RepoRoot: o.RepoRoot}
-			if err := diff.AddLosses(t.Context()); err != nil || !slices.Contains(diff.Losses, "还没放回的改动：a.ipynb") {
-				t.Errorf("lists %q, %v", diff.Losses, err)
-			}
-		})
-	}
-}
-
-// Either of these alone keeps the files away.
-func TestNothingIsAskedOfFilesNeverFetched(t *testing.T) {
-	for name, c := range map[string]struct{ git, own string }{
-		"a Git before 2.45 fetches whatever it is asked about": {git: "unset GIT_NO_LAZY_FETCH"},
-		"a file here is like one of them":                      {own: `echo 1 > one; git add one; blob=$(git rev-parse :one); rm -f "$(git rev-parse --git-path objects)/$(echo $blob | cut -c1-2)/$(echo $blob | cut -c3-)"`},
-	} {
-		t.Run(name, func(t *testing.T) {
-			anotherGit(t, c.git)
-			o, away := partialClone(t)
-			if err := CreateWorktree(t.Context(), o.RepoRoot, o.WorktreePath); err != nil {
-				t.Fatal(err)
-			}
-			o.own(c.own)
-			if only, err := (gitDir{root: o.WorktreePath}).stripped(t.Context(), o.RepoRoot); err != nil || len(only) > 0 {
-				t.Errorf("finds %q, %v", only, err)
-			}
-			if got := away(); len(got) != 6 {
-				t.Errorf("only %d of 6 are still away", len(got))
-			}
-		})
-	}
-}
-
-// Looking at a file must not touch what Git has in there, or it would seem that
-// somebody else did.
-func TestCleanByForceWithOutputInARepositoryInside(t *testing.T) {
-	t.Parallel()
-	o := newOwnDir(t, withSub)
-	o.own("git -c protocol.file.allow=always submodule --quiet update --init; cd lib; " + strips + "echo 'lib filter=strip' > $(git rev-parse --git-path info/attributes); echo out: 1 >> lib")
-	diff := WorktreeDiff{WorktreePath: o.WorktreePath, RepoRoot: o.RepoRoot}
-	if err := errors.Join(diff.AddLosses(t.Context()), CleanWorktree(t.Context(), o.WorktreeRecord, true, diff.LossesKey)); err != nil || isDir(o.WorktreePath) {
-		t.Errorf("lists %q, %v", diff.Losses, err)
-	}
-	if !strings.Contains(strings.Join(diff.Losses, "\n"), "lib/lib") {
-		t.Errorf("lists %q", diff.Losses)
-	}
-}
-
 // lfs keeps what a file holds in a place of its own, as Git LFS does.
 const lfs = `mkdir ../store; at=$(cd ../store; pwd)
 cat > ../clean <<END
@@ -544,34 +222,38 @@ printf '#!/bin/sh\nread -r _ h; cat "%s/$h"\n' "$at" > ../smudge; chmod +x ../cl
 git config filter.lfs.clean "$at/../clean"; git config filter.lfs.smudge "$at/../smudge"; git config filter.lfs.required true
 echo '*.bin filter=lfs -text' > .gitattributes; printf 'a\0b' > a.bin; printf 'b\0b' > b.bin; `
 
-// Others give it all back, as Git LFS does, or have nothing to take out.
-func TestMergeLetsGoOfWhatAFilterGivesBack(t *testing.T) {
+// Git LFS gives it all back, and so do rules about line ends, wherever they are.
+func TestMergeWithGitLFSAndLineEnds(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct{ first, own, repo string }{
 		"stored elsewhere":                     {first: lfs, own: "printf 'a\\0c' > a.bin; git commit -qam more; printf 'b\\0c' > b.bin; printf 'c\\0c' > 'c c.bin'; ln -s a.bin l.bin"},
 		"and the owner has another one by now": {first: lfs, own: "echo more > main.txt", repo: "printf 'a\\0d' > a.bin; git commit -qam mine"},
-		"and only the pointer was fetched":     {first: lfs, own: "git config filter.lfs.smudge false; git show :a.bin > a.bin; git add a.bin; echo more > main.txt", repo: "printf 'a\\0d' > a.bin; git commit -qam mine"},
-		"nothing to take out":                  {first: strips + "echo '*.ipynb filter=strip' > .gitattributes; echo code > a.ipynb; echo code > gone.ipynb; ", own: "echo more >> a.ipynb; echo code > b.ipynb; rm gone.ipynb"},
-		"the owner has the same":               {first: strips + "echo '*.ipynb filter=strip' > .gitattributes; echo code > a.ipynb; ", own: "echo out: 1 >> a.ipynb; git add a.ipynb; echo more > main.txt", repo: "echo out: 1 >> a.ipynb; git add a.ipynb"},
-		"a filter nobody has set up":           {first: "echo '*.ipynb filter=other' > .gitattributes; echo code > a.ipynb; ", own: "echo out: 1 >> a.ipynb"},
+		"by a rule further down":               {first: lfs + "mkdir in; mv .gitattributes *.bin in; ", own: "printf 'a\\0c' > in/a.bin; printf 'c\\0c' > in/c.bin; echo '# note' >> in/.gitattributes"},
+		"new rules about line ends":            {first: "mkdir win; echo '*.bat text eol=crlf' > win/.gitattributes; printf 'a\\r\\n' > win/a.bat; printf 'a\\r\\n' > a.bat; ", own: "echo '*.bat text eol=crlf' > .gitattributes; echo '# note' >> win/.gitattributes; printf 'b\\r\\n' | tee -a a.bat > win/b.bat"},
 		"line ends, and no filter":             {first: "echo '* text=auto' > .gitattributes; printf 'a\\r\\nb\\r\\n' > a.txt; ", own: "printf 'a\\r\\nc\\r\\n' > a.txt; printf 'n\\r\\n' > 'n \"n.txt'; sleep 1.2; git add -A 2>/dev/null; git commit -qm more"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			o := newOwnDir(t, c.first)
-			o.own(c.own)
-			o.repo(c.repo)
-			want := look(t, o.WorktreePath)
-			diff, err := DiffWorktree(t.Context(), o.WorktreeRecord)
-			if err != nil {
-				t.Fatal(err)
-			}
-			res, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, diff.Key)
-			if err != nil || !res.Cleaned || res.Problem != "" || isDir(o.WorktreePath) {
-				t.Fatalf("%+v, %v", res, err)
-			}
-			if got := look(t, o.RepoRoot); c.repo == "" {
-				wantOnly(t, nil, want, got, nil)
+			for _, how := range []string{"", "an older version"} {
+				o := newOwnDir(t, c.first)
+				if how == "" {
+					o = o.asGiven()
+					wantOnly(t, nil, look(t, o.RepoRoot), look(t, o.WorktreePath), nil) // and no file of a few words in the place of what it stands for
+				}
+				o.own(c.own)
+				o.repo(c.repo)
+				want := look(t, o.WorktreePath)
+				diff, err := DiffWorktree(t.Context(), o.WorktreeRecord)
+				if err != nil {
+					t.Fatal(err)
+				}
+				res, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, diff.Key)
+				if err != nil || !res.Cleaned || res.Problem != "" || isDir(o.WorktreePath) {
+					t.Fatalf("%+v, %v", res, err)
+				}
+				if got := look(t, o.RepoRoot); c.repo == "" {
+					wantOnly(t, nil, want, got, nil)
+				}
 			}
 		})
 	}

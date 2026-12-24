@@ -9,13 +9,9 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"maps"
 	"os"
-	"os/exec"
-	"path"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -115,9 +111,8 @@ func (rec WorktreeRecord) quietIn(ctx context.Context, journal, dir string, whol
 	return err
 }
 
-// marked lists the files Git was told to take no notice of: those that are there,
-// and those that are not checked out.
-func (g gitDir) marked(ctx context.Context) (there, away []string, err error) {
+// marked lists the files that are there and Git was told to take no notice of.
+func (g gitDir) marked(ctx context.Context) (there []string, err error) {
 	files, err := g.list(ctx, "ls-files", "-v", "-z")
 	for _, line := range files {
 		tag, name, _ := strings.Cut(line, " ")
@@ -127,16 +122,14 @@ func (g gitDir) marked(ctx context.Context) (there, away []string, err error) {
 		}
 		if _, err := os.Lstat(filepath.Join(g.root, name)); !out || err == nil {
 			there = append(there, name)
-		} else {
-			away = append(away, name)
 		}
 	}
-	return there, away, err
+	return there, err
 }
 
 // hidden finds files that have changed, where Git was told to take no notice.
 func (g gitDir) hidden(ctx context.Context) ([]string, error) {
-	marked, _, err := g.marked(ctx)
+	marked, err := g.marked(ctx)
 	if err != nil || len(marked) == 0 {
 		return nil, err
 	}
@@ -185,7 +178,7 @@ func (rec WorktreeRecord) only(ctx context.Context) (r remains, err error) {
 	if err != nil {
 		var more, most error
 		r.ignored, more = own.ignoredWithin(ctx)
-		if r.alone, most = rec.nowhereElse(ctx, false, nil); most != nil && most.Error() == err.Error() {
+		if r.alone, most = rec.nowhereElse(ctx, false); most != nil && most.Error() == err.Error() {
 			most = nil
 		}
 		return r, errors.Join(err, more, most)
@@ -202,7 +195,7 @@ func (s *standing) remains(ctx context.Context) (remains, error) {
 			return r, err
 		}
 		r.files = slices.DeleteFunc(r.files, func(name string) bool { // a commit that stays has it
-			return !slices.Contains(s.inside, name) && !slices.ContainsFunc(loose, func(c Change) bool { return c.Path == name })
+			return !slices.Contains(s.inside, name) && !slices.Contains(s.told, name) && !slices.ContainsFunc(loose, func(c Change) bool { return c.Path == name })
 		})
 	}
 	return r, nil
@@ -302,25 +295,21 @@ func notAgreed(ignored []string) error {
 type nowhereElse struct{ said, names []string }
 
 // nowhereElse finds that. A copy with no record of its own goes by what Git says of its
-// files, and something a filter has kept from Git is among it, unless the file is
-// one of those that go.
-func (rec WorktreeRecord) nowhereElse(ctx context.Context, record bool, going []Change) (a nowhereElse, err error) {
+// files, and Git does not say what a filter has kept from it.
+func (rec WorktreeRecord) nowhereElse(ctx context.Context, record bool) (a nowhereElse, err error) {
 	own := gitDir{root: rec.WorktreePath}
 	if a, err = stranded(ctx, own, rec.RepoRoot); err != nil || record {
 		return a, err
 	}
-	only, err := own.stripped(ctx, rec.RepoRoot)
-	only = slices.DeleteFunc(only, func(name string) bool {
-		return slices.ContainsFunc(going, func(c Change) bool { return c.Path == name })
-	})
-	if len(only) > 0 {
-		a.said, a.names = append(a.said, filtered(only)), append(a.names, only...)
+	other, err := own.filters(ctx, "lfs")
+	if other {
+		a.said = append(a.said, keptByFilter(own.root))
 	}
 	return a, err
 }
 
-func filtered(files []string) string {
-	return say.T("被仓库的过滤器去掉、没存进 Git 的内容：%s", someFiles(files))
+func keptByFilter(where string) string {
+	return say.T("%s 用了 Git LFS 以外的过滤器，里面可能有没存进 Git 的内容", where)
 }
 
 // stranded tells what only a repository within this one has. elsewhere is where
@@ -342,14 +331,10 @@ func stranded(ctx context.Context, own gitDir, elsewhere string) (a nowhereElse,
 		} else if len(hidden) > 0 {
 			said = append(said, say.T("子模块 %s 里 Git 被设成不看的改动：%s", name, someFiles(hidden)))
 		}
-		only, err := sub.stripped(ctx, theirs.root)
-		if err != nil {
+		if other, err := sub.filters(ctx, "lfs"); err != nil {
 			return a, err
-		} else if len(only) > 0 {
-			for i := range only {
-				only[i] = name + "/" + only[i]
-			}
-			said = append(said, filtered(only))
+		} else if other {
+			said = append(said, keptByFilter(name))
 		}
 		tips, err := sub.run(ctx, "for-each-ref", "--format=%(objectname)", "refs/heads", "refs/stash")
 		if err != nil {
@@ -376,209 +361,6 @@ func stranded(ctx context.Context, own gitDir, elsewhere string) (a nowhereElse,
 		}
 	}
 	return a, err
-}
-
-// stripped finds the files with something in them that a filter took out on the
-// way to Git, and that a checkout does not give back, such as what a notebook has
-// printed. No status shows it. The filter may be gone by now, and Git still sees
-// no change in a file it has read, so this goes by what Git has. elsewhere is the
-// owner's checkout, which may have the same files.
-func (g gitDir) stripped(ctx context.Context, elsewhere string) (names []string, err error) {
-	tracked, err := g.list(ctx, "ls-files", "-v", "-s", "-z")
-	if err != nil {
-		return nil, err
-	}
-	unread, err := g.list(ctx, "ls-files", "-mo", "--exclude-standard", "-z")
-	if err != nil {
-		return nil, err
-	}
-	var blobs, paths strings.Builder
-	like, marked := "", false
-	stored := map[string]string{} // nothing for what Git is yet to read
-	// The files with rules that are not checked out, and the ones of those that count.
-	away, rules := map[string]string{}, map[string]string{}
-	for _, line := range tracked {
-		about, name, _ := strings.Cut(line, "\t")
-		as := strings.Fields(about)
-		if as[1] == gitlink {
-			continue
-		}
-		if _, err := os.Lstat(filepath.Join(g.root, name)); absent(err) {
-			if path.Base(name) == ruleFile {
-				away[name] = as[2]
-			}
-			continue
-		}
-		marked = marked || as[0] != "H"
-		stored[name], like = as[2], as[2]
-	}
-	for _, name := range unread {
-		stored[name] = ""
-	}
-	if marked { // what is hidden is told of as such
-		hidden, err := g.hidden(ctx)
-		if err != nil {
-			return nil, err
-		}
-		for _, name := range hidden {
-			delete(stored, name)
-		}
-	}
-	for name, blob := range stored {
-		if blob != "" {
-			blobs.WriteString(blob + "\n")
-		}
-		for _, file := range above(name) {
-			if blob := away[file]; blob != "" && rules[file] == "" {
-				rules[file] = blob
-				blobs.WriteString(blob + "\n")
-			}
-		}
-	}
-	// What a partial clone has not fetched stays where it is, and nothing is known of it.
-	g.env = append(slices.Clip(g.env), "GIT_NO_LAZY_FETCH=1")
-	sized, err := g.ask(ctx, blobs.String(), "cat-file", "--batch-check=%(objectname) %(objectsize)")
-	if err != nil {
-		return nil, err
-	}
-	sizes := map[string]string{}
-	for line := range strings.Lines(sized) {
-		blob, size, _ := strings.Cut(strings.TrimSpace(line), " ")
-		sizes[blob] = size
-	}
-	for file, blob := range rules {
-		if sizes[blob] == "missing" { // check-attr takes that for no rules
-			return nil, say.Errorf("%s 读不到，看不出过滤器去掉了什么", file)
-		}
-	}
-	ruled, err := g.ask(ctx, strings.Join(append(slices.Sorted(maps.Keys(stored)), ""), "\x00"), "check-attr", "-z", "--stdin", "filter") // ls-files does not find those in a new directory by it
-	if err != nil {
-		return nil, err
-	}
-	type file struct {
-		name, here string
-		size       int64
-		plain      bool // no filter now
-	}
-	var differ []file
-	for about := range slices.Chunk(strings.Split(strings.TrimSuffix(ruled, "\x00"), "\x00"), 3) {
-		if len(about) < 3 {
-			break
-		}
-		name, blob, plain := about[0], stored[about[0]], about[2] == "unspecified" || about[2] == "unset"
-		info, err := os.Lstat(filepath.Join(g.root, name))
-		if absent(err) {
-			continue
-		} else if err != nil {
-			return nil, err
-		} else if !info.Mode().IsRegular() || plain && (blob == "" || sizes[blob] == strconv.FormatInt(info.Size(), 10)) {
-			continue
-		}
-		here, _, _, err := at(filepath.Join(g.root, name), like)
-		if err != nil {
-			return nil, err
-		}
-		if there, _, _, err := at(filepath.Join(elsewhere, name), like); err == nil && there.Blob == here.Blob {
-			continue
-		}
-		differ = append(differ, file{name, here.Blob, info.Size(), plain})
-		if blob != "" && !plain {
-			continue
-		}
-		paths.WriteString(`"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`).Replace(name) + "\"\n")
-	}
-	if len(differ) == 0 {
-		return names, nil
-	}
-	tmp, err := os.MkdirTemp("", "alex-filter-*")
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = os.RemoveAll(tmp) }()
-	apart := g
-	apart.env = append(slices.Clip(g.env), "GIT_OBJECT_DIRECTORY="+tmp) // Git touches the objects it has already, which would be a change
-	apart.flags = append(slices.Clip(g.flags), "-c", "core.fsync=none") // it is gone in a moment
-	// hash-object and cat-file look for rules on the disk only.
-	if len(rules) > 0 {
-		for _, f := range differ {
-			for _, file := range above(f.name) {
-				rules[file] = away[file]
-			}
-		}
-		listed := apart
-		listed.index = filepath.Join(tmp, "rules")
-		tree, err := g.together(ctx, listed, rules)
-		if err != nil {
-			return nil, err
-		}
-		g.flags, apart.flags = append(slices.Clip(g.flags), "--attr-source="+tree), append(apart.flags, "--attr-source="+tree)
-		g.env = append(slices.Clip(g.env), "GIT_ALTERNATE_OBJECT_DIRECTORIES="+tmp)
-	}
-	out, err := apart.ask(ctx, paths.String(), "hash-object", "-w", "--stdin-paths")
-	if exit := (*exec.ExitError)(nil); len(rules) > 0 && errors.As(err, &exit) && exit.ExitCode() == 129 {
-		return nil, say.Errorf("%s 没有检出，要 Git 2.41 以上才看得出过滤器去掉了什么", ruleFile)
-	} else if err != nil {
-		return nil, err
-	}
-	read := strings.Fields(out)
-	for _, f := range differ {
-		blob, from := stored[f.name], g
-		if blob == "" || f.plain {
-			now := read[0]
-			read = read[1:]
-			if blob == now { // the line ends only
-				continue
-			} else if blob == "" {
-				blob, from = now, apart
-			}
-		}
-		if blob == f.here {
-			continue
-		}
-		back, given := from.command(ctx, "cat-file", "--filters", "--path="+f.name, blob), naming(like, f.size)
-		back.Stdout = given
-		if err := back.Run(); err != nil || hex.EncodeToString(given.Sum(nil)) != f.here {
-			names = append(names, f.name)
-		}
-	}
-	return names, nil
-}
-
-const ruleFile = ".gitattributes"
-
-// above names the files that can have rules for this one.
-func above(name string) (files []string) {
-	for dir := path.Dir(name); ; dir = path.Dir(dir) {
-		files = append(files, path.Join(dir, ruleFile))
-		if dir == "." {
-			return files
-		}
-	}
-}
-
-// together writes a tree of the rules as git add goes by them, which is as they
-// are on the disk, and as in the index if they are not there.
-func (g gitDir) together(ctx context.Context, apart gitDir, rules map[string]string) (string, error) {
-	var list strings.Builder
-	for file, blob := range rules {
-		text, err := os.ReadFile(filepath.Join(g.root, file))
-		if absent(err) && blob == "" {
-			continue
-		} else if absent(err) {
-			text, _, err = g.read(ctx, 256<<20, "cat-file", "blob", blob)
-		}
-		if err == nil {
-			blob, err = apart.ask(ctx, string(text), "hash-object", "-w", "--stdin")
-		}
-		if err != nil {
-			return "", err
-		}
-		list.WriteString("100644 " + strings.TrimSpace(blob) + "\t" + file + "\x00")
-	}
-	if _, err := apart.ask(ctx, list.String(), "update-index", "-z", "--index-info"); err != nil {
-		return "", err
-	}
-	return apart.run(ctx, "write-tree")
 }
 
 func absent(err error) bool {

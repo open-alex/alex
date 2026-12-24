@@ -67,7 +67,7 @@ type standing struct {
 	alone   nowhereElse       // what stays there even with all of it put back
 	stays   string            // the same, as why the copy is kept
 	names   spelling          // in the owner's directory
-	away    map[string]entry  // the owner's files that he has in Git only, not checked out
+	partly  bool              // one of the two is to have some of the files only
 	told    []string          // files that Git says are not committed in the copy
 	do      undoState
 	modes   map[string]fs.FileMode
@@ -75,10 +75,9 @@ type standing struct {
 
 const (
 	together    = "together"
-	leftOut     = "left out"
-	ahead       = "ahead"
-	onlyInGit   = "only in git"
 	unaccounted = "unaccounted"
+	someOnly    = "some only"
+	filtered    = "filtered"
 )
 
 // reasons a file does not go, besides those of an undo.
@@ -94,10 +93,9 @@ var reasons = map[string]string{
 	renamed:     say.Later("只是名字的大小写变了，而你那边这个名字下还有别的东西"),
 	apart:       say.Later("它在另一块盘上，没法稳妥地换掉"),
 	together:    say.Later("它要和 %s 一起放，那一个放不了"),
-	leftOut:     say.Later("副本里删掉了它或者给它改了名，而你的目录没有检出它（稀疏检出），没法在你那边照做。先在你的目录里检出它，再放一次"),
-	ahead:       say.Later("它在你的 Git 里已经是另外的内容了，而你的目录没有检出它（稀疏检出），没法合到一起。先在你的目录里检出它，再放一次"),
-	onlyInGit:   say.Later("副本里改过它，但只在 Git 的暂存或提交里，文件没有检出（稀疏检出）。先在副本里检出它，再放一次"),
 	unaccounted: say.Later("Git 说副本里改过它，但没弄清改了什么"),
+	someOnly:    say.Later("这个仓库只检出或只下载了一部分文件（稀疏检出、部分克隆），不会自动合并。请到副本 %s 里看，自己合过来"),
+	filtered:    say.Later("它要经过 Git LFS 以外的过滤器，或者两边的过滤规则不一样，不会自动合并。请到副本 %s 里看，自己合过来"),
 }
 
 func (p *piece) reason() string {
@@ -139,10 +137,10 @@ func (rec WorktreeRecord) stands(ctx context.Context) (_ *standing, done func(),
 		}
 	}()
 	s.plain = gitDir{root: rec.RepoRoot, env: s.own.env}
-	known := ""
-	if exact {
-		look := lookAt(ctx, rec.RepoRoot).dir(copied.root)
-		s.own.flags, s.own.env = look.flags, append(look.env, s.own.env...)
+	known, look := "", lookAt(ctx, rec.RepoRoot)
+	if exact = exact && look.Exact != ""; exact {
+		as := look.dir(copied.root)
+		s.own.flags, s.own.env = as.flags, append(as.env, s.own.env...)
 		if known, err = copied.known(ctx); err != nil {
 			return nil, nil, err
 		}
@@ -162,27 +160,19 @@ func (rec WorktreeRecord) stands(ctx context.Context) (_ *standing, done func(),
 	if s.ignored, err = s.own.ignoredWithin(ctx); err != nil {
 		return nil, nil, err
 	}
-	if s.alone, err = rec.nowhereElse(ctx, exact, work); err != nil {
+	if s.alone, err = rec.nowhereElse(ctx, exact); err != nil {
 		return nil, nil, err
 	} else if len(s.alone.said) > 0 {
 		s.stays = say.T("%s（只有副本里有）", strings.Join(s.alone.said, say.T("；")))
 	}
-	if s.away, err = (gitDir{root: s.root}).away(ctx); err != nil {
+	s.partly = s.plain.partly(ctx) || copied.partly(ctx)
+	other, err := otherwise(ctx, copied, s.plain, work)
+	if err != nil {
 		return nil, nil, err
 	}
 	before := s.start
 	if rec.begunFrom(ctx) != "" {
 		before += "^"
-	}
-	hidden, err := copied.onlyInGit(ctx, before)
-	if err != nil {
-		return nil, nil, err
-	}
-	work = slices.DeleteFunc(work, func(c Change) bool {
-		return slices.ContainsFunc(hidden, func(h Change) bool { return h.Path == c.Path })
-	})
-	for _, c := range hidden {
-		s.pieces = append(s.pieces, &piece{Change: c, shown: c.Is, why: onlyInGit})
 	}
 	raw, first := make([]entry, len(work)), map[string]entry{}
 	for i, c := range work {
@@ -210,6 +200,12 @@ func (rec WorktreeRecord) stands(ctx context.Context) (_ *standing, done func(),
 		if err = s.compare(ctx, p); err != nil {
 			return nil, nil, err
 		}
+		switch { // he is told where to do it himself
+		case s.partly && (!p.in || p.Is.Blob == ""): // what is not there may be in Git all the same
+			p.in, p.why, p.with = false, someOnly, copied.root
+		case other[c.Path] && !p.in:
+			p.why, p.with = filtered, copied.root
+		}
 		s.pieces = append(s.pieces, p)
 	}
 	if s.told, err = copied.uncommitted(ctx); err != nil {
@@ -220,26 +216,45 @@ func (rec WorktreeRecord) stands(ctx context.Context) (_ *standing, done func(),
 		return nil, nil, err
 	}
 	for _, name := range missed {
-		s.pieces = append(s.pieces, &piece{Change: Change{Path: name}, why: unaccounted})
+		p := &piece{Change: Change{Path: name}, why: unaccounted}
+		if s.partly {
+			p.why, p.with = someOnly, copied.root
+		}
+		s.pieces = append(s.pieces, p)
+	}
+	if s.partly && len(s.left()) == 0 {
+		s.stays = say.T(reasons[someOnly], copied.root)
 	}
 	return s, over, s.fit(ctx)
 }
 
-// onlyInGit finds changes of the conversation that are staged or committed and not
-// on the disk, because Git is to check out some directories only.
-func (g gitDir) onlyInGit(ctx context.Context, before string) ([]Change, error) {
-	away, err := g.away(ctx)
-	if err != nil || len(away) == 0 {
-		return nil, err
+// partly tells whether Git is to check out or to fetch some of the files only.
+func (g gitDir) partly(ctx context.Context) bool {
+	set, _ := g.list(ctx, "config", "-z", "--get-regexp", `^(core\.sparsecheckout|extensions\.partialclone|remote\..*\.promisor)$`)
+	return slices.ContainsFunc(set, func(one string) bool { return !strings.HasSuffix(one, "\nfalse") })
+}
+
+// otherwise finds the files that go through a filter other than the one of Git LFS on
+// their way in and out of Git, or not through the same one on both sides.
+func otherwise(ctx context.Context, a, b gitDir, files []Change) (map[string]bool, error) {
+	var names strings.Builder
+	for _, c := range files {
+		names.WriteString(c.Path + "\x00")
 	}
-	was, err := g.entries(ctx, "ls-tree", "-r", "-z", before)
-	var changed []Change
-	for _, name := range slices.Sorted(maps.Keys(away)) {
-		if is := away[name]; is != was[name] {
-			changed = append(changed, Change{Path: name, Was: was[name], Is: is})
+	var filters [2][]string
+	for i, g := range []gitDir{a, b} {
+		said, err := g.ask(ctx, names.String(), "check-attr", "-z", "--stdin", "filter")
+		if err != nil {
+			return nil, err
 		}
+		filters[i] = strings.Split(strings.ReplaceAll(said, "\x00unset\x00", "\x00unspecified\x00"), "\x00")
 	}
-	return changed, err
+	found := map[string]bool{}
+	for i, c := range files {
+		ours, theirs := filters[0][3*i+2], filters[1][3*i+2]
+		found[c.Path] = ours != theirs || ours != "unspecified" && ours != "lfs"
+	}
+	return found, nil
 }
 
 // passedOver finds the files Git calls changed that none of what was worked out is
@@ -356,7 +371,14 @@ func (g gitDir) since(ctx context.Context, start, known string) (r reading, err 
 		return r, err
 	}
 	if known != "" {
-		if err := g.instead(ctx, known); err != nil {
+		if err := copyIndex(known, g.index); errors.Is(err, os.ErrNotExist) { // so it reads all of them
+			_, err = g.run(ctx, "read-tree", "--empty")
+			if err != nil {
+				return r, err
+			}
+		} else if err != nil {
+			return r, err
+		} else if err := g.unmark(ctx); err != nil {
 			return r, err
 		}
 	}
@@ -428,72 +450,6 @@ func isRepository(dir string) bool {
 	return err == nil
 }
 
-// instead has another index in the place of the one at hand, and the same files not
-// checked out as with that.
-func (g gitDir) instead(ctx context.Context, known string) error {
-	_, away, err := g.marked(ctx)
-	if err != nil {
-		return err
-	}
-	if err := copyIndex(known, g.index); errors.Is(err, os.ErrNotExist) { // so it reads all of them
-		_, err = g.run(ctx, "read-tree", "--empty")
-		return err
-	} else if err != nil {
-		return err
-	}
-	there, gone, err := g.marked(ctx)
-	if err != nil {
-		return err
-	}
-	if err := g.mark(ctx, append(there, gone...), "--no-assume-unchanged", "--no-skip-worktree"); err != nil {
-		return err
-	}
-	files, err := g.list(ctx, "ls-files", "-z")
-	if err != nil {
-		return err
-	}
-	return g.mark(ctx, slices.DeleteFunc(away, func(name string) bool {
-		_, has := slices.BinarySearch(files, name)
-		return !has
-	}), "--skip-worktree")
-}
-
-func (g gitDir) mark(ctx context.Context, files []string, flags ...string) error {
-	if len(files) == 0 {
-		return nil
-	}
-	for _, flag := range flags {
-		if _, err := g.ask(ctx, strings.Join(files, "\x00")+"\x00", "update-index", flag, "-z", "--stdin"); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// lookFor has Git know of files that are about to go. One that is there although the
-// sparse checkout leaves it out has a mark, which Git takes back by itself once it
-// comes across the file. Had it not until then, it would never say that it is gone.
-func (g gitDir) lookFor(ctx context.Context, files []string) error {
-	if len(files) == 0 {
-		return nil
-	}
-	if sparse, _ := g.run(ctx, "config", "--type=bool", "core.sparseCheckout"); sparse != "true" {
-		return nil // then the owner has marked them himself
-	}
-	g.flags = append(slices.Clip(g.flags), "-c", "sparse.expectFilesOutsideOfPatterns=true") // or it does not tell
-	lines, err := g.list(ctx, "ls-files", "-t", "-z")
-	if err != nil {
-		return err
-	}
-	marked := map[string]bool{}
-	for _, line := range lines {
-		if name, ok := strings.CutPrefix(line, "S "); ok {
-			marked[name] = true
-		}
-	}
-	return g.mark(ctx, slices.DeleteFunc(files, func(name string) bool { return !marked[name] }), "--no-skip-worktree")
-}
-
 // also has the index hold more files, if they are there and it has no such name.
 func (g gitDir) also(ctx context.Context, files []string, fold bool) error {
 	known, err := g.list(ctx, "ls-files", "-z")
@@ -541,11 +497,16 @@ func (g gitDir) unseen(name string) (files []string) {
 // unmark has Git look at files again it was told to take no notice of. Those that
 // are not checked out stay out.
 func (g gitDir) unmark(ctx context.Context) error {
-	marked, _, err := g.marked(ctx)
-	if err != nil {
+	marked, err := g.marked(ctx)
+	if err != nil || len(marked) == 0 {
 		return err
 	}
-	return g.mark(ctx, marked, "--no-assume-unchanged", "--no-skip-worktree")
+	for _, flag := range []string{"--no-assume-unchanged", "--no-skip-worktree"} {
+		if _, err := g.ask(ctx, strings.Join(marked, "\x00")+"\x00", "update-index", flag, "-z", "--stdin"); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // moves finds the files that have another name by now, changed a little or not.
@@ -617,18 +578,6 @@ func (s *standing) compare(ctx context.Context, p *piece) (err error) {
 	if p.from != "" && cased(p.from, p.at) == p.Path { // he has given it that name too
 		p.from = ""
 	}
-	if has, away := s.away[cmp.Or(p.from, p.Path)]; away && p.info == nil {
-		switch {
-		case p.Is.Blob == "", p.from != "":
-			p.why = leftOut
-		case has == p.Was, has == p.shown:
-			p.to = p.Is
-			return s.allow(p)
-		default:
-			p.why = ahead
-		}
-		return nil
-	}
 	base := p.Was
 	if p.now != base && defaultModes[p.now.Mode] != 0 && defaultModes[base.Mode] != 0 {
 		if base.Blob, err = s.checkedOut(ctx, p.at, base.Blob, p.now.Blob); err != nil {
@@ -691,17 +640,13 @@ func (g gitDir) behind(name string) bool {
 }
 
 // checkedOut is what Git makes of a file on its way to the owner's disk, which may
-// be more than it has of it, or have other line ends. now is what is there: Git
-// may take it for the same all the same, and unless a filter leaves something out
-// of it on its way back, it is.
+// be more than it has of it, or have other line ends. now is what is there, which
+// Git may take for the same all the same.
 func (s *standing) checkedOut(ctx context.Context, name, blob, now string) (string, error) {
 	if same, err := s.plain.run(ctx, "hash-object", "--", name); err != nil {
 		return "", err
 	} else if same == blob {
-		filter, err := s.plain.run(ctx, "check-attr", "-z", "filter", "--", name)
-		if about := strings.Split(filter, "\x00"); err != nil || len(about) > 2 && (about[2] == "unspecified" || about[2] == "unset") {
-			return now, err
-		}
+		return now, nil
 	}
 	give := s.plain.command(ctx, "cat-file", "--filters", "--path="+name, blob)
 	keep := s.plain.command(ctx, "hash-object", "-w", "--stdin")
@@ -1078,15 +1023,6 @@ func (u *undo) save() error {
 func (rec WorktreeRecord) bring(ctx context.Context, s *standing) (aside string, err error) {
 	dir, err := gitDir{root: rec.RepoRoot}.putBacks(ctx)
 	if err != nil {
-		return "", err
-	}
-	var leave []string
-	for _, p := range s.pieces {
-		if p.leaves() {
-			leave = append(leave, cmp.Or(p.from, p.Path))
-		}
-	}
-	if err := (gitDir{root: rec.RepoRoot}).lookFor(ctx, leave); err != nil {
 		return "", err
 	}
 	ended, err := rec.note(ctx)

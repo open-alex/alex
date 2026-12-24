@@ -163,7 +163,7 @@ func TestWorktreeHTTPContract(t *testing.T) {
 		t.Fatalf("expected 200 cleaning with force, got %d %s", rec.Code, rec.Body)
 	}
 
-	// What a filter keeps out of Git stays with the directory, and that is said.
+	// What goes through a filter is left to the owner. He is told why and where.
 	runGit(repo, "config", "filter.strip.clean", "sed /^out:/d")
 	_ = os.WriteFile(filepath.Join(repo, ".gitattributes"), []byte("*.ipynb filter=strip\n"), 0o644)
 	_ = os.WriteFile(filepath.Join(repo, "a.ipynb"), []byte("code\n"), 0o644)
@@ -177,26 +177,15 @@ func TestWorktreeHTTPContract(t *testing.T) {
 	}
 	_ = j.RecordWorktree(ctx, wtPath, repo, "ses_wthttp")
 	_ = j.Close()
-	// All of a file that has changed goes back.
-	for _, c := range []struct {
-		text, says, his string
-		gone            bool
-	}{
-		{"code\nout: 1\n", "没有需要放回去的改动。副本还留着：被仓库的过滤器去掉、没存进 Git 的内容：a.ipynb（只有副本里有）", "code\n", false},
-		{"code\nmore\nout: 1\n", "放回去了 1 个文件。你的文件原来的样子留在设备上的 ", "code\nmore\nout: 1\n", true},
-	} {
-		_ = os.WriteFile(filepath.Join(wtPath, "a.ipynb"), []byte(c.text), 0o644)
-		runGit(wtPath, "add", ".")
-		mRec := httptest.NewRecorder()
-		h.HandleSessionWorktreeMerge(mRec, httptest.NewRequest(http.MethodPost, "/api/v1/sessions/ses_wthttp/worktree/merge", strings.NewReader(`{}`)), sess.ID)
-		if mRec.Code != http.StatusOK || !strings.Contains(mRec.Body.String(), c.says) {
-			t.Fatalf("%d %s", mRec.Code, mRec.Body)
-		}
-		if got, _ := os.ReadFile(filepath.Join(repo, "a.ipynb")); string(got) != c.his {
-			t.Fatalf("he has %q", got)
-		}
-		if got, err := os.ReadFile(filepath.Join(wtPath, "a.ipynb")); c.gone != os.IsNotExist(err) || !c.gone && string(got) != c.text {
-			t.Fatalf("the copy holds %q, %v", got, err)
+	_ = os.WriteFile(filepath.Join(wtPath, "a.ipynb"), []byte("code\nmore\nout: 1\n"), 0o644)
+	mRec := httptest.NewRecorder()
+	h.HandleSessionWorktreeMerge(mRec, httptest.NewRequest(http.MethodPost, "/api/v1/sessions/ses_wthttp/worktree/merge", strings.NewReader(`{}`)), sess.ID)
+	if mRec.Code != http.StatusOK || !strings.Contains(mRec.Body.String(), "a.ipynb 没有放回去：它要经过 Git LFS 以外的过滤器") || !strings.Contains(mRec.Body.String(), "请到副本 "+wtPath+" 里看") {
+		t.Fatalf("%d %s", mRec.Code, mRec.Body)
+	}
+	for dir, want := range map[string]string{repo: "code\n", wtPath: "code\nmore\nout: 1\n"} {
+		if got, _ := os.ReadFile(filepath.Join(dir, "a.ipynb")); string(got) != want {
+			t.Fatalf("%s has %q", dir, got)
 		}
 	}
 }

@@ -63,6 +63,7 @@ const (
 	whyOldAlex  why = "old alex"
 	whyDisk     why = "disk"
 	whyUnknown  why = "unknown"
+	whyPartly   why = "partly"
 	whyRebase   why = "rebase"
 	whyMerge    why = "merge"
 	whyPick     why = "cherry-pick"
@@ -91,6 +92,8 @@ func (n turnNote) refusal() error {
 		return say.Errorf("这一轮动了里面的子模块，不能自动撤销")
 	case whyRewrites:
 		return say.Errorf("这个仓库存取文件时会改写内容（例如 Git LFS），没有原样的记录，不能自动撤销")
+	case whyPartly:
+		return say.Errorf("这个仓库只检出或只下载了一部分文件（稀疏检出、部分克隆），不能自动撤销")
 	case whyOldGit:
 		return say.Errorf("这台设备的 Git 太旧，记不下原样的文件，不能自动撤销")
 	case whyOldAlex:
@@ -151,10 +154,11 @@ func asTheyAre(ctx context.Context, root string) (gitDir, turnNote) {
 	if _, err := g.run(ctx, "--attr-source="+empty, "version"); err != nil {
 		return g, turnNote{Why: whyOldGit}
 	}
-	filtered, clipped, err := g.read(ctx, 1, "ls-files", "-co", "--exclude-standard", "--", ":(exclude,attr:!filter)", ":(exclude,attr:-filter)")
-	rules, e := g.run(ctx, "rev-parse", "--path-format=absolute", "--git-path", "info/attributes")
-	own, _ := os.ReadFile(rules)
-	if err != nil || e != nil || clipped || len(filtered) > 0 || len(bytes.TrimSpace(own)) > 0 {
+	if g.partly(ctx) {
+		return g, turnNote{Why: whyPartly}
+	}
+	filters, err := g.filters(ctx)
+	if err != nil || filters || g.ruled(ctx) {
 		return g, turnNote{Why: whyRewrites}
 	}
 	names, err := g.names(ctx)

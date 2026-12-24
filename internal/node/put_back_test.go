@@ -501,121 +501,12 @@ func TestPutBackOnAFullDisk(t *testing.T) {
 	r.wantText("a.txt", "the owner's now\nbase\nmore\n")
 }
 
-// What he has not checked out he gets as a file. It is what the conversation has
-// made of it, and nothing of his is there.
-func TestPutBackOutsideOfASparseCheckout(t *testing.T) {
-	t.Parallel()
-	for name, c := range map[string]struct {
-		own, repo string
-		files     []string
-	}{
-		"an edit":           {own: "echo work > far/plan.md", files: []string{"far/plan.md"}},
-		"an edit, and more": {own: "echo y > in/y; git add in/y; git commit -qm y; echo work > far/plan.md; echo z > in/z", files: []string{"far/plan.md", "in/y", "in/z"}},
-		"an edit of what the owner has checked out": {own: "echo work > far/plan.md", repo: "git sparse-checkout disable", files: []string{"far/plan.md"}},
-		"a new file":    {own: "echo work > far/new.md", files: []string{"far/new.md"}},
-		"a link":        {own: "ln -s ../in/x far/plan.md", files: []string{"far/plan.md"}},
-		"and committed": {own: "echo work > far/plan.md; git add --sparse far; git commit -qm work", files: []string{"far/plan.md"}},
-	} {
-		for _, how := range []string{"", ", in a copy of an older version"} {
-			t.Run(name+how, func(t *testing.T) {
-				t.Parallel()
-				o := newOwnDir(t, sparse+"; echo z > z; ")
-				if how == "" {
-					sh(t, o.RepoRoot, "git worktree remove --force '"+o.WorktreePath+"'")
-					if err := newCopy(t.Context(), o.RepoRoot, o.WorktreePath); err != nil {
-						t.Fatal(err)
-					}
-				}
-				o.own("mkdir -p far; " + c.own)
-				o.repo(c.repo)
-				diff, err := DiffWorktree(t.Context(), o.WorktreeRecord)
-				if err != nil || len(diff.Files) != len(c.files) || len(diff.Clash)+len(diff.Less) > 0 {
-					t.Fatalf("announces %+v, %v", diff, err)
-				}
-				before, want := look(t, o.RepoRoot), look(t, o.WorktreePath)
-				res, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, "")
-				if slices.Sort(res.Files); err != nil || !res.Cleaned || !slices.Equal(res.Files, c.files) {
-					t.Fatalf("%+v, %v", res, err)
-				}
-				wantOnly(t, want, before, look(t, o.RepoRoot), c.files)
-			})
-		}
-	}
-}
-
-// The rules that turn a file into what Git keeps, and back, may be new, gone or not
-// the same on both sides. His files are what the copy has, byte for byte.
-func TestPutBackWithOtherRules(t *testing.T) {
-	t.Parallel()
-	const first = "git config filter.rot.clean 'tr a-z n-za-m'; git config filter.rot.smudge 'tr a-z n-za-m'; git config filter.rot.required true; echo b > b.bin; "
-	const rule, file = "echo '*.bin filter=rot' > .gitattributes; ", "echo c > c.bin; "
-	// Below, a file of rules in a directory changes together with what goes by it, and with one that does not.
-	const below = first + "mkdir art; echo '*.bin filter=rot' > art/.gitattributes; echo a > art/a.bin; echo z > z.txt; echo r > README.md; "
-	const more, hello = "echo '# note' >> art/.gitattributes; ", "echo hello > art/c.bin; "
-	for name, c := range map[string]struct{ first, own, repo string }{
-		"below, and a new file":         {first: below, own: more + hello},
-		"below, and all sorts":          {first: below + "echo g > gone; ", own: "chmod +x art/.gitattributes; echo '*.psd binary' >> art/.gitattributes; " + hello + "echo hello >> art/a.bin; chmod +x art/a.bin; mkdir art/deep; echo hello > art/deep/c.bin; echo more | tee -a z.txt README.md NEW.md > zz.md; rm gone"},
-		"below, and there are commits":  {first: below, own: "echo hi > hi; git add hi; git commit -qm hi; " + more + hello + "echo more >> z.txt; git add -A"},
-		"below, and they move up":       {first: below, own: "mv art/.gitattributes .gitattributes; " + hello + "echo more >> README.md"},
-		"and they move down":            {first: first + rule + "mkdir art; echo a > art/a.bin; echo r > README.md; ", own: "mv .gitattributes art/.gitattributes; " + hello + "echo more >> README.md"},
-		"below, with line ends":         {first: "mkdir win; echo '*.bat text eol=crlf' > win/.gitattributes; printf 'a\\r\\n' > win/a.bat; echo z > z.txt; ", own: "echo '# note' >> win/.gitattributes; printf 'b\\r\\n' > win/b.bat; echo more >> z.txt"},
-		"staged and gone from the disk": {first: first + rule, own: "echo '*.psd filter=rot' >> .gitattributes; git add -A; echo c > c.psd; git add -A; git checkout -q HEAD -- .gitattributes"},
-		"both are new":                  {first: first, own: rule + file},
-		"both are staged":               {first: first, own: rule + file + "git add .gitattributes c.bin"},
-		"one more rule":                 {first: first + rule, own: "echo '*.psd filter=rot' >> .gitattributes; echo c > c.psd"},
-		"rules further down":            {first: first, own: "mkdir in; cd in; " + rule + file},
-		"only the file is left":         {first: first, own: rule + "git add .gitattributes; git commit -qm rule; " + file},
-		"the rules are gone":            {first: first + rule, own: "rm .gitattributes; echo d > b.bin; " + file},
-		"gone since the last commit":    {first: first, own: rule + "git add .gitattributes; git commit -qm rule; true > .gitattributes; " + file},
-		"the owner's are gone":          {first: first + rule, own: file, repo: "git rm -q .gitattributes; rm b.bin; git checkout -q b.bin; git commit -qm gone"},
-		"other line ends":               {first: "printf 'a\\r\\n' > a.bat; ", own: "echo '*.bat text eol=crlf' > .gitattributes; printf 'a\\r\\nb\\r\\n' > a.bat; printf 'n\\r\\n' > n.bat"},
-		"a rule for something else":     {first: first, own: "echo '*.psd filter=rot' > .gitattributes; " + file},
-		"a program that is not here":    {first: first, own: "echo '*.bin filter=rot' > .gitattributes; git add .gitattributes; git commit -qm rule; " + file, repo: "git config filter.rot.smudge false"},
-	} {
-		for _, how := range []string{"", ", in a copy of an older version"} {
-			t.Run(name+how, func(t *testing.T) {
-				t.Parallel()
-				o := newOwnDir(t, c.first)
-				if how == "" {
-					sh(t, o.RepoRoot, "git worktree remove --force '"+o.WorktreePath+"'")
-					if err := newCopy(t.Context(), o.RepoRoot, o.WorktreePath); err != nil {
-						t.Fatal(err)
-					}
-				}
-				began := look(t, o.WorktreePath)
-				o.own(c.own)
-				o.repo(c.repo)
-				want, own := look(t, o.RepoRoot), look(t, o.WorktreePath)
-				for name, is := range own {
-					if is != began[name] {
-						want[name] = is
-					}
-				}
-				for name := range began {
-					if _, ok := own[name]; !ok {
-						delete(want, name)
-					}
-				}
-				diff, err := DiffWorktree(t.Context(), o.WorktreeRecord)
-				if err != nil {
-					t.Fatal(err)
-				}
-				res, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, diff.Key)
-				if err != nil || !res.Cleaned || isDir(o.WorktreePath) {
-					t.Fatalf("%+v, %v", res, err)
-				}
-				wantOnly(t, nil, want, look(t, o.RepoRoot), nil)
-			})
-		}
-	}
-}
-
 // With the rules gone Git takes a file that nobody has touched for another one, but
 // only while it is as new as the index. What the owner has agreed to stays the same.
 func TestPutBackIsAgreedToByWhatItDoes(t *testing.T) {
 	t.Parallel()
 	const indexOf = ` "$(git rev-parse --git-path index)"`
-	o := newOwnDir(t, "git config filter.rot.clean 'tr a-z n-za-m'; git config filter.rot.smudge 'tr a-z n-za-m'; echo '*.bin filter=rot' > .gitattributes; echo b > b.bin; ")
+	o := newOwnDir(t, "git config filter.lfs.clean 'tr a-z n-za-m'; git config filter.lfs.smudge 'tr a-z n-za-m'; echo '*.bin filter=lfs' > .gitattributes; echo b > b.bin; ")
 	o.own("rm .gitattributes; echo c > c; touch -t 202001010000" + indexOf)
 	diff, err := DiffWorktree(t.Context(), o.WorktreeRecord)
 	if err != nil {
@@ -631,51 +522,13 @@ func TestPutBackIsAgreedToByWhatItDoes(t *testing.T) {
 // not be what the file holds, and Git says that nothing has changed.
 func TestPutBackOfWhatGitTakesForTheSame(t *testing.T) {
 	t.Parallel()
-	const strip = strips + "echo '*.ipynb filter=strip' > .gitattributes; echo code > a.ipynb; "
-	const printed = "printf 'code\\nout: 1\\n' > a.ipynb; touch -t 200109090146 a.ipynb; git add a.ipynb; "
-	for name, c := range map[string]struct{ first, own, file string }{
-		"what a filter leaves out":       {first: strip, own: printed, file: "a.ipynb"},
-		"and it is committed":            {first: strip, own: printed + "git commit -q --allow-empty -m work", file: "a.ipynb"},
-		"and Git is to look away":        {first: strip, own: printed + "git update-index --assume-unchanged a.ipynb", file: "a.ipynb"},
-		"line ends":                      {first: "git config core.autocrlf input; ", own: "printf 'base\\r\\n' > main.txt; touch -t 200109090146 main.txt; git add main.txt", file: "main.txt"},
-		"in the part he has checked out": {first: strip + "mkdir in far; echo x > in/x; echo y > far/y; git add -A; git commit -qm start; git sparse-checkout set in; echo z > z; ", own: printed, file: "a.ipynb"},
-		"and there is less checked out":  {first: strip + "mkdir in far; echo x > in/x; echo y > far/y; ", own: printed + "git sparse-checkout set in", file: "a.ipynb"},
-		"and one is not checked out":     {first: strip + "echo big > big; ", own: printed + "git update-index --skip-worktree big; rm big", file: "a.ipynb"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			o := newOwnDir(t, c.first)
-			sh(t, o.RepoRoot, "git worktree remove --force '"+o.WorktreePath+"'")
-			if err := newCopy(t.Context(), o.RepoRoot, o.WorktreePath); err != nil {
-				t.Fatal(err)
-			}
-			o.own(c.own)
-			diff, err := DiffWorktree(t.Context(), o.WorktreeRecord)
-			if err != nil || len(diff.Files) != 1 || diff.Files[0].Path != c.file || len(diff.Clash)+len(diff.Less) > 0 {
-				t.Fatalf("announces %+v, %v", diff, err)
-			}
-			before, want := look(t, o.RepoRoot), look(t, o.WorktreePath)
-			res, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, "")
-			if err != nil || !res.Cleaned || res.Problem != "" || !slices.Equal(res.Files, []string{c.file}) {
-				t.Fatalf("%+v, %v", res, err)
-			}
-			wantOnly(t, want, before, look(t, o.RepoRoot), []string{c.file})
-		})
+	o := newOwnDir(t, "git config core.autocrlf input; ").asGiven()
+	o.own("printf 'base\\r\\n' > main.txt; touch -t 200109090146 main.txt; git add main.txt")
+	want := look(t, o.WorktreePath)
+	if diff, res := o.putsBack(); len(diff.Files) != 1 || !res.Cleaned || !slices.Equal(res.Files, []string{"main.txt"}) {
+		t.Fatalf("announces %+v, %+v", diff, res)
 	}
-	// A copy of an older version has no record of its own. It says so, and stays.
-	t.Run("in a copy of an older version", func(t *testing.T) {
-		t.Parallel()
-		o := newOwnDir(t, strip)
-		o.own(printed + "echo more > more.txt")
-		diff, err := DiffWorktree(t.Context(), o.WorktreeRecord)
-		if err != nil || !strings.Contains(diff.Stays, "a.ipynb") {
-			t.Fatalf("announces %+v, %v", diff, err)
-		}
-		res, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, diff.Key)
-		if err != nil || res.Cleaned || res.Problem != diff.Stays || !slices.Equal(res.Files, []string{"more.txt"}) || !isDir(o.WorktreePath) {
-			t.Fatalf("%+v, %v", res, err)
-		}
-	})
+	wantOnly(t, nil, want, look(t, o.RepoRoot), nil)
 }
 
 // A device that is only to work in one place shows, puts back and drops nothing of

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -208,35 +207,6 @@ func TestCopyDoesNotOverwriteTheOwner(t *testing.T) {
 	}
 }
 
-// A filter of the repository leaves out part of a file on its way to Git, such as
-// what a notebook has printed. What the owner has of it is in no snapshot of his.
-// The copy begins without what the filter leaves out, and that is no change to it.
-func TestCopyKeepsWhatAFilterLeavesOut(t *testing.T) {
-	t.Parallel()
-	r, git, _ := newCopyRig(t)
-	git("config", "filter.strip.clean", "grep -v ^out || true")
-	put(t, r.repo, ".gitattributes", "*.nb filter=strip\n")
-	put(t, r.repo, "a.nb", "code\nout 1\n")
-	put(t, r.repo, "b.nb", "code\n")
-	put(t, r.repo, "c.nb", "code\n")
-	put(t, r.repo, "d.nb", "one\ntwo\nthree\nout 4\n")
-	sh(t, r.repo, "touch -t 202601010000 *.nb") // so old that Git does not look again
-	git("add", "-A")
-	git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "notebooks")
-
-	r.turn("cat a.nb > seen; printf 'more\\nout 2\\n' >> b.nb; printf 'more\\nout 3\\n' >> c.nb; git add b.nb; sed s/one/1/ d.nb > d; mv d d.nb", auto)
-	r.wantFiles("added seen +1 -0", "modified b.nb +2 -0", "modified c.nb +2 -0", "modified d.nb +1 -1")
-	put(t, r.repo, "c.nb", "code\nout of the owner\n")
-	git("add", "c.nb") // from now on Git takes it for unchanged
-	if res := r.wantBack("b.nb", "d.nb", "seen"); !slices.Equal(res.Left, []string{"c.nb"}) || res.Cleaned {
-		t.Fatalf("does not say so: %+v", res)
-	}
-	r.wantText("a.nb", "code\nout 1\n")
-	r.wantText("b.nb", "code\nmore\nout 2\n")
-	r.wantText("c.nb", "code\nout of the owner\n")
-	r.wantText("d.nb", "1\ntwo\nthree\nout 4\n")
-}
-
 // Git has the lines without the \\r, and says so of any file it has just looked at.
 func TestCopyKeepsTheEndsOfLines(t *testing.T) {
 	t.Parallel()
@@ -352,45 +322,6 @@ func TestTheConversationKeepsItsCopy(t *testing.T) {
 	r.turn("cat again.txt", func(p *protocol.DispatchCommandParams) { p.PermissionMode = domain.PermPlan })
 	ear.wants(t, own, "你在一份副本里")
 	r.wantBack("again.txt", "new.txt")
-}
-
-// Git has only the files that are checked out, and the remote is away.
-func TestCopyLeavesAwayWhatWasNeverFetched(t *testing.T) {
-	t.Parallel()
-	dir, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	sh(t, dir, identity+`git init -q -b main origin; cd origin; git config uploadpack.allowFilter true
-echo base > main.txt; echo base > other.txt; mkdir far; for i in 1 2 3; do echo $i > far/$i; done; git add -A; git commit -qm base; cd ..
-git clone -q --filter=blob:none --sparse "file://$PWD/origin" repo; git -C repo config user.name t; git -C repo config user.email t@t
-mv origin gone; echo mine > repo/other.txt`)
-	o := ownDir{t, WorktreeRecord{SessionID: "ses", RepoRoot: filepath.Join(dir, "repo"), WorktreePath: filepath.Join(dir, "own")}}
-	says := func(dir, script string) string {
-		cmd := exec.CommandContext(t.Context(), "sh", "-c", script)
-		cmd.Dir = dir
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			t.Fatalf("%s: %v: %s", script, err, out)
-		}
-		return strings.TrimSpace(string(out))
-	}
-	if err := newCopy(t.Context(), o.RepoRoot, o.WorktreePath); err != nil {
-		t.Fatal(err)
-	}
-	if got := says(o.WorktreePath, "ls; cat other.txt"); got != "main.txt\nother.txt\nmine" {
-		t.Fatalf("began as %q", got)
-	}
-	o.own("echo done > main.txt; echo x > new.txt")
-	if diff, err := DiffWorktree(t.Context(), o.WorktreeRecord); err != nil || len(diff.Files) != 2 || len(diff.Clash) > 0 {
-		t.Fatalf("shows %+v, %v", diff, err)
-	}
-	if res, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, ""); err != nil || !res.Cleaned || len(res.Files) != 2 {
-		t.Fatalf("%+v, %v", res, err)
-	}
-	if got := says(o.RepoRoot, "ls; cat main.txt other.txt; git status --porcelain; git rev-list --objects --all --missing=print | grep -c '^?'"); got != "main.txt\nnew.txt\nother.txt\ndone\nmine\n M main.txt\n M other.txt\n?? new.txt\n3" {
-		t.Fatalf("the owner has %q", got)
-	}
 }
 
 func TestCopyOfARepositoryWithNothingInIt(t *testing.T) {
