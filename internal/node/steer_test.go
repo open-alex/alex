@@ -78,3 +78,33 @@ func TestDeviceSaysTheSameWordsOnlyOnce(t *testing.T) {
 		t.Fatalf("got %+v, and the words were said %d more times", replies, len(ear.asked))
 	}
 }
+
+// deaf is an executor that hangs: it takes no answer to what it asked.
+type deaf struct {
+	protocol.HarnessAdapter
+	hung chan struct{}
+}
+
+func (e deaf) ResolveApproval(context.Context, domain.SessionID, domain.ApprovalID, bool) error {
+	<-e.hung
+	return errors.New("gone")
+}
+
+func TestAStopPassesAnApprovalThatNobodyTakes(t *testing.T) {
+	t.Parallel()
+	d, hub := connectStandIn(t, t.Context(), `echo '{"type":"system","subtype":"init","session_id":"native"}'; sleep 60`)
+	d.mu.Lock()
+	ear := deaf{d.cfg.Adapters[domain.HarnessCC], make(chan struct{})}
+	d.cfg.Adapters[domain.HarnessCC] = ear
+	d.mu.Unlock()
+	hub.say("cmd_running")
+	hub.event(protocol.EventSessionStarted)
+	answer := hub.send(protocol.MethodResolveApproval, protocol.ResolveApprovalParams{ApprovalID: "apr", SessionID: "ses", Approved: true})
+	if msg := hub.reply(hub.stop("ses")); msg.Error != nil {
+		t.Fatal(msg.Error)
+	}
+	close(ear.hung)
+	if msg := hub.reply(answer); msg.Error == nil || msg.Error.Message != "gone" {
+		t.Fatalf("the answer that was not taken became %+v", msg)
+	}
+}

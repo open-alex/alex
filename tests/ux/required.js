@@ -91,7 +91,7 @@ export default class RequiredFlows {
       "approval-away.spec.js": 3,
       "claude-approval.spec.js": 9,
       "owner-notice.spec.js": 4,
-      "answer-stays.spec.js": 10,
+      "answer-stays.spec.js": 12,
       "markdown.spec.js": 7,
       "your-turn.spec.js": 15,
       "said-again.spec.js": 7,

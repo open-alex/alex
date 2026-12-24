@@ -49,8 +49,8 @@ const (
 )
 
 // ActivityRetry is the kind of an activity note that says the model has not
-// answered and is being asked again. Its text is how many times by now. The turn
-// goes on, so it is no error.
+// answered and is being asked again. Its text is how many times by now, and 0 once
+// it is heard. The turn goes on, so it is no error.
 const ActivityRetry = "retry"
 
 // ActivityUnfetched is the kind of a note that names the earlier files a turn

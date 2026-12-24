@@ -185,6 +185,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 	var answers []string           // Claude speaks again once a command in the background is done
 	behind := map[string]bool{}    // those commands
 	var again bool                 // it has begun to
+	var waits bool                 // for the model, which is being asked again
 	resolvedModel := req.Model
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
@@ -202,6 +203,10 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 			if ev, ok := raw["event"].(map[string]any); ok {
 				switch ev["type"] {
 				case "message_start":
+					if waits {
+						waits = false
+						c.emit(retrying(req.SessionID, 0))
+					}
 					spoken.cut = spoken.cut || parent == ""
 				case "content_block_start":
 					cb, ok := ev["content_block"].(map[string]any)
@@ -251,6 +256,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 			case "task_notification":
 				delete(behind, task)
 			case "api_retry":
+				waits = true
 				c.emit(retrying(req.SessionID, int64FromAny(raw["attempt"])))
 			case "init":
 				again = gotResult

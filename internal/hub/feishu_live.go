@@ -727,7 +727,7 @@ func (m *feishuLiveManager) OnToolCompleted(_ domain.ThreadID, sessionID domain.
 // OnActivityNote records a short status/thinking note and nudges an immediate refresh.
 func (m *feishuLiveManager) OnActivityNote(_ domain.ThreadID, sessionID domain.SessionID, kind, text string) {
 	text = strings.TrimSpace(text)
-	if text == "" {
+	if text == "" && kind != protocol.ActivityRetry {
 		return
 	}
 	t := m.running(sessionID)

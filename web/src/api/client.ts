@@ -1075,6 +1075,8 @@ export const api = {
       newer_messages?: boolean;
       session: SessionInfo | null;
       approvals: ApprovalInfo[] | null;
+      /** What the executor says while the model does not answer and is asked again. */
+      asking_again?: string;
       live_draft?: string;
       live_draft_id?: string;
       live_draft_revision?: number;

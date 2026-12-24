@@ -544,12 +544,19 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 		if err := json.Unmarshal(msg.Params, &p); err != nil {
 			return nil
 		}
-		// An executor that hangs does not take it, and may never.
+		// It goes before a stop that comes right behind it. But an executor that hangs
+		// may never take it, and that is no reason to keep the stop waiting.
+		done := make(chan struct{})
 		go d.oneAtATime("approval "+string(p.SessionID), func() {
+			defer close(done)
 			_ = d.report(ctx, c, msg.ID, d.journal.once(ctx, string(p.ApprovalID), p.SessionID, msg.Method, func() error {
 				return d.resolveApproval(ctx, p)
 			}))
 		})
+		select {
+		case <-done:
+		case <-time.After(approvalWait):
+		}
 
 	case protocol.MethodAckEvents:
 		var p protocol.AckEventsParams
@@ -690,6 +697,9 @@ func (d *Daemon) interrupt(ctx context.Context, sid domain.SessionID) error {
 	}
 	return ad.Interrupt(ctx, sid)
 }
+
+// approvalWait is how long everything else waits for an executor to take an answer.
+const approvalWait = time.Second
 
 // resolveApproval passes the owner's answer on. After a stop it is no longer
 // wanted: the turn still runs for a moment, and an approval would get its step

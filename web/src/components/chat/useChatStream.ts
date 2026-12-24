@@ -10,7 +10,8 @@ type Stream = {
   session?: string;
   paragraph?: Paragraph;
   tools: Record<string, ToolRunSummary>;
-  note: string;
+  /** Unknown until something is heard on the stream. What was read says it until then. */
+  note?: string;
 };
 /**
  * `kept` was on the page when its turn ended, or when the connection was lost.
@@ -18,7 +19,7 @@ type Stream = {
  */
 type View = { thread?: string; now: Stream; kept?: { stream: Stream; at: number } };
 
-const empty = (): Stream => ({ tools: {}, note: "" });
+const empty = (): Stream => ({ tools: {} });
 
 function snapshot(detail?: Detail): Paragraph {
   return {
@@ -211,5 +212,5 @@ export function useChatStream(thread: string | undefined, detail: Detail | undef
     last.SessionID === active.session &&
     // An executor that says a sentence once more is stored with the last of them only.
     (last.Content.startsWith(p.text) || p.text.endsWith(last.Content));
-  return { liveDraft: committed ? "" : p.text, liveTools: active.tools, activityNote: active.note };
+  return { liveDraft: committed ? "" : p.text, liveTools: active.tools, activityNote: active.note ?? detail?.asking_again ?? "" };
 }

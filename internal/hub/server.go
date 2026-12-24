@@ -76,6 +76,7 @@ type Hub struct {
 	ending               map[domain.ThreadID]int // turns being settled right now, see underWay
 	turnPrompt           map[domain.SessionID]turnInput
 	handoffDepth         map[domain.SessionID]int
+	askedAgain           map[domain.SessionID]string
 	feishuClient         FeishuClient
 	feishuMgr            feishuManager
 	feishuLive           *feishuLiveManager
@@ -118,6 +119,7 @@ func New(st *store.Store, vault *store.Vault, cfg Config) *Hub {
 		activeWorkdirs:      make(map[string]map[domain.SessionID]struct{}),
 		turnPrompt:          make(map[domain.SessionID]turnInput),
 		handoffDepth:        make(map[domain.SessionID]int),
+		askedAgain:          make(map[domain.SessionID]string),
 		ending:              map[domain.ThreadID]int{},
 		pairExchangeLimiter: newRateLimiter(),
 		pairBootLimiter:     newRateLimiter(),
@@ -1070,6 +1072,7 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 		"session_id": sess.ID,
 		"node_id":    sess.NodeID,
 	}
+	noteAskedAgain(h, ev)
 
 	switch ev.EventType {
 	case "session.environment":
@@ -1086,23 +1089,8 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 		}
 		return h.store.SetSystemState(ctx, "node-environment:"+string(sess.NodeID), string(receipt))
 	case protocol.EventSessionStarted:
-		var p struct {
-			CLISessionRef string `json:"cli_session_ref"`
-			Checkpoint    bool   `json:"checkpoint_ready"`
-			CLIResumeCmd  string `json:"cli_resume_cmd"`
-			WorktreePath  string `json:"worktree_path"`
-		}
-		_ = json.Unmarshal(ev.Payload, &p)
-		if err := h.store.SessionOpened(ctx, sess.ID, p.CLISessionRef, p.CLIResumeCmd, p.WorktreePath); err != nil {
+		if err := takeOpening(ctx, h, ev, sess, meta); err != nil {
 			return err
-		}
-		if p.CLISessionRef != "" {
-			noteOpened(h, sess.ID)
-		}
-		if p.Checkpoint && p.CLISessionRef != "" && meta.Command != "" {
-			if err := h.store.EnableContinuation(ctx, meta.Command, sess.ID); err != nil {
-				return err
-			}
 		}
 
 	case protocol.EventAssistantDelta:
@@ -1722,6 +1710,7 @@ func (h *Hub) Handler() http.Handler {
 				"newer_messages":      newer,
 				"session":             latestSess,
 				"approvals":           approvalViews(h, allAprs, tid),
+				"asking_again":        askingAgain(h, latestSess),
 				"live_draft":          draft.Text,
 				"live_draft_id":       draft.ID,
 				"live_draft_revision": draft.Revision,

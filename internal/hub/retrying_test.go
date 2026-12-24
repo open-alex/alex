@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -50,6 +51,25 @@ func TestAskingTheModelAgainIsSaid(t *testing.T) {
 		}
 	}
 
+	open := func() string {
+		w := webCall(t, h, "GET", "/api/v1/threads/"+string(cmd.ThreadID), nil, nil)
+		var v struct {
+			Again string `json:"asking_again"`
+		}
+		_ = json.Unmarshal(w.Body.Bytes(), &v)
+		return v.Again
+	}
+	if got := open(); got != second {
+		t.Fatalf("a page opened now shows %q", got)
+	}
+	// It is heard, but thinks for a while first.
+	retry("0")
+	card("no more of that", func(s string) bool { return !strings.Contains(s, "重试") })
+	if got := open(); got != "" {
+		t.Fatalf("a page opened now shows %q", got)
+	}
+	retry("3")
+	card("the third attempt", func(s string) bool { return strings.Contains(s, "正在重试（第 3 次）") })
 	mac.event(cmd.SessionID, protocol.EventAssistantDelta, map[string]any{"text": "手册分三章。"})
 	card("the words in its place", func(s string) bool {
 		return strings.Contains(s, "手册分三章。") && !strings.Contains(s, "重试")

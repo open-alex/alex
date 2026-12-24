@@ -199,6 +199,24 @@ func TestNativeTerminalReceipts(t *testing.T) {
 {"type":"auto_retry_end","success":true,"attempt":1}
 {"type":"message_end","message":{"role":"assistant","stopReason":"stop","content":[{"type":"text","text":"ok"}]}}
 {"type":"agent_end"}`, []string{"activity retry 1", "message ok", "completed"}},
+		// Heard again, it thinks before it says anything.
+		{"cc-thinks", `{"type":"system","subtype":"api_retry","attempt":3,"max_retries":10}
+{"type":"stream_event","event":{"type":"message_start","message":{"model":"claude"}}}
+{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"private"}}}
+{"type":"stream_event","event":{"type":"message_start","message":{"model":"claude"}}}
+{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"ok"}}}
+{"type":"result","result":"ok"}`, []string{"activity retry 3", "activity retry 0", "delta ok", "message ok", "completed"}},
+		{"codex-thinks", `{"method":"error","params":{"willRetry":true,"error":{"message":"Reconnecting... 1/5"}}}
+{"method":"item/started","params":{"item":{"type":"reasoning","id":"r"}}}
+{"method":"item/completed","params":{"item":{"type":"reasoning","id":"r"}}}
+{"method":"item/completed","params":{"item":{"type":"agentMessage","text":"ok"}}}
+{"method":"turn/completed","params":{"turn":{"status":"completed"}}}`, []string{"activity retry 1", "tool_started thinking", "tool_completed thinking", "delta ok", "message ok", "completed"}},
+		{"pi-thinks", `{"type":"auto_retry_start","attempt":1,"maxAttempts":3}
+{"type":"message_update","assistantMessageEvent":{"type":"thinking_start"}}
+{"type":"message_update","assistantMessageEvent":{"type":"thinking_delta","delta":"private"}}
+{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"ok"}}
+{"type":"message_end","message":{"role":"assistant","stopReason":"stop","content":[{"type":"text","text":"ok"}]}}
+{"type":"agent_end"}`, []string{"activity retry 1", "activity retry 0", "delta ok", "message ok", "completed"}},
 		{"pi-gave-up", `{"type":"message_end","message":{"role":"assistant","stopReason":"error","errorMessage":"529 overloaded"}}
 {"type":"auto_retry_start","attempt":1,"maxAttempts":1,"delayMs":2000,"errorMessage":"529 overloaded"}
 {"type":"message_end","message":{"role":"assistant","stopReason":"error","errorMessage":"529 overloaded"}}

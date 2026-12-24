@@ -30,6 +30,7 @@ func (s *eventStream) emit(ev protocol.AdapterEvent) {
 }
 
 // retrying is a turn that goes on: the model did not answer and is asked again.
+// None is when it is heard after that, though it may only think for now.
 func retrying(id domain.SessionID, times int64) protocol.AdapterEvent {
 	return protocol.AdapterEvent{SessionID: id, Kind: "activity", ToolKind: protocol.ActivityRetry, Text: strconv.FormatInt(times, 10)}
 }
