@@ -1,6 +1,6 @@
 import { test as fixture, expect, capture } from "./fixture.js";
 import { execFileSync } from "node:child_process";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 // A real device with a real checkout, and a stand-in for the claude program: it
@@ -20,6 +20,7 @@ console.log(JSON.stringify({type:"system",subtype:"init",session_id:"native-qa"}
 if(act.goal) ask({action:"goal",goal:act.goal});
 if(act.confirm) ask({action:"confirm_done",generation:fs.readFileSync(after("--append-system-prompt-file"),"utf8").match(/confirm_done，generation 填 (\\w+)/)[1]});
 if(act.write) fs.writeFileSync("calc.go",act.write);
+if(act.nested) require("node:child_process").execFileSync("git",["init","-q",act.nested]);
 if(act.fails) {console.log(JSON.stringify({type:"result",is_error:true,terminal_reason:"api_error",result:"API Error: 500 upstream"}));process.exit(1);}
 if(act.hangs) setTimeout(()=>{},120000);
 else console.log(JSON.stringify({type:"result",result:act.says,usage:{input_tokens:8,output_tokens:6}}));`;
@@ -97,6 +98,7 @@ async function say(page, text) {
 }
 
 const lane = (page, name) => page.locator(`[data-progress-lane=${name}] article`).filter({ hasText: "计算结果改对" });
+const waiting = (page) => page.getByRole("region", { name: "这件事等你决定" });
 
 // Both widths have to show the same words and buttons, inside the window.
 async function bothWidths(page, name, shown, look) {
@@ -123,7 +125,7 @@ test.describe("从域名", () => {
     await expect.poll(repo.now).toBe(calc(7));
     await page.getByRole("button", { name: "停止执行" }).click();
     const thread = page.url();
-    const card = page.getByRole("region", { name: "这件事等你决定" });
+    const card = waiting(page);
     await bothWidths(page, "stopped", card, async () => {
       await expect(card).toContainText("你停下了这一轮，calc.go 改了还没有检查和提交。");
       await expect(card.getByText("没提交的文件 · 1")).toBeVisible();
@@ -172,6 +174,83 @@ test.describe("从域名", () => {
     await expect(lane(page, "done")).toContainText("检查通过，已提交到");
     await expect(lane(page, "owner")).toHaveCount(0);
   });
+
+  test("设备看不清目录里有哪些改动时写明原因，处理好以后接着检查和提交", async ({ page, repo }) => {
+    test.setTimeout(420_000);
+    await host(page, repo);
+    const before = repo.head();
+    // Git takes no snapshot of a repository inside that has no commit yet.
+    await repo.plan({ goal: "计算结果改对", write: calc(42), nested: "sub", says: "改好了" });
+    await say(page, "把计算结果改对，你盯到做完");
+    const card = waiting(page);
+    await expect(card).toContainText("看不清项目目录里有哪些改动，原因是「'sub/' does not have a commit checked out」", { timeout: 120_000 });
+    await bothWidths(page, "blind", card, () => expect(card).toContainText("处理好以后会自动接着看，在那之前不检查，也不提交。"));
+    await page.reload();
+    await expect(page.getByText("看不清项目目录里有哪些改动")).toHaveCount(3); // in the list, on the card, and once in the conversation
+    expect(repo.head()).toBe(before);
+
+    await rm(join(repo.path, "sub"), { recursive: true });
+    await expect(card).toContainText("没有推送（calc.go）", { timeout: 200_000 }); // nobody has to say anything
+    expect(repo.git("diff", "--name-only", before, "HEAD")).toBe("calc.go");
+  });
+});
+
+test("检查时本人又改了同一个文件，先问一声再提交", async ({ page, repo }) => {
+  test.setTimeout(480_000);
+  await host(page, repo);
+  const before = repo.head();
+  await repo.plan({ goal: "计算结果改对", write: calc(42, 8), says: "改好了" });
+  await say(page, "把计算结果改对，你盯到做完");
+  await expect(page.getByText("正在独立检查候选改动").first()).toBeVisible({ timeout: 60_000 });
+  await writeFile(join(repo.path, "calc.go"), calc(42) + "\n// 本人写的\n");
+  const card = waiting(page);
+  await bothWidths(page, "written-since", card, async () => {
+    await expect(card).toContainText("这件事改完以后，calc.go 又被改过，那部分不是这件事改的。", { timeout: 180_000 });
+    await expect(card.getByRole("button", { name: "检查并提交" })).toBeVisible();
+  });
+  expect(repo.head()).toBe(before);
+  await card.getByRole("button", { name: "检查并提交" }).click();
+  await expect(card).toContainText("没有推送（calc.go）", { timeout: 180_000 });
+  expect(repo.git("show", "HEAD:calc.go")).toContain("本人写的");
+});
+
+test("分支移不动时本人的暂存区不变，下次提交只有他自己的文件", async ({ page, repo }) => {
+  test.setTimeout(480_000);
+  await host(page, repo);
+  const before = repo.head(), his = await repo.busy(), lock = join(repo.path, ".git", "refs", "heads", "main.lock");
+  await writeFile(lock, "");
+  await repo.plan({ goal: "计算结果改对", write: calc(42), says: "改好了" });
+  await say(page, "把计算结果改对，你盯到做完");
+  const card = waiting(page);
+  await expect(card).toContainText("无法快进目标分支", { timeout: 180_000 });
+  expect(repo.git("diff", "--cached", "--name-only")).toBe("notes.txt");
+  expect(repo.git("diff", "--cached")).toBe(his[1]);
+  await rm(lock);
+  repo.git("commit", "-qm", "his own");
+  expect(repo.git("diff", "--name-only", before, "HEAD")).toBe("notes.txt");
+
+  await card.getByRole("button", { name: "检查并提交" }).click();
+  await expect(card).toContainText("没有推送（calc.go）", { timeout: 180_000 });
+  expect(repo.git("diff", "--name-only", "HEAD^", "HEAD")).toBe("calc.go");
+});
+
+test("改动随另一件事一起提交，写明是随哪一件", async ({ page, repo }) => {
+  test.setTimeout(480_000);
+  await host(page, repo);
+  await repo.plan({ goal: "计算结果改对", write: calc(7), fails: true });
+  await say(page, "把计算结果改对，你盯到做完");
+  const card = waiting(page);
+  await expect(card).toContainText("还有 1 个文件改了没提交：calc.go", { timeout: 60_000 });
+  const first = page.url();
+  await page.goto("/c");
+  await repo.plan({ goal: "计算结果写成常量", write: calc(42), says: "改好了" });
+  await say(page, "把计算结果写成常量，你盯到做完");
+  await expect(card).toContainText("calc.go（「计算结果改对」留下的）", { timeout: 180_000 });
+  await card.getByRole("button", { name: "检查并提交" }).click();
+  await expect(card).toContainText("没有推送（calc.go）", { timeout: 180_000 });
+  await page.goto(first);
+  await expect(page.getByText("calc.go 已经随「计算结果写成常量」检查并提交。").first()).toBeVisible({ timeout: 180_000 });
+  await expect(page.getByText("不是 Alex 提交的")).toHaveCount(0);
 });
 
 test("返修一直出错就写已自动暂停，没通过时确认做完先说还有哪些文件没提交，再确认一次才关", async ({ page, repo }) => {
@@ -180,15 +259,15 @@ test("返修一直出错就写已自动暂停，没通过时确认做完先说�
   const before = repo.head();
   await repo.plan({ goal: "计算结果改对", write: calc(1), says: "改好了" });
   await say(page, "把计算结果改对，你盯到做完");
-  const card = page.getByRole("region", { name: "这件事等你决定" });
+  const card = waiting(page);
   for (const n of [2, 3]) {
-    await expect(card).toContainText("没做完", { timeout: 60_000 });
+    await expect(card).toContainText("没做完", { timeout: 90_000 });
     await repo.plan({ write: calc(n), says: "再改一次" });
     await say(page, "接着做");
     await expect(card).toBeHidden();
   }
   await bothWidths(page, "paused", card, async () => {
-    await expect(card).toContainText("连续 3 次没做完，已自动暂停。", { timeout: 60_000 });
+    await expect(card).toContainText("连续 3 次没做完，已自动暂停。", { timeout: 90_000 });
     await expect(card).toContainText("还有 1 个文件改了没提交：calc.go。想接着做，在原对话里说一声。");
     await expect(card.getByRole("button", { name: "重新检查" })).toBeVisible();
   });

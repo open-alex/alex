@@ -793,6 +793,7 @@
   "有一件%s": "One of them: %s",
   "有一轮没做完，%s 改了还没有检查和提交。": "A turn did not finish. Changed, but not checked or committed: %s.",
   "有一轮没做完，还不知道它改了哪些文件": "One turn did not finish, and it is not known yet which files it changed",
+  "有一轮，还不知道它改了哪些文件": "It is not known yet which files one turn changed",
   "有一轮，还不知道它改了哪些文件，因为设备看不清项目目录：%s": "It is not known yet which files one turn changed, because the device cannot make out the project folder: %s",
   "有些文件": "some files",
   "有任务没做完": "Some tasks did not get done",

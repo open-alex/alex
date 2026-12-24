@@ -1013,6 +1013,17 @@ func TestTheRecordFollowsTheFiles(t *testing.T) {
 			t.Fatalf("说了 %q", told)
 		}
 	})
+	t.Run("一轮只读的跑了很久，本人这时自己提交", func(t *testing.T) {
+		s, tid, mid, _ := half(t)
+		_, turn := s.says(tid, "到哪了", map[string]any{"permission_mode": "plan"})
+		s.commitsItself()
+		s.settle()
+		s.later(65 * time.Minute)
+		s.settle()
+		s.ends(turn, "done")
+		s.settle()
+		s.wants(mid, "待开始", "idle", "改动已经提交")
+	})
 	t.Run("本人自己提交，又接着写同一个文件", func(t *testing.T) {
 		s, tid, mid, _ := half(t)
 		s.commitsItself()
@@ -1255,12 +1266,11 @@ func TestACheckoutTheDeviceCannotMakeOut(t *testing.T) {
 				s.wants(mid, "待开始", "idle", "不是 Alex 提交的")
 				return
 			}
-			if state == "这一轮刚做完" {
-				s.wants(mid, "等你", "review", "login.go 改了还没有检查和提交")
-				s.says(tid, "检查并提交", nil)
-			}
 			s.wants(mid, "正在做", "checking", "正在独立检查")
 			s.passes(mid)
+			if told := toldIn(t, s.h, tid); strings.Contains(strings.Join(told, ""), "没做完") {
+				t.Errorf("每一轮都做完了，却说 %q", told)
+			}
 		})
 	}
 }

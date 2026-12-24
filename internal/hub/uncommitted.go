@@ -47,7 +47,9 @@ func noteOnce(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session
 		return err
 	}
 	if r.Change == nil || r.Change.After == "" {
-		return noteUnseen(ctx, h, goal, sess, raw)
+		at, _, err := h.projectAt(ctx, sess.NodeID, sess.CWD)
+		well := err == nil && outcome == "done" && stamp != "" && stamp == h.projectScope(ctx, at, goal.ID)
+		return noteUnseen(ctx, h, goal, sess, raw, well && !free(sess))
 	}
 	project, ok, err := h.projectAt(ctx, sess.NodeID, r.Change.Repository)
 	if err != nil || !ok || project.ID != pid {
@@ -127,7 +129,7 @@ func noteOnce(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session
 			u.Hold, u.Why = store.HoldHalf, say.T("这一轮没做完，%s 改了还没有检查和提交。", u.What())
 		case stale:
 			keepBack(u, store.HoldRevised)
-		case domain.NormalizePermissionMode(sess.PermissionMode) == domain.PermBypass:
+		case free(sess):
 			keepBack(u, store.HoldFree)
 		case r.Files == nil && r.Change.Conflict != "":
 			u.Hold, u.Why = store.HoldBlocked, say.T("%s。", r.Change.Conflict)
@@ -150,8 +152,9 @@ func noteOnce(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session
 }
 
 // noteUnseen remembers a turn whose changes nobody told of, to ask the device
-// once it can be asked. A turn that never began on the device changed nothing.
-func noteUnseen(ctx context.Context, h *Hub, goal domain.Mission, sess domain.Session, raw json.RawMessage) error {
+// once it can be asked. A turn that never began on the device changed nothing. If it
+// ended well, they are checked then.
+func noteUnseen(ctx context.Context, h *Hub, goal domain.Mission, sess domain.Session, raw json.RawMessage, well bool) error {
 	var p struct {
 		Unsent bool              `json:"unsent"`
 		Class  domain.ErrorClass `json:"error_class"`
@@ -175,7 +178,7 @@ func noteUnseen(ctx context.Context, h *Hub, goal domain.Mission, sess domain.Se
 		c.Blind = &store.Blind{Why: c.Blind.Why, Since: h.now(), Told: c.Blind.Told}
 	}
 	c.Heard(sess.ID)
-	c.Revision, c.Loose, c.Unseen = goal.CurrentRevisionNo, true, append(c.Unseen, sess.ID)
+	c.Revision, c.Loose, c.Unseen = goal.CurrentRevisionNo, c.Loose || !well, append(c.Unseen, sess.ID)
 	c.Thread, c.Node = cmp.Or(c.Thread, sess.ThreadID), cmp.Or(c.Node, sess.NodeID)
 	_, err = h.store.ChangeControl(ctx, goal.ID, store.ControlChange{State: c, Now: h.now()})
 	return err
@@ -208,7 +211,7 @@ func noteLost(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session
 		if c, err := h.store.Control(ctx, goal.ID); err == nil && (goal.ID == "" || c.WaitID != "") {
 			return say.T("它可能改过 %s 里的文件，没有检查也没有提交，请看一眼。", filepath.Base(sess.CWD))
 		}
-		if !errors.Is(noteUnseen(ctx, h, goal, sess, nil), store.ErrStaleControl) {
+		if !errors.Is(noteUnseen(ctx, h, goal, sess, nil, false), store.ErrStaleControl) {
 			return ""
 		}
 	}
@@ -278,6 +281,11 @@ func keepBack(u *store.Uncommitted, why store.Hold) {
 	case store.HoldFree:
 		u.Why = say.T("这一轮完全放开，改了 %d 个文件，没有检查和提交：%s。", len(u.Files), store.Names(u.Files))
 	}
+}
+
+// free tells whether nothing was to stop a turn, so that it is not checked either.
+func free(sess domain.Session) bool {
+	return domain.NormalizePermissionMode(sess.PermissionMode) == domain.PermBypass
 }
 
 // askWhy says why the owner has to agree before anything is checked.
@@ -536,7 +544,9 @@ func lookAgain(ctx context.Context, h *Hub, mid domain.MissionID, c store.Missio
 		u.Revision = m.CurrentRevisionNo
 	}
 	more := was == nil || !slices.Equal(u.Files, was.Files)
-	if made && half {
+	if made && half && free(turn) {
+		keepBack(u, store.HoldFree)
+	} else if made && half {
 		keepBack(u, store.HoldHalf)
 	} else if more {
 		keepBack(u, u.Hold)
@@ -636,7 +646,8 @@ func watchHeld(ctx context.Context, h *Hub, mid domain.MissionID, c store.Missio
 	if c.Blind == nil && seen == u.Status {
 		return false
 	}
-	u.Status = seen
+	next := *u // for the caller goes on with the old one if there was no look
+	next.Status, c.Uncommitted = seen, &next
 	return lookAgain(ctx, h, mid, c)
 }
 

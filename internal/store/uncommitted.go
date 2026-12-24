@@ -282,6 +282,8 @@ func (c MissionControl) Leftover() string {
 		all = append(all, say.T("有一轮，还不知道它改了哪些文件，因为设备看不清项目目录：%s", c.Blind.Why))
 	case c.Blind != nil:
 		all = append(all, say.T("设备看不清项目目录，不知道现在还有哪些改动：%s", c.Blind.Why))
+	case len(c.Unseen) > 0 && !c.Loose:
+		all = append(all, say.T("有一轮，还不知道它改了哪些文件"))
 	case len(c.Unseen) > 0:
 		all = append(all, say.T("有一轮没做完，还不知道它改了哪些文件"))
 	}
