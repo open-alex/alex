@@ -304,7 +304,7 @@ func runScenarioS(t *testing.T, id string) {
 		ag, per, _ := sb.Hub.EnsureDefaults(sb.Ctx)
 		chat, _ := sb.Store.UpsertChat(sb.Ctx, domain.Chat{Channel: "cli", ExternalChatID: "g08", AgentID: ag.ID, PersonaID: per.ID})
 		devNode, _ := sb.Store.GetNodeByName(sb.Ctx, "devbox")
-		thr, _ := sb.Store.CreateThread(sb.Ctx, domain.Thread{ChatID: chat.ID, AgentID: ag.ID, PersonaID: per.ID, TargetNodeID: devNode.ID, Title: "replay"})
+		thr, _ := sb.Store.CreateThread(sb.Ctx, domain.Thread{ChatID: chat.ID, AgentID: ag.ID, PersonaID: per.ID, TargetNodeID: devNode.ID, Title: "replay"}, store.ByOwner)
 		sess, _ := sb.Store.CreateSession(sb.Ctx, domain.Session{ThreadID: thr.ID, NodeID: devNode.ID, Harness: domain.HarnessFake, Status: domain.SessionRunning})
 
 		sb.DevboxCancel()

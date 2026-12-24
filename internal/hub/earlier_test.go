@@ -10,6 +10,7 @@ import (
 	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/store"
 )
 
 // Devices in these tests report no end by themselves.
@@ -255,7 +256,7 @@ func TestLookingFurtherBackLeavesGroupsOut(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	th, err := h.store.CreateThread(t.Context(), domain.Thread{ID: domain.ThreadID(domain.NewID("thr")), ChatID: chat.ID, Title: "修空调的小说", Status: "completed", CreatedAt: now, UpdatedAt: now})
+	th, err := h.store.CreateThread(t.Context(), domain.Thread{ID: domain.ThreadID(domain.NewID("thr")), ChatID: chat.ID, Title: "修空调的小说", Status: "completed", CreatedAt: now, UpdatedAt: now}, store.ByOwner)
 	if err != nil {
 		t.Fatal(err)
 	}

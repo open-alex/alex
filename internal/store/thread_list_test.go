@@ -36,7 +36,7 @@ func shelf(t *testing.T, file string) *threadShelf {
 func (x *threadShelf) thread(title, status string, node domain.NodeID) domain.ThreadID {
 	x.Helper()
 	x.at = x.at.Add(time.Hour)
-	th, err := x.s.CreateThread(x.Context(), domain.Thread{ChatID: x.chat.ID, AgentID: "agt", PersonaID: "per", Title: title, Status: status, CreatedAt: x.at, UpdatedAt: x.at})
+	th, err := x.s.CreateThread(x.Context(), domain.Thread{ChatID: x.chat.ID, AgentID: "agt", PersonaID: "per", Title: title, Status: status, CreatedAt: x.at, UpdatedAt: x.at}, ByOwner)
 	if err != nil {
 		x.Fatal(err)
 	}

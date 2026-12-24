@@ -63,7 +63,7 @@ func TestFindThreads(t *testing.T) {
 	s, _ := openTestStore(t)
 	say := func(i int, title string, m domain.Message) {
 		m.ThreadID = domain.ThreadID(fmt.Sprintf("thr_%02d", i))
-		if _, err := s.CreateThread(t.Context(), domain.Thread{ID: m.ThreadID, Title: title}); err != nil {
+		if _, err := s.CreateThread(t.Context(), domain.Thread{ID: m.ThreadID, Title: title}, ByOwner); err != nil {
 			t.Fatal(err)
 		}
 		speak(t, s, m)
@@ -103,7 +103,7 @@ func TestSearchFindsAConversationByItsName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	th, err := s.CreateThread(t.Context(), domain.Thread{ChatID: chat.ID, Title: "看看为什么打不开"})
+	th, err := s.CreateThread(t.Context(), domain.Thread{ChatID: chat.ID, Title: "看看为什么打不开"}, ByOwner)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +137,7 @@ func TestSearchOrder(t *testing.T) {
 	if err := s.SetChatTrustDomain(ctx, chat.ID, "ext:oc_example", nil); err != nil {
 		t.Fatal(err)
 	}
-	group, err := s.CreateThread(ctx, domain.Thread{ChatID: chat.ID, Title: "外部群的对话"})
+	group, err := s.CreateThread(ctx, domain.Thread{ChatID: chat.ID, Title: "外部群的对话"}, ByOwner)
 	if err != nil {
 		t.Fatal(err)
 	}

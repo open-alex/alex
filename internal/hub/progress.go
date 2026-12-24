@@ -548,8 +548,10 @@ func (h *Hub) progressHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
+	if p.CanAnswer = h.ownerWorkspace(r); p.CanAnswer {
+		p = withHandover(r.Context(), h, p)
+	}
 	p.Summary = summaryFor(r.Context(), h, p, false) // preview of the owner DM
-	p.CanAnswer = h.ownerWorkspace(r)
 	writeJSON(w, 200, p)
 }
 
@@ -558,6 +560,7 @@ func (h *Hub) progressSummary(ctx context.Context, web bool) (text string, about
 	if err != nil {
 		return say.T("暂时无法读取任务进度，请稍后再试。"), nil
 	}
+	p = withHandover(ctx, h, p)
 	return summaryFor(ctx, h, p, web), p.about()
 }
 

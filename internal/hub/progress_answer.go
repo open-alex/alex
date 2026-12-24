@@ -9,6 +9,7 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/say"
+	"github.com/open-alex/alex/internal/store"
 )
 
 // progressChat holds the questions Alex answers by itself. Only a verified
@@ -63,8 +64,9 @@ func dailyThread(ctx context.Context, h *Hub, req SendRequest, owner bool) (doma
 	if err != nil {
 		return "", err
 	}
-	chat := domain.Chat{Channel: cmp.Or(req.Channel, "cli"), ExternalChatID: progressChat, AgentID: ag.ID, PersonaID: per.ID}
+	chat, from := domain.Chat{Channel: cmp.Or(req.Channel, "cli"), ExternalChatID: progressChat, AgentID: ag.ID, PersonaID: per.ID}, store.ByOwner
 	if !owner {
+		from = store.ByOther
 		chat.ExternalChatID += ":unverified"
 	}
 	if chat, err = h.store.UpsertChat(ctx, chat); err != nil {
@@ -74,7 +76,7 @@ func dailyThread(ctx context.Context, h *Hub, req SendRequest, owner bool) (doma
 	return h.store.DailyThread(ctx, domain.Thread{
 		ChatID: chat.ID, AgentID: ag.ID, PersonaID: per.ID, Title: say.T("问进度 · %s", now.Format("01-02")),
 		Status: "completed", SlotState: domain.SlotReleased, CreatedAt: now, UpdatedAt: now,
-	}, day)
+	}, from, day)
 }
 
 func conversationsSummary(threads []domain.Thread) string {

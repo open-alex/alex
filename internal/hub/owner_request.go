@@ -32,10 +32,11 @@ const entryFeishu = "feishu"
 
 // markOwnerWord keeps that the owner said a message, and where, to look it up.
 // Where never decides what he may do. It goes by what the connector proved; a
-// prompt, a channel name or a tool can never reach it.
+// prompt, a channel name or a tool can never reach it. A step that Alex takes in
+// his conversation knows who he is, and is still not something he said.
 func markOwnerWord(ctx context.Context, h *Hub, req SendRequest, id domain.MessageID, owner bool, said string) bool {
 	entry, account := req.ownerEntry, ""
-	if entry == "" && owner {
+	if entry == "" && owner && req.missionItemID == "" {
 		if entry = cmp.Or(said, "web"); req.ownerBinding != webOwner {
 			account = req.ownerBinding
 		}
@@ -322,7 +323,7 @@ func ownerRequest(ctx context.Context, h *Hub, sess domain.Session, th domain.Th
 	if done.Wait != "" {
 		note += "登记的只有这一件，到时候由 Alex 叫你。他这句话里别的事照常做完，然后结束这一轮，不要在这里等。"
 	}
-	return ownerRequestResult{OwnerRequest: done, Note: note}, nil
+	return ownerRequestResult{OwnerRequest: done, Note: note + whatFollows(c.q.Action)}, nil
 }
 
 type ownerRequestResult struct {
@@ -783,6 +784,9 @@ func (c *ownerCall) extendWait(ctx context.Context) (store.OwnerRequest, error) 
 }
 
 func (c *ownerCall) cancelWait(ctx context.Context) (store.OwnerRequest, error) {
+	if done, meant, err := cancelsHandover(ctx, c); meant || err != nil {
+		return done, err
+	}
 	control, tr, q, err := c.lastCondition(ctx)
 	if err != nil {
 		return store.OwnerRequest{}, err
@@ -800,7 +804,7 @@ func (c *ownerCall) cancelWait(ctx context.Context) (store.OwnerRequest, error) 
 }
 
 func (c *ownerCall) takeOver(ctx context.Context) (store.OwnerRequest, error) {
-	msg, err := takeOver(ctx, c.h, c.th.ID)
+	msg, err := askedToTakeOver(ctx, c)
 	if err != nil {
 		return store.OwnerRequest{}, err
 	}
@@ -876,6 +880,7 @@ func missionReport(ctx context.Context, h *Hub, th domain.Thread, mid domain.Mis
 	}
 	// The conversation that asks is running because it asks.
 	p.Doing = slices.DeleteFunc(p.Doing, func(it ProgressItem) bool { return it.Unassigned && it.Thread == th.ID })
+	p = withHandover(ctx, h, p)
 	chat, err := h.store.GetChat(ctx, th.ChatID)
 	out["report"] = summaryFor(ctx, h, p, err == nil && chat.Channel != "feishu")
 	out["list"] = p.rows(40)

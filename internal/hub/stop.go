@@ -33,13 +33,19 @@ func (h *Hub) InterruptThread(ctx context.Context, tid domain.ThreadID, reason s
 	return andThen(text, rest), err
 }
 
-// interrupt keeps apart what is to be said of the turn and what of a check of
-// earlier work and of the reminders that come after it.
+// interrupt keeps apart what is to be said of the turn and what of the work that was
+// handed over there, of a check of earlier work and of the reminders that come after it.
 func interrupt(ctx context.Context, h *Hub, tid domain.ThreadID, reason string) (text, rest string, err error) {
 	// A page that closes right after the button must not stop the stop.
 	ctx = context.WithoutCancel(ctx)
 	if _, err := h.store.GetThread(ctx, tid); err != nil {
 		return "", "", err
+	}
+	off := ""
+	if reason != "narrower" { // that is only about the turn
+		if off, err = callOffHandover(ctx, h, tid); err != nil {
+			return "", "", err
+		}
 	}
 	stopped, waited, asked := false, false, map[string]bool{}
 	for {
@@ -55,27 +61,30 @@ func interrupt(ctx context.Context, h *Hub, tid domain.ThreadID, reason string) 
 				held, release := hold(ctx, h, tid)
 				back := keepBack(held, h, tid)
 				if release(); back && !stopped {
-					return say.T("已停止，还没开始做。"), "", nil
+					return say.T("已停止，还没开始做。"), off, nil
 				}
 				continue // it went out in the meantime
 			}
 		}
 		if next < 0 && !stopped {
 			if left, err := endLeftover(ctx, h, tid, reason); err != nil || left {
-				return say.T("已停止。"), "", err
+				return say.T("已停止。"), off, err
 			}
 			note := ""
-			if reason != "narrower" { // that is only about the turn
+			if reason != "narrower" {
 				note, err = stopCheck(ctx, h, tid)
 			}
-			return cmp.Or(note, say.T("这条对话现在没有在跑的任务。")), "", err
+			if off == "" {
+				note = cmp.Or(note, say.T("这条对话现在没有在跑的任务。"))
+			}
+			return note, off, err
 		}
 		if next < 0 {
 			h.bus.Publish("thread.updated", map[string]any{"thread_id": tid})
 			if _, c, err := beingChecked(ctx, h, tid); err == nil && c.Job != nil {
 				rest = say.T("之前的改动还在检查，要停的话再停一次。") + rest
 			}
-			return cmp.Or(stopStands(ctx, h, turns), say.T("已停止。")), rest, nil
+			return cmp.Or(stopStands(ctx, h, turns), say.T("已停止。")), off + rest, nil
 		}
 		it := turns[next].Item
 		asked[it.ID] = true
@@ -308,6 +317,9 @@ func stopCommand(ctx context.Context, h *Hub, req SendRequest) (res SendResult, 
 			threads = append(threads, d.Item.ThreadID)
 		}
 	}
+	if at, _, _ := goingOn(ctx, h); req.ThreadID == "" || req.ThreadID == at {
+		threads = inHand(ctx, h, threads)
+	}
 	var others []domain.ThreadID
 	if route := req.feishuRoute; route != nil {
 		here, err := h.store.ListFeishuBotThreads(ctx, route.ChatID, route.ChatType, route.FeishuThreadID, route.OwnerScope, route.BotScope, 20)
@@ -431,7 +443,7 @@ func stopOne(ctx context.Context, h *Hub, req SendRequest, tid domain.ThreadID, 
 	}
 	// The page of the conversation shows by itself how it stands. The end may have
 	// come since the answer was put together.
-	if (req.ThreadID == "" || req.feishuRoute != nil) && text != say.T("这条对话现在没有在跑的任务。") && stopsSoon(ctx, h, tid) {
+	if (req.ThreadID == "" || req.feishuRoute != nil) && text != "" && text != say.T("这条对话现在没有在跑的任务。") && stopsSoon(ctx, h, tid) {
 		text = say.T("已停止。")
 	}
 	res.StatusText = andThen(text, rest)

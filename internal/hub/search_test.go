@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/store"
 )
 
 func TestExcerptShowsTheMatch(t *testing.T) {
@@ -37,7 +38,7 @@ func TestHistoryWrapsExternalGroups(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		th, err := h.store.CreateThread(ctx, domain.Thread{ChatID: chat.ID, Title: c.text})
+		th, err := h.store.CreateThread(ctx, domain.Thread{ChatID: chat.ID, Title: c.text}, store.ByOwner)
 		if err != nil {
 			t.Fatal(err)
 		}

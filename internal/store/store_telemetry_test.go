@@ -52,7 +52,7 @@ func TestGetTelemetryUsageRangesAndBreakdowns(t *testing.T) {
 		Title:        "Telemetry thread",
 		Status:       "open",
 		SlotState:    domain.SlotIdle,
-	})
+	}, ByOwner)
 	if err != nil {
 		t.Fatalf("CreateThread: %v", err)
 	}

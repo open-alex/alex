@@ -10,6 +10,7 @@ import (
 	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/store"
 	"github.com/open-alex/alex/internal/version"
 )
 
@@ -137,7 +138,7 @@ func saidAtTime(t *testing.T, h *Hub, title string, at time.Time, words ...strin
 	if err != nil {
 		t.Fatal(err)
 	}
-	th, err := h.store.CreateThread(ctx, domain.Thread{ChatID: chat.ID, AgentID: ag.ID, PersonaID: per.ID, Title: title, Status: "failed", CreatedAt: at, UpdatedAt: at})
+	th, err := h.store.CreateThread(ctx, domain.Thread{ChatID: chat.ID, AgentID: ag.ID, PersonaID: per.ID, Title: title, Status: "failed", CreatedAt: at, UpdatedAt: at}, store.ByOwner)
 	if err != nil {
 		t.Fatal(err)
 	}

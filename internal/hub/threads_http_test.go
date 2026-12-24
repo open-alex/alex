@@ -138,7 +138,7 @@ func newConversation(t *testing.T, h *Hub, title, status string) domain.ThreadID
 	if err != nil {
 		t.Fatal(err)
 	}
-	th, err := h.store.CreateThread(t.Context(), domain.Thread{ChatID: chat.ID, AgentID: ag.ID, PersonaID: per.ID, Title: title, Status: status})
+	th, err := h.store.CreateThread(t.Context(), domain.Thread{ChatID: chat.ID, AgentID: ag.ID, PersonaID: per.ID, Title: title, Status: status}, store.ByOwner)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +161,7 @@ func TestOnlyWhatIsSettledIsPutAway(t *testing.T) {
 		mission domain.MissionID
 		says    string
 	}{{"completed", "", ""}, {"failed", "", ""}, {"outcome_unknown", "", ""}, {"paused_quota", "", ""}, {"outcome_unknown", dep, "先处理事项"}} {
-		th, err := h.store.CreateThread(t.Context(), domain.Thread{ChatID: chat.ID, AgentID: ag.ID, PersonaID: per.ID, MissionID: c.mission, Title: "一条", Status: c.status})
+		th, err := h.store.CreateThread(t.Context(), domain.Thread{ChatID: chat.ID, AgentID: ag.ID, PersonaID: per.ID, MissionID: c.mission, Title: "一条", Status: c.status}, store.ByOwner)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -169,7 +169,7 @@ func TestOnlyWhatIsSettledIsPutAway(t *testing.T) {
 			t.Errorf("%s %s: %q %v", c.status, c.mission, why, err)
 		}
 	}
-	waits, err := h.store.CreateThread(t.Context(), domain.Thread{ChatID: chat.ID, AgentID: ag.ID, PersonaID: per.ID, MissionID: mid, Title: "等着", Status: "completed"})
+	waits, err := h.store.CreateThread(t.Context(), domain.Thread{ChatID: chat.ID, AgentID: ag.ID, PersonaID: per.ID, MissionID: mid, Title: "等着", Status: "completed"}, store.ByOwner)
 	if err != nil {
 		t.Fatal(err)
 	}

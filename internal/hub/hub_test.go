@@ -167,7 +167,7 @@ func TestSessionReuseOnFollowupAndHandoffOnModelSwitch(t *testing.T) {
 	chat, _ := h.store.UpsertChat(ctx, domain.Chat{Channel: "cli", ExternalChatID: "main", AgentID: ag.ID, PersonaID: per.ID})
 	th, _ := h.store.CreateThread(ctx, domain.Thread{
 		ChatID: chat.ID, AgentID: ag.ID, PersonaID: per.ID, TargetNodeID: "nod_1", Title: "Refactor auth",
-	})
+	}, store.ByOwner)
 	ledger := domain.WorkingStateLedger{
 		Objective:      "Refactor auth token verifier",
 		MilestonesDone: []string{"audited old handler"},
@@ -294,7 +294,7 @@ func ownerToolThread(t *testing.T, h *Hub, ag domain.Agent, per domain.Persona) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	th, err := h.store.CreateThread(t.Context(), domain.Thread{ChatID: ch.ID, AgentID: ag.ID, PersonaID: per.ID})
+	th, err := h.store.CreateThread(t.Context(), domain.Thread{ChatID: ch.ID, AgentID: ag.ID, PersonaID: per.ID}, store.ByOwner)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -304,7 +304,7 @@ func ownerToolThread(t *testing.T, h *Hub, ag domain.Agent, per domain.Persona) 
 func TestMCPMissingChatCannotDefaultToOwner(t *testing.T) {
 	h := newTestHub(t)
 	ctx := t.Context()
-	th, err := h.store.CreateThread(ctx, domain.Thread{ChatID: "missing"})
+	th, err := h.store.CreateThread(ctx, domain.Thread{ChatID: "missing"}, store.ByOwner)
 	if err != nil {
 		t.Fatal(err)
 	}

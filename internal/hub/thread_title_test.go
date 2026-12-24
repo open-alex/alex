@@ -41,7 +41,7 @@ func TestConversationIsNamedAfterItsFirstAnswer(t *testing.T) {
 		if th.Title == "" {
 			th.Title = titleFrom(words[0])
 		}
-		th, err := h.store.CreateThread(t.Context(), th)
+		th, err := h.store.CreateThread(t.Context(), th, store.ByOwner)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -125,7 +125,7 @@ func TestConversationIsNamedAfterItsFirstAnswer(t *testing.T) {
 		}
 	}
 	// The same turn may end twice, as after a restart.
-	idle, err := h.store.CreateThread(t.Context(), domain.Thread{Title: "在吗"})
+	idle, err := h.store.CreateThread(t.Context(), domain.Thread{Title: "在吗"}, store.ByOwner)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +143,7 @@ func TestConversationIsNamedAfterItsFirstAnswer(t *testing.T) {
 	}
 	// What he takes back is not to live on in a name made of it.
 	const back = "这张不对 [FAKE:TITLE:发票抬头重开]"
-	th, err := h.store.CreateThread(t.Context(), domain.Thread{Title: titleFrom(back)})
+	th, err := h.store.CreateThread(t.Context(), domain.Thread{Title: titleFrom(back)}, store.ByOwner)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -212,7 +212,7 @@ func TestTitleIsAskedForWithWhatHeAsks(t *testing.T) {
 			h, old := ownerDesk(t)
 			old.drop()
 			mac := newStopDevice(t, h, "study", func(d *stopDevice, _ *domain.Node) { d.repos = []protocol.RepositoryIdentity{} })
-			th, err := h.store.CreateThread(t.Context(), domain.Thread{Title: titleFrom(said[0])})
+			th, err := h.store.CreateThread(t.Context(), domain.Thread{Title: titleFrom(said[0])}, store.ByOwner)
 			if err != nil {
 				t.Fatal(err)
 			}

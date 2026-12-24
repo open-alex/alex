@@ -9,6 +9,7 @@ import (
 
 	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/store"
 )
 
 // Seed the pre-upgrade format: every Feishu chat shared "main" and only
@@ -27,7 +28,7 @@ func seedWarmDM(t *testing.T, h *Hub, status domain.SessionStatus, age time.Dura
 	th, err := h.store.CreateThread(ctx, domain.Thread{
 		ChatID: chat.ID, AgentID: ag.ID, PersonaID: persona.ID, TargetNodeID: "nod_test",
 		Title: "hi", Status: string(status), SlotState: domain.SlotReleased, UpdatedAt: h.now().Add(-age),
-	})
+	}, store.ByOwner)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +82,7 @@ func TestFeishuWarmDMContinuity(t *testing.T) {
 			defer h.StopFeishu(context.Background())
 			prev, sess := seedWarmDM(t, h, tc.status, tc.age)
 			for range 21 {
-				if _, err := h.store.CreateThread(t.Context(), domain.Thread{ChatID: prev.ChatID, AgentID: prev.AgentID, PersonaID: prev.PersonaID, Title: "unrelated"}); err != nil {
+				if _, err := h.store.CreateThread(t.Context(), domain.Thread{ChatID: prev.ChatID, AgentID: prev.AgentID, PersonaID: prev.PersonaID, Title: "unrelated"}, store.ByOwner); err != nil {
 					t.Fatal(err)
 				}
 			}

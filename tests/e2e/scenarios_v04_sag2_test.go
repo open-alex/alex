@@ -44,8 +44,8 @@ func TestScenariosV04SAG2(t *testing.T) {
 
 	wildPer := domain.Persona{ID: "per_w", AgentID: ag.ID, Name: "wild", ToolAllow: []string{"*"}}
 	_ = st.CreatePersona(ctx, wildPer)
-	ownerThr, _ := st.CreateThread(ctx, domain.Thread{ChatID: ownerChat.ID, AgentID: ag.ID, PersonaID: wildPer.ID})
-	extThr, _ := st.CreateThread(ctx, domain.Thread{ChatID: extChat.ID, AgentID: ag.ID, PersonaID: wildPer.ID})
+	ownerThr, _ := st.CreateThread(ctx, domain.Thread{ChatID: ownerChat.ID, AgentID: ag.ID, PersonaID: wildPer.ID}, store.ByOwner)
+	extThr, _ := st.CreateThread(ctx, domain.Thread{ChatID: extChat.ID, AgentID: ag.ID, PersonaID: wildPer.ID}, store.ByOwner)
 	ownerSess, _ := st.CreateSession(ctx, domain.Session{ID: "ses_own_sag", ThreadID: ownerThr.ID, NodeID: "nod_1", Harness: domain.HarnessFake})
 	extSess, _ := st.CreateSession(ctx, domain.Session{ID: "ses_ext_sag", ThreadID: extThr.ID, NodeID: "nod_1", Harness: domain.HarnessFake})
 

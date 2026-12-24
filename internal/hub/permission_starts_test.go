@@ -158,6 +158,7 @@ const (
 	others   = "somebody else says it there" // he sees what it has, and they only read, see startOfRead
 	onItsOwn = "a step in one of its own"    // like put for the sentence that led to it, and no wider than the settings
 	later    = "said there, done elsewhere"  // like there for the sentence that led to it, and no wider than the settings
+	alone    = "done while nobody looks"     // he handed it over, and it asks for everything, whatever the conversation has
 	noChoice = ""
 )
 
@@ -407,6 +408,19 @@ func startsOfTurns() []startOfTurn {
 					w.Fatalf("it makes its plan in %s", plans.PermissionMode)
 				}
 				w.mac.answers(plans, fmt.Sprintf(`{"action":"work","task":%q,"check":"旧的都不在了"}`, words))
+				return w.next()
+			}},
+		{"a piece of what he handed over", alone, nil, nil,
+			func(w *tierDesk, id domain.ThreadID, _, words string, _ domain.PermissionMode) protocol.DispatchCommandParams {
+				at, _ := w.conversation(domain.PermAuto)
+				tell(w.T, w.h, id, words, nil)
+				cmd := w.next()
+				w.mac.event(cmd.SessionID, protocol.EventSessionStarted, map[string]any{"command_id": cmd.CommandID, "cli_session_ref": "native-" + string(cmd.SessionID)})
+				w.mac.event(cmd.SessionID, protocol.EventSessionError, ending(cmd, map[string]any{"error_class": domain.ErrProtocol, "message": "exit 1"}))
+				if _, err := takeOver(w.Context(), w.h, at, time.Time{}); err != nil {
+					w.Fatal(err)
+				}
+				carryOn(w.Context(), w.h)
 				return w.next()
 			}},
 		{"moved there", toOld, []string{"moveRoute"}, anyTier,
@@ -700,6 +714,9 @@ func TestNoTurnBeginsWithMoreThanTheOwnerSees(t *testing.T) {
 					case toNew:
 						sees = cmp.Or(picked, settings)
 						want = lesser(sees, settings)
+					case alone:
+						sees = has
+						want = lesser(has, ask)
 					case later:
 						sees = cmp.Or(picked, has)
 						want = lesser(sees, settings)

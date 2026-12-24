@@ -27,7 +27,7 @@ func TestNameThreadLooksAgainWhenItWrites(t *testing.T) {
 			}
 		}},
 	} {
-		th, err := s.CreateThread(t.Context(), domain.Thread{Title: "在吗", MissionID: c.mission})
+		th, err := s.CreateThread(t.Context(), domain.Thread{Title: "在吗", MissionID: c.mission}, ByOwner)
 		if err != nil {
 			t.Fatal(err)
 		}

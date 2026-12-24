@@ -315,9 +315,10 @@ type SendRequest struct {
 	coordinator          bool
 	by                   speaker
 	reading              *reading
-	title                string // for a conversation this begins, when its first sentence says little about it
-	program              bool   // it came over HTTP, and not from the owner's page
-	placed               bool   // it was not said in the conversation itself, but Alex or the owner put it there. Its tier is its own
+	begun                store.Origin // of a conversation this begins, when the request itself does not tell
+	title                string       // for a conversation this begins, when its first sentence says little about it
+	program              bool         // it came over HTTP, and not from the owner's page
+	placed               bool         // it was not said in the conversation itself, but Alex or the owner put it there. Its tier is its own
 	observedProject      store.HostedProject
 	firing               *store.Firing         // of the scheduled task that says this
 	quoted               *quote                // what the owner replied to in Feishu
@@ -651,7 +652,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		th, err = h.store.CreateThread(ctx, domain.Thread{
 			ID: req.firing.NewThread(), ChatID: chat.ID, AgentID: ag.ID, PersonaID: per.ID, MissionID: req.MissionID, TargetNodeID: node.ID,
 			Title: titleFrom(cmp.Or(req.title, req.Prompt)), Status: "open", SlotState: domain.SlotIdle,
-		})
+		}, originOf(ctx, h, req))
 		if err != nil {
 			return SendResult{}, err
 		}

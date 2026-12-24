@@ -246,7 +246,7 @@ func (h *Hub) recordProjectResult(ctx context.Context, mid domain.MissionID, c s
 		c.Evidence, u.Look = nil, true
 		q.Step = "check"
 		c.Rest(now, fresh)
-	case r.Status == "failed" && q.Step == "check" && c.Attempt < 2 && !c.Apart && u.Revision == m.CurrentRevisionNo: // otherwise the conversation belongs to something else
+	case r.Status == "failed" && q.Step == "check" && c.Attempt < 2 && !c.Apart && u.Revision == m.CurrentRevisionNo && mends(ctx, h, mid): // otherwise the conversation belongs to something else
 		c.Attempt++
 		u.Hold, u.Why = store.HoldFailed, notYet
 		c.Phase = "repairing"

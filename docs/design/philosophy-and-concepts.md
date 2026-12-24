@@ -300,7 +300,7 @@ Session : Client  = 1 : n    # 多端实时同步同一 Session（含后台 Task
 经过与 Steve / Alex 2 及多轮设计评审逐项对照，以下 8 类高熵能力明确**不纳入 `alex` 内核**：
 
 1. **不做自研 Agent Loop（不自造 Go Loop）**：不重造模型工具循环或做与原厂 RL 对齐对抗的厚封装；主力能力依靠 `cc`/`codex`（`v0.1`）与 `agy`（`v0.2`）原生 Adapter，兜底用开源 `pi`（`v0.3`）。
-2. **不做跨会话代码编排（不做 `Code-as-Workflow` / `ChildSession`）**：单任务内的多子代理编排直接依赖各家原生 CLI 自带的 Subagent 能力，跨步骤长程协调走 `Mission + Task`，不另建代码编排子会话网关，等真实需求出现再议。
+2. **不做跨会话代码编排（不做 `Code-as-Workflow` / `ChildSession`）**：单任务内的多子代理编排直接依赖各家原生 CLI 自带的 Subagent 能力，跨步骤长程协调走 `Mission + Task`，不另建代码编排子会话网关，等真实需求出现再议。「没完成的都做掉」会跨对话排队，它只有一个队列，没有依赖图（见 [hosting-loop.md](hosting-loop.md) 第三节）。
 3. **不做活进程跨机/跨 Harness 热搬家（Mid-flight Handoff + Workspace Bundle）**：额度耗尽或节点异常时，直接把进展落回 `Mission` 并切干净的新 `Session` 续跑。
 4. **不做深层强制嵌套树与重型 Git 镜像引擎**：不堆 `Space → Project → Goal → Matter → Step`；不做内置 Merge Queue、BareMirror、Repo 自动画像与知识图谱大盘。
 5. **不做静态 DAG 流程引擎或内嵌 JS 工作流运行时**：全部由 `Skill + Mission/Task/Trigger + Reconciler` 承接。

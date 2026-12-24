@@ -117,7 +117,7 @@ func TestSidebarRetainsOldWorkAndApprovals(t *testing.T) {
 	}
 	create := func(status string, m domain.MissionID) domain.ThreadID {
 		*now = now.Add(time.Second)
-		th, e := h.store.CreateThread(ctx, domain.Thread{ChatID: ch.ID, AgentID: ag.ID, PersonaID: per.ID, MissionID: m, Title: "测试对话", Status: status, UpdatedAt: *now})
+		th, e := h.store.CreateThread(ctx, domain.Thread{ChatID: ch.ID, AgentID: ag.ID, PersonaID: per.ID, MissionID: m, Title: "测试对话", Status: status, UpdatedAt: *now}, store.ByOwner)
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -157,7 +157,7 @@ func TestProgressDistinguishesReplyIdleAndInterruption(t *testing.T) {
 		t.Fatal(err)
 	}
 	thread := func(status string, m domain.MissionID) domain.ThreadID {
-		th, e := h.store.CreateThread(ctx, domain.Thread{AgentID: ag.ID, PersonaID: per.ID, ChatID: ch.ID, MissionID: m, Title: "原对话", Status: status})
+		th, e := h.store.CreateThread(ctx, domain.Thread{AgentID: ag.ID, PersonaID: per.ID, ChatID: ch.ID, MissionID: m, Title: "原对话", Status: status}, store.ByOwner)
 		if e != nil {
 			t.Fatal(e)
 		}

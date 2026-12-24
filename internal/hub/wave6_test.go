@@ -112,7 +112,7 @@ func TestWave6EnrichedThreadsNodesAndDeltaStripping(t *testing.T) {
 		Title:        rawTitle,
 		Status:       "open",
 		SlotState:    domain.SlotIdle,
-	})
+	}, store.ByOwner)
 	if err != nil {
 		t.Fatalf("CreateThread: %v", err)
 	}
@@ -257,7 +257,7 @@ func TestWave6ToolEventBusIncludesHumanizedLabels(t *testing.T) {
 	if err != nil {
 		t.Fatalf("UpsertChat: %v", err)
 	}
-	th, err := h.store.CreateThread(ctx, domain.Thread{ChatID: chat.ID, AgentID: ag.ID, PersonaID: per.ID, TargetNodeID: node.ID, Title: "ev", Status: "open", SlotState: domain.SlotIdle})
+	th, err := h.store.CreateThread(ctx, domain.Thread{ChatID: chat.ID, AgentID: ag.ID, PersonaID: per.ID, TargetNodeID: node.ID, Title: "ev", Status: "open", SlotState: domain.SlotIdle}, store.ByOwner)
 	if err != nil {
 		t.Fatalf("CreateThread: %v", err)
 	}

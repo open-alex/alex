@@ -976,6 +976,10 @@ msgstr "Mon"
 msgid "一个文件一个文件地放，不会替你提交。你原有的文件要是被换掉或删掉，会先在设备上留一份。"
 msgstr "Files go back one by one and nothing is committed for you. If a file of yours is replaced or deleted, the device keeps it first."
 
+#: src/components/chat/HandoverCard.tsx
+msgid "一个月内"
+msgstr "Last month"
+
 #. placeholder {0}: clash.length
 #: src/components/chat/CopyNotice.tsx
 msgid "一共有 {0} 个文件放不回去"
@@ -992,6 +996,10 @@ msgstr "Connect by scanning a code"
 #: src/lib/schedule.ts
 msgid "三"
 msgstr "Wed"
+
+#: src/components/chat/HandoverCard.tsx
+msgid "三个月内"
+msgstr "Last three months"
 
 #: src/components/ProjectDirectoryBrowser.tsx
 msgid "上一级"
@@ -1124,6 +1132,15 @@ msgstr "Download original"
 #: src/pages/AutomationsPage.tsx
 msgid "不会自动运行"
 msgstr "Never runs by itself"
+
+#: src/components/chat/HandoverCard.tsx
+msgid "不做"
+msgstr "Skip"
+
+#. placeholder {0}: row.title
+#: src/components/chat/HandoverCard.tsx
+msgid "不做「{0}」"
+msgstr "Skip \"{0}\""
 
 #: src/components/chat/LiveExecutionTimeline.tsx
 msgid "不允许"
@@ -1362,7 +1379,7 @@ msgstr "Delivery check"
 msgid "交接来源"
 msgstr "Handoff source"
 
-#: src/pages/ChatPage.tsx
+#: src/components/chat/HandoverCard.tsx
 msgid "交接清单 · 最新进度"
 msgstr "Handoff list · latest progress"
 
@@ -1490,6 +1507,11 @@ msgstr "Today’s spend"
 #: src/pages/TransitionCard.tsx
 msgid "从 Hub 的 feishu-bots.json 读取应用与角色，使用独立保险库引用。保存后重新启动飞书连接。"
 msgstr "Reads apps and roles from the Hub’s feishu-bots.json, using separate vault references. Restart the Feishu connection after saving."
+
+#. placeholder {0}: detailQ.data.came_from.title
+#: src/pages/ChatPage.tsx
+msgid "从「{0}」开出来的"
+msgstr "Opened from \"{0}\""
 
 #: src/pages/MissionsPage.tsx
 msgid "从对话中关联"
@@ -2019,6 +2041,10 @@ msgstr "Tells you when done"
 msgid "做的时候用表情示意，做完发一张卡片"
 msgstr "An emoji shows that it is working, and a card arrives when it is done"
 
+#: src/components/chat/HandoverCard.tsx
+msgid "停下这一件，其余照旧"
+msgstr "Stop this one, the rest goes on"
+
 #: src/components/chat/StillAtWork.tsx
 msgid "停下重试"
 msgstr "Stop and try again"
@@ -2030,6 +2056,10 @@ msgstr "Broke off here"
 #: src/components/models/ClassifierPanel.tsx
 msgid "停掉"
 msgstr "Stop it"
+
+#: src/components/chat/HandoverCard.tsx
+msgid "停止"
+msgstr "Stop"
 
 #: src/pages/ChatPage.tsx
 msgid "停止执行"
@@ -2145,9 +2175,17 @@ msgstr "Refresh all devices"
 msgid "全部项目"
 msgstr "All projects"
 
+#: src/components/chat/HandoverCard.tsx
+msgid "全都算"
+msgstr "All of it"
+
 #: src/lib/schedule.ts
 msgid "六"
 msgstr "Sat"
+
+#: src/components/chat/HandoverCard.tsx
+msgid "共"
+msgstr "In total"
 
 #. placeholder {0}: data.total
 #: src/components/ProjectDirectoryBrowser.tsx
@@ -3553,6 +3591,10 @@ msgstr "External groups"
 msgid "多"
 msgstr "More"
 
+#: src/components/chat/HandoverCard.tsx
+msgid "多久以内的还算？"
+msgstr "How far back should it go?"
+
 #: src/pages/ModelsPage.tsx
 msgid "多层模型档位"
 msgstr "Model tiers"
@@ -4405,6 +4447,10 @@ msgstr "Condition met"
 #: src/pages/KnowledgePage.tsx
 msgid "已纠正，旧版仅供追溯"
 msgstr "Corrected; the old version is kept for reference only"
+
+#: src/components/chat/HandoverCard.tsx
+msgid "已经收尾"
+msgstr "Wrapped up"
 
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "已经有一台叫「{name}」的设备在线，换个名字"
@@ -5358,6 +5404,10 @@ msgstr "Switch to Full access"
 #: src/pages/PermissionCard.tsx
 msgid "换到「完全放开」？"
 msgstr "Switch to Full access?"
+
+#: src/components/chat/HandoverCard.tsx
+msgid "换到另一条对话接着做"
+msgstr "Goes on in another conversation"
 
 #: src/components/chat/PermissionModePicker.tsx
 msgid "换回来"
@@ -6993,9 +7043,17 @@ msgstr "Running"
 msgid "正在扫描…"
 msgstr "Scanning…"
 
+#: src/components/chat/HandoverCard.tsx
+msgid "正在接着做没完成的"
+msgstr "Going through what is unfinished"
+
 #: src/pages/MissionsPage.tsx
 msgid "正在推进"
 msgstr "In progress"
+
+#: src/components/chat/HandoverCard.tsx
+msgid "正在收尾"
+msgstr "Winding down"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "正在放…"
@@ -7260,6 +7318,10 @@ msgstr "No model set"
 #: src/shell/Shell.tsx
 msgid "没填账号"
 msgstr "No account entered"
+
+#: src/components/chat/HandoverCard.tsx
+msgid "没完成的过了一遍"
+msgstr "Went through what was unfinished"
 
 #: src/pages/FeishuAccess.tsx
 msgid "没打开，@ 它没有反应"
@@ -9398,6 +9460,10 @@ msgstr "Not checked yet"
 #: src/components/models/ClassifierPanel.tsx
 msgid "还没试过，停任务前先问你"
 msgstr "Not tried yet; asks you before it stops a task"
+
+#: src/components/chat/HandoverCard.tsx
+msgid "这一件不做了，其余照旧"
+msgstr "Leave this one out, the rest goes on"
 
 #: src/pages/ModelsPage.tsx
 msgid "这一档里现在没有适合起标题的执行器，新对话先用你说的第一句当标题"

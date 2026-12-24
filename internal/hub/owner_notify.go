@@ -79,6 +79,7 @@ type notice struct {
 	why      string
 	next     string
 	detail   string
+	text     string // the whole message, for news that is more than a stop
 	approval *domain.Approval
 	answer   string           // of a scheduled task. It is the message, and no case for the owner
 	old      bool             // was already waiting when notices were first switched on
@@ -164,7 +165,11 @@ func (n *ownerNotices) tick(ctx context.Context) {
 	if err != nil {
 		return
 	}
-	n.deliver(ctx, cfg, slices.Concat(waiting, stopped, voided, missed, answers, news), true)
+	receipts, err := handoverReceipts(ctx, h, since)
+	if err != nil {
+		return
+	}
+	n.deliver(ctx, cfg, slices.Concat(waiting, stopped, voided, missed, answers, receipts, news), true)
 }
 
 // deliver sends what is not known yet. If these are all there are, a row that is not
@@ -334,6 +339,9 @@ func sendNotice(ctx context.Context, h *Hub, client *OpenLarkFeishuClient, targe
 		url := strings.TrimRight(target.WebBaseURL, "/") + c.path()
 		return fmt.Sprintf("[%s](%s)", label, wrapFeishuAppLink(url, target.WebBaseURL, client.Brand(), target.LinkOpenMode))
 	}
+	for i := range card.cases {
+		card.cases[i].text = rewriteFeishuMarkdownAppLinks(card.cases[i].text, target.WebBaseURL, client.Brand(), target.LinkOpenMode)
+	}
 	return client.SendInteractiveCard(ctx, target, noticeCard(card, link), noticePrefix+card.id)
 }
 
@@ -350,7 +358,13 @@ func noticeCard(card noticeGroup, link func(c notice, label string) string) map[
 		}
 		return link(c, say.T("打开对话"))
 	}
-	if c := cases[0]; card.id == c.id {
+	if c := cases[0]; card.id == c.id && c.text != "" {
+		add("normal_v2", fmt.Sprintf("**%s**  <text_tag color='neutral'>%s</text_tag>", feishuEscapeInlineMD(feishuTruncatePlain(c.title, 72)), c.label))
+		add("normal_v2", c.text)
+		if to := open(c); to != "" {
+			add("normal_v2", to)
+		}
+	} else if card.id == c.id {
 		page := say.T("在 Alex 里打开这条对话")
 		if c.thread == "" {
 			page = say.T("在「自动化」页")

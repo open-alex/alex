@@ -708,7 +708,7 @@ func handsOver(t *testing.T, h *Hub) SendResult {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.StatusText, err = takeOver(t.Context(), h, res.ThreadID); err != nil {
+	if res.StatusText, err = takeOver(t.Context(), h, res.ThreadID, time.Time{}); err != nil {
 		t.Fatal(err)
 	}
 	return res
@@ -723,7 +723,7 @@ func TestTakingOverAndAskingHowItGoes(t *testing.T) {
 		t.Fatalf("%v %s", report, refused)
 	}
 	out := asks(t, h, cmd, map[string]any{"action": "take_over"})
-	if !strings.Contains(out["receipt"].(string), "共 1 个未完成事项和 0 个未关联对话") {
+	if !strings.Contains(out["receipt"].(string), "没完成的有 1 件") {
 		t.Fatalf("the conversation that asks is no work: %v", out)
 	}
 	report, _ = calls(t, h, cmd, "alex_mission_status", nil)

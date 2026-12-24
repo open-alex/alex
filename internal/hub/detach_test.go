@@ -42,7 +42,7 @@ func TestADeviceTellsThatItsConversationGoesOnInATerminal(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			th, err := h.store.CreateThread(t.Context(), domain.Thread{ID: "thr"})
+			th, err := h.store.CreateThread(t.Context(), domain.Thread{ID: "thr"}, store.ByOwner)
 			if err != nil {
 				t.Fatal(err)
 			}

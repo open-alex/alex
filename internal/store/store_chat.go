@@ -44,11 +44,14 @@ func (s *Store) UpsertChat(ctx context.Context, c domain.Chat) (domain.Chat, err
 	return c, nil
 }
 
-func (s *Store) CreateThread(ctx context.Context, th domain.Thread) (domain.Thread, error) {
-	return createThread(ctx, s.writer, th)
+func (s *Store) CreateThread(ctx context.Context, th domain.Thread, from Origin) (domain.Thread, error) {
+	return createThread(ctx, s.writer, th, from)
 }
 
-func createThread(ctx context.Context, db messageWriter, th domain.Thread) (domain.Thread, error) {
+func createThread(ctx context.Context, db messageWriter, th domain.Thread, from Origin) (domain.Thread, error) {
+	if from.By == "" {
+		return th, errNoOrigin
+	}
 	if th.ID == "" {
 		th.ID = domain.ThreadID(domain.NewID("thr"))
 	}
@@ -66,11 +69,11 @@ func createThread(ctx context.Context, db messageWriter, th domain.Thread) (doma
 		th.SlotState = domain.SlotIdle
 	}
 	_, err := db.ExecContext(ctx,
-		`INSERT INTO threads(id, chat_id, agent_id, persona_id, mission_id, target_node_id, workdir_id, title, status, slot_state, queue_rank, created_at, updated_at)
-		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		`INSERT INTO threads(id, chat_id, agent_id, persona_id, mission_id, target_node_id, workdir_id, title, status, slot_state, queue_rank, created_at, updated_at, begun_by, came_from)
+		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		string(th.ID), string(th.ChatID), string(th.AgentID), string(th.PersonaID), string(th.MissionID),
 		string(th.TargetNodeID), string(th.WorkdirID), th.Title, th.Status, string(th.SlotState), th.QueueRank,
-		th.CreatedAt.UTC().Format(time.RFC3339Nano), th.UpdatedAt.UTC().Format(time.RFC3339Nano),
+		th.CreatedAt.UTC().Format(time.RFC3339Nano), th.UpdatedAt.UTC().Format(time.RFC3339Nano), from.By, from.From,
 	)
 	return th, err
 }
@@ -84,7 +87,7 @@ func (s *Store) DropEmptyThread(ctx context.Context, id domain.ThreadID) error {
 
 // DailyThread reuses the thread its chat has kept since day began, or creates
 // th. One that has since run a task or joined a mission is left to that work.
-func (s *Store) DailyThread(ctx context.Context, th domain.Thread, day time.Time) (domain.ThreadID, error) {
+func (s *Store) DailyThread(ctx context.Context, th domain.Thread, from Origin, day time.Time) (domain.ThreadID, error) {
 	tx, err := s.writer.BeginTx(ctx, nil)
 	if err != nil {
 		return "", err
@@ -96,7 +99,7 @@ func (s *Store) DailyThread(ctx context.Context, th domain.Thread, day time.Time
 		AND NOT EXISTS(SELECT 1 FROM sessions WHERE thread_id=t.id) ORDER BY rowid DESC LIMIT 1) RETURNING id`,
 		th.UpdatedAt.UTC().Format(time.RFC3339Nano), th.ChatID, strings.TrimSuffix(day.UTC().Format(time.RFC3339Nano), "Z")).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
-		th, err = createThread(ctx, tx, th)
+		th, err = createThread(ctx, tx, th, from)
 		id = string(th.ID)
 	}
 	if err != nil {
