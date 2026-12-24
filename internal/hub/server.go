@@ -702,7 +702,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 			}
 		}
 	}
-	mainAssistant := ag.Name == h.cfg.DefaultAgent && per.ID == ag.DefaultPersonaID
+	mainAssistant := ag.Name == h.cfg.DefaultAgent && (per.ID == ag.DefaultPersonaID || store.ProfileVoice(per))
 	extensionOwner := mainAssistant && ownerBrowser
 	skills, digest, err := h.selectSkills(ctx, node.ID, harness, mainAssistant && (ownerDM || ownerBrowser), said)
 	if err != nil {

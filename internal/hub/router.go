@@ -315,7 +315,7 @@ func carryOut(ctx context.Context, h *Hub, req SendRequest, log store.Route, pla
 	small := verb == decide.Chat
 	if small {
 		why, req.title = say.T("随口一问，放在闲聊里"), say.T("闲聊")
-		if tid, err = smallTalk(ctx, h, places); err != nil {
+		if tid, err = smallTalk(ctx, h, req, places); err != nil {
 			return res, err
 		}
 		if verb = decide.New; tid != "" {
@@ -377,14 +377,18 @@ func carryOut(ctx context.Context, h *Hub, req SendRequest, log store.Route, pla
 
 // smallTalk is the conversation that small talk goes on in: one that began with
 // it, is not busy and was used within a day. What has become a goal of its own
-// is no longer small talk.
-func smallTalk(ctx context.Context, h *Hub, places []place) (domain.ThreadID, error) {
+// is no longer small talk. Each bot has one, as each talks its own way.
+func smallTalk(ctx context.Context, h *Hub, req SendRequest, places []place) (domain.ThreadID, error) {
 	began, err := h.store.ThreadsBegunBy(ctx, decide.Chat)
 	if err != nil {
 		return "", err
 	}
+	_, voice, err := h.resolveAgentAndPersona(ctx, req.AgentName, req.PersonaName)
+	if err != nil {
+		return "", err
+	}
 	for _, p := range places {
-		if began[p.ID] && p.MissionID == "" && !p.running && !p.shared && h.now().Sub(p.UpdatedAt) <= feishuWarmWindow {
+		if began[p.ID] && p.PersonaID == voice.ID && p.MissionID == "" && !p.running && !p.shared && h.now().Sub(p.UpdatedAt) <= feishuWarmWindow {
 			return p.ID, nil
 		}
 	}

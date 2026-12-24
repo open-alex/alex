@@ -365,6 +365,11 @@ func setupFeishuLiveHub(t *testing.T, mock *mockFeishuOpenAPI, showProcess bool)
 	return setupFeishuHubWithDispatch(t, mock, showProcess, nil)
 }
 
+// handleFeishuCardAction is a tap on a card of the main bot.
+func (h *Hub) handleFeishuCardAction(ctx context.Context, event *callback.CardActionTriggerEvent) (*callback.CardActionTriggerResponse, error) {
+	return h.handleFeishuCardActionWithBudget(ctx, nil, event, defaultFeishuCardActionSyncBudget)
+}
+
 func setupFeishuHubWithDispatch(t *testing.T, mock *mockFeishuOpenAPI, showProcess bool, dispatch chan<- protocol.DispatchCommandParams) (*Hub, *OpenLarkFeishuClient) {
 	t.Helper()
 	ctx := context.Background()
@@ -893,7 +898,7 @@ func TestFeishuLiveSlowApprovalCallbackDoesNotCancelAsyncPatch(t *testing.T) {
 		t.Fatal("expected attached nod_test connection")
 	}
 	nc.wmu.Lock()
-	resp, err := h.handleFeishuCardActionWithBudget(ctx, &callback.CardActionTriggerEvent{
+	resp, err := h.handleFeishuCardActionWithBudget(ctx, nil, &callback.CardActionTriggerEvent{
 		Event: &callback.CardActionTriggerRequest{
 			Operator: &callback.Operator{OpenID: "ou_owner"},
 			Action:   &callback.CallBackAction{Value: map[string]any{"action": "approval_resolve", "approval_id": "apr_slow_1", "decision": "approve"}},

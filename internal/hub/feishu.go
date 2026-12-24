@@ -1053,6 +1053,11 @@ func (h *Hub) tryHandleFeishuSlashCommand(ctx context.Context, ev FeishuInboundE
 	}
 	chatType := strings.ToLower(strings.TrimSpace(ev.ChatType))
 	isP2P := chatType == "p2p" && feishuFromOwner(cfg, ev.SenderID)
+	if ev.bot != nil { // what he sets holds for all of his bots
+		if cfg, failure = readFeishuConfig(ctx, h); failure != nil {
+			return say.T("没读到设置，这次没有处理，请再发一次"), failure
+		}
+	}
 
 	switch cmd {
 	case "/process", "/thinking":
@@ -1154,9 +1159,11 @@ func (h *Hub) HandleFeishuInbound(ctx context.Context, ev FeishuInboundEvent) (S
 	if bot != nil && (!h.checkBot(bot.scope, bot) || ev.MessageID == "" || ev.ChatID == "" || ev.SenderID == "" || ev.ChatType != "p2p" && ev.ChatType != "group" || ev.ChatType == "p2p" && bot.cfg.OwnerOpenID != ev.SenderID || ev.ChatType == "group" && (!ev.IsMention || !slices.Contains(bot.cfg.AllowedChatIDs, ev.ChatID))) {
 		return SendResult{RouteReason: "bot scope mismatch"}, nil
 	}
-	cfg, err := readFeishuConfig(ctx, h)
+	main, err := readFeishuConfig(ctx, h)
+	cfg := main
 	if bot != nil {
-		cfg, err = bot.cfg, nil
+		cfg = bot.cfg
+		cfg.DefaultTier, cfg.ShowProcess = main.DefaultTier, main.ShowProcess
 	}
 	if err != nil {
 		feishuLog("没读到飞书配置，消息 %s 没有处理: %v", ev.MessageID, err)
@@ -1168,7 +1175,7 @@ func (h *Hub) HandleFeishuInbound(ctx context.Context, ev FeishuInboundEvent) (S
 	if reason := refuseFeishu(ctx, h, cfg, ev); reason != "" {
 		return SendResult{RouteReason: reason}, nil
 	}
-	reply, err := takeFeishuReply(ctx, h, cfg, ev)
+	reply, err := takeFeishuReply(ctx, h, cfg, feishuOwnerBinding(main), ev)
 	if errors.Is(err, store.ErrOutboxTaken) {
 		return SendResult{RouteReason: "duplicate external_msg_id ignored"}, nil
 	}
@@ -1207,12 +1214,14 @@ func (h *Hub) startFromFeishu(ctx context.Context, cfg domain.FeishuConfig, ev F
 		if persona, err = bot.persona(ctx, h); err != nil {
 			return SendResult{}, err
 		}
-	} else if ev.ChatType == "p2p" && ev.MsgType == "text" {
+	}
+	stranger := bot != nil && binding == ""
+	if !stranger && ev.ChatType == "p2p" && ev.MsgType == "text" {
 		if res, handled, err := stopCommand(ctx, h, SendRequest{Channel: "feishu", Prompt: ev.Text, ExternalMsgID: ev.MessageID, ownerBinding: binding, feishuRoute: &reply.route}); handled {
 			return res, err
 		}
 	}
-	if bot == nil {
+	if !stranger {
 		if text, err := h.tryHandleFeishuSlashCommand(ctx, ev, cfg); text != "" {
 			return SendResult{RouteAction: "status_reply", RouteReason: "feishu slash command handled", StatusText: text}, err
 		}
@@ -1307,7 +1316,7 @@ func (h *Hub) startFromFeishu(ctx context.Context, cfg domain.FeishuConfig, ev F
 	if ev.ChatType != "p2p" || (cfg.Mode == "ws" && binding == "") {
 		chatKey = domain.ExternalTrustDomain(ev.ChatID)
 	}
-	if bot != nil {
+	if stranger {
 		chatKey = domain.ExternalTrustDomain(bot.key(ev.ChatID))
 	}
 	return h.IntakeSend(ctx, SendRequest{PersonaName: persona, AssetIDs: assets,

@@ -1210,11 +1210,7 @@ const (
 	feishuCardActionAsyncTimeout      = 30 * time.Second
 )
 
-func (h *Hub) handleFeishuCardAction(ctx context.Context, event *callback.CardActionTriggerEvent) (*callback.CardActionTriggerResponse, error) {
-	return h.handleFeishuCardActionWithBudget(ctx, event, defaultFeishuCardActionSyncBudget)
-}
-
-func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, event *callback.CardActionTriggerEvent, syncBudget time.Duration) (*callback.CardActionTriggerResponse, error) {
+func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, bot *botConnection, event *callback.CardActionTriggerEvent, syncBudget time.Duration) (*callback.CardActionTriggerResponse, error) {
 	if syncBudget <= 0 {
 		syncBudget = defaultFeishuCardActionSyncBudget
 	}
@@ -1229,9 +1225,13 @@ func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, event *callb
 	if event.Event.Operator != nil {
 		operatorOpenID = strings.TrimSpace(event.Event.Operator.OpenID)
 	}
-	if !feishuFromOwner(cfg, operatorOpenID) {
+	known := cfg // Feishu gives him another number for each bot
+	if bot != nil {
+		known = bot.cfg
+	}
+	if !feishuFromOwner(known, operatorOpenID) {
 		why := say.T("仅应用所有者可执行此操作")
-		if cfg.OwnerOpenID == "" {
+		if known.OwnerOpenID == "" {
 			why = say.T("还没填本人的飞书账号，请到网页「渠道」页填写")
 		}
 		return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "error", Content: why}}, nil
@@ -1240,11 +1240,11 @@ func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, event *callb
 	val := event.Event.Action.Value
 	action, _ := val["action"].(string)
 	action = strings.TrimSpace(action)
-	if tid, _ := val["thread_id"].(string); tid != "" && !h.botOwnsThread(ctx, nil, domain.ThreadID(tid)) {
+	if tid, _ := val["thread_id"].(string); tid != "" && !h.botOwnsThread(ctx, bot, domain.ThreadID(tid)) {
 		return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "error", Content: say.T("会话不属于此应用")}}, nil
 	}
 	if aid, _ := val["approval_id"].(string); aid != "" {
-		if apr, err := h.lookupApproval(ctx, domain.ApprovalID(aid)); err == nil && !h.botOwnsThread(ctx, nil, apr.ThreadID) {
+		if apr, err := h.lookupApproval(ctx, domain.ApprovalID(aid)); err == nil && !h.botOwnsThread(ctx, bot, apr.ThreadID) {
 			return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "error", Content: say.T("审批不属于此应用")}}, nil
 		}
 	}
@@ -1295,6 +1295,7 @@ func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, event *callb
 				return
 			}
 			route, routed := feishuRoute(bgCtx, h, tid)
+			route.BotScope = bot.scopeID()
 			retryID := domain.NewID("retry")
 			again := SendRequest{
 				ThreadID:       tid,
@@ -1331,7 +1332,7 @@ func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, event *callb
 				joinTurn(bgCtx, h, reply.ID, res)
 			}
 			if err == nil && h.feishuLive != nil {
-				if richCli, ok := h.getFeishuClient(bgCtx).(FeishuRichClient); ok {
+				if richCli, ok := h.botClient(bgCtx, bot.scopeID()).(FeishuRichClient); ok {
 					// Fail closed to restricted group audience if prior target cannot be determined.
 					target := FeishuReplyTarget{
 						ChatType:     "group",
@@ -1623,18 +1624,10 @@ func (h *Hub) botDispatcher(cfg domain.FeishuConfig, botOpenID string, bot *botC
 			return nil
 		}).
 		OnP2CardActionTrigger(func(evCtx context.Context, event *callback.CardActionTriggerEvent) (*callback.CardActionTriggerResponse, error) {
-			if bot != nil {
-				if !h.checkBot(bot.scope, bot) || event == nil || event.Event == nil || event.Event.Operator == nil || event.Event.Operator.OpenID != cfg.OwnerOpenID || event.Event.Action == nil {
-					return &callback.CardActionTriggerResponse{}, nil
-				}
-				action := event.Event.Action.Value
-				tid, _ := action["thread_id"].(string)
-				if action["action"] != "interrupt" || !h.botOwnsThread(evCtx, bot, domain.ThreadID(tid)) {
-					return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "warning", Content: say.T("请在本人网页核对该操作")}}, nil
-				}
-				return stopFromCard(evCtx, h, domain.ThreadID(tid)), nil
+			if bot != nil && !h.checkBot(bot.scope, bot) {
+				return &callback.CardActionTriggerResponse{}, nil
 			}
-			return h.handleFeishuCardAction(evCtx, event)
+			return h.handleFeishuCardActionWithBudget(evCtx, bot, event, defaultFeishuCardActionSyncBudget)
 		})
 }
 

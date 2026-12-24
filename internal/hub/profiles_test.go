@@ -135,12 +135,21 @@ func (f *feishuTown) says(t *testing.T, app, id, sender, chatType, text string) 
 	f.mu.Lock()
 	parent := f.quoting
 	f.mu.Unlock()
-	event, _ := json.Marshal(map[string]any{"schema": "2.0",
-		"header": map[string]any{"event_id": "ev_" + id, "event_type": "im.message.receive_v1", "app_id": app},
-		"event": map[string]any{"sender": map[string]any{"sender_type": "user", "sender_id": map[string]any{"open_id": sender}},
-			"message": map[string]any{"message_id": id, "parent_id": parent, "chat_id": "oc_" + chatType + app, "chat_type": chatType, "message_type": "text", "content": string(content),
-				"mentions": []any{map[string]any{"key": "@_user_1", "name": "bot", "id": map[string]any{"open_id": "ou_bot_1"}}}}},
-	})
+	f.happens(t, app, id, "im.message.receive_v1", map[string]any{"sender": map[string]any{"sender_type": "user", "sender_id": map[string]any{"open_id": sender}},
+		"message": map[string]any{"message_id": id, "parent_id": parent, "chat_id": "oc_" + chatType + app, "chat_type": chatType, "message_type": "text", "content": string(content),
+			"mentions": []any{map[string]any{"key": "@_user_1", "name": "bot", "id": map[string]any{"open_id": "ou_bot_1"}}}}})
+}
+
+// taps presses a button of a card that one bot sent.
+func (f *feishuTown) taps(t *testing.T, app, who string, button map[string]any) {
+	t.Helper()
+	f.happens(t, app, domain.NewID("tap"), "card.action.trigger", map[string]any{"operator": map[string]any{"open_id": who},
+		"action": map[string]any{"tag": "button", "value": button}, "context": map[string]any{"open_message_id": "om_card", "open_chat_id": "oc_p2p" + app}})
+}
+
+func (f *feishuTown) happens(t *testing.T, app, id, kind string, what map[string]any) {
+	t.Helper()
+	event, _ := json.Marshal(map[string]any{"schema": "2.0", "header": map[string]any{"event_id": "ev_" + id, "event_type": kind, "app_id": app}, "event": what})
 	frame := ws.Frame{Method: int32(ws.FrameTypeData), Service: 1, Payload: event, Headers: []ws.Header{
 		{Key: ws.HeaderType, Value: string(ws.MessageTypeEvent)}, {Key: ws.HeaderMessageID, Value: id}, {Key: ws.HeaderSum, Value: "1"}, {Key: ws.HeaderSeq, Value: "0"}}}
 	raw, err := frame.Marshal()
@@ -420,8 +429,8 @@ func TestABotThatLostItsLineSaysSoUntilItIsBack(t *testing.T) {
 	until(botConnected, "")
 }
 
-// Nothing answers in a group yet, and a private message to the bot goes on as it
-// did for the second bots before: the scanner alone, in the profile's words.
+// Nothing answers in a group yet, and in private the scanner alone is answered,
+// in the profile's words.
 func TestAProfileBotTalksToItsOwnerAloneAndNeverInAGroup(t *testing.T) {
 	cmds := make(chan protocol.DispatchCommandParams, 4)
 	p := newProfilePage(t, cmds)
@@ -451,8 +460,8 @@ func TestAProfileBotTalksToItsOwnerAloneAndNeverInAGroup(t *testing.T) {
 	content := p.list()["支付答疑"]
 	p.do("PUT", "/"+first, store.ProfileSave{ProfileContent: content.ProfileContent, Base: content.Revision, StyleOf: second}, nil)
 	bot := p.h.feishuMgr.bots[feishuOwnerBinding(domain.FeishuConfig{Mode: "ws", Brand: "feishu", AppID: app, OwnerOpenID: "ou_me_dev1"})]
-	if bot.cfg.DefaultTier != "frontier" {
-		t.Fatalf("a tier of its own: %q", bot.cfg.DefaultTier)
+	if sess, err := p.h.store.GetSession(t.Context(), cmd.SessionID); err != nil || sess.Tier != "frontier" {
+		t.Fatalf("a tier of its own: %q %v", sess.Tier, err)
 	}
 	per, err := bot.persona(t.Context(), p.h)
 	if err != nil {

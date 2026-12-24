@@ -144,7 +144,6 @@ func syncBots(ctx context.Context, h *Hub) {
 			continue
 		}
 		cfg := botConfig(p)
-		cfg.DefaultTier = primary.DefaultTier
 		b := &botConnection{profile: p.ID, cfg: cfg, scope: feishuOwnerBinding(cfg), state: botConnecting}
 		want[b.scope] = b
 		switch {
@@ -352,9 +351,16 @@ func (h *Hub) checkBot(scope string, b *botConnection) bool {
 	defer h.feishuMgr.mu.Unlock()
 	return b != nil && scope != "" && h.feishuMgr.bots[scope] == b
 }
+
+// botOwnsThread keeps a button to what its bot has a part in. What is between
+// the owner and Alex alone he settles from any of his bots.
 func (h *Hub) botOwnsThread(ctx context.Context, b *botConnection, tid domain.ThreadID) bool {
 	var total, matched int
 	e := h.store.Reader().QueryRowContext(ctx, `SELECT count(*),coalesce(sum(CASE WHEN coalesce(json_extract(payload_json,'$.bot_scope'),'')=? THEN 1 ELSE 0 END),0)
  FROM outbox WHERE thread_id=? AND channel='feishu'`, b.scopeID(), tid).Scan(&total, &matched)
-	return e == nil && total == matched && (total > 0 || b == nil)
+	if e != nil || total == matched && (total > 0 || b == nil) {
+		return e == nil
+	}
+	th, e := h.store.GetThread(ctx, tid)
+	return e == nil && h.localProfileAllowed(ctx, th)
 }

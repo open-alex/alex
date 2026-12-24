@@ -235,11 +235,17 @@ var (
 		`INSERT INTO agents(id,name,created_at) VALUES(?1,?1,?2)`,
 		`DELETE FROM agents WHERE id=?1 AND NOT EXISTS(SELECT 1 FROM profiles WHERE agent_id=?1) AND NOT EXISTS(SELECT 1 FROM chats WHERE agent_id=?1)
  AND NOT EXISTS(SELECT 1 FROM threads WHERE agent_id=?1) AND NOT EXISTS(SELECT 1 FROM missions WHERE agent_id=?1)`}
+	// The owner may do there what he may do with Alex. Others are held back by
+	// where they write from.
 	profileStyle = profileHalf{"persona_id", "per",
-		`INSERT INTO personas(id,agent_id,name,created_at) VALUES(?1,'',?1,?2)`,
+		`INSERT INTO personas(id,agent_id,name,tool_allow_json,created_at) VALUES(?1,'',?1,'["read","write"]',?2)`,
 		`DELETE FROM personas WHERE id=?1 AND NOT EXISTS(SELECT 1 FROM profiles WHERE persona_id=?1) AND NOT EXISTS(SELECT 1 FROM chats WHERE persona_id=?1)
  AND NOT EXISTS(SELECT 1 FROM threads WHERE persona_id=?1)`}
 )
+
+// ProfileVoice tells the way a profile talks, which is all it changes for the
+// owner, from another role he gave to Alex. Its row has no name but its ID.
+func ProfileVoice(per domain.Persona) bool { return per.Name == string(per.ID) }
 
 // pick answers which row this half lives in from now on, and whether that row
 // belongs to the profile the owner wants to share with.

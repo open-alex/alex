@@ -221,7 +221,7 @@ func routeFromCard(ctx context.Context, h *Hub, event *callback.CardActionTrigge
 			text = say.T("「%s」没办成：%s", label, failureReason(ctx, h, err))
 			card = BuildFeishuReplyCards(FeishuReplyCardInput{ChatType: "p2p", Markdown: text}, FeishuCardLinkOptions{WebBaseURL: webBase(h), Brand: cfg.Brand})[0]
 		}
-		if rich, ok := h.getFeishuClient(ctx).(FeishuRichClient); ok && event.Event.Context != nil {
+		if rich, ok := h.botClient(ctx, w.Feishu.BotScope).(FeishuRichClient); ok && event.Event.Context != nil {
 			_ = rich.PatchCard(ctx, event.Event.Context.OpenMessageID, card)
 		}
 	}()
