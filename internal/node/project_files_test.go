@@ -175,7 +175,7 @@ func TestAChangeThatCouldNotBeToldIsToldOnce(t *testing.T) {
 		r.d.mu.Unlock()
 	}
 	silent("echo x > a.txt")
-	wantReport(t, r.ends("echo x > b.txt", protocol.EventSessionCompleted), "", "a.txt b.txt", "a.txt b.txt", "")
+	wantReport(t, r.ends("echo x > b.txt", protocol.EventSessionCompleted), "a.txt", "a.txt b.txt", "a.txt b.txt", "")
 	silent("echo x > c.txt")
 	wantReport(t, r.probe(protocol.ProbeChanges, "ses").ProjectReport, "a.txt b.txt", "c.txt", "a.txt b.txt c.txt", "")
 	wantReport(t, r.ends("true", protocol.EventSessionCompleted), "a.txt b.txt c.txt", "", "a.txt b.txt c.txt", "")

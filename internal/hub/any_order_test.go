@@ -720,7 +720,11 @@ func (w *world) takesBack() {
 	w.note("撤销一轮")
 	w.undo(w.turns[i])
 	w.mu.Lock()
-	maps.DeleteFunc(w.made, func(f string, _ bool) bool { was, his := w.his[f]; return his && w.now[f] == was }) // what he wrote is back
+	for _, f := range w.turns[i].did {
+		if was, his := w.his[f]; his && w.now[f] == was { // what he wrote is back
+			delete(w.made, f)
+		}
+	}
 	w.mu.Unlock()
 	w.settle()
 }

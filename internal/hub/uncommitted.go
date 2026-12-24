@@ -652,8 +652,12 @@ func checkNow(ctx context.Context, h *Hub, mid domain.MissionID, c store.Mission
 	if h.nodes.IsOnline(u.Node) && !checkoutBusy(ctx, h, mid, u.Node, u.Change.Repository) {
 		u.Marks = nil // he means what lies there now
 	}
-	u.Look, u.Hold, u.Why, c.Job, c.Evidence, c.Told, c.Rechecks, c.Blind = true, "", "", nil, nil, "", 0, nil
+	u.Look, u.Hold, u.Why, c.Told, c.Rechecks, c.Blind = true, "", "", "", 0, nil
 	now, working := h.now(), c.Phase == "working" || c.Phase == "repairing"
+	if c.Job != nil { // so the page shows what is to be checked until the device was asked
+		resetCheck(&c)
+		c.Job.Step = "check"
+	}
 	if working { // after that turn
 		c.Phase, c.Detail, c.Asked = "working", say.T("正在执行当前指令"), false
 	} else {
