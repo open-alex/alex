@@ -83,6 +83,7 @@ export default class RequiredFlows {
       "workspace.spec.js": 18,
       "automations.spec.js": 7,
       "palette.spec.js": 5,
+      "profiles.spec.js": 4,
       "owner-words.spec.js": 11,
       "approval-away.spec.js": 3,
       "claude-approval.spec.js": 9,
