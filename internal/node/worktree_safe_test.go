@@ -9,6 +9,8 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"github.com/open-alex/alex/internal/testprog"
 )
 
 type ownDir struct {
@@ -190,7 +192,7 @@ func anotherGit(t *testing.T, first string) {
 		t.Fatal(err)
 	}
 	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\n"+first+"\nexec "+git+" \"$@\"\n"), 0o755); err != nil { // #nosec G306 -- a program
+	if err := testprog.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\n"+first+"\nexec "+git+" \"$@\"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
