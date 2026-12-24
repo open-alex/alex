@@ -2,6 +2,8 @@ package store
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 
 	"github.com/open-alex/alex/internal/domain"
 )
@@ -15,6 +17,15 @@ func (s *Store) MarkSaidBy(ctx context.Context, id domain.MessageID, name string
 		return nil
 	}
 	return s.SetSystemState(ctx, saidByKey(id), name)
+}
+
+// SaidBy is who said something. It is empty where that is not on record.
+func (s *Store) SaidBy(ctx context.Context, id domain.MessageID) (string, error) {
+	name, err := s.GetSystemState(ctx, saidByKey(id))
+	if errors.Is(err, sql.ErrNoRows) {
+		err = nil
+	}
+	return name, err
 }
 
 // TurnSaidBy lists who began a turn and who said something to it since. An empty

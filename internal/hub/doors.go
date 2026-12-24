@@ -211,6 +211,8 @@ func may(ctx context.Context, h *Hub, by speaker, it thing) reach {
 		if err = e; err == nil {
 			whose = unpack(f).by.Name
 		}
+	case "message":
+		whose, err = h.store.SaidBy(ctx, domain.MessageID(it.id))
 	case "plugin": // only somebody with a name has a list of what he may use
 		if strings.HasPrefix(by.Name, "principal:") {
 			return changes
@@ -340,9 +342,13 @@ func permissionIsHis(h *Hub, r *http.Request, next domain.RuntimeConfig) error {
 // owner has given, unless he says it on his page.
 var errWider = refusal(say.Later("放宽权限只能在网页上选：新对话看设置，已有的对话看它的输入框旁边"))
 
+// errHisWords is for a sentence that never went out and comes again under its
+// number from somebody else.
+var errHisWords = refusal(wordsAreHis)
+
 // notTaken is the status of a sentence that Alex did not take in.
 func notTaken(err error) int {
-	if errors.Is(err, errWider) {
+	if errors.Is(err, errWider) || errors.Is(err, errHisWords) {
 		return http.StatusForbidden
 	}
 	return http.StatusBadRequest

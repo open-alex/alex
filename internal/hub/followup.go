@@ -662,6 +662,14 @@ func returnWords(ctx context.Context, h *Hub) error {
 // same number, because whoever sent it never heard back. If it never went out,
 // it goes on under its old name and in its old conversation.
 func saidBefore(ctx context.Context, h *Hub, req *SendRequest) (SendResult, bool, error) {
+	// Anybody who reads the conversation sees the number, so it does not prove who
+	// said it. Feishu sends its own messages again itself.
+	again := func(it thing) error {
+		if req.feishuRoute == nil && may(ctx, h, whoSays(ctx, h, *req), it) != changes {
+			return errHisWords
+		}
+		return nil
+	}
 	same := func(tid domain.ThreadID, text string) bool {
 		bounded, _, _ := domain.BoundTaskReport(req.Prompt, "")
 		return (req.ThreadID == "" || req.ThreadID == tid) && (text == req.Prompt || text == bounded)
@@ -669,6 +677,9 @@ func saidBefore(ctx context.Context, h *Hub, req *SendRequest) (SendResult, bool
 	f, err := h.store.FollowupBy(ctx, "", req.ExternalMsgID)
 	if err == nil && same(f.ThreadID, f.Text) && f.Status != store.FollowupDropped {
 		if f.Status == store.FollowupUnsent {
+			if err = again(thing{"words", f.ID}); err != nil {
+				return SendResult{}, true, err
+			}
 			if err = resend(ctx, h, f.ID, req.ownerBinding); err == nil {
 				f, err = h.store.FollowupBy(ctx, f.ID, "")
 			}
@@ -716,7 +727,7 @@ func saidBefore(ctx context.Context, h *Hub, req *SendRequest) (SendResult, bool
 		return SendResult{}, false, err
 	}
 	req.ThreadID, req.message = m.ThreadID, m.ID
-	return SendResult{}, false, nil
+	return SendResult{}, false, again(thing{"message", string(m.ID)})
 }
 
 // sayWords puts what a turn is asked into its conversation. What waited stands
