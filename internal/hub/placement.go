@@ -104,6 +104,11 @@ func moveAlong(ctx context.Context, h *Hub, req *SendRequest, last domain.Sessio
 	if err != nil {
 		return err
 	}
+	if to := nodeNamed(ctx, h, req.NodeName); to == "" || to == last.NodeID {
+		if err := noteReturn(ctx, h, req, last); err != nil {
+			return err
+		}
+	}
 	may := anyOf(req.Nodes)
 	if may == nil && req.Repository != nil && given(last.CWD) == "" {
 		// If those that have it are away, the executor here can say so.
@@ -136,7 +141,7 @@ func goElsewhere(ctx context.Context, h *Hub, req *SendRequest, last domain.Sess
 	if to := nodeNamed(ctx, h, req.NodeName); to != "" && to != last.NodeID || len(req.Nodes) > 0 || h.nodes.IsOnline(last.NodeID) || !atRest(h, last) {
 		return false, nil
 	}
-	if err := h.waitForWarmNode(ctx, last.NodeID); err != nil || h.nodes.IsOnline(last.NodeID) {
+	if err := waitForReturn(ctx, h, req, last.NodeID); err != nil || h.nodes.IsOnline(last.NodeID) {
 		return false, err
 	}
 	th, err := h.store.GetThread(ctx, last.ThreadID)
@@ -146,6 +151,15 @@ func goElsewhere(ctx context.Context, h *Hub, req *SendRequest, last domain.Sess
 	title, away := plainLabel(cleanThreadTitle(th.Title), 24), nameOfDevice(ctx, h, last.NodeID)
 	if last.WorktreePath != "" {
 		return false, unfit{say.T("「%s」改到一半的文件只在 %s 上，它现在不在线。等它连上后再发一次，或者新开一条说", title, away)}
+	}
+	// What it changed there is nowhere else, unless somebody saw to that. The same
+	// repository on another device would be worked on as if none of it was done.
+	kept, err := wroteThere(ctx, h, last)
+	if err != nil {
+		return false, err
+	}
+	if kept {
+		return false, unfit{say.T("「%s」改过的文件在 %s 上，它现在不在线。等它连上后再发一次，或者新开一条说", title, away)}
 	}
 	may, err := successors(ctx, h, last)
 	if err == nil && may == nil && req.Repository != nil {
@@ -169,7 +183,7 @@ func goElsewhere(ctx context.Context, h *Hub, req *SendRequest, last domain.Sess
 	}
 	req.NodeName, req.CWD = string(n.ID), cmp.Or(may[n.ID].dir, req.CWD)
 	req.executorSwitchReason = say.T(" %s 不在线，换到了 %s ", away, n.Name)
-	return true, nil
+	return true, noteLeft(ctx, h, last)
 }
 
 // sameRepository finds a directory of one device on another one, if a project

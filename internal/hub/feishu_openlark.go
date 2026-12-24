@@ -1207,7 +1207,7 @@ func stopFromCard(ctx context.Context, h *Hub, tid domain.ThreadID) *callback.Ca
 
 const (
 	defaultFeishuCardActionSyncBudget = 2500 * time.Millisecond
-	feishuCardActionAsyncTimeout      = 30 * time.Second
+	feishuCardActionAsyncTimeout      = time.Minute // what was picked may wait for a device, see waitForReturn
 )
 
 func (h *Hub) handleFeishuCardAction(ctx context.Context, event *callback.CardActionTriggerEvent) (*callback.CardActionTriggerResponse, error) {

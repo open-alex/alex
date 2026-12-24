@@ -1060,6 +1060,7 @@ func TestPickThatFailsCanBeRepeated(t *testing.T) {
 	d.says(decide.Say, "整理值班手册", 0.4)
 	q := sayOnWeb(viaLocal)(t, h, "", "再加一节交接").Asking
 	mac.drop()
+	h.SetClock(func() time.Time { return time.Now().Add(2 * time.Minute) }) // it is not only just away
 	say := labelled(t, q, "接着说「整理值班手册」")
 	if code, body := pick(t, h, q.ID, say, viaLocal); code != 409 {
 		t.Fatalf("%d %s", code, body)
