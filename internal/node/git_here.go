@@ -16,9 +16,9 @@ import (
 )
 
 const (
-	gitHereWait  = 2 * time.Second
-	reposDeep    = 3   // directories below the one it works in
-	reposLook    = 600 // directories looked into
+	gitHereWait  = 400 * time.Millisecond // every turn waits for this
+	reposDeep    = 3                      // directories below the one it works in
+	reposLook    = 600                    // directories looked into
 	reposShown   = 8
 	changesShown = 8
 	editsKept    = 20
@@ -75,11 +75,13 @@ func (g *gitSeen) news(sid domain.SessionID, goesOn bool, text string) string {
 
 // gitHere names the repositories a turn has to do with that it does not begin in.
 // An executor that looks at its own directory alone would say that there is none,
-// although what it has just changed is in one.
+// although what it has just changed is in one. How things stand is told only of those
+// that it has changed something in: Git takes a while over each.
 func (d *Daemon) gitHere(ctx context.Context, p protocol.DispatchCommandParams, cwd string) string {
-	ctx, cancel := context.WithTimeout(ctx, gitHereWait)
-	defer cancel()
 	own, isGit := ProbeGitRoot(ctx, cwd)
+	if ctx.Err() != nil {
+		return "" // it is not known where it begins
+	}
 	d.git.mu.Lock()
 	edited := slices.Clone(d.git.edited[p.SessionID])
 	d.git.mu.Unlock()
@@ -94,7 +96,7 @@ func (d *Daemon) gitHere(ctx context.Context, p protocol.DispatchCommandParams, 
 		}
 	}
 	changed := len(repos)
-	for _, root := range reposBelow(cwd) {
+	for _, root := range reposBelow(ctx, cwd) {
 		if !slices.ContainsFunc(repos, func(r string) bool { return same(r, root) }) {
 			repos = append(repos, root)
 		}
@@ -112,9 +114,9 @@ func (d *Daemon) gitHere(ctx context.Context, p protocol.DispatchCommandParams, 
 			continue
 		}
 		if i < changed {
-			name += "（你在这条对话里改过它里面的文件）"
+			name += "（你在这条对话里改过它里面的文件）" + gitStands(ctx, root)
 		}
-		lines = append(lines, name+gitStands(ctx, root))
+		lines = append(lines, name)
 	}
 	text := "[Git] "
 	if !isGit {
@@ -151,7 +153,7 @@ func repoOf(path string) string {
 // reposBelow lists the repositories in a directory, the nearest first. It does not
 // go through a whole home folder: that is no place of work, and macOS would ask
 // the owner about parts of it.
-func reposBelow(dir string) (found []string) {
+func reposBelow(ctx context.Context, dir string) (found []string) {
 	if home, err := os.UserHomeDir(); err != nil || inside(dir, home) != "" {
 		return nil
 	}
@@ -162,7 +164,7 @@ func reposBelow(dir string) (found []string) {
 	for range reposDeep {
 		var next []string
 		for _, at := range level {
-			if looked++; looked > reposLook {
+			if looked++; looked > reposLook || ctx.Err() != nil {
 				return found
 			}
 			entries, _ := os.ReadDir(at)

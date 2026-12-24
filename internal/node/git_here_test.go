@@ -1,11 +1,13 @@
 package node
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/open-alex/alex/internal/protocol"
 )
@@ -42,7 +44,7 @@ func TestTurnIsToldWhichRepositoryItsFilesAreIn(t *testing.T) {
 	other := repoAt(t, filepath.Join(base, "elsewhere"), "a.go")
 	first, on := protocol.DispatchCommandParams{SessionID: "ses"}, protocol.DispatchCommandParams{SessionID: "ses", ResumeRef: "native"}
 
-	want := "[Git] 当前目录本身不在 Git 仓库里。这些是 Git 仓库：todo-cli（分支 main，没提交的改动：main.js、说明.md）；" + filepath.Join("tools", "notes") + "（分支 main，都提交了）。说到提交"
+	want := "[Git] 当前目录本身不在 Git 仓库里。这些是 Git 仓库：todo-cli；" + filepath.Join("tools", "notes") + "。说到提交"
 	got := d.gitHere(t.Context(), first, cwd)
 	if !strings.HasPrefix(got, want) {
 		t.Fatalf("told\n%s\nwant\n%s", got, want)
@@ -66,7 +68,7 @@ func TestTurnIsToldWhichRepositoryItsFilesAreIn(t *testing.T) {
 	}
 	file("tool_started", "Edit", filepath.Join(other, "a.go"), "running") // Claude names the file only here
 	file("tool_completed", "Edit", "", "ok")
-	if got = d.gitHere(t.Context(), on, cwd); !strings.Contains(got, "这些是 Git 仓库："+other+"（你在这条对话里改过它里面的文件）（分支 main，没提交的改动：a.go）；todo-cli（") {
+	if got = d.gitHere(t.Context(), on, cwd); !strings.Contains(got, "这些是 Git 仓库："+other+"（你在这条对话里改过它里面的文件）（分支 main，没提交的改动：a.go）；todo-cli；") {
 		t.Fatalf("told %s", got)
 	}
 
@@ -78,15 +80,53 @@ func TestTurnIsToldWhichRepositoryItsFilesAreIn(t *testing.T) {
 	}
 }
 
+// With many repositories below, only the one it has changed something in is looked
+// at, and that does not hold a turn up for long.
+func TestOnlyTheRepositoryItChangedIsLookedAt(t *testing.T) {
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cwd, bin, d := t.TempDir(), t.TempDir(), &Daemon{}
+	for _, name := range []string{"a", "b", "c", "d", "e"} {
+		repoAt(t, filepath.Join(cwd, name), "new.go")
+	}
+	d.git.edits(protocol.AdapterEvent{SessionID: "ses", Kind: "tool_completed", ToolCallID: "1", ToolKind: "file", ToolName: "Edit", ToolTarget: filepath.Join(cwd, "c", "new.go"), ToolStatus: "ok"})
+	stands := func(ctx context.Context, does string) (string, int) {
+		t.Helper()
+		log := filepath.Join(bin, "log")
+		_ = os.Remove(log)
+		if err := os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\ncase \"$*\" in *status*) echo looked >> "+log+"; "+does+";; esac\nexec "+git+" \"$@\"\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		got := d.gitHere(ctx, protocol.DispatchCommandParams{SessionID: "ses"}, cwd)
+		looked, _ := os.ReadFile(log)
+		return got, strings.Count(string(looked), "looked")
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if got, n := stands(t.Context(), ":"); n != 1 || !strings.Contains(got, "c（你在这条对话里改过它里面的文件）（分支 main，没提交的改动：new.go）；a；b；d；e。") {
+		t.Fatalf("looked at %d, and it is told %s", n, got)
+	}
+	soon, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	began := time.Now()
+	if got, _ := stands(soon, "exec sleep 30"); !strings.Contains(got, "c（你在这条对话里改过它里面的文件）；a；b；d；e。") {
+		t.Fatalf("told %s", got)
+	}
+	if took := time.Since(began); took > 20*time.Second {
+		t.Fatalf("the turn began %s later", took)
+	}
+}
+
 // A home folder is not gone through.
 func TestHomeIsNotSearchedForRepositories(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	repoAt(t, filepath.Join(home, "code"))
-	if got := reposBelow(home); len(got) != 0 {
+	if got := reposBelow(t.Context(), home); len(got) != 0 {
 		t.Fatal(got)
 	}
-	if got := reposBelow(filepath.Dir(home)); len(got) != 0 {
+	if got := reposBelow(t.Context(), filepath.Dir(home)); len(got) != 0 {
 		t.Fatal(got)
 	}
 }

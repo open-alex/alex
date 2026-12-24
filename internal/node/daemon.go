@@ -967,7 +967,9 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 		}
 	}
 
-	if at := d.gitHere(ctx, p, cwd); at != "" {
+	soon, enough := context.WithTimeout(ctx, gitHereWait)
+	at := d.gitHere(soon, p, cwd)
+	if enough(); at != "" {
 		p.LedgerBlock = strings.TrimSpace(p.LedgerBlock + "\n" + at)
 	}
 	if err := d.journal.recordDirs(ctx, p.SessionID, append([]string{cwd}, scopes...)); err != nil {
