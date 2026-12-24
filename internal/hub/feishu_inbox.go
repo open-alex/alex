@@ -26,7 +26,7 @@ func replyTo(ctx context.Context, h *Hub, route OutboxPayload) *feishuReply {
 		OriginMessageID: route.ReplyTo,
 		ChatType:        route.ChatType,
 		FeishuThreadID:  route.FeishuThreadID,
-		WebBaseURL:      h.getPublicHubURL(),
+		WebBaseURL:      webBase(h),
 		LinkOpenMode:    feishuLinkOpenSidebarSemi,
 		Restricted:      route.BotScope != "" || route.ChatType != "p2p",
 	}}

@@ -1045,10 +1045,12 @@ func (m *feishuLiveManager) notAllShown(ctx context.Context, apr domain.Approval
 	m.mu.Lock()
 	ref := m.approvals[apr.ID]
 	m.mu.Unlock()
-	target, inFeishu := FeishuReplyTarget{}, true
+	var target FeishuReplyTarget
 	if ref != nil {
 		target = ref.target
-	} else if target, inFeishu = m.lookupThreadTarget(ctx, apr.ThreadID); !inFeishu { // asked for on the page, so its card went to the owner alone
+	} else if route, ok := m.lookupThreadTarget(ctx, apr.ThreadID); ok {
+		target = route
+	} else { // asked for on the page, so its card went to the owner alone
 		target = FeishuReplyTarget{WebBaseURL: webBase(m.hub), LinkOpenMode: feishuLinkOpenSidebarSemi}
 	}
 	th, _ := m.hub.store.GetThread(ctx, apr.ThreadID)
@@ -1216,7 +1218,7 @@ func (m *feishuLiveManager) lookupThreadTarget(ctx context.Context, tid domain.T
 		OriginMessageID: p.ReplyTo,
 		ChatType:        ct,
 		ThreadID:        string(tid),
-		WebBaseURL:      m.hub.getPublicHubURL(),
+		WebBaseURL:      webBase(m.hub),
 		LinkOpenMode:    feishuLinkOpenSidebarSemi,
 		Restricted:      ct != "p2p",
 	}, true

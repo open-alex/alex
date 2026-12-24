@@ -1339,14 +1339,14 @@ func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, event *callb
 					target := FeishuReplyTarget{
 						ChatType:     "group",
 						ThreadID:     string(tid),
-						WebBaseURL:   h.getPublicHubURL(),
+						WebBaseURL:   webBase(h),
 						LinkOpenMode: feishuLinkOpenSidebarSemi,
 						Restricted:   true,
 					}
 					if prev, found := h.feishuLive.lookupThreadTarget(bgCtx, tid); found {
 						target = prev
 						if target.WebBaseURL == "" {
-							target.WebBaseURL = h.getPublicHubURL()
+							target.WebBaseURL = webBase(h)
 						}
 						if target.LinkOpenMode == "" {
 							target.LinkOpenMode = feishuLinkOpenSidebarSemi

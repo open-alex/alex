@@ -164,31 +164,49 @@ func TestApprovalCardAgreesOnlyToWhatItShows(t *testing.T) {
 // A card sent before an update still has the button. The rest of the command
 // is not agreed to with it, also when Alex has started again since.
 func TestFeishuTakesNoYesToWhatACardLeftOut(t *testing.T) {
-	for _, restarted := range []bool{false, true} {
-		r := started(t)
-		res := r.say("", "把发布分支推上去")
-		r.ask(res, "apr_long", strings.Repeat("echo 一步; ", 500)+"rm -rf TAIL")
-		r.wait(50 * time.Second)
-		r.want(1, "字没显示", "去网页看全文", "拒绝")
-		if card := r.cards()[0]; strings.Contains(card, "批准\n") {
-			t.Errorf("can be approved: %s", card)
-		}
-		if restarted {
-			r.restart()
-		}
-		resp := r.tap("apr_long", "approve")
-		if resp.Toast == nil || resp.Toast.Type != "warning" || !strings.Contains(resp.Toast.Content, "没显示全") || resp.Card == nil {
-			t.Fatalf("%+v", resp)
-		}
-		if raw, _ := json.Marshal(resp.Card.Data); strings.Contains(string(raw), `"decision":"approve"`) || !strings.Contains(string(raw), `"decision":"deny"`) {
-			t.Errorf("the card has the wrong buttons: %s", raw)
-		}
-		if list, _ := r.h.store.ListApprovals(t.Context(), "pending"); len(list) != 1 {
-			t.Fatalf("it does not wait for an answer any more")
-		}
-		if resp = r.tap("apr_long", "deny"); resp.Toast == nil || resp.Toast.Content != "已拒绝该操作" {
-			t.Fatalf("%+v", resp)
-		}
+	const page, dm, restarted = "在网页说的", "在私聊说的", "问过之后重启"
+	for _, when := range []string{page, dm, restarted} {
+		t.Run(when, func(t *testing.T) {
+			r := started(t)
+			var res SendResult
+			if when == dm {
+				res = r.dm("om_push", "把发布分支推上去")
+			} else {
+				res = r.say("", "把发布分支推上去")
+			}
+			card := func() (sent string) {
+				for _, c := range r.mock.snapshotCalls() {
+					if text := readable(c.Body); strings.Contains(text, "apr_long") {
+						sent = text
+					}
+				}
+				return sent
+			}
+			r.ask(res, "apr_long", strings.Repeat("echo 一步; ", 500)+"rm -rf TAIL")
+			if when != dm { // there it is asked at once
+				r.wait(50 * time.Second)
+			}
+			waitForCondition(t, 3*time.Second, func() bool { return card() != "" }, "the card")
+			if got := card(); !strings.Contains(got, "字没显示") || !strings.Contains(got, "[去网页看全文](https://applink") || strings.Contains(got, `"decision":"approve"`) {
+				t.Errorf("%s", got)
+			}
+			if when == restarted {
+				r.restart()
+			}
+			resp := r.tap("apr_long", "approve")
+			if resp.Toast == nil || resp.Toast.Type != "warning" || !strings.Contains(resp.Toast.Content, "没显示全") || resp.Card == nil {
+				t.Fatalf("%+v", resp)
+			}
+			if raw, _ := json.Marshal(resp.Card.Data); strings.Contains(string(raw), `"decision":"approve"`) || !strings.Contains(string(raw), `"decision":"deny"`) {
+				t.Errorf("the card has the wrong buttons: %s", raw)
+			}
+			if list, _ := r.h.store.ListApprovals(t.Context(), "pending"); len(list) != 1 {
+				t.Fatalf("it does not wait for an answer any more")
+			}
+			if resp = r.tap("apr_long", "deny"); resp.Toast == nil || resp.Toast.Content != "已拒绝该操作" {
+				t.Fatalf("%+v", resp)
+			}
+		})
 	}
 }
 

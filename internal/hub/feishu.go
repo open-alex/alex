@@ -418,7 +418,7 @@ func (h *Hub) getFeishuClient(ctx context.Context) FeishuClient {
 	if cfg.Mode == "ws" && cfg.AppID != "" && h.vault != nil {
 		if sec, _, err := h.vault.GetSecret(ctx, feishuAppSecretVaultKey); err == nil && strings.TrimSpace(sec) != "" {
 			cli := NewOpenLarkFeishuClientWithBaseURL(cfg.Brand, cfg.AppID, sec, openBase)
-			cli.SetWebBaseURL(h.getPublicHubURL())
+			cli.SetWebBaseURL(webBase(h))
 			if cfg.BotOpenID != "" {
 				cli.SetBotOpenID(cfg.BotOpenID)
 			}
@@ -666,7 +666,7 @@ func (h *Hub) StartFeishu(ctx context.Context) error {
 		}
 		openBase := h.feishuMgr.openBaseURL
 		activeCli := NewOpenLarkFeishuClientWithBaseURL(cfg.Brand, cfg.AppID, secret, openBase)
-		activeCli.SetWebBaseURL(h.getPublicHubURL())
+		activeCli.SetWebBaseURL(webBase(h))
 		if cfg.BotOpenID != "" {
 			activeCli.SetBotOpenID(cfg.BotOpenID)
 		}
