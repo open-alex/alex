@@ -21,9 +21,20 @@ const (
 // contact is how a person is reached or registered: phone, ID card, mail.
 var contact = regexp.MustCompile(`\b1[3-9]\d[ -]?\d{4}[ -]?\d{4}\b|\b\d{17}[\dXx]\b|\+\d[\d -]{7,}\d\b|\b[\w.%+-]+@[\w-]+(\.[\w-]+)+`)
 
+// keylike is what looks like a key whatever was said around it: a UUID, a long
+// run of letters and digits, or what stands behind the word password. Hashes of
+// commits go with it.
+var keylike = regexp.MustCompile(`\b[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}\b|[0-9A-Za-z]{24,}(?:\.[0-9A-Za-z]{16,})?|(?i:\b(?:password|passwd|pwd) +)[!-~]{6,}`)
+
 // Mask covers keys and contact details before anybody gets to see them.
 func Mask(text string) string {
-	return contact.ReplaceAllStringFunc(protocol.Scrub(text), func(s string) string {
+	text = keylike.ReplaceAllStringFunc(protocol.Scrub(text), func(s string) string {
+		if !strings.ContainsAny(s, "0123456789") { // just a long name
+			return s
+		}
+		return "[REDACTED]"
+	})
+	return contact.ReplaceAllStringFunc(text, func(s string) string {
 		if strings.HasPrefix(s, "git@") { // the address of a repository
 			return s
 		}

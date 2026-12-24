@@ -265,18 +265,22 @@ func TestAMonthInSeconds(t *testing.T) {
 func TestKeysAndContactsNeverLeaveTheDevice(t *testing.T) {
 	for _, text := range []string{"口令是 QpLmXz81Vt2n", "密码为QpLmXz81Vt2n，别外传", "李敏的电话 13900001234", "打 139 0000 1234", "+44 20 7946 0958", "证件号 11010519491231002X", "发到 limin.qa@example.com",
 		"root 密码 QpLmXz81Vt2n", "密码就是 QpLmXz81Vt2n", "密码是：QpLmXz81Vt2n", "pwd=QpLmXz81Vt2n", "pass: QpLmXz81Vt2n", "DB_PASSWORD=QpLmXz81Vt2n", "AWS_SECRET_ACCESS_KEY=QpLmXz81Vt2nK7MDENGbPx",
-		"mysql -u root -pQpLmXz81Vt2n", "Authorization: Basic QpLmXz81Vt2nQWJjMTIz", "postgres://admin:QpLmXz81Vt2n@db.local:5432/x", "登录 limin.qa@example.com 密码QpLmXz81Vt2n"} {
+		"mysql -u root -pQpLmXz81Vt2n", "Authorization: Basic QpLmXz81Vt2nQWJjMTIz", "postgres://admin:QpLmXz81Vt2n@db.local:5432/x", "登录 limin.qa@example.com 密码QpLmXz81Vt2n",
+		"key: 9f8e7d6c5b4a39281706f5e4d3c2b1a0", "这个 key 你用 9f8e7d6c5b4a39281706f5e4d3c2b1a0", "智谱的给你 9f8e7d6c5b4a39281706f5e4d3c2b1a0.QpLmXz81Vt2nK7MD", "App ID cli_a1b2c3d4e5f6 App Secret QpLmXz81Vt2nK7MDENGbPxRfiCYab012",
+		"password QpLmXz81Vt2n", "Passwd QpLm#81z，别外传", "pwd  QpLm81", "ark-1234abcd-12ab-34cd-56ef-9f8e7d6c5b4a", "火山用这个 1234abcd-12ab-34cd-56ef-9f8e7d6c5b4a"} {
 		got := Mask(text)
 		if !strings.Contains(got, "[REDACTED]") {
 			t.Errorf("%q is handed out as it is", text)
 		}
-		for _, secret := range []string{"QpLm", "0000", "7946", "1949", "limin"} {
+		for _, secret := range []string{"QpLm", "K7MD", "9f8e", "0000", "7946", "1949", "limin"} {
 			if strings.Contains(got, secret) {
 				t.Errorf("%q still has %s", got, secret)
 			}
 		}
 	}
-	for _, text := range []string{"密码是什么格式都要说清楚", "端口 9740，超时 30000 毫秒", "时间戳 1766534400000", "git@example.com:org/repo.git 拉代码", "2026-12-20 前交"} {
+	for _, text := range []string{"密码是什么格式都要说清楚", "端口 9740，超时 30000 毫秒", "时间戳 1766534400000", "git@example.com:org/repo.git 拉代码", "2026-12-20 前交",
+		"key 要按字母排序，把 token 用量做成图表", "改 password 页面的提示，至少 8 位", "先 pwd 看一下在哪个目录", "忘记 password 之后 3 天内能找回", "回退到 1f31d312d 再试，订单号 1390000123456789",
+		"看 https://github.com/org/repo/issues/128?tab=comments#issuecomment-2231908", "打开 ~/work/shop/internal/order/split_2026_12_24_test.go 第 1390 行", "日志在 /var/log/nginx/access-2026-12-24.log.gz", "TestCheckoutKeepsTheCartAcrossDevices 挂了"} {
 		if got := Mask(text); got != text {
 			t.Errorf("%q became %q", text, got)
 		}
