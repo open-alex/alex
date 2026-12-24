@@ -228,19 +228,22 @@ const (
 	stage     = `git update-index --cacheinfo "100644,$(printf '%s\n' "$rules" | git hash-object -w --stdin),.gitattributes"; git update-index --skip-worktree .gitattributes; `
 )
 
+const commitFirst = "先在对话的目录里提交"
+
 func TestFiltersWithTheirRulesNotCheckedOut(t *testing.T) {
 	t.Parallel()
 	const outputLost = "被仓库的过滤器去掉、没存进 Git 的内容：in/a.ipynb"
 	for name, c := range map[string]struct {
 		first, own, says string
+		loose            bool // and refused before it is committed
 	}{
 		"output, and nothing else":        {first: strips + "echo '*.ipynb filter=strip' > .gitattributes; " + rulesAway, own: outputIn, says: outputLost},
-		"the code has changed too":        {first: strips + "echo '*.ipynb filter=strip' > .gitattributes; " + rulesAway, own: outputIn + "echo more >> in/a.ipynb", says: outputLost},
+		"the code has changed too":        {first: strips + "echo '*.ipynb filter=strip' > .gitattributes; " + rulesAway, own: outputIn + "echo more >> in/a.ipynb", says: outputLost, loose: true},
 		"Git has seen it":                 {first: strips + "echo '*.ipynb filter=strip' > .gitattributes; " + rulesAway, own: outputIn + "git add in/a.ipynb", says: outputLost},
-		"what the filter gives back":      {first: lfs + rulesAway, own: "test ! -e .gitattributes; printf 'a\\0c' > in/a.bin; git add in/a.bin; git commit -qm more; printf 'b\\0d' > in/b.bin"},
-		"new rules, staged only":          {first: strips + "echo '*.txt -text' > .gitattributes; " + rulesAway, own: "rules='*.ipynb filter=strip'; " + stage + outputIn, says: outputLost},
+		"what the filter gives back":      {first: lfs + rulesAway, own: "test ! -e .gitattributes; printf 'a\\0c' > in/a.bin; git add in/a.bin; git commit -qm more; printf 'b\\0d' > in/b.bin", loose: true},
+		"new rules, staged only":          {first: strips + "echo '*.txt -text' > .gitattributes; " + rulesAway, own: "rules='*.ipynb filter=strip'; " + stage + outputIn, says: outputLost, loose: true},
 		"new rules, further down":         {first: strips + "echo '*.txt -text' > .gitattributes; " + rulesAway, own: "echo '*.ipynb filter=strip' > in/.gitattributes; " + outputIn, says: outputLost},
-		"rules further down that lift it": {first: strips + "echo '*.ipynb filter=strip' > .gitattributes; " + rulesAway, own: "echo '*.ipynb -filter' > in/.gitattributes; " + outputIn},
+		"rules further down that lift it": {first: strips + "echo '*.ipynb filter=strip' > .gitattributes; " + rulesAway, own: "echo '*.ipynb -filter' > in/.gitattributes; " + outputIn, loose: true},
 		"the rules cannot be read": {first: strips + "echo '*.ipynb filter=strip' > .gitattributes; " + rulesAway,
 			own: outputIn + `rules=$(git rev-parse :.gitattributes); rm -f "$(git rev-parse --git-path objects)/$(echo $rules | cut -c1-2)/$(echo $rules | cut -c3-)"`, says: "可能还有别的，没能看全（.gitattributes 读不到，看不出过滤器去掉了什么）"},
 	} {
@@ -254,8 +257,62 @@ func TestFiltersWithTheirRulesNotCheckedOut(t *testing.T) {
 				t.Errorf("lists %q, %v", said, err)
 			}
 			res, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, "")
+			if c.loose {
+				if err == nil || !strings.Contains(err.Error(), commitFirst) {
+					t.Fatalf("%+v, %v", res, err)
+				}
+				o.own("git add --sparse -A; git commit -qm 'rules and files'")
+				res, err = MergeWorktree(t.Context(), o.WorktreeRecord, false, "")
+			}
 			if stays := c.says != ""; res.Cleaned == stays || isDir(o.WorktreePath) != stays || (err != nil || res.Problem != "") != stays {
 				t.Errorf("%+v, %v", res, err)
+			}
+		})
+	}
+}
+
+// git apply knows nothing of rules that are not checked out, whatever keeps them
+// away. A merge does.
+func TestMergeWithRulesNotCheckedOut(t *testing.T) {
+	t.Parallel()
+	const file, commit, unruled = "printf 'b\\0d' > in/b.bin; ", "git add -A; git commit -qm more; ", "rm .gitattributes a.bin b.bin; "
+	const directories = "mkdir in far; echo x > in/x; echo '*.bin filter=lfs -text' > far/.gitattributes; git add -A; git commit -qm start; git sparse-checkout set in; echo x > x; "
+	for name, c := range map[string]struct {
+		first, own, repo, file string
+		refused                bool
+	}{
+		"by a pattern":                {first: lfs + rulesAway, own: file, refused: true},
+		"by directory":                {first: lfs + unruled + directories, own: "git sparse-checkout add far; printf 'b\\0d' > far/b.bin", file: "far/b.bin", refused: true},
+		"by hand":                     {first: lfs + "mkdir in; ", own: "mkdir in; " + file, repo: "git update-index --skip-worktree .gitattributes; rm .gitattributes", refused: true},
+		"there are commits as well":   {first: lfs + rulesAway, own: "echo x > in/more; " + commit + file, refused: true},
+		"the commits bring them":      {first: lfs + unruled + rulesAway, own: "echo '*.bin filter=lfs -text' > .gitattributes; git add --sparse .gitattributes; git commit -qm rules; " + file, refused: true},
+		"they are for something else": {first: "mkdir far; echo '*.bin filter=lfs' > far/.gitattributes; " + rulesAway, own: file},
+		"nothing but commits":         {first: lfs + rulesAway, own: file + commit},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			o := newOwnDir(t, c.first)
+			o.own("set -e; " + c.own)
+			o.repo(c.repo)
+			before := look(t, o.RepoRoot)
+			res, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, "")
+			if c.refused {
+				if err == nil || !strings.Contains(err.Error(), commitFirst) || res.MergedCommit || !isDir(o.WorktreePath) {
+					t.Fatalf("%+v, %v", res, err)
+				}
+				wantOnly(t, nil, before, look(t, o.RepoRoot), nil)
+				o.own("set -e; " + commit)
+				res, err = MergeWorktree(t.Context(), o.WorktreeRecord, false, "")
+			}
+			if err != nil || !res.Cleaned {
+				t.Fatalf("%+v, %v", res, err)
+			}
+			if c.file != "" {
+				o.repo("git sparse-checkout disable")
+			}
+			got, err := os.ReadFile(filepath.Join(o.RepoRoot, cmp.Or(c.file, "in/b.bin"))) // #nosec G304 -- of the test
+			if string(got) != "b\x00d" {
+				t.Fatalf("the owner has %q, %v", got, err)
 			}
 		})
 	}
@@ -278,12 +335,12 @@ func anotherGit(t *testing.T, first string) {
 // A Git that cannot be told of rules that are not checked out does not know what is lost.
 func TestGitTooOldForRulesNotCheckedOut(t *testing.T) {
 	anotherGit(t, `case " $* " in *" --attr-source="*) echo "unknown option: --attr-source" >&2; exit 129 ;; esac`)
-	for name, c := range map[string]struct{ first, own string }{
-		"output":                     {strips + "echo '*.ipynb filter=strip' > .gitattributes; " + rulesAway, outputIn},
-		"what the filter gives back": {lfs + rulesAway, "printf 'b\\0d' > in/b.bin"},
+	const tooOld = ".gitattributes 没有检出，要 Git 2.41 以上才看得出过滤器去掉了什么"
+	for name, c := range map[string]struct{ first, own, merge string }{
+		"output":                     {strips + "echo '*.ipynb filter=strip' > .gitattributes; " + rulesAway, outputIn, tooOld},
+		"what the filter gives back": {lfs + rulesAway, "printf 'b\\0d' > in/b.bin", commitFirst},
 	} {
 		t.Run(name, func(t *testing.T) {
-			const tooOld = ".gitattributes 没有检出，要 Git 2.41 以上才看得出过滤器去掉了什么"
 			o := newOwnDir(t, c.first)
 			o.own(c.own)
 			diff := WorktreeDiff{WorktreePath: o.WorktreePath, RepoRoot: o.RepoRoot}
@@ -291,7 +348,10 @@ func TestGitTooOldForRulesNotCheckedOut(t *testing.T) {
 				t.Errorf("lists %q, %v", diff.Losses, err)
 			}
 			before := look(t, o.WorktreePath)
-			if res, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, ""); err != nil || res.Cleaned || !strings.Contains(res.Problem, tooOld) {
+			if err := CleanWorktree(t.Context(), o.WorktreeRecord, false, ""); err == nil || !strings.Contains(err.Error(), tooOld) {
+				t.Errorf("cleans up: %v", err)
+			}
+			if res, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, ""); res.Cleaned || !strings.Contains(res.Problem+said(err), c.merge) {
 				t.Errorf("%+v, %v", res, err)
 			}
 			wantOnly(t, nil, before, look(t, o.WorktreePath), nil)
