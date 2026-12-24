@@ -98,7 +98,7 @@ export function ProfilesPage() {
             </ul>
           )}
           <p className="m-0 text-[12px] leading-relaxed text-[var(--ink-3)]">
-            <Trans>你自己的 Alex 不在这里：称呼和沟通偏好在<Link href="/settings">设置</Link>里写，它的飞书机器人在<Link href="/channels">渠道</Link>里连。</Trans>
+            <Trans>你自己的 Alex 不在这里：称呼和沟通偏好在<Link className="text-[var(--working-fg)] no-underline hover:underline" href="/settings">设置</Link>里写，它的飞书机器人在<Link className="text-[var(--working-fg)] no-underline hover:underline" href="/channels">渠道</Link>里连。</Trans>
           </p>
         </div>
       </div>
