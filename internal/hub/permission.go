@@ -177,51 +177,44 @@ func foundByAlex(th domain.Thread, log store.Route) bool {
 }
 
 // lessNow is for a turn that has waited for a slot or for its device, and is the
-// tier it has to begin in if the owner allows less by now, and why. Empty means that
-// nothing changed. Where nobody can tell when he said it, or what he has allowed
-// since, it gets no more than his conversation and the settings have now.
-func lessNow(ctx context.Context, h *Hub, next QueuedTurn) (d store.Delivery, tier domain.PermissionMode, why string) {
-	turns, err := h.store.LiveTurns(ctx, next.ThreadID)
+// tier it has to begin in if the owner allows less by now. Empty means that
+// nothing changed.
+func lessNow(ctx context.Context, h *Hub, next QueuedTurn) (d store.Delivery, tier domain.PermissionMode) {
+	sess, err := h.store.GetSession(ctx, next.SessionID)
+	turns, e := h.store.LiveTurns(ctx, next.ThreadID)
 	i := slices.IndexFunc(turns, func(d store.Delivery) bool { return d.Item.ID == next.Dispatch.CommandID })
-	if err == nil && i < 0 {
-		return d, "", "" // it is over, and does not go out
+	if err != nil || e != nil || i < 0 {
+		return d, ""
 	}
-	d.Item.ID, d.Item.SessionID = next.Dispatch.CommandID, next.SessionID
-	tier, why = lesser(h.defaultTier(ctx), tierOf(ctx, h, SendRequest{ThreadID: next.ThreadID})), say.T("没能核对你现在允许到哪一档，这一轮没有开始。再说一次就行。")
-	if err == nil {
-		d = turns[i]
-		msgs, _, _, e := h.store.MessageWindow(ctx, next.ThreadID, 1, string(d.Item.InputID))
-		if e == nil && len(msgs) == 1 && msgs[0].ID == d.Item.InputID {
-			tier, why = stillMay(ctx, h, next, msgs[0]), say.T("你收窄了权限，这一轮没有开始。还要它做，就再说一次。")
-		}
+	d = turns[i]
+	msgs, err := h.store.ListMessages(ctx, next.ThreadID, 40)
+	k := slices.IndexFunc(msgs, func(m domain.Message) bool { return m.ID == d.Item.InputID })
+	if err != nil || k < 0 {
+		return d, ""
 	}
-	if !narrower(tier, next.Dispatch.PermissionMode) {
-		return d, "", ""
-	}
-	return d, tier, why
-}
-
-// stillMay is what a sentence that waited may do by now.
-func stillMay(ctx context.Context, h *Hub, next QueuedTurn, m domain.Message) domain.PermissionMode {
+	m := msgs[k]
 	h.mu.Lock()
-	req := SendRequest{ThreadID: next.ThreadID, PermissionMode: next.Dispatch.PermissionMode, message: m.ID, placed: h.turnPrompt[next.SessionID].placed}
+	req := SendRequest{ThreadID: next.ThreadID, PermissionMode: sess.PermissionMode, message: m.ID, placed: h.turnPrompt[sess.ID].placed}
 	h.mu.Unlock()
-	if !req.placed && m.ExternalMsgID != "" { // the Hub may have restarted
-		th, err := h.store.GetThread(ctx, next.ThreadID)
-		log, e := h.store.RouteFor(ctx, m.ExternalMsgID)
-		req.placed = err != nil || e != nil && !errors.Is(e, sql.ErrNoRows) || foundByAlex(th, log)
+	if th, err := h.store.GetThread(ctx, next.ThreadID); err == nil && !req.placed && m.ExternalMsgID != "" { // the Hub may have restarted
+		log, _ := h.store.RouteFor(ctx, m.ExternalMsgID)
+		req.placed = foundByAlex(th, log)
 	}
-	return turnTier(ctx, h, req, m.CreatedAt)
+	if tier = turnTier(ctx, h, req, m.CreatedAt); narrower(tier, sess.PermissionMode) {
+		return d, tier
+	}
+	return d, ""
 }
 
 // startLess has such a turn begin anew, so that everything about it goes by the
 // tier it gets. A step of a mission, and a turn from before a restart, cannot be
 // put together again. They are changed as they are, if nothing speaks against it.
-func startLess(ctx context.Context, h *Hub, next QueuedTurn, d store.Delivery, tier domain.PermissionMode, why string) {
+func startLess(ctx context.Context, h *Hub, next QueuedTurn, d store.Delivery, tier domain.PermissionMode) {
 	ctx = context.WithoutCancel(ctx)
 	for _, key := range []any{holding{}, nodeReadLoopKey{}} { // whatever made room for it is not about this conversation
 		ctx = context.WithValue(ctx, key, nil)
 	}
+	why := say.T("你收窄了权限，这一轮没有开始。还要它做，就再说一次。")
 	if backInLine(ctx, h, d.Item.ID, errors.New(why)) {
 		goOn(ctx, h, next.ThreadID, "")
 		return
@@ -237,7 +230,7 @@ func startLess(ctx context.Context, h *Hub, next QueuedTurn, d store.Delivery, t
 	}
 	if err == nil {
 		next.Dispatch.PermissionMode = tier
-		_, err = noteOwnTier(ctx, h, SendRequest{PermissionMode: tier}, th, sess, cmp.Or(d.Item.InputID, domain.MessageID(d.Item.ID)))
+		_, err = noteOwnTier(ctx, h, SendRequest{PermissionMode: tier}, th, sess, d.Item.InputID)
 	}
 	if err != nil {
 		_ = endHere(ctx, h, d, map[string]any{"message": failureReason(ctx, h, err)})

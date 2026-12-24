@@ -1,7 +1,6 @@
 package hub
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -167,7 +166,6 @@ func (h *Hub) acceptChange(ctx context.Context, th domain.Thread, sess domain.Se
 	if c.Changed = least(c.Changed, sess.PermissionMode); !repair && workUnderCheck(c) == nil {
 		c.Changed = sess.PermissionMode
 	}
-	c.Permission = cmp.Or(c.Permission, sess.PermissionMode)
 	c.Phase = "checking"
 	c.Rechecks = 0
 	c.Detail = say.T("正在独立检查候选改动")

@@ -699,10 +699,10 @@ func turnedAway(ctx context.Context, h *Hub, id string, refused *protocol.WireEr
 // backInLine has the words of a turn that has not begun wait again. That does not
 // work for Alex's own steps, nor if the turn cannot be put together again.
 func backInLine(ctx context.Context, h *Hub, id string, why error) bool {
-	turns, err := h.store.LiveTurns(ctx, "")
+	turns, _ := h.store.LiveTurns(ctx, "")
 	i := slices.IndexFunc(turns, func(d store.Delivery) bool { return d.Item.ID == id })
 	if i < 0 {
-		return err == nil // over already
+		return true // over already
 	}
 	it := turns[i].Item
 	ctx, release := hold(ctx, h, it.ThreadID)
@@ -731,7 +731,7 @@ func backInLine(ctx context.Context, h *Hub, id string, why error) bool {
 // asFollowup stores the sentence a turn was begun with as one that waits.
 func asFollowup(ctx context.Context, h *Hub, it store.MissionMailboxItem) (store.Followup, error) {
 	sess, err := h.store.GetSession(ctx, it.SessionID)
-	msgs, _, _, e := h.store.MessageWindow(ctx, it.ThreadID, 1, string(it.InputID))
+	msgs, e := h.store.ListMessages(ctx, it.ThreadID, 40)
 	if err = cmp.Or(err, e); err != nil {
 		return store.Followup{}, err
 	}

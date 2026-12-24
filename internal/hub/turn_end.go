@@ -312,8 +312,8 @@ func (h *Hub) dispatchPromoted(ctx context.Context, next QueuedTurn) {
 		resumeTurn(ctx, h, next)
 		return
 	}
-	if d, tier, why := lessNow(ctx, h, next); tier != "" {
-		go startLess(ctx, h, next, d, tier, why)
+	if d, tier := lessNow(ctx, h, next); tier != "" {
+		go startLess(ctx, h, next, d, tier)
 		return
 	}
 	h.sendPromoted(ctx, next)

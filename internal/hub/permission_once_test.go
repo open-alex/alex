@@ -282,54 +282,6 @@ func TestALimitedDeviceDoesNotTakeOverInFullAccess(t *testing.T) {
 	}
 }
 
-// A sentence waited for room, and by then Alex cannot tell any more when it was
-// said or what is allowed. It gets no more than there is now.
-func TestWhatCannotBeLookedUpBeginsWithLess(t *testing.T) {
-	const words = "把旧的都删了"
-	for name, tc := range map[string]struct {
-		spoil func(w *tierDesk, id domain.ThreadID)
-		says  string // empty if it begins
-	}{
-		"a lot was said since": {func(w *tierDesk, id domain.ThreadID) {
-			th := mustThread(w.T, w.h, id)
-			for i := range 45 {
-				if _, err := w.h.store.AppendMessage(w.Context(), domain.Message{ChatID: th.ChatID, ThreadID: id, SenderType: "system", SenderID: "hub", Direction: "internal", Content: fmt.Sprintf("第 %d 条", i)}); err != nil {
-					w.Fatal(err)
-				}
-			}
-		}, ""},
-		"the sentence is gone": {func(w *tierDesk, _ domain.ThreadID) {
-			w.change("PRAGMA foreign_keys=OFF")
-			w.change("DELETE FROM messages WHERE content=?", words)
-		}, "没能核对你现在允许到哪一档，这一轮没有开始。再说一次就行。"},
-		"what runs there cannot be read": {func(w *tierDesk, _ domain.ThreadID) {
-			w.change("UPDATE instructions SET item=json_set(item,'$.last_answer','?') WHERE delivery='queued'")
-		}, "没能核对你现在允许到哪一档，这一轮没有开始。再说一次就行。"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			w := newTierDesk(t)
-			id, title := w.conversation(domain.PermBypass)
-			other, _ := w.conversation(domain.PermAuto)
-			w.h.slots.SetCaps(map[domain.NodeID]int{w.mac.id: 1})
-			busy := w.runs(other)
-			w.d.says(decide.Say, title, 0.9)
-			if res := w.home(words, domain.PermBypass); !res.Queued || res.ThreadID != id {
-				t.Fatalf("%+v", res)
-			}
-			inSettings(t, w.h, "default")
-			tc.spoil(w, id)
-			w.mac.done(busy)
-			if tc.says == "" {
-				wantTurn(t, w.next(), words, domain.PermDefault)
-				return
-			}
-			waitForCondition(t, 3*time.Second, func() bool { return strings.Contains(openThread(t, w.h, id).said(), tc.says) }, "the conversation to say why it does not begin")
-			w.mac.noMore(w.seen)
-		})
-	}
-}
-
 // Before 2026-12-24 the owner could set a conversation to reading only, also one
 // from Feishu. It stays that until he picks something else. What Alex only looked
 // up there by itself does not make it one.

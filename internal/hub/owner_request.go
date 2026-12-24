@@ -371,22 +371,14 @@ func (c *ownerCall) goal(ctx context.Context) (store.OwnerRequest, error) {
 	return store.OwnerRequest{Mission: mid, Receipt: say.T("已接手目标「%s」。完成标准是：%s。进度记在%s，可以在那里修改或归档。", inFull(goal), inFull(strings.Join(milestones, say.T("；"))), missionLink(mid))}, nil
 }
 
-// setIn keeps the tier a goal was set in, or told once more to go on with. What
-// Alex does for it by itself has no more than that, see stepTier. What was only
-// there for a reminder has no goal from before.
+// setIn keeps the least tier a goal was set in, or told once more to go on with.
+// What Alex does for it by itself has no more than that, see stepTier.
 func (c *ownerCall) setIn(ctx context.Context, mid domain.MissionID) error {
 	control, err := c.h.store.Control(ctx, mid)
 	if err != nil {
 		return err
 	}
-	tier := least(control.Permission, c.sess.PermissionMode)
-	if control.PutOff {
-		tier = c.sess.PermissionMode
-	}
-	if control.Permission == tier {
-		return nil
-	}
-	control.Permission = tier
+	control.Permission = least(control.Permission, c.sess.PermissionMode)
 	_, err = c.h.store.ChangeControl(ctx, mid, store.ControlChange{State: control, Now: c.h.now()})
 	return err
 }

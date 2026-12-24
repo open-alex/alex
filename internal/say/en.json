@@ -971,7 +971,6 @@
   "没绑定你的飞书账号": "Your Feishu account is not bound",
   "没能交给设备执行": "It could not be handed to the device",
   "没能存下来，可能是文件太大或磁盘满了": "it could not be stored. The file may be too large or the disk full",
-  "没能核对你现在允许到哪一档，这一轮没有开始。再说一次就行。": "Alex could not check how much you allow now, so this turn did not begin. Just say it again.",
   "没能连上飞书": "Feishu could not be reached",
   "没认出你引用的是哪件事，这句还没发出去。点一下它该去哪：": "Couldn’t tell what you quoted, so this hasn’t been sent. Tap where it should go:",
   "没读到你的全局指令，请到网页设置里看一眼（%w）": "Your global instructions could not be read. Have a look in the settings on the web page (%w)",

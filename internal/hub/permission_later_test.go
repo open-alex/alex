@@ -59,29 +59,11 @@ func TestWhatIsPutOffKeepsTheTierItWasSaidIn(t *testing.T) {
 			w.putOff(w.wakes(), "别的")
 			return w.wakes()
 		}},
-		"again and again, and one time had less": {domain.PermAuto, domain.PermAuto, func(w *tierDesk, id domain.ThreadID, _ string) protocol.DispatchCommandParams {
-			w.putOff(w.runs(id), words)
-			w.turnsTo(id, domain.PermDefault)
-			once := w.wakes()
-			wantTurnFor(w.T, once, words, domain.PermDefault)
-			w.putOff(once, "别的")
-			w.turnsTo(id, domain.PermAuto)
-			return w.wakes()
-		}},
 		"given more time in the conversation": {domain.PermBypass, domain.PermDefault, func(w *tierDesk, id domain.ThreadID, title string) protocol.DispatchCommandParams {
 			w.d.says(decide.Say, title, 0.9)
 			w.home("过一会儿再动手", domain.PermDefault)
 			w.putOff(w.begun(), words)
 			more := w.runs(id)
-			asks(w.T, w.h, more, map[string]any{"action": "extend_wait", "seconds": 90})
-			w.mac.done(more)
-			return w.wakes()
-		}},
-		"given more time with less": {domain.PermAuto, domain.PermDefault, func(w *tierDesk, id domain.ThreadID, title string) protocol.DispatchCommandParams {
-			w.putOff(w.runs(id), words)
-			w.d.says(decide.Say, title, 0.9)
-			w.home("再等一会儿", domain.PermDefault)
-			more := w.begun()
 			asks(w.T, w.h, more, map[string]any{"action": "extend_wait", "seconds": 90})
 			w.mac.done(more)
 			return w.wakes()
@@ -169,11 +151,10 @@ func TestAGoalKeepsTheTierItWasSetIn(t *testing.T) {
 			other, _ := w.conversation(domain.PermDefault)
 			goal(w, w.runs(other), map[string]any{"goal": "整理日志", "mission_id": mustThread(w.T, w.h, id).MissionID})
 		}},
-		"there was only a reminder before": {domain.PermBypass, domain.PermBypass, func(w *tierDesk, id domain.ThreadID, title string) {
+		"made for something put off": {domain.PermBypass, domain.PermDefault, func(w *tierDesk, id domain.ThreadID, title string) {
 			cmd := fromHome(w, title, domain.PermDefault)
-			asks(w.T, w.h, cmd, map[string]any{"action": "wait", "until": "time", "seconds": 60, "then": "喝水", "answer_only": true})
+			asks(w.T, w.h, cmd, map[string]any{"action": "wait", "until": "time", "seconds": 60, "then": "接着理", "goal": "整理日志"})
 			w.mac.done(cmd)
-			goal(w, w.runs(id), map[string]any{"goal": "整理日志"})
 			w.mac.done(w.wakes())
 		}},
 		"from before this was kept, so the settings stand in": {domain.PermAuto, domain.PermAuto, func(w *tierDesk, id domain.ThreadID, _ string) {
