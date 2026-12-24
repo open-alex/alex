@@ -482,6 +482,20 @@ func TestAReminderCanBecomeWork(t *testing.T) {
 	}
 }
 
+// He writes on the page of the matter instead of waiting. What he asked for there
+// is still his to look at, it does not go away as a reminder that has been said.
+func TestAnInstructionInsteadOfAReminder(t *testing.T) {
+	k := newTimer(t)
+	k.remindMe("两分钟后提醒我给猫喂药", "给猫喂药")
+	mid := mustThread(t, k.h, k.tid).MissionID
+	k.call("POST", "/api/v1/missions/"+string(mid)+"/instruct", map[string]any{"instruction": "别等了，现在就写一份照顾猫的清单"})
+	k.does(k.due(), "写好了", nil)
+	k.h.tickControls(t.Context())
+	if lane, item := k.board(mid); lane != "等你" {
+		t.Errorf("filed under %q: %+v", lane, item)
+	}
+}
+
 // What he wants to be told belongs to no project, and what tells him has no use
 // for the tools that act on his accounts.
 func TestAReminderIsNoWorkOnAProject(t *testing.T) {
