@@ -9,7 +9,8 @@ import (
 )
 
 // Claude answers while a command runs in the background, and speaks again once
-// that is done. What it said first is an answer too.
+// that is done. What it said first is an answer too. The Hub knows what was read of
+// them and shows the same only once.
 func TestClaudeKeepsEveryAnswerOfATurn(t *testing.T) {
 	const first, limit = "手册改好了：第一章重写，第二章补了表。测试在后台跑。", "You have hit your limit"
 	says := func(text string) string {
@@ -24,8 +25,8 @@ exit 1
 	for _, c := range []struct{ name, script, answer, last, end string }{
 		{"one answer", says(first), first, first, "completed"},
 		{"a line about the tests follows", says(first) + says("测试过了。"), first + "\n\n测试过了。", "测试过了。", "completed"},
-		{"the same again", says(first) + says(first), first, first, "completed"},
-		{"the whole again, with more", says(first) + says(first+"都过了。"), first + "都过了。", first + "都过了。", "completed"},
+		{"the same again", says(first) + says(first), first + "\n\n" + first, first, "completed"},
+		{"the whole again, with more", says(first) + says(first+"都过了。"), first + "\n\n" + first + "都过了。", first + "都过了。", "completed"},
 		{"an end without the words", says(first) + strings.Replace(says("测试过了。"), `"result":"测试过了。"`, `"result":""`, 1), first + "\n\n测试过了。", "测试过了。", "completed"},
 		{"the limit is reached afterwards", says(first) + fails, first, first, "error"},
 		{"the limit is reached at once", fails, "", "", "error"},
@@ -83,8 +84,9 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"手册改�
 			startTurn(t, t.Context(), a, "")
 			waitWriting(t, file)
 			stop(t, a)
-			if reply, end := turnEnd(t, a); reply != "手册改好了。" || end.Kind != c[1] {
-				t.Errorf("answered %q and ended with %s, want %s", reply, end.Kind, c[1])
+			want := strings.TrimSpace(strings.Repeat("手册改好了。\n\n", strings.Count(c[0], `"result":`)))
+			if reply, end := turnEnd(t, a); reply != want || end.Kind != c[1] {
+				t.Errorf("answered %q and ended with %s, want %q and %s", reply, end.Kind, want, c[1])
 			}
 		})
 	}

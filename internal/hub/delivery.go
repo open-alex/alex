@@ -141,7 +141,7 @@ func (h *Hub) restoreObservation(ctx context.Context, d store.Delivery, th domai
 // not decide that a node or a model died just because the Hub restarted.
 func (h *Hub) prepareDeliveries(ctx context.Context) (map[string]bool, error) {
 	h.slots.SetCaps(deviceTurns(ctx, h))
-	keepLeftDrafts(ctx, h, "")
+	keepLeftDrafts(ctx, h, "", nil)
 	deliveries, err := h.store.OpenDeliveries(ctx)
 	if err != nil {
 		return nil, err

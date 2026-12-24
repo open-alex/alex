@@ -154,7 +154,7 @@ func New(st *store.Store, vault *store.Vault, cfg Config) *Hub {
 		reconcileStops(ctx, h, nodeID, activeIDs)
 		h.reconcileDeliveries(ctx, nodeID, activeIDs)
 		_, _ = h.ReconcileOrphanSessions(ctx, nodeID, activeIDs, defaultOrphanGraceAge)
-		keepLeftDrafts(ctx, h, nodeID)
+		keepLeftDrafts(ctx, h, nodeID, activeIDs)
 		resendDecisions(ctx, h, nodeID, activeIDs)
 		startQueued(ctx, h, nodeID)
 		go sendWaiting(context.WithoutCancel(ctx), h)
@@ -1150,7 +1150,7 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 		if p.Status == "" {
 			p.Status = "running"
 		}
-		tr, err := h.startTool(ctx, domain.ToolRun{
+		tr, err := h.store.StartStep(ctx, domain.ToolRun{
 			ID:           p.ID,
 			SessionID:    sess.ID,
 			ThreadID:     th.ID,

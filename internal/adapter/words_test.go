@@ -61,6 +61,7 @@ func TestWhatIsSaidStaysApart(t *testing.T) {
 		{"Claude 的帮手说的话不是回答", "cc", []string{
 			line(claudeText, "m1"), line(claudeWords, "帮手去查了，"),
 			`{"type":"assistant","parent_tool_use_id":"tool-1","message":{"id":"h1","content":[{"type":"text","text":"帮手的报告"}]}}`,
+			`{"type":"stream_event","parent_tool_use_id":"tool-1","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"帮手边写边报"}}}`,
 			line(claudeWords, "稍等。"), line(claudeWhole, "m1", "帮手去查了，稍等。"),
 			`{"type":"assistant","parent_tool_use_id":"tool-1","message":{"id":"h2","content":[{"type":"text","text":"帮手又说"}]}}`,
 			`{"type":"result","subtype":"success","result":"帮手去查了，稍等。"}`,
@@ -81,7 +82,7 @@ func TestWhatIsSaidStaysApart(t *testing.T) {
 		{"agy 说一句，想一想，再回答，然后没说原因就断了", "agy", []string{
 			line(agyWords, "我按朝代"), line(agyWords, "来讲。"), `{"event":"step_update","step_update":{"step_type":"thinking"}}`, line(agyWords, "南京古称"),
 			`{"event":"result","result":{"status":"ERROR","response":"我按朝代来讲。南京古称"}}`,
-		}, "我按朝代来讲。¶南京古称 error=protocol_error:agy ended the turn without a reason"},
+		}, "我按朝代来讲。¶南京古称 error=protocol_error:agy 没说原因就结束了"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "reply.ndjson")
@@ -104,6 +105,23 @@ func TestWhatIsSaidStaysApart(t *testing.T) {
 				t.Errorf("heard\n%s\nwant\n%s", got, c.want)
 			}
 		})
+	}
+}
+
+// agy names as its answer all that it said, run together. Its sentences stay apart.
+func TestAgyAnswersInParagraphs(t *testing.T) {
+	const words, step = `{"event":"step_update","step_update":{"step_type":"agent_response","text_delta":"%s"}}` + "\n", `{"event":"step_update","step_update":{"step_type":"thinking"}}` + "\n"
+	for answer, want := range map[string]string{"先看目录。再看文件。有三个。": "先看目录。\n\n再看文件。\n\n有三个。", "有三个。": "有三个。"} {
+		path := filepath.Join(t.TempDir(), "reply.ndjson")
+		raw := fmt.Sprintf(words+step+words+step+words+`{"event":"result","result":{"status":"SUCCESS","response":"%s"}}`+"\n", "先看目录。", "再看文件。", "有三个。", answer)
+		if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		a := NewAgyAdapter(writeReplayScript(t, path), "")
+		startTurn(t, t.Context(), a, "")
+		if got, end := turnEnd(t, a); got != want || end.Kind != "completed" {
+			t.Errorf("answered %q and ended with %s, want %q", got, end.Kind, want)
+		}
 	}
 }
 

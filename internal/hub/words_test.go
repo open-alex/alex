@@ -469,7 +469,7 @@ func TestFeishuGoesOnWithTheHalfAfterARestart(t *testing.T) {
 			shows("第二章")
 			// It may hear again of what was said while it was being taken up.
 			msgs, _ := h.store.ListMessages(t.Context(), cmd.ThreadID, 1)
-			h.feishuLive.OnAssistantMessage(cmd.SessionID, msgs[0].ID, msgs[0].Content)
+			h.feishuLive.OnAssistantMessage(cmd.SessionID, msgs[0].ID, msgs[0].Content, "")
 			d, _ := h.store.OpenDraft(t.Context(), cmd.ThreadID, cmd.SessionID)
 			h.feishuLive.OnAssistantDelta(cmd.SessionID, d.ID, d.Revision, d.Text)
 			mac.says(cmd, "2", "讲交接。")
