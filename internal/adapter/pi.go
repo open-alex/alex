@@ -165,7 +165,7 @@ func (p *PiAdapter) execTurn(ctx context.Context, r *process, req protocol.Adapt
 	var finalText string
 	var spoken numbering
 	var message int
-	var gotDone bool
+	var gotDone, waits bool // waits for the model, which is being asked again
 	var failedClass domain.ErrorClass
 	var failedMsg string
 
@@ -185,6 +185,12 @@ func (p *PiAdapter) execTurn(ctx context.Context, r *process, req protocol.Adapt
 			ev.ToolOutput = redactSecret(ev.ToolOutput, secretToRedact)
 			ev.ToolTarget = redactSecret(ev.ToolTarget, secretToRedact)
 			switch ev.Kind {
+			case "activity": // asked again, so what went wrong is not the end
+				failedClass, failedMsg = "", ""
+				if ev.Text == "0" && !waits {
+					continue
+				}
+				waits = ev.Text != "0"
 			case "delta":
 				streamed.WriteString(ev.Text)
 				ev.Part = spoken.of(fmt.Sprint(message, ev.Part))
@@ -250,6 +256,8 @@ func ParsePiStreamLine(sid domain.SessionID, model, line string) (ev *protocol.A
 				return &protocol.AdapterEvent{SessionID: sid, Kind: "delta", Text: txt, Part: fmt.Sprint(int64FromAny(evt["contentIndex"]))}, false, false, "", ""
 			}
 		}
+		heard := retrying(sid, 0)
+		return &heard, false, false, "", ""
 	case "message_end":
 		msg, _ := raw["message"].(map[string]any)
 		if msg["role"] != "assistant" {
@@ -285,6 +293,9 @@ func ParsePiStreamLine(sid domain.SessionID, model, line string) (ev *protocol.A
 			event.CostUSD, _ = cost["total"].(float64)
 		}
 		return event, false, false, "", ""
+	case "auto_retry_start":
+		retry := retrying(sid, int64FromAny(raw["attempt"]))
+		return &retry, false, false, "", ""
 	case "init", "session":
 		cliID, _ := raw["session_id"].(string)
 		if typ == "session" {

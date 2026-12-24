@@ -6,9 +6,9 @@ import { OwnerNotice } from "@/components/OwnerNotice";
 import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
 import { useMutation, useMutationState, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUp, CheckCircle2, Compass, Monitor, ServerOff, Stamp, Target, X } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Link, useLocation } from "wouter";
-import { api, type PermissionMode, type SendChatResult } from "@/api/client";
+import { api, normalizePermissionMode, type PermissionMode, type SendChatResult } from "@/api/client";
 import { Badge } from "@/components/affect/badge-clean";
 import { Button } from "@/components/affect/button-clean";
 import { Card, CardContent, CardHeader } from "@/components/affect/card-clean";
@@ -23,10 +23,13 @@ import { BudgetNotice } from "@/components/BudgetNotice";
 import { Reading } from "@/components/Unread";
 import { RouteQuestions } from "@/components/RouteQuestions";
 import { routedBy } from "@/lib/routes";
+import { useChoice, type Offer } from "@/lib/choice";
 import { deviceBack, Going, SendHint, sendDraft, sendOnEnter, takeBack, TakenBack, tierToSend, useTextDraft } from "@/lib/composer";
+import { useAttachments } from "@/lib/attachments";
 import { useFailure } from "@/lib/useFailure";
+import { PendingAttachmentChips, type PendingAttachment } from "@/components/chat/MediaAttachments";
 import { NodeState } from "@/components/nodes/NodeVersion";
-import { EMPTY_OVERRIDE, hasComposerOverride, TierComposerBar, type ComposerOverride } from "@/components/TierComposerBar";
+import { EMPTY_OVERRIDE, hasComposerOverride, TierComposerBar } from "@/components/TierComposerBar";
 
 function threadStatusMeta(activity: Activity): {
   label: string;
@@ -50,14 +53,17 @@ function threadStatusMeta(activity: Activity): {
 
 const SENDING = { mutationKey: ["send", "home"] };
 
+type Sent = { said: string; files: PendingAttachment[] };
+const called = ({ said, files }: Sent) => said.trim() || files.map((it) => it.file.name).join("、");
+
 export function OverviewPage() {
   const qc = useQueryClient();
   const [, navigate] = useLocation();
   const [prompt, setPrompt] = useTextDraft("home");
-  const [autoRoute, setAutoRoute] = useState(true);
-  const [selectedTierId, setSelectedTierId] = useState("");
-  const [override, setOverride] = useState<ComposerOverride>(EMPTY_OVERRIDE);
-  const [permissionMode, setPermissionMode] = useState<PermissionMode>("default");
+  const files = useAttachments("home");
+  const { choice, choose, override } = useChoice("home");
+  const autoRoute = !choice.direct;
+  const permissionMode = normalizePermissionMode(choice.permission);
   const [bypassDismissed, setBypassDismissed] = useState(false);
   const [lastRoute, setLastRoute] = useState<{ res: Partial<SendChatResult>; said: string } | null>(null);
   const [sendErr, setSendErr] = useFailure();
@@ -70,7 +76,7 @@ export function OverviewPage() {
   }, [lastRoute]);
 
   const handlePermissionChange = (next: PermissionMode) => {
-    setPermissionMode(next);
+    choose({ permission: next });
     setBypassDismissed(false);
   };
 
@@ -85,11 +91,7 @@ export function OverviewPage() {
   const feishuStQ = useQuery({ queryKey: ["feishuStatus"], queryFn: api.feishuStatus });
 
   const tiers = tiersQ.data?.tiers ?? [];
-  useEffect(() => {
-    if (selectedTierId || tiers.length === 0) return;
-    const def = tiers.find((t) => t.is_default) ?? tiers[0];
-    if (def) setSelectedTierId(def.id);
-  }, [tiers, selectedTierId]);
+  const selectedTierId = choice.tier || (tiers.find((t) => t.is_default) ?? tiers[0])?.id || "";
 
   const resolveMut = useMutation({
     mutationFn: ({ id, approved }: { id: string; approved: boolean }) => api.resolveApproval(id, approved),
@@ -100,45 +102,49 @@ export function OverviewPage() {
     },
   });
 
-  const follow = (res: SendChatResult) => {
-    if (!["status_reply", "stopped"].includes(res.route_action ?? "") && res.thread_id) navigate(`/c/${res.thread_id}`);
+  const follow = (res: SendChatResult, said = "") => {
+    const offer: Offer | null = res.offer_harness ? { harness: res.offer_harness, said } : null;
+    if (!["status_reply", "stopped"].includes(res.route_action ?? "") && res.thread_id) navigate(`/c/${res.thread_id}`, { state: { offer } });
   };
 
   const sendMut = useMutation({
     ...SENDING,
-    onMutate: () => prompt,
+    onMutate: (): Sent => ({ said: prompt, files: files.items }),
     mutationFn: () => {
       const overridden = hasComposerOverride(override);
       const tier = tierToSend(qc, selectedTierId);
       const payload = {
-        prompt: prompt.trim(),
+        prompt: prompt.trim() || t`请查看附件内容并给出分析。`,
+        asset_ids: files.assetIds.length ? files.assetIds : undefined,
         node: overridden && override.node ? override.node : undefined,
         harness: overridden && override.harness ? override.harness : undefined,
         model: overridden && override.model ? override.model : undefined,
         effort: overridden && override.effort ? override.effort : undefined,
         permission_mode: permissionMode,
       };
-      return sendDraft("home", [], async (external_msg_id) => (autoRoute ? api.intakeSend : api.sendChat)({ ...payload, tier: await tier, external_msg_id }), ({ thread_id }) => {
+      return sendDraft("home", files.assetIds, async (external_msg_id) => (autoRoute ? api.intakeSend : api.sendChat)({ ...payload, tier: await tier, external_msg_id }), ({ thread_id }) => {
         // 断开后又写的接在拿回来的那句下面，要留着。
         setPrompt((current) => (current === prompt ? "" : current.startsWith(prompt + "\n") ? current.slice(prompt.length + 1) : current));
+        files.remove(files.items);
         setSendErr(null);
-        setLastRoute(thread_id ? { res: { thread_id, status_text: t`刚才断开了一会儿，这句已经送到。` }, said: prompt } : null);
+        setLastRoute(thread_id ? { res: { thread_id, status_text: t`刚才断开了一会儿，这句已经送到。` }, said: called({ said: prompt, files: files.items }) } : null);
         void qc.invalidateQueries();
       }, Promise.all([tier, deviceBack(qc, "home")]));
     },
     onSuccess: (res, _, sent) => {
-      setPrompt((current) => (current === sent ? "" : current));
+      setPrompt((current) => (current === sent.said ? "" : current));
+      files.remove(sent.files);
       setSendErr(null);
-      setOverride(EMPTY_OVERRIDE);
-      setLastRoute(res.asking ? null : { res, said: sent });
+      choose({ ...EMPTY_OVERRIDE, tier: "", permission: "", direct: false });
+      setLastRoute(res.asking ? null : { res, said: called(sent) });
       void qc.invalidateQueries({ queryKey: ["routeQuestions"] });
       void qc.invalidateQueries({ queryKey: ["threads"] });
       void qc.invalidateQueries({ queryKey: ["status"] });
-      follow(res);
+      follow(res, sent.said);
     },
     onError: (e: Error, _, sent) => {
       setSendErr(e instanceof TakenBack ? null : e);
-      if (sent) setPrompt((current) => (current === sent ? sent : [sent, current].filter(Boolean).join("\n")));
+      if (sent) setPrompt((current) => (current === sent.said ? current : [sent.said, current].filter(Boolean).join("\n")));
     },
   });
 
@@ -153,10 +159,10 @@ export function OverviewPage() {
   const slotCap = st?.slot_status.slot_cap ?? 2;
   const nodesOnline = st?.nodes_online ?? 0;
   const noOnlineNodes = !!st && nodesOnline === 0;
-  // 发出去还没着落的那句。它已经不在输入框里了，没发成才回去。
-  const [going] = useMutationState({ filters: { ...SENDING, status: "pending" }, select: (m) => m.state.context as string });
+  // 发出去还没着落的那句和附件。它们已经不在输入框里了，没发成才回去。
+  const [going] = useMutationState({ filters: { ...SENDING, status: "pending" }, select: (m) => m.state.context as Sent });
   const sending = going !== undefined;
-  const canSend = !!prompt.trim() && !sending;
+  const canSend = (!!prompt.trim() || files.assetIds.length > 0) && files.ready && !sending;
   // 连按两下时，第二下赶在页面重画之前，canSend 还是旧的，所以发的那一刻再查一次。
   const send = () => {
     if (canSend && !qc.isMutating(SENDING)) sendMut.mutate();
@@ -504,7 +510,7 @@ export function OverviewPage() {
               onDismiss={() => setBypassDismissed(true)}
             />
           )}
-          {going && <Going words={going} waiting={noOnlineNodes} doing={autoRoute ? t`在想这句放哪儿` : t`正在交出去`} onTakeBack={() => takeBack("home")} />}
+          {going && <Going words={called(going)} waiting={noOnlineNodes} doing={autoRoute ? t`在想这句放哪儿` : t`正在交出去`} onTakeBack={() => takeBack("home")} />}
           <div
             className={`rounded-xl border bg-[var(--card)] p-2.5 max-md:p-2 ${
               permissionMode === "bypass"
@@ -512,9 +518,11 @@ export function OverviewPage() {
                 : "border-[var(--border-strong)]"
             }`}
           >
+          <PendingAttachmentChips items={files.items.filter((it) => !going?.files.includes(it))} onRemove={(it) => files.remove([it])} />
           <TextArea
-            value={prompt === going ? "" : prompt}
+            value={prompt === going?.said ? "" : prompt}
             onChange={(e) => setPrompt(e.target.value)}
+            onPaste={files.onPaste}
             placeholder={
               noOnlineNodes
                 ? t`设备没连上，话照样写，连上就发…`
@@ -531,7 +539,7 @@ export function OverviewPage() {
               <button
                 type="button"
                 data-auto-route-toggle
-                onClick={() => setAutoRoute((v) => !v)}
+                onClick={() => choose({ direct: autoRoute })}
                 className={`inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border px-2 text-[12px] font-medium whitespace-nowrap transition-colors ${
                   autoRoute
                     ? "border-[var(--working)]/40 bg-[var(--working-soft)] text-[var(--working-fg)]"
@@ -554,9 +562,9 @@ export function OverviewPage() {
                 tiers={tiers}
                 nodes={nodes}
                 selectedTierId={selectedTierId}
-                onTierChange={setSelectedTierId}
+                onTierChange={(tier) => choose({ tier })}
                 override={override}
-                onOverrideChange={setOverride}
+                onOverrideChange={choose}
                 popoverSide="top"
               />
             </div>

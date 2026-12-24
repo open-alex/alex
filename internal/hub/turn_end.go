@@ -70,6 +70,9 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 		_ = json.Unmarshal(ev.Payload, &p)
 		missionErrMsg, class = p.Message, domain.ErrorClass(p.ErrorClass)
 		h.circuit.RecordFailure(sess.NodeID, sess.Harness, class, p.Message)
+		if class == domain.ErrModel {
+			noteModel(ctx, h, sess, true)
+		}
 		h.bus.Publish("node.updated", map[string]any{"node_id": sess.NodeID})
 		if class == domain.ErrRateLimit || class == domain.ErrQuotaExhaust {
 			st = domain.SessionPausedQuota
@@ -100,6 +103,7 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 		}
 		h.mu.Unlock()
 	default:
+		noteModel(ctx, h, sess, false)
 		if h.circuit.RecordSuccess(sess.NodeID, sess.Harness) {
 			h.bus.Publish("node.updated", map[string]any{"node_id": sess.NodeID})
 		}
@@ -127,6 +131,9 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 	h.mu.Unlock()
 	if st == domain.SessionCompleted && savedPrompt.extensionOwner && savedPrompt.recognition != nil {
 		go h.finishRecognition(context.WithoutCancel(ctx), th, *savedPrompt.recognition, savedPrompt.proposalKey)
+	}
+	if st == domain.SessionCompleted && savedPrompt.saidAt != "" && h.verifiedOwner(ctx, savedPrompt.ownerBinding) {
+		go nameThread(context.WithoutCancel(ctx), h, th.ID)
 	}
 	if savedPrompt.extensionOwner {
 		_ = h.hooks(ctx, "Stop", toolFinal)

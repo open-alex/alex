@@ -177,13 +177,15 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 	var streamedText strings.Builder
 	tools := map[string]string{}
 	var partial bool
-	var gotResult bool
+	var gotResult, noModel bool
 	var spoken numbering
 	var given int64                // what the last call had to read
+	var answered string            // the model that did
 	calls := map[string][4]int64{} // what each call took, by the message it wrote
 	var answers []string           // Claude speaks again once a command in the background is done
 	behind := map[string]bool{}    // those commands
 	var again bool                 // it has begun to
+	var waits bool                 // for the model, which is being asked again
 	resolvedModel := req.Model
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
@@ -201,6 +203,10 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 			if ev, ok := raw["event"].(map[string]any); ok {
 				switch ev["type"] {
 				case "message_start":
+					if waits {
+						waits = false
+						c.emit(retrying(req.SessionID, 0))
+					}
 					spoken.cut = spoken.cut || parent == ""
 				case "content_block_start":
 					cb, ok := ev["content_block"].(map[string]any)
@@ -249,6 +255,9 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 				}
 			case "task_notification":
 				delete(behind, task)
+			case "api_retry":
+				waits = true
+				c.emit(retrying(req.SessionID, int64FromAny(raw["attempt"])))
 			case "init":
 				again = gotResult
 				sid, _ := raw["session_id"].(string)
@@ -263,12 +272,17 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 				})
 			}
 		case "assistant":
+			if raw["parent_tool_use_id"] == nil {
+				noModel = raw["error"] == "model_not_found"
+			}
 			if msg, ok := raw["message"].(map[string]any); ok {
 				if usage, ok := msg["usage"].(map[string]any); ok {
 					id, _ := msg["id"].(string)
 					took := claudeTokens(usage)
-					if calls[id] = took; parent == "" {
-						given = cmp.Or(took[0]+took[1]+took[2], given)
+					calls[id] = took
+					if n := took[0] + took[1] + took[2]; parent == "" && n > 0 {
+						given = n
+						answered, _ = msg["model"].(string)
 					}
 				}
 				if arr, ok := msg["content"].([]any); ok {
@@ -372,6 +386,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 					OutputTokens: outTok,
 					// Without calls of its own to go by, it was one call.
 					ContextTokens: cmp.Or(given, inTok+ccTok+crTok),
+					ContextWindow: claudeWindow(raw, answered),
 					CostUSD:       cost,
 					PrefixReused:  crTok > 0,
 				})
@@ -381,6 +396,9 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 					lastText = cmp.Or(joinStrings(raw["errors"]), lastText)
 				}
 				errClass := classifyClaudeError(reason, lastText)
+				if noModel {
+					errClass = domain.ErrModel
+				}
 				_ = cmd.Wait()
 				if len(answers) > 0 {
 					c.emit(allAnswers(req.SessionID, answers))

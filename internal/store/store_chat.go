@@ -75,6 +75,13 @@ func createThread(ctx context.Context, db messageWriter, th domain.Thread) (doma
 	return th, err
 }
 
+// DropEmptyThread takes back a conversation in which nothing was ever said.
+func (s *Store) DropEmptyThread(ctx context.Context, id domain.ThreadID) error {
+	_, err := s.writer.ExecContext(ctx, `DELETE FROM threads WHERE id=? AND NOT EXISTS(SELECT 1 FROM messages WHERE thread_id=threads.id)
+		AND NOT EXISTS(SELECT 1 FROM sessions WHERE thread_id=threads.id)`, string(id))
+	return err
+}
+
 // DailyThread reuses the thread its chat has kept since day began, or creates
 // th. One that has since run a task or joined a mission is left to that work.
 func (s *Store) DailyThread(ctx context.Context, th domain.Thread, day time.Time) (domain.ThreadID, error) {
@@ -587,6 +594,9 @@ func (s *Store) RecallMessageByExternalID(ctx context.Context, externalMsgID str
 		return m, err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM messages_fts WHERE message_id=?`, string(m.ID)); err != nil {
+		return m, err
+	}
+	if err := unnameThread(ctx, tx, m); err != nil {
 		return m, err
 	}
 	if err := tx.Commit(); err != nil {

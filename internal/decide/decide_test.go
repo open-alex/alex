@@ -444,6 +444,36 @@ func exams(t *testing.T) map[string][]byte {
 	return out
 }
 
+// Another executor to go on is named in all of these. The work is only stopped
+// for it when the sentence says so.
+func TestStoppingForAnotherExecutor(t *testing.T) {
+	for sure, want := range map[float64]bool{.70: true, .77: true, .69: false, .02: false} {
+		if got := PassesOn(Answer{Choice: Stop, Sure: sure}); got != want {
+			t.Errorf("%v of a stop: %v", sure, got)
+		}
+	}
+	if PassesOn(Answer{Choice: none, Sure: 1}) {
+		t.Error("no stop at all")
+	}
+}
+
+func TestLiveStoppingForAnotherExecutor(t *testing.T) {
+	e := live(t)
+	for _, c := range PassingCases() {
+		a, err := e.Ask(t.Context(), c.Question)
+		if err != nil {
+			t.Fatalf("%s: %v", c.Say, err)
+		}
+		does := none
+		if PassesOn(a) {
+			does = Stop
+		}
+		if t.Logf("%s → %s %.2f", c.Say, a.Choice, a.Sure); !slices.Contains(c.Want, does) {
+			t.Errorf("%s: %s，应为 %v", c.Say, does, c.Want)
+		}
+	}
+}
+
 func middle(took []time.Duration) string {
 	slices.Sort(took)
 	return fmt.Sprintf("中位 %s，最慢一成 %s", took[len(took)/2].Round(time.Millisecond), took[len(took)*9/10].Round(time.Millisecond))
@@ -648,5 +678,70 @@ func TestQuestionShape(t *testing.T) {
 	}
 	if v, id := Target(New); v != New || id != "" {
 		t.Fatal(v, id)
+	}
+}
+
+func TestExecutorsAreSound(t *testing.T) {
+	named, talkedAbout := 0, 0
+	for _, c := range ExecutorCases() {
+		if len(c.Want) == 0 || len(c.Options) < 4 {
+			t.Fatalf("%s in %s: %v of %v", c.Say, c.World, c.Want, c.Options)
+		}
+		for _, id := range c.Want {
+			if !slices.ContainsFunc(c.Options, func(o Option) bool { return o.ID == id }) {
+				t.Errorf("%s in %s: %s is not offered", c.Say, c.World, id)
+			}
+		}
+		if c.Want[0] != unsaid {
+			named++
+		} else if low := strings.ToLower(c.Say); strings.Contains(low, "codex") || strings.Contains(low, "claude") {
+			talkedAbout++
+		}
+	}
+	if named < 25 || talkedAbout < 25 {
+		t.Fatalf("%d name an executor, %d only talk about one", named, talkedAbout)
+	}
+	for _, tc := range []struct {
+		Answer
+		id   string
+		sure bool
+	}{{Answer{}, "", false}, {Answer{Choice: unsaid, Sure: 1}, "", false}, {Answer{Choice: "codex", Sure: .49}, "", false}, {Answer{Choice: "codex", Sure: .94}, "codex", false}, {Answer{Choice: "codex", Sure: .95}, "codex", true}} {
+		if id, sure := Switch(tc.Answer); id != tc.id || sure != tc.sure {
+			t.Errorf("%+v: %q %v", tc, id, sure)
+		}
+	}
+}
+
+func TestLiveExecutors(t *testing.T) {
+	e := live(t)
+	var took []time.Duration
+	var off []string
+	offered, wrong := 0, 0
+	for _, c := range ExecutorCases() {
+		from := time.Now()
+		a, err := e.Ask(t.Context(), c.Question)
+		if err != nil {
+			t.Fatalf("%s: %v", c.Say, err)
+		}
+		took = append(took, time.Since(from))
+		id, sure := Switch(a)
+		got := id
+		if !sure {
+			got = unsaid
+		}
+		if slices.Contains(c.Want, got) {
+			continue
+		}
+		switch {
+		case sure:
+			wrong++
+		case slices.Contains(c.Want, id):
+			offered++
+		}
+		off = append(off, fmt.Sprintf("[%s] %s → %s %.2f，应为 %v", c.World, c.Say, a.Choice, a.Sure, c.Want))
+	}
+	t.Logf("%s：办对 %d/%d，没把握只给按钮 %d，换错 %d；%s\n%s", e.Model, len(took)-len(off), len(took), offered, wrong, middle(took), strings.Join(off, "\n"))
+	if wrong > 0 {
+		t.Error("换错执行器不为 0")
 	}
 }

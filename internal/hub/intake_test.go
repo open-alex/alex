@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -21,16 +22,30 @@ import (
 type handAdapter struct {
 	events  chan protocol.AdapterEvent
 	started chan domain.SessionID
+	asked   chan protocol.AdapterStartRequest // what it was started with, if a test wants to know
+	stopped chan domain.SessionID             // likewise
+	allowed chan domain.ApprovalID
+	line    sync.RWMutex // files wait while a test holds it
 }
 
 func (a *handAdapter) Kind() domain.HarnessKind { return domain.HarnessFake }
 func (a *handAdapter) StartOrResume(_ context.Context, req protocol.AdapterStartRequest) error {
-	a.started <- req.SessionID
+	if a.started <- req.SessionID; a.asked != nil {
+		a.asked <- req
+	}
 	return nil
 }
 func (a *handAdapter) Steer(context.Context, domain.SessionID, string) error { return nil }
-func (a *handAdapter) Interrupt(context.Context, domain.SessionID) error     { return nil }
-func (a *handAdapter) ResolveApproval(context.Context, domain.SessionID, domain.ApprovalID, bool) error {
+func (a *handAdapter) Interrupt(_ context.Context, sid domain.SessionID) error {
+	if a.stopped != nil {
+		a.stopped <- sid
+	}
+	return nil
+}
+func (a *handAdapter) ResolveApproval(_ context.Context, _ domain.SessionID, id domain.ApprovalID, _ bool) error {
+	if a.allowed != nil {
+		a.allowed <- id
+	}
 	return nil
 }
 func (a *handAdapter) Events() <-chan protocol.AdapterEvent { return a.events }

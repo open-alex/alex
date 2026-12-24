@@ -316,6 +316,9 @@ func placesToName(ctx context.Context, h *Hub, req SendRequest, tid domain.Threa
 		}
 	}
 	p.asked = decide.Where(devices, projects, bothEnds(req.Prompt, 200))
+	if last, err := h.store.GetLatestSessionByThread(ctx, tid); err != nil || atRest(h, last) || len(req.AssetIDs) > 0 { // else saysStop asks
+		p.asked = append(p.asked, whoToName(ctx, h, req, tid)...)
+	}
 	return p
 }
 
@@ -370,13 +373,15 @@ func hearPlace(ctx context.Context, h *Hub, req *SendRequest, tid domain.ThreadI
 		all := map[string]decide.Answer{q.Name: v.Answer}
 		maps.Copy(all, v.Also)
 		p.heed(req, all)
+		goWith(ctx, h, req, tid, v.by, all[decide.Executor])
 	}
 }
 
-// saysStop tells whether a sentence said to work under way orders it to stop.
+// saysStop tells whether a sentence said to work under way orders it to stop, and
+// nothing more. In the same breath it asks who is to do it if not, or from now on.
 // Without a sure answer in time the sentence goes to that work like any other.
-func saysStop(ctx context.Context, h *Hub, req SendRequest, tid domain.ThreadID) bool {
-	if !ownWords(ctx, h, req) || len(req.AssetIDs) > 0 {
+func saysStop(ctx context.Context, h *Hub, req *SendRequest, tid domain.ThreadID) bool {
+	if !ownWords(ctx, h, *req) || len(req.AssetIDs) > 0 {
 		return false
 	}
 	live, err := h.store.LiveTurns(ctx, tid)
@@ -385,8 +390,17 @@ func saysStop(ctx context.Context, h *Hub, req SendRequest, tid domain.ThreadID)
 		return false
 	}
 	work, _ := talks(ctx, h, []place{{Thread: th, running: true}})
-	v, ok := inPassing(ctx, h, decide.Halt(bothEnds(req.Prompt, 200), work[0]), ClassifierCandidate.mayStop, placePatience)
-	return ok && v.Choice == decide.Stop && decide.Settled(v.Answer, true)
+	q := decide.Halt(bothEnds(req.Prompt, 200), work[0])
+	q.Also = whoToName(ctx, h, *req, tid)
+	v, ok := inPassing(ctx, h, q, ClassifierCandidate.mayStop, placePatience)
+	named := goWith(ctx, h, req, tid, v.by, v.Also[decide.Executor])
+	if !ok || v.Choice != decide.Stop {
+		return false
+	}
+	if named {
+		return decide.PassesOn(v.Answer) && !passedOn(ctx, h, *req, tid)
+	}
+	return decide.Settled(v.Answer, true)
 }
 
 // inPassing asks something that a sentence can do without.
@@ -440,23 +454,32 @@ func askCandidate(ctx context.Context, h *Hub, c ClassifierCandidate, q decide.Q
 	if err != nil {
 		return decide.Answer{}, err
 	}
-	raw, err := h.nodes.callRPC(ctx, node, protocol.MethodAskOnce, protocol.AskOnceParams{Harness: c.Harness, Model: c.Model, Effort: c.Effort, Prompt: decide.Prompt(q)}, executorPatience)
+	got, err := askExecutor(ctx, h, node, c, classifierKey, decide.Prompt(q), executorPatience)
+	if err != nil {
+		return decide.Answer{}, err
+	}
+	a, err := decide.Read(q, got.Text)
+	a.Input, a.Cached, a.Output = got.Input, got.Cached, got.Output
+	return a, err
+}
+
+// askExecutor puts one question to an executor outside of any conversation. The
+// use goes on record under what it was for.
+func askExecutor(ctx context.Context, h *Hub, node domain.NodeID, c ClassifierCandidate, purpose domain.SessionID, prompt string, patience time.Duration) (got protocol.AskOnceResult, err error) {
+	raw, err := h.nodes.callRPC(ctx, node, protocol.MethodAskOnce, protocol.AskOnceParams{Harness: c.Harness, Model: c.Model, Effort: c.Effort, Prompt: prompt}, patience)
 	if err != nil {
 		var said *protocol.WireError
 		if errors.As(err, &said) {
 			err = errors.New(said.Message)
 		}
-		return decide.Answer{}, err
+		return got, err
 	}
-	var got protocol.AskOnceResult
 	if err = json.Unmarshal(raw, &got); err != nil {
-		return decide.Answer{}, err
+		return got, err
 	}
-	_ = h.store.RecordUsage(ctx, domain.UsageEvent{SessionID: classifierKey, NodeID: node, Harness: c.Harness, Model: cmp.Or(got.Model, c.Model),
+	_ = h.store.RecordUsage(ctx, domain.UsageEvent{SessionID: purpose, NodeID: node, Harness: c.Harness, Model: cmp.Or(got.Model, c.Model),
 		InputTokens: got.Input, CachedInputTokens: got.Cached, OutputTokens: got.Output})
-	a, err := decide.Read(q, got.Text)
-	a.Input, a.Cached, a.Output = got.Input, got.Cached, got.Output
-	return a, err
+	return got, nil
 }
 
 func nodeForQuestion(ctx context.Context, h *Hub, c ClassifierCandidate) (domain.NodeID, error) {

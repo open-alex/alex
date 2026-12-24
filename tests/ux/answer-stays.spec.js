@@ -9,6 +9,16 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const words = process.argv.at(-1);
 (async () => {
   line({ type: "system", subtype: "init", session_id: "native" });
+  const asked = async (attempt) => {
+    line({ type: "system", subtype: "api_retry", attempt, max_retries: 10, retry_delay_ms: 2000, error_status: 529, error: "overloaded" });
+    await sleep(words.includes("[LONG]") ? 8000 : 2500);
+  };
+  if (words.includes("[BUSY]")) {
+    for (const n of [1, 2]) await asked(n);
+    line({ type: "stream_event", event: { type: "message_start", message: { model: "claude" } } });
+    line({ type: "stream_event", event: { type: "content_block_start", content_block: { type: "thinking" } } });
+    await sleep(3000); // thinks before it says anything
+  }
   let text = "";
   for (let i = 1; i <= (words.includes("[SHORT]") ? 8 : 40); i++) {
     const more = "第" + i + "句说到这里。" + (i % 5 ? "" : "\\n\\n");
@@ -17,6 +27,10 @@ const words = process.argv.at(-1);
     await sleep(40);
   }
   if (words.includes("[PAUSE]")) await sleep(4000);
+  if (words.includes("[BUSY]")) {
+    await sleep(1500); // what the page shows meanwhile can be seen on a busy machine too
+    await asked(1);
+  }
   if (words.includes("[BROKEN]")) return line({ type: "result", is_error: true, result: "503 upstream unavailable" });
   if (words.includes("[LIMIT]")) return line({ type: "result", is_error: true, result: "429 rate_limit" });
   line({ type: "assistant", message: { content: [{ type: "text", text }] } });
@@ -89,6 +103,62 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
   });
 }
 
+for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
+  test.describe(() => {
+    test.use({ entry });
+
+    test(`模型没有回应时写明在重试、第几次、多久了，出字就收起 ${entry} ${width}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await open(page);
+      await say(page, "讲一段短的 [SHORT] [BUSY]");
+      const now = page.locator("[data-live-activity-header]");
+      await expect(now).toHaveText(/^模型没有回应，正在重试（第 1 次）· \d+s$/, { timeout: 15000 });
+      await expect(now).toHaveText(/^模型没有回应，正在重试（第 2 次）· \d+s$/, { timeout: 5000 });
+      await capture(page, "asked-again");
+      const words = now.locator("span").filter({ hasText: "重试" });
+      expect(await words.evaluate((e) => e.scrollWidth <= e.clientWidth), "一行放得下").toBe(true);
+      await expect(now, "接上了，先想一会儿").toHaveText(/^思考中· \d+s$/, { timeout: 5000 });
+      await written(page, "第1句");
+      await expect(now).toHaveText(/^正在写/);
+      await expect(now).toHaveText(/^模型没有回应，正在重试（第 1 次）/, { timeout: 5000 });
+      await written(page, "第8句");
+      await expect(button(page, "复制回复内容")).toBeVisible({ timeout: 10000 });
+      await expect(now).toHaveCount(0);
+      await expect(page.locator("[data-system-notice]")).toHaveCount(0);
+      expect(shrunk(await frames(page))).toEqual([]);
+    });
+  });
+}
+
+for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
+  test.describe(() => {
+    test.use({ entry });
+
+    test(`重试的时候刷新页面，还是写着第几次重试，接上以后才收起 ${entry} ${width}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await open(page);
+      await say(page, "讲一段短的 [SHORT] [BUSY] [LONG]");
+      const now = page.locator("[data-live-activity-header]");
+      await expect(now).toHaveText(/^模型没有回应，正在重试（第 1 次）/, { timeout: 15000 });
+      await page.addInitScript(() => {
+        window.lines_ = [];
+        const look = () => {
+          const line = document.querySelector("[data-live-activity-header]")?.textContent.replace(/ · .*/, "");
+          if (line && line !== window.lines_.at(-1)) window.lines_.push(line);
+          requestAnimationFrame(look);
+        };
+        look();
+      });
+      await page.reload();
+      await expect(now).toHaveText(/^模型没有回应，正在重试（第 [12] 次）/, { timeout: 15000 });
+      await capture(page, "asked-again-reloaded");
+      await expect(now).toHaveText(/^思考中/, { timeout: 20000 });
+      const lines = await page.evaluate(() => window.lines_);
+      expect(lines[0], lines.join(" → ")).toContain("正在重试");
+    });
+  });
+}
+
 test("写到一半又说了一句，写完时不退回说那句话时的半截，接着做的下一轮也不把它挤掉", async ({ page }) => {
   await open(page);
   await say(page, "讲一段 [PAUSE]"); // time enough to say something in between
@@ -111,6 +181,7 @@ for (const [how, words] of [["点了停止", "讲一段"], ["中途出错", "讲
     await page.waitForTimeout(600);
     const all = await frames(page);
     const told = all.findIndex((f) => f.notice);
+    expect(told).toBeGreaterThan(-1);
     expect(shrunk(all), "写出来的字一个都不少").toEqual([]);
     // Whatever is kept of it is settled in one go, too.
     expect(new Set(all.slice(told).map((f) => f.said)).size).toBe(1);
@@ -150,13 +221,13 @@ test("它当场听到你插的话，先答一句，前后的字都不倒退，�
   }
 });
 
-test("字停住超过两秒还没完，末尾显示还在做，接着写就收起", async ({ page }) => {
+test("字停住了还没完，末尾一直写着在做什么、多久了，写完就收起", async ({ page }) => {
   await open(page);
   await say(page, "讲一段短的 [SHORT] [PAUSE]");
   await written(page, "第8句");
   const busy = page.locator("[data-live-activity-header]");
-  await expect(busy).toHaveCount(0);
-  await expect(busy).toHaveText("思考中", { timeout: 3000 });
+  await expect(busy).toHaveText(/正在写\s*· 2s/, { timeout: 5000 });
+  await expect(busy).toHaveText(/正在写\s*· 3s/, { timeout: 3000 });
   await capture(page, "still-at-it");
   await expect(button(page, "复制回复内容")).toBeVisible({ timeout: 10000 });
   await expect(busy).toHaveCount(0);

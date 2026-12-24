@@ -42,25 +42,49 @@ func EffectiveNodeIsolation(n domain.Node) string {
 	return domain.IsolationL0
 }
 
-// IsHarnessReady reports whether node n exposes harness h in a routable ready state.
-// Unauthenticated ("needs_auth"), degraded ("degraded"), or unavailable harnesses are skipped.
+// IsHarnessReady reports whether node n can be given work for harness h. One that
+// is only "degraded" can: it did not list its models in time, and runs all the same.
 func IsHarnessReady(n domain.Node, h domain.HarnessKind) bool {
 	for _, nh := range n.Harnesses {
 		if nh.Harness != h {
 			continue
 		}
-		if nh.Status != "" && nh.Status != "ready" {
+		if nh.Status != "" && nh.Status != "ready" && nh.Status != domain.HealthDegraded {
 			return false
 		}
 		if nh.Health != nil {
 			switch nh.Health.State {
-			case domain.HealthNeedsAuth, domain.HealthDegraded, domain.HealthUnavailable:
+			case domain.HealthNeedsAuth, domain.HealthUnavailable:
 				return false
 			}
 		}
 		return true
 	}
 	return false
+}
+
+// unlisted tells whether an executor did not list its models there. Whoever did
+// goes before it: it may be slow, or not start at all.
+func unlisted(n domain.Node, h domain.HarnessKind) bool {
+	return slices.ContainsFunc(n.Harnesses, func(x domain.NodeHarness) bool { return x.Harness == h && x.Status == domain.HealthDegraded })
+}
+
+// chooseDefaultHarness picks for someone who named none. One that did not list
+// its models comes last.
+func chooseDefaultHarness(harnesses []domain.NodeHarness) domain.HarnessKind {
+	order := []domain.HarnessKind{domain.HarnessCodex, domain.HarnessCC, domain.HarnessAgy, domain.HarnessFake}
+	for _, nh := range harnesses {
+		order = append(order, nh.Harness)
+	}
+	for _, listed := range []bool{true, false} {
+		for _, want := range order {
+			if IsHarnessReady(domain.Node{Harnesses: harnesses}, want) &&
+				(!listed || !unlisted(domain.Node{Harnesses: harnesses}, want)) {
+				return want
+			}
+		}
+	}
+	return ""
 }
 
 // SelectNodeForTask chooses an online Node matching all hard constraints.
@@ -102,6 +126,9 @@ func SelectNodeForTask(nodes []domain.Node, isOnline func(domain.NodeID) bool, r
 	}
 
 	sort.Slice(candidates, func(i, j int) bool {
+		if a, b := unlisted(candidates[i], req.Harness), unlisted(candidates[j], req.Harness); a != b {
+			return b
+		}
 		if candidates[i].ActiveSlots != candidates[j].ActiveSlots {
 			return candidates[i].ActiveSlots < candidates[j].ActiveSlots
 		}

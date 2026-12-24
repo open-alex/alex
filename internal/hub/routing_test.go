@@ -479,7 +479,7 @@ func TestOnlyTheOwnersPlainWordsStop(t *testing.T) {
 		"带着文件":   {SendRequest{Prompt: "停一下", ownerBinding: webOwner, AssetIDs: []string{"ast_1"}}, false},
 	} {
 		before := len(d.questions())
-		if got := saysStop(t.Context(), h, c.req, a); got != c.want || (len(d.questions()) > before) != c.want {
+		if got := saysStop(t.Context(), h, &c.req, a); got != c.want || (len(d.questions()) > before) != c.want {
 			t.Errorf("%s: %v, asked %d times", name, got, len(d.questions())-before)
 		}
 	}

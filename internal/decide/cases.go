@@ -14,6 +14,13 @@ const (
 	LikelyEnough = 0.50
 	SureEnough   = 0.70
 	SureToStop   = 0.95
+
+	// SureToPassOn is how sure a stop has to be that names in the same breath, for
+	// certain, who goes on. The question of the stop is about an order and nothing
+	// else, so "stop, let Codex do it" gets less than an order alone: 0.77 where
+	// twenty sentences that only bring in another one got 0.02 at the most. Taken
+	// wrongly it does not lose the work either: the other one goes on with it.
+	SureToPassOn = SureEnough
 )
 
 // Settled tells whether a choice may be carried out without asking. busy says
@@ -35,6 +42,10 @@ func Settled(a Answer, busy bool) bool {
 	}
 	return a.Sure > LikelyEnough
 }
+
+// PassesOn tells whether an answer is sure enough to stop work for another
+// executor that the same sentence names.
+func PassesOn(stop Answer) bool { return stop.Choice == Stop && stop.Sure >= SureToPassOn }
 
 // Case is a sentence with the choices that count as right.
 type Case struct {
@@ -65,6 +76,23 @@ func Cases() []Case { return readCases(casesJSON) }
 // HaltCases are sentences said to work under way. In the end Alex either stops
 // it or passes the sentence on, so there is nothing in between to ask about.
 func HaltCases() []Case { return readHalts(casesJSON) }
+
+// PassingCases also name another executor, for the same work or for something else.
+func PassingCases() []Case {
+	var set struct {
+		Halts struct {
+			Work    map[string]Talk `json:"work"`
+			Passing []Case          `json:"passing"`
+		} `json:"halts"`
+	}
+	if err := json.Unmarshal(casesJSON, &set); err != nil {
+		panic(err)
+	}
+	for i, c := range set.Halts.Passing {
+		set.Halts.Passing[i].Question = Halt(c.Say, set.Halts.Work[c.World])
+	}
+	return set.Halts.Passing
+}
 
 // EarlierCases are sentences beside conversations that share words with them.
 // Taking a new request for an old matter is worse than the other way round.

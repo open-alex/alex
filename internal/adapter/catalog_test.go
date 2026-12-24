@@ -101,6 +101,9 @@ func TestParseAgyModelsOutputAndEffort(t *testing.T) {
 	if !cat.Models[0].IsDefault || cat.Models[1].Label != "Gemini Neon (Low)" {
 		t.Fatalf("unexpected agy models: %+v", cat.Models)
 	}
+	if efforts := cat.Models[1].SupportedEfforts; efforts == nil || len(efforts) != 0 {
+		t.Fatalf("its models leave no choice of effort, got %v", efforts)
+	}
 	if got := NormalizeAgyEffort("ultra"); got != "max" {
 		t.Fatalf("want max for ultra, got %q", got)
 	}
@@ -136,6 +139,18 @@ func TestProbeAgyCatalogNeedsAuthDetection(t *testing.T) {
 	catFail := probeAgyCatalog(t.Context(), failScript)
 	if catFail.Source != "agy_fallback" {
 		t.Fatalf("expected agy_fallback for generic error, got %+v", catFail)
+	}
+}
+
+// On a busy machine "agy models" takes 2.5 to 4.4 seconds.
+func TestAgyMayTakeItsTimeToListItsModels(t *testing.T) {
+	t.Parallel()
+	slow := filepath.Join(t.TempDir(), "agy.sh")
+	if err := os.WriteFile(slow, []byte("#!/bin/sh\nsleep 4.6\nprintf 'gemini-3-pro\\tGemini 3 Pro\\n'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if cat := probeAgyCatalog(t.Context(), slow); len(cat.Models) != 1 {
+		t.Fatalf("gave up on it: %+v", cat)
 	}
 }
 

@@ -508,6 +508,7 @@ export interface NodeHarness {
   Health?: HarnessHealth | null;
   Capabilities?: {
     catalog?: HarnessCatalog;
+    refused_models?: string[];
     [key: string]: unknown;
   } | null;
 }
@@ -849,6 +850,7 @@ export interface SendChatResult {
   route_confidence?: number;
   status_text?: string;
   asking?: RouteQuestion;
+  offer_harness?: string;
 }
 
 async function reqJSON<T>(path: string, init?: RequestInit): Promise<T> {
@@ -1073,6 +1075,8 @@ export const api = {
       newer_messages?: boolean;
       session: SessionInfo | null;
       approvals: ApprovalInfo[] | null;
+      /** What the executor says while the model does not answer and is asked again. */
+      asking_again?: string;
       live_draft?: string;
       live_draft_id?: string;
       live_draft_revision?: number;
@@ -1080,6 +1084,8 @@ export const api = {
       stop_note?: string;
       /** Where the turn that has not ended is, as in ProgressItem. */
       where?: { state: string; text: string } | null;
+      /** Where its device put a conversation that is about no directory. */
+      work_dir?: string;
       routes?: Record<string, RouteRecord>;
       tool_runs?: ToolRunSummary[] | null;
       worktree?: WorktreeStatus | null;

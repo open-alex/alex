@@ -3,10 +3,12 @@ package hub
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"slices"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 )
 
@@ -46,6 +48,31 @@ func givenUp(ctx context.Context, h *Hub, id domain.SessionID) (string, error) {
 		return "", nil
 	}
 	return say.T(why), err
+}
+
+// takeOpening keeps what an executor calls a conversation, and where it works.
+func takeOpening(ctx context.Context, h *Hub, ev protocol.NodeEventParams, sess domain.Session, meta turnMeta) error {
+	var p struct {
+		CLISessionRef string `json:"cli_session_ref"`
+		Checkpoint    bool   `json:"checkpoint_ready"`
+		CLIResumeCmd  string `json:"cli_resume_cmd"`
+		WorktreePath  string `json:"worktree_path"`
+		WorkDir       string `json:"work_dir"`
+	}
+	_ = json.Unmarshal(ev.Payload, &p)
+	if err := h.store.SessionOpened(ctx, sess.ID, p.CLISessionRef, p.CLIResumeCmd, p.WorktreePath); err != nil || p.CLISessionRef == "" {
+		return err
+	}
+	noteOpened(h, sess.ID)
+	if p.WorkDir != "" {
+		if err := h.store.SetSystemState(ctx, dirKey(sess.ID), p.WorkDir); err != nil {
+			return err
+		}
+	}
+	if p.Checkpoint && meta.Command != "" {
+		return h.store.EnableContinuation(ctx, meta.Command, sess.ID)
+	}
+	return nil
 }
 
 func noteOpened(h *Hub, id domain.SessionID) {
@@ -99,10 +126,16 @@ func pageConversation(ctx context.Context, h *Hub, req SendRequest, th domain.Th
 func asItWas(ctx context.Context, h *Hub, req *SendRequest) error {
 	th, err := h.store.GetThread(ctx, req.ThreadID)
 	home := req.feishuRoute == nil && req.ownerBinding == webOwner
-	if err != nil || !home && !pageConversation(ctx, h, *req, th) {
+	if err != nil {
 		return err
 	}
 	last, err := h.store.GetLatestSessionByThread(ctx, th.ID)
+	if !home && !pageConversation(ctx, h, *req, th) {
+		if err == nil && last.Tier == "" { // the owner asked for this executor
+			req.Tier = ""
+		}
+		return nil
+	}
 	if home && errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}

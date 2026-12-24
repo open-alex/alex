@@ -66,7 +66,7 @@ func OpenJournal(ctx context.Context, path string) (*Journal, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	if _, err := db.ExecContext(ctx, journalSchema+changesSchema); err != nil {
+	if _, err := db.ExecContext(ctx, journalSchema+changesSchema+dirsSchema); err != nil {
 		_ = db.Close()
 		return nil, err
 	}

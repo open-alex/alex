@@ -1,0 +1,4 @@
+{"jsonrpc":"2.0","id":2,"result":{"model":"codex-model-replay","thread":{"id":"thr-replay-model"}}}
+{"jsonrpc":"2.0","method":"turn/started","params":{"turn":{"id":"turn-replay-model"}}}
+{"method":"error","params":{"error":{"message":"The 'codex-model-replay' model is not supported when using Codex with a ChatGPT account.","codexErrorInfo":"modelNotFound","additionalDetails":null,"misalignment":null},"willRetry":false,"threadId":"thr-replay-model","turnId":"turn-replay-model"}}
+{"method":"turn/completed","params":{"threadId":"thr-replay-model","turn":{"id":"turn-replay-model","items":[],"itemsView":"notLoaded","status":"failed","error":{"message":"The 'codex-model-replay' model is not supported when using Codex with a ChatGPT account.","codexErrorInfo":"modelNotFound","additionalDetails":null,"misalignment":null},"durationMs":1090}}}

@@ -35,6 +35,7 @@ const say=text=>{
 };
 if(prompt.startsWith("这个事项是完结了吗")) {say(tool("alex_mission_status",{}).report);process.exit(0);}
 if(${steps}) tool("alex_owner_request",{action:"goal",goal:"交付计算库",milestones:${JSON.stringify(milestones)}});
+if(process.argv.includes("--no-session-persistence")) {say("");process.exit(0);} // one small question, like what to call the conversation
 const repair=prompt.includes("独立检查 go-test 未通过");
 const attempt=fs.existsSync(file)?fs.readFileSync(file,"utf8").trim().split("\\n").length:0;
 const fixed=${steps} || (${needOwner} ? prompt.includes("按上次失败的结果继续修复") : repair);

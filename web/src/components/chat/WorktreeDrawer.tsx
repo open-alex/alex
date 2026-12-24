@@ -115,6 +115,8 @@ interface Props {
   open: boolean;
   onClose: () => void;
   session: SessionInfo | null;
+  /** 没绑目录的对话，设备把它的文件放在哪。 */
+  workDir?: string;
   nodeName?: string;
   threadId?: string;
   worktree?: WorktreeStatus | null;
@@ -138,6 +140,7 @@ export function WorktreeDrawer({
   open,
   onClose,
   session,
+  workDir,
   nodeName,
   threadId,
   worktree,
@@ -645,7 +648,7 @@ export function WorktreeDrawer({
                 <KvRow label={t`推理强度`} value={session.Effort || t`默认`} />
                 <KvRow label={t`权限模式`} value={PERM_LABEL_ZH[canonicalPerm] || canonicalPerm} />
                 <KvRow label={t`状态`} value={statusLabelZh(session.Status)} />
-                <KvRow label={t`目录`} value={session.CWD === "." ? t`默认目录` : session.CWD || t`未绑定`} />
+                <KvRow label={t`目录`} value={(session.CWD === "." ? workDir : session.CWD) || t`未绑定`} />
                 {worktree?.worktree_path && <KvRow label={t`工作树`} value={worktree.worktree_path} />}
               </div>
             ) : (

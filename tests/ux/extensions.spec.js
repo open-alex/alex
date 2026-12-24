@@ -111,3 +111,43 @@ test("会话启动 Hook 能阻止实际派发，停用后恢复", async ({ page 
   await click("发送消息");
   await expect(page.getByText(/ack: 验收解除阻止/)).toBeVisible();
 });
+
+// 浏览器自带的选文件控件和弹窗跟着浏览器的语言走，中文界面里会冒出英文。
+test("选文件的地方都是界面自己的按钮，选了哪个、为什么没用上都写在旁边", async ({ page }) => {
+  const popups = [];
+  page.on("dialog", (d) => (popups.push(d.message()), d.dismiss()));
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const pick = async (file, name = "选择文件") => {
+    const chooser = page.waitForEvent("filechooser");
+    await button(name).click();
+    await (await chooser).setFiles(file);
+  };
+  const native = () => page.locator("input[type=file]").evaluateAll((all) => all.filter((el) => el.checkVisibility()).length);
+  const text = (name, body) => ({ name, mimeType: "text/plain", buffer: Buffer.from(body) });
+
+  await page.goto("/settings?section=hooks");
+  await button("导入扩展").click();
+  await pick(text("太大.json", "x".repeat(512 * 1024 + 1)));
+  await expect(page.getByRole("alert")).toHaveText("文件超过 512 KB，没有用上");
+  await pick(text("review.star", "text.lower()"));
+  await expect(page.getByText("review.star", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Starlark 表达式")).toHaveValue("text.lower()");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  expect(await native()).toBe(0);
+  await capture(page, "extension-file");
+
+  await page.goto("/settings?section=skills");
+  await button("导入技能").click();
+  await page.getByText("从目录或在线设备选择", { exact: true }).click();
+  await expect(button("选择技能目录")).toBeVisible();
+  await pick(text("review.md", "---\nname: review\ndescription: 复核\n---\n先看测试"));
+  await expect(page.getByText("review.md", { exact: true })).toBeVisible();
+  expect(await native()).toBe(0);
+
+  await page.goto("/settings?section=instructions");
+  await button("导入").click();
+  await pick(text("rules.md", "先说结论"));
+  await expect(page.getByLabel("保留的段落")).toHaveValue("先说结论");
+  expect(await native()).toBe(0);
+  expect(popups).toEqual([]);
+});

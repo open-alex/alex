@@ -83,3 +83,21 @@ func TestQuietTurnIsLeftAlone(t *testing.T) {
 		})
 	}
 }
+
+// The list of models was not there in time when the device started. That is no
+// reason to do without the CLI until somebody presses a button.
+func TestAMissingModelListIsAskedForAgain(t *testing.T) {
+	t.Parallel()
+	asked := 0
+	_, hub := connectStandIn(t, t.Context(), hello+"\n"+result, impatient, func(d *Daemon) {
+		d.cfg.Harnesses = []domain.NodeHarness{{Harness: domain.HarnessCC, Status: "degraded"}}
+		d.cfg.RefreshAdapters = func(context.Context) (map[domain.HarnessKind]protocol.HarnessAdapter, []domain.NodeHarness) {
+			status := "ready"
+			if asked++; asked == 1 {
+				status = "degraded"
+			}
+			return nil, []domain.NodeHarness{{Harness: domain.HarnessCC, Status: status}}
+		}
+	})
+	hub.toldState("ready")
+}

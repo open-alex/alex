@@ -69,6 +69,7 @@ type AdapterEvent struct {
 	CacheWrite     int64
 	OutputTokens   int64
 	ContextTokens  int64 // what the last call of the model was given to read; the others are sums
+	ContextWindow  int64 // the most this model takes, 0 if it does not say
 	CostUSD        float64
 	PrefixReused   bool
 	ErrorClass     domain.ErrorClass

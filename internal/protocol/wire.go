@@ -48,6 +48,15 @@ const (
 	EventSessionError      = "session.error"
 )
 
+// ActivityRetry is the kind of an activity note that says the model has not
+// answered and is being asked again. Its text is how many times by now, and 0 once
+// it is heard. The turn goes on, so it is no error.
+const ActivityRetry = "retry"
+
+// ActivityUnfetched is the kind of a note that names the earlier files a turn
+// begins without.
+const ActivityUnfetched = "unfetched"
+
 // WireMessage is the canonical JSON-RPC envelope over WSS (Hub <-> Node) and UDS.
 type WireMessage struct {
 	JSONRPC string          `json:"jsonrpc"`
@@ -148,6 +157,7 @@ type AttachmentRef struct {
 	Name        string `json:"name"`
 	ContentType string `json:"content_type"`
 	SizeBytes   int64  `json:"size_bytes"`
+	Earlier     bool   `json:"earlier,omitempty"` // came with an earlier sentence, so the turn can do without
 }
 
 // StagedAttachment describes an asset downloaded onto the target Node filesystem.
@@ -177,6 +187,7 @@ type DispatchCommandParams struct {
 	ScopeRoots     []string              `json:"scope_roots"`
 	WorktreeMode   string                `json:"worktree_mode,omitempty"` // "none", "auto"
 	ResumeRef      string                `json:"resume_ref,omitempty"`
+	EarlierSession domain.SessionID      `json:"earlier_session,omitempty"` // of this conversation on this device, if it is about no directory
 	PrefixBlock    string                `json:"prefix_block"`
 	LedgerBlock    string                `json:"ledger_block"`
 	UserPrompt     string                `json:"user_prompt"`

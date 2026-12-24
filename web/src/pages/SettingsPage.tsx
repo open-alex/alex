@@ -251,9 +251,11 @@ function PersonalForm({
             <span role="status" className={hint}>
               {dirty
                 ? t`有未保存的更改`
-                : save.isSuccess
-                  ? t`已保存，下轮生效`
-                  : t`会话更新自动保存，手动编辑后请保存设置`}
+                : !save.isSuccess
+                  ? t`会话更新自动保存，手动编辑后请保存设置`
+                  : saved.web_enabled || saved.feishu_bound
+                    ? t`已保存，下一句话起生效`
+                    : t`已保存。共用没打开，Alex 回答时还看不到这些`}
             </span>
           )}
           <div className="ml-auto flex items-center gap-2">
@@ -267,6 +269,9 @@ function PersonalForm({
                   setDraft(null);
                 }}
               >{t`撤销更改`}</Button>
+            )}
+            {save.isSuccess && !dirty && !saved.web_enabled && !saved.feishu_bound && !scope && (
+              <Link className="text-[12px] text-[var(--working-fg)] no-underline hover:underline" href="/settings?section=scope">{t`去打开共用`}</Link>
             )}
             <Button
               size="sm"

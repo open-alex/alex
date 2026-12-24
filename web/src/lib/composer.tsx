@@ -5,6 +5,7 @@ import { api, type HubStatus } from "@/api/client";
 import { unreached } from "@/api/webAccess";
 import { Spinner } from "@/components/affect/spinner-clean";
 import { WordsButton } from "@/components/chat/WaitingMessage";
+import { forgetAllAttachments, forgetAttachments } from "./attachments";
 
 /** 首页和对话页共用：回车发送；Shift+回车，或触屏上的回车换行；⌘/Ctrl+回车总是发送。 */
 export function sendOnEnter(send: () => void) {
@@ -104,7 +105,7 @@ function subscribe(notify: () => void) {
 }
 
 /**
- * 每个输入框的文字草稿，留在当前标签页，离开和刷新都在，不含附件。
+ * 每个输入框的文字草稿，留在当前标签页，离开和刷新都在。附件见 attachments.ts。
  * 存在组件外面：发送还没返回就离开这一页时，成功后仍要清掉，否则回来会以为没发出去。
  */
 export function useTextDraft(id: string) {
@@ -156,7 +157,9 @@ export async function sendDraft<T>(id: string, assets: string[], send: (number: 
   const number = numberOf(id, JSON.stringify([sent, ...assets]));
   await first;
   const leave = () => {
-    if (sessionStorage.getItem(PREFIX + id) === sent) sessionStorage.removeItem(PREFIX + id);
+    if ((sessionStorage.getItem(PREFIX + id) ?? "") !== sent) return;
+    sessionStorage.removeItem(PREFIX + id);
+    forgetAttachments(id);
   };
   window.addEventListener("beforeunload", leave);
   try {
@@ -174,5 +177,6 @@ export async function sendDraft<T>(id: string, assets: string[], send: (number: 
 /** 退出登录时用，之后页面会整页重载。 */
 export function forgetTextDrafts() {
   drafts.clear();
+  forgetAllAttachments();
   for (const key of Object.keys(sessionStorage)) if (key.startsWith(PREFIX) || key.startsWith(NUMBER)) sessionStorage.removeItem(key);
 }

@@ -35,10 +35,11 @@ type decider struct {
 	keys  []string
 	where map[string]string   // a sentence and what the device or project it names is called
 	wards []map[string]string // the devices and projects it was asked about
+	runs  []string            // the states in which it was asked for an executor
+	sure  float64             // of what a sentence names, 0.9 if not set
 	order string              // whether a sentence is an order to stop, asked beside the choice
 	seen  []string            // what it was shown for that
 	back  []map[string]string // the conversations from further back it was asked about
-	sure  float64             // of what where says, 0.9 if not set
 }
 
 func newDecider(t *testing.T) *decider {
@@ -67,6 +68,8 @@ func newDecider(t *testing.T) *decider {
 				switch name {
 				case decide.Device, decide.Project:
 					d.wards = append(d.wards, one.Criteria)
+				case decide.Executor:
+					d.runs = append(d.runs, q.State)
 				case "earlier":
 					d.back = append(d.back, one.Criteria)
 				default:
