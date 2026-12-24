@@ -30,6 +30,9 @@ type OutboxPayload struct {
 	Card  string            `json:"card,omitempty"`  // the message with what Alex says about it by itself: a question, or how a stop goes
 	Stops []feishuStop      `json:"stops,omitempty"` // what it stopped
 	Shown feishuShown       `json:"shown,omitzero"`
+
+	Parts    map[string]string `json:"parts,omitempty"`    // the files that came in other messages, and in which
+	Recalled string            `json:"recalled,omitempty"` // the message whose author took it back, and is asked whether to stop its work
 }
 
 // OutboxWorkerConfig configures polling, retry count, and exponential backoff for OutboxWorker.
@@ -219,7 +222,7 @@ func (w *OutboxWorker) DrainOnce(ctx context.Context) (OutboxDrainStats, error) 
 			}
 		}
 		if strings.TrimSpace(payload.Text) == "" {
-			if rich, ok := client.(FeishuRichClient); ok && payload.Card != "" && len(payload.Stops) > 0 && w.follow != nil {
+			if rich, ok := client.(FeishuRichClient); ok && payload.Card != "" && (len(payload.Stops) > 0 || payload.Recalled != "") && w.follow != nil {
 				w.follow(ctx, rich, entry, payload)
 			}
 			// Waiting for assistant reply text to be attached.

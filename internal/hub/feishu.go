@@ -1251,6 +1251,15 @@ func (h *Hub) startFromFeishu(ctx context.Context, cfg domain.FeishuConfig, ev F
 		if assets, err = readFeishuAttachments(ctx, h, client, cfg, ev); err != nil {
 			return SendResult{}, err
 		}
+		parts := map[string]string{}
+		for i, part := range ev.resources {
+			if part.From != ev.MessageID {
+				parts[assets[i]] = bot.key(part.From)
+			}
+		}
+		if len(parts) > 0 {
+			_, _ = h.store.PatchOutbox(ctx, reply.id, OutboxPayload{Parts: parts})
+		}
 		if ev.wordless() {
 			title, userText = pictureTitle(h, ev.resources), say.T(feishuOnlyParts)
 		}
@@ -1337,6 +1346,10 @@ func (h *Hub) HandleFeishuRecall(ctx context.Context, externalMsgID string) (dom
 	if h.feishuLive.takeBack(externalMsgID) {
 		return domain.Message{ExternalMsgID: externalMsgID, Recalled: true}, nil
 	}
+	done := domain.Message{ExternalMsgID: externalMsgID, Recalled: true}
+	if words := sentenceWith(ctx, h, externalMsgID); words != externalMsgID { // a picture, which stands in no conversation of its own
+		return done, errors.Join(takeOff(ctx, h, externalMsgID, words), settleRecalled(ctx, h, externalMsgID))
+	}
 	// A sentence that waits, or that Alex asked back about, stands in no conversation.
 	forgot, err := forgetWaiting(ctx, h, externalMsgID)
 	if err != nil {
@@ -1347,13 +1360,13 @@ func (h *Hub) HandleFeishuRecall(ctx context.Context, externalMsgID string) (dom
 	if forgot {
 		h.bus.Publish("intake.asked", map[string]any{})
 		if errors.Is(err, sql.ErrNoRows) {
-			return domain.Message{ExternalMsgID: externalMsgID, Recalled: true}, nil
+			return done, nil
 		}
 	}
 	if err != nil {
 		return domain.Message{}, err
 	}
-	if err := errors.Join(unsay(ctx, h, msg, said.Content), offerStop(ctx, h, msg)); err != nil {
+	if err := errors.Join(unsay(ctx, h, msg, said.Content), settleRecalled(ctx, h, externalMsgID)); err != nil {
 		feishuLog("消息 %s 撤回了，但没有收拾干净: %v", externalMsgID, err)
 	}
 	h.bus.Publish("message.recalled", map[string]any{

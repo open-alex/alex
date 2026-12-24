@@ -1265,7 +1265,7 @@ func feishuRoute(ctx context.Context, h *Hub, tid domain.ThreadID) (OutboxPayloa
 				continue
 			}
 			var p OutboxPayload
-			if json.Unmarshal([]byte(e.PayloadJSON), &p) == nil && (p.ChatID != "" || p.ReplyTo != "" || p.ChatType != "") {
+			if json.Unmarshal([]byte(e.PayloadJSON), &p) == nil && p.Recalled == "" && (p.ChatID != "" || p.ReplyTo != "" || p.ChatType != "") {
 				return p, true
 			}
 		}

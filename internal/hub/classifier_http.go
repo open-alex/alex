@@ -154,10 +154,7 @@ func answerRoute(h *Hub, w http.ResponseWriter, r *http.Request, body any, do fu
 	writeJSON(w, http.StatusOK, res)
 }
 
-// leave stops the turn that a sentence began in a conversation it is taken out
-// of. Whatever else was said to that turn, or waits behind it, is none of that
-// sentence's business: it goes out as soon as the turn is over, unless the turn
-// got everything done all the same, as on a device the stop did not reach.
+// leave stops the turn that a sentence began in a conversation it is taken out of.
 func leave(ctx context.Context, h *Hub, msg domain.Message) (note string, err error) {
 	defer goOn(ctx, h, msg.ThreadID, "") // it may be over at once
 	ctx, release := hold(ctx, h, msg.ThreadID)
@@ -170,38 +167,43 @@ func leave(ctx context.Context, h *Hub, msg domain.Message) (note string, err er
 	if k < 0 {
 		return say.T("原来在做的事听到过这句，仍在继续；不要它了就点停止。"), nil
 	}
-	turn := live[k].Item.ID
-	heard, err := h.store.FollowupsOf(ctx, turn)
+	said := ""
+	if err = stopFor(ctx, h, live[k], []domain.MessageID{msg.ID}, func() (err error) { said, err = h.InterruptThread(ctx, msg.ThreadID, "moved"); return err }); err != nil {
+		said = failureReason(ctx, h, err)
+	}
+	return say.T("因为它开始的这一轮：%s", said), nil
+}
+
+// stopFor stops a turn on account of some of its sentences. Whatever else was said to
+// that turn, or waits behind it, is none of their business: it goes out as soon as the
+// turn is over, unless the turn got everything done all the same, as on a device the
+// stop did not reach. The caller holds the conversation.
+func stopFor(ctx context.Context, h *Hub, turn store.Delivery, gone []domain.MessageID, stop func() error) error {
+	it := turn.Item
+	heard, err := h.store.FollowupsOf(ctx, it.ID)
 	if err != nil {
-		return "", err
+		return err
 	}
 	mark := func(past string) {
 		for _, f := range heard {
-			if f.Past = past; f.Message != msg.ID {
+			if f.Past = past; !slices.Contains(gone, f.Message) {
 				_, _ = h.store.MoveFollowup(ctx, f, store.FollowupSent)
 			}
 		}
 	}
-	mark(turn) // endTurn gives them back
-	said, err := h.InterruptThread(ctx, msg.ThreadID, "moved")
-	if err != nil {
+	mark(it.ID) // endTurn gives them back
+	if err = stop(); err != nil {
 		mark("")
-		return say.T("因为它开始的这一轮：%s", failureReason(ctx, h, err)), nil
+		return err
 	}
-	words, err := h.store.Followups(ctx, msg.ThreadID)
-	if err != nil {
-		return "", err
-	}
+	// Only now: a turn that still goes on would take this back, see sendHeld.
+	words, err := h.store.Followups(ctx, it.ThreadID)
 	for _, f := range words {
-		if f.Message == msg.ID || f.Status != store.FollowupHeld {
-			continue
-		}
-		f.Past = turn
-		if _, err = h.store.MoveFollowup(ctx, f, store.FollowupHeld); err != nil {
-			return "", err
+		if f.Past = it.ID; f.Status == store.FollowupHeld && err == nil {
+			_, err = h.store.MoveFollowup(ctx, f, store.FollowupHeld)
 		}
 	}
-	return say.T("因为它开始的这一轮：%s", said), nil
+	return err
 }
 
 // cameBefore shows a new conversation what a sentence came after where it was

@@ -364,6 +364,7 @@ type MissionMailboxItem struct {
 	StartedAt   *time.Time       `json:"started_at,omitempty"`
 	ProcessedAt *time.Time       `json:"processed_at,omitempty"`
 	StopAt      *time.Time       `json:"stop_requested_at,omitempty"`
+	Unqueued    bool             `json:"unqueued,omitempty"` // it was taken back before its device heard of it
 }
 
 func missionFailuresKey(missionID domain.MissionID) string {

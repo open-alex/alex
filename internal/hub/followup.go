@@ -115,6 +115,9 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 	}
 	ctx, release := hold(ctx, h, req.ThreadID)
 	defer release()
+	if err := nameAgain(ctx, h, req); err != nil {
+		return SendResult{}, err
+	}
 	last, err := h.store.GetLatestSessionByThread(ctx, req.ThreadID)
 	if errors.Is(err, sql.ErrNoRows) || err == nil && leavesBehind(ctx, h, last, req.NodeName) {
 		return h.startTurn(ctx, req)
@@ -447,6 +450,7 @@ func sendTogether(ctx context.Context, h *Hub, list []store.Followup) (SendResul
 	h.bus.Publish("thread.updated", map[string]any{"thread_id": req.ThreadID})
 	for _, f := range before {
 		endWait(ctx, h, unpack(f), say.T(feishuMerged), FeishuTurnStateMerged)
+		noLonger(ctx, h, f, say.T(feishuMerged))
 	}
 	if card != nil && res.RouteAction != "status_reply" {
 		joinTurn(ctx, h, card.outboxID, res)
@@ -494,6 +498,13 @@ func endWait(ctx context.Context, h *Hub, req SendRequest, words string, state F
 	}
 	open, _ := h.store.PatchOutbox(ctx, row, OutboxPayload{Text: words, Shown: feishuShown{State: state}})
 	return open
+}
+
+// noLonger takes back that a sentence from Feishu waits, where that was said.
+func noLonger(ctx context.Context, h *Hub, f store.Followup, words string) {
+	if row, err := h.store.OutboxByKey(ctx, "feishu-reply-"+f.Key); err == nil && f.Key != "" {
+		correct(ctx, h, row, words)
+	}
 }
 
 // answerLater goes on answering a Feishu message that was first told to wait.
@@ -778,7 +789,7 @@ func asFollowup(ctx context.Context, h *Hub, it store.MissionMailboxItem) (store
 	for i >= 0 && (msgs[i].SenderType != "user" || msgs[i].SenderID == "handoff") {
 		i-- // another executor was asked with a copy of what the owner said
 	}
-	if i < 0 || msgs[i].SenderID == "mission" || turn.text == "" {
+	if i < 0 || msgs[i].SenderID == "mission" || turn.text == "" && !msgs[i].Recalled {
 		return store.Followup{}, errFollowupGone
 	}
 	m := msgs[i]
@@ -1027,6 +1038,7 @@ func drop(ctx context.Context, h *Hub, id string) error {
 		if f, err = h.store.FollowupBy(ctx, id, ""); err == nil && (f.Status == store.FollowupHeld || f.Status == store.FollowupUnsent) {
 			// First, or its card finds no turn and says that it failed.
 			endWait(ctx, h, unpack(f), say.T("这句已经在网页上删掉，不会再发。"), FeishuTurnStateUnsent)
+			noLonger(ctx, h, f, say.T("这句已经在网页上删掉，不会再发。"))
 		}
 	}
 	if _, err = changeFollowup(ctx, h, id, []string{store.FollowupHeld, store.FollowupUnsent}, func(f *store.Followup) { f.Status = store.FollowupDropped }); err == nil {

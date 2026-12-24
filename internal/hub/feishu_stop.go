@@ -29,7 +29,10 @@ func howStopsGo(ctx context.Context, h *Hub, stops []feishuStop) (text string, g
 		if note == "" {
 			note = say.T("已停止。")
 		}
-		lines = append(lines, say.T("停的是「%s」。%s", s.Name, andNoMore(note, s.NoMore))+s.After)
+		if note = andNoMore(note, s.NoMore); s.Name != "" {
+			note = say.T("停的是「%s」。%s", s.Name, note)
+		}
+		lines = append(lines, note+s.After)
 	}
 	if len(lines) == 1 {
 		return lines[0], going
@@ -57,8 +60,9 @@ func (r *feishuReply) showStop(ctx context.Context, res SendResult) {
 	r.say(ctx, state, res.ThreadID, text)
 }
 
-// followStop rewrites the card once everything it names has stopped. The
-// outbox worker asks again and again, also after a restart.
+// followStop rewrites the card once everything it names has stopped, or once the
+// work is over that it offers to stop. The outbox worker asks again and again,
+// also after a restart.
 func followStop(ctx context.Context, h *Hub, client FeishuRichClient, row domain.OutboxEntry, p OutboxPayload) {
 	// A tap on a card is answered with a new version of it, which must not
 	// arrive after this one.
@@ -66,13 +70,24 @@ func followStop(ctx context.Context, h *Hub, client FeishuRichClient, row domain
 		return
 	}
 	text, going := howStopsGo(ctx, h, p.Stops)
+	offer := len(p.Stops) == 0
+	if offer {
+		var err error
+		_, going, text, err = recalledWork(ctx, h, p.Recalled)
+		going = going || err != nil
+	}
 	if going {
 		return
 	}
 	r := replyTo(ctx, h, p)
 	r.id, r.key = row.ID, row.IdempotencyKey
 	r.target.ThreadID = string(row.ThreadID)
-	if err := client.PatchCard(ctx, p.Card, feishuTextCard(client, r.target, text)); err != nil {
+	err := client.PatchCard(ctx, p.Card, feishuTextCard(client, r.target, text))
+	if err != nil && offer { // not worth another message: its button finds out as well
+		_, _ = h.store.UpdateOutboxStatus(ctx, row.ID, "failed", row.RetryCount+1)
+		return
+	}
+	if err != nil {
 		feishuLog("停好了，但原来那张卡片没改成，另外说一次: %v", err)
 		_, _ = h.store.PatchOutbox(ctx, row.ID, map[string]any{"text": text, "stops": nil})
 		return

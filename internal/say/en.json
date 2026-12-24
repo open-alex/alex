@@ -1349,6 +1349,8 @@
   "连通性探测": "Connectivity check",
   "选了没给的选项": "Chose an option that was not offered",
   "遗忘知识文档": "Forget knowledge document",
+  "那句已经做完。": "The work for that message is already done.",
+  "那句没有做完，已经停了。": "The work for that message has stopped before it was done.",
   "部分机器人未启动，请核对本机应用、角色和保险库引用": "Some bots did not start. Check the local app, persona and vault reference",
   "部分来源或模型处理未完成，请在个人档案中核对。": "Some sources or model runs did not finish. Check them in your profile.",
   "部分记录未读完，请缩小范围或重新检查": "Some records were not read. Narrow the scope or check again",
