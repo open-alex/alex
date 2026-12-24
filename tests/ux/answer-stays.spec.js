@@ -22,7 +22,10 @@ const words = process.argv.at(-1);
     await sleep(40);
   }
   if (words.includes("[PAUSE]")) await sleep(4000);
-  if (words.includes("[BUSY]")) await asked(1);
+  if (words.includes("[BUSY]")) {
+    await sleep(1500); // what the page shows meanwhile can be seen on a busy machine too
+    await asked(1);
+  }
   if (words.includes("[BROKEN]")) return line({ type: "result", is_error: true, result: "503 upstream unavailable" });
   if (words.includes("[LIMIT]")) return line({ type: "result", is_error: true, result: "429 rate_limit" });
   line({ type: "assistant", message: { content: [{ type: "text", text }] } });
