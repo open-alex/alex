@@ -484,3 +484,27 @@ func TestAStepThatWaitsBeginsWithLess(t *testing.T) {
 		})
 	}
 }
+
+// Nor can a turn from before a restart, and its program would go on where it was,
+// in full access. The Hub still knows that this sentence was not said in the
+// conversation, so that the settings hold for it.
+func TestWhatWaitedForRoomDuringARestartDoesNotBeginWithMore(t *testing.T) {
+	w := newTierDesk(t)
+	settle(t, w.h, "bypass")
+	id, title := w.conversation(domain.PermBypass)
+	other, _ := w.conversation(domain.PermAuto)
+	w.h.slots.SetCaps(map[domain.NodeID]int{w.mac.id: 1})
+	busy := w.runs(other)
+	w.d.says(decide.Say, title, 0.9)
+	if res := w.home(lostWords, noChoice); !res.Queued || res.ThreadID != id {
+		t.Fatalf("%+v", res)
+	}
+	settle(t, w.h, "default")
+	w.h = rebootHub(t, w.h, w.mac, busy.SessionID)
+	w.mac.done(busy)
+	waitForCondition(t, 3*time.Second, func() bool {
+		return strings.Contains(openThread(t, w.h, id).said(), "你收窄了权限，这一轮没有开始。还要它做，就再说一次。")
+	}, "the conversation to say why")
+	w.mac.noMore(w.seen)
+	wantTier(t, w.h, id, "bypass")
+}
