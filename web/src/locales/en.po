@@ -4746,6 +4746,10 @@ msgstr "See total usage and input cache hit rate by executor, model or device"
 msgid "按执行器堆叠展示（{rangeLabel}）：总输入与输出 Token，输入已含缓存读取"
 msgstr "{rangeLabel} · input and output tokens by executor; input includes cache reads"
 
+#: src/components/chat/MoveMessage.tsx
+msgid "按标题或说过的话找"
+msgstr "Search titles and what was said"
+
 #: src/components/telemetry/Breakdown.tsx
 msgid "按模型"
 msgstr "By model"
@@ -6489,6 +6493,7 @@ msgstr "No matching repositories"
 msgid "没有匹配的子目录"
 msgstr "No matching subdirectories"
 
+#: src/components/chat/MoveMessage.tsx
 #: src/components/chat/ThreadListRail.tsx
 msgid "没有匹配的对话"
 msgstr "No matching chats"
@@ -6540,10 +6545,6 @@ msgstr "No new progress · decide how much longer to wait, or step in"
 #: src/pages/OverviewPage.tsx
 msgid "没有未完结的事项。"
 msgstr "No unfinished missions."
-
-#: src/components/chat/MoveMessage.tsx
-msgid "没有标题的对话"
-msgstr "Untitled chat"
 
 #: src/pages/MissionsPage.tsx
 msgid "没有独立检查记录。仅凭对话回复无法确认交付。"
@@ -6644,7 +6645,6 @@ msgstr "Browse, or paste an absolute path or ~/ path"
 msgid "消息展示模式"
 msgstr "Message display mode"
 
-#: src/components/chat/ThreadListRail.tsx
 #: src/shell/CommandPalette.tsx
 msgid "消息搜索失败，请稍后重试"
 msgstr "Message search failed. Try again later"
@@ -6719,6 +6719,7 @@ msgstr "Clear the repository list and stop scheduled updates? Existing projects 
 msgid "清除会话生成内容"
 msgstr "Clear generated session content"
 
+#: src/components/chat/MoveMessage.tsx
 #: src/components/chat/ThreadListRail.tsx
 msgid "清除搜索"
 msgstr "Clear search"
@@ -7904,6 +7905,11 @@ msgstr "Details"
 #: src/components/models/TierSheet.tsx
 msgid "说明适合哪类任务"
 msgstr "Say what kind of tasks it suits"
+
+#: src/components/chat/MoveMessage.tsx
+#: src/components/chat/ThreadListRail.tsx
+msgid "说过的话现在搜不了，只按标题找了"
+msgstr "Can't search what was said right now. These match by title only"
 
 #: src/pages/NodeDetailPage.tsx
 msgid "请使用逗号分隔的 key=value 格式，键名不能重复"

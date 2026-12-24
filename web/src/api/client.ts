@@ -1051,6 +1051,8 @@ export const api = {
       body: JSON.stringify(tier),
     }),
   threads: () => reqJSON<{ threads: ThreadInfo[] | null }>("/api/v1/threads").then((r) => r.threads ?? []),
+  findThreads: (words: string, signal?: AbortSignal) =>
+    reqJSON<{ threads: ThreadInfo[] | null }>(`/api/v1/threads?find=${encodeURIComponent(words)}`, { signal }).then((r) => r.threads ?? []),
   threadDetail: (id: string, reply = "", signal?: AbortSignal) =>
     reqJSON<{
       thread: ThreadInfo;

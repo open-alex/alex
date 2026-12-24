@@ -270,6 +270,23 @@ func TestTaskTakenForAQuestionCanBeMoved(t *testing.T) {
 	}
 }
 
+// A search also finds conversations in which nothing ever ran.
+func TestSentenceMovesToWhereAlexAnsweredItself(t *testing.T) {
+	h, mac := ownerDesk(t)
+	const asked = "所有工作现在到哪了"
+	progressAsked(t, h, asked)
+	talk := atHome(t, h, asked, nil)
+	work := atHome(t, h, "整理值班手册", nil)
+	mac.rest(1)
+	code, moved, body := move(t, h, routeOf(t, h, work.ThreadID, "整理值班手册"), talk.ThreadID)
+	if code != 200 || moved.ThreadID != talk.ThreadID {
+		t.Fatalf("%d %s", code, body)
+	}
+	if cmd := mac.dispatched(2); cmd.ThreadID != talk.ThreadID || cmd.UserPrompt != "整理值班手册" {
+		t.Fatalf("%+v", cmd)
+	}
+}
+
 func TestRecalledSentenceNoLongerWaits(t *testing.T) {
 	h, mac := ownerDesk(t)
 	d := sorted(t, h)

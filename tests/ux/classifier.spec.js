@@ -201,6 +201,36 @@ for (const entry of ["local", "domain"]) {
       await page.getByRole("link", { name: "已改到另一条对话" }).click();
       await expect(page).toHaveURL(right);
     });
+
+    test("十条以前的对话，按标题或说过的话都找得到，能挪过去", async ({ page, request }) => {
+      service = await decider({ "把日期补全": ["say", "整理值班手册"] });
+      await say(page, "核对发布清单，一项一项来，先看版本号和说明写得对不对，再看每个链接能不能打开，最后把青瓦台阶那张图换掉");
+      await expect(page.getByText(/ack: 核对发布清单/)).toBeVisible();
+      const right = page.url();
+      for (let i = 1; i <= 10; i++) expect((await request.post("/api/v1/chat/send", { data: { prompt: `第 ${i} 件小事` } })).ok()).toBeTruthy();
+      await say(page, "整理值班手册");
+      await expect(reply(page, "整理值班手册")).toBeVisible();
+      await useDecider(request, service);
+      await say(page, "把日期补全");
+      await expect(reply(page, "把日期补全")).toBeVisible();
+      await button(page, "改到别的对话").last().click();
+      const menu = page.getByRole("dialog", { name: "这句话该去哪儿" });
+      const target = menu.getByRole("button", { name: /核对发布清单/ });
+      const find = menu.getByRole("textbox", { name: "按标题或说过的话找" });
+      await expect(menu.getByRole("button", { name: /件小事/ })).toHaveCount(8);
+      await expect(target).toHaveCount(0);
+      await find.fill("谁也没说过");
+      await expect(menu.getByText("没有匹配的对话")).toBeVisible();
+      await find.fill("发布清单");
+      await expect(target).toBeVisible();
+      await find.fill("青瓦台阶");
+      await expect(menu.getByRole("button", { name: /件小事/ })).toHaveCount(0);
+      await expect(target).toBeVisible();
+      await capture(page, "found-older");
+      await target.click();
+      await expect(page).toHaveURL(right);
+      await expect(reply(page, "把日期补全")).toBeVisible();
+    });
   });
 }
 

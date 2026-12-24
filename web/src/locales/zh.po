@@ -4746,6 +4746,10 @@ msgstr "按执行器、模型或设备查看总用量及输入缓存命中率"
 msgid "按执行器堆叠展示（{rangeLabel}）：总输入与输出 Token，输入已含缓存读取"
 msgstr "按执行器堆叠展示（{rangeLabel}）：总输入与输出 Token，输入已含缓存读取"
 
+#: src/components/chat/MoveMessage.tsx
+msgid "按标题或说过的话找"
+msgstr "按标题或说过的话找"
+
 #: src/components/telemetry/Breakdown.tsx
 msgid "按模型"
 msgstr "按模型"
@@ -6489,6 +6493,7 @@ msgstr "没有匹配的仓库"
 msgid "没有匹配的子目录"
 msgstr "没有匹配的子目录"
 
+#: src/components/chat/MoveMessage.tsx
 #: src/components/chat/ThreadListRail.tsx
 msgid "没有匹配的对话"
 msgstr "没有匹配的对话"
@@ -6540,10 +6545,6 @@ msgstr "没有新进展 · 请决定再等多久或直接干预"
 #: src/pages/OverviewPage.tsx
 msgid "没有未完结的事项。"
 msgstr "没有未完结的事项。"
-
-#: src/components/chat/MoveMessage.tsx
-msgid "没有标题的对话"
-msgstr "没有标题的对话"
 
 #: src/pages/MissionsPage.tsx
 msgid "没有独立检查记录。仅凭对话回复无法确认交付。"
@@ -6644,7 +6645,6 @@ msgstr "浏览选择，或粘贴绝对路径、~/ 路径"
 msgid "消息展示模式"
 msgstr "消息展示模式"
 
-#: src/components/chat/ThreadListRail.tsx
 #: src/shell/CommandPalette.tsx
 msgid "消息搜索失败，请稍后重试"
 msgstr "消息搜索失败，请稍后重试"
@@ -6719,6 +6719,7 @@ msgstr "清除仓库清单并停止定时更新？现有项目和本地仓库不
 msgid "清除会话生成内容"
 msgstr "清除会话生成内容"
 
+#: src/components/chat/MoveMessage.tsx
 #: src/components/chat/ThreadListRail.tsx
 msgid "清除搜索"
 msgstr "清除搜索"
@@ -7904,6 +7905,11 @@ msgstr "详情"
 #: src/components/models/TierSheet.tsx
 msgid "说明适合哪类任务"
 msgstr "说明适合哪类任务"
+
+#: src/components/chat/MoveMessage.tsx
+#: src/components/chat/ThreadListRail.tsx
+msgid "说过的话现在搜不了，只按标题找了"
+msgstr "说过的话现在搜不了，只按标题找了"
 
 #: src/pages/NodeDetailPage.tsx
 msgid "请使用逗号分隔的 key=value 格式，键名不能重复"
