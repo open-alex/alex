@@ -232,17 +232,21 @@ func (h *Hub) progress(ctx context.Context) (Progress, error) {
 		kept := answerKept(ctx, h, c)
 		switch {
 		case box.Review != nil:
-			r.Thread, r.Phase, r.Generation = box.Review.ThreadID, "unknown", ""
+			r.Thread, r.Phase, r.Generation = box.Review.ThreadID, "outcome_unknown", ""
 			r.Detail = box.Review.Error
 			if box.PreviousReview {
 				r.Detail = say.T("旧版本执行结果待核对，当前版本无法派发")
 			}
-			p.Owner = append(p.Owner, r)
+			p.Interrupted = append(p.Interrupted, r)
 		case uncertain[m.ID].ID != "" && !active:
 			t := uncertain[m.ID]
 			r.Thread, r.Phase, r.Generation = t.ID, t.Status, ""
 			r.Detail = unresolvedReason(t.Status)
-			p.Owner = append(p.Owner, r)
+			if t.Status == "outcome_unknown" {
+				p.Interrupted = append(p.Interrupted, r)
+			} else {
+				p.Owner = append(p.Owner, r)
+			}
 		case box.PreviousRunning != nil:
 			r.Thread, r.Phase, r.Generation = box.PreviousRunning.ThreadID, "working", ""
 			r.Detail = say.T("旧版本指令仍在执行，结束后再核对当前目标")

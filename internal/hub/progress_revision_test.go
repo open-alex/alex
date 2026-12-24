@@ -216,7 +216,7 @@ func TestProgressAcrossInFlightRevision(t *testing.T) {
 		if e != nil {
 			t.Fatal(e)
 		}
-		lane := p.Owner
+		lane := p.Interrupted
 		if doing {
 			lane = p.Doing
 		}

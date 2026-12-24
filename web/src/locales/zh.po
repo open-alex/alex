@@ -3597,6 +3597,7 @@ msgstr "工程标识"
 #: src/components/chat/LiveExecutionTimeline.tsx
 #: src/components/chat/threadActivity.ts
 #: src/components/chat/ThreadListRail.tsx
+#: src/lib/workStatus.ts
 #: src/pages/OverviewPage.tsx
 #: src/pages/ProgressPage.tsx
 msgid "已中断"
@@ -4691,10 +4692,6 @@ msgstr "执行器 (Harness)"
 #: src/pages/ModelsPage.tsx
 msgid "执行器概览"
 msgstr "执行器概览"
-
-#: src/components/chat/threadActivity.ts
-msgid "执行失败"
-msgstr "执行失败"
 
 #: src/pages/MissionsPage.tsx
 msgid "执行对话"
@@ -6768,6 +6765,7 @@ msgstr "没传上的附件不会悄悄丢掉，移除它才能发送。"
 msgid "没保存成功：{0}"
 msgstr "没保存成功：{0}"
 
+#: src/components/chat/threadActivity.ts
 #: src/components/OwnerList.tsx
 #: src/lib/workStatus.ts
 #: src/pages/OverviewPage.tsx

@@ -168,7 +168,7 @@ func sayWhatHolds(p *Progress, missions []domain.Mission) {
 	for _, m := range missions {
 		names[m.ID] = plainLabel(m.Title, 85)
 	}
-	lanes := [][]ProgressItem{p.Owner, p.Doing, p.Waiting, p.Idle}
+	lanes := [][]ProgressItem{p.Owner, p.Interrupted, p.Doing, p.Waiting, p.Idle}
 	for i := range p.Conditions {
 		w := &p.Conditions[i]
 		if w.State != "waiting" || w.DependsOn == "" {
@@ -179,7 +179,7 @@ func sayWhatHolds(p *Progress, missions []domain.Mission) {
 			for j := range lane {
 				if it := &lane[j]; it.Mission == w.DependsOn {
 					it.Holds = append(it.Holds, w.Title)
-					if n == 0 || it.Phase == "idle" {
+					if n < 2 || it.Phase == "idle" {
 						note = whyStuck(*it, names[it.Mission])
 					}
 				}

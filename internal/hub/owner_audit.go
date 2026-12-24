@@ -51,7 +51,7 @@ func (h *Hub) auditAnswer(ctx context.Context, mid domain.MissionID) (string, er
 		verdict = say.T("已标记完成，缺少完整的独立验收证据")
 		next = say.T("如需继续核验，请重新打开事项。")
 	default:
-		for _, lane := range [][]ProgressItem{p.Doing, p.Waiting, p.Owner, p.Replied, p.Idle} {
+		for _, lane := range [][]ProgressItem{p.Doing, p.Waiting, p.Owner, p.Replied, p.Idle, p.Interrupted} {
 			for _, row := range lane {
 				if row.Mission != mid {
 					continue

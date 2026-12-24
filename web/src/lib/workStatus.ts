@@ -41,7 +41,7 @@ export function waitForMission(data: ProgressSnapshot | undefined, id: string) {
 }
 
 export function missionDisplay(m: MissionInfo, status?: ProgressSnapshot) {
-  const isIn = (key: "owner" | "waiting" | "doing" | "idle" | "replied") =>
+  const isIn = (key: "owner" | "waiting" | "doing" | "idle" | "replied" | "interrupted") =>
     status?.[key]?.some((row) => row.mission_id === m.ID);
   const wait = waitForMission(status, m.ID);
   const title =
@@ -58,7 +58,9 @@ export function missionDisplay(m: MissionInfo, status?: ProgressSnapshot) {
           ? t`有结果，等你看`
           : isIn("idle")
             ? t`待开始`
-            : stateName(m.Status);
+            : isIn("interrupted")
+              ? t`已中断`
+              : stateName(m.Status);
   return { title, label, wait };
 }
 

@@ -825,6 +825,41 @@ for (const width of [1440, 390])
       laptop.leave();
     });
 
+    test(width + "px 断掉的事项和对话，首页、进展页、对话列表、事项列表都放在已中断；看过的失败不算", async ({ page, request, site }) => {
+      const { mission } = await (await request.post("/api/v1/missions", { data: { title: "登录页上线", goal: "登录页上线" } })).json();
+      const failed = await send(request, "查慢查询 [FAKE:503]");
+      await expect.poll(async () => (await current(request)).owner.map((it) => it.thread_id)).toEqual([failed]);
+      const token = await pair(request, "laptop");
+      const before = await connect(site.hub, "laptop", token);
+      for (const [words, more] of [["登录页改好", { mission_id: mission.ID }], ["整理发布说明", {}]]) {
+        await send(request, words, { node: "laptop", ...more });
+        before.report(await before.turn(), "session.started", {});
+      }
+      before.leave();
+      const laptop = await connect(site.hub, "laptop", token, { seq: before.seq() });
+      await page.goto("/progress");
+      await button(page.locator("[data-progress-lane=owner]"), "知道了").click();
+      await expect.poll(async () => (await current(request)).owner).toEqual([]);
+      await page.goto("/");
+      await expect(page.locator("[data-progress-strip]").getByRole("link", { name: /^已中断/ }).locator("strong")).toHaveText("2");
+      await expect(lane(page, "等你")).toHaveText("0");
+      await page.goto("/progress?show=outcome_unknown");
+      const listed = page.locator("[data-progress-state=outcome_unknown]");
+      await expect(listed.locator("article")).toHaveCount(2);
+      await expect(listed).toContainText("登录页上线");
+      await fits(page);
+      await capture(page, "broken-goal");
+      await page.goto("/missions/" + mission.ID);
+      await expect(page.locator(".ws-state").filter({ hasText: "已中断" }).first()).toBeVisible();
+      await page.goto("/c");
+      if (width < 1024) await button(page, "打开会话列表").click();
+      const group = page.locator("[data-thread-state=interrupted]:visible");
+      await expect(group.getByRole("button").first()).toHaveText("已中断2");
+      await expect(group).not.toContainText("查慢查询");
+      await expect(page.locator("[data-thread-state=ended]:visible")).toContainText("查慢查询");
+      laptop.leave();
+    });
+
     test(width + "px 接着说完的那条说，读到新的样子以前不写已回复；没做完就写没做完", async ({ page, request }) => {
       test.setTimeout(60_000);
       const id = await send(request, "珠峰有多高");

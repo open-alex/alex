@@ -77,6 +77,7 @@ export function MissionsPage() {
   const byMission = new Map(
     [
       ...(status?.idle ?? []),
+      ...(status?.interrupted ?? []),
       ...(status?.done ?? []),
       ...(status?.replied ?? []),
       ...(status?.waiting ?? []),

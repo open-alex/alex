@@ -3597,6 +3597,7 @@ msgstr "Technical IDs"
 #: src/components/chat/LiveExecutionTimeline.tsx
 #: src/components/chat/threadActivity.ts
 #: src/components/chat/ThreadListRail.tsx
+#: src/lib/workStatus.ts
 #: src/pages/OverviewPage.tsx
 #: src/pages/ProgressPage.tsx
 msgid "已中断"
@@ -4691,10 +4692,6 @@ msgstr "Executor (Harness)"
 #: src/pages/ModelsPage.tsx
 msgid "执行器概览"
 msgstr "Executors"
-
-#: src/components/chat/threadActivity.ts
-msgid "执行失败"
-msgstr "Run failed"
 
 #: src/pages/MissionsPage.tsx
 msgid "执行对话"
@@ -6768,6 +6765,7 @@ msgstr "An attachment that failed to upload is never dropped silently. Remove it
 msgid "没保存成功：{0}"
 msgstr "Could not save: {0}"
 
+#: src/components/chat/threadActivity.ts
 #: src/components/OwnerList.tsx
 #: src/lib/workStatus.ts
 #: src/pages/OverviewPage.tsx

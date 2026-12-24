@@ -81,11 +81,8 @@ export function threadActivity(th: ThreadInfo, p?: ProgressSnapshot): Activity {
       wait?.state === "waiting" ? t`等${wait.target}` : waiting.detail,
     );
   if (th.Status === "interrupted") return status("ended", t`已停止`);
-  if (th.Status === "outcome_unknown" || th.Status === "failed")
-    return status(
-      "interrupted",
-      th.Status === "failed" ? t`执行失败` : t`结果未确认`,
-    );
+  if (th.Status === "outcome_unknown") return status("interrupted", t`结果未确认`);
+  if (th.Status === "failed") return status("ended", t`没做完`);
   if (th.Status === "detached_external") return status("ended", t`已转交终端`);
   if (done)
     return {

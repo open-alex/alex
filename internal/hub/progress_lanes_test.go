@@ -85,6 +85,15 @@ func TestEveryFactHasItsLane(t *testing.T) {
 			say(t, h, "登录页你盯到上线")
 			return ofMission(goalBreaksOff(t, h, nextDispatch(t, cmds)))
 		}},
+		{"目标的一轮断在半路", "已中断", "outcome_unknown", []string{"执行结果待核对"}, func(t *testing.T, h *Hub, cmds <-chan protocol.DispatchCommandParams) func(ProgressItem) bool {
+			say(t, h, "登录页你盯到上线")
+			cmd := nextDispatch(t, cmds)
+			mid := goal(t, h, cmd)
+			if err := h.store.UpdateThreadState(t.Context(), cmd.SessionID, domain.SlotReleased, "outcome_unknown"); err != nil {
+				t.Fatal(err)
+			}
+			return ofMission(mid)
+		}},
 		{"本人停下的对话", "", "", nil, func(t *testing.T, h *Hub, cmds <-chan protocol.DispatchCommandParams) func(ProgressItem) bool {
 			id := say(t, h, "查一下慢查询")
 			cmd := nextDispatch(t, cmds)
