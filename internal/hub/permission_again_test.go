@@ -120,6 +120,30 @@ func TestTheSameSentenceWithLessRoom(t *testing.T) {
 		w.once(id)
 		wantTier(t, w.h, id, "default")
 	})
+	t.Run("done before anybody could stop it", func(t *testing.T) {
+		w, id, _ := desk(t)
+		w.mustSay(id, "")
+		cmd := w.next()
+		turns, busy, err := underWay(t.Context(), w.h, id)
+		if err != nil || len(turns) != 1 {
+			t.Fatal(turns, err)
+		}
+		last, err := w.h.store.GetSession(t.Context(), cmd.SessionID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w.mac.done(cmd)
+		waitForCondition(t, 3*time.Second, func() bool { return w.h.AtRest(t.Context(), id) }, "the turn to be over")
+		ctx, release := hold(t.Context(), w.h, id)
+		_, err = keepWords(ctx, w.h, SendRequest{ThreadID: id, Channel: "web", Prompt: lostWords, ExternalMsgID: "web_1", PermissionMode: domain.PermDefault, ownerBinding: webOwner,
+			message: turns[0].Item.InputID, again: turns[0].Item.ID}, last, turns, busy, nil)
+		release()
+		if err != nil {
+			t.Fatal(err)
+		}
+		w.once(id)
+		wantTier(t, w.h, id, "default")
+	})
 	t.Run("and it cannot be stopped", func(t *testing.T) {
 		w, id, _ := desk(t)
 		w.mustSay(id, "")
@@ -214,6 +238,23 @@ func TestTheSameSentenceWithLessRoom(t *testing.T) {
 		wantTier(t, w.h, id, "auto")
 		w.mac.done(cmd)
 		w.once(id)
+	})
+	t.Run("while it waits, with more room or from the command line", func(t *testing.T) {
+		w, id, _ := desk(t)
+		cmd := w.runs(id)
+		w.mustSay(id, "")
+		w.mustSay(id, domain.PermBypass)
+		body := map[string]any{"prompt": lostWords, "external_msg_id": "web_1", "permission_mode": "default", "thread_id": id}
+		if got := webCall(t, w.h, "POST", "/api/v1/chat/send", body, notThePage); got.Code != 200 {
+			t.Fatalf("%d %s", got.Code, got.Body)
+		}
+		wantWaiting(t, w.h, id, "held", "等它做完就发", lostWords)
+		w.mac.done(cmd)
+		again := w.next()
+		wantTurn(t, again, lostWords, domain.PermAuto)
+		w.mac.done(again)
+		w.once(id)
+		wantTier(t, w.h, id, "auto")
 	})
 	t.Run("not from the command line", func(t *testing.T) {
 		w, id, _ := desk(t)
