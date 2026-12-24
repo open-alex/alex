@@ -87,7 +87,8 @@ export function threadActivity(th: ThreadInfo, p?: ProgressSnapshot): Activity {
       th.Status === "failed" ? t`执行失败` : t`结果未确认`,
     );
   if (th.Status === "detached_external") return status("ended", t`已转交终端`);
-  if (done)
+  // An answer counts as done too, but nobody marked it so.
+  if (done && done.phase !== "replied")
     return {
       ...status("ended", done.verified ? t`已核验交付` : t`已标记完成`),
       verified: done.verified,

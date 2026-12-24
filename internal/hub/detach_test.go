@@ -270,6 +270,47 @@ func TestAConversationHandedBackGoesOnWhereTheTerminalLeftIt(t *testing.T) {
 	}
 }
 
+// Whoever goes on with a turn in a terminal has not been answered here by it.
+func TestWhatIsHandedBackCountsAsAnsweredOnlyIfItWas(t *testing.T) {
+	for name, tc := range map[string]struct {
+		ends func(*testing.T, *Hub, *stopDevice, protocol.DispatchCommandParams)
+		lane []string
+	}{
+		"answered": {func(_ *testing.T, _ *Hub, mac *stopDevice, cmd protocol.DispatchCommandParams) { mac.done(cmd) }, []string{"刚完成"}},
+		"failed": {func(t *testing.T, h *Hub, _ *stopDevice, cmd protocol.DispatchCommandParams) {
+			fails(t, h, cmd, domain.ErrAPI5xx, "503")
+			if lanes, _ := placed(t, h, inThread(cmd.ThreadID)); !slices.Equal(lanes, []string{"等你"}) {
+				t.Fatalf("a failure is in %v", lanes)
+			}
+		}, nil},
+		"at it": {func(*testing.T, *Hub, *stopDevice, protocol.DispatchCommandParams) {}, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newTestHub(t)
+			mac := newStopDevice(t, h, "mac")
+			res := chat(t, h, "整理目录", map[string]string{"harness": "cc"})
+			cmd := mac.dispatched(1)
+			mac.event(cmd.SessionID, protocol.EventSessionStarted, ending(cmd, map[string]any{"cli_session_ref": "ref-1"}))
+			tc.ends(t, h, mac, cmd)
+			inTerminal(t, h, cmd, mac)
+			if name == "at it" {
+				mac.stopped(1)
+				mac.killed(cmd)
+			}
+			pressHandBack(t, h, cmd.SessionID)
+			if lanes, it := placed(t, h, inThread(res.ThreadID)); !slices.Equal(lanes, tc.lane) {
+				t.Fatalf("in %v, want %v: %+v", lanes, tc.lane, it)
+			}
+			if next := chat(t, h, "接着做", map[string]string{"harness": "", "thread_id": string(res.ThreadID)}); next.SessionID != cmd.SessionID {
+				t.Fatalf("went on somewhere else: %+v", next)
+			}
+			if next := mac.dispatched(2); next.UserPrompt != "接着做" || next.ResumeRef == "" {
+				t.Fatalf("does not go on from the record of the terminal: %q %q", next.UserPrompt, next.ResumeRef)
+			}
+		})
+	}
+}
+
 // The turn it was taken over from may still run. What is said then waits for it.
 func TestAConversationHandedBackInTheMiddleOfATurnWaitsForIt(t *testing.T) {
 	h := newTestHub(t)
@@ -609,7 +650,7 @@ func TestHandingBackMeetsTheEndOfTheTurn(t *testing.T) {
 			mac.event(cmd.SessionID, protocol.EventSessionStarted, ending(cmd, map[string]any{"cli_session_ref": "ref-1"}))
 			inTerminal(t, h, cmd, mac)
 			meets(t, h, res.ThreadID, func() { pressHandBack(t, h, cmd.SessionID) })
-			if v := openThread(t, h, res.ThreadID); v.Session.Status != domain.SessionCompleted || v.Thread.Status != "completed" || v.Thread.SlotState != domain.SlotReleased {
+			if v := openThread(t, h, res.ThreadID); v.Session.Status != domain.SessionInterrupted || v.Thread.Status != "interrupted" || v.Thread.SlotState != domain.SlotReleased {
 				t.Fatalf("runs for ever: session %s, conversation %s, slot %s", v.Session.Status, v.Thread.Status, v.Thread.SlotState)
 			}
 		})

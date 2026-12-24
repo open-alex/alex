@@ -310,3 +310,26 @@ test("旁观事项明确预览范围，从原对话定位回复，仓库文件�
   await expect(button(reply, "复制路径")).toBeVisible();
   await capture(page, "source-path");
 });
+
+test.describe("域名入口", () => {
+  test.use({ entry: "domain" });
+  test("答完的写「已回复」，转到终端再交还的一轮没答完就写「已停止」，列表和事项页一致", async ({ page, request, baseURL }) => {
+    const say = (prompt) => post(request, baseURL, "chat/send", { prompt, harness: "fake", force_new_session: true });
+    const status = async (id) => (await (await request.get("/api/v1/threads/" + id, { headers })).json()).thread.Status;
+    const answered = await say("整理值班手册"), cut = await say("查一下日志 [FAKE:SLOW]");
+    await expect.poll(() => status(answered.thread_id)).toBe("completed");
+    await expect.poll(() => status(cut.thread_id)).toBe("running");
+    await post(request, baseURL, `sessions/${cut.session_id}/detach`, {});
+    await post(request, baseURL, `sessions/${cut.session_id}/handback`, {});
+    await expect.poll(() => status(cut.thread_id)).toBe("interrupted");
+    await page.goto("/c/" + answered.thread_id);
+    const row = (id) => page.locator(`[data-thread-state=ended]:visible a[href="/c/${id}"]`);
+    await expect(row(answered.thread_id)).toContainText("已回复");
+    await expect(row(cut.thread_id)).toContainText("已停止");
+    await capture(page, "answered-and-cut");
+    await page.goto("/progress");
+    const done = page.locator("[data-progress-lane=done]");
+    await expect(done).toContainText("整理值班手册");
+    await expect(done).not.toContainText("查一下日志");
+  });
+});

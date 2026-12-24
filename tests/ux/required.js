@@ -63,7 +63,7 @@ export default class RequiredFlows {
       "delivery.spec.js": 4,
       "hosted.spec.js": 5,
       "audit.spec.js": 5,
-      "activity.spec.js": 5,
+      "activity.spec.js": 6,
       "discovery.spec.js": 4,
       "current-chat.spec.js": 2,
       "node-version.spec.js": 4,
