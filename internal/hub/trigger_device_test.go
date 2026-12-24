@@ -381,22 +381,31 @@ func TestRunThatIsCutOffDoesNotHoldUpTheNext(t *testing.T) {
 }
 
 // Another device has begun the same work, so the one that is back ends its own, whether the
-// owner had told it to or not. What is said there after that goes on as always.
+// owner had told it to or not, and nothing of it is left for the owner to look into. What is
+// said there after that goes on as always.
 func TestRunThatIsCutOffIsStoppedOnceItsDeviceIsBack(t *testing.T) {
-	const why = "这一轮已由 nas 接手，在 mac 上停下了。"
+	const why = "之前在 mac 上的那一轮已由 nas 接手，停下了。"
 	for name, c := range map[string]struct {
 		mode   string
 		inTime bool // the owner stopped it before it gave way
+		asks   bool // it had come to a step that needs a yes
+		goal   bool // the task belongs to one
 	}{
-		"in a new one":           {"new_session", false},
-		"goes on":                {"enqueue", false},
-		"the owner stopped it":   {"new_session", true},
-		"stopped it, it goes on": {"enqueue", true},
+		"in a new one":           {"new_session", false, false, false},
+		"it waits for a yes":     {"new_session", false, true, false},
+		"under a goal":           {"new_session", false, false, true},
+		"goes on":                {"enqueue", false, true, false},
+		"the owner stopped it":   {"new_session", true, false, false},
+		"stopped it, it goes on": {"enqueue", true, false, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h, mac := ownerDesk(t)
 			setTestNow(h, evening(-60))
-			id := newTask(t, h, map[string]any{"name": "更新依赖", "kind": "cron", "schedule_expr": "0 * * * *", "prompt": "更新依赖并提交", "mode": c.mode})
+			body := map[string]any{"name": "更新依赖", "kind": "cron", "schedule_expr": "0 * * * *", "prompt": "更新依赖并提交", "mode": c.mode}
+			if c.goal {
+				body["mission_id"] = dutyGoal(t, h)
+			}
+			id := newTask(t, h, body)
 			var hub awake
 			passes(t, h, &hub, 0, 0)
 			first := mac.dispatched(1)
@@ -410,9 +419,14 @@ func TestRunThatIsCutOffIsStoppedOnceItsDeviceIsBack(t *testing.T) {
 			passes(t, h, &hub, 45, 61)
 			next := nas.dispatched(1)
 			nas.works(next, "cli-2")
-			stands := mustThread(t, h, first.ThreadID).Status
 
-			mac.connect(first.SessionID)
+			mac.back(func() {
+				mac.event(first.SessionID, protocol.EventToolStarted, ending(first, map[string]any{"id": "step-1", "kind": "command", "tool": "Bash", "target": "npm update"}))
+				mac.says(first, "p1", "正在更新第三个包，")
+				if c.asks {
+					mac.event(first.SessionID, protocol.EventApprovalRequested, map[string]any{"command_id": first.CommandID, "approval_id": "apr_1", "payload": `{"command":"git push origin main"}`})
+				}
+			}, first.SessionID)
 			if got := mac.stopped(1); got.SessionID != first.SessionID {
 				t.Fatalf("told to stop %s", got.SessionID)
 			}
@@ -421,8 +435,15 @@ func TestRunThatIsCutOffIsStoppedOnceItsDeviceIsBack(t *testing.T) {
 			}
 			mac.killed(first)
 			mac.killed(first)
+			stands := map[string]string{"new_session": "interrupted", "enqueue": "running"}[c.mode]
 			if v := openThread(t, h, first.ThreadID); strings.Count(v.said(), why) != 1 || v.Thread.Status != stands {
-				t.Errorf("%s, then %s:\n%s", stands, v.Thread.Status, v.said())
+				t.Errorf("it stands as %s:\n%s", v.Thread.Status, v.said())
+			}
+			if s := must(h.store.GetSession(t.Context(), first.SessionID)); s.Status != domain.SessionInterrupted {
+				t.Errorf("its session stands as %s", s.Status)
+			}
+			if steps, asked := must(h.store.OpenToolRuns(t.Context(), first.SessionID)), must(h.store.ListApprovals(t.Context(), string(domain.ApprovalPending))); len(steps)+len(asked) != 0 {
+				t.Errorf("%d steps at work, %d wait for a yes", len(steps), len(asked))
 			}
 			nas.heartbeat(next.SessionID)
 			nas.answers(next, "更新了 3 个包")
@@ -430,11 +451,17 @@ func TestRunThatIsCutOffIsStoppedOnceItsDeviceIsBack(t *testing.T) {
 			if got := listed(t, h, id); nas.count(protocol.MethodInterruptTurn) != 0 || got.RunCount != 2 || got.LastRun.Status != "done" || got.LastRun.Thread != next.ThreadID {
 				t.Errorf("%d runs, the last one %+v", got.RunCount, got.LastRun)
 			}
-			if c.mode == "enqueue" {
-				return
+			if page := webCall(t, h, "GET", "/api/v1/progress", nil, nil).Body.String(); strings.Contains(page, "待核对") || strings.Contains(page, "未确认") {
+				t.Errorf("the owner is asked to look into it: %s", page)
 			}
 			mac.heartbeat()
 			waitForCondition(t, 3*time.Second, func() bool { return h.nodes.confirmsIdle(mac.id, first.SessionID) }, "it to be idle")
+			waitForCondition(t, 3*time.Second, func() bool {
+				return strings.Count(openThread(t, h, first.ThreadID).said(), "正在更新第三个包，") == 1
+			}, "its last words")
+			if c.mode == "enqueue" {
+				return
+			}
 			chat(t, h, "看看停在哪了", map[string]string{"thread_id": string(first.ThreadID), "harness": ""})
 			mine, told := mac.dispatched(2), mac.count(protocol.MethodInterruptTurn)
 			mac.works(mine, "cli-1")

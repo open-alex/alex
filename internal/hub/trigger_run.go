@@ -530,14 +530,16 @@ func endLeft(ctx context.Context, h *Hub, ev protocol.NodeEventParams, th domain
 	if err != nil {
 		return err
 	}
-	here := nameOfDevice(ctx, h, sess.NodeID)
-	text := say.T("之前在 %s 上的那一轮%s", here, say.T("已停止。"))
+	how := say.T("已停止。")
 	if i := slices.IndexFunc(runs, func(r store.TriggerRun) bool { return r.Message == it.Firing.Message }); i > 0 && runs[i-1].Node != sess.NodeID {
-		text = say.T("这一轮已由 %s 接手，在 %s 上停下了。", nameOfDevice(ctx, h, runs[i-1].Node), here)
+		how = say.T("已由 %s 接手，停下了。", nameOfDevice(ctx, h, runs[i-1].Node))
 	}
+	_, _ = h.store.MoveTurn(ctx, sess.ID, domain.SessionInterrupted, domain.SlotReleased, "interrupted", domain.SessionOutcomeUnknown, domain.SessionWaitingApproval)
+	retireApprovals(ctx, h, sess.ID, domain.SessionInterrupted)
+	_, _ = h.store.FinalizeRunningToolRuns(ctx, sess.ID, "interrupted", h.now())
 	// Its number keeps it from being said twice.
 	_, _ = h.store.AppendMessage(ctx, domain.Message{ID: domain.MessageID("msg_left_" + id), ChatID: th.ChatID, ThreadID: th.ID, SessionID: sess.ID,
-		SenderType: "system", SenderID: "hub", Direction: "internal", Content: text})
+		SenderType: "system", SenderID: "hub", Direction: "internal", Content: say.T("之前在 %s 上的那一轮%s", nameOfDevice(ctx, h, sess.NodeID), how)})
 	return nil
 }
 
