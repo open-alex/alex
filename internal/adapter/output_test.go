@@ -173,7 +173,7 @@ func TestClaudePublicBlocksAndToolIdentity(t *testing.T) {
 			if got != w {
 				t.Fatalf("got %q want %q", got, w)
 			}
-		case <-time.After(3 * time.Second):
+		case <-time.After(stopLimit):
 			t.Fatal("no event")
 		}
 	}
@@ -257,7 +257,7 @@ func TestNativeTerminalReceipts(t *testing.T) {
 					if got := strings.Join(strings.Fields(ev.Kind+" "+ev.ToolKind+" "+ev.Text), " "); got != want {
 						t.Fatalf("got %q want %q", got, want)
 					}
-				case <-time.After(3 * time.Second):
+				case <-time.After(stopLimit):
 					t.Fatal("no event")
 				}
 			}
