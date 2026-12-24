@@ -34,10 +34,13 @@ func TestATurnWithOneToolHasNoOther(t *testing.T) {
 echo '{"type":"system","subtype":"init","session_id":"native"}'; echo '{"type":"result","result":"好"}'`), "alex")
 	t.Cleanup(func() { _ = claude.Close(context.Background()) })
 	got := run(claude, protocol.HistoryTool, "", log)
-	for _, want := range []string{"[--tools]\n[]", "[--restricted]", "[--strict-mcp-config]", "[--permission-mode]\n[plan]", `"--only","alex_history"`} {
+	for _, want := range []string{"[--tools]\n[]", "[--restricted]", "[--strict-mcp-config]", `"--only","alex_history"`} {
 		if !strings.Contains(got, want) {
 			t.Errorf("Claude starts without %q:\n%s", want, got)
 		}
+	}
+	if strings.Contains(got, "[plan]") || strings.Contains(got, "bypass") { // Claude would only plan to use the tool, and say so
+		t.Errorf("Claude starts to make a plan, or without any limit:\n%s", got)
 	}
 	if strings.Contains(got, "safe-mode") { // it would take the one tool away as well
 		t.Errorf("Claude starts without any tool:\n%s", got)
@@ -62,5 +65,36 @@ esac; done`), "alex")
 	}
 	if got = run(codex, "", "native", log); strings.Contains(got, "--only") || strings.Contains(got, "shell_tool") || !strings.Contains(got, "thread/resume") {
 		t.Errorf("the next turn of Codex is held to it too:\n%s", got)
+	}
+}
+
+// Codex lets a single program write to a thread. The one with every tool has to
+// be gone before the one with a single tool goes on, and the other way round.
+func TestCodexMakesWayForATurnWithOneTool(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	lock := filepath.Join(dir, "writer")
+	a := NewCodexAdapter(script(t, `trap 'sleep 0.4; rm -rf "`+lock+`"; exit' TERM INT
+while read -r line; do
+id=$(expr "$line" : '.*"id":\([0-9]*\)')
+case "$line" in
+*thread/start*|*thread/resume*) if mkdir "`+lock+`"; then echo '{"id":'$id',"result":{"thread":{"id":"native"}}}'
+	else echo '{"id":'$id',"error":{"message":"thread native already has an active writer"}}'; fi ;;
+*turn/start*) echo '{"method":"turn/started","params":{"turn":{"id":"tu"}}}'
+	echo '{"method":"item/completed","params":{"item":{"type":"agentMessage","text":"好"}}}'
+	echo '{"method":"turn/completed","params":{"turn":{"id":"tu","status":"completed"}}}' ;;
+esac; done`), "")
+	t.Cleanup(func() { _ = a.Close(context.Background()) })
+	for i, only := range []string{"", protocol.MeetTool, ""} {
+		req := protocol.AdapterStartRequest{SessionID: "ses", CWD: dir, UserPrompt: "写草稿", CleanEnv: os.Environ(), OnlyTool: only}
+		if i > 0 {
+			req.ResumeRef = "native"
+		}
+		if err := a.StartOrResume(t.Context(), req); err != nil {
+			t.Fatal(err)
+		}
+		if _, end := turnEnd(t, a); end.Kind != "completed" {
+			t.Fatalf("turn %d: %+v", i, end)
+		}
 	}
 }

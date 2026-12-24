@@ -167,8 +167,11 @@ func meetCards(ctx context.Context, h *Hub, tid domain.ThreadID, raw json.RawMes
 	draft := []draftLine{}
 	for _, l := range q.Lines {
 		l.Text, l.Project, l.Replaces = strings.TrimSpace(l.Text), strings.TrimSpace(l.Project), strings.TrimSpace(l.Replaces)
-		if len(l.Basis) > 0 && l.Section == "project" && l.Project == "" && l.Basis[0].Project != "" {
-			l.Project = path.Base(l.Basis[0].Project) // where the models put it
+		if len(l.Basis) > 0 && l.Section == "project" { // the models put it there, or write the directory
+			l.Project = cmp.Or(l.Project, strings.TrimSpace(l.Basis[0].Project))
+		}
+		if l.Project != "" {
+			l.Project = path.Base(l.Project)
 		}
 		if err := l.check(); err != nil {
 			return nil, err

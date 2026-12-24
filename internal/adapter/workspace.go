@@ -125,7 +125,9 @@ func buildEnvironment(g *protocol.WorkspaceGrant) []string {
 func claudePermissionArgs(req protocol.AdapterStartRequest) []string {
 	mode := NormalizePermissionMode(req.PermissionMode)
 	if req.OnlyTool != "" {
-		return append([]string{"--restricted", "--tools", ""}, TranslatePermission(domain.HarnessCC, mode).NativeArgs...)
+		// There is no other tool to hold back. In plan mode Claude takes even this
+		// one for a change, and only says what it would have done.
+		return append([]string{"--restricted", "--tools", ""}, TranslatePermission(domain.HarnessCC, domain.PermDefault).NativeArgs...)
 	}
 	if req.Grant == nil {
 		return TranslatePermission(domain.HarnessCC, mode).NativeArgs

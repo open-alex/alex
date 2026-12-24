@@ -93,8 +93,9 @@ func (c *CodexAdapter) StartOrResume(ctx context.Context, req protocol.AdapterSt
 		}
 		return nil
 	}
-	if cs != nil {
+	if cs != nil { // Codex lets a single program write to a thread
 		cs.run.stop()
+		<-cs.run.over
 	}
 
 	binary, args, err := codexLaunch(c.BinaryPath, runtime.GOOS, req)
