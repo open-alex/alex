@@ -71,6 +71,7 @@ func (r *awayRig) restart() {
 		h.nodes.attachConn("nod_test", device)
 	}
 	h.feishuMgr.activeClient, h.feishuClient = r.h.feishuMgr.activeClient, r.h.feishuClient
+	r.h.feishuLive.Stop() // it would go on answering as well
 	r.h, r.n = h, &ownerNotices{hub: h}
 	takeUpReplies(r.Context(), h)
 	if _, err := h.DrainOutboxOnce(r.Context()); err != nil {
