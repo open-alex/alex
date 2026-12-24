@@ -77,10 +77,10 @@ func oneRoute(list []Route, err error) (Route, error) {
 }
 
 // ThreadsBegunBy returns the conversations whose first sentence was sorted by
-// that choice.
+// that choice, or by the owner himself when asked.
 func (s *Store) ThreadsBegunBy(ctx context.Context, choice string) (map[domain.ThreadID]bool, error) {
 	// SQLite takes the other columns from the row min() found.
-	rows, err := s.reader.QueryContext(ctx, `SELECT thread_id FROM (SELECT thread_id, choice, min(at) FROM routes WHERE thread_id<>'' GROUP BY thread_id) WHERE choice=?`, choice)
+	rows, err := s.reader.QueryContext(ctx, `SELECT thread_id FROM (SELECT thread_id, CASE WHEN picked<>'' THEN picked ELSE choice END AS choice, min(at) FROM routes WHERE thread_id<>'' GROUP BY thread_id) WHERE choice=?`, choice)
 	if err != nil {
 		return nil, err
 	}

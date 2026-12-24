@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -32,11 +33,12 @@ func goingKey(id domain.SessionID) string { return "going:" + string(id) }
 
 func goToRepository(ctx context.Context, h *Hub, sess domain.Session, th domain.Thread, raw json.RawMessage) (any, error) {
 	var in struct {
-		Name string `json:"name"`
+		Name   string `json:"name"`
+		Device string `json:"device"`
 	}
 	_ = json.Unmarshal(raw, &in)
-	name := strings.TrimSpace(in.Name)
-	if name == "" {
+	name, device := strings.TrimSpace(in.Name), strings.TrimSpace(in.Device)
+	if name == "" && device == "" {
 		return nil, say.Errorf("请用 name 写明是哪个仓库")
 	}
 	turn, err := h.store.SpokenTurn(ctx, sess.ID)
@@ -46,14 +48,7 @@ func goToRepository(ctx context.Context, h *Hub, sess domain.Session, th domain.
 	if turn.Entry == "" || !h.localProfileAllowed(ctx, th) {
 		return nil, errNotOwner
 	}
-	repos, err := findRepository(ctx, h, name)
-	if err != nil {
-		return nil, err
-	}
-	if len(repos) > 0 && (name == repos[0].ID || strings.Contains(name, "/")) {
-		name = repos[0].Name // the owner reads it
-	}
-	at, err := theOneElsewhere(h, sess, name, repos)
+	at, name, why, err := whereTo(ctx, h, sess, name, device)
 	if err != nil {
 		return nil, err
 	}
@@ -70,7 +65,7 @@ func goToRepository(ctx context.Context, h *Hub, sess domain.Session, th domain.
 	case err != nil:
 		return nil, err
 	}
-	to.Command, to.Why = turn.Command, say.T("「%s」不在 %s 上，改到有它的 %s 接着做", name, nameOfDevice(ctx, h, sess.NodeID), to.Node)
+	to.Command, to.Why = turn.Command, why(to.Node)
 	kept, _ := json.Marshal(to)
 	if err = h.store.SetSystemState(ctx, goingKey(sess.ID), string(kept)); err == nil {
 		err = h.store.FinishOwnerRequest(ctx, turn.Message, goToRepositoryTool, store.OwnerRequest{Receipt: to.Why})
@@ -79,6 +74,45 @@ func goToRepository(ctx context.Context, h *Hub, sess domain.Session, th domain.
 		return nil, errors.Join(err, h.store.ReleaseOwnerRequest(ctx, turn.Message, goToRepositoryTool))
 	}
 	return map[string]string{"device": to.Node, "note": "你这一轮一结束，Alex 就在 " + to.Node + " 上接着做本人这句话，说过的都带过去。现在只用一句话告诉本人换到了哪台，然后结束，不要在这里回答，也不要让他授权。"}, nil
+}
+
+// whereTo finds the places a turn may go on at, what the owner calls them, and
+// why it goes there. A device by itself is one the conversation was on before.
+func whereTo(ctx context.Context, h *Hub, sess domain.Session, name, device string) (at []repoLocation, called string, why func(to string) string, err error) {
+	why = func(to string) string {
+		return say.T("「%s」不在 %s 上，改到有它的 %s 接着做", called, nameOfDevice(ctx, h, sess.NodeID), to)
+	}
+	var only domain.Node
+	if device != "" {
+		if only, err = h.store.GetNode(ctx, deviceCalled(ctx, h, device)); err != nil {
+			return nil, "", why, say.Errorf("没有叫「%s」的设备", device)
+		}
+		if only.ID == sess.NodeID {
+			return nil, "", why, say.Errorf("你就在 %s 上，直接做，不用换", only.Name)
+		}
+		why = func(to string) string { return say.T("要用的文件在 %s 上，换过去接着做", to) }
+		if name == "" {
+			was, err := whereItWas(ctx, h, sess, only)
+			return []repoLocation{was}, cmp.Or(given(was.Path), only.Name), why, err
+		}
+	}
+	repos, err := findRepository(ctx, h, name)
+	if err != nil {
+		return nil, "", why, err
+	}
+	if called = name; len(repos) > 0 && (name == repos[0].ID || strings.Contains(name, "/")) {
+		called = repos[0].Name // the owner reads it
+	}
+	if only.ID != "" {
+		for i := range repos {
+			repos[i].Locations = slices.DeleteFunc(slices.Clone(repos[i].Locations), func(c repoLocation) bool { return c.Node != only.ID })
+		}
+		if repos = slices.DeleteFunc(repos, func(r repoCalled) bool { return len(r.Locations) == 0 }); len(repos) == 0 {
+			return nil, "", why, say.Errorf("%s 上没有叫「%s」的仓库", only.Name, called)
+		}
+	}
+	at, err = theOneElsewhere(h, sess, called, repos)
+	return at, called, why, err
 }
 
 // findRepository looks in the owner's list. Where that names no device that is
@@ -165,6 +199,9 @@ func theOneElsewhere(h *Hub, sess domain.Session, name string, repos []repoCalle
 	case here >= 0 && online[here].DiscoveryOnly:
 		return nil, say.Errorf("「%s」就在这台设备的 %s，不用换。不过只是发现了它，本人没有授权在那里执行：先问他同不同意，同意了再进去", name, online[here].Path)
 	case here >= 0:
+		if others := slices.DeleteFunc(slices.Clone(online), func(c repoLocation) bool { return c.Node == sess.NodeID }); len(others) > 0 {
+			return nil, say.Errorf("「%s」就在这台设备的 %s，直接到那里做，不用换。只有要用 %s 上那份里没提交的改动时，才用 device 写明换过去", name, online[here].Path, deviceNames(others))
+		}
 		return nil, say.Errorf("「%s」就在这台设备的 %s，直接到那里做，不用换", name, online[here].Path)
 	}
 	return online, nil

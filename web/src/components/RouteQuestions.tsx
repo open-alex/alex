@@ -5,19 +5,22 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { api, type RouteQuestion, type SendChatResult } from "@/api/client";
 import { Button } from "@/components/affect/button-clean";
 
-/** Alex 没听准的话都留在这里，刷新、换设备都还在，选了才办。只有最近一句摊开，早先的收成一行。 */
+/** Alex 没听准的话都留在这里，刷新、换设备都还在，选了才办。只有最近一句摊开，早先的收成一行；本人接着说了别的，最近这句也收起。 */
 export function RouteQuestions({ onPicked }: { onPicked: (res: SendChatResult, said: string) => void }) {
   const list = useQuery({ queryKey: ["routeQuestions"], queryFn: api.routeQuestions }).data ?? [];
   const [open, setOpen] = useState(false);
   const Icon = open ? ChevronDown : ChevronRight;
+  const shown = open ? list.length : list.length > 0 && !list[0].passed ? 1 : 0;
+  const folded = list.length - shown;
+  const said = list[0]?.said ?? "";
   return (
     <>
-      {list.slice(0, open ? undefined : 1).map((q) => <Question key={q.id} q={q} onPicked={onPicked} />)}
-      {list.length > 1 && (
+      {list.slice(0, shown).map((q) => <Question key={q.id} q={q} onPicked={onPicked} />)}
+      {(folded > 0 || (open && (list.length > 1 || list[0]?.passed))) && (
         <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} data-more-questions
-          className="-mt-3 inline-flex items-center gap-1 self-start rounded-md px-2 py-1 text-[12.5px] text-[var(--ink-2)] hover:bg-[var(--fill)] hover:text-[var(--ink)] pointer-coarse:py-2.5">
+          className={`${shown ? "-mt-3 " : ""}inline-flex max-w-full items-center gap-1 self-start rounded-md px-2 py-1 text-[12.5px] text-[var(--ink-2)] hover:bg-[var(--fill)] hover:text-[var(--ink)] pointer-coarse:py-2.5`}>
           <Icon className="size-3.5 shrink-0" strokeWidth={1.75} />
-          {open ? t`收起早先没听准的` : t`还有 ${list.length - 1} 句没听准`}
+          <span className="truncate">{open ? t`收起早先没听准的` : shown ? t`还有 ${folded} 句没听准` : folded === 1 ? t`有一句没听准：「${said}」` : t`有 ${folded} 句没听准`}</span>
         </button>
       )}
     </>

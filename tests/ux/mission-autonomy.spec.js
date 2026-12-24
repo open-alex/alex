@@ -164,7 +164,7 @@ test("事项只交代一次目标，失败后自行纠偏并将两次结果交�
     });
     await reopen.click();
     await expect(complete).toBeVisible();
-    await expect(delivery).toContainText("有结果，等你看");
+    await expect(delivery).toContainText("有结果，可以看了");
     await expect(delivery).not.toContainText("已标记完成");
     await page.getByLabel("下一步指令").fill("人工补查，验证 Alex 的版本显示");
     await page.getByRole("button", { name: "开始执行", exact: true }).click();

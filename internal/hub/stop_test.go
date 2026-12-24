@@ -586,7 +586,7 @@ func TestStopWaitsForOfflineDevice(t *testing.T) {
 		recording := func(n int) {
 			h.mu.Lock()
 			defer h.mu.Unlock()
-			h.ending[res.ThreadID] += n
+			h.ending.now[res.ThreadID] += n
 		}
 		recording(1)
 		tell(t, h, res.ThreadID, "换个做法", nil)
@@ -1138,7 +1138,7 @@ func TestFeishuGetsTheAnswerOfWhoeverTookOver(t *testing.T) {
 			if second.Harness == first.Harness {
 				t.Fatalf("nobody took over: %+v", second)
 			}
-			waitForCondition(t, 5*time.Second, func() bool { return !isEnding(h, first.ThreadID) }, "the first one to be settled")
+			waitForCondition(t, 5*time.Second, func() bool { ending, _ := isEnding(h, first.ThreadID); return !ending }, "the first one to be settled")
 			all := func() string {
 				var b strings.Builder
 				for _, c := range mock.snapshotCalls() {
@@ -1218,7 +1218,7 @@ func TestFeishuCardLooksAgainWhoHasItsTurn(t *testing.T) {
 			recording := func(n int) {
 				h.mu.Lock()
 				defer h.mu.Unlock()
-				h.ending[res.ThreadID] += n
+				h.ending.now[res.ThreadID] += n
 			}
 			recording(1)
 			cfg := h.GetFeishuConfig(t.Context())
@@ -1253,6 +1253,48 @@ func TestFeishuCardLooksAgainWhoHasItsTurn(t *testing.T) {
 				t.Errorf("%q", got)
 			}
 		})
+	}
+}
+
+// It looks whether its turn ended just while that end is written down and the
+// next executor takes over. The message was marked as failed, for good if the
+// answer came quickly.
+func TestATurnTakenOverMeanwhileHasNotEnded(t *testing.T) {
+	h, mac, _ := feishuDesk(t)
+	res := tellFeishu(t, h, "om_work", "统计支付服务的慢查询")
+	mac.dispatched(1)
+	live, _, err := turnOf(t.Context(), h, res.SessionID, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var row domain.OutboxID
+	if err := h.store.Reader().QueryRowContext(t.Context(), `SELECT id FROM outbox WHERE idempotency_key='feishu-reply-om_work'`).Scan(&row); err != nil {
+		t.Fatal(err)
+	}
+	before, err := h.store.AppendMessage(t.Context(), domain.Message{ChatID: res.ChatID, ThreadID: res.ThreadID, SenderType: "user", Direction: "inbound", Content: "前一个执行器那一轮"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.store.PatchOutbox(t.Context(), row, OutboxPayload{Shown: feishuShown{Turn: before.ID}}); err != nil {
+		t.Fatal(err)
+	}
+	h.mu.Lock()
+	h.ending.now[res.ThreadID]++
+	h.mu.Unlock()
+	looked := make(chan string, 1)
+	go func() {
+		_, words, _ := endedUnseen(t.Context(), h, &feishuLiveTurn{ctx: t.Context(), outboxID: row, threadID: res.ThreadID})
+		looked <- words
+	}()
+	time.Sleep(50 * time.Millisecond)
+	if _, err := h.store.PatchOutbox(t.Context(), row, OutboxPayload{Shown: feishuShown{Turn: live.ID}}); err != nil {
+		t.Fatal(err)
+	}
+	h.mu.Lock()
+	delete(h.ending.now, res.ThreadID)
+	h.mu.Unlock()
+	if words := <-looked; words != "" {
+		t.Fatalf("the message is told that it ended: %q", words)
 	}
 }
 

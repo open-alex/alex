@@ -2,6 +2,7 @@ package protocol
 
 import (
 	"encoding/json"
+	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 )
@@ -149,6 +150,8 @@ type NodeRegisterParams struct {
 	Harnesses        []domain.NodeHarness `json:"harnesses"`
 	LastNodeEventSeq int64                `json:"last_node_event_seq"`
 	ActiveSessionIDs []domain.SessionID   `json:"active_session_ids,omitempty"`
+	StartedAt        time.Time            `json:"started_at,omitzero"` // when this program was started
+	BootedAt         time.Time            `json:"booted_at,omitzero"`  // when the computer was, if that can be told
 }
 
 type NodeRegisterResult struct {

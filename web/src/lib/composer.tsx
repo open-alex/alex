@@ -2,6 +2,7 @@ import { t } from "@lingui/core/macro";
 import type { QueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useSyncExternalStore, type KeyboardEvent, type SetStateAction } from "react";
 import { api, type HubStatus, type SendChatResult } from "@/api/client";
+import { subscribeToStream } from "@/api/useEvents";
 import { answered, HubError } from "@/api/webAccess";
 import type { PendingAttachment } from "@/components/chat/MediaAttachments";
 import type { Choice } from "./choice";
@@ -70,6 +71,8 @@ export type Sent = {
    * lost 肯定没送到，box 也没送到，回到了输入框里，可以再改。
    */
   at: "queue" | "device" | "out" | "unheard" | "lost" | "box";
+  /** 总台收下了，正在等一台刚断开的设备，写明是哪台。 */
+  waits?: string;
   /** 没送到的原因。 */
   why?: string;
   /** 没送到是因为前一句没送到，那一句的编号。 */
@@ -218,6 +221,10 @@ const change = (number: string, how: Partial<Sent>) => {
   if (id) writeSent(id, readSent(id).map((s) => (s.number === number ? { ...s, ...how } : s)));
 };
 
+subscribeToStream((type, { message, text }) => {
+  if (type === "send.waiting") change(String(message), { waits: String(text) });
+});
+
 /** 不管它了。它要是还没交出去，就不交了。 */
 export function drop(number: string) {
   const { id } = find(number) ?? {};
@@ -246,7 +253,7 @@ function lose(number: string, why: string) {
     writeDraft(id, it.text);
     writeFiles(id, it.files);
   }
-  change(number, { at: empty ? "box" : "lost", why });
+  change(number, { at: empty ? "box" : "lost", why, waits: undefined });
 }
 
 /**
@@ -302,6 +309,8 @@ async function ask(number: string) {
       return await api.whereSaid(number);
     } catch (e) {
       if (e instanceof HubError && e.status === 404) return null;
+      // 问得久是它还在等设备；连不上总台了，就不知道它还等不等。
+      if (e instanceof HubError) change(number, { waits: undefined });
     }
   }
 }

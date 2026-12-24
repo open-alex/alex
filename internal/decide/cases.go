@@ -35,6 +35,8 @@ func Settled(a Answer, busy bool) bool {
 	case New, Chat:
 		// Torn between these two, a question would only be in the way.
 		return max(a.Sure, a.Odds[New]+a.Odds[Chat]) > LikelyEnough
+	case Overall, Recap: // and either of these tells how the work went
+		return max(a.Sure, a.Odds[Overall]+a.Odds[Recap]) > LikelyEnough
 	case Say:
 		if busy {
 			return a.Sure >= SureEnough

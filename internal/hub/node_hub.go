@@ -354,6 +354,7 @@ func (nh *NodeHub) handleMessage(ctx context.Context, nc *nodeConn, nodeID domai
 			cur.LastSeenAt = time.Now().UTC()
 			_ = nh.store.UpsertNode(ctx, cur)
 			_ = nh.store.SetNodeProgram(ctx, nodeID, p.Version, p.Commit)
+			_ = nh.store.SetNodeSince(ctx, nodeID, store.NodeSince{Program: p.StartedAt, Computer: p.BootedAt})
 		}
 		hubID, _ := nh.store.GetSystemState(ctx, "hub_instance_id")
 		resBytes, _ := json.Marshal(protocol.NodeRegisterResult{

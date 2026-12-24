@@ -94,6 +94,91 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
   });
 }
 
+for (const [entry, width] of [["domain", 390], ["local", 1440]]) {
+  test.describe(() => {
+    test.use({ entry });
+
+    // 一条在 laptop 上说过一句的对话，laptop 刚断开，又说了一句。别处有空的设备。
+    const saidToOneJustGone = async ({ page, request, site }, edited) => {
+      await page.setViewportSize({ width, height: 844 });
+      // 页面等回音的二十五秒快十倍，总台等设备的三十秒照旧，所以等着的时候那个时限早就过了。
+      await page.addInitScript(() => {
+        const real = AbortSignal.timeout.bind(AbortSignal);
+        AbortSignal.timeout = (ms) => real(ms > 20_000 && ms < 30_000 ? ms / 10 : ms);
+        // 那一行写过的每一种说法都记下来，闪一下的也算。
+        window.wrote = new Set();
+        const look = () => document.querySelectorAll("[data-sending]").forEach((it) => window.wrote.add(it.textContent));
+        new MutationObserver(look).observe(document, { subtree: true, childList: true, characterData: true });
+      });
+      const token = await pair(request, "laptop");
+      const laptop = await connect(site.hub, "laptop", token);
+      await listening(page, "/");
+      await box(page).fill("整理值班手册");
+      await button(page, "发送").click();
+      const first = await laptop.turn();
+      laptop.report(first, "session.started", {});
+      if (edited) laptop.report(first, "tool.completed", { id: "edit", kind: "tool", tool: "Edit", target: "手册.md", status: "ok" });
+      laptop.report(first, "assistant.message", { text: "手册理好了" });
+      laptop.report(first, "session.completed", {});
+      const desk = await connect(site.hub, "desk", await pair(request, "desk"));
+      await listening(page, "/c/" + first.thread_id);
+      await expect(page.getByText("手册理好了", { exact: true })).toBeVisible();
+      const posts = [];
+      page.on("request", (r) => SEND.test(r.url()) && posts.push(r.postDataJSON().prompt));
+      laptop.leave();
+      await box(page).fill("再补一页目录");
+      await button(page, "发送消息").click();
+      await expect(going(page)).toContainText("laptop 刚断开，先等它连回来，最多 30 秒");
+      return { first, desk, posts, back: () => connect(site.hub, "laptop", token, { seq: laptop.seq() }) };
+    };
+    const unsure = async (page) => [...(await page.evaluate(() => [...window.wrote]))].filter((words) => words.includes("没等到回音"));
+
+    test(`这条对话的设备刚断开，写明在等哪台，等多久都不说没等到回音，刷新了也是，回来就在那台接着做一遍 ${entry} ${width}`, async ({ page, request, site }) => {
+      const { first, desk, posts, back } = await saidToOneJustGone({ page, request, site });
+      await expect(going(page)).toBeInViewport({ ratio: 1 });
+      await expect(box(page)).toHaveValue("");
+      await page.waitForTimeout(4000);
+      await expect(going(page)).toContainText("laptop 刚断开，先等它连回来，最多 30 秒「再补一页目录」");
+      await expect(button(page, "再发一次")).toHaveCount(0);
+      await capture(page, "waits-for-laptop-" + width);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      expect(await unsure(page)).toEqual([]);
+
+      await listening(page, "/c/" + first.thread_id);
+      await expect(going(page)).toContainText("laptop 刚断开，先等它连回来，最多 30 秒「再补一页目录」");
+      await page.waitForTimeout(4000);
+      await expect(going(page)).toContainText("laptop 刚断开");
+      await expect(box(page)).toHaveValue("");
+      await capture(page, "still-waits-after-reload-" + width);
+      expect(await unsure(page)).toEqual([]);
+
+      const laptop = await back();
+      const second = await laptop.turn();
+      expect(second.thread_id).toBe(first.thread_id);
+      await expect(going(page)).toHaveCount(0);
+      await expect(page.locator("[data-user-message]")).toHaveText(["整理值班手册", "再补一页目录"]);
+      await expect(box(page)).toHaveValue("");
+      await expect(page.locator("main")).not.toContainText("换到了");
+      expect(posts).toEqual(["再补一页目录"]);
+      laptop.leave();
+      desk.leave();
+    });
+
+    test(`改过的文件在那台上，等满三十秒没回来，写明原因，字回到框里，没有发到别处 ${entry} ${width}`, async ({ page, request, site }) => {
+      const { desk, posts } = await saidToOneJustGone({ page, request, site }, true);
+      await expect(page.locator("main")).toContainText("改过的文件在 laptop 上，它现在不在线。等它连上后再发一次，或者新开一条说", { timeout: 40_000 });
+      await expect(going(page)).toHaveCount(0);
+      await expect(box(page)).toHaveValue("再补一页目录");
+      await expect(page.locator("[data-user-message]")).toHaveText(["整理值班手册"]);
+      await capture(page, "laptop-did-not-return-" + width);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      expect(await unsure(page)).toEqual([]);
+      expect(posts).toEqual(["再补一页目录"]);
+      desk.leave();
+    });
+  });
+}
+
 test("一台设备都还没接入，首页说去接入一台，不提示敲命令", async ({ page }) => {
   await page.goto("/");
   const notice = page.locator("[data-no-device]");

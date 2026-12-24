@@ -73,7 +73,7 @@ type Hub struct {
 	startedAt            time.Time
 	activeWorkdirs       map[string]map[domain.SessionID]struct{} // key: nodeID + "|" + cwd -> active session IDs
 	alerts               []string
-	ending               map[domain.ThreadID]int // turns being settled right now, see underWay
+	ending               endings // turns being settled right now, see underWay
 	turnPrompt           map[domain.SessionID]turnInput
 	handoffDepth         map[domain.SessionID]int
 	askedAgain           map[domain.SessionID]string
@@ -120,7 +120,7 @@ func New(st *store.Store, vault *store.Vault, cfg Config) *Hub {
 		turnPrompt:          make(map[domain.SessionID]turnInput),
 		handoffDepth:        make(map[domain.SessionID]int),
 		askedAgain:          make(map[domain.SessionID]string),
-		ending:              map[domain.ThreadID]int{},
+		ending:              endings{now: map[domain.ThreadID]int{}},
 		pairExchangeLimiter: newRateLimiter(),
 		pairBootLimiter:     newRateLimiter(),
 		artifactCache:       make(map[string]cachedArtifact),

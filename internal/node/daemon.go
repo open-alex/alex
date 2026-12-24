@@ -376,6 +376,8 @@ func (d *Daemon) connectOnce(ctx context.Context) error {
 		Harnesses:        d.availableHarnesses(harnesses),
 		LastNodeEventSeq: lastSeq,
 		ActiveSessionIDs: activeAtRegister,
+		StartedAt:        programStarted,
+		BootedAt:         bootedAt(),
 	})
 	if err := d.writeWire(ctx, c, protocol.WireMessage{
 		ID:     regID,

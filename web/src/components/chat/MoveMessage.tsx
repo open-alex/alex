@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useLocation } from "wouter";
 import { api, type RouteRecord } from "@/api/client";
+import { Checkbox } from "@/components/affect/checkbox-clean";
 import { Popover } from "@/components/affect/popover-clean";
 import { Spinner } from "@/components/affect/spinner-clean";
 import { TextField } from "@/components/affect/text-field-clean";
@@ -16,9 +17,11 @@ export function MoveMessage({ route, threadId }: { route: RouteRecord; threadId:
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const threads = useQuery({ queryKey: ["threads"], queryFn: api.threads, enabled: open });
+  const after = useQuery({ queryKey: ["saidAfter", route.id], queryFn: () => api.saidAfter(route.id), enabled: open, staleTime: 0 }).data ?? [];
+  const [along, setAlong] = useState<string[]>([]);
   const { found, activities, searching, failed } = useThreadSearch((open && threads.data) || [], open ? query : "");
   const move = useMutation({
-    mutationFn: (to: string) => api.moveRoute(route.id, to),
+    mutationFn: (to: string) => api.moveRoute(route.id, to, along),
     onSuccess: (res) => {
       setOpen(false);
       for (const key of ["threads", "thread"]) void qc.invalidateQueries({ queryKey: [key] });
@@ -39,6 +42,15 @@ export function MoveMessage({ route, threadId }: { route: RouteRecord; threadId:
       {route.picked && <span>{routedBy(by)}</span>}
       <button type="button" aria-haspopup="dialog" aria-expanded={open} onClick={() => (setQuery(""), setOpen(true))} className="rounded px-1 py-0.5 underline-offset-2 hover:text-[var(--ink)] hover:underline pointer-coarse:py-2">{t`改到别的对话`}</button>
       <Popover open={open} onClose={() => setOpen(false)} side="bottom" align="end" title={t`这句话该去哪儿`} description={t`会在那边重新说一遍，因它在这里开始的事会停下。`} width={300}>
+        {after.length > 0 && (
+          <fieldset className="m-0 mb-1.5 flex min-w-0 flex-col gap-1 border-0 border-b border-solid border-[var(--hairline)] p-0 pb-2">
+            <legend className="p-0 pb-1 text-[12px] text-[var(--ink-2)]">{t`后面说的，要一起挪走就勾上`}</legend>
+            {after.map((s) => (
+              <Checkbox key={s.id} checked={along.includes(s.id)} disabled={move.isPending} label={s.text}
+                onChange={() => setAlong((was) => (was.includes(s.id) ? was.filter((id) => id !== s.id) : [...was, s.id]))} />
+            ))}
+          </fieldset>
+        )}
         <TextField size="sm" clearable placeholder={t`按标题或说过的话找`} value={query} onChange={(e) => setQuery(e.target.value)} labels={{ clear: t`清除搜索` }} className="mb-1.5" />
         {failed && <p role="alert" className="m-0 pb-1.5 text-[12px] text-[var(--ink-3)]">{t`说过的话现在搜不了，只按标题找了`}</p>}
         <div className="flex max-h-[300px] flex-col overflow-y-auto">

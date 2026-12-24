@@ -259,6 +259,15 @@ func (f *FakeAdapter) useTools(ctx context.Context, req protocol.AdapterStartReq
 		var out struct {
 			Receipt, Report, Handover, Reason string
 			Analysis                          string `json:"profile_analysis"`
+			Matters                           []struct {
+				Title, Link, State string
+				Answer             string `json:"last_answer"`
+			}
+			Devices []struct {
+				Name    string
+				Online  bool
+				Started string `json:"program_started"`
+			}
 		}
 		if err := json.Unmarshal([]byte(reply.Result.Content[0].Text), &out); err != nil {
 			said = append(said, reply.Result.Content[0].Text)
@@ -271,6 +280,13 @@ func (f *FakeAdapter) useTools(ctx context.Context, req protocol.AdapterStartReq
 			said = append(said, strings.TrimSpace(out.Handover+"\n\n"+out.Report+"\n\n"+out.Analysis))
 		case out.Receipt != "":
 			said = append(said, "已经照办。")
+		case out.Matters != nil || out.Devices != nil:
+			for i, m := range out.Matters {
+				said = append(said, fmt.Sprintf("%d. [%s](%s)，%s。%s", i+1, m.Title, m.Link, m.State, m.Answer))
+			}
+			for _, d := range out.Devices {
+				said = append(said, fmt.Sprintf("%s，在线 %t，Alex 程序 %s启动", d.Name, d.Online, d.Started))
+			}
 		default:
 			said = append(said, reply.Result.Content[0].Text)
 		}

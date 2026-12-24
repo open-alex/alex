@@ -346,7 +346,7 @@ func stopRecalled(ctx context.Context, h *Hub, event *callback.CardActionTrigger
 	if err == nil && live {
 		h.feishuLive.stopSaid(tid)
 		// Another sentence may have begun that turn, which was taken back as well.
-		text, err = leave(ctx, h, domain.Message{ID: d.Item.InputID, ThreadID: tid})
+		text, err = leave(ctx, h, tid, []domain.MessageID{d.Item.InputID})
 		stops := []feishuStop{{Thread: tid}} // the card says already which one, and its words are gone
 		if now, going := howStopsGo(ctx, h, stops); err == nil && going {
 			text = now

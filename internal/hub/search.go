@@ -2,8 +2,6 @@ package hub
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 	"net/http"
 	"strings"
 	"unicode/utf8"
@@ -75,21 +73,4 @@ func threadSearch(ctx context.Context, st *store.Store, query string, asking dom
 		res["hint"] = say.T("没有找到。只匹配原文里出现过的字，请换成两三个字的关键词再搜，多个词用空格隔开。")
 	}
 	return res, nil
-}
-
-func threadList(ctx context.Context, st *store.Store) (map[string]any, error) {
-	threads, err := st.ListThreads(ctx, 20)
-	if err != nil {
-		return nil, err
-	}
-	for i, th := range threads {
-		chat, err := st.GetChat(ctx, th.ChatID)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return nil, err
-		}
-		if domain.IsExternalTrustDomain(chat.TrustDomain) {
-			threads[i].Title, _ = WrapExternalData("history", "title", cleanThreadTitle(th.Title))
-		}
-	}
-	return map[string]any{"threads": threads}, nil
 }

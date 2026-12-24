@@ -1,4 +1,5 @@
 import { t } from "@lingui/core/macro";
+import { subscribeToStream } from "./useEvents";
 import { HubError, hubRequest } from "./webAccess";
 
 export interface SlotStatus {
@@ -102,6 +103,8 @@ export interface RouteQuestion {
   said: string;
   text: string;
   options: { choice: string; label: string }[];
+  /** 之后本人又说了别的。 */
+  passed?: boolean;
 }
 
 export interface FeishuConfig {
@@ -869,13 +872,27 @@ async function reqJSON<T>(path: string, init?: RequestInit): Promise<T> {
   });
 }
 
-/** 发一句话。半分钟里没有回音就不等了，按编号去问送到没有，见 composer.tsx。 */
+/**
+ * 发一句话。半分钟里没有回音就不等了，按编号去问送到没有，见 composer.tsx。
+ * 总台说了它在等一台刚断开的设备，就再多等那半分钟，最后没送成的原因只有这个回音里有。
+ */
 async function say(path: string, body: SendChatPayload) {
-  const { signal } = soon();
+  const late = new AbortController();
+  let limit: AbortSignal | undefined;
+  const wait = (ms: number) => {
+    const signal = (limit = AbortSignal.timeout(ms));
+    signal.addEventListener("abort", () => signal === limit && late.abort());
+  };
+  wait(25_000);
+  const over = subscribeToStream((type, { message }) => {
+    if (type === "send.waiting" && message === body.external_msg_id) wait(55_000);
+  });
   try {
-    return await reqJSON<SendChatResult>(path, { method: "POST", headers: webHeaders, body: JSON.stringify(body), signal });
+    return await reqJSON<SendChatResult>(path, { method: "POST", headers: webHeaders, body: JSON.stringify(body), signal: late.signal });
   } catch (e) {
-    throw signal.aborted ? new HubError(t`没有连上 Alex，请稍后再试`, 0) : e;
+    throw late.signal.aborted ? new HubError(t`没有连上 Alex，请稍后再试`, 0) : e;
+  } finally {
+    over();
   }
 }
 
@@ -1141,9 +1158,11 @@ export const api = {
   /** choice 留空就是这句不发了。 */
   pickRoute: (id: string, choice: string) =>
     reqJSON<SendChatResult>(`/api/v1/routes/${encodeURIComponent(id)}/pick`, { method: "POST", headers: webHeaders, body: JSON.stringify({ choice }) }),
-  /** threadId 留空就是另开一条。 */
-  moveRoute: (id: string, threadId: string) =>
-    reqJSON<SendChatResult>(`/api/v1/routes/${encodeURIComponent(id)}/move`, { method: "POST", headers: webHeaders, body: JSON.stringify({ thread_id: threadId }) }),
+  /** 这句之后，本人在同一条对话里接着说的。 */
+  saidAfter: (id: string) => reqJSON<{ id: string; text: string }[]>(`/api/v1/routes/${encodeURIComponent(id)}/after`, { headers: webHeaders }),
+  /** threadId 留空就是另开一条；withThem 是跟着一起挪走的后面几句。 */
+  moveRoute: (id: string, threadId: string, withThem: string[]) =>
+    reqJSON<SendChatResult>(`/api/v1/routes/${encodeURIComponent(id)}/move`, { method: "POST", headers: webHeaders, body: JSON.stringify({ thread_id: threadId, with: withThem }) }),
   detachSession: (sessionId: string, reason?: string) =>
     reqJSON<SessionInfo>(`/api/v1/sessions/${encodeURIComponent(sessionId)}/detach`, {
       method: "POST",

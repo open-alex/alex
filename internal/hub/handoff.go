@@ -67,6 +67,14 @@ func handOver(ctx context.Context, h *Hub, m handoff) (note, notice string, file
 	if left > 0 {
 		notice += say.T("还有 %d 个没有带，用得上的话请重新发一次。", left)
 	}
+	// Files made by a command are on no list.
+	if m.from.NodeID != m.to.NodeID && (strings.Contains(note, `"改过的文件":[`) || strings.Contains(note, `"最近的命令":[`)) {
+		there := nameOfDevice(ctx, h, m.from.NodeID)
+		notice += say.T("在 %s 上做的文件还留在那边。", there)
+		if !h.nodes.IsOnline(m.from.NodeID) {
+			note += "\n上面那些事里做的文件在 " + there + " 上，它现在不在线，这台没有。他这句要用到它们，就马上说要等 " + there + " 连上，不要翻记录拼凑；用不到就照做。"
+		}
+	}
 	_, err = h.store.AppendMessage(ctx, domain.Message{ChatID: m.thread.ChatID, ThreadID: m.thread.ID, SessionID: m.to.ID,
 		SenderType: "system", SenderID: "hub", Direction: "internal", Content: notice})
 	return note, notice, files, err
@@ -402,6 +410,18 @@ func knownSessions(ctx context.Context, h *Hub, m handoff) (map[domain.SessionID
 	return known, rows.Err()
 }
 
+// takenBack goes along a conversation, the earliest first, and tells what does not
+// count there any more: a sentence the owner withdrew or took elsewhere, and what
+// came back for it.
+type takenBack bool
+
+func (t *takenBack) covers(said, recalled, moved bool) bool {
+	if said {
+		*t = takenBack(recalled || moved)
+	}
+	return bool(*t)
+}
+
 // knownRounds is what the user said and what came back, oldest first. A sentence
 // the user withdrew takes its answer and what was done for it along.
 func knownRounds(ctx context.Context, h *Hub, m handoff, known map[domain.SessionID]bool) ([]noteRound, error) {
@@ -416,6 +436,7 @@ func knownRounds(ctx context.Context, h *Hub, m handoff, known map[domain.Sessio
 	}
 	var rounds []noteRound
 	var sid domain.SessionID
+	var gone takenBack
 	for _, msg := range list {
 		if msg.ID == m.said {
 			break
@@ -438,7 +459,7 @@ func knownRounds(ctx context.Context, h *Hub, m handoff, known map[domain.Sessio
 			for _, a := range msg.Attachments {
 				text += "（附件 " + a.Name + "）"
 			}
-			rounds = append(rounds, noteRound{Asked: text, files: msg.Attachments, from: msg.CreatedAt.UnixNano(), dropped: msg.Recalled || placed[msg.ID].MovedTo != "" || !known[sid]})
+			rounds = append(rounds, noteRound{Asked: text, files: msg.Attachments, from: msg.CreatedAt.UnixNano(), dropped: gone.covers(true, msg.Recalled, placed[msg.ID].MovedTo != "") || !known[sid]})
 		}
 	}
 	return rounds, nil
@@ -475,6 +496,14 @@ func changedFiles(run domain.ToolRun) (paths []string) {
 		paths = append(paths, run.Target)
 	}
 	return paths
+}
+
+// wrote are the files a finished step changed on the device itself.
+func wrote(run domain.ToolRun) []string {
+	if run.Status != "ok" || run.Kind == "mcp" || !changesFiles.MatchString(run.Tool) {
+		return nil
+	}
+	return changedFiles(run)
 }
 
 var stepEnds = map[string]string{"ok": "成功", "error": "失败", "failed": "失败", "denied": "没有批准", "refused": "规则不允许，没有执行", "interrupted": "被停止"}

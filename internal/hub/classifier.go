@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
@@ -592,6 +593,8 @@ func tryClassifier(ctx context.Context, h *Hub, id string) (Classifier, error) {
 // finds the one the owner just said something in.
 func talks(ctx context.Context, h *Hub, places []place) (out []decide.Talk, just decide.Just) {
 	last := h.now().Add(-time.Hour) // what was said longer ago is not what a "go on" is about
+	// A bare "go on" or "never mind" does not tell what a conversation is about.
+	telling := func(text string) bool { return utf8.RuneCountInString(text) >= 6 }
 	for i, p := range places {
 		t := decide.Talk{ID: fmt.Sprintf("T%d", i+1), Title: plainLabel(cleanThreadTitle(p.Title), 30), Status: standing(h.now(), p), Running: p.running}
 		msgs, _ := h.store.ListMessages(ctx, p.ID, 12)
@@ -604,7 +607,14 @@ func talks(ctx context.Context, h *Hub, places []place) (out []decide.Talk, just
 			text := func() string { return forClassifier(cleanThreadTitle(m.Content), i) }
 			switch {
 			case m.Recalled:
-			case m.SenderType == "user" && t.LastUser == "":
+			case m.SenderType == "user" && !said.IsZero():
+				if before := text(); !telling(t.LastUser) && telling(before) {
+					if just.In == t.ID {
+						just.User = cmp.Or(just.User, t.LastUser)
+					}
+					t.LastUser = before
+				}
+			case m.SenderType == "user":
 				t.LastUser, said = text(), m.CreatedAt
 				if m.CreatedAt.After(last) && slices.Contains([]string{"web", entryFeishu, "cli"}, m.SenderID) {
 					last, just = m.CreatedAt, decide.Just{In: t.ID, Assistant: answer}
@@ -636,10 +646,18 @@ func talks(ctx context.Context, h *Hub, places []place) (out []decide.Talk, just
 	if k := slices.IndexFunc(out, func(t decide.Talk) bool { return t.ID == just.In }); just.Stopped {
 		out[k].Running, out[k].Status = false, "刚刚被本人停下" // however long its device takes
 	}
-	// A look at the progress is in none of them. Only the owner gets one.
+	// A look at the progress is in none of them, and neither is a sentence Alex
+	// could not place. Only the owner gets either.
 	routes, _ := h.store.RecentRoutes(ctx, 10)
 	for _, r := range routes {
-		if cmp.Or(r.Picked, r.Choice) != decide.Overall || !r.At.After(last) {
+		if !r.At.After(last) {
+			continue
+		}
+		if q, ok := unanswered(r); ok {
+			just = decide.Just{In: decide.Which, User: forClassifier(q.Said, 0), Offered: offered(q, places)}
+			break
+		}
+		if cmp.Or(r.Picked, r.Choice) != decide.Overall {
 			continue
 		}
 		msgs, _ := h.store.ListMessages(ctx, r.ThreadID, 12)

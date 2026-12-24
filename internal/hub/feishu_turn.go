@@ -119,12 +119,24 @@ func beganBy(ctx context.Context, h *Hub, turn domain.MessageID) domain.MessageI
 // openTurn finds the turn a message began, if it has not ended yet. Whoever took
 // it over has it now.
 func openTurn(ctx context.Context, h *Hub, thread domain.ThreadID, turn domain.MessageID) (d store.Delivery, open bool, err error) {
+	// While an end is being recorded, half of it reads like a turn that broke off,
+	// also when that began only after looking whether it did.
+	for i := 0; i < 250 && ctx.Err() == nil; i++ {
+		ending, before := isEnding(h, thread)
+		if !ending {
+			d, open, err = liveTurn(ctx, h, thread, turn)
+			if ending, after := isEnding(h, thread); open || err != nil || !ending && before == after {
+				return d, open, err
+			}
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	return liveTurn(ctx, h, thread, turn)
+}
+
+func liveTurn(ctx context.Context, h *Hub, thread domain.ThreadID, turn domain.MessageID) (d store.Delivery, open bool, err error) {
 	// Between the two reads a sentence that waited may go out, or its turn may end.
 	for range 2 {
-		// While its end is being recorded, half of it reads like a turn that broke off.
-		for i := 0; i < 250 && ctx.Err() == nil && isEnding(h, thread); i++ {
-			time.Sleep(20 * time.Millisecond)
-		}
 		turn = takenOverAs(ctx, h, turn)
 		list, err := h.store.LiveTurns(ctx, thread)
 		for _, d := range list {
@@ -147,18 +159,22 @@ func openTurn(ctx context.Context, h *Hub, thread domain.ThreadID, turn domain.M
 // somebody else took the turn over by then, the card goes on with that one,
 // which may be done as well by the time it does.
 func endedUnseen(ctx context.Context, h *Hub, t *feishuLiveTurn) (told bool, words string, state FeishuTurnState) {
+	var turn, ended domain.MessageID
 	for {
-		var turn domain.MessageID
 		if err := h.store.Reader().QueryRowContext(ctx, `SELECT coalesce(json_extract(payload_json,'$.text'),'')<>'', coalesce(json_extract(payload_json,'$.shown.turn'),'') FROM outbox WHERE id=?`, t.outboxID).Scan(&told, &turn); err != nil || told || turn == "" {
 			return told, "", ""
+		}
+		if turn == ended { // and that end has not been written into the row since
+			words, state = howItEnded(ctx, h, domain.Message{ID: turn, ThreadID: t.threadID}, t.target.Restricted)
+			return false, words, state
 		}
 		d, open, err := openTurn(ctx, h, t.threadID, turn)
 		if err != nil {
 			return false, "", ""
 		}
 		if !open {
-			words, state = howItEnded(ctx, h, domain.Message{ID: turn, ThreadID: t.threadID}, t.target.Restricted)
-			return false, words, state
+			ended = turn
+			continue
 		}
 		now := d.Item.InputID // none while the message waits to be sent again
 		if sess, err := h.store.GetSession(ctx, d.Item.SessionID); err == nil && now != "" && now != turn &&

@@ -394,7 +394,7 @@ function DeliveryStatus({ data }: { data: MissionDetail }) {
             ? t`已核验完结`
             : completed
               ? t`已标记完成，未核实独立交付`
-              : answered ? t`有结果，等你看` : t`还没做完`}
+              : answered ? t`有结果，可以看了` : t`还没做完`}
         </Badge>
       </div>
       {!delivery ? (
