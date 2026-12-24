@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher/callback"
+
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
 )
@@ -128,6 +130,46 @@ func TestStopsASentenceThatIsStillToBegin(t *testing.T) {
 				d.goesOnAfter(turns + 1)
 			})
 		})
+	}
+}
+
+// "重试" on its card means this sentence and not the one before it, which is the
+// last that the executor has heard.
+func TestFeishuRetrySendsWhatWasStoppedBeforeItBegan(t *testing.T) {
+	for _, first := range []bool{true, false} {
+		for _, deleted := range []bool{false, true} {
+			d, id, turns := waitingDesk(t, true, first)
+			waitForCondition(t, 3*time.Second, func() bool { return keepsCard(t, d.h, id) }, "the card")
+			words := waitingIn(t, d.h, d.thread)[0].Text
+			stopFromCard(t.Context(), d.h, d.thread)
+			d.reads(id, "", "重试")
+			d.busy(false)
+			if deleted {
+				d.followup("DELETE", "")
+			}
+			resp, err := d.h.handleFeishuCardAction(t.Context(), &callback.CardActionTriggerEvent{Event: &callback.CardActionTriggerRequest{
+				Operator: &callback.Operator{OpenID: "ou_owner"},
+				Context:  &callback.Context{OpenMessageID: noted(t, d.h, id).Message},
+				Action:   &callback.CallBackAction{Value: map[string]any{"action": "retry", "thread_id": string(d.thread)}},
+			}})
+			if err != nil || (resp.Toast.Type == "success") == deleted {
+				t.Fatalf("%+v %v", resp.Toast, err)
+			}
+			if deleted {
+				d.staysPut()
+				continue
+			}
+			cmd := d.mac.taken(turns + 1)
+			if !strings.HasPrefix(cmd.UserPrompt, words) {
+				t.Errorf("sent %q, not %q", cmd.UserPrompt, words)
+			}
+			d.mac.answers(cmd, "这就去做")
+			d.reads(id, "DONE", "这就去做")
+			d.goesOnAfter(turns + 1)
+			if w := waitingIn(t, d.h, d.thread); len(w) != 0 {
+				t.Errorf("still waits: %+v", w)
+			}
+		}
 	}
 }
 

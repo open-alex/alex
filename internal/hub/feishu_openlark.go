@@ -1199,6 +1199,17 @@ func feishuMentionsBot(mentions []*larkim.MentionEvent, botOpenID string) bool {
 	return false
 }
 
+// neverBegun finds the sentence a card is about if it did not go out.
+func neverBegun(ctx context.Context, h *Hub, at *callback.Context) (f store.Followup, ok bool) {
+	var message string
+	if at == nil || h.store.Reader().QueryRowContext(ctx, `SELECT substr(idempotency_key,14) FROM outbox
+ WHERE idempotency_key LIKE 'feishu-reply-%' AND json_extract(payload_json,'$.shown.message')=?`, at.OpenMessageID).Scan(&message) != nil {
+		return f, false
+	}
+	f, err := h.store.FollowupBy(ctx, "", message)
+	return f, err == nil && f.Status != store.FollowupSent
+}
+
 func stopFromCard(ctx context.Context, h *Hub, tid domain.ThreadID) *callback.CardActionTriggerResponse {
 	note, err := h.InterruptThread(ctx, tid, "feishu card interrupt")
 	toast := &callback.Toast{Type: "info", Content: note}
@@ -1280,6 +1291,10 @@ func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, event *callb
 		go func() {
 			bgCtx, bgCancel := context.WithTimeout(asyncBase, feishuCardActionAsyncTimeout)
 			defer bgCancel()
+			if f, ok := neverBegun(bgCtx, h, event.Event.Context); ok { // the last message is another one
+				errCh <- resend(bgCtx, h, f.ID)
+				return
+			}
 			msgs, err := h.store.ListMessages(bgCtx, tid, 40)
 			if err != nil {
 				errCh <- err
