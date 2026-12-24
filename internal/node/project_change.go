@@ -70,6 +70,7 @@ func (d *Daemon) endPayload(ctx context.Context, sid domain.SessionID, out map[s
 	r, err := o.report(limit, string(sid))
 	if err != nil {
 		Log.Printf("cannot tell what %s changed: %v", sid, err)
+		out["project_error"] = inGitsWords(err)
 		_ = d.changesBegin(context.WithoutCancel(ctx), sid, o.Repository, o.from)
 		return out
 	}
@@ -122,24 +123,17 @@ func needsWord(ctx context.Context, q protocol.ProjectJob, tree string) *protoco
 		r.Ask = ask
 		return &r
 	}
-	out, _, err := g.read(ctx, 16<<20, "diff-tree", "--no-ext-diff", "--no-renames", "-r", "--raw", "-z", c.Base+"^{tree}", tree)
+	list, err := differences(ctx, g, c.Base+"^{tree}", tree)
 	if err != nil {
 		return refuse(say.T("无法核对改动类型"))
 	}
 	var secret, special []string
-	for pair := range slices.Chunk(strings.Split(string(out), "\x00"), 2) {
-		if len(pair) < 2 {
-			break
-		}
-		meta, path := strings.Fields(pair[0]), pair[1]
-		if len(meta) < 5 {
-			return refuse(say.T("无法核对改动类型"))
-		}
+	for _, d := range list {
 		switch {
-		case private(path):
-			secret = append(secret, path)
-		case !slices.Contains(q.Agreed, path) && (meta[4] == "D" || meta[4] == "T" || meta[1] == "120000" || meta[1] == "160000"):
-			special = append(special, path)
+		case private(d.path):
+			secret = append(secret, d.path)
+		case !slices.Contains(q.Agreed, d.path) && (d.kind == "D" || d.kind == "T" || d.mode == "120000" || d.mode == "160000"):
+			special = append(special, d.path)
 		}
 	}
 	if len(secret) > 0 {

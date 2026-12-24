@@ -30,13 +30,11 @@ func overlap(list, set []string) []string {
 // entries says how these files lie in a tree, the way update-index reads it, as
 // far as they are not the same in the other one.
 func entries(ctx context.Context, g gitDir, from, to string, files []string) ([]byte, error) {
-	out, _, err := g.read(ctx, 16<<20, "diff-tree", "--no-ext-diff", "--no-renames", "--no-abbrev", "-r", "--raw", "-z", from, to)
+	list, err := differences(ctx, g, from, to)
 	var b bytes.Buffer
-	for pair := range slices.Chunk(strings.Split(string(out), "\x00"), 2) {
-		if len(pair) == 2 && slices.Contains(files, pair[1]) {
-			if meta := strings.Fields(pair[0]); len(meta) == 5 { // :mode mode object object kind
-				b.WriteString(meta[1] + " " + meta[3] + "\t" + pair[1] + "\x00")
-			}
+	for _, d := range list {
+		if slices.Contains(files, d.path) {
+			b.WriteString(d.mode + " " + d.id + "\t" + d.path + "\x00")
 		}
 	}
 	return b.Bytes(), err

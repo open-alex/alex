@@ -937,7 +937,7 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 			}
 			_, snapshot, err := snapshotTurn(ctx, cwd, string(p.SessionID), 0, index)
 			if err != nil {
-				fail(fmt.Errorf("snapshot before dispatch: %w", err))
+				fail(say.Errorf("看不清目录里有哪些改动，这一轮没有开始，原因是「%s」", inGitsWords(err)))
 				return
 			}
 			if worktreePath == "" {
@@ -947,9 +947,9 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 				}
 			}
 			if worktreePath == "" && root == p.ObserveRepo && d.observedCheckout(p) {
-				observed, err = observe(ctx, root, p.ObserveSince, snapshot, cut)
+				observed, err = observe(ctx, protocol.ProjectProbe{Repository: root, Since: p.ObserveSince, Tree: p.ObserveTree}, snapshot, cut)
 				if err != nil {
-					fail(fmt.Errorf("project baseline: %w", err))
+					fail(say.Errorf("看不清目录里有哪些改动，这一轮没有开始，原因是「%s」", inGitsWords(err)))
 					return
 				}
 			}

@@ -23,6 +23,13 @@ type ProjectFiles struct {
 	Left   []string `json:"left,omitempty"`   // there now
 	Taken  []string `json:"taken,omitempty"`  // of these, committed by somebody since the commit that was asked about
 	Staged []string `json:"staged,omitempty"` // in the index other than as the file is, which a commit of the file would undo
+
+	// What was in the files that a turn found, and what is in those that are left.
+	// It tells whether anybody has written to them while no turn ran.
+	FoundAs map[string]string `json:"found_as,omitempty"`
+	LeftAs  map[string]string `json:"left_as,omitempty"`
+	KnownAs map[string]string `json:"known_as,omitempty"` // the same for the tree that was asked about, as long as git has it
+	Later   map[string]string `json:"later,omitempty"`    // committed since the commit that was asked about, with the job of Alex that did it if one did
 }
 
 // ProjectReport is what a device says of a checkout, at the end of a turn or
@@ -30,6 +37,7 @@ type ProjectFiles struct {
 type ProjectReport struct {
 	Change *ProjectChange `json:"project_change,omitempty"`
 	Files  *ProjectFiles  `json:"project_files,omitempty"`
+	Why    string         `json:"project_error,omitempty"` // in the words of git, if it says none of this
 }
 
 // Changed tells whether the turn did anything to the files.

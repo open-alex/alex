@@ -38,7 +38,9 @@ func (d *Daemon) projectProbe(ctx context.Context, q protocol.ProjectProbe) (pro
 	defer cancel()
 	switch q.Kind {
 	case protocol.ProbeChanges:
-		out.ProjectReport, err = d.lookAt(ctx, root, q.Session, q.Since)
+		if out.ProjectReport, err = d.lookAt(ctx, q); err != nil {
+			err = errors.New(inGitsWords(err))
+		}
 		return out, err
 	case protocol.ProbeStatus:
 		out.Files, err = statusOf(ctx, root)

@@ -165,6 +165,7 @@ type DispatchCommandParams struct {
 	ChatNetwork    bool                  `json:"chat_network,omitempty"`
 	ObserveRepo    string                `json:"observe_repo,omitempty"`
 	ObserveSince   string                `json:"observe_since,omitempty"` // the commit that the files on record are not in
+	ObserveTree    string                `json:"observe_tree,omitempty"`  // how they were last seen, if the record does not name them
 	PriorCommandID string                `json:"prior_command_id,omitempty"`
 	CommandID      string                `json:"command_id"`
 	SessionID      domain.SessionID      `json:"session_id"`

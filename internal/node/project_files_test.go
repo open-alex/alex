@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -122,7 +123,7 @@ func TestATurnInTheMiddleOfAMerge(t *testing.T) {
 
 	r.d.grant.AcceptanceTests = ""
 	job := func() protocol.ProjectResult {
-		now, err := r.d.lookAt(t.Context(), r.repo, "", "")
+		now, err := r.d.lookAt(t.Context(), protocol.ProjectProbe{Repository: r.repo})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -148,7 +149,7 @@ func TestAChangeThatCouldNotBeToldIsToldOnce(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		was, err := observe(t.Context(), r.repo, "", commit, "")
+		was, err := observe(t.Context(), protocol.ProjectProbe{Repository: r.repo}, commit, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -165,7 +166,7 @@ func TestAChangeThatCouldNotBeToldIsToldOnce(t *testing.T) {
 		r.d.mu.Unlock()
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
-		if out := r.d.endPayload(ctx, "ses", map[string]any{}); len(out) != 0 {
+		if out := r.d.endPayload(ctx, "ses", map[string]any{}); len(out) != 1 || out["project_error"] == "" {
 			t.Fatalf("%v", out)
 		}
 		r.d.mu.Lock()
@@ -246,10 +247,114 @@ func TestTheHubCanLookAtTheCheckout(t *testing.T) {
 	}
 }
 
+// A repository inside the checkout, which a turn has cloned there. The cheap look
+// goes by the same name as the full one, or it would miss it every minute.
+func TestARepositoryInsideHasOneName(t *testing.T) {
+	t.Parallel()
+	r, _ := newHostedRig(t)
+	got := r.ends("git init -q sub; echo x > sub/x; git -C sub add x; git -C sub -c user.name=t -c user.email=t@t commit -qm x", protocol.EventSessionCompleted)
+	wantReport(t, got, "", "sub", "sub", "")
+	if light := r.probe(protocol.ProbeStatus, "").Files; !slices.Equal(light.Left, got.Files.Left) {
+		t.Fatalf("%q, and at the end of the turn %q", light.Left, got.Files.Left)
+	}
+}
+
+// Between two turns the owner writes to a file that the first one has changed. What
+// is in it tells, even if git has long thrown away the snapshots.
+func TestTheDeviceSaysWhatIsInTheFiles(t *testing.T) {
+	t.Parallel()
+	r, git := newHostedRig(t)
+	was := r.ends("echo two >> 账单.md; echo x > new.txt", protocol.EventSessionCompleted)
+	quiet := r.ends("true", protocol.EventSessionCompleted)
+	if !maps.Equal(quiet.Files.FoundAs, was.Files.LeftAs) || len(was.Files.LeftAs) != 2 || len(was.Files.FoundAs) != 0 {
+		t.Fatalf("%v, and left %v", quiet.Files.FoundAs, was.Files.LeftAs)
+	}
+	put(t, r.repo, "账单.md", "by hand\n")
+	put(t, r.repo, "mine.txt", "by hand\n")
+	next := r.ends("echo three >> 账单.md", protocol.EventSessionCompleted).Files
+	if next.FoundAs["账单.md"] == was.Files.LeftAs["账单.md"] || next.FoundAs["new.txt"] != was.Files.LeftAs["new.txt"] || next.FoundAs["账单.md"] == next.LeftAs["账单.md"] {
+		t.Fatalf("found %v, left %v, and before %v", next.FoundAs, next.LeftAs, was.Files.LeftAs)
+	}
+
+	// An older record has only the tree that the first turn left.
+	ask := func(tree string) protocol.ProjectFiles {
+		t.Helper()
+		msg := r.reply(r.send(protocol.MethodProjectProbe, protocol.ProjectProbe{Repository: r.repo, Kind: protocol.ProbeChanges, Since: git("rev-parse", "HEAD"), Tree: tree}))
+		var out protocol.ProbeResult
+		if msg.Error != nil || json.Unmarshal(msg.Result, &out) != nil {
+			t.Fatalf("%v %s", msg.Error, msg.Result)
+		}
+		return *out.Files
+	}
+	if got := ask(was.Change.After); !maps.Equal(got.KnownAs, was.Files.LeftAs) || len(got.Left) != 3 {
+		t.Fatalf("%v", got)
+	}
+	if got := ask(strings.Repeat("1", 40)); got.KnownAs != nil || len(got.Left) != 3 {
+		t.Fatalf("%v", got)
+	}
+}
+
+// Files are committed by whoever is quicker. The device knows the commits that a
+// check of Alex's has made, also when the owner has gone on from there.
+func TestTheDeviceSaysWhoCommittedAFile(t *testing.T) {
+	d, repo := testCheckRepo(t)
+	d.grant.AcceptanceTests = ""
+	git := func(args ...string) string {
+		t.Helper()
+		out, err := gitRun(t.Context(), repo, append([]string{"-c", "user.name=t", "-c", "user.email=t@t"}, args...)...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(out)
+	}
+	base := git("rev-parse", "HEAD")
+	for _, name := range []string{"a.go", "b.go", "c.go", "d.go"} {
+		put(t, repo, name, "package check\n")
+	}
+	git("add", "c.go")
+	git("commit", "-qm", "his own")
+	q := changeNow(t, d, repo)
+	q.Paths = []string{"a.go", "b.go"}
+	for _, q.Step = range []string{"check", "integrate"} {
+		if r := jobEnds(t, d, q); r.Status != "passed" {
+			t.Fatalf("%+v", r)
+		}
+	}
+	put(t, repo, "b.go", "package check\n\n// more\n")
+	git("commit", "-qam", "more of his")
+	got, err := d.lookAt(t.Context(), protocol.ProjectProbe{Repository: repo, Since: base})
+	if want := map[string]string{"a.go": q.ID, "b.go": "", "c.go": ""}; err != nil || !maps.Equal(got.Files.Later, want) {
+		t.Fatalf("%v %v", got.Files, err)
+	}
+}
+
+// Git cannot take a snapshot of every directory. Then the device passes on the
+// reason, at the end of a turn and when it is asked.
+func TestTheDeviceSaysWhyItCannotTell(t *testing.T) {
+	t.Parallel()
+	for script, want := range map[string]string{
+		"git init -q sub; echo x > sub/x":   "'sub/' does not have a commit checked out",
+		"echo x > secret; chmod 000 secret": `open("secret"): Permission denied`,
+	} {
+		r, _ := newHostedRig(t)
+		if got := r.ends(script, protocol.EventSessionCompleted); got.Change != nil || got.Files != nil || got.Why != want {
+			t.Errorf("%+v", got)
+		}
+		msg := r.reply(r.send(protocol.MethodProjectProbe, protocol.ProjectProbe{Repository: r.repo, Kind: protocol.ProbeChanges}))
+		if msg.Error == nil || msg.Error.Message != want || msg.Error.Ours {
+			t.Errorf("%+v", msg.Error)
+		}
+		r.begin("true", hosted(r))
+		if kind, raw := r.event(protocol.EventSessionCompleted, protocol.EventSessionError); kind != protocol.EventSessionError || !strings.Contains(fmt.Sprint(raw["message"]), "这一轮没有开始，原因是「"+want+"」") {
+			t.Errorf("%s %v", kind, raw)
+		}
+	}
+}
+
 // changeNow is a job for everything in the checkout as a turn leaves it.
 func changeNow(t *testing.T, d *Daemon, repo string, agreed ...string) protocol.ProjectJob {
 	t.Helper()
-	r, err := d.lookAt(t.Context(), repo, "", "")
+	r, err := d.lookAt(t.Context(), protocol.ProjectProbe{Repository: repo})
 	if err != nil {
 		t.Fatal(err)
 	}
