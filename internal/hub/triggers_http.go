@@ -149,7 +149,8 @@ func checkTrigger(ctx context.Context, h *Hub, tr domain.Trigger) error {
 }
 
 // changeTrigger works out what the owner makes of a task, and what it was. He goes by
-// what the page shows: a reminder is on as long as anything may still come of it.
+// what the page shows: a reminder is on as long as anything may still come of it. One that
+// is over is off only because its time is used up, so another time turns it on.
 func changeTrigger(ctx context.Context, h *Hub, tr domain.Trigger, body io.Reader) (was, now domain.Trigger, off bool, err error) {
 	shown, err := showTrigger(ctx, h, tr)
 	runs, e := h.store.TriggerRuns(ctx, tr.ID)
@@ -161,9 +162,10 @@ func changeTrigger(ctx context.Context, h *Hub, tr domain.Trigger, body io.Reade
 	}
 	now = was
 	on, err := readTrigger(body, &now)
+	moved := now.Kind != was.Kind || now.ScheduleExpr != was.ScheduleExpr
 	if off = on != nil && !*on; off {
 		now.Enabled = false
-	} else if on != nil && !shown.Enabled || shown.Enabled && (now.Kind != was.Kind || now.ScheduleExpr != was.ScheduleExpr) {
+	} else if on != nil && !shown.Enabled || moved && (shown.Enabled || was.Kind == "once" || now.Kind == "once") {
 		now.Enabled = true
 	}
 	return was, now, off, err
