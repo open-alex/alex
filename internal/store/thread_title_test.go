@@ -1,7 +1,6 @@
 package store
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/open-alex/alex/internal/domain"
@@ -57,15 +56,15 @@ func TestNameThreadLooksAgainWhenItWrites(t *testing.T) {
 			continue
 		}
 		// The name was not made of the last sentence, but it was of the second.
-		for _, back := range []struct{ id, want string }{{"om_3_", "报税退回的原因"}, {"om_2_", "在吗"}} {
-			if _, err := s.RecallMessageByExternalID(t.Context(), back.id+string(th.ID)); err != nil {
-				t.Fatal(err)
-			}
-			if got := title(); got != back.want {
-				t.Errorf("without %s: called %q", back.id, got)
+		for i, want := range []bool{true, true, false} {
+			if named, err := s.NamedAfter(t.Context(), th.ID, of[i]); err != nil || named != want {
+				t.Errorf("made of sentence %d: %v %v", i+1, named, err)
 			}
 		}
-		if v, _ := s.GetSystemState(t.Context(), namedAfter+string(th.ID)); strings.Contains(v, "报税") {
+		if err := s.Unsay(t.Context(), th.ID, "税单怎么退回来了", "报税退回的原因", "在吗"); err != nil || title() != "在吗" {
+			t.Errorf("called %q %v", title(), err)
+		}
+		if v, _ := s.GetSystemState(t.Context(), namedAfter+string(th.ID)); v != "" {
 			t.Errorf("kept %s", v)
 		}
 	}

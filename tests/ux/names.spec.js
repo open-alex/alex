@@ -116,6 +116,28 @@ test("先打招呼、隔一句才说正事的对话，也用正事当标题", as
   await capture(page, "named-later");
 });
 
+test("撤回第一句以后，标题不是那句话，也不是用它起的名字，按那句话也搜不到", async ({ page, request }) => {
+  expect((await request.put("/api/v1/tiers/fast", { data: { candidates: [{ harness: "fake" }] } })).ok()).toBeTruthy();
+  const say = async (prompt, external_msg_id) => expect((await request.post("/api/v1/chat/send", { data: { prompt, external_msg_id } })).ok()).toBeTruthy();
+  await say("密码是 778899 存一下 [FAKE:ECHO_ENV] [FAKE:TITLE:保存密码]", "web_pw");
+  await say("另一件事");
+  await page.goto("/c");
+  const link = (name) => page.getByRole("link", { name });
+  await expect(link(/^保存密码/)).toBeVisible();
+  const search = page.getByLabel("搜索对话").filter({ visible: true });
+  await search.fill("778899");
+  await expect(link(/^保存密码/)).toBeVisible();
+  await expect(link(/^另一件事/)).toBeHidden();
+  expect((await request.post("/api/v1/channels/feishu/recall", { data: { message_id: "web_pw" } })).ok()).toBeTruthy();
+  await expect(page.getByText("没有匹配的对话")).toBeVisible();
+  await button(page, "清除搜索").click();
+  await expect(link(/^已撤回 · \d\d:\d\d/)).toBeVisible();
+  await page.reload();
+  await expect(link(/^已撤回 · \d\d:\d\d/)).toBeVisible();
+  await expect(link(/保存密码|778899/)).toHaveCount(0);
+  await capture(page, "taken-back");
+});
+
 test("话里说到清单里的仓库，执行器就知道它在这台设备的哪个目录", async ({ page, hubHome }) => {
   const dir = join(hubHome, "work", "todo-cli");
   execFileSync("git", ["init", "-q", "-b", "main", dir]);

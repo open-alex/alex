@@ -2,6 +2,7 @@ package hub
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -240,6 +241,82 @@ func TestTitleIsAskedForWithWhatHeAsks(t *testing.T) {
 			}
 			if strings.Contains(p.Prompt, "体检") {
 				t.Error("told the name of a file")
+			}
+		})
+	}
+}
+
+// What he takes back is in no title any more, whether the conversation was still
+// called by it or by a name made of it. Nobody finds it by those words, and no
+// later turn is told them.
+func TestNothingIsCalledByWhatHeTookBack(t *testing.T) {
+	const (
+		secret = "密码是 778899，存一下，回头换电脑的时候要用到它，家里那台和办公室那台都要改成一样的，改完告诉我一声"
+		plain  = "周报也写一下"
+		name   = "保存密码"
+	)
+	if titleFrom(secret) == secret {
+		t.Fatal("a title is to be shorter than what he said")
+	}
+	for what, c := range map[string]struct {
+		said []string
+		of   int // sentences its name was made of
+		back int
+		want string // or the time it was taken back
+	}{
+		"called by it":                       {[]string{secret}, 0, 0, ""},
+		"called by it, and he went on":       {[]string{secret, plain}, 0, 0, plain},
+		"called by what he said before":      {[]string{plain, secret}, 0, 1, plain},
+		"named after it":                     {[]string{secret}, 1, 0, ""},
+		"named after it, and he went on":     {[]string{secret, plain}, 1, 0, plain},
+		"named after it and the one before":  {[]string{plain, secret}, 2, 1, plain},
+		"named after the one before it only": {[]string{plain, secret}, 1, 1, name},
+	} {
+		t.Run(what, func(t *testing.T) {
+			h, mac := ownerDesk(t)
+			var id domain.ThreadID
+			var of []domain.MessageID
+			for i, words := range c.said {
+				id = chat(t, h, words, map[string]string{"thread_id": string(id), "external_msg_id": fmt.Sprintf("om_%d", i)}).ThreadID
+				mac.answers(mac.dispatched(i+1), "好的")
+				// Another executor went on with it and all before it.
+				if _, err := h.store.AppendMessage(t.Context(), domain.Message{ThreadID: id, SenderType: "user", SenderID: "handoff", Direction: "inbound", Content: strings.Join(c.said[:i+1], "\n\n")}); err != nil {
+					t.Fatal(err)
+				}
+				m, err := h.store.GetMessageByExternalID(t.Context(), fmt.Sprintf("om_%d", i))
+				if err != nil {
+					t.Fatal(err)
+				}
+				of = append(of, m.ID)
+			}
+			if c.of > 0 {
+				if ok, err := h.store.NameThread(t.Context(), id, of[:c.of], titleFrom(c.said[0]), name); !ok || err != nil {
+					t.Fatal(ok, err)
+				}
+			}
+			if _, err := h.HandleFeishuRecall(t.Context(), fmt.Sprintf("om_%d", c.back)); err != nil {
+				t.Fatal(err)
+			}
+			th, err := h.store.GetThread(t.Context(), id)
+			if err != nil || th.Title != c.want && (c.want != "" || !strings.HasPrefix(th.Title, "已撤回 · ")) {
+				t.Errorf("called %q, %v", th.Title, err)
+			}
+			for _, path := range []string{"/api/v1/threads", "/api/v1/threads?find=778899", "/api/v1/threads/" + string(id)} {
+				if w := webCall(t, h, "GET", path, nil, nil); w.Code != 200 || strings.Contains(w.Body.String(), "密码是") || strings.Contains(path, "find") && strings.Contains(w.Body.String(), string(id)) {
+					t.Errorf("%s: %d %s", path, w.Code, w.Body)
+				}
+			}
+			chat(t, h, "接着说", map[string]string{"thread_id": string(id)})
+			next := mac.dispatched(len(c.said) + 1)
+			if told := next.UserPrompt + next.LedgerBlock; strings.Contains(told, "密码是") {
+				t.Errorf("the next turn is told %s", told)
+			}
+			var kept int
+			if err := h.store.Reader().QueryRowContext(t.Context(), `SELECT (SELECT count(*) FROM sessions WHERE ledger_json LIKE '%778899%')+(SELECT count(*) FROM system_state WHERE key LIKE 'named-after:%')`).Scan(&kept); err != nil {
+				t.Fatal(err)
+			}
+			if named := c.want == name; kept != map[bool]int{true: 1}[named] {
+				t.Errorf("kept in %d places", kept)
 			}
 		})
 	}

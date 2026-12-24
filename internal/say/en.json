@@ -481,6 +481,7 @@
   "已接手目标「%s」。完成标准是：%s。进度记在%s，可以在那里修改或归档。": "Took on the goal “%s”. Done means: %s. Progress is kept on %s, where you can change or archive it.",
   "已提交升级，等待独立进程核对运行版本与设备": "The upgrade was submitted. Waiting for a separate process to verify the running version and the devices",
   "已提交，请查看执行记录": "Submitted. See the run record",
+  "已撤回 · %s": "Recalled · %s",
   "已收到你的处理意见": "Got your decision",
   "已收到你的处理意见，继续核对上次未通过的改动": "Got your decision. Going on with the changes that did not pass last time",
   "已收到回复，尚无独立交付回执。请核对结果或继续给出指令。": "A reply came in. There is no independent delivery receipt yet; check the result or give the next instruction.",

@@ -599,6 +599,9 @@ export function ChatPage() {
   );
 
   const renderMessage = (m: MessageInfo) => {
+    // Whoever took a turn over was asked the same once more.
+    if (m.SenderID === "handoff") return null;
+
     if (m.Recalled) {
       return (
         <div
@@ -610,9 +613,6 @@ export function ChatPage() {
         </div>
       );
     }
-
-    // Whoever took a turn over was asked the same once more.
-    if (m.SenderID === "handoff") return null;
 
     if (m.SenderType === "user") {
       return (

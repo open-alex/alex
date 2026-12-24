@@ -26,15 +26,6 @@ var askOverhead = map[domain.HarnessKind]int{
 	domain.HarnessFake:  0,
 }
 
-// titleFrom is what a conversation is called before it has an answer.
-func titleFrom(said string) string {
-	title := cleanThreadTitle(said)
-	if r := []rune(title); len(r) > 48 {
-		return string(r[:48]) + "..."
-	}
-	return title
-}
-
 // titleCandidate is who names a conversation: the first of the tier for small work
 // that adds little to a question and has a device. Whoever had the conversation, the
 // owner reads in the settings who gets what he said.

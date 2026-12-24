@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 
 	"github.com/open-alex/alex/internal/domain"
@@ -50,20 +49,15 @@ func (s *Store) NameThread(ctx context.Context, id domain.ThreadID, of []domain.
 	if n, err := res.RowsAffected(); err != nil || n == 0 {
 		return false, err
 	}
-	if _, err = tx.ExecContext(ctx, `INSERT OR REPLACE INTO system_state(key,value) VALUES(?,json_object('from',?,'to',?,'of',json(?)))`, namedAfter+string(id), from, to, string(made)); err != nil {
+	if _, err = tx.ExecContext(ctx, `INSERT OR REPLACE INTO system_state(key,value) VALUES(?,json_object('to',?,'of',json(?)))`, namedAfter+string(id), to, string(made)); err != nil {
 		return false, err
 	}
 	return true, tx.Commit()
 }
 
-// unnameThread undoes that when one of the messages is taken back.
-func unnameThread(ctx context.Context, tx *sql.Tx, m domain.Message) error {
-	const made = `key=? AND EXISTS(SELECT 1 FROM json_each(system_state.value,'$.of') AS o WHERE o.value=?)`
-	key, id := namedAfter+string(m.ThreadID), string(m.ID)
-	if _, err := tx.ExecContext(ctx, `UPDATE threads SET title=json_extract(x.value,'$.from') FROM (SELECT value FROM system_state WHERE `+made+`) x
-		WHERE threads.id=? AND threads.title=json_extract(x.value,'$.to')`, key, id, string(m.ThreadID)); err != nil {
-		return err
-	}
-	_, err := tx.ExecContext(ctx, `DELETE FROM system_state WHERE `+made, key, id)
-	return err
+// NamedAfter reports whether a conversation goes by a name made of that message.
+func (s *Store) NamedAfter(ctx context.Context, id domain.ThreadID, m domain.MessageID) (named bool, err error) {
+	err = s.reader.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM threads t JOIN system_state n ON n.key=? AND json_extract(n.value,'$.to')=t.title, json_each(n.value,'$.of') o
+		WHERE t.id=? AND o.value=?)`, namedAfter+string(id), string(id), string(m)).Scan(&named)
+	return named, err
 }

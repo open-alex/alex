@@ -132,6 +132,14 @@ test.describe("域名入口，仓库只在书房台式机上", () => {
     expect([now.NodeID, now.CWD.endsWith("/nod_study/todo-cli")]).toEqual(["nod_study", true]);
     await capture(page, "repository-moved");
     await expect(page.getByText(text, { exact: true })).toHaveCount(1);
+    // 撤回这句，也只说一次撤回了，对话不再拿它当名字。
+    const { messages } = await (await request.get("/api/v1/threads/" + now.ThreadID)).json();
+    const said = messages.find((m) => m.SenderType === "user").ExternalMsgID;
+    expect((await request.post("/api/v1/channels/feishu/recall", { data: { message_id: said } })).ok()).toBeTruthy();
+    await expect(page.getByRole("link", { name: /^已撤回 · \d\d:\d\d/ }).first()).toBeVisible();
+    await expect(page.getByText("该飞书消息已撤回 · 正文已隐藏")).toHaveCount(1);
+    await expect(page.getByText(text, { exact: true })).toHaveCount(0);
+    await capture(page, "taken-back");
   });
 });
 
