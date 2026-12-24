@@ -111,7 +111,7 @@ func answerAsked(ctx context.Context, h *Hub, req SendRequest) (SendResult, bool
 	if !asksOwner(h, c, th.ID) {
 		return SendResult{}, false, nil
 	}
-	answer, err := h.answerControl(ctx, th.MissionID, ownerAnswer{Generation: c.Generation, Instruction: req.Prompt, entry: entryWeb}, false)
+	answer, err := h.answerControl(ctx, th.MissionID, ownerAnswer{Generation: c.Generation, Instruction: req.Prompt, entry: entryWeb, tier: req.PermissionMode}, false)
 	if err != nil {
 		return SendResult{}, true, err
 	}

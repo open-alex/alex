@@ -39,10 +39,11 @@ type waitRequest struct {
 	extended    bool             // the same condition with more time
 }
 type ownerAnswer struct {
-	Generation  string `json:"generation"`
-	WaitSeconds int64  `json:"wait_seconds,omitempty"`
-	Instruction string `json:"instruction,omitempty"`
-	entry       string // where the verified owner said it
+	Generation  string                `json:"generation"`
+	WaitSeconds int64                 `json:"wait_seconds,omitempty"`
+	Instruction string                `json:"instruction,omitempty"`
+	entry       string                // where the verified owner said it
+	tier        domain.PermissionMode // picked with it in the conversation
 }
 
 func (h *Hub) controlMission(w http.ResponseWriter, r *http.Request, mid domain.MissionID, action string) {
@@ -517,6 +518,11 @@ func (h *Hub) answerControl(ctx context.Context, mid domain.MissionID, q ownerAn
 	if q.Instruction == "" || len(q.Instruction) > 6000 {
 		return "", say.Errorf("请填写处理意见")
 	}
+	if q.tier != "" { // every step goes by the conversation
+		if err = keepTier(ctx, h, SendRequest{ThreadID: c.Thread, PermissionMode: q.tier, ownerBinding: webOwner}, q.tier, c.Thread); err != nil {
+			return "", err
+		}
+	}
 	if isRecheck(c, q.Instruction) {
 		if !retryableSnapshot(c) {
 			return "", say.Errorf("原工作区需要核对，不能直接重复检查")
@@ -612,7 +618,7 @@ func tellRunning(ctx context.Context, h *Hub, mid domain.MissionID, c store.Miss
 	if c, err = h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Now: now}); err != nil {
 		return "", err
 	}
-	res, err := h.Send(ctx, SendRequest{ThreadID: th.ID, Channel: "web", Prompt: q.Instruction, ownerBinding: webOwner, remoteWebOwner: q.entry == entryRemote})
+	res, err := h.Send(ctx, SendRequest{ThreadID: th.ID, Channel: "web", Prompt: q.Instruction, PermissionMode: q.tier, ownerBinding: webOwner, remoteWebOwner: q.entry == entryRemote})
 	if err != nil {
 		c.Asked, c.Detail = true, was.Detail
 		_, _ = h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Now: now})
