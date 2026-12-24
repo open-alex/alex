@@ -308,10 +308,10 @@ func TestRunThatHasNotBegunGoesWhereItsTaskSays(t *testing.T) {
 // stand there empty, and it is no failure.
 func TestDeletingTheWordsOfARunSaysThatItNeverBegan(t *testing.T) {
 	for _, kind := range []string{"once", "cron"} {
-		for _, away := range []bool{false, true} {
-			t.Run(kind, func(t *testing.T) {
+		for _, how := range []string{"busy", "away"} {
+			t.Run(kind+", "+how, func(t *testing.T) {
 				h, mac, id, thread := keptWaiting(t, kind)
-				if away {
+				if how == "away" {
 					mac.away()
 				}
 				list := waitingIn(t, h, thread)
@@ -334,7 +334,7 @@ func TestDeletingTheWordsOfARunSaysThatItNeverBegan(t *testing.T) {
 				if got := listed(t, h, id); got.LastRun != nil && got.LastRun.Status == "failed" || got.LastError != "" || got.Waiting != "" || got.Enabled != (kind == "cron") {
 					t.Errorf("the task: on %v, %+v, %q", got.Enabled, got.LastRun, got.LastError)
 				}
-				if away {
+				if how == "away" {
 					mac.connect()
 				}
 				sendWaiting(t.Context(), h)
