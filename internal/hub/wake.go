@@ -51,19 +51,17 @@ func askedOnPage(ctx context.Context, h *Hub, mid domain.MissionID, remote bool)
 	return h.store.FinishOwnerRequest(ctx, press, "wait", store.OwnerRequest{Mission: mid, Wait: c.WaitID})
 }
 
-// whereItGoesOn has a wake follow its conversation, which the owner may have
-// taken to another device or executor since he asked.
-func whereItGoesOn(ctx context.Context, h *Hub, c *store.MissionControl) {
-	last, err := h.store.GetLatestSessionByThread(ctx, c.Thread)
-	if err != nil {
+// notDone tells the owner in his conversation that nobody could begin with what he
+// had put off. A reminder is said all the same, see settleReminder.
+func notDone(ctx context.Context, h *Hub, item store.MissionMailboxItem) {
+	th, err := h.store.GetThread(ctx, item.ThreadID)
+	c, e := h.store.Control(ctx, item.MissionID)
+	if err != nil || e != nil || c.Reminder || item.AuthorID != "condition" {
 		return
 	}
-	if c.Node == "" {
-		c.Node, c.CWD = last.NodeID, last.CWD
-	}
-	if c.Node == last.NodeID {
-		c.Harness = last.Harness
-	}
+	text := say.T("该接着做「%s」了，但是没能开始：%s\n\n在这里回一句，就接着做。", inFull(item.Instruction), item.Error)
+	_, _ = h.store.AppendMessage(ctx, domain.Message{ChatID: th.ChatID, ThreadID: th.ID, SenderType: "system", SenderID: receiptSender, Direction: "internal", Content: text})
+	followUpInFeishu(ctx, h, th.ID, "undone-"+item.ID, text)
 }
 
 // returnWakes takes back the wakes that never left before the Hub went away. What
@@ -82,15 +80,11 @@ func returnWakes(ctx context.Context, h *Hub) error {
 			return err
 		}
 		letSessionGo(ctx, h, it.SessionID)
-		if c, err := h.store.Control(ctx, it.MissionID); err == nil && c.Phase == "working" {
-			c.Phase, c.Detail = "queued", say.T("条件已满足，继续执行")
-			_, _ = h.store.ChangeControl(ctx, it.MissionID, store.ControlChange{State: c, Now: h.now()})
-		}
 	}
 	return nil
 }
 
-// online tells whether a session's program was started with access to the network.
+// online tells whether a session has had access to the network.
 func online(ctx context.Context, h *Hub, id domain.SessionID) (bool, error) {
 	v, err := h.store.GetSystemState(ctx, "chat-network:"+string(id))
 	if errors.Is(err, sql.ErrNoRows) {
@@ -99,11 +93,20 @@ func online(ctx context.Context, h *Hub, id domain.SessionID) (bool, error) {
 	return v == "1", err
 }
 
-// sameTalk looks at a turn that may do other things than the last one. A program
-// keeps the rights it was started with, so there has to be a new one. It goes on
-// with the executor's own conversation if the owner is behind both turns and the
-// new one gets less, or what he had there before. Otherwise why says what keeps
-// it from going on.
+// onlyChat tells whether a turn is part of an ordinary conversation, which may use
+// the network. That the owner has something put off there does not change it. A goal
+// or a project does.
+func onlyChat(ctx context.Context, h *Hub, req SendRequest, th domain.Thread) bool {
+	if th.MissionID == "" {
+		return req.missionItemID == "" && !req.coordinator
+	}
+	c, err := h.store.Control(ctx, th.MissionID)
+	return err == nil && c.PutOff
+}
+
+// sameTalk tells whether a turn stays in the session of the last one although it
+// may do other things. The owner has to be behind it, and it gets less, or what he
+// had there before. Otherwise why says what is different.
 func sameTalk(ctx context.Context, h *Hub, req SendRequest, last *domain.Session, next domain.Session, network, his bool) (same bool, why string, err error) {
 	if last == nil {
 		return false, "", nil
@@ -117,53 +120,28 @@ func sameTalk(ctx context.Context, h *Hub, req SendRequest, last *domain.Session
 	if had != network {
 		why = say.T("联网权限变了")
 	}
-	left := asLeft(ctx, h, *last)
+	less := next.PermissionMode == last.PermissionMode || next.PermissionMode == asLeft(ctx, h, *last) ||
+		req.controlNotice != "" && narrower(next.PermissionMode, last.PermissionMode)
 	like := *last
 	like.PermissionMode = next.PermissionMode
-	broken, err := h.store.GetSystemState(ctx, noResumeKey(last.ID))
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return false, "", err
-	}
-	woken := req.controlNotice != ""
-	fits := next.PermissionMode == last.PermissionMode || next.PermissionMode == left || woken && narrower(next.PermissionMode, last.PermissionMode)
-	if !his || !fits || why == "" && next.PermissionMode == last.PermissionMode ||
-		last.CLISessionRef == "" || last.WorktreePath != "" || broken != "" || whyOther(like, next) != "" || !atRest(h, *last) || !canTakeOver(h, next) {
+	if !his || !less || network && !had || !setsRights(h, next, had == network) || whyMoved(h, &like, next) != "" {
 		return false, why, nil
-	}
-	if network && !had {
-		if had, err = wasOnline(ctx, h, *last); err != nil || !had {
-			return false, why, err
-		}
 	}
 	return true, "", nil
 }
 
-// goesOn returns the session whose native conversation a new one takes over, or
-// what keeps the turn from staying in the last one.
-func goesOn(h *Hub, last *domain.Session, next domain.Session, reopen bool, fresh string) (domain.Session, string) {
-	if reopen && fresh == "" {
-		return *last, ""
+// setsRights tells whether a device can give a turn other rights than the last one
+// had. Codex keeps those it has, and an older device program does not tell it
+// otherwise. Where it is confined to a workspace, only a new program gets another
+// network, and the commands that the old one has running would end with it.
+func setsRights(h *Hub, next domain.Session, sameNetwork bool) bool {
+	if next.Harness != domain.HarnessCodex {
+		return true
 	}
-	return domain.Session{}, cmp.Or(fresh, whyMoved(h, last, next))
-}
-
-// canTakeOver tells whether a new session on this device can go on with the
-// executor's conversation of an earlier one. A device program from before leaves
-// Codex holding on to it, and where Alex manages the executors it looks for it in
-// the wrong home.
-func canTakeOver(h *Hub, next domain.Session) bool {
 	h.nodes.mu.RLock()
 	defer h.nodes.mu.RUnlock()
 	nc := h.nodes.conns[next.NodeID]
-	return nc != nil && (nc.takeover || !nc.managedCodex && next.Harness != domain.HarnessCodex)
-}
-
-// wasOnline tells whether the executor's own conversation had access to the
-// network before.
-func wasOnline(ctx context.Context, h *Hub, last domain.Session) (was bool, err error) {
-	err = h.store.Reader().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sessions s JOIN system_state n ON n.key='chat-network:'||s.id
- WHERE s.thread_id=? AND s.node_id=? AND s.cli_session_ref=?)`, last.ThreadID, last.NodeID, last.CLISessionRef).Scan(&was)
-	return was, err
+	return nc != nil && nc.turnRights && (sameNetwork || !nc.managedCodex || next.PermissionMode == domain.PermPlan)
 }
 
 func leftKey(id domain.SessionID) string { return "left-permission:" + string(id) }
@@ -175,19 +153,23 @@ func asLeft(ctx context.Context, h *Hub, last domain.Session) domain.PermissionM
 	return cmp.Or(domain.PermissionMode(left), last.PermissionMode)
 }
 
-// noteRights keeps with what rights a session was started, and what the owner had
-// left there until he says something himself.
+// noteRights keeps with a session how far its next turn may go, and what the owner
+// had left there until he says something himself.
 func noteRights(ctx context.Context, h *Hub, req SendRequest, prior *domain.Session, now domain.Session, network bool) error {
-	if was, err := online(ctx, h, now.ID); err != nil {
-		return err
-	} else if network && !was {
+	left := req.PermissionMode
+	if req.controlNotice != "" && prior != nil {
+		left = asLeft(ctx, h, *prior)
+	}
+	if network {
 		if err := h.store.SetSystemState(ctx, "chat-network:"+string(now.ID), "1"); err != nil {
 			return err
 		}
 	}
-	left := now.PermissionMode
-	if req.controlNotice != "" && prior != nil {
-		left = asLeft(ctx, h, *prior)
+	if now.PermissionMode != req.PermissionMode {
+		if err := h.store.SetPermission(ctx, now.ID, req.PermissionMode); err != nil {
+			return err
+		}
+		now.PermissionMode = req.PermissionMode
 	}
 	if left == asLeft(ctx, h, now) {
 		return nil

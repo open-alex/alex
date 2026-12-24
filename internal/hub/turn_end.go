@@ -172,7 +172,7 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 	}
 	words := missionErrMsg
 	if outcome == "interrupted" {
-		words = howItStopped(ev)
+		words = howItStopped(ctx, h, sess, ev)
 	}
 	switch {
 	case h.feishuLive == nil || takenOver:

@@ -673,10 +673,9 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	ownerBrowser := owner && said == "web"
 	chatNetwork := (ownerBrowser || ownerDM) && harness == domain.HarnessCodex &&
 		(req.PermissionMode == domain.PermDefault || req.PermissionMode == domain.PermAcceptEdits) &&
-		th.MissionID == "" && req.missionItemID == "" && !req.coordinator && cwd == "." && len(req.ScopeRoots) == 0
-	// Native processes retain their startup profile across turns and steering.
+		onlyChat(ctx, h, req, th) && cwd == "." && len(req.ScopeRoots) == 0
 	next := domain.Session{NodeID: node.ID, Harness: harness, Model: model, Effort: effort, PermissionMode: req.PermissionMode, CWD: cwd}
-	reopen, why, err := sameTalk(ctx, h, req, priorSess, next, chatNetwork, owner && th.AgentID == ag.ID && th.PersonaID == per.ID)
+	same, why, err := sameTalk(ctx, h, req, priorSess, next, chatNetwork, owner && th.AgentID == ag.ID && th.PersonaID == per.ID)
 	if err != nil {
 		return SendResult{}, err
 	}
@@ -804,8 +803,10 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 		ledger = domain.WorkingStateLedger{Objective: th.Title, ActiveTask: req.Prompt}
 	}
 
-	native, fresh := goesOn(h, priorSess, next, reopen, fresh)
-	reuseExisting := priorSess != nil && fresh == "" && native.ID == ""
+	if !same {
+		fresh = cmp.Or(fresh, whyMoved(h, priorSess, next))
+	}
+	reuseExisting := priorSess != nil && fresh == ""
 	var sess domain.Session
 	var snap domain.PrefixSnapshot
 	if reuseExisting {
@@ -828,7 +829,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 		// Reserve the original checkout or queue behind its existing writer.
 		if reuseExisting && sess.WorktreePath != "" {
 			exclusiveKey = WorkdirLockKey(node.ID, sess.WorktreePath)
-		} else if len(set) > 0 && !reuseExisting && native.ID == "" {
+		} else if len(set) > 0 && !reuseExisting {
 			wtMode = "auto"
 		} else {
 			exclusiveKey = wdKey
@@ -848,9 +849,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 			Harness:              harness,
 			Model:                model,
 			Effort:               effort,
-			Tier:                 cmp.Or(tierUsed, native.Tier),
-			CLISessionRef:        native.CLISessionRef,
-			CLIResumeCmd:         native.CLIResumeCmd,
+			Tier:                 tierUsed,
 			HandoffFromSessionID: from,
 			PermissionMode:       req.PermissionMode,
 			CWD:                  cwd,

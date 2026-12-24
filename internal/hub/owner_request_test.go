@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"slices"
@@ -12,6 +13,7 @@ import (
 	"github.com/open-alex/alex/internal/collab"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -828,6 +830,26 @@ func TestWhatAWaitLeadsToReachesFeishu(t *testing.T) {
 		mac.event(wake.SessionID, protocol.EventAssistantMessage, ending(wake, map[string]any{"text": "日志整理好了，共 12 份。"}))
 		mac.event(wake.SessionID, protocol.EventSessionCompleted, ending(wake, map[string]any{}))
 		arrives(t, h, mock, "日志整理好了，共 12 份")
+	})
+	t.Run("没人来得及说的提醒", func(t *testing.T) {
+		h, mac, mock := feishuDesk(t)
+		setup(t, h, mac, map[string]any{"until": "time", "seconds": 120, "answer_only": true})
+		setTestNow(h, h.now().Add(3*time.Minute))
+		h.tickControls(t.Context())
+		wake := mac.dispatched(2)
+		mac.event(wake.SessionID, protocol.EventSessionError, ending(wake, map[string]any{"error_class": "quota_exhausted", "message": "usage limit reached"}))
+		waitForCondition(t, 5*time.Second, func() bool { return mustThread(t, h, wake.ThreadID).MissionID == "" }, "the reminder to be over")
+		arrives(t, h, mock, "到点了，提醒你：继续整理日志")
+	})
+	t.Run("没能开始的活", func(t *testing.T) {
+		h, mac, mock := feishuDesk(t)
+		setup(t, h, mac, map[string]any{"until": "time", "seconds": 120})
+		h.missionDispatchFn = func(context.Context, SendRequest) (SendResult, error) {
+			return SendResult{}, say.Errorf("这台设备上没有这个目录")
+		}
+		setTestNow(h, h.now().Add(3*time.Minute))
+		h.tickControls(t.Context())
+		arrives(t, h, mock, "该接着做「继续整理日志」了", "这台设备上没有这个目录")
 	})
 	t.Run("一直没满足", func(t *testing.T) {
 		h, mac, mock := feishuDesk(t)

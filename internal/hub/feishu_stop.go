@@ -15,7 +15,8 @@ import (
 type feishuStop struct {
 	Thread domain.ThreadID `json:"thread"`
 	Name   string          `json:"name"`
-	After  string          `json:"after,omitempty"` // what else to say about it
+	After  string          `json:"after,omitempty"`   // what else to say about it
+	NoMore bool            `json:"no_more,omitempty"` // a reminder that would have come again
 }
 
 // howStopsGo is what the card says, and whether there is more to come. Nothing
@@ -28,7 +29,7 @@ func howStopsGo(ctx context.Context, h *Hub, stops []feishuStop) (text string, g
 		if note == "" {
 			note = say.T("已停止。")
 		}
-		lines = append(lines, say.T("停的是「%s」。%s", s.Name, note)+s.After)
+		lines = append(lines, say.T("停的是「%s」。%s", s.Name, andNoMore(note, s.NoMore))+s.After)
 	}
 	if len(lines) == 1 {
 		return lines[0], going

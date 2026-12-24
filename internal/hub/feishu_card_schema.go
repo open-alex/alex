@@ -499,10 +499,10 @@ func buildFeishuNestedToolPanel(t FeishuToolStep, idSuffix string) map[string]an
 	switch strings.ToLower(strings.TrimSpace(t.Status)) {
 	case "denied":
 		lampColor, t.Output = "grey", ""
-		sections = append(sections, notDone(say.T("没有得到批准，没有执行。")))
+		sections = append(sections, leftUndone(say.T("没有得到批准，没有执行。")))
 	case "stopped":
 		lampColor, t.Output = "grey", ""
-		sections = append(sections, notDone(say.T("已经停下，没有做完。")))
+		sections = append(sections, leftUndone(say.T("已经停下，没有做完。")))
 	case "done", "ok", "completed":
 		lampColor = "trace_success"
 	case "error", "failed":
@@ -574,7 +574,7 @@ func buildFeishuNestedToolPanel(t FeishuToolStep, idSuffix string) map[string]an
 	}
 }
 
-func notDone(why string) map[string]any {
+func leftUndone(why string) map[string]any {
 	return map[string]any{"tag": "markdown", "content": feishuFormatFontLines(why, "grey"), "text_size": "notation", "margin": "0px"}
 }
 
