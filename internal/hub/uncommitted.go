@@ -179,6 +179,11 @@ func noteUnseen(ctx context.Context, h *Hub, goal domain.Mission, sess domain.Se
 	}
 	c.Heard(sess.ID)
 	c.Revision, c.Loose, c.Unseen = goal.CurrentRevisionNo, c.Loose || !well, append(c.Unseen, sess.ID)
+	if at, ok, err := h.projectAt(ctx, sess.NodeID, sess.CWD); err != nil {
+		return err
+	} else if ok && c.CWD == "" { // the goal was changed since, and nothing was done for it yet
+		c.Node, c.CWD = sess.NodeID, at.Repository
+	}
 	c.Thread, c.Node = cmp.Or(c.Thread, sess.ThreadID), cmp.Or(c.Node, sess.NodeID)
 	_, err = h.store.ChangeControl(ctx, goal.ID, store.ControlChange{State: c, Now: h.now()})
 	return err

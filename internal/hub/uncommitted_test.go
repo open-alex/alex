@@ -1275,6 +1275,31 @@ func TestACheckoutTheDeviceCannotMakeOut(t *testing.T) {
 	}
 }
 
+// Some turns are not to be followed by a check, however well they end. That is so too
+// when it is only known later what they changed.
+func TestAFinishedTurnThatIsNotCheckedLater(t *testing.T) {
+	for name, st := range map[string]struct{ mode, why string }{
+		"完全放开": {"bypass", "这一轮完全放开，改了 1 个文件，没有检查和提交：login.go"},
+		"目标变了": {"default", "login.go 改了还没有检查和提交"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newSite(t)
+			tid, mid, turn := s.goal("登录页你盯到上线", "登录页上线")
+			s.ends(turn, "done")
+			_, turn = s.says(tid, "接着做", map[string]any{"permission_mode": st.mode})
+			s.edit("login.go", "2")
+			if name == "目标变了" {
+				s.revises(mid, "登录页上线，含找回密码")
+			}
+			s.dark = "Permission denied"
+			s.ends(turn, "done")
+			s.clears()
+			s.wants(mid, "等你", "review", st.why)
+		})
+	}
+}
+
 // Nor does he have to wait at all once he says something in the conversation, or
 // something else happens there.
 func TestTheDeviceIsAskedAgainRightAway(t *testing.T) {
