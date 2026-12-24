@@ -68,7 +68,7 @@ func waitSpec(ctx context.Context, h *Hub, id domain.TriggerID) (q waitRequest, 
 		return q, err
 	}
 	err = json.Unmarshal([]byte(tr.ScheduleExpr), &q)
-	q.Instruction, q.id = tr.Prompt, tr.ID
+	q.Instruction, q.id, q.name = tr.Prompt, tr.ID, tr.Name
 	return q, err
 }
 
@@ -169,14 +169,45 @@ func endRepeats(ctx context.Context, h *Hub, tid domain.ThreadID, sid domain.Ses
 	return err == nil
 }
 
-func andNoMore(text string, over bool) string {
+// afterStop says what becomes of the reminder that a stopped turn was about: the
+// one it was saying does not come again, and the one it had put down still does.
+func afterStop(ctx context.Context, h *Hub, tid domain.ThreadID, sid domain.SessionID, turn string) string {
+	if endRepeats(ctx, h, tid, sid, turn) {
+		return say.T("后面的提醒也不再响。")
+	}
+	th, err := h.store.GetThread(ctx, tid)
+	if err != nil || th.MissionID == "" {
+		return ""
+	}
+	c, err := h.store.Control(ctx, th.MissionID)
+	if err != nil || c.WaitID == "" {
+		return ""
+	}
+	if his, err := h.store.WaitSetIn(ctx, c.WaitID, turn); err != nil || !his {
+		return ""
+	}
+	return stillComes(ctx, h, c.WaitID)
+}
+
+// stillComes says that something he asked for earlier has not gone away.
+func stillComes(ctx context.Context, h *Hub, wait domain.TriggerID) string {
+	q, err := waitSpec(ctx, h, wait)
 	switch {
-	case !over:
-		return text
-	case text == say.T("已停止。"):
+	case err != nil:
+		return ""
+	case q.tellsHim():
+		return say.T("%s 的提醒还在，不要了就说一声。", clock(h.now(), q.At))
+	case q.Kind == "time":
+		return say.T("%s 还会接着做，不要了就说一声。", clock(h.now(), q.At))
+	}
+	return say.T("还在等的「%s」没有取消，不要了就说一声。", q.name)
+}
+
+func andThen(text, rest string) string {
+	if text == say.T("已停止。") && rest == say.T("后面的提醒也不再响。") {
 		return say.T("已停止，后面的提醒也不再响。")
 	}
-	return strings.TrimSpace(text + say.T("后面的提醒也不再响。"))
+	return strings.TrimSpace(text + rest)
 }
 
 // moreThanAReminder keeps a mission open once the owner wants more of it.

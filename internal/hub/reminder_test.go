@@ -245,7 +245,7 @@ func TestStoppingARepeatedReminderEndsIt(t *testing.T) {
 		{"飞书说停", func(k *timer) string { return tellFeishu(k.T, k.h, "om_stop", "/stop").StatusText }, map[string]any{"answer_only": true}, true, title + over, false},
 		{"还没登记下一次", button, map[string]any{"answer_only": true, "times": 3}, false, over, false},
 		{"只提醒一次", button, map[string]any{"answer_only": true}, false, "正在停止。", false},
-		{"反复接着做", button, nil, true, "正在停止。", true},
+		{"反复接着做", button, nil, true, "正在停止。09:05 还会接着做，不要了就说一声。", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -264,7 +264,7 @@ func TestStoppingARepeatedReminderEndsIt(t *testing.T) {
 				t.Errorf("says %q", got)
 			}
 			k.event(wake, protocol.EventSessionError, map[string]any{"stopped": true})
-			want := "已停止。"
+			want := "已停止。" + strings.TrimPrefix(tc.says, "正在停止。")
 			if strings.HasSuffix(tc.says, over) {
 				want = "已停止，后面的提醒也不再响。"
 			}

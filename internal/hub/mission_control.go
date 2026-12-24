@@ -41,6 +41,7 @@ type waitRequest struct {
 	replaces    domain.TriggerID // the wait this one takes over from
 	extended    bool             // the same condition with more time
 	id          domain.TriggerID // of the wait it was read from
+	name        string           // what it waits for, in words
 }
 type ownerAnswer struct {
 	Generation  string `json:"generation"`

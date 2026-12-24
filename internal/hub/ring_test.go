@@ -374,6 +374,61 @@ func TestAnOldReminderStaysQuiet(t *testing.T) {
 	k.does(next, "好", nil)
 }
 
+// He stops the turn that put it down, not the reminder, and is told so.
+func TestStoppingTheTurnThatPutItOff(t *testing.T) {
+	button := func(k *timer) string {
+		text, err := k.h.InterruptThread(k.Context(), k.tid, "web")
+		if err != nil {
+			k.Fatal(err)
+		}
+		return text
+	}
+	for _, tc := range []struct {
+		name, still string
+		wait        map[string]any
+		stop        func(*timer) string
+		before      string
+	}{
+		{"按钮", "09:02 的提醒还在，不要了就说一声。", map[string]any{"answer_only": true}, button, "正在停止。"},
+		{"反复的", "09:02 的提醒还在，不要了就说一声。", map[string]any{"answer_only": true, "times": 3}, button, "正在停止。"},
+		{"接着做", "09:02 还会接着做，不要了就说一声。", nil, button, "正在停止。"},
+		{"飞书", "09:02 的提醒还在，不要了就说一声。", map[string]any{"answer_only": true}, func(k *timer) string { return tellFeishu(k.T, k.h, "om_stop", "/stop").StatusText }, "停的是「两分钟后提醒我喝水」。正在停止。"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			k := newTimer(t)
+			cmd := k.send("两分钟后提醒我喝水", nil, nil)
+			k.native = "native-first"
+			k.event(cmd, protocol.EventSessionStarted, map[string]any{"cli_session_ref": k.native})
+			args := map[string]any{"then": "喝水"}
+			for key, v := range tc.wait {
+				args[key] = v
+			}
+			k.later(cmd, args)
+			if got := tc.stop(k); got != tc.before+tc.still {
+				t.Errorf("says %q", got)
+			}
+			k.event(cmd, protocol.EventSessionError, map[string]any{"stopped": true})
+			if got := k.lastWords(); got != "已停止。"+tc.still {
+				t.Errorf("the conversation says %q", got)
+			}
+			k.passes(2 * time.Minute)
+			k.wantIn(k.heard().UserPrompt, "「喝水」")
+		})
+	}
+	t.Run("别的那一轮", func(t *testing.T) {
+		k := newTimer(t)
+		k.remindMe("两分钟后提醒我喝水", "喝水")
+		talk := k.send("先讲个故事", nil, nil)
+		if got := button(k); got != "正在停止。" {
+			t.Errorf("says %q", got)
+		}
+		k.event(talk, protocol.EventSessionError, map[string]any{"stopped": true})
+		if got := k.lastWords(); got != "已停止。" {
+			t.Errorf("the conversation says %q", got)
+		}
+	})
+}
+
 // The model is told to end its turn. If it waited there all the same and has said
 // something since, whether that was the reminder is for it to know.
 func TestAWakeKnowsThatItMayHaveToldHim(t *testing.T) {
