@@ -396,6 +396,12 @@ func (it MissionMailboxItem) InDoubt() bool { return it.Status == "needs_review"
 const TheirTurn = `EXISTS(SELECT 1 FROM instructions l WHERE json_extract(l.item,'$.others')
  AND l.rowid=(SELECT MAX(x.rowid) FROM sessions s JOIN instructions x ON x.session_id=s.id WHERE s.thread_id=t.id))`
 
+// TheyWrite is true of a thread t in which something others asked is still under way
+// that may change files. Alex does not look after that directory, or it would only
+// read.
+const TheyWrite = `EXISTS(SELECT 1 FROM sessions s JOIN instructions l ON l.session_id=s.id
+ WHERE s.thread_id=t.id AND s.permission_mode<>'plan' AND l.delivery IN ('queued','sent') AND l.status='in_flight' AND json_extract(l.item,'$.others'))`
+
 func missionFailuresKey(missionID domain.MissionID) string {
 	return "mission_failures:" + string(missionID)
 }

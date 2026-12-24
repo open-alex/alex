@@ -438,7 +438,7 @@ func TestOthersDoNotHoldUpTheOwnersGoal(t *testing.T) {
 			}
 
 			// They begin a conversation of their own under it, and that is busy.
-			theirs := speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "看看别的页面", "mission_id": string(mid), "cwd": "/work/other"}, via).ThreadID
+			theirs := speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "看看别的页面", "mission_id": string(mid), "cwd": hostedRepo}, via).ThreadID
 			busy := nextDispatch(t, cmds)
 			speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "边框去掉", "thread_id": string(his.ThreadID)}, viaLocal)
 			finishReply(t, h, nextDispatch(t, cmds))
@@ -510,14 +510,73 @@ func TestAChangeIsCheckedWhileOthersWait(t *testing.T) {
 	}
 }
 
+// In a directory that Alex does not look after, others may change something. The
+// owner's goal is not done as long as they are at it.
+func TestAGoalIsNotDoneWhileOthersWrite(t *testing.T) {
+	done := func(t *testing.T, h *Hub, mid domain.MissionID) (int, string) {
+		w := webCall(t, h, "POST", "/api/v1/missions/"+string(mid)+"/workspace", map[string]any{"action": "complete", "checked": []int{}, "revision": 1}, viaLocal)
+		return w.Code, w.Body.String()
+	}
+	for name, via := range programs {
+		for _, where := range []string{"他的对话里", "他们自己新开的"} {
+			t.Run(name+"/"+where, func(t *testing.T) {
+				h, cmds := ownerSite(t)
+				addTestCollaborator(t, h)
+				mid := newGoal(t, h, "值班手册", viaLocal)
+				speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "整理手册", "mission_id": string(mid), "cwd": "/work/other"}, viaLocal)
+				his := nextDispatch(t, cmds)
+				finishReply(t, h, his)
+				if where == "他的对话里" {
+					tellGoal(t, h, mid, map[string]any{"instruction": "把第三章重写", "thread_id": his.ThreadID}, via)
+				} else {
+					speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "把第三章重写", "mission_id": string(mid), "cwd": "/work/other"}, via)
+				}
+				theirs := nextDispatch(t, cmds)
+				if code, body := done(t, h, mid); theirs.PermissionMode != domain.PermDefault || code == http.StatusOK || !strings.Contains(body, "有对话正在执行或等待审批") || statusOf(t, h, mid) != domain.MissionActive {
+					t.Fatalf("mode=%s %d %s", theirs.PermissionMode, code, body)
+				}
+				finishReply(t, h, theirs)
+				if code, body := done(t, h, mid); code != http.StatusOK || statusOf(t, h, mid) != domain.MissionCompleted {
+					t.Fatalf("%d %s", code, body)
+				}
+			})
+		}
+	}
+	t.Run("那台设备断了，他先往下做了", func(t *testing.T) {
+		h := newTestHub(t)
+		mac, mini := newStopDevice(t, h, "mac"), newStopDevice(t, h, "mini")
+		mid := newGoal(t, h, "值班手册", viaLocal)
+		res := chat(t, h, "整理手册", map[string]string{"node": "mac", "harness": "cc", "mission_id": string(mid), "cwd": "/work/other"})
+		mac.ran(mac.dispatched(1), "好的")
+		rests(t, h, res.ThreadID)
+		speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "把第三章重写", "thread_id": string(res.ThreadID), "node": "mini"}, noOwner)
+		theirs := mini.dispatched(1)
+		mini.drop()
+		speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "目录重排一下", "thread_id": string(res.ThreadID)}, viaLocal)
+		mac.ran(mac.dispatched(2), "排好了")
+		rests(t, h, res.ThreadID)
+		if code, body := done(t, h, mid); theirs.PermissionMode != domain.PermDefault || code == http.StatusOK || !strings.Contains(body, "有对话正在执行或等待审批") {
+			t.Fatalf("mode=%s %d %s", theirs.PermissionMode, code, body)
+		}
+		mini.connect(theirs.SessionID)
+		mini.heartbeat(theirs.SessionID)
+		mini.ran(theirs, "写好了")
+		waitForCondition(t, 3*time.Second, func() bool { code, _ := done(t, h, mid); return code == http.StatusOK }, "the goal to be done")
+	})
+}
+
 // A small job of Alex's own closes once its check has passed, whatever others
-// still ask under it.
+// still ask under it. What they may be writing comes first.
 func TestAlexsOwnGoalClosesWhileOthersAsk(t *testing.T) {
-	for _, others := range []bool{true, false} {
+	for who, asks := range map[string]struct {
+		via    func(*http.Request)
+		cwd    string
+		closes bool
+	}{"别人在看": {noOwner, hostedRepo, true}, "别人在改别的目录": {noOwner, "/work/other", false}, "本人": {viaLocal, "/work/other", false}} {
 		h, cmds := ownerSite(t)
 		mid := alexsOwn(t, h)
-		theirs := speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "看看进度", "mission_id": string(mid), "cwd": "/work/other"}, map[bool]func(*http.Request){true: noOwner, false: viaLocal}[others]).ThreadID
-		nextDispatch(t, cmds)
+		theirs := speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "看看进度", "mission_id": string(mid), "cwd": asks.cwd}, asks.via).ThreadID
+		busy := nextDispatch(t, cmds)
 		c := goalNow(t, h, mid)
 		c.Revision, c.Phase, c.Node, c.CWD = 1, "checking", "nod_test", hostedRepo
 		c.Job = &protocol.ProjectJob{ID: "job", Step: "check", Check: "regression", Finish: "commit", Change: protocol.ProjectChange{Branch: "main"}}
@@ -525,8 +584,13 @@ func TestAlexsOwnGoalClosesWhileOthersAsk(t *testing.T) {
 			t.Fatal(err)
 		}
 		passes(t, h, mid)
-		if done := statusOf(t, h, mid) == domain.MissionCompleted; done != others || mustThread(t, h, theirs).Status == "completed" {
-			t.Errorf("others=%v: closed=%v", others, done)
+		if done := statusOf(t, h, mid) == domain.MissionCompleted; done != asks.closes || mustThread(t, h, theirs).Status == "completed" {
+			t.Errorf("%s: closed=%v", who, done)
+		}
+		finishReply(t, h, busy)
+		passes(t, h, mid) // the device says so again each time it is asked
+		if who != "本人" && statusOf(t, h, mid) != domain.MissionCompleted {
+			t.Errorf("%s: it stays open for good", who)
 		}
 	}
 }
