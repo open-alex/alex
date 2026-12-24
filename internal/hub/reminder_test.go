@@ -2,7 +2,9 @@ package hub
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"maps"
 	"strings"
 	"testing"
 	"time"
@@ -201,6 +203,131 @@ func TestOwnerEndsARepeatedReminder(t *testing.T) {
 	setTestNow(k.h, k.h.now().Add(time.Hour))
 	k.h.tickControls(t.Context())
 	k.quiet()
+}
+
+// He is reminded every two minutes and stops it while it is being said. That is how
+// one ends an alarm, so it does not ring again, wherever he says so. What is only
+// said once, or is work, stops like any other turn.
+func TestStoppingARepeatedReminderEndsIt(t *testing.T) {
+	button := func(k *timer) string {
+		var v struct{ Message string }
+		if err := json.Unmarshal(k.call("POST", "/api/v1/threads/"+string(k.tid)+"/interrupt", map[string]any{"reason": "web"}), &v); err != nil {
+			k.Fatal(err)
+		}
+		return v.Message
+	}
+	says := func(k *timer, path string, more map[string]any) string {
+		body := map[string]any{"prompt": "/stop"}
+		maps.Copy(body, more)
+		var v SendResult
+		if err := json.Unmarshal(k.call("POST", path, body), &v); err != nil {
+			k.Fatal(err)
+		}
+		return v.StatusText
+	}
+	const over, title = "正在停止。后面的提醒也不再响。", "停的是「每两分钟提醒我坐直」。"
+	for _, tc := range []struct {
+		name    string
+		stop    func(*timer) string
+		wait    map[string]any
+		renewed bool
+		says    string
+		rings   bool
+	}{
+		{"停止按钮", button, map[string]any{"answer_only": true}, true, over, false},
+		{"对话里说停", func(k *timer) string { return says(k, "/api/v1/chat/send", map[string]any{"thread_id": k.tid}) }, map[string]any{"answer_only": true}, true, over, false},
+		{"首页说停", func(k *timer) string { return says(k, "/api/v1/intake/send", nil) }, map[string]any{"answer_only": true}, true, title + over, false},
+		{"飞书说停", func(k *timer) string { return tellFeishu(k.T, k.h, "om_stop", "/stop").StatusText }, map[string]any{"answer_only": true}, true, title + over, false},
+		{"还没登记下一次", button, map[string]any{"answer_only": true, "times": 3}, false, over, false},
+		{"只提醒一次", button, map[string]any{"answer_only": true}, false, "正在停止。", false},
+		{"反复接着做", button, nil, true, "正在停止。", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			k := newTimer(t)
+			first := k.send("每两分钟提醒我坐直", nil, nil)
+			args := map[string]any{"then": "坐直"}
+			maps.Copy(args, tc.wait)
+			k.does(first, "好", func() { k.later(first, args) })
+			mid := mustThread(t, k.h, k.tid).MissionID
+			wake := k.due()
+			k.event(wake, protocol.EventSessionStarted, map[string]any{"cli_session_ref": k.native})
+			if tc.renewed {
+				k.later(wake, nil)
+			}
+			if got := tc.stop(k); got != tc.says {
+				t.Errorf("says %q", got)
+			}
+			k.event(wake, protocol.EventSessionError, map[string]any{"stopped": true})
+			want := "已停止。"
+			if strings.HasSuffix(tc.says, over) {
+				want = "已停止，后面的提醒也不再响。"
+			}
+			if got := k.lastWords(); got != want {
+				t.Errorf("the conversation says %q", got)
+			}
+			if tc.rings {
+				k.due()
+				return
+			}
+			setTestNow(k.h, k.h.now().Add(time.Hour))
+			k.h.tickControls(t.Context())
+			k.quiet()
+			if lane, _ := k.board(mid); lane != "刚完成" {
+				t.Errorf("in %q", lane)
+			}
+		})
+	}
+}
+
+// The next time was put down just as he pressed stop, or the turn was over by then.
+func TestARepeatedReminderAndItsStopCross(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		goes func(*timer, protocol.DispatchCommandParams)
+		says string
+	}{
+		{"停止之后才登记", func(k *timer, wake protocol.DispatchCommandParams) {
+			k.stops()
+			k.later(wake, nil)
+			k.event(wake, protocol.EventSessionError, map[string]any{"stopped": true})
+		}, "已停止，后面的提醒也不再响。"},
+		{"停止时刚好说完", func(k *timer, wake protocol.DispatchCommandParams) {
+			k.later(wake, nil)
+			k.stops()
+			k.event(wake, protocol.EventSessionCompleted, map[string]any{})
+		}, "后面的提醒也不再响。"},
+		{"下一次也已经到点", func(k *timer, wake protocol.DispatchCommandParams) {
+			k.later(wake, nil)
+			setTestNow(k.h, k.h.now().Add(3*time.Minute))
+			k.h.tickControls(k.Context())
+			k.quiet()
+			k.stops()
+			k.event(wake, protocol.EventSessionError, map[string]any{"stopped": true})
+		}, "已停止，后面的提醒也不再响。"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			k := newTimer(t)
+			k.remindMe("每两分钟提醒我坐直，直到我说停", "坐直")
+			wake := k.due()
+			k.event(wake, protocol.EventSessionStarted, map[string]any{"cli_session_ref": k.native})
+			tc.goes(k, wake)
+			if k.told(tc.says) != 1 {
+				t.Errorf("the conversation says %q", k.lastWords())
+			}
+			setTestNow(k.h, k.h.now().Add(time.Hour))
+			k.h.tickControls(t.Context())
+			k.quiet()
+		})
+	}
+}
+
+func (k *timer) stops() {
+	k.Helper()
+	if _, err := k.h.InterruptThread(k.Context(), k.tid, "web"); err != nil {
+		k.Fatal(err)
+	}
 }
 
 // quiet fails if Alex asks anything of the device.

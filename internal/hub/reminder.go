@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
@@ -22,7 +23,7 @@ const maxRenewals = 30
 // clock writes a moment the way one says it: to the minute, and the day only if
 // it is another one.
 func clock(now, at time.Time) string {
-	now, at = now.Local(), at.Local().Round(time.Minute)
+	now, at = now.Local(), at.Local()
 	switch {
 	case at.Year() != now.Year():
 		return at.Format("2006-01-02 15:04")
@@ -136,27 +137,66 @@ func (c *ownerCall) renew(ctx context.Context, q waitRequest) (store.OwnerReques
 	return c.wait(ctx)
 }
 
+// endRepeats takes back what is still to come of a reminder that the owner stops
+// while it is being said, as one ends an alarm. The next time may have been put down
+// a moment ago, or not yet. It tells whether the reminder was to come again and does
+// not any more.
+func endRepeats(ctx context.Context, h *Hub, tid domain.ThreadID, sid domain.SessionID, turn string) bool {
+	id, err := h.store.WaitBehind(ctx, turn)
+	q, e := waitSpec(ctx, h, id)
+	if err != nil || e != nil || q.Kind != "time" || !q.AnswerOnly {
+		return false
+	}
+	th, err := h.store.GetThread(ctx, tid)
+	now, e := h.store.GetLatestSessionByThread(ctx, tid)
+	if err != nil || e != nil || now.ID != sid {
+		return false // he only went on elsewhere
+	}
+	last, met, err := h.store.LastWait(ctx, th.MissionID)
+	if err != nil || met && last.ID != id {
+		return false
+	}
+	if next, err := waitSpec(ctx, h, last.ID); err != nil || next.Nth <= max(q.Nth, 1) {
+		return err == nil && q.count() != "" && !q.last()
+	}
+	c, err := h.store.Control(ctx, th.MissionID)
+	if err == nil && c.WaitID == last.ID {
+		_, err = h.answerControl(ctx, th.MissionID, ownerAnswer{Generation: c.Generation}, true)
+	}
+	return err == nil
+}
+
+func andNoMore(text string, over bool) string {
+	switch {
+	case !over:
+		return text
+	case text == say.T("已停止。"):
+		return say.T("已停止，后面的提醒也不再响。")
+	}
+	return strings.TrimSpace(text + say.T("后面的提醒也不再响。"))
+}
+
 // moreThanAReminder keeps a mission open once the owner wants more of it.
 func moreThanAReminder(ctx context.Context, h *Hub, mid domain.MissionID) error {
 	c, err := h.store.Control(ctx, mid)
-	if err != nil || !c.Reminder {
+	if err != nil || !c.PutOff {
 		return err
 	}
-	c.Reminder = false
+	c.PutOff, c.Reminder = false, false
 	_, err = h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Now: h.now()})
 	return err
 }
 
 // settleReminder closes what was only there to tell the owner something, once
 // that has been said or he does not want it any more. His conversation is as free
-// as before. If no executor got to say it, Alex does.
+// as before. One that comes again stays, but each time is seen to by itself.
 func settleReminder(ctx context.Context, h *Hub, mid domain.MissionID, c store.MissionControl) bool {
 	busy, err := h.store.MissionBusy(ctx, mid)
 	if err != nil || busy {
 		return false
 	}
 	items, err := h.store.ListMissionMailbox(ctx, mid)
-	if err != nil {
+	if err != nil || len(items) > 0 && !reminded(ctx, h, c, items[len(items)-1]) || c.WaitID != "" {
 		return false
 	}
 	_, met, err := h.store.LastWait(ctx, mid)
@@ -166,20 +206,6 @@ func settleReminder(ctx context.Context, h *Hub, mid domain.MissionID, c store.M
 	c.Detail = say.T("已取消提醒")
 	if met && len(items) > 0 {
 		c.Detail = say.T("已提醒")
-		last := items[len(items)-1]
-		if last.Status == "pending" && h.now().Sub(last.EnqueuedAt) < remindGrace {
-			return false // its device may be about to come back
-		}
-		if last.Status == "pending" || last.Status == "needs_review" {
-			if err = h.store.GiveUpRun(ctx, mid, last.ID); err != nil {
-				return false
-			}
-			last.Status = "failed"
-		}
-		if last.AuthorID == "condition" && last.Status == "failed" {
-			sayReminder(ctx, h, c.Thread, last)
-			letSessionGo(ctx, h, last.SessionID) // how that turn ended is of no use to him
-		}
 	}
 	c.Asked, c.AskAt = false, time.Time{}
 	if c, err = h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Now: h.now()}); err != nil {
@@ -192,21 +218,43 @@ func settleReminder(ctx context.Context, h *Hub, mid domain.MissionID, c store.M
 	return true
 }
 
+// reminded makes sure that the owner has heard what the last wake was to tell him.
+// If no executor got to say it, Alex does. It reports false as long as one may.
+func reminded(ctx context.Context, h *Hub, c store.MissionControl, last store.MissionMailboxItem) bool {
+	open := last.Status == "pending" || last.Status == "needs_review"
+	if last.AuthorID != "condition" {
+		return !open // what he said himself waits for its device
+	}
+	if last.Status == "pending" && h.now().Sub(last.EnqueuedAt) < remindGrace {
+		return false // its device may be about to come back
+	}
+	if open && h.store.GiveUpRun(ctx, last.MissionID, last.ID) != nil {
+		return false
+	}
+	if open || last.Status == "failed" {
+		sayReminder(ctx, h, c, last)
+	}
+	return true
+}
+
 // sayReminder tells the owner in his own conversation what an executor was to
 // tell him. Trying again does not say it twice.
-func sayReminder(ctx context.Context, h *Hub, tid domain.ThreadID, item store.MissionMailboxItem) {
-	th, err := h.store.GetThread(ctx, tid)
+func sayReminder(ctx context.Context, h *Hub, c store.MissionControl, item store.MissionMailboxItem) {
+	th, err := h.store.GetThread(ctx, c.Thread)
 	if err != nil {
 		return
 	}
 	text := say.T("到点了，提醒你：%s", inFull(item.Instruction))
 	if q, err := waitSpec(ctx, h, item.WaitID); err == nil && q.count() != "" {
 		text += say.T("（%s）", q.count())
-		if !q.last() {
+		if !q.last() && c.WaitID == "" {
 			text += "\n\n" + say.T("后面的几次先停了，要接着提醒就说一声。")
 		}
 	}
-	_, _ = h.store.AppendMessage(ctx, domain.Message{ID: domain.MessageID("msg_remind_" + item.ID), ChatID: th.ChatID, ThreadID: th.ID,
+	_, err = h.store.AppendMessage(ctx, domain.Message{ID: domain.MessageID("msg_remind_" + item.ID), ChatID: th.ChatID, ThreadID: th.ID,
 		SenderType: "system", SenderID: receiptSender, Direction: "internal", Content: text})
 	followUpInFeishu(ctx, h, th.ID, "remind-"+item.ID, text)
+	if err == nil {
+		letSessionGo(ctx, h, item.SessionID) // how that turn ended is of no use to him
+	}
 }

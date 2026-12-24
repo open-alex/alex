@@ -466,7 +466,7 @@ func (c *ownerCall) wait(ctx context.Context) (store.OwnerRequest, error) {
 			return none, err
 		}
 		goal, milestones := cmp.Or(strings.TrimSpace(c.q.Goal), q.Instruction), c.milestones(project, hosted, nil)
-		if q.reminder = reminder; reminder {
+		if q.made = true; reminder {
 			goal, milestones = q.Instruction, nil
 		}
 		title := shorten(cmp.Or(cleanThreadTitle(c.turn.Text), goal), 48) // he finds it again by what he said
