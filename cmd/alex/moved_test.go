@@ -77,9 +77,9 @@ func (s station) say(thread domain.ThreadID, text string, files ...string) domai
 	s.Helper()
 	s.until("the device", s.online)
 	var sent hub.SendResult
-	if err := httpDoJSON(s.Context(), http.MethodPost, s.url+"/api/v1/chat/send", hub.SendRequest{
+	if err := requestJSON(s.Context(), http.MethodPost, s.url+"/api/v1/chat/send", hub.SendRequest{
 		Channel: "web", ExternalChatID: "main", ThreadID: thread, Harness: domain.HarnessFake, Prompt: text, AssetIDs: files,
-	}, &sent); err != nil {
+	}, &sent, true); err != nil {
 		s.Fatal(err)
 	}
 	s.until("an answer to "+text, func() bool {
@@ -238,7 +238,7 @@ func TestADeviceOfAnotherComputerKeepsItsPlace(t *testing.T) {
 	defer s.stop()
 	s.until("the Hub", s.online)
 	var paired struct{ Token string }
-	if err := httpDoJSON(t.Context(), http.MethodPost, s.url+"/api/v1/nodes/pair", map[string]string{"name": "laptop"}, &paired); err != nil {
+	if err := requestJSON(t.Context(), http.MethodPost, s.url+"/api/v1/nodes/pair", map[string]string{"name": "laptop"}, &paired, true); err != nil {
 		t.Fatal(err)
 	}
 	stop := s.up(away, "--name", "laptop", "--hub-url", s.url, "--token", paired.Token)
@@ -306,7 +306,7 @@ func TestTheCommandsPrintedAfterAMoveBringEveryDeviceBack(t *testing.T) {
 		if folder == name {
 			path, key, body = "", "--token", map[string]string{"name": name}
 		}
-		if err := httpDoJSON(t.Context(), http.MethodPost, before.url+"/api/v1/nodes/pair"+path, body, &made); err != nil {
+		if err := requestJSON(t.Context(), http.MethodPost, before.url+"/api/v1/nodes/pair"+path, body, &made, true); err != nil {
 			t.Fatal(err)
 		}
 		homes[name] = t.TempDir()
@@ -394,7 +394,7 @@ func TestStartingWithoutADeviceLeavesNothingBehind(t *testing.T) {
 func (s station) paired(name string) string {
 	s.Helper()
 	var made struct{ Token string }
-	if err := httpDoJSON(s.Context(), http.MethodPost, s.url+"/api/v1/nodes/pair", map[string]string{"name": name}, &made); err != nil {
+	if err := requestJSON(s.Context(), http.MethodPost, s.url+"/api/v1/nodes/pair", map[string]string{"name": name}, &made, true); err != nil {
 		s.Fatal(err)
 	}
 	return made.Token
@@ -475,7 +475,7 @@ func TestADeviceWhoseFolderIsSpelledAnotherWayComesBack(t *testing.T) {
 		var code struct {
 			Token string `json:"pairing_token"`
 		}
-		if err := httpDoJSON(t.Context(), http.MethodPost, s.url+"/api/v1/nodes/pair/tokens", map[string]string{"node_name": name}, &code); err != nil {
+		if err := requestJSON(t.Context(), http.MethodPost, s.url+"/api/v1/nodes/pair/tokens", map[string]string{"node_name": name}, &code, true); err != nil {
 			t.Fatal(err)
 		}
 		stop := s.up(other, "--name", name, "--pair-token", code.Token)
@@ -492,12 +492,12 @@ func TestADeviceWhoseFolderIsSpelledAnotherWayComesBack(t *testing.T) {
 	var code struct {
 		Token string `json:"pairing_token"`
 	}
-	if err := httpDoJSON(t.Context(), http.MethodPost, s.url+"/api/v1/nodes/pair/tokens", map[string]string{"node_name": spelled + "-3", "node_id": here + "-3"}, &code); err != nil {
+	if err := requestJSON(t.Context(), http.MethodPost, s.url+"/api/v1/nodes/pair/tokens", map[string]string{"node_name": spelled + "-3", "node_id": here + "-3"}, &code, true); err != nil {
 		t.Fatal(err)
 	}
 	stop = s.up(third, "--node-id", here+"-3", "--name", spelled+"-3", "--pair-token", code.Token)
 	s.until("the third device", func() bool { return s.connected(spelled + "-3") })
-	if err := httpDoJSON(t.Context(), http.MethodPatch, s.url+"/api/v1/nodes/"+url.PathEscape(here+"-3"), map[string]string{"name": "客厅电脑"}, nil); err != nil {
+	if err := requestJSON(t.Context(), http.MethodPatch, s.url+"/api/v1/nodes/"+url.PathEscape(here+"-3"), map[string]string{"name": "客厅电脑"}, nil, true); err != nil {
 		t.Fatal(err)
 	}
 	for _, args := range [][]string{nil, {"--node-id", spelled + "-3"}} {
@@ -522,7 +522,7 @@ func (s station) pairs(home, id, name string) (goes func()) {
 	var code struct {
 		Token string `json:"pairing_token"`
 	}
-	if err := httpDoJSON(s.Context(), http.MethodPost, s.url+"/api/v1/nodes/pair/tokens", map[string]string{"node_name": name, "node_id": id}, &code); err != nil {
+	if err := requestJSON(s.Context(), http.MethodPost, s.url+"/api/v1/nodes/pair/tokens", map[string]string{"node_name": name, "node_id": id}, &code, true); err != nil {
 		s.Fatal(err)
 	}
 	stop := s.up(home, "--node-id", id, "--name", name, "--pair-token", code.Token)
@@ -553,7 +553,7 @@ func TestADevicePairedAgainBeforeItsIDWasKeptComesBack(t *testing.T) {
 	s := serve(t, home, "--local-node=false")
 	defer s.stop()
 	var file struct{ ID string }
-	if err := httpDoJSON(t.Context(), http.MethodPost, s.url+"/api/v1/assets", "一份文件", &file); err != nil {
+	if err := requestJSON(t.Context(), http.MethodPost, s.url+"/api/v1/assets", "一份文件", &file, true); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct{ first, second, name string }{{"Studio-2", "studio-2", "studio-2"}, {"Den-3", "den-3", "书房电脑"}} {
@@ -596,7 +596,7 @@ func TestADeviceIsNotTakenForTheOneThatHadItsNameBefore(t *testing.T) {
 	s := serve(t, home, "--local-node=false")
 	defer s.stop()
 	s.pairs(t.TempDir(), "desk", "desk")()
-	if err := httpDoJSON(t.Context(), http.MethodPatch, s.url+"/api/v1/nodes/desk", map[string]string{"name": "书房电脑"}, nil); err != nil {
+	if err := requestJSON(t.Context(), http.MethodPatch, s.url+"/api/v1/nodes/desk", map[string]string{"name": "书房电脑"}, nil, true); err != nil {
 		t.Fatal(err)
 	}
 	comes := func(why string) {
@@ -627,7 +627,7 @@ func TestADeviceTheHubNoLongerKnowsSaysHowToPairItAgain(t *testing.T) {
 	s := serve(t, home, "--local-node=false")
 	defer s.stop()
 	s.pairs(away, "laptop", "laptop")()
-	if err := httpDoJSON(t.Context(), http.MethodDelete, s.url+"/api/v1/nodes/laptop", nil, nil); err != nil {
+	if err := requestJSON(t.Context(), http.MethodDelete, s.url+"/api/v1/nodes/laptop", nil, nil, true); err != nil {
 		t.Fatal(err)
 	}
 	log, err := os.Create(filepath.Join(t.TempDir(), "log"))

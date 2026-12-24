@@ -70,7 +70,7 @@ func TestGoingOnInATerminalTellsTheHub(t *testing.T) {
 				var made struct {
 					Code string `json:"pairing_token"`
 				}
-				if err := httpDoJSON(t.Context(), http.MethodPost, s.url+"/api/v1/nodes/pair/tokens", map[string]string{"node_name": "书房电脑", "node_id": "study"}, &made); err != nil {
+				if err := requestJSON(t.Context(), http.MethodPost, s.url+"/api/v1/nodes/pair/tokens", map[string]string{"node_name": "书房电脑", "node_id": "study"}, &made, true); err != nil {
 					t.Fatal(err)
 				}
 				defer s.up(device, "--harnesses", "cc", "--node-id", "study", "--name", "书房电脑", "--hub-url", s.url, "--pair-token", made.Code)()
@@ -79,9 +79,9 @@ func TestGoingOnInATerminalTellsTheHub(t *testing.T) {
 			turn := func() (thread domain.ThreadID, session string) {
 				t.Helper()
 				var sent hub.SendResult
-				if err := httpDoJSON(t.Context(), http.MethodPost, s.url+"/api/v1/chat/send", hub.SendRequest{
+				if err := requestJSON(t.Context(), http.MethodPost, s.url+"/api/v1/chat/send", hub.SendRequest{
 					Channel: "web", ExternalChatID: "main", Harness: domain.HarnessCC, Prompt: "写一份说明", CWD: root,
-				}, &sent); err != nil {
+				}, &sent, true); err != nil {
 					t.Fatal(err)
 				}
 				return sent.ThreadID, string(sent.SessionID)
@@ -106,7 +106,7 @@ func TestGoingOnInATerminalTellsTheHub(t *testing.T) {
 			if got := state(first); got != "detached_external" {
 				t.Errorf("the page still takes sentences for a conversation that is %q", got)
 			}
-			err := httpDoJSON(t.Context(), http.MethodPost, s.url+"/api/v1/chat/send", hub.SendRequest{Channel: "web", ExternalChatID: "main", ThreadID: first, Prompt: "再来一句"}, nil)
+			err := requestJSON(t.Context(), http.MethodPost, s.url+"/api/v1/chat/send", hub.SendRequest{Channel: "web", ExternalChatID: "main", ThreadID: first, Prompt: "再来一句"}, nil, true)
 			if err == nil {
 				t.Error("the Hub wrote to a conversation that goes on in a terminal")
 			}
