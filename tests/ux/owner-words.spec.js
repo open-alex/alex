@@ -56,7 +56,7 @@ for (const width of [390, 1440]) {
     await say(page, "现在在做什么");
     const banner = page.locator("[data-route-banner]");
     await expect(banner).toContainText("现在没有在做的事，也没有在等你的。");
-    await expect(banner).toContainText("今天结束的对话 · 3");
+    await expect(banner).toContainText("刚完成 · 3");
     await expect(banner, "没有的就不列").not.toContainText("· 0");
     await capture(page, "answer");
     await banner.getByRole("link", { name: "查看记录" }).click();
