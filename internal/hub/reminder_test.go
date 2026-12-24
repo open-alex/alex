@@ -378,8 +378,10 @@ func TestReminderIsSaidWithoutAnExecutor(t *testing.T) {
 		}},
 		{"设备不在线", func(k *timer) {
 			k.h.nodes.DisconnectNode("nod_test")
-			setTestNow(k.h, k.h.now().Add(2*time.Minute))
-			k.h.tickControls(k.Context())
+			for range 2 {
+				setTestNow(k.h, k.h.now().Add(2*time.Minute-10*time.Second))
+				k.h.tickControls(k.Context())
+			}
 			if strings.Contains(k.lastWords(), words) {
 				k.Fatal("did not wait for the device at all")
 			}
@@ -427,6 +429,84 @@ func TestReminderIsSaidWithoutAnExecutor(t *testing.T) {
 	}
 }
 
+// The next time was not put down yet when this one went wrong. He hears that there
+// will be none, and nothing of the kind after the last.
+func TestAReminderThatEndsEarlySaysSo(t *testing.T) {
+	k := newTimer(t)
+	first := k.send("每两分钟提醒我坐直，提醒两次", nil, nil)
+	k.does(first, "好", func() { k.later(first, map[string]any{"then": "坐直", "answer_only": true, "times": 2}) })
+	k.fails(k.due(), "quota_exhausted", "usage limit reached")
+	if got := k.lastWords(); got != "到点了，提醒你：坐直（第 1 次，共 2 次）\n\n后面的几次先停了，要接着提醒就说一声。" {
+		t.Errorf("%q", got)
+	}
+	k.tid = ""
+	again := k.send("每两分钟提醒我喝水，提醒两次", nil, nil)
+	k.does(again, "好", func() { k.later(again, map[string]any{"then": "喝水", "answer_only": true, "times": 2}) })
+	wake := k.due()
+	k.does(wake, "喝水", func() { k.later(wake, nil) })
+	k.fails(k.due(), "quota_exhausted", "usage limit reached")
+	if got := k.lastWords(); got != "到点了，提醒你：喝水（第 2 次，共 2 次）" {
+		t.Errorf("%q", got)
+	}
+}
+
+// Once he wants more than to be told, it is work like any other: being told does
+// not finish it, and it has no network of its own accord.
+func TestAReminderCanBecomeWork(t *testing.T) {
+	for name, wants := range map[string]func(*timer, domain.MissionID){
+		"在对话里交代": func(k *timer, _ domain.MissionID) {
+			cmd := k.send("猫的事你负责到底", nil, nil)
+			k.does(cmd, "好", func() { asks(k.T, k.h, cmd, map[string]any{"action": "goal", "goal": "照顾好猫"}) })
+			k.does(k.due(), "该喂药了", nil)
+		},
+		"在事项页改目标": func(k *timer, mid domain.MissionID) {
+			k.call("POST", "/api/v1/missions/"+string(mid)+"/revise", map[string]any{"goal": "照顾好猫", "reason": "不只是提醒"})
+			setTestNow(k.h, k.h.now().Add(3*time.Minute))
+			k.h.tickControls(k.Context()) // asks him first, as with any goal that changed
+			k.does(k.send("按新的来", nil, nil), "好", nil)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			k := newTimer(t)
+			k.remindMe("两分钟后提醒我给猫喂药", "给猫喂药")
+			mid := mustThread(t, k.h, k.tid).MissionID
+			wants(k, mid)
+			k.h.tickControls(t.Context())
+			if lane, _ := k.board(mid); lane == "刚完成" {
+				t.Error("the work was dropped with the reminder")
+			}
+			if next := k.send("喂了，接着照顾", nil, nil); next.ChatNetwork {
+				t.Error("work got the network of a chat")
+			}
+		})
+	}
+}
+
+// What he wants to be told belongs to no project, and what tells him has no use
+// for the tools that act on his accounts.
+func TestAReminderIsNoWorkOnAProject(t *testing.T) {
+	h, cmds := ownerSite(t)
+	id := sayOnWeb(viaDomain)(t, h, "", "两分钟后提醒我给猫喂药").ThreadID
+	cmd := nextDispatch(t, cmds)
+	asks(t, h, cmd, map[string]any{"action": "wait", "until": "time", "seconds": 120, "then": "给猫喂药", "answer_only": true})
+	projects, err := h.store.HostedProjects(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, bound := h.boundProject(t.Context(), mustThread(t, h, id).MissionID, projects); bound {
+		t.Errorf("filed under %s", p.Name)
+	}
+	if _, refused := calls(t, h, cmd, "alex_extension_list", map[string]any{}); refused != "" {
+		t.Fatalf("he cannot use them himself: %s", refused)
+	}
+	finishReply(t, h, cmd)
+	setTestNow(h, h.now().Add(3*time.Minute))
+	h.tickControls(t.Context())
+	if out, refused := calls(t, h, nextDispatch(t, cmds), "alex_extension_list", map[string]any{}); refused == "" {
+		t.Errorf("the wake may use them: %v", out)
+	}
+}
+
 // He is talking when the time comes. What he says then is no answer to a question
 // nobody asked, and the reminder follows when he is done.
 func TestReminderOutlastsATalk(t *testing.T) {
@@ -438,7 +518,12 @@ func TestReminderOutlastsATalk(t *testing.T) {
 	talking := k.send("先讲个故事", nil, nil)
 	setTestNow(k.h, k.h.now().Add(2*time.Hour+time.Second))
 	k.h.tickControls(t.Context())
+	setTestNow(k.h, k.h.now().Add(2*remindGrace))
+	k.h.tickControls(t.Context())
 	k.quiet()
+	if k.told("到点了，提醒你：给猫喂药") != 0 {
+		t.Fatal("talks over the one who is still answering him")
+	}
 	k.does(talking, "从前有座山", nil)
 	next := k.send("再讲一个", nil, nil)
 	k.wantOut(next.UserPrompt, "没等到的条件")
@@ -519,6 +604,9 @@ func TestWakeInTheQueueOutlivesARestart(t *testing.T) {
 	}
 	if it := missionItem(t, k.h, mid); it.Status != "pending" {
 		t.Fatalf("%+v", it)
+	}
+	if th := mustThread(t, k.h, k.tid); th.Status != "completed" || th.SlotState != domain.SlotReleased {
+		t.Errorf("the page shows it at work: %s, %s", th.Status, th.SlotState)
 	}
 	k.does(busy, "好了", nil)
 	k.h.drainPendingMissions(t.Context())
