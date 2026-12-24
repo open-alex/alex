@@ -1009,8 +1009,8 @@ func (m *feishuLiveManager) trackApproval(apr domain.Approval, client FeishuRich
 }
 
 func (m *feishuLiveManager) sendApprovalCard(ctx context.Context, ref *feishuApprovalCardRef, title string) (string, error) {
-	apr := ref.approval
-	msgID, err := ref.client.SendInteractiveCard(ctx, ref.target, requestCard(ctx, m.hub, ref, title), "feishu-apr-"+string(apr.ID))
+	card, _ := requestCard(ctx, m.hub, ref.approval, ref.target, ref.client.Brand(), title)
+	msgID, err := ref.client.SendInteractiveCard(ctx, ref.target, card, "feishu-apr-"+string(ref.approval.ID))
 
 	ref.mu.Lock()
 	ref.messageID = msgID
@@ -1019,24 +1019,43 @@ func (m *feishuLiveManager) sendApprovalCard(ctx context.Context, ref *feishuApp
 	return msgID, err
 }
 
-func requestCard(ctx context.Context, h *Hub, ref *feishuApprovalCardRef, title string) map[string]any {
-	apr, client, target := ref.approval, ref.client, ref.target
+// requestCard is the card of a request, and whether it shows all that is asked for.
+func requestCard(ctx context.Context, h *Hub, apr domain.Approval, target FeishuReplyTarget, brand, title string) (card map[string]any, whole bool) {
 	webURL := ""
 	if !target.Restricted && target.WebBaseURL != "" {
 		webURL = strings.TrimRight(target.WebBaseURL, "/") + "/c/" + string(apr.ThreadID)
 	}
-	opts := FeishuCardLinkOptions{
-		WebBaseURL:   target.WebBaseURL,
-		Brand:        client.Brand(),
-		LinkOpenMode: target.LinkOpenMode,
-	}
-	return BuildFeishuApprovalCard(FeishuApprovalCardInput{
+	return buildFeishuApprovalCard(FeishuApprovalCardInput{
 		Approval:    apr,
 		NodeName:    nodeLabel(ctx, h, apr.NodeID),
 		ThreadTitle: cleanThreadTitle(title),
 		WebURL:      webURL,
 		Restricted:  target.Restricted,
-	}, opts)
+	}, FeishuCardLinkOptions{
+		WebBaseURL:   target.WebBaseURL,
+		Brand:        brand,
+		LinkOpenMode: target.LinkOpenMode,
+	})
+}
+
+// notAllShown returns the card of a request that leaves some of it out. Alex
+// takes no yes from there: a card that was sent before an update may still have
+// the button for it.
+func (m *feishuLiveManager) notAllShown(ctx context.Context, apr domain.Approval) map[string]any {
+	m.mu.Lock()
+	ref := m.approvals[apr.ID]
+	m.mu.Unlock()
+	target, inFeishu := FeishuReplyTarget{}, true
+	if ref != nil {
+		target = ref.target
+	} else if target, inFeishu = m.lookupThreadTarget(ctx, apr.ThreadID); !inFeishu { // asked for on the page, so its card went to the owner alone
+		target = FeishuReplyTarget{WebBaseURL: webBase(m.hub), LinkOpenMode: feishuLinkOpenSidebarSemi}
+	}
+	th, _ := m.hub.store.GetThread(ctx, apr.ThreadID)
+	if card, whole := requestCard(ctx, m.hub, apr, target, m.hub.GetFeishuConfig(ctx).Brand, th.Title); !whole {
+		return card
+	}
+	return nil
 }
 
 // showNext updates a card until it shows the newest state. The caller has set busy.
@@ -1146,7 +1165,7 @@ func (m *feishuLiveManager) goesOn(ctx context.Context, message string) bool {
 	})
 }
 
-func (m *feishuLiveManager) patchApprovalCardIfKnown(ctx context.Context, id domain.ApprovalID, card map[string]any) {
+func (m *feishuLiveManager) patchApprovalCardIfKnown(ctx context.Context, id domain.ApprovalID, card map[string]any, settled bool) {
 	m.mu.Lock()
 	ref := m.approvals[id]
 	m.mu.Unlock()
@@ -1156,7 +1175,7 @@ func (m *feishuLiveManager) patchApprovalCardIfKnown(ctx context.Context, id dom
 	ref.mu.Lock()
 	msgID := ref.messageID
 	client := ref.client
-	ref.settled = true
+	ref.settled = ref.settled || settled
 	ref.mu.Unlock()
 	if msgID != "" && client != nil {
 		_ = client.PatchCard(ctx, msgID, card)

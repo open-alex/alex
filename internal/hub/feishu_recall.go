@@ -56,7 +56,8 @@ func (m *feishuLiveManager) rename(ctx context.Context, thread domain.ThreadID, 
 		ref.busy = ref.busy || shown
 		ref.mu.Unlock()
 		if shown {
-			_ = ref.client.PatchCard(ctx, ref.messageID, requestCard(ctx, m.hub, ref, title))
+			card, _ := requestCard(ctx, m.hub, ref.approval, ref.target, ref.client.Brand(), title)
+			_ = ref.client.PatchCard(ctx, ref.messageID, card)
 			ref.showNext(ctx) // it may have been answered meanwhile
 		}
 	}

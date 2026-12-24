@@ -114,12 +114,81 @@ func TestApprovalCardReadsWithoutTheCommand(t *testing.T) {
 		t.Errorf("open: %s\nfolded: %s", open, folded)
 	}
 	open, _ = split(BuildFeishuApprovalCard(cutShort, FeishuCardLinkOptions{}))
-	if !strings.Contains(open, "**在 笔记本 的 …/work/alex 里执行一条命令**") || !strings.Contains(open, "字没显示") || !strings.Contains(open, "再决定") {
+	if !strings.Contains(open, "**在 笔记本 的 …/work/alex 里执行一条命令**") || !strings.Contains(open, "字没显示") || !strings.Contains(open, "不能在这里批准") {
 		t.Errorf("%s", open)
 	}
 	open, _ = split(BuildFeishuResolvedApprovalCard(FeishuApprovalResolution{Approval: in.Approval, NodeName: "笔记本", Approved: true}, FeishuCardLinkOptions{}))
 	if !strings.Contains(open, "**在 笔记本 的 /work 里执行一条命令**") || !strings.Contains(open, "已批准") {
 		t.Errorf("%s", open)
+	}
+}
+
+// What the card leaves out nobody can agree to there. The page can show it.
+func TestApprovalCardAgreesOnlyToWhatItShows(t *testing.T) {
+	hidden := toolRequest("Bash", nil)
+	hidden.Payload = `{"tool":"Bash","args":{"command":"echo 一步"},"hidden":{"command":300000}}`
+	for name, tc := range map[string]struct {
+		asks    domain.Approval
+		group   bool
+		missing int
+		approve bool
+		says    string
+	}{
+		"all of it":               {asks: toolRequest("Bash", map[string]any{"command": "git push origin main"}), approve: true},
+		"as long as a card takes": {asks: toolRequest("Bash", map[string]any{"command": strings.Repeat("a", feishuMaxApprovalSummaryRune)}), approve: true},
+		"the end of a command":    {asks: toolRequest("Bash", map[string]any{"command": strings.Repeat("a", 4490) + " rm -rf ~"}), missing: 4499 - feishuMaxApprovalSummaryRune, says: "[去网页看全文](https://applink.feishu.cn/"},
+		"what Alex did not keep":  {asks: hidden, missing: 300000, says: "可以拒绝，让它分几次来"},
+		"a file in a group":       {asks: toolRequest("Write", map[string]any{"file_path": "/work/plan.md", "content": "报价三万"}), group: true, missing: 4, says: "请在网页上看全文，或者直接拒绝"},
+		"a command in a group":    {asks: toolRequest("Bash", map[string]any{"command": "make release"}), group: true, approve: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			in := FeishuApprovalCardInput{Approval: tc.asks, NodeName: "笔记本", Restricted: tc.group}
+			if !tc.group {
+				in.WebURL = "https://alex.example.com/c/thr_1"
+			}
+			card := BuildFeishuApprovalCard(in, FeishuCardLinkOptions{WebBaseURL: "https://alex.example.com", Brand: "feishu", LinkOpenMode: feishuLinkOpenSidebarSemi})
+			all := strings.Join(collectFeishuMarkdownContents(card), "\n")
+			if got := findFeishuElementByID(card, "approval_approve") != nil; got != tc.approve {
+				t.Errorf("can be approved: %v", got)
+			}
+			if findFeishuElementByID(card, "approval_deny") == nil {
+				t.Error("cannot be refused")
+			}
+			if tc.missing > 0 && !strings.Contains(all, fmt.Sprint(tc.missing, " 字")) || !strings.Contains(all, tc.says) || strings.Contains(all, "没看全") == tc.approve && tc.missing < 9000 {
+				t.Errorf("%s", all)
+			}
+		})
+	}
+}
+
+// A card sent before an update still has the button. The rest of the command
+// is not agreed to with it, also when Alex has started again since.
+func TestFeishuTakesNoYesToWhatACardLeftOut(t *testing.T) {
+	for _, restarted := range []bool{false, true} {
+		r := started(t)
+		res := r.say("", "把发布分支推上去")
+		r.ask(res, "apr_long", strings.Repeat("echo 一步; ", 500)+"rm -rf TAIL")
+		r.wait(50 * time.Second)
+		r.want(1, "字没显示", "去网页看全文", "拒绝")
+		if card := r.cards()[0]; strings.Contains(card, "批准\n") {
+			t.Errorf("can be approved: %s", card)
+		}
+		if restarted {
+			r.restart()
+		}
+		resp := r.tap("apr_long", "approve")
+		if resp.Toast == nil || resp.Toast.Type != "warning" || !strings.Contains(resp.Toast.Content, "没显示全") || resp.Card == nil {
+			t.Fatalf("%+v", resp)
+		}
+		if raw, _ := json.Marshal(resp.Card.Data); strings.Contains(string(raw), `"decision":"approve"`) || !strings.Contains(string(raw), `"decision":"deny"`) {
+			t.Errorf("the card has the wrong buttons: %s", raw)
+		}
+		if list, _ := r.h.store.ListApprovals(t.Context(), "pending"); len(list) != 1 {
+			t.Fatalf("it does not wait for an answer any more")
+		}
+		if resp = r.tap("apr_long", "deny"); resp.Toast == nil || resp.Toast.Content != "已拒绝该操作" {
+			t.Fatalf("%+v", resp)
+		}
 	}
 }
 
@@ -137,7 +206,7 @@ func TestGroupCardKeepsFileContentsToThePage(t *testing.T) {
 	} {
 		card := BuildFeishuApprovalCard(FeishuApprovalCardInput{Approval: toolRequest(tc.tool, tc.args), Restricted: true}, FeishuCardLinkOptions{})
 		all := strings.Join(collectFeishuMarkdownContents(card), "\n")
-		if !strings.Contains(all, tc.shows) || strings.Contains(all, "报价") || (tc.tool != "Bash") != strings.Contains(all, "全文请在网页上看") {
+		if !strings.Contains(all, tc.shows) || strings.Contains(all, "报价") || (tc.tool != "Bash") != strings.Contains(all, "请在网页上看全文") {
 			t.Errorf("%s: %s", tc.tool, all)
 		}
 	}

@@ -737,20 +737,27 @@ type approvalPart struct {
 
 // BuildFeishuApprovalCard constructs a pending interactive Schema 2.0 approval card.
 func BuildFeishuApprovalCard(in FeishuApprovalCardInput, linkOpts FeishuCardLinkOptions) map[string]any {
-	presented := presentApproval(in.Approval, in.NodeName, in.ThreadTitle)
-	summaryLimit := feishuMaxApprovalSummaryRune
-	card := assembleFeishuApprovalCard(in, presented, linkOpts, summaryLimit)
-	for !withinFeishuSafeCardLimits(card) && summaryLimit > feishuMinApprovalSummaryRune {
-		summaryLimit = max(feishuMinApprovalSummaryRune, summaryLimit*2/3)
-		card = assembleFeishuApprovalCard(in, presented, linkOpts, summaryLimit)
-	}
-	if !withinFeishuSafeCardLimits(card) {
-		card = assembleFeishuApprovalCard(in, presented, linkOpts, feishuFallbackSummaryRune)
-	}
+	card, _ := buildFeishuApprovalCard(in, linkOpts)
 	return card
 }
 
-func assembleFeishuApprovalCard(in FeishuApprovalCardInput, p presentedApproval, linkOpts FeishuCardLinkOptions, detailLimit int) map[string]any {
+// buildFeishuApprovalCard also tells whether the card shows all that is asked
+// for. Without that it cannot be approved there.
+func buildFeishuApprovalCard(in FeishuApprovalCardInput, linkOpts FeishuCardLinkOptions) (card map[string]any, whole bool) {
+	presented := presentApproval(in.Approval, in.NodeName, in.ThreadTitle)
+	summaryLimit := feishuMaxApprovalSummaryRune
+	card, whole = assembleFeishuApprovalCard(in, presented, linkOpts, summaryLimit)
+	for !withinFeishuSafeCardLimits(card) && summaryLimit > feishuMinApprovalSummaryRune {
+		summaryLimit = max(feishuMinApprovalSummaryRune, summaryLimit*2/3)
+		card, whole = assembleFeishuApprovalCard(in, presented, linkOpts, summaryLimit)
+	}
+	if !withinFeishuSafeCardLimits(card) {
+		card, whole = assembleFeishuApprovalCard(in, presented, linkOpts, feishuFallbackSummaryRune)
+	}
+	return card, whole
+}
+
+func assembleFeishuApprovalCard(in FeishuApprovalCardInput, p presentedApproval, linkOpts FeishuCardLinkOptions, detailLimit int) (card map[string]any, whole bool) {
 	title := feishuTruncatePlain(approvalHeadline(p), 110)
 	headerLine := fmt.Sprintf("**%s**", feishuEscapeInlineMD(title)) + feishuApprovalTags(p)
 
@@ -772,7 +779,15 @@ func assembleFeishuApprovalCard(in FeishuApprovalCardInput, p presentedApproval,
 		})
 	}
 
-	elements = append(elements, buildFeishuApprovalPreview(p, detailLimit, in.Restricted, in.WebURL, linkOpts)...)
+	var wrappedURL string
+	if !in.Restricted && strings.TrimSpace(in.WebURL) != "" {
+		wrappedURL = wrapFeishuAppLink(in.WebURL, linkOpts.WebBaseURL, linkOpts.Brand, linkOpts.LinkOpenMode)
+	}
+	preview, whole := buildFeishuApprovalPreview(p, detailLimit, in.Restricted, linkOpts)
+	elements = append(elements, preview...)
+	if !whole {
+		elements = append(elements, map[string]any{"tag": "markdown", "element_id": "approval_unseen", "content": readElsewhere(p, wrappedURL), "text_size": "notation", "margin": "6px 0px 0px 0px"})
+	}
 
 	approvalID := string(in.Approval.ID)
 	approveBtn := map[string]any{
@@ -807,6 +822,13 @@ func assembleFeishuApprovalCard(in FeishuApprovalCardInput, p presentedApproval,
 			},
 		}},
 	}
+	column := func(button map[string]any) map[string]any {
+		return map[string]any{"tag": "column", "width": "auto", "vertical_align": "center", "elements": []map[string]any{button}}
+	}
+	buttons := []map[string]any{column(approveBtn), column(denyBtn)}
+	if !whole {
+		buttons = buttons[1:]
+	}
 	elements = append(elements, map[string]any{
 		"tag":                "column_set",
 		"element_id":         "approval_actions",
@@ -814,26 +836,8 @@ func assembleFeishuApprovalCard(in FeishuApprovalCardInput, p presentedApproval,
 		"horizontal_spacing": "8px",
 		"vertical_align":     "center",
 		"margin":             "8px 0px 0px 0px",
-		"columns": []map[string]any{
-			{
-				"tag":            "column",
-				"width":          "auto",
-				"vertical_align": "center",
-				"elements":       []map[string]any{approveBtn},
-			},
-			{
-				"tag":            "column",
-				"width":          "auto",
-				"vertical_align": "center",
-				"elements":       []map[string]any{denyBtn},
-			},
-		},
+		"columns":            buttons,
 	})
-
-	var wrappedURL string
-	if !in.Restricted && strings.TrimSpace(in.WebURL) != "" {
-		wrappedURL = wrapFeishuAppLink(in.WebURL, linkOpts.WebBaseURL, linkOpts.Brand, linkOpts.LinkOpenMode)
-	}
 	elements = append(elements, buildFeishuCompactFooter(say.T("待确认"), wrappedURL))
 
 	summaryPreview := say.T("待确认：%s", title)
@@ -850,7 +854,23 @@ func assembleFeishuApprovalCard(in FeishuApprovalCardInput, p presentedApproval,
 			"padding":          feishuTraceBodyPadding,
 			"elements":         elements,
 		},
+	}, whole
+}
+
+// readElsewhere says why a request cannot be approved on its card, and where it
+// can be read. Of what Alex did not keep the page has not all either.
+func readElsewhere(p presentedApproval, link string) string {
+	if slices.ContainsFunc(p.Parts, func(part approvalPart) bool { return part.Hidden > 0 }) {
+		text := say.T("内容太长，Alex 只留了前面这些，看不全，不能在这里批准。可以拒绝，让它分几次来。")
+		if link != "" {
+			text += say.T("[去网页看更多](%s)", link)
+		}
+		return text
 	}
+	if link == "" {
+		return say.T("没看全的不能在这里批准。请在网页上看全文，或者直接拒绝。")
+	}
+	return say.T("没看全的不能在这里批准。[去网页看全文](%s)，或者直接拒绝。", link)
 }
 
 // BuildFeishuResolvedApprovalCard locks an approval card after resolution by keeping the title
@@ -899,7 +919,8 @@ func assembleFeishuResolvedApprovalCard(res FeishuApprovalResolution, p presente
 			"margin":     "2px 0px 0px 0px",
 		})
 	}
-	elements = append(elements, buildFeishuApprovalPreview(p, detailLimit, res.Restricted, res.WebURL, linkOpts)...)
+	preview, _ := buildFeishuApprovalPreview(p, detailLimit, res.Restricted, linkOpts)
+	elements = append(elements, preview...)
 
 	parts := []string{statusLabel}
 	if via != "" {
@@ -1005,15 +1026,15 @@ func feishuApprovalTags(p presentedApproval) string {
 
 // buildFeishuApprovalPreview shows as much as fits, and says what does not. A
 // command is folded, and what is missing of it is said outside.
-func buildFeishuApprovalPreview(p presentedApproval, maxRunes int, restricted bool, webURL string, linkOpts FeishuCardLinkOptions) (elements []map[string]any) {
+func buildFeishuApprovalPreview(p presentedApproval, maxRunes int, restricted bool, linkOpts FeishuCardLinkOptions) (elements []map[string]any, whole bool) {
 	var blocks []string
 	command := -1
-	cut := false
+	whole = true
 	room := shareRoom(maxRunes, p.Parts)
 	for i, part := range p.Parts {
 		text := part.Text
 		if restricted && part.Form == "code" { // others in the group may not be meant to read the file
-			cut = true
+			whole = false
 			blocks = append(blocks, "**"+feishuEscapeInlineMD(part.Label)+"** "+say.T("%d 字，内容不在群里显示", utf8.RuneCountInString(text)+part.Hidden))
 			continue
 		}
@@ -1034,7 +1055,7 @@ func buildFeishuApprovalPreview(p presentedApproval, maxRunes int, restricted bo
 		case "bash":
 			command = i
 			if rest := len(r) - len([]rune(kept)) + part.Hidden; rest > 0 {
-				cut = true
+				whole = false
 				blocks = append(blocks, "<font color='orange'>"+say.T("命令还有 %d 字没显示", rest)+"</font>")
 			}
 			continue
@@ -1044,23 +1065,14 @@ func buildFeishuApprovalPreview(p presentedApproval, maxRunes int, restricted bo
 		}
 		blocks = append(blocks, kept)
 		if rest := len(r) - min(len(r), room[i]) + part.Hidden; rest > 0 {
-			cut = true
+			whole = false
 			blocks = append(blocks, "<font color='orange'>"+say.T("还有 %d 字没显示", rest)+"</font>")
 		}
 	}
-	if cut {
-		see, open := say.T("全文请在网页上看，再决定。"), say.Later("[去网页看全文](%s)，再决定。")
-		if slices.ContainsFunc(p.Parts, func(part approvalPart) bool { return part.Hidden > 0 }) {
-			see, open = say.T("更多请在网页上看，再决定。"), say.Later("[去网页看更多](%s)，再决定。") // too long even for the page
-		}
-		if link := wrapFeishuAppLink(webURL, linkOpts.WebBaseURL, linkOpts.Brand, linkOpts.LinkOpenMode); link != "" && !restricted {
-			see = say.T(open, link)
-		}
-		blocks = append(blocks, see)
-	}
 	grey := func(line string) string {
-		return fmt.Sprintf("<font color='grey'>%s</font>", feishuEscapeInlineMD(feishuTruncatePlain(line, 200)))
+		return fmt.Sprintf("<font color='grey'>%s</font>", feishuEscapeInlineMD(strings.Join(strings.Fields(line), " ")))
 	}
+	p.Says = feishuTruncatePlain(p.Says, 200) // a remark, and no part of what is agreed to
 	outside, inside := []string{p.Dir, p.Says}, []string{}
 	if command >= 0 {
 		outside, inside = nil, outside
@@ -1088,7 +1100,7 @@ func buildFeishuApprovalPreview(p presentedApproval, maxRunes int, restricted bo
 		}
 		elements = append(elements, foldedCommand(string(text), len(text)+p.Parts[command].Hidden, content))
 	}
-	return elements
+	return elements, whole
 }
 
 // foldedCommand shows how a command begins. The whole is one tap away.

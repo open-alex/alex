@@ -1400,6 +1400,7 @@ func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, event *callb
 		type aprResult struct {
 			card            map[string]any
 			alreadyResolved bool
+			unseen          bool
 			void            error
 			saved           string
 			err             error
@@ -1422,6 +1423,12 @@ func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, event *callb
 				}
 				resCh <- out
 				return
+			}
+			if approved && h.feishuLive != nil {
+				if card := h.feishuLive.notAllShown(bgCtx, apr); card != nil {
+					resCh <- aprResult{card: card, unseen: true}
+					return
+				}
 			}
 			saved, err := h.resolveApprovalWithSource(bgCtx, aid, approved, operatorOpenID, "feishu", "", true)
 			if err != nil {
@@ -1452,6 +1459,8 @@ func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, event *callb
 				if out.void != nil {
 					msg = out.void.Error()
 				}
+			} else if out.unseen {
+				toastType, msg = "warning", say.T("这张卡片没显示全，不能在这里批准。请在网页上看全文，或者直接拒绝。")
 			} else if !approved {
 				msg = say.T("已拒绝该操作")
 			}
@@ -1470,7 +1479,7 @@ func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, event *callb
 				if out.err == nil && out.card != nil && h.feishuLive != nil {
 					pCtx, pCancel := context.WithTimeout(asyncBase, 10*time.Second)
 					defer pCancel()
-					h.feishuLive.patchApprovalCardIfKnown(pCtx, aid, out.card)
+					h.feishuLive.patchApprovalCardIfKnown(pCtx, aid, out.card, !out.unseen)
 				}
 			}()
 			return &callback.CardActionTriggerResponse{
