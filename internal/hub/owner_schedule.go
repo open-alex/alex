@@ -20,7 +20,7 @@ const (
 	listSchedules = "list_schedules"
 	tellWhenDone  = "tell_when_done"
 
-	remindGap   = 5 * time.Minute  // how close to each other reminders may be
+	remindGap   = time.Minute      // how close to each other reminders may be
 	workGap     = 10 * time.Minute // and runs, which cost quota
 	perSentence = 10               // schedules
 )
@@ -131,7 +131,10 @@ func (c *ownerCall) setTime(tr *domain.Trigger, gap time.Duration, now time.Time
 			return err
 		}
 		if next.Sub(at) < gap {
-			return say.Errorf("太密了，两次之间至少隔 %d 分钟。要等眼前这件事的结果，用 wait", int(gap.Minutes()))
+			if tr.Action == domain.Remind {
+				return say.Errorf("太密了，提醒最密每 1 分钟一次。请如实告诉本人，问他要不要改成每 1 分钟一次（* * * * *）")
+			}
+			return say.Errorf("太密了，到点去做的事最密每 10 分钟一次，因为每次都花额度。请如实告诉本人，问他是改成每 10 分钟一次（*/10 * * * *），还是只要提醒，那样最密每 1 分钟一次。要等眼前这件事的结果，用 wait")
 		}
 		at = next
 	}

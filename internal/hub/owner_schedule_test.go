@@ -86,8 +86,6 @@ func TestOwnerSchedulesFromEveryEntry(t *testing.T) {
 	}
 }
 
-// The model fills in fields. What cannot be meant is refused, with what it takes to
-// get it right, and nothing is left behind.
 // How a model writes down what to do is for the one that does it.
 func TestReceiptKeepsLongInstructionsShort(t *testing.T) {
 	h, cmds := ownerSite(t)
@@ -102,6 +100,8 @@ func TestReceiptKeepsLongInstructionsShort(t *testing.T) {
 	}
 }
 
+// The model fills in fields. What cannot be meant is refused, with what it takes to
+// get it right, and nothing is left behind.
 func TestScheduleChecksItsFields(t *testing.T) {
 	h, cmds := ownerSite(t)
 	setTestNow(h, evening(0))
@@ -122,10 +122,9 @@ func TestScheduleChecksItsFields(t *testing.T) {
 		{"不认得时区", map[string]any{"cron": "0 9 * * *", "zone": "纽约"}},
 		{"看不懂时间", map[string]any{"cron": "每天八点"}},
 		{"看不懂时间", map[string]any{"cron": "0 9 * * 7"}},
-		{"至少隔 5 分钟", map[string]any{"cron": "* * * * *"}},
-		{"至少隔 5 分钟", map[string]any{"cron": "@every 30s"}},
-		{"至少隔 5 分钟", map[string]any{"cron": "0,1 9 * * 1"}},
-		{"至少隔 10 分钟", map[string]any{"cron": "*/5 * * * *", "what": "do"}},
+		{"改成每 1 分钟一次", map[string]any{"cron": "@every 30s"}},
+		{"改成每 10 分钟一次", map[string]any{"cron": "*/5 * * * *", "what": "do"}},
+		{"只要提醒，那样最密每 1 分钟一次", map[string]any{"cron": "* * * * *", "what": "do"}},
 		{"只能选一样", map[string]any{"cron": "0 9 * * *", "at": "2026-12-24T09:00", "today": "2026-12-23"}},
 		{"写明时间", map[string]any{}},
 		{"写明时间", map[string]any{"seconds": -5}},
@@ -148,6 +147,26 @@ func TestScheduleChecksItsFields(t *testing.T) {
 	}
 	if _, refused := calls(t, h, cmd, ownerRequestTool, map[string]any{"action": "schedule", "what": "remind", "then": "喝水", "seconds": 9000}); !strings.Contains(refused, "还剩哪些没定") {
 		t.Errorf("one sentence sets up more than %d: %q", perSentence, refused)
+	}
+}
+
+// A reminder costs no quota, so it may come as often as he likes to hear it.
+func TestRemindsEveryTwoMinutes(t *testing.T) {
+	h, cmds := ownerSite(t)
+	setTestNow(h, evening(0))
+	res := speak(t, h, "/api/v1/intake/send", map[string]string{"prompt": "每两分钟提醒我看一眼烤箱"}, viaLocal)
+	cmd := nextDispatch(t, cmds)
+	closest := asks(t, h, cmd, map[string]any{"action": "schedule", "what": "remind", "then": "看一眼烤箱", "cron": "* * * * *"})
+	asks(t, h, cmd, map[string]any{"action": "cancel_schedule", "schedule_id": closest["schedule_id"]})
+	out := asks(t, h, cmd, map[string]any{"action": "schedule", "what": "remind", "then": "看一眼烤箱", "cron": "*/2 * * * *"})
+	has(t, out["receipt"].(string), "每隔 2 分钟", "看一眼烤箱")
+	finishReply(t, h, cmd)
+	for i := 1; i <= 3; i++ {
+		setTestNow(h, evening(2*i))
+		h.TickTriggers(t.Context())
+		if got := newsIn(t, h, res.ThreadID); len(got) != i {
+			t.Fatalf("after %d minutes he heard %q", 2*i, got)
+		}
 	}
 }
 
