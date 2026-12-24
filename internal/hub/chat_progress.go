@@ -130,6 +130,10 @@ func takeAnswer(ctx context.Context, h *Hub, ev protocol.NodeEventParams, th dom
 	if id := commandID(meta.ID, meta.Command); id != "" {
 		replyID = domain.MessageID(recordID("msg_", id, ev))
 	}
+	at, err := readBefore(ctx, h, sess.ID, d)
+	if err != nil {
+		return err
+	}
 	msg, half, writeErr := h.store.SettleDraft(ctx, fit(ctx, h, domain.Message{ID: replyID,
 		ChatID:        th.ChatID,
 		ThreadID:      th.ID,
@@ -140,6 +144,7 @@ func takeAnswer(ctx context.Context, h *Hub, ev protocol.NodeEventParams, th dom
 		Content:       text,
 		Truncated:     p.Truncated,
 		TranscriptRef: p.TranscriptRef,
+		CreatedAt:     at,
 	}), d, rest, front)
 	if writeErr != nil {
 		if replyID == "" {

@@ -179,11 +179,12 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 	var partial bool
 	var gotResult, noModel bool
 	var spoken numbering
-	var given int64             // what the last call had to read
-	var answered string         // the model that did
-	var answers []string        // Claude speaks again once a command in the background is done
-	behind := map[string]bool{} // those commands
-	var again bool              // it has begun to
+	var given int64      // what the last call had to read
+	var answered string  // the model that did
+	var answers []string // Claude speaks again once a command in the background is done
+	behind := newBackground()
+	var thinking thinks
+	var again bool // it has begun to
 	resolvedModel := req.Model
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
@@ -224,6 +225,8 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 				case "content_block_delta":
 					if delta, ok := ev["delta"].(map[string]any); ok {
 						switch delta["type"] {
+						case "thinking_delta":
+							thinking.note(req.SessionID, c.emit)
 						case "text_delta":
 							if txt, _ := delta["text"].(string); txt != "" && parent == "" {
 								partial = true
@@ -240,17 +243,10 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 				}
 			}
 		case "system":
-			task, _ := raw["task_id"].(string)
-			patch, _ := raw["patch"].(map[string]any)
+			behind.hears(raw, r.stopped())
 			switch raw["subtype"] {
-			case "task_started", "task_updated":
-				if raw["is_backgrounded"] == true || patch["is_backgrounded"] == true {
-					behind[task] = true
-				}
-			case "task_notification":
-				delete(behind, task)
 			case "api_retry":
-				c.emit(retrying(req.SessionID, int64FromAny(raw["attempt"])))
+				c.emit(retrying(req.SessionID, int64FromAny(raw["attempt"]), httpStatus(raw, "error_status")))
 			case "init":
 				again = gotResult
 				sid, _ := raw["session_id"].(string)
@@ -299,6 +295,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 							if strings.HasPrefix(name, "mcp__alex__") {
 								continue
 							}
+							behind.asks(id, m["input"])
 							inBytes, _ := json.Marshal(m["input"])
 							c.emit(protocol.AdapterEvent{
 								SessionID:  req.SessionID,
@@ -315,6 +312,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 				}
 			}
 		case "user":
+			behind.writes(raw["tool_use_result"])
 			if msg, ok := raw["message"].(map[string]any); ok {
 				if arr, ok := msg["content"].([]any); ok {
 					for _, item := range arr {
@@ -393,6 +391,9 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 			if lastText != "" {
 				answers = append(answers, lastText)
 			}
+			if names := behind.names(); names != "" {
+				c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "activity", ToolKind: protocol.ActivityBackground, Text: names})
+			}
 		}
 	}
 
@@ -405,7 +406,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 		c.emitError(req.SessionID, domain.ErrProtocol, "read claude stream: "+readErr.Error())
 		return
 	}
-	if err != nil && (!gotResult || again || len(behind) > 0) {
+	if err != nil && (!gotResult || again || behind.open()) {
 		if len(answers) > 0 {
 			c.emit(allAnswers(req.SessionID, answers))
 		}
@@ -413,7 +414,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 		if errMsg == "" {
 			errMsg = err.Error()
 		}
-		c.emitError(req.SessionID, domain.ErrProtocol, errMsg)
+		c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "error", ErrorClass: domain.ErrProtocol, ErrorMessage: errMsg, Cut: behind.cutShort()})
 		return
 	}
 	if lastText == "" {

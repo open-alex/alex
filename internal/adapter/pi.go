@@ -288,7 +288,7 @@ func ParsePiStreamLine(sid domain.SessionID, model, line string) (ev *protocol.A
 		}
 		return event, false, false, "", ""
 	case "auto_retry_start":
-		retry := retrying(sid, int64FromAny(raw["attempt"]))
+		retry := retrying(sid, int64FromAny(raw["attempt"]), -1)
 		return &retry, false, false, "", ""
 	case "init", "session":
 		cliID, _ := raw["session_id"].(string)

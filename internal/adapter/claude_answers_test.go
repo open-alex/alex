@@ -1,7 +1,9 @@
 package adapter
 
 import (
+	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -87,6 +89,61 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"手册改�
 			want := strings.TrimSpace(strings.Repeat("手册改好了。\n\n", strings.Count(c[0], `"result":`)))
 			if reply, end := turnEnd(t, a); reply != want || end.Kind != c[1] {
 				t.Errorf("answered %q and ended with %s, want %q and %s", reply, end.Kind, want, c[1])
+			}
+		})
+	}
+}
+
+// Claude Code 2.1 ends its own command when it is told to stop, says so, and leaves
+// without an error. What was cut off comes along, and where it was as far as its
+// output tells.
+func TestClaudeSaysWhichCommandWasCutOff(t *testing.T) {
+	t.Parallel()
+	out := filepath.Join(t.TempDir(), "b1.output")
+	if err := os.WriteFile(out, []byte("写到 21\n写到 22\n\n[killed]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const (
+		begins = `echo '{"type":"system","subtype":"init","session_id":"s"}'` + "\n"
+		asks   = `echo '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"node count.mjs","description":"Count up","run_in_background":true}}]}}'` + "\n"
+		runs   = `echo '{"type":"system","subtype":"task_started","task_id":"b1","tool_use_id":"t1","description":"Count up","is_backgrounded":true}'` + "\n"
+		answer = `echo '{"type":"assistant","message":{"content":[{"type":"text","text":"跑起来了，跑完告诉你。"}]}}'
+echo '{"type":"result","subtype":"success","is_error":false,"result":"跑起来了，跑完告诉你。"}'
+`
+		over = `{"type":"system","subtype":"task_notification","task_id":"b1","tool_use_id":"t1","status":"%s","summary":"Count up","duration_ms":9851}`
+	)
+	told := `echo '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"running","is_error":false}]},"tool_use_result":{"backgroundTaskId":"b1","backgroundOutputPath":"` + out + `"}}'` + "\n"
+	leaves := func(said string) string { return `trap 'echo "$said"; exit 0' INT; said='` + said + "'\n" }
+	stopped := strings.Replace(over, "%s", "stopped", 1)
+	for name, c := range map[string]struct {
+		script, end string
+		cut         []protocol.CutShort
+	}{
+		"it ran until the stop":    {leaves(stopped) + begins + asks + runs + told + answer, "error", []protocol.CutShort{{What: "node count.mjs", RanMS: 9851, Last: "写到 22"}}},
+		"its output is not known":  {leaves(stopped) + begins + asks + runs + answer, "error", []protocol.CutShort{{What: "node count.mjs", RanMS: 9851}}},
+		"it was done just then":    {leaves(strings.Replace(over, "%s", "completed", 1)) + begins + asks + runs + told + answer, "completed", nil},
+		"Claude had ended it":      {leaves("") + begins + asks + runs + told + "echo '" + stopped + "'\n" + answer, "completed", nil},
+		"nothing ran besides it":   {leaves("") + begins + answer, "completed", nil},
+		"it only has a name":       {leaves(stopped) + begins + runs + answer, "error", []protocol.CutShort{{What: "Count up", RanMS: 9851}}},
+		"it ends without a word":   {leaves("") + begins + asks + runs + told + answer, "error", []protocol.CutShort{{What: "node count.mjs", Last: "写到 22"}}},
+		"the command is not short": {leaves(stopped) + begins + strings.Replace(asks, "node count.mjs", strings.Repeat("sleep 1; ", 20), 1) + runs + answer, "error", []protocol.CutShort{{What: "Count up", RanMS: 9851}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			file := filepath.Join(t.TempDir(), "out")
+			// Without a trap a shell goes on when the command it waits for ended by itself.
+			a := NewClaudeAdapter(script(t, c.script+"sh -c 'trap \"exit 130\" INT; "+writing(file)+"'"), "")
+			startTurn(t, t.Context(), a, "")
+			waitWriting(t, file)
+			stop(t, a)
+			reply, end := turnEnd(t, a)
+			for i := range end.Cut {
+				if c.cut != nil && c.cut[0].RanMS == 0 {
+					end.Cut[i].RanMS = 0 // measured here, and never the same
+				}
+			}
+			if reply != "跑起来了，跑完告诉你。" || end.Kind != c.end || !slices.Equal(end.Cut, c.cut) {
+				t.Errorf("answered %q, ended with %s and cut %+v, want %s and %+v", reply, end.Kind, end.Cut, c.end, c.cut)
 			}
 		})
 	}

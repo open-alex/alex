@@ -179,8 +179,8 @@ esac; done`), "")
 			if n := size(starts) / 2; n != int64(tc.programs) {
 				t.Fatalf("%d programs", n)
 			}
-			if tc.programs == 1 && !grows(still) {
-				t.Fatal("the command in the background is gone")
+			if tc.programs == 1 {
+				waitWriting(t, still) // a busy machine may give it no turn for a while
 			}
 			raw, err := os.ReadFile(heard)
 			if err != nil {

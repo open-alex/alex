@@ -564,7 +564,7 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 		case "error":
 			if retry, _ := params["willRetry"].(bool); retry {
 				retries++
-				c.emit(retrying(req.SessionID, retries))
+				c.emit(retrying(req.SessionID, retries, codexStatus(params["error"])))
 				continue
 			}
 			msgTxt, _ := params["message"].(string)
@@ -859,4 +859,15 @@ func codexClass(report map[string]any, otherwise domain.ErrorClass) domain.Error
 		return domain.ErrModel
 	}
 	return otherwise
+}
+
+// codexStatus is what the model answered with instead of words, as httpStatus has it.
+func codexStatus(failure any) int64 {
+	f, _ := failure.(map[string]any)
+	info, _ := f["codexErrorInfo"].(map[string]any)
+	for _, about := range info {
+		about, _ := about.(map[string]any)
+		return httpStatus(about, "httpStatusCode")
+	}
+	return -1
 }

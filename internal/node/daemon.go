@@ -1160,6 +1160,7 @@ func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEven
 		d.recordAndSend(ctx, ev.SessionID, protocol.EventSessionError, map[string]any{
 			"error_class": ev.ErrorClass,
 			"message":     ev.ErrorMessage,
+			"cut":         ev.Cut,
 		})
 	}
 }

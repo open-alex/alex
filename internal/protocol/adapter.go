@@ -74,6 +74,14 @@ type AdapterEvent struct {
 	PrefixReused   bool
 	ErrorClass     domain.ErrorClass
 	ErrorMessage   string
+	Cut            []CutShort // what ran in the background when the turn was stopped
+}
+
+// CutShort is a command that went on by itself and ended with its turn.
+type CutShort struct {
+	What  string `json:"what"`
+	RanMS int64  `json:"ran_ms,omitempty"`
+	Last  string `json:"last,omitempty"` // the last line it wrote
 }
 
 // HarnessAdapter abstracts official CLI SDKs / app-server / stream-json protocols cleanly

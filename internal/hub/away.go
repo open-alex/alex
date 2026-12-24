@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/store"
 )
 
 const (
@@ -60,8 +61,9 @@ func lost(ctx context.Context, h *Hub, node domain.NodeID, since time.Time, age 
 }
 
 type turnPlace struct {
-	State string `json:"state"`
-	Text  string `json:"text"`
+	State string      `json:"state"`
+	Text  string      `json:"text"`
+	Last  *store.Sign `json:"last,omitempty"` // of the turn that runs
 }
 
 // placeOf is whereAt for the page of a conversation, and nil between turns.
@@ -70,7 +72,13 @@ func placeOf(ctx context.Context, h *Hub, th domain.Thread) *turnPlace {
 		return nil
 	}
 	state, text := whereAt(ctx, h, th)
-	return &turnPlace{state, text}
+	place := &turnPlace{State: state, Text: text}
+	if last, err := h.store.GetLatestSessionByThread(ctx, th.ID); err == nil && state == "running" {
+		if sign, err := h.store.LastSign(ctx, th.ID, last.ID); err == nil && !sign.At.IsZero() {
+			place.Last = &sign
+		}
+	}
+	return place
 }
 
 // startQueued starts what waited for a device to come back.

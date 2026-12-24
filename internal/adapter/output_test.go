@@ -45,7 +45,7 @@ func TestEventStreamBackpressure(t *testing.T) {
 				}
 				select {
 				case got := <-a.Events():
-					if got != want {
+					if !reflect.DeepEqual(got, want) {
 						t.Fatalf("event %d = %+v", i, got)
 					}
 				case <-timer.C:
@@ -158,7 +158,7 @@ func TestClaudePublicBlocksAndToolIdentity(t *testing.T) {
 	if err := a.StartOrResume(t.Context(), protocol.AdapterStartRequest{SessionID: "test", CWD: t.TempDir()}); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"delta 先查", "tool_started file Read", "tool_completed file Read", "delta 再改", "message 结论", "completed"}
+	want := []string{"activity thinking", "delta 先查", "tool_started file Read", "tool_completed file Read", "delta 再改", "message 结论", "completed"}
 	for _, w := range want {
 		select {
 		case ev := <-a.Events():
