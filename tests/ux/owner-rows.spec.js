@@ -819,7 +819,7 @@ for (const width of [1440, 390])
       await page.route("**/answer", (r) => r.abort("connectionreset"), { times: 1 });
       await say("再加一段说明");
       await button(dialog, "返回").click();
-      await expect(row).toContainText("「再加一段说明」没等到回音，不知道送到没有");
+      await expect(row).toContainText("没等到回音，不知道送到没有「再加一段说明」");
       await capture(page, "row-drop");
       await button(row, "不管它了").click();
       await expect(lost).toHaveCount(0);
