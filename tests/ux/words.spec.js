@@ -78,6 +78,11 @@ line({ type: "result", subtype: "success", is_error: false, result: first });
 nap(1500);
 line({ type: "system", subtype: "task_notification", task_id: "b1", tool_use_id: "t2", status: "completed" });
 line({ type: "system", subtype: "init", session_id: "s1" });
+if (asked.includes("再写一遍")) {
+  say(first + "都过了。");
+  line({ type: "result", subtype: "success", is_error: false, result: first + "都过了。" });
+  process.exit(0);
+}
 say("看看测试的输出。");
 run("t3", "cat test.log");
 if (asked.includes("撞额度")) {
@@ -91,16 +96,29 @@ line({ type: "result", subtype: "success", is_error: false, result: "测试都�
 
 test.describe("先答一段，后台命令完了再看一眼，前面那段只有一遍", () => {
   test.use({ claude });
+  const ask = async (page, text) => {
+    await page.goto("/c");
+    const tier = await page.request.put("/api/v1/tiers/workhorse", {
+      headers: { "X-Alex-Web": "1", Origin: new URL(page.url()).origin },
+      data: { candidates: [{ harness: "cc" }], is_default: true },
+    });
+    expect(tier.ok(), await tier.text()).toBeTruthy();
+    await say(page, text);
+    await expect(page).toHaveURL(/\/c\/[^/]+$/);
+  };
+  test("命令完了又从头写一遍，多了一句", async ({ page }) => {
+    await ask(page, "整理手册，再写一遍");
+    await expect(page.getByText("第一章重写").first()).toBeVisible();
+    await expect(button(page, "停止执行")).toHaveCount(0);
+    await twice(page, async () => {
+      await expect(answers(page)).toHaveText(["手册改好了：第一章重写，第二章补了表。测试在后台跑。都过了。"]);
+      expect((await page.locator("main").innerText()).split("第一章重写").length - 1).toBe(1);
+    });
+    await capture(page, "answered-twice");
+  });
   for (const how of ["先说一句", "直接动手", "先说一句，撞额度", "直接动手，撞额度"]) {
     test(how, async ({ page }) => {
-      await page.goto("/c");
-      const tier = await page.request.put("/api/v1/tiers/workhorse", {
-        headers: { "X-Alex-Web": "1", Origin: new URL(page.url()).origin },
-        data: { candidates: [{ harness: "cc" }], is_default: true },
-      });
-      expect(tier.ok(), await tier.text()).toBeTruthy();
-      await say(page, "整理手册，" + how);
-      await expect(page).toHaveURL(/\/c\/[^/]+$/);
+      await ask(page, "整理手册，" + how);
       const words = page.locator("[data-turn-progress], [data-turn-answer]");
       await expect(words.filter({ hasText: "第一章重写" })).toHaveCount(1);
       await expect(page.getByText("看看测试的输出。")).toBeVisible();

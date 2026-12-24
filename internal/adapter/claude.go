@@ -377,9 +377,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 				c.emitError(req.SessionID, errClass, lastText)
 				return
 			}
-			if n := len(answers); n > 0 && strings.HasPrefix(lastText, answers[n-1]) {
-				answers[n-1] = lastText // the same again, or with more to it
-			} else if lastText != "" {
+			if lastText != "" {
 				answers = append(answers, lastText)
 			}
 		}

@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
@@ -24,7 +25,8 @@ func journalHere(ctx context.Context, h *Hub, id domain.SessionID) string {
 }
 
 // restoreAnswers puts back the middle that older versions cut out of a long
-// answer, if the device that has it is this machine.
+// answer, if the device that has it is this machine. It looks for each only once:
+// going through a long journal takes a while.
 func restoreAnswers(ctx context.Context, h *Hub, msgs []domain.Message) {
 	cut := map[domain.SessionID][]string{}
 	for _, m := range msgs {
@@ -35,15 +37,22 @@ func restoreAnswers(ctx context.Context, h *Hub, msgs []domain.Message) {
 	if len(cut) == 0 {
 		return
 	}
-	ctx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+	look, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	for id, texts := range cut {
-		whole, err := node.ReadJournalAnswers(ctx, journalHere(ctx, h, id), id, texts)
-		if err != nil {
+		if look.Err() != nil {
+			return // the others get their turn next time
+		}
+		whole, err := node.ReadJournalAnswers(look, journalHere(ctx, h, id), id, texts)
+		if err != nil && look.Err() == nil || ctx.Err() != nil {
 			continue
 		}
 		for i, m := range msgs {
-			if text := whole[m.Content]; text != "" && m.SessionID == id && h.store.RestoreMessage(ctx, m.ID, text) == nil {
+			if m.SessionID != id || !slices.Contains(texts, m.Content) {
+				continue
+			}
+			text := whole[m.Content]
+			if h.store.RestoreMessage(ctx, m.ID, text) == nil && text != "" {
 				msgs[i].Content, msgs[i].Truncated = text, false
 			}
 		}
