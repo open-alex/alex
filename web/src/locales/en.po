@@ -3912,11 +3912,6 @@ msgstr "Direct message bound"
 msgid "已结束"
 msgstr "Ended"
 
-#. placeholder {0}: data.recent.length
-#: src/pages/ProgressPage.tsx
-msgid "已结束的未关联对话 · {0}"
-msgstr "Ended chats not linked to a mission · {0}"
-
 #. placeholder {0}: ended.length
 #: src/components/WaitContext.tsx
 msgid "已结束的等待 · {0}"
@@ -4745,10 +4740,6 @@ msgstr "Persistent"
 #: src/components/models/modelUtils.ts
 msgid "持久 (persistent)"
 msgstr "Persistent (persistent)"
-
-#: src/pages/ProgressPage.tsx
-msgid "挂到事项"
-msgstr "Attach to mission"
 
 #: src/components/chat/BrokenOff.tsx
 msgid "按「继续」就接着做。"
@@ -6531,6 +6522,10 @@ msgstr "Communication preferences"
 msgid "没保存成功：{0}"
 msgstr "Could not save: {0}"
 
+#: src/shell/CommandPalette.tsx
+msgid "没做完"
+msgstr "Not done"
+
 #. placeholder {0}: stop.why
 #: src/components/chat/StoppedNotice.tsx
 msgid "没做完：{0}。"
@@ -7179,7 +7174,6 @@ msgstr "Confirm turn off"
 
 #: src/components/MissionActions.tsx
 #: src/pages/MissionsPage.tsx
-#: src/pages/ProgressPage.tsx
 #: src/pages/ProjectsPage.tsx
 msgid "确认关联"
 msgstr "Confirm link"
@@ -8798,10 +8792,6 @@ msgstr "Choose Markdown file"
 msgid "选择 SKILL.md、目录或固定版本的 Git ZIP。仅读取文本资源，不自动运行脚本。替换及回滚后需重新启用。"
 msgstr "Choose SKILL.md, a directory or a version-pinned Git ZIP. Only text resources are read; scripts are not run. Re-enable after replacing or rolling back."
 
-#: src/pages/ProgressPage.tsx
-msgid "选择事项"
-msgstr "Choose a mission"
-
 #: src/pages/ProfileSources.tsx
 msgid "选择会话来源"
 msgstr "Choose session sources"
@@ -8873,10 +8863,6 @@ msgstr "Choose scope"
 #: src/pages/ProjectsPage.tsx
 msgid "选择设备"
 msgstr "Choose a device"
-
-#: src/pages/ProgressPage.tsx
-msgid "选择进行中的事项"
-msgstr "Choose an in-progress mission"
 
 #: src/pages/ChannelsPage.tsx
 msgid "通用 Webhook / 自定义渠道"

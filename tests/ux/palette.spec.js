@@ -27,16 +27,16 @@ async function holdWork(page) {
   return arrive;
 }
 
-// One waits for a yes or no, one is at work, one has failed and one went well.
+// One waits for a yes or no, one was not done and is his to look at, one is at work and one went well.
 async function work(request) {
   const waits = await send(request, "推送发布分支 [FAKE:APPROVAL]");
   const fails = await send(request, "同步账单 [FAKE:503]");
   const fine = await send(request, "整理值班手册");
   const busy = await send(request, "分析日志 [FAKE:SLOW]");
   await expect.poll(async () => {
-    const { owner, doing, recent } = await (await request.get("/api/v1/progress")).json();
-    return [owner, doing, recent].map((rows) => rows.map((r) => r.thread_id + " " + r.phase));
-  }, { timeout: 15_000 }).toEqual([[waits + " approval"], [busy + " running"], [fine + " completed", fails + " failed"]]);
+    const { owner, doing, done } = await (await request.get("/api/v1/progress")).json();
+    return [owner, doing, done].map((rows) => rows.map((r) => r.thread_id + " " + r.phase));
+  }, { timeout: 15_000 }).toEqual([[waits + " approval", fails + " failed"], [busy + " running"], [fine + " replied"]]);
   return { waits, fails, busy };
 }
 
@@ -44,7 +44,7 @@ for (const [width, entry] of [[1440, "domain"], [390, "local"]])
   test.describe(entry === "domain" ? "域名入口" : "本机入口", () => {
     test.use({ entry });
 
-    test(width + "px 打开搜索先列等你、正在做和刚失败，输入等我或失败，回车进到那件", async ({ page, request }) => {
+    test(width + "px 打开搜索先列等你和正在做，没做完的也在等你里，输入等我或失败，回车进到那件", async ({ page, request }) => {
       test.setTimeout(45_000);
       await page.setViewportSize({ width, height: 844 });
       const { waits, fails, busy } = await work(request);
@@ -54,14 +54,13 @@ for (const [width, entry] of [[1440, "domain"], [390, "local"]])
       await open(page);
       await expect(firstRow(page)).toContainText("总台");
       arrive();
-      await expect(page.locator("[cmdk-group-heading]").filter({ visible: true })).toHaveText([/^等你.*1$/, /^正在做.*1$/, /^刚失败.*1$/, "导航", "操作"]);
-      await expect(group(page, "等你").getByRole("option")).toContainText("推送发布分支");
+      await expect(page.locator("[cmdk-group-heading]").filter({ visible: true })).toHaveText([/^等你.*2$/, /^正在做.*1$/, "导航", "操作"]);
+      await expect(group(page, "等你").getByRole("option")).toContainText(["推送发布分支", "同步账单"]);
       await expect(group(page, "正在做").getByRole("option")).toContainText("分析日志");
-      await expect(group(page, "刚失败").getByRole("option")).toContainText("同步账单");
       await expect(firstRow(page)).toHaveAttribute("aria-selected", "true");
       await capture(page, "opened");
 
-      for (const [words, thread] of [["等我", waits], ["等你", waits], ["失败", fails], ["正在做", busy]]) {
+      for (const [words, thread] of [["等我", waits], ["等你", waits], ["失败", fails], ["没做完", fails], ["正在做", busy]]) {
         await box(page).fill(words);
         await expect(firstRow(page)).toHaveAttribute("aria-selected", "true");
         await capture(page, "typed-" + words);
@@ -76,7 +75,7 @@ for (const [width, entry] of [[1440, "domain"], [390, "local"]])
 test("输入页面名回车仍打开那一页，输入标题里的词能找到那件，标题里写着失败的不算失败的那件", async ({ page, request }) => {
   const thread = await send(request, "设置页改版，上次失败了 [FAKE:APPROVAL]");
   const fails = await send(request, "同步账单 [FAKE:503]");
-  await expect.poll(async () => (await (await request.get("/api/v1/progress")).json()).owner.length).toBe(1);
+  await expect.poll(async () => (await (await request.get("/api/v1/progress")).json()).owner.length).toBe(2);
   await page.goto("/");
   await open(page);
   await box(page).fill("设置");
@@ -90,7 +89,7 @@ test("输入页面名回车仍打开那一页，输入标题里的词能找到�
   await expect(page).toHaveURL("/c/" + thread);
   await open(page);
   await box(page).fill("失败");
-  await expect(group(page, "等你").getByRole("option")).toContainText("设置页改版");
+  await expect(group(page, "等你").getByRole("option")).toContainText(["同步账单", "设置页改版"]);
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL("/c/" + fails);
 });
@@ -124,7 +123,7 @@ test("英文界面输入 failed 和 waiting 也进到那件", async ({ page, req
   await page.goto("/settings");
   await expect(page.locator("html")).toHaveAttribute("lang", "en-GB");
   await open(page);
-  await expect(page.locator("[cmdk-group-heading]").filter({ visible: true }).first()).toHaveText(/^Waiting for you.*1$/);
+  await expect(page.locator("[cmdk-group-heading]").filter({ visible: true }).first()).toHaveText(/^Waiting for you.*2$/);
   await capture(page, "english");
   for (const [words, thread] of [["failed", fails], ["waiting", waits]]) {
     await box(page).fill(words);

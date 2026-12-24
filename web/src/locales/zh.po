@@ -3912,11 +3912,6 @@ msgstr "已绑定私聊"
 msgid "已结束"
 msgstr "已结束"
 
-#. placeholder {0}: data.recent.length
-#: src/pages/ProgressPage.tsx
-msgid "已结束的未关联对话 · {0}"
-msgstr "已结束的未关联对话 · {0}"
-
 #. placeholder {0}: ended.length
 #: src/components/WaitContext.tsx
 msgid "已结束的等待 · {0}"
@@ -4745,10 +4740,6 @@ msgstr "持久"
 #: src/components/models/modelUtils.ts
 msgid "持久 (persistent)"
 msgstr "持久 (persistent)"
-
-#: src/pages/ProgressPage.tsx
-msgid "挂到事项"
-msgstr "挂到事项"
 
 #: src/components/chat/BrokenOff.tsx
 msgid "按「继续」就接着做。"
@@ -6531,6 +6522,10 @@ msgstr "沟通偏好"
 msgid "没保存成功：{0}"
 msgstr "没保存成功：{0}"
 
+#: src/shell/CommandPalette.tsx
+msgid "没做完"
+msgstr "没做完"
+
 #. placeholder {0}: stop.why
 #: src/components/chat/StoppedNotice.tsx
 msgid "没做完：{0}。"
@@ -7179,7 +7174,6 @@ msgstr "确认停用"
 
 #: src/components/MissionActions.tsx
 #: src/pages/MissionsPage.tsx
-#: src/pages/ProgressPage.tsx
 #: src/pages/ProjectsPage.tsx
 msgid "确认关联"
 msgstr "确认关联"
@@ -8798,10 +8792,6 @@ msgstr "选择 Markdown 文件"
 msgid "选择 SKILL.md、目录或固定版本的 Git ZIP。仅读取文本资源，不自动运行脚本。替换及回滚后需重新启用。"
 msgstr "选择 SKILL.md、目录或固定版本的 Git ZIP。仅读取文本资源，不自动运行脚本。替换及回滚后需重新启用。"
 
-#: src/pages/ProgressPage.tsx
-msgid "选择事项"
-msgstr "选择事项"
-
 #: src/pages/ProfileSources.tsx
 msgid "选择会话来源"
 msgstr "选择会话来源"
@@ -8873,10 +8863,6 @@ msgstr "选择范围"
 #: src/pages/ProjectsPage.tsx
 msgid "选择设备"
 msgstr "选择设备"
-
-#: src/pages/ProgressPage.tsx
-msgid "选择进行中的事项"
-msgstr "选择进行中的事项"
 
 #: src/pages/ChannelsPage.tsx
 msgid "通用 Webhook / 自定义渠道"

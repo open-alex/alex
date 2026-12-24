@@ -40,7 +40,7 @@ test("换了一台电脑，恢复后打开原来的对话接着说，能收到�
   try {
     execFileSync(binary, ["hub", "init"], options(old));
     running = await serve(old);
-    await fetch(running.url + "/api/v1/tiers/workhorse", { method: "PUT", body: JSON.stringify({ candidates: [{ harness: "fake" }], is_default: true }) });
+    await fetch(running.url + "/api/v1/tiers/workhorse", { method: "PUT", headers: { "X-Alex-Web": "1" }, body: JSON.stringify({ candidates: [{ harness: "fake" }], is_default: true }) });
     await page.goto(running.url + "/c");
     await say(page, "搬家前说的话");
     await page.waitForURL(/\/c\/thr_/);

@@ -259,7 +259,7 @@ test("首页还在挑哪条对话接着做，就刷新了页面，话照样送�
     await expect(box(page)).toBeEnabled();
     await expect(box(page)).toHaveValue("");
     await expect.poll(() => titles(request)).toEqual(["刚发就刷新"]);
-    await page.getByRole("link", { name: /刚发就刷新/ }).first().click();
+    await page.locator('main a[href^="/c/thr_"]').filter({ hasText: "刚发就刷新" }).first().click();
     await expect(answer(page, "刚发就刷新")).toBeVisible();
   } finally {
     slow.closeAllConnections();
