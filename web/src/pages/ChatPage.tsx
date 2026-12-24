@@ -37,9 +37,9 @@ import {
   useState,
   type DragEvent,
 } from "react";
-import { contents, isGoing, NEW, noDevice, readSent, send as handOver, SendHint, sendOnEnter, sentence, take, tierToSend, useLeftOver, useSent, useTextDraft, type Arrived, type Sent } from "@/lib/composer";
+import { contents, isGoing, NEW, noDevice, readSent, send as handOver, SendHint, sendOnEnter, sentence, setApart, take, tierToSend, useLeftOver, useSent, useTextDraft, type Arrived, type Sent } from "@/lib/composer";
 import { useAttachments } from "@/lib/attachments";
-import { goOn, useChoice, type Choice, type Offer } from "@/lib/choice";
+import { goOn, overrideOf, useChoice, type Choice, type Offer } from "@/lib/choice";
 import { useFailure } from "@/lib/useFailure";
 import { useLocation, useParams, useSearch } from "wouter";
 import { useHistoryState } from "wouter/use-browser-location";
@@ -91,7 +91,6 @@ import { WorkdirPicker } from "@/components/chat/WorkdirPicker";
 import { BrokenOff } from "@/components/chat/BrokenOff";
 import { WorktreeDrawer, type PaneTab } from "@/components/chat/WorktreeDrawer";
 import { computeTierAvailability, formatTokens, workingHarnesses } from "@/components/models/modelUtils";
-import { EMPTY_OVERRIDE } from "@/components/TierComposerBar";
 
 function UserMessageBubble({ content, jumpedTo }: { content: string; jumpedTo: boolean }) {
   const [showDelta, setShowDelta] = useState(false);
@@ -251,7 +250,8 @@ export function ChatPage() {
     );
   }, [diffSummaryQ.data?.files]);
 
-  const selectedTierId = choice.tier || (tiers.find((t) => t.is_default) ?? tiers[0])?.id || "";
+  const tierOf = ({ tier }: Choice) => tier || (tiers.find((t) => t.is_default) ?? tiers[0])?.id || "";
+  const selectedTierId = tierOf(choice);
   const tierDirty = !!activeId && !!sess && !!choice.tier;
   // What an open conversation runs on. A tier picked for it takes the place of all that.
   const runsOn = (s: SessionInfo) => ({ node: nodes.find((n) => n.ID === s.NodeID)?.Name, harness: s.Harness, model: s.Model, effort: s.Effort });
@@ -366,12 +366,11 @@ export function ChatPage() {
 
   const lost = useSent(draftId);
   const sending = lost.all.some(isGoing);
-  const arrived = ({ thread_id: thread, offer_harness: offered }: Arrived, id: string, { text }: Sent) => {
+  const arrived = ({ thread_id: thread, offer_harness: offered }: Arrived, id: string, { text, apart }: Sent) => {
     void qc.invalidateQueries({ queryKey: ["thread", thread] });
     void qc.invalidateQueries({ queryKey: ["threads"] });
     void qc.invalidateQueries({ queryKey: ["status"] });
-    choose({ ...EMPTY_OVERRIDE, tier: "", permission: "", cwd: undefined, cwdNode: "" });
-    if (window.location.pathname !== (id === NEW ? "/c" : `/c/${id}`)) return;
+    if (apart || window.location.pathname !== (id === NEW ? "/c" : `/c/${id}`)) return;
     setErrMsg(null);
     setForceNewOnDetached(false);
     const offer: Offer | null = offered ? { harness: offered, said: text } : null;
@@ -380,11 +379,10 @@ export function ChatPage() {
   };
   useLeftOver(draftId, arrived);
   /** What a sentence goes out with. A conversation that is there keeps what it runs on, unless the owner chose something else. */
-  const payload = async (id: string) => {
-    // 排着的时候，前一句刚开出了这条对话。选过的那些是给前一句的。
+  const payload = async (id: string, mine: Choice) => {
+    // 排着的时候，前一句刚开出了这条对话。
     const opened = id !== draftId;
-    const mine: Choice = opened ? {} : choice;
-    const over = opened ? EMPTY_OVERRIDE : override;
+    const over = overrideOf(mine);
     const now = opened || (activeId && !sess)
       ? (qc.getQueryData<typeof detailQ.data>(["thread", id, ""]) ?? (await api.threadDetail(id))).session
       : sess;
@@ -392,9 +390,9 @@ export function ChatPage() {
       thread_id: id === NEW ? undefined : id,
       ...(now && !mine.tier
         // 换了执行器又没选设备：总台留在原设备，那里没有它才去别的设备找。
-        ? { ...goOn(runsOn(now), over, nodes, tiers.find((t) => t.id === selectedTierId)), ...(over.harness && !over.node && { node: undefined }) }
+        ? { ...goOn(runsOn(now), over, nodes, tiers.find((t) => t.id === tierOf(mine))), ...(over.harness && !over.node && { node: undefined }) }
         : {
-            tier: await tierToSend(qc, selectedTierId),
+            tier: await tierToSend(qc, tierOf(mine)),
             node: over.node || undefined,
             harness: over.harness || undefined,
             model: over.model || undefined,
@@ -545,8 +543,8 @@ export function ChatPage() {
       arrived,
       // 有一轮在做时，总台会替本人把话留着。
       away: noOnlineNodes && !canStop ? () => noDevice(qc) : undefined,
-      post: async (id) => {
-        const how = await payload(id);
+      post: async (id, { picked = {} }) => {
+        const how = await payload(id, picked);
         return (external_msg_id) => api.sendChat({ ...how, ...contents(it), external_msg_id });
       },
     });
@@ -565,6 +563,7 @@ export function ChatPage() {
   const handleNewChat = useCallback(() => {
     setErrMsg(null);
     setMobileRailOpen(false);
+    setApart();
     if (threadId) navigate("/c");
   }, [threadId, navigate]);
 

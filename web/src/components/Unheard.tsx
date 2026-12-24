@@ -4,12 +4,15 @@ import { useEffect, useState } from "react";
 import { IconButton } from "@/components/affect/icon-button-clean";
 import { Spinner } from "@/components/affect/spinner-clean";
 import { WordsButton } from "@/components/chat/WaitingMessage";
-import { drop, isGoing, takeBack, type Sent } from "@/lib/composer";
+import { drop, isGoing, takeBack, whyNot, type Sent } from "@/lib/composer";
 
 /** 一句话叫什么：写的字，没写字就是附件的名字。 */
 export const called = ({ text, files }: Pick<Sent, "text" | "files">) => text.trim() || files.map((it) => it.file.name).join("、");
 
-export const notSent = ({ why = "" }: Sent) => t`没送到：${why}`;
+export function notSent(it: Sent) {
+  const why = whyNot(it);
+  return t`没送到：${why}`;
+}
 
 type Props = {
   lost: Sent[];
@@ -23,10 +26,12 @@ type Props = {
 
 /** 发出去、还没有着落，又不在输入框里的话，按发的先后一句一行。字不会丢，附件也还跟着。 */
 export function Unheard({ lost, ...rest }: Props) {
-  return lost.map((it) => <Line key={it.number} it={it} {...rest} />);
+  return lost.map((it, i) => (
+    <Line key={it.number} it={it} behind={lost.slice(0, i).some((other) => isGoing(other) && other.apart === it.apart)} {...rest} />
+  ));
 }
 
-function Line({ it, doing, slowly, again }: Omit<Props, "lost"> & { it: Sent }) {
+function Line({ it, behind, doing, slowly, again }: Omit<Props, "lost"> & { it: Sent; behind: boolean }) {
   const [waited, setWaited] = useState(false);
   useEffect(() => {
     const id = window.setTimeout(() => setWaited(true), 400);
@@ -56,7 +61,7 @@ function Line({ it, doing, slowly, again }: Omit<Props, "lost"> & { it: Sent }) 
       <Spinner size={12} />
       <span className="shrink-0">
         {it.at === "device" ? t`设备没连上，连上就发，这一页先别关`
-          : it.at === "queue" ? t`等前一句有了着落就发`
+          : it.at === "queue" && behind ? t`等前一句有了着落就发`
           : it.at === "unheard" ? t`没等到回音，不知道送到没有`
           : (doing ?? t`正在交出去`)}
       </span>
