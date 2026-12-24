@@ -1111,7 +1111,7 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 			WorktreePath  string `json:"worktree_path"`
 		}
 		_ = json.Unmarshal(ev.Payload, &p)
-		if err := h.store.UpdateSessionStatus(ctx, sess.ID, domain.SessionRunning, p.CLISessionRef, p.CLIResumeCmd, p.WorktreePath); err != nil {
+		if err := h.store.SessionOpened(ctx, sess.ID, p.CLISessionRef, p.CLIResumeCmd, p.WorktreePath); err != nil {
 			return err
 		}
 		if p.CLISessionRef != "" {
@@ -1332,8 +1332,12 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 			_, _ = h.store.ExpireApproval(ctx, createdApr.ID, createdApr.Status, "stopped", h.now())
 			return nil
 		}
-		_ = h.store.UpdateSessionStatus(ctx, sess.ID, domain.SessionWaitingApproval, "", "", "")
-		_ = h.store.UpdateThreadState(ctx, sess.ID, domain.SlotWaitingApproval, "waiting_approval")
+		waits, err := h.store.MoveTurn(ctx, sess.ID, domain.SessionWaitingApproval, domain.SlotWaitingApproval, "waiting_approval",
+			domain.SessionStarting, domain.SessionRunning, domain.SessionWaitingApproval, domain.SessionOutcomeUnknown)
+		if err == nil && !waits { // it has ended, and nobody is there to go on after an answer
+			_, _ = h.store.ExpireApproval(ctx, createdApr.ID, createdApr.Status, "session_ended", h.now())
+			return nil
+		}
 		for _, next := range h.slots.ReleaseForApproval(sess.NodeID, sess.ID) {
 			h.dispatchPromoted(ctx, next)
 		}
