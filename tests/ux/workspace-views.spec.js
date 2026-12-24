@@ -12,8 +12,6 @@ for (const width of [390, 1440])
         expect(r.ok()).toBeTruthy();
       }
       await page.goto("/");
-      if (width === 390)
-        await page.getByRole("button", { name: "更多页面" }).click();
       await page.getByRole("link", { name: "事项", exact: true }).click();
       await expect(
         page.getByRole("link", { name: "进度概览", exact: true }),

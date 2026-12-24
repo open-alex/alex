@@ -248,7 +248,10 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 				}
 			}
 		case "system":
-			if raw["subtype"] == "init" {
+			switch raw["subtype"] {
+			case "api_retry":
+				c.emit(retrying(req.SessionID, int64FromAny(raw["attempt"])))
+			case "init":
 				again = gotResult
 				sid, _ := raw["session_id"].(string)
 				if m, _ := raw["model"].(string); m != "" && resolvedModel == "" {

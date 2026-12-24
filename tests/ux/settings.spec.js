@@ -44,6 +44,21 @@ test("侧栏进入设置，编辑称呼、沟通偏好、助理风格和本机�
   await expect(name).toHaveValue("林舟");
 });
 
+test.describe("域名入口", () => {
+  test.use({ entry: "domain" });
+  test("没打开共用就存档案，会说 Alex 还看不到，顺着就能打开", async ({ page }) => {
+    await page.goto("/settings");
+    await page.getByLabel("我的称呼").fill("林舟");
+    await button(page, "保存设置").click();
+    await expect(page.getByRole("status")).toHaveText("已保存，还没有用起来。打开后，总台和对话会用你的称呼、偏好和相关记忆。");
+    await button(page, "打开「在本人网页共用档案」").click();
+    await expect(page.getByRole("status")).toHaveText("已保存，下轮生效");
+    await page.getByLabel("我的称呼").fill("小舟");
+    await button(page, "保存设置").click();
+    await expect(page.getByRole("status")).toHaveText("已保存，下轮生效");
+  });
+});
+
 test("手机更多、命令面板和深链接均可打开设置", async ({ page }) => {
   await page.goto("/");
   await page.keyboard.press("Control+k");

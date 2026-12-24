@@ -167,6 +167,9 @@ func spokenStatus(text string) domain.ErrorClass {
 var googleCode = regexp.MustCompile(`\b(RESOURCE_EXHAUSTED|UNAUTHENTICATED|UNAVAILABLE)\b`)
 
 func agyFailure(text string) domain.ErrorClass {
+	if strings.Contains(text, "is not recognized as a known model") { // it has no code for that
+		return domain.ErrModel
+	}
 	switch googleCode.FindString(text) {
 	case "RESOURCE_EXHAUSTED":
 		return domain.ErrRateLimit

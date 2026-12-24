@@ -11,6 +11,9 @@ const (
 	MaxWSFrameBytes int64 = 16 << 20
 	// MaxToolEventFieldBytes bounds node-side tool/activity text previews before journaling & WSS send.
 	MaxToolEventFieldBytes = 16 * 1024
+	// MaxApprovalFieldBytes bounds each field of an approval request. Whoever approves has to be able to read
+	// all of it, so this is more than a model writes in one call.
+	MaxApprovalFieldBytes = 256 * 1024
 )
 
 const (
@@ -55,6 +58,15 @@ const ActivityNotice = "notice"
 // ActivityHelperFailed is the kind of one that says why a helper did not get
 // through after the answer had been written. The turn goes on to its end.
 const ActivityHelperFailed = "helper_failed"
+
+// ActivityRetry is the kind of an activity note that says the model has not
+// answered and is being asked again. Its text is how many times by now. The turn
+// goes on, so it is no error.
+const ActivityRetry = "retry"
+
+// ActivityUnfetched is the kind of a note that names the earlier files a turn
+// begins without.
+const ActivityUnfetched = "unfetched"
 
 // WireMessage is the canonical JSON-RPC envelope over WSS (Hub <-> Node) and UDS.
 type WireMessage struct {
@@ -156,6 +168,7 @@ type AttachmentRef struct {
 	Name        string `json:"name"`
 	ContentType string `json:"content_type"`
 	SizeBytes   int64  `json:"size_bytes"`
+	Earlier     bool   `json:"earlier,omitempty"` // came with an earlier sentence, so the turn can do without
 }
 
 // StagedAttachment describes an asset downloaded onto the target Node filesystem.

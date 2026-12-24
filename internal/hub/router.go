@@ -326,7 +326,7 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 	}
 	if verb, id := decide.Target(choice); choice != "" {
 		tid := domain.ThreadID(id)
-		if verb == decide.Say && slices.ContainsFunc(places, func(p place) bool { return p.ID == tid && p.running }) && saysStop(ctx, h, req, tid) {
+		if verb == decide.Say && slices.ContainsFunc(places, func(p place) bool { return p.ID == tid && p.running }) && saysStop(ctx, h, &req, tid) {
 			choice, why = decide.Stop+"_"+id, say.T("按意思判断")
 		} else {
 			hearPlace(ctx, h, &req, tid)
@@ -364,6 +364,7 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 			log.Skipped, log.MS = v.skipped, v.took.Milliseconds()
 			if err == nil {
 				where.heed(&req, v.Also)
+				named := goWith(ctx, h, &req, "", v.by, v.Also[decide.Executor])
 				at := func(talk string) int { return slices.IndexFunc(said, func(t decide.Talk) bool { return t.ID == talk }) }
 				real := func(choice string) string {
 					verb, talk := decide.Target(choice)
@@ -400,6 +401,9 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 						ask.Text = say.T("分类器还没通过试用，停任务前都会先问你；在「模型」页点「存下并试一下」，通过后就直接停。") + ask.Text
 					}
 					return askWhere(ctx, h, req, log, places, ask)
+				}
+				if verb == decide.Stop && k >= 0 && named && passedOn(ctx, h, req, near[k].ID) {
+					log.Choice = decide.Say + "_" + string(near[k].ID)
 				}
 				choice, why = log.Choice, say.T("按意思判断")
 			}
@@ -444,6 +448,7 @@ func carryOut(ctx context.Context, h *Hub, req SendRequest, log store.Route, pla
 			break
 		}
 		res, err = stopNamed(ctx, h, req, tid, slices.DeleteFunc(running, func(r domain.ThreadID) bool { return r == tid }))
+		res = offerOther(ctx, h, req, res)
 	case decide.StopAll:
 		res, err = stopEach(ctx, h, req, running)
 	case decide.Overall:
@@ -472,6 +477,7 @@ func carryOut(ctx context.Context, h *Hub, req SendRequest, log store.Route, pla
 		if res.RouteAction == "receipt" { // Alex answered it by itself
 			action = "status_reply"
 		}
+		res = offerOther(ctx, h, req, res)
 		if res.RouteAction = action; res.Held {
 			res.RouteAction = "held"
 		}

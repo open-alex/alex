@@ -25,6 +25,7 @@ if(!process.argv.includes("-p")) {console.log('qa');process.exit(0);}
 const fs=require("node:fs"),file=__dirname+"/attempts";
 if(process.env.HOME===__dirname || !process.env.CLAUDE_CONFIG_DIR?.startsWith(process.env.HOME+"/")) throw Error("missing managed Claude HOME");
 const prompt=process.argv.at(-1);
+if(process.argv.includes("--no-session-persistence")) {console.log(JSON.stringify({type:"result",result:""}));process.exit(0);} // one small question, like what to call the conversation
 // What the Hub adds to a turn is not in the prompt, but in this file.
 const context=fs.readFileSync(process.argv[process.argv.indexOf("--append-system-prompt-file")+1],"utf8");
 const tool=(name,args)=>{

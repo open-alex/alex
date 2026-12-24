@@ -340,6 +340,7 @@ type SendRequest struct {
 	NodeName             string                `json:"node,omitempty"`
 	Nodes                []domain.NodeID       `json:"nodes,omitempty"`      // any of these will do
 	ProjectID            string                `json:"project_id,omitempty"` // for a new conversation
+	Repository           *namedRepository      `json:"repository,omitempty"` // the work is in it, see placeTurn
 	Tier                 string                `json:"tier,omitempty"`
 	Harness              domain.HarnessKind    `json:"harness,omitempty"`
 	Model                string                `json:"model,omitempty"`
@@ -364,6 +365,8 @@ type SendRequest struct {
 	adding               *store.Followup       // for the running turn or for none
 	home                 *placing              // which devices were tried for it
 	together             []store.Followup      // the kept sentences that make up this turn
+	maybe                domain.HarnessKind    // the executor they may have named, see goWith
+	aside                string                // what the one they did name goes without
 }
 
 type SendResult struct {
@@ -387,14 +390,15 @@ type SendResult struct {
 	RouteReason     string             `json:"route_reason,omitempty"`
 	RouteBackend    string             `json:"route_backend,omitempty"`
 	RouteConfidence float64            `json:"route_confidence,omitempty"`
+	OfferHarness    domain.HarnessKind `json:"offer_harness,omitempty"` // the owner may have meant this executor
 	StatusText      string             `json:"status_text,omitempty"`
-	Notice          string             `json:"notice,omitempty"` // why the turn runs in a new session
+	Notice          string             `json:"notice,omitempty"` // why the turn runs in a new session, or without a skill
 	Asking          *RouteQuestion     `json:"asking,omitempty"` // Alex does not know what is meant and has done nothing yet
 }
 
 // startTurn begins the next turn of a conversation that is at rest, or adds to
 // the one under way. Send decides which.
-func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error) {
+func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, failed error) {
 	req.modelPrompt, req.Channel, req.ExternalChatID = cmp.Or(req.modelPrompt, req.Prompt), cmp.Or(req.Channel, "cli"), cmp.Or(req.ExternalChatID, "main")
 	rtCfg := h.GetRuntimeConfig(ctx)
 	req.PermissionMode = tierOf(ctx, h, req)
@@ -494,8 +498,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	var harness domain.HarnessKind
 	var model, effort string
 	var fallbackUsed bool
-	tierUsed := strings.TrimSpace(req.Tier)
-
+	tierUsed := tierFor(ctx, h, req, reqHarness, priorSess)
 	if tierUsed != "" {
 		// Multi-tier candidate chain routing with circuit breaker fallback.
 		var cand domain.ModelCandidate
@@ -511,7 +514,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 		} else {
 			stay.CWD = req.CWD
 		}
-		node, cand, fallbackUsed, err = h.resolveTierCandidate(ctx, tierUsed, reqNodeName, reqHarness, req.Labels, stay, among)
+		node, cand, fallbackUsed, err = resolveNow(ctx, h, tierUsed, reqNodeName, reqHarness, req.Labels, stay, among)
 		if err != nil {
 			return SendResult{}, err
 		}
@@ -550,7 +553,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 			}
 		}
 
-		node, err = h.nodes.SelectNode(ctx, domain.NodeID(reqNodeName), reqHarness, req.Labels, among)
+		node, err = selectNow(ctx, h, domain.NodeID(reqNodeName), reqHarness, req.Labels, among)
 		if err != nil {
 			return SendResult{}, err
 		}
@@ -631,20 +634,14 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	}
 	fresh = cmp.Or(fresh, req.reading.first(priorSess))
 	if req.ThreadID == "" {
-		title := shorten(cleanThreadTitle(cmp.Or(req.title, req.Prompt)), 48)
 		th, err = h.store.CreateThread(ctx, domain.Thread{
-			ChatID:       chat.ID,
-			AgentID:      ag.ID,
-			PersonaID:    per.ID,
-			MissionID:    req.MissionID,
-			TargetNodeID: node.ID,
-			Title:        title,
-			Status:       "open",
-			SlotState:    domain.SlotIdle,
+			ChatID: chat.ID, AgentID: ag.ID, PersonaID: per.ID, MissionID: req.MissionID, TargetNodeID: node.ID,
+			Title: titleFrom(cmp.Or(req.title, req.Prompt)), Status: "open", SlotState: domain.SlotIdle,
 		})
 		if err != nil {
 			return SendResult{}, err
 		}
+		defer dropUnsaid(ctx, h, th.ID, &failed)
 	}
 
 	if req.feishuRoute != nil && th.ChatID != chat.ID && !pageConversation(ctx, h, req, th) {
@@ -685,10 +682,11 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	}
 	mainAssistant := ag.Name == h.cfg.DefaultAgent && per.ID == ag.DefaultPersonaID
 	extensionOwner := mainAssistant && ownerBrowser
-	skills, digest, err := h.selectSkills(ctx, node.ID, harness, mainAssistant && (ownerDM || ownerBrowser), said)
+	skills, err := h.selectSkills(ctx, node.ID, harness, mainAssistant && (ownerDM || ownerBrowser), said)
 	if err != nil {
 		return SendResult{}, err
 	}
+	ag.SystemPrompt += skills.text
 	if extensionOwner {
 		links, e := h.connections(ctx)
 		if e != nil {
@@ -702,8 +700,8 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 			ag.SystemPrompt += fmt.Sprintf("\n[Alex 本人扩展修订] %d/%d", links.Revision, expr.Revision)
 		}
 	}
-	if digest != "" {
-		ag.SystemPrompt += "\n\n[Alex 托管技能版本] " + digest
+	if skills.digest != "" {
+		ag.SystemPrompt += "\n\n[Alex 托管技能版本] " + skills.digest
 	}
 	if priorSess != nil && fresh == "" && priorSess.PrefixHash != "" && !sameInstructions(priorSess.PrefixHash, priorSess.ToolsHash, ag.SystemPrompt, per) {
 		fresh = say.T("全局指令、角色或技能和上一轮不同")
@@ -730,6 +728,9 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	privateContext := ownerData.render()
 	if err := needsNote(ctx, h, req, priorSess, privateContext); err != nil {
 		return SendResult{}, err
+	}
+	if owner {
+		ownerData.Named = namedRepositories(ctx, h, node.ID, cwd, req.Prompt)
 	}
 	// A native session retains its earlier model inputs. A turn without
 	// access must not resume or steer a previously personalized session.
@@ -858,30 +859,31 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	}
 
 	var note, notice string
+	var before []protocol.AttachmentRef
 	if priorSess != nil && sess.CLISessionRef == "" {
-		note, notice, err = handOver(ctx, h, handoff{thread: th, from: *priorSess, to: sess, said: words[0].ID, why: fresh, clean: clean, taken: req.taken,
+		note, notice, before, err = handOver(ctx, h, handoff{thread: th, from: *priorSess, to: sess, said: words[0].ID, with: req.AssetIDs, why: fresh, clean: clean, taken: req.taken,
 			allowed: owner && th.AgentID == ag.ID && th.PersonaID == per.ID, private: privateContext})
-		if err != nil {
-			h.releaseWorkdir(sess.ID)
-			return SendResult{}, err
-		}
 	} else if reuseExisting {
 		note = meanwhile(ctx, h, handoff{thread: th, to: sess, said: words[0].ID, private: privateContext})
+	}
+	aside, e := tellAside(ctx, h, th, sess.ID, skills.aside)
+	if err = cmp.Or(err, e); err != nil {
+		h.releaseWorkdir(sess.ID)
+		return SendResult{}, err
 	}
 	notice = cmp.Or(notice, sayAway(ctx, h, req, th, sess.ID, node.Name), req.reading.note(ctx, h, th, sess.ID, priorSess))
 	// A resumed CLI already has the transcript, but for what it was saying when it
 	// was cut off and what others asked meanwhile. Queue state, global alerts, message
 	// echoes and unmodified personal data do not belong in a turn.
 	if external {
-		ledger, note = domain.WorkingStateLedger{}, ""
+		ledger, note, before = domain.WorkingStateLedger{}, "", nil
 	} else if sess.CLISessionRef != "" {
-		half, err := halfOfTheLast(ctx, h, sess)
-		gone, e := movedAway(ctx, h, th.ID, words)
-		if err = cmp.Or(err, e); err != nil {
+		since, err := sinceThen(ctx, h, sess, words)
+		if err != nil {
 			h.releaseWorkdir(sess.ID)
 			return SendResult{}, err
 		}
-		note = strings.TrimSpace(note + "\n" + gone + "\n" + half)
+		note = strings.TrimSpace(note + "\n" + since)
 	}
 	deltaBlock, stamp := h.turnDelta(ctx, sess, reuseExisting, ownerData, ledger, note)
 	marks := map[string]string{}
@@ -902,7 +904,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 		return SendResult{}, err
 	}
 	dispatch := protocol.DispatchCommandParams{
-		Skills: skills, SkillDigest: digest, SkillScope: said,
+		Skills: skills.list, SkillDigest: skills.digest, SkillScope: said,
 		ChatNetwork:    chatNetwork,
 		CommandID:      domain.NewID("cmd"),
 		SessionID:      sess.ID,
@@ -918,7 +920,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 		PrefixBlock:    snap.SystemText,
 		LedgerBlock:    deltaBlock,
 		UserPrompt:     req.modelPrompt,
-		Attachments:    dispatchAttachments,
+		Attachments:    append(dispatchAttachments, before...),
 		ToolsHash:      snap.ToolsHash,
 		PrefixHash:     snap.PrefixHash,
 	}
@@ -940,7 +942,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 		NodeID:       node.ID,
 		Dispatch:     dispatch,
 	}
-	if err := h.queueTurn(ctx, turn, th.MissionID, inputMsg, req, external || privateContext != "" || note != "" || rules != "" || len(skills) > 0); err != nil {
+	if err := h.queueTurn(ctx, turn, th.MissionID, inputMsg, req, external || privateContext != "" || note != "" || rules != "" || skills.text != "" || len(skills.list) > 0); err != nil {
 		closeUnsent(ctx, h, turn, err)
 		return SendResult{}, err
 	}
@@ -971,7 +973,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 		FallbackUsed: fallbackUsed,
 		WorktreeMode: wtMode,
 		PrefixHash:   snap.PrefixHash,
-		Notice:       notice,
+		Notice:       strings.TrimSpace(notice + "\n\n" + aside),
 	}
 	acquired, qPos := h.slots.TryAcquire(turn)
 	if !acquired {
@@ -992,28 +994,6 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 		res.StatusText = "budget warning (manual turn allowed): " + reason
 	}
 	return res, nil
-}
-
-func chooseDefaultHarness(harnesses []domain.NodeHarness) domain.HarnessKind {
-	priority := []domain.HarnessKind{
-		domain.HarnessCodex,
-		domain.HarnessCC,
-		domain.HarnessAgy,
-		domain.HarnessFake,
-	}
-	for _, want := range priority {
-		for _, nh := range harnesses {
-			if nh.Harness == want && (nh.Status == "" || nh.Status == "ready") {
-				return nh.Harness
-			}
-		}
-	}
-	for _, nh := range harnesses {
-		if nh.Status == "" || nh.Status == "ready" {
-			return nh.Harness
-		}
-	}
-	return ""
 }
 
 func (h *Hub) resolveAgentAndPersona(ctx context.Context, agentName, personaName string) (domain.Agent, domain.Persona, error) {
@@ -1303,9 +1283,7 @@ func routes(h *Hub) *http.ServeMux {
 	})
 
 	mux.HandleFunc("/ws/node", h.nodes.ServeWS)
-
 	mux.HandleFunc("/api/v1/events", h.bus.ServeSSE)
-
 	mux.HandleFunc("/api/v1/status", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -1384,7 +1362,7 @@ func routes(h *Hub) *http.ServeMux {
 			return
 		}
 		for i := range list {
-			h.enrichNode(&list[i])
+			h.enrichNode(r.Context(), &list[i])
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"nodes": list})
 	})
@@ -1416,7 +1394,7 @@ func routes(h *Hub) *http.ServeMux {
 		if len(parts) == 1 {
 			switch r.Method {
 			case http.MethodGet:
-				h.enrichNode(&node)
+				h.enrichNode(r.Context(), &node)
 				sessions, _ := h.store.ListSessionsByNode(r.Context(), node.ID, 25)
 				threadTitles := make(map[domain.ThreadID]string)
 				items := make([]nodeSessionItem, 0, len(sessions))
@@ -1456,7 +1434,7 @@ func routes(h *Hub) *http.ServeMux {
 					return
 				}
 				updated, _ := h.store.GetNode(r.Context(), node.ID)
-				h.enrichNode(&updated)
+				h.enrichNode(r.Context(), &updated)
 				h.bus.Publish("node.updated", map[string]any{"node_id": updated.ID})
 				writeJSON(w, http.StatusOK, updated)
 			case http.MethodDelete:
@@ -1487,12 +1465,13 @@ func routes(h *Hub) *http.ServeMux {
 				return
 			}
 			h.circuit.ResetNode(node.ID)
+			forgetRefusedModels(r.Context(), h, node)
 			updated, err := h.store.GetNode(r.Context(), node.ID)
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return
 			}
-			h.enrichNode(&updated)
+			h.enrichNode(r.Context(), &updated)
 			writeJSON(w, http.StatusOK, updated)
 			return
 		}
@@ -1504,11 +1483,7 @@ func routes(h *Hub) *http.ServeMux {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		usage, _ := h.store.GetHarnessUsageSummary(r.Context())
-		writeJSON(w, http.StatusOK, map[string]any{
-			"tiers":         spoken(h.GetModelTiers(r.Context())),
-			"harness_usage": usage,
-		})
+		writeJSON(w, http.StatusOK, tiersPage(r.Context(), h))
 	})
 
 	mux.HandleFunc("/api/v1/tiers/", func(w http.ResponseWriter, r *http.Request) {
@@ -1578,6 +1553,7 @@ func routes(h *Hub) *http.ServeMux {
 
 	routeHandlers(h, mux)
 	followupHandlers(h, mux)
+	fileHandlers(h, mux)
 
 	mux.HandleFunc("/api/v1/sessions/", func(w http.ResponseWriter, r *http.Request) {
 		path := strings.TrimPrefix(r.URL.Path, "/api/v1/sessions/")

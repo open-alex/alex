@@ -332,6 +332,8 @@ func (g *MCPGateway) execute(ctx context.Context, sess domain.Session, th domain
 	switch tool {
 	case ownerRequestTool:
 		return ownerRequest(ctx, g.hub, sess, th, argsJSON)
+	case goToRepositoryTool:
+		return goToRepository(ctx, g.hub, sess, th, argsJSON)
 	case "alex_extension_list", "alex_extension_call":
 		return g.hub.extension(ctx, sess, tool == "alex_extension_list", argsJSON)
 	case "alex_ping":

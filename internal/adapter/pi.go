@@ -185,6 +185,8 @@ func (p *PiAdapter) execTurn(ctx context.Context, r *process, req protocol.Adapt
 			ev.ToolOutput = redactSecret(ev.ToolOutput, secretToRedact)
 			ev.ToolTarget = redactSecret(ev.ToolTarget, secretToRedact)
 			switch ev.Kind {
+			case "activity": // asked again, so what went wrong is not the end
+				failedClass, failedMsg = "", ""
 			case "delta":
 				streamed.WriteString(ev.Text)
 				ev.Part = spoken.of(fmt.Sprint(message, ev.Part))
@@ -286,6 +288,9 @@ func ParsePiStreamLine(sid domain.SessionID, model, line string) (ev *protocol.A
 			event.CostUSD, _ = cost["total"].(float64)
 		}
 		return event, false, false, "", ""
+	case "auto_retry_start":
+		retry := retrying(sid, int64FromAny(raw["attempt"]))
+		return &retry, false, false, "", ""
 	case "init", "session":
 		cliID, _ := raw["session_id"].(string)
 		if typ == "session" {

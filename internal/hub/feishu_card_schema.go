@@ -69,6 +69,7 @@ type FeishuTurnCardSnapshot struct {
 	Model        string
 	State        FeishuTurnState
 	Phase        string
+	Retrying     string // while the model does not answer and is asked again
 	Notice       string // why this turn runs in a new session
 	Waits        string // why a turn that has come to its end is still running
 	Markdown     string
@@ -605,7 +606,7 @@ func BuildFeishuTurnBodyMarkdown(snap FeishuTurnCardSnapshot, opts FeishuTurnCar
 	if md == "" {
 		switch snap.State {
 		case FeishuTurnStateRunning:
-			phase := strings.TrimSpace(snap.Phase)
+			phase := cmp.Or(snap.Retrying, strings.TrimSpace(snap.Phase))
 			if phase == "" {
 				phase = say.T("正在思考…")
 			}
@@ -635,6 +636,9 @@ func BuildFeishuTurnBodyMarkdown(snap FeishuTurnCardSnapshot, opts FeishuTurnCar
 	}).Content
 	if snap.Restricted {
 		adapted = scrubFeishuInternalLinks(adapted, opts.WebBaseURL)
+	}
+	if snap.Retrying != "" && snap.State == FeishuTurnStateRunning {
+		adapted += "\n\n" + feishuFormatFontLines(snap.Retrying, "grey")
 	}
 	return adapted
 }

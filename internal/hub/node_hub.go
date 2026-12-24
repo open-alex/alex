@@ -13,7 +13,9 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"golang.org/x/sync/singleflight"
 
+	"github.com/open-alex/alex/internal/adapter"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
@@ -91,6 +93,7 @@ type NodeHub struct {
 	refused    map[domain.NodeID]int       // the protocol each device spoke when it was turned away
 	strangers  map[domain.NodeID]time.Time // when somebody last came without the credentials
 	pendingRPC map[string]rpcWaiter
+	looks      singleflight.Group
 }
 
 func (nh *NodeHub) SetOnNodeChange(fn func(ctx context.Context, nodeID domain.NodeID, online bool)) {
@@ -491,8 +494,19 @@ func (nh *NodeHub) SendResolveApproval(ctx context.Context, nodeID domain.NodeID
 }
 
 // RequestRefreshCatalog asks an online Node to re-probe its harness catalogs, updates SQLite, and returns the fresh list.
+// It starts every executor there, so whoever asks meanwhile gets what the same look finds.
 func (nh *NodeHub) RequestRefreshCatalog(ctx context.Context, nodeID domain.NodeID) ([]domain.NodeHarness, error) {
-	raw, err := nh.callRPC(ctx, nodeID, protocol.MethodNodeRefreshCatalog, nil, 10*time.Second)
+	look := nh.looks.DoChan(string(nodeID), func() (any, error) { return nh.refreshCatalog(context.WithoutCancel(ctx), nodeID) })
+	select {
+	case found := <-look:
+		return found.Val.([]domain.NodeHarness), found.Err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func (nh *NodeHub) refreshCatalog(ctx context.Context, nodeID domain.NodeID) ([]domain.NodeHarness, error) {
+	raw, err := nh.callRPC(ctx, nodeID, protocol.MethodNodeRefreshCatalog, nil, adapter.ListLimit+10*time.Second)
 	if err != nil {
 		return nil, fmt.Errorf("catalog refresh failed for node %q: %w", nodeID, err)
 	}
@@ -584,7 +598,10 @@ func (nh *NodeHub) ListTurnRefs(ctx context.Context, nodeID domain.NodeID, p pro
 	return res.Refs, nil
 }
 
-var errNodeOffline = errors.New("is offline")
+var (
+	errNodeOffline = errors.New("is offline")
+	errNoReply     = errors.New("no reply") // it was asked, and may have done it
+)
 
 func (nh *NodeHub) callRPC(ctx context.Context, nodeID domain.NodeID, method string, params any, timeout time.Duration) (json.RawMessage, error) {
 	nh.mu.Lock()
@@ -628,7 +645,7 @@ func (nh *NodeHub) callRPC(ctx context.Context, nodeID domain.NodeID, method str
 	select {
 	case reply, open := <-ch:
 		if !open {
-			return nil, fmt.Errorf("node %q disconnected during %s", nodeID, method)
+			return nil, fmt.Errorf("node %q disconnected during %s: %w", nodeID, method, errNoReply)
 		}
 		if reply.err != nil {
 			if reply.err.Code == protocol.CodeUnknownRequest {
@@ -642,7 +659,7 @@ func (nh *NodeHub) callRPC(ctx context.Context, nodeID domain.NodeID, method str
 		if mayNotKnow {
 			return nil, say.Errorf("设备没有回应，可能是%w", errOldDevice)
 		}
-		return nil, fmt.Errorf("%s timeout for node %q", method, nodeID)
+		return nil, fmt.Errorf("%s timeout for node %q: %w", method, nodeID, errNoReply)
 	case <-ctx.Done():
 		nh.dropPendingRPC(rpcID)
 		return nil, ctx.Err()

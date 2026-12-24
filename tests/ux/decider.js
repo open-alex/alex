@@ -15,7 +15,8 @@ function tried(said, state) {
 
 /**
  * 一个判断服务的替身，讲 Jev 的协议。hears 是 {一句话: [动作, 对话标题, 把握]}，没写到的话都算一件新事。
- * places 是 {一句话: 它说的设备或项目叫什么}，在选项说明里找得到这个名字才算听懂，没写到的话都没有指定。
+ * places 是 {一句话: 它说的设备、项目或执行器叫什么}，在选项说明里找得到这个名字才算听懂，没写到的话都没有指定。
+ * 写成 {name, sure} 就按这个把握答。
  * lasting 是一组记忆的正文，问到它们是不是长期偏好时答是，别的都答不是。
  * earlier 是 {一句话: 它说的是更早的哪条对话}，没写到的话都不是。
  * 在跑的对话里说的每一句还会问一次是不是叫停，收在 halts 里。
@@ -49,15 +50,16 @@ export async function decider(hears = {}, trialAnswer = tried, places = {}, earl
     }
     if (!questions.act) {
       placed.push({ said, questions });
+      const { name: named = places[said], sure = 0.96 } = places[said] ?? {};
       const place = ({ criteria }) => {
-        const choice = Object.keys(criteria).find((id) => id !== "unsaid" && [places[said]].flat().some((name) => name && criteria[id].includes(name))) ?? "unsaid";
-        return { choice, confidence: 0.96, probabilities: { [choice]: 0.96 } };
+        const choice = Object.keys(criteria).find((id) => id !== "unsaid" && [named].flat().some((name) => name && criteria[id].includes(name))) ?? "unsaid";
+        return { choice, confidence: sure, probabilities: { [choice]: sure } };
       };
       return res.end(JSON.stringify({ answers: Object.fromEntries(Object.entries(questions).map(([name, q]) => [name, place(q)])) }));
     }
     const options = questions.act.criteria;
     asked.push({ said, options, state, key: req.headers.authorization });
-    const [verb, title, sure = 0.98] = hears[said] ?? [trialAnswer(said, state) ?? "say_new"];
+    const [verb, title, sure = 0.98] = hears[said] ?? [(await trialAnswer(said, state)) ?? "say_new"];
     const choice = title ? Object.keys(options).find((id) => id.startsWith(verb + "_T") && options[id].includes(title)) ?? "没有这个选项" : verb;
     res.end(JSON.stringify({ answers: { act: { choice, confidence: sure, probabilities: { [choice]: sure } } }, usage: { input_tokens: 700, output_tokens: 1 } }));
   }).listen(0, "127.0.0.1");

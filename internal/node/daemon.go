@@ -621,6 +621,8 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 		go d.serveJob(ctx, c, msg)
 	case protocol.MethodProjectProbe:
 		go d.serveProbe(ctx, c, msg)
+	case protocol.MethodTurnFile:
+		go d.serveTurnFile(ctx, c, msg)
 	case protocol.MethodNodeFSRead:
 		var p protocol.NodeFSReadParams
 		if err := json.Unmarshal(msg.Params, &p); err != nil {
@@ -880,15 +882,13 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 		return
 	}
 
-	cwd := p.CWD
-	if cwd == "" || cwd == "." {
-		if wd, err := os.Getwd(); err == nil && wd != "" {
-			cwd = wd
-		} else {
-			cwd = d.cfg.NodeDir
-		}
-	} else if abs, err := filepath.Abs(cwd); err == nil {
-		cwd = abs
+	fail := func(err error) {
+		d.recordAndSend(ctx, p.SessionID, protocol.EventSessionError, map[string]any{"error_class": domain.ErrNotReady, "message": protocol.Scrub(err.Error())})
+	}
+	cwd, err := d.workDir(ctx, p)
+	if err != nil {
+		fail(err)
+		return
 	}
 	scopes := make([]string, 0, len(p.ScopeRoots))
 	for _, sc := range p.ScopeRoots {
@@ -902,9 +902,6 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 	}
 	var worktreePath string
 	var observed *protocol.ProjectChange
-	fail := func(err error) {
-		d.recordAndSend(ctx, p.SessionID, protocol.EventSessionError, map[string]any{"error_class": domain.ErrNotReady, "message": protocol.Scrub(err.Error())})
-	}
 	if err := checkWorkspace(d.grant, cwd, scopes, p.PermissionMode); err != nil {
 		d.recordAndSend(ctx, p.SessionID, protocol.EventSessionError, map[string]any{"error_class": domain.ErrPolicyBlocked, "message": err.Error()})
 		return
@@ -983,12 +980,9 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 
 	var stagedAttachments []protocol.StagedAttachment
 	if len(p.Attachments) > 0 {
-		d.mu.Lock()
-		nodeID := d.cfg.NodeID
-		d.mu.Unlock()
-		staged, stageDir, sErr := stageAttachments(ctx, d.cfg.HubWSURL, d.cfg.NodeDir, nodeID, d.cfg.NodeName, d.cfg.BearerToken, p.SessionID, p.Attachments)
+		staged, stageDir, sErr := d.stageFiles(ctx, &p, earlierFilesWait)
 		if sErr != nil {
-			fail(say.Errorf("附件没能传到设备上：%w", sErr))
+			fail(say.Errorf("附件没有取到，这一轮没有开始：%w", sErr))
 			return
 		}
 		stagedAttachments = staged
@@ -997,6 +991,9 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 		}
 	}
 
+	if err := d.journal.recordDirs(ctx, p.SessionID, append([]string{cwd}, scopes...)); err != nil {
+		Log.Printf("%q did not note where %s works: %v", d.cfg.NodeName, p.SessionID, err)
+	}
 	path, err := ShortSocketPath(d.cfg.ShimSocketSeed + "|" + string(p.SessionID))
 	if err != nil {
 		fail(err)
@@ -1418,7 +1415,12 @@ func stageAttachments(
 		}
 
 		safeName := sanitizeAttachmentSegment(ref.Name, ref.ID)
-		destPath := filepath.Join(stageDir, safeName)
+		own := filepath.Join(stageDir, ref.ID) // many files are called image.png
+		if err := os.MkdirAll(own, 0o700); err != nil {
+			_ = resp.Body.Close()
+			return nil, stageDir, err
+		}
+		destPath := filepath.Join(own, safeName)
 		if !protocol.IsWithinScopeRoots(destPath, []string{stageDir}) {
 			_ = resp.Body.Close()
 			return nil, stageDir, fmt.Errorf("attachment path escapes stage dir")

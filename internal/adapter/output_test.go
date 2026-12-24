@@ -183,10 +183,27 @@ func TestNativeTerminalReceipts(t *testing.T) {
 		{"agy-empty", `{"event":"result","result":{"status":"SUCCESS"}}`, []string{"error"}},
 		{"cc-incomplete", `{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"partial"}}}`, []string{"delta partial", "error"}},
 		{"codex-failed", `{"method":"turn/completed","params":{"turn":{"status":"failed","error":{"message":"failed"}}}}`, []string{"error"}},
-		{"codex-retry", `{"method":"error","params":{"willRetry":true,"error":{"message":"retry"}}}
+		{"codex-retry", `{"method":"error","params":{"willRetry":true,"error":{"message":"Reconnecting... 1/5"}}}
+{"method":"error","params":{"willRetry":true,"error":{"message":"Reconnecting... 2/5"}}}
 {"method":"item/completed","params":{"item":{"type":"agentMessage","text":"one"}}}
+{"method":"error","params":{"willRetry":true,"error":{"message":"Reconnecting... 1/5"}}}
 {"method":"item/agentMessage/delta","params":{"delta":"two"}}
-{"method":"turn/completed","params":{"turn":{"status":"completed"}}}`, []string{"delta one", "delta two", "message two", "completed"}},
+{"method":"turn/completed","params":{"turn":{"status":"completed"}}}`, []string{"activity retry 1", "activity retry 2", "delta one", "activity retry 1", "delta two", "message two", "completed"}},
+		{"cc-retry", `{"type":"system","subtype":"api_retry","attempt":1,"max_retries":10,"retry_delay_ms":500,"error_status":529,"error":"overloaded"}
+{"type":"system","subtype":"api_retry","attempt":2,"max_retries":10,"retry_delay_ms":1000,"error_status":null,"error":"unknown"}
+{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"ok"}}}
+{"type":"result","result":"ok"}`, []string{"activity retry 1", "activity retry 2", "delta ok", "message ok", "completed"}},
+		{"pi-retry", `{"type":"message_end","message":{"role":"assistant","stopReason":"error","errorMessage":"529 overloaded"}}
+{"type":"agent_end"}
+{"type":"auto_retry_start","attempt":1,"maxAttempts":3,"delayMs":2000,"errorMessage":"529 overloaded"}
+{"type":"auto_retry_end","success":true,"attempt":1}
+{"type":"message_end","message":{"role":"assistant","stopReason":"stop","content":[{"type":"text","text":"ok"}]}}
+{"type":"agent_end"}`, []string{"activity retry 1", "message ok", "completed"}},
+		{"pi-gave-up", `{"type":"message_end","message":{"role":"assistant","stopReason":"error","errorMessage":"529 overloaded"}}
+{"type":"auto_retry_start","attempt":1,"maxAttempts":1,"delayMs":2000,"errorMessage":"529 overloaded"}
+{"type":"message_end","message":{"role":"assistant","stopReason":"error","errorMessage":"529 overloaded"}}
+{"type":"auto_retry_end","success":false,"attempt":1,"finalError":"529 overloaded"}
+{"type":"agent_end"}`, []string{"activity retry 1", "error"}},
 		{"codex-early-exit", `{"method":"turn/started","params":{"turn":{"id":"t"}}}`, []string{"error"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -200,6 +217,8 @@ func TestNativeTerminalReceipts(t *testing.T) {
 				a = NewClaudeAdapter(writeReplayScript(t, path), "")
 			case "agy":
 				a = NewAgyAdapter(writeReplayScript(t, path), "")
+			case "pi":
+				a = NewPiAdapter(writeReplayScript(t, path), "", PiProviderConfig{}, nil)
 			default:
 				a = NewCodexAdapter(writeCodexReplay(t, path), "")
 			}
@@ -210,7 +229,7 @@ func TestNativeTerminalReceipts(t *testing.T) {
 			for _, want := range tc.want {
 				select {
 				case ev := <-a.Events():
-					if got := strings.TrimSpace(ev.Kind + " " + ev.Text); got != want {
+					if got := strings.Join(strings.Fields(ev.Kind+" "+ev.ToolKind+" "+ev.Text), " "); got != want {
 						t.Fatalf("got %q want %q", got, want)
 					}
 				case <-time.After(3 * time.Second):

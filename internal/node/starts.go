@@ -3,6 +3,7 @@ package node
 import (
 	"context"
 	"encoding/json"
+	"math/bits"
 	"slices"
 	"time"
 
@@ -18,6 +19,7 @@ func (d *Daemon) watchStarts(ctx context.Context) {
 	silent, stuck := time.NewTicker(d.recheck/4), time.NewTicker(d.recheck)
 	defer silent.Stop()
 	defer stuck.Stop()
+	var tries uint
 	for {
 		select {
 		case <-ctx.Done():
@@ -28,6 +30,14 @@ func (d *Daemon) watchStarts(ctx context.Context) {
 			}
 		case <-stuck.C:
 			d.tryStuckAgain(ctx)
+			if d.lacksModels() { // after one minute, two, four and so on
+				if tries++; bits.OnesCount(tries) == 1 {
+					d.refreshHarnesses(ctx)
+					d.tellHarnesses(ctx)
+				}
+			} else {
+				tries = 0
+			}
 		}
 	}
 }
@@ -99,6 +109,13 @@ func (d *Daemon) tryStuckAgain(ctx context.Context) {
 		d.refreshHarnesses(ctx)
 		d.tellHarnesses(ctx)
 	}
+}
+
+// lacksModels tells whether a CLI did not list its models when it was asked.
+func (d *Daemon) lacksModels() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return slices.ContainsFunc(d.cfg.Harnesses, func(h domain.NodeHarness) bool { return h.Status == domain.HealthDegraded })
 }
 
 // refreshHarnesses looks again at what this device has to work with.

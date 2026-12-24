@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { PrivateNoticesSwitch } from "./PrivateNoticesSwitch";
+import { isUnread, Unread } from "@/components/Unread";
 import {
   api,
   type FeishuConfig,
@@ -326,7 +327,7 @@ export function ChannelsPage() {
         ? { tone: "success" as const, label: t`运行中` }
         : configured
           ? { tone: "warning" as const, label: t`已停止` }
-          : { tone: "neutral" as const, label: t`未接入` };
+          : { tone: "neutral" as const, label: status ? t`未接入` : "—" };
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -383,13 +384,14 @@ export function ChannelsPage() {
             </div>
           )}
 
+          {isUnread(statusQ) && <Unread of={statusQ} />}
           {statusQ.isLoading && viewMode === "auto" ? (
             <div className="flex items-center gap-2 py-8 text-[13px] text-[var(--ink-3)]">
               <Spinner size={14} />{" "}{t`正在读取渠道状态…`}</div>
           ) : null}
 
           {/* 1. Empty Channel Directory */}
-          {!statusQ.isLoading && effectiveView === "empty" && (
+          {status && effectiveView === "empty" && (
             <Card>
               <CardHeader
                 title={t`连接消息渠道`}
@@ -934,7 +936,7 @@ export function ChannelsPage() {
           )}
 
           {/* 7. Connected Management + Fault Banner */}
-          {!statusQ.isLoading && effectiveView === "connected" && status && (
+          {effectiveView === "connected" && status && (
             <>
               {(status.needs_owner || status.refused_dm) && (
                 <OwnerMissing status={status} groupsOpen={!!savedCfg?.allowed_chat_ids?.length} onEdit={openManualWithSaved} />

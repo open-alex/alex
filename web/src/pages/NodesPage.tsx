@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronRight, Monitor, Plus, RefreshCw, ServerOff, Trash2, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useLocation } from "wouter";
+import { isUnread, Unread } from "@/components/Unread";
 import { api, type NodeInfo } from "@/api/client";
 import { Badge } from "@/components/affect/badge-clean";
 import { Button } from "@/components/affect/button-clean";
@@ -72,7 +73,7 @@ export function NodesPage() {
           <Monitor className="size-4 shrink-0 text-[var(--ink-2)]" strokeWidth={1.75} />
           <h1 className="m-0 truncate text-[13.5px] font-semibold">{t({ message: "设备", context: "导航" })}</h1>
           <Badge size="sm" tone={onlineCount > 0 ? "success" : "neutral"} dot>
-            {t`${onlineCount}/${nodes.length} 在线`}</Badge>
+            {nodesQ.data ? t`${onlineCount}/${nodes.length} 在线` : "—"}</Badge>
         </div>
         <Button
           variant="primary"
@@ -84,14 +85,14 @@ export function NodesPage() {
 
       <div className="flex-1 overflow-y-auto px-6 py-5 max-md:px-4">
         <div className="mx-auto flex max-w-[1120px] flex-col gap-5">
-          <TopologyStage
+          {!isUnread(nodesQ) && <TopologyStage
             nodes={nodes}
             slotActive={slotActive}
             slotCap={slotCap}
             feishuRunning={feishuRunning}
-            feishuConfigured={feishuStQ.data?.configured ?? false}
+            feishuConfigured={feishuStQ.data?.configured}
             feishuError={Boolean(feishuStQ.data?.last_error)}
-          />
+          />}
 
           <PendingPairLine pairing={pairing} onOpen={() => setPairOpen(true)} />
 
@@ -107,7 +108,7 @@ export function NodesPage() {
             </div>
           )}
 
-          {!nodesQ.isLoading && onlineCount === 0 && (
+          {nodesQ.data && onlineCount === 0 && (
             <div className="flex flex-wrap items-start gap-3 rounded-xl border border-[var(--danger)]/35 bg-[var(--danger-soft)] px-4 py-3 text-[13px]">
               <ServerOff className="mt-0.5 size-4 shrink-0 text-[var(--danger-fg)]" strokeWidth={1.75} />
               <div className="min-w-0 flex-1">
@@ -139,9 +140,9 @@ export function NodesPage() {
                     value={filter}
                     onChange={(v) => setFilter(v as "all" | "online" | "offline")}
                     options={[
-                      { value: "all", label: t`全部`, count: nodes.length },
-                      { value: "online", label: t`在线`, count: onlineCount },
-                      { value: "offline", label: t`离线`, count: offlineCount },
+                      { value: "all", label: t`全部`, count: nodesQ.data?.length },
+                      { value: "online", label: t`在线`, count: nodesQ.data && onlineCount },
+                      { value: "offline", label: t`离线`, count: nodesQ.data && offlineCount },
                     ]}
                   />
                 </div>
@@ -155,13 +156,15 @@ export function NodesPage() {
                   value={filter}
                   onChange={(v) => setFilter(v as "all" | "online" | "offline")}
                   options={[
-                    { value: "all", label: t`全部`, count: nodes.length },
-                    { value: "online", label: t`在线`, count: onlineCount },
-                    { value: "offline", label: t`离线`, count: offlineCount },
+                    { value: "all", label: t`全部`, count: nodesQ.data?.length },
+                    { value: "online", label: t`在线`, count: nodesQ.data && onlineCount },
+                    { value: "offline", label: t`离线`, count: nodesQ.data && offlineCount },
                   ]}
                 />
               </div>
-              {nodesQ.isLoading ? (
+              {isUnread(nodesQ) ? (
+                <Unread of={nodesQ} />
+              ) : nodesQ.isLoading ? (
                 <div className="flex items-center gap-2 py-4 text-[var(--ink-3)]"><Spinner size={14} />{" "}{t`加载设备列表…`}</div>
               ) : filtered.length === 0 ? (
                 <EmptyState

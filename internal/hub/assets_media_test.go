@@ -94,3 +94,13 @@ func TestAssetInlineMediaSafetyRangeAndNodeAuth(t *testing.T) {
 		t.Fatalf("expected 401 for bad node bearer token, got %d", recBad.Code)
 	}
 }
+
+func TestAssetTooBigIsSaidInPlainWords(t *testing.T) {
+	h := newTestHub(t)
+	h.assets = NewAssetStore(h.store, t.TempDir(), 1<<20)
+	rec := httptest.NewRecorder()
+	h.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8080/api/v1/assets", bytes.NewReader(make([]byte, 1<<20+1))))
+	if got := strings.TrimSpace(rec.Body.String()); rec.Code != http.StatusRequestEntityTooLarge || got != "文件超过 1 MB" {
+		t.Fatalf("a file over the limit: %d %q", rec.Code, got)
+	}
+}

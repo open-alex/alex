@@ -1,10 +1,11 @@
 import { t } from "@lingui/core/macro";
 import type { QueryClient } from "@tanstack/react-query";
-import { useCallback, useSyncExternalStore, type KeyboardEvent, type SetStateAction } from "react";
-import { api, type HubStatus } from "@/api/client";
-import { unreached } from "@/api/webAccess";
-import { Spinner } from "@/components/affect/spinner-clean";
-import { WordsButton } from "@/components/chat/WaitingMessage";
+import { useCallback, useEffect, useSyncExternalStore, type KeyboardEvent, type SetStateAction } from "react";
+import { api, type HubStatus, type SendChatResult } from "@/api/client";
+import { answered, HubError } from "@/api/webAccess";
+import type { PendingAttachment } from "@/components/chat/MediaAttachments";
+import type { Choice } from "./choice";
+import { forgetAllAttachments, isReady, keep, readFiles, release, revive, useAttachments, writeFiles, type Kept } from "./attachments";
 
 /** 首页和对话页共用：回车发送；Shift+回车，或触屏上的回车换行；⌘/Ctrl+回车总是发送。 */
 export function sendOnEnter(send: () => void) {
@@ -25,18 +26,6 @@ export function SendHint() {
       <i className="h-4 w-px" />
       <span className="whitespace-nowrap">{t`回车发送，Shift+回车换行`}</span>
     </span>
-  );
-}
-
-/** 发出去还没着落的一句。设备没连上时先留在这一页，能拿回去。 */
-export function Going({ words, waiting, doing, onTakeBack }: { words: string; waiting: boolean; doing: string; onTakeBack: () => void }) {
-  return (
-    <div role="status" data-sending className="alex-fade-in flex min-w-0 items-center gap-2 px-1 text-[12.5px] text-[var(--ink-2)] max-md:flex-wrap">
-      <Spinner size={12} />
-      <span className="shrink-0">{waiting ? t`设备没连上，连上就发，这一页先别关` : doing}</span>
-      <span className="min-w-0 truncate text-[var(--ink-3)]">「{words}」</span>
-      {waiting && <span className="ml-auto shrink-0 text-[11.5px] text-[var(--ink-3)]"><WordsButton onClick={onTakeBack}>{t`放回输入框`}</WordsButton></span>}
-    </div>
   );
 }
 
@@ -61,22 +50,62 @@ export async function tierToSend(qc: QueryClient, chosen: string): Promise<strin
   return (tiers?.find((t) => t.is_default) ?? tiers?.[0])?.id;
 }
 
-/** 本人把还没交出去的一句拿了回来，不是没发成。 */
-export class TakenBack extends Error {}
-const holding = new Map<string, () => void>();
-export const takeBack = (id: string) => holding.get(id)?.();
+/** 一台设备都没连上。总台这时不收新的活，也不替人留着，所以话先留在这一页，有设备连上再交出去。 */
+export const noDevice = (qc: QueryClient) => qc.getQueryData<HubStatus>(["status"])?.nodes_online === 0;
 
-/** 一台设备都没连上时，总台不收新的活，也不替人留着。所以这句先留在这一页，有设备连上再交出去。 */
-export async function deviceBack(qc: QueryClient, id: string) {
-  let dropped = false;
-  holding.set(id, () => { dropped = true; });
-  for (; qc.getQueryData<HubStatus>(["status"])?.nodes_online === 0; await pause(200)) if (dropped) throw new TakenBack();
-}
+/** 还没开出对话的那一页，用的输入框。 */
+export const NEW = "new";
+
+/**
+ * 发出去、还没有着落的一句，连同它的附件和当时选好的项。一按发送它就不在输入框里了，框里的都是后面写的；
+ * 送到了就不再记着，肯定没送到才回到框里，框里又有了字就单独列在上面。从来不拿框里的字去认它。
+ */
+export type Sent = {
+  text: string;
+  files: PendingAttachment[];
+  /** 再发还是这个编号，Alex 不会做两遍。 */
+  number: string;
+  /**
+   * queue 等前一句，device 等设备，out 交出去了，unheard 没等到回音，还不知道送到没有，
+   * lost 肯定没送到，box 也没送到，回到了输入框里，可以再改。
+   */
+  at: "queue" | "device" | "out" | "unheard" | "lost" | "box";
+  /** 没送到的原因。 */
+  why?: string;
+  /** 没送到是因为前一句没送到，那一句的编号。 */
+  after?: string;
+  /** 按下的时候选着什么。再发还是照这个，不看那时候框旁边选着什么。 */
+  picked?: Choice;
+  /** 点过“新建对话”，它和框里的不是一件事。同一件事的几句记着同一个编号，照旧进同一条。 */
+  apart?: string;
+  /** 同一件事的前一句已经开出了这条对话，它没送到，还留在原来那一页。再发就去那里。 */
+  to?: string;
+};
+
+/** 送到了。断开过、后来才问到的，只知道在哪条对话里；还在问归哪条时，thread_id 是空的。 */
+export type Arrived = Partial<SendChatResult> & { thread_id: string; late?: boolean };
 
 const PREFIX = "alex.draft.";
-const NUMBER = "alex.draft-number.";
+const SENT = "alex.sent.";
+/** 框旁边选好的项也是一份草稿，见 choice.ts。 */
+export const CHOICE = "choice.";
 const drafts = new Map<string, string>();
+const sent = new Map<string, Sent[]>();
+/** 这一页正在管的编号。刷新以后就没有了。 */
+const live = new Set<string>();
+/** 每个输入框排在最后的那句。按下的先后就是交出去的先后。没送到的话是哪一句没送到。 */
+const line = new Map<string, Promise<string | undefined>>();
 const listeners = new Set<() => void>();
+
+function store(key: string, value: string) {
+  try {
+    if (value) sessionStorage.setItem(key, value);
+    else sessionStorage.removeItem(key);
+  } catch {
+    // 存储写满时不能挡住打字和发送，内存里还有，只是刷新后不在。
+  }
+  for (const notify of listeners) notify();
+}
 
 function readDraft(id: string): string {
   let text = drafts.get(id);
@@ -85,15 +114,31 @@ function readDraft(id: string): string {
 }
 
 function writeDraft(id: string, text: string) {
-  if (text === readDraft(id)) return; // 离开这一页时从存储里拿掉的，不能又写回去
+  if (text === readDraft(id)) return;
   drafts.set(id, text);
-  try {
-    if (text) sessionStorage.setItem(PREFIX + id, text);
-    else sessionStorage.removeItem(PREFIX + id);
-  } catch {
-    // 存储写满时不能挡住打字，草稿仍在内存里，只是刷新后不在。
+  store(PREFIX + id, text);
+}
+
+const readChoice = (id: string) => JSON.parse(readDraft(CHOICE + id) || "{}") as Choice;
+
+const writeChoice = (id: string, choice: Choice) => writeDraft(CHOICE + id, Object.keys(choice).length ? JSON.stringify(choice) : "");
+
+/** 按下以后又动过的那几项。 */
+const changed = (was: Choice | undefined, now: Choice) =>
+  Object.fromEntries(Object.entries(now).filter(([k, v]) => v !== was?.[k as keyof Choice])) as Choice;
+
+export function readSent(id: string): Sent[] {
+  let all = sent.get(id);
+  if (!all) {
+    const kept = JSON.parse(sessionStorage.getItem(SENT + id) ?? "[]") as (Sent & { files: Kept[] })[];
+    sent.set(id, (all = kept.map((it) => ({ ...it, files: revive(it.files) }))));
   }
-  for (const notify of listeners) notify();
+  return all;
+}
+
+export function writeSent(id: string, all: Sent[]) {
+  sent.set(id, all);
+  store(SENT + id, all.length ? JSON.stringify(all.map((it) => ({ ...it, files: keep(it.files) }))) : "");
 }
 
 function subscribe(notify: () => void) {
@@ -104,8 +149,8 @@ function subscribe(notify: () => void) {
 }
 
 /**
- * 每个输入框的文字草稿，留在当前标签页，离开和刷新都在，不含附件。
- * 存在组件外面：发送还没返回就离开这一页时，成功后仍要清掉，否则回来会以为没发出去。
+ * 每个输入框的文字草稿，留在当前标签页，离开和刷新都在。附件见 attachments.ts。
+ * 存在组件外面：发送还没返回就离开这一页，后来没送到的，字照样回得来。
  */
 export function useTextDraft(id: string) {
   const text = useSyncExternalStore(subscribe, () => readDraft(id));
@@ -116,63 +161,249 @@ export function useTextDraft(id: string) {
   return [text, setText] as const;
 }
 
-// 没等到结果的一句话留着编号，刷新后再发也还是同一句，Alex 不会做两遍。改过字或附件就是另一句。
-function numberOf(id: string, words: string): string {
-  const [was, kept] = JSON.parse(sessionStorage.getItem(NUMBER + id) ?? "[]") as string[];
-  if (was === words && kept) return kept;
-  const next = "web_" + Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
-  try {
-    sessionStorage.setItem(NUMBER + id, JSON.stringify([words, next]));
-  } catch {
-    // 存储写满时照样发，只是失败后再发会是一个新编号。
-  }
-  return next;
+const isEmpty = (id: string) => !readDraft(id).trim() && !readFiles(id).length;
+
+/** 框里没写着什么，也没有给下一句选好什么，也没有话还没着落。 */
+export const isIdle = (id: string) => isEmpty(id) && !readDraft(CHOICE + id) && !readSent(id).length;
+
+/** 一个输入框发出去、还没有着落的话。box 是回到了框里的那句，others 是不在框里、要列在上面的。 */
+export function useSent(id: string) {
+  const all = useSyncExternalStore(subscribe, () => readSent(id));
+  const [text] = useTextDraft(id);
+  const empty = useAttachments(id).items.length === 0 && !text.trim();
+  // 框清空了，回来的那句就是不要了，再写的是新的一句。
+  useEffect(() => {
+    if (empty && readSent(id).some((it) => it.at === "box")) writeSent(id, readSent(id).filter((it) => it.at !== "box"));
+  }, [id, empty]);
+  return { all, box: all.find((it) => it.at === "box"), others: all.filter((it) => it.at !== "box") };
 }
 
-/** 发到一半断开的那句，连上以后按编号问总台收到没有。没收到的留在输入框里，由本人再发。 */
-async function askWhereSaid(id: string, number: string, onSaid: (at: { thread_id: string }) => void) {
-  for (;;) {
-    await pause(1000);
-    if (!sessionStorage.getItem(NUMBER + id)?.includes(number)) return; // 又发过，已经有了回音
+export const newNumber = () => "web_" + Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
+
+/** 不是在输入框里写的一句，比如按了“继续”。 */
+export const sentence = (text: string): Sent => ({ text, files: [], number: newNumber(), at: "queue" });
+
+/** 交给总台的字和附件。 */
+export function contents({ text, files }: Sent) {
+  const asset_ids = files.flatMap((f) => f.assetId ?? []);
+  return { prompt: text.trim() || t`请查看附件内容并给出分析。`, asset_ids: asset_ids.length ? asset_ids : undefined };
+}
+
+/** 把输入框里的字和附件整个拿出来发。没写字，或者附件还没传好，就什么都不拿。连按两下时，第二下已经没有东西了。 */
+export function take(id: string): Sent | undefined {
+  const it: Sent = { ...sentence(readDraft(id)), files: readFiles(id) };
+  if (isEmpty(id) || !it.files.every(isReady)) return;
+  const names = (files: PendingAttachment[]) => files.map((f) => f.assetId).join();
+  const was = readSent(id).find((s) => s.at === "box");
+  // 没送到、回来以后一个字都没改的，还是同一句。
+  if (was && was.text === it.text && names(was.files) === names(it.files)) it.number = was.number;
+  writeSent(id, readSent(id).filter((s) => s !== was));
+  writeDraft(id, "");
+  writeFiles(id, []);
+  return it;
+}
+
+function find(number: string) {
+  for (const [id, all] of sent) {
+    const it = all.find((s) => s.number === number);
+    if (it) return { id, it };
+  }
+}
+
+const change = (number: string, how: Partial<Sent>) => {
+  const { id } = find(number) ?? {};
+  if (id) writeSent(id, readSent(id).map((s) => (s.number === number ? { ...s, ...how } : s)));
+};
+
+/** 不管它了。它要是还没交出去，就不交了。 */
+export function drop(number: string) {
+  const { id } = find(number) ?? {};
+  if (id) writeSent(id, readSent(id).filter((s) => s.number !== number));
+}
+
+/** 本人要它回输入框，框里已经写着的接在它下面。没送到、原样回去的还是同一句。 */
+export function takeBack({ number }: Sent) {
+  const { id, it } = find(number) ?? {};
+  if (!id || !it) return;
+  if (it.at === "lost" && isEmpty(id)) change(number, { at: "box" });
+  else drop(number);
+  writeChoice(id, { ...it.picked, ...readChoice(id) });
+  writeDraft(id, [it.text, readDraft(id)].filter(Boolean).join("\n"));
+  writeFiles(id, [...it.files, ...readFiles(id)]);
+}
+
+/** 肯定没送到。框空着就回到框里；框里有字，或者框已经是另一件事的了，就一个都不动，光标和打到一半的拼音都还在。 */
+function lose(number: string, why: string) {
+  const { id, it } = find(number) ?? {};
+  if (!id || !it) return;
+  const empty = isEmpty(id) && !it.apart;
+  if (empty) {
+    writeSent(id, readSent(id).filter((s) => s.at !== "box"));
+    writeChoice(id, { ...it.picked, ...readChoice(id) });
+    writeDraft(id, it.text);
+    writeFiles(id, it.files);
+  }
+  change(number, { at: empty ? "box" : "lost", why });
+}
+
+/**
+ * 新对话开出来了，后面排着的、写的字、附件和选好的项都是接着它说的，整个跟过去；没再动过的项，这条对话已经在用了。
+ * 点过“新建对话”的，跟过去的只有和它一起说、已经排着的那几句，框里的是另一件事；没送到的还列在原来那一页，人就在那里看着。
+ */
+function follow({ apart, picked }: Sent, to: string) {
+  if (!apart) {
+    writeDraft(to, [readDraft(to), readDraft(NEW)].filter(Boolean).join("\n"));
+    writeDraft(NEW, "");
+    writeFiles(to, [...readFiles(to), ...readFiles(NEW)]);
+    writeFiles(NEW, []);
+    writeChoice(to, { ...readChoice(to), ...readChoice(NEW) });
+    writeChoice(NEW, {});
+  }
+  const all = readSent(NEW).map((it) => (it.apart === apart ? { ...it, to, picked: changed(picked, it.picked ?? {}) } : it));
+  const goes = all.filter((it) => it.apart === apart && (!apart || isGoing(it)));
+  writeSent(to, [...readSent(to), ...goes.map((it) => ({ ...it, apart: undefined, to: undefined }))]);
+  writeSent(NEW, all.filter((it) => !goes.includes(it)));
+  const last = line.get(apart ?? NEW);
+  if (last) line.set(to, last);
+  line.delete(apart ?? NEW);
+}
+
+/** 点了“新建对话”。还没有着落的那几句归它们自己那条，之后说的另开一条。框里的字不动。 */
+export function setApart() {
+  const mine = readSent(NEW).filter((it) => !it.apart && it.at !== "box");
+  if (!mine.length) return;
+  const apart = mine[0]!.number;
+  writeSent(NEW, readSent(NEW).map((it) => (mine.includes(it) ? { ...it, apart } : it)));
+  writeChoice(NEW, changed(mine.at(-1)!.picked, readChoice(NEW)));
+  const last = line.get(NEW);
+  if (last) line.set(apart, last);
+  line.delete(NEW);
+}
+
+/** 过一秒再问，网一回来马上就问。 */
+const nextTry = () =>
+  new Promise<void>((done) => {
+    const go = () => {
+      window.clearTimeout(id);
+      window.removeEventListener("online", go);
+      done();
+    };
+    const id = window.setTimeout(go, 1000);
+    window.addEventListener("online", go);
+  });
+
+/** 按编号问总台收到没有，问到为止。没收到是 null，本人说不管它了是 undefined。 */
+async function ask(number: string) {
+  for (; ; await nextTry()) {
+    if (find(number)?.it.at !== "unheard") return;
     try {
-      const at = await api.whereSaid(number);
-      sessionStorage.removeItem(NUMBER + id);
-      return onSaid(at);
+      return await api.whereSaid(number);
     } catch (e) {
-      if (!unreached(e)) return;
+      if (e instanceof HubError && e.status === 404) return null;
     }
   }
 }
 
+type Way = {
+  /** 现在能不能交出去，不能就先留在这一页。 */
+  away?: () => boolean;
+  /** 轮到它了，备好要交的东西。id 是它这时候在哪个输入框，前一句刚开出对话的，已经是那条对话。没有 post 就是交过了，只问送到没有。 */
+  post?: (id: string, it: Sent) => Promise<(number: string) => Promise<Arrived>>;
+  /** id 是它送到时在哪个输入框，和 res 同一刻，页面跟着换过去，中间没有一帧是空的。 */
+  arrived: (res: Arrived, id: string, it: Sent) => void;
+};
+
 /**
- * 把一个输入框里的话发出去，send 拿到这句话的编号。没等到结果就刷新的，话多半已经送到，
- * 不再留着，免得又发一遍；没发成的、发送之后又改过的，照旧留着。
- * first 是发之前要等的，等的时候还没发，刷新了字照旧留着。
- * 断开了照没发成算，后来发现其实送到了，再叫一次 onSaid。
- * 用 beforeunload，因为浏览器会在 pagehide 之前掐断请求，看着像发送失败。手机 Safari 没有这个事件，刷新后字还在。
+ * 把一句话交出去，一直管到有着落。同一个输入框里按先后一句一句交，前一句没送到，后面的就先停下，免得没头没尾地送过去。
+ * 没等到回音的不当成没送到，按编号问清楚了再说。
  */
-export async function sendDraft<T>(id: string, assets: string[], send: (number: string) => Promise<T>, onSaid: (at: { thread_id: string }) => void, first?: Promise<unknown>) {
-  const sent = readDraft(id);
-  const number = numberOf(id, JSON.stringify([sent, ...assets]));
-  await first;
-  const leave = () => {
-    if (sessionStorage.getItem(PREFIX + id) === sent) sessionStorage.removeItem(PREFIX + id);
-  };
-  window.addEventListener("beforeunload", leave);
+export async function send(id: string, it: Sent, { away, post, arrived }: Way) {
+  const { number } = it;
+  if (live.has(number)) return;
+  live.add(number);
+  let over!: (failed?: string) => void;
+  const queue = it.to ?? it.apart ?? id;
+  const before = line.get(queue);
+  const mine = new Promise<string | undefined>((done) => (over = done));
+  line.set(queue, mine);
+  writeSent(id, [
+    ...readSent(id).filter((s) => s.number !== number),
+    { ...it, at: post ? "queue" : "unheard", why: undefined, after: undefined, picked: it.picked ?? readChoice(id) },
+  ]);
+  let failed: string | undefined;
   try {
-    const result = await send(number);
-    sessionStorage.removeItem(NUMBER + id);
-    return result;
+    const ahead = await before;
+    let res: Arrived | undefined;
+    if (post) {
+      if (ahead) {
+        change(number, { after: ahead });
+        throw new Error(t`前一句没送到，先停在这里`);
+      }
+      const waits = () => ["queue", "device"].includes(find(number)?.it.at ?? "");
+      if (waits() && away?.()) change(number, { at: "device" });
+      while (waits() && away?.()) await pause(200);
+      if (!waits()) return;
+      const here = find(number)!;
+      const go = await post(here.it.to ?? here.id, here.it);
+      if (!waits()) return;
+      change(number, { at: "out" });
+      res = await go(number).catch((e: unknown) => {
+        if (answered(e)) throw e;
+        change(number, { at: "unheard" });
+        return undefined;
+      });
+    }
+    if (!res) {
+      const said = await ask(number);
+      if (said === undefined) return;
+      if (!said) throw new Error(t`刚才断开了一会儿`);
+      res = { ...said, late: true };
+    }
+    const got = find(number);
+    if (!got) return; // 退出登录了
+    drop(number);
+    release(got.it.files);
+    if (!got.it.apart) writeChoice(got.id, changed(got.it.picked, readChoice(got.id)));
+    if (got.id === NEW && res.thread_id) follow(got.it, res.thread_id);
+    arrived(res, got.id, got.it);
   } catch (e) {
-    if (unreached(e)) void askWhereSaid(id, number, onSaid);
-    throw e;
+    failed = number;
+    lose(number, (e as Error).message);
   } finally {
-    window.removeEventListener("beforeunload", leave);
+    live.delete(number);
+    for (const [box, last] of line) if (last === mine) line.delete(box);
+    over(failed);
   }
 }
+
+/** 打开这一页时，把刷新以前没有着落的接着管：交出去过的问送到没有，还没交的就是没交。 */
+export function useLeftOver(id: string, arrived: Way["arrived"]) {
+  useEffect(() => {
+    for (const it of readSent(id)) {
+      if (live.has(it.number)) continue;
+      if (it.at === "out" || it.at === "unheard") void send(id, it, { arrived });
+      else if (it.at === "queue" || it.at === "device") lose(it.number, t`刷新页面时还没发出去`);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id]);
+}
+
+/** 因为前一句没送到停下的，前一句后来有了着落，就不能再那么说了。 */
+export const whyNot = ({ why = "", after }: Sent) => (after && !find(after) ? t`先停下了，还没发` : why);
+
+/** 框旁边现在选的，和它当时选的不一样。再发用不上现在选的，要先说一声。 */
+export const repicked = ({ number, picked }: Sent) => {
+  const box = find(number)?.id;
+  return !!box && Object.keys(changed(picked, readChoice(box))).length > 0;
+};
+
+/** 这个输入框里还有话在路上，或者排着。 */
+export const isGoing = (it: Sent) => it.at !== "lost" && it.at !== "box";
 
 /** 退出登录时用，之后页面会整页重载。 */
 export function forgetTextDrafts() {
   drafts.clear();
-  for (const key of Object.keys(sessionStorage)) if (key.startsWith(PREFIX) || key.startsWith(NUMBER)) sessionStorage.removeItem(key);
+  sent.clear();
+  forgetAllAttachments();
+  for (const key of Object.keys(sessionStorage)) if (key.startsWith(PREFIX) || key.startsWith(SENT)) sessionStorage.removeItem(key);
 }

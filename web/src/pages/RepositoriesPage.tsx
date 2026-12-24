@@ -11,6 +11,7 @@ import {
   Search,
   Settings2,
 } from "lucide-react";
+import { isUnread, Unread } from "@/components/Unread";
 import { api, type Project, type RepoSelection } from "@/api/client";
 import { Button } from "@/components/affect/button-clean";
 import { Dialog } from "@/components/affect/dialog-clean";
@@ -62,6 +63,7 @@ export function RepositoriesPage() {
   const total = repos.reduce((n, g) => n + g.Locations.length, 0);
   const issues =
     state?.Nodes?.filter((n) => n.Data.Limited || n.Data.Problem) ?? [];
+  const reads = [inventory, projects, fleet];
   const error = inventory.error || projects.error || fleet.error;
   const ready = !!state && !!projects.data && !!fleet.data;
   const close = () => {
@@ -99,17 +101,12 @@ export function RepositoriesPage() {
         </div>
       </header>
       <div className="mx-auto max-w-[960px] px-5 py-7 max-md:px-3 max-md:py-4">
-        <Issue error={error} />
-        {error && (
-          <Button
-            onClick={() => {
-              void projects.refetch();
-              void fleet.refetch();
-              void inventory.refetch();
-            }}
-          >{t`重试`}</Button>
+        {reads.some(isUnread) ? (
+          <Unread of={reads} />
+        ) : (
+          <Issue error={error} />
         )}
-        {!ready && !error && <p>{t`正在读取仓库…`}</p>}
+        {!ready && !reads.some(isUnread) && <p>{t`正在读取仓库…`}</p>}
         {ready && (
           <>
             <div className="mb-3 flex flex-wrap gap-2 items-center justify-between">

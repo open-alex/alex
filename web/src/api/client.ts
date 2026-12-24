@@ -1,5 +1,5 @@
 import { t } from "@lingui/core/macro";
-import { HubError, hubRequest } from "./webAccess";
+import { HubError, hubRequest, noReply } from "./webAccess";
 
 export interface SlotStatus {
   slot_cap: number;
@@ -506,6 +506,7 @@ export interface NodeHarness {
   Health?: HarnessHealth | null;
   Capabilities?: {
     catalog?: HarnessCatalog;
+    refused_models?: string[];
     [key: string]: unknown;
   } | null;
 }
@@ -542,6 +543,8 @@ export interface PairNodeResponse {
 export interface TiersResponse {
   tiers: ModelTier[];
   harness_usage: HarnessUsage[] | null;
+  /** Who names conversations just now. Nobody does without it. */
+  titles_by?: ModelCandidate;
 }
 
 export interface ThreadLatestSession {
@@ -718,6 +721,14 @@ export interface ProgressItem {
   step?: string;
   /** Titles of what waits for this one. */
   holds?: string[];
+  /** Whose failure it is, to say that the owner has seen it. */
+  message_id?: string;
+  /** A scheduled task that did not run, and where the owner sees to it. */
+  trigger_id?: string;
+  path?: string;
+  /** For "confirm": the version of the goal it is about, and what the owner named as proof that it is done. */
+  revision?: number;
+  criteria?: string[];
   ask_at?: string;
   next_check?: string;
   evidence?: DeliveryCheck[];
@@ -727,6 +738,12 @@ export interface ProgressItem {
   /** Whether Feishu has it too. Only for what waits for the owner, and only with Feishu set up. */
   notice?: { text: string; at?: string; failed?: boolean };
 }
+
+/** 批准先来的在上，新来的排在后面，不挤到正要按的那一条上面。 */
+const inTurn = (owner: ProgressItem[]) => [
+  ...owner.filter((i) => i.approval_id).sort((a, b) => Date.parse(a.since) - Date.parse(b.since)),
+  ...owner.filter((i) => !i.approval_id),
+];
 
 export interface WaitInfo {
   id: string;
@@ -767,6 +784,8 @@ export interface MissionDetail {
     steps: number;
     open_tasks?: number;
     unchecked?: number;
+    /** Why it cannot be called done right now. The Hub refuses it until then. */
+    unfinished?: string;
     checklist?: DeliveryCheck[];
   };
   mission: MissionInfo;
@@ -788,6 +807,14 @@ export interface MissionInfo {
   Ledger: WorkingStateLedger;
   CreatedAt: string;
   UpdatedAt: string;
+}
+
+export interface MissionPage {
+  missions: MissionInfo[] | null;
+  /** How many there are, on all pages. */
+  total: number;
+  /** Where the next page starts, empty on the last one. */
+  next: string;
 }
 
 export interface MissionRevision {
@@ -863,7 +890,11 @@ export interface SendChatResult {
   route_confidence?: number;
   status_text?: string;
   asking?: RouteQuestion;
+  offer_harness?: string;
 }
+
+/** 等到这时候还没有回音，就不再等了，断网、合过盖子的连接会一直挂着。 */
+const soon = () => ({ signal: AbortSignal.timeout(25_000) });
 
 async function reqJSON<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await hubRequest(path, {
@@ -871,17 +902,30 @@ async function reqJSON<T>(path: string, init?: RequestInit): Promise<T> {
     ...init,
   });
   if (!res.ok) throw await refused(res);
-  return res.json().catch((e: unknown) => {
-    throw e instanceof SyntaxError ? unclear(res.status) : e;
-  });
+  return res.json().catch(cutShort(res.status));
+}
+
+/** 发一句话。半分钟里没有回音就不等了，按编号去问送到没有，见 composer.tsx。 */
+async function say(path: string, body: SendChatPayload) {
+  const { signal } = soon();
+  try {
+    return await reqJSON<SendChatResult>(path, { method: "POST", headers: webHeaders, body: JSON.stringify(body), signal });
+  } catch (e) {
+    throw signal.aborted ? new HubError(t`没有连上 Alex，请稍后再试`, 0) : e;
+  }
 }
 
 const unclear = (status: number) =>
   new HubError([502, 503, 504].includes(status) ? t`没有连上 Alex，请稍后再试` : t`Alex 没有正常回应（${status}），请稍后再试`, status);
 
+/** 有了回音，内容没收全，比如刚按下就刷新。浏览器只给一句英文，不能照写。 */
+const cutShort = (status: number) => (e: unknown) => {
+  throw e instanceof SyntaxError || e instanceof TypeError ? unclear(status) : e;
+};
+
 /** Hub 说的话照写。代理的出错页不是写给本人看的。 */
 async function refused(res: Response) {
-  const text = (await res.text()).trim();
+  const text = (await res.text().catch(cutShort(res.status))).trim();
   return !text || text.startsWith("<") ? unclear(res.status) : new HubError(text, res.status);
 }
 
@@ -1075,6 +1119,8 @@ export const api = {
       body: JSON.stringify(tier),
     }),
   threads: () => reqJSON<{ threads: ThreadInfo[] | null }>("/api/v1/threads").then((r) => r.threads ?? []),
+  findThreads: (words: string, signal?: AbortSignal) =>
+    reqJSON<{ threads: ThreadInfo[] | null }>(`/api/v1/threads?find=${encodeURIComponent(words)}`, { signal }).then((r) => r.threads ?? []),
   threadDetail: (id: string, reply = "", signal?: AbortSignal) =>
     reqJSON<{
       thread: ThreadInfo;
@@ -1121,12 +1167,10 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ ref, force }),
     }),
-  sendChat: (body: SendChatPayload) =>
-    reqJSON<SendChatResult>("/api/v1/chat/send", { method: "POST", headers: webHeaders, body: JSON.stringify(body) }),
+  sendChat: (body: SendChatPayload) => say("/api/v1/chat/send", body),
   /** 按编号问一句话送到没有。没送到是 404；还在问归哪条时，thread_id 是空的。 */
-  whereSaid: (number: string) => reqJSON<{ thread_id: string }>("/api/v1/chat/said/" + number),
-  intakeSend: (body: SendChatPayload) =>
-    reqJSON<SendChatResult>("/api/v1/intake/send", { method: "POST", headers: webHeaders, body: JSON.stringify(body) }),
+  whereSaid: (number: string) => reqJSON<{ thread_id: string }>("/api/v1/chat/said/" + number, soon()),
+  intakeSend: (body: SendChatPayload) => say("/api/v1/intake/send", body),
   classifier: () => reqJSON<ClassifierConfig>("/api/v1/classifier"),
   updateClassifier: (body: Pick<ClassifierConfig, "on" | "candidates"> & { keys?: Record<string, string> }) =>
     reqJSON<ClassifierConfig>("/api/v1/classifier", { method: "PUT", headers: webHeaders, body: JSON.stringify(body) }),
@@ -1190,12 +1234,21 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ reason: "web operator interrupt" }),
     }),
-  progress: () => reqJSON<ProgressSnapshot>("/api/v1/progress", {headers:webHeaders, cache:"no-store"}),
+  progress: () =>
+    reqJSON<ProgressSnapshot>("/api/v1/progress", { headers: webHeaders, cache: "no-store" }).then((p) => ({ ...p, owner: inTurn(p.owner) })),
   controlMission: (id:string,action:"wait"|"answer"|"cancel-wait",body: Record<string, unknown>) =>
     reqJSON<{mission_id:string;receipt:string}>(`/api/v1/missions/${encodeURIComponent(id)}/${action}`, {
       method:"POST",headers:webHeaders,body:JSON.stringify(body),
+      // 登记等待要先到设备上核对，可以慢一些。
+      ...(action !== "wait" && soon()),
     }),
-  missions: () => reqJSON<{ missions: MissionInfo[] | null }>("/api/v1/missions").then((r) => r.missions ?? []),
+  /** 没做完的那一轮已经看过了，不再列在“等你”里。之后再失败会重新出现。 */
+  seen: (message_id: string) =>
+    reqJSON<unknown>("/api/v1/progress/seen", { method: "POST", headers: webHeaders, body: JSON.stringify({ message_id }), ...soon() }),
+  missions: () => api.missionPage("", "").then((r) => r.missions ?? []),
+  /** q is looked for in titles, goals and numbers. */
+  missionPage: (q: string, before: string, signal?: AbortSignal) =>
+    reqJSON<MissionPage>("/api/v1/missions" + (q || before ? "?" + new URLSearchParams({ q, before }) : ""), { signal }),
   browseProject: (node_id: string, path: string, filter: string, hidden: boolean, offset: number,signal: AbortSignal) =>
     reqJSON<DirectoryListing>("/api/v1/projects/browse", {
       method: "POST", headers: webHeaders, signal,
@@ -1215,7 +1268,7 @@ export const api = {
     }),
   changeMission: (id:string, revision:number, data:{project_id?:string; checked?:number[]; action?:string}) =>
     reqJSON<{mission_id:string}>(`/api/v1/missions/${encodeURIComponent(id)}/workspace`, {
-      method:"POST", headers:webHeaders, body:JSON.stringify({revision,...data}),
+      method:"POST", headers:webHeaders, body:JSON.stringify({revision,...data}), ...soon(),
     }),
   reviewMissionRun: (id:string,item:string) =>
     reqJSON<{item_id:string}>(`/api/v1/missions/${encodeURIComponent(id)}/review/${encodeURIComponent(item)}`, {
@@ -1235,6 +1288,9 @@ export const api = {
     reqJSON<{ approval_id: string; approved: boolean; saved: string }>(`/api/v1/approvals/${encodeURIComponent(id)}/resolve`, {
       method: "POST",
       body: JSON.stringify({ approved, resolver: "owner-web" }),
+      ...soon(),
+    }).catch((e: Error) => {
+      throw noReply(e) ? new HubError(t`没收到回音，请看它还在不在等批准`, 0) : e;
     }),
   telemetry: () => reqJSON<TelemetrySummary>("/api/v1/telemetry"),
   telemetryUsage: (range: "24h" | "7d" | "30d" | "90d" = "7d") =>

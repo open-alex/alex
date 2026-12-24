@@ -63,3 +63,26 @@ func TestStageAttachmentsAndTraversalGuard(t *testing.T) {
 		t.Fatal("expected traversal attachment ID rejected")
 	}
 }
+
+// Every screenshot from the clipboard is called image.png.
+func TestStageAttachmentsOfTheSameName(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(r.URL.Path)) }))
+	defer srv.Close()
+	nodeDir := t.TempDir()
+	stage := func(ids ...string) []protocol.StagedAttachment {
+		var refs []protocol.AttachmentRef
+		for _, id := range ids {
+			refs = append(refs, protocol.AttachmentRef{ID: id, Name: "image.png", ContentType: "image/png"})
+		}
+		staged, _, err := stageAttachments(t.Context(), "ws"+strings.TrimPrefix(srv.URL, "http")+"/ws/node", nodeDir, "nod_1", "mbp", "tok", "ses_same", refs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return staged
+	}
+	for _, a := range append(stage("ast_1", "ast_2"), stage("ast_3")...) {
+		if data, err := os.ReadFile(a.LocalPath); err != nil || !strings.HasSuffix(string(data), a.ID) || filepath.Base(a.LocalPath) != "image.png" {
+			t.Errorf("%s holds %q (%v)", a.LocalPath, data, err)
+		}
+	}
+}

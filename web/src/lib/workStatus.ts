@@ -1,7 +1,7 @@
 import { locale } from "@/i18n";
 import { t } from "@lingui/core/macro";
 import { useQuery } from "@tanstack/react-query";
-import { api, type MissionDetail, type MissionInfo, type ProgressSnapshot } from "@/api/client";
+import { api, type MissionDetail, type MissionInfo, type ProgressItem, type ProgressSnapshot } from "@/api/client";
 
 export const stateName = (status: string) =>
   (
@@ -10,7 +10,7 @@ export const stateName = (status: string) =>
       completed: t`已完成`,
       paused: t`已暂停`,
       archived: t`已归档`,
-      failed: t`失败`,
+      failed: t`没做完`,
       blocked: t`有阻塞`,
       queued: t`排队中`,
       running: t`执行中`,
@@ -62,6 +62,16 @@ export function missionDisplay(m: MissionInfo, status?: ProgressSnapshot) {
   return { title, label, wait };
 }
 
+/** 事项写它本来的目标，每一处都一样。 */
+export function useWorkTitle() {
+  const progress = useWorkStatus().data;
+  const missions = useQuery({ queryKey: ["missions"], queryFn: api.missions }).data;
+  return (item: ProgressItem) => {
+    const m = item.mission_id && missions?.find((m) => m.ID === item.mission_id);
+    return m ? missionDisplay(m, progress).title : item.title;
+  };
+}
+
 // The Hub hands a met condition to the assistant with these fixed words, whatever
 // language the page is in. Older versions also made titles from them.
 export const isWakePrompt = (text: string) => text.startsWith("登记的等待条件已满足。");
@@ -87,6 +97,16 @@ export const clockTime = (v: string) =>
   new Date(v).toDateString() === new Date().toDateString()
     ? new Date(v).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" })
     : waitTime(v);
+
+/** 从那时到现在多久。只写到看得出快慢的程度。 */
+export function elapsed(since: string, now: number) {
+  const minutes = Math.floor((now - Date.parse(since)) / 60_000);
+  if (!(minutes >= 1)) return t`不到 1 分钟`;
+  if (minutes < 60) return t`${minutes} 分钟`;
+  const hours = Math.floor(minutes / 60);
+  if (hours >= 24) return t`${Math.floor(hours / 24)} 天`;
+  return minutes % 60 ? t`${hours} 小时 ${minutes % 60} 分钟` : t`${hours} 小时`;
+}
 
 export const workCode = (id: string) => "#" + id.slice(-7).toUpperCase();
 type MailboxItem = NonNullable<MissionDetail["mailbox"]>[number];

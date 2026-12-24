@@ -53,10 +53,11 @@ func (cb *CircuitBreaker) RecordSuccess(nodeID domain.NodeID, harness domain.Har
 }
 
 // RecordFailure places (nodeID, harness) into cooldown according to error classification.
-// What went wrong before the executor had any part in it is no reason to rest.
+// What went wrong before the executor had any part in it is no reason to rest, and
+// neither is a model that the account does not have.
 func (cb *CircuitBreaker) RecordFailure(nodeID domain.NodeID, harness domain.HarnessKind, errClass domain.ErrorClass, msg string) {
 	switch errClass {
-	case domain.ErrNoWorkdir, domain.ErrNotReady, domain.ErrPolicyBlocked:
+	case domain.ErrNoWorkdir, domain.ErrNotReady, domain.ErrPolicyBlocked, domain.ErrModel:
 		return
 	}
 	now := cb.now()

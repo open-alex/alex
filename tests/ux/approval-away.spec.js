@@ -99,3 +99,32 @@ for (const [width, lid] of [[390, "gone"], [1440, "gone"], [1440, "asleep"]]) {
     }
   });
 }
+
+for (const width of [390, 1440])
+  test.describe("域名入口 " + width, () => {
+    test.use({ entry: "domain", viewport: { width, height: 844 } });
+
+    test(width + "px 首页和事项页的批准、拒绝够大也隔得开，点了写明批准的是哪一步", async ({ page, request }) => {
+      const ask = async (prompt) => {
+        const res = await request.post("/api/v1/chat/send", { data: { prompt: prompt + " [FAKE:APPROVAL]", harness: "fake" } });
+        expect(res.ok()).toBeTruthy();
+      };
+      for (const [path, verdict] of [["/", "批准"], ["/progress", "拒绝"]]) {
+        await ask("推送发布分支");
+        await page.goto(path);
+        const row = page.locator("[data-approval-row]");
+        await expect(row).toContainText("git push origin main");
+        const [no, yes] = await Promise.all(["拒绝", "批准"].map((name) => row.getByRole("button", { name, exact: true }).boundingBox()));
+        expect(Math.min(no.height, yes.height)).toBeGreaterThanOrEqual(width === 390 ? 40 : 32);
+        expect(yes.x - no.x - no.width).toBeGreaterThanOrEqual(12);
+        if (width === 390) expect(Math.abs(no.width - yes.width)).toBeLessThanOrEqual(1);
+        await expect(page.locator("main")).not.toContainText("⌘");
+        expect(await page.locator("main").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+        await capture(page, path === "/" ? "home" : "progress");
+        await row.getByRole("button", { name: verdict, exact: true }).click();
+        await expect(row).toHaveCount(0);
+        await expect(page.getByRole("status").filter({ hasText: "已" + verdict + "「" })).toBeVisible();
+        await capture(page, path === "/" ? "home-done" : "progress-done");
+      }
+    });
+  });

@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Pencil, RefreshCw, Tag, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link, useLocation, useParams } from "wouter";
+import { Unread } from "@/components/Unread";
 import { api, type HarnessUsage } from "@/api/client";
 import { Badge } from "@/components/affect/badge-clean";
 import { Breadcrumb } from "@/components/affect/breadcrumb-clean";
@@ -139,6 +140,14 @@ export function NodeDetailPage() {
     return (
       <div className="flex flex-1 items-center justify-center gap-2 text-[var(--ink-3)]">
         <Spinner size={14} />{" "}{t`正在加载设备详情…`}</div>
+    );
+  }
+
+  if (!node && !allNodesQ.data?.every((n) => n.ID !== nodeId)) {
+    return (
+      <div className="flex flex-1 items-center justify-center">
+        <Unread of={detailQ} />
+      </div>
     );
   }
 

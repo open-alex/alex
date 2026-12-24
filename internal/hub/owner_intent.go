@@ -86,8 +86,9 @@ func (h *Hub) submitWeb(r *http.Request, req SendRequest, route bool) (SendResul
 			return result, err
 		}
 		if !route {
-			if saysStop(r.Context(), h, req, req.ThreadID) {
-				return stopNamed(r.Context(), h, req, req.ThreadID, nil)
+			if saysStop(r.Context(), h, &req, req.ThreadID) {
+				res, err := stopNamed(r.Context(), h, req, req.ThreadID, nil)
+				return offerOther(r.Context(), h, req, res), err
 			}
 			hearPlace(r.Context(), h, &req, req.ThreadID)
 		}
@@ -98,7 +99,8 @@ func (h *Hub) submitWeb(r *http.Request, req SendRequest, route bool) (SendResul
 	if err := inDefaultProject(r.Context(), h, &req); err != nil {
 		return SendResult{}, err
 	}
-	return h.Send(r.Context(), req)
+	res, err := h.Send(r.Context(), req)
+	return offerOther(r.Context(), h, req, res), err
 }
 
 // inDefaultProject opens a new conversation of the owner's in the default
@@ -127,7 +129,7 @@ func inDefaultProject(ctx context.Context, h *Hub, req *SendRequest) error {
 			selected = n.ID
 		}
 	}
-	if project, ok := store.MatchProject(projects, selected, req.ScopeRoots); !ok {
+	if project, ok := store.MatchProject(projects, selected, req.ScopeRoots); !ok || !req.Repository.mayBeOn(h, project.NodeID) {
 		return nil
 	} else if anyOf(req.Nodes).has(project.NodeID) {
 		req.home = &placing{project: project, named: len(req.ScopeRoots) > 0}

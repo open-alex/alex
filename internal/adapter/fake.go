@@ -42,6 +42,7 @@ type fakeSessionState struct {
 //   - [FAKE:SLOW]           -> waits for Steer or Interrupt or short timeout
 //   - [FAKE:ECHO_ENV]       -> returns CleanEnv keys back as output (tests Zero ENV secret isolation)
 //   - [FAKE:PICK:<option>:<sure>] -> answers a one-shot question with that option
+//   - [FAKE:TITLE:<title>]  -> answers a one-shot question with that title
 //   - [FAKE:MCP:<tool>:<j>] -> calls UDS mcp-shim socket directly if present (or ShimBinPath subprocess)
 //   - [FAKE:TOOL:<tool>:<j>] -> calls the tools like a model that understood the words before them, one after
 //     the other, and answers in words: with a report, that it is done, or why it was refused
@@ -54,8 +55,11 @@ type FakeAdapter struct {
 	*eventStream
 }
 
-var fakeFail = regexp.MustCompile(`\[FAKE:FAIL:(\w+):(-?\d+):([^\]]*)\]`)
-var fakePick = regexp.MustCompile(`\[FAKE:PICK:(\w+):([0-9.]+)\]`)
+var (
+	fakeFail  = regexp.MustCompile(`\[FAKE:FAIL:(\w+):(-?\d+):([^\]]*)\]`)
+	fakePick  = regexp.MustCompile(`\[FAKE:PICK:(\w+):([0-9.]+)\]`)
+	fakeTitle = regexp.MustCompile(`\[FAKE:TITLE:([^\]]+)\]`)
+)
 
 func NewFakeAdapter(shimBinPath string) *FakeAdapter {
 	return &FakeAdapter{
@@ -178,9 +182,12 @@ func (f *FakeAdapter) runTurn(ctx context.Context, st *fakeSessionState, req pro
 	}
 
 	var outText string
-	switch pick := fakePick.FindStringSubmatch(p); {
+	switch pick, title := fakePick.FindStringSubmatch(p), fakeTitle.FindStringSubmatch(p); {
 	case req.OneShot && pick != nil:
 		outText = fmt.Sprintf(`{"choice":%q,"sure":%s}`, pick[1], pick[2])
+
+	case req.OneShot && title != nil:
+		outText = fmt.Sprintf(`{"title":%q}`, title[1])
 
 	case strings.Contains(p, "[FAKE:RECALL]"):
 		outText = "听到过：" + heard

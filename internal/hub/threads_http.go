@@ -28,7 +28,7 @@ type threadListItem struct {
 
 func threadHandlers(h *Hub, mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/threads", func(w http.ResponseWriter, r *http.Request) {
-		list, err := h.store.SidebarThreads(r.Context())
+		list, err := listedThreads(r, h.store)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return

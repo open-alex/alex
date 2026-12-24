@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Layers } from "lucide-react";
 import { api, type ManagedSkill, type SkillSource } from "@/api/client";
 import { Button } from "@/components/affect/button-clean";
+import { FileButton } from "@/components/FileButton";
 import { Card, CardHeader, CardContent } from "@/components/affect/card-clean";
 import { Dialog } from "@/components/affect/dialog-clean";
 import { TextArea } from "@/components/affect/text-area-clean";
@@ -84,13 +85,17 @@ export function SkillCard() {
     save.reset();
     setEdit({ action, revision: data.library.revision, item });
   }
+  // Resource files need a device that can lay them out. The rest goes along as text.
+  const cannot = Object.keys(edit?.item?.files ?? {}).length
+    ? (data?.nodes ?? []).filter((n) => !n.managed).map((n) => n.name).join("、")
+    : "";
   const importing = edit?.action === "import" || edit?.action === "replace";
   return (
     <Card>
       <CardHeader
         icon={<Layers className="size-4" />}
         title={t`能力管理`}
-        description={t`主助理 · Codex 支持说明与文本资源，受管 Claude Code 和 Pi 支持纯文字规程。`}
+        description={t`启用后，你自己的对话都会带上这份操作说明。带资源文件的只有 Codex 能用。`}
         action={
           <Button
             size="sm"
@@ -153,7 +158,7 @@ export function SkillCard() {
               </details>
             ))}
             <details className="text-[13px]">
-              <summary className="cursor-pointer">{t`设备环境 · ${data.nodes.filter((n) => n.managed).length}/${data.nodes.length} 支持隔离`}</summary>
+              <summary className="cursor-pointer">{t`设备 · ${data.nodes.filter((n) => n.managed).length}/${data.nodes.length} 能用带资源文件的技能`}</summary>
               <p className={muted}>{t`技能库版本 ${data.digest.slice(0, 12)}。设备下面写的是技能放好的时间，不代表模型用过。`}</p>
               {data.nodes.map((n) => (
                 <div
@@ -163,9 +168,9 @@ export function SkillCard() {
                   <span>{n.name}</span>
                   <span className={muted}>
                     {n.managed
-                      ? t`支持托管 Codex`
+                      ? t`Codex 能用带资源文件的技能`
                       : n.online
-                        ? t`需要升级或授权工作区`
+                        ? t`只能用纯文字的技能`
                         : t`离线`}
                   </span>
                   {n.receipt && (
@@ -234,14 +239,10 @@ export function SkillCard() {
       >
         {importing ? (
           <div className="flex min-w-0 flex-col gap-3">
-            <input
-              type="file"
+            <FileButton
+              label={t`选择技能文件`}
               accept=".md,.zip,text/markdown"
-              aria-label={t`选择技能文件`}
-              className="max-w-full text-sm"
-              onChange={async (e) => {
-                const f = e.target.files?.[0];
-                if (!f) return;
+              onPick={async ([f]) => {
                 if (f.name.toLowerCase().endsWith(".zip")) {
                   if (f.size > 1 << 20) {
                     setWarning(t`ZIP 超过 1 MiB`);
@@ -271,15 +272,12 @@ export function SkillCard() {
             />
             <details className="text-[13px]">
               <summary className="cursor-pointer">{t`从目录或在线设备选择`}</summary>
-              <label className="my-2 block">{t`技能目录`}<input
-                  type="file"
-                  className="block max-w-full"
-                  aria-label={t`选择技能目录`}
+              <div className="my-2">
+                <FileButton
+                  label={t`选择技能目录`}
                   multiple
                   {...{ webkitdirectory: "" }}
-                  onChange={async (e) => {
-                    const items = Array.from(e.target.files ?? []);
-                    if (!items.length) return;
+                  onPick={async (items) => {
                     if (
                       items.length > 65 ||
                       items.reduce((sum, f) => sum + f.size, 0) > 290000
@@ -309,8 +307,8 @@ export function SkillCard() {
                       setWarning(t`请选择仅含技能说明和受支持文本资源的目录。`);
                     }
                   }}
-                />
-              </label>
+                >{t`选择技能目录`}</FileButton>
+              </div>
               <label>{t`在线设备`}<select
                   className="my-2 block max-w-full rounded border bg-transparent p-2"
                   value={node}
@@ -407,6 +405,11 @@ export function SkillCard() {
                   <option value="feishu">{t`仅飞书本人私聊`}</option>
                 </select>
               </label>
+            )}
+            {edit?.action === "enable" && cannot && (
+              <p role="note" className="mb-3 text-[13px] text-[var(--ink-2)]">
+                {t`这个技能带着资源文件，${cannot} 上用不了。派到那里的对话照常进行，只是不带它。`}
+              </p>
             )}
             <strong>{edit?.item?.name}</strong>
             <p>{t`主助理 · 默认人格。群聊不可用。`}</p>

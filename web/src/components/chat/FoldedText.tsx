@@ -1,12 +1,15 @@
 import { locale } from "@/i18n";
 import { t } from "@lingui/core/macro";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 
 const FOLD = 220;
+// 上百万字排一遍要好几秒。这么长的，折着时只画看得见的开头。
+const HUGE = 20_000;
+const PEEK = 4_000;
 
 /** 末尾几行。没有换行的，就是末尾那一小段。 */
 function ending(text: string) {
-  const lines = [...text.trimEnd()].slice(-160).join("").split("\n");
+  const lines = [...text.trimEnd().slice(-400)].slice(-160).join("").split("\n");
   return (lines.length > 1 ? lines.slice(1).slice(-4) : lines).join("\n").trimStart();
 }
 
@@ -19,6 +22,8 @@ export function FoldedText({ text, jumpedTo }: { text: string; jumpedTo: boolean
   const open = chosen ?? jumpedTo;
   const long = height > 480;
   const end = long && !open ? ending(text) : "";
+  const shown = open ? text.length : text.length > HUGE ? PEEK : text.trimEnd().length - end.length;
+  const count = useMemo(() => [...text].length.toLocaleString(locale), [text]);
 
   // 第一次露面之前就量好、折好。晚一步才折，搜索刚跳到的那句话就被挤走了。
   useLayoutEffect(() => {
@@ -45,7 +50,7 @@ export function FoldedText({ text, jumpedTo }: { text: string; jumpedTo: boolean
           (chosen ? "transition-[max-height] duration-200 ease-out motion-reduce:transition-none " : "") +
           (long && !open ? "[mask-image:linear-gradient(to_bottom,#000_calc(100%-56px),transparent)]" : "")}
       >
-        <div className="whitespace-pre-wrap [overflow-wrap:anywhere]">{end ? text.slice(0, text.trimEnd().length - end.length) : text}</div>
+        <div className="whitespace-pre-wrap [overflow-wrap:anywhere]">{text.slice(0, shown)}</div>
       </div>
       {end && <div ref={tail} className="mt-1 whitespace-pre-wrap [overflow-wrap:anywhere]">{end}</div>}
       {long && (
@@ -55,7 +60,7 @@ export function FoldedText({ text, jumpedTo }: { text: string; jumpedTo: boolean
           onClick={() => setChosen(!open)}
           className="mt-1.5 text-[12px] text-[var(--ink-2)] underline underline-offset-2 hover:text-[var(--ink)]"
         >
-          {open ? t`收起` : t`展开全文，共 ${[...text].length.toLocaleString(locale)} 字`}
+          {open ? t`收起` : t`展开全文，共 ${count} 字`}
         </button>
       )}
     </>

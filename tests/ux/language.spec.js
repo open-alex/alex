@@ -137,7 +137,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       await switchTo(request, "");
       lang = "zh-CN";
       await ask("看一下告警");
-      await expect(page.getByText(/^local 上没有装 Codex/).first()).toBeVisible();
+      await expect(page.getByText(/^没送到：local 上没有装 Codex/).first()).toBeVisible();
       expect((await tier("fake")).ok()).toBeTruthy();
       await ask("整理值班手册 [FAKE:SLOW]");
       await button("停止执行").click();

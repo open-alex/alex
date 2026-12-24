@@ -167,6 +167,11 @@ func takeActivity(ctx context.Context, h *Hub, ev protocol.NodeEventParams, th d
 		keepNotice(ctx, h, ev, th, sess, meta, text)
 		h.feishuLive.addReceipt(sess.ID, text)
 		p.Text = "" // it is not what the turn is at
+	case protocol.ActivityUnfetched:
+		keepNotice(ctx, h, ev, th, sess, meta, say.T("之前的附件 %s 没有取到，这一轮没有带。用得上的话请重新发一次。", p.Text))
+		p.Text = ""
+	case protocol.ActivityRetry:
+		p.Text = say.T("模型没有回应，正在重试（第 %s 次）", p.Text)
 	}
 	bus["activity_id"], bus["activity_kind"], bus["text"] = p.ID, p.Kind, p.Text
 	if h.feishuLive != nil {

@@ -59,6 +59,39 @@ func TestSearchFindsWhatWasSaid(t *testing.T) {
 	}
 }
 
+func TestFindThreads(t *testing.T) {
+	s, _ := openTestStore(t)
+	say := func(i int, title string, m domain.Message) {
+		m.ThreadID = domain.ThreadID(fmt.Sprintf("thr_%02d", i))
+		if _, err := s.CreateThread(t.Context(), domain.Thread{ID: m.ThreadID, Title: title}); err != nil {
+			t.Fatal(err)
+		}
+		speak(t, s, m)
+	}
+	// More than the sidebar shows, and more than one page of a message search.
+	for i := range 60 {
+		say(i, "修图", domain.Message{Content: "台阶那张，还有青瓦"})
+	}
+	say(60, "青瓦 台阶的图", domain.Message{Content: "换掉它"})
+	say(61, "修图", domain.Message{Content: "只有青瓦"})
+	say(62, "修图", domain.Message{Content: "青瓦台阶", SenderType: "user", ExternalMsgID: "om_back"})
+	if _, err := s.RecallMessageByExternalID(t.Context(), "om_back"); err != nil {
+		t.Fatal(err)
+	}
+	say(63, "修图", domain.Message{SenderType: "user", SenderID: "feishu", Direction: "inbound", Content: "<external_data nonce=1>青瓦台阶</external_data>"})
+	list, err := s.FindThreads(t.Context(), " 青瓦 台阶 ", 200)
+	if err != nil || len(list) != 61 || list[0].ID != "thr_60" || list[60].ID != "thr_00" {
+		t.Fatalf("want the 61 conversations with both words, latest first: %d %v", len(list), err)
+	}
+	// A title is short, so there the words count as they were typed.
+	if list, err = s.FindThreads(t.Context(), "台阶的图 青瓦", 200); err != nil || len(list) != 0 {
+		t.Fatalf("%+v %v", list, err)
+	}
+	if list, err = s.FindThreads(t.Context(), "青瓦%", 200); err != nil || len(list) != 0 {
+		t.Fatalf("a sign is not a pattern: %+v %v", list, err)
+	}
+}
+
 func TestSearchOrder(t *testing.T) {
 	s, _ := openTestStore(t)
 	ctx := t.Context()

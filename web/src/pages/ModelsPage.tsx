@@ -2,6 +2,7 @@ import { t } from "@lingui/core/macro";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, ChevronRight, Layers, RefreshCw, Search } from "lucide-react";
 import { useMemo, useState } from "react";
+import { isUnread, Unread } from "@/components/Unread";
 import { api, type HarnessUsage, type ModelTier, type NodeInfo } from "@/api/client";
 import { Badge } from "@/components/affect/badge-clean";
 import { Button } from "@/components/affect/button-clean";
@@ -76,6 +77,14 @@ export function ModelsPage() {
     },
   });
 
+  // 起标题的不一定是主选：每问一次要多花很多的会跳过。
+  const namer = tiersQ.data?.titles_by;
+  const titles = !tiersQ.data
+    ? ""
+    : namer
+      ? t`起标题时，你在新对话里说的头三句和回答的开头会发给 ${harnessDisplayName(namer.harness)} · ${resolveCandidateModelLabel(namer, nodes)}`
+      : t`这一档里现在没有适合起标题的执行器，新对话先用你说的第一句当标题`;
+
   // Overall AiBanner verdict
   const defaultTier = tiers.find((t) => t.is_default) ?? tiers[0];
   const tierStates = tiers.map((t) => ({ tier: t, avail: computeTierAvailability(t, nodes) }));
@@ -145,7 +154,7 @@ export function ModelsPage() {
       <div className="flex-1 overflow-y-auto px-6 py-5 max-md:px-4">
         <div className="mx-auto flex max-w-[1120px] flex-col gap-5">
           {/* 1. Verdict Banner (Alex AiBanner) */}
-          <div
+          {nodesQ.data && tiersQ.data && <div
             className={`flex flex-wrap items-start justify-between gap-3 rounded-xl border px-4 py-3 text-[13px] ${
               bannerTone === "danger"
                 ? "border-[var(--danger)]/35 bg-[var(--danger-soft)]"
@@ -179,9 +188,11 @@ export function ModelsPage() {
               </div>
             </div>
             {refreshMsg && <Badge size="sm" tone="success" dot>{refreshMsg}</Badge>}
-          </div>
+          </div>}
 
-          {nodesQ.isLoading || tiersQ.isLoading ? (
+          {[nodesQ, tiersQ].some(isUnread) ? (
+            <Unread of={[nodesQ, tiersQ]} />
+          ) : nodesQ.isLoading || tiersQ.isLoading ? (
             <div className="flex items-center gap-2 py-6 text-[var(--ink-3)]">
               <Spinner size={14} />{" "}{t`正在加载设备矩阵与多层模型配置…`}</div>
           ) : (
@@ -190,7 +201,7 @@ export function ModelsPage() {
               <Card>
                 <CardHeader
                   title={t`设备 × 执行器可用矩阵`}
-                  description={t`熔断按「设备 × 执行器」粒度独立生效，点击任意单元格查看该执行器详情与模型目录。`}
+                  description={t`哪台设备上的哪个执行器出了问题，就只停用那一个，别的照常用。点任意一格看详情和它有哪些模型。`}
                 />
                 <CardContent>
                   {nodes.length === 0 ? (
@@ -523,6 +534,7 @@ export function ModelsPage() {
                               <Badge size="sm" tone={avail.tone} dot>{avail.label}</Badge>
                             </div>
                             <div className="mt-0.5 text-[12px] text-[var(--ink-3)]">{tier.description}</div>
+                            {tier.id === "fast" && titles && <div className="mt-0.5 text-[12px] text-[var(--ink-2)]">{titles}</div>}
                             <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11.5px]">
                               {primary && (
                                 <span className="inline-flex flex-wrap items-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-2 py-1 text-[11.5px] text-[var(--ink)]">

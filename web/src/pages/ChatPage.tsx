@@ -3,7 +3,7 @@ import { useWorkStatus } from "@/lib/workStatus";
 import { threadActivity } from "@/components/chat/threadActivity";
 import {ThreadProgress} from "./ProgressPage";
 import { ThreadMission } from "@/components/MissionActions";
-import { useMutation, useMutationState, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
   ArrowDown,
@@ -35,12 +35,11 @@ import {
   useLayoutEffect,
   useRef,
   useState,
-  type ClipboardEvent,
   type DragEvent,
-  type SetStateAction,
 } from "react";
-import { deviceBack, Going, SendHint, sendDraft, sendOnEnter, takeBack, TakenBack, tierToSend, useTextDraft } from "@/lib/composer";
-import { useDraftById } from "@/lib/useDraftById";
+import { contents, isGoing, NEW, noDevice, readSent, send as handOver, SendHint, sendOnEnter, sentence, setApart, take, tierToSend, useLeftOver, useSent, useTextDraft, type Arrived, type Sent } from "@/lib/composer";
+import { useAttachments } from "@/lib/attachments";
+import { goOn, overrideOf, useChoice, type Choice, type Offer } from "@/lib/choice";
 import { useFailure } from "@/lib/useFailure";
 import { useLocation, useParams, useSearch } from "wouter";
 import { useHistoryState } from "wouter/use-browser-location";
@@ -49,7 +48,7 @@ import {
   normalizePermissionMode,
   type MessageAttachment,
   type MessageInfo,
-  type PermissionMode,
+  type SessionInfo,
   type ToolRunSummary,
 } from "@/api/client";
 import { Badge } from "@/components/affect/badge-clean";
@@ -76,25 +75,23 @@ import { scrollToMessage } from "@/components/chat/scrollToMessage";
 import { useChatStream } from "@/components/chat/useChatStream";
 import { MarkdownMessage, WrappableCodeBlock } from "@/components/chat/MarkdownMessage";
 import {
-  isSafeInlineImage,
   MessageAttachments,
   PendingAttachmentChips,
-  type PendingAttachment,
 } from "@/components/chat/MediaAttachments";
 import { ContextUsageRing } from "@/components/chat/ContextUsageRing";
 import { ModelNodePopover } from "@/components/chat/ModelNodePopover";
+import { isModelRefused, ModelRefused } from "@/components/chat/ModelRefused";
+import { OfferedExecutor } from "@/components/chat/OfferedExecutor";
+import { StillAtWork } from "@/components/chat/StillAtWork";
+import { TurnOf } from "@/components/chat/DeviceFile";
 import { BypassRiskBanner, PermissionModePicker } from "@/components/chat/PermissionModePicker";
 import { ThreadListRail } from "@/components/chat/ThreadListRail";
-import { ApprovalContent, ApprovalFlags, approvalDeadline, rawRequest } from "@/components/approvals/ApprovalContent";
+import { notSent, Unheard } from "@/components/Unheard";
+import { ThreadApprovals } from "@/components/approvals/ThreadApprovals";
 import { WorkdirPicker } from "@/components/chat/WorkdirPicker";
 import { BrokenOff } from "@/components/chat/BrokenOff";
 import { WorktreeDrawer, type PaneTab } from "@/components/chat/WorktreeDrawer";
-import { formatTokens, whoRuns } from "@/components/models/modelUtils";
-import {
-  EMPTY_OVERRIDE,
-  hasComposerOverride,
-  type ComposerOverride,
-} from "@/components/TierComposerBar";
+import { formatTokens, whoRuns, workingHarnesses } from "@/components/models/modelUtils";
 
 function UserMessageBubble({ content, jumpedTo }: { content: string; jumpedTo: boolean }) {
   const [showDelta, setShowDelta] = useState(false);
@@ -157,18 +154,6 @@ function AssistantCopyButton({ text, label = t`复制回复内容` }: { text: st
   );
 }
 
-const SENDING = { mutationKey: ["send", "chat"] };
-interface Sending {
-  id: string;
-  at: string;
-  words: string;
-  files: PendingAttachment[];
-  /** 发的时候一台设备都没连上，也没有哪一轮在做。有一轮在做时，总台会替本人把话留着。 */
-  held: boolean;
-  setDraft: (next: SetStateAction<string>) => void;
-  setPendingFiles: (next: SetStateAction<PendingAttachment[]>) => void;
-}
-
 export function ChatPage() {
   const { threadId } = useParams<{ threadId?: string }>();
   const [, navigate] = useLocation();
@@ -184,25 +169,25 @@ export function ChatPage() {
   const [composerExpanded, setComposerExpanded] = useState(false);
   const [bypassDismissed, setBypassDismissed] = useState(false);
   const [mobileRailOpen, setMobileRailOpen] = useState(false);
-  const draftId = threadId ?? "new";
+  const draftId = threadId ?? NEW;
   const [draft, setDraft] = useTextDraft(draftId);
-  const [selectedTierId, setSelectedTierId] = useState("");
-  const [tierDirty, setTierDirty] = useState(false);
-  const [override, setOverride] = useState<ComposerOverride>(EMPTY_OVERRIDE);
-  const [cwd, setCwd] = useState("");
-  const [cwdDirty, setCwdDirty] = useState(false);
-  const [cwdNode, setCwdNode] = useState("");
+  const { choice, choose, override } = useChoice(draftId);
   const [writeIntent, setWriteIntent] = useState(false);
-  const [permissionMode, setPermissionMode] = useState<PermissionMode>("default");
-  const [permDirty, setPermDirty] = useState(false);
   const [popoverOpenCount, setPopoverOpenCount] = useState(0);
   const [forceNewOnDetached, setForceNewOnDetached] = useState(false);
   const [errMsg, setErrMsg] = useFailure();
   const [showScrollDown, setShowScrollDown] = useState(false);
 
   // Multimedia upload state
-  const [pendingFiles, setPendingFiles] = useDraftById<PendingAttachment[]>(threadId, []);
-  const previews = useRef(new Set<string>());
+  const {
+    items: pendingFiles,
+    setItems: setPendingFiles,
+    add: queueFiles,
+    remove: removeFiles,
+    onPaste: handlePaste,
+    assetIds: uploadedAssetIds,
+    ready: attachmentsReady,
+  } = useAttachments(draftId);
   const [dragActive, setDragActive] = useState(false);
   const dragDepthRef = useRef(0);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -264,18 +249,17 @@ export function ChatPage() {
     );
   }, [diffSummaryQ.data?.files]);
 
-  useEffect(() => {
-    if (selectedTierId || tiers.length === 0) return;
-    const def = tiers.find((t) => t.is_default) ?? tiers[0];
-    if (def) setSelectedTierId(def.id);
-  }, [tiers, selectedTierId]);
+  const tierOf = ({ tier }: Choice) => tier || (tiers.find((t) => t.is_default) ?? tiers[0])?.id || "";
+  const selectedTierId = tierOf(choice);
+  const tierDirty = !!activeId && !!sess && !!choice.tier;
+  // What an open conversation runs on. A tier picked for it takes the place of all that.
+  const runsOn = (s: SessionInfo) => ({ node: nodes.find((n) => n.ID === s.NodeID)?.Name, harness: s.Harness, model: s.Model, effort: s.Effort });
+  const running = activeId && sess && !tierDirty ? runsOn(sess) : undefined;
+  const cwd = choice.cwd ?? sess?.CWD ?? "";
+  const permissionMode = normalizePermissionMode(choice.permission || sess?.PermissionMode);
 
   useEffect(() => {
-    setOverride(EMPTY_OVERRIDE);
-    setTierDirty(false);
     setForceNewOnDetached(false);
-    setCwdDirty(false);
-    setPermDirty(false);
     setPaneConfirm(null);
     setPaneFilePath(undefined);
     setMainTab("chat");
@@ -287,17 +271,7 @@ export function ChatPage() {
     setErrMsg(null);
     setShowScrollDown(false);
     setWriteIntent(false);
-    if (!activeId) {
-      setCwd("");
-      setPermissionMode("default");
-    }
   }, [activeId]);
-
-  useEffect(() => {
-    if (!sess || !activeId) return;
-    if (!cwdDirty) setCwd(sess.CWD || "");
-    if (!permDirty) setPermissionMode(normalizePermissionMode(sess.PermissionMode));
-  }, [sess, activeId, cwdDirty, permDirty]);
 
   // Reset dismissed state whenever leaving bypass mode
   useEffect(() => {
@@ -332,89 +306,20 @@ export function ChatPage() {
     return () => window.cancelAnimationFrame(id);
   }, [activeId, detailQ.data?.messages?.length, handleStreamScroll]);
 
-  useEffect(() => {
-    const urls = previews.current;
-    return () => {
-      for (const url of urls) URL.revokeObjectURL(url);
-      urls.clear();
-    };
-  }, []);
-
-  const releasePreview = (item: PendingAttachment) => {
-    if (item.previewUrl && previews.current.delete(item.previewUrl)) URL.revokeObjectURL(item.previewUrl);
-  };
-
-  const queueFiles = useCallback((files: FileList | File[]) => {
-    const arr = Array.from(files);
-    if (arr.length === 0) return;
-
-    for (const file of arr) {
-      const localId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-      const previewUrl = isSafeInlineImage(file.type) ? URL.createObjectURL(file) : undefined;
-      if (previewUrl) previews.current.add(previewUrl);
-      setPendingFiles((prev) => [
-        ...prev,
-        { localId, file, previewUrl, uploading: true },
-      ]);
-
-      api
-        .uploadAsset(file)
-        .then((meta) => {
-          setPendingFiles((prev) =>
-            prev.map((it) =>
-              it.localId === localId ? { ...it, assetId: meta.id, uploading: false } : it,
-            ),
-          );
-        })
-        .catch((err: unknown) => {
-          const msg = err instanceof Error ? err.message : t`上传失败`;
-          setPendingFiles((prev) =>
-            prev.map((it) =>
-              it.localId === localId ? { ...it, uploading: false, error: msg } : it,
-            ),
-          );
-        });
-    }
-  }, [setPendingFiles]);
-
-  const removePending = (localId: string) => {
-    const hit = pendingFiles.find(item => item.localId === localId);
-    if (hit) releasePreview(hit);
-    setPendingFiles(prev => prev.filter(item => item.localId !== localId));
-  };
-
   /** Words said before go back to where they were typed, below what is there now. */
   const fillIn = (text: string, attachments?: MessageAttachment[] | null) => {
     setDraft((typed) => [typed.trimEnd(), extractDeltaBlock(text).clean].filter(Boolean).join("\n"));
     setPendingFiles((prev) => [...prev, ...(attachments ?? []).filter((a) => !prev.some((p) => p.assetId === a.id))
-      .map((a) => ({ localId: a.id, assetId: a.id, uploading: false, previewUrl: isSafeInlineImage(a.content_type) ? a.url : undefined,
-        file: { name: a.name, type: a.content_type, size: a.size_bytes } }))]);
+      .map((a) => ({ localId: a.id, assetId: a.id, uploading: false, file: { name: a.name, type: a.content_type, size: a.size_bytes } }))]);
     inputRef.current?.focus();
   };
-
-  /** So does what a stopped turn was asked. */
+  /** So does all that a stopped turn was asked. */
   const putBack = (stopped: MessageInfo) => {
     const before = msgs.slice(0, msgs.indexOf(stopped)).reverse();
     const asked = before.slice(before.findIndex((m) => m.SenderType === "user"));
     const answered = asked.findIndex((m) => m.SenderType !== "user");
-    for (const m of asked.slice(0, answered < 0 ? undefined : answered).reverse()) if (!m.Recalled) fillIn(m.Content, m.Attachments);
-  };
-
-  const handlePaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
-    const items = e.clipboardData?.items;
-    if (!items) return;
-    const files: File[] = [];
-    for (let i = 0; i < items.length; i++) {
-      const item = items[i];
-      if (item.kind === "file" && item.type.startsWith("image/")) {
-        const f = item.getAsFile();
-        if (f) files.push(f);
-      }
-    }
-    if (files.length > 0) {
-      e.preventDefault();
-      queueFiles(files);
-    }
+    const said = asked.slice(0, answered < 0 ? undefined : answered).reverse().filter((m) => !m.Recalled);
+    fillIn(said.map((m) => m.Content).join("\n"), said.flatMap((m) => m.Attachments ?? []));
   };
 
   const handleDragEnter = (e: DragEvent<HTMLDivElement>) => {
@@ -466,74 +371,49 @@ export function ChatPage() {
     onError: (e: Error) => setErrMsg(e),
   });
 
-  const uploadedAssetIds = useMemo(
-    () => pendingFiles.map((f) => f.assetId).filter((id): id is string => Boolean(id)),
-    [pendingFiles],
-  );
-  const attachmentsReady = pendingFiles.every(f => !f.uploading && !f.error && f.assetId);
-  const threadUnavailable = !!activeId && !detailQ.data;
+  // 还在读的不算，刚开出来的对话都要读一下，这时候接着打的字一个都不能少。
+  const threadUnavailable = !!activeId && !detailQ.data && detailQ.isError;
 
-  const arrived = (thread: string, sent: Sending) => {
+  const lost = useSent(draftId);
+  const sending = lost.all.some(isGoing);
+  const arrived = ({ thread_id: thread, offer_harness: offered }: Arrived, id: string, { text, apart }: Sent) => {
     void qc.invalidateQueries({ queryKey: ["thread", thread] });
     void qc.invalidateQueries({ queryKey: ["threads"] });
     void qc.invalidateQueries({ queryKey: ["status"] });
-    sent.setDraft(current => current === sent.words ? "" : current);
-    sent.files.forEach(releasePreview);
-    sent.setPendingFiles(items => items.filter(item => !sent.files.includes(item)));
-    if (window.location.pathname !== sent.at) return;
+    if (apart || window.location.pathname !== (id === NEW ? "/c" : `/c/${id}`)) return;
     setErrMsg(null);
     setForceNewOnDetached(false);
-    setOverride(EMPTY_OVERRIDE);
-    setTierDirty(false);
-    setCwdDirty(false);
-    setPermDirty(false);
-    if (replyID || sent.at !== `/c/${thread}`) navigate(`/c/${thread}`);
+    const offer: Offer | null = offered ? { harness: offered, said: text } : null;
+    if (thread && (replyID || id !== thread)) navigate(`/c/${thread}`, { state: { offer } });
+    else if (offer || jump?.offer) navigate(`/c/${thread}`, { replace: true, state: { offer } });
   };
-  const sendMut = useMutation({
-    ...SENDING,
-    mutationFn: (sent: Sending) => {
-      const overridden = hasComposerOverride(override);
-      const uploaded = sent.files.map((f) => f.assetId).filter((id): id is string => Boolean(id));
-      const said = {
-        thread_id: activeId,
-        prompt: sent.words.trim() || t`请查看附件内容并给出分析。`,
-        asset_ids: uploaded.length > 0 ? uploaded : undefined,
-        cwd: cwd.trim() || undefined,
-        permission_mode: permissionMode,
-        write_intent: writeIntent || undefined,
-      };
-      const late = ({ thread_id }: { thread_id: string }) => arrived(thread_id, sent);
-      const device = sent.held ? deviceBack(qc, sent.id) : undefined;
-
-      if (activeId && sess && !overridden && !tierDirty && !forceNewOnDetached) {
-        return sendDraft(sent.id, uploaded, (external_msg_id) => api.sendChat({
-          ...said,
-          external_msg_id,
-          node: nodes.find((n) => n.ID === sess.NodeID)?.Name || undefined,
-          harness: sess.Harness || undefined,
-          model: sess.Model || "default",
-          effort: sess.Effort || "default",
-        }), late, device);
-      }
-      const tier = tierToSend(qc, selectedTierId);
-      return sendDraft(sent.id, uploaded, async (external_msg_id) => api.sendChat({
-        ...said,
-        external_msg_id,
-        tier: await tier,
-        node: overridden && override.node ? override.node : undefined,
-        harness: overridden && override.harness ? override.harness : undefined,
-        model: overridden && override.model ? override.model : undefined,
-        effort: overridden && override.effort ? override.effort : undefined,
-        force_new_session: forceNewOnDetached || undefined,
-      }), late, Promise.all([tier, device]));
-    },
-    onSuccess: (res, sent) => arrived(res.thread_id, sent),
-    onError: (e: Error, sent) => {
-      setErrMsg(e instanceof TakenBack ? null : e);
-      // 等设备时输入框是空的，那会儿写的接在拿回来的这句下面。
-      if (sent.held) sent.setDraft(current => current === sent.words ? current : [sent.words, current].filter(Boolean).join("\n"));
-    },
-  });
+  useLeftOver(draftId, arrived);
+  /** What a sentence goes out with. A conversation that is there keeps what it runs on, unless the owner chose something else. */
+  const payload = async (id: string, mine: Choice) => {
+    // 排着的时候，前一句刚开出了这条对话。
+    const opened = id !== draftId;
+    const over = overrideOf(mine);
+    const now = opened || (activeId && !sess)
+      ? (qc.getQueryData<typeof detailQ.data>(["thread", id, ""]) ?? (await api.threadDetail(id))).session
+      : sess;
+    return {
+      thread_id: id === NEW ? undefined : id,
+      ...(now && !mine.tier
+        // 换了执行器又没选设备：总台留在原设备，那里没有它才去别的设备找。
+        ? { ...goOn(runsOn(now), over, nodes, tiers.find((t) => t.id === tierOf(mine))), ...(over.harness && !over.node && { node: undefined }) }
+        : {
+            tier: await tierToSend(qc, tierOf(mine)),
+            node: over.node || undefined,
+            harness: over.harness || undefined,
+            model: over.model || undefined,
+            effort: over.effort || undefined,
+          }),
+      cwd: (mine.cwd ?? now?.CWD ?? "").trim() || undefined,
+      permission_mode: normalizePermissionMode(mine.permission || now?.PermissionMode),
+      write_intent: (!opened && writeIntent) || undefined,
+      force_new_session: (!opened && forceNewOnDetached) || undefined,
+    };
+  };
 
   const interruptMut = useMutation({
     mutationFn: api.interruptThread,
@@ -551,17 +431,6 @@ export function ChatPage() {
   const where = detailQ.data?.where;
   const held = where && where.state !== "running" ? where.text : "";
 
-  const resolveMut = useMutation({
-    mutationFn: ({ id, approved }: { id: string; approved: boolean }) =>
-      api.resolveApproval(id, approved),
-    onSettled: () => { // a refusal means that the card is out of date
-      void qc.invalidateQueries({ queryKey: ["thread", activeId] });
-      void qc.invalidateQueries({ queryKey: ["approvals"] });
-      void qc.invalidateQueries({ queryKey: ["status"] });
-    },
-    onError: (e: Error) => setErrMsg(e),
-  });
-
   const msgs = detailQ.data?.messages ?? [];
   const coverage = detailQ.data?.coverage;
   const lastMessage = msgs.at(-1);
@@ -570,7 +439,7 @@ export function ChatPage() {
   const coverageInReply = coverage && lastMessage?.SenderType === "assistant" &&
     lastMessage.Content.endsWith(coverage.slice(coverage.indexOf("\n\n")));
   const replyLoaded=!!replyID&&msgs.some(m=>m.ID===replyID);
-  const jump=useHistoryState<{words?:string[]}|null>();
+  const jump=useHistoryState<{words?:string[];offer?:Offer|null}|null>();
   useEffect(()=>setMainTab("chat"),[replyID,jump]);
   useEffect(()=>{
     if(!replyLoaded||mainTab!=="chat")return;
@@ -655,35 +524,34 @@ export function ChatPage() {
     seen.observe(yes);
     return () => seen.disconnect();
   }, [firstAsked]);
-  const willHandoff =
-    !!sess &&
-    !!activeId &&
-    (tierDirty ||
-      (override.harness && override.harness !== sess.Harness) ||
-      (override.model && override.model !== (sess.Model || "")) ||
-      (override.effort && override.effort !== (sess.Effort || "")));
+  const willHandoff = tierDirty || !!running && ([["node", running.node], ["harness", running.harness], ["model", running.model], ["effort", running.effort]] as const)
+    .some(([k, now]) => override[k] && override[k] !== (now || "default"));
 
   const workStatus = useWorkStatus().data;
   const headerTitle = activeId
     ? (detailQ.data?.thread ? threadActivity(detailQ.data.thread, workStatus).title : t`对话`)
     : t`新对话`;
 
-  const [going] = useMutationState({ filters: { ...SENDING, status: "pending" }, select: (m) => m.state.variables as Sending });
-  const sending = going !== undefined;
-  // 等设备的那句写在输入框上面，框里就空出来。
-  const heldHere = going?.held && going.at === window.location.pathname ? going : undefined;
+  const wrong = errMsg ?? (lost.box && notSent(lost.box));
   const canSend =
     !composerBlockedByDetach &&
     !threadUnavailable &&
     attachmentsReady &&
-    !sending &&
     (draft.trim().length > 0 || uploadedAssetIds.length > 0);
-  // 连按两下时，第二下赶在页面重画之前，canSend 还是旧的，所以发的那一刻再查一次。
-  const send = (button?: string) => {
-    if (!(button || canSend) || qc.isMutating(SENDING)) return;
-    sendMut.mutate({
-      id: draftId + (button ?? ""), at: window.location.pathname, words: button ?? draft, files: button ? [] : pendingFiles,
-      held: noOnlineNodes && !canStop, setDraft, setPendingFiles,
+  /** What is in the box, what a button says for the owner, or once more what did not arrive. */
+  const send = (what?: string | Sent) => {
+    if (typeof what === "string" ? readSent(draftId).some(isGoing) : !what && !canSend) return;
+    const it = typeof what === "string" ? sentence(what) : (what ?? take(draftId));
+    if (!it) return;
+    setErrMsg(null);
+    void handOver(draftId, it, {
+      arrived,
+      // 有一轮在做时，总台会替本人把话留着。
+      away: noOnlineNodes && !canStop ? () => noDevice(qc) : undefined,
+      post: async (id, { picked = {} }) => {
+        const how = await payload(id, picked);
+        return (external_msg_id) => api.sendChat({ ...how, ...contents(it), external_msg_id });
+      },
     });
   };
 
@@ -700,6 +568,7 @@ export function ChatPage() {
   const handleNewChat = useCallback(() => {
     setErrMsg(null);
     setMobileRailOpen(false);
+    setApart();
     if (threadId) navigate("/c");
   }, [threadId, navigate]);
 
@@ -720,6 +589,9 @@ export function ChatPage() {
   );
 
   const renderMessage = (m: MessageInfo) => {
+    // Whoever took a turn over was asked the same once more.
+    if (m.SenderID === "handoff") return null;
+
     if (m.Recalled) {
       return (
         <div
@@ -783,6 +655,17 @@ export function ChatPage() {
           </Card>
         );
       }
+      if (isModelRefused(m.Content)) {
+        const mine = sess?.ID === m.SessionID;
+        return (
+          <ModelRefused key={m.ID} harness={harnessShortFromSender(m.SenderID, sess?.Harness)} model={mine ? (sess?.Model ?? "") : undefined} content={m.Content}
+            others={workingHarnesses(nodes).filter((h) => h !== sess?.Harness)}
+            onTake={mine && m === msgs.at(-1) ? (harness) => {
+              choose(harness ? { harness, model: "", effort: "" } : { model: "default", effort: "default" });
+              putBack(m);
+            } : undefined} />
+        );
+      }
       const stop = detailQ.data?.stops?.[m.ID];
       if (stop) return <StoppedNotice key={m.ID} stop={stop} onPutBack={() => putBack(m)} />;
       return (
@@ -810,7 +693,7 @@ export function ChatPage() {
       <div key={m.ID} className="group flex min-w-0 flex-col gap-2">
         <div className="flex items-center gap-2 text-[12px] text-[var(--ink-3)]">
           <ExecutorLogo executor={senderHarness} size="xs" variant="glyph" />
-          <span className="font-medium text-[var(--ink-2)]">{senderLabel}</span>
+          <span className="font-medium text-[var(--ink-2)]" data-turn-executor>{senderLabel}</span>
           {m.Content && (
             <div className="ml-auto opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 max-md:opacity-100">
               <AssistantCopyButton text={m.Content} />
@@ -818,8 +701,10 @@ export function ChatPage() {
           )}
         </div>
 
-        <TurnTimeline steps={stepRuns} answer={m.Content} expanded={expandedGroups}
-          earlier active={stillGoing(stepRuns)} held={held} onToggle={toggleGroup} onOpenDiff={handleOpenDiff} />
+        <TurnOf value={m.SessionID}>
+          <TurnTimeline steps={stepRuns} answer={m.Content} expanded={expandedGroups}
+            earlier active={stillGoing(stepRuns)} held={held} onToggle={toggleGroup} onOpenDiff={handleOpenDiff} />
+        </TurnOf>
 
         {m.Attachments && m.Attachments.length > 0 && (
           <MessageAttachments attachments={m.Attachments} align="start" />
@@ -845,8 +730,8 @@ export function ChatPage() {
         <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-[var(--surface)]/80 backdrop-blur-[2px]">
           <div className="flex flex-col items-center gap-2 rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--card)] px-8 py-6 text-[var(--ink)]">
             <Upload className="size-6 text-[var(--ink-2)]" strokeWidth={1.75} />
-            <div className="text-[14px] font-medium">{t`松开以上传图片、音视频或文件`}</div>
-            <div className="text-[12px] text-[var(--ink-3)]">{t`支持 PNG / JPG / WebP / GIF / Audio / Video / PDF`}</div>
+            <div className="text-[14px] font-medium">{t`松开就加进来`}</div>
+            <div className="text-[12px] text-[var(--ink-3)]">{t`什么文件都行，单个不超过 32 MB`}</div>
           </div>
         </div>
       )}
@@ -1110,11 +995,14 @@ export function ChatPage() {
                   {past && (
                     <button type="button" className="self-center py-2 text-[12px] text-[var(--working-fg)]" onClick={() => navigate("/c/" + activeId)}>{t`后面还有更新的消息，返回最新对话`}</button>
                   )}
+                  <TurnOf value={sess?.ID ?? ""}>
                   {!past && (isRunning || held || liveDraft || looseRuns.tail.length > 0) && (
                     <TurnTimeline steps={looseRuns.tail} answer={liveDraft} expanded={expandedGroups}
-                      onToggle={toggleGroup} active={atWork}
-                      note={activityNote} held={held} asking={aprs.length > 0} onOpenDiff={handleOpenDiff} />
+                      onToggle={toggleGroup} active={atWork} held={held} asking={aprs.length > 0} onOpenDiff={handleOpenDiff}>
+                      <StillAtWork since={msgs.filter((m) => m.SenderType === "user").at(-1)?.CreatedAt} steps={looseRuns.tail} answer={liveDraft} note={activityNote} />
+                    </TurnTimeline>
                   )}
+                  </TurnOf>
 
                   {!past && coverage && !coverageInReply && (
                     <Card className="min-w-0 p-3 [&_a]:underline [&_a]:underline-offset-2" data-coverage>
@@ -1123,57 +1011,14 @@ export function ChatPage() {
                     </Card>
                   )}
                   {!past && <ThreadProgress key={activeId} id={detailQ.data?.thread.MissionID} thread={activeId} />}
-                  {aprs.map((a) => {
-                    return (
-                      <Card key={a.ID} className="p-4" data-approval-card>
-                        <div className="flex flex-col gap-3">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex flex-wrap items-center gap-2 text-[13.5px] font-semibold">
-                              <Stamp className="size-3.5 text-[var(--ink-2)]" strokeWidth={1.75} />
-                              <span>{t`等待审批`}</span>
-                              <Badge size="sm" tone="warning" dot>
-                                {a.Shown.kind}
-                              </Badge>
-                              <ApprovalFlags shown={a.Shown} />
-                            </div>
-                            {(sessNodeName || a.NodeID) && <Badge size="sm">{sessNodeName || a.NodeID}</Badge>}
-                          </div>
-                          <div className="text-[13.5px] font-medium leading-snug text-[var(--ink)] [overflow-wrap:anywhere]">
-                            {a.Shown.title}
-                          </div>
-                          <ApprovalContent shown={a.Shown} fold={280} />
-                          <details className="text-[12px] text-[var(--ink-3)]">
-                            <summary className="cursor-pointer select-none hover:text-[var(--ink-2)]">{t`查看原始请求数据`}</summary>
-                            <div className="mt-2">
-                              <WrappableCodeBlock
-                                code={rawRequest(a.Payload)}
-                                language="json"
-                                filename="approval.json"
-                                defaultWrap
-                                maxHeight={200}
-                              />
-                            </div>
-                          </details>
-                          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-                            <span className="text-[11.5px] text-[var(--ink-3)]" data-approval-deadline>{approvalDeadline(a)}</span>
-                            <div className="flex gap-[16px] max-md:w-full">
-                              <Button
-                                variant="secondary"
-                                className="max-md:h-[40px] max-md:flex-1"
-                                onClick={() => resolveMut.mutate({ id: a.ID, approved: false })}
-                              >{t`拒绝`}</Button>
-                              <Button
-                                variant="primary"
-                                className="max-md:h-[40px] max-md:flex-1"
-                                data-approve
-                                onClick={() => resolveMut.mutate({ id: a.ID, approved: true })}
-                              >{t`批准`}</Button>
-                            </div>
-                          </div>
-                        </div>
-                      </Card>
-                    );
-                  })}
+                  {!past && (
+                    <ThreadApprovals
+                      key={"approvals " + activeId}
+                      approvals={asked}
+                      readAt={detailQ.dataUpdatedAt}
+                      nodeName={(id) => sessNodeName || id}
+                    />
+                  )}
                   {waiting.map((w) => (
                     <WaitingMessage key={w.id} words={w} onDropped={() => fillIn(w.text, w.attachments)}>
                       <UserMessageBubble content={w.text} jumpedTo={false} />
@@ -1237,30 +1082,42 @@ export function ChatPage() {
             {permissionMode === "bypass" && !bypassDismissed && popoverOpenCount === 0 && (
               <BypassRiskBanner
                 onReset={() => {
-                  setPermissionMode("default");
-                  setPermDirty(true);
+                  choose({ permission: "default" });
                   setBypassDismissed(false);
                 }}
                 onDismiss={() => setBypassDismissed(true)}
               />
             )}
 
-            {going?.held && <Going words={going.words} waiting={noOnlineNodes} doing={t`正在交出去`} onTakeBack={() => takeBack(going.id)} />}
+            <Unheard lost={lost.others} slowly again={composerBlockedByDetach ? undefined : send} />
             <div
               className="alex-composer-card flex flex-col gap-2 rounded-[14px] bg-[var(--card)] px-3 pb-2 pt-2.5"
               data-bypass={permissionMode === "bypass" ? "true" : undefined}
             >
+              {jump?.offer && jump.offer.harness !== runs.harness && (
+                <OfferedExecutor
+                  harness={jump.offer.harness}
+                  onTake={() => {
+                    const { harness, said } = jump.offer!;
+                    choose({ harness, model: "", effort: "" });
+                    setDraft((typed) => typed || said);
+                    navigate(`/c/${activeId}`, { replace: true, state: null });
+                  }}
+                  onDrop={() => navigate(`/c/${activeId}`, { replace: true, state: null })}
+                />
+              )}
+
               {willHandoff && (
                 <div className="rounded-md bg-[var(--fill)] px-2.5 py-1 text-[11.5px] text-[var(--ink-2)]">{t`配置已变更，发送后将开启新会话并继承工作状态`}</div>
               )}
 
-              <PendingAttachmentChips items={heldHere ? pendingFiles.filter((f) => !heldHere.files.includes(f)) : pendingFiles} onRemove={removePending} />
+              <PendingAttachmentChips items={pendingFiles} onRemove={(it) => removeFiles([it])} />
 
               <div className="flex items-start gap-1.5">
                 <div className="min-w-0 flex-1">
                   <TextArea
                     ref={inputRef}
-                    value={draft === heldHere?.words ? "" : draft}
+                    value={draft}
                     onChange={(e) => setDraft(e.target.value)}
                     onPaste={handlePaste}
                     disabled={composerBlockedByDetach || threadUnavailable}
@@ -1306,7 +1163,6 @@ export function ChatPage() {
                     ref={fileInputRef}
                     type="file"
                     multiple
-                    accept="image/*,audio/*,video/*,.pdf,.txt,.md,.json,.csv,.zip"
                     className="hidden"
                     onChange={(e) => {
                       if (e.target.files) queueFiles(e.target.files);
@@ -1329,22 +1185,10 @@ export function ChatPage() {
                     tiers={tiers}
                     nodes={nodes}
                     selectedTierId={selectedTierId}
-                    onTierChange={(id) => {
-                      setSelectedTierId(id);
-                      if (activeId && sess) setTierDirty(true);
-                    }}
+                    onTierChange={(tier) => choose({ tier })}
                     override={override}
-                    onOverrideChange={setOverride}
-                    sessionHint={
-                      activeId && sess && !tierDirty
-                        ? {
-                            node: sessNodeName,
-                            harness: sess.Harness,
-                            model: sess.Model,
-                            effort: sess.Effort,
-                          }
-                        : undefined
-                    }
+                    onOverrideChange={choose}
+                    now={running}
                     onOpenChange={trackPopOpen}
                   />
 
@@ -1356,8 +1200,7 @@ export function ChatPage() {
                       } else if (next !== "bypass") {
                         setBypassDismissed(false);
                       }
-                      setPermissionMode(next);
-                      setPermDirty(true);
+                      choose({ permission: next });
                     }}
                     runs={runs}
                     popoverSide="top"
@@ -1399,7 +1242,7 @@ export function ChatPage() {
               </div>
 
               {stopNote && !stopping && <div role="status" className="text-[12px] text-[var(--ink-2)]">{stopNote}</div>}
-              {errMsg && <div className="text-[12px] text-[var(--danger-fg)]">{errMsg}</div>}
+              {wrong && <div role="alert" className="text-[12px] text-[var(--danger-fg)]">{wrong}</div>}
             </div>
 
             {/* Quiet 11px OUTER Status Bar */}
@@ -1416,16 +1259,11 @@ export function ChatPage() {
                 )}
                 <WorkdirPicker
                   cwd={cwd}
-                  onCwdChange={(next, device) => {
-                    setCwd(next);
-                    setCwdDirty(true);
-                    if (sess) return;
+                  onCwdChange={(next, device) => choose({
+                    cwd: next,
                     // The directory brings its device along, and takes it away again.
-                    if (device) {
-                      setOverride((o) => ({ ...o, node: device }));
-                      setCwdNode(device);
-                    } else if (!next && override.node === cwdNode) setOverride((o) => ({ ...o, node: "" }));
-                  }}
+                    ...(!sess && (device ? { node: device, cwdNode: device } : !next && override.node === choice.cwdNode && { node: "", cwdNode: "" })),
+                  })}
                   writeIntent={writeIntent}
                   onWriteIntentChange={setWriteIntent}
                   nodeName={sessNodeName || override.node}

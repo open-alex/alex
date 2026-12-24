@@ -57,6 +57,7 @@ test("总台查询进度只留一条问答，不开任务也不调用模型，�
   await button(page, "自动接上").click();
   await input(page).fill("验证权限 [FAKE:APPROVAL]");
   await button(page, "发送").click();
+  await page.locator("[data-route-banner]").getByRole("link", { name: "打开" }).click();
   await expect(page.locator("[data-approval-card]")).toBeVisible();
   const url = page.url();
   await page.goto("/");
@@ -294,7 +295,7 @@ test("390px 底栏与更多菜单可达全部页面，主题切换生效", async
     设置: "/settings",
   };
   for (const [label, path] of Object.entries(routes)) {
-    if (["渠道", "事项", "项目", "仓库", "可观测", "设置", "知识库", "进度"].includes(label)) await button(page, "更多页面").click();
+    if (["渠道", "模型", "项目", "仓库", "可观测", "设置", "知识库"].includes(label)) await button(page, "更多页面").click();
     await page.getByRole("link", { name: label, exact: true }).click();
     await expect(page).toHaveURL(path);
     await expect(page.locator("main h1")).toBeVisible();
@@ -560,6 +561,7 @@ test("预算暂停后巡检说得出原因，并恢复自动派发", async ({ pa
   await cell.hover();
   const date = (await cell.getAttribute("aria-label")).split(":")[0];
   await expect(page.getByText(date, { exact: false }).filter({ hasText: /Token（缓存/ })).toBeVisible();
+  await page.getByText("高级：备份哪些文件").click();
   await expect(page.getByText(/包含：.*alex.db/)).toBeVisible();
   await capture(page, "patrol");
 });

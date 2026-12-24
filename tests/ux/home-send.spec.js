@@ -5,6 +5,8 @@ import { decider, useDecider } from "./decider.js";
 const box = (page) => page.locator("main textarea:visible");
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const answer = (page, text) => page.locator("[data-turn-answer]").filter({ hasText: "ack: " + text });
+/** 首页发完留在首页，点横幅上的“打开”才看到回答。 */
+const open = (page) => page.locator("[data-route-banner]").getByRole("link", { name: "打开" }).click();
 const going = (page) => page.locator("[data-sending]");
 const SEND = /\/api\/v1\/(chat|intake)\/send$/;
 
@@ -34,6 +36,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       await expect(box(page)).toHaveValue("整理值班手册");
       await button(page, "发送").click();
       await expect(going(page)).toBeVisible({ timeout: 500 });
+      await open(page);
       await expect(answer(page, "整理值班手册")).toBeVisible();
       await page.goto("/");
       await expect(box(page)).toHaveValue("");
@@ -88,6 +91,7 @@ for (const [name, path, send, entry] of [["首页", "/", "发送", "domain"], ["
       await box(page).fill("整理值班手册");
       await box(page).press("Enter");
       expect((await sent).postDataJSON()).toMatchObject({ tier: usual, prompt: "整理值班手册" });
+      if (path === "/") await open(page);
       await expect(answer(page, "整理值班手册")).toBeVisible();
     });
 
@@ -96,6 +100,7 @@ for (const [name, path, send, entry] of [["首页", "/", "发送", "domain"], ["
       await page.goto(path);
       await box(page).fill("整理值班手册");
       await box(page).press("Enter");
+      if (path === "/") await page.locator("[data-route-banner]").getByRole("link", { name: "打开" }).click({ timeout: 15000 });
       await expect(answer(page, "整理值班手册")).toBeVisible({ timeout: 15000 });
     });
   });

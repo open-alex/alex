@@ -110,7 +110,7 @@ func TranslatePermission(harness domain.HarnessKind, raw domain.PermissionMode) 
 }
 
 // TranslateEffort maps a canonical ReasoningEffort onto native CLI values.
-func TranslateEffort(harness domain.HarnessKind, _ string, raw string) EffortTranslation {
+func TranslateEffort(harness domain.HarnessKind, model string, raw string) EffortTranslation {
 	canon := NormalizeCanonicalEffort(raw)
 	if canon == "default" {
 		return EffortTranslation{Canonical: "default", Native: ""}
@@ -127,6 +127,10 @@ func TranslateEffort(harness domain.HarnessKind, _ string, raw string) EffortTra
 		}
 		return EffortTranslation{Canonical: canon, Native: canon}
 	case domain.HarnessAgy:
+		// Each model on its list is one at a set effort, and it refuses to start with another beside it.
+		if model != "" && model != "default" {
+			return EffortTranslation{Canonical: canon}
+		}
 		return EffortTranslation{Canonical: canon, Native: canon}
 	case HarnessPi:
 		if canon == "xhigh" || canon == "max" {

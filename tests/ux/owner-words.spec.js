@@ -16,6 +16,12 @@ async function say(page, text) {
   expect((await sent).ok()).toBeTruthy();
 }
 
+/** 首页发完留在首页，点横幅上的“打开”才进那条对话。 */
+async function hand(page, text) {
+  await say(page, text);
+  await page.locator("[data-route-banner]").getByRole("link", { name: "打开" }).click();
+}
+
 async function follow(page, text) {
   await box(page).fill(text);
   const sent = page.waitForResponse("**/api/v1/chat/send");
@@ -42,7 +48,7 @@ for (const width of [390, 1440]) {
       "看一下 status 接口为什么返回 500",
       "登录页修好了吗？另外看下支付页的报错",
     ]) {
-      await say(page, text);
+      await hand(page, text);
       await expect(reply(page, text)).toBeVisible();
     }
     const here = page.url();
@@ -73,7 +79,7 @@ for (const width of [390, 1440]) {
 }
 
 test("长任务在跑时回首页发 /stop，停下的是那件任务", async ({ page, request }) => {
-  await say(page, "整理值班手册 [FAKE:SLOW]");
+  await hand(page, "整理值班手册 [FAKE:SLOW]");
   await expect(button(page, "中断执行")).toBeVisible();
   await say(page, "/stop");
   await expect(page.locator("[data-route-banner]")).toContainText("停的是「整理值班手册");
@@ -89,30 +95,30 @@ test("长任务在跑时回首页发 /stop，停下的是那件任务", async ({
 });
 
 test("没有分类器时，“停一下”只是一句普通的话，不会停掉在跑的任务", async ({ page, request }) => {
-  await say(page, "整理值班手册 [FAKE:SLOW]");
+  await hand(page, "整理值班手册 [FAKE:SLOW]");
   await expect(button(page, "中断执行")).toBeVisible();
   const [work] = await threads(request);
-  await say(page, "停一下");
+  await hand(page, "停一下");
   await expect(reply(page, "停一下")).toBeVisible();
   expect((await threads(request)).find((one) => one.ID === work.ID).Status).toBe("running");
 });
 
 test("登录页和支付页是两件事，分在两条对话里", async ({ page }) => {
-  await say(page, "把登录页的超时错误改成中文提示");
+  await hand(page, "把登录页的超时错误改成中文提示");
   await expect(reply(page, "把登录页的超时错误改成中文提示")).toBeVisible();
   const first = page.url();
-  await say(page, "给支付页的超时错误改成英文提示");
+  await hand(page, "给支付页的超时错误改成英文提示");
   await expect(reply(page, "给支付页的超时错误改成英文提示")).toBeVisible();
   expect(page.url()).not.toBe(first);
 });
 
 test("说“负责到底”“等 2 小时后”“新建一个项目”，三句都照办", async ({ page, request }) => {
   const receipt = page.locator("[data-owner-receipt]").last();
-  await say(page, asks("帮我跟进支付告警降噪，负责到底", "goal", { goal: "支付告警降噪" }));
+  await hand(page, asks("帮我跟进支付告警降噪，负责到底", "goal", { goal: "支付告警降噪" }));
   await expect(receipt).toContainText("已接手目标「支付告警降噪」");
-  await say(page, asks("等 2 小时后再检查灰度结果", "wait", { until: "time", seconds: 7200, then: "检查灰度结果" }));
+  await hand(page, asks("等 2 小时后再检查灰度结果", "wait", { until: "time", seconds: 7200, then: "检查灰度结果" }));
   await expect(receipt).toContainText("接着做：检查灰度结果");
-  await say(page, asks("新建一个项目叫 蓝鲸", "create_project", { name: "蓝鲸" }));
+  await hand(page, asks("新建一个项目叫 蓝鲸", "create_project", { name: "蓝鲸" }));
   await expect(receipt).toContainText("已创建项目 蓝鲸");
   const missions = ((await read(request, "missions")).missions ?? []).length;
   expect({
@@ -151,7 +157,7 @@ for (const width of [390, 1440]) {
 
 test("过一会儿提醒我：到点说一句就算办完，再问还记得前面说的", async ({ page, request }) => {
   const words = "先帮猫起名叫年糕，过一会儿再提醒我喂药";
-  await say(page, asks(words, "wait", { until: "time", seconds: 1, then: "给猫喂药", answer_only: true }));
+  await hand(page, asks(words, "wait", { until: "time", seconds: 1, then: "给猫喂药", answer_only: true }));
   await expect(page.locator("[data-owner-receipt]")).toHaveText(/^\d\d:\d\d 提醒你：给猫喂药/);
   await expect(page.getByText(/^到点了。/)).toBeVisible({ timeout: 25000 });
   const progress = () => read(request, "progress");
@@ -174,7 +180,7 @@ for (const [what, second] of [
   ["碰到限流", "开始写代码 [FAKE:429]"],
 ]) {
   test("定好方案后第二轮" + what + "，再问还记得方案", async ({ page, request }) => {
-    await say(page, "数据库密码轮换方案定为 A");
+    await hand(page, "数据库密码轮换方案定为 A");
     await expect(reply(page, "数据库密码轮换方案定为 A")).toBeVisible();
     await follow(page, second);
     if (what === "点了停止") await button(page, "中断执行").click();
@@ -187,7 +193,7 @@ for (const [what, second] of [
 }
 
 test("定好方案后改成只读再问，新会话接得上，对话里写明为什么换", async ({ page }) => {
-  await say(page, "数据库密码轮换方案定为 A，登录密钥是 blue-whale-77");
+  await hand(page, "数据库密码轮换方案定为 A，登录密钥是 blue-whale-77");
   await expect(page.getByText(/^\[fake.*方案定为 A/)).toBeVisible();
   const notice = page.locator("[data-system-notice]");
   await expect(notice).toHaveCount(0);
@@ -210,7 +216,7 @@ test("定好方案后改成只读再问，新会话接得上，对话里写明�
 });
 
 test("说过的话，用里面的词能搜回来", async ({ page }) => {
-  await say(page, "请先回滚再部署 v0.2 的 foo-bar");
+  await hand(page, "请先回滚再部署 v0.2 的 foo-bar");
   await expect(reply(page, "请先回滚再部署 v0.2 的 foo-bar")).toBeVisible();
   await page.goto("/");
   await page.keyboard.press("Control+k");

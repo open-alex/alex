@@ -269,7 +269,7 @@ type ModelOption struct {
 	Description      string   `json:"description,omitempty"`
 	IsDefault        bool     `json:"is_default,omitempty"`
 	DefaultEffort    string   `json:"default_effort,omitempty"`
-	SupportedEfforts []string `json:"supported_efforts,omitempty"`
+	SupportedEfforts []string `json:"supported_efforts"` // null if unknown, empty if it has no choice of them
 }
 
 type HarnessCatalog struct {

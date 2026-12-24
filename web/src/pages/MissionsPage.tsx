@@ -25,8 +25,11 @@ import {
   CheckCircle2,
   FolderKanban,
 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useParams, useSearch } from "wouter";
+import { isUnread, Reading, Unread } from "@/components/Unread";
+import { latestFirst, useMissionPages } from "@/lib/useMissionPages";
+import { Spinner } from "@/components/affect/spinner-clean";
 import { api, type MissionDetail } from "@/api/client";
 import { DeliveryChecklist } from "@/components/DeliveryChecklist";
 import { useDraftById } from "@/lib/useDraftById";
@@ -53,6 +56,8 @@ const row =
 const action =
   "flex items-center gap-1 text-[12px] text-[var(--working-fg)] hover:underline";
 const line = "flex flex-wrap items-center justify-between gap-2";
+/** 接连翻了几页都没有要找的，就停下来问。 */
+const DRY = 3;
 
 export function MissionsPage() {
   const { missionId } = useParams<{ missionId?: string }>();
@@ -64,8 +69,10 @@ export function MissionsPage() {
   if (q) back.set("q", search);
   if (filter) back.set("status", filter);
   const listUrl = "/missions" + (back.size ? "?" + back.toString() : "");
-  const list = useQuery({ queryKey: ["missions"], queryFn: api.missions });
-  const missions = list.data ?? [];
+  const words = q.replace(/^#/, "");
+  const list = useMissionPages();
+  const found = useMissionPages(words, !!words && !missionId);
+  const missions = latestFirst([...list.rows, ...found.rows]);
   const status = useWorkStatus().data;
   const byMission = new Map(
     [
@@ -94,11 +101,29 @@ export function MissionsPage() {
       (!filter ||
         label === filter ||
         (filter === "active" && [t`正在做`, t`等条件`].includes(label))) &&
-      [title, summary, workCode(m.ID), m.ID]
+      [title, summary, workCode(m.ID), m.ID, m.Title, m.Ledger?.objective]
         .join(" ")
         .toLowerCase()
         .includes(q),
   );
+  const pages = words ? found : list;
+  // 没了结的都在第一页，只有找做完的、归档的才往前翻。
+  const older = pages.more && (!filter || [stateName("completed"), stateName("archived")].includes(filter));
+  const tail = useRef<HTMLDivElement>(null);
+  const view = words + "\n" + filter;
+  const [dry, setDry] = useState({ view, rows: 0, times: 0 });
+  const rare = dry.view === view && dry.rows === visible.length && dry.times >= DRY;
+  const turn = () => {
+    setDry({ view, rows: visible.length, times: dry.view === view && dry.rows === visible.length ? (dry.times % DRY) + 1 : 1 });
+    pages.turn();
+  };
+  useEffect(() => {
+    const end = tail.current;
+    if (!end || pages.turning || pages.stuck || rare) return;
+    const io = new IntersectionObserver(([seen]) => seen?.isIntersecting && turn(), { root: end.closest(".overflow-y-auto"), rootMargin: "600px 0px" });
+    io.observe(end);
+    return () => io.disconnect();
+  });
   const missionList = (
     <div>
       <div className="ws-form">
@@ -158,7 +183,18 @@ export function MissionsPage() {
           <ChevronRight size={15} />
         </Link>
       ))}
-      {!visible.length && (
+      {older && (
+        <div ref={tail} data-mission-more className="flex h-12 items-center justify-center text-[12.5px] text-[var(--ink-2)]">
+          {pages.stuck ? (
+            <>{t`更早的没读到`}<Button size="sm" variant="secondary" className="ml-2" onClick={turn}>{t`重试`}</Button></>
+          ) : rare && !pages.turning ? (
+            <>{t`已看过最近 ${pages.rows.length} 件`}<Button size="sm" variant="secondary" className="ml-2" onClick={turn}>{t`继续往前找`}</Button></>
+          ) : (
+            <Spinner size={14} />
+          )}
+        </div>
+      )}
+      {words && !found.data && (isUnread(found) || !visible.length) ? <Reading of={found} /> : !visible.length && !older && (
         <div className="py-12 text-center text-[var(--ink-2)]">{t`没有匹配的事项。`}{" "}
           <button
             className={action + " mx-auto mt-3"}
@@ -215,12 +251,11 @@ export function MissionsPage() {
     <div className="min-w-0 flex-1 overflow-y-auto">
       <div className="workspace">
         <WorkHeader view={id ? "detail" : "list"} listUrl={listUrl} />
-        {list.isError && !list.data ? (
-          <div role="alert">{t`事项列表加载失败。`}<Button onClick={() => void list.refetch()}>{t`重试`}</Button>
-          </div>
+        {isUnread(list) ? (
+          <Unread of={list} />
         ) : list.isLoading ? (
           <p>{t`正在加载…`}</p>
-        ) : !missions.length && !id ? (
+        ) : !list.rows.length && !id ? (
           <div className="mx-auto mt-[10vh] max-w-[445px] rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-8 text-center">
             <Target
               className="mx-auto mb-4 text-[var(--working-fg)]"
@@ -249,7 +284,7 @@ export function MissionsPage() {
                 </div>
               </details>
             </div>
-            {detail.isError && !detail.data ? (
+            {isUnread(detail) ? (
               <div role="alert">{t`事项加载失败，请检查链接或选择其他事项。`}{missionList}
                 <Button size="sm" onClick={() => void detail.refetch()}>{t`重试`}</Button>
               </div>
@@ -391,7 +426,7 @@ function DeliveryStatus({ data }: { data: MissionDetail }) {
         <b>{t`完成情况`}</b>
         <Badge tone={verified ? "success" : completed ? "warning" : "neutral"}>
           {verified
-            ? t`已核验完结`
+            ? t`检查通过`
             : completed
               ? t`已标记完成，未核实独立交付`
               : answered ? t`有结果，等你看` : t`还没做完`}
@@ -453,6 +488,7 @@ function Work({
       ? wait.title
       : t.Title;
   const last = history[0];
+  const unfinished = data.delivery?.unfinished;
 
   const [section, setSection] = useState(0);
   const [full, setFull] = useState(false);
@@ -900,13 +936,15 @@ function Work({
                     <p className={small}>{t`未单列验收条件，请根据目标核对结果。可在「调整目标」中补充。`}</p>
                   )}
                   {m.Status === "active" && (
-                    <div className="flex justify-end">
+                    <div className="flex flex-wrap items-center justify-end gap-3">
+                      {unfinished && <span className={small}>{unfinished}</span>}
                       <Button
                         size="sm"
                         variant="secondary"
                         icon={<CheckCircle2 size={15} />}
                         disabled={
                           disabled ||
+                          !!unfinished ||
                           change.isPending ||
                           checked.length !== criteria.length
                         }

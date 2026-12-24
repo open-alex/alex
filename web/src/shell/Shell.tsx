@@ -54,16 +54,45 @@ const NAV_RES = [
 
 const MOBILE_NAV = [
   { href: "/", label: t`总台`, icon: LayoutGrid },
+  { href: "/progress", label: t`事项`, icon: Target },
   { href: "/c", label: t`对话`, icon: MessagesSquare },
   { href: "/automations", label: t`自动化`, icon: Clock },
   { href: "/nodes", label: t({ message: "设备", context: "导航" }), icon: Monitor },
+] as const;
+
+const MOBILE_MORE = [
   { href: "/models", label: t({ message: "模型", context: "导航" }), icon: Layers },
+  { href: "/channels", label: t`渠道`, icon: Link2 },
+  { href: "/projects", label: t`项目`, icon: FolderKanban },
+  { href: "/repositories", label: t`仓库`, icon: BookMarked },
+  { href: "/telemetry", label: t`可观测`, icon: BarChart3 },
+  { href: "/knowledge", label: t`知识库`, icon: BookOpen },
+  { href: "/settings", label: t`设置`, icon: Settings },
 ] as const;
 
 function isRouteActive(pathname: string, href: string): boolean {
   if (href === "/progress" && (pathname === "/missions" || pathname.startsWith("/missions/"))) return true;
   if (href === "/") return pathname === "/";
   return pathname === href || pathname.startsWith(`${href}/`);
+}
+
+/** 有几件在等你。放不下一行时压在图标角上。 */
+function OwnerCount({ n, corner }: { n: number; corner?: boolean }) {
+  if (!n) return null;
+  return (
+    <span
+      aria-hidden="true"
+      data-owner-count
+      className={
+        "rounded-full font-medium tabular-nums " +
+        (corner
+          ? "absolute -top-1.5 left-2.5 min-w-4 bg-[var(--attention-fg)] px-1 text-center text-[10px] leading-4 text-[var(--surface)]"
+          : "bg-[var(--attention-soft)] px-1.5 text-[11px] text-[var(--attention-fg)]")
+      }
+    >
+      {n}
+    </span>
+  );
 }
 
 function formatCompactTokens(n: number): string {
@@ -108,6 +137,7 @@ export function Shell({ children }: { children: ReactNode }) {
   // Use one fallback timer for the sidebar, status panels and conversation list.
   const progress = useQuery({ queryKey: ["progress"], queryFn: api.progress, refetchInterval: 20000 });
   const ownerCount = progress.data?.owner.length ?? 0;
+  useEffect(() => { document.title = ownerCount ? `(${ownerCount}) Alex` : "Alex"; }, [ownerCount]);
   const [pathname, navigate] = useLocation();
   const [collapsed, setCollapsed] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -149,14 +179,12 @@ export function Shell({ children }: { children: ReactNode }) {
   }, [lost, qc]);
   const config = statusQ.data?.runtime_config;
   useEffect(() => { if (config) followLanguage(config.language ?? "zh"); }, [config]);
-  const approvalsQ = useQuery({ queryKey: ["approvals", "pending"], queryFn: () => api.approvals("pending"), refetchInterval: 10000 });
   const feishuQ = useQuery({ queryKey: ["feishu", "status"], queryFn: api.feishuStatus, refetchInterval: 10000 });
   const usageQ = useQuery({
     queryKey: ["telemetry", "usage", "24h"],
     queryFn: () => api.telemetryUsage("24h"),
     refetchInterval: 30000,
   });
-  const pendingCount = approvalsQ.data?.length ?? statusQ.data?.pending_approvals ?? 0;
   const feishuDotColor = feishuQ.data?.last_error
     ? "var(--danger)"
     : feishuQ.data?.needs_owner
@@ -185,7 +213,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const todayCost = usageTotals?.total_cost_usd ?? 0;
   const compactUsageLine = todayTokens > 0
     ? `${formatCompactTokens(todayTokens)}${usageTotals?.input_tokens ? t` · ${cachePct}% 缓存` : " tok"}`
-    : "0 tok";
+    : usageQ.data ? "0 tok" : "—";
 
   return (
     <div data-lost={lost || undefined} className="flex h-dvh w-full overflow-hidden bg-[var(--canvas)] text-[var(--ink)]">
@@ -258,16 +286,12 @@ export function Shell({ children }: { children: ReactNode }) {
                       : "text-[var(--ink-2)] hover:bg-[var(--fill)] hover:text-[var(--ink)]"
                   }`}
                 >
-                  <Icon className="size-4 shrink-0" strokeWidth={1.75} />
+                  <span className="relative shrink-0">
+                    <Icon className="size-4" strokeWidth={1.75} />
+                    {collapsed && href === "/progress" && <OwnerCount n={ownerCount} corner />}
+                  </span>
                   {!collapsed && <span className="flex-1 truncate">{label}</span>}
-                  {!collapsed && href === "/progress" && ownerCount > 0 && (
-                    <span aria-hidden="true" className="rounded-full bg-[var(--attention-soft)] px-1.5 text-[11px] font-medium tabular-nums text-[var(--attention-fg)]">{ownerCount}</span>
-                  )}
-                  {!collapsed && href === "/" && pendingCount > 0 && (
-                    <span className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[var(--primary)] px-1.5 text-[10.5px] font-semibold tabular-nums text-[var(--on-primary)]">
-                      {pendingCount}
-                    </span>
-                  )}
+                  {!collapsed && href === "/progress" && <OwnerCount n={ownerCount} />}
                 </Link>
               );
             })}
@@ -455,7 +479,7 @@ export function Shell({ children }: { children: ReactNode }) {
         {children}
       </main>
 
-      {/* Mobile 5-tab bar + 更多 Popover (all 7 destinations reachable on 390px) */}
+      {/* Mobile 5-tab bar; everything else is in 更多 */}
       <nav className="fixed right-0 bottom-0 left-0 z-20 flex h-14 items-center justify-around border-t border-[var(--border)] bg-[var(--surface)] md:hidden">
         {MOBILE_NAV.map(({ href, label, icon: Icon }) => {
           const active = isRouteActive(pathname, href);
@@ -468,7 +492,10 @@ export function Shell({ children }: { children: ReactNode }) {
                 active ? "font-semibold text-[var(--ink)]" : "text-[var(--ink-3)]"
               }`}
             >
-              <Icon className="size-4" strokeWidth={1.75} />
+              <span className="relative">
+                <Icon className="size-4" strokeWidth={1.75} />
+                {href === "/progress" && <OwnerCount n={ownerCount} corner />}
+              </span>
               <span>{label}</span>
             </Link>
           );
@@ -480,7 +507,7 @@ export function Shell({ children }: { children: ReactNode }) {
             aria-expanded={moreOpen}
             onClick={() => setMoreOpen((v) => !v)}
             className={`flex h-full w-full flex-col items-center justify-center gap-0.5 text-[10.5px] ${
-              isRouteActive(pathname, "/missions") || isRouteActive(pathname, "/projects") || isRouteActive(pathname, "/repositories") || isRouteActive(pathname, "/channels") || isRouteActive(pathname, "/telemetry") || isRouteActive(pathname, "/settings") || isRouteActive(pathname, "/knowledge") || isRouteActive(pathname, "/progress") || moreOpen
+              moreOpen || MOBILE_MORE.some(({ href }) => isRouteActive(pathname, href))
                 ? "font-semibold text-[var(--ink)]"
                 : "text-[var(--ink-3)]"
             }`}
@@ -509,90 +536,21 @@ export function Shell({ children }: { children: ReactNode }) {
                 <Search className="size-4 shrink-0" strokeWidth={1.75} />
                 <span>{t`搜索`}</span>
               </button>
-              <Link
-                href="/progress"
-                onClick={() => setMoreOpen(false)}
-                className={`flex items-center gap-2 rounded-lg px-2.5 py-2 text-[13px] no-underline ${
-                  isRouteActive(pathname, "/progress")
-                    ? "bg-[var(--fill-strong)] font-medium text-[var(--ink)]"
-                    : "text-[var(--ink-2)] hover:bg-[var(--fill)]"
-                }`}
-              >
-                <Target className="size-4 shrink-0" strokeWidth={1.75} />
-                <span>{t`事项`}</span>
-              </Link>
-              <Link
-                href="/channels"
-                onClick={() => setMoreOpen(false)}
-                className={`flex items-center gap-2 rounded-lg px-2.5 py-2 text-[13px] no-underline ${
-                  isRouteActive(pathname, "/channels")
-                    ? "bg-[var(--fill-strong)] font-medium text-[var(--ink)]"
-                    : "text-[var(--ink-2)] hover:bg-[var(--fill)]"
-                }`}
-              >
-                <Link2 className="size-4 shrink-0" strokeWidth={1.75} />
-                <span>{t`渠道`}</span>
-              </Link>
-              <Link
-                href="/projects"
-                onClick={() => setMoreOpen(false)}
-                className={`flex items-center gap-2 rounded-lg px-2.5 py-2 text-[13px] no-underline ${
-                  isRouteActive(pathname, "/projects")
-                    ? "bg-[var(--fill-strong)] font-medium text-[var(--ink)]"
-                    : "text-[var(--ink-2)] hover:bg-[var(--fill)]"
-                }`}
-              >
-                <FolderKanban className="size-4 shrink-0" strokeWidth={1.75} />
-                <span>{t`项目`}</span>
-              </Link>
-              <Link
-                href="/repositories"
-                onClick={() => setMoreOpen(false)}
-                className={`flex items-center gap-2 rounded-lg px-2.5 py-2 text-[13px] no-underline ${
-                  isRouteActive(pathname, "/repositories")
-                    ? "bg-[var(--fill-strong)] font-medium text-[var(--ink)]"
-                    : "text-[var(--ink-2)] hover:bg-[var(--fill)]"
-                }`}
-              >
-                <BookMarked className="size-4 shrink-0" strokeWidth={1.75} />
-                <span>{t`仓库`}</span>
-              </Link>
-              <Link
-                href="/telemetry"
-                onClick={() => setMoreOpen(false)}
-                className={`flex items-center gap-2 rounded-lg px-2.5 py-2 text-[13px] no-underline ${
-                  isRouteActive(pathname, "/telemetry")
-                    ? "bg-[var(--fill-strong)] font-medium text-[var(--ink)]"
-                    : "text-[var(--ink-2)] hover:bg-[var(--fill)]"
-                }`}
-              >
-                <BarChart3 className="size-4 shrink-0" strokeWidth={1.75} />
-                <span>{t`可观测`}</span>
-              </Link>
-              <Link
-                href="/knowledge"
-                onClick={() => setMoreOpen(false)}
-                className={`flex items-center gap-2 rounded-lg px-2.5 py-2 text-[13px] no-underline ${
-                  isRouteActive(pathname, "/knowledge")
-                    ? "bg-[var(--fill-strong)] font-medium text-[var(--ink)]"
-                    : "text-[var(--ink-2)] hover:bg-[var(--fill)]"
-                }`}
-              >
-                <BookOpen className="size-4 shrink-0" strokeWidth={1.75} />
-                <span>{t`知识库`}</span>
-              </Link>
-              <Link
-                href="/settings"
-                onClick={() => setMoreOpen(false)}
-                className={`flex items-center gap-2 rounded-lg px-2.5 py-2 text-[13px] no-underline ${
-                  isRouteActive(pathname, "/settings")
-                    ? "bg-[var(--fill-strong)] font-medium text-[var(--ink)]"
-                    : "text-[var(--ink-2)] hover:bg-[var(--fill)]"
-                }`}
-              >
-                <Settings className="size-4 shrink-0" strokeWidth={1.75} />
-                <span>{t`设置`}</span>
-              </Link>
+              {MOBILE_MORE.map(({ href, label, icon: Icon }) => (
+                <Link
+                  key={href}
+                  href={href}
+                  onClick={() => setMoreOpen(false)}
+                  className={`flex items-center gap-2 rounded-lg px-2.5 py-2 text-[13px] no-underline ${
+                    isRouteActive(pathname, href)
+                      ? "bg-[var(--fill-strong)] font-medium text-[var(--ink)]"
+                      : "text-[var(--ink-2)] hover:bg-[var(--fill)]"
+                  }`}
+                >
+                  <Icon className="size-4 shrink-0" strokeWidth={1.75} />
+                  <span>{label}</span>
+                </Link>
+              ))}
               <Separator className="my-1" />
               <button
                 type="button"

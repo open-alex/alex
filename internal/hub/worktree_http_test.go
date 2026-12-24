@@ -28,7 +28,7 @@ func TestEnrichNodePreservesNeedsAuthAndDegraded(t *testing.T) {
 			{Harness: domain.HarnessCodex, Status: "ready"},
 		},
 	}
-	h.enrichNode(&n)
+	h.enrichNode(t.Context(), &n)
 	if n.Harnesses[0].Health == nil || n.Harnesses[0].Health.State != domain.HealthNeedsAuth {
 		t.Fatalf("expected agy HealthNeedsAuth preserved, got %+v", n.Harnesses[0].Health)
 	}
@@ -41,7 +41,7 @@ func TestEnrichNodePreservesNeedsAuthAndDegraded(t *testing.T) {
 
 	// Simulate sign-in refresh turning Status -> "ready".
 	n.Harnesses[0].Status = "ready"
-	h.enrichNode(&n)
+	h.enrichNode(t.Context(), &n)
 	if n.Harnesses[0].Health.State != domain.HealthHealthy {
 		t.Fatalf("expected agy HealthHealthy after ready transition, got %+v", n.Harnesses[0].Health)
 	}

@@ -592,7 +592,7 @@ func (m *feishuLiveManager) showPlace(t *feishuLiveTurn) {
 	was := t.where
 	t.where = text
 	if state != "running" {
-		t.snap.Phase = text
+		t.snap.Phase, t.snap.Retrying = text, ""
 	} else if was != "" && was != text {
 		t.snap.Phase = say.T("正在处理…")
 	}
@@ -766,6 +766,7 @@ func (m *feishuLiveManager) OnAssistantDelta(sessionID domain.SessionID, draft s
 	}
 	t.draft, t.revision = draft, revision
 	t.snap.Markdown += delta
+	t.snap.Retrying = ""
 	t.mu.Unlock()
 	t.wake(false)
 }
@@ -798,7 +799,7 @@ func (m *feishuLiveManager) OnToolStarted(_ domain.ThreadID, sessionID domain.Se
 	if !found {
 		t.snap.Tools = append(t.snap.Tools, step)
 	}
-	t.snap.Phase = say.T("正在%s…", lbl.DisplayName)
+	t.snap.Phase, t.snap.Retrying = say.T("正在%s…", lbl.DisplayName), ""
 	t.mu.Unlock()
 	t.wake(true)
 }
@@ -855,11 +856,14 @@ func (m *feishuLiveManager) OnActivityNote(_ domain.ThreadID, sessionID domain.S
 		return
 	}
 	t.mu.Lock()
+	t.snap.Retrying = ""
 	switch {
 	case strings.EqualFold(kind, "reasoning") || strings.EqualFold(kind, "thinking"):
 		t.snap.Thinking = append(t.snap.Thinking, text)
 	case kind == protocol.ActivityNotice:
 		t.snap.Waits = text
+	case kind == protocol.ActivityRetry:
+		t.snap.Retrying = text
 	default:
 		t.snap.Phase = text
 	}

@@ -17,7 +17,7 @@ import {
   Wrench,
   X,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState, type ReactNode } from "react";
 import type { ToolRunSummary } from "@/api/client";
 import { Spinner } from "@/components/affect/spinner-clean";
 import {
@@ -52,7 +52,7 @@ function isAskingStatus(status?: string): boolean {
   return status === "asking";
 }
 
-function isRunningStatus(status?: string): boolean {
+export function isRunningStatus(status?: string): boolean {
   const s = (status ?? "").toLowerCase();
   return s === "running" || s === "pending" || s === "started";
 }
@@ -500,7 +500,6 @@ interface TurnProps {
   steps: ToolRunSummary[];
   answer?: string;
   active?: boolean;
-  note?: string;
   /** Why an active turn is not going on, or not known to. */
   held?: string;
   /** It goes on once the owner has decided. */
@@ -557,23 +556,7 @@ function ActionGroup({ group, active, held, expanded, onToggle, onOpenDiff }: Om
   );
 }
 
-/** Still at it: said at once when nothing is written, or when the words have stood still for a while. */
-function StillWorking({ written, note }: { written: boolean; note: string }) {
-  const [quiet, setQuiet] = useState(!written);
-  useEffect(() => {
-    const timer = window.setTimeout(() => setQuiet(true), 2000);
-    return () => window.clearTimeout(timer);
-  }, []);
-  if (!quiet) return null;
-  return (
-    <div data-live-activity-header data-now className="flex min-w-0 items-center gap-2 text-[12.5px] text-[var(--ink-3)]">
-      <Spinner size={12} />
-      <span className="min-w-0 truncate">{note}</span>
-    </div>
-  );
-}
-
-export function TurnTimeline({ steps, answer, active, note, held, asking, earlier, ...props }: TurnProps) {
+export function TurnTimeline({ steps, answer, active, held, asking, earlier, children, ...props }: TurnProps & { children?: ReactNode }) {
   const groups = consecutiveCalls(steps);
   const writing = active && !earlier;
   // Some adapters return the entire transcript at completion, others only
@@ -589,16 +572,13 @@ export function TurnTimeline({ steps, answer, active, note, held, asking, earlie
       }
     }
   }
-  const running = steps.some(s => s.kind !== "thinking" && isRunningStatus(s.status));
   if (!writing && !groups.length && !final) return null;
   return (
     <div className="flex min-w-0 flex-col gap-2.5" data-live-activity={writing || undefined}>
       {groups.map(group => <ActionGroup key={group.id} group={group} active={active} held={held} {...props} />)}
       {final && <div data-turn-answer className="min-w-0"><MarkdownMessage content={final} live={writing} /></div>}
       {writing && held && <div role="status" className="text-[12.5px] text-[var(--ink-2)]">{held}</div>}
-      {writing && !held && !asking && !running && (
-        <StillWorking key={final} written={!!final} note={sanitizeDisplayText(note || t`思考中`)} />
-      )}
+      {writing && !held && !asking && children}
     </div>
   );
 }

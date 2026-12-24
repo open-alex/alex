@@ -15,8 +15,8 @@ test("拓扑折叠、在线筛选、刷新目录、进入执行器与技术细�
   for (const node of listed) {
     expect(Object.keys(node).filter((key) => /^auth_?token_?hash$/i.test(key))).toEqual([]);
   }
-  await page.getByRole("button", { name: /拓扑.*收起/ }).click();
-  await page.getByRole("button", { name: /拓扑.*展开/ }).click();
+  await page.getByRole("button", { name: /入口和设备怎么连着.*收起/ }).click();
+  await page.getByRole("button", { name: /入口和设备怎么连着.*展开/ }).click();
   await page.getByRole("radio", { name: /离线/ }).click();
   await expect(page.getByText("当前筛选下没有设备")).toBeVisible();
   await page.getByRole("radio", { name: /在线/ }).click();
@@ -169,5 +169,6 @@ test("改变默认档位、切换执行器后总台跟随新选择", async ({ pa
   await expect(page.getByRole("combobox", { name: "选择模型档位" })).toContainText("便宜快速");
   await page.locator("main textarea").fill("回归出站检查");
   await page.locator("main textarea").press("Control+Enter");
+  await page.locator("[data-route-banner]").getByRole("link", { name: "打开" }).click();
   await expect(page.getByText(/ack: 回归出站检查/)).toBeVisible();
 });

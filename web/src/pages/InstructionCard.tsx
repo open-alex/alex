@@ -9,6 +9,7 @@ import {
   type InstructionVersion,
 } from "@/api/client";
 import { Button } from "@/components/affect/button-clean";
+import { FileButton } from "@/components/FileButton";
 import { Card, CardContent, CardHeader } from "@/components/affect/card-clean";
 import { Dialog } from "@/components/affect/dialog-clean";
 import { Switch } from "@/components/affect/switch-clean";
@@ -211,14 +212,10 @@ function Editor({ history }: { history: InstructionHistory }) {
         }
       >
         <div className="flex min-w-0 flex-col gap-3">
-          <input
-            className="max-w-full text-[13px]"
-            aria-label={t`选择 Markdown 文件`}
-            type="file"
+          <FileButton
+            label={t`选择 Markdown 文件`}
             accept=".md,.markdown,text/markdown"
-            onChange={async (e) => {
-              const file = e.target.files?.[0];
-              if (!file) return;
+            onPick={async ([file]) => {
               if (file.size > 16384 || !/[.](md|markdown)$/i.test(file.name)) {
                 setWarning(t`请选择 16 KiB 以内的 Markdown 文件。`);
                 return;

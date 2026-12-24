@@ -171,6 +171,14 @@ func takeAnswer(ctx context.Context, h *Hub, ev protocol.NodeEventParams, th dom
 	return nil
 }
 
+// sinceThen is what an executor that goes on in its own conversation cannot know
+// of it.
+func sinceThen(ctx context.Context, h *Hub, now domain.Session, words []domain.Message) (string, error) {
+	half, err := halfOfTheLast(ctx, h, now)
+	gone, e := movedAway(ctx, h, now.ThreadID, words)
+	return strings.TrimSpace(gone + "\n" + half), cmp.Or(err, e)
+}
+
 // halfOfTheLast is for an executor that goes on in its own conversation. It keeps
 // no record of an answer that it was cut off in, so it would write another one.
 func halfOfTheLast(ctx context.Context, h *Hub, now domain.Session) (string, error) {

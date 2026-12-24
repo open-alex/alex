@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -98,7 +99,7 @@ func (a *AssetStore) Store(
 	}
 	if written > a.maxBytes {
 		_ = tmp.Close()
-		return domain.Asset{}, fmt.Errorf("asset exceeds max size (%d bytes)", a.maxBytes)
+		return domain.Asset{}, say.Errorf("文件超过 %d MB", a.maxBytes>>20)
 	}
 	if err := tmp.Chmod(0o600); err != nil {
 		_ = tmp.Close()
@@ -213,7 +214,7 @@ func (a *AssetStore) HandleUpload(w http.ResponseWriter, r *http.Request) {
 	)
 	if err != nil {
 		status := http.StatusInternalServerError
-		if strings.Contains(err.Error(), "exceeds max size") {
+		if say.Ours(err) {
 			status = http.StatusRequestEntityTooLarge
 		}
 		http.Error(w, err.Error(), status)

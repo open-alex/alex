@@ -226,9 +226,11 @@ for (const entry of ["local", "domain"]) {
       await say(page, together(read("a"), read("b"), read("c"), { ...read("d"), fails: true },
         bash("git push --force", { ask: true, at: 500 }), bash("sleep 60", { at: 3000, ask: true, run: 60000 })));
       await decide(page, "git push", "拒绝");
-      await expect(card(page)).toContainText("sleep 60");
+      // 刚拒绝的那张先留在原地写着结果，过一会儿才收走。
+      const next = card(page).filter({ hasText: "sleep 60" });
+      await expect(next).toBeVisible();
       await page.waitForTimeout(1200);
-      await yes(page).click();
+      await next.getByRole("button", { name: "批准", exact: true }).click();
       await expect(card(page)).toHaveCount(0);
       await button(page, "停止执行").click();
       const line = trace(page).getByRole("button").first();

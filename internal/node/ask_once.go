@@ -26,7 +26,7 @@ func (d *Daemon) serveAskOnce(ctx context.Context, c *websocket.Conn, msg protoc
 	if err == nil {
 		asked, cancel := context.WithTimeout(ctx, askOnceLimit)
 		var got protocol.AskOnceResult
-		if got, err = d.askOnce(asked, q); err == nil {
+		if got, err = d.askOnce(asked, q); err == nil || got.Failed != "" {
 			reply.Result, err = json.Marshal(got)
 		}
 		cancel()
@@ -83,6 +83,11 @@ func (d *Daemon) askOnce(ctx context.Context, q protocol.AskOnceParams) (out pro
 	if err != nil {
 		return out, err
 	}
+	defer func() {
+		if err != nil {
+			out.Text, out.Failed = "", err.Error()
+		}
+	}()
 	for {
 		select {
 		case <-ctx.Done():

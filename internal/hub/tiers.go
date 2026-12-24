@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -14,10 +15,11 @@ import (
 
 const modelTiersKey = "model_tiers"
 
-// The tier used to promise sorting and summaries, which nothing ever gave it.
+// What the tier said it is for before, kept with the tiers he changed. The first
+// promised sorting and summaries, which nothing ever gave it.
 var (
-	fastDescription    = say.Later("巡检、整理这类轻活；新建的定时任务默认用它")
-	oldFastDescription = "消息分流、会话标题摘要、WorkingStateLedger 压缩"
+	fastDescription     = say.Later("巡检、整理这类轻活；新建的定时任务默认用它；新对话会用它起标题")
+	oldFastDescriptions = []string{"巡检、整理这类轻活；新建的定时任务默认用它；新对话会用它起标题，第一句和回答的开头会发给其中单次花费小的那个", "消息分流、会话标题摘要、WorkingStateLedger 压缩", "巡检、整理这类轻活；新建的定时任务默认用它"}
 )
 
 var validTierIDs = []string{"frontier", "workhorse", "review", "fast"}
@@ -108,7 +110,7 @@ func (h *Hub) GetModelTiers(ctx context.Context) []domain.ModelTier {
 			if strings.TrimSpace(got.Name) == "" {
 				got.Name = def.Name
 			}
-			if got.Description == oldFastDescription {
+			if slices.Contains(oldFastDescriptions, got.Description) {
 				got.Description = fastDescription
 			}
 			if got.IsDefault {
@@ -283,10 +285,11 @@ func (h *Hub) resolveTierCandidateExcluding(
 
 	// Pass 0: the executor a conversation is on, even in cooldown. No other knows what was said there.
 	// Pass 1: healthy / half_open (skip active cooldown circuit-broken pairs).
-	// Pass 2: allow even blocked pairs as last resort so requests don't silently dead-end.
-	passes := 3
+	// Pass 2: also one that did not list its models. It may be slow, or broken.
+	// Pass 3: allow even blocked pairs as last resort so requests don't silently dead-end.
+	passes := 4
 	if fits != nil {
-		passes = 2 // nobody asked for this one, so it does not go where it would not run
+		passes = 3 // nobody asked for this one, so it does not go where it would not run
 	}
 	for pass := range passes {
 		for idx, cand := range candidates {
@@ -302,7 +305,12 @@ func (h *Hub) resolveTierCandidateExcluding(
 				if fits != nil && !fits(cand, n) {
 					continue
 				}
-				if pass == 0 && n.ID != stay.NodeID || pass == 1 && h.circuit != nil && h.circuit.IsBlocked(n.ID, wantHarness) {
+				refused := pass < 3 && slices.Contains(refusedModels(ctx, h, n.ID, wantHarness), cand.Model)
+				switch {
+				case refused,
+					pass == 0 && (n.ID != stay.NodeID || stay.Status == domain.SessionFailed && unlisted(n, wantHarness)),
+					pass == 1 && unlisted(n, wantHarness),
+					(pass == 1 || pass == 2) && h.circuit != nil && h.circuit.IsBlocked(n.ID, wantHarness):
 					continue
 				}
 				if n.ID == stay.NodeID {
@@ -341,7 +349,7 @@ func canonicalEffort(raw string) string {
 	return ""
 }
 
-func (h *Hub) enrichNode(n *domain.Node) {
+func (h *Hub) enrichNode(ctx context.Context, n *domain.Node) {
 	if h.nodes.IsOnline(n.ID) {
 		n.Status = domain.NodeOnline
 	} else {
@@ -351,6 +359,11 @@ func (h *Hub) enrichNode(n *domain.Node) {
 	slots := h.slots.Status(n.ID)
 	n.ActiveSlots, n.SlotCap = slots.Active, slots.SlotCap
 	for i := range n.Harnesses {
+		if refused := refusedModels(ctx, h, n.ID, n.Harnesses[i].Harness); len(refused) > 0 {
+			more := map[string]any{"refused_models": refused}
+			maps.Copy(more, n.Harnesses[i].Capabilities)
+			n.Harnesses[i].Capabilities = more
+		}
 		switch n.Harnesses[i].Status {
 		case "needs_auth":
 			n.Harnesses[i].Health = &domain.HarnessHealth{

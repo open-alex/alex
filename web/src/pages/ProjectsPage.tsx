@@ -16,6 +16,7 @@ import {
   ArrowUpRight,
   Trash2,
 } from "lucide-react";
+import { isUnread, Unread } from "@/components/Unread";
 import {
   api,
   type Project,
@@ -370,18 +371,16 @@ export function ProjectsPage() {
         </div>
       </header>
       <div className="mx-auto max-w-[1150px] px-5 py-6 max-md:px-3">
-        <Issue
-          error={
-            draft.error || projects.error || missions.error || threads.error
-          }
-        />
+        <Issue error={draft.error || (projects.data ? projects.error : null)} />
         {draftId && inventory.error && <Issue error={inventory.error} />}
         {proposal?.project_id && projects.data && !p && (
           <p role="alert">{t`建议所对应的项目已不存在。`}</p>
         )}
-        {projects.isLoading ? (
+        {isUnread(projects) ? (
+          <Unread of={projects} />
+        ) : projects.isLoading ? (
           <p>{t`正在加载项目…`}</p>
-        ) : !list.length && !projects.error ? (
+        ) : !list.length ? (
           <div className="mx-auto mt-[10vh] max-w-[470px] rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-8 text-center">
             <FolderKanban
               size={34}
@@ -497,9 +496,9 @@ export function ProjectsPage() {
                         </span>
                       </Link>
                     ))}
-                    {!mine.length && (
+                    {!mine.length && (isUnread(missions) ? <Unread of={missions} /> : (
                       <p className={small + " mt-3"}>{t`还没有事项。可以直接关联已有事项，原对话会一起显示。`}</p>
-                    )}
+                    ))}
                   </CardContent>
                 </Card>
                 <Card>
@@ -513,9 +512,9 @@ export function ProjectsPage() {
                         <ArrowUpRight size={15} />
                       </Link>
                     ))}
-                    {!chats.length && (
+                    {!chats.length && (isUnread(threads) ? <Unread of={threads} /> : (
                       <p className={small}>{t`事项关联对话后，可以在这里继续讨论。`}</p>
-                    )}
+                    ))}
                   </CardContent>
                 </Card>
                 <Card>

@@ -73,6 +73,9 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 		p.Message = fitToShow(p.ErrorClass, p.Message) // an older device sends it as it is
 		missionErrMsg, broke = p.Message, trouble{p.ErrorClass, p.ResetsAt, p.Message}
 		h.circuit.RecordFailure(sess.NodeID, sess.Harness, broke.class, p.Message)
+		if broke.class == domain.ErrModel {
+			noteModel(ctx, h, sess, true)
+		}
 		h.bus.Publish("node.updated", map[string]any{"node_id": sess.NodeID})
 		if broke.class.Limited() {
 			st = domain.SessionPausedQuota
@@ -99,6 +102,7 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 		}
 		h.mu.Unlock()
 	default:
+		noteModel(ctx, h, sess, false)
 		if h.circuit.RecordSuccess(sess.NodeID, sess.Harness) {
 			h.bus.Publish("node.updated", map[string]any{"node_id": sess.NodeID})
 		}
@@ -138,6 +142,9 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 	if st == domain.SessionCompleted && savedPrompt.extensionOwner && savedPrompt.recognition != nil {
 		go h.finishRecognition(context.WithoutCancel(ctx), th, *savedPrompt.recognition, savedPrompt.proposalKey)
 	}
+	if st == domain.SessionCompleted && h.verifiedOwner(ctx, savedPrompt.ownerBinding) {
+		go nameThread(context.WithoutCancel(ctx), h, th.ID)
+	}
 	if savedPrompt.extensionOwner {
 		_ = h.hooks(ctx, "Stop", toolFinal)
 	}
@@ -145,7 +152,7 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 		h.dispatchPromoted(ctx, next)
 	}
 	// G27: automatic cross-candidate handoff when a tiered session hits rate limit / quota exhaustion.
-	var takenOver bool
+	takenOver := goesElsewhere(ctx, h, ev, th, sess, commandID(meta.ID, meta.Command), savedPrompt)
 	var alone string
 	if open {
 		if takenOver, alone = h.attemptQuotaHandoff(ctx, th, sess, savedPrompt); !takenOver {
@@ -214,55 +221,66 @@ func (h *Hub) attemptQuotaHandoff(ctx context.Context, th domain.Thread, oldSess
 	if err != nil {
 		return false, ""
 	}
-	persona, _ := h.store.GetPersona(ctx, th.PersonaID)
-	scopes := oldSess.ScopeRoots
-	if slices.Equal(scopes, []string{oldSess.CWD}) {
-		scopes = nil // what Send adds by itself; given explicitly it means a narrower task
+	to := going{Node: node.Name, Dir: cmp.Or(dir, oldSess.CWD), ModelCandidate: cand, Why: limitReason(ctx, h, oldSess, node, cand.Harness)}
+	err = handOn(ctx, h, th, oldSess, input, to, true)
+	if errors.Is(err, store.ErrStopped) {
+		return false, ""
 	}
-	res, sendErr := h.Send(ctx, SendRequest{
+	if err != nil {
+		return false, aside(ctx, h, th, oldSess, say.T("想换成 %s（%s）接着做，没有换成：%s", feishuFriendlyHarnessName(string(cand.Harness)), node.Name, failureReason(ctx, h, err)))
+	}
+	return true, ""
+}
+
+// handOn has another executor or device go on with what a turn was asked to do.
+// If the turn broke off, that one takes over what was done so far as well.
+func handOn(ctx context.Context, h *Hub, th domain.Thread, from domain.Session, input turnInput, to going, brokeOff bool) error {
+	persona, _ := h.store.GetPersona(ctx, th.PersonaID)
+	req := SendRequest{
 		Channel:              "handoff",
 		ExternalChatID:       "main",
 		ThreadID:             th.ID,
 		MissionID:            th.MissionID,
-		NodeName:             node.Name,
-		Tier:                 oldSess.Tier,
-		Harness:              cand.Harness,
-		Model:                cand.Model,
-		Effort:               cand.Effort,
-		PermissionMode:       oldSess.PermissionMode,
-		CWD:                  cmp.Or(dir, oldSess.CWD),
-		ScopeRoots:           scopes,
+		NodeName:             to.Node,
+		Tier:                 from.Tier,
+		Harness:              to.Harness,
+		Model:                to.Model,
+		Effort:               to.Effort,
+		PermissionMode:       from.PermissionMode,
+		CWD:                  to.Dir,
 		Prompt:               input.text,
 		PersonaName:          persona.Name,
 		AssetIDs:             input.assets,
-		Recognition:          input.recognition,
-		taken:                &input,
 		Labels:               input.labels,
 		modelPrompt:          input.modelPrompt,
 		by:                   input.by,
 		ownerBinding:         input.ownerBinding,
 		saidAt:               input.saidAt,
-		executorSwitchReason: limitReason(ctx, h, oldSess, node, cand.Harness),
-		switchedFrom:         oldSess.ID,
-	})
-	if errors.Is(sendErr, store.ErrStopped) {
-		return false, ""
+		executorSwitchReason: to.Why,
+		switchedFrom:         from.ID,
 	}
-	if sendErr != nil {
-		return false, aside(ctx, h, th, oldSess, say.T("想换成 %s（%s）接着做，没有换成：%s", feishuFriendlyHarnessName(string(cand.Harness)), node.Name, failureReason(ctx, h, sendErr)))
+	if brokeOff {
+		req.taken, req.Recognition = &input, input.recognition
+		if !slices.Equal(from.ScopeRoots, []string{from.CWD}) { // what Send adds by itself; given explicitly it means a narrower task
+			req.ScopeRoots = from.ScopeRoots
+		}
+	}
+	res, err := h.Send(ctx, req)
+	if err != nil {
+		return err
 	}
 	if h.feishuLive != nil {
-		h.feishuLive.carryOn(oldSess.ID, res)
+		h.feishuLive.carryOn(from.ID, res)
 	}
 	h.bus.Publish("session.handoff", map[string]any{
 		"thread_id":       th.ID,
-		"from_session_id": oldSess.ID,
+		"from_session_id": from.ID,
 		"to_session_id":   res.SessionID,
-		"from_harness":    oldSess.Harness,
+		"from_harness":    from.Harness,
 		"to_harness":      res.Harness,
-		"tier":            oldSess.Tier,
+		"tier":            from.Tier,
 	})
-	return true, ""
+	return nil
 }
 
 // DetachSession leaves a conversation to a terminal. A turn that runs is stopped,

@@ -271,6 +271,29 @@ func TestAttachmentsWaitWithTheirSentence(t *testing.T) {
 	}
 }
 
+// What could not be sent stays with whoever wrote it. An empty conversation
+// nobody can delete would be all that is left of it here.
+func TestNothingStaysOfWhatCouldNotBeSent(t *testing.T) {
+	h := newTestHub(t)
+	h.assets = NewAssetStore(h.store, t.TempDir(), 0)
+	mac := newStopDevice(t, h, "mac")
+	if w := webCall(t, h, "POST", "/api/v1/chat/send", map[string]any{"prompt": "看看这张图", "harness": "fake", "asset_ids": []string{"ast_gone"}}, nil); w.Code == 200 {
+		t.Fatal("sent without its picture")
+	}
+	if list, err := h.store.ListThreads(t.Context(), 10); err != nil || len(list) != 0 {
+		t.Fatalf("left behind: %+v %v", list, err)
+	}
+	// One that has been spoken in stays, whatever happens to the next sentence.
+	res := chat(t, h, "整理值班手册", nil)
+	mac.done(mac.dispatched(1))
+	if w := webCall(t, h, "POST", "/api/v1/chat/send", map[string]any{"thread_id": res.ThreadID, "prompt": "看看这张图", "harness": "fake", "asset_ids": []string{"ast_gone"}}, nil); w.Code == 200 {
+		t.Fatal("sent without its picture")
+	}
+	if len(openThread(t, h, res.ThreadID).Messages) == 0 {
+		t.Fatal("the conversation is gone")
+	}
+}
+
 // Codex refuses words before it has named the turn and after it has finished.
 // They are done once all the same.
 func TestWordsTheDeviceRefusesAreDoneNext(t *testing.T) {

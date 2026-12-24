@@ -1,14 +1,17 @@
 import { t } from "@lingui/core/macro";
-import { missionDisplay, useWorkStatus } from "@/lib/workStatus";
+import { Trans } from "@lingui/react/macro";
+import { missionDisplay, useWorkStatus, useWorkTitle } from "@/lib/workStatus";
 import { threadActivity, type Activity } from "@/components/chat/threadActivity";
 import { ProgressStrip } from "./ProgressPage";
-import { OwnerNotice } from "@/components/OwnerNotice";
+import { OwnerAsk } from "@/components/OwnerAsk";
+import { linkClass, OwnerList, OwnerReceipt, ownerPhase, pace } from "@/components/OwnerList";
+import { isUnread, Reading, Unread } from "@/components/Unread";
 import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
-import { useMutation, useMutationState, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowUp, CheckCircle2, Compass, Monitor, ServerOff, Stamp, Target, X } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Link, useLocation } from "wouter";
-import { api, type PermissionMode, type SendChatResult } from "@/api/client";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowUp, Compass, Monitor, MoveUpRight, ServerOff, Target, X } from "lucide-react";
+import { useLayoutEffect, useRef, useState } from "react";
+import { Link } from "wouter";
+import { api, normalizePermissionMode, type PermissionMode, type ProgressItem, type SendChatResult, type ThreadInfo, type WaitingWords } from "@/api/client";
 import { Badge } from "@/components/affect/badge-clean";
 import { Button } from "@/components/affect/button-clean";
 import { Card, CardContent, CardHeader } from "@/components/affect/card-clean";
@@ -16,66 +19,94 @@ import { EmptyState } from "@/components/affect/empty-state-clean";
 import { IconButton } from "@/components/affect/icon-button-clean";
 import { TextArea } from "@/components/affect/text-area-clean";
 import { BypassRiskBanner, PermissionModePicker } from "@/components/chat/PermissionModePicker";
-import { ApprovalContent, ApprovalFlags, approvalDeadline } from "@/components/approvals/ApprovalContent";
 import { ChannelLogo, ExecutorLogo, HARNESS_DISPLAY } from "@/components/brand/ProductLogo";
 import { harnessDisplayName, healthBadgeMeta, healthNote, whoRuns } from "@/components/models/modelUtils";
 import { BudgetNotice } from "@/components/BudgetNotice";
-import { Reading } from "@/components/Unread";
 import { RouteQuestions } from "@/components/RouteQuestions";
 import { routedBy } from "@/lib/routes";
-import { deviceBack, Going, SendHint, sendDraft, sendOnEnter, takeBack, TakenBack, tierToSend, useTextDraft } from "@/lib/composer";
-import { useFailure } from "@/lib/useFailure";
+import { useOwnerRows } from "@/lib/useOwnerRows";
+import { overrideOf, useChoice, type Offer } from "@/lib/choice";
+import { contents, noDevice, send as handOver, SendHint, sendOnEnter, take, tierToSend, useLeftOver, useSent, useTextDraft, type Arrived, type Sent } from "@/lib/composer";
+import { useAttachments } from "@/lib/attachments";
+import { called, notSent, Unheard } from "@/components/Unheard";
+import { PendingAttachmentChips } from "@/components/chat/MediaAttachments";
 import { NodeState } from "@/components/nodes/NodeVersion";
-import { EMPTY_OVERRIDE, hasComposerOverride, TierComposerBar, type ComposerOverride } from "@/components/TierComposerBar";
+import { TierComposerBar } from "@/components/TierComposerBar";
 
-function threadStatusMeta(activity: Activity): {
+function threadStatusMeta(th: ThreadInfo, activity: Activity, item?: ProgressItem): {
   label: string;
   tone: "info" | "warning" | "success" | "danger" | "neutral";
 } {
+  const failed = item?.phase === "failed" || th.Status === "failed";
   switch (activity.state) {
     case "doing":
       return { label: t`正在做`, tone: "info" };
     case "owner":
-      return { label: t`等你`, tone: "warning" };
+      return { label: (item && ownerPhase(item)) ?? t`等你`, tone: failed ? "danger" : "warning" };
     case "waiting":
       return { label: t`等条件`, tone: "neutral" };
     case "interrupted":
-      return { label: t`已中断`, tone: "danger" };
+      return { label: failed ? t`没做完` : t`已中断`, tone: "danger" };
     case "ended":
       return activity.verified
-        ? { label: t`已交付`, tone: "success" }
+        ? { label: t`检查通过`, tone: "success" }
         : { label: t`已结束`, tone: "neutral" };
   }
 }
 
-const SENDING = { mutationKey: ["send", "home"] };
+/** 这句话交代给了谁，按它现在的样子写，不停在刚发出去那一刻。 */
+function handedOver(res: Partial<SendChatResult>, status?: string, activity?: Activity, item?: ProgressItem, words?: WaitingWords | "dropped"): string {
+  if (words === "dropped") return t`已删掉，没有发出`;
+  if (words) return words.status === "unsent" ? t`没发出` : t`已存着，还没发出`;
+  if (activity?.held) return t`已交代，${activity.note}`;
+  switch (activity?.state) {
+    case "owner":
+      return t`已交代，${(item && ownerPhase(item)) ?? t`现在等你`}`;
+    case "waiting":
+      return t`已交代，正在等条件`;
+    case "interrupted":
+    case "ended":
+      return (
+        {
+          interrupted: t`已停止`, outcome_unknown: t`已中断，结果未确认`, detached_external: t`已转交终端`,
+          failed: t`已交代，没做完`, paused_quota: t`已交代，没做完`, completed: t`已回复`,
+        } as Record<string, string>
+      )[status ?? ""] ?? t`这一轮已结束`;
+    case "doing":
+      return t`已交代，正在做`;
+    default:
+      return res.queued || res.held ? t`已交代，排队中` : t`已交代，正在做`;
+  }
+}
+
+/** 直接答了的那几种，没有新的事在做。 */
+const ANSWERED = ["status_reply", "stopped", "receipt"];
+const SHORT = 5;
 
 export function OverviewPage() {
   const qc = useQueryClient();
-  const [, navigate] = useLocation();
   const [prompt, setPrompt] = useTextDraft("home");
-  const [autoRoute, setAutoRoute] = useState(true);
-  const [selectedTierId, setSelectedTierId] = useState("");
-  const [override, setOverride] = useState<ComposerOverride>(EMPTY_OVERRIDE);
-  const [permissionMode, setPermissionMode] = useState<PermissionMode>("default");
+  const files = useAttachments("home");
+  const { choice, choose, override } = useChoice("home");
+  const autoRoute = !choice.direct;
+  const permissionMode = normalizePermissionMode(choice.permission);
   const [bypassDismissed, setBypassDismissed] = useState(false);
-  const [lastRoute, setLastRoute] = useState<{ res: Partial<SendChatResult>; said: string } | null>(null);
-  const [sendErr, setSendErr] = useFailure();
+  const [lastRoute, setLastRoute] = useState<{ res: Partial<Arrived>; said: string; prompt: string; at: number } | null>(null);
   const replyRef = useRef<HTMLDivElement>(null);
 
-  // The composer stays fixed below its own scroll pane. Reveal a new
-  // answer once, without jumping again when the dashboard refreshes.
+  // The composer stays fixed below its own scroll pane. Reveal what came of the last message
+  // once, without jumping again when the dashboard refreshes.
   useLayoutEffect(() => {
-    if (lastRoute?.res.status_text) replyRef.current?.scrollIntoView({ block: "nearest" });
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    replyRef.current?.scrollIntoView({ block: "nearest", behavior: still ? "auto" : "smooth" });
   }, [lastRoute]);
 
   const handlePermissionChange = (next: PermissionMode) => {
-    setPermissionMode(next);
+    choose({ permission: next });
     setBypassDismissed(false);
   };
 
   const statusQ = useQuery({ queryKey: ["status"], queryFn: api.status });
-  const approvalsQ = useQuery({ queryKey: ["approvals", "pending"], queryFn: () => api.approvals("pending") });
   const threadsQ = useQuery({ queryKey: ["threads"], queryFn: api.threads });
   const nodesQ = useQuery({ queryKey: ["nodes"], queryFn: api.nodes });
   const missionsQ = useQuery({ queryKey: ["missions"], queryFn: api.missions });
@@ -85,66 +116,29 @@ export function OverviewPage() {
   const feishuStQ = useQuery({ queryKey: ["feishuStatus"], queryFn: api.feishuStatus });
 
   const tiers = tiersQ.data?.tiers ?? [];
-  useEffect(() => {
-    if (selectedTierId || tiers.length === 0) return;
-    const def = tiers.find((t) => t.is_default) ?? tiers[0];
-    if (def) setSelectedTierId(def.id);
-  }, [tiers, selectedTierId]);
+  const defaultTierId = (tiers.find((t) => t.is_default) ?? tiers[0])?.id || "";
+  const selectedTierId = choice.tier || defaultTierId;
 
-  const resolveMut = useMutation({
-    mutationFn: ({ id, approved }: { id: string; approved: boolean }) => api.resolveApproval(id, approved),
-    onSettled: () => { // a refusal means that the list is out of date
-      void qc.invalidateQueries({ queryKey: ["approvals"] });
-      void qc.invalidateQueries({ queryKey: ["status"] });
-      void qc.invalidateQueries({ queryKey: ["threads"] });
-    },
-  });
-
-  const follow = (res: SendChatResult) => {
-    if (!["status_reply", "stopped"].includes(res.route_action ?? "") && res.thread_id) navigate(`/c/${res.thread_id}`);
+  const lost = useSent("home");
+  const arrived = (res: Arrived, _: string, it: Sent) => {
+    since.current = "";
+    // 断开后才问到的，还在问归哪条时，下面的“没听准”会写。
+    setLastRoute(res.asking || (res.late && !res.thread_id) ? null : { res, said: called(it), prompt: contents(it).prompt, at: Date.now() });
+    void qc.invalidateQueries({ queryKey: ["routeQuestions"] });
+    void qc.invalidateQueries({ queryKey: ["threads"] });
+    void qc.invalidateQueries({ queryKey: ["progress"] });
+    void qc.invalidateQueries({ queryKey: ["status"] });
   };
+  useLeftOver("home", arrived);
 
-  const sendMut = useMutation({
-    ...SENDING,
-    onMutate: () => prompt,
-    mutationFn: () => {
-      const overridden = hasComposerOverride(override);
-      const tier = tierToSend(qc, selectedTierId);
-      const payload = {
-        prompt: prompt.trim(),
-        node: overridden && override.node ? override.node : undefined,
-        harness: overridden && override.harness ? override.harness : undefined,
-        model: overridden && override.model ? override.model : undefined,
-        effort: overridden && override.effort ? override.effort : undefined,
-        permission_mode: permissionMode,
-      };
-      return sendDraft("home", [], async (external_msg_id) => (autoRoute ? api.intakeSend : api.sendChat)({ ...payload, tier: await tier, external_msg_id }), ({ thread_id }) => {
-        // 断开后又写的接在拿回来的那句下面，要留着。
-        setPrompt((current) => (current === prompt ? "" : current.startsWith(prompt + "\n") ? current.slice(prompt.length + 1) : current));
-        setSendErr(null);
-        setLastRoute(thread_id ? { res: { thread_id, status_text: t`刚才断开了一会儿，这句已经送到。` }, said: prompt } : null);
-        void qc.invalidateQueries();
-      }, Promise.all([tier, deviceBack(qc, "home")]));
-    },
-    onSuccess: (res, _, sent) => {
-      setPrompt((current) => (current === sent ? "" : current));
-      setSendErr(null);
-      setOverride(EMPTY_OVERRIDE);
-      setLastRoute(res.asking ? null : { res, said: sent });
-      void qc.invalidateQueries({ queryKey: ["routeQuestions"] });
-      void qc.invalidateQueries({ queryKey: ["threads"] });
-      void qc.invalidateQueries({ queryKey: ["status"] });
-      follow(res);
-    },
-    onError: (e: Error, _, sent) => {
-      setSendErr(e instanceof TakenBack ? null : e);
-      if (sent) setPrompt((current) => (current === sent ? sent : [sent, current].filter(Boolean).join("\n")));
-    },
-  });
-
-  const pending = approvalsQ.data ?? [];
   const threads = threadsQ.data ?? [];
-  const progress = useWorkStatus().data;
+  const progressQ = useWorkStatus();
+  const progress = progressQ.data;
+  const now = progressQ.dataUpdatedAt;
+  const titleOf = useWorkTitle();
+  const waits = progress?.owner ?? [];
+  const owner = useOwnerRows(waits.slice(0, SHORT).map((item) => ({ ...item, title: titleOf(item) })), now);
+  const itemOf = (id: string) => progress && [...progress.owner, ...progress.doing].find((i) => i.thread_id === id);
   const nodes = nodesQ.data ?? [];
   const missions = (missionsQ.data ?? []).filter(m => !["completed", "archived"].includes(m.Status));
   const triggers = (triggersQ.data ?? []).filter(t => t.kind !== "condition");
@@ -153,30 +147,64 @@ export function OverviewPage() {
   const slotCap = st?.slot_status.slot_cap ?? 2;
   const nodesOnline = st?.nodes_online ?? 0;
   const noOnlineNodes = !!st && nodesOnline === 0;
-  // 发出去还没着落的那句。它已经不在输入框里了，没发成才回去。
-  const [going] = useMutationState({ filters: { ...SENDING, status: "pending" }, select: (m) => m.state.context as string });
-  const sending = going !== undefined;
-  const canSend = !!prompt.trim() && !sending;
-  // 连按两下时，第二下赶在页面重画之前，canSend 还是旧的，所以发的那一刻再查一次。
-  const send = () => {
-    if (canSend && !qc.isMutating(SENDING)) sendMut.mutate();
+  const channels = [feishuStQ, triggersQ, classifierQ];
+  const canSend = (!!prompt.trim() || files.assetIds.length > 0) && files.ready;
+  const send = (again?: Sent) => {
+    const it = again ?? (canSend ? take("home") : undefined);
+    if (!it) return;
+    void handOver("home", it, {
+      arrived,
+      away: noOnlineNodes ? () => noDevice(qc) : undefined,
+      post: async (_, { picked = {} }) => {
+        const over = overrideOf(picked);
+        const payload = {
+          ...contents(it),
+          tier: await tierToSend(qc, picked.tier || defaultTierId),
+          node: over.node || undefined,
+          harness: over.harness || undefined,
+          model: over.model || undefined,
+          effort: over.effort || undefined,
+          permission_mode: normalizePermissionMode(picked.permission),
+        };
+        return (external_msg_id) => (picked.direct ? api.sendChat : api.intakeSend)({ ...payload, external_msg_id });
+      },
+    });
   };
   const enabledTriggers = triggers.filter((t) => t.enabled && !t.paused_by_restore).length;
   const pausedRestoreTriggers = triggers.filter((t) => t.paused_by_restore).length;
   const feishuRunning = feishuStQ.data?.running ?? false;
+  const sent = lastRoute && !ANSWERED.includes(lastRoute.res.route_action ?? "") && lastRoute.res.thread_id;
+  const sentTo = threads.find((th) => th.ID === sent);
+  const sentNow = sentTo && threadActivity(sentTo, progress);
+  // 接着一条说完的对话说，刚发出去时读到的还是上一轮的样子。
+  const fresh = lastRoute && Math.min(threadsQ.dataUpdatedAt, now) > lastRoute.at;
+  // 前一轮没说完，这句先存着。它自己发没发出，跟那一轮的结果是两回事。
+  // 断开后才问到的，存没存着要自己去看。
+  const kept = !!sent && !!(lastRoute.res.held || lastRoute.res.late);
+  const keptQ = useQuery({ queryKey: ["thread", sent], queryFn: ({ signal }) => api.threadDetail(sent as string, "", signal), enabled: kept });
+  const said = lastRoute?.prompt;
+  const offer: Offer | null = lastRoute?.res.offer_harness ? { harness: lastRoute.res.offer_harness, said: lastRoute.prompt } : null;
+  const keptIn = kept && keptQ.dataUpdatedAt > lastRoute.at ? keptQ.data : undefined;
+  const words = keptIn?.followups?.filter((w) => w.text === said).at(-1);
+  // 不在等着的里面，从存下那时起对话里也没有这一句，就是在别处删掉了。
+  const since = useRef("");
+  if (words) since.current = words.at;
+  const dropped = keptIn && !words && (lastRoute?.res.held || since.current) && !keptIn.messages?.some((m) => m.SenderType === "user" && m.Content === said && Date.parse(m.CreatedAt) >= Date.parse(since.current || m.CreatedAt));
+  const resend = useMutation({ mutationFn: api.resendWords, onSettled: () => qc.invalidateQueries({ queryKey: ["thread", sent] }) });
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
+      {progress && <OwnerAsk owner={owner} data={progress} />}
       <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[var(--hairline)] px-5 max-md:px-4">
         <div className="flex min-w-0 items-center gap-2">
           <span className="text-[13.5px] font-semibold">{t`总台`}</span>
-          <Badge data-now size="sm" tone="info" dot={activeSlots > 0} live={activeSlots > 0}>{t`正在做 ${activeSlots}/${slotCap}`}
+          <Badge data-now size="sm" tone="info" dot={activeSlots > 0} live={activeSlots > 0}>{st ? t`正在做 ${activeSlots}/${slotCap}` : t`正在做 —`}
           </Badge>
         </div>
         <span data-now className="hidden shrink-0 text-[12px] text-[var(--ink-3)] sm:inline">
           {st
-            ? t`${feishuStQ.data?.configured ? (feishuRunning ? t`飞书运行中` : feishuStQ.data?.last_error ? t`飞书异常` : t`飞书已停止`) : t`飞书未接入`} · ${st.nodes_online}/${st.nodes_total} 设备在线`
-            : t`加载中…`}
+            ? t`${!feishuStQ.data ? t`飞书 —` : feishuStQ.data.configured ? (feishuRunning ? t`飞书运行中` : feishuStQ.data?.last_error ? t`飞书异常` : t`飞书已停止`) : t`飞书未接入`} · ${st.nodes_online}/${st.nodes_total} 设备在线`
+            : isUnread(statusQ) ? t`没读到` : t`加载中…`}
         </span>
       </header>
 
@@ -191,23 +219,33 @@ export function OverviewPage() {
           {lastRoute && (
             <div
               ref={replyRef}
-              className="flex items-start gap-2.5 rounded-xl border border-[var(--working)]/30 bg-[var(--working-soft)] px-4 py-3 text-[13px]"
+              role="status"
+              className="alex-fade-in flex scroll-my-3 items-start gap-2.5 rounded-xl border border-[var(--working)]/30 bg-[var(--working-soft)] px-4 py-3 text-[13px]"
               data-route-banner
             >
               <Compass className="mt-0.5 size-4 shrink-0 text-[var(--working-fg)]" strokeWidth={1.75} />
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-semibold text-[var(--working-fg)]" title={routedBy(lastRoute.res.route_backend)}>{t`Alex 的回答`}</span>
-                  <span className="min-w-0 truncate text-[12.5px] text-[var(--ink-2)]" title={lastRoute.said}>{t`你说：${lastRoute.said}`}</span>
-                </div>
-                <div className="mt-1 text-[12.5px] text-[var(--ink-2)]">
-                  {lastRoute.res.status_text ? <MarkdownMessage content={lastRoute.res.status_text}/> : (
-                    <span className="whitespace-pre-wrap">{lastRoute.res.route_reason}</span>
+                  <span className="font-semibold text-[var(--working-fg)]" title={routedBy(lastRoute.res.route_backend)}>
+                    {sent ? handedOver(lastRoute.res, sentTo?.Status, fresh ? sentNow : undefined, itemOf(sent), dropped ? "dropped" : words) : t`Alex 的回答`}
+                  </span>
+                  {!sent && <span className="min-w-0 truncate text-[12.5px] text-[var(--ink-2)]" title={lastRoute.said}>{t`你说：${lastRoute.said}`}</span>}
+                  {words?.status === "unsent" && (
+                    <Button variant="secondary" size="sm" loading={resend.isPending} onClick={() => resend.mutate(words.id)}>{t`重发`}</Button>
+                  )}
+                  {lastRoute.res.thread_id && (
+                    <Link href={`/c/${lastRoute.res.thread_id}`} state={{ offer }} className={linkClass}>{sent ? t`打开` : t`查看记录`}<MoveUpRight size={12} /></Link>
                   )}
                 </div>
-                {lastRoute.res.status_text && lastRoute.res.thread_id && (
-                  <Link href={`/c/${lastRoute.res.thread_id}`} className="mt-1 inline-block text-[12px] text-[var(--working-fg)] no-underline hover:underline">{t`查看记录`}</Link>
-                )}
+                <div className="mt-1 text-[12.5px] text-[var(--ink-2)] [overflow-wrap:anywhere]">
+                  {sent && (
+                    <div className="line-clamp-3 whitespace-pre-wrap">
+                      「{lastRoute.said}」{lastRoute.res.route_reason && ` · ${lastRoute.res.route_reason}`}
+                    </div>
+                  )}
+                  {words?.note || (!kept && lastRoute.res.status_text && <MarkdownMessage content={lastRoute.res.status_text} />)}
+                  {resend.isError && <div role="alert" className="text-[var(--danger-fg)]">{resend.error.message}</div>}
+                </div>
               </div>
               <IconButton
                 label={t`关闭分流提示`}
@@ -218,7 +256,7 @@ export function OverviewPage() {
             </div>
           )}
 
-          <RouteQuestions onPicked={(res, said) => { setLastRoute({ res, said }); follow(res); }} />
+          <RouteQuestions onPicked={(res, said) => setLastRoute({ res, said, prompt: said, at: Date.now() })} />
 
           <BudgetNotice />
 
@@ -241,72 +279,21 @@ export function OverviewPage() {
             <div className="flex flex-col gap-4">
               <Card>
                 <CardHeader
-                  title={t`需要你`}
-                  description={t`要你点头才会做的操作`}
-                  action={approvalsQ.data && <Badge data-now tone={pending.length > 0 ? "warning" : "success"}>{pending.length}</Badge>}
+                  title={t`等你`}
+                  description={t`要你批准、确认或决定的事`}
+                  action={<Badge data-now tone={waits.length > 0 ? "warning" : "neutral"}>{progress ? waits.length : "—"}</Badge>}
                 />
                 <CardContent>
-                  {(resolveMut.error || resolveMut.data?.saved) && (
-                    <div role="status" className="pb-2 text-[13px] text-[var(--ink)]">
-                      {resolveMut.error?.message ?? resolveMut.data?.saved}
-                    </div>
-                  )}
-                  {!approvalsQ.data ? <Reading of={approvalsQ} /> : pending.length === 0 ? (
-                    <div className="flex items-center gap-2 py-1 text-[13px] text-[var(--ink-3)]">
-                      <CheckCircle2 className="size-4 text-[var(--success)]" strokeWidth={1.75} />{t`现在没有要你批准的操作`}</div>
-                  ) : (
-                    <div className="flex flex-col divide-y divide-[var(--hairline)]">
-                      {pending.map((a) => {
-                        const nodeName = nodes.find((n) => n.ID === a.NodeID)?.Name;
-                        const th = threads.find((t) => t.ID === a.ThreadID);
-                        const thTitle = th && threadActivity(th, progress).title;
-                        const notice = progress?.owner.find((i) => i.approval_id === a.ID)?.notice;
-                        return (
-                          <div
-                            key={a.ID}
-                            data-approval-row
-                            className="flex flex-col gap-3 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-start sm:justify-between"
-                          >
-                            <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <Badge size="sm" tone="warning" icon={<Stamp strokeWidth={1.75} />}>
-                                  {a.Shown.kind}
-                                </Badge>
-                                <ApprovalFlags shown={a.Shown} />
-                                {a.ThreadID ? (
-                                  <Link
-                                    href={`/c/${a.ThreadID}`}
-                                    className="min-w-0 text-[13px] font-medium text-[var(--ink)] no-underline [overflow-wrap:anywhere] hover:underline"
-                                  >
-                                    {a.Shown.title}
-                                  </Link>
-                                ) : (
-                                  <span className="min-w-0 text-[13px] font-medium text-[var(--ink)] [overflow-wrap:anywhere]">
-                                    {a.Shown.title}
-                                  </span>
-                                )}
-                                {(nodeName || a.NodeID) && <Badge size="sm">{nodeName || a.NodeID}</Badge>}
-                              </div>
-                              <ApprovalContent shown={a.Shown} fold={76} />
-                              <div className="flex flex-wrap gap-x-3 text-[11.5px] text-[var(--ink-3)]">
-                                <span data-approval-deadline>{approvalDeadline(a)}</span>
-                                {notice && <OwnerNotice notice={notice} />}
-                              </div>
-                              {thTitle && (
-                                <div className="truncate text-[11.5px] text-[var(--ink-3)]" title={thTitle}>
-                                  {t`所属对话：${thTitle}`}
-                                </div>
-                              )}
-                            </div>
-                            <div className="flex shrink-0 items-center gap-1.5 sm:pt-0.5">
-                              <Button variant="secondary" size="sm" disabled={resolveMut.isPending} onClick={() => resolveMut.mutate({ id: a.ID, approved: false })}>{t`拒绝`}</Button>
-                              <Button variant="primary" size="sm" disabled={resolveMut.isPending} onClick={() => resolveMut.mutate({ id: a.ID, approved: true })}>{t`批准`}</Button>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
+                  <div data-owner-card>
+                    {progress ? (
+                      <OwnerList owner={owner} data={progress} now={now} className="flex flex-col divide-y divide-[var(--hairline)]" />
+                    ) : (
+                      <Reading of={progressQ} />
+                    )}
+                    {progress && !owner.rows.length && <div className="py-1 text-[13px] text-[var(--ink-3)]">{t`没有需要你决定的事`}</div>}
+                    {waits.length > SHORT && <Link href="/progress?show=owner" className={linkClass + " mt-3"}>{t`查看全部 · ${waits.length}`}</Link>}
+                    <OwnerReceipt owner={owner} />
+                  </div>
                 </CardContent>
               </Card>
 
@@ -317,13 +304,20 @@ export function OverviewPage() {
                   action={<Link href="/c" className="text-[12px] text-[var(--working-fg)] no-underline hover:underline">{t`全部对话`}</Link>}
                 />
                 <CardContent>
-                  {!threadsQ.data ? <Reading of={threadsQ} /> : threads.length === 0 ? (
-                    <EmptyState bare title={t`还没有会话`} text={t`在下方输入框发送第一条任务，或先启动设备。`} />
+                  {!threadsQ.data ? (
+                    <Reading of={threadsQ} />
+                  ) : threads.length === 0 ? (
+                    <EmptyState bare title={t`还没有对话`} text={t`在下方输入框发送第一条任务，或先启动设备。`} />
                   ) : (
                     <div className="flex flex-col divide-y divide-[var(--hairline)]">
                       {threads.slice(0, 8).map((th) => {
                         const activity = threadActivity(th, progress);
-                        const sm = threadStatusMeta(activity);
+                        const item = itemOf(th.ID);
+                        const sm = threadStatusMeta(th, activity, item);
+                        const note =
+                          activity.state === "doing"
+                            ? item && (pace(item, now) || activity.note)
+                            : ["owner", "waiting"].includes(activity.state) && activity.note;
                         const ls = th.latest_session;
                         const nodeLabel =
                           ls?.node_name ||
@@ -347,7 +341,7 @@ export function OverviewPage() {
                                   {activity.title}
                                 </div>
                                 <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11.5px] text-[var(--ink-3)]">
-                                  {(activity.state === "waiting" || activity.state === "owner" || activity.held) && <span className="truncate">{activity.note} · </span>}
+                                  {note && <span className="truncate" data-pace={activity.state === "doing" ? "" : undefined}>{note} · </span>}
                                   <span>{harnessLabel}</span>
                                   <span>·</span>
                                   <span className="max-w-[180px] truncate font-mono text-[11px] text-[var(--ink-2)]">{modelLabel}</span>
@@ -376,6 +370,7 @@ export function OverviewPage() {
                 />
                 <CardContent>
                   <div className="flex flex-col gap-2.5 text-[12.5px]">
+                    {channels.some(isUnread) && <Unread of={channels} />}
                     <Link href="/channels" className="flex items-center justify-between gap-2 no-underline hover:opacity-85">
                       <span className="flex items-center gap-2 text-[var(--ink-2)]">
                         <ChannelLogo channel="feishu" size="sm" variant="tile" />
@@ -386,18 +381,18 @@ export function OverviewPage() {
                         tone={feishuRunning ? "success" : feishuStQ.data?.last_error ? "danger" : "neutral"}
                         dot
                       >
-                        {feishuRunning ? t`运行中` : feishuStQ.data?.last_error ? t`异常` : feishuStQ.data?.configured ? t`已停止` : t`未接入`}
+                        {!feishuStQ.data ? "—" : feishuRunning ? t`运行中` : feishuStQ.data?.last_error ? t`异常` : feishuStQ.data?.configured ? t`已停止` : t`未接入`}
                       </Badge>
                     </Link>
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[var(--ink-2)]">{t`定时与触发器`}</span>
                       <span className="font-mono text-[12px] tabular-nums text-[var(--ink-3)]">
-                        {t`${enabledTriggers} 启用${pausedRestoreTriggers > 0 ? t` · ${pausedRestoreTriggers} 待恢复` : ""}`}
+                        {triggersQ.data ? t`${enabledTriggers} 启用${pausedRestoreTriggers > 0 ? t` · ${pausedRestoreTriggers} 待恢复` : ""}` : "—"}
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[var(--ink-2)]">{t`分类器`}</span>
-                      <Link href="/models" className="no-underline"><Badge size="sm" tone={classifierQ.data?.on ? "success" : "neutral"} dot title={classifierQ.data?.candidates[0]?.model}>{classifierQ.data?.on ? t`已开启` : t`未开启`}</Badge></Link>
+                      <Link href="/models" className="no-underline"><Badge size="sm" tone={classifierQ.data?.on ? "success" : "neutral"} dot title={classifierQ.data?.candidates[0]?.model}>{!classifierQ.data ? "—" : classifierQ.data.on ? t`已开启` : t`未开启`}</Badge></Link>
                     </div>
                   </div>
                 </CardContent>
@@ -409,7 +404,9 @@ export function OverviewPage() {
                   action={<Link href="/nodes" className="text-[12px] text-[var(--working-fg)] no-underline hover:underline">{t`管理`}</Link>}
                 />
                 <CardContent>
-                  {!nodesQ.data ? <Reading of={nodesQ} /> : nodes.length === 0 ? (
+                  {!nodesQ.data ? (
+                    <Reading of={nodesQ} />
+                  ) : nodes.length === 0 ? (
                     <div className="text-[12.5px] text-[var(--ink-3)]">{t`尚未配对任何设备。`}</div>
                   ) : (
                     <div data-now className="flex flex-col gap-3">
@@ -467,7 +464,9 @@ export function OverviewPage() {
                   action={<Link href="/missions" className="text-[12px] text-[var(--working-fg)] no-underline hover:underline">{t`详情`}</Link>}
                 />
                 <CardContent>
-                  {!missionsQ.data ? <Reading of={missionsQ} /> : missions.length === 0 ? (
+                  {!missionsQ.data ? (
+                    <Reading of={missionsQ} />
+                  ) : missions.length === 0 ? (
                     <div className="text-[12.5px] text-[var(--ink-3)]">{t`没有未完结的事项。`}</div>
                   ) : (
                     <div className="flex flex-col gap-2">
@@ -504,7 +503,7 @@ export function OverviewPage() {
               onDismiss={() => setBypassDismissed(true)}
             />
           )}
-          {going && <Going words={going} waiting={noOnlineNodes} doing={autoRoute ? t`在想这句放哪儿` : t`正在交出去`} onTakeBack={() => takeBack("home")} />}
+          <Unheard lost={lost.others} doing={autoRoute ? t`在想这句放哪儿` : t`正在交出去`} again={send} />
           <div
             className={`rounded-xl border bg-[var(--card)] p-2.5 max-md:p-2 ${
               permissionMode === "bypass"
@@ -512,9 +511,11 @@ export function OverviewPage() {
                 : "border-[var(--border-strong)]"
             }`}
           >
+          <PendingAttachmentChips items={files.items} onRemove={(it) => files.remove([it])} />
           <TextArea
-            value={prompt === going ? "" : prompt}
+            value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
+            onPaste={files.onPaste}
             placeholder={
               noOnlineNodes
                 ? t`设备没连上，话照样写，连上就发…`
@@ -524,14 +525,14 @@ export function OverviewPage() {
             }
             minRows={1}
             maxRows={4}
-            onKeyDown={sendOnEnter(send)}
+            onKeyDown={sendOnEnter(() => send())}
           />
           <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5">
             <div className="flex min-w-0 flex-wrap items-center gap-1.5">
               <button
                 type="button"
                 data-auto-route-toggle
-                onClick={() => setAutoRoute((v) => !v)}
+                onClick={() => choose({ direct: autoRoute })}
                 className={`inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border px-2 text-[12px] font-medium whitespace-nowrap transition-colors ${
                   autoRoute
                     ? "border-[var(--working)]/40 bg-[var(--working-soft)] text-[var(--working-fg)]"
@@ -555,9 +556,9 @@ export function OverviewPage() {
                 tiers={tiers}
                 nodes={nodes}
                 selectedTierId={selectedTierId}
-                onTierChange={setSelectedTierId}
+                onTierChange={(tier) => choose({ tier })}
                 override={override}
-                onOverrideChange={setOverride}
+                onOverrideChange={choose}
                 popoverSide="top"
               />
             </div>
@@ -565,13 +566,13 @@ export function OverviewPage() {
             <Button
               variant="primary"
               size="sm"
-              className="ml-auto shrink-0 whitespace-nowrap"
+              className="ml-auto shrink-0 whitespace-nowrap aria-disabled:opacity-40"
               iconRight={<ArrowUp className="size-3.5" strokeWidth={1.75} />}
               disabled={!canSend}
-              onClick={send}
+              onClick={() => send()}
             >{t`发送`}</Button>
           </div>
-          {sendErr && <div className="mt-1.5 text-[12px] text-[var(--danger-fg)]">{sendErr}</div>}
+          {lost.box && <div role="alert" className="mt-1.5 text-[12px] text-[var(--danger-fg)]">{notSent(lost.box)}</div>}
           </div>
         </div>
       </div>
