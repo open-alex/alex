@@ -320,6 +320,33 @@ func TestAGoalGoesPastADeviceThatIsAway(t *testing.T) {
 			t.Fatalf("%v %s", err, asJSON(t, items))
 		}
 	})
+	t.Run("他自己的按顺序", func(t *testing.T) {
+		h := newTestHub(t)
+		mac, mini := newStopDevice(t, h, "mac"), newStopDevice(t, h, "mini")
+		mid := newGoal(t, h, "登录页上线", viaLocal)
+		tellGoal(t, h, mid, map[string]any{"instruction": "把标题改短", "node": "mac", "harness": "cc"}, viaLocal)
+		his := mac.dispatched(1)
+		mac.ran(his, "改短了")
+		rests(t, h, his.ThreadID)
+		speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "边框去掉", "thread_id": string(his.ThreadID)}, viaLocal)
+		said := mac.dispatched(2)
+		tellGoal(t, h, mid, map[string]any{"instruction": "目录重排一下", "thread_id": his.ThreadID}, viaLocal)
+		tellGoal(t, h, mid, map[string]any{"instruction": "写份说明", "node": "mini", "harness": "cc"}, viaLocal)
+		h.drainPendingMissions(t.Context())
+		items, err := h.store.ListMissionMailbox(t.Context(), mid)
+		if n := mini.count(protocol.MethodDispatchCommand); err != nil || n != 0 || len(items) != 3 || items[1].Status != "pending" || items[2].Status != "pending" {
+			t.Fatalf("%v mini got %d: %s", err, n, asJSON(t, items))
+		}
+		mac.ran(said, "去掉了")
+		next := mac.dispatched(3)
+		if !strings.HasSuffix(next.UserPrompt, "目录重排一下") || mini.count(protocol.MethodDispatchCommand) != 0 {
+			t.Fatalf("%q", next.UserPrompt)
+		}
+		mac.ran(next, "排好了")
+		if next = mini.dispatched(1); !strings.HasSuffix(next.UserPrompt, "写份说明") {
+			t.Fatalf("%q", next.UserPrompt)
+		}
+	})
 	t.Run("排着的那句没有设备能做", func(t *testing.T) {
 		h := newTestHub(t)
 		mac := newStopDevice(t, h, "mac")
