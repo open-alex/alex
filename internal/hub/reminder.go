@@ -32,6 +32,33 @@ func clock(now, at time.Time) string {
 	return at.Format("15:04")
 }
 
+// timeReceipt says when the owner hears of it again, and of what.
+func timeReceipt(now time.Time, q waitRequest, text string) string {
+	receipt := say.Later("%s 接着做：%s")
+	if q.AnswerOnly {
+		receipt = say.Later("%s 提醒你：%s")
+	}
+	if text = inFull(text); q.Times > 1 {
+		text += say.T("（共 %d 次）", q.Times)
+	}
+	return say.T(receipt, clock(now, q.At), text)
+}
+
+// count says which time this is, if there is more than one. The model's own
+// words about it are not relied on: they stay as they were the first time.
+func (q waitRequest) count() string {
+	nth := max(q.Nth, 1)
+	switch {
+	case q.Times > 1:
+		return say.T("第 %d 次，共 %d 次", nth, q.Times)
+	case nth > 1:
+		return say.T("第 %d 次", nth)
+	}
+	return ""
+}
+
+func (q waitRequest) last() bool { return q.Times > 0 && max(q.Nth, 1) >= q.Times }
+
 // waitSpec reads what a wait was registered with.
 func waitSpec(ctx context.Context, h *Hub, id domain.TriggerID) (q waitRequest, err error) {
 	tr, err := h.store.GetTrigger(ctx, id)
@@ -52,9 +79,22 @@ func dueText(now time.Time, q waitRequest) string {
 	if now.Sub(q.At) > remindGrace {
 		text += "原定 " + clock(now, q.At) + "，现在已经 " + clock(now, now) + "，晚了，先说明。"
 	}
-	// Claude is in its plan mode when it may only read, and takes that to rule this out.
-	return text + "他要的是反复做的（比如每两分钟一次，直到他说停），就先用 " + ownerRequestTool + " 的 wait 登记下一次，这不算改动，只读和计划模式下都允许；只要一次的不登记。不提登记、等待、条件、权限模式这些内部的说法。"
+	if n := q.count(); n != "" {
+		text += "这是" + n + "，说到次数以这个为准。"
+	}
+	switch {
+	case q.last():
+		text += "这是最后一次，不再登记。"
+	case q.Times > 0:
+		text += "先用 " + ownerRequestTool + " 的 wait 登记下一次，" + renewAllowed + "。"
+	default:
+		text += "他要的是反复做的（比如每两分钟一次，直到他说停），就先用 " + ownerRequestTool + " 的 wait 登记下一次，" + renewAllowed + "；只要一次的不登记。"
+	}
+	return text + "不提登记、等待、条件、权限模式这些内部的说法。"
 }
+
+// Claude is in its plan mode when it may only read, and takes that to rule this out.
+const renewAllowed = "这不算改动，只读和计划模式下都允许"
 
 // ownWake finds the wait a turn was woken by, if the time was up and the owner
 // had asked for it himself. The turn then stands for the sentence he said.
@@ -83,15 +123,16 @@ func mayRenew(ctx context.Context, h *Hub, sess domain.Session) bool {
 }
 
 // renew puts the thing a wake was for off once more, for "every two minutes until
-// I say stop". Only when is new. What is to be done and how far it may go stay as
-// the owner asked for it.
+// I say stop". Only when is new. What is to be done, how far it may go and how
+// often in all stay as the owner asked for it.
 func (c *ownerCall) renew(ctx context.Context, q waitRequest) (store.OwnerRequest, error) {
-	if n, err := c.h.store.Renewals(ctx, c.turn.Message); err != nil {
-		return store.OwnerRequest{}, err
-	} else if n > maxRenewals { // the one being made counts
+	if q.last() {
+		return store.OwnerRequest{}, say.Errorf("说好的 %d 次已经到了，不用再登记。", q.Times)
+	}
+	if q.Nth > maxRenewals {
 		return store.OwnerRequest{}, say.Errorf("这件事已经连着自动登记了 %d 次。要继续得本人再说一声，请现在问他还要不要。", maxRenewals)
 	}
-	c.q.Then, c.q.AnswerOnly = q.Instruction, q.AnswerOnly
+	c.q.Then, c.q.AnswerOnly, c.q.Times, c.nth = q.Instruction, q.AnswerOnly, q.Times, max(q.Nth, 1)+1
 	return c.wait(ctx)
 }
 
@@ -159,8 +200,9 @@ func sayReminder(ctx context.Context, h *Hub, tid domain.ThreadID, item store.Mi
 		return
 	}
 	text := say.T("到点了，提醒你：%s", inFull(item.Instruction))
-	if msg, _, err := h.store.WaitAsked(ctx, item.WaitID); err == nil {
-		if n, err := h.store.Renewals(ctx, msg); err == nil && n > 0 {
+	if q, err := waitSpec(ctx, h, item.WaitID); err == nil && q.count() != "" {
+		text += say.T("（%s）", q.count())
+		if !q.last() {
 			text += "\n\n" + say.T("后面的几次先停了，要接着提醒就说一声。")
 		}
 	}

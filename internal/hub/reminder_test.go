@@ -2,6 +2,7 @@ package hub
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -141,6 +142,40 @@ func TestAWakeMayPutTheSameThingOffAgain(t *testing.T) {
 		args := map[string]any{"action": "wait", "until": "time", "seconds": 120, "then": "坐直", "answer_only": true}
 		if _, refused := calls(t, k.h, wake, ownerRequestTool, args); !strings.Contains(refused, "本人再说一声") {
 			t.Fatalf("goes on for ever: %q", refused)
+		}
+	})
+	if lane, _ := k.board(mid); lane != "刚完成" {
+		t.Fatalf("in %q", lane)
+	}
+}
+
+// "Tell me three times" is counted by Alex. What the model writes about it, or
+// which executor it is by then, does not make it four.
+func TestAlexCountsTheTimes(t *testing.T) {
+	k := newTimer(t)
+	first := k.send("每隔两分钟报一下 tick.log 几行，报三次就行", nil, nil)
+	k.does(first, "好", func() {
+		if got := k.later(first, map[string]any{"then": "报一下 tick.log 几行", "answer_only": true, "times": 3})["receipt"]; got != "09:02 提醒你：报一下 tick.log 几行（共 3 次）" {
+			t.Errorf("receipt %q", got)
+		}
+	})
+	mid := mustThread(t, k.h, k.tid).MissionID
+	for n, now := range []string{"这是第 1 次，共 3 次", "这是第 2 次，共 3 次"} {
+		wake := k.due()
+		k.wantIn(wake.UserPrompt, "「报一下 tick.log 几行」", now, "登记下一次")
+		k.does(wake, "12 行", func() { k.later(wake, map[string]any{"then": "第 1 次报一下", "times": 9}) })
+		if p, err := k.h.progress(t.Context()); err != nil || len(p.Conditions) == 0 || p.Conditions[0].Action != fmt.Sprintf("报一下 tick.log 几行 · 第 %d 次，共 3 次", n+2) {
+			t.Fatalf("on the page: %+v %v", p.Conditions, err)
+		}
+	}
+	taken := k.send("换 Claude 接着聊", map[string]any{"harness": "cc"}, nil)
+	k.does(taken, "好", nil)
+	wake := k.due()
+	k.wantIn(wake.UserPrompt, "这是第 3 次，共 3 次", "最后一次")
+	k.does(wake, "14 行", func() {
+		args := map[string]any{"action": "wait", "until": "time", "seconds": 120, "then": "报一下 tick.log 几行", "answer_only": true}
+		if _, refused := calls(t, k.h, wake, ownerRequestTool, args); !strings.Contains(refused, "说好的 3 次") {
+			t.Fatalf("a fourth time: %q", refused)
 		}
 	})
 	if lane, _ := k.board(mid); lane != "刚完成" {

@@ -34,6 +34,8 @@ type waitRequest struct {
 	Deadline    time.Time        `json:"deadline,omitempty"`
 	Thread      domain.ThreadID  `json:"thread_id,omitempty"`
 	AnswerOnly  bool             `json:"answer_only,omitempty"` // the instruction is a question, so the wake may not change anything
+	Times       int              `json:"times,omitempty"`       // how often in all, if the owner said
+	Nth         int              `json:"nth,omitempty"`         // which of them this is, from the second on
 	remote      bool
 	reminder    bool             // nothing else is there to do for the mission
 	replaces    domain.TriggerID // the wait this one takes over from
@@ -156,10 +158,7 @@ func (h *Hub) registerWait(ctx context.Context, mid domain.MissionID, q waitRequ
 	}
 	h.publishControl(mid)
 	if q.Kind == "time" {
-		if q.AnswerOnly {
-			return say.T("%s 提醒你：%s", clock(now, q.At), inFull(text)), nil
-		}
-		return say.T("%s 接着做：%s", clock(now, q.At), inFull(text)), nil
+		return timeReceipt(now, q, text), nil
 	}
 	when := say.T("每 60 秒检查一次")
 	receipt := say.Later("已登记等待，条件是%s。%s，不调用模型。到 %s 仍没有进展会问你，可以指定再等多久或直接发指令。")
