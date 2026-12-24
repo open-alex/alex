@@ -1542,9 +1542,9 @@ msgstr "You didn’t send it"
 msgid "你的飞书账号（OpenID）"
 msgstr "Your Feishu account (OpenID)"
 
-#: src/pages/ProfileBot.tsx
-msgid "你私聊它，它会照这份 profile 的说话方式回答，但还不认识你。"
-msgstr "Message it in private and it answers the way this profile talks, but it does not know you yet."
+#: src/pages/ProfilesPage.tsx
+msgid "你自己的 Alex 不在这里：称呼和沟通偏好在<0>设置</0>里写，它的飞书机器人在<1>渠道</1>里连。"
+msgstr "Your own Alex is not listed here. Set what it calls you and how it talks to you in <0>Settings</0>, and connect its Feishu bot under <1>Channels</1>."
 
 #: src/components/models/ClassifierPanel.tsx
 msgid "你说的这句，设备的名字和标签、项目的名字，加上最近 8 条对话的标题和最后一问一答（各取开头 160 字）"
@@ -1858,6 +1858,10 @@ msgstr "Stop run"
 msgid "停止监听"
 msgstr "Stop listening"
 
+#: src/pages/ChannelsPage.tsx
+msgid "停止监听或解绑以后，所有 profile 的机器人也一起断开。"
+msgstr "Stopping or unlinking also disconnects the bots of all profiles."
+
 #: src/pages/KnowledgePatrol.tsx
 msgid "停止识别"
 msgstr "Stop"
@@ -1886,6 +1890,22 @@ msgstr "Save or discard your changes first"
 #: src/components/nodes/DeleteNodeDialog.tsx
 msgid "先在目标机器停止 Alex Node 进程，再执行以下命令清理本地目录："
 msgstr "Stop the Alex Node process on the target machine first, then run these commands to clean up the local directory:"
+
+#: src/pages/ProfileEditor.tsx
+msgid "先存着，群里答疑开了才管用。"
+msgstr "Saved for now. Counts once answering in groups is on."
+
+#: src/pages/ProfileEditor.tsx
+msgid "先存着，群里答疑开了才管用。关着的时候，它不说代码、文件名和内部实现。"
+msgstr "Saved for now. Counts once answering in groups is on. While this is off, it leaves out code, file names and how things work inside."
+
+#: src/pages/ProfileEditor.tsx
+msgid "先存着，群里答疑开了才管用。可以不选，由 Alex 自己挑；选了就只用选中的。"
+msgstr "Saved for now. Counts once answering in groups is on. Leave it empty and Alex picks. Otherwise only what you select is used."
+
+#: src/pages/ProfileEditor.tsx
+msgid "先存着，群里答疑开了才管用。有人问、没人理的时候它接。"
+msgstr "Saved for now. Counts once answering in groups is on: it steps in when somebody asks and nobody answers."
 
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "先安装再配对"
@@ -3292,10 +3312,6 @@ msgstr "Save and try"
 #: src/pages/ProfileEditor.tsx
 msgid "它是谁"
 msgstr "What it is"
-
-#: src/pages/ProfileEditor.tsx
-msgid "它照这个判断该不该回答。"
-msgstr "It uses this to decide whether to answer."
 
 #: src/pages/FeishuAccess.tsx
 msgid "它答了你，这条提示就会消失。"
@@ -6155,8 +6171,8 @@ msgid "机器人显示名称"
 msgstr "Bot display name"
 
 #: src/pages/ProfilesPage.tsx
-msgid "机器人进群后不会说话。现在私聊它，只有说话方式起作用，其他各项先存着。"
-msgstr "In a group the bot says nothing. In a private chat only the way it talks counts for now. Everything else is kept for later."
+msgid "机器人进群后不会说话。你私聊哪个机器人，答话的都是你自己的 Alex：记得你的事，口气和规矩照它那份 profile。"
+msgstr "In a group the bots say nothing. In a private chat every bot is your own Alex: it remembers what it knows about you, and talks and behaves the way that bot's profile says."
 
 #: src/pages/ProfilesPage.tsx
 msgid "机器人连不上"
@@ -7203,6 +7219,10 @@ msgstr "Standalone mission"
 msgid "独立把关"
 msgstr "Second opinion"
 
+#: src/pages/ProfileBot.tsx
+msgid "现在就能私聊它。它记得你的事，也能替你做事，说「停下」就停。"
+msgstr "You can message it in private now. It remembers what it knows about you, can do things for you, and stops when you tell it to."
+
 #: src/pages/OverviewPage.tsx
 msgid "现在的进度"
 msgstr "Progress right now"
@@ -7950,16 +7970,8 @@ msgid "群里 @ 它时带上最近几条消息"
 msgstr "Recent messages to include when it is @-mentioned in a group"
 
 #: src/pages/ProfileEditor.tsx
-msgid "群里答疑开了才管用，有人问、没人理的时候它接。"
-msgstr "Counts once answering in groups is on: it steps in when somebody asks and nobody answers."
-
-#: src/pages/ProfileEditor.tsx
-msgid "群里答疑开了才管用。关着的时候，它不说代码、文件名和内部实现。"
-msgstr "Counts once answering in groups is on. While this is off, it leaves out code, file names and how things work inside."
-
-#: src/pages/ProfileEditor.tsx
-msgid "群里答疑开了才管用。可以不选，由 Alex 自己挑；选了就只用选中的。"
-msgstr "Counts once answering in groups is on. Leave it empty and Alex picks. Otherwise only what you select is used."
+msgid "群里答疑开了以后，它照这两栏判断该不该回答。"
+msgstr "Once answering in groups is on, it uses these two fields to decide whether to answer."
 
 #: src/pages/ProfilesPage.tsx
 msgid "群里答疑还没开。"

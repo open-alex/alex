@@ -1542,9 +1542,9 @@ msgstr "你没发"
 msgid "你的飞书账号（OpenID）"
 msgstr "你的飞书账号（OpenID）"
 
-#: src/pages/ProfileBot.tsx
-msgid "你私聊它，它会照这份 profile 的说话方式回答，但还不认识你。"
-msgstr "你私聊它，它会照这份 profile 的说话方式回答，但还不认识你。"
+#: src/pages/ProfilesPage.tsx
+msgid "你自己的 Alex 不在这里：称呼和沟通偏好在<0>设置</0>里写，它的飞书机器人在<1>渠道</1>里连。"
+msgstr "你自己的 Alex 不在这里：称呼和沟通偏好在<0>设置</0>里写，它的飞书机器人在<1>渠道</1>里连。"
 
 #: src/components/models/ClassifierPanel.tsx
 msgid "你说的这句，设备的名字和标签、项目的名字，加上最近 8 条对话的标题和最后一问一答（各取开头 160 字）"
@@ -1858,6 +1858,10 @@ msgstr "停止执行"
 msgid "停止监听"
 msgstr "停止监听"
 
+#: src/pages/ChannelsPage.tsx
+msgid "停止监听或解绑以后，所有 profile 的机器人也一起断开。"
+msgstr "停止监听或解绑以后，所有 profile 的机器人也一起断开。"
+
 #: src/pages/KnowledgePatrol.tsx
 msgid "停止识别"
 msgstr "停止识别"
@@ -1886,6 +1890,22 @@ msgstr "先保存或放弃现在的改动"
 #: src/components/nodes/DeleteNodeDialog.tsx
 msgid "先在目标机器停止 Alex Node 进程，再执行以下命令清理本地目录："
 msgstr "先在目标机器停止 Alex Node 进程，再执行以下命令清理本地目录："
+
+#: src/pages/ProfileEditor.tsx
+msgid "先存着，群里答疑开了才管用。"
+msgstr "先存着，群里答疑开了才管用。"
+
+#: src/pages/ProfileEditor.tsx
+msgid "先存着，群里答疑开了才管用。关着的时候，它不说代码、文件名和内部实现。"
+msgstr "先存着，群里答疑开了才管用。关着的时候，它不说代码、文件名和内部实现。"
+
+#: src/pages/ProfileEditor.tsx
+msgid "先存着，群里答疑开了才管用。可以不选，由 Alex 自己挑；选了就只用选中的。"
+msgstr "先存着，群里答疑开了才管用。可以不选，由 Alex 自己挑；选了就只用选中的。"
+
+#: src/pages/ProfileEditor.tsx
+msgid "先存着，群里答疑开了才管用。有人问、没人理的时候它接。"
+msgstr "先存着，群里答疑开了才管用。有人问、没人理的时候它接。"
 
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "先安装再配对"
@@ -3292,10 +3312,6 @@ msgstr "存下并试一下"
 #: src/pages/ProfileEditor.tsx
 msgid "它是谁"
 msgstr "它是谁"
-
-#: src/pages/ProfileEditor.tsx
-msgid "它照这个判断该不该回答。"
-msgstr "它照这个判断该不该回答。"
 
 #: src/pages/FeishuAccess.tsx
 msgid "它答了你，这条提示就会消失。"
@@ -6155,8 +6171,8 @@ msgid "机器人显示名称"
 msgstr "机器人显示名称"
 
 #: src/pages/ProfilesPage.tsx
-msgid "机器人进群后不会说话。现在私聊它，只有说话方式起作用，其他各项先存着。"
-msgstr "机器人进群后不会说话。现在私聊它，只有说话方式起作用，其他各项先存着。"
+msgid "机器人进群后不会说话。你私聊哪个机器人，答话的都是你自己的 Alex：记得你的事，口气和规矩照它那份 profile。"
+msgstr "机器人进群后不会说话。你私聊哪个机器人，答话的都是你自己的 Alex：记得你的事，口气和规矩照它那份 profile。"
 
 #: src/pages/ProfilesPage.tsx
 msgid "机器人连不上"
@@ -7203,6 +7219,10 @@ msgstr "独立事项"
 msgid "独立把关"
 msgstr "独立把关"
 
+#: src/pages/ProfileBot.tsx
+msgid "现在就能私聊它。它记得你的事，也能替你做事，说「停下」就停。"
+msgstr "现在就能私聊它。它记得你的事，也能替你做事，说「停下」就停。"
+
 #: src/pages/OverviewPage.tsx
 msgid "现在的进度"
 msgstr "现在的进度"
@@ -7950,16 +7970,8 @@ msgid "群里 @ 它时带上最近几条消息"
 msgstr "群里 @ 它时带上最近几条消息"
 
 #: src/pages/ProfileEditor.tsx
-msgid "群里答疑开了才管用，有人问、没人理的时候它接。"
-msgstr "群里答疑开了才管用，有人问、没人理的时候它接。"
-
-#: src/pages/ProfileEditor.tsx
-msgid "群里答疑开了才管用。关着的时候，它不说代码、文件名和内部实现。"
-msgstr "群里答疑开了才管用。关着的时候，它不说代码、文件名和内部实现。"
-
-#: src/pages/ProfileEditor.tsx
-msgid "群里答疑开了才管用。可以不选，由 Alex 自己挑；选了就只用选中的。"
-msgstr "群里答疑开了才管用。可以不选，由 Alex 自己挑；选了就只用选中的。"
+msgid "群里答疑开了以后，它照这两栏判断该不该回答。"
+msgstr "群里答疑开了以后，它照这两栏判断该不该回答。"
 
 #: src/pages/ProfilesPage.tsx
 msgid "群里答疑还没开。"

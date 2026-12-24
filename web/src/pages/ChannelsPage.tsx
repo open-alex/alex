@@ -32,6 +32,7 @@ import { Spinner } from "@/components/affect/spinner-clean";
 import { TextField } from "@/components/affect/text-field-clean";
 import { ChannelLogo } from "@/components/brand/ProductLogo";
 import { FeishuGroups, OwnerMissing, maskSecretId } from "./FeishuAccess";
+import { useProfiles } from "./ProfilesPage";
 
 type ChannelsView = "auto" | "empty" | "qr-form" | "qr-wait" | "qr-done" | "qr-expired" | "manual" | "connected";
 
@@ -69,6 +70,7 @@ export function ChannelsPage() {
   const statusQ = useQuery({ queryKey: ["feishu", "status"], queryFn: api.feishuStatus, refetchInterval: 5000 });
   const configQ = useQuery({ queryKey: ["feishu", "config"], queryFn: api.feishuConfig });
   const tiersQ = useQuery({ queryKey: ["tiers"], queryFn: api.tiers });
+  const moreBots = useProfiles().data?.some((p) => p.enabled && p.bot);
 
   const status = statusQ.data;
   const savedCfg = configQ.data;
@@ -1111,6 +1113,7 @@ export function ChannelsPage() {
                       </div>
                     </div>
                     <span className="text-[11.5px] text-[var(--ink-3)]">{t`「发送测试消息」会私聊你一张卡片。`}</span>
+                    {moreBots && <span className="text-[11.5px] text-[var(--ink-3)]">{t`停止监听或解绑以后，所有 profile 的机器人也一起断开。`}</span>}
                   </div>
                 </CardContent>
               </Card>

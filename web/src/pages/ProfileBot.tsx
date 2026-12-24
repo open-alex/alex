@@ -122,7 +122,7 @@ export function ProfileBot({ profile }: { profile: ProfileInfo }) {
             />
             {bot.problem && <p role="alert" className={bot.state === "failed" ? alarm : quiet}>{t`连不上飞书：${bot.problem}`}</p>}
             {bot.state === "waiting" && <p className={quiet}>{t`「渠道」页的主机器人没有连着。它连上以后，这个会跟着连上。`}</p>}
-            {bot.state === "connected" && <p className={quiet}>{t`你私聊它，它会照这份 profile 的说话方式回答，但还不认识你。`}</p>}
+            {bot.state === "connected" && <p className={quiet}>{t`现在就能私聊它。它记得你的事，也能替你做事，说「停下」就停。`}</p>}
             <div className="flex flex-wrap items-center gap-2">
               {bot.state === "failed" && <Button size="sm" loading={enable.isPending} onClick={() => enable.mutate(true)}>{t`重新连接`}</Button>}
               <Button size="sm" variant="secondary" onClick={() => setReplacing(true)}>{t`换一个机器人`}</Button>

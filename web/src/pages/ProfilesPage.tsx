@@ -1,8 +1,9 @@
 import { language } from "@/i18n";
 import { t } from "@lingui/core/macro";
+import { Trans } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { Bot, ChevronRight, Plus } from "lucide-react";
-import { useLocation } from "wouter";
+import { Link, useLocation } from "wouter";
 import { profilesApi, type ProfileInfo, type ProfileItem } from "@/api/profiles";
 import { Badge, type BadgeTone } from "@/components/affect/badge-clean";
 import { Button } from "@/components/affect/button-clean";
@@ -36,7 +37,7 @@ export function GroupsNotOpen() {
   return (
     <p className="m-0 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-2.5 text-[12.5px] leading-relaxed text-[var(--ink-2)]">
       <strong className="font-semibold text-[var(--ink)]">{t`群里答疑还没开。`}</strong>
-      {t`机器人进群后不会说话。现在私聊它，只有说话方式起作用，其他各项先存着。`}
+      {t`机器人进群后不会说话。你私聊哪个机器人，答话的都是你自己的 Alex：记得你的事，口气和规矩照它那份 profile。`}
     </p>
   );
 }
@@ -96,6 +97,9 @@ export function ProfilesPage() {
               ))}
             </ul>
           )}
+          <p className="m-0 text-[12px] leading-relaxed text-[var(--ink-3)]">
+            <Trans>你自己的 Alex 不在这里：称呼和沟通偏好在<Link href="/settings">设置</Link>里写，它的飞书机器人在<Link href="/channels">渠道</Link>里连。</Trans>
+          </p>
         </div>
       </div>
     </div>
