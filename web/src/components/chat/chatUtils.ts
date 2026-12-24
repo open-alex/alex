@@ -104,35 +104,45 @@ export function formatDurationMs(ms?: number): string {
 }
 
 /**
- * What the owner was asked about these steps, and what came of it. A request
- * does not name its step. It was open while the request stood, and is the one
- * with the same command, or else the first to end once that was settled.
+ * What the owner was asked about these steps, and what came of it. A step was open
+ * while the request stood. Of several that were the same, it is the first to end
+ * once that was settled.
  */
 export function withDecisions(runs: ToolRunSummary[], approvals: ApprovalInfo[]): ToolRunSummary[] {
   const steps = runs.map((r) => ({ ...r }));
   for (const a of approvals) {
     const asked = Date.parse(a.CreatedAt), settled = Date.parse(a.ResolvedAt ?? "") || Date.now();
     const ended = (r: ToolRunSummary) => Date.parse(r.completed_at ?? "") || Number.MAX_VALUE;
-    const command = askedCommand(a.Payload);
-    const named = (r: ToolRunSummary) => Number(!!r.target && command.startsWith(r.target.slice(0, 80)));
+    const isAbout = askedAbout(a.Payload);
     const [step] = steps
-      .filter((r) => (r.session_id ?? a.SessionID) === a.SessionID && r.kind !== "thinking" && Date.parse(r.started_at ?? "") <= asked && ended(r) >= settled)
-      .sort((x, y) => named(y) - named(x) || ended(x) - ended(y));
+      .filter((r) => (r.session_id ?? a.SessionID) === a.SessionID && isAbout(r) && Date.parse(r.started_at ?? "") <= asked && ended(r) >= settled)
+      .sort((x, y) => ended(x) - ended(y));
     if (!step) continue;
     step.waited = [...(step.waited ?? []), [asked, settled]];
     if (a.Status === "pending") step.status = "asking";
-    else if (a.Status !== "approved") step.status = a.Resolver === "stopped" ? "interrupted" : "denied";
+    else if (a.Status === "denied") step.status = "denied";
+    // Void is not a no: nobody answered in time, the turn ended, or the device never took the yes.
+    else if (a.Status !== "approved" && step.status !== "ok") step.status = "interrupted";
   }
   return steps;
 }
 
-function askedCommand(payload: string): string {
+/** Codex names the step it asks about. Claude says the tool and what goes into it, and a step shows the start of that. */
+function askedAbout(payload: string): (r: ToolRunSummary) => boolean {
+  type Asked = { itemId?: string; tool?: string; args?: Record<string, unknown> } & Record<string, unknown>;
+  let body: Asked;
   try {
-    const body = JSON.parse(payload) as { command?: unknown; args?: { command?: unknown } };
-    return String(body.command ?? body.args?.command ?? "");
+    body = JSON.parse(payload) as Asked;
   } catch {
-    return "";
+    return () => false;
   }
+  const into = body.args ?? body;
+  const target = ["command", "file_path", "path", "pattern", "query", "url"].map((k) => into[k]).find((v) => v && typeof v === "string") ?? "";
+  return (r) => {
+    if (body.itemId) return r.id === body.itemId;
+    const [shown, cut] = (r.target ?? "").split("\n...[clipped]");
+    return (!body.tool || r.tool === body.tool) && (cut === undefined ? target === shown : String(target).startsWith(shown));
+  };
 }
 
 /** How long steps stood waiting for the owner. What stood at the same time counts once. */

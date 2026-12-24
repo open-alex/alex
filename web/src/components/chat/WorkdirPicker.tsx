@@ -8,10 +8,13 @@ import { TextField } from "@/components/affect/text-field-clean";
 
 interface Props {
   cwd: string;
-  onCwdChange: (next: string) => void;
+  /** device is where the directory is, if it was picked from the list. */
+  onCwdChange: (next: string, device?: string) => void;
   writeIntent: boolean;
   onWriteIntentChange: (next: boolean) => void;
+  /** Where it is done. A conversation stays there, a new one can still be started elsewhere. */
   nodeName?: string;
+  settled?: boolean;
   worktreeBranch?: string;
   disabled?: boolean;
   popoverSide?: "top" | "bottom";
@@ -23,16 +26,16 @@ function Choice({ dir, device, selected, onPick }: { dir: string; device?: strin
   return (
     <button
       type="button"
-      title={dir}
+      title={dir === "." ? undefined : dir}
       onClick={onPick}
       className={`flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-[12px] transition-colors pointer-coarse:py-2.5 ${
         selected ? "bg-[var(--fill-strong)] font-medium text-[var(--ink)]" : "text-[var(--ink-2)] hover:bg-[var(--fill)]"
       }`}
     >
       <Folder className="size-3 shrink-0 text-[var(--ink-3)]" strokeWidth={1.75} />
-      <span className="shrink-0">{dir.split("/").at(-1) || dir}</span>
+      <span className="shrink-0">{dir === "." ? t`默认目录` : dir.split("/").at(-1) || dir}</span>
       <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-[var(--ink-3)] [direction:rtl]">
-        <bdi>{dir}</bdi>
+        {dir !== "." && <bdi>{dir}</bdi>}
       </span>
       {device && <span className="shrink-0 text-[11px] text-[var(--ink-3)]">{device}</span>}
       {selected && <Check className="size-3.5 shrink-0" strokeWidth={1.75} />}
@@ -46,6 +49,7 @@ export function WorkdirPicker({
   writeIntent,
   onWriteIntentChange,
   nodeName,
+  settled = false,
   worktreeBranch,
   disabled = false,
   popoverSide = "top",
@@ -53,7 +57,9 @@ export function WorkdirPicker({
   onOpenChange,
 }: Props) {
   const [open, setOpen] = useState(false);
-  const [customInput, setCustomInput] = useState(cwd);
+  // "." is what a conversation without a directory of its own is stored with.
+  const path = cwd === "." ? "" : cwd;
+  const [customInput, setCustomInput] = useState(path);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
 
   const setPopOpen = (next: boolean) => {
@@ -66,11 +72,12 @@ export function WorkdirPicker({
   const dirs = [
     ...threads.map(({ latest_session: s }) => ({ from: "used", dir: s?.cwd ?? "", device: s?.node_name ?? "" })),
     ...(map?.Groups ?? []).flatMap((g) => (g.Locations ?? []).map((l) => ({ from: "known", dir: l.Path, device: l.Name }))),
-  ].filter((d, i, all) => d.dir && d.dir !== "." && (!nodeName || d.device === nodeName) && all.findIndex((o) => o.dir === d.dir && o.device === d.device) === i);
+  ].filter((d, i, all) => d.dir && d.dir !== "." && (!settled || d.device === nodeName) && all.findIndex((o) => o.dir === d.dir && o.device === d.device) === i);
   const devices = new Set(dirs.map((d) => d.device)).size;
   // What is typed narrows the list down, too.
-  const typed = customInput === cwd ? "" : customInput.trim().toLowerCase();
+  const typed = customInput === path ? "" : customInput.trim().toLowerCase();
   const found = dirs.filter((d) => d.dir.toLowerCase().includes(typed));
+  const isPicked = (d: { dir: string; device: string }) => d.dir === cwd && (devices === 1 || d.device === nodeName);
   const friendlyCwd = cwd === "." ? t`默认目录` : cwd;
   const displayLabel = friendlyCwd
     ? nodeName && nodeName !== "local"
@@ -80,7 +87,7 @@ export function WorkdirPicker({
 
   const applyCustom = () => {
     const next = customInput.trim();
-    onCwdChange(next);
+    if (next !== path) onCwdChange(next);
     setPopOpen(false);
   };
 
@@ -91,7 +98,7 @@ export function WorkdirPicker({
         type="button"
         disabled={disabled}
         onClick={() => {
-          setCustomInput(cwd);
+          setCustomInput(path);
           setPopOpen(!open);
         }}
         data-workdir-trigger="true"
@@ -144,7 +151,7 @@ export function WorkdirPicker({
           <TextField
             value={customInput}
             onChange={(e) => setCustomInput(e.target.value)}
-            placeholder={t`输入绝对或 ~/ 路径，回车确认…`}
+            placeholder={cwd === "." ? friendlyCwd : t`输入绝对或 ~/ 路径，回车确认…`}
             aria-label={t`自定义 Workdir 路径`}
             onKeyDown={(e) => {
               if (e.key === "Enter") {
@@ -174,16 +181,16 @@ export function WorkdirPicker({
               {!cwd && <Check className="size-3.5 shrink-0" strokeWidth={1.75} />}
             </button>
 
-            {cwd && !dirs.some((d) => d.dir === cwd) && <Choice dir={cwd} selected onPick={() => setPopOpen(false)} />}
+            {cwd && !dirs.some(isPicked) && <Choice dir={cwd} selected onPick={() => setPopOpen(false)} />}
             {([["used", t`最近用过`], ["known", t`已知仓库`]] as const).map(([from, title]) => {
               const list = found.filter((d) => d.from === from).slice(0, from === "used" ? 5 : 40);
               return list.length > 0 && (
                 <div key={from} role="group" aria-label={title}>
                   <div className="px-2 pt-2 pb-1 text-[11px] text-[var(--ink-3)]">{title}</div>
                   {list.map((d) => (
-                    <Choice key={d.device + d.dir} {...d} device={devices > 1 ? d.device : ""} selected={d.dir === cwd}
+                    <Choice key={d.device + d.dir} {...d} device={devices > 1 ? d.device : ""} selected={isPicked(d)}
                       onPick={() => {
-                        onCwdChange(d.dir);
+                        onCwdChange(d.dir, d.device);
                         setPopOpen(false);
                       }}
                     />

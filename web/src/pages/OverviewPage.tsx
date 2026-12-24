@@ -1,5 +1,4 @@
 import { t } from "@lingui/core/macro";
-import { Trans } from "@lingui/react/macro";
 import { missionDisplay, useWorkStatus } from "@/lib/workStatus";
 import { threadActivity, type Activity } from "@/components/chat/threadActivity";
 import { ProgressStrip } from "./ProgressPage";
@@ -15,7 +14,6 @@ import { Button } from "@/components/affect/button-clean";
 import { Card, CardContent, CardHeader } from "@/components/affect/card-clean";
 import { EmptyState } from "@/components/affect/empty-state-clean";
 import { IconButton } from "@/components/affect/icon-button-clean";
-import { Spinner } from "@/components/affect/spinner-clean";
 import { TextArea } from "@/components/affect/text-area-clean";
 import { BypassRiskBanner, PermissionModePicker } from "@/components/chat/PermissionModePicker";
 import { ApprovalContent, ApprovalFlags, approvalDeadline } from "@/components/approvals/ApprovalContent";
@@ -25,7 +23,7 @@ import { BudgetNotice } from "@/components/BudgetNotice";
 import { Reading } from "@/components/Unread";
 import { RouteQuestions } from "@/components/RouteQuestions";
 import { routedBy } from "@/lib/routes";
-import { SendHint, sendDraft, sendOnEnter, tierToSend, useTextDraft } from "@/lib/composer";
+import { deviceBack, Going, SendHint, sendDraft, sendOnEnter, takeBack, TakenBack, tierToSend, useTextDraft } from "@/lib/composer";
 import { useFailure } from "@/lib/useFailure";
 import { NodeState } from "@/components/nodes/NodeVersion";
 import { EMPTY_OVERRIDE, hasComposerOverride, TierComposerBar, type ComposerOverride } from "@/components/TierComposerBar";
@@ -61,7 +59,7 @@ export function OverviewPage() {
   const [override, setOverride] = useState<ComposerOverride>(EMPTY_OVERRIDE);
   const [permissionMode, setPermissionMode] = useState<PermissionMode>("default");
   const [bypassDismissed, setBypassDismissed] = useState(false);
-  const [lastRoute, setLastRoute] = useState<{ res: SendChatResult; said: string } | null>(null);
+  const [lastRoute, setLastRoute] = useState<{ res: Partial<SendChatResult>; said: string } | null>(null);
   const [sendErr, setSendErr] = useFailure();
   const replyRef = useRef<HTMLDivElement>(null);
 
@@ -120,7 +118,13 @@ export function OverviewPage() {
         effort: overridden && override.effort ? override.effort : undefined,
         permission_mode: permissionMode,
       };
-      return sendDraft("home", [], async (external_msg_id) => (autoRoute ? api.intakeSend : api.sendChat)({ ...payload, tier: await tier, external_msg_id }), tier);
+      return sendDraft("home", [], async (external_msg_id) => (autoRoute ? api.intakeSend : api.sendChat)({ ...payload, tier: await tier, external_msg_id }), ({ thread_id }) => {
+        // 断开后又写的接在拿回来的那句下面，要留着。
+        setPrompt((current) => (current === prompt ? "" : current.startsWith(prompt + "\n") ? current.slice(prompt.length + 1) : current));
+        setSendErr(null);
+        setLastRoute(thread_id ? { res: { thread_id, status_text: t`刚才断开了一会儿，这句已经送到。` }, said: prompt } : null);
+        void qc.invalidateQueries();
+      }, Promise.all([tier, deviceBack(qc, "home")]));
     },
     onSuccess: (res, _, sent) => {
       setPrompt((current) => (current === sent ? "" : current));
@@ -133,7 +137,7 @@ export function OverviewPage() {
       follow(res);
     },
     onError: (e: Error, _, sent) => {
-      setSendErr(e);
+      setSendErr(e instanceof TakenBack ? null : e);
       if (sent) setPrompt((current) => (current === sent ? sent : [sent, current].filter(Boolean).join("\n")));
     },
   });
@@ -152,7 +156,7 @@ export function OverviewPage() {
   // 发出去还没着落的那句。它已经不在输入框里了，没发成才回去。
   const [going] = useMutationState({ filters: { ...SENDING, status: "pending" }, select: (m) => m.state.context as string });
   const sending = going !== undefined;
-  const canSend = !noOnlineNodes && !!prompt.trim() && !sending;
+  const canSend = !!prompt.trim() && !sending;
   // 连按两下时，第二下赶在页面重画之前，canSend 还是旧的，所以发的那一刻再查一次。
   const send = () => {
     if (canSend && !qc.isMutating(SENDING)) sendMut.mutate();
@@ -219,15 +223,17 @@ export function OverviewPage() {
           <BudgetNotice />
 
           {noOnlineNodes && (
-            <div className="flex flex-wrap items-start gap-3 rounded-xl border border-[var(--danger)]/35 bg-[var(--danger-soft)] px-4 py-3 text-[13px]">
-              <ServerOff className="mt-0.5 size-4 shrink-0 text-[var(--danger-fg)]" strokeWidth={1.75} />
+            <div data-no-device className="flex flex-wrap items-start gap-3 rounded-xl border border-[var(--border-strong)] bg-[var(--card)] px-4 py-3 text-[13px]">
+              <ServerOff className="mt-0.5 size-4 shrink-0 text-[var(--ink-3)]" strokeWidth={1.75} />
               <div className="min-w-0 flex-1">
-                <div className="font-semibold text-[var(--danger-fg)]">{t`当前没有在线设备，暂时无法派发任务`}</div>
-                <div className="mt-0.5 text-[12.5px] text-[var(--ink-2)]"><Trans>
-                  请使用默认启用本地设备的 <code className="rounded bg-[var(--sunken)] px-1 py-0.5 font-mono text-[11.5px]">alex hub serve</code>，或在远端机器运行配对命令。
-                </Trans></div>
+                <div className="font-semibold">
+                  {!st.nodes_total ? t`还没有接入设备` : st.nodes_total === 1 ? t`设备 ${nodes[0]?.Name ?? ""} 断开了，正在等它回来` : t`设备都断开了，正在等它们回来`}
+                </div>
+                <div className="mt-0.5 text-[12.5px] text-[var(--ink-2)]">
+                  {st.nodes_total ? t`话照样可以写。现在发的先留在这一页，有设备连上就交给它。` : t`活是在设备上做的，先到设备页接入一台。`}
+                </div>
               </div>
-              <Link href="/nodes" className="shrink-0 text-[12px] font-medium text-[var(--danger-fg)] no-underline hover:underline">{t`查看设备`}</Link>
+              <Link href="/nodes" className="shrink-0 text-[12px] font-medium text-[var(--working-fg)] no-underline hover:underline">{t`查看设备`}</Link>
             </div>
           )}
 
@@ -498,13 +504,7 @@ export function OverviewPage() {
               onDismiss={() => setBypassDismissed(true)}
             />
           )}
-          {going && (
-            <div role="status" data-sending className="alex-fade-in flex min-w-0 items-center gap-2 px-1 text-[12.5px] text-[var(--ink-2)]">
-              <Spinner size={12} />
-              <span className="shrink-0">{autoRoute ? t`在想这句放哪儿` : t`正在交出去`}</span>
-              <span className="min-w-0 truncate text-[var(--ink-3)]">「{going}」</span>
-            </div>
-          )}
+          {going && <Going words={going} waiting={noOnlineNodes} doing={autoRoute ? t`在想这句放哪儿` : t`正在交出去`} onTakeBack={() => takeBack("home")} />}
           <div
             className={`rounded-xl border bg-[var(--card)] p-2.5 max-md:p-2 ${
               permissionMode === "bypass"
@@ -515,10 +515,9 @@ export function OverviewPage() {
           <TextArea
             value={prompt === going ? "" : prompt}
             onChange={(e) => setPrompt(e.target.value)}
-            disabled={noOnlineNodes}
             placeholder={
               noOnlineNodes
-                ? t`请先上线至少一个设备后再派发任务…`
+                ? t`设备没连上，话照样写，连上就发…`
                 : autoRoute
                   ? t`直接问进度、追问运行中任务，或派发新任务…`
                   : t`问 Alex，或直接派发新任务…`
@@ -549,7 +548,6 @@ export function OverviewPage() {
               <PermissionModePicker
                 value={permissionMode}
                 onChange={handlePermissionChange}
-                disabled={noOnlineNodes}
                 popoverSide="top"
               />
               <TierComposerBar
@@ -559,7 +557,6 @@ export function OverviewPage() {
                 onTierChange={setSelectedTierId}
                 override={override}
                 onOverrideChange={setOverride}
-                disabled={noOnlineNodes}
                 popoverSide="top"
               />
             </div>

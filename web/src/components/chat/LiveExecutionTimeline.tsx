@@ -530,7 +530,7 @@ function ActionGroup({ group, active, held, expanded, onToggle, onOpenDiff }: Om
           type="button"
           aria-expanded={open}
           onClick={() => onToggle(id)}
-          className="group/trace -ml-1.5 inline-flex min-h-7 max-w-full items-center gap-2 self-start rounded-md px-1.5 text-left text-[13px] text-[var(--ink-3)] transition-colors hover:bg-[var(--fill)] hover:text-[var(--ink-2)]"
+          className="group/trace -ml-1.5 inline-flex min-h-7 max-w-full flex-wrap items-center gap-x-2 self-start rounded-md px-1.5 text-left text-[13px] text-[var(--ink-3)] transition-colors hover:bg-[var(--fill)] hover:text-[var(--ink-2)]"
         >
           {running ? <Spinner size={14} /> : <Icon className="size-3.5 shrink-0" strokeWidth={1.75} />}
           <span className="tabular-nums">{running ? t`正在执行` : done ? t`执行了` : ""} {done || steps.length} {commands ? t`条命令` : t`次操作`}</span>
