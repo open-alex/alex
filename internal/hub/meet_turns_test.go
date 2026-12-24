@@ -5,6 +5,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
@@ -140,6 +141,39 @@ func TestEverySentenceOfTheMeetingComesWithWhatItIsFor(t *testing.T) {
 }
 
 func TestTheGreetingMakesRoomForWork(t *testing.T) {
+	// The page asks again whenever it hears of a change, so looking is not one.
+	t.Run("looking changes nothing", func(t *testing.T) {
+		f := newMeeting(t)
+		f.look()
+		ch, stop := f.h.bus.Subscribe()
+		defer stop()
+		f.look()
+		f.say("", "帮我整理下载目录", map[string]any{"node": "desk", "harness": "codex"})
+		f.look()
+		f.look()
+		n := 0
+		for {
+			select {
+			case ev := <-ch:
+				if ev.Type == "meet.updated" {
+					n++
+				}
+				continue
+			case <-time.After(300 * time.Millisecond):
+			}
+			break
+		}
+		if n != 1 {
+			t.Fatalf("told of %d changes, one was made", n)
+		}
+		if _, err := changeMeeting(t.Context(), f.h, func(m *meeting) error { *m = meeting{}; return nil }); err != nil {
+			t.Fatal(err)
+		}
+		<-ch
+		if m := f.look(); m.State != "" || len(ch) != 0 { // somebody who was here before all this
+			t.Fatalf("%+v, %d changes", m, len(ch))
+		}
+	})
 	t.Run("he begins with something else", func(t *testing.T) {
 		f := newMeeting(t)
 		if m := f.look(); m.State != meetOffered {

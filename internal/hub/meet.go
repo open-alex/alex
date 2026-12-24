@@ -130,7 +130,7 @@ func (h *Hub) meetHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	m, err := meetingNow(ctx, h)
 	if r.Method == http.MethodGet && err == nil && (m.State == "" || m.State == meetOffered) {
-		m, err = offerMeeting(ctx, h)
+		m, err = offerMeeting(ctx, h, m)
 	}
 	if r.Method == http.MethodPost && err == nil {
 		var q meetRequest
@@ -161,17 +161,17 @@ func (h *Hub) meetHandler(w http.ResponseWriter, r *http.Request) {
 
 // offerMeeting greets somebody who is here for the first time, and nobody else.
 // Whoever goes to work without an answer has given one.
-func offerMeeting(ctx context.Context, h *Hub) (meeting, error) {
+func offerMeeting(ctx context.Context, h *Hub, now meeting) (meeting, error) {
 	p, err := h.readSettings()
 	if err != nil {
-		return meeting{}, err
+		return now, err
 	}
 	var used bool
 	err = h.store.Reader().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM messages WHERE sender_type='user' AND sender_id<>'trigger')`).Scan(&used)
-	if err != nil {
-		return meeting{}, err
-	}
 	used = used || p.Revision != "new"
+	if err != nil || used == (now.State == "") {
+		return now, err // as it should be
+	}
 	return changeMeeting(ctx, h, func(m *meeting) error {
 		if m.State == "" && !used {
 			m.State = meetOffered
