@@ -111,7 +111,9 @@ export function useChatStream(thread: string | undefined, detail: Detail | undef
       if (session) {
         if (stream.session && stream.session !== session) letGo();
         stream.session = session;
-        const kind = type === "session.activity" ? String(p.activity_kind ?? "") : "";
+        let kind = type === "session.activity" ? String(p.activity_kind ?? "") : "";
+        // No more tries to tell of: the model is heard, though it may only think for now.
+        if (kind === "retry" && !p.text) kind = "thinking";
         if (kind !== "retry") stream.heard = Date.now();
         stream.kind = kind;
       }

@@ -41,8 +41,9 @@ func TestStopFollowsTheConversationToItsDevice(t *testing.T) {
 	if err != nil || last.ID != long.SessionID {
 		t.Errorf("a new session took over: %+v, want %s (%v)", last, long.SessionID, err)
 	}
+	// The stop may get there before the executor has begun, and says so then.
 	msgs, err := sb.Store.ListMessages(sb.Ctx, first.ThreadID, 20)
-	if err != nil || len(msgs) != 7 || !strings.HasPrefix(msgs[3].Content, "已换新会话，原因是换了设备。") || msgs[4].Content != "已停止。" || !strings.Contains(msgs[6].Content, "换个做法") {
+	if err != nil || len(msgs) != 7 || !strings.HasPrefix(msgs[3].Content, "已换新会话，原因是换了设备。") || !strings.HasPrefix(msgs[4].Content, "已停止") || !strings.Contains(msgs[6].Content, "换个做法") {
 		t.Fatalf("%+v %v", msgs, err)
 	}
 }
