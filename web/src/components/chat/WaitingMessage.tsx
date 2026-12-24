@@ -13,7 +13,7 @@ export function WordsButton({ children, disabled, onClick }: { children: ReactNo
 }
 
 /** 还没交给执行器的一句话：正在等，或者没有送到。交出去以后就是一条普通消息。 */
-export function WaitingMessage({ words, children }: { words: WaitingWords; children: ReactNode }) {
+export function WaitingMessage({ words, onDropped, children }: { words: WaitingWords; onDropped: () => void; children: ReactNode }) {
   const qc = useQueryClient();
   const change = useMutation({
     mutationFn: (act: (id: string) => Promise<unknown>) => act(words.id),
@@ -29,7 +29,7 @@ export function WaitingMessage({ words, children }: { words: WaitingWords; child
           <WordsButton disabled={change.isPending} onClick={() => change.mutate(api.resendWords)}>{t`重发`}</WordsButton>
         )}
         {words.status !== "sending" && (
-          <WordsButton disabled={change.isPending} onClick={() => change.mutate(api.dropWords)}>{t`删除`}</WordsButton>
+          <WordsButton disabled={change.isPending} onClick={() => change.mutate((id) => api.dropWords(id).then(onDropped))}>{t`删除`}</WordsButton>
         )}
       </div>
       {change.isError && <p role="alert" className="m-0 text-[12px] text-[var(--danger-fg)]">{change.error.message}</p>}

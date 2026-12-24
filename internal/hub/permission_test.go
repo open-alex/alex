@@ -422,7 +422,7 @@ func TestFullAccessStopsWhereReadingIsAllThereIs(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err = h.store.LinkMissionReply(t.Context(), m.ID, item.ID, "ses", msg.ID); err != nil {
+			if err = h.store.LinkMissionReply(t.Context(), m.ID, item.ID, "ses", msg.ID, msg.Content); err != nil {
 				t.Fatal(err)
 			}
 			if _, _, err = h.store.SettleMissionRun(t.Context(), m.ID, item.ID, "done", "", 3); err != nil {
@@ -469,8 +469,14 @@ func TestFullAccessStopsWhereReadingIsAllThereIs(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			h, cmds := ownerSite(t)
 			settle(t, h, "bypass")
-			th, cmd, _ := waits(t, h, cmds, "两分钟后告诉我跑完没有", map[string]any{"until": "time", "seconds": 120, "then": "看构建跑完没有", "answer_only": true})
+			id := speak(t, h, "/api/v1/intake/send", map[string]string{"prompt": "盯着构建，两分钟后告诉我跑完没有"}, viaLocal).ThreadID
+			cmd := nextDispatch(t, cmds)
+			asks(t, h, cmd, map[string]any{"action": "goal", "goal": "构建通过"}) // more than a reminder, so it is not over once that is said
 			finishReply(t, h, cmd)
+			th := mustThread(t, h, id)
+			if w := webCall(t, h, "POST", "/api/v1/missions/"+string(th.MissionID)+"/wait", map[string]any{"kind": "time", "at": h.now().Add(2 * time.Minute), "thread_id": th.ID, "instruction": "看构建跑完没有", "answer_only": true}, nil); w.Code != 200 {
+				t.Fatalf("%d %s", w.Code, w.Body)
+			}
 			if err := h.store.SetSystemState(t.Context(), tierKey(th.ID), kept); err != nil {
 				t.Fatal(err)
 			}

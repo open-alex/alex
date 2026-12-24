@@ -221,7 +221,7 @@ test.describe("换执行器", () => {
   test("有一步不知道做没做成，就不换，写明是哪一步", async ({ page, request }) => {
     expect((await request.put("/api/v1/tiers/workhorse", { data: { candidates, is_default: true } })).ok()).toBeTruthy();
     await page.reload();
-    await send(page, "把改动推上去 [FAKE:HALF] " + usedUp);
+    await send(page, "把改动推上去 [FAKE:UNTOLD] " + usedUp);
     await expect(page.locator("[data-system-notice]")).toContainText(/没有自动换执行器：停下的时候「.*git push origin main.*」还没有结果，不知道做没做成/);
     await expect(page.locator("[data-stopped]")).toContainText("等额度恢复后说「继续」");
     const step = page.locator("[data-trace-disclosure]");

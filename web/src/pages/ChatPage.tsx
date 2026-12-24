@@ -3,7 +3,7 @@ import { useWorkStatus } from "@/lib/workStatus";
 import { threadActivity } from "@/components/chat/threadActivity";
 import {ThreadProgress} from "./ProgressPage";
 import { ThreadMission } from "@/components/MissionActions";
-import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useMutationState, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
   AlertCircle,
@@ -15,7 +15,6 @@ import {
   ChevronUp,
   Copy,
   FileDiff,
-  Info,
   Maximize2,
   Menu,
   MessagesSquare,
@@ -39,13 +38,16 @@ import {
   useState,
   type ClipboardEvent,
   type DragEvent,
+  type SetStateAction,
 } from "react";
-import { SendHint, sendDraft, sendOnEnter, useTextDraft } from "@/lib/composer";
+import { deviceBack, Going, SendHint, sendDraft, sendOnEnter, takeBack, TakenBack, tierToSend, useTextDraft } from "@/lib/composer";
 import { useDraftById } from "@/lib/useDraftById";
+import { useFailure } from "@/lib/useFailure";
 import { useLocation, useParams, useSearch } from "wouter";
 import { useHistoryState } from "wouter/use-browser-location";
 import {
   api,
+  type MessageAttachment,
   type MessageInfo,
   type PermissionMode,
   type ToolRunSummary,
@@ -63,11 +65,12 @@ import {
   harnessShortFromSender,
   placeLooseRuns,
   sanitizeDisplayText,
+  withDecisions,
 } from "@/components/chat/chatUtils";
 import { TurnTimeline } from "@/components/chat/LiveExecutionTimeline";
 import { MoveMessage } from "@/components/chat/MoveMessage";
 import { StoppedNotice } from "@/components/chat/StoppedNotice";
-import { WaitingMessage } from "@/components/chat/WaitingMessage";
+import { WaitingMessage, WordsButton } from "@/components/chat/WaitingMessage";
 import { FoldedText } from "@/components/chat/FoldedText";
 import { scrollToMessage } from "@/components/chat/scrollToMessage";
 import { useChatStream } from "@/components/chat/useChatStream";
@@ -84,6 +87,7 @@ import { BypassRiskBanner, PermissionModePicker } from "@/components/chat/Permis
 import { ThreadListRail } from "@/components/chat/ThreadListRail";
 import { ApprovalContent, ApprovalFlags, approvalDeadline, rawRequest } from "@/components/approvals/ApprovalContent";
 import { WorkdirPicker } from "@/components/chat/WorkdirPicker";
+import { BrokenOff } from "@/components/chat/BrokenOff";
 import { WorktreeDrawer, type PaneTab } from "@/components/chat/WorktreeDrawer";
 import { formatTokens, tiersIn, whoRuns } from "@/components/models/modelUtils";
 import {
@@ -130,7 +134,7 @@ function UserMessageBubble({ content, jumpedTo }: { content: string; jumpedTo: b
   );
 }
 
-function AssistantCopyButton({ text }: { text: string }) {
+function AssistantCopyButton({ text, label = t`复制回复内容` }: { text: string; label?: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <button
@@ -141,7 +145,7 @@ function AssistantCopyButton({ text }: { text: string }) {
           window.setTimeout(() => setCopied(false), 1400);
         });
       }}
-      aria-label={t`复制回复内容`}
+      aria-label={label}
       className="inline-flex size-6 items-center justify-center rounded-md text-[var(--ink-3)] transition-colors hover:bg-[var(--fill)] hover:text-[var(--ink)]"
     >
       {copied ? (
@@ -154,6 +158,18 @@ function AssistantCopyButton({ text }: { text: string }) {
 }
 
 const SENDING = { mutationKey: ["send", "chat"] };
+interface Sending {
+  id: string;
+  at: string;
+  words: string;
+  files: PendingAttachment[];
+  /** What was picked with these words, if anything was. */
+  tier: PermissionMode | null;
+  /** 发的时候一台设备都没连上，也没有哪一轮在做。有一轮在做时，总台会替本人把话留着。 */
+  held: boolean;
+  setDraft: (next: SetStateAction<string>) => void;
+  setPendingFiles: (next: SetStateAction<PendingAttachment[]>) => void;
+}
 
 export function ChatPage() {
   const { threadId } = useParams<{ threadId?: string }>();
@@ -170,7 +186,6 @@ export function ChatPage() {
   const [composerExpanded, setComposerExpanded] = useState(false);
   const [bypassDismissed, setBypassDismissed] = useState(false);
   const [mobileRailOpen, setMobileRailOpen] = useState(false);
-  const [expandedTrunc, setExpandedTrunc] = useState<Record<string, boolean>>({});
   const draftId = threadId ?? "new";
   const [draft, setDraft] = useTextDraft(draftId);
   const [selectedTierId, setSelectedTierId] = useState("");
@@ -178,12 +193,12 @@ export function ChatPage() {
   const [override, setOverride] = useState<ComposerOverride>(EMPTY_OVERRIDE);
   const [cwd, setCwd] = useState("");
   const [cwdDirty, setCwdDirty] = useState(false);
+  const [cwdNode, setCwdNode] = useState("");
   const [writeIntent, setWriteIntent] = useState(false);
   const [pickedPerm, setPickedPerm] = useState<PermissionMode | null>(null);
   const [popoverOpenCount, setPopoverOpenCount] = useState(0);
   const [forceNewOnDetached, setForceNewOnDetached] = useState(false);
-  const [errMsg, setErrMsg] = useState<string | null>(null);
-  const [recentDirs, setRecentDirs] = useState<string[]>([]);
+  const [errMsg, setErrMsg] = useFailure();
   const [showScrollDown, setShowScrollDown] = useState(false);
 
   // Multimedia upload state
@@ -223,7 +238,6 @@ export function ChatPage() {
   const sess = detailQ.data?.session ?? null;
   const worktree = detailQ.data?.worktree ?? null;
   const undoRefs = detailQ.data?.undo_refs ?? [];
-  const persistedToolRuns = detailQ.data?.tool_runs ?? [];
   const sessionUsage = detailQ.data?.session_usage ?? null;
 
   const diffSummaryQ = useQuery({
@@ -280,9 +294,6 @@ export function ChatPage() {
   useEffect(() => {
     if (!sess || !activeId) return;
     if (!cwdDirty) setCwd(sess.CWD || "");
-    if (sess.CWD) {
-      setRecentDirs((prev) => (prev.includes(sess.CWD) ? prev : [sess.CWD, ...prev].slice(0, 8)));
-    }
   }, [sess, activeId, cwdDirty]);
 
   const chosenPerm = statusQ.data && (statusQ.data.runtime_config?.default_permission ?? "auto");
@@ -369,16 +380,22 @@ export function ChatPage() {
     setPendingFiles(prev => prev.filter(item => item.localId !== localId));
   };
 
-  /** What a stopped turn was asked goes back to where it was typed, below what is there now. */
+  /** Words said before go back to where they were typed, below what is there now. */
+  const fillIn = (text: string, attachments?: MessageAttachment[] | null) => {
+    setDraft((typed) => [typed.trimEnd(), extractDeltaBlock(text).clean].filter(Boolean).join("\n"));
+    setPendingFiles((prev) => [...prev, ...(attachments ?? []).filter((a) => !prev.some((p) => p.assetId === a.id))
+      .map((a) => ({ localId: a.id, assetId: a.id, uploading: false, previewUrl: isSafeInlineImage(a.content_type) ? a.url : undefined,
+        file: { name: a.name, type: a.content_type, size: a.size_bytes } }))]);
+    inputRef.current?.focus();
+  };
+
+  /** All that a stopped turn was asked. */
   const putBack = (stopped: MessageInfo) => {
     const before = msgs.slice(0, msgs.indexOf(stopped)).reverse();
     const asked = before.slice(before.findIndex((m) => m.SenderType === "user"));
     const answered = asked.findIndex((m) => m.SenderType !== "user");
     const said = asked.slice(0, answered < 0 ? undefined : answered).reverse().filter((m) => !m.Recalled);
-    setDraft((typed) => [typed.trimEnd(), ...said.map((m) => m.Content)].filter(Boolean).join("\n"));
-    setPendingFiles((prev) => [...prev, ...said.flatMap((m) => m.Attachments ?? []).filter((a) => !prev.some((p) => p.assetId === a.id))
-      .map((a) => ({ localId: a.id, assetId: a.id, previewUrl: a.url, uploading: false, file: { name: a.name, type: a.content_type, size: a.size_bytes } }))]);
-    inputRef.current?.focus();
+    fillIn(said.map((m) => extractDeltaBlock(m.Content).clean).join("\n"), said.flatMap((m) => m.Attachments ?? []));
   };
 
   const handlePaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
@@ -433,7 +450,7 @@ export function ChatPage() {
       void qc.invalidateQueries({ queryKey: ["threads"] });
       void qc.invalidateQueries({ queryKey: ["status"] });
     },
-    onError: (e: Error) => setErrMsg(e.message),
+    onError: (e: Error) => setErrMsg(e),
   });
 
   const uploadedAssetIds = useMemo(
@@ -443,75 +460,73 @@ export function ChatPage() {
   const attachmentsReady = pendingFiles.every(f => !f.uploading && !f.error && f.assetId);
   const threadUnavailable = !!activeId && !detailQ.data;
 
+  const arrived = (thread: string, sent: Sending) => {
+    const reread = qc.invalidateQueries({ queryKey: ["thread", thread] });
+    void qc.invalidateQueries({ queryKey: ["threads"] });
+    void qc.invalidateQueries({ queryKey: ["status"] });
+    sent.setDraft(current => current === sent.words ? "" : current);
+    sent.files.forEach(releasePreview);
+    sent.setPendingFiles(items => items.filter(item => !sent.files.includes(item)));
+    if (window.location.pathname !== sent.at) return;
+    setErrMsg(null);
+    setForceNewOnDetached(false);
+    setOverride(EMPTY_OVERRIDE);
+    setTierDirty(false);
+    setCwdDirty(false);
+    // Not before the conversation has it, or the old one would show for a moment.
+    void reread.then(() => setPickedPerm((now) => (now === sent.tier ? null : now)));
+    if (replyID || sent.at !== `/c/${thread}`) navigate(`/c/${thread}`);
+  };
   const sendMut = useMutation({
     ...SENDING,
-    onMutate: () => ({ threadId, draft, pendingFiles, pickedPerm, setDraft, setPendingFiles }),
-    mutationFn: () => {
+    mutationFn: (sent: Sending) => {
       const overridden = hasComposerOverride(override);
-      const effectiveCwd = cwd.trim() || undefined;
-      const assetIds = uploadedAssetIds.length > 0 ? uploadedAssetIds : undefined;
-      const basePrompt = draft.trim() || (assetIds ? t`请查看附件内容并给出分析。` : "");
+      const uploaded = sent.files.map((f) => f.assetId).filter((id): id is string => Boolean(id));
+      const said = {
+        thread_id: activeId,
+        prompt: sent.words.trim() || t`请查看附件内容并给出分析。`,
+        asset_ids: uploaded.length > 0 ? uploaded : undefined,
+        cwd: cwd.trim() || undefined,
+        permission_mode: sent.tier ?? undefined,
+        write_intent: writeIntent || undefined,
+      };
+      const late = ({ thread_id }: { thread_id: string }) => arrived(thread_id, sent);
+      const device = sent.held ? deviceBack(qc, sent.id) : undefined;
 
       if (activeId && sess && !overridden && !tierDirty && !forceNewOnDetached) {
-        return sendDraft(draftId, uploadedAssetIds, (external_msg_id) => api.sendChat({
+        return sendDraft(sent.id, uploaded, (external_msg_id) => api.sendChat({
+          ...said,
           external_msg_id,
-          thread_id: activeId,
-          prompt: basePrompt,
-          asset_ids: assetIds,
           node: nodes.find((n) => n.ID === sess.NodeID)?.Name || undefined,
           harness: sess.Harness || undefined,
           model: sess.Model || "default",
           effort: sess.Effort || "default",
-          cwd: effectiveCwd,
-          permission_mode: pickedPerm ?? undefined,
-          write_intent: writeIntent || undefined,
-        }));
+        }), late, device);
       }
-      return sendDraft(draftId, uploadedAssetIds, (external_msg_id) => api.sendChat({
+      const tier = tierToSend(qc, selectedTierId);
+      return sendDraft(sent.id, uploaded, async (external_msg_id) => api.sendChat({
+        ...said,
         external_msg_id,
-        thread_id: activeId,
-        prompt: basePrompt,
-        asset_ids: assetIds,
-        tier: selectedTierId || undefined,
+        tier: await tier,
         node: overridden && override.node ? override.node : undefined,
         harness: overridden && override.harness ? override.harness : undefined,
         model: overridden && override.model ? override.model : undefined,
         effort: overridden && override.effort ? override.effort : undefined,
-        cwd: effectiveCwd,
-        permission_mode: pickedPerm ?? undefined,
-        write_intent: writeIntent || undefined,
         force_new_session: forceNewOnDetached || undefined,
-      }));
+      }), late, Promise.all([tier, device]));
     },
-    onSuccess: (res, _, sent) => {
-      const reread = qc.invalidateQueries({ queryKey: ["thread", res.thread_id] });
-      void qc.invalidateQueries({ queryKey: ["threads"] });
-      void qc.invalidateQueries({ queryKey: ["status"] });
-      if (!sent) return;
-      sent.setDraft(current => current === sent.draft ? "" : current);
-      sent.pendingFiles.forEach(releasePreview);
-      sent.setPendingFiles(items => items.filter(item => !sent.pendingFiles.includes(item)));
-      if (sent.threadId !== threadId) return;
-      setErrMsg(null);
-      setForceNewOnDetached(false);
-      setOverride(EMPTY_OVERRIDE);
-      setTierDirty(false);
-      setCwdDirty(false);
-      // Not before the conversation has it, or the old one would show for a moment.
-      void reread.then(() => setPickedPerm((now) => (now === sent.pickedPerm ? null : now)));
-      if (cwd.trim()) {
-        const saved = cwd.trim();
-        setRecentDirs((prev) => (prev.includes(saved) ? prev : [saved, ...prev].slice(0, 8)));
-      }
-      if (replyID || !threadId || threadId !== res.thread_id) navigate(`/c/${res.thread_id}`);
+    onSuccess: (res, sent) => arrived(res.thread_id, sent),
+    onError: (e: Error, sent) => {
+      setErrMsg(e instanceof TakenBack ? null : e);
+      // 等设备时输入框是空的，那会儿写的接在拿回来的这句下面。
+      if (sent.held) sent.setDraft(current => current === sent.words ? current : [sent.words, current].filter(Boolean).join("\n"));
     },
-    onError: (e: Error) => setErrMsg(e.message),
   });
 
   const interruptMut = useMutation({
     mutationFn: api.interruptThread,
     onMutate: () => setErrMsg(null),
-    onError: (e: Error, id) => id === activeId && setErrMsg(e.message),
+    onError: (e: Error, id) => id === activeId && setErrMsg(e),
     onSettled: (_res, _err, id) => qc.invalidateQueries({ queryKey: ["thread", id] }),
   });
   const canStop = ["starting", "queued", "running", "waiting_approval"].includes(
@@ -532,7 +547,7 @@ export function ChatPage() {
       void qc.invalidateQueries({ queryKey: ["approvals"] });
       void qc.invalidateQueries({ queryKey: ["status"] });
     },
-    onError: (e: Error) => setErrMsg(e.message),
+    onError: (e: Error) => setErrMsg(e),
   });
 
   const msgs = detailQ.data?.messages ?? [];
@@ -553,12 +568,16 @@ export function ChatPage() {
     });
     return ()=>cancelAnimationFrame(id);
   },[replyLoaded,replyID,jump,mainTab]);
-  const {liveDraft, liveTools, activityNote} = useChatStream(activeId, detailQ.data);
+  const {liveDraft, liveTools, activityNote} = useChatStream(activeId, detailQ.data, detailQ.dataUpdatedAt);
   // The page stops before the latest message, so what is going on now has no place at its end.
   const past = detailQ.data?.newer_messages;
   const waiting = past ? [] : (detailQ.data?.followups ?? []);
-  const aprs = past ? [] : (detailQ.data?.approvals ?? []).filter((a) => a.Status === "pending");
+  const asked = (detailQ.data?.approvals ?? []).filter((a) => a.Status === "pending");
+  const aprs = past ? [] : asked;
   const isRunning = sess?.Status === "running" || detailQ.data?.thread.Status === "running";
+  const atWork = isRunning || !!held || sess?.Status === "waiting_approval";
+  // What the owner says, and what it says to that, can come in between while a step still runs.
+  const stillGoing = (steps: ToolRunSummary[]) => atWork && steps.some((r) => r.status === "running");
   const isOrphan =
     sess?.Status === "outcome_unknown" || detailQ.data?.thread.Status === "outcome_unknown";
   const isDetached = sess?.Status === "detached_external";
@@ -575,10 +594,18 @@ export function ChatPage() {
     node: override.node || (stays && sess.NodeID) || "",
   });
 
-  const { toolRunsByMsgId, unattachedPersistedRuns } = useMemo(() => {
+  const allTraceRuns = useMemo(() => {
+    const runs = new Map((detailQ.data?.tool_runs ?? []).map((r) => [r.id, r]));
+    for (const [id, live] of Object.entries(liveTools)) {
+      if (!runs.get(id)?.message_id) runs.set(id, live);
+    }
+    return withDecisions([...runs.values()], detailQ.data?.approvals ?? []);
+  }, [detailQ.data, liveTools]);
+
+  const { toolRunsByMsgId, unattachedRuns } = useMemo(() => {
     const byMsg = new Map<string, ToolRunSummary[]>();
     const loose: ToolRunSummary[] = [];
-    for (const run of persistedToolRuns) {
+    for (const run of allTraceRuns) {
       if (run.message_id) {
         const list = byMsg.get(run.message_id) ?? [];
         list.push(run);
@@ -587,42 +614,36 @@ export function ChatPage() {
         loose.push(run);
       }
     }
-    return { toolRunsByMsgId: byMsg, unattachedPersistedRuns: loose };
-  }, [persistedToolRuns]);
+    return { toolRunsByMsgId: byMsg, unattachedRuns: loose };
+  }, [allTraceRuns]);
 
   const looseRuns = useMemo(
-    () => placeLooseRuns(unattachedPersistedRuns, msgs, detailQ.data?.older_messages),
-    [unattachedPersistedRuns, msgs, detailQ.data?.older_messages],
+    () => placeLooseRuns(unattachedRuns, msgs, detailQ.data?.older_messages),
+    [unattachedRuns, msgs, detailQ.data?.older_messages],
   );
-
-  const activeLiveSteps = useMemo(() => {
-    const placed = new Set([...looseRuns.before.values()].flat().map((r) => r.id));
-    const merged = new Map<string, ToolRunSummary>();
-    for (const r of looseRuns.tail) {
-      merged.set(r.id ?? `${r.tool}-${r.started_at}`, r);
-    }
-    for (const [k, v] of Object.entries(liveTools)) {
-      if (!placed.has(k) && !persistedToolRuns.some(t => t.id === k && t.message_id)) merged.set(k, v);
-    }
-    return Array.from(merged.values());
-  }, [looseRuns, liveTools, persistedToolRuns]);
 
   useLayoutEffect(() => {
     followTail.current = !replyID;
   }, [activeId, replyID]);
   useLayoutEffect(() => {
     const el = streamRef.current;
-    if (el && followTail.current && !replyID) el.scrollTop = el.scrollHeight;
-  }, [activeId, replyID, msgs.length, waiting.length, liveDraft, activeLiveSteps.length, mainTab]);
+    // 跟着正文往下滚，会把刚打开的选单一起带出屏幕。
+    if (el && followTail.current && !replyID && !el.querySelector(":popover-open:not([role=tooltip])")) el.scrollTop = el.scrollHeight;
+  }, [activeId, replyID, msgs.length, waiting.length, liveDraft, looseRuns.tail.length, aprs.length, mainTab]);
 
-  const allTraceRuns = useMemo(() => {
-    const list = [...persistedToolRuns];
-    for (const v of Object.values(liveTools)) {
-      if (!list.some((x) => x.id && x.id === v.id)) list.push(v);
-    }
-    return list;
-  }, [persistedToolRuns, liveTools]);
-
+  const toApproval = () => {
+    if (past) navigate("/c/" + activeId);
+    else streamRef.current?.querySelector("[data-approval-card]")?.scrollIntoView({ behavior: "smooth", block: "end" });
+  };
+  const firstAsked = mainTab === "chat" ? aprs[0]?.ID : undefined;
+  const [yesInSight, setYesInSight] = useState(true);
+  useEffect(() => {
+    const yes = streamRef.current?.querySelector("[data-approve]");
+    if (!firstAsked || !yes) return setYesInSight(true);
+    const seen = new IntersectionObserver((all) => setYesInSight(all.at(-1)!.isIntersecting), { root: streamRef.current, threshold: 0.9 });
+    seen.observe(yes);
+    return () => seen.disconnect();
+  }, [firstAsked]);
   const willHandoff =
     !!sess &&
     !!activeId &&
@@ -636,17 +657,23 @@ export function ChatPage() {
     ? (detailQ.data?.thread ? threadActivity(detailQ.data.thread, workStatus).title : t`对话`)
     : t`新对话`;
 
-  const sending = useIsMutating(SENDING) > 0;
+  const [going] = useMutationState({ filters: { ...SENDING, status: "pending" }, select: (m) => m.state.variables as Sending });
+  const sending = going !== undefined;
+  // 等设备的那句写在输入框上面，框里就空出来。
+  const heldHere = going?.held && going.at === window.location.pathname ? going : undefined;
   const canSend =
-    !noOnlineNodes &&
     !composerBlockedByDetach &&
     !threadUnavailable &&
     attachmentsReady &&
     !sending &&
     (draft.trim().length > 0 || uploadedAssetIds.length > 0);
   // 连按两下时，第二下赶在页面重画之前，canSend 还是旧的，所以发的那一刻再查一次。
-  const send = () => {
-    if (canSend && !qc.isMutating(SENDING)) sendMut.mutate();
+  const send = (button?: string) => {
+    if (!(button || canSend) || qc.isMutating(SENDING)) return;
+    sendMut.mutate({
+      id: draftId + (button ?? ""), at: window.location.pathname, words: button ?? draft, files: button ? [] : pendingFiles, tier: pickedPerm,
+      held: noOnlineNodes && !canStop, setDraft, setPendingFiles,
+    });
   };
 
   const trackPopOpen = (open: boolean) =>
@@ -672,6 +699,15 @@ export function ChatPage() {
     [detachMut],
   );
 
+  // Before 2026-12-23 only the words told, and they were always Chinese.
+  const tellsOfBreak = (m: MessageInfo) => m.SenderType === "system" &&
+    (m.SenderID === "hub-interrupted" || (m.SenderID === "hub" && /会话因.*中断|outcome_unknown|槽位已释放/.test(m.Content)));
+  const lastBreak = isOrphan ? msgs.filter(tellsOfBreak).at(-1) : undefined;
+  const brokenOff = (told?: MessageInfo) => (
+    <BrokenOff told={told} wrote={!!msgs.filter((m) => m.SenderType !== "system").at(-1)?.Unfinished}
+      onGoOn={sending || composerBlockedByDetach ? undefined : () => send(t`继续`)} onNew={handleNewChat} />
+  );
+
   const renderMessage = (m: MessageInfo) => {
     if (m.Recalled) {
       return (
@@ -692,18 +728,22 @@ export function ChatPage() {
             <MessageAttachments attachments={m.Attachments} align="end" />
           )}
           {m.Content && <UserMessageBubble content={m.Content} jumpedTo={m.ID === replyID} />}
-          {activeId && detailQ.data?.routes?.[m.ID] && <MoveMessage route={detailQ.data.routes[m.ID]!} threadId={activeId} />}
+          <div className="-mb-3 -mt-1 flex flex-wrap items-center justify-end gap-x-1.5">
+            {activeId && detailQ.data?.routes?.[m.ID] && <MoveMessage route={detailQ.data.routes[m.ID]!} threadId={activeId} />}
+            {extractDeltaBlock(m.Content).clean && (
+              <div className="flex items-center text-[11.5px] text-[var(--ink-3)] opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
+                <WordsButton onClick={() => fillIn(m.Content, m.Attachments)}>{t`改了重发`}</WordsButton>
+                <AssistantCopyButton text={extractDeltaBlock(m.Content).clean} label={t`复制这句话`} />
+              </div>
+            )}
+          </div>
         </div>
       );
     }
 
     if (m.SenderType === "system") {
-      const isOrphanMsg =
-        m.SenderID === "hub-interrupted" ||
-        // Before 2026-12-23 only the words told, and they were always Chinese.
-        (m.SenderID === "hub" && /会话因.*中断|outcome_unknown|槽位已释放/.test(m.Content));
-      if (isOrphanMsg) {
-        if (isOrphan) return null;
+      if (m === lastBreak) return brokenOff(m);
+      if (tellsOfBreak(m)) {
         return (
           <div
             key={m.ID}
@@ -759,9 +799,6 @@ export function ChatPage() {
         <div className="flex items-center gap-2 text-[12px] text-[var(--ink-3)]">
           <ExecutorLogo executor={senderHarness} size="xs" variant="glyph" />
           <span className="font-medium text-[var(--ink-2)]">{senderLabel}</span>
-          {m.Truncated && (
-            <Badge size="sm" tone="warning">{t`报告已截断 ≤4000 tok`}</Badge>
-          )}
           {m.Content && (
             <div className="ml-auto opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 max-md:opacity-100">
               <AssistantCopyButton text={m.Content} />
@@ -770,38 +807,14 @@ export function ChatPage() {
         </div>
 
         <TurnTimeline steps={stepRuns} answer={m.Content} expanded={expandedGroups}
-          onToggle={toggleGroup} onOpenDiff={handleOpenDiff} />
+          earlier active={stillGoing(stepRuns)} held={held} onToggle={toggleGroup} onOpenDiff={handleOpenDiff} />
 
         {m.Attachments && m.Attachments.length > 0 && (
           <MessageAttachments attachments={m.Attachments} align="start" />
         )}
 
-        {m.Truncated && m.TranscriptRef && (
-          <div>
-            <button
-              type="button"
-              onClick={() =>
-                setExpandedTrunc((prev) => ({ ...prev, [m.ID]: !prev[m.ID] }))
-              }
-              className="flex w-full items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-[12px] text-[var(--ink-2)] hover:bg-[var(--fill)]"
-            >
-              <span className="truncate font-mono text-[11px]">{t`完整记录引用: ${m.TranscriptRef}`}
-              </span>
-              {expandedTrunc[m.ID] ? (
-                <ChevronUp className="size-3.5" strokeWidth={1.75} />
-              ) : (
-                <ChevronDown className="size-3.5" strokeWidth={1.75} />
-              )}
-            </button>
-            {expandedTrunc[m.ID] && (
-              <WrappableCodeBlock
-                code={m.TranscriptRef}
-                language="bash"
-                filename="transcript_ref"
-                defaultWrap
-              />
-            )}
-          </div>
+        {m.Unfinished && (
+          <div data-unfinished className="text-[12px] text-[var(--ink-3)]">{t`停在半截`}</div>
         )}
       </div>
     );
@@ -967,6 +980,7 @@ export function ChatPage() {
             >
               <MessagesSquare className="size-3.5 shrink-0" strokeWidth={1.75} />
               <span>{t`对话`}</span>
+              {mainTab === "diff" && asked.length > 0 && <Badge size="sm" tone="warning">{t`等你批准`}</Badge>}
             </button>
 
             {diffTabOpen && (
@@ -1066,34 +1080,16 @@ export function ChatPage() {
                   <Spinner size={14} />{" "}{t`加载对话…`}</div>
               ) : (
                 <>
-                  {isOrphan && (
-                    <Card className="p-3.5" data-orphan-banner>
-                      <div className="flex flex-wrap items-start justify-between gap-3">
-                        <div className="flex min-w-0 flex-1 items-start gap-2.5">
-                          <Info
-                            className="mt-0.5 size-4 shrink-0 text-[var(--ink-3)]"
-                            strokeWidth={1.75}
-                          />
-                          <div className="min-w-0">
-                            <div className="text-[13px] font-semibold text-[var(--ink)]">{t`这一轮没做完就断了`}</div>
-                            <div className="mt-0.5 text-[12.5px] text-[var(--ink-2)]">{msgs.filter((m) => m.SenderID === "hub-interrupted").at(-1)?.Content || t`历史记录已完整保留，可直接继续追问或开启新对话。`}</div>
-                          </div>
-                        </div>
-                        <Button variant="secondary" size="sm" onClick={handleNewChat}>{t`新建会话`}</Button>
-                      </div>
-                    </Card>
-                  )}
-
                   {isDetached && (
                     <Card className="p-3.5">
                       <div className="flex flex-wrap items-center justify-between gap-3 text-[12.5px]">
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-2 font-semibold text-[var(--ink)]">
                             <Terminal className="size-3.5 text-[var(--ink-3)]" strokeWidth={1.75} />
-                            <span>{t`已进入终端接管态`}</span>
+                            <span>{t`这条对话转到终端里继续了`}</span>
                           </div>
                           <div className="mt-0.5 truncate font-mono text-[11px] text-[var(--ink-3)]">
-                            {sess?.CLIResumeCmd || t`Hub 已停止继续写入此会话，避免覆盖终端操作。`}
+                            {sess?.CLIResumeCmd || t`Alex 不再往里写，免得盖掉终端里做的。`}
                           </div>
                         </div>
                         <Button
@@ -1111,7 +1107,8 @@ export function ChatPage() {
                     <Fragment key={m.ID}>
                       {looseRuns.before.has(m.ID) && (
                         <TurnTimeline steps={looseRuns.before.get(m.ID)!} answer="" expanded={expandedGroups}
-                          onToggle={toggleGroup} onOpenDiff={handleOpenDiff} />
+                          earlier active={stillGoing(looseRuns.before.get(m.ID)!)}
+                          held={held} onToggle={toggleGroup} onOpenDiff={handleOpenDiff} />
                       )}
                       <div id={"reply-"+m.ID} className={m.ID===replyID?"flex flex-col gap-2 rounded-lg bg-[var(--working-soft)] p-3":"contents"}>
                         {m.ID===replyID&&<span className="text-[12px] text-[var(--working-fg)]">{t`找到的这条`}</span>}
@@ -1120,13 +1117,14 @@ export function ChatPage() {
                     </Fragment>
                   ))}
 
+                  {isOrphan && !past && !lastBreak && brokenOff()}
                   {past && (
                     <button type="button" className="self-center py-2 text-[12px] text-[var(--working-fg)]" onClick={() => navigate("/c/" + activeId)}>{t`后面还有更新的消息，返回最新对话`}</button>
                   )}
-                  {!past && (isRunning || held || liveDraft || activeLiveSteps.length > 0) && (
-                    <TurnTimeline steps={activeLiveSteps} answer={liveDraft} expanded={expandedGroups}
-                      onToggle={toggleGroup} active={isRunning || !!held || sess?.Status === "waiting_approval"}
-                      note={activityNote} held={held} onOpenDiff={handleOpenDiff} />
+                  {!past && (isRunning || held || liveDraft || looseRuns.tail.length > 0) && (
+                    <TurnTimeline steps={looseRuns.tail} answer={liveDraft} expanded={expandedGroups}
+                      onToggle={toggleGroup} active={atWork}
+                      note={activityNote} held={held} asking={aprs.length > 0} onOpenDiff={handleOpenDiff} />
                   )}
 
                   {!past && coverage && !coverageInReply && (
@@ -1178,6 +1176,7 @@ export function ChatPage() {
                               <Button
                                 variant="primary"
                                 className="max-md:h-[40px] max-md:flex-1"
+                                data-approve
                                 onClick={() => resolveMut.mutate({ id: a.ID, approved: true })}
                               >{t`批准`}</Button>
                             </div>
@@ -1187,7 +1186,7 @@ export function ChatPage() {
                     );
                   })}
                   {waiting.map((w) => (
-                    <WaitingMessage key={w.id} words={w}>
+                    <WaitingMessage key={w.id} words={w} onDropped={() => fillIn(w.text, w.attachments)}>
                       <UserMessageBubble content={w.text} jumpedTo={false} />
                     </WaitingMessage>
                   ))}
@@ -1196,7 +1195,18 @@ export function ChatPage() {
             </div>
           </div>
 
-          {showScrollDown && (
+          {asked.length > 0 && (past || !yesInSight) ? (
+            <button
+              type="button"
+              onClick={toApproval}
+              data-to-approval
+              className="alex-float-down absolute bottom-3 left-1/2 z-10 inline-flex h-8 -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-full bg-[var(--card)] pl-3 pr-2.5 text-[12.5px] font-medium text-[var(--ink)] pointer-coarse:h-10"
+            >
+              <Stamp className="size-3.5 text-[var(--attention-fg)]" strokeWidth={1.75} />
+              {t`有 ${asked.length} 件等你批准`}
+              <ArrowDown className="size-3.5 text-[var(--ink-3)]" strokeWidth={1.75} />
+            </button>
+          ) : showScrollDown && (
             <button
               type="button"
               onClick={scrollToBottom}
@@ -1225,6 +1235,7 @@ export function ChatPage() {
               </div>
             )}
 
+            {going?.held && <Going words={going.words} waiting={noOnlineNodes} doing={t`正在交出去`} onTakeBack={() => takeBack(going.id)} />}
             <div
               className="alex-composer-card flex flex-col gap-2 rounded-[14px] bg-[var(--card)] px-3 pb-2 pt-2.5"
               data-bypass={permissionMode === "bypass" ? "true" : undefined}
@@ -1233,30 +1244,34 @@ export function ChatPage() {
                 <div className="rounded-md bg-[var(--fill)] px-2.5 py-1 text-[11.5px] text-[var(--ink-2)]">{t`配置已变更，发送后将开启新会话并继承工作状态`}</div>
               )}
 
-              <PendingAttachmentChips items={pendingFiles} onRemove={removePending} />
+              <PendingAttachmentChips items={heldHere ? pendingFiles.filter((f) => !heldHere.files.includes(f)) : pendingFiles} onRemove={removePending} />
 
               <div className="flex items-start gap-1.5">
                 <div className="min-w-0 flex-1">
                   <TextArea
                     ref={inputRef}
-                    value={draft}
+                    value={draft === heldHere?.words ? "" : draft}
                     onChange={(e) => setDraft(e.target.value)}
                     onPaste={handlePaste}
-                    disabled={noOnlineNodes || composerBlockedByDetach || threadUnavailable}
+                    disabled={composerBlockedByDetach || threadUnavailable}
                     placeholder={
-                      noOnlineNodes
-                        ? t`请先上线至少一个设备后再发送消息…`
+                      noOnlineNodes && !canStop
+                        ? t`设备没连上，话照样写，连上就发…`
                         : composerBlockedByDetach
-                          ? t`当前会话已脱离接管，请先点击上方「强制开启新会话」…`
+                          ? t`这条对话在终端里继续着，要在这里接着说，先点上方「强制开启新会话」…`
                           : canStop
-                            ? t`接着说，Alex 会记下来交给它…`
+                            ? asked.length > 0
+                              ? t`它在等你批准，现在说的要等你点过以后才送到…`
+                              : detailQ.data?.hears_now
+                                ? t`接着说，它马上就能听到…`
+                                : t`接着说，等它做完这一轮就交给它…`
                             : activeId
                               ? t`继续对话，或拖入/粘贴图片与文件…`
                               : t`描述任务，或拖入/粘贴图片与文件…`
                     }
                     minRows={composerExpanded ? 5 : 1}
                     maxRows={composerExpanded ? 12 : 5}
-                    onKeyDown={sendOnEnter(send)}
+                    onKeyDown={sendOnEnter(() => send())}
                   />
                 </div>
                 <Tooltip content={composerExpanded ? t`收起输入框高度` : t`展开输入框高度`} side="left">
@@ -1291,7 +1306,7 @@ export function ChatPage() {
                   <Tooltip content={t`添加附件（支持拖拽与粘贴截图）`} side="top">
                     <button
                       type="button"
-                      disabled={noOnlineNodes || composerBlockedByDetach || threadUnavailable}
+                      disabled={composerBlockedByDetach || threadUnavailable}
                       onClick={() => fileInputRef.current?.click()}
                       aria-label={t`添加附件`}
                       className="inline-flex size-7 shrink-0 items-center justify-center rounded-[7px] text-[var(--ink-2)] transition-colors hover:bg-[var(--fill)] hover:text-[var(--ink)] disabled:opacity-45"
@@ -1320,7 +1335,6 @@ export function ChatPage() {
                           }
                         : undefined
                     }
-                    disabled={noOnlineNodes}
                     onOpenChange={trackPopOpen}
                   />
 
@@ -1333,7 +1347,6 @@ export function ChatPage() {
                     }}
                     runs={runs}
                     scope={t`只改这条对话，发出下一句时生效`}
-                    disabled={noOnlineNodes}
                     popoverSide="top"
                     onOpenChange={trackPopOpen}
                   />
@@ -1363,7 +1376,7 @@ export function ChatPage() {
                       type="button"
                       aria-label={t`发送消息`}
                       disabled={!canSend}
-                      onClick={send}
+                      onClick={() => send()}
                       className="inline-flex size-[30px] shrink-0 items-center justify-center rounded-full bg-[var(--primary)] text-[var(--on-primary)] transition-transform hover:opacity-90 active:scale-95 disabled:opacity-35"
                     >
                       <ArrowUp className="size-4" strokeWidth={1.75} />
@@ -1390,16 +1403,21 @@ export function ChatPage() {
                 )}
                 <WorkdirPicker
                   cwd={cwd}
-                  onCwdChange={(next) => {
+                  onCwdChange={(next, device) => {
                     setCwd(next);
                     setCwdDirty(true);
+                    if (sess) return;
+                    // The directory brings its device along, and takes it away again.
+                    if (device) {
+                      setOverride((o) => ({ ...o, node: device }));
+                      setCwdNode(device);
+                    } else if (!next && override.node === cwdNode) setOverride((o) => ({ ...o, node: "" }));
                   }}
                   writeIntent={writeIntent}
                   onWriteIntentChange={setWriteIntent}
-                  recentDirs={recentDirs}
                   nodeName={sessNodeName || override.node}
+                  settled={!!sess}
                   worktreeBranch={worktree?.branch}
-                  disabled={noOnlineNodes}
                   popoverSide="top"
                   compact
                   onOpenChange={trackPopOpen}
@@ -1407,7 +1425,7 @@ export function ChatPage() {
                 {worktree?.branch && (
                   <span className="inline-flex items-center gap-1 whitespace-nowrap font-mono">
                     <span className="truncate">{worktree.branch}</span>
-                    {worktree.base_ref && <span className="opacity-70">from {worktree.base_ref}</span>}
+                    {diffSummaryQ.data?.base_ref && <span className="opacity-70">from {diffSummaryQ.data.base_ref}</span>}
                   </span>
                 )}
               </div>

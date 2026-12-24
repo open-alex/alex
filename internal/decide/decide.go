@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -27,8 +28,8 @@ type Question struct {
 	State   any    // what the choice is about
 	Ask     string
 	Options []Option
-	// Also is more to ask in the same breath. These share one State, which says
-	// nothing that is not in State above.
+	// Also is more to ask in the same breath. What their State says is in State
+	// above, too.
 	Also []Question
 }
 
@@ -150,44 +151,47 @@ func (r *refused) Error() string { return say.T("对方报错（%d）", r.status
 // the main one.
 const extrasPatience = 2 * time.Second
 
-// askSystemOne sends what is asked along in a request of its own. The protocol
-// takes several questions at once, but the model reads the state again for each
-// of them, and those need far less of it. With six conversations the local 8B
-// model takes 1.4 s this way and 2.4 s the other. Nor can they spoil the main
-// answer by failing.
+// askSystemOne sends each thing asked along in a request of its own. The
+// protocol takes several questions at once, but the model reads the state again
+// for each of them, and those need far less of it. With six conversations the
+// local 8B model takes 1.4 s this way and 2.4 s the other. Nor can they spoil
+// the main answer by failing.
 func (e Endpoint) askSystemOne(ctx context.Context, q Question) (Answer, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	extras := make(chan Answer, 1)
-	go func() {
-		a := Answer{}
-		if len(q.Also) > 0 {
-			a, _ = e.systemOne(ctx, q.Also)
-		}
-		extras <- a
-	}()
-	a, err := e.systemOne(ctx, []Question{q})
+	extras := make(chan Answer, len(q.Also))
+	for _, one := range q.Also {
+		go func() {
+			a, err := e.systemOne(ctx, one)
+			if err != nil {
+				a = Answer{}
+			}
+			a.Also = map[string]Answer{one.name(): {Choice: a.Choice, Sure: a.Sure, Odds: a.Odds}}
+			extras <- a
+		}()
+	}
+	a, err := e.systemOne(ctx, q)
 	if err != nil {
 		return a, err
 	}
-	a.Choice, a.Sure, a.Odds, a.Also = a.Also[q.name()].Choice, a.Also[q.name()].Sure, a.Also[q.name()].Odds, nil
-	select {
-	case more := <-extras:
-		a.Also, a.Input, a.Output = more.Also, a.Input+more.Input, a.Output+more.Output
-	case <-time.After(extrasPatience):
+	a.Also = map[string]Answer{}
+	late := time.After(extrasPatience)
+	for range q.Also {
+		select {
+		case more := <-extras:
+			maps.Copy(a.Also, more.Also)
+			a.Input, a.Output = a.Input+more.Input, a.Output+more.Output
+		case <-late:
+			return checked(q, a)
+		}
 	}
 	return checked(q, a)
 }
 
-// systemOne asks questions about the same state. The answers are in Also.
-func (e Endpoint) systemOne(ctx context.Context, asked []Question) (Answer, error) {
-	state, err := json.MarshalIndent(asked[0].State, "", " ")
+func (e Endpoint) systemOne(ctx context.Context, q Question) (Answer, error) {
+	state, err := json.MarshalIndent(q.State, "", " ")
 	if err != nil {
 		return Answer{}, err
-	}
-	questions := map[string]any{}
-	for _, q := range asked {
-		questions[q.name()] = map[string]any{"type": "choice", "instructions": q.Ask, "criteria": criteria(q.Options)}
 	}
 	var out struct {
 		Answers map[string]struct {
@@ -200,16 +204,14 @@ func (e Endpoint) systemOne(ctx context.Context, asked []Question) (Answer, erro
 			Output int64 `json:"output_tokens"`
 		} `json:"usage"`
 	}
+	questions := map[string]any{q.name(): map[string]any{"type": "choice", "instructions": q.Ask, "criteria": criteria(q.Options)}}
 	if err = e.post(ctx, map[string]any{"model": e.Model, "state": string(state), "questions": questions}, &out); err != nil {
 		return Answer{}, err
 	}
-	a := Answer{Also: map[string]Answer{}, Input: out.Usage.Input, Output: out.Usage.Output}
-	for name, got := range out.Answers {
-		one := Answer{Choice: got.Choice, Sure: got.Confidence, Odds: got.Odds}
-		if p, ok := got.Odds[got.Choice]; ok {
-			one.Sure = p
-		}
-		a.Also[name] = one
+	got := out.Answers[q.name()]
+	a := Answer{Choice: got.Choice, Sure: got.Confidence, Odds: got.Odds, Input: out.Usage.Input, Output: out.Usage.Output}
+	if p, ok := got.Odds[got.Choice]; ok {
+		a.Sure = p
 	}
 	return a, nil
 }

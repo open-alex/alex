@@ -100,12 +100,13 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
         await page.keyboard.press("Enter");
       };
       // 对话页、总台和进度页一起看，看完回到对话页。替身助手自己的回答是中文的，不算。
+      // 事项用本人的原话做标题，给替身的指令也在里面，它的方括号会显示成全角，也不算。
       const english = async (name) => {
         const chat = page.url();
         for (const path of [chat, "/", "/progress", chat]) {
           await page.goto(path);
           await page.waitForLoadState("networkidle").catch(() => {});
-          expect.soft((await chinese(page)).filter((s) => s !== "已经照办。"), name + " " + path).toEqual([]);
+          expect.soft((await chinese(page)).filter((s) => s !== "已经照办。" && !s.includes("［FAKE:TOOL")), name + " " + path).toEqual([]);
           await capture(page, name + (path === chat ? "-chat" : path === "/" ? "-home" : "-progress"));
         }
       };

@@ -137,6 +137,7 @@ type ownerRequestArgs struct {
 	Released    bool             `json:"released"`
 	Then        string           `json:"then"`
 	AnswerOnly  bool             `json:"answer_only"`
+	Times       int              `json:"times"`
 }
 
 type ownerCall struct {
@@ -145,6 +146,7 @@ type ownerCall struct {
 	th   domain.Thread
 	turn store.SpokenTurn
 	q    ownerRequestArgs
+	nth  int // which time this is of something repeated
 }
 
 var errNotOwner = say.Errorf("只有本人当面说的话才能让 Alex 做这件事。这一轮不是由本人的话开启的，请如实说明没有执行。")
@@ -164,21 +166,26 @@ func ownerRequest(ctx context.Context, h *Hub, sess domain.Session, th domain.Th
 		return nil, say.Errorf("没有「%s」这个动作", plainLabel(c.q.Action, 40))
 	}
 	live := sess.Status == domain.SessionStarting || sess.Status == domain.SessionRunning || sess.Status == domain.SessionWaitingApproval
-	if !live || sess.PermissionMode == domain.PermPlan || !h.localProfileAllowed(ctx, th) {
+	if !live || !h.localProfileAllowed(ctx, th) {
 		return nil, errNotOwner
 	}
 	var err error
 	if c.turn, err = h.store.SpokenTurn(ctx, sess.ID); err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
-	if c.turn.Entry == "" {
+	claim := c.q.Action
+	turn, due, again := ownWake(ctx, h, c.turn)
+	if again = again && c.turn.Entry == "" && claim == "wait" && c.q.Until == "time"; again {
+		c.turn, claim = turn, "wait."+turn.Command
+		act = func(ctx context.Context) (store.OwnerRequest, error) { return c.renew(ctx, due) }
+	} else if c.turn.Entry == "" || sess.PermissionMode == domain.PermPlan {
 		return nil, errNotOwner
 	}
 	// From here on it no longer matters whether the turn is stopped or the
 	// device goes away. What was begun is finished and recorded.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
-	done, err := h.store.ClaimOwnerRequest(ctx, c.turn.Message, c.q.Action)
+	done, err := h.store.ClaimOwnerRequest(ctx, c.turn.Message, claim)
 	if errors.Is(err, store.ErrOwnerRequestDone) {
 		return c.repeated(ctx, done), nil
 	}
@@ -189,13 +196,16 @@ func ownerRequest(ctx context.Context, h *Hub, sess domain.Session, th domain.Th
 		return nil, err
 	}
 	if done, err = act(ctx); err != nil {
-		if e := h.store.ReleaseOwnerRequest(ctx, c.turn.Message, c.q.Action); e != nil {
+		if e := h.store.ReleaseOwnerRequest(ctx, c.turn.Message, claim); e != nil {
 			return nil, errors.Join(err, e)
 		}
 		return nil, err
 	}
-	if err = h.store.FinishOwnerRequest(ctx, c.turn.Message, c.q.Action, done); err != nil {
+	if err = h.store.FinishOwnerRequest(ctx, c.turn.Message, claim, done); err != nil {
 		return nil, err
+	}
+	if again { // he has been told when he asked
+		return ownerRequestResult{OwnerRequest: done, Note: "下一次已经登记好，不用跟本人说。"}, nil
 	}
 	if err = tellOwner(ctx, h, sess, th, done); err != nil {
 		return nil, err
@@ -330,6 +340,9 @@ func (c *ownerCall) goal(ctx context.Context) (store.OwnerRequest, error) {
 			return none, err
 		}
 		if !say.Is(m.Ledger.Objective, projectSetupGoal) {
+			if err := moreThanAReminder(ctx, h, m.ID); err != nil {
+				return none, err
+			}
 			return store.OwnerRequest{Mission: m.ID, Receipt: say.T("这条对话已经在推进事项「%s」，继续按它的目标做。查看或调整在%s。", plainLabel(m.Title, 48), missionLink(m.ID))}, nil
 		}
 		// A project starts with a placeholder. The first goal takes its place.
@@ -411,7 +424,7 @@ func (c *ownerCall) condition(p store.HostedProject, hosted bool) (waitRequest, 
 		if err != nil {
 			return q, err
 		}
-		q.Kind, q.At = "time", at
+		q.Kind, q.At, q.Times, q.Nth = "time", at, c.q.Times, c.nth
 		if at.Sub(c.h.now()) > stallInterval {
 			q.Deadline = at
 		}
@@ -443,7 +456,8 @@ func (c *ownerCall) condition(p store.HostedProject, hosted bool) (waitRequest, 
 func (c *ownerCall) wait(ctx context.Context) (store.OwnerRequest, error) {
 	var none store.OwnerRequest
 	current := c.stampIsCurrent(ctx)
-	project, hosted, err := c.project(ctx, true)
+	reminder := c.q.Until == "time" && c.q.AnswerOnly
+	project, hosted, err := c.project(ctx, !reminder)
 	if err != nil {
 		return none, err
 	}
@@ -457,8 +471,12 @@ func (c *ownerCall) wait(ctx context.Context) (store.OwnerRequest, error) {
 		if _, _, err := waitTerms(ctx, c.h, domain.Mission{AgentID: c.th.AgentID}, &q, project, hosted); err != nil {
 			return none, err
 		}
-		goal := cmp.Or(strings.TrimSpace(c.q.Goal), q.Instruction)
-		m, err := c.h.store.CreateRunningMission(ctx, domain.Mission{AgentID: c.th.AgentID, Title: shorten(goal, 48)}, goal, c.milestones(project, hosted, nil), project.ID, c.th.ID)
+		goal, milestones := cmp.Or(strings.TrimSpace(c.q.Goal), q.Instruction), c.milestones(project, hosted, nil)
+		if q.made = true; reminder {
+			goal, milestones = q.Instruction, nil
+		}
+		title := shorten(cmp.Or(cleanThreadTitle(c.turn.Text), goal), 48) // he finds it again by what he said
+		m, err := c.h.store.CreateRunningMission(ctx, domain.Mission{AgentID: c.th.AgentID, Title: title}, goal, milestones, project.ID, c.th.ID)
 		if err != nil {
 			return none, err
 		}
@@ -485,6 +503,12 @@ func (c *ownerCall) waiting(ctx context.Context, receipt string, q waitRequest) 
 	control, err := c.h.store.Control(ctx, c.th.MissionID)
 	if err != nil {
 		return store.OwnerRequest{}, err
+	}
+	if q.Kind == "time" {
+		if !q.AnswerOnly {
+			receipt += "\n\n" + say.T("调整或取消在%s。", missionLink(c.th.MissionID))
+		}
+		return store.OwnerRequest{Mission: c.th.MissionID, Wait: control.WaitID, Receipt: receipt}, nil
 	}
 	then := say.T("到时接着做：")
 	if q.AnswerOnly {
@@ -555,7 +579,7 @@ func (c *ownerCall) extendWait(ctx context.Context) (store.OwnerRequest, error) 
 }
 
 func (c *ownerCall) cancelWait(ctx context.Context) (store.OwnerRequest, error) {
-	control, tr, _, err := c.lastCondition(ctx)
+	control, tr, q, err := c.lastCondition(ctx)
 	if err != nil {
 		return store.OwnerRequest{}, err
 	}
@@ -564,7 +588,11 @@ func (c *ownerCall) cancelWait(ctx context.Context) (store.OwnerRequest, error) 
 			return store.OwnerRequest{}, err
 		}
 	}
-	return store.OwnerRequest{Mission: c.th.MissionID, Receipt: say.T("已取消等待「%s」，不会再自动继续。可以直接交代下一步。", tr.Name)}, nil
+	receipt := say.T("已取消等待「%s」，不会再自动继续。可以直接交代下一步。", tr.Name)
+	if control.Reminder {
+		receipt = say.T("已取消 %s 的提醒。", clock(c.h.now(), q.At))
+	}
+	return store.OwnerRequest{Mission: c.th.MissionID, Receipt: receipt}, nil
 }
 
 func (c *ownerCall) takeOver(ctx context.Context) (store.OwnerRequest, error) {
@@ -671,12 +699,4 @@ func (p Progress) rows(limit int) []map[string]string {
 		}
 	}
 	return list
-}
-
-// answerOnly tells whether the owner wanted only an answer when a condition
-// comes true.
-func answerOnly(ctx context.Context, h *Hub, id domain.TriggerID) bool {
-	tr, err := h.store.GetTrigger(ctx, id)
-	var q waitRequest
-	return err == nil && json.Unmarshal([]byte(tr.ScheduleExpr), &q) == nil && q.AnswerOnly
 }

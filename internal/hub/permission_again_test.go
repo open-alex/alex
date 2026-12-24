@@ -406,7 +406,7 @@ func TestAnAnswerIsNotHeldToWhatAlexOnlyRead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = w.h.store.NarrowSession(t.Context(), last.ID, domain.PermPlan); err != nil {
+	if err = w.h.store.SetPermission(t.Context(), last.ID, domain.PermPlan); err != nil {
 		t.Fatal(err)
 	}
 	tell(t, w.h, id, lostWords, nil)
@@ -443,7 +443,9 @@ func TestATierGoesAlongEveryTimeASentenceIsMoved(t *testing.T) {
 	wantTurn(t, cmd, lostWords, domain.PermDefault)
 	w.mac.done(cmd)
 	w.moved(routeOf(t, w.h, id, lostWords), "")
-	wantTurn(t, w.next(), lostWords, domain.PermDefault)
+	if cmd = w.next(); !strings.HasPrefix(cmd.UserPrompt, lostWords) || cmd.PermissionMode != domain.PermDefault {
+		t.Fatalf("%q runs in %s", cmd.UserPrompt, cmd.PermissionMode)
+	}
 }
 
 // What the owner chose cannot be read, so Alex asks him first.

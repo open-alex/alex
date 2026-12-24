@@ -153,7 +153,7 @@ func TestCodexStartsInTheTierItWasGiven(t *testing.T) {
 		"ask":                    {domain.PermDefault, codexAsAsked, [3]string{"read-only", "on-request", "user"}, domain.PermDefault, true},
 		"auto":                   {domain.PermAuto, codexAsAsked, [3]string{"workspace-write", "on-request", "auto_review"}, domain.PermAuto, false},
 		"full access":            {domain.PermBypass, full, [3]string{"danger-full-access", "never", "user"}, domain.PermBypass, false},
-		"read-only":              {domain.PermPlan, codexAsAsked, [3]string{"read-only", "on-request", "user"}, domain.PermPlan, false},
+		"read-only":              {domain.PermPlan, codexAsAsked, [3]string{"read-only", "on-request", "user"}, domain.PermPlan, true},
 		"auto it does not have":  {domain.PermAuto, `,"approvalsReviewer":"user","approvalPolicy":"on-request","sandbox":{"type":"workspaceWrite"}`, [3]string{"workspace-write", "on-request", "auto_review"}, domain.PermDefault, true},
 		"auto, too old to say":   {domain.PermAuto, ``, [3]string{"workspace-write", "on-request", "auto_review"}, domain.PermDefault, true},
 		"full access it refuses": {domain.PermBypass, codexAsAsked, [3]string{"danger-full-access", "never", "user"}, domain.PermDefault, true},
@@ -195,9 +195,9 @@ func TestCodexStaysInTheTierItSaid(t *testing.T) {
 		says     string
 		works    domain.PermissionMode
 		sandbox  string
-		reviewer any
+		reviewer string
 	}{
-		"auto": {codexAsAsked, domain.PermAuto, "workspaceWrite", nil},
+		"auto": {codexAsAsked, domain.PermAuto, "workspaceWrite", "auto_review"},
 		"asks": {`,"approvalsReviewer":"user","approvalPolicy":"on-request","sandbox":{"type":"workspaceWrite"}`, domain.PermDefault, "readOnly", "user"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -231,8 +231,9 @@ func TestGrantedDevicesStayAsTheyWere(t *testing.T) {
 		checkout := t.TempDir()
 		grant := &protocol.WorkspaceGrant{Checkout: checkout, Work: checkout, Scratch: t.TempDir(), Verification: "go-test"}
 		req := protocol.AdapterStartRequest{PermissionMode: mode, Grant: grant, CWD: checkout, ScopeRoots: []string{checkout}}
-		want := []string{"--restricted", "--tools", "Read,Glob,Grep,Edit,Write", "--permission-mode", "acceptEdits"}
+		want, profile := []string{"--restricted", "--tools", "Read,Glob,Grep,Edit,Write", "--permission-mode", "acceptEdits"}, codexWorkspace
 		if mode == domain.PermPlan {
+			profile = codexReading
 			want = []string{"--restricted", "--tools", "Read,Glob,Grep", "--permission-mode", "plan"}
 		}
 		if got := claudePermissionArgs(req); !reflect.DeepEqual(got, want) {
@@ -251,7 +252,7 @@ func TestGrantedDevicesStayAsTheyWere(t *testing.T) {
 		if err := json.Unmarshal([]byte(lines[len(lines)-1]), &opened); err != nil {
 			t.Fatal(err)
 		}
-		if want := (map[string]any{"cwd": checkout, "developerInstructions": "", "permissions": codexWorkspace, "approvalPolicy": "on-request", "approvalsReviewer": "user"}); !reflect.DeepEqual(opened.Params, want) {
+		if want := (map[string]any{"cwd": checkout, "developerInstructions": "", "permissions": profile, "approvalPolicy": "on-request", "approvalsReviewer": "user"}); !reflect.DeepEqual(opened.Params, want) {
 			t.Errorf("Codex in %s opens with %v", mode, opened.Params)
 		}
 		buf.Reset()
@@ -264,7 +265,7 @@ func TestGrantedDevicesStayAsTheyWere(t *testing.T) {
 			t.Fatal(err)
 		}
 		delete(begun.Params, "input")
-		if want := (map[string]any{"threadId": "native", "permissions": codexWorkspace, "approvalPolicy": "on-request"}); !reflect.DeepEqual(begun.Params, want) {
+		if want := (map[string]any{"threadId": "native", "permissions": profile, "approvalPolicy": "on-request"}); !reflect.DeepEqual(begun.Params, want) {
 			t.Errorf("Codex in %s begins with %v", mode, begun.Params)
 		}
 	}

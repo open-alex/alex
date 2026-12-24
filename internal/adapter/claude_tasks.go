@@ -68,3 +68,13 @@ func (t *claudeTasks) goesOn(call, tool string, output any) bool {
 	t.away[call] = tool
 	return true
 }
+
+// running tells whether something Claude has put into the background is at work.
+func (t *claudeTasks) running() bool {
+	for _, back := range t.behind {
+		if back {
+			return true
+		}
+	}
+	return len(t.away) > 0
+}

@@ -123,6 +123,7 @@ type NodeRegisterParams struct {
 	ManagedCodex     bool                 `json:"managed_codex,omitempty"`
 	ProjectDirs      bool                 `json:"project_dirs,omitempty"`
 	WorkdirProbe     bool                 `json:"workdir_probe,omitempty"`
+	TurnRights       bool                 `json:"turn_rights,omitempty"` // a turn may do less, or more again, than the one before it in its session
 	ProtocolVersion  int                  `json:"protocol_version"`
 	NodeName         string               `json:"node_name"`
 	Labels           map[string]string    `json:"labels"`

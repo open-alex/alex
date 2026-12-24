@@ -33,7 +33,7 @@ for (const width of [390, 1440]) {
       await click(page, "立即检查");
       await expect(page.getByText(/^检查 1 条/)).toBeVisible();
       await expect(page.getByText("画像候选")).toHaveCount(0);
-      const service = await decider({}, undefined, {}, ["结论在前", "先给结论，末尾列出依据"]);
+      const service = await decider({}, undefined, {}, {}, ["结论在前", "先给结论，末尾列出依据"]);
       try {
         await useDecider(request, service);
         await page.reload();

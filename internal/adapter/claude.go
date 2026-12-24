@@ -181,6 +181,9 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 	var gotResult bool
 	var failed *protocol.AdapterEvent
 	var trouble claudeTrouble
+	var spoken numbering
+	var answers []string // Claude speaks again once a command in the background is done
+	var again bool       // it has begun to
 	resolvedModel := req.Model
 	var used claudeUsage
 	report := func(ev protocol.AdapterEvent, ok bool) {
@@ -200,12 +203,17 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 		typ, _ := raw["type"].(string)
 		trouble.hear(raw)
 		used.hear(raw)
+		parent, _ := raw["parent_tool_use_id"].(string) // set for what a helper of Claude's does
 		switch typ {
 		case "stream_event":
 			if ev, ok := raw["event"].(map[string]any); ok {
 				switch ev["type"] {
+				case "message_start":
+					spoken.cut = spoken.cut || parent == ""
 				case "content_block_start":
-					if cb, ok := ev["content_block"].(map[string]any); ok && cb["type"] == "tool_use" {
+					cb, ok := ev["content_block"].(map[string]any)
+					spoken.cut = spoken.cut || parent == "" && cb["type"] != "text"
+					if ok && cb["type"] == "tool_use" {
 						id, _ := cb["id"].(string)
 						name, _ := cb["name"].(string)
 						tools[id] = name
@@ -225,13 +233,14 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 					if delta, ok := ev["delta"].(map[string]any); ok {
 						switch delta["type"] {
 						case "text_delta":
-							if txt, _ := delta["text"].(string); txt != "" {
+							if txt, _ := delta["text"].(string); txt != "" && parent == "" {
 								partial = true
 								streamedText.WriteString(txt)
 								c.emit(protocol.AdapterEvent{
 									SessionID: req.SessionID,
 									Kind:      "delta",
 									Text:      txt,
+									Part:      spoken.now(),
 								})
 							}
 						}
@@ -239,7 +248,8 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 				}
 			}
 		case "system":
-			if sub, _ := raw["subtype"].(string); sub == "init" {
+			if raw["subtype"] == "init" {
+				again = gotResult
 				sid, _ := raw["session_id"].(string)
 				if m, _ := raw["model"].(string); m != "" && resolvedModel == "" {
 					resolvedModel = m
@@ -267,10 +277,12 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 						}
 						switch m["type"] {
 						case "text":
-							if t, _ := m["text"].(string); t != "" {
+							if t, _ := m["text"].(string); t != "" && parent == "" {
 								lastText = t
-								if !partial && raw["error"] == nil { // that one is no answer
-									c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "delta", Text: t})
+								// Claude Code itself says why it cannot go on. That is no part of the answer.
+								if !partial && raw["error"] == nil && msg["model"] != "<synthetic>" {
+									spoken.cut = true
+									c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "delta", Text: t, Part: spoken.now()})
 								}
 								partial = false
 							}
@@ -336,7 +348,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 				}
 			}
 		case "result":
-			gotResult = true
+			gotResult, again = true, false
 			isErr, _ := raw["is_error"].(bool)
 			resText, _ := raw["result"].(string)
 			if resText != "" {
@@ -358,6 +370,9 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 				continue
 			}
 			failed = nil
+			if lastText != "" {
+				answers = append(answers, lastText)
+			}
 		}
 	}
 
@@ -368,6 +383,9 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 	err = cmd.Wait()
 	report(used.unfinished())
 	if failed != nil {
+		if len(answers) > 0 {
+			c.emit(allAnswers(req.SessionID, answers))
+		}
 		c.emit(*failed)
 		return
 	}
@@ -375,7 +393,10 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 		c.emitError(req.SessionID, domain.ErrProtocol, "read claude stream: "+readErr.Error())
 		return
 	}
-	if err != nil && !gotResult {
+	if err != nil && (!gotResult || again || tasks.running()) {
+		if len(answers) > 0 {
+			c.emit(allAnswers(req.SessionID, answers))
+		}
 		errMsg := strings.TrimSpace(stderrBuf.String())
 		if errMsg == "" {
 			errMsg = err.Error()
@@ -393,8 +414,16 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 	for id, name := range tasks.away { // Claude ends them together with itself
 		c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "tool_completed", ToolKind: claudeToolKind(name), ToolName: name, ToolCallID: id, ToolStatus: unclear})
 	}
-	c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "message", Text: lastText})
+	if len(answers) == 0 {
+		answers = []string{lastText}
+	}
+	c.emit(allAnswers(req.SessionID, answers))
 	c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "completed"})
+}
+
+// allAnswers is one message. Where the last answer begins stays known.
+func allAnswers(session domain.SessionID, answers []string) protocol.AdapterEvent {
+	return protocol.AdapterEvent{SessionID: session, Kind: "message", Text: strings.Join(answers, "\n\n"), LastAnswer: len(answers[len(answers)-1])}
 }
 
 func (c *ClaudeAdapter) Steer(_ context.Context, sessionID domain.SessionID, prompt string) error {

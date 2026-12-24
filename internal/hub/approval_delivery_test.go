@@ -297,6 +297,7 @@ func TestFinishedTurnStillTellsWhetherItHeard(t *testing.T) {
 		d.decisions()
 		d.leave()
 		r.event(protocol.EventSessionCompleted, map[string]any{"command_id": "cmd_push"})
+		parkDecision(t.Context(), r.h, r.turn(id)) // the Hub saw the device leave while the turn still ran
 		want := domain.ApprovalApproved
 		if !done {
 			r.deaf, want = &protocol.WireError{Code: protocol.CodeNotRunning}, domain.ApprovalExpired
@@ -310,6 +311,96 @@ func TestFinishedTurnStillTellsWhetherItHeard(t *testing.T) {
 		if got := r.approval(id).Status; got != want || strings.Contains(r.said(), "没有执行") == done {
 			t.Fatalf("done %v: approval is %s\n%s", done, got, r.said())
 		}
+	}
+}
+
+// turn is what the Hub holds in hand while it passes an answer on.
+func (r *approvalRig) turn(id domain.ApprovalID) QueuedTurn {
+	r.Helper()
+	a := r.approval(id)
+	return QueuedTurn{ThreadID: r.th.ID, SessionID: r.sess.ID, NodeID: r.sess.NodeID, Approval: &a}
+}
+
+// A turn ends between the moment the Hub looks at it and the moment it writes
+// down how the turn goes on. The page must not show it as running for good.
+func TestAnswerDoesNotReopenAFinishedTurn(t *testing.T) {
+	late := map[string]func(*approvalRig, QueuedTurn){
+		"the answer goes out":     func(r *approvalRig, turn QueuedTurn) { sendDecision(r.Context(), r.h, turn) },
+		"the device dropped off":  func(r *approvalRig, turn QueuedTurn) { parkDecision(r.Context(), r.h, turn) },
+		"a slot came free for it": func(r *approvalRig, turn QueuedTurn) { resumeTurn(r.Context(), r.h, turn) },
+	}
+	ends := map[domain.SessionStatus]func(*approvalRig){
+		domain.SessionCompleted: func(r *approvalRig) {
+			r.event(protocol.EventSessionCompleted, map[string]any{"command_id": "cmd_push"})
+		},
+		domain.SessionFailed: func(r *approvalRig) {
+			r.event(protocol.EventSessionError, map[string]string{"error_class": "protocol", "message": "gone"})
+		},
+	}
+	for name, goOn := range late {
+		for ended, end := range ends {
+			t.Run(name+"/"+string(ended), func(t *testing.T) {
+				r := newApprovalRig(t)
+				d := r.connect(r.sess.ID)
+				id := r.ask("apr_ended")
+				if err := r.h.store.ResolveApprovalAt(r.Context(), id, domain.ApprovalApproved, "web", r.now); err != nil {
+					t.Fatal(err)
+				}
+				turn := r.turn(id)
+				end(r)
+				r.h.slots.ResumeAfterApproval(turn)
+				next := QueuedTurn{ThreadID: r.th.ID, SessionID: r.sess.ID, NodeID: r.sess.NodeID, Dispatch: protocol.DispatchCommandParams{CommandID: "cmd_next"}}
+				r.h.slots.on(r.sess.NodeID).queue = []QueuedTurn{next}
+				r.h.slots.away = func(domain.NodeID) bool { return true } // so that it stays there
+
+				goOn(r, turn)
+				th, err := r.h.store.GetThread(r.Context(), r.th.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got := r.session().Status; got != ended || th.Status != string(ended) || th.SlotState != domain.SlotReleased {
+					t.Errorf("the turn had ended as %s and is now %s, its conversation %s (%s)", ended, got, th.Status, th.SlotState)
+				}
+				if s := r.h.slots.Status(r.sess.NodeID); s.Active != 0 || s.WaitingApproval != 0 || s.Queued != 1 {
+					t.Errorf("slots after an ended turn: %+v", s)
+				}
+				if got := d.decisions(); ended == domain.SessionCompleted && len(got) != 1 {
+					t.Errorf("the device was asked %d times whether it carried the step out", len(got))
+				}
+			})
+		}
+	}
+}
+
+// Claude asks over another line than the one it reports on, so the owner may be
+// asked before the device tells that the session is open.
+func TestLateReportLeavesTheTurnAsItStands(t *testing.T) {
+	stands := map[domain.SessionStatus]func(*approvalRig){
+		domain.SessionWaitingApproval: func(r *approvalRig) { r.ask("apr_first") },
+		domain.SessionCompleted: func(r *approvalRig) {
+			r.event(protocol.EventSessionCompleted, map[string]any{"command_id": "cmd_push"})
+		},
+		domain.SessionInterrupted: func(r *approvalRig) {
+			r.event(protocol.EventSessionError, map[string]any{"command_id": "cmd_push", "stopped": true})
+		},
+	}
+	for want, reach := range stands {
+		t.Run(string(want), func(t *testing.T) {
+			r := newApprovalRig(t)
+			reach(r)
+			before := r.waiting()
+			r.event(protocol.EventSessionStarted, map[string]any{"command_id": "cmd_push", "cli_session_ref": "claude-1"})
+			if got := r.session(); got.Status != want || got.CLISessionRef != "claude-1" {
+				t.Errorf("the turn stood at %s and is now %s, open as %q", want, got.Status, got.CLISessionRef)
+			}
+			if want == domain.SessionWaitingApproval {
+				return
+			}
+			r.event(protocol.EventApprovalRequested, map[string]any{"approval_id": "apr_after", "payload": `{"command":"git push origin main"}`})
+			if got := r.session().Status; got != want || r.waiting() != before {
+				t.Errorf("a request after the end left the turn at %s with %d waiting for the owner", got, r.waiting())
+			}
+		})
 	}
 }
 
@@ -512,5 +603,24 @@ func TestStopLetsGoOfATurnNobodyRuns(t *testing.T) {
 			}
 			mustStop(t, h, res.ThreadID, "没有在跑")
 		})
+	}
+}
+
+// Once a step is void, a long command says little to whoever reads the line.
+func TestAVoidStepIsNamedInWords(t *testing.T) {
+	long := "for d in $(find /srv/work -maxdepth 2 -name .git -prune); do git -C $d status --short | wc -l; done"
+	for want, args := range map[string]map[string]any{
+		"git push origin main": {"command": "git push  origin main", "description": "推送"},
+		"一条命令（Claude 的说明：数一数各仓库没提交的改动）":                  {"command": long, "description": "数一数各仓库没提交的改动"},
+		"一条命令：for d in $(find /srv/work -maxdepth 2 -n…": {"command": long},
+	} {
+		raw, _ := json.Marshal(map[string]any{"tool": "Bash", "args": args})
+		if got := stepInWords(domain.Approval{Payload: string(raw)}); got != want {
+			t.Errorf("%q, want %q", got, want)
+		}
+	}
+	raw, _ := json.Marshal(map[string]any{"tool": "Edit", "args": map[string]any{"file_path": "/srv/work/todo.mjs", "old_string": "a", "new_string": "b"}})
+	if got := stepInWords(domain.Approval{Payload: string(raw)}); !strings.Contains(got, "todo.mjs") {
+		t.Error(got)
 	}
 }

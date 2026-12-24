@@ -138,7 +138,7 @@ func endedUnseen(ctx context.Context, h *Hub, t *feishuLiveTurn) (told bool, wor
 func saidUnseen(ctx context.Context, h *Hub, t *feishuLiveTurn) (told bool, words string) {
 	told, turn := noted(ctx, h, t.outboxID)
 	if !told && turn != "" {
-		_, words, _ = answerTo(ctx, h, domain.Message{ID: turn, ThreadID: t.threadID})
+		_, words, _, _ = answerTo(ctx, h, domain.Message{ID: turn, ThreadID: t.threadID})
 	}
 	return told, words
 }
@@ -159,7 +159,7 @@ func howItEnded(ctx context.Context, h *Hub, turn domain.Message, group bool) (t
 	if errors.Is(err, sql.ErrNoRows) {
 		return say.T(feishuNeverStarted), FeishuTurnStateFailed
 	}
-	_, answer, _ := answerTo(ctx, h, turn)
+	_, answer, half, _ := answerTo(ctx, h, turn)
 	switch {
 	case status == "interrupted" && answer != "":
 		return closeMarkdownFences(answer) + "\n\n> " + say.T("已停止。"), FeishuTurnStateCanceled
@@ -169,7 +169,7 @@ func howItEnded(ctx context.Context, h *Hub, turn domain.Message, group bool) (t
 		return say.T("这条没有做完，请稍后再试。"), FeishuTurnStateFailed
 	case status == "failed":
 		return stopLine(status, message), FeishuTurnStateFailed
-	case answer != "":
+	case answer != "" && !half:
 		return answer, ""
 	case status == "done":
 		return say.T("已完成。"), ""
@@ -272,11 +272,15 @@ func (m *feishuLiveManager) resume(ctx context.Context, client FeishuRichClient,
 		return
 	}
 	t := m.reopen(ctx, client, row, p, SendResult{SessionID: sess.ID, NodeName: nodeLabel(ctx, m.hub, sess.NodeID), Harness: sess.Harness, Model: sess.Model})
-	_, t.finalText, _ = answerTo(ctx, m.hub, domain.Message{ID: p.Shown.Turn, ThreadID: row.ThreadID})
 	m.mu.Lock()
 	m.turns = append(m.turns, t)
-	m.mu.Unlock()
+	t.mu.Lock() // it hears everything from here on, but after what is read now
+	defer t.mu.Unlock()
 	m.wg.Go(func() { m.runTurn(t) })
+	m.mu.Unlock()
+	t.said, t.finalText, _, _ = answerTo(ctx, m.hub, domain.Message{ID: p.Shown.Turn, ThreadID: row.ThreadID})
+	saying, _ := m.hub.store.OpenDraft(ctx, row.ThreadID, session)
+	t.draft, t.revision, t.snap.Markdown = saying.ID, saying.Revision, strings.TrimSpace(t.finalText+"\n\n"+saying.Text)
 }
 
 // settle writes the last words of a turn where the owner saw it going on. When
@@ -287,6 +291,7 @@ func (m *feishuLiveManager) settle(ctx context.Context, client FeishuRichClient,
 	}
 	t := m.reopen(ctx, client, row, p, SendResult{})
 	defer t.cancel()
+	_, t.snap.Markdown, _, _ = answerTo(ctx, m.hub, domain.Message{ID: p.Shown.Turn, ThreadID: row.ThreadID}) // stays above why it failed
 	t.end(p.Text, p.Shown.State)
 	return m.finalizeTurn(ctx, t)
 }

@@ -3,7 +3,6 @@ package hub
 import (
 	"cmp"
 	"context"
-	"database/sql"
 	"errors"
 	"slices"
 	"strings"
@@ -13,30 +12,12 @@ import (
 	"github.com/open-alex/alex/internal/store"
 )
 
-const chatNetworkKey = "chat-network:"
-
-// codexLimits tells whether Codex may go online by itself in a turn of session
-// to. changed is why the prior session cannot go on with it: a native process
-// retains its startup profile across turns and steering.
-func codexLimits(ctx context.Context, h *Hub, req SendRequest, prior *domain.Session, to domain.Session, ownTalk bool) (network bool, changed string, err error) {
-	if to.Harness != domain.HarnessCodex {
-		return false, "", nil
-	}
-	// A channel name, prompt or client-supplied flag cannot opt into networking.
-	// Where Codex has to ask first, the device lets it ask for that as well.
-	network = ownTalk &&
-		(to.PermissionMode == domain.PermDefault || to.PermissionMode == domain.PermAuto) &&
-		req.missionItemID == "" && !req.coordinator && to.CWD == "." && len(req.ScopeRoots) == 0
-	if prior != nil && prior.Harness == domain.HarnessCodex {
-		was, err := h.store.GetSystemState(ctx, chatNetworkKey+string(prior.ID))
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return false, "", err
-		}
-		if (was == "1") != network {
-			changed = say.T("联网权限变了")
-		}
-	}
-	return network, changed, nil
+// codexOnline tells whether Codex may use the network in one of the owner's own
+// turns. A channel name, prompt or client-supplied flag cannot opt into it. Where
+// Codex has to ask first, the device lets it ask for that as well.
+func codexOnline(ctx context.Context, h *Hub, req SendRequest, th domain.Thread, to domain.Session) bool {
+	return to.Harness == domain.HarnessCodex && (to.PermissionMode == domain.PermDefault || to.PermissionMode == domain.PermAuto) &&
+		onlyChat(ctx, h, th) && to.CWD == "." && len(req.ScopeRoots) == 0
 }
 
 // asksThere tells why an executor is not the one for a turn in which the owner

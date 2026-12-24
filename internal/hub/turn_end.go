@@ -21,9 +21,17 @@ type turnMeta struct {
 	Command string `json:"command_id"`
 }
 
+func whyFailed(ev protocol.NodeEventParams) string {
+	var p struct {
+		Message string `json:"message"`
+	}
+	_ = json.Unmarshal(ev.Payload, &p)
+	return p.Message
+}
+
 // finishTurn settles everything a terminal event touches.
 func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th domain.Thread, sess domain.Session, meta turnMeta) error {
-	stopNotice, settled, err := settleStop(ctx, h, sess, meta, ev)
+	stopNotice, stopped, settled, err := settleStop(ctx, h, sess, meta, ev)
 	if err != nil {
 		return err
 	}
@@ -35,20 +43,28 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 	outcome, toolFinal, cardState := "done", "ok", FeishuTurnStateCompleted
 	var missionErrMsg string
 	var broke trouble
-	h.draftMu.Lock()
-	draft := h.liveDraft[th.ID]
-	delete(h.liveDraft, th.ID)
-	h.draftMu.Unlock()
-	switch {
-	case stopNotice != "":
-		// The owner's own stop is no fault of the executor or the goal.
-		st, thStatus = domain.SessionInterrupted, "interrupted"
-		outcome, toolFinal, cardState = "interrupted", "interrupted", FeishuTurnStateCanceled
+	draft, err := h.store.OpenDraft(ctx, th.ID, sess.ID)
+	if err != nil {
+		return err
+	}
+	if err := keepDraft(ctx, h, th, sess, ev.EventType != protocol.EventSessionCompleted, whyFailed(ev)); err != nil {
+		return err
+	}
+	if err := h.store.ForgetTurn(ctx, sess.ID); err != nil {
+		return err
+	}
+	if stopNotice != "" {
 		_, _ = h.store.AppendMessage(ctx, domain.Message{
 			ID:     domain.MessageID(recordID("msg_", commandID(meta.ID, meta.Command), ev)),
 			ChatID: th.ChatID, ThreadID: th.ID, SessionID: sess.ID,
 			SenderType: "system", SenderID: "hub", Direction: "internal", Content: stopNotice,
 		})
+	}
+	switch {
+	case stopped && ev.EventType != protocol.EventSessionCompleted:
+		// The owner's own stop is no fault of the executor or the goal.
+		st, thStatus = domain.SessionInterrupted, "interrupted"
+		outcome, toolFinal, cardState = "interrupted", "interrupted", FeishuTurnStateCanceled
 	case ev.EventType == protocol.EventSessionError:
 		outcome, toolFinal, cardState = "failed", "failed", FeishuTurnStateFailed
 		var p struct {
@@ -57,7 +73,8 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 			ResetsAt   int64             `json:"resets_at"`
 		}
 		_ = json.Unmarshal(ev.Payload, &p)
-		p.Message = fitToShow(p.ErrorClass, p.Message) // an older device sends it as it is
+		p.Message = fitToShow(p.ErrorClass, p.Message)          // an older device sends it as it is
+		p.Message, _, _ = domain.BoundTaskReport(p.Message, "") // it can be all a program ever printed
 		missionErrMsg, broke = p.Message, trouble{p.ErrorClass, p.ResetsAt, p.Message}
 		h.circuit.RecordFailure(sess.NodeID, sess.Harness, broke.class, p.Message)
 		h.bus.Publish("node.updated", map[string]any{"node_id": sess.NodeID})
@@ -113,9 +130,7 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 	delete(h.turnPrompt, sess.ID)
 	depth := h.handoffDepth[sess.ID]
 	h.mu.Unlock()
-	if draft.Session == sess.ID {
-		savedPrompt.lastWords = draft.Text
-	}
+	savedPrompt.lastWords = draft.Text
 	// If somebody else may go on with it, the conversation has not come to an end yet.
 	open := st == domain.SessionPausedQuota && depth == 0 && sess.Tier != "" && meta.ID == ""
 	if !open {
@@ -154,7 +169,7 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 			return err
 		}
 	}
-	if outcome == "done" {
+	if outcome == "done" && !stopped {
 		if err := h.acceptChange(ctx, th, sess, meta.Command, ev.Payload); err != nil && !errors.Is(err, store.ErrStaleControl) {
 			return err
 		}
@@ -168,14 +183,14 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 		}
 	}
 	var words string
-	if stopNotice != "" {
-		words = howItStopped(ev)
+	if outcome == "interrupted" {
+		words = howItStopped(ctx, h, sess, ev)
 	}
 	switch {
 	case h.feishuLive == nil || takenOver:
-	case st == domain.SessionCompleted || stopNotice != "" && h.feishuLive.findTurn(th.ID, sess.ID) != nil:
+	case st == domain.SessionCompleted || outcome == "interrupted" && h.feishuLive.findTurn(th.ID, sess.ID) != nil:
 		h.feishuLive.OnSessionTerminal(ctx, th.ID, sess.ID, cardState, words)
-	case stopNotice != "":
+	case outcome == "interrupted":
 		closeFeishuTurn(ctx, h, th.ID, sess.ID, commandID(meta.ID, meta.Command), words, words)
 	default:
 		words = strings.TrimSpace(stopLine(thStatus, broke.String()) + "\n\n" + alone)
@@ -261,6 +276,9 @@ func (h *Hub) DetachSession(ctx context.Context, sessionID domain.SessionID, rea
 	}
 	th, err := h.store.GetThread(ctx, sess.ThreadID)
 	if err != nil {
+		return domain.Session{}, err
+	}
+	if err := keepDraft(ctx, h, th, sess, true, ""); err != nil {
 		return domain.Session{}, err
 	}
 	if err := h.store.UpdateSessionStatusOnly(ctx, sess.ID, domain.SessionDetachedExternal); err != nil {

@@ -1,0 +1,93 @@
+package adapter
+
+import (
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/open-alex/alex/internal/protocol"
+)
+
+// Claude answers while a command runs in the background, and speaks again once
+// that is done. What it said first is an answer too. The Hub knows what was read of
+// them and shows the same only once.
+func TestClaudeKeepsEveryAnswerOfATurn(t *testing.T) {
+	const first, limit = "手册改好了：第一章重写，第二章补了表。测试在后台跑。", "You have hit your limit"
+	says := func(text string) string {
+		return `echo '{"type":"assistant","message":{"content":[{"type":"text","text":"` + text + `"}]}}'
+echo '{"type":"result","subtype":"success","is_error":false,"result":"` + text + `"}'
+`
+	}
+	fails := `echo '{"type":"assistant","message":{"content":[{"type":"text","text":"` + limit + `"}]}}'
+echo '{"type":"result","subtype":"success","is_error":true,"result":"` + limit + `"}'
+exit 1
+`
+	for _, c := range []struct{ name, script, answer, last, end string }{
+		{"one answer", says(first), first, first, "completed"},
+		{"a line about the tests follows", says(first) + says("测试过了。"), first + "\n\n测试过了。", "测试过了。", "completed"},
+		{"the same again", says(first) + says(first), first + "\n\n" + first, first, "completed"},
+		{"the whole again, with more", says(first) + says(first+"都过了。"), first + "\n\n" + first + "都过了。", first + "都过了。", "completed"},
+		{"an end without the words", says(first) + strings.Replace(says("测试过了。"), `"result":"测试过了。"`, `"result":""`, 1), first + "\n\n测试过了。", "测试过了。", "completed"},
+		{"the limit is reached afterwards", says(first) + fails, first, first, "error"},
+		{"the limit is reached at once", fails, "", "", "error"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			a := NewClaudeAdapter(script(t, `echo '{"type":"system","subtype":"init","session_id":"s"}'
+`+c.script), "")
+			startTurn(t, t.Context(), a, "")
+			var answers []string
+			var last string
+			var end protocol.AdapterEvent
+			for end.Kind == "" {
+				switch ev := <-a.Events(); ev.Kind {
+				case "message":
+					answers, last = append(answers, ev.Text), ev.Text[len(ev.Text)-ev.LastAnswer:]
+				case "completed", "error":
+					end = ev
+				}
+			}
+			if got := strings.Join(answers, "|"); got != c.answer || last != c.last || end.Kind != c.end {
+				t.Errorf("answered %q, at last %q, and ended with %s, want %q, %q and %s", got, last, end.Kind, c.answer, c.last, c.end)
+			}
+			if c.end == "error" && end.ErrorMessage != limit {
+				t.Errorf("the reason is %q", end.ErrorMessage)
+			}
+		})
+	}
+}
+
+// Claude has answered and the owner presses stop. Only what was at rest by then is
+// done. The answer stays either way.
+func TestClaudeIsNotDoneWhileACommandOfItsRuns(t *testing.T) {
+	t.Parallel()
+	const (
+		begins = `echo '{"type":"system","subtype":"init","session_id":"s"}'` + "\n"
+		runs   = `echo '{"type":"system","subtype":"task_started","task_id":"b1","tool_use_id":"t1","is_backgrounded":true}'` + "\n"
+		ends   = `echo '{"type":"system","subtype":"task_notification","task_id":"b1","tool_use_id":"t1","status":"completed"}'` + "\n"
+		answer = `echo '{"type":"assistant","message":{"content":[{"type":"text","text":"手册改好了。"}]}}'
+echo '{"type":"result","subtype":"success","is_error":false,"result":"手册改好了。"}'
+`
+		more = `echo '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"测试过了"}}}'` + "\n"
+	)
+	for name, c := range map[string][2]string{
+		"slow to leave":                {begins + answer, "completed"},
+		"the command is done as well":  {begins + runs + ends + answer, "completed"},
+		"the command runs":             {begins + runs + answer, "error"},
+		"it speaks about the command":  {begins + runs + answer + ends + begins + more, "error"},
+		"it has spoken about it, too":  {begins + runs + answer + ends + begins + answer, "completed"},
+		"it is sent to the background": {begins + strings.Replace(strings.Replace(runs, "task_started", "task_updated", 1), `"is_backgrounded":true`, `"patch":{"is_backgrounded":true}`, 1) + answer, "error"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			file := filepath.Join(t.TempDir(), "out")
+			a := NewClaudeAdapter(script(t, c[0]+"sh -c '"+writing(file)+"'"), "")
+			startTurn(t, t.Context(), a, "")
+			waitWriting(t, file)
+			stop(t, a)
+			want := strings.TrimSpace(strings.Repeat("手册改好了。\n\n", strings.Count(c[0], `"result":`)))
+			if reply, end := turnEnd(t, a); reply != want || end.Kind != c[1] {
+				t.Errorf("answered %q and ended with %s, want %q and %s", reply, end.Kind, want, c[1])
+			}
+		})
+	}
+}

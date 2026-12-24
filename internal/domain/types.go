@@ -2,6 +2,7 @@ package domain
 
 import (
 	"crypto/rand"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -77,6 +78,12 @@ func NormalizePermissionMode(raw PermissionMode) PermissionMode {
 	default:
 		return PermDefault
 	}
+}
+
+// Narrower is the one of two permissions that allows less.
+func Narrower(a, b PermissionMode) PermissionMode {
+	order := []PermissionMode{PermPlan, PermDefault, PermAuto, PermBypass}
+	return order[min(slices.Index(order, NormalizePermissionMode(a)), slices.Index(order, NormalizePermissionMode(b)))]
 }
 
 type SessionStatus string
@@ -467,6 +474,7 @@ type Message struct {
 	ExternalMsgID string
 	Recalled      bool
 	Truncated     bool
+	Unfinished    bool // the turn ended before the executor had said all of it
 	TranscriptRef string
 	TokenEstimate int
 	CreatedAt     time.Time

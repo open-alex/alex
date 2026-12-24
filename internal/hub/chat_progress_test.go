@@ -80,7 +80,7 @@ func TestPublicProgressBoundaries(t *testing.T) {
 			t.Fatalf("wrong association: %+v", r)
 		}
 	}
-	if h.liveDraft[th.ID].Text != "" {
+	if d, err := h.store.OpenDraft(ctx, th.ID, ""); err != nil || d.Text != "" {
 		t.Fatal("visible tail duplicated final message")
 	}
 }

@@ -54,7 +54,7 @@ test("总台查询进度只留一条问答，不开任务也不调用模型，�
   expect(record.session ?? null).toBeNull();
   expect((await (await request.get("/api/v1/missions")).json()).missions ?? []).toHaveLength(0);
   expect((await (await request.get("/api/v1/status")).json()).telemetry.event_count).toBe(0);
-  await button(page, "自动分流").click();
+  await button(page, "自动接上").click();
   await input(page).fill("验证权限 [FAKE:APPROVAL]");
   await button(page, "发送").click();
   await expect(page.locator("[data-approval-card]")).toBeVisible();

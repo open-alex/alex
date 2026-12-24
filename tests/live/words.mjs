@@ -48,7 +48,7 @@ const steps = [
     const from = Date.now();
     await say(t, "chat/send", text, seen.goal);
     const got = await after(t, seen.goal, from);
-    if (!got.receipt.includes("已登记等待")) return pass(false, got.note);
+    if (!got.receipt.includes("接着做：")) return pass(false, got.note);
     if (seen.brief) {
       const item = (await read(t, "progress")).waiting.find(i => i.mission_id === got.d.thread.MissionID);
       await t.api(`missions/${item.mission_id}/cancel-wait`, { generation: item.generation });

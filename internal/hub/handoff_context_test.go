@@ -686,7 +686,7 @@ func TestFeishuReplySaysWhyThereIsANewSession(t *testing.T) {
 			th, sess := seedWarmDM(t, h, domain.SessionCompleted, time.Minute)
 			target := FeishuReplyTarget{ChatID: "oc_dm", OriginMessageID: "om_1", ChatType: tc.kind, Restricted: tc.kind != "p2p"}
 			h.feishuLive.StartTurn(t.Context(), client, SendResult{ThreadID: th.ID, SessionID: sess.ID, Harness: domain.HarnessCC, Notice: "已换新会话，原因是换了权限" + carried}, target, tc.live, "")
-			h.feishuLive.OnAssistantMessage(th.ID, sess.ID, "接着改完了")
+			h.feishuLive.OnAssistantMessage(sess.ID, "msg_1", "接着改完了", "")
 			h.feishuLive.OnSessionTerminal(t.Context(), th.ID, sess.ID, FeishuTurnStateCompleted, "")
 			waitForCondition(t, 5*time.Second, func() bool { return h.feishuLive.findTurn(th.ID, sess.ID) == nil }, "the reply")
 			var last string

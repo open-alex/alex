@@ -532,7 +532,7 @@ func TestADirectoryIsNamedAsItIs(t *testing.T) {
 // itself, whoever chose it and whatever was allowed in between. Under the other
 // permissions it does what they say, and Alex adds no questions of its own.
 func TestCodexAsksWhereTheOwnerWantsToBeAsked(t *testing.T) {
-	const asks, writes = "readOnly on-request user", "workspaceWrite <nil> <nil>" // in auto opening the conversation has named the reviewer
+	const asks, writes = "readOnly on-request user", "workspaceWrite on-request auto_review"
 	last := func(s *resumeSite, n int) string {
 		s.Helper()
 		var turns []string

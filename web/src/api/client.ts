@@ -1,4 +1,5 @@
-import { hubRequest } from "./webAccess";
+import { t } from "@lingui/core/macro";
+import { HubError, hubRequest } from "./webAccess";
 
 export interface SlotStatus {
   slot_cap: number;
@@ -383,6 +384,8 @@ export interface ToolRunSummary {
   completed_at?: string;
   created_at?: string;
   calls?: ToolCallDetail[];
+  /** From when to when it waited for the owner, in milliseconds. Worked out on the page. */
+  waited?: [number, number][];
 }
 
 export interface MessageAttachment {
@@ -435,13 +438,8 @@ export interface LitestreamStatus {
 
 export interface WorktreeStatus {
   branch: string;
-  base_ref?: string;
   worktree_path?: string;
   repo_root?: string;
-  node_id?: string;
-  dirty_count: number;
-  ahead_count: number;
-  status?: string;
 }
 
 export interface WorktreeDiffFile {
@@ -637,6 +635,8 @@ export interface MessageInfo {
   ExternalMsgID?: string;
   Recalled?: boolean;
   Truncated: boolean;
+  /** The words broke off here: stopped, failed or cut off. */
+  Unfinished?: boolean;
   TranscriptRef: string;
   TokenEstimate: number;
   Attachments?: MessageAttachment[] | null;
@@ -660,6 +660,7 @@ export interface ApprovalInfo {
   Resolver: string;
   ExpiresAt: string;
   CreatedAt: string;
+  ResolvedAt?: string | null;
   Behind?: number;
   Shown: ApprovalShown; // only while it is pending
 }
@@ -874,11 +875,19 @@ async function reqJSON<T>(path: string, init?: RequestInit): Promise<T> {
     headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
     ...init,
   });
-  if (!res.ok) {
-    const txt = (await res.text()).trim();
-    throw new Error(txt || `HTTP ${res.status}`);
-  }
-  return (await res.json()) as T;
+  if (!res.ok) throw await refused(res);
+  return res.json().catch((e: unknown) => {
+    throw e instanceof SyntaxError ? unclear(res.status) : e;
+  });
+}
+
+const unclear = (status: number) =>
+  new HubError([502, 503, 504].includes(status) ? t`没有连上 Alex，请稍后再试` : t`Alex 没有正常回应（${status}），请稍后再试`, status);
+
+/** Hub 说的话照写。代理的出错页不是写给本人看的。 */
+async function refused(res: Response) {
+  const text = (await res.text()).trim();
+  return !text || text.startsWith("<") ? unclear(res.status) : new HubError(text, res.status);
 }
 
 export type NativeSource={Node:string; Name:string; Query:{Source:string;Days:number;Account:string;Projects:string[]|null}; Inventory:{Source:string;Account:string;Problem:string;Files:number;Sessions:number;Skipped:number;Unreadable:number;Reused:number;Turns:number;Projects:{ID:string;Name:string;Sessions:number}[]|null}}
@@ -1034,7 +1043,8 @@ export const api = {
     reqJSON<MemoryEntry[]>("/api/v1/settings/memories", { method: "POST", headers: webHeaders, body: JSON.stringify({ title, content }) }),
   forgetMemory: (id: string) =>
     reqJSON<MemoryEntry[]>("/api/v1/settings/memories?id=" + encodeURIComponent(id), { method: "DELETE", headers: webHeaders }),
-  status: () => reqJSON<HubStatus>("/api/v1/status"),
+  /** 有没有连上就看它。八秒没有回音就算没连上。 */
+  status: () => reqJSON<HubStatus>("/api/v1/status", { signal: AbortSignal.timeout(8_000) }),
   config: () => reqJSON<RuntimeConfig>("/api/v1/config"),
   updateConfig: (body: RuntimeConfig & { confirmed?: boolean }) =>
     reqJSON<RuntimeConfig>("/api/v1/config", { method: "PATCH", body: JSON.stringify(body) }),
@@ -1077,6 +1087,8 @@ export const api = {
       /** By message ID. */
       stops?: Record<string, Stopping>;
       followups?: WaitingWords[];
+      /** What is said now reaches it at once. Otherwise it waits for the end of the turn. */
+      hears_now?: boolean;
       /** Messages left out before and after the ones above. */
       older_messages?: boolean;
       newer_messages?: boolean;
@@ -1119,6 +1131,8 @@ export const api = {
     }),
   sendChat: (body: SendChatPayload) =>
     reqJSON<SendChatResult>("/api/v1/chat/send", { method: "POST", headers: webHeaders, body: JSON.stringify(body) }),
+  /** 按编号问一句话送到没有。没送到是 404；还在问归哪条时，thread_id 是空的。 */
+  whereSaid: (number: string) => reqJSON<{ thread_id: string }>("/api/v1/chat/said/" + number),
   intakeSend: (body: SendChatPayload) =>
     reqJSON<SendChatResult>("/api/v1/intake/send", { method: "POST", headers: webHeaders, body: JSON.stringify(body) }),
   classifier: () => reqJSON<ClassifierConfig>("/api/v1/classifier"),
@@ -1260,10 +1274,7 @@ export const api = {
     const fd = new FormData();
     fd.append("file", file);
     const res = await hubRequest("/api/v1/assets", { method: "POST", body: fd });
-    if (!res.ok) {
-      const txt = (await res.text()).trim();
-      throw new Error(txt || `HTTP ${res.status}`);
-    }
+    if (!res.ok) throw await refused(res);
     return (await res.json()) as AssetMeta;
   },
   search: (q: string, signal?: AbortSignal) =>

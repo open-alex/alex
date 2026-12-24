@@ -122,7 +122,7 @@ func whyStopped(status, message string, now time.Time) stopping {
 	case domain.ErrQuotaExhaust:
 		s.Why, s.Next = say.T("额度用完了"), say.T("等额度恢复后%s说「继续」，或者换个模型")
 		if back := time.Unix(t.resets, 0); back.After(now) {
-			s.Why = say.T("额度用完了，约 %s 恢复", clock(back, now))
+			s.Why = say.T("额度用完了，约 %s 恢复", clock(now, back))
 		} else if t.resets != 0 {
 			s.Why, s.Next = say.T("额度用完了，现在应该已经恢复"), say.T("%s说「继续」")
 		}
@@ -148,15 +148,6 @@ func whyStopped(status, message string, now time.Time) stopping {
 		s.Why, s.Open = say.T("执行器报了错"), true
 	}
 	return s
-}
-
-// clock leaves out the day if it is today.
-func clock(at, now time.Time) string {
-	at, now = at.Local(), now.Local()
-	if at.YearDay() == now.YearDay() && at.Year() == now.Year() {
-		return at.Format("15:04")
-	}
-	return at.Format("01-02 15:04")
 }
 
 // stopWords leaves a blank in next for how to open the conversation.

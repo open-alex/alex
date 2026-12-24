@@ -34,7 +34,7 @@ func (h *Hub) InterruptThread(ctx context.Context, tid domain.ThreadID, reason s
 	if _, err := h.store.GetThread(ctx, tid); err != nil {
 		return "", err
 	}
-	stopped, asked := false, map[string]bool{}
+	stopped, noMore, asked := false, false, map[string]bool{}
 	for {
 		turns, err := h.store.LiveTurns(ctx, tid)
 		if err != nil {
@@ -50,14 +50,16 @@ func (h *Hub) InterruptThread(ctx context.Context, tid domain.ThreadID, reason s
 		}
 		if next < 0 {
 			h.bus.Publish("thread.updated", map[string]any{"thread_id": tid})
-			return cmp.Or(stopStands(ctx, h, turns), say.T("已停止。")), nil
+			return andNoMore(cmp.Or(stopStands(ctx, h, turns), say.T("已停止。")), noMore), nil
 		}
-		asked[turns[next].Item.ID] = true
+		it := turns[next].Item
+		asked[it.ID] = true
 		reached, err := stopTurn(ctx, h, turns[next], reason)
 		if err != nil {
 			return "", err
 		}
 		stopped = stopped || reached
+		noMore = reached && endRepeats(ctx, h, tid, it.SessionID, it.ID) || noMore
 	}
 }
 
@@ -255,7 +257,7 @@ func stopCommand(ctx context.Context, h *Hub, req SendRequest) (res SendResult, 
 			threads = append(threads, d.Item.ThreadID)
 		}
 	}
-	others := 0
+	var others []domain.ThreadID
 	if route := req.feishuRoute; route != nil {
 		here, err := h.store.ListFeishuBotThreads(ctx, route.ChatID, route.ChatType, route.FeishuThreadID, route.OwnerScope, route.BotScope, 20)
 		if err != nil {
@@ -266,7 +268,7 @@ func stopCommand(ctx context.Context, h *Hub, req SendRequest) (res SendResult, 
 		})
 		// In a chat it is about what was started there, if anything was.
 		if len(local) == 1 || !h.verifiedOwner(ctx, req.ownerBinding) {
-			others = len(threads) - len(local)
+			others = slices.DeleteFunc(slices.Clone(threads), func(id domain.ThreadID) bool { return slices.Contains(local, id) })
 			threads = local
 		}
 	}
@@ -295,8 +297,49 @@ func stopCommand(ctx context.Context, h *Hub, req SendRequest) (res SendResult, 
 	return res, true, err
 }
 
+// saidToStop marks the number of a sentence that has stopped something. Its
+// sender may not have heard so and send it again.
+const saidToStop = "stop:"
+
+// stopSoon is how long a receipt waits to say that it has stopped. Nothing
+// changes the receipt afterwards, and most programs end within two seconds.
+var stopSoon = 3 * time.Second
+
+// stopsSoon tells whether what was told to stop did so in that time.
+func stopsSoon(ctx context.Context, h *Hub, tid domain.ThreadID) bool {
+	for until := time.Now().Add(stopSoon); time.Now().Before(until); time.Sleep(50 * time.Millisecond) {
+		turns, err := h.store.LiveTurns(ctx, tid)
+		if err != nil || ctx.Err() != nil || slices.ContainsFunc(turns, func(d store.Delivery) bool { return !h.nodes.IsOnline(d.Item.NodeID) }) {
+			return false
+		}
+		if len(turns) == 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// leftAlone says what else goes on. What waits for the owner does not run.
+func leftAlone(ctx context.Context, h *Hub, others []domain.ThreadID) string {
+	waits := 0
+	for _, id := range others {
+		if th, err := h.store.GetThread(ctx, id); err == nil && th.Status == "waiting_approval" {
+			waits++
+		}
+	}
+	switch runs := len(others) - waits; {
+	case runs > 0 && waits > 0:
+		return say.T("另外还有 %d 件在跑、%d 件在等你批准，没有动。", runs, waits)
+	case runs > 0:
+		return say.T("另外还有 %d 件在跑，没有动。", runs)
+	case waits > 0:
+		return say.T("另外还有 %d 件在等你批准，没有动。", waits)
+	}
+	return ""
+}
+
 // stopNamed keeps the command in the conversation it stops.
-func stopNamed(ctx context.Context, h *Hub, req SendRequest, tid domain.ThreadID, others int) (SendResult, error) {
+func stopNamed(ctx context.Context, h *Hub, req SendRequest, tid domain.ThreadID, others []domain.ThreadID) (SendResult, error) {
 	th, err := h.store.GetThread(ctx, tid)
 	if err != nil {
 		return SendResult{}, err
@@ -310,12 +353,20 @@ func stopNamed(ctx context.Context, h *Hub, req SendRequest, tid domain.ThreadID
 		res.StatusText = ""
 		return res, err
 	}
+	if req.ExternalMsgID != "" {
+		if err = h.store.SetSystemState(ctx, saidToStop+req.ExternalMsgID, "1"); err != nil {
+			return res, err
+		}
+	}
+	// The page of the conversation shows by itself how it stands. The end may have
+	// come since the answer was put together.
+	if (req.ThreadID == "" || req.feishuRoute != nil) && res.StatusText != say.T("这条对话现在没有在跑的任务。") && stopsSoon(ctx, h, tid) {
+		res.StatusText = andNoMore(say.T("已停止。"), strings.HasSuffix(res.StatusText, say.T("后面的提醒也不再响。")))
+	}
 	if req.ThreadID == "" {
 		res.StatusText = say.T("停的是「%s」。%s", plainLabel(cleanThreadTitle(th.Title), 48), res.StatusText)
 	}
-	if others > 0 {
-		res.StatusText += say.T("另外还有 %d 件在跑，没有动。", others)
-	}
+	res.StatusText += leftAlone(ctx, h, others)
 	return res, nil
 }
 
@@ -333,46 +384,51 @@ func askWhichToStop(ctx context.Context, h *Hub, threads []domain.ThreadID) (str
 }
 
 // settleStop reads whether the owner stopped the turn that is ending, what to
-// say about it, and whether this ending was handled before.
-func settleStop(ctx context.Context, h *Hub, sess domain.Session, meta turnMeta, ev protocol.NodeEventParams) (notice string, settled bool, err error) {
+// say about it, and whether this ending was handled before. A turn that was
+// done by then is a finished one, which needs no words.
+func settleStop(ctx context.Context, h *Hub, sess domain.Session, meta turnMeta, ev protocol.NodeEventParams) (notice string, stopped, settled bool, err error) {
 	var p struct {
 		Stopped bool `json:"stopped"`
 	}
 	_ = json.Unmarshal(ev.Payload, &p)
 	requested, settled, err := h.store.StopState(ctx, sess.ID, commandID(meta.ID, meta.Command))
 	if err != nil || settled || !p.Stopped && !requested {
-		return "", settled, err
+		return "", false, settled, err
 	}
+	done := ev.EventType == protocol.EventSessionCompleted
 	if notice = stoppedToNarrow(ctx, h, sess.ThreadID, commandID(meta.ID, meta.Command), ev); notice == "" {
-		notice = howItStopped(ev)
+		notice = howItStopped(ctx, h, sess, ev)
 	}
 	if last, err := h.store.GetLatestSessionByThread(ctx, sess.ThreadID); err != nil || last.ID == sess.ID {
-		return notice, false, err
+		return notice, true, false, err
 	}
 	// The conversation is at something else by now.
 	device := nameOfDevice(ctx, h, sess.NodeID)
-	if ev.EventType == protocol.EventSessionCompleted {
-		return say.T("上面这条回答来自之前在 %s 上的那一轮，它已经做完。", device), false, nil
+	if done {
+		return say.T("上面这条回答来自之前在 %s 上的那一轮，它已经做完。", device), true, false, nil
 	}
-	return say.T("之前在 %s 上的那一轮%s", device, notice), false, nil
+	return say.T("之前在 %s 上的那一轮%s", device, notice), true, false, nil
 }
 
-// howItStopped is what to say of a stopped turn right under its own work.
-func howItStopped(ev protocol.NodeEventParams) string {
+// howItStopped is what to say of a stopped turn right under its own work. One that
+// was done by then has said enough itself.
+func howItStopped(ctx context.Context, h *Hub, sess domain.Session, ev protocol.NodeEventParams) string {
 	var p struct {
+		turnMeta
 		Unsent bool   `json:"unsent"`
 		Closed string `json:"closed_goal"` // see calledOff
 	}
 	_ = json.Unmarshal(ev.Payload, &p)
+	text := say.T("已停止。")
 	switch {
 	case ev.EventType == protocol.EventSessionCompleted:
-		return say.T("点停止时这一轮已经做完，结果在上面。")
+		text = ""
 	case p.Closed != "":
-		return say.T("「%s」已经结束，这一轮没有做。", p.Closed)
+		text = say.T("「%s」已经结束，这一轮没有做。", p.Closed)
 	case p.Unsent:
-		return say.T("已停止，还没开始做。")
+		text = say.T("已停止，还没开始做。")
 	}
-	return say.T("已停止。")
+	return andNoMore(text, endRepeats(ctx, h, sess.ThreadID, sess.ID, commandID(p.ID, p.Command)))
 }
 
 // stoppedBefore returns store.ErrStopped if the owner stopped a session's turn
@@ -395,7 +451,7 @@ func stoppedAtLimit(ctx context.Context, h *Hub, th domain.Thread, sess domain.S
 	if !errors.Is(err, store.ErrStopped) {
 		return "", err
 	}
-	notice := howItStopped(ev)
+	notice := howItStopped(ctx, h, sess, ev)
 	_ = h.store.UpdateSessionStatus(ctx, sess.ID, domain.SessionInterrupted, "", "", "")
 	_ = h.store.UpdateThreadState(ctx, sess.ID, domain.SlotReleased, "interrupted")
 	if last, err := h.store.GetLatestSessionByThread(ctx, th.ID); err != nil || last.ID != sess.ID {

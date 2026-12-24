@@ -219,7 +219,7 @@ test("G08 事项执行中断开 Hub，离线结果补传且下一条只执行一
         page.getByText("output-beta", { exact: true }).first(),
       ).toBeVisible();
       await page.getByRole("button",{name:"概览",exact:true}).click();
-      await expect(page.getByText("最近执行 · 已回复")).toBeVisible();
+      await expect(page.getByText("最近执行 · 有结果")).toBeVisible();
       await page.getByRole("button",{name:"执行记录",exact:true}).click();
       await info.attach("receipts.json", {
         body: JSON.stringify({

@@ -33,6 +33,7 @@ type codexSession struct {
 	helped        bool  // the answer is written, and helpers of the turn are still at it
 	stopping      bool
 	resolvedModel string
+	began         codexRights
 	mode          domain.PermissionMode          // what Codex said it works with, empty under a grant
 	asked         map[domain.ApprovalID]codexAsk // what awaits a decision
 	steers        map[int64]chan error           // added words Codex has not answered yet
@@ -131,23 +132,28 @@ func (c *CodexAdapter) Kind() domain.HarnessKind { return domain.HarnessCodex }
 func (c *CodexAdapter) StartOrResume(ctx context.Context, req protocol.AdapterStartRequest) error {
 	c.mu.Lock()
 	cs := c.sessions[req.SessionID]
-	ready := cs != nil && cs.threadID != "" && !cs.stopping
+	ready := cs != nil && cs.threadID != "" && !cs.stopping && cs.began.allow(req)
 	if ready {
 		c.request(cs)
 	}
 	c.mu.Unlock()
 
 	if ready {
-		req.PermissionMode = cmp.Or(cs.mode, req.PermissionMode)
-		c.emitStarted(req.SessionID, cs.threadID, cs.mode)
+		mode := cs.mode
+		if mode != "" { // what it said was about the tier it was opened with, and this one may be less
+			mode = domain.Narrower(mode, req.PermissionMode)
+			req.PermissionMode = mode
+		}
+		c.emitStarted(req.SessionID, cs.threadID, mode)
 		// From here on only the reader reports how the turn ends.
 		if c.startTurn(cs, req) != nil {
 			cs.run.stop()
 		}
 		return nil
 	}
-	if cs != nil {
+	if cs != nil { // Codex lets a single program write to a thread
 		cs.run.stop()
+		<-cs.run.over
 	}
 
 	binary, args, err := codexLaunch(c.BinaryPath, runtime.GOOS, req)
@@ -157,7 +163,7 @@ func (c *CodexAdapter) StartOrResume(ctx context.Context, req protocol.AdapterSt
 	if req.OneShot {
 		args = append(args, "-c", "features.shell_tool=false", "-c", "web_search=\"disabled\"")
 	}
-	if c.ShimBinPath != "" && req.MCPSocketPath != "" {
+	if c.offersAlex(req) {
 		argsJSON, _ := json.Marshal([]string{"mcp-shim", "--socket", req.MCPSocketPath, "--session", string(req.SessionID)})
 		args = append(args,
 			"-c", fmt.Sprintf("mcp_servers.alex.command=%q", c.ShimBinPath),
@@ -194,6 +200,7 @@ func (c *CodexAdapter) StartOrResume(ctx context.Context, req protocol.AdapterSt
 		cmd:           cmd,
 		stdin:         stdin,
 		resolvedModel: req.Model,
+		began:         rightsOf(req),
 		asked:         make(map[domain.ApprovalID]codexAsk),
 		steers:        make(map[int64]chan error),
 	}
@@ -219,6 +226,16 @@ func (c *CodexAdapter) emitStarted(sid domain.SessionID, thread string, mode dom
 	c.emit(protocol.AdapterEvent{SessionID: sid, Kind: "started", CLISessionID: thread, CLIResumeCmd: "codex resume " + thread, PermissionMode: mode})
 }
 
+// alexInFull puts Alex's tools before the model from the start. Codex otherwise
+// keeps them back until the model looks for one by name, and to remind the owner
+// in a minute it looks for a timer, finds none and sleeps. A Codex that does not
+// know this ignores it here. On its command line it would refuse to start.
+var alexInFull = map[string]any{"mcp_servers.alex.omit_tools_from": []string{"deferred"}}
+
+func (c *CodexAdapter) offersAlex(req protocol.AdapterStartRequest) bool {
+	return c.ShimBinPath != "" && req.MCPSocketPath != ""
+}
+
 func (c *CodexAdapter) openThread(cs *codexSession, req protocol.AdapterStartRequest) error {
 	if err := cs.sendRPC(map[string]any{
 		"jsonrpc": "2.0",
@@ -239,7 +256,7 @@ func (c *CodexAdapter) openThread(cs *codexSession, req protocol.AdapterStartReq
 	}
 	if req.Grant != nil {
 		delete(params, "sandbox")
-		params["permissions"] = codexWorkspace
+		params["permissions"] = codexProfile(req)
 		params["approvalPolicy"] = "on-request"
 		params["approvalsReviewer"] = "user"
 	}
@@ -255,6 +272,9 @@ func (c *CodexAdapter) openThread(cs *codexSession, req protocol.AdapterStartReq
 		if req.Model != "" && req.Model != "default" {
 			resParams["model"] = req.Model
 		}
+		if c.offersAlex(req) {
+			resParams["config"] = alexInFull
+		}
 		return cs.sendRPC(map[string]any{
 			"jsonrpc": "2.0",
 			"id":      c.seq.Add(1),
@@ -265,6 +285,9 @@ func (c *CodexAdapter) openThread(cs *codexSession, req protocol.AdapterStartReq
 	params["cwd"], params["developerInstructions"] = req.CWD, req.PrefixBlock
 	if req.Model != "" && req.Model != "default" {
 		params["model"] = req.Model
+	}
+	if c.offersAlex(req) {
+		params["config"] = alexInFull
 	}
 	return cs.sendRPC(map[string]any{
 		"jsonrpc": "2.0",
@@ -321,15 +344,19 @@ func (c *CodexAdapter) startTurn(cs *codexSession, req protocol.AdapterStartRequ
 			params["effort"] = eff.Native
 		}
 	}
-	if req.Grant != nil {
-		params["permissions"] = codexWorkspace
-		params["approvalPolicy"] = "on-request"
-	} else if asksFirst(req) {
+	// Codex goes on with the rights of the turn before unless it is told others.
+	params["approvalPolicy"] = "on-request"
+	switch mode := NormalizePermissionMode(req.PermissionMode); {
+	case req.Grant != nil:
+		params["permissions"] = codexProfile(req)
+	case mode == domain.PermPlan || asksFirst(req):
 		// In a read-only sandbox it has to ask for whatever writes or goes online.
 		// The answer counts for that one step, and after a refusal it goes on.
-		params["sandboxPolicy"] = map[string]any{"type": "readOnly", "networkAccess": false}
-		params["approvalPolicy"], params["approvalsReviewer"] = "on-request", "user"
-	} else if len(req.ScopeRoots) > 0 && NormalizePermissionMode(req.PermissionMode) == domain.PermAuto {
+		params["sandboxPolicy"], params["approvalsReviewer"] = map[string]any{"type": "readOnly", "networkAccess": false}, "user"
+	case mode == domain.PermBypass:
+		params["approvalPolicy"], params["sandboxPolicy"] = "never", map[string]any{"type": "dangerFullAccess"}
+	case len(req.ScopeRoots) > 0:
+		params["approvalsReviewer"] = "auto_review"
 		params["sandboxPolicy"] = map[string]any{
 			"type":          "workspaceWrite",
 			"writableRoots": req.ScopeRoots,
@@ -353,7 +380,8 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 	// Only this goroutine assembles the public text. A new native turn must
 	// not inherit an earlier answer when the next turn fails to produce one.
 	var lastText strings.Builder
-	var terminal, partial bool
+	var terminal, partial, kept bool
+	var spoken numbering
 	var resetsAt int64
 	var writeErr error
 	var end []protocol.AdapterEvent
@@ -527,7 +555,7 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 				c.emit(answered[0])
 			}
 			lastText.Reset()
-			terminal, partial, answered = false, false, nil
+			terminal, partial, kept, answered = false, false, false, nil
 			if turn, ok := params["turn"].(map[string]any); ok {
 				turnID, _ = turn["id"].(string)
 				c.mu.Lock()
@@ -539,6 +567,12 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 			if item, ok := params["item"].(map[string]any); ok {
 				if id, _ := item["id"].(string); item["type"] == "fileChange" {
 					edits[id] = item["changes"]
+				}
+				// The owner cut in. Codex leaves what it was saying at that and begins anew.
+				if item["type"] == "userMessage" && lastText.Len() > 0 {
+					c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "message", Text: lastText.String(), GoesOn: true, Unfinished: partial})
+					lastText.Reset()
+					partial, kept, spoken.cut = false, true, true
 				}
 				if ev := codexItemEvent(req.SessionID, item, true); ev != nil {
 					c.emit(*ev)
@@ -570,24 +604,27 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 			}
 		case "item/agentMessage/delta":
 			if d, _ := params["delta"].(string); d != "" {
+				id, _ := params["itemId"].(string)
+				part := spoken.of(id)
 				if !partial {
 					lastText.Reset()
 					partial = true
 				}
 				lastText.WriteString(d)
-				c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "delta", Text: d})
+				c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "delta", Text: d, Part: part})
 			}
 		case "item/completed":
 			if item, ok := params["item"].(map[string]any); ok {
 				if item["type"] == "agentMessage" {
 					if txt, _ := item["text"].(string); txt != "" {
 						if !partial {
-							c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "delta", Text: txt})
+							id, _ := item["id"].(string)
+							c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "delta", Text: txt, Part: spoken.of(id)})
 						}
 						lastText.Reset()
 						lastText.WriteString(txt)
 					}
-					partial = false
+					partial, spoken.cut = false, true
 				} else if ev := codexItemEvent(req.SessionID, item, false); ev != nil {
 					refusals.end(ev)
 					c.emit(*ev)
@@ -604,7 +641,7 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 				}
 				inTok, cached, cw, outTok, emit := computeCodexUsageDelta(totals[thread], tu)
 				// Opening a thread again repeats the last count of its last turn.
-				if of, _ := params["turnId"].(string); emit && (helper || of == "" || of == turnID) {
+				if of, _ := params["turnId"].(string); emit && (helper || turnID != "" && (of == "" || of == turnID)) {
 					usedModel := cs.resolvedModel
 					if usedModel == "" {
 						usedModel = req.Model
@@ -645,6 +682,10 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 				continue
 			}
 			txt := lastText.String()
+			if txt == "" && kept {
+				finish(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "completed"})
+				continue
+			}
 			if txt == "" {
 				fail(domain.ErrProtocol, "Codex returned no assistant response")
 				continue

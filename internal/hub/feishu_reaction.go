@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 )
@@ -100,20 +101,32 @@ func (t *feishuReactionTracker) slot(originMessageID string) *feishuReactionSlot
 // SetState transitions the bot's reaction on originMessageID to state.
 // Best-effort: API errors are swallowed so reactions never block the main reply flow.
 func (t *feishuReactionTracker) SetState(ctx context.Context, client FeishuRichClient, originMessageID string, state FeishuReactionState) {
+	t.setWhile(ctx, client, originMessageID, state, func() bool { return true })
+}
+
+// setWhile is SetState for what may be out of date once the marks before it are
+// through. It reports whether it still held.
+func (t *feishuReactionTracker) setWhile(ctx context.Context, client FeishuRichClient, originMessageID string, state FeishuReactionState, holds func() bool) bool {
 	if client == nil || !isValidFeishuMessageID(originMessageID) {
-		return
+		return true
 	}
 	emoji := feishuStatusEmoji(state)
 	if emoji == "" && state != FeishuReactionStopped {
-		return
+		return true
 	}
 	s := t.slot(originMessageID)
 	select {
 	case s.gate <- struct{}{}:
 	case <-ctx.Done():
-		return
+		return true
 	}
 	defer func() { <-s.gate }()
+	if ctx.Err() != nil {
+		return true // the number of the last mark is kept for the next process
+	}
+	if !holds() {
+		return false
+	}
 
 	t.mu.Lock()
 	prevID := s.reactionID
@@ -121,9 +134,11 @@ func (t *feishuReactionTracker) SetState(ctx context.Context, client FeishuRichC
 	t.mu.Unlock()
 
 	if prevEmoji == emoji && prevID != "" {
-		return
+		return true
 	}
 
+	ctx, done := toItsEnd(ctx)
+	defer done()
 	if prevID != "" {
 		_ = client.RemoveReaction(ctx, originMessageID, prevID)
 	}
@@ -148,6 +163,16 @@ func (t *feishuReactionTracker) SetState(ctx context.Context, client FeishuRichC
 	if row != "" {
 		t.save(ctx, row, saved)
 	}
+	return true
+}
+
+// toItsEnd gives what is being told to Feishu three of the five seconds in which
+// the Hub stops. Feishu may have taken it already, and the next process has to know
+// its number: a mark or a card that nobody knows of says "in progress" for good.
+func toItsEnd(ctx context.Context) (longer context.Context, done func()) {
+	longer, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	stop := context.AfterFunc(ctx, func() { time.AfterFunc(3*time.Second, cancel) })
+	return longer, func() { stop(); cancel() }
 }
 
 // Forget removes cached reaction state for originMessageID once no further updates are expected.

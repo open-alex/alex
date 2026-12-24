@@ -34,7 +34,10 @@ type waitRequest struct {
 	Deadline    time.Time        `json:"deadline,omitempty"`
 	Thread      domain.ThreadID  `json:"thread_id,omitempty"`
 	AnswerOnly  bool             `json:"answer_only,omitempty"` // the instruction is a question, so the wake may not change anything
+	Times       int              `json:"times,omitempty"`       // how often in all, if the owner said
+	Nth         int              `json:"nth,omitempty"`         // which of them this is, from the second on
 	remote      bool
+	made        bool             // the mission is there for nothing else
 	replaces    domain.TriggerID // the wait this one takes over from
 	extended    bool             // the same condition with more time
 }
@@ -65,7 +68,9 @@ func (h *Hub) controlMission(w http.ResponseWriter, r *http.Request, mid domain.
 			http.Error(w, say.T("请检查等待条件"), http.StatusBadRequest)
 			return
 		}
-		receipt, err = h.registerWait(r.Context(), mid, q)
+		if receipt, err = h.registerWait(r.Context(), mid, q); err == nil {
+			err = askedOnPage(r.Context(), h, mid, isWebOwner(r))
+		}
 	} else {
 		var q ownerAnswer
 		if dec.Decode(&q) != nil {
@@ -111,6 +116,8 @@ func (h *Hub) registerWait(ctx context.Context, mid domain.MissionID, q waitRequ
 	}
 	c.Job, c.Evidence, c.Command = nil, nil, ""
 	c.RemoteWait = q.remote
+	c.PutOff = c.PutOff || q.made
+	c.Reminder = q.Kind == "time" && q.AnswerOnly && (q.made || c.Reminder)
 	if q.Thread != "" {
 		th, e := h.store.GetThread(ctx, q.Thread)
 		if e != nil || th.MissionID != mid || !h.localProfileAllowed(ctx, th) {
@@ -123,7 +130,10 @@ func (h *Hub) registerWait(ctx context.Context, mid domain.MissionID, q waitRequ
 		return "", err
 	}
 	project, bound := h.boundProject(ctx, mid, all)
-	if bound {
+	if q.Thread != "" { // wherever the conversation is by then, and whoever he talks to there
+		c.Node, c.CWD, c.Harness = "", "", ""
+	}
+	if bound && !c.Reminder {
 		c.Node, c.CWD = project.NodeID, project.Repository
 	}
 	desc, due, err := waitTerms(ctx, h, m, &q, project, bound)
@@ -139,6 +149,9 @@ func (h *Hub) registerWait(ctx context.Context, mid domain.MissionID, q waitRequ
 	if !q.Deadline.IsZero() {
 		c.AskAt = q.Deadline
 	}
+	if q.Kind == "time" {
+		c.AskAt = time.Time{} // it comes by itself, there is nothing to ask about
+	}
 	text := q.Instruction
 	q.Instruction = ""
 	raw, _ := json.Marshal(q)
@@ -147,10 +160,10 @@ func (h *Hub) registerWait(ctx context.Context, mid domain.MissionID, q waitRequ
 		return "", err
 	}
 	h.publishControl(mid)
-	when := say.T("每 60 秒检查一次")
 	if q.Kind == "time" {
-		when = say.T("到点自动继续")
+		return timeReceipt(now, q, text), nil
 	}
+	when := say.T("每 60 秒检查一次")
 	receipt := say.Later("已登记等待，条件是%s。%s，不调用模型。到 %s 仍没有进展会问你，可以指定再等多久或直接发指令。")
 	if q.extended {
 		receipt = say.Later("已延长等待，条件是%s。%s，不调用模型。到 %s 仍没有进展会问你，可以指定再等多久或直接发指令。")
@@ -173,7 +186,7 @@ func waitTerms(ctx context.Context, h *Hub, m domain.Mission, q *waitRequest, pr
 		if !q.At.After(now) {
 			return fail(say.Errorf("请指定未来的时间"))
 		}
-		return q.At.Local().Format("2006-01-02 15:04:05"), q.At, nil
+		return q.At.Local().Format("01-02 15:04"), q.At, nil
 	case "mission":
 		target, _, e := h.store.GetMission(ctx, q.Mission)
 		if e != nil || q.Mission == m.ID || target.AgentID != m.AgentID {
@@ -436,6 +449,7 @@ func resumeState(c *store.MissionControl, thread domain.ThreadID, now time.Time,
 		!job.Change.DirtyStart && c.Attempt > 0
 	c.Thread = thread
 	c.Attempt = 0
+	c.Reminder = c.Reminder && met
 	c.Since = now
 	c.AskAt = now.Add(stallInterval)
 	c.Asked = false
@@ -634,22 +648,25 @@ func tellRunning(ctx context.Context, h *Hub, mid domain.MissionID, c store.Miss
 // running clock as soon as every instruction on this goal has settled. The
 // same reconciliation also handles a restart between delivery and projection.
 func (h *Hub) settleIdleTurn(ctx context.Context, mid domain.MissionID, c store.MissionControl) bool {
+	if c.Reminder && c.Job == nil {
+		return settleReminder(ctx, h, mid, c)
+	}
 	if c.Thread == "" || (c.Phase != "working" && c.Phase != "repairing" && c.Phase != "queued") || c.WaitID != "" {
 		return false
 	}
-	var status, delivery, author, reply string
-	err := h.store.Reader().QueryRowContext(ctx, `SELECT i.status,i.delivery,
+	var status, delivery, stopped, author, reply string
+	err := h.store.Reader().QueryRowContext(ctx, `SELECT i.status,i.delivery,coalesce(json_extract(i.item,'$.stop_requested_at'),''),
 		coalesce(json_extract(i.item,'$.author_id'),''), coalesce(json_extract(i.item,'$.reply_message_id'),'')
 		FROM instructions i
 		WHERE i.mission_id=? AND json_extract(i.item,'$.thread_id')=?
 		AND NOT EXISTS(SELECT 1 FROM instructions WHERE mission_id=? AND (status IN ('pending','in_flight','needs_review') OR delivery IN ('queued','sent','needs_review')))
 		AND NOT EXISTS(SELECT 1 FROM threads WHERE mission_id=? AND status IN ('starting','running','queued','waiting_approval','outcome_unknown'))
-		ORDER BY i.rowid DESC LIMIT 1`, mid, c.Thread, mid, mid).Scan(&status, &delivery, &author, &reply)
+		ORDER BY i.rowid DESC LIMIT 1`, mid, c.Thread, mid, mid).Scan(&status, &delivery, &stopped, &author, &reply)
 	over := []string{"done", "failed", "interrupted"}
 	if err != nil || !slices.Contains(over, status) || (delivery != "" && !slices.Contains(over, delivery)) {
 		return false
 	}
-	if job := workUnderCheck(c); status == "done" && job != nil {
+	if job := workUnderCheck(c); status == "done" && stopped == "" && job != nil {
 		now := h.now()
 		c.Phase, c.CWD, c.Asked, c.Since, c.AskAt = "checking", job.Change.Repository, false, now, now.Add(stallInterval)
 		c.Detail = say.T("正在独立检查候选改动")

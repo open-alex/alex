@@ -84,11 +84,10 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 				latestSess = &s
 			}
 			msgs, older, newer, _ := h.store.MessageWindow(r.Context(), tid, 100, r.URL.Query().Get("reply"))
+			restoreAnswers(r.Context(), h, msgs)
 			h.labelPriorControlMessages(r.Context(), th, msgs)
 			allAprs, _ := h.store.ListApprovals(r.Context(), "")
-			h.draftMu.Lock()
-			draft := h.liveDraft[tid]
-			h.draftMu.Unlock()
+			draft, _ := h.store.OpenDraft(r.Context(), tid, "")
 			payload := map[string]any{
 				"thread":              th,
 				"messages":            msgs,
@@ -104,6 +103,7 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 				"where":               placeOf(r.Context(), h, th),
 				"routes":              routesIn(r.Context(), h, tid),
 				"followups":           followupsIn(r.Context(), h, tid),
+				"hears_now":           latestSess != nil && latestSess.Status == domain.SessionRunning && hearsMidTurn(latestSess.Harness),
 				"permission_mode":     conversationTier(r.Context(), h, th),
 			}
 			if h.ownerWorkspace(r) && h.localProfileAllowed(r.Context(), th) {

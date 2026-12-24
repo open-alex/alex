@@ -11,6 +11,7 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/say"
 )
 
 // AgyAdapter runs the official `agy` binary in structured stream-json mode
@@ -112,7 +113,8 @@ func (a *AgyAdapter) execTurn(ctx context.Context, r *process, req protocol.Adap
 
 	sc := bufio.NewScanner(stdout)
 	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
-	var streamed strings.Builder
+	var streamed, paragraphs strings.Builder // agy itself runs them together
+	var spoken numbering
 	var finalText string
 	var gotResult bool
 	var failedClass domain.ErrorClass
@@ -129,7 +131,11 @@ func (a *AgyAdapter) execTurn(ctx context.Context, r *process, req protocol.Adap
 				ev.PermissionMode = agySays(ev.PermissionMode, req.PermissionMode)
 			}
 			if ev.Kind == "delta" {
-				streamed.WriteString(ev.Text)
+				if streamed.WriteString(ev.Text); spoken.cut && paragraphs.Len() > 0 {
+					paragraphs.WriteString("\n\n")
+				}
+				paragraphs.WriteString(ev.Text)
+				ev.Part = spoken.now()
 			} else if isDone && !isErr && ev.Text != "" {
 				finalText = ev.Text
 				ev.Text = ""
@@ -138,10 +144,14 @@ func (a *AgyAdapter) execTurn(ctx context.Context, r *process, req protocol.Adap
 				a.emit(*ev)
 			}
 		}
+		spoken.cut = spoken.cut || ev == nil || ev.Kind != "delta"
 		if isDone {
 			gotResult = true
 			if isErr {
 				failedClass, failedMsg = errClass, errMsg
+				if failedMsg == strings.TrimRight(streamed.String(), "\n") { // half an answer is no reason
+					failedMsg = say.T("agy 没说原因就结束了")
+				}
 			}
 		}
 	}
@@ -168,8 +178,8 @@ func (a *AgyAdapter) execTurn(ctx context.Context, r *process, req protocol.Adap
 		a.emitError(req.SessionID, cmp.Or(reported, agyFailure(errMsg)), errMsg)
 		return
 	}
-	if finalText == "" {
-		finalText = strings.TrimRight(streamed.String(), "\n")
+	if finalText == "" || finalText == strings.TrimRight(streamed.String(), "\n") {
+		finalText = strings.TrimRight(paragraphs.String(), "\n")
 	}
 	if finalText == "" {
 		a.emitError(req.SessionID, domain.ErrProtocol, "agy returned no assistant response")

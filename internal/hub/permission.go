@@ -95,7 +95,7 @@ func keepTier(ctx context.Context, h *Hub, req SendRequest, picked domain.Permis
 	if req.switchedFrom != "" { // that turn goes on in the tier it began with
 		return nil
 	}
-	mine := picked != "" && req.ownerBinding == webOwner && !req.placed && req.followup == ""
+	mine := picked != "" && req.ownerBinding == webOwner && !req.placed && req.followup == "" && req.missionItemID == ""
 	if kept, err := keptTier(ctx, h, id); !mine && (err != nil || kept != "") {
 		return nil
 	}
@@ -221,7 +221,7 @@ func startLess(ctx context.Context, h *Hub, next QueuedTurn, d store.Delivery, t
 		err = errors.New(why)
 	}
 	if err == nil {
-		err = h.store.NarrowSession(ctx, sess.ID, tier)
+		err = h.store.SetPermission(ctx, sess.ID, tier)
 	}
 	if err == nil {
 		next.Dispatch.PermissionMode = tier
@@ -284,17 +284,11 @@ func noWider(ctx context.Context, h *Hub, from domain.Session, to domain.ThreadI
 	return lesser(from.PermissionMode, tierOf(ctx, h, SendRequest{ThreadID: to}))
 }
 
-func lesser(a, b domain.PermissionMode) domain.PermissionMode {
-	if narrower(a, b) {
-		b = a
-	}
-	return domain.NormalizePermissionMode(b)
-}
+func lesser(a, b domain.PermissionMode) domain.PermissionMode { return domain.Narrower(a, b) }
 
 // narrower tells whether a permission allows less than another one.
 func narrower(a, b domain.PermissionMode) bool {
-	order := []domain.PermissionMode{domain.PermPlan, domain.PermDefault, domain.PermAuto, domain.PermBypass}
-	return slices.Index(order, domain.NormalizePermissionMode(a)) < slices.Index(order, domain.NormalizePermissionMode(b))
+	return domain.Narrower(a, b) != domain.NormalizePermissionMode(b)
 }
 
 // These stand in the place of a tier when a session does not work by one.
