@@ -230,6 +230,43 @@ function flows(entry, width) {
       await expect(home).toContainText("Fake");
     });
 
+    test(name("完全放行离开就退回默认，写好的话和别的选择还在"), async ({ page }) => {
+      const asks = page.locator("[data-perm-trigger]");
+      const allow = async (mode) => {
+        await asks.click();
+        await page.locator(`[data-perm-option="${mode}"]`).click();
+      };
+      for (const path of ["/", "/c"]) {
+        await page.goto(path);
+        await expect(box(page)).toBeEnabled();
+        await allow("plan");
+        await go(page, "/nodes");
+        await go(page, path);
+        await expect(asks).toContainText("只读规划");
+        await box(page).fill("看看有哪些旧文件");
+        for (const leave of [
+          async () => {
+            await go(page, "/nodes");
+            await go(page, path);
+          },
+          () => page.reload(),
+        ]) {
+          await allow("bypass");
+          await expect(page.locator("[data-bypass-banner]")).toBeVisible();
+          await leave();
+          await expect(box(page)).toHaveValue("看看有哪些旧文件");
+          await expect(asks).toContainText("默认询问");
+          await expect(page.locator("[data-bypass-banner]")).toHaveCount(0);
+        }
+      }
+      await capture(page, "asks-again");
+      // 另一条对话里也不会跟过去。
+      const first = await say(page, "看看有哪些旧文件");
+      expect(first.permission_mode).toBe("default");
+      await allow("bypass");
+      expect((await say(page, "都删掉")).permission_mode).toBe("bypass");
+    });
+
     test(name("它做好的文件显示中文名，点一下就拿到；不给的说为什么"), async ({ page }) => {
       await page.goto("/c");
       await say(page, "写一份手册");

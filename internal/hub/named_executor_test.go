@@ -209,7 +209,9 @@ func TestTheNamedExecutorIsAway(t *testing.T) {
 	mac.works(mac.dispatched(1), "cli-1")
 	mac.drop()
 	waitForCondition(t, 5*time.Second, func() bool { return !h.nodes.IsOnline(mac.id) }, "the device to be away")
-	air := newStopDevice(t, h, "air", func(d *stopDevice, _ *domain.Node) { d.runs = []domain.HarnessKind{domain.HarnessCC, domain.HarnessCodex} })
+	air := newStopDevice(t, h, "air", func(d *stopDevice, _ *domain.Node) {
+		d.runs = []domain.HarnessKind{domain.HarnessCC, domain.HarnessCodex}
+	})
 	const said = "用 Pi 查一下天气"
 	d.says(decide.New, "", 1)
 	d.names(said, 1)
