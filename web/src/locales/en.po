@@ -688,14 +688,6 @@ msgstr "← Back"
 msgid "＋ 关联对话"
 msgstr "+ Link chat"
 
-#: src/components/chat/WorktreeBar.tsx
-msgid "<0/>{dirty} 未提交"
-msgstr "<0/>{dirty} uncommitted"
-
-#: src/components/chat/WorktreeBar.tsx
-msgid "<0/>工作区干净"
-msgstr "<0/>Workspace clean"
-
 #. placeholder {0}: pending.name
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "<0>{0}</0> 已换取独立设备凭证，正在建立 WSS 连接并上报执行器状态…"
@@ -796,10 +788,6 @@ msgstr "Codex can use skills with resource files"
 #: src/components/TriggerDrawer.tsx
 msgid "cron（定时）"
 msgstr "cron (scheduled)"
-
-#: src/components/chat/WorktreeBar.tsx
-msgid "Diff / 合并"
-msgstr "Diff / merge"
 
 #: src/components/ProjectDirectoryBrowser.tsx
 msgid "Git 仓库"
@@ -5083,7 +5071,6 @@ msgstr "Basis for summary"
 msgid "撤权并清除知识"
 msgstr "Revoke and clear knowledge"
 
-#: src/components/chat/WorktreeBar.tsx
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "撤销上轮"
 msgstr "Undo last turn"
@@ -6843,10 +6830,6 @@ msgstr "Add attachment (drag and drop or paste a screenshot)"
 #: src/pages/RepositoryScanDialog.tsx
 msgid "清单已更新，项目关联保持不变。"
 msgstr "List updated. Project links are unchanged."
-
-#: src/components/chat/WorktreeBar.tsx
-msgid "清理"
-msgstr "Clean up"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "清理中…"
