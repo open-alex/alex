@@ -178,6 +178,7 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"跑起来�
 			a := NewClaudeAdapter(script(t, c.script+"sh -c 'trap \"exit 130\" INT; "+writing(file)+"'"), "")
 			startTurn(t, t.Context(), a, "")
 			waitWriting(t, file)
+			nextOf(t, a, "delta") // so that what was said before the stop is also read before it
 			stop(t, a)
 			reply, end := turnEnd(t, a)
 			for i := range end.Cut {
