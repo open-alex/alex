@@ -264,6 +264,21 @@ func TestTurnThatWaitsHoldsUpNothing(t *testing.T) {
 	r.wantText("new.txt", "y\n")
 }
 
+// waits comes back once a turn has found its checkout taken.
+func (r *changesRig) waits() {
+	r.t.Helper()
+	for limit := time.Now().Add(time.Minute); ; time.Sleep(10 * time.Millisecond) {
+		r.d.mu.Lock()
+		waits := r.d.access["ses"].roots != nil
+		r.d.mu.Unlock()
+		if waits {
+			return
+		} else if time.Now().After(limit) {
+			r.t.Fatal("the turn does not wait")
+		}
+	}
+}
+
 // startsSlowly lets a test in when an executor is about to be started.
 type startsSlowly struct {
 	protocol.HarnessAdapter
@@ -288,7 +303,7 @@ func TestStopReachesATurnThatHasJustStoppedWaiting(t *testing.T) {
 		t.Helper()
 		release := taken(t, r.repo, syscall.LOCK_EX)
 		r.begin("echo x > new.txt; sleep 30; echo x > late.txt")
-		time.Sleep(500 * time.Millisecond)
+		r.waits()
 		release()
 		when()
 		if msg := r.reply(r.stop("ses")); msg.Error != nil {
@@ -330,7 +345,7 @@ func TestStopReachesATurnThatTriesAgain(t *testing.T) {
 	release := taken(t, r.repo, syscall.LOCK_EX)
 	defer release()
 	r.begin("echo x > new.txt")
-	time.Sleep(500 * time.Millisecond)
+	r.waits()
 	trying := filepath.Join(t.TempDir(), "trying")
 	happens("echo x > '" + trying + "'; sleep 1")
 	for limit := time.Now().Add(time.Minute); fileSize(trying) == 0; time.Sleep(10 * time.Millisecond) {
