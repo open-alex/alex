@@ -1860,7 +1860,7 @@ msgstr "Stop listening"
 
 #: src/pages/ChannelsPage.tsx
 msgid "停止监听或解绑以后，所有 profile 的机器人也一起断开。"
-msgstr "Stopping or unlinking also disconnects the bots of all profiles."
+msgstr "Stopping or unbinding also disconnects the bots of all profiles."
 
 #: src/pages/KnowledgePatrol.tsx
 msgid "停止识别"
