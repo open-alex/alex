@@ -113,6 +113,7 @@
   "Codex 提炼、Claude Code 复核": "Codex to distil and Claude Code to review",
   "Codex 最低档为 low，已自动调整为 low": "The lowest Codex setting is low, adjusted to low",
   "Hub Vault 不可用，无法读取飞书 App Secret": "The Hub’s vault is not available, so the Feishu App Secret cannot be read",
+  "Hub 不认这台设备的凭据，没有让它连上。可能是它在网页上被删掉了，或者另外配对过。要接着用，在网页「设备」页点「配对设备」，填它在那里的名字，已经有这台设备就勾上「替换」，再停掉这里的 Alex，运行给出的命令": "The Hub does not accept the credentials of this device and did not let it in. It may have been removed on the page, or paired somewhere else. To go on using it, choose Pair device on the Devices page, enter the name it has there, tick Replace if it is listed already, then stop Alex here and run the command you are given",
   "Hub 没有在运行": "the Hub is not running",
   "Pi 仅提供文本对话，不调用本机工具或 MCP": "Pi offers text chat only. It calls no tools on the device and no MCP",
   "Schema 2.0 测试卡片": "Schema 2.0 test card",

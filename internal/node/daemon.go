@@ -31,6 +31,7 @@ import (
 
 type DaemonConfig struct {
 	NodeID          string
+	OtherIDs        []string // tried in turn when the Hub refuses the device under NodeID
 	NodeName        string
 	NodeDir         string
 	HubWSURL        string
@@ -39,6 +40,7 @@ type DaemonConfig struct {
 	Harnesses       []domain.NodeHarness
 	Adapters        map[domain.HarnessKind]protocol.HarnessAdapter
 	RefreshAdapters func(ctx context.Context) (map[domain.HarnessKind]protocol.HarnessAdapter, []domain.NodeHarness)
+	SignedIn        func(nodeID string) // hears the ID under which the Hub let the device in
 	Clock           Clock
 	WatchdogIdle    time.Duration // how long a CLI may say nothing after it was started
 	ShimSocketSeed  string
@@ -313,17 +315,36 @@ func (d *Daemon) WaitConnected(ctx context.Context) error {
 	}
 }
 
+// signIn opens the connection, under the first ID that goes with the credentials.
+func (d *Daemon) signIn(ctx context.Context) (*websocket.Conn, error) {
+	d.mu.Lock()
+	ids := append([]string{d.cfg.NodeID}, d.cfg.OtherIDs...)
+	d.mu.Unlock()
+	var refused error
+	for _, id := range ids {
+		hdr := http.Header{}
+		hdr.Set("Authorization", "Bearer "+d.cfg.BearerToken)
+		hdr.Set("X-Alex-Node-Name", d.cfg.NodeName)
+		if id != "" {
+			hdr.Set("X-Alex-Node-ID", id)
+		}
+		c, resp, err := websocket.Dial(ctx, d.cfg.HubWSURL, &websocket.DialOptions{HTTPHeader: hdr})
+		if resp != nil && resp.Body != nil {
+			_ = resp.Body.Close()
+		}
+		if err == nil || resp == nil || resp.StatusCode != http.StatusUnauthorized {
+			return c, err
+		}
+		refused = err
+	}
+	if d.cfg.InHub { // gets new credentials when the Hub starts again
+		return nil, refused
+	}
+	return nil, say.Errorf("Hub 不认这台设备的凭据，没有让它连上。可能是它在网页上被删掉了，或者另外配对过。要接着用，在网页「设备」页点「配对设备」，填它在那里的名字，已经有这台设备就勾上「替换」，再停掉这里的 Alex，运行给出的命令")
+}
+
 func (d *Daemon) connectOnce(ctx context.Context) error {
-	hdr := http.Header{}
-	hdr.Set("Authorization", "Bearer "+d.cfg.BearerToken)
-	hdr.Set("X-Alex-Node-Name", d.cfg.NodeName)
-	if d.cfg.NodeID != "" {
-		hdr.Set("X-Alex-Node-ID", d.cfg.NodeID)
-	}
-	c, resp, err := websocket.Dial(ctx, d.cfg.HubWSURL, &websocket.DialOptions{HTTPHeader: hdr})
-	if resp != nil && resp.Body != nil {
-		_ = resp.Body.Close()
-	}
+	c, err := d.signIn(ctx)
 	if err != nil {
 		return err
 	}
@@ -480,8 +501,12 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 			}
 			d.mu.Lock()
 			d.nodeID = regRes.NodeID
+			d.cfg.NodeID, d.cfg.OtherIDs = string(regRes.NodeID), nil
 			d.lastRegErr = nil
 			d.mu.Unlock()
+			if d.cfg.SignedIn != nil {
+				d.cfg.SignedIn(string(regRes.NodeID))
+			}
 			Log.Printf("%q connected", d.cfg.NodeName)
 		}
 		return nil
@@ -957,7 +982,10 @@ func (d *Daemon) execDispatch(ctx context.Context, p protocol.DispatchCommandPar
 
 	var stagedAttachments []protocol.StagedAttachment
 	if len(p.Attachments) > 0 {
-		staged, stageDir, sErr := stageAttachments(ctx, d.cfg.HubWSURL, d.cfg.NodeDir, d.cfg.NodeID, d.cfg.NodeName, d.cfg.BearerToken, p.SessionID, p.Attachments)
+		d.mu.Lock()
+		nodeID := d.cfg.NodeID
+		d.mu.Unlock()
+		staged, stageDir, sErr := stageAttachments(ctx, d.cfg.HubWSURL, d.cfg.NodeDir, nodeID, d.cfg.NodeName, d.cfg.BearerToken, p.SessionID, p.Attachments)
 		if sErr != nil {
 			d.recordAndSend(ctx, p.SessionID, protocol.EventSessionError, map[string]any{
 				"error_class": domain.ErrNotRun,

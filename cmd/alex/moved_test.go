@@ -18,6 +18,7 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/hub"
+	"github.com/open-alex/alex/internal/node"
 )
 
 // station runs a Hub, and talks to it the way the page does.
@@ -71,13 +72,13 @@ func (s station) online() bool {
 	return httpDoJSON(s.Context(), http.MethodGet, s.url+"/api/v1/status", nil, &status) == nil && status.Online > 0
 }
 
-// say sends a sentence and waits for its answer.
-func (s station) say(thread domain.ThreadID, text string) domain.ThreadID {
+// say sends a sentence, maybe with files, and waits for its answer.
+func (s station) say(thread domain.ThreadID, text string, files ...string) domain.ThreadID {
 	s.Helper()
 	s.until("the device", s.online)
 	var sent hub.SendResult
 	if err := httpDoJSON(s.Context(), http.MethodPost, s.url+"/api/v1/chat/send", hub.SendRequest{
-		Channel: "web", ExternalChatID: "main", ThreadID: thread, Harness: domain.HarnessFake, Prompt: text,
+		Channel: "web", ExternalChatID: "main", ThreadID: thread, Harness: domain.HarnessFake, Prompt: text, AssetIDs: files,
 	}, &sent); err != nil {
 		s.Fatal(err)
 	}
@@ -513,6 +514,140 @@ func TestADeviceWhoseFolderIsSpelledAnotherWayComesBack(t *testing.T) {
 	}
 	defer s.up(third)()
 	s.until("the third device without its ID on file", func() bool { return s.connected("客厅电脑") })
+}
+
+// pairs has the page make a code for a device, and runs the command it gives.
+func (s station) pairs(home, id, name string) (goes func()) {
+	s.Helper()
+	var code struct {
+		Token string `json:"pairing_token"`
+	}
+	if err := httpDoJSON(s.Context(), http.MethodPost, s.url+"/api/v1/nodes/pair/tokens", map[string]string{"node_name": name, "node_id": id}, &code); err != nil {
+		s.Fatal(err)
+	}
+	stop := s.up(home, "--node-id", id, "--name", name, "--pair-token", code.Token)
+	s.until(name, func() bool { return s.connected(name) })
+	return func() {
+		stop()
+		s.until(name+" to go", func() bool { return !s.connected(name) })
+	}
+}
+
+// suspected tells whether the page says of a device that somebody came in its name.
+func (s station) suspected(id string) bool {
+	s.Helper()
+	var shown struct {
+		Node struct{ Refused *struct{ Why string } }
+	}
+	if err := httpDoJSON(s.Context(), http.MethodGet, s.url+"/api/v1/nodes/"+url.PathEscape(id), nil, &shown); err != nil {
+		s.Fatal(err)
+	}
+	return shown.Node.Refused != nil
+}
+
+// The program before did not keep the ID. Paired again by another spelling, the folder
+// is called like the first device and has the credentials of the second.
+func TestADevicePairedAgainBeforeItsIDWasKeptComesBack(t *testing.T) {
+	home := t.TempDir()
+	command(t, home, "init")
+	s := serve(t, home, "--local-node=false")
+	defer s.stop()
+	var file struct{ ID string }
+	if err := httpDoJSON(t.Context(), http.MethodPost, s.url+"/api/v1/assets", "一份文件", &file); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ first, second, name string }{{"Studio-2", "studio-2", "studio-2"}, {"Den-3", "den-3", "书房电脑"}} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, first, second, name := s, tc.first, tc.second, tc.name
+			s.T = t
+			known := name == second // whoever knows its name knows its ID
+			away := t.TempDir()
+			folder := filepath.Join(away, "nodes", second)
+			s.pairs(away, first, first)()
+			s.pairs(away, second, name)()
+			starts := [][]string{{"--node-id", second, "--name", name}}
+			if folders, _ := os.ReadDir(filepath.Dir(folder)); len(folders) == 1 && known {
+				starts = append(starts, nil, []string{"--name", first})
+			}
+			for _, args := range starts {
+				if err := os.Remove(filepath.Join(folder, "node_id")); err != nil {
+					t.Fatal(err)
+				}
+				stop := s.up(away, args...)
+				s.until(name+" to come back", func() bool { return s.connected(name) })
+				s.say("", "看看这份文件", file.ID)
+				stop()
+				s.until(name+" to go", func() bool { return !s.connected(name) })
+				if id := readLine(folder, "node_id"); id != second {
+					t.Errorf("%v: keeps %q as its ID", args, id)
+				}
+				if known && s.suspected(first) {
+					t.Errorf("%v: the page warns of the device paired first", args)
+				}
+			}
+		})
+	}
+}
+
+// The ID of a renamed device is the name of the one that came after it.
+func TestADeviceIsNotTakenForTheOneThatHadItsNameBefore(t *testing.T) {
+	home := t.TempDir()
+	command(t, home, "init")
+	s := serve(t, home, "--local-node=false")
+	defer s.stop()
+	s.pairs(t.TempDir(), "desk", "desk")()
+	if err := httpDoJSON(t.Context(), http.MethodPatch, s.url+"/api/v1/nodes/desk", map[string]string{"name": "书房电脑"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	comes := func(why string) {
+		t.Helper()
+		stop := s.up(home, "--name", "desk")
+		s.until("the new desk, "+why, func() bool { return s.connected("desk") })
+		stop()
+		s.until("it to go", func() bool { return !s.connected("desk") })
+		if s.suspected("desk") {
+			t.Errorf("%s: the page warns of the renamed device", why)
+		}
+	}
+	if err := runNodeCmd(t.Context(), appConfig{Home: home}, []string{"pair", "--name", "desk"}); err != nil {
+		t.Fatal(err)
+	}
+	comes("just paired")
+	for _, lost := range []string{"token", "node_id"} {
+		if err := os.Remove(filepath.Join(home, "nodes", "desk", lost)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	comes("with new credentials")
+}
+
+func TestADeviceTheHubNoLongerKnowsSaysHowToPairItAgain(t *testing.T) {
+	home, away := t.TempDir(), t.TempDir()
+	command(t, home, "init")
+	s := serve(t, home, "--local-node=false")
+	defer s.stop()
+	s.pairs(away, "laptop", "laptop")()
+	if err := httpDoJSON(t.Context(), http.MethodDelete, s.url+"/api/v1/nodes/laptop", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	log, err := os.Create(filepath.Join(t.TempDir(), "log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	node.Log.SetOutput(log)
+	defer func() { node.Log.SetOutput(os.Stderr); _ = log.Close() }()
+	said := func() string {
+		text, _ := os.ReadFile(log.Name())
+		return string(text)
+	}
+	stop := s.up(away)
+	s.until("it to say so", func() bool { return strings.Contains(said(), "不认这台设备的凭据") })
+	time.Sleep(time.Second) // it tries again meanwhile
+	stop()
+	if text := said(); strings.Count(text, "配对设备") != 1 || !strings.Contains(text, "停掉这里的 Alex") || strings.Contains(text, "401") {
+		t.Errorf("what to do about it:\n%s", text)
+	}
+	s.pairs(away, "laptop", "laptop")()
 }
 
 func TestALostTokenWithTheHubStoppedAsksToStartTheHub(t *testing.T) {
