@@ -131,13 +131,24 @@ func releaseTriggerTx(ctx context.Context, tx *sql.Tx, key string, sid domain.Se
 	_, err := tx.ExecContext(ctx, "UPDATE trigger_runs SET trigger_id=trailing,trailing='',session_id='',state='ready' WHERE "+where, match)
 	return err
 }
+
+// ReleaseUnsentTrigger gives a key back that was reserved for a run that does not begin.
 func (s *Store) ReleaseUnsentTrigger(ctx context.Context, key string) error {
+	return s.releaseTrigger(ctx, key, "")
+}
+
+// LetKeyGo gives back the key a run has although it is not known to have ended.
+func (s *Store) LetKeyGo(ctx context.Context, sid domain.SessionID) error {
+	return s.releaseTrigger(ctx, "", sid)
+}
+
+func (s *Store) releaseTrigger(ctx context.Context, key string, sid domain.SessionID) error {
 	tx, err := s.writer.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err = releaseTriggerTx(ctx, tx, key, ""); err != nil {
+	if err = releaseTriggerTx(ctx, tx, key, sid); err != nil {
 		return err
 	}
 	return tx.Commit()

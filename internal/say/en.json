@@ -57,6 +57,7 @@
   "%s。": "%s.",
   "%s。%s 不在线，没法查。核对一下目录，或者等它连上后再发一次": "%s. %s is offline and could not be checked. Check the directory, or wait until it has connected and send it again",
   "%s。%s。": "%s. %s.",
+  "%s。到点了，由按时的这一次来做，设备回来后这次试跑会停下。": "%s. The scheduled run is due and does the work now; this trial stops once the device is back.",
   "%s。已恢复并回读旧版，切换期间未确认的数据保留在升级记录旁。": "%s. The old version is back and passed its health check. Data not confirmed during the switch is kept next to the upgrade record.",
   "%s。核对一下目录再发一次": "%s. Check the directory and send it again",
   "%s尚未通过，请核对。%s": "%s: not passed, take a look. %s",
