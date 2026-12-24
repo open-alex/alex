@@ -25,6 +25,11 @@ const asked = args.at(-1);
     require("node:fs").writeFileSync("从零装修手册.html", "<h1>从零装修</h1>");
     text = "做好了：[手册](./" + encodeURIComponent("从零装修手册.html") + ")，参照了 [系统文件](/tmp/别处/没有.txt)，全路径 [手册](file://" + process.cwd() + "/从零装修手册.html)";
   }
+  if (asked.includes("写报告")) {
+    require("node:fs").mkdirSync("src", { recursive: true });
+    for (const name of ["report.md", "my report.md"]) require("node:fs").writeFileSync("src/" + name, "# 报告");
+    text = "写好了：[报告](src/report.md:12)，[第二段](src/report.md#L3)，[原样](src/report.md)，[带空格](src/my%20report.md:7)";
+  }
   if (asked.includes("慢慢写")) {
     say("我先列提纲");
     await new Promise((done) => setTimeout(done, 6000));
@@ -242,6 +247,18 @@ function flows(entry, width) {
       await button(other, "下载").click();
       await expect(other.getByRole("alert")).toHaveText("这个文件不在允许取用的目录里，请到设备上拿。");
       await capture(page, "files");
+    });
+
+    test(name("带行号的英文名文件，存下来还是原来的名字"), async ({ page }) => {
+      await page.goto("/c");
+      await say(page, "写报告");
+      const files = page.locator("[data-turn-answer] [data-checkout-file]");
+      await expect(files).toHaveCount(4);
+      for (const [i, saved] of ["report.md", "report.md", "report.md", "my report.md"].entries()) {
+        const download = page.waitForEvent("download");
+        await button(files.nth(i), "下载").click();
+        expect((await download).suggestedFilename()).toBe(saved);
+      }
     });
 
     test(name("写长东西时一直有一行说在做什么、多久了"), async ({ page }) => {
