@@ -71,6 +71,33 @@ func TestTheSameSentenceWithLessRoom(t *testing.T) {
 		w.mac.done(again)
 		w.once(id)
 	})
+	t.Run("while there is no room for it, or its device is away", func(t *testing.T) {
+		for _, away := range []bool{false, true} {
+			w, id, _ := desk(t)
+			other, _ := w.conversation(domain.PermAuto)
+			w.h.slots.SetCaps(map[domain.NodeID]int{w.mac.id: 1})
+			busy := w.runs(other)
+			w.mustSay(id, "")
+			if away {
+				w.mac.drop()
+			}
+			w.mustSay(id, domain.PermDefault)
+			wantTier(t, w.h, id, "default")
+			w.quiet()
+			if away {
+				w.mac.connect()
+			} else {
+				w.mac.done(busy)
+			}
+			again := w.next()
+			wantTurn(t, again, lostWords, domain.PermDefault)
+			w.mac.done(again)
+			if n := w.mac.count(protocol.MethodInterruptTurn); n != 0 {
+				t.Errorf("a turn was stopped that had not begun")
+			}
+			w.once(id)
+		}
+	})
 	t.Run("while it runs", func(t *testing.T) {
 		w, id, _ := desk(t)
 		w.mustSay(id, "")
