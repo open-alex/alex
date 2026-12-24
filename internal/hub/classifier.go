@@ -452,22 +452,29 @@ func askCandidate(ctx context.Context, h *Hub, c ClassifierCandidate, q decide.Q
 }
 
 // askExecutor puts one question to an executor outside of any conversation. The
-// use goes on record under what it was for.
+// use goes on record under what it was for, also when no answer came of it. What
+// the executor did not tell of that is estimated.
 func askExecutor(ctx context.Context, h *Hub, node domain.NodeID, c ClassifierCandidate, purpose domain.SessionID, prompt string, patience time.Duration) (got protocol.AskOnceResult, err error) {
 	raw, err := h.nodes.callRPC(ctx, node, protocol.MethodAskOnce, protocol.AskOnceParams{Harness: c.Harness, Model: c.Model, Effort: c.Effort, Prompt: prompt}, patience)
-	if err != nil {
+	if err != nil && !errors.Is(err, errNoReply) && ctx.Err() == nil {
 		var said *protocol.WireError
 		if errors.As(err, &said) {
 			err = errors.New(said.Message)
 		}
 		return got, err
 	}
-	if err = json.Unmarshal(raw, &got); err != nil {
-		return got, err
+	if err == nil {
+		err = json.Unmarshal(raw, &got)
 	}
-	_ = h.store.RecordUsage(ctx, domain.UsageEvent{SessionID: purpose, NodeID: node, Harness: c.Harness, Model: cmp.Or(got.Model, c.Model),
+	if got.Failed != "" {
+		err = errors.New(got.Failed)
+	}
+	if err != nil && got.Input+got.Cached == 0 {
+		got.Input = int64(domain.EstimateTokens(prompt) + askOverhead[c.Harness])
+	}
+	_ = h.store.RecordUsage(context.WithoutCancel(ctx), domain.UsageEvent{SessionID: purpose, NodeID: node, Harness: c.Harness, Model: cmp.Or(got.Model, c.Model),
 		InputTokens: got.Input, CachedInputTokens: got.Cached, OutputTokens: got.Output})
-	return got, nil
+	return got, err
 }
 
 func nodeForQuestion(ctx context.Context, h *Hub, c ClassifierCandidate) (domain.NodeID, error) {
