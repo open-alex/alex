@@ -182,6 +182,8 @@
   "「%s」当时在跑的那一轮已经结束了，没有停别的。": "The turn that was running in “%s” has already ended. Nothing else was stopped.",
   "「%s」是从备份恢复的，还停着。先点「恢复」": "“%s” came from a backup and is still on hold. Select “Resume” first",
   "「%s」是群里的对话，别人也看得到，不能直接挪过去。真要在那里说，打开它自己发": "“%s” is a group chat that others can read, so the message cannot be moved there. If you do want to say it there, open that chat and send it yourself",
+  "「%s」有结果了。": "There is a result for “%s”.",
+  "「%s」没做完：%s。%s。": "“%s” was not finished: %s. %s.",
   "「%s」没办成：%s": "“%s” did not work: %s",
   "「%s」的目录在 %s 上，它现在不在线。等它连上后再发一次": "The directory of “%s” is on %s, which is offline now. Wait until it has connected, then send it again",
   "「%s」设成了不用审批，请在网页上打开它再说": "“%s” runs without approvals. Open it on the web page and say it there",

@@ -24,6 +24,7 @@ type feishuShown struct {
 	Message  string           `json:"message,omitempty"`  // the message that shows the card
 	Reaction string           `json:"reaction,omitempty"` // Alex's mark on the message
 	State    FeishuTurnState  `json:"state,omitempty"`    // how it ended, unless it went well
+	Anew     bool             `json:"anew,omitempty"`     // the answer came as a message of its own although there was a card
 }
 
 func (s feishuShown) visible() bool { return s.Message != "" || s.Reaction != "" || s.State != "" }

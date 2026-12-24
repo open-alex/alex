@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -265,6 +266,9 @@ func askedNews(ctx context.Context, h *Hub, others bool) (out []notice, err erro
 	for _, n := range list {
 		c := notice{id: n.ID, thread: n.Thread, title: cleanThreadTitle(n.Title), answer: withAddress(h, n.Text), recorded: true}
 		_ = json.Unmarshal([]byte(n.Notice), &c.state)
+		if c.state.Words != "" {
+			c.title, c.answer = "", withAddress(h, c.state.Words)
+		}
 		if !c.state.Back && !others {
 			c.known = say.Later("飞书私聊通知关着")
 		}
@@ -288,33 +292,91 @@ func askedNews(ctx context.Context, h *Hub, others bool) (out []notice, err erro
 }
 
 // tellAwaited is for work the owner wanted to hear of once it is over. How a turn
-// broke off is said anyway, see stoppedTurns.
+// broke off is said anyway, see stoppedTurns, but in Feishu that may be a change to an
+// old card, which nobody hears.
 func tellAwaited(ctx context.Context, h *Hub) {
 	list, err := h.store.AwaitedTurns(ctx, tellWhenDone)
 	if err != nil {
 		return
 	}
+	cfg, err := readFeishuConfig(ctx, h)
+	if err != nil {
+		return
+	}
+	told := map[domain.MessageID]bool{}
 	for _, a := range list {
-		if !h.AtRest(ctx, a.Thread) || goalGoesOn(ctx, h, a.Mission) {
+		if !a.Closed && !h.AtRest(ctx, a.Thread) || goalGoesOn(ctx, h, a.Mission) {
 			continue
 		}
 		entry, err := h.store.OwnerWord(ctx, a.Message)
-		cfg, e := readFeishuConfig(ctx, h)
-		if err != nil || e != nil {
+		if err != nil {
 			return
 		}
-		row := domain.OutboxEntry{Channel: "feishu", IdempotencyKey: noticePrefix + taskPrefix + string(a.Message), Status: "pending", PayloadJSON: noticeState{Say: a.Reply}.String(), CreatedAt: h.now()}
-		if entry == entryFeishu || a.Status != "done" || a.Reply == "" || !noticesOn(cfg) { // it was said there, or is not to be
-			row.Status = "canceled"
+		answer := cmp.Or(a.Reply, a.Input)
+		known := a.Told || told[answer] || a.Status == "interrupted" // that was himself
+		row, status := noticeState{Say: answer}, "canceled"
+		switch {
+		case known:
+		case entry == entryFeishu:
+			rang, silent, open, err := howItCame(ctx, h, a)
+			if err != nil || open {
+				continue
+			}
+			if !rang && (a.Status == "done" || silent || !noticesOn(cfg)) {
+				row.Back, row.Words, status = true, overWords(a), "pending"
+			}
+		case a.Status == "done" && a.Reply != "" && noticesOn(cfg):
+			status = "pending"
 		}
-		if _, err = h.store.CreateOutbox(ctx, row); err != nil {
+		if _, err = h.store.CreateOutbox(ctx, domain.OutboxEntry{Channel: "feishu", IdempotencyKey: noticePrefix + taskPrefix + string(a.Message), Status: status, PayloadJSON: row.String(), CreatedAt: h.now()}); err != nil {
 			continue
 		}
-		if entry != entryFeishu && a.Status != "interrupted" { // that was himself
+		told[answer] = true
+		if entry != entryFeishu && !known {
 			_, _ = h.store.SetUnread(ctx, a.Thread, true)
 			h.bus.Publish("thread.updated", map[string]any{"thread_id": a.Thread})
 		}
 	}
+}
+
+// overWords says that it is over. The answer is where he asked, and on the page.
+func overWords(a store.Awaited) string {
+	what := plainLabel(a.Text, 40)
+	if a.Status == "done" {
+		return say.T("「%s」有结果了。", what) // the card has a link
+	}
+	status := a.Status
+	if status != "failed" {
+		status = string(domain.SessionOutcomeUnknown)
+	}
+	why, next, _ := stopWords(status, a.Failure)
+	return say.T("「%s」没做完：%s。%s。", what, why, strings.ReplaceAll(next, "%s", say.T("在[那条对话](/c/%s)里", string(a.Thread))))
+}
+
+// howItCame tells whether an answer made the phone ring when Feishu got it. It was
+// silent if it only took the place of what a card had said before. It is open as long
+// as it is on its way. A goal that was reached after its last answer has not rung yet.
+func howItCame(ctx context.Context, h *Hub, a store.Awaited) (rang, silent, open bool, err error) {
+	rows, err := h.store.Reader().QueryContext(ctx, `SELECT o.status, COALESCE(json_extract(o.payload_json,'$.shown.message'),'')='' OR COALESCE(json_extract(o.payload_json,'$.shown.anew'),0),
+ EXISTS(SELECT 1 FROM missions g WHERE g.id=?4 AND g.status='completed' AND julianday(g.updated_at)>julianday(o.updated_at))
+ FROM messages m JOIN outbox o ON o.idempotency_key='feishu-wake-'||?2 OR NOT ?3 AND (o.idempotency_key=`+feishuReplyKey+` OR o.thread_id=m.thread_id AND json_extract(o.payload_json,'$.shown.turn')=m.id)
+ WHERE m.id=?1`, a.Input, a.Turn, a.Step, a.Mission)
+	if err != nil {
+		return
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var status string
+		var anew, early bool
+		if err = rows.Scan(&status, &anew, &early); err != nil {
+			return
+		}
+		open = open || status == "pending"
+		if status == "sent" {
+			rang, silent = rang || anew && !early, silent || !anew || early
+		}
+	}
+	return rang, silent, open, rows.Err()
 }
 
 func goalGoesOn(ctx context.Context, h *Hub, mid domain.MissionID) bool {

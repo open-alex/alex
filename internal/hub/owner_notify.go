@@ -54,6 +54,7 @@ type noticeState struct {
 	Message string `json:"message_id,omitempty"` // the card in Feishu, for an owner who replies to it
 
 	Say      domain.MessageID `json:"say,omitempty"`      // it is what this message says, see askedNews
+	Words    string           `json:"words,omitempty"`    // or rather that it is there to be read
 	Back     bool             `json:"back,omitempty"`     // and goes to where in Feishu he asked for it
 	Schedule domain.TriggerID `json:"schedule,omitempty"` // it comes from
 }
