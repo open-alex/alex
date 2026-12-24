@@ -100,21 +100,24 @@ func TestAlexRemembersWhenTheTimeIsUp(t *testing.T) {
 	for _, tc := range []struct {
 		name, harness, entry string
 		reminder, managed    bool
+		oldProgram           bool
 	}{
-		{"Codex 提醒", "codex", "本机", true, false},
-		{"Codex 接着做", "codex", "本机", false, false},
-		{"Claude 提醒", "cc", "本机", true, false},
-		{"Claude 接着做", "cc", "本机", false, false},
-		{"域名提醒", "codex", "域名", true, false},
-		{"飞书提醒", "codex", "飞书", true, false},
-		{"Codex 由 Alex 管理", "codex", "本机", true, true},
-		{"Claude 由 Alex 管理", "cc", "本机", true, true},
+		{"Codex 提醒", "codex", "本机", true, false, false},
+		{"Codex 接着做", "codex", "本机", false, false, false},
+		{"Claude 提醒", "cc", "本机", true, false, false},
+		{"Claude 接着做", "cc", "本机", false, false, false},
+		{"域名提醒", "codex", "域名", true, false, false},
+		{"飞书提醒", "codex", "飞书", true, false, false},
+		{"Codex 由 Alex 管理", "codex", "本机", true, true, false},
+		{"Claude 由 Alex 管理", "cc", "本机", true, true, false},
+		{"Claude 设备程序还没更新", "cc", "本机", true, false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			k := newTimer(t)
 			if tc.managed {
 				k.device(func(nc *nodeConn) { nc.registered, nc.managedCodex, nc.managedVersion = true, true, 2 })
 			}
+			k.device(func(nc *nodeConn) { nc.turnRights = !tc.oldProgram })
 			tell := func(text string) protocol.DispatchCommandParams {
 				t.Helper()
 				if tc.entry == "本机" {

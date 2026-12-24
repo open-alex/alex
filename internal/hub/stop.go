@@ -351,9 +351,10 @@ func stopNamed(ctx context.Context, h *Hub, req SendRequest, tid domain.ThreadID
 			return res, err
 		}
 	}
-	// The page of the conversation shows by itself how it stands.
+	// The page of the conversation shows by itself how it stands. The end may have
+	// come since the answer was put together.
 	noMore := strings.HasSuffix(res.StatusText, say.T("后面的提醒也不再响。"))
-	if (req.ThreadID == "" || req.feishuRoute != nil) && stopNote(ctx, h, tid) != "" && stopsSoon(ctx, h, tid) {
+	if (req.ThreadID == "" || req.feishuRoute != nil) && res.StatusText != say.T("这条对话现在没有在跑的任务。") && stopsSoon(ctx, h, tid) {
 		res.StatusText = andNoMore(say.T("已停止。"), noMore)
 	}
 	if req.ThreadID == "" {

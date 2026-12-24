@@ -227,7 +227,7 @@ func (s *Store) ClearStop(ctx context.Context, id string) error {
 // its session has the last word. One that hit a limit counts until its delivery
 // is settled: another executor may be taking it over.
 func (s *Store) LiveTurns(ctx context.Context, tid domain.ThreadID) ([]Delivery, error) {
-	rows, err := s.reader.QueryContext(ctx, `SELECT i.item,i.source,i.delivery FROM sessions s JOIN instructions i ON i.session_id=s.id
+	rows, err := s.reader.QueryContext(ctx, `SELECT i.item,i.source,i.delivery,i.prior_id FROM sessions s JOIN instructions i ON i.session_id=s.id
  WHERE (?1='' OR s.thread_id=?1) AND i.delivery IN ('queued','sent') AND i.status='in_flight'
  AND (i.delivery='queued' OR s.status IN ('starting','running','waiting_approval','paused_quota') OR json_extract(i.item,'$.stop_requested_at') IS NOT NULL)
  AND NOT EXISTS (SELECT 1 FROM instructions n WHERE n.session_id=s.id AND n.delivery='sent' AND n.status='in_flight' AND n.rowid>i.rowid)
@@ -240,7 +240,7 @@ func (s *Store) LiveTurns(ctx context.Context, tid domain.ThreadID) ([]Delivery,
 	for rows.Next() {
 		var raw string
 		var d Delivery
-		if err = rows.Scan(&raw, &d.Source, &d.State); err != nil {
+		if err = rows.Scan(&raw, &d.Source, &d.State, &d.PriorID); err != nil {
 			return nil, err
 		}
 		if err = json.Unmarshal([]byte(raw), &d.Item); err != nil {

@@ -673,7 +673,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	ownerBrowser := owner && said == "web"
 	chatNetwork := (ownerBrowser || ownerDM) && harness == domain.HarnessCodex &&
 		(req.PermissionMode == domain.PermDefault || req.PermissionMode == domain.PermAcceptEdits) &&
-		onlyChat(ctx, h, req, th) && cwd == "." && len(req.ScopeRoots) == 0
+		onlyChat(ctx, h, th) && cwd == "." && len(req.ScopeRoots) == 0
 	next := domain.Session{NodeID: node.ID, Harness: harness, Model: model, Effort: effort, PermissionMode: req.PermissionMode, CWD: cwd}
 	same, why, err := sameTalk(ctx, h, req, priorSess, next, chatNetwork, owner && th.AgentID == ag.ID && th.PersonaID == per.ID)
 	if err != nil {
@@ -1269,7 +1269,7 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 		waits, err := h.store.MoveTurn(ctx, sess.ID, domain.SessionWaitingApproval, domain.SlotWaitingApproval, "waiting_approval",
 			domain.SessionStarting, domain.SessionRunning, domain.SessionWaitingApproval, domain.SessionOutcomeUnknown)
 		if err == nil && !waits { // it has ended, and nobody is there to go on after an answer
-			_, _ = h.store.ExpireApproval(ctx, createdApr.ID, createdApr.Status, "session_ended", h.now())
+			_, _ = h.store.ExpireApproval(ctx, createdApr.ID, createdApr.Status, voidUnasked, h.now())
 			return nil
 		}
 		for _, next := range h.slots.ReleaseForApproval(sess.NodeID, sess.ID) {

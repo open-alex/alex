@@ -138,7 +138,7 @@ test("还没点就按停止，任务结束，旧的询问作废，再点批准�
   await stale.route("**/api/v1/approvals?*", (route) => route.abort());
   await page.getByRole("button", { name: "停止执行", exact: true }).click();
   await expect(card).toHaveCount(0);
-  await expect(page.locator("[data-system-notice]").filter({ hasText: "已叫停，等你批准的「touch " })).toBeVisible();
+  await expect(page.locator("[data-system-notice]").filter({ hasText: /已叫停，等你批准的「(touch .+|一条命令（Claude 的说明：打一个标记）)」没有执行。/ })).toBeVisible();
   await old.getByRole("button", { name: "批准" }).click();
   await expect(stale.getByRole("status").filter({ hasText: "这一轮已经停止，这一步没有执行" })).toBeVisible();
   await capture(stale, "stale-approve");

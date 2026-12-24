@@ -570,7 +570,6 @@ func (h *Hub) trackMissionTurn(ctx context.Context, th domain.Thread, sess domai
 		c.AskAt = now.Add(stallInterval)
 		c.Asked = false
 	}
-	c.PutOff, c.Reminder = c.PutOff && !revised, c.Reminder && !revised
 	job := workUnderCheck(c)
 	if job != nil && !revised && c.Node == sess.NodeID {
 		again := *job

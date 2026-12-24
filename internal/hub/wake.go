@@ -73,7 +73,7 @@ func returnWakes(ctx context.Context, h *Hub) error {
 	}
 	for _, d := range open {
 		it := d.Item
-		if d.State != "queued" || d.Source != "mission" || it.AuthorID != "condition" || d.Payload != "" || it.Restored {
+		if d.State != "queued" || it.AuthorID != "condition" || d.Payload != "" {
 			continue
 		}
 		if err = h.store.ReturnRun(ctx, it.ID); err != nil {
@@ -96,9 +96,9 @@ func online(ctx context.Context, h *Hub, id domain.SessionID) (bool, error) {
 // onlyChat tells whether a turn is part of an ordinary conversation, which may use
 // the network. That the owner has something put off there does not change it. A goal
 // or a project does.
-func onlyChat(ctx context.Context, h *Hub, req SendRequest, th domain.Thread) bool {
+func onlyChat(ctx context.Context, h *Hub, th domain.Thread) bool {
 	if th.MissionID == "" {
-		return req.missionItemID == "" && !req.coordinator
+		return true
 	}
 	c, err := h.store.Control(ctx, th.MissionID)
 	return err == nil && c.PutOff

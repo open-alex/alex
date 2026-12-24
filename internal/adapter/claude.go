@@ -181,10 +181,11 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 	var partial bool
 	var gotResult bool
 	var spoken numbering
-	var given int64             // what the last call had to read
-	var answers []string        // Claude speaks again once a command in the background is done
-	behind := map[string]bool{} // those commands
-	var again bool              // it has begun to
+	var given int64                // what the last call had to read
+	calls := map[string][4]int64{} // what each call took, by the message it wrote
+	var answers []string           // Claude speaks again once a command in the background is done
+	behind := map[string]bool{}    // those commands
+	var again bool                 // it has begun to
 	resolvedModel := req.Model
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
@@ -265,8 +266,12 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 			}
 		case "assistant":
 			if msg, ok := raw["message"].(map[string]any); ok {
-				if usage, ok := msg["usage"].(map[string]any); ok && parent == "" {
-					given = cmp.Or(int64FromAny(usage["input_tokens"])+int64FromAny(usage["cache_creation_input_tokens"])+int64FromAny(usage["cache_read_input_tokens"]), given)
+				if usage, ok := msg["usage"].(map[string]any); ok {
+					id, _ := msg["id"].(string)
+					took := claudeTokens(usage)
+					if calls[id] = took; parent == "" {
+						given = cmp.Or(took[0]+took[1]+took[2], given)
+					}
 				}
 				if arr, ok := msg["content"].([]any); ok {
 					for _, item := range arr {
@@ -347,10 +352,16 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 				lastText = resText
 			}
 			if usage, ok := raw["usage"].(map[string]any); ok {
-				inTok := int64FromAny(usage["input_tokens"])
-				ccTok := int64FromAny(usage["cache_creation_input_tokens"])
-				crTok := int64FromAny(usage["cache_read_input_tokens"])
-				outTok := int64FromAny(usage["output_tokens"])
+				took := claudeTokens(usage)
+				if took == ([4]int64{}) { // stopped halfway, it reports the cost only
+					for _, call := range calls {
+						for i, n := range call {
+							took[i] += n
+						}
+					}
+				}
+				clear(calls)
+				inTok, ccTok, crTok, outTok := took[0], took[1], took[2], took[3]
 				cost, _ := raw["total_cost_usd"].(float64)
 				c.emit(protocol.AdapterEvent{
 					SessionID:    req.SessionID,
@@ -499,6 +510,12 @@ func extractToolTarget(input any) string {
 		}
 	}
 	return ""
+}
+
+// claudeTokens are the tokens read afresh, written to the cache, read from it, and
+// written as an answer.
+func claudeTokens(usage map[string]any) [4]int64 {
+	return [4]int64{int64FromAny(usage["input_tokens"]), int64FromAny(usage["cache_creation_input_tokens"]), int64FromAny(usage["cache_read_input_tokens"]), int64FromAny(usage["output_tokens"])}
 }
 
 func extractToolResultContent(content any) string {

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
@@ -302,12 +303,21 @@ func (h *Hub) expireApprovals(ctx context.Context) {
 	owed(ctx, h, "")
 }
 
+const (
+	voidUnasked = "session_ended" // a request that was still open when its turn ended
+	voidWaited  = "only_waited"   // the same, and the turn did nothing but wait for the answer
+)
+
 // retireApprovals voids what a turn was still asking for when it ended or was
 // told to stop. One that finished keeps what Alex's own tools asked: they end
 // their turn, and the owner answers afterwards. An approval no device confirmed
 // is voided too, except after a finished turn: its device can still say.
 func retireApprovals(ctx context.Context, h *Hub, sid domain.SessionID, ended domain.SessionStatus) {
-	how, resolver, finished := say.T("任务已停下"), "session_ended", false
+	voidApprovals(ctx, h, sid, ended, voidUnasked)
+}
+
+func voidApprovals(ctx context.Context, h *Hub, sid domain.SessionID, ended domain.SessionStatus, resolver string) {
+	how, finished := say.T("任务已停下"), false
 	switch ended {
 	case domain.SessionInterrupted:
 		how, resolver = say.T("已叫停"), "stopped"
@@ -324,16 +334,16 @@ func retireApprovals(ctx context.Context, h *Hub, sid domain.SessionID, ended do
 		return
 	}
 	for _, a := range list {
-		text, note := say.T("%s，等你批准的「%s」没有执行。要继续就直接说。", how, "%s"), ""
+		text, note, by := say.T("%s，等你批准的「%s」没有执行。要继续就直接说。", how, "%s"), "", resolver
 		switch {
 		case a.Status == domain.ApprovalPending && (!finished || !isToolAsk(a.ID)):
 		case a.Status == domain.ApprovalApproved && !a.Heard && !finished && !isToolAsk(a.ID):
-			text, note = say.T("%s，设备没有确认收到你的批准，「%s」可能没有执行，请先核对。", how, "%s"), say.T("设备没有确认收到，请先核对")
+			text, note, by = say.T("%s，设备没有确认收到你的批准，「%s」可能没有执行，请先核对。", how, "%s"), say.T("设备没有确认收到，请先核对"), "unconfirmed"
 		default:
 			continue
 		}
-		if ok, err := h.store.ExpireApproval(ctx, a.ID, a.Status, resolver, h.now()); err == nil && ok {
-			a.Resolver = resolver
+		if ok, err := h.store.ExpireApproval(ctx, a.ID, a.Status, by, h.now()); err == nil && ok {
+			a.Resolver = by
 			announceRetired(ctx, h, a, text, note)
 		}
 	}
@@ -362,7 +372,21 @@ func noteApproval(ctx context.Context, h *Hub, a domain.Approval, text string) {
 		id = domain.MessageID(stoppedAsking + a.ID)
 	}
 	_, _ = h.store.AppendMessage(ctx, domain.Message{ID: id, ChatID: th.ChatID, ThreadID: th.ID, SessionID: a.SessionID, SenderType: "system", SenderID: "hub", Direction: "internal",
-		Content: fmt.Sprintf(text, shorten(approvalStep(a), 80))})
+		Content: fmt.Sprintf(text, stepInWords(a))})
+}
+
+// stepInWords names a step that nobody has to decide on any more. A long command
+// is not read then, so what its executor says it is for will do.
+func stepInWords(a domain.Approval) string {
+	p := presentApproval(a, "", "")
+	command := strings.Join(strings.Fields(p.Command), " ")
+	switch {
+	case command == "" || utf8.RuneCountInString(command) <= 60:
+		return shorten(approvalStep(a), 80)
+	case p.Says != "":
+		return say.T("一条命令（%s）", shorten(p.Says, 80))
+	}
+	return say.T("一条命令：%s", shorten(command, 40))
 }
 
 // whyVoid says why nobody can answer a request any more.

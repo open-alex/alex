@@ -28,6 +28,14 @@ func testCheckRepo(t *testing.T) (*Daemon, string) {
 			t.Fatal(err)
 		}
 	}
+	// The check would build the standard library anew for every test.
+	built, err := exec.CommandContext(t.Context(), "go", "env", "GOCACHE").Output()
+	if err == nil {
+		err = os.Symlink(strings.TrimSpace(string(built)), path("scratch/go-build"))
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
 	git := func(args ...string) {
 		cmd := exec.CommandContext(t.Context(), "git", SafeGitArgs(append([]string{"-C", repo}, args...)...)...)
 		if out, e := cmd.CombinedOutput(); e != nil {
