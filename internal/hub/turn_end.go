@@ -132,7 +132,7 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 	if st == domain.SessionCompleted && savedPrompt.extensionOwner && savedPrompt.recognition != nil {
 		go h.finishRecognition(context.WithoutCancel(ctx), th, *savedPrompt.recognition, savedPrompt.proposalKey)
 	}
-	if st == domain.SessionCompleted && savedPrompt.saidAt != "" && h.verifiedOwner(ctx, savedPrompt.ownerBinding) {
+	if st == domain.SessionCompleted && h.verifiedOwner(ctx, savedPrompt.ownerBinding) {
 		go nameThread(context.WithoutCancel(ctx), h, th.ID)
 	}
 	if savedPrompt.extensionOwner {
@@ -142,7 +142,7 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 		h.dispatchPromoted(ctx, next)
 	}
 	// G27: automatic cross-candidate handoff when a tiered session hits rate limit / quota exhaustion.
-	takenOver := st == domain.SessionPausedQuota && depth == 0 && sess.Tier != "" && meta.ID == "" && h.attemptQuotaHandoff(ctx, th, sess, savedPrompt)
+	takenOver := goesElsewhere(ctx, h, ev, th, sess, commandID(meta.ID, meta.Command), savedPrompt) || st == domain.SessionPausedQuota && depth == 0 && sess.Tier != "" && meta.ID == "" && h.attemptQuotaHandoff(ctx, th, sess, savedPrompt)
 	if st == domain.SessionPausedQuota && !takenOver {
 		if stopNotice, err = stoppedAtLimit(ctx, h, th, sess, ev); err != nil {
 			return err
@@ -209,46 +209,56 @@ func (h *Hub) attemptQuotaHandoff(ctx context.Context, th domain.Thread, oldSess
 	if slices.Equal(scopes, []string{oldSess.CWD}) {
 		scopes = nil // what Send adds by itself; given explicitly it means a narrower task
 	}
-	res, sendErr := h.Send(ctx, SendRequest{
-		Channel:              "handoff",
-		ExternalChatID:       "main",
-		ThreadID:             th.ID,
-		MissionID:            th.MissionID,
-		NodeName:             node.Name,
-		Tier:                 oldSess.Tier,
-		Harness:              cand.Harness,
-		Model:                cand.Model,
-		Effort:               cand.Effort,
-		PermissionMode:       oldSess.PermissionMode,
-		CWD:                  cmp.Or(among[node.ID].dir, oldSess.CWD),
-		ScopeRoots:           scopes,
-		Prompt:               input.text,
-		Labels:               input.labels,
-		modelPrompt:          input.modelPrompt,
-		ownerBinding:         input.ownerBinding,
-		remoteWebOwner:       input.remoteWebOwner,
-		saidAt:               input.saidAt,
-		executorSwitchReason: limitReason(ctx, h, oldSess, node, cand.Harness),
-		switchedFrom:         oldSess.ID,
-	})
-	if sendErr != nil {
+	res, err := handOn(ctx, h, th, oldSess, input, scopes, going{Node: node.Name, Dir: cmp.Or(among[node.ID].dir, oldSess.CWD), ModelCandidate: cand, Why: limitReason(ctx, h, oldSess, node, cand.Harness)})
+	if err != nil {
 		return false
 	}
 	h.mu.Lock()
 	h.handoffDepth[res.SessionID] = 1
 	h.mu.Unlock()
+	return true
+}
+
+// handOn has another executor or device go on with what a turn was asked to do.
+func handOn(ctx context.Context, h *Hub, th domain.Thread, from domain.Session, input turnInput, scopes []string, to going) (SendResult, error) {
+	res, err := h.Send(ctx, SendRequest{
+		Channel:              "handoff",
+		ExternalChatID:       "main",
+		ThreadID:             th.ID,
+		MissionID:            th.MissionID,
+		NodeName:             to.Node,
+		Tier:                 from.Tier,
+		Harness:              to.Harness,
+		Model:                to.Model,
+		Effort:               to.Effort,
+		PermissionMode:       from.PermissionMode,
+		CWD:                  to.Dir,
+		ScopeRoots:           scopes,
+		Prompt:               input.text,
+		AssetIDs:             input.assets,
+		Labels:               input.labels,
+		modelPrompt:          input.modelPrompt,
+		ownerBinding:         input.ownerBinding,
+		remoteWebOwner:       input.remoteWebOwner,
+		saidAt:               input.saidAt,
+		executorSwitchReason: to.Why,
+		switchedFrom:         from.ID,
+	})
+	if err != nil {
+		return res, err
+	}
 	if h.feishuLive != nil {
-		h.feishuLive.carryOn(oldSess.ID, res)
+		h.feishuLive.carryOn(from.ID, res)
 	}
 	h.bus.Publish("session.handoff", map[string]any{
 		"thread_id":       th.ID,
-		"from_session_id": oldSess.ID,
+		"from_session_id": from.ID,
 		"to_session_id":   res.SessionID,
-		"from_harness":    oldSess.Harness,
+		"from_harness":    from.Harness,
 		"to_harness":      res.Harness,
-		"tier":            oldSess.Tier,
+		"tier":            from.Tier,
 	})
-	return true
+	return res, nil
 }
 
 // DetachSession marks a session as detached_external (owner took over CLI locally)

@@ -74,6 +74,11 @@ export async function deviceBack(qc: QueryClient, id: string) {
   for (; qc.getQueryData<HubStatus>(["status"])?.nodes_online === 0; await pause(200)) if (dropped) throw new TakenBack();
 }
 
+/** 没发成的一句回到框里，等的时候又写的接在它下面。 */
+export const withSent = (words: string) => (now: string) => (now === words ? now : [words, now].filter(Boolean).join("\n"));
+/** 送到了就从框里拿掉，只留后来写的。 */
+export const withoutSent = (words: string) => (now: string) => (now === words ? "" : now.startsWith(words + "\n") ? now.slice(words.length + 1) : now);
+
 const PREFIX = "alex.draft.";
 const NUMBER = "alex.draft-number.";
 const drafts = new Map<string, string>();

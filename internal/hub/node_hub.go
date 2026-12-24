@@ -581,7 +581,10 @@ func (nh *NodeHub) ListTurnRefs(ctx context.Context, nodeID domain.NodeID, p pro
 	return res.Refs, nil
 }
 
-var errNodeOffline = errors.New("is offline")
+var (
+	errNodeOffline = errors.New("is offline")
+	errNoReply     = errors.New("no reply") // it was asked, and may have done it
+)
 
 func (nh *NodeHub) callRPC(ctx context.Context, nodeID domain.NodeID, method string, params any, timeout time.Duration) (json.RawMessage, error) {
 	nh.mu.Lock()
@@ -625,7 +628,7 @@ func (nh *NodeHub) callRPC(ctx context.Context, nodeID domain.NodeID, method str
 	select {
 	case reply, open := <-ch:
 		if !open {
-			return nil, fmt.Errorf("node %q disconnected during %s", nodeID, method)
+			return nil, fmt.Errorf("node %q disconnected during %s: %w", nodeID, method, errNoReply)
 		}
 		if reply.err != nil {
 			if reply.err.Code == protocol.CodeUnknownRequest {
@@ -639,7 +642,7 @@ func (nh *NodeHub) callRPC(ctx context.Context, nodeID domain.NodeID, method str
 		if mayNotKnow {
 			return nil, say.Errorf("设备没有回应，可能是%w", errOldDevice)
 		}
-		return nil, fmt.Errorf("%s timeout for node %q", method, nodeID)
+		return nil, fmt.Errorf("%s timeout for node %q: %w", method, nodeID, errNoReply)
 	case <-ctx.Done():
 		nh.dropPendingRPC(rpcID)
 		return nil, ctx.Err()

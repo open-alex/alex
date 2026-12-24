@@ -17,6 +17,15 @@ type MessageHit struct {
 	External    bool // said in an external group
 }
 
+// searchable leaves out what was taken back and what somebody outside said, which
+// is data, not a memory.
+const searchable = `recalled=0 AND NOT (sender_type='user' AND sender_id IN ('feishu','handoff') AND instr(content,'<external_data nonce=')>0)`
+
+// anywhere is the LIKE pattern of a word with any text around it.
+func anywhere(word string) string {
+	return "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(word) + "%"
+}
+
 // SearchMessages looks for the words as written. Reading the text itself keeps two-character
 // Chinese words, versions, paths and file names findable, which a word index splits or joins.
 // asking is the conversation whose current question, with lines added since, must not find itself.
@@ -32,13 +41,13 @@ func (s *Store) SearchMessages(ctx context.Context, query string, limit int, ask
 	}
 	args := []any{}
 	for _, w := range words {
-		args = append(args, "%"+strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(w)+"%")
+		args = append(args, anywhere(w))
 	}
 	// Two lines per conversation come first, so one long conversation cannot hide the others.
 	// A schedule opens a conversation for every run, so all of its runs count as one.
 	rows, err := s.reader.QueryContext(ctx, `WITH hit AS (
   SELECT rowid AS id,thread_id,rtrim(created_at,'Z') AS at,`+strings.Repeat(`(content LIKE ? ESCAPE '\')+`, len(words))+`0 AS score FROM messages
-  WHERE score>0 AND recalled=0 AND NOT (sender_type='user' AND sender_id IN ('feishu','handoff') AND instr(content,'<external_data nonce=')>0)
+  WHERE score>0 AND `+searchable+`
   AND NOT (thread_id=@asking AND sender_type='user' AND rowid>COALESCE((SELECT max(rowid) FROM messages WHERE thread_id=@asking AND sender_type<>'user'
    AND rowid<(SELECT max(rowid) FROM messages WHERE thread_id=@asking AND sender_type='user')),0))
  ), ranked AS (SELECT *,row_number() OVER (PARTITION BY COALESCE((SELECT c.id FROM threads t JOIN chats c ON c.id=t.chat_id WHERE t.id=thread_id AND c.channel='trigger'),thread_id)
@@ -63,6 +72,20 @@ func (s *Store) SearchMessages(ctx context.Context, query string, limit int, ask
 		out = append(out, h)
 	}
 	return out, rows.Err()
+}
+
+// FindThreads returns the conversations with these words in the title as they are,
+// or with all of them in one message, latest first.
+func (s *Store) FindThreads(ctx context.Context, query string, limit int) ([]domain.Thread, error) {
+	words := strings.Fields(query)
+	words = words[:min(len(words), 50)]
+	args := []any{anywhere(strings.TrimSpace(query))}
+	for _, w := range words {
+		args = append(args, anywhere(w))
+	}
+	return s.queryThreads(ctx, `SELECT `+threadColumns+` FROM threads WHERE title LIKE ? ESCAPE '\'
+		OR id IN (SELECT thread_id FROM messages WHERE `+searchable+strings.Repeat(` AND content LIKE ? ESCAPE '\'`, len(words))+`)
+		ORDER BY rtrim(updated_at,'Z') DESC,rowid DESC LIMIT ?`, append(args, limit)...)
 }
 
 // ThreadTexts returns the beginning of every message of some conversations, by conversation.

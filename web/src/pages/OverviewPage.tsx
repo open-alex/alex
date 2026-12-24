@@ -24,7 +24,7 @@ import { Reading } from "@/components/Unread";
 import { RouteQuestions } from "@/components/RouteQuestions";
 import { routedBy } from "@/lib/routes";
 import { useChoice, type Offer } from "@/lib/choice";
-import { deviceBack, Going, SendHint, sendDraft, sendOnEnter, takeBack, TakenBack, tierToSend, useTextDraft } from "@/lib/composer";
+import { deviceBack, Going, SendHint, sendDraft, sendOnEnter, takeBack, TakenBack, tierToSend, useTextDraft, withoutSent, withSent } from "@/lib/composer";
 import { useAttachments } from "@/lib/attachments";
 import { useFailure } from "@/lib/useFailure";
 import { PendingAttachmentChips, type PendingAttachment } from "@/components/chat/MediaAttachments";
@@ -123,8 +123,7 @@ export function OverviewPage() {
         permission_mode: permissionMode,
       };
       return sendDraft("home", files.assetIds, async (external_msg_id) => (autoRoute ? api.intakeSend : api.sendChat)({ ...payload, tier: await tier, external_msg_id }), ({ thread_id }) => {
-        // 断开后又写的接在拿回来的那句下面，要留着。
-        setPrompt((current) => (current === prompt ? "" : current.startsWith(prompt + "\n") ? current.slice(prompt.length + 1) : current));
+        setPrompt(withoutSent(prompt));
         files.remove(files.items);
         setSendErr(null);
         setLastRoute(thread_id ? { res: { thread_id, status_text: t`刚才断开了一会儿，这句已经送到。` }, said: called({ said: prompt, files: files.items }) } : null);
@@ -144,7 +143,7 @@ export function OverviewPage() {
     },
     onError: (e: Error, _, sent) => {
       setSendErr(e instanceof TakenBack ? null : e);
-      if (sent) setPrompt((current) => (current === sent.said ? current : [sent.said, current].filter(Boolean).join("\n")));
+      if (sent) setPrompt(withSent(sent.said));
     },
   });
 

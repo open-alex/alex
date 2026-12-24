@@ -13,19 +13,20 @@ const PREFIX = "alex.draft-files.";
 const drafts = new Map<string, PendingAttachment[]>();
 const listeners = new Set<() => void>();
 
-type Kept = { name: string; type: string; size: number; assetId?: string; error?: string };
+type Kept = { name: string; type: string; size: number; assetId?: string; unfit?: string };
 
 // 文件本身留不过刷新，传好的在 Hub 上有编号，照旧能发。
 function read(id: string): PendingAttachment[] {
   let items = drafts.get(id);
   if (items) return items;
   const kept = JSON.parse(sessionStorage.getItem(PREFIX + id) ?? "[]") as Kept[];
-  items = kept.map(({ name, type, size, assetId, error }, i) => ({
+  items = kept.map(({ name, type, size, assetId, unfit }, i) => ({
     localId: `kept-${i}-${assetId ?? name}`,
     file: { name, type, size },
     assetId,
     uploading: false,
-    error: assetId ? undefined : (error ?? t`页面刷新时还没传完，请重新添加`),
+    unfit,
+    error: assetId ? undefined : (unfit ?? t`页面刷新时还没传完，请重新添加`),
   }));
   drafts.set(id, items);
   return items;
@@ -34,7 +35,8 @@ function read(id: string): PendingAttachment[] {
 function write(id: string, items: PendingAttachment[]) {
   drafts.set(id, items);
   try {
-    const kept: Kept[] = items.map(({ file: { name, type, size }, assetId, error }) => ({ name, type, size, assetId, error }));
+    // 刷新会先打断上传，留下一句没有连上，那不是真的原因。
+    const kept: Kept[] = items.map(({ file: { name, type, size }, assetId, unfit }) => ({ name, type, size, assetId, unfit }));
     if (kept.length) sessionStorage.setItem(PREFIX + id, JSON.stringify(kept));
     else sessionStorage.removeItem(PREFIX + id);
   } catch {
@@ -66,7 +68,7 @@ export function useAttachments(id: string) {
         const previewUrl = isSafeInlineImage(file.type) ? URL.createObjectURL(file) : undefined;
         setItems((prev) => [...prev, { localId, file, previewUrl, uploading: true }]);
         whyNot(file)
-          .then(async (error) => settle(error ? { error } : { assetId: (await api.uploadAsset(file)).id }))
+          .then(async (unfit) => settle(unfit ? { unfit, error: unfit } : { assetId: (await api.uploadAsset(file)).id }))
           .catch((e: unknown) => settle({ error: e instanceof Error ? e.message : t`上传失败` }));
       }
     },
@@ -118,8 +120,11 @@ async function whyNot(file: File): Promise<string | undefined> {
 
 /** 粘贴的东西里要当附件带上的：每一个文件，或者太长的一段文字。没有就照常粘贴。 */
 function pasted(data: DataTransfer, taken: PendingAttachment[]): File[] {
-  if (data.files.length) return Array.from(data.files);
   const text = data.getData("text/plain");
+  const files = Array.from(data.files);
+  // 从表格里复制一片，剪贴板上还有一张它的截图，要的是字。从访达复制文件也带着字，那是文件名，没有排版。
+  const drawn = text.trim() && data.types.includes("text/html") && files.every((f) => f.type.startsWith("image/"));
+  if (files.length && !drawn) return files;
   if (text.length <= LONG_PASTE) return [];
   const names = new Set(taken.map((it) => it.file.name));
   let name = t`粘贴的长文字` + ".txt";

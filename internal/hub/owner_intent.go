@@ -126,7 +126,7 @@ func inDefaultProject(ctx context.Context, h *Hub, req *SendRequest) error {
 			selected = n.ID
 		}
 	}
-	if project, ok := store.MatchProject(projects, selected, req.ScopeRoots); !ok {
+	if project, ok := store.MatchProject(projects, selected, req.ScopeRoots); !ok || !req.Repository.mayBeOn(h, project.NodeID) {
 		return nil
 	} else if anyOf(req.Nodes).has(project.NodeID) {
 		req.NodeName, req.CWD = string(project.NodeID), project.Repository

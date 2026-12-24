@@ -544,6 +544,8 @@ export interface PairNodeResponse {
 export interface TiersResponse {
   tiers: ModelTier[];
   harness_usage: HarnessUsage[] | null;
+  /** Who names conversations just now. Nobody does without it. */
+  titles_by?: ModelCandidate;
 }
 
 export interface ThreadLatestSession {
@@ -1063,6 +1065,8 @@ export const api = {
       body: JSON.stringify(tier),
     }),
   threads: () => reqJSON<{ threads: ThreadInfo[] | null }>("/api/v1/threads").then((r) => r.threads ?? []),
+  findThreads: (words: string, signal?: AbortSignal) =>
+    reqJSON<{ threads: ThreadInfo[] | null }>(`/api/v1/threads?find=${encodeURIComponent(words)}`, { signal }).then((r) => r.threads ?? []),
   threadDetail: (id: string, reply = "", signal?: AbortSignal) =>
     reqJSON<{
       thread: ThreadInfo;

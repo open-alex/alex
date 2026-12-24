@@ -1,7 +1,7 @@
 import { t } from "@lingui/core/macro";
-import { useWorkStatus } from "@/lib/workStatus";
-import { threadActivity, threadGroups, type Activity } from "./threadActivity";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useThreadSearch } from "@/lib/threadSearch";
+import { threadGroups, type Activity } from "./threadActivity";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   Check,
   ChevronDown,
@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { Link } from "wouter";
-import { api, type ThreadInfo, type WorktreeDiffResponse } from "@/api/client";
+import type { ThreadInfo, WorktreeDiffResponse } from "@/api/client";
 import { Badge } from "@/components/affect/badge-clean";
 import { IconButton } from "@/components/affect/icon-button-clean";
 import { Popover } from "@/components/affect/popover-clean";
@@ -25,7 +25,6 @@ import { ExecutorLogo } from "@/components/brand/ProductLogo";
 import {
   formatRelativeShort,
   groupThreadsByRecency,
-  stripTitleMarkdown,
 } from "./chatUtils";
 
 type RailViewMode = "status" | "timeline" | "grouped";
@@ -275,11 +274,7 @@ export function ThreadListRail({
     const pref = localStorage.getItem("alex.threadView");
     return pref === "timeline" || pref === "grouped" ? pref : "status";
   });
-  const progress = useWorkStatus().data;
-  const activities = useMemo(
-    () => new Map(threads.map((th) => [th.ID, threadActivity(th, progress)])),
-    [threads, progress],
-  );
+  const { found, activities, searching, failed } = useThreadSearch(threads, query);
   const [folded, setFolded] = useState<Record<string, boolean>>({});
   const [nodeMenuOpen, setNodeMenuOpen] = useState(false);
   const [viewMenuOpen, setViewMenuOpen] = useState(false);
@@ -298,39 +293,10 @@ export function ThreadListRail({
     return Array.from(seen).sort((a, b) => a.localeCompare(b));
   }, [threads]);
 
-  // 标题会换成概括的说法，本人记得的往往是自己说过的原话。和全局搜索用同一份结果。
-  const words = query.trim();
-  const said = useQuery({
-    queryKey: ["search", words],
-    queryFn: ({ signal }) => api.search(words, signal),
-    enabled: words.length >= 2,
-  });
-
-  const filtered = useMemo(() => {
-    const q = words.toLowerCase();
-    // 检索时有一个词对上就算。这里不按像不像排序，所以每个词都要有。
-    const found = new Set(
-      said.data
-        ?.filter((hit) => q.split(/\s+/).every((word) => hit.Content.toLowerCase().includes(word)))
-        .map((hit) => hit.ThreadID),
-    );
-    return threads.filter((th) => {
-      if (nodeFilter !== "all" && threadNodeLabel(th) !== nodeFilter)
-        return false;
-      if (!q) return true;
-      const title = stripTitleMarkdown(th.Title || th.ID).toLowerCase();
-      const node = threadNodeLabel(th).toLowerCase();
-      const harness = (th.latest_session?.harness || "").toLowerCase();
-      return (
-        title.includes(q) ||
-        found.has(th.ID) ||
-        activities.get(th.ID)?.search.includes(q) ||
-        node.includes(q) ||
-        harness.includes(q) ||
-        th.ID.toLowerCase().includes(q)
-      );
-    });
-  }, [threads, words, said.data, nodeFilter, activities]);
+  const filtered = useMemo(
+    () => found.filter((th) => nodeFilter === "all" || threadNodeLabel(th) === nodeFilter),
+    [found, nodeFilter],
+  );
 
   const timelineGroups = useMemo(
     () => groupThreadsByRecency(filtered),
@@ -568,16 +534,18 @@ export function ThreadListRail({
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
-        {said.isError && (
-          <div role="alert" className="px-2 py-2 text-[12px] text-[var(--ink-3)]">{t`消息搜索失败，请稍后重试`}</div>
+        {failed && (
+          <div role="alert" className="px-2 py-2 text-[12px] text-[var(--ink-3)]">{t`说过的话现在搜不了，只按标题找了`}</div>
         )}
         {filtered.length === 0 ? (
           <div className="px-2 py-6 text-[12px] text-[var(--ink-3)]">
-            {said.isFetching
-              ? t`搜索中…`
-              : words || nodeFilter !== "all"
-                ? t`没有匹配的对话`
-                : t`暂无对话记录`}
+            {failed
+              ? ""
+              : searching
+                ? t`搜索中…`
+                : query.trim() || nodeFilter !== "all"
+                  ? t`没有匹配的对话`
+                  : t`暂无对话记录`}
           </div>
         ) : viewMode === "status" ? (
           <div className="flex flex-col gap-2">

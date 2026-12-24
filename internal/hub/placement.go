@@ -91,14 +91,22 @@ func placeTurn(ctx context.Context, h *Hub, req *SendRequest) (spots, error) {
 	if id != "" {
 		return inProject(ctx, h, may, id)
 	}
+	if req.Repository != nil && may == nil {
+		return req.Repository.among(ctx, h)
+	}
 	return may, nil
 }
 
 // moveAlong is for a conversation that goes on. Told to go on elsewhere, it
 // works in that device's copy of the repository.
 func moveAlong(ctx context.Context, h *Hub, req *SendRequest, last domain.Session) error {
-	if len(req.Nodes) > 0 && atRest(h, last) && !slices.Contains(req.Nodes, last.NodeID) {
-		n, err := h.nodes.SelectNode(ctx, "", "", nil, anyOf(req.Nodes))
+	may := anyOf(req.Nodes)
+	if may == nil && req.Repository != nil && given(last.CWD) == "" {
+		// If those that have it are away, the executor here can say so.
+		may, _ = req.Repository.among(ctx, h)
+	}
+	if !may.has(last.NodeID) && atRest(h, last) {
+		n, err := h.nodes.SelectNode(ctx, "", "", nil, may)
 		if err != nil {
 			return err
 		}

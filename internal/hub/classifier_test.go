@@ -66,7 +66,7 @@ func newDecider(t *testing.T) *decider {
 			defer d.mu.Unlock()
 			for name, one := range q.Questions {
 				switch name {
-				case decide.Device, decide.Project:
+				case decide.Device, decide.Project, decide.Repository:
 					d.wards = append(d.wards, one.Criteria)
 				case decide.Executor:
 					d.runs = append(d.runs, q.State)
