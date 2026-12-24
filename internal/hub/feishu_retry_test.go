@@ -2,6 +2,7 @@ package hub
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -91,6 +92,36 @@ func TestFeishuRetryMeansTheSentenceOfItsCard(t *testing.T) {
 		}
 		d.mac.answers(last, "手册分三章")
 		d.reads("om_card_2", "DONE", "手册分三章")
+	})
+}
+
+// Feishu takes a moment to change a card, and he taps the button twice. The work is
+// done again once, and he may ask for it once more when that has ended.
+func TestFeishuRetryTappedTwiceIsOne(t *testing.T) {
+	eachView(t, func(t *testing.T, shows bool) {
+		d := newRefusedDesk(t, shows, false).begins()
+		d.mac.fails(d.mac.taken(1), domain.ErrorClass("other"), "boom")
+		d.reads("om_a", "ERROR", "重试")
+		button := d.mock.buttons("retry")[0]
+		said := make(chan string, 2)
+		for range 2 {
+			go func() { said <- tap(t, d.h, "om_card", button).Toast.Content }()
+		}
+		if got := []string{<-said, <-said}; !slices.Contains(got, "已重新派发任务") || !slices.Contains(got, "已经在重做了。") {
+			t.Errorf("%q", got)
+		}
+		again := d.mac.taken(2)
+		d.mac.works(again, "cli-1")
+		if got := tap(t, d.h, "om_card", button).Toast.Content; got != "已经在重做了。" {
+			t.Errorf("%q", got)
+		}
+		d.mac.fails(again, domain.ErrorClass("other"), "boom")
+		d.reads("om_card", "ERROR", "重试")
+		if n := d.mac.count(protocol.MethodDispatchCommand); n != 2 {
+			t.Fatalf("%d turns", n)
+		}
+		tap(t, d.h, "om_card", button)
+		d.mac.answers(d.mac.taken(3), "手册分三章")
 	})
 }
 
@@ -208,6 +239,9 @@ func TestFeishuRetryWaitsForWhatGoesOn(t *testing.T) {
 	d.says("om_b", "把旧的排班表删掉")
 	busy := d.mac.taken(2)
 	if resp := tap(t, d.h, "om_card", d.mock.buttons("retry")[0]); !strings.Contains(resp.Toast.Content, "等它做完就发") {
+		t.Errorf("%+v", resp.Toast)
+	}
+	if resp := tap(t, d.h, "om_card", d.mock.buttons("retry")[0]); resp.Toast.Content != "已经在重做了。" {
 		t.Errorf("%+v", resp.Toast)
 	}
 	d.mac.answers(busy, "删了")

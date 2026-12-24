@@ -38,6 +38,19 @@ func sayAgain(ctx context.Context, h *Hub, event *callback.CardActionTriggerRequ
 	if err != nil {
 		return "", err
 	}
+	// A card takes a moment to change, and he taps it twice.
+	ctx, release := once(ctx, h, "retry:"+key)
+	defer release()
+	before, _ := h.store.GetSystemState(ctx, "retried:"+key)
+	for _, message := range []string{key, before} {
+		if message == "" {
+			continue
+		}
+		f, _ := h.store.FollowupBy(ctx, "", message)
+		if _, live, _, _ := recalledWork(ctx, h, message); live || f.Status == store.FollowupHeld {
+			return say.T("已经在重做了。"), nil
+		}
+	}
 	if f, err := h.store.FollowupBy(ctx, "", key); err == nil && f.Status != store.FollowupSent {
 		return "", resend(ctx, h, f.ID) // it did not go out
 	}
@@ -60,6 +73,9 @@ func sayAgain(ctx context.Context, h *Hub, event *callback.CardActionTriggerRequ
 	}
 	again.Prompt, again.modelPrompt = strings.Join(said, "\n\n"), strings.Join(heard, "\n\n")
 	if err = asItWas(ctx, h, &again); err != nil {
+		return "", err
+	}
+	if err = h.store.SetSystemState(ctx, "retried:"+key, again.ExternalMsgID); err != nil {
 		return "", err
 	}
 	res, err := h.Send(ctx, again)

@@ -531,6 +531,7 @@
   "已省略更早的 %d 个执行步骤（完整记录请点下方查看详情）": "Earlier steps left out: %d (tap below for the full record)",
   "已经停下，没有做完。": "Stopped before it was done.",
   "已经在网页上选好了。": "You already picked one on the page.",
+  "已经在重做了。": "It is being done again already.",
   "已结束": "Ended",
   "已自动关联 %d 个仓库，%d 个待确认。没有新增执行目录或托管权限。": "Repositories linked automatically: %d. Waiting for you: %d. No new working directory or hosting rights.",
   "已记下这条指令。%s": "This instruction is noted. %s",
