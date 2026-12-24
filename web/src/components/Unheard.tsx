@@ -52,7 +52,7 @@ function Line({ it, behind, doing, slowly, again }: Omit<Props, "lost"> & { it: 
         <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
           <span className="mr-2 text-[var(--attention-fg)]">{notSent(it)}</span>
           {again && <><WordsButton onClick={() => again(it)}>{t`再发一次`}</WordsButton>{back}</>}
-          {again && repicked(it) && <span className="ml-2 text-[var(--ink-3)]">{t`再发还照原来选的；要换执行器或权限，先点「放回输入框」`}</span>}
+          {again && repicked(it) && <span className="text-[var(--ink-3)]">{" "}{t`再发还照原来选的；要换执行器或权限，先点「放回输入框」`}</span>}
         </span>
         {gone}
       </div>
