@@ -60,7 +60,8 @@ test("一口气交代四步，只做完第一步，事项仍在进行", async ({
 }, info) => exercise(page, info, { steps: true }));
 
 async function exercise(page, info, { needOwner = false, missingTool = false, steps = false } = {}) {
-  test.setTimeout(needOwner ? 240000 : 140000);
+  // Its steps have limits of their own; without the tool there is one more to wait for.
+  test.setTimeout(needOwner ? 240000 : missingTool ? 200000 : 140000);
   const exe = resolve(process.env.UX_BIN || "./bin/alex");
   const root = await realpath(await mkdtemp(join(tmpdir(), "alex-host-")));
   const nodeDir = join(root, "nodes", "local");
