@@ -1,5 +1,5 @@
 import { t } from "@lingui/core/macro";
-import { useQuery } from "@tanstack/react-query";
+import { useIsMutating, useQuery } from "@tanstack/react-query";
 import { Check, ChevronRight, MoveUpRight, Stamp } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "wouter";
@@ -12,6 +12,7 @@ import { small } from "@/components/MissionActions";
 import { OwnerNotice } from "@/components/OwnerNotice";
 import { isUnread, Unread } from "@/components/Unread";
 import { WaitContext } from "@/components/WaitContext";
+import { useUnheard } from "@/lib/composer";
 import { useStill, type Ask, type KeptRow, type KeptRows, type OwnerRows } from "@/lib/useOwnerRows";
 import { elapsed, waitTime, workCode } from "@/lib/workStatus";
 
@@ -265,6 +266,9 @@ export function ProgressCard({
   const going = lane === "doing" ? pace(item, now) : "";
   const phase = lane === "owner" && ownerPhase(item);
   const chat = item.path?.startsWith("/c/") || (!item.path && item.thread_id);
+  // 说过一句、没等到回音就关了对话框的，在这一行上写着。
+  const lost = useUnheard("mission:" + item.mission_id).all.at(-1);
+  const saying = useIsMutating({ mutationKey: ["say", item.mission_id] }) > 0;
   return (
     <article data-progress-card {...(own && rowProps(own))} className={row}>
       <div className="min-w-0 flex-[1_1_335px]">
@@ -293,6 +297,12 @@ export function ProgressCard({
           )
         )}
         <Holds item={item} />
+        {own && lost && !saying && (
+          <p data-lost className="flex min-w-0 gap-x-2 text-[12.5px] max-md:flex-wrap">
+            <span className="min-w-0 truncate max-md:w-full">「{lost.text}」</span>
+            <span className="shrink-0 text-[var(--attention-fg)]">{t`没等到回音，不知道送到没有`}</span>
+          </p>
+        )}
         {item.notice && (
           <p className={small}>
             <OwnerNotice notice={item.notice} />

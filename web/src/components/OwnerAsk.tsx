@@ -125,6 +125,7 @@ function Instruct(asking: Asking) {
   const live = [...data.owner, ...data.doing, ...data.waiting].find((i) => i.mission_id === item.mission_id && i.generation);
   const asks = !!live && data.owner.includes(live);
   const say = useMutation({
+    mutationKey: ["say", item.mission_id],
     mutationFn: () => sendDraft(draft, [], (generation) => api.controlMission(item.mission_id!, "answer", { generation, instruction: words }), words, seen),
     onSuccess: ({ receipt }) => {
       setWords("");
@@ -138,17 +139,21 @@ function Instruct(asking: Asking) {
   const thread = (live ?? item).thread_id;
   const news = useQuery({
     queryKey: ["thread", thread, "since", from, live?.generation],
-    queryFn: ({ signal }) => api.threadDetail(thread!, "", signal),
-    enabled: changed && !!thread,
+    queryFn: ({ signal }) => Promise.all([api.missionDetail(item.mission_id!), thread ? api.threadDetail(thread, "", signal) : undefined]),
+    enabled: changed,
     placeholderData: (old) => old,
   });
-  const fresh = changed && (!thread || (!!news.data && !news.isPlaceholderData));
+  const fresh = changed && !!news.data && !news.isPlaceholderData;
+  const [mission, chat] = news.data ?? [];
   const after = (at: string) => Date.parse(at) > bornAt(from);
-  const messages = news.data?.messages?.filter((m) => after(m.CreatedAt)) ?? [];
-  const told = [
-    ...messages.filter((m) => m.SenderType === "user").map((m) => extractDeltaBlock(m.Content).clean),
-    ...(news.data?.followups ?? []).filter((w) => after(w.at)).map((w) => w.text),
-  ];
+  const messages = chat?.messages?.filter((m) => after(m.CreatedAt)) ?? [];
+  // 设备不在线时，收下的话先排在事项里，对话里还没有。
+  const since = [
+    ...messages.filter((m) => m.SenderType === "user").map((m) => ({ at: m.CreatedAt, text: extractDeltaBlock(m.Content).clean })),
+    ...(chat?.followups ?? []),
+    ...(mission?.mailbox ?? []).filter((m) => !m.advance).map((m) => ({ at: m.enqueued_at, text: m.instruction })),
+  ].filter((w) => after(w.at));
+  const told = [...new Set(since.sort((a, b) => Date.parse(a.at) - Date.parse(b.at)).map((w) => w.text))];
   const reply = messages.filter((m) => m.SenderType === "assistant").at(-1)?.Content;
 
   const arrived = fresh && lost.all.find((it) => told.includes(it.text.trim()));
@@ -157,6 +162,7 @@ function Instruct(asking: Asking) {
     setThere(arrived.text.trim());
     settle(draft, arrived);
   }, [draft, arrived]);
+  const got = !!there || !!arrived;
   const version = fresh && asks && !arrived ? live.generation : undefined;
   useEffect(() => {
     if (!version || version === seen) return;
@@ -189,7 +195,7 @@ function Instruct(asking: Asking) {
       {changed && (
         <div role="status" data-news className="alex-fade-in flex min-w-0 flex-col gap-1.5 rounded-lg border border-[var(--hairline)] px-3 py-2.5 text-[12.5px] text-[var(--ink-2)] [overflow-wrap:anywhere]">
           <p className="font-medium text-[var(--attention-fg)]">
-            {!live ? t`你写的时候这件事已经不在等你了。` : refused ? t`这句没有交出去，这件事先有了变化。` : t`你写的时候这件事有了变化。`}
+            {!live ? t`你写的时候这件事已经不在等你了。` : refused && !got ? t`这句没有交出去，这件事先有了变化。` : t`你写的时候这件事有了变化。`}
           </p>
           {fresh || news.data ? (
             <>
@@ -199,9 +205,11 @@ function Instruct(asking: Asking) {
               {live && !told.length && !reply && live.detail === item.detail && <p>{t`没有新的话，只是进度更新过。`}</p>}
             </>
           ) : <Reading of={news} />}
-          {!asks ? (
+          {!asks ? (fresh || !lost.all.length) && (
             <p className="flex flex-wrap items-center gap-x-2">
-              {live ? t`它正在接着做，这句先交不出去。等它再问你，或者到对话里说。` : t`这句没有地方交了，想接着说就到对话里说。`}
+              {got
+                ? live ? t`它会接着做。还有话就等它再问你，或者到对话里说。` : t`还有话就到对话里说。`
+                : live ? t`它正在接着做，这句先交不出去。等它再问你，或者到对话里说。` : t`这句没有地方交了，想接着说就到对话里说。`}
               {thread && <Link href={"/c/" + thread} className={linkClass}>{t`打开对话`}<MoveUpRight size={12} /></Link>}
             </p>
           ) : fresh && !there && <p>{t`看过以后再按一次，这句就交给现在这一版。`}</p>}

@@ -3169,6 +3169,10 @@ msgid "存下并试一下"
 msgstr "Save and try"
 
 #: src/components/OwnerAsk.tsx
+msgid "它会接着做。还有话就等它再问你，或者到对话里说。"
+msgstr "It will go on from there. To add something, wait until it asks you again, or say it in the conversation."
+
+#: src/components/OwnerAsk.tsx
 msgid "它正在接着做，这句先交不出去。等它再问你，或者到对话里说。"
 msgstr "It is working again, so this cannot be passed on yet. Wait until it asks you, or say it in the conversation."
 
@@ -6743,6 +6747,7 @@ msgstr "Could not reach Alex. Try again later"
 msgid "没有需要你决定的事"
 msgstr "Nothing needs your decision"
 
+#: src/components/OwnerList.tsx
 #: src/components/Unheard.tsx
 msgid "没等到回音，不知道送到没有"
 msgstr "No reply yet, so it may not have arrived"
@@ -8541,6 +8546,10 @@ msgstr "{0} more characters are not shown. This was too long, and Alex kept only
 #: src/components/approvals/ApprovalContent.tsx
 msgid "还有 {left} 行没显示"
 msgstr "{left} more lines not shown"
+
+#: src/components/OwnerAsk.tsx
+msgid "还有话就到对话里说。"
+msgstr "To add something, say it in the conversation."
 
 #: src/pages/ProjectsPage.tsx
 msgid "还没有事项。可以直接关联已有事项，原对话会一起显示。"

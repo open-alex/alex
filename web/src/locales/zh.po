@@ -3169,6 +3169,10 @@ msgid "存下并试一下"
 msgstr "存下并试一下"
 
 #: src/components/OwnerAsk.tsx
+msgid "它会接着做。还有话就等它再问你，或者到对话里说。"
+msgstr "它会接着做。还有话就等它再问你，或者到对话里说。"
+
+#: src/components/OwnerAsk.tsx
 msgid "它正在接着做，这句先交不出去。等它再问你，或者到对话里说。"
 msgstr "它正在接着做，这句先交不出去。等它再问你，或者到对话里说。"
 
@@ -6743,6 +6747,7 @@ msgstr "没有连上 Alex，请稍后再试"
 msgid "没有需要你决定的事"
 msgstr "没有需要你决定的事"
 
+#: src/components/OwnerList.tsx
 #: src/components/Unheard.tsx
 msgid "没等到回音，不知道送到没有"
 msgstr "没等到回音，不知道送到没有"
@@ -8541,6 +8546,10 @@ msgstr "还有 {0} 字没显示。内容太长，Alex 只留了前面这些，�
 #: src/components/approvals/ApprovalContent.tsx
 msgid "还有 {left} 行没显示"
 msgstr "还有 {left} 行没显示"
+
+#: src/components/OwnerAsk.tsx
+msgid "还有话就到对话里说。"
+msgstr "还有话就到对话里说。"
 
 #: src/pages/ProjectsPage.tsx
 msgid "还没有事项。可以直接关联已有事项，原对话会一起显示。"

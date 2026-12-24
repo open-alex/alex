@@ -1,3 +1,7 @@
+import { spawn } from "node:child_process";
+import { mkdir } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { connect, pair } from "./device.js";
 import { test, expect, capture } from "./fixture.js";
 
@@ -17,9 +21,9 @@ const fail = async (request, title) => {
   await expect.poll(async () => (await (await request.get("/api/v1/threads/" + id)).json()).thread.Status).toBe("failed");
 };
 /** 做完一轮、后面有一件在等它的，要本人确认是否做完。 */
-const ready = async (request, title) => {
+const ready = async (request, title, more) => {
   const { mission } = await post(request, "missions", { title, goal: title, milestones: ["写完了"] });
-  await post(request, `missions/${mission.ID}/instruct`, { request_id: "r" + mission.ID, instruction: title });
+  await post(request, `missions/${mission.ID}/instruct`, { request_id: "r" + mission.ID, instruction: title, ...more });
   const next = (await post(request, "missions", { title: "等" + title, goal: "等" + title })).mission.ID;
   await post(request, `missions/${next}/wait`, { kind: "mission", mission_id: mission.ID, instruction: "接着做" });
   await expect.poll(async () => (await progress(request)).owner.find((i) => i.mission_id === mission.ID)?.phase).toBe("confirm");
@@ -668,6 +672,102 @@ for (const width of [1440, 390])
       await expect(dialog).toHaveCount(0);
       expect(versions).toEqual([now]);
       await expect.poll(() => heard(request, id, "可以，就按这个发布")).toBe(1);
+    });
+
+    test(width + "px 没交到，别处又交代了，看过以后再按能交给新的一版；没读到变成了什么，不能按", async ({ page, request }) => {
+      const id = await ready(request, "甲整理接口文档");
+      await page.goto("/progress");
+      const dialog = page.getByRole("dialog", { name: "说下一步" });
+      const go = button(dialog, "交给原事项");
+      await page.route("**/answer", (r) => r.abort("connectionreset"), { times: 1 });
+      await button(page.locator("[data-row]").filter({ hasText: "甲整理接口文档" }), "说下一步").click();
+      await dialog.getByLabel("你希望怎么做").fill("把第三节补上");
+      await go.click();
+      await expect(dialog.getByRole("alert")).toContainText("没等到回音");
+      let read;
+      const held = new Promise((done) => (read = done));
+      await page.route("**/api/v1/threads/thr_*", async (r) => { await held; await r.continue(); });
+      await post(request, `missions/${id}/instruct`, { request_id: "elsewhere", instruction: "先别动线上的数据" });
+      await expect(dialog.locator("[data-news]")).toBeVisible();
+      await page.waitForTimeout(1500);
+      await expect(go).toBeDisabled();
+      read();
+      await expect(dialog).toContainText("「先别动线上的数据」");
+      await expect(go).toBeEnabled();
+      await go.click();
+      await expect(dialog).toHaveCount(0);
+      await expect.poll(() => heard(request, id, "把第三节补上")).toBe(1);
+      expect(await heard(request, id, "先别动线上的数据")).toBe(1);
+    });
+
+    test(width + "px 设备不在线，话已经收下排着，没等到回音：写明已经交到，不说交不出去", async ({ page, request, site, hubHome }) => {
+      const online = async () => (await (await request.get("/api/v1/status", { headers })).json()).nodes_online;
+      const own = join(hubHome, "laptop");
+      await mkdir(own);
+      const laptop = spawn(process.env.UX_BIN, ["node", "up", "--hub-url", site.hub, "--name", "laptop", "--harnesses", "fake", "--token", await pair(request, "laptop")],
+        { cwd: own, env: { PATH: process.env.PATH, HOME: own, ALEX_HOME: own, TMPDIR: tmpdir() }, stdio: "ignore" });
+      let id;
+      try {
+        await expect.poll(online).toBe(2);
+        id = await ready(request, "甲整理接口文档", { node: "laptop", cwd: own });
+      } finally { laptop.kill(); }
+      await expect.poll(online).toBe(1);
+      await page.goto("/progress");
+      await button(page.locator("[data-row]").filter({ hasText: "甲整理接口文档" }), "说下一步").click();
+      const dialog = page.getByRole("dialog", { name: "说下一步" });
+      await dialog.getByLabel("你希望怎么做").fill("把第三节补上");
+      await page.evaluate(() => {
+        window.seen = new Set();
+        const step = () => {
+          window.seen.add(document.querySelector("dialog[open]")?.innerText);
+          requestAnimationFrame(step);
+        };
+        step();
+      });
+      // 变成了什么读得慢，读到以前也不能乱说。
+      await page.route(/\/api\/v1\/missions\/mis_\w+$/, async (r) => { await new Promise((done) => setTimeout(done, 1000)); await r.continue(); });
+      await page.route("**/answer", async (r) => { await r.fetch(); await r.abort("connectionreset"); }, { times: 1 });
+      await button(dialog, "交给原事项").click();
+      // Alex 刚启动的十秒里会先等那台设备回来，过了才收下。
+      await expect(dialog).toContainText("「把第三节补上」刚才已经交到了，没有再说一遍。", { timeout: 20_000 });
+      expect((await page.evaluate(() => [...window.seen])).join("\n"), "一帧都不能说交不出去").not.toContain("交不出去");
+      expect(await heard(request, id, "把第三节补上")).toBe(1);
+      await expect(dialog).toContainText("它会接着做。还有话就等它再问你，或者到对话里说。");
+      await expect(dialog.getByLabel("你希望怎么做")).toHaveValue("");
+      await capture(page, "ask-queued");
+    });
+
+    test(width + "px 没等到回音就关了对话框，那一行上写着；还在路上的时候不写，补交到了就收走", async ({ page, request }) => {
+      const id = await ready(request, "甲整理接口文档");
+      await ready(request, "乙整理值班手册");
+      await page.goto("/progress");
+      const row = (name) => page.locator("[data-row]").filter({ hasText: name });
+      const lost = page.getByText("没等到回音，不知道送到没有");
+      const dialog = page.getByRole("dialog", { name: "说下一步" });
+      let cut;
+      const held = new Promise((done) => (cut = done));
+      await page.route("**/answer", async (r) => { await held; await r.abort("connectionreset"); }, { times: 1 });
+      await button(row("甲整理"), "说下一步").click();
+      await dialog.getByLabel("你希望怎么做").fill("把第三节补上，再把附录里的链接都核对一遍");
+      await button(dialog, "交给原事项").click();
+      await button(dialog, "返回").click();
+      await expect(dialog).toHaveCount(0);
+      await page.waitForTimeout(500);
+      await expect(lost).toHaveCount(0);
+      cut();
+      await expect(row("甲整理")).toContainText("「把第三节补上，再把附录里的链接都核对一遍」");
+      await expect(lost).toHaveCount(1);
+      await expect(row("乙整理")).not.toContainText("没等到回音");
+      expect(await page.locator("main").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+      await capture(page, "row-unheard");
+      await page.reload();
+      await expect(row("甲整理")).toContainText("没等到回音，不知道送到没有");
+      await button(row("甲整理"), "说下一步").click();
+      await expect(dialog.getByLabel("你希望怎么做")).toHaveValue("把第三节补上，再把附录里的链接都核对一遍");
+      await button(dialog, "交给原事项").click();
+      await expect(dialog).toHaveCount(0);
+      await expect(lost).toHaveCount(0);
+      await expect.poll(() => heard(request, id, "把第三节补上，再把附录里的链接都核对一遍")).toBe(1);
     });
 
     test(width + "px 写的时候别处已经确认做完，写明不在等你了，不能再交，字还在", async ({ page, request }) => {
