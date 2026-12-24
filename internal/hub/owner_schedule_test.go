@@ -376,6 +376,9 @@ func (r *awayRig) tick(d time.Duration) {
 	r.forward(d)
 	r.h.TickTriggers(r.Context())
 	r.wait(0)
+	if _, err := r.h.DrainOutboxOnce(r.Context()); err != nil {
+		r.Fatal(err)
+	}
 }
 
 func (r *awayRig) private(on bool) {

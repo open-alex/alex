@@ -315,7 +315,15 @@ func tellAwaited(ctx context.Context, h *Hub) {
 	}
 	told := map[domain.MessageID]bool{}
 	for _, a := range list {
-		if !a.Closed && !h.AtRest(ctx, a.Thread) || goalGoesOn(ctx, h, a.Mission) {
+		if !a.Closed && !h.AtRest(ctx, a.Thread) {
+			continue
+		}
+		more, since, err := moreToCome(ctx, h, a)
+		if err != nil || more {
+			continue
+		}
+		stopped := a.Status == "interrupted"
+		if stopped && !a.Closed { // he may say it anew
 			continue
 		}
 		entry, err := h.store.OwnerWord(ctx, a.Message)
@@ -323,8 +331,11 @@ func tellAwaited(ctx context.Context, h *Hub) {
 			return
 		}
 		answer := cmp.Or(a.Reply, a.Input)
-		known := a.Told || told[answer] || a.Status == "interrupted" // that was himself
+		known := a.Told || told[answer] || stopped // that was himself
 		row, status := noticeState{Say: answer}, "canceled"
+		if since || a.Step && a.Status != "done" { // the last answer does not say how it ended, nor does stoppedTurns
+			row.Words = overWords(a)
+		}
 		switch {
 		case known:
 		case entry == entryFeishu:
@@ -332,10 +343,10 @@ func tellAwaited(ctx context.Context, h *Hub) {
 			if err != nil || open {
 				continue
 			}
-			if !rang && (a.Status == "done" || silent || !noticesOn(cfg)) {
+			if since || !rang && (a.Status == "done" || silent || !noticesOn(cfg)) {
 				row.Back, row.Words, status = true, overWords(a), "pending"
 			}
-		case a.Status == "done" && a.Reply != "" && noticesOn(cfg):
+		case (a.Status == "done" && a.Reply != "" || row.Words != "") && noticesOn(cfg):
 			status = "pending"
 		}
 		if _, err = h.store.CreateOutbox(ctx, domain.OutboxEntry{Channel: "feishu", IdempotencyKey: noticePrefix + taskPrefix + string(a.Message), Status: status, PayloadJSON: row.String(), CreatedAt: h.now()}); err != nil {
@@ -347,6 +358,30 @@ func tellAwaited(ctx context.Context, h *Hub) {
 			h.bus.Publish("thread.updated", map[string]any{"thread_id": a.Thread})
 		}
 	}
+}
+
+// moreToCome tells whether something that came of his words goes on by itself after
+// their last turn: a wait, a step in line, or the check and the repair of what they
+// changed. That the mission is open does not matter, for he closes it once he has
+// heard of it. since is that some of this ended after the last answer.
+func moreToCome(ctx context.Context, h *Hub, a store.Awaited) (more, since bool, err error) {
+	if since = a.Later.After(a.Ended); a.Ahead || a.Mission == "" {
+		return a.Ahead, since, nil
+	}
+	m, _, err := h.store.GetMission(ctx, a.Mission)
+	if err != nil {
+		return false, false, err
+	}
+	c, err := h.store.Control(ctx, a.Mission)
+	if err != nil || c.Thread != a.Thread || c.Revision != m.CurrentRevisionNo {
+		return false, since, err
+	}
+	active := m.Status == domain.MissionActive
+	if active && !controlHeld(c, h.now()) && (c.Job != nil && c.Phase == "working" || slices.Contains([]string{"checking", "repairing", "closing"}, c.Phase)) {
+		return true, since, nil
+	}
+	// A new turn does away with what was checked before.
+	return false, since || len(c.Evidence) > 0 && (active || c.Command == "" || c.Command == a.Turn), nil
 }
 
 // overWords says that it is over. The answer is where he asked, and on the page.
@@ -365,36 +400,28 @@ func overWords(a store.Awaited) string {
 
 // howItCame tells whether an answer made the phone ring when Feishu got it. It was
 // silent if it only took the place of what a card had said before. It is open as long
-// as it is on its way. A goal that was reached after its last answer has not rung yet.
+// as it is on its way.
 func howItCame(ctx context.Context, h *Hub, a store.Awaited) (rang, silent, open bool, err error) {
-	rows, err := h.store.Reader().QueryContext(ctx, `SELECT o.status, COALESCE(json_extract(o.payload_json,'$.shown.message'),'')='' OR COALESCE(json_extract(o.payload_json,'$.shown.anew'),0),
- EXISTS(SELECT 1 FROM missions g WHERE g.id=?4 AND g.status='completed' AND julianday(g.updated_at)>julianday(o.updated_at))
- FROM messages m JOIN outbox o ON o.idempotency_key='feishu-wake-'||?2 OR NOT ?3 AND (o.idempotency_key=`+feishuReplyKey+` OR o.thread_id=m.thread_id AND json_extract(o.payload_json,'$.shown.turn')=m.id)
- WHERE m.id=?1`, a.Input, a.Turn, a.Step, a.Mission)
+	rows, err := h.store.Reader().QueryContext(ctx, `SELECT status,1 FROM outbox WHERE idempotency_key='feishu-wake-'||?2
+ UNION ALL SELECT o.status, COALESCE(json_extract(o.payload_json,'$.shown.message'),'')='' OR COALESCE(json_extract(o.payload_json,'$.shown.anew'),0)
+ FROM messages m JOIN outbox o ON o.idempotency_key=`+feishuReplyKey+` OR o.thread_id=m.thread_id AND json_extract(o.payload_json,'$.shown.turn')=m.id
+ WHERE m.id=?1 AND NOT ?3`, a.Input, a.Turn, a.Step)
 	if err != nil {
 		return
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var status string
-		var anew, early bool
-		if err = rows.Scan(&status, &anew, &early); err != nil {
+		var anew bool
+		if err = rows.Scan(&status, &anew); err != nil {
 			return
 		}
 		open = open || status == "pending"
 		if status == "sent" {
-			rang, silent = rang || anew && !early, silent || !anew || early
+			rang, silent = rang || anew, silent || !anew
 		}
 	}
 	return rang, silent, open, rows.Err()
-}
-
-func goalGoesOn(ctx context.Context, h *Hub, mid domain.MissionID) bool {
-	if mid == "" {
-		return false
-	}
-	m, _, err := h.store.GetMission(ctx, mid)
-	return err == nil && m.Status == domain.MissionActive
 }
 
 // seenThread is the page telling that the owner has a conversation before his eyes.

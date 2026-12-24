@@ -270,6 +270,12 @@ func TestOthersCannotMarkWhatHeHasNotSeen(t *testing.T) {
 
 // Whatever he wants to hear of is told with its own answer, once.
 func TestEachOfHisWordsGetsItsOwnAnswer(t *testing.T) {
+	for _, goal := range []bool{false, true} {
+		t.Run(fmt.Sprint("goal ", goal), func(t *testing.T) { eachOfHisWords(t, goal) })
+	}
+}
+
+func eachOfHisWords(t *testing.T, goal bool) {
 	h, mac := ownerDesk(t)
 	n := &ownerNotices{hub: h}
 	tick := func() {
@@ -310,6 +316,9 @@ func TestEachOfHisWordsGetsItsOwnAnswer(t *testing.T) {
 	tid := string(say("把测试跑一遍，跑完告诉我", "").ThreadID)
 	first := mac.dispatched(1)
 	asks(t, h, first, await)
+	if goal {
+		asks(t, h, first, map[string]any{"action": "goal", "goal": "能发版"})
+	}
 	if !say("再把手册理一遍，也告诉我", tid).Held {
 		t.Fatal("it does not wait")
 	}
@@ -317,6 +326,12 @@ func TestEachOfHisWordsGetsItsOwnAnswer(t *testing.T) {
 	second := mac.dispatched(2)
 	asks(t, h, second, await)
 	told("测试都通过") // although something else goes on there
+	if goal {     // then all he says belongs to it, see AwaitedTurns
+		answers(second, "手册理好了")
+		waitForCondition(t, 3*time.Second, func() bool { return h.AtRest(t.Context(), domain.ThreadID(tid)) }, "all of it to be over")
+		told("测试都通过", "手册理好了")
+		return
+	}
 	say("顺便看看磁盘", tid)
 	answers(second, "手册理好了")
 	third := mac.dispatched(3)
@@ -403,40 +418,203 @@ func TestDoneRingsInFeishu(t *testing.T) {
 	}
 }
 
-// A goal goes on after the turn it was set in. He hears of it when it is reached, even
-// if the last answer came as a message long before that.
-func TestDoneWaitsForTheGoal(t *testing.T) {
-	for _, process := range []bool{true, false} {
-		t.Run(fmt.Sprint("shows the process ", process), func(t *testing.T) {
-			r := started(t)
-			r.private(false)
-			cfg := r.h.GetFeishuConfig(t.Context())
-			cfg.ShowProcess = &process
-			if _, err := r.h.UpdateFeishuConfig(t.Context(), cfg); err != nil {
-				t.Fatal(err)
-			}
-			dm := r.dm("om_ask", "把登录页交付上线，做完告诉我")
-			r.asks(dm, map[string]any{"action": "goal", "goal": "登录页上线"})
-			r.asks(dm, map[string]any{"action": "tell_when_done"})
-			r.answers(dm, "先提交了，等检查。")
-			r.settled("om_ask", "先提交了，等检查。")
-			before := len(r.rings(0))
-			for range 3 {
-				r.tick(time.Minute)
-			}
-			if got := r.rings(0); len(got) != before {
-				t.Fatalf("it is not over yet: %q", got[before:])
-			}
-			if err := r.h.store.UpdateMissionStatus(t.Context(), mustThread(t, r.h, dm.ThreadID).MissionID, domain.MissionCompleted); err != nil {
-				t.Fatal(err)
-			}
-			for range 3 {
-				r.tick(time.Minute)
-			}
-			if got := r.rings(0)[before:]; len(got) != 1 || !strings.Contains(got[0], "「把登录页交付上线，做完告诉我」有结果了。") {
-				t.Errorf("%q", got)
-			}
-		})
+// later lets time pass with everything Alex does by itself.
+func (r *awayRig) later(times int, d time.Duration) {
+	r.Helper()
+	for range times {
+		r.tick(d)
+		r.h.tickControls(r.Context())
+	}
+}
+
+// speaks says something on the page or in Feishu. Without a conversation it begins one.
+func (r *awayRig) speaks(feishu bool, tid domain.ThreadID, text string) SendResult {
+	r.Helper()
+	if !feishu {
+		return r.say(tid, text)
+	}
+	res := r.dm("om_"+text, text)
+	if tid != "" && res.ThreadID != tid {
+		r.Fatalf("%q went to another conversation", text)
+	}
+	waitForCondition(r.T, 3*time.Second, func() bool { return r.mock.under("om_"+text) != "" }, "the card")
+	return res
+}
+
+// A goal is his to close, and he does that once he has heard. So hearing of it cannot
+// depend on the goal being closed.
+func TestDoneComesWhileTheGoalIsOpen(t *testing.T) {
+	tell := map[string]any{"action": "tell_when_done"}
+	for _, begin := range []struct {
+		name string
+		last func(r *awayRig, feishu bool) SendResult // the turn with the answer
+	}{
+		{"it waits first", func(r *awayRig, feishu bool) SendResult {
+			res := r.speaks(feishu, "", "过两分钟接着跑测试，跑完告诉我")
+			r.asks(res, tell)
+			r.asks(res, map[string]any{"action": "wait", "until": "time", "seconds": 120, "then": "接着跑测试"})
+			r.answers(res, "好的，过两分钟接着跑。")
+			r.later(3, 50*time.Second)
+			return r.running()
+		}},
+		{"with a goal", func(r *awayRig, feishu bool) SendResult {
+			res := r.speaks(feishu, "", "把登录页的测试修好，做完告诉我")
+			r.asks(res, map[string]any{"action": "goal", "goal": "登录页的测试全部通过"})
+			r.asks(res, tell)
+			return res
+		}},
+		{"where there is a goal", func(r *awayRig, feishu bool) SendResult {
+			res := r.speaks(feishu, "", "把登录页负责到底")
+			r.asks(res, map[string]any{"action": "goal", "goal": "登录页上线"})
+			r.answers(res, "先做到这里。")
+			r.later(2, time.Minute)
+			res = r.speaks(feishu, res.ThreadID, "把测试跑一遍，跑完告诉我")
+			r.asks(res, tell)
+			return res
+		}},
+		{"where something else is put off", func(r *awayRig, feishu bool) SendResult {
+			res := r.speaks(feishu, "", "三天后整理日志")
+			r.asks(res, map[string]any{"action": "wait", "until": "time", "seconds": 3 * 24 * 3600, "then": "整理日志"})
+			r.answers(res, "好的，三天后整理。")
+			res = r.speaks(feishu, res.ThreadID, "把测试跑一遍，跑完告诉我")
+			r.asks(res, tell)
+			return res
+		}},
+	} {
+		for _, from := range []struct {
+			feishu, private bool
+		}{{false, true}, {true, true}, {true, false}} {
+			t.Run(fmt.Sprintf("%s/Feishu %v/private notices %v", begin.name, from.feishu, from.private), func(t *testing.T) {
+				r := started(t)
+				r.private(from.private)
+				last := begin.last(r, from.feishu)
+				r.later(3, time.Minute)
+				r.want(0)
+				if early := strings.Join(r.rings(0), ""); strings.Contains(early, "有结果了") {
+					t.Fatalf("it goes on: %q", early)
+				}
+				since := r.calls()
+				r.answers(last, "跑完了，都通过。")
+				r.later(3, time.Minute)
+				r.restart()
+				r.later(48, time.Hour)
+				if got := r.rings(since); len(got) != 1 || !strings.Contains(got[0], "跑完了，都通过。") && !strings.Contains(got[0], "有结果了。") {
+					t.Errorf("%q", got)
+				}
+				if !from.feishu && !r.unread(last.ThreadID) {
+					t.Error("the page does not say so")
+				}
+				if m, _, err := r.h.store.GetMission(t.Context(), mustThread(t, r.h, last.ThreadID).MissionID); err != nil || m.Status != domain.MissionActive {
+					t.Errorf("%+v %v", m, err)
+				}
+			})
+		}
+	}
+}
+
+// hosted makes the folder of the device a project whose changes are checked and
+// committed.
+func (r *awayRig) hosted() {
+	r.Helper()
+	id, err := r.h.store.SaveProject(r.Context(), store.Project{Name: "app", Folders: []store.ProjectFolder{{NodeID: "nod_test", Path: hostedRepo, VCS: "git"}}})
+	if err == nil {
+		err = r.h.store.SetProjectPolicy(r.Context(), id, &store.ProjectPolicy{NodeID: "nod_test", Repository: hostedRepo, Check: "go-test", Finish: "commit", Branch: "main", Default: true})
+	}
+	if err != nil {
+		r.Fatal(err)
+	}
+}
+
+// What he changed is checked, repaired, checked again and committed, all by itself. It
+// is over after that, and the last answer does not say so.
+func TestDoneWaitsForTheCheck(t *testing.T) {
+	for _, feishu := range []bool{false, true} {
+		for _, passes := range []bool{true, false} {
+			t.Run(fmt.Sprintf("Feishu %v/passes %v", feishu, passes), func(t *testing.T) {
+				r := started(t)
+				r.hosted()
+				var res SendResult
+				if feishu {
+					res = r.speaks(true, "", "把登录页的测试修好，做完告诉我")
+				} else {
+					res = speak(t, r.h, "/api/v1/intake/send", map[string]string{"prompt": "把登录页的测试修好，做完告诉我"}, viaLocal)
+				}
+				r.asks(res, map[string]any{"action": "goal", "goal": "登录页的测试全部通过"})
+				r.asks(res, map[string]any{"action": "tell_when_done"})
+				mid := mustThread(t, r.h, res.ThreadID).MissionID
+				changed := func(res SendResult, before, after, text string) {
+					t.Helper()
+					r.device(res, protocol.EventAssistantMessage, map[string]any{"text": text})
+					r.device(res, protocol.EventSessionCompleted, map[string]any{"project_change": protocol.ProjectChange{Repository: hostedRepo, Branch: "main", Base: "a", Before: before, After: after}})
+					waitForCondition(t, 3*time.Second, func() bool { return r.h.AtRest(t.Context(), res.ThreadID) }, "the turn to be wound up")
+				}
+				phase := func(want string) store.MissionControl {
+					t.Helper()
+					c, err := r.h.store.Control(t.Context(), mid)
+					if err != nil || c.Phase != want {
+						t.Fatalf("%+v %v, want %s", c, err, want)
+					}
+					return c
+				}
+				checked := func(status string) {
+					t.Helper()
+					c, err := r.h.store.Control(t.Context(), mid)
+					if err != nil {
+						t.Fatal(err)
+					}
+					r.h.recordProjectResult(t.Context(), mid, c, protocol.ProjectResult{Status: status, Summary: "go test ./...", Commit: strings.Repeat("a", 40)})
+				}
+				changed(res, "b", "c", "改好了。")
+				if feishu {
+					r.settled("om_把登录页的测试修好，做完告诉我", "改好了。")
+					c, err := r.h.store.Control(t.Context(), mid) // what he says there is not checked yet
+					if err != nil {
+						t.Fatal(err)
+					}
+					c.Phase, c.CWD, c.AskAt = "checking", hostedRepo, r.now().Add(stallInterval)
+					c.Job = &protocol.ProjectJob{ID: "job", Step: "check", Check: "go-test", Finish: "commit", Change: protocol.ProjectChange{Repository: hostedRepo, Branch: "main", Base: "a", Before: "b", After: "c"}}
+					if _, err = r.h.store.ChangeControl(t.Context(), mid, store.ControlChange{State: c, Now: r.now()}); err != nil {
+						t.Fatal(err)
+					}
+				}
+				since := r.calls()
+				quiet := func(phases string) {
+					t.Helper()
+					phase(phases)
+					r.tick(time.Minute)
+					r.restart()
+					r.tick(time.Minute)
+					if got := r.rings(since); len(got) != 0 || r.unread(res.ThreadID) {
+						t.Fatalf("it is still %s: %q", phases, got)
+					}
+				}
+				quiet("checking")
+				if !feishu {
+					checked("failed")
+					r.h.tickControls(t.Context())
+					quiet("repairing")
+					changed(r.running(), "c", "d", "补了一处。")
+					quiet("checking")
+				}
+				if passes {
+					checked("passed")
+					quiet("closing")
+					checked("passed")
+				} else {
+					checked("review")
+				}
+				r.later(5, time.Minute)
+				got := r.rings(since)
+				for i := range got {
+					if !strings.Contains(got[i], "「把登录页的测试修好，做完告诉我」有结果了。") {
+						got[i] = ""
+					}
+				}
+				if got = slices.DeleteFunc(got, func(s string) bool { return s == "" }); len(got) != 1 || !feishu && !r.unread(res.ThreadID) {
+					t.Errorf("%q of %q", got, r.rings(since))
+				}
+			})
+		}
 	}
 }
 
@@ -458,10 +636,6 @@ func TestDoneIsWhatTheWaitLedTo(t *testing.T) {
 	mac.finds(cmd, "好的，过两分钟接着跑。")
 	speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "现在几点", "thread_id": string(res.ThreadID)}, viaLocal)
 	mac.finds(mac.dispatched(2), "八点。")
-	tick(3 * time.Minute)
-	h.tickControls(t.Context())
-	mac.finds(mac.dispatched(3), "跑完了，都通过。")
-	tick(time.Minute)
 	told := func() (out []string) {
 		t.Helper()
 		rows, err := h.store.UnsentNews(t.Context())
@@ -473,12 +647,20 @@ func TestDoneIsWhatTheWaitLedTo(t *testing.T) {
 		}
 		return out
 	}
-	if got := told(); len(got) != 0 {
-		t.Fatalf("it is still open: %q", got)
+	open := func() {
+		t.Helper()
+		if got := told(); len(got) != 0 {
+			t.Fatalf("it goes on: %q", got)
+		}
 	}
-	if err := h.store.UpdateMissionStatus(t.Context(), mustThread(t, h, res.ThreadID).MissionID, domain.MissionCompleted); err != nil {
-		t.Fatal(err)
-	}
+	tick(time.Minute)
+	open()
+	tick(2 * time.Minute)
+	h.tickControls(t.Context())
+	next := mac.dispatched(3)
+	tick(time.Minute)
+	open()
+	mac.finds(next, "跑完了，都通过。")
 	h.TickTriggers(t.Context())
 	if got := told(); !slices.Equal(got, []string{"跑完了，都通过。"}) {
 		t.Errorf("%q", got)
@@ -516,35 +698,104 @@ func TestDoneRingsOnceWhenTheOldCardIsGone(t *testing.T) {
 	waitForCondition(t, 3*time.Second, func() bool { return len(r.rings(0)) == 1 }, "the card")
 	r.tamper(func(m *mockFeishuOpenAPI) { m.cardUpdateCode = 300309 })
 	r.answers(dm, "跑完了，都通过。")
-	r.tick(time.Second)
-	r.tick(10 * time.Second)
+	for range 2 { // a tick that sends nothing
+		r.forward(5 * time.Second)
+		r.h.TickTriggers(t.Context())
+		r.wait(0)
+	}
 	if got := r.rings(0); len(got) != 1 {
 		t.Fatalf("it is not there yet: %q", got[1:])
 	}
-	for range 6 {
-		pendingRows(t, r.h) // sends what is due
-		r.tick(time.Minute)
-	}
+	r.later(6, time.Minute)
 	if got := r.rings(0); len(got) != 2 || !strings.Contains(got[1], "跑完了，都通过。") {
 		t.Errorf("%q", got[1:])
 	}
 }
 
+func (r *awayRig) stops(res SendResult) {
+	r.Helper()
+	if w := r.web("POST", "/api/v1/threads/"+string(res.ThreadID)+"/interrupt", map[string]any{"session_id": res.SessionID}); w.Code != http.StatusOK {
+		r.Fatal(w.Code, w.Body)
+	}
+	r.breaks(res, domain.ErrProtocol, "interrupted")
+}
+
 // What he stopped himself needs no word.
 func TestNothingRingsForWhatHeStopped(t *testing.T) {
 	r := started(t)
-	dm := r.dm("om_ask", "把测试跑一遍，跑完告诉我")
+	dm := r.speaks(true, "", "把测试跑一遍，跑完告诉我")
 	r.asks(dm, map[string]any{"action": "tell_when_done"})
-	waitForCondition(t, 3*time.Second, func() bool { return len(r.rings(0)) == 1 }, "the card")
-	if w := r.web("POST", "/api/v1/threads/"+string(dm.ThreadID)+"/interrupt", map[string]any{"session_id": dm.SessionID}); w.Code != http.StatusOK {
-		t.Fatal(w.Code, w.Body)
-	}
-	r.breaks(dm, domain.ErrProtocol, "interrupted")
-	r.settled("om_ask", "已停止")
+	since := r.calls()
+	r.stops(dm)
+	r.settled("om_把测试跑一遍，跑完告诉我", "已停止")
 	for range 3 {
 		r.tick(time.Minute)
 	}
-	if got := r.rings(0); len(got) != 1 {
+	if got := r.rings(since); len(got) != 0 {
 		t.Errorf("%q", got)
+	}
+}
+
+// He stopped it to put it in other words. It is still what he wants to hear of.
+func TestDoneAfterHeSaidItAnew(t *testing.T) {
+	for _, feishu := range []bool{false, true} {
+		t.Run(fmt.Sprint("Feishu ", feishu), func(t *testing.T) {
+			r := started(t)
+			r.private(!feishu)
+			res := r.speaks(feishu, "", "把测试跑一遍，跑完告诉我")
+			r.asks(res, map[string]any{"action": "tell_when_done"})
+			r.stops(res)
+			r.tick(time.Minute)
+			next := r.speaks(feishu, res.ThreadID, "只跑登录那几个")
+			r.tick(time.Minute)
+			since := r.calls()
+			r.answers(next, "跑完了，都通过。")
+			if feishu {
+				r.settled("om_只跑登录那几个", "跑完了，都通过。")
+			}
+			for range 4 {
+				r.tick(time.Minute)
+			}
+			if !feishu && !r.unread(res.ThreadID) {
+				t.Error("the page does not say so")
+			}
+			r.answers(r.speaks(feishu, res.ThreadID, "现在几点"), "八点。")
+			for range 4 {
+				r.tick(time.Minute)
+			}
+			want := "跑完了，都通过。"
+			if feishu {
+				want = "「只跑登录那几个」有结果了。"
+			}
+			told := slices.DeleteFunc(r.rings(since), func(s string) bool { return !strings.Contains(s, "有结果了") && !strings.Contains(s, "都通过") })
+			if len(told) != 1 || !strings.Contains(told[0], want) {
+				t.Errorf("%q", told)
+			}
+		})
+	}
+}
+
+// The time came to go on, and the limit was reached. No words of his began that turn,
+// so the answer he has does not say so.
+func TestDoneTellsThatTheWaitLedNowhere(t *testing.T) {
+	for _, feishu := range []bool{false, true} {
+		t.Run(fmt.Sprint("Feishu ", feishu), func(t *testing.T) {
+			r := started(t)
+			r.private(!feishu)
+			res := r.speaks(feishu, "", "过两分钟接着跑测试，跑完告诉我")
+			r.asks(res, map[string]any{"action": "tell_when_done"})
+			r.asks(res, map[string]any{"action": "wait", "until": "time", "seconds": 120, "then": "接着跑测试"})
+			r.answers(res, "好的，过两分钟接着跑。")
+			r.later(3, 50*time.Second)
+			since := r.calls()
+			r.breaks(r.running(), domain.ErrQuotaExhaust, "limit")
+			r.later(6, time.Minute)
+			if got := r.rings(since); len(got) != 1 || !strings.Contains(got[0], "没做完：模型限流，或额度用完了") {
+				t.Errorf("%q", got)
+			}
+			if !feishu && !r.unread(res.ThreadID) {
+				t.Error("the page does not say so")
+			}
+		})
 	}
 }
