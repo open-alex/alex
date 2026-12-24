@@ -284,7 +284,10 @@ test.describe("从域名", () => {
     await expect(card).toContainText("没做完：模型服务出错", { timeout: 60_000 });
     await card.getByRole("button", { name: "检查并提交" }).click();
     await expect(card).toContainText("检查通过，已提交到", { timeout: 120_000 });
-    await bothWidths(page, "after-failure", card, () => expect(page.getByText("没做完：")).toHaveCount(0));
+    await bothWidths(page, "after-failure", card, async () => {
+      await expect(card).not.toContainText("没做完：");
+      await expect(page.getByText("没做完：")).toHaveText(["没做完：模型服务出错。"]); // only what that turn itself came to
+    });
     await page.goto("/progress");
     await expect(lane(page, "owner")).toContainText("检查通过，已提交到");
   });
