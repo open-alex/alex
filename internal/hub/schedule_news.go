@@ -17,8 +17,7 @@ import (
 )
 
 const (
-	lateAfter  = 2 * time.Minute  // before that nobody notices
-	sayAnew    = 10 * time.Minute // after he stopped something, for saying it in other words
+	lateAfter  = 2 * time.Minute // before that nobody notices
 	newsWords  = 3000
 	nothingNew = "没有新情况" // what a run answers if the owner need not be told
 )
@@ -316,15 +315,12 @@ func tellAwaited(ctx context.Context, h *Hub) {
 	}
 	told := map[domain.MessageID]bool{}
 	for _, a := range list {
-		if !a.Closed && !h.AtRest(ctx, a.Thread) {
+		stopped := a.Status == "interrupted" // unless he is having it put off again just now
+		if (stopped || !a.Closed) && !h.AtRest(ctx, a.Thread) {
 			continue
 		}
 		more, since, err := moreToCome(ctx, h, a)
 		if err != nil || more {
-			continue
-		}
-		stopped := a.Status == "interrupted"
-		if stopped && h.now().Sub(a.Ended) < sayAnew {
 			continue
 		}
 		entry, err := h.store.OwnerWord(ctx, a.Message)
@@ -361,8 +357,8 @@ func tellAwaited(ctx context.Context, h *Hub) {
 	}
 }
 
-// moreToCome tells whether the check and the repair of what his words changed go on by
-// themselves after their last turn. since is that something ended after its answer.
+// moreToCome tells whether what was changed is still being checked or repaired after the
+// last turn that came of his words. since is that something ended after its answer.
 func moreToCome(ctx context.Context, h *Hub, a store.Awaited) (more, since bool, err error) {
 	since = a.Later.After(a.Ended)
 	if a.Mission == "" {
@@ -373,11 +369,14 @@ func moreToCome(ctx context.Context, h *Hub, a store.Awaited) (more, since bool,
 		return false, false, err
 	}
 	c, err := h.store.Control(ctx, a.Mission)
-	if err != nil || c.Command != a.Turn || c.Revision != m.CurrentRevisionNo {
+	if err != nil || c.Thread != a.Thread || c.Revision != m.CurrentRevisionNo {
 		return false, since, err
 	}
+	for _, r := range c.Evidence {
+		since = since || r.At.After(a.Ended)
+	}
 	more = m.Status == domain.MissionActive && !controlHeld(c, h.now()) && (c.Job != nil && c.Phase == "working" || slices.Contains([]string{"checking", "repairing", "closing"}, c.Phase))
-	return more, since || len(c.Evidence) > 0, nil
+	return more, since, nil
 }
 
 // overWords says that it is over. The answer is where he asked, and on the page.

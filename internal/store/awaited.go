@@ -13,7 +13,7 @@ import (
 // Awaited is something the owner said and wanted to hear of once it is over.
 type Awaited struct {
 	Message domain.MessageID // his words
-	Text    string           // or what he said instead once he had stopped that
+	Text    string
 	Thread  domain.ThreadID
 	Mission domain.MissionID
 	Turn    string           // the last one that came of them
@@ -39,7 +39,6 @@ type awaitedStep struct {
 	thread domain.ThreadID
 	input  domain.MessageID // what began it
 	said   int64            // the row of that
-	text   string
 	spoken bool
 	reply  domain.MessageID
 	at     time.Time
@@ -50,8 +49,7 @@ type awaitedStep struct {
 // request that asked for it.
 //
 // What came of his words is the turn they began, with the steps up to the next words and
-// whatever was put off in it. If he stopped the turn himself, what he says next is the
-// same thing in other words. Nothing else he says there belongs to it or holds it up.
+// whatever was put off in it. Nothing else he says there belongs to it or holds it up.
 func (s *Store) AwaitedTurns(ctx context.Context, action string) (out []Awaited, err error) {
 	rows, err := s.reader.QueryContext(ctx, `SELECT m.id, m.rowid, m.content, t.id, t.mission_id
  FROM system_state r JOIN messages m ON m.id=substr(r.key,15,length(r.key)-15-length(?1)) JOIN threads t ON t.id=m.thread_id
@@ -99,15 +97,15 @@ func (s *Store) stepsOf(ctx context.Context, a Awaited) (out []awaitedStep, err 
 waits AS (SELECT t.id, t.mission_id, t.enabled, t.last_run_at, t.rowid AS n, (SELECT said.n FROM triggers o JOIN said ON json_extract(said.value,'$.wait_id')=o.id
    WHERE o.mission_id=t.mission_id AND o.rowid<=t.rowid AND said.what<>'extend_wait' ORDER BY o.rowid DESC LIMIT 1) AS asked
   FROM triggers t WHERE t.kind='condition' AND t.mission_id IN (SELECT o.mission_id FROM said JOIN triggers o ON o.id=json_extract(said.value,'$.wait_id')))
-SELECT i.rowid,i.id,i.status,i.source='mission',COALESCE(s.thread_id,json_extract(i.item,'$.thread_id'),''),COALESCE(k.id,''),COALESCE(k.rowid,0),COALESCE(k.content,''),
+SELECT i.rowid,i.id,i.status,i.source='mission',COALESCE(s.thread_id,json_extract(i.item,'$.thread_id'),''),COALESCE(k.id,''),COALESCE(k.rowid,0),
   COALESCE(k.sender_type='user' AND k.sender_id NOT IN ('handoff','mission'),0),COALESCE(json_extract(i.item,'$.reply_message_id'),''),i.updated_at,
   COALESCE((SELECT asked FROM waits WHERE id=json_extract(i.item,'$.wait_id')),0)
  FROM instructions i LEFT JOIN sessions s ON s.id=i.session_id LEFT JOIN messages k ON k.id=json_extract(i.item,'$.input_message_id')
  WHERE i.session_id IN (SELECT id FROM sessions WHERE thread_id=?1) OR i.source='mission' AND i.mission_id=?2
-UNION ALL SELECT ?3,id,iif(enabled,'pending','interrupted'),1,?1,'',0,'',0,'',COALESCE(last_run_at,''),asked
+UNION ALL SELECT ?3,id,iif(enabled,'pending','interrupted'),1,?1,'',0,0,'',COALESCE(last_run_at,''),asked
  FROM (SELECT *,MAX(n) FROM waits WHERE asked>0 GROUP BY asked) w
  WHERE NOT EXISTS(SELECT 1 FROM instructions WHERE mission_id=w.mission_id AND json_extract(item,'$.wait_id')=w.id)
-UNION ALL SELECT ?3,what,'interrupted',1,?1,'',0,'',0,'','',n FROM said WHERE what GLOB 'schedule:*'
+UNION ALL SELECT ?3,what,'interrupted',1,?1,'',0,0,'','',n FROM said WHERE what GLOB 'schedule:*'
 ORDER BY 1`, a.Thread, a.Mission, int64(math.MaxInt64))
 	if err != nil {
 		return nil, err
@@ -116,7 +114,7 @@ ORDER BY 1`, a.Thread, a.Mission, int64(math.MaxInt64))
 	for rows.Next() {
 		var t awaitedStep
 		var at string
-		if err = rows.Scan(&t.row, &t.id, &t.status, &t.step, &t.thread, &t.input, &t.said, &t.text, &t.spoken, &t.reply, &at, &t.asked); err != nil {
+		if err = rows.Scan(&t.row, &t.id, &t.status, &t.step, &t.thread, &t.input, &t.said, &t.spoken, &t.reply, &at, &t.asked); err != nil {
 			return nil, err
 		}
 		t.at = parseTime(at)
@@ -157,16 +155,11 @@ func (a *Awaited) follow(steps []awaitedStep) bool {
 		}
 		return at >= turns[begun].row && at < next
 	}
-	said := turns[begun].said
-	for i, t := range turns[begun+1:] {
-		if !t.spoken || t.said == said { // or another executor went on with it
-			continue
-		}
-		if before := turns[begun+i]; before.status != "interrupted" || !own(before) {
+	for _, t := range turns[begun+1:] {
+		if t.spoken && t.said != turns[begun].said { // or another executor went on with it
 			next = t.row
 			break
 		}
-		a.Text, a.row, said = t.text, t.said, t.said
 	}
 	a.Closed = next < math.MaxInt64
 	last := turns[begun]
