@@ -92,6 +92,10 @@ type site struct {
 	dark      string // why git cannot take a snapshot of the checkout
 	stuck     bool   // git fails when the device is asked
 
+	small  func(prompt string) string // what an executor answers to a question asked outside of a conversation
+	recent []string                   // the first lines of the last commits
+	titles []string                   // those of the changes it has checked
+
 	up      bool
 	unheard []protocol.NodeEventParams // happened while it was away
 	clock   time.Time
@@ -166,6 +170,9 @@ func (s *site) answer(msg protocol.WireMessage) any {
 		if s.dark != "" && q.Kind == protocol.ProbeChanges {
 			return &protocol.WireError{Code: -32003, Message: s.dark}
 		}
+		if q.Kind == protocol.ProbeRecent {
+			return protocol.ProbeResult{Recent: s.recent}
+		}
 		if s.stuck {
 			return &protocol.WireError{Code: -32003, Message: "exit status 128"}
 		}
@@ -190,6 +197,12 @@ func (s *site) answer(msg protocol.WireMessage) any {
 		var q protocol.ProjectJob
 		_ = json.Unmarshal(msg.Params, &q)
 		return s.job(q)
+	case protocol.MethodAskOnce:
+		var q protocol.AskOnceParams
+		_ = json.Unmarshal(msg.Params, &q)
+		if s.small != nil {
+			return protocol.AskOnceResult{Text: s.small(q.Prompt)}
+		}
 	case protocol.MethodTurnUndo:
 		var q protocol.TurnUndoRequest
 		_ = json.Unmarshal(msg.Params, &q)
@@ -208,6 +221,9 @@ func (s *site) job(q protocol.ProjectJob) protocol.ProjectResult {
 	}
 	if r, done := s.jobs[key]; done {
 		return r
+	}
+	if q.Step == "check" && !slices.Contains(s.titles, q.Title) {
+		s.titles = append(s.titles, q.Title)
 	}
 	keep := func(r protocol.ProjectResult) protocol.ProjectResult {
 		s.jobs[key] = r

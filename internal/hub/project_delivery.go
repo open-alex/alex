@@ -114,7 +114,12 @@ func (h *Hub) projectScope(ctx context.Context, p store.HostedProject, mid domai
 // follows its check at once: until then the files lie there as if nobody cared.
 func (h *Hub) pollProjectJob(ctx context.Context, mid domain.MissionID, c store.MissionControl) {
 	for until := time.Now().Add(commitPatience); ; {
-		r, ok := askJob(ctx, h, mid, c)
+		r, ok := jobDue(ctx, h, mid, c)
+		if ok && r.Status == "" {
+			if c, ok = titled(ctx, h, mid, c); ok {
+				r, ok = askJob(ctx, h, c)
+			}
+		}
 		if !ok {
 			return
 		}
@@ -135,8 +140,8 @@ func (h *Hub) pollProjectJob(ctx context.Context, mid domain.MissionID, c store.
 // commitPatience is how long one round waits for a commit. The next one asks again.
 const commitPatience = 3 * time.Second
 
-// askJob asks the device how far it is with a step, which starts it.
-func askJob(ctx context.Context, h *Hub, mid domain.MissionID, c store.MissionControl) (r protocol.ProjectResult, ok bool) {
+// jobDue tells whether the next step can be taken now, or why it never can.
+func jobDue(ctx context.Context, h *Hub, mid domain.MissionID, c store.MissionControl) (r protocol.ProjectResult, ok bool) {
 	u := c.Uncommitted
 	if !u.Open() || u.Hold != "" || u.Look || c.Job == nil || (c.Phase != "checking" && c.Phase != "closing") || !h.nodes.IsOnline(u.Node) {
 		return r, false
@@ -151,11 +156,14 @@ func askJob(ctx context.Context, h *Hub, mid domain.MissionID, c store.MissionCo
 	if !ok || p.Check != c.Job.Check || p.Finish != c.Job.Finish || p.Finish != "verify" && p.Branch != c.Job.Change.Branch {
 		return protocol.ProjectResult{Status: "review", Summary: say.T("项目策略已变化，请核对收尾范围。")}, true
 	}
-	if checkoutBusy(ctx, h, mid, u.Node, u.Change.Repository) {
-		return r, false
-	}
-	data, err := h.nodes.callRPC(ctx, u.Node, protocol.MethodProjectJob, *c.Job, 4*time.Second)
-	return r, err == nil && json.Unmarshal(data, &r) == nil
+	return r, !checkoutBusy(ctx, h, mid, u.Node, u.Change.Repository)
+}
+
+// askJob asks the device how far it is with a step, which starts it.
+func askJob(ctx context.Context, h *Hub, c store.MissionControl) (r protocol.ProjectResult, ok bool) {
+	data, err := h.nodes.callRPC(ctx, c.Uncommitted.Node, protocol.MethodProjectJob, *c.Job, 4*time.Second)
+	ok = err == nil && json.Unmarshal(data, &r) == nil
+	return r, ok
 }
 
 // A queued owner direction, another active writer or an approval takes

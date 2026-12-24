@@ -58,7 +58,7 @@ func noteOnce(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session
 		return err
 	}
 	stale := stamp == "" || stamp != h.projectScope(ctx, project, goal.ID)
-	return noteReport(ctx, h, th, sess, goal, project, r, command, outcome, stale)
+	return noteReport(ctx, h, th, sess, goal, project, r, command, outcome, "", stale)
 }
 
 // noteBack puts on record what the owner has just had put back out of a copy. It lies
@@ -75,7 +75,7 @@ func noteBack(ctx context.Context, h *Hub, sess domain.Session) {
 		if !heard {
 			return noteUnseen(ctx, h, th, sess, goal, nil)
 		}
-		return noteReport(ctx, h, th, sess, goal, project, r, command, "put back", false)
+		return noteReport(ctx, h, th, sess, goal, project, r, command, "put back", "", false)
 	})
 }
 
@@ -95,15 +95,18 @@ func noteUndone(ctx context.Context, h *Hub, sess domain.Session, undone protoco
 	if !heard || r.Files == nil {
 		return
 	}
-	about := th.Title
+	about, title := th.Title, ""
 	if m, _, err := h.store.GetMission(ctx, th.MissionID); err == nil {
 		about = m.Title
+	}
+	if c, err := h.store.Control(ctx, th.MissionID); err == nil && c.Job != nil && c.Job.Title != "" {
+		title = say.T("撤销「%s」", c.Job.Title)
 	}
 	th.MissionID, th.Title = "", say.T("撤销「%s」", plainLabel(about, 48)) // if it becomes a thing of its own
 	r.Files.Made = within(files, r.Files.Left)
 	command := domain.NewID("cmd")
 	_ = insist(func() error {
-		return noteReport(ctx, h, th, sess, goal, project, r, command, "undone", false)
+		return noteReport(ctx, h, th, sess, goal, project, r, command, "undone", title, false)
 	})
 }
 
@@ -133,8 +136,9 @@ func whatLies(ctx context.Context, h *Hub, th domain.Thread, node domain.NodeID,
 	return got.ProjectReport, heard
 }
 
-// noteReport does it once a device has said what was changed.
-func noteReport(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session, goal domain.Mission, project store.HostedProject, r protocol.ProjectReport, command, outcome string, stale bool) error {
+// noteReport does it once a device has said what was changed. The title is for the
+// commit, if it is known.
+func noteReport(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session, goal domain.Mission, project store.HostedProject, r protocol.ProjectReport, command, outcome, title string, stale bool) error {
 	mid := goal.ID
 	c, err := h.store.Control(ctx, mid)
 	if err != nil {
@@ -193,6 +197,8 @@ func noteReport(ctx context.Context, h *Hub, th domain.Thread, sess domain.Sessi
 	if made {
 		u.Threads = append(slices.DeleteFunc(slices.Clone(u.Threads), func(id domain.ThreadID) bool { return id == th.ID }), th.ID)
 		u.Revision, u.Permission = m.CurrentRevisionNo, least(u.Permission, sess.PermissionMode)
+		u.Title = title
+		saidFirst(ctx, h, u, command, sess)
 		if u.Hold != store.HoldAsk { // that has not been answered
 			u.Hold, u.Why = "", ""
 		}
@@ -230,7 +236,20 @@ func noteReport(ctx context.Context, h *Hub, th domain.Thread, sess domain.Sessi
 	if u.Hold != "" && (made || repair || was.Hold != u.Hold || was.Why != u.Why) {
 		tell = heldText(c, m)
 	}
-	return tellResult(ctx, h, mid, store.ControlChange{State: c, Tell: tell, Now: h.now()})
+	if err = tellResult(ctx, h, mid, store.ControlChange{State: c, Tell: tell, Now: h.now()}); err == nil && c.Phase == "checking" && u.Title == "" && project.Finish != "verify" {
+		titleOfCommit(ctx, h, c, 0)
+	}
+	return err
+}
+
+// saidFirst notes the words that a change began with.
+func saidFirst(ctx context.Context, h *Hub, u *store.Uncommitted, command string, sess domain.Session) {
+	if u.Said != "" {
+		return
+	}
+	if u.Said, _ = h.store.BegunWith(ctx, command, sess.ID); u.Said == "" { // a step of a goal, say
+		u.Said, _ = h.store.LastSaid(ctx, []domain.ThreadID{sess.ThreadID})
+	}
 }
 
 // noteUnseen remembers a turn whose changes nobody told of, to ask the device once it
@@ -341,7 +360,7 @@ func (h *Hub) checkNext(ctx context.Context, mid domain.MissionID, c *store.Miss
 		u.Hold, u.Why = "", ""
 		change := u.Change
 		change.Conflict, change.DirtyStart = "", false
-		c.Job = &protocol.ProjectJob{ID: domain.NewID("job"), Step: "check", Check: p.Check, Finish: p.Finish, Change: change, Paths: u.Files, Agreed: u.Agreed}
+		c.Job = &protocol.ProjectJob{ID: domain.NewID("job"), Step: "check", Check: p.Check, Finish: p.Finish, Change: change, Paths: u.Files, Agreed: u.Agreed, Title: u.Title}
 		c.Evidence = nil
 	}
 	c.Rest(now, now.Add(stallInterval))
@@ -646,7 +665,8 @@ func seeAgain(ctx context.Context, h *Hub, mid domain.MissionID, c store.Mission
 		if !slices.Contains(u.Threads, turn.ThreadID) {
 			u.Threads = append(u.Threads, turn.ThreadID)
 		}
-		u.Revision, u.Permission = m.CurrentRevisionNo, least(u.Permission, turn.PermissionMode)
+		u.Revision, u.Permission, u.Title = m.CurrentRevisionNo, least(u.Permission, turn.PermissionMode), ""
+		saidFirst(ctx, h, u, "", turn)
 	}
 	more := was == nil || !slices.Equal(u.Files, was.Files)
 	if made {

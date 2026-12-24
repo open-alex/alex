@@ -24,10 +24,6 @@ import (
 
 var jobID = regexp.MustCompile(`^job_[0-9A-HJKMNP-TV-Z]{26}$`)
 
-// How a commit of Alex's own is found again, and which job made it.
-const ownAddress = "alex@local"
-
-var jobInside = regexp.MustCompile(`job_[0-9A-HJKMNP-TV-Z]{26}`)
 var gitID = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
 
 func reviewJob(summary string) protocol.ProjectResult {
@@ -252,15 +248,6 @@ func (d *Daemon) runCheck(ctx context.Context, q protocol.ProjectJob) protocol.P
 	r = reviewJob(say.T("只检查这件事改的文件没通过，和目录里另外这些没提交的文件一起就能通过"))
 	r.Ask = others
 	return r
-}
-
-func commitTree(ctx context.Context, q protocol.ProjectJob, tree, home string) (string, error) {
-	name := "Alex"
-	msg := "Apply verified project changes (" + q.ID + ")"
-	child := exec.CommandContext(ctx, "git", SafeGitArgs("-C", q.Change.Repository, "commit-tree", tree, "-p", q.Change.Base, "-m", msg)...)
-	child.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "GIT_AUTHOR_NAME=" + name, "GIT_AUTHOR_EMAIL=" + ownAddress, "GIT_COMMITTER_NAME=" + name, "GIT_COMMITTER_EMAIL=" + ownAddress}
-	b, err := child.Output()
-	return strings.TrimSpace(string(b)), err
 }
 
 // tryOut runs the check on a commit in a checkout of its own.

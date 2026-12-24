@@ -56,6 +56,7 @@ type ProjectJob struct {
 	Change ProjectChange `json:"change"`
 	Paths  []string      `json:"paths,omitempty"`  // the files the change is made of
 	Agreed []string      `json:"agreed,omitempty"` // files the owner has said may go along, whatever is done to them
+	Title  string        `json:"title,omitempty"`  // what the change does, for the first line of its commit
 }
 
 type ProjectResult struct {

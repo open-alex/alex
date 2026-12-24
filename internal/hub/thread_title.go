@@ -122,12 +122,20 @@ func titlePrompt(said, answer string) string {
 // readTitle is empty when the conversation is about nothing yet, and when the
 // answer is not a title.
 func readTitle(reply string) string {
+	title := titleIn(reply)
+	if len([]rune(title)) > 48 {
+		return ""
+	}
+	return plainLabel(title, 48)
+}
+
+func titleIn(reply string) string {
 	from, to := strings.IndexByte(reply, '{'), strings.LastIndexByte(reply, '}')
 	var got struct {
 		Title string `json:"title"`
 	}
-	if from < 0 || to < from || json.Unmarshal([]byte(reply[from:to+1]), &got) != nil || len([]rune(got.Title)) > 48 {
+	if from < 0 || to < from || json.Unmarshal([]byte(reply[from:to+1]), &got) != nil {
 		return ""
 	}
-	return plainLabel(got.Title, 48)
+	return got.Title
 }

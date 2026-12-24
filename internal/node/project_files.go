@@ -225,32 +225,6 @@ func halfStaged(ctx context.Context, g gitDir, head, index, now string) ([]strin
 	return slices.DeleteFunc(staged, func(p string) bool { return !slices.Contains(other, p) }), err
 }
 
-// committedBy says for each file that was committed since which job of Alex's did it,
-// or nothing if somebody else did, or has written to it after that.
-func committedBy(ctx context.Context, g gitDir, since, head string, files []string) map[string]string {
-	by := map[string]string{}
-	for _, name := range files[:min(maxNamedFiles, len(files))] {
-		by[name] = ""
-	}
-	log, _ := g.run(ctx, "log", "--no-show-signature", "--max-count=50", "--committer=<"+ownAddress+">", "--format=%H %s", since+".."+head)
-	for line := range strings.Lines(log) {
-		commit, subject, _ := strings.Cut(strings.TrimSpace(line), " ")
-		job := jobInside.FindString(subject)
-		made, err := names(ctx, g, commit+"^", commit)
-		if err != nil || job == "" {
-			continue
-		}
-		if after, err := names(ctx, g, commit, head); err == nil {
-			for _, name := range made {
-				if by[name] == "" && !slices.Contains(after, name) {
-					by[name] = job
-				}
-			}
-		}
-	}
-	return by
-}
-
 // contents says of each file that differs between two trees what is in it in the
 // second one.
 func contents(ctx context.Context, g gitDir, from, to string) (map[string]string, error) {

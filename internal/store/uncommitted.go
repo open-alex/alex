@@ -33,6 +33,8 @@ type Uncommitted struct {
 	Raised   bool                   `json:"raised,omitempty"` // by the check, for what these files were then. It asks again if that still holds
 	Doubts   map[string]Doubt       `json:"doubts,omitempty"` // why each of these is asked about, unless the check did
 	Agreed   []string               `json:"agreed,omitempty"` // he has
+	Said     domain.MessageID       `json:"said,omitempty"`   // what the first turn that changed them carried out
+	Title    string                 `json:"title,omitempty"`  // what the change does, for its commit
 
 	Permission domain.PermissionMode `json:"permission,omitempty"` // the least of the turns that changed them
 }
