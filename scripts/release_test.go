@@ -850,7 +850,7 @@ func TestReleaseComesBackFromBeingKilledWithoutWhatFailed(t *testing.T) {
 			s := newStation(t)
 			evidence := s.evidence(built.newer, built.next)
 			if strings.Contains(tc.fails, "takes a while") { // the script sees it as running and goes on to the device
-				s.write("fake/launchctl", strings.Replace(fakeLaunchctl, "sleep 0.3\n", `[ "${name##*.}" = node ] || until grep -q "bootstrap node" calls; do sleep 0.1; done`+"\n", 1))
+				s.write("fake/launchctl", strings.Replace(fakeLaunchctl, "sleep 0.3\n", `[ "${name##*.}" = node ] || until grep -q "bootstrap node" calls || [ ! -e calls ]; do sleep 0.1; done`+"\n", 1))
 			}
 			if _, err := s.release(tc.kill, 30, "--evidence", evidence, "apply"); err == nil {
 				t.Fatal("the script was not killed")
