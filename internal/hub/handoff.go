@@ -71,9 +71,11 @@ func handOver(ctx context.Context, h *Hub, m handoff) (note, notice string, file
 	if m.from.NodeID != m.to.NodeID && (strings.Contains(note, `"改过的文件":[`) || strings.Contains(note, `"最近的命令":[`)) {
 		there := nameOfDevice(ctx, h, m.from.NodeID)
 		notice += say.T("在 %s 上做的文件还留在那边。", there)
-		if !h.nodes.IsOnline(m.from.NodeID) {
-			note += "\n上面那些事里做的文件在 " + there + " 上，它现在不在线，这台没有。他这句要用到它们，就马上说要等 " + there + " 连上，不要翻记录拼凑；用不到就照做。"
-		}
+	}
+	// Nor does any record say what was committed, or pushed, before the device went away.
+	if note != "" && m.from.NodeID != m.to.NodeID && !h.nodes.IsOnline(m.from.NodeID) {
+		there := nameOfDevice(ctx, h, m.from.NodeID)
+		note += "\n上面那些事是在 " + there + " 上做的，它现在不在线：那边没提交、没推送的改动和生成的文件，这里没有。他这句要接着那些做，就不要重做，也不要翻记录拼凑，马上告诉他要等 " + there + " 连上；用不到就照做。"
 	}
 	_, err = h.store.AppendMessage(ctx, domain.Message{ChatID: m.thread.ChatID, ThreadID: m.thread.ID, SessionID: m.to.ID,
 		SenderType: "system", SenderID: "hub", Direction: "internal", Content: notice})
