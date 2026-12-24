@@ -237,6 +237,7 @@ type ControlChange struct {
 	State      MissionControl
 	Wait       *domain.Trigger
 	FinishWait domain.TriggerID
+	Met        bool // it came true although nobody is woken for it
 	Enqueue    *MissionMailboxItem
 	Now        time.Time
 }
@@ -299,7 +300,7 @@ func (s *Store) ChangeControl(ctx context.Context, mid domain.MissionID, op Cont
 		c.WaitID = w.ID
 	}
 	if op.FinishWait != "" {
-		automatic := op.Enqueue != nil && !op.Override && op.Enqueue.AuthorID == "condition"
+		automatic := op.Met || op.Enqueue != nil && !op.Override && op.Enqueue.AuthorID == "condition"
 		res, e := tx.ExecContext(ctx, `UPDATE triggers SET enabled=0,last_run_at=?,run_count=run_count+?,last_error='' WHERE id=? AND mission_id=? AND kind='condition' AND enabled=1 AND paused_by_restore=0`, now, automatic, op.FinishWait, mid)
 		if e != nil {
 			return c, e

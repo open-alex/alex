@@ -841,6 +841,26 @@ func TestWhatAWaitLeadsToReachesFeishu(t *testing.T) {
 		waitForCondition(t, 5*time.Second, func() bool { return mustThread(t, h, wake.ThreadID).MissionID == "" }, "the reminder to be over")
 		arrives(t, h, mock, "到点了，提醒你：继续整理日志")
 	})
+	for name, stuck := range map[string]bool{"执行器卡住时的提醒": true, "对话正忙时的提醒": false} {
+		t.Run(name, func(t *testing.T) {
+			h, mac, mock := feishuDesk(t)
+			setup(t, h, mac, map[string]any{"until": "time", "seconds": 120, "answer_only": true})
+			if !stuck {
+				tellFeishu(t, h, "om_2", "先讲个故事")
+			}
+			for range 2 {
+				setTestNow(h, h.now().Add(130*time.Second))
+				h.tickControls(t.Context())
+			}
+			cmd := mac.dispatched(2)
+			arrives(t, h, mock, "到点了，提醒你：继续整理日志")
+			mac.event(cmd.SessionID, protocol.EventSessionError, ending(cmd, map[string]any{"error_class": "protocol_error", "message": "stream closed"}))
+			waitForCondition(t, 5*time.Second, func() bool { return mustThread(t, h, cmd.ThreadID).Status != "running" }, "the turn to end")
+			setTestNow(h, h.now().Add(time.Hour))
+			h.tickControls(t.Context())
+			arrives(t, h, mock, "到点了，提醒你：继续整理日志")
+		})
+	}
 	t.Run("没能开始的活", func(t *testing.T) {
 		h, mac, mock := feishuDesk(t)
 		setup(t, h, mac, map[string]any{"until": "time", "seconds": 120})

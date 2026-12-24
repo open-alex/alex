@@ -204,7 +204,11 @@ func ownerRequest(ctx context.Context, h *Hub, sess domain.Session, th domain.Th
 	if err = tellOwner(ctx, h, sess, th, done); err != nil {
 		return nil, err
 	}
-	return ownerRequestResult{OwnerRequest: done, Note: "Alex 已把这条回执显示给本人，不用照抄。"}, nil
+	note := "Alex 已把这条回执显示给本人，不用照抄。"
+	if done.Wait != "" {
+		note += "到时候由 Alex 叫你。现在就结束这一轮，不要在这里等。"
+	}
+	return ownerRequestResult{OwnerRequest: done, Note: note}, nil
 }
 
 type ownerRequestResult struct {

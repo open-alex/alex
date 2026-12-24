@@ -514,7 +514,7 @@ func TestAnInstructionInsteadOfAReminder(t *testing.T) {
 	k.call("POST", "/api/v1/missions/"+string(mid)+"/instruct", map[string]any{"instruction": "别等了，现在就写一份照顾猫的清单"})
 	k.does(k.due(), "写好了", nil)
 	k.h.tickControls(t.Context())
-	if lane, item := k.board(mid); lane != "等你" {
+	if lane, item := k.board(mid); lane != "已回复" {
 		t.Errorf("filed under %q: %+v", lane, item)
 	}
 }
@@ -561,8 +561,8 @@ func TestAReminderIsNoWorkOnAProject(t *testing.T) {
 	}
 }
 
-// He is talking when the time comes. What he says then is no answer to a question
-// nobody asked, and the reminder follows when he is done.
+// He is talking when the time comes. He is told two minutes later at the latest, and
+// what he says then is no answer to a question nobody asked.
 func TestReminderOutlastsATalk(t *testing.T) {
 	k := newTimer(t)
 	first := k.send("两小时后提醒我给猫喂药", nil, nil)
@@ -572,19 +572,37 @@ func TestReminderOutlastsATalk(t *testing.T) {
 	talking := k.send("先讲个故事", nil, nil)
 	setTestNow(k.h, k.h.now().Add(2*time.Hour+time.Second))
 	k.h.tickControls(t.Context())
-	setTestNow(k.h, k.h.now().Add(2*remindGrace))
-	k.h.tickControls(t.Context())
 	k.quiet()
 	if k.told("到点了，提醒你：给猫喂药") != 0 {
 		t.Fatal("talks over the one who is still answering him")
+	}
+	setTestNow(k.h, k.h.now().Add(2*remindGrace))
+	k.h.tickControls(t.Context())
+	if k.told("到点了，提醒你：给猫喂药") != 1 {
+		t.Fatalf("not told: %q", k.lastWords())
 	}
 	k.does(talking, "从前有座山", nil)
 	next := k.send("再讲一个", nil, nil)
 	k.wantOut(next.UserPrompt, "没等到的条件")
 	k.does(next, "山里有座庙", nil)
 	k.h.tickControls(t.Context())
+	k.quiet()
+}
+
+// He is done before that, and the one he talks to tells him.
+func TestReminderFollowsATalk(t *testing.T) {
+	k := newTimer(t)
+	k.remindMe("两分钟后提醒我给猫喂药", "给猫喂药")
+	talking := k.send("先讲个故事", nil, nil)
+	k.passes(3 * time.Minute)
+	k.quiet()
+	k.does(talking, "从前有座山", nil)
+	k.passes(30 * time.Second)
 	if wake := k.heard(); !strings.Contains(wake.UserPrompt, "给猫喂药") {
 		t.Fatalf("%+v", wake)
+	}
+	if k.told("到点了，提醒你：给猫喂药") != 0 {
+		t.Error("said by both")
 	}
 }
 

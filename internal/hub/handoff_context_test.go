@@ -76,8 +76,7 @@ func (k *talk) heard() protocol.DispatchCommandParams {
 }
 
 func (k *talk) event(cmd protocol.DispatchCommandParams, kind string, payload map[string]any) {
-	payload["command_id"] = cmd.CommandID
-	raw, _ := json.Marshal(payload)
+	raw, _ := json.Marshal(ending(cmd, payload))
 	k.h.handleNodeEvent(k.Context(), protocol.NodeEventParams{SessionID: cmd.SessionID, EventType: kind, Payload: raw})
 }
 

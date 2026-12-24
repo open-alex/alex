@@ -52,11 +52,11 @@ func askedOnPage(ctx context.Context, h *Hub, mid domain.MissionID, remote bool)
 }
 
 // notDone tells the owner in his conversation that nobody could begin with what he
-// had put off. A reminder is said all the same, see settleReminder.
+// had put off. A reminder is said all the same, see reminded.
 func notDone(ctx context.Context, h *Hub, item store.MissionMailboxItem) {
 	th, err := h.store.GetThread(ctx, item.ThreadID)
-	c, e := h.store.Control(ctx, item.MissionID)
-	if err != nil || e != nil || c.Reminder || item.AuthorID != "condition" {
+	q, e := waitSpec(ctx, h, item.WaitID)
+	if err != nil || e != nil || q.tellsHim() || item.AuthorID != "condition" {
 		return
 	}
 	text := say.T("该接着做「%s」了，但是没能开始：%s\n\n在这里回一句，就接着做。", inFull(item.Instruction), item.Error)

@@ -40,6 +40,7 @@ type waitRequest struct {
 	made        bool             // the mission is there for nothing else
 	replaces    domain.TriggerID // the wait this one takes over from
 	extended    bool             // the same condition with more time
+	id          domain.TriggerID // of the wait it was read from
 }
 type ownerAnswer struct {
 	Generation  string `json:"generation"`
@@ -383,8 +384,9 @@ func (h *Hub) tickControl(ctx context.Context, mid domain.MissionID, c store.Mis
 			}
 			status := h.checkCondition(ctx, mid, c, q)
 			if status.ready {
-				if midTurn(ctx, h, c.Thread) {
-					return // its conversation cannot take the wake yet, look again next time
+				if midTurn(ctx, h, c.Thread) { // it cannot take the wake yet, look again next time
+					ringOver(ctx, h, mid, c)
+					return
 				}
 				if err = h.resumeControlled(ctx, mid, c, ownerAnswer{Instruction: tr.Prompt}, true, status.note); err == nil {
 					h.publishControl(mid)
@@ -644,14 +646,15 @@ func (h *Hub) settleIdleTurn(ctx context.Context, mid domain.MissionID, c store.
 	if c.Thread == "" || (c.Phase != "working" && c.Phase != "repairing" && c.Phase != "queued") || c.WaitID != "" {
 		return false
 	}
-	var status, delivery, stopped, author, reply string
+	ringBeside(ctx, h, mid, c)
+	var status, delivery, stopped, author, wait, reply string
 	err := h.store.Reader().QueryRowContext(ctx, `SELECT i.status,i.delivery,coalesce(json_extract(i.item,'$.stop_requested_at'),''),
-		coalesce(json_extract(i.item,'$.author_id'),''), coalesce(json_extract(i.item,'$.reply_message_id'),'')
+		coalesce(json_extract(i.item,'$.author_id'),''), coalesce(json_extract(i.item,'$.wait_id'),''), coalesce(json_extract(i.item,'$.reply_message_id'),'')
 		FROM instructions i
 		WHERE i.mission_id=? AND json_extract(i.item,'$.thread_id')=?
 		AND NOT EXISTS(SELECT 1 FROM instructions WHERE mission_id=? AND (status IN ('pending','in_flight','needs_review') OR delivery IN ('queued','sent','needs_review')))
 		AND NOT EXISTS(SELECT 1 FROM threads WHERE mission_id=? AND status IN ('starting','running','queued','waiting_approval','outcome_unknown'))
-		ORDER BY i.rowid DESC LIMIT 1`, mid, c.Thread, mid, mid).Scan(&status, &delivery, &stopped, &author, &reply)
+		ORDER BY i.rowid DESC LIMIT 1`, mid, c.Thread, mid, mid).Scan(&status, &delivery, &stopped, &author, &wait, &reply)
 	over := []string{"done", "failed", "interrupted"}
 	if err != nil || !slices.Contains(over, status) || (delivery != "" && !slices.Contains(over, delivery)) {
 		return false
@@ -673,6 +676,8 @@ func (h *Hub) settleIdleTurn(ctx context.Context, mid domain.MissionID, c store.
 	switch {
 	case status == "interrupted":
 		c.Detail = say.T("你停止了这一轮。想接着做，在原对话里说一声。")
+	case status == "failed" && rang(ctx, h, domain.TriggerID(wait)):
+		c.Detail = say.T("已提醒")
 	case status == "failed" || delivery == "failed":
 		c.Detail = say.T("本轮执行失败，请查看原对话后给出处理意见。")
 	case reply == "":

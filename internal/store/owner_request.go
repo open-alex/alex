@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/say"
@@ -162,6 +163,13 @@ func (s *Store) WaitAsked(ctx context.Context, id domain.TriggerID) (msg domain.
 		err = nil
 	}
 	return msg, entry, err
+}
+
+// SpokeSince tells whether an executor has said anything in a conversation since then.
+func (s *Store) SpokeSince(ctx context.Context, tid domain.ThreadID, at time.Time) (yes bool, err error) {
+	err = s.reader.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM messages WHERE thread_id=? AND sender_type='assistant' AND recalled=0 AND julianday(created_at)>=julianday(?))`,
+		string(tid), at.UTC().Format(time.RFC3339Nano)).Scan(&yes)
+	return yes, err
 }
 
 // WaitBehind names the wait whose end set a turn off, if one did.
