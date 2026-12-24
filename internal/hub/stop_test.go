@@ -555,6 +555,29 @@ func TestStopWaitsForOfflineDevice(t *testing.T) {
 			t.Fatalf("%d turns sent\n%s", mac.count(protocol.MethodDispatchCommand), v.said())
 		}
 	})
+	// It is off the list of what runs a moment before its end is recorded.
+	t.Run("刚停下、还没记完的时候说话，也一样", func(t *testing.T) {
+		h := newTestHub(t)
+		mac := newStopDevice(t, h, "mac")
+		res := chat(t, h, "跑一个长任务", map[string]string{"harness": "cc"})
+		cmd := mac.dispatched(1)
+		mac.works(cmd, "cli-1")
+		mustStop(t, h, res.ThreadID, "停止")
+		mac.killed(cmd)
+		waitForCondition(t, 3*time.Second, func() bool { return h.AtRest(t.Context(), res.ThreadID) }, "it to stop")
+		recording := func(n int) {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			h.ending[res.ThreadID] += n
+		}
+		recording(1)
+		tell(t, h, res.ThreadID, "换个做法", nil)
+		recording(-1)
+		goOn(t.Context(), h, res.ThreadID, "")
+		if next := mac.dispatched(2); next.UserPrompt != "换个做法" {
+			t.Fatalf("%+v", next)
+		}
+	})
 	t.Run("等停的时候说话，先存着，停好就发", func(t *testing.T) {
 		h, mac, res, cmd := setup(t)
 		tell(t, h, res.ThreadID, "换个做法", nil)
