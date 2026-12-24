@@ -89,6 +89,10 @@ func TestWhoseChildTheCallerIs(t *testing.T) {
   500   101 claude how do I use hub serve
   501   500 alex trigger create
   600   999 left behind by who has gone
+  700     1 /Users/lin/My Tools/alex node up --hub http://127.0.0.1:9740
+  710   700 codex exec
+  800   101 /bin/sh how do I use hub serve
+  801   800 alex trigger create
 `
 	all := processes(tree)
 	for _, c := range []struct {
@@ -105,6 +109,8 @@ func TestWhoseChildTheCallerIs(t *testing.T) {
 		{403, 401, true, "an executor in that test"},
 		{402, 200, true, "that page, but calling the real Hub"},
 		{600, 200, false, "nobody knows"},
+		{710, 200, true, "an executor of a device whose program is in a folder with a space"},
+		{801, 200, false, "a helper he started himself, by its full path"},
 	} {
 		if got := startedByDevice(c.pid, c.hub, all); got != c.want {
 			t.Errorf("%s: %v", c.who, got)

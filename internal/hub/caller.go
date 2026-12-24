@@ -84,9 +84,18 @@ func startedByDevice(pid, hub int, all map[int]process) bool {
 	return false
 }
 
+// isDevice reads what ps prints. There a program whose path has a space in it looks
+// like several words.
 func isDevice(args []string) bool {
-	if len(args) < 3 {
-		return false
+	for i := 1; i+1 < len(args) && !strings.HasPrefix(args[i], "-"); i++ {
+		if args[i] == "hub" && args[i+1] == "serve" || args[i] == "node" && args[i+1] == "up" {
+			return i == 1 || strings.HasPrefix(args[0], "/") && !isFile(args[0])
+		}
 	}
-	return args[1] == "hub" && args[2] == "serve" || args[1] == "node" && args[2] == "up"
+	return false
+}
+
+func isFile(path string) bool {
+	f, err := os.Stat(path)
+	return err == nil && f.Mode().IsRegular()
 }
