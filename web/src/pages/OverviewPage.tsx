@@ -23,13 +23,13 @@ import { BudgetNotice } from "@/components/BudgetNotice";
 import { Reading } from "@/components/Unread";
 import { RouteQuestions } from "@/components/RouteQuestions";
 import { routedBy } from "@/lib/routes";
-import { useChoice, type Offer } from "@/lib/choice";
+import { overrideOf, useChoice, type Offer } from "@/lib/choice";
 import { contents, isIdle, noDevice, send as handOver, SendHint, sendOnEnter, take, tierToSend, useLeftOver, useSent, useTextDraft, type Arrived, type Sent } from "@/lib/composer";
 import { useAttachments } from "@/lib/attachments";
 import { called, notSent, Unheard } from "@/components/Unheard";
 import { PendingAttachmentChips } from "@/components/chat/MediaAttachments";
 import { NodeState } from "@/components/nodes/NodeVersion";
-import { EMPTY_OVERRIDE, hasComposerOverride, TierComposerBar } from "@/components/TierComposerBar";
+import { TierComposerBar } from "@/components/TierComposerBar";
 
 function threadStatusMeta(activity: Activity): {
   label: string;
@@ -85,7 +85,8 @@ export function OverviewPage() {
   const feishuStQ = useQuery({ queryKey: ["feishuStatus"], queryFn: api.feishuStatus });
 
   const tiers = tiersQ.data?.tiers ?? [];
-  const selectedTierId = choice.tier || (tiers.find((t) => t.is_default) ?? tiers[0])?.id || "";
+  const defaultTierId = (tiers.find((t) => t.is_default) ?? tiers[0])?.id || "";
+  const selectedTierId = choice.tier || defaultTierId;
 
   const resolveMut = useMutation({
     mutationFn: ({ id, approved }: { id: string; approved: boolean }) => api.resolveApproval(id, approved),
@@ -103,7 +104,6 @@ export function OverviewPage() {
 
   const lost = useSent("home");
   const arrived = (res: Arrived, _: string, it: Sent) => {
-    choose({ ...EMPTY_OVERRIDE, tier: "", permission: "", direct: false });
     void qc.invalidateQueries({ queryKey: ["routeQuestions"] });
     void qc.invalidateQueries({ queryKey: ["threads"] });
     void qc.invalidateQueries({ queryKey: ["status"] });
@@ -134,18 +134,18 @@ export function OverviewPage() {
     void handOver("home", it, {
       arrived,
       away: noOnlineNodes ? () => noDevice(qc) : undefined,
-      post: async () => {
-        const overridden = hasComposerOverride(override);
+      post: async (_, { picked = {} }) => {
+        const over = overrideOf(picked);
         const payload = {
           ...contents(it),
-          tier: await tierToSend(qc, selectedTierId),
-          node: overridden && override.node ? override.node : undefined,
-          harness: overridden && override.harness ? override.harness : undefined,
-          model: overridden && override.model ? override.model : undefined,
-          effort: overridden && override.effort ? override.effort : undefined,
-          permission_mode: permissionMode,
+          tier: await tierToSend(qc, picked.tier || defaultTierId),
+          node: over.node || undefined,
+          harness: over.harness || undefined,
+          model: over.model || undefined,
+          effort: over.effort || undefined,
+          permission_mode: normalizePermissionMode(picked.permission),
         };
-        return (external_msg_id) => (autoRoute ? api.intakeSend : api.sendChat)({ ...payload, external_msg_id });
+        return (external_msg_id) => (picked.direct ? api.sendChat : api.intakeSend)({ ...payload, external_msg_id });
       },
     });
   };

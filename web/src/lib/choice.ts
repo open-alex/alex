@@ -2,7 +2,7 @@ import { useCallback, useMemo } from "react";
 import type { ComposerOverride } from "@/components/TierComposerBar";
 import type { ModelTier, NodeInfo } from "@/api/client";
 import { effortsForSelection, resolveCatalog } from "@/components/models/modelUtils";
-import { useTextDraft } from "./composer";
+import { CHOICE, useTextDraft } from "./composer";
 
 /** 本人在一个输入框旁边亲手选过的项。没动过的不在里面，默认的不算选过。 */
 export interface Choice extends Partial<ComposerOverride> {
@@ -21,9 +21,11 @@ export interface Offer {
   said: string;
 }
 
-/** 选择和草稿一样留在当前标签页：去别的页看一眼、刷新，回来都还在。发出去就清掉。 */
+export const overrideOf = ({ node = "", harness = "", model = "", effort = "" }: Choice): ComposerOverride => ({ node, harness, model, effort });
+
+/** 选择和草稿一样留在当前标签页：去别的页看一眼、刷新，回来都还在。送到了就清掉，按下以后又动过的留给下一句，见 composer.tsx。 */
 export function useChoice(id: string) {
-  const [text, setText] = useTextDraft("choice." + id);
+  const [text, setText] = useTextDraft(CHOICE + id);
   const choice = useMemo(() => JSON.parse(text || "{}") as Choice, [text]);
   const choose = useCallback(
     (next: Choice) =>
@@ -34,10 +36,7 @@ export function useChoice(id: string) {
       }),
     [setText],
   );
-  const override = useMemo(
-    () => ({ node: choice.node ?? "", harness: choice.harness ?? "", model: choice.model ?? "", effort: choice.effort ?? "" }),
-    [choice],
-  );
+  const override = useMemo(() => overrideOf(choice), [choice]);
   return { choice, choose, override };
 }
 

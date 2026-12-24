@@ -1846,6 +1846,10 @@ msgstr "停用扩展"
 msgid "停用配置"
 msgstr "停用配置"
 
+#: src/lib/composer.tsx
+msgid "先停下了，还没发"
+msgstr "先停下了，还没发"
+
 #: src/pages/ChannelsPage.tsx
 msgid "先回一个表情，做完再发结果卡片"
 msgstr "先回一个表情，做完再发结果卡片"

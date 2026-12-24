@@ -1846,6 +1846,10 @@ msgstr "Turn off extension"
 msgid "停用配置"
 msgstr "Turn off configuration"
 
+#: src/lib/composer.tsx
+msgid "先停下了，还没发"
+msgstr "Held back and not sent yet"
+
 #: src/pages/ChannelsPage.tsx
 msgid "先回一个表情，做完再发结果卡片"
 msgstr "Reacts with an emoji first, then sends a card with the result"
