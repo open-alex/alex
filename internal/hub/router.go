@@ -64,7 +64,6 @@ func (h *Hub) waitForWarmNode(ctx context.Context, id domain.NodeID) error {
 type place struct {
 	domain.Thread
 	running bool     // has something the owner could stop
-	ending  bool     // was told to stop all of it, and has not said yet that it did
 	turns   []string // which turns that would be
 	latest  bool     // the one a private Feishu chat goes on with by itself
 	shared  bool     // others read it too
@@ -115,7 +114,6 @@ func reachable(ctx context.Context, h *Hub, req *SendRequest, most int) ([]place
 		p := place{Thread: th, shared: route == nil && !h.localProfileAllowed(ctx, th)}
 		for _, d := range live {
 			if d.Item.ThreadID == th.ID {
-				p.ending = d.Item.StopAt != nil && (p.ending || !p.running)
 				p.running, p.turns = true, append(p.turns, d.Item.ID)
 			}
 		}

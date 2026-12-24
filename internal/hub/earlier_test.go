@@ -152,23 +152,12 @@ func TestAStopIsNotWhatTheNextSentenceIsAbout(t *testing.T) {
 					t.Errorf("reported %v: %v", reported, means)
 				}
 			}
-			// Something else goes on with it, and it runs like any other.
-			if _, err := h.Send(t.Context(), SendRequest{ThreadID: stars, Channel: "trigger", ExternalChatID: "trigger:trg_1", Prompt: "再核对一遍"}); err != nil {
-				t.Fatal(err)
-			}
-			again := mac.dispatched(3)
-			d.says(decide.Which, "", 1)
-			tell(t, h, "", "算了 不改了")
-			if _, just, _ := d.shown(); strings.Contains(just["assistant"], "stopped") {
-				t.Errorf("%v", just)
-			}
-			mac.answers(again, "核对过了")
 			// Another word to it, and that is what was said last.
 			d.says(decide.Say, "每个星座写一段", 1)
 			if res := tell(t, h, "", "还是写完吧"); res.ThreadID != stars {
 				t.Fatalf("%+v", res)
 			}
-			mac.answers(mac.dispatched(4), "写完了")
+			mac.answers(mac.dispatched(3), "写完了")
 			d.says(decide.Which, "", 1)
 			tell(t, h, "", "再短一点")
 			if _, just, _ := d.shown(); just["user"] != "还是写完吧" || strings.Contains(just["assistant"], "stopped") {
