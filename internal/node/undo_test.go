@@ -189,11 +189,7 @@ func TestUndoTouchesNothingWhenItCannot(t *testing.T) {
 	other := func(p *protocol.DispatchCommandParams) { p.SessionID = "ses_other" }
 	for why, set := range map[string]func(*protocol.DispatchCommandParams){"别的对话正在这个目录里做事": other, "这条对话还在做": func(*protocol.DispatchCommandParams) {}} {
 		r.begin(hold, set)
-		for git("ls-files", "--others", "written") == "" {
-			if t.Context().Err() != nil {
-				t.Fatal("the turn never began")
-			}
-		}
+		soon(t, "the turn never began", func() bool { return git("ls-files", "--others", "written") != "" })
 		if diff, _ := r.ask(); why == "这条对话还在做" && diff.CanUndo {
 			t.Fatal("offers to undo while it works")
 		}

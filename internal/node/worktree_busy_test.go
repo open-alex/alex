@@ -197,9 +197,7 @@ func TestTurnThatWaitsHoldsUpNothing(t *testing.T) {
 		return func(p *protocol.DispatchCommandParams) { p.SessionID, p.CWD = sid, dir }
 	}
 	r.begin("while :; do echo x >> out; sleep .05; done", as("ses_busy", elsewhere)) // cmd_1
-	for fileSize(filepath.Join(elsewhere, "out")) == 0 {
-		time.Sleep(10 * time.Millisecond)
-	}
+	soon(t, "the turn never wrote", written(elsewhere, "out"))
 	release := taken(t, r.repo, syscall.LOCK_EX)
 	defer release()
 	r.begin("echo x > new.txt")                             // cmd_2
