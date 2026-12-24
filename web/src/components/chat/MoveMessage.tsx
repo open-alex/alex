@@ -31,7 +31,7 @@ export function MoveMessage({ route, threadId }: { route: RouteRecord; threadId:
   // 分类器放的一直看得见；按规则放的，指到这句话时才出现。
   const guessed = route.by !== "rule" && route.by !== "owner";
   const others = found.filter((th) => th.ID !== threadId).slice(0, query.trim() ? undefined : 8);
-  const item = "w-full truncate rounded-md px-2 py-1.5 text-left text-[12.5px] hover:bg-[var(--fill)] disabled:opacity-60";
+  const item = "w-full shrink-0 truncate rounded-md px-2 py-1.5 text-left text-[12.5px] hover:bg-[var(--fill)] disabled:opacity-60";
   return (
     <div className={`relative flex items-center gap-1.5 text-[11.5px] text-[var(--ink-3)] ${guessed || open ? "" : "opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100"}`}>
       {guessed && <span>{t`${routedBy(route.by)}放在这里`}</span>}
