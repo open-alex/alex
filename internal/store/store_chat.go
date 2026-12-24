@@ -556,9 +556,10 @@ func (s *Store) GetMessageByExternalID(ctx context.Context, externalMsgID string
 	return m, nil
 }
 
-// RestoreMessage puts back the text of a message that had lost its middle.
+// RestoreMessage puts back the text of a message that had lost its middle. Without
+// one there is nothing left to look into.
 func (s *Store) RestoreMessage(ctx context.Context, id domain.MessageID, text string) error {
-	_, err := s.writer.ExecContext(ctx, `UPDATE messages SET content=?,truncated=0 WHERE id=? AND recalled=0`, text, id)
+	_, err := s.writer.ExecContext(ctx, `UPDATE messages SET content=coalesce(nullif(?1,''),content),truncated=(?1=''),transcript_ref='' WHERE id=?2 AND recalled=0`, text, id)
 	return err
 }
 

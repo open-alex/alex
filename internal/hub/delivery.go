@@ -107,11 +107,10 @@ func (h *Hub) rehydrateQueue(ctx context.Context, d store.Delivery, th domain.Th
 	if p.SkillDigest != "" && p.SkillDigest == protocol.SkillDigest(nil) {
 		ag.SystemPrompt += "\n\n[Alex 托管技能版本] " + p.SkillDigest
 	}
-	prefix := FreezePrefix(sess.ID, ag.SystemPrompt, personaStyle(per))
-	if prefix.PrefixHash != p.PrefixHash || prefix.ToolsHash != p.ToolsHash {
+	if !sameInstructions(p.PrefixHash, p.ToolsHash, ag.SystemPrompt, per) {
 		return QueuedTurn{}, say.Errorf("排队期间执行范围已变化")
 	}
-	p.PrefixBlock = prefix.SystemText
+	p.PrefixBlock = prefixText(ag.SystemPrompt, personaStyle(per))
 	if th.MissionID != "" {
 		m, _, err := h.store.GetMission(ctx, th.MissionID)
 		if err != nil || m.Status != domain.MissionActive || it.Advance != nil && (it.Advance.State == "paused" || m.CurrentRevisionNo != it.Advance.Revision) {
@@ -141,7 +140,7 @@ func (h *Hub) restoreObservation(ctx context.Context, d store.Delivery, th domai
 // not decide that a node or a model died just because the Hub restarted.
 func (h *Hub) prepareDeliveries(ctx context.Context) (map[string]bool, error) {
 	h.slots.SetCaps(deviceTurns(ctx, h))
-	keepLeftDrafts(ctx, h, "")
+	keepLeftDrafts(ctx, h, "", nil)
 	deliveries, err := h.store.OpenDeliveries(ctx)
 	if err != nil {
 		return nil, err
@@ -314,10 +313,10 @@ func (h *Hub) continueInterrupted(ctx context.Context, d store.Delivery, th doma
 	if digest != "" {
 		ag.SystemPrompt += "\n\n[Alex 托管技能版本] " + digest
 	}
-	prefix := FreezePrefix(sess.ID, ag.SystemPrompt, personaStyle(per))
-	if prefix.PrefixHash != sess.PrefixHash || prefix.ToolsHash != sess.ToolsHash {
+	if !sameInstructions(sess.PrefixHash, sess.ToolsHash, ag.SystemPrompt, per) {
 		return false
 	}
+	prefix := FreezePrefix(sess.ID, ag.SystemPrompt, per)
 	tag := "cmd"
 	if d.Source == "mission" {
 		tag = "mbx"

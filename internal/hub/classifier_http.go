@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
@@ -195,6 +196,31 @@ func leave(ctx context.Context, h *Hub, msg domain.Message) (note string, err er
 	return say.T("因为它开始的这一轮：%s", said), nil
 }
 
+// cameBefore shows a new conversation what a sentence came after where it was
+// said. "One more, but stricter" means nothing without it.
+func cameBefore(ctx context.Context, h *Hub, msg domain.Message) (string, error) {
+	list, err := h.store.ListMessages(ctx, msg.ThreadID, 100)
+	if err != nil {
+		return "", err
+	}
+	asked, answered := "", ""
+	for _, m := range list {
+		switch {
+		case m.ID == msg.ID && asked != "":
+			block, _ := WrapExternalData("conversation", "before_it", "[user]: "+clip(scrub(asked), 600)+"\n[assistant]: "+clip(scrub(answered), 1200))
+			return "\n\n这句话是从另一条对话挪过来的，那边前面说的是下面这些，只用来看懂它：\n" + block, nil
+		case m.ID == msg.ID:
+			return "", nil
+		case m.Recalled:
+		case m.SenderType == "user":
+			asked, answered = m.Content, ""
+		case m.SenderType == "assistant":
+			answered = strings.TrimSpace(answered + "\n" + m.Content)
+		}
+	}
+	return "", nil
+}
+
 // moveRoute sends a sentence that went to the wrong conversation to another one,
 // or to a new one. What the wrong one began because of it is stopped.
 func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, who SendRequest) (SendResult, error) {
@@ -248,8 +274,17 @@ func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, who S
 			return SendResult{}, refusal(say.T("「%s」是群里的对话，别人也看得到，不能直接挪过去。真要在那里说，打开它自己发", title))
 		}
 		req.Tier, req.PermissionMode = "", asLeft(ctx, h, last)
-	} else if err = inDefaultProject(ctx, h, &req); err != nil {
-		return SendResult{}, err
+	} else {
+		if err = inDefaultProject(ctx, h, &req); err != nil {
+			return SendResult{}, err
+		}
+		if q.text == "" { // a quote already says what it is about
+			before, err := cameBefore(ctx, h, msg)
+			if err != nil {
+				return SendResult{}, err
+			}
+			req.modelPrompt += before
+		}
 	}
 	for _, a := range msg.Attachments {
 		req.AssetIDs = append(req.AssetIDs, a.ID)

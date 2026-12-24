@@ -46,6 +46,9 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 	if err := keepDraft(ctx, h, th, sess, ev.EventType != protocol.EventSessionCompleted, whyFailed(ev)); err != nil {
 		return err
 	}
+	if err := h.store.ForgetTurn(ctx, sess.ID); err != nil {
+		return err
+	}
 	if stopNotice != "" {
 		_, _ = h.store.AppendMessage(ctx, domain.Message{
 			ID:     domain.MessageID(recordID("msg_", commandID(meta.ID, meta.Command), ev)),

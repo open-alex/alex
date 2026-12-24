@@ -85,13 +85,22 @@ func findQuote(ctx context.Context, h *Hub, ev FeishuInboundEvent, parent Feishu
 	return &quote{Thread: thread}
 }
 
-// answerTo finds what was answered to a message: the last words before the next
-// message or, if that one joined the same turn, the first ones after it. half
-// tells that the turn ended before it had said everything.
+// answerTo finds what was answered to a message. If it began a turn, these are the
+// last words of its executors, also of one that took it over, before their next turn,
+// whatever others say meanwhile. Else they are the last words before the next message
+// or, if that one joined the same turn, the first ones after it. half tells that the
+// turn ended before it had said everything.
 func answerTo(ctx context.Context, h *Hub, m domain.Message) (id domain.MessageID, text string, half bool, err error) {
 	err = h.store.Reader().QueryRowContext(ctx, `WITH me AS (SELECT rowid AS n FROM messages WHERE id=?1),
- next AS (SELECT min(rowid) AS n FROM messages, me WHERE thread_id=?2 AND sender_type='user' AND sender_id<>'handoff' AND rowid>me.n)
+ later AS (SELECT m.rowid AS n, m.id, m.sender_id FROM messages m, me WHERE m.thread_id=?2 AND m.rowid>me.n AND m.sender_type='user'),
+ turn AS (SELECT ?1 AS id UNION ALL SELECT id FROM later WHERE sender_id='handoff' AND n<coalesce((SELECT min(n) FROM later WHERE sender_id<>'handoff'), n+1)),
+ by AS (SELECT session_id AS id FROM instructions WHERE json_extract(item,'$.input_message_id') IN (SELECT id FROM turn)
+  AND rowid>=coalesce((SELECT min(rowid) FROM instructions WHERE json_extract(item,'$.input_message_id')=?1), 0)),
+ next AS (SELECT min(m.rowid) AS n FROM messages m, me WHERE m.thread_id=?2 AND m.rowid>me.n AND CASE WHEN EXISTS (SELECT 1 FROM by)
+  THEN m.id NOT IN (SELECT id FROM turn) AND m.id IN (SELECT json_extract(item,'$.input_message_id') FROM instructions WHERE session_id IN (SELECT id FROM by))
+  ELSE m.sender_type='user' AND m.sender_id<>'handoff' END)
  SELECT r.id, r.content, r.unfinished FROM messages r, me, next WHERE r.thread_id=?2 AND r.sender_type='assistant' AND r.recalled=0 AND r.rowid>me.n
+  AND (NOT EXISTS (SELECT 1 FROM by) OR r.session_id IN (SELECT id FROM by) AND r.rowid<coalesce(next.n, r.rowid+1))
  ORDER BY r.rowid<coalesce(next.n, r.rowid+1) DESC, CASE WHEN r.rowid<coalesce(next.n, r.rowid+1) THEN -r.rowid ELSE r.rowid END LIMIT 1`, m.ID, m.ThreadID).Scan(&id, &text, &half)
 	return id, wholeAnswer(ctx, h, m.ID, text), half, err
 }

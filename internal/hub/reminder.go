@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"strings"
@@ -143,25 +144,24 @@ func (c *ownerCall) renew(ctx context.Context, q waitRequest) (store.OwnerReques
 // not any more.
 func endRepeats(ctx context.Context, h *Hub, tid domain.ThreadID, sid domain.SessionID, turn string) bool {
 	id, err := h.store.WaitBehind(ctx, turn)
-	q, e := waitSpec(ctx, h, id)
-	if err != nil || e != nil || q.Kind != "time" || !q.AnswerOnly {
+	tr, e := h.store.GetTrigger(ctx, id)
+	q, e2 := waitSpec(ctx, h, id)
+	if cmp.Or(err, e, e2) != nil || q.Kind != "time" || !q.AnswerOnly {
 		return false
 	}
-	th, err := h.store.GetThread(ctx, tid)
-	now, e := h.store.GetLatestSessionByThread(ctx, tid)
-	if err != nil || e != nil || now.ID != sid {
+	if now, err := h.store.GetLatestSessionByThread(ctx, tid); err != nil || now.ID != sid {
 		return false // he only went on elsewhere
 	}
-	last, met, err := h.store.LastWait(ctx, th.MissionID)
+	last, met, err := h.store.LastWait(ctx, tr.MissionID)
 	if err != nil || met && last.ID != id {
 		return false
 	}
 	if next, err := waitSpec(ctx, h, last.ID); err != nil || next.Nth <= max(q.Nth, 1) {
 		return err == nil && q.count() != "" && !q.last()
 	}
-	c, err := h.store.Control(ctx, th.MissionID)
+	c, err := h.store.Control(ctx, tr.MissionID)
 	if err == nil && c.WaitID == last.ID {
-		_, err = h.answerControl(ctx, th.MissionID, ownerAnswer{Generation: c.Generation}, true)
+		_, err = h.answerControl(ctx, tr.MissionID, ownerAnswer{Generation: c.Generation}, true)
 	}
 	return err == nil
 }

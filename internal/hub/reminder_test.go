@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -320,6 +321,31 @@ func TestARepeatedReminderAndItsStopCross(t *testing.T) {
 			k.h.tickControls(t.Context())
 			k.quiet()
 		})
+	}
+}
+
+// The program ends at once, and the receipt says so of the reminder as well.
+func TestStoppedAtOnceEndsTheReminderToo(t *testing.T) {
+	stopSoon = 3 * time.Second
+	t.Cleanup(func() { stopSoon = 0 })
+	k := newTimer(t)
+	k.remindMe("每两分钟提醒我坐直，直到我说停", "坐直")
+	wake := k.due()
+	k.event(wake, protocol.EventSessionStarted, map[string]any{"cli_session_ref": k.native})
+	k.later(wake, nil)
+	var ends sync.WaitGroup
+	ends.Go(func() {
+		for {
+			if requested, _, err := k.h.store.StopState(context.Background(), wake.SessionID, ""); requested || err != nil {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		k.event(wake, protocol.EventSessionError, map[string]any{"stopped": true})
+	})
+	defer ends.Wait()
+	if got := tellFeishu(t, k.h, "om_stop", "/stop").StatusText; got != "停的是「每两分钟提醒我坐直，直到我说停」。已停止，后面的提醒也不再响。" {
+		t.Errorf("says %q", got)
 	}
 }
 

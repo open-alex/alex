@@ -151,7 +151,12 @@ func TestCasesAreSound(t *testing.T) {
 			}
 		}
 	}
-	if len(Cases()) < 283 || try != 20 || stops < 5 || stops > 10 {
+	for _, c := range EarlierCases() {
+		if !slices.ContainsFunc(c.Options, func(o Option) bool { return slices.Contains(c.Want, o.ID) }) {
+			t.Errorf("%s in %s: %v is not offered", c.Say, c.World, c.Want)
+		}
+	}
+	if len(EarlierCases()) < 31 || len(Cases()) < 323 || try != 20 || stops < 5 || stops > 10 {
 		t.Fatalf("%d cases, %d to try, %d of them stop", len(Cases()), try, stops)
 	}
 }
@@ -193,6 +198,10 @@ func TestOrderToStopIsJudgedByWhatWasSaidLast(t *testing.T) {
 	if q := Route(talks, Just{In: "T1"}, "算了").Also[0]; q.Options[1].Means != orderOptions[1].Means {
 		t.Error("the wording stays changed for the next sentence")
 	}
+	// What was stopped is over, so "drop it" is not about that.
+	if q := Route(talks, Just{In: "T2", Stopped: true}, "别的接着跑").Also[0]; !strings.Contains(q.Options[1].Means, "comments on the stop") || strings.Contains(q.Options[1].Means, "写周报") {
+		t.Error(q.Options[1].Means)
+	}
 }
 
 // Which of two running tasks is to stop gets asked once more, and only then.
@@ -200,6 +209,7 @@ func TestAskAgainWhichToStop(t *testing.T) {
 	two := Route([]Talk{{ID: "T1", Title: "迁移", Running: true}, {ID: "T2", Title: "迁移"}, {ID: "T3", Title: "报表", Running: true}}, Just{}, "停一下迁移那件")
 	two.Also = Where([]Spot{{ID: "D1"}}, nil, "")
 	one := Route([]Talk{{ID: "T1", Title: "迁移", Running: true}, {ID: "T2", Title: "迁移"}}, Just{}, "停一下迁移那件")
+	after := Route([]Talk{{ID: "T1", Title: "迁移", Running: true}, {ID: "T2", Title: "报表"}, {ID: "T3", Title: "备份", Running: true}}, Just{In: "T2", Stopped: true}, "别的不动")
 	split := Answer{Choice: "stop_T1", Sure: 0.8, Odds: map[string]float64{"stop_T1": 0.8, Unclear: 0.17, "say_T2": 0.03}, Input: 10, Also: map[string]Answer{Device: {Choice: "D1"}}}
 	drawn := func(sure float64) Answer {
 		return Answer{Choice: "say_T2", Sure: 0.8, Also: map[string]Answer{order: {Choice: Stop, Sure: sure}}}
@@ -212,6 +222,7 @@ func TestAskAgainWhichToStop(t *testing.T) {
 		want          string
 		sure          float64
 	}{
+		"刚停过一件就不再问":  {after, split, Answer{Choice: "stop_T1", Sure: 0.99}, false, 1, "stop_T1", 0.8},
 		"第二次说准了":     {two, split, Answer{Choice: "stop_T1", Sure: 0.99, Input: 5}, false, 2, "stop_T1", 0.99},
 		"第二次还是没准":    {two, split, Answer{Choice: "stop_T1", Sure: 0.94, Input: 5}, false, 2, "stop_T1", 0.8},
 		"第二次说都不是":    {two, split, Answer{Choice: none, Sure: 0.99, Input: 5}, false, 2, "stop_T1", 0.8},
@@ -240,7 +251,7 @@ func TestAskAgainWhichToStop(t *testing.T) {
 				}
 				return c.second, nil
 			})
-			if err != nil || len(asked) != c.asked || a.Choice != c.want || a.Sure != c.sure || a.Input != c.first.Input+c.second.Input || len(a.Also) != len(c.first.Also) {
+			if err != nil || len(asked) != c.asked || a.Choice != c.want || a.Sure != c.sure || a.Input != c.first.Input+c.second.Input*int64(c.asked-1) || len(a.Also) != len(c.first.Also) {
 				t.Fatalf("asked %d times: %+v %v", len(asked), a, err)
 			}
 			if c.asked == 1 {
@@ -518,6 +529,41 @@ func liveHalts(t *testing.T, cases []Case) {
 	t.Logf("%s：办对 %d/%d，误停 %d；%s\n%s", e.Model, len(took)-len(off), len(took), stopped, middle(took), strings.Join(off, "\n"))
 	if stopped > 0 {
 		t.Error("误停不为 0")
+	}
+}
+
+func TestLiveEarlier(t *testing.T) {
+	e := live(t)
+	var took []time.Duration
+	var off []string
+	found, all, wrong := 0, 0, 0
+	for _, c := range EarlierCases() {
+		from := time.Now()
+		a, err := e.Ask(t.Context(), c.Question)
+		if err != nil {
+			t.Fatalf("%s: %v", c.Say, err)
+		}
+		took = append(took, time.Since(from))
+		choice := a.Choice
+		if a.Sure < SureEnough {
+			choice = none
+		}
+		if c.Want[0] != none {
+			all++
+		}
+		switch {
+		case choice != c.Want[0]:
+			if choice != none {
+				wrong++
+			}
+			off = append(off, fmt.Sprintf("[%s] %s → %s %.2f，应为 %v", c.World, c.Say, a.Choice, a.Sure, c.Want))
+		case choice != none:
+			found++
+		}
+	}
+	t.Logf("%s：认出来 %d/%d，放错地方 %d/%d；%s\n%s", e.Model, found, all, wrong, len(took), middle(took), strings.Join(off, "\n"))
+	if wrong > 0 {
+		t.Error("放错地方不为 0")
 	}
 }
 

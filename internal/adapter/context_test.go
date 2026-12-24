@@ -19,6 +19,7 @@ func TestLastCallAndWholeTurnAreCountedApart(t *testing.T) {
 		"cc": {`{"type":"assistant","message":{"id":"m1","usage":{"input_tokens":2,"cache_creation_input_tokens":27022,"cache_read_input_tokens":0},"content":[]}}
 {"type":"assistant","parent_tool_use_id":"tool-1","message":{"id":"h1","usage":{"input_tokens":90000},"content":[]}}
 {"type":"assistant","message":{"id":"m2","usage":{"input_tokens":2,"cache_creation_input_tokens":283,"cache_read_input_tokens":29872},"content":[{"type":"text","text":"好"}]}}
+{"type":"assistant","parent_tool_use_id":"tool-1","message":{"id":"h2","usage":{"input_tokens":95000},"content":[]}}
 {"type":"result","subtype":"success","result":"好","usage":{"input_tokens":4,"cache_creation_input_tokens":27305,"cache_read_input_tokens":29872,"output_tokens":9}}`, 4 + 27305 + 29872, 30157},
 		"codex": {`{"method":"thread/tokenUsage/updated","params":{"tokenUsage":{"total":{"inputTokens":15080,"outputTokens":7},"last":{"inputTokens":15080,"outputTokens":7}}}}
 {"method":"turn/started","params":{"turn":{"id":"tu"}}}

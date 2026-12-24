@@ -154,7 +154,7 @@ func New(st *store.Store, vault *store.Vault, cfg Config) *Hub {
 		reconcileStops(ctx, h, nodeID, activeIDs)
 		h.reconcileDeliveries(ctx, nodeID, activeIDs)
 		_, _ = h.ReconcileOrphanSessions(ctx, nodeID, activeIDs, defaultOrphanGraceAge)
-		keepLeftDrafts(ctx, h, nodeID)
+		keepLeftDrafts(ctx, h, nodeID, activeIDs)
 		resendDecisions(ctx, h, nodeID, activeIDs)
 		startQueued(ctx, h, nodeID)
 		go sendWaiting(context.WithoutCancel(ctx), h)
@@ -720,7 +720,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	if digest != "" {
 		ag.SystemPrompt += "\n\n[Alex 托管技能版本] " + digest
 	}
-	if priorSess != nil && fresh == "" && priorSess.PrefixHash != "" && priorSess.PrefixHash != FreezePrefix(priorSess.ID, ag.SystemPrompt, personaStyle(per)).PrefixHash {
+	if priorSess != nil && fresh == "" && priorSess.PrefixHash != "" && !sameInstructions(priorSess.PrefixHash, priorSess.ToolsHash, ag.SystemPrompt, per) {
 		fresh = say.T("全局指令、角色或技能和上一轮不同")
 	}
 	knowledgeRevision, err := h.knowledgeGeneration(ctx)
@@ -815,9 +815,9 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	var snap domain.PrefixSnapshot
 	if reuseExisting {
 		sess = *priorSess
-		snap = FreezePrefix(sess.ID, ag.SystemPrompt, personaStyle(per))
+		snap = FreezePrefix(sess.ID, ag.SystemPrompt, per)
 	} else {
-		snap = FreezePrefix(domain.SessionID(domain.NewID("ses")), ag.SystemPrompt, personaStyle(per))
+		snap = FreezePrefix(domain.SessionID(domain.NewID("ses")), ag.SystemPrompt, per)
 	}
 
 	wdKey := WorkdirLockKey(node.ID, workdir)
@@ -881,16 +881,18 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (SendResult, error
 	// A resumed CLI already has the transcript, but for what it was saying when it
 	// was cut off. Queue state, global alerts, message echoes and unmodified personal
 	// data do not belong in a turn.
-	half := ""
 	if external {
 		ledger, note = domain.WorkingStateLedger{}, ""
 	} else if sess.CLISessionRef != "" {
-		if half, err = halfOfTheLast(ctx, h, sess); err != nil {
+		half, err := halfOfTheLast(ctx, h, sess)
+		gone, e := movedAway(ctx, h, th.ID, words)
+		if err = cmp.Or(err, e); err != nil {
 			h.releaseWorkdir(sess.ID)
 			return SendResult{}, err
 		}
+		note = strings.TrimSpace(gone + "\n" + half)
 	}
-	deltaBlock, stamp := h.turnDelta(ctx, sess, reuseExisting, ownerData, ledger, cmp.Or(note, half))
+	deltaBlock, stamp := h.turnDelta(ctx, sess, reuseExisting, ownerData, ledger, note)
 	if privateContext != "" {
 		if err := h.store.SetSystemState(ctx, "personalized:"+string(sess.ID), "1"); err != nil {
 			h.releaseWorkdir(sess.ID)
@@ -1156,7 +1158,7 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 		if p.Status == "" {
 			p.Status = "running"
 		}
-		tr, err := h.startTool(ctx, domain.ToolRun{
+		tr, err := h.store.StartStep(ctx, domain.ToolRun{
 			ID:           p.ID,
 			SessionID:    sess.ID,
 			ThreadID:     th.ID,
