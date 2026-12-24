@@ -52,6 +52,21 @@ func put(t *testing.T, dir, name, text string) {
 	}
 }
 
+// soon waits for something that does not take long. Every look at a file is kept
+// by go test, and a loop without a pause has filled the disk with that.
+func soon(t *testing.T, never string, there func() bool) {
+	t.Helper()
+	for limit := time.Now().Add(30 * time.Second); !there(); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(limit) {
+			t.Fatal(never)
+		}
+	}
+}
+
+func written(dir, name string) func() bool {
+	return func() bool { return fileSize(filepath.Join(dir, name)) > 0 }
+}
+
 type changesRig struct {
 	*stopHub
 	d    *Daemon
@@ -235,11 +250,7 @@ func TestChangesOfWorkDoneInTheRepositoryItself(t *testing.T) {
 
 	// Visible while it runs.
 	r.begin("echo half > half.txt; touch written; while [ ! -e go ]; do sleep .05; done; rm go written")
-	for fileSize(filepath.Join(r.repo, "half.txt")) == 0 {
-		if t.Context().Err() != nil {
-			t.Fatal("the turn never wrote")
-		}
-	}
+	soon(t, "the turn never wrote", written(r.repo, "half.txt"))
 	if diff, refused := r.ask(); refused != nil || !strings.Contains(diff.Diff, "+half") {
 		t.Fatalf("a running turn shows %+v %v", diff.Files, refused)
 	}
@@ -319,11 +330,7 @@ func TestChangesStayWithinWhatTheDeviceAllows(t *testing.T) {
 		t.Parallel()
 		r, git := newChangesRig(t)
 		r.begin("touch written; while [ ! -e go ]; do sleep .05; done")
-		for !slices.Contains(strings.Fields(git("status", "--porcelain")), "written") {
-			if t.Context().Err() != nil {
-				t.Fatal("the turn never wrote")
-			}
-		}
+		soon(t, "the turn never wrote", func() bool { return slices.Contains(strings.Fields(git("status", "--porcelain")), "written") })
 		git("config", "core.worktree", secret)
 		git("config", "diff.external", "cat "+secret+"/key.txt #")
 		if diff, refused := r.ask(); refused != nil || strings.Contains(fmt.Sprint(diff), "secret") || len(diff.Files) == 0 {

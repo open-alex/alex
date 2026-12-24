@@ -341,11 +341,7 @@ func TestUndoIsNotOfferedWhenAnotherWorkedThere(t *testing.T) {
 		return "echo " + tag + " > " + tag + ".txt; while [ ! -e go-" + tag + " ]; do sleep .05; done; rm go-" + tag
 	}
 	begun := func(tag string) {
-		for git("ls-files", "--others", tag+".txt") == "" {
-			if t.Context().Err() != nil {
-				t.Fatal("the turn never began")
-			}
-		}
+		soon(t, "the turn never began", func() bool { return git("ls-files", "--others", tag+".txt") != "" })
 	}
 	r.begin(hold("ours"))
 	begun("ours")
@@ -888,16 +884,9 @@ exec %[2]s "$@"
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
-	held := func() {
+	held := func(t *testing.T) {
 		t.Helper()
-		for {
-			if _, err := os.Stat(filepath.Join(bin, "held")); err == nil {
-				return
-			}
-			if t.Context().Err() != nil {
-				t.Fatal("nobody waits")
-			}
-		}
+		soon(t, "nobody waits", func() bool { _, err := os.Stat(filepath.Join(bin, "held")); return err == nil })
 	}
 	as := func(sid domain.SessionID) func(*protocol.DispatchCommandParams) {
 		return func(p *protocol.DispatchCommandParams) { p.SessionID = sid }
@@ -914,7 +903,7 @@ exec %[2]s "$@"
 		r.event(protocol.EventSessionStarted)
 		put(t, bin, "hold", "")
 		r.begin("echo second > second.txt", as("ses_slow"))
-		held()
+		held(t)
 		put(t, bin, "go", "")
 		r.event(protocol.EventSessionCompleted)
 		sh(t, bin, "rm hold held")
@@ -928,13 +917,9 @@ exec %[2]s "$@"
 		r.event(protocol.EventSessionStarted)
 		put(t, bin, "hold", "")
 		put(t, bin, "on", "")
-		held()
+		held(t)
 		r.begin("echo second > second.txt; while [ ! -e "+bin+"/off ]; do sleep .05; done", as("ses_quick"))
-		for fileSize(filepath.Join(r.repo, "second.txt")) == 0 {
-			if t.Context().Err() != nil {
-				t.Fatal("the turn never wrote")
-			}
-		}
+		soon(t, "the turn never wrote", written(r.repo, "second.txt"))
 		sh(t, bin, "rm hold held")
 		r.event(protocol.EventSessionCompleted)
 		put(t, bin, "off", "")

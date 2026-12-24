@@ -180,9 +180,7 @@ sh -c 'while :; do echo x >>"`+out+`"; sleep 0.05; done'`)
 
 	hub.say("cmd_first")
 	hub.event(protocol.EventSessionStarted)
-	for fileSize(out) == 0 {
-		time.Sleep(10 * time.Millisecond)
-	}
+	soon(t, "the turn never wrote", written(dir, "out"))
 	if msg := hub.reply(hub.stop("ses_elsewhere")); msg.Error == nil {
 		t.Fatal("a stop that reached nothing was reported as fine")
 	}

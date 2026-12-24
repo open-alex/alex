@@ -186,8 +186,8 @@ func TestTheDirectoryOfARunningTurnStays(t *testing.T) {
 	call("merge", nil, http.StatusConflict, "这条对话还在做，先停下它再放回去")
 	call("clean", map[string]any{"force": true}, http.StatusConflict, "这条对话还在做，先停下它再清理")
 	mac.done(turn)
-	for !h.AtRest(t.Context(), res.ThreadID) {
-		if t.Context().Err() != nil {
+	for limit := time.Now().Add(30 * time.Second); !h.AtRest(t.Context(), res.ThreadID); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(limit) {
 			t.Fatal("the turn never ended")
 		}
 	}
