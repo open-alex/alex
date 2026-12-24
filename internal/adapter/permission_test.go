@@ -95,6 +95,63 @@ func TestClaudeShowsWhatItsAutoModeStopped(t *testing.T) {
 	}
 }
 
+// Where nothing answers for the reviewer of its auto mode, Claude does none of the
+// steps and gives the turn up. The owner is asked instead, in the same conversation.
+func TestClaudeAsksWhereItsAutoModeCannotCheck(t *testing.T) {
+	t.Parallel()
+	const gaveUp = `{"type":"result","subtype":"error_during_execution","is_error":true,"errors":["Auto mode could not check some actions Claude tried, so they did not run: Bash (3 calls)."]}`
+	claude := func(step string) *ClaudeAdapter {
+		return NewClaudeAdapter(script(t, `printf '%s\n' "$*" >>"$0.args"
+case "$*" in
+*"--permission-mode auto"*) cat <<'EOF'
+{"type":"system","subtype":"init","session_id":"native","permissionMode":"auto"}
+{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_3","name":"Bash","input":{"command":"./hello-1.sh"}}]}}
+`+step+`
+`+gaveUp+`
+EOF
+exit 1 ;;
+esac
+echo '{"type":"system","subtype":"init","session_id":"native","permissionMode":"default"}'
+echo '{"type":"result","result":"完成"}'`), "/bin/true")
+	}
+	a := claude(claudeUnsureStep)
+	events := turn(t, a, protocol.AdapterStartRequest{PermissionMode: domain.PermAuto, LedgerBlock: "资料", MCPSocketPath: "/tmp/none",
+		Attachments: []protocol.StagedAttachment{{Name: "表.csv", LocalPath: "/tmp/staged/表.csv"}}})
+	if got := find(events, "started", "").PermissionMode; got != domain.PermDefault {
+		t.Errorf("the owner reads that it works in %q", got)
+	}
+	if got := find(events, "message", "").Text; got != "完成" {
+		t.Errorf("answered %q", got)
+	}
+	args, _ := os.ReadFile(a.BinaryPath + ".args")
+	if again := string(args); strings.Count(again, "--permission-mode ") != 2 || !strings.Contains(again, "--resume native") || strings.Count(again, "干活") != 1 || strings.Count(again, "--permission-prompt-tool") != 2 || strings.Count(again, "--add-dir /tmp/staged") != 2 {
+		t.Errorf("started with %s", again)
+	}
+	for name, req := range map[string]protocol.AdapterStartRequest{
+		"一步是它自己拦下的": {PermissionMode: domain.PermAuto, MCPSocketPath: "/tmp/none"},
+		"没有地方问本人":   {PermissionMode: domain.PermAuto},
+	} {
+		step := claudeUnsureStep
+		if req.MCPSocketPath != "" {
+			step = claudeBlockedStep + claudeBlockedRest
+		}
+		a := claude(step)
+		req.SessionID, req.UserPrompt, req.CleanEnv, req.CWD = "ses", "干活", os.Environ(), t.TempDir()
+		t.Cleanup(func() { _ = a.Close(t.Context()) })
+		if err := a.StartOrResume(t.Context(), req); err != nil {
+			t.Fatal(err)
+		}
+		for ev := range a.Events() {
+			if ev.Kind == "completed" {
+				t.Errorf("%s：went on all the same", name)
+			}
+			if ev.Kind == "completed" || ev.Kind == "error" {
+				break
+			}
+		}
+	}
+}
+
 // codexPeer answers like Codex 0.179.0 and keeps what it was sent.
 func codexPeer(t *testing.T, result, during string) (*CodexAdapter, func(method string) map[string]any) {
 	t.Helper()

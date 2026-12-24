@@ -46,6 +46,9 @@ func (c *ClaudeAdapter) StartOrResume(ctx context.Context, req protocol.AdapterS
 	return c.start(ctx, req.SessionID, func(ctx context.Context, r *process) { c.execTurn(ctx, r, req) })
 }
 
+// askingFromHere is what Claude hears when it goes on asking.
+const askingFromHere = "[Alex] 上面几步没有执行，因为自动审查没有响应，不是用户拒绝。从现在起，需要同意的步骤会逐条问用户。接着做刚才的事，不用跟用户解释这一段。"
+
 func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.AdapterStartRequest) {
 	args := []string{
 		"-p",
@@ -197,6 +200,8 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 	var failed *protocol.AdapterEvent
 	var trouble claudeTrouble
 	resolvedModel := req.Model
+	var native string // Claude's own name for the conversation
+	var unchecked bool
 	var used claudeUsage
 	report := func(ev protocol.AdapterEvent, ok bool) {
 		if ev.SessionID, ev.Model = req.SessionID, resolvedModel; ok {
@@ -277,6 +282,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 			case "init":
 				again = gotResult
 				sid, _ := raw["session_id"].(string)
+				native = sid
 				if m, _ := raw["model"].(string); m != "" && resolvedModel == "" {
 					resolvedModel = m
 				}
@@ -361,6 +367,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 						}
 						if meta := blocked[id]; meta != nil {
 							status, outStr = "blocked", meta.reason(outStr)
+							unchecked = unchecked || meta.Kind == autoUnavailable
 						}
 						c.emit(protocol.AdapterEvent{
 							SessionID:  req.SessionID,
@@ -418,6 +425,20 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 	}
 	err = cmd.Wait()
 	report(used.unfinished())
+	if failed != nil && failed.ErrorClass == domain.ErrProtocol && unchecked && native != "" && NormalizePermissionMode(req.PermissionMode) == domain.PermAuto && claudeAsks(req) && c.ShimBinPath != "" && req.MCPSocketPath != "" && !r.stopped() {
+		// Nobody answers for the reviewer of its auto mode, so it gave up without
+		// doing any of that. The owner can say yes instead.
+		req.ScopeRoots = slices.Clone(req.ScopeRoots)
+		for _, att := range req.Attachments { // it has been told of them, and may still have to read them
+			if att.LocalPath != "" {
+				req.ScopeRoots = append(req.ScopeRoots, filepath.Dir(att.LocalPath))
+			}
+		}
+		req.PermissionMode, req.ResumeRef, req.LedgerBlock, req.Attachments = domain.PermDefault, native, "", nil
+		req.UserPrompt = askingFromHere
+		c.execTurn(ctx, r, req)
+		return
+	}
 	if failed != nil {
 		failed.Cut = behind.cutShort()
 		c.emit(*failed)
